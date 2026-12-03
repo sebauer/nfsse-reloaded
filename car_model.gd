@@ -87,6 +87,8 @@ var rear_flags := 0                 # +0x426: 1 = slip angle capped / sliding, 2
 var front_flags := 0                # +0x425, same for the front axle
 var slide_f := 0.0                  # +0x405 slide amount front (0..150, tyre force unit); +0x409 rear
 var slide_r := 0.0
+var locked_f := false               # the axle took the locked-wheel path of 0x3f56c this tick (drawing only)
+var locked_r := false
 var skid_f := false                 # skid mark condition of 0x671dc for the front / rear axle
 var skid_r := false
 var squeal := false                 # tyre squeal condition (0x41709, sound 0x28)
@@ -499,8 +501,8 @@ func _axle(lat_need: float, long_need: float, drive: float, brake: float, limit:
 		steer_rad: float, front: bool, pedal: int, brake_pedal: int) -> Vector2:
 	if not on_ground:
 		# wheels in the air (0x3f7de): no force, no flags
-		if front: front_flags = 0; slide_f = 0.0
-		else: rear_flags = 0; slide_r = 0.0
+		if front: front_flags = 0; slide_f = 0.0; locked_f = false
+		else: rear_flags = 0; slide_r = 0.0; locked_r = false
 		return Vector2.ZERO
 	# into the wheel frame
 	var c := cos(steer_rad); var s := sin(steer_rad)
@@ -513,7 +515,10 @@ func _axle(lat_need: float, long_need: float, drive: float, brake: float, limit:
 	_circle_amt = 0.0
 	var f := Vector2(lon, lat)
 	var mag := 0.0
-	if brake_pedal > 245 or limit * 1.25 < abs(brake):
+	var locked: bool = brake_pedal > 245 or limit * 1.25 < abs(brake)
+	if front: locked_f = locked
+	else: locked_r = locked
+	if locked:
 		# locked (0x3f56c)
 		if abs(lon) > limit: flags |= 1                                 # 0x3f8fb
 		mag = max(abs(lat), abs(lon)) + min(abs(lat), abs(lon)) / 4.0

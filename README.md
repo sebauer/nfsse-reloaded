@@ -45,6 +45,13 @@ Without them the cockpit view falls back to the far chase view and says so in th
 python3 nfsse/dash.py export <game>/SIMDATA/DASH sandbox/cars/dash
 ```
 
+For the car's 3D model, export the car models (installed with the game; EA data, same ignored folder).
+Without them the car is drawn as a box and the status line says so.
+
+```
+python3 nfsse/cfm.py export <game>/SIMDATA/CARFAMS sandbox/cars/model
+```
+
 Then open `sandbox/` in Godot 4.5 and run it (F5).
 
 Controls: arrows or WASD, `R` = reset, `H` = horn, `C` = next view (cockpit, in-car, chase near, chase far),
@@ -199,7 +206,8 @@ Simplified or missing:
 - Wall crash: from 24 m/s across the road at over 35 m/s the game switches the car to its rigid-body crash mode
   (`0x1cb14`, `0x1cfe0`: tumbling, rolling over). Not ported: the sandbox keeps the car on the road, counts the
   hit ("CRASH (Spiel)" in the HUD) and skips the heading correction as the game does.
-- Props: the game's hit rectangle is the 3D model's bounding box, the sandbox takes the PBS length and width;
+- Props: the game's hit rectangle is the 3D model's bounding box (exported by `cfm.py`, Viper 4.52 × 1.92 m,
+  not used yet), the sandbox takes the PBS length and width;
   the check only runs outside the lanes, with the car's offset from the road centre standing in for the game's
   `+0x80` (assumed). The knocked-over sign is drawn 3 cm above its foot point (against z-fighting); the second
   sprite of a two-sided bitmap is turned the same way (not checked against the game).
@@ -229,11 +237,45 @@ read from the code, not compared in the game):
   (`_game_projection`).
 
 Not confirmed: whether the game updates the camera per physics tick or per drawn frame (the sandbox eases
-per 30 Hz tick), and that the car's origin is on the road surface (the sandbox's is).
+per 30 Hz tick), and that the car's origin is on the road surface (the sandbox's is; the 3D models support it: their tyres end
+2.3 cm below the origin).
 
 Not in the game: the horizon picture's top rows fade into the sky colour over `HORIZON_TOP_FADE_DEG` (4°).
 The game draws the rows flat, so its top edge is straight; mapped onto constant elevations it would show as a
 hard arc in a wide view.
+
+## Car model
+
+`car_mesh.gd` builds the game's high-poly model of the selected car (`<CAR>.CFM`, read by our own
+`nfsse/cfm.py`; format in docs/FORMATS.md "Car models", the game's use in docs/EXE.md "Car model") at run time;
+a car change loads its model. From the data and the EXE:
+
+- Scale 1/128 m per model unit (the game's box loader `0x65160` shifts the units `<< 9` into world 16.16):
+  the Viper is 1.92 m wide (= PBS width) and 4.52 m long (PBS 4.45). Game axes x right, y up, z forward; x is
+  negated like the TRI data. The model's origin is the car's origin on the road (the tyres reach 2.3 cm below
+  it), placed with the body's transform as before (heading, pitch, roll, height).
+- Textures unshaded (their shading is painted in, the game draws them unlit), `!PAL` palette, index 255 by
+  alpha scissor; backfaces culled, two-sided polygons twice.
+- Tail lights: the pixels of palette index 254 get the car type's colour from the EXE's table, the lit one while
+  the brake pedal is above 10 (`0x66921`), as in the game.
+- Wheels: the tyre quad (labels `lt_frnt` ...) and the inner disc `circ` of each wheel are a node pivoting at the
+  wheel's centre; the front ones steer by the effective steering angle, all of them roll.
+
+Not as in the game (modernisation, see docs/EXE.md "Car model" for what the game does):
+
+- The front wheels turn about their own centre by the steering angle; the game moves the vertices of the
+  turned-left morph by −steering/32 and only on the side the camera sees.
+- Rolling wheels: the game swaps four tyre pictures by speed (standing, two alternating, blurred above
+  30 m/s). Here the standing picture `tire1` turns for real, angle += v / r × dt with r = PBS `0x60` (Viper
+  0.28 m; the drawn tyre is 0.35 m, so it turns about a quarter too fast for its size). v = road speed `+0x68`
+  for free wheels, the engine's road speed `+0x6c` for the driven axle (higher while the wheels spin), 0 while the
+  axle locks (`0x3f56c`, `car.locked_f/r`); in the air the wheels keep turning. While the turn per drawn frame
+  goes from 20° to 40° (wagon-wheel effect from 60° for three spokes, 36° for five) the picture fades into the
+  blurred `tire4`: at 60 fps and r = 0.28 m from 21 to 42 km/h. Visual only, the physics does not see it.
+- Not drawn: the body lean `+0x369`/`+0x365` (the game tilts the model by it), the low-poly model (exported, the
+  game draws it far away), the police lights (palette 250 ... 253), the engine smoke point.
+- The F512TR's tail strip has a texture slot `red` without a picture; drawn flat in its tail light colour
+  (assumed).
 
 ## Cockpit view
 

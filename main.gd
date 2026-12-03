@@ -13,6 +13,7 @@ const FLAT_NAME := "Test ground"
 var car := CarModel.new()
 var car_files: Array[String] = []
 var body: Node3D
+var car_mesh: CarMesh     # the game's 3D model of the car (null: box placeholder)
 var cam: Camera3D
 var hud: Label
 var status: Label
@@ -269,8 +270,32 @@ func _build_world() -> void:
 	for i in 4:
 		_cone(Vector3(-6 + i * 4, 0, -20))
 
-	# car: simple box body + cabin + wheels
-	body = Node3D.new(); add_child(body)
+	body = Node3D.new(); add_child(body); _build_box()     # replaced by the car's model in _load_body
+
+	# skid marks: a ring buffer of small quads
+	skid_mm = MultiMeshInstance3D.new()
+	var mm := MultiMesh.new(); mm.transform_format = MultiMesh.TRANSFORM_3D
+	var q := QuadMesh.new(); q.size = Vector2(0.3, 0.6); q.orientation = PlaneMesh.FACE_Y
+	mm.mesh = q; mm.instance_count = 4000; mm.visible_instance_count = 0
+	skid_mm.multimesh = mm
+	var sm := StandardMaterial3D.new(); sm.albedo_color = Color(0.05, 0.05, 0.05, 0.7)
+	sm.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA; sm.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
+	skid_mm.material_override = sm; add_child(skid_mm)
+
+	cam = Camera3D.new(); cam.fov = SANDBOX_CAM_FOV; cam.far = 3000; add_child(cam)
+
+## The car body: the game's 3D model if it has been exported (CarMesh, `python3 nfsse/cfm.py export`), else
+## the box placeholder. Returns a note for the status line ("" if the model was found).
+func _load_body(car_id: String) -> String:
+	for c in body.get_children(): body.remove_child(c); c.queue_free()
+	car_mesh = CarMesh.create(car_id)
+	if car_mesh != null:
+		body.add_child(car_mesh); return ""
+	_build_box()
+	return "No 3D model for %s, box placeholder (python3 nfsse/cfm.py export <CARFAMS> sandbox/cars/model)" % car_id
+
+## Placeholder body: box + cabin + four cylinders (wheel_fl ... steered in _process).
+func _build_box() -> void:
 	var shell := MeshInstance3D.new(); var bm := BoxMesh.new(); bm.size = Vector3(1.9, 0.7, 4.4)
 	shell.mesh = bm; shell.position.y = 0.55
 	var cm := StandardMaterial3D.new(); cm.albedo_color = Color(0.85, 0.1, 0.1); shell.material_override = cm
@@ -288,17 +313,6 @@ func _build_world() -> void:
 			var wm := StandardMaterial3D.new(); wm.albedo_color = Color(0.05, 0.05, 0.05)
 			w.material_override = wm; body.add_child(w)
 
-	# skid marks: a ring buffer of small quads
-	skid_mm = MultiMeshInstance3D.new()
-	var mm := MultiMesh.new(); mm.transform_format = MultiMesh.TRANSFORM_3D
-	var q := QuadMesh.new(); q.size = Vector2(0.3, 0.6); q.orientation = PlaneMesh.FACE_Y
-	mm.mesh = q; mm.instance_count = 4000; mm.visible_instance_count = 0
-	skid_mm.multimesh = mm
-	var sm := StandardMaterial3D.new(); sm.albedo_color = Color(0.05, 0.05, 0.05, 0.7)
-	sm.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA; sm.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
-	skid_mm.material_override = sm; add_child(skid_mm)
-
-	cam = Camera3D.new(); cam.fov = SANDBOX_CAM_FOV; cam.far = 3000; add_child(cam)
 
 func _grid_texture() -> ImageTexture:
 	var img := Image.create(64, 64, false, Image.FORMAT_RGB8)
@@ -680,6 +694,8 @@ func _on_car_selected(i: int) -> void:
 	if no_sound != "": status.text += "\n" + no_sound
 	var no_dash := cockpit.load_car(car, car.car_name)   # and the dashboard of the cockpit view
 	if no_dash != "": status.text += "\n" + no_dash
+	var no_model := _load_body(car.car_name)             # and its 3D model
+	if no_model != "": status.text += "\n" + no_model
 
 func _reload_car() -> void:
 	if car_select.selected >= 0: _on_car_selected(car_select.selected)
@@ -772,8 +788,10 @@ func _process(dt: float) -> void:
 	if road != null: body.basis = car.render_basis(rh)     # height, pitch and roll of the car (0x38808)
 	else: body.basis = _body_basis(rh, Vector3.UP)
 	if road != null and road.knocked != prop_drawn: _draw_props()
-	for w in body.get_children():
-		if w.name.begins_with("wheel_f"): w.rotation.y = deg_to_rad(car.steer_eff * 360.0 / 256.0)
+	if car_mesh != null: car_mesh.update(car, dt)
+	else:
+		for w in body.get_children():
+			if w.name.begins_with("wheel_f"): w.rotation.y = deg_to_rad(car.steer_eff * 360.0 / 256.0)
 	_update_camera(dt, rh)
 	var d := car.dbg
 	var gname := "R" if car.gear == -2 else ("N" if car.gear == -1 else str(car.gear + 1))
