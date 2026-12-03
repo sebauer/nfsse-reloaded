@@ -42,6 +42,9 @@ static reading, not checked by emulation or in the game.
 
 ## Sound
 
+- [ ] Tyre squeal pan probably mirrored: emulation (`sandbox/verify/emu/sound.py`) gives pan 44 on channel 4
+  in the EXE vs 83 in the sandbox; `SKID_PAN_SIGN` in car_sound.gd (marked not confirmed) is likely -1.
+
 - [ ] Landing thump (slot 37) **missing**.
 - [ ] Outside view: pan is always centre; the game takes it from the camera angle.
 - [ ] Sign hit and wall crash volume/pan **approx** (`0x7fb58`).
