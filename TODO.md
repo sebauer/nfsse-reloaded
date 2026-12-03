@@ -57,7 +57,10 @@ static reading, not checked by emulation or in the game.
 - [ ] Horizon on circuits (TR1-TR7): the game draws a 3D ring (`0x4ace8`), the sandbox the open-road panorama.
 - [ ] Cockpit: radar lights stay dark (no police); speedometer always mph; needles not snapped to pixels;
   gear lever animation **unconfirmed**; in-cockpit key toggles and texts (`0x2f644`, `0x30d8c`) **missing**.
-- [ ] Car model: still a box placeholder.
+- [ ] Car model: still a box placeholder. Next: import the Viper as a 3D model (game data
+  `SIMDATA/CARFAMS/*.CFM`, ORIP meshes + textures; AndyGura's converter reads them, or our own reader), placed by
+  the car origin on the road; wheels steer/spin, brake lights if the game has them; per-car for the others later.
+  Use its bounding box for the sign hit test too (see Physics).
 - [ ] Low-resolution (320x200) view records not considered.
 
 ## Modernisation (beyond the original)
