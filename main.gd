@@ -106,7 +106,7 @@ const PARAMS := [
 	["drag", 0.05, 1.5, 0.01, "Luftwiderstand (0x034)", true],
 	["top_speed", 40.0, 110.0, 0.1, "Vmax m/s (0x038)", true],
 	["engine_brake", 0.0, 60.0, 1.0, "Motorbremse (0x368)", true],
-	["steer_rate", 0.5, 10.0, 0.1, "Lenkgeschw./Tick", false],
+	["steer_step_kbd", 1.0, 16.0, 1.0, "Lenkschritt Tastatur (0x300)", true],
 ]
 
 
@@ -175,7 +175,7 @@ func _build_world() -> void:
 			var w := MeshInstance3D.new(); var cy := CylinderMesh.new()
 			cy.top_radius = 0.32; cy.bottom_radius = 0.32; cy.height = 0.25
 			w.mesh = cy; w.rotation_degrees.z = 90; w.position = Vector3(x, 0.32, z)
-			w.name = "wheel_f" if z > 0 else "wheel_r"
+			w.name = ("wheel_f" if z > 0 else "wheel_r") + ("l" if x > 0 else "r")   # unique: Godot renames duplicates
 			var wm := StandardMaterial3D.new(); wm.albedo_color = Color(0.05, 0.05, 0.05)
 			w.material_override = wm; body.add_child(w)
 
@@ -424,6 +424,11 @@ func _build_ui() -> void:
 	mode.focus_mode = Control.FOCUS_NONE
 	mode.toggled.connect(func(on): car.mode_m = on; car._update_limits(0.0))
 	box.add_child(mode)
+	for opt in [["Lenküberlauf korrigieren (0x40e3c)", func(on: bool) -> void: car.fix_steer_overflow = on],
+			["Enhanced: Tastaturlenkung × 2 (steer=2)", func(on: bool) -> void: car.steer_kbd_mult = 2 if on else 1],
+			["Enhanced: Analoglenkung fein (analog)", func(on: bool) -> void: car.analog_fine = on]]:
+		var cb := CheckBox.new(); cb.text = opt[0]; cb.focus_mode = Control.FOCUS_NONE
+		cb.toggled.connect(opt[1]); box.add_child(cb)
 
 	for prm in PARAMS:
 		var lab := Label.new(); lab.name = "L_" + prm[0]
@@ -496,24 +501,32 @@ func _input_axis() -> Array:
 	var thr := Input.get_action_strength("throttle")
 	var brk := Input.get_action_strength("brake")
 	var st := Input.get_action_strength("left") - Input.get_action_strength("right")
+	# steering device as in the game: keys (0x483e4) or joystick (0x4853c); the last one used wins
+	if st != 0.0: steer_pad = false
 	if Input.get_connected_joypads().size() > 0:
 		var j := Input.get_connected_joypads()[0]
 		var ax := -Input.get_joy_axis(j, JOY_AXIS_LEFT_X)
-		if abs(ax) > 0.05: st = ax
+		if abs(ax) > 0.05: steer_pad = true
+		if steer_pad: st = ax
 		thr = max(thr, Input.get_joy_axis(j, JOY_AXIS_TRIGGER_RIGHT))
 		brk = max(brk, Input.get_joy_axis(j, JOY_AXIS_TRIGGER_LEFT))
+	else:
+		steer_pad = false
 	if shot_frames >= 0:   # scripted run for the screenshot: accelerate, then turn
-		thr = 1.0; st = 0.6 if shot_frames > 240 else 0.0
+		thr = 1.0; st = 0.6 if shot_frames > 240 else 0.0; steer_pad = false
+	car.steer_analog = steer_pad
 	return [thr, brk, st]
 
 var cam_heading := 0.0
+var steer_pad := false       # steering with the gamepad's left stick (the game's joystick path)
 
 ## Simulation runs in the car's own fixed 30 Hz ticks; stepped here per rendered frame.
 func _simulate(dt: float) -> void:
 	if Input.is_action_just_pressed("reset"): _reset()
 	var i := _input_axis()
 	car.step(dt, i[0], i[1], i[2])
-	if car.dbg.get("sat_r", 0.0) > 0.98 or car.dbg.get("sat_f", 0.0) > 0.98: _skid()
+	if car.skid_f: _skid(1.3)
+	if car.skid_r: _skid(-1.3)
 
 ## Back to the start: the origin of the test ground or the start of the track.
 func _reset() -> void:
@@ -525,12 +538,13 @@ func _body_basis(h: float, up: Vector3) -> Basis:
 	fwd = (fwd - up * fwd.dot(up)).normalized()
 	return Basis(up.cross(fwd), up, fwd)
 
-func _skid() -> void:
+## Skid marks of one axle (z = its distance from the centre) under the condition of 0x671dc (car_model.gd).
+func _skid(z: float) -> void:
 	var mm := skid_mm.multimesh
 	var t := Transform3D(_body_basis(car.heading, car.road_normal),
 			Vector3(car.pos.x, car.height + 0.03, car.pos.y))
 	for x in [0.95, -0.95]:
-		mm.set_instance_transform(skid_i, t.translated_local(Vector3(x, 0, -1.3)))
+		mm.set_instance_transform(skid_i, t.translated_local(Vector3(x, 0, z)))
 		skid_i = (skid_i + 1) % mm.instance_count
 		mm.visible_instance_count = maxi(mm.visible_instance_count, skid_i)
 
@@ -541,7 +555,7 @@ func _process(dt: float) -> void:
 	body_up = body_up.lerp(car.road_normal, 1.0 - exp(-12.0 * dt)).normalized()
 	body.basis = _body_basis(rh, body_up)
 	for w in body.get_children():
-		if w.name.begins_with("wheel_f"): w.rotation.y = deg_to_rad(car.steer * 360.0 / 256.0)
+		if w.name.begins_with("wheel_f"): w.rotation.y = deg_to_rad(car.steer_eff * 360.0 / 256.0)
 	# chase camera: follows only the smoothed heading, fixed distance and height -> constant pitch
 	cam_heading = lerp_angle(cam_heading, rh, 1.0 - exp(-6.0 * dt))
 	var fwd := Vector3(sin(cam_heading), 0, cos(cam_heading))
@@ -549,11 +563,12 @@ func _process(dt: float) -> void:
 	cam.look_at(body.position + fwd * 4.0 + Vector3(0, 1.0, 0))
 	var d := car.dbg
 	var gname := "R" if car.gear == -2 else ("N" if car.gear == -1 else str(car.gear + 1))
-	hud.text = "%s   %3d km/h   Gang %s   %5d U/min%s\nSchräglauf v %5.1f°  h %5.1f°   Grip-Ausnutzung v %3d%%  h %3d%%\nGrip-Grenze v %4.1f  h %4.1f m/s²   Längs %5.1f  Quer %5.1f m/s²   Gier %5.1f°/s\n%s\nPfeile/WASD · R = Reset · Gamepad" % [
+	hud.text = "%s   %3d km/h   Gang %s   %5d U/min%s\nSchräglauf v %5.1f°  h %5.1f°   Grip-Ausnutzung v %3d%%  h %3d%%\nGrip-Grenze v %4.1f  h %4.1f m/s²   Längs %5.1f  Quer %5.1f m/s²   Gier %5.1f°/s\nLenkung %s %5.1f  wirksam %5.1f (1/256 Kreis)%s%s\n%s\nPfeile/WASD · R = Reset · Gamepad" % [
 		car.car_name, int(car.v_long * 3.6), gname, int(car.rpm), "  [Rallye]" if car.mode_m else "",
 		d.get("slip_f", 0.0), d.get("slip_r", 0.0), int(d.get("sat_f", 0.0) * 100), int(d.get("sat_r", 0.0) * 100),
 		d.get("lim_f", 0.0), d.get("lim_r", 0.0), d.get("ax", 0.0), d.get("ay", 0.0), rad_to_deg(car.yaw_rate),
-		_track_hud()]
+		"Pad" if car.steer_analog else "Tasten", car.steer, car.steer_eff,
+		"   Quietschen" if car.squeal else "", "   Spuren" if car.skid_f or car.skid_r else "", _track_hud()]
 	if shot_frames >= 0:
 		shot_frames += 1
 		if shot_frames == 330:

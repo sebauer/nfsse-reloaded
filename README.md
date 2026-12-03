@@ -6,9 +6,9 @@ the game, and tune its values live with sliders. The tuned values can be written
 **Status:** `car_model.gd` is a floating point port of the game's car physics (EXE `0x408e0`, see
 docs/EXE.md "Car physics"): 30 Hz ticks, world velocity, velocity-cancelling axle forces with the PBS grip
 curves, friction circle, weight transfer, engine, rpm, wheelspin and automatic gearbox, drag and rolling
-resistance, pedal rates, 1.25 position scale. Left out so far: ABS and traction control, the yaw controller
-of the rally mode, collisions between cars. On a track the parts that read the track data are active as well
-(see "Tracks").
+resistance, pedal rates, steering input (keys and joystick), slide amounts and skid marks, 1.25 position
+scale. Left out so far: ABS and traction control, the yaw controller of the rally mode, collisions between
+cars. On a track the parts that read the track data are active as well (see "Tracks").
 
 The car model without a track was compared tick by tick with the EXE's own car update running in an emulator
 (straight line, braking, steering, rally mode): speeds agree within 0.1 m/s, gear changes on the same tick.
@@ -34,6 +34,29 @@ python3 nfsse/pbs.py export /tmp/nfsse-pbs/SIMDATA/CARSPECS sandbox/cars
 Then open `sandbox/` in Godot 4.5 and run it (F5).
 
 Controls: arrows or WASD, `R` = reset, gamepad (left stick, triggers).
+
+## Steering
+
+The steering input is the game's (docs/EXE.md "Steering input", emulated): the keys use the keyboard path
+`0x483e4` (target 27/256 circle, step from PBS `0x300` and the speed: slower at speed, turning in at half the
+step, centring at 4 ×), the gamepad's left stick the joystick path `0x4853c` (35 steps with a dead zone of 3,
+angle table, rate limited away from the centre, instant towards it). Whichever was used last steers. The HUD
+shows the device, the steering angle and the angle the front axle uses.
+
+Options:
+
+- "Lenküberlauf korrigieren": the game reduces the angle by steer × v/128 (`0x40e05`), but the 32-bit product
+  overflows from |steer × v| = 128 on, so in the game the reduction never exceeds 1/256 circle. Checked, the
+  product is computed without overflow: at speed the front wheels turn less (held key at 200 km/h: 15 instead
+  of 27.5 units), the car scrubs less speed, the lateral limit (`lat_max`) is reached all the same. Off =
+  the game.
+- "Enhanced: Tastaturlenkung × 2" = the patch option `steer=2` (PBS `0x300` × 2).
+- "Enhanced: Analoglenkung fein" = the patch option `analog` (angle interpolated inside each joystick step).
+
+Skid marks follow the game's condition (`0x671dc`): per axle, slide amount (`+0x405/+0x409`) ≥ 60 with axle
+flag 1 or 2. On a flat road that is mainly locked-wheel braking (brake pedal > 245) and real slides; cornering
+at the grip limit and full-throttle starts leave none. "Quietschen" in the HUD is the squeal condition of
+`0x41709` (no sound attached).
 
 ## Tracks
 
