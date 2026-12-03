@@ -265,17 +265,8 @@ a car change loads its model. From the data and the EXE:
   alpha scissor; backfaces culled, two-sided polygons twice.
 - Tail lights: the pixels of palette index 254 get the car type's colour from the EXE's table, the lit one while
   the brake pedal is above 10 (`0x66921`), as in the game.
-- Wheels: the tyre quad (labels `lt_frnt` ...) and the inner disc `circ` of each wheel are a node pivoting at the
-  tyre quad's centre; all of them roll, the front ones steer (see below).
-- The game draws the tyre quads after the body (render group `outside`), so they always cover it. Without that a
-  turned tyre's inner half vanished behind the flat side panel, whose texture has the wheel arch painted dark: the
-  "black block" beside the steered wheel (also the `circ` disc below the sill). The tyre shader pulls each tyre
-  vertex towards the camera along its view ray (same pixel, smaller depth) up to the body side it sits in (plane
-  through the tyre quad's centre + the exported `body_gap`, over the cosine to the side's normal), only while the
-  camera is outside that side, and along the car no further than 1.15 × r from the wheel centre (the arch). So
-  the far side's wheels keep their true depth (never through the body), and a tyre edge turned in behind the
-  fender stays hidden at flat angles. The Warrior's tyres sit 6 cm inside its sides (22 cm at the rear) and are
-  drawn over them from that side.
+- Wheels: four nodes on the tyre quads' axles (labels `lt_frnt` ...); all of them roll, the front ones steer (see
+  below). What is drawn there is modernised (below); the game draws two flat discs per wheel over the body.
 - Body lean (`0x66dd9`): the whole model, wheels included, is drawn with pitch + lean `+0x369` and roll + ¾ of lean
   `+0x365` (`car.lean_*`, 30 Hz steps, not interpolated); braking dips the nose, a left turn rolls it to the right.
   Read from the code, the signs follow the sandbox's convention (game angles negated); not compared with the game.
@@ -289,8 +280,7 @@ Not as in the game (modernisation, see docs/EXE.md "Car model" for what the game
   overflow"; keys held: 40.5 units = 57° standing, 26.8 = 38° at 140 km/h), about the tyre quad's centre. The game
   turns only the wheel on the camera's side, none while the camera is within 14° of the car's axis, by steering
   `+0x18` / 32 × the morph's own turn (`0x6634c`, Viper 26.6° / 29.1°: 22° at the keyboard's 27 units), blending
-  the morph's vertices. The tyre quad is drawn two-sided, so a wheel turned away from the camera shows its back
-  (the picture mirrored) instead of a hole.
+  the morph's vertices. Here they turn about a kingpin halfway into the 3D tyre's width (below).
 - Rolling wheels: the game swaps four tyre pictures by speed (standing, two alternating, blurred above
   30 m/s). Here the standing picture `tire1` turns for real, angle += v / r × dt with r = the drawn tyre's radius
   (half the tyre quad's height, `roll_radius` in the export: Viper 45 units = 0.35 m; the physics keeps PBS `0x60`,
@@ -302,6 +292,26 @@ Not as in the game (modernisation, see docs/EXE.md "Car model" for what the game
   smoke point. The game's far limit (no car beyond 180 m depth) is left to Godot's culling.
 - The F512TR's tail strip has a texture slot `red` without a picture; drawn flat in its tail light colour
   (assumed).
+- 3D tyres instead of the game's two flat discs (the tyre quad with the rim picture and the dark `circ` disc
+  further in, both not drawn): a 32-sided cylinder of the drawn radius (`roll_radius`). Outer face = the tyre
+  picture with the quad's own (y, z) → uv mapping, inner face the same picture × 0.45 (mirrored, as seen from
+  inside), tread in the picture's rubber colour (mean of its outer ring) with fine grooves and a little shading by
+  the normal; transparent picture pixels inside the disc show that rubber colour. Outer face where the game's
+  quad is. Width = the real car's stock tyre section width of the time, front / rear (`TYRE_WIDTH`, e.g. Viper
+  0.275 / 0.335 m, NSX 0.205 / 0.225), 0.24 m for other cars; the `circ` discs (0.24 ... 0.41 m inboard) follow
+  the same front/rear proportions but are too deep for most cars. The front wheels turn about a kingpin halfway
+  into the tyre's width.
+- Wheel arches and wells instead of the game's "tyres always over the body" (render group `outside`): the body
+  sides run flat through the wheels with the arch only painted dark. Per wheel a tube along x is cut out of the
+  body by its shader (every body pixel inside it is discarded: the side panel, the underside, the `shad` strip) and
+  closed by a dark liner (faces visible from inside only), so the tyre sits in real depth with plain depth
+  testing. Tube cross-section: within r + 4 cm of the wheel centre along the car, up to the circle of that radius
+  but at most 1.2 cm below the body's lowest upward-facing surface above it (vertical rays through the body
+  triangles, 24 points along × 8 across the tube), front and rear wall down to the body's underside there (rays
+  down). The tube runs from the body side inboard as deep as the tyre reaches at 60° lock + 4 cm; the liner's
+  outer edge follows the body side (horizontal rays). Derived from the geometry, not from the painted arch
+  (black cars, dark windows). The tyre quads reach the fender top (Viper: tyre top 87 units, fender edge 85 ...
+  90), so a sliver of tyre shows above the fender line at some angles, as in the game.
 
 ## Cockpit view
 

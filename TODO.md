@@ -87,8 +87,8 @@ static reading, not checked by emulation or in the game.
 - [x] Car model: the game's high-poly model from the CFM (`nfsse/cfm.py`, `car_mesh.gd`), every car with an export,
   box fallback without one. Placement by the car origin on the road (tyres 2.3 cm below), scale 1/128 m from the
   EXE's box loader `0x65160`; brake lights by palette index 254 as in the game (`0x66921`); front wheels turned
-  (see Modernisation: both wheels, physics angle), tyres drawn over the body like the game's render group
-  `outside` (depth pull, which fixed the black block beside steered wheels); low-poly model beyond 50 m depth
+  (see Modernisation: both wheels, physics angle), 3D tyres in cut-out wheel arches with wells (see
+  Modernisation; replaced the game's "tyres over the body" render group `outside`); low-poly model beyond 50 m depth
   (`0x66d08`). Left open: police lights not drawn (masks exported); F512TR slot `red` drawn flat
   (**assumed**); the `!xxx` palette (VGA 48 ... 71 for the player car, `0x64f78`) **not traced**; compare the look
   with the game (steered wheels in a 3/4 view, the Warrior).
@@ -106,9 +106,14 @@ static reading, not checked by emulation or in the game.
   maybe a radial-blur shader instead of the fade; wheels in the air keep their speed (no spin-down).
 
 - [x] Steered front wheels: both turn in every view by the physics' front axle angle `steer_eff` (the game: camera
-  side only, morph angle, `0x6634c`); tyre depth pull limited to the camera's side and the arch, tyre quad
-  two-sided. Open: the inner disc `circ` swings out behind the tyre at large angles (57° standing with the
-  × 1.5) and shows as a dark strip below the sill, like the tyre's tread; tyre tread/width not modelled.
+  side only, morph angle, `0x6634c`), about a kingpin halfway into the tyre's width.
+- [x] 3D tyres, wheel arches and wells (README "Car model"): each wheel a cylinder (rim picture outside, darkened
+  inside, rubber tread; width = the real car's tyre), the game's tyre quad and `circ` disc not drawn; the body
+  shader cuts a tube per wheel out of the body (arch circle r + 4 cm, clipped below the fender found by rays), a
+  dark liner closes it. No depth tricks any more. Open: the tyre quads reach the fender top (Viper tyre top 87
+  units, fender edge 85 ... 90), so a 1 ... 2 cm sliver of tyre shows above the fender line from the front at
+  some angles; at full lock (57° standing) the tyre swings 0.3 m out of the body (real cars ~35°); the Warrior's
+  wheel skirts are cut away with the arch; tread pattern is a simple groove stripe, no lighting.
 - [x] Camera pan slider (`--pan=<deg>`): orbits the chase views around the car; cockpit/in-car ignore it.
   Open: at side angles the wall clamp pulls the camera in on narrow roads (the car then leaves the frame's
   centre).
