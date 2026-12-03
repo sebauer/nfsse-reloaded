@@ -22,6 +22,7 @@ var skid_mm: MultiMeshInstance3D
 var skid_i := 0
 var accum := 0.0
 var shot_frames := -1        # --shot=<path>: save a screenshot after a few seconds of driving
+var shot_seg := -1           # --seg=<n>: start on segment n of the track (with --shot: short straight run)
 var flat_root: Node3D        # the flat test ground and its layout
 var track_root: Node3D       # the loaded track: glb model and debug lines (null on the test ground)
 var road_lines: MeshInstance3D
@@ -45,17 +46,49 @@ var snd: CarSound            # the car's sounds from the game's sound banks (sil
 const HORIZON_PX_PER_TURN := 1280.0
 ## Vertically the game does not project: it draws the rows flat on the screen, HORIZON_ROW_SCALE screen
 ## rows per image row at 640x480 (EXE 0x14191), with the shape's centre row on the projected horizon line.
-## The angle of a row therefore depends on the game's field of view. NOT CONFIRMED: 85 degrees is the
-## initial value of the first view object (data 0xe8de8; the others hold 96 and 70); which one the race
-## view uses and whether it changes at run time is open. The panorama uses rows = tan(elevation) × f / scale.
-const HORIZON_GAME_FOV_DEG := 85.0
+## The angle of a row therefore depends on the game's field of view: the chase views use view object 1
+## (data 0xe8e08, 96 degrees across the 640 px width, square pixels; the cockpit uses 85, data 0xe8de8).
+## Static reading, see docs/EXE.md "Camera". The panorama uses rows = tan(elevation) × f / scale.
+const HORIZON_GAME_FOV_DEG := 96.0        # = GAME_CAM_FOV_DEG
 const HORIZON_GAME_WIDTH := 640.0
 const HORIZON_ROW_SCALE := 2.0
 ## Fallback for the row on the true horizon if <T>_horizon.json is missing (fraction of the height).
 const HORIZON_ROW_FALLBACK := 0.8
-## Ambient light on a track with a horizon: a fixed neutral colour instead of the sky, so that the picture
-## (a sunset, for example) does not tint the track model. A guess, close to the procedural sky.
-const HORIZON_AMBIENT := Color(0.45, 0.48, 0.55)
+
+## Light. The game draws its textures unlit at full brightness; the sandbox keeps a sun with shadows but
+## balances it so that a lit, level surface shows about the texture's own colour: sun energy × sin(elevation)
+## + ambient ≈ 1 (Godot's directional light gives albedo × energy × N·L). Shadows keep the ambient part.
+## Neutral linear tonemapping (exposure 1): no filmic/AgX desaturation, and the sky (the game's horizon
+## picture) passes through unchanged, like the track. Fixed ambient colour instead of the sky, so that a
+## horizon picture (a sunset, for example) does not tint the track model.
+const SUN_ROTATION_DEG := Vector3(-50, 30, 0)
+const SUN_ENERGY := 0.8
+const AMBIENT_COLOR := Color(1, 1, 1)
+const AMBIENT_ENERGY := 0.4
+
+## Camera: the game's chase views (docs/EXE.md "Camera"; static reading of the EXE, not compared in game).
+## Mode table at data 0xe80f0, 0x58 bytes per mode: +0 view object (fov), +4 offset x/y/z in metres in
+## the car's frame (x left, y up, z forward), +0x18 behaviour type, +0x2c easing shift. In a race the
+## views cycle 0 (cockpit), 1, 2, 3 (table +0x24). Modes 2 and 3 are type 3: the offset is turned by the
+## car's pitch and roll and by a heading that follows the car's heading by 1/8 per update (shift 3,
+## 0x13cd1); the camera looks along that heading, pitched 1.25 × the car's pitch (0x1409c), rolled with the
+## car. No look-at point, so on a level road the horizon is in the middle of the screen.
+const GAME_CAMS := [
+	["Spiel: Verfolger nah (Modus 2)", Vector3(0, 1.7, -4.0)],
+	["Spiel: Verfolger fern (Modus 3)", Vector3(0, 2.8, -6.2)],
+]
+## View object 1 (data 0xe8e08) of the chase views: 96 degrees across the 640 px width of 640x480 with
+## square pixels (the projection 0x83b5c scales x and y by the same 320 / tan(fov / 2)). The sandbox keeps
+## the game's vertical angle (Hor+): 2 × atan(tan(48°) × 480 / 640) = 79.6° at any aspect ratio.
+const GAME_CAM_FOV_DEG := 96.0
+const GAME_CAM_EASE := 1.0 / 8.0        # heading easing per update (table +0x2c = 3)
+## NOT CONFIRMED: the camera routine 0x136b0 is called from the frame routine 0x5bc40 (under the flags
+## [0x65c8c] / [0x63e1c]); whether that is once per 30 Hz physics tick or per drawn frame is not traced.
+## The sandbox eases per 30 Hz tick.
+const GAME_CAM_RATE := 30.0
+const GAME_CAM_PITCH_SCALE := 1.25
+## Old sandbox camera (smoothed heading, 9 m behind, 3.5 m up, looking at a point 4 m ahead).
+const SANDBOX_CAM_FOV := 65.0
 
 ## Sky shader: heading -> u (repeating, optionally every second width mirrored), tan(elevation) -> row.
 ## Above the picture the colour of its first pixel, below it the colour of its last pixel, as in the game
@@ -122,9 +155,24 @@ func _ready() -> void:
 	_scan_cars()
 	for a in OS.get_cmdline_user_args():
 		if a.begins_with("--shot="): shot_frames = 0
+		if a.begins_with("--seg="): shot_seg = int(a.substr(6))
+		if a.begins_with("--cam="): cam_mode = clampi(int(a.substr(6)), 0, GAME_CAMS.size())   # 0, 1 game, 2 old
 		if a.begins_with("--track="):      # start on a track, e.g. -- --track=AL1
 			var i := track_names.find(a.substr(8))
 			if i >= 0: track_select.select(i + 1); _on_track_selected(i + 1)
+	if shot_seg >= 0: _start_at(shot_seg)
+	cam_select.select(cam_mode)
+
+## Puts the car on segment `seg` of the track, in the right lane (like the reset does for the start).
+func _start_at(seg: int) -> void:
+	if road == null: return
+	var n := road.node(seg)
+	var s := road.start(n, road.verge_r[n] * 0.5)
+	var h: float = s.heading; var p: Vector2 = s.pos
+	car.heading = h; car.segment = n; car.pos = p
+	if car.has_method("_place_on_road"): car.call("_place_on_road")
+	car.prev_pos = car.pos; car.prev_heading = car.heading; car.prev_height = car.height
+	cam_heading = car.heading; cam_seg = car.segment
 
 func _setup_input() -> void:
 	var map := {
@@ -142,17 +190,19 @@ func _build_world() -> void:
 	var e := Environment.new()
 	e.background_mode = Environment.BG_SKY
 	sky_flat = Sky.new(); sky_flat.sky_material = ProceduralSkyMaterial.new(); e.sky = sky_flat
-	e.ambient_light_source = Environment.AMBIENT_SOURCE_SKY
-	e.tonemap_mode = Environment.TONE_MAPPER_FILMIC
+	e.ambient_light_source = Environment.AMBIENT_SOURCE_COLOR
+	e.ambient_light_color = AMBIENT_COLOR; e.ambient_light_energy = AMBIENT_ENERGY
+	e.tonemap_mode = Environment.TONE_MAPPER_LINEAR; e.tonemap_exposure = 1.0
 	we.environment = e; add_child(we); env = e
-	var sun := DirectionalLight3D.new(); sun.rotation_degrees = Vector3(-50, 30, 0)
+	var sun := DirectionalLight3D.new(); sun.rotation_degrees = SUN_ROTATION_DEG
+	sun.light_energy = SUN_ENERGY
 	sun.shadow_enabled = true; add_child(sun)
 
 	# ground with a 10 m grid
 	flat_root = Node3D.new(); add_child(flat_root)
 	var ground := MeshInstance3D.new(); var pm := PlaneMesh.new(); pm.size = Vector2(2000, 2000)
 	ground.mesh = pm
-	var gm := StandardMaterial3D.new(); gm.albedo_color = Color(0.32, 0.36, 0.30)
+	var gm := StandardMaterial3D.new(); gm.albedo_color = Color(1, 1, 1)     # the grid texture alone (the old tint was for filmic + sky light)
 	gm.albedo_texture = _grid_texture(); gm.uv1_scale = Vector3(200, 200, 1)
 	gm.texture_filter = BaseMaterial3D.TEXTURE_FILTER_LINEAR_WITH_MIPMAPS_ANISOTROPIC
 	ground.material_override = gm; flat_root.add_child(ground)
@@ -194,7 +244,7 @@ func _build_world() -> void:
 	sm.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA; sm.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
 	skid_mm.material_override = sm; add_child(skid_mm)
 
-	cam = Camera3D.new(); cam.fov = 65; cam.far = 3000; add_child(cam)
+	cam = Camera3D.new(); cam.fov = SANDBOX_CAM_FOV; cam.far = 3000; add_child(cam)
 
 func _grid_texture() -> ImageTexture:
 	var img := Image.create(64, 64, false, Image.FORMAT_RGB8)
@@ -286,9 +336,8 @@ func _on_track_selected(i: int) -> void:
 	var has_horizon := road != null and _set_horizon("%s/%s/%s_horizon" % [TRACK_DIR, road.track_name, road.track_name])
 	if not has_horizon:      # test ground, or a track without a horizon picture: the procedural sky
 		env.sky = sky_flat
-		env.ambient_light_source = Environment.AMBIENT_SOURCE_SKY
 	car.set_track(road)
-	cam_heading = car.heading; body_up = Vector3.UP
+	cam_heading = car.heading; cam_seg = car.segment; body_up = Vector3.UP
 
 ## Finds the converter's prop meshes (prop_<i>, prop_<i>_2 of two-sided bitmaps) for the knocked-over
 ## drawing. 3D-model props are hit as well, but the game draws them unchanged.
@@ -361,8 +410,6 @@ func _set_horizon(base: String) -> bool:
 	m.set_shader_parameter("horizon_row", row)
 	m.set_shader_parameter("height", h)
 	env.sky = sky_horizon
-	env.ambient_light_source = Environment.AMBIENT_SOURCE_COLOR
-	env.ambient_light_color = HORIZON_AMBIENT
 	return true
 
 ## The track model: the imported scene if the editor has imported it, else read at run time.
@@ -378,6 +425,10 @@ func _load_glb(path: String) -> Node3D:
 ## The converter's glb marks every material opaque. The game keys roadside sprites with palette index 255
 ## (binary transparency), so every material whose texture has alpha gets alpha scissor. Returns the names of
 ## the switched materials.
+## Also, for every material: no specular. The glb asks for that (KHR_materials_specular, factor 0), but
+## Godot's importer ignores it and keeps 0.5, so the ground mirrored the bright sky at grazing angles and the
+## distance looked hazy. And anisotropic filtering (the glb sampler gives plain trilinear), so the road and
+## ground stay sharp towards the horizon.
 func _fix_alpha_materials(root: Node) -> PackedStringArray:
 	var switched := PackedStringArray()
 	var tex_alpha := {}   # Texture2D -> bool
@@ -396,6 +447,8 @@ func _fix_alpha_materials(root: Node) -> PackedStringArray:
 			var bm := m as BaseMaterial3D
 			if bm == null or seen.has(bm): continue
 			seen[bm] = true
+			bm.metallic = 0.0; bm.metallic_specular = 0.0; bm.roughness = 1.0
+			bm.texture_filter = BaseMaterial3D.TEXTURE_FILTER_LINEAR_WITH_MIPMAPS_ANISOTROPIC
 			var tex := bm.albedo_texture
 			if tex == null: continue
 			if not tex_alpha.has(tex): tex_alpha[tex] = _texture_has_alpha(tex)
@@ -457,6 +510,12 @@ func _build_ui() -> void:
 	track_select.focus_mode = Control.FOCUS_NONE
 	box.add_child(track_select)
 	_scan_tracks()
+	cam_select = OptionButton.new(); cam_select.focus_mode = Control.FOCUS_NONE
+	for c in GAME_CAMS: cam_select.add_item(c[0])
+	cam_select.add_item("Sandbox-Kamera (alt)")
+	cam_select.select(cam_mode)
+	cam_select.item_selected.connect(func(i: int) -> void: cam_mode = i)
+	box.add_child(cam_select)
 	var lines := CheckBox.new(); lines.text = "Virtuelle Straße zeigen (Mitte, Rand, Wand)"
 	lines.focus_mode = Control.FOCUS_NONE
 	lines.toggled.connect(func(on):
@@ -575,12 +634,17 @@ func _input_axis() -> Array:
 		brk = max(brk, Input.get_joy_axis(j, JOY_AXIS_TRIGGER_LEFT))
 	else:
 		steer_pad = false
-	if shot_frames >= 0:   # scripted run for the screenshot: accelerate, then turn
+	if shot_frames >= 0 and shot_seg >= 0:   # screenshot on a track segment: short run, straight on
+		thr = 1.0 if shot_frames < 60 else 0.0; st = 0.0; steer_pad = false
+	elif shot_frames >= 0:   # scripted run for the screenshot: accelerate, then turn
 		thr = 1.0; st = 0.6 if shot_frames > 240 else 0.0; steer_pad = false
 	car.steer_analog = steer_pad
 	return [thr, brk, st]
 
-var cam_heading := 0.0
+var cam_heading := 0.0       # camera heading (camera struct +0x78), follows the car's heading
+var cam_mode := 1            # index into GAME_CAMS; GAME_CAMS.size() = the old sandbox camera
+var cam_seg := 0             # the camera's own track segment (camera struct +0x38)
+var cam_select: OptionButton
 var steer_pad := false       # steering with the gamepad's left stick (the game's joystick path)
 
 ## Simulation runs in the car's own fixed 30 Hz ticks; stepped here per rendered frame.
@@ -595,7 +659,7 @@ func _simulate(dt: float) -> void:
 
 ## Back to the start: the origin of the test ground or the start of the track.
 func _reset() -> void:
-	car.reset(); cam_heading = car.heading
+	car.reset(); cam_heading = car.heading; cam_seg = car.segment
 
 ## Orientation of the car body: heading, tilted onto the road plane (`up`).
 func _body_basis(h: float, up: Vector3) -> Basis:
@@ -622,11 +686,7 @@ func _process(dt: float) -> void:
 	else: body.basis = _body_basis(rh, Vector3.UP)
 	for w in body.get_children():
 		if w.name.begins_with("wheel_f"): w.rotation.y = deg_to_rad(car.steer_eff * 360.0 / 256.0)
-	# chase camera: follows only the smoothed heading, fixed distance and height -> constant pitch
-	cam_heading = lerp_angle(cam_heading, rh, 1.0 - exp(-6.0 * dt))
-	var fwd := Vector3(sin(cam_heading), 0, cos(cam_heading))
-	cam.position = body.position - fwd * 9.0 + Vector3(0, 3.5, 0)
-	cam.look_at(body.position + fwd * 4.0 + Vector3(0, 1.0, 0))
+	_update_camera(dt, rh)
 	var d := car.dbg
 	var gname := "R" if car.gear == -2 else ("N" if car.gear == -1 else str(car.gear + 1))
 	hud.text = "%s   %3d km/h   Gang %s   %5d U/min%s\nSchräglauf v %5.1f°  h %5.1f°   Grip-Ausnutzung v %3d%%  h %3d%%\nGrip-Grenze v %4.1f  h %4.1f m/s²   Längs %5.1f  Quer %5.1f m/s²   Gier %5.1f°/s\nLenkung %s %5.1f  wirksam %5.1f (1/256 Kreis)%s%s\n%s\nPfeile/WASD · R = Reset · H = Hupe · Gamepad" % [
@@ -637,11 +697,55 @@ func _process(dt: float) -> void:
 		"   Quietschen" if car.squeal else "", "   Spuren" if car.skid_f or car.skid_r else "", _track_hud()]
 	if shot_frames >= 0:
 		shot_frames += 1
-		if shot_frames == 330:
+		if shot_frames == (120 if shot_seg >= 0 else 330):
 			for a in OS.get_cmdline_user_args():
 				if a.begins_with("--shot="):
 					get_viewport().get_texture().get_image().save_png(a.substr(7))
 			get_tree().quit()
+
+## Chase camera. Game modes 2 and 3 as read from the EXE (0x136b0, type 3; see the consts at the top and
+## docs/EXE.md "Camera"), or the old sandbox camera.
+func _update_camera(dt: float, rh: float) -> void:
+	if cam_mode >= GAME_CAMS.size():
+		# old sandbox camera: follows only the smoothed heading, fixed distance and height
+		cam.fov = SANDBOX_CAM_FOV
+		cam_heading = lerp_angle(cam_heading, rh, 1.0 - exp(-6.0 * dt))
+		var fwd := Vector3(sin(cam_heading), 0, cos(cam_heading))
+		cam.position = body.position - fwd * 9.0 + Vector3(0, 3.5, 0)
+		cam.look_at(body.position + fwd * 4.0 + Vector3(0, 1.0, 0))
+		return
+	# Godot's fov is vertical (keep height): the game's 4:3 vertical angle, wider screens see more at the sides
+	cam.fov = rad_to_deg(2.0 * atan(tan(deg_to_rad(GAME_CAM_FOV_DEG) / 2.0) * 480.0 / 640.0))
+	# heading += (car heading - heading) >> 3 per update (0x13cd1)
+	cam_heading = lerp_angle(cam_heading, rh, 1.0 - pow(1.0 - GAME_CAM_EASE, dt * GAME_CAM_RATE))
+	# offset in the car frame (sandbox: x left, y up, z forward), turned by the car's pitch and roll and the
+	# camera heading (0x13544); the camera looks along the same frame, pitch × 1.25 (0x1409c)
+	var yaw := Basis(Vector3.UP, cam_heading)
+	var tilt := Basis(Vector3(0, 0, 1), car.roll)
+	var off: Vector3 = GAME_CAMS[cam_mode][1]
+	var p := body.position + yaw * Basis(Vector3.RIGHT, -car.pitch) * tilt * off
+	if road != null:
+		# slope term (0x13dbe): + sin(k × slope) × z offset / 2, slope interpolated over the segment,
+		# k = 1.5 downhill and 0.75 uphill: higher behind the car downhill, lower uphill
+		var n0 := road.node(car.segment); var n1 := road.node(car.segment + 1)
+		var len := maxf(Vector2(road.pos[n1].x - road.pos[n0].x, road.pos[n1].z - road.pos[n0].z).length(), 0.01)
+		var f := clampf(road.along(car.segment, car.pos) / len, 0.0, 1.0)
+		var sl := lerpf(road.slope[n0], road.slope[n1], f)
+		p.y += 0.5 * sin(sl * (0.75 if sl > 0.0 else 1.5)) * off.z
+		# keep the camera between the track's invisible walls (0x13eb7 ... 0x14067): its own segment, and the
+		# offset across the road clamped to the barrier distances of that node
+		var d := car.segment - cam_seg
+		if road.closed: d = posmod(d + (road.count >> 1), road.count) - (road.count >> 1)
+		if absi(d) > 16: cam_seg = car.segment
+		cam_seg = road.track_segment(cam_seg, Vector2(p.x, p.z))
+		var nc := road.node(cam_seg)
+		var lat := road.lateral(cam_seg, Vector2(p.x, p.z))
+		var cl := clampf(lat, -road.barrier_l[nc], road.barrier_r[nc])
+		if cl != lat:
+			var h := road.heading[nc]
+			p.x += -cos(h) * (cl - lat); p.z += sin(h) * (cl - lat)
+	cam.position = p
+	cam.basis = yaw * Basis(Vector3.RIGHT, -car.pitch * GAME_CAM_PITCH_SCALE) * tilt * Basis(Vector3.UP, PI)
 
 ## HUD line for the track: segment (car +0x48), offset from the road centre, surface, grip bonus.
 func _track_hud() -> String:
