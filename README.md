@@ -43,6 +43,8 @@ needs two files:
   TRI with AndyGura's [nfs-resources-converter](https://github.com/AndyGura/nfs-resources-converter), import
   its output into Blender (Forward X, Up Z) and export glTF binary with the textures embedded. Godot imports
   the glb when the project is opened in the editor; without the import it is read at run time.
+  The converter's glb marks all materials opaque, so at load every material whose texture has alpha (the
+  roadside objects) is switched to alpha scissor (threshold 0.5, no backface culling).
 
 The physics runs in the coordinates of the TRI file with x negated (`track_road.gd`): the game's velocity has
 this axis too, and it makes the frame right-handed. The glb holds TRI (x, y, z) as (−z, y, −x), so it only

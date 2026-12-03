@@ -212,6 +212,7 @@ func _on_track_selected(i: int) -> void:
 			# The converter's glb holds TRI (x, y, z) as (-z, y, -x). The sandbox uses (-x, y, z)
 			# (see TrackRoad), which is the glb turned by +90 degrees about the y axis.
 			model.rotation.y = PI / 2.0
+			_fix_alpha_materials(model)
 			track_root.add_child(model)
 			status.text = "%s geladen (%d Knoten)" % [road.track_name, road.count]
 		else:
@@ -231,6 +232,46 @@ func _load_glb(path: String) -> Node3D:
 	var doc := GLTFDocument.new(); var st := GLTFState.new()
 	if doc.append_from_file(ProjectSettings.globalize_path(path), st) != OK: return null
 	return doc.generate_scene(st) as Node3D
+
+## The converter's glb marks every material opaque. The game keys roadside sprites with palette index 255
+## (binary transparency), so every material whose texture has alpha gets alpha scissor. Returns the names of
+## the switched materials.
+func _fix_alpha_materials(root: Node) -> PackedStringArray:
+	var switched := PackedStringArray()
+	var tex_alpha := {}   # Texture2D -> bool
+	var seen := {}        # Material -> true
+	var stack: Array[Node] = [root]
+	while not stack.is_empty():
+		var n: Node = stack.pop_back()
+		for c in n.get_children(): stack.append(c)
+		var mi := n as MeshInstance3D
+		if mi == null or mi.mesh == null: continue
+		var mats: Array[Material] = [mi.material_override]
+		for s in mi.mesh.get_surface_count():
+			mats.append(mi.mesh.surface_get_material(s))
+			mats.append(mi.get_surface_override_material(s))
+		for m in mats:
+			var bm := m as BaseMaterial3D
+			if bm == null or seen.has(bm): continue
+			seen[bm] = true
+			var tex := bm.albedo_texture
+			if tex == null: continue
+			if not tex_alpha.has(tex): tex_alpha[tex] = _texture_has_alpha(tex)
+			var has_alpha: bool = tex_alpha[tex]
+			if not has_alpha: continue
+			bm.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA_SCISSOR
+			bm.alpha_scissor_threshold = 0.5
+			bm.cull_mode = BaseMaterial3D.CULL_DISABLED
+			switched.append(bm.resource_name)
+	return switched
+
+func _texture_has_alpha(tex: Texture2D) -> bool:
+	var img := tex.get_image()
+	if img == null or img.is_empty(): return false
+	if img.is_compressed():
+		img = img.duplicate() as Image
+		if img.decompress() != OK: return false
+	return img.detect_alpha() != Image.ALPHA_NONE
 
 ## Debug lines of the virtual road: centre (white), verges (yellow), barriers (red).
 func _road_lines(r: TrackRoad) -> MeshInstance3D:
