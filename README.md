@@ -16,7 +16,7 @@ Viper, full throttle from standstill, measured like the game's statistics (clock
 2.24, quarter mile = 403 m of speedometer distance): 0–60 mph 4.9 s, 0–100 mph 10.8 s, quarter mile 13.4 s at
 114 mph. The game on Rusty Springs: 4.8 s, 10.6 s, 13.2 s at 111 mph.
 
-"Rallye-Modus" switches the global flag `[0x4dd2c]`: the game's rally cheat, off in a normal race. The
+"Rally mode" switches the global flag `[0x4dd2c]`: the game's rally cheat, off in a normal race. The
 gearbox is the game's automatic (shift points from the PBS); there are no keys for manual shifting.
 
 ## Setup
@@ -57,7 +57,7 @@ sandbox camera), `--nopanel`, `--shot=<png>`.
 
 `car_sound.gd` plays the samples of the car's bank (`VIPERSW` for `DVIPER`, …) and of the collision bank
 `COLLSWWT` the way the EXE does (docs/EXE.md "Car sound"), one pass per physics tick, with the game's own
-0..127 values for volume, pitch and pan. "Lautstärke Sound-Effekte" is the game's effects volume (0 = off).
+0..127 values for volume, pitch and pan. "Sound effects volume" is the game's effects volume (0 = off).
 
 As in the EXE (compared tick by tick with the game's sound code in an emulator, except where noted):
 
@@ -74,7 +74,7 @@ As in the EXE (compared tick by tick with the game's sound code in an emulator, 
   the other type and silent in the game too; there is no scraping sound in the game. Read from the code,
   not compared in the emulator; the same goes for the horn, tunnels (wind louder and higher), the swinging
   wind pitch and the roadside loop of some track sections.
-- The sound selector: "Ton nach Ansicht" (default) uses the cockpit sound in the two views inside the car
+- The sound selector: "Sound by view" (default) uses the cockpit sound in the two views inside the car
   and the outside sound in the chase views; the other two entries force one of them. The cockpit sound is
   what the game does in its cockpit view. The outside sound: everything fades with the distance to the
   camera (silent from 32 m), the wind is at 60 % and there is no shift sound.
@@ -101,22 +101,22 @@ shows the device, the steering angle and the angle the front axle uses.
 
 Options:
 
-- "Lenküberlauf korrigieren": the game reduces the angle by steer × v/128 (`0x40e05`), but the 32-bit product
+- "Fix steering overflow": the game reduces the angle by steer × v/128 (`0x40e05`), but the 32-bit product
   overflows from |steer × v| = 128 on, so in the game the reduction never exceeds 1/256 circle. Checked, the
   product is computed without overflow: at speed the front wheels turn less (held key at 200 km/h: 15 instead
   of 27.5 units), the car scrubs less speed, the lateral limit (`lat_max`) is reached all the same. Off =
   the game.
-- "Enhanced: Tastaturlenkung × 2" = the patch option `steer=2` (PBS `0x300` × 2).
-- "Enhanced: Analoglenkung fein" = the patch option `analog` (angle interpolated inside each joystick step).
+- "Enhanced: keyboard steering × 2" = the patch option `steer=2` (PBS `0x300` × 2).
+- "Enhanced: fine analog steering" = the patch option `analog` (angle interpolated inside each joystick step).
 
 Skid marks follow the game's condition (`0x671dc`): per axle, slide amount (`+0x405/+0x409`) ≥ 60 with axle
 flag 1 or 2. On a flat road that is mainly locked-wheel braking (brake pedal > 245) and real slides; cornering
-at the grip limit and full-throttle starts leave none. "Quietschen" in the HUD is the squeal condition of
+at the grip limit and full-throttle starts leave none. "Squeal" in the HUD is the squeal condition of
 `0x41709` (no sound attached).
 
 ## Tracks
 
-The track selector under the car list switches between "Testgelände" (flat ground) and every track found in
+The track selector under the car list switches between "Test ground" (flat ground) and every track found in
 `sandbox/tracks/<T>/`. Track data is EA data: `sandbox/tracks/` is ignored by git, keep it that way. A track
 needs the first file, the other two are optional:
 
@@ -152,7 +152,7 @@ needs the first file, the other two are optional:
 The physics runs in the coordinates of the TRI file with x negated (`track_road.gd`): the game's velocity has
 this axis too, and it makes the frame right-handed. The glb holds TRI (x, y, z) as (−z, y, −x), so it only
 gets a fixed turn of +90° about the y axis; every road node of AL1 then has a terrain vertex within 1.4 cm.
-"Virtuelle Straße zeigen" draws the road centre (white), the verges (yellow) and the walls (red) over the model.
+"Show virtual road" draws the road centre (white), the verges (yellow) and the walls (red) over the model.
 The HUD shows the segment (car `+0x48`), the offset from the road centre, the surface, the grip bonus and the
 position in TRI coordinates. `-- --track=AL1` on the command line starts on a track.
 
@@ -217,7 +217,7 @@ The camera selector under the track list offers the game's four race views (key 
 sandbox camera (`-- --cam=0..4` on the command line; 3 is the default). From the EXE (docs/EXE.md "Camera";
 read from the code, not compared in the game):
 
-- Mode 2 ("nah"): 1.7 m up, 4.0 m behind the car's origin; mode 3 ("fern"): 2.8 m up, 6.2 m behind.
+- Mode 2 ("chase, near"): 1.7 m up, 4.0 m behind the car's origin; mode 3 ("chase, far"): 2.8 m up, 6.2 m behind.
 - The offset turns with the car's pitch and roll and with a camera heading that follows the car's heading by
   1/8 per update. The camera looks along that heading, pitched 1.25 × the car's pitch and rolled with the
   car: no look-at point, so on a level road the horizon is on the projection centre: row 224 of 480 (the

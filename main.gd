@@ -8,7 +8,7 @@ extends Node3D
 
 const CAR_DIR := "res://cars"
 const TRACK_DIR := "res://tracks"
-const FLAT_NAME := "Testgelände"
+const FLAT_NAME := "Test ground"
 
 var car := CarModel.new()
 var car_files: Array[String] = []
@@ -95,10 +95,10 @@ const AMBIENT_ENERGY := 0.4
 ## Entries: name, offset in the sandbox frame (x left, y up, z forward), fov across the 640 px width,
 ## projection centre row on the 640x480 screen (cockpit: replaced by the car's value, cockpit_centre_row()).
 const GAME_CAMS := [
-	["Spiel: Cockpit (Modus 0)", Vector3(0.4, 0.9, 0.0), 85.0, 240.0],
-	["Spiel: Innen Mitte (Modus 1)", Vector3(0.0, 0.9, 0.0), 96.0, 224.0],
-	["Spiel: Verfolger nah (Modus 2)", Vector3(0, 1.7, -4.0), 96.0, 224.0],
-	["Spiel: Verfolger fern (Modus 3)", Vector3(0, 2.8, -6.2), 96.0, 224.0],
+	["Game: cockpit (mode 0)", Vector3(0.4, 0.9, 0.0), 85.0, 240.0],
+	["Game: in-car, centre (mode 1)", Vector3(0.0, 0.9, 0.0), 96.0, 224.0],
+	["Game: chase, near (mode 2)", Vector3(0, 1.7, -4.0), 96.0, 224.0],
+	["Game: chase, far (mode 3)", Vector3(0, 2.8, -6.2), 96.0, 224.0],
 ]
 const CAM_COCKPIT := 0
 const CAM_IN_CAR := 1
@@ -167,25 +167,25 @@ void sky() {
 
 # param, min, max, step, label, from PBS?
 const PARAMS := [
-	["mass", 600.0, 2500.0, 1.0, "Masse kg (0x008)", true],
-	["front_share", 0.3, 0.7, 0.01, "Lastanteil vorn (0x000/0x004)", true],
-	["wheelbase", 2.0, 3.2, 0.01, "Radstand m (0x040)", true],
-	["weight_transfer", 0.0, 1.5, 0.01, "Gewichtsverlagerung (0x024)", true],
-	["grip_front", 0.5, 6.0, 0.01, "Grip vorn (0x2DC)", true],
-	["grip_rear", 0.5, 6.0, 0.01, "Grip hinten (0x2E0)", true],
-	["curve_scale_front", 0.3, 1.8, 0.01, "Kurve vorn × (0x374)", true],
-	["curve_scale_rear", 0.3, 1.8, 0.01, "Kurve hinten × (0x574)", true],
-	["lat_max", 5.0, 40.0, 0.1, "max. Querbeschl. (0x31C)", true],
-	["efficiency", 0.2, 1.5, 0.01, "Wirkungsgrad (0x03C)", true],
-	["drive_scale", 100.0, 1500.0, 1.0, "Antriebsfaktor (0x328)", true],
-	["final_drive", 2.0, 5.5, 0.01, "Achsübersetzung (0x05C)", true],
-	["front_drive", 0.0, 1.0, 0.01, "Antrieb vorn (0x018)", true],
-	["brake_front", 0.3, 0.9, 0.01, "Bremsbalance vorn (0x01C)", true],
-	["brake_max_low", 5.0, 60.0, 0.1, "Bremse max <27 m/s (0x028)", true],
-	["drag", 0.05, 1.5, 0.01, "Luftwiderstand (0x034)", true],
-	["top_speed", 40.0, 110.0, 0.1, "Vmax m/s (0x038)", true],
-	["engine_brake", 0.0, 60.0, 1.0, "Motorbremse (0x368)", true],
-	["steer_step_kbd", 1.0, 16.0, 1.0, "Lenkschritt Tastatur (0x300)", true],
+	["mass", 600.0, 2500.0, 1.0, "Mass kg (0x008)", true],
+	["front_share", 0.3, 0.7, 0.01, "Front weight share (0x000/0x004)", true],
+	["wheelbase", 2.0, 3.2, 0.01, "Wheelbase m (0x040)", true],
+	["weight_transfer", 0.0, 1.5, 0.01, "Weight transfer (0x024)", true],
+	["grip_front", 0.5, 6.0, 0.01, "Front grip (0x2DC)", true],
+	["grip_rear", 0.5, 6.0, 0.01, "Rear grip (0x2E0)", true],
+	["curve_scale_front", 0.3, 1.8, 0.01, "Front grip curve × (0x374)", true],
+	["curve_scale_rear", 0.3, 1.8, 0.01, "Rear grip curve × (0x574)", true],
+	["lat_max", 5.0, 40.0, 0.1, "Max. lateral accel. (0x31C)", true],
+	["efficiency", 0.2, 1.5, 0.01, "Drivetrain efficiency (0x03C)", true],
+	["drive_scale", 100.0, 1500.0, 1.0, "Drive force scale (0x328)", true],
+	["final_drive", 2.0, 5.5, 0.01, "Final drive (0x05C)", true],
+	["front_drive", 0.0, 1.0, 0.01, "Front drive share (0x018)", true],
+	["brake_front", 0.3, 0.9, 0.01, "Front brake bias (0x01C)", true],
+	["brake_max_low", 5.0, 60.0, 0.1, "Max. brake <27 m/s (0x028)", true],
+	["drag", 0.05, 1.5, 0.01, "Drag (0x034)", true],
+	["top_speed", 40.0, 110.0, 0.1, "Top speed m/s (0x038)", true],
+	["engine_brake", 0.0, 60.0, 1.0, "Engine braking (0x368)", true],
+	["steer_step_kbd", 1.0, 16.0, 1.0, "Keyboard steering step (0x300)", true],
 ]
 
 
@@ -360,7 +360,7 @@ func _on_track_selected(i: int) -> void:
 	if i > 0:
 		var t := track_names[i - 1]
 		road = TrackRoad.load_json("%s/%s/%s_road.json" % [TRACK_DIR, t, t])
-		if road == null: status.text = "Straßen-JSON nicht lesbar: " + t
+		if road == null: status.text = "Cannot read road JSON: " + t
 	flat_root.visible = road == null
 	skid_mm.multimesh.visible_instance_count = 0; skid_i = 0
 	if road != null:
@@ -373,9 +373,9 @@ func _on_track_selected(i: int) -> void:
 			_fix_alpha_materials(model)
 			track_root.add_child(model)
 			_collect_props(model)
-			status.text = "%s geladen (%d Knoten)" % [road.track_name, road.count]
+			status.text = "%s loaded (%d nodes)" % [road.track_name, road.count]
 		else:
-			status.text = "%s: kein %s.glb gefunden, nur die virtuelle Straße" % [road.track_name, road.track_name]
+			status.text = "%s: no %s.glb found, virtual road only" % [road.track_name, road.track_name]
 		road_lines = _road_lines(road)
 		road_lines.visible = show_road or model == null
 		track_root.add_child(road_lines)
@@ -586,26 +586,26 @@ func _build_ui() -> void:
 	_scan_tracks()
 	cam_select = OptionButton.new(); cam_select.focus_mode = Control.FOCUS_NONE
 	for c in GAME_CAMS: cam_select.add_item(c[0])
-	cam_select.add_item("Sandbox-Kamera (alt)")
+	cam_select.add_item("Sandbox camera (old)")
 	cam_select.select(cam_mode)
 	cam_select.item_selected.connect(func(i: int) -> void: cam_mode = i)
 	box.add_child(cam_select)
-	var lines := CheckBox.new(); lines.text = "Virtuelle Straße zeigen (Mitte, Rand, Wand)"
+	var lines := CheckBox.new(); lines.text = "Show virtual road (centre, verges, walls)"
 	lines.focus_mode = Control.FOCUS_NONE
 	lines.toggled.connect(func(on):
 		show_road = on
 		if road_lines: road_lines.visible = on)
 	box.add_child(lines)
 
-	var legend := Label.new(); legend.text = "weiß = PBS-Feld · gelb = nur Sandbox · Physik 30 Hz wie im EXE"
+	var legend := Label.new(); legend.text = "white = PBS field · yellow = sandbox only · physics 30 Hz (EXE)"
 	legend.add_theme_font_size_override("font_size", 12); box.add_child(legend)
-	var mode := CheckBox.new(); mode.text = "Rallye-Modus (Cheat, Flag [0x4dd2c])"
+	var mode := CheckBox.new(); mode.text = "Rally mode (cheat, flag [0x4dd2c])"
 	mode.focus_mode = Control.FOCUS_NONE
 	mode.toggled.connect(func(on): car.mode_m = on; car._update_limits(0.0))
 	box.add_child(mode)
-	for opt in [["Lenküberlauf korrigieren (0x40e3c)", func(on: bool) -> void: car.fix_steer_overflow = on],
-			["Enhanced: Tastaturlenkung × 2 (steer=2)", func(on: bool) -> void: car.steer_kbd_mult = 2 if on else 1],
-			["Enhanced: Analoglenkung fein (analog)", func(on: bool) -> void: car.analog_fine = on]]:
+	for opt in [["Fix steering overflow (0x40e3c)", func(on: bool) -> void: car.fix_steer_overflow = on],
+			["Enhanced: keyboard steering × 2 (steer=2)", func(on: bool) -> void: car.steer_kbd_mult = 2 if on else 1],
+			["Enhanced: fine analog steering (analog)", func(on: bool) -> void: car.analog_fine = on]]:
 		var cb := CheckBox.new(); cb.text = opt[0]; cb.focus_mode = Control.FOCUS_NONE
 		cb.toggled.connect(opt[1]); box.add_child(cb)
 
@@ -617,11 +617,11 @@ func _build_ui() -> void:
 	vol.focus_mode = Control.FOCUS_NONE
 	vol.value_changed.connect(func(v: float):
 		snd.fx_volume = int(v)
-		vol_label.text = "Lautstärke Sound-Effekte: %d / 127%s" % [int(v), "  (aus)" if int(v) == 0 else ""])
+		vol_label.text = "Sound effects volume: %d / 127%s" % [int(v), "  (off)" if int(v) == 0 else ""])
 	box.add_child(vol); vol.value = 100
 	var incar := OptionButton.new(); incar.focus_mode = Control.FOCUS_NONE
-	for t in ["Ton nach Ansicht (Cockpit/innen = Cockpit-Ton)", "Ton immer wie im Cockpit (mit Schaltgeräusch)",
-			"Ton immer wie außen"]:
+	for t in ["Sound by view (cockpit/in-car: cockpit)", "Always cockpit sound (with shift sound)",
+			"Always outside sound"]:
 		incar.add_item(t)
 	incar.select(sound_view)
 	incar.item_selected.connect(func(i: int) -> void: sound_view = i)
@@ -638,7 +638,7 @@ func _build_ui() -> void:
 		box.add_child(s); sliders[prm[0]] = s
 
 	var row := HBoxContainer.new(); box.add_child(row)
-	for b in [["Neu laden", _reload_car], ["Reset (R)", _reset], ["Export JSON", _export]]:
+	for b in [["Reload", _reload_car], ["Reset (R)", _reset], ["Export JSON", _export]]:
 		var btn := Button.new(); btn.text = b[0]; btn.focus_mode = Control.FOCUS_NONE
 		btn.pressed.connect(b[1]); row.add_child(btn)
 	status = Label.new(); status.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
@@ -653,7 +653,7 @@ func _scan_cars() -> void:
 	car_files.sort()
 	for f in car_files: car_select.add_item(f.get_basename())
 	if car_files.is_empty():
-		status.text = "Keine Autos in sandbox/cars/. Erst exportieren:\npython3 nfsse/pbs.py export <CARSPECS> sandbox/cars"
+		status.text = "No cars in sandbox/cars/. Export them first:\npython3 nfsse/pbs.py export <CARSPECS> sandbox/cars"
 		_sync_sliders()
 	else:
 		var i := maxi(car_files.find("DVIPER.json"), 0)
@@ -663,11 +663,11 @@ func _on_car_selected(i: int) -> void:
 	var txt := FileAccess.get_file_as_string(CAR_DIR + "/" + car_files[i])
 	var data = JSON.parse_string(txt)
 	if typeof(data) != TYPE_DICTIONARY:
-		status.text = "JSON nicht lesbar: " + car_files[i]; return
+		status.text = "Cannot read JSON: " + car_files[i]; return
 	car.load_pbs(data)
 	cam_heading = car.heading
 	_sync_sliders()
-	status.text = "%s geladen" % car.car_name
+	status.text = "%s loaded" % car.car_name
 	var no_sound := snd.load_car(car.car_name)       # reloads the sound banks for this car
 	if no_sound != "": status.text += "\n" + no_sound
 	var no_dash := cockpit.load_car(car, car.car_name)   # and the dashboard of the cockpit view
@@ -691,11 +691,11 @@ func _on_slider(v: float, k: String) -> void:
 
 func _export() -> void:
 	var c := car.to_pbs()
-	if c.is_empty(): status.text = "Kein PBS-Auto geladen."; return
+	if c.is_empty(): status.text = "No PBS car loaded."; return
 	var path := CAR_DIR + "/" + car.car_name + "_tuned.json"
 	var f := FileAccess.open(path, FileAccess.WRITE); f.store_string(JSON.stringify(c, " "))
 	f.close()
-	status.text = "Geschrieben: %s\npython3 nfsse/pbs.py build sandbox/cars/%s_tuned.json %s.PBS" % [
+	status.text = "Written: %s\npython3 nfsse/pbs.py build sandbox/cars/%s_tuned.json %s.PBS" % [
 		ProjectSettings.globalize_path(path), car.car_name, car.car_name]
 
 func _input_axis() -> Array:
@@ -768,12 +768,12 @@ func _process(dt: float) -> void:
 	_update_camera(dt, rh)
 	var d := car.dbg
 	var gname := "R" if car.gear == -2 else ("N" if car.gear == -1 else str(car.gear + 1))
-	hud.text = "%s   %3d km/h   Gang %s   %5d U/min%s\nSchräglauf v %5.1f°  h %5.1f°   Grip-Ausnutzung v %3d%%  h %3d%%\nGrip-Grenze v %4.1f  h %4.1f m/s²   Längs %5.1f  Quer %5.1f m/s²   Gier %5.1f°/s\nLenkung %s %5.1f  wirksam %5.1f (1/256 Kreis)%s%s\n%s\nPfeile/WASD · R = Reset · H = Hupe · C = Ansicht · F1 = Panel · Gamepad" % [
-		car.car_name, int(car.v_long * 3.6), gname, int(car.rpm), "  [Rallye]" if car.mode_m else "",
+	hud.text = "%s   %3d km/h   Gear %s   %5d rpm%s\nSlip angle F %5.1f°  R %5.1f°   Grip usage F %3d%%  R %3d%%\nGrip limit F %4.1f  R %4.1f m/s²   Long. %5.1f  Lat. %5.1f m/s²   Yaw %5.1f°/s\nSteering %s %5.1f  effective %5.1f (1/256 circle)%s%s\n%s\nArrows/WASD · R = reset · H = horn · C = view · F1 = panel · gamepad" % [
+		car.car_name, int(car.v_long * 3.6), gname, int(car.rpm), "  [Rally]" if car.mode_m else "",
 		d.get("slip_f", 0.0), d.get("slip_r", 0.0), int(d.get("sat_f", 0.0) * 100), int(d.get("sat_r", 0.0) * 100),
 		d.get("lim_f", 0.0), d.get("lim_r", 0.0), d.get("ax", 0.0), d.get("ay", 0.0), rad_to_deg(car.yaw_rate),
-		"Pad" if car.steer_analog else "Tasten", car.steer, car.steer_eff,
-		"   Quietschen" if car.squeal else "", "   Spuren" if car.skid_f or car.skid_r else "", _track_hud()]
+		"pad" if car.steer_analog else "keys", car.steer, car.steer_eff,
+		"   Squeal" if car.squeal else "", "   Skid marks" if car.skid_f or car.skid_r else "", _track_hud()]
 	if shot_frames >= 0:
 		shot_frames += 1
 		if shot_frames == (120 if shot_seg >= 0 else 330):
@@ -886,10 +886,10 @@ func _update_mirror() -> void:
 func _track_hud() -> String:
 	if road == null: return FLAT_NAME
 	var tp := TrackRoad.tri_pos(car.pos)
-	return "%s   Segment %d/%d   Versatz %4.1f m %s   %s   Grip-Bonus %+5.1f m/s²   Assist 1/2^%d   Höhe %6.1f m   TRI x %.0f z %.0f%s" % [
-		road.track_name, car.segment, road.count - 1, abs(car.road_offset), "rechts" if car.road_offset > 0.0 else "links",
-		"Straße" if car.surface == 0 else "Bankett (%d)" % car.surface, car.grip_bonus,
+	return "%s   Segment %d/%d   Road offset %4.1f m %s   %s   Grip bonus %+5.1f m/s²   Assist 1/2^%d   Height %6.1f m   TRI x %.0f z %.0f%s" % [
+		road.track_name, car.segment, road.count - 1, abs(car.road_offset), "right" if car.road_offset > 0.0 else "left",
+		"Road" if car.surface == 0 else "Shoulder (%d)" % car.surface, car.grip_bonus,
 		int(car.dbg.get("assist_k", 0)), car.height, tp.x, tp.y,
-		("   WAND" if car.wall_side != 0 else "") + ("   IN DER LUFT %d" % car.air_ticks if not car.on_ground else "")
-		+ ("   Schilder %d" % car.prop_hits if car.prop_hits > 0 else "")
-		+ ("   CRASH (Spiel) %d" % car.wall_spins if car.wall_spins > 0 else "")]
+		("   WALL" if car.wall_side != 0 else "") + ("   AIRBORNE %d" % car.air_ticks if not car.on_ground else "")
+		+ ("   Signs %d" % car.prop_hits if car.prop_hits > 0 else "")
+		+ ("   CRASH (game) %d" % car.wall_spins if car.wall_spins > 0 else "")]

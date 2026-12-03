@@ -46,19 +46,19 @@ func load_car(c: CarModel, name: String) -> String:
 	_gear_now = car.gear; _gear_from = car.gear
 	var path := "%s/%s/%s.json" % [DASH_DIR, car_name, car_name]
 	if not FileAccess.file_exists(path):
-		hint = "Kein Cockpit für %s (%s fehlt):\npython3 nfsse/dash.py export <Spiel>/SIMDATA/DASH sandbox/cars/dash" % [
+		hint = "No cockpit for %s (%s missing):\npython3 nfsse/dash.py export <game>/SIMDATA/DASH sandbox/cars/dash" % [
 			car_name, ProjectSettings.globalize_path(path)]
 		return hint
 	var data: Variant = JSON.parse_string(FileAccess.get_file_as_string(path))
 	if typeof(data) != TYPE_DICTIONARY:
-		hint = "Cockpit-JSON nicht lesbar: " + path; return hint
+		hint = "Cannot read cockpit JSON: " + path; return hint
 	var shapes: Dictionary = (data as Dictionary).get("shapes", {})
 	for n in shapes:
 		var s: Dictionary = shapes[n]
 		var file := "%s/%s/%s" % [DASH_DIR, car_name, str(s.get("file", ""))]
 		var img := Image.load_from_file(ProjectSettings.globalize_path(file))
 		if img == null or img.is_empty():
-			hint = "Cockpit-Bild fehlt: " + file; return hint
+			hint = "Cockpit image missing: " + file; return hint
 		img.fix_alpha_edges()   # transparent texels take their neighbours' colour: no fringe when filtered
 		tex[n] = ImageTexture.create_from_image(img)
 	info = data

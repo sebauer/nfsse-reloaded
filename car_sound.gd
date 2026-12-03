@@ -123,13 +123,13 @@ func load_car(car_name: String) -> String:
 	hint = ""
 	var bank: String = CAR_BANK.get(car_name.trim_suffix("_tuned"), "")
 	if bank == "":
-		hint = "Kein Ton: keine Soundbank für %s bekannt" % car_name
+		hint = "No sound: no sound bank known for %s" % car_name
 		return hint
 	for b in [bank, COLL_BANK]:
 		var err := _load_bank(b)
 		if err != "":
 			slots.clear()
-			hint = "Kein Ton: %s\npython3 nfsse/bnk.py export <Spiel>/SIMDATA/SOUNDBNK sandbox/cars/sounds" % err
+			hint = "No sound: %s\npython3 nfsse/bnk.py export <game>/SIMDATA/SOUNDBNK sandbox/cars/sounds" % err
 			return hint
 	_reset_state()
 	_start_loops()
@@ -142,15 +142,15 @@ func _reset_state() -> void:
 func _load_bank(bank: String) -> String:
 	var dir := "%s/%s" % [SOUND_DIR, bank]
 	var path := "%s/%s.json" % [dir, bank]
-	if not FileAccess.file_exists(path): return "%s fehlt" % ProjectSettings.globalize_path(path)
+	if not FileAccess.file_exists(path): return "%s missing" % ProjectSettings.globalize_path(path)
 	var data: Variant = JSON.parse_string(FileAccess.get_file_as_string(path))
-	if typeof(data) != TYPE_DICTIONARY: return "%s.json nicht lesbar" % bank
+	if typeof(data) != TYPE_DICTIONARY: return "cannot read %s.json" % bank
 	var d: Dictionary = data
 	var list: Dictionary = d.get("slots", {})
 	for key in list:
 		var m: Dictionary = list[key]
 		var stream := _load_wav("%s/%s" % [dir, str(m.get("file", ""))], m)
-		if stream == null: return "%s/%s nicht lesbar" % [bank, str(m.get("file", ""))]
+		if stream == null: return "cannot read %s/%s" % [bank, str(m.get("file", ""))]
 		slots[int(str(key))] = {"stream": stream, "meta": m}
 	return ""
 
