@@ -8,8 +8,8 @@
 ## The car moves on a flat plane; heading 0 = +z, positive yaw turns left.
 ## With a track (set_track) the pieces of the EXE that read the virtual road are active: segment
 ## tracking, road assist, grip bonus, shoulder surfaces, the invisible walls and the vertical part
-## (0x38808): height, pitch and roll follow the road plane as the game smooths them, and the pitch
-## gives the slope force (car +0x3e1).
+## (0x38808): gravity, height, airborne phase and landing; pitch and roll follow the road plane as
+## the game smooths them, and the pitch gives the slope force (car +0x3e1).
 class_name CarModel
 extends RefCounted
 
@@ -40,6 +40,10 @@ const ANGLE_UNIT := TAU / 256.0     # the game's angle unit as 16.16: 1/256 circ
 const START_NODE := 18              # start line of the open roads (?: from the converter, not checked)
 const SLOPE_G := 2511.0 / 65536.0   # slope force: (sin(pitch) >> 8) x 2511 = g x sin(pitch) (0x38b92)
 const SLOPE_UP := 0x2666 / 65536.0  # ... x 0.15 while the car climbs (+0x58 > 0, 0x38bcb)
+const G_TICK := 21424.0 / 65536.0   # gravity per tick: dt / 4 x 0x9cf5c (9.81) >> 14 (0x38825), 0.327 m/s
+const AIR_HEIGHT := 0.25            # airborne from 0x4000 = 0.25 m above the road (0x388be)
+const AIR_PITCH := 0x3d7 / 65536.0  # nose-down drift per airborne tick, metres at the front point (0x38927)
+const AIR_ROLL := 0x28f / 65536.0   # roll drift per airborne tick, metres at the side point (0x38921)
 
 # --- tunable values (PBS field names) ---
 var p := {}
@@ -110,6 +114,12 @@ var roll_g := 0.0                   # +0x14, 1/256 circle, positive = left side 
 var vy := 0.0                       # +0x58, vertical speed m/s, positive = up
 var slope_acc := 0.0                # +0x3e1, longitudinal acceleration from the pitch, m/s^2 (positive = forward)
 var road_height := 0.0              # +0x389, height of the road plane under the car
+var on_ground := true               # +0x3fd, wheels on the ground; 0 = the axles deliver no force (0x3f7de)
+var air_ticks := 0                  # +0x401, ticks in the air; -2 / -1 after a landing from more than 10
+var low_gravity := false            # bit 0x20 of [0x4da28]: 1 g instead of 1.5 g; nothing in the game sets it
+var landing := 0.0                  # this tick: landing after more than 10 ticks in the air, |+0x58| in m/s
+						# (the game plays sound slot 37 with it, 0x38b44; and records event 0x54, 0x38a8f)
+var land_shake := 0                 # [0x4ba24]: 5 after such a landing, counts down per tick (camera, player only)
 var wall_side := 0                  # -1 / 1 while touching the left / right wall
 var wall_hits := 0
 
@@ -199,6 +209,7 @@ func reset() -> void:
 	_acc = 0.0
 	segment = 0; surface = 0; grip_bonus = 0.0; road_offset = 0.0; height = 0.0; pitch = 0.0; roll = 0.0
 	road_normal = Vector3.UP; pitch_g = 0.0; roll_g = 0.0; vy = 0.0; slope_acc = 0.0; road_height = 0.0
+	on_ground = true; air_ticks = 0; landing = 0.0; land_shake = 0
 	wall_side = 0; wall_hits = 0
 	sound_pedal = 0; accel_lat = 0.0
 	last_gear = gear; shift_anim = 0; shift_sound = false; wall_crash = 0.0; wall_crash_side = 0
@@ -440,6 +451,11 @@ func _circle(f: Vector2, limit: float, rear: bool, pedal: int, brake_pedal: int)
 ## SIMPLIFIED: no ABS (PBS 0x334 with the player option; it would also clear the slide amount, 0x3fb2c).
 func _axle(lat_need: float, long_need: float, drive: float, brake: float, limit: float,
 		steer_rad: float, front: bool, pedal: int, brake_pedal: int) -> Vector2:
+	if not on_ground:
+		# wheels in the air (0x3f7de): no force, no flags
+		if front: front_flags = 0; slide_f = 0.0
+		else: rear_flags = 0; slide_r = 0.0
+		return Vector2.ZERO
 	# into the wheel frame
 	var c := cos(steer_rad); var s := sin(steer_rad)
 	var lon := long_need * c + lat_need * s
@@ -895,19 +911,52 @@ func _smooth_angles(pts: Vector3, po: float, ro: float) -> void:
 static func _trunc(v: float) -> float:
 	return (floorf(absf(v) * 65536.0) / 65536.0) * signf(v)
 
-## Vertical update (0x38808). On the road the car keeps the road height and its vertical speed is the
-## road's rise along the car's velocity (0x389b4); pitch and roll follow the plane (0x3871c). The pitch
-## gives the slope force +0x3e1 = g x sin(pitch), only 0.15 of it while climbing (0x38b6f).
-## SIMPLIFIED: no gravity and no airborne phase yet (the car always stays on the road plane).
+## Vertical update (0x38808), after the physics and the segment update. Gravity 1.5 g (1 g with the
+## unused low-gravity flag), the height advances by 1.25 x vy x dt like the position. Below the road
+## plane (or less than 1/1024 m above it) the car is on the road: road height, pitch and roll towards
+## the plane, and the vertical speed becomes the road's rise along the velocity. Up to 0.25 m above it
+## the car keeps its height and speed but counts as on the ground. Higher it is in the air: no axle
+## forces, clutch open, the nose drops and the roll grows with the air time. Landing after more than 20
+## ticks bounces (vy += air/4 x g x dt), after more than 10 snaps pitch and roll to the road.
+## The slope force comes from the car's pitch in every state (0x38b6f).
 func _vertical() -> void:
 	var pts := _road_points()
 	road_height = pts.x
-	height = pts.x
-	_smooth_angles(pts, 0.0, 0.0)
+	landing = 0.0
+	vy -= G_TICK
+	if not low_gravity: vy -= floorf(G_TICK * 65536.0 / 2.0) / 65536.0
+	var y := height + 1.25 * vy * 136.0 / 4096.0      # ((vy + vy/4) >> 12) x (dt >> 4)
 	var length: float = pbs.get("length", 4.4); var width: float = pbs.get("width", 1.9)
-	var tp := atan_q(-pts.y, length); var tr := atan_q(-pts.z, width)
-	vy = -(sin_q(tp) * v_long + sin_q(tr) * v_lat)
+	if y - 1.0 / 1024.0 > pts.x:
+		if y - pts.x < AIR_HEIGHT:
+			_smooth_angles(pts, 0.0, 0.0)
+			if not on_ground and gear != -1: clutch = true
+			on_ground = true
+		else:
+			clutch = false; on_ground = false
+			air_ticks += 1
+			var ro := -air_ticks * AIR_ROLL if roll_g >= 0.0 else air_ticks * AIR_ROLL
+			_smooth_angles(pts, air_ticks * AIR_PITCH, ro)
+		height = y
+	else:
+		height = pts.x
+		_smooth_angles(pts, 0.0, 0.0)
+		var tp := atan_q(-pts.y, length); var tr := atan_q(-pts.z, width)
+		vy = -(sin_q(tp) * v_long + sin_q(tr) * v_lat)
+		if air_ticks > 20:
+			# bounce after a long jump; /6 instead of /4 with the low-gravity flag on track "tr6" (0x38a1e)
+			vy += float(air_ticks / 4) * G_TICK
+		if air_ticks > 10:
+			air_ticks = -2
+			pitch_g = tp; roll_g = tr
+			land_shake = 5
+			landing = absf(vy)
+		if air_ticks < 0: air_ticks += 1
+		else: air_ticks = 0
+		if not on_ground and gear != -1: clutch = true
+		on_ground = true
 	_update_slope()
+	if land_shake > 0: land_shake -= 1
 	pitch = -pitch_g * ANGLE_UNIT; roll = -roll_g * ANGLE_UNIT
 
 ## Slope force of the next tick from the pitch (0x38b6f).
@@ -920,7 +969,7 @@ func place_on_road() -> void:
 	segment = track.track_segment(segment, pos)
 	var pts := _road_points()
 	var length: float = pbs.get("length", 4.4); var width: float = pbs.get("width", 1.9)
-	road_height = pts.x; height = pts.x; vy = 0.0; slope_acc = 0.0
+	road_height = pts.x; height = pts.x; vy = 0.0; slope_acc = 0.0; on_ground = true; air_ticks = 0
 	pitch_g = atan_q(-pts.y, length); roll_g = atan_q(-pts.z, width)
 	pitch = -pitch_g * ANGLE_UNIT; roll = -roll_g * ANGLE_UNIT
 

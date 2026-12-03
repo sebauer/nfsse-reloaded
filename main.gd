@@ -606,4 +606,4 @@ func _track_hud() -> String:
 		road.track_name, car.segment, road.count - 1, abs(car.road_offset), "rechts" if car.road_offset > 0.0 else "links",
 		"Straße" if car.surface == 0 else "Bankett (%d)" % car.surface, car.grip_bonus,
 		int(car.dbg.get("assist_k", 0)), car.height, tp.x, tp.y,
-		"   WAND" if car.wall_side != 0 else ""]
+		("   WAND" if car.wall_side != 0 else "") + ("   IN DER LUFT %d" % car.air_ticks if not car.on_ground else "")]

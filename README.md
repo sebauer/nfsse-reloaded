@@ -157,6 +157,12 @@ From the EXE (docs/EXE.md "Car physics"), active on a track:
   the way per tick towards the plane (`0x3871c`, angles through the game's atan table), the vertical speed is
   the road's rise along the car's velocity. The pitch gives the **slope force** g × sin(pitch), downhill in
   full, uphill (while climbing) only 0.15 of it. The car body is drawn with this height, pitch and roll.
+- Gravity (1.5 g), jumps and landing (`0x38808`): the height advances like the position (× 1.25); more than
+  0.25 m above the road the car is airborne: no axle forces, clutch open, the nose drops and the roll grows
+  with the air time; landing snaps pitch and roll to the road after more than 10 ticks and bounces after more
+  than 20. AL1 at full throttle with a simple driver: three jumps in the first 40 s (airtimes 5–42 ticks, up to
+  3.5 m), 10 over the whole track (2080 nodes in 219 s, never below the road, no NaN); none below 50 m/s.
+  Compared with the EXE from the same start states: the same airtimes within one tick, heights within 0.07 m.
 - Heading pull while rolled more than 3 units (`0x41565`).
 - Compared with the EXE in an emulator on AL1 (same driver logic on both sides, which follows the road): full
   throttle for 29 s / 1.6 km, coasting downhill and uphill, part throttle: speed within 0.4 m/s over 8 s,
@@ -164,8 +170,9 @@ From the EXE (docs/EXE.md "Car physics"), active on a track:
 
 Simplified or missing:
 
-- No gravity and no airborne phase yet: the car always keeps the road height (jumps do not exist).
-- Body roll and dive from acceleration are not shown (the game has none either; its body shake is not ported).
+- Landing: the sound (collision bank slot 37 with the vertical speed), the body shake (`+0x428`/`+0x42d`) and the
+  camera effect of `[0x4ba24]` are not played or drawn; `landing` / `land_shake` in car_model.gd carry them.
+- Body roll and dive from acceleration are not shown (the game has none either).
 - The resistance /8 while rolled more than 10 units (`0x3f316`, only when `[0x4da12]` > 2) is left out.
 - Very small steering angles (below about 1 unit) turn the car 15–30 % more than in the game (the game's
   slip angle is quantised to 1/1024 circle); found on AL1, not corrected.
