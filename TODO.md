@@ -69,6 +69,11 @@ static reading, not checked by emulation or in the game.
   contact. Driven by the ported state (surface, slide amounts `+0x405/+0x409`, wall hits), so they match the
   physics.
 
+- [ ] Rotating wheels (with the car model): the game swaps wheel textures by speed (standing, slow, fast
+  blur). Modern: rotate the standing texture for real, angle from wheel speed v / wheel radius (PBS `0x60`),
+  stopped when locked, faster with wheelspin (physics state). Above the speed where the rotation aliases
+  (wagon-wheel effect at 60 fps) blend into the game's blur texture or a radial-blur shader.
+
 ## Verification debt
 
 Ported from a static reading only, not compared by emulation: wall crash branch, signs, chase camera,
