@@ -145,8 +145,9 @@ needs the first file, the other two are optional:
 
   It is shown as a sky panorama without parallax, mapped as the game does it (docs/EXE.md "Horizon"):
   640 px = 180° of heading, image x 0 at the track's start direction, above and below the picture its
-  first and last pixel colour. The height of the picture in degrees depends on the game's field of view:
-  96° across 640 px, the chase views' value (`HORIZON_GAME_FOV_DEG` in `main.gd`, docs/EXE.md "Camera").
+  first and last pixel colour. The height of the picture in degrees depends on the view's field of view
+  (the game draws 2 screen rows per picture row): 96° across 640 px in the chase views, 85° in the cockpit
+  (`_set_horizon_scale` in `main.gd`, docs/EXE.md "Camera"). The mirror shares the main view's value.
 
 The physics runs in the coordinates of the TRI file with x negated (`track_road.gd`): the game's velocity has
 this axis too, and it makes the frame right-handed. The glb holds TRI (x, y, z) as (−z, y, −x), so it only
@@ -219,10 +220,12 @@ read from the code, not compared in the game):
 - Mode 2 ("nah"): 1.7 m up, 4.0 m behind the car's origin; mode 3 ("fern"): 2.8 m up, 6.2 m behind.
 - The offset turns with the car's pitch and roll and with a camera heading that follows the car's heading by
   1/8 per update. The camera looks along that heading, pitched 1.25 × the car's pitch and rolled with the
-  car: no look-at point, the horizon stays in the middle of the screen on a level road.
+  car: no look-at point, so on a level road the horizon is on the projection centre: row 224 of 480 (the
+  game's 3D window is rows 32 ... 416), 47 % from the top, not the middle.
 - On slopes the camera rises behind the car downhill and drops uphill; it stays between the track's walls.
 - Field of view 96° across the width of the 4:3 screen; the sandbox keeps its vertical angle (79.6°), so a
-  wide window shows more at the sides.
+  wide window shows more at the sides. The projection centre is placed with an off-centre frustum
+  (`_game_projection`).
 
 Not confirmed: whether the game updates the camera per physics tick or per drawn frame (the sandbox eases
 per 30 Hz tick), and that the car's origin is on the road surface (the sandbox's is).
@@ -233,13 +236,16 @@ hard arc in a wide view.
 
 ## Cockpit view
 
-Modes 0 and 1 sit in the car (0.9 m up; mode 0 0.4 m to the left, the driver's seat) and turn rigidly with
+Modes 0 and 1 sit in the car (mode 1 0.9 m up; mode 0 at the car's eye height, PBS `0x36c`, e.g. Viper
+1.05 m, and 0.4 m to the left, the driver's seat) and turn rigidly with
 the car's heading, pitch and roll; the car body is hidden. Mode 0 (fov 85) draws the dashboard of
 `cockpit.gd` over the 3D view, mode 1 (fov 96) nothing. From the EXE (docs/EXE.md "Cockpit view", read from
 the code) and the cockpit archive:
 
 - The 640×480 art at 4:3, centred and as large as the window allows, the strips beside it in a neutral
   colour (`BORDER_COLOR`); the 3D view's fov is fitted to the art, so the windows show what the game shows.
+- Projection centre per car, high above the middle: row 240 + trunc((PBS `0x370` − 108) × 480 / 200) of the
+  art (Viper: 164, 34 % from the top), so the road shows between horizon and hood as in the game.
 - Steering wheel frames by the game's steering angle limits, with the covered tach and speedometer parts.
 - Needles from the dial points (1024 rpm and 10 mph per point, stop at redline + 980 rpm), colour and width
   from the EXE's table; the digital speedometer of the Corvette and the Warrior.

@@ -54,7 +54,7 @@ const HORIZON_PX_PER_TURN := 1280.0
 ## The angle of a row therefore depends on the game's field of view: the chase views use view object 1
 ## (data 0xe8e08, 96 degrees across the 640 px width, square pixels; the cockpit uses 85, data 0xe8de8).
 ## Static reading, see docs/EXE.md "Camera". The panorama uses rows = tan(elevation) × f / scale.
-const HORIZON_GAME_FOV_DEG := 96.0        # = GAME_CAM_FOV_DEG
+const HORIZON_GAME_FOV_DEG := 96.0        # = GAME_CAM_FOV_DEG; per view: _set_horizon_scale
 const HORIZON_GAME_WIDTH := 640.0
 const HORIZON_ROW_SCALE := 2.0
 ## Fallback for the row on the true horizon if <T>_horizon.json is missing (fraction of the height).
@@ -84,13 +84,21 @@ const AMBIENT_ENERGY := 0.4
 ## Modes 2 and 3 are type 3: the offset is turned by the car's pitch and roll and by a heading that follows
 ## the car's heading by 1/8 per update (shift 3, 0x13cd1); the camera looks along that heading, pitched
 ## 1.25 × the car's pitch (0x1409c), rolled with the car. No look-at point, so on a level road the horizon
-## is in the middle of the screen.
-## Entries: name, offset in the sandbox frame (x left, y up, z forward), fov across the 640 px width.
+## is on the row of the projection centre.
+## Projection centre (docs/EXE.md "Camera", "Projection"): the centre of the view record's rectangle
+## (0x83c5b: [0x17a28] = x + w/2, [0x17a2c] = y + h/2; read back in 0x1486c and used by 0x83bec/0x83c06).
+## The view object's config (+0xc) picks the record: fov 96 (0xe8e08) -> config 1 + [0x4c30c] -> record 3 at
+## 640x480 (data 0xe88e0: 640x384 at row 32) -> centre row 32 + 192 = 224. fov 85 (0xe8de8, cockpit) ->
+## config 0 -> record 0 (data 0xe8868: 640x480 at row 0), whose y is set per car by 0x147cf ... 0x14855:
+## y = trunc((PBS 0x370 - 108) × 480 / 200) -> centre row 240 + y (Viper 76: 164, 34 % from the top).
+## The same routine writes PBS 0x36c into the cockpit's eye height (mode 0 and 10 offset y, 0x147be/0x147c4).
+## Entries: name, offset in the sandbox frame (x left, y up, z forward), fov across the 640 px width,
+## projection centre row on the 640x480 screen (cockpit: replaced by the car's value, cockpit_centre_row()).
 const GAME_CAMS := [
-	["Spiel: Cockpit (Modus 0)", Vector3(0.4, 0.9, 0.0), 85.0],
-	["Spiel: Innen Mitte (Modus 1)", Vector3(0.0, 0.9, 0.0), 96.0],
-	["Spiel: Verfolger nah (Modus 2)", Vector3(0, 1.7, -4.0), 96.0],
-	["Spiel: Verfolger fern (Modus 3)", Vector3(0, 2.8, -6.2), 96.0],
+	["Spiel: Cockpit (Modus 0)", Vector3(0.4, 0.9, 0.0), 85.0, 240.0],
+	["Spiel: Innen Mitte (Modus 1)", Vector3(0.0, 0.9, 0.0), 96.0, 224.0],
+	["Spiel: Verfolger nah (Modus 2)", Vector3(0, 1.7, -4.0), 96.0, 224.0],
+	["Spiel: Verfolger fern (Modus 3)", Vector3(0, 2.8, -6.2), 96.0, 224.0],
 ]
 const CAM_COCKPIT := 0
 const CAM_IN_CAR := 1
@@ -100,6 +108,8 @@ const CAM_COCKPIT_FALLBACK := 3
 ## square pixels (the projection 0x83b5c scales x and y by the same 320 / tan(fov / 2)). The sandbox keeps
 ## the game's vertical angle (Hor+): 2 × atan(tan(48°) × 480 / 640) = 79.6° at any aspect ratio. In the
 ## cockpit view the angle is fitted to the 4:3 dashboard instead (the same unless the window is taller than 4:3).
+## The camera uses an off-centre frustum (Camera3D frustum_offset) so that the projection centre lands on the
+## game's row of the 4:3 frame (_game_projection).
 const GAME_CAM_FOV_DEG := 96.0
 ## Rear-view mirror: view object 0xe8e28, fov 70 (taken across the mirror rectangle's width), looking back
 ## from the cockpit camera. NOT CONFIRMED: the position of the mirror camera (camera +0xb8 matrix, not traced;
@@ -443,16 +453,26 @@ func _set_horizon(base: String) -> bool:
 	m.set_shader_parameter("bottom_color", Color(bottom.r, bottom.g, bottom.b))
 	m.set_shader_parameter("widths_per_turn", 360.0 / span)
 	m.set_shader_parameter("mirror", mirror)
-	m.set_shader_parameter("rows_per_tan",
-			HORIZON_GAME_WIDTH / 2.0 / tan(deg_to_rad(HORIZON_GAME_FOV_DEG / 2.0)) / HORIZON_ROW_SCALE)
 	m.set_shader_parameter("horizon_row", row)
 	m.set_shader_parameter("height", h)
-	# rows of the fade: from the picture's top edge (elevation atan(row / rows_per_tan)) down by the fade angle
-	var rpt := HORIZON_GAME_WIDTH / 2.0 / tan(deg_to_rad(HORIZON_GAME_FOV_DEG / 2.0)) / HORIZON_ROW_SCALE
-	var top_el := atan(row / rpt)
-	m.set_shader_parameter("top_fade_rows", clampf(row - tan(top_el - deg_to_rad(HORIZON_TOP_FADE_DEG)) * rpt, 0.0, h))
+	horizon_fov = -1.0; _set_horizon_scale(HORIZON_GAME_FOV_DEG)
 	env.sky = sky_horizon
 	return true
+
+## The game draws the picture's rows flat, HORIZON_ROW_SCALE screen rows each, around the projected horizon,
+## so in angle the picture depends on the view's fov (f = 320 / tan(fov / 2)): taller in the cockpit (85°)
+## than in the chase views (96°). As a sky the rows map to tan(elevation) × f / HORIZON_ROW_SCALE.
+var horizon_fov := -1.0
+func _set_horizon_scale(fov: float) -> void:
+	if sky_horizon == null or fov == horizon_fov: return
+	horizon_fov = fov
+	var m := sky_horizon.sky_material as ShaderMaterial
+	var rpt := HORIZON_GAME_WIDTH / 2.0 / tan(deg_to_rad(fov / 2.0)) / HORIZON_ROW_SCALE
+	var row: float = m.get_shader_parameter("horizon_row"); var h: float = m.get_shader_parameter("height")
+	m.set_shader_parameter("rows_per_tan", rpt)
+	# rows of the fade: from the picture's top edge (elevation atan(row / rows_per_tan)) down by the fade angle
+	var top_el := atan(row / rpt)
+	m.set_shader_parameter("top_fade_rows", clampf(row - tan(top_el - deg_to_rad(HORIZON_TOP_FADE_DEG)) * rpt, 0.0, h))
 
 ## The track model: the imported scene if the editor has imported it, else read at run time.
 func _load_glb(path: String) -> Node3D:
@@ -780,25 +800,20 @@ func _update_camera(dt: float, rh: float) -> void:
 	snd.in_car = inside if sound_view == 0 else sound_view == 1
 	if mode >= GAME_CAMS.size():
 		# old sandbox camera: follows only the smoothed heading, fixed distance and height
-		cam.fov = SANDBOX_CAM_FOV
+		cam.projection = Camera3D.PROJECTION_PERSPECTIVE; cam.fov = SANDBOX_CAM_FOV
+		_set_horizon_scale(GAME_CAM_FOV_DEG)
 		cam_heading = lerp_angle(cam_heading, rh, 1.0 - exp(-6.0 * dt))
 		var fwd := Vector3(sin(cam_heading), 0, cos(cam_heading))
 		cam.position = body.position - fwd * 9.0 + Vector3(0, 3.5, 0)
 		cam.look_at(body.position + fwd * 4.0 + Vector3(0, 1.0, 0))
 		return
-	# Godot's fov is vertical (keep height): the game's 4:3 vertical angle, wider screens see more at the sides
-	var hfov: float = GAME_CAMS[mode][2]
-	var vfov := 2.0 * atan(tan(deg_to_rad(hfov) / 2.0) * 480.0 / 640.0)
-	if mode == CAM_COCKPIT:
-		# fitted to the 4:3 dashboard (letterboxed in a window taller than 4:3)
-		var vs := get_viewport().get_visible_rect().size
-		vfov = 2.0 * atan(tan(vfov / 2.0) * vs.y / maxf(cockpit.art_rect().size.y, 1.0))
-	cam.fov = rad_to_deg(vfov)
+	_game_projection(mode)
 	if inside:
 		# type 0: fixed in the car with its heading, pitch and roll, no easing (0x13780 ... 0x1387c, 0x140ef)
 		cam_heading = rh; cam_seg = car.segment
 		var cb := Basis(Vector3.UP, rh) * Basis(Vector3.RIGHT, -car.pitch) * Basis(Vector3(0, 0, 1), car.roll)
 		var o: Vector3 = GAME_CAMS[mode][1]
+		if mode == CAM_COCKPIT: o.y = float(car.pbs.get("menu_36c", o.y))   # eye height PBS 0x36c (0x147b2)
 		cam.position = body.position + cb * o
 		cam.basis = cb * Basis(Vector3.UP, PI)
 		if cockpit.visible: _update_mirror()
@@ -833,6 +848,31 @@ func _update_camera(dt: float, rh: float) -> void:
 			p.x += -cos(h) * (cl - lat); p.z += sin(h) * (cl - lat)
 	cam.position = p
 	cam.basis = yaw * Basis(Vector3.RIGHT, -car.pitch * GAME_CAM_PITCH_SCALE) * tilt * Basis(Vector3.UP, PI)
+
+## Projection centre row of the cockpit view on the 640x480 screen: view record 0 gets
+## y = trunc((PBS 0x370 - 108) × 480 / 200) (0x147cf ... 0x14855), its centre is y + 480 / 2.
+func cockpit_centre_row() -> float:
+	var v := int(car.pbs.get("menu_370", 108))
+	@warning_ignore("integer_division")
+	return 240.0 + float(((v - 108) * 480) / 200)
+
+## The game's projection for view `mode`: f = 320 / tan(fov / 2) px across the 640-wide 4:3 frame (square
+## pixels), centre at (320, row) of that frame. The frame is the cockpit's 4:3 art rectangle in the cockpit
+## view, else the window height with the width 4/3 of it centred (Hor+: wider windows see more at the sides).
+## Godot: an off-centre frustum, keep height; near-plane height and offset scale with near / f.
+func _game_projection(mode: int) -> void:
+	var hfov: float = GAME_CAMS[mode][2]
+	var row: float = cockpit_centre_row() if mode == CAM_COCKPIT else float(GAME_CAMS[mode][3])
+	var vs := get_viewport().get_visible_rect().size
+	var frame := Rect2((vs.x - vs.y * 4.0 / 3.0) * 0.5, 0.0, vs.y * 4.0 / 3.0, vs.y)
+	if mode == CAM_COCKPIT: frame = cockpit.art_rect()
+	var k := frame.size.y / 480.0
+	var f := 320.0 / tan(deg_to_rad(hfov) / 2.0) * k            # focal length in window pixels
+	var c := frame.position + Vector2(320.0, row) * k            # projection centre in window pixels
+	var n := cam.near
+	cam.keep_aspect = Camera3D.KEEP_HEIGHT
+	cam.set_frustum(vs.y * n / f, Vector2(vs.x * 0.5 - c.x, c.y - vs.y * 0.5) * n / f, n, cam.far)
+	_set_horizon_scale(hfov)
 
 ## The mirror's viewport gets the size of the mirror rectangle in window pixels; its camera sits at the driver's
 ## eye and looks back (Cockpit draws the picture reversed left to right).
