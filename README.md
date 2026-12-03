@@ -31,9 +31,53 @@ python3 nfsse/pbs.py export /tmp/nfsse-pbs/SIMDATA/CARSPECS sandbox/cars
 
 (or a mounted CD: `python3 nfsse/pbs.py export /Volumes/<CD>/SIMDATA/CARSPECS sandbox/cars`)
 
+For the sound, export the game's sound banks as well (installed with the game; EA data, same ignored
+folder). Without them the sandbox runs silently and says so in the status line.
+
+```
+python3 nfsse/bnk.py export <game>/SIMDATA/SOUNDBNK sandbox/cars/sounds
+```
+
 Then open `sandbox/` in Godot 4.5 and run it (F5).
 
-Controls: arrows or WASD, `R` = reset, gamepad (left stick, triggers).
+Controls: arrows or WASD, `R` = reset, `H` = horn, gamepad (left stick, triggers).
+
+## Sound
+
+`car_sound.gd` plays the samples of the car's bank (`VIPERSW` for `DVIPER`, …) and of the collision bank
+`COLLSWWT` the way the EXE does (docs/EXE.md "Car sound"), one pass per physics tick, with the game's own
+0..127 values for volume, pitch and pan. "Lautstärke Sound-Effekte" is the game's effects volume (0 = off).
+
+As in the EXE (compared tick by tick with the game's sound code in an emulator, except where noted):
+
+- Engine: two loops that always run together, one recorded under load and one off the throttle, crossfaded
+  by the smoothed throttle (up fast, down slowly), both pitched by the rpm and louder with the revs. Every
+  gear change fades to the off-throttle loop for its three ticks.
+- Wind and road noise by speed; louder and lower on the shoulder.
+- Tyre squeal per axle from how far the axle is over its grip limit: the front squeal changes its pitch
+  with that amount, the rear one keeps the pitch it started with; both are at full volume at once. On the
+  shoulder the gravel sample plays instead.
+- Shift sound four ticks after a gear change. The game plays it in the cockpit view only, and not while
+  the front tyres squeal (same mixer channel, lower priority).
+- Wall crash: only at walls of type 0, hit with more than 6 m/s across the road. Most walls of AL1 are of
+  the other type and silent in the game too; there is no scraping sound in the game. Read from the code,
+  not compared in the emulator; the same goes for the horn, tunnels (wind louder and higher), the swinging
+  wind pitch and the roadside loop of some track sections.
+- "Ton wie in der Cockpit-Ansicht" (default on) is what the game does in its cockpit view. Off = an
+  outside view: everything fades with the distance to the camera (silent from 32 m), the wind is at 60 %
+  and there is no shift sound.
+
+Approximated or missing:
+
+- How the game's mixer turns the 0..127 volume into loudness is not confirmed; the sandbox takes it as
+  linear amplitude. Which side pan 0 is, and the side of the wall crash, are not confirmed either (consts
+  with "Not confirmed" at the top of `car_sound.gd`).
+- Godot resamples with its own filter; the game's mixer ran at the sound card's rate, so the tone differs.
+- The pan in the outside view is always centre (the game takes it from the camera angle).
+- No opponents, traffic or police, no car-to-car crashes, no landing thump (the physics is planar), no ABS
+  (in the game it silences the tyres while it works).
+- The sandbox's automatic reverse changes gears without the game's gear selection, so its shift sound when
+  selecting reverse is the sandbox's own timing.
 
 ## Tracks
 
@@ -94,7 +138,7 @@ Simplified or missing:
   bonus only. Slopes do not act as forces yet (car `+0x3d9`/`+0x3e1` are not understood), jumps do not exist.
 - The plane is evaluated at the car's centre, not at its corners, and pitch/roll are not smoothed like in the
   game; body roll and dive from acceleration are not shown.
-- The wall has no crash/spin branch and no sound; the car's heading is only corrected for shallow hits.
+- The wall has no crash/spin branch; the car's heading is only corrected for shallow hits.
 - Not ported: the heading pull while rolled (`0x41565`), downforce, tunnels and other node modes, traffic,
   props (no collision with signs or trees), the finish line. Open roads simply end at the last node.
 - The start position is node 18 in the right lane (taken from the converter's notes, not from the EXE).

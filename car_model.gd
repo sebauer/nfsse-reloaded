@@ -85,6 +85,19 @@ var prev_height := 0.0
 var wall_side := 0                  # -1 / 1 while touching the left / right wall
 var wall_hits := 0
 
+# what the sound code reads (docs/EXE.md "Car sound"); CarSound listens to `ticked`
+signal ticked                       ## after every 30 Hz tick
+var slide_front := 0.0              # +0x405, how far the front axle is over its limit (0x3f7b8), 0..150
+var slide_rear := 0.0               # +0x409
+var sound_pedal := 0                # +0x3b1 as the tick leaves it: 0 during a gear change (0x3eab0)
+var accel_lat := 0.0                # +0x411, lateral sum of the axle forces (positive = left here)
+var last_gear := 0                  # +0x419, to notice a gear change (0x40c18)
+var shift_anim := 0                 # +0x421, countdown of the gear lever animation, 16 at a gear change
+var shift_sound := false            # this tick the countdown reached 11: the game plays the shift sound (0x40c93)
+var wall_crash := 0.0               # this tick: speed into a hard wall (fence type 0) in m/s, 0 = none (0x404f0)
+var wall_crash_side := 0
+var _circle_over := 0.0             # friction circle: length - limit of the last call, not capped
+
 func load_pbs(car: Dictionary) -> void:
 	pbs = car
 	car_name = car.get("_name", "car")
@@ -148,6 +161,8 @@ func reset() -> void:
 	segment = 0; surface = 0; grip_bonus = 0.0; road_offset = 0.0; height = 0.0; pitch = 0.0; roll = 0.0
 	road_normal = Vector3.UP
 	wall_side = 0; wall_hits = 0
+	slide_front = 0.0; slide_rear = 0.0; sound_pedal = 0; accel_lat = 0.0
+	last_gear = gear; shift_anim = 0; shift_sound = false; wall_crash = 0.0; wall_crash_side = 0
 	if track != null:
 		var s := track.start(START_NODE, track.verge_r[START_NODE] * 0.5)
 		heading = s.heading; segment = s.segment
@@ -363,6 +378,7 @@ func _circle(f: Vector2, limit: float, rear: bool, pedal: int, brake_pedal: int)
 	var a: float = abs(f.y); var b: float = abs(f.x)
 	var mag: float = max(a, b) + min(a, b) / 4.0
 	var over := 0.0
+	_circle_over = max(mag - limit, 0.0)      # 0x3f6a1, the slide amount of the axle before its x 8
 	if mag > limit:
 		over = min(mag, limit * 1.125) - limit
 		var k: float = floorf((limit - over) / mag * 256.0) / 256.0      # 8 fraction bits (0x3f6f3)
@@ -380,7 +396,10 @@ func _circle(f: Vector2, limit: float, rear: bool, pedal: int, brake_pedal: int)
 ## (under power: drive + brake; else the demand, at most the brake force). Then the friction circle.
 ## A locked axle (brake pedal > 245 or brake force > 1.25 x limit) slides with 5/8 of the limit.
 ## Returns (longitudinal, lateral) in the car frame.
-## SIMPLIFIED: no ABS (PBS 0x334 with the player option), no slide amounts (+0x405/+0x409, sound).
+## The slide amount of the axle (+0x405 front, +0x409 rear; tyre sound and skid marks): locked = length
+## - 5/8 limit; else the excess over the friction circle, x 8 under power, combined with the part of a
+## lateral demand above 8 x the curve limit at slip angles over 15 units (/4 up to 30 units); at most 150.
+## SIMPLIFIED: no ABS (PBS 0x334 with the player option; it also clears the slide amount, +0x4b6).
 func _axle(lat_need: float, long_need: float, drive: float, brake: float, limit: float,
 		steer_rad: float, front: bool, pedal: int, brake_pedal: int) -> Vector2:
 	# into the wheel frame
@@ -391,15 +410,24 @@ func _axle(lat_need: float, long_need: float, drive: float, brake: float, limit:
 	var flags := 0
 	var f := Vector2(lon, lat)
 	var mag := 0.0
+	var slide := 0.0
 	if brake_pedal > 245 or limit * 1.25 < abs(brake):
 		# locked (0x3f56c)
 		mag = max(abs(lat), abs(lon)) + min(abs(lat), abs(lon)) / 4.0
-		if mag > limit: f *= floorf(limit * 0.625 / mag * 256.0) / 256.0
+		if mag > limit:
+			f *= floorf(limit * 0.625 / mag * 256.0) / 256.0
+			slide = mag - limit * 0.625                               # 0x3f600
 	else:
 		var flat := _curve(front, slip) * limit
+		var extra := 0.0                                              # 0x3f99e
+		var slip_units: float = min(slip * 256.0 / 360.0, p.slip_cap)
+		if abs(lat) > flat * 8.0 and slip_units > 15.0:
+			extra = abs(lat) - flat * 8.0
+			if slip_units <= 30.0: extra /= 4.0
 		if abs(lat) > flat: f.y = flat * signf(lat)
 		var total := drive + (brake if lon > 0.0 else -brake)
-		if abs(brake) < abs(drive):
+		var power: bool = abs(brake) < abs(drive)
+		if power:
 			f.x = total
 			if abs(f.y) + abs(f.x) > limit:
 				flags = 2
@@ -408,6 +436,11 @@ func _axle(lat_need: float, long_need: float, drive: float, brake: float, limit:
 			f.x = abs(total) * signf(lon)
 		mag = max(abs(f.x), abs(f.y)) + min(abs(f.x), abs(f.y)) / 4.0
 		f = _circle(f, limit, not front, pedal, brake_pedal)
+		if power: slide = max(_circle_over * 8.0, extra)              # 0x3fab2
+		else: slide = float(int(_circle_over * 65536.0) | int(extra * 65536.0)) / 65536.0   # 0x3fb2a: a bitwise or
+	slide = min(slide, 150.0)                                         # 0x3fb3b
+	if front: slide_front = slide
+	else: slide_rear = slide
 	if not front: rear_flags = flags
 	dbg["slip_f" if front else "slip_r"] = slip
 	dbg["sat_f" if front else "sat_r"] = mag / max(limit, 0.001)
@@ -498,6 +531,13 @@ func _tick(throttle: float, brake: float, steer_in: float) -> void:
 	if was_shifting and not shifting: pedal = pedal_pos        # 0x3ea07
 	var drive := _engine(pedal)
 	over_rear = 0.0                                             # 0x40aab
+	# gear lever animation and shift sound (0x40c18): 16 at a gear change, counts down to 12, waits
+	# there for the end of the clutch countdown, and at 11 the game plays the shift sound
+	shift_sound = false; wall_crash = 0.0
+	if gear != last_gear: shift_anim = 16; last_gear = gear
+	if shift_anim > 0:
+		if shift_anim > 12 or clutch_ticks < 1: shift_anim -= 1
+		shift_sound = shift_anim == 11 and clutch_ticks < 1
 	var drive_f: float = drive * p.front_drive
 	var drive_r: float = drive - drive_f
 
@@ -596,6 +636,8 @@ func _tick(throttle: float, brake: float, steer_in: float) -> void:
 		_place_on_road()
 	dbg["ax"] = ax; dbg["ay"] = ay; dbg["lim_f"] = lim_front; dbg["lim_r"] = lim_rear
 	dbg["drive"] = drive
+	sound_pedal = pedal; accel_lat = ay
+	ticked.emit()
 
 # --- track hooks ---
 
@@ -656,13 +698,15 @@ func _road_edges() -> void:
 
 ## Wall response (0x40461): move the car back by the penetration (+ 0.3 m), cut the speed into the
 ## wall, take speed off along the road and turn the velocity 2 units away from the wall.
-## SIMPLIFIED: no crash/spin branch (0x3ff76), no body shake (+0x429), no sound.
+## A hard wall (fence type 0) hit with more than 6 m/s across the road is a crash for the sound (0x404f0).
+## SIMPLIFIED: no crash/spin branch (0x3ff76), no body shake (+0x429).
 func _wall(side: int, pen: float, fence: int, h: float) -> void:
 	wall_side = side; wall_hits += 1
 	pos += Vector2(cos(h), -sin(h)) * (pen * side)        # right of the road is (-cos h, sin h)
 	var dir := Vector2(sin(h), cos(h)); var lft := Vector2(cos(h), -sin(h))
 	var al := vel.dot(dir); var ac := vel.dot(lft)
 	var m: float = abs(ac)
+	if fence == 0 and m > 6.0: wall_crash = m; wall_crash_side = side
 	if m < 24.0: ac = clamp(ac, -2.0, 2.0)
 	else: ac /= 4.0
 	if al > 3.0: al = max(al - m * (0.625 if mode_m else 1.25), 0.0)

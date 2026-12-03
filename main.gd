@@ -33,6 +33,7 @@ var body_up := Vector3.UP    # smoothed road normal under the car
 var env: Environment
 var sky_flat: Sky            # procedural sky of the test ground
 var sky_horizon: Sky         # the game's horizon as a panorama (HORIZON_SHADER), built on first use
+var snd: CarSound            # the car's sounds from the game's sound banks (silent without the export)
 
 ## How the game maps its horizon picture (docs/EXE.md "Horizon"; read from the code, not compared in game).
 ## Horizontally the picture is a cylinder panorama: image x = heading × 1280 px / full turn (EXE 0x4a8f0,
@@ -113,6 +114,7 @@ const PARAMS := [
 func _ready() -> void:
 	_setup_input()
 	_build_world()
+	snd = CarSound.new(); add_child(snd); snd.attach(car)
 	_build_ui()
 	_scan_cars()
 	for a in OS.get_cmdline_user_args():
@@ -124,7 +126,7 @@ func _ready() -> void:
 func _setup_input() -> void:
 	var map := {
 		"throttle": [KEY_UP, KEY_W], "brake": [KEY_DOWN, KEY_S],
-		"left": [KEY_LEFT, KEY_A], "right": [KEY_RIGHT, KEY_D], "reset": [KEY_R],
+		"left": [KEY_LEFT, KEY_A], "right": [KEY_RIGHT, KEY_D], "reset": [KEY_R], "horn": [KEY_H],
 	}
 	for action in map:
 		if not InputMap.has_action(action): InputMap.add_action(action)
@@ -425,6 +427,21 @@ func _build_ui() -> void:
 	mode.toggled.connect(func(on): car.mode_m = on; car._update_limits(0.0))
 	box.add_child(mode)
 
+	# sound: the game's effects volume (0..127) and which view the sound code assumes
+	var vol_label := Label.new(); vol_label.add_theme_font_size_override("font_size", 13)
+	vol_label.add_theme_color_override("font_color", Color(1, 0.85, 0.3))
+	box.add_child(vol_label)
+	var vol := HSlider.new(); vol.min_value = 0; vol.max_value = 127; vol.step = 1
+	vol.focus_mode = Control.FOCUS_NONE
+	vol.value_changed.connect(func(v: float):
+		snd.fx_volume = int(v)
+		vol_label.text = "Lautstärke Sound-Effekte: %d / 127%s" % [int(v), "  (aus)" if int(v) == 0 else ""])
+	box.add_child(vol); vol.value = 100
+	var incar := CheckBox.new(); incar.text = "Ton wie in der Cockpit-Ansicht (mit Schaltgeräusch)"
+	incar.focus_mode = Control.FOCUS_NONE; incar.button_pressed = snd.in_car
+	incar.toggled.connect(func(on: bool): snd.in_car = on)
+	box.add_child(incar)
+
 	for prm in PARAMS:
 		var lab := Label.new(); lab.name = "L_" + prm[0]
 		lab.add_theme_font_size_override("font_size", 13)
@@ -466,6 +483,8 @@ func _on_car_selected(i: int) -> void:
 	cam_heading = car.heading
 	_sync_sliders()
 	status.text = "%s geladen" % car.car_name
+	var no_sound := snd.load_car(car.car_name)       # reloads the sound banks for this car
+	if no_sound != "": status.text += "\n" + no_sound
 
 func _reload_car() -> void:
 	if car_select.selected >= 0: _on_car_selected(car_select.selected)
@@ -512,6 +531,8 @@ var cam_heading := 0.0
 func _simulate(dt: float) -> void:
 	if Input.is_action_just_pressed("reset"): _reset()
 	var i := _input_axis()
+	snd.horn = Input.is_action_pressed("horn")
+	snd.listener_distance = cam.position.distance_to(body.position)
 	car.step(dt, i[0], i[1], i[2])
 	if car.dbg.get("sat_r", 0.0) > 0.98 or car.dbg.get("sat_f", 0.0) > 0.98: _skid()
 
@@ -549,7 +570,7 @@ func _process(dt: float) -> void:
 	cam.look_at(body.position + fwd * 4.0 + Vector3(0, 1.0, 0))
 	var d := car.dbg
 	var gname := "R" if car.gear == -2 else ("N" if car.gear == -1 else str(car.gear + 1))
-	hud.text = "%s   %3d km/h   Gang %s   %5d U/min%s\nSchräglauf v %5.1f°  h %5.1f°   Grip-Ausnutzung v %3d%%  h %3d%%\nGrip-Grenze v %4.1f  h %4.1f m/s²   Längs %5.1f  Quer %5.1f m/s²   Gier %5.1f°/s\n%s\nPfeile/WASD · R = Reset · Gamepad" % [
+	hud.text = "%s   %3d km/h   Gang %s   %5d U/min%s\nSchräglauf v %5.1f°  h %5.1f°   Grip-Ausnutzung v %3d%%  h %3d%%\nGrip-Grenze v %4.1f  h %4.1f m/s²   Längs %5.1f  Quer %5.1f m/s²   Gier %5.1f°/s\n%s\nPfeile/WASD · R = Reset · H = Hupe · Gamepad" % [
 		car.car_name, int(car.v_long * 3.6), gname, int(car.rpm), "  [Rallye]" if car.mode_m else "",
 		d.get("slip_f", 0.0), d.get("slip_r", 0.0), int(d.get("sat_f", 0.0) * 100), int(d.get("sat_r", 0.0) * 100),
 		d.get("lim_f", 0.0), d.get("lim_r", 0.0), d.get("ax", 0.0), d.get("ay", 0.0), rad_to_deg(car.yaw_rate),
