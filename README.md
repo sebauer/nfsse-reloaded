@@ -163,8 +163,9 @@ From the EXE (docs/EXE.md "Car physics"), active on a track:
   is added along the road, k from the speed tables (the rally mode has its own).
 - Grip bonus `0x4071c` on both axles and on the lateral limit: slope change to the next node × speed (grip in
   compressions, less over crests) and |roll| × speed. AL1 has almost no bank, so there it is the slope term.
-- Shoulders `0x40230`: beyond the verge the shoulder surface applies (grip 0.8, drag × 15, rolling 0.35: the
-  default values of the surface table; whether AL1 uses the default set is not confirmed).
+- Shoulders `0x40230`: beyond the verge the shoulder surface applies, per track as `0x3f364` fills the surface
+  table; AL1 uses the default set (grip 0.797, drag × 15, rolling 0.35). Emulated on AL1: the car loses speed on
+  the shoulder like in the EXE (coasting about 15 km/h per second, full throttle just holds 100 km/h).
 - Walls `0x40461`: at the barrier distance minus the car's half extent the car is moved back, loses speed
   and is turned away from the wall; no upward speed after a wall hit. The body shakes (pitch and roll, from
   the game's shake table) by the speed across the road, up to 14°; a landing after a long jump shakes the pitch.

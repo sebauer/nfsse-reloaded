@@ -26,12 +26,17 @@ const STEER_STEPS := 35.0           # joystick: steps from the centre to the cal
 const SKID_MIN := 60.0              # skid mark from this slide amount on, with axle flag 1 or 2 (0x67212, 0x67229)
 const REV_TABLE := [67, 67, 67, 119, 164, 212, 263, 341]   # data 0xc268, by gear R, N, 1..6
 const RPM_MAX := 11000              # rpm clamp (0x3ed2b)
-# surface table 0x4cc00 (filled by 0x3f364): grip, drag, rolling decel; road entry
-# "spin" = traction flag (+0xc): rally mode lets the wheels spin up on it (0x3f09e)
+# surface table 0x4cc00 (filled by 0x3f364 at the car init): grip (8.8), drag factor (8.8), rolling decel
+# (16.16 m/s^2), traction flag; entry 0 = road, 1 and 2 = the shoulder nibbles of the nodes (always equal
+# except the flag in the AL3 branch). "spin" = traction flag (+0xc): gravel sound, cockpit shake (+0x4a6),
+# rally mode wheelspin (0x3f09e)
 const SURF_ROAD := {"grip": 1.0, "drag": 1.0, "roll": 0.2, "spin": false}
 const SURF_MODE_M := {"grip": 1.5, "drag": 0.5, "roll": 0.1, "spin": true}
-# entries 1 and 2 (road shoulders), default branch of 0x3f364 (used for AL1?; other tracks differ)
-const SURF_SHOULDER := {"grip": 0.8, "drag": 15.0, "roll": 0.35, "spin": true}
+# shoulder entries by track number [0x4da12] and stage [0x4da0e] (0x3f364); the default branch is the one
+# of AL1 (emulated: the port loses speed on the AL1 shoulder like the EXE, docs/EXE.md "Surface table")
+const SURF_SHOULDER := {"grip": 0xcc / 256.0, "drag": 0xf00 / 256.0, "roll": 0x5999 / 65536.0, "spin": true}
+# track numbers: the name table at 0x36290 (prefix + stage + 1, "%s%d" at 0x3786b)
+const TRACK_NUMBERS := {"cy": 0, "cl": 1, "al": 2, "tr1": 3, "tr2": 4, "tr6": 5, "tr3": 6, "tr7": 7, "tr4": 8}
 # road assist: share of the across-road speed moved along the road, as a shift count per 8 m/s of
 # |along| + |across| (data 0xc320, mode M 0xc36c; 19 entries each)
 const ASSIST := [16, 10, 6, 4, 4, 4, 3, 3, 3, 3, 3, 2, 1, 1, 1, 1, 1, 1, 1]
@@ -102,6 +107,8 @@ var prev_heading := 0.0
 var track: TrackRoad = null
 var segment := 0                    # +0x48, index into the virtual road
 var surface := 0                    # +0x4a2, 0 = road, else the shoulder's surface index
+var surf_shoulder := SURF_SHOULDER  # entries 1 and 2 of the surface table for this track (0x3f364)
+var surf_flag := 0                  # +0x4a6: 4 while the surface of the tick has the traction flag (0x3f281)
 var grip_bonus := 0.0               # +0x3c9, m/s^2
 var road_offset := 0.0              # metres from the segment's node, positive = right
 var height := 0.0                   # +0x04, from the road plane
@@ -225,7 +232,7 @@ func reset() -> void:
 	clutch = true; clutch_ticks = -1; shifting = false; wheelspin = false; rear_flags = 0; over_rear = 0.0
 	speed_est = 0.0; pedal_pos = 0; brake_pos = 0
 	_acc = 0.0
-	segment = 0; surface = 0; grip_bonus = 0.0; road_offset = 0.0; height = 0.0; pitch = 0.0; roll = 0.0
+	segment = 0; surface = 0; surf_flag = 0; grip_bonus = 0.0; road_offset = 0.0; height = 0.0; pitch = 0.0; roll = 0.0
 	road_normal = Vector3.UP; pitch_g = 0.0; roll_g = 0.0; vy = 0.0; slope_acc = 0.0; road_height = 0.0
 	on_ground = true; air_ticks = 0; landing = 0.0; land_shake = 0
 	wall_side = 0; wall_hits = 0; wall_spin = false; wall_spins = 0
@@ -250,6 +257,7 @@ func reset() -> void:
 ## Drive on a virtual road (null = flat ground) and go to its start.
 func set_track(t: TrackRoad) -> void:
 	track = t
+	surf_shoulder = shoulder_surface(t.track_name) if t != null else SURF_SHOULDER
 	if not p.is_empty(): reset()
 
 # --- derived values, as the loader (0x50e79, 0x18990) and car init (0x3fb90) compute them ---
@@ -264,7 +272,20 @@ func _mode(k: String) -> float:
 
 func _surface() -> Dictionary:
 	if mode_m: return SURF_MODE_M
-	return SURF_SHOULDER if surface != 0 else SURF_ROAD
+	return surf_shoulder if surface != 0 else SURF_ROAD
+
+## Shoulder entries of the surface table for a track file name (0x3f364): AL3 (track 2, stage 2)
+## 0.3 / 1 / 0.1, TR1 (track 3) 1.0 / 20 / 0.2, tracks from 4 on 1.2 / 1 / 0.2, else the default.
+## In the AL3 branch the flag of entry 2 (the one the files use) is not written: it stays from the
+## previous race, 0 (BSS) in the first race after the start; taken as 0 here.
+static func shoulder_surface(track_name: String) -> Dictionary:
+	var n := track_name.to_lower()
+	var t: int = TRACK_NUMBERS.get(n, TRACK_NUMBERS.get(n.substr(0, 2), -1))
+	var stage := int(n.substr(2)) - 1 if t >= 0 and t < 3 else 0
+	if t == 2 and stage == 2: return {"grip": 0x4c / 256.0, "drag": 1.0, "roll": 0x1999 / 65536.0, "spin": false}
+	if t >= 4: return {"grip": 0x133 / 256.0, "drag": 1.0, "roll": 0x3333 / 65536.0, "spin": true}
+	if t == 3: return {"grip": 1.0, "drag": 0x1400 / 256.0, "roll": 0x3333 / 65536.0, "spin": true}
+	return SURF_SHOULDER
 
 func _ratio(g: int) -> float:
 	var i := g + 2
@@ -438,6 +459,7 @@ func _engine(pedal: int) -> float:
 ## SIMPLIFIED: the /8 while rolled more than 10 units on track types > 2 is left out.
 func _resistance(v: float) -> float:
 	var s := _surface()
+	surf_flag = 4 if s.spin else 0
 	var vi := floorf(v)
 	var c := roundf(p.drag * floorf(65536.0 / p.mass)) / 65536.0      # scaled in place by the car init (0x3fc0e)
 	var f: float = c * s.drag * vi * vi + s.roll

@@ -9,11 +9,15 @@ static reading, not checked by emulation or in the game.
 ## To check (Sebastian)
 
 - [ ] Gravel at the road edge (shoulder): check in detail against the original (handling, sound, look).
-  Today: beyond the verge the shoulder surface applies with grip x 0.8, drag x 15, rolling 0.35, the default
-  values of the surface table (`0x3f364`); whether AL1 uses the default set is **unconfirmed**. Gravel squeal
-  slots 38/40 are **unconfirmed**.
-  Observed (Sebastian): on the gravel the car is braked almost to a standstill; the original does not do
-  that. Suspect the drag x 15 (default table values) or how the surface factors are applied.
+  Observed (Sebastian): on the gravel the car is braked almost to a standstill; the original does not do that.
+  Found (2026-12-03): AL1 is track 2, stage 0 and uses the default shoulder set of `0x3f364` (grip `0xcc`/256,
+  drag x 15, rolling 0.35); the drag factor multiplies the air-drag term of both the longitudinal and the lateral
+  resistance (`0x3f260`). The EXE tick, emulated on AL1 with walls, brakes exactly as hard as the port: coasting
+  100 -> 26 km/h in 5 s, 180 -> 59 km/h; full throttle holds 100 km/h, 180 drops to 109 km/h (docs/EXE.md
+  "Surface table"). Fixed only grip 0.8 -> 0.797 and the per-track sets. So if the original really feels
+  different, the cause is outside the car tick: to check in the game whether the gravel starts at the same place
+  (verge vs. drawn road edge), and the speed loss on the AL1 shoulder at full throttle / coasting.
+  Gravel squeal slots 38/40 and the louder road noise follow the surface as in the code, **unconfirmed** by ear.
 - [ ] Quarter mile with the automatic gearbox in the game as a cross-check (sandbox: 13.4 s @ 114 mph).
 
 ## Physics
