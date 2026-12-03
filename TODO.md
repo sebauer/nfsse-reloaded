@@ -131,6 +131,12 @@ static reading, not checked by emulation or in the game.
   Derived maps are EA-derived: generated locally at export from the user's install, never shipped. Prototype on
   the Viper first to see whether automatic depth is good enough or each car needs hand work.
 
+- [ ] Light effects: subtle reflections on the cars (car paint material with clearcoat, reflections of the
+  sky/horizon and the scene via reflection probes or SSR); headlights (spot lights + lens flare/bloom) and tail
+  lights that switch on in the dark: tunnels (node modes, see Physics), night and dusk (the T/M/R horizon
+  variants suggest time of day per track: check what the game uses), brake lights on braking. Needs the 3D car
+  models.
+
 ## Verification debt
 
 Ported from a static reading only, not compared by emulation: wall crash branch, signs, chase camera,
