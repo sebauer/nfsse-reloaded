@@ -8,7 +8,8 @@ static reading, not checked by emulation or in the game.
 
 ## To check (Sebastian)
 
-- [ ] Gravel at the road edge (shoulder): check in detail against the original (handling, sound, look).
+- [x] Gravel at the road edge (shoulder): confirmed by Sebastian in the game on 2026-12-03, the original brakes
+  just as hard on the AL1 shoulder. Check in detail against the original (handling, sound, look).
   Observed (Sebastian): on the gravel the car is braked almost to a standstill; the original does not do that.
   Found (2026-12-03): AL1 is track 2, stage 0 and uses the default shoulder set of `0x3f364` (grip `0xcc`/256,
   drag x 15, rolling 0.35); the drag factor multiplies the air-drag term of both the longitudinal and the lateral
@@ -52,6 +53,13 @@ static reading, not checked by emulation or in the game.
 - [ ] Mixer: linear amplitude vs volume, pan 0 = left: **approx**.
 
 ## Views and graphics
+
+- [ ] Fences misplaced (AL1, e.g. segment ~298, left side): in the sandbox the fence runs right at the road
+  edge and follows it in waves; in the game it stands further out on the grass and runs straight
+  (Sebastian's comparison screenshots, 2026-12-03). The fence comes from the converter's glb, not from our code.
+  Find how the game places fences (TRI per-node fence flags/texture, which side, at which distance: barrier,
+  verge or a terrain column) and either correct the glb fence or draw the fences ourselves from the TRI.
+  Check whether the physics wall (barrier distance) is where the game's fence/wall really is.
 
 - [ ] Cockpit: transition mode 10 (back into the seat) **missing**. The view offsets of modes 0/1 (lean, body
   shake, gravel/landing shake `0x316af`) are ported; the gravel shake is rolled per rendered frame (the game:
