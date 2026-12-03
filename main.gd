@@ -2,7 +2,8 @@
 ## values live.
 ## Cars are read from res://cars/*.json (made by `python3 nfsse/pbs.py export <CARSPECS dir> sandbox/cars`).
 ## Tracks are read from res://tracks/<T>/: <T>_road.json (the virtual road for the physics, made by
-## `python3 nfsse/tri.py export`) and <T>.glb (the visual model, optional). See README.md.
+## `python3 nfsse/tri.py export`), <T>.glb (the visual model, optional) and <T>_horizon.png/.json (the
+## game's horizon, optional, made by `python3 nfsse/fam.py horizon`). See README.md.
 extends Node3D
 
 const CAR_DIR := "res://cars"
@@ -29,6 +30,61 @@ var track_names: Array[String] = []
 var track_select: OptionButton
 var show_road := false
 var body_up := Vector3.UP    # smoothed road normal under the car
+var env: Environment
+var sky_flat: Sky            # procedural sky of the test ground
+var sky_horizon: Sky         # the game's horizon as a panorama (HORIZON_SHADER), built on first use
+
+## How the game maps its horizon picture (docs/EXE.md "Horizon"; read from the code, not compared in game).
+## Horizontally the picture is a cylinder panorama: image x = heading × 1280 px / full turn (EXE 0x4a8f0,
+## column table 0x49a78), heading 0 = TRI +z, growing towards TRI +x; the picture repeats after its width.
+## The width-per-turn value comes from <T>_horizon.json (span_deg); this is the fallback without the JSON.
+const HORIZON_PX_PER_TURN := 1280.0
+## Vertically the game does not project: it draws the rows flat on the screen, HORIZON_ROW_SCALE screen
+## rows per image row at 640x480 (EXE 0x14191), with the shape's centre row on the projected horizon line.
+## The angle of a row therefore depends on the game's field of view. NOT CONFIRMED: 85 degrees is the
+## initial value of the first view object (data 0xe8de8; the others hold 96 and 70); which one the race
+## view uses and whether it changes at run time is open. The panorama uses rows = tan(elevation) × f / scale.
+const HORIZON_GAME_FOV_DEG := 85.0
+const HORIZON_GAME_WIDTH := 640.0
+const HORIZON_ROW_SCALE := 2.0
+## Fallback for the row on the true horizon if <T>_horizon.json is missing (fraction of the height).
+const HORIZON_ROW_FALLBACK := 0.8
+## Ambient light on a track with a horizon: a fixed neutral colour instead of the sky, so that the picture
+## (a sunset, for example) does not tint the track model. A guess, close to the procedural sky.
+const HORIZON_AMBIENT := Color(0.45, 0.48, 0.55)
+
+## Sky shader: heading -> u (repeating, optionally every second width mirrored), tan(elevation) -> row.
+## Above the picture the colour of its first pixel, below it the colour of its last pixel, as in the game
+## (EXE 0x4a94a, 0x4a9a2). A sky has no position, so there is no parallax.
+const HORIZON_SHADER := """
+shader_type sky;
+uniform sampler2D horizon : source_color, filter_linear, repeat_enable;
+uniform vec3 top_color : source_color;
+uniform vec3 bottom_color : source_color;
+uniform float widths_per_turn = 2.0;
+uniform bool mirror = false;
+uniform float rows_per_tan = 174.6;
+uniform float horizon_row = 105.0;
+uniform float height = 130.0;
+
+void sky() {
+	// sandbox frame = TRI (-x, y, z): game heading 0 looks along +z and grows towards TRI +x = sandbox -x
+	float u = atan(-EYEDIR.x, EYEDIR.z) / TAU * widths_per_turn;
+	if (mirror) {
+		float t = fract(u * 0.5) * 2.0;
+		u = t < 1.0 ? t : 2.0 - t;
+	}
+	float row = horizon_row - EYEDIR.y / max(length(EYEDIR.xz), 1e-5) * rows_per_tan;
+	if (row <= 0.5) {
+		COLOR = top_color;
+	} else if (row >= height - 0.5) {
+		COLOR = bottom_color;
+	} else {
+		vec4 c = texture(horizon, vec2(u, row / height));
+		COLOR = mix(top_color, c.rgb, c.a);   // index 255 of the few keyed pictures shows the fill colour
+	}
+}
+"""
 
 # param, min, max, step, label, from PBS?
 const PARAMS := [
@@ -77,13 +133,13 @@ func _setup_input() -> void:
 			InputMap.action_add_event(action, e)
 
 func _build_world() -> void:
-	var env := WorldEnvironment.new()
+	var we := WorldEnvironment.new()
 	var e := Environment.new()
 	e.background_mode = Environment.BG_SKY
-	var sky := Sky.new(); sky.sky_material = ProceduralSkyMaterial.new(); e.sky = sky
+	sky_flat = Sky.new(); sky_flat.sky_material = ProceduralSkyMaterial.new(); e.sky = sky_flat
 	e.ambient_light_source = Environment.AMBIENT_SOURCE_SKY
 	e.tonemap_mode = Environment.TONE_MAPPER_FILMIC
-	env.environment = e; add_child(env)
+	we.environment = e; add_child(we); env = e
 	var sun := DirectionalLight3D.new(); sun.rotation_degrees = Vector3(-50, 30, 0)
 	sun.shadow_enabled = true; add_child(sun)
 
@@ -220,8 +276,48 @@ func _on_track_selected(i: int) -> void:
 		road_lines = _road_lines(road)
 		road_lines.visible = show_road or model == null
 		track_root.add_child(road_lines)
+	var has_horizon := road != null and _set_horizon("%s/%s/%s_horizon" % [TRACK_DIR, road.track_name, road.track_name])
+	if not has_horizon:      # test ground, or a track without a horizon picture: the procedural sky
+		env.sky = sky_flat
+		env.ambient_light_source = Environment.AMBIENT_SOURCE_SKY
 	car.set_track(road)
 	cam_heading = car.heading; body_up = Vector3.UP
+
+## Shows `<base>.png` (with the values of `<base>.json`, both from `nfsse/fam.py horizon`) as the sky.
+## Returns false if there is no picture. The PNG is read directly, so it needs no import by the editor.
+func _set_horizon(base: String) -> bool:
+	if not FileAccess.file_exists(base + ".png"): return false
+	var img := Image.load_from_file(ProjectSettings.globalize_path(base + ".png"))
+	if img == null or img.is_empty(): return false
+	var w := float(img.get_width()); var h := float(img.get_height())
+	var span := w * 360.0 / HORIZON_PX_PER_TURN
+	var row := h * HORIZON_ROW_FALLBACK
+	var mirror := false
+	if FileAccess.file_exists(base + ".json"):
+		var info: Variant = JSON.parse_string(FileAccess.get_file_as_string(base + ".json"))
+		if typeof(info) == TYPE_DICTIONARY:
+			var d: Dictionary = info
+			span = float(d.get("span_deg", span)); row = float(d.get("horizon_row", row))
+			mirror = bool(d.get("mirror", false))
+	if sky_horizon == null:
+		var sh := Shader.new(); sh.code = HORIZON_SHADER
+		var sm := ShaderMaterial.new(); sm.shader = sh
+		sky_horizon = Sky.new(); sky_horizon.sky_material = sm
+	var m := sky_horizon.sky_material as ShaderMaterial
+	var top := img.get_pixel(0, 0); var bottom := img.get_pixel(img.get_width() - 1, img.get_height() - 1)
+	m.set_shader_parameter("horizon", ImageTexture.create_from_image(img))
+	m.set_shader_parameter("top_color", Vector3(top.r, top.g, top.b))
+	m.set_shader_parameter("bottom_color", Vector3(bottom.r, bottom.g, bottom.b))
+	m.set_shader_parameter("widths_per_turn", 360.0 / span)
+	m.set_shader_parameter("mirror", mirror)
+	m.set_shader_parameter("rows_per_tan",
+			HORIZON_GAME_WIDTH / 2.0 / tan(deg_to_rad(HORIZON_GAME_FOV_DEG / 2.0)) / HORIZON_ROW_SCALE)
+	m.set_shader_parameter("horizon_row", row)
+	m.set_shader_parameter("height", h)
+	env.sky = sky_horizon
+	env.ambient_light_source = Environment.AMBIENT_SOURCE_COLOR
+	env.ambient_light_color = HORIZON_AMBIENT
+	return true
 
 ## The track model: the imported scene if the editor has imported it, else read at run time.
 func _load_glb(path: String) -> Node3D:

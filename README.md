@@ -30,7 +30,7 @@ Controls: arrows or WASD, `R` = reset, gamepad (left stick, triggers).
 
 The track selector under the car list switches between "Testgelände" (flat ground) and every track found in
 `sandbox/tracks/<T>/`. Track data is EA data: `sandbox/tracks/` is ignored by git, keep it that way. A track
-needs two files:
+needs the first file, the other two are optional:
 
 - `<T>_road.json`: the "virtual road" of the game's track file, the only track data the car physics reads
   (docs/FORMATS.md "TRI track files"). Required.
@@ -45,6 +45,19 @@ needs two files:
   the glb when the project is opened in the editor; without the import it is read at run time.
   The converter's glb marks all materials opaque, so at load every material whose texture has alpha (the
   roadside objects) is switched to alpha scissor (threshold 0.5, no backface culling).
+
+- `<T>_horizon.png` and `<T>_horizon.json`: the game's horizon picture, optional (without it the track
+  keeps the procedural sky of the test ground). `T01`, `M01` and `R01` are the colour variants of a track.
+
+  ```
+  python3 nfsse/fam.py horizon <game>/SIMDATA/NTRACKFM/AL1_T01.FAM sandbox/tracks/AL1/AL1_horizon.png
+  ```
+
+  It is shown as a sky panorama without parallax, mapped as the game does it (docs/EXE.md "Horizon"):
+  640 px = 180° of heading, image x 0 at the track's start direction, above and below the picture its
+  first and last pixel colour. The height of the picture in degrees depends on the game's field of view;
+  the 85° used (`HORIZON_GAME_FOV_DEG` in `main.gd`) is not confirmed. With a horizon the ambient light is
+  a fixed neutral colour instead of the sky, so a sunset picture does not tint the track.
 
 The physics runs in the coordinates of the TRI file with x negated (`track_road.gd`): the game's velocity has
 this axis too, and it makes the frame right-handed. The glb holds TRI (x, y, z) as (−z, y, −x), so it only
