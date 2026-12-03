@@ -58,6 +58,12 @@ static reading, not checked by emulation or in the game.
 - [ ] Car model: still a box placeholder.
 - [ ] Low-resolution (320x200) view records not considered.
 
+## Modernisation (beyond the original)
+
+- [ ] Particle effects: dust and stones on gravel/shoulder, tyre smoke when sliding, maybe sparks on wall
+  contact. Driven by the ported state (surface, slide amounts `+0x405/+0x409`, wall hits), so they match the
+  physics.
+
 ## Verification debt
 
 Ported from a static reading only, not compared by emulation: wall crash branch, signs, chase camera,
