@@ -238,8 +238,11 @@ hard arc in a wide view.
 ## Cockpit view
 
 Modes 0 and 1 sit in the car (mode 1 0.9 m up; mode 0 at the car's eye height, PBS `0x36c`, e.g. Viper
-1.05 m, and 0.4 m to the left, the driver's seat) and turn rigidly with
-the car's heading, pitch and roll; the car body is hidden. Mode 0 (fov 85) draws the dashboard of
+1.05 m, and 0.4 m to the left, the driver's seat) and move rigidly with the car's heading, pitch and roll; the
+car body is hidden. The view angles get the game's offsets on top (`0x1378c`): the body lean from the
+acceleration (pitch in full, roll half), the body shake after wall hits and landings against the body, and in
+mode 0 a pitch shake: random up to 0.7° every frame on the gravel shoulder above 1 m/s, 0.7° up for a few ticks
+after a long jump (`0x316af`). Mode 0 (fov 85) draws the dashboard of
 `cockpit.gd` over the 3D view, mode 1 (fov 96) nothing. From the EXE (docs/EXE.md "Cockpit view", read from
 the code) and the cockpit archive:
 

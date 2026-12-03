@@ -152,6 +152,8 @@ var prop_hits := 0
 signal ticked                       ## after every 30 Hz tick
 var sound_pedal := 0                # +0x3b1 as the tick leaves it: 0 during a gear change (0x3eab0)
 var accel_lat := 0.0                # +0x411, lateral sum of the axle forces (positive = left here)
+var lean_roll := 0                  # +0x365, body lean from the lateral acceleration, 16.16 game angle units
+var lean_pitch := 0                 # +0x369, body lean from the longitudinal acceleration (1/256 circle = 0x10000)
 var last_gear := 0                  # +0x419, to notice a gear change (0x40c18)
 var shift_anim := 0                 # +0x421, countdown of the gear lever animation, 16 at a gear change
 var shift_sound := false            # this tick the countdown reached 11: the game plays the shift sound (0x40c93)
@@ -240,7 +242,7 @@ func reset() -> void:
 	shake_pitch = 0.0; shake_roll = 0.0; prev_shake_pitch = 0.0; prev_shake_roll = 0.0
 	prop_hit = -1; prop_hits = 0
 	if track != null: track.knocked.fill(0)         # zeroed at the race start (0x1c630)
-	sound_pedal = 0; accel_lat = 0.0
+	sound_pedal = 0; accel_lat = 0.0; lean_roll = 0; lean_pitch = 0
 	last_gear = gear; shift_anim = 0; shift_sound = false; wall_crash = 0.0; wall_crash_side = 0
 	if track != null:
 		var s := track.start(START_NODE, track.verge_r[START_NODE] * 0.5)
@@ -795,6 +797,8 @@ func _tick(throttle: float, brake: float, steer_in: float) -> void:
 		if abs(v_long) < 10.0 and (gear == -1 or pedal == 0):   # 0x410ee
 			v_long -= v_long / 64.0; v_lat -= v_lat / 64.0
 
+	_lean(ax, ay)
+
 	# yaw (0x4132b): torque from the lateral axle forces, clamp 150
 	var inertia: float = p.wheelbase * p.wheelbase * PI / 256.0
 	var yaw_acc := (ff.y * a - fr.y * b) / inertia
@@ -822,6 +826,24 @@ func _tick(throttle: float, brake: float, steer_in: float) -> void:
 	dbg["drive"] = drive
 	sound_pedal = pedal; accel_lat = ay
 	ticked.emit()
+
+## Body lean (0x41285, after the integration): with v_long + v_lat > 0.1 m/s (signed sum) each lean moves
+## half way (truncated) to -(acceleration x gain), roll from +0x411 x PBS 0x2d4, pitch from +0x415 x PBS
+## 0x2d8, both 8.8 x 8.8; else both lose half. Drawn by the body (0x66dd9, not used here) and the
+## cockpit camera (0x1378c).
+func _lean(ax: float, ay: float) -> void:
+	if v_long + v_lat > 0x1999 / 65536.0:
+		var tr: int = -((int(floorf(ay * 65536.0)) >> 8) * (int(floorf(float(pbs.get("roll_gain", 0.0)) * 65536.0)) >> 8))
+		var tp: int = -((int(floorf(ax * 65536.0)) >> 8) * (int(floorf(float(pbs.get("pitch_gain", 0.0)) * 65536.0)) >> 8))
+		@warning_ignore("integer_division")
+		lean_roll += (tr - lean_roll) / 2
+		@warning_ignore("integer_division")
+		lean_pitch += (tp - lean_pitch) / 2
+	else:
+		@warning_ignore("integer_division")
+		lean_roll -= lean_roll / 2
+		@warning_ignore("integer_division")
+		lean_pitch -= lean_pitch / 2
 
 # --- track hooks ---
 

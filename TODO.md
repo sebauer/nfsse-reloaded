@@ -50,8 +50,12 @@ static reading, not checked by emulation or in the game.
 
 ## Views and graphics
 
-- [ ] Cockpit: small pitch/roll offsets and shake of camera modes 0/1 (`0x316af`, camera `+0x5c/+0x64`)
-  **missing**; transition mode 10 (back into the seat) **missing**.
+- [ ] Cockpit: transition mode 10 (back into the seat) **missing**. The view offsets of modes 0/1 (lean, body
+  shake, gravel/landing shake `0x316af`) are ported; the gravel shake is rolled per rendered frame (the game:
+  per drawn frame, i.e. at its frame rate) and moves the mirror too (game mirror matrix not traced); camera
+  angles are not quantised to 1/16384 circle (`0x140fb`). Not compared with the game.
+- [ ] Car body: the lean `+0x369` / ¾ `+0x365` of the car drawing (`0x66dd9`) is computed (`car.lean_*`) but not
+  drawn on the body yet.
 - [ ] Rear-view mirror: own view record (view object `0xe8e28`), camera position and left-right flip **approx**;
   shares the horizon scale with the main view.
 - [ ] Chase views: horizon at about 48 % of the 4:3 frame vs about 44 % in the game (the game draws a

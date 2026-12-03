@@ -731,6 +731,7 @@ func _input_axis() -> Array:
 var cam_heading := 0.0       # camera heading (camera struct +0x78), follows the car's heading
 var cam_mode := 3            # game camera mode = index into GAME_CAMS; GAME_CAMS.size() = the old sandbox camera
 var cam_seg := 0             # the camera's own track segment (camera struct +0x38)
+var cam_shake := 0.0         # [0x4ba20], pitch shake of the cockpit view in game angle units (1/256 circle)
 var cam_select: OptionButton
 var steer_pad := false       # steering with the gamepad's left stick (the game's joystick path)
 
@@ -746,7 +747,7 @@ func _simulate(dt: float) -> void:
 
 ## Back to the start: the origin of the test ground or the start of the track.
 func _reset() -> void:
-	car.reset(); cam_heading = car.heading; cam_seg = car.segment
+	car.reset(); cam_heading = car.heading; cam_seg = car.segment; cam_shake = 0.0   # 0x2f23e
 
 ## Orientation of the car body: heading, tilted onto the road plane (`up`).
 func _body_basis(h: float, up: Vector3) -> Basis:
@@ -826,7 +827,15 @@ func _update_camera(dt: float, rh: float) -> void:
 		var o: Vector3 = GAME_CAMS[mode][1]
 		if mode == CAM_COCKPIT: o.y = float(car.pbs.get("menu_36c", o.y))   # eye height PBS 0x36c (0x147b2)
 		cam.position = body.position + cb * o
-		cam.basis = cb * Basis(Vector3.UP, PI)
+		# the view angles get offsets the position does not (camera +0x5c / +0x64, 0x1378c ... 0x137ee):
+		# pitch + lean +0x369 + shake [0x4ba20] - body shake, roll + lean +0x365 / 2 - body shake. Game angles
+		# are the negated sandbox ones, the body shake (car.shake_*) is already in sandbox radians.
+		if mode == CAM_COCKPIT: cam_shake = _cockpit_shake()
+		var u := CarModel.ANGLE_UNIT
+		var dp := -(car.lean_pitch / 65536.0 + cam_shake) * u - car.shake_pitch
+		var dr := -(car.lean_roll / 131072.0) * u - car.shake_roll
+		cam.basis = Basis(Vector3.UP, rh) * Basis(Vector3.RIGHT, -(car.pitch + dp)) * Basis(Vector3(0, 0, 1), car.roll + dr) \
+				* Basis(Vector3.UP, PI)
 		if cockpit.visible: _update_mirror()
 		return
 	# heading += (car heading - heading) >> 3 per update (0x13cd1)
@@ -859,6 +868,15 @@ func _update_camera(dt: float, rh: float) -> void:
 			p.x += -cos(h) * (cl - lat); p.z += sin(h) * (cl - lat)
 	cam.position = p
 	cam.basis = yaw * Basis(Vector3.RIGHT, -car.pitch * GAME_CAM_PITCH_SCALE) * tilt * Basis(Vector3.UP, PI)
+
+## Pitch shake of the cockpit view (0x316af), computed in the dashboard draw 0x31684, which runs per frame
+## and only in camera mode 0: mode 1 keeps the last value. While the landing counter [0x4ba24] is above 1
+## -0.5 units; else on a surface with the traction flag (car +0x4a6) above 1 m/s rand(128) x 256 - 64
+## (16.16, 0 ... 0.5 units, up to 0.7 degrees); else 0.
+func _cockpit_shake() -> float:
+	if car.land_shake > 1: return -0.5
+	if car.surf_flag != 0 and absf(car.v_long) > 1.0: return (randi_range(0, 127) * 256 - 64) / 65536.0
+	return 0.0
 
 ## Projection centre row of the cockpit view on the 640x480 screen: view record 0 gets
 ## y = trunc((PBS 0x370 - 108) × 480 / 200) (0x147cf ... 0x14855), its centre is y + 480 / 2.
