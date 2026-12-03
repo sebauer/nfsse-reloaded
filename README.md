@@ -38,9 +38,20 @@ folder). Without them the sandbox runs silently and says so in the status line.
 python3 nfsse/bnk.py export <game>/SIMDATA/SOUNDBNK sandbox/cars/sounds
 ```
 
+For the cockpit view, export the cockpit archives (installed with the game; EA data, same ignored folder).
+Without them the cockpit view falls back to the far chase view and says so in the status line.
+
+```
+python3 nfsse/dash.py export <game>/SIMDATA/DASH sandbox/cars/dash
+```
+
 Then open `sandbox/` in Godot 4.5 and run it (F5).
 
-Controls: arrows or WASD, `R` = reset, `H` = horn, gamepad (left stick, triggers).
+Controls: arrows or WASD, `R` = reset, `H` = horn, `C` = next view (cockpit, in-car, chase near, chase far),
+`F1` = hide the settings panel, gamepad (left stick, triggers).
+
+Command line (after `--`): `--track=AL1`, `--seg=300`, `--car=CZR1`, `--cam=0..3` (game view, 4 = the old
+sandbox camera), `--nopanel`, `--shot=<png>`.
 
 ## Sound
 
@@ -63,9 +74,10 @@ As in the EXE (compared tick by tick with the game's sound code in an emulator, 
   the other type and silent in the game too; there is no scraping sound in the game. Read from the code,
   not compared in the emulator; the same goes for the horn, tunnels (wind louder and higher), the swinging
   wind pitch and the roadside loop of some track sections.
-- "Ton wie in der Cockpit-Ansicht" (default on) is what the game does in its cockpit view. Off = an
-  outside view: everything fades with the distance to the camera (silent from 32 m), the wind is at 60 %
-  and there is no shift sound.
+- The sound selector: "Ton nach Ansicht" (default) uses the cockpit sound in the two views inside the car
+  and the outside sound in the chase views; the other two entries force one of them. The cockpit sound is
+  what the game does in its cockpit view. The outside sound: everything fades with the distance to the
+  camera (silent from 32 m), the wind is at 60 % and there is no shift sound.
 
 Approximated or missing:
 
@@ -174,9 +186,9 @@ surface shows about the texture's own colour (sun 0.8 at 50° elevation + neutra
 linear tonemapper at exposure 1: no filmic or AgX desaturation, and the horizon picture passes through
 unchanged like the track. Shadows keep the ambient part (40 %). Values at the top of `main.gd`.
 
-The camera selector under the track list offers the game's two chase views and the old sandbox camera
-(`-- --cam=0|1|2` on the command line; 1 is the default). From the EXE (docs/EXE.md "Camera"; read from the
-code, not compared in the game):
+The camera selector under the track list offers the game's four race views (key `C` cycles them) and the old
+sandbox camera (`-- --cam=0..4` on the command line; 3 is the default). From the EXE (docs/EXE.md "Camera";
+read from the code, not compared in the game):
 
 - Mode 2 ("nah"): 1.7 m up, 4.0 m behind the car's origin; mode 3 ("fern"): 2.8 m up, 6.2 m behind.
 - The offset turns with the car's pitch and roll and with a camera heading that follows the car's heading by
@@ -188,6 +200,37 @@ code, not compared in the game):
 
 Not confirmed: whether the game updates the camera per physics tick or per drawn frame (the sandbox eases
 per 30 Hz tick), and that the car's origin is on the road surface (the sandbox's is).
+
+Not in the game: the horizon picture's top rows fade into the sky colour over `HORIZON_TOP_FADE_DEG` (4°).
+The game draws the rows flat, so its top edge is straight; mapped onto constant elevations it would show as a
+hard arc in a wide view.
+
+## Cockpit view
+
+Modes 0 and 1 sit in the car (0.9 m up; mode 0 0.4 m to the left, the driver's seat) and turn rigidly with
+the car's heading, pitch and roll; the car body is hidden. Mode 0 (fov 85) draws the dashboard of
+`cockpit.gd` over the 3D view, mode 1 (fov 96) nothing. From the EXE (docs/EXE.md "Cockpit view", read from
+the code) and the cockpit archive:
+
+- The 640×480 art at 4:3, centred and as large as the window allows, the strips beside it in a neutral
+  colour (`BORDER_COLOR`); the 3D view's fov is fitted to the art, so the windows show what the game shows.
+- Steering wheel frames by the game's steering angle limits, with the covered tach and speedometer parts.
+- Needles from the dial points (1024 rpm and 10 mph per point, stop at redline + 980 rpm), colour and width
+  from the EXE's table; the digital speedometer of the Corvette and the Warrior.
+- Gear lever animation along the gate (old gear, neutral row, new gear) during a gear change.
+- Rear-view mirror: a second camera (fov 70 across the mirror) rendered into the mirror rectangle.
+- A car change loads its dashboard.
+
+Approximated or missing:
+
+- The mirror camera sits at the driver's eye looking back, and its picture is mirrored left to right
+  (assumed; the game's mirror matrix is not traced). It is drawn every frame.
+- No police: the radar detector lights stay dark. The speedometer is always in mph (the dial's unit).
+- The needles move in fractions of a pixel (the game snaps to whole pixels; the art is drawn larger here).
+- The game's small head movements (pitch/roll offsets from the car and the shake on rough ground) are left
+  out, and so is the transition mode 10 after the chase views.
+- The top 32 rows of the art are transparent in the game too (they hold the game's text HUD there); the
+  game's key toggles and texts drawn into the cockpit are not ported.
 
 `-- --seg=300` starts on segment 300 of the track; with `--shot=<png>` it drives straight for two seconds
 and saves a screenshot after four.
