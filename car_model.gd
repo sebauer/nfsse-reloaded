@@ -43,6 +43,8 @@ const SLOPE_UP := 0x2666 / 65536.0  # ... x 0.15 while the car climbs (+0x58 > 0
 const G_TICK := 21424.0 / 65536.0   # gravity per tick: dt / 4 x 0x9cf5c (9.81) >> 14 (0x38825), 0.327 m/s
 const AIR_HEIGHT := 0.25            # airborne from 0x4000 = 0.25 m above the road (0x388be)
 const AIR_PITCH := 0x3d7 / 65536.0  # nose-down drift per airborne tick, metres at the front point (0x38927)
+const SHAKE: Array[int] = [0, 0, -1, -2, -2, -1, 0, 1, 2, 3, 4, 5, 5, 4, 3, 2, 0, -2, -4, -6, -7, -8, -7, -6,
+		-5, -3, 0, 4, 8, 12, 16, 16]     # 0x4c28c, read backwards from the counter
 const AIR_ROLL := 0x28f / 65536.0   # roll drift per airborne tick, metres at the side point (0x38921)
 
 # --- tunable values (PBS field names) ---
@@ -122,6 +124,22 @@ var landing := 0.0                  # this tick: landing after more than 10 tick
 var land_shake := 0                 # [0x4ba24]: 5 after such a landing, counts down per tick (camera, player only)
 var wall_side := 0                  # -1 / 1 while touching the left / right wall
 var wall_hits := 0
+var wall_spin := false              # this tick: a wall hit the game turns into a crash (0x3ff76, not ported)
+var wall_spins := 0
+# body shake (drawing only, 0x66dc3): amplitude (game angle units) x SHAKE[counter] / 16 is added to the
+# drawn pitch (+0x42d, counter +0x428) and roll (+0x429, counter +0x427); the counters run down per tick
+var shake_pitch_amp := 0.0
+var shake_roll_amp := 0.0
+var shake_pitch_n := 0
+var shake_roll_n := 0
+var shake_pitch := 0.0              # sandbox radians, this tick and the last one (interpolated when drawn)
+var shake_roll := 0.0
+var prev_shake_pitch := 0.0
+var prev_shake_roll := 0.0
+# roadside objects (0x1ebf4, run after all car ticks): a prop whose point lies in the car's rectangle is
+# knocked over; no effect on the car
+var prop_hit := -1                  # this tick: index of the prop hit, -1 = none (sound slot 33)
+var prop_hits := 0
 
 # what the sound code reads (docs/EXE.md "Car sound"); CarSound listens to `ticked`
 signal ticked                       ## after every 30 Hz tick
@@ -210,7 +228,11 @@ func reset() -> void:
 	segment = 0; surface = 0; grip_bonus = 0.0; road_offset = 0.0; height = 0.0; pitch = 0.0; roll = 0.0
 	road_normal = Vector3.UP; pitch_g = 0.0; roll_g = 0.0; vy = 0.0; slope_acc = 0.0; road_height = 0.0
 	on_ground = true; air_ticks = 0; landing = 0.0; land_shake = 0
-	wall_side = 0; wall_hits = 0
+	wall_side = 0; wall_hits = 0; wall_spin = false; wall_spins = 0
+	shake_pitch_amp = 0.0; shake_roll_amp = 0.0; shake_pitch_n = 0; shake_roll_n = 0
+	shake_pitch = 0.0; shake_roll = 0.0; prev_shake_pitch = 0.0; prev_shake_roll = 0.0
+	prop_hit = -1; prop_hits = 0
+	if track != null: track.knocked.fill(0)         # zeroed at the race start (0x1c630)
 	sound_pedal = 0; accel_lat = 0.0
 	last_gear = gear; shift_anim = 0; shift_sound = false; wall_crash = 0.0; wall_crash_side = 0
 	if track != null:
@@ -627,6 +649,8 @@ func render_heading() -> float:
 func _tick(throttle: float, brake: float, steer_in: float) -> void:
 	var dt := 1.0 / TICK
 	prev_pos = pos; prev_heading = heading; prev_pitch = pitch; prev_roll = roll
+	prev_shake_pitch = shake_pitch; prev_shake_roll = shake_roll
+	wall_spin = false; prop_hit = -1
 	var fwd := Vector2(sin(heading), cos(heading))
 	var left := Vector2(cos(heading), -sin(heading))
 	wheelspin = false
@@ -762,9 +786,16 @@ func _tick(throttle: float, brake: float, steer_in: float) -> void:
 	if track != null:
 		_roll_pull()
 		_road_edges()                                   # 0x40230, called at 0x4169d
+	# end of 0x408e0 (0x419f2): the shake counters run down, roll by 2, pitch by 1
+	if shake_roll_n > 1: shake_roll_n -= 2
+	if shake_pitch_n > 0: shake_pitch_n -= 1
+	if track != null:
 		segment = track.track_segment(segment, pos)     # 0x5056c -> 0x4f534, after the physics
 		prev_height = height
 		_vertical()                                     # 0x38808, after the segment update
+		_props()                                        # 0x1c97a -> 0x1ebf4, after all cars
+	shake_pitch = -shake_pitch_amp * SHAKE[shake_pitch_n] / 16.0 * ANGLE_UNIT
+	shake_roll = -shake_roll_amp * SHAKE[shake_roll_n] / 16.0 * ANGLE_UNIT
 	dbg["ax"] = ax; dbg["ay"] = ay; dbg["lim_f"] = lim_front; dbg["lim_r"] = lim_rear
 	dbg["drive"] = drive
 	sound_pedal = pedal; accel_lat = ay
@@ -838,7 +869,8 @@ func _road_edges() -> void:
 ## Wall response (0x40461): move the car back by the penetration (+ 0.3 m), cut the speed into the
 ## wall, take speed off along the road and turn the velocity 2 units away from the wall.
 ## A hard wall (fence type 0) hit with more than 6 m/s across the road is a crash for the sound (0x404f0).
-## SIMPLIFIED: no crash/spin branch (0x3ff76), no body shake (+0x429).
+## NOT PORTED: the crash branch (0x3ff76): from 24 m/s across at over 35 m/s (34 / 45 in mode M) the game
+## switches the car to its rigid-body crash mode; the sandbox only sets wall_spin and stays on the road.
 func _wall(side: int, pen: float, fence: int, h: float) -> void:
 	wall_side = side; wall_hits += 1
 	pos += Vector2(cos(h), -sin(h)) * (pen * side)        # right of the road is (-cos h, sin h)
@@ -846,6 +878,10 @@ func _wall(side: int, pen: float, fence: int, h: float) -> void:
 	var al := vel.dot(dir); var ac := vel.dot(lft)
 	var m: float = abs(ac)
 	if fence == 0 and m > 6.0: wall_crash = m; wall_crash_side = side
+	# body shake (0x4065e): min(|across| / 4, 10) units; at the right wall roll +, pitch -
+	var amp: float = min(_trunc(m / 4.0), 10.0)
+	shake_roll_amp = amp * side; shake_pitch_amp = -amp * side
+	shake_roll_n = 30; shake_pitch_n = 30
 	if m < 24.0: ac = clamp(ac, -2.0, 2.0)
 	else: ac /= 4.0
 	if al > 3.0: al = max(al - m * (0.625 if mode_m else 1.25), 0.0)
@@ -855,8 +891,12 @@ func _wall(side: int, pen: float, fence: int, h: float) -> void:
 	# heading (0x3fed4, 0x40057): a car pointing into the wall by less than 19 units is set to
 	# 5 units away from it (3.5 at walls with a fence type)
 	var target := h + side * (2.0 + (3.0 if fence == 0 else 1.5)) * ANGLE_UNIT
-	var diff := wrapf(target - heading, -PI, PI) * side
-	if v_long > 0.0 and diff > 0.0 and diff < 19.0 * ANGLE_UNIT: heading = target
+	if (m >= 34.0 and speed_est > 45.0) if mode_m else (m >= 24.0 and speed_est > 35.0):
+		wall_spin = true; wall_spins += 1               # the game crashes here (0x3ff76, 0x78204)
+	else:
+		var diff := wrapf(target - heading, -PI, PI) * side
+		if v_long > 0.0 and diff > 0.0 and diff < 19.0 * ANGLE_UNIT: heading = target
+	if vy > 0.0: vy = 0.0                               # 0x40702: no upward speed after a wall hit
 
 # --- vertical part (0x38808, called by 0x382d0 after the physics and the segment update) ---
 
@@ -951,6 +991,7 @@ func _vertical() -> void:
 			pitch_g = tp; roll_g = tr
 			land_shake = 5
 			landing = absf(vy)
+			shake_pitch_amp = 9.0; shake_pitch_n = 29   # 0x38ac1: (-2 - 7) negated, counter 0x1d
 		if air_ticks < 0: air_ticks += 1
 		else: air_ticks = 0
 		if not on_ground and gear != -1: clutch = true
@@ -980,7 +1021,41 @@ func render_height() -> float:
 ## Local axes as in the sandbox: +z forward, +x left, +y up.
 func render_basis(h: float) -> Basis:
 	var k: float = clamp(_acc * TICK, 0.0, 1.0)
-	return Basis(Vector3.UP, h) * Basis(Vector3.RIGHT, -lerpf(prev_pitch, pitch, k)) * Basis(Vector3.BACK, lerpf(prev_roll, roll, k))
+	var pt := lerpf(prev_pitch, pitch, k) + lerpf(prev_shake_pitch, shake_pitch, k)
+	var rl := lerpf(prev_roll, roll, k) + lerpf(prev_shake_roll, shake_roll, k)
+	return Basis(Vector3.UP, h) * Basis(Vector3.RIGHT, -pt) * Basis(Vector3.BACK, rl)
+
+## Roadside objects (0x1ebf4): the props of the car's node that still stand; the first whose point lies in
+## the car's rectangle (0x1ee80: |across| <= width / 2, |along| <= length / 2, height ignored) is knocked
+## over. Only runs while the car is outside the lanes (0x1c918, see _outside_lanes). The game's rectangle is
+## the 3D model's bounding box (+0x64a / +0x64e); the sandbox takes the PBS length and width.
+func _props() -> void:
+	if not _outside_lanes(): return
+	var n := track.node(segment)
+	if not track.props_at.has(n): return
+	var length: float = pbs.get("length", 4.4); var width: float = pbs.get("width", 1.9)
+	var fwd := Vector2(sin(heading), cos(heading)); var rgt := Vector2(-cos(heading), sin(heading))
+	var l: PackedInt32Array = track.props_at[n]
+	for i in l:
+		if track.knocked[i] != 0: continue
+		var pp := track.prop_pos[i]
+		var d := Vector2(pp.x, pp.z) - pos
+		if absf(d.dot(rgt)) <= width / 2.0 and absf(d.dot(fwd)) <= length / 2.0:
+			track.knocked[i] = 1        # game: race time / 1800 + 1 (0x1ece6)
+			prop_hit = i; prop_hits += 1
+			return
+
+## Gate of the prop check (0x1c918): the lateral position +0x80 beyond lanes x lane width on either side.
+## Lane width = whole metres of the right verge / right lanes, as 8.8 (table 0x7d15c, built at 0x7df41 for
+## 1..3 lanes; 0 lanes: 0). +0x80 is taken as the offset from the node, positive right (assumed: its
+## writer 0x786d4 is in the traffic code).
+func _outside_lanes() -> bool:
+	var n := track.node(segment)
+	var lr := track.lanes_r[n]; var ll := track.lanes_l[n]
+	var w := 0.0
+	if lr > 0: w = floorf(floorf(track.verge_r[n]) * 256.0 / lr) / 256.0
+	var lat := track.lateral(segment, pos)
+	return lat > lr * w or lat < -ll * w
 
 # compatibility with the sandbox UI
 var vx: float:

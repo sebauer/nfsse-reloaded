@@ -26,6 +26,16 @@ var surface_r := PackedInt32Array()
 var fence_l := PackedInt32Array()    # wall type (node +5, high / low nibble)
 var fence_r := PackedInt32Array()
 var mode := PackedInt32Array()       # node +7
+var lanes_l := PackedInt32Array()    # node +4 high nibble: lanes left of the centre line
+var lanes_r := PackedInt32Array()    # node +4 low nibble: lanes right of it
+# Roadside objects (TRI 'SJBO', list [0x5bb94]); index = the converter's glb node prop_<index>
+var prop_node := PackedInt32Array()
+var prop_type := PackedInt32Array()      # 1 = 3D model, 4 = bitmap, 6 = two-sided bitmap
+var prop_rotation := PackedInt32Array()  # 1/256 circle, relative to the node orientation
+var prop_pos := PackedVector3Array()     # sandbox axes: node position + offset (world axes in the TRI)
+var prop_size := PackedVector2Array()    # bitmap width, height in metres (0 for models)
+var props_at := {}                       # node -> PackedInt32Array of prop indices, in list order
+var knocked := PackedByteArray()         # per prop: 0 = standing, else hit ([0xa5d8], 2 bytes per prop)
 
 static func load_json(path: String) -> TrackRoad:
 	if not FileAccess.file_exists(path): return null
@@ -49,6 +59,24 @@ static func load_json(path: String) -> TrackRoad:
 	t.surface_l = PackedInt32Array(d.surface_l); t.surface_r = PackedInt32Array(d.surface_r)
 	t.fence_l = PackedInt32Array(d.fence_l); t.fence_r = PackedInt32Array(d.fence_r)
 	t.mode = PackedInt32Array(d.mode)
+	if d.has("lanes_l"):
+		t.lanes_l = PackedInt32Array(d.lanes_l); t.lanes_r = PackedInt32Array(d.lanes_r)
+	else:
+		t.lanes_l.resize(t.count); t.lanes_r.resize(t.count)
+	if d.has("prop_node"):
+		var pn: Array = d.prop_node; var px: Array = d.prop_x; var py: Array = d.prop_y; var pz: Array = d.prop_z
+		var pw: Array = d.prop_width; var ph: Array = d.prop_height
+		t.prop_type = PackedInt32Array(d.prop_type); t.prop_rotation = PackedInt32Array(d.prop_rotation)
+		for i in pn.size():
+			var n := int(pn[i])
+			t.prop_node.append(n)
+			var np := t.pos[clampi(n, 0, t.count - 1)]
+			t.prop_pos.append(np + Vector3(-float(px[i]), float(py[i]), float(pz[i])))
+			t.prop_size.append(Vector2(float(pw[i]), float(ph[i])))
+			if not t.props_at.has(n): t.props_at[n] = PackedInt32Array()
+			var l: PackedInt32Array = t.props_at[n]
+			l.append(i); t.props_at[n] = l
+		t.knocked.resize(pn.size())
 	return t
 
 ## Node index for a segment number: wraps on closed tracks ([0x5bb88] mask), clamps on open roads.

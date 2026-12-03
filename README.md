@@ -152,7 +152,12 @@ From the EXE (docs/EXE.md "Car physics"), active on a track:
 - Shoulders `0x40230`: beyond the verge the shoulder surface applies (grip 0.8, drag × 15, rolling 0.35: the
   default values of the surface table; whether AL1 uses the default set is not confirmed).
 - Walls `0x40461`: at the barrier distance minus the car's half extent the car is moved back, loses speed
-  and is turned away from the wall.
+  and is turned away from the wall; no upward speed after a wall hit. The body shakes (pitch and roll, from
+  the game's shake table) by the speed across the road, up to 14°; a landing after a long jump shakes the pitch.
+- Roadside objects `0x1ebf4`: a prop of the car's node whose foot lies inside the car's rectangle is knocked
+  over: sound slot 33 and the sprite lies flat on the ground until the next reset. The car itself is not
+  affected (as in the game). Only signs can be reached: everything else stands behind the wall. Needs the road
+  JSON from the current `nfsse/tri.py export` (props) and the converter's glb (`prop_<i>` nodes).
 - Vertical part `0x38808` on the road: height from the road plane of the segment, pitch and roll move 1/4 of
   the way per tick towards the plane (`0x3871c`, angles through the game's atan table), the vertical speed is
   the road's rise along the car's velocity. The pitch gives the **slope force** g × sin(pitch), downhill in
@@ -170,15 +175,21 @@ From the EXE (docs/EXE.md "Car physics"), active on a track:
 
 Simplified or missing:
 
-- Landing: the sound (collision bank slot 37 with the vertical speed), the body shake (`+0x428`/`+0x42d`) and the
-  camera effect of `[0x4ba24]` are not played or drawn; `landing` / `land_shake` in car_model.gd carry them.
+- Landing: the sound (collision bank slot 37 with the vertical speed) and the camera effect of `[0x4ba24]` are
+  not played or drawn; `landing` / `land_shake` in car_model.gd carry them.
 - Body roll and dive from acceleration are not shown (the game has none either).
 - The resistance /8 while rolled more than 10 units (`0x3f316`, only when `[0x4da12]` > 2) is left out.
 - Very small steering angles (below about 1 unit) turn the car 15–30 % more than in the game (the game's
   slip angle is quantised to 1/1024 circle); found on AL1, not corrected.
-- The wall has no crash/spin branch; the car's heading is only corrected for shallow hits.
-- Not ported: downforce, tunnels and other node modes, traffic,
-  props (no collision with signs or trees), the finish line. Open roads simply end at the last node.
+- Wall crash: from 24 m/s across the road at over 35 m/s the game switches the car to its rigid-body crash mode
+  (`0x1cb14`, `0x1cfe0`: tumbling, rolling over). Not ported: the sandbox keeps the car on the road, counts the
+  hit ("CRASH (Spiel)" in the HUD) and skips the heading correction as the game does.
+- Props: the game's hit rectangle is the 3D model's bounding box, the sandbox takes the PBS length and width;
+  the check only runs outside the lanes, with the car's offset from the road centre standing in for the game's
+  `+0x80` (assumed). The knocked-over sign is drawn 3 cm above its foot point (against z-fighting); the second
+  sprite of a two-sided bitmap is turned the same way (not checked against the game).
+- Not ported: downforce, tunnels and other node modes, traffic, car-to-car crashes (documented in
+  docs/EXE.md), the finish line. Open roads simply end at the last node.
 - The start position is node 18 in the right lane (taken from the converter's notes, not from the EXE).
 
 ## Back to a PBS file

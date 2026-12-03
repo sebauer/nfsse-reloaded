@@ -26,6 +26,9 @@ var flat_root: Node3D        # the flat test ground and its layout
 var track_root: Node3D       # the loaded track: glb model and debug lines (null on the test ground)
 var road_lines: MeshInstance3D
 var road: TrackRoad          # null = test ground
+var prop_meshes := {}        # prop index -> Array of the glb's prop_<i> / prop_<i>_2 nodes (bitmaps only)
+var prop_rest := {}          # such a node -> its standing global transform
+var prop_drawn := PackedByteArray()   # road.knocked as last drawn
 var track_names: Array[String] = []
 var track_select: OptionButton
 var show_road := false
@@ -257,6 +260,7 @@ func _on_track_selected(i: int) -> void:
 	if track_root: track_root.queue_free(); track_root = null
 	road_lines = null
 	road = null
+	prop_meshes.clear(); prop_rest.clear()
 	if i > 0:
 		var t := track_names[i - 1]
 		road = TrackRoad.load_json("%s/%s/%s_road.json" % [TRACK_DIR, t, t])
@@ -272,6 +276,7 @@ func _on_track_selected(i: int) -> void:
 			model.rotation.y = PI / 2.0
 			_fix_alpha_materials(model)
 			track_root.add_child(model)
+			_collect_props(model)
 			status.text = "%s geladen (%d Knoten)" % [road.track_name, road.count]
 		else:
 			status.text = "%s: kein %s.glb gefunden, nur die virtuelle Straße" % [road.track_name, road.track_name]
@@ -284,6 +289,45 @@ func _on_track_selected(i: int) -> void:
 		env.ambient_light_source = Environment.AMBIENT_SOURCE_SKY
 	car.set_track(road)
 	cam_heading = car.heading; body_up = Vector3.UP
+
+## Finds the converter's prop meshes (prop_<i>, prop_<i>_2 of two-sided bitmaps) for the knocked-over
+## drawing. 3D-model props are hit as well, but the game draws them unchanged.
+func _collect_props(model: Node3D) -> void:
+	prop_meshes.clear(); prop_rest.clear()
+	prop_drawn = PackedByteArray(); prop_drawn.resize(road.knocked.size())
+	var re := RegEx.create_from_string("^prop_(\\d+)(_2)?$")
+	var stack: Array[Node] = [model]
+	while not stack.is_empty():
+		var nd: Node = stack.pop_back()
+		stack.append_array(nd.get_children())
+		var m := re.search(str(nd.name))
+		if m == null or not (nd is Node3D): continue
+		var i := int(m.get_string(1))
+		if i >= road.prop_type.size() or road.prop_type[i] == 1: continue
+		if not prop_meshes.has(i): prop_meshes[i] = []
+		(prop_meshes[i] as Array).append(nd)
+		prop_rest[nd] = (nd as Node3D).global_transform
+
+## Knocked-over bitmap props (0x4f9c2): the height vector is laid down, horizontal, at the sprite's angle
+## + 90 degrees; the angle is -rotation - node orientation, the rotation first folded into +-90 degrees
+## (0x4fb1a), so the sign falls along the road for rotation 0. Turned about its foot point P here; 3 cm
+## above the ground (sandbox, against z-fighting).
+func _draw_props() -> void:
+	if prop_drawn.size() != road.knocked.size(): prop_drawn.resize(road.knocked.size())    # no glb
+	for i in road.knocked.size():
+		if road.knocked[i] == prop_drawn[i] or not prop_meshes.has(i): continue
+		for nd: Node3D in prop_meshes[i]:
+			var rest: Transform3D = prop_rest[nd]
+			if road.knocked[i] == 0: nd.global_transform = rest; continue
+			var n := road.node(road.prop_node[i])
+			var r := -road.prop_rotation[i]
+			if r < -64: r += 128
+			var b := (r + 64) * TAU / 256.0 + road.heading[n]     # game angle; sandbox heading = -game
+			var fall := Vector3(-cos(b), 0.0, sin(b))            # game (cos b, sin b) with x mirrored
+			var p := road.prop_pos[i]
+			var rot := Basis(Vector3.UP.cross(fall).normalized(), PI / 2.0)
+			nd.global_transform = Transform3D(rot, p - rot * p + Vector3(0, 0.03, 0)) * rest
+	prop_drawn = road.knocked.duplicate()
 
 ## Shows `<base>.png` (with the values of `<base>.json`, both from `nfsse/fam.py horizon`) as the sky.
 ## Returns false if there is no picture. The PNG is read directly, so it needs no import by the editor.
@@ -574,6 +618,7 @@ func _process(dt: float) -> void:
 	var rp := car.render_pos(); var rh := car.render_heading()
 	body.position = Vector3(rp.x, car.render_height(), rp.y)
 	if road != null: body.basis = car.render_basis(rh)     # height, pitch and roll of the car (0x38808)
+	if road != null and road.knocked != prop_drawn: _draw_props()
 	else: body.basis = _body_basis(rh, Vector3.UP)
 	for w in body.get_children():
 		if w.name.begins_with("wheel_f"): w.rotation.y = deg_to_rad(car.steer_eff * 360.0 / 256.0)
@@ -606,4 +651,6 @@ func _track_hud() -> String:
 		road.track_name, car.segment, road.count - 1, abs(car.road_offset), "rechts" if car.road_offset > 0.0 else "links",
 		"Straße" if car.surface == 0 else "Bankett (%d)" % car.surface, car.grip_bonus,
 		int(car.dbg.get("assist_k", 0)), car.height, tp.x, tp.y,
-		("   WAND" if car.wall_side != 0 else "") + ("   IN DER LUFT %d" % car.air_ticks if not car.on_ground else "")]
+		("   WAND" if car.wall_side != 0 else "") + ("   IN DER LUFT %d" % car.air_ticks if not car.on_ground else "")
+		+ ("   Schilder %d" % car.prop_hits if car.prop_hits > 0 else "")
+		+ ("   CRASH (Spiel) %d" % car.wall_spins if car.wall_spins > 0 else "")]

@@ -24,6 +24,7 @@ const SLOT_ENGINE_OFF := 2
 const SLOT_HORN := 3
 const SLOT_SHIFT := 32
 const SLOT_WALL := 35
+const SLOT_PROP := 33               # roadside object knocked over: 0x52d2c(-1, 2, 0xa) -> 0x52c38 (0x1ef94)
 const SLOT_SKID_FRONT_DIRT := 38
 const SLOT_SKID_REAR_DIRT := 40
 const SLOT_WIND := 41
@@ -305,7 +306,8 @@ func _on_tick() -> void:
 	_skids(0 if in_car else dist)
 	_horn(0 if in_car else dist)
 
-## One-shots the physics tick asks for: shift sound (0x40c93) and wall crash (0x404f0). Both go through
+## One-shots the physics tick asks for: shift sound (0x40c93), wall crash (0x404f0) and roadside object
+## (0x1ef94). All go through
 ## 0x52d2c with voice -1: channel 4, pitch 64, volume by distance only.
 func _events() -> void:
 	if car.shift_sound and (in_car or SHIFT_SOUND_IN_ANY_VIEW):
@@ -316,6 +318,10 @@ func _events() -> void:
 		var a := 0xd7 if right == WALL_RIGHT_IS_ANGLE_D7 else 0x28
 		if in_car: _one_shot(SLOT_WALL, distance_volume(1), angle_pan(a))
 		else: _one_shot(SLOT_WALL, distance_volume(int(listener_distance * 65536.0)), 64)
+	# a knocked-over prop (0x1ef55): only within 9 segments of the view car (always the player here); volume
+	# and pan by the car's distance and angle to the camera (0x7fb58), taken here as straight ahead
+	if car.prop_hit >= 0:
+		_one_shot(SLOT_PROP, distance_volume(1 if in_car else int(listener_distance * 65536.0)), angle_pan(0))
 
 func _one_shot(slot: int, vol: int, pan: int) -> void:
 	var c := _start(slot, pan, _scaled(mini(vol, 127)), 64)
