@@ -113,6 +113,11 @@ static reading, not checked by emulation or in the game.
   Open: at side angles the wall clamp pulls the camera in on narrow roads (the car then leaves the frame's
   centre).
 
+- [ ] Nicer cockpit needles: today flat tapered quads like the game (`0x2fc40`, colour/width table `0xea710`).
+  Modern: small 3D needle meshes (or at least shaded 2D: gradient, soft drop shadow on the dial face, a centre
+  cap), anti-aliased, smooth sub-pixel motion. Keep the game's dial geometry (centre, length, angle range from
+  the dash export) so the readings stay correct.
+
 ## Verification debt
 
 Ported from a static reading only, not compared by emulation: wall crash branch, signs, chase camera,
