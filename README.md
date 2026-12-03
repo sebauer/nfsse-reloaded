@@ -51,7 +51,7 @@ Controls: arrows or WASD, `R` = reset, `H` = horn, `C` = next view (cockpit, in-
 `F1` = hide the settings panel, gamepad (left stick, triggers).
 
 Command line (after `--`): `--track=AL1`, `--seg=300`, `--car=CZR1`, `--cam=0..3` (game view, 4 = the old
-sandbox camera), `--nopanel`, `--shot=<png>`.
+sandbox camera), `--nopanel`, `--shot=<png>`, `--stand`, `--speed=<km/h>`, `--shotair=<n>`.
 
 ## Sound
 
@@ -265,7 +265,9 @@ Approximated or missing:
   game's key toggles and texts drawn into the cockpit are not ported.
 
 `-- --seg=300` starts on segment 300 of the track; with `--shot=<png>` it drives straight for two seconds
-and saves a screenshot after four.
+and saves a screenshot after four. The car starts on the road plane (height, pitch and roll as at the race
+start). `--stand` keeps it standing, `--speed=<km/h>` starts it at that speed, `--shotair=<n>` shoots after n
+ticks in the air instead (`-1` = right after a landing; gives up after 600 frames).
 
 ## Back to a PBS file
 

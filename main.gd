@@ -23,6 +23,9 @@ var skid_i := 0
 var accum := 0.0
 var shot_frames := -1        # --shot=<path>: save a screenshot after a few seconds of driving
 var shot_seg := -1           # --seg=<n>: start on segment n of the track (with --shot: short straight run)
+var shot_stand := false      # --stand: with --seg and --shot, no throttle (the car stands still)
+var shot_speed := 0.0        # --speed=<km/h>: with --seg, start at this speed (m/s here)
+var shot_air := 0            # --shotair=<n>: with --shot, shoot after n ticks in the air; -1 = right after a landing
 var flat_root: Node3D        # the flat test ground and its layout
 var track_root: Node3D       # the loaded track: glb model and debug lines (null on the test ground)
 var road_lines: MeshInstance3D
@@ -199,6 +202,9 @@ func _ready() -> void:
 		if a.begins_with("--shot="): shot_frames = 0
 		if a.begins_with("--seg="): shot_seg = int(a.substr(6))
 		if a == "--nopanel": ui_panel.visible = false
+		if a == "--stand": shot_stand = true
+		if a.begins_with("--speed="): shot_speed = float(a.substr(8)) / 3.6
+		if a.begins_with("--shotair="): shot_air = int(a.substr(10))
 		if a.begins_with("--car="):        # start with this car, e.g. -- --car=CZR1
 			var ci := car_files.find(a.substr(6).to_upper() + ".json")
 			if ci >= 0: car_select.select(ci); _on_car_selected(ci)
@@ -216,8 +222,10 @@ func _start_at(seg: int) -> void:
 	var s := road.start(n, road.verge_r[n] * 0.5)
 	var h: float = s.heading; var p: Vector2 = s.pos
 	car.heading = h; car.segment = n; car.pos = p
-	if car.has_method("_place_on_road"): car.call("_place_on_road")
+	car.place_on_road()      # height, pitch and roll from the road plane, as at the race start
+	car.set_speed(shot_speed)
 	car.prev_pos = car.pos; car.prev_heading = car.heading; car.prev_height = car.height
+	car.prev_pitch = car.pitch; car.prev_roll = car.roll
 	cam_heading = car.heading; cam_seg = car.segment
 
 func _setup_input() -> void:
@@ -714,7 +722,7 @@ func _input_axis() -> Array:
 	else:
 		steer_pad = false
 	if shot_frames >= 0 and shot_seg >= 0:   # screenshot on a track segment: short run, straight on
-		thr = 1.0 if shot_frames < 60 else 0.0; st = 0.0; steer_pad = false
+		thr = 1.0 if shot_frames < 60 and not shot_stand else 0.0; st = 0.0; steer_pad = false
 	elif shot_frames >= 0:   # scripted run for the screenshot: accelerate, then turn
 		thr = 1.0; st = 0.6 if shot_frames > 240 else 0.0; steer_pad = false
 	car.steer_analog = steer_pad
@@ -761,8 +769,8 @@ func _process(dt: float) -> void:
 	var rp := car.render_pos(); var rh := car.render_heading()
 	body.position = Vector3(rp.x, car.render_height(), rp.y)
 	if road != null: body.basis = car.render_basis(rh)     # height, pitch and roll of the car (0x38808)
-	if road != null and road.knocked != prop_drawn: _draw_props()
 	else: body.basis = _body_basis(rh, Vector3.UP)
+	if road != null and road.knocked != prop_drawn: _draw_props()
 	for w in body.get_children():
 		if w.name.begins_with("wheel_f"): w.rotation.y = deg_to_rad(car.steer_eff * 360.0 / 256.0)
 	_update_camera(dt, rh)
@@ -776,7 +784,10 @@ func _process(dt: float) -> void:
 		"   Squeal" if car.squeal else "", "   Skid marks" if car.skid_f or car.skid_r else "", _track_hud()]
 	if shot_frames >= 0:
 		shot_frames += 1
-		if shot_frames == (120 if shot_seg >= 0 else 330):
+		var due := shot_frames == (120 if shot_seg >= 0 else 330)
+		if shot_air > 0: due = car.air_ticks >= shot_air or shot_frames == 600
+		elif shot_air < 0: due = car.air_ticks < 0 or shot_frames == 600
+		if due:
 			for a in OS.get_cmdline_user_args():
 				if a.begins_with("--shot="):
 					get_viewport().get_texture().get_image().save_png(a.substr(7))
