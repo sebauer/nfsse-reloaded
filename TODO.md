@@ -12,6 +12,8 @@ static reading, not checked by emulation or in the game.
   Today: beyond the verge the shoulder surface applies with grip x 0.8, drag x 15, rolling 0.35, the default
   values of the surface table (`0x3f364`); whether AL1 uses the default set is **unconfirmed**. Gravel squeal
   slots 38/40 are **unconfirmed**.
+  Observed (Sebastian): on the gravel the car is braked almost to a standstill; the original does not do
+  that. Suspect the drag x 15 (default table values) or how the surface factors are applied.
 - [ ] Quarter mile with the automatic gearbox in the game as a cross-check (sandbox: 13.4 s @ 114 mph).
 
 ## Physics
