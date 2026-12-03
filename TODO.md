@@ -56,6 +56,12 @@ static reading, not checked by emulation or in the game.
 
 ## Views and graphics
 
+- [ ] Game HUD missing: in the cockpit view the top band (the 32-row bar of the 640x480 layout) is empty in the
+  sandbox; the game shows race time, lap time, the ticket/police indicator, gear, distance (miles) and lap count
+  there, plus the mini map (bottom right) and in the chase views the R&T tachometer (bottom left)
+  (Sebastian's comparison screenshots, 2026-12-03). Knowledge exists from the patcher: nfsse/hud.py, nfsse/layout.py,
+  docs/EXE.md HUD sections. The sandbox's debug HUD text should move out of the way (toggle) once the game HUD is in.
+
 - [ ] Fences misplaced (AL1, e.g. segment ~298, left side): in the sandbox the fence runs right at the road
   edge and follows it in waves; in the game it stands further out on the grass and runs straight
   (Sebastian's comparison screenshots, 2026-12-03). The fence comes from the converter's glb, not from our code.
