@@ -120,7 +120,9 @@ needs the first file, the other two are optional:
   its output into Blender (Forward X, Up Z) and export glTF binary with the textures embedded. Godot imports
   the glb when the project is opened in the editor; without the import it is read at run time.
   The converter's glb marks all materials opaque, so at load every material whose texture has alpha (the
-  roadside objects) is switched to alpha scissor (threshold 0.5, no backface culling).
+  roadside objects) is switched to alpha scissor (threshold 0.5, no backface culling). Every material also
+  gets specular 0 (the glb asks for it with `KHR_materials_specular`, which Godot's importer ignores: the
+  ground mirrored the sky at grazing angles) and anisotropic filtering (16×, `project.godot`).
 
 - `<T>_horizon.png` and `<T>_horizon.json`: the game's horizon picture, optional (without it the track
   keeps the procedural sky of the test ground). `T01`, `M01` and `R01` are the colour variants of a track.
@@ -131,9 +133,8 @@ needs the first file, the other two are optional:
 
   It is shown as a sky panorama without parallax, mapped as the game does it (docs/EXE.md "Horizon"):
   640 px = 180° of heading, image x 0 at the track's start direction, above and below the picture its
-  first and last pixel colour. The height of the picture in degrees depends on the game's field of view;
-  the 85° used (`HORIZON_GAME_FOV_DEG` in `main.gd`) is not confirmed. With a horizon the ambient light is
-  a fixed neutral colour instead of the sky, so a sunset picture does not tint the track.
+  first and last pixel colour. The height of the picture in degrees depends on the game's field of view:
+  96° across 640 px, the chase views' value (`HORIZON_GAME_FOV_DEG` in `main.gd`, docs/EXE.md "Camera").
 
 The physics runs in the coordinates of the TRI file with x negated (`track_road.gd`): the game's velocity has
 this axis too, and it makes the frame right-handed. The glb holds TRI (x, y, z) as (−z, y, −x), so it only
@@ -165,6 +166,31 @@ Simplified or missing:
 - Not ported: the heading pull while rolled (`0x41565`), downforce, tunnels and other node modes, traffic,
   props (no collision with signs or trees), the finish line. Open roads simply end at the last node.
 - The start position is node 18 in the right lane (taken from the converter's notes, not from the EXE).
+
+## Light and camera
+
+The game draws its textures unlit. The sandbox keeps a sun with shadows, balanced so that a lit, level
+surface shows about the texture's own colour (sun 0.8 at 50° elevation + neutral white ambient 0.4), with a
+linear tonemapper at exposure 1: no filmic or AgX desaturation, and the horizon picture passes through
+unchanged like the track. Shadows keep the ambient part (40 %). Values at the top of `main.gd`.
+
+The camera selector under the track list offers the game's two chase views and the old sandbox camera
+(`-- --cam=0|1|2` on the command line; 1 is the default). From the EXE (docs/EXE.md "Camera"; read from the
+code, not compared in the game):
+
+- Mode 2 ("nah"): 1.7 m up, 4.0 m behind the car's origin; mode 3 ("fern"): 2.8 m up, 6.2 m behind.
+- The offset turns with the car's pitch and roll and with a camera heading that follows the car's heading by
+  1/8 per update. The camera looks along that heading, pitched 1.25 × the car's pitch and rolled with the
+  car: no look-at point, the horizon stays in the middle of the screen on a level road.
+- On slopes the camera rises behind the car downhill and drops uphill; it stays between the track's walls.
+- Field of view 96° across the width of the 4:3 screen; the sandbox keeps its vertical angle (79.6°), so a
+  wide window shows more at the sides.
+
+Not confirmed: whether the game updates the camera per physics tick or per drawn frame (the sandbox eases
+per 30 Hz tick), and that the car's origin is on the road surface (the sandbox's is).
+
+`-- --seg=300` starts on segment 300 of the track; with `--shot=<png>` it drives straight for two seconds
+and saves a screenshot after four.
 
 ## Back to a PBS file
 

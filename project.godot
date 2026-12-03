@@ -18,3 +18,7 @@ config/features=PackedStringArray("4.5")
 
 window/size/viewport_width=1600
 window/size/viewport_height=900
+
+[rendering]
+
+textures/default_filters/anisotropic_filtering_level=4
