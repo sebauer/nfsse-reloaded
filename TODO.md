@@ -118,6 +118,19 @@ static reading, not checked by emulation or in the game.
   cap), anti-aliased, smooth sub-pixel motion. Keep the game's dial geometry (centre, length, angle range from
   the dash export) so the readings stay correct.
 
+- [ ] Pseudo-3D cockpit (2.5D) from the 2D dash art, in this order (most effect per effort first):
+  1. Gauge glasses as transparent 3D discs over the dials, reflecting the live sky/scene; needles in 3D (see above)
+     casting real shadows on the dial faces.
+  2. Lit dash: depth + normal (+ roughness) maps derived from the art (local depth estimation, e.g. Depth
+     Anything V2 Small, Apache-2.0; the larger models are non-commercial), hand-fixed where needed. Sun direction
+     follows the heading, A-pillar/roof shadow sweeps over the dash in turns, chrome rings glossy, plastic matte.
+  3. Layers with parallax (dash, gauges, wheel, frame at slightly different depths), driven by the ported head
+     movement (lean/shake of camera modes 0/1). Windscreen: faint dash reflection, low-sun glare.
+  4. Steering wheel: the art has only 6 pre-rendered steps; with light/parallax a modelled 3D wheel that turns
+     smoothly would be the clean solution.
+  Derived maps are EA-derived: generated locally at export from the user's install, never shipped. Prototype on
+  the Viper first to see whether automatic depth is good enough or each car needs hand work.
+
 ## Verification debt
 
 Ported from a static reading only, not compared by emulation: wall crash branch, signs, chase camera,
