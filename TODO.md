@@ -112,7 +112,7 @@ static reading, not checked by emulation or in the game.
   shader cuts a tube per wheel out of the body (arch circle r + 4 cm, clipped below the fender found by rays), a
   dark liner closes it. No depth tricks any more. Open: the tyre quads reach the fender top (Viper tyre top 87
   units, fender edge 85 ... 90), so a 1 ... 2 cm sliver of tyre shows above the fender line from the front at
-  some angles; at full lock (57° standing) the tyre swings 0.3 m out of the body (real cars ~35°); the Warrior's
+  some angles; the Warrior's
   wheel skirts are cut away with the arch; tread pattern is a simple groove stripe, no lighting.
 - [x] Camera pan slider (`--pan=<deg>`): orbits the chase views around the car; cockpit/in-car ignore it.
   Open: at side angles the wall clamp pulls the camera in on narrow roads (the car then leaves the frame's

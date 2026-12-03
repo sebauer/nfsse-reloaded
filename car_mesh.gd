@@ -57,14 +57,15 @@ const STEER_PIVOT := 0.5
 ## radius but never higher than the body's lowest upward-facing surface above it minus FENDER_MARGIN (found by
 ## vertical rays through the body triangles at ARCH_SAMPLES positions along the car × WELL_RAYS_X across the tube),
 ## down to the body's lowest point there. The tube runs from the body's side (tyre quad + body_gap) inboard by the
-## depth the steered tyre needs (STEER_MAX_DEG at STEER_PIVOT, + WELL_CLEARANCE). The body shader discards every
+## depth the steered tyre needs (STEER_MAX_DEG at STEER_PIVOT, + WELL_CLEARANCE). STEER_MAX_DEG also limits the
+## drawn front wheel angle (a real car locks at about 35°; the physics angle reaches 57° standing). The body shader discards every
 ## body pixel inside the tube (the side panels within the arch, the underside and the 'shad' strip in the well);
 ## a dark liner (WELL_COLOR, faces visible from inside only) closes the tube's roof, ends and inner side.
 const ARCH_MARGIN := 0.04
 const FENDER_MARGIN := 0.012
 const ARCH_SAMPLES := 24                # = N in BODY_SHADER
 const WELL_RAYS_X := 8
-const STEER_MAX_DEG := 60.0
+const STEER_MAX_DEG := 35.0
 const WELL_CLEARANCE := 0.04
 const WELL_COLOR := Color(0.045, 0.045, 0.05)
 
@@ -480,7 +481,7 @@ func update(car: CarModel, dt: float, cam: Camera3D) -> void:
 		brake_lit = lit
 		for t: Array in tail: (t[0] as ShaderMaterial).set_shader_parameter("albedo_tex", t[2] if lit else t[1])
 	if low_poly: return                  # the game skips the tyre pictures and morphs too (0x668c8)
-	var turn_f := deg_to_rad(car.steer_eff * 360.0 / 256.0)   # front axle angle, positive = left
+	var turn_f := deg_to_rad(clampf(car.steer_eff * 360.0 / 256.0, -STEER_MAX_DEG, STEER_MAX_DEG))   # front axle angle, positive = left, drawn at most 35°
 	var fd := float(car.p.get("front_drive", 0.0))
 	for k in wheels:
 		var w: Dictionary = wheels[k]

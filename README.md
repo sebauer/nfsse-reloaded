@@ -277,7 +277,7 @@ Not as in the game (modernisation, see docs/EXE.md "Car model" for what the game
 
 - Steered front wheels: the sandbox deliberately turns both front wheels in every view by the angle the physics
   gives the front axle (`car.steer_eff`, `0x40e05`: incl. × 1.5 slowly, the speed term and "Fix steering
-  overflow"; keys held: 40.5 units = 57° standing, 26.8 = 38° at 140 km/h), about the tyre quad's centre. The game
+  overflow"; keys held: 40.5 units = 57° standing, 26.8 = 38° at 140 km/h), drawn at most 35° (a real car's lock), about the kingpin. The game
   turns only the wheel on the camera's side, none while the camera is within 14° of the car's axis, by steering
   `+0x18` / 32 × the morph's own turn (`0x6634c`, Viper 26.6° / 29.1°: 22° at the keyboard's 27 units), blending
   the morph's vertices. Here they turn about a kingpin halfway into the 3D tyre's width (below).
@@ -308,7 +308,7 @@ Not as in the game (modernisation, see docs/EXE.md "Car model" for what the game
   testing. Tube cross-section: within r + 4 cm of the wheel centre along the car, up to the circle of that radius
   but at most 1.2 cm below the body's lowest upward-facing surface above it (vertical rays through the body
   triangles, 24 points along × 8 across the tube), front and rear wall down to the body's underside there (rays
-  down). The tube runs from the body side inboard as deep as the tyre reaches at 60° lock + 4 cm; the liner's
+  down). The tube runs from the body side inboard as deep as the tyre reaches at 35° lock + 4 cm; the liner's
   outer edge follows the body side (horizontal rays). Derived from the geometry, not from the painted arch
   (black cars, dark windows). The tyre quads reach the fender top (Viper: tyre top 87 units, fender edge 85 ...
   90), so a sliver of tyre shows above the fender line at some angles, as in the game.
