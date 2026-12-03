@@ -1,0 +1,125 @@
+## The "virtual road" of a TRI track file: what the game's car physics reads from its segment table
+## [0x57430] (36 bytes per node, see docs/FORMATS.md "TRI track files" and docs/EXE.md "Car physics").
+## Loaded from the JSON written by `python3 nfsse/tri.py export`.
+##
+## Axes. The JSON holds raw TRI coordinates (x right, y up, z forward: left-handed). The sandbox uses
+## x = -TRI x, the same y and z. That is the axis of the game's own velocity (car +0x54 is positive to
+## the left; the position update subtracts it from the position, 0x4127c), it is what CarModel already
+## uses (heading 0 = +z, positive = left) and it makes the frame right-handed for Godot. Angles follow:
+## sandbox heading = -TRI orientation. Use tri_pos() for values to compare with the game.
+class_name TrackRoad
+extends RefCounted
+
+var track_name := ""
+var closed := false
+var count := 0
+var pos := PackedVector3Array()      # node positions (sandbox axes)
+var heading := PackedFloat32Array()  # road direction at the node, radians, 0 = +z, positive = left
+var slope := PackedFloat32Array()    # radians, positive = uphill (node +0x14)
+var right := PackedVector3Array()    # unit vector to the right side, tilted with the bank (node +0x1c)
+var verge_l := PackedFloat32Array()  # distance from the node to the road edge (node +0, +1)
+var verge_r := PackedFloat32Array()
+var barrier_l := PackedFloat32Array()  # distance to the invisible wall (node +2, +3)
+var barrier_r := PackedFloat32Array()
+var surface_l := PackedInt32Array()  # shoulder surface index (node +6, high / low nibble)
+var surface_r := PackedInt32Array()
+var fence_l := PackedInt32Array()    # wall type (node +5, high / low nibble)
+var fence_r := PackedInt32Array()
+var mode := PackedInt32Array()       # node +7
+
+static func load_json(path: String) -> TrackRoad:
+	if not FileAccess.file_exists(path): return null
+	var data: Variant = JSON.parse_string(FileAccess.get_file_as_string(path))
+	if typeof(data) != TYPE_DICTIONARY: return null
+	var d: Dictionary = data
+	var t := TrackRoad.new()
+	t.track_name = str(d.get("_name", ""))
+	t.closed = bool(d.get("closed", false))
+	t.count = int(d.get("count", 0))
+	var x: Array = d.x; var y: Array = d.y; var z: Array = d.z
+	var rx: Array = d.right_x; var ry: Array = d.right_y; var rz: Array = d.right_z
+	var hd: Array = d.heading; var sl: Array = d.slope
+	for i in t.count:
+		t.pos.append(Vector3(-float(x[i]), float(y[i]), float(z[i])))
+		t.right.append(Vector3(-float(rx[i]), float(ry[i]), float(rz[i])).normalized())
+		t.heading.append(-float(hd[i]))
+		t.slope.append(float(sl[i]))
+	t.verge_l = PackedFloat32Array(d.verge_l); t.verge_r = PackedFloat32Array(d.verge_r)
+	t.barrier_l = PackedFloat32Array(d.barrier_l); t.barrier_r = PackedFloat32Array(d.barrier_r)
+	t.surface_l = PackedInt32Array(d.surface_l); t.surface_r = PackedInt32Array(d.surface_r)
+	t.fence_l = PackedInt32Array(d.fence_l); t.fence_r = PackedInt32Array(d.fence_r)
+	t.mode = PackedInt32Array(d.mode)
+	return t
+
+## Node index for a segment number: wraps on closed tracks ([0x5bb88] mask), clamps on open roads.
+func node(i: int) -> int:
+	if closed: return posmod(i, count)
+	return clampi(i, 0, count - 1)
+
+## Sandbox (x, z) to the game's position values (TRI x, z).
+static func tri_pos(p: Vector2) -> Vector2:
+	return Vector2(-p.x, p.y)
+
+func _mid_dist2(i: int, p: Vector2) -> float:
+	var a := pos[node(i)]; var b := pos[node(i + 1)]
+	return Vector2((a.x + b.x) * 0.5, (a.z + b.z) * 0.5).distance_squared_to(p)
+
+## The game's segment tracking (0x4f534): move to the next segment while the midpoint of its two
+## nodes is closer than the midpoint of the current one, else back while the previous one is closer.
+func track_segment(seg: int, p: Vector2) -> int:
+	for _guard in count:
+		var d0 := _mid_dist2(seg, p)
+		if (closed or seg < count - 2) and _mid_dist2(seg + 1, p) < d0:
+			seg += 1
+		elif (seg > 0 or closed) and _mid_dist2(seg - 1, p) < d0:
+			seg -= 1
+		else:
+			break
+	return posmod(seg, count) if closed else seg
+
+## Segment nearest to a point, searching all of them (start and reset only).
+func nearest_segment(p: Vector2) -> int:
+	var best := 0; var bd := INF
+	for i in (count if closed else count - 1):
+		var d := _mid_dist2(i, p)
+		if d < bd: bd = d; best = i
+	return best
+
+## Offset of a point from the node of segment `seg`, across the road; positive = right (0x40230).
+func lateral(seg: int, p: Vector2) -> float:
+	var n := pos[node(seg)]; var h := heading[node(seg)]
+	# right of the road direction (sin h, cos h) is (-cos h, sin h) in sandbox axes
+	return (p.x - n.x) * -cos(h) + (p.y - n.z) * sin(h)
+
+## Distance along the road from the node of segment `seg`.
+func along(seg: int, p: Vector2) -> float:
+	var n := pos[node(seg)]; var h := heading[node(seg)]
+	return (p.x - n.x) * sin(h) + (p.y - n.z) * cos(h)
+
+## Road plane of a segment as the game builds it (0x38548): through the node A, B = A + right vector
+## and the next node C. Returns the plane; its normal points up.
+func plane(seg: int) -> Plane:
+	var a := pos[node(seg)]; var c := pos[node(seg + 1)]
+	var b := a + right[node(seg)]
+	var n := (c - a).cross(b - a)
+	if n.length_squared() < 1e-9: return Plane(Vector3.UP, a.y)
+	n = n.normalized()
+	if n.y < 0.0: n = -n
+	return Plane(n, n.dot(a))
+
+## Height of the road plane of segment `seg` under a point.
+func height(seg: int, p: Vector2) -> float:
+	var pl := plane(seg)
+	return (pl.d - pl.normal.x * p.x - pl.normal.z * p.y) / pl.normal.y
+
+## Heading difference between this node and the next, radians, wrapped.
+func heading_step(seg: int) -> float:
+	return wrapf(heading[node(seg + 1)] - heading[node(seg)], -PI, PI)
+
+func slope_step(seg: int) -> float:
+	return slope[node(seg + 1)] - slope[node(seg)]
+
+## Start position: on node `seg`, `offset` metres to the right of it.
+func start(seg: int, offset := 0.0) -> Dictionary:
+	var n := pos[node(seg)]; var h := heading[node(seg)]
+	return {"pos": Vector2(n.x - cos(h) * offset, n.z + sin(h) * offset), "heading": h, "segment": seg}

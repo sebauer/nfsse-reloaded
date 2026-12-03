@@ -1,0 +1,436 @@
+## NFSSE physics sandbox: drive a PBS car on a flat test ground or on a track of the game and tune its
+## values live.
+## Cars are read from res://cars/*.json (made by `python3 nfsse/pbs.py export <CARSPECS dir> sandbox/cars`).
+## Tracks are read from res://tracks/<T>/: <T>_road.json (the virtual road for the physics, made by
+## `python3 nfsse/tri.py export`) and <T>.glb (the visual model, optional). See README.md.
+extends Node3D
+
+const CAR_DIR := "res://cars"
+const TRACK_DIR := "res://tracks"
+const FLAT_NAME := "Testgelände"
+
+var car := CarModel.new()
+var car_files: Array[String] = []
+var body: Node3D
+var cam: Camera3D
+var hud: Label
+var status: Label
+var sliders := {}            # param -> HSlider
+var car_select: OptionButton
+var skid_mm: MultiMeshInstance3D
+var skid_i := 0
+var accum := 0.0
+var shot_frames := -1        # --shot=<path>: save a screenshot after a few seconds of driving
+var flat_root: Node3D        # the flat test ground and its layout
+var track_root: Node3D       # the loaded track: glb model and debug lines (null on the test ground)
+var road_lines: MeshInstance3D
+var road: TrackRoad          # null = test ground
+var track_names: Array[String] = []
+var track_select: OptionButton
+var show_road := false
+var body_up := Vector3.UP    # smoothed road normal under the car
+
+# param, min, max, step, label, from PBS?
+const PARAMS := [
+	["mass", 600.0, 2500.0, 1.0, "Masse kg (0x008)", true],
+	["front_share", 0.3, 0.7, 0.01, "Lastanteil vorn (0x000/0x004)", true],
+	["wheelbase", 2.0, 3.2, 0.01, "Radstand m (0x040)", true],
+	["weight_transfer", 0.0, 1.5, 0.01, "Gewichtsverlagerung (0x024)", true],
+	["grip_front", 0.5, 6.0, 0.01, "Grip vorn (0x2DC)", true],
+	["grip_rear", 0.5, 6.0, 0.01, "Grip hinten (0x2E0)", true],
+	["curve_scale_front", 0.3, 1.8, 0.01, "Kurve vorn × (0x374)", true],
+	["curve_scale_rear", 0.3, 1.8, 0.01, "Kurve hinten × (0x574)", true],
+	["lat_max", 5.0, 40.0, 0.1, "max. Querbeschl. (0x31C)", true],
+	["efficiency", 0.2, 1.5, 0.01, "Wirkungsgrad (0x03C)", true],
+	["drive_scale", 100.0, 1500.0, 1.0, "Antriebsfaktor (0x328)", true],
+	["final_drive", 2.0, 5.5, 0.01, "Achsübersetzung (0x05C)", true],
+	["front_drive", 0.0, 1.0, 0.01, "Antrieb vorn (0x018)", true],
+	["brake_front", 0.3, 0.9, 0.01, "Bremsbalance vorn (0x01C)", true],
+	["brake_max_low", 5.0, 60.0, 0.1, "Bremse max <27 m/s (0x028)", true],
+	["drag", 0.05, 1.5, 0.01, "Luftwiderstand (0x034)", true],
+	["top_speed", 40.0, 110.0, 0.1, "Vmax m/s (0x038)", true],
+	["engine_brake", 0.0, 60.0, 1.0, "Motorbremse (0x368)", true],
+	["steer_rate", 0.5, 10.0, 0.1, "Lenkgeschw./Tick", false],
+]
+
+
+func _ready() -> void:
+	_setup_input()
+	_build_world()
+	_build_ui()
+	_scan_cars()
+	for a in OS.get_cmdline_user_args():
+		if a.begins_with("--shot="): shot_frames = 0
+		if a.begins_with("--track="):      # start on a track, e.g. -- --track=AL1
+			var i := track_names.find(a.substr(8))
+			if i >= 0: track_select.select(i + 1); _on_track_selected(i + 1)
+
+func _setup_input() -> void:
+	var map := {
+		"throttle": [KEY_UP, KEY_W], "brake": [KEY_DOWN, KEY_S],
+		"left": [KEY_LEFT, KEY_A], "right": [KEY_RIGHT, KEY_D], "reset": [KEY_R],
+	}
+	for action in map:
+		if not InputMap.has_action(action): InputMap.add_action(action)
+		for k in map[action]:
+			var e := InputEventKey.new(); e.physical_keycode = k
+			InputMap.action_add_event(action, e)
+
+func _build_world() -> void:
+	var env := WorldEnvironment.new()
+	var e := Environment.new()
+	e.background_mode = Environment.BG_SKY
+	var sky := Sky.new(); sky.sky_material = ProceduralSkyMaterial.new(); e.sky = sky
+	e.ambient_light_source = Environment.AMBIENT_SOURCE_SKY
+	e.tonemap_mode = Environment.TONE_MAPPER_FILMIC
+	env.environment = e; add_child(env)
+	var sun := DirectionalLight3D.new(); sun.rotation_degrees = Vector3(-50, 30, 0)
+	sun.shadow_enabled = true; add_child(sun)
+
+	# ground with a 10 m grid
+	flat_root = Node3D.new(); add_child(flat_root)
+	var ground := MeshInstance3D.new(); var pm := PlaneMesh.new(); pm.size = Vector2(2000, 2000)
+	ground.mesh = pm
+	var gm := StandardMaterial3D.new(); gm.albedo_color = Color(0.32, 0.36, 0.30)
+	gm.albedo_texture = _grid_texture(); gm.uv1_scale = Vector3(200, 200, 1)
+	gm.texture_filter = BaseMaterial3D.TEXTURE_FILTER_LINEAR_WITH_MIPMAPS_ANISOTROPIC
+	ground.material_override = gm; flat_root.add_child(ground)
+
+	# test layout: oval track (asphalt ribbon) + slalom cones + skidpad circle
+	flat_root.add_child(_ribbon(_oval(250.0, 60.0, 120), 12.0, Color(0.18, 0.18, 0.2)))
+	flat_root.add_child(_ribbon(_circle(Vector2(-120, 0), 40.0, 64), 10.0, Color(0.22, 0.2, 0.2)))
+	for i in 12:
+		_cone(Vector3(4.0 if i % 2 else -4.0, 0, 30 + i * 18))
+	for i in 4:
+		_cone(Vector3(-6 + i * 4, 0, -20))
+
+	# car: simple box body + cabin + wheels
+	body = Node3D.new(); add_child(body)
+	var shell := MeshInstance3D.new(); var bm := BoxMesh.new(); bm.size = Vector3(1.9, 0.7, 4.4)
+	shell.mesh = bm; shell.position.y = 0.55
+	var cm := StandardMaterial3D.new(); cm.albedo_color = Color(0.85, 0.1, 0.1); shell.material_override = cm
+	body.add_child(shell)
+	var cab := MeshInstance3D.new(); var cb := BoxMesh.new(); cb.size = Vector3(1.6, 0.5, 2.0)
+	cab.mesh = cb; cab.position = Vector3(0, 1.1, -0.3)
+	var glass := StandardMaterial3D.new(); glass.albedo_color = Color(0.1, 0.12, 0.15)
+	cab.material_override = glass; body.add_child(cab)
+	for z in [1.3, -1.3]:
+		for x in [0.95, -0.95]:
+			var w := MeshInstance3D.new(); var cy := CylinderMesh.new()
+			cy.top_radius = 0.32; cy.bottom_radius = 0.32; cy.height = 0.25
+			w.mesh = cy; w.rotation_degrees.z = 90; w.position = Vector3(x, 0.32, z)
+			w.name = "wheel_f" if z > 0 else "wheel_r"
+			var wm := StandardMaterial3D.new(); wm.albedo_color = Color(0.05, 0.05, 0.05)
+			w.material_override = wm; body.add_child(w)
+
+	# skid marks: a ring buffer of small quads
+	skid_mm = MultiMeshInstance3D.new()
+	var mm := MultiMesh.new(); mm.transform_format = MultiMesh.TRANSFORM_3D
+	var q := QuadMesh.new(); q.size = Vector2(0.3, 0.6); q.orientation = PlaneMesh.FACE_Y
+	mm.mesh = q; mm.instance_count = 4000; mm.visible_instance_count = 0
+	skid_mm.multimesh = mm
+	var sm := StandardMaterial3D.new(); sm.albedo_color = Color(0.05, 0.05, 0.05, 0.7)
+	sm.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA; sm.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
+	skid_mm.material_override = sm; add_child(skid_mm)
+
+	cam = Camera3D.new(); cam.fov = 65; cam.far = 3000; add_child(cam)
+
+func _grid_texture() -> ImageTexture:
+	var img := Image.create(64, 64, false, Image.FORMAT_RGB8)
+	img.fill(Color(0.36, 0.42, 0.33))
+	for i in 64:
+		img.set_pixel(i, 0, Color(0.25, 0.3, 0.22)); img.set_pixel(0, i, Color(0.25, 0.3, 0.22))
+	img.generate_mipmaps()
+	return ImageTexture.create_from_image(img)
+
+func _oval(len: float, r: float, n: int) -> PackedVector2Array:
+	# stadium: half circle around (cx, len), then around (cx, 0); the straights join them
+	var pts := PackedVector2Array()
+	var cx := r - 6.0      # right straight runs along x = -6 next to the start
+	for i in n:
+		var t := float(i) / n * TAU
+		var cz := len if t < PI else 0.0
+		pts.append(Vector2(cx + r * cos(t + PI), cz + r * sin(t)))
+	return pts
+
+func _circle(c: Vector2, r: float, n: int) -> PackedVector2Array:
+	var pts := PackedVector2Array()
+	for i in n:
+		var t := float(i) / n * TAU
+		pts.append(c + Vector2(cos(t), sin(t)) * r)
+	return pts
+
+func _ribbon(pts: PackedVector2Array, w: float, col: Color) -> MeshInstance3D:
+	var st := SurfaceTool.new(); st.begin(Mesh.PRIMITIVE_TRIANGLES)
+	var n := pts.size()
+	for i in n:
+		var p0 := pts[i]; var p1 := pts[(i + 1) % n]; var p2 := pts[(i + 2) % n]
+		var n0 := (p1 - p0).orthogonal().normalized() * w / 2.0
+		var n1 := (p2 - p1).orthogonal().normalized() * w / 2.0
+		var a := Vector3(p0.x + n0.x, 0.02, p0.y + n0.y); var b := Vector3(p0.x - n0.x, 0.02, p0.y - n0.y)
+		var c := Vector3(p1.x + n1.x, 0.02, p1.y + n1.y); var d := Vector3(p1.x - n1.x, 0.02, p1.y - n1.y)
+		for v in [a, b, c, b, d, c]:
+			st.set_normal(Vector3.UP); st.add_vertex(v)
+	var mi := MeshInstance3D.new(); mi.mesh = st.commit()
+	var m := StandardMaterial3D.new(); m.albedo_color = col; m.cull_mode = BaseMaterial3D.CULL_DISABLED
+	mi.material_override = m
+	return mi
+
+func _cone(p: Vector3) -> void:
+	var c := MeshInstance3D.new(); var cm := CylinderMesh.new()
+	cm.top_radius = 0.02; cm.bottom_radius = 0.2; cm.height = 0.6; c.mesh = cm
+	c.position = p + Vector3(0, 0.3, 0)
+	var m := StandardMaterial3D.new(); m.albedo_color = Color(1, 0.45, 0); c.material_override = m
+	flat_root.add_child(c)
+
+# --- tracks ---
+
+func _scan_tracks() -> void:
+	track_names.clear()
+	var d := DirAccess.open(TRACK_DIR)
+	if d:
+		for t in d.get_directories():
+			if FileAccess.file_exists("%s/%s/%s_road.json" % [TRACK_DIR, t, t]): track_names.append(t)
+	track_names.sort()
+	track_select.clear(); track_select.add_item(FLAT_NAME)
+	for t in track_names: track_select.add_item(t)
+
+func _on_track_selected(i: int) -> void:
+	if track_root: track_root.queue_free(); track_root = null
+	road_lines = null
+	road = null
+	if i > 0:
+		var t := track_names[i - 1]
+		road = TrackRoad.load_json("%s/%s/%s_road.json" % [TRACK_DIR, t, t])
+		if road == null: status.text = "Straßen-JSON nicht lesbar: " + t
+	flat_root.visible = road == null
+	skid_mm.multimesh.visible_instance_count = 0; skid_i = 0
+	if road != null:
+		track_root = Node3D.new(); add_child(track_root)
+		var model := _load_glb("%s/%s/%s.glb" % [TRACK_DIR, road.track_name, road.track_name])
+		if model:
+			# The converter's glb holds TRI (x, y, z) as (-z, y, -x). The sandbox uses (-x, y, z)
+			# (see TrackRoad), which is the glb turned by +90 degrees about the y axis.
+			model.rotation.y = PI / 2.0
+			track_root.add_child(model)
+			status.text = "%s geladen (%d Knoten)" % [road.track_name, road.count]
+		else:
+			status.text = "%s: kein %s.glb gefunden, nur die virtuelle Straße" % [road.track_name, road.track_name]
+		road_lines = _road_lines(road)
+		road_lines.visible = show_road or model == null
+		track_root.add_child(road_lines)
+	car.set_track(road)
+	cam_heading = car.heading; body_up = Vector3.UP
+
+## The track model: the imported scene if the editor has imported it, else read at run time.
+func _load_glb(path: String) -> Node3D:
+	if ResourceLoader.exists(path):
+		var res: Resource = load(path)
+		if res is PackedScene: return (res as PackedScene).instantiate() as Node3D
+	if not FileAccess.file_exists(path): return null
+	var doc := GLTFDocument.new(); var st := GLTFState.new()
+	if doc.append_from_file(ProjectSettings.globalize_path(path), st) != OK: return null
+	return doc.generate_scene(st) as Node3D
+
+## Debug lines of the virtual road: centre (white), verges (yellow), barriers (red).
+func _road_lines(r: TrackRoad) -> MeshInstance3D:
+	var st := SurfaceTool.new(); st.begin(Mesh.PRIMITIVE_LINES)
+	var last := r.count if r.closed else r.count - 1
+	for i in last:
+		var j := r.node(i + 1)
+		var up := Vector3(0, 0.15, 0)
+		for line in [[0.0, 0.0, Color.WHITE], [-r.verge_l[i], -r.verge_l[j], Color.YELLOW],
+				[r.verge_r[i], r.verge_r[j], Color.YELLOW], [-r.barrier_l[i], -r.barrier_l[j], Color.RED],
+				[r.barrier_r[i], r.barrier_r[j], Color.RED]]:
+			var o0: float = line[0]; var o1: float = line[1]; var col: Color = line[2]
+			st.set_color(col); st.add_vertex(r.pos[i] + r.right[i] * o0 + up)
+			st.set_color(col); st.add_vertex(r.pos[j] + r.right[j] * o1 + up)
+	var mi := MeshInstance3D.new(); mi.mesh = st.commit()
+	var m := StandardMaterial3D.new(); m.vertex_color_use_as_albedo = true
+	m.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
+	mi.material_override = m
+	return mi
+
+func _build_ui() -> void:
+	var layer := CanvasLayer.new(); add_child(layer)
+	hud = Label.new(); hud.position = Vector2(16, 12)
+	hud.add_theme_font_size_override("font_size", 18)
+	hud.add_theme_color_override("font_shadow_color", Color.BLACK)
+	layer.add_child(hud)
+
+	var panel := PanelContainer.new()
+	panel.anchor_left = 1.0; panel.anchor_right = 1.0; panel.anchor_bottom = 1.0
+	panel.offset_left = -380; panel.offset_top = 8; panel.offset_right = -8; panel.offset_bottom = -8
+	layer.add_child(panel)
+	var scroll := ScrollContainer.new(); panel.add_child(scroll)
+	scroll.horizontal_scroll_mode = ScrollContainer.SCROLL_MODE_DISABLED
+	var box := VBoxContainer.new(); box.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	scroll.add_child(box)
+
+	car_select = OptionButton.new(); car_select.item_selected.connect(_on_car_selected)
+	car_select.focus_mode = Control.FOCUS_NONE
+	box.add_child(car_select)
+	track_select = OptionButton.new(); track_select.item_selected.connect(_on_track_selected)
+	track_select.focus_mode = Control.FOCUS_NONE
+	box.add_child(track_select)
+	_scan_tracks()
+	var lines := CheckBox.new(); lines.text = "Virtuelle Straße zeigen (Mitte, Rand, Wand)"
+	lines.focus_mode = Control.FOCUS_NONE
+	lines.toggled.connect(func(on):
+		show_road = on
+		if road_lines: road_lines.visible = on)
+	box.add_child(lines)
+
+	var legend := Label.new(); legend.text = "weiß = PBS-Feld · gelb = nur Sandbox · Physik 30 Hz wie im EXE"
+	legend.add_theme_font_size_override("font_size", 12); box.add_child(legend)
+	var mode := CheckBox.new(); mode.text = "Modus M [0x4dd2c] (vermutl. Arcade)"
+	mode.focus_mode = Control.FOCUS_NONE
+	mode.toggled.connect(func(on): car.mode_m = on; car._update_limits(0.0))
+	box.add_child(mode)
+
+	for prm in PARAMS:
+		var lab := Label.new(); lab.name = "L_" + prm[0]
+		lab.add_theme_font_size_override("font_size", 13)
+		if not prm[5]: lab.add_theme_color_override("font_color", Color(1, 0.85, 0.3))
+		box.add_child(lab)
+		var s := HSlider.new(); s.min_value = prm[1]; s.max_value = prm[2]; s.step = prm[3]
+		s.focus_mode = Control.FOCUS_NONE
+		s.value_changed.connect(_on_slider.bind(prm[0]))
+		box.add_child(s); sliders[prm[0]] = s
+
+	var row := HBoxContainer.new(); box.add_child(row)
+	for b in [["Neu laden", _reload_car], ["Reset (R)", _reset], ["Export JSON", _export]]:
+		var btn := Button.new(); btn.text = b[0]; btn.focus_mode = Control.FOCUS_NONE
+		btn.pressed.connect(b[1]); row.add_child(btn)
+	status = Label.new(); status.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+	status.add_theme_font_size_override("font_size", 12); box.add_child(status)
+
+func _scan_cars() -> void:
+	car_files.clear(); car_select.clear()
+	var d := DirAccess.open(CAR_DIR)
+	if d:
+		for f in d.get_files():
+			if f.ends_with(".json") and not f.ends_with("_tuned.json"): car_files.append(f)
+	car_files.sort()
+	for f in car_files: car_select.add_item(f.get_basename())
+	if car_files.is_empty():
+		status.text = "Keine Autos in sandbox/cars/. Erst exportieren:\npython3 nfsse/pbs.py export <CARSPECS> sandbox/cars"
+		_sync_sliders()
+	else:
+		var i := maxi(car_files.find("DVIPER.json"), 0)
+		car_select.select(i); _on_car_selected(i)
+
+func _on_car_selected(i: int) -> void:
+	var txt := FileAccess.get_file_as_string(CAR_DIR + "/" + car_files[i])
+	var data = JSON.parse_string(txt)
+	if typeof(data) != TYPE_DICTIONARY:
+		status.text = "JSON nicht lesbar: " + car_files[i]; return
+	car.load_pbs(data)
+	cam_heading = car.heading
+	_sync_sliders()
+	status.text = "%s geladen" % car.car_name
+
+func _reload_car() -> void:
+	if car_select.selected >= 0: _on_car_selected(car_select.selected)
+
+func _sync_sliders() -> void:
+	for k in sliders:
+		if car.p.has(k): sliders[k].set_value_no_signal(car.p[k]); _label(k)
+
+func _label(k: String) -> void:
+	for prm in PARAMS:
+		if prm[0] == k:
+			var l: Label = sliders[k].get_parent().get_node("L_" + k)
+			l.text = "%s: %s" % [prm[4], str(snappedf(car.p[k], prm[3]))]
+
+func _on_slider(v: float, k: String) -> void:
+	car.p[k] = v; _label(k)
+
+func _export() -> void:
+	var c := car.to_pbs()
+	if c.is_empty(): status.text = "Kein PBS-Auto geladen."; return
+	var path := CAR_DIR + "/" + car.car_name + "_tuned.json"
+	var f := FileAccess.open(path, FileAccess.WRITE); f.store_string(JSON.stringify(c, " "))
+	f.close()
+	status.text = "Geschrieben: %s\npython3 nfsse/pbs.py build sandbox/cars/%s_tuned.json %s.PBS" % [
+		ProjectSettings.globalize_path(path), car.car_name, car.car_name]
+
+func _input_axis() -> Array:
+	var thr := Input.get_action_strength("throttle")
+	var brk := Input.get_action_strength("brake")
+	var st := Input.get_action_strength("left") - Input.get_action_strength("right")
+	if Input.get_connected_joypads().size() > 0:
+		var j := Input.get_connected_joypads()[0]
+		var ax := -Input.get_joy_axis(j, JOY_AXIS_LEFT_X)
+		if abs(ax) > 0.05: st = ax
+		thr = max(thr, Input.get_joy_axis(j, JOY_AXIS_TRIGGER_RIGHT))
+		brk = max(brk, Input.get_joy_axis(j, JOY_AXIS_TRIGGER_LEFT))
+	if shot_frames >= 0:   # scripted run for the screenshot: accelerate, then turn
+		thr = 1.0; st = 0.6 if shot_frames > 240 else 0.0
+	return [thr, brk, st]
+
+var cam_heading := 0.0
+
+## Simulation runs in the car's own fixed 30 Hz ticks; stepped here per rendered frame.
+func _simulate(dt: float) -> void:
+	if Input.is_action_just_pressed("reset"): _reset()
+	var i := _input_axis()
+	car.step(dt, i[0], i[1], i[2])
+	if car.dbg.get("sat_r", 0.0) > 0.98 or car.dbg.get("sat_f", 0.0) > 0.98: _skid()
+
+## Back to the start: the origin of the test ground or the start of the track.
+func _reset() -> void:
+	car.reset(); cam_heading = car.heading
+
+## Orientation of the car body: heading, tilted onto the road plane (`up`).
+func _body_basis(h: float, up: Vector3) -> Basis:
+	var fwd := Vector3(sin(h), 0, cos(h))
+	fwd = (fwd - up * fwd.dot(up)).normalized()
+	return Basis(up.cross(fwd), up, fwd)
+
+func _skid() -> void:
+	var mm := skid_mm.multimesh
+	var t := Transform3D(_body_basis(car.heading, car.road_normal),
+			Vector3(car.pos.x, car.height + 0.03, car.pos.y))
+	for x in [0.95, -0.95]:
+		mm.set_instance_transform(skid_i, t.translated_local(Vector3(x, 0, -1.3)))
+		skid_i = (skid_i + 1) % mm.instance_count
+		mm.visible_instance_count = maxi(mm.visible_instance_count, skid_i)
+
+func _process(dt: float) -> void:
+	_simulate(dt)
+	var rp := car.render_pos(); var rh := car.render_heading()
+	body.position = Vector3(rp.x, car.render_height(), rp.y)
+	body_up = body_up.lerp(car.road_normal, 1.0 - exp(-12.0 * dt)).normalized()
+	body.basis = _body_basis(rh, body_up)
+	for w in body.get_children():
+		if w.name.begins_with("wheel_f"): w.rotation.y = deg_to_rad(car.steer * 360.0 / 256.0)
+	# chase camera: follows only the smoothed heading, fixed distance and height -> constant pitch
+	cam_heading = lerp_angle(cam_heading, rh, 1.0 - exp(-6.0 * dt))
+	var fwd := Vector3(sin(cam_heading), 0, cos(cam_heading))
+	cam.position = body.position - fwd * 9.0 + Vector3(0, 3.5, 0)
+	cam.look_at(body.position + fwd * 4.0 + Vector3(0, 1.0, 0))
+	var d := car.dbg
+	var gname := "R" if car.gear == -2 else ("N" if car.gear == -1 else str(car.gear + 1))
+	hud.text = "%s   %3d km/h   Gang %s   %5d U/min%s\nSchräglauf v %5.1f°  h %5.1f°   Grip-Ausnutzung v %3d%%  h %3d%%\nGrip-Grenze v %4.1f  h %4.1f m/s²   Längs %5.1f  Quer %5.1f m/s²   Gier %5.1f°/s\n%s\nPfeile/WASD · R = Reset · Gamepad" % [
+		car.car_name, int(car.v_long * 3.6), gname, int(car.rpm), "  [M]" if car.mode_m else "",
+		d.get("slip_f", 0.0), d.get("slip_r", 0.0), int(d.get("sat_f", 0.0) * 100), int(d.get("sat_r", 0.0) * 100),
+		d.get("lim_f", 0.0), d.get("lim_r", 0.0), d.get("ax", 0.0), d.get("ay", 0.0), rad_to_deg(car.yaw_rate),
+		_track_hud()]
+	if shot_frames >= 0:
+		shot_frames += 1
+		if shot_frames == 330:
+			for a in OS.get_cmdline_user_args():
+				if a.begins_with("--shot="):
+					get_viewport().get_texture().get_image().save_png(a.substr(7))
+			get_tree().quit()
+
+## HUD line for the track: segment (car +0x48), offset from the road centre, surface, grip bonus.
+func _track_hud() -> String:
+	if road == null: return FLAT_NAME
+	var tp := TrackRoad.tri_pos(car.pos)
+	return "%s   Segment %d/%d   Versatz %4.1f m %s   %s   Grip-Bonus %+5.1f m/s²   Assist 1/2^%d   Höhe %6.1f m   TRI x %.0f z %.0f%s" % [
+		road.track_name, car.segment, road.count - 1, abs(car.road_offset), "rechts" if car.road_offset > 0.0 else "links",
+		"Straße" if car.surface == 0 else "Bankett (%d)" % car.surface, car.grip_bonus,
+		int(car.dbg.get("assist_k", 0)), car.height, tp.x, tp.y,
+		"   WAND" if car.wall_side != 0 else ""]
