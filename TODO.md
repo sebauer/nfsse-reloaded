@@ -80,8 +80,8 @@ static reading, not checked by emulation or in the game.
   gear lever animation **unconfirmed**; in-cockpit key toggles and texts (`0x2f644`, `0x30d8c`) **missing**.
 - [x] Car model: the game's high-poly model from the CFM (`nfsse/cfm.py`, `car_mesh.gd`), every car with an export,
   box fallback without one. Placement by the car origin on the road (tyres 2.3 cm below), scale 1/128 m from the
-  EXE's box loader `0x65160`; brake lights by palette index 254 as in the game (`0x66921`); front wheels turned as
-  the game's morph (camera side only, `0x6634c`), tyres drawn over the body like the game's render group
+  EXE's box loader `0x65160`; brake lights by palette index 254 as in the game (`0x66921`); front wheels turned
+  (see Modernisation: both wheels, physics angle), tyres drawn over the body like the game's render group
   `outside` (depth pull, which fixed the black block beside steered wheels); low-poly model beyond 50 m depth
   (`0x66d08`). Left open: police lights not drawn (masks exported); F512TR slot `red` drawn flat
   (**assumed**); the `!xxx` palette (VGA 48 ... 71 for the player car, `0x64f78`) **not traced**; compare the look
@@ -98,6 +98,14 @@ static reading, not checked by emulation or in the game.
   the physics keeps PBS `0x60`, 0.28 m), driven axle at the engine's road speed `+0x6c`, stopped while the axle
   locks; fades into the game's blur picture `tire4` from 20° to 40° per drawn frame (README "Car model"). Open:
   maybe a radial-blur shader instead of the fade; wheels in the air keep their speed (no spin-down).
+
+- [x] Steered front wheels: both turn in every view by the physics' front axle angle `steer_eff` (the game: camera
+  side only, morph angle, `0x6634c`); tyre depth pull limited to the camera's side and the arch, tyre quad
+  two-sided. Open: the inner disc `circ` swings out behind the tyre at large angles (57° standing with the
+  × 1.5) and shows as a dark strip below the sill, like the tyre's tread; tyre tread/width not modelled.
+- [x] Camera pan slider (`--pan=<deg>`): orbits the chase views around the car; cockpit/in-car ignore it.
+  Open: at side angles the wall clamp pulls the camera in on narrow roads (the car then leaves the frame's
+  centre).
 
 ## Verification debt
 

@@ -26,6 +26,7 @@ var shot_frames := -1        # --shot=<path>: save a screenshot after a few seco
 var shot_seg := -1           # --seg=<n>: start on segment n of the track (with --shot: short straight run)
 var shot_stand := false      # --stand: with --seg and --shot, no throttle (the car stands still)
 var shot_speed := 0.0        # --speed=<km/h>: with --seg, start at this speed (m/s here)
+var shot_steer := 0.0       # --steer=<-1..1>: with --seg and --shot, hold the steering (1 = left key)
 var shot_air := 0            # --shotair=<n>: with --shot, shoot after n ticks in the air; -1 = right after a landing
 var flat_root: Node3D        # the flat test ground and its layout
 var track_root: Node3D       # the loaded track: glb model and debug lines (null on the test ground)
@@ -206,6 +207,8 @@ func _ready() -> void:
 		if a == "--stand": shot_stand = true
 		if a.begins_with("--speed="): shot_speed = float(a.substr(8)) / 3.6
 		if a.begins_with("--shotair="): shot_air = int(a.substr(10))
+		if a.begins_with("--steer="): shot_steer = float(a.substr(8))
+		if a.begins_with("--pan="): pan_slider.value = float(a.substr(6))   # camera pan in degrees
 		if a.begins_with("--car="):        # start with this car, e.g. -- --car=CZR1
 			var ci := car_files.find(a.substr(6).to_upper() + ".json")
 			if ci >= 0: car_select.select(ci); _on_car_selected(ci)
@@ -612,6 +615,16 @@ func _build_ui() -> void:
 	cam_select.select(cam_mode)
 	cam_select.item_selected.connect(func(i: int) -> void: cam_mode = i)
 	box.add_child(cam_select)
+	# camera pan (sandbox): orbits the chase views around the car
+	var pan_label := Label.new(); pan_label.add_theme_font_size_override("font_size", 13)
+	pan_label.add_theme_color_override("font_color", Color(1, 0.85, 0.3))
+	box.add_child(pan_label)
+	pan_slider = HSlider.new(); pan_slider.min_value = -180; pan_slider.max_value = 180; pan_slider.step = 1
+	pan_slider.focus_mode = Control.FOCUS_NONE
+	pan_slider.value_changed.connect(func(v: float):
+		cam_pan = deg_to_rad(v)
+		pan_label.text = "Camera pan: %+d° (chase views; 0 = game camera)" % int(v))
+	box.add_child(pan_slider); pan_label.text = "Camera pan: +0° (chase views; 0 = game camera)"
 	var lines := CheckBox.new(); lines.text = "Show virtual road (centre, verges, walls)"
 	lines.focus_mode = Control.FOCUS_NONE
 	lines.toggled.connect(func(on):
@@ -738,7 +751,7 @@ func _input_axis() -> Array:
 	else:
 		steer_pad = false
 	if shot_frames >= 0 and shot_seg >= 0:   # screenshot on a track segment: short run, straight on
-		thr = 1.0 if shot_frames < 60 and not shot_stand else 0.0; st = 0.0; steer_pad = false
+		thr = 1.0 if shot_frames < 60 and not shot_stand else 0.0; st = shot_steer; steer_pad = false
 	elif shot_frames >= 0:   # scripted run for the screenshot: accelerate, then turn
 		thr = 1.0; st = 0.6 if shot_frames > 240 else 0.0; steer_pad = false
 	car.steer_analog = steer_pad
@@ -749,6 +762,9 @@ var cam_mode := 3            # game camera mode = index into GAME_CAMS; GAME_CAM
 var cam_seg := 0             # the camera's own track segment (camera struct +0x38)
 var cam_shake := 0.0         # [0x4ba20], pitch shake of the cockpit view in game angle units (1/256 circle)
 var cam_select: OptionButton
+var cam_pan := 0.0           # sandbox: chase views orbit the car by this angle (radians; positive = counter-clockwise
+                             # seen from above, the camera swings out to the car's right)
+var pan_slider: HSlider
 var steer_pad := false       # steering with the gamepad's left stick (the game's joystick path)
 
 ## Simulation runs in the car's own fixed 30 Hz ticks; stepped here per rendered frame.
@@ -833,7 +849,7 @@ func _update_camera(dt: float, rh: float) -> void:
 		cam.projection = Camera3D.PROJECTION_PERSPECTIVE; cam.fov = SANDBOX_CAM_FOV
 		_set_horizon_scale(GAME_CAM_FOV_DEG)
 		cam_heading = lerp_angle(cam_heading, rh, 1.0 - exp(-6.0 * dt))
-		var fwd := Vector3(sin(cam_heading), 0, cos(cam_heading))
+		var fwd := Vector3(sin(cam_heading + cam_pan), 0, cos(cam_heading + cam_pan))
 		cam.position = body.position - fwd * 9.0 + Vector3(0, 3.5, 0)
 		cam.look_at(body.position + fwd * 4.0 + Vector3(0, 1.0, 0))
 		return
@@ -859,8 +875,9 @@ func _update_camera(dt: float, rh: float) -> void:
 	# heading += (car heading - heading) >> 3 per update (0x13cd1)
 	cam_heading = lerp_angle(cam_heading, rh, 1.0 - pow(1.0 - GAME_CAM_EASE, dt * GAME_CAM_RATE))
 	# offset in the car frame (sandbox: x left, y up, z forward), turned by the car's pitch and roll and the
-	# camera heading (0x13544); the camera looks along the same frame, pitch × 1.25 (0x1409c)
-	var yaw := Basis(Vector3.UP, cam_heading)
+	# camera heading (0x13544); the camera looks along the same frame, pitch × 1.25 (0x1409c). Sandbox: the pan
+	# turns the offset and the view heading together about the vertical, so the car keeps its place in the frame.
+	var yaw := Basis(Vector3.UP, cam_heading + cam_pan)
 	var tilt := Basis(Vector3(0, 0, 1), car.roll)
 	var off: Vector3 = GAME_CAMS[mode][1]
 	var p := body.position + yaw * Basis(Vector3.RIGHT, -car.pitch) * tilt * off
@@ -871,7 +888,7 @@ func _update_camera(dt: float, rh: float) -> void:
 		var len := maxf(Vector2(road.pos[n1].x - road.pos[n0].x, road.pos[n1].z - road.pos[n0].z).length(), 0.01)
 		var f := clampf(road.along(car.segment, car.pos) / len, 0.0, 1.0)
 		var sl := lerpf(road.slope[n0], road.slope[n1], f)
-		p.y += 0.5 * sin(sl * (0.75 if sl > 0.0 else 1.5)) * off.z
+		p.y += 0.5 * sin(sl * (0.75 if sl > 0.0 else 1.5)) * off.z * cos(cam_pan)   # along the car only
 		# keep the camera between the track's invisible walls (0x13eb7 ... 0x14067): its own segment, and the
 		# offset across the road clamped to the barrier distances of that node
 		var d := car.segment - cam_seg

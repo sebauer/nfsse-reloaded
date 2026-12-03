@@ -3,7 +3,7 @@
 ## Both ORIPs are built into ArrayMeshes at run time: model units × 1/128 m, game axes (x right, y up,
 ## z forward) with x negated into the sandbox frame (x left), origin = the car's origin on the road (the tyres
 ## reach 3 units = 2.3 cm below it). The high-poly model's four wheels are separate nodes pivoting at the tyre
-## quad's centre: the front ones steer like the game's morph, all of them roll (visual only, see update()).
+## quad's centre: the front ones steer by the physics' front axle angle, all of them roll (visual only, see update()).
 ## The low-poly model is shown from LOD_DEPTH on, as in the game.
 class_name CarMesh
 extends Node3D
@@ -26,38 +26,53 @@ const WHEEL_BLUR_FULL_DEG := 40.0
 ## 0x5a00 (180 m) or outside 2 × depth < |x| (not ported: Godot culls by the frustum).
 const LOD_DEPTH := 0x1900 / 128.0
 
-## Front wheel turn (0x6634c, player car only): the morphs 'left_tur' / 'right_tu' (the left / right front wheel
-## turned left) at amount -(steering +0x18 >> 5), i.e. full at 32/256 circle; only the wheel on the camera's side,
-## and none while the camera looks along the car within 10/256 circle (14°) from behind or ahead (0x662e0: bearing
-## of the car seen from the camera relative to its heading, both wheels zeroed outside 0x0a0000 ... 0x760000).
-## The sandbox turns the wheel node about the tyre quad's centre by amount × the morph's turn (Viper 26.6° / 29.1°;
-## the game blends the vertices linearly, which shrinks the disc by < 1 %).
-const STEER_SIDE_MIN_DEG := 10.0 * 360.0 / 256.0
-const STEER_SIDE_MAX_DEG := 118.0 * 360.0 / 256.0
+## Front wheel turn (sandbox, departs from the game on purpose): both front wheels turn in every view about their
+## tyre quad's centre by the angle the physics gives the front axle (car.steer_eff, 0x40e05). The game turns only
+## the wheel on the camera's side, none within 14° of the car's axis, by steering +0x18 / 32 × the morph's own turn
+## (0x6634c, docs/EXE.md "Car model"); the export keeps that turn as steer_full_deg, unused here.
 
 ## The game draws the tyre quads last (render group 'outside'), so they always cover the body; the turned tyre's
 ## inner half would otherwise vanish behind the flat side panel with the wheel arch painted dark (the "black
 ## block"), and the Warrior's tyres sit 8 units inside its sides. The tyre shader pulls each tyre vertex towards the
-## camera along its view ray (same pixel, smaller depth) by the distance from the tyre to the body side along that
-## ray: (body gap + r × |sin turn|) / cos(angle between ray and axle) + TYRE_PULL_MARGIN, the cosine at least
-## TYRE_PULL_MIN_COS.
+## camera along its view ray (same pixel, smaller depth) up to the body side it sits in: the plane parallel to the
+## car's side through the tyre quad's centre + body gap. Pull = (depth of the vertex inside that plane +
+## TYRE_PULL_MARGIN) / cos(angle between ray and the plane's normal), the cosine at least TYRE_PULL_MIN_COS, and
+## only while the camera is outside that plane: the far side's wheels and any wheel seen from inside the car's
+## width keep their true depth, so they never show through the body. The pulled vertex also stays within
+## TYRE_PULL_ARCH × r of the wheel centre along the car (the wheel arch): a tyre edge turned in behind the
+## fender or the door, seen at a flat angle, stays hidden by them.
 const TYRE_PULL_MARGIN := 0.02
 const TYRE_PULL_MIN_COS := 0.2
+const TYRE_PULL_ARCH := 1.15
 
 const TYRE_SHADER := """
 shader_type spatial;
-render_mode unshaded, cull_back;
+render_mode unshaded, cull_disabled;
 uniform sampler2D tyre_still : source_color, filter_linear_mipmap_anisotropic;
 uniform sampler2D tyre_blur : source_color, filter_linear_mipmap_anisotropic;
 uniform float blur = 0.0;
-uniform float pull = 0.0;
+uniform vec3 side_n = vec3(1.0, 0.0, 0.0);   // the body side's outward normal, world space
+uniform float side_d = 0.0;                  // dot(side_n, a point of the body side)
+uniform vec3 car_fwd = vec3(0.0, 0.0, 1.0);  // the car's forward axis, world space
+uniform vec3 wheel_c = vec3(0.0);            // the tyre quad's centre, world space
+uniform float arch = 0.4;                    // half length of the wheel arch along the car (m)
+uniform float margin = 0.02;
 uniform float min_cos = 0.2;
 void vertex() {
-	vec3 v = (MODELVIEW_MATRIX * vec4(VERTEX, 1.0)).xyz;
-	vec3 axle = normalize((MODELVIEW_MATRIX * vec4(1.0, 0.0, 0.0, 0.0)).xyz);
+	vec3 w = (MODEL_MATRIX * vec4(VERTEX, 1.0)).xyz;
+	vec3 v = (VIEW_MATRIX * vec4(w, 1.0)).xyz;
 	float d = length(v);
-	float c = max(abs(dot(v / d, axle)), min_cos);
-	POSITION = PROJECTION_MATRIX * vec4(v * (max(d - pull / c, 0.05) / d), 1.0);
+	float pull = 0.0;
+	if (dot(side_n, CAMERA_POSITION_WORLD) > side_d) {
+		vec3 ray = normalize(CAMERA_POSITION_WORLD - w);
+		float inside = max(side_d - dot(side_n, w), 0.0);
+		pull = (inside + margin) / max(dot(ray, side_n), min_cos);
+		// along the car the pulled vertex stays within the arch
+		float lon = dot(w - wheel_c, car_fwd);
+		float dl = dot(ray, car_fwd);
+		if (abs(dl) > 1e-4) pull = min(pull, max(((dl > 0.0 ? arch : -arch) - lon) / dl, 0.0));
+	}
+	POSITION = PROJECTION_MATRIX * vec4(v * (max(d - pull, 0.05) / d), 1.0);
 }
 void fragment() {
 	vec4 c = mix(texture(tyre_still, UV), texture(tyre_blur, UV), blur);
@@ -70,7 +85,7 @@ void fragment() {
 var car_name := ""
 var unit := 1.0 / 128.0
 var bbox_size := Vector3.ZERO           # the game's model box in metres (x width, y height, z length)
-var wheels := {}                        # "fl" -> {pivot, spin, front, angle, mat, radius, gap, steer_full}
+var wheels := {}                        # "fl" -> {pivot, spin, front, angle, mat, centre, radius, gap}
 var tail := []                          # [material, off texture, on texture] of textures with index 254
 var tail_pedal := 10                    # brake lights on while the brake pedal +0x3b9 > this (0x66921)
 var brake_lit := false
@@ -154,10 +169,11 @@ func _build_model(mdl: Dictionary, dir: String, off: Color, on: Color, root: Nod
 		if still: sm.set_shader_parameter("tyre_still", still)
 		sm.set_shader_parameter("tyre_blur", blur if blur else still)
 		sm.set_shader_parameter("min_cos", TYRE_PULL_MIN_COS)
+		sm.set_shader_parameter("margin", TYRE_PULL_MARGIN)
 		var r := float(wi.get("roll_radius", wi.get("radius", 40.0))) * unit
+		sm.set_shader_parameter("arch", TYRE_PULL_ARCH * r)
 		wheels[k] = {"pivot": pivot, "spin": spin, "front": k.begins_with("f"), "angle": 0.0, "mat": sm,
-				"centre": centre, "radius": r, "gap": float(wi.get("body_gap", 0.0)) * unit,
-				"steer_full": deg_to_rad(float(wi.get("steer_full_deg", 0.0)))}
+				"centre": centre, "radius": r, "gap": float(wi.get("body_gap", 0.0)) * unit}
 	# submeshes: one ArrayMesh per part, a surface per texture
 	var meshes := {}    # part -> ArrayMesh
 	for s: Dictionary in mdl.submeshes:
@@ -206,8 +222,8 @@ func _build_model(mdl: Dictionary, dir: String, off: Color, on: Color, root: Nod
 static func _rgb(a: Array) -> Color:
 	return Color8(int(a[0]), int(a[1]), int(a[2]))
 
-## Per drawn frame: body lean, low-poly switch, steering, wheel roll and brake lights from the car's state and
-## the camera. Wheel speed: the road speed (+0x68) for free wheels, the engine's road speed (+0x6c, above it while
+## Per drawn frame: body lean, low-poly switch (by the camera), steering, wheel roll and brake lights from the
+## car's state. Wheel speed: the road speed (+0x68) for free wheels, the engine's road speed (+0x6c, above it while
 ## the wheels spin) for the driven axle, 0 while the axle is locked (0x3f56c). In the air the wheels keep that speed.
 func update(car: CarModel, dt: float, cam: Camera3D) -> void:
 	# body lean (0x66dd9): the whole model, wheels included, is drawn with pitch + lean +0x369 and roll + 3/4 of
@@ -225,11 +241,8 @@ func update(car: CarModel, dt: float, cam: Camera3D) -> void:
 		brake_lit = lit
 		for t: Array in tail: (t[0] as StandardMaterial3D).albedo_texture = t[2] if lit else t[1]
 	if low_poly: return                  # the game skips the tyre pictures and morphs too (0x668c8)
-	# the camera's side of the car (0x662e0), in the model's frame: x left, z forward
-	var lc := to_local(cam.global_position) if cam else Vector3(0, 0, -1)
-	var bearing := rad_to_deg(absf(atan2(lc.x, -lc.z)))     # 0 = camera straight behind
-	var side_ok := bearing >= STEER_SIDE_MIN_DEG and bearing <= STEER_SIDE_MAX_DEG
-	var amount := car.steer / 32.0
+	var turn_f := deg_to_rad(car.steer_eff * 360.0 / 256.0)   # front axle angle, positive = left
+	var ht := high.global_transform
 	var fd := float(car.p.get("front_drive", 0.0))
 	for k in wheels:
 		var w: Dictionary = wheels[k]
@@ -243,8 +256,12 @@ func update(car: CarModel, dt: float, cam: Camera3D) -> void:
 		var deg := rad_to_deg(absf(da))
 		var mat := w.mat as ShaderMaterial
 		mat.set_shader_parameter("blur", smoothstep(WHEEL_BLUR_FROM_DEG, WHEEL_BLUR_FULL_DEG, deg))
-		var turn := 0.0
-		if front and side_ok and (lc.x > 0.0) == (k == "fl"):
-			turn = amount * float(w.steer_full)           # positive = left, as car.steer
-		(w.pivot as Node3D).rotation.y = turn
-		mat.set_shader_parameter("pull", float(w.gap) + float(w.radius) * absf(sin(turn)) + TYRE_PULL_MARGIN)
+		(w.pivot as Node3D).rotation.y = turn_f if front else 0.0
+		# the body side the tyre sits in (model frame: x left), into world space for the shader
+		var c: Vector3 = w.centre
+		var sx := signf(c.x) if c.x != 0.0 else 1.0
+		var n := (ht.basis * Vector3(sx, 0, 0)).normalized()
+		mat.set_shader_parameter("side_n", n)
+		mat.set_shader_parameter("side_d", n.dot(ht * Vector3(c.x + sx * float(w.gap), 0, 0)))
+		mat.set_shader_parameter("wheel_c", ht * c)
+		mat.set_shader_parameter("car_fwd", (ht.basis * Vector3(0, 0, 1)).normalized())

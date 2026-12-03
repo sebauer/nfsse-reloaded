@@ -58,7 +58,8 @@ Controls: arrows or WASD, `R` = reset, `H` = horn, `C` = next view (cockpit, in-
 `F1` = hide the settings panel, gamepad (left stick, triggers).
 
 Command line (after `--`): `--track=AL1`, `--seg=300`, `--car=CZR1`, `--cam=0..3` (game view, 4 = the old
-sandbox camera), `--nopanel`, `--shot=<png>`, `--stand`, `--speed=<km/h>`, `--shotair=<n>`.
+sandbox camera), `--pan=<deg>` (camera pan), `--nopanel`, `--shot=<png>`, `--stand`, `--speed=<km/h>`,
+`--steer=<-1..1>` (with `--seg` and `--shot`: steering held, 1 = left key), `--shotair=<n>`.
 
 ## Sound
 
@@ -236,6 +237,12 @@ read from the code, not compared in the game):
   wide window shows more at the sides. The projection centre is placed with an off-centre frustum
   (`_game_projection`).
 
+Not in the game: the "Camera pan" slider (-180° ... +180°, 0 = the game's camera; `--pan=<deg>`) orbits the chase
+views (modes 2, 3 and the old sandbox camera) around the car: offset and view heading turn together about the
+vertical, so the car keeps its place in the frame; positive = counter-clockwise seen from above (the camera swings
+out to the car's right). Distance, height, easing, slope term (scaled by the cosine of the pan) and the wall
+clamp work as before. The cockpit and in-car views ignore it.
+
 Not confirmed: whether the game updates the camera per physics tick or per drawn frame (the sandbox eases
 per 30 Hz tick), and that the car's origin is on the road surface (the sandbox's is; the 3D models support it: their tyres end
 2.3 cm below the origin).
@@ -259,16 +266,16 @@ a car change loads its model. From the data and the EXE:
 - Tail lights: the pixels of palette index 254 get the car type's colour from the EXE's table, the lit one while
   the brake pedal is above 10 (`0x66921`), as in the game.
 - Wheels: the tyre quad (labels `lt_frnt` ...) and the inner disc `circ` of each wheel are a node pivoting at the
-  tyre quad's centre; all of them roll, the front ones steer as the game's morph does (`0x6634c`): turned left by
-  steering `+0x18` / 32 × the morph's own turn (Viper 26.6° left wheel, 29.1° right; so 22° at the keyboard's 27
-  units, where the physics' wheels turn 38°), only the wheel on the camera's side and none while the camera is
-  within 14° of the car's axis (behind or ahead), as in the game.
+  tyre quad's centre; all of them roll, the front ones steer (see below).
 - The game draws the tyre quads after the body (render group `outside`), so they always cover it. Without that a
   turned tyre's inner half vanished behind the flat side panel, whose texture has the wheel arch painted dark: the
-  "black block" beside the steered wheel (also the `circ` disc below the sill). The tyre shader pulls the tyres
-  towards the camera along the view ray (same pixels, smaller depth) by the body's distance in front of them (the
-  exported `body_gap` + r × sin turn, over the cosine to the axle). The Warrior's tyres sit 6 cm inside its sides
-  (22 cm at the rear) and are drawn over them as well, as in the game.
+  "black block" beside the steered wheel (also the `circ` disc below the sill). The tyre shader pulls each tyre
+  vertex towards the camera along its view ray (same pixel, smaller depth) up to the body side it sits in (plane
+  through the tyre quad's centre + the exported `body_gap`, over the cosine to the side's normal), only while the
+  camera is outside that side, and along the car no further than 1.15 × r from the wheel centre (the arch). So
+  the far side's wheels keep their true depth (never through the body), and a tyre edge turned in behind the
+  fender stays hidden at flat angles. The Warrior's tyres sit 6 cm inside its sides (22 cm at the rear) and are
+  drawn over them from that side.
 - Body lean (`0x66dd9`): the whole model, wheels included, is drawn with pitch + lean `+0x369` and roll + ¾ of lean
   `+0x365` (`car.lean_*`, 30 Hz steps, not interpolated); braking dips the nose, a left turn rolls it to the right.
   Read from the code, the signs follow the sandbox's convention (game angles negated); not compared with the game.
@@ -277,8 +284,13 @@ a car change loads its model. From the data and the EXE:
 
 Not as in the game (modernisation, see docs/EXE.md "Car model" for what the game does):
 
-- The front wheels turn about the tyre's centre by the morph's angle; the game blends the morph's vertices
-  linearly (the disc shrinks by less than 1 %).
+- Steered front wheels: the sandbox deliberately turns both front wheels in every view by the angle the physics
+  gives the front axle (`car.steer_eff`, `0x40e05`: incl. × 1.5 slowly, the speed term and "Fix steering
+  overflow"; keys held: 40.5 units = 57° standing, 26.8 = 38° at 140 km/h), about the tyre quad's centre. The game
+  turns only the wheel on the camera's side, none while the camera is within 14° of the car's axis, by steering
+  `+0x18` / 32 × the morph's own turn (`0x6634c`, Viper 26.6° / 29.1°: 22° at the keyboard's 27 units), blending
+  the morph's vertices. The tyre quad is drawn two-sided, so a wheel turned away from the camera shows its back
+  (the picture mirrored) instead of a hole.
 - Rolling wheels: the game swaps four tyre pictures by speed (standing, two alternating, blurred above
   30 m/s). Here the standing picture `tire1` turns for real, angle += v / r × dt with r = the drawn tyre's radius
   (half the tyre quad's height, `roll_radius` in the export: Viper 45 units = 0.35 m; the physics keeps PBS `0x60`,
