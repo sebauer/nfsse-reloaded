@@ -153,16 +153,24 @@ From the EXE (docs/EXE.md "Car physics"), active on a track:
   default values of the surface table; whether AL1 uses the default set is not confirmed).
 - Walls `0x40461`: at the barrier distance minus the car's half extent the car is moved back, loses speed
   and is turned away from the wall.
+- Vertical part `0x38808` on the road: height from the road plane of the segment, pitch and roll move 1/4 of
+  the way per tick towards the plane (`0x3871c`, angles through the game's atan table), the vertical speed is
+  the road's rise along the car's velocity. The pitch gives the **slope force** g × sin(pitch), downhill in
+  full, uphill (while climbing) only 0.15 of it. The car body is drawn with this height, pitch and roll.
+- Heading pull while rolled more than 3 units (`0x41565`).
+- Compared with the EXE in an emulator on AL1 (same driver logic on both sides, which follows the road): full
+  throttle for 29 s / 1.6 km, coasting downhill and uphill, part throttle: speed within 0.4 m/s over 8 s,
+  within 1 m/s over 29 s; height, pitch and slope force follow.
 
 Simplified or missing:
 
-- **The physics is planar.** Height, pitch and roll come from the road plane of the segment (node, node +
-  side vector, next node, as the game builds it) and are used for drawing and for the roll term of the grip
-  bonus only. Slopes do not act as forces yet (car `+0x3d9`/`+0x3e1` are not understood), jumps do not exist.
-- The plane is evaluated at the car's centre, not at its corners, and pitch/roll are not smoothed like in the
-  game; body roll and dive from acceleration are not shown.
+- No gravity and no airborne phase yet: the car always keeps the road height (jumps do not exist).
+- Body roll and dive from acceleration are not shown (the game has none either; its body shake is not ported).
+- The resistance /8 while rolled more than 10 units (`0x3f316`, only when `[0x4da12]` > 2) is left out.
+- Very small steering angles (below about 1 unit) turn the car 15–30 % more than in the game (the game's
+  slip angle is quantised to 1/1024 circle); found on AL1, not corrected.
 - The wall has no crash/spin branch; the car's heading is only corrected for shallow hits.
-- Not ported: the heading pull while rolled (`0x41565`), downforce, tunnels and other node modes, traffic,
+- Not ported: downforce, tunnels and other node modes, traffic,
   props (no collision with signs or trees), the finish line. Open roads simply end at the last node.
 - The start position is node 18 in the right lane (taken from the converter's notes, not from the EXE).
 

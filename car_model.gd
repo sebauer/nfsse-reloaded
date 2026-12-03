@@ -7,8 +7,9 @@
 ## checked tick by tick against the EXE running in an emulator (docs/EXE.md "Car physics").
 ## The car moves on a flat plane; heading 0 = +z, positive yaw turns left.
 ## With a track (set_track) the pieces of the EXE that read the virtual road are active: segment
-## tracking, road assist, grip bonus, shoulder surfaces and the invisible walls. The physics stays
-## planar (x, z); height, pitch and roll come from the road plane and only the roll feeds back.
+## tracking, road assist, grip bonus, shoulder surfaces, the invisible walls and the vertical part
+## (0x38808): height, pitch and roll follow the road plane as the game smooths them, and the pitch
+## gives the slope force (car +0x3e1).
 class_name CarModel
 extends RefCounted
 
@@ -37,6 +38,8 @@ const ASSIST := [16, 10, 6, 4, 4, 4, 3, 3, 3, 3, 3, 2, 1, 1, 1, 1, 1, 1, 1]
 const ASSIST_M := [16, 16, 8, 4, 2, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1]
 const ANGLE_UNIT := TAU / 256.0     # the game's angle unit as 16.16: 1/256 circle
 const START_NODE := 18              # start line of the open roads (?: from the converter, not checked)
+const SLOPE_G := 2511.0 / 65536.0   # slope force: (sin(pitch) >> 8) x 2511 = g x sin(pitch) (0x38b92)
+const SLOPE_UP := 0x2666 / 65536.0  # ... x 0.15 while the car climbs (+0x58 > 0, 0x38bcb)
 
 # --- tunable values (PBS field names) ---
 var p := {}
@@ -50,6 +53,7 @@ var steer_analog := false           # steering device: false = keys (0x483e4), t
 var steer_kbd_mult := 1             # Enhanced option steer=2: keyboard step x 2 (patched loads at 0x4840b..)
 var analog_fine := false            # Enhanced option analog: joystick angle interpolated inside the step
 var fix_steer_overflow := false     # sandbox: steer x v at 0x40e3c without the 32-bit overflow
+var steer_input := true             # tests: false = the steering angle +0x18 is set from outside
 
 # --- state (car struct offsets in comments) ---
 var pos := Vector2.ZERO             # +0x00 / +0x08 (x, z)
@@ -99,6 +103,13 @@ var pitch := 0.0                    # +0x0c, radians, positive = nose up
 var roll := 0.0                     # +0x14, radians, positive = left side higher
 var road_normal := Vector3.UP       # normal of the road plane under the car
 var prev_height := 0.0
+var prev_pitch := 0.0
+var prev_roll := 0.0
+var pitch_g := 0.0                  # +0x0c in the game's units (1/256 circle), positive = nose down
+var roll_g := 0.0                   # +0x14, 1/256 circle, positive = left side lower
+var vy := 0.0                       # +0x58, vertical speed m/s, positive = up
+var slope_acc := 0.0                # +0x3e1, longitudinal acceleration from the pitch, m/s^2 (positive = forward)
+var road_height := 0.0              # +0x389, height of the road plane under the car
 var wall_side := 0                  # -1 / 1 while touching the left / right wall
 var wall_hits := 0
 
@@ -187,7 +198,7 @@ func reset() -> void:
 	speed_est = 0.0; pedal_pos = 0; brake_pos = 0
 	_acc = 0.0
 	segment = 0; surface = 0; grip_bonus = 0.0; road_offset = 0.0; height = 0.0; pitch = 0.0; roll = 0.0
-	road_normal = Vector3.UP
+	road_normal = Vector3.UP; pitch_g = 0.0; roll_g = 0.0; vy = 0.0; slope_acc = 0.0; road_height = 0.0
 	wall_side = 0; wall_hits = 0
 	sound_pedal = 0; accel_lat = 0.0
 	last_gear = gear; shift_anim = 0; shift_sound = false; wall_crash = 0.0; wall_crash_side = 0
@@ -195,8 +206,8 @@ func reset() -> void:
 		var s := track.start(START_NODE, track.verge_r[START_NODE] * 0.5)
 		heading = s.heading; segment = s.segment
 		pos = s.pos + Vector2(sin(heading), cos(heading)) * 3.0     # between two nodes, right lane
-		_place_on_road()
-	prev_pos = pos; prev_heading = heading; prev_height = height
+		place_on_road()
+	prev_pos = pos; prev_heading = heading; prev_height = height; prev_pitch = pitch; prev_roll = roll
 	_update_limits(0.0)
 	if not p.is_empty():
 		# the car init (0x3fcaf) leaves the surface out: only the first tick sees these
@@ -599,13 +610,14 @@ func render_heading() -> float:
 
 func _tick(throttle: float, brake: float, steer_in: float) -> void:
 	var dt := 1.0 / TICK
-	prev_pos = pos; prev_heading = heading
+	prev_pos = pos; prev_heading = heading; prev_pitch = pitch; prev_roll = roll
 	var fwd := Vector2(sin(heading), cos(heading))
 	var left := Vector2(cos(heading), -sin(heading))
 	wheelspin = false
 	speed_est = max(abs(vel.x), abs(vel.y)) + min(abs(vel.x), abs(vel.y)) / 4.0      # 0x40908
 	# input (0x10400, once per tick before the physics; v_long is still the previous tick's)
-	if steer_analog: _steer_analog(steer_in)
+	if not steer_input: pass
+	elif steer_analog: _steer_analog(steer_in)
 	else: _steer_keys(signi(int(roundf(steer_in))) if abs(steer_in) >= 0.5 else 0)
 	# reverse on brake at standstill (game: gear select)
 	if auto_reverse:
@@ -714,8 +726,10 @@ func _tick(throttle: float, brake: float, steer_in: float) -> void:
 		v_lat += ay * dt; v_long += ax * dt
 		if gear == -1 or pedal == 0: v_lat = 0.0; v_long = 0.0
 	else:
+		# the slope force of the last vertical update (+0x3e1) only acts here; the lateral one (+0x3d9) is
+		# always 0 (0x38bbe)
 		v_lat += (res_lat + ay) * dt
-		v_long += (res_long + ax) * dt
+		v_long += (res_long + ax + slope_acc) * dt
 		if abs(v_long) < 10.0 and (gear == -1 or pedal == 0):   # 0x410ee
 			v_long -= v_long / 64.0; v_lat -= v_lat / 64.0
 
@@ -730,12 +744,11 @@ func _tick(throttle: float, brake: float, steer_in: float) -> void:
 	else: pos += vel * dt * POS_SCALE
 	heading += deg_to_rad(yaw * YAW_UNIT) * dt * POS_SCALE
 	if track != null:
-		# SIMPLIFIED: the pull of the heading towards the road while rolled more than 3 units
-		# (0x41565) is left out
+		_roll_pull()
 		_road_edges()                                   # 0x40230, called at 0x4169d
 		segment = track.track_segment(segment, pos)     # 0x5056c -> 0x4f534, after the physics
 		prev_height = height
-		_place_on_road()
+		_vertical()                                     # 0x38808, after the segment update
 	dbg["ax"] = ax; dbg["ay"] = ay; dbg["lim_f"] = lim_front; dbg["lim_r"] = lim_rear
 	dbg["drive"] = drive
 	sound_pedal = pedal; accel_lat = ay
@@ -758,6 +771,14 @@ func _road_assist(v: Vector2) -> Vector2:
 		ac -= ac * f
 	dbg["assist_k"] = k
 	return dir * al + lft * ac
+
+## Heading pull while rolled (0x41565..0x4166e): with |roll| over 3 units the heading turns by
+## sin(roll) x speed x (orientation of the next node - this one) / 128. The two orientations are each
+## taken in -180..180 degrees and not wrapped after the subtraction, as in the game.
+func _roll_pull() -> void:
+	if absf(roll_g) <= 3.0: return
+	var d := track.heading[track.node(segment + 1)] - track.heading[track.node(segment)]
+	heading -= sin(floorf(roll_g * 4.0) * TAU / 1024.0) * v_long * d / 128.0
 
 ## Grip bonus (0x4071c), added to both axle limits and to the lateral cap of the next tick:
 ## vertical curvature (slope of the next node minus this one, through the sine table in steps of
@@ -821,19 +842,96 @@ func _wall(side: int, pen: float, fence: int, h: float) -> void:
 	var diff := wrapf(target - heading, -PI, PI) * side
 	if v_long > 0.0 and diff > 0.0 and diff < 19.0 * ANGLE_UNIT: heading = target
 
-## Height, pitch and roll from the road plane of the segment (0x38548: node, node + right vector,
-## next node). SIMPLIFIED: the game samples the plane at the car's corners and smooths the angles.
-func _place_on_road() -> void:
+# --- vertical part (0x38808, called by 0x382d0 after the physics and the segment update) ---
+
+## atan2 of the game (0x8bb7c): a 256-entry table of atan(i/256), the ratio rounded to 1/256; the
+## result in 1/1024 circle, returned here in 1/256 circle.
+static func atan_q(y: float, x: float) -> float:
+	var ay := absf(y); var ax := absf(x)
+	var a := 128.0
+	if ax == 0.0 and ay == 0.0: return 32.0
+	if ay != ax:
+		var i := floorf(minf(ay, ax) / maxf(ay, ax) * 256.0 + 0.5)
+		a = roundf(atan(i / 256.0) * 512.0 / PI)
+		if ay > ax: a = 256.0 - a
+	if x < 0.0: a = 512.0 - a
+	return (-a if y < 0.0 else a) / 4.0
+
+## sin of an angle in 1/256 circle as the game reads it: table in steps of 1/1024 circle (0x18448), then
+## >> 8 (8 fraction bits).
+static func sin_q(a: float) -> float:
+	var s := roundf(sin(floorf(a * 4.0) * TAU / 1024.0) * 65536.0)
+	return floorf(s / 256.0) / 256.0
+
+## The road plane under the car (0x38548 with the car's heading, 0x382f0): road height at the car and
+## the height of the plane, relative to it, one car length ahead (+0x371) and one car width to the
+## left (+0x37d).
+func _road_points() -> Vector3:
 	var pl := track.plane(segment)
 	var nrm := pl.normal
 	road_normal = nrm
-	height = (pl.d - nrm.x * pos.x - nrm.z * pos.y) / nrm.y
+	var h := func(p: Vector2) -> float: return (pl.d - nrm.x * p.x - nrm.z * p.y) / nrm.y
 	var fwd := Vector2(sin(heading), cos(heading)); var lft := Vector2(cos(heading), -sin(heading))
-	pitch = atan(-(nrm.x * fwd.x + nrm.z * fwd.y) / nrm.y)
-	roll = atan(-(nrm.x * lft.x + nrm.z * lft.y) / nrm.y)
+	var rh: float = h.call(pos)
+	var length: float = pbs.get("length", 4.4); var width: float = pbs.get("width", 1.9)
+	return Vector3(rh, float(h.call(pos + fwd * length)) - rh, float(h.call(pos + lft * width)) - rh)
+
+## Pitch and roll towards the road plane (0x3871c): the target from the plane (raised by po at the front
+## point and ro at the side point), the angles move 1/4 of the way per tick.
+func _smooth_angles(pts: Vector3, po: float, ro: float) -> void:
+	var length: float = pbs.get("length", 4.4); var width: float = pbs.get("width", 1.9)
+	var tp := atan_q(po - pts.y, length)
+	var tr := atan_q(-pts.z - ro, width)
+	var sp := absf(_trunc((tp - pitch_g) / 4.0))
+	var sr := absf(_trunc((tr - roll_g) / 4.0))
+	var d := pitch_g - tp
+	if d > sp: pitch_g -= sp
+	elif d < -sp: pitch_g += sp
+	d = roll_g - tr
+	if d > sr: roll_g -= sr
+	elif d < -sr: roll_g += sr
+
+## Division that rounds towards zero at the game's resolution (16.16, sar with sign correction).
+static func _trunc(v: float) -> float:
+	return (floorf(absf(v) * 65536.0) / 65536.0) * signf(v)
+
+## Vertical update (0x38808). On the road the car keeps the road height and its vertical speed is the
+## road's rise along the car's velocity (0x389b4); pitch and roll follow the plane (0x3871c). The pitch
+## gives the slope force +0x3e1 = g x sin(pitch), only 0.15 of it while climbing (0x38b6f).
+## SIMPLIFIED: no gravity and no airborne phase yet (the car always stays on the road plane).
+func _vertical() -> void:
+	var pts := _road_points()
+	road_height = pts.x
+	height = pts.x
+	_smooth_angles(pts, 0.0, 0.0)
+	var length: float = pbs.get("length", 4.4); var width: float = pbs.get("width", 1.9)
+	var tp := atan_q(-pts.y, length); var tr := atan_q(-pts.z, width)
+	vy = -(sin_q(tp) * v_long + sin_q(tr) * v_lat)
+	_update_slope()
+	pitch = -pitch_g * ANGLE_UNIT; roll = -roll_g * ANGLE_UNIT
+
+## Slope force of the next tick from the pitch (0x38b6f).
+func _update_slope() -> void:
+	slope_acc = sin_q(pitch_g) * 256.0 * SLOPE_G
+	if vy > 0.0: slope_acc *= SLOPE_UP
+
+## Puts the car on the road plane under it, pitch and roll at their targets (start, reset).
+func place_on_road() -> void:
+	segment = track.track_segment(segment, pos)
+	var pts := _road_points()
+	var length: float = pbs.get("length", 4.4); var width: float = pbs.get("width", 1.9)
+	road_height = pts.x; height = pts.x; vy = 0.0; slope_acc = 0.0
+	pitch_g = atan_q(-pts.y, length); roll_g = atan_q(-pts.z, width)
+	pitch = -pitch_g * ANGLE_UNIT; roll = -roll_g * ANGLE_UNIT
 
 func render_height() -> float:
 	return lerpf(prev_height, height, clamp(_acc * TICK, 0.0, 1.0))
+
+## Body orientation for drawing: heading, pitch and roll of the car (interpolated between ticks).
+## Local axes as in the sandbox: +z forward, +x left, +y up.
+func render_basis(h: float) -> Basis:
+	var k: float = clamp(_acc * TICK, 0.0, 1.0)
+	return Basis(Vector3.UP, h) * Basis(Vector3.RIGHT, -lerpf(prev_pitch, pitch, k)) * Basis(Vector3.BACK, lerpf(prev_roll, roll, k))
 
 # compatibility with the sandbox UI
 var vx: float:

@@ -573,8 +573,8 @@ func _process(dt: float) -> void:
 	_simulate(dt)
 	var rp := car.render_pos(); var rh := car.render_heading()
 	body.position = Vector3(rp.x, car.render_height(), rp.y)
-	body_up = body_up.lerp(car.road_normal, 1.0 - exp(-12.0 * dt)).normalized()
-	body.basis = _body_basis(rh, body_up)
+	if road != null: body.basis = car.render_basis(rh)     # height, pitch and roll of the car (0x38808)
+	else: body.basis = _body_basis(rh, Vector3.UP)
 	for w in body.get_children():
 		if w.name.begins_with("wheel_f"): w.rotation.y = deg_to_rad(car.steer_eff * 360.0 / 256.0)
 	# chase camera: follows only the smoothed heading, fixed distance and height -> constant pitch
