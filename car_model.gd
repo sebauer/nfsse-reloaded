@@ -2,7 +2,9 @@
 ##
 ## Floating point instead of the game's 16.16 fixed point, so results differ in detail; structure,
 ## constants and the use of every PBS field follow the code. Simplified (marked SIMPLIFIED below):
-## downforce, collisions between cars, AI, network.
+## ABS and traction control (player options), collisions between cars, AI, network.
+## The drive train (rpm, automatic gearbox, engine force, wheelspin) and the longitudinal path were
+## checked tick by tick against the EXE running in an emulator (docs/EXE.md "Car physics").
 ## The car moves on a flat plane; heading 0 = +z, positive yaw turns left.
 ## With a track (set_track) the pieces of the EXE that read the virtual road are active: segment
 ## tracking, road assist, grip bonus, shoulder surfaces and the invisible walls. The physics stays
@@ -17,11 +19,13 @@ const YAW_UNIT := 360.0 / 256.0     # yaw rate unit (car +0x74): 1/256 circle pe
 const YAW_MAX := 150.0              # |yaw| clamp (0x41522)
 const STEER_MAX := 27.0             # digital steering target 0x1b0000 = 27/256 circle (0x483e4)
 const REV_TABLE := [67, 67, 67, 119, 164, 212, 263, 341]   # data 0xc268, by gear R, N, 1..6
+const RPM_MAX := 11000              # rpm clamp (0x3ed2b)
 # surface table 0x4cc00 (filled by 0x3f364): grip, drag, rolling decel; road entry
-const SURF_ROAD := {"grip": 1.0, "drag": 1.0, "roll": 0.2}
-const SURF_MODE_M := {"grip": 1.5, "drag": 0.5, "roll": 0.1}
+# "spin" = traction flag (+0xc): rally mode lets the wheels spin up on it (0x3f09e)
+const SURF_ROAD := {"grip": 1.0, "drag": 1.0, "roll": 0.2, "spin": false}
+const SURF_MODE_M := {"grip": 1.5, "drag": 0.5, "roll": 0.1, "spin": true}
 # entries 1 and 2 (road shoulders), default branch of 0x3f364 (used for AL1?; other tracks differ)
-const SURF_SHOULDER := {"grip": 0.8, "drag": 15.0, "roll": 0.35}
+const SURF_SHOULDER := {"grip": 0.8, "drag": 15.0, "roll": 0.35, "spin": true}
 # road assist: share of the across-road speed moved along the road, as a shift count per 8 m/s of
 # |along| + |across| (data 0xc320, mode M 0xc36c; 19 entries each)
 const ASSIST := [16, 10, 6, 4, 4, 4, 3, 3, 3, 3, 3, 2, 1, 1, 1, 1, 1, 1, 1]
@@ -33,8 +37,10 @@ const START_NODE := 18              # start line of the open roads (?: from the 
 var p := {}
 var pbs := {}                       # the JSON the car came from
 var car_name := "car"
-var mode_m := false                 # global flag [0x4dd2c]; probably arcade, not confirmed
-var auto_shift := true
+var mode_m := false                 # global flag [0x4dd2c]: the rally mode cheat; 0 in a normal race
+var auto_shift := true              # automatic gearbox (player option): shifts by 0x188a0, efficiency x 248/256
+var auto_reverse := true            # sandbox: brake at standstill selects reverse, throttle first gear
+var ramp_pedals := true             # pedals follow the input with the game's rates (0x48990 / 0x48a80)
 
 # --- state (car struct offsets in comments) ---
 var pos := Vector2.ZERO             # +0x00 / +0x08 (x, z)
@@ -45,9 +51,18 @@ var v_long := 0.0                   # +0x68, m/s
 var yaw := 0.0                      # +0x74, units of YAW_UNIT deg/s
 var steer := 0.0                    # +0x18, units of 1/256 circle
 var gear := 0                       # +0x3ed: -2 = R, -1 = N, 0 = 1st
-var rpm := 800.0                    # +0x3c1
-var v_engine := 0.0                 # +0x6c, road speed the engine sees
-var clutch_ticks := 0               # +0x3bd
+var rpm := 800                      # +0x3c1
+var rpm_road := 700                 # +0x3c5, rpm from the road speed +0x6c (min 700)
+var v_engine := 0.0                 # +0x6c, road speed the engine sees (above v_long while the wheels spin)
+var clutch := true                  # +0x3f1, engaged
+var clutch_ticks := -1              # +0x3bd, countdown of a gear change; -1 = none
+var shifting := false               # +0x3f9, throttle cut during a gear change
+var wheelspin := false              # [0xc288], set by the engine in first gear, cleared every tick
+var rear_flags := 0                 # +0x426, bit 1 = rear axle over its limit under power
+var over_rear := 0.0                # +0x40d, how far the rear axle was over its limit (0x3f7a8)
+var speed_est := 0.0                # +0x70, max + min/4 of the world velocity components
+var pedal_pos := 0                  # +0x3b1 throttle pedal 0..255 as the input code leaves it
+var brake_pos := 0                  # +0x3b9 brake pedal
 var lim_front := 0.0                # +0x3d1 axle grip limit, m/s^2
 var lim_rear := 0.0                 # +0x3cd
 var accel_long := 0.0               # +0x415 / total longitudinal accel of the last tick
@@ -80,6 +95,20 @@ func load_pbs(car: Dictionary) -> void:
 			"grip_front", "grip_rear", "lat_max", "drive_scale", "shift_ticks", "rev_drop_free",
 			"rev_rise_free", "rev_drop", "rev_rise", "engine_brake"]:
 		p[k] = float(car[k])
+	# automatic gearbox: upshift rpm per forward gear, PBS 0x294 (older JSON exports: from the raw bytes)
+	var sr: Array = car.get("shift_rpm", [])
+	if sr.is_empty() and car.has("_raw"):
+		var raw: String = car._raw
+		for i in maxi(car.gear_ratio.size() - 3, 0):
+			var o := (0x294 + 4 * i) * 2
+			sr.append(("%s%s%s%s" % [raw.substr(o + 6, 2), raw.substr(o + 4, 2), raw.substr(o + 2, 2), raw.substr(o, 2)]).hex_to_int())
+	p["shift_rpm"] = sr.duplicate()
+	# pedal rates per tick (PBS 0x33c..0x350; "steer_33c".. in older JSON exports)
+	var names := ["throttle_rise", "throttle_fall", "brake_rise_low", "brake_rise_high", "brake_fall_low", "brake_fall_high"]
+	var old := ["steer_33c", "steer_340", "steer_344", "steer_348", "steer_34c", "steer_350"]
+	var dflt := [25, 17, 12, 2, 51, 51]
+	for i in names.size():
+		p[names[i]] = float(car.get(names[i], car.get(old[i], dflt[i])))
 	p["gear_ratio"] = car.gear_ratio.duplicate()
 	p["gear_torque"] = car.gear_torque.duplicate()
 	p["torque"] = car.torque.duplicate(true)
@@ -112,7 +141,9 @@ func to_pbs() -> Dictionary:
 
 func reset() -> void:
 	pos = Vector2.ZERO; heading = 0.0; vel = Vector2.ZERO; v_lat = 0.0; v_long = 0.0; yaw = 0.0; steer = 0.0
-	gear = 0; rpm = p.get("idle", 800.0); v_engine = 0.0; clutch_ticks = 0; accel_long = 0.0
+	gear = 0; rpm = int(p.get("idle", 800.0)); rpm_road = 700; v_engine = 0.0; accel_long = 0.0
+	clutch = true; clutch_ticks = -1; shifting = false; wheelspin = false; rear_flags = 0; over_rear = 0.0
+	speed_est = 0.0; pedal_pos = 0; brake_pos = 0
 	_acc = 0.0
 	segment = 0; surface = 0; grip_bonus = 0.0; road_offset = 0.0; height = 0.0; pitch = 0.0; roll = 0.0
 	road_normal = Vector3.UP
@@ -124,6 +155,10 @@ func reset() -> void:
 		_place_on_road()
 	prev_pos = pos; prev_heading = heading; prev_height = height
 	_update_limits(0.0)
+	if not p.is_empty():
+		# the car init (0x3fcaf) leaves the surface out: only the first tick sees these
+		lim_front = G * _share(true) * _mode("grip_front")
+		lim_rear = G * _share(false) * _mode("grip_rear")
 
 ## Drive on a virtual road (null = flat ground) and go to its start.
 func set_track(t: TrackRoad) -> void:
@@ -146,20 +181,47 @@ func _surface() -> Dictionary:
 
 func _ratio(g: int) -> float:
 	var i := g + 2
-	return p.gear_ratio[i] if i < p.gear_ratio.size() else 0.0
+	return p.gear_ratio[i] if i >= 0 and i < p.gear_ratio.size() else 0.0
+
+## Gear ratio with 8 fraction bits, as the drive train code uses it (ratio >> 8 everywhere).
+func _ratio8(g: int) -> float:
+	return floorf(_ratio(g) * 256.0) / 256.0
+
+## Road rpm at speed v in gear g with the game's truncations (0x3eaba, 0x188a6).
+func _road_rpm(v: float, g: int) -> int:
+	var a := floorf(floorf(v * 256.0) * floorf(p.rpm_per_mps * 256.0) / 256.0)
+	return int(floorf(a * floorf(_ratio(g) * 256.0) / 65536.0))
 
 func _gear_torque(g: int) -> float:
 	var i := g + 2
-	return p.gear_torque[i] / 256.0 if i < p.gear_torque.size() else 1.0
+	return p.gear_torque[i] / 256.0 if i >= 0 and i < p.gear_torque.size() else 1.0
+
+## 1/mass as the PBS stores it (0x014 = 65536/mass, an integer: Viper 41 instead of 41.56).
+## Everything "per mass" uses it, so the game's car is about 1.3 % heavier than its PBS mass.
+func _inv_mass() -> float:
+	return floorf(65536.0 / p.mass) / 65536.0
+
+## Load share of an axle as the car init computes it (0x3fba6: axle mass x 1/mass; the two do not
+## add up to 1 because of the integer 1/mass).
+func _share(front: bool) -> float:
+	var fs: float = p.get("front_share", 0.5)
+	return p.mass * (fs if front else 1.0 - fs) * _inv_mass()
 
 ## Torque table (0x18a04): 200 rpm steps, no interpolation; converted at load (0x18990) to
-## m/s^2 per unit gear ratio: T x final_drive x efficiency / wheel_radius / mass.
-func _drive_per_ratio(r: float) -> float:
+## m/s^2 per unit gear ratio: T x final_drive x efficiency / wheel_radius / mass. The efficiency
+## is x 248/256 with the automatic gearbox (player option, edx of 0x18990).
+func _drive_per_ratio(r: int) -> float:
 	var t: Array = p.torque
-	var first: float = t[0][0]
-	var idx := int((round(r / 200.0) * 200.0 + 100.0 - first) / 200.0)
+	var first := int(t[0][0])
+	var idx := (r + 100 - posmod(r + 100, 200) + 100 - first) / 200
 	idx = clampi(idx, 0, t.size() - 1)
-	return t[idx][1] * p.final_drive * _mode("efficiency") / p.wheel_radius / p.mass
+	var eff := _mode("efficiency") * (248.0 / 256.0 if auto_shift else 1.0)
+	return t[idx][1] * p.final_drive * eff / p.wheel_radius * _inv_mass()
+
+## Engine rpm per m/s in gear g as the integer the engine code divides by (0x3efd3).
+func _rpm_per_mps(g: int) -> float:
+	var d := floorf(floorf(p.rpm_per_mps * 256.0) * floorf(_ratio(g) * 256.0) / 65536.0)
+	return d if d != 0.0 else 1.0
 
 func _curve(front: bool, slip_deg: float) -> float:
 	var cap: float = p.slip_cap * 360.0 / 256.0
@@ -170,90 +232,224 @@ func _curve(front: bool, slip_deg: float) -> float:
 	return cv[idx] / 128.0 * k
 
 ## Axle grip limits from load share, grip, weight transfer and surface (0x3fc41, 0x40f80).
+## ax is the longitudinal sum of the axle forces before the 1/drive_scale step.
 func _update_limits(ax: float) -> void:
-	var fs: float = p.get("front_share", 0.5)
+	if p.is_empty(): return
 	var transfer: float = _mode("weight_transfer") / p.get("wheelbase", 2.5) * ax
 	var sg: float = _surface().grip
-	lim_front = max((G * fs * _mode("grip_front") - transfer) * sg, 0.0)
-	lim_rear = max((G * (1.0 - fs) * _mode("grip_rear") + transfer) * sg, 0.0)
+	lim_front = max((G * _share(true) * _mode("grip_front") - transfer) * sg, 0.0)
+	lim_rear = max((G * _share(false) * _mode("grip_rear") + transfer) * sg, 0.0)
 
-# --- engine (0x3ea98 rpm, 0x3ed68 force) ---
-func _engine(throttle: float) -> float:
-	var ratio := _ratio(gear)
-	var in_gear := clutch_ticks <= 0 and gear != -1
-	var wheel_rpm: float = max(abs(v_engine) * p.rpm_per_mps * abs(ratio), 700.0)
-	var redline: float = p.redline
-	# rpm (0x3ea98)
-	if not in_gear:
-		var half := 0.5 if gear == -1 else 1.0
-		if throttle < 13.0 / 255.0:
-			rpm = max(rpm - p.rev_drop_free * half, p.idle)
-		else:
-			rpm = min(rpm + throttle * p.rev_rise_free * half, redline * throttle)
-	else:
-		if rpm > wheel_rpm:
-			rpm = max(rpm - p.rev_drop, wheel_rpm)
-		elif rpm < wheel_rpm - 500.0:
-			rpm += p.rev_rise
-		else:
-			rpm = min(rpm + p.rev_rise * REV_TABLE[gear + 2] / 256.0, wheel_rpm)
-	rpm = clamp(rpm, p.idle, 11000.0)
-	if not in_gear:
-		v_engine = v_long
-		return 0.0
-	# force (0x3ed68)
-	var f := 0.0
-	if rpm > redline * throttle + 1.0:
-		# over the throttle-limited rpm: engine braking, at most 16 x v
-		f = (rpm - redline * throttle) * p.engine_brake * abs(ratio) / 65536.0
-		f = min(f, 16.0 * abs(v_long)) * -signf(v_long)
-	else:
-		f = _drive_per_ratio(rpm) * ratio * _gear_torque(gear)
-		f = clamp(f, -7.0, 7.0) * throttle
-	v_engine = v_long
-	return f * _mode("drive_scale") / 256.0
+# --- drive train: rpm 0x3ea98, gear change 0x3e9c4 / 0x188a0, engine force 0x3ed68 ---
 
+## Engine rpm (0x3ea98). Returns the pedal the rest of the tick sees: 0 during a gear change.
+func _rpm_update(pedal: int) -> int:
+	if shifting: pedal = 0
+	rpm_road = maxi(_road_rpm(v_engine, gear), 700)
+	var limit := (int(p.redline) * pedal) >> 8
+	if not clutch:
+		var neutral := gear == -1
+		if pedal < 13:
+			var d := int(p.rev_drop_free)
+			if neutral: d /= 2
+			if rpm > int(p.idle): rpm = maxi(rpm - d, int(p.idle))
+			else: rpm = mini(rpm + d, int(p.idle))
+		else:
+			var r := pedal * int(p.rev_rise_free)
+			if neutral: r /= 2
+			rpm = mini(rpm + (r >> 8), limit)
+	elif rpm > rpm_road:
+		# falls towards the road rpm, 8 times slower while the rear wheels spin under power
+		var d := int(p.rev_drop)
+		if (rear_flags & 2) != 0 and pedal > 220: d /= 8
+		rpm = maxi(rpm - d, rpm_road)
+	else:
+		rpm = mini(rpm + int(p.rev_rise), rpm_road)
+	if auto_shift and gear == 0 and rpm < int(p.idle): rpm = int(p.idle)
+	rpm = mini(rpm, RPM_MAX)          # the game also marks the engine as blown here (+0x3f5), left out
+	rpm_road = mini(rpm_road, RPM_MAX)
+	return pedal
+
+## Gear change of the automatic (0x3e9c4, every tick in D): the clutch stays open for shift_ticks
+## ticks with the throttle cut, then the gear selection 0x188a0 runs again.
 func _shift() -> void:
-	if not auto_shift or gear < 0 or clutch_ticks > 0: return
-	var top: int = p.gear_ratio.size() - 3
-	var wheel_rpm: float = abs(v_long) * p.rpm_per_mps * _ratio(gear)
-	if wheel_rpm > p.redline - 150.0 and gear < top:
-		gear += 1; clutch_ticks = int(p.shift_ticks)
-	elif gear > 0 and abs(v_long) * p.rpm_per_mps * _ratio(gear - 1) < p.redline * 0.7:
-		gear -= 1; clutch_ticks = int(p.shift_ticks)
+	if not auto_shift or gear < 0: return
+	if clutch_ticks > 0: clutch_ticks -= 1
+	if clutch_ticks == 0:
+		clutch = true; clutch_ticks = -1; shifting = false
+	if clutch_ticks >= 0: return
+	var before := gear
+	_select_gear()
+	if gear != before:
+		shifting = true; clutch = false; clutch_ticks = int(p.shift_ticks)
+
+## Gear selection (0x188a0): up when the road rpm in this gear passes the PBS shift rpm (0x294),
+## down when the road rpm in the gear below would be under 15/16 of that gear's shift rpm.
+func _select_gear() -> void:
+	var sr: Array = p.shift_rpm
+	var top: bool = gear + 3 == p.gear_ratio.size()
+	var rr := _road_rpm(v_long, gear)
+	if not top and gear < sr.size() and rr > int(sr[gear]):
+		gear += 1
+		rpm_road = _road_rpm(v_long, gear)
+	elif gear > 0 and gear - 1 < sr.size():
+		var rl := _road_rpm(v_long, gear - 1)
+		if rl < int(sr[gear - 1]) * 15 / 16:
+			rpm_road = rl; gear -= 1
+
+## Engine force (0x3ed68) in the scaled-up unit of the tyre forces: x drive_scale/256 here, the sum of
+## the axle forces is scaled back by 1/drive_scale in the tick (0x40ff6). Uses the car-frame speed
+## of the previous tick. SIMPLIFIED: the burnout / forced-throttle block at 0x3ed8e is left out.
+func _engine(pedal: int) -> float:
+	var ratio := _ratio8(gear)
+	var redline := int(p.redline)
+	var f := 0.0
+	if clutch:
+		if rpm_road > rpm:
+			# engine slower than the road: drag
+			f = floorf(-float(rpm_road - rpm) * 8.0 * p.engine_brake / 256.0) * ratio / 256.0
+		else:
+			var limit := (redline * pedal) >> 8
+			if rpm > limit:
+				# over the throttle-limited rpm: engine braking, at most 16 x v
+				f = floorf(float(rpm - limit) * p.engine_brake / 256.0) * abs(ratio) / 256.0
+				if f > 16.0 * abs(v_long): f = -16.0 * v_long
+				else: f = -f * signf(v_long)
+			else:
+				f = min(floorf(_drive_per_ratio(rpm) * 256.0) / 256.0 * ratio * _gear_torque(gear), 7.0)
+				# first gear, full throttle, engine more than 3 m/s away from the road speed:
+				# the force follows the speed difference instead of the torque table
+				var diff := float(rpm) / _rpm_per_mps(gear) - v_long
+				if abs(diff) > 3.0 and pedal > 250 and gear < 1:
+					f = diff * 1.25
+					wheelspin = true
+				else:
+					f = f * pedal / 256.0
+	f *= float(int(_mode("drive_scale")) >> 6) / 4.0
+	var spin := false
+	if mode_m and _surface().spin and abs(f) > lim_rear and rpm < redline and pedal > 240:
+		spin = true; f *= 4.0
+	var sr: Array = p.shift_rpm
+	var spin_rpm := int(sr[1]) if sr.size() > 1 else redline     # PBS 0x298
+	if spin or (pedal > 240 and abs(f) > lim_rear - over_rear and spin_rpm - 500 > rpm and p.front_drive == 0.0):
+		# wheels spin: the road speed the engine sees follows the engine rpm
+		v_engine = float(rpm) / _rpm_per_mps(gear)
+		if spin and rpm + 200 < redline:
+			rpm += 150
+			v_engine = float(rpm - 200) / _rpm_per_mps(gear)
+		if v_long > 0.0: v_engine = max(v_engine, v_long)
+		else: v_engine = min(v_engine, v_long)
+	elif v_engine > v_long and v_engine > 0.0:
+		v_engine = max(v_engine - REV_TABLE[clampi(gear + 2, 0, 7)] * 15.0 / 128.0, v_long)
+	else:
+		v_engine = v_long
+	if mode_m and pedal > 250 and gear > 0 and v_long < 25.0: f *= 2.0
+	return f
 
 ## Speed-dependent drag and rolling resistance (0x3f260), opposite to v, never more than stops it.
-func _resistance(v: float, longitudinal: bool) -> float:
+## The downforce drag term (car +0x49c/+0x49e) is 0: the loader clears both (0x510bc).
+## SIMPLIFIED: the /8 while rolled more than 10 units on track types > 2 is left out.
+func _resistance(v: float) -> float:
 	var s := _surface()
-	var vi := float(int(abs(v)))
-	# SIMPLIFIED: the longitudinal call adds a downforce drag term (car +0x49c/+0x49e), left out
-	var f: float = p.drag / p.mass * s.drag * vi * vi + s.roll
+	var vi := floorf(v)
+	var c := roundf(p.drag * floorf(65536.0 / p.mass)) / 65536.0      # scaled in place by the car init (0x3fc0e)
+	var f: float = c * s.drag * vi * vi + s.roll
 	f = min(f, abs(v) * TICK)
-	return -f * signf(v)
+	return f if v < 0.0 else -f
 
-## One axle (0x3f7b8): the force that would cancel the contact patch velocity in one tick, limited
-## by curve(slip) x limit laterally and by the friction circle (max + min/4, 0x3f60c).
-## SIMPLIFIED: the slide/lock flags and the handbrake branches are left out.
+## Friction circle (0x3f60c) with max + min/4 as the length. Over the limit the grip drops by the
+## excess (at most 1/8) and only the longitudinal force is scaled; the lateral one is just clamped.
+func _circle(f: Vector2, limit: float, rear: bool, pedal: int, brake_pedal: int) -> Vector2:
+	var a: float = abs(f.y); var b: float = abs(f.x)
+	var mag: float = max(a, b) + min(a, b) / 4.0
+	var over := 0.0
+	if mag > limit:
+		over = min(mag, limit * 1.125) - limit
+		var k: float = floorf((limit - over) / mag * 256.0) / 256.0      # 8 fraction bits (0x3f6f3)
+		if brake_pedal > 150:
+			f *= k
+		else:
+			f.y = clamp(f.y, -limit, limit)
+			if pedal < 50: f.x = clamp(f.x, -limit, limit)
+			else: f.x *= k
+	if rear and f.x * v_long > 0.0: over_rear = over
+	return f
+
+## One axle (0x3f7b8): the demand is the force that cancels the contact patch velocity in one tick.
+## Laterally it is limited by curve(slip) x limit. Longitudinally drive and brake replace the demand
+## (under power: drive + brake; else the demand, at most the brake force). Then the friction circle.
+## A locked axle (brake pedal > 245 or brake force > 1.25 x limit) slides with 5/8 of the limit.
+## Returns (longitudinal, lateral) in the car frame.
+## SIMPLIFIED: no ABS (PBS 0x334 with the player option), no slide amounts (+0x405/+0x409, sound).
 func _axle(lat_need: float, long_need: float, drive: float, brake: float, limit: float,
-		steer_rad: float, front: bool) -> Vector2:
+		steer_rad: float, front: bool, pedal: int, brake_pedal: int) -> Vector2:
 	# into the wheel frame
 	var c := cos(steer_rad); var s := sin(steer_rad)
 	var lon := long_need * c + lat_need * s
 	var lat := -long_need * s + lat_need * c
 	var slip := rad_to_deg(atan2(abs(lat), abs(lon) + 0.0001))
-	var flat := _curve(front, slip) * limit
-	var sliding: bool = abs(lat) > flat
-	if sliding: lat = flat * signf(lat)
-	# longitudinal: drive plus brakes, brakes never more than stopping the wheel
-	var fl: float = drive + clamp(lon, -brake, brake)
-	var mag: float = max(abs(fl), abs(lat)) + min(abs(fl), abs(lat)) / 4.0
-	if mag > limit and mag > 0.0:
-		var k := limit / mag
-		fl *= k; lat *= k
+	var flags := 0
+	var f := Vector2(lon, lat)
+	var mag := 0.0
+	if brake_pedal > 245 or limit * 1.25 < abs(brake):
+		# locked (0x3f56c)
+		mag = max(abs(lat), abs(lon)) + min(abs(lat), abs(lon)) / 4.0
+		if mag > limit: f *= floorf(limit * 0.625 / mag * 256.0) / 256.0
+	else:
+		var flat := _curve(front, slip) * limit
+		if abs(lat) > flat: f.y = flat * signf(lat)
+		var total := drive + (brake if lon > 0.0 else -brake)
+		if abs(brake) < abs(drive):
+			f.x = total
+			if abs(f.y) + abs(f.x) > limit:
+				flags = 2
+				if abs(f.x) > limit and wheelspin: f.y /= 8.0
+		elif abs(total) < abs(lon):
+			f.x = abs(total) * signf(lon)
+		mag = max(abs(f.x), abs(f.y)) + min(abs(f.x), abs(f.y)) / 4.0
+		f = _circle(f, limit, not front, pedal, brake_pedal)
+	if not front: rear_flags = flags
 	dbg["slip_f" if front else "slip_r"] = slip
 	dbg["sat_f" if front else "sat_r"] = mag / max(limit, 0.001)
 	# back to the car frame
-	return Vector2(fl * c - lat * s, fl * s + lat * c)
+	return Vector2(f.x * c - f.y * s, f.x * s + f.y * c)
+
+# --- pedals: the input code moves +0x3b1 / +0x3b9 towards the input at fixed rates ---
+
+func _toward(v: int, target: int, up: int, down: int) -> int:
+	if target > v: return v + up if target - v > up else target
+	if target < v: return v - down if v - target > down else target
+	return v
+
+## Throttle 0x48600: PBS 0x33c per tick up, 0x340 down.
+func _ramp_throttle(target: int) -> void:
+	pedal_pos = _toward(pedal_pos, target, int(p.throttle_rise), int(p.throttle_fall))
+
+## Brake 0x48658: below pedal 144 PBS 0x344 x 1.25 up and 0x34c down, from 144 on 0x348 x 1.25 and 0x350.
+func _ramp_brake(target: int) -> void:
+	var low := brake_pos < 0x90
+	var up := int(p.brake_rise_low if low else p.brake_rise_high)
+	brake_pos = _toward(brake_pos, target, up + up / 4, int(p.brake_fall_low if low else p.brake_fall_high))
+
+## Keys (inputs of exactly 0 or 1) as 0x48990, anything between as the analog axis 0x48a80.
+## SIMPLIFIED: assumes one input call per physics tick; without ABS.
+func _pedals(th: float, br: float) -> void:
+	var digital: bool = (th <= 0.0 or th >= 1.0) and (br <= 0.0 or br >= 1.0)
+	if digital:
+		if th >= 1.0:
+			brake_pos = 0; _ramp_throttle(255)
+		elif br >= 1.0:
+			_ramp_brake(255); _ramp_throttle(0)
+		else:
+			brake_pos = mini(brake_pos, 100)
+			if pedal_pos != 0: _ramp_throttle(0)
+			elif brake_pos != 0: _ramp_brake(0)
+	elif br > 0.0:
+		pedal_pos = 0
+		_ramp_brake(int(round(br * 255.0)))
+	else:
+		brake_pos = 0
+		pedal_pos = _toward(pedal_pos, int(round(th * 255.0)), 76, 51 if clutch else 12)
 
 ## Advances real time dt in fixed 1/30 s ticks.
 func step(dt: float, throttle: float, brake: float, steer_in: float) -> void:
@@ -278,74 +474,107 @@ func render_heading() -> float:
 func _tick(throttle: float, brake: float, steer_in: float) -> void:
 	var dt := 1.0 / TICK
 	prev_pos = pos; prev_heading = heading
-	# world velocity into the car frame with the current heading (0x40d60)
 	var fwd := Vector2(sin(heading), cos(heading))
 	var left := Vector2(cos(heading), -sin(heading))
-	v_long = vel.dot(fwd); v_lat = vel.dot(left)
+	wheelspin = false
+	speed_est = max(abs(vel.x), abs(vel.y)) + min(abs(vel.x), abs(vel.y)) / 4.0      # 0x40908
 	# input: steering towards the target, about 0x483e4 (rate is a sandbox value)
 	steer = move_toward(steer, steer_in * STEER_MAX, p.get("steer_rate", 4.0))
 	# reverse on brake at standstill (game: gear select)
-	if gear >= 0 and brake > 0.1 and v_long < 0.5 and throttle < 0.1: gear = -2
-	elif gear == -2 and throttle > 0.1 and v_long > -0.5: gear = 0
-	var pedal := throttle; var brk := brake
-	if gear == -2: pedal = brake; brk = throttle
-	if clutch_ticks > 0: clutch_ticks -= 1
+	if auto_reverse:
+		if gear >= 0 and brake > 0.1 and v_long < 0.5 and throttle < 0.1 and clutch: gear = -2
+		elif gear == -2 and throttle > 0.1 and v_long > -0.5: gear = 0
+	var pedal_in := throttle; var brk := brake
+	if gear == -2: pedal_in = brake; brk = throttle
+	if ramp_pedals: _pedals(pedal_in, brk)
+	else:
+		pedal_pos = int(round(clamp(pedal_in, 0.0, 1.0) * 255.0))
+		brake_pos = int(round(clamp(brk, 0.0, 1.0) * 255.0))
+	var brake_pedal := brake_pos
+	# drive train; like the game with the car-frame speed of the previous tick (0x40a37..0x40a78)
+	var pedal := _rpm_update(pedal_pos)
+	var was_shifting := shifting
 	_shift()
+	if was_shifting and not shifting: pedal = pedal_pos        # 0x3ea07
 	var drive := _engine(pedal)
-	if v_long > p.top_speed and drive > 0.0: drive = 0.0       # 0x40cf0
-	var speed: float = abs(v_long) + abs(v_lat)
-
-	# brake force per axle (0x40aec): pedal x 1.29 x (lim_f + lim_r), split by brake_front
-	var brake_total := 0.0
-	if brk * 255.0 > 240.0: brake_total = 40.0
-	else: brake_total = brk * 330.0 / 256.0 * (lim_front + lim_rear)
-	var brake_f: float = brake_total * p.brake_front
-	var brake_r: float = brake_total - brake_f
-
-	# effective steering angle (0x40e05): more lock slowly, less with speed
-	var st := steer
-	if abs(v_long) < 12.0:
-		if brk * 255.0 < 10.0: st = steer * 1.5
-	elif brk * 255.0 > 200.0: st = steer * 0.5
-	else: st = steer - steer * abs(v_long) / 128.0
-	var steer_rad := deg_to_rad(st * 360.0 / 256.0)
-
-	# resistances and what each axle must deliver to stop its contact patch this tick
-	var res_lat := _resistance(v_lat, false)
-	var res_long := _resistance(v_long, true)
-	var fs: float = p.front_share
-	var yaw_rad := deg_to_rad(yaw * YAW_UNIT)
-	var a: float = p.wheelbase * (1.0 - fs)     # CG to front axle
-	var b: float = p.wheelbase * fs             # CG to rear axle
-	var lat_f := -(v_lat + a * yaw_rad) * TICK * fs - res_lat / 2.0
-	var lat_r := -(v_lat - b * yaw_rad) * TICK * (1.0 - fs) - res_lat / 2.0
-	var lon_f := -v_long * TICK * fs - res_long / 2.0
-	var lon_r := -v_long * TICK * (1.0 - fs) - res_long / 2.0
+	over_rear = 0.0                                             # 0x40aab
 	var drive_f: float = drive * p.front_drive
 	var drive_r: float = drive - drive_f
 
-	var ff := _axle(lat_f, lon_f, drive_f, brake_f, lim_front, steer_rad, true)
-	var fr := _axle(lat_r, lon_r, drive_r, brake_r, lim_rear, 0.0, false)
+	# brake force per axle (0x40aec): pedal x 330/256 x (lim_f + lim_r), split by brake_front;
+	# pedal > 240: 20 on each axle
+	var brake_f := 20.0; var brake_r := 20.0
+	if brake_pedal <= 240:
+		var brake_total := brake_pedal * 330.0 / 65536.0 * (lim_front + lim_rear)
+		brake_f = brake_total * p.brake_front
+		brake_r = brake_total - brake_f
+	# rolling against the selected gear (0x40b48): the driven axle brakes instead of driving
+	if abs(v_lat) < 0.1 and ((v_long > 1.0 and gear == -2) or (v_long < -1.0 and gear >= 0)):
+		if drive_f != 0.0 and drive_f < lim_front: drive_f = 0.0; brake_f = _mode("brake_max_low")
+		if drive_r != 0.0 and drive_r < lim_rear: drive_r = 0.0; brake_r = _mode("brake_max_low")
+
+	# resistances, still with the speeds of the previous tick (0x40cc8)
+	var res_lat := _resistance(v_lat)
+	var res_long := _resistance(v_long)
+	# above top_speed the resistance is at least as large as the drive force (0x40cf0)
+	if v_long > p.top_speed and abs(res_long) < abs(drive): res_long = -abs(drive)
+
+	# world velocity into the car frame with the current heading (0x40d60)
+	v_long = vel.dot(fwd); v_lat = vel.dot(left)
+	var speed: float = abs(v_long) + abs(v_lat)
+
+	# effective steering angle (0x40e05): more lock slowly, less with speed
+	var st := steer
+	if speed_est < 12.0:
+		if brake_pedal < 10: st = steer * 1.5
+	elif brake_pedal > 200: st = steer * 0.5
+	else:
+		# steer - steer x v / 128, but the game's 32-bit product steer x v overflows from
+		# steer x v > 128 (units x m/s) and wraps, which turns the reduction into an increase
+		var prod := wrapi(int(steer * 65536.0) * int(floorf(v_long * 256.0)), -0x80000000, 0x80000000)
+		st = steer - float(prod / 32768) / 65536.0
+	var steer_rad := deg_to_rad(st * 360.0 / 256.0)
+
+	# what each axle must deliver to stop its contact patch this tick (0x40d65): the car's speed by
+	# load share, the yaw part in full (arm = wheelbase / 2)
+	var fs := _share(true)
+	var yaw_rad := deg_to_rad(yaw * YAW_UNIT)
+	var yaw_v: float = yaw_rad * p.wheelbase / 2.0 * TICK
+	var lat_f := -v_lat * TICK * fs - res_lat / 2.0 - yaw_v
+	var lat_r := -v_lat * TICK * (1.0 - fs) - res_lat / 2.0 + yaw_v
+	var lon_f := -v_long * TICK * fs - res_long / 2.0
+	var lon_r := -v_long * TICK * (1.0 - fs) - res_long / 2.0
+
+	var ff := _axle(lat_f, lon_f, drive_f, brake_f, lim_front, steer_rad, true, pedal, brake_pedal)
+	var fr := _axle(lat_r, lon_r, drive_r, brake_r, lim_rear, 0.0, false, pedal, brake_pedal)
 
 	var ax := ff.x + fr.x
 	var ay := ff.y + fr.y
-	# braking limits (0x40ed4) and total lateral limit lat_max (0x40f52)
-	var bmax: float = _mode("brake_max_low") if abs(v_long) < 26.8 else max(_mode("brake_max_high"), _mode("brake_max_low"))
-	if ax * signf(v_long) < 0.0: ax = clamp(ax, -bmax, bmax)
+	# braking limit while the brake pedal is over 100 (0x40ed4) and total lateral limit lat_max (0x40f52)
+	if brake_pedal > 100:
+		var bmax: float = _mode("brake_max_low")
+		if speed_est >= 40.0: bmax = max(_mode("brake_max_high"), bmax)
+		elif speed_est >= 26.78: bmax = _mode("brake_max_high")
+		ax = clamp(ax, -bmax, bmax)
 	var lat_cap: float = max(p.lat_max + grip_bonus, 0.0)   # the bonus of the previous tick
 	ay = clamp(ay, -lat_cap, lat_cap)
-	accel_long = ax
-	_update_limits(ax)       # grip of the next tick (0x40f80)
+	_update_limits(ax)       # grip of the next tick (0x40f80), from the unscaled sum
 	if track != null: _track_bonus()
+	# the longitudinal sum back from the tyre force unit: x PBS 0x32c / 256 (0x40ff6),
+	# 0x32c = 65536 / drive_scale as an integer (Viper 102 / 256 = 0.398)
+	ax *= floorf(65536.0 / floorf(_mode("drive_scale"))) / 256.0
+	accel_long = ax
 
 	# integrate (0x41034): below 0.3 m/s the forces act without resistance
+	var a: float = p.wheelbase * _share(false)     # CG to front axle (car +0x461)
+	var b: float = p.wheelbase * fs                # CG to rear axle (car +0x465)
 	if speed < 0.3:
 		v_lat += ay * dt; v_long += ax * dt
-		if drive == 0.0: v_lat = 0.0; v_long = 0.0
+		if gear == -1 or pedal == 0: v_lat = 0.0; v_long = 0.0
 	else:
 		v_lat += (res_lat + ay) * dt
 		v_long += (res_long + ax) * dt
-		if abs(v_long) < 10.0 and (gear == -1 or pedal == 0.0):   # 0x410ee
+		if abs(v_long) < 10.0 and (gear == -1 or pedal == 0):   # 0x410ee
 			v_long -= v_long / 64.0; v_lat -= v_lat / 64.0
 
 	# yaw (0x4132b): torque from the lateral axle forces, clamp 150

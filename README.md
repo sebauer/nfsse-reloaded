@@ -5,10 +5,19 @@ the game, and tune its values live with sliders. The tuned values can be written
 
 **Status:** `car_model.gd` is a floating point port of the game's car physics (EXE `0x408e0`, see
 docs/EXE.md "Car physics"): 30 Hz ticks, world velocity, velocity-cancelling axle forces with the PBS grip
-curves, friction circle, weight transfer, engine and rpm model, drag and rolling resistance, 1.25 position
-scale. Left out so far: downforce, the mode M yaw controller, collisions between cars. On a track the parts
-that read the track data are active as well (see "Tracks"). Not yet compared with the game itself. "Modus M" switches the global mode flag `[0x4dd2c]`
-(probably arcade/simulation, not confirmed which).
+curves, friction circle, weight transfer, engine, rpm, wheelspin and automatic gearbox, drag and rolling
+resistance, pedal rates, 1.25 position scale. Left out so far: ABS and traction control, the yaw controller
+of the rally mode, collisions between cars. On a track the parts that read the track data are active as well
+(see "Tracks").
+
+The car model without a track was compared tick by tick with the EXE's own car update running in an emulator
+(straight line, braking, steering, rally mode): speeds agree within 0.1 m/s, gear changes on the same tick.
+Viper, full throttle from standstill, measured like the game's statistics (clock from 0.2 m/s, mph = m/s ×
+2.24, quarter mile = 403 m of speedometer distance): 0–60 mph 4.9 s, 0–100 mph 10.8 s, quarter mile 13.4 s at
+114 mph. The game on Rusty Springs: 4.8 s, 10.6 s, 13.2 s at 111 mph.
+
+"Rallye-Modus" switches the global flag `[0x4dd2c]`: the game's rally cheat, off in a normal race. The
+gearbox is the game's automatic (shift points from the PBS); there are no keys for manual shifting.
 
 ## Setup
 
@@ -70,7 +79,7 @@ From the EXE (docs/EXE.md "Car physics"), active on a track:
 
 - Segment tracking as in `0x4f534` (nearest midpoint of two nodes, one step at a time).
 - Road assist `0x41147`: for the position update the across-road part of the velocity shrinks by 1/2^k and
-  is added along the road, k from the speed tables (mode M has its own).
+  is added along the road, k from the speed tables (the rally mode has its own).
 - Grip bonus `0x4071c` on both axles and on the lateral limit: slope change to the next node × speed (grip in
   compressions, less over crests) and |roll| × speed. AL1 has almost no bank, so there it is the slope term.
 - Shoulders `0x40230`: beyond the verge the shoulder surface applies (grip 0.8, drag × 15, rolling 0.35: the

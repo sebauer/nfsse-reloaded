@@ -420,7 +420,7 @@ func _build_ui() -> void:
 
 	var legend := Label.new(); legend.text = "weiß = PBS-Feld · gelb = nur Sandbox · Physik 30 Hz wie im EXE"
 	legend.add_theme_font_size_override("font_size", 12); box.add_child(legend)
-	var mode := CheckBox.new(); mode.text = "Modus M [0x4dd2c] (vermutl. Arcade)"
+	var mode := CheckBox.new(); mode.text = "Rallye-Modus (Cheat, Flag [0x4dd2c])"
 	mode.focus_mode = Control.FOCUS_NONE
 	mode.toggled.connect(func(on): car.mode_m = on; car._update_limits(0.0))
 	box.add_child(mode)
@@ -550,7 +550,7 @@ func _process(dt: float) -> void:
 	var d := car.dbg
 	var gname := "R" if car.gear == -2 else ("N" if car.gear == -1 else str(car.gear + 1))
 	hud.text = "%s   %3d km/h   Gang %s   %5d U/min%s\nSchräglauf v %5.1f°  h %5.1f°   Grip-Ausnutzung v %3d%%  h %3d%%\nGrip-Grenze v %4.1f  h %4.1f m/s²   Längs %5.1f  Quer %5.1f m/s²   Gier %5.1f°/s\n%s\nPfeile/WASD · R = Reset · Gamepad" % [
-		car.car_name, int(car.v_long * 3.6), gname, int(car.rpm), "  [M]" if car.mode_m else "",
+		car.car_name, int(car.v_long * 3.6), gname, int(car.rpm), "  [Rallye]" if car.mode_m else "",
 		d.get("slip_f", 0.0), d.get("slip_r", 0.0), int(d.get("sat_f", 0.0) * 100), int(d.get("sat_r", 0.0) * 100),
 		d.get("lim_f", 0.0), d.get("lim_r", 0.0), d.get("ax", 0.0), d.get("ay", 0.0), rad_to_deg(car.yaw_rate),
 		_track_hud()]
