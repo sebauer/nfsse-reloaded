@@ -93,6 +93,11 @@ static reading, not checked by emulation or in the game.
   stopped when locked, faster with wheelspin (physics state). Above the speed where the rotation aliases
   (wagon-wheel effect at 60 fps) blend into the game's blur texture or a radial-blur shader.
 
+- [ ] Opponent engine sounds: the game plays only one constant engine sample per opponent (`O…MB` bank). Modern:
+  give each opponent its own car's player bank (`<car>_SW`: load/off-throttle loops) with pitch from its rpm and
+  the load/off crossfade as for the player (car_sound.gd logic), positioned in 3D (distance attenuation, doppler,
+  pan from the camera). Needs opponents first (see Physics: car to car, opponents).
+
 ## Verification debt
 
 Ported from a static reading only, not compared by emulation: wall crash branch, signs, chase camera,
