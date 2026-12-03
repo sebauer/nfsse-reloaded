@@ -390,8 +390,8 @@ func _loop_on(ch: int, slot: int, pitch: int, vol: int, pan: int) -> void:
 ## 0x7fcbc: tyre squeal from the slide amounts of the axles (car +0x405 / +0x409).
 func _skids(dist: int) -> void:
 	var dirt: bool = car._surface().spin               # traction flag of the surface (0x7fd7a)
-	var raw_f := int(car.slide_front * 65536.0)
-	var raw_r := int(car.slide_rear * 65536.0)
+	var raw_f := int(car.slide_f * 65536.0)
+	var raw_r := int(car.slide_r * 65536.0)
 	var dv := distance_volume(dist + 1)
 	# front (channel 4): pitch = slide amount, volume = slide amount x distance volume / 128 (full at once)
 	var front := _channel(CH_FRONT)

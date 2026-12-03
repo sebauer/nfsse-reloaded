@@ -17,7 +17,12 @@ const TICK := 30.0                  # physics ticks per second (car +0x50a), dt 
 const POS_SCALE := 1.25             # position and heading advance 1.25 x v x dt (0x41241, 0x4155b)
 const YAW_UNIT := 360.0 / 256.0     # yaw rate unit (car +0x74): 1/256 circle per second
 const YAW_MAX := 150.0              # |yaw| clamp (0x41522)
-const STEER_MAX := 27.0             # digital steering target 0x1b0000 = 27/256 circle (0x483e4)
+const STEER_KEY_TARGET := 27.0      # keyboard steering target 0x1b0000 = 27/256 circle (0x48406)
+# joystick: steering angle per step, data 0xc538 (0x4853c); step 0 = +T[0], j >= 1 = T[j + 1], j < 0 = -T[-j]
+const STEER_TABLE := [0.2, 0.4, 0.7, 1.0, 1.4, 1.8, 2.3, 2.8, 3.4, 4.0, 4.8, 5.7, 6.6, 7.5, 8.5, 9.5, 10.5,
+		11.5, 12.5, 13.5, 14.5, 15.5, 16.5, 17.5, 18.5, 19.5, 20.7, 21.9, 23.2, 24.3, 25.6, 26.9, 28.5, 30.0]
+const STEER_STEPS := 35.0           # joystick: steps from the centre to the calibrated end, 3 of them dead zone (0x4e0b8)
+const SKID_MIN := 60.0              # skid mark from this slide amount on, with axle flag 1 or 2 (0x67212, 0x67229)
 const REV_TABLE := [67, 67, 67, 119, 164, 212, 263, 341]   # data 0xc268, by gear R, N, 1..6
 const RPM_MAX := 11000              # rpm clamp (0x3ed2b)
 # surface table 0x4cc00 (filled by 0x3f364): grip, drag, rolling decel; road entry
@@ -41,6 +46,10 @@ var mode_m := false                 # global flag [0x4dd2c]: the rally mode chea
 var auto_shift := true              # automatic gearbox (player option): shifts by 0x188a0, efficiency x 248/256
 var auto_reverse := true            # sandbox: brake at standstill selects reverse, throttle first gear
 var ramp_pedals := true             # pedals follow the input with the game's rates (0x48990 / 0x48a80)
+var steer_analog := false           # steering device: false = keys (0x483e4), true = joystick (0x4853c)
+var steer_kbd_mult := 1             # Enhanced option steer=2: keyboard step x 2 (patched loads at 0x4840b..)
+var analog_fine := false            # Enhanced option analog: joystick angle interpolated inside the step
+var fix_steer_overflow := false     # sandbox: steer x v at 0x40e3c without the 32-bit overflow
 
 # --- state (car struct offsets in comments) ---
 var pos := Vector2.ZERO             # +0x00 / +0x08 (x, z)
@@ -49,7 +58,8 @@ var vel := Vector2.ZERO             # +0x54 / +0x5c, world velocity m/s (the sta
 var v_lat := 0.0                    # +0x60, m/s, positive = left (car frame, derived each tick)
 var v_long := 0.0                   # +0x68, m/s
 var yaw := 0.0                      # +0x74, units of YAW_UNIT deg/s
-var steer := 0.0                    # +0x18, units of 1/256 circle
+var steer := 0.0                    # +0x18, units of 1/256 circle; positive = left here, right in the game
+var steer_eff := 0.0                # steering angle the front axle uses (0x40e05), same units
 var gear := 0                       # +0x3ed: -2 = R, -1 = N, 0 = 1st
 var rpm := 800                      # +0x3c1
 var rpm_road := 700                 # +0x3c5, rpm from the road speed +0x6c (min 700)
@@ -58,7 +68,14 @@ var clutch := true                  # +0x3f1, engaged
 var clutch_ticks := -1              # +0x3bd, countdown of a gear change; -1 = none
 var shifting := false               # +0x3f9, throttle cut during a gear change
 var wheelspin := false              # [0xc288], set by the engine in first gear, cleared every tick
-var rear_flags := 0                 # +0x426, bit 1 = rear axle over its limit under power
+var rear_flags := 0                 # +0x426: 1 = slip angle capped / sliding, 2 = over the limit under power, 4 = sliding
+var front_flags := 0                # +0x425, same for the front axle
+var slide_f := 0.0                  # +0x405 slide amount front (0..150, tyre force unit); +0x409 rear
+var slide_r := 0.0
+var skid_f := false                 # skid mark condition of 0x671dc for the front / rear axle
+var skid_r := false
+var squeal := false                 # tyre squeal condition (0x41709, sound 0x28)
+var _circle_amt := 0.0
 var over_rear := 0.0                # +0x40d, how far the rear axle was over its limit (0x3f7a8)
 var speed_est := 0.0                # +0x70, max + min/4 of the world velocity components
 var pedal_pos := 0                  # +0x3b1 throttle pedal 0..255 as the input code leaves it
@@ -87,8 +104,6 @@ var wall_hits := 0
 
 # what the sound code reads (docs/EXE.md "Car sound"); CarSound listens to `ticked`
 signal ticked                       ## after every 30 Hz tick
-var slide_front := 0.0              # +0x405, how far the front axle is over its limit (0x3f7b8), 0..150
-var slide_rear := 0.0               # +0x409
 var sound_pedal := 0                # +0x3b1 as the tick leaves it: 0 during a gear change (0x3eab0)
 var accel_lat := 0.0                # +0x411, lateral sum of the axle forces (positive = left here)
 var last_gear := 0                  # +0x419, to notice a gear change (0x40c18)
@@ -96,7 +111,6 @@ var shift_anim := 0                 # +0x421, countdown of the gear lever animat
 var shift_sound := false            # this tick the countdown reached 11: the game plays the shift sound (0x40c93)
 var wall_crash := 0.0               # this tick: speed into a hard wall (fence type 0) in m/s, 0 = none (0x404f0)
 var wall_crash_side := 0
-var _circle_over := 0.0             # friction circle: length - limit of the last call, not capped
 
 func load_pbs(car: Dictionary) -> void:
 	pbs = car
@@ -131,8 +145,21 @@ func load_pbs(car: Dictionary) -> void:
 	# sandbox only: scale on the grip curves (1.0 = PBS)
 	p["curve_scale_front"] = 1.0
 	p["curve_scale_rear"] = 1.0
-	p["steer_rate"] = 4.0           # steering units per tick (sandbox; game: 0x483e4)
+	# steering input (0x483e4); 0x314 / 0x318 have no field in the JSON export, read from the raw bytes
+	p["steer_step_kbd"] = float(car.get("steer_step_kbd", 4))
+	p["steer_base"] = float(car.get("unk_30c", 2.2))
+	p["steer_speed_k"] = float(car.get("unk_310", 2621)) / 65536.0
+	p["steer_shl"] = float(_raw_i32(car, 0x314, 1))
+	p["steer_sar"] = float(_raw_i32(car, 0x318, 1))
 	reset()
+
+## A signed dword of the PBS from the JSON's raw hex dump (fallback without the dump).
+func _raw_i32(car: Dictionary, off: int, fallback: int) -> int:
+	var raw: String = car.get("_raw", "")
+	if raw.length() < (off + 4) * 2: return fallback
+	var v := ("%s%s%s%s" % [raw.substr(off * 2 + 6, 2), raw.substr(off * 2 + 4, 2), raw.substr(off * 2 + 2, 2),
+			raw.substr(off * 2, 2)]).hex_to_int()
+	return v - 0x100000000 if v >= 0x80000000 else v
 
 ## The tuned values as a PBS JSON for pbs.py build (mass split from front_share).
 func to_pbs() -> Dictionary:
@@ -148,12 +175,13 @@ func to_pbs() -> Dictionary:
 		for i in cv.size(): cv[i] = clampi(int(round(cv[i] * s)), 0, 255)
 		c["curve_" + side] = cv
 	for k in ["redline", "idle", "drive_scale", "shift_ticks", "rev_drop_free", "rev_rise_free",
-			"rev_drop", "rev_rise", "engine_brake"]:
+			"rev_drop", "rev_rise", "engine_brake", "steer_step_kbd"]:
 		c[k] = int(round(p[k]))
 	return c
 
 func reset() -> void:
 	pos = Vector2.ZERO; heading = 0.0; vel = Vector2.ZERO; v_lat = 0.0; v_long = 0.0; yaw = 0.0; steer = 0.0
+	steer_eff = 0.0; front_flags = 0; slide_f = 0.0; slide_r = 0.0; skid_f = false; skid_r = false; squeal = false
 	gear = 0; rpm = int(p.get("idle", 800.0)); rpm_road = 700; v_engine = 0.0; accel_long = 0.0
 	clutch = true; clutch_ticks = -1; shifting = false; wheelspin = false; rear_flags = 0; over_rear = 0.0
 	speed_est = 0.0; pedal_pos = 0; brake_pos = 0
@@ -161,7 +189,7 @@ func reset() -> void:
 	segment = 0; surface = 0; grip_bonus = 0.0; road_offset = 0.0; height = 0.0; pitch = 0.0; roll = 0.0
 	road_normal = Vector3.UP
 	wall_side = 0; wall_hits = 0
-	slide_front = 0.0; slide_rear = 0.0; sound_pedal = 0; accel_lat = 0.0
+	sound_pedal = 0; accel_lat = 0.0
 	last_gear = gear; shift_anim = 0; shift_sound = false; wall_crash = 0.0; wall_crash_side = 0
 	if track != null:
 		var s := track.start(START_NODE, track.verge_r[START_NODE] * 0.5)
@@ -378,8 +406,8 @@ func _circle(f: Vector2, limit: float, rear: bool, pedal: int, brake_pedal: int)
 	var a: float = abs(f.y); var b: float = abs(f.x)
 	var mag: float = max(a, b) + min(a, b) / 4.0
 	var over := 0.0
-	_circle_over = max(mag - limit, 0.0)      # 0x3f6a1, the slide amount of the axle before its x 8
 	if mag > limit:
+		_circle_amt = mag - limit                                        # slide amount, uncapped (0x3f6a7)
 		over = min(mag, limit * 1.125) - limit
 		var k: float = floorf((limit - over) / mag * 256.0) / 256.0      # 8 fraction bits (0x3f6f3)
 		if brake_pedal > 150:
@@ -396,10 +424,9 @@ func _circle(f: Vector2, limit: float, rear: bool, pedal: int, brake_pedal: int)
 ## (under power: drive + brake; else the demand, at most the brake force). Then the friction circle.
 ## A locked axle (brake pedal > 245 or brake force > 1.25 x limit) slides with 5/8 of the limit.
 ## Returns (longitudinal, lateral) in the car frame.
-## The slide amount of the axle (+0x405 front, +0x409 rear; tyre sound and skid marks): locked = length
-## - 5/8 limit; else the excess over the friction circle, x 8 under power, combined with the part of a
-## lateral demand above 8 x the curve limit at slip angles over 15 units (/4 up to 30 units); at most 150.
-## SIMPLIFIED: no ABS (PBS 0x334 with the player option; it also clears the slide amount, +0x4b6).
+## Also the axle flags (+0x425/+0x426) and the slide amount (+0x405/+0x409) that the tyre squeal (0x41709)
+## and the skid marks (0x671dc) read.
+## SIMPLIFIED: no ABS (PBS 0x334 with the player option; it would also clear the slide amount, 0x3fb2c).
 func _axle(lat_need: float, long_need: float, drive: float, brake: float, limit: float,
 		steer_rad: float, front: bool, pedal: int, brake_pedal: int) -> Vector2:
 	# into the wheel frame
@@ -407,41 +434,50 @@ func _axle(lat_need: float, long_need: float, drive: float, brake: float, limit:
 	var lon := long_need * c + lat_need * s
 	var lat := -long_need * s + lat_need * c
 	var slip := rad_to_deg(atan2(abs(lat), abs(lon) + 0.0001))
-	var flags := 0
+	var slip_u: float = min(slip * 256.0 / 360.0, p.slip_cap)     # 1/256 circle, capped by PBS 0xa4
+	var flags := 1 if slip * 256.0 / 360.0 > p.slip_cap else 0    # 0x3f88b
+	var amount := 0.0
+	_circle_amt = 0.0
 	var f := Vector2(lon, lat)
 	var mag := 0.0
-	var slide := 0.0
 	if brake_pedal > 245 or limit * 1.25 < abs(brake):
 		# locked (0x3f56c)
+		if abs(lon) > limit: flags |= 1                                 # 0x3f8fb
 		mag = max(abs(lat), abs(lon)) + min(abs(lat), abs(lon)) / 4.0
 		if mag > limit:
 			f *= floorf(limit * 0.625 / mag * 256.0) / 256.0
-			slide = mag - limit * 0.625                               # 0x3f600
+			amount = mag - limit * 0.625
 	else:
 		var flat := _curve(front, slip) * limit
-		var extra := 0.0                                              # 0x3f99e
-		var slip_units: float = min(slip * 256.0 / 360.0, p.slip_cap)
-		if abs(lat) > flat * 8.0 and slip_units > 15.0:
-			extra = abs(lat) - flat * 8.0
-			if slip_units <= 30.0: extra /= 4.0
-		if abs(lat) > flat: f.y = flat * signf(lat)
+		var lat_amt := 0.0
+		if abs(lat) > flat:
+			# far beyond the curve (8 x) at a large slip angle: sliding (0x3f99a)
+			if abs(lat) > flat * 8.0 and slip_u > 15.0:
+				if slip_u > 30.0:
+					flags |= 1; lat_amt = abs(lat) - flat * 8.0
+				else:
+					flags |= 4; lat_amt = (abs(lat) - flat * 8.0) / 4.0
+			f.y = flat * signf(lat)
 		var total := drive + (brake if lon > 0.0 else -brake)
 		var power: bool = abs(brake) < abs(drive)
 		if power:
 			f.x = total
 			if abs(f.y) + abs(f.x) > limit:
-				flags = 2
+				flags = 2                                                 # a byte store: replaces 1 and 4
 				if abs(f.x) > limit and wheelspin: f.y /= 8.0
-		elif abs(total) < abs(lon):
-			f.x = abs(total) * signf(lon)
-		mag = max(abs(f.x), abs(f.y)) + min(abs(f.x), abs(f.y)) / 4.0
-		f = _circle(f, limit, not front, pedal, brake_pedal)
-		if power: slide = max(_circle_over * 8.0, extra)              # 0x3fab2
-		else: slide = float(int(_circle_over * 65536.0) | int(extra * 65536.0)) / 65536.0   # 0x3fb2a: a bitwise or
-	slide = min(slide, 150.0)                                         # 0x3fb3b
-	if front: slide_front = slide
-	else: slide_rear = slide
-	if not front: rear_flags = flags
+			mag = max(abs(f.x), abs(f.y)) + min(abs(f.x), abs(f.y)) / 4.0
+			f = _circle(f, limit, not front, pedal, brake_pedal)
+			amount = max(_circle_amt * 8.0, lat_amt)                      # 0x3fab2
+		else:
+			if abs(total) < abs(lon):
+				f.x = abs(total) * signf(lon)
+			mag = max(abs(f.x), abs(f.y)) + min(abs(f.x), abs(f.y)) / 4.0
+			f = _circle(f, limit, not front, pedal, brake_pedal)
+			# the game ORs the two 16.16 values (0x3fb2a)
+			amount = float(int(_circle_amt * 65536.0) | int(lat_amt * 65536.0)) / 65536.0
+	amount = min(amount, 150.0)
+	if front: front_flags = flags; slide_f = amount
+	else: rear_flags = flags; slide_r = amount
 	dbg["slip_f" if front else "slip_r"] = slip
 	dbg["sat_f" if front else "sat_r"] = mag / max(limit, 0.001)
 	# back to the car frame
@@ -484,6 +520,63 @@ func _pedals(th: float, br: float) -> void:
 		brake_pos = 0
 		pedal_pos = _toward(pedal_pos, int(round(th * 255.0)), 76, 51 if clutch else 12)
 
+# --- steering input (0x10400 calls 0x483e4 for keys or 0x4853c for the joystick, once per tick) ---
+# 0x10400 also passes the angle to a point six segments ahead (0x10010), but drops it unless it is within
+# 0x40 raw (0.001 units): in effect always 0, so it is left out here (it would bend the rules below slightly).
+# The game's positive angle turns right (left key -> step -32, right key -> 28, joystick x grows to the right:
+# assumed from the key order of the config at 0x36b12); the sandbox frame is mirrored, positive = left.
+
+## Keys (0x483e4): target +-27 units; step = PBS 0x300 x (PBS 0x30c - min(PBS 0x310 x floor|v|, 1.5)),
+## at most 1.6 x 0x300 (Viper: 6.4 units below 15 m/s, 4.8 at 25, 2.8 from 38 m/s on). Moving forward the
+## step is x 2 (<< PBS 0x314) towards the centre and / 2 (>> PBS 0x318) away from it; without a key x 4.
+## dir: 1 = left key, -1 = right key, 0 = none.
+func _steer_keys(dir: int) -> void:
+	var target := STEER_KEY_TARGET * dir
+	var f: float = min(floorf(abs(v_long)) * p.steer_speed_k, 1.5)
+	var st: float = min(p.steer_base - f, 1.6) * p.steer_step_kbd * steer_kbd_mult
+	if v_long > 0.0:
+		if (steer < 0.0 and target > steer) or (steer > 0.0 and target < steer):
+			st *= pow(2.0, p.steer_shl)
+			if dir == 0: st *= 2.0
+		else:
+			st /= pow(2.0, p.steer_sar)
+			if dir == 0: st /= 2.0
+	steer = move_toward(steer, target, st)
+
+## Joystick angle for the stick position x (-1..1, positive = left as everywhere in the sandbox).
+## 0x4e0b8: step j = floor(x_game x 35) -+ 3 (dead zone), -32..31; 0x4853c: angle from the table 0xc538.
+## analog_fine = the Enhanced patch: linear between neighbouring table values (exe.analog_steering).
+func analog_target(x: float) -> float:
+	var pv := clampf(-x, -1.0, 1.0) * STEER_STEPS        # the game's x grows to the right
+	var s := int(floorf(pv))
+	var j: int = clampi(s - 3, 0, 31) if pv >= 0.0 else clampi(s + 3, -32, 0)
+	var a := _steer_step_angle(j)
+	if analog_fine and j >= 1 and j <= 30:
+		var w := (pv - 4.0) * 31.0 / 30.0
+		var k := int(w) + 1
+		a = lerpf(_steer_step_angle(k - 1), _steer_step_angle(k), w - floorf(w))
+	elif analog_fine and j <= -1 and j >= -31:
+		var m := (-pv - 3.0) * 32.0 / 31.0
+		var k := mini(int(m) + 1, 33)
+		a = lerpf(_steer_step_angle(1 - k), _steer_step_angle(-k), m - floorf(m))
+	return -a
+
+func _steer_step_angle(j: int) -> float:
+	if j >= 1: return STEER_TABLE[mini(j + 1, 33)]
+	if j == 0: return STEER_TABLE[0]
+	return -STEER_TABLE[mini(-j, 33)]
+
+## Joystick (0x4853c): towards the centre the angle follows at once; away from it at most 1.5 units per
+## tick (4 when more than 12 away), less (v - 18 m/s) / 128 above 18 m/s.
+func _steer_analog(x: float) -> void:
+	var e := analog_target(x) - steer
+	if e > 0.0 and steer < 0.0: steer += min(e, -steer)
+	elif e < 0.0 and steer > 0.0: steer += max(e, -steer)
+	else:
+		var b := (v_long - 18.0) / 128.0 if v_long > 18.0 else 0.0
+		var r := (4.0 if abs(e) > 12.0 else 1.5) - b
+		steer += clampf(e, -r, r)
+
 ## Advances real time dt in fixed 1/30 s ticks.
 func step(dt: float, throttle: float, brake: float, steer_in: float) -> void:
 	_acc += dt
@@ -511,8 +604,9 @@ func _tick(throttle: float, brake: float, steer_in: float) -> void:
 	var left := Vector2(cos(heading), -sin(heading))
 	wheelspin = false
 	speed_est = max(abs(vel.x), abs(vel.y)) + min(abs(vel.x), abs(vel.y)) / 4.0      # 0x40908
-	# input: steering towards the target, about 0x483e4 (rate is a sandbox value)
-	steer = move_toward(steer, steer_in * STEER_MAX, p.get("steer_rate", 4.0))
+	# input (0x10400, once per tick before the physics; v_long is still the previous tick's)
+	if steer_analog: _steer_analog(steer_in)
+	else: _steer_keys(signi(int(roundf(steer_in))) if abs(steer_in) >= 0.5 else 0)
 	# reverse on brake at standstill (game: gear select)
 	if auto_reverse:
 		if gear >= 0 and brake > 0.1 and v_long < 0.5 and throttle < 0.1 and clutch: gear = -2
@@ -569,10 +663,13 @@ func _tick(throttle: float, brake: float, steer_in: float) -> void:
 		if brake_pedal < 10: st = steer * 1.5
 	elif brake_pedal > 200: st = steer * 0.5
 	else:
-		# steer - steer x v / 128, but the game's 32-bit product steer x v overflows from
-		# steer x v > 128 (units x m/s) and wraps, which turns the reduction into an increase
-		var prod := wrapi(int(steer * 65536.0) * int(floorf(v_long * 256.0)), -0x80000000, 0x80000000)
+		# steer - steer x v / 128, but the game's 32-bit product steer x v (16.16 x 8.8) overflows from
+		# |steer x v| = 128 (units x m/s) on and wraps: the term is (steer x v) mod 256 / 128, so it never
+		# changes the angle by more than 1 unit. fix_steer_overflow (sandbox) computes it in 64 bits.
+		var prod := int(steer * 65536.0) * int(floorf(v_long * 256.0))
+		if not fix_steer_overflow: prod = wrapi(prod, -0x80000000, 0x80000000)
 		st = steer - float(prod / 32768) / 65536.0
+	steer_eff = st
 	var steer_rad := deg_to_rad(st * 360.0 / 256.0)
 
 	# what each axle must deliver to stop its contact patch this tick (0x40d65): the car's speed by
@@ -587,6 +684,11 @@ func _tick(throttle: float, brake: float, steer_in: float) -> void:
 
 	var ff := _axle(lat_f, lon_f, drive_f, brake_f, lim_front, steer_rad, true, pedal, brake_pedal)
 	var fr := _axle(lat_r, lon_r, drive_r, brake_r, lim_rear, 0.0, false, pedal, brake_pedal)
+	# tyre squeal (0x41709): a slide amount, over 20 m/s, an axle with flag 1
+	squeal = (slide_f != 0.0 or slide_r != 0.0) and speed_est > 20.0 and ((front_flags | rear_flags) & 1) != 0
+	# skid marks (0x671dc, called from 0x68243 / 0x6836b): per axle, amount >= 60 and flag 1 or 2
+	skid_f = slide_f >= SKID_MIN and (front_flags & 3) != 0
+	skid_r = slide_r >= SKID_MIN and (rear_flags & 3) != 0
 
 	var ax := ff.x + fr.x
 	var ay := ff.y + fr.y
