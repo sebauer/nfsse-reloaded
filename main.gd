@@ -788,11 +788,11 @@ func _process(dt: float) -> void:
 	if road != null: body.basis = car.render_basis(rh)     # height, pitch and roll of the car (0x38808)
 	else: body.basis = _body_basis(rh, Vector3.UP)
 	if road != null and road.knocked != prop_drawn: _draw_props()
-	if car_mesh != null: car_mesh.update(car, dt)
+	_update_camera(dt, rh)
+	if car_mesh != null: car_mesh.update(car, dt, cam)      # after the camera: lean, low-poly, wheel side
 	else:
 		for w in body.get_children():
 			if w.name.begins_with("wheel_f"): w.rotation.y = deg_to_rad(car.steer_eff * 360.0 / 256.0)
-	_update_camera(dt, rh)
 	var d := car.dbg
 	var gname := "R" if car.gear == -2 else ("N" if car.gear == -1 else str(car.gear + 1))
 	hud.text = "%s   %3d km/h   Gear %s   %5d rpm%s\nSlip angle F %5.1f°  R %5.1f°   Grip usage F %3d%%  R %3d%%\nGrip limit F %4.1f  R %4.1f m/s²   Long. %5.1f  Lat. %5.1f m/s²   Yaw %5.1f°/s\nSteering %s %5.1f  effective %5.1f (1/256 circle)%s%s\n%s\nArrows/WASD · R = reset · H = horn · C = view · F1 = panel · gamepad" % [

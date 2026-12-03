@@ -206,9 +206,9 @@ Simplified or missing:
 - Wall crash: from 24 m/s across the road at over 35 m/s the game switches the car to its rigid-body crash mode
   (`0x1cb14`, `0x1cfe0`: tumbling, rolling over). Not ported: the sandbox keeps the car on the road, counts the
   hit ("CRASH (Spiel)" in the HUD) and skips the heading correction as the game does.
-- Props: the game's hit rectangle is the 3D model's bounding box (exported by `cfm.py`, Viper 4.52 × 1.92 m,
-  not used yet), the sandbox takes the PBS length and width;
-  the check only runs outside the lanes, with the car's offset from the road centre standing in for the game's
+- Props: the hit rectangle is the 3D model's box as in the game (`0x1ee80`: ± half the full x and z extents of
+  the model about the car's origin; from the `cfm.py` export, Viper 4.52 × 1.92 m); the PBS length and width only
+  without a model export. The check only runs outside the lanes, with the car's offset from the road centre standing in for the game's
   `+0x80` (assumed). The knocked-over sign is drawn 3 cm above its foot point (against z-fighting); the second
   sprite of a two-sided bitmap is turned the same way (not checked against the game).
 - Not ported: downforce, tunnels and other node modes, traffic, car-to-car crashes (documented in
@@ -246,7 +246,7 @@ hard arc in a wide view.
 
 ## Car model
 
-`car_mesh.gd` builds the game's high-poly model of the selected car (`<CAR>.CFM`, read by our own
+`car_mesh.gd` builds the game's high- and low-poly model of the selected car (`<CAR>.CFM`, read by our own
 `nfsse/cfm.py`; format in docs/FORMATS.md "Car models", the game's use in docs/EXE.md "Car model") at run time;
 a car change loads its model. From the data and the EXE:
 
@@ -259,21 +259,35 @@ a car change loads its model. From the data and the EXE:
 - Tail lights: the pixels of palette index 254 get the car type's colour from the EXE's table, the lit one while
   the brake pedal is above 10 (`0x66921`), as in the game.
 - Wheels: the tyre quad (labels `lt_frnt` ...) and the inner disc `circ` of each wheel are a node pivoting at the
-  wheel's centre; the front ones steer by the effective steering angle, all of them roll.
+  tyre quad's centre; all of them roll, the front ones steer as the game's morph does (`0x6634c`): turned left by
+  steering `+0x18` / 32 × the morph's own turn (Viper 26.6° left wheel, 29.1° right; so 22° at the keyboard's 27
+  units, where the physics' wheels turn 38°), only the wheel on the camera's side and none while the camera is
+  within 14° of the car's axis (behind or ahead), as in the game.
+- The game draws the tyre quads after the body (render group `outside`), so they always cover it. Without that a
+  turned tyre's inner half vanished behind the flat side panel, whose texture has the wheel arch painted dark: the
+  "black block" beside the steered wheel (also the `circ` disc below the sill). The tyre shader pulls the tyres
+  towards the camera along the view ray (same pixels, smaller depth) by the body's distance in front of them (the
+  exported `body_gap` + r × sin turn, over the cosine to the axle). The Warrior's tyres sit 6 cm inside its sides
+  (22 cm at the rear) and are drawn over them as well, as in the game.
+- Body lean (`0x66dd9`): the whole model, wheels included, is drawn with pitch + lean `+0x369` and roll + ¾ of lean
+  `+0x365` (`car.lean_*`, 30 Hz steps, not interpolated); braking dips the nose, a left turn rolls it to the right.
+  Read from the code, the signs follow the sandbox's convention (game angles negated); not compared with the game.
+- Low-poly model: drawn when the car origin is more than 50 m in front of the camera (camera-space depth, `0x66d08`;
+  never for car slot 2, the police). The chase views are nearer, so the player's car shows it only from far away.
 
 Not as in the game (modernisation, see docs/EXE.md "Car model" for what the game does):
 
-- The front wheels turn about their own centre by the steering angle; the game moves the vertices of the
-  turned-left morph by −steering/32 and only on the side the camera sees.
+- The front wheels turn about the tyre's centre by the morph's angle; the game blends the morph's vertices
+  linearly (the disc shrinks by less than 1 %).
 - Rolling wheels: the game swaps four tyre pictures by speed (standing, two alternating, blurred above
-  30 m/s). Here the standing picture `tire1` turns for real, angle += v / r × dt with r = PBS `0x60` (Viper
-  0.28 m; the drawn tyre is 0.35 m, so it turns about a quarter too fast for its size). v = road speed `+0x68`
-  for free wheels, the engine's road speed `+0x6c` for the driven axle (higher while the wheels spin), 0 while the
-  axle locks (`0x3f56c`, `car.locked_f/r`); in the air the wheels keep turning. While the turn per drawn frame
-  goes from 20° to 40° (wagon-wheel effect from 60° for three spokes, 36° for five) the picture fades into the
-  blurred `tire4`: at 60 fps and r = 0.28 m from 21 to 42 km/h. Visual only, the physics does not see it.
-- Not drawn: the body lean `+0x369`/`+0x365` (the game tilts the model by it), the low-poly model (exported, the
-  game draws it far away), the police lights (palette 250 ... 253), the engine smoke point.
+  30 m/s). Here the standing picture `tire1` turns for real, angle += v / r × dt with r = the drawn tyre's radius
+  (half the tyre quad's height, `roll_radius` in the export: Viper 45 units = 0.35 m; the physics keeps PBS `0x60`,
+  0.28 m). v = road speed `+0x68` for free wheels, the engine's road speed `+0x6c` for the driven axle (higher while
+  the wheels spin), 0 while the axle locks (`0x3f56c`, `car.locked_f/r`); in the air the wheels keep turning. While
+  the turn per drawn frame goes from 20° to 40° (wagon-wheel effect from 60° for three spokes, 36° for five) the
+  picture fades into the blurred `tire4`: at 60 fps and r = 0.35 m from 27 to 53 km/h. Visual only.
+- Not drawn: the police lights (palette 250 ... 253; the export keeps them as `<shape>_cop.png` masks), the engine
+  smoke point. The game's far limit (no car beyond 180 m depth) is left to Godot's culling.
 - The F512TR's tail strip has a texture slot `red` without a picture; drawn flat in its tail light colour
   (assumed).
 

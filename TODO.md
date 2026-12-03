@@ -33,9 +33,10 @@ static reading, not checked by emulation or in the game.
 - [ ] Rally mode yaw controller `0x41365` **missing** (cheat only).
 - [ ] Automatic gearbox start: the game starts in N and the shift-up key selects D (`0x48714`); the sandbox
   starts in 1st (about 0.1 s difference).
-- [ ] Sign hit box: the game uses the 3D model's bounding box (`+0x64a/+0x64e`, now in the `cfm.py` export:
-  `models.high.bbox`, Viper 4.52 × 1.92 m), the sandbox PBS length/width (4.45 × 1.92).
-  The gate `0x1c918` (`+0x80` outside lanes x lane width) assumes `+0x80` = offset from the road centre.
+- [x] Sign hit box: the model's box as in the game (`+0x64e` width x, `+0x64a` length z, full extents, compared
+  with their halves in `0x1ee80`), from the `cfm.py` export (Viper 4.52 × 1.92 m); PBS length/width without one.
+  AL1 drive unchanged (props hit 3, prop_hit.gd 57 of 60 either way).
+- [ ] Sign gate `0x1c918` (`+0x80` outside lanes x lane width) assumes `+0x80` = offset from the road centre.
 - [ ] Track node modes: tunnels and other special node types **missing**; open roads end at the last node.
 - [ ] Car to car collisions, traffic, opponents, police: **missing**; formula documented (`0x1c6a4`,
   `0x1e314`, impulse `0x2afb8` not read).
@@ -66,8 +67,8 @@ static reading, not checked by emulation or in the game.
   shake, gravel/landing shake `0x316af`) are ported; the gravel shake is rolled per rendered frame (the game:
   per drawn frame, i.e. at its frame rate) and moves the mirror too (game mirror matrix not traced); camera
   angles are not quantised to 1/16384 circle (`0x140fb`). Not compared with the game.
-- [ ] Car body: the lean `+0x369` / ¾ `+0x365` of the car drawing (`0x66dd9`) is computed (`car.lean_*`) but not
-  drawn on the body yet.
+- [x] Car body: the lean `+0x369` / ¾ `+0x365` of the car drawing (`0x66dd9`) is applied to the whole model.
+  **Unconfirmed** against the game (signs by the sandbox convention); per tick, not interpolated.
 - [ ] Rear-view mirror: own view record (view object `0xe8e28`), camera position and left-right flip **approx**;
   shares the horizon scale with the main view.
 - [ ] Chase views: horizon at about 48 % of the 4:3 frame vs about 44 % in the game (the game draws a
@@ -79,12 +80,12 @@ static reading, not checked by emulation or in the game.
   gear lever animation **unconfirmed**; in-cockpit key toggles and texts (`0x2f644`, `0x30d8c`) **missing**.
 - [x] Car model: the game's high-poly model from the CFM (`nfsse/cfm.py`, `car_mesh.gd`), every car with an export,
   box fallback without one. Placement by the car origin on the road (tyres 2.3 cm below), scale 1/128 m from the
-  EXE's box loader `0x65160`; brake lights by palette index 254 as in the game (`0x66921`).
-  Left open: body lean `+0x369`/`+0x365` not applied to the model; the game's front wheel morph (turned-left
-  deltas × −steer/32, only the camera side, `0x6634c`) replaced by a real turn; low-poly model and police lights
-  not drawn; F512TR slot `red` drawn flat (**assumed**); the `!xxx` palette (VGA 48 ... 71 for the player car,
-  `0x64f78`) **not traced**; the traffic Warrior's front wheels look odd when turned (no inner disc); compare the
-  look with the game.
+  EXE's box loader `0x65160`; brake lights by palette index 254 as in the game (`0x66921`); front wheels turned as
+  the game's morph (camera side only, `0x6634c`), tyres drawn over the body like the game's render group
+  `outside` (depth pull, which fixed the black block beside steered wheels); low-poly model beyond 50 m depth
+  (`0x66d08`). Left open: police lights not drawn (masks exported); F512TR slot `red` drawn flat
+  (**assumed**); the `!xxx` palette (VGA 48 ... 71 for the player car, `0x64f78`) **not traced**; compare the look
+  with the game (steered wheels in a 3/4 view, the Warrior).
 - [ ] Low-resolution (320x200) view records not considered.
 
 ## Modernisation (beyond the original)
@@ -93,11 +94,10 @@ static reading, not checked by emulation or in the game.
   contact. Driven by the ported state (surface, slide amounts `+0x405/+0x409`, wall hits), so they match the
   physics.
 
-- [x] Rotating wheels: the standing tyre picture turns by v / r (PBS `0x60`), driven axle at the engine's road
-  speed `+0x6c`, stopped while the axle locks; fades into the game's blur picture `tire4` from 20° to 40° per
-  drawn frame (README "Car model"). Open: r from the PBS is smaller than the drawn tyre (Viper 0.28 vs 0.35 m,
-  it turns a quarter too fast for its size); maybe a radial-blur shader instead of the fade; wheels in the air
-  keep their speed (no spin-down).
+- [x] Rotating wheels: the standing tyre picture turns by v / r with r = the drawn tyre's radius (Viper 0.35 m;
+  the physics keeps PBS `0x60`, 0.28 m), driven axle at the engine's road speed `+0x6c`, stopped while the axle
+  locks; fades into the game's blur picture `tire4` from 20° to 40° per drawn frame (README "Car model"). Open:
+  maybe a radial-blur shader instead of the fade; wheels in the air keep their speed (no spin-down).
 
 ## Verification debt
 

@@ -56,6 +56,7 @@ const AIR_ROLL := 0x28f / 65536.0   # roll drift per airborne tick, metres at th
 var p := {}
 var pbs := {}                       # the JSON the car came from
 var car_name := "car"
+var model_box := Vector3.ZERO       # the 3D model's box in m (x width, y height, z length; +0x64e/+0x652/+0x64a), 0 = none
 var mode_m := false                 # global flag [0x4dd2c]: the rally mode cheat; 0 in a normal race
 var auto_shift := true              # automatic gearbox (player option): shifts by 0x188a0, efficiency x 248/256
 var auto_reverse := true            # sandbox: brake at standstill selects reverse, throttle first gear
@@ -165,6 +166,7 @@ var wall_crash_side := 0
 func load_pbs(car: Dictionary) -> void:
 	pbs = car
 	car_name = car.get("_name", "car")
+	model_box = CarMesh.box_size(car_name)
 	p = {}
 	for k in ["mass", "mass_front", "mass_rear", "front_drive", "brake_front", "weight_transfer",
 			"brake_max_low", "brake_max_high", "drag", "top_speed", "efficiency", "wheelbase",
@@ -1076,13 +1078,16 @@ func render_basis(h: float) -> Basis:
 
 ## Roadside objects (0x1ebf4): the props of the car's node that still stand; the first whose point lies in
 ## the car's rectangle (0x1ee80: |across| <= width / 2, |along| <= length / 2, height ignored) is knocked
-## over. Only runs while the car is outside the lanes (0x1c918, see _outside_lanes). The game's rectangle is
-## the 3D model's bounding box (+0x64a / +0x64e); the sandbox takes the PBS length and width.
+## over. Only runs while the car is outside the lanes (0x1c918, see _outside_lanes). The rectangle is the 3D
+## model's box as in the game (0x65160: full extents (max - min) of the shape vertices, min / max starting at 0;
+## 0x1ee80 compares with half of them about the car's origin): width +0x64e (x), length +0x64a (z). Without a
+## model export the PBS length and width stand in.
 func _props() -> void:
 	if not _outside_lanes(): return
 	var n := track.node(segment)
 	if not track.props_at.has(n): return
 	var length: float = pbs.get("length", 4.4); var width: float = pbs.get("width", 1.9)
+	if model_box != Vector3.ZERO: length = model_box.z; width = model_box.x
 	var fwd := Vector2(sin(heading), cos(heading)); var rgt := Vector2(-cos(heading), sin(heading))
 	var l: PackedInt32Array = track.props_at[n]
 	for i in l:
