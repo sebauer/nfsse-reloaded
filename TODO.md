@@ -1,0 +1,65 @@
+# Sandbox: open points
+
+One list for everything known to be missing, approximated or unconfirmed in the physics sandbox. Details and
+addresses are in docs/EXE.md; this file only tracks what is left. Tick or remove an item when it is done.
+
+Status words: **missing** = not ported; **approx** = ported with assumed values; **unconfirmed** = ported from a
+static reading, not checked by emulation or in the game.
+
+## To check (Sebastian)
+
+- [ ] Gravel at the road edge (shoulder): check in detail against the original (handling, sound, look).
+  Today: beyond the verge the shoulder surface applies with grip x 0.8, drag x 15, rolling 0.35, the default
+  values of the surface table (`0x3f364`); whether AL1 uses the default set is **unconfirmed**. Gravel squeal
+  slots 38/40 are **unconfirmed**.
+- [ ] Quarter mile with the automatic gearbox in the game as a cross-check (sandbox: 13.4 s @ 114 mph).
+
+## Physics
+
+- [ ] Crash mode: detected (`0x3fed4`, HUD "CRASH"), but the rigid-body crash/roll-over (`0x1cb14`, mode 4
+  `0x1cfe0`, angular momentum `0x78204`) is **missing**; the car drives on.
+- [ ] Slip angle quantisation: very small steering angles (< 1 unit) turn 15-30 % more than in the game.
+- [ ] ABS and traction control (PBS `0x334/0x338` + player option) **missing**. NSX, ZR1, Supra have both;
+  F512TR, RX-7, 911 have ABS. ABS also clears the slide amount (`0x3fb2c`).
+- [ ] Burnout / forced throttle block `0x3ed8e..0x3eea8` **missing**.
+- [ ] Drag / 8 while roll > 10 (`0x3f30d`) **missing**.
+- [ ] Rally mode yaw controller `0x41365` **missing** (cheat only).
+- [ ] Automatic gearbox start: the game starts in N and the shift-up key selects D (`0x48714`); the sandbox
+  starts in 1st (about 0.1 s difference).
+- [ ] Sign hit box: the game uses the 3D model's bounding box (`+0x64a/+0x64e`), the sandbox PBS length/width.
+  The gate `0x1c918` (`+0x80` outside lanes x lane width) assumes `+0x80` = offset from the road centre.
+- [ ] Track node modes: tunnels and other special node types **missing**; open roads end at the last node.
+- [ ] Car to car collisions, traffic, opponents, police: **missing**; formula documented (`0x1c6a4`,
+  `0x1e314`, impulse `0x2afb8` not read).
+- [ ] Low-gravity bit (never set; maybe a removed cheat).
+- [ ] Unit of the statistics clock `[0x65c94]` unknown.
+
+## Sound
+
+- [ ] Landing thump (slot 37) **missing**.
+- [ ] Outside view: pan is always centre; the game takes it from the camera angle.
+- [ ] Sign hit and wall crash volume/pan **approx** (`0x7fb58`).
+- [ ] Opponent and traffic voices **missing**.
+- [ ] Mixer: linear amplitude vs volume, pan 0 = left: **approx**.
+
+## Views and graphics
+
+- [ ] Cockpit: small pitch/roll offsets and shake of camera modes 0/1 (`0x316af`, camera `+0x5c/+0x64`)
+  **missing**; transition mode 10 (back into the seat) **missing**.
+- [ ] Rear-view mirror: own view record (view object `0xe8e28`), camera position and left-right flip **approx**;
+  shares the horizon scale with the main view.
+- [ ] Chase views: horizon at about 48 % of the 4:3 frame vs about 44 % in the game (the game draws a
+  640x384 window below the 32-row bar).
+- [ ] Chase camera: the "at most 6 m above ground" clamp (`0x13e9a`) **missing**; whether `0x136b0` runs per
+  tick or per frame is **unconfirmed**. Road cameras (modes 4+) **missing**.
+- [ ] Horizon on circuits (TR1-TR7): the game draws a 3D ring (`0x4ace8`), the sandbox the open-road panorama.
+- [ ] Cockpit: radar lights stay dark (no police); speedometer always mph; needles not snapped to pixels;
+  gear lever animation **unconfirmed**; in-cockpit key toggles and texts (`0x2f644`, `0x30d8c`) **missing**.
+- [ ] Car model: still a box placeholder.
+- [ ] Low-resolution (320x200) view records not considered.
+
+## Verification debt
+
+Ported from a static reading only, not compared by emulation: wall crash branch, signs, chase camera,
+projection centre, cockpit animations, sound triggers for walls/gravel/horn. Nothing except acceleration and
+the cockpit vanishing point has been compared with the running game.
