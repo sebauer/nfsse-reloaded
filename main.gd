@@ -38,6 +38,11 @@ var env: Environment
 var sky_flat: Sky            # procedural sky of the test ground
 var sky_horizon: Sky         # the game's horizon as a panorama (HORIZON_SHADER), built on first use
 var snd: CarSound            # the car's sounds from the game's sound banks (silent without the export)
+var cockpit: Cockpit         # the dashboard overlay of the cockpit view (camera mode 0)
+var mirror_vp: SubViewport   # rear-view mirror of the cockpit view
+var mirror_cam: Camera3D
+var ui_panel: PanelContainer # the settings panel on the right (F1 hides it, e.g. to see the cockpit's mirror)
+var sound_view := 0          # 0 = sound follows the view (cockpit sound in modes 0 and 1), 1 = always cockpit, 2 = always outside
 
 ## How the game maps its horizon picture (docs/EXE.md "Horizon"; read from the code, not compared in game).
 ## Horizontally the picture is a cylinder panorama: image x = heading × 1280 px / full turn (EXE 0x4a8f0,
@@ -66,21 +71,40 @@ const SUN_ENERGY := 0.8
 const AMBIENT_COLOR := Color(1, 1, 1)
 const AMBIENT_ENERGY := 0.4
 
-## Camera: the game's chase views (docs/EXE.md "Camera"; static reading of the EXE, not compared in game).
-## Mode table at data 0xe80f0, 0x58 bytes per mode: +0 view object (fov), +4 offset x/y/z in metres in
-## the car's frame (x left, y up, z forward), +0x18 behaviour type, +0x2c easing shift. In a race the
-## views cycle 0 (cockpit), 1, 2, 3 (table +0x24). Modes 2 and 3 are type 3: the offset is turned by the
-## car's pitch and roll and by a heading that follows the car's heading by 1/8 per update (shift 3,
-## 0x13cd1); the camera looks along that heading, pitched 1.25 × the car's pitch (0x1409c), rolled with the
-## car. No look-at point, so on a level road the horizon is in the middle of the screen.
+## Camera: the game's views (docs/EXE.md "Camera" and "Cockpit view"; static reading of the EXE, not compared
+## in game). Mode table at data 0xe80f0, 0x58 bytes per mode: +0 view object (fov), +4 offset x/y/z in
+## metres in the car's frame (y up, z forward; the game's x is to the right: the cockpit's -0.4 m is the
+## driver's seat on the left, the wheel is centred in the dashboard art), +0x18 behaviour type, +0x2c easing
+## shift. In a race the view key cycles 0, 1, 2, 3 (table +0x24), then 10 (a move back into the seat) and 0;
+## the sandbox's key C cycles 0, 1, 2, 3 without the transition.
+## Modes 0 and 1 are type 0: the offset is turned by the car's pitch, heading and roll, and the camera looks
+## with the car's angles (0x13780 ... 0x1387c, 0x140ef). The game adds two small pitch/roll offsets (camera
+## +0x5c/+0x64: car +0x365/+0x369 and a shake on rough ground, 0x316af) that the sandbox leaves out.
+## Only mode 0 draws the dashboard (0x5c00d) and the mirror (table +0x38 -> camera +0x68, 0x5be1c).
+## Modes 2 and 3 are type 3: the offset is turned by the car's pitch and roll and by a heading that follows
+## the car's heading by 1/8 per update (shift 3, 0x13cd1); the camera looks along that heading, pitched
+## 1.25 × the car's pitch (0x1409c), rolled with the car. No look-at point, so on a level road the horizon
+## is in the middle of the screen.
+## Entries: name, offset in the sandbox frame (x left, y up, z forward), fov across the 640 px width.
 const GAME_CAMS := [
-	["Spiel: Verfolger nah (Modus 2)", Vector3(0, 1.7, -4.0)],
-	["Spiel: Verfolger fern (Modus 3)", Vector3(0, 2.8, -6.2)],
+	["Spiel: Cockpit (Modus 0)", Vector3(0.4, 0.9, 0.0), 85.0],
+	["Spiel: Innen Mitte (Modus 1)", Vector3(0.0, 0.9, 0.0), 96.0],
+	["Spiel: Verfolger nah (Modus 2)", Vector3(0, 1.7, -4.0), 96.0],
+	["Spiel: Verfolger fern (Modus 3)", Vector3(0, 2.8, -6.2), 96.0],
 ]
-## View object 1 (data 0xe8e08) of the chase views: 96 degrees across the 640 px width of 640x480 with
+const CAM_COCKPIT := 0
+const CAM_IN_CAR := 1
+## Without a dashboard export the cockpit view falls back to this mode.
+const CAM_COCKPIT_FALLBACK := 3
+## View objects (data 0xe8de8 fov 85, 0xe8e08 fov 96): the angle across the 640 px width of 640x480 with
 ## square pixels (the projection 0x83b5c scales x and y by the same 320 / tan(fov / 2)). The sandbox keeps
-## the game's vertical angle (Hor+): 2 × atan(tan(48°) × 480 / 640) = 79.6° at any aspect ratio.
+## the game's vertical angle (Hor+): 2 × atan(tan(48°) × 480 / 640) = 79.6° at any aspect ratio. In the
+## cockpit view the angle is fitted to the 4:3 dashboard instead (the same unless the window is taller than 4:3).
 const GAME_CAM_FOV_DEG := 96.0
+## Rear-view mirror: view object 0xe8e28, fov 70 (taken across the mirror rectangle's width), looking back
+## from the cockpit camera. NOT CONFIRMED: the position of the mirror camera (camera +0xb8 matrix, not traced;
+## the sandbox uses the driver's eye) and that the picture is reversed left to right like a real mirror.
+const MIRROR_FOV_DEG := 70.0
 const GAME_CAM_EASE := 1.0 / 8.0        # heading easing per update (table +0x2c = 3)
 ## NOT CONFIRMED: the camera routine 0x136b0 is called from the frame routine 0x5bc40 (under the flags
 ## [0x65c8c] / [0x63e1c]); whether that is once per 30 Hz physics tick or per drawn frame is not traced.
@@ -93,6 +117,11 @@ const SANDBOX_CAM_FOV := 65.0
 ## Sky shader: heading -> u (repeating, optionally every second width mirrored), tan(elevation) -> row.
 ## Above the picture the colour of its first pixel, below it the colour of its last pixel, as in the game
 ## (EXE 0x4a94a, 0x4a9a2). A sky has no position, so there is no parallax.
+## Not in the game: the game draws the rows flat, so the picture's top edge is a straight line. Mapped onto
+## constant elevations it becomes a curve, which shows as a hard arc near the top of a wide view where the
+## first row differs from the fill colour. The sandbox fades the rows of the top HORIZON_TOP_FADE_DEG degrees
+## of the picture into the fill colour; the mapping itself is unchanged.
+const HORIZON_TOP_FADE_DEG := 4.0
 const HORIZON_SHADER := """
 shader_type sky;
 uniform sampler2D horizon : source_color, filter_linear, repeat_enable;
@@ -103,6 +132,7 @@ uniform bool mirror = false;
 uniform float rows_per_tan = 174.6;
 uniform float horizon_row = 105.0;
 uniform float height = 130.0;
+uniform float top_fade_rows = 0.0;
 
 void sky() {
 	// sandbox frame = TRI (-x, y, z): game heading 0 looks along +z and grows towards TRI +x = sandbox -x
@@ -118,7 +148,9 @@ void sky() {
 		COLOR = bottom_color;
 	} else {
 		vec4 c = texture(horizon, vec2(u, row / height));
-		COLOR = mix(top_color, c.rgb, c.a);   // index 255 of the few keyed pictures shows the fill colour
+		vec3 col = mix(top_color, c.rgb, c.a);   // index 255 of the few keyed pictures shows the fill colour
+		// sandbox only: the top rows fade into the fill colour (HORIZON_TOP_FADE_DEG in main.gd)
+		COLOR = row < top_fade_rows ? mix(top_color, col, smoothstep(0.5, top_fade_rows, row)) : col;
 	}
 }
 """
@@ -156,7 +188,11 @@ func _ready() -> void:
 	for a in OS.get_cmdline_user_args():
 		if a.begins_with("--shot="): shot_frames = 0
 		if a.begins_with("--seg="): shot_seg = int(a.substr(6))
-		if a.begins_with("--cam="): cam_mode = clampi(int(a.substr(6)), 0, GAME_CAMS.size())   # 0, 1 game, 2 old
+		if a == "--nopanel": ui_panel.visible = false
+		if a.begins_with("--car="):        # start with this car, e.g. -- --car=CZR1
+			var ci := car_files.find(a.substr(6).to_upper() + ".json")
+			if ci >= 0: car_select.select(ci); _on_car_selected(ci)
+		if a.begins_with("--cam="): cam_mode = clampi(int(a.substr(6)), 0, GAME_CAMS.size())   # game mode 0..3, 4 = old
 		if a.begins_with("--track="):      # start on a track, e.g. -- --track=AL1
 			var i := track_names.find(a.substr(8))
 			if i >= 0: track_select.select(i + 1); _on_track_selected(i + 1)
@@ -177,7 +213,7 @@ func _start_at(seg: int) -> void:
 func _setup_input() -> void:
 	var map := {
 		"throttle": [KEY_UP, KEY_W], "brake": [KEY_DOWN, KEY_S],
-		"left": [KEY_LEFT, KEY_A], "right": [KEY_RIGHT, KEY_D], "reset": [KEY_R], "horn": [KEY_H],
+		"left": [KEY_LEFT, KEY_A], "right": [KEY_RIGHT, KEY_D], "reset": [KEY_R], "horn": [KEY_H], "view": [KEY_C], "panel": [KEY_F1],
 	}
 	for action in map:
 		if not InputMap.has_action(action): InputMap.add_action(action)
@@ -401,14 +437,20 @@ func _set_horizon(base: String) -> bool:
 	var m := sky_horizon.sky_material as ShaderMaterial
 	var top := img.get_pixel(0, 0); var bottom := img.get_pixel(img.get_width() - 1, img.get_height() - 1)
 	m.set_shader_parameter("horizon", ImageTexture.create_from_image(img))
-	m.set_shader_parameter("top_color", Vector3(top.r, top.g, top.b))
-	m.set_shader_parameter("bottom_color", Vector3(bottom.r, bottom.g, bottom.b))
+	# as Color, not Vector3: only a Color gets the sRGB -> linear conversion of a source_color uniform. As a
+	# Vector3 the fill came out lighter than the picture's own first rows, a visible arc above the picture.
+	m.set_shader_parameter("top_color", Color(top.r, top.g, top.b))
+	m.set_shader_parameter("bottom_color", Color(bottom.r, bottom.g, bottom.b))
 	m.set_shader_parameter("widths_per_turn", 360.0 / span)
 	m.set_shader_parameter("mirror", mirror)
 	m.set_shader_parameter("rows_per_tan",
 			HORIZON_GAME_WIDTH / 2.0 / tan(deg_to_rad(HORIZON_GAME_FOV_DEG / 2.0)) / HORIZON_ROW_SCALE)
 	m.set_shader_parameter("horizon_row", row)
 	m.set_shader_parameter("height", h)
+	# rows of the fade: from the picture's top edge (elevation atan(row / rows_per_tan)) down by the fade angle
+	var rpt := HORIZON_GAME_WIDTH / 2.0 / tan(deg_to_rad(HORIZON_GAME_FOV_DEG / 2.0)) / HORIZON_ROW_SCALE
+	var top_el := atan(row / rpt)
+	m.set_shader_parameter("top_fade_rows", clampf(row - tan(top_el - deg_to_rad(HORIZON_TOP_FADE_DEG)) * rpt, 0.0, h))
 	env.sky = sky_horizon
 	return true
 
@@ -487,14 +529,26 @@ func _road_lines(r: TrackRoad) -> MeshInstance3D:
 	mi.material_override = m
 	return mi
 
+## The cockpit overlay (own canvas layer below the UI) and the mirror's viewport with its rear camera.
+func _build_cockpit() -> void:
+	var cl := CanvasLayer.new(); cl.layer = 0; add_child(cl)
+	cockpit = Cockpit.new(); cockpit.visible = false; cl.add_child(cockpit)
+	mirror_vp = SubViewport.new(); mirror_vp.size = Vector2i(8, 8)
+	mirror_vp.render_target_update_mode = SubViewport.UPDATE_DISABLED
+	add_child(mirror_vp)
+	mirror_cam = Camera3D.new(); mirror_cam.keep_aspect = Camera3D.KEEP_WIDTH
+	mirror_cam.fov = MIRROR_FOV_DEG; mirror_cam.far = 3000; mirror_vp.add_child(mirror_cam)
+	cockpit.mirror_texture = mirror_vp.get_texture()
+
 func _build_ui() -> void:
+	_build_cockpit()
 	var layer := CanvasLayer.new(); add_child(layer)
 	hud = Label.new(); hud.position = Vector2(16, 12)
 	hud.add_theme_font_size_override("font_size", 18)
 	hud.add_theme_color_override("font_shadow_color", Color.BLACK)
 	layer.add_child(hud)
 
-	var panel := PanelContainer.new()
+	var panel := PanelContainer.new(); ui_panel = panel
 	panel.anchor_left = 1.0; panel.anchor_right = 1.0; panel.anchor_bottom = 1.0
 	panel.offset_left = -380; panel.offset_top = 8; panel.offset_right = -8; panel.offset_bottom = -8
 	layer.add_child(panel)
@@ -545,9 +599,12 @@ func _build_ui() -> void:
 		snd.fx_volume = int(v)
 		vol_label.text = "Lautstärke Sound-Effekte: %d / 127%s" % [int(v), "  (aus)" if int(v) == 0 else ""])
 	box.add_child(vol); vol.value = 100
-	var incar := CheckBox.new(); incar.text = "Ton wie in der Cockpit-Ansicht (mit Schaltgeräusch)"
-	incar.focus_mode = Control.FOCUS_NONE; incar.button_pressed = snd.in_car
-	incar.toggled.connect(func(on: bool): snd.in_car = on)
+	var incar := OptionButton.new(); incar.focus_mode = Control.FOCUS_NONE
+	for t in ["Ton nach Ansicht (Cockpit/innen = Cockpit-Ton)", "Ton immer wie im Cockpit (mit Schaltgeräusch)",
+			"Ton immer wie außen"]:
+		incar.add_item(t)
+	incar.select(sound_view)
+	incar.item_selected.connect(func(i: int) -> void: sound_view = i)
 	box.add_child(incar)
 
 	for prm in PARAMS:
@@ -593,6 +650,8 @@ func _on_car_selected(i: int) -> void:
 	status.text = "%s geladen" % car.car_name
 	var no_sound := snd.load_car(car.car_name)       # reloads the sound banks for this car
 	if no_sound != "": status.text += "\n" + no_sound
+	var no_dash := cockpit.load_car(car, car.car_name)   # and the dashboard of the cockpit view
+	if no_dash != "": status.text += "\n" + no_dash
 
 func _reload_car() -> void:
 	if car_select.selected >= 0: _on_car_selected(car_select.selected)
@@ -642,7 +701,7 @@ func _input_axis() -> Array:
 	return [thr, brk, st]
 
 var cam_heading := 0.0       # camera heading (camera struct +0x78), follows the car's heading
-var cam_mode := 1            # index into GAME_CAMS; GAME_CAMS.size() = the old sandbox camera
+var cam_mode := 3            # game camera mode = index into GAME_CAMS; GAME_CAMS.size() = the old sandbox camera
 var cam_seg := 0             # the camera's own track segment (camera struct +0x38)
 var cam_select: OptionButton
 var steer_pad := false       # steering with the gamepad's left stick (the game's joystick path)
@@ -689,7 +748,7 @@ func _process(dt: float) -> void:
 	_update_camera(dt, rh)
 	var d := car.dbg
 	var gname := "R" if car.gear == -2 else ("N" if car.gear == -1 else str(car.gear + 1))
-	hud.text = "%s   %3d km/h   Gang %s   %5d U/min%s\nSchräglauf v %5.1f°  h %5.1f°   Grip-Ausnutzung v %3d%%  h %3d%%\nGrip-Grenze v %4.1f  h %4.1f m/s²   Längs %5.1f  Quer %5.1f m/s²   Gier %5.1f°/s\nLenkung %s %5.1f  wirksam %5.1f (1/256 Kreis)%s%s\n%s\nPfeile/WASD · R = Reset · H = Hupe · Gamepad" % [
+	hud.text = "%s   %3d km/h   Gang %s   %5d U/min%s\nSchräglauf v %5.1f°  h %5.1f°   Grip-Ausnutzung v %3d%%  h %3d%%\nGrip-Grenze v %4.1f  h %4.1f m/s²   Längs %5.1f  Quer %5.1f m/s²   Gier %5.1f°/s\nLenkung %s %5.1f  wirksam %5.1f (1/256 Kreis)%s%s\n%s\nPfeile/WASD · R = Reset · H = Hupe · C = Ansicht · F1 = Panel · Gamepad" % [
 		car.car_name, int(car.v_long * 3.6), gname, int(car.rpm), "  [Rallye]" if car.mode_m else "",
 		d.get("slip_f", 0.0), d.get("slip_r", 0.0), int(d.get("sat_f", 0.0) * 100), int(d.get("sat_r", 0.0) * 100),
 		d.get("lim_f", 0.0), d.get("lim_r", 0.0), d.get("ax", 0.0), d.get("ay", 0.0), rad_to_deg(car.yaw_rate),
@@ -703,10 +762,23 @@ func _process(dt: float) -> void:
 					get_viewport().get_texture().get_image().save_png(a.substr(7))
 			get_tree().quit()
 
-## Chase camera. Game modes 2 and 3 as read from the EXE (0x136b0, type 3; see the consts at the top and
-## docs/EXE.md "Camera"), or the old sandbox camera.
+## Camera of the selected view: the game's modes 0 ... 3 as read from the EXE (0x136b0; see the consts at the
+## top and docs/EXE.md "Camera" / "Cockpit view"), or the old sandbox camera. Also what goes with the view:
+## the car body (hidden in the views from the driver's seat), the dashboard, the mirror and the sound.
 func _update_camera(dt: float, rh: float) -> void:
-	if cam_mode >= GAME_CAMS.size():
+	if Input.is_action_just_pressed("panel"): ui_panel.visible = not ui_panel.visible
+	if Input.is_action_just_pressed("view"):
+		# the game's view key (mode table +0x24): 0, 1, 2, 3, (10 = the move back into the seat), 0
+		cam_mode = 0 if cam_mode >= CAM_COCKPIT_FALLBACK else cam_mode + 1
+		cam_select.select(cam_mode)
+	var mode := cam_mode
+	if mode == CAM_COCKPIT and not cockpit.loaded(): mode = CAM_COCKPIT_FALLBACK   # no dashboard export
+	var inside := mode == CAM_COCKPIT or mode == CAM_IN_CAR
+	body.visible = not inside
+	cockpit.visible = mode == CAM_COCKPIT
+	mirror_vp.render_target_update_mode = SubViewport.UPDATE_ALWAYS if cockpit.visible else SubViewport.UPDATE_DISABLED
+	snd.in_car = inside if sound_view == 0 else sound_view == 1
+	if mode >= GAME_CAMS.size():
 		# old sandbox camera: follows only the smoothed heading, fixed distance and height
 		cam.fov = SANDBOX_CAM_FOV
 		cam_heading = lerp_angle(cam_heading, rh, 1.0 - exp(-6.0 * dt))
@@ -715,14 +787,29 @@ func _update_camera(dt: float, rh: float) -> void:
 		cam.look_at(body.position + fwd * 4.0 + Vector3(0, 1.0, 0))
 		return
 	# Godot's fov is vertical (keep height): the game's 4:3 vertical angle, wider screens see more at the sides
-	cam.fov = rad_to_deg(2.0 * atan(tan(deg_to_rad(GAME_CAM_FOV_DEG) / 2.0) * 480.0 / 640.0))
+	var hfov: float = GAME_CAMS[mode][2]
+	var vfov := 2.0 * atan(tan(deg_to_rad(hfov) / 2.0) * 480.0 / 640.0)
+	if mode == CAM_COCKPIT:
+		# fitted to the 4:3 dashboard (letterboxed in a window taller than 4:3)
+		var vs := get_viewport().get_visible_rect().size
+		vfov = 2.0 * atan(tan(vfov / 2.0) * vs.y / maxf(cockpit.art_rect().size.y, 1.0))
+	cam.fov = rad_to_deg(vfov)
+	if inside:
+		# type 0: fixed in the car with its heading, pitch and roll, no easing (0x13780 ... 0x1387c, 0x140ef)
+		cam_heading = rh; cam_seg = car.segment
+		var cb := Basis(Vector3.UP, rh) * Basis(Vector3.RIGHT, -car.pitch) * Basis(Vector3(0, 0, 1), car.roll)
+		var o: Vector3 = GAME_CAMS[mode][1]
+		cam.position = body.position + cb * o
+		cam.basis = cb * Basis(Vector3.UP, PI)
+		if cockpit.visible: _update_mirror()
+		return
 	# heading += (car heading - heading) >> 3 per update (0x13cd1)
 	cam_heading = lerp_angle(cam_heading, rh, 1.0 - pow(1.0 - GAME_CAM_EASE, dt * GAME_CAM_RATE))
 	# offset in the car frame (sandbox: x left, y up, z forward), turned by the car's pitch and roll and the
 	# camera heading (0x13544); the camera looks along the same frame, pitch × 1.25 (0x1409c)
 	var yaw := Basis(Vector3.UP, cam_heading)
 	var tilt := Basis(Vector3(0, 0, 1), car.roll)
-	var off: Vector3 = GAME_CAMS[cam_mode][1]
+	var off: Vector3 = GAME_CAMS[mode][1]
 	var p := body.position + yaw * Basis(Vector3.RIGHT, -car.pitch) * tilt * off
 	if road != null:
 		# slope term (0x13dbe): + sin(k × slope) × z offset / 2, slope interpolated over the segment,
@@ -746,6 +833,14 @@ func _update_camera(dt: float, rh: float) -> void:
 			p.x += -cos(h) * (cl - lat); p.z += sin(h) * (cl - lat)
 	cam.position = p
 	cam.basis = yaw * Basis(Vector3.RIGHT, -car.pitch * GAME_CAM_PITCH_SCALE) * tilt * Basis(Vector3.UP, PI)
+
+## The mirror's viewport gets the size of the mirror rectangle in window pixels; its camera sits at the driver's
+## eye and looks back (Cockpit draws the picture reversed left to right).
+func _update_mirror() -> void:
+	var r := cockpit.mirror_rect()
+	var sz := Vector2i(maxi(roundi(r.size.x), 1), maxi(roundi(r.size.y), 1))
+	if mirror_vp.size != sz: mirror_vp.size = sz
+	mirror_cam.transform = Transform3D(cam.basis * Basis(Vector3.UP, PI), cam.position)
 
 ## HUD line for the track: segment (car +0x48), offset from the road centre, surface, grip bonus.
 func _track_hud() -> String:
