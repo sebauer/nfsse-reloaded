@@ -1,0 +1,144 @@
+## The ends of an open road: what the game does when the player's car is not racing (before the start area,
+## past the finish line), plus a Reloaded stop at the last node.
+##
+## Game (static reading, not emulated): the player input routine 0x10400 asks 0x5162c for the race status after
+## reading the keys. On an open road ([0x5bb80] = 0, 0x5169a): segment < 12 -> 1 (and the car's z is held at
+## >= 18 m: the road starts along +z at node 0, so it cannot roll back past node 3), segment > [0x5c164] -> 2
+## (finished), else 0. [0x5c164] = blocks × 4 - 181 (0x63959), i.e. TRI nodes - 181: the finish line is 45 blocks
+## before the end of the data, so the car never reaches the last node. On a circuit the status comes from the
+## lap count (not in Reloaded: no laps, so circuits never end).
+## Status != 0 -> 0x10180 takes over the car (state car +0x4fe, set back to 0 while racing):
+## - State 2, or the car stands across the road (heading within 1/32 circle of square to the node orientation):
+##   brake pedal 250, throttle 0, handbrake off, longitudinal car-frame speed +0x68 = 0, yaw rate -= 1/8; the
+##   steering +0x18 follows the lateral speed by 3 units per tick, at most about 25 (into the slide).
+## - Else (state 0 -> 1): throttle 0 and the handbrake (+0x3f5, key bit 8: rear brake 40, front 0, 0x40b2b);
+##   full lock (30 units) for 6 ticks towards the nearer barrier, then the other way, the side picked once from
+##   the offset across the road on the first tick: a handbrake turn until the car stands across the road.
+## - Both: tick counter +0x4fa + 1, car-frame speeds +0x60 / +0x68 lose 1/8 (they are the previous tick's values
+##   the drive train of the next physics tick uses; the physics recomputes them from the world velocity).
+## The brake pedal in the second branch stays as the player's keys left it.
+##
+## Reloaded: car_model.gd has no handbrake (the game's handbrake key is not ported). The turn is steered as in
+## the game without it, unless the car model offers a `handbrake` property. Past the last node of an open road
+## (only reachable without the finish logic, or if the turn does not stop the car) Reloaded holds the car at
+## the last node like the game holds it at z = 18 m at the start: the game itself has no road there (its block
+## loader waits for a key past the end of the data, EXE.md "Draw distance above 28").
+class_name RaceEnd
+extends RefCounted
+
+const START_SEGMENTS := 12          # status 1 below this segment (0x51702)
+const START_MIN_Z := 18.0           # car z held at >= 0x120000 there (0x516a2)
+const FINISH_BEFORE_END := 181      # [0x5c164] = blocks × 4 - 0xb5 (0x6396c)
+const BRAKE := 250                  # 0x10203
+const LOCK := 30.0                  # 0x1e0000
+const FLICK_TICKS := 6              # 0x103a1
+const STEER_STEP := 3.0             # +0x502 ± 3 units per tick (0x1023b, 0x10255)
+const STEER_MAX := 25.0             # 0xffe70000 / 0x190000
+const ACROSS_TOL := PI / 16.0       # 0x80000 of 2^24: within 11.25 degrees of square to the road (0x101d3)
+
+var enabled := true                 # Reloaded: false = drive on past the finish (test helper)
+var state := 0                      # car +0x4fe: 0 racing / not yet taken over, 1 handbrake turn, 2 stopping
+var ticks := 0                      # car +0x4fa
+var offset := 0.0                   # car +0x4f6: offset across the road (m, positive = right) when taken over
+var steer_g := 0.0                  # car +0x502 in the game's sense (positive = right)
+var _saved := {}                    # the car's input settings while the autopilot drives
+var end_stops := 0                  # ticks the car was held at the last node (Reloaded)
+
+## Race status of an open road for a car on segment `seg` (0x5162c): 0 racing, 1 before the start area,
+## 2 finished. Circuits: always 0.
+static func status(road: TrackRoad, seg: int) -> int:
+	if road == null or road.closed: return 0
+	if seg < START_SEGMENTS: return 1
+	if seg > finish_segment(road): return 2
+	return 0
+
+## Last segment of the race on an open road ([0x5c164]).
+static func finish_segment(road: TrackRoad) -> int:
+	return road.count - FINISH_BEFORE_END
+
+func reset(car: CarModel) -> void:
+	_release(car)
+	state = 0; ticks = 0; offset = 0.0; steer_g = 0.0; end_stops = 0
+
+## Replaces car.step(dt, throttle, brake, steer): the same fixed ticks, each one either the player's or the
+## autopilot's (decided per tick, as the game does in its input routine).
+func step(car: CarModel, dt: float, throttle: float, brake: float, steer_in: float) -> void:
+	car._acc += dt
+	while car._acc >= 1.0 / CarModel.TICK:
+		car._acc -= 1.0 / CarModel.TICK
+		tick(car, throttle, brake, steer_in)
+
+func tick(car: CarModel, throttle: float, brake: float, steer_in: float) -> void:
+	var road := car.track
+	var st := status(road, car.segment) if enabled else 0
+	if st == 1 and car.pos.y < START_MIN_Z: car.pos.y = START_MIN_Z
+	if st == 0:
+		if state != 0: _release(car)
+		state = 0
+		car._tick(throttle, brake, steer_in)
+	else:
+		_autopilot(car, brake)
+	_end_stop(car)
+
+func _take(car: CarModel) -> void:
+	if not _saved.is_empty(): return
+	_saved = {"steer_input": car.steer_input, "ramp_pedals": car.ramp_pedals, "auto_reverse": car.auto_reverse}
+	car.steer_input = false; car.auto_reverse = false
+
+func _release(car: CarModel) -> void:
+	if _saved.is_empty(): return
+	car.steer_input = _saved.steer_input; car.ramp_pedals = _saved.ramp_pedals; car.auto_reverse = _saved.auto_reverse
+	if "handbrake" in car: car.set("handbrake", false)
+	_saved.clear()
+
+## 0x10180, then the physics tick.
+func _autopilot(car: CarModel, player_brake: float) -> void:
+	_take(car)
+	var road := car.track
+	var n := road.node(car.segment)
+	var d := absf(wrapf(road.heading[n] - car.heading, -PI, PI))      # 0 ... PI
+	var thr := 0.0; var brk := player_brake
+	if state == 2 or absf(d - PI / 2.0) < ACROSS_TOL:
+		# stop across the road: brake 250, steering follows the lateral speed (game: +0x60 > 0 -> +0x502 - 3)
+		if car.v_lat > 0.0:
+			if steer_g > -STEER_MAX: steer_g -= STEER_STEP
+		elif steer_g < STEER_MAX: steer_g += STEER_STEP
+		car.steer = -steer_g
+		car.yaw -= car.yaw / 8.0
+		car.v_long = 0.0
+		if "handbrake" in car: car.set("handbrake", false)
+		car.ramp_pedals = false; brk = BRAKE / 255.0
+		state = 2
+	else:
+		if state == 0:
+			ticks = 0; steer_g = 0.0
+			offset = road.lateral(car.segment, car.pos)
+		car.ramp_pedals = _saved.ramp_pedals
+		car.pedal_pos = 0                                               # +0x3b1 = 0 after the pedal code
+		if "handbrake" in car: car.set("handbrake", true)
+		state = 1
+		var dl := absf(road.barrier_l[n] + offset)                      # room to the left barrier
+		var dr := absf(offset - road.barrier_r[n])                      # to the right one
+		var right_first := dl >= dr                                     # game +30 = right in the first ticks
+		var right := right_first if ticks < FLICK_TICKS else not right_first
+		steer_g = LOCK if right else -LOCK
+		car.steer = -steer_g
+	ticks += 1
+	car.v_lat -= car.v_lat / 8.0
+	car.v_long -= car.v_long / 8.0
+	car._tick(thr, brk, 0.0)
+
+## Reloaded: past the last node of an open road the car is held at that node's line and its speed along the
+## road removed (the game never gets there, see above).
+func _end_stop(car: CarModel) -> void:
+	var road := car.track
+	if road == null or road.closed or car.segment < road.count - 2: return
+	var last := road.count - 1
+	var h := road.heading[last - 1]           # the last node has no next node: its orientation is 0 in the TRI
+	var fwd := Vector2(sin(h), cos(h))
+	var over := (car.pos - Vector2(road.pos[last].x, road.pos[last].z)).dot(fwd)
+	if over <= 0.0: return
+	car.pos -= fwd * over
+	var v := car.vel.dot(fwd)
+	if v > 0.0: car.vel -= fwd * v
+	end_stops += 1

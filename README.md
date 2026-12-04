@@ -230,8 +230,20 @@ Simplified or missing:
   without a model export. The check only runs outside the lanes, with the car's offset from the road centre standing in for the game's
   `+0x80` (assumed). The knocked-over sign is drawn 3 cm above its foot point (against z-fighting); the second
   sprite of a two-sided bitmap is turned the same way (not checked against the game).
-- Not ported: downforce, tunnels and other node modes, traffic, car-to-car crashes (documented in
-  toolkit/docs/EXE.md), the finish line. Open roads simply end at the last node.
+- Node modes (TRI node byte +7; table and EXE sites in `track_modes.gd`): nothing in the physics, the walls or
+  the camera reads them, so every node type drives alike. The game uses them for the sound (tunnel, bridge,
+  roadside loop; ported), the track geometry (tunnel roofs, galleries: already in the converter's glb), the
+  rear-view mirror's background (grey in tunnels of type 4, 7, 9, dark green under the CL3 redwoods; ported) and
+  the walls of its crash mode (not ported).
+- Ends of the open roads (`race_end.gd`, from `0x10180` / `0x5162c`): the finish line is 181 nodes before the end
+  (45 blocks). Past it, and when rolling back below segment 12 (the car is also held at z >= 18 m there), the game
+  takes the car over: throttle off, handbrake, full lock 6 ticks one way and then the other until the car stands
+  across the road, then brake 250 with the steering following the slide until it stops. NFSSE Reloaded does the
+  same without the handbrake (not ported), so the turn is wider and may end at the barrier; the car stops about
+  160 nodes before the end. Should a car still get there, NFSSE Reloaded holds it at the last node (the game has
+  no road beyond it). The HUD shows "NOT RACING (start area)" / "FINISHED"; R resets to the start.
+- Not ported: downforce, traffic, car-to-car crashes (documented in toolkit/docs/EXE.md), laps on the circuits
+  (they never finish).
 - The start position is node 18 in the right lane (taken from the converter's notes, not from the EXE).
 
 ## Light and camera
@@ -242,6 +254,11 @@ linear tonemapper at exposure 1: no filmic or AgX desaturation, and the horizon 
 unchanged like the track. Shadows keep the ambient part (40 %). The sun's shadow uses small biases (0.02 m,
 normal bias 0.5) over 80 m with sharp near splits (4.8 / 14.4 / 36 m), so the car's shadow meets the tyres
 (Godot's defaults 0.1 / 2.0 over 100 m left a visible gap). Values at the top of `main.gd`.
+
+Tunnels (node modes 4, 7, 9, 12, 13): the roof blocks the sun and would leave only the 40 % ambient, much darker
+than the game's unlit drawing. While the camera is in a tunnel the sun fades out and the ambient goes up to 1
+(the texture's own colour, as in the game), over two nodes at each portal (`TUNNEL_AMBIENT_ENERGY`). Reloaded only;
+the game has no light in tunnels.
 
 The camera selector under the track list offers the game's four race views (key `C` cycles them) and the old
 NFSSE Reloaded camera (`-- --cam=0..4` on the command line; 3 is the default). From the EXE (toolkit/docs/EXE.md "Camera";

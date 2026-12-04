@@ -31,6 +31,7 @@ Exits 1 on a FAIL. Reference values (2026-12-03, a66db7a):
 | `accel.gd --check` | Viper, automatic: 0-60 mph 4.93 s, 0-100 mph 10.80 s, 1/4 mi 13.37 s @ 113.8 mph |
 | `full_drive.gd --check` | AL1: segment 2077/2079, 9 jumps, max air 42 ticks, no NaN, never below the road (also printed: 227.9 s, wall ticks 63) |
 | `pose.gd --check` | wheel contact vs road: rms <= 0.03 m, deepest >= -0.40 m, highest <= 0.40 m (now 0.024 / -0.300 / 0.359) |
+| `race_end.gd --check` | every exported open road: past the finish line (nodes − 181) the game's take-over stops the car before the last node; rolling back below segment 12 it is taken over and held at z >= 18 m; without the take-over the car is held at the last node (AL1 now: taken over at 1900, stopped on 1917 after 8.0 s) |
 
 When a physics change moves these on purpose, update the values in the scripts and here.
 
@@ -42,6 +43,7 @@ Run as `Godot --headless --path . -s res://verify/<script> [-- args]`.
 |---|---|
 | `accel.gd` | standing start on flat ground: 0-60 / 0-100, quarter mile, vmax. `--car= --manual --rally --raw --trace=FILE --check` |
 | `full_drive.gd` | whole AL1 with a simple driver: progress, jumps, air time, height above road, walls, NaN. `--track= --throttle= --lat= --check` |
+| `race_end.gd` | ends of the open roads (race_end.gd): finish take-over (0x10180), start area, last node. `--track= --from= --back= --check` |
 | `pose.gd` | body pitch / roll against the road under the four wheels over the AL1 drive. `--fp` / `--fr` flip a sign (error must grow) |
 | `slope.gd` | steepest down / uphill pitch on AL1 (pitch sign) |
 | `wall.gd` | wall hits at three speeds / angles: crash trigger, shake, speed after 3 s |

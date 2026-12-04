@@ -53,6 +53,9 @@ var mirror_vp: SubViewport   # rear-view mirror of the cockpit view
 var mirror_cam: Camera3D
 var ui_panel: PanelContainer # the settings panel on the right (F1 hides it, e.g. to see the cockpit's mirror)
 var sound_view := 0          # 0 = sound follows the view (cockpit sound in modes 0 and 1), 1 = always cockpit, 2 = always outside
+var race_end := RaceEnd.new()  # the game's take-over before the start area / past the finish of an open road
+var sun: DirectionalLight3D
+var mirror_env: Environment  # the mirror's own background in tunnels (TrackModes.mirror_fill), else null
 
 ## How the game maps its horizon picture (toolkit/docs/EXE.md "Horizon"; read from the code, not compared in game).
 ## Horizontally the picture is a cylinder panorama: image x = heading × 1280 px / full turn (EXE 0x4a8f0,
@@ -80,6 +83,11 @@ const SUN_ROTATION_DEG := Vector3(-50, 30, 0)
 const SUN_ENERGY := 0.8
 const AMBIENT_COLOR := Color(1, 1, 1)
 const AMBIENT_ENERGY := 0.4
+## Tunnels (node modes 4, 7, 9, 12, 13, see track_modes.gd): the roof shadows the sun and leaves only the ambient,
+## so a tunnel would be much darker than the game, which draws it unlit like everything else. While the camera is
+## in a tunnel the sun fades out and the ambient up to TUNNEL_AMBIENT_ENERGY (1 = the texture's own colour, the
+## game's look), over two nodes at each portal (TrackModes.tunnel_amount). Reloaded only.
+const TUNNEL_AMBIENT_ENERGY := 1.0
 ## Sun shadow (Godot's defaults, bias 0.1 / normal bias 2.0 over 100 m in 4 splits, let the car's shadow
 ## start well away from the tyres: peter-panning). Small biases need sharp near splits; the car at the chase
 ## views is 3 ... 12 m from the camera and lies in the first two. Bias in m along the light, normal bias in
@@ -262,6 +270,7 @@ func _start_at(seg: int) -> void:
 	car.set_speed(shot_speed)
 	car.prev_pos = car.pos; car.prev_heading = car.heading; car.prev_height = car.height
 	car.prev_pitch = car.pitch; car.prev_roll = car.roll
+	race_end.reset(car)
 	cam_heading = car.heading; cam_seg = car.segment
 
 func _setup_input() -> void:
@@ -284,7 +293,7 @@ func _build_world() -> void:
 	e.ambient_light_color = AMBIENT_COLOR; e.ambient_light_energy = AMBIENT_ENERGY
 	e.tonemap_mode = Environment.TONE_MAPPER_LINEAR; e.tonemap_exposure = 1.0
 	we.environment = e; add_child(we); env = e
-	var sun := DirectionalLight3D.new(); sun.rotation_degrees = SUN_ROTATION_DEG
+	sun = DirectionalLight3D.new(); sun.rotation_degrees = SUN_ROTATION_DEG
 	sun.light_energy = SUN_ENERGY
 	sun.shadow_enabled = true; sun.shadow_bias = SUN_SHADOW_BIAS; sun.shadow_normal_bias = SUN_SHADOW_NORMAL_BIAS
 	sun.directional_shadow_max_distance = SUN_SHADOW_MAX_DISTANCE; sun.shadow_blur = SUN_SHADOW_BLUR
@@ -443,6 +452,7 @@ func _on_track_selected(i: int) -> void:
 	var has_horizon := road != null and _set_horizon("%s/%s/%s_horizon" % [TRACK_DIR, road.track_name, road.track_name])
 	if not has_horizon:      # test ground, or a track without a horizon picture: the procedural sky
 		env.sky = sky_flat
+	race_end.reset(car)
 	car.set_track(road)
 	cam_heading = car.heading; cam_seg = car.segment; body_up = Vector3.UP
 
@@ -810,11 +820,11 @@ func _simulate(dt: float) -> void:
 	var i := _input_axis()
 	snd.horn = Input.is_action_pressed("horn")
 	snd.listener_distance = cam.position.distance_to(body.position)
-	car.step(dt, i[0], i[1], i[2])
+	race_end.step(car, dt, i[0], i[1], i[2])     # = car.step, unless the game takes the car over
 
 ## Back to the start: the origin of the test ground or the start of the track.
 func _reset() -> void:
-	car.reset(); skid_live.clear(); cam_heading = car.heading; cam_seg = car.segment; cam_shake = 0.0   # 0x2f23e
+	race_end.reset(car); car.reset(); skid_live.clear(); cam_heading = car.heading; cam_seg = car.segment; cam_shake = 0.0   # 0x2f23e
 	if car_mesh != null: car_mesh.reset_suspension()
 
 ## Orientation of the car body: heading, tilted onto the road plane (`up`).
@@ -882,6 +892,7 @@ func _process(dt: float) -> void:
 	_skid_marks()
 	if road != null and road.knocked != prop_drawn: _draw_props()
 	_update_camera(dt, rh)
+	_tunnel_light()
 	if car_mesh != null: car_mesh.update(car, dt, cam)      # after the camera: lean, low-poly, wheel side
 	else:
 		for w in body.get_children():
@@ -1026,6 +1037,24 @@ func _update_mirror() -> void:
 	var sz := Vector2i(maxi(roundi(r.size.x), 1), maxi(roundi(r.size.y), 1))
 	if mirror_vp.size != sz: mirror_vp.size = sz
 	mirror_cam.transform = Transform3D(cam.basis * Basis(Vector3.UP, PI), cam.position)
+	# 0x5adbc: in tunnels the game fills the mirror with one colour instead of drawing the horizon
+	var fill: Variant = TrackModes.mirror_fill(road, cam_seg) if road != null else null
+	if fill == null:
+		mirror_cam.environment = null
+	else:
+		if mirror_env == null: mirror_env = env.duplicate()
+		mirror_env.background_mode = Environment.BG_COLOR; mirror_env.background_color = fill
+		mirror_env.ambient_light_energy = env.ambient_light_energy
+		mirror_cam.environment = mirror_env
+
+## Light in tunnels (TUNNEL_AMBIENT_ENERGY): by the camera's place on the road.
+func _tunnel_light() -> void:
+	var t := 0.0
+	if road != null:
+		var p := Vector2(cam.position.x, cam.position.z)
+		t = TrackModes.tunnel_amount(road, road.track_segment(car.segment, p), p)
+	env.ambient_light_energy = lerpf(AMBIENT_ENERGY, TUNNEL_AMBIENT_ENERGY, t)
+	sun.light_energy = SUN_ENERGY * (1.0 - t)
 
 ## HUD line for the track: segment (car +0x48), offset from the road centre, surface, grip bonus.
 func _track_hud() -> String:
@@ -1037,4 +1066,6 @@ func _track_hud() -> String:
 		int(car.dbg.get("assist_k", 0)), car.height, tp.x, tp.y,
 		("   WALL" if car.wall_side != 0 else "") + ("   AIRBORNE %d" % car.air_ticks if not car.on_ground else "")
 		+ ("   Signs %d" % car.prop_hits if car.prop_hits > 0 else "")
-		+ ("   CRASH (game) %d" % car.wall_spins if car.wall_spins > 0 else "")]
+		+ ("   CRASH (game) %d" % car.wall_spins if car.wall_spins > 0 else "")
+		+ ("   TUNNEL" if TrackModes.is_tunnel(TrackModes.mode_at(road, car.segment)) else "")
+		+ ["", "   NOT RACING (start area)", "   FINISHED"][RaceEnd.status(road, car.segment)]]
