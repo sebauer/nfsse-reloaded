@@ -180,6 +180,10 @@ void sky() {
 	if (mirror) {
 		float t = fract(u * 0.5) * 2.0;
 		u = t < 1.0 ? t : 2.0 - t;
+		// the fold is at the picture's edges: keep the linear filter off the repeat wrap there, or it blends
+		// in the opposite edge column and draws a thin line at the fold
+		float half_texel = 0.5 / float(textureSize(horizon, 0).x);
+		u = clamp(u, half_texel, 1.0 - half_texel);
 	}
 	float row = horizon_row - EYEDIR.y / max(length(EYEDIR.xz), 1e-5) * rows_per_tan;
 	if (row <= 0.5) {
