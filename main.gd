@@ -379,6 +379,7 @@ func _build_world() -> void:
 	sun.shadow_enabled = true; sun.shadow_bias = SUN_SHADOW_BIAS; sun.shadow_normal_bias = SUN_SHADOW_NORMAL_BIAS
 	sun.shadow_blur = SUN_SHADOW_BLUR; sun.directional_shadow_blend_splits = true
 	add_child(sun); _set_soft_shadows(true, SUN_SOFT_DEFAULT_K, SUN_SOFT_ANGLE_DEG); _set_shadow_distance(SUN_SHADOW_MAX_DISTANCE)
+	_car_sun()      # the sun of the car coat's glint (car_mesh.gd COAT_SUN_GLINT)
 
 	# ground with a 10 m grid
 	flat_root = Node3D.new(); add_child(flat_root)
@@ -532,7 +533,6 @@ func _on_track_selected(i: int) -> void:
 	var has_horizon := road != null and _set_horizon("%s/%s/%s_horizon" % [TRACK_DIR, road.track_name, road.track_name])
 	if not has_horizon:      # test ground, or a track without a horizon picture: the procedural sky
 		env.sky = sky_flat
-		_car_sky()
 	race_end.reset(car)
 	car.set_track(road)
 	race_start.reset(car)
@@ -699,8 +699,6 @@ func _set_horizon(base: String) -> bool:
 	var m := sky_horizon.sky_material as ShaderMaterial
 	var top := img.get_pixel(0, 0); var bottom := img.get_pixel(img.get_width() - 1, img.get_height() - 1)
 	m.set_shader_parameter("horizon", ImageTexture.create_from_image(img))
-	var mip := img.duplicate() as Image; mip.generate_mipmaps()       # the car's clear coat samples it blurred
-	car_sky_tex = ImageTexture.create_from_image(mip)
 	# as Color, not Vector3: only a Color gets the sRGB -> linear conversion of a source_color uniform. As a
 	# Vector3 the fill came out lighter than the picture's own first rows, a visible arc above the picture.
 	m.set_shader_parameter("top_color", Color(top.r, top.g, top.b))
@@ -712,23 +710,11 @@ func _set_horizon(base: String) -> bool:
 	horizon_row_scale = row_scale
 	horizon_fov = -1.0; _set_horizon_scale(HORIZON_GAME_FOV_DEG)
 	env.sky = sky_horizon
-	_car_sky()
 	return true
 
-## The sky the car's clear coat reflects (CarMesh.sky, COAT_SKY_GAIN in car_mesh.gd): the horizon panorama with
-## the sky shader's current mapping, or the procedural sky's colours.
-var car_sky_tex: ImageTexture
-func _car_sky() -> void:
-	if env.sky == sky_horizon and sky_horizon != null:
-		var m := sky_horizon.sky_material as ShaderMaterial
-		CarMesh.sky = {"tex": car_sky_tex, "top": m.get_shader_parameter("top_color"),
-				"bottom": m.get_shader_parameter("bottom_color"), "mirror": m.get_shader_parameter("mirror"),
-				"map": Vector4(m.get_shader_parameter("widths_per_turn"), m.get_shader_parameter("rows_per_tan"),
-						m.get_shader_parameter("horizon_row"), m.get_shader_parameter("height")),
-				"fade": m.get_shader_parameter("top_fade_rows")}
-	else:
-		var p := sky_flat.sky_material as ProceduralSkyMaterial
-		CarMesh.sky = {"top": p.sky_top_color, "horizon": p.sky_horizon_color, "bottom": p.ground_bottom_color}
+## The sun of the car's clear coat glint (CarMesh.sky, COAT_SUN_GLINT in car_mesh.gd).
+func _car_sun() -> void:
+	CarMesh.sky = {}
 	CarMesh.sky.sun_dir = sun.global_transform.basis.z.normalized()
 	var sc := sun.light_color * sun.light_energy; CarMesh.sky.sun_col = Vector3(sc.r, sc.g, sc.b)
 	if car_mesh != null: car_mesh.apply_sky()
@@ -749,7 +735,6 @@ func _set_horizon_scale(fov: float) -> void:
 	# rows of the fade: from the picture's top edge (elevation atan(row / rows_per_tan)) down by the fade angle
 	var top_el := atan(row / rpt)
 	m.set_shader_parameter("top_fade_rows", clampf(row - tan(top_el - deg_to_rad(HORIZON_TOP_FADE_DEG)) * rpt, 0.0, h))
-	if env.sky == sky_horizon: _car_sky()
 
 ## The track model: the imported scene if the editor has imported it, else read at run time.
 func _load_glb(path: String) -> Node3D:
