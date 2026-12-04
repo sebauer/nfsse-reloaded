@@ -161,7 +161,7 @@ const MAT_DIR := "res://materials"
 const MAT_CLASSES := ["paint", "glass", "trim", "chrome", "rubber", "light"]
 const MAT_PARAMS := {
 	#           rough  spec  metal  coat  coat_rough  preview colour
-	"paint":  [0.4, 0.1, 0.0, 1.0, 0.05, Color8(40, 110, 255)],
+	"paint":  [0.0, 0.1, 0.0, 1.0, 0.05, Color8(40, 110, 255)],
 	"glass":  [0.1, 0.5, 0.0, 0.0, 0.0, Color8(0, 230, 230)],
 	"trim":   [0.85, 0.15, 0.0, 0.0, 0.0, Color8(255, 140, 0)],
 	"chrome": [0.3, 0.5, 0.8, 0.0, 0.0, Color8(255, 255, 255)],

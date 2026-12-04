@@ -99,7 +99,7 @@ the brake below 50 km/h and shoot n frames later), `--manual` / `--auto` (gearbo
 the soft shadows, 0 ... 1°, default 0.39), `--shadowdist=<m>`
 (sun shadow range, 80 ... 500 m, default 110), `--staticprops` (animated props off), `--nocarmat` (car materials off: the game's unlit car), `--noscenery`
 (car reflects only the sky, not the scenery), `--reflect=<k>` (car reflection strength, 0 ... 2), `--coat=<k>` (the paint's clear coat,
-0 ... 1, default 1), `--roughness=<k>` (the paint's base roughness under the coat, 0 ... 1, default 0.4), `--matview` (car material classes in
+0 ... 1, default 1), `--roughness=<k>` (the paint's base roughness under the coat, 0 ... 1, default 0), `--matview` (car material classes in
 flat colours), `--print-fps` (with `--shot`: vsync off, prints the mean FPS from frame 61 to the shot).
 Screenshot runs (`--shot`) start in D, every other start in N.
 
@@ -583,7 +583,7 @@ sun shadows of the track and of the car itself, ambient, tunnel light) and gives
   position within 40° (`CREASE_DEG`). No self-shadow acne with the sun's biases (roof, rear deck, wings checked).
   Wheel wells, tyre blur, grooves and the brake lights work as before; lit brake-light texels also glow a little
   (`TAIL_GLOW`), so they stay red in a shadow.
-- Per class (`MAT_PARAMS`): paint = a semi-matt base (roughness 0.4, specular 0.1) under a sharp clear coat
+- Per class (`MAT_PARAMS`): paint = a smooth base (roughness 0, specular 0.1) under a sharp clear coat
   (strength 1, coat roughness 0.05; details below); glass = smooth, Fresnel reflection; trim and rubber = matt;
   chrome = metallic (reflection tinted by the texture); light = smooth plastic. Tyres: rubber matt, the rim's light
   grey texels a little metallic.
