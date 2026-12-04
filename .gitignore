@@ -30,3 +30,5 @@ __pycache__/
 *.pyc
 .venv/
 .DS_Store
+# analysis output from tools/ (EA-derived numbers and models)
+analysis/
