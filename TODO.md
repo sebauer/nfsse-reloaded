@@ -46,7 +46,7 @@ static reading, not checked by emulation or in the game.
   "engine blown?".)
 - [ ] Car to car collisions, traffic, opponents, police: **missing**; formula documented (`0x1c6a4`,
   `0x1e314`, impulse `0x2afb8` not read).
-- [ ] Phantom collision on Rusty Springs (TR1) and TR2 (Sebastian, 2026-12-03): shortly before the first arch ahead of the
+- [ ] Phantom collision on Rusty Springs (TR1), TR2 and TR3 (Sebastian, 2026-12-03): shortly before the first arch ahead of the
   last right-hand bend, on the inside of the bend, something rams the car. It is not the track walls (barrier
   distance). Suspects: a prop/sign hit box (`prop_hit.gd`, props hit 3 on the AL1 drive; check TR1 separately) or a roadside object
   placed too close to the road, the sign gate `0x1c918` (`+0x80` assumption, see above), or the TRI wall type /
@@ -59,6 +59,10 @@ static reading, not checked by emulation or in the game.
   e.g. the barrier/wall distance or wall type of nodes in a tight curve (inner/outer side swapping with the
   bend direction), the sign gate or prop boxes placed along the curve, or the road's lateral limit
   (`track_road.gd`) where nodes are close together. Check a closed-road-only code path as well.
+  **And on TR3** (Sebastian, 2026-12-03, screenshot at the church, chase view): the same invisible hit, at least
+  in the middle of the road, so it is not tied to bend sides or to one side of the road. Three tracks, three
+  places: look for something systematic (a road-wide check, e.g. the sign gate/prop hit boxes with a wrong
+  lateral offset on circuits, or a wall/knock test using the wrong node) and log the hit's source on all three.
 - [ ] Own traffic AI (Sebastian, 2026-12-03): road traffic gets its own AI instead of a port of the game's. The
   original behaves very oddly, but one trait is wanted and must stay: traffic cars overtake each other now and
   then, even on roads with only one lane per direction (including using the oncoming lane when it is free).
@@ -120,6 +124,13 @@ static reading, not checked by emulation or in the game.
   Special case: a performance-measurement mode (acceleration/timing display) that the game activates only in
   Time Trial on Rusty Springs (= TR1); it needs the race clock and the start logic
   (see Start countdown) and should only be reachable with "Race simulation" on and that track.
+
+- [ ] TR3 horizon sits too high (Sebastian, 2026-12-03, screenshot at the church in the chase view): the horizon
+  picture is placed above where it belongs (the mountains/tree line float in the sky and the ground band reaches
+  higher than the real road horizon). In the screenshot a faint mirrored copy of the landscape also shows near
+  the top edge. Check the horizon scale and vertical offset for TR3 (the circuits use the open-road panorama in
+  Reloaded, see "Horizon on circuits (TR1-TR7)" and the chase-view horizon 48 % vs 44 % item) and whether TR3's
+  `horz` picture has a different size or anchor than the others; compare with the game's TR3 horizon.
 
 - [ ] Fences misplaced (AL1, e.g. segment ~298, left side): in NFSSE Reloaded the fence runs right at the road
   edge and follows it in waves; in the game it stands further out on the grass and runs straight
