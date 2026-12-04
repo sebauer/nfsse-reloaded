@@ -46,6 +46,13 @@ static reading, not checked by emulation or in the game.
   "engine blown?".)
 - [ ] Car to car collisions, traffic, opponents, police: **missing**; formula documented (`0x1c6a4`,
   `0x1e314`, impulse `0x2afb8` not read).
+- [ ] Phantom collision on Rusty Springs (AL1) (Sebastian, 2026-12-03): shortly before the first arch ahead of the
+  last right-hand bend, on the inside of the bend, something rams the car. It is not the track walls (barrier
+  distance). Suspects: a prop/sign hit box (`prop_hit.gd`, props hit 3 on the AL1 drive) or a roadside object
+  placed too close to the road, the sign gate `0x1c918` (`+0x80` assumption, see above), or the TRI wall type /
+  shoulder data at those nodes. Find the segment (HUD, near the end of the lap), log what the car hits
+  (prop index, wall tick, which force), and compare with the game: is there an object there, and does the game
+  hit it too?
 - [ ] Own traffic AI (Sebastian, 2026-12-03): road traffic gets its own AI instead of a port of the game's. The
   original behaves very oddly, but one trait is wanted and must stay: traffic cars overtake each other now and
   then, even on roads with only one lane per direction (including using the oncoming lane when it is free).
