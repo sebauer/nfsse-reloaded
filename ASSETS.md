@@ -92,7 +92,11 @@ made by the editor / `Godot --headless --path . --import`, not by the script.
 |---|---|---|---|
 | `materials/<CAR>.json`: car material maps (which texel is paint, glass, trim, chrome, rubber, light) | the `cfm` export of the car, then corrected by hand | `toolkit/nfsse/car_materials.py` (`suggest` for a first proposal, `check` to validate) | `car_mesh.gd` |
 
-The maps hold class letters and UV regions only, no game pixels, so they are committed. `build_assets.py` never
+| `lights/tunnels_<T>.json`: where the game paints lamps into its tunnel textures (TRI node, TRI x, y, z per lamp; light class and colour per group) | own measurement on the converted track model (the lamp's uv located in the tunnel strips' triangles), colours estimated from the painted lamp and halo | research scripts, not in the repo (toolkit/docs/EXE.md "Lights in the tracks") | `track_lights.gd` |
+| `lights/props_<T>.json`: roadside lamp / fire sprites (prop description, slot, size, head position, colour, every placed prop: node, offset, rotation) | the same research, for the street lamps (not used yet, TODO.md) | as above | nothing yet |
+
+The maps hold class letters and UV regions only, no game pixels, so they are committed. The light files hold
+positions and colours we measured, no game data, and are committed too. `build_assets.py` never
 writes them; its `materials` step only reports which cars have a map and runs `car_materials.py check` on each when
 the toolkit has that tool. (Work in progress in a parallel branch: until it is merged the step reports the maps as
 missing.)

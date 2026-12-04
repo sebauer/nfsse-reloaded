@@ -45,7 +45,7 @@ The graph shows the frame times of the last 5 s (green up to 60 FPS, yellow up t
 and the physics ticks (30 Hz) per drawn frame.
 
 Command line (after `--`): `--track=AL1`, `--seg=300`, `--car=CZR1`, `--cam=0..3` (game view, 4 = the old
-NFSSE Reloaded camera), `--pan=<deg>` (camera pan), `--nolookback` (look back with B off), `--nopanel` (both panels hidden), `--nodebug` (debug overlay off at startup), `--physics` (physics panel open), `--shot=<png>`, `--stand`, `--speed=<km/h>`,
+NFSSE Reloaded camera), `--pan=<deg>` (camera pan), `--nolookback` (look back with B off), `--nolights` (tunnel lights off), `--lightstrength=<k>` (tunnel light energy, 0 ... 2, default 1), `--nopanel` (both panels hidden), `--nodebug` (debug overlay off at startup), `--physics` (physics panel open), `--shot=<png>`, `--stand`, `--speed=<km/h>`,
 `--hudscale=<0.4..1>` (size of the HUD's tachometer and map, default 0.65), `--steer=<-1..1>` (with `--seg` and `--shot`: steering held, 1 = left key), `--brake`, `--shotair=<n>`,
 `--shotframe=<n>` (with `--seg`: shoot at drawn frame n instead of 120), `--release=<n>` (with `--brake`: release
 the brake below 50 km/h and shoot n frames later), `--manual` / `--auto` (gearbox; manual is the default), `--race` (race simulation on),

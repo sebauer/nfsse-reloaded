@@ -40,7 +40,10 @@ float port of the original car physics, and draws them with modern lighting, sha
 - **Lighting and shadows:** a sun with soft shadows (the original draws everything unlit), tuned so that textures
   keep their own colours; shadows for roadside props and the car.
 - **Lit, glossy cars:** paint with clear coat, glass, chrome and rubber as separate materials, reflections of the
-  track's sky and scenery, a made-up tunnel look.
+  track's sky and scenery, a tunnel look.
+- **Tunnel lights:** real lights at the lamps the original paints into its tunnel textures (CY1, CY2, CY3, TR3,
+  TR4, TR6), in each tunnel's own colour; tunnels without painted lamps stay dark (switch "Tunnel lights",
+  `--nolights`).
 - **Car model details:** real 3D tyres that roll and steer, wheel arches, a visual suspension (pitch, roll, heave
   and landing rebound).
 - **Cameras and screen:** free orbit of the chase camera, any window size with the HUD spread over the width,
@@ -58,7 +61,8 @@ Details on what is original behaviour and what is added: [docs/GRAPHICS.md](docs
 The full list is [TODO.md](TODO.md). The most visible ones:
 
 - No opponents, traffic or police, no car-to-car collisions.
-- Tunnels are darker than in the game and have no lamps yet.
+- Tunnels are darker than in the game; tunnels without painted lamps (AL1, AL3, CL2, TR7, ...) are dark, the cars
+  have no headlights yet. No lights at the street lamps yet.
 - Some track glitches: misplaced fences on AL1, a rendering glitch on the AL2 / AL22 bridge, a flat sand patch on CL3,
   vertical jitter over hill crests.
 - No particle effects (dust, tyre smoke, sparks); the engine sound of the bonus car TRAFC is off.

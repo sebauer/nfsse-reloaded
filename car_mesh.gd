@@ -144,15 +144,17 @@ const LAND_PITCH := 0.3
 ## TrackModes.tunnel_amount with its portal ramps and tunnel_weights: arches have none), the lit shaders reflect
 ## a made-up tunnel (TUNNEL_GLSL): dark walls and a row of ceiling lamps TUNNEL_LOOK.height above the car, every
 ## .spacing m along the car's heading, centred above the camera's line, so lamp glints run over paint and glass as
-## the car drives. Per class with the class's own Fresnel (F0 from specular / metallic / clear coat, roughness
+## the car drives. The lamp row only where the game paints tunnel lamps (set_tunnel_lamps, from main.gd with
+## track_lights.gd: the tunnel's light colour × .lamp, spacing 2 nodes ≈ 12 m; the row's phase is still made up, not
+## aligned with the real lamps); tunnels without lamps reflect the dark walls only. Per class with the class's own Fresnel (F0 from specular / metallic / clear coat, roughness
 ## blurs the lamps; Karis' analytic environment BRDF), added as emission, × the reflection strength. Plus a soft
 ## top-down shade of the ambient (AO: down-facing faces × (1 - .shade)), so the shape reads under the flat tunnel
 ## ambient. Only the car's materials: track, props and sky unchanged; outside (tunnel = 0) the shaders are
 ## unchanged (the code runs only for tunnel > 0).
 const TUNNEL_LOOK := {
 	"wall": Color(0.13, 0.125, 0.12),   # radiance of the walls / road seen in the reflection
-	"lamp": Color(2.8, 2.55, 2.2),   # radiance of a lamp (warm white)
-	"spacing": 7.0,                     # m between lamps
+	"lamp": 2.8,                        # radiance of a lamp × the tunnel's light colour (set_tunnel_lamps)
+	"spacing": 12.0,                    # m between lamps (default; set_tunnel_lamps: 2 nodes of the track)
 	"length": 0.3,                      # lit part of each spacing
 	"width": 1.2,                       # m, half width of the lamp row (gaussian)
 	"height": 3.5,                      # m, ceiling above the car's surfaces
@@ -273,8 +275,8 @@ const TUNNEL_GLSL := """
 uniform float tunnel = 0.0;     // 1 - daylight (0 outside: nothing of this runs)
 uniform float refl_s = 1.0;     // reflection strength
 uniform vec3 tun_wall = vec3(0.13);
-uniform vec3 tun_lamp = vec3(2.4);
-uniform vec4 tun_geo = vec4(7.0, 0.3, 1.2, 3.5);   // spacing, length, width, height
+uniform vec3 tun_lamp = vec3(0.0);
+uniform vec4 tun_geo = vec4(12.0, 0.3, 1.2, 3.5);   // spacing, length, width, height
 uniform float tun_shade = 0.3;
 // split-sum environment BRDF, analytic (Karis 2014): scale, bias of F0
 vec2 tun_brdf(float nv, float rough) {
@@ -476,6 +478,8 @@ var mat_map := {}                       # texture key -> entry of materials/<CAR
 var mat_source := ""                    # the map's 'source' ("" = no map)
 var look := []                          # [ShaderMaterial, lit shader, unlit shader] of every body and tyre material
 var daylight := 1.0                     # 0 in tunnels (set_daylight)
+var tun_lamp := Color(0, 0, 0)          # radiance of the reflected lamp row (set_tunnel_lamps); black = no lamps
+var tun_spacing: float = TUNNEL_LOOK.spacing
 var probe: ReflectionProbe              # "Reflect scenery", null while off
 var probe_wait := 0.0                   # s until the probe's next render (PROBE_HZ)
 
@@ -962,8 +966,8 @@ func apply_look() -> void:
 		m.set_shader_parameter("refl_s", reflect_strength)
 		m.set_shader_parameter("tunnel", 1.0 - daylight)
 		var tl: Dictionary = TUNNEL_LOOK
-		m.set_shader_parameter("tun_wall", tl.wall); m.set_shader_parameter("tun_lamp", tl.lamp)
-		m.set_shader_parameter("tun_geo", Vector4(tl.spacing, tl.length, tl.width, tl.height))
+		m.set_shader_parameter("tun_wall", tl.wall); m.set_shader_parameter("tun_lamp", tun_lamp)
+		m.set_shader_parameter("tun_geo", Vector4(tun_spacing, tl.length, tl.width, tl.height))
 		m.set_shader_parameter("tun_shade", tl.shade)
 		m.set_shader_parameter("matview", matview)
 		m.set_shader_parameter("tail_glow", TAIL_GLOW if brake_lit else 0.0)
@@ -998,6 +1002,17 @@ func set_daylight(d: float) -> void:
 		(l[0] as ShaderMaterial).set_shader_parameter("refl_k", k)
 		(l[0] as ShaderMaterial).set_shader_parameter("refl_p", reflect_strength if scenery else k)
 		(l[0] as ShaderMaterial).set_shader_parameter("tunnel", 1.0 - daylight)
+
+## The lamp row of the tunnel look: `col` = the light colour of the tunnel's painted lamps (a = 0 or black: none,
+## the tunnel reflects its dark walls only), `spacing` m between lamps. main.gd fades `col` between tunnels.
+func set_tunnel_lamps(col: Color, spacing: float) -> void:
+	var lamp := Color(col.r, col.g, col.b) * (col.a * float(TUNNEL_LOOK.lamp))
+	if lamp.is_equal_approx(tun_lamp) and is_equal_approx(spacing, tun_spacing): return
+	tun_lamp = lamp; tun_spacing = spacing
+	var tl: Dictionary = TUNNEL_LOOK
+	for l: Array in look:
+		(l[0] as ShaderMaterial).set_shader_parameter("tun_lamp", tun_lamp)
+		(l[0] as ShaderMaterial).set_shader_parameter("tun_geo", Vector4(spacing, tl.length, tl.width, tl.height))
 
 ## "Reflect scenery": a ReflectionProbe at the car (see CAR_LAYER), rendered at PROBE_HZ (_update_probe).
 func _set_probe(on: bool) -> void:

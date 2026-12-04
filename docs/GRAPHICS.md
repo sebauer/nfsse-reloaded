@@ -62,7 +62,8 @@ darkens the road by itself, so a tunnel is darker than the game's unlit drawing 
 that faded the sun out and lifted the ambient to the texture's own colour is switched off in `_tunnel_light`). What
 still follows the tunnel is the car's look (the made-up tunnel reflection, see "Car materials"), weighted by the length
 of the run of tunnel nodes (`TrackModes.tunnel_weights`): none up to 60 m, full from 150 m, so short covered stretches
-(TR1's gantries and rock arches, the TR2 / TR5 / TR7 / CY arches) keep the normal look.
+(TR1's gantries and rock arches, the TR2 / TR5 / TR7 / CY arches) keep the normal look. Tunnels whose textures show
+lamps get real lights (see "Tunnel lights" below).
 
 The camera selector under the track list offers the game's four race views (key `C` cycles them) and the old
 NFSSE Reloaded camera (`-- --cam=0..4` on the command line; 3 is the default). From the EXE (toolkit/docs/EXE.md "Camera";
@@ -98,6 +99,53 @@ per 30 Hz tick), and that the car's origin is on the road surface (NFSSE Reloade
 Not in the game: the horizon picture's top rows fade into the sky colour over `HORIZON_TOP_FADE_DEG` (4°).
 The game draws the rows flat, so its top edge is straight; mapped onto constant elevations it would show as a
 hard arc in a wide view.
+
+### Tunnel lights
+
+Reloaded only (game panel "Tunnel lights", yellow, default on, `--nolights`; "Light strength" 0 ... 2,
+`--lightstrength=<k>`). The game has no lights at all: its tunnel lamps are painted into the ceiling and wall
+textures, with painted light pools on the road (toolkit/docs/EXE.md "Lights in the tracks"). Reloaded puts real
+Godot lights where those lamps are painted, so the darker tunnel (roof shadow, above) gets light pools on the road
+and lit walls. Tunnels without painted lamps get none and stay dark (the author's decision, no invented lamps).
+
+- Data: `lights/tunnels_<T>.json` (committed: our own measurement, not EA data), minified JSON
+  `{"track", "kind": "tunnel", "groups": [{"label", "texture", "class", "rgb", "colour", "lamps": [[node, x, y, z], ...]}]}`,
+  positions in raw TRI axes in metres (2 decimals; Reloaded = (-x, y, z) like `TrackRoad`). A texture tile covers
+  2 nodes, so the lamps repeat every 2 nodes (about 12 m). Checked with `verify/track_lights.gd`: the first lamp of
+  every group lies on the track model's surface (0.000 ... 0.005 m) and, for ceiling lamps, at the roof height
+  straight above the road (CY1 node 1065: 7.98 m above the node, roof 7.99 m).
+
+  | Track | Tunnel nodes | Lamps | Class | Colour |
+  |---|---|---|---|---|
+  | CY1 | 1064-1171 | 108 round ceiling lamps, 2 rows | tunnel_ceiling | (255,250,240) cold / neutral |
+  | CY2 | 592-767 | 176 fixtures on the ceiling edges | tunnel_ceiling | (255,235,190) warm white |
+  | CY3 | 276-483, 1596-1843 | 456 ceiling bands + 416 small wall lamps | tunnel_ceiling + tunnel_wall_low | (255,200,130) + (250,160,70) sodium |
+  | TR3 | 76-107, 328-351 | 56 wall lamps above the windows | tunnel_wall | (255,230,160) incandescent |
+  | TR4 | 1016-15 (wraps), 88-91 | 56 amber ceiling bars | tunnel_ceiling | (255,160,40) sodium orange |
+  | TR6 | 201-324 of the mine | 124 barred wall lamps | tunnel_wall | (110,235,255) cold cyan |
+
+  Not lit (nothing painted): AL1, AL3 (its galleries are daylight), CL2, the short CY tunnels, TR1, TR2, TR5, the
+  mine of TR6 from node 325, TR7; TR3's barn (492-519) has its bulbs as props (`lights/props_TR3.json`, step 2).
+- `track_lights.gd` (`TrackLights`, a node of main.gd, loaded in `_on_track_selected`, updated in `_tunnel_light`):
+  a fixed pool of `POOL_SIZE` = 12 `OmniLight3D` without shadows. The lamps are sorted by node with an index per node,
+  so each frame only the nodes from `BEHIND_NODES` (4) before to `AHEAD_NODES` (16) after the camera's segment are
+  looked at; their lamps are ranked by distance to the camera, lamps behind the camera counting `BEHIND_WEIGHT`
+  (2.5) times farther, and the best 12 get a light. A light whose lamp leaves the set fades out over `FADE_TIME`
+  (0.35 s) and moves to its new lamp only at energy 0, where it fades in: nothing pops. The energy also fades with
+  the distance (`FADE_NEAR` 25 m ... `FADE_FAR` 60 m) and with the camera's tunnel amount (`OUTSIDE_GAIN` 0.4
+  outside, 1 inside; the TR4 arch 88-91 is too short for a tunnel amount and stays at 0.4).
+- Classes (`CLASSES`): energy, range, attenuation, inset (the light sits that far from the painted lamp towards a
+  point 2.5 m above the road centre, so it does not burn a hot spot into the ceiling) and flicker (0 for tunnels;
+  for fire later). `tunnel_ceiling` 2.0 / 14 m, `tunnel_wall` (lamps 8 ... 15 m up the walls, TR3 / TR6) 2.0 / 18 m,
+  `tunnel_wall_low` (CY3's small wall lamps) 0.8 / 8 m. Colours per group from the data.
+- The car is lit by these lights with "Car materials" on (Godot's standard lighting in the lit shaders); with them
+  off the car stays unlit as in the game. The car's reflected lamp row of the tunnel look ("Car materials" below)
+  takes the colour of the tunnel's painted lamps (the first group of the track, within 2 nodes of a lamp) at their
+  spacing (2 nodes, about 12 m), and is dropped where there are none (dark walls only); main.gd fades the colour
+  over `CAR_LAMP_FADE_TIME` (0.5 s). The row's position along the road is still made up (not aligned with the real
+  lamps). The row follows the data also with "Tunnel lights" off: it stands for the painted lamps.
+- Prepared for step 2 (street lamps, TR4's fire barrels, TR7's foundry, TODO.md "Light sources at street lamps"):
+  `lights/props_<T>.json`, another class per kind (flicker for fire), the same pool.
 
 ## Car model
 
@@ -244,8 +292,9 @@ sun shadows of the track and of the car itself, ambient, tunnel light) and gives
   stays (the probe sees the tunnel), only the sun glint fades.
 - Tunnel look (part of "Car materials"): by the same amount (`set_daylight`, i.e. `TrackModes.tunnel_amount` with
   its portal ramps; arches below 60 m none) the lit shaders reflect a made-up tunnel instead (`TUNNEL_LOOK`,
-  `TUNNEL_GLSL` in `car_mesh.gd`): dark walls and a row of warm ceiling lamps 3.5 m above the car every 7 m, so lamp
-  glints run over paint, glass and rims while driving; per class with its own Fresnel and roughness, × the
+  `TUNNEL_GLSL` in `car_mesh.gd`): dark walls and a row of ceiling lamps 3.5 m above the car, so lamp glints run over
+  paint, glass and rims while driving; the lamps only in tunnels with painted lamps, in their colour and every 12 m
+  (`set_tunnel_lamps`, see "Tunnel lights"); per class with its own Fresnel and roughness, × the
   reflection strength, added as emission; plus a soft top-down shade of the ambient (down-facing faces −30 %), so
   the shape reads under the flat tunnel ambient. Only the car's materials: track, props and sky unchanged; outside
   the tunnels the shaders give the same pixels as before (checked on CL1).
