@@ -16,7 +16,7 @@ func _init() -> void:
 	var out := ""
 	for seg in cfg.sched:
 		for i in int(seg[0]):
-			car.steer = -float(seg[3])          # the sandbox's positive steering angle is left
+			car.steer = -float(seg[3])          # Reloaded's positive steering angle is left
 			car._tick(seg[1] / 255.0, seg[2] / 255.0, 0.0)
 			out += "%.5f %.5f %.5f %d %d %.5f %.5f %.5f %.5f %.5f %.5f\n" % [car.v_long, car.v_lat, car.yaw, car.rpm, car.gear, car.dbg.drive, car.accel_long, car.v_engine, car.lim_rear, car.lim_front, car.heading * 256.0 / TAU]
 	FileAccess.open(dst, FileAccess.WRITE).store_string(out)

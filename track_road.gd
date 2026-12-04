@@ -2,18 +2,18 @@
 ## [0x57430] (36 bytes per node, see toolkit/docs/FORMATS.md "TRI track files" and toolkit/docs/EXE.md "Car physics").
 ## Loaded from the JSON written by `python3 toolkit/nfsse/tri.py export`.
 ##
-## Axes. The JSON holds raw TRI coordinates (x right, y up, z forward: left-handed). The sandbox uses
+## Axes. The JSON holds raw TRI coordinates (x right, y up, z forward: left-handed). Reloaded uses
 ## x = -TRI x, the same y and z. That is the axis of the game's own velocity (car +0x54 is positive to
 ## the left; the position update subtracts it from the position, 0x4127c), it is what CarModel already
 ## uses (heading 0 = +z, positive = left) and it makes the frame right-handed for Godot. Angles follow:
-## sandbox heading = -TRI orientation. Use tri_pos() for values to compare with the game.
+## Reloaded heading = -TRI orientation. Use tri_pos() for values to compare with the game.
 class_name TrackRoad
 extends RefCounted
 
 var track_name := ""
 var closed := false
 var count := 0
-var pos := PackedVector3Array()      # node positions (sandbox axes)
+var pos := PackedVector3Array()      # node positions (Reloaded axes)
 var heading := PackedFloat32Array()  # road direction at the node, radians, 0 = +z, positive = left
 var slope := PackedFloat32Array()    # radians, positive = uphill (node +0x14)
 var right := PackedVector3Array()    # unit vector to the right side, tilted with the bank (node +0x1c)
@@ -32,7 +32,7 @@ var lanes_r := PackedInt32Array()    # node +4 low nibble: lanes right of it
 var prop_node := PackedInt32Array()
 var prop_type := PackedInt32Array()      # 1 = 3D model, 4 = bitmap, 6 = two-sided bitmap
 var prop_rotation := PackedInt32Array()  # 1/256 circle, relative to the node orientation
-var prop_pos := PackedVector3Array()     # sandbox axes: node position + offset (world axes in the TRI)
+var prop_pos := PackedVector3Array()     # Reloaded axes: node position + offset (world axes in the TRI)
 var prop_size := PackedVector2Array()    # bitmap width, height in metres (0 for models)
 var props_at := {}                       # node -> PackedInt32Array of prop indices, in list order
 var knocked := PackedByteArray()         # per prop: 0 = standing, else hit ([0xa5d8], 2 bytes per prop)
@@ -84,7 +84,7 @@ func node(i: int) -> int:
 	if closed: return posmod(i, count)
 	return clampi(i, 0, count - 1)
 
-## Sandbox (x, z) to the game's position values (TRI x, z).
+## Reloaded (x, z) to the game's position values (TRI x, z).
 static func tri_pos(p: Vector2) -> Vector2:
 	return Vector2(-p.x, p.y)
 
@@ -116,7 +116,7 @@ func nearest_segment(p: Vector2) -> int:
 ## Offset of a point from the node of segment `seg`, across the road; positive = right (0x40230).
 func lateral(seg: int, p: Vector2) -> float:
 	var n := pos[node(seg)]; var h := heading[node(seg)]
-	# right of the road direction (sin h, cos h) is (-cos h, sin h) in sandbox axes
+	# right of the road direction (sin h, cos h) is (-cos h, sin h) in Reloaded axes
 	return (p.x - n.x) * -cos(h) + (p.y - n.z) * sin(h)
 
 ## Distance along the road from the node of segment `seg`.

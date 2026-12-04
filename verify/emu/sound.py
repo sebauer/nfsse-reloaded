@@ -46,7 +46,7 @@ class SSim(Sim):
         emu.call(s.mu,0x7fcbc)
         return s.log
 
-SND=os.path.join(SANDBOX,'cars','sounds')
+SND=os.path.join(ROOT,'cars','sounds')
 META={}
 def load_meta():
     for b in ('VIPERSW','COLLSWWT'):

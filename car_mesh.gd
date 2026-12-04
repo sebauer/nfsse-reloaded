@@ -1,7 +1,7 @@
 ## The game's 3D car model, read from the export of toolkit/nfsse/cfm.py (res://cars/model/<CAR>/<CAR>.json and the
 ## texture PNGs; EA data, git-ignored). Format: toolkit/docs/FORMATS.md "Car models", the game's use: toolkit/docs/EXE.md "Car model".
 ## Both ORIPs are built into ArrayMeshes at run time: model units × 1/128 m, game axes (x right, y up,
-## z forward) with x negated into the sandbox frame (x left), origin = the car's origin on the road (the tyres
+## z forward) with x negated into the Reloaded frame (x left), origin = the car's origin on the road (the tyres
 ## reach 3 units = 2.3 cm below it). The high-poly model's four wheels are separate nodes with 3D tyres in cut-out
 ## arches (see below): the front ones steer by the physics' front axle angle, all of them roll (visual only, see
 ## update()); the wheels stay on the road while the body pitches, rolls and heaves on a visual suspension (SPRING_HZ,
@@ -12,7 +12,7 @@ extends Node3D
 
 const MODEL_DIR := "res://cars/model"
 
-## Rolling wheels (sandbox, not in the game: the game swaps tyre pictures, 0x66148: 'tire1' standing below
+## Rolling wheels (Reloaded, not in the game: the game swaps tyre pictures, 0x66148: 'tire1' standing below
 ## 0.1 m/s or with the axle flag bit 0, 'tire2'/'tire3' alternated per frame while rolling, 'tire4' above 30 m/s
 ## or with flag bit 1, wheelspin). Here the standing picture turns for real, angle += v / r × dt, r = the drawn
 ## tyre's radius (half the tyre quad's height, Viper 45 units = 0.35 m; the physics keeps PBS 0x60, 0.28 m), and
@@ -28,12 +28,12 @@ const WHEEL_BLUR_FULL_DEG := 40.0
 ## 0x5a00 (180 m) or outside 2 × depth < |x| (not ported: Godot culls by the frustum).
 const LOD_DEPTH := 0x1900 / 128.0
 
-## Front wheel turn (sandbox, departs from the game on purpose): both front wheels turn in every view about a kingpin
+## Front wheel turn (Reloaded, departs from the game on purpose): both front wheels turn in every view about a kingpin
 ## (STEER_PIVOT) by the angle the physics gives the front axle (car.steer_eff, 0x40e05). The game turns only
 ## the wheel on the camera's side, none within 14° of the car's axis, by steering +0x18 / 32 × the morph's own turn
 ## (0x6634c, toolkit/docs/EXE.md "Car model"); the export keeps that turn as steer_full_deg, unused here.
 
-## 3D wheels (sandbox modernisation, not in the game). The game's wheel is two flat discs: the tyre quad with the
+## 3D wheels (Reloaded modernisation, not in the game). The game's wheel is two flat discs: the tyre quad with the
 ## rim picture (render group 'outside', drawn over the body) and the dark disc 'circ' further in; the body's side
 ## panels run flat through the wheel with the arch painted dark. Here each wheel is a cylinder instead (the original
 ## quad and 'circ' are not drawn): outer face = the tyre picture as on the quad (same (y, z) -> uv mapping),
@@ -53,7 +53,7 @@ const TYRE_INNER_DARK := 0.45
 const TYRE_GROOVES := 60
 const STEER_PIVOT := 0.5
 
-## Wheel arches and wells (sandbox modernisation): per wheel a tube along the car's x axis, cross-section = the arch
+## Wheel arches and wells (Reloaded modernisation): per wheel a tube along the car's x axis, cross-section = the arch
 ## (y, z) profile: within ARCH_MARGIN + roll radius of the wheel centre along the car, up to the circle of that
 ## radius but never higher than the body's lowest upward-facing surface above it minus FENDER_MARGIN (found by
 ## vertical rays through the body triangles at ARCH_SAMPLES positions along the car × WELL_RAYS_X across the tube),
@@ -70,7 +70,7 @@ const STEER_MAX_DEG := 35.0
 const WELL_CLEARANCE := 0.04
 const WELL_COLOR := Color(0.045, 0.045, 0.05)
 
-## Suspension travel (sandbox modernisation, visual only; the game tilts the whole model, wheels included, by the
+## Suspension travel (Reloaded modernisation, visual only; the game tilts the whole model, wheels included, by the
 ## lean, 0x66dd9). The wheels stay on the road; only the sprung part (node `sprung`: body_mesh + wells_mesh, so the
 ## arch cut-out, tested in the body mesh's own frame, moves with the body) pitches and rolls about `sprung_pivot` =
 ## (car centre in x, the wheel centres' mean height, halfway between the axles), so the body does not slide fore/aft
@@ -92,7 +92,7 @@ const SPRING_ZETA := 0.55
 const RIDE_LIFT := 0.0175
 const EXTEND_MAX := 0.05
 
-## Heave (sandbox modernisation, visual only; the physics is untouched and the body is drawn where it puts it).
+## Heave (Reloaded modernisation, visual only; the physics is untouched and the body is drawn where it puts it).
 ## h = the sprung part's height above its rest position relative to the wheels (+ extension, - compression), a damped
 ## spring of its own (HEAVE_HZ, HEAVE_ZETA, stepped like the pitch/roll spring). Clearance c = the car's height above
 ## the road plane (car.render_clearance(), interpolated like the drawn height): while c > AIR_EPS the target is
@@ -182,7 +182,7 @@ var brake_lit := false
 var high: Node3D                        # the high-poly model (ORIP +0x52e)
 var low: Node3D                         # the low-poly model (ORIP +0x666), null if the export has none
 var low_poly := false                   # car +0x78e
-var police := false                     # car slot 2: never low-poly (the sandbox has no police)
+var police := false                     # car slot 2: never low-poly (Reloaded has no police)
 var sprung: Node3D                      # body_mesh + wells_mesh of the high-poly model (suspension, see SPRING_HZ)
 var sprung_pivot := Vector3.ZERO        # the sprung part's rotation centre (model frame)
 var travel := []                        # per wheel [tyre top point (model frame), max compression m, max extension m, front]
@@ -255,7 +255,7 @@ func _build_model(mdl: Dictionary, dir: String, off: Color, on: Color, root: Nod
 		texs[n] = {"tex": ImageTexture.create_from_image(img), "alpha": bool(f.get("transparent", false)),
 				"on": ImageTexture.create_from_image(on_img) if on_img else null}
 	var tyres: Dictionary = mdl.get("tyre_textures", {})
-	# body triangles in metres (sandbox frame) for the arch rays; the tyre quads' corners and uvs per wheel
+	# body triangles in metres (Reloaded frame) for the arch rays; the tyre quads' corners and uvs per wheel
 	var tris := PackedVector3Array()
 	var quads := {}     # wheel key -> [positions, uvs] of the tyre quad
 	for s: Dictionary in mdl.submeshes:
@@ -391,14 +391,14 @@ func _build_model(mdl: Dictionary, dir: String, off: Color, on: Color, root: Nod
 		for u: Array in s.uvs: uvs.append(Vector2(u[0], u[1]))
 		for i in s.triangles: idx.append(int(i))
 		# the JSON's order has the right-handed normal (game axes) on the visible side; negating x mirrors it, so in
-		# the sandbox frame the visible side sees the triangle clockwise, Godot's front face
+		# the Reloaded frame the visible side sees the triangle clockwise, Godot's front face
 		var arr := []; arr.resize(Mesh.ARRAY_MAX)
 		arr[Mesh.ARRAY_VERTEX] = verts; arr[Mesh.ARRAY_TEX_UV] = uvs; arr[Mesh.ARRAY_INDEX] = idx
 		body.add_surface_from_arrays(Mesh.PRIMITIVE_TRIANGLES, arr)
 		body.surface_set_material(body.get_surface_count() - 1, mats[t])
 	var bi := MeshInstance3D.new(); bi.mesh = body; bi.name = "body_mesh"; body_root.add_child(bi)
 
-## A model vertex (units, game axes) in metres in the sandbox frame (x negated).
+## A model vertex (units, game axes) in metres in the Reloaded frame (x negated).
 func _mv(p: Array) -> Vector3:
 	return Vector3(-float(p[0]), float(p[1]), float(p[2])) * unit
 
@@ -552,7 +552,7 @@ static func _rgb(a: Array) -> Color:
 func update(car: CarModel, dt: float, cam: Camera3D) -> void:
 	# body lean (0x66dd9): the game draws the whole model, wheels included, with pitch + lean +0x369 and roll + 3/4
 	# of lean +0x365 (the body shake is already in the parent's basis). Here that pose is the target of the
-	# suspension spring, which tilts only the sprung part (SPRING_HZ). Game angles are the negated sandbox ones.
+	# suspension spring, which tilts only the sprung part (SPRING_HZ). Game angles are the negated Reloaded ones.
 	var u := CarModel.ANGLE_UNIT
 	@warning_ignore("integer_division")
 	var roll_lean := car.lean_roll - car.lean_roll / 4

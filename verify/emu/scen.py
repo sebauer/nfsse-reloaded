@@ -35,7 +35,7 @@ def gd_run(name):
     if os.path.exists(dst): os.remove(dst)
     godot('scen.gd','--in='+src,'--out='+dst,quiet=True)
     return [tuple(float(x) for x in l.split()) for l in open(dst)]
-SIGN=-1          # yaw: mirrored in the sandbox (v_lat +0x60 is positive = left in both)
+SIGN=-1          # yaw: mirrored in Reloaded (v_lat +0x60 is positive = left in both)
 names=['v','vlat','yaw','rpm','gear','drive','ax','veng','limr','limf','head']
 if __name__=='__main__':
     RNG=None

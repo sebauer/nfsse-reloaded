@@ -1,4 +1,4 @@
-## NFSSE physics sandbox: drive a PBS car on a flat test ground or on a track of the game and tune its
+## NFSSE Reloaded: drive a PBS car on a flat test ground or on a track of the game and tune its
 ## values live.
 ## Cars are read from res://cars/*.json (made by `python3 toolkit/nfsse/pbs.py export <CARSPECS dir> cars`).
 ## Tracks are read from res://tracks/<T>/: <T>_road.json (the virtual road for the physics, made by
@@ -70,7 +70,7 @@ const HORIZON_ROW_SCALE := 2.0
 ## Fallback for the row on the true horizon if <T>_horizon.json is missing (fraction of the height).
 const HORIZON_ROW_FALLBACK := 0.8
 
-## Light. The game draws its textures unlit at full brightness; the sandbox keeps a sun with shadows but
+## Light. The game draws its textures unlit at full brightness; Reloaded keeps a sun with shadows but
 ## balances it so that a lit, level surface shows about the texture's own colour: sun energy × sin(elevation)
 ## + ambient ≈ 1 (Godot's directional light gives albedo × energy × N·L). Shadows keep the ambient part.
 ## Neutral linear tonemapping (exposure 1): no filmic/AgX desaturation, and the sky (the game's horizon
@@ -90,7 +90,7 @@ const SUN_SHADOW_MAX_DISTANCE := 80.0
 const SUN_SHADOW_SPLITS := Vector3(0.06, 0.18, 0.45)    # split ends × max distance: 4.8, 14.4, 36 m
 const SUN_SHADOW_BLUR := 0.5
 
-## Skid marks (sandbox drawing; the condition is the game's, 0x671dc): strip pieces of SKID_PIECE_LEN m in a
+## Skid marks (Reloaded drawing; the condition is the game's, 0x671dc): strip pieces of SKID_PIECE_LEN m in a
 ## ring buffer of SKID_PIECES (4 wheels skidding at 50 m/s: 40 s of marks), SKID_LIFT m above the road against
 ## z-fighting. A wheel moving more than SKID_PIECE_MAX in one frame (reset, teleport) starts a new strip.
 ## Without a car model: the old box's axles.
@@ -106,10 +106,10 @@ const SKID_BOX_Z := 1.3
 ## metres in the car's frame (y up, z forward; the game's x is to the right: the cockpit's -0.4 m is the
 ## driver's seat on the left, the wheel is centred in the dashboard art), +0x18 behaviour type, +0x2c easing
 ## shift. In a race the view key cycles 0, 1, 2, 3 (table +0x24), then 10 (a move back into the seat) and 0;
-## the sandbox's key C cycles 0, 1, 2, 3 without the transition.
+## Reloaded's key C cycles 0, 1, 2, 3 without the transition.
 ## Modes 0 and 1 are type 0: the offset is turned by the car's pitch, heading and roll, and the camera looks
 ## with the car's angles (0x13780 ... 0x1387c, 0x140ef). The game adds two small pitch/roll offsets (camera
-## +0x5c/+0x64: car +0x365/+0x369 and a shake on rough ground, 0x316af) that the sandbox leaves out.
+## +0x5c/+0x64: car +0x365/+0x369 and a shake on rough ground, 0x316af) that Reloaded leaves out.
 ## Only mode 0 draws the dashboard (0x5c00d) and the mirror (table +0x38 -> camera +0x68, 0x5be1c).
 ## Modes 2 and 3 are type 3: the offset is turned by the car's pitch and roll and by a heading that follows
 ## the car's heading by 1/8 per update (shift 3, 0x13cd1); the camera looks along that heading, pitched
@@ -122,7 +122,7 @@ const SKID_BOX_Z := 1.3
 ## config 0 -> record 0 (data 0xe8868: 640x480 at row 0), whose y is set per car by 0x147cf ... 0x14855:
 ## y = trunc((PBS 0x370 - 108) × 480 / 200) -> centre row 240 + y (Viper 76: 164, 34 % from the top).
 ## The same routine writes PBS 0x36c into the cockpit's eye height (mode 0 and 10 offset y, 0x147be/0x147c4).
-## Entries: name, offset in the sandbox frame (x left, y up, z forward), fov across the 640 px width,
+## Entries: name, offset in the Reloaded frame (x left, y up, z forward), fov across the 640 px width,
 ## projection centre row on the 640x480 screen (cockpit: replaced by the car's value, cockpit_centre_row()).
 const GAME_CAMS := [
 	["Game: cockpit (mode 0)", Vector3(0.4, 0.9, 0.0), 85.0, 240.0],
@@ -135,7 +135,7 @@ const CAM_IN_CAR := 1
 ## Without a dashboard export the cockpit view falls back to this mode.
 const CAM_COCKPIT_FALLBACK := 3
 ## View objects (data 0xe8de8 fov 85, 0xe8e08 fov 96): the angle across the 640 px width of 640x480 with
-## square pixels (the projection 0x83b5c scales x and y by the same 320 / tan(fov / 2)). The sandbox keeps
+## square pixels (the projection 0x83b5c scales x and y by the same 320 / tan(fov / 2)). Reloaded keeps
 ## the game's vertical angle (Hor+): 2 × atan(tan(48°) × 480 / 640) = 79.6° at any aspect ratio. In the
 ## cockpit view the angle is fitted to the 4:3 dashboard instead (the same unless the window is taller than 4:3).
 ## The camera uses an off-centre frustum (Camera3D frustum_offset) so that the projection centre lands on the
@@ -143,23 +143,23 @@ const CAM_COCKPIT_FALLBACK := 3
 const GAME_CAM_FOV_DEG := 96.0
 ## Rear-view mirror: view object 0xe8e28, fov 70 (taken across the mirror rectangle's width), looking back
 ## from the cockpit camera. NOT CONFIRMED: the position of the mirror camera (camera +0xb8 matrix, not traced;
-## the sandbox uses the driver's eye) and that the picture is reversed left to right like a real mirror.
+## Reloaded uses the driver's eye) and that the picture is reversed left to right like a real mirror.
 const MIRROR_FOV_DEG := 70.0
 const GAME_CAM_EASE := 1.0 / 8.0        # heading easing per update (table +0x2c = 3)
 ## NOT CONFIRMED: the camera routine 0x136b0 is called from the frame routine 0x5bc40 (under the flags
 ## [0x65c8c] / [0x63e1c]); whether that is once per 30 Hz physics tick or per drawn frame is not traced.
-## The sandbox eases per 30 Hz tick.
+## Reloaded eases per 30 Hz tick.
 const GAME_CAM_RATE := 30.0
 const GAME_CAM_PITCH_SCALE := 1.25
-## Old sandbox camera (smoothed heading, 9 m behind, 3.5 m up, looking at a point 4 m ahead).
-const SANDBOX_CAM_FOV := 65.0
+## Old Reloaded camera (smoothed heading, 9 m behind, 3.5 m up, looking at a point 4 m ahead).
+const OLD_CAM_FOV := 65.0
 
 ## Sky shader: heading -> u (repeating, optionally every second width mirrored), tan(elevation) -> row.
 ## Above the picture the colour of its first pixel, below it the colour of its last pixel, as in the game
 ## (EXE 0x4a94a, 0x4a9a2). A sky has no position, so there is no parallax.
 ## Not in the game: the game draws the rows flat, so the picture's top edge is a straight line. Mapped onto
 ## constant elevations it becomes a curve, which shows as a hard arc near the top of a wide view where the
-## first row differs from the fill colour. The sandbox fades the rows of the top HORIZON_TOP_FADE_DEG degrees
+## first row differs from the fill colour. Reloaded fades the rows of the top HORIZON_TOP_FADE_DEG degrees
 ## of the picture into the fill colour; the mapping itself is unchanged.
 const HORIZON_TOP_FADE_DEG := 4.0
 const HORIZON_SHADER := """
@@ -175,7 +175,7 @@ uniform float height = 130.0;
 uniform float top_fade_rows = 0.0;
 
 void sky() {
-	// sandbox frame = TRI (-x, y, z): game heading 0 looks along +z and grows towards TRI +x = sandbox -x
+	// Reloaded frame = TRI (-x, y, z): game heading 0 looks along +z and grows towards TRI +x = Reloaded -x
 	float u = atan(-EYEDIR.x, EYEDIR.z) / TAU * widths_per_turn;
 	if (mirror) {
 		float t = fract(u * 0.5) * 2.0;
@@ -189,7 +189,7 @@ void sky() {
 	} else {
 		vec4 c = texture(horizon, vec2(u, row / height));
 		vec3 col = mix(top_color, c.rgb, c.a);   // index 255 of the few keyed pictures shows the fill colour
-		// sandbox only: the top rows fade into the fill colour (HORIZON_TOP_FADE_DEG in main.gd)
+		// Reloaded only: the top rows fade into the fill colour (HORIZON_TOP_FADE_DEG in main.gd)
 		COLOR = row < top_fade_rows ? mix(top_color, col, smoothstep(0.5, top_fade_rows, row)) : col;
 	}
 }
@@ -317,7 +317,7 @@ func _build_world() -> void:
 	sm.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA; sm.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
 	skid_mm.material_override = sm; add_child(skid_mm)
 
-	cam = Camera3D.new(); cam.fov = SANDBOX_CAM_FOV; cam.far = 3000; add_child(cam)
+	cam = Camera3D.new(); cam.fov = OLD_CAM_FOV; cam.far = 3000; add_child(cam)
 
 ## The car body: the game's 3D model if it has been exported (CarMesh, `python3 toolkit/nfsse/cfm.py export`), else
 ## the box placeholder. Returns a note for the status line ("" if the model was found).
@@ -424,7 +424,7 @@ func _on_track_selected(i: int) -> void:
 		track_root = Node3D.new(); add_child(track_root)
 		var model := _load_glb("%s/%s/%s.glb" % [TRACK_DIR, road.track_name, road.track_name])
 		if model:
-			# The converter's glb holds TRI (x, y, z) as (-z, y, -x). The sandbox uses (-x, y, z)
+			# The converter's glb holds TRI (x, y, z) as (-z, y, -x). Reloaded uses (-x, y, z)
 			# (see TrackRoad), which is the glb turned by +90 degrees about the y axis.
 			model.rotation.y = PI / 2.0
 			_fix_alpha_materials(model)
@@ -463,7 +463,7 @@ func _collect_props(model: Node3D) -> void:
 ## Knocked-over bitmap props (0x4f9c2): the height vector is laid down, horizontal, at the sprite's angle
 ## + 90 degrees; the angle is -rotation - node orientation, the rotation first folded into +-90 degrees
 ## (0x4fb1a), so the sign falls along the road for rotation 0. Turned about its foot point P here; 3 cm
-## above the ground (sandbox, against z-fighting).
+## above the ground (Reloaded, against z-fighting).
 func _draw_props() -> void:
 	if prop_drawn.size() != road.knocked.size(): prop_drawn.resize(road.knocked.size())    # no glb
 	for i in road.knocked.size():
@@ -474,7 +474,7 @@ func _draw_props() -> void:
 			var n := road.node(road.prop_node[i])
 			var r := -road.prop_rotation[i]
 			if r < -64: r += 128
-			var b := (r + 64) * TAU / 256.0 + road.heading[n]     # game angle; sandbox heading = -game
+			var b := (r + 64) * TAU / 256.0 + road.heading[n]     # game angle; Reloaded heading = -game
 			var fall := Vector3(-cos(b), 0.0, sin(b))            # game (cos b, sin b) with x mirrored
 			var p := road.prop_pos[i]
 			var rot := Basis(Vector3.UP.cross(fall).normalized(), PI / 2.0)
@@ -643,11 +643,11 @@ func _build_ui() -> void:
 	_scan_tracks()
 	cam_select = OptionButton.new(); cam_select.focus_mode = Control.FOCUS_NONE
 	for c in GAME_CAMS: cam_select.add_item(c[0])
-	cam_select.add_item("Sandbox camera (old)")
+	cam_select.add_item("Reloaded camera (old)")
 	cam_select.select(cam_mode)
 	cam_select.item_selected.connect(func(i: int) -> void: cam_mode = i)
 	box.add_child(cam_select)
-	# camera pan (sandbox): orbits the chase views around the car
+	# camera pan (Reloaded): orbits the chase views around the car
 	var pan_label := Label.new(); pan_label.add_theme_font_size_override("font_size", 13)
 	pan_label.add_theme_color_override("font_color", Color(1, 0.85, 0.3))
 	box.add_child(pan_label)
@@ -664,7 +664,7 @@ func _build_ui() -> void:
 		if road_lines: road_lines.visible = on)
 	box.add_child(lines)
 
-	var legend := Label.new(); legend.text = "white = PBS field · yellow = sandbox only · physics 30 Hz (EXE)"
+	var legend := Label.new(); legend.text = "white = PBS field · yellow = Reloaded only · physics 30 Hz (EXE)"
 	legend.add_theme_font_size_override("font_size", 12); box.add_child(legend)
 	var mode := CheckBox.new(); mode.text = "Rally mode (cheat, flag [0x4dd2c])"
 	mode.focus_mode = Control.FOCUS_NONE
@@ -791,11 +791,11 @@ func _input_axis() -> Array:
 	return [thr, brk, st]
 
 var cam_heading := 0.0       # camera heading (camera struct +0x78), follows the car's heading
-var cam_mode := 3            # game camera mode = index into GAME_CAMS; GAME_CAMS.size() = the old sandbox camera
+var cam_mode := 3            # game camera mode = index into GAME_CAMS; GAME_CAMS.size() = the old Reloaded camera
 var cam_seg := 0             # the camera's own track segment (camera struct +0x38)
 var cam_shake := 0.0         # [0x4ba20], pitch shake of the cockpit view in game angle units (1/256 circle)
 var cam_select: OptionButton
-var cam_pan := 0.0           # sandbox: chase views orbit the car by this angle (radians; positive = counter-clockwise
+var cam_pan := 0.0           # Reloaded: chase views orbit the car by this angle (radians; positive = counter-clockwise
                              # seen from above, the camera swings out to the car's right)
 var pan_slider: HSlider
 var steer_pad := false       # steering with the gamepad's left stick (the game's joystick path)
@@ -906,7 +906,7 @@ func _process(dt: float) -> void:
 			get_tree().quit()
 
 ## Camera of the selected view: the game's modes 0 ... 3 as read from the EXE (0x136b0; see the consts at the
-## top and toolkit/docs/EXE.md "Camera" / "Cockpit view"), or the old sandbox camera. Also what goes with the view:
+## top and toolkit/docs/EXE.md "Camera" / "Cockpit view"), or the old Reloaded camera. Also what goes with the view:
 ## the car body (hidden in the views from the driver's seat), the dashboard, the mirror and the sound.
 func _update_camera(dt: float, rh: float) -> void:
 	if Input.is_action_just_pressed("panel"): ui_panel.visible = not ui_panel.visible
@@ -922,8 +922,8 @@ func _update_camera(dt: float, rh: float) -> void:
 	mirror_vp.render_target_update_mode = SubViewport.UPDATE_ALWAYS if cockpit.visible else SubViewport.UPDATE_DISABLED
 	snd.in_car = inside if sound_view == 0 else sound_view == 1
 	if mode >= GAME_CAMS.size():
-		# old sandbox camera: follows only the smoothed heading, fixed distance and height
-		cam.projection = Camera3D.PROJECTION_PERSPECTIVE; cam.fov = SANDBOX_CAM_FOV
+		# old Reloaded camera: follows only the smoothed heading, fixed distance and height
+		cam.projection = Camera3D.PROJECTION_PERSPECTIVE; cam.fov = OLD_CAM_FOV
 		_set_horizon_scale(GAME_CAM_FOV_DEG)
 		cam_heading = lerp_angle(cam_heading, rh, 1.0 - exp(-6.0 * dt))
 		var fwd := Vector3(sin(cam_heading + cam_pan), 0, cos(cam_heading + cam_pan))
@@ -940,7 +940,7 @@ func _update_camera(dt: float, rh: float) -> void:
 		cam.position = body.position + cb * o
 		# the view angles get offsets the position does not (camera +0x5c / +0x64, 0x1378c ... 0x137ee):
 		# pitch + lean +0x369 + shake [0x4ba20] - body shake, roll + lean +0x365 / 2 - body shake. Game angles
-		# are the negated sandbox ones, the body shake (car.shake_*) is already in sandbox radians.
+		# are the negated Reloaded ones, the body shake (car.shake_*) is already in Reloaded radians.
 		if mode == CAM_COCKPIT: cam_shake = _cockpit_shake()
 		var u := CarModel.ANGLE_UNIT
 		var dp := -(car.lean_pitch / 65536.0 + cam_shake) * u - car.shake_pitch
@@ -951,8 +951,8 @@ func _update_camera(dt: float, rh: float) -> void:
 		return
 	# heading += (car heading - heading) >> 3 per update (0x13cd1)
 	cam_heading = lerp_angle(cam_heading, rh, 1.0 - pow(1.0 - GAME_CAM_EASE, dt * GAME_CAM_RATE))
-	# offset in the car frame (sandbox: x left, y up, z forward), turned by the car's pitch and roll and the
-	# camera heading (0x13544); the camera looks along the same frame, pitch × 1.25 (0x1409c). Sandbox: the pan
+	# offset in the car frame (Reloaded: x left, y up, z forward), turned by the car's pitch and roll and the
+	# camera heading (0x13544); the camera looks along the same frame, pitch × 1.25 (0x1409c). Reloaded: the pan
 	# turns the offset and the view heading together about the vertical, so the car keeps its place in the frame.
 	var yaw := Basis(Vector3.UP, cam_heading + cam_pan)
 	var tilt := Basis(Vector3(0, 0, 1), car.roll)

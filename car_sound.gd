@@ -59,9 +59,9 @@ const VOLUME_IS_LINEAR := true
 const PAN_ZERO_IS_LEFT := true
 ## Not confirmed: which wall side gets pan angle 0xd7 (0x40519); taken as the right wall.
 const WALL_RIGHT_IS_ANGLE_D7 := true
-## Not confirmed: the sign of car +0x411 (lateral acceleration) against the sandbox's `accel_lat`.
+## Not confirmed: the sign of car +0x411 (lateral acceleration) against Reloaded's `accel_lat`.
 const SKID_PAN_SIGN := 1.0
-## The game plays the shift sound only in the cockpit view ([0x49ecc] = 0). True = the sandbox plays it
+## The game plays the shift sound only in the cockpit view ([0x49ecc] = 0). True = Reloaded plays it
 ## with `in_car` off as well (not the game's behaviour).
 const SHIFT_SOUND_IN_ANY_VIEW := false
 
@@ -297,7 +297,7 @@ func _on_tick() -> void:
 		if not c.loop and c.ticks_left > 0.0: c.ticks_left -= 1.0
 	if fx_volume <= 0:
 		# the game's sound pass returns at once (0x53366) and leaves the channels as they are;
-		# the sandbox turns them down so that the slider's 0 is silence
+		# Reloaded turns them down so that the slider's 0 is silence
 		for c: Channel in channels.values(): _update(c, 0, c.pitch, c.pan)
 		return
 	var dist := 1 if in_car else int(listener_distance * 65536.0)

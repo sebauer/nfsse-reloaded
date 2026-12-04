@@ -1,6 +1,6 @@
-# Sandbox verification
+# Verification
 
-Headless checks of the physics sandbox (Godot `SceneTree` scripts in this folder) and comparisons against the
+Headless checks of NFSSE Reloaded (Godot `SceneTree` scripts in this folder) and comparisons against the
 original game code (`emu/`: the EXE's routines run in Unicorn on a car struct). Nothing here contains game
 data; everything reads the local exports (`cars`, `tracks`) and the game folder.
 
@@ -12,7 +12,7 @@ data; everything reads the local exports (`cars`, `tracks`) and the game folder.
 - A fresh checkout has no `.godot` class cache yet: run `Godot --headless --path . --import` once
   (`run_all.sh` does it), otherwise `CarModel` / `TrackRoad` are unknown.
 - For `emu/`: the game folder with `NFS.EXE` (the tested 86f8 EXE) and `SIMDATA/MISC/AL1.TRI`, given by
-  `NFSSE_GAME` (default `/Volumes/mac data/dosbox/NFSSE`, read only), and a venv:
+  `NFSSE_GAME` (required, read only), and a venv:
 
       python3 -m venv verify/emu/out/venv
       verify/emu/out/venv/bin/pip install -r verify/emu/requirements.txt
@@ -22,9 +22,9 @@ data; everything reads the local exports (`cars`, `tracks`) and the game folder.
 
 ## Standard regression
 
-    sh verify/run_all.sh          # Godot checks; plus EXE comparisons if the venv and NFS.EXE exist
+    NFSSE_GAME=<game folder> sh verify/run_all.sh   # Godot checks; plus EXE comparisons if the venv and NFS.EXE exist
 
-Exits 1 on a FAIL. Reference values (2026-12-03, physics-sandbox a06d820):
+Exits 1 on a FAIL. Reference values (2026-12-03, a66db7a):
 
 | check | expected |
 |---|---|
@@ -53,14 +53,14 @@ Run as `Godot --headless --path . -s res://verify/<script> [-- args]`.
 | `shoulder_drive.gd` | driving from the road onto the shoulder (EXE: `emu/shoulder.py --drive`) |
 | `camera_log.gd` | cockpit camera lean / shake (main.gd formula, copied) over 2 minutes of AL1, statistics per situation |
 | `camera_landing.gd` | cockpit camera offsets around the big AL1 jump landing |
-| `scen.gd`, `trk_replay.gd`, `steer_keys.gd`, `sound_cmp.gd`, `lean.gd` | sandbox side of the `emu/` comparisons (`--in= --out=`) |
+| `scen.gd`, `trk_replay.gd`, `steer_keys.gd`, `sound_cmp.gd`, `lean.gd` | NFSSE Reloaded side of the `emu/` comparisons (`--in= --out=`) |
 
 ## EXE comparisons (`emu/`)
 
 Run from `verify/emu` with the venv's python. The Python side drives the EXE; the scripts start Godot
-for the sandbox side themselves. They print the largest differences; judging them is up to the reader.
-Sign conventions: the sandbox's steering angle and yaw are mirrored (positive = left), the game's +0x60 lateral
-speed is positive = left like the sandbox's `v_lat`.
+for the NFSSE Reloaded side themselves. They print the largest differences; judging them is up to the reader.
+Sign conventions: NFSSE Reloaded's steering angle and yaw are mirrored (positive = left), the game's +0x60 lateral
+speed is positive = left like NFSSE Reloaded's `v_lat`.
 
 | script | compares |
 |---|---|
@@ -68,10 +68,10 @@ speed is positive = left like the sandbox's `v_lat`.
 | `scen.py [name] [-rA:B]` | 12 flat scenarios (auto / manual / launch / brake / coast / part throttle / steer / rally) tick by tick |
 | `trk.py` | base: `TSim` on a real TRI track with segment update 0x4f534 and vertical 0x38808 |
 | `drive.py [ticks]` | EXE drives AL1 with a simple controller (log only) |
-| `cmp_trk.py [ticks]` | AL1: sandbox replays the EXE's steering / throttle (open loop; diverges after ~350 ticks once a small heading difference puts it into a wall) |
+| `cmp_trk.py [ticks]` | AL1: NFSSE Reloaded replays the EXE's steering / throttle (open loop; diverges after ~350 ticks once a small heading difference puts it into a wall) |
 | `jumps.py [ticks]`, `jumps.py --cases` | AL1 jumps, both sides with the controller on their own state (closed loop): whole road, or short runs in front of the big jumps |
 | `drive_keys.py [kmh] [--named]` | keyboard input 0x483e4 every tick: tap / hold at 50..200 km/h, standing start, braking; slide amounts, axle flags, skid marks |
-| `steer_input.py` | 0x483e4 / 0x4853c against a Python copy of the sandbox's steering input formulas (20000 random states; no Godot) |
+| `steer_input.py` | 0x483e4 / 0x4853c against a Python copy of NFSSE Reloaded's steering input formulas (20000 random states; no Godot) |
 | `lean.py` | body lean +0x365 / +0x369 (cockpit camera input) |
 | `sound.py [name] [-vA:B]` | sound pass 0x53338 + 0x7fcbc with a mixer-channel model vs CarSound: one-shots, channels, vol / pitch / pan |
 | `shoulder.py [--drive / --free]` | shoulder / gravel on AL1 (pair of `shoulder.gd` / `shoulder_drive.gd`) |

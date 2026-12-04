@@ -1,5 +1,5 @@
 """EXE (Unicorn) vs car_model.gd (res://verify/trk_replay.gd) on AL1: the EXE drives with drive.py's controller,
-the sandbox replays the EXE's steering angle and throttle per tick (open loop), or with closed=True runs the same
+Reloaded replays the EXE's steering angle and throttle per tick (open loop), or with closed=True runs the same
 controller on its own state.
 usage: cmp_trk.py [ticks=850]   (prints both states every 30 ticks and the largest difference per value)"""
 import sys,json

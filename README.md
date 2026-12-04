@@ -1,4 +1,4 @@
-# nfsse-reloaded: NFSSE physics sandbox (Godot 4.5, prototype)
+# NFSSE Reloaded (Godot 4.5, prototype)
 
 Drive a car from the original PBS car specs on a flat test ground (oval, skidpad, slalom) or on a track of
 the game, and tune its values live with sliders. The tuned values can be written back to a PBS file.
@@ -44,7 +44,7 @@ python3 toolkit/nfsse/pbs.py export /tmp/nfsse-pbs/SIMDATA/CARSPECS cars
 (or a mounted CD: `python3 toolkit/nfsse/pbs.py export /Volumes/<CD>/SIMDATA/CARSPECS cars`)
 
 For the sound, export the game's sound banks as well (installed with the game; EA data, same ignored
-folder). Without them the sandbox runs silently and says so in the status line.
+folder). Without them NFSSE Reloaded runs silently and says so in the status line.
 
 ```
 python3 toolkit/nfsse/bnk.py export <game>/SIMDATA/SOUNDBNK cars/sounds
@@ -70,7 +70,7 @@ Controls: arrows or WASD, `R` = reset, `H` = horn, `C` = next view (cockpit, in-
 `F1` = hide the settings panel, gamepad (left stick, triggers).
 
 Command line (after `--`): `--track=AL1`, `--seg=300`, `--car=CZR1`, `--cam=0..3` (game view, 4 = the old
-sandbox camera), `--pan=<deg>` (camera pan), `--nopanel`, `--shot=<png>`, `--stand`, `--speed=<km/h>`,
+NFSSE Reloaded camera), `--pan=<deg>` (camera pan), `--nopanel`, `--shot=<png>`, `--stand`, `--speed=<km/h>`,
 `--steer=<-1..1>` (with `--seg` and `--shot`: steering held, 1 = left key), `--brake`, `--shotair=<n>`,
 `--shotframe=<n>` (with `--seg`: shoot at drawn frame n instead of 120), `--release=<n>` (with `--brake`: release
 the brake below 50 km/h and shoot n frames later).
@@ -103,15 +103,15 @@ As in the EXE (compared tick by tick with the game's sound code in an emulator, 
 
 Approximated or missing:
 
-- How the game's mixer turns the 0..127 volume into loudness is not confirmed; the sandbox takes it as
+- How the game's mixer turns the 0..127 volume into loudness is not confirmed; NFSSE Reloaded takes it as
   linear amplitude. Which side pan 0 is, and the side of the wall crash, are not confirmed either (consts
   with "Not confirmed" at the top of `car_sound.gd`).
 - Godot resamples with its own filter; the game's mixer ran at the sound card's rate, so the tone differs.
 - The pan in the outside view is always centre (the game takes it from the camera angle).
 - No opponents, traffic or police, no car-to-car crashes, no landing thump (the physics is planar), no ABS
   (in the game it silences the tyres while it works).
-- The sandbox's automatic reverse changes gears without the game's gear selection, so its shift sound when
-  selecting reverse is the sandbox's own timing.
+- NFSSE Reloaded's automatic reverse changes gears without the game's gear selection, so its shift sound when
+  selecting reverse is NFSSE Reloaded's own timing.
 
 ## Steering
 
@@ -133,7 +133,7 @@ Options:
 
 Skid marks follow the game's condition (`0x671dc`): per axle, slide amount (`+0x405/+0x409`) ≥ 60 with axle
 flag 1 or 2. On a flat road that is mainly locked-wheel braking (brake pedal > 245) and real slides; cornering
-at the grip limit and full-throttle starts leave none. Drawing (sandbox): per wheel a continuous strip in the
+at the grip limit and full-throttle starts leave none. Drawing (NFSSE Reloaded): per wheel a continuous strip in the
 tyre's width under the centre of the drawn tyre's contact patch (wheel centre of the car model, half a tyre
 width inboard; without a model the old box's axles), laid on the drawn (interpolated) body, so it ends under
 the tyre, never ahead of it; the steered front wheels' offset is ignored. Constants `SKID_*` in `main.gd`.
@@ -223,7 +223,7 @@ Simplified or missing:
 - Very small steering angles (below about 1 unit) turn the car 15–30 % more than in the game (the game's
   slip angle is quantised to 1/1024 circle); found on AL1, not corrected.
 - Wall crash: from 24 m/s across the road at over 35 m/s the game switches the car to its rigid-body crash mode
-  (`0x1cb14`, `0x1cfe0`: tumbling, rolling over). Not ported: the sandbox keeps the car on the road, counts the
+  (`0x1cb14`, `0x1cfe0`: tumbling, rolling over). Not ported: NFSSE Reloaded keeps the car on the road, counts the
   hit ("CRASH (Spiel)" in the HUD) and skips the heading correction as the game does.
 - Props: the hit rectangle is the 3D model's box as in the game (`0x1ee80`: ± half the full x and z extents of
   the model about the car's origin; from the `cfm.py` export, Viper 4.52 × 1.92 m); the PBS length and width only
@@ -236,7 +236,7 @@ Simplified or missing:
 
 ## Light and camera
 
-The game draws its textures unlit. The sandbox keeps a sun with shadows, balanced so that a lit, level
+The game draws its textures unlit. NFSSE Reloaded keeps a sun with shadows, balanced so that a lit, level
 surface shows about the texture's own colour (sun 0.8 at 50° elevation + neutral white ambient 0.4), with a
 linear tonemapper at exposure 1: no filmic or AgX desaturation, and the horizon picture passes through
 unchanged like the track. Shadows keep the ambient part (40 %). The sun's shadow uses small biases (0.02 m,
@@ -244,7 +244,7 @@ normal bias 0.5) over 80 m with sharp near splits (4.8 / 14.4 / 36 m), so the ca
 (Godot's defaults 0.1 / 2.0 over 100 m left a visible gap). Values at the top of `main.gd`.
 
 The camera selector under the track list offers the game's four race views (key `C` cycles them) and the old
-sandbox camera (`-- --cam=0..4` on the command line; 3 is the default). From the EXE (toolkit/docs/EXE.md "Camera";
+NFSSE Reloaded camera (`-- --cam=0..4` on the command line; 3 is the default). From the EXE (toolkit/docs/EXE.md "Camera";
 read from the code, not compared in the game):
 
 - Mode 2 ("chase, near"): 1.7 m up, 4.0 m behind the car's origin; mode 3 ("chase, far"): 2.8 m up, 6.2 m behind.
@@ -253,18 +253,18 @@ read from the code, not compared in the game):
   car: no look-at point, so on a level road the horizon is on the projection centre: row 224 of 480 (the
   game's 3D window is rows 32 ... 416), 47 % from the top, not the middle.
 - On slopes the camera rises behind the car downhill and drops uphill; it stays between the track's walls.
-- Field of view 96° across the width of the 4:3 screen; the sandbox keeps its vertical angle (79.6°), so a
+- Field of view 96° across the width of the 4:3 screen; NFSSE Reloaded keeps its vertical angle (79.6°), so a
   wide window shows more at the sides. The projection centre is placed with an off-centre frustum
   (`_game_projection`).
 
 Not in the game: the "Camera pan" slider (-180° ... +180°, 0 = the game's camera; `--pan=<deg>`) orbits the chase
-views (modes 2, 3 and the old sandbox camera) around the car: offset and view heading turn together about the
+views (modes 2, 3 and the old NFSSE Reloaded camera) around the car: offset and view heading turn together about the
 vertical, so the car keeps its place in the frame; positive = counter-clockwise seen from above (the camera swings
 out to the car's right). Distance, height, easing, slope term (scaled by the cosine of the pan) and the wall
 clamp work as before. The cockpit and in-car views ignore it.
 
-Not confirmed: whether the game updates the camera per physics tick or per drawn frame (the sandbox eases
-per 30 Hz tick), and that the car's origin is on the road surface (the sandbox's is; the 3D models support it: their tyres end
+Not confirmed: whether the game updates the camera per physics tick or per drawn frame (NFSSE Reloaded eases
+per 30 Hz tick), and that the car's origin is on the road surface (NFSSE Reloaded's is; the 3D models support it: their tyres end
 2.3 cm below the origin).
 
 Not in the game: the horizon picture's top rows fade into the sky colour over `HORIZON_TOP_FADE_DEG` (4°).
@@ -289,14 +289,14 @@ a car change loads its model. From the data and the EXE:
   below). What is drawn there is modernised (below); the game draws two flat discs per wheel over the body.
 - Body lean (`0x66dd9`): the game draws the whole model, wheels included, with pitch + lean `+0x369` and roll + ¾ of
   lean `+0x365` (`car.lean_*`, 30 Hz steps, not interpolated); braking dips the nose, a left turn rolls it to the
-  right. Read from the code, the signs follow the sandbox's convention (game angles negated); not compared with the
+  right. Read from the code, the signs follow NFSSE Reloaded's convention (game angles negated); not compared with the
   game. Here that pose drives the suspension below (modernisation).
 - Low-poly model: drawn when the car origin is more than 50 m in front of the camera (camera-space depth, `0x66d08`;
   never for car slot 2, the police). The chase views are nearer, so the player's car shows it only from far away.
 
 Not as in the game (modernisation, see toolkit/docs/EXE.md "Car model" for what the game does):
 
-- Steered front wheels: the sandbox deliberately turns both front wheels in every view by the angle the physics
+- Steered front wheels: NFSSE Reloaded deliberately turns both front wheels in every view by the angle the physics
   gives the front axle (`car.steer_eff`, `0x40e05`: incl. × 1.5 slowly, the speed term and "Fix steering
   overflow"; keys held: 40.5 units = 57° standing, 26.8 = 38° at 140 km/h), drawn at most 35° (a real car's lock), about the kingpin. The game
   turns only the wheel on the camera's side, none while the camera is within 14° of the car's axis, by steering

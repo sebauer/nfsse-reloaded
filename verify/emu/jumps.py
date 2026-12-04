@@ -1,4 +1,4 @@
-"""Jumps on AL1, EXE vs sandbox, both with drive.py's controller on their own state (closed loop).
+"""Jumps on AL1, EXE vs Reloaded, both with drive.py's controller on their own state (closed loop).
 usage: jumps.py [ticks]   full run from node 18 (default 6600 ticks = the whole road)
        jumps.py --cases   short runs from fixed starts in front of the big jumps
 Per jump: tick of take-off, segment, ticks in the air, max height above the road, v at take-off, vy before landing."""

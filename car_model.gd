@@ -59,12 +59,12 @@ var car_name := "car"
 var model_box := Vector3.ZERO       # the 3D model's box in m (x width, y height, z length; +0x64e/+0x652/+0x64a), 0 = none
 var mode_m := false                 # global flag [0x4dd2c]: the rally mode cheat; 0 in a normal race
 var auto_shift := true              # automatic gearbox (player option): shifts by 0x188a0, efficiency x 248/256
-var auto_reverse := true            # sandbox: brake at standstill selects reverse, throttle first gear
+var auto_reverse := true            # Reloaded: brake at standstill selects reverse, throttle first gear
 var ramp_pedals := true             # pedals follow the input with the game's rates (0x48990 / 0x48a80)
 var steer_analog := false           # steering device: false = keys (0x483e4), true = joystick (0x4853c)
 var steer_kbd_mult := 1             # Enhanced option steer=2: keyboard step x 2 (patched loads at 0x4840b..)
 var analog_fine := false            # Enhanced option analog: joystick angle interpolated inside the step
-var fix_steer_overflow := false     # sandbox: steer x v at 0x40e3c without the 32-bit overflow
+var fix_steer_overflow := false     # Reloaded: steer x v at 0x40e3c without the 32-bit overflow
 var steer_input := true             # tests: false = the steering angle +0x18 is set from outside
 
 # --- state (car struct offsets in comments) ---
@@ -143,7 +143,7 @@ var shake_pitch_amp := 0.0
 var shake_roll_amp := 0.0
 var shake_pitch_n := 0
 var shake_roll_n := 0
-var shake_pitch := 0.0              # sandbox radians, this tick and the last one (interpolated when drawn)
+var shake_pitch := 0.0              # Reloaded radians, this tick and the last one (interpolated when drawn)
 var shake_roll := 0.0
 var prev_shake_pitch := 0.0
 var prev_shake_roll := 0.0
@@ -195,7 +195,7 @@ func load_pbs(car: Dictionary) -> void:
 	p["curve_front"] = car.curve_front.duplicate()
 	p["curve_rear"] = car.curve_rear.duplicate()
 	p["front_share"] = p.mass_front / (p.mass_front + p.mass_rear)
-	# sandbox only: scale on the grip curves (1.0 = PBS)
+	# Reloaded only: scale on the grip curves (1.0 = PBS)
 	p["curve_scale_front"] = 1.0
 	p["curve_scale_rear"] = 1.0
 	# steering input (0x483e4); 0x314 / 0x318 have no field in the JSON export, read from the raw bytes
@@ -605,7 +605,7 @@ func _pedals(th: float, br: float) -> void:
 # 0x10400 also passes the angle to a point six segments ahead (0x10010), but drops it unless it is within
 # 0x40 raw (0.001 units): in effect always 0, so it is left out here (it would bend the rules below slightly).
 # The game's positive angle turns right (left key -> step -32, right key -> 28, joystick x grows to the right:
-# assumed from the key order of the config at 0x36b12); the sandbox frame is mirrored, positive = left.
+# assumed from the key order of the config at 0x36b12); the Reloaded frame is mirrored, positive = left.
 
 ## Keys (0x483e4): target +-27 units; step = PBS 0x300 x (PBS 0x30c - min(PBS 0x310 x floor|v|, 1.5)),
 ## at most 1.6 x 0x300 (Viper: 6.4 units below 15 m/s, 4.8 at 25, 2.8 from 38 m/s on). Moving forward the
@@ -624,7 +624,7 @@ func _steer_keys(dir: int) -> void:
 			if dir == 0: st /= 2.0
 	steer = move_toward(steer, target, st)
 
-## Joystick angle for the stick position x (-1..1, positive = left as everywhere in the sandbox).
+## Joystick angle for the stick position x (-1..1, positive = left as everywhere in Reloaded).
 ## 0x4e0b8: step j = floor(x_game x 35) -+ 3 (dead zone), -32..31; 0x4853c: angle from the table 0xc538.
 ## analog_fine = the Enhanced patch: linear between neighbouring table values (exe.analog_steering).
 func analog_target(x: float) -> float:
@@ -749,7 +749,7 @@ func _tick(throttle: float, brake: float, steer_in: float) -> void:
 	else:
 		# steer - steer x v / 128, but the game's 32-bit product steer x v (16.16 x 8.8) overflows from
 		# |steer x v| = 128 (units x m/s) on and wraps: the term is (steer x v) mod 256 / 128, so it never
-		# changes the angle by more than 1 unit. fix_steer_overflow (sandbox) computes it in 64 bits.
+		# changes the angle by more than 1 unit. fix_steer_overflow (Reloaded) computes it in 64 bits.
 		var prod := int(steer * 65536.0) * int(floorf(v_long * 256.0))
 		if not fix_steer_overflow: prod = wrapi(prod, -0x80000000, 0x80000000)
 		st = steer - float(prod / 32768) / 65536.0
@@ -922,7 +922,7 @@ func _road_edges() -> void:
 ## wall, take speed off along the road and turn the velocity 2 units away from the wall.
 ## A hard wall (fence type 0) hit with more than 6 m/s across the road is a crash for the sound (0x404f0).
 ## NOT PORTED: the crash branch (0x3ff76): from 24 m/s across at over 35 m/s (34 / 45 in mode M) the game
-## switches the car to its rigid-body crash mode; the sandbox only sets wall_spin and stays on the road.
+## switches the car to its rigid-body crash mode; Reloaded only sets wall_spin and stays on the road.
 func _wall(side: int, pen: float, fence: int, h: float) -> void:
 	wall_side = side; wall_hits += 1
 	pos += Vector2(cos(h), -sin(h)) * (pen * side)        # right of the road is (-cos h, sin h)
@@ -1076,7 +1076,7 @@ func render_clearance() -> float:
 	return maxf(lerpf(prev_height - prev_road_height, height - road_height, k), 0.0)
 
 ## Body orientation for drawing: heading, pitch and roll of the car (interpolated between ticks).
-## Local axes as in the sandbox: +z forward, +x left, +y up.
+## Local axes as in Reloaded: +z forward, +x left, +y up.
 func render_basis(h: float) -> Basis:
 	var k: float = clamp(_acc * TICK, 0.0, 1.0)
 	var pt := lerpf(prev_pitch, pitch, k) + lerpf(prev_shake_pitch, shake_pitch, k)
@@ -1118,7 +1118,7 @@ func _outside_lanes() -> bool:
 	var lat := track.lateral(segment, pos)
 	return lat > lr * w or lat < -ll * w
 
-# compatibility with the sandbox UI
+# compatibility with the Reloaded UI
 var vx: float:
 	get: return v_long
 var yaw_rate: float:

@@ -18,11 +18,11 @@ const ART_SIZE := Vector2(640, 480)
 const BORDER_COLOR := Color(0.06, 0.06, 0.07)
 ## Filter for the upscaled 640x480 art. Linear: smooth at any window size (the game shows the pixels 1:1).
 const ART_FILTER := CanvasItem.TEXTURE_FILTER_LINEAR
-## The sandbox has no police cars, so the radar detector (0x30214, level [0xa814] 0..6 from the distance to
+## Reloaded has no police cars, so the radar detector (0x30214, level [0xa814] 0..6 from the distance to
 ## a police car in track segments, 0x80164) always shows level 0: every light dark.
 const RADAR_LEVEL := 0
 ## Speedometer in mph: the English art has mph dials and the game's metric switch ([0x7d140]) only changes
-## the scale to 20 km/h per dial step (0x2ff44); the sandbox keeps the dial's own unit.
+## the scale to 20 km/h per dial step (0x2ff44); Reloaded keeps the dial's own unit.
 const MPH_PER_MPS := 0x23d70 / 65536.0   # 2.24 (0x2fd8a)
 
 var info := {}                 # the car's JSON, empty = no cockpit
@@ -111,7 +111,7 @@ func _draw() -> void:
 		draw_set_transform(a.position, 0.0, Vector2(k, k))
 	_shape_at("dash", Vector2.ZERO)
 	# steering wheel frame by |steering| (car +0x18, 0x31789), side by its sign; the game's negative = left,
-	# the sandbox's steer is positive to the left
+	# Reloaded's steer is positive to the left
 	var wheel: Dictionary = info["wheel"]
 	var limits: Array = wheel["limits"]
 	var st := absf(car.steer); var f := 0
@@ -146,7 +146,7 @@ static func _pt(v: Variant) -> Vector2:
 	return Vector2(float(a[0]), float(a[1]))
 
 ## Needle from the centre to a point between two tips (0x2fc40): the tips are one dial step apart.
-## The game interpolates in whole pixels; the sandbox in floats (the art is drawn larger).
+## The game interpolates in whole pixels; Reloaded in floats (the art is drawn larger).
 func _needle_tip(tips: Array, value: float) -> Vector2:
 	var i := clampi(int(floorf(value)), 0, tips.size() - 1)
 	var j := mini(i + 1, tips.size() - 1)

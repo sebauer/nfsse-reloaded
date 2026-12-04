@@ -34,7 +34,7 @@ func _init() -> void:
 	if trace != "": FileAccess.open(trace, FileAccess.WRITE).store_string(out)
 	print("%s auto=%s rally=%s: 0-60 %.2f  0-100 %.2f  1/4mi(v-dist) %.2f @ %.1f  1/4mi(world) %.2f @ %.1f  vmax %.1f km/h" % [name, auto, rally, t60, t100, qm, qmv, qz, qzv, car.v_long * 3.6])
 	if check:
-		# reference: Viper, automatic, pedal ramp (sandbox values of 2026-12-03)
+		# reference: Viper, automatic, pedal ramp (Reloaded values of 2026-12-03)
 		var ok := absf(t60 - 4.93) < 0.005 and absf(t100 - 10.80) < 0.005 and absf(qm - 13.37) < 0.005 and absf(qmv - 113.8) < 0.05
 		print("accel: %s (expect 0-60 4.93, 0-100 10.80, 1/4 mi 13.37 @ 113.8)" % ("PASS" if ok else "FAIL"))
 		quit(0 if ok else 1)

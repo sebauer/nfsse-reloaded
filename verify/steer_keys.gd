@@ -14,7 +14,7 @@ func _init() -> void:
 	car.auto_reverse = false; car.ramp_pedals = false; car.steer_input = true; car.steer_analog = false
 	var out := ""
 	for row in cfg.sched:
-		car._tick(float(row[0]) / 255.0, float(row[1]) / 255.0, -float(row[2]))   # sandbox: positive = left
+		car._tick(float(row[0]) / 255.0, float(row[1]) / 255.0, -float(row[2]))   # Reloaded: positive = left
 		out += "%.5f %.5f %.5f %.5f %.5f %.5f %d %d\n" % [car.v_long, car.v_lat, -car.yaw, -car.steer, car.slide_f, car.slide_r, car.front_flags, car.rear_flags]
 	FileAccess.open(dst, FileAccess.WRITE).store_string(out)
 	quit()

@@ -1,6 +1,6 @@
-# Sandbox: open points
+# NFSSE Reloaded: open points
 
-One list for everything known to be missing, approximated or unconfirmed in the physics sandbox. Details and
+One list for everything known to be missing, approximated or unconfirmed in NFSSE Reloaded. Details and
 addresses are in toolkit/docs/EXE.md; this file only tracks what is left. Tick or remove an item when it is done.
 
 Status words: **missing** = not ported; **approx** = ported with assumed values; **unconfirmed** = ported from a
@@ -19,7 +19,7 @@ static reading, not checked by emulation or in the game.
   different, the cause is outside the car tick: to check in the game whether the gravel starts at the same place
   (verge vs. drawn road edge), and the speed loss on the AL1 shoulder at full throttle / coasting.
   Gravel squeal slots 38/40 and the louder road noise follow the surface as in the code, **unconfirmed** by ear.
-- [ ] Quarter mile with the automatic gearbox in the game as a cross-check (sandbox: 13.4 s @ 114 mph).
+- [ ] Quarter mile with the automatic gearbox in the game as a cross-check (NFSSE Reloaded: 13.4 s @ 114 mph).
 
 ## Physics
 
@@ -31,7 +31,7 @@ static reading, not checked by emulation or in the game.
 - [ ] Burnout / forced throttle block `0x3ed8e..0x3eea8` **missing**.
 - [ ] Drag / 8 while roll > 10 (`0x3f30d`) **missing**.
 - [ ] Rally mode yaw controller `0x41365` **missing** (cheat only).
-- [ ] Automatic gearbox start: the game starts in N and the shift-up key selects D (`0x48714`); the sandbox
+- [ ] Automatic gearbox start: the game starts in N and the shift-up key selects D (`0x48714`); NFSSE Reloaded
   starts in 1st (about 0.1 s difference).
 - [x] Sign hit box: the model's box as in the game (`+0x64e` width x, `+0x64a` length z, full extents, compared
   with their halves in `0x1ee80`), from the `cfm.py` export (Viper 4.52 × 1.92 m); PBS length/width without one.
@@ -46,7 +46,7 @@ static reading, not checked by emulation or in the game.
 ## Sound
 
 - [ ] Tyre squeal pan probably mirrored: emulation (`verify/emu/sound.py`) gives pan 44 on channel 4
-  in the EXE vs 83 in the sandbox; `SKID_PAN_SIGN` in car_sound.gd (marked not confirmed) is likely -1.
+  in the EXE vs 83 in NFSSE Reloaded; `SKID_PAN_SIGN` in car_sound.gd (marked not confirmed) is likely -1.
 
 - [ ] Landing thump (slot 37) **missing**.
 - [ ] Outside view: pan is always centre; the game takes it from the camera angle.
@@ -57,12 +57,12 @@ static reading, not checked by emulation or in the game.
 ## Views and graphics
 
 - [ ] Game HUD missing: in the cockpit view the top band (the 32-row bar of the 640x480 layout) is empty in the
-  sandbox; the game shows race time, lap time, the ticket/police indicator, gear, distance (miles) and lap count
+  NFSSE Reloaded; the game shows race time, lap time, the ticket/police indicator, gear, distance (miles) and lap count
   there, plus the mini map (bottom right) and in the chase views the R&T tachometer (bottom left)
   (Sebastian's comparison screenshots, 2026-12-03). Knowledge exists from the patcher: nfsse/hud.py, nfsse/layout.py
-  in nfsse-enhanced, toolkit/docs/EXE.md HUD sections. The sandbox's debug HUD text should move out of the way (toggle) once the game HUD is in.
+  in nfsse-enhanced, toolkit/docs/EXE.md HUD sections. NFSSE Reloaded's debug HUD text should move out of the way (toggle) once the game HUD is in.
 
-- [ ] Fences misplaced (AL1, e.g. segment ~298, left side): in the sandbox the fence runs right at the road
+- [ ] Fences misplaced (AL1, e.g. segment ~298, left side): in NFSSE Reloaded the fence runs right at the road
   edge and follows it in waves; in the game it stands further out on the grass and runs straight
   (Sebastian's comparison screenshots, 2026-12-03). The fence comes from the converter's glb, not from our code.
   Find how the game places fences (TRI per-node fence flags/texture, which side, at which distance: barrier,
@@ -74,7 +74,7 @@ static reading, not checked by emulation or in the game.
   per drawn frame, i.e. at its frame rate) and moves the mirror too (game mirror matrix not traced); camera
   angles are not quantised to 1/16384 circle (`0x140fb`). Not compared with the game.
 - [x] Car body: the lean `+0x369` / ¾ `+0x365` of the car drawing (`0x66dd9`) is applied to the whole model.
-  **Unconfirmed** against the game (signs by the sandbox convention); per tick, not interpolated. Now only the
+  **Unconfirmed** against the game (signs by the NFSSE Reloaded convention); per tick, not interpolated. Now only the
   target of the visual suspension (Modernisation), which tilts the body without the wheels.
 - [ ] Rear-view mirror: own view record (view object `0xe8e28`), camera position and left-right flip **approx**;
   shares the horizon scale with the main view.
@@ -82,7 +82,7 @@ static reading, not checked by emulation or in the game.
   640x384 window below the 32-row bar).
 - [ ] Chase camera: the "at most 6 m above ground" clamp (`0x13e9a`) **missing**; whether `0x136b0` runs per
   tick or per frame is **unconfirmed**. Road cameras (modes 4+) **missing**.
-- [ ] Horizon on circuits (TR1-TR7): the game draws a 3D ring (`0x4ace8`), the sandbox the open-road panorama.
+- [ ] Horizon on circuits (TR1-TR7): the game draws a 3D ring (`0x4ace8`), NFSSE Reloaded the open-road panorama.
 - [ ] Cockpit: radar lights stay dark (no police); speedometer always mph; needles not snapped to pixels;
   gear lever animation **unconfirmed**; in-cockpit key toggles and texts (`0x2f644`, `0x30d8c`) **missing**.
 - [x] Car model: the game's high-poly model from the CFM (`toolkit/nfsse/cfm.py`, `car_mesh.gd`), every car with an export,

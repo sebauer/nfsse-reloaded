@@ -1,6 +1,6 @@
 extends SceneTree
 # Track replay for emu/cmp_trk.py: start state and per-tick steering / throttle of an EXE run from --in=JSON;
-# writes one line per tick to --out=TXT (columns: see emu/cmp_trk.py). With "closed": true the sandbox runs the
+# writes one line per tick to --out=TXT (columns: see emu/cmp_trk.py). With "closed": true Reloaded runs the
 # same driver as emu/drive.py on its own state instead of replaying the EXE's steering.
 func _init() -> void:
 	var src := ""; var dst := ""
@@ -13,7 +13,7 @@ func _init() -> void:
 	car.load_pbs(JSON.parse_string(FileAccess.get_file_as_string("res://cars/DVIPER.json")))
 	var road := TrackRoad.load_json("res://tracks/%s/%s_road.json" % [cfg.track, cfg.track])
 	car.set_track(road)
-	# start: TRI x -> sandbox -x, orientation -> -heading
+	# start: TRI x -> Reloaded -x, orientation -> -heading
 	car.pos = Vector2(-float(cfg.x), float(cfg.z)); car.heading = -float(cfg.head) * TAU / 256.0
 	car.segment = int(cfg.seg)
 	if float(cfg.v) != 0.0: car.set_speed(float(cfg.v))
@@ -25,7 +25,7 @@ func _init() -> void:
 	var lane: float = cfg.get("lane", 2.0)
 	for i in steer.size():
 		if closed_loop:
-			# the same driver as drive.py, on the sandbox's own state (game units: positive = right)
+			# the same driver as drive.py, on Reloaded's own state (game units: positive = right)
 			var look := 3 + int(car.v_long / 4.0)
 			var ori := -road.heading[road.node(mini(car.segment + look, road.count - 1))]
 			var he := wrapf((ori - (-car.heading)) * 256.0 / TAU, -128.0, 128.0)
