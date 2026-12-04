@@ -84,6 +84,13 @@ vertical, so the car keeps its place in the frame; positive = counter-clockwise 
 out to the car's right). Distance, height, easing, slope term (scaled by the cosine of the pan) and the wall
 clamp work as before. The cockpit and in-car views ignore it.
 
+Not in the game: look back (panel checkbox "Look back with B", default on; `--nolookback` = off). While `B` is held
+the chase views (modes 2, 3, old camera) turn 180° about the car like the pan, in 0.18 s with smoothstep easing, and
+turn back on release from wherever the turn is; the sky follows the camera. The cockpit and in-car views cut at
+once to a rear bumper camera (car frame, 0.6 m above the road, 0.1 m behind the model box's rear end, looking back
+with the chase views' projection: fov 96, row 224); no dashboard and no mirror while it is on, the HUD shows the
+tachometer and map as outside the cockpit. The sound view does not change (`main.gd` `LOOK_BACK_TIME`).
+
 Not confirmed: whether the game updates the camera per physics tick or per drawn frame (NFSSE Reloaded eases
 per 30 Hz tick), and that the car's origin is on the road surface (NFSSE Reloaded's is; the 3D models support it: their tyres end
 2.3 cm below the origin).

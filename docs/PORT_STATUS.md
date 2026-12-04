@@ -24,9 +24,10 @@ Viper, full throttle from standstill, measured like the game's statistics (clock
 Nitro (engine force block `0x3ed8e`, checked by emulation: `verify/emu/nitro.py`): with the clutch engaged a boost
 tick forces full throttle, skips the rev limiter and multiplies the engine force by 4; from a standstill or in low
 gears the rear wheels spin (burnout, skid marks). "NITRO cheat" switches the game's flag `[0x4cca0]` (the cheat
-`NITRO` typed in the menu): `N` with `Shift` or `B` starts a 2 s boost (rpm to redline + 1200), the next one can
-start 2 s after it ends. Without the cheat the game boosts every tick `B` + `R` + `W` are held with the automatic
-gearbox (rpm held at redline + 1200).
+`NITRO` typed in the menu): `N` with `Shift` starts a 2 s boost (rpm to redline + 1200), the next one can
+start 2 s after it ends. The game also accepts `N` with `B`, and without the cheat it boosts every tick `B` + `R` + `W`
+are held with the automatic gearbox (rpm held at redline + 1200): both are not wired to keys in Reloaded (`B` is the
+look-back key; the block and its inputs stay in `car_model.gd`, compared by `verify/emu/nitro.py`).
 
 Driving aids and handbrake (checked by emulation: `verify/emu/aids.py`). ABS and traction control are player
 options of the game (panel checkboxes "ABS" / "Traction control", game defaults: ABS on, traction control off;

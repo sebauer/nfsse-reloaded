@@ -34,7 +34,7 @@ debug text shows instead (each says so in the status line); a track needs only i
 
 Then open this folder (the repository root) in Godot 4.5 and run it (F5).
 
-Controls: arrows (or W / S / D), `A` / `Z` = shift up / down, `T` = automatic / manual gearbox, `Space` = handbrake, `N` + `Shift` / `B` = nitro (cheat), `B` + `R` + `W` = nitro, `R` = reset, `H` = horn, `C` = next view (cockpit, in-car, chase near, chase far),
+Controls: arrows (or W / S / D), `A` / `Z` = shift up / down, `T` = automatic / manual gearbox, `Space` = handbrake, `N` + `Shift` = nitro (only with the "NITRO cheat" checkbox on), `B` (held) = look back (Reloaded, switchable), `R` = reset, `H` = horn, `C` = next view (cockpit, in-car, chase near, chase far),
 `F1` = game settings panel (car, track, view, driving options, sound, soft shadows, shadow distance, car materials and reflections; open at startup, right edge below the game HUD's bar), `F2` = physics
 panel of the car (PBS sliders, Reload / Reset / Export JSON and the status line; closed at startup, beside the game
 settings panel), `F3` = Reloaded's debug overlay (top left below the game HUD's bar; cycles off -> debug text + FPS
@@ -45,7 +45,7 @@ The graph shows the frame times of the last 5 s (green up to 60 FPS, yellow up t
 and the physics ticks (30 Hz) per drawn frame.
 
 Command line (after `--`): `--track=AL1`, `--seg=300`, `--car=CZR1`, `--cam=0..3` (game view, 4 = the old
-NFSSE Reloaded camera), `--pan=<deg>` (camera pan), `--nopanel` (both panels hidden), `--nodebug` (debug overlay off at startup), `--physics` (physics panel open), `--shot=<png>`, `--stand`, `--speed=<km/h>`,
+NFSSE Reloaded camera), `--pan=<deg>` (camera pan), `--nolookback` (look back with B off), `--nopanel` (both panels hidden), `--nodebug` (debug overlay off at startup), `--physics` (physics panel open), `--shot=<png>`, `--stand`, `--speed=<km/h>`,
 `--hudscale=<0.4..1>` (size of the HUD's tachometer and map, default 0.65), `--steer=<-1..1>` (with `--seg` and `--shot`: steering held, 1 = left key), `--brake`, `--shotair=<n>`,
 `--shotframe=<n>` (with `--seg`: shoot at drawn frame n instead of 120), `--release=<n>` (with `--brake`: release
 the brake below 50 km/h and shoot n frames later), `--manual` / `--auto` (gearbox; manual is the default), `--race` (race simulation on),

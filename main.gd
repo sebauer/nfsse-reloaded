@@ -228,6 +228,18 @@ const GAME_CAM_RATE := 30.0
 const GAME_CAM_PITCH_SCALE := 1.25
 ## Old Reloaded camera (smoothed heading, 9 m behind, 3.5 m up, looking at a point 4 m ahead).
 const OLD_CAM_FOV := 65.0
+## Look back (Reloaded only, not in NFS SE; panel checkbox "Look back with B", default on): while B is held the
+## chase views (modes 2, 3 and the old Reloaded camera) turn 180° about the car, offset and view heading together
+## like the camera pan, in LOOK_BACK_TIME with smoothstep easing; releasing B turns back the same way, from
+## wherever the turn is (look_back_t runs linearly between 0 and 1, the angle is PI × smoothstep of it). The views
+## from the driver's seat (cockpit, in-car) cut at once to a rear bumper camera instead: in the car's frame
+## (heading, pitch, roll, no easing), BUMPER_CAM_HEIGHT above the road and BUMPER_CAM_GAP behind the rear end
+## (half the model box length, else half the PBS length), looking backwards with the chase views' projection
+## (fov 96, centre row 224); no dashboard and no mirror while it is on. Camera only: car, physics and the sound
+## view are untouched.
+const LOOK_BACK_TIME := 0.18
+const BUMPER_CAM_HEIGHT := 0.6
+const BUMPER_CAM_GAP := 0.1
 
 ## Sky shader: heading -> u (repeating, optionally every second width mirrored), tan(elevation) -> row.
 ## Above the picture the colour of its first pixel, below it the colour of its last pixel, as in the game
@@ -352,6 +364,7 @@ func _setup_input() -> void:
 	var map := {
 		"throttle": [KEY_UP, KEY_W], "brake": [KEY_DOWN, KEY_S],
 		"left": [KEY_LEFT], "right": [KEY_RIGHT, KEY_D], "reset": [KEY_R], "horn": [KEY_H], "view": [KEY_C], "panel": [KEY_F1],
+		"look_back": [KEY_B],          # Reloaded: look back while held (LOOK_BACK_TIME)
 		"physics_panel": [KEY_F2],     # F3 (debug overlay) and F8 (game HUD) are handled in hud.gd; P is kept for the pause
 		# the game's shift keys A / Z (0x48714); T switches automatic / manual (Reloaded)
 		"shift_up": [KEY_A], "shift_down": [KEY_Z], "gearbox": [KEY_T],
@@ -859,6 +872,14 @@ func _build_ui() -> void:
 		cam_pan = deg_to_rad(v)
 		pan_label.text = "Camera pan: %+d° (chase views; 0 = game camera)" % int(v))
 	box.add_child(pan_slider); pan_label.text = "Camera pan: +0° (chase views; 0 = game camera)"
+	# Reloaded only: look back while B is held (LOOK_BACK_TIME; --nolookback = off)
+	var look := CheckBox.new(); look.text = "Look back with B (chase: turn; cockpit/in-car: rear bumper cam)"
+	look.focus_mode = Control.FOCUS_NONE
+	look_back_on = not "--nolookback" in OS.get_cmdline_user_args(); look.button_pressed = look_back_on
+	for k in ["font_color", "font_pressed_color", "font_hover_color", "font_hover_pressed_color"]:
+		look.add_theme_color_override(k, Color(1, 0.85, 0.3))
+	look.toggled.connect(func(on: bool) -> void: look_back_on = on)
+	box.add_child(look)
 	var lines := CheckBox.new(); lines.text = "Show virtual road (centre, verges, walls)"
 	lines.focus_mode = Control.FOCUS_NONE
 	lines.toggled.connect(func(on):
@@ -876,7 +897,7 @@ func _build_ui() -> void:
 	mode.focus_mode = Control.FOCUS_NONE
 	mode.toggled.connect(func(on): car.mode_m = on; car._update_limits(0.0))
 	box.add_child(mode)
-	var nitro := CheckBox.new(); nitro.text = "NITRO cheat (flag [0x4cca0]; N + Shift / B: 2 s boost)"
+	var nitro := CheckBox.new(); nitro.text = "NITRO cheat (flag [0x4cca0]; N + Shift: 2 s boost)"
 	nitro.focus_mode = Control.FOCUS_NONE
 	nitro.toggled.connect(func(on: bool) -> void: car.nitro_cheat = on)
 	box.add_child(nitro)
@@ -1242,6 +1263,8 @@ var cam_select: OptionButton
 var cam_pan := 0.0           # Reloaded: chase views orbit the car by this angle (radians; positive = counter-clockwise
 							 # seen from above, the camera swings out to the car's right)
 var pan_slider: HSlider
+var look_back_on := true     # Reloaded: B looks back (LOOK_BACK_TIME); panel checkbox, --nolookback = off
+var look_back_t := 0.0       # chase views' turn, 0 = forward ... 1 = backwards (linear; eased in _update_camera)
 var hud_scale_slider: HSlider   # game panel: GameHud.element_scale (--hudscale=<0.4..1>)
 var steer_pad := false       # steering with the gamepad's left stick (the game's joystick path)
 var gearbox_check: CheckBox  # automatic / manual gearbox (T)
@@ -1250,11 +1273,10 @@ var tc_check: CheckBox
 
 ## Simulation runs in the car's own fixed 30 Hz ticks; stepped here per rendered frame.
 func _simulate(dt: float) -> void:
-	var key_b := Input.is_physical_key_pressed(KEY_B)
-	if Input.is_action_just_pressed("reset") and not key_b: _reset()     # R with B held: the nitro combination
-	# nitro (0x3ed8e): N with Shift or B starts a NITRO cheat boost; B + R + W with the automatic (no cheat)
-	car.nitro_keys = Input.is_physical_key_pressed(KEY_N) and (key_b or Input.is_physical_key_pressed(KEY_SHIFT))
-	car.nitro_combo = car.auto_shift and key_b and Input.is_physical_key_pressed(KEY_R) and Input.is_physical_key_pressed(KEY_W)
+	if Input.is_action_just_pressed("reset"): _reset()
+	# nitro (0x3ed8e): with the NITRO cheat checkbox on, N + Shift starts a boost (the game's N + B alternative and
+	# its B + R + W combination with the automatic are not wired in Reloaded: B is the look-back key)
+	car.nitro_keys = Input.is_physical_key_pressed(KEY_N) and Input.is_physical_key_pressed(KEY_SHIFT)
 	if Input.is_action_just_pressed("gearbox"): gearbox_check.button_pressed = not car.auto_shift   # calls set_automatic
 	car.handbrake = Input.is_action_pressed("handbrake")     # the race take-over (race_end.gd) overrides it per tick
 	var i := _input_axis()
@@ -1358,7 +1380,7 @@ func _process(dt: float) -> void:
 			if w.name.begins_with("wheel_f"): w.rotation.y = deg_to_rad(car.steer_eff * 360.0 / 256.0)
 	var d := car.dbg
 	var gname := "%s (%s; A/Z shift, T)" % [car.gear_name(), "auto" if car.auto_shift else "manual"]
-	hud.text = "%s   %3d km/h   Gear %s   %5d rpm%s\nSlip angle F %5.1f°  R %5.1f°   Grip usage F %3d%%  R %3d%%\nGrip limit F %4.1f  R %4.1f m/s²   Long. %5.1f  Lat. %5.1f m/s²   Yaw %5.1f°/s\nSteering %s %5.1f  effective %5.1f (1/256 circle)%s%s\n%s\nArrows/WASD · R = reset · H = horn · C = view · F1 = settings · F2 = physics · F3 = this text / FPS graph · F8 = HUD · gamepad" % [
+	hud.text = "%s   %3d km/h   Gear %s   %5d rpm%s\nSlip angle F %5.1f°  R %5.1f°   Grip usage F %3d%%  R %3d%%\nGrip limit F %4.1f  R %4.1f m/s²   Long. %5.1f  Lat. %5.1f m/s²   Yaw %5.1f°/s\nSteering %s %5.1f  effective %5.1f (1/256 circle)%s%s\n%s\nArrows/WASD · R = reset · H = horn · C = view · B = look back · F1 = settings · F2 = physics · F3 = this text / FPS graph · F8 = HUD · gamepad" % [
 		car.car_name, int(car.v_long * 3.6), gname, int(car.rpm), "  [Rally]" if car.mode_m else "",
 		d.get("slip_f", 0.0), d.get("slip_r", 0.0), int(d.get("sat_f", 0.0) * 100), int(d.get("sat_r", 0.0) * 100),
 		d.get("lim_f", 0.0), d.get("lim_r", 0.0), d.get("ax", 0.0), d.get("ay", 0.0), rad_to_deg(car.yaw_rate),
@@ -1394,14 +1416,20 @@ func _update_camera(dt: float, rh: float) -> void:
 		cam_select.select(cam_mode)
 		race_start.end_intro()                           # the game: mode 8 -> view key -> mode 0
 	if race_start.intro:
+		look_back_t = 0.0
 		_start_camera(); return
 	var mode := cam_mode
 	if mode == CAM_COCKPIT and not cockpit.loaded(): mode = CAM_COCKPIT_FALLBACK   # no dashboard export
 	# crash: [0x65c98] = 60 (0x1d7db) makes the camera leave the views from inside the car (0x14aa9)
 	if car.crashed and (mode == CAM_COCKPIT or mode == CAM_IN_CAR): mode = CAM_COCKPIT_FALLBACK
 	var inside := mode == CAM_COCKPIT or mode == CAM_IN_CAR
+	# Reloaded: look back (LOOK_BACK_TIME): the bumper camera for the views from the seat, else the chase turn
+	var back := look_back_on and Input.is_action_pressed("look_back")
+	var bumper := back and inside
+	look_back_t = move_toward(look_back_t, 1.0 if back and not inside else 0.0, dt / LOOK_BACK_TIME)
+	var look := PI * smoothstep(0.0, 1.0, look_back_t)
 	body.visible = not inside
-	cockpit.visible = mode == CAM_COCKPIT
+	cockpit.visible = mode == CAM_COCKPIT and not bumper
 	mirror_vp.render_target_update_mode = SubViewport.UPDATE_ALWAYS if cockpit.visible else SubViewport.UPDATE_DISABLED
 	snd.in_car = inside if sound_view == 0 else sound_view == 1
 	if mode >= GAME_CAMS.size():
@@ -1409,15 +1437,21 @@ func _update_camera(dt: float, rh: float) -> void:
 		cam.projection = Camera3D.PROJECTION_PERSPECTIVE; cam.fov = OLD_CAM_FOV
 		_set_horizon_scale(GAME_CAM_FOV_DEG)
 		cam_heading = lerp_angle(cam_heading, rh, 1.0 - exp(-6.0 * dt))
-		var fwd := Vector3(sin(cam_heading + cam_pan), 0, cos(cam_heading + cam_pan))
+		var fwd := Vector3(sin(cam_heading + cam_pan + look), 0, cos(cam_heading + cam_pan + look))
 		cam.position = body.position - fwd * 9.0 + Vector3(0, 3.5, 0)
 		cam.look_at(body.position + fwd * 4.0 + Vector3(0, 1.0, 0))
 		return
-	_game_projection(mode)
+	_game_projection(CAM_IN_CAR if bumper else mode)
 	if inside:
 		# type 0: fixed in the car with its heading, pitch and roll, no easing (0x13780 ... 0x1387c, 0x140ef)
 		cam_heading = rh; cam_seg = car.segment
 		var cb := Basis(Vector3.UP, rh) * Basis(Vector3.RIGHT, -car.pitch) * Basis(Vector3(0, 0, 1), car.roll)
+		if bumper:
+			# Reloaded: rear bumper camera, looking backwards along the car's -z (no PI turn as below)
+			var l: float = car.model_box.z if car.model_box != Vector3.ZERO else float(car.pbs.get("length", 4.4))
+			cam.position = body.position + cb * Vector3(0, BUMPER_CAM_HEIGHT, -(l / 2.0 + BUMPER_CAM_GAP))
+			cam.basis = cb
+			return
 		var o: Vector3 = GAME_CAMS[mode][1]
 		if mode == CAM_COCKPIT: o.y = float(car.pbs.get("menu_36c", o.y))   # eye height PBS 0x36c (0x147b2)
 		cam.position = body.position + cb * o
@@ -1437,7 +1471,7 @@ func _update_camera(dt: float, rh: float) -> void:
 	# offset in the car frame (Reloaded: x left, y up, z forward), turned by the car's pitch and roll and the
 	# camera heading (0x13544); the camera looks along the same frame, pitch × 1.25 (0x1409c). Reloaded: the pan
 	# turns the offset and the view heading together about the vertical, so the car keeps its place in the frame.
-	var yaw := Basis(Vector3.UP, cam_heading + cam_pan)
+	var yaw := Basis(Vector3.UP, cam_heading + cam_pan + look)   # Reloaded: + the look-back turn
 	# Reloaded: level while the car tumbles in a crash (the body's angles would turn the view upside down)
 	var cpitch := 0.0 if car.crashed else car.pitch
 	var tilt := Basis(Vector3(0, 0, 1), 0.0 if car.crashed else car.roll)
@@ -1450,7 +1484,7 @@ func _update_camera(dt: float, rh: float) -> void:
 		var len := maxf(Vector2(road.pos[n1].x - road.pos[n0].x, road.pos[n1].z - road.pos[n0].z).length(), 0.01)
 		var f := clampf(road.along(car.segment, car.pos) / len, 0.0, 1.0)
 		var sl := lerpf(road.slope[n0], road.slope[n1], f)
-		p.y += 0.5 * sin(sl * (0.75 if sl > 0.0 else 1.5)) * off.z * cos(cam_pan)   # along the car only
+		p.y += 0.5 * sin(sl * (0.75 if sl > 0.0 else 1.5)) * off.z * cos(cam_pan + look)   # along the car only
 		# keep the camera between the track's invisible walls (0x13eb7 ... 0x14067): its own segment, and the
 		# offset across the road clamped to the barrier distances of that node
 		var d := car.segment - cam_seg

@@ -78,7 +78,7 @@ models additionally need AndyGura's [nfs-resources-converter](https://github.com
 Blender; without them everything else is built and the script prints the manual steps. Then open the folder in
 Godot 4.5 and run it (F5).
 
-Controls in short: arrows (or WASD) to drive, `A` / `Z` to shift, `C` for the next view, `R` to reset, `F1` game
+Controls in short: arrows (or WASD) to drive, `A` / `Z` to shift, `C` for the next view, `B` (held) to look back, `R` to reset, `F1` game
 settings, `F2` physics sliders, `F3` debug overlay. Full list of controls, options and command line:
 [docs/SETUP.md](docs/SETUP.md); every exported asset: [ASSETS.md](ASSETS.md).
 
