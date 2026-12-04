@@ -303,6 +303,11 @@ static reading, not checked by emulation or in the game.
   ahead of the drawn car). Open: pieces of 0.4 m show faint seams where they overlap on crests. (Steered front
   wheels need no contact offset: the contact patch stays at the wheel centre.)
 - [x] Car shadow meets the tyres (sun shadow bias / normal bias / splits tuned, `SUN_SHADOW_*` in `main.gd`).
+- [x] Soft shadows (Sebastian, 2026-12-03; game panel "Soft shadows" + softness slider, default on, off = old values
+  exactly): High filter, blur 1.5, sun angle 0.02° (PCSS), `SUN_SOFT_*` in `main.gd`. Open: Godot's directional PCSS
+  is far from physical (0.1° already washes the car's shadow out), so the distance-dependent softening is weak;
+  a real contact-hardening look would need a custom shadow or an extra contact shadow / AO under the car. Track
+  props (trees, signs, lamps) cast no visible shadows (to check: their materials' transparency mode).
 - [x] Camera pan slider (`--pan=<deg>`): orbits the chase views around the car; cockpit/in-car ignore it.
   Open: at side angles the wall clamp pulls the camera in on narrow roads (the car then leaves the frame's
   centre).

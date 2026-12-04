@@ -103,6 +103,16 @@ const SUN_SHADOW_NORMAL_BIAS := 0.5
 const SUN_SHADOW_MAX_DISTANCE := 80.0
 const SUN_SHADOW_SPLITS := Vector3(0.06, 0.18, 0.45)    # split ends × max distance: 4.8, 14.4, 36 m
 const SUN_SHADOW_BLUR := 0.5
+## Soft shadows (Reloaded, game panel "Soft shadows", default on; off = the values above with Godot's default
+## filter, the old hard look): the High filter (also set in project.godot), a wider blur and a sun disc of
+## SUN_SOFT_ANGLE_DEG, so that a shadow gets softer with the distance from its caster (PCSS). Godot's directional
+## PCSS widens far more than a real sun (0.53°): at 0.1° the car's shadow is a faint smudge, at 0.5° it is gone,
+## so the angle stays tiny. Biases unchanged (no acne, the car's shadow still meets the tyres). The panel's
+## softness slider scales blur and angle (1 = these values). --hardshadows / --softness=<k> on the command line.
+const SUN_SOFT_FILTER := RenderingServer.SHADOW_QUALITY_SOFT_HIGH
+const SUN_HARD_FILTER := RenderingServer.SHADOW_QUALITY_SOFT_LOW   # Godot's default
+const SUN_SOFT_BLUR := 1.5
+const SUN_SOFT_ANGLE_DEG := 0.02
 
 ## Skid marks (Reloaded drawing; the condition is the game's, 0x671dc): strip pieces of SKID_PIECE_LEN m in a
 ## ring buffer of SKID_PIECES (4 wheels skidding at 50 m/s: 40 s of marks), SKID_LIFT m above the road against
@@ -317,7 +327,7 @@ func _build_world() -> void:
 	sun.directional_shadow_max_distance = SUN_SHADOW_MAX_DISTANCE; sun.shadow_blur = SUN_SHADOW_BLUR
 	sun.directional_shadow_split_1 = SUN_SHADOW_SPLITS.x; sun.directional_shadow_split_2 = SUN_SHADOW_SPLITS.y
 	sun.directional_shadow_split_3 = SUN_SHADOW_SPLITS.z; sun.directional_shadow_blend_splits = true
-	add_child(sun)
+	add_child(sun); _set_soft_shadows(true, 1.0)
 
 	# ground with a 10 m grid
 	flat_root = Node3D.new(); add_child(flat_root)
@@ -745,6 +755,7 @@ func _build_ui() -> void:
 	incar.select(sound_view)
 	incar.item_selected.connect(func(i: int) -> void: sound_view = i)
 	box.add_child(incar)
+	_add_shadow_controls(box)
 	var keys := Label.new(); keys.text = "F1 = this panel · F2 = physics panel · F3 = debug overlay · F8 = HUD"
 	keys.add_theme_font_size_override("font_size", 12); keys.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
 	box.add_child(keys)
@@ -768,6 +779,27 @@ func _build_ui() -> void:
 	status = Label.new(); status.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
 	status.add_theme_font_size_override("font_size", 12); pbox.add_child(status)
 	_style_panel(box); _style_panel(pbox)
+
+## Sun shadow: soft (SUN_SOFT_*, blur and sun angle × softness) or the old hard values (SUN_SHADOW_*).
+func _set_soft_shadows(on: bool, softness: float) -> void:
+	RenderingServer.directional_soft_shadow_filter_set_quality(SUN_SOFT_FILTER if on else SUN_HARD_FILTER)
+	sun.shadow_blur = SUN_SOFT_BLUR * softness if on else SUN_SHADOW_BLUR
+	sun.light_angular_distance = SUN_SOFT_ANGLE_DEG * softness if on else 0.0
+
+## Game panel: "Soft shadows" checkbox and the softness slider (0 ... 2 × the SUN_SOFT_* values).
+func _add_shadow_controls(box: VBoxContainer) -> void:
+	var soft := CheckBox.new(); soft.focus_mode = Control.FOCUS_NONE
+	var k := HSlider.new(); k.min_value = 0.0; k.max_value = 2.0; k.step = 0.05; k.value = 1.0
+	k.focus_mode = Control.FOCUS_NONE; k.tooltip_text = "Shadow softness (1 = default)"
+	var apply := func(_v = null) -> void:
+		k.editable = soft.button_pressed; _set_soft_shadows(soft.button_pressed, k.value)
+		soft.text = "Soft shadows (softness × %.2f)" % k.value
+	var args := OS.get_cmdline_user_args()
+	soft.button_pressed = not "--hardshadows" in args
+	for a in args:
+		if a.begins_with("--softness="): k.value = float(a.substr(11))
+	soft.toggled.connect(apply); k.value_changed.connect(apply); apply.call()
+	box.add_child(soft); box.add_child(k)
 
 ## Panels: PANEL_W px wide, fonts PANEL_SCALE of Godot's default 16 px and of the labels' own sizes.
 const PANEL_W := 280.0
