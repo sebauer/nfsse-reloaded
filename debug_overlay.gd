@@ -1,7 +1,7 @@
-## Reloaded's debug overlay (top left, toggled with F2 by hud.gd): the debug text main.gd writes into `label`
-## and below it the frame-time line and graph (fps_graph.gd, graph toggled with F4), on a semi-transparent dark
+## Reloaded's debug overlay (top left, F3 cycles it via hud.gd: off -> text + FPS line -> text + FPS line + graph):
+## the debug text main.gd writes into `label` and below it the frame-time line and graph (fps_graph.gd), on a semi-transparent dark
 ## panel. The font size follows the window height so the text stays readable from 720p to 1440p; the panel and
-## the graph scale with it. Shown at startup; hud.gd moves it below the game HUD's top bar (`top`).
+## the graph scale with it. Shown at startup (text + FPS line); hud.gd moves it below the game HUD's top bar (`top`).
 class_name DebugOverlay
 extends PanelContainer
 
@@ -18,6 +18,15 @@ var _sb := StyleBoxFlat.new()
 var top := 0.0 :
 	set(v):
 		if v != top: top = v; position = Vector2(MARGIN, MARGIN + top)
+
+## 0 = off, 1 = text + FPS line (startup), 2 = text + FPS line + frame-time graph.
+var mode := 1 :
+	set(v):
+		mode = v % 3; visible = mode > 0; fps.graph_shown = mode == 2
+
+## F3 (hud.gd): the next state of the cycle.
+func cycle() -> void:
+	mode += 1
 
 func _ready() -> void:
 	position = Vector2(MARGIN, MARGIN + top)

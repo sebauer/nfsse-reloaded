@@ -19,7 +19,8 @@
 ## Race simulation on (`start` enabled, race_start.gd): the clock is the game's race clock ([0x65c94] - 300,
 ## 0x2d3ac), the start lights (0x2dbbc) replace the bar while the clock is under 360, the yellow time appears
 ## at clock 390 (0x2d5e5). Off: the clock counts the simulated time since the reset and the bar shows at once.
-## Keys: F2 = Reloaded's debug overlay on/off (shown at startup, placed below the bar), F3 = this HUD on/off.
+## Keys: F3 = Reloaded's debug overlay (cycles off / text + FPS line / + frame-time graph; text + FPS line at startup,
+## placed below the bar), F8 = this HUD on/off (the game's HUD key; its HUD modes are not ported yet).
 class_name GameHud
 extends Control
 
@@ -75,7 +76,7 @@ var hint := ""                 # why there is no HUD (status line), "" = fine
 var car: CarModel
 var road: TrackRoad
 var exterior := true           # tachometer and map: every view except the cockpit (mode 0)
-var debug_label: DebugOverlay  # Reloaded's debug overlay (main.gd), toggled with F2, kept below the bar
+var debug_label: DebugOverlay  # Reloaded's debug overlay (main.gd), cycled with F3, kept below the bar
 var clock := 0.0               # race time in seconds: the race clock - 300 with the race simulation, else since
 							   # the last reset
 var start: RaceStart           # main.gd's race start (race clock, start lights); null or disabled = own clock
@@ -144,8 +145,8 @@ func step(dt: float, c: CarModel, r: TrackRoad, outside: bool) -> void:
 func _input(event: InputEvent) -> void:
 	var k := event as InputEventKey
 	if k == null or not k.pressed or k.echo: return
-	if k.physical_keycode == KEY_F2 and debug_label != null: debug_label.visible = not debug_label.visible
-	if k.physical_keycode == KEY_F3: visible = not visible
+	if k.physical_keycode == KEY_F3 and debug_label != null: debug_label.cycle()
+	if k.physical_keycode == KEY_F8: visible = not visible
 
 ## Screen y of the bar's bottom edge (start lights included), 0 when the HUD is hidden or has no art.
 func bar_bottom() -> float:
