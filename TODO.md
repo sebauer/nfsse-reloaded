@@ -46,7 +46,7 @@ static reading, not checked by emulation or in the game.
   "engine blown?".)
 - [ ] Car to car collisions, traffic, opponents, police: **missing**; formula documented (`0x1c6a4`,
   `0x1e314`, impulse `0x2afb8` not read).
-- [ ] Phantom collision on Rusty Springs (TR1), TR2 and TR3 (Sebastian, 2026-12-03): shortly before the first arch ahead of the
+- [ ] Phantom collision on Rusty Springs (TR1) and TR2-TR4 (Sebastian, 2026-12-03): shortly before the first arch ahead of the
   last right-hand bend, on the inside of the bend, something rams the car. It is not the track walls (barrier
   distance). Suspects: a prop/sign hit box (`prop_hit.gd`, props hit 3 on the AL1 drive; check TR1 separately) or a roadside object
   placed too close to the road, the sign gate `0x1c918` (`+0x80` assumption, see above), or the TRI wall type /
@@ -67,6 +67,8 @@ static reading, not checked by emulation or in the game.
   before start/finish): again an invisible hit, in a stretch with tall tree walls on both sides. So TR3 has at
   least two places (church, forest bend); note the segments of all of them and check whether they share a node
   property (wall type, shoulder, prop/sign gate) in the TRI.
+  **TR4 too** (Sebastian, 2026-12-03, screenshot at night, chase view, map: a fast left-hand bend, the car near
+  the right edge with a guard rail): the same push. Four circuits now (TR1-TR4), so a shared cause is likely.
   **Symptom (Sebastian):** the car is pushed sideways and the crash sound does **not** play. The wall-hit branch
   plays it for a hard wall (wall type 0 in the TRI, `0x4036b`/`0x4041a`), so this is probably not that branch:
   look at the softer lateral push (wall types other than 0, the shoulder/surface code `0x4030c`/`0x403c3`, the
