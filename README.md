@@ -573,9 +573,12 @@ sun shadows of the track and of the car itself, ambient, tunnel light) and gives
   painted over the heuristic grid; the grid letters can be edited too. `car_materials.py preview` writes the
   textures with the classes tinted in, `check` validates a map.
   State: F512TR and DVIPER hand-corrected (windscreens, side and rear windows, headlights, exhausts, vents,
-  number plates); ANSX, CZR1, LDIABL, P911 corrected where in-game feedback found faults (windows glass, roofs,
-  bonnets, the Diablo's body paint, its engine-cover louvres trim); MRX7, TRAFFC, TSUPRA are the heuristic's
-  proposal, not checked by hand (the white NSX still gets glass on some shaded paint of its lower sides). A car without a map
+  number plates); ANSX, CZR1, LDIABL, P911 rebuilt paint-first (the artists shaded
+  the lower body darker, which the heuristic took for trim or glass): the grid keeps only the heuristic's lights,
+  everything else is paint, and regions on the model's own quads carve out windows (glass), intakes, grilles,
+  number plates and the Diablo's engine-cover louvres (trim), headlights / exhausts (chrome), lamp lenses (light)
+  and on the low-poly side textures the painted wheels (rubber); MRX7, TRAFFC, TSUPRA are the heuristic's
+  proposal, not checked by hand. A car without a map
   is drawn as paint everywhere (lit, with the paint values).
 - Shaders: `BODY_LIT_SHADER` / `TYRE_LIT_SHADER` use Godot's standard lighting (sun, its shadows with the
   soft-shadow and shadow-distance settings, ambient, environment radiance), so a level, sunlit surface shows the
