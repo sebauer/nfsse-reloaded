@@ -46,13 +46,19 @@ static reading, not checked by emulation or in the game.
   "engine blown?".)
 - [ ] Car to car collisions, traffic, opponents, police: **missing**; formula documented (`0x1c6a4`,
   `0x1e314`, impulse `0x2afb8` not read).
-- [ ] Phantom collision on Rusty Springs (TR1) (Sebastian, 2026-12-03): shortly before the first arch ahead of the
+- [ ] Phantom collision on Rusty Springs (TR1) and TR2 (Sebastian, 2026-12-03): shortly before the first arch ahead of the
   last right-hand bend, on the inside of the bend, something rams the car. It is not the track walls (barrier
   distance). Suspects: a prop/sign hit box (`prop_hit.gd`, props hit 3 on the AL1 drive; check TR1 separately) or a roadside object
   placed too close to the road, the sign gate `0x1c918` (`+0x80` assumption, see above), or the TRI wall type /
   shoulder data at those nodes. Find the segment (HUD, near the end of the lap), log what the car hits
   (prop index, wall tick, which force), and compare with the game: is there an object there, and does the game
   hit it too?
+  **Same problem on TR2** (Sebastian, 2026-12-03, screenshot with the HUD map: the bend in the left half of the
+  map, the car in the tight left-hand bend on a descent): there the invisible thing is on the **outside** of the
+  bend. Both are circuits (TR1, TR2) in tight bends, so look for a cause they share before chasing single props:
+  e.g. the barrier/wall distance or wall type of nodes in a tight curve (inner/outer side swapping with the
+  bend direction), the sign gate or prop boxes placed along the curve, or the road's lateral limit
+  (`track_road.gd`) where nodes are close together. Check a closed-road-only code path as well.
 - [ ] Own traffic AI (Sebastian, 2026-12-03): road traffic gets its own AI instead of a port of the game's. The
   original behaves very oddly, but one trait is wanted and must stay: traffic cars overtake each other now and
   then, even on roads with only one lane per direction (including using the oncoming lane when it is free).
