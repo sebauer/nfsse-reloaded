@@ -329,6 +329,7 @@ static reading, not checked by emulation or in the game.
   surface (no floating on crests, no seams), surface-dependent look (dark rubber on asphalt, ruts/lighter tracks on
   gravel), and the overlap seams above.
 
+- [ ] Prop shadows, clean solution (Sebastian, 2026-12-04): the current fix (`_add_sun_facing_shadow`, a shadow-only copy of every type-4 prop turned towards the sun) is a stopgap: it doubles the prop instances in the shadow pass (CL1 +798), is fixed to one sun direction (must be re-turned when the sun changes per track), and the visible plane no longer receives shadows (car shadow no longer falls on signs). Replace it with a vertex shader in the shadow pass of the prop materials that turns the plane towards the sun, so there are no copies. Measure FPS before/after; check all tracks, not just CL1/CY1/AL1.
 - [ ] Sound optimisation (Sebastian, 2026-12-03): improve the sound beyond the original's mixer, as a modern layer
   on top of the faithful port (switchable, default on): reverb/echo in tunnels, galleries and under bridges
   (reverb bus per node mode: wet level and decay by the tunnel type and length, a short-lived tail when leaving;
