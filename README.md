@@ -105,7 +105,7 @@ python3 toolkit/nfsse/maskhi.py <game>/SIMDATA/MISC/MASKHI.FSH cars/hud
 Then open this folder (the repository root) in Godot 4.5 and run it (F5).
 
 Controls: arrows (or W / S / D), `A` / `Z` = shift up / down, `T` = automatic / manual gearbox, `Space` = handbrake, `N` + `Shift` / `B` = nitro (cheat), `B` + `R` + `W` = nitro, `R` = reset, `H` = horn, `C` = next view (cockpit, in-car, chase near, chase far),
-`F1` = game settings panel (car, track, view, driving options, sound; open at startup, right edge), `F2` = physics
+`F1` = game settings panel (car, track, view, driving options, sound; open at startup, right edge below the game HUD's bar), `F2` = physics
 panel of the car (PBS sliders, Reload / Reset / Export JSON and the status line; closed at startup, beside the game
 settings panel), `F3` = Reloaded's debug overlay (top left below the game HUD's bar; cycles off -> debug text + FPS
 line -> debug text + FPS line + frame-time graph, text + FPS line at startup), `F8` = the game's HUD (the game's HUD

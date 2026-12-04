@@ -766,10 +766,16 @@ func _build_ui() -> void:
 		btn.pressed.connect(b[1]); row.add_child(btn)
 	status = Label.new(); status.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
 	status.add_theme_font_size_override("font_size", 12); pbox.add_child(status)
+	_style_panel(box); _style_panel(pbox)
+
+## Panels: PANEL_W px wide, fonts PANEL_SCALE of Godot's default 16 px and of the labels' own sizes.
+const PANEL_W := 280.0
+const PANEL_SCALE := 0.75
 
 ## A panel (PanelContainer > ScrollContainer > VBoxContainer) on the layer, full height; returns the box.
 func _ui_panel_box(layer: CanvasLayer) -> VBoxContainer:
 	var panel := PanelContainer.new()
+	var th := Theme.new(); th.default_font_size = roundi(16 * PANEL_SCALE); panel.theme = th
 	panel.anchor_left = 1.0; panel.anchor_right = 1.0; panel.anchor_bottom = 1.0
 	panel.offset_top = 8; panel.offset_bottom = -8
 	layer.add_child(panel)
@@ -779,11 +785,21 @@ func _ui_panel_box(layer: CanvasLayer) -> VBoxContainer:
 	scroll.add_child(box)
 	return box
 
+## Smaller labels (PANEL_SCALE) and long texts wrapped instead of cut at the panel's right edge.
+func _style_panel(box: Control) -> void:
+	for c in box.find_children("*", "Control", true, false):
+		if c is Label and (c as Label).has_theme_font_size_override("font_size"):
+			c.add_theme_font_size_override("font_size", roundi((c as Label).get_theme_font_size("font_size") * PANEL_SCALE))
+		if c is CheckBox: (c as CheckBox).autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+		if c is OptionButton: (c as OptionButton).clip_text = true
+
 ## Game settings panel at the right edge; the physics panel on its left, or at the edge while the other is hidden.
+## Both start below the game HUD's bar, like the debug overlay (GameHud.bar_bottom, per frame from _process).
 func _place_panels() -> void:
-	ui_panel.offset_left = -380; ui_panel.offset_right = -8
-	var x := -372.0 if ui_panel.visible else 0.0
-	phys_panel.offset_left = -380 + x; phys_panel.offset_right = -8 + x
+	var top := 8.0 + (game_hud.bar_bottom() if game_hud != null else 0.0)
+	ui_panel.offset_left = -8 - PANEL_W; ui_panel.offset_right = -8; ui_panel.offset_top = top
+	var x := -(PANEL_W + 8.0) if ui_panel.visible else 0.0
+	phys_panel.offset_left = -8 - PANEL_W + x; phys_panel.offset_right = -8 + x; phys_panel.offset_top = top
 
 func _scan_cars() -> void:
 	car_files.clear(); car_select.clear()
@@ -986,6 +1002,7 @@ func _process(dt: float) -> void:
 	if road != null and road.knocked != prop_drawn: _draw_props()
 	_update_camera(dt, rh)
 	game_hud.step(dt, car, road, not cockpit.visible)       # tachometer and map outside the cockpit view
+	_place_panels()                                         # below the HUD's bar (start lights, F8)
 	_tunnel_light()
 	if car_mesh != null: car_mesh.update(car, dt, cam)      # after the camera: lean, low-poly, wheel side
 	else:
