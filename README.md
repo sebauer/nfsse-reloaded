@@ -105,7 +105,7 @@ python3 toolkit/nfsse/maskhi.py <game>/SIMDATA/MISC/MASKHI.FSH cars/hud
 Then open this folder (the repository root) in Godot 4.5 and run it (F5).
 
 Controls: arrows (or W / S / D), `A` / `Z` = shift up / down, `T` = automatic / manual gearbox, `Space` = handbrake, `N` + `Shift` / `B` = nitro (cheat), `B` + `R` + `W` = nitro, `R` = reset, `H` = horn, `C` = next view (cockpit, in-car, chase near, chase far),
-`F1` = game settings panel (car, track, view, driving options, sound; open at startup, right edge below the game HUD's bar), `F2` = physics
+`F1` = game settings panel (car, track, view, driving options, sound, soft shadows; open at startup, right edge below the game HUD's bar), `F2` = physics
 panel of the car (PBS sliders, Reload / Reset / Export JSON and the status line; closed at startup, beside the game
 settings panel), `F3` = Reloaded's debug overlay (top left below the game HUD's bar; cycles off -> debug text + FPS
 line -> debug text + FPS line + frame-time graph, text + FPS line at startup), `F8` = the game's HUD (the game's HUD
@@ -118,7 +118,8 @@ Command line (after `--`): `--track=AL1`, `--seg=300`, `--car=CZR1`, `--cam=0..3
 NFSSE Reloaded camera), `--pan=<deg>` (camera pan), `--nopanel` (both panels hidden), `--physics` (physics panel open), `--shot=<png>`, `--stand`, `--speed=<km/h>`,
 `--hudscale=<0.4..1>` (size of the HUD's tachometer and map, default 0.65), `--steer=<-1..1>` (with `--seg` and `--shot`: steering held, 1 = left key), `--brake`, `--shotair=<n>`,
 `--shotframe=<n>` (with `--seg`: shoot at drawn frame n instead of 120), `--release=<n>` (with `--brake`: release
-the brake below 50 km/h and shoot n frames later), `--manual` / `--auto` (gearbox; manual is the default), `--race` (race simulation on).
+the brake below 50 km/h and shoot n frames later), `--manual` / `--auto` (gearbox; manual is the default), `--race` (race simulation on),
+`--hardshadows` (soft shadows off), `--softness=<k>` (shadow softness, 0 ... 2, 1 = default).
 Screenshot runs (`--shot`) start in D, every other start in N.
 
 Race simulation (panel checkbox "Race simulation", or `--race`; default off): switches on the game's race logic:
@@ -398,6 +399,15 @@ linear tonemapper at exposure 1: no filmic or AgX desaturation, and the horizon 
 unchanged like the track. Shadows keep the ambient part (40 %). The sun's shadow uses small biases (0.02 m,
 normal bias 0.5) over 80 m with sharp near splits (4.8 / 14.4 / 36 m), so the car's shadow meets the tyres
 (Godot's defaults 0.1 / 2.0 over 100 m left a visible gap). Values at the top of `main.gd`.
+
+Soft shadows (game panel checkbox "Soft shadows" with a softness slider, default on; `--hardshadows` /
+`--softness=<k>`): Godot's High shadow filter (`soft_shadow_filter_quality` in project.godot, switched at run time
+with `RenderingServer.directional_soft_shadow_filter_set_quality`), shadow blur 1.5 and a sun angle of 0.02°,
+so the edges get softer with the distance from the caster (PCSS) while the car's shadow stays dark at the tyres.
+The slider scales blur and angle (0 ... 2 ×). Godot's directional PCSS widens far more than a real sun would: at
+0.1° the car's shadow is already a faint smudge, at 0.3 ... 0.6° it disappears, hence the tiny angle. Biases are
+unchanged (no acne, no gap at the tyres). Off = the old values exactly (Godot's default filter Soft Low, blur 0.5,
+angle 0; pixel-identical screenshots). Cost: about 0.4 ms per frame in one short run (AL1 chase view, 1600×900).
 
 Tunnels (node modes 4, 7, 9, 12, 13): the roof blocks the sun and would leave only the 40 % ambient, much darker
 than the game's unlit drawing. While the camera is in a tunnel the sun fades out and the ambient goes up to 1
