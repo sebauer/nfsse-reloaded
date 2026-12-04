@@ -191,7 +191,7 @@ Approximated or missing:
   linear amplitude. Pan 0 is the left: that follows from the game's own geometry (a car left of the camera
   gets pan 0), not from the mixer itself (`PAN_ZERO_IS_LEFT` at the top of `car_sound.gd`).
 - Godot resamples with its own filter; the game's mixer ran at the sound card's rate, so the tone differs.
-- No opponents, traffic or police, no car-to-car crashes, (ABS silences the tyres of a braking axle on every 4th tick: slide amount 0, as in the game). Track 5 of the game plays sample 33 on its bridges by speed (`0x5356d`): not ported.
+- No opponents, traffic or police, no car-to-car crashes. ABS silences the tyres of a braking axle on every 4th tick (slide amount 0), as in the game. Track 5 of the game plays sample 33 on its bridges by speed (`0x5356d`): not ported.
 
 ## Steering
 

@@ -77,7 +77,7 @@ var road: TrackRoad
 var exterior := true           # tachometer and map: every view except the cockpit (mode 0)
 var debug_label: DebugOverlay  # Reloaded's debug overlay (main.gd), toggled with F2, kept below the bar
 var clock := 0.0               # race time in seconds: the race clock - 300 with the race simulation, else since
-                               # the last reset
+							   # the last reset
 var start: RaceStart           # main.gd's race start (race clock, start lights); null or disabled = own clock
 var lap := 1                   # circuits: current lap (car +0x50), counted here from the segment wrap
 var lap_start := 0.0           # clock at the start of the current lap
