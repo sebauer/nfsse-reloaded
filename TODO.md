@@ -245,6 +245,20 @@ static reading, not checked by emulation or in the game.
   "Car model" Heave). Constants checked by Sebastian in motion (2026-12-03). Left: no per-wheel road contact (the
   wheels follow the body's road plane, not the road under each tyre); no heave from road bumps.
 
+## Code quality
+
+- [ ] GDScript debugger warnings (Sebastian, 2026-12-03, screenshot of the editor's debugger on script reload;
+  many repeats, among them `car_model.gd:450`): (1) `INTEGER_DIVISION` "Decimal part will be discarded":
+  mostly deliberate, the port mirrors the EXE's integer arithmetic (`idiv`, shifts), so do NOT change the maths:
+  mark each intended site with `@warning_ignore("integer_division")` (or use `/` on floats only where the
+  game does) and review the rest; an unintended one would be a real physics bug, so check every site once.
+  (2) Shadowing: local variable `tr` shadows `Object.tr()`, parameter `p` shadows the class variable `p` (car_model
+  line 56), parameter `name` shadows `Node.name`, local `step` / parameter `step` shadow the function `step` (line
+  125), variable/parameter `len` has the name of the built-in `len()`. Rename them (after the Crash mode, ABS and
+  sound work have landed, to avoid merge conflicts in car_model.gd/car_sound.gd/main.gd), then reimport and
+  check that the debugger is quiet; physics results must stay identical (`verify/run_all.sh`). Consider failing
+  the headless verify runs on new warnings.
+
 ## Verification debt
 
 Ported from a static reading only, not compared by emulation: wall crash branch, signs, chase camera,
