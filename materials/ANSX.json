@@ -1,7 +1,7 @@
 {
  "format": "nfsse-car-materials/1",
  "car": "ANSX",
- "source": "heuristic (car_materials.py suggest), not corrected by hand",
+ "source": "heuristic (car_materials.py suggest) + hand corrections (regions)",
  "paint_hue_deg": null,
  "textures": {
   "bott": {
@@ -276,7 +276,10 @@
     "ttttttttggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttt",
     "tttttttttgggggggggggggggggggggggggggggggggggggggggggggggggggggggggggttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttt"
    ],
-   "regions": []
+   "regions": [
+    {"class": "glass", "px": true, "note": "rear window (its whole quad)", "poly": [[114, 14], [100, 47], [43, 39], [83, 3]]},
+    {"class": "paint", "px": true, "note": "top of the rear spoiler / tail (its whole quad)", "poly": [[41, 62], [1, 51], [43, 39], [100, 47]]}
+   ]
   },
   "shad": {
    "size": [4, 1],
@@ -350,7 +353,9 @@
     "ppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppp",
     "ppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppp"
    ],
-   "regions": []
+   "regions": [
+    {"class": "glass", "px": true, "note": "windscreen (its whole quad)", "poly": [[57, 0], [121, 0], [97, 55], [52, 37]]}
+   ]
   }
  },
  "paint_grey_value": 0.706
