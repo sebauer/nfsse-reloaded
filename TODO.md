@@ -112,8 +112,10 @@ static reading, not checked by emulation or in the game.
 
 - [ ] Landing thump (slot 37) **missing**. Sebastian, 2026-12-03: after a landing from a big jump the game's crash
   sound is not played at all in Reloaded (queued together with the wall/collision crash sounds and the
-  handbrake). Check which sound the game plays on a landing (the thump, or the crash bank) and its trigger
-  (the airborne -> grounded change, vertical speed threshold) in EXE.md "Car sound" and the sound code.
+  handbrake). Sebastian: the thump may well play, but after a big landing the game normally ALSO plays the crash
+  sound, in addition to it. So there are probably two cues: the thump on every landing and the crash sound above a
+  vertical-speed (or suspension/heave) threshold. Find both triggers and the threshold in EXE.md "Car sound" and
+  the sound code (the airborne -> grounded change), and how the crash sound's volume depends on the impact.
 - [ ] Outside view: pan is always centre; the game takes it from the camera angle.
 - [ ] Sign hit and wall crash volume/pan **approx** (`0x7fb58`).
 - [ ] Opponent and traffic voices **missing**.
