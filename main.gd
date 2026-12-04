@@ -287,12 +287,15 @@ func _setup_input() -> void:
 		"left": [KEY_LEFT], "right": [KEY_RIGHT, KEY_D], "reset": [KEY_R], "horn": [KEY_H], "view": [KEY_C], "panel": [KEY_F1],
 		# the game's shift keys A / Z (0x48714); T switches automatic / manual (Reloaded)
 		"shift_up": [KEY_A], "shift_down": [KEY_Z], "gearbox": [KEY_T],
+		"handbrake": [KEY_SPACE],      # the game's handbrake (control word bit 0x8000); gamepad: A / south button
 	}
 	for action in map:
 		if not InputMap.has_action(action): InputMap.add_action(action)
 		for k in map[action]:
 			var e := InputEventKey.new(); e.physical_keycode = k
 			InputMap.action_add_event(action, e)
+	var hb := InputEventJoypadButton.new(); hb.button_index = JOY_BUTTON_A
+	InputMap.action_add_event("handbrake", hb)
 
 func _build_world() -> void:
 	var we := WorldEnvironment.new()
@@ -706,6 +709,15 @@ func _build_ui() -> void:
 	gearbox_check.focus_mode = Control.FOCUS_NONE; gearbox_check.button_pressed = car.auto_shift
 	gearbox_check.toggled.connect(func(on: bool) -> void: car.set_automatic(on))
 	box.add_child(gearbox_check)
+	# driving aids, player options with the game's defaults (ABS on, traction control off); greyed out for a car
+	# without them (PBS 0x334 / 0x338), as the game's menu shows N/A (_update_aid_checks)
+	abs_check = CheckBox.new(); abs_check.focus_mode = Control.FOCUS_NONE; abs_check.button_pressed = car.abs_option
+	abs_check.toggled.connect(func(on: bool) -> void: car.abs_option = on)
+	box.add_child(abs_check)
+	tc_check = CheckBox.new(); tc_check.focus_mode = Control.FOCUS_NONE; tc_check.button_pressed = car.tc_option
+	tc_check.toggled.connect(func(on: bool) -> void: car.tc_option = on)
+	box.add_child(tc_check)
+	_update_aid_checks()
 	race_check = CheckBox.new(); race_check.text = "Race simulation (finish take-over, start area)"
 	race_check.focus_mode = Control.FOCUS_NONE; race_check.button_pressed = race_end.enabled
 	race_check.toggled.connect(_set_race_sim)
@@ -774,6 +786,7 @@ func _on_car_selected(i: int) -> void:
 	car.load_pbs(data)
 	cam_heading = car.heading
 	_sync_sliders()
+	_update_aid_checks()
 	status.text = "%s loaded" % car.car_name
 	var no_sound := snd.load_car(car.car_name)       # reloads the sound banks for this car
 	if no_sound != "": status.text += "\n" + no_sound
@@ -782,6 +795,13 @@ func _on_car_selected(i: int) -> void:
 	var no_model := _load_body(car.car_name)             # and its 3D model
 	if no_model != "": status.text += "\n" + no_model
 	if game_hud.hint != "": status.text += "\n" + game_hud.hint
+
+## ABS / traction control checkboxes: enabled only for a car that has the aid (PBS 0x334 / 0x338).
+func _update_aid_checks() -> void:
+	if abs_check == null: return
+	abs_check.disabled = not car.abs_pbs; tc_check.disabled = not car.tc_pbs
+	abs_check.text = "ABS (player option, PBS 0x334)%s" % ("" if car.abs_pbs else ": not on this car")
+	tc_check.text = "Traction control (player option, PBS 0x338)%s" % ("" if car.tc_pbs else ": not on this car")
 
 func _reload_car() -> void:
 	if car_select.selected >= 0: _on_car_selected(car_select.selected)
@@ -841,6 +861,8 @@ var cam_pan := 0.0           # Reloaded: chase views orbit the car by this angle
 var pan_slider: HSlider
 var steer_pad := false       # steering with the gamepad's left stick (the game's joystick path)
 var gearbox_check: CheckBox  # automatic / manual gearbox (T)
+var abs_check: CheckBox      # player options ABS / traction control
+var tc_check: CheckBox
 
 ## Simulation runs in the car's own fixed 30 Hz ticks; stepped here per rendered frame.
 func _simulate(dt: float) -> void:
@@ -850,6 +872,7 @@ func _simulate(dt: float) -> void:
 	car.nitro_keys = Input.is_physical_key_pressed(KEY_N) and (key_b or Input.is_physical_key_pressed(KEY_SHIFT))
 	car.nitro_combo = car.auto_shift and key_b and Input.is_physical_key_pressed(KEY_R) and Input.is_physical_key_pressed(KEY_W)
 	if Input.is_action_just_pressed("gearbox"): gearbox_check.button_pressed = not car.auto_shift   # calls set_automatic
+	car.handbrake = Input.is_action_pressed("handbrake")     # the race take-over (race_end.gd) overrides it per tick
 	var i := _input_axis()
 	snd.horn = Input.is_action_pressed("horn")
 	snd.listener_distance = cam.position.distance_to(body.position)

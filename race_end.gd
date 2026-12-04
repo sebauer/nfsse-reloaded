@@ -12,15 +12,15 @@
 ## - State 2, or the car stands across the road (heading within 1/32 circle of square to the node orientation):
 ##   brake pedal 250, throttle 0, handbrake off, longitudinal car-frame speed +0x68 = 0, yaw rate -= 1/8; the
 ##   steering +0x18 follows the lateral speed by 3 units per tick, at most about 25 (into the slide).
-## - Else (state 0 -> 1): throttle 0 and the handbrake (+0x3f5, key bit 8: rear brake 40, front 0, 0x40b2b);
+## - Else (state 0 -> 1): throttle 0 and the handbrake (+0x3f5: no rear drive, rear brake force 40, 0x40b2b);
 ##   full lock (30 units) for 6 ticks towards the nearer barrier, then the other way, the side picked once from
 ##   the offset across the road on the first tick: a handbrake turn until the car stands across the road.
 ## - Both: tick counter +0x4fa + 1, car-frame speeds +0x60 / +0x68 lose 1/8 (they are the previous tick's values
 ##   the drive train of the next physics tick uses; the physics recomputes them from the world velocity).
 ## The brake pedal in the second branch stays as the player's keys left it.
 ##
-## Reloaded: car_model.gd has no handbrake (the game's handbrake key is not ported). The turn is steered as in
-## the game without it, unless the car model offers a `handbrake` property.
+## Reloaded: the take-over sets `car.handbrake` (the input the car tick copies into +0x3f5), which overrides the
+## player's handbrake key as 0x10180 overrides the key input in the game.
 ##
 ## Race simulation (Reloaded option, main.gd checkbox "Race simulation" / `--race`, default off): `enabled`
 ## switches the race logic above on. Off, nothing of it runs: no race status, no start-area hold, no take-over.
@@ -109,7 +109,7 @@ func _take(car: CarModel) -> void:
 func _release(car: CarModel) -> void:
 	if _saved.is_empty(): return
 	car.steer_input = _saved.steer_input; car.ramp_pedals = _saved.ramp_pedals
-	if "handbrake" in car: car.set("handbrake", false)
+	car.handbrake = false
 	_saved.clear()
 
 ## 0x10180, then the physics tick.
@@ -127,7 +127,7 @@ func _autopilot(car: CarModel, player_brake: float) -> void:
 		car.steer = -steer_g
 		car.yaw -= car.yaw / 8.0
 		car.v_long = 0.0
-		if "handbrake" in car: car.set("handbrake", false)
+		car.handbrake = false
 		car.ramp_pedals = false; brk = BRAKE / 255.0
 		state = 2
 	else:
@@ -136,7 +136,7 @@ func _autopilot(car: CarModel, player_brake: float) -> void:
 			offset = road.lateral(car.segment, car.pos)
 		car.ramp_pedals = _saved.ramp_pedals
 		car.pedal_pos = 0                                               # +0x3b1 = 0 after the pedal code
-		if "handbrake" in car: car.set("handbrake", true)
+		car.handbrake = true
 		state = 1
 		var dl := absf(road.barrier_l[n] + offset)                      # room to the left barrier
 		var dr := absf(offset - road.barrier_r[n])                      # to the right one

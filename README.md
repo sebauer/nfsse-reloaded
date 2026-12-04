@@ -7,8 +7,8 @@ the game, and tune its values live with sliders. The tuned values can be written
 toolkit/docs/EXE.md "Car physics"): 30 Hz ticks, world velocity, velocity-cancelling axle forces with the PBS grip
 curves, friction circle, weight transfer, engine, rpm, wheelspin and automatic gearbox, drag and rolling
 resistance, pedal rates, steering input (keys and joystick), slide amounts and skid marks, 1.25 position
-scale. Left out so far: ABS and traction control, the yaw controller of the rally mode, collisions between
-cars. On a track the parts that read the track data are active as well (see "Tracks").
+scale, ABS, traction control and the handbrake. Left out so far: the yaw controller of the rally mode, collisions
+between cars. On a track the parts that read the track data are active as well (see "Tracks").
 
 The car model without a track was compared tick by tick with the EXE's own car update running in an emulator
 (straight line, braking, steering, rally mode): speeds agree within 0.1 m/s, gear changes on the same tick.
@@ -24,6 +24,21 @@ gears the rear wheels spin (burnout, skid marks). "NITRO cheat" switches the gam
 `NITRO` typed in the menu): `N` with `Shift` or `B` starts a 2 s boost (rpm to redline + 1200), the next one can
 start 2 s after it ends. Without the cheat the game boosts every tick `B` + `R` + `W` are held with the automatic
 gearbox (rpm held at redline + 1200).
+
+Driving aids and handbrake (checked by emulation: `verify/emu/aids.py`). ABS and traction control are player
+options of the game (panel checkboxes "ABS" / "Traction control", game defaults: ABS on, traction control off;
+greyed out for a car without them). The NSX, ZR1 and Supra have both, the F512TR, RX-7 and 911 ABS only, the Viper
+and the Diablo neither (PBS `0x334` / `0x338`). ABS: the wheels never lock under the brake pedal (no 5/8 sliding
+grip), the friction circle clamps instead of scaling the forces, the analog brake acts at once; every 4th tick
+(the game's tick flag) it also clears the slide amount of a braking axle, so the tyres are quiet and leave fewer
+skid marks. Traction control: a driven axle spinning in first gear keeps its full lateral force (without it the game
+divides it by 8), and every 4th tick with the throttle over 40 the drive force is cut to 3/4 in first gear, the longitudinal tyre force loses
+what is over the friction circle, and above 7 units of drive force the throttle pedal drops by 12. Handbrake
+(`Space`, gamepad A; control word bit `0x8000`): no drive and brake force 40 on the rear axle, the front brake
+stays the pedal's, the braking limit of the brake pedal over 100 applies, the friction circle scales, a rear axle
+over 1.25 × its limit locks even with ABS, and both aids are off. In the rally mode the handbrake is the brake
+pedal at 250. The same car field is set by the rpm clamp: above 11000 rpm (a down shift at speed) the car brakes
+as with the handbrake for that tick.
 
 Gearbox as in the game (selector `+0x3e9`, shift keys `0x48714`, checked by emulation: `verify/emu/gearbox.py`):
 the car starts in N. Automatic (default): `A` moves the selector up R → N → D, `Z` down D → N → R (down from D
@@ -88,9 +103,9 @@ python3 toolkit/nfsse/maskhi.py <game>/SIMDATA/MISC/MASKHI.FSH cars/hud
 
 Then open this folder (the repository root) in Godot 4.5 and run it (F5).
 
-Controls: arrows (or W / S / D), `A` / `Z` = shift up / down, `T` = automatic / manual gearbox, `N` + `Shift` / `B` = nitro (cheat), `B` + `R` + `W` = nitro, `R` = reset, `H` = horn, `C` = next view (cockpit, in-car, chase near, chase far),
+Controls: arrows (or W / S / D), `A` / `Z` = shift up / down, `T` = automatic / manual gearbox, `Space` = handbrake, `N` + `Shift` / `B` = nitro (cheat), `B` + `R` + `W` = nitro, `R` = reset, `H` = horn, `C` = next view (cockpit, in-car, chase near, chase far),
 `F1` = hide the settings panel, `F2` = Reloaded's debug text, `F3` = the game's HUD, gamepad (left stick,
-triggers).
+triggers, A = handbrake).
 
 Command line (after `--`): `--track=AL1`, `--seg=300`, `--car=CZR1`, `--cam=0..3` (game view, 4 = the old
 NFSSE Reloaded camera), `--pan=<deg>` (camera pan), `--nopanel`, `--shot=<png>`, `--stand`, `--speed=<km/h>`,
@@ -158,8 +173,8 @@ Approximated or missing:
   with "Not confirmed" at the top of `car_sound.gd`).
 - Godot resamples with its own filter; the game's mixer ran at the sound card's rate, so the tone differs.
 - The pan in the outside view is always centre (the game takes it from the camera angle).
-- No opponents, traffic or police, no car-to-car crashes, no landing thump (the physics is planar), no ABS
-  (in the game it silences the tyres while it works).
+- No opponents, traffic or police, no car-to-car crashes, no landing thump (the physics is planar). ABS silences
+  the tyres of a braking axle on every 4th tick (slide amount 0), as in the game.
 
 ## Steering
 
@@ -302,8 +317,8 @@ Simplified or missing:
   (45 blocks). Past it, and when rolling back below segment 12 (the car is also held at z >= 18 m there), the game
   takes the car over: throttle off, handbrake, full lock 6 ticks one way and then the other until the car stands
   across the road, then brake 250 with the steering following the slide until it stops. NFSSE Reloaded does the
-  same without the handbrake (not ported), so the turn is wider and may end at the barrier; the car stops about
-  160 nodes before the end. The HUD shows "NOT RACING (start area)" / "FINISHED"; R resets to the start. Should a
+  same (with the handbrake); the car stops about 160 nodes before the end (AL1 at 237 km/h: turned across the road
+  in 35 ticks, stopped after 8.1 s, no crash). The HUD shows "NOT RACING (start area)" / "FINISHED"; R resets to the start. Should a
   car still leave the road data (race simulation off, or the turn fails), NFSSE Reloaded puts it back at the start
   once it is 2 m past the last node or behind node 0 along the road, or 10 m below the road (the game has no road
   there: its block loader waits for a key past the end of the data). Circuits have no ends.

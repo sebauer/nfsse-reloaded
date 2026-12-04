@@ -23,7 +23,8 @@ data; everything reads the local exports (`cars`, `tracks`) and the game folder.
 ## Standard regression
 
     NFSSE_GAME=<game folder> sh verify/run_all.sh   # Godot checks; plus EXE comparisons if the venv and NFS.EXE exist
-                                                    # (start_lights.py of them prints PASS / FAIL too)
+                                                    # (start_lights.py of them prints PASS / FAIL too;
+                                                    # aids.py prints differences only)
 
 Exits 1 on a FAIL. Reference values (2026-12-03, a66db7a):
 
@@ -32,7 +33,7 @@ Exits 1 on a FAIL. Reference values (2026-12-03, a66db7a):
 | `accel.gd --check` | Viper, automatic, start in N with D selected on the first tick: 0-60 mph 4.93 s, 0-100 mph 10.80 s, 1/4 mi 13.37 s @ 113.8 mph |
 | `full_drive.gd --check` | AL1: segment 2077/2079, 9 jumps, max air 42 ticks, no NaN, never below the road (also printed: 227.9 s, wall ticks 63) |
 | `pose.gd --check` | wheel contact vs road: rms <= 0.03 m, deepest >= -0.40 m, highest <= 0.40 m (now 0.024 / -0.300 / 0.359) |
-| `race_end.gd --check` | every exported open road: past the finish line (nodes − 181) the game's take-over stops the car before the last node; rolling back below segment 12 it is taken over and held at z >= 18 m (both with the race simulation on); with it off (the default) full throttle past the last node and rolling back past node 0 put the car back at the start (at most 2 m past the end before), no take-over (AL1 now: taken over at 1900, crashes into the barrier, put back and stopped on 1918 after 11.9 s; resets after 10.5 s / 3.4 s; the below-the-road check skips crash ticks) |
+| `race_end.gd --check` | every exported open road: past the finish line (nodes − 181) the game's take-over stops the car before the last node; rolling back below segment 12 it is taken over and held at z >= 18 m (both with the race simulation on); with it off (the default) full throttle past the last node and rolling back past node 0 put the car back at the start (at most 2 m past the end before), no take-over (AL1 now: taken over at 1900, handbrake turn 35 ticks, stopped on 1921 after 8.1 s, no crash; resets after 10.5 s / 3.4 s; the below-the-road check skips crash ticks) |
 | `race_start.gd --check` | Viper on AL1, race simulation on: shift up held from tick 0 never selects D (car does not move, N); up on tick 149 ignored, a fresh press on tick 150 (clock 300) selects D, none held over; lamps by clock (lamp i from 60 i, green from 300), bar from tick 180, race time = (clock − 300) / 60, start camera ends (tick 75); off: D on tick 0, moving at once |
 
 When a physics change moves these on purpose, update the values in the scripts and here.
@@ -62,6 +63,7 @@ Run as `Godot --headless --path . -s res://verify/<script> [-- args]`. Most of t
 | `camera_landing.gd` | cockpit camera offsets around the big AL1 jump landing |
 | `gearbox.gd` | NFSSE Reloaded side of `emu/gearbox.py` (`--in= --out=`) |
 | `nitro.gd` | NFSSE Reloaded side of `emu/nitro.py` (`--in= --out=`) |
+| `aids.gd` | NFSSE Reloaded side of `emu/aids.py` (`--in= --out=`) |
 | `crash.gd` | NFSSE Reloaded side of `emu/crash.py` (`--in= --out=`, several runs per call) |
 | `scen.gd`, `trk_replay.gd`, `steer_keys.gd`, `sound_cmp.gd`, `lean.gd` | NFSSE Reloaded side of the `emu/` comparisons (`--in= --out=`) |
 
@@ -83,6 +85,7 @@ speed is positive = left like NFSSE Reloaded's `v_lat`.
 | `drive_keys.py [kmh] [--named]` | keyboard input 0x483e4 every tick: tap / hold at 50..200 km/h, standing start, braking; slide amounts, axle flags, skid marks |
 | `gearbox.py [case]` | N start, shift keys and the pedal input 0x48990 every tick: automatic N -> D (also from revs), R and back, D -> N -> D; manual up / down shifts, N, R |
 | `nitro.py [case] [-v]` | nitro block 0x3ed8e: NITRO cheat (N + Shift at a standstill, at speed, during the lockout, with the clutch open, manual gearbox) and the B + R + W flag [0x4ccac]; boost ticks, v, rpm, v_engine, rear slide amount |
+| `aids.py [case ...] [-v]` | ABS (+0x492 / +0x4b6), traction control (+0x48e / +0x4b2) and the handbrake +0x3f5 (control word bit 0x8000; rally: brake 250; the rpm clamp sets the same field), aids active every 4th tick (0x409e5); 14 cases: braking with / without ABS, keys and analog, TC launches, handbrake turns, overrev; v, v_lat, yaw, rpm, slide amounts, flags, active ticks |
 | `crash.py [case ...] [-v]` | crash mode (car mode 4): 14 wall hits on AL1 (sides, speeds, a tunnel); trigger and kick, body over the first 10 ticks started from Reloaded's own trigger and from the EXE's body, and how the crash ends (drive on / put back, ticks, place) |
 | `steer_input.py` | 0x483e4 / 0x4853c against a Python copy of NFSSE Reloaded's steering input formulas (20000 random states; no Godot) |
 | `lean.py` | body lean +0x365 / +0x369 (cockpit camera input) |
