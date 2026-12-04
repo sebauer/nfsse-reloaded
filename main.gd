@@ -948,25 +948,6 @@ func _build_ui() -> void:
 		look.add_theme_color_override(k, Color(1, 0.85, 0.3))
 	look.toggled.connect(func(on: bool) -> void: look_back_on = on)
 	box.add_child(look)
-	# Reloaded only: lights at the painted tunnel lamps (track_lights.gd; --nolights = off, --lightstrength=<k>)
-	var args := OS.get_cmdline_user_args()
-	TrackLights.enabled = not "--nolights" in args
-	for a in args:
-		if a.begins_with("--lightstrength="): TrackLights.strength = clampf(float(a.substr(16)), 0.0, 2.0)
-	var lights := CheckBox.new(); lights.text = "Tunnel lights (at the lamps painted in the tunnels)"
-	lights.focus_mode = Control.FOCUS_NONE; lights.button_pressed = TrackLights.enabled
-	for k in ["font_color", "font_pressed_color", "font_hover_color", "font_hover_pressed_color"]:
-		lights.add_theme_color_override(k, Color(1, 0.85, 0.3))
-	lights.toggled.connect(func(on: bool) -> void: TrackLights.enabled = on)
-	box.add_child(lights)
-	var ll := Label.new(); ll.add_theme_font_size_override("font_size", 13)
-	ll.add_theme_color_override("font_color", Color(1, 0.85, 0.3))
-	var ls := HSlider.new(); ls.min_value = 0.0; ls.max_value = 2.0; ls.step = 0.05; ls.value = TrackLights.strength
-	ls.focus_mode = Control.FOCUS_NONE; ls.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-	ls.size_flags_vertical = Control.SIZE_SHRINK_CENTER; ls.tooltip_text = "Energy of the tunnel lights (1 = default)"
-	var set_ls := func(v: float) -> void: TrackLights.strength = v; ll.text = "Light strength × %.2f" % v
-	ls.value_changed.connect(set_ls); set_ls.call(ls.value)
-	var lrow := HBoxContainer.new(); box.add_child(lrow); lrow.add_child(ll); lrow.add_child(ls)
 	var lines := CheckBox.new(); lines.text = "Show virtual road (centre, verges, walls)"
 	lines.focus_mode = Control.FOCUS_NONE
 	lines.toggled.connect(func(on):
@@ -1061,6 +1042,7 @@ func _build_ui() -> void:
 	var tun_row := HBoxContainer.new(); box.add_child(tun_row)
 	for w: Control in [tun, fade_label, fade]: tun_row.add_child(w)
 	_add_shadow_controls(box)
+	_add_tunnel_light_controls(box)
 	_add_car_look_controls(box)
 	var keys := Label.new(); keys.text = "F1 = this panel · F2 = physics panel · F3 = debug overlay · F8 = HUD"
 	keys.add_theme_font_size_override("font_size", 12); keys.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
@@ -1175,6 +1157,28 @@ func _add_shadow_controls(box: VBoxContainer) -> void:
 	ds.value_changed.connect(dist); dist.call(ds.value)   # (a Range outside the tree emits no value_changed)
 	var drow := HBoxContainer.new(); box.add_child(drow); drow.add_child(dl); drow.add_child(ds)
 	var arow := HBoxContainer.new(); box.add_child(arow); arow.add_child(al); arow.add_child(an)
+
+## Game panel, in the light group below the sun / shadow rows (Reloaded only): "Tunnel lights" at the lamps painted
+## in the tunnels (track_lights.gd; --nolights = off) and their "Light strength" slider (--lightstrength=<k>).
+func _add_tunnel_light_controls(box: VBoxContainer) -> void:
+	var args := OS.get_cmdline_user_args()
+	TrackLights.enabled = not "--nolights" in args
+	for a in args:
+		if a.begins_with("--lightstrength="): TrackLights.strength = clampf(float(a.substr(16)), 0.0, 2.0)
+	var lights := CheckBox.new(); lights.text = "Tunnel lights (at the lamps painted in the tunnels)"
+	lights.focus_mode = Control.FOCUS_NONE; lights.button_pressed = TrackLights.enabled
+	for k in ["font_color", "font_pressed_color", "font_hover_color", "font_hover_pressed_color"]:
+		lights.add_theme_color_override(k, Color(1, 0.85, 0.3))
+	lights.toggled.connect(func(on: bool) -> void: TrackLights.enabled = on)
+	box.add_child(lights)
+	var ll := Label.new(); ll.add_theme_font_size_override("font_size", 13)
+	ll.add_theme_color_override("font_color", Color(1, 0.85, 0.3))
+	var ls := HSlider.new(); ls.min_value = 0.0; ls.max_value = 2.0; ls.step = 0.05; ls.value = TrackLights.strength
+	ls.focus_mode = Control.FOCUS_NONE; ls.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	ls.size_flags_vertical = Control.SIZE_SHRINK_CENTER; ls.tooltip_text = "Energy of the tunnel lights (1 = default)"
+	var set_ls := func(v: float) -> void: TrackLights.strength = v; ll.text = "Light strength × %.2f" % v
+	ls.value_changed.connect(set_ls); set_ls.call(ls.value)
+	var lrow := HBoxContainer.new(); box.add_child(lrow); lrow.add_child(ll); lrow.add_child(ls)
 
 ## Game panel: "Car materials" (CarMesh.materials_on; --nocarmat), "Reflect scenery" (CarMesh.scenery, default on; --noscenery)
 ## and the reflection strength slider 0 ... 2 (--reflect=<k>); the paint's clear coat "Coat" 0 ... 1 (--coat=<k>) and

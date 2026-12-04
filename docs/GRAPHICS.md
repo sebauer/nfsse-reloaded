@@ -103,7 +103,8 @@ hard arc in a wide view.
 ### Tunnel lights
 
 Reloaded only (game panel "Tunnel lights", yellow, default on, `--nolights`; "Light strength" 0 ... 2,
-`--lightstrength=<k>`). The game has no lights at all: its tunnel lamps are painted into the ceiling and wall
+`--lightstrength=<k>`; both in the panel's light group, right below the shadow rows "Soft shadows", "Shadow
+distance" and "Sun angle", above the car look controls). The game has no lights at all: its tunnel lamps are painted into the ceiling and wall
 textures, with painted light pools on the road (toolkit/docs/EXE.md "Lights in the tracks"). Reloaded puts real
 Godot lights where those lamps are painted, so the darker tunnel (roof shadow, above) gets light pools on the road
 and lit walls. Tunnels without painted lamps get none and stay dark (the author's decision, no invented lamps).
