@@ -178,6 +178,22 @@ var shift_sound := false            # this tick the countdown reached 11: the ga
 var wall_crash := 0.0               # this tick: speed into a hard wall (fence type 0) in m/s, 0 = none (0x404f0)
 var wall_crash_side := 0
 
+# --- crash mode (car mode 4, 0x1cfe0): a rigid body instead of the car physics, see _crash_start ---
+const CRASH_SND_LEVEL := 0x6666 / 65536.0   # [0xa5d4] after its countdown [0xa5d0] ran out (0x1c896)
+var crashed := false                # car +0x512 == 4 (+0x4f2 = 1): the body moves the car, no input
+var crash := CrashBody.new()        # body struct car +0xc0
+var crash_seg := 0                  # segment of the road frame car +0x8c..+0xb0 (0x7dbd8 when the segment changes)
+var crash_end := 0                  # this tick: the crash ended, 1 = the car drives on (0x1ceb4), 2 = put back on the road
+var crash_sound := 0                # this tick: impact sound type 2 / 4 (0x52e40), 0 = none
+var crash_impact := 0.0             # its impulse (sound slot by its size, 0x52c38)
+var crash_snd_level := CRASH_SND_LEVEL   # [0xa5d4]: an impact sound needs a larger impulse than this
+var crash_snd_wait := 0             # [0xa5d0]
+var crash_count := 0
+var crash_basis := Basis()          # body orientation for drawing (Reloaded axes), this tick and the last one
+var prev_crash_basis := Basis()
+var crash_pos := Vector3.ZERO       # car position (body centre - half height x up), this tick and the last one
+var prev_crash_pos := Vector3.ZERO
+
 func load_pbs(car: Dictionary) -> void:
 	pbs = car
 	car_name = car.get("_name", "car")
@@ -218,6 +234,7 @@ func load_pbs(car: Dictionary) -> void:
 	p["steer_speed_k"] = float(car.get("unk_310", 2621)) / 65536.0
 	p["steer_shl"] = float(_raw_i32(car, 0x314, 1))
 	p["steer_sar"] = float(_raw_i32(car, 0x318, 1))
+	_crash_setup(car)
 	reset()
 
 ## A signed dword of the PBS from the JSON's raw hex dump (fallback without the dump).
@@ -267,6 +284,8 @@ func reset() -> void:
 	if track != null: track.knocked.fill(0)         # zeroed at the race start (0x1c630)
 	sound_pedal = 0; accel_lat = 0.0; lean_roll = 0; lean_pitch = 0
 	last_gear = gear; shift_anim = 0; shift_sound = false; wall_crash = 0.0; wall_crash_side = 0
+	crashed = false; crash_end = 0; crash_sound = 0; crash_impact = 0.0; crash_count = 0
+	crash_snd_level = CRASH_SND_LEVEL; crash_snd_wait = 0
 	if track != null:
 		var s := track.start(START_NODE, track.verge_r[START_NODE] * 0.5)
 		heading = s.heading; segment = s.segment
@@ -777,12 +796,23 @@ func set_speed(forward: float, left := 0.0) -> void:
 ## Position and heading for drawing: interpolated between the last two ticks, so a 30 Hz
 ## simulation looks smooth on a 60/120 Hz display (one tick of latency).
 func render_pos() -> Vector2:
+	if crashed:
+		var p := prev_crash_pos.lerp(crash_pos, clamp(_acc * TICK, 0.0, 1.0))
+		return Vector2(p.x, p.z)
 	return prev_pos.lerp(pos, clamp(_acc * TICK, 0.0, 1.0))
 
 func render_heading() -> float:
 	return lerp_angle(prev_heading, heading, clamp(_acc * TICK, 0.0, 1.0))
 
 func _tick(throttle: float, brake: float, steer_in: float, shift := 0) -> void:
+	# [0xa5d0] / [0xa5d4]: the threshold of the crash impact sound falls back after 10 ticks (0x1c881)
+	if crash_snd_wait > 0: crash_snd_wait -= 1
+	else: crash_snd_level = CRASH_SND_LEVEL
+	crash_end = 0; crash_sound = 0; crash_impact = 0.0
+	if crashed and track != null:
+		_crash_tick()
+		ticked.emit()
+		return
 	var dt := 1.0 / TICK
 	prev_pos = pos; prev_heading = heading; prev_pitch = pitch; prev_roll = roll
 	prev_shake_pitch = shake_pitch; prev_shake_roll = shake_roll
@@ -1026,8 +1056,7 @@ func _road_edges() -> void:
 ## Wall response (0x40461): move the car back by the penetration (+ 0.3 m), cut the speed into the
 ## wall, take speed off along the road and turn the velocity 2 units away from the wall.
 ## A hard wall (fence type 0) hit with more than 6 m/s across the road is a crash for the sound (0x404f0).
-## NOT PORTED: the crash branch (0x3ff76): from 24 m/s across at over 35 m/s (34 / 45 in mode M) the game
-## switches the car to its rigid-body crash mode; Reloaded only sets wall_spin and stays on the road.
+## From 24 m/s across at over 35 m/s (34 / 45 in mode M) the car goes into the crash mode (0x3ff76, _crash_start).
 func _wall(side: int, pen: float, fence: int, h: float) -> void:
 	wall_side = side; wall_hits += 1
 	pos += Vector2(cos(h), -sin(h)) * (pen * side)        # right of the road is (-cos h, sin h)
@@ -1049,7 +1078,8 @@ func _wall(side: int, pen: float, fence: int, h: float) -> void:
 	# 5 units away from it (3.5 at walls with a fence type)
 	var target := h + side * (2.0 + (3.0 if fence == 0 else 1.5)) * ANGLE_UNIT
 	if (m >= 34.0 and speed_est > 45.0) if mode_m else (m >= 24.0 and speed_est > 35.0):
-		wall_spin = true; wall_spins += 1               # the game crashes here (0x3ff76, 0x78204)
+		wall_spin = true; wall_spins += 1
+		_crash_start(side, m, fence, h)                 # 0x3ff76 -> 0x78204 -> 0x1cb14
 	else:
 		var diff := wrapf(target - heading, -PI, PI) * side
 		if v_long > 0.0 and diff > 0.0 and diff < 19.0 * ANGLE_UNIT: heading = target
@@ -1172,6 +1202,7 @@ func place_on_road() -> void:
 	pitch = -pitch_g * ANGLE_UNIT; roll = -roll_g * ANGLE_UNIT
 
 func render_height() -> float:
+	if crashed: return lerpf(prev_crash_pos.y, crash_pos.y, clamp(_acc * TICK, 0.0, 1.0))
 	return lerpf(prev_height, height, clamp(_acc * TICK, 0.0, 1.0))
 
 ## Height above the road plane under the car, interpolated like render_height (drawing only: the visual
@@ -1181,9 +1212,11 @@ func render_clearance() -> float:
 	return maxf(lerpf(prev_height - prev_road_height, height - road_height, k), 0.0)
 
 ## Body orientation for drawing: heading, pitch and roll of the car (interpolated between ticks).
-## Local axes as in Reloaded: +z forward, +x left, +y up.
+## Local axes as in Reloaded: +z forward, +x left, +y up. In a crash: the body's orientation (h unused).
 func render_basis(h: float) -> Basis:
 	var k: float = clamp(_acc * TICK, 0.0, 1.0)
+	if crashed:
+		return Basis(prev_crash_basis.get_rotation_quaternion().slerp(crash_basis.get_rotation_quaternion(), k))
 	var pt := lerpf(prev_pitch, pitch, k) + lerpf(prev_shake_pitch, shake_pitch, k)
 	var rl := lerpf(prev_roll, roll, k) + lerpf(prev_shake_roll, shake_roll, k)
 	return Basis(Vector3.UP, h) * Basis(Vector3.RIGHT, -pt) * Basis(Vector3.BACK, rl)
@@ -1222,6 +1255,196 @@ func _outside_lanes() -> bool:
 	if lr > 0: w = floorf(floorf(track.verge_r[n]) * 256.0 / lr) / 256.0
 	var lat := track.lateral(segment, pos)
 	return lat > lr * w or lat < -ll * w
+
+# --- crash mode (car mode 4) ---
+
+## Body values of the car (PDN, SIMDATA/CARFAMS/<car>.PDN, loaded by 0x1e9cc): half extents, mass and inertia.
+## From the car JSON's "crash" entry ({"half": [x, y, z], "mass": m, "inertia": i}) when an export provides it;
+## else the 3D model's box (the PDN boxes are the model's box within a few mm: Viper 0.962 / 0.574 / 2.262)
+## with mass 1 and inertia 2 (CZR1 and TRAFFC have exactly these, the Viper 1.04 / 2.03).
+func _crash_setup(car: Dictionary) -> void:
+	var c: Dictionary = car.get("crash", {})
+	var half := Vector3(float(car.get("width", 1.9)) / 2.0, 0.58, float(car.get("length", 4.4)) / 2.0)
+	if model_box != Vector3.ZERO: half = model_box / 2.0
+	if c.has("half"): half = Vector3(float(c.half[0]), float(c.half[1]), float(c.half[2]))
+	crash.setup(half, float(c.get("mass", 1.0)), float(c.get("inertia", 2.0)))
+
+## Heading, pitch and roll of the body as the game reads them back each crash tick (0x2cb78): the inverse of
+## the order the crash start builds the matrix in (0x2ccd0): heading, then roll, then pitch.
+func _crash_angles() -> void:
+	var b := crash.reloaded_basis()
+	roll = asin(clampf(b.x.y, -1.0, 1.0))
+	heading = atan2(-b.x.z, b.x.x)
+	pitch = atan2(b.z.y, b.y.y)
+	pitch_g = -pitch / ANGLE_UNIT; roll_g = -roll / ANGLE_UNIT
+
+## Crash start (0x3ff76 in 0x3fed4, then 0x78204 -> 0x1cb14 / 0x1cbb0). The body starts with the car's
+## position (raised by the half height along its up axis), velocity (vy included), the yaw rate as angular
+## velocity about the vertical and a matrix from heading, roll and pitch. Then a kick on the angular velocity
+## in the body's axes: roll and yaw from the speed into the wall, pitch from the angle to the wall, worked
+## out in the game's 16.16 angle units (1/256 circle = 0x10000).
+func _crash_start(side: int, m: float, fence: int, h: float) -> void:
+	var hg := posmod(int(roundf(-heading / ANGLE_UNIT * 65536.0)), 0x1000000)
+	var target := int(roundf(-h / ANGLE_UNIT * 65536.0)) - side * (0x20000 + (0x30000 if fence == 0 else 0x18000))
+	var b := posmod(target - hg, 0x1000000)
+	var c := 0x1000000 - b if b > 0x800000 else b
+	if c > 0x400000: c = 0x1000000 - (b + 0x800000)     # as in the game: negative for b > 128 units
+	var e := mini(int(m * 65536.0) - 0x60000, 0xe0000)  # |across| - 6, at most 14 (m/s)
+	b = (b >> 3) if b < 0x800000 else 0x1000000 - ((0x1000000 - b) >> 3)
+	if b > 0x800000: b -= 0x1000000
+	@warning_ignore("integer_division")
+	var a := ((c >> 16) * e) / 64                      # truncated towards zero (0x3ffd2)
+	var kb := e - a
+	if b <= 0: kb = -kb; e = -e
+	var kc := a
+	if fence == 0: kb = -kb
+	else: kc = -a
+	@warning_ignore("integer_division")
+	var k0 := (kc * 3) / 4
+	@warning_ignore("integer_division")
+	var k1 := e / 4
+	# 0x1cbb0: the body from the car
+	crash.pos = CrashBody.to_body(Vector3(pos.x, height, pos.y))
+	crash.vel = CrashBody.to_body(Vector3(vel.x, vy, vel.y))
+	crash.w = Vector3(0.0, deg_to_rad(yaw * YAW_UNIT), 0.0)
+	crash.set_reloaded_basis(Basis(Vector3.UP, heading) * Basis(Vector3.BACK, roll) * Basis(Vector3.RIGHT, -pitch))
+	crash.pos += crash.m1 * crash.half.y
+	crash.timer = CrashBody.TIMER
+	# 0x78204: the kick, w += k0 x right - k1 x up + kb x back
+	crash.w += (crash.m0 * k0 - crash.m1 * k1 + crash.m2 * kb) / 65536.0
+	crashed = true; crash_count += 1; crash_seg = segment
+	crash_basis = crash.reloaded_basis(); prev_crash_basis = crash_basis
+	crash_pos = CrashBody.from_body(crash.pos - crash.m1 * crash.half.y); prev_crash_pos = crash_pos
+
+## Road frame of the crash (0x7dbd8, body space): node point, its side vector, the direction to the next node
+## and up = right x forward.
+func _crash_frame() -> Array:
+	var n := track.node(crash_seg)
+	var fw := CrashBody.to_body((track.pos[track.node(crash_seg + 1)] - track.pos[n]).normalized())
+	var rt := CrashBody.to_body(track.right[n])
+	return [CrashBody.to_body(track.pos[n]), rt, rt.cross(fw), fw]
+
+## One tick of the crash mode for the player's car (0x1cfe0): integrate the body, collide it with the crash
+## wall on its side of the node, a tunnel ceiling and the road plane, write it back to the car. The countdown
+## (300) runs 1 per tick, 3 while the body is slow and lies on a side, its roof or its wheels; the car drives
+## on (0x1ceb4) when it is slow, upright and faces along the road, and is put back on the road (lane centre,
+## standing, N) when the countdown runs out.
+func _crash_tick() -> void:
+	prev_pos = pos; prev_heading = heading; prev_height = height; prev_pitch = pitch; prev_roll = roll
+	prev_road_height = road_height
+	prev_crash_basis = crash_basis; prev_crash_pos = crash_pos
+	prev_shake_pitch = 0.0; prev_shake_roll = 0.0; shake_pitch = 0.0; shake_roll = 0.0
+	shake_pitch_n = 0; shake_roll_n = 0
+	wall_spin = false; prop_hit = -1; wall_crash = 0.0; shift_sound = false; landing = 0.0; wall_side = 0
+	skid_f = false; skid_r = false; squeal = false; nitro = false
+	timer_ticks += 1
+	var c := crash
+	# segment (0x5056c) and, when it changed, the road frame (0x7dbd8); node data from the segment
+	var s := track.track_segment(segment, pos)
+	if s != segment: segment = s; crash_seg = s
+	var f := _crash_frame()
+	var pt: Vector3 = f[0]; var rt: Vector3 = f[1]; var up: Vector3 = f[2]; var fw: Vector3 = f[3]
+	var ns := track.node(segment)
+	c.integrate()
+	# crash walls (0x1d14f): only the one on the side of the body's centre, barrier distance + 1 or 3.25 m
+	var impact := 0.0
+	if (c.pos - pt).dot(rt) > 0.0:
+		var ex := CrashBody.WALL_EXTRA if track.fence_r[ns] == 0 or track.mode[ns] == 5 else CrashBody.WALL_EXTRA_FENCE
+		impact = maxf(impact, c.plane(-rt, pt + rt * (track.barrier_r[ns] + ex)))
+	else:
+		var ex := CrashBody.WALL_EXTRA if track.fence_l[ns] == 0 or track.mode[ns] == 5 else CrashBody.WALL_EXTRA_FENCE
+		impact = maxf(impact, c.plane(rt, pt - rt * (track.barrier_l[ns] + ex)))
+	if track.mode[ns] == 4: impact = maxf(impact, c.plane(-up, pt + up * CrashBody.CEILING))   # tunnel ceiling
+	impact = maxf(impact, c.plane(up, pt))                  # road plane
+	# the car while it crashes (0x1d455): angles from the body, pedals, speeds, gear and steering zeroed
+	_crash_angles()
+	pedal_pos = 0; brake_pos = 0; sound_pedal = 0
+	rpm = rpm - 200 if rpm > 200 else 0
+	v_long = 0.0; v_lat = 0.0; yaw = 0.0; v_engine = 0.0; rear_flags = 0; front_flags = 0
+	clutch = false; gear = -1; clutch_ticks = -1; pedal_saved = 0; shifting = false; steer = 0.0; steer_eff = 0.0
+	if selector != 0: selector = 2
+	last_gear = gear
+	# rest damping (0x1d565): slow, on the road and lying flat on any side: velocities halved
+	if absf(c.vel.x) < CrashBody.REST_V and absf(c.vel.y) < CrashBody.REST_V and absf(c.vel.z) < CrashBody.REST_V \
+			and absf(c.w.x) < CrashBody.REST_W and absf(c.w.y) < CrashBody.REST_W and absf(c.w.z) < CrashBody.REST_W \
+			and c.dist < 0.2:
+		var a := c.m1.dot(up)
+		if a > 1.0 - CrashBody.REST_TILT or a < CrashBody.REST_TILT - 1.0 or absf(a) < CrashBody.REST_TILT:
+			c.vel *= 0.5; c.w *= 0.5
+	# countdown (0x1d87e; the traffic check before it, 0x1d7fd, has no cars to look at here)
+	if c.timer == 0:
+		_crash_reset(f, ns)
+		return
+	c.timer -= 1
+	if c.timer != 0 and absf(c.vel.y) < CrashBody.SLOW and absf(c.w.z) < CrashBody.SLOW:
+		var a := c.m1.dot(up)
+		if absf(c.vel.x) < CrashBody.SLOW and absf(c.vel.z) < CrashBody.SLOW and absf(c.w.x) < CrashBody.SLOW \
+				and absf(c.w.y) < CrashBody.SLOW:
+			c.timer -= 1
+			if a > CrashBody.UPRIGHT or a < -CrashBody.UPRIGHT or absf(a) < CrashBody.SIDE:
+				if a > CrashBody.UPRIGHT and -c.m2.dot(fw) > CrashBody.FACING: _crash_drive_on()
+				elif c.timer != 0: c.timer -= 1
+		elif c.m2.dot(up) > 0.9 and a > CrashBody.UPRIGHT:
+			_crash_drive_on()             # 0x1de67: cannot happen with an orthonormal matrix
+	# sound (0x1e101): on the road, the slide amount from the contact point's speed; impact sound type 4
+	# with the wheels down, 2 else, when the impulse beats the last one by 0.5 (or 10 ticks passed)
+	if c.dist < 0.2:
+		if c.impulse > 0.0:
+			var sl := 30.0 * (absf(c.contact_vel.x) + absf(c.contact_vel.z))
+			slide_f = 0.0 if sl < 35.0 else minf(sl, 700.0)
+		var typ := 4 if c.m1.y > 0xcccc / 65536.0 else 2
+		slide_r = (typ * 256 + 1) / 65536.0              # +0x409 = type << 8 | 1, as raw 16.16
+		if crash_snd_level < impact:
+			if c.mass < 8.0: crash_sound = typ; crash_impact = impact
+			crash_snd_level = impact + 0.5; crash_snd_wait = 10
+	else:
+		slide_f = 0.0
+	# back to the car (0x1e213): position = body centre - half height x up; matrix tidied every 4 ticks
+	var cp := CrashBody.from_body(c.pos - c.m1 * c.half.y)
+	pos = Vector2(cp.x, cp.z); height = cp.y
+	var cv := CrashBody.from_body(c.vel)
+	vel = Vector2(cv.x, cv.z); vy = cv.y
+	if (c.timer & 3) == 2 or c.timer == 0: c.orthonormalize()
+	crash_basis = c.reloaded_basis(); crash_pos = Vector3(pos.x, height, pos.y)
+	if track != null: _props()
+
+## 0x1ceb4 (-> 0x1cd40 with mode 2): the car drives on from where the body is, with the body's velocity and
+## half its yaw rate; N in the automatic's selector (the player selects D again).
+func _crash_drive_on() -> void:
+	var c := crash
+	var cp := CrashBody.from_body(c.pos - c.m1 * c.half.y)
+	pos = Vector2(cp.x, cp.z); height = cp.y
+	var cv := CrashBody.from_body(c.vel)
+	vel = Vector2(cv.x, cv.z); vy = cv.y
+	yaw = c.w.y * 128.0 / PI / 2.0                    # (yaw + (-w.y x 40.74 - yaw)) >> 1 with yaw = 0 (0x1ce4f)
+	c.timer = 0; slide_f = 0.0; slide_r = 0.0
+	_crash_angles()
+	if selector != 0: selector = 2
+	crashed = false; crash_end = 1
+
+## Reset when the countdown ran out (0x1d8a8): the body is set to the road frame and moved across to the
+## middle of the first lane right of the centre line (lane width from table 0x7d15c, see _outside_lanes), the
+## car stands there in N at idle (0x1cd40 mode 2, 0x38808 with edx 0).
+func _crash_reset(f: Array, ns: int) -> void:
+	var c := crash
+	var pt: Vector3 = f[0]; var rt: Vector3 = f[1]; var up: Vector3 = f[2]; var fw: Vector3 = f[3]
+	c.m0 = rt; c.m1 = up; c.m2 = -fw
+	var lr := track.lanes_r[ns]
+	var lw := 0.0
+	if lr > 0: lw = floorf(floorf(track.verge_r[ns]) * 256.0 / lr) / 256.0
+	c.pos += rt * (lw / 2.0 - (c.pos - pt).dot(rt))
+	_crash_angles()
+	pedal_pos = 0; brake_pos = 0; rpm = 700; rpm_road = 0
+	v_long = 0.0; v_lat = 0.0; yaw = 0.0; v_engine = 0.0; rear_flags = 0; front_flags = 0
+	clutch = false; gear = -1; clutch_ticks = -1; pedal_saved = 0; shifting = false; steer = 0.0
+	if selector != 0: selector = 2
+	var cp := CrashBody.from_body(c.pos - c.m1 * c.half.y)
+	pos = Vector2(cp.x, cp.z); height = cp.y
+	c.timer = 0; slide_f = 0.0; slide_r = 0.0
+	crashed = false; crash_end = 2
+	place_on_road()
+	vel = Vector2.ZERO; vy = 0.0; yaw = 0.0; speed_est = 0.0
+	prev_pos = pos; prev_heading = heading; prev_height = height; prev_pitch = pitch; prev_roll = roll
 
 # compatibility with the Reloaded UI
 var vx: float:
