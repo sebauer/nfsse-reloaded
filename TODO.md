@@ -311,6 +311,8 @@ static reading, not checked by emulation or in the game.
   exactly): High filter, blur 1.5, sun angle 0.02° (PCSS), `SUN_SOFT_*` in `main.gd`. Open: Godot's directional PCSS
   is far from physical (0.1° already washes the car's shadow out), so the distance-dependent softening is weak;
   a real contact-hardening look would need a custom shadow or an extra contact shadow / AO under the car.
+  Since 2026-12-04 the sun angle has its own game panel slider "Sun angle" (0 ... 1°, default 0.02°, `--sunangle=<deg>`;
+  the softness slider scales only the blur) for trying larger angles, e.g. for the gantry signs' hard shadows.
 - [x] Shadow acne at low softness (the author, 2026-12-03: concentric moiré on the road at softness 0): Godot scales
   the depth bias with the blur, so blur 0 meant bias 0. Bias now raised below blur 0.5 (bias × blur ≥ 0.01 m), blur
   at least 0.05 (`_set_soft_shadows`).

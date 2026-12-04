@@ -133,8 +133,9 @@ const SUN_SHADOW_BLUR := 0.5
 ## filter, the old hard look): the High filter (also set in project.godot), a wider blur and a sun disc of
 ## SUN_SOFT_ANGLE_DEG, so that a shadow gets softer with the distance from its caster (PCSS). Godot's directional
 ## PCSS widens far more than a real sun (0.53°): at 0.1° the car's shadow is a faint smudge, at 0.5° it is gone,
-## so the angle stays tiny. The panel's softness slider scales blur and angle (1 = these values).
-## --hardshadows / --softness=<k> on the command line.
+## so the angle stays tiny. The panel's softness slider scales only the blur (1 = SUN_SOFT_BLUR); the angle has its
+## own slider "Sun angle" (0 ... SUN_ANGLE_MAX_DEG°, default SUN_SOFT_ANGLE_DEG). Soft shadows off = angle 0.
+## --hardshadows / --softness=<k> / --sunangle=<deg> on the command line.
 ## Godot multiplies the depth bias by the blur (effective bias = shadow_bias × shadow_blur; tested: at blur 0 even
 ## bias 1.0 gives acne), so a small blur takes the bias with it and the road shadows itself (concentric moiré).
 ## Below SUN_SHADOW_BLUR the bias is raised to keep the hard values' product (0.01 m); the blur stays at least
@@ -144,6 +145,7 @@ const SUN_HARD_FILTER := RenderingServer.SHADOW_QUALITY_SOFT_LOW   # Godot's def
 const SUN_SOFT_BLUR := 1.5
 const SUN_SOFT_BLUR_MIN := 0.05
 const SUN_SOFT_ANGLE_DEG := 0.02
+const SUN_ANGLE_MAX_DEG := 1.0
 
 ## Skid marks (Reloaded drawing; the condition is the game's, 0x671dc): strip pieces of SKID_PIECE_LEN m in a
 ## ring buffer of SKID_PIECES (4 wheels skidding at 50 m/s: 40 s of marks), SKID_LIFT m above the road against
@@ -358,7 +360,7 @@ func _build_world() -> void:
 	sun.light_energy = SUN_ENERGY
 	sun.shadow_enabled = true; sun.shadow_bias = SUN_SHADOW_BIAS; sun.shadow_normal_bias = SUN_SHADOW_NORMAL_BIAS
 	sun.shadow_blur = SUN_SHADOW_BLUR; sun.directional_shadow_blend_splits = true
-	add_child(sun); _set_soft_shadows(true, 1.0); _set_shadow_distance(SUN_SHADOW_MAX_DISTANCE)
+	add_child(sun); _set_soft_shadows(true, 1.0, SUN_SOFT_ANGLE_DEG); _set_shadow_distance(SUN_SHADOW_MAX_DISTANCE)
 
 	# ground with a 10 m grid
 	flat_root = Node3D.new(); add_child(flat_root)
@@ -949,12 +951,12 @@ func _build_ui() -> void:
 	status.add_theme_font_size_override("font_size", 12); pbox.add_child(status)
 	_style_panel(box); _style_panel(pbox)
 
-## Sun shadow: soft (SUN_SOFT_*, blur and sun angle × softness) or the old hard values (SUN_SHADOW_*).
-func _set_soft_shadows(on: bool, softness: float) -> void:
+## Sun shadow: soft (SUN_SOFT_* blur × softness, sun angle in degrees) or the old hard values (SUN_SHADOW_*, angle 0).
+func _set_soft_shadows(on: bool, softness: float, angle: float) -> void:
 	RenderingServer.directional_soft_shadow_filter_set_quality(SUN_SOFT_FILTER if on else SUN_HARD_FILTER)
 	var blur := maxf(SUN_SOFT_BLUR * softness, SUN_SOFT_BLUR_MIN) if on else SUN_SHADOW_BLUR
 	sun.shadow_blur = blur; sun.shadow_bias = SUN_SHADOW_BIAS * maxf(blur, SUN_SHADOW_BLUR) / blur
-	sun.light_angular_distance = SUN_SOFT_ANGLE_DEG * softness if on else 0.0
+	sun.light_angular_distance = angle if on else 0.0
 
 ## Sun shadow range d in m with splits and fade scaled from the 80 m values (formula at SUN_SHADOW_MAX_DISTANCE).
 func _set_shadow_distance(d: float) -> void:
@@ -965,19 +967,29 @@ func _set_shadow_distance(d: float) -> void:
 	sun.directional_shadow_split_3 = SUN_SHADOW_SPLITS.z * pow(r, SUN_SHADOW_SPLIT_EXP.z - 1.0)
 	sun.directional_shadow_fade_start = 1.0 - SUN_SHADOW_FADE_M / d
 
-## Game panel: "Soft shadows" checkbox and the softness slider (0 ... 2 × the SUN_SOFT_* values).
+## Game panel: "Soft shadows" checkbox, the softness slider (0 ... 2 × SUN_SOFT_BLUR) and the sun angle slider.
 func _add_shadow_controls(box: VBoxContainer) -> void:
 	var soft := CheckBox.new(); soft.focus_mode = Control.FOCUS_NONE
 	var k := HSlider.new(); k.min_value = 0.0; k.max_value = 2.0; k.step = 0.05; k.value = 1.0
-	k.focus_mode = Control.FOCUS_NONE; k.tooltip_text = "Shadow softness (1 = default)"
+	k.focus_mode = Control.FOCUS_NONE; k.tooltip_text = "Shadow blur (1 = default; the sun angle has its own slider)"
+	var al := Label.new(); al.add_theme_font_size_override("font_size", 13)
+	var an := HSlider.new(); an.min_value = 0.0; an.max_value = SUN_ANGLE_MAX_DEG; an.step = 0.01
+	an.value = SUN_SOFT_ANGLE_DEG; an.focus_mode = Control.FOCUS_NONE
+	an.size_flags_horizontal = Control.SIZE_EXPAND_FILL; an.size_flags_vertical = Control.SIZE_SHRINK_CENTER
+	an.tooltip_text = ("Sun angle (shadows soften with distance from the caster, PCSS; default %.2f°).\n"
+		+ "Godot's PCSS is very strong: 0.1° already washes the car's shadow out, 0.5° makes it vanish.") % SUN_SOFT_ANGLE_DEG
+	al.tooltip_text = an.tooltip_text; al.mouse_filter = Control.MOUSE_FILTER_PASS
 	var apply := func(_v = null) -> void:
-		k.editable = soft.button_pressed; _set_soft_shadows(soft.button_pressed, k.value)
-		soft.text = "Soft shadows (softness × %.2f)" % k.value
+		k.editable = soft.button_pressed; an.editable = soft.button_pressed
+		_set_soft_shadows(soft.button_pressed, k.value, an.value)
+		soft.text = "Soft shadows (blur × %.2f)" % k.value; al.text = "Sun angle %.2f°" % an.value
 	var args := OS.get_cmdline_user_args()
 	soft.button_pressed = not "--hardshadows" in args
 	for a in args:
 		if a.begins_with("--softness="): k.value = float(a.substr(11))
-	soft.toggled.connect(apply); k.value_changed.connect(apply); apply.call()
+		if a.begins_with("--sunangle="): an.value = float(a.substr(11))
+	soft.toggled.connect(apply); k.value_changed.connect(apply); an.value_changed.connect(apply)
+	apply.call()   # (a Range outside the tree emits no value_changed)
 	box.add_child(soft); box.add_child(k)
 	# one row: "Shadow distance 350 m" + slider (80 m = the old range)
 	var dl := Label.new(); dl.add_theme_font_size_override("font_size", 13)
@@ -991,6 +1003,7 @@ func _add_shadow_controls(box: VBoxContainer) -> void:
 		if a.begins_with("--shadowdist="): ds.value = float(a.substr(13))
 	ds.value_changed.connect(dist); dist.call(ds.value)   # (a Range outside the tree emits no value_changed)
 	var drow := HBoxContainer.new(); box.add_child(drow); drow.add_child(dl); drow.add_child(ds)
+	var arow := HBoxContainer.new(); box.add_child(arow); arow.add_child(al); arow.add_child(an)
 
 ## Game panel: "Car materials" (CarMesh.materials_on; --nocarmat), "Reflect scenery" (CarMesh.scenery; --scenery)
 ## and the reflection strength slider 0 ... 2 (--reflect=<k>); --matview shows the material classes.
