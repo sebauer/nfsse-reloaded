@@ -116,8 +116,8 @@ static reading, not checked by emulation or in the game.
   some angles; the Warrior's
   wheel skirts are cut away with the arch; tread pattern is a simple groove stripe, no lighting.
 - [x] Skid marks: continuous strips under the drawn tyres (were dashed quads at the tick position, up to a tick
-  ahead of the drawn car). Open: steered front wheels' contact offset ignored; pieces of 0.4 m show faint seams
-  where they overlap on crests.
+  ahead of the drawn car). Open: pieces of 0.4 m show faint seams where they overlap on crests. (Steered front
+  wheels need no contact offset: the contact patch stays at the wheel centre.)
 - [x] Car shadow meets the tyres (sun shadow bias / normal bias / splits tuned, `SUN_SHADOW_*` in `main.gd`).
 - [x] Camera pan slider (`--pan=<deg>`): orbits the chase views around the car; cockpit/in-car ignore it.
   Open: at side angles the wall clamp pulls the camera in on narrow roads (the car then leaves the frame's
@@ -126,7 +126,7 @@ static reading, not checked by emulation or in the game.
 - [ ] Modern skid marks (beyond the strips above): intensity and width from the slide amount (`+0x405/+0x409`)
   instead of on/off, soft edges and a rubber texture, slow fade over time/distance, decals that follow the road
   surface (no floating on crests, no seams), surface-dependent look (dark rubber on asphalt, ruts/lighter tracks on
-  gravel), and the open points above (steered front wheels' contact offset, overlap seams).
+  gravel), and the overlap seams above.
 
 - [ ] Nicer cockpit needles: today flat tapered quads like the game (`0x2fc40`, colour/width table `0xea710`).
   Modern: small 3D needle meshes (or at least shaded 2D: gradient, soft drop shadow on the dial face, a centre

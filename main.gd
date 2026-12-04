@@ -824,7 +824,7 @@ func _body_basis(h: float, up: Vector3) -> Basis:
 ## by half the tyre width; without a model the old box's axles) on the drawn (interpolated) body, so the mark
 ## ends exactly under the tyre and never ahead of it. The live piece of each wheel stretches from its start to
 ## the tyre every frame and is closed after SKID_PIECE_LEN (the next starts there): a continuous strip. The
-## steered front wheels' contact offset is ignored. Called after the body is placed.
+## steered front wheels keep the contact at the wheel centre (the patch does not move with the steer). Called after the body is placed.
 func _skid_marks() -> void:
 	var mm := skid_mm.multimesh
 	var t := body.transform
