@@ -649,7 +649,7 @@ func _build_ui() -> void:
 	var layer := CanvasLayer.new(); add_child(layer)
 	var dbg := DebugOverlay.new(); hud = dbg.label; dbg.fps.car = car   # debug text + FPS graph (F4), top left
 	layer.add_child(dbg)
-	game_hud.debug_label = dbg; dbg.visible = not game_hud.loaded()   # F2 shows the debug text again
+	game_hud.debug_label = dbg   # F2 toggles it, hud.gd keeps it below the bar
 
 	var panel := PanelContainer.new(); ui_panel = panel
 	panel.anchor_left = 1.0; panel.anchor_right = 1.0; panel.anchor_bottom = 1.0
