@@ -205,12 +205,17 @@ static reading, not checked by emulation or in the game.
   Time Trial on Rusty Springs (= TR1); it needs the race clock and the start logic
   (see Start countdown) and should only be reachable with "Race simulation" on and that track.
 
-- [ ] TR3 horizon sits too high (Sebastian, 2026-12-03, screenshot at the church in the chase view): the horizon
-  picture is placed above where it belongs (the mountains/tree line float in the sky and the ground band reaches
-  higher than the real road horizon). In the screenshot a faint mirrored copy of the landscape also shows near
-  the top edge. Check the horizon scale and vertical offset for TR3 (the circuits use the open-road panorama in
-  Reloaded, see "Horizon on circuits (TR1-TR7)" and the chase-view horizon 48 % vs 44 % item) and whether TR3's
-  `horz` picture has a different size or anchor than the others; compare with the game's TR3 horizon.
+- [x] TR3 horizon sat too high, TR6/TR7 horizon missing (Sebastian, 2026-12-03/04). One cause: Reloaded placed the
+  circuits' picture like the open roads (2 screen rows per image row, the shape's y centre `horizon_row` from
+  `fam.py` on the horizon line), but the circuits (tr1 ... tr7) draw a 3D ring (`0x4ace8`) that ignores the centre
+  row: each quad spans image rows 1 ... h-2 from the ring line − (hi − lo) to + (hi + lo) screen rows of 480
+  (lo = table `+0x3c`: TR1 −60, TR2 −80, TR3 −20, TR4 −100, TR5 −50, TR6 −20, TR7 −50; hi = `+0x40` = 112).
+  The centre row is 0 on TR6/TR7 (picture below the horizon, behind the ground: a flat fill colour sky) and
+  222 of 250 on TR3 (lake 70+ rows too high). Fixed in `main.gd` (`HORIZON_RING_LO`, `horizon_row_scale`);
+  `verify/horizon.gd` checks every track. Not checked: the faint mirrored copy near the top edge in Sebastian's
+  TR3 screenshot (TR3 has the mirror flag; compare in game), and the ring's exact 3D geometry (radius, height;
+  assumed on the horizon line). Toolkit follow-up: `fam.py horizon` should write `ring_lo`/`ring_hi` (and the
+  ring's horizon row) for TR1-TR7; `main.gd` already reads them from the JSON when present.
 
 - [ ] Pause (Sebastian, 2026-12-03): key `P`, and it must look and behave exactly like the original's pause. Do not
   build a Reloaded-style pause: find the game's pause handler in the EXE (key, what stops: physics, race clock,
@@ -266,7 +271,9 @@ static reading, not checked by emulation or in the game.
   640x384 window below the 32-row bar).
 - [ ] Chase camera: the "at most 6 m above ground" clamp (`0x13e9a`) **missing**; whether `0x136b0` runs per
   tick or per frame is **unconfirmed**. Road cameras (modes 4+) **missing**.
-- [ ] Horizon on circuits (TR1-TR7): the game draws a 3D ring (`0x4ace8`), NFSSE Reloaded the open-road panorama.
+- [ ] Horizon on circuits (TR1-TR7): the game draws a 3D ring (`0x4ace8`), NFSSE Reloaded the panorama sky with the
+  ring's vertical placement (`HORIZON_RING_LO`, see the TR3/TR6/TR7 item); the 16-sector polygon shape, the ring's
+  radius/height and the 7-sector draw range are **not** ported.
 - [ ] Cockpit: radar lights stay dark (no police); speedometer always mph; needles not snapped to pixels;
   gear lever animation **unconfirmed**; in-cockpit key toggles and texts (`0x2f644`, `0x30d8c`) **missing**.
 - [x] Car model: the game's high-poly model from the CFM (`toolkit/nfsse/cfm.py`, `car_mesh.gd`), every car with an export,

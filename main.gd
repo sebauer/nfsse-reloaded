@@ -77,6 +77,16 @@ const HORIZON_GAME_WIDTH := 640.0
 const HORIZON_ROW_SCALE := 2.0
 ## Fallback for the row on the true horizon if <T>_horizon.json is missing (fraction of the height).
 const HORIZON_ROW_FALLBACK := 0.8
+## Circuits (tr1 ... tr7, horizon table +0x38 = 1) draw the picture on a 3D ring (EXE 0x4ace8) and ignore the
+## shape's centre row: each ring quad (image rows 1 ... h-2, uv built at 0x4a741) is stretched in screen space
+## from the projected ring line − (hi − lo) to + (hi + lo) rows of 480 (0x4ae07 ... 0x4b067, turned by the
+## camera roll), lo = table +0x3c, hi = table +0x40 (112 for all). So the picture always covers 2 × hi = 224
+## screen rows whatever its height, and the ring line (on the horizon) falls on image row
+## 1 + (h − 3) × (hi − lo) / (2 hi). The JSON's horizon_row (the shape's y centre) is wrong there: 0 on TR6/TR7
+## (picture entirely below the horizon, hidden by the ground), 222 of 250 on TR3 (far too high).
+## <T>_horizon.json may carry ring_lo / ring_hi itself; else these values from the EXE table (data 0xec5dc) apply.
+const HORIZON_RING_LO := {"TR1": -60, "TR2": -80, "TR3": -20, "TR4": -100, "TR5": -50, "TR6": -20, "TR7": -50}
+const HORIZON_RING_HI := 112
 
 ## Light. The game draws its textures unlit at full brightness; Reloaded keeps a sun with shadows but
 ## balances it so that a lit, level surface shows about the texture's own colour: sun energy × sin(elevation)
@@ -581,12 +591,20 @@ func _set_horizon(base: String) -> bool:
 	var span := w * 360.0 / HORIZON_PX_PER_TURN
 	var row := h * HORIZON_ROW_FALLBACK
 	var mirror := false
+	var d := {}
 	if FileAccess.file_exists(base + ".json"):
 		var info: Variant = JSON.parse_string(FileAccess.get_file_as_string(base + ".json"))
 		if typeof(info) == TYPE_DICTIONARY:
-			var d: Dictionary = info
+			d = info
 			span = float(d.get("span_deg", span)); row = float(d.get("horizon_row", row))
 			mirror = bool(d.get("mirror", false))
+	var row_scale := HORIZON_ROW_SCALE
+	var trk := base.get_file().trim_suffix("_horizon").to_upper()
+	if d.has("ring_lo") or HORIZON_RING_LO.has(trk):      # circuit: the 3D ring's vertical placement
+		var lo := float(d.get("ring_lo", HORIZON_RING_LO.get(trk, 0)))
+		var hi := float(d.get("ring_hi", HORIZON_RING_HI))
+		row = 1.0 + (h - 3.0) * (hi - lo) / (2.0 * hi)
+		row_scale = 2.0 * hi / (h - 3.0)
 	if sky_horizon == null:
 		var sh := Shader.new(); sh.code = HORIZON_SHADER
 		var sm := ShaderMaterial.new(); sm.shader = sh
@@ -602,6 +620,7 @@ func _set_horizon(base: String) -> bool:
 	m.set_shader_parameter("mirror", mirror)
 	m.set_shader_parameter("horizon_row", row)
 	m.set_shader_parameter("height", h)
+	horizon_row_scale = row_scale
 	horizon_fov = -1.0; _set_horizon_scale(HORIZON_GAME_FOV_DEG)
 	env.sky = sky_horizon
 	return true
@@ -609,12 +628,14 @@ func _set_horizon(base: String) -> bool:
 ## The game draws the picture's rows flat, HORIZON_ROW_SCALE screen rows each, around the projected horizon,
 ## so in angle the picture depends on the view's fov (f = 320 / tan(fov / 2)): taller in the cockpit (85°)
 ## than in the chase views (96°). As a sky the rows map to tan(elevation) × f / HORIZON_ROW_SCALE.
+## Screen rows (of 480) per image row: HORIZON_ROW_SCALE on the open roads, 2 hi / (h - 3) on the circuits.
 var horizon_fov := -1.0
+var horizon_row_scale := HORIZON_ROW_SCALE
 func _set_horizon_scale(fov: float) -> void:
 	if sky_horizon == null or fov == horizon_fov: return
 	horizon_fov = fov
 	var m := sky_horizon.sky_material as ShaderMaterial
-	var rpt := HORIZON_GAME_WIDTH / 2.0 / tan(deg_to_rad(fov / 2.0)) / HORIZON_ROW_SCALE
+	var rpt := HORIZON_GAME_WIDTH / 2.0 / tan(deg_to_rad(fov / 2.0)) / horizon_row_scale
 	var row: float = m.get_shader_parameter("horizon_row"); var h: float = m.get_shader_parameter("height")
 	m.set_shader_parameter("rows_per_tan", rpt)
 	# rows of the fade: from the picture's top edge (elevation atan(row / rows_per_tan)) down by the fade angle

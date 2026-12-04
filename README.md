@@ -288,6 +288,10 @@ needs the first file, the other two are optional:
   first and last pixel colour. The height of the picture in degrees depends on the view's field of view
   (the game draws 2 screen rows per picture row): 96° across 640 px in the chase views, 85° in the cockpit
   (`_set_horizon_scale` in `main.gd`, toolkit/docs/EXE.md "Camera"). The mirror shares the main view's value.
+  The circuits TR1-TR7 draw the picture on a 3D ring instead and ignore the JSON's `horizon_row`: image rows
+  1 ... h-2 always cover 2 × 112 screen rows of 480, from 112 − lo above the horizon line to 112 + lo below it,
+  with lo from the EXE's horizon table (`HORIZON_RING_LO` in `main.gd`; `ring_lo`/`ring_hi` in the JSON override
+  it). `verify/horizon.gd` checks that every track with a picture sets it as the sky, across the horizon line.
 
 The physics runs in the coordinates of the TRI file with x negated (`track_road.gd`): the game's velocity has
 this axis too, and it makes the frame right-handed. The glb holds TRI (x, y, z) as (−z, y, −x), so it only
