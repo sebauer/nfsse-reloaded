@@ -178,6 +178,7 @@ static reading, not checked by emulation or in the game.
 - [ ] Police siren (slot 98 on voice 9) and its tunnel variant (slot 100 on voice 11 every 4 ticks while the view car
   is in a tunnel, `0x80533`), `0x530b0` (slot 97) **missing** with the police.
 - [ ] Opponent and traffic voices, car-to-car crash sounds (`0x1c769`) **missing**.
+- [ ] Traffic sound is rendered very oddly (Sebastian, 2026-12-04): check how the traffic cars' engine voices are played (pitch, volume, panning, distance, Doppler, which slot/voice per car) against the EXE and fix; part of the opponent/traffic voices item above.
 - [ ] Mixer: linear amplitude vs volume **approx**; pan 0 = left follows from the game's geometry, not from the mixer.
 
 ## Views and graphics
