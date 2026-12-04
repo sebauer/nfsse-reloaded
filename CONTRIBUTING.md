@@ -5,7 +5,7 @@ Contributions are welcome. By submitting a contribution (pull request, patch, is
 - it is licensed under the project's licences: code under the PolyForm Noncommercial License 1.0.0
   ([LICENSE](LICENSE)), own non-code assets (art, models, sounds) under CC BY-NC-SA 4.0
   ([LICENSE-assets](LICENSE-assets));
-- Sebastian Bauer may relicense your contribution, also under other terms (for example a different licence for
+- The author may relicense your contribution, also under other terms (for example a different licence for
   the whole project);
 - you have the right to submit it (your own work, or compatible with the above).
 

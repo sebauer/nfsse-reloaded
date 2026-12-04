@@ -72,30 +72,30 @@ static reading, not checked by emulation or in the game.
   debug call `0x78c30` (only active with `[0x174f8]` = 4, never written) are not ported.
 - [ ] Car to car collisions, traffic, opponents, police: **missing**; formula documented (`0x1c6a4`,
   `0x1e314`, impulse `0x2afb8` not read).
-- [x] FIXED 2026-12-03 (`_roll_pull` now wraps the node heading step; verify/phantom_drive.gd shows 0 roll-pull ticks, laps faster; to be confirmed by Sebastian in the game; the cause text below is kept for the record). Phantom collision on Rusty Springs (TR1) and TR2-TR4 (Sebastian, 2026-12-03): shortly before the first arch ahead of the
+- [x] FIXED 2026-12-03 (`_roll_pull` now wraps the node heading step; verify/phantom_drive.gd shows 0 roll-pull ticks, laps faster; to be confirmed by the author in the game; the cause text below is kept for the record). Phantom collision on Rusty Springs (TR1) and TR2-TR4 (the author, 2026-12-03): shortly before the first arch ahead of the
   last right-hand bend, on the inside of the bend, something rams the car. It is not the track walls (barrier
   distance). Suspects: a prop/sign hit box (`prop_hit.gd`, props hit 3 on the AL1 drive; check TR1 separately) or a roadside object
   placed too close to the road, the sign gate `0x1c918` (`+0x80` assumption, see above), or the TRI wall type /
   shoulder data at those nodes. Find the segment (HUD, near the end of the lap), log what the car hits
   (prop index, wall tick, which force), and compare with the game: is there an object there, and does the game
   hit it too?
-  **Same problem on TR2** (Sebastian, 2026-12-03, screenshot with the HUD map: the bend in the left half of the
+  **Same problem on TR2** (the author, 2026-12-03, screenshot with the HUD map: the bend in the left half of the
   map, the car in the tight left-hand bend on a descent): there the invisible thing is on the **outside** of the
   bend. Both are circuits (TR1, TR2) in tight bends, so look for a cause they share before chasing single props:
   e.g. the barrier/wall distance or wall type of nodes in a tight curve (inner/outer side swapping with the
   bend direction), the sign gate or prop boxes placed along the curve, or the road's lateral limit
   (`track_road.gd`) where nodes are close together. Check a closed-road-only code path as well.
-  **And on TR3** (Sebastian, 2026-12-03, screenshot at the church, chase view): the same invisible hit, at least
+  **And on TR3** (the author, 2026-12-03, screenshot at the church, chase view): the same invisible hit, at least
   in the middle of the road, so it is not tied to bend sides or to one side of the road. Three tracks, three
   places: look for something systematic (a road-wide check, e.g. the sign gate/prop hit boxes with a wrong
   lateral offset on circuits, or a wall/knock test using the wrong node) and log the hit's source on all three.
-  **TR3 a second time** (Sebastian, 2026-12-03, screenshot in the forest, chase view, map: the last right-hand bend
+  **TR3 a second time** (the author, 2026-12-03, screenshot in the forest, chase view, map: the last right-hand bend
   before start/finish): again an invisible hit, in a stretch with tall tree walls on both sides. So TR3 has at
   least two places (church, forest bend); note the segments of all of them and check whether they share a node
   property (wall type, shoulder, prop/sign gate) in the TRI.
-  **TR4 too** (Sebastian, 2026-12-03, screenshot at night, chase view, map: a fast left-hand bend, the car near
+  **TR4 too** (the author, 2026-12-03, screenshot at night, chase view, map: a fast left-hand bend, the car near
   the right edge with a guard rail): the same push. Four circuits now (TR1-TR4), so a shared cause is likely.
-  **Symptom (Sebastian):** the car is pushed sideways and the crash sound does **not** play. The wall-hit branch
+  **Symptom (the author):** the car is pushed sideways and the crash sound does **not** play. The wall-hit branch
   plays it for a hard wall (wall type 0 in the TRI, `0x4036b`/`0x4041a`), so this is probably not that branch:
   look at the softer lateral push (wall types other than 0, the shoulder/surface code `0x4030c`/`0x403c3`, the
   lateral limit) and at the prop/sign hit (no crash sound?) first. Log which branch pushes the car.
@@ -123,7 +123,7 @@ static reading, not checked by emulation or in the game.
   From the sound port (2026-12-03): a prop/sign hit plays slot 33 and does not move the car, the crash mode plays
   its impact sound, a type-0 wall above 6 m/s across plays slot 35. A silent sideways push is therefore the wall
   branch `0x40461` at a wall with fence type ≠ 0 (or below 6 m/s across), which is silent in the game too.
-- [ ] Own traffic AI (Sebastian, 2026-12-03): road traffic gets its own AI instead of a port of the game's. The
+- [ ] Own traffic AI (the author, 2026-12-03): road traffic gets its own AI instead of a port of the game's. The
   original behaves very oddly, but one trait is wanted and must stay: traffic cars overtake each other now and
   then, even on roads with only one lane per direction (including using the oncoming lane when it is free).
   Wanted: cleaner driving (stay in lane, smooth speed and steering, brake for the car ahead, no jerks or
@@ -158,12 +158,12 @@ static reading, not checked by emulation or in the game.
 ## Sound
 
 - [x] Tyre squeal pan: the EXE negates `+0x411` (`0x7fd21`), `SKID_PAN_SIGN` = -1; `verify/emu/sound.py` agrees.
-- [x] Landing sound (Sebastian, 2026-12-03: no crash sound after a big landing). The game has a single cue: slot 37
+- [x] Landing sound (the author, 2026-12-03: no crash sound after a big landing). The game has a single cue: slot 37
   (one of the crash samples) through `0x52ea8(-1, 4, 1)` from `0x38b44` on the landing tick after more than 10 ticks
   in the air (`+0x401` = -1 after the landing), view car only, distance 1 / angle 0 in every view: full volume,
   centred, no threshold on the vertical speed, no volume by impact. No separate thump. Emulated (`sound.py
   landing`, `landing-full`: the same landings on the AL1 jumps, Reloaded's closed-loop drive a tick or a few off).
-  **unconfirmed** in the running game (is 37 the "crash sound" Sebastian remembers?).
+  **unconfirmed** in the running game (is 37 the "crash sound" the author remembers?).
 - [x] Outside views: distance and angle from the camera (`0x7fb58`, the game's distance estimate) for engine, tyres,
   horn, wall crash; roadside objects and crash impacts use them in every view. Emulated (`sound.py oneshots`).
 - [x] Sign hit, wall crash, landing, crash-mode impact: slot, volume and pan as `0x52d2c` / `0x52c38` (`sound.py oneshots`).
@@ -178,7 +178,7 @@ static reading, not checked by emulation or in the game.
 - [ ] Police siren (slot 98 on voice 9) and its tunnel variant (slot 100 on voice 11 every 4 ticks while the view car
   is in a tunnel, `0x80533`), `0x530b0` (slot 97) **missing** with the police.
 - [ ] Opponent and traffic voices, car-to-car crash sounds (`0x1c769`) **missing**.
-- [ ] Sound of the bonus car TRAFC is rendered very oddly (Sebastian, 2026-12-04; the bonus car, NOT the traffic vehicles): check how its engine sound is played (BNK/bank, pitch, volume, rpm mapping, slots/voices) against the EXE and the other cars, and fix.
+- [ ] Sound of the bonus car TRAFC is rendered very oddly (the author, 2026-12-04; the bonus car, NOT the traffic vehicles): check how its engine sound is played (BNK/bank, pitch, volume, rpm mapping, slots/voices) against the EXE and the other cars, and fix.
 - [ ] Mixer: linear amplitude vs volume **approx**; pan 0 = left follows from the game's geometry, not from the mixer.
 
 ## Views and graphics
@@ -191,13 +191,13 @@ static reading, not checked by emulation or in the game.
   position always 1/2, no split time, police or opponents on the map, mph only, map buffer position not traced.
   Not compared with the game (screenshots of the game's HUD in a chase and the cockpit view would confirm the
   layout); the HUD code addresses could go into toolkit/docs/EXE.md.
-- [x] HUD scale (Sebastian, 2026-12-03): tachometer and map at 0.65 of the game's size by default, anchored at
+- [x] HUD scale (the author, 2026-12-03): tachometer and map at 0.65 of the game's size by default, anchored at
   their outer bottom corners; slider "HUD scale" 0.4 ... 1.0 in the game panel, `--hudscale=`; 1.0 = the game's
   layout (pixel-identical to before at 1280x720 and 1600x900). Bar and start lights unscaled. The HUD has no shift
   gate (only the cockpit's gear lever, `cockpit.gd`, not scaled). Open: the game panel (right edge, full height)
   covers the map bottom right while it is open (as before; F1 hides it).
 
-- [ ] HUD modes (Sebastian, 2026-12-03): implement every HUD mode the game cycles through with F8 (today
+- [ ] HUD modes (the author, 2026-12-03): implement every HUD mode the game cycles through with F8 (today
   Reloaded has the one default bar, tachometer and map). First find them in the EXE (the F8 handler and what each
   mode draws; EXE.md already mentions an acceleration display "F8" in the patch table, `0x2d913..0x2da3e`, and a
   cockpit digital speedometer `0x2fdd9..0x2fdf8`), then port them into `hud.gd` with their own toggle key.
@@ -205,19 +205,19 @@ static reading, not checked by emulation or in the game.
   Time Trial on Rusty Springs (= TR1); it needs the race clock and the start logic
   (see Start countdown) and should only be reachable with "Race simulation" on and that track.
 
-- [x] TR3 horizon sat too high, TR6/TR7 horizon missing (Sebastian, 2026-12-03/04). One cause: Reloaded placed the
+- [x] TR3 horizon sat too high, TR6/TR7 horizon missing (the author, 2026-12-03/04). One cause: Reloaded placed the
   circuits' picture like the open roads (2 screen rows per image row, the shape's y centre `horizon_row` from
   `fam.py` on the horizon line), but the circuits (tr1 ... tr7) draw a 3D ring (`0x4ace8`) that ignores the centre
   row: each quad spans image rows 1 ... h-2 from the ring line − (hi − lo) to + (hi + lo) screen rows of 480
   (lo = table `+0x3c`: TR1 −60, TR2 −80, TR3 −20, TR4 −100, TR5 −50, TR6 −20, TR7 −50; hi = `+0x40` = 112).
   The centre row is 0 on TR6/TR7 (picture below the horizon, behind the ground: a flat fill colour sky) and
   222 of 250 on TR3 (lake 70+ rows too high). Fixed in `main.gd` (`HORIZON_RING_LO`, `horizon_row_scale`);
-  `verify/horizon.gd` checks every track. Not checked: the faint mirrored copy near the top edge in Sebastian's
+  `verify/horizon.gd` checks every track. Not checked: the faint mirrored copy near the top edge in the author's
   TR3 screenshot (TR3 has the mirror flag; compare in game), and the ring's exact 3D geometry (radius, height;
   assumed on the horizon line). Toolkit follow-up: `fam.py horizon` should write `ring_lo`/`ring_hi` (and the
   ring's horizon row) for TR1-TR7; `main.gd` already reads them from the JSON when present.
 
-- [ ] Pause (Sebastian, 2026-12-03): key `P`, and it must look and behave exactly like the original's pause. Do not
+- [ ] Pause (the author, 2026-12-03): key `P`, and it must look and behave exactly like the original's pause. Do not
   build a Reloaded-style pause: find the game's pause handler in the EXE (key, what stops: physics, race clock,
   sound, camera), and its picture (the HUD archive MASKHI.FSH has the shapes `paus`, `paud`, `paui`, `paul`: see the
   position table in nfsse-enhanced `nfsse/hud.py`) and the pause menu if there is one (resume, restart, quit?).
@@ -225,25 +225,25 @@ static reading, not checked by emulation or in the game.
 
 - [ ] Fences misplaced (AL1, e.g. segment ~298, left side): in NFSSE Reloaded the fence runs right at the road
   edge and follows it in waves; in the game it stands further out on the grass and runs straight
-  (Sebastian's comparison screenshots, 2026-12-03). The fence comes from the converter's glb, not from our code.
+  (the author's comparison screenshots, 2026-12-03). The fence comes from the converter's glb, not from our code.
   Find how the game places fences (TRI per-node fence flags/texture, which side, at which distance: barrier,
   verge or a terrain column) and either correct the glb fence or draw the fences ourselves from the TRI.
   Check whether the physics wall (barrier distance) is where the game's fence/wall really is.
 
-- [ ] Vertical jitter over crests (Sebastian, 2026-12-03): driving over a hill crest, most clearly in the cockpit
+- [ ] Vertical jitter over crests (the author, 2026-12-03): driving over a hill crest, most clearly in the cockpit
   view, the whole picture shakes up and down by a few pixels. Cause unknown. Suspects: the road height under the
   car (TRI virtual road, slope/segment switch at a crest), the suspension/heave or landing-shake values feeding the
   camera, the camera following the car pose one tick late, or physics ticks vs rendered frames (interpolation).
   Reproduce with a headless/windowed run over a crest (e.g. AL1 jump spots) and log the camera height per frame;
   check whether the jitter is already in the car pose or only appears in the camera. Compare with the game.
 
-- [ ] Rendering glitch on the bridge of AL2 / AL22 (Sebastian, 2026-12-03): visible while driving over it; the exact
+- [ ] Rendering glitch on the bridge of AL2 / AL22 (the author, 2026-12-03): visible while driving over it; the exact
   look and segment are not noted yet. Find the segment (the HUD shows it) and take screenshots (`--track=AL2
   --seg=<n> --shot=...`), then check whether it is in the converter's glb (bridge geometry/textures, z-fighting,
   missing faces, alpha handling of the materials in main.gd) or in our code (camera near plane, road overlay).
   Compare with the game.
 
-- [ ] Sun position (Sebastian, 2026-12-03): set the sun (direction, and with it the shadows; probably colour and
+- [ ] Sun position (the author, 2026-12-03): set the sun (direction, and with it the shadows; probably colour and
   energy too) per track and per time of day (the T01/M01/R01 variants) so that it fits the horizon picture, e.g.
   low and orange for the dusk variants, the sun disc of the picture in the right place. Today one fixed sun serves
   every track (see the light constants at the top of main.gd). Needs: a per-track/variant table or values read from
@@ -251,7 +251,7 @@ static reading, not checked by emulation or in the game.
   everywhere, TR5 M01). Check whether the game has any light direction at all (it draws unlit textures), otherwise
   this is a Reloaded-only choice.
 
-- [ ] View distance limit (Sebastian, 2026-12-03): limit how far one sees, e.g. with distance fog, but quite far
+- [ ] View distance limit (the author, 2026-12-03): limit how far one sees, e.g. with distance fog, but quite far
   towards the horizon, just so that the view is not unlimited (the track model pops out or ends abruptly
   at the far edge today). Fog colour should follow the horizon picture's colour near the horizon (per track and
   variant, see the sun item), start late and end at the camera far plane or at the end of the loaded geometry;
@@ -310,19 +310,19 @@ static reading, not checked by emulation or in the game.
   ahead of the drawn car). Open: pieces of 0.4 m show faint seams where they overlap on crests. (Steered front
   wheels need no contact offset: the contact patch stays at the wheel centre.)
 - [x] Car shadow meets the tyres (sun shadow bias / normal bias / splits tuned, `SUN_SHADOW_*` in `main.gd`).
-- [x] Soft shadows (Sebastian, 2026-12-03; game panel "Soft shadows" + softness slider, default on, off = old values
+- [x] Soft shadows (the author, 2026-12-03; game panel "Soft shadows" + softness slider, default on, off = old values
   exactly): High filter, blur 1.5, sun angle 0.02° (PCSS), `SUN_SOFT_*` in `main.gd`. Open: Godot's directional PCSS
   is far from physical (0.1° already washes the car's shadow out), so the distance-dependent softening is weak;
   a real contact-hardening look would need a custom shadow or an extra contact shadow / AO under the car.
-- [x] Shadow acne at low softness (Sebastian, 2026-12-03: concentric moiré on the road at softness 0): Godot scales
+- [x] Shadow acne at low softness (the author, 2026-12-03: concentric moiré on the road at softness 0): Godot scales
   the depth bias with the blur, so blur 0 meant bias 0. Bias now raised below blur 0.5 (bias × blur ≥ 0.01 m), blur
   at least 0.05 (`_set_soft_shadows`).
-- [x] Only some roadside objects cast a shadow (Sebastian, 2026-12-03): not the material (alpha scissor casts
+- [x] Only some roadside objects cast a shadow (the author, 2026-12-03): not the material (alpha scissor casts
   fine) but the geometry: bitmaps are flat planes, and a plane edge-on to the fixed sun casts a line. Sun-facing
   shadow-only copy per one-plane bitmap (`_add_sun_facing_shadow`). Open: if the sun gets a per-track direction
   (see "Sun position"), the copies must be turned when it changes; shadows of props further than the 80 m shadow
   range or behind the prop from the camera's view (sun behind the camera) stay invisible, see "Shadow distance".
-- [x] Shadow distance (Sebastian, 2026-12-03/04: shadows only near the car, a rolling shadow edge ahead of the car
+- [x] Shadow distance (the author, 2026-12-03/04: shadows only near the car, a rolling shadow edge ahead of the car
   along rock walls): 350 m instead of 80 m, game panel slider "Shadow distance" 80 ... 500 m / `--shadowdist=<m>`;
   splits and fade scale with the distance (formula at `SUN_SHADOW_MAX_DISTANCE` in `main.gd`; 80 m = the old splits
   4.8 / 14.4 / 36 m and fade 0.8, pixel-identical apart from the atlas), shadow atlas 8192 (project.godot; at 4096
@@ -341,19 +341,19 @@ static reading, not checked by emulation or in the game.
   surface (no floating on crests, no seams), surface-dependent look (dark rubber on asphalt, ruts/lighter tracks on
   gravel), and the overlap seams above.
 
-- [ ] Prop shadows, clean solution (Sebastian, 2026-12-04): the current fix (`_add_sun_facing_shadow`, a shadow-only copy of every type-4 prop turned towards the sun) is a stopgap: it doubles the prop instances in the shadow pass (CL1 +798), is fixed to one sun direction (must be re-turned when the sun changes per track), and the visible plane no longer receives shadows (car shadow no longer falls on signs). Replace it with a vertex shader in the shadow pass of the prop materials that turns the plane towards the sun, so there are no copies. Measure FPS before/after; check all tracks, not just CL1/CY1/AL1.
-- [ ] Car receives no shadows (Sebastian, 2026-12-04): `BODY_SHADER` and `TYRE_SHADER` in `car_mesh.gd` are `render_mode unshaded` (like the game, which draws the car unlit), so the car casts a shadow but ignores light and shadows (sign, tree, tunnel and bridge shadows pass over it at full brightness). Make the shaders evaluate the sun shadow (or dim by a shadow factor) behind a switch "Car receives shadows" (default on, off = today's look). Watch: brightness balance sun/ambient vs. the game, self-shadow acne (rear, roof), the wheel-well darkening and tyre blur logic in the shaders, tunnel light change (`_tunnel_light`), soft-shadow switch.
-- [ ] Animated roadside sprites (Sebastian, 2026-12-04; screenshot TR7: the iron-foundry ladles/pouring buckets at the track side): in the original game some roadside bitmap props are animated (e.g. the foundry ladles on TR7), Reloaded draws every prop as one static frame. Find how the game animates them: the object FSH of the track FAM (part 1, one FSH per roadside object, see FORMATS.md) may hold several frames, and the prop table has an animation flag (`FORMATS.md` ~line 397: `+0x00` u8 flags, bit 2 = animated); find the frame timing/selection code in the EXE (frame counter, speed, per-object or global clock) and export all frames (`toolkit/nfsse/fam.py` / `tri.py`: today probably only the first frame). Then play them in `main.gd` prop drawing (`_draw_props`, `prop_meshes`): texture swap or a flip-book shader on the plane, shared clock, only for props near the camera. Check which tracks/props are animated (TR7 foundry, others?), and that the shadow copies (`_add_sun_facing_shadow`) follow the frame (alpha shape changes). **Found automatically (2026-12-04, scan of all TRI prop descriptions, flag bit 2 = animated; `toolkit/nfsse/tri.py` `prop_descr[i]['flags'] & 4`):** AL1 2 (descr 1, 21), TR1 2 (12, 39), TR2 5 (24, 27, 30, 38, 39), TR3 3 (1 = 10 x 70 m and 35 = 10 x 80 m, i.e. the waterfalls, and 25 = 18 x 5 m), TR4 11 (incl. descr 29 = 1.5 x 3 m, 98 placed: the lamp/pole row; 6 = 1 x 1 m, 20 placed), TR5 2 (12, 39), TR6 1 (13 = 3 x 55 m), TR7 3 (0 = 5 x 5 m, 29 = 2 x 18 m, 40 = 5 x 3 m; 13 / 9 / 25 placed); none on AL2, AL22, AL3, CL1-3, CY1-3 (CY1 has flag value 1 on one description: check). All are bitmaps (type 4). This also covers the TR3 waterfalls (see the animated water item): they are animated props in the game. Add the animated-prop list as a check in `verify/` (tracks/props with flag bit 2, frames found) once the frame export exists.
-- [ ] Darker light scene in tunnels (Sebastian, 2026-12-04): inside real tunnels the scene should be darker than outside. Today the tunnel look is the game's (sun fades out, ambient up to `TUNNEL_AMBIENT_ENERGY` = 1.0, i.e. the texture's own colour, `_tunnel_light` in `main.gd`), so a tunnel is as bright as the open road. Lower the tunnel ambient (and keep a smooth ramp over the portals) as a Reloaded-only look, switchable (default on) with a darkness slider maybe. Only for REAL tunnels: use the weights of `TrackModes.tunnel_weights` (0 below 60 m, 1 from 150 m), so short arches interpreted as tunnels stay untouched. Check car, props and sky/horizon at the portals (the horizon must not stay bright in the dark tunnel), the rear-view mirror and the cockpit view. Together with "Light sources in tunnels" below.
-- [ ] Light sources in tunnels (Sebastian, 2026-12-04): real light sources inside tunnels (ceiling lamps / lamp rows, warm or sodium-like, Godot OmniLight3D/SpotLight3D) so the darker tunnel scene stays readable and has light pools on the road. Reloaded-only, switchable, tied to "Darker light scene in tunnels" above; only in real tunnels (`tunnel_weights` > 0). Where: along the tunnel nodes at a fixed spacing (the glb has no lamp props in most tunnels: check per track, AL3, CL2, CY, TR3, TR4, TR6, TR7), with the same light limit and fade rules as for the street lamps (only the nearest N lights ahead of the camera, no popping). Check FPS, shadows (lamps without shadow casting) and the car's lighting (the car shaders are unshaded, see "Car receives no shadows"): the car gets no light until that item is done.
-- [ ] TR3 waterfalls: animated water (Sebastian, 2026-12-04): replace the waterfalls on TR3 (static texture on the track model) with nice animated water: flowing/falling water shader (scrolling and distorted normal/flow texture, foam, a bit of transparency and spray at the bottom), maybe a soft water sound for it (see the roadside sound sources `track_modes.gd`, node mode 15 on TR3). Reloaded-only, switchable (off = the game's texture). Needs: find the waterfall meshes/materials in `TR3.glb` (names, UVs, size), own shader/textures (no EA files in the repo: generate procedurally or use free assets under the project licence), and a check from the road and in the mirror. Possibly reusable for other water on the tracks (rivers, sea, lakes) later.
-- [ ] Light sources at street lamps (Sebastian, 2026-12-04): wherever street lamps stand as props, add a real light source (Godot OmniLight3D/SpotLight3D, soft warm cone onto the road), especially on the darker tracks (e.g. TR7 and other night/dusk tracks). Reloaded-only extension, switchable (default on) with a strength slider maybe. Needs: which prop types/textures are lamps (find them via the TRI prop table / glb prop names, per track), where the lamp head is (height, arm direction), and a limit on the number of active lights (only the nearest N lamps ahead of the camera, e.g. 8-16, since Forward+/Mobile have light limits per object; fade lights in/out with distance, no popping). Also: lit road/prop textures must stay close to the game's look (the game draws unlit), so keep the effect subtle by day and stronger where the ambient/sun is low. Check FPS, tunnel lights (lamps inside tunnels?), and interaction with the sun shadow settings.
-- [ ] Forest ambient sounds (Sebastian, 2026-12-04): when driving through forests, fade in fitting ambient sounds (birds, wind in the trees, rustling). Reloaded-only extension (the game has none), switchable and part of the sound optimisation below. Trigger: node mode 8 (forest roof, the redwoods of CL3, see `track_modes.gd`) and, where the glb/props show dense trees, maybe other stretches; fade in/out like the tunnel sounds (`smooth_tunnel` logic in `car_sound.gd`). Needs own sound material (no EA files in the repo, so own or freely licensed samples under the project licence); maybe different beds per track (redwoods vs. palms).
-- [ ] Map: coloured player dot (Sebastian, 2026-12-04): the player's position marker on the game HUD's map (`hud.gd`) should be drawn in colour, as in the original (not the current plain marker). Check the original's colour and shape for the player (and for opponents/traffic, if the map shows them) in the EXE's map drawing and the HUD archive (`toolkit/nfsse/maskhi.py`, `hud.json`), keep it readable at the new HUD scale (`element_scale`, default 0.65).
-- [ ] CL3 near the lighthouse: sand-coloured flat patch (Sebastian, 2026-12-04; screenshot: CL3, segment 1313, road offset 2.8 m left, chase far, F512TR): left of the road, shortly before the lighthouse, a large flat yellow-ochre polygon with hard straight edges lies over the grass, clearly different from the surrounding terrain (no texture detail, lit like a plain colour). Find out whether it is a terrain/ground piece of the track glb with a wrong or missing texture (fallback colour), a z-fighting or too-high ground polygon, or a Reloaded effect (shadow, soft-shadow/prop shadow copy `sun_shadow`, alpha-scissor material). Check with `toolkit/nfsse/track_anomalies.py` and the TRI/FAM data of CL3 around segment 1300-1330, compare with the game's picture of that spot, and look at it with shadows off (`--hardshadows`) and the prop shadow copies hidden.
-- [ ] Remove the NITRO cheat key combination (Sebastian, 2026-12-04): B+R+W (and N+Shift/B if it counts as the cheat) no longer triggers nitro in Reloaded; this frees key B for "Look back with key B" below. Keep the nitro block itself (`0x3ed8e..0x3eea8`, ×4 torque path, `_nitro`) so `verify/nitro` and the emulation comparison still work: only decouple it from the key input in `main.gd` (~line 1006); activation stays available via the game panel's NITRO checkbox. Update README/controls and the docs that mention the key combo (EXE.md keeps documenting the original cheat, marked "not in Reloaded"). Physics unchanged with nitro off.
-- [ ] Look back with key B (Sebastian, 2026-12-04): hold B to look backwards (the camera turns 180 degrees, back to the normal view on release), as in the later NFS games (not in NFS SE). Reloaded-only extension, switchable. Check: B is already read in `main.gd` (~line 1006) for the NITRO cheat combination (B+R+W, `_nitro`): the look-back key must not trigger or disturb it (or pick the cheat's keys apart, e.g. look back only while no other cheat key is held). Works in chase and cockpit view (cockpit: dashboard and mirror stay, outside view turns; maybe hide the cockpit overlay while looking back); the rear-view mirror (see below) and the horizon/sky rows must follow the turned camera (`_set_horizon_fov`); sound view (cockpit/outside sound) unchanged.
-- [ ] Sound optimisation (Sebastian, 2026-12-03): improve the sound beyond the original's mixer, as a modern layer
+- [ ] Prop shadows, clean solution (the author, 2026-12-04): the current fix (`_add_sun_facing_shadow`, a shadow-only copy of every type-4 prop turned towards the sun) is a stopgap: it doubles the prop instances in the shadow pass (CL1 +798), is fixed to one sun direction (must be re-turned when the sun changes per track), and the visible plane no longer receives shadows (car shadow no longer falls on signs). Replace it with a vertex shader in the shadow pass of the prop materials that turns the plane towards the sun, so there are no copies. Measure FPS before/after; check all tracks, not just CL1/CY1/AL1.
+- [ ] Car receives no shadows (the author, 2026-12-04): `BODY_SHADER` and `TYRE_SHADER` in `car_mesh.gd` are `render_mode unshaded` (like the game, which draws the car unlit), so the car casts a shadow but ignores light and shadows (sign, tree, tunnel and bridge shadows pass over it at full brightness). Make the shaders evaluate the sun shadow (or dim by a shadow factor) behind a switch "Car receives shadows" (default on, off = today's look). Watch: brightness balance sun/ambient vs. the game, self-shadow acne (rear, roof), the wheel-well darkening and tyre blur logic in the shaders, tunnel light change (`_tunnel_light`), soft-shadow switch.
+- [ ] Animated roadside sprites (the author, 2026-12-04; screenshot TR7: the iron-foundry ladles/pouring buckets at the track side): in the original game some roadside bitmap props are animated (e.g. the foundry ladles on TR7), Reloaded draws every prop as one static frame. Find how the game animates them: the object FSH of the track FAM (part 1, one FSH per roadside object, see FORMATS.md) may hold several frames, and the prop table has an animation flag (`FORMATS.md` ~line 397: `+0x00` u8 flags, bit 2 = animated); find the frame timing/selection code in the EXE (frame counter, speed, per-object or global clock) and export all frames (`toolkit/nfsse/fam.py` / `tri.py`: today probably only the first frame). Then play them in `main.gd` prop drawing (`_draw_props`, `prop_meshes`): texture swap or a flip-book shader on the plane, shared clock, only for props near the camera. Check which tracks/props are animated (TR7 foundry, others?), and that the shadow copies (`_add_sun_facing_shadow`) follow the frame (alpha shape changes). **Found automatically (2026-12-04, scan of all TRI prop descriptions, flag bit 2 = animated; `toolkit/nfsse/tri.py` `prop_descr[i]['flags'] & 4`):** AL1 2 (descr 1, 21), TR1 2 (12, 39), TR2 5 (24, 27, 30, 38, 39), TR3 3 (1 = 10 x 70 m and 35 = 10 x 80 m, i.e. the waterfalls, and 25 = 18 x 5 m), TR4 11 (incl. descr 29 = 1.5 x 3 m, 98 placed: the lamp/pole row; 6 = 1 x 1 m, 20 placed), TR5 2 (12, 39), TR6 1 (13 = 3 x 55 m), TR7 3 (0 = 5 x 5 m, 29 = 2 x 18 m, 40 = 5 x 3 m; 13 / 9 / 25 placed); none on AL2, AL22, AL3, CL1-3, CY1-3 (CY1 has flag value 1 on one description: check). All are bitmaps (type 4). This also covers the TR3 waterfalls (see the animated water item): they are animated props in the game. Add the animated-prop list as a check in `verify/` (tracks/props with flag bit 2, frames found) once the frame export exists.
+- [ ] Darker light scene in tunnels (the author, 2026-12-04): inside real tunnels the scene should be darker than outside. Today the tunnel look is the game's (sun fades out, ambient up to `TUNNEL_AMBIENT_ENERGY` = 1.0, i.e. the texture's own colour, `_tunnel_light` in `main.gd`), so a tunnel is as bright as the open road. Lower the tunnel ambient (and keep a smooth ramp over the portals) as a Reloaded-only look, switchable (default on) with a darkness slider maybe. Only for REAL tunnels: use the weights of `TrackModes.tunnel_weights` (0 below 60 m, 1 from 150 m), so short arches interpreted as tunnels stay untouched. Check car, props and sky/horizon at the portals (the horizon must not stay bright in the dark tunnel), the rear-view mirror and the cockpit view. Together with "Light sources in tunnels" below.
+- [ ] Light sources in tunnels (the author, 2026-12-04): real light sources inside tunnels (ceiling lamps / lamp rows, warm or sodium-like, Godot OmniLight3D/SpotLight3D) so the darker tunnel scene stays readable and has light pools on the road. Reloaded-only, switchable, tied to "Darker light scene in tunnels" above; only in real tunnels (`tunnel_weights` > 0). Where: along the tunnel nodes at a fixed spacing (the glb has no lamp props in most tunnels: check per track, AL3, CL2, CY, TR3, TR4, TR6, TR7), with the same light limit and fade rules as for the street lamps (only the nearest N lights ahead of the camera, no popping). Check FPS, shadows (lamps without shadow casting) and the car's lighting (the car shaders are unshaded, see "Car receives no shadows"): the car gets no light until that item is done.
+- [ ] TR3 waterfalls: animated water (the author, 2026-12-04): replace the waterfalls on TR3 (static texture on the track model) with nice animated water: flowing/falling water shader (scrolling and distorted normal/flow texture, foam, a bit of transparency and spray at the bottom), maybe a soft water sound for it (see the roadside sound sources `track_modes.gd`, node mode 15 on TR3). Reloaded-only, switchable (off = the game's texture). Needs: find the waterfall meshes/materials in `TR3.glb` (names, UVs, size), own shader/textures (no EA files in the repo: generate procedurally or use free assets under the project licence), and a check from the road and in the mirror. Possibly reusable for other water on the tracks (rivers, sea, lakes) later.
+- [ ] Light sources at street lamps (the author, 2026-12-04): wherever street lamps stand as props, add a real light source (Godot OmniLight3D/SpotLight3D, soft warm cone onto the road), especially on the darker tracks (e.g. TR7 and other night/dusk tracks). Reloaded-only extension, switchable (default on) with a strength slider maybe. Needs: which prop types/textures are lamps (find them via the TRI prop table / glb prop names, per track), where the lamp head is (height, arm direction), and a limit on the number of active lights (only the nearest N lamps ahead of the camera, e.g. 8-16, since Forward+/Mobile have light limits per object; fade lights in/out with distance, no popping). Also: lit road/prop textures must stay close to the game's look (the game draws unlit), so keep the effect subtle by day and stronger where the ambient/sun is low. Check FPS, tunnel lights (lamps inside tunnels?), and interaction with the sun shadow settings.
+- [ ] Forest ambient sounds (the author, 2026-12-04): when driving through forests, fade in fitting ambient sounds (birds, wind in the trees, rustling). Reloaded-only extension (the game has none), switchable and part of the sound optimisation below. Trigger: node mode 8 (forest roof, the redwoods of CL3, see `track_modes.gd`) and, where the glb/props show dense trees, maybe other stretches; fade in/out like the tunnel sounds (`smooth_tunnel` logic in `car_sound.gd`). Needs own sound material (no EA files in the repo, so own or freely licensed samples under the project licence); maybe different beds per track (redwoods vs. palms).
+- [ ] Map: coloured player dot (the author, 2026-12-04): the player's position marker on the game HUD's map (`hud.gd`) should be drawn in colour, as in the original (not the current plain marker). Check the original's colour and shape for the player (and for opponents/traffic, if the map shows them) in the EXE's map drawing and the HUD archive (`toolkit/nfsse/maskhi.py`, `hud.json`), keep it readable at the new HUD scale (`element_scale`, default 0.65).
+- [ ] CL3 near the lighthouse: sand-coloured flat patch (the author, 2026-12-04; screenshot: CL3, segment 1313, road offset 2.8 m left, chase far, F512TR): left of the road, shortly before the lighthouse, a large flat yellow-ochre polygon with hard straight edges lies over the grass, clearly different from the surrounding terrain (no texture detail, lit like a plain colour). Find out whether it is a terrain/ground piece of the track glb with a wrong or missing texture (fallback colour), a z-fighting or too-high ground polygon, or a Reloaded effect (shadow, soft-shadow/prop shadow copy `sun_shadow`, alpha-scissor material). Check with `toolkit/nfsse/track_anomalies.py` and the TRI/FAM data of CL3 around segment 1300-1330, compare with the game's picture of that spot, and look at it with shadows off (`--hardshadows`) and the prop shadow copies hidden.
+- [ ] Remove the NITRO cheat key combination (the author, 2026-12-04): B+R+W (and N+Shift/B if it counts as the cheat) no longer triggers nitro in Reloaded; this frees key B for "Look back with key B" below. Keep the nitro block itself (`0x3ed8e..0x3eea8`, ×4 torque path, `_nitro`) so `verify/nitro` and the emulation comparison still work: only decouple it from the key input in `main.gd` (~line 1006); activation stays available via the game panel's NITRO checkbox. Update README/controls and the docs that mention the key combo (EXE.md keeps documenting the original cheat, marked "not in Reloaded"). Physics unchanged with nitro off.
+- [ ] Look back with key B (the author, 2026-12-04): hold B to look backwards (the camera turns 180 degrees, back to the normal view on release), as in the later NFS games (not in NFS SE). Reloaded-only extension, switchable. Check: B is already read in `main.gd` (~line 1006) for the NITRO cheat combination (B+R+W, `_nitro`): the look-back key must not trigger or disturb it (or pick the cheat's keys apart, e.g. look back only while no other cheat key is held). Works in chase and cockpit view (cockpit: dashboard and mirror stay, outside view turns; maybe hide the cockpit overlay while looking back); the rear-view mirror (see below) and the horizon/sky rows must follow the turned camera (`_set_horizon_fov`); sound view (cockpit/outside sound) unchanged.
+- [ ] Sound optimisation (the author, 2026-12-03): improve the sound beyond the original's mixer, as a modern layer
   on top of the faithful port (switchable, default on): reverb/echo in tunnels, galleries and under bridges
   (reverb bus per node mode: wet level and decay by the tunnel type and length, a short-lived tail when leaving;
   engine, tyres and wind go through it), distance/Doppler and occlusion for outside views, proper stereo panning
@@ -395,12 +395,12 @@ static reading, not checked by emulation or in the game.
   about the wheel centres' height between the axles; the game's lean is the target of a damped spring per axis
   (1.7 Hz, zeta 0.55), body raised 1.75 cm (2.5 cm looked too high), travel limited per wheel from the geometry (car_mesh.gd SPRING_HZ,
   README "Car model"); heave on jumps and landings (droop in the air, landing compression and rebound, README
-  "Car model" Heave). Constants checked by Sebastian in motion (2026-12-03). Left: no per-wheel road contact (the
+  "Car model" Heave). Constants checked by the author in motion (2026-12-03). Left: no per-wheel road contact (the
   wheels follow the body's road plane, not the road under each tyre); no heave from road bumps.
 
 ## Code quality
 
-- [ ] GDScript debugger warnings (Sebastian, 2026-12-03, screenshot of the editor's debugger on script reload;
+- [ ] GDScript debugger warnings (the author, 2026-12-03, screenshot of the editor's debugger on script reload;
   many repeats, among them `car_model.gd:450`): (1) `INTEGER_DIVISION` "Decimal part will be discarded":
   mostly deliberate, the port mirrors the EXE's integer arithmetic (`idiv`, shifts), so do NOT change the maths:
   mark each intended site with `@warning_ignore("integer_division")` (or use `/` on floats only where the
