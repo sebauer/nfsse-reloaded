@@ -50,7 +50,7 @@ CAR_BANK = {'TSUPRA': 'SUPRA_SW', 'LDIABL': 'DIABLOSW', 'P911': '911_SW', 'CZR1'
 COLL_BANKS = ('COLLSWWT', 'COLLSWMT')
 
 # Blender side of the glb step: the converter's OBJ with Forward X / Up Z, exported as glTF binary with the
-# exporter's defaults (textures embedded). This is the README's manual recipe; it reproduces the existing glb files.
+# exporter's defaults (textures embedded). This is the manual recipe from docs/PORT_STATUS.md "Tracks"; it reproduces the existing glb files.
 BLENDER_SCRIPT = '''import bpy, sys
 a = sys.argv[sys.argv.index('--') + 1:]
 bpy.ops.wm.read_factory_settings(use_empty=True)

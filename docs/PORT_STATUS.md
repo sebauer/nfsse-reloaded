@@ -1,0 +1,405 @@
+# What is ported from the game
+
+Status of the EXE-faithful parts of NFSSE Reloaded: car physics, race logic, sound, steering, tracks, cockpit and HUD.
+What is still open is tracked in [../TODO.md](../TODO.md); setup and controls are in [SETUP.md](SETUP.md), the
+visual side (light, camera, car model, materials) in [GRAPHICS.md](GRAPHICS.md).
+
+## Car physics
+
+**Status:** `car_model.gd` is a floating point port of the game's car physics (EXE `0x408e0`, see
+toolkit/docs/EXE.md "Car physics"): 30 Hz ticks, world velocity, velocity-cancelling axle forces with the PBS grip
+curves, friction circle, weight transfer, engine, rpm, wheelspin and automatic gearbox, drag and rolling
+resistance, pedal rates, steering input (keys and joystick), slide amounts and skid marks, 1.25 position
+scale, ABS, traction control and the handbrake. Left out so far: the yaw controller of the rally mode, collisions
+between cars. On a track the parts that read the track data are active as well (see "Tracks").
+
+The car model without a track was compared tick by tick with the EXE's own car update running in an emulator
+(straight line, braking, steering, rally mode): speeds agree within 0.1 m/s, gear changes on the same tick.
+Viper, full throttle from standstill, measured like the game's statistics (clock from 0.2 m/s, mph = m/s ×
+2.24, quarter mile = 403 m of speedometer distance): 0–60 mph 4.9 s, 0–100 mph 10.8 s, quarter mile 13.4 s at
+114 mph. The game on Rusty Springs: 4.8 s, 10.6 s, 13.2 s at 111 mph.
+
+"Rally mode" switches the global flag `[0x4dd2c]`: the game's rally cheat, off in a normal race.
+
+Nitro (engine force block `0x3ed8e`, checked by emulation: `verify/emu/nitro.py`): with the clutch engaged a boost
+tick forces full throttle, skips the rev limiter and multiplies the engine force by 4; from a standstill or in low
+gears the rear wheels spin (burnout, skid marks). "NITRO cheat" switches the game's flag `[0x4cca0]` (the cheat
+`NITRO` typed in the menu): `N` with `Shift` or `B` starts a 2 s boost (rpm to redline + 1200), the next one can
+start 2 s after it ends. Without the cheat the game boosts every tick `B` + `R` + `W` are held with the automatic
+gearbox (rpm held at redline + 1200).
+
+Driving aids and handbrake (checked by emulation: `verify/emu/aids.py`). ABS and traction control are player
+options of the game (panel checkboxes "ABS" / "Traction control", game defaults: ABS on, traction control off;
+greyed out for a car without them). The NSX, ZR1 and Supra have both, the F512TR, RX-7 and 911 ABS only, the Viper
+and the Diablo neither (PBS `0x334` / `0x338`). ABS: the wheels never lock under the brake pedal (no 5/8 sliding
+grip), the friction circle clamps instead of scaling the forces, the analog brake acts at once; every 4th tick
+(the game's tick flag) it also clears the slide amount of a braking axle, so the tyres are quiet and leave fewer
+skid marks. Traction control: a driven axle spinning in first gear keeps its full lateral force (without it the game
+divides it by 8), and every 4th tick with the throttle over 40 the drive force is cut to 3/4 in first gear, the longitudinal tyre force loses
+what is over the friction circle, and above 7 units of drive force the throttle pedal drops by 12. Handbrake
+(`Space`, gamepad A; control word bit `0x8000`): no drive and brake force 40 on the rear axle, the front brake
+stays the pedal's, the braking limit of the brake pedal over 100 applies, the friction circle scales, a rear axle
+over 1.25 × its limit locks even with ABS, and both aids are off. In the rally mode the handbrake is the brake
+pedal at 250. The same car field is set by the rpm clamp: above 11000 rpm (a down shift at speed) the car brakes
+as with the handbrake for that tick.
+
+Gearbox as in the game (selector `+0x3e9`, shift keys `0x48714`, checked by emulation: `verify/emu/gearbox.py`):
+the car starts in N. Automatic (default): `A` moves the selector up R → N → D, `Z` down D → N → R (down from D
+gives N at any speed; R only by selecting it, and in R the throttle drives backwards). In D the gears change by
+the PBS shift points. Manual: `A` / `Z` one gear up / down, from 1st down to N and R. `T` (or the panel's
+checkbox, or `--manual` / `--auto`) switches between automatic and manual while driving; Reloaded starts with the
+manual gearbox and with the Enhanced patch's fine analog steering on (keyboard steering × 2 is off); the game takes it once per race
+from the player option (the manual has no 248/256 efficiency loss). With the race simulation on, the shift keys
+are ignored during the start countdown as in the game (see "Race start" below).
+
+Race simulation (panel checkbox "Race simulation", or `--race`; default off): switches on the game's race logic:
+the race start (countdown, start lights, start camera, see "Race start" below) and the end of the open roads
+(finish take-over and start-area hold, see "Ends of the open roads" below). Switching it on puts the car back at
+the start and starts the countdown; so does every reset (`R`) and track change while it is on. Off, the car
+drives at once, the HUD clock counts from the reset, and the HUD shows no "FINISHED" / "NOT RACING". Independent
+of it, a car that leaves an open road at either end (more than 2 m past
+the last node or behind node 0, or 10 m below the road) is put back at the start as with `R`.
+
+Race start (`race_start.gd`, race simulation only; read from the EXE, lights, shift keys and clock format checked
+by emulation in `verify/emu/start_lights.py`):
+
+- The race clock (`[0x65c94]`) starts at 0 and counts 2 per physics tick (60 per second). The bar's time is the
+  clock − 300: the race starts at 5 s.
+- Start lights instead of the HUD bar while the clock is under 360: five lamps over the top 32 rows, three red and
+  two yellow, one lit per second from the start (the first at once), all five green at 5 s, the bar back at 6 s;
+  the yellow race time appears at 0:01.5 (clock 390). On a wide window the lamps are stretched over the width like
+  the Enhanced patch does it.
+- The car is not held by any brake: it starts in N and the shift keys do nothing until the green light (the key
+  state is still tracked, so a key held through the countdown counts only when pressed again). Throttle revs the
+  engine in N; at green, `A` engages D (manual: 1st) and the car launches with the revs it has. There is no false
+  start in the game.
+- No countdown sound: the game's cue routine (`0x5257c`, called once per lamp) is empty.
+- Start camera (the game's camera mode 8): from 38 m behind and 9 m above the car it glides towards the driver's
+  eye, looking 20 m ahead along the road, and hands over to the selected view after about 2.5 s (`C` ends it at
+  once). The game ends it in the cockpit view and its update rate is not traced: approximated.
+
+
+## Sound
+
+`car_sound.gd` plays the samples of the car's bank (`VIPERSW` for `DVIPER`, …) and of the collision bank
+`COLLSWWT` (`COLLSWMT` on TR7) the way the EXE does (toolkit/docs/EXE.md "Car sound"), one pass per physics
+tick, with the game's own 0..127 values for volume, pitch and pan. "Sound effects volume" is the game's effects
+volume (0 = off).
+
+As in the EXE (compared tick by tick with the game's sound code in an emulator, except where noted):
+
+- Engine: two loops that always run together, one recorded under load and one off the throttle, crossfaded
+  by the smoothed throttle (up fast, down slowly), both pitched by the rpm and louder with the revs. Every
+  gear change fades to the off-throttle loop for its three ticks.
+- Wind and road noise by speed; louder and lower on the shoulder.
+- Track sections (node type of the car's segment, track number of the loaded track):
+  - Tunnels and galleries (types 4, 7, 9, 12, 13): the wind is louder (+20) and higher (pitch 94, about 5.6
+    semitones up) and is not turned down in the outside views. That is all: the engine and the tyres sound the
+    same as outside, the game has no echo or reverb.
+  - Bridges (types 5, 18): the wind pitch swings between 64 and 94 by the speed.
+  - Roadside loop (slot 62, channel 11; types 14 / 17 on the left, 15 / 18 on the right, e.g. the TR2 and TR3
+    stretches, the TR6 waterfall): fades in by 5 per tick up to 125 and out again after, panned fully to its side.
+  - TR6 (track number 5): in its long tunnel a random one-shot (slot 80, channel 15) about once a second, with a
+    random volume and pan and a random detune of up to 6 semitones. On its bridge (type 18) the wind keeps its
+    pitch and the crash sample 33 is restarted on channel 4 every tick, centred, its volume by the speed (25 at
+    10 m/s, 30 / 40 / 50 / 65 / 75 up to 44 m/s, then 2 x speed): only the first 1/30 s of the sample is heard,
+    over and over (not confirmed by ear in the game). The front squeal shares channel 4 and stays silent there.
+  - TR7 (track number 7) uses the collision bank `COLLSWMT`: its roadside stretch at the start (type 17) plays
+    slot 61 an octave down (pitch 0). That bank has no slot 62, so the game's fade-out (which asks for 62)
+    fails (the library refuses a slot that no loaded bank has, `0x95a95`) and slot 61 keeps playing at its last
+    volume for the rest of the race (read from the code, not confirmed by ear).
+  The other tracks have no sounds of their own.
+- Tyre squeal per axle from how far the axle is over its grip limit: the front squeal changes its pitch
+  with that amount, the rear one keeps the pitch it started with; both are at full volume at once. On the
+  shoulder the gravel sample plays instead. In the cockpit the front squeal is panned by the lateral
+  acceleration, the rear one is centred.
+- Shift sound four ticks after a gear change. The game plays it in the cockpit view only, and not while
+  the front tyres squeal (same mixer channel, lower priority).
+- Crash one-shots, all samples of the collision bank (33..37), each with a random detune of its own, at
+  pitch 64; the force only picks the sample, the volume comes from the distance to the camera alone:
+  - Wall crash (35): only at walls of type 0, hit with more than 6 m/s across the road. Most walls of AL1
+    are of the other type and silent in the game too; there is no scraping sound in the game. In the cockpit
+    it comes from the side of the wall.
+  - Roadside object knocked over (33).
+  - Landing (37) after more than 10 ticks in the air, at full volume and centred in every view. It is the
+    only landing cue in the game (no separate thump, no threshold on the vertical speed, no louder sound for
+    a harder landing); 37 is one of the crash samples. On the AL1 drive 6 of the 9 jumps are long enough.
+  - Crash mode: an impact sound when an impulse beats the last one by 0.5 (or 10 ticks passed): 37 while the
+    wheels are down, else 33 / 35 / 34 / 36 by the impulse. The first tick of a crash always plays 37.
+  Compared with the game's code in the emulator: which sample, volume and pan for each kind (random camera
+  positions), the landing ticks on the AL1 jumps and the crash-mode impacts. The wall trigger itself is read
+  from the code, not emulated; the same goes for the horn. The track-section sounds are compared tick by tick
+  (`sound.py ambient`: TR6, TR7 and an Alpine track, random values fed to both sides).
+- The sound selector: "Sound by view" (default) uses the cockpit sound in the two views inside the car
+  and the outside sound in the chase views; the other two entries force one of them. The cockpit sound is
+  what the game does in its cockpit view. The outside sound: everything fades with the distance to the
+  camera (silent from 32 m; the game's estimate of the distance) and is panned by the direction from the
+  camera to the car, the wind is at 60 % and there is no shift sound. Roadside objects and crash-mode
+  impacts take distance and direction from the camera in every view (as in the game; with the cockpit sound
+  forced in a chase view that is the chase camera).
+
+Reloaded only (not in the game):
+
+- "Smooth tunnel sound" (game panel, default on) with its fade time (default 0.25 s): the game switches what
+  depends on the tunnel flag on and off from one tick to the next at a portal. Here the wind's volume and pitch
+  crossfade between the open-road and the tunnel values over the fade time, and TR6's tunnel one-shot (slot 80)
+  fades in with the same ramp and fades out after the exit instead of playing on (stopped when the fade is
+  over). Engine, tyres and everything else are unchanged, and so are the random values. Off = exactly the game's
+  values (`smooth_tunnel` in `car_sound.gd`; `verify/tunnel_fade.gd`; the emulator comparisons run with it off).
+  The police siren's tunnel variant is not ported, so it has no fade.
+
+Approximated or missing:
+
+- How the game's mixer turns the 0..127 volume into loudness is not confirmed; NFSSE Reloaded takes it as
+  linear amplitude. Pan 0 is the left: that follows from the game's own geometry (a car left of the camera
+  gets pan 0), not from the mixer itself (`PAN_ZERO_IS_LEFT` at the top of `car_sound.gd`).
+- Godot resamples with its own filter; the game's mixer ran at the sound card's rate, so the tone differs.
+- No opponents, traffic or police, no car-to-car crashes. ABS silences the tyres of a braking axle on every 4th tick (slide amount 0), as in the game.
+  With the police the siren is missing too, and its tunnel variant (slots 98 / 100 of `NFS_FMmb`, `0x800a0`).
+
+## Steering
+
+The steering input is the game's (toolkit/docs/EXE.md "Steering input", emulated): the keys use the keyboard path
+`0x483e4` (target 27/256 circle, step from PBS `0x300` and the speed: slower at speed, turning in at half the
+step, centring at 4 ×), the gamepad's left stick the joystick path `0x4853c` (35 steps with a dead zone of 3,
+angle table, rate limited away from the centre, instant towards it). Whichever was used last steers. The HUD
+shows the device, the steering angle and the angle the front axle uses.
+
+Options:
+
+- "Fix steering overflow": the game reduces the angle by steer × v/128 (`0x40e05`), but the 32-bit product
+  overflows from |steer × v| = 128 on, so in the game the reduction never exceeds 1/256 circle. Checked, the
+  product is computed without overflow: at speed the front wheels turn less (held key at 200 km/h: 15 instead
+  of 27.5 units), the car scrubs less speed, the lateral limit (`lat_max`) is reached all the same. Off =
+  the game.
+- "Enhanced: keyboard steering × 2" = the patch option `steer=2` (PBS `0x300` × 2).
+- "Enhanced: fine analog steering" = the patch option `analog` (angle interpolated inside each joystick step).
+
+Skid marks follow the game's condition (`0x671dc`): per axle, slide amount (`+0x405/+0x409`) ≥ 60 with axle
+flag 1 or 2. On a flat road that is mainly locked-wheel braking (brake pedal > 245) and real slides; cornering
+at the grip limit and full-throttle starts leave none. Drawing (NFSSE Reloaded): per wheel a continuous strip in the
+tyre's width under the centre of the drawn tyre's contact patch (wheel centre of the car model, half a tyre
+width inboard; without a model the old box's axles), laid on the drawn (interpolated) body, so it ends under
+the tyre, never ahead of it; the steered front wheels' offset is ignored. Constants `SKID_*` in `main.gd`.
+"Squeal" in the HUD is the squeal condition of
+`0x41709` (no sound attached).
+
+## Tracks
+
+The track selector under the car list switches between "Test ground" (flat ground) and every track found in
+`tracks/<T>/`. Track data is EA data: `tracks/` is ignored by git, keep it that way. A track
+needs the first file, the others are optional. All of them are made by `build_assets.py` (steps `road`, `glb`,
+`horizon`, `anim`; sources and single commands in [ASSETS.md](ASSETS.md)):
+
+- `<T>_road.json`: the "virtual road" of the game's track file, the only track data the car physics reads
+  (toolkit/docs/FORMATS.md "TRI track files"). Required.
+
+- `<T>.glb`: the visual model, optional (without it only the debug lines of the road are drawn). Made with
+  AndyGura's [nfs-resources-converter](https://github.com/AndyGura/nfs-resources-converter) and Blender (OBJ
+  imported with Forward X, Up Z, exported as glTF binary with the textures embedded). Godot imports
+  the glb when the project is opened in the editor; without the import it is read at run time.
+  The converter's glb marks all materials opaque, so at load every material whose texture has alpha (the
+  roadside objects) is switched to alpha scissor (threshold 0.5, no backface culling). Every material also
+  gets specular 0 (the glb asks for it with `KHR_materials_specular`, which Godot's importer ignores: the
+  ground mirrored the sky at grazing angles) and anisotropic filtering (16×, `project.godot`).
+
+- `<T>_horizon.png` and `<T>_horizon.json`: the game's horizon picture, optional (without it the track
+  keeps the procedural sky of the test ground). `T01`, `M01` and `R01` are the colour variants of a track;
+  the exports use `R01` (TR5: `M01`). It is shown as a sky panorama without parallax, mapped as the game does it (toolkit/docs/EXE.md "Horizon"):
+  640 px = 180° of heading, image x 0 at the track's start direction, above and below the picture its
+  first and last pixel colour. The height of the picture in degrees depends on the view's field of view
+  (the game draws 2 screen rows per picture row): 96° across 640 px in the chase views, 85° in the cockpit
+  (`_set_horizon_scale` in `main.gd`, toolkit/docs/EXE.md "Camera"). The mirror shares the main view's value.
+  The circuits TR1-TR7 draw the picture on a 3D ring instead and ignore the JSON's `horizon_row`: image rows
+  1 ... h-2 always cover 2 × 112 screen rows of 480, from 112 − lo above the horizon line to 112 + lo below it,
+  with lo from the EXE's horizon table (`HORIZON_RING_LO` in `main.gd`; `ring_lo`/`ring_hi` in the JSON override
+  it). `verify/horizon.gd` checks that every track with a picture sets it as the sky, across the horizon line.
+
+- `<T>_anim.json` and `<T>_anim_<slot>.png`: the frames of the animated roadside props, optional (without them
+  every prop shows the glb's single frame). Made from the FAM variant the glb's textures match (`R01`, or
+  `ETRACKFM/<T>_001.FAM` where there is no `R01`, e.g. TR5). As in the game (toolkit/docs/EXE.md "Animated props", `0x595f6`): a prop description with flag bit 2 shows
+  frame `(clock / delay) % frames`, clock = the 60 Hz race clock (`race_start.gd` `clock`), one clock for all,
+  so every prop of a description flips together. Per description one copy of the glb material goes on all its
+  planes and their sun-shadow copies (the shadow follows the frame's outline; knocked-over props keep animating
+  like in the game); a frame change is one texture swap per description. Game panel "Animated props" (default on,
+  `--staticprops` off = the glb's first frame as before). Tracks with animated props: AL1 (locomotive), TR1 (fan),
+  TR2 (flags, fountain), TR3 (waterfalls, spray), TR4 (neon signs, lights, burning barrels), TR6 (water), TR7
+  (foundry sparks, pouring metal, chevron sign); none on the other open roads and on TR5.
+  `verify/prop_anim.gd --check` lists them per track and checks frames, materials and the frame by the clock.
+
+The physics runs in the coordinates of the TRI file with x negated (`track_road.gd`): the game's velocity has
+this axis too, and it makes the frame right-handed. The glb holds TRI (x, y, z) as (−z, y, −x), so it only
+gets a fixed turn of +90° about the y axis; every road node of AL1 then has a terrain vertex within 1.4 cm.
+"Show virtual road" draws the road centre (white), the verges (yellow) and the walls (red) over the model.
+The HUD shows the segment (car `+0x48`), the offset from the road centre, the surface, the grip bonus and the
+position in TRI coordinates. `-- --track=AL1` on the command line starts on a track.
+
+From the EXE (toolkit/docs/EXE.md "Car physics"), active on a track:
+
+- Segment tracking as in `0x4f534` (nearest midpoint of two nodes, one step at a time).
+- Road assist `0x41147`: for the position update the across-road part of the velocity shrinks by 1/2^k and
+  is added along the road, k from the speed tables (the rally mode has its own).
+- Grip bonus `0x4071c` on both axles and on the lateral limit: slope change to the next node × speed (grip in
+  compressions, less over crests) and |roll| × speed. AL1 has almost no bank, so there it is the slope term.
+- Shoulders `0x40230`: beyond the verge the shoulder surface applies, per track as `0x3f364` fills the surface
+  table; AL1 uses the default set (grip 0.797, drag × 15, rolling 0.35). Emulated on AL1: the car loses speed on
+  the shoulder like in the EXE (coasting about 15 km/h per second, full throttle just holds 100 km/h).
+- Walls `0x40461`: at the barrier distance minus the car's half extent the car is moved back, loses speed
+  and is turned away from the wall; no upward speed after a wall hit. The body shakes (pitch and roll, from
+  the game's shake table) by the speed across the road, up to 14°; a landing after a long jump shakes the pitch.
+- Roadside objects `0x1ebf4`: a prop of the car's node whose foot lies inside the car's rectangle is knocked
+  over: sound slot 33 and the sprite lies flat on the ground until the next reset. The car itself is not
+  affected (as in the game). Only signs can be reached: everything else stands behind the wall. Needs the road
+  JSON from the current `toolkit/nfsse/tri.py export` (props) and the converter's glb (`prop_<i>` nodes).
+- Vertical part `0x38808` on the road: height from the road plane of the segment, pitch and roll move 1/4 of
+  the way per tick towards the plane (`0x3871c`, angles through the game's atan table), the vertical speed is
+  the road's rise along the car's velocity. The pitch gives the **slope force** g × sin(pitch), downhill in
+  full, uphill (while climbing) only 0.15 of it. The car body is drawn with this height, pitch and roll.
+- Gravity (1.5 g), jumps and landing (`0x38808`): the height advances like the position (× 1.25); more than
+  0.25 m above the road the car is airborne: no axle forces, clutch open, the nose drops and the roll grows
+  with the air time; landing snaps pitch and roll to the road after more than 10 ticks and bounces after more
+  than 20. AL1 at full throttle with a simple driver: three jumps in the first 40 s (airtimes 5–42 ticks, up to
+  3.5 m), 10 over the whole track (2080 nodes in 219 s, never below the road, no NaN); none below 50 m/s.
+  Compared with the EXE from the same start states: the same airtimes within one tick, heights within 0.07 m.
+- Heading pull while rolled more than 3 units (`0x41565`).
+- Compared with the EXE in an emulator on AL1 (same driver logic on both sides, which follows the road): full
+  throttle for 29 s / 1.6 km, coasting downhill and uphill, part throttle: speed within 0.4 m/s over 8 s,
+  within 1 m/s over 29 s; height, pitch and slope force follow.
+
+Simplified or missing:
+
+- Landing: the sound (collision bank slot 37 with the vertical speed) and the camera effect of `[0x4ba24]` are
+  not played or drawn; `landing` / `land_shake` in car_model.gd carry them.
+- Body roll and dive from acceleration are not shown (the game has none either).
+- The resistance /8 while rolled more than 10 units (`0x3f316`, only when `[0x4da12]` > 2) is left out.
+- Very small steering angles (below about 1 unit) turn the car 15–30 % more than in the game (the game's
+  slip angle is quantised to 1/1024 circle); found on AL1, not corrected.
+- Crash mode (`crash_body.gd`, `car_model.gd` "crash mode"; checked by emulation: `verify/emu/crash.py`): from
+  24 m/s across the road at over 35 m/s (34 / 45 in mode M) a wall hit switches the car to the game's rigid-body
+  crash mode (car mode 4). The body starts from the car (position raised by half its height, velocity, yaw rate,
+  heading / roll / pitch) and gets a kick on its angular velocity from the speed into the wall and the angle to it
+  (`0x78204`). Each tick (`0x1cfe0`) it falls and flies (`0x2c9c0`) and bounces (`0x2a334` / `0x2a918`: restitution
+  0.45, friction 0.8, in the game's 1/256 cuts) off the road plane, the crash wall on the side of its centre
+  (barrier + 1 m, + 3.25 m where the node has a fence type; bridges + 1 m) and in tunnels (node mode 4) a ceiling
+  7 road heights up. A countdown of 300 ticks runs faster while the body is slow and lies flat; the car drives on
+  when it is slow, upright and faces along the road (`0x1ceb4`, in N), else it is put back standing in the middle
+  of the first lane right of the centre line when the countdown runs out (`0x1d8a8`). The car mesh follows the
+  body; the cockpit and in-car views switch to the chase view while it crashes (the game's camera `[0x65c98]` =
+  60), with the camera kept level. Body sizes, mass and inertia come from the car's PDN: a car JSON's `"crash"`
+  entry (`{"half": [x, y, z], "mass": m, "inertia": i}`, no exporter yet) or else the 3D model's box with mass 1,
+  inertia 2. Compared with the EXE (14 wall hits on AL1, the body started from the EXE's or from Reloaded's own
+  trigger): the trigger and kick are exact, the body agrees within millimetres for ~10 ticks, then the tumbling
+  parts (a 1/65536 difference flips one of the 1/256 cuts) and 25 of 28 runs end the same way (drive on / put
+  back). Not ported: the impact sound, the traffic check, other cars in mode 4, the crash camera itself.
+- Props: the hit rectangle is the 3D model's box as in the game (`0x1ee80`: ± half the full x and z extents of
+  the model about the car's origin; from the `cfm.py` export, Viper 4.52 × 1.92 m); the PBS length and width only
+  without a model export. The check only runs outside the lanes, with the car's offset from the road centre standing in for the game's
+  `+0x80` (assumed). The knocked-over sign is drawn 3 cm above its foot point (against z-fighting); the second
+  sprite of a two-sided bitmap is turned the same way (not checked against the game).
+- Node modes (TRI node byte +7; table and EXE sites in `track_modes.gd`): nothing in the physics, the walls or
+  the camera reads them, so every node type drives alike. The game uses them for the sound (tunnel, bridge,
+  roadside loop; ported), the track geometry (tunnel roofs, galleries: already in the converter's glb), the
+  rear-view mirror's background (grey in tunnels of type 4, 7, 9, dark green under the CL3 redwoods; ported) and
+  the walls of its crash mode (ported: bridges, mode 5, use the near crash wall; the ceiling in mode 4).
+- Ends of the open roads (`race_end.gd`, from `0x10180` / `0x5162c`; only with the race simulation on, see
+  "Race simulation" in [SETUP.md](SETUP.md)): the finish line is 181 nodes before the end
+  (45 blocks). Past it, and when rolling back below segment 12 (the car is also held at z >= 18 m there), the game
+  takes the car over: throttle off, handbrake, full lock 6 ticks one way and then the other until the car stands
+  across the road, then brake 250 with the steering following the slide until it stops. NFSSE Reloaded does the
+  same (with the handbrake); the car stops about 160 nodes before the end (AL1 at 237 km/h: turned across the road
+  in 35 ticks, stopped after 8.1 s, no crash). The HUD shows "NOT RACING (start area)" / "FINISHED"; R resets to the start. Should a
+  car still leave the road data (race simulation off, or the turn fails), NFSSE Reloaded puts it back at the start
+  once it is 2 m past the last node or behind node 0 along the road, or 10 m below the road (the game has no road
+  there: its block loader waits for a key past the end of the data). Circuits have no ends.
+- Not ported: downforce, traffic, car-to-car crashes (documented in toolkit/docs/EXE.md), laps on the circuits
+  (they never finish).
+- The start position is node 18 in the right lane (taken from the converter's notes, not from the EXE).
+
+### Collision data in Blender
+
+`python3 toolkit/nfsse/collision_glb.py [TR1 ...]` writes `analysis/<T>_collision.glb` (ignored: EA-derived) from the
+road JSON: what the physics tests, every segment straight along its own node as `0x40230` does it. Barrier
+ribbons 1 m high (orange = wall type 0, yellow = other types), red strips where the car's centre is stopped
+(barrier − 0.96 m), white verge lines, the node line coloured by node mode, empties `seg_<n>` every 10 nodes,
+red boxes `prop_<i>_hit` = the car-centre area that knocks a prop over (grey: outside the barriers), magenta
+poles `WRAP_<seg>_bank<deg>` at the heading wraps that cause the phantom collision (TODO.md).
+In Blender: File > Import > glTF 2.0 the converter's `tracks/<T>/<T>.glb`, then `analysis/<T>_collision.glb`,
+both with the default options: they line up (same frame, no transform needed). Viewport shading: Solid, Color =
+Material shows the colours; prop indices and lateral offsets are custom properties of the box objects.
+Check in Godot: `Godot --path . -s res://verify/collision_overlay.gd -- --track=TR4 --seg=713` (screenshot
+into `analysis/`). `python3 toolkit/nfsse/track_anomalies.py --spots` ranks the data anomalies per track
+(`analysis/<T>_anomalies.txt`); `verify/phantom_drive.gd` drives the circuits and logs every push with its source.
+
+## Cockpit view
+
+Modes 0 and 1 sit in the car (mode 1 0.9 m up; mode 0 at the car's eye height, PBS `0x36c`, e.g. Viper
+1.05 m, and 0.4 m to the left, the driver's seat) and move rigidly with the car's heading, pitch and roll; the
+car body is hidden. The view angles get the game's offsets on top (`0x1378c`): the body lean from the
+acceleration (pitch in full, roll half), the body shake after wall hits and landings against the body, and in
+mode 0 a pitch shake: random up to 0.7° every frame on the gravel shoulder above 1 m/s, 0.7° up for a few ticks
+after a long jump (`0x316af`). Mode 0 (fov 85) draws the dashboard of
+`cockpit.gd` over the 3D view, mode 1 (fov 96) nothing. From the EXE (toolkit/docs/EXE.md "Cockpit view", read from
+the code) and the cockpit archive:
+
+- The 640×480 art at 4:3, centred and as large as the window allows, the strips beside it in a neutral
+  colour (`BORDER_COLOR`); the 3D view's fov is fitted to the art, so the windows show what the game shows.
+- Projection centre per car, high above the middle: row 240 + trunc((PBS `0x370` − 108) × 480 / 200) of the
+  art (Viper: 164, 34 % from the top), so the road shows between horizon and hood as in the game.
+- Steering wheel frames by the game's steering angle limits, with the covered tach and speedometer parts.
+- Needles from the dial points (1024 rpm and 10 mph per point, stop at redline + 980 rpm), colour and width
+  from the EXE's table; the digital speedometer of the Corvette and the Warrior.
+- Gear lever animation along the gate (old gear, neutral row, new gear) during a gear change.
+- Rear-view mirror: a second camera (fov 70 across the mirror) rendered into the mirror rectangle.
+- A car change loads its dashboard.
+
+Approximated or missing:
+
+- The mirror camera sits at the driver's eye looking back, and its picture is mirrored left to right
+  (assumed; the game's mirror matrix is not traced). It is drawn every frame.
+- No police: the radar detector lights stay dark. The speedometer is always in mph (the dial's unit).
+- The needles move in fractions of a pixel (the game snaps to whole pixels; the art is drawn larger here).
+- The game's small head movements (pitch/roll offsets from the car and the shake on rough ground) are left
+  out, and so is the transition mode 10 after the chase views.
+- The top 32 rows of the art are transparent in the game too: the game's HUD bar goes there (`hud.gd`, see "Game
+  HUD"). The game's key toggles and texts drawn into the cockpit are not ported.
+
+
+## Game HUD
+
+`hud.gd` draws the game's race HUD from the HUD archive (`MASKHI.FSH`, see [SETUP.md](SETUP.md)) over the 3D view, fed from
+the ported state. Read from the EXE (640×480 code path; addresses in the comments of `hud.gd`), not compared in
+the game:
+
+- The bar `stat` (32 rows) at the top in every view, with the label `segt` over its left half and `mile`
+  (open roads) or `lap#` (circuits) and `head` ("/2") on the right. Values with the game's digit shapes at the
+  game's positions: grey reference time, yellow race time mm:ss.t (circuits: the current lap), speed in mph
+  (three red digits, leading zeros blank), gear (R, N, 1 ...), remaining distance in tenths of a mile (open
+  roads: segments × 48 / 1600, rounded up) or lap / total laps, race position.
+- Outside the cockpit view (modes 1 ... 3 and the old camera): the R&T tachometer bottom left, its red needle at
+  425 + 600 × rpm / redline (1/1024 circle) from the tip to a quarter of the way to the centre; the map bottom
+  right, heading-up around the node of the car's segment, 8 track units per pixel, every 16th node joined by
+  white lines, the car as the ring `pos1`.
+- Laid out like the cockpit art (640×480 scaled to the window height); on a window wider than 4:3 the bar's
+  groups, the tachometer and the map are spread over the width as the Enhanced patch does it at 1024×768.
+- HUD scale (Reloaded, slider in the game settings panel, `--hudscale=<0.4..1>`, default 0.65): the tachometer and
+  the map are drawn at that fraction of the game's size, anchored at their outer bottom corner (tachometer bottom
+  left, map bottom right), so they keep their distance to the window's edges. The bar and the start lights keep
+  their size. 1.0 gives exactly the game's layout.
+- Reloaded's debug overlay is shown at startup (`F3` cycles it: off, text + FPS line, with the frame-time graph),
+  left aligned just below the bar (start lights included); with the HUD hidden (`F8`) or without the HUD art it moves
+  up to the top left corner.
+
+Approximated or missing:
+
+- Without the race simulation the race clock starts at the reset and runs with the simulated time, and the bar
+  is drawn from the start. With it, the game's race clock, start lights and bar timing (see "Race start").
+- Grey reference time: open roads show none (the game: the record of the track section from its records
+  table); circuits show the best lap of this run (assumed meaning of `[0x5c20c]`), not after a `--seg` start.
+- Laps are counted here when the segment wraps; total laps fixed at 2 (the race setup is not ported); the game's
+  four-second hold of the last lap time is left out.
+- Distance: the finish segment (`[0x5c164]`) is taken as the last node of the road.
+- Race position always 1 of 2 (`head`): no opponents. No split time (`splt`), no police, opponent dots or
+  off-map arrows on the map, no time trial / other race modes (`[0x4b8cc]`, `[0x4da20]`), mph only.
+- Where the map buffer lands on the screen is not traced: the board is drawn at its own position.
+- What the game draws below its 640×384 window in the chase views (rows 416 ... 479) is not known; the
+  tachometer and the map are drawn over the 3D view.

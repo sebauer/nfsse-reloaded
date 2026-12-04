@@ -3,7 +3,7 @@
 ## Cars are read from res://cars/*.json (made by `python3 toolkit/nfsse/pbs.py export <CARSPECS dir> cars`).
 ## Tracks are read from res://tracks/<T>/: <T>_road.json (the virtual road for the physics, made by
 ## `python3 toolkit/nfsse/tri.py export`), <T>.glb (the visual model, optional) and <T>_horizon.png/.json (the
-## game's horizon, optional, made by `python3 toolkit/nfsse/fam.py horizon`). See README.md.
+## game's horizon, optional, made by `python3 toolkit/nfsse/fam.py horizon`). See docs/PORT_STATUS.md "Tracks".
 extends Node3D
 
 const CAR_DIR := "res://cars"
@@ -829,6 +829,7 @@ func _build_ui() -> void:
 	var dbg := DebugOverlay.new(); hud = dbg.label; dbg.fps.car = car   # debug text + FPS line / graph (F3 cycles), top left
 	layer.add_child(dbg)
 	game_hud.debug_label = dbg   # F3 cycles it, hud.gd keeps it below the bar
+	if "--nodebug" in OS.get_cmdline_user_args(): dbg.mode = 0   # debug overlay off at startup (screenshots)
 
 	# two panels at the right edge: game settings (F1, open) and, beside it on its left, the physics panel (F2, closed)
 	var box := _ui_panel_box(layer); ui_panel = box.get_parent().get_parent() as PanelContainer

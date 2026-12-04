@@ -1,0 +1,256 @@
+# Graphics: light, camera, car model, materials
+
+The rendering side of NFSSE Reloaded: what follows the game and what is modernised. Physics, sound, tracks, cockpit and
+HUD are in [PORT_STATUS.md](PORT_STATUS.md); setup, controls and options in [SETUP.md](SETUP.md).
+
+## Light and camera
+
+The game draws its textures unlit. NFSSE Reloaded keeps a sun with shadows, balanced so that a lit, level
+surface shows about the texture's own colour (sun 0.8 at 50° elevation + neutral white ambient 0.4), with a
+linear tonemapper at exposure 1: no filmic or AgX desaturation, and the horizon picture passes through
+unchanged like the track. Shadows keep the ambient part (40 %). The sun's shadow uses small biases (0.02 m,
+normal bias 0.5) with sharp near splits, so the car's shadow meets the tyres (Godot's defaults 0.1 / 2.0 over
+100 m left a visible gap). Values at the top of `main.gd`.
+
+Shadow distance (game panel slider "Shadow distance", 80 ... 500 m, default 110 (the author's choice, 2026-12-04; was 350); `--shadowdist=<m>`): up to 80 m
+(the old range) a rolling shadow edge ran ahead of the car along rock walls (CL1 1600, CL2). The four splits and the
+fade scale with the distance d so that 80 m gives the old values exactly: split i in m = (old split at 80 m) ×
+(d / 80) ^ (0.5, 0.6, 0.72), fade start = 1 - 16 m / d (the last 16 m fade out, Godot's 0.8 at 80 m). 80 m: 4.8 /
+14.4 / 36 m; 110 m (default): 5.6 / 17.4 / 45.6 m, fade from 94 m; 350 m: 10 / 35 / 104 m, fade from 334 m; 500 m: 12 / 43 / 135 m. The shadow atlas is 8192 (project.godot,
+`directional_shadow/size`; 16-bit depth, 128 MB instead of 32 MB): at 4096 the car's shadow edge was visibly jagged
+at 350 m, at 8192 it matches the old 80 m / 4096 look (and at 80 m it is a little finer than before). Biases
+unchanged: no acne in the far splits (CL1, CL3, AL1 segment 1405, softness 0 / 1 / 2 and hard), no peter-panning.
+Cost (M4 Pro, 1600×900): video memory +97 MB (240 -> 338 MB); at the 120 Hz cap no frame-time difference, uncapped
+(`--print-fps`, noisy) roughly 300 -> 260 ... 285 FPS in the chase view (about +0.3 ... 0.5 ms), cockpit 140 -> 135.
+
+Soft shadows (game panel checkbox "Soft shadows" with a softness slider and the row "Sun angle", default on;
+`--hardshadows` / `--softness=<k>` / `--sunangle=<deg>`): Godot's High shadow filter (`soft_shadow_filter_quality` in project.godot, switched at run time
+with `RenderingServer.directional_soft_shadow_filter_set_quality`), shadow blur 1.5 × softness 1.5 = 2.25 and a sun angle of 0.39° (defaults: the author's choice, 2026-12-04; were
+softness 1 and 0.02°),
+so the edges get softer with the distance from the caster (PCSS) while the car's shadow stays dark at the tyres.
+The softness slider scales only the blur (0 ... 2 ×, default 1.5); the sun angle is set directly with its own slider
+(0 ... 1°, step 0.01, default 0.39°; greyed out with soft shadows off). Godot's directional PCSS widens far more than a real sun would: at
+0.1° the car's shadow is already a faint smudge, at 0.3 ... 0.6° it disappears (that was mostly the bug below). Godot
+multiplies the depth bias by the blur (at blur 0 even a bias of 1.0 left acne): with the plain 0.02 m bias a small
+softness gave the road concentric moiré rings (it shadowed itself). Below blur 0.5 the bias is raised so that bias ×
+blur stays at the hard values' 0.01 m, and the blur stays at least 0.05 (softness 0 = sharpest without acne); from
+softness 1/3 up the bias is the plain 0.02 m. Checked at softness 0 / 0.5 / 1 / 2 and off: no acne on flat road or
+on AL1's steepest stretch (segment 1405, about 20°), chase and cockpit, and the car's shadow still meets the tyres. Off = the old values exactly
+(Godot's default filter Soft Low, blur 0.5, angle 0). Cost: about 0.4 ms per frame in one short run (AL1 chase view, 1600×900).
+
+Godot 4.5 bug in the directional PCSS (found on TR3, 2026-12-04: the car's shadow sharp at the start, ever softer
+up the hill with the same gap to the road): the shader's blocker search radius is (range_pos - range_begin) ×
+tan(angle) with range_pos in view space but range_begin (the cascade's near plane, `renderer_scene_cull.cpp`) in world
+space, so the radius is |C + z·cam| × tan(angle) instead of C × tan(angle) (C = distance from the cascade's near plane,
+about 30 m for the car in the chase view; z·cam = the camera's world position along the sun axis). The softness grew
+with the distance from the world origin along the sun (TR3 start ≈ 0 m, segment 300 ≈ 855 m: the shadow gone), not
+with height as such. Shown by moving the whole scene 800 m along the sun axis: without correction shadow/lit 0.78 ->
+0.93, with it the two images are the same. `_sun_softness` (every frame) hands Godot an angle with tan(a') =
+tan(angle) × 100 m / |C + z·cam| (`SUN_SOFT_REF_M`; C computed as Godot does for the cascade that holds the car):
+the panel's angle now means the same everywhere, as Godot draws it 100 m from the near plane. Left over: shadows in
+the far cascades are a little sharper than near ones (their C is larger); a full fix needs Godot's shader.
+
+Roadside bitmaps (trees, signs, lamps; TRI type 4) are single flat planes, so a plane standing edge-on to the
+fixed sun cast only a thin line: which ones had a shadow depended on the road's direction (CL1: a fifth of them
+nearly edge-on, e.g. every palm and lamp along CL1 segment 450). Each one now casts its shadow from a copy turned
+about its vertical centre line to face the sun (shadows only, hidden while the prop lies knocked over); the visible
+plane casts none, and its material receives none (the crossing copy would shade half of it; so the car's shadow
+does not fall on signs either). Two-sided bitmaps (type 6, two planes at right angles) and 3D models are unchanged.
+
+Tunnels (node modes 4, 7, 9, 12, 13): the scene light is not changed there. The sun's shadow of the tunnel roof
+darkens the road by itself, so a tunnel is darker than the game's unlit drawing (on purpose; the earlier tunnel light
+that faded the sun out and lifted the ambient to the texture's own colour is switched off in `_tunnel_light`). What
+still follows the tunnel is the car's look (the made-up tunnel reflection, see "Car materials"), weighted by the length
+of the run of tunnel nodes (`TrackModes.tunnel_weights`): none up to 60 m, full from 150 m, so short covered stretches
+(TR1's gantries and rock arches, the TR2 / TR5 / TR7 / CY arches) keep the normal look.
+
+The camera selector under the track list offers the game's four race views (key `C` cycles them) and the old
+NFSSE Reloaded camera (`-- --cam=0..4` on the command line; 3 is the default). From the EXE (toolkit/docs/EXE.md "Camera";
+read from the code, not compared in the game):
+
+- Mode 2 ("chase, near"): 1.7 m up, 4.0 m behind the car's origin; mode 3 ("chase, far"): 2.8 m up, 6.2 m behind.
+- The offset turns with the car's pitch and roll and with a camera heading that follows the car's heading by
+  1/8 per update. The camera looks along that heading, pitched 1.25 × the car's pitch and rolled with the
+  car: no look-at point, so on a level road the horizon is on the projection centre: row 224 of 480 (the
+  game's 3D window is rows 32 ... 416), 47 % from the top, not the middle.
+- On slopes the camera rises behind the car downhill and drops uphill; it stays between the track's walls.
+- Field of view 96° across the width of the 4:3 screen; NFSSE Reloaded keeps its vertical angle (79.6°), so a
+  wide window shows more at the sides. The projection centre is placed with an off-centre frustum
+  (`_game_projection`).
+
+Not in the game: the "Camera pan" slider (-180° ... +180°, 0 = the game's camera; `--pan=<deg>`) orbits the chase
+views (modes 2, 3 and the old NFSSE Reloaded camera) around the car: offset and view heading turn together about the
+vertical, so the car keeps its place in the frame; positive = counter-clockwise seen from above (the camera swings
+out to the car's right). Distance, height, easing, slope term (scaled by the cosine of the pan) and the wall
+clamp work as before. The cockpit and in-car views ignore it.
+
+Not confirmed: whether the game updates the camera per physics tick or per drawn frame (NFSSE Reloaded eases
+per 30 Hz tick), and that the car's origin is on the road surface (NFSSE Reloaded's is; the 3D models support it: their tyres end
+2.3 cm below the origin).
+
+Not in the game: the horizon picture's top rows fade into the sky colour over `HORIZON_TOP_FADE_DEG` (4°).
+The game draws the rows flat, so its top edge is straight; mapped onto constant elevations it would show as a
+hard arc in a wide view.
+
+## Car model
+
+`car_mesh.gd` builds the game's high- and low-poly model of the selected car (`<CAR>.CFM`, read by our own
+`toolkit/nfsse/cfm.py`; format in toolkit/docs/FORMATS.md "Car models", the game's use in toolkit/docs/EXE.md "Car model") at run time;
+a car change loads its model. From the data and the EXE:
+
+- Scale 1/128 m per model unit (the game's box loader `0x65160` shifts the units `<< 9` into world 16.16):
+  the Viper is 1.92 m wide (= PBS width) and 4.52 m long (PBS 4.45). Game axes x right, y up, z forward; x is
+  negated like the TRI data. The model's origin is the car's origin on the road (the tyres reach 2.3 cm below
+  it), placed with the body's transform as before (heading, pitch, roll, height).
+- Textures: in the game unshaded (their shading is painted in, the game draws them unlit; NFSSE Reloaded lights
+  them per material, see "Car materials" below, switchable back to the game's look), `!PAL` palette, index 255 by
+  alpha scissor; backfaces culled, two-sided polygons twice.
+- Tail lights: the pixels of palette index 254 get the car type's colour from the EXE's table, the lit one while
+  the brake pedal is above 10 (`0x66921`), as in the game.
+- Wheels: four nodes on the tyre quads' axles (labels `lt_frnt` ...); all of them roll, the front ones steer (see
+  below). What is drawn there is modernised (below); the game draws two flat discs per wheel over the body.
+- Body lean (`0x66dd9`): the game draws the whole model, wheels included, with pitch + lean `+0x369` and roll + ¾ of
+  lean `+0x365` (`car.lean_*`, 30 Hz steps, not interpolated); braking dips the nose, a left turn rolls it to the
+  right. Read from the code, the signs follow NFSSE Reloaded's convention (game angles negated); not compared with the
+  game. Here that pose drives the suspension below (modernisation).
+- Low-poly model: drawn when the car origin is more than 50 m in front of the camera (camera-space depth, `0x66d08`;
+  never for car slot 2, the police). The chase views are nearer, so the player's car shows it only from far away.
+
+Not as in the game (modernisation, see toolkit/docs/EXE.md "Car model" for what the game does):
+
+- Steered front wheels: NFSSE Reloaded deliberately turns both front wheels in every view by the angle the physics
+  gives the front axle (`car.steer_eff`, `0x40e05`: incl. × 1.5 slowly, the speed term and "Fix steering
+  overflow"; keys held: 40.5 units = 57° standing, 26.8 = 38° at 140 km/h), drawn at most 35° (a real car's lock), about the kingpin. The game
+  turns only the wheel on the camera's side, none while the camera is within 14° of the car's axis, by steering
+  `+0x18` / 32 × the morph's own turn (`0x6634c`, Viper 26.6° / 29.1°: 22° at the keyboard's 27 units), blending
+  the morph's vertices. Here they turn about a kingpin halfway into the 3D tyre's width (below).
+- Rolling wheels: the game swaps four tyre pictures by speed (standing, two alternating, blurred above
+  30 m/s). Here the standing picture `tire1` turns for real, angle += v / r × dt with r = the drawn tyre's radius
+  (half the tyre quad's height, `roll_radius` in the export: Viper 45 units = 0.35 m; the physics keeps PBS `0x60`,
+  0.28 m). v = road speed `+0x68` for free wheels, the engine's road speed `+0x6c` for the driven axle (higher while
+  the wheels spin), 0 while the axle locks (`0x3f56c`, `car.locked_f/r`); in the air the wheels keep turning. While
+  the turn per drawn frame goes from 20° to 40° (wagon-wheel effect from 60° for three spokes, 36° for five) the
+  picture fades into the blurred `tire4`: at 60 fps and r = 0.35 m from 27 to 53 km/h. Visual only.
+- Not drawn: the police lights (palette 250 ... 253; the export keeps them as `<shape>_cop.png` masks), the engine
+  smoke point. The game's far limit (no car beyond 180 m depth) is left to Godot's culling.
+- The F512TR's tail strip has a texture slot `red` without a picture; drawn flat in its tail light colour
+  (assumed).
+- 3D tyres instead of the game's two flat discs (the tyre quad with the rim picture and the dark `circ` disc
+  further in, both not drawn): a 32-sided cylinder of the drawn radius (`roll_radius`). Outer face = the tyre
+  picture with the quad's own (y, z) → uv mapping, inner face the same picture × 0.45 (mirrored, as seen from
+  inside), tread in the picture's rubber colour (mean of its outer ring) with fine grooves and a little shading by
+  the normal; transparent picture pixels inside the disc show that rubber colour. Outer face where the game's
+  quad is. Width = the real car's stock tyre section width of the time, front / rear (`TYRE_WIDTH`, e.g. Viper
+  0.275 / 0.335 m, NSX 0.205 / 0.225), 0.24 m for other cars; the `circ` discs (0.24 ... 0.41 m inboard) follow
+  the same front/rear proportions but are too deep for most cars. The front wheels turn about a kingpin halfway
+  into the tyre's width.
+- Wheel arches and wells instead of the game's "tyres always over the body" (render group `outside`): the body
+  sides run flat through the wheels with the arch only painted dark. Per wheel a tube along x is cut out of the
+  body by its shader (every body pixel inside it is discarded: the side panel, the underside, the `shad` strip) and
+  closed by a dark liner (faces visible from inside only), so the tyre sits in real depth with plain depth
+  testing. Tube cross-section: within r + 4 cm of the wheel centre along the car, up to the circle of that radius
+  but at most 1.2 cm below the body's lowest upward-facing surface above it (vertical rays through the body
+  triangles, 24 points along × 8 across the tube), front and rear wall down to the body's underside there (rays
+  down). The tube runs from the body side inboard as deep as the tyre reaches at 35° lock + 4 cm; the liner's
+  outer edge follows the body side (horizontal rays). Derived from the geometry, not from the painted arch
+  (black cars, dark windows). The tyre quads reach the fender top (Viper: tyre top 87 units, fender edge 85 ...
+  90), so a sliver of tyre shows above the fender line at some angles, as in the game.
+- Suspension (visual pseudo-sim): the wheels stay on the road; only the sprung part (body and well liners, so the
+  arch cut-out moves with the body) pitches and rolls, about the wheel centres' mean height halfway between the
+  axles. The game's lean (above) is the target of a damped spring per axis (pitch, roll), stepped exactly per
+  drawn frame: 1.7 Hz, damping ratio 0.55 (about 13 % overshoot, a small rebound after braking). The body is
+  raised 1.75 cm (the game's tyres touch the fenders: no room to compress otherwise). Per wheel the body above the
+  tyre top may come down by 1.75 cm + the measured gap between tyre and body (vertical rays; the smaller side of
+  the axle; Viper front 3.2 cm, MRX7 7 ... 8 cm, most others 0) and rise by 5 cm; beyond that the pose is scaled
+  back (bump stop). In practice about 0.8° pitch (Viper braking 1.6°, its front gap) and 0.8 ... 1° roll; the game's targets reach 1.6 ... 2.3° braking,
+  1.5° accelerating, 3.5° roll. The low-poly model turns as a whole about the same pivot. Trace:
+  `verify/suspension.gd` (prints, no check).
+- Heave (visual pseudo-sim, car_mesh.gd `HEAVE_HZ`): the body's height relative to the wheels is a damped spring of
+  its own (1.8 Hz, damping ratio 0.4). The body stays where the physics puts it. Above the road plane (drawn
+  clearance > 5 mm, `car.render_clearance()`) the target is 4 cm of droop: the wheels hang down below the body (the
+  tyre top stays inside the arch), never below the road, so on the way down the tyres touch first and the body
+  closes the gap. On the road the target is 0 and the wheels stay on it. Landing: the spring's first swing
+  compresses by 0.004 × the fastest descent relative to the road since the apex (AL1: small hops 0.3 ... 3 m/s,
+  the long jumps 13 ... 14 m/s), then it rebounds; the game's pitch snap on landings after more than 10 ticks
+  kicks the pitch spring by 0.3 × the snap (nose first: front deeper). Travel per wheel holds for heave, pitch and
+  roll together: the pose is limited first, the heave gets what is left (bump stop), so the acceleration squat
+  already uses most of the rear's 1.75 cm on a full-throttle landing. The game's bounce after long jumps lifts the
+  car again one frame after the touchdown, so most of that compression happens in the air. Trace:
+  `verify/heave.gd` (AL1 jumps, prints, no check).
+
+### Car materials (lit car, reflections)
+
+Not in the game (modernisation). The game draws the car unlit; NFSSE Reloaded lights it like the track (sun,
+sun shadows of the track and of the car itself, ambient, tunnel light) and gives each part of it its own material.
+
+- Material maps: the models are split only by texture, and paint, windows, black trim and lamps are painted into
+  the same pictures, so `materials/<CAR>.json` (in the repository: no game pixels, only class letters and UV
+  shapes) gives every texel a class: paint, glass, trim (black plastic, grilles, underside), chrome (chrome,
+  headlights), rubber, light (lamp lenses). Format: toolkit/docs/FORMATS.md "Car material maps". At load each
+  texture's entry is rasterised into a class-id texture of the texture's size (nearest). Written by
+  `python3 toolkit/nfsse/car_materials.py suggest cars/model/<CAR> materials/<CAR>.json` (colour heuristic: near
+  black = trim, grey = glass (darker grey = trim), bright grey = chrome, saturated red/orange/yellow away from the
+  paint colour and the tail-light texels = light, the rest paint; white, silver and black cars by the grey value of
+  the paint) and corrected by hand: `regions` (rectangles or polygons in UV or, with `"px": true`, in texels) are
+  painted over the heuristic grid; the grid letters can be edited too. `car_materials.py preview` writes the
+  textures with the classes tinted in, `check` validates a map.
+  State: F512TR and DVIPER hand-corrected (windscreens, side and rear windows, headlights, exhausts, vents,
+  number plates); ANSX, CZR1, LDIABL, P911 rebuilt paint-first (the artists shaded
+  the lower body darker, which the heuristic took for trim or glass): the grid keeps only the heuristic's lights,
+  everything else is paint, and regions on the model's own quads carve out windows (glass), intakes, grilles,
+  number plates and the Diablo's engine-cover louvres (trim), headlights / exhausts (chrome), lamp lenses (light)
+  and on the low-poly side textures the painted wheels (rubber); MRX7, TRAFFC, TSUPRA are the heuristic's
+  proposal, not checked by hand. A car without a map
+  is drawn as paint everywhere (lit, with the paint values).
+- Shaders: `BODY_LIT_SHADER` / `TYRE_LIT_SHADER` use Godot's standard lighting (sun, its shadows with the
+  soft-shadow and shadow-distance settings, ambient, environment radiance), so a level, sunlit surface shows the
+  texture's own colour (sun × sin(elevation) + ambient ≈ 1, as on the track) and faces turned away from the sun
+  the ambient only. The model has no normals: per corner the area-weighted mean of the face normals at that
+  position within 40° (`CREASE_DEG`). No self-shadow acne with the sun's biases (roof, rear deck, wings checked).
+  Wheel wells, tyre blur, grooves and the brake lights work as before; lit brake-light texels also glow a little
+  (`TAIL_GLOW`), so they stay red in a shadow.
+- Per class (`MAT_PARAMS`): paint = a smooth base (roughness 0) whose reflection is the clear coat (strength 1;
+  details below); glass = smooth, Fresnel reflection; trim and rubber = matt; chrome = metallic (reflection tinted
+  by the texture); light = smooth plastic. Tyres: rubber matt, the rim's light grey texels a little metallic.
+- Clear coat (paint): not Godot's CLEARCOAT (it reflects only the sky cubemap, is replaced inside the "Reflect
+  scenery" probe by the probe's result, Godot 4.5 `scene_forward_clustered.glsl`, and cannot be made weaker than
+  1 × the LDR sky). The coat rides on the paint's own specular path, which Godot feeds with the probe (the scenery:
+  trees, signs, rock walls, tunnel walls, and the sky behind them) or, with "Reflect scenery" off, with the sky's
+  radiance cubemap. Godot's reflectance there is f0 + (f90 − f0) × the environment BRDF's Fresnel part with
+  f90 = clamp(50 f0); the shader sets f0 = `COAT_SKY_GAIN` (0.35) × coat × reflection strength / 50 (SPECULAR =
+  √(f0 / 0.16)), so the reflection goes from 0.7 % head-on to 35 % at grazing angles; its sharpness is the paint's
+  roughness ("Paint roughness", default 0). The base colour × (1 − that reflectance). Gain below 1 because the
+  scene is balanced so that a sunlit white surface is 1.0 and the LDR sky picture is just as bright; the real sky is
+  several times darker, and at 1 × the paint looked like chrome (orange / silver-grey on TR1 / TR6 / TR3,
+  2026-12-04). Plus a sun glint (emission): a gaussian lobe of `COAT_SUN_SIZE` (0.06 rad) around the sun's mirror
+  direction, peak `COAT_SUN_GLINT` (3) × the sun's colour and energy, Fresnel-weighted, faded out on faces turned
+  from the sun; not shadowed (emission has no shadow map), so under a tree or bridge it stays. With the probe off
+  the coat reflects the cubemap's colour below the horizon picture (its bottom colour, the sea on the coast
+  tracks) at grazing angles on the lower sides; the probe shows the real ground.
+- Reflections: the horizon panorama is a sky shader, and Godot renders the sky into its radiance cubemap, so paint,
+  glass and chrome reflect the track's own sky and horizon. "Reflect scenery" (default on, `--noscenery`): a
+  ReflectionProbe that follows the car and renders the track around it about 30 times a second (`PROBE_HZ`): it is
+  top level and stays where it was rendered; on a due frame it moves to the car in `UPDATE_ALWAYS` (all six faces at
+  once), on the other frames it rests in `UPDATE_ONCE` (nothing to redraw). The car is on its own render layer (20),
+  which the probe does not render and which alone receives its reflection. In tunnels without the probe the sky
+  reflection fades out with the sun (the sky must not shine on a car in a tunnel); with the probe the reflection
+  stays (the probe sees the tunnel), only the sun glint fades.
+- Tunnel look (part of "Car materials"): by the same amount (`set_daylight`, i.e. `TrackModes.tunnel_amount` with
+  its portal ramps; arches below 60 m none) the lit shaders reflect a made-up tunnel instead (`TUNNEL_LOOK`,
+  `TUNNEL_GLSL` in `car_mesh.gd`): dark walls and a row of warm ceiling lamps 3.5 m above the car every 7 m, so lamp
+  glints run over paint, glass and rims while driving; per class with its own Fresnel and roughness, × the
+  reflection strength, added as emission; plus a soft top-down shade of the ambient (down-facing faces −30 %), so
+  the shape reads under the flat tunnel ambient. Only the car's materials: track, props and sky unchanged; outside
+  the tunnels the shaders give the same pixels as before (checked on CL1).
+- Game panel: "Car materials" (default on; off = the old unlit shaders, pixel-identical to before: checked with
+  screenshots on CL1, AL1, CL3, both cars, chase near and far; again after the clear coat change on CL1), "Reflect
+  scenery", "Reflections × k" slider (0 ... 2, scales specular, the clear coat, metallic and the sun glint),
+  "Coat" (0 ... 1, the paint's clear coat strength) and "Paint roughness" (0 ... 1, the sharpness of the paint's
+  reflection). Command line: `--nocarmat`, `--noscenery`, `--reflect=<k>`, `--coat=<k>`, `--roughness=<k>`, `--matview`
+  (the classes in flat colours: paint blue, glass cyan, trim orange, chrome white, rubber brown, light magenta).
+- Cost (M4 Pro, 1600×900, chase view, `--print-fps` = mean over frames 61 ... 900 of a `--shot` run, vsync off):
+  car materials about +0.05 ... 0.1 ms (CL1 5.0 -> 5.1 ms, AL1 4.58 -> 4.63 ms), "Reflect scenery" about +0.5 ms
+  more (CL1 5.5 ms, AL1 5.1 ms) when rendered every frame; at `PROBE_HZ` 30 (2026-12-04, CL1, three runs each):
+  +0.10 ... 0.15 ms (5.23 ... 5.32 -> 5.38 ... 5.40 ms; every frame: 5.32 ... 5.37 -> 5.52 ... 5.61 ms).
+- Check: `verify/car_materials.gd` (in `run_all.sh`): every exported car has a valid, complete map, each body
+  material gets its class texture, the switch restores the unlit shaders.
