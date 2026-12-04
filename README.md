@@ -406,13 +406,25 @@ softness 1 and 0.02°),
 so the edges get softer with the distance from the caster (PCSS) while the car's shadow stays dark at the tyres.
 The softness slider scales only the blur (0 ... 2 ×, default 1.5); the sun angle is set directly with its own slider
 (0 ... 1°, step 0.01, default 0.39°; greyed out with soft shadows off). Godot's directional PCSS widens far more than a real sun would: at
-0.1° the car's shadow is already a faint smudge, at 0.3 ... 0.6° it disappears, hence the tiny angle. Godot
+0.1° the car's shadow is already a faint smudge, at 0.3 ... 0.6° it disappears (that was mostly the bug below). Godot
 multiplies the depth bias by the blur (at blur 0 even a bias of 1.0 left acne): with the plain 0.02 m bias a small
 softness gave the road concentric moiré rings (it shadowed itself). Below blur 0.5 the bias is raised so that bias ×
 blur stays at the hard values' 0.01 m, and the blur stays at least 0.05 (softness 0 = sharpest without acne); from
 softness 1/3 up the bias is the plain 0.02 m. Checked at softness 0 / 0.5 / 1 / 2 and off: no acne on flat road or
 on AL1's steepest stretch (segment 1405, about 20°), chase and cockpit, and the car's shadow still meets the tyres. Off = the old values exactly
 (Godot's default filter Soft Low, blur 0.5, angle 0). Cost: about 0.4 ms per frame in one short run (AL1 chase
+
+Godot 4.5 bug in the directional PCSS (found on TR3, 2026-12-04: the car's shadow sharp at the start, ever softer
+up the hill with the same gap to the road): the shader's blocker search radius is (range_pos - range_begin) ×
+tan(angle) with range_pos in view space but range_begin (the cascade's near plane, `renderer_scene_cull.cpp`) in world
+space, so the radius is |C + z·cam| × tan(angle) instead of C × tan(angle) (C = distance from the cascade's near plane,
+about 30 m for the car in the chase view; z·cam = the camera's world position along the sun axis). The softness grew
+with the distance from the world origin along the sun (TR3 start ≈ 0 m, segment 300 ≈ 855 m: the shadow gone), not
+with height as such. Shown by moving the whole scene 800 m along the sun axis: without correction shadow/lit 0.78 ->
+0.93, with it the two images are the same. `_sun_softness` (every frame) hands Godot an angle with tan(a') =
+tan(angle) × 100 m / |C + z·cam| (`SUN_SOFT_REF_M`; C computed as Godot does for the cascade that holds the car):
+the panel's angle now means the same everywhere, as Godot draws it 100 m from the near plane. Left over: shadows in
+the far cascades are a little sharper than near ones (their C is larger); a full fix needs Godot's shader.
 view, 1600×900).
 
 Roadside bitmaps (trees, signs, lamps; TRI type 4) are single flat planes, so a plane standing edge-on to the
