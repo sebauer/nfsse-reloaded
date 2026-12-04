@@ -56,7 +56,7 @@ var ui_panel: PanelContainer # the game settings panel on the right (F1 hides it
 var phys_panel: PanelContainer   # the car's physics panel (PBS sliders, export), beside it; F2 / --physics, closed by default
 var sound_view := 0          # 0 = sound follows the view (cockpit sound in modes 0 and 1), 1 = always cockpit, 2 = always outside
 var race_end := RaceEnd.new()  # the game's take-over before the start area / past the finish of an open road
-                               # (only with the race simulation on), and the reset after leaving the road (always)
+							   # (only with the race simulation on), and the reset after leaving the road (always)
 var race_check: CheckBox       # "Race simulation" (--race): the game's race logic, default off (_set_race_sim)
 var race_start := RaceStart.new()  # race clock, start countdown and lights, start camera (race simulation only)
 var sun: DirectionalLight3D
