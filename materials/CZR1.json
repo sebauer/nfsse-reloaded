@@ -1,7 +1,7 @@
 {
  "format": "nfsse-car-materials/1",
  "car": "CZR1",
- "source": "heuristic (car_materials.py suggest), not corrected by hand",
+ "source": "heuristic (car_materials.py suggest) + hand corrections (regions)",
  "paint_hue_deg": 185.0,
  "textures": {
   "bott": {
@@ -249,7 +249,9 @@
     "tttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttt",
     "tttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttt"
    ],
-   "regions": []
+   "regions": [
+    {"class": "paint", "px": true, "note": "top edge of the bonnet over the front wheel", "poly": [[278, 5], [334, 15], [315, 22]]}
+   ]
   },
   "shad": {
    "size": [4, 1],
@@ -314,7 +316,10 @@
     "ppppppppppppppppptttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttgggggggggggggggtttttpppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppttt",
     "pppppppppppppppppptttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttgggggggtttppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppptttt"
    ],
-   "regions": []
+   "regions": [
+    {"class": "paint", "px": true, "note": "roof panel (its whole quad)", "rect": [0, 0, 60, 37]},
+    {"class": "paint", "px": true, "note": "bonnet and nose top (their quads)", "poly": [[98, 53], [113, 0], [229, 0], [225, 51], [161, 53]]}
+   ]
   }
  }
 }

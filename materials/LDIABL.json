@@ -1,7 +1,7 @@
 {
  "format": "nfsse-car-materials/1",
  "car": "LDIABL",
- "source": "heuristic (car_materials.py suggest), not corrected by hand",
+ "source": "heuristic (car_materials.py suggest) + hand corrections (regions)",
  "paint_hue_deg": null,
  "textures": {
   "bott": {
@@ -348,7 +348,11 @@
     "tttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttt",
     "tttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttt"
    ],
-   "regions": []
+   "regions": [
+    {"class": "paint", "px": true, "note": "body side (outline of the side quads; the black car's paint is near black)", "poly": [[1, 35], [1, 7], [34, 18], [40, 6], [97, 0], [149, 21], [223, 78], [193, 89], [195, 122], [176, 123], [135, 114], [81, 79], [54, 66]]},
+    {"class": "paint", "px": true, "note": "engine cover, rear window, cover side wall (their quads)", "poly": [[168, 24], [174, 12], [198, 4], [282, 58], [252, 68]]},
+    {"class": "trim", "px": true, "note": "air outlets (louvres) on the engine cover", "poly": [[172, 32], [190, 26], [218, 27], [250, 42], [247, 50], [210, 59], [196, 58], [170, 42]]}
+   ]
   },
   "shad": {
    "size": [4, 1],
@@ -393,7 +397,10 @@
     "ttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttt",
     "ttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttt"
    ],
-   "regions": []
+   "regions": [
+    {"class": "paint", "px": true, "note": "bonnet, roof, front wings", "rect": [0, 0, 101, 34]},
+    {"class": "glass", "px": true, "note": "windscreen (its whole quad)", "poly": [[37, 27], [30, 0], [67, 0], [67, 17]]}
+   ]
   },
   "wing": {
    "size": [31, 8],
@@ -408,7 +415,9 @@
     "ttttttttttttttttttttttttttttttt",
     "ttttttttttttttttttttttttttttttt"
    ],
-   "regions": []
+   "regions": [
+    {"class": "paint", "px": true, "note": "rear wing and its end plates", "rect": [0, 0, 31, 8]}
+   ]
   }
  },
  "paint_grey_value": 0.188
