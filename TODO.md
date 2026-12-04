@@ -67,6 +67,10 @@ static reading, not checked by emulation or in the game.
   before start/finish): again an invisible hit, in a stretch with tall tree walls on both sides. So TR3 has at
   least two places (church, forest bend); note the segments of all of them and check whether they share a node
   property (wall type, shoulder, prop/sign gate) in the TRI.
+  **Symptom (Sebastian):** the car is pushed sideways and the crash sound does **not** play. The wall-hit branch
+  plays it for a hard wall (wall type 0 in the TRI, `0x4036b`/`0x4041a`), so this is probably not that branch:
+  look at the softer lateral push (wall types other than 0, the shoulder/surface code `0x4030c`/`0x403c3`, the
+  lateral limit) and at the prop/sign hit (no crash sound?) first. Log which branch pushes the car.
 - [ ] Own traffic AI (Sebastian, 2026-12-03): road traffic gets its own AI instead of a port of the game's. The
   original behaves very oddly, but one trait is wanted and must stay: traffic cars overtake each other now and
   then, even on roads with only one lane per direction (including using the oncoming lane when it is free).
