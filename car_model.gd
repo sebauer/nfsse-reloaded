@@ -146,6 +146,7 @@ var air_ticks := 0                  # +0x401, ticks in the air; -2 / -1 after a 
 var low_gravity := false            # bit 0x20 of [0x4da28]: 1 g instead of 1.5 g; nothing in the game sets it
 var landing := 0.0                  # this tick: landing after more than 10 ticks in the air, |+0x58| in m/s
 						# (the game plays sound slot 37 with it, 0x38b44; and records event 0x54, 0x38a8f)
+var landed := false                # this tick: that landing; the game plays sound slot 37 then (0x38b0b), also at landing = 0
 var land_shake := 0                 # [0x4ba24]: 5 after such a landing, counts down per tick (camera, player only)
 var wall_side := 0                  # -1 / 1 while touching the left / right wall
 var wall_hits := 0
@@ -276,7 +277,7 @@ func reset() -> void:
 	_acc = 0.0
 	segment = 0; surface = 0; surf_flag = 0; grip_bonus = 0.0; road_offset = 0.0; height = 0.0; pitch = 0.0; roll = 0.0
 	road_normal = Vector3.UP; pitch_g = 0.0; roll_g = 0.0; vy = 0.0; slope_acc = 0.0; road_height = 0.0
-	on_ground = true; air_ticks = 0; landing = 0.0; land_shake = 0
+	on_ground = true; air_ticks = 0; landing = 0.0; land_shake = 0; landed = false
 	wall_side = 0; wall_hits = 0; wall_spin = false; wall_spins = 0
 	shake_pitch_amp = 0.0; shake_roll_amp = 0.0; shake_pitch_n = 0; shake_roll_n = 0
 	shake_pitch = 0.0; shake_roll = 0.0; prev_shake_pitch = 0.0; prev_shake_roll = 0.0
@@ -1149,7 +1150,7 @@ static func _trunc(v: float) -> float:
 func _vertical() -> void:
 	var pts := _road_points()
 	road_height = pts.x
-	landing = 0.0
+	landing = 0.0; landed = false
 	vy -= G_TICK
 	if not low_gravity: vy -= floorf(G_TICK * 65536.0 / 2.0) / 65536.0
 	var y := height + 1.25 * vy * 136.0 / 4096.0      # ((vy + vy/4) >> 12) x (dt >> 4)
@@ -1177,7 +1178,7 @@ func _vertical() -> void:
 			air_ticks = -2
 			pitch_g = tp; roll_g = tr
 			land_shake = 5
-			landing = absf(vy)
+			landing = absf(vy); landed = true
 			shake_pitch_amp = 9.0; shake_pitch_n = 29   # 0x38ac1: (-2 - 7) negated, counter 0x1d
 		if air_ticks < 0: air_ticks += 1
 		else: air_ticks = 0
@@ -1335,7 +1336,7 @@ func _crash_tick() -> void:
 	prev_crash_basis = crash_basis; prev_crash_pos = crash_pos
 	prev_shake_pitch = 0.0; prev_shake_roll = 0.0; shake_pitch = 0.0; shake_roll = 0.0
 	shake_pitch_n = 0; shake_roll_n = 0
-	wall_spin = false; prop_hit = -1; wall_crash = 0.0; shift_sound = false; landing = 0.0; wall_side = 0
+	wall_spin = false; prop_hit = -1; wall_crash = 0.0; shift_sound = false; landing = 0.0; landed = false; wall_side = 0
 	skid_f = false; skid_r = false; squeal = false; nitro = false
 	timer_ticks += 1
 	var c := crash

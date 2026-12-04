@@ -23,7 +23,7 @@ class TSim(Sim):
         s.p(0x78,r32(mu,PBS+0x2e4)); s.p(0x7c,r32(mu,PBS+0x2e8))   # length / width as the loader copies them
         s.calls=[]
         def hk(mu,addr,size,ud):
-            s.calls.append((s.t,addr,mu.reg_read(UC_X86_REG_EAX)))
+            s.calls.append((s.t,addr,mu.reg_read(UC_X86_REG_EAX),mu.reg_read(UC_X86_REG_ECX)))
             # emulate 'ret' of a stubbed function
             sp=mu.reg_read(UC_X86_REG_ESP); ra=struct.unpack('<I',mu.mem_read(sp,4))[0]
             mu.reg_write(UC_X86_REG_ESP,sp+4); mu.reg_write(UC_X86_REG_EIP,ra)

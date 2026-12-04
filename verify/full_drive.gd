@@ -16,6 +16,7 @@ func _init() -> void:
 	car.set_track(road)
 	var jumps := 0; var max_air := 0; var max_h := 0.0; var below := 0.0; var walls := 0; var nan := false
 	var t := 0; var best := car.segment; var stuck := 0; var vmax := 0.0; var crash := 0
+	var lands := []; var wall_snd := 0              # sound one-shots: landing after > 10 air ticks (slot 37), wall crash (35)
 	while t < 30 * 900:
 		var look := 3 + int(car.v_long / 4.0)
 		var ori := -road.heading[road.node(mini(car.segment + look, road.count - 1))]
@@ -30,6 +31,8 @@ func _init() -> void:
 		max_h = maxf(max_h, car.height - car.road_height)
 		below = minf(below, car.height - car.road_height)
 		if car.wall_side != 0: walls += 1
+		if car.landed: lands.append("%d (seg %d)" % [t, car.segment])
+		if car.wall_crash > 0.0: wall_snd += 1
 		vmax = maxf(vmax, car.v_long)
 		if is_nan(car.pos.x) or is_nan(car.height) or is_nan(car.v_long) or is_nan(car.pitch) or is_nan(car.heading):
 			nan = true; break
@@ -39,6 +42,8 @@ func _init() -> void:
 		if car.segment >= road.count - 3: break
 	print("%s: %d ticks (%.1f s), segment %d/%d, vmax %.1f km/h, jumps %d, max air %d ticks, max height %.2f m, min height-road %.3f m, wall ticks %d, NaN %s, props hit %d, game crashes %d" % [
 		track, t, t / 30.0, best, road.count - 1, vmax * 3.6, jumps, max_air, max_h, below, walls, nan, car.prop_hits, car.wall_spins])
+	print("sound one-shots: %d landings after more than 10 ticks in the air (slot 37) at tick %s; %d wall crashes (slot 35)" % [
+		lands.size(), ", ".join(lands), wall_snd])
 	if OS.get_cmdline_user_args().has("--check"):
 		var ok := best >= road.count - 3 and jumps == 9 and max_air == 42 and not nan and below >= -0.001
 		print("full_drive: %s (expect segment %d/%d, 9 jumps, max air 42 ticks, no NaN, never below the road)" % ["PASS" if ok else "FAIL", road.count - 3, road.count - 1])

@@ -4,8 +4,15 @@ library calls are hooked and played into a small model of the 16 mixer channels 
 cars/sounds/<bank>/<bank>.json, so the banks must be exported: python3 toolkit/nfsse/bnk.py export ...).
 usage: sound.py [scenario ...] [-vA:B]   (-v prints both rows for ticks A..B)
 Per scenario: one-shots and squeal ticks, slide differences, the ticks where rpm / gear / pedal / one-shots /
-channels differ, and channels that differ by only one step of vol / pitch / pan."""
-import sys,json,os
+channels differ, and channels that differ by only one step of vol / pitch / pan.
+Two more scenarios (also run by default):
+  oneshots  the crash one-shots as the game calls them, with random camera / car positions (0x7fb58 distance and
+            angle): wall 0x52e40(2, 9) in the cockpit and outside, roadside object 0x52d2c(2, 10), landing
+            0x52ea8(4, 1), crash-mode impact 0x52e40(2 / 4, 1) over a range of impulses -> slot, volume, pan of the
+            start call, against CarSound._events with the same event and camera (sound_cmp.gd --oneshots)
+  landing   the landing sound 0x52ea8 (from 0x38b44) on AL1 jumps, both sides driving with drive.py's controller on
+            their own state (jumps.py --cases): ticks and |vy| of the EXE's calls vs CarModel.landed / landing"""
+import sys,json,os,random,math
 from harness import *
 NAMES={0x8169b:'vol',0x8179e:'pitch',0x8171b:'pan',0x95a7a:'start',0x8193c:'busy',0x81814:'stop',0x5c6d4:'shake',0x91e04:'rand'}
 class SSim(Sim):
@@ -121,15 +128,87 @@ def gd_run(name):
     if os.path.exists(dst): os.remove(dst)
     godot('sound_cmp.gd','--in='+src,'--out='+dst,quiet=True)
     return [json.loads(l) for l in open(dst)]
+
+OUTP=0x3c0000      # scratch: 0x7fb58's outputs (angle, distance)
+def oneshot_cases(n=400,seed=1):
+    rnd=random.Random(seed); cases=[]
+    q=lambda v:int(v*65536)/65536.0        # on the game's 16.16 grid
+    for i in range(n):
+        cam=[q(rnd.uniform(-1500,1500)),q(rnd.uniform(-50,50)),q(rnd.uniform(-1500,1500))]
+        r=rnd.uniform(0.3,40.0); a=rnd.uniform(0,6.2832)
+        car=[q(cam[0]+r*math.sin(a)),q(cam[1]+rnd.uniform(-6,6)),q(cam[2]+r*math.cos(a))]
+        ev=('wall','wall','prop','land','crash','crash')[i%6]
+        c=dict(ev=ev,in_car=ev=='wall' and i%12==0,side=rnd.choice((-1,1)),typ=rnd.choice((2,4)),car=car,cam=cam,
+               yaw=q(rnd.uniform(0,256)))
+        c['force']=int(rnd.uniform(0.4,6.0 if ev=='crash' else 40.0)*65536)
+        cases.append(c)
+    return cases
+def emu_oneshots(cases):
+    s=SSim(); mu=s.mu; res=[]
+    R=lambda v:int(round(v*65536))
+    def geo():
+        emu.call(mu,0x7fb58,{UC_X86_REG_EAX:CAR,UC_X86_REG_EDX:OUTP,UC_X86_REG_EBX:OUTP+4})
+        return r32(mu,OUTP+4),r32(mu,OUTP)
+    for c in cases:
+        s.log=[]
+        for k in range(3): s.p(4*k,R(c['car'][k])); w32(mu,D+0x49edc+4*k,R(c['cam'][k]))
+        w32(mu,D+0x49f10,int(c['yaw']*65536))
+        ev=c['ev']; f=c['force']
+        if ev=='wall':
+            d,a=(1,0xd70000 if c['side']>0 else 0x280000) if c['in_car'] else geo()
+            emu.call(mu,0x52e40,{UC_X86_REG_EAX:-1,UC_X86_REG_EDX:2,UC_X86_REG_EBX:9,UC_X86_REG_ECX:f},stack=(d,a))
+        elif ev=='prop':
+            d,a=geo(); emu.call(mu,0x52d2c,{UC_X86_REG_EAX:-1,UC_X86_REG_EDX:2,UC_X86_REG_EBX:10,UC_X86_REG_ECX:0x10000},stack=(d,a))
+        elif ev=='land':
+            emu.call(mu,0x52ea8,{UC_X86_REG_EAX:-1,UC_X86_REG_EDX:4,UC_X86_REG_EBX:1,UC_X86_REG_ECX:f},stack=(1,0))   # as 0x38b22
+        elif ev=='crash':
+            d,a=geo(); emu.call(mu,0x52e40,{UC_X86_REG_EAX:-1,UC_X86_REG_EDX:c['typ'],UC_X86_REG_EBX:1,UC_X86_REG_ECX:f},stack=(d,a))
+        st=[l for l in s.log if l[0]=='start']
+        assert all(l[4]==64 for l in st),st
+        res.append([st[-1][1],st[-1][3],st[-1][2]] if st else [])
+    return res
+def oneshots():
+    cases=oneshot_cases()
+    e=emu_oneshots(cases)
+    src=out('snd_in.json'); dst=out('snd_out.txt')
+    json.dump(dict(oneshots=cases),open(src,'w'))
+    if os.path.exists(dst): os.remove(dst)
+    godot('sound_cmp.gd','--in='+src,'--out='+dst,quiet=True)
+    g=[json.loads(l) for l in open(dst)]
+    assert len(g)==len(e),(len(g),len(e))
+    stat={}
+    for c,a,b in zip(cases,e,g):
+        k='%s%s'%(c['ev'],' cockpit' if c['in_car'] else '')
+        st=stat.setdefault(k,dict(n=0,same=0,off1=0,bad=[],slots=set()))
+        st['n']+=1
+        if a: st['slots'].add(a[0])
+        if a==b: st['same']+=1
+        elif a and b and a[0]==b[0] and abs(a[1]-b[1])<=1 and abs(a[2]-b[2])<=1: st['off1']+=1
+        else: st['bad'].append((a,b,c['force']/65536.0))
+    for k,st in stat.items():
+        print('oneshots %-13s %3d cases, slots %s: same %d, vol / pan off by 1: %d, differ: %d %s'%(k,st['n'],sorted(st['slots']),st['same'],st['off1'],len(st['bad']),st['bad'][:4]))
+LAND_CASES=((340,67.0),(295,66.0),(160,60.0),(340,50.0),(340,40.0))
+def landing(full=False):
+    import cmp_trk
+    runs=[(18,0.0,6600)] if full else [(s_,v,150) for s_,v in LAND_CASES]
+    for seg,v0,n in runs:
+        o,g=cmp_trk.run(n,seg=seg,v0=v0,every=0,closed=True,verbose=False)
+        e=[(t+1,round(ecx/65536.0,2)) for t,a,_,ecx in cmp_trk.LAST.calls if a==0x52ea8]
+        gl=[(i+1,round(r[16],2)) for i,r in enumerate(g) if r[15]]
+        print('landing seg %4d v0 %4.1f: EXE (tick, |vy|) %s | Reloaded %s'%(seg,v0,e,gl))
 if __name__=='__main__':
-    load_meta()
     V=None
     TOL=1
     args=[]
     for a in sys.argv[1:]:
         if a.startswith('-v'): V=[int(x) for x in a[2:].split(':')]
         else: args.append(a)
+    load_meta()
+    if not args or 'oneshots' in args: oneshots()
+    if not args or 'landing' in args: landing()
+    if 'landing-full' in args: landing(True)
     for name in (args or SC):
+        if name not in SC: continue
         e=emu_run(name); g=gd_run(name)
         assert len(e)==len(g),(len(e),len(g))
         bad={}; close={}; mx={'sf':0,'sr':0}; n_ev=0; n_sk=[0,0]

@@ -852,7 +852,7 @@ func _simulate(dt: float) -> void:
 	if Input.is_action_just_pressed("gearbox"): gearbox_check.button_pressed = not car.auto_shift   # calls set_automatic
 	var i := _input_axis()
 	snd.horn = Input.is_action_pressed("horn")
-	snd.listener_distance = cam.position.distance_to(body.position)
+	snd.set_listener(cam.transform, body.position)      # camera distance / angle for the sound (0x7fb58)
 	# shift key held (the car acts on a new press, 0x48714): 1 = down (Z), 2 = up (A)
 	var shift := 2 if Input.is_action_pressed("shift_up") else (1 if Input.is_action_pressed("shift_down") else 0)
 	var resets := race_end.void_resets

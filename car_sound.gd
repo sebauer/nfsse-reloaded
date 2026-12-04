@@ -1,6 +1,6 @@
 ## The player car's sounds as the EXE drives them (toolkit/docs/EXE.md "Car sound"): engine with its on-throttle
-## and off-throttle loop, wind/road noise, tyre squeal per axle, gear shift, wall crash, horn and the
-## roadside loop of some track sections.
+## and off-throttle loop, wind/road noise, tyre squeal per axle, gear shift, the crash one-shots (wall, roadside
+## object, landing after a jump, impacts in the crash mode), horn and the roadside loop of some track sections.
 ##
 ## The samples come from the game's sound banks, exported with
 ## `python3 toolkit/nfsse/bnk.py export <game>/SIMDATA/SOUNDBNK cars/sounds` (EA data, ignored by git).
@@ -25,6 +25,7 @@ const SLOT_HORN := 3
 const SLOT_SHIFT := 32
 const SLOT_WALL := 35
 const SLOT_PROP := 33               # roadside object knocked over: 0x52d2c(-1, 2, 0xa) -> 0x52c38 (0x1ef94)
+const SLOT_LAND := 37               # landing after more than 10 ticks in the air: 0x52ea8(-1, 4, 1) -> 0x52c38 (0x38b44)
 const SLOT_SKID_FRONT_DIRT := 38
 const SLOT_SKID_REAR_DIRT := 40
 const SLOT_WIND := 41
@@ -55,12 +56,16 @@ const ROADSIDE_RIGHT_MODES: Array[int] = [15, 18]      # car +0x4ce: slot 62 on 
 
 ## Not confirmed: that the mixer scales the amplitude linearly with the 0..127 volume.
 const VOLUME_IS_LINEAR := true
-## Not confirmed: pan 0 = left (the library's first pan value, channel struct +0x64, is taken as left).
+## Pan 0 = left. From the game's own geometry (0x7fb58 / 0x52ac8): a car to the left of the outside camera gets
+## pan 0, one to its right 127. Not confirmed in the mixer itself (which output the library's first pan value
+## feeds); set false to swap the sides.
 const PAN_ZERO_IS_LEFT := true
-## Not confirmed: which wall side gets pan angle 0xd7 (0x40519); taken as the right wall.
+## The right wall gets pan angle 0xd7 in the cockpit views (0x40512: the lateral offset of the car is positive,
+## the branch of node +1 / +3 = verge_r / barrier_r), the left one 0x28: the same side as the camera geometry.
 const WALL_RIGHT_IS_ANGLE_D7 := true
-## Not confirmed: the sign of car +0x411 (lateral acceleration) against Reloaded's `accel_lat`.
-const SKID_PAN_SIGN := 1.0
+## The cockpit squeal pan is -(car +0x411) x 6 (0x7fd1b negates it); +0x411 has the sign of Reloaded's
+## `accel_lat` (emulated: verify/emu/sound.py).
+const SKID_PAN_SIGN := -1.0
 ## The game plays the shift sound only in the cockpit view ([0x49ecc] = 0). True = Reloaded plays it
 ## with `in_car` off as well (not the game's behaviour).
 const SHIFT_SOUND_IN_ANY_VIEW := false
@@ -89,7 +94,11 @@ var channels := {}           # channel index -> Channel
 var hint := ""               # why there is no sound (shown in the status line), "" = fine
 var fx_volume := 127         # the game's sound effects volume [0x4da67 + 75 x player], 0..127
 var in_car := true           # cockpit view: listener in the car; false = chase camera
-var listener_distance := 0.0 # metres from the camera to the car, used with in_car = false
+# the camera as the sound code sees it (0x7fb58): position [0x49edc], heading [0x49f10] and the car's position,
+# set by set_listener; Reloaded axes, the same frame for both positions
+var listener_pos := Vector3.ZERO
+var listener_yaw := 0.0      # camera heading in game units (1/256 circle, TRI axes: 0 = +z, positive towards TRI +x)
+var source_pos := Vector3.ZERO
 var horn := false            # car +0x4ba (horn key)
 var last_events: Array[String] = []   # one-shots started in the last tick (for logs)
 
@@ -271,6 +280,47 @@ func _start_loops() -> void:
 	_start(SLOT_ENGINE_OFF, 64, 0, 64)
 	_start(SLOT_WIND, 64, 0, 64)
 
+## The camera for the sound code: its transform (it looks along -z) and the car's position, both in the same
+## frame (main.gd: once per frame before the physics steps).
+func set_listener(cam: Transform3D, car_pos: Vector3) -> void:
+	listener_pos = cam.origin; source_pos = car_pos
+	var f := -cam.basis.z
+	listener_yaw = atan2(-f.x, f.z) * 128.0 / PI     # TRI x = -Reloaded x
+
+## 0x7fb58: distance (16.16 metres) and angle (1/256 circle, 0 = ahead, 0x40 = left, 0x80 = behind) of a point
+## seen from the camera. The distance is the game's estimate: of |dx|, |dz| the larger + 1/4 of the smaller, then
+## the same with |dy|. The angle is the camera heading minus the direction to the point (atan2 0x3e7ec), 0..255.
+static func camera_geometry(src: Vector3, cam: Vector3, cam_yaw: float) -> Vector2i:
+	var dx := int((cam.x - src.x) * 65536.0)          # TRI x = -Reloaded x
+	var dy := absi(int((src.y - cam.y) * 65536.0))
+	var dz := int((src.z - cam.z) * 65536.0)
+	var a := int(floorf(atan2(float(dx), float(dz)) * 128.0 / PI * 65536.0))
+	var ang := (int(floorf(cam_yaw * 65536.0)) - a) & 0xffffff
+	var ax := absi(dx); var az := absi(dz)
+	var m := (az >> 2) + ax if az < ax else az + (ax >> 2)
+	var d := (m >> 2) + dy if m < dy else m + (dy >> 2)
+	return Vector2i(d, ang >> 16)
+
+## Slot of a one-shot played through voice -1 (0x52c38) by type, kind and force (16.16, integer part used):
+## 13 = shift sound; 2 / 9 = wall; 2 / 10 = roadside object; 4 / 1 = landing, and a crash-mode impact with the
+## wheels down; 2 / 1 = crash-mode impact on another side (and car against car): 36 above 80, 34 above 22,
+## 35 above 16, else 33; other types: 36 above 110, 34 above 60, else 33; 12 and 14 = none.
+static func crash_slot(typ: int, kind: int, force: int) -> int:
+	var f := force >> 16
+	if typ == 14 or typ == 12: return 0
+	if typ == 13: return SLOT_SHIFT
+	if typ == 4 and kind == 1: return SLOT_LAND
+	if typ == 2 and kind == 9: return SLOT_WALL
+	if typ == 2 and kind == 10: return SLOT_PROP
+	if typ == 2 and kind == 1:
+		if f > 0x50: return 36
+		if f > 0x16: return 34
+		if f > 0x10: return 35
+		return 33
+	if f > 0x6e: return 36
+	if f > 0x3c: return 34
+	return 33
+
 ## Volume by the distance to the listener (0x7fb2c): 127 at 0 m, 0 from 32 m on. Raw = 16.16 metres.
 static func distance_volume(raw: int) -> int:
 	if raw >= 0x200000: return 0
@@ -300,36 +350,54 @@ func _on_tick() -> void:
 		# Reloaded turns them down so that the slider's 0 is silence
 		for c: Channel in channels.values(): _update(c, 0, c.pitch, c.pan)
 		return
-	var dist := 1 if in_car else int(listener_distance * 65536.0)
-	_events()
-	_engine_and_wind(dist)
-	_skids(0 if in_car else dist)
-	_horn(0 if in_car else dist)
+	# the camera (0x7fb58); the cockpit views (camera mode <= 1) use distance 1 / angle 0 for the engine pass
+	# (0x7ff60) and distance 0 for tyres and horn (0x7fd3a)
+	var geo := camera_geometry(source_pos, listener_pos, listener_yaw)
+	_events(geo)
+	_engine_and_wind(1 if in_car else geo.x, 0 if in_car else geo.y)
+	_skids(0 if in_car else geo.x, geo.y)
+	_horn(0 if in_car else geo.x, geo.y)
 
-## One-shots the physics tick asks for: shift sound (0x40c93), wall crash (0x404f0) and roadside object
-## (0x1ef94). All go through
-## 0x52d2c with voice -1: channel 4, pitch 64, volume by distance only.
-func _events() -> void:
+## One-shots the physics tick asks for: shift sound (0x40c93), wall crash (0x404f0), roadside object (0x1ef94),
+## landing (0x38b44) and the impacts of the crash mode (0x1e1e7). All go through 0x52d2c with voice -1:
+## channel 4 (or 5), pitch 64 (plus the slot's random detune), volume = the distance volume, pan by an angle;
+## the force only picks the slot (0x52c38). geo = camera_geometry() of this tick.
+func _events(geo: Vector2i) -> void:
 	if car.shift_sound and (in_car or SHIFT_SOUND_IN_ANY_VIEW):
 		# fixed distance 1 and pan angle 0xf0: a little to the right, where the gear lever is
 		_one_shot(SLOT_SHIFT, distance_volume(1), angle_pan(0xf0))
 	if car.wall_crash > 0.0:
+		# in the cockpit views distance 1 and angle 0xd7 / 0x28 by the wall's side, else the camera (0x40509)
 		var right := car.wall_crash_side > 0
 		var a := 0xd7 if right == WALL_RIGHT_IS_ANGLE_D7 else 0x28
-		if in_car: _one_shot(SLOT_WALL, distance_volume(1), angle_pan(a))
-		else: _one_shot(SLOT_WALL, distance_volume(int(listener_distance * 65536.0)), 64)
-	# a knocked-over prop (0x1ef55): only within 9 segments of the view car (always the player here); volume
-	# and pan by the car's distance and angle to the camera (0x7fb58), taken here as straight ahead
+		var force := int(car.wall_crash * 65536.0) * 20                # 0x52e40: force x 20 (slot 35 anyway)
+		if in_car: _crash_one_shot(2, 9, force, 1, a)
+		else: _crash_one_shot(2, 9, force, geo.x, geo.y)
+	# a knocked-over prop (0x1ef55): only within 9 segments of the camera's segment (the camera follows the
+	# player here); distance and angle from the camera in every view
 	if car.prop_hit >= 0:
-		_one_shot(SLOT_PROP, distance_volume(1 if in_car else int(listener_distance * 65536.0)), angle_pan(0))
+		_crash_one_shot(2, 10, 0x10000, geo.x, geo.y)
+	# landing after more than 10 ticks in the air (0x38b0b, the view car only): slot 37 at distance 1 and angle 0
+	# in every view, whatever the vertical speed (passed as the force, unused by type 4 / 1)
+	if car.landed:
+		_crash_one_shot(4, 1, int(car.landing * 65536.0), 1, 0)
+	# crash mode (0x1e101): an impulse above the running level, type 4 with the wheels down (slot 37), 2 else
+	# (slot by impulse x 20); distance and angle from the camera in every view
+	if car.crash_sound != 0:
+		_crash_one_shot(car.crash_sound, 1, int(car.crash_impact * 65536.0) * 20, geo.x, geo.y)
+
+## 0x52d2c with voice -1: slot from type / kind / force, volume = distance volume, pan from the angle.
+func _crash_one_shot(typ: int, kind: int, force: int, dist: int, angle: int) -> void:
+	var slot := crash_slot(typ, kind, force)
+	if slot > 0: _one_shot(slot, distance_volume(dist), angle_pan(angle))
 
 func _one_shot(slot: int, vol: int, pan: int) -> void:
 	var c := _start(slot, pan, _scaled(mini(vol, 127)), 64)
 	if c != null: last_events.append("slot %d ch %d vol %d pan %d" % [slot, c.index, c.vol, pan])
 	else: last_events.append("slot %d not played (channel busy)" % slot)
 
-## 0x53338: roadside loop, wind / road noise, engine.
-func _engine_and_wind(dist: int) -> void:
+## 0x53338: roadside loop, wind / road noise, engine. dist / angle: 1 / 0 in the cockpit views, else the camera's.
+func _engine_and_wind(dist: int, angle: int) -> void:
 	var mode := _mode()
 	# roadside loop (slot 62, channel 11): fades in by 5 per tick next to the objects, out again after
 	var side := 0
@@ -375,11 +443,12 @@ func _engine_and_wind(dist: int) -> void:
 	var master := mini(((engine_pitch + 0x14) * (distance_volume(dist) + 1)) >> 7, 127)
 	var on := (VOLUME_CURVE[i] * master) >> 7
 	var off := (VOLUME_CURVE[0x80 - i] * master) >> 7
+	var pan := angle_pan(angle)                                     # 0x537b3
 	var e_on := _channel(CH_ENGINE_ON)
-	if e_on.slot != SLOT_ENGINE_ON: e_on = _start(SLOT_ENGINE_ON, 64, _scaled(on), engine_pitch)   # 0x53856
-	if e_on != null: _update(e_on, _scaled(on), engine_pitch, 64)
+	if e_on.slot != SLOT_ENGINE_ON: e_on = _start(SLOT_ENGINE_ON, pan, _scaled(on), engine_pitch)   # 0x53856
+	if e_on != null: _update(e_on, _scaled(on), engine_pitch, pan)
 	var e_off := _channel(CH_ENGINE_OFF)
-	if e_off.slot == SLOT_ENGINE_OFF: _update(e_off, _scaled(off), engine_pitch, 64)
+	if e_off.slot == SLOT_ENGINE_OFF: _update(e_off, _scaled(off), engine_pitch, pan)
 
 ## Keeps a looping slot on its channel with new values, starting it if needed (0x52ecc).
 ## A one-shot still running on the channel is not interrupted.
@@ -393,8 +462,9 @@ func _loop_on(ch: int, slot: int, pitch: int, vol: int, pan: int) -> void:
 	else:
 		_start(slot, pan, vol, pitch)
 
-## 0x7fcbc: tyre squeal from the slide amounts of the axles (car +0x405 / +0x409).
-func _skids(dist: int) -> void:
+## 0x7fcbc: tyre squeal from the slide amounts of the axles (car +0x405 / +0x409). dist / angle: the camera's
+## outside the cockpit views; in them dist 0, the front panned by the lateral acceleration, the rear centred.
+func _skids(dist: int, angle: int) -> void:
 	var dirt: bool = car._surface().spin               # traction flag of the surface (0x7fd7a)
 	var raw_f := int(car.slide_f * 65536.0)
 	var raw_r := int(car.slide_r * 65536.0)
@@ -402,7 +472,7 @@ func _skids(dist: int) -> void:
 	# front (channel 4): pitch = slide amount, volume = slide amount x distance volume / 128 (full at once)
 	var front := _channel(CH_FRONT)
 	if raw_f > 0:
-		var pan := 64
+		var pan := angle_pan(angle)
 		if in_car:      # in the car the squeal is panned by the lateral acceleration x 6 (0x7fd1b)
 			pan = angle_pan(((int(car.accel_lat * SKID_PAN_SIGN * 65536.0) * 6) & 0xffffff) >> 16)
 		_loop_on(CH_FRONT, SLOT_SKID_FRONT_DIRT if dirt else SLOT_SKID_FRONT, raw_f >> 16,
@@ -414,14 +484,15 @@ func _skids(dist: int) -> void:
 	var slot_r := SLOT_SKID_REAR_DIRT if dirt else SLOT_SKID_REAR
 	if raw_r > 0:
 		if rear.slot != slot_r: rear_pitch = raw_r >> 16
-		_loop_on(CH_REAR, slot_r, rear_pitch, dv, 64)
+		_loop_on(CH_REAR, slot_r, rear_pitch, dv, 64 if in_car else angle_pan(angle))   # 0x7fd3a: angle 0x80
 	elif rear.slot >= 0x26 and rear.slot <= 0x2e:
 		_stop(rear)
 
-## Horn (0x7fe3d): slot 3 on channel 14 while the key is down, volume by distance.
-func _horn(dist: int) -> void:
+## Horn (0x7fe3d -> 0x5316c): slot 3 on channel 14 while the key is down, volume by distance; centred below
+## distance 2 (the cockpit views), else panned by the camera angle.
+func _horn(dist: int, angle: int) -> void:
 	var c := _channel(CH_HORN)
-	if horn: _loop_on(CH_HORN, SLOT_HORN, 64, distance_volume(dist), 64)
+	if horn: _loop_on(CH_HORN, SLOT_HORN, 64, distance_volume(dist), 64 if dist < 2 else angle_pan(angle))
 	elif c.slot >= 0: _stop(c)
 
 ## What every active channel plays, for logs and tests.

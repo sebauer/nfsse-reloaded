@@ -37,7 +37,8 @@ func _init() -> void:
 			car.steer = -float(steer[i])
 		car._tick(float(th[i]) / 255.0, 0.0, 0.0)
 		var tp := TrackRoad.tri_pos(car.pos)
-		out += "%.5f %.5f %.5f %.5f %.5f %.5f %.5f %.5f %d %.5f %d %d %d %.5f %.5f\n" % [car.v_long, car.v_lat, tp.x, tp.y, car.height, car.vy,
-			car.pitch_g, car.roll_g, car.segment, car.slope_acc, car.gear, car.rpm, car.air_ticks, -car.heading * 256.0 / TAU, car.road_height]
+		out += "%.5f %.5f %.5f %.5f %.5f %.5f %.5f %.5f %d %.5f %d %d %d %.5f %.5f %d %.5f\n" % [car.v_long, car.v_lat, tp.x, tp.y, car.height, car.vy,
+			car.pitch_g, car.roll_g, car.segment, car.slope_acc, car.gear, car.rpm, car.air_ticks, -car.heading * 256.0 / TAU, car.road_height,
+			1 if car.landed else 0, car.landing]
 	FileAccess.open(dst, FileAccess.WRITE).store_string(out)
 	quit()

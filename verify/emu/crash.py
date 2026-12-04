@@ -61,6 +61,9 @@ class CSim(TSim):
         return dict(half=[g(0x74),g(0x78),g(0x7c)],inertia=g(0x64),mass=g(0x60))
     def tick(s,throttle=0,brake=0):
         mu=s.mu; s.end=0
+        # the world step's countdown of the impact sound threshold (0x1c881, not called by this harness otherwise)
+        if r32(mu,D+0xa5d0): w32(mu,D+0xa5d0,r32(mu,D+0xa5d0)-1)
+        else: w32(mu,D+0xa5d4,0x6666)
         if s.g(0x512)==4:
             emu.call(mu,0x1cfe0,{UC_X86_REG_EAX:CAR})
             s.t+=1
@@ -169,6 +172,12 @@ if __name__=='__main__':
         print('%-7s %3d | %s | %s | %s | %s | %s'%(name,st+1,maxdiff(rows[st:],gc[gs:] if gs is not None else [],10),
             maxdiff(rows[st+1:],gb,10),fmt_end(e_exe),fmt_end(e_car),fmt_end(e_body)))
         total+=2; same+=(e_car[0]==e_exe[0])+(e_body[0]==e_exe[0])
+        # impact sounds 0x52e40 (type 4 = wheels down: slot 37; 2: slot by impulse) over the first 15 crash ticks,
+        # ticks counted from the crash start; the runs part after ~10 ticks, so later sounds differ anyway
+        se=[(t-st,ty,round(imp,2)) for t,ty,imp in s.sounds if 0<=t-st<15]
+        sc=[(i-gs,r['sound'],round(r['impact'],2)) for i,r in enumerate(gc) if gs is not None and 0<=i-gs<15 and r['sound']]
+        sb=[(i+1,r['sound'],round(r['impact'],2)) for i,r in enumerate(gb) if i+1<15 and r['sound']]
+        print('        impact sounds (tick, type, impulse): EXE %s | car start %s | body start %s'%(se,sc,sb))
         if verbose:
             for i in range(st,min(len(rows),st+1+len(gb))):
                 e=rows[i]; r=gb[i-st-1] if i>st else None

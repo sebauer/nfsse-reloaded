@@ -139,27 +139,41 @@ As in the EXE (compared tick by tick with the game's sound code in an emulator, 
 - Wind and road noise by speed; louder and lower on the shoulder.
 - Tyre squeal per axle from how far the axle is over its grip limit: the front squeal changes its pitch
   with that amount, the rear one keeps the pitch it started with; both are at full volume at once. On the
-  shoulder the gravel sample plays instead.
+  shoulder the gravel sample plays instead. In the cockpit the front squeal is panned by the lateral
+  acceleration, the rear one is centred.
 - Shift sound four ticks after a gear change. The game plays it in the cockpit view only, and not while
   the front tyres squeal (same mixer channel, lower priority).
-- Wall crash: only at walls of type 0, hit with more than 6 m/s across the road. Most walls of AL1 are of
-  the other type and silent in the game too; there is no scraping sound in the game. Read from the code,
-  not compared in the emulator; the same goes for the horn, tunnels (wind louder and higher), the swinging
+- Crash one-shots, all samples of the collision bank (33..37), each with a random detune of its own, at
+  pitch 64; the force only picks the sample, the volume comes from the distance to the camera alone:
+  - Wall crash (35): only at walls of type 0, hit with more than 6 m/s across the road. Most walls of AL1
+    are of the other type and silent in the game too; there is no scraping sound in the game. In the cockpit
+    it comes from the side of the wall.
+  - Roadside object knocked over (33).
+  - Landing (37) after more than 10 ticks in the air, at full volume and centred in every view. It is the
+    only landing cue in the game (no separate thump, no threshold on the vertical speed, no louder sound for
+    a harder landing); 37 is one of the crash samples. On the AL1 drive 6 of the 9 jumps are long enough.
+  - Crash mode: an impact sound when an impulse beats the last one by 0.5 (or 10 ticks passed): 37 while the
+    wheels are down, else 33 / 35 / 34 / 36 by the impulse. The first tick of a crash always plays 37.
+  Compared with the game's code in the emulator: which sample, volume and pan for each kind (random camera
+  positions), the landing ticks on the AL1 jumps and the crash-mode impacts. The wall trigger itself is read
+  from the code, not emulated; the same goes for the horn, tunnels (wind louder and higher), the swinging
   wind pitch and the roadside loop of some track sections.
 - The sound selector: "Sound by view" (default) uses the cockpit sound in the two views inside the car
   and the outside sound in the chase views; the other two entries force one of them. The cockpit sound is
   what the game does in its cockpit view. The outside sound: everything fades with the distance to the
-  camera (silent from 32 m), the wind is at 60 % and there is no shift sound.
+  camera (silent from 32 m; the game's estimate of the distance) and is panned by the direction from the
+  camera to the car, the wind is at 60 % and there is no shift sound. Roadside objects and crash-mode
+  impacts take distance and direction from the camera in every view (as in the game; with the cockpit sound
+  forced in a chase view that is the chase camera).
 
 Approximated or missing:
 
 - How the game's mixer turns the 0..127 volume into loudness is not confirmed; NFSSE Reloaded takes it as
-  linear amplitude. Which side pan 0 is, and the side of the wall crash, are not confirmed either (consts
-  with "Not confirmed" at the top of `car_sound.gd`).
+  linear amplitude. Pan 0 is the left: that follows from the game's own geometry (a car left of the camera
+  gets pan 0), not from the mixer itself (`PAN_ZERO_IS_LEFT` at the top of `car_sound.gd`).
 - Godot resamples with its own filter; the game's mixer ran at the sound card's rate, so the tone differs.
-- The pan in the outside view is always centre (the game takes it from the camera angle).
-- No opponents, traffic or police, no car-to-car crashes, no landing thump (the physics is planar), no ABS
-  (in the game it silences the tyres while it works).
+- No opponents, traffic or police, no car-to-car crashes, no ABS (in the game it silences the tyres while
+  it works). Track 5 of the game plays sample 33 on its bridges by speed (`0x5356d`): not ported.
 
 ## Steering
 
