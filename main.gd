@@ -107,11 +107,16 @@ const SUN_SHADOW_BLUR := 0.5
 ## filter, the old hard look): the High filter (also set in project.godot), a wider blur and a sun disc of
 ## SUN_SOFT_ANGLE_DEG, so that a shadow gets softer with the distance from its caster (PCSS). Godot's directional
 ## PCSS widens far more than a real sun (0.53°): at 0.1° the car's shadow is a faint smudge, at 0.5° it is gone,
-## so the angle stays tiny. Biases unchanged (no acne, the car's shadow still meets the tyres). The panel's
-## softness slider scales blur and angle (1 = these values). --hardshadows / --softness=<k> on the command line.
+## so the angle stays tiny. The panel's softness slider scales blur and angle (1 = these values).
+## --hardshadows / --softness=<k> on the command line.
+## Godot multiplies the depth bias by the blur (effective bias = shadow_bias × shadow_blur; tested: at blur 0 even
+## bias 1.0 gives acne), so a small blur takes the bias with it and the road shadows itself (concentric moiré).
+## Below SUN_SHADOW_BLUR the bias is raised to keep the hard values' product (0.01 m); the blur stays at least
+## SUN_SOFT_BLUR_MIN (softness 0 = the sharpest shadow without acne). From softness 1/3 up the bias is unchanged.
 const SUN_SOFT_FILTER := RenderingServer.SHADOW_QUALITY_SOFT_HIGH
 const SUN_HARD_FILTER := RenderingServer.SHADOW_QUALITY_SOFT_LOW   # Godot's default
 const SUN_SOFT_BLUR := 1.5
+const SUN_SOFT_BLUR_MIN := 0.05
 const SUN_SOFT_ANGLE_DEG := 0.02
 
 ## Skid marks (Reloaded drawing; the condition is the game's, 0x671dc): strip pieces of SKID_PIECE_LEN m in a
@@ -504,6 +509,33 @@ func _collect_props(model: Node3D) -> void:
 		if not prop_meshes.has(i): prop_meshes[i] = []
 		(prop_meshes[i] as Array).append(nd)
 		prop_rest[nd] = (nd as Node3D).global_transform
+		if road.prop_type[i] == 4 and nd is MeshInstance3D: _add_sun_facing_shadow(nd)
+
+## A bitmap prop is one flat plane, so its shadow is as wide as the plane seen from the sun: one standing edge-on
+## to the (fixed) sun casts a line, and which signs and trees have a shadow depended on the road's direction
+## (CL1: a fifth of them nearly edge-on). The shadow comes from a copy turned about the plane's vertical centre
+## line to face the sun (shadows only; a child, hidden while the prop lies knocked over); the plane itself casts
+## none and its material receives none, else the crossing copy would shade half of it. Reloaded only.
+func _add_sun_facing_shadow(mi: MeshInstance3D) -> void:
+	var g := mi.global_transform; var c := Vector3.ZERO; var t := Vector3.ZERO
+	var v: PackedVector3Array = mi.mesh.surface_get_arrays(0)[Mesh.ARRAY_VERTEX]
+	for a in v.size():
+		c += g * v[a] / v.size()
+		for b in range(a + 1, v.size()):
+			var d := g * v[b] - g * v[a]; d.y = 0.0
+			if d.length() > t.length(): t = d
+	var l := -sun.basis.z; var want := Vector3(-l.z, 0.0, l.x)    # horizontal, across the sun's direction
+	if t.length() < 0.01 or want.length() < 0.01: return
+	var ang := t.signed_angle_to(want, Vector3.UP)
+	ang = wrapf(ang, -PI / 2.0, PI / 2.0)                      # a plane has no front: turn by at most 90°
+	var r := Basis(Vector3.UP, ang)
+	var copy := MeshInstance3D.new(); copy.mesh = mi.mesh; copy.name = "sun_shadow"
+	copy.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_SHADOWS_ONLY
+	mi.add_child(copy); copy.global_transform = Transform3D(r, c - r * c) * g
+	mi.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+	for s in mi.mesh.get_surface_count():
+		var bm := mi.mesh.surface_get_material(s) as BaseMaterial3D
+		if bm: bm.disable_receive_shadows = true
 
 ## Knocked-over bitmap props (0x4f9c2): the height vector is laid down, horizontal, at the sprite's angle
 ## + 90 degrees; the angle is -rotation - node orientation, the rotation first folded into +-90 degrees
@@ -514,6 +546,8 @@ func _draw_props() -> void:
 	for i in road.knocked.size():
 		if road.knocked[i] == prop_drawn[i] or not prop_meshes.has(i): continue
 		for nd: Node3D in prop_meshes[i]:
+			var sh := nd.get_node_or_null("sun_shadow") as Node3D
+			if sh: sh.visible = road.knocked[i] == 0
 			var rest: Transform3D = prop_rest[nd]
 			if road.knocked[i] == 0: nd.global_transform = rest; continue
 			var n := road.node(road.prop_node[i])
@@ -813,7 +847,8 @@ func _build_ui() -> void:
 ## Sun shadow: soft (SUN_SOFT_*, blur and sun angle × softness) or the old hard values (SUN_SHADOW_*).
 func _set_soft_shadows(on: bool, softness: float) -> void:
 	RenderingServer.directional_soft_shadow_filter_set_quality(SUN_SOFT_FILTER if on else SUN_HARD_FILTER)
-	sun.shadow_blur = SUN_SOFT_BLUR * softness if on else SUN_SHADOW_BLUR
+	var blur := maxf(SUN_SOFT_BLUR * softness, SUN_SOFT_BLUR_MIN) if on else SUN_SHADOW_BLUR
+	sun.shadow_blur = blur; sun.shadow_bias = SUN_SHADOW_BIAS * maxf(blur, SUN_SHADOW_BLUR) / blur
 	sun.light_angular_distance = SUN_SOFT_ANGLE_DEG * softness if on else 0.0
 
 ## Game panel: "Soft shadows" checkbox and the softness slider (0 ... 2 × the SUN_SOFT_* values).

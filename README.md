@@ -405,9 +405,21 @@ Soft shadows (game panel checkbox "Soft shadows" with a softness slider, default
 with `RenderingServer.directional_soft_shadow_filter_set_quality`), shadow blur 1.5 and a sun angle of 0.02°,
 so the edges get softer with the distance from the caster (PCSS) while the car's shadow stays dark at the tyres.
 The slider scales blur and angle (0 ... 2 ×). Godot's directional PCSS widens far more than a real sun would: at
-0.1° the car's shadow is already a faint smudge, at 0.3 ... 0.6° it disappears, hence the tiny angle. Biases are
-unchanged (no acne, no gap at the tyres). Off = the old values exactly (Godot's default filter Soft Low, blur 0.5,
-angle 0; pixel-identical screenshots). Cost: about 0.4 ms per frame in one short run (AL1 chase view, 1600×900).
+0.1° the car's shadow is already a faint smudge, at 0.3 ... 0.6° it disappears, hence the tiny angle. Godot
+multiplies the depth bias by the blur (at blur 0 even a bias of 1.0 left acne): with the plain 0.02 m bias a small
+softness gave the road concentric moiré rings (it shadowed itself). Below blur 0.5 the bias is raised so that bias ×
+blur stays at the hard values' 0.01 m, and the blur stays at least 0.05 (softness 0 = sharpest without acne); from
+softness 1/3 up the bias is the plain 0.02 m. Checked at softness 0 / 0.5 / 1 / 2 and off: no acne on flat road or
+on AL1's steepest stretch (segment 1405, about 20°), chase and cockpit, and the car's shadow still meets the tyres. Off = the old values exactly
+(Godot's default filter Soft Low, blur 0.5, angle 0). Cost: about 0.4 ms per frame in one short run (AL1 chase
+view, 1600×900).
+
+Roadside bitmaps (trees, signs, lamps; TRI type 4) are single flat planes, so a plane standing edge-on to the
+fixed sun cast only a thin line: which ones had a shadow depended on the road's direction (CL1: a fifth of them
+nearly edge-on, e.g. every palm and lamp along CL1 segment 450). Each one now casts its shadow from a copy turned
+about its vertical centre line to face the sun (shadows only, hidden while the prop lies knocked over); the visible
+plane casts none, and its material receives none (the crossing copy would shade half of it; so the car's shadow
+does not fall on signs either). Two-sided bitmaps (type 6, two planes at right angles) and 3D models are unchanged.
 
 Tunnels (node modes 4, 7, 9, 12, 13): the roof blocks the sun and would leave only the 40 % ambient, much darker
 than the game's unlit drawing. While the camera is in a tunnel the sun fades out and the ambient goes up to 1

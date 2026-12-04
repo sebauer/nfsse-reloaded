@@ -311,8 +311,15 @@ static reading, not checked by emulation or in the game.
 - [x] Soft shadows (Sebastian, 2026-12-03; game panel "Soft shadows" + softness slider, default on, off = old values
   exactly): High filter, blur 1.5, sun angle 0.02° (PCSS), `SUN_SOFT_*` in `main.gd`. Open: Godot's directional PCSS
   is far from physical (0.1° already washes the car's shadow out), so the distance-dependent softening is weak;
-  a real contact-hardening look would need a custom shadow or an extra contact shadow / AO under the car. Track
-  props (trees, signs, lamps) cast no visible shadows (to check: their materials' transparency mode).
+  a real contact-hardening look would need a custom shadow or an extra contact shadow / AO under the car.
+- [x] Shadow acne at low softness (Sebastian, 2026-12-03: concentric moiré on the road at softness 0): Godot scales
+  the depth bias with the blur, so blur 0 meant bias 0. Bias now raised below blur 0.5 (bias × blur ≥ 0.01 m), blur
+  at least 0.05 (`_set_soft_shadows`).
+- [x] Only some roadside objects cast a shadow (Sebastian, 2026-12-03): not the material (alpha scissor casts
+  fine) but the geometry: bitmaps are flat planes, and a plane edge-on to the fixed sun casts a line. Sun-facing
+  shadow-only copy per one-plane bitmap (`_add_sun_facing_shadow`). Open: if the sun gets a per-track direction
+  (see "Sun position"), the copies must be turned when it changes; shadows of props further than the 80 m shadow
+  range or behind the prop from the camera's view (sun behind the camera) stay invisible, see "Shadow distance".
 - [x] Camera pan slider (`--pan=<deg>`): orbits the chase views around the car; cockpit/in-car ignore it.
   Open: at side angles the wall clamp pulls the camera in on narrow roads (the car then leaves the frame's
   centre).
