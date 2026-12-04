@@ -63,6 +63,7 @@ var race_end := RaceEnd.new()  # the game's take-over before the start area / pa
 var race_check: CheckBox       # "Race simulation" (--race): the game's race logic, default off (_set_race_sim)
 var race_start := RaceStart.new()  # race clock, start countdown and lights, start camera (race simulation only)
 var sun: DirectionalLight3D
+var sun_soft_angle := 0.0    # the panel's sun angle in degrees (0 = soft shadows off); _sun_softness applies it
 var mirror_env: Environment  # the mirror's own background in tunnels (TrackModes.mirror_fill), else null
 
 ## How the game maps its horizon picture (toolkit/docs/EXE.md "Horizon"; read from the code, not compared in game).
@@ -119,9 +120,10 @@ const SUN_SHADOW_NORMAL_BIAS := 0.5
 ## that d = SUN_SHADOW_REF_DISTANCE gives the old values exactly (splits 4.8 / 14.4 / 36 m, Godot's fade start 0.8):
 ##   split_i [m] = SUN_SHADOW_SPLITS_i × 80 × (d / 80) ^ SUN_SHADOW_SPLIT_EXP_i   (fraction = split_i / d)
 ##   fade start  = 1 - SUN_SHADOW_FADE_M / d            (the last 16 m fade out, as at 80 m)
-## 350 m: splits 10 / 35 / 104 m, fade from 334 m; 500 m: 12 / 43 / 135 m. The near splits grow much slower than
-## d (square root for the first); the doubled shadow atlas (project.godot, 8192) keeps the car's shadow as sharp.
-const SUN_SHADOW_MAX_DISTANCE := 350.0
+## 110 m (default, the author's choice 2026-12-04): splits 5.6 / 17.4 / 45.6 m, fade from 94 m; 350 m: 10 / 35 /
+## 104 m, fade from 334 m; 500 m: 12 / 43 / 135 m. The near splits grow much slower than d (square root for the
+## first); the doubled shadow atlas (project.godot, 8192) keeps the car's shadow as sharp.
+const SUN_SHADOW_MAX_DISTANCE := 110.0
 const SUN_SHADOW_DIST_MIN := 80.0
 const SUN_SHADOW_DIST_MAX := 500.0
 const SUN_SHADOW_REF_DISTANCE := 80.0
@@ -132,9 +134,10 @@ const SUN_SHADOW_BLUR := 0.5
 ## Soft shadows (Reloaded, game panel "Soft shadows", default on; off = the values above with Godot's default
 ## filter, the old hard look): the High filter (also set in project.godot), a wider blur and a sun disc of
 ## SUN_SOFT_ANGLE_DEG, so that a shadow gets softer with the distance from its caster (PCSS). Godot's directional
-## PCSS widens far more than a real sun (0.53°): at 0.1° the car's shadow is a faint smudge, at 0.5° it is gone,
-## so the angle stays tiny. The panel's softness slider scales only the blur (1 = SUN_SOFT_BLUR); the angle has its
-## own slider "Sun angle" (0 ... SUN_ANGLE_MAX_DEG°, default SUN_SOFT_ANGLE_DEG). Soft shadows off = angle 0.
+## PCSS has a bug that made the softness depend on the place on the track (SUN_SOFT_REF_M below; the old notes
+## "0.1° is a smudge, 0.5° is gone" were that bug far from the world origin). The panel's softness slider k scales only the blur (blur = SUN_SOFT_BLUR × k, default
+## SUN_SOFT_DEFAULT_K); the angle has its own slider "Sun angle" (0 ... SUN_ANGLE_MAX_DEG°, default
+## SUN_SOFT_ANGLE_DEG). Soft shadows off = angle 0. Defaults k 1.5, 0.39°, 110 m: the author's choice (2026-12-04).
 ## --hardshadows / --softness=<k> / --sunangle=<deg> on the command line.
 ## Godot multiplies the depth bias by the blur (effective bias = shadow_bias × shadow_blur; tested: at blur 0 even
 ## bias 1.0 gives acne), so a small blur takes the bias with it and the road shadows itself (concentric moiré).
@@ -144,8 +147,25 @@ const SUN_SOFT_FILTER := RenderingServer.SHADOW_QUALITY_SOFT_HIGH
 const SUN_HARD_FILTER := RenderingServer.SHADOW_QUALITY_SOFT_LOW   # Godot's default
 const SUN_SOFT_BLUR := 1.5
 const SUN_SOFT_BLUR_MIN := 0.05
-const SUN_SOFT_ANGLE_DEG := 0.02
+const SUN_SOFT_DEFAULT_K := 1.5
+const SUN_SOFT_ANGLE_DEG := 0.39
 const SUN_ANGLE_MAX_DEG := 1.0
+## Godot 4.5 bug (scene_forward_clustered.glsl, directional PCSS): the blocker search radius is
+##   (range_pos - range_begin) × tan(angle),  range_pos = dot(light dir, vertex) in VIEW space,
+##   range_begin = z_max of the cascade (renderer_scene_cull.cpp) in WORLD space.
+## Mixing the spaces adds the camera's world position along the sun axis: |radius| = (C + z·cam) × tan(angle)
+## instead of C × tan(angle), C = the receiver's distance from the cascade's near plane (≈ cascade radius +
+## pancake 20 m, about 30 m for the car in the chase view). The softness therefore grew with the distance from
+## the world origin along the sun (TR3: start z·cam ≈ 0 sharp, segment 300 z·cam ≈ 855 m gone), not with the
+## caster-receiver gap. _sun_softness gives Godot an angle with tan(a') = tan(angle) × SUN_SOFT_REF_M / |C + z·cam|
+## every frame, C computed as Godot does for the cascade holding the car: the car's shadow is the same everywhere,
+## as Godot shows it at |C + z·cam| = SUN_SOFT_REF_M (the panel's angle refers to that). Far cascades have a
+## larger C (less soft than near ones by C_near / C_far once |z·cam| ≫ C); not fixable from outside the shader.
+## Shown by moving the whole scene 800 m along the sun axis (TR3 segment 2, chase near): without the correction
+## the car's shadow went from shadow/lit 0.78 to 0.93 (gone), with it the two images are the same (mean 0.09/255).
+const SUN_SOFT_REF_M := 100.0
+const SUN_SOFT_MIN_M := 5.0            # |C + z·cam| floor (where z·cam ≈ -C the bug's radius passes through 0)
+const SUN_SOFT_MAX_DEG := 20.0         # cap of the angle handed to Godot
 
 ## Skid marks (Reloaded drawing; the condition is the game's, 0x671dc): strip pieces of SKID_PIECE_LEN m in a
 ## ring buffer of SKID_PIECES (4 wheels skidding at 50 m/s: 40 s of marks), SKID_LIFT m above the road against
@@ -360,7 +380,7 @@ func _build_world() -> void:
 	sun.light_energy = SUN_ENERGY
 	sun.shadow_enabled = true; sun.shadow_bias = SUN_SHADOW_BIAS; sun.shadow_normal_bias = SUN_SHADOW_NORMAL_BIAS
 	sun.shadow_blur = SUN_SHADOW_BLUR; sun.directional_shadow_blend_splits = true
-	add_child(sun); _set_soft_shadows(true, 1.0, SUN_SOFT_ANGLE_DEG); _set_shadow_distance(SUN_SHADOW_MAX_DISTANCE)
+	add_child(sun); _set_soft_shadows(true, SUN_SOFT_DEFAULT_K, SUN_SOFT_ANGLE_DEG); _set_shadow_distance(SUN_SHADOW_MAX_DISTANCE)
 
 	# ground with a 10 m grid
 	flat_root = Node3D.new(); add_child(flat_root)
@@ -956,7 +976,42 @@ func _set_soft_shadows(on: bool, softness: float, angle: float) -> void:
 	RenderingServer.directional_soft_shadow_filter_set_quality(SUN_SOFT_FILTER if on else SUN_HARD_FILTER)
 	var blur := maxf(SUN_SOFT_BLUR * softness, SUN_SOFT_BLUR_MIN) if on else SUN_SHADOW_BLUR
 	sun.shadow_blur = blur; sun.shadow_bias = SUN_SHADOW_BIAS * maxf(blur, SUN_SHADOW_BLUR) / blur
-	sun.light_angular_distance = angle if on else 0.0
+	sun_soft_angle = angle if on else 0.0
+	_sun_softness()
+
+## Sun angle for Godot that undoes its PCSS bug (SUN_SOFT_REF_M): C of the cascade that holds the car, replicating
+## RendererSceneCull::_light_instance_setup_directional_shadow (frustum slice -> bounding sphere -> near plane).
+func _sun_softness() -> void:
+	if sun_soft_angle <= 0.0 or cam == null or body == null or not cam.is_inside_tree() or not body.is_inside_tree():
+		sun.light_angular_distance = 0.0; return
+	var z := sun.global_transform.basis.z.normalized()
+	var ct := cam.global_transform
+	var depth := -(ct.affine_inverse() * body.global_position).z      # the car's depth in the view
+	var near := cam.near; var far := minf(sun.directional_shadow_max_distance, cam.far)
+	var ends := [near]
+	for f: float in [sun.directional_shadow_split_1, sun.directional_shadow_split_2, sun.directional_shadow_split_3]:
+		ends.append(near + f * (far - near))
+	ends.append(far)
+	var i := 0
+	while i < 3 and depth >= ends[i + 1]: i += 1
+	var d0: float = ends[maxi(i - 1, 0)] if sun.directional_shadow_blend_splits else ends[i]
+	var d1: float = ends[i + 1]
+	var pr := cam.get_camera_projection()
+	var tx := 1.0 / pr.x.x; var ty := 1.0 / pr.y.y                  # tan of the half fov across and up
+	var pts: Array[Vector3] = []
+	var center := Vector3.ZERO
+	for d: float in [d0, d1]:
+		for sx: float in [-1.0, 1.0]:
+			for sy: float in [-1.0, 1.0]:
+				var p := ct * Vector3(sx * d * tx, sy * d * ty, -d); pts.append(p); center += p
+	center /= 8.0
+	var radius := 0.0
+	for p in pts: radius = maxf(radius, center.distance_to(p))
+	var size := float(ProjectSettings.get_setting("rendering/lights_and_shadows/directional_shadow/size", 4096))
+	radius *= size / (size - 2.0)
+	var c := z.dot(center) + radius + sun.directional_shadow_pancake_size - z.dot(body.global_position)
+	var k := SUN_SOFT_REF_M / maxf(absf(c + z.dot(ct.origin)), SUN_SOFT_MIN_M)
+	sun.light_angular_distance = minf(rad_to_deg(atan(tan(deg_to_rad(sun_soft_angle)) * k)), SUN_SOFT_MAX_DEG)
 
 ## Sun shadow range d in m with splits and fade scaled from the 80 m values (formula at SUN_SHADOW_MAX_DISTANCE).
 func _set_shadow_distance(d: float) -> void:
@@ -970,14 +1025,15 @@ func _set_shadow_distance(d: float) -> void:
 ## Game panel: "Soft shadows" checkbox, the softness slider (0 ... 2 × SUN_SOFT_BLUR) and the sun angle slider.
 func _add_shadow_controls(box: VBoxContainer) -> void:
 	var soft := CheckBox.new(); soft.focus_mode = Control.FOCUS_NONE
-	var k := HSlider.new(); k.min_value = 0.0; k.max_value = 2.0; k.step = 0.05; k.value = 1.0
-	k.focus_mode = Control.FOCUS_NONE; k.tooltip_text = "Shadow blur (1 = default; the sun angle has its own slider)"
+	var k := HSlider.new(); k.min_value = 0.0; k.max_value = 2.0; k.step = 0.05; k.value = SUN_SOFT_DEFAULT_K
+	k.focus_mode = Control.FOCUS_NONE
+	k.tooltip_text = "Shadow blur × k (default %.2f; the sun angle has its own slider)" % SUN_SOFT_DEFAULT_K
 	var al := Label.new(); al.add_theme_font_size_override("font_size", 13)
 	var an := HSlider.new(); an.min_value = 0.0; an.max_value = SUN_ANGLE_MAX_DEG; an.step = 0.01
 	an.value = SUN_SOFT_ANGLE_DEG; an.focus_mode = Control.FOCUS_NONE
 	an.size_flags_horizontal = Control.SIZE_EXPAND_FILL; an.size_flags_vertical = Control.SIZE_SHRINK_CENTER
 	an.tooltip_text = ("Sun angle (shadows soften with distance from the caster, PCSS; default %.2f°).\n"
-		+ "Godot's PCSS is very strong: 0.1° already washes the car's shadow out, 0.5° makes it vanish.") % SUN_SOFT_ANGLE_DEG
+		+ "Corrected for a Godot bug: the same softness everywhere on the track.") % SUN_SOFT_ANGLE_DEG
 	al.tooltip_text = an.tooltip_text; al.mouse_filter = Control.MOUSE_FILTER_PASS
 	var apply := func(_v = null) -> void:
 		k.editable = soft.button_pressed; an.editable = soft.button_pressed
@@ -1266,6 +1322,7 @@ func _process(dt: float) -> void:
 	if road != null and road.knocked != prop_drawn: _draw_props()
 	_animate_props()
 	_update_camera(dt, rh)
+	_sun_softness()                                         # after the camera (SUN_SOFT_REF_M)
 	game_hud.step(dt, car, road, not cockpit.visible)       # tachometer and map outside the cockpit view
 	_place_panels()                                         # below the HUD's bar (start lights, F8)
 	_tunnel_light()
