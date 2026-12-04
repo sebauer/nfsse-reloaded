@@ -270,9 +270,23 @@ Simplified or missing:
 - The resistance /8 while rolled more than 10 units (`0x3f316`, only when `[0x4da12]` > 2) is left out.
 - Very small steering angles (below about 1 unit) turn the car 15–30 % more than in the game (the game's
   slip angle is quantised to 1/1024 circle); found on AL1, not corrected.
-- Wall crash: from 24 m/s across the road at over 35 m/s the game switches the car to its rigid-body crash mode
-  (`0x1cb14`, `0x1cfe0`: tumbling, rolling over). Not ported: NFSSE Reloaded keeps the car on the road, counts the
-  hit ("CRASH (Spiel)" in the HUD) and skips the heading correction as the game does.
+- Crash mode (`crash_body.gd`, `car_model.gd` "crash mode"; checked by emulation: `verify/emu/crash.py`): from
+  24 m/s across the road at over 35 m/s (34 / 45 in mode M) a wall hit switches the car to the game's rigid-body
+  crash mode (car mode 4). The body starts from the car (position raised by half its height, velocity, yaw rate,
+  heading / roll / pitch) and gets a kick on its angular velocity from the speed into the wall and the angle to it
+  (`0x78204`). Each tick (`0x1cfe0`) it falls and flies (`0x2c9c0`) and bounces (`0x2a334` / `0x2a918`: restitution
+  0.45, friction 0.8, in the game's 1/256 cuts) off the road plane, the crash wall on the side of its centre
+  (barrier + 1 m, + 3.25 m where the node has a fence type; bridges + 1 m) and in tunnels (node mode 4) a ceiling
+  7 road heights up. A countdown of 300 ticks runs faster while the body is slow and lies flat; the car drives on
+  when it is slow, upright and faces along the road (`0x1ceb4`, in N), else it is put back standing in the middle
+  of the first lane right of the centre line when the countdown runs out (`0x1d8a8`). The car mesh follows the
+  body; the cockpit and in-car views switch to the chase view while it crashes (the game's camera `[0x65c98]` =
+  60), with the camera kept level. Body sizes, mass and inertia come from the car's PDN: a car JSON's `"crash"`
+  entry (`{"half": [x, y, z], "mass": m, "inertia": i}`, no exporter yet) or else the 3D model's box with mass 1,
+  inertia 2. Compared with the EXE (14 wall hits on AL1, the body started from the EXE's or from Reloaded's own
+  trigger): the trigger and kick are exact, the body agrees within millimetres for ~10 ticks, then the tumbling
+  parts (a 1/65536 difference flips one of the 1/256 cuts) and 25 of 28 runs end the same way (drive on / put
+  back). Not ported: the impact sound, the traffic check, other cars in mode 4, the crash camera itself.
 - Props: the hit rectangle is the 3D model's box as in the game (`0x1ee80`: ± half the full x and z extents of
   the model about the car's origin; from the `cfm.py` export, Viper 4.52 × 1.92 m); the PBS length and width only
   without a model export. The check only runs outside the lanes, with the car's offset from the road centre standing in for the game's
@@ -282,7 +296,7 @@ Simplified or missing:
   the camera reads them, so every node type drives alike. The game uses them for the sound (tunnel, bridge,
   roadside loop; ported), the track geometry (tunnel roofs, galleries: already in the converter's glb), the
   rear-view mirror's background (grey in tunnels of type 4, 7, 9, dark green under the CL3 redwoods; ported) and
-  the walls of its crash mode (not ported).
+  the walls of its crash mode (ported: bridges, mode 5, use the near crash wall; the ceiling in mode 4).
 - Ends of the open roads (`race_end.gd`, from `0x10180` / `0x5162c`; only with the race simulation on, see
   "Command line" above): the finish line is 181 nodes before the end
   (45 blocks). Past it, and when rolling back below segment 12 (the car is also held at z >= 18 m there), the game

@@ -4,7 +4,7 @@
 #   (race simulation on: the game's take-over; off, the default: reset to the start past either end), race start
 #   (race simulation on: countdown, shift keys ignored until the green light, lights; off: drives at once).
 #   --emu (or automatically when the venv verify/emu/out/venv exists and NFS.EXE is found):
-#   the EXE comparisons scen.py, jumps.py --cases, drive_keys.py, gearbox.py and nitro.py, printed for reading (no PASS / FAIL),
+#   the EXE comparisons scen.py, jumps.py --cases, drive_keys.py, gearbox.py, nitro.py and crash.py, printed for reading (no PASS / FAIL),
 #   and start_lights.py (start lights, shift keys and clock format of the EXE against race_start.gd's values; prints PASS / FAIL).
 # Environment: NFSSE_GAME (required: game folder, read only), GODOT (Godot 4.5 binary), NFSSE_VERIFY_OUT, PYTHON.
 HERE=$(cd "$(dirname "$0")" && pwd)
@@ -38,6 +38,7 @@ if [ "$1" = "--emu" ] || { [ -x "$PYTHON" ] && [ -e "$NFSSE_GAME/NFS.EXE" ]; }; 
 	"$PYTHON" drive_keys.py
 	"$PYTHON" gearbox.py
 	"$PYTHON" nitro.py
+	"$PYTHON" crash.py
 	"$PYTHON" start_lights.py | tail -1
 fi
 if [ $fail -eq 0 ]; then echo "ALL PASS"; else echo "FAIL"; fi

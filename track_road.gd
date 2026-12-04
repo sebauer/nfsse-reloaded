@@ -88,6 +88,10 @@ func node(i: int) -> int:
 static func tri_pos(p: Vector2) -> Vector2:
 	return Vector2(-p.x, p.y)
 
+## A Reloaded point or vector in TRI coordinates (x negated).
+static func tri3(p: Vector3) -> Vector3:
+	return Vector3(-p.x, p.y, p.z)
+
 func _mid_dist2(i: int, p: Vector2) -> float:
 	var a := pos[node(i)]; var b := pos[node(i + 1)]
 	return Vector2((a.x + b.x) * 0.5, (a.z + b.z) * 0.5).distance_squared_to(p)

@@ -983,6 +983,8 @@ func _update_camera(dt: float, rh: float) -> void:
 		_start_camera(); return
 	var mode := cam_mode
 	if mode == CAM_COCKPIT and not cockpit.loaded(): mode = CAM_COCKPIT_FALLBACK   # no dashboard export
+	# crash: [0x65c98] = 60 (0x1d7db) makes the camera leave the views from inside the car (0x14aa9)
+	if car.crashed and (mode == CAM_COCKPIT or mode == CAM_IN_CAR): mode = CAM_COCKPIT_FALLBACK
 	var inside := mode == CAM_COCKPIT or mode == CAM_IN_CAR
 	body.visible = not inside
 	cockpit.visible = mode == CAM_COCKPIT
@@ -1022,9 +1024,11 @@ func _update_camera(dt: float, rh: float) -> void:
 	# camera heading (0x13544); the camera looks along the same frame, pitch × 1.25 (0x1409c). Reloaded: the pan
 	# turns the offset and the view heading together about the vertical, so the car keeps its place in the frame.
 	var yaw := Basis(Vector3.UP, cam_heading + cam_pan)
-	var tilt := Basis(Vector3(0, 0, 1), car.roll)
+	# Reloaded: level while the car tumbles in a crash (the body's angles would turn the view upside down)
+	var cpitch := 0.0 if car.crashed else car.pitch
+	var tilt := Basis(Vector3(0, 0, 1), 0.0 if car.crashed else car.roll)
 	var off: Vector3 = GAME_CAMS[mode][1]
-	var p := body.position + yaw * Basis(Vector3.RIGHT, -car.pitch) * tilt * off
+	var p := body.position + yaw * Basis(Vector3.RIGHT, -cpitch) * tilt * off
 	if road != null:
 		# slope term (0x13dbe): + sin(k × slope) × z offset / 2, slope interpolated over the segment,
 		# k = 1.5 downhill and 0.75 uphill: higher behind the car downhill, lower uphill
@@ -1046,7 +1050,7 @@ func _update_camera(dt: float, rh: float) -> void:
 			var h := road.heading[nc]
 			p.x += -cos(h) * (cl - lat); p.z += sin(h) * (cl - lat)
 	cam.position = p
-	cam.basis = yaw * Basis(Vector3.RIGHT, -car.pitch * GAME_CAM_PITCH_SCALE) * tilt * Basis(Vector3.UP, PI)
+	cam.basis = yaw * Basis(Vector3.RIGHT, -cpitch * GAME_CAM_PITCH_SCALE) * tilt * Basis(Vector3.UP, PI)
 
 ## Start camera of the race simulation (race_start.gd, the game's camera mode 8): from 38 m behind and 9 m up
 ## towards the driver's eye, then the selected view. Drawn like the chase views (view object fov 96).
