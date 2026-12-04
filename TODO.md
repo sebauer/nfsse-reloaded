@@ -46,9 +46,9 @@ static reading, not checked by emulation or in the game.
   "engine blown?".)
 - [ ] Car to car collisions, traffic, opponents, police: **missing**; formula documented (`0x1c6a4`,
   `0x1e314`, impulse `0x2afb8` not read).
-- [ ] Phantom collision on Rusty Springs (AL1) (Sebastian, 2026-12-03): shortly before the first arch ahead of the
+- [ ] Phantom collision on Rusty Springs (TR1) (Sebastian, 2026-12-03): shortly before the first arch ahead of the
   last right-hand bend, on the inside of the bend, something rams the car. It is not the track walls (barrier
-  distance). Suspects: a prop/sign hit box (`prop_hit.gd`, props hit 3 on the AL1 drive) or a roadside object
+  distance). Suspects: a prop/sign hit box (`prop_hit.gd`, props hit 3 on the AL1 drive; check TR1 separately) or a roadside object
   placed too close to the road, the sign gate `0x1c918` (`+0x80` assumption, see above), or the TRI wall type /
   shoulder data at those nodes. Find the segment (HUD, near the end of the lap), log what the car hits
   (prop index, wall tick, which force), and compare with the game: is there an object there, and does the game
@@ -112,7 +112,7 @@ static reading, not checked by emulation or in the game.
   mode draws; EXE.md already mentions an acceleration display "F8" in the patch table, `0x2d913..0x2da3e`, and a
   cockpit digital speedometer `0x2fdd9..0x2fdf8`), then port them into `hud.gd` with their own toggle key.
   Special case: a performance-measurement mode (acceleration/timing display) that the game activates only in
-  Time Trial on Rusty Springs (AL1?: check the track's name/id); it needs the race clock and the start logic
+  Time Trial on Rusty Springs (= TR1); it needs the race clock and the start logic
   (see Start countdown) and should only be reachable with "Race simulation" on and that track.
 
 - [ ] Fences misplaced (AL1, e.g. segment ~298, left side): in NFSSE Reloaded the fence runs right at the road
