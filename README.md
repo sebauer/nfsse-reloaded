@@ -46,6 +46,9 @@ float port of the original car physics, and draws them with modern lighting, sha
 - **Tunnel lights:** real lights at the lamps the original paints into its tunnel textures (CY1, CY2, CY3, TR3,
   TR4, TR6), in each tunnel's own colour; tunnels without painted lamps stay dark (switch "Tunnel lights",
   `--nolights`).
+- **Glowing painted lights:** the lamps and light strips the original paints into its track textures (TR4's
+  barrier light tubes, the tunnel lamps) glow, and the car's paint and glass reflect them ("Light glow" slider,
+  `--glow=<k>`).
 - **Car model details:** real 3D tyres that roll and steer, wheel arches, a visual suspension (pitch, roll, heave
   and landing rebound).
 - **Cameras and screen:** free orbit of the chase camera, any window size with the HUD spread over the width,

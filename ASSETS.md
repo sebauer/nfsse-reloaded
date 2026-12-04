@@ -93,6 +93,7 @@ made by the editor / `Godot --headless --path . --import`, not by the script.
 | `materials/<CAR>.json`: car material maps (which texel is paint, glass, trim, chrome, rubber, light) | the `cfm` export of the car, then corrected by hand | `toolkit/nfsse/car_materials.py` (`suggest` for a first proposal, `check` to validate) | `car_mesh.gd` |
 
 | `lights/tunnels_<T>.json`: where the game paints lamps into its tunnel textures (TRI node, TRI x, y, z per lamp; light class and colour per group) | own measurement on the converted track model (the lamp's uv located in the tunnel strips' triangles), colours estimated from the painted lamp and halo | research scripts, not in the repo (toolkit/docs/EXE.md "Lights in the tracks") | `track_lights.gd` |
+| `lights/emissive_<T>.json`: which track textures hold painted lights and which of their texels glow (material name, luminance threshold, uv box, strength, comment) | own measurement: texel luminance statistics of the converted textures, uv boxes read off the pictures, checked with `--glowview`; no game pixels | not in the repo (scratch analysis) | `main.gd` `_track_materials` |
 | `lights/props_<T>.json`: roadside lamp / fire sprites (prop description, slot, size, head position, colour, every placed prop: node, offset, rotation) | the same research, for the street lamps (not used yet, TODO.md) | as above | nothing yet |
 
 The maps hold class letters and UV regions only, no game pixels, so they are committed. The light files hold

@@ -72,6 +72,9 @@ var ambient_k := 1.0                   # game panel "Ambient" (--ambient=<k>): �
 var ambient_label: Label               # its label (shows the resulting ambient energy for the track)
 var shadow_contrast := 0.0             # game panel "Shadow contrast" (--shadowcontrast=<c>, 0 ... 1; SHADOW_CONTRAST_MAX_REDUCTION)
 var contrast_label: Label              # its label (shows the final ambient and sun energy)
+var glow_gain := 1.0                   # game panel "Light glow" (--glow=<k>, 0 ... 2): × the emission of painted lights
+var glow_view := false                 # --glowview: the emissive mask in magenta (debug)
+var emissive_mats: Array[ShaderMaterial] = []   # the current track's emissive materials (_track_materials)
 
 ## How the game maps its horizon picture (toolkit/docs/EXE.md "Horizon"; read from the code, not compared in game).
 ## Horizontally the picture is a cylinder panorama: image x = heading × 1280 px / full turn (EXE 0x4a8f0,
@@ -281,6 +284,8 @@ const BUMPER_CAM_GAP := 0.1
 ## TR4's dark night textures went black in the car's paint and glass). Here the normal comes from the vertex normal
 ## turned towards the viewer (VIEW), so it is right in both passes. With alpha scissor for the materials with alpha.
 ## The roadside props (prop_<i> nodes: animated sprites, sun-facing shadow copies) keep the StandardMaterial3D.
+## Placeholders: 1 = the emission uniforms (TRACK_EMISSION_UNIFORMS or ""), 2 = alpha scissor, 3 = the emission
+## (TRACK_EMISSION or ""). Materials without an entry in lights/emissive_<T>.json get the plain variant.
 const TRACK_SHADER := """
 shader_type spatial;
 render_mode cull_disabled, diffuse_burley, specular_schlick_ggx;   // as StandardMaterial3D (a shader's default diffuse is Lambert)
@@ -288,6 +293,7 @@ uniform sampler2D albedo_tex : source_color, filter_linear_mipmap_anisotropic, r
 uniform vec4 albedo_col : source_color = vec4(1.0);
 uniform vec3 uv_scale = vec3(1.0);
 uniform vec3 uv_offset = vec3(0.0);
+%s
 varying vec3 world_n;
 void vertex() {
 	UV = UV * uv_scale.xy + uv_offset.xy;
@@ -300,8 +306,33 @@ void fragment() {
 	ROUGHNESS = 1.0; SPECULAR = 0.0; METALLIC = 0.0;
 	vec3 n = normalize((VIEW_MATRIX * vec4(world_n, 0.0)).xyz);
 	NORMAL = dot(n, VIEW) < 0.0 ? -n : n;
+	%s
 }
 """
+
+## Emissive painted lights (Reloaded only; docs/GRAPHICS.md "Emissive painted lights"): the bright texels of the
+## textures listed in lights/emissive_<T>.json glow. mask = smoothstep(lo, hi) of the texel's sRGB luminance, only inside
+## the uv box (u0, v0, u1, v1 of the texture tile: fract(UV)); emission = texel colour × tint × mask × strength × the
+## panel's "Light glow" gain. Strength above 1 is HDR: the main view clips at 1 (linear tonemapper), the car's scenery
+## probe keeps it, so paint and glass reflect the lamps brightly. mask_view (--glowview) shows the mask in magenta.
+const TRACK_EMISSION_UNIFORMS := """
+uniform vec2 emit_lum = vec2(0.5, 0.8);
+uniform vec4 emit_box = vec4(0.0, 0.0, 1.0, 1.0);
+uniform vec3 emit_tint = vec3(1.0);
+uniform float emit_strength = 0.0;
+uniform float glow_gain = 1.0;
+uniform bool mask_view = false;
+"""
+const TRACK_EMISSION := """
+	vec3 srgb = mix(c.rgb * 12.92, 1.055 * pow(c.rgb, vec3(1.0 / 2.4)) - 0.055, step(vec3(0.0031308), c.rgb));
+	vec2 t = fract(UV);
+	float inside = step(emit_box.x, t.x) * step(t.x, emit_box.z) * step(emit_box.y, t.y) * step(t.y, emit_box.w);
+	float m = smoothstep(emit_lum.x, emit_lum.y, dot(srgb, vec3(0.2126, 0.7152, 0.0722))) * inside;
+	EMISSION = c.rgb * emit_tint * (m * emit_strength * glow_gain);
+	if (mask_view) { ALBEDO = c.rgb * 0.15; EMISSION = vec3(1.0, 0.0, 1.0) * m * 2.0; }
+"""
+## Folder of the per-track emissive light lists (emissive_<T>.json, our own measurement, committed).
+const EMISSIVE_DIR := "res://lights"
 
 ## Sky shader: heading -> u (repeating, optionally every second width mirrored), tan(elevation) -> row.
 ## Above the picture the colour of its first pixel, below it the colour of its last pixel, as in the game
@@ -597,7 +628,7 @@ func _on_track_selected(i: int) -> void:
 			# (see TrackRoad), which is the glb turned by +90 degrees about the y axis.
 			model.rotation.y = PI / 2.0
 			_fix_alpha_materials(model)
-			_track_materials(model)
+			_track_materials(model, road.track_name)
 			track_root.add_child(model)
 			_collect_props(model)
 			_collect_prop_anim("%s/%s/%s_anim.json" % [TRACK_DIR, road.track_name, road.track_name])
@@ -910,8 +941,12 @@ func _texture_has_alpha(tex: Texture2D) -> bool:
 
 ## Puts TRACK_SHADER on every surface of the track model except the roadside props (prop_<i>, see TRACK_SHADER),
 ## one ShaderMaterial per glb material (the meshes are shared with the cached glb: a second load finds them done).
-func _track_materials(root: Node) -> void:
-	var shaders := {}     # alpha scissor? -> Shader
+## Materials listed in lights/emissive_<track>.json get the emissive variant (TRACK_EMISSION) with their entry's
+## values; they are collected in emissive_mats for the "Light glow" gain (_set_glow).
+func _track_materials(root: Node, track: String) -> void:
+	var emit := _load_emissive(track)   # glb material name -> entry
+	emissive_mats.clear()
+	var shaders := {}     # alpha scissor? + 2 × emissive? -> Shader
 	var done := {}        # BaseMaterial3D -> ShaderMaterial
 	var stack: Array[Node] = [root]
 	while not stack.is_empty():
@@ -921,19 +956,58 @@ func _track_materials(root: Node) -> void:
 		for c in n.get_children(): stack.append(c)
 		if mi == null or mi.mesh == null: continue
 		for s in mi.mesh.get_surface_count():
+			var sm := mi.mesh.surface_get_material(s) as ShaderMaterial    # already replaced (cached glb)
+			if sm != null and sm.has_meta("emissive") and not sm in emissive_mats: emissive_mats.append(sm)
 			var bm := mi.mesh.surface_get_material(s) as BaseMaterial3D
 			if bm == null or bm.albedo_texture == null: continue
 			if not done.has(bm):
 				var cut := bm.transparency == BaseMaterial3D.TRANSPARENCY_ALPHA_SCISSOR
-				if not shaders.has(cut):
+				var e: Dictionary = emit.get(bm.resource_name, {})
+				var glow := not e.is_empty()
+				var key := int(cut) + 2 * int(glow)
+				if not shaders.has(key):
 					var sh := Shader.new()
-					sh.code = TRACK_SHADER % ("ALPHA = c.a; ALPHA_SCISSOR_THRESHOLD = 0.5;" if cut else "")   # as _fix_alpha_materials
-					shaders[cut] = sh
-				var m := ShaderMaterial.new(); m.shader = shaders[cut]; m.resource_name = bm.resource_name
+					sh.code = TRACK_SHADER % [TRACK_EMISSION_UNIFORMS if glow else "",
+						"ALPHA = c.a; ALPHA_SCISSOR_THRESHOLD = 0.5;" if cut else "",   # as _fix_alpha_materials
+						TRACK_EMISSION if glow else ""]
+					shaders[key] = sh
+				var m := ShaderMaterial.new(); m.shader = shaders[key]; m.resource_name = bm.resource_name
 				m.set_shader_parameter("albedo_tex", bm.albedo_texture); m.set_shader_parameter("albedo_col", bm.albedo_color)
 				m.set_shader_parameter("uv_scale", bm.uv1_scale); m.set_shader_parameter("uv_offset", bm.uv1_offset)
+				if not e.is_empty():
+					var th: Array = e.get("threshold", [0.5, 0.8])
+					var box: Array = e.get("uv", [0.0, 0.0, 1.0, 1.0])
+					var tint: Array = e.get("tint", [1.0, 1.0, 1.0])
+					m.set_shader_parameter("emit_lum", Vector2(th[0], th[1]))
+					m.set_shader_parameter("emit_box", Vector4(box[0], box[1], box[2], box[3]))
+					m.set_shader_parameter("emit_tint", Vector3(tint[0], tint[1], tint[2]))
+					m.set_shader_parameter("emit_strength", float(e.get("strength", 1.0)))
+					m.set_meta("emissive", true)
+					emissive_mats.append(m)
 				done[bm] = m
 			mi.mesh.surface_set_material(s, done[bm])
+	_set_glow(glow_gain)
+
+## lights/emissive_<track>.json: {"entries": [{"texture", "threshold": [lo, hi], "strength", "tint"?, "uv"?, "comment"}]}.
+## "texture" is the glb material name ("background/0/12A0") or the FAM id ("0/12A0" = background/0/12A0).
+## Returns material name -> entry; {} without a file.
+func _load_emissive(track: String) -> Dictionary:
+	var out := {}
+	var path := "%s/emissive_%s.json" % [EMISSIVE_DIR, track]
+	if not FileAccess.file_exists(path): return out
+	var data = JSON.parse_string(FileAccess.get_file_as_string(path))
+	if not (data is Dictionary): push_warning("bad JSON: " + path); return out
+	for e in data.get("entries", []):
+		var t := str(e.get("texture", ""))
+		if not (t.begins_with("background/") or t.begins_with("foreground/")): t = "background/" + t
+		out[t] = e
+	return out
+
+## "Light glow" gain on every emissive track material (0 = no emission at all: the look without this feature).
+func _set_glow(k: float) -> void:
+	glow_gain = k
+	for m in emissive_mats:
+		m.set_shader_parameter("glow_gain", k); m.set_shader_parameter("mask_view", glow_view)
 
 ## Debug lines of the virtual road: centre (white), verges (yellow), barriers (red).
 func _road_lines(r: TrackRoad) -> MeshInstance3D:
@@ -1107,6 +1181,7 @@ func _build_ui() -> void:
 	_add_ambient_control(box)
 	_add_shadow_contrast_control(box)
 	_add_tunnel_light_controls(box)
+	_add_glow_control(box)
 	_add_car_look_controls(box)
 	var keys := Label.new(); keys.text = "F1 = this panel · F2 = physics panel · F3 = debug overlay · F8 = HUD"
 	keys.add_theme_font_size_override("font_size", 12); keys.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
@@ -1275,6 +1350,25 @@ func _add_tunnel_light_controls(box: VBoxContainer) -> void:
 	var set_ls := func(v: float) -> void: TrackLights.strength = v; ll.text = "Light strength × %.2f" % v
 	ls.value_changed.connect(set_ls); set_ls.call(ls.value)
 	var lrow := HBoxContainer.new(); box.add_child(lrow); lrow.add_child(ll); lrow.add_child(ls)
+
+## Game panel, light group below "Light strength" (Reloaded only): "Light glow" slider 0 ... 2, default 1, --glow=<k>:
+## the gain of the emissive painted lights (lights/emissive_<T>.json, TRACK_EMISSION); 0 = the look without them.
+## --glowview shows their mask in magenta.
+func _add_glow_control(box: VBoxContainer) -> void:
+	var args := OS.get_cmdline_user_args()
+	glow_view = "--glowview" in args
+	for a in args:
+		if a.begins_with("--glow="): glow_gain = clampf(float(a.substr(7)), 0.0, 2.0)
+	var gl := Label.new(); gl.add_theme_font_size_override("font_size", 13)
+	gl.add_theme_color_override("font_color", Color(1, 0.85, 0.3))
+	var gs := HSlider.new(); gs.min_value = 0.0; gs.max_value = 2.0; gs.step = 0.05; gs.value = glow_gain
+	gs.focus_mode = Control.FOCUS_NONE; gs.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	gs.size_flags_vertical = Control.SIZE_SHRINK_CENTER
+	gs.tooltip_text = "Glow of the lights painted into the track textures (1 = default, 0 = off);\nthe car reflects them"
+	gl.tooltip_text = gs.tooltip_text; gl.mouse_filter = Control.MOUSE_FILTER_PASS
+	var set_g := func(v: float) -> void: _set_glow(v); gl.text = "Light glow × %.2f" % v
+	gs.value_changed.connect(set_g); set_g.call(gs.value)
+	var row := HBoxContainer.new(); box.add_child(row); row.add_child(gl); row.add_child(gs)
 
 ## Game panel: "Car materials" (CarMesh.materials_on; --nocarmat), "Reflect scenery" (CarMesh.scenery, default on; --noscenery)
 ## and the reflection strength slider 0 ... 2 (--reflect=<k>); the paint's clear coat "Coat" 0 ... 1 (--coat=<k>) and

@@ -1,0 +1,5 @@
+{"track": "CY1", "kind": "emissive",
+ "format": "emissive painted lights (Reloaded only, main.gd TRACK_EMISSION): texture = glb material 'background/<id>' or its FAM id; threshold = [lo, hi] smoothstep on the texel's sRGB luminance (0..1); strength = emission x texel colour (HDR, above 1 for the car's scenery probe); tint = rgb factor (optional); uv = [u0, v0, u1, v1] box in the texture tile (optional, v down); our own measurement",
+ "entries": [
+  {"texture": "12/C000", "threshold": [0.3, 0.8], "strength": 4.0, "comment": "tunnel ceiling: round lamp with its halo"}
+ ]}

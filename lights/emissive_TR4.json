@@ -1,0 +1,9 @@
+{"track": "TR4", "kind": "emissive",
+ "format": "emissive painted lights (Reloaded only, main.gd TRACK_EMISSION): texture = glb material 'background/<id>' or its FAM id; threshold = [lo, hi] smoothstep on the texel's sRGB luminance (0..1); strength = emission x texel colour (HDR, above 1 for the car's scenery probe); tint = rgb factor (optional); uv = [u0, v0, u1, v1] box in the texture tile (optional, v down); our own measurement",
+ "entries": [
+  {"texture": "0/12A0", "threshold": [0.55, 0.85], "strength": 6.0, "uv": [0.0, 0.25, 1.0, 0.53], "comment": "barrier: blue-white light tube on top (rows 15-28 of 56); the grille and painted reflections below stay unlit"},
+  {"texture": "0/17A0", "threshold": [0.55, 0.85], "strength": 6.0, "uv": [0.0, 0.25, 1.0, 0.53], "comment": "same picture as 12A0 (second barrier stretch)"},
+  {"texture": "0/GA00", "threshold": [0.55, 0.85], "strength": 6.0, "uv": [0.0, 0.0, 1.0, 0.35], "comment": "barrier fence (left / right fence of nearly every chunk): the same light tube, rows 1-13 of 41"},
+  {"texture": "0/06C0", "threshold": [0.42, 0.6], "strength": 4.0, "uv": [0.0, 0.08, 1.0, 0.42], "comment": "tunnel ceiling: 2 x 2 amber bars (lights/tunnels_TR4.json); orange speckle below the threshold"},
+  {"texture": "0/09C0", "threshold": [0.25, 0.45], "strength": 4.0, "uv": [0.0, 0.05, 1.0, 0.4], "comment": "arch 88-91 ceiling: 2 x 2 amber bars"}
+ ]}

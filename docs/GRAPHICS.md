@@ -188,6 +188,58 @@ The one exception is TR3's barn: its lamps are not painted but hang as roadside 
 - Prepared for step 2 (street lamps, TR4's fire barrels, TR7's foundry, TODO.md "Light sources at street lamps"):
   `lights/props_<T>.json`, another class per kind (flicker for fire), the same pool.
 
+### Emissive painted lights
+
+Reloaded only (game panel "Light glow", yellow, 0 ... 2, default 1, `--glow=<k>`, right below "Light strength";
+`--glowview` shows the glowing texels in magenta on darkened listed textures, a debug view). The lamps the game paints
+into its track textures were lit like everything else: on a dark track (TR4, ambient 0.24) a painted tube was a dim
+grey line, and the car's paint reflected only a few per cent of it. Now the bright texels of the listed textures emit
+light, so they look lit in the main view and the "Reflect scenery" probe sees them bright: paint and glass reflect
+them (thin lines of light along the car's sides on TR4).
+
+- Shader (`main.gd` `TRACK_SHADER` with `TRACK_EMISSION_UNIFORMS` / `TRACK_EMISSION`): mask = smoothstep(lo, hi) of
+  the texel's sRGB luminance (0 ... 1, the value an image editor shows), × 1 inside the uv box (u0, v0, u1, v1 of the
+  texture tile, v down, tested on fract(UV)), else 0; EMISSION = texel colour × tint × mask × strength × "Light
+  glow". The emission has the texture's own colour (blue-white tube, amber bars, cyan lamp). Strength above 1 is HDR:
+  the main view clips it at 1 (linear tonemapper, no glow / bloom), the probe keeps it (checked: the car's pixels got
+  brighter again from glow 1 to 2, which a clipped probe would not show).
+- Only materials with an entry get the emissive variant; every other track surface keeps the plain shader (no
+  per-pixel cost). Pixels of surfaces without an entry are unchanged (TR4 segment 402 and CY1 segment 1100, chase
+  view, `--stand`: 0 of 1,014,687 / 966,214 compared pixels differ; car, its shadow and the HUD clock excluded, which
+  change from run to run). "Light glow" 0 = exactly the old look (0 differing pixels outside the car on both).
+  Emission does not light other surfaces: the road next to a strip does not get brighter (its painted light pools
+  stay as they are); real light comes from "Tunnel lights" only.
+- Data: `lights/emissive_<T>.json` (committed, our own measurement: names, thresholds and boxes, no game pixels):
+  `{"track", "kind": "emissive", "entries": [{"texture", "threshold": [lo, hi], "strength", "tint"?, "uv"?,
+  "comment"}]}`. `texture` is the glb's material name (`background/0/12A0`) or the FAM id (`0/12A0`; the converter
+  names the materials `background/<chunk>/<id>`, the FAM ids of `lights/tunnels_<T>.json` map 1:1). Loaded in
+  `_track_materials` (`_load_emissive`); "Light glow" sets `glow_gain` on the collected materials (`_set_glow`).
+
+  | Track | Texture | What | Threshold | uv box | Strength |
+  |---|---|---|---|---|---|
+  | TR4 | 0/12A0, 0/17A0 | barrier at the road edge (strip 2 / 7, 282 chunks): blue-white light tube on top | 0.55 ... 0.85 | v 0.25 ... 0.53 (tube rows; the grille below not) | 6 |
+  | TR4 | 0/GA00 | barrier fence (left / right fence, 389 chunks): the same tube | 0.55 ... 0.85 | v 0 ... 0.35 | 6 |
+  | TR4 | 0/06C0 | tunnel ceiling: 2 × 2 amber bars | 0.42 ... 0.6 | v 0.08 ... 0.42 (the orange speckle stays below) | 4 |
+  | TR4 | 0/09C0 | arch 88-91: 2 × 2 amber bars | 0.25 ... 0.45 | v 0.05 ... 0.4 | 4 |
+  | CY1 | 12/C000 | round ceiling lamp with halo | 0.3 ... 0.8 | - | 4 |
+  | CY2 | 12/B000 | ceiling-edge fixture, warm tube | 0.45 ... 0.8 | - | 4 |
+  | CY3 | 6/C000 | ceiling band (sodium) | 0.4 ... 0.8 | - | 4 |
+  | CY3 | 6/B000 | pair of small wall lamps | 0.3 ... 0.7 | - | 4 |
+  | TR3 | 0/06B0, 0/07A0 | brass wall lamp above the windows | 0.5 ... 0.8 | v 0 ... 0.2 (the lit sill and the window pictures not) | 4 |
+  | TR6 | 0/09B0 | barred cyan wall lamp | 0.35 ... 0.7 | - | 4 |
+
+- How TR4's strips were found: the glb's materials sorted by bright bluish texels; the only terrain textures with a
+  blue-white tube are 12A0 / 17A0 (one picture: barrier with the tube on top and a grille) and GA00 (the fence with
+  the same tube); 02B0's white band is the painted road edge line (not a light). The 70 × 4 streaks 2300 / 4400 and
+  the magenta pillars are roadside sprites (`prop_*`), not track surfaces: they belong to the sprite light step
+  (TODO.md). Confirmed with `--glowview` on TR4 segment 402 (the barrier tubes along both road edges).
+- Not emissive on purpose: the painted light pools on the tunnel roads (CY1, CY2, CY3, TR4) and the AL3 gallery's
+  window light (painted ground), CY1's grey bar 12/B000 (a ledge, see "Tunnel lights").
+- Glow / bloom: the environment has none (`glow_enabled` off). It would take `env.glow_enabled = true` with
+  `glow_hdr_threshold` about 1.0 (so only HDR texels bloom: these lamps, the car's sun glint and lit brake lights;
+  the sky and lit ground stay at or below 1), additive or screen blend, levels 2 ... 5, the same for the mirror's
+  environment; a panel switch; cost a fraction of a millisecond (not measured). Not enabled: the owner decides.
+
 ## Car model
 
 `car_mesh.gd` builds the game's high- and low-poly model of the selected car (`<CAR>.CFM`, read by our own
