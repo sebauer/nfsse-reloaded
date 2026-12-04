@@ -31,6 +31,7 @@ run full_drive.gd --check
 run pose.gd --check
 run race_end.gd --check
 run race_start.gd --check
+[ -e "$ROOT/tracks/TR1/TR1_road.json" ] && run tunnel_light.gd --track=TR1 --check
 if [ "$1" = "--emu" ] || { [ -x "$PYTHON" ] && [ -e "$NFSSE_GAME/NFS.EXE" ]; }; then
 	echo "--- EXE comparisons (largest differences; read, no PASS / FAIL)"
 	cd "$HERE/emu" || exit 2

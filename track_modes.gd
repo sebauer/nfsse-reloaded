@@ -44,11 +44,48 @@ static func mirror_fill(road: TrackRoad, cam_seg: int) -> Variant:
 	if m in MIRROR_GREEN: return MIRROR_GREEN_COLOR
 	return null
 
+## Reloaded only: the tunnel light (main.gd TUNNEL_AMBIENT_ENERGY) is a change of the whole scene's light, so
+## it only suits tunnels long enough that the open track is hardly seen from inside. Short covered stretches
+## (the gantries of TR1 / TR2, 18 m; the rock arches of TR1, 42 m; TR5, CY1, CY2, TR7 arches up to 54 m) keep
+## the normal light: the roof's own shadow darkens the road under it, and the track seen through the portals
+## stays lit as before. A run of tunnel nodes up to TUNNEL_SHORT_M long gets no tunnel light, from
+## TUNNEL_LONG_M on the full one, linear in between (AL1's 72 m tunnels about 13 %, TR4's 150 m one full).
+const TUNNEL_SHORT_M := 60.0
+const TUNNEL_LONG_M := 150.0
+
+## Weight of each node's tunnel light, 0 ... 1 (0 on open nodes): by the length of the run of tunnel nodes it
+## belongs to (sum of the node distances; runs wrap on closed tracks). Cached on the road.
+static func tunnel_weights(road: TrackRoad) -> PackedFloat32Array:
+	if road.has_meta("tunnel_weights"): return road.get_meta("tunnel_weights")
+	var w := PackedFloat32Array(); w.resize(road.count)
+	var n := road.count
+	var start := 0                     # begin the scan on an open node, so a run over the wrap stays whole
+	if road.closed:
+		while start < n and is_tunnel(road.mode[start]): start += 1
+	if start < n:
+		var k := 0
+		while k < n:
+			if not is_tunnel(road.mode[(start + k) % n]): k += 1; continue
+			var run: Array[int] = []; var len := 0.0
+			while k < n and is_tunnel(road.mode[(start + k) % n]):
+				var j := (start + k) % n
+				var nx := road.pos[road.node(j + 1)]
+				len += Vector2(nx.x - road.pos[j].x, nx.z - road.pos[j].z).length()
+				run.append(j); k += 1
+			var wt := clampf((len - TUNNEL_SHORT_M) / (TUNNEL_LONG_M - TUNNEL_SHORT_M), 0.0, 1.0)
+			for j in run: w[j] = wt
+	else:
+		w.fill(1.0)                    # a closed track that is all tunnel
+	road.set_meta("tunnel_weights", w)
+	return w
+
 ## Reloaded only (the game draws unlit, so its tunnels need nothing): how far a point is inside a tunnel,
 ## 0 ... 1. The fraction of the stretch `half_width` nodes before and after the point (segment `seg` plus the
-## part of it already driven) that lies on tunnel nodes, so the value ramps over two nodes at each portal.
+## part of it already driven) that lies on tunnel nodes, so the value ramps over two nodes at each portal;
+## each node counted with its tunnel_weights() (0 in short tunnels, so these leave the light unchanged).
 static func tunnel_amount(road: TrackRoad, seg: int, p: Vector2, half_width := 1.0) -> float:
 	if road == null or road.mode.is_empty(): return 0.0
+	var w := tunnel_weights(road)
 	var n0 := road.node(seg); var n1 := road.node(seg + 1)
 	var len := maxf(Vector2(road.pos[n1].x - road.pos[n0].x, road.pos[n1].z - road.pos[n0].z).length(), 0.01)
 	var s := float(seg) + clampf(road.along(seg, p) / len, 0.0, 1.0)
@@ -56,6 +93,5 @@ static func tunnel_amount(road: TrackRoad, seg: int, p: Vector2, half_width := 1
 	var inside := 0.0
 	for i in range(int(floor(a)), int(floor(b)) + 1):
 		if not road.closed and (i < 0 or i >= road.count): continue
-		if is_tunnel(mode_at(road, i)):
-			inside += maxf(0.0, minf(b, i + 1.0) - maxf(a, float(i)))
+		inside += maxf(0.0, minf(b, i + 1.0) - maxf(a, float(i))) * w[road.node(i)]
 	return clampf(inside / (b - a), 0.0, 1.0)

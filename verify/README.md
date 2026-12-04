@@ -34,6 +34,7 @@ Exits 1 on a FAIL. Reference values (2026-12-03, a66db7a):
 | `full_drive.gd --check` | AL1: segment 2077/2079, 9 jumps, max air 42 ticks, no NaN, never below the road (also printed: 227.9 s, wall ticks 63) |
 | `pose.gd --check` | wheel contact vs road: rms <= 0.03 m, deepest >= -0.40 m, highest <= 0.40 m (now 0.024 / -0.300 / 0.359) |
 | `race_end.gd --check` | every exported open road: past the finish line (nodes − 181) the game's take-over stops the car before the last node; rolling back below segment 12 it is taken over and held at z >= 18 m (both with the race simulation on); with it off (the default) full throttle past the last node and rolling back past node 0 put the car back at the start (at most 2 m past the end before), no take-over (AL1 now: taken over at 1900, handbrake turn 35 ticks, stopped on 1921 after 8.1 s, no crash; resets after 10.5 s / 3.4 s; the below-the-road check skips crash ticks) |
+| `tunnel_light.gd --track=TR1 --check` (only when tracks/TR1 is exported) | tunnel light: none anywhere on TR1 (gantries 18 m, rock arches 42 m) and at TR7's 54 m arches, full in TR7's long tunnel and 0 past it, TR4's tunnel over the wrap one run, AL1's 72 m tunnels 13 %; main.gd on TR1 through all four arches: ambient / sun energy exactly the open-road values before, in and after each |
 | `race_start.gd --check` | Viper on AL1, race simulation on: shift up held from tick 0 never selects D (car does not move, N); up on tick 149 ignored, a fresh press on tick 150 (clock 300) selects D, none held over; lamps by clock (lamp i from 60 i, green from 300), bar from tick 180, race time = (clock − 300) / 60, start camera ends (tick 75); off: D on tick 0, moving at once |
 
 When a physics change moves these on purpose, update the values in the scripts and here.
@@ -57,6 +58,7 @@ Run as `Godot --headless --path . -s res://verify/<script> [-- args]`. Most of t
 | `phantom_drive.gd` | phantom collision (TODO.md): laps of TR1-TR4 (or `--track=`) in three lanes, every push logged with its source (wall / prop / roll pull / none); `--unwrap` drives with continuous node headings. `--track= --lat= --laps= --vmax= --quiet` |
 | `collision_overlay.gd` | windowed: the converter's track glb + `analysis/<T>_collision.glb` (toolkit/nfsse/collision_glb.py), screenshot from above a segment into `analysis/`. `--track= --seg= --height=` |
 | `prop_sprites.gd` | converted glb sprites vs the EXE's sprite axes, and the knocked-over pose (worst values ~0) |
+| `tunnel_light.gd` | tunnel light (TrackModes.tunnel_weights / tunnel_amount, main.gd `_tunnel_light`), see the table above. Windowed with `--shots=<dir> [--a= --b= --cam=]` instead of `--check`: pictures on segment b before and after a drive from a through the arch, and every 4 frames on the way |
 | `main_props.gd` | main.gd draws a knocked prop flat and stands it up after a reset. Needs `-- --track=AL1` |
 | `sound_smoke.gd` | CarSound loads the Viper banks, a prop hit plays slot 33 on channel 4 |
 | `shoulder.gd` | AL1 node 208, road vs shoulder, 100 / 180 km/h, throttle off / full (EXE: `emu/shoulder.py`) |

@@ -392,7 +392,10 @@ normal bias 0.5) over 80 m with sharp near splits (4.8 / 14.4 / 36 m), so the ca
 Tunnels (node modes 4, 7, 9, 12, 13): the roof blocks the sun and would leave only the 40 % ambient, much darker
 than the game's unlit drawing. While the camera is in a tunnel the sun fades out and the ambient goes up to 1
 (the texture's own colour, as in the game), over two nodes at each portal (`TUNNEL_AMBIENT_ENERGY`). Reloaded only;
-the game has no light in tunnels.
+the game has no light in tunnels. Since this changes the light of the whole scene, it is weighted by the length of
+the run of tunnel nodes (`TrackModes.tunnel_weights`): none up to 60 m, full from 150 m. Short covered stretches
+(TR1's gantries and rock arches, the TR2 / TR5 / TR7 / CY arches) keep the normal light; the mode-4 nodes of TR1's
+rock arches reach well past the rock, so the full tunnel light used to stay on over the open canyon after them.
 
 The camera selector under the track list offers the game's four race views (key `C` cycles them) and the old
 NFSSE Reloaded camera (`-- --cam=0..4` on the command line; 3 is the default). From the EXE (toolkit/docs/EXE.md "Camera";
