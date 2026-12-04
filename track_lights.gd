@@ -17,7 +17,7 @@
 class_name TrackLights
 extends Node3D
 
-const POOL_SIZE := 12
+const POOL_SIZE := 32
 const LIGHT_DIR := "res://lights"
 ## Light classes (tunnel_ceiling: lamps in the roof, about 7 ... 8 m above the road; tunnel_wall: lamps high on the
 ## walls, 8 ... 15 m up and about 9 m to the side (TR3, TR6), hence the longer range; tunnel_wall_low: the small lamps
@@ -30,11 +30,11 @@ const CLASSES := {
 	"tunnel_wall_low": {"energy": 0.8, "range": 8.0, "attenuation": 1.2, "inset": 0.4, "flicker": 0.0, "flicker_hz": 0.0},
 }
 const TARGET_HEIGHT := 2.5
-const AHEAD_NODES := 16           # about 96 m: the search window ahead of the camera's segment
+const AHEAD_NODES := 20           # about 120 m: the search window ahead of the camera's segment
 const BEHIND_NODES := 4
 const BEHIND_WEIGHT := 2.5        # a lamp behind the camera ranks as if this many times farther
-const FADE_NEAR := 25.0           # m from the camera: full energy up to here
-const FADE_FAR := 60.0            # m: zero from here
+const FADE_NEAR := 60.0           # m from the camera: full energy up to here
+const FADE_FAR := 110.0           # m: zero from here
 const FADE_TIME := 0.35           # s, fade in / out of a pool light when its lamp joins / leaves the set
 const OUTSIDE_GAIN := 0.4         # energy with the camera outside a tunnel (tunnel amount 0); 1 inside
 ## Car tunnel look (car_mesh.gd set_tunnel_lamps): nodes within CAR_NODES of a lamp of the track's first group

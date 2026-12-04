@@ -127,12 +127,12 @@ and lit walls. Tunnels without painted lamps get none and stay dark (the author'
   Not lit (nothing painted): AL1, AL3 (its galleries are daylight), CL2, the short CY tunnels, TR1, TR2, TR5, the
   mine of TR6 from node 325, TR7; TR3's barn (492-519) has its bulbs as props (`lights/props_TR3.json`, step 2).
 - `track_lights.gd` (`TrackLights`, a node of main.gd, loaded in `_on_track_selected`, updated in `_tunnel_light`):
-  a fixed pool of `POOL_SIZE` = 12 `OmniLight3D` without shadows. The lamps are sorted by node with an index per node,
-  so each frame only the nodes from `BEHIND_NODES` (4) before to `AHEAD_NODES` (16) after the camera's segment are
+  a fixed pool of `POOL_SIZE` = 32 `OmniLight3D` without shadows. The lamps are sorted by node with an index per node,
+  so each frame only the nodes from `BEHIND_NODES` (4) before to `AHEAD_NODES` (20) after the camera's segment are
   looked at; their lamps are ranked by distance to the camera, lamps behind the camera counting `BEHIND_WEIGHT`
-  (2.5) times farther, and the best 12 get a light. A light whose lamp leaves the set fades out over `FADE_TIME`
+  (2.5) times farther, and the best 32 get a light. A light whose lamp leaves the set fades out over `FADE_TIME`
   (0.35 s) and moves to its new lamp only at energy 0, where it fades in: nothing pops. The energy also fades with
-  the distance (`FADE_NEAR` 25 m ... `FADE_FAR` 60 m) and with the camera's tunnel amount (`OUTSIDE_GAIN` 0.4
+  the distance (`FADE_NEAR` 60 m ... `FADE_FAR` 110 m) and with the camera's tunnel amount (`OUTSIDE_GAIN` 0.4
   outside, 1 inside; the TR4 arch 88-91 is too short for a tunnel amount and stays at 0.4).
 - Classes (`CLASSES`): energy, range, attenuation, inset (the light sits that far from the painted lamp towards a
   point 2.5 m above the road centre, so it does not burn a hot spot into the ceiling) and flicker (0 for tunnels;
