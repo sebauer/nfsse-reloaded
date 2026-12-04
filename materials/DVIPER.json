@@ -71,7 +71,9 @@
     "pttttttttttttttppppppppppppppppppppppppppppptttttttttttttt",
     "pttttttttttttttppppppppppppppppppppppppppppptttttttttttttt"
    ],
-   "regions": []
+   "regions": [
+    {"class": "glass", "px": true, "note": "windscreen", "poly": [[11, 0], [47, 0], [48, 9], [9, 9]]}
+   ]
   },
   "low_rear": {
    "size": [59, 29],
@@ -143,7 +145,9 @@
     "ppppppppppppppppppppppppptttttttttttttppppptttttttttttttttttttttttttttttttttppppppppppppppppttpttttttttttttttppppppppppppppp",
     "ppppppppppppppppppppppppppttttttttttppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppptttttttttttpppppppppppppppp"
    ],
-   "regions": []
+   "regions": [
+    {"class": "glass", "px": true, "note": "side window and windscreen side", "poly": [[35, 1], [61, 0], [74, 9], [66, 9], [58, 5], [35, 5]]}
+   ]
   },
   "rsid": {
    "size": [226, 75],
@@ -226,8 +230,8 @@
     "tttttttttttttttttttttttttttttttttttttttttttttttttttttppppppppppppppppppptttttttttttttttttttttttttttttttttttttttppttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttt"
    ],
    "regions": [
-    {"class": "trim", "px": true, "note": "sports bar", "rect": [14, 2, 57, 11]},
-    {"class": "glass", "px": true, "note": "windscreen side", "poly": [[90, 3], [128, 6], [141, 15], [135, 20], [98, 12]]},
+    {"class": "glass", "px": true, "note": "rear window (its quad and the rest of the window picture)", "poly": [[18, 11], [21, 3], [51, 5], [70, 9], [77, 13], [76, 20], [55, 18]]},
+    {"class": "glass", "px": true, "note": "side window up to the windscreen (three model faces)", "poly": [[81, 10], [118, 0], [144, 15], [138, 28], [105, 30]]},
     {"class": "chrome", "px": true, "note": "side exhaust", "poly": [[84, 63], [160, 55], [162, 62], [86, 67]]},
     {"class": "trim", "px": true, "note": "number plate", "rect": [0, 41, 7, 49]}
    ]
