@@ -129,8 +129,11 @@ const LAND_PITCH := 0.3
 ## sin(elevation) + ambient ≈ 1), a level, sunlit surface shows its texture colour; faces away from the sun get the
 ## ambient only. A car without a map is drawn as paint everywhere.
 ## Per class: roughness, specular (Godot SPECULAR, 0.5 = F0 4 %), metallic, clearcoat, clearcoat roughness,
-## preview colour (--matview, the same colours as car_materials.py preview). Paint: a diffuse base under a glossy
-## clear coat (sun highlight, Fresnel reflection of the sky); glass: dark, smooth, the Fresnel reflection only;
+## preview colour (--matview, the same colours as car_materials.py preview). The clear coat roughness is the coat's
+## own GGX roughness; Godot remaps its CLEARCOAT_ROUGHNESS to mix(0.001, 0.1, x) (light lobe), so the shader passes
+## (r - 0.001) / 0.099. Paint: a semi-matt base (roughness PAINT_ROUGHNESS, panel "Paint roughness") under a sharp
+## clear coat (COAT_STRENGTH, panel "Coat"; sun glint, Fresnel reflection of the sky: COAT_SKY_GAIN below);
+## glass: dark, smooth, the Fresnel reflection only;
 ## trim: matt plastic; chrome: metallic, the reflection tinted by the texture; rubber: matt; light: lamp lenses,
 ## smooth plastic (with the brake lights on the tail mask's texels also glow, TAIL_GLOW).
 ## Reflection strength (panel slider, --reflect=<k>, 0 ... 2) scales specular, clearcoat and metallic; in tunnels
@@ -158,13 +161,37 @@ const MAT_DIR := "res://materials"
 const MAT_CLASSES := ["paint", "glass", "trim", "chrome", "rubber", "light"]
 const MAT_PARAMS := {
 	#           rough  spec  metal  coat  coat_rough  preview colour
-	"paint":  [0.6, 0.15, 0.0, 1.0, 0.3, Color8(40, 110, 255)],
+	"paint":  [0.4, 0.35, 0.0, 1.0, 0.05, Color8(40, 110, 255)],
 	"glass":  [0.1, 0.5, 0.0, 0.0, 0.0, Color8(0, 230, 230)],
 	"trim":   [0.85, 0.15, 0.0, 0.0, 0.0, Color8(255, 140, 0)],
 	"chrome": [0.3, 0.5, 0.8, 0.0, 0.0, Color8(255, 255, 255)],
 	"rubber": [0.95, 0.1, 0.0, 0.0, 0.0, Color8(120, 60, 20)],
 	"light":  [0.3, 0.3, 0.0, 0.0, 0.0, Color8(255, 0, 200)],
 }
+## Clear coat sky reflection (paint). Godot's own clear coat reflects only the sky's radiance cubemap, at F0 4 %,
+## and inside a ReflectionProbe ("Reflect scenery") the probe's result REPLACES that indirect light (Godot 4.5
+## scene_forward_clustered.glsl: the coat's sky term is added before the probe loop, which overwrites it), so with
+## the probe on the coat reflected nothing but the blurred probe of the base layer: the paint looked matt. And under
+## the linear tonemapper at exposure 1 the LDR horizon picture (≤ 1) at 4 % hardly shows. So the lit body shader
+## adds the coat's reflection itself (emission): the horizon panorama (the same picture and mapping as the sky
+## shader, main.gd HORIZON_SHADER, set by set_sky; the procedural sky's colours on the test ground) along the
+## mirrored view ray, blurred by the coat roughness (texture gradients), × Schlick Fresnel (F0 4 %) × coat ×
+## reflection strength × COAT_SKY_GAIN, minus what Godot adds itself (1 × without the probe), so the coat looks
+## the same with and without "Reflect scenery". Gain > 1 = a brighter sky than the picture's LDR values (the real
+## sky is brighter than a sunlit paint's diffuse light). In tunnels it fades out with refl_k like the rest.
+const COAT_SKY_GAIN := 2.5
+## Below the panorama the coat reflects the ground, not the picture's bottom colour (on the coast tracks that is the
+## sea, which turned the car's lower sides cyan): dark asphalt, so the sky / ground edge draws the sharp horizon
+## line along the body sides that reads as gloss.
+const COAT_GROUND := Color(0.06, 0.06, 0.065)
+## Sun glint on the coat (emission, Reloaded): Godot's own clear coat sun lobe (GGX at the coat's roughness 0.05)
+## is a dot of about 3° that peaks near 0.5 at the sun's energy, too faint to read as lacquer. Added: a gaussian
+## lobe around the mirror direction of the sun, COAT_SUN_SIZE radians wide (the coat's roughness and a little
+## glare), peak COAT_SUN_GLINT × sun colour × energy (clips to white in the middle), × coat × reflection strength,
+## Fresnel-weighted (× 1 ... 2 to grazing), faded out on faces turned from the sun. Not shadowed (an emission term
+## knows no shadow map): under a tree or a bridge the glint stays; in tunnels it fades with the daylight.
+const COAT_SUN_GLINT := 3.0
+const COAT_SUN_SIZE := 0.06
 const TAIL_GLOW := 0.6
 ## Smooth normals for the lit body: a corner takes the area-weighted mean of the face normals around its position
 ## that differ from its own face by less than CREASE_DEG (the game's model has no normals; it is drawn unlit).
@@ -181,6 +208,9 @@ static var materials_on := true         # "Car materials"
 static var reflect_strength := 1.0      # "Reflection strength"
 static var matview := false             # --matview: the classes in their preview colours
 static var scenery := false             # "Reflect scenery"
+static var coat_strength: float = MAT_PARAMS.paint[3]       # "Coat" (--coat=<k>): the paint's clear coat 0 ... 1
+static var paint_roughness: float = MAT_PARAMS.paint[0]     # "Paint roughness" (--roughness=<k>): its base layer
+static var sky := {}                    # the sky the coat reflects (set_sky; {} = procedural sky defaults)
 static var _shaders := {}               # shader code -> Shader (shared by all materials)
 
 const TYRE_SHADER := """
@@ -312,11 +342,62 @@ uniform bool matview = false;
 uniform int wells = 0;
 uniform vec4 well_a[4];
 uniform float well_top[96];
+// the coat's sky (COAT_SKY_GAIN, set_sky): the horizon panorama as in main.gd HORIZON_SHADER, or a gradient
+uniform sampler2D sky_tex : source_color, filter_linear_mipmap, repeat_enable;
+uniform bool sky_pic = false;
+uniform vec3 sky_top : source_color = vec3(0.385, 0.454, 0.55);
+uniform vec3 sky_hor : source_color = vec3(0.646, 0.656, 0.67);
+uniform vec3 sky_bottom : source_color = vec3(0.2, 0.169, 0.133);
+uniform vec4 sky_map = vec4(2.0, 174.6, 105.0, 130.0);   // widths per turn, rows per tan, horizon row, height
+uniform float sky_fade = 0.0;   // top fade rows
+uniform bool sky_mirror = false;
+uniform float coat_gain = 2.5;  // COAT_SKY_GAIN
+uniform vec3 coat_ground : source_color = vec3(0.06);   // COAT_GROUND
+uniform vec3 sun_dir = vec3(0.321, 0.766, 0.557);   // towards the sun (world; main.gd SUN_ROTATION_DEG)
+uniform vec3 sun_col = vec3(0.8);               // sun colour × energy
+uniform vec2 sun_glint = vec2(3.0, 0.06);       // COAT_SUN_GLINT, COAT_SUN_SIZE
+uniform bool coat_engine_sky = true;   // Godot adds 1 × the sky itself (no reflection probe)
 varying vec3 mpos;
 void vertex() {
 	mpos = VERTEX;
 }
+// the sky along world direction r; d = angular footprint (radians) of the pixel or the coat's roughness
+vec3 coat_sky(vec3 r, vec2 da_x, vec2 da_y, float rough) {
+	float row = sky_map.z - r.y / max(length(r.xz), 1e-5) * sky_map.y;
+	if (!sky_pic) {
+		return r.y > 0.0 ? mix(sky_hor, sky_top, smoothstep(0.0, 0.5, r.y))
+				: mix(sky_hor, coat_ground, smoothstep(0.0, 0.03 + rough, -r.y));
+	}
+	if (row <= 0.5) return sky_top;
+	if (row >= sky_map.w - 0.5) return coat_ground;
+	float u = atan(-r.x, r.z) / TAU * sky_map.x;
+	if (sky_mirror) {
+		float t = fract(u * 0.5) * 2.0;
+		u = t < 1.0 ? t : 2.0 - t;
+		float ht = 0.5 / float(textureSize(sky_tex, 0).x);
+		u = clamp(u, ht, 1.0 - ht);
+	}
+	// gradients: the pixel's footprint (heading, row), at least the roughness lobe
+	float rv = sky_map.y / sky_map.w;
+	vec2 gx = vec2(da_x.x / TAU * sky_map.x, da_x.y * rv);
+	vec2 gy = vec2(da_y.x / TAU * sky_map.x, da_y.y * rv);
+	vec2 gr = vec2(rough / TAU * sky_map.x, rough * rv);
+	gx = sign(gx + 1e-9) * max(abs(gx), gr); gy = sign(gy + 1e-9) * max(abs(gy), gr);
+	vec4 c = textureGrad(sky_tex, vec2(u, row / sky_map.w), gx, gy);
+	vec3 col = mix(sky_top, c.rgb, c.a);
+	return row < sky_fade ? mix(sky_top, col, smoothstep(0.5, sky_fade, row)) : col;
+}
 void fragment() {
+	// the coat's mirrored view ray (world) and its screen derivatives in heading (two atan branches, so the wrap
+	// of one does not blow up the footprint) and elevation (tan), in uniform control flow
+	vec3 cw_n = normalize((INV_VIEW_MATRIX * vec4(NORMAL, 0.0)).xyz);
+	vec3 cw_v = normalize((INV_VIEW_MATRIX * vec4(VIEW, 0.0)).xyz);
+	vec3 cw_r = reflect(-cw_v, cw_n);
+	float h1 = atan(-cw_r.x, cw_r.z); float h2 = atan(cw_r.x, -cw_r.z);
+	float el = cw_r.y / max(length(cw_r.xz), 1e-5);
+	vec2 dh = vec2(dFdx(h1), dFdy(h1)); vec2 dh2 = vec2(dFdx(h2), dFdy(h2));
+	dh = vec2(abs(dh.x) < abs(dh2.x) ? dh.x : dh2.x, abs(dh.y) < abs(dh2.y) ? dh.y : dh2.y);
+	vec2 de = vec2(dFdx(el), dFdy(el));
 	for (int i = 0; i < wells; i++) {
 		vec4 a = well_a[i];
 		float dz = mpos.z - a.z;
@@ -339,8 +420,26 @@ void fragment() {
 		SPECULAR = clamp(a.y * refl_k, 0.0, 1.0);
 		METALLIC = a.z * clamp(refl_k, 0.0, 1.0);
 		CLEARCOAT = clamp(a.w * refl_k, 0.0, 1.0);
-		CLEARCOAT_ROUGHNESS = cls_ccr[id];
+		CLEARCOAT_ROUGHNESS = clamp((cls_ccr[id] - 0.001) / 0.099, 0.0, 1.0);   // Godot: mix(0.001, 0.1, x)
 		EMISSION = c.rgb * tail_glow * texture(tail_tex, UV).r;
+		if (a.w > 0.0) {
+			float coat = a.w * refl_k;
+			float w = coat_gain * coat - (coat_engine_sky ? clamp(coat, 0.0, 1.0) : 0.0);
+			if (w > 0.0) {
+				float nv = clamp(dot(cw_n, cw_v), 0.0, 1.0);
+				float fc = 0.04 + 0.96 * pow(1.0 - nv, 5.0);
+				EMISSION += w * fc * coat_sky(cw_r, vec2(dh.x, de.x), vec2(dh.y, de.y), cls_ccr[id]);
+			}
+			// sun glint (COAT_SUN_GLINT)
+			float nl = dot(cw_n, sun_dir);
+			if (nl > 0.0) {
+				float th = acos(clamp(dot(cw_r, sun_dir), -1.0, 1.0));
+				float lobe = exp(-th * th / (sun_glint.y * sun_glint.y));
+				vec3 hv = normalize(sun_dir + cw_v);
+				float fl = pow(1.0 - clamp(dot(sun_dir, hv), 0.0, 1.0), 5.0);
+				EMISSION += coat * sun_glint.x * lobe * (1.0 + fl) * smoothstep(0.0, 0.15, nl) * sun_col;
+			}
+		}
 		if (tunnel > 0.0) {
 			vec3 f0 = mix(vec3(0.16 * a.y * a.y), c.rgb, a.z);
 			EMISSION += tunnel_refl(VERTEX, NORMAL, VIEW, INV_VIEW_MATRIX, MODEL_MATRIX, f0, a.x, a.w, cls_ccr[id]);
@@ -911,10 +1010,36 @@ func apply_look() -> void:
 		var a := PackedVector4Array(); var ccr := PackedFloat32Array(); var col := PackedVector4Array()
 		for n in MAT_CLASSES:
 			var p: Array = MAT_PARAMS[n]
-			a.append(Vector4(p[0], p[1], p[2], p[3])); ccr.append(p[4])
+			if n == "paint": a.append(Vector4(paint_roughness, p[1], p[2], coat_strength))
+			else: a.append(Vector4(p[0], p[1], p[2], p[3]))
+			ccr.append(p[4])
 			var c: Color = p[5]; col.append(Vector4(c.r, c.g, c.b, 1.0))
 		m.set_shader_parameter("cls_a", a); m.set_shader_parameter("cls_ccr", ccr); m.set_shader_parameter("cls_col", col)
+		m.set_shader_parameter("coat_gain", COAT_SKY_GAIN)
+		m.set_shader_parameter("coat_engine_sky", not scenery)
+		m.set_shader_parameter("coat_ground", COAT_GROUND)
+		m.set_shader_parameter("sun_glint", Vector2(COAT_SUN_GLINT, COAT_SUN_SIZE))
+	apply_sky()
 	_set_probe(materials_on and scenery)
+
+## Sets the sky the clear coat reflects (COAT_SKY_GAIN) on all of the car's materials, from `sky` (main.gd
+## _car_sky): {} = the procedural sky (its default colours), else tex (the horizon picture with mipmaps), top,
+## bottom (Color), map (Vector4: widths per turn, rows per tan, horizon row, height), fade (rows), mirror; both
+## with sun_dir (world, towards the sun) and sun_col (colour × energy) for the glint (COAT_SUN_GLINT).
+func apply_sky() -> void:
+	for l: Array in look:
+		var m := l[0] as ShaderMaterial
+		m.set_shader_parameter("sky_pic", sky.has("tex"))
+		if sky.has("sun_dir"):
+			m.set_shader_parameter("sun_dir", sky.sun_dir); m.set_shader_parameter("sun_col", sky.sun_col)
+		if sky.has("tex"):
+			m.set_shader_parameter("sky_tex", sky.tex)
+			m.set_shader_parameter("sky_top", sky.top); m.set_shader_parameter("sky_bottom", sky.bottom)
+			m.set_shader_parameter("sky_map", sky.map); m.set_shader_parameter("sky_fade", sky.fade)
+			m.set_shader_parameter("sky_mirror", sky.mirror)
+		elif sky.has("top"):
+			m.set_shader_parameter("sky_top", sky.top); m.set_shader_parameter("sky_hor", sky.horizon)
+			m.set_shader_parameter("sky_bottom", sky.bottom)
 
 ## Daylight on the car (1 outside, 0 deep in a tunnel; main.gd _tunnel_light): fades the sky reflection out and
 ## the tunnel look (TUNNEL_LOOK) in. The ends 0 and 1 are always set exactly (outside: tunnel = 0, shaders as before).
