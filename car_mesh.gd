@@ -4,7 +4,7 @@
 ## z forward) with x negated into the sandbox frame (x left), origin = the car's origin on the road (the tyres
 ## reach 3 units = 2.3 cm below it). The high-poly model's four wheels are separate nodes with 3D tyres in cut-out
 ## arches (see below): the front ones steer by the physics' front axle angle, all of them roll (visual only, see
-## update()).
+## update()); the wheels stay on the road while the body pitches and rolls on a visual suspension (SPRING_HZ).
 ## The low-poly model is shown from LOD_DEPTH on, as in the game.
 class_name CarMesh
 extends Node3D
@@ -68,6 +68,27 @@ const WELL_RAYS_X := 8
 const STEER_MAX_DEG := 35.0
 const WELL_CLEARANCE := 0.04
 const WELL_COLOR := Color(0.045, 0.045, 0.05)
+
+## Suspension travel (sandbox modernisation, visual only; the game tilts the whole model, wheels included, by the
+## lean, 0x66dd9). The wheels stay on the road; only the sprung part (node `sprung`: body_mesh + wells_mesh, so the
+## arch cut-out, tested in the body mesh's own frame, moves with the body) pitches and rolls about `sprung_pivot` =
+## (car centre in x, the wheel centres' mean height, halfway between the axles), so the body does not slide fore/aft
+## over the wheels. The game's lean (pitch +0x369, roll ¾ of +0x365, 30 Hz steps) is the TARGET of a damped spring
+## per axis, stepped exactly per drawn frame (any dt): natural frequency SPRING_HZ, damping ratio SPRING_ZETA
+## (underdamped, about 13 % overshoot: the body settles with a small rebound after braking or a gear change).
+## Travel: the game's tyres reach the fender (Viper tyre top 87 units, fender 85 ... 90), so there is no room to
+## compress; the body is raised by RIDE_LIFT (a small gap above the tyres in the arches). Per wheel the body point
+## above the tyre top may come down by at most RIDE_LIFT + the gap between the tyre and the body surface above it
+## (vertical rays through all body triangles across the tyre width over the middle 80 % of its length; the
+## smaller of the axle's two sides; 0 where the tyre already reaches through: Viper front 3.2 cm, MRX7 7 ... 8 cm,
+## TSUPRA rear 0.7 cm, all others 0) and rise by at most EXTEND_MAX. A pose beyond that is scaled back (pitch and roll
+## together) and the spring's speed dropped (bump stop): with 2.5 cm about 1.1° pitch and 1.5° roll, the game's
+## targets reach 1.6 ... 2.3° braking, 1.5° accelerating, 3.5° roll. The low-poly model has no separate wheels:
+## it is rotated as a whole about the same pivot, without the lift.
+const SPRING_HZ := 1.7
+const SPRING_ZETA := 0.55
+const RIDE_LIFT := 0.025
+const EXTEND_MAX := 0.05
 
 const TYRE_SHADER := """
 shader_type spatial;
@@ -135,6 +156,10 @@ var high: Node3D                        # the high-poly model (ORIP +0x52e)
 var low: Node3D                         # the low-poly model (ORIP +0x666), null if the export has none
 var low_poly := false                   # car +0x78e
 var police := false                     # car slot 2: never low-poly (the sandbox has no police)
+var sprung: Node3D                      # body_mesh + wells_mesh of the high-poly model (suspension, see SPRING_HZ)
+var sprung_pivot := Vector3.ZERO        # the sprung part's rotation centre (model frame)
+var travel := []                        # per wheel [tyre top point (model frame), max compression m, max extension m, front]
+var spring := [Vector2.ZERO, Vector2.ZERO]    # [angle, angular speed] per axis: x pitch, y roll (radians, as drawn)
 
 ## The model of `car` or null if it has not been exported.
 static func create(car: String) -> CarMesh:
@@ -238,6 +263,17 @@ func _build_model(mdl: Dictionary, dir: String, off: Color, on: Color, root: Nod
 		spin.add_child(mi)
 		wheels[k] = {"pivot": pivot, "spin": spin, "front": front, "angle": 0.0, "mat": sm, "centre": centre,
 				"radius": r, "width": w}
+		# suspension travel: the gap between the tyre and the body surface above it (rays across the tyre's width,
+		# over the middle 80 % of its length), 0 where the tyre already reaches through
+		var gap := INF
+		for i in 9:
+			var dz := r * 0.8 * (-1.0 + 2.0 * i / 8.0)
+			for j in 5:
+				var x := sx * (absf(centre.x) - w * j / 4.0)
+				var hit := _ray(tris, x, centre.z + dz, centre.y, true, 0.0)
+				if hit < INF: gap = minf(gap, hit - (centre.y + sqrt(r * r - dz * dz)))
+		gap = maxf(gap, 0.0) if gap < INF else 0.0
+		travel.append([centre + Vector3(0, r, 0), gap + RIDE_LIFT, EXTEND_MAX, front])
 		# the well: from the body side inboard as deep as the steered tyre reaches
 		var th := deg_to_rad(STEER_MAX_DEG) if front else 0.0
 		var depth := maxf(w, piv_in + (w - piv_in) * cos(th) + r * sin(th)) + WELL_CLEARANCE
@@ -266,6 +302,21 @@ func _build_model(mdl: Dictionary, dir: String, off: Color, on: Color, root: Nod
 		well_a.append(Vector4(sx, x_in, centre.z, arch))
 		well_top.append_array(tops)
 		liner.append_array(_liner(tris, sx, x_in, x_out, centre.z, arch, y_bot, tops))
+	# the same travel on both sides of an axle (the models are not quite symmetrical): the smaller one
+	for t: Array in travel:
+		for o: Array in travel:
+			if o[3] == t[3]: t[1] = minf(t[1], o[1])
+	# the sprung part: body and well liners, about the wheel centres' mean height halfway between the axles
+	var body_root := root
+	if with_wheels and not wheels.is_empty():
+		var lo := Vector3(INF, INF, INF); var hi := -lo
+		for k in wheels:
+			var c: Vector3 = wheels[k].centre
+			lo = lo.min(c); hi = hi.max(c)
+		sprung_pivot = Vector3(0, (lo.y + hi.y) * 0.5, (lo.z + hi.z) * 0.5)
+		sprung = Node3D.new(); sprung.name = "sprung"; root.add_child(sprung)
+		sprung.position.y = RIDE_LIFT
+		body_root = sprung
 	while well_a.size() < 4: well_a.append(Vector4(1, 1e6, 0, 0))
 	well_top.resize(ARCH_SAMPLES * 4)
 	if liner.size() > 0:
@@ -274,7 +325,7 @@ func _build_model(mdl: Dictionary, dir: String, off: Color, on: Color, root: Nod
 		var arr := []; arr.resize(Mesh.ARRAY_MAX); arr[Mesh.ARRAY_VERTEX] = liner
 		var lam := ArrayMesh.new(); lam.add_surface_from_arrays(Mesh.PRIMITIVE_TRIANGLES, arr)
 		lam.surface_set_material(0, lm)
-		var li := MeshInstance3D.new(); li.mesh = lam; li.name = "wells_mesh"; root.add_child(li)
+		var li := MeshInstance3D.new(); li.mesh = lam; li.name = "wells_mesh"; body_root.add_child(li)
 	# body: one ArrayMesh, a surface per texture; the tyre quads and the inner discs 'circ' are replaced by the
 	# 3D tyres (only where the wheel was built)
 	var body := ArrayMesh.new()
@@ -312,7 +363,7 @@ func _build_model(mdl: Dictionary, dir: String, off: Color, on: Color, root: Nod
 		arr[Mesh.ARRAY_VERTEX] = verts; arr[Mesh.ARRAY_TEX_UV] = uvs; arr[Mesh.ARRAY_INDEX] = idx
 		body.add_surface_from_arrays(Mesh.PRIMITIVE_TRIANGLES, arr)
 		body.surface_set_material(body.get_surface_count() - 1, mats[t])
-	var bi := MeshInstance3D.new(); bi.mesh = body; bi.name = "body_mesh"; root.add_child(bi)
+	var bi := MeshInstance3D.new(); bi.mesh = body; bi.name = "body_mesh"; body_root.add_child(bi)
 
 ## A model vertex (units, game axes) in metres in the sandbox frame (x negated).
 func _mv(p: Array) -> Vector3:
@@ -320,12 +371,12 @@ func _mv(p: Array) -> Vector3:
 
 ## Vertical ray from (x, y0, z) through the body triangles that are not steep (|n.y| > 0.25 of |n|, either
 ## vertex order): `up` the lowest hit above y0 (INF if none), else the highest hit below y0 (-INF if none).
-static func _ray(tris: PackedVector3Array, x: float, z: float, y0: float, up: bool) -> float:
+static func _ray(tris: PackedVector3Array, x: float, z: float, y0: float, up: bool, steep := 0.25) -> float:
 	var best := INF if up else -INF
 	for i in range(0, tris.size(), 3):
 		var a := tris[i]; var b := tris[i + 1]; var c := tris[i + 2]
 		var n := (b - a).cross(c - a)
-		if absf(n.y) < 0.25 * n.length() or n.y == 0.0: continue
+		if absf(n.y) < steep * n.length() or n.y == 0.0: continue
 		# barycentric in the x-z plane
 		var d := (b.x - a.x) * (c.z - a.z) - (c.x - a.x) * (b.z - a.z)
 		var u := ((x - a.x) * (c.z - a.z) - (c.x - a.x) * (z - a.z)) / d
@@ -466,12 +517,13 @@ static func _rgb(a: Array) -> Color:
 ## car's state. Wheel speed: the road speed (+0x68) for free wheels, the engine's road speed (+0x6c, above it while
 ## the wheels spin) for the driven axle, 0 while the axle is locked (0x3f56c). In the air the wheels keep that speed.
 func update(car: CarModel, dt: float, cam: Camera3D) -> void:
-	# body lean (0x66dd9): the whole model, wheels included, is drawn with pitch + lean +0x369 and roll + 3/4 of
-	# lean +0x365 (and the body shake, already in the parent's basis). Game angles are the negated sandbox ones.
+	# body lean (0x66dd9): the game draws the whole model, wheels included, with pitch + lean +0x369 and roll + 3/4
+	# of lean +0x365 (the body shake is already in the parent's basis). Here that pose is the target of the
+	# suspension spring, which tilts only the sprung part (SPRING_HZ). Game angles are the negated sandbox ones.
 	var u := CarModel.ANGLE_UNIT
 	@warning_ignore("integer_division")
 	var roll_lean := car.lean_roll - car.lean_roll / 4
-	basis = Basis(Vector3.RIGHT, car.lean_pitch / 65536.0 * u) * Basis(Vector3.BACK, -roll_lean / 65536.0 * u)
+	_suspension(Vector2(car.lean_pitch / 65536.0 * u, -roll_lean / 65536.0 * u), dt)
 	var lp := (cam.global_transform.affine_inverse() * global_position) if cam else Vector3.ZERO
 	low_poly = low != null and not police and -lp.z > LOD_DEPTH
 	high.visible = not low_poly
@@ -496,3 +548,36 @@ func update(car: CarModel, dt: float, cam: Camera3D) -> void:
 		var mat := w.mat as ShaderMaterial
 		mat.set_shader_parameter("blur", smoothstep(WHEEL_BLUR_FROM_DEG, WHEEL_BLUR_FULL_DEG, deg))
 		(w.pivot as Node3D).rotation.y = turn_f if front else 0.0
+
+## The sprung part's rotation for the spring angles `a` (x pitch about +x, y roll about +z, as drawn).
+static func _lean_basis(a: Vector2) -> Basis:
+	return Basis(Vector3.RIGHT, a.x) * Basis(Vector3.BACK, a.y)
+
+## One drawn frame of the suspension: per axis the exact step of x'' = w² (target - x) - 2 zeta w x' over `dt`
+## (target held), then the travel limit (see SPRING_HZ), then the pose of the sprung part (and the low-poly model).
+func _suspension(target: Vector2, dt: float) -> void:
+	var w := TAU * SPRING_HZ; var a := SPRING_ZETA * w; var wd := w * sqrt(1.0 - SPRING_ZETA * SPRING_ZETA)
+	var e := exp(-a * dt); var c := cos(wd * dt); var s := sin(wd * dt)
+	var x: Vector2 = spring[0] - target; var v: Vector2 = spring[1]
+	var b := (v + x * a) / wd                       # x(t) = e^-at (x0 cos wd t + b sin wd t)
+	spring[0] = target + (x * c + b * s) * e
+	spring[1] = ((b * wd - x * a) * c - (x * wd + b * a) * s) * e
+	# travel limit: scale the pose back until no wheel's body point leaves its travel
+	var ang: Vector2 = spring[0]
+	var bs := _lean_basis(ang)
+	var k := 1.0
+	for t: Array in travel:
+		var q: Vector3 = t[0]
+		var dy := (sprung_pivot + bs * (q - sprung_pivot)).y - q.y
+		if dy < -float(t[1]): k = minf(k, float(t[1]) / -dy)
+		elif dy > float(t[2]): k = minf(k, float(t[2]) / dy)
+	if k < 1.0:
+		ang *= k; spring[0] = ang; spring[1] = Vector2.ZERO
+		bs = _lean_basis(ang)
+	var tf := Transform3D(bs, sprung_pivot - bs * sprung_pivot)
+	if sprung != null: sprung.transform = tf.translated(Vector3(0, RIDE_LIFT, 0))
+	if low != null: low.transform = tf
+
+## Puts the suspension at rest (after a reset of the car).
+func reset_suspension() -> void:
+	spring = [Vector2.ZERO, Vector2.ZERO]

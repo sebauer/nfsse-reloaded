@@ -59,7 +59,9 @@ Controls: arrows or WASD, `R` = reset, `H` = horn, `C` = next view (cockpit, in-
 
 Command line (after `--`): `--track=AL1`, `--seg=300`, `--car=CZR1`, `--cam=0..3` (game view, 4 = the old
 sandbox camera), `--pan=<deg>` (camera pan), `--nopanel`, `--shot=<png>`, `--stand`, `--speed=<km/h>`,
-`--steer=<-1..1>` (with `--seg` and `--shot`: steering held, 1 = left key), `--brake`, `--shotair=<n>`.
+`--steer=<-1..1>` (with `--seg` and `--shot`: steering held, 1 = left key), `--brake`, `--shotair=<n>`,
+`--shotframe=<n>` (with `--seg`: shoot at drawn frame n instead of 120), `--release=<n>` (with `--brake`: release
+the brake below 50 km/h and shoot n frames later).
 
 ## Sound
 
@@ -273,9 +275,10 @@ a car change loads its model. From the data and the EXE:
   the brake pedal is above 10 (`0x66921`), as in the game.
 - Wheels: four nodes on the tyre quads' axles (labels `lt_frnt` ...); all of them roll, the front ones steer (see
   below). What is drawn there is modernised (below); the game draws two flat discs per wheel over the body.
-- Body lean (`0x66dd9`): the whole model, wheels included, is drawn with pitch + lean `+0x369` and roll + ¾ of lean
-  `+0x365` (`car.lean_*`, 30 Hz steps, not interpolated); braking dips the nose, a left turn rolls it to the right.
-  Read from the code, the signs follow the sandbox's convention (game angles negated); not compared with the game.
+- Body lean (`0x66dd9`): the game draws the whole model, wheels included, with pitch + lean `+0x369` and roll + ¾ of
+  lean `+0x365` (`car.lean_*`, 30 Hz steps, not interpolated); braking dips the nose, a left turn rolls it to the
+  right. Read from the code, the signs follow the sandbox's convention (game angles negated); not compared with the
+  game. Here that pose drives the suspension below (modernisation).
 - Low-poly model: drawn when the car origin is more than 50 m in front of the camera (camera-space depth, `0x66d08`;
   never for car slot 2, the police). The chase views are nearer, so the player's car shows it only from far away.
 
@@ -318,6 +321,16 @@ Not as in the game (modernisation, see docs/EXE.md "Car model" for what the game
   outer edge follows the body side (horizontal rays). Derived from the geometry, not from the painted arch
   (black cars, dark windows). The tyre quads reach the fender top (Viper: tyre top 87 units, fender edge 85 ...
   90), so a sliver of tyre shows above the fender line at some angles, as in the game.
+- Suspension (visual pseudo-sim): the wheels stay on the road; only the sprung part (body and well liners, so the
+  arch cut-out moves with the body) pitches and rolls, about the wheel centres' mean height halfway between the
+  axles. The game's lean (above) is the target of a damped spring per axis (pitch, roll), stepped exactly per
+  drawn frame: 1.7 Hz, damping ratio 0.55 (about 13 % overshoot, a small rebound after braking). The body is
+  raised 2.5 cm (the game's tyres touch the fenders: no room to compress otherwise). Per wheel the body above the
+  tyre top may come down by 2.5 cm + the measured gap between tyre and body (vertical rays; the smaller side of
+  the axle; Viper front 3.2 cm, MRX7 7 ... 8 cm, most others 0) and rise by 5 cm; beyond that the pose is scaled
+  back (bump stop). In practice about 1.1° pitch and 1.5° roll; the game's targets reach 1.6 ... 2.3° braking,
+  1.5° accelerating, 3.5° roll. The low-poly model turns as a whole about the same pivot. Trace:
+  `verify/suspension.gd` (prints, no check).
 
 ## Cockpit view
 

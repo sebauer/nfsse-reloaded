@@ -74,7 +74,8 @@ static reading, not checked by emulation or in the game.
   per drawn frame, i.e. at its frame rate) and moves the mirror too (game mirror matrix not traced); camera
   angles are not quantised to 1/16384 circle (`0x140fb`). Not compared with the game.
 - [x] Car body: the lean `+0x369` / ¾ `+0x365` of the car drawing (`0x66dd9`) is applied to the whole model.
-  **Unconfirmed** against the game (signs by the sandbox convention); per tick, not interpolated.
+  **Unconfirmed** against the game (signs by the sandbox convention); per tick, not interpolated. Now only the
+  target of the visual suspension (Modernisation), which tilts the body without the wheels.
 - [ ] Rear-view mirror: own view record (view object `0xe8e28`), camera position and left-right flip **approx**;
   shares the horizon scale with the main view.
 - [ ] Chase views: horizon at about 48 % of the 4:3 frame vs about 44 % in the game (the game draws a
@@ -151,13 +152,13 @@ static reading, not checked by emulation or in the game.
   variants suggest time of day per track: check what the game uses), brake lights on braking. Needs the 3D car
   models.
 
-- [ ] Suspension travel (visual pseudo-sim): today body and wheels are one unit, the lean `+0x369/+0x365`
-  (`0x66d08`) tilts the whole model, so under acceleration the rear wheels sink into the road and under braking
-  the front ones (same for roll in corners). Instead the wheels stay on the road (contact on the road plane,
-  per wheel) and only the body pitches/rolls on springs: a damped spring per axle/corner driven by the
-  longitudinal/lateral acceleration (or the game's lean values as target), travel limited so the tyres stay in
-  the arches (arch cut-out and wells in car_mesh.gd must follow the body). Visual only, the physics stays
-  untouched.
+- [x] Suspension travel (visual pseudo-sim): the wheels stay on the road, only the body + well liners pitch/roll
+  about the wheel centres' height between the axles; the game's lean is the target of a damped spring per axis
+  (1.7 Hz, zeta 0.55), body raised 2.5 cm, travel limited per wheel from the geometry (car_mesh.gd SPRING_HZ,
+  README "Car model"). Left: no per-wheel road contact (the wheels follow the body's road plane as before, not
+  the road under each tyre); no heave (vertical bounce on landings / bumps, e.g. from the landing shake); the
+  travel limit cuts most of the game's lean (1.1° pitch / 1.5° roll of 1.6 ... 3.5°): a per-car lift or
+  scaled-down targets may look better; RIDE_LIFT, spring constants and limits not tuned by eye in motion.
 
 ## Verification debt
 

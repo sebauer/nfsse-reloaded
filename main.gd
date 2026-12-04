@@ -30,6 +30,9 @@ var shot_speed := 0.0        # --speed=<km/h>: with --seg, start at this speed (
 var shot_steer := 0.0       # --steer=<-1..1>: with --seg and --shot, hold the steering (1 = left key)
 var shot_brake := false      # --brake: with --seg and --shot, full brake from the start (no throttle), shot below 50 km/h
 var shot_air := 0            # --shotair=<n>: with --shot, shoot after n ticks in the air; -1 = right after a landing
+var shot_at := -1            # --shotframe=<n>: with --seg and --shot, shoot at drawn frame n (default 120)
+var shot_release := -1       # --release=<n>: with --brake, release the brake below 50 km/h and shoot n frames later
+var shot_released := -1      # the frame of that release
 var flat_root: Node3D        # the flat test ground and its layout
 var track_root: Node3D       # the loaded track: glb model and debug lines (null on the test ground)
 var road_lines: MeshInstance3D
@@ -231,6 +234,8 @@ func _ready() -> void:
 		if a.begins_with("--speed="): shot_speed = float(a.substr(8)) / 3.6
 		if a.begins_with("--shotair="): shot_air = int(a.substr(10))
 		if a.begins_with("--steer="): shot_steer = float(a.substr(8))
+		if a.begins_with("--shotframe="): shot_at = int(a.substr(12))
+		if a.begins_with("--release="): shot_release = int(a.substr(10))
 		if a.begins_with("--pan="): pan_slider.value = float(a.substr(6))   # camera pan in degrees
 		if a.begins_with("--car="):        # start with this car, e.g. -- --car=CZR1
 			var ci := car_files.find(a.substr(6).to_upper() + ".json")
@@ -779,7 +784,7 @@ func _input_axis() -> Array:
 		steer_pad = false
 	if shot_frames >= 0 and shot_seg >= 0:   # screenshot on a track segment: short run, straight on
 		thr = 1.0 if shot_frames < 60 and not shot_stand and not shot_brake else 0.0; st = shot_steer; steer_pad = false
-		if shot_brake: brk = 1.0
+		if shot_brake and shot_released < 0: brk = 1.0
 	elif shot_frames >= 0:   # scripted run for the screenshot: accelerate, then turn
 		thr = 1.0; st = 0.6 if shot_frames > 240 else 0.0; steer_pad = false
 	car.steer_analog = steer_pad
@@ -806,6 +811,7 @@ func _simulate(dt: float) -> void:
 ## Back to the start: the origin of the test ground or the start of the track.
 func _reset() -> void:
 	car.reset(); skid_live.clear(); cam_heading = car.heading; cam_seg = car.segment; cam_shake = 0.0   # 0x2f23e
+	if car_mesh != null: car_mesh.reset_suspension()
 
 ## Orientation of the car body: heading, tilted onto the road plane (`up`).
 func _body_basis(h: float, up: Vector3) -> Basis:
@@ -886,8 +892,11 @@ func _process(dt: float) -> void:
 		"   Squeal" if car.squeal else "", "   Skid marks" if car.skid_f or car.skid_r else "", _track_hud()]
 	if shot_frames >= 0:
 		shot_frames += 1
-		var due := shot_frames == (120 if shot_seg >= 0 else 330)
+		var due := shot_frames == ((shot_at if shot_at > 0 else 120) if shot_seg >= 0 else 330)
 		if shot_brake: due = car.v_long < 50.0 / 3.6 or shot_frames == 3000
+		if shot_brake and shot_release >= 0:
+			if due and shot_released < 0: shot_released = shot_frames
+			due = shot_released >= 0 and shot_frames == shot_released + shot_release
 		if shot_air > 0: due = car.air_ticks >= shot_air or shot_frames == 600
 		elif shot_air < 0: due = car.air_ticks < 0 or shot_frames == 600
 		if due:
