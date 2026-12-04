@@ -237,8 +237,8 @@ const OLD_CAM_FOV := 65.0
 ## (half the model box length, else half the PBS length), looking backwards with the chase views' projection
 ## (fov 96, centre row 224); no dashboard and no mirror while it is on. Camera only: car, physics and the sound
 ## view are untouched.
-const LOOK_BACK_TIME := 0.18
-const BUMPER_CAM_HEIGHT := 0.6
+const LOOK_BACK_TIME := 0.10
+const BUMPER_CAM_HEIGHT := 0.8
 const BUMPER_CAM_GAP := 0.1
 
 ## Sky shader: heading -> u (repeating, optionally every second width mirrored), tan(elevation) -> row.
