@@ -49,6 +49,7 @@ var sky_flat: Sky            # procedural sky of the test ground
 var sky_horizon: Sky         # the game's horizon as a panorama (HORIZON_SHADER), built on first use
 var snd: CarSound            # the car's sounds from the game's sound banks (silent without the export)
 var cockpit: Cockpit         # the dashboard overlay of the cockpit view (camera mode 0)
+var game_hud: GameHud        # the game's race HUD (bar, tachometer, map) over the 3D view and the dashboard
 var mirror_vp: SubViewport   # rear-view mirror of the cockpit view
 var mirror_cam: Camera3D
 var ui_panel: PanelContainer # the settings panel on the right (F1 hides it, e.g. to see the cockpit's mirror)
@@ -264,6 +265,7 @@ func _start_at(seg: int) -> void:
 	car.prev_pos = car.pos; car.prev_heading = car.heading; car.prev_height = car.height
 	car.prev_pitch = car.pitch; car.prev_roll = car.roll
 	cam_heading = car.heading; cam_seg = car.segment
+	game_hud.reset()
 
 func _setup_input() -> void:
 	var map := {
@@ -448,6 +450,7 @@ func _on_track_selected(i: int) -> void:
 		env.sky = sky_flat
 	car.set_track(road)
 	cam_heading = car.heading; cam_seg = car.segment; body_up = Vector3.UP
+	game_hud.reset()
 
 ## Finds the converter's prop meshes (prop_<i>, prop_<i>_2 of two-sided bitmaps) for the knocked-over
 ## drawing. 3D-model props are hit as well, but the game draws them unchanged.
@@ -617,6 +620,7 @@ func _road_lines(r: TrackRoad) -> MeshInstance3D:
 func _build_cockpit() -> void:
 	var cl := CanvasLayer.new(); cl.layer = 0; add_child(cl)
 	cockpit = Cockpit.new(); cockpit.visible = false; cl.add_child(cockpit)
+	game_hud = GameHud.new(); cl.add_child(game_hud)     # over the dashboard
 	mirror_vp = SubViewport.new(); mirror_vp.size = Vector2i(8, 8)
 	mirror_vp.render_target_update_mode = SubViewport.UPDATE_DISABLED
 	add_child(mirror_vp)
@@ -631,6 +635,7 @@ func _build_ui() -> void:
 	hud.add_theme_font_size_override("font_size", 18)
 	hud.add_theme_color_override("font_shadow_color", Color.BLACK)
 	layer.add_child(hud)
+	game_hud.debug_label = hud; hud.visible = not game_hud.loaded()   # F2 shows the debug text again
 
 	var panel := PanelContainer.new(); ui_panel = panel
 	panel.anchor_left = 1.0; panel.anchor_right = 1.0; panel.anchor_bottom = 1.0
@@ -752,6 +757,7 @@ func _on_car_selected(i: int) -> void:
 	if no_dash != "": status.text += "\n" + no_dash
 	var no_model := _load_body(car.car_name)             # and its 3D model
 	if no_model != "": status.text += "\n" + no_model
+	if game_hud.hint != "": status.text += "\n" + game_hud.hint
 
 func _reload_car() -> void:
 	if car_select.selected >= 0: _on_car_selected(car_select.selected)
@@ -827,6 +833,7 @@ func _simulate(dt: float) -> void:
 func _reset() -> void:
 	car.reset(); skid_live.clear(); cam_heading = car.heading; cam_seg = car.segment; cam_shake = 0.0   # 0x2f23e
 	if car_mesh != null: car_mesh.reset_suspension()
+	game_hud.reset()
 
 ## Orientation of the car body: heading, tilted onto the road plane (`up`).
 func _body_basis(h: float, up: Vector3) -> Basis:
@@ -893,6 +900,7 @@ func _process(dt: float) -> void:
 	_skid_marks()
 	if road != null and road.knocked != prop_drawn: _draw_props()
 	_update_camera(dt, rh)
+	game_hud.step(dt, car, road, not cockpit.visible)       # tachometer and map outside the cockpit view
 	if car_mesh != null: car_mesh.update(car, dt, cam)      # after the camera: lean, low-poly, wheel side
 	else:
 		for w in body.get_children():

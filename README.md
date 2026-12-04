@@ -71,10 +71,19 @@ Without them the car is drawn as a box and the status line says so.
 python3 toolkit/nfsse/cfm.py export <game>/SIMDATA/CARFAMS cars/model
 ```
 
+For the game's race HUD (bar at the top, tachometer, map), export the HUD archive (installed with the game; EA
+data, same ignored folder; German install: `MASKHIG.FSH`). Without it the HUD is left out and Reloaded's debug
+text shows instead.
+
+```
+python3 tools/hud_export.py <game>/SIMDATA/MISC/MASKHI.FSH cars/hud
+```
+
 Then open this folder (the repository root) in Godot 4.5 and run it (F5).
 
 Controls: arrows (or W / S / D), `A` / `Z` = shift up / down, `T` = automatic / manual gearbox, `R` = reset, `H` = horn, `C` = next view (cockpit, in-car, chase near, chase far),
-`F1` = hide the settings panel, gamepad (left stick, triggers).
+`F1` = hide the settings panel, `F2` = Reloaded's debug text, `F3` = the game's HUD, gamepad (left stick,
+triggers).
 
 Command line (after `--`): `--track=AL1`, `--seg=300`, `--car=CZR1`, `--cam=0..3` (game view, 4 = the old
 NFSSE Reloaded camera), `--pan=<deg>` (camera pan), `--nopanel`, `--shot=<png>`, `--stand`, `--speed=<km/h>`,
@@ -392,8 +401,8 @@ Approximated or missing:
 - The needles move in fractions of a pixel (the game snaps to whole pixels; the art is drawn larger here).
 - The game's small head movements (pitch/roll offsets from the car and the shake on rough ground) are left
   out, and so is the transition mode 10 after the chase views.
-- The top 32 rows of the art are transparent in the game too (they hold the game's text HUD there); the
-  game's key toggles and texts drawn into the cockpit are not ported.
+- The top 32 rows of the art are transparent in the game too: the game's HUD bar goes there (`hud.gd`, see "Game
+  HUD"). The game's key toggles and texts drawn into the cockpit are not ported.
 
 `-- --seg=300` starts on segment 300 of the track; with `--shot=<png>` it drives straight for two seconds
 and saves a screenshot after four. The car starts on the road plane (height, pitch and roll as at the race
@@ -401,6 +410,40 @@ start). `--stand` keeps it standing, `--speed=<km/h>` starts it at that speed, `
 ticks in the air instead (`-1` = right after a landing; gives up after 600 frames). `--brake` brakes fully
 from the start (no throttle) and shoots once the car is below 50 km/h, e.g. `--speed=150 --brake` for
 locked-wheel skid marks.
+
+## Game HUD
+
+`hud.gd` draws the game's race HUD from the HUD archive (`MASKHI.FSH`, see "Setup") over the 3D view, fed from
+the ported state. Read from the EXE (640×480 code path; addresses in the comments of `hud.gd`), not compared in
+the game:
+
+- The bar `stat` (32 rows) at the top in every view, with the label `segt` over its left half and `mile`
+  (open roads) or `lap#` (circuits) and `head` ("/2") on the right. Values with the game's digit shapes at the
+  game's positions: grey reference time, yellow race time mm:ss.t (circuits: the current lap), speed in mph
+  (three red digits, leading zeros blank), gear (R, N, 1 ...), remaining distance in tenths of a mile (open
+  roads: segments × 48 / 1600, rounded up) or lap / total laps, race position.
+- Outside the cockpit view (modes 1 ... 3 and the old camera): the R&T tachometer bottom left, its red needle at
+  425 + 600 × rpm / redline (1/1024 circle) from the tip to a quarter of the way to the centre; the map bottom
+  right, heading-up around the node of the car's segment, 8 track units per pixel, every 16th node joined by
+  white lines, the car as the ring `pos1`.
+- Laid out like the cockpit art (640×480 scaled to the window height); on a window wider than 4:3 the bar's
+  groups, the tachometer and the map are spread over the width as the Enhanced patch does it at 1024×768.
+- Reloaded's debug text is hidden while the HUD is shown (`F2` brings it back).
+
+Approximated or missing:
+
+- The race clock starts at the reset and runs with the simulated time (the game: a 60 Hz clock with a 5 s
+  countdown and the start lights, not ported). The bar is drawn from the start (the game: from tick 360).
+- Grey reference time: open roads show none (the game: the record of the track section from its records
+  table); circuits show the best lap of this run (assumed meaning of `[0x5c20c]`), not after a `--seg` start.
+- Laps are counted here when the segment wraps; total laps fixed at 2 (the race setup is not ported); the game's
+  four-second hold of the last lap time is left out.
+- Distance: the finish segment (`[0x5c164]`) is taken as the last node of the road.
+- Race position always 1 of 2 (`head`): no opponents. No split time (`splt`), no police, opponent dots or
+  off-map arrows on the map, no time trial / other race modes (`[0x4b8cc]`, `[0x4da20]`), mph only.
+- Where the map buffer lands on the screen is not traced: the board is drawn at its own position.
+- What the game draws below its 640×384 window in the chase views (rows 416 ... 479) is not known; the
+  tachometer and the map are drawn over the 3D view.
 
 ## Back to a PBS file
 
