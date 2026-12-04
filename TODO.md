@@ -66,6 +66,12 @@ static reading, not checked by emulation or in the game.
   range spreads the same shadow-map texels further, so check sharpness near the car (splits, `SUN_SHADOW_BLUR`,
   shadow atlas size in project.godot) and the frame rate.
 
+- [ ] Rendering glitch on the bridge of AL2 / AL22 (Sebastian, 2026-12-03): visible while driving over it; the exact
+  look and segment are not noted yet. Find the segment (the HUD shows it) and take screenshots (`--track=AL2
+  --seg=<n> --shot=...`), then check whether it is in the converter's glb (bridge geometry/textures, z-fighting,
+  missing faces, alpha handling of the materials in main.gd) or in our code (camera near plane, road overlay).
+  Compare with the game.
+
 - [ ] Cockpit: transition mode 10 (back into the seat) **missing**. The view offsets of modes 0/1 (lean, body
   shake, gravel/landing shake `0x316af`) are ported; the gravel shake is rolled per rendered frame (the game:
   per drawn frame, i.e. at its frame rate) and moves the mirror too (game mirror matrix not traced); camera
