@@ -23,6 +23,7 @@ data; everything reads the local exports (`cars`, `tracks`) and the game folder.
 ## Standard regression
 
     NFSSE_GAME=<game folder> sh verify/run_all.sh   # Godot checks; plus EXE comparisons if the venv and NFS.EXE exist
+                                                    # (start_lights.py of them prints PASS / FAIL too)
 
 Exits 1 on a FAIL. Reference values (2026-12-03, a66db7a):
 
@@ -32,6 +33,7 @@ Exits 1 on a FAIL. Reference values (2026-12-03, a66db7a):
 | `full_drive.gd --check` | AL1: segment 2077/2079, 9 jumps, max air 42 ticks, no NaN, never below the road (also printed: 227.9 s, wall ticks 63) |
 | `pose.gd --check` | wheel contact vs road: rms <= 0.03 m, deepest >= -0.40 m, highest <= 0.40 m (now 0.024 / -0.300 / 0.359) |
 | `race_end.gd --check` | every exported open road: past the finish line (nodes − 181) the game's take-over stops the car before the last node; rolling back below segment 12 it is taken over and held at z >= 18 m (both with the race simulation on); with it off (the default) full throttle past the last node and rolling back past node 0 put the car back at the start (at most 2 m past the end before), no take-over (AL1 now: taken over at 1900, stopped on 1917 after 8.0 s; resets after 10.5 s / 3.4 s) |
+| `race_start.gd --check` | Viper on AL1, race simulation on: shift up held from tick 0 never selects D (car does not move, N); up on tick 149 ignored, a fresh press on tick 150 (clock 300) selects D, none held over; lamps by clock (lamp i from 60 i, green from 300), bar from tick 180, race time = (clock − 300) / 60, start camera ends (tick 75); off: D on tick 0, moving at once |
 
 When a physics change moves these on purpose, update the values in the scripts and here.
 
@@ -44,6 +46,8 @@ Run as `Godot --headless --path . -s res://verify/<script> [-- args]`. Most of t
 |---|---|
 | `accel.gd` | standing start on flat ground: 0-60 / 0-100 (clock from 0.2 m/s), quarter mile, vmax. Automatic: N, D on the first tick (`--ingear`: start in D). `--car= --manual --rally --raw --ingear --trace=FILE --check` |
 | `full_drive.gd` | whole AL1 with a simple driver: progress, jumps, air time, height above road, walls, NaN. `--track= --throttle= --lat= --check` |
+| `race_start.gd` | race start (race_start.gd) through RaceEnd.step: countdown, shift keys, lights, race time, start camera; off = drives at once. `--track=` (empty: flat ground) `--check` |
+| `main_race.gd` | main.gd: switching the race simulation on starts the countdown (lights, start camera, car held, HUD clock = race clock), off ends it. Run with `--fixed-fps 60`, with and without `-- --track=AL1` |
 | `race_end.gd` | ends of the open roads (race_end.gd): finish take-over (0x10180), start area (race simulation on); reset to the start past the last node / node 0 (off). `--track= --from= --back= --check` |
 | `pose.gd` | body pitch / roll against the road under the four wheels over the AL1 drive. `--fp` / `--fr` flip a sign (error must grow) |
 | `slope.gd` | steepest down / uphill pitch on AL1 (pitch sign) |
@@ -82,6 +86,7 @@ speed is positive = left like NFSSE Reloaded's `v_lat`.
 | `lean.py` | body lean +0x365 / +0x369 (cockpit camera input) |
 | `sound.py [name] [-vA:B]` | sound pass 0x53338 + 0x7fcbc with a mixer-channel model vs CarSound: one-shots, channels, vol / pitch / pan |
 | `shoulder.py [--drive / --free]` | shoulder / gravel on AL1 (pair of `shoulder.gd` / `shoulder_drive.gd`) |
+| `start_lights.py` | race start: start lights 0x2dbbc by clock (shapes, positions, cue calls; the cue 0x5257c is an empty `ret`), shift keys 0x48714 around clock 300, clock format 0x2d3ac; PASS / FAIL against race_start.gd's values (no Godot) |
 | `start.py`, `start_manual.py` | game-like standing starts in the EXE (N -> D at full revs; manual shift points) |
 | `cmp_accel.py FILE` | EXE full-throttle run vs `accel.gd --raw --trace=FILE` |
 | `heading_pull.py` | heading pull of a rolled car 0x41565 against its formula (no Godot) |

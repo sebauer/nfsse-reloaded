@@ -30,8 +30,8 @@ the car starts in N. Automatic (default): `A` moves the selector up R → N → 
 gives N at any speed; R only by selecting it, and in R the throttle drives backwards). In D the gears change by
 the PBS shift points. Manual: `A` / `Z` one gear up / down, from 1st down to N and R. `T` (or the panel's
 checkbox, or `--manual`) switches between automatic and manual while driving; the game takes it once per race
-from the player option (the manual has no 248/256 efficiency loss). Left out: the game ignores the shift keys
-during the start countdown.
+from the player option (the manual has no 248/256 efficiency loss). With the race simulation on, the shift keys
+are ignored during the start countdown as in the game (see "Race start" below).
 
 ## Setup
 
@@ -99,11 +99,31 @@ NFSSE Reloaded camera), `--pan=<deg>` (camera pan), `--nopanel`, `--shot=<png>`,
 the brake below 50 km/h and shoot n frames later), `--manual` (manual gearbox), `--race` (race simulation on).
 Screenshot runs (`--shot`) start in D, every other start in N.
 
-Race simulation (panel checkbox "Race simulation", or `--race`; default off): switches on the game's race logic.
-Today that is the end of the open roads (finish take-over and start-area hold, see "Ends of the open roads"
-below); the start countdown will follow on the same switch (TODO.md). Off, the car just drives, and the HUD shows
-no "FINISHED" / "NOT RACING". Independent of it, a car that leaves an open road at either end (more than 2 m past
+Race simulation (panel checkbox "Race simulation", or `--race`; default off): switches on the game's race logic:
+the race start (countdown, start lights, start camera, see "Race start" below) and the end of the open roads
+(finish take-over and start-area hold, see "Ends of the open roads" below). Switching it on puts the car back at
+the start and starts the countdown; so does every reset (`R`) and track change while it is on. Off, the car
+drives at once, the HUD clock counts from the reset, and the HUD shows no "FINISHED" / "NOT RACING". Independent
+of it, a car that leaves an open road at either end (more than 2 m past
 the last node or behind node 0, or 10 m below the road) is put back at the start as with `R`.
+
+Race start (`race_start.gd`, race simulation only; read from the EXE, lights, shift keys and clock format checked
+by emulation in `verify/emu/start_lights.py`):
+
+- The race clock (`[0x65c94]`) starts at 0 and counts 2 per physics tick (60 per second). The bar's time is the
+  clock − 300: the race starts at 5 s.
+- Start lights instead of the HUD bar while the clock is under 360: five lamps over the top 32 rows, three red and
+  two yellow, one lit per second from the start (the first at once), all five green at 5 s, the bar back at 6 s;
+  the yellow race time appears at 0:01.5 (clock 390). On a wide window the lamps are stretched over the width like
+  the Enhanced patch does it.
+- The car is not held by any brake: it starts in N and the shift keys do nothing until the green light (the key
+  state is still tracked, so a key held through the countdown counts only when pressed again). Throttle revs the
+  engine in N; at green, `A` engages D (manual: 1st) and the car launches with the revs it has. There is no false
+  start in the game.
+- No countdown sound: the game's cue routine (`0x5257c`, called once per lamp) is empty.
+- Start camera (the game's camera mode 8): from 38 m behind and 9 m above the car it glides towards the driver's
+  eye, looking 20 m ahead along the road, and hands over to the selected view after about 2.5 s (`C` ends it at
+  once). The game ends it in the cockpit view and its update rate is not traced: approximated.
 
 ## Sound
 
@@ -465,8 +485,8 @@ the game:
 
 Approximated or missing:
 
-- The race clock starts at the reset and runs with the simulated time (the game: a 60 Hz clock with a 5 s
-  countdown and the start lights, not ported). The bar is drawn from the start (the game: from tick 360).
+- Without the race simulation the race clock starts at the reset and runs with the simulated time, and the bar
+  is drawn from the start. With it, the game's race clock, start lights and bar timing (see "Race start").
 - Grey reference time: open roads show none (the game: the record of the track section from its records
   table); circuits show the best lap of this run (assumed meaning of `[0x5c20c]`), not after a `--seg` start.
 - Laps are counted here when the segment wraps; total laps fixed at 2 (the race setup is not ported); the game's

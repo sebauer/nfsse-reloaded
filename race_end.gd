@@ -24,7 +24,8 @@
 ##
 ## Race simulation (Reloaded option, main.gd checkbox "Race simulation" / `--race`, default off): `enabled`
 ## switches the race logic above on. Off, nothing of it runs: no race status, no start-area hold, no take-over.
-## (The start countdown, TODO.md "Start countdown", is meant to hang on the same switch.)
+## The start countdown (race_start.gd, `start`) hangs on the same switch: step() gates the shift keys and
+## advances its race clock once per tick.
 ##
 ## Leaving the road (Reloaded, always on, also with the race simulation off): the game itself has no road beyond
 ## the data (its block loader waits for a key past the end of the data, EXE.md "Draw distance above 28"), and
@@ -60,6 +61,7 @@ var offset := 0.0                   # car +0x4f6: offset across the road (m, pos
 var steer_g := 0.0                  # car +0x502 in the game's sense (positive = right)
 var _saved := {}                    # the car's input settings while the autopilot drives
 var void_resets := 0                # Reloaded: resets to the start after leaving the road (never cleared)
+var start: RaceStart = null         # the race clock and the start countdown (race_start.gd), null = none
 
 ## Race status of an open road for a car on segment `seg` (0x5162c): 0 racing, 1 before the start area,
 ## 2 finished. Circuits: always 0.
@@ -83,7 +85,8 @@ func step(car: CarModel, dt: float, throttle: float, brake: float, steer_in: flo
 	car._acc += dt
 	while car._acc >= 1.0 / CarModel.TICK:
 		car._acc -= 1.0 / CarModel.TICK
-		tick(car, throttle, brake, steer_in, shift)
+		tick(car, throttle, brake, steer_in, start.gate_shift(car, shift) if start != null else shift)
+		if start != null: start.advance(car)
 
 func tick(car: CarModel, throttle: float, brake: float, steer_in: float, shift := 0) -> void:
 	var road := car.track

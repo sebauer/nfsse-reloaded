@@ -21,8 +21,9 @@ static reading, not checked by emulation or in the game.
   R, the manual's clutch countdown in the input code), the selector forcing the gear in R / N (`0x40a56`), the
   saved pedal `+0x3b5`; the old automatic reverse on the brake is gone. Emulated (`verify/emu/gearbox.py`, real
   input `0x48990`): gears, clutch and pedal on the same tick in every case, speed within 0.02 m/s (a launch from
-  revs shifts to 2nd one tick early). Left out: the keys are ignored while the race clock `[0x65c94]` < 300
-  (start countdown); Reloaded can switch automatic / manual while driving (the game: once per race).
+  revs shifts to 2nd one tick early). The keys are ignored while the race clock `[0x65c94]` < 300: done in
+  race_start.gd (race simulation only; car_model.gd still documents it as left out). Reloaded can switch
+  automatic / manual while driving (the game: once per race).
 - [x] Sign hit box: the model's box as in the game (`+0x64e` width x, `+0x64a` length z, full extents, compared
   with their halves in `0x1ee80`), from the `cfm.py` export (Viper 4.52 × 1.92 m); PBS length/width without one.
   AL1 drive unchanged (props hit 3, prop_hit.gd 57 of 60 either way).
@@ -36,8 +37,8 @@ static reading, not checked by emulation or in the game.
 - [x] Race simulation option (panel checkbox / `--race`, default off): the race-end logic of `race_end.gd` (finish
   take-over, start-area hold, HUD FINISHED / NOT RACING) runs only with it on (`RaceEnd.enabled`). Always on: a
   car that leaves an open road (2 m past the last node or behind node 0, or 10 m below the road) is reset to the
-  start as with R; this replaced the old hold at the last node. Open: the start countdown hangs on the same
-  switch (`main.gd` `_set_race_sim` / `_reset`, item below).
+  start as with R; this replaced the old hold at the last node. The start countdown (`race_start.gd`) hangs on
+  the same switch; switching it on resets the car and starts the countdown.
 - [ ] Handbrake **missing**: car `+0x3f5`, key bit 8 of the pedal input (`0x489e0`, `0x48ad2`): rear brake force
   40, front 0 (`0x40b2b`), lateral sum capped as with brake > 100 (`0x40ec7`), bypasses ABS and traction control
   (`0x3f70e`, `0x3f8df`, `0x409ee`), cleared in rally mode (`0x40944`); also set by the rpm clamp (`0x3ed41`) and on
@@ -54,14 +55,28 @@ static reading, not checked by emulation or in the game.
   direction instead of random clumps). Needs the traffic car slots/models (see Car to car collisions above and
   EXE.md "Car slots"); decide first what of the original (lane choice, speed table, overtake trigger) is kept as
   reference, then design the AI as its own script, with a headless check (no overlaps, no NaN, overtakes happen).
-- [ ] Start countdown (Sebastian, 2026-12-03): the game's race start sequence is missing. The race clock
-  `[0x65c94]` runs at 60 Hz from the start; the countdown (about 5 s) with the start lights, the car held until
-  go, the HUD bar appearing at tick 360, and the shift keys ignored while the clock is under 300 (`0x48714`, see
-  EXE.md "Gearbox"). Reloaded today starts driving at once and the HUD bar shows from the start. Also decide
-  what a false start / launch at the light does (as in the game: nothing special?), and the race clock source
-  for the HUD (simulated time today). Only with the race simulation on (`main.gd` `_set_race_sim`, `--race`).
+- [x] Start countdown (`race_start.gd`, race simulation only; README "Race start"): race clock `[0x65c94]` + 2 per
+  tick (`0x63551`), shift keys ignored below 300 with the key state tracked (`0x48714`), start lights `0x2dbbc`
+  (lamp i from clock 60 i, green from 300, bar from 360, yellow time from 390 = clock − 300), HUD clock = race
+  clock, start camera (mode 8). Emulated: lights, cue calls, shift keys, clock format (`verify/emu/start_lights.py`);
+  checks `verify/race_start.gd`, `verify/main_race.gd`. Findings: nothing holds the car but N and the ignored
+  shift keys (no brake, no false start); the countdown cue `0x5257c` is an empty `ret` (silent); opponents wait
+  until clock 310 (`0x7d0a7`). Left open:
+  - **unconfirmed**: nothing compared with the running game (lamp timing, look of the strip, camera move).
+  - **approx**: the bar art is redrawn at clock 370 in the game (`[0x4b944]` = last light clock + 10), the values
+    from 362; Reloaded shows the whole bar from 360. Lamps on a wide window stretched like the patcher.
+  - **approx** start camera: mode 8 is ported per physics tick (the game's camera update rate is not traced), no
+    roll, no slope term or wall clamp, the >> 5 truncation ignored, ends in the selected view instead of the
+    cockpit; the game skips it when `[0x63e14]` holds a mode 1 ... 13 (not traced: maybe the view kept from the
+    previous race). Look-at point and road direction as read from `0x13968 ... 0x13af4`, not emulated.
+  - Engine sound during the countdown: no reader of the clock in the sound code (static), so it runs as usual.
+  - Circuits: the game's lap times are clock − 300 (`0x505c4`); Reloaded's lap count is its own (see Game HUD).
 - [ ] Low-gravity bit (never set; maybe a removed cheat).
-- [ ] Unit of the statistics clock `[0x65c94]` unknown.
+- [x] Unit of the statistics clock `[0x65c94]`: 1/60 s, + 2 per 30 Hz race tick (`0x63551`, read only).
+- [ ] Tick flags `[0x4f1bc]` (set before every race tick, `0x634dc`): 1 every tick, 4 when the clock % 4 = 0 (every
+  other tick), 0x10 every fourth. Bit 4 gates the loop at `0x51b07` (over `[0x5c298]`) and the rpm update
+  `0x3ea98` in gear (`0x40a2a`, every tick in N); the emulation harness sets 4 permanently. Check whether the
+  player's input / rpm really run at 15 Hz in the game (found while porting the countdown, not followed).
 
 ## Sound
 
@@ -78,7 +93,8 @@ static reading, not checked by emulation or in the game.
 
 - [x] Game HUD (`hud.gd`, README "Game HUD"): the bar at the top in every view (race time, speed, gear, miles left
   or laps, position), the R&T tachometer and the map outside the cockpit view, from the game's `MASKHI.FSH`
-  (`toolkit/nfsse/maskhi.py`); debug text behind `F2`. Approximated: race clock without countdown, no record times
+  (`toolkit/nfsse/maskhi.py`); debug text behind `F2`. Approximated: race clock without countdown unless the race
+  simulation is on, no record times
   (grey clock blank on open roads, best lap of the run on circuits), total laps fixed at 2, finish = last node,
   position always 1/2, no split time, police or opponents on the map, mph only, map buffer position not traced.
   Not compared with the game (screenshots of the game's HUD in a chase and the cockpit view would confirm the
