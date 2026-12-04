@@ -151,6 +151,14 @@ static reading, not checked by emulation or in the game.
   variants suggest time of day per track: check what the game uses), brake lights on braking. Needs the 3D car
   models.
 
+- [ ] Suspension travel (visual pseudo-sim): today body and wheels are one unit, the lean `+0x369/+0x365`
+  (`0x66d08`) tilts the whole model, so under acceleration the rear wheels sink into the road and under braking
+  the front ones (same for roll in corners). Instead the wheels stay on the road (contact on the road plane,
+  per wheel) and only the body pitches/rolls on springs: a damped spring per axle/corner driven by the
+  longitudinal/lateral acceleration (or the game's lean values as target), travel limited so the tyres stay in
+  the arches (arch cut-out and wells in car_mesh.gd must follow the body). Visual only, the physics stays
+  untouched.
+
 ## Verification debt
 
 Ported from a static reading only, not compared by emulation: wall crash branch, signs, chase camera,
