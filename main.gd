@@ -756,6 +756,25 @@ func _build_ui() -> void:
 	hud_scale_slider.value_changed.connect(func(v: float):
 		game_hud.element_scale = v; hs_label.text = "HUD scale: %.2f (tachometer, map; 1 = game)" % v)
 	box.add_child(hud_scale_slider); hud_scale_slider.value = GameHud.ELEMENT_SCALE_DEFAULT
+
+	# Reloaded only: fade the tunnel-dependent sounds in and out (car_sound.gd smooth_tunnel; off = the game)
+	var tun := CheckBox.new(); tun.text = "Smooth tunnel sound"; tun.focus_mode = Control.FOCUS_NONE
+	tun.button_pressed = snd.smooth_tunnel; tun.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	tun.size_flags_stretch_ratio = 3.0
+	for k in ["font_color", "font_pressed_color", "font_hover_color", "font_hover_pressed_color"]:
+		tun.add_theme_color_override(k, Color(1, 0.85, 0.3))
+	tun.toggled.connect(func(on: bool) -> void: snd.smooth_tunnel = on)
+	var fade_label := Label.new(); fade_label.add_theme_font_size_override("font_size", 13)
+	fade_label.add_theme_color_override("font_color", Color(1, 0.85, 0.3))
+	var fade := HSlider.new(); fade.min_value = 0.05; fade.max_value = 1.0; fade.step = 0.05
+	fade.focus_mode = Control.FOCUS_NONE; fade.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	fade.size_flags_vertical = Control.SIZE_SHRINK_CENTER; fade.tooltip_text = "Tunnel sound fade time"
+	fade.value = snd.tunnel_fade; fade_label.text = "%.2f s" % fade.value
+	fade.value_changed.connect(func(v: float) -> void:
+		snd.tunnel_fade = v
+		fade_label.text = "%.2f s" % v)
+	var tun_row := HBoxContainer.new(); box.add_child(tun_row)
+	for w: Control in [tun, fade_label, fade]: tun_row.add_child(w)
 	var keys := Label.new(); keys.text = "F1 = this panel · F2 = physics panel · F3 = debug overlay · F8 = HUD"
 	keys.add_theme_font_size_override("font_size", 12); keys.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
 	box.add_child(keys)

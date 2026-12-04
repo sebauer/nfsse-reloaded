@@ -206,6 +206,16 @@ As in the EXE (compared tick by tick with the game's sound code in an emulator, 
   impacts take distance and direction from the camera in every view (as in the game; with the cockpit sound
   forced in a chase view that is the chase camera).
 
+Reloaded only (not in the game):
+
+- "Smooth tunnel sound" (game panel, default on) with its fade time (default 0.25 s): the game switches what
+  depends on the tunnel flag on and off from one tick to the next at a portal. Here the wind's volume and pitch
+  crossfade between the open-road and the tunnel values over the fade time, and TR6's tunnel one-shot (slot 80)
+  fades in with the same ramp and fades out after the exit instead of playing on (stopped when the fade is
+  over). Engine, tyres and everything else are unchanged, and so are the random values. Off = exactly the game's
+  values (`smooth_tunnel` in `car_sound.gd`; `verify/tunnel_fade.gd`; the emulator comparisons run with it off).
+  The police siren's tunnel variant is not ported, so it has no fade.
+
 Approximated or missing:
 
 - How the game's mixer turns the 0..127 volume into loudness is not confirmed; NFSSE Reloaded takes it as

@@ -326,6 +326,10 @@ static reading, not checked by emulation or in the game.
   the game's mixer), and a loudness balance between engine, tyres, wind and crash sounds. Needs the tunnel/bridge
   wind port first (see the wind sound item) and the node modes (`track_modes.gd`). Keep the game-faithful values
   available as a switch ("original sound") so verify/emu/sound.py stays meaningful.
+  - [x] Tunnel fades (2026-12-03): "Smooth tunnel sound" (game panel, default on, fade time slider, default
+    0.25 s): wind volume / pitch crossfade at the portals, TR6 slot 80 faded in / out; off = the game's values
+    (`car_sound.gd` `smooth_tunnel`, `verify/tunnel_fade.gd`). Not heard in the running sandbox yet. Police
+    siren tunnel variant: not ported, no fade.
 
 - [ ] Nicer cockpit needles: today flat tapered quads like the game (`0x2fc40`, colour/width table `0xea710`).
   Modern: small 3D needle meshes (or at least shaded 2D: gradient, soft drop shadow on the dial face, a centre
