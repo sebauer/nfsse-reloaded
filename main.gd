@@ -90,7 +90,8 @@ const AMBIENT_ENERGY := 0.4
 ## Tunnels (node modes 4, 7, 9, 12, 13, see track_modes.gd): the roof shadows the sun and leaves only the ambient,
 ## so a tunnel would be much darker than the game, which draws it unlit like everything else. While the camera is
 ## in a tunnel the sun fades out and the ambient up to TUNNEL_AMBIENT_ENERGY (1 = the texture's own colour, the
-## game's look), over two nodes at each portal (TrackModes.tunnel_amount). Reloaded only.
+## game's look), over two nodes at each portal (TrackModes.tunnel_amount). Short tunnels (arches) not at all, long
+## ones fully (TrackModes.TUNNEL_SHORT_M / TUNNEL_LONG_M). Reloaded only.
 const TUNNEL_AMBIENT_ENERGY := 1.0
 ## Sun shadow (Godot's defaults, bias 0.1 / normal bias 2.0 over 100 m in 4 splits, let the car's shadow
 ## start well away from the tyres: peter-panning). Small biases need sharp near splits; the car at the chase
