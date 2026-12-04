@@ -6,21 +6,6 @@ addresses are in toolkit/docs/EXE.md; this file only tracks what is left. Tick o
 Status words: **missing** = not ported; **approx** = ported with assumed values; **unconfirmed** = ported from a
 static reading, not checked by emulation or in the game.
 
-## To check (Sebastian)
-
-- [x] Gravel at the road edge (shoulder): confirmed by Sebastian in the game on 2026-12-03, the original brakes
-  just as hard on the AL1 shoulder. Check in detail against the original (handling, sound, look).
-  Observed (Sebastian): on the gravel the car is braked almost to a standstill; the original does not do that.
-  Found (2026-12-03): AL1 is track 2, stage 0 and uses the default shoulder set of `0x3f364` (grip `0xcc`/256,
-  drag x 15, rolling 0.35); the drag factor multiplies the air-drag term of both the longitudinal and the lateral
-  resistance (`0x3f260`). The EXE tick, emulated on AL1 with walls, brakes exactly as hard as the port: coasting
-  100 -> 26 km/h in 5 s, 180 -> 59 km/h; full throttle holds 100 km/h, 180 drops to 109 km/h (toolkit/docs/EXE.md
-  "Surface table"). Fixed only grip 0.8 -> 0.797 and the per-track sets. So if the original really feels
-  different, the cause is outside the car tick: to check in the game whether the gravel starts at the same place
-  (verge vs. drawn road edge), and the speed loss on the AL1 shoulder at full throttle / coasting.
-  Gravel squeal slots 38/40 and the louder road noise follow the surface as in the code, **unconfirmed** by ear.
-- [ ] Quarter mile with the automatic gearbox in the game as a cross-check (NFSSE Reloaded: 13.4 s @ 114 mph).
-
 ## Physics
 
 - [ ] Crash mode: detected (`0x3fed4`, HUD "CRASH"), but the rigid-body crash/roll-over (`0x1cb14`, mode 4
