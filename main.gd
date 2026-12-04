@@ -260,6 +260,7 @@ func _ready() -> void:
 		if a.begins_with("--shotframe="): shot_at = int(a.substr(12))
 		if a.begins_with("--release="): shot_release = int(a.substr(10))
 		if a.begins_with("--pan="): pan_slider.value = float(a.substr(6))   # camera pan in degrees
+		if a.begins_with("--hudscale="): hud_scale_slider.value = float(a.substr(11))   # tachometer + map size
 		if a.begins_with("--car="):        # start with this car, e.g. -- --car=CZR1
 			var ci := car_files.find(a.substr(6).to_upper() + ".json")
 			if ci >= 0: car_select.select(ci); _on_car_selected(ci)
@@ -745,6 +746,16 @@ func _build_ui() -> void:
 	incar.select(sound_view)
 	incar.item_selected.connect(func(i: int) -> void: sound_view = i)
 	box.add_child(incar)
+	# HUD scale (Reloaded): size of the game HUD's tachometer and map, 1.0 = the game's (hud.gd element_scale)
+	var hs_label := Label.new(); hs_label.add_theme_font_size_override("font_size", 13)
+	hs_label.add_theme_color_override("font_color", Color(1, 0.85, 0.3))
+	box.add_child(hs_label)
+	hud_scale_slider = HSlider.new(); hud_scale_slider.min_value = GameHud.ELEMENT_SCALE_MIN
+	hud_scale_slider.max_value = GameHud.ELEMENT_SCALE_MAX; hud_scale_slider.step = 0.05
+	hud_scale_slider.focus_mode = Control.FOCUS_NONE
+	hud_scale_slider.value_changed.connect(func(v: float):
+		game_hud.element_scale = v; hs_label.text = "HUD scale: %.2f (tachometer, map; 1 = game)" % v)
+	box.add_child(hud_scale_slider); hud_scale_slider.value = GameHud.ELEMENT_SCALE_DEFAULT
 	var keys := Label.new(); keys.text = "F1 = this panel · F2 = physics panel · F3 = debug overlay · F8 = HUD"
 	keys.add_theme_font_size_override("font_size", 12); keys.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
 	box.add_child(keys)
@@ -898,6 +909,7 @@ var cam_select: OptionButton
 var cam_pan := 0.0           # Reloaded: chase views orbit the car by this angle (radians; positive = counter-clockwise
 							 # seen from above, the camera swings out to the car's right)
 var pan_slider: HSlider
+var hud_scale_slider: HSlider   # game panel: GameHud.element_scale (--hudscale=<0.4..1>)
 var steer_pad := false       # steering with the gamepad's left stick (the game's joystick path)
 var gearbox_check: CheckBox  # automatic / manual gearbox (T)
 var abs_check: CheckBox      # player options ABS / traction control

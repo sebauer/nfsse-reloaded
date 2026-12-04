@@ -16,6 +16,9 @@
 ## Layout: the 640x480 positions scaled like the cockpit art (as large as the window allows, centred
 ## vertically); on a window wider than 4:3 the bar's groups, the tachometer and the map are spread over the
 ## width the way the Enhanced patch spreads them (patcher nfsse/hud.py, 1024x768 reference layout).
+## Tachometer and map are scaled by `element_scale` (Reloaded option "HUD scale", default 0.65; 1.0 = the game's
+## size) about their outer bottom corner (tachometer: bottom left, map: bottom right), so they keep their place at
+## the window's edges; the bar and the start lights keep their size.
 ## Race simulation on (`start` enabled, race_start.gd): the clock is the game's race clock ([0x65c94] - 300,
 ## 0x2d3ac), the start lights (0x2dbbc) replace the bar while the clock is under 360, the yellow time appears
 ## at clock 390 (0x2d5e5). Off: the clock counts the simulated time since the reset and the bar shows at once.
@@ -69,6 +72,10 @@ const MAP_LINE_COLOR := Color(1, 1, 1)
 ## [0x5c160]) and the race position (always 1 of 2, label 'head' "/2").
 const TOTAL_LAPS := 2
 const RACE_POSITION := 1
+## Scale of the tachometer and the map (Reloaded, not in the game): 1.0 = the game's size and layout.
+const ELEMENT_SCALE_DEFAULT := 0.65
+const ELEMENT_SCALE_MIN := 0.4
+const ELEMENT_SCALE_MAX := 1.0
 
 var info := {}                 # shape name -> {x, y, w, h}
 var tex := {}                  # shape name -> ImageTexture
@@ -87,6 +94,9 @@ var _last_seg := -1
 var _fresh := true             # first update after a reset
 var _lap_valid := false        # the current lap began at the line or at the race start (else no best lap)
 var _map: Control              # child with clip_contents: the map's board and lines
+## Tachometer and map size (main.gd's "HUD scale" slider); the bar and the start lights are not scaled.
+var element_scale := ELEMENT_SCALE_DEFAULT :
+	set(v): element_scale = clampf(v, ELEMENT_SCALE_MIN, ELEMENT_SCALE_MAX); queue_redraw()
 
 func _ready() -> void:
 	set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
@@ -170,13 +180,21 @@ func _draw() -> void:
 	draw_set_transform(o, 0.0, Vector2(k, k))
 	if start != null and start.lights_shown(): _lights(d)
 	else: _bar()
-	if exterior: _tach()
+	var es := element_scale
+	if exterior and tex.has("tach"):
+		var ts: Dictionary = info["tach"]
+		var tp := Vector2(float(ts["x"]), float(ts["y"]) + float(ts["h"]))      # pivot: bottom left
+		draw_set_transform(o + tp * (1.0 - es) * k, 0.0, Vector2(k, k) * es)
+		_tach()
 	draw_set_transform(Vector2.ZERO, 0.0, Vector2.ONE)
 	_map.visible = exterior and road != null and tex.has("mpbd")
 	if _map.visible:
 		var mb: Dictionary = info["mpbd"]
-		_map.position = o + Vector2(float(mb["x"]) + _shift[5], float(mb["y"])) * k
-		_map.size = Vector2(float(mb["w"]), float(mb["h"])) * k
+		var mp := Vector2(float(mb["x"]) + _shift[5], float(mb["y"]))
+		var ms := Vector2(float(mb["w"]), float(mb["h"]))
+		var pv := mp + ms                                                      # pivot: bottom right
+		_map.position = o + (pv * (1.0 - es) + mp * es) * k
+		_map.size = ms * k * es
 
 # --- the bar ---
 
@@ -329,7 +347,7 @@ func _tach() -> void:
 
 func _draw_map() -> void:
 	if road == null or car == null or not tex.has("mpbd"): return
-	var k: float = _frame()[0]
+	var k: float = _frame()[0] * element_scale
 	_map.draw_set_transform(Vector2.ZERO, 0.0, Vector2(k, k))
 	_map.draw_texture(tex["mpbd"], Vector2.ZERO)
 	var seg := road.node(car.segment)

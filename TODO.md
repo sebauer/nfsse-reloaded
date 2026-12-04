@@ -191,6 +191,11 @@ static reading, not checked by emulation or in the game.
   position always 1/2, no split time, police or opponents on the map, mph only, map buffer position not traced.
   Not compared with the game (screenshots of the game's HUD in a chase and the cockpit view would confirm the
   layout); the HUD code addresses could go into toolkit/docs/EXE.md.
+- [x] HUD scale (Sebastian, 2026-12-03): tachometer and map at 0.65 of the game's size by default, anchored at
+  their outer bottom corners; slider "HUD scale" 0.4 ... 1.0 in the game panel, `--hudscale=`; 1.0 = the game's
+  layout (pixel-identical to before at 1280x720 and 1600x900). Bar and start lights unscaled. The HUD has no shift
+  gate (only the cockpit's gear lever, `cockpit.gd`, not scaled). Open: the game panel (right edge, full height)
+  covers the map bottom right while it is open (as before; F1 hides it).
 
 - [ ] HUD modes (Sebastian, 2026-12-03): implement every HUD mode the game cycles through with F8 (today
   Reloaded has the one default bar, tachometer and map). First find them in the EXE (the F8 handler and what each

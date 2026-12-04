@@ -116,7 +116,7 @@ and the physics ticks (30 Hz) per drawn frame.
 
 Command line (after `--`): `--track=AL1`, `--seg=300`, `--car=CZR1`, `--cam=0..3` (game view, 4 = the old
 NFSSE Reloaded camera), `--pan=<deg>` (camera pan), `--nopanel` (both panels hidden), `--physics` (physics panel open), `--shot=<png>`, `--stand`, `--speed=<km/h>`,
-`--steer=<-1..1>` (with `--seg` and `--shot`: steering held, 1 = left key), `--brake`, `--shotair=<n>`,
+`--hudscale=<0.4..1>` (size of the HUD's tachometer and map, default 0.65), `--steer=<-1..1>` (with `--seg` and `--shot`: steering held, 1 = left key), `--brake`, `--shotair=<n>`,
 `--shotframe=<n>` (with `--seg`: shoot at drawn frame n instead of 120), `--release=<n>` (with `--brake`: release
 the brake below 50 km/h and shoot n frames later), `--manual` / `--auto` (gearbox; manual is the default), `--race` (race simulation on).
 Screenshot runs (`--shot`) start in D, every other start in N.
@@ -567,6 +567,10 @@ the game:
   white lines, the car as the ring `pos1`.
 - Laid out like the cockpit art (640×480 scaled to the window height); on a window wider than 4:3 the bar's
   groups, the tachometer and the map are spread over the width as the Enhanced patch does it at 1024×768.
+- HUD scale (Reloaded, slider in the game settings panel, `--hudscale=<0.4..1>`, default 0.65): the tachometer and
+  the map are drawn at that fraction of the game's size, anchored at their outer bottom corner (tachometer bottom
+  left, map bottom right), so they keep their distance to the window's edges. The bar and the start lights keep
+  their size. 1.0 gives exactly the game's layout.
 - Reloaded's debug overlay is shown at startup (`F3` cycles it: off, text + FPS line, with the frame-time graph),
   left aligned just below the bar (start lights included); with the HUD hidden (`F8`) or without the HUD art it moves
   up to the top left corner.
