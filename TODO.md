@@ -409,6 +409,17 @@ static reading, not checked by emulation or in the game.
   check that the debugger is quiet; physics results must stay identical (`verify/run_all.sh`). Consider failing
   the headless verify runs on new warnings.
 
+## Assets
+
+- [ ] Own track exporter (2026-12-04): the track glb is the only asset `build_assets.py` cannot make with the
+  toolkit alone; it needs AndyGura's converter and Blender (ASSETS.md "External tools"). A
+  `toolkit/nfsse/track_glb.py <TRI> <FAM> <out.glb>` (terrain chunks, fences, prop planes `prop_<i>`, ORIP props of
+  FAM part 3, glTF writer as in `collision_glb.py`) would remove both and allow any colour variant (`R01` / `M01` /
+  `T01`, German `GTRACKFM`) with the horizon and animation frames from the same family. Plan and check: ASSETS.md
+  "Proposal: our own track exporter".
+- [ ] PDN exporter for the crash body (see Physics, crash mode): `build_assets.py` reports the `crash` step as GAP
+  until it exists; then add it as a step that writes the `"crash"` entry into cars/<CAR>.json.
+
 ## Verification debt
 
 Ported from a static reading only, not compared by emulation: wall crash branch, signs, chase camera,
