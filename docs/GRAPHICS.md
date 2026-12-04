@@ -24,6 +24,22 @@ tunnel light fade or lift the ambient again, it has to work relative to the trac
 the shadows get darker (they keep the ambient part only) and a level sunlit surface is darker than the texture's
 own colour (sun 0.61 + ambient).
 
+Shadow contrast (Reloaded only, game panel "Shadow contrast" in the light group, yellow, 0 ... 1, default 0 = the
+look above; `--shadowcontrast=<c>`; `main.gd` `SHADOW_CONTRAST_MAX_REDUCTION` = 0.8, `contrast_light`): darker
+shadows without darkening sunlit ground. It applies on top of `LIGHT_SCENE` and the "Ambient" slider: with that
+ambient a and sun energy e and s = sin(sun elevation) (at least 0.05), the brightness of a level sunlit surface
+L = e × s + a is kept exactly:
+
+    a' = a × (1 - 0.8 × c)        e' = (L - a') / s
+
+Default scene at 50° (s = 0.766), c = 1: ambient 0.08, sun 1.218 (L 1.013 unchanged); TR4 at c = 1: 0.048 / 1.051.
+The values go to the environment, the mirror's tunnel environment and the coat's sun glint (`_car_sun`, sun colour ×
+energy), so the car's lit shaders and the "Reflect scenery" probe follow. Side effects: faces turned away from the sun
+(car sides, walls in shade) get darker like the shadows, faces steeper towards the sun than level ground get brighter
+(up to e' + a' at normal incidence), and the coat's glint grows with e'. The elevation is read from the sun node in
+`_apply_light_scene` (fixed `SUN_ROTATION_DEG` today; the "Sun angle" slider is the sun disc's size for soft shadows,
+not the elevation). The scene light is still not changed in tunnels. Check: `verify/shadow_contrast.gd`.
+
 Shadow distance (game panel slider "Shadow distance", 80 ... 500 m, default 110 (the author's choice, 2026-12-04; was 350); `--shadowdist=<m>`): up to 80 m
 (the old range) a rolling shadow edge ran ahead of the car along rock walls (CL1 1600, CL2). The four splits and the
 fade scale with the distance d so that 80 m gives the old values exactly: split i in m = (old split at 80 m) ×

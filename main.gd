@@ -70,6 +70,8 @@ var car_lamp_col := Color(0, 0, 0, 0)  # lamp colour of the car's tunnel look, f
 var car_lamp_spacing := 12.0           # m between its lamps (track_lights.car_spacing_at; kept while it fades out)
 var ambient_k := 1.0                   # game panel "Ambient" (--ambient=<k>): × the track's LIGHT_SCENE ambient
 var ambient_label: Label               # its label (shows the resulting ambient energy for the track)
+var shadow_contrast := 0.0             # game panel "Shadow contrast" (--shadowcontrast=<c>, 0 ... 1; SHADOW_CONTRAST_MAX_REDUCTION)
+var contrast_label: Label              # its label (shows the final ambient and sun energy)
 
 ## How the game maps its horizon picture (toolkit/docs/EXE.md "Horizon"; read from the code, not compared in game).
 ## Horizontally the picture is a cylinder panorama: image x = heading × 1280 px / full turn (EXE 0x4a8f0,
@@ -119,6 +121,14 @@ const LIGHT_SCENE := {
 	"TR4": {"ambient": 0.6, "sun": 1.0},      # guess, untuned
 }
 const AMBIENT_K_MAX := 1.5
+## Shadow contrast (Reloaded, game panel "Shadow contrast", --shadowcontrast=<c>, 0 ... 1, default 0 = the look
+## above): on top of LIGHT_SCENE and the "Ambient" slider, takes ambient away and gives it to the sun so that a level,
+## sunlit surface keeps exactly its brightness L = sun × sin(elevation) + ambient (shadows get darker, sunlit
+## ground stays):  ambient' = ambient × (1 - SHADOW_CONTRAST_MAX_REDUCTION × c),  sun' = (L - ambient') / sin(elevation)
+## (contrast_light; sin(elevation) at least SHADOW_CONTRAST_MIN_SIN). c = 1 on the default scene: ambient 0.08, sun
+## 1.218 at 50°. Faces turned away from the sun (and the car's sides) get darker too, steeper sunlit faces brighter.
+const SHADOW_CONTRAST_MAX_REDUCTION := 0.8
+const SHADOW_CONTRAST_MIN_SIN := 0.05
 ## Tunnels (node modes 4, 7, 9, 12, 13, see track_modes.gd): the scene light is left alone: the sun's shadow of
 ## the tunnel roof darkens the road by itself (a tunnel is darker than the game's unlit drawing, on purpose). The
 ## earlier tunnel light (sun faded out, ambient lifted to the texture's own colour) is off (_tunnel_light); only
@@ -788,17 +798,42 @@ func _car_sun() -> void:
 	var sc := sun.light_color * sun.light_energy; CarMesh.sky.sun_col = Vector3(sc.r, sc.g, sc.b)
 	if car_mesh != null: car_mesh.apply_sky()
 
-## Ambient and sun of the selected track: AMBIENT_ENERGY / SUN_ENERGY × LIGHT_SCENE (1.0 if not listed), the ambient
-## also × ambient_k ("Ambient" slider). Called on a track change and by the slider.
+## Ambient and sun of track `track`: AMBIENT_ENERGY / SUN_ENERGY × LIGHT_SCENE (1.0 if not listed), the ambient
+## also × ak ("Ambient" slider), before the shadow contrast. Returns Vector2(ambient, sun energy).
+static func scene_light(track: String, ak: float) -> Vector2:
+	var ls: Dictionary = LIGHT_SCENE.get(track, {})
+	return Vector2(AMBIENT_ENERGY * float(ls.get("ambient", 1.0)) * ak, SUN_ENERGY * float(ls.get("sun", 1.0)))
+
+## Shadow contrast c (SHADOW_CONTRAST_MAX_REDUCTION) on a scene light (ambient, sun energy) for a sun at
+## sin(elevation) = sin_el: Vector2(ambient', sun') with the same sun × sin_el + ambient. c = 0 returns it unchanged.
+static func contrast_light(light: Vector2, sin_el: float, c: float) -> Vector2:
+	if c <= 0.0: return light
+	var s := maxf(sin_el, SHADOW_CONTRAST_MIN_SIN)
+	var lit := light.y * s + light.x
+	var amb := light.x * (1.0 - SHADOW_CONTRAST_MAX_REDUCTION * minf(c, 1.0))
+	return Vector2(amb, (lit - amb) / s)
+
+## sin of the sun's elevation (its direction towards the sun, up component).
+func _sun_sin_elevation() -> float:
+	var b := sun.global_transform.basis if sun.is_inside_tree() else sun.basis
+	return b.z.normalized().y
+
+## Ambient and sun of the selected track (scene_light) with the shadow contrast on top (contrast_light), into the
+## environment, the mirror's tunnel environment and the coat's sun glint. Called on a track change and by the
+## "Ambient" and "Shadow contrast" sliders; call it again if the sun's elevation ever changes.
 func _apply_light_scene() -> void:
-	var ls: Dictionary = LIGHT_SCENE.get(road.track_name if road != null else "", {})
-	var ka := float(ls.get("ambient", 1.0)); var ks := float(ls.get("sun", 1.0))
-	env.ambient_light_energy = AMBIENT_ENERGY * ka * ambient_k
-	sun.light_energy = SUN_ENERGY * ks
+	var track: String = road.track_name if road != null else ""
+	var base := scene_light(track, ambient_k)
+	var fin := contrast_light(base, _sun_sin_elevation(), shadow_contrast)
+	env.ambient_light_energy = fin.x
+	sun.light_energy = fin.y
 	if mirror_env != null: mirror_env.ambient_light_energy = env.ambient_light_energy
 	_car_sun()
 	if ambient_label != null:
-		ambient_label.text = "Ambient × %.2f (%s%.2f)" % [ambient_k, "track × %.2f = " % ka if ka != 1.0 else "", env.ambient_light_energy]
+		var ka := float(LIGHT_SCENE.get(track, {}).get("ambient", 1.0))
+		ambient_label.text = "Ambient × %.2f (%s%.2f)" % [ambient_k, "track × %.2f = " % ka if ka != 1.0 else "", base.x]
+	if contrast_label != null:
+		contrast_label.text = "Shadow contrast %.2f (ambient %.2f, sun %.2f)" % [shadow_contrast, fin.x, fin.y]
 
 ## The game draws the picture's rows flat, HORIZON_ROW_SCALE screen rows each, around the projected horizon,
 ## so in angle the picture depends on the view's fov (f = 320 / tan(fov / 2)): taller in the cockpit (85°)
@@ -1070,6 +1105,7 @@ func _build_ui() -> void:
 	for w: Control in [tun, fade_label, fade]: tun_row.add_child(w)
 	_add_shadow_controls(box)
 	_add_ambient_control(box)
+	_add_shadow_contrast_control(box)
 	_add_tunnel_light_controls(box)
 	_add_car_look_controls(box)
 	var keys := Label.new(); keys.text = "F1 = this panel · F2 = physics panel · F3 = debug overlay · F8 = HUD"
@@ -1199,6 +1235,23 @@ func _add_ambient_control(box: VBoxContainer) -> void:
 	sl.tooltip_text = "Ambient light × k on top of the track's own value (1 = default; base %.2f)" % AMBIENT_ENERGY
 	sl.value_changed.connect(func(v: float) -> void: ambient_k = v; _apply_light_scene())
 	var row := HBoxContainer.new(); box.add_child(row); row.add_child(ambient_label); row.add_child(sl)
+	_apply_light_scene()
+
+## Game panel, light group (Reloaded only): "Shadow contrast" slider 0 ... 1 (SHADOW_CONTRAST_MAX_REDUCTION), default 0,
+## --shadowcontrast=<c>; applied at once (_apply_light_scene). The label shows the final ambient and sun energy.
+func _add_shadow_contrast_control(box: VBoxContainer) -> void:
+	for a in OS.get_cmdline_user_args():
+		if a.begins_with("--shadowcontrast="): shadow_contrast = clampf(float(a.substr(17)), 0.0, 1.0)
+	contrast_label = Label.new(); contrast_label.add_theme_font_size_override("font_size", 13)
+	contrast_label.add_theme_color_override("font_color", Color(1, 0.85, 0.3))
+	var sl := HSlider.new(); sl.min_value = 0.0; sl.max_value = 1.0; sl.step = 0.05; sl.value = shadow_contrast
+	sl.focus_mode = Control.FOCUS_NONE; sl.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	sl.size_flags_vertical = Control.SIZE_SHRINK_CENTER
+	sl.tooltip_text = ("Darker shadows: ambient × (1 - %.1f c), the sun raised so that a level sunlit surface keeps its\n"
+		+ "brightness (0 = default look)") % SHADOW_CONTRAST_MAX_REDUCTION
+	contrast_label.tooltip_text = sl.tooltip_text; contrast_label.mouse_filter = Control.MOUSE_FILTER_PASS
+	sl.value_changed.connect(func(v: float) -> void: shadow_contrast = v; _apply_light_scene())
+	var row := HBoxContainer.new(); box.add_child(row); row.add_child(contrast_label); row.add_child(sl)
 	_apply_light_scene()
 
 ## Game panel, in the light group below the sun / shadow rows (Reloaded only): "Tunnel lights" at the lamps painted
