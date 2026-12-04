@@ -68,6 +68,8 @@ var mirror_env: Environment  # the mirror's own background in tunnels (TrackMode
 var track_lights: TrackLights  # Reloaded: lights at the lamps painted into the tunnels (track_lights.gd)
 var car_lamp_col := Color(0, 0, 0, 0)  # lamp colour of the car's tunnel look, faded (CAR_LAMP_FADE_TIME)
 var car_lamp_spacing := 12.0           # m between its lamps (track_lights.car_spacing_at; kept while it fades out)
+var ambient_k := 1.0                   # game panel "Ambient" (--ambient=<k>): × the track's LIGHT_SCENE ambient
+var ambient_label: Label               # its label (shows the resulting ambient energy for the track)
 
 ## How the game maps its horizon picture (toolkit/docs/EXE.md "Horizon"; read from the code, not compared in game).
 ## Horizontally the picture is a cylinder panorama: image x = heading × 1280 px / full turn (EXE 0x4a8f0,
@@ -105,6 +107,18 @@ const SUN_ROTATION_DEG := Vector3(-50, 30, 0)
 const SUN_ENERGY := 0.8
 const AMBIENT_COLOR := Color(1, 1, 1)
 const AMBIENT_ENERGY := 0.4
+## Light scene per track (Reloaded): factors on AMBIENT_ENERGY and SUN_ENERGY; a track not listed (and the test
+## ground) uses 1.0 for both. The game panel's "Ambient" slider (ambient_k, --ambient=<k>, 0 ... 1.5, default 1)
+## multiplies the ambient on top (_apply_light_scene). Everything lit by the scene follows: the track, props and car
+## (their materials use the environment's ambient), the "Reflect scenery" probe (rendered with it), the mirror's
+## tunnel environment (_update_mirror copies it), the coat's sun glint (_car_sun). The sky shader does not use it.
+## TR3 and TR4: UNTUNED starting guesses (the author found the ambient too high there); find the values in the game
+## with the "Ambient" slider, then bake them in here. TR1 is right as it is.
+const LIGHT_SCENE := {
+	"TR3": {"ambient": 0.75, "sun": 1.0},     # guess, untuned
+	"TR4": {"ambient": 0.6, "sun": 1.0},      # guess, untuned
+}
+const AMBIENT_K_MAX := 1.5
 ## Tunnels (node modes 4, 7, 9, 12, 13, see track_modes.gd): the scene light is left alone: the sun's shadow of
 ## the tunnel roof darkens the road by itself (a tunnel is darker than the game's unlit drawing, on purpose). The
 ## earlier tunnel light (sun faded out, ambient lifted to the texture's own colour) is off (_tunnel_light); only
@@ -590,6 +604,7 @@ func _on_track_selected(i: int) -> void:
 	car.set_track(road)
 	race_start.reset(car)
 	track_lights.load_track(road)
+	_apply_light_scene()
 	cam_heading = car.heading; cam_seg = car.segment; body_up = Vector3.UP
 	game_hud.reset()
 
@@ -772,6 +787,18 @@ func _car_sun() -> void:
 	CarMesh.sky.sun_dir = sun.global_transform.basis.z.normalized()
 	var sc := sun.light_color * sun.light_energy; CarMesh.sky.sun_col = Vector3(sc.r, sc.g, sc.b)
 	if car_mesh != null: car_mesh.apply_sky()
+
+## Ambient and sun of the selected track: AMBIENT_ENERGY / SUN_ENERGY × LIGHT_SCENE (1.0 if not listed), the ambient
+## also × ambient_k ("Ambient" slider). Called on a track change and by the slider.
+func _apply_light_scene() -> void:
+	var ls: Dictionary = LIGHT_SCENE.get(road.track_name if road != null else "", {})
+	var ka := float(ls.get("ambient", 1.0)); var ks := float(ls.get("sun", 1.0))
+	env.ambient_light_energy = AMBIENT_ENERGY * ka * ambient_k
+	sun.light_energy = SUN_ENERGY * ks
+	if mirror_env != null: mirror_env.ambient_light_energy = env.ambient_light_energy
+	_car_sun()
+	if ambient_label != null:
+		ambient_label.text = "Ambient × %.2f (%s%.2f)" % [ambient_k, "track × %.2f = " % ka if ka != 1.0 else "", env.ambient_light_energy]
 
 ## The game draws the picture's rows flat, HORIZON_ROW_SCALE screen rows each, around the projected horizon,
 ## so in angle the picture depends on the view's fov (f = 320 / tan(fov / 2)): taller in the cockpit (85°)
@@ -1042,6 +1069,7 @@ func _build_ui() -> void:
 	var tun_row := HBoxContainer.new(); box.add_child(tun_row)
 	for w: Control in [tun, fade_label, fade]: tun_row.add_child(w)
 	_add_shadow_controls(box)
+	_add_ambient_control(box)
 	_add_tunnel_light_controls(box)
 	_add_car_look_controls(box)
 	var keys := Label.new(); keys.text = "F1 = this panel · F2 = physics panel · F3 = debug overlay · F8 = HUD"
@@ -1157,6 +1185,21 @@ func _add_shadow_controls(box: VBoxContainer) -> void:
 	ds.value_changed.connect(dist); dist.call(ds.value)   # (a Range outside the tree emits no value_changed)
 	var drow := HBoxContainer.new(); box.add_child(drow); drow.add_child(dl); drow.add_child(ds)
 	var arow := HBoxContainer.new(); box.add_child(arow); arow.add_child(al); arow.add_child(an)
+
+## Game panel, light group (Reloaded only): "Ambient" slider, 0 ... AMBIENT_K_MAX × the track's ambient (LIGHT_SCENE),
+## default 1, --ambient=<k>; applied at once (_apply_light_scene). The label shows the resulting ambient energy.
+func _add_ambient_control(box: VBoxContainer) -> void:
+	for a in OS.get_cmdline_user_args():
+		if a.begins_with("--ambient="): ambient_k = clampf(float(a.substr(10)), 0.0, AMBIENT_K_MAX)
+	ambient_label = Label.new(); ambient_label.add_theme_font_size_override("font_size", 13)
+	ambient_label.add_theme_color_override("font_color", Color(1, 0.85, 0.3))
+	var sl := HSlider.new(); sl.min_value = 0.0; sl.max_value = AMBIENT_K_MAX; sl.step = 0.05; sl.value = ambient_k
+	sl.focus_mode = Control.FOCUS_NONE; sl.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	sl.size_flags_vertical = Control.SIZE_SHRINK_CENTER
+	sl.tooltip_text = "Ambient light × k on top of the track's own value (1 = default; base %.2f)" % AMBIENT_ENERGY
+	sl.value_changed.connect(func(v: float) -> void: ambient_k = v; _apply_light_scene())
+	var row := HBoxContainer.new(); box.add_child(row); row.add_child(ambient_label); row.add_child(sl)
+	_apply_light_scene()
 
 ## Game panel, in the light group below the sun / shadow rows (Reloaded only): "Tunnel lights" at the lamps painted
 ## in the tunnels (track_lights.gd; --nolights = off) and their "Light strength" slider (--lightstrength=<k>).
@@ -1654,6 +1697,8 @@ func _update_mirror() -> void:
 
 ## Tunnel look of the car by the camera's place on the road (TrackModes.tunnel_amount). The scene light is not
 ## touched in tunnels (see the note at AMBIENT_ENERGY); the tunnel lights (track_lights.gd) follow the camera.
+## Should a tunnel light fade or lift the ambient again, it must work relative to the track's value set by
+## _apply_light_scene (LIGHT_SCENE × "Ambient"), not to AMBIENT_ENERGY.
 func _tunnel_light(dt: float) -> void:
 	var t := 0.0; var seg := 0
 	if road != null:

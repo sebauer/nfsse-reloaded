@@ -12,6 +12,18 @@ unchanged like the track. Shadows keep the ambient part (40 %). The sun's shadow
 normal bias 0.5) with sharp near splits, so the car's shadow meets the tyres (Godot's defaults 0.1 / 2.0 over
 100 m left a visible gap). Values at the top of `main.gd`.
 
+Light scene per track (Reloaded only, `main.gd` `LIGHT_SCENE`, `_apply_light_scene`): a factor on the ambient and one on
+the sun per track, 1.0 for every track not listed (and the test ground). TR3 ambient 0.75 and TR4 ambient 0.6 are
+untuned starting guesses (the author found the ambient too high on most tracks, TR3 and TR4 above all; TR1 is right
+as it is). On top, the game panel's "Ambient" slider in the light group (yellow, 0 ... 1.5 × the track's value,
+default 1; `--ambient=<k>`; the label shows the resulting energy, e.g. TR4 at 1.0: 0.6 × 0.4 = 0.24) changes the
+ambient at once. Everything lit by the scene follows: track, props and the car (their materials take the
+environment's ambient), the "Reflect scenery" probe (rendered with it), the mirror's tunnel environment, the coat's
+sun glint (sun factor). The sky shader does not use the ambient. The scene light is not changed in tunnels; should a
+tunnel light fade or lift the ambient again, it has to work relative to the track's value. Note: with less ambient
+the shadows get darker (they keep the ambient part only) and a level sunlit surface is darker than the texture's
+own colour (sun 0.61 + ambient).
+
 Shadow distance (game panel slider "Shadow distance", 80 ... 500 m, default 110 (the author's choice, 2026-12-04; was 350); `--shadowdist=<m>`): up to 80 m
 (the old range) a rolling shadow edge ran ahead of the car along rock walls (CL1 1600, CL2). The four splits and the
 fade scale with the distance d so that 80 m gives the old values exactly: split i in m = (old split at 80 m) ×

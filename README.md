@@ -38,7 +38,8 @@ float port of the original car physics, and draws them with modern lighting, sha
 ## Improvements over the original
 
 - **Lighting and shadows:** a sun with soft shadows (the original draws everything unlit), tuned so that textures
-  keep their own colours; shadows for roadside props and the car.
+  keep their own colours; shadows for roadside props and the car; an ambient light per track with a live
+  "Ambient" slider (`--ambient=<k>`).
 - **Lit, glossy cars:** paint with clear coat, glass, chrome and rubber as separate materials, reflections of the
   track's sky and scenery, a tunnel look.
 - **Tunnel lights:** real lights at the lamps the original paints into its tunnel textures (CY1, CY2, CY3, TR3,
