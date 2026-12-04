@@ -53,6 +53,8 @@ Run as `Godot --headless --path . -s res://verify/<script> [-- args]`. Most of t
 | `slope.gd` | steepest down / uphill pitch on AL1 (pitch sign) |
 | `wall.gd` | wall hits at three speeds / angles: crash trigger, shake, speed after 3 s |
 | `prop_hit.gd` | which AL1 props lie inside the barriers and whether a car placed on them knocks them over |
+| `phantom_drive.gd` | phantom collision (TODO.md): laps of TR1-TR4 (or `--track=`) in three lanes, every push logged with its source (wall / prop / roll pull / none); `--unwrap` drives with continuous node headings. `--track= --lat= --laps= --vmax= --quiet` |
+| `collision_overlay.gd` | windowed: the converter's track glb + `analysis/<T>_collision.glb` (tools/collision_glb.py), screenshot from above a segment into `analysis/`. `--track= --seg= --height=` |
 | `prop_sprites.gd` | converted glb sprites vs the EXE's sprite axes, and the knocked-over pose (worst values ~0) |
 | `main_props.gd` | main.gd draws a knocked prop flat and stands it up after a reset. Needs `-- --track=AL1` |
 | `sound_smoke.gd` | CarSound loads the Viper banks, a prop hit plays slot 33 on channel 4 |
@@ -90,6 +92,7 @@ speed is positive = left like NFSSE Reloaded's `v_lat`.
 | `start.py`, `start_manual.py` | game-like standing starts in the EXE (N -> D at full revs; manual shift points) |
 | `cmp_accel.py FILE` | EXE full-throttle run vs `accel.gd --raw --trace=FILE` |
 | `heading_pull.py` | heading pull of a rolled car 0x41565 against its formula (no Godot) |
+| `heading_wrap.py` | the same pull on nodes whose orientation wraps (±180°, 0/360°) on TR1-TR4 / AL1: the EXE never sees a full-turn step (no Godot) |
 | `vy_formula.py` | the EXE's vertical speed on the ground against the slope formula (no Godot) |
 
 State of 2026-12-03 (a06d820), for orientation: `scen.py` agrees within ~0.1 m/s except around one-tick shift timing

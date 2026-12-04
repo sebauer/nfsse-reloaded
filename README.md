@@ -297,6 +297,21 @@ Simplified or missing:
   (they never finish).
 - The start position is node 18 in the right lane (taken from the converter's notes, not from the EXE).
 
+### Collision data in Blender
+
+`python3 tools/collision_glb.py [TR1 ...]` writes `analysis/<T>_collision.glb` (ignored: EA-derived) from the
+road JSON: what the physics tests, every segment straight along its own node as `0x40230` does it. Barrier
+ribbons 1 m high (orange = wall type 0, yellow = other types), red strips where the car's centre is stopped
+(barrier − 0.96 m), white verge lines, the node line coloured by node mode, empties `seg_<n>` every 10 nodes,
+red boxes `prop_<i>_hit` = the car-centre area that knocks a prop over (grey: outside the barriers), magenta
+poles `WRAP_<seg>_bank<deg>` at the heading wraps that cause the phantom collision (TODO.md).
+In Blender: File > Import > glTF 2.0 the converter's `tracks/<T>/<T>.glb`, then `analysis/<T>_collision.glb`,
+both with the default options: they line up (same frame, no transform needed). Viewport shading: Solid, Color =
+Material shows the colours; prop indices and lateral offsets are custom properties of the box objects.
+Check in Godot: `Godot --path . -s res://verify/collision_overlay.gd -- --track=TR4 --seg=713` (screenshot
+into `analysis/`). `python3 tools/track_anomalies.py --spots` ranks the data anomalies per track
+(`analysis/<T>_anomalies.txt`); `verify/phantom_drive.gd` drives the circuits and logs every push with its source.
+
 ## Light and camera
 
 The game draws its textures unlit. NFSSE Reloaded keeps a sun with shadows, balanced so that a lit, level
