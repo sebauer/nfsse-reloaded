@@ -32,6 +32,11 @@ static reading, not checked by emulation or in the game.
   Reloaded's tunnel light are in. Left: the take-over is **unconfirmed** (not emulated, no game comparison) and
   turns without the handbrake (below); mode 8 (CL3 redwoods) mirror colour and the crash-mode walls per mode
   (`0x1d173`, ceiling in mode 4 `0x1d364`) come with the crash mode; circuits have no laps, so they never finish.
+- [x] Race simulation option (panel checkbox / `--race`, default off): the race-end logic of `race_end.gd` (finish
+  take-over, start-area hold, HUD FINISHED / NOT RACING) runs only with it on (`RaceEnd.enabled`). Always on: a
+  car that leaves an open road (2 m past the last node or behind node 0, or 10 m below the road) is reset to the
+  start as with R; this replaced the old hold at the last node. Open: the start countdown hangs on the same
+  switch (`main.gd` `_set_race_sim` / `_reset`, item below).
 - [ ] Handbrake **missing**: car `+0x3f5`, key bit 8 of the pedal input (`0x489e0`, `0x48ad2`): rear brake force
   40, front 0 (`0x40b2b`), lateral sum capped as with brake > 100 (`0x40ec7`), bypasses ABS and traction control
   (`0x3f70e`, `0x3f8df`, `0x409ee`), cleared in rally mode (`0x40944`); also set by the rpm clamp (`0x3ed41`) and on
@@ -53,7 +58,7 @@ static reading, not checked by emulation or in the game.
   go, the HUD bar appearing at tick 360, and the shift keys ignored while the clock is under 300 (`0x48714`, see
   EXE.md "Gearbox"). Reloaded today starts driving at once and the HUD bar shows from the start. Also decide
   what a false start / launch at the light does (as in the game: nothing special?), and the race clock source
-  for the HUD (simulated time today).
+  for the HUD (simulated time today). Only with the race simulation on (`main.gd` `_set_race_sim`, `--race`).
 - [ ] Low-gravity bit (never set; maybe a removed cheat).
 - [ ] Unit of the statistics clock `[0x65c94]` unknown.
 

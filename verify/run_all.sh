@@ -1,6 +1,7 @@
 #!/bin/sh
 # Standard regression of NFSSE Reloaded. Run from anywhere:  sh verify/run_all.sh [--emu]
-#   Godot checks (PASS / FAIL, exit code 1 on any FAIL): accel, full AL1 drive, wheel pose, ends of the open roads.
+#   Godot checks (PASS / FAIL, exit code 1 on any FAIL): accel, full AL1 drive, wheel pose, ends of the open roads
+#   (race simulation on: the game's take-over; off, the default: reset to the start past either end).
 #   --emu (or automatically when the venv verify/emu/out/venv exists and NFS.EXE is found):
 #   the EXE comparisons scen.py, jumps.py --cases, drive_keys.py and gearbox.py, printed for reading (no PASS / FAIL).
 # Environment: NFSSE_GAME (required: game folder, read only), GODOT (Godot 4.5 binary), NFSSE_VERIFY_OUT, PYTHON.

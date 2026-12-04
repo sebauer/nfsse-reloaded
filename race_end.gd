@@ -1,5 +1,6 @@
 ## The ends of an open road: what the game does when the player's car is not racing (before the start area,
-## past the finish line), plus a Reloaded stop at the last node.
+## past the finish line; only with the race simulation on, `enabled`), plus Reloaded's reset to the start when
+## the car leaves the road data at either end (always on).
 ##
 ## Game (static reading, not emulated): the player input routine 0x10400 asks 0x5162c for the race status after
 ## reading the keys. On an open road ([0x5bb80] = 0, 0x5169a): segment < 12 -> 1 (and the car's z is held at
@@ -19,10 +20,23 @@
 ## The brake pedal in the second branch stays as the player's keys left it.
 ##
 ## Reloaded: car_model.gd has no handbrake (the game's handbrake key is not ported). The turn is steered as in
-## the game without it, unless the car model offers a `handbrake` property. Past the last node of an open road
-## (only reachable without the finish logic, or if the turn does not stop the car) Reloaded holds the car at
-## the last node like the game holds it at z = 18 m at the start: the game itself has no road there (its block
-## loader waits for a key past the end of the data, EXE.md "Draw distance above 28").
+## the game without it, unless the car model offers a `handbrake` property.
+##
+## Race simulation (Reloaded option, main.gd checkbox "Race simulation" / `--race`, default off): `enabled`
+## switches the race logic above on. Off, nothing of it runs: no race status, no start-area hold, no take-over.
+## (The start countdown, TODO.md "Start countdown", is meant to hang on the same switch.)
+##
+## Leaving the road (Reloaded, always on, also with the race simulation off): the game itself has no road beyond
+## the data (its block loader waits for a key past the end of the data, EXE.md "Draw distance above 28"), and
+## Reloaded's virtual road would just extend the plane of the end segment into the void. On an open road the car
+## is therefore put back at the start (as with R) after the physics tick in which
+## - its origin is more than VOID_MARGIN m past the last node, measured along the road direction of the last
+##   segment (the last node has no orientation of its own: 0 in the TRI), or
+## - more than VOID_MARGIN m behind node 0, along node 0's direction, or
+## - it is more than VOID_DEPTH m below the road plane under it (a guard; the physics keeps it above the road).
+## The segment tracking clamps at the ends (segment 0 / nodes − 2), so the first two only apply there.
+## Circuits have no ends: nothing happens there. `void_resets` counts the resets; main.gd then does the rest of
+## its reset (camera, skid marks, HUD).
 class_name RaceEnd
 extends RefCounted
 
@@ -36,13 +50,16 @@ const STEER_STEP := 3.0             # +0x502 ± 3 units per tick (0x1023b, 0x102
 const STEER_MAX := 25.0             # 0xffe70000 / 0x190000
 const ACROSS_TOL := PI / 16.0       # 0x80000 of 2^24: within 11.25 degrees of square to the road (0x101d3)
 
-var enabled := true                 # Reloaded: false = drive on past the finish (test helper)
+const VOID_MARGIN := 2.0            # Reloaded: m past the first / last node before the reset to the start
+const VOID_DEPTH := 10.0            # Reloaded: m below the road plane before the reset to the start
+
+var enabled := false                # race simulation (Reloaded option): false = none of the race logic runs
 var state := 0                      # car +0x4fe: 0 racing / not yet taken over, 1 handbrake turn, 2 stopping
 var ticks := 0                      # car +0x4fa
 var offset := 0.0                   # car +0x4f6: offset across the road (m, positive = right) when taken over
 var steer_g := 0.0                  # car +0x502 in the game's sense (positive = right)
 var _saved := {}                    # the car's input settings while the autopilot drives
-var end_stops := 0                  # ticks the car was held at the last node (Reloaded)
+var void_resets := 0                # Reloaded: resets to the start after leaving the road (never cleared)
 
 ## Race status of an open road for a car on segment `seg` (0x5162c): 0 racing, 1 before the start area,
 ## 2 finished. Circuits: always 0.
@@ -58,7 +75,7 @@ static func finish_segment(road: TrackRoad) -> int:
 
 func reset(car: CarModel) -> void:
 	_release(car)
-	state = 0; ticks = 0; offset = 0.0; steer_g = 0.0; end_stops = 0
+	state = 0; ticks = 0; offset = 0.0; steer_g = 0.0
 
 ## Replaces car.step(dt, throttle, brake, steer): the same fixed ticks, each one either the player's or the
 ## autopilot's (decided per tick, as the game does in its input routine).
@@ -78,7 +95,8 @@ func tick(car: CarModel, throttle: float, brake: float, steer_in: float, shift :
 		car._tick(throttle, brake, steer_in, shift)
 	else:
 		_autopilot(car, brake)
-	_end_stop(car)
+	if left_road(car):
+		reset(car); car.reset(); void_resets += 1
 
 func _take(car: CarModel) -> void:
 	if not _saved.is_empty(): return
@@ -128,17 +146,15 @@ func _autopilot(car: CarModel, player_brake: float) -> void:
 	car.v_long -= car.v_long / 8.0
 	car._tick(thr, brk, 0.0)
 
-## Reloaded: past the last node of an open road the car is held at that node's line and its speed along the
-## road removed (the game never gets there, see above).
-func _end_stop(car: CarModel) -> void:
+## Reloaded: has the car left the road data of an open road (see the top: past an end, or far below the road)?
+static func left_road(car: CarModel) -> bool:
 	var road := car.track
-	if road == null or road.closed or car.segment < road.count - 2: return
-	var last := road.count - 1
-	var h := road.heading[last - 1]           # the last node has no next node: its orientation is 0 in the TRI
-	var fwd := Vector2(sin(h), cos(h))
-	var over := (car.pos - Vector2(road.pos[last].x, road.pos[last].z)).dot(fwd)
-	if over <= 0.0: return
-	car.pos -= fwd * over
-	var v := car.vel.dot(fwd)
-	if v > 0.0: car.vel -= fwd * v
-	end_stops += 1
+	if road == null or road.closed or road.count < 3: return false
+	if car.height < car.road_height - VOID_DEPTH: return true
+	if car.segment >= road.count - 2:
+		var last := road.count - 1
+		var h := road.heading[last - 1]
+		var p := car.pos - Vector2(road.pos[last].x, road.pos[last].z)
+		if p.dot(Vector2(sin(h), cos(h))) > VOID_MARGIN: return true
+	if car.segment <= 0 and road.along(0, car.pos) < -VOID_MARGIN: return true
+	return false
