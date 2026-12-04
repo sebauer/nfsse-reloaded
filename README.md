@@ -593,7 +593,7 @@ sun shadows of the track and of the car itself, ambient, tunnel light) and gives
   `scene_forward_clustered.glsl`); and its sun lobe at the coat's roughness is a faint dot. So the lit body shader
   adds the coat itself, as emission: (1) the horizon panorama (same picture and mapping as the sky shader, mipmapped,
   blurred by the coat roughness; on the test ground the procedural sky's colours) along the mirrored view ray,
-  × Schlick Fresnel (4 %) × coat × reflection strength × `COAT_SKY_GAIN` (2.5, a sky brighter than its LDR picture),
+  × Schlick Fresnel (4 %) × coat × reflection strength × `COAT_SKY_GAIN` (1.0),
   minus the 1 × Godot adds itself without the probe, so the coat looks the same with and without "Reflect scenery";
   below the picture the ground (`COAT_GROUND`, dark asphalt) instead of the picture's bottom colour (the sea on the
   coast tracks), which gives the body sides a sharp sky / ground line; (2) a sun glint: a gaussian lobe of

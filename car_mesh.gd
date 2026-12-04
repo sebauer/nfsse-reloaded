@@ -179,7 +179,7 @@ const MAT_PARAMS := {
 ## reflection strength × COAT_SKY_GAIN, minus what Godot adds itself (1 × without the probe), so the coat looks
 ## the same with and without "Reflect scenery". Gain > 1 = a brighter sky than the picture's LDR values (the real
 ## sky is brighter than a sunlit paint's diffuse light). In tunnels it fades out with refl_k like the rest.
-const COAT_SKY_GAIN := 2.5
+const COAT_SKY_GAIN := 1.0
 ## Below the panorama the coat reflects the ground, not the picture's bottom colour (on the coast tracks that is the
 ## sea, which turned the car's lower sides cyan): dark asphalt, so the sky / ground edge draws the sharp horizon
 ## line along the body sides that reads as gloss.
@@ -351,7 +351,7 @@ uniform vec3 sky_bottom : source_color = vec3(0.2, 0.169, 0.133);
 uniform vec4 sky_map = vec4(2.0, 174.6, 105.0, 130.0);   // widths per turn, rows per tan, horizon row, height
 uniform float sky_fade = 0.0;   // top fade rows
 uniform bool sky_mirror = false;
-uniform float coat_gain = 2.5;  // COAT_SKY_GAIN
+uniform float coat_gain = 1.0;  // COAT_SKY_GAIN
 uniform vec3 coat_ground : source_color = vec3(0.06);   // COAT_GROUND
 uniform vec3 sun_dir = vec3(0.321, 0.766, 0.557);   // towards the sun (world; main.gd SUN_ROTATION_DEG)
 uniform vec3 sun_col = vec3(0.8);               // sun colour × energy
