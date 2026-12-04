@@ -82,12 +82,13 @@ const WELL_COLOR := Color(0.045, 0.045, 0.05)
 ## (vertical rays through all body triangles across the tyre width over the middle 80 % of its length; the
 ## smaller of the axle's two sides; 0 where the tyre already reaches through: Viper front 3.2 cm, MRX7 7 ... 8 cm,
 ## TSUPRA rear 0.7 cm, all others 0) and rise by at most EXTEND_MAX. A pose beyond that is scaled back (pitch and roll
-## together) and the spring's speed dropped (bump stop): with 2.5 cm about 1.1° pitch and 1.5° roll, the game's
+## together) and the spring's speed dropped (bump stop): with 1.75 cm about 0.75 ... 0.85° pitch (Viper braking 1.6°:
+## front gap) and 0.8 ... 1° roll, the game's
 ## targets reach 1.6 ... 2.3° braking, 1.5° accelerating, 3.5° roll. The low-poly model has no separate wheels:
 ## it is rotated as a whole about the same pivot, without the lift.
 const SPRING_HZ := 1.7
 const SPRING_ZETA := 0.55
-const RIDE_LIFT := 0.025
+const RIDE_LIFT := 0.0175
 const EXTEND_MAX := 0.05
 
 const TYRE_SHADER := """

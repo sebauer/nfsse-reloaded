@@ -325,10 +325,10 @@ Not as in the game (modernisation, see docs/EXE.md "Car model" for what the game
   arch cut-out moves with the body) pitches and rolls, about the wheel centres' mean height halfway between the
   axles. The game's lean (above) is the target of a damped spring per axis (pitch, roll), stepped exactly per
   drawn frame: 1.7 Hz, damping ratio 0.55 (about 13 % overshoot, a small rebound after braking). The body is
-  raised 2.5 cm (the game's tyres touch the fenders: no room to compress otherwise). Per wheel the body above the
-  tyre top may come down by 2.5 cm + the measured gap between tyre and body (vertical rays; the smaller side of
+  raised 1.75 cm (the game's tyres touch the fenders: no room to compress otherwise). Per wheel the body above the
+  tyre top may come down by 1.75 cm + the measured gap between tyre and body (vertical rays; the smaller side of
   the axle; Viper front 3.2 cm, MRX7 7 ... 8 cm, most others 0) and rise by 5 cm; beyond that the pose is scaled
-  back (bump stop). In practice about 1.1° pitch and 1.5° roll; the game's targets reach 1.6 ... 2.3° braking,
+  back (bump stop). In practice about 0.8° pitch (Viper braking 1.6°, its front gap) and 0.8 ... 1° roll; the game's targets reach 1.6 ... 2.3° braking,
   1.5° accelerating, 3.5° roll. The low-poly model turns as a whole about the same pivot. Trace:
   `verify/suspension.gd` (prints, no check).
 

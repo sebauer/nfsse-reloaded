@@ -154,10 +154,10 @@ static reading, not checked by emulation or in the game.
 
 - [x] Suspension travel (visual pseudo-sim): the wheels stay on the road, only the body + well liners pitch/roll
   about the wheel centres' height between the axles; the game's lean is the target of a damped spring per axis
-  (1.7 Hz, zeta 0.55), body raised 2.5 cm, travel limited per wheel from the geometry (car_mesh.gd SPRING_HZ,
+  (1.7 Hz, zeta 0.55), body raised 1.75 cm (2.5 cm looked too high), travel limited per wheel from the geometry (car_mesh.gd SPRING_HZ,
   README "Car model"). Left: no per-wheel road contact (the wheels follow the body's road plane as before, not
   the road under each tyre); no heave (vertical bounce on landings / bumps, e.g. from the landing shake); the
-  travel limit cuts most of the game's lean (1.1° pitch / 1.5° roll of 1.6 ... 3.5°): a per-car lift or
+  travel limit cuts most of the game's lean (about 0.8° pitch / 1° roll of 1.6 ... 3.5°): a per-car lift or
   scaled-down targets may look better; RIDE_LIFT, spring constants and limits not tuned by eye in motion.
 
 ## Verification debt
