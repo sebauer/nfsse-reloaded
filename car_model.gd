@@ -1007,11 +1007,12 @@ func _road_assist(v: Vector2) -> Vector2:
 	return dir * al + lft * ac
 
 ## Heading pull while rolled (0x41565..0x4166e): with |roll| over 3 units the heading turns by
-## sin(roll) x speed x (orientation of the next node - this one) / 128. The two orientations are each
-## taken in -180..180 degrees and not wrapped after the subtraction, as in the game.
+## sin(roll) x speed x (orientation of the next node - this one) / 128. The difference wraps in the game
+## (16-bit angle arithmetic, emulated in verify/emu/heading_wrap.py): at the +-180 degree wrap of the road
+## heading the step is the real 1..3 degrees, not about 357 (that was the phantom push on TR1-TR4).
 func _roll_pull() -> void:
 	if absf(roll_g) <= 3.0: return
-	var d := track.heading[track.node(segment + 1)] - track.heading[track.node(segment)]
+	var d := wrapf(track.heading[track.node(segment + 1)] - track.heading[track.node(segment)], -PI, PI)
 	heading -= sin(floorf(roll_g * 4.0) * TAU / 1024.0) * v_long * d / 128.0
 
 ## Grip bonus (0x4071c), added to both axle limits and to the lateral cap of the next tick:
