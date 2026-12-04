@@ -72,6 +72,14 @@ static reading, not checked by emulation or in the game.
   missing faces, alpha handling of the materials in main.gd) or in our code (camera near plane, road overlay).
   Compare with the game.
 
+- [ ] Sun position (Sebastian, 2026-12-03): set the sun (direction, and with it the shadows; probably colour and
+  energy too) per track and per time of day (the T01/M01/R01 variants) so that it fits the horizon picture, e.g.
+  low and orange for the dusk variants, the sun disc of the picture in the right place. Today one fixed sun serves
+  every track (see the light constants at the top of main.gd). Needs: a per-track/variant table or values read from
+  the horizon picture (brightest spot / sun disc), and a selector for the variant (Reloaded currently uses R01
+  everywhere, TR5 M01). Check whether the game has any light direction at all (it draws unlit textures), otherwise
+  this is a Reloaded-only choice.
+
 - [ ] Cockpit: transition mode 10 (back into the seat) **missing**. The view offsets of modes 0/1 (lean, body
   shake, gravel/landing shake `0x316af`) are ported; the gravel shake is rolled per rendered frame (the game:
   per drawn frame, i.e. at its frame rate) and moves the mirror too (game mirror matrix not traced); camera
