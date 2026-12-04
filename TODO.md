@@ -271,9 +271,6 @@ static reading, not checked by emulation or in the game.
   640x384 window below the 32-row bar).
 - [ ] Chase camera: the "at most 6 m above ground" clamp (`0x13e9a`) **missing**; whether `0x136b0` runs per
   tick or per frame is **unconfirmed**. Road cameras (modes 4+) **missing**.
-- [ ] Horizon on circuits (TR1-TR7): the game draws a 3D ring (`0x4ace8`), NFSSE Reloaded the panorama sky with the
-  ring's vertical placement (`HORIZON_RING_LO`, see the TR3/TR6/TR7 item); the 16-sector polygon shape, the ring's
-  radius/height and the 7-sector draw range are **not** ported.
 - [ ] Cockpit: radar lights stay dark (no police); speedometer always mph; needles not snapped to pixels;
   gear lever animation **unconfirmed**; in-cockpit key toggles and texts (`0x2f644`, `0x30d8c`) **missing**.
 - [x] Car model: the game's high-poly model from the CFM (`toolkit/nfsse/cfm.py`, `car_mesh.gd`), every car with an export,
