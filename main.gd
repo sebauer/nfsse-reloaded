@@ -230,7 +230,8 @@ func _ready() -> void:
 	_build_ui()
 	_scan_cars()
 	for a in OS.get_cmdline_user_args():
-		if a.begins_with("--shot="): shot_frames = 0
+		if a.begins_with("--shot="): shot_frames = 0; car.start_in_gear = true; car.reset()   # scripted runs start in D
+		if a == "--manual": gearbox_check.button_pressed = false                            # manual gearbox
 		if a.begins_with("--seg="): shot_seg = int(a.substr(6))
 		if a == "--nopanel": ui_panel.visible = false
 		if a == "--stand": shot_stand = true
@@ -267,7 +268,9 @@ func _start_at(seg: int) -> void:
 func _setup_input() -> void:
 	var map := {
 		"throttle": [KEY_UP, KEY_W], "brake": [KEY_DOWN, KEY_S],
-		"left": [KEY_LEFT, KEY_A], "right": [KEY_RIGHT, KEY_D], "reset": [KEY_R], "horn": [KEY_H], "view": [KEY_C], "panel": [KEY_F1],
+		"left": [KEY_LEFT], "right": [KEY_RIGHT, KEY_D], "reset": [KEY_R], "horn": [KEY_H], "view": [KEY_C], "panel": [KEY_F1],
+		# the game's shift keys A / Z (0x48714); T switches automatic / manual (Reloaded)
+		"shift_up": [KEY_A], "shift_down": [KEY_Z], "gearbox": [KEY_T],
 	}
 	for action in map:
 		if not InputMap.has_action(action): InputMap.add_action(action)
@@ -674,6 +677,10 @@ func _build_ui() -> void:
 	mode.focus_mode = Control.FOCUS_NONE
 	mode.toggled.connect(func(on): car.mode_m = on; car._update_limits(0.0))
 	box.add_child(mode)
+	gearbox_check = CheckBox.new(); gearbox_check.text = "Automatic gearbox (player option +0x3e9; T, shift A / Z)"
+	gearbox_check.focus_mode = Control.FOCUS_NONE; gearbox_check.button_pressed = car.auto_shift
+	gearbox_check.toggled.connect(func(on: bool) -> void: car.set_automatic(on))
+	box.add_child(gearbox_check)
 	for opt in [["Fix steering overflow (0x40e3c)", func(on: bool) -> void: car.fix_steer_overflow = on],
 			["Enhanced: keyboard steering × 2 (steer=2)", func(on: bool) -> void: car.steer_kbd_mult = 2 if on else 1],
 			["Enhanced: fine analog steering (analog)", func(on: bool) -> void: car.analog_fine = on]]:
@@ -803,14 +810,18 @@ var cam_pan := 0.0           # Reloaded: chase views orbit the car by this angle
                              # seen from above, the camera swings out to the car's right)
 var pan_slider: HSlider
 var steer_pad := false       # steering with the gamepad's left stick (the game's joystick path)
+var gearbox_check: CheckBox  # automatic / manual gearbox (T)
 
 ## Simulation runs in the car's own fixed 30 Hz ticks; stepped here per rendered frame.
 func _simulate(dt: float) -> void:
 	if Input.is_action_just_pressed("reset"): _reset()
+	if Input.is_action_just_pressed("gearbox"): gearbox_check.button_pressed = not car.auto_shift   # calls set_automatic
 	var i := _input_axis()
 	snd.horn = Input.is_action_pressed("horn")
 	snd.listener_distance = cam.position.distance_to(body.position)
-	car.step(dt, i[0], i[1], i[2])
+	# shift key held (the car acts on a new press, 0x48714): 1 = down (Z), 2 = up (A)
+	var shift := 2 if Input.is_action_pressed("shift_up") else (1 if Input.is_action_pressed("shift_down") else 0)
+	car.step(dt, i[0], i[1], i[2], shift)
 
 ## Back to the start: the origin of the test ground or the start of the track.
 func _reset() -> void:
@@ -887,7 +898,7 @@ func _process(dt: float) -> void:
 		for w in body.get_children():
 			if w.name.begins_with("wheel_f"): w.rotation.y = deg_to_rad(car.steer_eff * 360.0 / 256.0)
 	var d := car.dbg
-	var gname := "R" if car.gear == -2 else ("N" if car.gear == -1 else str(car.gear + 1))
+	var gname := "%s (%s; A/Z shift, T)" % [car.gear_name(), "auto" if car.auto_shift else "manual"]
 	hud.text = "%s   %3d km/h   Gear %s   %5d rpm%s\nSlip angle F %5.1f°  R %5.1f°   Grip usage F %3d%%  R %3d%%\nGrip limit F %4.1f  R %4.1f m/s²   Long. %5.1f  Lat. %5.1f m/s²   Yaw %5.1f°/s\nSteering %s %5.1f  effective %5.1f (1/256 circle)%s%s\n%s\nArrows/WASD · R = reset · H = horn · C = view · F1 = panel · gamepad" % [
 		car.car_name, int(car.v_long * 3.6), gname, int(car.rpm), "  [Rally]" if car.mode_m else "",
 		d.get("slip_f", 0.0), d.get("slip_r", 0.0), int(d.get("sat_f", 0.0) * 100), int(d.get("sat_r", 0.0) * 100),

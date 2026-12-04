@@ -8,7 +8,8 @@ func _init() -> void:
 		if a.begins_with("--out="): dst = a.substr(6)
 	var sched: Array = JSON.parse_string(FileAccess.get_file_as_string(src))
 	var car := CarModel.new()
-	car.auto_reverse = false; car.steer_input = false; car.ramp_pedals = false
+	car.steer_input = false; car.ramp_pedals = false
+	car.start_in_gear = true
 	car.load_pbs(JSON.parse_string(FileAccess.get_file_as_string("res://cars/DVIPER.json")))
 	var out := ""
 	for seg in sched:

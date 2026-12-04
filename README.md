@@ -16,8 +16,15 @@ Viper, full throttle from standstill, measured like the game's statistics (clock
 2.24, quarter mile = 403 m of speedometer distance): 0–60 mph 4.9 s, 0–100 mph 10.8 s, quarter mile 13.4 s at
 114 mph. The game on Rusty Springs: 4.8 s, 10.6 s, 13.2 s at 111 mph.
 
-"Rally mode" switches the global flag `[0x4dd2c]`: the game's rally cheat, off in a normal race. The
-gearbox is the game's automatic (shift points from the PBS); there are no keys for manual shifting.
+"Rally mode" switches the global flag `[0x4dd2c]`: the game's rally cheat, off in a normal race.
+
+Gearbox as in the game (selector `+0x3e9`, shift keys `0x48714`, checked by emulation: `verify/emu/gearbox.py`):
+the car starts in N. Automatic (default): `A` moves the selector up R → N → D, `Z` down D → N → R (down from D
+gives N at any speed; R only by selecting it, and in R the throttle drives backwards). In D the gears change by
+the PBS shift points. Manual: `A` / `Z` one gear up / down, from 1st down to N and R. `T` (or the panel's
+checkbox, or `--manual`) switches between automatic and manual while driving; the game takes it once per race
+from the player option (the manual has no 248/256 efficiency loss). Left out: the game ignores the shift keys
+during the start countdown.
 
 ## Setup
 
@@ -66,14 +73,15 @@ python3 toolkit/nfsse/cfm.py export <game>/SIMDATA/CARFAMS cars/model
 
 Then open this folder (the repository root) in Godot 4.5 and run it (F5).
 
-Controls: arrows or WASD, `R` = reset, `H` = horn, `C` = next view (cockpit, in-car, chase near, chase far),
+Controls: arrows (or W / S / D), `A` / `Z` = shift up / down, `T` = automatic / manual gearbox, `R` = reset, `H` = horn, `C` = next view (cockpit, in-car, chase near, chase far),
 `F1` = hide the settings panel, gamepad (left stick, triggers).
 
 Command line (after `--`): `--track=AL1`, `--seg=300`, `--car=CZR1`, `--cam=0..3` (game view, 4 = the old
 NFSSE Reloaded camera), `--pan=<deg>` (camera pan), `--nopanel`, `--shot=<png>`, `--stand`, `--speed=<km/h>`,
 `--steer=<-1..1>` (with `--seg` and `--shot`: steering held, 1 = left key), `--brake`, `--shotair=<n>`,
 `--shotframe=<n>` (with `--seg`: shoot at drawn frame n instead of 120), `--release=<n>` (with `--brake`: release
-the brake below 50 km/h and shoot n frames later).
+the brake below 50 km/h and shoot n frames later), `--manual` (manual gearbox). Screenshot runs (`--shot`)
+start in D, every other start in N.
 
 ## Sound
 
@@ -110,8 +118,6 @@ Approximated or missing:
 - The pan in the outside view is always centre (the game takes it from the camera angle).
 - No opponents, traffic or police, no car-to-car crashes, no landing thump (the physics is planar), no ABS
   (in the game it silences the tyres while it works).
-- NFSSE Reloaded's automatic reverse changes gears without the game's gear selection, so its shift sound when
-  selecting reverse is NFSSE Reloaded's own timing.
 
 ## Steering
 

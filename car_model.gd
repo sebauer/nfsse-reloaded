@@ -58,8 +58,10 @@ var pbs := {}                       # the JSON the car came from
 var car_name := "car"
 var model_box := Vector3.ZERO       # the 3D model's box in m (x width, y height, z length; +0x64e/+0x652/+0x64a), 0 = none
 var mode_m := false                 # global flag [0x4dd2c]: the rally mode cheat; 0 in a normal race
-var auto_shift := true              # automatic gearbox (player option): shifts by 0x188a0, efficiency x 248/256
-var auto_reverse := true            # Reloaded: brake at standstill selects reverse, throttle first gear
+var auto_shift := true              # automatic gearbox (player option): shifts by 0x188a0, efficiency x 248/256;
+                                    # change it while driving with set_automatic()
+var start_in_gear := false          # tests: reset() puts the car in D / 1st with the clutch engaged (the state the
+                                    # emulator harness starts from); false = the game's start in N (0x50915)
 var ramp_pedals := true             # pedals follow the input with the game's rates (0x48990 / 0x48a80)
 var steer_analog := false           # steering device: false = keys (0x483e4), true = joystick (0x4853c)
 var steer_kbd_mult := 1             # Enhanced option steer=2: keyboard step x 2 (patched loads at 0x4840b..)
@@ -76,11 +78,14 @@ var v_long := 0.0                   # +0x68, m/s
 var yaw := 0.0                      # +0x74, units of YAW_UNIT deg/s
 var steer := 0.0                    # +0x18, units of 1/256 circle; positive = left here, right in the game
 var steer_eff := 0.0                # steering angle the front axle uses (0x40e05), same units
-var gear := 0                       # +0x3ed: -2 = R, -1 = N, 0 = 1st
+var gear := -1                      # +0x3ed: -2 = R, -1 = N, 0 = 1st
+var selector := 2                   # +0x3e9 of the automatic: 1 = R, 2 = N, 3 = D (the manual gearbox has 0 there)
+var shift_key_prev := 0             # +0x3d5: shift key state of the last input call (0 none, 1 down, 2 up)
+var pedal_saved := 0                # +0x3b5: throttle pedal saved at a gear change, put back at its end
 var rpm := 800                      # +0x3c1
 var rpm_road := 700                 # +0x3c5, rpm from the road speed +0x6c (min 700)
 var v_engine := 0.0                 # +0x6c, road speed the engine sees (above v_long while the wheels spin)
-var clutch := true                  # +0x3f1, engaged
+var clutch := false                 # +0x3f1, engaged
 var clutch_ticks := -1              # +0x3bd, countdown of a gear change; -1 = none
 var shifting := false               # +0x3f9, throttle cut during a gear change
 var wheelspin := false              # [0xc288], set by the engine in first gear, cleared every tick
@@ -235,8 +240,12 @@ func to_pbs() -> Dictionary:
 func reset() -> void:
 	pos = Vector2.ZERO; heading = 0.0; vel = Vector2.ZERO; v_lat = 0.0; v_long = 0.0; yaw = 0.0; steer = 0.0
 	steer_eff = 0.0; front_flags = 0; slide_f = 0.0; slide_r = 0.0; skid_f = false; skid_r = false; squeal = false
-	gear = 0; rpm = int(p.get("idle", 800.0)); rpm_road = 700; v_engine = 0.0; accel_long = 0.0
-	clutch = true; clutch_ticks = -1; shifting = false; wheelspin = false; rear_flags = 0; over_rear = 0.0
+	rpm = int(p.get("idle", 800.0)); rpm_road = 700; v_engine = 0.0; accel_long = 0.0
+	# the race start (0x50901): N, clutch open, no gear change running; the automatic's selector in N (0x5115c)
+	gear = -1; selector = 2; clutch = false
+	if start_in_gear: gear = 0; selector = 3; clutch = true
+	shift_key_prev = 0; pedal_saved = 0
+	clutch_ticks = -1; shifting = false; wheelspin = false; rear_flags = 0; over_rear = 0.0
 	speed_est = 0.0; pedal_pos = 0; brake_pos = 0
 	_acc = 0.0
 	segment = 0; surface = 0; surf_flag = 0; grip_bonus = 0.0; road_offset = 0.0; height = 0.0; pitch = 0.0; roll = 0.0
@@ -359,7 +368,7 @@ func _update_limits(ax: float) -> void:
 
 ## Engine rpm (0x3ea98). Returns the pedal the rest of the tick sees: 0 during a gear change.
 func _rpm_update(pedal: int) -> int:
-	if shifting: pedal = 0
+	if shifting: pedal = 0; pedal_pos = 0          # 0x3eab0 zeroes +0x3b1 itself; +0x3b5 keeps the old value
 	rpm_road = maxi(_road_rpm(v_engine, gear), 700)
 	var limit := (int(p.redline) * pedal) >> 8
 	if not clutch:
@@ -385,18 +394,76 @@ func _rpm_update(pedal: int) -> int:
 	rpm_road = mini(rpm_road, RPM_MAX)
 	return pedal
 
+## Gearbox part of the tick (0x40a3e): the automatic in D runs 0x3e9c4; in R / N the selector forces the gear
+## every tick (0x40a56). The manual gearbox does nothing here (its countdown runs in the input code, 0x48941).
+func _gearbox() -> void:
+	if not auto_shift: return
+	if selector == 3: _shift()
+	elif selector == 2: gear = -1
+	elif selector == 1: gear = -2
+
 ## Gear change of the automatic (0x3e9c4, every tick in D): the clutch stays open for shift_ticks
 ## ticks with the throttle cut, then the gear selection 0x188a0 runs again.
 func _shift() -> void:
-	if not auto_shift or gear < 0: return
 	if clutch_ticks > 0: clutch_ticks -= 1
 	if clutch_ticks == 0:
-		clutch = true; clutch_ticks = -1; shifting = false
+		clutch = true; clutch_ticks = -1; shifting = false; pedal_pos = pedal_saved     # 0x3e9e7..0x3ea07
 	if clutch_ticks >= 0: return
 	var before := gear
 	_select_gear()
 	if gear != before:
+		pedal_saved = pedal_pos
 		shifting = true; clutch = false; clutch_ticks = int(p.shift_ticks)
+
+## Shift keys (0x48714, called by the input code before the pedals): key 0 = none, 1 = down, 2 = up; a
+## change only on a new press (+0x3d5 holds the last state). Automatic: the selector moves R - N - D (down
+## from D goes to N at any speed, up from N to D in first gear with the clutch open for shift_ticks + 1
+## ticks). Manual: one gear down (clutch open for shift_ticks / 2) or up (shift_ticks), from 1st down to N
+## and on to R. Then the manual's clutch countdown. SIMPLIFIED: the game ignores the keys while its race
+## clock [0x65c94] is under 300 (the start countdown), and the up shift of a car with +0x48a = 4 (not the
+## player's) sometimes takes 3 ticks more; both left out.
+func _shift_keys(key: int) -> void:
+	var press := key != shift_key_prev
+	if auto_shift:
+		if press and key == 1 and selector >= 2:
+			selector -= 1
+			if selector == 2: gear = -1; clutch = false
+			else: gear = 0; clutch = true; shifting = false          # R: the tick turns gear 0 into -2
+		elif press and key == 2 and selector <= 2:
+			selector += 1
+			if selector == 2: clutch = false; gear = -1
+			else:
+				gear = 0; clutch = false; shifting = true
+				clutch_ticks = int(p.shift_ticks) + 1; pedal_saved = pedal_pos
+	else:
+		if press and key == 1 and gear >= -1:
+			gear -= 1; clutch = false; shifting = true
+			clutch_ticks = int(p.shift_ticks) / 2; pedal_saved = pedal_pos
+		elif press and key == 2 and gear + 3 < p.gear_ratio.size():
+			gear += 1; clutch = false; shifting = true
+			clutch_ticks = int(p.shift_ticks); pedal_saved = pedal_pos
+	shift_key_prev = key
+	if not auto_shift and clutch_ticks > -1:                       # 0x48941
+		if clutch_ticks == 0:
+			shifting = false; pedal_pos = pedal_saved
+			if gear != -1: clutch = true
+		clutch_ticks -= 1
+
+## Switches between the automatic and the manual gearbox while driving (the game sets it once per race from
+## the player option). A running gear change is finished at once; the automatic's selector follows the gear.
+func set_automatic(on: bool) -> void:
+	if on == auto_shift: return
+	auto_shift = on
+	if clutch_ticks >= 0 or shifting:
+		clutch_ticks = -1; shifting = false; pedal_pos = pedal_saved
+	clutch = gear != -1 and on_ground
+	selector = 1 if gear == -2 else (2 if gear == -1 else 3)
+
+## Gear for display: R, N, the gear number, with the automatic D and the gear (e.g. "D3").
+func gear_name() -> String:
+	if gear == -2: return "R"
+	if gear == -1: return "N"
+	return ("D%d" if auto_shift else "%d") % (gear + 1)
 
 ## Gear selection (0x188a0): up when the road rpm in this gear passes the PBS shift rpm (0x294),
 ## down when the road rpm in the gear below would be under 15/16 of that gear's shift rpm.
@@ -659,11 +726,12 @@ func _steer_analog(x: float) -> void:
 		steer += clampf(e, -r, r)
 
 ## Advances real time dt in fixed 1/30 s ticks.
-func step(dt: float, throttle: float, brake: float, steer_in: float) -> void:
+## shift: the shift key held now (0 none, 1 down, 2 up); the car acts on a new press (0x48714).
+func step(dt: float, throttle: float, brake: float, steer_in: float, shift := 0) -> void:
 	_acc += dt
 	while _acc >= 1.0 / TICK:
 		_acc -= 1.0 / TICK
-		_tick(throttle, brake, steer_in)
+		_tick(throttle, brake, steer_in, shift)
 
 ## Sets the car-frame speed directly (tests): forward and left in m/s.
 func set_speed(forward: float, left := 0.0) -> void:
@@ -678,7 +746,7 @@ func render_pos() -> Vector2:
 func render_heading() -> float:
 	return lerp_angle(prev_heading, heading, clamp(_acc * TICK, 0.0, 1.0))
 
-func _tick(throttle: float, brake: float, steer_in: float) -> void:
+func _tick(throttle: float, brake: float, steer_in: float, shift := 0) -> void:
 	var dt := 1.0 / TICK
 	prev_pos = pos; prev_heading = heading; prev_pitch = pitch; prev_roll = roll
 	prev_shake_pitch = shake_pitch; prev_shake_roll = shake_roll
@@ -691,21 +759,17 @@ func _tick(throttle: float, brake: float, steer_in: float) -> void:
 	if not steer_input: pass
 	elif steer_analog: _steer_analog(steer_in)
 	else: _steer_keys(signi(int(roundf(steer_in))) if abs(steer_in) >= 0.5 else 0)
-	# reverse on brake at standstill (game: gear select)
-	if auto_reverse:
-		if gear >= 0 and brake > 0.1 and v_long < 0.5 and throttle < 0.1 and clutch: gear = -2
-		elif gear == -2 and throttle > 0.1 and v_long > -0.5: gear = 0
-	var pedal_in := throttle; var brk := brake
-	if gear == -2: pedal_in = brake; brk = throttle
-	if ramp_pedals: _pedals(pedal_in, brk)
+	# shift keys, then the pedals (0x48990 calls 0x48714 first); in R the throttle drives backwards
+	_shift_keys(shift)
+	if ramp_pedals: _pedals(throttle, brake)
 	else:
-		pedal_pos = int(round(clamp(pedal_in, 0.0, 1.0) * 255.0))
-		brake_pos = int(round(clamp(brk, 0.0, 1.0) * 255.0))
+		pedal_pos = int(round(clamp(throttle, 0.0, 1.0) * 255.0))
+		brake_pos = int(round(clamp(brake, 0.0, 1.0) * 255.0))
 	var brake_pedal := brake_pos
 	# drive train; like the game with the car-frame speed of the previous tick (0x40a37..0x40a78)
 	var pedal := _rpm_update(pedal_pos)
 	var was_shifting := shifting
-	_shift()
+	_gearbox()
 	if was_shifting and not shifting: pedal = pedal_pos        # 0x3ea07
 	var drive := _engine(pedal)
 	over_rear = 0.0                                             # 0x40aab

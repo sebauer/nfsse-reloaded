@@ -10,8 +10,9 @@ func _init() -> void:
 		if a.begins_with("--out="): dst = a.substr(6)
 	var cfg: Dictionary = JSON.parse_string(FileAccess.get_file_as_string(src))
 	var car := CarModel.new()
+	car.start_in_gear = true
 	car.load_pbs(JSON.parse_string(FileAccess.get_file_as_string("res://cars/DVIPER.json")))
-	car.auto_reverse = false; car.ramp_pedals = false; car.steer_input = true; car.steer_analog = false
+	car.ramp_pedals = false; car.steer_input = true; car.steer_analog = false
 	var out := ""
 	for row in cfg.sched:
 		car._tick(float(row[0]) / 255.0, float(row[1]) / 255.0, -float(row[2]))   # Reloaded: positive = left

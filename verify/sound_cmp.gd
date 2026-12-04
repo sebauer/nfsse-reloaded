@@ -12,8 +12,9 @@ func _initialize() -> void:
 		if a.begins_with("--out="): dst = a.substr(6)
 	var cfg: Dictionary = JSON.parse_string(FileAccess.get_file_as_string(src))
 	car = CarModel.new()
+	car.start_in_gear = true
 	car.load_pbs(JSON.parse_string(FileAccess.get_file_as_string("res://cars/DVIPER.json")))
-	car.steer_input = false; car.auto_reverse = false; car.ramp_pedals = false
+	car.steer_input = false; car.ramp_pedals = false
 	snd = CarSound.new()
 	root.add_child(snd)
 	snd.attach(car)

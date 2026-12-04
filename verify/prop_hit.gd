@@ -2,7 +2,8 @@ extends SceneTree
 # Prop hit: which AL1 props lie inside the barriers, and does a car placed on each one knock it over?
 func _init() -> void:
 	var car := CarModel.new()
-	car.auto_reverse = false; car.steer_input = false
+	car.steer_input = false
+	car.start_in_gear = true
 	car.load_pbs(JSON.parse_string(FileAccess.get_file_as_string("res://cars/DVIPER.json")))
 	var road := TrackRoad.load_json("res://tracks/AL1/AL1_road.json")
 	car.set_track(road)
