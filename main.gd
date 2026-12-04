@@ -119,9 +119,10 @@ const SUN_SHADOW_NORMAL_BIAS := 0.5
 ## that d = SUN_SHADOW_REF_DISTANCE gives the old values exactly (splits 4.8 / 14.4 / 36 m, Godot's fade start 0.8):
 ##   split_i [m] = SUN_SHADOW_SPLITS_i × 80 × (d / 80) ^ SUN_SHADOW_SPLIT_EXP_i   (fraction = split_i / d)
 ##   fade start  = 1 - SUN_SHADOW_FADE_M / d            (the last 16 m fade out, as at 80 m)
-## 350 m: splits 10 / 35 / 104 m, fade from 334 m; 500 m: 12 / 43 / 135 m. The near splits grow much slower than
-## d (square root for the first); the doubled shadow atlas (project.godot, 8192) keeps the car's shadow as sharp.
-const SUN_SHADOW_MAX_DISTANCE := 350.0
+## 110 m (default, the author's choice 2026-12-04): splits 5.6 / 17.4 / 45.6 m, fade from 94 m; 350 m: 10 / 35 /
+## 104 m, fade from 334 m; 500 m: 12 / 43 / 135 m. The near splits grow much slower than d (square root for the
+## first); the doubled shadow atlas (project.godot, 8192) keeps the car's shadow as sharp.
+const SUN_SHADOW_MAX_DISTANCE := 110.0
 const SUN_SHADOW_DIST_MIN := 80.0
 const SUN_SHADOW_DIST_MAX := 500.0
 const SUN_SHADOW_REF_DISTANCE := 80.0
@@ -133,8 +134,9 @@ const SUN_SHADOW_BLUR := 0.5
 ## filter, the old hard look): the High filter (also set in project.godot), a wider blur and a sun disc of
 ## SUN_SOFT_ANGLE_DEG, so that a shadow gets softer with the distance from its caster (PCSS). Godot's directional
 ## PCSS widens far more than a real sun (0.53°): at 0.1° the car's shadow is a faint smudge, at 0.5° it is gone,
-## so the angle stays tiny. The panel's softness slider scales only the blur (1 = SUN_SOFT_BLUR); the angle has its
-## own slider "Sun angle" (0 ... SUN_ANGLE_MAX_DEG°, default SUN_SOFT_ANGLE_DEG). Soft shadows off = angle 0.
+## so the angle stays tiny. The panel's softness slider k scales only the blur (blur = SUN_SOFT_BLUR × k, default
+## SUN_SOFT_DEFAULT_K); the angle has its own slider "Sun angle" (0 ... SUN_ANGLE_MAX_DEG°, default
+## SUN_SOFT_ANGLE_DEG). Soft shadows off = angle 0. Defaults k 1.5, 0.39°, 110 m: the author's choice (2026-12-04).
 ## --hardshadows / --softness=<k> / --sunangle=<deg> on the command line.
 ## Godot multiplies the depth bias by the blur (effective bias = shadow_bias × shadow_blur; tested: at blur 0 even
 ## bias 1.0 gives acne), so a small blur takes the bias with it and the road shadows itself (concentric moiré).
@@ -144,7 +146,8 @@ const SUN_SOFT_FILTER := RenderingServer.SHADOW_QUALITY_SOFT_HIGH
 const SUN_HARD_FILTER := RenderingServer.SHADOW_QUALITY_SOFT_LOW   # Godot's default
 const SUN_SOFT_BLUR := 1.5
 const SUN_SOFT_BLUR_MIN := 0.05
-const SUN_SOFT_ANGLE_DEG := 0.02
+const SUN_SOFT_DEFAULT_K := 1.5
+const SUN_SOFT_ANGLE_DEG := 0.39
 const SUN_ANGLE_MAX_DEG := 1.0
 
 ## Skid marks (Reloaded drawing; the condition is the game's, 0x671dc): strip pieces of SKID_PIECE_LEN m in a
@@ -360,7 +363,7 @@ func _build_world() -> void:
 	sun.light_energy = SUN_ENERGY
 	sun.shadow_enabled = true; sun.shadow_bias = SUN_SHADOW_BIAS; sun.shadow_normal_bias = SUN_SHADOW_NORMAL_BIAS
 	sun.shadow_blur = SUN_SHADOW_BLUR; sun.directional_shadow_blend_splits = true
-	add_child(sun); _set_soft_shadows(true, 1.0, SUN_SOFT_ANGLE_DEG); _set_shadow_distance(SUN_SHADOW_MAX_DISTANCE)
+	add_child(sun); _set_soft_shadows(true, SUN_SOFT_DEFAULT_K, SUN_SOFT_ANGLE_DEG); _set_shadow_distance(SUN_SHADOW_MAX_DISTANCE)
 
 	# ground with a 10 m grid
 	flat_root = Node3D.new(); add_child(flat_root)
@@ -970,8 +973,9 @@ func _set_shadow_distance(d: float) -> void:
 ## Game panel: "Soft shadows" checkbox, the softness slider (0 ... 2 × SUN_SOFT_BLUR) and the sun angle slider.
 func _add_shadow_controls(box: VBoxContainer) -> void:
 	var soft := CheckBox.new(); soft.focus_mode = Control.FOCUS_NONE
-	var k := HSlider.new(); k.min_value = 0.0; k.max_value = 2.0; k.step = 0.05; k.value = 1.0
-	k.focus_mode = Control.FOCUS_NONE; k.tooltip_text = "Shadow blur (1 = default; the sun angle has its own slider)"
+	var k := HSlider.new(); k.min_value = 0.0; k.max_value = 2.0; k.step = 0.05; k.value = SUN_SOFT_DEFAULT_K
+	k.focus_mode = Control.FOCUS_NONE
+	k.tooltip_text = "Shadow blur × k (default %.2f; the sun angle has its own slider)" % SUN_SOFT_DEFAULT_K
 	var al := Label.new(); al.add_theme_font_size_override("font_size", 13)
 	var an := HSlider.new(); an.min_value = 0.0; an.max_value = SUN_ANGLE_MAX_DEG; an.step = 0.01
 	an.value = SUN_SOFT_ANGLE_DEG; an.focus_mode = Control.FOCUS_NONE

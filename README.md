@@ -95,9 +95,9 @@ NFSSE Reloaded camera), `--pan=<deg>` (camera pan), `--nopanel` (both panels hid
 `--hudscale=<0.4..1>` (size of the HUD's tachometer and map, default 0.65), `--steer=<-1..1>` (with `--seg` and `--shot`: steering held, 1 = left key), `--brake`, `--shotair=<n>`,
 `--shotframe=<n>` (with `--seg`: shoot at drawn frame n instead of 120), `--release=<n>` (with `--brake`: release
 the brake below 50 km/h and shoot n frames later), `--manual` / `--auto` (gearbox; manual is the default), `--race` (race simulation on),
-`--hardshadows` (soft shadows off), `--softness=<k>` (shadow blur, 0 ... 2, 1 = default), `--sunangle=<deg>` (sun angle for
-the soft shadows, 0 ... 1°, default 0.02), `--shadowdist=<m>`
-(sun shadow range, 80 ... 500 m, default 350), `--staticprops` (animated props off), `--nocarmat` (car materials off: the game's unlit car), `--scenery`
+`--hardshadows` (soft shadows off), `--softness=<k>` (shadow blur × k, 0 ... 2, default 1.5), `--sunangle=<deg>` (sun angle for
+the soft shadows, 0 ... 1°, default 0.39), `--shadowdist=<m>`
+(sun shadow range, 80 ... 500 m, default 110), `--staticprops` (animated props off), `--nocarmat` (car materials off: the game's unlit car), `--scenery`
 (car reflects the scenery), `--reflect=<k>` (car reflection strength, 0 ... 2), `--matview` (car material classes in
 flat colours), `--print-fps` (with `--shot`: vsync off, prints the mean FPS from frame 61 to the shot).
 Screenshot runs (`--shot`) start in D, every other start in N.
@@ -388,11 +388,11 @@ unchanged like the track. Shadows keep the ambient part (40 %). The sun's shadow
 normal bias 0.5) with sharp near splits, so the car's shadow meets the tyres (Godot's defaults 0.1 / 2.0 over
 100 m left a visible gap). Values at the top of `main.gd`.
 
-Shadow distance (game panel slider "Shadow distance", 80 ... 500 m, default 350; `--shadowdist=<m>`): up to 80 m
+Shadow distance (game panel slider "Shadow distance", 80 ... 500 m, default 110 (the author's choice, 2026-12-04; was 350); `--shadowdist=<m>`): up to 80 m
 (the old range) a rolling shadow edge ran ahead of the car along rock walls (CL1 1600, CL2). The four splits and the
 fade scale with the distance d so that 80 m gives the old values exactly: split i in m = (old split at 80 m) ×
 (d / 80) ^ (0.5, 0.6, 0.72), fade start = 1 - 16 m / d (the last 16 m fade out, Godot's 0.8 at 80 m). 80 m: 4.8 /
-14.4 / 36 m; 350 m: 10 / 35 / 104 m, fade from 334 m; 500 m: 12 / 43 / 135 m. The shadow atlas is 8192 (project.godot,
+14.4 / 36 m; 110 m (default): 5.6 / 17.4 / 45.6 m, fade from 94 m; 350 m: 10 / 35 / 104 m, fade from 334 m; 500 m: 12 / 43 / 135 m. The shadow atlas is 8192 (project.godot,
 `directional_shadow/size`; 16-bit depth, 128 MB instead of 32 MB): at 4096 the car's shadow edge was visibly jagged
 at 350 m, at 8192 it matches the old 80 m / 4096 look (and at 80 m it is a little finer than before). Biases
 unchanged: no acne in the far splits (CL1, CL3, AL1 segment 1405, softness 0 / 1 / 2 and hard), no peter-panning.
@@ -401,10 +401,11 @@ Cost (M4 Pro, 1600×900): video memory +97 MB (240 -> 338 MB); at the 120 Hz cap
 
 Soft shadows (game panel checkbox "Soft shadows" with a softness slider and the row "Sun angle", default on;
 `--hardshadows` / `--softness=<k>` / `--sunangle=<deg>`): Godot's High shadow filter (`soft_shadow_filter_quality` in project.godot, switched at run time
-with `RenderingServer.directional_soft_shadow_filter_set_quality`), shadow blur 1.5 and a sun angle of 0.02°,
+with `RenderingServer.directional_soft_shadow_filter_set_quality`), shadow blur 1.5 × softness 1.5 = 2.25 and a sun angle of 0.39° (defaults: the author's choice, 2026-12-04; were
+softness 1 and 0.02°),
 so the edges get softer with the distance from the caster (PCSS) while the car's shadow stays dark at the tyres.
-The softness slider scales only the blur (0 ... 2 ×); the sun angle is set directly with its own slider
-(0 ... 1°, step 0.01, default 0.02°; greyed out with soft shadows off). Godot's directional PCSS widens far more than a real sun would: at
+The softness slider scales only the blur (0 ... 2 ×, default 1.5); the sun angle is set directly with its own slider
+(0 ... 1°, step 0.01, default 0.39°; greyed out with soft shadows off). Godot's directional PCSS widens far more than a real sun would: at
 0.1° the car's shadow is already a faint smudge, at 0.3 ... 0.6° it disappears, hence the tiny angle. Godot
 multiplies the depth bias by the blur (at blur 0 even a bias of 1.0 left acne): with the plain 0.02 m bias a small
 softness gave the road concentric moiré rings (it shadowed itself). Below blur 0.5 the bias is raised so that bias ×
