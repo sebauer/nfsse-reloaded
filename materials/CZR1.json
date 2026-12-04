@@ -266,7 +266,8 @@
    ],
    "regions": [
     {"class": "glass", "px": true, "note": "side windows (the greenhouse side quad)", "poly": [[124, 37], [109, 13], [167, 0], [215, 23]]},
-    {"class": "glass", "px": true, "note": "rear window and its wrap-around (two quads)", "poly": [[27, 33], [80, 2], [109, 13], [124, 37], [47, 53], [66, 39]]},
+    {"class": "glass", "px": true, "note": "rear window (its quad and the window part of the quarter quad, not the boot lid)", "poly": [[27, 33], [80, 2], [109, 13], [124, 37], [66, 39]]},
+    {"class": "trim", "px": true, "note": "B-pillar between side and rear window", "poly": [[109, 13], [122, 11], [134, 36], [124, 37]]},
     {"class": "light", "px": true, "note": "side marker and reflector", "rect": [63, 79, 81, 84]}
    ]
   },
