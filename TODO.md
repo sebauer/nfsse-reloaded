@@ -54,6 +54,18 @@ static reading, not checked by emulation or in the game.
   verge or a terrain column) and either correct the glb fence or draw the fences ourselves from the TRI.
   Check whether the physics wall (barrier distance) is where the game's fence/wall really is.
 
+- [ ] Vertical jitter over crests (Sebastian, 2026-12-03): driving over a hill crest, most clearly in the cockpit
+  view, the whole picture shakes up and down by a few pixels. Cause unknown. Suspects: the road height under the
+  car (TRI virtual road, slope/segment switch at a crest), the suspension/heave or landing-shake values feeding the
+  camera, the camera following the car pose one tick late, or physics ticks vs rendered frames (interpolation).
+  Reproduce with a headless/windowed run over a crest (e.g. AL1 jump spots) and log the camera height per frame;
+  check whether the jitter is already in the car pose or only appears in the camera. Compare with the game.
+
+- [ ] Shadow distance (Sebastian, 2026-12-03): shadows only appear fairly close to the car; raise the distance
+  up to which they are rendered. `SUN_SHADOW_MAX_DISTANCE` (80 m, 4 splits at 6/18/45 % of it) in main.gd; a longer
+  range spreads the same shadow-map texels further, so check sharpness near the car (splits, `SUN_SHADOW_BLUR`,
+  shadow atlas size in project.godot) and the frame rate.
+
 - [ ] Cockpit: transition mode 10 (back into the seat) **missing**. The view offsets of modes 0/1 (lean, body
   shake, gravel/landing shake `0x316af`) are ported; the gravel shake is rolled per rendered frame (the game:
   per drawn frame, i.e. at its frame rate) and moves the mirror too (game mirror matrix not traced); camera
