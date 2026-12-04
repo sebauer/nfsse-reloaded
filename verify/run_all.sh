@@ -1,7 +1,7 @@
 #!/bin/sh
-# Standard regression of the physics sandbox. Run from anywhere:  sh sandbox/verify/run_all.sh [--emu]
+# Standard regression of the physics sandbox. Run from anywhere:  sh verify/run_all.sh [--emu]
 #   Godot checks (PASS / FAIL, exit code 1 on any FAIL): accel, full AL1 drive, wheel pose.
-#   --emu (or automatically when the venv sandbox/verify/emu/out/venv exists and NFS.EXE is found):
+#   --emu (or automatically when the venv verify/emu/out/venv exists and NFS.EXE is found):
 #   the EXE comparisons scen.py, jumps.py --cases and drive_keys.py, printed for reading (no PASS / FAIL).
 # Environment: GODOT (Godot 4.5 binary), NFSSE_GAME (game folder, read only), NFSSE_VERIFY_OUT, PYTHON.
 HERE=$(cd "$(dirname "$0")" && pwd)
@@ -9,8 +9,8 @@ SANDBOX=$(dirname "$HERE")
 GODOT=${GODOT:-/Applications/Godot.app/Contents/MacOS/Godot}
 export NFSSE_GAME=${NFSSE_GAME:-"/Volumes/mac data/dosbox/NFSSE"}
 PYTHON=${PYTHON:-$HERE/emu/out/venv/bin/python}
-[ -e "$SANDBOX/cars/DVIPER.json" ] || { echo "sandbox/cars missing (export the cars first, see sandbox/README.md)"; exit 2; }
-[ -e "$SANDBOX/tracks/AL1/AL1_road.json" ] || { echo "sandbox/tracks/AL1 missing (convert the track first)"; exit 2; }
+[ -e "$SANDBOX/cars/DVIPER.json" ] || { echo "cars missing (export the cars first, see README.md)"; exit 2; }
+[ -e "$SANDBOX/tracks/AL1/AL1_road.json" ] || { echo "tracks/AL1 missing (convert the track first)"; exit 2; }
 # a fresh checkout has no class cache yet: CarModel / TrackRoad are unknown until the project is imported once
 [ -d "$SANDBOX/.godot" ] || "$GODOT" --headless --path "$SANDBOX" --import >/dev/null 2>&1
 fail=0

@@ -1,9 +1,9 @@
-## The player car's sounds as the EXE drives them (docs/EXE.md "Car sound"): engine with its on-throttle
+## The player car's sounds as the EXE drives them (toolkit/docs/EXE.md "Car sound"): engine with its on-throttle
 ## and off-throttle loop, wind/road noise, tyre squeal per axle, gear shift, wall crash, horn and the
 ## roadside loop of some track sections.
 ##
 ## The samples come from the game's sound banks, exported with
-## `python3 nfsse/bnk.py export <game>/SIMDATA/SOUNDBNK sandbox/cars/sounds` (EA data, ignored by git).
+## `python3 toolkit/nfsse/bnk.py export <game>/SIMDATA/SOUNDBNK cars/sounds` (EA data, ignored by git).
 ## The game addresses a sample by its slot number and plays it on one of 16 mixer channels; the slot's
 ## header says which channels it may use and with which priority. Volume, pitch and pan are 0..127 as in
 ## the game's sound library; this script keeps them as integers and converts at the very end.
@@ -129,7 +129,7 @@ func load_car(car_name: String) -> String:
 		var err := _load_bank(b)
 		if err != "":
 			slots.clear()
-			hint = "No sound: %s\npython3 nfsse/bnk.py export <game>/SIMDATA/SOUNDBNK sandbox/cars/sounds" % err
+			hint = "No sound: %s\npython3 toolkit/nfsse/bnk.py export <game>/SIMDATA/SOUNDBNK cars/sounds" % err
 			return hint
 	_reset_state()
 	_start_loops()

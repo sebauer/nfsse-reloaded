@@ -1,5 +1,5 @@
-## The game's 3D car model, read from the export of nfsse/cfm.py (res://cars/model/<CAR>/<CAR>.json and the
-## texture PNGs; EA data, git-ignored). Format: docs/FORMATS.md "Car models", the game's use: docs/EXE.md "Car model".
+## The game's 3D car model, read from the export of toolkit/nfsse/cfm.py (res://cars/model/<CAR>/<CAR>.json and the
+## texture PNGs; EA data, git-ignored). Format: toolkit/docs/FORMATS.md "Car models", the game's use: toolkit/docs/EXE.md "Car model".
 ## Both ORIPs are built into ArrayMeshes at run time: model units × 1/128 m, game axes (x right, y up,
 ## z forward) with x negated into the sandbox frame (x left), origin = the car's origin on the road (the tyres
 ## reach 3 units = 2.3 cm below it). The high-poly model's four wheels are separate nodes with 3D tyres in cut-out
@@ -31,7 +31,7 @@ const LOD_DEPTH := 0x1900 / 128.0
 ## Front wheel turn (sandbox, departs from the game on purpose): both front wheels turn in every view about a kingpin
 ## (STEER_PIVOT) by the angle the physics gives the front axle (car.steer_eff, 0x40e05). The game turns only
 ## the wheel on the camera's side, none within 14° of the car's axis, by steering +0x18 / 32 × the morph's own turn
-## (0x6634c, docs/EXE.md "Car model"); the export keeps that turn as steer_full_deg, unused here.
+## (0x6634c, toolkit/docs/EXE.md "Car model"); the export keeps that turn as steer_full_deg, unused here.
 
 ## 3D wheels (sandbox modernisation, not in the game). The game's wheel is two flat discs: the tyre quad with the
 ## rim picture (render group 'outside', drawn over the body) and the dark disc 'circ' further in; the body's side

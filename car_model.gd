@@ -1,10 +1,10 @@
-## NFSSE car physics, ported from the EXE (car update 0x408e0, see docs/EXE.md "Car physics").
+## NFSSE car physics, ported from the EXE (car update 0x408e0, see toolkit/docs/EXE.md "Car physics").
 ##
 ## Floating point instead of the game's 16.16 fixed point, so results differ in detail; structure,
 ## constants and the use of every PBS field follow the code. Simplified (marked SIMPLIFIED below):
 ## ABS and traction control (player options), collisions between cars, AI, network.
 ## The drive train (rpm, automatic gearbox, engine force, wheelspin) and the longitudinal path were
-## checked tick by tick against the EXE running in an emulator (docs/EXE.md "Car physics").
+## checked tick by tick against the EXE running in an emulator (toolkit/docs/EXE.md "Car physics").
 ## The car moves on a flat plane; heading 0 = +z, positive yaw turns left.
 ## With a track (set_track) the pieces of the EXE that read the virtual road are active: segment
 ## tracking, road assist, grip bonus, shoulder surfaces, the invisible walls and the vertical part
@@ -33,7 +33,7 @@ const RPM_MAX := 11000              # rpm clamp (0x3ed2b)
 const SURF_ROAD := {"grip": 1.0, "drag": 1.0, "roll": 0.2, "spin": false}
 const SURF_MODE_M := {"grip": 1.5, "drag": 0.5, "roll": 0.1, "spin": true}
 # shoulder entries by track number [0x4da12] and stage [0x4da0e] (0x3f364); the default branch is the one
-# of AL1 (emulated: the port loses speed on the AL1 shoulder like the EXE, docs/EXE.md "Surface table")
+# of AL1 (emulated: the port loses speed on the AL1 shoulder like the EXE, toolkit/docs/EXE.md "Surface table")
 const SURF_SHOULDER := {"grip": 0xcc / 256.0, "drag": 0xf00 / 256.0, "roll": 0x5999 / 65536.0, "spin": true}
 # track numbers: the name table at 0x36290 (prefix + stage + 1, "%s%d" at 0x3786b)
 const TRACK_NUMBERS := {"cy": 0, "cl": 1, "al": 2, "tr1": 3, "tr2": 4, "tr6": 5, "tr3": 6, "tr7": 7, "tr4": 8}
@@ -152,7 +152,7 @@ var prev_shake_roll := 0.0
 var prop_hit := -1                  # this tick: index of the prop hit, -1 = none (sound slot 33)
 var prop_hits := 0
 
-# what the sound code reads (docs/EXE.md "Car sound"); CarSound listens to `ticked`
+# what the sound code reads (toolkit/docs/EXE.md "Car sound"); CarSound listens to `ticked`
 signal ticked                       ## after every 30 Hz tick
 var sound_pedal := 0                # +0x3b1 as the tick leaves it: 0 during a gear change (0x3eab0)
 var accel_lat := 0.0                # +0x411, lateral sum of the axle forces (positive = left here)

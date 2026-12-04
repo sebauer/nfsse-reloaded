@@ -1,4 +1,4 @@
 # EXE emulation harness (Python 3.9+); pinned to the versions the comparisons were run with
 unicorn==2.1.4
-# optional: only nfsse/le.py dis() (disassembly while investigating) needs it
+# optional: only toolkit/nfsse/le.py dis() (disassembly while investigating) needs it
 capstone==5.0.9

@@ -2,19 +2,19 @@
 
 Environment:
   NFSSE_GAME        game folder with NFS.EXE and SIMDATA (default /Volumes/mac data/dosbox/NFSSE, read only)
-  NFSSE_VERIFY_OUT  scratch folder for exchange files and traces (default sandbox/verify/emu/out, not committed)
+  NFSSE_VERIFY_OUT  scratch folder for exchange files and traces (default verify/emu/out, not committed)
   GODOT             Godot 4.5 binary (default /Applications/Godot.app/Contents/MacOS/Godot)
 """
 import os,sys,json,subprocess
 HERE=os.path.dirname(os.path.abspath(__file__))
 SANDBOX=os.path.dirname(os.path.dirname(HERE))
-REPO=os.path.dirname(SANDBOX)
+TOOLKIT=os.path.join(SANDBOX,'toolkit')    # git submodule nfsse-toolkit
 os.environ.setdefault('NFSSE_GAME','/Volumes/mac data/dosbox/NFSSE')
 GAME=os.environ['NFSSE_GAME']
 OUT=os.path.abspath(os.environ.get('NFSSE_VERIFY_OUT',os.path.join(HERE,'out')))
 os.makedirs(OUT,exist_ok=True)
 GODOT=os.environ.get('GODOT','/Applications/Godot.app/Contents/MacOS/Godot')
-sys.path.insert(0,os.path.join(REPO,'nfsse'))      # emu.py / le.py (le reads NFSSE_GAME at import)
+sys.path.insert(0,os.path.join(TOOLKIT,'nfsse'))      # emu.py / le.py (le reads NFSSE_GAME at import)
 
 def out(name):
     return os.path.join(OUT,name)

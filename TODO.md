@@ -1,7 +1,7 @@
 # Sandbox: open points
 
 One list for everything known to be missing, approximated or unconfirmed in the physics sandbox. Details and
-addresses are in docs/EXE.md; this file only tracks what is left. Tick or remove an item when it is done.
+addresses are in toolkit/docs/EXE.md; this file only tracks what is left. Tick or remove an item when it is done.
 
 Status words: **missing** = not ported; **approx** = ported with assumed values; **unconfirmed** = ported from a
 static reading, not checked by emulation or in the game.
@@ -14,7 +14,7 @@ static reading, not checked by emulation or in the game.
   Found (2026-12-03): AL1 is track 2, stage 0 and uses the default shoulder set of `0x3f364` (grip `0xcc`/256,
   drag x 15, rolling 0.35); the drag factor multiplies the air-drag term of both the longitudinal and the lateral
   resistance (`0x3f260`). The EXE tick, emulated on AL1 with walls, brakes exactly as hard as the port: coasting
-  100 -> 26 km/h in 5 s, 180 -> 59 km/h; full throttle holds 100 km/h, 180 drops to 109 km/h (docs/EXE.md
+  100 -> 26 km/h in 5 s, 180 -> 59 km/h; full throttle holds 100 km/h, 180 drops to 109 km/h (toolkit/docs/EXE.md
   "Surface table"). Fixed only grip 0.8 -> 0.797 and the per-track sets. So if the original really feels
   different, the cause is outside the car tick: to check in the game whether the gravel starts at the same place
   (verge vs. drawn road edge), and the speed loss on the AL1 shoulder at full throttle / coasting.
@@ -45,7 +45,7 @@ static reading, not checked by emulation or in the game.
 
 ## Sound
 
-- [ ] Tyre squeal pan probably mirrored: emulation (`sandbox/verify/emu/sound.py`) gives pan 44 on channel 4
+- [ ] Tyre squeal pan probably mirrored: emulation (`verify/emu/sound.py`) gives pan 44 on channel 4
   in the EXE vs 83 in the sandbox; `SKID_PAN_SIGN` in car_sound.gd (marked not confirmed) is likely -1.
 
 - [ ] Landing thump (slot 37) **missing**.
@@ -59,8 +59,8 @@ static reading, not checked by emulation or in the game.
 - [ ] Game HUD missing: in the cockpit view the top band (the 32-row bar of the 640x480 layout) is empty in the
   sandbox; the game shows race time, lap time, the ticket/police indicator, gear, distance (miles) and lap count
   there, plus the mini map (bottom right) and in the chase views the R&T tachometer (bottom left)
-  (Sebastian's comparison screenshots, 2026-12-03). Knowledge exists from the patcher: nfsse/hud.py, nfsse/layout.py,
-  docs/EXE.md HUD sections. The sandbox's debug HUD text should move out of the way (toggle) once the game HUD is in.
+  (Sebastian's comparison screenshots, 2026-12-03). Knowledge exists from the patcher: nfsse/hud.py, nfsse/layout.py
+  in nfsse-enhanced, toolkit/docs/EXE.md HUD sections. The sandbox's debug HUD text should move out of the way (toggle) once the game HUD is in.
 
 - [ ] Fences misplaced (AL1, e.g. segment ~298, left side): in the sandbox the fence runs right at the road
   edge and follows it in waves; in the game it stands further out on the grass and runs straight
@@ -85,7 +85,7 @@ static reading, not checked by emulation or in the game.
 - [ ] Horizon on circuits (TR1-TR7): the game draws a 3D ring (`0x4ace8`), the sandbox the open-road panorama.
 - [ ] Cockpit: radar lights stay dark (no police); speedometer always mph; needles not snapped to pixels;
   gear lever animation **unconfirmed**; in-cockpit key toggles and texts (`0x2f644`, `0x30d8c`) **missing**.
-- [x] Car model: the game's high-poly model from the CFM (`nfsse/cfm.py`, `car_mesh.gd`), every car with an export,
+- [x] Car model: the game's high-poly model from the CFM (`toolkit/nfsse/cfm.py`, `car_mesh.gd`), every car with an export,
   box fallback without one. Placement by the car origin on the road (tyres 2.3 cm below), scale 1/128 m from the
   EXE's box loader `0x65160`; brake lights by palette index 254 as in the game (`0x66921`); front wheels turned
   (see Modernisation: both wheels, physics angle), 3D tyres in cut-out wheel arches with wells (see

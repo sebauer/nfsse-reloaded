@@ -1,9 +1,9 @@
 ## NFSSE physics sandbox: drive a PBS car on a flat test ground or on a track of the game and tune its
 ## values live.
-## Cars are read from res://cars/*.json (made by `python3 nfsse/pbs.py export <CARSPECS dir> sandbox/cars`).
+## Cars are read from res://cars/*.json (made by `python3 toolkit/nfsse/pbs.py export <CARSPECS dir> cars`).
 ## Tracks are read from res://tracks/<T>/: <T>_road.json (the virtual road for the physics, made by
-## `python3 nfsse/tri.py export`), <T>.glb (the visual model, optional) and <T>_horizon.png/.json (the
-## game's horizon, optional, made by `python3 nfsse/fam.py horizon`). See README.md.
+## `python3 toolkit/nfsse/tri.py export`), <T>.glb (the visual model, optional) and <T>_horizon.png/.json (the
+## game's horizon, optional, made by `python3 toolkit/nfsse/fam.py horizon`). See README.md.
 extends Node3D
 
 const CAR_DIR := "res://cars"
@@ -54,7 +54,7 @@ var mirror_cam: Camera3D
 var ui_panel: PanelContainer # the settings panel on the right (F1 hides it, e.g. to see the cockpit's mirror)
 var sound_view := 0          # 0 = sound follows the view (cockpit sound in modes 0 and 1), 1 = always cockpit, 2 = always outside
 
-## How the game maps its horizon picture (docs/EXE.md "Horizon"; read from the code, not compared in game).
+## How the game maps its horizon picture (toolkit/docs/EXE.md "Horizon"; read from the code, not compared in game).
 ## Horizontally the picture is a cylinder panorama: image x = heading × 1280 px / full turn (EXE 0x4a8f0,
 ## column table 0x49a78), heading 0 = TRI +z, growing towards TRI +x; the picture repeats after its width.
 ## The width-per-turn value comes from <T>_horizon.json (span_deg); this is the fallback without the JSON.
@@ -63,7 +63,7 @@ const HORIZON_PX_PER_TURN := 1280.0
 ## rows per image row at 640x480 (EXE 0x14191), with the shape's centre row on the projected horizon line.
 ## The angle of a row therefore depends on the game's field of view: the chase views use view object 1
 ## (data 0xe8e08, 96 degrees across the 640 px width, square pixels; the cockpit uses 85, data 0xe8de8).
-## Static reading, see docs/EXE.md "Camera". The panorama uses rows = tan(elevation) × f / scale.
+## Static reading, see toolkit/docs/EXE.md "Camera". The panorama uses rows = tan(elevation) × f / scale.
 const HORIZON_GAME_FOV_DEG := 96.0        # = GAME_CAM_FOV_DEG; per view: _set_horizon_scale
 const HORIZON_GAME_WIDTH := 640.0
 const HORIZON_ROW_SCALE := 2.0
@@ -101,7 +101,7 @@ const SKID_LIFT := 0.02
 const SKID_BOX_X := 0.95
 const SKID_BOX_Z := 1.3
 
-## Camera: the game's views (docs/EXE.md "Camera" and "Cockpit view"; static reading of the EXE, not compared
+## Camera: the game's views (toolkit/docs/EXE.md "Camera" and "Cockpit view"; static reading of the EXE, not compared
 ## in game). Mode table at data 0xe80f0, 0x58 bytes per mode: +0 view object (fov), +4 offset x/y/z in
 ## metres in the car's frame (y up, z forward; the game's x is to the right: the cockpit's -0.4 m is the
 ## driver's seat on the left, the wheel is centred in the dashboard art), +0x18 behaviour type, +0x2c easing
@@ -115,7 +115,7 @@ const SKID_BOX_Z := 1.3
 ## the car's heading by 1/8 per update (shift 3, 0x13cd1); the camera looks along that heading, pitched
 ## 1.25 × the car's pitch (0x1409c), rolled with the car. No look-at point, so on a level road the horizon
 ## is on the row of the projection centre.
-## Projection centre (docs/EXE.md "Camera", "Projection"): the centre of the view record's rectangle
+## Projection centre (toolkit/docs/EXE.md "Camera", "Projection"): the centre of the view record's rectangle
 ## (0x83c5b: [0x17a28] = x + w/2, [0x17a2c] = y + h/2; read back in 0x1486c and used by 0x83bec/0x83c06).
 ## The view object's config (+0xc) picks the record: fov 96 (0xe8e08) -> config 1 + [0x4c30c] -> record 3 at
 ## 640x480 (data 0xe88e0: 640x384 at row 32) -> centre row 32 + 192 = 224. fov 85 (0xe8de8, cockpit) ->
@@ -319,7 +319,7 @@ func _build_world() -> void:
 
 	cam = Camera3D.new(); cam.fov = SANDBOX_CAM_FOV; cam.far = 3000; add_child(cam)
 
-## The car body: the game's 3D model if it has been exported (CarMesh, `python3 nfsse/cfm.py export`), else
+## The car body: the game's 3D model if it has been exported (CarMesh, `python3 toolkit/nfsse/cfm.py export`), else
 ## the box placeholder. Returns a note for the status line ("" if the model was found).
 func _load_body(car_id: String) -> String:
 	for c in body.get_children(): body.remove_child(c); c.queue_free()
@@ -327,7 +327,7 @@ func _load_body(car_id: String) -> String:
 	if car_mesh != null:
 		body.add_child(car_mesh); return ""
 	_build_box()
-	return "No 3D model for %s, box placeholder (python3 nfsse/cfm.py export <CARFAMS> sandbox/cars/model)" % car_id
+	return "No 3D model for %s, box placeholder (python3 toolkit/nfsse/cfm.py export <CARFAMS> cars/model)" % car_id
 
 ## Placeholder body: box + cabin + four cylinders (wheel_fl ... steered in _process).
 func _build_box() -> void:
@@ -481,7 +481,7 @@ func _draw_props() -> void:
 			nd.global_transform = Transform3D(rot, p - rot * p + Vector3(0, 0.03, 0)) * rest
 	prop_drawn = road.knocked.duplicate()
 
-## Shows `<base>.png` (with the values of `<base>.json`, both from `nfsse/fam.py horizon`) as the sky.
+## Shows `<base>.png` (with the values of `<base>.json`, both from `toolkit/nfsse/fam.py horizon`) as the sky.
 ## Returns false if there is no picture. The PNG is read directly, so it needs no import by the editor.
 func _set_horizon(base: String) -> bool:
 	if not FileAccess.file_exists(base + ".png"): return false
@@ -720,7 +720,7 @@ func _scan_cars() -> void:
 	car_files.sort()
 	for f in car_files: car_select.add_item(f.get_basename())
 	if car_files.is_empty():
-		status.text = "No cars in sandbox/cars/. Export them first:\npython3 nfsse/pbs.py export <CARSPECS> sandbox/cars"
+		status.text = "No cars in cars/. Export them first:\npython3 toolkit/nfsse/pbs.py export <CARSPECS> cars"
 		_sync_sliders()
 	else:
 		var i := maxi(car_files.find("DVIPER.json"), 0)
@@ -764,7 +764,7 @@ func _export() -> void:
 	var path := CAR_DIR + "/" + car.car_name + "_tuned.json"
 	var f := FileAccess.open(path, FileAccess.WRITE); f.store_string(JSON.stringify(c, " "))
 	f.close()
-	status.text = "Written: %s\npython3 nfsse/pbs.py build sandbox/cars/%s_tuned.json %s.PBS" % [
+	status.text = "Written: %s\npython3 toolkit/nfsse/pbs.py build cars/%s_tuned.json %s.PBS" % [
 		ProjectSettings.globalize_path(path), car.car_name, car.car_name]
 
 func _input_axis() -> Array:
@@ -906,7 +906,7 @@ func _process(dt: float) -> void:
 			get_tree().quit()
 
 ## Camera of the selected view: the game's modes 0 ... 3 as read from the EXE (0x136b0; see the consts at the
-## top and docs/EXE.md "Camera" / "Cockpit view"), or the old sandbox camera. Also what goes with the view:
+## top and toolkit/docs/EXE.md "Camera" / "Cockpit view"), or the old sandbox camera. Also what goes with the view:
 ## the car body (hidden in the views from the driver's seat), the dashboard, the mirror and the sound.
 func _update_camera(dt: float, rh: float) -> void:
 	if Input.is_action_just_pressed("panel"): ui_panel.visible = not ui_panel.visible

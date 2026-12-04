@@ -1,6 +1,6 @@
 ## The "virtual road" of a TRI track file: what the game's car physics reads from its segment table
-## [0x57430] (36 bytes per node, see docs/FORMATS.md "TRI track files" and docs/EXE.md "Car physics").
-## Loaded from the JSON written by `python3 nfsse/tri.py export`.
+## [0x57430] (36 bytes per node, see toolkit/docs/FORMATS.md "TRI track files" and toolkit/docs/EXE.md "Car physics").
+## Loaded from the JSON written by `python3 toolkit/nfsse/tri.py export`.
 ##
 ## Axes. The JSON holds raw TRI coordinates (x right, y up, z forward: left-handed). The sandbox uses
 ## x = -TRI x, the same y and z. That is the axis of the game's own velocity (car +0x54 is positive to

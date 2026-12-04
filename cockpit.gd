@@ -1,9 +1,9 @@
 ## The game's cockpit view (camera mode 0) drawn over the 3D view: dashboard, steering wheel frames, needles,
 ## digital speedometer, gear lever animation, radar detector lights and the rear-view mirror.
-## How the EXE does it: docs/EXE.md "Cockpit view" (static reading of the code, not compared in game).
+## How the EXE does it: toolkit/docs/EXE.md "Cockpit view" (static reading of the code, not compared in game).
 ##
 ## The art comes from the game's cockpit archives, exported with
-## `python3 nfsse/dash.py export <game>/SIMDATA/DASH sandbox/cars/dash` (EA data, ignored by git):
+## `python3 toolkit/nfsse/dash.py export <game>/SIMDATA/DASH cars/dash` (EA data, ignored by git):
 ## res://cars/dash/<CAR>/<CAR>.json plus one PNG per shape, all positions in 640x480 screen pixels.
 ## The PNGs are read directly (Image.load_from_file), so they need no import by the editor.
 ##
@@ -46,7 +46,7 @@ func load_car(c: CarModel, name: String) -> String:
 	_gear_now = car.gear; _gear_from = car.gear
 	var path := "%s/%s/%s.json" % [DASH_DIR, car_name, car_name]
 	if not FileAccess.file_exists(path):
-		hint = "No cockpit for %s (%s missing):\npython3 nfsse/dash.py export <game>/SIMDATA/DASH sandbox/cars/dash" % [
+		hint = "No cockpit for %s (%s missing):\npython3 toolkit/nfsse/dash.py export <game>/SIMDATA/DASH cars/dash" % [
 			car_name, ProjectSettings.globalize_path(path)]
 		return hint
 	var data: Variant = JSON.parse_string(FileAccess.get_file_as_string(path))
@@ -78,7 +78,7 @@ func art_rect() -> Rect2:
 	var sz := ART_SIZE * minf(w.x / ART_SIZE.x, w.y / ART_SIZE.y)
 	return Rect2((w - sz) * 0.5, sz)
 
-## The mirror rectangle in window pixels (640x480 corners inclusive, docs/FORMATS.md).
+## The mirror rectangle in window pixels (640x480 corners inclusive, toolkit/docs/FORMATS.md).
 func mirror_rect() -> Rect2:
 	if not loaded(): return Rect2()
 	var r: Array = (info["mirror"] as Dictionary)["rect"]

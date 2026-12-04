@@ -1,6 +1,6 @@
 extends SceneTree
 # main.gd: a knocked prop is drawn lying flat, and stands again after a reset.
-# Needs the track: Godot --headless --path sandbox -s res://verify/main_props.gd -- --track=AL1
+# Needs the track: Godot --headless --path . -s res://verify/main_props.gd -- --track=AL1
 var main: Node
 var f := 0
 func _initialize() -> void:

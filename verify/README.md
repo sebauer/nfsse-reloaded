@@ -2,27 +2,27 @@
 
 Headless checks of the physics sandbox (Godot `SceneTree` scripts in this folder) and comparisons against the
 original game code (`emu/`: the EXE's routines run in Unicorn on a car struct). Nothing here contains game
-data; everything reads the local exports (`sandbox/cars`, `sandbox/tracks`) and the game folder.
+data; everything reads the local exports (`cars`, `tracks`) and the game folder.
 
 ## Requirements
 
 - Godot 4.5 (`GODOT`, default `/Applications/Godot.app/Contents/MacOS/Godot`).
-- `sandbox/cars/*.json` and `sandbox/tracks/AL1/` exported (see `sandbox/README.md`); `sandbox/cars/sounds/`
+- `cars/*.json` and `tracks/AL1/` exported (see `README.md`); `cars/sounds/`
   for the sound scripts. In a worktree, symlink them from the main checkout.
-- A fresh checkout has no `sandbox/.godot` class cache yet: run `Godot --headless --path sandbox --import` once
+- A fresh checkout has no `.godot` class cache yet: run `Godot --headless --path . --import` once
   (`run_all.sh` does it), otherwise `CarModel` / `TrackRoad` are unknown.
 - For `emu/`: the game folder with `NFS.EXE` (the tested 86f8 EXE) and `SIMDATA/MISC/AL1.TRI`, given by
   `NFSSE_GAME` (default `/Volumes/mac data/dosbox/NFSSE`, read only), and a venv:
 
-      python3 -m venv sandbox/verify/emu/out/venv
-      sandbox/verify/emu/out/venv/bin/pip install -r sandbox/verify/emu/requirements.txt
+      python3 -m venv verify/emu/out/venv
+      verify/emu/out/venv/bin/pip install -r verify/emu/requirements.txt
 
   `emu/out/` (not committed) also takes the exchange files and traces; `NFSSE_VERIFY_OUT` moves them.
-  `nfsse/le.py` caches the EXE's fixups in `nfsse/fix.pkl` (ignored); delete it after switching the EXE.
+  `toolkit/nfsse/le.py` caches the EXE's fixups in `toolkit/nfsse/fix.pkl` (ignored); delete it after switching the EXE.
 
 ## Standard regression
 
-    sh sandbox/verify/run_all.sh          # Godot checks; plus EXE comparisons if the venv and NFS.EXE exist
+    sh verify/run_all.sh          # Godot checks; plus EXE comparisons if the venv and NFS.EXE exist
 
 Exits 1 on a FAIL. Reference values (2026-12-03, physics-sandbox a06d820):
 
@@ -36,7 +36,7 @@ When a physics change moves these on purpose, update the values in the scripts a
 
 ## Godot scripts
 
-Run as `Godot --headless --path sandbox -s res://verify/<script> [-- args]`.
+Run as `Godot --headless --path . -s res://verify/<script> [-- args]`.
 
 | script | checks |
 |---|---|
@@ -57,7 +57,7 @@ Run as `Godot --headless --path sandbox -s res://verify/<script> [-- args]`.
 
 ## EXE comparisons (`emu/`)
 
-Run from `sandbox/verify/emu` with the venv's python. The Python side drives the EXE; the scripts start Godot
+Run from `verify/emu` with the venv's python. The Python side drives the EXE; the scripts start Godot
 for the sandbox side themselves. They print the largest differences; judging them is up to the reader.
 Sign conventions: the sandbox's steering angle and yaw are mirrored (positive = left), the game's +0x60 lateral
 speed is positive = left like the sandbox's `v_lat`.

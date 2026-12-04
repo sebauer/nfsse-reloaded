@@ -1,5 +1,5 @@
 """Full-throttle run, EXE vs a sandbox trace from accel.gd (pedals without ramp, as the emulator sets them):
-  Godot --headless --path sandbox -s res://verify/accel.gd -- --raw --trace=$PWD/out/accel_gd.txt
+  Godot --headless --path . -s res://verify/accel.gd -- --raw --trace=$PWD/out/accel_gd.txt
   python cmp_accel.py out/accel_gd.txt [--manual]       (with --manual on both sides for the manual gearbox)
 Prints the largest |dv|, |drpm|, |ddrive|, |dz| and the first tick with a big difference."""
 import sys

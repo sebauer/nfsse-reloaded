@@ -1,7 +1,7 @@
 """Car sound, EXE (Unicorn) vs CarSound (res://verify/sound_cmp.gd), tick by tick, on flat ground in the cockpit view.
 The EXE side runs the car tick 0x408e0 plus the sound pass 0x53338 (engine / wind) and 0x7fcbc (skids); the sound
 library calls are hooked and played into a small model of the 16 mixer channels (slot headers from
-sandbox/cars/sounds/<bank>/<bank>.json, so the banks must be exported: python3 nfsse/bnk.py export ...).
+cars/sounds/<bank>/<bank>.json, so the banks must be exported: python3 toolkit/nfsse/bnk.py export ...).
 usage: sound.py [scenario ...] [-vA:B]   (-v prints both rows for ticks A..B)
 Per scenario: one-shots and squeal ticks, slide differences, the ticks where rpm / gear / pedal / one-shots /
 channels differ, and channels that differ by only one step of vol / pitch / pan."""
