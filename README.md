@@ -59,7 +59,7 @@ Controls: arrows or WASD, `R` = reset, `H` = horn, `C` = next view (cockpit, in-
 
 Command line (after `--`): `--track=AL1`, `--seg=300`, `--car=CZR1`, `--cam=0..3` (game view, 4 = the old
 sandbox camera), `--pan=<deg>` (camera pan), `--nopanel`, `--shot=<png>`, `--stand`, `--speed=<km/h>`,
-`--steer=<-1..1>` (with `--seg` and `--shot`: steering held, 1 = left key), `--shotair=<n>`.
+`--steer=<-1..1>` (with `--seg` and `--shot`: steering held, 1 = left key), `--brake`, `--shotair=<n>`.
 
 ## Sound
 
@@ -119,7 +119,11 @@ Options:
 
 Skid marks follow the game's condition (`0x671dc`): per axle, slide amount (`+0x405/+0x409`) ≥ 60 with axle
 flag 1 or 2. On a flat road that is mainly locked-wheel braking (brake pedal > 245) and real slides; cornering
-at the grip limit and full-throttle starts leave none. "Squeal" in the HUD is the squeal condition of
+at the grip limit and full-throttle starts leave none. Drawing (sandbox): per wheel a continuous strip in the
+tyre's width under the centre of the drawn tyre's contact patch (wheel centre of the car model, half a tyre
+width inboard; without a model the old box's axles), laid on the drawn (interpolated) body, so it ends under
+the tyre, never ahead of it; the steered front wheels' offset is ignored. Constants `SKID_*` in `main.gd`.
+"Squeal" in the HUD is the squeal condition of
 `0x41709` (no sound attached).
 
 ## Tracks
@@ -221,7 +225,9 @@ Simplified or missing:
 The game draws its textures unlit. The sandbox keeps a sun with shadows, balanced so that a lit, level
 surface shows about the texture's own colour (sun 0.8 at 50° elevation + neutral white ambient 0.4), with a
 linear tonemapper at exposure 1: no filmic or AgX desaturation, and the horizon picture passes through
-unchanged like the track. Shadows keep the ambient part (40 %). Values at the top of `main.gd`.
+unchanged like the track. Shadows keep the ambient part (40 %). The sun's shadow uses small biases (0.02 m,
+normal bias 0.5) over 80 m with sharp near splits (4.8 / 14.4 / 36 m), so the car's shadow meets the tyres
+(Godot's defaults 0.1 / 2.0 over 100 m left a visible gap). Values at the top of `main.gd`.
 
 The camera selector under the track list offers the game's four race views (key `C` cycles them) and the old
 sandbox camera (`-- --cam=0..4` on the command line; 3 is the default). From the EXE (docs/EXE.md "Camera";
@@ -349,7 +355,9 @@ Approximated or missing:
 `-- --seg=300` starts on segment 300 of the track; with `--shot=<png>` it drives straight for two seconds
 and saves a screenshot after four. The car starts on the road plane (height, pitch and roll as at the race
 start). `--stand` keeps it standing, `--speed=<km/h>` starts it at that speed, `--shotair=<n>` shoots after n
-ticks in the air instead (`-1` = right after a landing; gives up after 600 frames).
+ticks in the air instead (`-1` = right after a landing; gives up after 600 frames). `--brake` brakes fully
+from the start (no throttle) and shoots once the car is below 50 km/h, e.g. `--speed=150 --brake` for
+locked-wheel skid marks.
 
 ## Back to a PBS file
 

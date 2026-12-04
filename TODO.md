@@ -114,6 +114,10 @@ static reading, not checked by emulation or in the game.
   units, fender edge 85 ... 90), so a 1 ... 2 cm sliver of tyre shows above the fender line from the front at
   some angles; the Warrior's
   wheel skirts are cut away with the arch; tread pattern is a simple groove stripe, no lighting.
+- [x] Skid marks: continuous strips under the drawn tyres (were dashed quads at the tick position, up to a tick
+  ahead of the drawn car). Open: steered front wheels' contact offset ignored; pieces of 0.4 m show faint seams
+  where they overlap on crests.
+- [x] Car shadow meets the tyres (sun shadow bias / normal bias / splits tuned, `SUN_SHADOW_*` in `main.gd`).
 - [x] Camera pan slider (`--pan=<deg>`): orbits the chase views around the car; cockpit/in-car ignore it.
   Open: at side angles the wall clamp pulls the camera in on narrow roads (the car then leaves the frame's
   centre).

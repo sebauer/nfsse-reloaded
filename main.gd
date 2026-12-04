@@ -21,12 +21,14 @@ var sliders := {}            # param -> HSlider
 var car_select: OptionButton
 var skid_mm: MultiMeshInstance3D
 var skid_i := 0
+var skid_live := {}          # wheel key -> [instance index, start point]: the strip that follows the drawn tyre
 var accum := 0.0
 var shot_frames := -1        # --shot=<path>: save a screenshot after a few seconds of driving
 var shot_seg := -1           # --seg=<n>: start on segment n of the track (with --shot: short straight run)
 var shot_stand := false      # --stand: with --seg and --shot, no throttle (the car stands still)
 var shot_speed := 0.0        # --speed=<km/h>: with --seg, start at this speed (m/s here)
 var shot_steer := 0.0       # --steer=<-1..1>: with --seg and --shot, hold the steering (1 = left key)
+var shot_brake := false      # --brake: with --seg and --shot, full brake from the start (no throttle), shot below 50 km/h
 var shot_air := 0            # --shotair=<n>: with --shot, shoot after n ticks in the air; -1 = right after a landing
 var flat_root: Node3D        # the flat test ground and its layout
 var track_root: Node3D       # the loaded track: glb model and debug lines (null on the test ground)
@@ -75,6 +77,26 @@ const SUN_ROTATION_DEG := Vector3(-50, 30, 0)
 const SUN_ENERGY := 0.8
 const AMBIENT_COLOR := Color(1, 1, 1)
 const AMBIENT_ENERGY := 0.4
+## Sun shadow (Godot's defaults, bias 0.1 / normal bias 2.0 over 100 m in 4 splits, let the car's shadow
+## start well away from the tyres: peter-panning). Small biases need sharp near splits; the car at the chase
+## views is 3 ... 12 m from the camera and lies in the first two. Bias in m along the light, normal bias in
+## shadow texels along the surface normal.
+const SUN_SHADOW_BIAS := 0.02
+const SUN_SHADOW_NORMAL_BIAS := 0.5
+const SUN_SHADOW_MAX_DISTANCE := 80.0
+const SUN_SHADOW_SPLITS := Vector3(0.06, 0.18, 0.45)    # split ends × max distance: 4.8, 14.4, 36 m
+const SUN_SHADOW_BLUR := 0.5
+
+## Skid marks (sandbox drawing; the condition is the game's, 0x671dc): strip pieces of SKID_PIECE_LEN m in a
+## ring buffer of SKID_PIECES (4 wheels skidding at 50 m/s: 40 s of marks), SKID_LIFT m above the road against
+## z-fighting. A wheel moving more than SKID_PIECE_MAX in one frame (reset, teleport) starts a new strip.
+## Without a car model: the old box's axles.
+const SKID_PIECE_LEN := 0.4
+const SKID_PIECE_MAX := 5.0
+const SKID_PIECES := 20000
+const SKID_LIFT := 0.02
+const SKID_BOX_X := 0.95
+const SKID_BOX_Z := 1.3
 
 ## Camera: the game's views (docs/EXE.md "Camera" and "Cockpit view"; static reading of the EXE, not compared
 ## in game). Mode table at data 0xe80f0, 0x58 bytes per mode: +0 view object (fov), +4 offset x/y/z in
@@ -205,6 +227,7 @@ func _ready() -> void:
 		if a.begins_with("--seg="): shot_seg = int(a.substr(6))
 		if a == "--nopanel": ui_panel.visible = false
 		if a == "--stand": shot_stand = true
+		if a == "--brake": shot_brake = true
 		if a.begins_with("--speed="): shot_speed = float(a.substr(8)) / 3.6
 		if a.begins_with("--shotair="): shot_air = int(a.substr(10))
 		if a.begins_with("--steer="): shot_steer = float(a.substr(8))
@@ -254,7 +277,11 @@ func _build_world() -> void:
 	we.environment = e; add_child(we); env = e
 	var sun := DirectionalLight3D.new(); sun.rotation_degrees = SUN_ROTATION_DEG
 	sun.light_energy = SUN_ENERGY
-	sun.shadow_enabled = true; add_child(sun)
+	sun.shadow_enabled = true; sun.shadow_bias = SUN_SHADOW_BIAS; sun.shadow_normal_bias = SUN_SHADOW_NORMAL_BIAS
+	sun.directional_shadow_max_distance = SUN_SHADOW_MAX_DISTANCE; sun.shadow_blur = SUN_SHADOW_BLUR
+	sun.directional_shadow_split_1 = SUN_SHADOW_SPLITS.x; sun.directional_shadow_split_2 = SUN_SHADOW_SPLITS.y
+	sun.directional_shadow_split_3 = SUN_SHADOW_SPLITS.z; sun.directional_shadow_blend_splits = true
+	add_child(sun)
 
 	# ground with a 10 m grid
 	flat_root = Node3D.new(); add_child(flat_root)
@@ -275,11 +302,11 @@ func _build_world() -> void:
 
 	body = Node3D.new(); add_child(body); _build_box()     # replaced by the car's model in _load_body
 
-	# skid marks: a ring buffer of small quads
+	# skid marks: a ring buffer of strip pieces (unit quads, stretched per instance, see _skid_marks)
 	skid_mm = MultiMeshInstance3D.new()
 	var mm := MultiMesh.new(); mm.transform_format = MultiMesh.TRANSFORM_3D
-	var q := QuadMesh.new(); q.size = Vector2(0.3, 0.6); q.orientation = PlaneMesh.FACE_Y
-	mm.mesh = q; mm.instance_count = 4000; mm.visible_instance_count = 0
+	var q := QuadMesh.new(); q.size = Vector2(1, 1); q.orientation = PlaneMesh.FACE_Y
+	mm.mesh = q; mm.instance_count = SKID_PIECES; mm.visible_instance_count = 0
 	skid_mm.multimesh = mm
 	var sm := StandardMaterial3D.new(); sm.albedo_color = Color(0.05, 0.05, 0.05, 0.7)
 	sm.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA; sm.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
@@ -291,7 +318,7 @@ func _build_world() -> void:
 ## the box placeholder. Returns a note for the status line ("" if the model was found).
 func _load_body(car_id: String) -> String:
 	for c in body.get_children(): body.remove_child(c); c.queue_free()
-	car_mesh = CarMesh.create(car_id)
+	car_mesh = CarMesh.create(car_id); skid_live.clear()
 	if car_mesh != null:
 		body.add_child(car_mesh); return ""
 	_build_box()
@@ -387,7 +414,7 @@ func _on_track_selected(i: int) -> void:
 		road = TrackRoad.load_json("%s/%s/%s_road.json" % [TRACK_DIR, t, t])
 		if road == null: status.text = "Cannot read road JSON: " + t
 	flat_root.visible = road == null
-	skid_mm.multimesh.visible_instance_count = 0; skid_i = 0
+	skid_mm.multimesh.visible_instance_count = 0; skid_i = 0; skid_live.clear()
 	if road != null:
 		track_root = Node3D.new(); add_child(track_root)
 		var model := _load_glb("%s/%s/%s.glb" % [TRACK_DIR, road.track_name, road.track_name])
@@ -751,7 +778,8 @@ func _input_axis() -> Array:
 	else:
 		steer_pad = false
 	if shot_frames >= 0 and shot_seg >= 0:   # screenshot on a track segment: short run, straight on
-		thr = 1.0 if shot_frames < 60 and not shot_stand else 0.0; st = shot_steer; steer_pad = false
+		thr = 1.0 if shot_frames < 60 and not shot_stand and not shot_brake else 0.0; st = shot_steer; steer_pad = false
+		if shot_brake: brk = 1.0
 	elif shot_frames >= 0:   # scripted run for the screenshot: accelerate, then turn
 		thr = 1.0; st = 0.6 if shot_frames > 240 else 0.0; steer_pad = false
 	car.steer_analog = steer_pad
@@ -774,12 +802,10 @@ func _simulate(dt: float) -> void:
 	snd.horn = Input.is_action_pressed("horn")
 	snd.listener_distance = cam.position.distance_to(body.position)
 	car.step(dt, i[0], i[1], i[2])
-	if car.skid_f: _skid(1.3)
-	if car.skid_r: _skid(-1.3)
 
 ## Back to the start: the origin of the test ground or the start of the track.
 func _reset() -> void:
-	car.reset(); cam_heading = car.heading; cam_seg = car.segment; cam_shake = 0.0   # 0x2f23e
+	car.reset(); skid_live.clear(); cam_heading = car.heading; cam_seg = car.segment; cam_shake = 0.0   # 0x2f23e
 
 ## Orientation of the car body: heading, tilted onto the road plane (`up`).
 func _body_basis(h: float, up: Vector3) -> Basis:
@@ -787,15 +813,55 @@ func _body_basis(h: float, up: Vector3) -> Basis:
 	fwd = (fwd - up * fwd.dot(up)).normalized()
 	return Basis(up.cross(fwd), up, fwd)
 
-## Skid marks of one axle (z = its distance from the centre) under the condition of 0x671dc (car_model.gd).
-func _skid(z: float) -> void:
+## Skid marks under the condition of 0x671dc (car_model.gd: skid_f / skid_r per axle), drawn under the drawn
+## tyres: per wheel a strip from the contact patch's centre (wheel centre x, z of the car model, moved inboard
+## by half the tyre width; without a model the old box's axles) on the drawn (interpolated) body, so the mark
+## ends exactly under the tyre and never ahead of it. The live piece of each wheel stretches from its start to
+## the tyre every frame and is closed after SKID_PIECE_LEN (the next starts there): a continuous strip. The
+## steered front wheels' contact offset is ignored. Called after the body is placed.
+func _skid_marks() -> void:
 	var mm := skid_mm.multimesh
-	var t := Transform3D(_body_basis(car.heading, car.road_normal),
-			Vector3(car.pos.x, car.height + 0.03, car.pos.y))
-	for x in [0.95, -0.95]:
-		mm.set_instance_transform(skid_i, t.translated_local(Vector3(x, 0, z)))
-		skid_i = (skid_i + 1) % mm.instance_count
-		mm.visible_instance_count = maxi(mm.visible_instance_count, skid_i)
+	var t := body.transform
+	var n := t.basis.y.normalized()
+	for w in _skid_wheels():
+		var key: String = w[0]
+		if not (car.skid_f if w[1] else car.skid_r):
+			skid_live.erase(key); continue
+		var p: Vector3 = t * (w[2] as Vector3) + n * SKID_LIFT
+		var live: Array = skid_live.get(key, [])
+		if live.is_empty() or (live[1] as Vector3).distance_to(p) > SKID_PIECE_MAX:   # new strip (or a jump)
+			live = _skid_piece(key, p)
+		var a: Vector3 = live[1]
+		var d := p - a; d -= n * d.dot(n)
+		var l := d.length()
+		var dir := d / l if l > 1e-4 else t.basis.z.normalized()
+		mm.set_instance_transform(live[0], Transform3D(Basis(n.cross(dir).normalized() * float(w[3]), n, dir * l),
+				(a + p) * 0.5))
+		if l >= SKID_PIECE_LEN: _skid_piece(key, p)       # closed; the next piece starts at the tyre
+
+## Starts a new live piece of wheel `key` at `p` (zero length until the next frame stretches it).
+func _skid_piece(key: String, p: Vector3) -> Array:
+	var mm := skid_mm.multimesh
+	var live := [skid_i, p]; skid_live[key] = live
+	mm.set_instance_transform(skid_i, Transform3D(Basis.from_scale(Vector3.ZERO), p))
+	skid_i = (skid_i + 1) % mm.instance_count
+	mm.visible_instance_count = mm.instance_count if skid_i == 0 else maxi(mm.visible_instance_count, skid_i)
+	return live
+
+## The wheels for the skid marks: [key, front, contact point in the body frame (on the road), tyre width].
+func _skid_wheels() -> Array:
+	var r := []
+	if car_mesh != null and not car_mesh.wheels.is_empty():
+		for k in car_mesh.wheels:
+			var w: Dictionary = car_mesh.wheels[k]
+			var c: Vector3 = w.centre; var wd := float(w.width)
+			var sx := signf(c.x) if c.x != 0.0 else 1.0
+			r.append([k, bool(w.front), Vector3(c.x - sx * wd / 2.0, 0, c.z), wd])
+		return r
+	for k in ["fl", "fr", "rl", "rr"]:
+		r.append([k, k[0] == "f", Vector3(SKID_BOX_X * (1.0 if k[1] == "l" else -1.0), 0,
+				SKID_BOX_Z * (1.0 if k[0] == "f" else -1.0)), CarMesh.TYRE_WIDTH_DEFAULT])
+	return r
 
 func _process(dt: float) -> void:
 	_simulate(dt)
@@ -803,6 +869,7 @@ func _process(dt: float) -> void:
 	body.position = Vector3(rp.x, car.render_height(), rp.y)
 	if road != null: body.basis = car.render_basis(rh)     # height, pitch and roll of the car (0x38808)
 	else: body.basis = _body_basis(rh, Vector3.UP)
+	_skid_marks()
 	if road != null and road.knocked != prop_drawn: _draw_props()
 	_update_camera(dt, rh)
 	if car_mesh != null: car_mesh.update(car, dt, cam)      # after the camera: lean, low-poly, wheel side
@@ -820,6 +887,7 @@ func _process(dt: float) -> void:
 	if shot_frames >= 0:
 		shot_frames += 1
 		var due := shot_frames == (120 if shot_seg >= 0 else 330)
+		if shot_brake: due = car.v_long < 50.0 / 3.6 or shot_frames == 3000
 		if shot_air > 0: due = car.air_ticks >= shot_air or shot_frames == 600
 		elif shot_air < 0: due = car.air_ticks < 0 or shot_frames == 600
 		if due:
