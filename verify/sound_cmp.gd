@@ -31,6 +31,7 @@ func _initialize() -> void:
 		quit(1)
 		return
 	snd.in_car = true; snd.fx_volume = 127
+	snd.smooth_tunnel = false       # Reloaded-only tunnel fade off: the EXE's values
 	if cfg.has("ambient"):
 		_ambient(cfg.ambient, int(cfg.track), dst)
 		return

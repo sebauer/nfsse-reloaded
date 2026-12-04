@@ -122,6 +122,19 @@ var roadside_vol := 0        # [0xe370]
 var roadside_pan := 0        # [0xe374]
 var rear_pitch := 64         # [0xded8 + 4 x 12]: the rear squeal keeps the pitch it started with
 var engine_pitch := 0        # [0xe364]
+
+## Reloaded only, not EXE behaviour: the game switches what depends on the tunnel flag (car +0x4aa, from the node
+## mode) on and off from one tick to the next at a portal: the wind / road noise (slot 41 on channel 5: volume
+## + 20, pitch 94, no outside-view x 0.6) and on track 5 (TR6) the random slot 80 one-shots. With smooth_tunnel
+## the wind's volume and pitch crossfade between the open-road and the tunnel values over tunnel_fade seconds,
+## and slot 80 is faded in and out with the same ramp (a one-shot still playing after the portal fades out
+## instead of playing on). Engine, tyres and the rest are untouched, and so are the game's rand() calls.
+## Off = exactly the game's values every tick (the EXE comparisons run with it off).
+var smooth_tunnel := true
+var tunnel_fade := 0.25      # seconds for a full fade (0 = switch at once, like the game)
+var tunnel_mix := 0.0        # 0 = open road, 1 = tunnel; follows +0x4aa at once while smooth_tunnel is off
+var _tunnel_shot: Channel    # the channel of the last slot 80 one-shot and its unfaded volume
+var _tunnel_shot_vol := 0
 ## Tests only: values for the game's random number calls (0x91e04, low 16 bits used), taken before randi()
 var rand_feed: Array = []
 var _car_name := ""          # the car whose banks are loaded
@@ -175,6 +188,7 @@ func _reset_state() -> void:
 	# [0xe36c] starts as 1 in the EXE's data (not reset per race): the first bridge swings the pitch up
 	throttle_smooth = 0; wind_pitch = 64; wind_swing_up = true
 	roadside_vol = 0; roadside_pan = 0; rear_pitch = 64; engine_pitch = 0
+	tunnel_mix = 0.0; _tunnel_shot = null
 
 func _load_bank(bank: String) -> String:
 	var dir := "%s/%s" % [SOUND_DIR, bank]
@@ -425,10 +439,11 @@ func _crash_one_shot(typ: int, kind: int, force: int, dist: int, angle: int) -> 
 	var slot := crash_slot(typ, kind, force)
 	if slot > 0: _one_shot(slot, distance_volume(dist), angle_pan(angle))
 
-func _one_shot(slot: int, vol: int, pan: int) -> void:
+func _one_shot(slot: int, vol: int, pan: int) -> Channel:
 	var c := _start(slot, pan, _scaled(mini(vol, 127)), 64)
 	if c != null: last_events.append("slot %d ch %d vol %d pan %d" % [slot, c.index, c.vol, pan])
 	else: last_events.append("slot %d not played (channel busy)" % slot)
+	return c
 
 ## 0x53338: roadside loop, wind / road noise, the ambient sounds of track 5, engine. dist / angle: 1 / 0 in the
 ## cockpit views, else the camera's. Ambient sounds are never panned or faded by the camera.
@@ -457,6 +472,7 @@ func _engine_and_wind(dist: int, angle: int) -> void:
 	var wv := speed * 2
 	var tunnel := mode in TUNNEL_MODES
 	var bridge := mode in BRIDGE_MODES
+	_tunnel_mix_step(tunnel)                       # Reloaded only (smooth_tunnel)
 	if tunnel:
 		wind_pitch = 0x5e; wv += 0x14
 		if track_no == TRACK_TR6:
@@ -465,7 +481,10 @@ func _engine_and_wind(dist: int, angle: int) -> void:
 			var r_vol := (_rand16() * 127) >> 16
 			var r_pan := (_rand16() * 127) >> 16
 			if (_rand16() * 30) >> 16 == 0:
-				_one_shot(SLOT_TUNNEL_TR6, r_vol, r_pan)
+				var c := _one_shot(SLOT_TUNNEL_TR6, r_vol, r_pan)
+				if c != null:
+					_tunnel_shot = c
+					_tunnel_shot_vol = c.vol
 	elif bridge and track_no == TRACK_TR6:
 		# slot 33 (a crash sample) restarted on voice 4 every tick, centred, pitch 64, volume by speed band;
 		# the wind keeps its pitch; the front squeal (voice 4 as well) waits behind it
@@ -483,8 +502,10 @@ func _engine_and_wind(dist: int, angle: int) -> void:
 		wind_pitch = 0x40
 	wv = mini(wv, 127)
 	if dist > 2 and not tunnel and not bridge: wv = wv * 6 / 10     # outside views
+	_tunnel_shot_fade()                                             # Reloaded only (smooth_tunnel)
+	var wind_out := _wind_fade(Vector2i(wv, wind_pitch), tunnel, speed, dist)   # Reloaded only (smooth_tunnel)
 	var wind := _channel(CH_WIND)
-	if wind.slot == SLOT_WIND: _update(wind, _scaled(wv), wind_pitch, wind.pan)
+	if wind.slot == SLOT_WIND: _update(wind, _scaled(wind_out.x), wind_out.y, wind.pan)
 
 	# engine: pitch from the rpm, volume from the pitch, the two loops crossfaded by the throttle
 	engine_pitch = mini(car.rpm * 127 / (int(car.p.redline) + 2000), 127)
@@ -502,6 +523,48 @@ func _engine_and_wind(dist: int, angle: int) -> void:
 	if e_on != null: _update(e_on, _scaled(on), engine_pitch, pan)
 	var e_off := _channel(CH_ENGINE_OFF)
 	if e_off.slot == SLOT_ENGINE_OFF: _update(e_off, _scaled(off), engine_pitch, pan)
+
+## Reloaded only (see smooth_tunnel): moves tunnel_mix towards the tunnel flag of this tick by one tick's share
+## of tunnel_fade; with smooth_tunnel off (or no fade time) it follows the flag at once, as the game does.
+func _tunnel_mix_step(tunnel: bool) -> void:
+	var target := 1.0 if tunnel else 0.0
+	if not smooth_tunnel or tunnel_fade <= 0.0: tunnel_mix = target
+	else: tunnel_mix = move_toward(tunnel_mix, target, 1.0 / (tunnel_fade * CarModel.TICK))
+
+## Reloaded only: the slot 80 one-shot of the TR6 tunnels at its start volume x tunnel_mix, so it fades in at the
+## portal and fades out (and stops) after it. Does nothing with smooth_tunnel off.
+func _tunnel_shot_fade() -> void:
+	if _tunnel_shot == null or not smooth_tunnel: return
+	var c := _tunnel_shot
+	if c.slot != SLOT_TUNNEL_TR6 or not c.active():
+		_tunnel_shot = null
+		return
+	if tunnel_mix <= 0.0:
+		_stop(c)
+		_tunnel_shot = null
+		return
+	var v := roundi(_tunnel_shot_vol * tunnel_mix)
+	if v != c.vol: _update(c, v, c.pitch, c.pan)
+
+## Reloaded only: wind volume / pitch after the tunnel crossfade. game = the EXE's values of this tick (wv,
+## wind_pitch). The other side of the fade is computed without touching the sound state: in a tunnel the open-road
+## branch (road or shoulder; a node is never tunnel and bridge at once), outside the tunnel branch. At mix 0 or 1
+## (always with smooth_tunnel off) the game's values are returned unchanged.
+func _wind_fade(game: Vector2i, tunnel: bool, speed: int, dist: int) -> Vector2i:
+	if tunnel_mix == (1.0 if tunnel else 0.0): return game
+	var open := game; var tun := game
+	if tunnel:
+		var v := speed * 2
+		var p := 0x40
+		if car.surface != 0:
+			v += v / 4
+			p = 0x18
+		v = mini(v, 127)
+		if dist > 2: v = v * 6 / 10
+		open = Vector2i(v, p)
+	else:
+		tun = Vector2i(mini(speed * 2 + 0x14, 127), 0x5e)
+	return Vector2i(roundi(lerpf(open.x, tun.x, tunnel_mix)), roundi(lerpf(open.y, tun.y, tunnel_mix)))
 
 ## Keeps a looping slot on its channel with new values, starting it if needed (0x52ecc).
 ## A one-shot still running on the channel is not interrupted.

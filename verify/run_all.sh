@@ -2,7 +2,8 @@
 # Standard regression of NFSSE Reloaded. Run from anywhere:  sh verify/run_all.sh [--emu]
 #   Godot checks (PASS / FAIL, exit code 1 on any FAIL): accel, full AL1 drive, wheel pose, ends of the open roads
 #   (race simulation on: the game's take-over; off, the default: reset to the start past either end), race start
-#   (race simulation on: countdown, shift keys ignored until the green light, lights; off: drives at once).
+#   (race simulation on: countdown, shift keys ignored until the green light, lights; off: drives at once),
+#   tunnel sound fade (Reloaded only, needs tracks AL3 and TR6: off = the game's hard switch, on = ramps).
 #   --emu (or automatically when the venv verify/emu/out/venv exists and NFS.EXE is found):
 #   the EXE comparisons scen.py, jumps.py --cases, drive_keys.py, gearbox.py, nitro.py, aids.py, crash.py and sound.py oneshots ambient,
 #   printed for reading (no PASS / FAIL),
@@ -32,6 +33,7 @@ run pose.gd --check
 run race_end.gd --check
 run race_start.gd --check
 [ -e "$ROOT/tracks/TR1/TR1_road.json" ] && run tunnel_light.gd --track=TR1 --check
+[ -e "$ROOT/tracks/AL3/AL3_road.json" ] && [ -e "$ROOT/tracks/TR6/TR6_road.json" ] && run tunnel_fade.gd --check
 if [ "$1" = "--emu" ] || { [ -x "$PYTHON" ] && [ -e "$NFSSE_GAME/NFS.EXE" ]; }; then
 	echo "--- EXE comparisons (largest differences; read, no PASS / FAIL)"
 	cd "$HERE/emu" || exit 2
