@@ -31,4 +31,4 @@ if __name__=='__main__':
     for o in out:
         if o['t']%30==0 or o['air']!=0:
             print('%4d seg %4d v %6.2f y %7.2f road %7.2f vy %6.2f p %6.2f r %6.2f gnd %d air %3d sf %6.3f g %d'%(o['t'],o['seg'],o['v'],o['y'],o['road'],o['vy'],o['pitch'],o['roll'],o['ground'],o['air'],o['slopef'],o['gear']))
-    print('stub calls (tick, address, eax):',s.calls)
+    print('stub calls (tick, address, eax, ecx):',s.calls)

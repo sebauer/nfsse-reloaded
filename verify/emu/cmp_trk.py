@@ -5,13 +5,15 @@ usage: cmp_trk.py [ticks=850]   (prints both states every 30 ticks and the large
 import sys,json
 from drive import *
 # columns of trk_replay.gd's output
-GD_COLS=['v','vlat','x','z','y','vy','pitch','roll','seg','slopef','gear','rpm','air','head','road']
+GD_COLS=['v','vlat','x','z','y','vy','pitch','roll','seg','slopef','gear','rpm','air','head','road','landed','landing']
+LAST=None    # the EXE's TSim of the last run (its stub calls: 0x52ea8 = landing sound)
 def run(n=850,seg=18,off=2.0,v0=0.0,thr=None,rng=None,every=30,walls=True,closed=False,verbose=True):
     s=TSim(walls=walls); s.place(seg,offset=off,v=v0)
     st0=s.vstate()
     thf=thr or (lambda s:255)
     steer_log=out('trk_steer.json'); src=out('trk_in.json'); dst=out('trk_out.txt')
-    s2,o_=drive(seg0=seg,n=n,off=off,v0=v0,throttle=thf,steer_log=steer_log,walls=walls)
+    global LAST
+    s2,o_=drive(seg0=seg,n=n,off=off,v0=v0,throttle=thf,steer_log=steer_log,walls=walls); LAST=s2
     steer=[x/65536 for x in json.load(open(steer_log))]
     cfg=dict(track='AL1',x=st0['x'],z=st0['z'],head=(s.g(0x10)&0xffffff)/65536,seg=st0['seg'],v=v0,steer=steer,th=[o['th'] for o in o_],closed=closed)
     json.dump(cfg,open(src,'w'))

@@ -22,8 +22,9 @@ static reading, not checked by emulation or in the game.
     non-player cars in mode 4 (rpm to 1500 for car 1 `[0x5c270]`).
   - **missing** the crash camera (`[0x65c98]` = 60 in `0x1d7db`, read at `0x14aa9`): Reloaded leaves the
     inside views and keeps the chase camera level; the game's mode 60 is not traced.
-  - **missing** the impact sound (`0x52e40` type 2 / 4, slot by impulse `0x52c38`): car_model.gd sets
-    `crash_sound` / `crash_impact`, car_sound.gd does not play them yet; slide sound in the crash approx.
+  - Impact sound (`0x52e40` type 4 = slot 37 / type 2 = slot by impulse × 20, `0x52c38`) is played by car_sound.gd
+    (emulated: `verify/emu/crash.py` impact ticks / impulses, `sound.py oneshots` slot / volume / pan). Left:
+    slide sound in the crash **approx**.
   - **unconfirmed** in the game: the look of a crash (only emulated).
 - [ ] Slip angle quantisation: very small steering angles (< 1 unit) turn 15-30 % more than in the game.
 - [ ] ABS and traction control (PBS `0x334/0x338` + player option) **missing**. NSX, ZR1, Supra have both;
@@ -100,8 +101,7 @@ static reading, not checked by emulation or in the game.
   "the EXE's arithmetic wraps it" (a ~0.01 unit offset at the ±180° wraps remains, at 0/360° none).
   `verify/phantom_drive.gd` (TR1-TR4, three lanes) logs every push with its source: all pushes without a wall or
   prop are these roll-pull ticks; with `--unwrap` (continuous headings, CarModel untouched) none are left.
-  Fix (car_model.gd, not done here): wrap the step, `wrapf(d, -PI, PI)`, in `_roll_pull`; then check
-  `heading_pull.py` / the AL1 drive (AL1 has no banked wrap, so its reference values cannot move).
+  Fix done: `_roll_pull` wraps the step with `wrapf(d, -PI, PI)`; AL1 reference values unchanged.
   Spots: TR4 713 is in the fast left-hand bend 673-748 (bank 20°); TR2 479 in the tightest left-hand bend 460-513
   (412 and 646 in the right-hand bends 384-427 and 597-684); TR3 655 in the right-hand bend 637-670 (church?), 927
   in the tight right-hand bend 917-943 (forest), 838 in the left-hand bend 794-854 (fires only above 3 units of
@@ -111,6 +111,9 @@ static reading, not checked by emulation or in the game.
   AL1 596, CL1 236), barrier steps of 3 ... 11 m between neighbours (TR5, TR7 991), signs whose hit zone reaches into
   the road (hit = sound slot 33 only, no force). Blender overlay: `toolkit/nfsse/collision_glb.py` (README "Collision
   data in Blender").
+  From the sound port (2026-12-03): a prop/sign hit plays slot 33 and does not move the car, the crash mode plays
+  its impact sound, a type-0 wall above 6 m/s across plays slot 35. A silent sideways push is therefore the wall
+  branch `0x40461` at a wall with fence type ≠ 0 (or below 6 m/s across), which is silent in the game too.
 - [ ] Own traffic AI (Sebastian, 2026-12-03): road traffic gets its own AI instead of a port of the game's. The
   original behaves very oddly, but one trait is wanted and must stay: traffic cars overtake each other now and
   then, even on roads with only one lane per direction (including using the oncoming lane when it is free).
@@ -145,19 +148,21 @@ static reading, not checked by emulation or in the game.
 
 ## Sound
 
-- [ ] Tyre squeal pan probably mirrored: emulation (`verify/emu/sound.py`) gives pan 44 on channel 4
-  in the EXE vs 83 in NFSSE Reloaded; `SKID_PAN_SIGN` in car_sound.gd (marked not confirmed) is likely -1.
-
-- [ ] Landing thump (slot 37) **missing**. Sebastian, 2026-12-03: after a landing from a big jump the game's crash
-  sound is not played at all in Reloaded (queued together with the wall/collision crash sounds and the
-  handbrake). Sebastian: the thump may well play, but after a big landing the game normally ALSO plays the crash
-  sound, in addition to it. So there are probably two cues: the thump on every landing and the crash sound above a
-  vertical-speed (or suspension/heave) threshold. Find both triggers and the threshold in EXE.md "Car sound" and
-  the sound code (the airborne -> grounded change), and how the crash sound's volume depends on the impact.
-- [ ] Outside view: pan is always centre; the game takes it from the camera angle.
-- [ ] Sign hit and wall crash volume/pan **approx** (`0x7fb58`).
-- [ ] Opponent and traffic voices **missing**.
-- [ ] Mixer: linear amplitude vs volume, pan 0 = left: **approx**.
+- [x] Tyre squeal pan: the EXE negates `+0x411` (`0x7fd21`), `SKID_PAN_SIGN` = -1; `verify/emu/sound.py` agrees.
+- [x] Landing sound (Sebastian, 2026-12-03: no crash sound after a big landing). The game has a single cue: slot 37
+  (one of the crash samples) through `0x52ea8(-1, 4, 1)` from `0x38b44` on the landing tick after more than 10 ticks
+  in the air (`+0x401` = -1 after the landing), view car only, distance 1 / angle 0 in every view: full volume,
+  centred, no threshold on the vertical speed, no volume by impact. No separate thump. Emulated (`sound.py
+  landing`, `landing-full`: the same landings on the AL1 jumps, Reloaded's closed-loop drive a tick or a few off).
+  **unconfirmed** in the running game (is 37 the "crash sound" Sebastian remembers?).
+- [x] Outside views: distance and angle from the camera (`0x7fb58`, the game's distance estimate) for engine, tyres,
+  horn, wall crash; roadside objects and crash impacts use them in every view. Emulated (`sound.py oneshots`).
+- [x] Sign hit, wall crash, landing, crash-mode impact: slot, volume and pan as `0x52d2c` / `0x52c38` (`sound.py oneshots`).
+- [ ] Track 5 (`[0x4da12]` = 5): on bridges (`+0x4c6`) the wind code plays slot 33 every tick with a volume by
+  speed band (`0x5356d`, jump table `0x4331c`) instead of the swinging wind pitch; and slot 80 in tunnels. **missing**
+  (needs the track number of the loaded track).
+- [ ] Opponent and traffic voices, car-to-car crash sounds (`0x1c769`) **missing**.
+- [ ] Mixer: linear amplitude vs volume **approx**; pan 0 = left follows from the game's geometry, not from the mixer.
 
 ## Views and graphics
 
