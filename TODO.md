@@ -13,7 +13,8 @@ static reading, not checked by emulation or in the game.
 - [ ] Slip angle quantisation: very small steering angles (< 1 unit) turn 15-30 % more than in the game.
 - [ ] ABS and traction control (PBS `0x334/0x338` + player option) **missing**. NSX, ZR1, Supra have both;
   F512TR, RX-7, 911 have ABS. ABS also clears the slide amount (`0x3fb2c`).
-- [ ] Burnout / forced throttle block `0x3ed8e..0x3eea8` **missing**.
+- [x] Nitro block `0x3ed8e..0x3eea8` (the "burnout / forced throttle" block): NITRO cheat `[0x4cca0]` (N + Shift /
+  B, 2 s boost, 2 s lockout) and the B + R + W combination with the automatic (`[0x4ccac]`); `verify/emu/nitro.py`.
 - [ ] Drag / 8 while roll > 10 (`0x3f30d`) **missing**.
 - [ ] Rally mode yaw controller `0x41365` **missing** (cheat only).
 - [x] Gearbox: start in N, the shift keys `0x48714` (automatic selector R / N / D, manual up / down incl. N and

@@ -677,6 +677,10 @@ func _build_ui() -> void:
 	mode.focus_mode = Control.FOCUS_NONE
 	mode.toggled.connect(func(on): car.mode_m = on; car._update_limits(0.0))
 	box.add_child(mode)
+	var nitro := CheckBox.new(); nitro.text = "NITRO cheat (flag [0x4cca0]; N + Shift / B: 2 s boost)"
+	nitro.focus_mode = Control.FOCUS_NONE
+	nitro.toggled.connect(func(on: bool) -> void: car.nitro_cheat = on)
+	box.add_child(nitro)
 	gearbox_check = CheckBox.new(); gearbox_check.text = "Automatic gearbox (player option +0x3e9; T, shift A / Z)"
 	gearbox_check.focus_mode = Control.FOCUS_NONE; gearbox_check.button_pressed = car.auto_shift
 	gearbox_check.toggled.connect(func(on: bool) -> void: car.set_automatic(on))
@@ -814,7 +818,11 @@ var gearbox_check: CheckBox  # automatic / manual gearbox (T)
 
 ## Simulation runs in the car's own fixed 30 Hz ticks; stepped here per rendered frame.
 func _simulate(dt: float) -> void:
-	if Input.is_action_just_pressed("reset"): _reset()
+	var key_b := Input.is_physical_key_pressed(KEY_B)
+	if Input.is_action_just_pressed("reset") and not key_b: _reset()     # R with B held: the nitro combination
+	# nitro (0x3ed8e): N with Shift or B starts a NITRO cheat boost; B + R + W with the automatic (no cheat)
+	car.nitro_keys = Input.is_physical_key_pressed(KEY_N) and (key_b or Input.is_physical_key_pressed(KEY_SHIFT))
+	car.nitro_combo = car.auto_shift and key_b and Input.is_physical_key_pressed(KEY_R) and Input.is_physical_key_pressed(KEY_W)
 	if Input.is_action_just_pressed("gearbox"): gearbox_check.button_pressed = not car.auto_shift   # calls set_automatic
 	var i := _input_axis()
 	snd.horn = Input.is_action_pressed("horn")

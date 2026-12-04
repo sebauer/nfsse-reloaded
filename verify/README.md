@@ -55,6 +55,7 @@ Run as `Godot --headless --path . -s res://verify/<script> [-- args]`. Most of t
 | `camera_log.gd` | cockpit camera lean / shake (main.gd formula, copied) over 2 minutes of AL1, statistics per situation |
 | `camera_landing.gd` | cockpit camera offsets around the big AL1 jump landing |
 | `gearbox.gd` | NFSSE Reloaded side of `emu/gearbox.py` (`--in= --out=`) |
+| `nitro.gd` | NFSSE Reloaded side of `emu/nitro.py` (`--in= --out=`) |
 | `scen.gd`, `trk_replay.gd`, `steer_keys.gd`, `sound_cmp.gd`, `lean.gd` | NFSSE Reloaded side of the `emu/` comparisons (`--in= --out=`) |
 
 ## EXE comparisons (`emu/`)
@@ -74,6 +75,7 @@ speed is positive = left like NFSSE Reloaded's `v_lat`.
 | `jumps.py [ticks]`, `jumps.py --cases` | AL1 jumps, both sides with the controller on their own state (closed loop): whole road, or short runs in front of the big jumps |
 | `drive_keys.py [kmh] [--named]` | keyboard input 0x483e4 every tick: tap / hold at 50..200 km/h, standing start, braking; slide amounts, axle flags, skid marks |
 | `gearbox.py [case]` | N start, shift keys and the pedal input 0x48990 every tick: automatic N -> D (also from revs), R and back, D -> N -> D; manual up / down shifts, N, R |
+| `nitro.py [case] [-v]` | nitro block 0x3ed8e: NITRO cheat (N + Shift at a standstill, at speed, during the lockout, with the clutch open, manual gearbox) and the B + R + W flag [0x4ccac]; boost ticks, v, rpm, v_engine, rear slide amount |
 | `steer_input.py` | 0x483e4 / 0x4853c against a Python copy of NFSSE Reloaded's steering input formulas (20000 random states; no Godot) |
 | `lean.py` | body lean +0x365 / +0x369 (cockpit camera input) |
 | `sound.py [name] [-vA:B]` | sound pass 0x53338 + 0x7fcbc with a mixer-channel model vs CarSound: one-shots, channels, vol / pitch / pan |

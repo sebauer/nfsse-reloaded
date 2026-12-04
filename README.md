@@ -18,6 +18,13 @@ Viper, full throttle from standstill, measured like the game's statistics (clock
 
 "Rally mode" switches the global flag `[0x4dd2c]`: the game's rally cheat, off in a normal race.
 
+Nitro (engine force block `0x3ed8e`, checked by emulation: `verify/emu/nitro.py`): with the clutch engaged a boost
+tick forces full throttle, skips the rev limiter and multiplies the engine force by 4; from a standstill or in low
+gears the rear wheels spin (burnout, skid marks). "NITRO cheat" switches the game's flag `[0x4cca0]` (the cheat
+`NITRO` typed in the menu): `N` with `Shift` or `B` starts a 2 s boost (rpm to redline + 1200), the next one can
+start 2 s after it ends. Without the cheat the game boosts every tick `B` + `R` + `W` are held with the automatic
+gearbox (rpm held at redline + 1200).
+
 Gearbox as in the game (selector `+0x3e9`, shift keys `0x48714`, checked by emulation: `verify/emu/gearbox.py`):
 the car starts in N. Automatic (default): `A` moves the selector up R → N → D, `Z` down D → N → R (down from D
 gives N at any speed; R only by selecting it, and in R the throttle drives backwards). In D the gears change by
@@ -73,7 +80,7 @@ python3 toolkit/nfsse/cfm.py export <game>/SIMDATA/CARFAMS cars/model
 
 Then open this folder (the repository root) in Godot 4.5 and run it (F5).
 
-Controls: arrows (or W / S / D), `A` / `Z` = shift up / down, `T` = automatic / manual gearbox, `R` = reset, `H` = horn, `C` = next view (cockpit, in-car, chase near, chase far),
+Controls: arrows (or W / S / D), `A` / `Z` = shift up / down, `T` = automatic / manual gearbox, `N` + `Shift` / `B` = nitro (cheat), `B` + `R` + `W` = nitro, `R` = reset, `H` = horn, `C` = next view (cockpit, in-car, chase near, chase far),
 `F1` = hide the settings panel, gamepad (left stick, triggers).
 
 Command line (after `--`): `--track=AL1`, `--seg=300`, `--car=CZR1`, `--cam=0..3` (game view, 4 = the old
