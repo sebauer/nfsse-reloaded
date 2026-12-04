@@ -130,8 +130,9 @@ const LAND_PITCH := 0.3
 ## ambient only. A car without a map is drawn as paint everywhere.
 ## Per class: roughness, specular (Godot SPECULAR, 0.5 = F0 4 %), metallic, clearcoat, clearcoat roughness,
 ## preview colour (--matview, the same colours as car_materials.py preview). The clear coat roughness is used by the
-## tunnel look only. Paint: a smooth base (roughness 0, panel "Paint roughness") whose specular path carries the
-## clear coat (panel "Coat"; COAT_SKY_GAIN below; the class's specular 0.1 is used by the tunnel look only) and a
+## tunnel look and the light reflections only. Paint: a smooth base (roughness 0, panel "Paint roughness") whose specular path carries the
+## clear coat (panel "Coat"; COAT_SKY_GAIN below; the class's specular 0.1 is used by the tunnel look and the light
+## reflections only) and a
 ## sun glint (COAT_SUN_GLINT);
 ## glass: dark, smooth, the Fresnel reflection only;
 ## trim: matt plastic; chrome: metallic, the reflection tinted by the texture; rubber: matt; light: lamp lenses,
@@ -142,24 +143,30 @@ const LAND_PITCH := 0.3
 ## Tunnel look (part of "Car materials", Reloaded only): with the sun and the sky reflection gone a car in a tunnel
 ## would show only the flat ambient (it looked switched off). Instead, by the same amount (1 - daylight, i.e.
 ## TrackModes.tunnel_amount with its portal ramps and tunnel_weights: arches have none), the lit shaders reflect
-## a made-up tunnel (TUNNEL_GLSL): dark walls and a row of ceiling lamps TUNNEL_LOOK.height above the car, every
-## .spacing m along the car's heading, centred above the camera's line, so lamp glints run over paint and glass as
-## the car drives. The lamp row only where the game paints tunnel lamps (set_tunnel_lamps, from main.gd with
-## track_lights.gd: the tunnel's light colour × .lamp, spacing 2 nodes ≈ 12 m; the row's phase is still made up, not
-## aligned with the real lamps); tunnels without lamps reflect the dark walls only. Per class with the class's own Fresnel (F0 from specular / metallic / clear coat, roughness
-## blurs the lamps; Karis' analytic environment BRDF), added as emission, × the reflection strength. Plus a soft
-## top-down shade of the ambient (AO: down-facing faces × (1 - .shade)), so the shape reads under the flat tunnel
-## ambient. Only the car's materials: track, props and sky unchanged; outside (tunnel = 0) the shaders are
-## unchanged (the code runs only for tunnel > 0).
+## the tunnel's dark walls (TUNNEL_GLSL: a uniform radiance .wall all around), per class with the class's own
+## Fresnel (F0 from specular / metallic / clear coat; Karis' analytic environment BRDF), added as emission, × the
+## reflection strength. Plus a soft top-down shade of the ambient (AO: down-facing faces × (1 - .shade)), so the shape
+## reads under the flat tunnel ambient. The tunnel's lamps are the real track lights (LIGHT_GLSL below). Only the
+## car's materials: track, props and sky unchanged; outside (tunnel = 0) the shaders are unchanged (the code runs only
+## for tunnel > 0).
 const TUNNEL_LOOK := {
 	"wall": Color(0.13, 0.125, 0.12),   # radiance of the walls / road seen in the reflection
-	"lamp": 2.8,                        # radiance of a lamp × the tunnel's light colour (set_tunnel_lamps)
-	"spacing": 12.0,                    # m between lamps (default; set_tunnel_lamps: 2 nodes of the track)
-	"length": 0.3,                      # lit part of each spacing
-	"width": 1.2,                       # m, half width of the lamp row (gaussian)
-	"height": 3.5,                      # m, ceiling above the car's surfaces
 	"shade": 0.3,                       # ambient taken off faces pointing down (half of it on vertical ones)
 }
+## Light reflections (part of "Car materials", Reloaded only): the track's lights (track_lights.gd pool, up to
+## LIGHT_MAX nearest the car, set_lights from main.gd _tunnel_light) are reflected by every lit class as extended
+## sources, inside and outside tunnels (LIGHT_GLSL light_refl): each light is a sphere (position of the painted lamp,
+## radius = the class's size, radiance = colour × the class's radiance × its current energy share). Per light and
+## lobe (base: the class's F0 and roughness; paint also the clear coat lobe, F0 0.04 at the coat roughness) the
+## specular of Karis 2013 ("Real Shading in Unreal Engine 4", area lights): the representative point = the point of
+## the sphere closest to the reflection ray, GGX D with alpha = max(roughness², LIGHT_MIN_ALPHA) at that direction ×
+## the energy normalisation (alpha / alpha')², alpha' = clamp(alpha + radius / (2 distance)), Smith-Schlick
+## visibility, Schlick Fresnel on v·h, × N·L × the sphere's irradiance π r² / d². That is capped per light at
+## F × radiance (a reflection is never brighter than the mirror image of the lamp). Added as emission, × the
+## reflection strength. A smooth coat mirrors the lamp's disc, rough classes spread it into a weak sheen. No light
+## in the pool (outside the lamp stretches, --nolights): lr_n = 0, the shaders give the same pixels as before.
+const LIGHT_MAX := 12
+const LIGHT_MIN_ALPHA := 0.02           # GGX alpha floor of the light glints: a soft glare around the lamp disc on smooth paint
 const MAT_DIR := "res://materials"
 const MAT_CLASSES := ["paint", "glass", "trim", "chrome", "rubber", "light"]
 const MAT_PARAMS := {
@@ -275,8 +282,6 @@ const TUNNEL_GLSL := """
 uniform float tunnel = 0.0;     // 1 - daylight (0 outside: nothing of this runs)
 uniform float refl_s = 1.0;     // reflection strength
 uniform vec3 tun_wall = vec3(0.13);
-uniform vec3 tun_lamp = vec3(0.0);
-uniform vec4 tun_geo = vec4(12.0, 0.3, 1.2, 3.5);   // spacing, length, width, height
 uniform float tun_shade = 0.3;
 // split-sum environment BRDF, analytic (Karis 2014): scale, bias of F0
 vec2 tun_brdf(float nv, float rough) {
@@ -284,39 +289,16 @@ vec2 tun_brdf(float nv, float rough) {
 	float a004 = min(r.x * r.x, exp2(-9.28 * nv)) * r.x + r.y;
 	return vec2(-1.04, 1.04) * a004 + r.zw;
 }
-// radiance of the made-up tunnel along the world ray from p in direction r, blurred by roughness
-vec3 tun_env(vec3 p, vec3 r, float rough, vec3 cam, vec3 side, vec3 fwd) {
-	float sp = tun_geo.x;
-	float len = clamp(tun_geo.y + 0.5 * rough, 0.0, 1.0);
-	float avg = len;
-	float lamp = 0.0;
-	if (r.y > 0.02) {
-		vec3 q = p + r * (tun_geo.w / r.y);
-		float f = abs(fract(dot(q, fwd) / sp) - 0.5) * 2.0;       // 0 middle of a lamp ... 1 between two
-		float soft = 0.05 + 0.6 * rough;
-		float band = 1.0 - smoothstep(len - soft * 0.5, len + soft * 0.5, f);
-		band = mix(band, avg, clamp(tun_geo.w / r.y / (6.0 * sp), 0.0, 1.0));   // far lamps: their mean
-		float w = tun_geo.z * (1.0 + 3.0 * rough);
-		float lat = dot(q - cam, side) / w;
-		lamp = band * exp(-lat * lat) * tun_geo.z / w * smoothstep(0.02, 0.25, r.y);
-	}
-	return tun_wall + tun_lamp * lamp;
-}
-// light of the tunnel for a surface: base lobe (f0, rough) + clear coat lobe (coat, coat_rough), world space
-vec3 tunnel_refl(vec3 vtx, vec3 nrm, vec3 view, mat4 inv_view, mat4 model, vec3 f0, float rough, float coat, float coat_rough) {
-	vec3 p = (inv_view * vec4(vtx, 1.0)).xyz;
+// the tunnel's dark walls for a surface: base lobe (f0, rough) + clear coat lobe (coat, coat_rough), world space
+vec3 tunnel_refl(vec3 nrm, vec3 view, mat4 inv_view, vec3 f0, float rough, float coat, float coat_rough) {
 	vec3 n = normalize((inv_view * vec4(nrm, 0.0)).xyz);
 	vec3 v = normalize((inv_view * vec4(view, 0.0)).xyz);
-	vec3 cam = inv_view[3].xyz;
-	vec3 side = normalize(model[0].xyz);
-	vec3 fwd = normalize(cross(side, vec3(0.0, 1.0, 0.0)));
 	float nv = clamp(dot(n, v), 0.001, 1.0);
-	vec3 r = reflect(-v, n);
 	vec2 ab = tun_brdf(nv, rough);
-	vec3 col = (f0 * ab.x + ab.y) * tun_env(p, r, rough, cam, side, fwd);
+	vec3 col = (f0 * ab.x + ab.y) * tun_wall;
 	if (coat > 0.0) {
 		vec2 cb = tun_brdf(nv, coat_rough);
-		col += coat * (0.04 * cb.x + cb.y) * tun_env(p, r, coat_rough, cam, side, fwd);
+		col += coat * (0.04 * cb.x + cb.y) * tun_wall;
 	}
 	return col * refl_s * tunnel;
 }
@@ -326,11 +308,62 @@ float tunnel_ao(vec3 nrm, mat4 inv_view) {
 }
 """
 
+## The light reflections of the lit shaders (LIGHT_MAX, set_lights): uniforms and light_refl(). Needs TUNNEL_GLSL
+## (refl_s). lr_cl.w is the length of a tube light (0 = sphere; tubes are not drawn as tubes yet: a tube would need
+## its axis (another vec4 array) and Karis' representative point on the segment first (the point of the segment
+## closest to the reflection ray), then the sphere step around it, with the normalisation alpha / alpha' once per
+## widened dimension instead of squared).
+const LIGHT_GLSL := """
+uniform int lr_n = 0;           // lights in lr_ps / lr_cl (0: nothing of this runs)
+uniform vec4 lr_ps[12];         // LIGHT_MAX: world position, radius
+uniform vec4 lr_cl[12];         // radiance (colour × class radiance × energy share), length (0 = sphere)
+uniform float lr_min_a = 0.02;  // LIGHT_MIN_ALPHA
+// one specular lobe (f0, rough) of all lights: Karis' representative point on the sphere, GGX, energy normalised
+vec3 lr_lobe(vec3 p, vec3 n, vec3 v, vec3 r, float nv, vec3 f0, float rough) {
+	float a = max(rough * rough, lr_min_a);
+	float k = 0.5 * a;
+	float gv = nv * (1.0 - k) + k;
+	vec3 sum = vec3(0.0);
+	for (int i = 0; i < lr_n; i++) {
+		vec3 lv = lr_ps[i].xyz - p;
+		float rad = lr_ps[i].w;
+		float d = max(length(lv), rad + 0.01);
+		vec3 c2r = dot(lv, r) * r - lv;
+		vec3 q = lv + c2r * clamp(rad / max(length(c2r), 1e-5), 0.0, 1.0);
+		vec3 l = normalize(q);
+		float nl = dot(n, l);
+		if (nl <= 0.0) continue;
+		vec3 h = normalize(l + v);
+		float nh = clamp(dot(n, h), 0.0, 1.0);
+		float vh = clamp(dot(v, h), 0.0, 1.0);
+		float a2 = clamp(a + rad / (2.0 * d), 0.0, 1.0);
+		float dd = nh * nh * (a * a - 1.0) + 1.0;
+		float dn = a * a / (PI * dd * dd) * (a / a2) * (a / a2);
+		float vis = 0.25 / ((nl * (1.0 - k) + k) * gv);
+		vec3 f = f0 + (1.0 - f0) * pow(1.0 - vh, 5.0);
+		float e = PI * rad * rad / (d * d);
+		sum += min(f * (dn * vis * nl * e), f) * lr_cl[i].rgb;
+	}
+	return sum;
+}
+// the track's lights for a surface: base lobe (f0, rough) + clear coat lobe (coat, coat_rough), world space
+vec3 light_refl(vec3 vtx, vec3 nrm, vec3 view, mat4 inv_view, vec3 f0, float rough, float coat, float coat_rough) {
+	vec3 p = (inv_view * vec4(vtx, 1.0)).xyz;
+	vec3 n = normalize((inv_view * vec4(nrm, 0.0)).xyz);
+	vec3 v = normalize((inv_view * vec4(view, 0.0)).xyz);
+	float nv = clamp(dot(n, v), 0.001, 1.0);
+	vec3 r = reflect(-v, n);
+	vec3 col = lr_lobe(p, n, v, r, nv, f0, rough);
+	if (coat > 0.0) col += coat * lr_lobe(p, n, v, r, nv, vec3(0.04), coat_rough);
+	return col * refl_s;
+}
+"""
+
 ## BODY_SHADER lit, per material class (see MAT_PARAMS); the same wells cut-out.
 const BODY_LIT_SHADER := """
 shader_type spatial;
 render_mode cull_back;
-""" + TUNNEL_GLSL + """
+""" + TUNNEL_GLSL + LIGHT_GLSL + """
 const int N = 24;              // ARCH_SAMPLES
 uniform sampler2D albedo_tex : source_color, filter_linear_mipmap_anisotropic, repeat_enable;
 uniform sampler2D mat_tex : filter_nearest, repeat_enable;           // class id × 1/255 per texel
@@ -402,8 +435,12 @@ void fragment() {
 		}
 		if (tunnel > 0.0) {
 			vec3 f0 = mix(vec3(0.16 * a.y * a.y), c.rgb, a.z);
-			EMISSION += tunnel_refl(VERTEX, NORMAL, VIEW, INV_VIEW_MATRIX, MODEL_MATRIX, f0, a.x, a.w, cls_ccr[id]);
+			EMISSION += tunnel_refl(NORMAL, VIEW, INV_VIEW_MATRIX, f0, a.x, a.w, cls_ccr[id]);
 			AO = tunnel_ao(NORMAL, INV_VIEW_MATRIX);
+		}
+		if (lr_n > 0) {
+			vec3 f0 = mix(vec3(0.16 * a.y * a.y), c.rgb, a.z);
+			EMISSION += light_refl(VERTEX, NORMAL, VIEW, INV_VIEW_MATRIX, f0, a.x, a.w, cls_ccr[id]);
 		}
 	}
 }
@@ -413,7 +450,7 @@ void fragment() {
 const TYRE_LIT_SHADER := """
 shader_type spatial;
 render_mode cull_back;
-""" + TUNNEL_GLSL + """
+""" + TUNNEL_GLSL + LIGHT_GLSL + """
 uniform sampler2D tyre_still : source_color, filter_linear_mipmap_anisotropic;
 uniform sampler2D tyre_blur : source_color, filter_linear_mipmap_anisotropic;
 uniform float blur = 0.0;
@@ -446,8 +483,13 @@ void fragment() {
 		if (tunnel > 0.0) {
 			float sp = mix(0.2, 0.5, rim);
 			vec3 f0 = mix(vec3(0.16 * sp * sp), ALBEDO, 0.5 * rim);
-			EMISSION = tunnel_refl(VERTEX, NORMAL, VIEW, INV_VIEW_MATRIX, MODEL_MATRIX, f0, ROUGHNESS, 0.0, 0.0);
+			EMISSION = tunnel_refl(NORMAL, VIEW, INV_VIEW_MATRIX, f0, ROUGHNESS, 0.0, 0.0);
 			AO = tunnel_ao(NORMAL, INV_VIEW_MATRIX);
+		}
+		if (lr_n > 0) {
+			float sp = mix(0.2, 0.5, rim);
+			vec3 f0 = mix(vec3(0.16 * sp * sp), ALBEDO, 0.5 * rim);
+			EMISSION += light_refl(VERTEX, NORMAL, VIEW, INV_VIEW_MATRIX, f0, ROUGHNESS, 0.0, 0.0);
 		}
 	}
 }
@@ -478,8 +520,9 @@ var mat_map := {}                       # texture key -> entry of materials/<CAR
 var mat_source := ""                    # the map's 'source' ("" = no map)
 var look := []                          # [ShaderMaterial, lit shader, unlit shader] of every body and tyre material
 var daylight := 1.0                     # 0 in tunnels (set_daylight)
-var tun_lamp := Color(0, 0, 0)          # radiance of the reflected lamp row (set_tunnel_lamps); black = no lamps
-var tun_spacing: float = TUNNEL_LOOK.spacing
+var lr_n := 0                           # reflected track lights (set_lights); 0 = none
+var lr_ps := PackedVector4Array()       # their position (world) and radius, LIGHT_MAX entries
+var lr_cl := PackedVector4Array()       # their radiance and length
 var probe: ReflectionProbe              # "Reflect scenery", null while off
 var probe_wait := 0.0                   # s until the probe's next render (PROBE_HZ)
 
@@ -966,9 +1009,9 @@ func apply_look() -> void:
 		m.set_shader_parameter("refl_s", reflect_strength)
 		m.set_shader_parameter("tunnel", 1.0 - daylight)
 		var tl: Dictionary = TUNNEL_LOOK
-		m.set_shader_parameter("tun_wall", tl.wall); m.set_shader_parameter("tun_lamp", tun_lamp)
-		m.set_shader_parameter("tun_geo", Vector4(tun_spacing, tl.length, tl.width, tl.height))
-		m.set_shader_parameter("tun_shade", tl.shade)
+		m.set_shader_parameter("tun_wall", tl.wall); m.set_shader_parameter("tun_shade", tl.shade)
+		m.set_shader_parameter("lr_min_a", LIGHT_MIN_ALPHA)
+		_set_light_params(m)
 		m.set_shader_parameter("matview", matview)
 		m.set_shader_parameter("tail_glow", TAIL_GLOW if brake_lit else 0.0)
 		var a := PackedVector4Array(); var ccr := PackedFloat32Array(); var col := PackedVector4Array()
@@ -1003,16 +1046,20 @@ func set_daylight(d: float) -> void:
 		(l[0] as ShaderMaterial).set_shader_parameter("refl_p", reflect_strength if scenery else k)
 		(l[0] as ShaderMaterial).set_shader_parameter("tunnel", 1.0 - daylight)
 
-## The lamp row of the tunnel look: `col` = the light colour of the tunnel's painted lamps (a = 0 or black: none,
-## the tunnel reflects its dark walls only), `spacing` m between lamps. main.gd fades `col` between tunnels.
-func set_tunnel_lamps(col: Color, spacing: float) -> void:
-	var lamp := Color(col.r, col.g, col.b) * (col.a * float(TUNNEL_LOOK.lamp))
-	if lamp.is_equal_approx(tun_lamp) and is_equal_approx(spacing, tun_spacing): return
-	tun_lamp = lamp; tun_spacing = spacing
-	var tl: Dictionary = TUNNEL_LOOK
-	for l: Array in look:
-		(l[0] as ShaderMaterial).set_shader_parameter("tun_lamp", tun_lamp)
-		(l[0] as ShaderMaterial).set_shader_parameter("tun_geo", Vector4(spacing, tl.length, tl.width, tl.height))
+## The track lights the car reflects (LIGHT_GLSL; main.gd _tunnel_light with TrackLights.car_lights): the first `n`
+## entries of `ps` (world position, radius) and `cl` (radiance, length), at most LIGHT_MAX. n = 0: none.
+func set_lights(ps: PackedVector4Array, cl: PackedVector4Array, n: int) -> void:
+	n = clampi(mini(n, mini(ps.size(), cl.size())), 0, LIGHT_MAX)
+	if n == 0 and lr_n == 0: return
+	lr_n = n
+	lr_ps = ps.slice(0, n); lr_ps.resize(LIGHT_MAX)
+	lr_cl = cl.slice(0, n); lr_cl.resize(LIGHT_MAX)
+	for l: Array in look: _set_light_params(l[0] as ShaderMaterial)
+
+func _set_light_params(m: ShaderMaterial) -> void:
+	if lr_ps.size() != LIGHT_MAX: lr_ps.resize(LIGHT_MAX); lr_cl.resize(LIGHT_MAX)
+	m.set_shader_parameter("lr_n", lr_n)
+	m.set_shader_parameter("lr_ps", lr_ps); m.set_shader_parameter("lr_cl", lr_cl)
 
 ## "Reflect scenery": a ReflectionProbe at the car (see CAR_LAYER), rendered at PROBE_HZ (_update_probe).
 func _set_probe(on: bool) -> void:

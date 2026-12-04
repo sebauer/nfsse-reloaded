@@ -14,8 +14,14 @@
 ## Game panel "Tunnel lights" (default on, --nolights) and "Light strength" (0 ... 2, --lightstrength=<k>).
 ##
 ## Designed for more kinds (street lamps, fire barrels, the foundry; TODO.md "Light sources at street lamps"): a
-## lamp has a class (CLASSES: energy, range, attenuation, inset towards the road, flicker); a new kind is a new
-## file loader that appends lamps with their class.
+## lamp has a class (CLASSES: energy, range, attenuation, inset towards the road, flicker, reflection size and
+## radiance); a new kind is a new file loader that appends lamps with their class.
+##
+## Car reflections (car_mesh.gd set_lights / LIGHT_GLSL): car_lights() hands the car the CAR_LIGHTS pool lights with
+## energy nearest to it: the painted lamp's position (no inset: the reflection shows the lamp where it is drawn), its
+## size and its radiance (colour × the class's radiance × the light's current share of its class energy, i.e. after
+## "Light strength", OUTSIDE_GAIN, the pool fade, the distance fade and the flicker). So every light of the pool
+## reflects, and a light fading out fades out of the reflection too; no pool light (--nolights), no reflection.
 class_name TrackLights
 extends Node3D
 
@@ -32,12 +38,21 @@ const LIGHT_DIR := "res://lights"
 ## it); flicker: 0 = steady, else the relative energy dip at flicker_hz (fire, step 2); outside (optional): the
 ## energy factor with the camera outside a tunnel, default OUTSIDE_GAIN (TR7's hall is node mode 17, no tunnel by
 ## its mode, but fully roofed: 1.0).
+## Reflection in the car (car_lights, car_mesh.gd LIGHT_GLSL): size = m, radius of the lamp seen as a sphere;
+## length (optional, default 0) = m, for a later tube / segment class (TR4's barrier tubes: not drawn as a tube yet,
+## see car_mesh.gd LIGHT_GLSL); radiance = the lamp's brightness in the reflection at full class energy (× colour):
+## a mirror (the coat at grazing angles, chrome) shows the lamp that bright, the coat head-on 4 % of it.
 const CLASSES := {
-	"tunnel_ceiling": {"energy": 2.0, "range": 14.0, "attenuation": 1.2, "inset": 0.6, "flicker": 0.0, "flicker_hz": 0.0},
-	"tunnel_wall": {"energy": 2.0, "range": 18.0, "attenuation": 1.2, "inset": 0.8, "flicker": 0.0, "flicker_hz": 0.0},
-	"tunnel_wall_low": {"energy": 0.8, "range": 8.0, "attenuation": 1.2, "inset": 0.4, "flicker": 0.0, "flicker_hz": 0.0},
-	"tunnel_bulb": {"energy": 4.5, "range": 20.0, "attenuation": 1.0, "inset": 0.3, "flicker": 0.0, "flicker_hz": 0.0},
-	"tunnel_truss": {"energy": 10.0, "range": 40.0, "attenuation": 0.7, "inset": 0.3, "flicker": 0.0, "flicker_hz": 0.0, "outside": 1.0},
+	"tunnel_ceiling": {"energy": 2.0, "range": 14.0, "attenuation": 1.2, "inset": 0.6, "flicker": 0.0, "flicker_hz": 0.0,
+			"size": 0.6, "radiance": 8.0},
+	"tunnel_wall": {"energy": 2.0, "range": 18.0, "attenuation": 1.2, "inset": 0.8, "flicker": 0.0, "flicker_hz": 0.0,
+			"size": 0.5, "radiance": 8.0},
+	"tunnel_wall_low": {"energy": 0.8, "range": 8.0, "attenuation": 1.2, "inset": 0.4, "flicker": 0.0, "flicker_hz": 0.0,
+			"size": 0.3, "radiance": 5.0},
+	"tunnel_bulb": {"energy": 4.5, "range": 20.0, "attenuation": 1.0, "inset": 0.3, "flicker": 0.0, "flicker_hz": 0.0,
+			"size": 0.6, "radiance": 10.0},
+	"tunnel_truss": {"energy": 10.0, "range": 40.0, "attenuation": 0.7, "inset": 0.3, "flicker": 0.0, "flicker_hz": 0.0, "outside": 1.0,
+			"size": 1.2, "radiance": 10.0},
 }
 const TARGET_HEIGHT := 2.5
 const AHEAD_NODES := 20           # about 120 m: the search window ahead of the camera's segment
@@ -47,24 +62,21 @@ const FADE_NEAR := 60.0           # m from the camera: full energy up to here
 const FADE_FAR := 110.0           # m: zero from here
 const FADE_TIME := 0.35           # s, fade in / out of a pool light when its lamp joins / leaves the set
 const OUTSIDE_GAIN := 0.4         # energy with the camera outside a tunnel (tunnel amount 0); 1 inside
-## Car tunnel look (car_mesh.gd set_tunnel_lamps): nodes within CAR_NODES of a lamp reflect a lamp row in the colour
-## and spacing of that lamp's group (the first group wins where groups overlap); others none. The spacing is the
-## group's usual node step between lamps (_node_step: 2 for texture lamps, 4 for TR3's barn bulbs, 10 for TR7's
-## trusses) × the mean node length. The row shows only with a tunnel amount (car_mesh.gd `tunnel`): TR7's hall
-## (node mode 17) is no tunnel by its mode, so its trusses light the car but add no row.
-const CAR_NODES := 2
+const CAR_LIGHTS := 12            # pool lights reflected in the car (car_lights; car_mesh.gd LIGHT_MAX)
 
 static var enabled := true        # "Tunnel lights" (--nolights)
 static var strength := 1.0        # "Light strength" (--lightstrength=<k>)
 
 var road: TrackRoad
 var lamp_pos := PackedVector3Array()   # Reloaded axes, inset applied; sorted by node
+var lamp_raw := PackedVector3Array()   # the painted lamp itself (no inset): the car reflects it here
 var lamp_node := PackedInt32Array()
 var lamp_color := PackedColorArray()
 var lamp_class: Array[Dictionary] = []
 var node_first := PackedInt32Array()   # lamps of node n: node_first[n] ..< node_first[n + 1]
-var car_color := PackedColorArray()    # per node: colour of the reflected lamp row (a = 0: none)
-var car_step := PackedFloat32Array()   # per node: m between the lamps of that row (car_spacing_at; 0: none)
+var refl_ps := PackedVector4Array()    # car_lights: per reflected light world position (xyz), size (w)
+var refl_cl := PackedVector4Array()    # its radiance (rgb), length (w; 0 = sphere)
+var refl_n := 0                        # reflected lights in refl_ps / refl_cl
 var pool: Array[OmniLight3D] = []
 var pool_lamp := PackedInt32Array()    # lamp index of each pool light, -1 = free
 var pool_w := PackedFloat32Array()     # its fade weight 0 ... 1 (FADE_TIME)
@@ -84,19 +96,13 @@ func _ready() -> void:
 ## Loads the lamps of `r`'s track (none for the test ground or a track without lights/ files).
 func load_track(r: TrackRoad) -> void:
 	road = r
-	lamp_pos.clear(); lamp_node.clear(); lamp_color.clear(); lamp_class.clear()
-	node_first.clear(); car_color.clear(); car_step.clear()
+	lamp_pos.clear(); lamp_raw.clear(); lamp_node.clear(); lamp_color.clear(); lamp_class.clear()
+	node_first.clear(); refl_ps.clear(); refl_cl.clear(); refl_n = 0
 	pool_lamp.fill(-1); pool_w.fill(0.0)
 	for l in pool: l.visible = false; l.light_energy = 0.0
 	if road == null: return
 	var path := "%s/tunnels_%s.json" % [LIGHT_DIR, road.track_name]
-	var lamps: Array = []                  # [node, pos, colour, class]
-	car_color.resize(road.count); car_color.fill(Color(0, 0, 0, 0))
-	car_step.resize(road.count); car_step.fill(0.0)
-	var seg_len := 0.0                     # mean node length
-	for n in range(road.count):
-		seg_len += road.pos[n].distance_to(road.pos[road.node(n + 1)])
-	seg_len /= maxf(float(road.count - (0 if road.closed else 1)), 1.0)
+	var lamps: Array = []                  # [node, pos, colour, class, painted pos]
 	if FileAccess.file_exists(path):
 		var d: Variant = JSON.parse_string(FileAccess.get_file_as_string(path))
 		if typeof(d) == TYPE_DICTIONARY:
@@ -104,16 +110,11 @@ func load_track(r: TrackRoad) -> void:
 				var cls: Dictionary = CLASSES.get(str(g.get("class", "")), CLASSES.tunnel_ceiling)
 				var rgb: Array = g.get("rgb", [255, 255, 255])
 				var col := Color8(int(rgb[0]), int(rgb[1]), int(rgb[2]))
-				var spacing := float(_node_step(g.get("lamps", []))) * seg_len
 				for e: Array in g.get("lamps", []):
 					var n := int(e[0])
 					if n < 0 or n >= road.count: continue
 					var p := Vector3(-float(e[1]), float(e[2]), float(e[3]))      # TRI -> Reloaded (TrackRoad)
-					lamps.append([n, _inset(n, p, float(cls.inset)), col, cls])
-					for k in range(n - CAR_NODES, n + CAR_NODES + 1):
-						if not road.closed and (k < 0 or k >= road.count): continue
-						if car_color[road.node(k)].a > 0.0: continue      # an earlier group has this node
-						car_color[road.node(k)] = Color(col, 1.0); car_step[road.node(k)] = spacing
+					lamps.append([n, _inset(n, p, float(cls.inset)), col, cls, p])
 	lamps.sort_custom(func(a: Array, b: Array) -> bool: return a[0] < b[0])
 	node_first.resize(road.count + 1)
 	var j := 0
@@ -122,20 +123,7 @@ func load_track(r: TrackRoad) -> void:
 		node_first[n] = j
 	for e: Array in lamps:
 		lamp_node.append(e[0]); lamp_pos.append(e[1]); lamp_color.append(e[2]); lamp_class.append(e[3])
-
-## The usual node step between the lamps of a group: the most frequent gap between its lamp nodes (2 if none).
-static func _node_step(lamps: Array) -> int:
-	var ns := {}
-	for e: Array in lamps: ns[int(e[0])] = true
-	var keys: Array = ns.keys(); keys.sort()
-	var hist := {}
-	for i in range(1, keys.size()):
-		var gap: int = int(keys[i]) - int(keys[i - 1])
-		hist[gap] = int(hist.get(gap, 0)) + 1
-	var best := 2; var best_n := 0
-	for gap: int in hist:
-		if int(hist[gap]) > best_n or (int(hist[gap]) == best_n and gap < best): best = gap; best_n = int(hist[gap])
-	return best
+		lamp_raw.append(e[4])
 
 ## The painted lamp moved `d` m towards TARGET_HEIGHT above the road centre of node `n`.
 func _inset(n: int, p: Vector3, d: float) -> Vector3:
@@ -145,15 +133,27 @@ func _inset(n: int, p: Vector3, d: float) -> Vector3:
 func lamp_count() -> int:
 	return lamp_pos.size()
 
-## Colour of the lamp row the car reflects on segment `seg` (a = 0: no lamps here).
-func car_lamp(seg: int) -> Color:
-	if road == null or car_color.is_empty(): return Color(0, 0, 0, 0)
-	return car_color[road.node(seg)]
-
-## Spacing in m of that lamp row on segment `seg` (0: no lamps here).
-func car_spacing_at(seg: int) -> float:
-	if road == null or car_step.is_empty(): return 0.0
-	return car_step[road.node(seg)]
+## The lights the car at `p` (world) reflects: the CAR_LIGHTS pool lights with energy nearest to `p`, nearest first,
+## into refl_ps (position of the painted lamp, size), refl_cl (colour × class radiance × light_energy / class energy,
+## length); returns their number (refl_n). Call after update() of the frame.
+func car_lights(p: Vector3) -> int:
+	var near: Array[Vector2] = []          # (distance, pool index)
+	for i in POOL_SIZE:
+		var li := pool_lamp[i]
+		if li >= 0 and pool[i].visible and pool[i].light_energy > 0.0:
+			near.append(Vector2(p.distance_to(lamp_raw[li]), i))
+	near.sort()
+	if near.size() > CAR_LIGHTS: near.resize(CAR_LIGHTS)
+	refl_n = near.size()
+	refl_ps.resize(refl_n); refl_cl.resize(refl_n)
+	for k in refl_n:
+		var i := int(near[k].y); var li := pool_lamp[i]
+		var cls: Dictionary = lamp_class[li]
+		var rad := float(cls.get("radiance", 0.0)) * pool[i].light_energy / float(cls.energy)
+		var c := lamp_color[li].srgb_to_linear()   # light_color is sRGB, the shader works linear
+		refl_ps[k] = Vector4(lamp_raw[li].x, lamp_raw[li].y, lamp_raw[li].z, float(cls.get("size", 0.3)))
+		refl_cl[k] = Vector4(c.r * rad, c.g * rad, c.b * rad, float(cls.get("length", 0.0)))
+	return refl_n
 
 ## Per drawn frame: `seg` = the camera's segment, `tunnel` = its tunnel amount (0 ... 1).
 func update(cam: Camera3D, seg: int, tunnel: float, dt: float) -> void:

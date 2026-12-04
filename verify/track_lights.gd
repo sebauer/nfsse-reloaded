@@ -13,9 +13,12 @@ extends SceneTree
 #        below, the light at least 20 m above the node; per truss one lamp over the road (within the verges).
 #     2. Drive: the car put on every node from 12 before the first lamp to 30 past the last (one node per 2 frames):
 #        never more than POOL_SIZE lights with energy, no NaN in lights or car; lights on in the lamp stretch (off with
-#        --nolights); after the lamps (TR6 mine from node 340) all lights fade out. TR3: a bulb lights the barn and
-#        the car's lamp row there has the bulbs' spacing (4 nodes). TR7: driven over the wrap (1010 ... 47 + 30); a
-#        truss light shines in every frame in the hall (nodes 1022 ... 47) at full class energy (no OUTSIDE_GAIN).
+#        --nolights); after the lamps (TR6 mine from node 340) all lights fade out. Car reflections (car_lights, fed by
+#        main.gd every frame): at most CAR_LIGHTS, finite, a size > 0, radiance within the class's radiance × "Light
+#        strength"; reflected lights in the lamp stretch, none with --nolights or in TR6's dark mine. TR3: a bulb
+#        lights the barn and the car reflects a bulb there. TR7: driven over the wrap (1010 ... 47 + 30); a truss light
+#        shines in every frame in the hall (nodes 1022 ... 47) at full class energy (no OUTSIDE_GAIN), and the car
+#        reflects a truss lamp.
 #     Prints PASS / FAIL.
 var main: Node
 var f := 0
@@ -39,12 +42,33 @@ const GIRDER_LOW := 3.33              # m: the girder's lower edge above the spr
 var hall_lit := 0            # TR7: frames in the hall (1022 ... 47) with a truss light on
 var hall_n := 0
 var hall_max := 0.0          # highest truss light energy seen, over its fade-in weight
+var refl_frames := 0         # frames in which the car reflected a light (TrackLights.refl_n > 0)
+var barn_refl := 0           # TR3: barn frames with a reflected bulb
+var hall_refl := 0           # TR7: hall frames with a reflected truss lamp
 
 func _initialize() -> void:
 	nolights = "--nolights" in OS.get_cmdline_user_args()
 	var sc: PackedScene = load(ProjectSettings.get_setting("application/run/main_scene"))
 	main = sc.instantiate()
 	root.add_child(main)
+
+## The car's reflected lights of this frame (TrackLights.car_lights): count, finite, size, radiance bound.
+func _check_refl(tl: TrackLights, s: int) -> void:
+	if tl.refl_n > TrackLights.CAR_LIGHTS or tl.refl_n > CarMesh.LIGHT_MAX:
+		_expect(false, "segment %d: %d reflected lights" % [s, tl.refl_n])
+	var rmax := 0.0
+	for c: Dictionary in TrackLights.CLASSES.values(): rmax = maxf(rmax, float(c.radiance))
+	rmax *= TrackLights.strength * 1.001
+	for k in tl.refl_n:
+		var ps := tl.refl_ps[k]; var cl := tl.refl_cl[k]
+		if not (ps.is_finite() and cl.is_finite()) or ps.w <= 0.0 or cl.x < 0.0 or cl.y < 0.0 or cl.z < 0.0 or maxf(cl.x, maxf(cl.y, cl.z)) > rmax:
+			_expect(false, "segment %d: reflected light %d bad: %s %s" % [s, k, ps, cl])
+
+## Whether the car reflects a lamp of class `cls` (told by its size) with radiance.
+func _reflects(tl: TrackLights, cls: Dictionary) -> bool:
+	for k in tl.refl_n:
+		if is_equal_approx(tl.refl_ps[k].w, float(cls.size)) and tl.refl_cl[k].x + tl.refl_cl[k].y + tl.refl_cl[k].z > 0.0: return true
+	return false
 
 func _expect(ok: bool, what: String) -> void:
 	print(("ok   " if ok else "FAIL ") + what)
@@ -204,45 +228,52 @@ func _process(_d: float) -> bool:
 	if not is_finite(car.pos.x) or not is_finite(car.pos.y) or not is_finite(car.height):
 		_expect(false, "segment %d: car NaN" % seg)
 	if tl.active > 0: lit_frames += 1
+	if tl.refl_n > 0: refl_frames += 1
+	_check_refl(tl, seg)
 	if road.track_name == "TR3" and seg >= 494 and seg <= 516:
 		barn_n += 1
 		for p in TrackLights.POOL_SIZE:
 			var li := tl.pool_lamp[p]
 			if li >= 0 and tl.pool[p].visible and tl.lamp_class[li] == TrackLights.CLASSES.tunnel_bulb:
 				barn_lit += 1; break
+		if _reflects(tl, TrackLights.CLASSES.tunnel_bulb): barn_refl += 1
 	if road.track_name == "TR7" and seg >= 1022 and seg <= 1024 + 47:
 		hall_n += 1
 		for p in TrackLights.POOL_SIZE:
 			var li := tl.pool_lamp[p]
 			if li >= 0 and tl.pool[p].visible and tl.lamp_class[li] == TrackLights.CLASSES.tunnel_truss:
 				hall_lit += 1; break
+		if _reflects(tl, TrackLights.CLASSES.tunnel_truss): hall_refl += 1
 		for p in TrackLights.POOL_SIZE:      # energy without the fade-in weight (the distance fade is 1 up to 60 m)
 			var li := tl.pool_lamp[p]
 			if li >= 0 and tl.pool[p].visible and tl.pool_w[p] > 0.0 and tl.lamp_class[li] == TrackLights.CLASSES.tunnel_truss:
 				hall_max = maxf(hall_max, tl.pool[p].light_energy / tl.pool_w[p])
 	if dark_from >= 0 and seg >= dark_from + 10:
 		dark_n += 1
-		if tl.active > 0: dark_bad += 1
+		if tl.active > 0 or tl.refl_n > 0: dark_bad += 1
 	if f % 2 == 0:
 		seg += 1
 		main.call("_start_at", seg)
 	if seg <= seg_end: return false
 	_expect(tl.max_active <= TrackLights.POOL_SIZE, "at most %d lights with energy (max seen %d)" % [TrackLights.POOL_SIZE, tl.max_active])
-	if nolights: _expect(lit_frames == 0, "--nolights: no light shone (%d frames lit)" % lit_frames)
-	else: _expect(lit_frames > 20, "lights shone in the lamp stretch (%d frames lit)" % lit_frames)
+	if nolights:
+		_expect(lit_frames == 0, "--nolights: no light shone (%d frames lit)" % lit_frames)
+		_expect(refl_frames == 0, "--nolights: the car reflected no light (%d frames)" % refl_frames)
+	else:
+		_expect(lit_frames > 20, "lights shone in the lamp stretch (%d frames lit)" % lit_frames)
+		_expect(refl_frames > 20, "the car reflected lights in the lamp stretch (%d frames)" % refl_frames)
 	if dark_from >= 0 and not nolights:
-		_expect(dark_bad == 0, "no light from node %d on (mine without lamps; %d of %d frames lit)" % [dark_from + 10, dark_bad, dark_n])
-		_expect(tl.car_lamp(400).a == 0.0 and tl.car_lamp(260).a == 1.0, "car lamp row: on at 260, none at 400")
+		_expect(dark_bad == 0, "no light and no car reflection from node %d on (mine without lamps; %d of %d frames lit)" % [dark_from + 10, dark_bad, dark_n])
 	if road.track_name == "TR3":
-		if nolights: _expect(barn_lit == 0, "--nolights: no bulb in the barn")
-		else: _expect(barn_lit == barn_n, "barn: a bulb light on in every frame (%d of %d)" % [barn_lit, barn_n])
-		var sp := tl.car_spacing_at(505); var sg := tl.car_spacing_at(90)
-		_expect(tl.car_lamp(505).a == 1.0 and sp > 20.0 and sp < 30.0 and sg > 10.0 and sg < 15.0 and tl.car_lamp(470).a == 0.0,
-				"car lamp row: barn %.1f m, galleries %.1f m, none at 470" % [sp, sg])
+		if nolights: _expect(barn_lit == 0 and barn_refl == 0, "--nolights: no bulb in the barn, none reflected")
+		else:
+			_expect(barn_lit == barn_n, "barn: a bulb light on in every frame (%d of %d)" % [barn_lit, barn_n])
+			_expect(barn_refl == barn_n, "barn: the car reflects a bulb in every frame (%d of %d)" % [barn_refl, barn_n])
 	if road.track_name == "TR7":
-		if nolights: _expect(hall_lit == 0, "--nolights: no truss lamp in the hall")
+		if nolights: _expect(hall_lit == 0 and hall_refl == 0, "--nolights: no truss lamp in the hall, none reflected")
 		else:
 			_expect(hall_lit == hall_n, "hall: a truss light on in every frame (%d of %d)" % [hall_lit, hall_n])
+			_expect(hall_refl == hall_n, "hall: the car reflects a truss lamp in every frame (%d of %d)" % [hall_refl, hall_n])
 			var full := float(TrackLights.CLASSES.tunnel_truss.energy) * TrackLights.strength
 			_expect(hall_max > 0.9 * full, "hall: truss lights at full class energy outside a tunnel (max %.2f of %.2f)" % [hall_max, full])
 	print("track_lights: " + ("PASS" if fails == 0 else "FAIL"))

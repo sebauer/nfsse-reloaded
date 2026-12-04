@@ -43,7 +43,7 @@ float port of the original car physics, and draws them with modern lighting, sha
   "Shadow contrast" slider (`--shadowcontrast=<c>`, -1 ... 1: darker or weaker shadows, sunlit ground as bright as
   before).
 - **Lit, glossy cars:** paint with clear coat, glass, chrome and rubber as separate materials, reflections of the
-  track's sky and scenery, a tunnel look.
+  track's sky and scenery, a tunnel look, and every track light (tunnel lamps today) mirrored in paint and glass.
 - **Tunnel lights:** real lights at the lamps the original paints into its tunnel textures (CY1, CY2, CY3, TR3,
   TR4, TR6), in each tunnel's own colour; tunnels without painted lamps stay dark (switch "Tunnel lights",
   `--nolights`).

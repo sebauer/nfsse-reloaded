@@ -196,7 +196,7 @@ The exceptions are TR3's barn and TR7's foundry hall: their lamps are not painte
   `verify/track_lights.gd` reads every lamp from the glb quad `prop_<i>` at its texture u, v (0.002 ... 0.010 m off)
   and checks the girder, the roof above, the floor 22 ... 24 m below, that no track surface is within 1 m, and one
   lamp per truss over the road. Class `tunnel_truss` with `"outside": 1.0`: the hall has no tunnel amount, so these
-  lights skip `OUTSIDE_GAIN`. The car's made-up lamp row stays off in the hall (it only shows with a tunnel amount).
+  lights skip `OUTSIDE_GAIN`; the car reflects them there like any pool light ("Light reflections on the car").
   Step 2 must skip slot 22 of TR7: it is lit here.
 - `track_lights.gd` (`TrackLights`, a node of main.gd, loaded in `_on_track_selected`, updated in `_tunnel_light`):
   a fixed pool of `POOL_SIZE` = 32 `OmniLight3D` without shadows. The lamps are sorted by node with an index per node,
@@ -213,14 +213,12 @@ The exceptions are TR3's barn and TR7's foundry hall: their lamps are not painte
   hanging free: attenuation 1.0, inset 0.3 m straight down) 4.5 / 20 m, `tunnel_truss` (TR7's truss lamps, 22.4 m
   above the road, a truss every 8 ... 12 nodes: attenuation 0.7 so the pools reach the road, inset 0.3 m, `outside`
   1.0) 10 / 40 m. Optional class field `outside`: the energy factor with the camera outside a tunnel instead of
-  `OUTSIDE_GAIN`. Colours per group from the data.
+  `OUTSIDE_GAIN`. Colours per group from the data. Reflection fields: `size` (m, the lamp's radius as a sphere in
+  the car's reflection), `radiance` (its brightness there at full class energy, × colour) and optional `length`
+  (m, default 0, for a tube class later), see "Light reflections on the car".
 - The car is lit by these lights with "Car materials" on (Godot's standard lighting in the lit shaders); with them
-  off the car stays unlit as in the game. The car's reflected lamp row of the tunnel look ("Car materials" below)
-  takes the colour of the tunnel's lamps (within 2 nodes of a lamp; where groups overlap the first group of the
-  file wins) at their group's spacing (the most frequent node step between its lamps × the mean node length: 2 nodes,
-  about 12 m, for the painted lamps, 4 nodes, about 24 m, in TR3's barn), and is dropped where there are none (dark
-  walls only); main.gd fades the colour over `CAR_LAMP_FADE_TIME` (0.5 s) and keeps the spacing while it fades out. The row's position along the road is still made up (not aligned with the real
-  lamps). The row follows the data also with "Tunnel lights" off: it stands for the painted lamps.
+  off the car stays unlit as in the game. Its paint, glass and chrome also reflect the nearest of them as lamps
+  ("Light reflections on the car" below); with "Tunnel lights" off there is nothing to reflect.
 - Prepared for step 2 (street lamps, TR4's fire barrels, TR7's foundry, TODO.md "Light sources at street lamps"):
   `lights/props_<T>.json`, another class per kind (flicker for fire), the same pool.
 
@@ -437,13 +435,12 @@ sun shadows of the track and of the car itself, ambient, tunnel light) and gives
   roadside props (`prop_<i>`: bitmaps, their sun-facing shadow copies, the animated sprites, 3D props) keep their
   StandardMaterial3D and are still ambient only in the probe.
 - Tunnel look (part of "Car materials"): by the same amount (`set_daylight`, i.e. `TrackModes.tunnel_amount` with
-  its portal ramps; arches below 60 m none) the lit shaders reflect a made-up tunnel instead (`TUNNEL_LOOK`,
-  `TUNNEL_GLSL` in `car_mesh.gd`): dark walls and a row of ceiling lamps 3.5 m above the car, so lamp glints run over
-  paint, glass and rims while driving; the lamps only in tunnels with painted lamps, in their colour and every 12 m
-  (`set_tunnel_lamps`, see "Tunnel lights"); per class with its own Fresnel and roughness, × the
-  reflection strength, added as emission; plus a soft top-down shade of the ambient (down-facing faces −30 %), so
-  the shape reads under the flat tunnel ambient. Only the car's materials: track, props and sky unchanged; outside
-  the tunnels the shaders give the same pixels as before (checked on CL1).
+  its portal ramps; arches below 60 m none) the lit shaders reflect the tunnel's dark walls instead (`TUNNEL_LOOK`
+  `wall`, `TUNNEL_GLSL` in `car_mesh.gd`), per class with its own Fresnel and roughness, × the reflection strength,
+  added as emission; plus a soft top-down shade of the ambient (down-facing faces −30 %), so the shape reads under the
+  flat tunnel ambient. The tunnel's lamps are the real track lights ("Light reflections on the car" below; until
+  2026-12-04 a made-up lamp row 3.5 m above the car, every 12 m, at a made-up phase). Only the car's materials:
+  track, props and sky unchanged; outside the tunnels the shaders give the same pixels as before (checked on CL1).
 - Game panel: "Car materials" (default on; off = the old unlit shaders, pixel-identical to before: checked with
   screenshots on CL1, AL1, CL3, both cars, chase near and far; again after the clear coat change on CL1), "Reflect
   scenery", "Reflections × k" slider (0 ... 2, scales specular, the clear coat, metallic and the sun glint),
@@ -455,4 +452,55 @@ sun shadows of the track and of the car itself, ambient, tunnel light) and gives
   more (CL1 5.5 ms, AL1 5.1 ms) when rendered every frame; at `PROBE_HZ` 30 (2026-12-04, CL1, three runs each):
   +0.10 ... 0.15 ms (5.23 ... 5.32 -> 5.38 ... 5.40 ms; every frame: 5.32 ... 5.37 -> 5.52 ... 5.61 ms).
 - Check: `verify/car_materials.gd` (in `run_all.sh`): every exported car has a valid, complete map, each body
-  material gets its class texture, the switch restores the unlit shaders.
+  material gets its class texture, the switch restores the unlit shaders, `set_daylight` switches the tunnel look,
+  `set_lights` switches the light reflections on and off.
+
+### Light reflections on the car
+
+Reloaded only, part of "Car materials" (the author's decision 2026-12-04: every light source of the track must
+reflect in the car's paint and glass). Every light of the `track_lights.gd` pool ("Tunnel lights"; later street
+lamps, fire barrels, neon, the foundry: all pool lights) reflects through one mechanism, inside and outside tunnels.
+
+- Data path: `TrackLights.car_lights(p)` (main.gd `_tunnel_light`, every frame after the pool's update, p = the
+  car's position) takes the pool lights with energy, nearest to the car first, at most `CAR_LIGHTS` = 12
+  (`CarMesh.LIGHT_MAX`), and fills `refl_ps` (world position of the painted lamp, without the light's inset, so the
+  reflection shows the lamp where it is drawn; w = the class's `size`) and `refl_cl` (rgb = colour, linear, ×
+  the class's `radiance` × `light_energy / energy`, i.e. after "Light strength", `OUTSIDE_GAIN`, the pool fade, the
+  distance fade and the flicker: a light fading out fades out of the reflection; w = the class's `length`, 0 =
+  sphere). `CarMesh.set_lights` puts them on every car material as uniforms `lr_n`, `lr_ps[12]`, `lr_cl[12]` (only
+  when something changed from or to none).
+- Shader (`car_mesh.gd` `LIGHT_GLSL`, `light_refl()`, in `BODY_LIT_SHADER` and `TYRE_LIT_SHADER`, world space): per
+  light and lobe (base: the class's F0 from specular / metallic and its roughness; paint also the clear coat lobe,
+  coat × F0 0.04 at the coat roughness, as in the tunnel look) the sphere-light specular of Karis 2013 ("Real
+  Shading in Unreal Engine 4"): representative point = the point of the sphere closest to the reflection ray;
+  GGX D with α = max(roughness², `LIGHT_MIN_ALPHA` 0.02) towards it × the normalisation (α / α')², α' = clamp(α +
+  radius / (2 distance)); Smith-Schlick visibility; Schlick Fresnel on v·h; × N·L × the sphere's irradiance
+  π r² / d²; capped per light at F × radiance (a reflection is never brighter than the lamp's mirror image). Summed,
+  × the reflection strength ("Reflections × k"), added as emission. The smooth coat shows each lamp as a small soft
+  disc (the α floor gives it a little glare), glass and chrome likewise, rough trim / rubber only a faint sheen.
+- Values (`TrackLights.CLASSES`): `tunnel_ceiling` size 0.6 m, radiance 8; `tunnel_wall` 0.5 / 8; `tunnel_wall_low`
+  0.3 / 5; `tunnel_bulb` 0.6 / 10; `tunnel_truss` 1.2 / 10. A mirror (coat at grazing angles, chrome, glass at
+  grazing angles) shows a lamp at radiance × F, the coat head-on 4 % of it (0.3 for a tunnel lamp). Outside tunnels
+  the pool lights burn at `OUTSIDE_GAIN` 0.4, so a lamp's glint is 0.4 × as bright there: subtle head-on, clear at
+  grazing angles. Tuning knobs: `size` and `radiance` per class, `LIGHT_MIN_ALPHA` (glare), `CAR_LIGHTS`, the
+  "Reflections × k" and "Light strength" sliders.
+- No light in the pool (outside the lamp stretches, `--nolights`): `lr_n` = 0 and the code does not run; the car's
+  pixels are identical to before (TR1 segment 200 outside, TR7 segment 530 in the unlit tunnel, CY1 segment 1100
+  with `--nocarmat`: 0 differing pixels on the car, only the HUD clock / FPS line differ). `--nocarmat`: the unlit
+  shaders have no reflections at all.
+- Before / after on CY1 segment 1100 (chase view, `--stand`, car region 220 × 190 px): the made-up row put a broad
+  band over the rear deck and bumper (4599 pixels above 128, 2652 above 200, added light 1.13 M); the real lamps
+  give four small clipped-white glints of the two lamp rows on the roof and rear window edge (363 / 219 pixels,
+  added light 0.13 M): the same peak (white), about an eighth of the area, at the true lamp positions.
+- Godot's own specular was tried first (pool `OmniLight3D.light_size` 0.4, also with `light_specular` 4): only a few
+  faint spots on the roof, nothing on the coat (the paint's specular on Godot's path is the coat's 0.7 ... 35 %;
+  why the size widens so little was not looked into); hence the analytic reflection, which also works for lights
+  beyond the shader's per-object light budget and shows the lamp's shape.
+- Tubes (TODO.md light queue item 4, TR4's barrier tubes): `length` > 0 is already carried in `lr_cl.w` but drawn as
+  a sphere. A tube needs its axis too (a third vec4 array, e.g. `lr_ax`: direction × half length) and Karis'
+  representative point on the segment: the point of the segment closest to the reflection ray, then the sphere step
+  around it with the tube's radius, the normalisation α / α' once for the length (instead of squared) and the
+  irradiance of a line source.
+- Check: `verify/track_lights.gd` (per frame: at most 12, finite, size > 0, radiance within the class bound;
+  reflected lights in the lamp stretch, none with `--nolights` or in TR6's dark mine; TR3's barn reflects a bulb and
+  TR7's hall a truss lamp in every frame) and `verify/car_materials.gd`.

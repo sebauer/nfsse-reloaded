@@ -66,8 +66,6 @@ var sun: DirectionalLight3D
 var sun_soft_angle := 0.0    # the panel's sun angle in degrees (0 = soft shadows off); _sun_softness applies it
 var mirror_env: Environment  # the mirror's own background in tunnels (TrackModes.mirror_fill), else null
 var track_lights: TrackLights  # Reloaded: lights at the lamps painted into the tunnels (track_lights.gd)
-var car_lamp_col := Color(0, 0, 0, 0)  # lamp colour of the car's tunnel look, faded (CAR_LAMP_FADE_TIME)
-var car_lamp_spacing := 12.0           # m between its lamps (track_lights.car_spacing_at; kept while it fades out)
 var ambient_k := 1.0                   # game panel "Ambient" (--ambient=<k>): × the track's LIGHT_SCENE ambient
 var ambient_label: Label               # its label (shows the resulting ambient energy for the track)
 var brightness_k := 1.0                # game panel "Brightness" (--brightness=<k>, BRIGHTNESS_K_MIN ... _MAX): × the track's
@@ -153,8 +151,7 @@ const SHADOW_CONTRAST_MIN_SIN := 0.05
 ## earlier tunnel light (sun faded out, ambient lifted to the texture's own colour) is off (_tunnel_light); only
 ## the car's tunnel look (car_mesh.gd set_daylight) still follows the tunnel amount. Tunnels with lamps painted
 ## into their textures get real lights there (track_lights.gd, game panel "Tunnel lights", docs/GRAPHICS.md
-## "Tunnel lights"); the car's reflected lamp row takes that tunnel's colour, fading over CAR_LAMP_FADE_TIME s.
-const CAR_LAMP_FADE_TIME := 0.5
+## "Tunnel lights"); the car reflects the nearest of them (car_mesh.gd set_lights, LIGHT_GLSL).
 ## Sun shadow (Godot's defaults, bias 0.1 / normal bias 2.0 over 100 m in 4 splits, let the car's shadow
 ## start well away from the tyres: peter-panning). Small biases need sharp near splits; the car at the chase
 ## views is 3 ... 12 m from the camera and lies in the first two. Bias in m along the light, normal bias in
@@ -1911,17 +1908,11 @@ func _tunnel_light(dt: float) -> void:
 		seg = road.track_segment(car.segment, p)
 		t = TrackModes.tunnel_amount(road, seg, p)
 	track_lights.update(cam, seg, t, dt)
-	# the car's reflected lamp row: the colour of this tunnel's painted lamps, none in tunnels without them
-	var want := track_lights.car_lamp(car.segment) if road != null else Color(0, 0, 0, 0)
-	if want.a > 0.0: car_lamp_spacing = track_lights.car_spacing_at(car.segment)   # kept while the row fades out
-	if want.a == 0.0: want = Color(car_lamp_col.r, car_lamp_col.g, car_lamp_col.b, 0.0)   # fade out in its colour
-	var k := minf(dt / CAR_LAMP_FADE_TIME, 1.0)
-	car_lamp_col = Color(lerpf(car_lamp_col.r, want.r, k if car_lamp_col.a > 0.0 else 1.0),
-			lerpf(car_lamp_col.g, want.g, k if car_lamp_col.a > 0.0 else 1.0),
-			lerpf(car_lamp_col.b, want.b, k if car_lamp_col.a > 0.0 else 1.0), move_toward(car_lamp_col.a, want.a, k))
 	if car_mesh != null:
 		car_mesh.set_daylight(1.0 - t)
-		car_mesh.set_tunnel_lamps(car_lamp_col, car_lamp_spacing)
+		# the track lights the car reflects: the pool lights with energy nearest to it (after their fades)
+		var n := track_lights.car_lights(car_mesh.global_position)
+		car_mesh.set_lights(track_lights.refl_ps, track_lights.refl_cl, n)
 
 ## HUD line for the track: segment (car +0x48), offset from the road centre, surface, grip bonus.
 func _track_hud() -> String:
