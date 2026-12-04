@@ -26,7 +26,17 @@ static reading, not checked by emulation or in the game.
   with their halves in `0x1ee80`), from the `cfm.py` export (Viper 4.52 × 1.92 m); PBS length/width without one.
   AL1 drive unchanged (props hit 3, prop_hit.gd 57 of 60 either way).
 - [ ] Sign gate `0x1c918` (`+0x80` outside lanes x lane width) assumes `+0x80` = offset from the road centre.
-- [ ] Track node modes: tunnels and other special node types **missing**; open roads end at the last node.
+- [x] Track node modes (`track_modes.gd`, `race_end.gd`): no node mode reaches the physics, walls or camera (static
+  reading of every reader of node `+7`); sound was already ported; the mirror background in tunnels, the end of
+  the open roads (finish line 181 nodes before the end, the game's take-over `0x10180`, start-area hold) and
+  Reloaded's tunnel light are in. Left: the take-over is **unconfirmed** (not emulated, no game comparison) and
+  turns without the handbrake (below); mode 8 (CL3 redwoods) mirror colour and the crash-mode walls per mode
+  (`0x1d173`, ceiling in mode 4 `0x1d364`) come with the crash mode; circuits have no laps, so they never finish.
+- [ ] Handbrake **missing**: car `+0x3f5`, key bit 8 of the pedal input (`0x489e0`, `0x48ad2`): rear brake force
+  40, front 0 (`0x40b2b`), lateral sum capped as with brake > 100 (`0x40ec7`), bypasses ABS and traction control
+  (`0x3f70e`, `0x3f8df`, `0x409ee`), cleared in rally mode (`0x40944`); also set by the rpm clamp (`0x3ed41`) and on
+  the start grid (`0x51862`). race_end.gd sets `car.handbrake` once CarModel has it. (The docs call `+0x3f5`
+  "engine blown?".)
 - [ ] Car to car collisions, traffic, opponents, police: **missing**; formula documented (`0x1c6a4`,
   `0x1e314`, impulse `0x2afb8` not read).
 - [ ] Own traffic AI (Sebastian, 2026-12-03): road traffic gets its own AI instead of a port of the game's. The
@@ -38,6 +48,12 @@ static reading, not checked by emulation or in the game.
   direction instead of random clumps). Needs the traffic car slots/models (see Car to car collisions above and
   EXE.md "Car slots"); decide first what of the original (lane choice, speed table, overtake trigger) is kept as
   reference, then design the AI as its own script, with a headless check (no overlaps, no NaN, overtakes happen).
+- [ ] Start countdown (Sebastian, 2026-12-03): the game's race start sequence is missing. The race clock
+  `[0x65c94]` runs at 60 Hz from the start; the countdown (about 5 s) with the start lights, the car held until
+  go, the HUD bar appearing at tick 360, and the shift keys ignored while the clock is under 300 (`0x48714`, see
+  EXE.md "Gearbox"). Reloaded today starts driving at once and the HUD bar shows from the start. Also decide
+  what a false start / launch at the light does (as in the game: nothing special?), and the race clock source
+  for the HUD (simulated time today).
 - [ ] Low-gravity bit (never set; maybe a removed cheat).
 - [ ] Unit of the statistics clock `[0x65c94]` unknown.
 
