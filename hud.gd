@@ -16,6 +16,9 @@
 ## Layout: the 640x480 positions scaled like the cockpit art (as large as the window allows, centred
 ## vertically); on a window wider than 4:3 the bar's groups, the tachometer and the map are spread over the
 ## width the way the Enhanced patch spreads them (patcher nfsse/hud.py, 1024x768 reference layout).
+## Race simulation on (`start` enabled, race_start.gd): the clock is the game's race clock ([0x65c94] - 300,
+## 0x2d3ac), the start lights (0x2dbbc) replace the bar while the clock is under 360, the yellow time appears
+## at clock 390 (0x2d5e5). Off: the clock counts the simulated time since the reset and the bar shows at once.
 ## Keys: F2 = Reloaded's debug text on/off, F3 = this HUD on/off.
 class_name GameHud
 extends Control
@@ -72,7 +75,9 @@ var car: CarModel
 var road: TrackRoad
 var exterior := true           # tachometer and map: every view except the cockpit (mode 0)
 var debug_label: Control       # Reloaded's debug text (main.gd), toggled with F2
-var clock := 0.0               # race time in seconds since the last reset (Reloaded: no countdown)
+var clock := 0.0               # race time in seconds: the race clock - 300 with the race simulation, else since
+                               # the last reset
+var start: RaceStart           # main.gd's race start (race clock, start lights); null or disabled = own clock
 var lap := 1                   # circuits: current lap (car +0x50), counted here from the segment wrap
 var lap_start := 0.0           # clock at the start of the current lap
 var best_lap := -1.0           # circuits: best lap time of this run (grey clock), -1 = none yet
@@ -119,7 +124,8 @@ func reset() -> void:
 ## Per drawn frame from main.gd: the clock runs with the simulated time.
 func step(dt: float, c: CarModel, r: TrackRoad, outside: bool) -> void:
 	car = c; road = r; exterior = outside
-	clock += dt
+	if start != null and start.enabled: clock = start.race_time()
+	else: clock += dt
 	if road != null and road.closed:
 		var s := car.segment
 		if _fresh: _lap_valid = s <= CarModel.START_NODE + 1    # reset to the start; --seg starts mid-lap
@@ -153,7 +159,8 @@ func _draw() -> void:
 	var f := _frame(); var k: float = f[0]; var o: Vector2 = f[1]; var d: float = f[2]
 	for g in 6: _shift[g] = GROUP_SHIFT[g] * d / GROUP_REF_D
 	draw_set_transform(o, 0.0, Vector2(k, k))
-	_bar()
+	if start != null and start.lights_shown(): _lights(d)
+	else: _bar()
 	if exterior: _tach()
 	draw_set_transform(Vector2.ZERO, 0.0, Vector2.ONE)
 	_map.visible = exterior and road != null and tex.has("mpbd")
@@ -174,7 +181,8 @@ func _bar() -> void:
 	# of the track section from the records table [0x76ce4] (not in Reloaded: left blank)
 	if circuit and best_lap >= 0.0: _clock("gry", best_lap, CLOCK_GRY)
 	# race time (yellow): open roads the race clock, circuits the time of the current lap (0x30da8)
-	_clock("yel", clock - lap_start if circuit else clock, CLOCK_YEL)
+	if start == null or not start.enabled or start.clock >= RaceStart.CLOCK_DIGITS:
+		_clock("yel", clock - lap_start if circuit else clock, CLOCK_YEL)
 	_speed()
 	var gx := float(GEAR_AT[0]) + _shift[GEAR_AT[2]]
 	_glyph("yelr" if car.gear == -2 else ("yeln" if car.gear == -1 else "yel%d" % clampi(car.gear + 1, 0, 9)),
@@ -182,6 +190,23 @@ func _bar() -> void:
 	if circuit: _laps()
 	else: _miles()
 	_glyph("yel%d" % RACE_POSITION, float(POS_AT[0]) + _shift[POS_AT[2]], POS_AT[1])
+
+## Start lights (0x2dbbc, 640x480 branch): a black strip over the bar's 32 rows (fill [0x5d5c8]), five lamps at
+## x = 130 i, y = 1. On a window wider than 4:3 the lamps and their step are stretched by the width like the
+## Enhanced patch does (hud.py keeps 3 columns at each edge and stretches the middle; exe.py scales the step).
+func _lights(d: float) -> void:
+	var sx := (ART_SIZE.x + d) / ART_SIZE.x
+	draw_rect(Rect2(0.0, 0.0, ART_SIZE.x + d, 32.0), Color.BLACK)
+	var step := roundf(RaceStart.LAMP_X_STEP * sx)
+	for i in RaceStart.LAMPS:
+		var n := start.lamp(i)
+		if not tex.has(n): continue
+		var t: Texture2D = tex[n]
+		var w := float(t.get_width()); var h := float(t.get_height()); var nw := roundf(w * sx)
+		var x := step * i; var y := RaceStart.LAMP_Y
+		draw_texture_rect_region(t, Rect2(x, y, 3.0, h), Rect2(0.0, 0.0, 3.0, h))
+		draw_texture_rect_region(t, Rect2(x + 3.0, y, nw - 6.0, h), Rect2(3.0, 0.0, w - 6.0, h))
+		draw_texture_rect_region(t, Rect2(x + nw - 3.0, y, 3.0, h), Rect2(w - 3.0, 0.0, 3.0, h))
 
 ## A shape at its own position, split at the bar's group cuts; the gaps the shift opens repeat the last
 ## column before them (the patcher's regroup).

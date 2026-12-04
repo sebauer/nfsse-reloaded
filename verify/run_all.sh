@@ -1,9 +1,11 @@
 #!/bin/sh
 # Standard regression of NFSSE Reloaded. Run from anywhere:  sh verify/run_all.sh [--emu]
 #   Godot checks (PASS / FAIL, exit code 1 on any FAIL): accel, full AL1 drive, wheel pose, ends of the open roads
-#   (race simulation on: the game's take-over; off, the default: reset to the start past either end).
+#   (race simulation on: the game's take-over; off, the default: reset to the start past either end), race start
+#   (race simulation on: countdown, shift keys ignored until the green light, lights; off: drives at once).
 #   --emu (or automatically when the venv verify/emu/out/venv exists and NFS.EXE is found):
-#   the EXE comparisons scen.py, jumps.py --cases, drive_keys.py, gearbox.py and nitro.py, printed for reading (no PASS / FAIL).
+#   the EXE comparisons scen.py, jumps.py --cases, drive_keys.py, gearbox.py and nitro.py, printed for reading (no PASS / FAIL),
+#   and start_lights.py (start lights, shift keys and clock format of the EXE against race_start.gd's values; prints PASS / FAIL).
 # Environment: NFSSE_GAME (required: game folder, read only), GODOT (Godot 4.5 binary), NFSSE_VERIFY_OUT, PYTHON.
 HERE=$(cd "$(dirname "$0")" && pwd)
 ROOT=$(dirname "$HERE")
@@ -27,6 +29,7 @@ run accel.gd --check
 run full_drive.gd --check
 run pose.gd --check
 run race_end.gd --check
+run race_start.gd --check
 if [ "$1" = "--emu" ] || { [ -x "$PYTHON" ] && [ -e "$NFSSE_GAME/NFS.EXE" ]; }; then
 	echo "--- EXE comparisons (largest differences; read, no PASS / FAIL)"
 	cd "$HERE/emu" || exit 2
@@ -35,6 +38,7 @@ if [ "$1" = "--emu" ] || { [ -x "$PYTHON" ] && [ -e "$NFSSE_GAME/NFS.EXE" ]; }; 
 	"$PYTHON" drive_keys.py
 	"$PYTHON" gearbox.py
 	"$PYTHON" nitro.py
+	"$PYTHON" start_lights.py | tail -1
 fi
 if [ $fail -eq 0 ]; then echo "ALL PASS"; else echo "FAIL"; fi
 exit $fail
