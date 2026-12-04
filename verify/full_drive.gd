@@ -9,7 +9,8 @@ func _init() -> void:
 		if a.begins_with("--throttle="): thr = float(a.substr(11))
 		if a.begins_with("--lat="): lat_t = float(a.substr(6))
 	var car := CarModel.new()
-	car.auto_reverse = false; car.steer_input = false
+	car.steer_input = false
+	car.start_in_gear = true
 	car.load_pbs(JSON.parse_string(FileAccess.get_file_as_string("res://cars/DVIPER.json")))
 	var road := TrackRoad.load_json("res://tracks/%s/%s_road.json" % [track, track])
 	car.set_track(road)

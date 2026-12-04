@@ -23,7 +23,8 @@ func drive(car: CarModel, road: TrackRoad, v0: float, thr: float, lat_t: float, 
 	return out
 func _init() -> void:
 	var car := CarModel.new()
-	car.auto_reverse = false; car.steer_input = false; car.ramp_pedals = false
+	car.steer_input = false; car.ramp_pedals = false
+	car.start_in_gear = true
 	car.load_pbs(JSON.parse_string(FileAccess.get_file_as_string("res://cars/DVIPER.json")))
 	var road := TrackRoad.load_json("res://tracks/AL1/AL1_road.json")
 	car.set_track(road)

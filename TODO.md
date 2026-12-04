@@ -16,8 +16,12 @@ static reading, not checked by emulation or in the game.
 - [ ] Burnout / forced throttle block `0x3ed8e..0x3eea8` **missing**.
 - [ ] Drag / 8 while roll > 10 (`0x3f30d`) **missing**.
 - [ ] Rally mode yaw controller `0x41365` **missing** (cheat only).
-- [ ] Automatic gearbox start: the game starts in N and the shift-up key selects D (`0x48714`); NFSSE Reloaded
-  starts in 1st (about 0.1 s difference).
+- [x] Gearbox: start in N, the shift keys `0x48714` (automatic selector R / N / D, manual up / down incl. N and
+  R, the manual's clutch countdown in the input code), the selector forcing the gear in R / N (`0x40a56`), the
+  saved pedal `+0x3b5`; the old automatic reverse on the brake is gone. Emulated (`verify/emu/gearbox.py`, real
+  input `0x48990`): gears, clutch and pedal on the same tick in every case, speed within 0.02 m/s (a launch from
+  revs shifts to 2nd one tick early). Left out: the keys are ignored while the race clock `[0x65c94]` < 300
+  (start countdown); Reloaded can switch automatic / manual while driving (the game: once per race).
 - [x] Sign hit box: the model's box as in the game (`+0x64e` width x, `+0x64a` length z, full extents, compared
   with their halves in `0x1ee80`), from the `cfm.py` export (Viper 4.52 × 1.92 m); PBS length/width without one.
   AL1 drive unchanged (props hit 3, prop_hit.gd 57 of 60 either way).

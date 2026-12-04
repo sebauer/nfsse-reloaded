@@ -4,7 +4,8 @@ extends SceneTree
 # --check: rms <= 0.03 m, deepest >= -0.40 m, highest <= 0.40 m (2026-12-03, a06d820: 0.024, -0.300, 0.359).
 func _init() -> void:
 	var car := CarModel.new()
-	car.auto_reverse = false; car.steer_input = false
+	car.steer_input = false
+	car.start_in_gear = true
 	car.load_pbs(JSON.parse_string(FileAccess.get_file_as_string("res://cars/DVIPER.json")))
 	var road := TrackRoad.load_json("res://tracks/AL1/AL1_road.json")
 	car.set_track(road)

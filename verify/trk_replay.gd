@@ -9,7 +9,8 @@ func _init() -> void:
 		if a.begins_with("--out="): dst = a.substr(6)
 	var cfg: Dictionary = JSON.parse_string(FileAccess.get_file_as_string(src))
 	var car := CarModel.new()
-	car.auto_shift = true; car.auto_reverse = false; car.ramp_pedals = false; car.steer_input = false
+	car.auto_shift = true; car.ramp_pedals = false; car.steer_input = false
+	car.start_in_gear = true
 	car.load_pbs(JSON.parse_string(FileAccess.get_file_as_string("res://cars/DVIPER.json")))
 	var road := TrackRoad.load_json("res://tracks/%s/%s_road.json" % [cfg.track, cfg.track])
 	car.set_track(road)

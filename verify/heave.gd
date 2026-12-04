@@ -10,7 +10,8 @@ func _init() -> void:
 		if a.begins_with("--track="): track = a.substr(8)
 		if a.begins_with("--secs="): secs = float(a.substr(7))
 	var car := CarModel.new()
-	car.auto_reverse = false; car.steer_input = false
+	car.steer_input = false
+	car.start_in_gear = true
 	car.load_pbs(JSON.parse_string(FileAccess.get_file_as_string("res://cars/%s.json" % cn)))
 	var road := TrackRoad.load_json("res://tracks/%s/%s_road.json" % [track, track])
 	car.set_track(road)

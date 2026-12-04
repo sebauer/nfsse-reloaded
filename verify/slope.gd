@@ -2,6 +2,7 @@ extends SceneTree
 # Car placed on every 4th AL1 node: steepest downhill / uphill pitch (sign check of pitch; seg 334 printed).
 func _init() -> void:
 	var car := CarModel.new()
+	car.start_in_gear = true
 	car.load_pbs(JSON.parse_string(FileAccess.get_file_as_string("res://cars/DVIPER.json")))
 	var road := TrackRoad.load_json("res://tracks/AL1/AL1_road.json")
 	car.set_track(road)

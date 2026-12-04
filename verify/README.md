@@ -28,7 +28,7 @@ Exits 1 on a FAIL. Reference values (2026-12-03, a66db7a):
 
 | check | expected |
 |---|---|
-| `accel.gd --check` | Viper, automatic: 0-60 mph 4.93 s, 0-100 mph 10.80 s, 1/4 mi 13.37 s @ 113.8 mph |
+| `accel.gd --check` | Viper, automatic, start in N with D selected on the first tick: 0-60 mph 4.93 s, 0-100 mph 10.80 s, 1/4 mi 13.37 s @ 113.8 mph |
 | `full_drive.gd --check` | AL1: segment 2077/2079, 9 jumps, max air 42 ticks, no NaN, never below the road (also printed: 227.9 s, wall ticks 63) |
 | `pose.gd --check` | wheel contact vs road: rms <= 0.03 m, deepest >= -0.40 m, highest <= 0.40 m (now 0.024 / -0.300 / 0.359) |
 
@@ -36,11 +36,12 @@ When a physics change moves these on purpose, update the values in the scripts a
 
 ## Godot scripts
 
-Run as `Godot --headless --path . -s res://verify/<script> [-- args]`.
+Run as `Godot --headless --path . -s res://verify/<script> [-- args]`. Most of them set `car.start_in_gear = true`: the car starts in D
+(or 1st) with the clutch engaged, the state `emu/harness.py` gives the EXE, instead of the game's start in N.
 
 | script | checks |
 |---|---|
-| `accel.gd` | standing start on flat ground: 0-60 / 0-100, quarter mile, vmax. `--car= --manual --rally --raw --trace=FILE --check` |
+| `accel.gd` | standing start on flat ground: 0-60 / 0-100 (clock from 0.2 m/s), quarter mile, vmax. Automatic: N, D on the first tick (`--ingear`: start in D). `--car= --manual --rally --raw --ingear --trace=FILE --check` |
 | `full_drive.gd` | whole AL1 with a simple driver: progress, jumps, air time, height above road, walls, NaN. `--track= --throttle= --lat= --check` |
 | `pose.gd` | body pitch / roll against the road under the four wheels over the AL1 drive. `--fp` / `--fr` flip a sign (error must grow) |
 | `slope.gd` | steepest down / uphill pitch on AL1 (pitch sign) |
@@ -53,6 +54,7 @@ Run as `Godot --headless --path . -s res://verify/<script> [-- args]`.
 | `shoulder_drive.gd` | driving from the road onto the shoulder (EXE: `emu/shoulder.py --drive`) |
 | `camera_log.gd` | cockpit camera lean / shake (main.gd formula, copied) over 2 minutes of AL1, statistics per situation |
 | `camera_landing.gd` | cockpit camera offsets around the big AL1 jump landing |
+| `gearbox.gd` | NFSSE Reloaded side of `emu/gearbox.py` (`--in= --out=`) |
 | `scen.gd`, `trk_replay.gd`, `steer_keys.gd`, `sound_cmp.gd`, `lean.gd` | NFSSE Reloaded side of the `emu/` comparisons (`--in= --out=`) |
 
 ## EXE comparisons (`emu/`)
@@ -71,6 +73,7 @@ speed is positive = left like NFSSE Reloaded's `v_lat`.
 | `cmp_trk.py [ticks]` | AL1: NFSSE Reloaded replays the EXE's steering / throttle (open loop; diverges after ~350 ticks once a small heading difference puts it into a wall) |
 | `jumps.py [ticks]`, `jumps.py --cases` | AL1 jumps, both sides with the controller on their own state (closed loop): whole road, or short runs in front of the big jumps |
 | `drive_keys.py [kmh] [--named]` | keyboard input 0x483e4 every tick: tap / hold at 50..200 km/h, standing start, braking; slide amounts, axle flags, skid marks |
+| `gearbox.py [case]` | N start, shift keys and the pedal input 0x48990 every tick: automatic N -> D (also from revs), R and back, D -> N -> D; manual up / down shifts, N, R |
 | `steer_input.py` | 0x483e4 / 0x4853c against a Python copy of NFSSE Reloaded's steering input formulas (20000 random states; no Godot) |
 | `lean.py` | body lean +0x365 / +0x369 (cockpit camera input) |
 | `sound.py [name] [-vA:B]` | sound pass 0x53338 + 0x7fcbc with a mixer-channel model vs CarSound: one-shots, channels, vol / pitch / pan |

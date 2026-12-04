@@ -10,8 +10,9 @@ func _init() -> void:
 	var cfg: Dictionary = JSON.parse_string(FileAccess.get_file_as_string(src))
 	var car := CarModel.new()
 	car.auto_shift = cfg.auto; car.mode_m = cfg.rally
+	car.start_in_gear = true
 	car.load_pbs(JSON.parse_string(FileAccess.get_file_as_string("res://cars/DVIPER.json")))
-	car.steer_input = false; car.auto_reverse = false; car.ramp_pedals = false
+	car.steer_input = false; car.ramp_pedals = false
 	if int(cfg.rpm0) > 0: car.rpm = int(cfg.rpm0)
 	var out := ""
 	for seg in cfg.sched:
