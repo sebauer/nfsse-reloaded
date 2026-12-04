@@ -98,7 +98,8 @@ the brake below 50 km/h and shoot n frames later), `--manual` / `--auto` (gearbo
 `--hardshadows` (soft shadows off), `--softness=<k>` (shadow blur × k, 0 ... 2, default 1.5), `--sunangle=<deg>` (sun angle for
 the soft shadows, 0 ... 1°, default 0.39), `--shadowdist=<m>`
 (sun shadow range, 80 ... 500 m, default 110), `--staticprops` (animated props off), `--nocarmat` (car materials off: the game's unlit car), `--noscenery`
-(car reflects only the sky, not the scenery), `--reflect=<k>` (car reflection strength, 0 ... 2), `--matview` (car material classes in
+(car reflects only the sky, not the scenery), `--reflect=<k>` (car reflection strength, 0 ... 2), `--coat=<k>` (the paint's clear coat,
+0 ... 1, default 1), `--roughness=<k>` (the paint's base roughness under the coat, 0 ... 1, default 0.4), `--matview` (car material classes in
 flat colours), `--print-fps` (with `--shot`: vsync off, prints the mean FPS from frame 61 to the shot).
 Screenshot runs (`--shot`) start in D, every other start in N.
 
@@ -582,10 +583,24 @@ sun shadows of the track and of the car itself, ambient, tunnel light) and gives
   position within 40° (`CREASE_DEG`). No self-shadow acne with the sun's biases (roof, rear deck, wings checked).
   Wheel wells, tyre blur, grooves and the brake lights work as before; lit brake-light texels also glow a little
   (`TAIL_GLOW`), so they stay red in a shadow.
-- Per class (`MAT_PARAMS`): paint = diffuse base with little specular under a glossy clear coat (sun highlight,
-  Fresnel reflection of the sky); glass = smooth, Fresnel reflection; trim and rubber = matt; chrome = metallic
-  (reflection tinted by the texture); light = smooth plastic. Tyres: rubber matt, the rim's light grey texels a
-  little metallic.
+- Per class (`MAT_PARAMS`): paint = a semi-matt base (roughness 0.4, specular 0.35) under a sharp clear coat
+  (strength 1, coat roughness 0.05; details below); glass = smooth, Fresnel reflection; trim and rubber = matt;
+  chrome = metallic (reflection tinted by the texture); light = smooth plastic. Tyres: rubber matt, the rim's light
+  grey texels a little metallic.
+- Clear coat (paint): Godot's own clear coat alone looked matt. It reflects only the sky cubemap at F0 4 %, which
+  under the linear tonemapper (exposure 1) and the LDR horizon picture hardly shows; inside the "Reflect scenery"
+  probe Godot even replaces it by the probe's reflection of the (rough) base layer (Godot 4.5
+  `scene_forward_clustered.glsl`); and its sun lobe at the coat's roughness is a faint dot. So the lit body shader
+  adds the coat itself, as emission: (1) the horizon panorama (same picture and mapping as the sky shader, mipmapped,
+  blurred by the coat roughness; on the test ground the procedural sky's colours) along the mirrored view ray,
+  × Schlick Fresnel (4 %) × coat × reflection strength × `COAT_SKY_GAIN` (2.5, a sky brighter than its LDR picture),
+  minus the 1 × Godot adds itself without the probe, so the coat looks the same with and without "Reflect scenery";
+  below the picture the ground (`COAT_GROUND`, dark asphalt) instead of the picture's bottom colour (the sea on the
+  coast tracks), which gives the body sides a sharp sky / ground line; (2) a sun glint: a gaussian lobe of
+  `COAT_SUN_SIZE` (0.06 rad) around the sun's mirror direction, peak `COAT_SUN_GLINT` (3) × the sun's colour and
+  energy, Fresnel-weighted, faded out on faces turned from the sun. Not shadowed (emission has no shadow map): under
+  a tree or bridge the glint stays; in tunnels both fade out with the daylight. Godot's `CLEARCOAT_ROUGHNESS` is
+  remapped internally to mix(0.001, 0.1, x), so the shader passes the coat roughness as (r − 0.001) / 0.099.
 - Reflections: the horizon panorama is a sky shader, and Godot renders the sky into its radiance cubemap, so paint,
   glass and chrome reflect the track's own sky and horizon. "Reflect scenery" (default on, `--noscenery`): a
   ReflectionProbe that moves with the car and renders the track around it every frame; the car is on its own render
@@ -599,8 +614,10 @@ sun shadows of the track and of the car itself, ambient, tunnel light) and gives
   the shape reads under the flat tunnel ambient. Only the car's materials: track, props and sky unchanged; outside
   the tunnels the shaders give the same pixels as before (checked on CL1).
 - Game panel: "Car materials" (default on; off = the old unlit shaders, pixel-identical to before: checked with
-  screenshots on CL1, AL1, CL3, both cars, chase near and far), "Reflect scenery", "Reflections × k" slider (0 ... 2,
-  scales specular, clear coat and metallic). Command line: `--nocarmat`, `--noscenery`, `--reflect=<k>`, `--matview`
+  screenshots on CL1, AL1, CL3, both cars, chase near and far; again after the clear coat change on CL1), "Reflect
+  scenery", "Reflections × k" slider (0 ... 2, scales specular, clear coat, metallic and the coat's sky and sun
+  terms), "Coat" (0 ... 1, the paint's clear coat strength) and "Paint roughness" (0 ... 1, the paint's base layer
+  under the coat). Command line: `--nocarmat`, `--noscenery`, `--reflect=<k>`, `--coat=<k>`, `--roughness=<k>`, `--matview`
   (the classes in flat colours: paint blue, glass cyan, trim orange, chrome white, rubber brown, light magenta).
 - Cost (M4 Pro, 1600×900, chase view, `--print-fps` = mean over frames 61 ... 900 of a `--shot` run, vsync off):
   car materials about +0.05 ... 0.1 ms (CL1 5.0 -> 5.1 ms, AL1 4.58 -> 4.63 ms), "Reflect scenery" about +0.5 ms
