@@ -107,9 +107,10 @@ Reloaded only (game panel "Tunnel lights", yellow, default on, `--nolights`; "Li
 textures, with painted light pools on the road (toolkit/docs/EXE.md "Lights in the tracks"). Reloaded puts real
 Godot lights where those lamps are painted, so the darker tunnel (roof shadow, above) gets light pools on the road
 and lit walls. Tunnels without painted lamps get none and stay dark (the author's decision, no invented lamps).
+The one exception is TR3's barn: its lamps are not painted but hang as roadside sprites (below).
 
 - Data: `lights/tunnels_<T>.json` (committed: our own measurement, not EA data), minified JSON
-  `{"track", "kind": "tunnel", "groups": [{"label", "texture", "class", "rgb", "colour", "lamps": [[node, x, y, z], ...]}]}`,
+  `{"track", "kind": "tunnel", "groups": [{"label", "texture" | "prop", "class", "rgb", "colour", "lamps": [[node, x, y, z], ...]}]}`,
   positions in raw TRI axes in metres (2 decimals; Reloaded = (-x, y, z) like `TrackRoad`). A texture tile covers
   2 nodes, so the lamps repeat every 2 nodes (about 12 m). Checked with `verify/track_lights.gd`: the first lamp of
   every group lies on the track model's surface (0.000 ... 0.005 m) and, for ceiling lamps, at the roof height
@@ -121,11 +122,20 @@ and lit walls. Tunnels without painted lamps get none and stay dark (the author'
   | CY2 | 592-767 | 176 fixtures on the ceiling edges | tunnel_ceiling | (255,235,190) warm white |
   | CY3 | 276-483, 1596-1843 | 456 ceiling bands + 416 small wall lamps | tunnel_ceiling + tunnel_wall_low | (255,200,130) + (250,160,70) sodium |
   | TR3 | 76-107, 328-351 | 56 wall lamps above the windows | tunnel_wall | (255,230,160) incandescent |
+  | TR3 barn | 492-519 | 6 hanging bulbs (prop slot 34), nodes 494-516 | tunnel_bulb | (255,245,210) warm white |
   | TR4 | 1016-15 (wraps), 88-91 | 56 amber ceiling bars | tunnel_ceiling | (255,160,40) sodium orange |
   | TR6 | 201-324 of the mine | 124 barred wall lamps | tunnel_wall | (110,235,255) cold cyan |
 
   Not lit (nothing painted): AL1, AL3 (its galleries are daylight), CL2, the short CY tunnels, TR1, TR2, TR5, the
-  mine of TR6 from node 325, TR7; TR3's barn (492-519) has its bulbs as props (`lights/props_TR3.json`, step 2).
+  mine of TR6 from node 325, TR7.
+- TR3's barn (mode 13, 169 m): nothing painted; a roadside sprite (prop slot 34, "truss with hanging bulb", 15 x 5 m,
+  6 placed at nodes 494, 498, 502, 506, 510, 516) hangs its truss from the roof with a bulb on a short cord in the
+  middle. Its group (`"prop": 34`) holds the bulb itself: TRI node + prop offset (the sprite foot, 7.98 m above the
+  node over the road centre: the quad spans 7.98 ... 12.98 m, the gable roof's ridge is at 12.6 m) + 0.30 m up
+  (the bulb's centre, texture rows 74-80 of 82) + 0.04 m along the right vector (column 72 of 144). The bulb is at
+  8.3 m above the road, the truss crossbeam at 9.2 ... 9.7 m (rows 54-61). `verify/track_lights.gd` checks every
+  bulb against its sprite, the road centre and the roof, and that the light (after the inset) hangs at least 1 m
+  under the crossbeam. Step 2 (street lamps from `lights/props_<T>.json`) must skip slot 34 of TR3: it is lit here.
 - `track_lights.gd` (`TrackLights`, a node of main.gd, loaded in `_on_track_selected`, updated in `_tunnel_light`):
   a fixed pool of `POOL_SIZE` = 32 `OmniLight3D` without shadows. The lamps are sorted by node with an index per node,
   so each frame only the nodes from `BEHIND_NODES` (4) before to `AHEAD_NODES` (20) after the camera's segment are
@@ -137,12 +147,14 @@ and lit walls. Tunnels without painted lamps get none and stay dark (the author'
 - Classes (`CLASSES`): energy, range, attenuation, inset (the light sits that far from the painted lamp towards a
   point 2.5 m above the road centre, so it does not burn a hot spot into the ceiling) and flicker (0 for tunnels;
   for fire later). `tunnel_ceiling` 2.0 / 14 m, `tunnel_wall` (lamps 8 ... 15 m up the walls, TR3 / TR6) 2.0 / 18 m,
-  `tunnel_wall_low` (CY3's small wall lamps) 0.8 / 8 m. Colours per group from the data.
+  `tunnel_wall_low` (CY3's small wall lamps) 0.8 / 8 m, `tunnel_bulb` (TR3's barn bulbs, one every 4 nodes / 24 m,
+  hanging free: attenuation 1.0, inset 0.3 m straight down) 4.5 / 20 m. Colours per group from the data.
 - The car is lit by these lights with "Car materials" on (Godot's standard lighting in the lit shaders); with them
   off the car stays unlit as in the game. The car's reflected lamp row of the tunnel look ("Car materials" below)
-  takes the colour of the tunnel's painted lamps (the first group of the track, within 2 nodes of a lamp) at their
-  spacing (2 nodes, about 12 m), and is dropped where there are none (dark walls only); main.gd fades the colour
-  over `CAR_LAMP_FADE_TIME` (0.5 s). The row's position along the road is still made up (not aligned with the real
+  takes the colour of the tunnel's lamps (within 2 nodes of a lamp; where groups overlap the first group of the
+  file wins) at their group's spacing (the most frequent node step between its lamps × the mean node length: 2 nodes,
+  about 12 m, for the painted lamps, 4 nodes, about 24 m, in TR3's barn), and is dropped where there are none (dark
+  walls only); main.gd fades the colour over `CAR_LAMP_FADE_TIME` (0.5 s) and keeps the spacing while it fades out. The row's position along the road is still made up (not aligned with the real
   lamps). The row follows the data also with "Tunnel lights" off: it stands for the painted lamps.
 - Prepared for step 2 (street lamps, TR4's fire barrels, TR7's foundry, TODO.md "Light sources at street lamps"):
   `lights/props_<T>.json`, another class per kind (flicker for fire), the same pool.

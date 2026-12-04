@@ -67,6 +67,7 @@ var sun_soft_angle := 0.0    # the panel's sun angle in degrees (0 = soft shadow
 var mirror_env: Environment  # the mirror's own background in tunnels (TrackModes.mirror_fill), else null
 var track_lights: TrackLights  # Reloaded: lights at the lamps painted into the tunnels (track_lights.gd)
 var car_lamp_col := Color(0, 0, 0, 0)  # lamp colour of the car's tunnel look, faded (CAR_LAMP_FADE_TIME)
+var car_lamp_spacing := 12.0           # m between its lamps (track_lights.car_spacing_at; kept while it fades out)
 
 ## How the game maps its horizon picture (toolkit/docs/EXE.md "Horizon"; read from the code, not compared in game).
 ## Horizontally the picture is a cylinder panorama: image x = heading × 1280 px / full turn (EXE 0x4a8f0,
@@ -1598,6 +1599,7 @@ func _tunnel_light(dt: float) -> void:
 	track_lights.update(cam, seg, t, dt)
 	# the car's reflected lamp row: the colour of this tunnel's painted lamps, none in tunnels without them
 	var want := track_lights.car_lamp(car.segment) if road != null else Color(0, 0, 0, 0)
+	if want.a > 0.0: car_lamp_spacing = track_lights.car_spacing_at(car.segment)   # kept while the row fades out
 	if want.a == 0.0: want = Color(car_lamp_col.r, car_lamp_col.g, car_lamp_col.b, 0.0)   # fade out in its colour
 	var k := minf(dt / CAR_LAMP_FADE_TIME, 1.0)
 	car_lamp_col = Color(lerpf(car_lamp_col.r, want.r, k if car_lamp_col.a > 0.0 else 1.0),
@@ -1605,7 +1607,7 @@ func _tunnel_light(dt: float) -> void:
 			lerpf(car_lamp_col.b, want.b, k if car_lamp_col.a > 0.0 else 1.0), move_toward(car_lamp_col.a, want.a, k))
 	if car_mesh != null:
 		car_mesh.set_daylight(1.0 - t)
-		car_mesh.set_tunnel_lamps(car_lamp_col, track_lights.car_spacing)
+		car_mesh.set_tunnel_lamps(car_lamp_col, car_lamp_spacing)
 
 ## HUD line for the track: segment (car +0x48), offset from the road centre, surface, grip bonus.
 func _track_hud() -> String:

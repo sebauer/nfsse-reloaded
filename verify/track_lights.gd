@@ -3,10 +3,14 @@ extends SceneTree
 #   Godot --headless --path . -s res://verify/track_lights.gd -- --track=CY1 [--nolights]
 #     1. Placement: the painted lamp of the first entry of every group lies on the track model's surface (distance
 #        to the nearest triangle of the glb, raw position before the inset) and, straight above the road, below the
-#        roof (ray up from the road: the first roof hit is at the lamp's height for ceiling lamps).
+#        roof (ray up from the road: the first roof hit is at the lamp's height for ceiling lamps). Groups of hanging
+#        prop bulbs ("prop": TR3's barn, slot 34), every lamp: it is the bulb drawn in its truss sprite (foot + 0.30 m
+#        up, 0.04 m across), above the road centre, well below the roof, and its light hangs at least 1 m under the
+#        truss crossbeam (sprite foot + 1.22 m) and at least 6 m above the road.
 #     2. Drive: the car put on every node from 12 before the first lamp to 30 past the last (one node per 2 frames):
 #        never more than POOL_SIZE lights with energy, no NaN in lights or car; lights on in the lamp stretch (off with
-#        --nolights); after the lamps (TR6 mine from node 340) all lights fade out.
+#        --nolights); after the lamps (TR6 mine from node 340) all lights fade out. TR3: a bulb lights the barn and
+#        the car's lamp row there has the bulbs' spacing (4 nodes).
 #     Prints PASS / FAIL.
 var main: Node
 var f := 0
@@ -19,6 +23,11 @@ var dark_bad := 0
 var dark_n := 0
 var nolights := false
 var done_place := false
+var barn_lit := 0            # TR3: frames in the barn (494 ... 516) with a bulb light on
+var barn_n := 0
+const BULB_UP := 0.30        # m: the bulb's centre above the foot of its truss sprite (texture rows 74-80 of 82, 5 m)
+const BULB_ACROSS := 0.04    # m along the right vector (texture column 72 of 144, 15 m)
+const BEAM_LOW := 1.22       # m: the lower edge of the truss crossbeam above the sprite foot (texture row 61 of 82)
 
 func _initialize() -> void:
 	nolights = "--nolights" in OS.get_cmdline_user_args()
@@ -64,6 +73,8 @@ func _placement(road: TrackRoad) -> void:
 	var path := "res://lights/tunnels_%s.json" % road.track_name
 	var d: Dictionary = JSON.parse_string(FileAccess.get_file_as_string(path))
 	for g: Dictionary in d.groups:
+		if g.has("prop"):
+			_bulbs(road, g); continue
 		var e: Array = g.lamps[0]
 		var n := int(e[0])
 		var p := Vector3(-float(e[1]), float(e[2]), float(e[3]))
@@ -75,6 +86,33 @@ func _placement(road: TrackRoad) -> void:
 		print("%s %s node %d: lateral %.2f, %.2f m above the node; nearest surface %.3f m; roof above the road at %.2f m" % [
 			road.track_name, g.label, n, lat, p.y - road.pos[n].y, r.x, r.y + 0.5])
 		_expect(r.x < 0.25, "%s %s: painted lamp on the model surface (%.3f m)" % [road.track_name, g.label, r.x])
+
+## Hanging bulbs of roadside props: every lamp against its sprite, the road and the roof.
+func _bulbs(road: TrackRoad, g: Dictionary) -> void:
+	var tl: TrackLights = main.get("track_lights")
+	for e: Array in g.lamps:
+		var n := int(e[0])
+		var p := Vector3(-float(e[1]), float(e[2]), float(e[3]))
+		var foot := Vector3.INF
+		for i: int in road.props_at.get(n, PackedInt32Array()):
+			if road.prop_type[i] == 4 and road.prop_size[i].is_equal_approx(Vector2(15, 5)): foot = road.prop_pos[i]
+		if not foot.is_finite():
+			_expect(false, "%s %s node %d: no truss sprite (15 x 5 m) at this node" % [road.track_name, g.label, n]); continue
+		var drawn := foot + road.right[n] * BULB_ACROSS + Vector3.UP * BULB_UP
+		var centre := (road.verge_r[n] - road.verge_l[n]) * 0.5
+		var lat := (p - road.pos[n]).dot(road.right[n])
+		var on_road := road.pos[n] + road.right[n] * lat + Vector3.UP * 0.5
+		var roof := _probe(p, on_road).y + 0.5
+		var h := p.y - road.pos[n].y
+		var light := Vector3.INF
+		for li in range(tl.node_first[n], tl.node_first[n + 1]):
+			if tl.lamp_pos[li].distance_to(p) < 1.0: light = tl.lamp_pos[li]
+		var below_beam := foot.y + BEAM_LOW - light.y
+		print("%s %s node %d: %.3f m from the drawn bulb, lateral %.2f (road centre %.2f), %.2f m above the node, roof %.2f m; light %.2f m under the crossbeam, %.2f m above the node" % [
+			road.track_name, g.label, n, p.distance_to(drawn), lat, centre, h, roof, below_beam, light.y - road.pos[n].y])
+		_expect(p.distance_to(drawn) < 0.05 and absf(lat - centre) < 0.6 and h > 6.0 and roof - h > 2.0
+				and below_beam >= 1.0 and light.y - road.pos[n].y >= 6.0,
+				"%s %s node %d: bulb in its truss above the road centre, light under the beam" % [road.track_name, g.label, n])
 
 func _process(_d: float) -> bool:
 	f += 1
@@ -102,6 +140,12 @@ func _process(_d: float) -> bool:
 	if not is_finite(car.pos.x) or not is_finite(car.pos.y) or not is_finite(car.height):
 		_expect(false, "segment %d: car NaN" % seg)
 	if tl.active > 0: lit_frames += 1
+	if road.track_name == "TR3" and seg >= 494 and seg <= 516:
+		barn_n += 1
+		for p in TrackLights.POOL_SIZE:
+			var li := tl.pool_lamp[p]
+			if li >= 0 and tl.pool[p].visible and tl.lamp_class[li] == TrackLights.CLASSES.tunnel_bulb:
+				barn_lit += 1; break
 	if dark_from >= 0 and seg >= dark_from + 10:
 		dark_n += 1
 		if tl.active > 0: dark_bad += 1
@@ -115,5 +159,11 @@ func _process(_d: float) -> bool:
 	if dark_from >= 0 and not nolights:
 		_expect(dark_bad == 0, "no light from node %d on (mine without lamps; %d of %d frames lit)" % [dark_from + 10, dark_bad, dark_n])
 		_expect(tl.car_lamp(400).a == 0.0 and tl.car_lamp(260).a == 1.0, "car lamp row: on at 260, none at 400")
+	if road.track_name == "TR3":
+		if nolights: _expect(barn_lit == 0, "--nolights: no bulb in the barn")
+		else: _expect(barn_lit == barn_n, "barn: a bulb light on in every frame (%d of %d)" % [barn_lit, barn_n])
+		var sp := tl.car_spacing_at(505); var sg := tl.car_spacing_at(90)
+		_expect(tl.car_lamp(505).a == 1.0 and sp > 20.0 and sp < 30.0 and sg > 10.0 and sg < 15.0 and tl.car_lamp(470).a == 0.0,
+				"car lamp row: barn %.1f m, galleries %.1f m, none at 470" % [sp, sg])
 	print("track_lights: " + ("PASS" if fails == 0 else "FAIL"))
 	return true
