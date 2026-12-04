@@ -2,7 +2,7 @@
 ##
 ## Floating point instead of the game's 16.16 fixed point, so results differ in detail; structure,
 ## constants and the use of every PBS field follow the code. Simplified (marked SIMPLIFIED below):
-## ABS and traction control (player options), collisions between cars, AI, network.
+## collisions between cars, AI, network.
 ## The drive train (rpm, automatic gearbox, engine force, wheelspin) and the longitudinal path were
 ## checked tick by tick against the EXE running in an emulator (toolkit/docs/EXE.md "Car physics").
 ## The car moves on a flat plane; heading 0 = +z, positive yaw turns left.
@@ -72,6 +72,15 @@ var steer_kbd_mult := 1             # Enhanced option steer=2: keyboard step x 2
 var analog_fine := false            # Enhanced option analog: joystick angle interpolated inside the step
 var fix_steer_overflow := false     # Reloaded: steer x v at 0x40e3c without the 32-bit overflow
 var steer_input := true             # tests: false = the steering angle +0x18 is set from outside
+# driving aids: PBS 0x334 (ABS) / 0x338 (traction control) and the player options of the menu (words [0x76cad] /
+# [0x76ca3], 0 = on); the loader (0x51046, 0x51083) sets car +0x492 / +0x48e = option on and PBS field > 0. The menu
+# (0x73a80, on every car change) sets ABS on and traction control off for a car that has them: the defaults here.
+var abs_option := true              # player option ABS ([0x4da5f + 75 x player])
+var tc_option := false              # player option traction control ([0x4da5b + 75 x player])
+var abs_pbs := false                # PBS 0x334 > 0: the car has ABS (NSX, ZR1, Supra, F512TR, RX-7, 911)
+var tc_pbs := false                 # PBS 0x338 > 0: the car has traction control (NSX, ZR1, Supra)
+var handbrake := false              # input: the handbrake key (control word bit 0x8000, 0x489e0 / 0x48ad2), also set
+                                    # by the finish take-over (race_end.gd, 0x10180); copied into handbrake_on each tick
 
 # --- state (car struct offsets in comments) ---
 var pos := Vector2.ZERO             # +0x00 / +0x08 (x, z)
@@ -98,6 +107,11 @@ var nitro_on := false               # [0xc31c]: a NITRO cheat boost was started 
 var nitro_end := 0                  # [0xc314] / [0xc318]: timer value up to which the boost runs / the lockout lasts
 var nitro_lock := 0
 var timer_ticks := 0                # physics ticks since the car was made: the 100 Hz timer [0xd100] = ticks x 10/3
+var race_tick := 0                  # physics ticks since reset(): the race clock [0x65c94] / 2 (0x6348c adds 2 per tick)
+var handbrake_on := false           # +0x3f5: the handbrake of this tick (the input's key), also set by the rpm clamp at
+                                    # 11000 (0x3ed41) for the rest of the tick
+var abs_on := false                 # +0x4b6: ABS active this tick (0x409e5: only on every 4th tick, bit 0x10 of [0x4f1bc])
+var tc_on := false                  # +0x4b2: traction control active this tick (same)
 var rear_flags := 0                 # +0x426: 1 = slip angle capped / sliding, 2 = over the limit under power, 4 = sliding
 var front_flags := 0                # +0x425, same for the front axle
 var slide_f := 0.0                  # +0x405 slide amount front (0..150, tyre force unit); +0x409 rear
@@ -125,6 +139,7 @@ var track: TrackRoad = null
 var segment := 0                    # +0x48, index into the virtual road
 var surface := 0                    # +0x4a2, 0 = road, else the shoulder's surface index
 var surf_shoulder := SURF_SHOULDER  # entries 1 and 2 of the surface table for this track (0x3f364)
+var track_number := -1              # [0x4da12] of the track file (TRACK_NUMBERS), -1 = flat ground
 var surf_flag := 0                  # +0x4a6: 4 while the surface of the tick has the traction flag (0x3f281)
 var grip_bonus := 0.0               # +0x3c9, m/s^2
 var road_offset := 0.0              # metres from the segment's node, positive = right
@@ -235,6 +250,9 @@ func load_pbs(car: Dictionary) -> void:
 	p["steer_speed_k"] = float(car.get("unk_310", 2621)) / 65536.0
 	p["steer_shl"] = float(_raw_i32(car, 0x314, 1))
 	p["steer_sar"] = float(_raw_i32(car, 0x318, 1))
+	# ABS / traction control of the car (PBS 0x334 / 0x338, 16.16; the loader tests > 0)
+	abs_pbs = _raw_i32(car, 0x334, int(float(car.get("unk_334", 0.0)) * 65536.0)) > 0
+	tc_pbs = _raw_i32(car, 0x338, int(float(car.get("unk_338", 0.0)) * 65536.0)) > 0
 	_crash_setup(car)
 	reset()
 
@@ -274,6 +292,7 @@ func reset() -> void:
 	shift_key_prev = 0; pedal_saved = 0
 	clutch_ticks = -1; shifting = false; wheelspin = false; rear_flags = 0; over_rear = 0.0
 	speed_est = 0.0; pedal_pos = 0; brake_pos = 0
+	race_tick = 0; handbrake_on = false; abs_on = false; tc_on = false    # 0x50b48 / 0x50b52, 0x5090b
 	_acc = 0.0
 	segment = 0; surface = 0; surf_flag = 0; grip_bonus = 0.0; road_offset = 0.0; height = 0.0; pitch = 0.0; roll = 0.0
 	road_normal = Vector3.UP; pitch_g = 0.0; roll_g = 0.0; vy = 0.0; slope_acc = 0.0; road_height = 0.0
@@ -303,7 +322,21 @@ func reset() -> void:
 func set_track(t: TrackRoad) -> void:
 	track = t
 	surf_shoulder = shoulder_surface(t.track_name) if t != null else SURF_SHOULDER
+	track_number = track_number_of(t.track_name) if t != null else -1
 	if not p.is_empty(): reset()
+
+## ABS available (car +0x492): the player option and PBS 0x334 (loader 0x51046).
+func has_abs() -> bool:
+	return abs_option and abs_pbs
+
+## Traction control available (car +0x48e): the player option and PBS 0x338 (loader 0x51083).
+func has_tc() -> bool:
+	return tc_option and tc_pbs
+
+## Track number [0x4da12] of a track file name (name table 0x36290), -1 if unknown.
+static func track_number_of(track_name: String) -> int:
+	var n := track_name.to_lower()
+	return TRACK_NUMBERS.get(n, TRACK_NUMBERS.get(n.substr(0, 2), -1))
 
 # --- derived values, as the loader (0x50e79, 0x18990) and car init (0x3fb90) compute them ---
 func _mode(k: String) -> float:
@@ -419,7 +452,10 @@ func _rpm_update(pedal: int) -> int:
 	else:
 		rpm = mini(rpm + int(p.rev_rise), rpm_road)
 	if auto_shift and gear == 0 and rpm < int(p.idle): rpm = int(p.idle)
-	rpm = mini(rpm, RPM_MAX)          # the game also marks the engine as blown here (+0x3f5), left out
+	if rpm > RPM_MAX:
+		# 0x3ed37: the clamp also sets +0x3f5, the handbrake field, for the rest of the tick (the input code
+		# writes it again before the next one): over 11000 rpm the car brakes like with the handbrake
+		rpm = RPM_MAX; handbrake_on = true
 	rpm_road = mini(rpm_road, RPM_MAX)
 	return pedal
 
@@ -598,15 +634,24 @@ func _resistance(v: float) -> float:
 
 ## Friction circle (0x3f60c) with max + min/4 as the length. Over the limit the grip drops by the
 ## excess (at most 1/8) and only the longitudinal force is scaled; the lateral one is just clamped.
+## Both are scaled with the handbrake, or with the brake pedal over 150 on a car without ABS (0x3f6fd).
+## Traction control active (+0x4b2, 0x3f655): the longitudinal force first loses the excess over the limit
+## (down to 0), then the length is taken again.
 func _circle(f: Vector2, limit: float, rear: bool, pedal: int, brake_pedal: int) -> Vector2:
 	var a: float = abs(f.y); var b: float = abs(f.x)
 	var mag: float = max(a, b) + min(a, b) / 4.0
+	if tc_on:
+		if mag > limit:
+			var ex := mag - limit
+			if b > ex: b -= ex; f.x = b * signf(f.x)
+			else: b = 0.0; f.x = 0.0
+		mag = max(a, b) + min(a, b) / 4.0
 	var over := 0.0
 	if mag > limit:
 		_circle_amt = mag - limit                                        # slide amount, uncapped (0x3f6a7)
 		over = min(mag, limit * 1.125) - limit
 		var k: float = floorf((limit - over) / mag * 256.0) / 256.0      # 8 fraction bits (0x3f6f3)
-		if brake_pedal > 150:
+		if handbrake_on or (brake_pedal > 150 and not has_abs()):
 			f *= k
 		else:
 			f.y = clamp(f.y, -limit, limit)
@@ -618,11 +663,12 @@ func _circle(f: Vector2, limit: float, rear: bool, pedal: int, brake_pedal: int)
 ## One axle (0x3f7b8): the demand is the force that cancels the contact patch velocity in one tick.
 ## Laterally it is limited by curve(slip) x limit. Longitudinally drive and brake replace the demand
 ## (under power: drive + brake; else the demand, at most the brake force). Then the friction circle.
-## A locked axle (brake pedal > 245 or brake force > 1.25 x limit) slides with 5/8 of the limit.
+## A locked axle (brake pedal > 245 or brake force > 1.25 x limit) slides with 5/8 of the limit; with ABS
+## (+0x492) the wheels only lock with the handbrake and a brake force > 1.25 x limit (0x3f88e).
 ## Returns (longitudinal, lateral) in the car frame.
 ## Also the axle flags (+0x425/+0x426) and the slide amount (+0x405/+0x409) that the tyre squeal (0x41709)
-## and the skid marks (0x671dc) read.
-## SIMPLIFIED: no ABS (PBS 0x334 with the player option; it would also clear the slide amount, 0x3fb2c).
+## and the skid marks (0x671dc) read. ABS active (+0x4b6) clears the slide amount of a braking axle (0x3fb2c);
+## traction control (+0x48e) keeps the full lateral force of an axle spinning in first gear (0x3fa82).
 func _axle(lat_need: float, long_need: float, drive: float, brake: float, limit: float,
 		steer_rad: float, front: bool, pedal: int, brake_pedal: int) -> Vector2:
 	if not on_ground:
@@ -641,7 +687,7 @@ func _axle(lat_need: float, long_need: float, drive: float, brake: float, limit:
 	_circle_amt = 0.0
 	var f := Vector2(lon, lat)
 	var mag := 0.0
-	var locked: bool = brake_pedal > 245 or limit * 1.25 < abs(brake)
+	var locked: bool = (brake_pedal > 245 and not has_abs()) or (limit * 1.25 < abs(brake) and (not has_abs() or handbrake_on))
 	if front: locked_f = locked
 	else: locked_r = locked
 	if locked:
@@ -668,7 +714,7 @@ func _axle(lat_need: float, long_need: float, drive: float, brake: float, limit:
 			f.x = total
 			if abs(f.y) + abs(f.x) > limit:
 				flags = 2                                                 # a byte store: replaces 1 and 4
-				if abs(f.x) > limit and wheelspin: f.y /= 8.0
+				if abs(f.x) > limit and wheelspin and not has_tc(): f.y /= 8.0
 			mag = max(abs(f.x), abs(f.y)) + min(abs(f.x), abs(f.y)) / 4.0
 			f = _circle(f, limit, not front, pedal, brake_pedal)
 			amount = max(_circle_amt * 8.0, lat_amt)                      # 0x3fab2
@@ -679,6 +725,7 @@ func _axle(lat_need: float, long_need: float, drive: float, brake: float, limit:
 			f = _circle(f, limit, not front, pedal, brake_pedal)
 			# the game ORs the two 16.16 values (0x3fb2a)
 			amount = float(int(_circle_amt * 65536.0) | int(lat_amt * 65536.0)) / 65536.0
+			if abs_on: amount = 0.0                                       # 0x3fb2c
 	amount = min(amount, 150.0)
 	if front: front_flags = flags; slide_f = amount
 	else: rear_flags = flags; slide_r = amount
@@ -704,8 +751,9 @@ func _ramp_brake(target: int) -> void:
 	var up := int(p.brake_rise_low if low else p.brake_rise_high)
 	brake_pos = _toward(brake_pos, target, up + up / 4, int(p.brake_fall_low if low else p.brake_fall_high))
 
-## Keys (inputs of exactly 0 or 1) as 0x48990, anything between as the analog axis 0x48a80.
-## SIMPLIFIED: assumes one input call per physics tick; without ABS.
+## Keys (inputs of exactly 0 or 1) as 0x48990, anything between as the analog axis 0x48a80 (with ABS, +0x492,
+## the analog brake sets the pedal at once instead of ramping it, 0x48b23).
+## SIMPLIFIED: assumes one input call per physics tick (the game: every second tick, bit 4 of [0x4f1bc]).
 func _pedals(th: float, br: float) -> void:
 	var digital: bool = (th <= 0.0 or th >= 1.0) and (br <= 0.0 or br >= 1.0)
 	if digital:
@@ -719,7 +767,8 @@ func _pedals(th: float, br: float) -> void:
 			elif brake_pos != 0: _ramp_brake(0)
 	elif br > 0.0:
 		pedal_pos = 0
-		_ramp_brake(int(round(br * 255.0)))
+		if has_abs(): brake_pos = int(round(br * 255.0))
+		else: _ramp_brake(int(round(br * 255.0)))
 	else:
 		brake_pos = 0
 		pedal_pos = _toward(pedal_pos, int(round(th * 255.0)), 76, 51 if clutch else 12)
@@ -810,6 +859,9 @@ func _tick(throttle: float, brake: float, steer_in: float, shift := 0) -> void:
 	if crash_snd_wait > 0: crash_snd_wait -= 1
 	else: crash_snd_level = CRASH_SND_LEVEL
 	crash_end = 0; crash_sound = 0; crash_impact = 0.0
+	# tick flags of 0x6348c: bit 0x10 of [0x4f1bc] when the race clock (2 per tick) is a multiple of 8
+	var aid_tick := race_tick % 4 == 0
+	race_tick += 1
 	if crashed and track != null:
 		_crash_tick()
 		ticked.emit()
@@ -831,10 +883,16 @@ func _tick(throttle: float, brake: float, steer_in: float, shift := 0) -> void:
 	timer_ticks += 1
 	if nitro_combo: shift = 0
 	_shift_keys(shift)
+	handbrake_on = handbrake                                    # 0x489e0 / 0x48ad2: control word bit 0x8000
 	if ramp_pedals: _pedals(throttle, brake)
 	else:
 		pedal_pos = int(round(clamp(throttle, 0.0, 1.0) * 255.0))
 		brake_pos = int(round(clamp(brake, 0.0, 1.0) * 255.0))
+	# rally mode (0x40944): the handbrake becomes the brake pedal at 250
+	if handbrake_on and mode_m: handbrake_on = false; brake_pos = 250
+	# driving aids of this tick (0x409e5): only on every 4th tick and without the handbrake
+	abs_on = aid_tick and not handbrake_on and has_abs()
+	tc_on = aid_tick and not handbrake_on and has_tc()
 	var brake_pedal := brake_pos
 	# drive train; like the game with the car-frame speed of the previous tick (0x40a37..0x40a78)
 	var pedal := _rpm_update(pedal_pos)
@@ -844,6 +902,7 @@ func _tick(throttle: float, brake: float, steer_in: float, shift := 0) -> void:
 	nitro = _nitro()
 	if nitro: pedal = 255                                       # +0x3b1, read by the rest of the tick
 	var drive := _engine(pedal, nitro)
+	if tc_on and gear == 0: drive -= drive / 4.0                # 0x40a81: traction control, first gear: 3/4
 	over_rear = 0.0                                             # 0x40aab
 	# gear lever animation and shift sound (0x40c18): 16 at a gear change, counts down to 12, waits
 	# there for the end of the clutch countdown, and at 11 the game plays the shift sound
@@ -862,10 +921,18 @@ func _tick(throttle: float, brake: float, steer_in: float, shift := 0) -> void:
 		var brake_total := brake_pedal * 330.0 / 65536.0 * (lim_front + lim_rear)
 		brake_f = brake_total * p.brake_front
 		brake_r = brake_total - brake_f
+	# handbrake (0x40b2b): no drive on the rear axle, rear brake force 40; the front keeps the pedal's
+	if handbrake_on: drive_r = 0.0; brake_r = 40.0
 	# rolling against the selected gear (0x40b48): the driven axle brakes instead of driving
 	if abs(v_lat) < 0.1 and ((v_long > 1.0 and gear == -2) or (v_long < -1.0 and gear >= 0)):
 		if drive_f != 0.0 and drive_f < lim_front: drive_f = 0.0; brake_f = _mode("brake_max_low")
 		if drive_r != 0.0 and drive_r < lim_rear: drive_r = 0.0; brake_r = _mode("brake_max_low")
+	# traction control (0x40bc0): off below throttle 40; else above 7 units of drive force the throttle pedal
+	# +0x3b1 loses 12 (from 84 on), which the input code ramps on from; ABS off below brake 40 (0x40c05)
+	if pedal_pos < 40: tc_on = false
+	elif tc_on and abs(drive) > 7.0 and pedal_pos > 83:
+		pedal_pos -= 12; pedal = pedal_pos
+	if brake_pedal < 40: abs_on = false
 
 	# resistances, still with the speeds of the previous tick (0x40cc8)
 	var res_lat := _resistance(v_lat)
@@ -912,12 +979,15 @@ func _tick(throttle: float, brake: float, steer_in: float, shift := 0) -> void:
 
 	var ax := ff.x + fr.x
 	var ay := ff.y + fr.y
-	# braking limit while the brake pedal is over 100 (0x40ed4) and total lateral limit lat_max (0x40f52)
-	if brake_pedal > 100:
+	# braking limit while the brake pedal is over 100 or the handbrake is on (0x40ec2) and total lateral limit
+	# lat_max (0x40f52); on track number 3 (TR1) outside segments 98..464 the braking limit also caps the
+	# lateral sum (0x40f1d)
+	if brake_pedal > 100 or handbrake_on:
 		var bmax: float = _mode("brake_max_low")
 		if speed_est >= 40.0: bmax = max(_mode("brake_max_high"), bmax)
 		elif speed_est >= 26.78: bmax = _mode("brake_max_high")
 		ax = clamp(ax, -bmax, bmax)
+		if track_number == 3 and (segment <= 0x61 or segment >= 0x1d1): ay = clamp(ay, -bmax, bmax)
 	var lat_cap: float = max(p.lat_max + grip_bonus, 0.0)   # the bonus of the previous tick
 	ay = clamp(ay, -lat_cap, lat_cap)
 	_update_limits(ax)       # grip of the next tick (0x40f80), from the unscaled sum

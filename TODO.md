@@ -27,8 +27,13 @@ static reading, not checked by emulation or in the game.
     slide sound in the crash **approx**.
   - **unconfirmed** in the game: the look of a crash (only emulated).
 - [ ] Slip angle quantisation: very small steering angles (< 1 unit) turn 15-30 % more than in the game.
-- [ ] ABS and traction control (PBS `0x334/0x338` + player option) **missing**. NSX, ZR1, Supra have both;
-  F512TR, RX-7, 911 have ABS. ABS also clears the slide amount (`0x3fb2c`).
+- [x] ABS and traction control (PBS `0x334` / `0x338`, player options `[0x4da5f]` / `[0x4da5b]`, loader `0x51046`,
+  game defaults ABS on / traction control off from the menu `0x73a80`): no wheel lock and friction-circle clamp
+  with ABS (`0x3f88e`, `0x3f6fd`), the analog brake without ramp (`0x48b23`), slide amount cleared (`0x3fb2c`);
+  traction control: first gear 3/4 drive (`0x40a81`), friction-circle cut (`0x3f655`), throttle − 12 (`0x40bc0`), no
+  lateral /8 while spinning (`0x3fa82`). Active (`+0x4b6` / `+0x4b2`) only on every 4th tick (`0x409e5`, tick flag
+  `0x10` of `[0x4f1bc]`). Emulated: `verify/emu/aids.py` (speed within 0.03 m/s, active ticks equal). Left:
+  **unconfirmed** in the game; the port runs the input every tick, the game every second one (unchanged assumption).
 - [x] Nitro block `0x3ed8e..0x3eea8` (the "burnout / forced throttle" block): NITRO cheat `[0x4cca0]` (N + Shift /
   B, 2 s boost, 2 s lockout) and the B + R + W combination with the automatic (`[0x4ccac]`); `verify/emu/nitro.py`.
 - [ ] Drag / 8 while roll > 10 (`0x3f30d`) **missing**.
@@ -47,8 +52,8 @@ static reading, not checked by emulation or in the game.
 - [x] Track node modes (`track_modes.gd`, `race_end.gd`): no node mode reaches the physics, walls or camera (static
   reading of every reader of node `+7`); sound was already ported; the mirror background in tunnels, the end of
   the open roads (finish line 181 nodes before the end, the game's take-over `0x10180`, start-area hold) and
-  Reloaded's tunnel light are in. Left: the take-over is **unconfirmed** (not emulated, no game comparison) and
-  turns without the handbrake (below; a take-over at 237 km/h on AL1 now ends in the crash mode); mode 8 (CL3
+  Reloaded's tunnel light are in. Left: the take-over is **unconfirmed** (not emulated, no game comparison; with
+  the handbrake ported it turns the car across the road: AL1 at 237 km/h stops after 8.1 s, no crash); mode 8 (CL3
   redwoods) mirror colour; circuits have no laps, so they never finish. The crash-mode walls per mode (`0x1d173`,
   ceiling in mode 4 `0x1d364`) are in with the crash mode.
 - [x] Race simulation option (panel checkbox / `--race`, default off): the race-end logic of `race_end.gd` (finish
@@ -56,11 +61,15 @@ static reading, not checked by emulation or in the game.
   car that leaves an open road (2 m past the last node or behind node 0, or 10 m below the road) is reset to the
   start as with R; this replaced the old hold at the last node. The start countdown (`race_start.gd`) hangs on
   the same switch; switching it on resets the car and starts the countdown.
-- [ ] Handbrake **missing**: car `+0x3f5`, key bit 8 of the pedal input (`0x489e0`, `0x48ad2`): rear brake force
-  40, front 0 (`0x40b2b`), lateral sum capped as with brake > 100 (`0x40ec7`), bypasses ABS and traction control
-  (`0x3f70e`, `0x3f8df`, `0x409ee`), cleared in rally mode (`0x40944`); also set by the rpm clamp (`0x3ed41`) and on
-  the start grid (`0x51862`). race_end.gd sets `car.handbrake` once CarModel has it. (The docs call `+0x3f5`
-  "engine blown?".)
+- [x] Handbrake (`Space` / gamepad A, car `+0x3f5` from control word bit `0x8000`, `0x489e0` / `0x48ad2`): rear drive 0
+  and rear brake force 40, the front brake stays (`0x40b2b`; the docs said "front 0"), the longitudinal braking
+  limit as with brake > 100 (`0x40ec7`), friction circle scaled (`0x3f70e`), a rear axle over 1.25 × limit locks
+  with ABS too (`0x3f8df`), ABS / traction control off (`0x409ee`); rally mode: brake pedal 250 instead
+  (`0x40944`). The rpm clamp (`0x3ed41`) writes the same field: over 11000 rpm the car brakes like with the
+  handbrake for that tick (both writers confirmed, emulated in `aids.py` "overrev"). race_end.gd sets
+  `car.handbrake`. Also ported in that branch: on track number 3 (TR1) outside segments 98..464 the braking limit
+  also caps the lateral sum (`0x40f1d`). Left: the start-grid write (`0x51862`, no direct caller found) and the
+  debug call `0x78c30` (only active with `[0x174f8]` = 4, never written) are not ported.
 - [ ] Car to car collisions, traffic, opponents, police: **missing**; formula documented (`0x1c6a4`,
   `0x1e314`, impulse `0x2afb8` not read).
 - [x] FIXED 2026-12-03 (`_roll_pull` now wraps the node heading step; verify/phantom_drive.gd shows 0 roll-pull ticks, laps faster; to be confirmed by Sebastian in the game; the cause text below is kept for the record). Phantom collision on Rusty Springs (TR1) and TR2-TR4 (Sebastian, 2026-12-03): shortly before the first arch ahead of the
