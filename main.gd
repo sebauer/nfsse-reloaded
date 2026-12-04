@@ -247,6 +247,38 @@ const LOOK_BACK_TIME := 0.10
 const BUMPER_CAM_HEIGHT := 0.8
 const BUMPER_CAM_GAP := 0.1
 
+## Track surfaces (_track_materials): the glb's StandardMaterial3D replaced by this shader, same look in the main view
+## (albedo texture, Godot's default diffuse, roughness 1, no specular: see _fix_alpha_materials). Why: every track
+## material is two-sided (cull disabled) and the converter's faces are inside out (winding and normals point away
+## from the visible side; its axis mapping is a mirror), so Godot's side check (normal = -normal on back faces) turns
+## them right in the main view, but in a ReflectionProbe pass that check comes out the other way (Godot 4.5; also
+## for a correct Godot PlaneMesh with cull disabled): the faces the probe sees get normals pointing away from it, the
+## sun and the lamps light their far side and the probe's picture of the track is ambient only (0.4 instead of ≈ 1:
+## TR4's dark night textures went black in the car's paint and glass). Here the normal comes from the vertex normal
+## turned towards the viewer (VIEW), so it is right in both passes. With alpha scissor for the materials with alpha.
+## The roadside props (prop_<i> nodes: animated sprites, sun-facing shadow copies) keep the StandardMaterial3D.
+const TRACK_SHADER := """
+shader_type spatial;
+render_mode cull_disabled, diffuse_burley, specular_schlick_ggx;   // as StandardMaterial3D (a shader's default diffuse is Lambert)
+uniform sampler2D albedo_tex : source_color, filter_linear_mipmap_anisotropic, repeat_enable;
+uniform vec4 albedo_col : source_color = vec4(1.0);
+uniform vec3 uv_scale = vec3(1.0);
+uniform vec3 uv_offset = vec3(0.0);
+varying vec3 world_n;
+void vertex() {
+	UV = UV * uv_scale.xy + uv_offset.xy;
+	world_n = MODEL_NORMAL_MATRIX * NORMAL;
+}
+void fragment() {
+	vec4 c = texture(albedo_tex, UV) * albedo_col;
+	ALBEDO = c.rgb;
+	%s
+	ROUGHNESS = 1.0; SPECULAR = 0.0; METALLIC = 0.0;
+	vec3 n = normalize((VIEW_MATRIX * vec4(world_n, 0.0)).xyz);
+	NORMAL = dot(n, VIEW) < 0.0 ? -n : n;
+}
+"""
+
 ## Sky shader: heading -> u (repeating, optionally every second width mirrored), tan(elevation) -> row.
 ## Above the picture the colour of its first pixel, below it the colour of its last pixel, as in the game
 ## (EXE 0x4a94a, 0x4a9a2). A sky has no position, so there is no parallax.
@@ -541,6 +573,7 @@ func _on_track_selected(i: int) -> void:
 			# (see TrackRoad), which is the glb turned by +90 degrees about the y axis.
 			model.rotation.y = PI / 2.0
 			_fix_alpha_materials(model)
+			_track_materials(model)
 			track_root.add_child(model)
 			_collect_props(model)
 			_collect_prop_anim("%s/%s/%s_anim.json" % [TRACK_DIR, road.track_name, road.track_name])
@@ -812,6 +845,33 @@ func _texture_has_alpha(tex: Texture2D) -> bool:
 		img = img.duplicate() as Image
 		if img.decompress() != OK: return false
 	return img.detect_alpha() != Image.ALPHA_NONE
+
+## Puts TRACK_SHADER on every surface of the track model except the roadside props (prop_<i>, see TRACK_SHADER),
+## one ShaderMaterial per glb material (the meshes are shared with the cached glb: a second load finds them done).
+func _track_materials(root: Node) -> void:
+	var shaders := {}     # alpha scissor? -> Shader
+	var done := {}        # BaseMaterial3D -> ShaderMaterial
+	var stack: Array[Node] = [root]
+	while not stack.is_empty():
+		var n: Node = stack.pop_back()
+		var mi := n as MeshInstance3D
+		if mi != null and str(mi.name).begins_with("prop_"): continue     # with its children (sun_shadow)
+		for c in n.get_children(): stack.append(c)
+		if mi == null or mi.mesh == null: continue
+		for s in mi.mesh.get_surface_count():
+			var bm := mi.mesh.surface_get_material(s) as BaseMaterial3D
+			if bm == null or bm.albedo_texture == null: continue
+			if not done.has(bm):
+				var cut := bm.transparency == BaseMaterial3D.TRANSPARENCY_ALPHA_SCISSOR
+				if not shaders.has(cut):
+					var sh := Shader.new()
+					sh.code = TRACK_SHADER % ("ALPHA = c.a; ALPHA_SCISSOR_THRESHOLD = 0.5;" if cut else "")   # as _fix_alpha_materials
+					shaders[cut] = sh
+				var m := ShaderMaterial.new(); m.shader = shaders[cut]; m.resource_name = bm.resource_name
+				m.set_shader_parameter("albedo_tex", bm.albedo_texture); m.set_shader_parameter("albedo_col", bm.albedo_color)
+				m.set_shader_parameter("uv_scale", bm.uv1_scale); m.set_shader_parameter("uv_offset", bm.uv1_offset)
+				done[bm] = m
+			mi.mesh.surface_set_material(s, done[bm])
 
 ## Debug lines of the virtual road: centre (white), verges (yellow), barriers (red).
 func _road_lines(r: TrackRoad) -> MeshInstance3D:

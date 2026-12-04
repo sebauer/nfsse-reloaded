@@ -302,6 +302,23 @@ sun shadows of the track and of the car itself, ambient, tunnel light) and gives
   which the probe does not render and which alone receives its reflection. In tunnels without the probe the sky
   reflection fades out with the sun (the sky must not shine on a car in a tunnel); with the probe the reflection
   stays (the probe sees the tunnel), only the sun glint fades.
+- Track surfaces in the probe (fixed 2026-12-04, TR4: black patches on the paint and spots on the rear window with
+  "Reflect scenery" on, gone with it off): every track material of the converter's glb is two-sided, and its faces
+  are inside out (winding and normals point away from the visible side; the axis mapping (-z, y, -x) is a mirror).
+  Godot's side check (normal = -normal on back faces) turns them right in the main view, but in a ReflectionProbe pass
+  it comes out the other way (Godot 4.5; the same for a correct Godot `PlaneMesh` with cull disabled), so the probe
+  saw every track face lit from behind: the sun and the lamps lit the far side, its picture of the track was the
+  ambient alone (0.4 of the texture instead of about 1). On TR4's dark night textures that is black, darker than the
+  horizon picture's cloud band that the car reflects without the probe. Shown with a mirror ball on the car's layer:
+  the probe's ground did not change when the sun was switched off (TR4 0.056 both) but lit up with a light from
+  below; a correct plane with cull back was lit, the same plane with cull disabled was not. Fix (`main.gd`
+  `TRACK_SHADER`, `_track_materials`): the track surfaces get a shader with the StandardMaterial3D's look (albedo
+  texture, Burley diffuse, roughness 1, no specular; alpha scissor where `_fix_alpha_materials` set it) whose
+  normal is the vertex normal turned towards the viewer, right in both passes. The main view is pixel-identical
+  (TR1, TR4, CY1, AL1 chase view); in the probe the ground is now sun-lit (mirror ball, lower half: TR4 0.056 ->
+  0.113, TR1 0.30 -> 0.47), so every track's scenery reflection got brighter (as bright as the track itself). The
+  roadside props (`prop_<i>`: bitmaps, their sun-facing shadow copies, the animated sprites, 3D props) keep their
+  StandardMaterial3D and are still ambient only in the probe.
 - Tunnel look (part of "Car materials"): by the same amount (`set_daylight`, i.e. `TrackModes.tunnel_amount` with
   its portal ramps; arches below 60 m none) the lit shaders reflect a made-up tunnel instead (`TUNNEL_LOOK`,
   `TUNNEL_GLSL` in `car_mesh.gd`): dark walls and a row of ceiling lamps 3.5 m above the car, so lamp glints run over
