@@ -147,8 +147,9 @@ by emulation in `verify/emu/start_lights.py`):
 ## Sound
 
 `car_sound.gd` plays the samples of the car's bank (`VIPERSW` for `DVIPER`, …) and of the collision bank
-`COLLSWWT` the way the EXE does (toolkit/docs/EXE.md "Car sound"), one pass per physics tick, with the game's own
-0..127 values for volume, pitch and pan. "Sound effects volume" is the game's effects volume (0 = off).
+`COLLSWWT` (`COLLSWMT` on TR7) the way the EXE does (toolkit/docs/EXE.md "Car sound"), one pass per physics
+tick, with the game's own 0..127 values for volume, pitch and pan. "Sound effects volume" is the game's effects
+volume (0 = off).
 
 As in the EXE (compared tick by tick with the game's sound code in an emulator, except where noted):
 
@@ -156,6 +157,23 @@ As in the EXE (compared tick by tick with the game's sound code in an emulator, 
   by the smoothed throttle (up fast, down slowly), both pitched by the rpm and louder with the revs. Every
   gear change fades to the off-throttle loop for its three ticks.
 - Wind and road noise by speed; louder and lower on the shoulder.
+- Track sections (node type of the car's segment, track number of the loaded track):
+  - Tunnels and galleries (types 4, 7, 9, 12, 13): the wind is louder (+20) and higher (pitch 94, about 5.6
+    semitones up) and is not turned down in the outside views. That is all: the engine and the tyres sound the
+    same as outside, the game has no echo or reverb.
+  - Bridges (types 5, 18): the wind pitch swings between 64 and 94 by the speed.
+  - Roadside loop (slot 62, channel 11; types 14 / 17 on the left, 15 / 18 on the right, e.g. the TR2 and TR3
+    stretches, the TR6 waterfall): fades in by 5 per tick up to 125 and out again after, panned fully to its side.
+  - TR6 (track number 5): in its long tunnel a random one-shot (slot 80, channel 15) about once a second, with a
+    random volume and pan and a random detune of up to 6 semitones. On its bridge (type 18) the wind keeps its
+    pitch and the crash sample 33 is restarted on channel 4 every tick, centred, its volume by the speed (25 at
+    10 m/s, 30 / 40 / 50 / 65 / 75 up to 44 m/s, then 2 x speed): only the first 1/30 s of the sample is heard,
+    over and over (not confirmed by ear in the game). The front squeal shares channel 4 and stays silent there.
+  - TR7 (track number 7) uses the collision bank `COLLSWMT`: its roadside stretch at the start (type 17) plays
+    slot 61 an octave down (pitch 0). That bank has no slot 62, so the game's fade-out (which asks for 62)
+    fails (the library refuses a slot that no loaded bank has, `0x95a95`) and slot 61 keeps playing at its last
+    volume for the rest of the race (read from the code, not confirmed by ear).
+  The other tracks have no sounds of their own.
 - Tyre squeal per axle from how far the axle is over its grip limit: the front squeal changes its pitch
   with that amount, the rear one keeps the pitch it started with; both are at full volume at once. On the
   shoulder the gravel sample plays instead. In the cockpit the front squeal is panned by the lateral
@@ -175,8 +193,8 @@ As in the EXE (compared tick by tick with the game's sound code in an emulator, 
     wheels are down, else 33 / 35 / 34 / 36 by the impulse. The first tick of a crash always plays 37.
   Compared with the game's code in the emulator: which sample, volume and pan for each kind (random camera
   positions), the landing ticks on the AL1 jumps and the crash-mode impacts. The wall trigger itself is read
-  from the code, not emulated; the same goes for the horn, tunnels (wind louder and higher), the swinging
-  wind pitch and the roadside loop of some track sections.
+  from the code, not emulated; the same goes for the horn. The track-section sounds are compared tick by tick
+  (`sound.py ambient`: TR6, TR7 and an Alpine track, random values fed to both sides).
 - The sound selector: "Sound by view" (default) uses the cockpit sound in the two views inside the car
   and the outside sound in the chase views; the other two entries force one of them. The cockpit sound is
   what the game does in its cockpit view. The outside sound: everything fades with the distance to the
@@ -191,7 +209,8 @@ Approximated or missing:
   linear amplitude. Pan 0 is the left: that follows from the game's own geometry (a car left of the camera
   gets pan 0), not from the mixer itself (`PAN_ZERO_IS_LEFT` at the top of `car_sound.gd`).
 - Godot resamples with its own filter; the game's mixer ran at the sound card's rate, so the tone differs.
-- No opponents, traffic or police, no car-to-car crashes. ABS silences the tyres of a braking axle on every 4th tick (slide amount 0), as in the game. Track 5 of the game plays sample 33 on its bridges by speed (`0x5356d`): not ported.
+- No opponents, traffic or police, no car-to-car crashes. ABS silences the tyres of a braking axle on every 4th tick (slide amount 0), as in the game.
+  With the police the siren is missing too, and its tunnel variant (slots 98 / 100 of `NFS_FMmb`, `0x800a0`).
 
 ## Steering
 
