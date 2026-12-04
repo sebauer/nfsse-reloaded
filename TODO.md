@@ -94,7 +94,7 @@ static reading, not checked by emulation or in the game.
   unwrapped; where a node pair crosses ±180° the step is ~±357°, and on a banked node (|roll| > 3 units) the
   heading turns by sin(roll) × v × 2π / 128 per tick: 15° (TR1) to 40° (TR2, TR4 with 20° bank) per tick for 3 to 4
   ticks, the car loses 20 ... 35 m/s, no wall tick, no prop hit, no sound. Such nodes exist only on TR1-TR4:
-  TR1 seg 328, TR2 412 / 479 / 646, TR3 655 / 838 / 927, TR4 713 (`tools/track_anomalies.py`; TR5-TR7 and the open
+  TR1 seg 328, TR2 412 / 479 / 646, TR3 655 / 838 / 927, TR4 713 (`toolkit/nfsse/track_anomalies.py`; TR5-TR7 and the open
   roads wrap only on flat nodes). The EXE does not do it: one emulated tick with roll 10 on these nodes gives the
   small pull of the real 1 ... 3° step (`verify/emu/heading_wrap.py`), so the docs' "not wrapped" must be read as
   "the EXE's arithmetic wraps it" (a ~0.01 unit offset at the ±180° wraps remains, at 0/360° none).
@@ -109,7 +109,7 @@ static reading, not checked by emulation or in the game.
   with the HUD segment. Other data oddities (not circuit-specific, open roads have them too): nodes where
   barrier − half car < verge, so the wall fires at the visible road edge (TR4 513-520 L, TR6 198-199, TR7 469-471,
   AL1 596, CL1 236), barrier steps of 3 ... 11 m between neighbours (TR5, TR7 991), signs whose hit zone reaches into
-  the road (hit = sound slot 33 only, no force). Blender overlay: `tools/collision_glb.py` (README "Collision
+  the road (hit = sound slot 33 only, no force). Blender overlay: `toolkit/nfsse/collision_glb.py` (README "Collision
   data in Blender").
 - [ ] Own traffic AI (Sebastian, 2026-12-03): road traffic gets its own AI instead of a port of the game's. The
   original behaves very oddly, but one trait is wanted and must stay: traffic cars overtake each other now and

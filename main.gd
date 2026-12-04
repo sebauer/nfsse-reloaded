@@ -835,7 +835,7 @@ var cam_seg := 0             # the camera's own track segment (camera struct +0x
 var cam_shake := 0.0         # [0x4ba20], pitch shake of the cockpit view in game angle units (1/256 circle)
 var cam_select: OptionButton
 var cam_pan := 0.0           # Reloaded: chase views orbit the car by this angle (radians; positive = counter-clockwise
-                             # seen from above, the camera swings out to the car's right)
+							 # seen from above, the camera swings out to the car's right)
 var pan_slider: HSlider
 var steer_pad := false       # steering with the gamepad's left stick (the game's joystick path)
 var gearbox_check: CheckBox  # automatic / manual gearbox (T)

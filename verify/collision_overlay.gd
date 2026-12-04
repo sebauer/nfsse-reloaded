@@ -1,5 +1,5 @@
 extends SceneTree
-# Overlay check of tools/collision_glb.py: loads the converter's track glb and analysis/<T>_collision.glb the same
+# Overlay check of toolkit/nfsse/collision_glb.py: loads the converter's track glb and analysis/<T>_collision.glb the same
 # way (no extra transform: both are in the converter's frame), puts a camera above a segment and saves a
 # screenshot. Windowed (needs a renderer):
 #   Godot --path . -s res://verify/collision_overlay.gd -- --track=TR4 --seg=713 [--height=60] [--out=analysis/x.png]
