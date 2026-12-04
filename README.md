@@ -331,6 +331,18 @@ Not as in the game (modernisation, see docs/EXE.md "Car model" for what the game
   back (bump stop). In practice about 0.8° pitch (Viper braking 1.6°, its front gap) and 0.8 ... 1° roll; the game's targets reach 1.6 ... 2.3° braking,
   1.5° accelerating, 3.5° roll. The low-poly model turns as a whole about the same pivot. Trace:
   `verify/suspension.gd` (prints, no check).
+- Heave (visual pseudo-sim, car_mesh.gd `HEAVE_HZ`): the body's height relative to the wheels is a damped spring of
+  its own (1.8 Hz, damping ratio 0.4). The body stays where the physics puts it. Above the road plane (drawn
+  clearance > 5 mm, `car.render_clearance()`) the target is 4 cm of droop: the wheels hang down below the body (the
+  tyre top stays inside the arch), never below the road, so on the way down the tyres touch first and the body
+  closes the gap. On the road the target is 0 and the wheels stay on it. Landing: the spring's first swing
+  compresses by 0.004 × the fastest descent relative to the road since the apex (AL1: small hops 0.3 ... 3 m/s,
+  the long jumps 13 ... 14 m/s), then it rebounds; the game's pitch snap on landings after more than 10 ticks
+  kicks the pitch spring by 0.3 × the snap (nose first: front deeper). Travel per wheel holds for heave, pitch and
+  roll together: the pose is limited first, the heave gets what is left (bump stop), so the acceleration squat
+  already uses most of the rear's 1.75 cm on a full-throttle landing. The game's bounce after long jumps lifts the
+  car again one frame after the touchdown, so most of that compression happens in the air. Trace:
+  `verify/heave.gd` (AL1 jumps, prints, no check).
 
 ## Cockpit view
 

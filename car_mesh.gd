@@ -4,7 +4,8 @@
 ## z forward) with x negated into the sandbox frame (x left), origin = the car's origin on the road (the tyres
 ## reach 3 units = 2.3 cm below it). The high-poly model's four wheels are separate nodes with 3D tyres in cut-out
 ## arches (see below): the front ones steer by the physics' front axle angle, all of them roll (visual only, see
-## update()); the wheels stay on the road while the body pitches and rolls on a visual suspension (SPRING_HZ).
+## update()); the wheels stay on the road while the body pitches, rolls and heaves on a visual suspension (SPRING_HZ,
+## HEAVE_HZ); in the air they hang down.
 ## The low-poly model is shown from LOD_DEPTH on, as in the game.
 class_name CarMesh
 extends Node3D
@@ -91,6 +92,31 @@ const SPRING_ZETA := 0.55
 const RIDE_LIFT := 0.0175
 const EXTEND_MAX := 0.05
 
+## Heave (sandbox modernisation, visual only; the physics is untouched and the body is drawn where it puts it).
+## h = the sprung part's height above its rest position relative to the wheels (+ extension, - compression), a damped
+## spring of its own (HEAVE_HZ, HEAVE_ZETA, stepped like the pitch/roll spring). Clearance c = the car's height above
+## the road plane (car.render_clearance(), interpolated like the drawn height): while c > AIR_EPS the target is
+## DROOP_MAX (the unloaded suspension: the wheels hang down below the body, the tyre top stays well inside the arch,
+## whose cut-out reaches down to the body's underside at about the axle height) and the wheels are drawn
+## max(h, 0) below the body, never below the road (h <= c: on the way down the drooped tyres touch the road first and
+## the body closes the gap). On the road the target is 0, the wheels stay on the road and the sprung part moves by h.
+## Landing (c drops to 0 after more than AIR_EPS): the spring's speed is set so that its first swing compresses by
+## LAND_COMPRESS × the fastest descent relative to the road since the apex (m/s, from the drawn clearance, so jumps
+## and crest floats alike; the last frames are no measure: the landing tick covers only the rest of the drop and the
+## interpolation smears it), then it rebounds. AL1 at full throttle: small hops 0.3 ... 3 m/s, the long jumps 13 ...
+## 14 m/s (on the stop). Long jumps (the game snaps pitch to the road after more than
+## 10 ticks, the nose having dropped in the air) also kick the pitch spring by LAND_PITCH × that snap (as a first
+## swing): nose first compresses the front more. Travel per wheel (heave + pitch + roll together): the pitch/roll
+## pose is limited first (as before, see SPRING_HZ), then h is clamped to what every wheel's travel leaves (bump
+## stop, the heave speed dropped): pitch has priority, so a nose-first landing puts the front on the stop and the
+## rear less deep. Most cars have only RIDE_LIFT (1.75 cm) of compression, the Viper front 4.95 cm, MRX7 8 ... 10 cm.
+const HEAVE_HZ := 1.8
+const HEAVE_ZETA := 0.4
+const DROOP_MAX := 0.04
+const AIR_EPS := 0.005
+const LAND_COMPRESS := 0.004
+const LAND_PITCH := 0.3
+
 const TYRE_SHADER := """
 shader_type spatial;
 render_mode unshaded, cull_back;
@@ -161,6 +187,12 @@ var sprung: Node3D                      # body_mesh + wells_mesh of the high-pol
 var sprung_pivot := Vector3.ZERO        # the sprung part's rotation centre (model frame)
 var travel := []                        # per wheel [tyre top point (model frame), max compression m, max extension m, front]
 var spring := [Vector2.ZERO, Vector2.ZERO]    # [angle, angular speed] per axis: x pitch, y roll (radians, as drawn)
+var heave := Vector2.ZERO               # x: h (m, + = body up relative to the wheels), y: its speed (see HEAVE_HZ)
+var clear_prev := 0.0                   # the clearance of the previous frame
+var fall_rate := 0.0                    # the fastest descent relative to the road since the apex (in the air), m/s
+var air_pitch := NAN                    # car.pitch while in the air for more than 0 ticks (landing pitch kick)
+var wheel_drop := 0.0                   # as drawn: the wheels below their rest position (m)
+var land_speed := 0.0                   # the descent speed of the last landing (m/s; verify/suspension.gd)
 
 ## The model of `car` or null if it has not been exported.
 static func create(car: String) -> CarMesh:
@@ -524,6 +556,7 @@ func update(car: CarModel, dt: float, cam: Camera3D) -> void:
 	var u := CarModel.ANGLE_UNIT
 	@warning_ignore("integer_division")
 	var roll_lean := car.lean_roll - car.lean_roll / 4
+	_landing(car, dt)
 	_suspension(Vector2(car.lean_pitch / 65536.0 * u, -roll_lean / 65536.0 * u), dt)
 	var lp := (cam.global_transform.affine_inverse() * global_position) if cam else Vector3.ZERO
 	low_poly = low != null and not police and -lp.z > LOD_DEPTH
@@ -554,15 +587,48 @@ func update(car: CarModel, dt: float, cam: Camera3D) -> void:
 static func _lean_basis(a: Vector2) -> Basis:
 	return Basis(Vector3.RIGHT, a.x) * Basis(Vector3.BACK, a.y)
 
-## One drawn frame of the suspension: per axis the exact step of x'' = w² (target - x) - 2 zeta w x' over `dt`
-## (target held), then the travel limit (see SPRING_HZ), then the pose of the sprung part (and the low-poly model).
-func _suspension(target: Vector2, dt: float) -> void:
-	var w := TAU * SPRING_HZ; var a := SPRING_ZETA * w; var wd := w * sqrt(1.0 - SPRING_ZETA * SPRING_ZETA)
+## The speed that gives an underdamped spring (frequency `hz`, damping `zeta`) at rest a first swing of `peak`.
+static func _kick(peak: float, hz: float, zeta: float) -> float:
+	var w := TAU * hz; var a := zeta * w; var wd := w * sqrt(1.0 - zeta * zeta)
+	return peak * w * exp(a * atan2(wd, a) / wd)
+
+## The exact step over `dt` of x'' = w² (target - x) - 2 zeta w x' (target held), per component; returns [x, v].
+static func _spring_step(x0: Variant, v0: Variant, target: Variant, hz: float, zeta: float, dt: float) -> Array:
+	var w := TAU * hz; var a := zeta * w; var wd := w * sqrt(1.0 - zeta * zeta)
 	var e := exp(-a * dt); var c := cos(wd * dt); var s := sin(wd * dt)
-	var x: Vector2 = spring[0] - target; var v: Vector2 = spring[1]
-	var b := (v + x * a) / wd                       # x(t) = e^-at (x0 cos wd t + b sin wd t)
-	spring[0] = target + (x * c + b * s) * e
-	spring[1] = ((b * wd - x * a) * c - (x * wd + b * a) * s) * e
+	var x: Variant = x0 - target; var v: Variant = v0
+	var b: Variant = (v + x * a) / wd               # x(t) = e^-at (x0 cos wd t + b sin wd t)
+	return [target + (x * c + b * s) * e, ((b * wd - x * a) * c - (x * wd + b * a) * s) * e]
+
+## One drawn frame of the heave (see HEAVE_HZ): droop target in the air, the wheels never below the road, the
+## landing kick from the descent speed and the pitch kick from the game's landing snap. Clamped in _suspension().
+func _landing(car: CarModel, dt: float) -> void:
+	if dt <= 0.0: return
+	var cl := car.render_clearance()
+	var air := cl > AIR_EPS; var was_air := clear_prev > AIR_EPS
+	var r := _spring_step(heave.x, heave.y, DROOP_MAX if air else 0.0, HEAVE_HZ, HEAVE_ZETA, dt)
+	heave = Vector2(r[0], r[1])
+	var rate := (cl - clear_prev) / dt
+	if air or was_air:
+		if heave.x > cl: heave = Vector2(cl, minf(heave.y, rate))    # the tyres on the road, the body comes down
+		if was_air and not air:
+			land_speed = maxf(maxf(fall_rate, -rate), 0.0)
+			heave.y = -_kick(LAND_COMPRESS * land_speed, HEAVE_HZ, HEAVE_ZETA)
+	fall_rate = maxf(fall_rate, -rate) if air and rate < 0.0 else 0.0     # the fastest descent since the apex
+	clear_prev = cl
+	# the game snaps pitch to the road on a landing after more than 10 ticks (air_ticks -2): kick the pitch spring
+	if car.air_ticks > 0: air_pitch = car.pitch
+	elif car.air_ticks < 0 and not is_nan(air_pitch):
+		spring[1].x += _kick(LAND_PITCH * (car.pitch - air_pitch), SPRING_HZ, SPRING_ZETA)
+		air_pitch = NAN
+	elif car.air_ticks == 0: air_pitch = NAN
+
+## One drawn frame of the suspension: the pitch/roll spring (_spring_step) towards the game's lean, its travel limit
+## (see SPRING_HZ), the heave clamped to the travel the pose leaves (see HEAVE_HZ), then the pose of the sprung part,
+## the wheels (droop) and the low-poly model.
+func _suspension(target: Vector2, dt: float) -> void:
+	var r := _spring_step(spring[0], spring[1], target, SPRING_HZ, SPRING_ZETA, dt)
+	spring[0] = r[0]; spring[1] = r[1]
 	# travel limit: scale the pose back until no wheel's body point leaves its travel
 	var ang: Vector2 = spring[0]
 	var bs := _lean_basis(ang)
@@ -575,10 +641,26 @@ func _suspension(target: Vector2, dt: float) -> void:
 	if k < 1.0:
 		ang *= k; spring[0] = ang; spring[1] = Vector2.ZERO
 		bs = _lean_basis(ang)
+	# heave: what every wheel's travel leaves beside the pose (h = 0 always fits)
+	var lo := -INF; var hi := INF
+	for t: Array in travel:
+		var q: Vector3 = t[0]
+		var dy := (sprung_pivot + bs * (q - sprung_pivot)).y - q.y
+		lo = maxf(lo, -float(t[1]) - dy); hi = minf(hi, float(t[2]) - dy)
+	if travel.is_empty(): lo = 0.0; hi = 0.0
+	if heave.x < lo or heave.x > hi:
+		heave = Vector2(clampf(heave.x, minf(lo, 0.0), maxf(hi, 0.0)), 0.0)
+	# the wheels hang below the body by the extension in the air (the body stays where the physics puts it); on the
+	# road they stay on it and the body moves
+	wheel_drop = clampf(heave.x, 0.0, clear_prev) if clear_prev > AIR_EPS else 0.0
+	for key in wheels:
+		var wh: Dictionary = wheels[key]
+		(wh.pivot as Node3D).position.y = (wh.centre as Vector3).y - wheel_drop
 	var tf := Transform3D(bs, sprung_pivot - bs * sprung_pivot)
-	if sprung != null: sprung.transform = tf.translated(Vector3(0, RIDE_LIFT, 0))
+	if sprung != null: sprung.transform = tf.translated(Vector3(0, RIDE_LIFT + heave.x - wheel_drop, 0))
 	if low != null: low.transform = tf
 
 ## Puts the suspension at rest (after a reset of the car).
 func reset_suspension() -> void:
 	spring = [Vector2.ZERO, Vector2.ZERO]
+	heave = Vector2.ZERO; clear_prev = 0.0; fall_rate = 0.0; air_pitch = NAN; wheel_drop = 0.0; land_speed = 0.0

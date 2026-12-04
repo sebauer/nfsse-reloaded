@@ -119,6 +119,7 @@ var pitch := 0.0                    # +0x0c, radians, positive = nose up
 var roll := 0.0                     # +0x14, radians, positive = left side higher
 var road_normal := Vector3.UP       # normal of the road plane under the car
 var prev_height := 0.0
+var prev_road_height := 0.0         # road_height of the previous tick (drawing only: render_clearance)
 var prev_pitch := 0.0
 var prev_roll := 0.0
 var pitch_g := 0.0                  # +0x0c in the game's units (1/256 circle), positive = nose down
@@ -253,7 +254,7 @@ func reset() -> void:
 		heading = s.heading; segment = s.segment
 		pos = s.pos + Vector2(sin(heading), cos(heading)) * 3.0     # between two nodes, right lane
 		place_on_road()
-	prev_pos = pos; prev_heading = heading; prev_height = height; prev_pitch = pitch; prev_roll = roll
+	prev_pos = pos; prev_heading = heading; prev_height = height; prev_road_height = road_height; prev_pitch = pitch; prev_roll = roll
 	_update_limits(0.0)
 	if not p.is_empty():
 		# the car init (0x3fcaf) leaves the surface out: only the first tick sees these
@@ -824,7 +825,7 @@ func _tick(throttle: float, brake: float, steer_in: float) -> void:
 	if shake_pitch_n > 0: shake_pitch_n -= 1
 	if track != null:
 		segment = track.track_segment(segment, pos)     # 0x5056c -> 0x4f534, after the physics
-		prev_height = height
+		prev_height = height; prev_road_height = road_height
 		_vertical()                                     # 0x38808, after the segment update
 		_props()                                        # 0x1c97a -> 0x1ebf4, after all cars
 	shake_pitch = -shake_pitch_amp * SHAKE[shake_pitch_n] / 16.0 * ANGLE_UNIT
@@ -1067,6 +1068,12 @@ func place_on_road() -> void:
 
 func render_height() -> float:
 	return lerpf(prev_height, height, clamp(_acc * TICK, 0.0, 1.0))
+
+## Height above the road plane under the car, interpolated like render_height (drawing only: the visual
+## suspension's wheel droop and landing, car_mesh.gd HEAVE_HZ). 0 on the road.
+func render_clearance() -> float:
+	var k: float = clamp(_acc * TICK, 0.0, 1.0)
+	return maxf(lerpf(prev_height - prev_road_height, height - road_height, k), 0.0)
 
 ## Body orientation for drawing: heading, pitch and roll of the car (interpolated between ticks).
 ## Local axes as in the sandbox: +z forward, +x left, +y up.
