@@ -80,6 +80,13 @@ static reading, not checked by emulation or in the game.
   everywhere, TR5 M01). Check whether the game has any light direction at all (it draws unlit textures), otherwise
   this is a Reloaded-only choice.
 
+- [ ] View distance limit (Sebastian, 2026-12-03): limit how far one sees, e.g. with distance fog, but quite far
+  towards the horizon, just so that the view is not unlimited (the track model pops out or ends abruptly
+  at the far edge today). Fog colour should follow the horizon picture's colour near the horizon (per track and
+  variant, see the sun item), start late and end at the camera far plane or at the end of the loaded geometry;
+  check that the sky/horizon picture itself is not fogged and that the far limit of the game's draw distance
+  (`draw=44` blocks in the patcher, EXE.md) is a sensible reference for the range.
+
 - [ ] Cockpit: transition mode 10 (back into the seat) **missing**. The view offsets of modes 0/1 (lean, body
   shake, gravel/landing shake `0x316af`) are ported; the gravel shake is rolled per rendered frame (the game:
   per drawn frame, i.e. at its frame rate) and moves the mirror too (game mirror matrix not traced); camera
