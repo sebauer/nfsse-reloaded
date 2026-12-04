@@ -1507,8 +1507,8 @@ func _tunnel_light() -> void:
 	if road != null:
 		var p := Vector2(cam.position.x, cam.position.z)
 		t = TrackModes.tunnel_amount(road, road.track_segment(car.segment, p), p)
-	env.ambient_light_energy = lerpf(AMBIENT_ENERGY, TUNNEL_AMBIENT_ENERGY, t)
-	sun.light_energy = SUN_ENERGY * (1.0 - t)
+	# env.ambient_light_energy = lerpf(AMBIENT_ENERGY, TUNNEL_AMBIENT_ENERGY, t)
+	# sun.light_energy = SUN_ENERGY * (1.0 - t)
 	if car_mesh != null: car_mesh.set_daylight(1.0 - t)
 
 ## HUD line for the track: segment (car +0x48), offset from the road centre, surface, grip bonus.
