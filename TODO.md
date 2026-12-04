@@ -25,6 +25,15 @@ static reading, not checked by emulation or in the game.
 - [ ] Track node modes: tunnels and other special node types **missing**; open roads end at the last node.
 - [ ] Car to car collisions, traffic, opponents, police: **missing**; formula documented (`0x1c6a4`,
   `0x1e314`, impulse `0x2afb8` not read).
+- [ ] Own traffic AI (Sebastian, 2026-12-03): road traffic gets its own AI instead of a port of the game's. The
+  original behaves very oddly, but one trait is wanted and must stay: traffic cars overtake each other now and
+  then, even on roads with only one lane per direction (including using the oncoming lane when it is free).
+  Wanted: cleaner driving (stay in lane, smooth speed and steering, brake for the car ahead, no jerks or
+  teleport-like corrections), cleaner spawning (nothing appears or vanishes in view, no spawning inside other cars
+  or on the player), and a realistic distribution (spacing, mix of speeds and car types, density per track and
+  direction instead of random clumps). Needs the traffic car slots/models (see Car to car collisions above and
+  EXE.md "Car slots"); decide first what of the original (lane choice, speed table, overtake trigger) is kept as
+  reference, then design the AI as its own script, with a headless check (no overlaps, no NaN, overtakes happen).
 - [ ] Low-gravity bit (never set; maybe a removed cheat).
 - [ ] Unit of the statistics clock `[0x65c94]` unknown.
 
