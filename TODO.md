@@ -122,6 +122,11 @@ static reading, not checked by emulation or in the game.
   Open: at side angles the wall clamp pulls the camera in on narrow roads (the car then leaves the frame's
   centre).
 
+- [ ] Modern skid marks (beyond the strips above): intensity and width from the slide amount (`+0x405/+0x409`)
+  instead of on/off, soft edges and a rubber texture, slow fade over time/distance, decals that follow the road
+  surface (no floating on crests, no seams), surface-dependent look (dark rubber on asphalt, ruts/lighter tracks on
+  gravel), and the open points above (steered front wheels' contact offset, overlap seams).
+
 - [ ] Nicer cockpit needles: today flat tapered quads like the game (`0x2fc40`, colour/width table `0xea710`).
   Modern: small 3D needle meshes (or at least shaded 2D: gradient, soft drop shadow on the dial face, a centre
   cap), anti-aliased, smooth sub-pixel motion. Keep the game's dial geometry (centre, length, angle range from
