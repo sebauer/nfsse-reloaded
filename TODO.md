@@ -232,11 +232,6 @@ static reading, not checked by emulation or in the game.
   Reproduce with a headless/windowed run over a crest (e.g. AL1 jump spots) and log the camera height per frame;
   check whether the jitter is already in the car pose or only appears in the camera. Compare with the game.
 
-- [ ] Shadow distance (Sebastian, 2026-12-03): shadows only appear fairly close to the car; raise the distance
-  up to which they are rendered. `SUN_SHADOW_MAX_DISTANCE` (80 m, 4 splits at 6/18/45 % of it) in main.gd; a longer
-  range spreads the same shadow-map texels further, so check sharpness near the car (splits, `SUN_SHADOW_BLUR`,
-  shadow atlas size in project.godot) and the frame rate.
-
 - [ ] Rendering glitch on the bridge of AL2 / AL22 (Sebastian, 2026-12-03): visible while driving over it; the exact
   look and segment are not noted yet. Find the segment (the HUD shows it) and take screenshots (`--track=AL2
   --seg=<n> --shot=...`), then check whether it is in the converter's glb (bridge geometry/textures, z-fighting,
@@ -320,6 +315,16 @@ static reading, not checked by emulation or in the game.
   shadow-only copy per one-plane bitmap (`_add_sun_facing_shadow`). Open: if the sun gets a per-track direction
   (see "Sun position"), the copies must be turned when it changes; shadows of props further than the 80 m shadow
   range or behind the prop from the camera's view (sun behind the camera) stay invisible, see "Shadow distance".
+- [x] Shadow distance (Sebastian, 2026-12-03/04: shadows only near the car, a rolling shadow edge ahead of the car
+  along rock walls): 350 m instead of 80 m, game panel slider "Shadow distance" 80 ... 500 m / `--shadowdist=<m>`;
+  splits and fade scale with the distance (formula at `SUN_SHADOW_MAX_DISTANCE` in `main.gd`; 80 m = the old splits
+  4.8 / 14.4 / 36 m and fade 0.8, pixel-identical apart from the atlas), shadow atlas 8192 (project.godot; at 4096
+  the car's shadow edge got visibly jagged at 350 m). Checked CL1 1450 / 1600, CL2 1150 / 1450 (tunnel portal) /
+  1600, CL3 100 / 1150, AL1 300 / 1405, chase and cockpit, softness 0 / 1 / 2 and hard: no acne, no peter-panning,
+  biases unchanged. Open: the edge at 350 m (fade over the last 16 m) is still there on very long straight walls
+  (the slider goes to 500 m); +96 MB video memory for the atlas; at 80 m the 8192 atlas makes the shadows a little
+  finer than before (the old look exactly would need the atlas switched with the slider,
+  `RenderingServer.directional_shadow_atlas_set_size`).
 - [x] Camera pan slider (`--pan=<deg>`): orbits the chase views around the car; cockpit/in-car ignore it.
   Open: at side angles the wall clamp pulls the camera in on narrow roads (the car then leaves the frame's
   centre).
@@ -331,7 +336,6 @@ static reading, not checked by emulation or in the game.
 
 - [ ] Prop shadows, clean solution (Sebastian, 2026-12-04): the current fix (`_add_sun_facing_shadow`, a shadow-only copy of every type-4 prop turned towards the sun) is a stopgap: it doubles the prop instances in the shadow pass (CL1 +798), is fixed to one sun direction (must be re-turned when the sun changes per track), and the visible plane no longer receives shadows (car shadow no longer falls on signs). Replace it with a vertex shader in the shadow pass of the prop materials that turns the plane towards the sun, so there are no copies. Measure FPS before/after; check all tracks, not just CL1/CY1/AL1.
 - [ ] Car receives no shadows (Sebastian, 2026-12-04): `BODY_SHADER` and `TYRE_SHADER` in `car_mesh.gd` are `render_mode unshaded` (like the game, which draws the car unlit), so the car casts a shadow but ignores light and shadows (sign, tree, tunnel and bridge shadows pass over it at full brightness). Make the shaders evaluate the sun shadow (or dim by a shadow factor) behind a switch "Car receives shadows" (default on, off = today's look). Watch: brightness balance sun/ambient vs. the game, self-shadow acne (rear, roof), the wheel-well darkening and tyre blur logic in the shaders, tunnel light change (`_tunnel_light`), soft-shadow switch.
-- [ ] Shadow draw distance (Sebastian, 2026-12-04): the sun shadow ends at `SUN_SHADOW_MAX_DISTANCE` 80 m (fade from ~64 m, splits 4.8/14.4/36 m), so along rock walls and other long shadow-casting stretches a rolling shadow edge runs in front of the car. Raise the distance (several hundred m; check the split distribution so the near shadows stay sharp and the cost stays OK), make the fade less visible or move it out to the horizon, maybe put the limit in the game panel ("Shadow distance"). Measure FPS; check rock walls (e.g. CL1/CL2 canyons), tunnel portals and the soft-shadow settings.
 - [ ] Forest ambient sounds (Sebastian, 2026-12-04): when driving through forests, fade in fitting ambient sounds (birds, wind in the trees, rustling). Reloaded-only extension (the game has none), switchable and part of the sound optimisation below. Trigger: node mode 8 (forest roof, the redwoods of CL3, see `track_modes.gd`) and, where the glb/props show dense trees, maybe other stretches; fade in/out like the tunnel sounds (`smooth_tunnel` logic in `car_sound.gd`). Needs own sound material (no EA files in the repo, so own or freely licensed samples under the project licence); maybe different beds per track (redwoods vs. palms).
 - [ ] Remove the NITRO cheat key combination (Sebastian, 2026-12-04): B+R+W (and N+Shift/B if it counts as the cheat) no longer triggers nitro in Reloaded; this frees key B for "Look back with key B" below. Keep the nitro block itself (`0x3ed8e..0x3eea8`, ×4 torque path, `_nitro`) so `verify/nitro` and the emulation comparison still work: only decouple it from the key input in `main.gd` (~line 1006); activation stays available via the game panel's NITRO checkbox. Update README/controls and the docs that mention the key combo (EXE.md keeps documenting the original cheat, marked "not in Reloaded"). Physics unchanged with nitro off.
 - [ ] Look back with key B (Sebastian, 2026-12-04): hold B to look backwards (the camera turns 180 degrees, back to the normal view on release), as in the later NFS games (not in NFS SE). Reloaded-only extension, switchable. Check: B is already read in `main.gd` (~line 1006) for the NITRO cheat combination (B+R+W, `_nitro`): the look-back key must not trigger or disturb it (or pick the cheat's keys apart, e.g. look back only while no other cheat key is held). Works in chase and cockpit view (cockpit: dashboard and mirror stay, outside view turns; maybe hide the cockpit overlay while looking back); the rear-view mirror (see below) and the horizon/sky rows must follow the turned camera (`_set_horizon_fov`); sound view (cockpit/outside sound) unchanged.

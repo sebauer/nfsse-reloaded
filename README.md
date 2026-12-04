@@ -105,7 +105,7 @@ python3 toolkit/nfsse/maskhi.py <game>/SIMDATA/MISC/MASKHI.FSH cars/hud
 Then open this folder (the repository root) in Godot 4.5 and run it (F5).
 
 Controls: arrows (or W / S / D), `A` / `Z` = shift up / down, `T` = automatic / manual gearbox, `Space` = handbrake, `N` + `Shift` / `B` = nitro (cheat), `B` + `R` + `W` = nitro, `R` = reset, `H` = horn, `C` = next view (cockpit, in-car, chase near, chase far),
-`F1` = game settings panel (car, track, view, driving options, sound, soft shadows; open at startup, right edge below the game HUD's bar), `F2` = physics
+`F1` = game settings panel (car, track, view, driving options, sound, soft shadows, shadow distance; open at startup, right edge below the game HUD's bar), `F2` = physics
 panel of the car (PBS sliders, Reload / Reset / Export JSON and the status line; closed at startup, beside the game
 settings panel), `F3` = Reloaded's debug overlay (top left below the game HUD's bar; cycles off -> debug text + FPS
 line -> debug text + FPS line + frame-time graph, text + FPS line at startup), `F8` = the game's HUD (the game's HUD
@@ -119,7 +119,8 @@ NFSSE Reloaded camera), `--pan=<deg>` (camera pan), `--nopanel` (both panels hid
 `--hudscale=<0.4..1>` (size of the HUD's tachometer and map, default 0.65), `--steer=<-1..1>` (with `--seg` and `--shot`: steering held, 1 = left key), `--brake`, `--shotair=<n>`,
 `--shotframe=<n>` (with `--seg`: shoot at drawn frame n instead of 120), `--release=<n>` (with `--brake`: release
 the brake below 50 km/h and shoot n frames later), `--manual` / `--auto` (gearbox; manual is the default), `--race` (race simulation on),
-`--hardshadows` (soft shadows off), `--softness=<k>` (shadow softness, 0 ... 2, 1 = default).
+`--hardshadows` (soft shadows off), `--softness=<k>` (shadow softness, 0 ... 2, 1 = default), `--shadowdist=<m>`
+(sun shadow range, 80 ... 500 m, default 350).
 Screenshot runs (`--shot`) start in D, every other start in N.
 
 Race simulation (panel checkbox "Race simulation", or `--race`; default off): switches on the game's race logic:
@@ -397,8 +398,19 @@ The game draws its textures unlit. NFSSE Reloaded keeps a sun with shadows, bala
 surface shows about the texture's own colour (sun 0.8 at 50° elevation + neutral white ambient 0.4), with a
 linear tonemapper at exposure 1: no filmic or AgX desaturation, and the horizon picture passes through
 unchanged like the track. Shadows keep the ambient part (40 %). The sun's shadow uses small biases (0.02 m,
-normal bias 0.5) over 80 m with sharp near splits (4.8 / 14.4 / 36 m), so the car's shadow meets the tyres
-(Godot's defaults 0.1 / 2.0 over 100 m left a visible gap). Values at the top of `main.gd`.
+normal bias 0.5) with sharp near splits, so the car's shadow meets the tyres (Godot's defaults 0.1 / 2.0 over
+100 m left a visible gap). Values at the top of `main.gd`.
+
+Shadow distance (game panel slider "Shadow distance", 80 ... 500 m, default 350; `--shadowdist=<m>`): up to 80 m
+(the old range) a rolling shadow edge ran ahead of the car along rock walls (CL1 1600, CL2). The four splits and the
+fade scale with the distance d so that 80 m gives the old values exactly: split i in m = (old split at 80 m) ×
+(d / 80) ^ (0.5, 0.6, 0.72), fade start = 1 - 16 m / d (the last 16 m fade out, Godot's 0.8 at 80 m). 80 m: 4.8 /
+14.4 / 36 m; 350 m: 10 / 35 / 104 m, fade from 334 m; 500 m: 12 / 43 / 135 m. The shadow atlas is 8192 (project.godot,
+`directional_shadow/size`; 16-bit depth, 128 MB instead of 32 MB): at 4096 the car's shadow edge was visibly jagged
+at 350 m, at 8192 it matches the old 80 m / 4096 look (and at 80 m it is a little finer than before). Biases
+unchanged: no acne in the far splits (CL1, CL3, AL1 segment 1405, softness 0 / 1 / 2 and hard), no peter-panning.
+Cost (M4 Pro, 1600×900): video memory +97 MB (240 -> 338 MB); at the 120 Hz cap no frame-time difference, uncapped
+(`--print-fps`, noisy) roughly 300 -> 260 ... 285 FPS in the chase view (about +0.3 ... 0.5 ms), cockpit 140 -> 135.
 
 Soft shadows (game panel checkbox "Soft shadows" with a softness slider, default on; `--hardshadows` /
 `--softness=<k>`): Godot's High shadow filter (`soft_shadow_filter_quality` in project.godot, switched at run time
