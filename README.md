@@ -97,8 +97,8 @@ NFSSE Reloaded camera), `--pan=<deg>` (camera pan), `--nopanel` (both panels hid
 the brake below 50 km/h and shoot n frames later), `--manual` / `--auto` (gearbox; manual is the default), `--race` (race simulation on),
 `--hardshadows` (soft shadows off), `--softness=<k>` (shadow blur × k, 0 ... 2, default 1.5), `--sunangle=<deg>` (sun angle for
 the soft shadows, 0 ... 1°, default 0.39), `--shadowdist=<m>`
-(sun shadow range, 80 ... 500 m, default 110), `--staticprops` (animated props off), `--nocarmat` (car materials off: the game's unlit car), `--scenery`
-(car reflects the scenery), `--reflect=<k>` (car reflection strength, 0 ... 2), `--matview` (car material classes in
+(sun shadow range, 80 ... 500 m, default 110), `--staticprops` (animated props off), `--nocarmat` (car materials off: the game's unlit car), `--noscenery`
+(car reflects only the sky, not the scenery), `--reflect=<k>` (car reflection strength, 0 ... 2), `--matview` (car material classes in
 flat colours), `--print-fps` (with `--shot`: vsync off, prints the mean FPS from frame 61 to the shot).
 Screenshot runs (`--shot`) start in D, every other start in N.
 
@@ -587,7 +587,7 @@ sun shadows of the track and of the car itself, ambient, tunnel light) and gives
   (reflection tinted by the texture); light = smooth plastic. Tyres: rubber matt, the rim's light grey texels a
   little metallic.
 - Reflections: the horizon panorama is a sky shader, and Godot renders the sky into its radiance cubemap, so paint,
-  glass and chrome reflect the track's own sky and horizon. "Reflect scenery" (default off, `--scenery`): a
+  glass and chrome reflect the track's own sky and horizon. "Reflect scenery" (default on, `--noscenery`): a
   ReflectionProbe that moves with the car and renders the track around it every frame; the car is on its own render
   layer (20), which the probe does not render and which alone receives its reflection. In tunnels the sky
   reflection fades out with the sun (the sky must not shine on a car in a tunnel).
@@ -600,7 +600,7 @@ sun shadows of the track and of the car itself, ambient, tunnel light) and gives
   the tunnels the shaders give the same pixels as before (checked on CL1).
 - Game panel: "Car materials" (default on; off = the old unlit shaders, pixel-identical to before: checked with
   screenshots on CL1, AL1, CL3, both cars, chase near and far), "Reflect scenery", "Reflections × k" slider (0 ... 2,
-  scales specular, clear coat and metallic). Command line: `--nocarmat`, `--scenery`, `--reflect=<k>`, `--matview`
+  scales specular, clear coat and metallic). Command line: `--nocarmat`, `--noscenery`, `--reflect=<k>`, `--matview`
   (the classes in flat colours: paint blue, glass cyan, trim orange, chrome white, rubber brown, light magenta).
 - Cost (M4 Pro, 1600×900, chase view, `--print-fps` = mean over frames 61 ... 900 of a `--shot` run, vsync off):
   car materials about +0.05 ... 0.1 ms (CL1 5.0 -> 5.1 ms, AL1 4.58 -> 4.63 ms), "Reflect scenery" about +0.5 ms

@@ -169,7 +169,7 @@ const TAIL_GLOW := 0.6
 ## Smooth normals for the lit body: a corner takes the area-weighted mean of the face normals around its position
 ## that differ from its own face by less than CREASE_DEG (the game's model has no normals; it is drawn unlit).
 const CREASE_DEG := 40.0
-## Reflect scenery (panel, --scenery, default off): a ReflectionProbe that moves with the car and renders the
+## Reflect scenery (panel, default on, --noscenery): a ReflectionProbe that moves with the car and renders the
 ## track around it every frame (Godot Forward+), so paint and glass mirror the road side, not only the sky. The car
 ## itself is on layer CAR_LAYER, which the probe does not render; the probe's reflection reaches only that layer.
 const CAR_LAYER := 1 << 19
@@ -180,7 +180,7 @@ const PROBE_MAX_DISTANCE := 250.0
 static var materials_on := true         # "Car materials"
 static var reflect_strength := 1.0      # "Reflection strength"
 static var matview := false             # --matview: the classes in their preview colours
-static var scenery := false             # "Reflect scenery"
+static var scenery := true              # "Reflect scenery"
 static var _shaders := {}               # shader code -> Shader (shared by all materials)
 
 const TYRE_SHADER := """
