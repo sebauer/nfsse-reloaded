@@ -1,7 +1,8 @@
 ## Reloaded only (the game draws everything unlit; its lamps are painted into the textures, toolkit/docs/EXE.md
-## "Lights in the tracks"): real Godot lights at the lamps the game paints, and at the bulbs hanging in TR3's barn
-## (roadside sprites, prop slot 34). Data: res://lights/tunnels_<T>.json (our own measurements of where the lamps
-## are, not EA data; format in docs/GRAPHICS.md "Tunnel lights"), groups of lamps with a light class and a colour.
+## "Lights in the tracks"): real Godot lights at the lamps the game paints, at the bulbs hanging in TR3's barn
+## (roadside sprites, prop slot 34) and at the lamps under the steel trusses of TR7's foundry hall (prop slot 22).
+## Data: res://lights/tunnels_<T>.json (our own measurements of where the lamps are, not EA data; format in
+## docs/GRAPHICS.md "Tunnel lights"), groups of lamps with a light class and a colour.
 ## Tunnels without painted lamps get no lights (they stay dark).
 ##
 ## A fixed pool of POOL_SIZE OmniLight3D (no shadows) follows the camera: each frame the lamps of the nodes from
@@ -24,14 +25,19 @@ const LIGHT_DIR := "res://lights"
 ## walls, 8 ... 15 m up and about 9 m to the side (TR3, TR6), hence the longer range; tunnel_wall_low: the small lamps
 ## low on CY3's walls; tunnel_bulb: the bulbs of TR3's barn, hanging free 8.3 m above the road centre every 4 nodes
 ## (about 24 m), hence the long range and a softer attenuation; inset 0.3 puts the light about 1.2 m under the truss
-## crossbeam, so the beam gets no hot spot). energy / range / attenuation: OmniLight3D; inset: m the light is moved from the painted lamp
+## crossbeam, so the beam gets no hot spot; tunnel_truss: the lamps under TR7's hall trusses, 22.4 m above the road,
+## two per truss 49.5 m apart (one over the road, one over the hall floor 46 m to the left), a truss every 8 ... 12
+## nodes: long range and a soft attenuation so the pools reach the road). energy / range / attenuation: OmniLight3D; inset: m the light is moved from the painted lamp
 ## towards a point TARGET_HEIGHT m above the road centre (a light inside the ceiling would only burn a hot spot into
-## it); flicker: 0 = steady, else the relative energy dip at flicker_hz (fire, step 2).
+## it); flicker: 0 = steady, else the relative energy dip at flicker_hz (fire, step 2); outside (optional): the
+## energy factor with the camera outside a tunnel, default OUTSIDE_GAIN (TR7's hall is node mode 17, no tunnel by
+## its mode, but fully roofed: 1.0).
 const CLASSES := {
 	"tunnel_ceiling": {"energy": 2.0, "range": 14.0, "attenuation": 1.2, "inset": 0.6, "flicker": 0.0, "flicker_hz": 0.0},
 	"tunnel_wall": {"energy": 2.0, "range": 18.0, "attenuation": 1.2, "inset": 0.8, "flicker": 0.0, "flicker_hz": 0.0},
 	"tunnel_wall_low": {"energy": 0.8, "range": 8.0, "attenuation": 1.2, "inset": 0.4, "flicker": 0.0, "flicker_hz": 0.0},
 	"tunnel_bulb": {"energy": 4.5, "range": 20.0, "attenuation": 1.0, "inset": 0.3, "flicker": 0.0, "flicker_hz": 0.0},
+	"tunnel_truss": {"energy": 10.0, "range": 40.0, "attenuation": 0.7, "inset": 0.3, "flicker": 0.0, "flicker_hz": 0.0, "outside": 1.0},
 }
 const TARGET_HEIGHT := 2.5
 const AHEAD_NODES := 20           # about 120 m: the search window ahead of the camera's segment
@@ -43,8 +49,9 @@ const FADE_TIME := 0.35           # s, fade in / out of a pool light when its la
 const OUTSIDE_GAIN := 0.4         # energy with the camera outside a tunnel (tunnel amount 0); 1 inside
 ## Car tunnel look (car_mesh.gd set_tunnel_lamps): nodes within CAR_NODES of a lamp reflect a lamp row in the colour
 ## and spacing of that lamp's group (the first group wins where groups overlap); others none. The spacing is the
-## group's usual node step between lamps (_node_step: 2 for texture lamps, 4 for TR3's barn bulbs) × the mean node
-## length.
+## group's usual node step between lamps (_node_step: 2 for texture lamps, 4 for TR3's barn bulbs, 10 for TR7's
+## trusses) × the mean node length. The row shows only with a tunnel amount (car_mesh.gd `tunnel`): TR7's hall
+## (node mode 17) is no tunnel by its mode, so its trusses light the car but add no row.
 const CAR_NODES := 2
 
 static var enabled := true        # "Tunnel lights" (--nolights)
@@ -190,7 +197,7 @@ func update(cam: Camera3D, seg: int, tunnel: float, dt: float) -> void:
 			var l := pool[p]
 			l.global_position = lamp_pos[li]; l.light_color = lamp_color[li]
 			l.omni_range = float(cls["range"]); l.omni_attenuation = float(cls["attenuation"])
-	var gain := strength * lerpf(OUTSIDE_GAIN, 1.0, clampf(tunnel, 0.0, 1.0))
+	var inside := clampf(tunnel, 0.0, 1.0)
 	active = 0
 	for p in POOL_SIZE:
 		var l := pool[p]; var li := pool_lamp[p]
@@ -198,6 +205,7 @@ func update(cam: Camera3D, seg: int, tunnel: float, dt: float) -> void:
 		if li >= 0 and pool_w[p] > 0.0:
 			var cls: Dictionary = lamp_class[li]
 			var fade := 1.0 - smoothstep(FADE_NEAR, FADE_FAR, cp.distance_to(lamp_pos[li]))
+			var gain := strength * lerpf(float(cls.get("outside", OUTSIDE_GAIN)), 1.0, inside)
 			e = float(cls.energy) * gain * pool_w[p] * fade * _flicker(cls, li)
 		if not is_finite(e): e = 0.0
 		l.light_energy = e
