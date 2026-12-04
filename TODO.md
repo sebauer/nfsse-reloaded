@@ -63,6 +63,10 @@ static reading, not checked by emulation or in the game.
   in the middle of the road, so it is not tied to bend sides or to one side of the road. Three tracks, three
   places: look for something systematic (a road-wide check, e.g. the sign gate/prop hit boxes with a wrong
   lateral offset on circuits, or a wall/knock test using the wrong node) and log the hit's source on all three.
+  **TR3 a second time** (Sebastian, 2026-12-03, screenshot in the forest, chase view, map: the last right-hand bend
+  before start/finish): again an invisible hit, in a stretch with tall tree walls on both sides. So TR3 has at
+  least two places (church, forest bend); note the segments of all of them and check whether they share a node
+  property (wall type, shoulder, prop/sign gate) in the TRI.
 - [ ] Own traffic AI (Sebastian, 2026-12-03): road traffic gets its own AI instead of a port of the game's. The
   original behaves very oddly, but one trait is wanted and must stay: traffic cars overtake each other now and
   then, even on roads with only one lane per direction (including using the oncoming lane when it is free).
