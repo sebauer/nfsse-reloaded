@@ -32,3 +32,5 @@ __pycache__/
 .DS_Store
 # analysis output from tools/ (EA-derived numbers and models)
 analysis/
+# build_assets.py: manifest of the local build (hashes of EA files, local paths)
+build_manifest.json

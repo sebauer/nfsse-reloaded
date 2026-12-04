@@ -60,47 +60,23 @@ git clone --recurse-submodules https://github.com/sebauer/nfsse-reloaded.git
 # or, in an existing clone: git submodule update --init
 ```
 
-The export commands below run from the repository root with Python 3.9+ and numpy + Pillow
-(`pip install -r toolkit/requirements.txt`).
-
-The PBS files are on the CD only (`SIMDATA/CARSPECS`). They are EA data and stay out of the repo
-(`cars/` is ignored).
+Then export the game data from your own install (EA data: it goes into the ignored `cars/` and `tracks/`, never
+into the repo). One script does all of it, from the repository root with Python 3.9+ and numpy + Pillow
+(`pip install -r toolkit/requirements.txt`):
 
 ```
-mkdir -p /tmp/nfsse-pbs && bsdtar -xf NFSSE.iso -C /tmp/nfsse-pbs SIMDATA/CARSPECS
-python3 toolkit/nfsse/pbs.py export /tmp/nfsse-pbs/SIMDATA/CARSPECS cars
+NFSSE_GAME=<game folder> python3 build_assets.py --cd <NFSSE.iso or CD folder> \
+    [--converter <nfs-resources-converter checkout> --blender <Blender>]
 ```
 
-(or a mounted CD: `python3 toolkit/nfsse/pbs.py export /Volumes/<CD>/SIMDATA/CARSPECS cars`)
+The car specs (PBS) are on the CD only, hence `--cd`. The track models need AndyGura's converter and Blender;
+without them the script prints the manual steps and builds everything else. Existing files are kept unless
+`--force` is given. [ASSETS.md](ASSETS.md) lists every asset (source file, step, output, which code reads it),
+the single commands, the options and the known gaps.
 
-For the sound, export the game's sound banks as well (installed with the game; EA data, same ignored
-folder). Without them NFSSE Reloaded runs silently and says so in the status line.
-
-```
-python3 toolkit/nfsse/bnk.py export <game>/SIMDATA/SOUNDBNK cars/sounds
-```
-
-For the cockpit view, export the cockpit archives (installed with the game; EA data, same ignored folder).
-Without them the cockpit view falls back to the far chase view and says so in the status line.
-
-```
-python3 toolkit/nfsse/dash.py export <game>/SIMDATA/DASH cars/dash
-```
-
-For the car's 3D model, export the car models (installed with the game; EA data, same ignored folder).
-Without them the car is drawn as a box and the status line says so.
-
-```
-python3 toolkit/nfsse/cfm.py export <game>/SIMDATA/CARFAMS cars/model
-```
-
-For the game's race HUD (bar at the top, tachometer, map), export the HUD archive (installed with the game; EA
-data, same ignored folder; German install: `MASKHIG.FSH`). Without it the HUD is left out and Reloaded's debug
-text shows instead.
-
-```
-python3 toolkit/nfsse/maskhi.py <game>/SIMDATA/MISC/MASKHI.FSH cars/hud
-```
+What is optional: without the sound banks Reloaded runs silently, without the cockpit archives the cockpit view
+falls back to the far chase view, without the car models the car is a box, without the HUD archive Reloaded's
+debug text shows instead (each says so in the status line); a track needs only its road JSON (see "Tracks").
 
 Then open this folder (the repository root) in Godot 4.5 and run it (F5).
 
@@ -261,18 +237,15 @@ the tyre, never ahead of it; the steered front wheels' offset is ignored. Consta
 
 The track selector under the car list switches between "Test ground" (flat ground) and every track found in
 `tracks/<T>/`. Track data is EA data: `tracks/` is ignored by git, keep it that way. A track
-needs the first file, the other two are optional:
+needs the first file, the others are optional. All of them are made by `build_assets.py` (steps `road`, `glb`,
+`horizon`, `anim`; sources and single commands in [ASSETS.md](ASSETS.md)):
 
 - `<T>_road.json`: the "virtual road" of the game's track file, the only track data the car physics reads
   (toolkit/docs/FORMATS.md "TRI track files"). Required.
 
-  ```
-  python3 toolkit/nfsse/tri.py export <game>/SIMDATA/MISC/AL1.TRI tracks/AL1/AL1_road.json
-  ```
-
-- `<T>.glb`: the visual model, optional (without it only the debug lines of the road are drawn). Convert the
-  TRI with AndyGura's [nfs-resources-converter](https://github.com/AndyGura/nfs-resources-converter), import
-  its output into Blender (Forward X, Up Z) and export glTF binary with the textures embedded. Godot imports
+- `<T>.glb`: the visual model, optional (without it only the debug lines of the road are drawn). Made with
+  AndyGura's [nfs-resources-converter](https://github.com/AndyGura/nfs-resources-converter) and Blender (OBJ
+  imported with Forward X, Up Z, exported as glTF binary with the textures embedded). Godot imports
   the glb when the project is opened in the editor; without the import it is read at run time.
   The converter's glb marks all materials opaque, so at load every material whose texture has alpha (the
   roadside objects) is switched to alpha scissor (threshold 0.5, no backface culling). Every material also
@@ -280,13 +253,8 @@ needs the first file, the other two are optional:
   ground mirrored the sky at grazing angles) and anisotropic filtering (16×, `project.godot`).
 
 - `<T>_horizon.png` and `<T>_horizon.json`: the game's horizon picture, optional (without it the track
-  keeps the procedural sky of the test ground). `T01`, `M01` and `R01` are the colour variants of a track.
-
-  ```
-  python3 toolkit/nfsse/fam.py horizon <game>/SIMDATA/NTRACKFM/AL1_T01.FAM tracks/AL1/AL1_horizon.png
-  ```
-
-  It is shown as a sky panorama without parallax, mapped as the game does it (toolkit/docs/EXE.md "Horizon"):
+  keeps the procedural sky of the test ground). `T01`, `M01` and `R01` are the colour variants of a track;
+  the exports use `R01` (TR5: `M01`). It is shown as a sky panorama without parallax, mapped as the game does it (toolkit/docs/EXE.md "Horizon"):
   640 px = 180° of heading, image x 0 at the track's start direction, above and below the picture its
   first and last pixel colour. The height of the picture in degrees depends on the view's field of view
   (the game draws 2 screen rows per picture row): 96° across 640 px in the chase views, 85° in the cockpit
@@ -297,14 +265,8 @@ needs the first file, the other two are optional:
   it). `verify/horizon.gd` checks that every track with a picture sets it as the sky, across the horizon line.
 
 - `<T>_anim.json` and `<T>_anim_<slot>.png`: the frames of the animated roadside props, optional (without them
-  every prop shows the glb's single frame). Use the FAM variant the glb was made from (the converter's textures
-  match `R01`, or `ETRACKFM/<T>_001.FAM` where there is no `R01`, e.g. TR5):
-
-  ```
-  python3 toolkit/nfsse/fam.py anim <game>/SIMDATA/MISC/TR7.TRI <game>/SIMDATA/NTRACKFM/TR7_R01.FAM tracks/TR7
-  ```
-
-  As in the game (toolkit/docs/EXE.md "Animated props", `0x595f6`): a prop description with flag bit 2 shows
+  every prop shows the glb's single frame). Made from the FAM variant the glb's textures match (`R01`, or
+  `ETRACKFM/<T>_001.FAM` where there is no `R01`, e.g. TR5). As in the game (toolkit/docs/EXE.md "Animated props", `0x595f6`): a prop description with flag bit 2 shows
   frame `(clock / delay) % frames`, clock = the 60 Hz race clock (`race_start.gd` `clock`), one clock for all,
   so every prop of a description flips together. Per description one copy of the glb material goes on all its
   planes and their sun-shadow copies (the shadow follows the frame's outline; knocked-over props keep animating

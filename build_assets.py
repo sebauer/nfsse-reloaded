@@ -1,0 +1,631 @@
+#!/usr/bin/env python3
+"""Rebuild every asset NFSSE Reloaded derives from the original game data (cars/, tracks/), in a fixed order.
+
+What each step makes, from which original file and for whom: ASSETS.md. The steps call the exporters of the toolkit
+(toolkit/nfsse/<tool>.py, run as scripts) and, for the track models, AndyGura's nfs-resources-converter plus Blender.
+
+    NFSSE_GAME=<game folder> python3 build_assets.py [options]        (from the repository root)
+
+  --out DIR          output root (default: the repository root, i.e. its cars/ and tracks/)
+  --only S,S,...     only these steps (see --list); default: all default steps
+  --cars C,C,...     only these cars (pbs, bnk, dash, cfm, materials); e.g. DVIPER,CZR1
+  --tracks T,T,...   only these tracks (road, horizon, glb, anim, collision, anomalies); e.g. AL1,TR7
+  --list             list the steps, their sources and outputs, and what exists in --out; builds nothing
+  --force            rebuild and overwrite existing outputs (default: a unit whose output exists is skipped,
+                     "skip (exists)", so hand-corrected files are never lost)
+  --dry-run          only say what would be built
+  --cd PATH          the CD (ISO file, mounted CD or a copy) for the car specs SIMDATA/CARSPECS/*.PBS (or NFSSE_CD);
+                     without it <game>/SIMDATA/CARSPECS is used if present, else the step is MANUAL
+  --variant V        colour variant of the horizon FAM: R01 (default, falls back to M01), M01 or T01
+  --german           German install: cockpits from SIMDATA/GDASH, HUD from MASKHIG.FSH
+  --converter DIR    nfs-resources-converter checkout for the track glb (or NFS_CONVERTER)
+  --converter-python PY   Python with the converter's requirements (or NFS_CONVERTER_PYTHON; default: this one).
+                     Pillow 10.2.0 (the converter's pin) gives PNGs byte-identical to the existing glb files
+  --blender EXE      Blender 4+ (or BLENDER; default: `blender` on PATH, else /Applications/Blender.app)
+
+Python 3.9+ with numpy and Pillow (toolkit/requirements.txt). Writes <out>/build_manifest.json (ignored by git):
+per unit the step, the source files (size, sha256), the tool and the toolkit commit, the date and the outputs.
+Without the converter or Blender the glb step reports MANUAL with the exact steps; everything else still runs.
+"""
+import argparse
+import datetime
+import glob
+import hashlib
+import json
+import os
+import shutil
+import subprocess
+import sys
+import tempfile
+
+ROOT = os.path.dirname(os.path.abspath(__file__))
+TOOLKIT = os.path.join(ROOT, 'toolkit')
+TOOLS = os.path.join(TOOLKIT, 'nfsse')
+MANIFEST = 'build_manifest.json'
+MANIFEST_FORMAT = 'nfsse-reloaded-build-manifest/1'
+
+# player car -> its sound bank (car_sound.gd CAR_BANK) and the collision banks of a race (COLL_BANK, COLL_BANK_TR7)
+CAR_BANK = {'TSUPRA': 'SUPRA_SW', 'LDIABL': 'DIABLOSW', 'P911': '911_SW', 'CZR1': 'ZR1_SW', 'F512TR': 'TR512_SW',
+            'DVIPER': 'VIPERSW', 'ANSX': 'NSX_SW', 'MRX7': 'RX7_SW', 'TRAFFC': 'TRAFFC'}
+COLL_BANKS = ('COLLSWWT', 'COLLSWMT')
+
+# Blender side of the glb step: the converter's OBJ with Forward X / Up Z, exported as glTF binary with the
+# exporter's defaults (textures embedded). This is the README's manual recipe; it reproduces the existing glb files.
+BLENDER_SCRIPT = '''import bpy, sys
+a = sys.argv[sys.argv.index('--') + 1:]
+bpy.ops.wm.read_factory_settings(use_empty=True)
+bpy.ops.wm.obj_import(filepath=a[0], forward_axis='X', up_axis='Z')
+bpy.ops.export_scene.gltf(filepath=a[1], export_format='GLB')
+'''
+# converter settings (environment overrides its ~/nfs-resources-converter-settings.ini): one OBJ with the props,
+# no .blend (Blender runs separately), no collision helpers
+CONVERTER_ENV = {
+    'NFS_RESOURCES_CONVERTER_CONVERSION_IMAGES__SAVE_IMAGES_ONLY': 'false',
+    'NFS_RESOURCES_CONVERTER_CONVERSION_MAPS__SAVE_AS_CHUNKED': 'false',
+    'NFS_RESOURCES_CONVERTER_CONVERSION_MAPS__SAVE_INVISIBLE_WALL_COLLISIONS': 'false',
+    'NFS_RESOURCES_CONVERTER_CONVERSION_MAPS__SAVE_TERRAIN_COLLISIONS': 'false',
+    'NFS_RESOURCES_CONVERTER_CONVERSION_MAPS__SAVE_SPHERICAL_SKYBOX_TEXTURE': 'true',
+    'NFS_RESOURCES_CONVERTER_CONVERSION_MAPS__ADD_PROPS_TO_OBJ': 'true',
+    'NFS_RESOURCES_CONVERTER_CONVERSION_GEOMETRY__SAVE_OBJ': 'true',
+    'NFS_RESOURCES_CONVERTER_CONVERSION_GEOMETRY__SAVE_BLEND': 'false',
+    'NFS_RESOURCES_CONVERTER_CONVERSION_GEOMETRY__EXPORT_TO_GG_WEB_ENGINE': 'false',
+}
+
+
+class Ctx:
+    pass
+
+
+def sha256(path):
+    h = hashlib.sha256()
+    with open(path, 'rb') as f:
+        for b in iter(lambda: f.read(1 << 20), b''):
+            h.update(b)
+    return h.hexdigest()
+
+
+def src_info(c, path):
+    if path.startswith(c.game + os.sep):
+        rel = os.path.relpath(path, c.game)
+    elif c.carspecs and path.startswith(c.carspecs + os.sep):
+        rel = 'CD:SIMDATA/CARSPECS/' + os.path.basename(path)
+    else:
+        rel = os.path.basename(path)
+    return {'file': rel, 'size': os.path.getsize(path), 'sha256': sha256(path)}
+
+
+def git_rev(path):
+    try:
+        rev = subprocess.run(['git', '-C', path, 'rev-parse', 'HEAD'], capture_output=True, text=True,
+                             check=True).stdout.strip()
+        dirty = subprocess.run(['git', '-C', path, 'status', '--porcelain', '--untracked-files=no'],
+                               capture_output=True, text=True).stdout.strip()
+        return rev + ('-dirty' if dirty else '')
+    except (OSError, subprocess.CalledProcessError):
+        return None
+
+
+def first(*paths):
+    for p in paths:
+        if p and os.path.exists(p):
+            return p
+    return None
+
+
+def game_path(c, *parts):
+    return os.path.join(c.game, 'SIMDATA', *parts)
+
+
+def names(pattern, strip):
+    return sorted(os.path.basename(p)[:-strip].upper() for p in glob.glob(pattern))
+
+
+# ---------------------------------------------------------------- units of the steps
+# A unit is one car, bank or track of a step: (name, marker output relative to --out, source files, runner).
+# The runner writes into a fresh staging folder; its files are then installed under --out.
+
+def units_pbs(c):
+    d = c.carspecs
+    cars = names(os.path.join(d, '*.PBS'), 4) if d else c.dash_cars
+    for car in cars:
+        if c.cars and car not in c.cars:
+            continue
+        pbs = os.path.join(d, car + '.PBS') if d else None
+        yield car, 'cars/%s.json' % car, [pbs] if pbs else [], \
+            (lambda st, pbs=pbs: run_pbs(c, pbs, st)) if pbs else None
+
+
+def run_pbs(c, pbs, st):
+    inp = os.path.join(st, '_in')
+    os.makedirs(inp)
+    os.symlink(pbs, os.path.join(inp, os.path.basename(pbs)))
+    tool(c, 'pbs.py', 'export', inp, os.path.join(st, 'cars'))
+    shutil.rmtree(inp)
+
+
+def units_bnk(c):
+    banks = names(game_path(c, 'SOUNDBNK', '*.BNK'), 4)
+    want = None
+    if c.cars:
+        want = set(COLL_BANKS) | {CAR_BANK[x] for x in c.cars if x in CAR_BANK}
+    for b in banks:
+        if want is not None and b not in want:
+            continue
+        src = game_path(c, 'SOUNDBNK', b + '.BNK')
+        yield b, 'cars/sounds/%s/%s.json' % (b, b), [src], \
+            (lambda st, src=src: tool(c, 'bnk.py', 'export', src, os.path.join(st, 'cars', 'sounds')))
+
+
+def units_dash(c):
+    for car in c.dash_cars:
+        if c.cars and car not in c.cars:
+            continue
+        src = os.path.join(c.dash_dir, car + 'DH.FSH')
+        yield car, 'cars/dash/%s/%s.json' % (car, car), [src], (lambda st, car=car: run_dash(c, car, st))
+
+
+def run_dash(c, car, st):
+    tool(c, 'dash.py', 'export', c.dash_dir, os.path.join(st, 'cars', 'dash'), car)
+    # cockpit.gd reads the PNGs with Image.load_from_file: keep the editor from importing them
+    open(os.path.join(st, 'cars', 'dash', '.gdignore'), 'w').close()
+
+
+def units_cfm(c):
+    for car in names(game_path(c, 'CARFAMS', '*.CFM'), 4):
+        if c.cars and car not in c.cars:
+            continue
+        src = game_path(c, 'CARFAMS', car + '.CFM')
+        yield car, 'cars/model/%s/%s.json' % (car, car), [src], \
+            (lambda st, car=car: tool(c, 'cfm.py', 'export', game_path(c, 'CARFAMS'),
+                                      os.path.join(st, 'cars', 'model'), car))
+
+
+def units_hud(c):
+    src = game_path(c, 'MISC', 'MASKHIG.FSH' if c.german else 'MASKHI.FSH')
+    yield 'HUD', 'cars/hud/hud.json', [src], \
+        (lambda st: tool(c, 'maskhi.py', src, os.path.join(st, 'cars', 'hud')))
+
+
+def units_materials(c):
+    # car material maps: own work, tracked in the repo (materials/<CAR>.json), never generated here; checked only
+    for car in c.dash_cars:
+        if c.cars and car not in c.cars:
+            continue
+        yield car, None, [], None
+
+
+def units_crash(c):
+    for car in c.dash_cars:
+        if c.cars and car not in c.cars:
+            continue
+        pdn = game_path(c, 'CARFAMS', car + '.PDN')
+        yield car, None, [pdn] if os.path.exists(pdn) else [], None
+
+
+def track_list(c):
+    return [t for t in names(game_path(c, 'MISC', '*.TRI'), 4) if not c.tracks or t in c.tracks]
+
+
+def units_road(c):
+    for t in track_list(c):
+        src = game_path(c, 'MISC', t + '.TRI')
+        yield t, 'tracks/%s/%s_road.json' % (t, t), [src], \
+            (lambda st, t=t, src=src: tool(c, 'tri.py', 'export', src,
+                                           os.path.join(st, 'tracks', t, t + '_road.json')))
+
+
+def horizon_fam(c, t):
+    k = t[:3]           # AL22 (the AL2 variant) uses AL2's texture families, as in the game
+    order = [c.variant] + (['M01'] if c.variant == 'R01' else [])
+    return first(*[game_path(c, 'NTRACKFM', '%s_%s.FAM' % (k, v)) for v in order])
+
+
+def units_horizon(c):
+    for t in track_list(c):
+        fam = horizon_fam(c, t)
+        yield t, 'tracks/%s/%s_horizon.png' % (t, t), [fam] if fam else [], \
+            (lambda st, t=t, fam=fam: tool(c, 'fam.py', 'horizon', fam,
+                                           os.path.join(st, 'tracks', t, t + '_horizon.png'))) if fam else None
+
+
+def anim_fam(c, t):
+    # the variant the glb's textures match: R01, else the ETRACKFM family the converter uses (TR5)
+    k = t[:3]
+    return first(game_path(c, 'NTRACKFM', '%s_R01.FAM' % k), game_path(c, 'ETRACKFM', '%s_001.FAM' % k))
+
+
+def animated(c, t):
+    """number of animated prop descriptions in the TRI (fam.animated); 0 = no _anim export for this track"""
+    if TOOLS not in sys.path:
+        sys.path.insert(0, TOOLS)
+    import tri
+    import fam
+    with open(game_path(c, 'MISC', t + '.TRI'), 'rb') as f:
+        return len(fam.animated(tri.parse(f.read())))
+
+
+def units_anim(c):
+    for t in track_list(c):
+        if not animated(c, t):
+            continue
+        tri_p = game_path(c, 'MISC', t + '.TRI')
+        fam = anim_fam(c, t)
+        yield t, 'tracks/%s/%s_anim.json' % (t, t), [tri_p, fam], \
+            (lambda st, t=t, tri_p=tri_p, fam=fam: tool(c, 'fam.py', 'anim', tri_p, fam,
+                                                         os.path.join(st, 'tracks', t)))
+
+
+def glb_ready(c):
+    """None if the converter and Blender are usable, else the reason"""
+    if not c.converter:
+        return 'no converter (--converter / NFS_CONVERTER)'
+    if not os.path.exists(os.path.join(c.converter, 'run.py')):
+        return 'no run.py in ' + c.converter
+    if not c.blender:
+        return 'no Blender (--blender / BLENDER)'
+    return None
+
+
+def units_glb(c):
+    for t in track_list(c):
+        tri_p = game_path(c, 'MISC', t + '.TRI')
+        fam = game_path(c, 'ETRACKFM', '%s_001.FAM' % t[:3])
+        ok = glb_ready(c) is None
+        yield t, 'tracks/%s/%s.glb' % (t, t), [tri_p, fam], \
+            (lambda st, t=t, tri_p=tri_p, fam=fam: run_glb(c, t, tri_p, fam, st)) if ok else None
+
+
+def run_glb(c, t, tri_p, fam, st):
+    # the converter resolves the FAM relative to the TRI (SIMDATA/ETRACKFM/<T3>_001.FAM): mirror that layout
+    work = os.path.join(st, '_conv')
+    for sub, p in (('MISC', tri_p), ('ETRACKFM', fam)):
+        os.makedirs(os.path.join(work, 'in', 'SIMDATA', sub), exist_ok=True)
+        os.symlink(p, os.path.join(work, 'in', 'SIMDATA', sub, os.path.basename(p)))
+    env = dict(os.environ, **CONVERTER_ENV)
+    run([c.converter_python, 'run.py', 'convert', os.path.join(work, 'in'), '--out', os.path.join(work, 'out')],
+        cwd=c.converter, env=env)
+    obj = os.path.join(work, 'out', 'SIMDATA', 'MISC', os.path.basename(tri_p), 'map.obj')
+    if not os.path.exists(obj):
+        raise RuntimeError('the converter wrote no ' + obj)
+    script = os.path.join(work, 'obj2glb.py')
+    with open(script, 'w') as f:
+        f.write(BLENDER_SCRIPT)
+    dst = os.path.join(st, 'tracks', t, t + '.glb')
+    os.makedirs(os.path.dirname(dst))
+    run([c.blender, '-b', '--factory-startup', '-P', script, '--', obj, dst], cwd=os.path.dirname(obj))
+    shutil.rmtree(work)
+    if not os.path.exists(dst):
+        raise RuntimeError('Blender wrote no ' + dst)
+
+
+def analysis_units(c, script, suffix):
+    for t in track_list(c):
+        src = os.path.join(c.out, 'tracks', t, t + '_road.json')
+        yield t, 'analysis/%s_%s' % (t, suffix), [], \
+            (lambda st, t=t: tool(c, script, t, '--out', os.path.join(st, 'analysis'), cwd=c.out)) \
+            if os.path.exists(src) else None
+
+
+def units_collision(c):
+    return analysis_units(c, 'collision_glb.py', 'collision.glb')
+
+
+def units_anomalies(c):
+    return analysis_units(c, 'track_anomalies.py', 'anomalies.txt')
+
+
+# name, default?, kind, units, tool, source, output, consumer (ASSETS.md has the same table in prose)
+STEPS = [
+    ('pbs', True, 'auto', units_pbs, 'pbs.py export', 'CD: SIMDATA/CARSPECS/<CAR>.PBS',
+     'cars/<CAR>.json', 'main.gd (car list, physics), every verify script'),
+    ('bnk', True, 'auto', units_bnk, 'bnk.py export', 'SIMDATA/SOUNDBNK/<BANK>.BNK',
+     'cars/sounds/<BANK>/', 'car_sound.gd, verify/emu/sound.py, sound_smoke.gd, tunnel_fade.gd'),
+    ('dash', True, 'auto', units_dash, 'dash.py export', 'SIMDATA/DASH/<CAR>DH.FSH',
+     'cars/dash/<CAR>/', 'cockpit.gd'),
+    ('cfm', True, 'auto', units_cfm, 'cfm.py export', 'SIMDATA/CARFAMS/<CAR>.CFM',
+     'cars/model/<CAR>/', 'car_mesh.gd, car_model.gd (prop hit box)'),
+    ('hud', True, 'auto', units_hud, 'maskhi.py', 'SIMDATA/MISC/MASKHI.FSH',
+     'cars/hud/', 'hud.gd'),
+    ('materials', True, 'tracked', units_materials, 'car_materials.py check (when present)',
+     'own work (from cars/model/<CAR>/)', 'materials/<CAR>.json (in the repo)', 'car_mesh.gd'),
+    ('crash', True, 'gap', units_crash, 'none (no PDN exporter yet)', 'SIMDATA/CARFAMS/<CAR>.PDN',
+     '"crash" entry of cars/<CAR>.json', 'car_model.gd _crash_setup'),
+    ('road', True, 'auto', units_road, 'tri.py export', 'SIMDATA/MISC/<T>.TRI',
+     'tracks/<T>/<T>_road.json', 'main.gd, track_road.gd, verify scripts'),
+    ('horizon', True, 'auto', units_horizon, 'fam.py horizon', 'SIMDATA/NTRACKFM/<T3>_R01.FAM (TR5: M01)',
+     'tracks/<T>/<T>_horizon.png/.json', 'main.gd _set_horizon, verify/horizon.gd'),
+    ('glb', True, 'external', units_glb, 'nfs-resources-converter + Blender',
+     'SIMDATA/MISC/<T>.TRI + SIMDATA/ETRACKFM/<T3>_001.FAM', 'tracks/<T>/<T>.glb',
+     'main.gd (track model, props), verify/prop_anim.gd, prop_sprites.gd, collision_overlay.gd'),
+    ('anim', True, 'auto', units_anim, 'fam.py anim', 'SIMDATA/MISC/<T>.TRI + NTRACKFM/<T3>_R01.FAM (TR5: ETRACKFM 001)',
+     'tracks/<T>/<T>_anim.json + _anim_<slot>.png', 'main.gd _collect_prop_anim, verify/prop_anim.gd'),
+    ('collision', False, 'analysis', units_collision, 'collision_glb.py', 'tracks/<T>/<T>_road.json',
+     'analysis/<T>_collision.glb', 'Blender / verify/collision_overlay.gd (debugging)'),
+    ('anomalies', False, 'analysis', units_anomalies, 'track_anomalies.py', 'tracks/<T>/<T>_road.json',
+     'analysis/<T>_anomalies.txt', 'reading (phantom collision, TODO.md)'),
+]
+STEP = {s[0]: s for s in STEPS}
+
+
+# ---------------------------------------------------------------- running
+
+def run(cmd, cwd=None, env=None):
+    p = subprocess.run(cmd, cwd=cwd, env=env, capture_output=True, text=True)
+    if p.returncode != 0:
+        raise RuntimeError('%s failed (%d):\n%s%s' % (' '.join(cmd), p.returncode, p.stdout[-2000:], p.stderr[-2000:]))
+    return p.stdout
+
+
+def tool(c, script, *args, cwd=None):
+    """a toolkit exporter as a script (flat imports: python3 toolkit/nfsse/<tool>.py ...)"""
+    return run([sys.executable, os.path.join(TOOLS, script)] + list(args), cwd=cwd)
+
+
+def install(st, out, force):
+    """copy the staged files under out; existing files are kept unless --force. -> (written, kept) relative paths"""
+    written, kept = [], []
+    for base, _dirs, files in os.walk(st):
+        for f in sorted(files):
+            s = os.path.join(base, f)
+            rel = os.path.relpath(s, st)
+            d = os.path.join(out, rel)
+            if os.path.exists(d) and not force:
+                kept.append(rel)
+                continue
+            os.makedirs(os.path.dirname(d), exist_ok=True)
+            shutil.copyfile(s, d)
+            written.append(rel)
+    return sorted(written), sorted(kept)
+
+
+def materials_check(c, car):
+    m = os.path.join(ROOT, 'materials', car + '.json')
+    tool_p = os.path.join(TOOLS, 'car_materials.py')
+    if not os.path.exists(m):
+        return 'missing', 'no materials/%s.json (own work, tracked; see ASSETS.md)' % car
+    if not os.path.exists(tool_p):
+        return 'present', 'materials/%s.json present (toolkit has no car_materials.py to check it)' % car
+    model = os.path.join(c.out, 'cars', 'model', car)
+    args = ['check', m] + ([model] if os.path.isdir(model) else [])
+    try:
+        tool(c, 'car_materials.py', *args)
+        return 'present', 'materials/%s.json checked' % car
+    except RuntimeError as e:
+        return 'error', str(e).splitlines()[0]
+
+
+def manual_glb(c):
+    return ('MANUAL (%s). Per track <T> (texture family <T3> = first three letters, AL22 -> AL2):\n'
+            '    1) nfs-resources-converter (github.com/AndyGura/nfs-resources-converter, Python with its requirements):\n'
+            '       python run.py convert <dir> --out <conv>   on a folder <dir> holding SIMDATA/MISC/<T>.TRI and\n'
+            '       SIMDATA/ETRACKFM/<T3>_001.FAM (setting geometry__save_blend may stay off)\n'
+            '    2) Blender 4+: File > Import > Wavefront (.obj) <conv>/SIMDATA/MISC/<T>.TRI/map.obj, Forward X, Up Z;\n'
+            '       File > Export > glTF 2.0, format glTF Binary, default options (textures embedded) -> tracks/<T>/<T>.glb\n'
+            '    Automated: pass --converter <checkout> and --blender <exe> (or NFS_CONVERTER / BLENDER).'
+            % glb_ready(c))
+
+
+def setup(a):
+    c = Ctx()
+    c.game = os.path.abspath(os.environ.get('NFSSE_GAME', ''))
+    if not os.environ.get('NFSSE_GAME') or not os.path.isdir(os.path.join(c.game, 'SIMDATA')):
+        sys.exit('error: set NFSSE_GAME to your NFS SE game folder (read only; it must hold SIMDATA/)')
+    c.out = os.path.abspath(a.out or ROOT)
+    c.force, c.dry, c.german, c.variant = a.force, a.dry_run, a.german, a.variant.upper()
+    c.cars = {x.strip().upper() for x in a.cars.split(',') if x.strip()} if a.cars else None
+    c.tracks = {x.strip().upper() for x in a.tracks.split(',') if x.strip()} if a.tracks else None
+    c.dash_dir = first(game_path(c, 'GDASH') if c.german else None, game_path(c, 'DASH'), game_path(c, 'GDASH'))
+    c.dash_cars = names(os.path.join(c.dash_dir, '*DH.FSH'), 6) if c.dash_dir else []
+    c.converter = a.converter or os.environ.get('NFS_CONVERTER')
+    c.converter = os.path.abspath(c.converter) if c.converter else None
+    c.converter_python = a.converter_python or os.environ.get('NFS_CONVERTER_PYTHON') or sys.executable
+    c.blender = a.blender or os.environ.get('BLENDER') or shutil.which('blender') or \
+        first('/Applications/Blender.app/Contents/MacOS/Blender')
+    c.cd = a.cd or os.environ.get('NFSSE_CD')
+    c.carspecs = None
+    c.tmp = None
+    return c
+
+
+def prepare_carspecs(c):
+    """SIMDATA/CARSPECS from the CD: a folder (mounted CD or copy) or an ISO (extracted with bsdtar)"""
+    if c.cd:
+        if os.path.isdir(c.cd):
+            c.carspecs = first(os.path.join(c.cd, 'SIMDATA', 'CARSPECS'))
+        elif os.path.isfile(c.cd):
+            bsdtar = shutil.which('bsdtar') or shutil.which('tar')
+            dst = os.path.join(c.tmp, 'cd')
+            os.makedirs(dst)
+            run([bsdtar, '-xf', c.cd, '-C', dst, 'SIMDATA/CARSPECS'])
+            c.carspecs = first(os.path.join(dst, 'SIMDATA', 'CARSPECS'))
+        if not c.carspecs:
+            sys.exit('error: no SIMDATA/CARSPECS in ' + c.cd)
+    else:
+        c.carspecs = first(game_path(c, 'CARSPECS'))
+
+
+def list_steps(c, steps):
+    print('NFSSE_GAME = %s\nout        = %s\n' % (c.game, c.out))
+    for name in steps:
+        n, default, kind, units, toolname, source, output, consumer = STEP[name]
+        us = list(units(c))
+        have = sum(1 for u in us if u[1] and os.path.exists(os.path.join(c.out, u[1])))
+        if name == 'materials':
+            have = sum(1 for u in us if os.path.exists(os.path.join(ROOT, 'materials', u[0] + '.json')))
+        print('%-10s %-8s %s%s' % (n, kind, '' if default else '(only with --only) ', toolname))
+        print('           from %s\n           to   %s\n           for  %s' % (source, output, consumer))
+        print('           units %d, present %d: %s\n' % (len(us), have, ' '.join(u[0] for u in us)))
+
+
+def main(argv=None):
+    ap = argparse.ArgumentParser(description=__doc__.split('\n')[0],
+                                 formatter_class=argparse.RawDescriptionHelpFormatter, epilog='See ASSETS.md.')
+    ap.add_argument('--out')
+    ap.add_argument('--only')
+    ap.add_argument('--cars')
+    ap.add_argument('--tracks')
+    ap.add_argument('--list', action='store_true')
+    ap.add_argument('--force', action='store_true')
+    ap.add_argument('--dry-run', action='store_true')
+    ap.add_argument('--cd')
+    ap.add_argument('--variant', default='R01', choices=['R01', 'M01', 'T01', 'r01', 'm01', 't01'])
+    ap.add_argument('--german', action='store_true')
+    ap.add_argument('--converter')
+    ap.add_argument('--converter-python')
+    ap.add_argument('--blender')
+    a = ap.parse_args(argv)
+    c = setup(a)
+    if a.only:
+        steps = [s.strip() for s in a.only.split(',') if s.strip()]
+        bad = [s for s in steps if s not in STEP]
+        if bad:
+            sys.exit('error: unknown step(s) %s; steps: %s' % (', '.join(bad), ', '.join(STEP)))
+        steps = [s[0] for s in STEPS if s[0] in steps]        # fixed order
+    else:
+        steps = [s[0] for s in STEPS if s[1]]
+    c.tmp = tempfile.mkdtemp(prefix='nfsse-build-')
+    try:
+        if 'pbs' in steps:
+            prepare_carspecs(c)
+        if a.list:
+            list_steps(c, steps)
+            return 0
+        return build(c, steps)
+    finally:
+        shutil.rmtree(c.tmp, ignore_errors=True)
+
+
+def build(c, steps):
+    mpath = os.path.join(c.out, MANIFEST)
+    man = {'format': MANIFEST_FORMAT, 'units': {}}
+    if os.path.exists(mpath):
+        try:
+            with open(mpath) as f:
+                old = json.load(f)
+            if old.get('format') == MANIFEST_FORMAT:
+                man = old
+        except (OSError, ValueError):
+            pass
+    tk = git_rev(TOOLKIT)
+    conv = git_rev(c.converter) if c.converter and not glb_ready(c) else None
+    now = datetime.datetime.now().astimezone().isoformat(timespec='seconds')
+    man.update(game=c.game, last_run=now, toolkit_commit=tk, python=sys.version.split()[0])
+    print('NFSSE_GAME %s -> %s%s%s' % (c.game, c.out, ' (dry run)' if c.dry else '', ' (force)' if c.force else ''))
+    print('toolkit %s\n' % tk)
+    tally = {}            # step -> {status: count}
+    notes = []
+    errors = 0
+    for name in steps:
+        n, default, kind, units, toolname, source, output, consumer = STEP[name]
+        t = tally.setdefault(name, {})
+        print('== %s (%s)' % (name, toolname))
+        for unit, marker, srcs, runner in units(c):
+            key = '%s/%s' % (name, unit)
+            if kind == 'tracked':
+                status, msg = materials_check(c, unit)
+                t[status] = t.get(status, 0) + 1
+                print('  %-9s %s' % (unit, msg))
+                if status == 'error':
+                    errors += 1
+                continue
+            if kind == 'gap':
+                t['gap'] = t.get('gap', 0) + 1
+                print('  %-9s GAP: no exporter for %s; car_model.gd falls back to the model box, mass 1, inertia 2'
+                      % (unit, srcs[0].split(os.sep)[-1] if srcs else unit + '.PDN'))
+                continue
+            dst = os.path.join(c.out, marker)
+            if os.path.exists(dst) and not c.force:
+                t['exists'] = t.get('exists', 0) + 1
+                print('  %-9s skip (exists) %s' % (unit, marker))
+                continue
+            if runner is None:
+                t['manual'] = t.get('manual', 0) + 1
+                if name == 'glb':
+                    print('  %-9s MANUAL: %s' % (unit, marker))
+                    if manual_glb(c) not in notes:
+                        notes.append(manual_glb(c))
+                    continue
+                if name == 'pbs':
+                    msg = ('MANUAL: the PBS files are on the CD only: pass --cd <NFSSE.iso or CD folder> '
+                           '(or NFSSE_CD), or put SIMDATA/CARSPECS into the game folder')
+                elif kind == 'analysis':
+                    msg = 'needs tracks/%s/%s_road.json in --out first (step road)' % (unit, unit)
+                else:
+                    msg = 'MANUAL: no source found (%s)' % source
+                print('  %-9s %s' % (unit, msg))
+                continue
+            if c.dry:
+                t['would build'] = t.get('would build', 0) + 1
+                print('  %-9s would build %s' % (unit, marker))
+                continue
+            st = os.path.join(c.tmp, 'stage', name, unit)
+            os.makedirs(st)
+            try:
+                runner(st)
+                written, kept = install(st, c.out, c.force)
+            except (RuntimeError, OSError) as e:
+                errors += 1
+                t['error'] = t.get('error', 0) + 1
+                print('  %-9s ERROR %s' % (unit, e))
+                continue
+            finally:
+                shutil.rmtree(st, ignore_errors=True)
+            t['built'] = t.get('built', 0) + 1
+            entry = {'step': name, 'unit': unit, 'date': now, 'tool': toolname, 'toolkit_commit': tk,
+                     'sources': [src_info(c, s) for s in srcs if s], 'outputs': written}
+            if kept:
+                entry['kept_existing'] = kept
+            if name == 'glb':
+                entry.update(converter=c.converter, converter_commit=conv, converter_python=c.converter_python,
+                             blender=c.blender)
+            if name == 'pbs' and c.cd:
+                entry['cd'] = c.cd
+            man['units'][key] = entry
+            print('  %-9s built %s (%d files%s)' % (unit, marker, len(written),
+                                                    ', %d existing kept' % len(kept) if kept else ''))
+        for msg in notes:
+            print('  ' + msg)
+        notes = []
+    if not c.dry:
+        os.makedirs(c.out, exist_ok=True)
+        with open(mpath, 'w') as f:
+            json.dump(man, f, indent=1, sort_keys=True)
+    return selfcheck(c, steps, tally, errors)
+
+
+def selfcheck(c, steps, tally, errors):
+    print('\n== self-check (%s)' % c.out)
+    manual = 0
+    for name in steps:
+        kind = STEP[name][2]
+        us = list(STEP[name][3](c))
+        if kind == 'tracked':
+            have = sum(1 for u in us if os.path.exists(os.path.join(ROOT, 'materials', u[0] + '.json')))
+            state = 'ok' if have == len(us) else 'INCOMPLETE (own work, see ASSETS.md)'
+        elif kind == 'gap':
+            have, state = 0, 'GAP (no exporter; fallback values in car_model.gd)'
+        else:
+            miss = [u for u in us if not os.path.exists(os.path.join(c.out, u[1]))]
+            have = len(us) - len(miss)
+            if not miss:
+                state = 'ok'
+            elif kind == 'external' or (kind == 'auto' and all(u[3] is None for u in miss)):
+                state = 'MANUAL (%d missing)' % len(miss)
+                manual += len(miss)
+            elif kind == 'analysis':
+                state = 'optional'
+            else:
+                state = 'MISSING %d' % (len(us) - have)
+        counts = ', '.join('%s %d' % kv for kv in sorted(tally.get(name, {}).items()))
+        print('  %-10s %3d / %-3d %-40s %s' % (name, have, len(us), state, ('this run: ' + counts) if counts else ''))
+    if manual:
+        print('\n  MANUAL steps are not errors: provide the missing input or do the step by hand as printed above.')
+    if c.out == ROOT and not c.dry:
+        print('\n  Godot extracts the glb textures into tracks/<T>/<T>_<name>.png on the next import '
+              '(open the editor or run Godot --headless --path . --import).')
+    print('\n%s' % ('ERRORS: %d' % errors if errors else 'done'))
+    return 1 if errors else 0
+
+
+if __name__ == '__main__':
+    sys.exit(main())
