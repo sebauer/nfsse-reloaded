@@ -199,6 +199,12 @@ static reading, not checked by emulation or in the game.
   Reloaded, see "Horizon on circuits (TR1-TR7)" and the chase-view horizon 48 % vs 44 % item) and whether TR3's
   `horz` picture has a different size or anchor than the others; compare with the game's TR3 horizon.
 
+- [ ] Pause (Sebastian, 2026-12-03): key `P`, and it must look and behave exactly like the original's pause. Do not
+  build a Reloaded-style pause: find the game's pause handler in the EXE (key, what stops: physics, race clock,
+  sound, camera), and its picture (the HUD archive MASKHI.FSH has the shapes `paus`, `paud`, `paui`, `paul`: see the
+  position table in nfsse-enhanced `nfsse/hud.py`) and the pause menu if there is one (resume, restart, quit?).
+  Needs the race simulation for the clock behaviour.
+
 - [ ] Fences misplaced (AL1, e.g. segment ~298, left side): in NFSSE Reloaded the fence runs right at the road
   edge and follows it in waves; in the game it stands further out on the grass and runs straight
   (Sebastian's comparison screenshots, 2026-12-03). The fence comes from the converter's glb, not from our code.
