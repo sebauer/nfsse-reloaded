@@ -100,8 +100,21 @@ const TUNNEL_AMBIENT_ENERGY := 1.0
 ## shadow texels along the surface normal.
 const SUN_SHADOW_BIAS := 0.02
 const SUN_SHADOW_NORMAL_BIAS := 0.5
-const SUN_SHADOW_MAX_DISTANCE := 80.0
-const SUN_SHADOW_SPLITS := Vector3(0.06, 0.18, 0.45)    # split ends × max distance: 4.8, 14.4, 36 m
+## Shadow distance (game panel "Shadow distance", --shadowdist=<m>; SUN_SHADOW_DIST_MIN ... _MAX, default
+## SUN_SHADOW_MAX_DISTANCE): at 80 m the shadow ended close enough that a rolling shadow edge ran ahead of the car
+## along rock walls. The split ends (Godot: fractions of the distance) and the fade scale with the distance d so
+## that d = SUN_SHADOW_REF_DISTANCE gives the old values exactly (splits 4.8 / 14.4 / 36 m, Godot's fade start 0.8):
+##   split_i [m] = SUN_SHADOW_SPLITS_i × 80 × (d / 80) ^ SUN_SHADOW_SPLIT_EXP_i   (fraction = split_i / d)
+##   fade start  = 1 - SUN_SHADOW_FADE_M / d            (the last 16 m fade out, as at 80 m)
+## 350 m: splits 10 / 35 / 104 m, fade from 334 m; 500 m: 12 / 43 / 135 m. The near splits grow much slower than
+## d (square root for the first); the doubled shadow atlas (project.godot, 8192) keeps the car's shadow as sharp.
+const SUN_SHADOW_MAX_DISTANCE := 350.0
+const SUN_SHADOW_DIST_MIN := 80.0
+const SUN_SHADOW_DIST_MAX := 500.0
+const SUN_SHADOW_REF_DISTANCE := 80.0
+const SUN_SHADOW_SPLITS := Vector3(0.06, 0.18, 0.45)    # at 80 m: split ends × distance = 4.8, 14.4, 36 m
+const SUN_SHADOW_SPLIT_EXP := Vector3(0.5, 0.6, 0.72)
+const SUN_SHADOW_FADE_M := 16.0
 const SUN_SHADOW_BLUR := 0.5
 ## Soft shadows (Reloaded, game panel "Soft shadows", default on; off = the values above with Godot's default
 ## filter, the old hard look): the High filter (also set in project.godot), a wider blur and a sun disc of
@@ -330,10 +343,8 @@ func _build_world() -> void:
 	sun = DirectionalLight3D.new(); sun.rotation_degrees = SUN_ROTATION_DEG
 	sun.light_energy = SUN_ENERGY
 	sun.shadow_enabled = true; sun.shadow_bias = SUN_SHADOW_BIAS; sun.shadow_normal_bias = SUN_SHADOW_NORMAL_BIAS
-	sun.directional_shadow_max_distance = SUN_SHADOW_MAX_DISTANCE; sun.shadow_blur = SUN_SHADOW_BLUR
-	sun.directional_shadow_split_1 = SUN_SHADOW_SPLITS.x; sun.directional_shadow_split_2 = SUN_SHADOW_SPLITS.y
-	sun.directional_shadow_split_3 = SUN_SHADOW_SPLITS.z; sun.directional_shadow_blend_splits = true
-	add_child(sun); _set_soft_shadows(true, 1.0)
+	sun.shadow_blur = SUN_SHADOW_BLUR; sun.directional_shadow_blend_splits = true
+	add_child(sun); _set_soft_shadows(true, 1.0); _set_shadow_distance(SUN_SHADOW_MAX_DISTANCE)
 
 	# ground with a 10 m grid
 	flat_root = Node3D.new(); add_child(flat_root)
@@ -851,6 +862,15 @@ func _set_soft_shadows(on: bool, softness: float) -> void:
 	sun.shadow_blur = blur; sun.shadow_bias = SUN_SHADOW_BIAS * maxf(blur, SUN_SHADOW_BLUR) / blur
 	sun.light_angular_distance = SUN_SOFT_ANGLE_DEG * softness if on else 0.0
 
+## Sun shadow range d in m with splits and fade scaled from the 80 m values (formula at SUN_SHADOW_MAX_DISTANCE).
+func _set_shadow_distance(d: float) -> void:
+	var r := d / SUN_SHADOW_REF_DISTANCE
+	sun.directional_shadow_max_distance = d
+	sun.directional_shadow_split_1 = SUN_SHADOW_SPLITS.x * pow(r, SUN_SHADOW_SPLIT_EXP.x - 1.0)
+	sun.directional_shadow_split_2 = SUN_SHADOW_SPLITS.y * pow(r, SUN_SHADOW_SPLIT_EXP.y - 1.0)
+	sun.directional_shadow_split_3 = SUN_SHADOW_SPLITS.z * pow(r, SUN_SHADOW_SPLIT_EXP.z - 1.0)
+	sun.directional_shadow_fade_start = 1.0 - SUN_SHADOW_FADE_M / d
+
 ## Game panel: "Soft shadows" checkbox and the softness slider (0 ... 2 × the SUN_SOFT_* values).
 func _add_shadow_controls(box: VBoxContainer) -> void:
 	var soft := CheckBox.new(); soft.focus_mode = Control.FOCUS_NONE
@@ -865,6 +885,18 @@ func _add_shadow_controls(box: VBoxContainer) -> void:
 		if a.begins_with("--softness="): k.value = float(a.substr(11))
 	soft.toggled.connect(apply); k.value_changed.connect(apply); apply.call()
 	box.add_child(soft); box.add_child(k)
+	# one row: "Shadow distance 350 m" + slider (80 m = the old range)
+	var dl := Label.new(); dl.add_theme_font_size_override("font_size", 13)
+	var ds := HSlider.new(); ds.min_value = SUN_SHADOW_DIST_MIN; ds.max_value = SUN_SHADOW_DIST_MAX; ds.step = 10.0
+	ds.focus_mode = Control.FOCUS_NONE; ds.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	ds.size_flags_vertical = Control.SIZE_SHRINK_CENTER; ds.tooltip_text = "Sun shadow range (80 m = old)"
+	var dist := func(v: float) -> void:
+		_set_shadow_distance(v); dl.text = "Shadow distance %d m" % v
+	ds.value = SUN_SHADOW_MAX_DISTANCE
+	for a in args:
+		if a.begins_with("--shadowdist="): ds.value = float(a.substr(13))
+	ds.value_changed.connect(dist); dist.call(ds.value)   # (a Range outside the tree emits no value_changed)
+	var drow := HBoxContainer.new(); box.add_child(drow); drow.add_child(dl); drow.add_child(ds)
 
 ## Panels: PANEL_W px wide, fonts PANEL_SCALE of Godot's default 16 px and of the labels' own sizes.
 const PANEL_W := 280.0
