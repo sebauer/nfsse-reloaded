@@ -23,7 +23,7 @@ data; everything reads the local exports (`cars`, `tracks`) and the game folder.
 ## Standard regression
 
     NFSSE_GAME=<game folder> sh verify/run_all.sh   # Godot checks; plus EXE comparisons if the venv and NFS.EXE exist
-                                                    # (start_lights.py of them prints PASS / FAIL too;
+                                                    # (start_lights.py and prop_anim.py of them print PASS / FAIL too;
                                                     # aids.py prints differences only)
 
 Exits 1 on a FAIL. Reference values (2026-12-03, a66db7a):
@@ -38,6 +38,7 @@ Exits 1 on a FAIL. Reference values (2026-12-03, a66db7a):
 | `race_start.gd --check` | Viper on AL1, race simulation on: shift up held from tick 0 never selects D (car does not move, N); up on tick 149 ignored, a fresh press on tick 150 (clock 300) selects D, none held over; lamps by clock (lamp i from 60 i, green from 300), bar from tick 180, race time = (clock − 300) / 60, start camera ends (tick 75); off: D on tick 0, moving at once |
 | `horizon.gd --check` | every track in tracks/ with `<T>_horizon.png`: `main.gd` `_set_horizon` sets the horizon sky, and the picture straddles the horizon line with 16 ... 240 screen rows of 480 above it (open roads 2 rows per image row around the JSON's `horizon_row`; circuits TR1-TR7 the 3D ring's placement, `HORIZON_RING_LO`) |
 | `tunnel_fade.gd --check` (only when tracks/AL3 and TR6 are exported) | Reloaded-only tunnel sound fade (`car_sound.gd` `smooth_tunnel`, one segment per tick at 30 m/s): AL3's first tunnel (616..639), wind channel off = the game's switch in one tick (vol 60 -> 80, pitch 64 -> 94 and back), on (0.25 s) = 7 ticks between the two at each portal, steps <= 3, the game's values outside; TR6 slot 80 (rand() fed: shots on the first and last tunnel segment) off = 126 at once and playing on after the exit, on = 17 rising to 126, the late one fading after the exit and stopped 8 ticks later |
+| `prop_anim.gd --check` (only with `tracks/<T>/<T>_anim.json` from `toolkit/nfsse/fam.py anim`) | animated props, every track with the export: each placed animated description animated (AL1 1, TR1 1, TR2 4, TR3 3, TR4 10, TR5 0, TR6 1, TR7 3 = 23), all frames loaded and of one size, frame 0 = the glb's texture within 3 of 255, every plane and sun-shadow copy carries the description's material, the shown frame = (clock / delay) % frames over two cycles and every frame shown, "Animated props" off restores the glb's material |
 
 When a physics change moves these on purpose, update the values in the scripts and here.
 
@@ -62,6 +63,7 @@ Run as `Godot --headless --path . -s res://verify/<script> [-- args]`. Most of t
 | `collision_overlay.gd` | windowed: the converter's track glb + `analysis/<T>_collision.glb` (toolkit/nfsse/collision_glb.py), screenshot from above a segment into `analysis/`. `--track= --seg= --height=` |
 | `prop_sprites.gd` | converted glb sprites vs the EXE's sprite axes, and the knocked-over pose (worst values ~0) |
 | `tunnel_light.gd` | tunnel light (TrackModes.tunnel_weights / tunnel_amount, main.gd `_tunnel_light`), see the table above. Windowed with `--shots=<dir> [--a= --b= --cam=]` instead of `--check`: pictures on segment b before and after a drive from a through the arch, and every 4 frames on the way |
+| `prop_anim.gd` | animated props of every track with `<T>_anim.json` (main.gd `_collect_prop_anim`), see the table above. `--check` |
 | `main_props.gd` | main.gd draws a knocked prop flat and stands it up after a reset. Needs `-- --track=AL1` |
 | `tunnel_fade.gd` | Reloaded-only tunnel sound fade (wind channel and TR6 slot 80), off vs on, see the table above. `--track= --speed= --fade= --check` |
 | `sound_smoke.gd` | CarSound loads the Viper banks, a prop hit plays slot 33 on channel 4 |
@@ -100,6 +102,7 @@ speed is positive = left like NFSSE Reloaded's `v_lat`.
 | `sound.py [name] [-vA:B]` | sound pass 0x53338 + 0x7fcbc with a mixer-channel model vs CarSound: one-shots, channels, vol / pitch / pan. `oneshots`: wall / prop / landing / crash-mode one-shots with random camera positions (0x7fb58, 0x52d2c, 0x52c38): slot, vol, pan. `landing` (`landing-full`: the whole AL1 drive): ticks and vertical speed of the landing sound 0x52ea8 on the AL1 jumps. `ambient`: track-section sounds of 0x53338 on track numbers 5 (TR6), 7 (TR7, COLLSWMT) and 2: node modes through the real 0x4008c, speed, surface, view, front slide and rand() values per tick; one-shots (slots 33 / 80), rand() calls, every channel |
 | `shoulder.py [--drive / --free]` | shoulder / gravel on AL1 (pair of `shoulder.gd` / `shoulder_drive.gd`) |
 | `start_lights.py` | race start: start lights 0x2dbbc by clock (shapes, positions, cue calls; the cue 0x5257c is an empty `ret`), shift keys 0x48714 around clock 300, clock format 0x2d3ac; PASS / FAIL against race_start.gd's values (no Godot) |
+| `prop_anim.py` | animated props: the texture choice 0x595f6 of the prop drawer 0x59490 for every bitmap description of every TRI (clock 0 ... 600, LOD 0 / 2) against (clock // delay) % frames, the rule main.gd uses; PASS / FAIL (no Godot) |
 | `start.py`, `start_manual.py` | game-like standing starts in the EXE (N -> D at full revs; manual shift points) |
 | `cmp_accel.py FILE` | EXE full-throttle run vs `accel.gd --raw --trace=FILE` |
 | `heading_pull.py` | heading pull of a rolled car 0x41565 against its formula (no Godot) |

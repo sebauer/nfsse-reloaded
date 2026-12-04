@@ -40,6 +40,8 @@ var road: TrackRoad          # null = test ground
 var prop_meshes := {}        # prop index -> Array of the glb's prop_<i> / prop_<i>_2 nodes (bitmaps only)
 var prop_rest := {}          # such a node -> its standing global transform
 var prop_drawn := PackedByteArray()   # road.knocked as last drawn
+var prop_anim: Array[Dictionary] = []  # animated prop descriptions of the track (_collect_prop_anim)
+var animated_props := true    # game panel "Animated props" (--staticprops: off = the glb's first frame, as before)
 var track_names: Array[String] = []
 var track_select: OptionButton
 var show_road := false
@@ -481,7 +483,7 @@ func _on_track_selected(i: int) -> void:
 	if track_root: track_root.queue_free(); track_root = null
 	road_lines = null
 	road = null
-	prop_meshes.clear(); prop_rest.clear()
+	prop_meshes.clear(); prop_rest.clear(); prop_anim.clear()
 	if i > 0:
 		var t := track_names[i - 1]
 		road = TrackRoad.load_json("%s/%s/%s_road.json" % [TRACK_DIR, t, t])
@@ -498,6 +500,7 @@ func _on_track_selected(i: int) -> void:
 			_fix_alpha_materials(model)
 			track_root.add_child(model)
 			_collect_props(model)
+			_collect_prop_anim("%s/%s/%s_anim.json" % [TRACK_DIR, road.track_name, road.track_name])
 			status.text = "%s loaded (%d nodes)" % [road.track_name, road.count]
 		else:
 			status.text = "%s: no %s.glb found, virtual road only" % [road.track_name, road.track_name]
@@ -557,6 +560,67 @@ func _add_sun_facing_shadow(mi: MeshInstance3D) -> void:
 	for s in mi.mesh.get_surface_count():
 		var bm := mi.mesh.surface_get_material(s) as BaseMaterial3D
 		if bm: bm.disable_receive_shadows = true
+
+## Animated props (EXE 0x595f6, toolkit/docs/EXE.md "Animated props"): a description with flag bit 2 draws texture
+## slot `texture + (clock / delay) % frames`, clock = the 60 Hz race clock [0x65c94] (race_start.clock, +2 per tick),
+## one clock for every prop, so all props of a description are in step. The frames are the FAM's consecutive object
+## slots, exported by `toolkit/nfsse/fam.py anim` as `<T>_anim.json` + `<T>_anim_<slot>.png` (the glb holds only
+## the first). Per description one copy of the glb material (alpha scissor from _fix_alpha_materials) goes on all
+## its prop planes and their sun_shadow copies as a surface override, so a frame change is one texture swap per
+## description (cost independent of the prop count and the distance) and the shadow follows the frame's outline.
+## Off ("Animated props", --staticprops): the overrides are removed, the glb's own first frame as before.
+func _collect_prop_anim(path: String) -> void:
+	prop_anim.clear()
+	if not FileAccess.file_exists(path): return
+	var js: Variant = JSON.parse_string(FileAccess.get_file_as_string(path))
+	if typeof(js) != TYPE_DICTIONARY: return
+	for a: Dictionary in js.get("anim", []):
+		var nodes: Array[MeshInstance3D] = []
+		for p in a["props"]:
+			for nd in prop_meshes.get(int(p), []):
+				if nd is MeshInstance3D: nodes.append(nd)
+		if nodes.is_empty(): continue            # not placed on the track (or no glb prop)
+		var frames: Array[Texture2D] = []
+		for f in a["files"]:
+			var img: Image = null
+			if f != null: img = Image.load_from_file(ProjectSettings.globalize_path(path.get_base_dir() + "/" + str(f)))
+			if img == null or img.is_empty(): frames.clear(); break   # a frame missing: leave the description static
+			img.generate_mipmaps()
+			frames.append(ImageTexture.create_from_image(img))
+		var base := nodes[0].mesh.surface_get_material(0) as BaseMaterial3D
+		if frames.is_empty() or base == null: continue
+		var mat := base.duplicate() as BaseMaterial3D
+		mat.albedo_texture = frames[0]
+		prop_anim.append({"descr": int(a["descr"]), "delay": maxi(int(a["delay"]), 1), "frames": frames,
+			"material": mat, "nodes": nodes, "shown": 0})
+	_apply_prop_anim()
+
+## The overrides on (animated) or off (the glb's material), then the current frame.
+func _apply_prop_anim() -> void:
+	for a in prop_anim:
+		for mi: MeshInstance3D in a["nodes"]:
+			for g: MeshInstance3D in [mi, mi.get_node_or_null("sun_shadow") as MeshInstance3D]:
+				if g == null: continue
+				for s in g.mesh.get_surface_count():
+					g.set_surface_override_material(s, a["material"] if animated_props else null)
+	_animate_props()
+
+## Frame of an animated description at race clock c (60 Hz), as the EXE picks it (0x595f6).
+static func prop_anim_frame(c: int, delay: int, count: int) -> int:
+	return (c / delay) % count
+
+func _animate_props() -> void:
+	if not animated_props: return
+	for a in prop_anim:
+		var fr: Array[Texture2D] = a["frames"]
+		var f := prop_anim_frame(race_start.clock, a["delay"], fr.size())
+		if f != a["shown"]:
+			a["shown"] = f
+			(a["material"] as BaseMaterial3D).albedo_texture = fr[f]
+
+func set_animated_props(on: bool) -> void:
+	animated_props = on
+	_apply_prop_anim()
 
 ## Knocked-over bitmap props (0x4f9c2): the height vector is laid down, horizontal, at the sprite's angle
 ## + 90 degrees; the angle is -rotation - node orientation, the rotation first folded into +-90 degrees
@@ -770,6 +834,12 @@ func _build_ui() -> void:
 		show_road = on
 		if road_lines: road_lines.visible = on)
 	box.add_child(lines)
+	# the game's animated roadside sprites (_collect_prop_anim); off = every prop its first frame (--staticprops)
+	var anim := CheckBox.new(); anim.text = "Animated props"; anim.focus_mode = Control.FOCUS_NONE
+	animated_props = not "--staticprops" in OS.get_cmdline_user_args()
+	anim.button_pressed = animated_props
+	anim.toggled.connect(set_animated_props)
+	box.add_child(anim)
 
 	var mode := CheckBox.new(); mode.text = "Rally mode (cheat, flag [0x4dd2c])"
 	mode.focus_mode = Control.FOCUS_NONE
@@ -1152,6 +1222,7 @@ func _process(dt: float) -> void:
 	else: body.basis = _body_basis(rh, Vector3.UP)
 	_skid_marks()
 	if road != null and road.knocked != prop_drawn: _draw_props()
+	_animate_props()
 	_update_camera(dt, rh)
 	game_hud.step(dt, car, road, not cockpit.visible)       # tachometer and map outside the cockpit view
 	_place_panels()                                         # below the HUD's bar (start lights, F8)

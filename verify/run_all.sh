@@ -4,11 +4,13 @@
 #   (race simulation on: the game's take-over; off, the default: reset to the start past either end), race start
 #   (race simulation on: countdown, shift keys ignored until the green light, lights; off: drives at once),
 #   horizon (every track with a horizon picture sets the sky, picture placed across the horizon line),
-#   tunnel sound fade (Reloaded only, needs tracks AL3 and TR6: off = the game's hard switch, on = ramps).
+#   tunnel sound fade (Reloaded only, needs tracks AL3 and TR6: off = the game's hard switch, on = ramps),
+#   animated props (every track with <T>_anim.json from toolkit/nfsse/fam.py anim: frames loaded, frame by the clock).
 #   --emu (or automatically when the venv verify/emu/out/venv exists and NFS.EXE is found):
 #   the EXE comparisons scen.py, jumps.py --cases, drive_keys.py, gearbox.py, nitro.py, aids.py, crash.py and sound.py oneshots ambient,
 #   printed for reading (no PASS / FAIL),
-#   and start_lights.py (start lights, shift keys and clock format of the EXE against race_start.gd's values; prints PASS / FAIL).
+#   and start_lights.py (start lights, shift keys and clock format of the EXE against race_start.gd's values; prints PASS / FAIL),
+#   prop_anim.py (frame choice of the animated props in the EXE against the rule main.gd uses; prints PASS / FAIL).
 # Environment: NFSSE_GAME (required: game folder, read only), GODOT (Godot 4.5 binary), NFSSE_VERIFY_OUT, PYTHON.
 HERE=$(cd "$(dirname "$0")" && pwd)
 ROOT=$(dirname "$HERE")
@@ -36,6 +38,7 @@ run race_start.gd --check
 run horizon.gd --check
 [ -e "$ROOT/tracks/TR1/TR1_road.json" ] && run tunnel_light.gd --track=TR1 --check
 [ -e "$ROOT/tracks/AL3/AL3_road.json" ] && [ -e "$ROOT/tracks/TR6/TR6_road.json" ] && run tunnel_fade.gd --check
+ls "$ROOT"/tracks/*/*_anim.json >/dev/null 2>&1 && run prop_anim.gd --check
 if [ "$1" = "--emu" ] || { [ -x "$PYTHON" ] && [ -e "$NFSSE_GAME/NFS.EXE" ]; }; then
 	echo "--- EXE comparisons (largest differences; read, no PASS / FAIL)"
 	cd "$HERE/emu" || exit 2
@@ -48,6 +51,7 @@ if [ "$1" = "--emu" ] || { [ -x "$PYTHON" ] && [ -e "$NFSSE_GAME/NFS.EXE" ]; }; 
 	"$PYTHON" crash.py
 	"$PYTHON" sound.py oneshots ambient
 	"$PYTHON" start_lights.py | tail -1
+	"$PYTHON" prop_anim.py | tail -1
 fi
 if [ $fail -eq 0 ]; then echo "ALL PASS"; else echo "FAIL"; fi
 exit $fail

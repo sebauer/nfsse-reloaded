@@ -120,7 +120,7 @@ NFSSE Reloaded camera), `--pan=<deg>` (camera pan), `--nopanel` (both panels hid
 `--shotframe=<n>` (with `--seg`: shoot at drawn frame n instead of 120), `--release=<n>` (with `--brake`: release
 the brake below 50 km/h and shoot n frames later), `--manual` / `--auto` (gearbox; manual is the default), `--race` (race simulation on),
 `--hardshadows` (soft shadows off), `--softness=<k>` (shadow softness, 0 ... 2, 1 = default), `--shadowdist=<m>`
-(sun shadow range, 80 ... 500 m, default 350).
+(sun shadow range, 80 ... 500 m, default 350), `--staticprops` (animated props off).
 Screenshot runs (`--shot`) start in D, every other start in N.
 
 Race simulation (panel checkbox "Race simulation", or `--race`; default off): switches on the game's race logic:
@@ -292,6 +292,24 @@ needs the first file, the other two are optional:
   1 ... h-2 always cover 2 × 112 screen rows of 480, from 112 − lo above the horizon line to 112 + lo below it,
   with lo from the EXE's horizon table (`HORIZON_RING_LO` in `main.gd`; `ring_lo`/`ring_hi` in the JSON override
   it). `verify/horizon.gd` checks that every track with a picture sets it as the sky, across the horizon line.
+
+- `<T>_anim.json` and `<T>_anim_<slot>.png`: the frames of the animated roadside props, optional (without them
+  every prop shows the glb's single frame). Use the FAM variant the glb was made from (the converter's textures
+  match `R01`, or `ETRACKFM/<T>_001.FAM` where there is no `R01`, e.g. TR5):
+
+  ```
+  python3 toolkit/nfsse/fam.py anim <game>/SIMDATA/MISC/TR7.TRI <game>/SIMDATA/NTRACKFM/TR7_R01.FAM tracks/TR7
+  ```
+
+  As in the game (toolkit/docs/EXE.md "Animated props", `0x595f6`): a prop description with flag bit 2 shows
+  frame `(clock / delay) % frames`, clock = the 60 Hz race clock (`race_start.gd` `clock`), one clock for all,
+  so every prop of a description flips together. Per description one copy of the glb material goes on all its
+  planes and their sun-shadow copies (the shadow follows the frame's outline; knocked-over props keep animating
+  like in the game); a frame change is one texture swap per description. Game panel "Animated props" (default on,
+  `--staticprops` off = the glb's first frame as before). Tracks with animated props: AL1 (locomotive), TR1 (fan),
+  TR2 (flags, fountain), TR3 (waterfalls, spray), TR4 (neon signs, lights, burning barrels), TR6 (water), TR7
+  (foundry sparks, pouring metal, chevron sign); none on the other open roads and on TR5.
+  `verify/prop_anim.gd --check` lists them per track and checks frames, materials and the frame by the clock.
 
 The physics runs in the coordinates of the TRI file with x negated (`track_road.gd`): the game's velocity has
 this axis too, and it makes the frame right-handed. The glb holds TRI (x, y, z) as (−z, y, −x), so it only
