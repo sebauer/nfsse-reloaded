@@ -110,7 +110,10 @@ static reading, not checked by emulation or in the game.
 - [ ] Tyre squeal pan probably mirrored: emulation (`verify/emu/sound.py`) gives pan 44 on channel 4
   in the EXE vs 83 in NFSSE Reloaded; `SKID_PAN_SIGN` in car_sound.gd (marked not confirmed) is likely -1.
 
-- [ ] Landing thump (slot 37) **missing**.
+- [ ] Landing thump (slot 37) **missing**. Sebastian, 2026-12-03: after a landing from a big jump the game's crash
+  sound is not played at all in Reloaded (queued together with the wall/collision crash sounds and the
+  handbrake). Check which sound the game plays on a landing (the thump, or the crash bank) and its trigger
+  (the airborne -> grounded change, vertical speed threshold) in EXE.md "Car sound" and the sound code.
 - [ ] Outside view: pan is always centre; the game takes it from the camera angle.
 - [ ] Sign hit and wall crash volume/pan **approx** (`0x7fb58`).
 - [ ] Opponent and traffic voices **missing**.
