@@ -19,13 +19,14 @@
 ## Race simulation on (`start` enabled, race_start.gd): the clock is the game's race clock ([0x65c94] - 300,
 ## 0x2d3ac), the start lights (0x2dbbc) replace the bar while the clock is under 360, the yellow time appears
 ## at clock 390 (0x2d5e5). Off: the clock counts the simulated time since the reset and the bar shows at once.
-## Keys: F2 = Reloaded's debug text on/off, F3 = this HUD on/off.
+## Keys: F2 = Reloaded's debug overlay on/off (shown at startup, placed below the bar), F3 = this HUD on/off.
 class_name GameHud
 extends Control
 
 const HUD_DIR := "res://cars/hud"
 const ART_SIZE := Vector2(640, 480)
 const ART_FILTER := CanvasItem.TEXTURE_FILTER_LINEAR
+const BAR_ROWS := 32.0           # the bar 'stat' and the start-light strip over it (640x480 rows)
 ## Column groups of the bar (patcher hud.py regroup of 'stat') and their shift at the patch's 1024x768
 ## layout (D = 384 extra columns); Reloaded scales the shifts by D / 384 for any window width.
 const GROUP_CUTS := [0, 113, 258, 349, 405, 542, 640]
@@ -74,7 +75,7 @@ var hint := ""                 # why there is no HUD (status line), "" = fine
 var car: CarModel
 var road: TrackRoad
 var exterior := true           # tachometer and map: every view except the cockpit (mode 0)
-var debug_label: Control       # Reloaded's debug text (main.gd), toggled with F2
+var debug_label: DebugOverlay  # Reloaded's debug overlay (main.gd), toggled with F2, kept below the bar
 var clock := 0.0               # race time in seconds: the race clock - 300 with the race simulation, else since
                                # the last reset
 var start: RaceStart           # main.gd's race start (race clock, start lights); null or disabled = own clock
@@ -136,6 +137,7 @@ func step(dt: float, c: CarModel, r: TrackRoad, outside: bool) -> void:
 			lap += 1; lap_start = clock; _lap_valid = true
 		_last_seg = s
 	_fresh = false
+	if debug_label != null: debug_label.top = bar_bottom()
 	if visible:
 		queue_redraw(); _map.queue_redraw()
 
@@ -144,6 +146,12 @@ func _input(event: InputEvent) -> void:
 	if k == null or not k.pressed or k.echo: return
 	if k.physical_keycode == KEY_F2 and debug_label != null: debug_label.visible = not debug_label.visible
 	if k.physical_keycode == KEY_F3: visible = not visible
+
+## Screen y of the bar's bottom edge (start lights included), 0 when the HUD is hidden or has no art.
+func bar_bottom() -> float:
+	if not visible or not loaded(): return 0.0
+	var f := _frame()
+	return ceilf((f[1] as Vector2).y + BAR_ROWS * float(f[0]))
 
 ## The 640x480 frame: scale k, its top-left corner, and D = the extra width beyond 4:3 in 640x480 pixels.
 func _frame() -> Array:

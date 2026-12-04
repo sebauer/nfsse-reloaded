@@ -1,24 +1,29 @@
 ## Reloaded's debug overlay (top left, toggled with F2 by hud.gd): the debug text main.gd writes into `label`
 ## and below it the frame-time line and graph (fps_graph.gd, graph toggled with F4), on a semi-transparent dark
-## panel. The font size follows the window height so the text stays readable from 720p to 1440p.
+## panel. The font size follows the window height so the text stays readable from 720p to 1440p; the panel and
+## the graph scale with it. Shown at startup; hud.gd moves it below the game HUD's top bar (`top`).
 class_name DebugOverlay
 extends PanelContainer
 
-const MARGIN := 8.0              # from the window's top-left corner
-const PX_PER_FONT := 70.0        # window height / font size
-const MIN_FONT := 11
+const MARGIN := 6.0              # from the window's left edge and from `top`
+const PX_PER_FONT := 88.0        # window height / font size
+const MIN_FONT := 9
 const BG := Color(0, 0, 0, 0.6)
 
 var label := Label.new()         # main.gd sets its text every frame
 var fps := FpsGraph.new()
 var _box := VBoxContainer.new()
+var _sb := StyleBoxFlat.new()
+## Screen y the panel sits below (hud.gd: the bottom of the game HUD's top bar, 0 = the window's top edge).
+var top := 0.0 :
+	set(v):
+		if v != top: top = v; position = Vector2(MARGIN, MARGIN + top)
 
 func _ready() -> void:
-	position = Vector2(MARGIN, MARGIN)
+	position = Vector2(MARGIN, MARGIN + top)
 	mouse_filter = Control.MOUSE_FILTER_IGNORE
-	var sb := StyleBoxFlat.new(); sb.bg_color = BG
-	sb.set_corner_radius_all(4); sb.set_content_margin_all(6.0)
-	add_theme_stylebox_override("panel", sb)
+	_sb.bg_color = BG
+	add_theme_stylebox_override("panel", _sb)
 	var box := _box; box.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	add_child(box)
 	label.add_theme_color_override("font_shadow_color", Color.BLACK)
@@ -33,4 +38,5 @@ func _scale_font() -> void:
 	label.add_theme_font_size_override("font_size", fs)
 	fps.font_size = fs
 	_box.add_theme_constant_override("separation", roundi(fs * 0.3))
+	_sb.set_corner_radius_all(roundi(fs * 0.35)); _sb.set_content_margin_all(roundf(fs * 0.5))
 	reset_size()
