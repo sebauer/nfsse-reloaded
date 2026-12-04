@@ -102,12 +102,10 @@ const SUN_ROTATION_DEG := Vector3(-50, 30, 0)
 const SUN_ENERGY := 0.8
 const AMBIENT_COLOR := Color(1, 1, 1)
 const AMBIENT_ENERGY := 0.4
-## Tunnels (node modes 4, 7, 9, 12, 13, see track_modes.gd): the roof shadows the sun and leaves only the ambient,
-## so a tunnel would be much darker than the game, which draws it unlit like everything else. While the camera is
-## in a tunnel the sun fades out and the ambient up to TUNNEL_AMBIENT_ENERGY (1 = the texture's own colour, the
-## game's look), over two nodes at each portal (TrackModes.tunnel_amount). Short tunnels (arches) not at all, long
-## ones fully (TrackModes.TUNNEL_SHORT_M / TUNNEL_LONG_M). Reloaded only.
-const TUNNEL_AMBIENT_ENERGY := 1.0
+## Tunnels (node modes 4, 7, 9, 12, 13, see track_modes.gd): the scene light is left alone: the sun's shadow of
+## the tunnel roof darkens the road by itself (a tunnel is darker than the game's unlit drawing, on purpose). The
+## earlier tunnel light (sun faded out, ambient lifted to the texture's own colour) is off (_tunnel_light); only
+## the car's tunnel look (car_mesh.gd set_daylight) still follows the tunnel amount.
 ## Sun shadow (Godot's defaults, bias 0.1 / normal bias 2.0 over 100 m in 4 splits, let the car's shadow
 ## start well away from the tyres: peter-panning). Small biases need sharp near splits; the car at the chase
 ## views is 3 ... 12 m from the camera and lies in the first two. Bias in m along the light, normal bias in
@@ -1501,14 +1499,13 @@ func _update_mirror() -> void:
 		mirror_env.ambient_light_energy = env.ambient_light_energy
 		mirror_cam.environment = mirror_env
 
-## Light in tunnels (TUNNEL_AMBIENT_ENERGY): by the camera's place on the road.
+## Tunnel look of the car by the camera's place on the road (TrackModes.tunnel_amount). The scene light is not
+## touched in tunnels (see the note at AMBIENT_ENERGY).
 func _tunnel_light() -> void:
 	var t := 0.0
 	if road != null:
 		var p := Vector2(cam.position.x, cam.position.z)
 		t = TrackModes.tunnel_amount(road, road.track_segment(car.segment, p), p)
-	# env.ambient_light_energy = lerpf(AMBIENT_ENERGY, TUNNEL_AMBIENT_ENERGY, t)
-	# sun.light_energy = SUN_ENERGY * (1.0 - t)
 	if car_mesh != null: car_mesh.set_daylight(1.0 - t)
 
 ## HUD line for the track: segment (car +0x48), offset from the road centre, surface, grip bonus.

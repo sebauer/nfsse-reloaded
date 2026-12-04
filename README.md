@@ -434,13 +434,12 @@ about its vertical centre line to face the sun (shadows only, hidden while the p
 plane casts none, and its material receives none (the crossing copy would shade half of it; so the car's shadow
 does not fall on signs either). Two-sided bitmaps (type 6, two planes at right angles) and 3D models are unchanged.
 
-Tunnels (node modes 4, 7, 9, 12, 13): the roof blocks the sun and would leave only the 40 % ambient, much darker
-than the game's unlit drawing. While the camera is in a tunnel the sun fades out and the ambient goes up to 1
-(the texture's own colour, as in the game), over two nodes at each portal (`TUNNEL_AMBIENT_ENERGY`). Reloaded only;
-the game has no light in tunnels. Since this changes the light of the whole scene, it is weighted by the length of
-the run of tunnel nodes (`TrackModes.tunnel_weights`): none up to 60 m, full from 150 m. Short covered stretches
-(TR1's gantries and rock arches, the TR2 / TR5 / TR7 / CY arches) keep the normal light; the mode-4 nodes of TR1's
-rock arches reach well past the rock, so the full tunnel light used to stay on over the open canyon after them.
+Tunnels (node modes 4, 7, 9, 12, 13): the scene light is not changed there. The sun's shadow of the tunnel roof
+darkens the road by itself, so a tunnel is darker than the game's unlit drawing (on purpose; the earlier tunnel light
+that faded the sun out and lifted the ambient to the texture's own colour is switched off in `_tunnel_light`). What
+still follows the tunnel is the car's look (the made-up tunnel reflection, see "Car materials"), weighted by the length
+of the run of tunnel nodes (`TrackModes.tunnel_weights`): none up to 60 m, full from 150 m, so short covered stretches
+(TR1's gantries and rock arches, the TR2 / TR5 / TR7 / CY arches) keep the normal look.
 
 The camera selector under the track list offers the game's four race views (key `C` cycles them) and the old
 NFSSE Reloaded camera (`-- --cam=0..4` on the command line; 3 is the default). From the EXE (toolkit/docs/EXE.md "Camera";

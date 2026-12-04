@@ -44,16 +44,16 @@ static func mirror_fill(road: TrackRoad, cam_seg: int) -> Variant:
 	if m in MIRROR_GREEN: return MIRROR_GREEN_COLOR
 	return null
 
-## Reloaded only: the tunnel light (main.gd TUNNEL_AMBIENT_ENERGY) is a change of the whole scene's light, so
-## it only suits tunnels long enough that the open track is hardly seen from inside. Short covered stretches
+## Reloaded only: the car's tunnel look (car_mesh.gd set_daylight: the made-up tunnel reflection instead of the
+## sky) only suits tunnels long enough that the open track is hardly seen from inside. Short covered stretches
 ## (the gantries of TR1 / TR2, 18 m; the rock arches of TR1, 42 m; TR5, CY1, CY2, TR7 arches up to 54 m) keep
-## the normal light: the roof's own shadow darkens the road under it, and the track seen through the portals
-## stays lit as before. A run of tunnel nodes up to TUNNEL_SHORT_M long gets no tunnel light, from
-## TUNNEL_LONG_M on the full one, linear in between (AL1's 72 m tunnels about 13 %, TR4's 150 m one full).
+## the normal look. (The scene light itself is no longer changed in tunnels, see main.gd.) A run of tunnel nodes
+## up to TUNNEL_SHORT_M long gets none, from TUNNEL_LONG_M on the full one, linear in between (AL1's 72 m
+## tunnels about 13 %, TR4's 150 m one full).
 const TUNNEL_SHORT_M := 60.0
 const TUNNEL_LONG_M := 150.0
 
-## Weight of each node's tunnel light, 0 ... 1 (0 on open nodes): by the length of the run of tunnel nodes it
+## Weight of each node's tunnel look, 0 ... 1 (0 on open nodes): by the length of the run of tunnel nodes it
 ## belongs to (sum of the node distances; runs wrap on closed tracks). Cached on the road.
 static func tunnel_weights(road: TrackRoad) -> PackedFloat32Array:
 	if road.has_meta("tunnel_weights"): return road.get_meta("tunnel_weights")

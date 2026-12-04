@@ -1,8 +1,9 @@
 extends SceneTree
-# Tunnel light (main.gd _tunnel_light, TrackModes.tunnel_amount / tunnel_weights).
+# Tunnel look of the car (main.gd _tunnel_light, TrackModes.tunnel_amount / tunnel_weights); the scene light is
+# not changed in tunnels.
 #   Godot --headless --path . -s res://verify/tunnel_light.gd -- --track=TR1 --check
 #     1. TrackModes on the road JSONs: TR1's arches (gantries 18 m, rock arches 42 m) and TR7's 54 m arches give
-#        no tunnel light anywhere; TR7's 835 m tunnel full inside and 0 again past it; TR4's tunnel over the
+#        no tunnel look anywhere; TR7's 835 m tunnel full inside and 0 again past it; TR4's tunnel over the
 #        wrap of the closed track (16 + 8 nodes, 150 m) counts as one run; AL1's 72 m tunnels partly.
 #     2. main.gd on TR1 (needs -- --track=TR1): the car put on every segment from before to after each arch;
 #        ambient and sun energy must stay exactly at their open-road values before, in and after it.
