@@ -130,13 +130,13 @@ const LAND_PITCH := 0.3
 ## ambient only. A car without a map is drawn as paint everywhere.
 ## Per class: roughness, specular (Godot SPECULAR, 0.5 = F0 4 %), metallic, clearcoat, clearcoat roughness,
 ## preview colour (--matview, the same colours as car_materials.py preview). The clear coat roughness is the coat's
-## own GGX roughness; Godot remaps its CLEARCOAT_ROUGHNESS to mix(0.001, 0.1, x) (light lobe), so the shader passes
-## (r - 0.001) / 0.099. Paint: a semi-matt base (roughness PAINT_ROUGHNESS, panel "Paint roughness") under a sharp
-## clear coat (COAT_STRENGTH, panel "Coat"; sun glint, Fresnel reflection of the sky: COAT_SKY_GAIN below);
+## own GGX roughness (the shader's coat, COAT_SKY_GAIN, and the tunnel look). Paint: a semi-matt base (roughness 0.4,
+## panel "Paint roughness"; specular low, 0.1: more washed the paint out under the probe) under a sharp clear coat
+## (panel "Coat"; sun glint, Fresnel reflection of the sky: COAT_SKY_GAIN below);
 ## glass: dark, smooth, the Fresnel reflection only;
 ## trim: matt plastic; chrome: metallic, the reflection tinted by the texture; rubber: matt; light: lamp lenses,
 ## smooth plastic (with the brake lights on the tail mask's texels also glow, TAIL_GLOW).
-## Reflection strength (panel slider, --reflect=<k>, 0 ... 2) scales specular, clearcoat and metallic; in tunnels
+## Reflection strength (panel slider, --reflect=<k>, 0 ... 2) scales specular, the clear coat and metallic; in tunnels
 ## they fade out with the sun (set_daylight, from main.gd _tunnel_light): the sky must not shine on a car in a tunnel.
 ## Tunnel look (part of "Car materials", Reloaded only): with the sun and the sky reflection gone a car in a tunnel
 ## would show only the flat ambient (it looked switched off). Instead, by the same amount (1 - daylight, i.e.
@@ -161,31 +161,28 @@ const MAT_DIR := "res://materials"
 const MAT_CLASSES := ["paint", "glass", "trim", "chrome", "rubber", "light"]
 const MAT_PARAMS := {
 	#           rough  spec  metal  coat  coat_rough  preview colour
-	"paint":  [0.4, 0.35, 0.0, 1.0, 0.05, Color8(40, 110, 255)],
+	"paint":  [0.4, 0.1, 0.0, 1.0, 0.05, Color8(40, 110, 255)],
 	"glass":  [0.1, 0.5, 0.0, 0.0, 0.0, Color8(0, 230, 230)],
 	"trim":   [0.85, 0.15, 0.0, 0.0, 0.0, Color8(255, 140, 0)],
 	"chrome": [0.3, 0.5, 0.8, 0.0, 0.0, Color8(255, 255, 255)],
 	"rubber": [0.95, 0.1, 0.0, 0.0, 0.0, Color8(120, 60, 20)],
 	"light":  [0.3, 0.3, 0.0, 0.0, 0.0, Color8(255, 0, 200)],
 }
-## Clear coat sky reflection (paint). Godot's own clear coat reflects only the sky's radiance cubemap, at F0 4 %,
-## and inside a ReflectionProbe ("Reflect scenery") the probe's result REPLACES that indirect light (Godot 4.5
-## scene_forward_clustered.glsl: the coat's sky term is added before the probe loop, which overwrites it), so with
-## the probe on the coat reflected nothing but the blurred probe of the base layer: the paint looked matt. And under
-## the linear tonemapper at exposure 1 the LDR horizon picture (≤ 1) at 4 % hardly shows. So the lit body shader
-## adds the coat's reflection itself (emission): the horizon panorama (the same picture and mapping as the sky
+## Clear coat (paint), all in BODY_LIT_SHADER (no Godot CLEARCOAT: it reflects only the sky cubemap, inside the
+## "Reflect scenery" probe Godot replaces it by the probe's result, Godot 4.5 scene_forward_clustered.glsl, and it
+## cannot be made weaker than 1 × the sky). Emission: the horizon panorama (the same picture and mapping as the sky
 ## shader, main.gd HORIZON_SHADER, set by set_sky; the procedural sky's colours on the test ground) along the
 ## mirrored view ray, blurred by the coat roughness (texture gradients), × Schlick Fresnel (F0 4 %) × coat ×
-## reflection strength × COAT_SKY_GAIN, minus what Godot adds itself (1 × without the probe), so the coat looks
-## the same with and without "Reflect scenery". Gain > 1 = a brighter sky than the picture's LDR values (the real
-## sky is brighter than a sunlit paint's diffuse light). In tunnels it fades out with refl_k like the rest.
-const COAT_SKY_GAIN := 1.0
+## reflection strength × COAT_SKY_GAIN; the base colour × (1 - coat × Fresnel). Gain < 1: the scene is balanced so
+## that a sunlit white surface is 1.0 and the LDR sky picture is as bright, the real sky is several times darker
+## than that; at 1 × the coat tinted roof, bonnet and deck in the sky's colour (the paint looked like chrome).
+## In tunnels it fades out with refl_k like the rest.
+const COAT_SKY_GAIN := 0.35
 ## Below the panorama the coat reflects the ground, not the picture's bottom colour (on the coast tracks that is the
 ## sea, which turned the car's lower sides cyan): dark asphalt, so the sky / ground edge draws the sharp horizon
 ## line along the body sides that reads as gloss.
 const COAT_GROUND := Color(0.06, 0.06, 0.065)
-## Sun glint on the coat (emission, Reloaded): Godot's own clear coat sun lobe (GGX at the coat's roughness 0.05)
-## is a dot of about 3° that peaks near 0.5 at the sun's energy, too faint to read as lacquer. Added: a gaussian
+## Sun glint on the coat (emission, Reloaded; there is no Godot CLEARCOAT sun lobe, see COAT_SKY_GAIN): a gaussian
 ## lobe around the mirror direction of the sun, COAT_SUN_SIZE radians wide (the coat's roughness and a little
 ## glare), peak COAT_SUN_GLINT × sun colour × energy (clips to white in the middle), × coat × reflection strength,
 ## Fresnel-weighted (× 1 ... 2 to grazing), faded out on faces turned from the sun. Not shadowed (an emission term
@@ -356,7 +353,6 @@ uniform vec3 coat_ground : source_color = vec3(0.06);   // COAT_GROUND
 uniform vec3 sun_dir = vec3(0.321, 0.766, 0.557);   // towards the sun (world; main.gd SUN_ROTATION_DEG)
 uniform vec3 sun_col = vec3(0.8);               // sun colour × energy
 uniform vec2 sun_glint = vec2(3.0, 0.06);       // COAT_SUN_GLINT, COAT_SUN_SIZE
-uniform bool coat_engine_sky = true;   // Godot adds 1 × the sky itself (no reflection probe)
 varying vec3 mpos;
 void vertex() {
 	mpos = VERTEX;
@@ -419,17 +415,14 @@ void fragment() {
 		ROUGHNESS = a.x;
 		SPECULAR = clamp(a.y * refl_k, 0.0, 1.0);
 		METALLIC = a.z * clamp(refl_k, 0.0, 1.0);
-		CLEARCOAT = clamp(a.w * refl_k, 0.0, 1.0);
-		CLEARCOAT_ROUGHNESS = clamp((cls_ccr[id] - 0.001) / 0.099, 0.0, 1.0);   // Godot: mix(0.001, 0.1, x)
 		EMISSION = c.rgb * tail_glow * texture(tail_tex, UV).r;
 		if (a.w > 0.0) {
+			// the clear coat (COAT_SKY_GAIN): no Godot CLEARCOAT, all of it here
 			float coat = a.w * refl_k;
-			float w = coat_gain * coat - (coat_engine_sky ? clamp(coat, 0.0, 1.0) : 0.0);
-			if (w > 0.0) {
-				float nv = clamp(dot(cw_n, cw_v), 0.0, 1.0);
-				float fc = 0.04 + 0.96 * pow(1.0 - nv, 5.0);
-				EMISSION += w * fc * coat_sky(cw_r, vec2(dh.x, de.x), vec2(dh.y, de.y), cls_ccr[id]);
-			}
+			float nv = clamp(dot(cw_n, cw_v), 0.0, 1.0);
+			float fc = 0.04 + 0.96 * pow(1.0 - nv, 5.0);
+			ALBEDO *= 1.0 - clamp(coat, 0.0, 1.0) * fc;      // what the coat reflects does not reach the paint
+			EMISSION += coat_gain * coat * fc * coat_sky(cw_r, vec2(dh.x, de.x), vec2(dh.y, de.y), cls_ccr[id]);
 			// sun glint (COAT_SUN_GLINT)
 			float nl = dot(cw_n, sun_dir);
 			if (nl > 0.0) {
@@ -1016,7 +1009,6 @@ func apply_look() -> void:
 			var c: Color = p[5]; col.append(Vector4(c.r, c.g, c.b, 1.0))
 		m.set_shader_parameter("cls_a", a); m.set_shader_parameter("cls_ccr", ccr); m.set_shader_parameter("cls_col", col)
 		m.set_shader_parameter("coat_gain", COAT_SKY_GAIN)
-		m.set_shader_parameter("coat_engine_sky", not scenery)
 		m.set_shader_parameter("coat_ground", COAT_GROUND)
 		m.set_shader_parameter("sun_glint", Vector2(COAT_SUN_GLINT, COAT_SUN_SIZE))
 	apply_sky()
