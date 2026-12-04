@@ -52,7 +52,8 @@ var cockpit: Cockpit         # the dashboard overlay of the cockpit view (camera
 var game_hud: GameHud        # the game's race HUD (bar, tachometer, map) over the 3D view and the dashboard
 var mirror_vp: SubViewport   # rear-view mirror of the cockpit view
 var mirror_cam: Camera3D
-var ui_panel: PanelContainer # the settings panel on the right (F1 hides it, e.g. to see the cockpit's mirror)
+var ui_panel: PanelContainer # the game settings panel on the right (F1 hides it, e.g. to see the cockpit's mirror)
+var phys_panel: PanelContainer   # the car's physics panel (PBS sliders, export), beside it; F2 / --physics, closed by default
 var sound_view := 0          # 0 = sound follows the view (cockpit sound in modes 0 and 1), 1 = always cockpit, 2 = always outside
 var race_end := RaceEnd.new()  # the game's take-over before the start area / past the finish of an open road
                                # (only with the race simulation on), and the reset after leaving the road (always)
@@ -247,7 +248,8 @@ func _ready() -> void:
 		if a == "--manual": gearbox_check.button_pressed = false                            # manual gearbox
 		if a == "--auto": gearbox_check.button_pressed = true                               # automatic gearbox
 		if a.begins_with("--seg="): shot_seg = int(a.substr(6))
-		if a == "--nopanel": ui_panel.visible = false
+		if a == "--nopanel": ui_panel.visible = false; phys_panel.visible = false
+		if a == "--physics": phys_panel.visible = true                                     # open the physics panel
 		if a == "--race": race_check.button_pressed = true                                 # race simulation on
 		if a == "--stand": shot_stand = true
 		if a == "--brake": shot_brake = true
@@ -286,6 +288,7 @@ func _setup_input() -> void:
 	var map := {
 		"throttle": [KEY_UP, KEY_W], "brake": [KEY_DOWN, KEY_S],
 		"left": [KEY_LEFT], "right": [KEY_RIGHT, KEY_D], "reset": [KEY_R], "horn": [KEY_H], "view": [KEY_C], "panel": [KEY_F1],
+		"physics_panel": [KEY_F2],     # F3 (debug overlay) and F8 (game HUD) are handled in hud.gd; P is kept for the pause
 		# the game's shift keys A / Z (0x48714); T switches automatic / manual (Reloaded)
 		"shift_up": [KEY_A], "shift_down": [KEY_Z], "gearbox": [KEY_T],
 		"handbrake": [KEY_SPACE],      # the game's handbrake (control word bit 0x8000); gamepad: A / south button
@@ -651,18 +654,14 @@ func _build_cockpit() -> void:
 func _build_ui() -> void:
 	_build_cockpit()
 	var layer := CanvasLayer.new(); add_child(layer)
-	var dbg := DebugOverlay.new(); hud = dbg.label; dbg.fps.car = car   # debug text + FPS graph (F4), top left
+	var dbg := DebugOverlay.new(); hud = dbg.label; dbg.fps.car = car   # debug text + FPS line / graph (F3 cycles), top left
 	layer.add_child(dbg)
-	game_hud.debug_label = dbg   # F2 toggles it, hud.gd keeps it below the bar
+	game_hud.debug_label = dbg   # F3 cycles it, hud.gd keeps it below the bar
 
-	var panel := PanelContainer.new(); ui_panel = panel
-	panel.anchor_left = 1.0; panel.anchor_right = 1.0; panel.anchor_bottom = 1.0
-	panel.offset_left = -380; panel.offset_top = 8; panel.offset_right = -8; panel.offset_bottom = -8
-	layer.add_child(panel)
-	var scroll := ScrollContainer.new(); panel.add_child(scroll)
-	scroll.horizontal_scroll_mode = ScrollContainer.SCROLL_MODE_DISABLED
-	var box := VBoxContainer.new(); box.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-	scroll.add_child(box)
+	# two panels at the right edge: game settings (F1, open) and, beside it on its left, the physics panel (F2, closed)
+	var box := _ui_panel_box(layer); ui_panel = box.get_parent().get_parent() as PanelContainer
+	var pbox := _ui_panel_box(layer); phys_panel = pbox.get_parent().get_parent() as PanelContainer; phys_panel.visible = false
+	ui_panel.visibility_changed.connect(_place_panels); _place_panels()
 
 	car_select = OptionButton.new(); car_select.item_selected.connect(_on_car_selected)
 	car_select.focus_mode = Control.FOCUS_NONE
@@ -694,8 +693,6 @@ func _build_ui() -> void:
 		if road_lines: road_lines.visible = on)
 	box.add_child(lines)
 
-	var legend := Label.new(); legend.text = "white = PBS field · yellow = Reloaded only · physics 30 Hz (EXE)"
-	legend.add_theme_font_size_override("font_size", 12); box.add_child(legend)
 	var mode := CheckBox.new(); mode.text = "Rally mode (cheat, flag [0x4dd2c])"
 	mode.focus_mode = Control.FOCUS_NONE
 	mode.toggled.connect(func(on): car.mode_m = on; car._update_limits(0.0))
@@ -747,23 +744,62 @@ func _build_ui() -> void:
 	incar.select(sound_view)
 	incar.item_selected.connect(func(i: int) -> void: sound_view = i)
 	box.add_child(incar)
+	var keys := Label.new(); keys.text = "F1 = this panel · F2 = physics panel · F3 = debug overlay · F8 = HUD"
+	keys.add_theme_font_size_override("font_size", 12); keys.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+	box.add_child(keys)
 
+	var legend := Label.new(); legend.text = "white = PBS field · yellow = Reloaded only · physics 30 Hz (EXE)"
+	legend.add_theme_font_size_override("font_size", 12); pbox.add_child(legend)
 	for prm in PARAMS:
 		var lab := Label.new(); lab.name = "L_" + prm[0]
 		lab.add_theme_font_size_override("font_size", 13)
 		if not prm[5]: lab.add_theme_color_override("font_color", Color(1, 0.85, 0.3))
-		box.add_child(lab)
+		pbox.add_child(lab)
 		var s := HSlider.new(); s.min_value = prm[1]; s.max_value = prm[2]; s.step = prm[3]
 		s.focus_mode = Control.FOCUS_NONE
 		s.value_changed.connect(_on_slider.bind(prm[0]))
-		box.add_child(s); sliders[prm[0]] = s
+		pbox.add_child(s); sliders[prm[0]] = s
 
-	var row := HBoxContainer.new(); box.add_child(row)
+	var row := HBoxContainer.new(); pbox.add_child(row)
 	for b in [["Reload", _reload_car], ["Reset (R)", _reset], ["Export JSON", _export]]:
 		var btn := Button.new(); btn.text = b[0]; btn.focus_mode = Control.FOCUS_NONE
 		btn.pressed.connect(b[1]); row.add_child(btn)
 	status = Label.new(); status.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
-	status.add_theme_font_size_override("font_size", 12); box.add_child(status)
+	status.add_theme_font_size_override("font_size", 12); pbox.add_child(status)
+	_style_panel(box); _style_panel(pbox)
+
+## Panels: PANEL_W px wide, fonts PANEL_SCALE of Godot's default 16 px and of the labels' own sizes.
+const PANEL_W := 280.0
+const PANEL_SCALE := 0.75
+
+## A panel (PanelContainer > ScrollContainer > VBoxContainer) on the layer, full height; returns the box.
+func _ui_panel_box(layer: CanvasLayer) -> VBoxContainer:
+	var panel := PanelContainer.new()
+	var th := Theme.new(); th.default_font_size = roundi(16 * PANEL_SCALE); panel.theme = th
+	panel.anchor_left = 1.0; panel.anchor_right = 1.0; panel.anchor_bottom = 1.0
+	panel.offset_top = 8; panel.offset_bottom = -8
+	layer.add_child(panel)
+	var scroll := ScrollContainer.new(); panel.add_child(scroll)
+	scroll.horizontal_scroll_mode = ScrollContainer.SCROLL_MODE_DISABLED
+	var box := VBoxContainer.new(); box.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	scroll.add_child(box)
+	return box
+
+## Smaller labels (PANEL_SCALE) and long texts wrapped instead of cut at the panel's right edge.
+func _style_panel(box: Control) -> void:
+	for c in box.find_children("*", "Control", true, false):
+		if c is Label and (c as Label).has_theme_font_size_override("font_size"):
+			c.add_theme_font_size_override("font_size", roundi((c as Label).get_theme_font_size("font_size") * PANEL_SCALE))
+		if c is CheckBox: (c as CheckBox).autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+		if c is OptionButton: (c as OptionButton).clip_text = true
+
+## Game settings panel at the right edge; the physics panel on its left, or at the edge while the other is hidden.
+## Both start below the game HUD's bar, like the debug overlay (GameHud.bar_bottom, per frame from _process).
+func _place_panels() -> void:
+	var top := 8.0 + (game_hud.bar_bottom() if game_hud != null else 0.0)
+	ui_panel.offset_left = -8 - PANEL_W; ui_panel.offset_right = -8; ui_panel.offset_top = top
+	var x := -(PANEL_W + 8.0) if ui_panel.visible else 0.0
+	phys_panel.offset_left = -8 - PANEL_W + x; phys_panel.offset_right = -8 + x; phys_panel.offset_top = top
 
 func _scan_cars() -> void:
 	car_files.clear(); car_select.clear()
@@ -966,6 +1002,7 @@ func _process(dt: float) -> void:
 	if road != null and road.knocked != prop_drawn: _draw_props()
 	_update_camera(dt, rh)
 	game_hud.step(dt, car, road, not cockpit.visible)       # tachometer and map outside the cockpit view
+	_place_panels()                                         # below the HUD's bar (start lights, F8)
 	_tunnel_light()
 	if car_mesh != null: car_mesh.update(car, dt, cam)      # after the camera: lean, low-poly, wheel side
 	else:
@@ -973,7 +1010,7 @@ func _process(dt: float) -> void:
 			if w.name.begins_with("wheel_f"): w.rotation.y = deg_to_rad(car.steer_eff * 360.0 / 256.0)
 	var d := car.dbg
 	var gname := "%s (%s; A/Z shift, T)" % [car.gear_name(), "auto" if car.auto_shift else "manual"]
-	hud.text = "%s   %3d km/h   Gear %s   %5d rpm%s\nSlip angle F %5.1f°  R %5.1f°   Grip usage F %3d%%  R %3d%%\nGrip limit F %4.1f  R %4.1f m/s²   Long. %5.1f  Lat. %5.1f m/s²   Yaw %5.1f°/s\nSteering %s %5.1f  effective %5.1f (1/256 circle)%s%s\n%s\nArrows/WASD · R = reset · H = horn · C = view · F1 = panel · F2 = this text · F3 = HUD · F4 = FPS graph · gamepad" % [
+	hud.text = "%s   %3d km/h   Gear %s   %5d rpm%s\nSlip angle F %5.1f°  R %5.1f°   Grip usage F %3d%%  R %3d%%\nGrip limit F %4.1f  R %4.1f m/s²   Long. %5.1f  Lat. %5.1f m/s²   Yaw %5.1f°/s\nSteering %s %5.1f  effective %5.1f (1/256 circle)%s%s\n%s\nArrows/WASD · R = reset · H = horn · C = view · F1 = settings · F2 = physics · F3 = this text / FPS graph · F8 = HUD · gamepad" % [
 		car.car_name, int(car.v_long * 3.6), gname, int(car.rpm), "  [Rally]" if car.mode_m else "",
 		d.get("slip_f", 0.0), d.get("slip_r", 0.0), int(d.get("sat_f", 0.0) * 100), int(d.get("sat_r", 0.0) * 100),
 		d.get("lim_f", 0.0), d.get("lim_r", 0.0), d.get("ax", 0.0), d.get("ay", 0.0), rad_to_deg(car.yaw_rate),
@@ -999,6 +1036,7 @@ func _process(dt: float) -> void:
 ## the car body (hidden in the views from the driver's seat), the dashboard, the mirror and the sound.
 func _update_camera(dt: float, rh: float) -> void:
 	if Input.is_action_just_pressed("panel"): ui_panel.visible = not ui_panel.visible
+	if Input.is_action_just_pressed("physics_panel"): phys_panel.visible = not phys_panel.visible
 	if Input.is_action_just_pressed("view"):
 		# the game's view key (mode table +0x24): 0, 1, 2, 3, (10 = the move back into the seat), 0
 		cam_mode = 0 if cam_mode >= CAM_COCKPIT_FALLBACK else cam_mode + 1

@@ -105,15 +105,17 @@ python3 toolkit/nfsse/maskhi.py <game>/SIMDATA/MISC/MASKHI.FSH cars/hud
 Then open this folder (the repository root) in Godot 4.5 and run it (F5).
 
 Controls: arrows (or W / S / D), `A` / `Z` = shift up / down, `T` = automatic / manual gearbox, `Space` = handbrake, `N` + `Shift` / `B` = nitro (cheat), `B` + `R` + `W` = nitro, `R` = reset, `H` = horn, `C` = next view (cockpit, in-car, chase near, chase far),
-`F1` = hide the settings panel, `F2` = Reloaded's debug overlay (shown at startup, top left below the game HUD's
-bar: debug text, FPS line and frame-time graph), `F3` = the game's HUD, `F4` = the frame-time graph in that
-overlay, gamepad (left stick, triggers, A = handbrake).
+`F1` = game settings panel (car, track, view, driving options, sound; open at startup, right edge below the game HUD's bar), `F2` = physics
+panel of the car (PBS sliders, Reload / Reset / Export JSON and the status line; closed at startup, beside the game
+settings panel), `F3` = Reloaded's debug overlay (top left below the game HUD's bar; cycles off -> debug text + FPS
+line -> debug text + FPS line + frame-time graph, text + FPS line at startup), `F8` = the game's HUD (the game's HUD
+key), gamepad (left stick, triggers, A = handbrake). `P` is kept free for the game's pause (not ported yet).
 The graph shows the frame times of the last 5 s (green up to 60 FPS, yellow up to 30 FPS, red above, scale
 40 ... 100 ms, clipped spikes with a red cap); the FPS line averages over the last second and adds the worst frame
 and the physics ticks (30 Hz) per drawn frame.
 
 Command line (after `--`): `--track=AL1`, `--seg=300`, `--car=CZR1`, `--cam=0..3` (game view, 4 = the old
-NFSSE Reloaded camera), `--pan=<deg>` (camera pan), `--nopanel`, `--shot=<png>`, `--stand`, `--speed=<km/h>`,
+NFSSE Reloaded camera), `--pan=<deg>` (camera pan), `--nopanel` (both panels hidden), `--physics` (physics panel open), `--shot=<png>`, `--stand`, `--speed=<km/h>`,
 `--steer=<-1..1>` (with `--seg` and `--shot`: steering held, 1 = left key), `--brake`, `--shotair=<n>`,
 `--shotframe=<n>` (with `--seg`: shoot at drawn frame n instead of 120), `--release=<n>` (with `--brake`: release
 the brake below 50 km/h and shoot n frames later), `--manual` / `--auto` (gearbox; manual is the default), `--race` (race simulation on).
@@ -562,8 +564,9 @@ the game:
   white lines, the car as the ring `pos1`.
 - Laid out like the cockpit art (640×480 scaled to the window height); on a window wider than 4:3 the bar's
   groups, the tachometer and the map are spread over the width as the Enhanced patch does it at 1024×768.
-- Reloaded's debug overlay is shown at startup (`F2` hides it), left aligned just below the bar (start lights
-  included); with the HUD hidden (`F3`) or without the HUD art it moves up to the top left corner.
+- Reloaded's debug overlay is shown at startup (`F3` cycles it: off, text + FPS line, with the frame-time graph),
+  left aligned just below the bar (start lights included); with the HUD hidden (`F8`) or without the HUD art it moves
+  up to the top left corner.
 
 Approximated or missing:
 

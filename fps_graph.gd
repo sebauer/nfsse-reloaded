@@ -5,7 +5,7 @@
 ## spikes show as they happened. Graph: one bar per frame at its age (newest on the right), green up to the
 ## 60 FPS line, yellow up to the 30 FPS line, red above; the scale grows with the slowest frame in view
 ## (at least to show the 30 FPS line) and clips at MAX_MS, where clipped bars get a red cap.
-## Key: F4 = graph on/off (the text line stays).
+## Shown or hidden by the overlay's F3 cycle (debug_overlay.gd); the graph is off by default.
 class_name FpsGraph
 extends Control
 
@@ -24,7 +24,7 @@ const COL_TEXT := Color(0.85, 0.85, 0.85)
 
 var font_size := 13 :            # set by the overlay (scales with the window height)
 	set(v): font_size = v; _relayout()
-var graph_shown := true :
+var graph_shown := false :
 	set(v): graph_shown = v; _relayout()
 var car: CarModel                # optional: physics ticks per frame from its tick counter
 
@@ -38,10 +38,6 @@ var _text_age := 0.0
 func _ready() -> void:
 	mouse_filter = Control.MOUSE_FILTER_IGNORE
 	_relayout()
-
-func _input(event: InputEvent) -> void:
-	var k := event as InputEventKey
-	if k != null and k.pressed and not k.echo and k.physical_keycode == KEY_F4: graph_shown = not graph_shown
 
 func _relayout() -> void:
 	var line := float(font_size) * 1.25
