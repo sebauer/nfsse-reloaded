@@ -8,8 +8,23 @@ static reading, not checked by emulation or in the game.
 
 ## Physics
 
-- [ ] Crash mode: detected (`0x3fed4`, HUD "CRASH"), but the rigid-body crash/roll-over (`0x1cb14`, mode 4
-  `0x1cfe0`, angular momentum `0x78204`) is **missing**; the car drives on.
+- [x] Crash mode (car mode 4, `crash_body.gd`): start `0x1cb14` / `0x1cbb0`, kick `0x78204`, crash tick `0x1cfe0`
+  with integrate `0x2c9c0`, plane `0x2a334`, impulse `0x2a918` (its in-place cross product kept), crash walls and
+  tunnel ceiling (`0x1d14f`, road frame `0x7dbd8` in fixed point), countdown and ends (drive on `0x1ceb4`, reset
+  `0x1d8a8` with the lane table `0x7d15c`). Emulated: `verify/emu/crash.py` (trigger and kick exact, body within
+  mm for ~10 ticks, 25 of 28 runs end alike). Left:
+  - **missing** PDN export: body half extents, mass, inertia (SIMDATA/CARFAMS/<car>.PDN, Huffman, read by
+    `0x1e9cc`) need a toolkit exporter writing `"crash"` into cars/*.json; without it the model box, mass 1,
+    inertia 2 stand in (Viper: 0.962 / 0.574 / 2.262, mass 1.04, inertia 2.03).
+  - **approx** integrate `0x2c9c0` / rotation `0x2c894` in float (the game: sine table, atan2 `0x927b0`, 16.16);
+    ~1e-4 per tick, enough to part the chaotic runs after ~10-15 ticks. An exact port is possible but costly.
+  - **missing** the traffic check `0x1d7fd` (timer = 1 when a car approaches), car-to-car contact in mode 4,
+    non-player cars in mode 4 (rpm to 1500 for car 1 `[0x5c270]`).
+  - **missing** the crash camera (`[0x65c98]` = 60 in `0x1d7db`, read at `0x14aa9`): Reloaded leaves the
+    inside views and keeps the chase camera level; the game's mode 60 is not traced.
+  - **missing** the impact sound (`0x52e40` type 2 / 4, slot by impulse `0x52c38`): car_model.gd sets
+    `crash_sound` / `crash_impact`, car_sound.gd does not play them yet; slide sound in the crash approx.
+  - **unconfirmed** in the game: the look of a crash (only emulated).
 - [ ] Slip angle quantisation: very small steering angles (< 1 unit) turn 15-30 % more than in the game.
 - [ ] ABS and traction control (PBS `0x334/0x338` + player option) **missing**. NSX, ZR1, Supra have both;
   F512TR, RX-7, 911 have ABS. ABS also clears the slide amount (`0x3fb2c`).
@@ -32,8 +47,9 @@ static reading, not checked by emulation or in the game.
   reading of every reader of node `+7`); sound was already ported; the mirror background in tunnels, the end of
   the open roads (finish line 181 nodes before the end, the game's take-over `0x10180`, start-area hold) and
   Reloaded's tunnel light are in. Left: the take-over is **unconfirmed** (not emulated, no game comparison) and
-  turns without the handbrake (below); mode 8 (CL3 redwoods) mirror colour and the crash-mode walls per mode
-  (`0x1d173`, ceiling in mode 4 `0x1d364`) come with the crash mode; circuits have no laps, so they never finish.
+  turns without the handbrake (below; a take-over at 237 km/h on AL1 now ends in the crash mode); mode 8 (CL3
+  redwoods) mirror colour; circuits have no laps, so they never finish. The crash-mode walls per mode (`0x1d173`,
+  ceiling in mode 4 `0x1d364`) are in with the crash mode.
 - [x] Race simulation option (panel checkbox / `--race`, default off): the race-end logic of `race_end.gd` (finish
   take-over, start-area hold, HUD FINISHED / NOT RACING) runs only with it on (`RaceEnd.enabled`). Always on: a
   car that leaves an open road (2 m past the last node or behind node 0, or 10 m below the road) is reset to the

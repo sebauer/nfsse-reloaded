@@ -1285,7 +1285,8 @@ func _crash_angles() -> void:
 ## out in the game's 16.16 angle units (1/256 circle = 0x10000).
 func _crash_start(side: int, m: float, fence: int, h: float) -> void:
 	var hg := posmod(int(roundf(-heading / ANGLE_UNIT * 65536.0)), 0x1000000)
-	var target := int(roundf(-h / ANGLE_UNIT * 65536.0)) - side * (0x20000 + (0x30000 if fence == 0 else 0x18000))
+	# node orientation: 1/64 unit steps in the game (word << 10); the float heading is rounded back to them
+	var target := roundi(-h / ANGLE_UNIT * 64.0) * 1024 - side * (0x20000 + (0x30000 if fence == 0 else 0x18000))
 	var b := posmod(target - hg, 0x1000000)
 	var c := 0x1000000 - b if b > 0x800000 else b
 	if c > 0x400000: c = 0x1000000 - (b + 0x800000)     # as in the game: negative for b > 128 units
@@ -1316,13 +1317,12 @@ func _crash_start(side: int, m: float, fence: int, h: float) -> void:
 	crash_basis = crash.reloaded_basis(); prev_crash_basis = crash_basis
 	crash_pos = CrashBody.from_body(crash.pos - crash.m1 * crash.half.y); prev_crash_pos = crash_pos
 
-## Road frame of the crash (0x7dbd8, body space): node point, its side vector, the direction to the next node
-## and up = right x forward.
-func _crash_frame() -> Array:
+## Road frame of the crash (0x7dbd8, body space, fixed point as in the game: CrashBody.road_frame): node point,
+## its right vector, forward to the next node and up = forward x right (TRI space).
+func _crash_frame() -> Dictionary:
 	var n := track.node(crash_seg)
-	var fw := CrashBody.to_body((track.pos[track.node(crash_seg + 1)] - track.pos[n]).normalized())
-	var rt := CrashBody.to_body(track.right[n])
-	return [CrashBody.to_body(track.pos[n]), rt, rt.cross(fw), fw]
+	return CrashBody.road_frame(TrackRoad.tri3(track.pos[n]), TrackRoad.tri3(track.pos[track.node(crash_seg + 1)]),
+		TrackRoad.tri3(track.right[n]))
 
 ## One tick of the crash mode for the player's car (0x1cfe0): integrate the body, collide it with the crash
 ## wall on its side of the node, a tunnel ceiling and the road plane, write it back to the car. The countdown
@@ -1343,17 +1343,20 @@ func _crash_tick() -> void:
 	var s := track.track_segment(segment, pos)
 	if s != segment: segment = s; crash_seg = s
 	var f := _crash_frame()
-	var pt: Vector3 = f[0]; var rt: Vector3 = f[1]; var up: Vector3 = f[2]; var fw: Vector3 = f[3]
+	var pt: Vector3 = f.pf; var rt: Vector3 = f.rf; var up: Vector3 = f.uf; var fw: Vector3 = f.ff
 	var ns := track.node(segment)
 	c.integrate()
-	# crash walls (0x1d14f): only the one on the side of the body's centre, barrier distance + 1 or 3.25 m
+	# crash walls (0x1d14f): only the one on the side of the body's centre, barrier distance (node +2 / +3,
+	# 1/8 m) + 1 m with no fence type on that side or on a bridge (mode 5), else + 3.25 m
 	var impact := 0.0
 	if (c.pos - pt).dot(rt) > 0.0:
 		var ex := CrashBody.WALL_EXTRA if track.fence_r[ns] == 0 or track.mode[ns] == 5 else CrashBody.WALL_EXTRA_FENCE
-		impact = maxf(impact, c.plane(-rt, pt + rt * (track.barrier_r[ns] + ex)))
+		var dr := (roundi(track.barrier_r[ns] * 8.0) << 13) + roundi(ex * 65536.0)
+		impact = maxf(impact, c.plane(-rt, CrashBody.wall_point(f, dr)))
 	else:
 		var ex := CrashBody.WALL_EXTRA if track.fence_l[ns] == 0 or track.mode[ns] == 5 else CrashBody.WALL_EXTRA_FENCE
-		impact = maxf(impact, c.plane(rt, pt - rt * (track.barrier_l[ns] + ex)))
+		var dl := -(roundi(track.barrier_l[ns] * 8.0) << 13) - roundi(ex * 65536.0)
+		impact = maxf(impact, c.plane(rt, CrashBody.wall_point(f, dl)))
 	if track.mode[ns] == 4: impact = maxf(impact, c.plane(-up, pt + up * CrashBody.CEILING))   # tunnel ceiling
 	impact = maxf(impact, c.plane(up, pt))                  # road plane
 	# the car while it crashes (0x1d455): angles from the body, pedals, speeds, gear and steering zeroed
@@ -1425,9 +1428,9 @@ func _crash_drive_on() -> void:
 ## Reset when the countdown ran out (0x1d8a8): the body is set to the road frame and moved across to the
 ## middle of the first lane right of the centre line (lane width from table 0x7d15c, see _outside_lanes), the
 ## car stands there in N at idle (0x1cd40 mode 2, 0x38808 with edx 0).
-func _crash_reset(f: Array, ns: int) -> void:
+func _crash_reset(f: Dictionary, ns: int) -> void:
 	var c := crash
-	var pt: Vector3 = f[0]; var rt: Vector3 = f[1]; var up: Vector3 = f[2]; var fw: Vector3 = f[3]
+	var pt: Vector3 = f.pf; var rt: Vector3 = f.rf; var up: Vector3 = f.uf; var fw: Vector3 = f.ff
 	c.m0 = rt; c.m1 = up; c.m2 = -fw
 	var lr := track.lanes_r[ns]
 	var lw := 0.0

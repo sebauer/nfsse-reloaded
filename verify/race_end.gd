@@ -64,15 +64,16 @@ func _finish(road: TrackRoad, from: int) -> bool:
 		t += 1
 		if taken < 0 and re.state != 0: taken = car.segment; v_taken = car.v_long
 		if re.state == 1: turn_ticks += 1
-		below = minf(below, car.height - car.road_height)
+		# a crashed car is the crash body (a box that may lie on its side: its bottom centre dips below the road)
+		if not car.crashed: below = minf(below, car.height - car.road_height)
 		if is_nan(car.pos.x) or is_nan(car.height) or is_nan(car.heading): nan = true; break
-		if taken >= 0 and car.vel.length() < 0.3: stop = t; break
+		if taken >= 0 and not car.crashed and car.vel.length() < 0.3: stop = t; break
 	var n := road.node(car.segment)
 	var ang := rad_to_deg(absf(wrapf(road.heading[n] - car.heading, -PI, PI)))
 	var good := stop > 0 and car.segment < road.count - 2 and re.void_resets == 0 and not nan and below >= -0.001
-	print("%s finish: line %d, taken over at %d (%.0f km/h), handbrake turn %d ticks, stopped after %.1f s on segment %d/%d (%d before the end), %.0f° to the road, resets %d, NaN %s, min height-road %.3f: %s" % [
+	print("%s finish: line %d, taken over at %d (%.0f km/h), handbrake turn %d ticks, stopped after %.1f s on segment %d/%d (%d before the end), %.0f° to the road, crashes %d, resets %d, NaN %s, min height-road %.3f: %s" % [
 		road.track_name, fin, taken, v_taken * 3.6, turn_ticks, stop / 30.0, car.segment, road.count - 1,
-		road.count - 1 - car.segment, ang, re.void_resets, nan, below, "ok" if good else "BAD"])
+		road.count - 1 - car.segment, ang, car.crash_count, re.void_resets, nan, below, "ok" if good else "BAD"])
 	return good
 
 ## Rolling backwards in neutral from segment 20 at `speed` m/s (--back=, default 30): below segment 12 the game takes over and holds
