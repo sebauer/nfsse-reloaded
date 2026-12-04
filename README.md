@@ -577,9 +577,15 @@ sun shadows of the track and of the car itself, ambient, tunnel light) and gives
 - Reflections: the horizon panorama is a sky shader, and Godot renders the sky into its radiance cubemap, so paint,
   glass and chrome reflect the track's own sky and horizon. "Reflect scenery" (default off, `--scenery`): a
   ReflectionProbe that moves with the car and renders the track around it every frame; the car is on its own render
-  layer (20), which the probe does not render and which alone receives its reflection. In tunnels the reflections
-  fade out with the sun (the sky must not shine on a car in a tunnel); the car there shows the texture colour as
-  before.
+  layer (20), which the probe does not render and which alone receives its reflection. In tunnels the sky
+  reflection fades out with the sun (the sky must not shine on a car in a tunnel).
+- Tunnel look (part of "Car materials"): by the same amount (`set_daylight`, i.e. `TrackModes.tunnel_amount` with
+  its portal ramps; arches below 60 m none) the lit shaders reflect a made-up tunnel instead (`TUNNEL_LOOK`,
+  `TUNNEL_GLSL` in `car_mesh.gd`): dark walls and a row of warm ceiling lamps 3.5 m above the car every 7 m, so lamp
+  glints run over paint, glass and rims while driving; per class with its own Fresnel and roughness, × the
+  reflection strength, added as emission; plus a soft top-down shade of the ambient (down-facing faces −30 %), so
+  the shape reads under the flat tunnel ambient. Only the car's materials: track, props and sky unchanged; outside
+  the tunnels the shaders give the same pixels as before (checked on CL1).
 - Game panel: "Car materials" (default on; off = the old unlit shaders, pixel-identical to before: checked with
   screenshots on CL1, AL1, CL3, both cars, chase near and far), "Reflect scenery", "Reflections × k" slider (0 ... 2,
   scales specular, clear coat and metallic). Command line: `--nocarmat`, `--scenery`, `--reflect=<k>`, `--matview`

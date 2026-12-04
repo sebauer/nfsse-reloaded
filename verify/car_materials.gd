@@ -3,7 +3,7 @@ extends SceneTree
 # model the map must exist and be valid (CarMesh.check_material_map), have an entry with the right size for every
 # body texture of the high and low model (the key is the PNG's name, see toolkit/nfsse/car_materials.py), and the
 # built CarMesh must give every body material a class-id texture of its texture's size with ids 0 ... 5; switching
-# "Car materials" off must put the unlit shaders back. Prints the class shares per car and the map's source.
+# "Car materials" off must put the unlit shaders back; set_daylight 0 / 1 must switch the tunnel look fully on / exactly off. Prints the class shares per car and the map's source.
 #   Godot --headless --path . -s res://verify/car_materials.gd -- --check
 func _initialize() -> void:
 	var ok := true; var n := 0
@@ -52,6 +52,15 @@ func _initialize() -> void:
 				if b >= CarMesh.MAT_CLASSES.size(): errs.append("class id %d" % b); break
 				share[b] += 1
 		if body == 0: errs.append("no body materials")
+		# tunnel look: deep in a tunnel no sky reflection, the tunnel look on; outside exactly off again
+		m.set_daylight(0.0)
+		for l: Array in m.look:
+			var sm := l[0] as ShaderMaterial
+			if sm.get_shader_parameter("tunnel") != 1.0 or sm.get_shader_parameter("refl_k") != 0.0: errs.append("tunnel look not on"); break
+		m.set_daylight(0.999); m.set_daylight(1.0)
+		for l: Array in m.look:
+			var sm := l[0] as ShaderMaterial
+			if sm.get_shader_parameter("tunnel") != 0.0 or sm.get_shader_parameter("refl_k") != CarMesh.reflect_strength: errs.append("tunnel look not off outside"); break
 		CarMesh.materials_on = false; m.apply_look()
 		for l: Array in m.look:
 			if (l[0] as ShaderMaterial).shader != l[2]: errs.append("unlit shader not restored"); break
