@@ -45,7 +45,7 @@ the car starts in N. Automatic (default): `A` moves the selector up R → N → 
 gives N at any speed; R only by selecting it, and in R the throttle drives backwards). In D the gears change by
 the PBS shift points. Manual: `A` / `Z` one gear up / down, from 1st down to N and R. `T` (or the panel's
 checkbox, or `--manual` / `--auto`) switches between automatic and manual while driving; Reloaded starts with the
-manual gearbox and with the Enhanced patch's steering options (keyboard steering × 2, fine analog steering) on; the game takes it once per race
+manual gearbox and with the Enhanced patch's fine analog steering on (keyboard steering × 2 is off); the game takes it once per race
 from the player option (the manual has no 248/256 efficiency loss). With the race simulation on, the shift keys
 are ignored during the start countdown as in the game (see "Race start" below).
 

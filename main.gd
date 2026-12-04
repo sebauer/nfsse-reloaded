@@ -722,10 +722,10 @@ func _build_ui() -> void:
 	race_check.focus_mode = Control.FOCUS_NONE; race_check.button_pressed = race_end.enabled
 	race_check.toggled.connect(_set_race_sim)
 	box.add_child(race_check)
-	# the Enhanced patch's steering options are on by default (Sebastian, 2026-12-03); "Fix steering overflow" stays off
-	car.steer_kbd_mult = 2; car.analog_fine = true
+	# fine analog steering (Enhanced patch) is on by default (Sebastian, 2026-12-03); keyboard steering x 2 and "Fix steering overflow" stay off
+	car.steer_kbd_mult = 1; car.analog_fine = true
 	for opt in [["Fix steering overflow (0x40e3c)", func(on: bool) -> void: car.fix_steer_overflow = on, car.fix_steer_overflow],
-			["Enhanced: keyboard steering × 2 (steer=2)", func(on: bool) -> void: car.steer_kbd_mult = 2 if on else 1, true],
+			["Enhanced: keyboard steering × 2 (steer=2)", func(on: bool) -> void: car.steer_kbd_mult = 2 if on else 1, false],
 			["Enhanced: fine analog steering (analog)", func(on: bool) -> void: car.analog_fine = on, true]]:
 		var cb := CheckBox.new(); cb.text = opt[0]; cb.focus_mode = Control.FOCUS_NONE; cb.button_pressed = opt[2]
 		cb.toggled.connect(opt[1]); box.add_child(cb)
