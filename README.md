@@ -100,7 +100,7 @@ settings, `F2` physics sliders, `F3` debug overlay. Full list of controls, optio
 - `toolkit/` is a separate repository with its own licences (MIT for code, CC BY 4.0 for the docs).
 - Game data from Electronic Arts (car specs, tracks, textures, sounds, models, cockpits) is never included: bring
   your own game files and export them as described under "Setup". The exports (`cars/`, `tracks/`) are ignored by
-  git; do not commit them. The screenshots above show the game's own artwork rendered by this project. *The Need for
+  git; do not commit them. *The Need for
   Speed* is a trademark of Electronic Arts; this project is not affiliated with or endorsed by Electronic Arts.
 
 Contributions: see [CONTRIBUTING.md](CONTRIBUTING.md).
