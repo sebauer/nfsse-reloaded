@@ -44,7 +44,8 @@ Gearbox as in the game (selector `+0x3e9`, shift keys `0x48714`, checked by emul
 the car starts in N. Automatic (default): `A` moves the selector up R → N → D, `Z` down D → N → R (down from D
 gives N at any speed; R only by selecting it, and in R the throttle drives backwards). In D the gears change by
 the PBS shift points. Manual: `A` / `Z` one gear up / down, from 1st down to N and R. `T` (or the panel's
-checkbox, or `--manual`) switches between automatic and manual while driving; the game takes it once per race
+checkbox, or `--manual` / `--auto`) switches between automatic and manual while driving; Reloaded starts with the
+manual gearbox and with the Enhanced patch's steering options (keyboard steering × 2, fine analog steering) on; the game takes it once per race
 from the player option (the manual has no 248/256 efficiency loss). With the race simulation on, the shift keys
 are ignored during the start countdown as in the game (see "Race start" below).
 
@@ -115,7 +116,7 @@ Command line (after `--`): `--track=AL1`, `--seg=300`, `--car=CZR1`, `--cam=0..3
 NFSSE Reloaded camera), `--pan=<deg>` (camera pan), `--nopanel`, `--shot=<png>`, `--stand`, `--speed=<km/h>`,
 `--steer=<-1..1>` (with `--seg` and `--shot`: steering held, 1 = left key), `--brake`, `--shotair=<n>`,
 `--shotframe=<n>` (with `--seg`: shoot at drawn frame n instead of 120), `--release=<n>` (with `--brake`: release
-the brake below 50 km/h and shoot n frames later), `--manual` (manual gearbox), `--race` (race simulation on).
+the brake below 50 km/h and shoot n frames later), `--manual` / `--auto` (gearbox; manual is the default), `--race` (race simulation on).
 Screenshot runs (`--shot`) start in D, every other start in N.
 
 Race simulation (panel checkbox "Race simulation", or `--race`; default off): switches on the game's race logic:

@@ -245,6 +245,7 @@ func _ready() -> void:
 	for a in OS.get_cmdline_user_args():
 		if a.begins_with("--shot="): shot_frames = 0; car.start_in_gear = true; car.reset()   # scripted runs start in D
 		if a == "--manual": gearbox_check.button_pressed = false                            # manual gearbox
+		if a == "--auto": gearbox_check.button_pressed = true                               # automatic gearbox
 		if a.begins_with("--seg="): shot_seg = int(a.substr(6))
 		if a == "--nopanel": ui_panel.visible = false
 		if a == "--race": race_check.button_pressed = true                                 # race simulation on
@@ -704,6 +705,7 @@ func _build_ui() -> void:
 	nitro.toggled.connect(func(on: bool) -> void: car.nitro_cheat = on)
 	box.add_child(nitro)
 	gearbox_check = CheckBox.new(); gearbox_check.text = "Automatic gearbox (player option +0x3e9; T, shift A / Z)"
+	car.set_automatic(false)                      # default: manual gearbox (Sebastian, 2026-12-03); --auto / T / checkbox: automatic
 	gearbox_check.focus_mode = Control.FOCUS_NONE; gearbox_check.button_pressed = car.auto_shift
 	gearbox_check.toggled.connect(func(on: bool) -> void: car.set_automatic(on))
 	box.add_child(gearbox_check)
@@ -720,10 +722,12 @@ func _build_ui() -> void:
 	race_check.focus_mode = Control.FOCUS_NONE; race_check.button_pressed = race_end.enabled
 	race_check.toggled.connect(_set_race_sim)
 	box.add_child(race_check)
-	for opt in [["Fix steering overflow (0x40e3c)", func(on: bool) -> void: car.fix_steer_overflow = on],
-			["Enhanced: keyboard steering × 2 (steer=2)", func(on: bool) -> void: car.steer_kbd_mult = 2 if on else 1],
-			["Enhanced: fine analog steering (analog)", func(on: bool) -> void: car.analog_fine = on]]:
-		var cb := CheckBox.new(); cb.text = opt[0]; cb.focus_mode = Control.FOCUS_NONE
+	# the Enhanced patch's steering options are on by default (Sebastian, 2026-12-03); "Fix steering overflow" stays off
+	car.steer_kbd_mult = 2; car.analog_fine = true
+	for opt in [["Fix steering overflow (0x40e3c)", func(on: bool) -> void: car.fix_steer_overflow = on, car.fix_steer_overflow],
+			["Enhanced: keyboard steering × 2 (steer=2)", func(on: bool) -> void: car.steer_kbd_mult = 2 if on else 1, true],
+			["Enhanced: fine analog steering (analog)", func(on: bool) -> void: car.analog_fine = on, true]]:
+		var cb := CheckBox.new(); cb.text = opt[0]; cb.focus_mode = Control.FOCUS_NONE; cb.button_pressed = opt[2]
 		cb.toggled.connect(opt[1]); box.add_child(cb)
 
 	# sound: the game's effects volume (0..127) and which view the sound code assumes
