@@ -1,10 +1,10 @@
-# NFSSE physics sandbox (Godot 4.5, prototype)
+# nfsse-reloaded: NFSSE physics sandbox (Godot 4.5, prototype)
 
 Drive a car from the original PBS car specs on a flat test ground (oval, skidpad, slalom) or on a track of
 the game, and tune its values live with sliders. The tuned values can be written back to a PBS file.
 
 **Status:** `car_model.gd` is a floating point port of the game's car physics (EXE `0x408e0`, see
-docs/EXE.md "Car physics"): 30 Hz ticks, world velocity, velocity-cancelling axle forces with the PBS grip
+toolkit/docs/EXE.md "Car physics"): 30 Hz ticks, world velocity, velocity-cancelling axle forces with the PBS grip
 curves, friction circle, weight transfer, engine, rpm, wheelspin and automatic gearbox, drag and rolling
 resistance, pedal rates, steering input (keys and joystick), slide amounts and skid marks, 1.25 position
 scale. Left out so far: ABS and traction control, the yaw controller of the rally mode, collisions between
@@ -21,38 +21,50 @@ gearbox is the game's automatic (shift points from the PBS); there are no keys f
 
 ## Setup
 
+Clone with the submodule: `toolkit/` is [nfsse-toolkit](https://github.com/sebauer/nfsse-toolkit) (the
+reverse-engineering docs `toolkit/docs/EXE.md`, `toolkit/docs/FORMATS.md` and the Python tools that export the
+game data used below).
+
+```
+git clone --recurse-submodules https://github.com/sebauer/nfsse-reloaded.git
+# or, in an existing clone: git submodule update --init
+```
+
+The export commands below run from the repository root with Python 3.9+ and numpy + Pillow
+(`pip install -r toolkit/requirements.txt`).
+
 The PBS files are on the CD only (`SIMDATA/CARSPECS`). They are EA data and stay out of the repo
-(`sandbox/cars/` is ignored).
+(`cars/` is ignored).
 
 ```
 mkdir -p /tmp/nfsse-pbs && bsdtar -xf NFSSE.iso -C /tmp/nfsse-pbs SIMDATA/CARSPECS
-python3 nfsse/pbs.py export /tmp/nfsse-pbs/SIMDATA/CARSPECS sandbox/cars
+python3 toolkit/nfsse/pbs.py export /tmp/nfsse-pbs/SIMDATA/CARSPECS cars
 ```
 
-(or a mounted CD: `python3 nfsse/pbs.py export /Volumes/<CD>/SIMDATA/CARSPECS sandbox/cars`)
+(or a mounted CD: `python3 toolkit/nfsse/pbs.py export /Volumes/<CD>/SIMDATA/CARSPECS cars`)
 
 For the sound, export the game's sound banks as well (installed with the game; EA data, same ignored
 folder). Without them the sandbox runs silently and says so in the status line.
 
 ```
-python3 nfsse/bnk.py export <game>/SIMDATA/SOUNDBNK sandbox/cars/sounds
+python3 toolkit/nfsse/bnk.py export <game>/SIMDATA/SOUNDBNK cars/sounds
 ```
 
 For the cockpit view, export the cockpit archives (installed with the game; EA data, same ignored folder).
 Without them the cockpit view falls back to the far chase view and says so in the status line.
 
 ```
-python3 nfsse/dash.py export <game>/SIMDATA/DASH sandbox/cars/dash
+python3 toolkit/nfsse/dash.py export <game>/SIMDATA/DASH cars/dash
 ```
 
 For the car's 3D model, export the car models (installed with the game; EA data, same ignored folder).
 Without them the car is drawn as a box and the status line says so.
 
 ```
-python3 nfsse/cfm.py export <game>/SIMDATA/CARFAMS sandbox/cars/model
+python3 toolkit/nfsse/cfm.py export <game>/SIMDATA/CARFAMS cars/model
 ```
 
-Then open `sandbox/` in Godot 4.5 and run it (F5).
+Then open this folder (the repository root) in Godot 4.5 and run it (F5).
 
 Controls: arrows or WASD, `R` = reset, `H` = horn, `C` = next view (cockpit, in-car, chase near, chase far),
 `F1` = hide the settings panel, gamepad (left stick, triggers).
@@ -66,7 +78,7 @@ the brake below 50 km/h and shoot n frames later).
 ## Sound
 
 `car_sound.gd` plays the samples of the car's bank (`VIPERSW` for `DVIPER`, …) and of the collision bank
-`COLLSWWT` the way the EXE does (docs/EXE.md "Car sound"), one pass per physics tick, with the game's own
+`COLLSWWT` the way the EXE does (toolkit/docs/EXE.md "Car sound"), one pass per physics tick, with the game's own
 0..127 values for volume, pitch and pan. "Sound effects volume" is the game's effects volume (0 = off).
 
 As in the EXE (compared tick by tick with the game's sound code in an emulator, except where noted):
@@ -103,7 +115,7 @@ Approximated or missing:
 
 ## Steering
 
-The steering input is the game's (docs/EXE.md "Steering input", emulated): the keys use the keyboard path
+The steering input is the game's (toolkit/docs/EXE.md "Steering input", emulated): the keys use the keyboard path
 `0x483e4` (target 27/256 circle, step from PBS `0x300` and the speed: slower at speed, turning in at half the
 step, centring at 4 ×), the gamepad's left stick the joystick path `0x4853c` (35 steps with a dead zone of 3,
 angle table, rate limited away from the centre, instant towards it). Whichever was used last steers. The HUD
@@ -131,14 +143,14 @@ the tyre, never ahead of it; the steered front wheels' offset is ignored. Consta
 ## Tracks
 
 The track selector under the car list switches between "Test ground" (flat ground) and every track found in
-`sandbox/tracks/<T>/`. Track data is EA data: `sandbox/tracks/` is ignored by git, keep it that way. A track
+`tracks/<T>/`. Track data is EA data: `tracks/` is ignored by git, keep it that way. A track
 needs the first file, the other two are optional:
 
 - `<T>_road.json`: the "virtual road" of the game's track file, the only track data the car physics reads
-  (docs/FORMATS.md "TRI track files"). Required.
+  (toolkit/docs/FORMATS.md "TRI track files"). Required.
 
   ```
-  python3 nfsse/tri.py export <game>/SIMDATA/MISC/AL1.TRI sandbox/tracks/AL1/AL1_road.json
+  python3 toolkit/nfsse/tri.py export <game>/SIMDATA/MISC/AL1.TRI tracks/AL1/AL1_road.json
   ```
 
 - `<T>.glb`: the visual model, optional (without it only the debug lines of the road are drawn). Convert the
@@ -154,14 +166,14 @@ needs the first file, the other two are optional:
   keeps the procedural sky of the test ground). `T01`, `M01` and `R01` are the colour variants of a track.
 
   ```
-  python3 nfsse/fam.py horizon <game>/SIMDATA/NTRACKFM/AL1_T01.FAM sandbox/tracks/AL1/AL1_horizon.png
+  python3 toolkit/nfsse/fam.py horizon <game>/SIMDATA/NTRACKFM/AL1_T01.FAM tracks/AL1/AL1_horizon.png
   ```
 
-  It is shown as a sky panorama without parallax, mapped as the game does it (docs/EXE.md "Horizon"):
+  It is shown as a sky panorama without parallax, mapped as the game does it (toolkit/docs/EXE.md "Horizon"):
   640 px = 180° of heading, image x 0 at the track's start direction, above and below the picture its
   first and last pixel colour. The height of the picture in degrees depends on the view's field of view
   (the game draws 2 screen rows per picture row): 96° across 640 px in the chase views, 85° in the cockpit
-  (`_set_horizon_scale` in `main.gd`, docs/EXE.md "Camera"). The mirror shares the main view's value.
+  (`_set_horizon_scale` in `main.gd`, toolkit/docs/EXE.md "Camera"). The mirror shares the main view's value.
 
 The physics runs in the coordinates of the TRI file with x negated (`track_road.gd`): the game's velocity has
 this axis too, and it makes the frame right-handed. The glb holds TRI (x, y, z) as (−z, y, −x), so it only
@@ -170,7 +182,7 @@ gets a fixed turn of +90° about the y axis; every road node of AL1 then has a t
 The HUD shows the segment (car `+0x48`), the offset from the road centre, the surface, the grip bonus and the
 position in TRI coordinates. `-- --track=AL1` on the command line starts on a track.
 
-From the EXE (docs/EXE.md "Car physics"), active on a track:
+From the EXE (toolkit/docs/EXE.md "Car physics"), active on a track:
 
 - Segment tracking as in `0x4f534` (nearest midpoint of two nodes, one step at a time).
 - Road assist `0x41147`: for the position update the across-road part of the velocity shrinks by 1/2^k and
@@ -186,7 +198,7 @@ From the EXE (docs/EXE.md "Car physics"), active on a track:
 - Roadside objects `0x1ebf4`: a prop of the car's node whose foot lies inside the car's rectangle is knocked
   over: sound slot 33 and the sprite lies flat on the ground until the next reset. The car itself is not
   affected (as in the game). Only signs can be reached: everything else stands behind the wall. Needs the road
-  JSON from the current `nfsse/tri.py export` (props) and the converter's glb (`prop_<i>` nodes).
+  JSON from the current `toolkit/nfsse/tri.py export` (props) and the converter's glb (`prop_<i>` nodes).
 - Vertical part `0x38808` on the road: height from the road plane of the segment, pitch and roll move 1/4 of
   the way per tick towards the plane (`0x3871c`, angles through the game's atan table), the vertical speed is
   the road's rise along the car's velocity. The pitch gives the **slope force** g × sin(pitch), downhill in
@@ -219,7 +231,7 @@ Simplified or missing:
   `+0x80` (assumed). The knocked-over sign is drawn 3 cm above its foot point (against z-fighting); the second
   sprite of a two-sided bitmap is turned the same way (not checked against the game).
 - Not ported: downforce, tunnels and other node modes, traffic, car-to-car crashes (documented in
-  docs/EXE.md), the finish line. Open roads simply end at the last node.
+  toolkit/docs/EXE.md), the finish line. Open roads simply end at the last node.
 - The start position is node 18 in the right lane (taken from the converter's notes, not from the EXE).
 
 ## Light and camera
@@ -232,7 +244,7 @@ normal bias 0.5) over 80 m with sharp near splits (4.8 / 14.4 / 36 m), so the ca
 (Godot's defaults 0.1 / 2.0 over 100 m left a visible gap). Values at the top of `main.gd`.
 
 The camera selector under the track list offers the game's four race views (key `C` cycles them) and the old
-sandbox camera (`-- --cam=0..4` on the command line; 3 is the default). From the EXE (docs/EXE.md "Camera";
+sandbox camera (`-- --cam=0..4` on the command line; 3 is the default). From the EXE (toolkit/docs/EXE.md "Camera";
 read from the code, not compared in the game):
 
 - Mode 2 ("chase, near"): 1.7 m up, 4.0 m behind the car's origin; mode 3 ("chase, far"): 2.8 m up, 6.2 m behind.
@@ -262,7 +274,7 @@ hard arc in a wide view.
 ## Car model
 
 `car_mesh.gd` builds the game's high- and low-poly model of the selected car (`<CAR>.CFM`, read by our own
-`nfsse/cfm.py`; format in docs/FORMATS.md "Car models", the game's use in docs/EXE.md "Car model") at run time;
+`toolkit/nfsse/cfm.py`; format in toolkit/docs/FORMATS.md "Car models", the game's use in toolkit/docs/EXE.md "Car model") at run time;
 a car change loads its model. From the data and the EXE:
 
 - Scale 1/128 m per model unit (the game's box loader `0x65160` shifts the units `<< 9` into world 16.16):
@@ -282,7 +294,7 @@ a car change loads its model. From the data and the EXE:
 - Low-poly model: drawn when the car origin is more than 50 m in front of the camera (camera-space depth, `0x66d08`;
   never for car slot 2, the police). The chase views are nearer, so the player's car shows it only from far away.
 
-Not as in the game (modernisation, see docs/EXE.md "Car model" for what the game does):
+Not as in the game (modernisation, see toolkit/docs/EXE.md "Car model" for what the game does):
 
 - Steered front wheels: the sandbox deliberately turns both front wheels in every view by the angle the physics
   gives the front axle (`car.steer_eff`, `0x40e05`: incl. × 1.5 slowly, the speed term and "Fix steering
@@ -352,7 +364,7 @@ car body is hidden. The view angles get the game's offsets on top (`0x1378c`): t
 acceleration (pitch in full, roll half), the body shake after wall hits and landings against the body, and in
 mode 0 a pitch shake: random up to 0.7° every frame on the gravel shoulder above 1 m/s, 0.7° up for a few ticks
 after a long jump (`0x316af`). Mode 0 (fov 85) draws the dashboard of
-`cockpit.gd` over the 3D view, mode 1 (fov 96) nothing. From the EXE (docs/EXE.md "Cockpit view", read from
+`cockpit.gd` over the 3D view, mode 1 (fov 96) nothing. From the EXE (toolkit/docs/EXE.md "Cockpit view", read from
 the code) and the cockpit archive:
 
 - The 640×480 art at 4:3, centred and as large as the window allows, the strips beside it in a neutral
@@ -386,11 +398,24 @@ locked-wheel skid marks.
 
 ## Back to a PBS file
 
-"Export JSON" writes `sandbox/cars/<CAR>_tuned.json`. Build a PBS from it (RefPack packed, checksum fixed):
+"Export JSON" writes `cars/<CAR>_tuned.json`. Build a PBS from it (RefPack packed, checksum fixed):
 
 ```
-python3 nfsse/pbs.py build sandbox/cars/DVIPER_tuned.json DVIPER.PBS
+python3 toolkit/nfsse/pbs.py build cars/DVIPER_tuned.json DVIPER.PBS
 ```
 
 Not tested in game yet: whether the game accepts a RefPack PBS, and how to make it load a PBS that is not
 on the CD.
+
+## Licence
+
+- Code: [PolyForm Noncommercial License 1.0.0](LICENSE) (free for any noncommercial purpose).
+- The project's own non-code assets (art, models, sounds made for this project): Creative Commons
+  Attribution-NonCommercial-ShareAlike 4.0 International (CC BY-NC-SA 4.0), see [LICENSE-assets](LICENSE-assets).
+- `toolkit/` is a separate repository with its own licences (MIT for code, CC BY 4.0 for the docs).
+- Game data from Electronic Arts (car specs, tracks, textures, sounds, models, cockpits) is never included:
+  bring your own game files and export them as described under "Setup" and "Tracks". The exports (`cars/`,
+  `tracks/`) are ignored by git; do not commit them. The Need for Speed is a trademark of Electronic Arts; this
+  project is not affiliated with or endorsed by Electronic Arts.
+
+Contributions: see [CONTRIBUTING.md](CONTRIBUTING.md).

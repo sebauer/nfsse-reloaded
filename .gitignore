@@ -1,0 +1,32 @@
+# Game data from EA and everything exported from it: never commit
+cars/
+tracks/
+# symlinks to the exports (a worktree links them; "cars/" does not match a symlink)
+cars
+tracks
+*.PBS
+*.EXE
+*.exe
+*.QFS
+*.FSH
+*.FSB
+*.FMM
+*.MMB
+*.B[0-2][0-3]
+*.FFN
+*.TRI
+*.FAM
+*.CFM
+*.BNK
+*.iso
+*.ISO
+*.pkl
+# Godot cache
+.godot/
+# verification scratch: venv, exchange files, traces
+verify/emu/out/
+# python / os
+__pycache__/
+*.pyc
+.venv/
+.DS_Store

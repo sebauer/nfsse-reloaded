@@ -1,0 +1,23 @@
+# Contributing
+
+Contributions are welcome. By submitting a contribution (pull request, patch, issue attachment) you agree that:
+
+- it is licensed under the project's licences: code under the PolyForm Noncommercial License 1.0.0
+  ([LICENSE](LICENSE)), own non-code assets (art, models, sounds) under CC BY-NC-SA 4.0
+  ([LICENSE-assets](LICENSE-assets));
+- Sebastian Bauer may relicense your contribution, also under other terms (for example a different licence for
+  the whole project);
+- you have the right to submit it (your own work, or compatible with the above).
+
+Rules:
+
+- No EA game data in pull requests: no PBS, TRI, FAM, CFM, BNK, FSH or other game files, and nothing exported
+  from them (car JSON, track JSON, glb, PNG or WAV made from game data). `cars/` and `tracks/` stay ignored.
+- Before opening a pull request, run the standard regression and make sure it ends with `ALL PASS`:
+
+      sh verify/run_all.sh
+
+  If your change is meant to move the reference values, say so in the pull request and update the expected
+  values in the scripts and in `verify/README.md`.
+- Changes to the reverse-engineering docs or the Python tools belong in
+  [nfsse-toolkit](https://github.com/sebauer/nfsse-toolkit) (the `toolkit/` submodule).
