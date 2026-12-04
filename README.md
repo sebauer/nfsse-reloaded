@@ -89,8 +89,11 @@ python3 toolkit/nfsse/maskhi.py <game>/SIMDATA/MISC/MASKHI.FSH cars/hud
 Then open this folder (the repository root) in Godot 4.5 and run it (F5).
 
 Controls: arrows (or W / S / D), `A` / `Z` = shift up / down, `T` = automatic / manual gearbox, `N` + `Shift` / `B` = nitro (cheat), `B` + `R` + `W` = nitro, `R` = reset, `H` = horn, `C` = next view (cockpit, in-car, chase near, chase far),
-`F1` = hide the settings panel, `F2` = Reloaded's debug text, `F3` = the game's HUD, gamepad (left stick,
-triggers).
+`F1` = hide the settings panel, `F2` = Reloaded's debug overlay (top left: debug text, FPS line and frame-time
+graph), `F3` = the game's HUD, `F4` = the frame-time graph in that overlay, gamepad (left stick, triggers).
+The graph shows the frame times of the last 5 s (green up to 60 FPS, yellow up to 30 FPS, red above, scale
+40 ... 100 ms, clipped spikes with a red cap); the FPS line averages over the last second and adds the worst frame
+and the physics ticks (30 Hz) per drawn frame.
 
 Command line (after `--`): `--track=AL1`, `--seg=300`, `--car=CZR1`, `--cam=0..3` (game view, 4 = the old
 NFSSE Reloaded camera), `--pan=<deg>` (camera pan), `--nopanel`, `--shot=<png>`, `--stand`, `--speed=<km/h>`,
