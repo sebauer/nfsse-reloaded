@@ -76,7 +76,7 @@ data, same ignored folder; German install: `MASKHIG.FSH`). Without it the HUD is
 text shows instead.
 
 ```
-python3 tools/hud_export.py <game>/SIMDATA/MISC/MASKHI.FSH cars/hud
+python3 toolkit/nfsse/maskhi.py <game>/SIMDATA/MISC/MASKHI.FSH cars/hud
 ```
 
 Then open this folder (the repository root) in Godot 4.5 and run it (F5).

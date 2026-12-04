@@ -10,7 +10,7 @@
 ## - map: 0x31cb4 (board 'mpbd' outside the cockpit view, road lines 0x32074).
 ##
 ## The art comes from the game's HUD archive, exported with
-## `python3 tools/hud_export.py <game>/SIMDATA/MISC/MASKHI.FSH cars/hud` (EA data, ignored by git):
+## `python3 toolkit/nfsse/maskhi.py <game>/SIMDATA/MISC/MASKHI.FSH cars/hud` (EA data, ignored by git):
 ## res://cars/hud/hud.json plus one PNG per shape, positions on the 640x480 screen.
 ##
 ## Layout: the 640x480 positions scaled like the cockpit art (as large as the window allows, centred
@@ -95,7 +95,7 @@ func load_art() -> String:
 	info = {}; tex.clear()
 	var path := HUD_DIR + "/hud.json"
 	if not FileAccess.file_exists(path):
-		return "No game HUD (%s missing):\npython3 tools/hud_export.py <game>/SIMDATA/MISC/MASKHI.FSH cars/hud" % \
+		return "No game HUD (%s missing):\npython3 toolkit/nfsse/maskhi.py <game>/SIMDATA/MISC/MASKHI.FSH cars/hud" % \
 				ProjectSettings.globalize_path(path)
 	var data: Variant = JSON.parse_string(FileAccess.get_file_as_string(path))
 	if typeof(data) != TYPE_DICTIONARY: return "Cannot read HUD JSON: " + path

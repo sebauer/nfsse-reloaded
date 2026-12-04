@@ -72,7 +72,7 @@ static reading, not checked by emulation or in the game.
 
 - [x] Game HUD (`hud.gd`, README "Game HUD"): the bar at the top in every view (race time, speed, gear, miles left
   or laps, position), the R&T tachometer and the map outside the cockpit view, from the game's `MASKHI.FSH`
-  (`tools/hud_export.py`); debug text behind `F2`. Approximated: race clock without countdown, no record times
+  (`toolkit/nfsse/maskhi.py`); debug text behind `F2`. Approximated: race clock without countdown, no record times
   (grey clock blank on open roads, best lap of the run on circuits), total laps fixed at 2, finish = last node,
   position always 1/2, no split time, police or opponents on the map, mph only, map buffer position not traced.
   Not compared with the game (screenshots of the game's HUD in a chase and the cockpit view would confirm the
