@@ -30,6 +30,7 @@ var shot_speed := 0.0        # --speed=<km/h>: with --seg, start at this speed (
 var shot_steer := 0.0       # --steer=<-1..1>: with --seg and --shot, hold the steering (1 = left key)
 var shot_brake := false      # --brake: with --seg and --shot, full brake from the start (no throttle), shot below 50 km/h
 var shot_air := 0            # --shotair=<n>: with --shot, shoot after n ticks in the air; -1 = right after a landing
+var fps_acc := Vector2.ZERO   # --print-fps (with --shot; vsync off): frame time sum, frames
 var shot_at := -1            # --shotframe=<n>: with --seg and --shot, shoot at drawn frame n (default 120)
 var shot_release := -1       # --release=<n>: with --brake, release the brake below 50 km/h and shoot n frames later
 var shot_released := -1      # the frame of that release
@@ -291,6 +292,7 @@ func _ready() -> void:
 		if a == "--physics": phys_panel.visible = true                                     # open the physics panel
 		if a == "--race": race_check.button_pressed = true                                 # race simulation on
 		if a == "--stand": shot_stand = true
+		if a == "--print-fps": DisplayServer.window_set_vsync_mode(DisplayServer.VSYNC_DISABLED)
 		if a == "--brake": shot_brake = true
 		if a.begins_with("--speed="): shot_speed = float(a.substr(8)) / 3.6
 		if a.begins_with("--shotair="): shot_air = int(a.substr(10))
@@ -852,6 +854,7 @@ func _build_ui() -> void:
 	var tun_row := HBoxContainer.new(); box.add_child(tun_row)
 	for w: Control in [tun, fade_label, fade]: tun_row.add_child(w)
 	_add_shadow_controls(box)
+	_add_car_look_controls(box)
 	var keys := Label.new(); keys.text = "F1 = this panel · F2 = physics panel · F3 = debug overlay · F8 = HUD"
 	keys.add_theme_font_size_override("font_size", 12); keys.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
 	box.add_child(keys)
@@ -918,6 +921,28 @@ func _add_shadow_controls(box: VBoxContainer) -> void:
 		if a.begins_with("--shadowdist="): ds.value = float(a.substr(13))
 	ds.value_changed.connect(dist); dist.call(ds.value)   # (a Range outside the tree emits no value_changed)
 	var drow := HBoxContainer.new(); box.add_child(drow); drow.add_child(dl); drow.add_child(ds)
+
+## Game panel: "Car materials" (CarMesh.materials_on; --nocarmat) and the reflection strength slider 0 ... 2 (--reflect=<k>); --matview shows the material classes.
+func _add_car_look_controls(box: VBoxContainer) -> void:
+	var args := OS.get_cmdline_user_args()
+	CarMesh.materials_on = not "--nocarmat" in args
+	CarMesh.matview = "--matview" in args
+	for a in args:
+		if a.begins_with("--reflect="): CarMesh.reflect_strength = clampf(float(a.substr(10)), 0.0, 2.0)
+	var refresh := func() -> void:
+		if car_mesh != null: car_mesh.apply_look()
+	var row := HBoxContainer.new(); box.add_child(row)
+	var mat := CheckBox.new(); mat.text = "Car materials"; mat.button_pressed = CarMesh.materials_on
+	mat.toggled.connect(func(on: bool) -> void: CarMesh.materials_on = on; refresh.call())
+	for cb: CheckBox in [mat]: cb.focus_mode = Control.FOCUS_NONE; row.add_child(cb)
+	var rl := Label.new(); rl.add_theme_font_size_override("font_size", 13)
+	var rs := HSlider.new(); rs.min_value = 0.0; rs.max_value = 2.0; rs.step = 0.05; rs.value = CarMesh.reflect_strength
+	rs.focus_mode = Control.FOCUS_NONE; rs.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	rs.size_flags_vertical = Control.SIZE_SHRINK_CENTER; rs.tooltip_text = "Car reflection strength (1 = default)"
+	var set_k := func(v: float) -> void:
+		CarMesh.reflect_strength = v; rl.text = "Reflections × %.2f" % v; refresh.call()
+	rs.value_changed.connect(set_k); set_k.call(rs.value)
+	var rrow := HBoxContainer.new(); box.add_child(rrow); rrow.add_child(rl); rrow.add_child(rs)
 
 ## Panels: PANEL_W px wide, fonts PANEL_SCALE of Godot's default 16 px and of the labels' own sizes.
 const PANEL_W := 280.0
@@ -1170,6 +1195,7 @@ func _process(dt: float) -> void:
 		"   Squeal" if car.squeal else "", "   Skid marks" if car.skid_f or car.skid_r else "", _track_hud()]
 	if shot_frames >= 0:
 		shot_frames += 1
+		if shot_frames > 60: fps_acc += Vector2(dt, 1.0)      # --print-fps: mean frame time from frame 60 on
 		var due := shot_frames == ((shot_at if shot_at > 0 else 120) if shot_seg >= 0 else 330)
 		if shot_brake: due = car.v_long < 50.0 / 3.6 or shot_frames == 3000
 		if shot_brake and shot_release >= 0:
@@ -1178,6 +1204,8 @@ func _process(dt: float) -> void:
 		if shot_air > 0: due = car.air_ticks >= shot_air or shot_frames == 600
 		elif shot_air < 0: due = car.air_ticks < 0 or shot_frames == 600
 		if due:
+			if fps_acc.y > 0.0 and "--print-fps" in OS.get_cmdline_user_args():
+				print("FPS %.1f (%.2f ms, %d frames)" % [fps_acc.y / fps_acc.x, 1000.0 * fps_acc.x / fps_acc.y, int(fps_acc.y)])
 			for a in OS.get_cmdline_user_args():
 				if a.begins_with("--shot="):
 					get_viewport().get_texture().get_image().save_png(a.substr(7))
@@ -1336,6 +1364,7 @@ func _tunnel_light() -> void:
 		t = TrackModes.tunnel_amount(road, road.track_segment(car.segment, p), p)
 	env.ambient_light_energy = lerpf(AMBIENT_ENERGY, TUNNEL_AMBIENT_ENERGY, t)
 	sun.light_energy = SUN_ENERGY * (1.0 - t)
+	if car_mesh != null: car_mesh.set_daylight(1.0 - t)
 
 ## HUD line for the track: segment (car +0x48), offset from the road centre, surface, grip bonus.
 func _track_hud() -> String:

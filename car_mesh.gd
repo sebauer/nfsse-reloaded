@@ -117,6 +117,45 @@ const AIR_EPS := 0.005
 const LAND_COMPRESS := 0.004
 const LAND_PITCH := 0.3
 
+## Car materials (Reloaded modernisation, game panel "Car materials", default on; off = the game's unlit look,
+## the old shaders TYRE_SHADER / BODY_SHADER, pixel-identical). The game's model is split only by texture, paint,
+## windows, trim and lamps are painted into the same pictures, so a material map (res://materials/<CAR>.json,
+## written by toolkit/nfsse/car_materials.py, format in toolkit/docs/FORMATS.md "Car material maps") gives every
+## texel a class, rasterised at load into a class-id texture at the texture's size (nearest). The lit shaders
+## (BODY_LIT_SHADER, TYRE_LIT_SHADER) use Godot's standard lighting: the sun with its shadows (soft-shadow and
+## shadow-distance settings included), the ambient and the environment's radiance, i.e. the sky (the horizon
+## panorama of HORIZON_SHADER, a sky shader, is rendered into Godot's radiance cubemap like any sky), so
+## reflections show the track's own horizon and sky colours. Lit like the track (main.gd: sun energy ×
+## sin(elevation) + ambient ≈ 1), a level, sunlit surface shows its texture colour; faces away from the sun get the
+## ambient only. A car without a map is drawn as paint everywhere.
+## Per class: roughness, specular (Godot SPECULAR, 0.5 = F0 4 %), metallic, clearcoat, clearcoat roughness,
+## preview colour (--matview, the same colours as car_materials.py preview). Paint: a diffuse base under a glossy
+## clear coat (sun highlight, Fresnel reflection of the sky); glass: dark, smooth, the Fresnel reflection only;
+## trim: matt plastic; chrome: metallic, the reflection tinted by the texture; rubber: matt; light: lamp lenses,
+## smooth plastic (with the brake lights on the tail mask's texels also glow, TAIL_GLOW).
+## Reflection strength (panel slider, --reflect=<k>, 0 ... 2) scales specular, clearcoat and metallic; in tunnels
+## they fade out with the sun (set_daylight, from main.gd _tunnel_light): the sky must not shine on a car in a tunnel.
+const MAT_DIR := "res://materials"
+const MAT_CLASSES := ["paint", "glass", "trim", "chrome", "rubber", "light"]
+const MAT_PARAMS := {
+	#           rough  spec  metal  coat  coat_rough  preview colour
+	"paint":  [0.6, 0.15, 0.0, 1.0, 0.3, Color8(40, 110, 255)],
+	"glass":  [0.1, 0.5, 0.0, 0.0, 0.0, Color8(0, 230, 230)],
+	"trim":   [0.85, 0.15, 0.0, 0.0, 0.0, Color8(255, 140, 0)],
+	"chrome": [0.3, 0.5, 0.8, 0.0, 0.0, Color8(255, 255, 255)],
+	"rubber": [0.95, 0.1, 0.0, 0.0, 0.0, Color8(120, 60, 20)],
+	"light":  [0.3, 0.3, 0.0, 0.0, 0.0, Color8(255, 0, 200)],
+}
+const TAIL_GLOW := 0.6
+## Smooth normals for the lit body: a corner takes the area-weighted mean of the face normals around its position
+## that differ from its own face by less than CREASE_DEG (the game's model has no normals; it is drawn unlit).
+const CREASE_DEG := 40.0
+
+static var materials_on := true         # "Car materials"
+static var reflect_strength := 1.0      # "Reflection strength"
+static var matview := false             # --matview: the classes in their preview colours
+static var _shaders := {}               # shader code -> Shader (shared by all materials)
+
 const TYRE_SHADER := """
 shader_type spatial;
 render_mode unshaded, cull_back;
@@ -172,6 +211,93 @@ void fragment() {
 }
 """
 
+## BODY_SHADER lit, per material class (see MAT_PARAMS); the same wells cut-out.
+const BODY_LIT_SHADER := """
+shader_type spatial;
+render_mode cull_back;
+const int N = 24;              // ARCH_SAMPLES
+uniform sampler2D albedo_tex : source_color, filter_linear_mipmap_anisotropic, repeat_enable;
+uniform sampler2D mat_tex : filter_nearest, repeat_enable;           // class id × 1/255 per texel
+uniform sampler2D tail_tex : hint_default_black, filter_nearest, repeat_enable;   // the brake light texels
+uniform float tail_glow = 0.0;
+uniform vec4 cls_a[6];          // roughness, specular, metallic, clearcoat per class
+uniform float cls_ccr[6];       // clearcoat roughness
+uniform vec4 cls_col[6];        // preview colour
+uniform float refl_k = 1.0;    // reflection strength × daylight
+uniform bool matview = false;
+uniform int wells = 0;
+uniform vec4 well_a[4];
+uniform float well_top[96];
+varying vec3 mpos;
+void vertex() {
+	mpos = VERTEX;
+}
+void fragment() {
+	for (int i = 0; i < wells; i++) {
+		vec4 a = well_a[i];
+		float dz = mpos.z - a.z;
+		if (mpos.x * a.x > a.y && abs(dz) < a.w) {
+			float t = (dz / a.w * 0.5 + 0.5) * float(N - 1);
+			int k = clamp(int(t), 0, N - 2);
+			if (mpos.y < mix(well_top[i * N + k], well_top[i * N + k + 1], t - float(k))) discard;
+		}
+	}
+	vec4 c = texture(albedo_tex, UV);
+	if (c.a < 0.5) discard;
+	int id = clamp(int(texture(mat_tex, UV).r * 255.0 + 0.5), 0, 5);
+	if (matview) {
+		ALBEDO = vec3(0.0); ROUGHNESS = 1.0; SPECULAR = 0.0;
+		EMISSION = cls_col[id].rgb * (0.35 + 0.65 * dot(c.rgb, vec3(0.3, 0.59, 0.11)));
+	} else {
+		vec4 a = cls_a[id];
+		ALBEDO = c.rgb;
+		ROUGHNESS = a.x;
+		SPECULAR = clamp(a.y * refl_k, 0.0, 1.0);
+		METALLIC = a.z * clamp(refl_k, 0.0, 1.0);
+		CLEARCOAT = clamp(a.w * refl_k, 0.0, 1.0);
+		CLEARCOAT_ROUGHNESS = cls_ccr[id];
+		EMISSION = c.rgb * tail_glow * texture(tail_tex, UV).r;
+	}
+}
+"""
+
+## TYRE_SHADER lit: rubber (tread, sidewall) matt; the rim's light grey texels of the picture a little metallic.
+const TYRE_LIT_SHADER := """
+shader_type spatial;
+render_mode cull_back;
+uniform sampler2D tyre_still : source_color, filter_linear_mipmap_anisotropic;
+uniform sampler2D tyre_blur : source_color, filter_linear_mipmap_anisotropic;
+uniform float blur = 0.0;
+uniform vec3 rubber = vec3(0.08);
+uniform float inner_dark = 0.45;
+uniform float grooves = 60.0;
+uniform float refl_k = 1.0;
+uniform bool matview = false;
+void fragment() {
+	// COLOR.r: 0 outer face, 0.5 inner face, 1 tread (UV.x around, UV.y across)
+	float rim = 0.0;
+	if (COLOR.r > 0.75) {
+		float g = smoothstep(0.35, 0.5, abs(fract(UV.x * grooves) - 0.5)) * step(0.12, UV.y) * step(UV.y, 0.88);
+		ALBEDO = rubber * mix(1.0 - 0.35 * g, 0.88, blur);
+	} else {
+		vec4 c = mix(texture(tyre_still, UV), texture(tyre_blur, UV), blur);
+		vec3 col = mix(rubber, c.rgb, step(0.5, c.a));
+		float mx = max(col.r, max(col.g, col.b));
+		float sat = mx > 0.0 ? (mx - min(col.r, min(col.g, col.b))) / mx : 0.0;
+		rim = step(0.5, c.a) * smoothstep(0.3, 0.55, mx) * (1.0 - smoothstep(0.15, 0.35, sat));
+		ALBEDO = col * (COLOR.r > 0.25 ? inner_dark : 1.0);
+	}
+	if (matview) {
+		EMISSION = mix(vec3(0.47, 0.235, 0.08), vec3(1.0), rim) * (0.35 + 0.65 * dot(ALBEDO, vec3(0.3, 0.59, 0.11)));
+		ALBEDO = vec3(0.0); ROUGHNESS = 1.0; SPECULAR = 0.0;
+	} else {
+		ROUGHNESS = mix(0.95, 0.35, rim);
+		SPECULAR = clamp(mix(0.2, 0.5, rim) * refl_k, 0.0, 1.0);
+		METALLIC = 0.5 * rim * clamp(refl_k, 0.0, 1.0);
+	}
+}
+"""
+
 var car_name := ""
 var unit := 1.0 / 128.0
 var bbox_size := Vector3.ZERO           # the game's model box in metres (x width, y height, z length)
@@ -193,6 +319,10 @@ var fall_rate := 0.0                    # the fastest descent relative to the ro
 var air_pitch := NAN                    # car.pitch while in the air for more than 0 ticks (landing pitch kick)
 var wheel_drop := 0.0                   # as drawn: the wheels below their rest position (m)
 var land_speed := 0.0                   # the descent speed of the last landing (m/s; verify/suspension.gd)
+var mat_map := {}                       # texture key -> entry of materials/<CAR>.json ({} = no map: all paint)
+var mat_source := ""                    # the map's 'source' ("" = no map)
+var look := []                          # [ShaderMaterial, lit shader, unlit shader] of every body and tyre material
+var daylight := 1.0                     # 0 in tunnels (set_daylight)
 
 ## The model of `car` or null if it has not been exported.
 static func create(car: String) -> CarMesh:
@@ -227,22 +357,26 @@ func _build(js: Dictionary, dir: String) -> void:
 	var mdl: Dictionary = js.models.high
 	var sz: Array = mdl.get("bbox", {}).get("size_m", [0, 0, 0])
 	bbox_size = Vector3(sz[0], sz[1], sz[2])
+	var mm := load_material_map(car_name)
+	mat_map = mm.get("textures", {}); mat_source = str(mm.get("source", ""))
 	high = Node3D.new(); high.name = "high"; add_child(high)
 	_build_model(mdl, dir, off, on, high, true)
 	if js.models.has("low"):
 		low = Node3D.new(); low.name = "low"; low.visible = false; add_child(low)
 		_build_model(js.models.low, dir, off, on, low, false)
+	apply_look()
 
 ## One ORIP into `root`; with `with_wheels` the wheel parts become pivot / spin nodes.
 func _build_model(mdl: Dictionary, dir: String, off: Color, on: Color, root: Node3D, with_wheels: bool) -> void:
 	# textures
-	var texs := {}      # shape name -> {tex, alpha, on}
+	var texs := {}      # shape name -> {tex, alpha, on, key (the PNG's name: the material map's key), size, mask}
 	var files: Dictionary = mdl.get("texture_files", {})
 	for n in files:
 		var f: Dictionary = files[n]
 		var img := Image.load_from_file(ProjectSettings.globalize_path(dir + "/" + str(f.file)))
 		if img == null or img.is_empty(): continue
 		var on_img: Image = null
+		var mask_tex: Texture2D = null
 		if f.get("tail_mask") != null:
 			var mask := Image.load_from_file(ProjectSettings.globalize_path(dir + "/" + str(f.tail_mask)))
 			if mask != null and not mask.is_empty():
@@ -251,9 +385,11 @@ func _build_model(mdl: Dictionary, dir: String, off: Color, on: Color, root: Nod
 					for x in img.get_width():
 						if mask.get_pixel(x, y).r > 0.5: on_img.set_pixel(x, y, Color(on, 1.0))
 				on_img.generate_mipmaps()
+				mask_tex = ImageTexture.create_from_image(mask)
 		img.generate_mipmaps()
 		texs[n] = {"tex": ImageTexture.create_from_image(img), "alpha": bool(f.get("transparent", false)),
-				"on": ImageTexture.create_from_image(on_img) if on_img else null}
+				"on": ImageTexture.create_from_image(on_img) if on_img else null,
+				"key": str(f.file).get_basename(), "size": Vector2i(img.get_width(), img.get_height()), "mask": mask_tex}
 	var tyres: Dictionary = mdl.get("tyre_textures", {})
 	# body triangles in metres (Reloaded frame) for the arch rays; the tyre quads' corners and uvs per wheel
 	var tris := PackedVector3Array()
@@ -282,7 +418,8 @@ func _build_model(mdl: Dictionary, dir: String, off: Color, on: Color, root: Nod
 		var pivot := Node3D.new(); pivot.name = "wheel_" + k
 		pivot.position = centre - Vector3(sx * piv_in, 0, 0); root.add_child(pivot)
 		var spin := Node3D.new(); spin.name = "spin"; pivot.add_child(spin)
-		var sm := ShaderMaterial.new(); var sh := Shader.new(); sh.code = TYRE_SHADER; sm.shader = sh
+		var sm := ShaderMaterial.new(); sm.shader = _shader(TYRE_SHADER)
+		look.append([sm, _shader(TYRE_LIT_SHADER), sm.shader])
 		var still: Variant = texs.get(str(tyres.get("tire1", "")), {}).get("tex")
 		var blur: Variant = texs.get(str(tyres.get("tire4", "")), {}).get("tex")
 		if still: sm.set_shader_parameter("tyre_still", still)
@@ -362,8 +499,8 @@ func _build_model(mdl: Dictionary, dir: String, off: Color, on: Color, root: Nod
 	# body: one ArrayMesh, a surface per texture; the tyre quads and the inner discs 'circ' are replaced by the
 	# 3D tyres (only where the wheel was built)
 	var body := ArrayMesh.new()
-	var body_sh := Shader.new(); body_sh.code = BODY_SHADER
 	var mats := {}      # texture -> ShaderMaterial (shared by its submeshes)
+	var parts := []     # [texture, corner positions (metres, Reloaded frame), corner uvs] per drawn submesh
 	for s: Dictionary in mdl.submeshes:
 		var part: String = s.part
 		var tn: Variant = s.texture
@@ -373,29 +510,42 @@ func _build_model(mdl: Dictionary, dir: String, off: Color, on: Color, root: Nod
 		if t == "@frntires" or t == "@rertires": continue
 		if not mats.has(t):
 			var tex: Texture2D = null
+			var size := Vector2i(1, 1)
 			if t.begins_with("@"):
 				# a texture entry without a shape (F512TR 'red' at the tail): ASSUMED flat tail light colour
 				var im := Image.create(1, 1, false, Image.FORMAT_RGBA8); im.fill(Color(off, 1.0))
 				tex = ImageTexture.create_from_image(im)
-			elif texs.has(t): tex = texs[t].tex
+			elif texs.has(t): tex = texs[t].tex; size = texs[t].size
 			if tex == null: continue
-			var bm := ShaderMaterial.new(); bm.shader = body_sh
+			var bm := ShaderMaterial.new(); bm.shader = _shader(BODY_SHADER)
+			look.append([bm, _shader(BODY_LIT_SHADER), bm.shader])
 			bm.set_shader_parameter("albedo_tex", tex)
 			bm.set_shader_parameter("wells", wheel_info.size() if with_wheels else 0)
 			bm.set_shader_parameter("well_a", well_a)
 			bm.set_shader_parameter("well_top", well_top)
+			var key: String = t if t.begins_with("@") else str(texs[t].key)
+			bm.set_shader_parameter("mat_tex", ImageTexture.create_from_image(class_image(mat_map.get(key, {}), size)))
+			if texs.has(t) and texs[t].mask != null: bm.set_shader_parameter("tail_tex", texs[t].mask)
 			if texs.has(t) and texs[t].on != null: tail.append([bm, texs[t].tex, texs[t].on])
 			mats[t] = bm
-		var verts := PackedVector3Array(); var uvs := PackedVector2Array(); var idx := PackedInt32Array()
-		for p: Array in s.positions: verts.append(_mv(p))
-		for u: Array in s.uvs: uvs.append(Vector2(u[0], u[1]))
-		for i in s.triangles: idx.append(int(i))
 		# the JSON's order has the right-handed normal (game axes) on the visible side; negating x mirrors it, so in
-		# the Reloaded frame the visible side sees the triangle clockwise, Godot's front face
+		# the Reloaded frame the visible side sees the triangle clockwise, Godot's front face. One vertex per corner
+		# (the lit shader needs a normal per corner, smooth_normals); the unlit look is the same as indexed.
+		var verts := PackedVector3Array(); var uvs := PackedVector2Array()
+		for i in s.triangles:
+			verts.append(_mv(s.positions[int(i)])); var u: Array = s.uvs[int(i)]; uvs.append(Vector2(u[0], u[1]))
+		parts.append([t, verts, uvs])
+	var all := PackedVector3Array()
+	for pt: Array in parts: all.append_array(pt[1])
+	var normals := smooth_normals(all)
+	var at := 0
+	for pt: Array in parts:
+		var verts: PackedVector3Array = pt[1]
 		var arr := []; arr.resize(Mesh.ARRAY_MAX)
-		arr[Mesh.ARRAY_VERTEX] = verts; arr[Mesh.ARRAY_TEX_UV] = uvs; arr[Mesh.ARRAY_INDEX] = idx
+		arr[Mesh.ARRAY_VERTEX] = verts; arr[Mesh.ARRAY_TEX_UV] = pt[2]
+		arr[Mesh.ARRAY_NORMAL] = normals.slice(at, at + verts.size()); at += verts.size()
 		body.add_surface_from_arrays(Mesh.PRIMITIVE_TRIANGLES, arr)
-		body.surface_set_material(body.get_surface_count() - 1, mats[t])
+		body.surface_set_material(body.get_surface_count() - 1, mats[pt[0]])
 	var bi := MeshInstance3D.new(); bi.mesh = body; bi.name = "body_mesh"; body_root.add_child(bi)
 
 ## A model vertex (units, game axes) in metres in the Reloaded frame (x negated).
@@ -546,6 +696,129 @@ static func _ray_x(tris: PackedVector3Array, y: float, z: float, sx: float) -> f
 static func _rgb(a: Array) -> Color:
 	return Color8(int(a[0]), int(a[1]), int(a[2]))
 
+static func _shader(code: String) -> Shader:
+	if not _shaders.has(code):
+		var sh := Shader.new(); sh.code = code; _shaders[code] = sh
+	return _shaders[code]
+
+## The material map of `car` (res://materials/<CAR>.json, see MAT_DIR), {} if there is none or it is not valid
+## (check_material_map; the reasons are printed).
+static func load_material_map(car: String) -> Dictionary:
+	var path := "%s/%s.json" % [MAT_DIR, car]
+	if not FileAccess.file_exists(path): return {}
+	var js: Variant = JSON.parse_string(FileAccess.get_file_as_string(path))
+	var err := check_material_map(js)
+	if not err.is_empty():
+		push_warning("%s: %s (drawn as paint)" % [path, "; ".join(err)]); return {}
+	return js
+
+## The problems of a material map (empty = valid): format, class names, grid letters and row lengths, regions.
+static func check_material_map(js: Variant) -> PackedStringArray:
+	var err := PackedStringArray()
+	if typeof(js) != TYPE_DICTIONARY: return PackedStringArray(["not a JSON object"])
+	if str(js.get("format", "")) != "nfsse-car-materials/1": err.append("format is not nfsse-car-materials/1")
+	var tx: Variant = js.get("textures")
+	if typeof(tx) != TYPE_DICTIONARY or (tx as Dictionary).is_empty(): err.append("no textures"); return err
+	var letters := "pgtcrl"
+	for n in tx:
+		var e: Dictionary = tx[n]
+		if not str(e.get("default", "paint")) in MAT_CLASSES: err.append("%s: unknown default class" % n)
+		var g: Array = e.get("grid", [])
+		for row in g:
+			if str(row).length() != str(g[0]).length(): err.append("%s: grid rows differ in length" % n); break
+			var bad := false
+			for ch in str(row): bad = bad or letters.find(ch) < 0
+			if bad: err.append("%s: unknown grid letter" % n); break
+		for r: Dictionary in e.get("regions", []):
+			if not str(r.get("class", "")) in MAT_CLASSES: err.append("%s: region with unknown class" % n)
+			if r.has("rect") == r.has("poly"): err.append("%s: a region needs rect or poly" % n)
+	return err
+
+## The class ids (0 ... 5, MAT_CLASSES order, × 1/255 in R8) of one texture entry of a material map at `size`:
+## default, then the grid (scaled nearest), then the regions in order (UV, or texels of the entry's size with
+## px; a texel belongs to a region if its centre lies inside). The same as car_materials.py rasterize().
+@warning_ignore("integer_division")
+static func class_image(e: Dictionary, size: Vector2i) -> Image:
+	var w := maxi(size.x, 1); var h := maxi(size.y, 1)
+	var ids := PackedByteArray(); ids.resize(w * h)
+	ids.fill(maxi(MAT_CLASSES.find(str(e.get("default", "paint"))), 0))
+	var letters := "pgtcrl"
+	var g: Array = e.get("grid", [])
+	if not g.is_empty():
+		var gh := g.size(); var gw := str(g[0]).length()
+		for y in h:
+			var row := str(g[y * gh / h])
+			for x in w: ids[y * w + x] = maxi(letters.find(row[x * gw / w]), 0)
+	var es: Array = e.get("size", [w, h])
+	for r: Dictionary in e.get("regions", []):
+		var c := MAT_CLASSES.find(str(r.get("class", "")))
+		if c < 0: continue
+		var k := Vector2(1.0 / float(es[0]), 1.0 / float(es[1])) if r.get("px", false) else Vector2.ONE
+		var poly := PackedVector2Array()
+		if r.has("rect"):
+			var q: Array = r.rect
+			var a := Vector2(q[0], q[1]) * k; var b := Vector2(q[2], q[3]) * k
+			poly = PackedVector2Array([a.min(b), Vector2(maxf(a.x, b.x), minf(a.y, b.y)), a.max(b), Vector2(minf(a.x, b.x), maxf(a.y, b.y))])
+		else:
+			for p: Array in r.get("poly", []): poly.append(Vector2(p[0], p[1]) * k)
+		if poly.size() < 3: continue
+		var rect := r.has("rect")
+		for y in h:
+			for x in w:
+				var uv := Vector2((x + 0.5) / w, (y + 0.5) / h)
+				var inside := (uv.x >= poly[0].x and uv.x <= poly[2].x and uv.y >= poly[0].y and uv.y <= poly[2].y) \
+						if rect else Geometry2D.is_point_in_polygon(uv, poly)
+				if inside: ids[y * w + x] = c
+	return Image.create_from_data(w, h, false, Image.FORMAT_R8, ids)
+
+## Per corner of the triangle list `v` (three corners per triangle, Godot's clockwise front face): the
+## area-weighted mean of the normals of the faces at the same position within CREASE_DEG of its own face.
+@warning_ignore("integer_division")
+static func smooth_normals(v: PackedVector3Array) -> PackedVector3Array:
+	var fn := PackedVector3Array()          # per face: the outward normal × 2 × area
+	var at := {}                             # position (rounded to 0.1 mm) -> faces
+	for f in v.size() / 3:
+		var a := v[f * 3]; var b := v[f * 3 + 1]; var c := v[f * 3 + 2]
+		fn.append((c - a).cross(b - a))
+		for p in [a, b, c]:
+			var key := Vector3i((p * 10000.0).round())
+			if not at.has(key): at[key] = []
+			(at[key] as Array).append(f)
+	var cos_c := cos(deg_to_rad(CREASE_DEG))
+	var out := PackedVector3Array(); out.resize(v.size())
+	for i in v.size():
+		var f := i / 3
+		var own := fn[f].normalized()
+		var sum := Vector3.ZERO
+		for g: int in at[Vector3i((v[i] * 10000.0).round())]:
+			if fn[g].normalized().dot(own) >= cos_c: sum += fn[g]
+		out[i] = sum.normalized() if sum.length() > 0.0 else own
+	return out
+
+## Puts the look settings (materials_on, reflect_strength, matview and this car's daylight) on the
+## materials. Off: the unlit shaders, exactly the old look.
+func apply_look() -> void:
+	var k := reflect_strength * daylight
+	for l: Array in look:
+		var m := l[0] as ShaderMaterial
+		m.shader = l[1] if materials_on else l[2]
+		m.set_shader_parameter("refl_k", k)
+		m.set_shader_parameter("matview", matview)
+		m.set_shader_parameter("tail_glow", TAIL_GLOW if brake_lit else 0.0)
+		var a := PackedVector4Array(); var ccr := PackedFloat32Array(); var col := PackedVector4Array()
+		for n in MAT_CLASSES:
+			var p: Array = MAT_PARAMS[n]
+			a.append(Vector4(p[0], p[1], p[2], p[3])); ccr.append(p[4])
+			var c: Color = p[5]; col.append(Vector4(c.r, c.g, c.b, 1.0))
+		m.set_shader_parameter("cls_a", a); m.set_shader_parameter("cls_ccr", ccr); m.set_shader_parameter("cls_col", col)
+
+## Daylight on the car (1 outside, 0 deep in a tunnel; main.gd _tunnel_light): fades the reflections.
+func set_daylight(d: float) -> void:
+	if absf(d - daylight) < 0.002: return
+	daylight = d
+	var k := reflect_strength * daylight
+	for l: Array in look: (l[0] as ShaderMaterial).set_shader_parameter("refl_k", k)
+
 ## Per drawn frame: body lean, low-poly switch (by the camera), steering, wheel roll and brake lights from the
 ## car's state. Wheel speed: the road speed (+0x68) for free wheels, the engine's road speed (+0x6c, above it while
 ## the wheels spin) for the driven axle, 0 while the axle is locked (0x3f56c). In the air the wheels keep that speed.
@@ -565,7 +838,9 @@ func update(car: CarModel, dt: float, cam: Camera3D) -> void:
 	var lit := car.brake_pos > tail_pedal
 	if lit != brake_lit:
 		brake_lit = lit
-		for t: Array in tail: (t[0] as ShaderMaterial).set_shader_parameter("albedo_tex", t[2] if lit else t[1])
+		for t: Array in tail:
+			(t[0] as ShaderMaterial).set_shader_parameter("albedo_tex", t[2] if lit else t[1])
+			(t[0] as ShaderMaterial).set_shader_parameter("tail_glow", TAIL_GLOW if lit else 0.0)
 	if low_poly: return                  # the game skips the tyre pictures and morphs too (0x668c8)
 	var turn_f := deg_to_rad(clampf(car.steer_eff * 360.0 / 256.0, -STEER_MAX_DEG, STEER_MAX_DEG))   # front axle angle, positive = left, drawn at most 35°
 	var fd := float(car.p.get("front_drive", 0.0))
