@@ -105,7 +105,7 @@ python3 toolkit/nfsse/maskhi.py <game>/SIMDATA/MISC/MASKHI.FSH cars/hud
 Then open this folder (the repository root) in Godot 4.5 and run it (F5).
 
 Controls: arrows (or W / S / D), `A` / `Z` = shift up / down, `T` = automatic / manual gearbox, `Space` = handbrake, `N` + `Shift` / `B` = nitro (cheat), `B` + `R` + `W` = nitro, `R` = reset, `H` = horn, `C` = next view (cockpit, in-car, chase near, chase far),
-`F1` = game settings panel (car, track, view, driving options, sound, soft shadows, shadow distance; open at startup, right edge below the game HUD's bar), `F2` = physics
+`F1` = game settings panel (car, track, view, driving options, sound, soft shadows, shadow distance, car materials and reflections; open at startup, right edge below the game HUD's bar), `F2` = physics
 panel of the car (PBS sliders, Reload / Reset / Export JSON and the status line; closed at startup, beside the game
 settings panel), `F3` = Reloaded's debug overlay (top left below the game HUD's bar; cycles off -> debug text + FPS
 line -> debug text + FPS line + frame-time graph, text + FPS line at startup), `F8` = the game's HUD (the game's HUD
@@ -120,7 +120,9 @@ NFSSE Reloaded camera), `--pan=<deg>` (camera pan), `--nopanel` (both panels hid
 `--shotframe=<n>` (with `--seg`: shoot at drawn frame n instead of 120), `--release=<n>` (with `--brake`: release
 the brake below 50 km/h and shoot n frames later), `--manual` / `--auto` (gearbox; manual is the default), `--race` (race simulation on),
 `--hardshadows` (soft shadows off), `--softness=<k>` (shadow softness, 0 ... 2, 1 = default), `--shadowdist=<m>`
-(sun shadow range, 80 ... 500 m, default 350).
+(sun shadow range, 80 ... 500 m, default 350), `--nocarmat` (car materials off: the game's unlit car), `--scenery`
+(car reflects the scenery), `--reflect=<k>` (car reflection strength, 0 ... 2), `--matview` (car material classes in
+flat colours), `--print-fps` (with `--shot`: vsync off, prints the mean FPS from frame 61 to the shot).
 Screenshot runs (`--shot`) start in D, every other start in N.
 
 Race simulation (panel checkbox "Race simulation", or `--race`; default off): switches on the game's race logic:
@@ -483,7 +485,8 @@ a car change loads its model. From the data and the EXE:
   the Viper is 1.92 m wide (= PBS width) and 4.52 m long (PBS 4.45). Game axes x right, y up, z forward; x is
   negated like the TRI data. The model's origin is the car's origin on the road (the tyres reach 2.3 cm below
   it), placed with the body's transform as before (heading, pitch, roll, height).
-- Textures unshaded (their shading is painted in, the game draws them unlit), `!PAL` palette, index 255 by
+- Textures: in the game unshaded (their shading is painted in, the game draws them unlit; NFSSE Reloaded lights
+  them per material, see "Car materials" below, switchable back to the game's look), `!PAL` palette, index 255 by
   alpha scissor; backfaces culled, two-sided polygons twice.
 - Tail lights: the pixels of palette index 254 get the car type's colour from the EXE's table, the lit one while
   the brake pedal is above 10 (`0x66921`), as in the game.
@@ -557,6 +560,53 @@ Not as in the game (modernisation, see toolkit/docs/EXE.md "Car model" for what 
   already uses most of the rear's 1.75 cm on a full-throttle landing. The game's bounce after long jumps lifts the
   car again one frame after the touchdown, so most of that compression happens in the air. Trace:
   `verify/heave.gd` (AL1 jumps, prints, no check).
+
+### Car materials (lit car, reflections)
+
+Not in the game (modernisation). The game draws the car unlit; NFSSE Reloaded lights it like the track (sun,
+sun shadows of the track and of the car itself, ambient, tunnel light) and gives each part of it its own material.
+
+- Material maps: the models are split only by texture, and paint, windows, black trim and lamps are painted into
+  the same pictures, so `materials/<CAR>.json` (in the repository: no game pixels, only class letters and UV
+  shapes) gives every texel a class: paint, glass, trim (black plastic, grilles, underside), chrome (chrome,
+  headlights), rubber, light (lamp lenses). Format: toolkit/docs/FORMATS.md "Car material maps". At load each
+  texture's entry is rasterised into a class-id texture of the texture's size (nearest). Written by
+  `python3 toolkit/nfsse/car_materials.py suggest cars/model/<CAR> materials/<CAR>.json` (colour heuristic: near
+  black = trim, grey = glass (darker grey = trim), bright grey = chrome, saturated red/orange/yellow away from the
+  paint colour and the tail-light texels = light, the rest paint; white, silver and black cars by the grey value of
+  the paint) and corrected by hand: `regions` (rectangles or polygons in UV or, with `"px": true`, in texels) are
+  painted over the heuristic grid; the grid letters can be edited too. `car_materials.py preview` writes the
+  textures with the classes tinted in, `check` validates a map.
+  State: F512TR and DVIPER hand-corrected (windscreens, side and rear windows, headlights, exhausts, vents,
+  number plates); ANSX, CZR1, LDIABL, MRX7, P911, TRAFFC, TSUPRA are the heuristic's proposal, not checked by hand
+  (the white NSX gets glass on some shaded paint, the black Diablo's windows count as paint). A car without a map
+  is drawn as paint everywhere (lit, with the paint values).
+- Shaders: `BODY_LIT_SHADER` / `TYRE_LIT_SHADER` use Godot's standard lighting (sun, its shadows with the
+  soft-shadow and shadow-distance settings, ambient, environment radiance), so a level, sunlit surface shows the
+  texture's own colour (sun × sin(elevation) + ambient ≈ 1, as on the track) and faces turned away from the sun
+  the ambient only. The model has no normals: per corner the area-weighted mean of the face normals at that
+  position within 40° (`CREASE_DEG`). No self-shadow acne with the sun's biases (roof, rear deck, wings checked).
+  Wheel wells, tyre blur, grooves and the brake lights work as before; lit brake-light texels also glow a little
+  (`TAIL_GLOW`), so they stay red in a shadow.
+- Per class (`MAT_PARAMS`): paint = diffuse base with little specular under a glossy clear coat (sun highlight,
+  Fresnel reflection of the sky); glass = smooth, Fresnel reflection; trim and rubber = matt; chrome = metallic
+  (reflection tinted by the texture); light = smooth plastic. Tyres: rubber matt, the rim's light grey texels a
+  little metallic.
+- Reflections: the horizon panorama is a sky shader, and Godot renders the sky into its radiance cubemap, so paint,
+  glass and chrome reflect the track's own sky and horizon. "Reflect scenery" (default off, `--scenery`): a
+  ReflectionProbe that moves with the car and renders the track around it every frame; the car is on its own render
+  layer (20), which the probe does not render and which alone receives its reflection. In tunnels the reflections
+  fade out with the sun (the sky must not shine on a car in a tunnel); the car there shows the texture colour as
+  before.
+- Game panel: "Car materials" (default on; off = the old unlit shaders, pixel-identical to before: checked with
+  screenshots on CL1, AL1, CL3, both cars, chase near and far), "Reflect scenery", "Reflections × k" slider (0 ... 2,
+  scales specular, clear coat and metallic). Command line: `--nocarmat`, `--scenery`, `--reflect=<k>`, `--matview`
+  (the classes in flat colours: paint blue, glass cyan, trim orange, chrome white, rubber brown, light magenta).
+- Cost (M4 Pro, 1600×900, chase view, `--print-fps` = mean over frames 61 ... 900 of a `--shot` run, vsync off):
+  car materials about +0.05 ... 0.1 ms (CL1 5.0 -> 5.1 ms, AL1 4.58 -> 4.63 ms), "Reflect scenery" about +0.5 ms
+  more (CL1 5.5 ms, AL1 5.1 ms).
+- Check: `verify/car_materials.gd` (in `run_all.sh`): every exported car has a valid, complete map, each body
+  material gets its class texture, the switch restores the unlit shaders.
 
 ## Cockpit view
 
