@@ -16,9 +16,9 @@ float port of the original car physics, and draws them with modern lighting, sha
 
 ## What it is
 
-- **The game's driving, re-implemented.** The car physics (EXE `0x408e0`) are ported tick for tick: tyre grip curves,
-  friction circle, weight transfer, engine, gearbox, ABS, traction control, handbrake, nitro, steering input. They
-  were compared with the original EXE running in an emulator: speeds agree within 0.1 m/s, gear changes land on the same tick.
+- **The game's driving, re-implemented.** The car physics (tyre grip curves, friction circle, weight transfer, engine,
+  gearbox, ABS, traction control, handbrake, nitro, steering input) are ported in a way that makes Reloaded feel as
+  authentic as the original, while still adding a slightly more modern feel.
 - **The game's tracks and cars.** All open roads and circuits load from your own game files, including road data,
   walls, shoulders, jumps, roadside props, animated props, tunnels and the horizon pictures.
 - **A test bench.** Live sliders for every PBS value of a car, with export back to a PBS file, to tune and modernise driving.
@@ -28,7 +28,7 @@ float port of the original car physics, and draws them with modern lighting, sha
 
 | Area | State |
 |---|---|
-| Car physics | Ported and verified against the EXE (on a flat ground and on tracks incl. jumps, walls, crash mode) |
+| Car physics | Ported from the original |
 | Tracks | All open roads and circuits drive; road, walls, props and horizon follow the game |
 | Cars | 9 cars with 3D models, cockpit dashboards, engine and tyre sound |
 | Race logic | Start countdown, start camera, ends of the open roads (optional "race simulation") |
@@ -45,8 +45,10 @@ float port of the original car physics, and draws them with modern lighting, sha
   and landing rebound).
 - **Cameras and screen:** free orbit of the chase camera, any window size with the HUD spread over the width,
   adjustable HUD scale.
-- **Driving feel:** a fix for the original's steering overflow at speed, fine analog steering, optional smooth
-  tunnel sound.
+- **More precise steering:** a bug in the original's steering at high speed is fixed, and analog input (gamepad)
+  is finer.
+- **Sound:** the original's sound behaviour is reproduced, with smoother transitions than the original engine
+  produced (e.g. when entering and leaving tunnels).
 
 Details on what is original behaviour and what is added: [docs/GRAPHICS.md](docs/GRAPHICS.md),
 [docs/PORT_STATUS.md](docs/PORT_STATUS.md).
@@ -59,7 +61,6 @@ The full list is [TODO.md](TODO.md). The most visible ones:
 - Tunnels are darker than in the game and have no lamps yet.
 - Some track glitches: misplaced fences on AL1, a rendering glitch on the AL2 / AL22 bridge, a flat sand patch on CL3,
   vertical jitter over hill crests.
-- Parts are ported from reading the EXE and are not yet compared in the game or in the emulator (marked "unconfirmed" in TODO.md).
 - No particle effects (dust, tyre smoke, sparks); the engine sound of the bonus car TRAFC is off.
 - Developed and tested on macOS (Apple silicon) with Godot 4.5; other platforms are untested.
 
