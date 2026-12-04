@@ -58,6 +58,10 @@ var pbs := {}                       # the JSON the car came from
 var car_name := "car"
 var model_box := Vector3.ZERO       # the 3D model's box in m (x width, y height, z length; +0x64e/+0x652/+0x64a), 0 = none
 var mode_m := false                 # global flag [0x4dd2c]: the rally mode cheat; 0 in a normal race
+var nitro_cheat := false            # global flag [0x4cca0]: the NITRO cheat (typed in the menu, 0x44ace); 0 normally
+var nitro_keys := false             # input: N held together with a Shift key or B (0x3edbb; read only with the cheat)
+var nitro_combo := false            # input: both shift bits of the control word (0x3000), which the input code sets
+                                    # for B + R + W held with the automatic gearbox (0x48dfc); no cheat needed
 var auto_shift := true              # automatic gearbox (player option): shifts by 0x188a0, efficiency x 248/256;
                                     # change it while driving with set_automatic()
 var start_in_gear := false          # tests: reset() puts the car in D / 1st with the clutch engaged (the state the
@@ -89,6 +93,11 @@ var clutch := false                 # +0x3f1, engaged
 var clutch_ticks := -1              # +0x3bd, countdown of a gear change; -1 = none
 var shifting := false               # +0x3f9, throttle cut during a gear change
 var wheelspin := false              # [0xc288], set by the engine in first gear, cleared every tick
+var nitro := false                  # this tick: the nitro block 0x3ed8e forced full throttle and x 4 engine force
+var nitro_on := false               # [0xc31c]: a NITRO cheat boost was started and its lockout has not ended
+var nitro_end := 0                  # [0xc314] / [0xc318]: timer value up to which the boost runs / the lockout lasts
+var nitro_lock := 0
+var timer_ticks := 0                # physics ticks since the car was made: the 100 Hz timer [0xd100] = ticks x 10/3
 var rear_flags := 0                 # +0x426: 1 = slip angle capped / sliding, 2 = over the limit under power, 4 = sliding
 var front_flags := 0                # +0x425, same for the front axle
 var slide_f := 0.0                  # +0x405 slide amount front (0..150, tyre force unit); +0x409 rear
@@ -479,10 +488,36 @@ func _select_gear() -> void:
 		if rl < int(sr[gear - 1]) * 15 / 16:
 			rpm_road = rl; gear -= 1
 
+## Nitro block at the start of the engine force (0x3ed8e..0x3eea8), only with the clutch engaged.
+## With the NITRO cheat ([0x4cca0]) for the local player in a single machine game: N with a Shift key or B
+## starts a boost when none runs ([0xc31c]): rpm = redline + 1200, boost up to timer + 200, lockout up to
+## timer + 400 (the 100 Hz timer [0xd100]: 2 s boost, 2 s more before the next one). Otherwise, for a human
+## player's car: every tick its control word carries both shift bits ([0x4ccac], 0x49445), boost with
+## rpm = redline + 1200. A boost tick sets the throttle pedal +0x3b1 to 255 (it stays there for the input code)
+## and makes _engine skip the engine braking / rev limiter and multiply the torque force by 4.
+## SIMPLIFIED: the timer runs in steps of 10/3 per physics tick (the game's is real time, so several ticks of
+## one frame see the same value); [0xc31c] is also cleared while the timer is under 100 (the first second
+## after the program start), left out. Returns whether this tick is a boost tick.
+func _nitro() -> bool:
+	if not clutch: return false                       # 0x3ed88: the block is skipped with the clutch open
+	if nitro_cheat:
+		var now := timer_ticks * 10 / 3
+		if nitro_keys and not nitro_on:               # 0x3edbb..0x3ee1d
+			nitro_on = true; nitro_end = now + 200; nitro_lock = now + 400
+			rpm = int(p.redline) + 1200
+		if not nitro_on: return false
+		if now > nitro_end:
+			if now > nitro_lock: nitro_on = false      # 0x3ee5b
+			return false
+	elif not nitro_combo: return false                # 0x3ee6d: car index < humans [0x4da30], [0x4ccac + 4 x index]
+	else: rpm = int(p.redline) + 1200
+	pedal_pos = 255
+	return true
+
 ## Engine force (0x3ed68) in the scaled-up unit of the tyre forces: x drive_scale/256 here, the sum of
 ## the axle forces is scaled back by 1/drive_scale in the tick (0x40ff6). Uses the car-frame speed
-## of the previous tick. SIMPLIFIED: the burnout / forced-throttle block at 0x3ed8e is left out.
-func _engine(pedal: int) -> float:
+## of the previous tick. boost: a nitro tick (_nitro, 0x3ed8e): no engine braking, torque force x 4.
+func _engine(pedal: int, boost := false) -> float:
 	var ratio := _ratio8(gear)
 	var redline := int(p.redline)
 	var f := 0.0
@@ -492,7 +527,7 @@ func _engine(pedal: int) -> float:
 			f = floorf(-float(rpm_road - rpm) * 8.0 * p.engine_brake / 256.0) * ratio / 256.0
 		else:
 			var limit := (redline * pedal) >> 8
-			if rpm > limit:
+			if rpm > limit and not boost:
 				# over the throttle-limited rpm: engine braking, at most 16 x v
 				f = floorf(float(rpm - limit) * p.engine_brake / 256.0) * abs(ratio) / 256.0
 				if f > 16.0 * abs(v_long): f = -16.0 * v_long
@@ -507,6 +542,7 @@ func _engine(pedal: int) -> float:
 					wheelspin = true
 				else:
 					f = f * pedal / 256.0
+				if boost: f *= 4.0                    # 0x3f05b
 	f *= float(int(_mode("drive_scale")) >> 6) / 4.0
 	var spin := false
 	if mode_m and _surface().spin and abs(f) > lim_rear and rpm < redline and pedal > 240:
@@ -759,7 +795,10 @@ func _tick(throttle: float, brake: float, steer_in: float, shift := 0) -> void:
 	if not steer_input: pass
 	elif steer_analog: _steer_analog(steer_in)
 	else: _steer_keys(signi(int(roundf(steer_in))) if abs(steer_in) >= 0.5 else 0)
-	# shift keys, then the pedals (0x48990 calls 0x48714 first); in R the throttle drives backwards
+	# shift keys, then the pedals (0x48990 calls 0x48714 first); in R the throttle drives backwards.
+	# Both shift bits mean nitro: the control word reader clears them (0x49453)
+	timer_ticks += 1
+	if nitro_combo: shift = 0
 	_shift_keys(shift)
 	if ramp_pedals: _pedals(throttle, brake)
 	else:
@@ -771,7 +810,9 @@ func _tick(throttle: float, brake: float, steer_in: float, shift := 0) -> void:
 	var was_shifting := shifting
 	_gearbox()
 	if was_shifting and not shifting: pedal = pedal_pos        # 0x3ea07
-	var drive := _engine(pedal)
+	nitro = _nitro()
+	if nitro: pedal = 255                                       # +0x3b1, read by the rest of the tick
+	var drive := _engine(pedal, nitro)
 	over_rear = 0.0                                             # 0x40aab
 	# gear lever animation and shift sound (0x40c18): 16 at a gear change, counts down to 12, waits
 	# there for the end of the clutch countdown, and at 11 the game plays the shift sound
