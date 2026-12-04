@@ -62,7 +62,7 @@ static reading, not checked by emulation or in the game.
   "engine blown?".)
 - [ ] Car to car collisions, traffic, opponents, police: **missing**; formula documented (`0x1c6a4`,
   `0x1e314`, impulse `0x2afb8` not read).
-- [ ] Phantom collision on Rusty Springs (TR1) and TR2-TR4 (Sebastian, 2026-12-03): shortly before the first arch ahead of the
+- [x] FIXED 2026-12-03 (`_roll_pull` now wraps the node heading step; verify/phantom_drive.gd shows 0 roll-pull ticks, laps faster; to be confirmed by Sebastian in the game; the cause text below is kept for the record). Phantom collision on Rusty Springs (TR1) and TR2-TR4 (Sebastian, 2026-12-03): shortly before the first arch ahead of the
   last right-hand bend, on the inside of the bend, something rams the car. It is not the track walls (barrier
   distance). Suspects: a prop/sign hit box (`prop_hit.gd`, props hit 3 on the AL1 drive; check TR1 separately) or a roadside object
   placed too close to the road, the sign gate `0x1c918` (`+0x80` assumption, see above), or the TRI wall type /
@@ -89,7 +89,7 @@ static reading, not checked by emulation or in the game.
   plays it for a hard wall (wall type 0 in the TRI, `0x4036b`/`0x4041a`), so this is probably not that branch:
   look at the softer lateral push (wall types other than 0, the shoulder/surface code `0x4030c`/`0x403c3`, the
   lateral limit) and at the prop/sign hit (no crash sound?) first. Log which branch pushes the car.
-  **Cause found (2026-12-03, analysis only, nothing fixed):** not the track data and not a wall or prop, but
+  **Cause found (2026-12-03), fixed in car_model.gd:** not the track data and not a wall or prop, but
   the heading pull while rolled, `CarModel._roll_pull` (`0x41565`). It takes `heading[next] − heading[this]`
   unwrapped; where a node pair crosses ±180° the step is ~±357°, and on a banked node (|roll| > 3 units) the
   heading turns by sin(roll) × v × 2π / 128 per tick: 15° (TR1) to 40° (TR2, TR4 with 20° bank) per tick for 3 to 4
