@@ -922,10 +922,12 @@ func _add_shadow_controls(box: VBoxContainer) -> void:
 	ds.value_changed.connect(dist); dist.call(ds.value)   # (a Range outside the tree emits no value_changed)
 	var drow := HBoxContainer.new(); box.add_child(drow); drow.add_child(dl); drow.add_child(ds)
 
-## Game panel: "Car materials" (CarMesh.materials_on; --nocarmat) and the reflection strength slider 0 ... 2 (--reflect=<k>); --matview shows the material classes.
+## Game panel: "Car materials" (CarMesh.materials_on; --nocarmat), "Reflect scenery" (CarMesh.scenery; --scenery)
+## and the reflection strength slider 0 ... 2 (--reflect=<k>); --matview shows the material classes.
 func _add_car_look_controls(box: VBoxContainer) -> void:
 	var args := OS.get_cmdline_user_args()
 	CarMesh.materials_on = not "--nocarmat" in args
+	CarMesh.scenery = "--scenery" in args
 	CarMesh.matview = "--matview" in args
 	for a in args:
 		if a.begins_with("--reflect="): CarMesh.reflect_strength = clampf(float(a.substr(10)), 0.0, 2.0)
@@ -934,7 +936,9 @@ func _add_car_look_controls(box: VBoxContainer) -> void:
 	var row := HBoxContainer.new(); box.add_child(row)
 	var mat := CheckBox.new(); mat.text = "Car materials"; mat.button_pressed = CarMesh.materials_on
 	mat.toggled.connect(func(on: bool) -> void: CarMesh.materials_on = on; refresh.call())
-	for cb: CheckBox in [mat]: cb.focus_mode = Control.FOCUS_NONE; row.add_child(cb)
+	var sce := CheckBox.new(); sce.text = "Reflect scenery"; sce.button_pressed = CarMesh.scenery
+	sce.toggled.connect(func(on: bool) -> void: CarMesh.scenery = on; refresh.call())
+	for cb: CheckBox in [mat, sce]: cb.focus_mode = Control.FOCUS_NONE; row.add_child(cb)
 	var rl := Label.new(); rl.add_theme_font_size_override("font_size", 13)
 	var rs := HSlider.new(); rs.min_value = 0.0; rs.max_value = 2.0; rs.step = 0.05; rs.value = CarMesh.reflect_strength
 	rs.focus_mode = Control.FOCUS_NONE; rs.size_flags_horizontal = Control.SIZE_EXPAND_FILL

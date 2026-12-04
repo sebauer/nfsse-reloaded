@@ -150,10 +150,18 @@ const TAIL_GLOW := 0.6
 ## Smooth normals for the lit body: a corner takes the area-weighted mean of the face normals around its position
 ## that differ from its own face by less than CREASE_DEG (the game's model has no normals; it is drawn unlit).
 const CREASE_DEG := 40.0
+## Reflect scenery (panel, --scenery, default off): a ReflectionProbe that moves with the car and renders the
+## track around it every frame (Godot Forward+), so paint and glass mirror the road side, not only the sky. The car
+## itself is on layer CAR_LAYER, which the probe does not render; the probe's reflection reaches only that layer.
+const CAR_LAYER := 1 << 19
+const PROBE_SIZE := Vector3(80, 40, 80)
+const PROBE_HEIGHT := 0.9
+const PROBE_MAX_DISTANCE := 250.0
 
 static var materials_on := true         # "Car materials"
 static var reflect_strength := 1.0      # "Reflection strength"
 static var matview := false             # --matview: the classes in their preview colours
+static var scenery := false             # "Reflect scenery"
 static var _shaders := {}               # shader code -> Shader (shared by all materials)
 
 const TYRE_SHADER := """
@@ -323,6 +331,7 @@ var mat_map := {}                       # texture key -> entry of materials/<CAR
 var mat_source := ""                    # the map's 'source' ("" = no map)
 var look := []                          # [ShaderMaterial, lit shader, unlit shader] of every body and tyre material
 var daylight := 1.0                     # 0 in tunnels (set_daylight)
+var probe: ReflectionProbe              # "Reflect scenery", null while off
 
 ## The model of `car` or null if it has not been exported.
 static func create(car: String) -> CarMesh:
@@ -429,7 +438,7 @@ func _build_model(mdl: Dictionary, dir: String, off: Color, on: Color, root: Nod
 		sm.set_shader_parameter("grooves", float(TYRE_GROOVES))
 		var q: Array = quads.get(k, [])
 		var mi := MeshInstance3D.new(); mi.name = "tyre_mesh"
-		mi.mesh = _tyre_mesh(q, centre, sx, piv_in, w, r); mi.material_override = sm
+		mi.mesh = _tyre_mesh(q, centre, sx, piv_in, w, r); mi.material_override = sm; mi.layers = CAR_LAYER
 		spin.add_child(mi)
 		wheels[k] = {"pivot": pivot, "spin": spin, "front": front, "angle": 0.0, "mat": sm, "centre": centre,
 				"radius": r, "width": w}
@@ -495,7 +504,7 @@ func _build_model(mdl: Dictionary, dir: String, off: Color, on: Color, root: Nod
 		var arr := []; arr.resize(Mesh.ARRAY_MAX); arr[Mesh.ARRAY_VERTEX] = liner
 		var lam := ArrayMesh.new(); lam.add_surface_from_arrays(Mesh.PRIMITIVE_TRIANGLES, arr)
 		lam.surface_set_material(0, lm)
-		var li := MeshInstance3D.new(); li.mesh = lam; li.name = "wells_mesh"; body_root.add_child(li)
+		var li := MeshInstance3D.new(); li.mesh = lam; li.name = "wells_mesh"; li.layers = CAR_LAYER; body_root.add_child(li)
 	# body: one ArrayMesh, a surface per texture; the tyre quads and the inner discs 'circ' are replaced by the
 	# 3D tyres (only where the wheel was built)
 	var body := ArrayMesh.new()
@@ -546,7 +555,7 @@ func _build_model(mdl: Dictionary, dir: String, off: Color, on: Color, root: Nod
 		arr[Mesh.ARRAY_NORMAL] = normals.slice(at, at + verts.size()); at += verts.size()
 		body.add_surface_from_arrays(Mesh.PRIMITIVE_TRIANGLES, arr)
 		body.surface_set_material(body.get_surface_count() - 1, mats[pt[0]])
-	var bi := MeshInstance3D.new(); bi.mesh = body; bi.name = "body_mesh"; body_root.add_child(bi)
+	var bi := MeshInstance3D.new(); bi.mesh = body; bi.name = "body_mesh"; bi.layers = CAR_LAYER; body_root.add_child(bi)
 
 ## A model vertex (units, game axes) in metres in the Reloaded frame (x negated).
 func _mv(p: Array) -> Vector3:
@@ -795,7 +804,7 @@ static func smooth_normals(v: PackedVector3Array) -> PackedVector3Array:
 		out[i] = sum.normalized() if sum.length() > 0.0 else own
 	return out
 
-## Puts the look settings (materials_on, reflect_strength, matview and this car's daylight) on the
+## Puts the look settings (materials_on, reflect_strength, matview, scenery and this car's daylight) on the
 ## materials. Off: the unlit shaders, exactly the old look.
 func apply_look() -> void:
 	var k := reflect_strength * daylight
@@ -811,6 +820,7 @@ func apply_look() -> void:
 			a.append(Vector4(p[0], p[1], p[2], p[3])); ccr.append(p[4])
 			var c: Color = p[5]; col.append(Vector4(c.r, c.g, c.b, 1.0))
 		m.set_shader_parameter("cls_a", a); m.set_shader_parameter("cls_ccr", ccr); m.set_shader_parameter("cls_col", col)
+	_set_probe(materials_on and scenery)
 
 ## Daylight on the car (1 outside, 0 deep in a tunnel; main.gd _tunnel_light): fades the reflections.
 func set_daylight(d: float) -> void:
@@ -818,6 +828,21 @@ func set_daylight(d: float) -> void:
 	daylight = d
 	var k := reflect_strength * daylight
 	for l: Array in look: (l[0] as ShaderMaterial).set_shader_parameter("refl_k", k)
+
+## "Reflect scenery": a ReflectionProbe at the car (see CAR_LAYER), updated every frame.
+func _set_probe(on: bool) -> void:
+	if on == (probe != null): return
+	if not on:
+		probe.queue_free(); probe = null; return
+	probe = ReflectionProbe.new(); probe.name = "scenery_probe"
+	probe.size = PROBE_SIZE; probe.position = Vector3(0, PROBE_HEIGHT, 0)
+	probe.update_mode = ReflectionProbe.UPDATE_ALWAYS
+	probe.max_distance = PROBE_MAX_DISTANCE
+	probe.ambient_mode = ReflectionProbe.AMBIENT_DISABLED
+	probe.cull_mask = 0xFFFFF & ~CAR_LAYER
+	probe.reflection_mask = CAR_LAYER
+	probe.blend_distance = 0.0
+	add_child(probe)
 
 ## Per drawn frame: body lean, low-poly switch (by the camera), steering, wheel roll and brake lights from the
 ## car's state. Wheel speed: the road speed (+0x68) for free wheels, the engine's road speed (+0x6c, above it while
