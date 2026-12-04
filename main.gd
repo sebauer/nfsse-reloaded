@@ -123,7 +123,7 @@ const SUN_SHADOW_NORMAL_BIAS := 0.5
 ## 110 m (default, the author's choice 2026-12-04): splits 5.6 / 17.4 / 45.6 m, fade from 94 m; 350 m: 10 / 35 /
 ## 104 m, fade from 334 m; 500 m: 12 / 43 / 135 m. The near splits grow much slower than d (square root for the
 ## first); the doubled shadow atlas (project.godot, 8192) keeps the car's shadow as sharp.
-const SUN_SHADOW_MAX_DISTANCE := 110.0
+const SUN_SHADOW_MAX_DISTANCE := 500.0
 const SUN_SHADOW_DIST_MIN := 80.0
 const SUN_SHADOW_DIST_MAX := 500.0
 const SUN_SHADOW_REF_DISTANCE := 80.0
