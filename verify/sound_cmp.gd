@@ -7,6 +7,9 @@ extends SceneTree
 # cam: [TRI x, y, z], yaw (1/256 circle)}, ...]}: one sound pass per case with that event set on the car and the
 # camera placed as given; one line per case: [slot, vol, pan] of the one-shot started, or [] (the one-shots
 # 0x52d2c with voice -1, 0x7fb58).
+# With {ambient: [{mode, v (16.16 m/s), surf, sf (16.16), in_car, dist, angle, rand: [3 values]}, ...], track}: the
+# track-section sounds, one sound_pass per tick on a one-node road with that mode; one line per tick: ev ([slot,
+# channel, vol, pan] of the one-shots), nrand (rand() values used), ch (as above).
 var car: CarModel
 var snd: CarSound
 func _initialize() -> void:
@@ -28,6 +31,9 @@ func _initialize() -> void:
 		quit(1)
 		return
 	snd.in_car = true; snd.fx_volume = 127
+	if cfg.has("ambient"):
+		_ambient(cfg.ambient, int(cfg.track), dst)
+		return
 	if cfg.has("oneshots"):
 		_oneshots(cfg.oneshots, dst)
 		return
@@ -49,6 +55,42 @@ func _initialize() -> void:
 				if c.active(): ch[str(k)] = [c.slot, c.vol, c.pitch, c.pan]
 			out += JSON.stringify({"rpm": car.rpm, "gear": car.gear, "pedal": car.sound_pedal, "sf": car.slide_f,
 				"sr": car.slide_r, "ev": ev, "ch": ch}) + "\n"
+	FileAccess.open(dst, FileAccess.WRITE).store_string(out)
+	quit()
+
+## Track-section sounds: a one-node closed road whose mode is set per tick, the track number for the bank and the
+## track-5 / track-7 branches; speed, surface, front slide, view and the rand() values given per tick.
+func _ambient(ticks: Array, track: int, dst: String) -> void:
+	var road := TrackRoad.new()
+	road.count = 1; road.closed = true; road.mode = PackedInt32Array([3])
+	car.track = road; car.track_number = track
+	var err := snd.load_car("DVIPER")              # the collision bank of this track (COLLSWMT on 7)
+	if err != "":
+		print("ERROR: ", err)
+		quit(1)
+		return
+	# the emulator's mixer model has no detune: one-shots last exactly samples / rate
+	for s: int in snd.slots: snd.slots[s].meta["detune_random"] = 0
+	car.rpm = 4000; car.sound_pedal = 200; car.slide_r = 0.0; car.accel_lat = 0.0
+	var re := RegEx.create_from_string("^slot (\\d+) ch (-?\\d+) vol (\\d+) pan (\\d+)")
+	var out := ""
+	for t: Dictionary in ticks:
+		road.mode[0] = int(t.mode)
+		car.speed_est = float(t.v) / 65536.0; car.surface = int(t.surf); car.slide_f = float(t.sf) / 65536.0
+		snd.in_car = bool(t.in_car)
+		snd.rand_feed = (t.rand as Array).duplicate()
+		snd.last_events.clear()
+		snd.sound_pass(Vector2i(int(t.dist), int(t.angle)))
+		var ev := []
+		for e in snd.last_events:
+			var m := re.search(e)
+			if m != null:
+				ev.append([int(m.get_string(1)), int(m.get_string(2)), int(m.get_string(3)), int(m.get_string(4))])
+		var ch := {}
+		for k: int in snd.channels:
+			var c: CarSound.Channel = snd.channels[k]
+			if c.active(): ch[str(k)] = [c.slot, c.vol, c.pitch, c.pan]
+		out += JSON.stringify({"ev": ev, "nrand": 3 - snd.rand_feed.size(), "ch": ch}) + "\n"
 	FileAccess.open(dst, FileAccess.WRITE).store_string(out)
 	quit()
 

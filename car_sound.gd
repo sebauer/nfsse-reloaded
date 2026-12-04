@@ -1,6 +1,7 @@
 ## The player car's sounds as the EXE drives them (toolkit/docs/EXE.md "Car sound"): engine with its on-throttle
 ## and off-throttle loop, wind/road noise, tyre squeal per axle, gear shift, the crash one-shots (wall, roadside
-## object, landing after a jump, impacts in the crash mode), horn and the roadside loop of some track sections.
+## object, landing after a jump, impacts in the crash mode), horn, and the sounds of the track sections: wind in
+## tunnels and on bridges, the roadside loop, the bridge rattle and tunnel sound of track 5 (TR6).
 ##
 ## The samples come from the game's sound banks, exported with
 ## `python3 toolkit/nfsse/bnk.py export <game>/SIMDATA/SOUNDBNK cars/sounds` (EA data, ignored by git).
@@ -13,10 +14,14 @@ extends Node
 
 const SOUND_DIR := "res://cars/sounds"
 ## Bank of the player car (EXE table 0x524c0, by car number) and the collision bank of a normal race
-## (0x52550; COLLSWMT on track 7, COLLSB* with the 8-bit sound setting).
+## (0x52550: COLLSWMT on track number 7 = TR7, COLLSWWT else; COLLSB* with the 8-bit sound setting, not used here).
 const CAR_BANK := {"TSUPRA": "SUPRA_SW", "LDIABL": "DIABLOSW", "P911": "911_SW", "CZR1": "ZR1_SW",
 		"F512TR": "TR512_SW", "DVIPER": "VIPERSW", "ANSX": "NSX_SW", "MRX7": "RX7_SW", "TRAFFC": "TRAFFC"}
 const COLL_BANK := "COLLSWWT"
+const COLL_BANK_TR7 := "COLLSWMT"
+## Track numbers [0x4da12] (CarModel.TRACK_NUMBERS) with ambient sounds of their own (0x53338)
+const TRACK_TR6 := 5         # bridge rattle (slot 33) and random tunnel sound (slot 80)
+const TRACK_TR7 := 7         # COLLSWMT bank, left roadside loop = slot 61 at pitch 0
 
 # slots (0x52670, 0x52b10, 0x52c38, 0x5316c, 0x533f1)
 const SLOT_ENGINE_ON := 1
@@ -32,6 +37,9 @@ const SLOT_WIND := 41
 const SLOT_SKID_FRONT := 42
 const SLOT_SKID_REAR := 43
 const SLOT_ROADSIDE := 62
+const SLOT_ROADSIDE_TR7 := 61       # COLLSWMT has 61 instead of 62
+const SLOT_BRIDGE_TR6 := 33         # track 5 bridges: restarted on voice 4 every tick (0x5356d)
+const SLOT_TUNNEL_TR6 := 80         # track 5 tunnels: now and then on voice / channel 15 (0x53471)
 # mixer channels the slots above end up on (the channel masks of their headers)
 const CH_ENGINE_OFF := 1
 const CH_FRONT := 4          # front tyres, and every one-shot of the car: shift sound, crashes
@@ -40,6 +48,10 @@ const CH_ENGINE_ON := 6
 const CH_ROADSIDE := 11
 const CH_REAR := 12
 const CH_HORN := 14
+## Volume of slot 33 on the bridges of track 5 (jump table 0x5331c in the code), index = 2 x speed / 10 - 2
+## (speed in whole m/s, car +0x70): 10..14 m/s 25, 15..24 30, 25..29 40, 30..34 50, 35..39 65, 40..44 75;
+## outside the table (below 10 m/s, from 45 m/s on) 2 x speed, at most 127.
+const BRIDGE_VOLUME: Array[int] = [0x19, 0x1e, 0x1e, 0x28, 0x32, 0x41, 0x4b]
 
 ## Volume curve of the engine crossfade, data 0xdf50 (129 dwords), index = smoothed throttle / 2.
 const VOLUME_CURVE: Array[int] = [0, 3, 7, 10, 13, 16, 19, 22, 24, 27, 29, 31, 33, 35, 37, 39, 41, 43, 45,
@@ -50,7 +62,7 @@ const VOLUME_CURVE: Array[int] = [0, 3, 7, 10, 13, 16, 19, 22, 24, 27, 29, 31, 3
 		118, 119, 119, 119, 120, 120, 121, 121, 122, 122, 122, 123, 123, 124, 124, 125, 125, 125, 126,
 		127, 127]
 const TUNNEL_MODES: Array[int] = [4, 7, 9, 12, 13]     # node +7 (0x400af): car +0x4aa
-const BRIDGE_MODES: Array[int] = [5, 18]               # car +0x4c6: the wind pitch swings
+const BRIDGE_MODES: Array[int] = [5, 18]               # car +0x4c6: the wind pitch swings (track 5: slot 33)
 const ROADSIDE_LEFT_MODES: Array[int] = [14, 17]       # car +0x4ca: slot 62 on the left
 const ROADSIDE_RIGHT_MODES: Array[int] = [15, 18]      # car +0x4ce: slot 62 on the right
 
@@ -110,6 +122,10 @@ var roadside_vol := 0        # [0xe370]
 var roadside_pan := 0        # [0xe374]
 var rear_pitch := 64         # [0xded8 + 4 x 12]: the rear squeal keeps the pitch it started with
 var engine_pitch := 0        # [0xe364]
+## Tests only: values for the game's random number calls (0x91e04, low 16 bits used), taken before randi()
+var rand_feed: Array = []
+var _car_name := ""          # the car whose banks are loaded
+var _coll_loaded := ""       # the collision bank loaded with it
 var _bus_names: Array[StringName] = []
 
 func _exit_tree() -> void:
@@ -130,11 +146,13 @@ func load_car(car_name: String) -> String:
 	stop_all()
 	slots.clear()
 	hint = ""
+	_car_name = car_name
+	_coll_loaded = _coll_bank()
 	var bank: String = CAR_BANK.get(car_name.trim_suffix("_tuned"), "")
 	if bank == "":
 		hint = "No sound: no sound bank known for %s" % car_name
 		return hint
-	for b in [bank, COLL_BANK]:
+	for b in [bank, _coll_loaded]:
 		var err := _load_bank(b)
 		if err != "":
 			slots.clear()
@@ -144,8 +162,18 @@ func load_car(car_name: String) -> String:
 	_start_loops()
 	return ""
 
+## Collision bank for the car's track (0x52550): COLLSWMT on track 7, else COLLSWWT.
+func _coll_bank() -> String:
+	return COLL_BANK_TR7 if car != null and car.track_number == TRACK_TR7 else COLL_BANK
+
+## The game's rand() (0x91e04), the low 16 bits as the sound code uses them.
+func _rand16() -> int:
+	if not rand_feed.is_empty(): return int(rand_feed.pop_front()) & 0xffff
+	return randi() & 0xffff
+
 func _reset_state() -> void:
-	throttle_smooth = 0; wind_pitch = 64; wind_swing_up = false
+	# [0xe36c] starts as 1 in the EXE's data (not reset per race): the first bridge swings the pitch up
+	throttle_smooth = 0; wind_pitch = 64; wind_swing_up = true
 	roadside_vol = 0; roadside_pan = 0; rear_pitch = 64; engine_pitch = 0
 
 func _load_bank(bank: String) -> String:
@@ -342,7 +370,14 @@ func _mode() -> int:
 
 func _on_tick() -> void:
 	last_events.clear()
-	if car == null or slots.is_empty(): return
+	if car == null: return
+	# the game loads the collision bank per race (0x52774): reload it when the track changed to or from TR7
+	if _car_name != "" and _coll_bank() != _coll_loaded: load_car(_car_name)
+	if slots.is_empty(): return
+	sound_pass(camera_geometry(source_pos, listener_pos, listener_yaw))
+
+## One sound pass with the camera geometry `geo` (0x7fb58: distance 16.16 m, angle 1/256 circle).
+func sound_pass(geo: Vector2i) -> void:
 	for c: Channel in channels.values():
 		if not c.loop and c.ticks_left > 0.0: c.ticks_left -= 1.0
 	if fx_volume <= 0:
@@ -350,9 +385,8 @@ func _on_tick() -> void:
 		# Reloaded turns them down so that the slider's 0 is silence
 		for c: Channel in channels.values(): _update(c, 0, c.pitch, c.pan)
 		return
-	# the camera (0x7fb58); the cockpit views (camera mode <= 1) use distance 1 / angle 0 for the engine pass
-	# (0x7ff60) and distance 0 for tyres and horn (0x7fd3a)
-	var geo := camera_geometry(source_pos, listener_pos, listener_yaw)
+	# the cockpit views (camera mode <= 1) use distance 1 / angle 0 for the engine pass (0x7ff60) and distance 0
+	# for tyres and horn (0x7fd3a)
 	_events(geo)
 	_engine_and_wind(1 if in_car else geo.x, 0 if in_car else geo.y)
 	_skids(0 if in_car else geo.x, geo.y)
@@ -396,28 +430,47 @@ func _one_shot(slot: int, vol: int, pan: int) -> void:
 	if c != null: last_events.append("slot %d ch %d vol %d pan %d" % [slot, c.index, c.vol, pan])
 	else: last_events.append("slot %d not played (channel busy)" % slot)
 
-## 0x53338: roadside loop, wind / road noise, engine. dist / angle: 1 / 0 in the cockpit views, else the camera's.
+## 0x53338: roadside loop, wind / road noise, the ambient sounds of track 5, engine. dist / angle: 1 / 0 in the
+## cockpit views, else the camera's. Ambient sounds are never panned or faded by the camera.
 func _engine_and_wind(dist: int, angle: int) -> void:
 	var mode := _mode()
-	# roadside loop (slot 62, channel 11): fades in by 5 per tick next to the objects, out again after
+	var track_no := car.track_number
+	# roadside loop (slot 62, voice / channel 11): fades in by 5 per tick next to the objects, out again after
+	# (0x5337a). On track 7 the left side plays slot 61 at pitch 0 (an octave down); the right side and the
+	# fade-out still ask for 62, which COLLSWMT lacks: the library refuses it and 61 keeps its last volume.
 	var side := 0
 	if mode in ROADSIDE_LEFT_MODES: side = -1
 	elif mode in ROADSIDE_RIGHT_MODES: side = 1
 	if side != 0:
 		roadside_pan = 0 if side < 0 else 127
 		if roadside_vol < 0x7a: roadside_vol += 5
-		_loop_on(CH_ROADSIDE, SLOT_ROADSIDE, 64, roadside_vol, roadside_pan)
+		if side < 0 and track_no == TRACK_TR7:
+			_loop_on(CH_ROADSIDE, SLOT_ROADSIDE_TR7, 0, roadside_vol, roadside_pan)
+		else:
+			_loop_on(CH_ROADSIDE, SLOT_ROADSIDE, 64, roadside_vol, roadside_pan)
 	elif roadside_vol >= 5:
 		roadside_vol -= 5
 		_loop_on(CH_ROADSIDE, SLOT_ROADSIDE, 64, roadside_vol, roadside_pan)
 
-	# wind / road noise (slot 41, channel 5): volume 2 x speed, pitch by what the car drives on
-	var speed := int(car.speed_est)                # car +0x70
+	# wind / road noise (slot 41, channel 5): volume 2 x speed, pitch by what the car drives on (0x53434)
+	var speed := int(car.speed_est)                # car +0x70, whole m/s
 	var wv := speed * 2
 	var tunnel := mode in TUNNEL_MODES
 	var bridge := mode in BRIDGE_MODES
 	if tunnel:
 		wind_pitch = 0x5e; wv += 0x14
+		if track_no == TRACK_TR6:
+			# three rand() calls per tick; about once in 30 ticks slot 80 starts on voice 15 with a random
+			# volume and pan 0..126, pitch 64 (plus the slot's random detune of +-600 cents)
+			var r_vol := (_rand16() * 127) >> 16
+			var r_pan := (_rand16() * 127) >> 16
+			if (_rand16() * 30) >> 16 == 0:
+				_one_shot(SLOT_TUNNEL_TR6, r_vol, r_pan)
+	elif bridge and track_no == TRACK_TR6:
+		# slot 33 (a crash sample) restarted on voice 4 every tick, centred, pitch 64, volume by speed band;
+		# the wind keeps its pitch; the front squeal (voice 4 as well) waits behind it
+		var band := wv / 10 - 2
+		_one_shot(SLOT_BRIDGE_TR6, BRIDGE_VOLUME[band] if band >= 0 and band <= 6 else wv, 64)
 	elif bridge:
 		# the pitch swings between 64 and 94 by speed / 2 per tick
 		var step := int(car.speed_est / 2.0)

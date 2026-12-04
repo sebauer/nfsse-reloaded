@@ -167,9 +167,16 @@ static reading, not checked by emulation or in the game.
 - [x] Outside views: distance and angle from the camera (`0x7fb58`, the game's distance estimate) for engine, tyres,
   horn, wall crash; roadside objects and crash impacts use them in every view. Emulated (`sound.py oneshots`).
 - [x] Sign hit, wall crash, landing, crash-mode impact: slot, volume and pan as `0x52d2c` / `0x52c38` (`sound.py oneshots`).
-- [ ] Track 5 (`[0x4da12]` = 5): on bridges (`+0x4c6`) the wind code plays slot 33 every tick with a volume by
-  speed band (`0x5356d`, jump table `0x4331c`) instead of the swinging wind pitch; and slot 80 in tunnels. **missing**
-  (needs the track number of the loaded track).
+- [x] Track-section sounds, the whole of `0x53338` (node mode -> car flags `0x4008c`): tunnels wind +20 / pitch 94,
+  no outside-view damping; bridges swinging wind pitch; roadside loop slot 62 on channel 11 (left 14 / 17, right
+  15 / 18). Track number 5 (TR6): tunnels slot 80 on voice 15 with rand() volume / pan, chance 1/30 per tick
+  (`0x53471`); bridges slot 33 restarted on voice 4 every tick, volume by speed band (`0x5356d`, jump table
+  `0x5331c`), wind pitch kept. Track number 7 (TR7): bank COLLSWMT, left roadside slot 61 at pitch 0, the fade-out's
+  slot 62 is refused (61 keeps its level). No engine or tyre change in tunnels (no other reader of the flags).
+  Emulated (`sound.py ambient`, every tick identical). **unconfirmed** by ear: the slot-33 restart rattle on the TR6
+  bridge, slot 61 never fading on TR7, the start value 1 of the swing direction `[0xe36c]` (data, not reset per race).
+- [ ] Police siren (slot 98 on voice 9) and its tunnel variant (slot 100 on voice 11 every 4 ticks while the view car
+  is in a tunnel, `0x80533`), `0x530b0` (slot 97) **missing** with the police.
 - [ ] Opponent and traffic voices, car-to-car crash sounds (`0x1c769`) **missing**.
 - [ ] Mixer: linear amplitude vs volume **approx**; pan 0 = left follows from the game's geometry, not from the mixer.
 

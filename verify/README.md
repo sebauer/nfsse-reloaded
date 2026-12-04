@@ -91,7 +91,7 @@ speed is positive = left like NFSSE Reloaded's `v_lat`.
 | `crash.py [case ...] [-v]` | crash mode (car mode 4): 14 wall hits on AL1 (sides, speeds, a tunnel); trigger and kick, body over the first 10 ticks started from Reloaded's own trigger and from the EXE's body, and how the crash ends (drive on / put back, ticks, place); the impact sounds `0x52e40` (tick, type, impulse) of the first 15 crash ticks |
 | `steer_input.py` | 0x483e4 / 0x4853c against a Python copy of NFSSE Reloaded's steering input formulas (20000 random states; no Godot) |
 | `lean.py` | body lean +0x365 / +0x369 (cockpit camera input) |
-| `sound.py [name] [-vA:B]` | sound pass 0x53338 + 0x7fcbc with a mixer-channel model vs CarSound: one-shots, channels, vol / pitch / pan. `oneshots`: wall / prop / landing / crash-mode one-shots with random camera positions (0x7fb58, 0x52d2c, 0x52c38): slot, vol, pan. `landing` (`landing-full`: the whole AL1 drive): ticks and vertical speed of the landing sound 0x52ea8 on the AL1 jumps |
+| `sound.py [name] [-vA:B]` | sound pass 0x53338 + 0x7fcbc with a mixer-channel model vs CarSound: one-shots, channels, vol / pitch / pan. `oneshots`: wall / prop / landing / crash-mode one-shots with random camera positions (0x7fb58, 0x52d2c, 0x52c38): slot, vol, pan. `landing` (`landing-full`: the whole AL1 drive): ticks and vertical speed of the landing sound 0x52ea8 on the AL1 jumps. `ambient`: track-section sounds of 0x53338 on track numbers 5 (TR6), 7 (TR7, COLLSWMT) and 2: node modes through the real 0x4008c, speed, surface, view, front slide and rand() values per tick; one-shots (slots 33 / 80), rand() calls, every channel |
 | `shoulder.py [--drive / --free]` | shoulder / gravel on AL1 (pair of `shoulder.gd` / `shoulder_drive.gd`) |
 | `start_lights.py` | race start: start lights 0x2dbbc by clock (shapes, positions, cue calls; the cue 0x5257c is an empty `ret`), shift keys 0x48714 around clock 300, clock format 0x2d3ac; PASS / FAIL against race_start.gd's values (no Godot) |
 | `start.py`, `start_manual.py` | game-like standing starts in the EXE (N -> D at full revs; manual shift points) |
@@ -104,4 +104,4 @@ State of 2026-12-03 (a06d820), for orientation: `scen.py` agrees within ~0.1 m/s
 differences (manual, launch_m, steer, rally); `jumps.py --cases` matches air ticks within 1; `drive_keys.py`
 differs only in the axle flags of tick 1; `sound.py`: channels agree except single ticks where the float physics
 is a tick early or late, `oneshots` identical in all 400 cases, `landing` the same landings (closed loop: a tick or
-a few apart); `crash.py`: impact sounds identical until the runs part.
+a few apart), `ambient` identical on every tick of the three tracks; `crash.py`: impact sounds identical until the runs part.

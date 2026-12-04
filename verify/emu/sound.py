@@ -11,7 +11,11 @@ Two more scenarios (also run by default):
             0x52ea8(4, 1), crash-mode impact 0x52e40(2 / 4, 1) over a range of impulses -> slot, volume, pan of the
             start call, against CarSound._events with the same event and camera (sound_cmp.gd --oneshots)
   landing   the landing sound 0x52ea8 (from 0x38b44) on AL1 jumps, both sides driving with drive.py's controller on
-            their own state (jumps.py --cases): ticks and |vy| of the EXE's calls vs CarModel.landed / landing"""
+            their own state (jumps.py --cases): ticks and |vy| of the EXE's calls vs CarModel.landed / landing
+  ambient   the track-section sounds of 0x53338 on three tracks (tr6 = track 5, tr7 = track 7 with COLLSWMT, al =
+            track 2): node modes set the car flags through the real 0x4008c, speed / surface / camera / front slide
+            and the rand() values (0x91e04) given per tick; one-shots started (slot, channel, vol, pan), number of
+            rand() calls and every active channel per tick vs CarSound.sound_pass (sound_cmp.gd --ambient)"""
 import sys,json,os,random,math
 from harness import *
 NAMES={0x8169b:'vol',0x8179e:'pitch',0x8171b:'pan',0x95a7a:'start',0x8193c:'busy',0x81814:'stop',0x5c6d4:'shake',0x91e04:'rand'}
@@ -187,6 +191,100 @@ def oneshots():
         else: st['bad'].append((a,b,c['force']/65536.0))
     for k,st in stat.items():
         print('oneshots %-13s %3d cases, slots %s: same %d, vol / pan off by 1: %d, differ: %d %s'%(k,st['n'],sorted(st['slots']),st['same'],st['off1'],len(st['bad']),st['bad'][:4]))
+# --- ambient: the track-section sounds of 0x53338 (node modes -> car flags by the real 0x4008c) ---
+AMB_TRACKS={'tr6':5,'tr7':7,'al':2}     # track number [0x4da12] per scenario
+def amb_ticks(name,seed=7):
+    """per tick: node mode, speed (16.16 m/s), surface, slide front (16.16), cockpit or camera (dist, angle),
+    three rand() values (32 bit; the third one often below 2185 so that slot 80 fires)"""
+    rnd=random.Random(seed); ticks=[]
+    def seg(n,mode,v0,v1,surf=0,sf=0.0,outside=None):
+        for i in range(n):
+            v=v0+(v1-v0)*i/max(n-1,1)
+            r=[rnd.getrandbits(32) for _ in range(3)]
+            if rnd.random()<0.3: r[2]=(r[2]&0xffff0000)|rnd.choice((0,1,2184,2185,rnd.randrange(2185)))
+            d,a=(1,0) if outside is None else outside
+            ticks.append(dict(mode=mode,v=int(v*65536),surf=surf,sf=int(sf*65536),in_car=outside is None,dist=d,angle=a,rand=r))
+    if name=='tr6':    # TR6: tunnel 4, bridge 18 (= bridge + roadside right), road
+        seg(20,3,20,25); seg(150,4,25,45); seg(40,4,45,30,outside=(0x80000,0x30))
+        seg(150,18,0,70.9); seg(20,18,30,30,sf=3.5); seg(30,18,40,40,outside=(0x120000,0xc8))
+        seg(40,3,40,40); seg(20,3,30,30,sf=2.0); seg(20,4,30,30,sf=2.0)
+    elif name=='tr7':  # TR7 (COLLSWMT): roadside left 17 = slot 61 at pitch 0, 62 refused, bridge 5, tunnel 4, right 15
+        seg(40,17,0,30); seg(40,3,30,30); seg(60,5,30,50); seg(30,17,50,50); seg(30,15,50,50); seg(40,3,50,20)
+        seg(30,4,20,20); seg(30,14,20,20)
+    elif name=='al':   # AL2/AL3-like (track 2): bridge 5 swings the wind pitch, tunnel 4 / 9, roadside 14 / 15, canopy 8
+        seg(20,3,10,30); seg(80,5,30,60); seg(30,5,60,60,outside=(0x60000,0xa0)); seg(40,4,40,40); seg(20,9,40,40,outside=(0x30000,0x10))
+        seg(30,14,40,40); seg(30,15,40,40); seg(40,3,40,40); seg(30,8,40,40); seg(30,3,30,30,surf=2)
+    return ticks
+def load_meta_bank(coll):
+    meta={}
+    for b in ('VIPERSW',coll):
+        for k,v in json.load(open(os.path.join(SND,b,b+'.json')))['slots'].items(): meta[int(k)]=v
+    return meta
+def emu_ambient(name,ticks):
+    track=AMB_TRACKS[name]
+    META.clear(); META.update(load_meta_bank('COLLSWMT' if track==7 else 'COLLSWWT'))
+    s=SSim(); mu=s.mu; lib=Lib()
+    w32(mu,D+0x4da12,track)
+    s.p(0x3c1,4000); s.p(0x3b1,200); s.p(0x409,0); s.p(0x411,0)
+    for i in range(16): w32(mu,D+0x5c2dc+8*i,0xffffffff); w32(mu,D+0x5c2e0+8*i,0xffffffff)
+    for v,slot in ((7,1),(1,2),(5,0x29)): w32(mu,D+0x5c2dc+8*v,lib.start(slot,64,0,64)); w32(mu,D+0x5c2e0+8*v,slot)
+    ev=[]; feed=[]; nr=[0]
+    def hook(mu,addr,size,ud):
+        if addr in NAMES:
+            r=lambda x: mu.reg_read(x)
+            eax,edx,ebx,ecx=(r(UC_X86_REG_EAX),r(UC_X86_REG_EDX),r(UC_X86_REG_EBX),r(UC_X86_REG_ECX))
+            sg=lambda x: x-(1<<32) if x>>31 else x
+            n=NAMES[addr]; ret=0
+            if n=='start':
+                ret=lib.start(eax,edx,ebx,ecx)
+                if 0x20<=eax<=0x25 or eax==0x50: ev.append([eax,ret,ebx,edx])
+            elif n in('vol','pitch','pan'):
+                c=lib.ch.get(eax)
+                if c is not None and (n!='pitch' or 0<=sg(edx)<=127): c[n]=edx
+            elif n=='stop':
+                if eax in lib.ch: lib.ch[eax]['slot']=-1; lib.ch[eax]['loop']=False; lib.ch[eax]['left']=0
+            elif n=='busy': ret=0 if lib.active(eax) else 1
+            elif n=='rand': ret=feed.pop(0) if feed else 0x4000; nr[0]+=1
+            esp=r(UC_X86_REG_ESP); ra=struct.unpack('<I',mu.mem_read(esp,4))[0]
+            mu.reg_write(UC_X86_REG_ESP,esp+4); mu.reg_write(UC_X86_REG_EAX,ret&0xffffffff); mu.reg_write(UC_X86_REG_EIP,ra)
+    mu.hook_del(s.hk); mu.hook_add(UC_HOOK_CODE,hook,begin=0x5c6d4,end=0x95a7b)
+    rows=[]
+    for t in ticks:
+        del ev[:]; feed[:]=t['rand']; nr[0]=0; lib.tick()
+        mu.mem_write(TRK+7,bytes([t['mode']]))
+        emu.call(mu,0x4008c,{UC_X86_REG_EAX:CAR})                    # node mode -> +0x4aa / +0x4c6 / +0x4ca / +0x4ce
+        s.p(0x70,t['v']); s.p(0x4a2,t['surf']); s.p(0x405,t['sf'])
+        emu.call(mu,0x53338,{UC_X86_REG_EAX:CAR,UC_X86_REG_EDX:t['angle']<<16,UC_X86_REG_EBX:t['dist']})
+        emu.call(mu,0x7fcbc)
+        row=dict(ev=[list(e) for e in ev],nrand=nr[0],ch={},flags=[s.g(o) for o in (0x4aa,0x4c6,0x4ca,0x4ce)])
+        for i,c in lib.ch.items():
+            if lib.active(i): row['ch'][i]=[c['slot'],c['vol'],c['pitch'],c['pan']]
+        rows.append(row)
+    return rows
+def ambient(names=None):
+    for name in names or AMB_TRACKS:
+        ticks=amb_ticks(name)
+        e=emu_ambient(name,ticks)
+        src=out('snd_in.json'); dst=out('snd_out.txt')
+        json.dump(dict(ambient=ticks,track=AMB_TRACKS[name]),open(src,'w'))
+        if os.path.exists(dst): os.remove(dst)
+        godot('sound_cmp.gd','--in='+src,'--out='+dst,quiet=True)
+        g=[json.loads(l) for l in open(dst)]
+        assert len(g)==len(e),(len(g),len(e))
+        bad={}; slots={}; n80=0; n33=0
+        for i,(a,b) in enumerate(zip(e,g)):
+            bch={int(k):v for k,v in b['ch'].items()}
+            if a['ev']!=b['ev']: bad.setdefault('events',[]).append(i)
+            if a['nrand']!=b['nrand']: bad.setdefault('rand calls',[]).append(i)
+            for x in a['ev']: n80+=x[0]==0x50; n33+=x[0]==0x21
+            for c in set(a['ch'])|set(bch):
+                if a['ch'].get(c)!=bch.get(c): bad.setdefault('ch%d'%c,[]).append(i)
+            for c,v in a['ch'].items(): slots.setdefault(c,set()).add(v[0])
+            if V and V[0]<=i<V[1]: print(i,ticks[i]['mode'],ticks[i]['v']>>16,'EMU',a,'\n   GD ',b)
+        print('ambient %-4s track %d: %d ticks, slot 33 starts %d, slot 80 starts %d, channels/slots %s | mismatching ticks:'%(
+              name,AMB_TRACKS[name],len(e),n33,n80,{c:sorted(v) for c,v in sorted(slots.items())}),
+              {k:(len(v),v[:6]) for k,v in bad.items()} or 'none')
+    META.clear(); load_meta()
 LAND_CASES=((340,67.0),(295,66.0),(160,60.0),(340,50.0),(340,40.0))
 def landing(full=False):
     import cmp_trk
@@ -206,6 +304,7 @@ if __name__=='__main__':
     load_meta()
     if not args or 'oneshots' in args: oneshots()
     if not args or 'landing' in args: landing()
+    if not args or 'ambient' in args: ambient()
     if 'landing-full' in args: landing(True)
     for name in (args or SC):
         if name not in SC: continue
