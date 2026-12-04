@@ -583,24 +583,26 @@ sun shadows of the track and of the car itself, ambient, tunnel light) and gives
   position within 40° (`CREASE_DEG`). No self-shadow acne with the sun's biases (roof, rear deck, wings checked).
   Wheel wells, tyre blur, grooves and the brake lights work as before; lit brake-light texels also glow a little
   (`TAIL_GLOW`), so they stay red in a shadow.
-- Per class (`MAT_PARAMS`): paint = a semi-matt base (roughness 0.4, specular 0.35) under a sharp clear coat
+- Per class (`MAT_PARAMS`): paint = a semi-matt base (roughness 0.4, specular 0.1) under a sharp clear coat
   (strength 1, coat roughness 0.05; details below); glass = smooth, Fresnel reflection; trim and rubber = matt;
   chrome = metallic (reflection tinted by the texture); light = smooth plastic. Tyres: rubber matt, the rim's light
   grey texels a little metallic.
-- Clear coat (paint): Godot's own clear coat alone looked matt. It reflects only the sky cubemap at F0 4 %, which
-  under the linear tonemapper (exposure 1) and the LDR horizon picture hardly shows; inside the "Reflect scenery"
-  probe Godot even replaces it by the probe's reflection of the (rough) base layer (Godot 4.5
-  `scene_forward_clustered.glsl`); and its sun lobe at the coat's roughness is a faint dot. So the lit body shader
-  adds the coat itself, as emission: (1) the horizon panorama (same picture and mapping as the sky shader, mipmapped,
-  blurred by the coat roughness; on the test ground the procedural sky's colours) along the mirrored view ray,
-  × Schlick Fresnel (4 %) × coat × reflection strength × `COAT_SKY_GAIN` (1.0),
-  minus the 1 × Godot adds itself without the probe, so the coat looks the same with and without "Reflect scenery";
-  below the picture the ground (`COAT_GROUND`, dark asphalt) instead of the picture's bottom colour (the sea on the
-  coast tracks), which gives the body sides a sharp sky / ground line; (2) a sun glint: a gaussian lobe of
-  `COAT_SUN_SIZE` (0.06 rad) around the sun's mirror direction, peak `COAT_SUN_GLINT` (3) × the sun's colour and
-  energy, Fresnel-weighted, faded out on faces turned from the sun. Not shadowed (emission has no shadow map): under
-  a tree or bridge the glint stays; in tunnels both fade out with the daylight. Godot's `CLEARCOAT_ROUGHNESS` is
-  remapped internally to mix(0.001, 0.1, x), so the shader passes the coat roughness as (r − 0.001) / 0.099.
+- Clear coat (paint): done in the lit body shader, not with Godot's CLEARCOAT. Godot's coat reflects only the sky
+  cubemap, is replaced inside the "Reflect scenery" probe by the probe's result (Godot 4.5
+  `scene_forward_clustered.glsl`) and can only be made stronger, not weaker, than the 1 × LDR sky. The shader instead:
+  (1) reflects the horizon panorama (same picture and mapping as the sky shader, mipmapped, blurred by the coat
+  roughness; on the test ground the procedural sky's colours) along the mirrored view ray, × Schlick Fresnel (4 % at
+  normal incidence, 100 % at grazing) × coat × reflection strength × `COAT_SKY_GAIN` (0.35), as emission; below the
+  picture the ground (`COAT_GROUND`, dark asphalt) instead of the picture's bottom colour (the sea on the coast
+  tracks). Gain below 1 because the scene is balanced so that a sunlit white surface is 1.0 and the LDR sky picture
+  is just as bright; the real sky is several times darker than a sunlit white surface, and at 1 × the coat tinted
+  roof, bonnet and deck in the sky's colour (orange / silver-grey on TR1 / TR6 / TR3, 2026-12-04). (2) The base
+  colour × (1 − coat × Fresnel): what the coat reflects does not reach the paint (darker at grazing, so the
+  reflection reads there). (3) A sun glint: a gaussian lobe of `COAT_SUN_SIZE` (0.06 rad) around the sun's mirror
+  direction, peak `COAT_SUN_GLINT` (3) × the sun's colour and energy, Fresnel-weighted, faded out on faces turned
+  from the sun. Not shadowed (emission has no shadow map): under a tree or bridge the glint stays; in tunnels all
+  three fade out with the daylight. The paint's base specular is low (0.1, F0 0.16 %): at 0.35 the probe's
+  reflection at the base roughness 0.4 washed the paint out silver-grey at the chase views' angles.
 - Reflections: the horizon panorama is a sky shader, and Godot renders the sky into its radiance cubemap, so paint,
   glass and chrome reflect the track's own sky and horizon. "Reflect scenery" (default on, `--noscenery`): a
   ReflectionProbe that moves with the car and renders the track around it every frame; the car is on its own render
