@@ -96,8 +96,14 @@ Command line (after `--`): `--track=AL1`, `--seg=300`, `--car=CZR1`, `--cam=0..3
 NFSSE Reloaded camera), `--pan=<deg>` (camera pan), `--nopanel`, `--shot=<png>`, `--stand`, `--speed=<km/h>`,
 `--steer=<-1..1>` (with `--seg` and `--shot`: steering held, 1 = left key), `--brake`, `--shotair=<n>`,
 `--shotframe=<n>` (with `--seg`: shoot at drawn frame n instead of 120), `--release=<n>` (with `--brake`: release
-the brake below 50 km/h and shoot n frames later), `--manual` (manual gearbox). Screenshot runs (`--shot`)
-start in D, every other start in N.
+the brake below 50 km/h and shoot n frames later), `--manual` (manual gearbox), `--race` (race simulation on).
+Screenshot runs (`--shot`) start in D, every other start in N.
+
+Race simulation (panel checkbox "Race simulation", or `--race`; default off): switches on the game's race logic.
+Today that is the end of the open roads (finish take-over and start-area hold, see "Ends of the open roads"
+below); the start countdown will follow on the same switch (TODO.md). Off, the car just drives, and the HUD shows
+no "FINISHED" / "NOT RACING". Independent of it, a car that leaves an open road at either end (more than 2 m past
+the last node or behind node 0, or 10 m below the road) is put back at the start as with `R`.
 
 ## Sound
 
@@ -257,13 +263,16 @@ Simplified or missing:
   roadside loop; ported), the track geometry (tunnel roofs, galleries: already in the converter's glb), the
   rear-view mirror's background (grey in tunnels of type 4, 7, 9, dark green under the CL3 redwoods; ported) and
   the walls of its crash mode (not ported).
-- Ends of the open roads (`race_end.gd`, from `0x10180` / `0x5162c`): the finish line is 181 nodes before the end
+- Ends of the open roads (`race_end.gd`, from `0x10180` / `0x5162c`; only with the race simulation on, see
+  "Command line" above): the finish line is 181 nodes before the end
   (45 blocks). Past it, and when rolling back below segment 12 (the car is also held at z >= 18 m there), the game
   takes the car over: throttle off, handbrake, full lock 6 ticks one way and then the other until the car stands
   across the road, then brake 250 with the steering following the slide until it stops. NFSSE Reloaded does the
   same without the handbrake (not ported), so the turn is wider and may end at the barrier; the car stops about
-  160 nodes before the end. Should a car still get there, NFSSE Reloaded holds it at the last node (the game has
-  no road beyond it). The HUD shows "NOT RACING (start area)" / "FINISHED"; R resets to the start.
+  160 nodes before the end. The HUD shows "NOT RACING (start area)" / "FINISHED"; R resets to the start. Should a
+  car still leave the road data (race simulation off, or the turn fails), NFSSE Reloaded puts it back at the start
+  once it is 2 m past the last node or behind node 0 along the road, or 10 m below the road (the game has no road
+  there: its block loader waits for a key past the end of the data). Circuits have no ends.
 - Not ported: downforce, traffic, car-to-car crashes (documented in toolkit/docs/EXE.md), laps on the circuits
   (they never finish).
 - The start position is node 18 in the right lane (taken from the converter's notes, not from the EXE).

@@ -55,6 +55,8 @@ var mirror_cam: Camera3D
 var ui_panel: PanelContainer # the settings panel on the right (F1 hides it, e.g. to see the cockpit's mirror)
 var sound_view := 0          # 0 = sound follows the view (cockpit sound in modes 0 and 1), 1 = always cockpit, 2 = always outside
 var race_end := RaceEnd.new()  # the game's take-over before the start area / past the finish of an open road
+                               # (only with the race simulation on), and the reset after leaving the road (always)
+var race_check: CheckBox       # "Race simulation" (--race): the game's race logic, default off (_set_race_sim)
 var sun: DirectionalLight3D
 var mirror_env: Environment  # the mirror's own background in tunnels (TrackModes.mirror_fill), else null
 
@@ -243,6 +245,7 @@ func _ready() -> void:
 		if a == "--manual": gearbox_check.button_pressed = false                            # manual gearbox
 		if a.begins_with("--seg="): shot_seg = int(a.substr(6))
 		if a == "--nopanel": ui_panel.visible = false
+		if a == "--race": race_check.button_pressed = true                                 # race simulation on
 		if a == "--stand": shot_stand = true
 		if a == "--brake": shot_brake = true
 		if a.begins_with("--speed="): shot_speed = float(a.substr(8)) / 3.6
@@ -700,6 +703,10 @@ func _build_ui() -> void:
 	gearbox_check.focus_mode = Control.FOCUS_NONE; gearbox_check.button_pressed = car.auto_shift
 	gearbox_check.toggled.connect(func(on: bool) -> void: car.set_automatic(on))
 	box.add_child(gearbox_check)
+	race_check = CheckBox.new(); race_check.text = "Race simulation (finish take-over, start area)"
+	race_check.focus_mode = Control.FOCUS_NONE; race_check.button_pressed = race_end.enabled
+	race_check.toggled.connect(_set_race_sim)
+	box.add_child(race_check)
 	for opt in [["Fix steering overflow (0x40e3c)", func(on: bool) -> void: car.fix_steer_overflow = on],
 			["Enhanced: keyboard steering × 2 (steer=2)", func(on: bool) -> void: car.steer_kbd_mult = 2 if on else 1],
 			["Enhanced: fine analog steering (analog)", func(on: bool) -> void: car.analog_fine = on]]:
@@ -845,13 +852,22 @@ func _simulate(dt: float) -> void:
 	snd.listener_distance = cam.position.distance_to(body.position)
 	# shift key held (the car acts on a new press, 0x48714): 1 = down (Z), 2 = up (A)
 	var shift := 2 if Input.is_action_pressed("shift_up") else (1 if Input.is_action_pressed("shift_down") else 0)
+	var resets := race_end.void_resets
 	race_end.step(car, dt, i[0], i[1], i[2], shift)     # = car.step, unless the game takes the car over
+	if race_end.void_resets != resets: _reset()          # the car left the road: the rest of the reset (camera, HUD)
+
+## Race simulation (Reloaded option, default off): the game's race logic. Today the ends of the open roads
+## (race_end.gd: finish take-over 0x10180, start-area hold); the start countdown (TODO.md "Start countdown")
+## belongs on the same switch: start it here and in _reset when `on`.
+func _set_race_sim(on: bool) -> void:
+	race_end.enabled = on
 
 ## Back to the start: the origin of the test ground or the start of the track.
 func _reset() -> void:
 	race_end.reset(car); car.reset(); skid_live.clear(); cam_heading = car.heading; cam_seg = car.segment; cam_shake = 0.0   # 0x2f23e
 	if car_mesh != null: car_mesh.reset_suspension()
 	game_hud.reset()
+	# race simulation (race_end.enabled): the start countdown will be started here (TODO.md "Start countdown")
 
 ## Orientation of the car body: heading, tilted onto the road plane (`up`).
 func _body_basis(h: float, up: Vector3) -> Basis:
@@ -1095,4 +1111,4 @@ func _track_hud() -> String:
 		+ ("   Signs %d" % car.prop_hits if car.prop_hits > 0 else "")
 		+ ("   CRASH (game) %d" % car.wall_spins if car.wall_spins > 0 else "")
 		+ ("   TUNNEL" if TrackModes.is_tunnel(TrackModes.mode_at(road, car.segment)) else "")
-		+ ["", "   NOT RACING (start area)", "   FINISHED"][RaceEnd.status(road, car.segment)]]
+		+ (["", "   NOT RACING (start area)", "   FINISHED"][RaceEnd.status(road, car.segment)] if race_end.enabled else "")]
