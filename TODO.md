@@ -298,6 +298,16 @@ static reading, not checked by emulation or in the game.
   surface (no floating on crests, no seams), surface-dependent look (dark rubber on asphalt, ruts/lighter tracks on
   gravel), and the overlap seams above.
 
+- [ ] Sound optimisation (Sebastian, 2026-12-03): improve the sound beyond the original's mixer, as a modern layer
+  on top of the faithful port (switchable, default on): reverb/echo in tunnels, galleries and under bridges
+  (reverb bus per node mode: wet level and decay by the tunnel type and length, a short-lived tail when leaving;
+  engine, tyres and wind go through it), distance/Doppler and occlusion for outside views, proper stereo panning
+  and a better volume curve instead of the assumed linear mixer, filtering (low-pass behind walls, in the cockpit
+  vs outside), smoother loops (crossfades, no clicks at sample ends), resampling/pitch quality (Godot's filter vs
+  the game's mixer), and a loudness balance between engine, tyres, wind and crash sounds. Needs the tunnel/bridge
+  wind port first (see the wind sound item) and the node modes (`track_modes.gd`). Keep the game-faithful values
+  available as a switch ("original sound") so verify/emu/sound.py stays meaningful.
+
 - [ ] Nicer cockpit needles: today flat tapered quads like the game (`0x2fc40`, colour/width table `0xea710`).
   Modern: small 3D needle meshes (or at least shaded 2D: gradient, soft drop shadow on the dial face, a centre
   cap), anti-aliased, smooth sub-pixel motion. Keep the game's dial geometry (centre, length, angle range from
