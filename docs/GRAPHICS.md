@@ -22,17 +22,33 @@ environment's ambient), the "Reflect scenery" probe (rendered with it), the mirr
 sun glint (sun factor). The sky shader does not use the ambient. The scene light is not changed in tunnels; should a
 tunnel light fade or lift the ambient again, it has to work relative to the track's value. Note: with less ambient
 the shadows get darker (they keep the ambient part only) and a level sunlit surface is darker than the texture's
-own colour (sun 0.61 + ambient).
+own colour (sun 0.61 + ambient). Two optional fields per track (none set yet; the owner tunes them with the sliders
+first): `"brightness"` (default 1.0) and `"contrast"` (default 0.0), see the next two paragraphs.
 
-Shadow contrast (Reloaded only, game panel "Shadow contrast" in the light group, yellow, 0 ... 1, default 0 = the
-look above; `--shadowcontrast=<c>`; `main.gd` `SHADOW_CONTRAST_MAX_REDUCTION` = 0.8, `contrast_light`): darker
-shadows without darkening sunlit ground. It applies on top of `LIGHT_SCENE` and the "Ambient" slider: with that
-ambient a and sun energy e and s = sin(sun elevation) (at least 0.05), the brightness of a level sunlit surface
-L = e × s + a is kept exactly:
+Brightness (Reloaded only, game panel "Brightness" in the light group, yellow, 0.3 ... 1.5, default 1;
+`--brightness=<k>`; `main.gd` `BRIGHTNESS_K_MIN` / `_MAX`, `scene_brightness`): scales sun AND ambient together, so
+their ratio (the shadow contrast) stays and a level sunlit surface L scales by the factor. Effective factor = the
+track's `LIGHT_SCENE` `"brightness"` × slider. The label shows the resulting ambient and sun energy (before the
+shadow contrast). Use it with a negative shadow contrast for a darker scene without harsh shadows.
 
-    a' = a × (1 - 0.8 × c)        e' = (L - a') / s
+Order of operations (`_apply_light_scene`): (ambient, sun) = `scene_light` (AMBIENT_ENERGY / SUN_ENERGY × the
+track's factors, ambient × "Ambient" slider) -> × brightness (both) -> `contrast_light` with the effective contrast.
 
-Default scene at 50° (s = 0.766), c = 1: ambient 0.08, sun 1.218 (L 1.013 unchanged); TR4 at c = 1: 0.048 / 1.051.
+Shadow contrast (Reloaded only, game panel "Shadow contrast" in the light group, yellow, -1 ... 1, default 0 = the
+look above; `--shadowcontrast=<c>`, negatives allowed; `main.gd` `SHADOW_CONTRAST_MAX_REDUCTION` = 0.8,
+`SHADOW_FLATTEN_MAX` = 0.8, `scene_contrast`, `contrast_light`): darker (c > 0) or weaker (c < 0) shadows without
+changing sunlit ground. Effective c = clamp(the track's `LIGHT_SCENE` `"contrast"` + slider, -1, 1). It applies on
+top of `LIGHT_SCENE`, the "Ambient" slider and the brightness: with that ambient a and sun energy e and
+s = sin(sun elevation) (at least 0.05), the brightness of a level sunlit surface L = e × s + a is kept exactly:
+
+    c > 0:  a' = a × (1 - 0.8 × c)                 e' = (L - a') / s
+    c < 0:  a' = a + 0.8 × |c| × (L - a)           e' = (L - a') / s
+
+For c < 0 the light moves from the sun to the ambient: at c = -1 the ambient is 80 % of the way to L and the
+shadows are weak; e' stays >= 0 and a' <= L. c = 0 with brightness 1 is bit-exact the look above.
+Default scene at 50° (s = 0.766), c = 1: ambient 0.08, sun 1.218 (L 1.013 unchanged); TR4 at c = 1: 0.048 / 1.051;
+default scene at c = -1: 0.890 / 0.160; TR3 with brightness 0.6 and c = -0.5: 0.327 / 0.288 (L 0.548).
+A large sun angle (soft shadows) helps the misty look further.
 The values go to the environment, the mirror's tunnel environment and the coat's sun glint (`_car_sun`, sun colour ×
 energy), so the car's lit shaders and the "Reflect scenery" probe follow. Side effects: faces turned away from the sun
 (car sides, walls in shade) get darker like the shadows, faces steeper towards the sun than level ground get brighter

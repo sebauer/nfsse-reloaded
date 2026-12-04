@@ -1,13 +1,16 @@
 extends SceneTree
-# Shadow contrast (main.gd SHADOW_CONTRAST_MAX_REDUCTION, scene_light, contrast_light, _apply_light_scene): a level,
-# sunlit surface keeps its brightness L = sun × sin(elevation) + ambient for every contrast c.
+# Shadow contrast and brightness (main.gd SHADOW_CONTRAST_MAX_REDUCTION, SHADOW_FLATTEN_MAX, scene_light,
+# scene_brightness, scene_contrast, contrast_light, _apply_light_scene): a level, sunlit surface keeps its brightness
+# L = sun × sin(elevation) + ambient for every contrast c in -1 ... 1, and the brightness k scales L by k.
 #   Godot --headless --path . -s res://verify/shadow_contrast.gd [-- --track=TR4]
 #     1. the formulas for the test ground and every LIGHT_SCENE track (TR1, TR3, TR4), "Ambient" 0.5 / 1 / 1.5,
-#        c 0 ... 1, sun elevation 15 ... 85°: L within 0.5 % of c = 0, ambient' = ambient × (1 - MAX × c),
-#        c = 0 unchanged exactly.
-#     2. main.gd live on the loaded track (test ground or --track=): slider value + _apply_light_scene at several
-#        sun elevations: environment, sun, mirror environment and the coat's sun glint (CarMesh.sky) take the
-#        final values, L constant; the default elevation and c = 0 restore the start values exactly.
+#        brightness 0.3 ... 1.5, c -1 ... 1, sun elevation 15 ... 85°: L within 0.5 % of k × (L at k = 1, c = 0);
+#        c > 0: ambient' = ambient × (1 - MAX × c); c < 0: ambient' = ambient + FLATTEN × |c| × (L - ambient),
+#        sun' >= 0, ambient' <= L; c = 0 and k = 1 unchanged exactly.
+#     2. main.gd live on the loaded track (test ground or --track=): slider values + _apply_light_scene at several
+#        sun elevations, brightness and contrast (both signs): environment, sun, mirror environment and the coat's
+#        sun glint (CarMesh.sky) take the final values, L = k × L0; the default elevation, k = 1 and c = 0 restore
+#        the start values exactly.
 # Prints PASS / FAIL, exits 1 on a FAIL.
 const MainScript := preload("res://main.gd")
 var main: Node
@@ -31,23 +34,42 @@ func _check_formulas() -> void:
 	for t in MainScript.LIGHT_SCENE: tracks.append(t)
 	if not "TR1" in tracks: tracks.append("TR1")
 	for t: String in tracks:
+		_expect(MainScript.scene_brightness(t, 1.0) == 1.0 or MainScript.LIGHT_SCENE.get(t, {}).has("brightness"),
+			"%s brightness at k = 1 not 1" % t)
+		_expect(MainScript.scene_contrast(t, 0.0) == 0.0 or MainScript.LIGHT_SCENE.get(t, {}).has("contrast"),
+			"%s contrast at c = 0 not 0" % t)
 		for ak: float in [0.5, 1.0, 1.5]:
-			var base: Vector2 = MainScript.scene_light(t, ak)
-			for el: float in [15.0, 30.0, 50.0, 70.0, 85.0]:
-				var s := sin(deg_to_rad(el))
-				var l0 := base.y * s + base.x
-				_expect(MainScript.contrast_light(base, s, 0.0) == base, "%s c=0 not unchanged" % t)
-				for c: float in [0.25, 0.5, 0.75, 1.0]:
-					var r: Vector2 = MainScript.contrast_light(base, s, c)
-					var l1 := r.y * s + r.x
-					_expect(absf(l1 - l0) <= 0.005 * l0, "%s ak %.2f el %.0f c %.2f: L %.4f vs %.4f" % [t, ak, el, c, l1, l0])
-					_expect(is_equal_approx(r.x, base.x * (1.0 - MainScript.SHADOW_CONTRAST_MAX_REDUCTION * c)),
-						"%s c %.2f: ambient %.4f" % [t, c, r.x])
-					_expect(r.y >= base.y, "%s c %.2f: sun %.4f below %.4f" % [t, c, r.y, base.y])
+			var base0: Vector2 = MainScript.scene_light(t, ak)
+			_expect(base0 * 1.0 == base0, "%s k = 1 not bit-exact" % t)
+			for k: float in [0.3, 0.6, 1.0, 1.5]:
+				var base: Vector2 = base0 * k
+				for el: float in [15.0, 30.0, 50.0, 70.0, 85.0]:
+					var s := sin(deg_to_rad(el))
+					var lu := base0.y * s + base0.x          # unscaled L (k = 1, c = 0)
+					var l0 := base.y * s + base.x
+					_expect(absf(l0 - k * lu) <= 0.005 * k * lu, "%s ak %.2f k %.2f el %.0f: L %.4f vs k × %.4f" % [t, ak, k, el, l0, lu])
+					_expect(MainScript.contrast_light(base, s, 0.0) == base, "%s c=0 not unchanged" % t)
+					for c: float in [-1.0, -0.75, -0.5, -0.25, 0.25, 0.5, 0.75, 1.0]:
+						var r: Vector2 = MainScript.contrast_light(base, s, c)
+						var l1 := r.y * s + r.x
+						_expect(absf(l1 - k * lu) <= 0.005 * k * lu, "%s ak %.2f k %.2f el %.0f c %.2f: L %.4f vs %.4f" % [t, ak, k, el, c, l1, k * lu])
+						if c > 0.0:
+							_expect(is_equal_approx(r.x, base.x * (1.0 - MainScript.SHADOW_CONTRAST_MAX_REDUCTION * c)),
+								"%s c %.2f: ambient %.4f" % [t, c, r.x])
+							_expect(r.y >= base.y, "%s c %.2f: sun %.4f below %.4f" % [t, c, r.y, base.y])
+						else:
+							_expect(is_equal_approx(r.x, base.x + MainScript.SHADOW_FLATTEN_MAX * -c * (l0 - base.x)),
+								"%s c %.2f: ambient %.4f" % [t, c, r.x])
+							_expect(r.y >= 0.0 and r.y <= base.y, "%s c %.2f: sun %.4f (base %.4f)" % [t, c, r.y, base.y])
+							_expect(r.x <= l0 * (1.0 + 1e-6) and r.x >= base.x, "%s c %.2f: ambient %.4f outside %.4f ... L %.4f" % [t, c, r.x, base.x, l0])
 	var d: Vector2 = MainScript.contrast_light(MainScript.scene_light("", 1.0), sin(deg_to_rad(50.0)), 1.0)
 	print("default scene, 50°, c = 1: ambient %.3f sun %.3f" % [d.x, d.y])
 	var t4: Vector2 = MainScript.contrast_light(MainScript.scene_light("TR4", 1.0), sin(deg_to_rad(50.0)), 1.0)
 	print("TR4, 50°, c = 1: ambient %.3f sun %.3f" % [t4.x, t4.y])
+	var m3: Vector2 = MainScript.contrast_light(MainScript.scene_light("TR3", 1.0) * 0.6, sin(deg_to_rad(50.0)), -0.5)
+	print("TR3, 50°, brightness 0.6, c = -0.5: ambient %.3f sun %.3f" % [m3.x, m3.y])
+	var dm: Vector2 = MainScript.contrast_light(MainScript.scene_light("", 1.0), sin(deg_to_rad(50.0)), -1.0)
+	print("default scene, 50°, c = -1: ambient %.3f sun %.3f" % [dm.x, dm.y])
 
 func _lit(env: Environment, sun: DirectionalLight3D) -> float:
 	return sun.light_energy * sun.global_transform.basis.z.normalized().y + env.ambient_light_energy
@@ -61,24 +83,35 @@ func _process(_dt: float) -> bool:
 	var rot0 := sun.rotation_degrees
 	var e0 := Vector2(env.ambient_light_energy, sun.light_energy)
 	if main.get("mirror_env") == null: main.set("mirror_env", env.duplicate())   # as in a tunnel
+	var k0: float = main.get("brightness_k"); var c0: float = main.get("shadow_contrast")
+	print("%s start: brightness %.2f contrast %+.2f -> ambient %.3f sun %.3f" % [tname, k0, c0, e0.x, e0.y])
 	for el: float in [20.0, 50.0, 80.0]:
 		sun.rotation_degrees = Vector3(-el, rot0.y, rot0.z)
-		main.set("shadow_contrast", 0.0); main.call("_apply_light_scene")
-		var l0 := _lit(env, sun); var amb0 := env.ambient_light_energy
-		for c: float in [0.3, 0.6, 1.0]:
-			main.set("shadow_contrast", c); main.call("_apply_light_scene")
-			var l1 := _lit(env, sun)
-			_expect(absf(l1 - l0) <= 0.005 * l0, "%s live el %.0f c %.2f: L %.4f vs %.4f" % [tname, el, c, l1, l0])
-			_expect(is_equal_approx(env.ambient_light_energy, amb0 * (1.0 - main.get("SHADOW_CONTRAST_MAX_REDUCTION") * c)),
-				"%s live el %.0f c %.2f: ambient %.4f" % [tname, el, c, env.ambient_light_energy])
-			var me: Environment = main.get("mirror_env")
-			_expect(me.ambient_light_energy == env.ambient_light_energy, "mirror ambient %.4f" % me.ambient_light_energy)
-			var sc: Vector3 = CarMesh.sky.sun_col
-			_expect(sc.is_equal_approx(Vector3(sun.light_color.r, sun.light_color.g, sun.light_color.b) * sun.light_energy),
-				"coat sun_col %s vs sun %.4f" % [sc, sun.light_energy])
-			print("%s el %.0f c %.2f: ambient %.3f sun %.3f L %.4f (c = 0: %.4f)" % [tname, el, c, env.ambient_light_energy, sun.light_energy, l1, l0])
+		main.set("brightness_k", 1.0); main.set("shadow_contrast", 0.0); main.call("_apply_light_scene")
+		var lu := _lit(env, sun)
+		for k: float in [0.3, 0.6, 1.0, 1.5]:
+			main.set("brightness_k", k); main.set("shadow_contrast", 0.0); main.call("_apply_light_scene")
+			var l0 := _lit(env, sun); var amb0 := env.ambient_light_energy
+			_expect(absf(l0 - k * lu) <= 0.005 * k * lu, "%s live el %.0f k %.2f: L %.4f vs k × %.4f" % [tname, el, k, l0, lu])
+			for c: float in [-1.0, -0.5, 0.3, 0.6, 1.0]:
+				main.set("shadow_contrast", c); main.call("_apply_light_scene")
+				var l1 := _lit(env, sun)
+				_expect(absf(l1 - l0) <= 0.005 * l0, "%s live el %.0f k %.2f c %.2f: L %.4f vs %.4f" % [tname, el, k, c, l1, l0])
+				var want: float = amb0 * (1.0 - main.get("SHADOW_CONTRAST_MAX_REDUCTION") * c) if c > 0.0 \
+					else amb0 + main.get("SHADOW_FLATTEN_MAX") * -c * (l0 - amb0)
+				_expect(is_equal_approx(env.ambient_light_energy, want),
+					"%s live el %.0f k %.2f c %.2f: ambient %.4f vs %.4f" % [tname, el, k, c, env.ambient_light_energy, want])
+				_expect(sun.light_energy >= 0.0 and env.ambient_light_energy <= l1 * (1.0 + 1e-6),
+					"%s live el %.0f k %.2f c %.2f: sun %.4f ambient %.4f" % [tname, el, k, c, sun.light_energy, env.ambient_light_energy])
+				var me: Environment = main.get("mirror_env")
+				_expect(me.ambient_light_energy == env.ambient_light_energy, "mirror ambient %.4f" % me.ambient_light_energy)
+				var sc: Vector3 = CarMesh.sky.sun_col
+				_expect(sc.is_equal_approx(Vector3(sun.light_color.r, sun.light_color.g, sun.light_color.b) * sun.light_energy),
+					"coat sun_col %s vs sun %.4f" % [sc, sun.light_energy])
+				if k == 1.0 or k == 0.6:
+					print("%s el %.0f k %.2f c %+.2f: ambient %.3f sun %.3f L %.4f (c = 0: %.4f)" % [tname, el, k, c, env.ambient_light_energy, sun.light_energy, l1, l0])
 	sun.rotation_degrees = rot0
-	main.set("shadow_contrast", 0.0); main.call("_apply_light_scene")
+	main.set("brightness_k", k0); main.set("shadow_contrast", c0); main.call("_apply_light_scene")
 	_expect(Vector2(env.ambient_light_energy, sun.light_energy) == e0, "start values not restored: %s vs %s" % [
 		Vector2(env.ambient_light_energy, sun.light_energy), e0])
 	print("%s %d checks, %d failed" % ["PASS" if fails == 0 else "FAIL", checks, fails])

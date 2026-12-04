@@ -70,7 +70,11 @@ var car_lamp_col := Color(0, 0, 0, 0)  # lamp colour of the car's tunnel look, f
 var car_lamp_spacing := 12.0           # m between its lamps (track_lights.car_spacing_at; kept while it fades out)
 var ambient_k := 1.0                   # game panel "Ambient" (--ambient=<k>): × the track's LIGHT_SCENE ambient
 var ambient_label: Label               # its label (shows the resulting ambient energy for the track)
-var shadow_contrast := 0.0             # game panel "Shadow contrast" (--shadowcontrast=<c>, 0 ... 1; SHADOW_CONTRAST_MAX_REDUCTION)
+var brightness_k := 1.0                # game panel "Brightness" (--brightness=<k>, BRIGHTNESS_K_MIN ... _MAX): × the track's
+									   # LIGHT_SCENE brightness, scales sun and ambient together
+var brightness_label: Label            # its label (shows the resulting ambient and sun energy, before the contrast)
+var shadow_contrast := 0.0             # game panel "Shadow contrast" (--shadowcontrast=<c>, -1 ... 1): + the track's LIGHT_SCENE
+									   # contrast (SHADOW_CONTRAST_MAX_REDUCTION, SHADOW_FLATTEN_MAX)
 var contrast_label: Label              # its label (shows the final ambient and sun energy)
 var glow_gain := 1.0                   # game panel "Light glow" (--glow=<k>, 0 ... 2): × the emission of painted lights
 var glow_view := false                 # --glowview: the emissive mask in magenta (debug)
@@ -114,7 +118,10 @@ const AMBIENT_COLOR := Color(1, 1, 1)
 const AMBIENT_ENERGY := 0.4
 ## Light scene per track (Reloaded): factors on AMBIENT_ENERGY and SUN_ENERGY; a track not listed (and the test
 ## ground) uses 1.0 for both. The game panel's "Ambient" slider (ambient_k, --ambient=<k>, 0 ... 1.5, default 1)
-## multiplies the ambient on top (_apply_light_scene). Everything lit by the scene follows: the track, props and car
+## multiplies the ambient on top (_apply_light_scene). Optional fields per track (not set for any track yet):
+## "brightness" (default 1.0; × the "Brightness" slider, scales sun and ambient together) and "contrast" (default 0.0;
+## + the "Shadow contrast" slider, the sum clamped to -1 ... 1). Order: scene_light (ambient, sun, "Ambient") ->
+## × brightness (both) -> contrast_light. Everything lit by the scene follows: the track, props and car
 ## (their materials use the environment's ambient), the "Reflect scenery" probe (rendered with it), the mirror's
 ## tunnel environment (_update_mirror copies it), the coat's sun glint (_car_sun). The sky shader does not use it.
 ## TR3 and TR4: UNTUNED starting guesses (the author found the ambient too high there); find the values in the game
@@ -124,13 +131,22 @@ const LIGHT_SCENE := {
 	"TR4": {"ambient": 0.6, "sun": 1.0},      # guess, untuned
 }
 const AMBIENT_K_MAX := 1.5
+## Brightness (Reloaded, game panel "Brightness", --brightness=<k>, default 1): track brightness × k scales sun and
+## ambient together, so the shadow contrast (their ratio) stays and a level sunlit surface L scales by the factor.
+const BRIGHTNESS_K_MIN := 0.3
+const BRIGHTNESS_K_MAX := 1.5
 ## Shadow contrast (Reloaded, game panel "Shadow contrast", --shadowcontrast=<c>, 0 ... 1, default 0 = the look
 ## above): on top of LIGHT_SCENE and the "Ambient" slider, takes ambient away and gives it to the sun so that a level,
 ## sunlit surface keeps exactly its brightness L = sun × sin(elevation) + ambient (shadows get darker, sunlit
 ## ground stays):  ambient' = ambient × (1 - SHADOW_CONTRAST_MAX_REDUCTION × c),  sun' = (L - ambient') / sin(elevation)
 ## (contrast_light; sin(elevation) at least SHADOW_CONTRAST_MIN_SIN). c = 1 on the default scene: ambient 0.08, sun
 ## 1.218 at 50°. Faces turned away from the sun (and the car's sides) get darker too, steeper sunlit faces brighter.
+## Negative c (down to -1) flattens instead: light moves from the sun to the ambient at the same L,
+## ambient' = ambient + SHADOW_FLATTEN_MAX × |c| × (L - ambient), sun' = (L - ambient') / sin(elevation); at c = -1 the
+## ambient is 80 % of the way to L and the shadows are weak (a misty look). The effective c is the track's LIGHT_SCENE
+## "contrast" + the slider, clamped to -1 ... 1.
 const SHADOW_CONTRAST_MAX_REDUCTION := 0.8
+const SHADOW_FLATTEN_MAX := 0.8
 const SHADOW_CONTRAST_MIN_SIN := 0.05
 ## Tunnels (node modes 4, 7, 9, 12, 13, see track_modes.gd): the scene light is left alone: the sun's shadow of
 ## the tunnel roof darkens the road by itself (a tunnel is darker than the game's unlit drawing, on purpose). The
@@ -835,13 +851,24 @@ static func scene_light(track: String, ak: float) -> Vector2:
 	var ls: Dictionary = LIGHT_SCENE.get(track, {})
 	return Vector2(AMBIENT_ENERGY * float(ls.get("ambient", 1.0)) * ak, SUN_ENERGY * float(ls.get("sun", 1.0)))
 
-## Shadow contrast c (SHADOW_CONTRAST_MAX_REDUCTION) on a scene light (ambient, sun energy) for a sun at
-## sin(elevation) = sin_el: Vector2(ambient', sun') with the same sun × sin_el + ambient. c = 0 returns it unchanged.
+## Brightness factor of track `track`: LIGHT_SCENE "brightness" (1.0 if not listed) × bk ("Brightness" slider).
+static func scene_brightness(track: String, bk: float) -> float:
+	return float(LIGHT_SCENE.get(track, {}).get("brightness", 1.0)) * bk
+
+## Effective shadow contrast of track `track`: LIGHT_SCENE "contrast" (0.0 if not listed) + c (slider), in -1 ... 1.
+static func scene_contrast(track: String, c: float) -> float:
+	return clampf(float(LIGHT_SCENE.get(track, {}).get("contrast", 0.0)) + c, -1.0, 1.0)
+
+## Shadow contrast c (-1 ... 1) on a scene light (ambient, sun energy) for a sun at sin(elevation) = sin_el:
+## Vector2(ambient', sun') with the same sun × sin_el + ambient. c > 0: ambient × (1 - SHADOW_CONTRAST_MAX_REDUCTION c);
+## c < 0: ambient moved SHADOW_FLATTEN_MAX |c| of the way to L. c = 0 returns it unchanged.
 static func contrast_light(light: Vector2, sin_el: float, c: float) -> Vector2:
-	if c <= 0.0: return light
+	if c == 0.0: return light
 	var s := maxf(sin_el, SHADOW_CONTRAST_MIN_SIN)
 	var lit := light.y * s + light.x
-	var amb := light.x * (1.0 - SHADOW_CONTRAST_MAX_REDUCTION * minf(c, 1.0))
+	var amb: float
+	if c > 0.0: amb = light.x * (1.0 - SHADOW_CONTRAST_MAX_REDUCTION * minf(c, 1.0))
+	else: amb = light.x + SHADOW_FLATTEN_MAX * minf(-c, 1.0) * (lit - light.x)
 	return Vector2(amb, (lit - amb) / s)
 
 ## sin of the sun's elevation (its direction towards the sun, up component).
@@ -849,13 +876,17 @@ func _sun_sin_elevation() -> float:
 	var b := sun.global_transform.basis if sun.is_inside_tree() else sun.basis
 	return b.z.normalized().y
 
-## Ambient and sun of the selected track (scene_light) with the shadow contrast on top (contrast_light), into the
-## environment, the mirror's tunnel environment and the coat's sun glint. Called on a track change and by the
-## "Ambient" and "Shadow contrast" sliders; call it again if the sun's elevation ever changes.
+## Ambient and sun of the selected track (scene_light), × the brightness (scene_brightness), with the shadow contrast
+## on top (scene_contrast, contrast_light), into the environment, the mirror's tunnel environment and the coat's sun
+## glint. Called on a track change and by the "Ambient", "Brightness" and "Shadow contrast" sliders; call it again if
+## the sun's elevation ever changes.
 func _apply_light_scene() -> void:
 	var track: String = road.track_name if road != null else ""
 	var base := scene_light(track, ambient_k)
-	var fin := contrast_light(base, _sun_sin_elevation(), shadow_contrast)
+	var kb := scene_brightness(track, brightness_k)
+	var bright := base * kb
+	var ce := scene_contrast(track, shadow_contrast)
+	var fin := contrast_light(bright, _sun_sin_elevation(), ce)
 	env.ambient_light_energy = fin.x
 	sun.light_energy = fin.y
 	if mirror_env != null: mirror_env.ambient_light_energy = env.ambient_light_energy
@@ -863,8 +894,14 @@ func _apply_light_scene() -> void:
 	if ambient_label != null:
 		var ka := float(LIGHT_SCENE.get(track, {}).get("ambient", 1.0))
 		ambient_label.text = "Ambient × %.2f (%s%.2f)" % [ambient_k, "track × %.2f = " % ka if ka != 1.0 else "", base.x]
+	if brightness_label != null:
+		var tb := scene_brightness(track, 1.0)
+		brightness_label.text = "Brightness × %.2f (%sambient %.2f, sun %.2f)" % [brightness_k,
+			"track × %.2f, " % tb if tb != 1.0 else "", bright.x, bright.y]
 	if contrast_label != null:
-		contrast_label.text = "Shadow contrast %.2f (ambient %.2f, sun %.2f)" % [shadow_contrast, fin.x, fin.y]
+		var tc := scene_contrast(track, 0.0)
+		contrast_label.text = "Shadow contrast %+.2f (%sambient %.2f, sun %.2f)" % [shadow_contrast,
+			"track %+.2f = %+.2f, " % [tc, ce] if tc != 0.0 else "", fin.x, fin.y]
 
 ## The game draws the picture's rows flat, HORIZON_ROW_SCALE screen rows each, around the projected horizon,
 ## so in angle the picture depends on the view's fov (f = 320 / tan(fov / 2)): taller in the cockpit (85°)
@@ -1179,6 +1216,7 @@ func _build_ui() -> void:
 	for w: Control in [tun, fade_label, fade]: tun_row.add_child(w)
 	_add_shadow_controls(box)
 	_add_ambient_control(box)
+	_add_brightness_control(box)
 	_add_shadow_contrast_control(box)
 	_add_tunnel_light_controls(box)
 	_add_glow_control(box)
@@ -1312,18 +1350,38 @@ func _add_ambient_control(box: VBoxContainer) -> void:
 	var row := HBoxContainer.new(); box.add_child(row); row.add_child(ambient_label); row.add_child(sl)
 	_apply_light_scene()
 
-## Game panel, light group (Reloaded only): "Shadow contrast" slider 0 ... 1 (SHADOW_CONTRAST_MAX_REDUCTION), default 0,
-## --shadowcontrast=<c>; applied at once (_apply_light_scene). The label shows the final ambient and sun energy.
-func _add_shadow_contrast_control(box: VBoxContainer) -> void:
+## Game panel, light group (Reloaded only): "Brightness" slider BRIGHTNESS_K_MIN ... _MAX × the track's brightness
+## (LIGHT_SCENE), default 1, --brightness=<k>; scales sun and ambient together (same contrast); applied at once
+## (_apply_light_scene). The label shows the resulting ambient and sun energy before the shadow contrast.
+func _add_brightness_control(box: VBoxContainer) -> void:
 	for a in OS.get_cmdline_user_args():
-		if a.begins_with("--shadowcontrast="): shadow_contrast = clampf(float(a.substr(17)), 0.0, 1.0)
-	contrast_label = Label.new(); contrast_label.add_theme_font_size_override("font_size", 13)
-	contrast_label.add_theme_color_override("font_color", Color(1, 0.85, 0.3))
-	var sl := HSlider.new(); sl.min_value = 0.0; sl.max_value = 1.0; sl.step = 0.05; sl.value = shadow_contrast
+		if a.begins_with("--brightness="): brightness_k = clampf(float(a.substr(13)), BRIGHTNESS_K_MIN, BRIGHTNESS_K_MAX)
+	brightness_label = Label.new(); brightness_label.add_theme_font_size_override("font_size", 13)
+	brightness_label.add_theme_color_override("font_color", Color(1, 0.85, 0.3))
+	var sl := HSlider.new(); sl.min_value = BRIGHTNESS_K_MIN; sl.max_value = BRIGHTNESS_K_MAX; sl.step = 0.05
+	sl.value = brightness_k
 	sl.focus_mode = Control.FOCUS_NONE; sl.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	sl.size_flags_vertical = Control.SIZE_SHRINK_CENTER
-	sl.tooltip_text = ("Darker shadows: ambient × (1 - %.1f c), the sun raised so that a level sunlit surface keeps its\n"
-		+ "brightness (0 = default look)") % SHADOW_CONTRAST_MAX_REDUCTION
+	sl.tooltip_text = "Sun and ambient × k together on top of the track's own brightness (1 = default; contrast unchanged)"
+	brightness_label.tooltip_text = sl.tooltip_text; brightness_label.mouse_filter = Control.MOUSE_FILTER_PASS
+	sl.value_changed.connect(func(v: float) -> void: brightness_k = v; _apply_light_scene())
+	var row := HBoxContainer.new(); box.add_child(row); row.add_child(brightness_label); row.add_child(sl)
+	_apply_light_scene()
+
+## Game panel, light group (Reloaded only): "Shadow contrast" slider -1 ... 1 (SHADOW_CONTRAST_MAX_REDUCTION,
+## SHADOW_FLATTEN_MAX), default 0, --shadowcontrast=<c>; added to the track's LIGHT_SCENE contrast; applied at once
+## (_apply_light_scene). The label shows the final ambient and sun energy.
+func _add_shadow_contrast_control(box: VBoxContainer) -> void:
+	for a in OS.get_cmdline_user_args():
+		if a.begins_with("--shadowcontrast="): shadow_contrast = clampf(float(a.substr(17)), -1.0, 1.0)
+	contrast_label = Label.new(); contrast_label.add_theme_font_size_override("font_size", 13)
+	contrast_label.add_theme_color_override("font_color", Color(1, 0.85, 0.3))
+	var sl := HSlider.new(); sl.min_value = -1.0; sl.max_value = 1.0; sl.step = 0.05; sl.value = shadow_contrast
+	sl.focus_mode = Control.FOCUS_NONE; sl.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	sl.size_flags_vertical = Control.SIZE_SHRINK_CENTER
+	sl.tooltip_text = ("c > 0, darker shadows: ambient × (1 - %.1f c); c < 0, weaker shadows: ambient + %.1f |c| × (L - ambient);\n"
+		+ "the sun set so that a level sunlit surface keeps its brightness L (0 = default look)") % [
+		SHADOW_CONTRAST_MAX_REDUCTION, SHADOW_FLATTEN_MAX]
 	contrast_label.tooltip_text = sl.tooltip_text; contrast_label.mouse_filter = Control.MOUSE_FILTER_PASS
 	sl.value_changed.connect(func(v: float) -> void: shadow_contrast = v; _apply_light_scene())
 	var row := HBoxContainer.new(); box.add_child(row); row.add_child(contrast_label); row.add_child(sl)
@@ -1845,7 +1903,7 @@ func _update_mirror() -> void:
 ## Tunnel look of the car by the camera's place on the road (TrackModes.tunnel_amount). The scene light is not
 ## touched in tunnels (see the note at AMBIENT_ENERGY); the tunnel lights (track_lights.gd) follow the camera.
 ## Should a tunnel light fade or lift the ambient again, it must work relative to the track's value set by
-## _apply_light_scene (LIGHT_SCENE × "Ambient"), not to AMBIENT_ENERGY.
+## _apply_light_scene (LIGHT_SCENE × "Ambient" × "Brightness", shadow contrast), not to AMBIENT_ENERGY.
 func _tunnel_light(dt: float) -> void:
 	var t := 0.0; var seg := 0
 	if road != null:
