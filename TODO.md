@@ -79,6 +79,14 @@ static reading, not checked by emulation or in the game.
   Not compared with the game (screenshots of the game's HUD in a chase and the cockpit view would confirm the
   layout); the HUD code addresses could go into toolkit/docs/EXE.md.
 
+- [ ] HUD modes (Sebastian, 2026-12-03): implement every HUD mode the game cycles through with F8 (today
+  Reloaded has the one default bar, tachometer and map). First find them in the EXE (the F8 handler and what each
+  mode draws; EXE.md already mentions an acceleration display "F8" in the patch table, `0x2d913..0x2da3e`, and a
+  cockpit digital speedometer `0x2fdd9..0x2fdf8`), then port them into `hud.gd` with their own toggle key.
+  Special case: a performance-measurement mode (acceleration/timing display) that the game activates only in
+  Time Trial on Rusty Springs (AL1?: check the track's name/id); it needs the race clock and the start logic
+  (see Start countdown) and should only be reachable with "Race simulation" on and that track.
+
 - [ ] Fences misplaced (AL1, e.g. segment ~298, left side): in NFSSE Reloaded the fence runs right at the road
   edge and follows it in waves; in the game it stands further out on the grass and runs straight
   (Sebastian's comparison screenshots, 2026-12-03). The fence comes from the converter's glb, not from our code.
