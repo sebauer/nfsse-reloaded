@@ -16,11 +16,14 @@
 ## Kinds (KINDS, one file each, the same format): tunnels_<T>.json (above), street_<T>.json (the street lamps of the
 ## roadside sprites: curved lamps, floodlight masts, lantern and globe posts, at the lens drawn on the glb quad),
 ## fire_<T>.json (TR4's burning oil barrels, the energy following the sprite's animation frame) and edge_<T>.json
-## (TR4's barrier light tubes). A lamp has a class (CLASSES: energy, range, attenuation, inset towards the road,
-## flicker, reflection size and radiance), the file's "gain" (the track's lamp gain: dusk / night 1.0, daylight
-## about 0.5, so the lamps stay subtle where the sun shines), optionally its prop (the roadside sprite it belongs
-## to: knocked over, TrackRoad.knocked, its light goes out) and the group's "anim" (frame table: the light follows
-## the sprite's frame, main.gd prop_anim_frame on the same 60 Hz race clock).
+## (TR4's barrier light tubes), signs_<T>.json (TR4's other glowing sprites: barrier flashers, the Cash Cabaret
+## sign, the running neon strips, the fairy-light trees; the fire format, a frame table can also carry a colour per
+## frame) and towers_<T>.json (TR4's magenta obelisks painted into the outermost terrain strips; the edge format).
+## A lamp has a class (CLASSES: energy, range, attenuation, inset towards the road, flicker, reflection size and
+## radiance), the file's "gain" (the track's lamp gain: dusk / night 1.0, daylight about 0.5, so the lamps stay
+## subtle where the sun shines), optionally its prop (the roadside sprite it belongs to: knocked over,
+## TrackRoad.knocked, its light goes out) and the group's "anim" (frame table: the light follows the sprite's frame,
+## main.gd prop_anim_frame on the same 60 Hz race clock; with "frame_rgb" also its colour).
 ##
 ## Car reflections (car_mesh.gd set_lights / LIGHT_GLSL): car_lights() hands the car the CAR_LIGHTS pool lights with
 ## energy nearest to it: the painted lamp's position (no inset: the reflection shows the lamp where it is drawn), its
@@ -30,8 +33,8 @@
 class_name TrackLights
 extends Node3D
 
-const POOL_SIZE := 48             # TR4: barrier tubes, barrels and the tunnel bars, up to 55 lamps in reach
-const KINDS := ["tunnels", "street", "fire", "edge"]   # lights/<kind>_<T>.json
+const POOL_SIZE := 48             # TR4: barrier tubes, barrels, obelisks, flashers and the tunnel bars, see docs/LIGHTING.md 3.4
+const KINDS := ["tunnels", "street", "fire", "edge", "signs", "towers"]   # lights/<kind>_<T>.json
 const LIGHT_DIR := "res://lights"
 ## Light classes (tunnel_ceiling: lamps in the roof, about 7 ... 8 m above the road; tunnel_wall: lamps high on the
 ## walls, 8 ... 15 m up and about 9 m to the side (TR3, TR6), hence the longer range; tunnel_wall_low: the small lamps
@@ -84,6 +87,24 @@ const CLASSES := {
 	# (a tube needs its axis in the shader, docs/GRAPHICS.md "Light reflections on the car").
 	"edge_tube": {"energy": 5.0, "range": 16.0, "attenuation": 1.0, "inset": 0.4, "flicker": 0.0, "flicker_hz": 0.0, "outside": 1.0,
 			"size": 0.3, "radiance": 8.0, "length": 0.0},
+	# TR4's other glowing sprites (signs_TR4.json), all with a frame table: flasher: the two lamps on the barriers at
+	# nodes 421-433 (6 barriers, 6 ... 13 m from the road, 2.75 m above the foot), on / off with the sprite's frame
+	# (left and right alternate, 10 / 60 s each); neon_sign: the Cash Cabaret sign above the tunnel portal (18.4 m above
+	# the road: long range), colour and energy per frame; neon_strip: the running light of the 30 m neon strips near
+	# the arch (21 m up, 22 ... 33 m from the road), one lamp per spot position, each on in its frame only;
+	# fairy_tree: the trees with fairy lights at the start (weak, static, 4 m from the road).
+	"flasher": {"energy": 7.0, "range": 18.0, "attenuation": 1.0, "inset": 0.0, "flicker": 0.0, "flicker_hz": 0.0, "outside": 1.0,
+			"size": 0.3, "radiance": 10.0},
+	"neon_sign": {"energy": 9.0, "range": 28.0, "attenuation": 1.0, "inset": 0.0, "flicker": 0.0, "flicker_hz": 0.0, "outside": 1.0,
+			"size": 1.5, "radiance": 4.0},
+	"neon_strip": {"energy": 9.0, "range": 34.0, "attenuation": 0.9, "inset": 0.0, "flicker": 0.0, "flicker_hz": 0.0, "outside": 1.0,
+			"size": 1.0, "radiance": 6.0},
+	"fairy_tree": {"energy": 1.5, "range": 10.0, "attenuation": 1.0, "inset": 0.0, "flicker": 0.0, "flicker_hz": 0.0, "outside": 1.0,
+			"size": 0.6, "radiance": 3.0},
+	# tower_neon: TR4's magenta obelisks (towers_TR4.json), about 14 m outside the road edge, 0 ... 12 m above the road;
+	# weak (the painted strips glow through lights/emissive_TR4.json), the range just reaches the road edge.
+	"tower_neon": {"energy": 2.5, "range": 22.0, "attenuation": 1.0, "inset": 0.5, "flicker": 0.0, "flicker_hz": 0.0, "outside": 1.0,
+			"size": 0.6, "radiance": 4.0},
 }
 const TARGET_HEIGHT := 2.5
 const AHEAD_NODES := 20           # about 120 m: the search window ahead of the camera's segment
@@ -107,7 +128,7 @@ var lamp_class: Array[Dictionary] = []
 var lamp_gain := PackedFloat32Array()  # the file's "gain" (the track's lamp gain for this kind)
 var lamp_prop := PackedInt32Array()    # roadside prop of the lamp (TrackRoad prop index), -1 = none
 var lamp_anim := PackedInt32Array()    # index into `anims` (the group's frame table), -1 = none
-var anims: Array[Dictionary] = []      # {"delay": 1/60 s per frame, "gain": PackedFloat32Array per frame}
+var anims: Array[Dictionary] = []      # {"delay": 1/60 s per frame, "gain": PackedFloat32Array per frame, "rgb": PackedColorArray per frame or empty}
 var node_first := PackedInt32Array()   # lamps of node n: node_first[n] ..< node_first[n + 1]
 var refl_ps := PackedVector4Array()    # car_lights: per reflected light world position (xyz), size (w)
 var refl_cl := PackedVector4Array()    # its radiance (rgb), length (w; 0 = sphere)
@@ -119,6 +140,7 @@ var active := 0                        # pool lights with energy > 0 in the last
 var max_active := 0                    # highest `active` seen (verify/track_lights.gd)
 var wanted := 0                        # lamps in reach in the last update (before the cut to POOL_SIZE)
 var max_wanted := 0                    # highest `wanted` seen (verify/track_lights.gd: is the pool big enough?)
+var min_cut := INF                     # smallest rank distance of a lamp in reach left without a light (pool full)
 var clock := 0.0
 var race_clock := 0                    # main.gd: race_start.clock (60 Hz), drives the "anim" frame tables
 var anim_on := true                    # main.gd: "Animated props" (off: frame 0, as the sprites)
@@ -137,7 +159,7 @@ func load_track(r: TrackRoad) -> void:
 	road = r
 	lamp_pos.clear(); lamp_raw.clear(); lamp_node.clear(); lamp_color.clear(); lamp_class.clear()
 	lamp_gain.clear(); lamp_prop.clear(); lamp_anim.clear(); anims.clear()
-	node_first.clear(); refl_ps.clear(); refl_cl.clear(); refl_n = 0; max_wanted = 0
+	node_first.clear(); refl_ps.clear(); refl_cl.clear(); refl_n = 0; max_wanted = 0; min_cut = INF
 	pool_lamp.fill(-1); pool_w.fill(0.0)
 	for l in pool: l.visible = false; l.light_energy = 0.0
 	if road == null: return
@@ -155,7 +177,9 @@ func load_track(r: TrackRoad) -> void:
 			var ai := -1
 			if g.has("anim"):
 				var a: Dictionary = g.anim
-				anims.append({"delay": maxi(int(a.get("delay", 1)), 1), "gain": PackedFloat32Array(a.get("frame_gain", [1.0]))})
+				var fc := PackedColorArray()
+				for c: Array in a.get("frame_rgb", []): fc.append(Color8(int(c[0]), int(c[1]), int(c[2])))
+				anims.append({"delay": maxi(int(a.get("delay", 1)), 1), "gain": PackedFloat32Array(a.get("frame_gain", [1.0])), "rgb": fc})
 				ai = anims.size() - 1
 			for e: Array in g.get("lamps", []):
 				var n := int(e[0])
@@ -199,7 +223,7 @@ func car_lights(p: Vector3) -> int:
 		var i := int(near[k].y); var li := pool_lamp[i]
 		var cls: Dictionary = lamp_class[li]
 		var rad := float(cls.get("radiance", 0.0)) * pool[i].light_energy / float(cls.energy)
-		var c := lamp_color[li].srgb_to_linear()   # light_color is sRGB, the shader works linear
+		var c := anim_color(li).srgb_to_linear()   # light_color is sRGB, the shader works linear
 		refl_ps[k] = Vector4(lamp_raw[li].x, lamp_raw[li].y, lamp_raw[li].z, float(cls.get("size", 0.3)))
 		refl_cl[k] = Vector4(c.r * rad, c.g * rad, c.b * rad, float(cls.get("length", 0.0)))
 	return refl_n
@@ -225,7 +249,9 @@ func update(cam: Camera3D, seg: int, tunnel: float, dt: float) -> void:
 				want.append(Vector2(dist * (1.0 if v.dot(fwd) >= 0.0 else BEHIND_WEIGHT), i))
 		want.sort()
 		wanted = want.size(); max_wanted = maxi(max_wanted, wanted)
-		if want.size() > POOL_SIZE: want.resize(POOL_SIZE)
+		if want.size() > POOL_SIZE:
+			min_cut = minf(min_cut, want[POOL_SIZE].x)
+			want.resize(POOL_SIZE)
 	var chosen := {}
 	for w in want: chosen[int(w.y)] = true
 	var step := dt / FADE_TIME
@@ -258,6 +284,7 @@ func update(cam: Camera3D, seg: int, tunnel: float, dt: float) -> void:
 			var fade := 1.0 - smoothstep(FADE_NEAR, FADE_FAR, cp.distance_to(lamp_pos[li]))
 			var gain := strength * lerpf(float(cls.get("outside", OUTSIDE_GAIN)), 1.0, inside)
 			e = float(cls.energy) * gain * lamp_gain[li] * pool_w[p] * fade * _flicker(cls, li) * anim_gain(li)
+			if lamp_anim[li] >= 0: l.light_color = anim_color(li)     # a frame table with colours: the frame's
 		if not is_finite(e): e = 0.0
 		l.light_energy = e
 		l.visible = e > 0.0005
@@ -274,6 +301,15 @@ func anim_gain(li: int) -> float:
 	var g: PackedFloat32Array = a.gain
 	if g.is_empty(): return 1.0
 	return g[(race_clock / int(a.delay)) % g.size()] if anim_on else g[0]
+
+## Colour of the lamp's animation frame (its group's "frame_rgb", the frame anim_gain uses); the group's rgb without.
+func anim_color(li: int) -> Color:
+	var ai := lamp_anim[li]
+	if ai < 0: return lamp_color[li]
+	var a: Dictionary = anims[ai]
+	var c: PackedColorArray = a.rgb
+	if c.is_empty(): return lamp_color[li]
+	return c[(race_clock / int(a.delay)) % c.size()] if anim_on else c[0]
 
 ## Energy factor of a flickering class (fire): 1 for steady lights.
 func _flicker(cls: Dictionary, li: int) -> float:

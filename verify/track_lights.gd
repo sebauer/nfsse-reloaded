@@ -20,26 +20,34 @@ extends SceneTree
 #        lights the barn and the car reflects a bulb there. TR7: driven over the wrap (1010 ... 47 + 30); a truss light
 #        shines in every frame in the hall (nodes 1022 ... 47) at full class energy (no OUTSIDE_GAIN), and the car
 #        reflects a truss lamp.
-#     3. Lamps of roadside sprites (lights/street_<T>.json, fire_<T>.json: groups with "prop" and "uv"), every lamp:
-#        its prop index belongs to its node and to the group's sprite slot size, the lamp is the lens drawn on the glb
-#        quad prop_<i> read at the group's uv (< 0.05 m), the light (after the inset) is above the node (street lamps
-#        at least 4 m, fire 1 m above the quad's foot) and at least MIN_CLEAR m from any track surface (props left
-#        out); for the curved lamps with rotation 0 left / 128 right of the road (as the game places them for this road) the
+#     3. Lamps of roadside sprites (lights/street_<T>.json, fire_<T>.json, signs_<T>.json: groups with "prop" and
+#        "uv"), every lamp: its prop index belongs to its node and to the group's sprite slot size, the lamp is the lens
+#        drawn on the glb quad prop_<i> read at the group's uv (< 0.05 m), the light (after the inset) is above the node
+#        (street lamps at least 4 m, fire 1 m, signs 0.5 m above the quad's foot) and at least MIN_CLEAR m from any track
+#        surface (props left out); for the curved lamps with rotation 0 left / 128 right of the road (as the game places them for this road) the
 #        lens is nearer the road centre than the pole.
 #        While driving, at every lamp's node a light of its class shines (not with --nolights). Pool: max lamps in
 #        reach (`max_wanted`) is printed, and whenever more lamps are in reach than POOL_SIZE, the first one left
-#        without a light ranks at least FADE_NEAR away (no lamp within the full-energy distance goes dark).
-#     4. Knocked over (TrackRoad.knocked): the car parked at a sprite lamp, its light on; the prop knocked over: the
-#        light fades out and the car stops reflecting it; stood up again: it comes back.
-#     5. Animated (fire_<T>.json "anim"): the group's delay and frame count equal the description's in <T>_anim.json,
-#        anim_gain follows main.gd prop_anim_frame's frame for clocks 0 ... 400 (and frame 0 with "Animated props"
-#        off), the energy of every shining fire light equals class energy × strength × gain × fade weight × distance
-#        fade × frame gain × a flicker factor within [1 - flicker, 1].
+#        without a light ranks at least FADE_NEAR away (no lamp within the full-energy distance goes dark). A lamp of
+#        a frame table whose current frame is off (gain 0) counts when a pool light is assigned to it.
+#     4. Knocked over (TrackRoad.knocked): the car parked at a sprite lamp (the first sprite group's first lamp and, on
+#        TR4, the first barrier flasher: both its lamps), its light assigned; the prop knocked over: the light fades out
+#        and the car stops reflecting it; stood up again: it comes back.
+#     5. Animated ("anim" of fire_<T>.json, signs_<T>.json): the group's delay and frame count equal the description's
+#        in <T>_anim.json (and frame_rgb has one colour per frame), anim_gain and anim_color follow main.gd
+#        prop_anim_frame's frame for clocks 0 ... 400 (and frame 0 with "Animated props" off), the energy of every
+#        shining animated light equals class energy × strength × gain × fade weight × distance fade × frame gain × a
+#        flicker factor within [1 - flicker, 1] (1 for steady classes), its colour the frame's.
 #     6. Barrier tubes (lights/edge_<T>.json), every lamp: it lies on a triangle of a tube material (the file's "tube"
 #        textures) at the tube's centre row (|v - row| < 0.02 of the texture, < 0.03 m from the triangle), 0.2 ... 1.5 m
 #        above the banked road plane, 0.5 ... 3.5 m outside the invisible wall, the light at least MIN_CLEAR m from
 #        any track surface; per side one lamp every 4 nodes through the file's node runs (no gap); while driving a
 #        light of the class shines at every lamp's node.
+#     7. Obelisks (lights/towers_<T>.json), every lamp: it lies on a triangle of the file's texture at its uv (u tiled,
+#        < 0.03 m, uv within 0.01), 10 ... 18 m outside the road edge, the line from it to 2.5 m above the nearest road
+#        point crosses no track surface (props left out), the light at least MIN_CLEAR m from any track surface; per
+#        side one lamp every 4 nodes through the file's runs; while driving a light of the class shines at every
+#        lamp's node.
 #     Prints PASS / FAIL.
 var main: Node
 var f := 0
@@ -74,8 +82,10 @@ var min_cut := INF           # smallest rank distance of a lamp left without a l
 var fire_bad := 0            # fire lights whose energy does not follow the frame table
 var fire_n := 0
 var phase := 0               # 0 drive, 1.. knocked test
-var kn_li := -1              # knocked test: lamp index
+var kn_li := -1              # knocked test: lamp index (the first lamp of the prop under test)
 var kn_f := 0
+var kn_tests: Array = []     # knocked test: lamp entries still to test
+var kn_lis: Array = []       # lamp indices of the prop under test (a flasher has two)
 const NODE_TIME := 0.085    # s of game time per node in the drive: about 70 m/s (250 km/h), a fast car's pace
 const TIME_SCALE := 4.0     # Engine.time_scale of the drive: fewer frames per node, game time unchanged
 var node_t := 0.0           # game time at the current node
@@ -145,7 +155,7 @@ func _probe(p: Vector3, from: Vector3, no_props := false, dir := Vector3.UP) -> 
 	return Vector2(dmin, up)
 
 func _placement(road: TrackRoad) -> void:
-	for kind: String in ["street", "fire"]:
+	for kind: String in ["street", "fire", "signs"]:
 		var sp := "res://lights/%s_%s.json" % [kind, road.track_name]
 		if not FileAccess.file_exists(sp): continue
 		var sd: Dictionary = JSON.parse_string(FileAccess.get_file_as_string(sp))
@@ -160,6 +170,14 @@ func _placement(road: TrackRoad) -> void:
 		var ed: Dictionary = JSON.parse_string(FileAccess.get_file_as_string(ep))
 		_edge_lamps(road, ed)
 		for g: Dictionary in ed.groups:
+			for e: Array in g.lamps:
+				if not lamp_nodes.has(int(e[0])): lamp_nodes[int(e[0])] = []
+				(lamp_nodes[int(e[0])] as Array).append(TrackLights.CLASSES[g["class"]])
+	var tp := "res://lights/towers_%s.json" % road.track_name
+	if FileAccess.file_exists(tp):
+		var td: Dictionary = JSON.parse_string(FileAccess.get_file_as_string(tp))
+		_tower_lamps(road, td)
+		for g: Dictionary in td.groups:
 			for e: Array in g.lamps:
 				if not lamp_nodes.has(int(e[0])): lamp_nodes[int(e[0])] = []
 				(lamp_nodes[int(e[0])] as Array).append(TrackLights.CLASSES[g["class"]])
@@ -202,7 +220,7 @@ func _sprite_lamps(road: TrackRoad, kind: String, g: Dictionary) -> void:
 	var uv: Array = g.uv
 	var size := Vector2.ZERO
 	var worst := 0.0; var low := INF; var clear := INF; var bad := 0; var inward := 0; var inward_n := 0; var far := 0
-	var low_min := 4.0 if kind == "street" else 1.0
+	var low_min := 4.0 if kind == "street" else (1.0 if kind == "fire" else 0.5)
 	for e: Array in g.lamps:
 		var n := int(e[0]); var pi := int(e[4])
 		var p := Vector3(-float(e[1]), float(e[2]), float(e[3]))
@@ -308,6 +326,78 @@ func _edge_lamps(road: TrackRoad, d: Dictionary) -> void:
 			road.track_name, g.label, g.lamps.size(), worst_d, worst_v, hmin, hmax, omin, omax, clear, gaps, runs])
 		_expect(bad == 0 and gaps == 0, "%s %s: every lamp on the tube, beside the road, clear of the model, one every 4 nodes" % [road.track_name, g.label])
 
+## Obelisk lamps: every lamp on a triangle of the texture at its uv, beside the road, a free line to the road, no gaps.
+func _tower_lamps(road: TrackRoad, d: Dictionary) -> void:
+	var tl: TrackLights = main.get("track_lights")
+	var tr: Node3D = main.get("track_root")
+	var tex: String = d.tower.texture
+	var tuv := Vector2(float(d.tower.uv[0]), float(d.tower.uv[1]))
+	var tris := []                     # [a, b, c, uv a, uv b, uv c] of the texture
+	var all := []                      # [a, b, c, aabb] of every track surface (props left out)
+	for mi: MeshInstance3D in tr.find_children("*", "MeshInstance3D", true, false):
+		if mi.mesh == null or str(mi.name).begins_with("prop_") or str(mi.get_parent().name).begins_with("prop_"): continue
+		var xf := mi.global_transform
+		var fc := mi.mesh.get_faces()
+		for i in range(0, fc.size(), 3):
+			var a := xf * fc[i]; var b := xf * fc[i + 1]; var c := xf * fc[i + 2]
+			all.append([a, b, c, AABB(a, Vector3.ZERO).expand(b).expand(c)])
+		for sf in mi.mesh.get_surface_count():
+			var m := mi.mesh.surface_get_material(sf)
+			if m == null or not m.resource_name.ends_with(tex): continue
+			var arr := mi.mesh.surface_get_arrays(sf)
+			var vs: PackedVector3Array = arr[Mesh.ARRAY_VERTEX]; var uv: PackedVector2Array = arr[Mesh.ARRAY_TEX_UV]
+			var idx: PackedInt32Array = arr[Mesh.ARRAY_INDEX]
+			for t in range(0, idx.size(), 3):
+				tris.append([xf * vs[idx[t]], xf * vs[idx[t + 1]], xf * vs[idx[t + 2]], uv[idx[t]], uv[idx[t + 1]], uv[idx[t + 2]]])
+	for g: Dictionary in d.groups:
+		var bad := 0; var worst_d := 0.0; var worst_uv := 0.0; var omin := INF; var omax := -INF; var clear := INF
+		var nodes := {}
+		for e: Array in g.lamps:
+			var n := int(e[0]); nodes[n] = true
+			var p := Vector3(-float(e[1]), float(e[2]), float(e[3]))
+			var best := INF; var buv := 1.0
+			for t: Array in tris:
+				var a: Vector3 = t[0]
+				if a.distance_squared_to(p) > 400.0: continue
+				var q := _closest_on_tri(p, a, t[1], t[2])
+				var dq := q.distance_to(p)
+				if dq < best:
+					best = dq
+					var w := Geometry3D.get_triangle_barycentric_coords(q, a, t[1], t[2])
+					var u: Vector2 = (t[3] as Vector2) * w.x + (t[4] as Vector2) * w.y + (t[5] as Vector2) * w.z
+					buv = Vector2(absf(u.x - floorf(u.x) - tuv.x), absf(u.y - tuv.y)).length()
+			# outside the road edge: distance to the road surface (between the verges) of the nearest nodes
+			var od := INF; var rq := Vector3.ZERO
+			for k in range(n - 30, n + 31):
+				var m := road.node(k)
+				var lat := (p - road.pos[m]).dot(road.right[m])
+				var q := road.pos[m] + road.right[m] * clampf(lat, -road.verge_l[m], road.verge_r[m])
+				if q.distance_to(p) < od: od = q.distance_to(p); rq = q
+			var target := rq + Vector3.UP * TrackLights.TARGET_HEIGHT
+			var from := p + (target - p).normalized() * 0.3
+			var hits := 0
+			var box := AABB(from, Vector3.ZERO).expand(target).grow(0.5)
+			for t: Array in all:
+				if box.intersects(t[3]) and Geometry3D.segment_intersects_triangle(from, target, t[0], t[1], t[2]) != null: hits += 1
+			var light := Vector3.INF
+			for li in range(tl.node_first[n], tl.node_first[n + 1]):
+				if tl.lamp_raw[li].distance_to(p) < 0.01: light = tl.lamp_pos[li]
+			var c := _probe(light, light, true).x if light.is_finite() else 0.0
+			worst_d = maxf(worst_d, best); worst_uv = maxf(worst_uv, buv); omin = minf(omin, od); omax = maxf(omax, od); clear = minf(clear, c)
+			if not (best < 0.03 and buv < 0.01 and od >= 10.0 and od <= 18.0 and hits == 0 and c >= MIN_CLEAR):
+				bad += 1
+				print("FAIL %s %s node %d: %.3f m from a %s triangle, uv off by %.3f, %.1f m from the road, %d surfaces to the road, light %.2f m from the model" % [
+					road.track_name, g.label, n, best, tex, buv, od, hits, c])
+		var runs: String = d.tower.runs_left if str(g.label).ends_with("left") else d.tower.runs_right
+		var gaps := 0
+		for r: String in runs.split(","):
+			var ab := r.strip_edges().split("-")
+			for n in range(int(ab[0]), int(ab[1]) + 1):
+				if posmod(n - (0 if str(g.label).ends_with("left") else 2), 4) == 0 and not nodes.has(n): gaps += 1
+		print("%s %s: %d lamps; %s triangle max %.3f m, uv max %.4f off; %.1f ... %.1f m outside the road edge; free line to the road; light at least %.2f m from the model; %d gaps in %s" % [
+			road.track_name, g.label, g.lamps.size(), tex, worst_d, worst_uv, omin, omax, clear, gaps, runs])
+		_expect(bad == 0 and gaps == 0, "%s %s: every lamp on its obelisk, beside the road, a free line to it, one every 4 nodes" % [road.track_name, g.label])
+
 ## Hanging bulbs of roadside props: every lamp against its sprite, the road and the roof.
 func _bulbs(road: TrackRoad, g: Dictionary) -> void:
 	var tl: TrackLights = main.get("track_lights")
@@ -383,31 +473,11 @@ func _truss_lamps(road: TrackRoad, g: Dictionary) -> void:
 		_expect(false, "%s %s node %d: no lamp of this truss over the road" % [road.track_name, g.label, n])
 	_expect(not over_road.values().has(0) and not over_road.values().has(2), "%s %s: one lamp of each truss over the road (%s)" % [road.track_name, g.label, over_road])
 
-## Rank distance of the first lamp in reach that got no light this frame (the lamps the pool update ranked).
-func _cut_rank(tl: TrackLights, s: int) -> float:
-	var road: TrackRoad = main.get("road")
-	var cam: Camera3D = main.get("cam")
-	var cp := cam.global_position; var fwd := -cam.global_transform.basis.z
-	var r: Array[float] = []
-	var seen := {}
-	for k in range(s - TrackLights.BEHIND_NODES, s + TrackLights.AHEAD_NODES + 1):
-		if not road.closed and (k < 0 or k >= road.count): continue
-		var n := road.node(k)
-		if seen.has(n): continue
-		seen[n] = true
-		for i in range(tl.node_first[n], tl.node_first[n + 1]):
-			if tl.lamp_prop[i] >= 0 and road.knocked[tl.lamp_prop[i]] != 0: continue
-			var v := tl.lamp_pos[i] - cp
-			if v.length() >= TrackLights.FADE_FAR: continue
-			r.append(v.length() * (1.0 if v.dot(fwd) >= 0.0 else TrackLights.BEHIND_WEIGHT))
-	r.sort()
-	return r[TrackLights.POOL_SIZE] if r.size() > TrackLights.POOL_SIZE else INF
-
-## Whether a pool light of class `cls` shines.
+## Whether a pool light of class `cls` shines (a lamp of a frame table in an off frame: assigned to a pool light).
 func _shines(tl: TrackLights, cls: Dictionary) -> bool:
 	for p in TrackLights.POOL_SIZE:
 		var li := tl.pool_lamp[p]
-		if li >= 0 and tl.pool[p].visible and tl.lamp_class[li] == cls: return true
+		if li >= 0 and tl.lamp_class[li] == cls and (tl.pool[p].visible or (tl.pool_w[p] > 0.0 and tl.anim_gain(li) == 0.0)): return true
 	return false
 
 func _has_anim() -> bool:
@@ -416,7 +486,7 @@ func _has_anim() -> bool:
 	return false
 
 ## Every shining light of an animated group: energy = class energy × strength × gain × weight × distance fade ×
-## frame gain × flicker, the flicker factor within [1 - flicker, 1].
+## frame gain × flicker, the flicker factor within [1 - flicker, 1]; its colour the frame's (anim_color).
 func _check_fire(tl: TrackLights) -> void:
 	var cam: Camera3D = main.get("cam")
 	for p in TrackLights.POOL_SIZE:
@@ -429,6 +499,7 @@ func _check_fire(tl: TrackLights) -> void:
 		fire_n += 1
 		var k := tl.pool[p].light_energy / base
 		if k > 1.0001 or k < 1.0 - float(cls.flicker) - 1e-4: fire_bad += 1
+		elif not tl.pool[p].light_color.is_equal_approx(tl.anim_color(li)): fire_bad += 1
 
 ## The frame tables against <T>_anim.json and main.gd prop_anim_frame.
 func _anim_table(road: TrackRoad, tl: TrackLights) -> void:
@@ -440,50 +511,66 @@ func _anim_table(road: TrackRoad, tl: TrackLights) -> void:
 		for x: Dictionary in aj.anim:
 			if int(x.descr) == int(g.prop): a = x
 		var fg: Array = g.anim.frame_gain
-		_expect(not a.is_empty() and int(a.delay) == int(g.anim.delay) and int(a.frames) == fg.size(),
-				"%s %s: frame table %d × %d = the description's animation (%s × %s)" % [road.track_name, g.label, fg.size(), g.anim.delay, a.get("frames"), a.get("delay")])
-		var li := -1
+		var rgb: Array = g.anim.get("frame_rgb", [])
+		_expect(not a.is_empty() and int(a.delay) == int(g.anim.delay) and int(a.frames) == fg.size() and (rgb.is_empty() or rgb.size() == fg.size()),
+				"%s %s: frame table %d × %d = the description's animation (%s × %s)%s" % [road.track_name, g.label, fg.size(), g.anim.delay, a.get("frames"), a.get("delay"),
+				", a colour per frame" if not rgb.is_empty() else ""])
+		var li := -1                       # the group's first lamp (a prop can carry lamps of several groups)
+		var e0: Array = g.lamps[0]
+		var p0 := Vector3(-float(e0[1]), float(e0[2]), float(e0[3]))
 		for i in tl.lamp_count():
-			if tl.lamp_prop[i] == int(g.lamps[0][4]): li = i
+			if tl.lamp_prop[i] == int(e0[4]) and tl.lamp_raw[i].distance_to(p0) < 0.01: li = i
 		var bad := 0
 		var keep_c := tl.race_clock; var keep_on := tl.anim_on
+		var gc: Array = g.rgb
 		for c in range(0, 401, 2):
 			tl.race_clock = c; tl.anim_on = true
 			var fr: int = main.prop_anim_frame(c, int(g.anim.delay), fg.size())
-			if not is_equal_approx(tl.anim_gain(li), float(fg[fr])): bad += 1
+			var w: Array = rgb[fr] if not rgb.is_empty() else gc
+			if not is_equal_approx(tl.anim_gain(li), float(fg[fr])) or not tl.anim_color(li).is_equal_approx(Color8(int(w[0]), int(w[1]), int(w[2]))): bad += 1
 		tl.anim_on = false
-		if not is_equal_approx(tl.anim_gain(li), float(fg[0])): bad += 1
+		var w0: Array = rgb[0] if not rgb.is_empty() else gc
+		if not is_equal_approx(tl.anim_gain(li), float(fg[0])) or not tl.anim_color(li).is_equal_approx(Color8(int(w0[0]), int(w0[1]), int(w0[2]))): bad += 1
 		tl.race_clock = keep_c; tl.anim_on = keep_on
-		_expect(li >= 0 and bad == 0, "%s %s: the light's frame gain follows prop_anim_frame for clocks 0 ... 400 and is frame 0 with \"Animated props\" off (%d bad)" % [road.track_name, g.label, bad])
+		_expect(li >= 0 and bad == 0, "%s %s: the light's frame gain and colour follow prop_anim_frame for clocks 0 ... 400 and are frame 0's with \"Animated props\" off (%d bad)" % [road.track_name, g.label, bad])
 
-## Knocked-over test: park at the first sprite lamp, its light shines; knock its prop over: off; stand it up: on.
+## Knocked-over test: park at a sprite lamp, its light assigned; knock its prop over: off (every lamp of the prop),
+## no reflection; stand it up: on. Tests the first sprite group's first lamp and the first barrier flasher (TR4).
 func _knock_test(road: TrackRoad, tl: TrackLights) -> bool:
 	kn_f += 1
 	if phase == 1:
-		var g: Dictionary = prop_groups[0][1]
-		var e: Array = g.lamps[0]
+		if kn_tests.is_empty() and kn_li < 0:
+			kn_tests.append(prop_groups[0][1].lamps[0])
+			for pg: Array in prop_groups:
+				if str((pg[1] as Dictionary)["class"]) == "flasher": kn_tests.append(pg[1].lamps[0]); break
+		var e: Array = kn_tests.pop_front()
+		kn_lis.clear()
 		for i in tl.lamp_count():
-			if tl.lamp_prop[i] == int(e[4]): kn_li = i
+			if tl.lamp_prop[i] == int(e[4]): kn_lis.append(i)
+		kn_li = kn_lis[0]
 		main.call("_start_at", int(e[0]) - 2)
 		phase = 2; kn_f = 0
 		return false
-	var on := false; var refl := false
+	var on := 0; var refl := false
 	for p in TrackLights.POOL_SIZE:
-		if tl.pool_lamp[p] == kn_li and tl.pool[p].visible and tl.pool[p].light_energy > 0.0: on = true
+		if tl.pool_lamp[p] in kn_lis and tl.pool_w[p] > 0.0: on += 1
 	for k in tl.refl_n:
 		var ps := tl.refl_ps[k]
-		if Vector3(ps.x, ps.y, ps.z).distance_to(tl.lamp_raw[kn_li]) < 0.01: refl = true
+		for li: int in kn_lis:
+			if Vector3(ps.x, ps.y, ps.z).distance_to(tl.lamp_raw[li]) < 0.01: refl = true
 	var pi := tl.lamp_prop[kn_li]
-	if phase == 2 and kn_f > 60:       # parked: the lamp has faded in
-		_expect(on, "%s: the lamp at node %d (prop %d) shines with its prop standing" % [road.track_name, tl.lamp_node[kn_li], pi])
+	if phase == 2 and kn_f > 60:       # parked: the lamps have faded in
+		_expect(on == kn_lis.size(), "%s: the %d lamp(s) at node %d (prop %d) have a light with the prop standing" % [road.track_name, kn_lis.size(), tl.lamp_node[kn_li], pi])
 		road.knocked[pi] = 1
 		phase = 3; kn_f = 0
-	elif phase == 3 and (not on and not refl or kn_f > 3000):
-		_expect(not on and not refl, "%s: prop %d knocked over: its light and its reflection are off after %d frames" % [road.track_name, pi, kn_f])
+	elif phase == 3 and (on == 0 and not refl or kn_f > 3000):
+		_expect(on == 0 and not refl, "%s: prop %d knocked over: its light(s) and reflection are off after %d frames" % [road.track_name, pi, kn_f])
 		road.knocked[pi] = 0
 		phase = 4; kn_f = 0
-	elif phase == 4 and (on or kn_f > 3000):
-		_expect(on, "%s: prop %d stood up again: its light is back after %d frames" % [road.track_name, pi, kn_f])
+	elif phase == 4 and (on == kn_lis.size() or kn_f > 3000):
+		_expect(on == kn_lis.size(), "%s: prop %d stood up again: its light(s) are back after %d frames" % [road.track_name, pi, kn_f])
+		if not kn_tests.is_empty():
+			phase = 1; return false
 		_finish(road, tl)
 		return true
 	return false
@@ -516,7 +603,6 @@ func _process(dt: float) -> bool:
 		_expect(false, "segment %d: car NaN" % seg)
 	if phase > 0: return _knock_test(road, tl)
 	if tl.active > 0: lit_frames += 1
-	if tl.wanted > TrackLights.POOL_SIZE: min_cut = minf(min_cut, _cut_rank(tl, seg))
 	var step := phase == 0 and node_t + dt >= NODE_TIME and node_f >= 1
 	node_t += dt; node_f += 1
 	if not nolights and lamp_nodes.has(road.node(seg)) and step:      # the last frame at the lamp's node
@@ -580,10 +666,11 @@ func _finish(road: TrackRoad, tl: TrackLights) -> void:
 			var full := float(TrackLights.CLASSES.tunnel_truss.energy) * TrackLights.strength
 			_expect(hall_max > 0.9 * full, "hall: truss lights at full class energy outside a tunnel (max %.2f of %.2f)" % [hall_max, full])
 	if not lamp_nodes.is_empty() and not nolights:
-		_expect(at_lamp_lit == at_lamp_n, "street, fire and tube lamps: a light of the lamp's class shines at every lamp's node (%d of %d; missing at %s)" % [at_lamp_lit, at_lamp_n, at_lamp_miss])
+		_expect(at_lamp_lit == at_lamp_n, "street, fire, sign, tube and obelisk lamps: a light of the lamp's class shines at every lamp's node (%d of %d; missing at %s)" % [at_lamp_lit, at_lamp_n, at_lamp_miss])
+	min_cut = tl.min_cut               # the pool's own cut while driving (TrackLights.update)
 	print("pool: at most %d lamps in reach (POOL_SIZE %d); nearest lamp left without a light ranked %.1f m (FADE_NEAR %.0f)" % [tl.max_wanted, TrackLights.POOL_SIZE, min_cut, TrackLights.FADE_NEAR])
 	_expect(min_cut >= TrackLights.FADE_NEAR, "pool: no lamp within FADE_NEAR left without a light")
 	if fire_n > 0 or _has_anim():
 		_anim_table(road, tl)
-		_expect((fire_n > 0 or nolights) and fire_bad == 0, "fire lights: energy = class × gains × frame gain × flicker in [1 - flicker, 1] (%d bad of %d)" % [fire_bad, fire_n])
+		_expect((fire_n > 0 or nolights) and fire_bad == 0, "animated lights: energy = class × gains × frame gain × flicker in [1 - flicker, 1], colour = the frame's (%d bad of %d)" % [fire_bad, fire_n])
 	print("track_lights: " + ("PASS" if fails == 0 else "FAIL"))

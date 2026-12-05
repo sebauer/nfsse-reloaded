@@ -1,9 +1,19 @@
 {"track": "TR4", "kind": "emissive",
- "format": "emissive painted lights (Reloaded only, main.gd TRACK_EMISSION): texture = glb material 'background/<id>' or its FAM id; threshold = [lo, hi] smoothstep on the texel's sRGB luminance (0..1); strength = emission x texel colour (HDR, above 1 for the car's scenery probe); tint = rgb factor (optional); uv = [u0, v0, u1, v1] box in the texture tile (optional, v down); our own measurement",
+ "format": "emissive painted lights (Reloaded only, main.gd TRACK_EMISSION; sprites: main.gd _sprite_emission): texture = glb material 'background/<id>' or its FAM id; threshold = [lo, hi] smoothstep on the texel's sRGB luminance (0..1); strength = emission x texel colour (HDR, above 1 for the car's scenery probe); tint = rgb factor (optional); uv = [u0, v0, u1, v1] box in the texture tile (optional, v down). sprites = glowing animated roadside sprites: descr = the animated description (TR4_anim.json), threshold = [lo, hi] smoothstep on the texel's max channel (HSV value, 0..1), saturation = [lo, hi] smoothstep on the HSV saturation (optional), uv = box in the sprite (optional), strength = emission energy (x 'Light glow'); our own measurement",
  "entries": [
   {"texture": "0/12A0", "threshold": [0.55, 0.85], "strength": 6.0, "uv": [0.0, 0.25, 1.0, 0.53], "comment": "barrier: blue-white light tube on top (rows 15-28 of 56); the grille and painted reflections below stay unlit"},
   {"texture": "0/17A0", "threshold": [0.55, 0.85], "strength": 6.0, "uv": [0.0, 0.25, 1.0, 0.53], "comment": "same picture as 12A0 (second barrier stretch)"},
   {"texture": "0/GA00", "threshold": [0.55, 0.85], "strength": 6.0, "uv": [0.0, 0.0, 1.0, 0.35], "comment": "barrier fence (left / right fence of nearly every chunk): the same light tube, rows 1-13 of 41"},
   {"texture": "0/06C0", "threshold": [0.42, 0.6], "strength": 4.0, "uv": [0.0, 0.08, 1.0, 0.42], "comment": "tunnel ceiling: 2 x 2 amber bars (lights/tunnels_TR4.json); orange speckle below the threshold"},
-  {"texture": "0/09C0", "threshold": [0.25, 0.45], "strength": 4.0, "uv": [0.0, 0.05, 1.0, 0.4], "comment": "arch 88-91 ceiling: 2 x 2 amber bars"}
+  {"texture": "0/09C0", "threshold": [0.25, 0.45], "strength": 4.0, "uv": [0.0, 0.05, 1.0, 0.4], "comment": "arch 88-91 ceiling: 2 x 2 amber bars"},
+  {"texture": "0/12C0", "threshold": [0.15, 0.22], "strength": 4.0, "uv": [0.08, 0.44, 0.26, 0.8], "comment": "outermost terrain strips (0 / 9) at nodes 180-436, 928-1012: dark obelisk with two magenta neon strips (columns 15-30, rows 60-100 of 128, sRGB luminance 0.27); exactly the 397 magenta texels pass (the obelisk body is below 0.15)"}
+ ],
+ "sprites": [
+  {"descr": 1, "threshold": [0.55, 0.8], "strength": 1.5, "comment": "neon cowgirl (20 x 28 m, 43 m from the road): red / cyan / yellow neon lines; the dark body stays unlit"},
+  {"descr": 12, "threshold": [0.55, 0.8], "strength": 1.5, "comment": "neon wheel (2, 76 / 92 m from the road): the coloured bulbs of the rim and the hub; the grey spokes stay unlit"},
+  {"descr": 17, "threshold": [0.55, 0.8], "strength": 1.5, "comment": "light arch (5, 66 ... 108 m from the road): cyan / red bulbs"},
+  {"descr": 20, "threshold": [0.45, 0.7], "strength": 1.5, "comment": "Cash Cabaret sign above the tunnel portal: CA$H (magenta), CABARET (blue), the bill (green)"},
+  {"descr": 23, "threshold": [0.55, 0.8], "strength": 1.5, "comment": "neon strip, cyan running spot (6, near the arch 88-91)"},
+  {"descr": 44, "threshold": [0.55, 0.8], "strength": 1.5, "comment": "neon strip, orange-red running spot (7, near the arch)"},
+  {"descr": 26, "threshold": [0.85, 0.94], "saturation": [0.25, 0.4], "uv": [0.0, 0.0, 1.0, 0.18], "strength": 1.5, "comment": "barrier flashers: only the lit yellow lens (rows 0-10 of 65; max channel 0.95, saturation 0.5); the unlit lens' white glints (saturation about 0.1) and the yellow stripes of the barrier stay unlit"}
  ]}

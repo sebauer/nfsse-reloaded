@@ -46,11 +46,12 @@ float port of the original car physics, and draws them with modern lighting, sha
   track's sky and scenery, a tunnel look, and every track light (tunnel lamps today) mirrored in paint and glass.
 - **Tunnel lights and street lamps:** real lights at the lamps the original paints into its tunnel textures (CY1,
   CY2, CY3, TR3, TR4, TR6), in each tunnel's own colour, and under every street lamp sprite (CL1, CY1-3, TR2, TR3,
-  TR4, TR7; subtle by day, strong at night) in TR4's burning oil barrels (flickering with the flames) and along TR4's barrier light tubes; tunnels without painted lamps stay dark (switch "Tunnel lights",
-  `--nolights`).
+  TR4, TR7; subtle by day, strong at night), in TR4's burning oil barrels (flickering with the flames), along TR4's
+  barrier light tubes, in its blinking barrier flashers, neon signs (colour per frame) and magenta obelisks;
+  tunnels without painted lamps stay dark (switch "Tunnel lights", `--nolights`).
 - **Glowing painted lights:** the lamps and light strips the original paints into its track textures (TR4's
-  barrier light tubes, the tunnel lamps) glow, and the car's paint and glass reflect them ("Light glow" slider,
-  `--glow=<k>`).
+  barrier light tubes and obelisks, the tunnel lamps) and TR4's neon and flasher sprites glow; the car's paint and
+  glass reflect the painted ones ("Light glow" slider, `--glow=<k>`).
 - **Car model details:** real 3D tyres that roll and steer, wheel arches, a visual suspension (pitch, roll, heave
   and landing rebound).
 - **Cameras and screen:** free orbit of the chase camera, any window size with the HUD spread over the width,

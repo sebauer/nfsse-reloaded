@@ -223,9 +223,9 @@ The exceptions are TR3's barn and TR7's foundry hall: their lamps are not painte
 - The car is lit by these lights with "Car materials" on (Godot's standard lighting in the lit shaders); with them
   off the car stays unlit as in the game. Its paint, glass and chrome also reflect the nearest of them as lamps
   ("Light reflections on the car" below); with "Tunnel lights" off there is nothing to reflect.
-- More kinds share the pool and the switches: street lamps, TR4's fire barrels and barrier tubes (below). TR7's
-  foundry (sparks, ladle, furnace) and TR4's flashers / neon are still to come (TODO.md "Light sources at street
-  lamps").
+- More kinds share the pool and the switches: street lamps, TR4's fire barrels, barrier tubes, flashers / neon signs
+  and magenta obelisks (below). TR7's foundry (sparks, ladle, furnace) is still to come (TODO.md "Light sources at
+  street lamps").
 
 ### Street lamps
 
@@ -276,9 +276,11 @@ hangs under every lamp's lens, wherever the game places one.
   and fades out over `FADE_TIME`, its reflection with it) and comes back when the race restarts.
 - Many lamps: the pool ranks by distance, so dense groups (TR3's forest, CY's lamps every 5 ... 10 nodes on both
   sides) do not pop. Measured while driving the whole lamp stretches at 250 km/h pace: at most 24 lamps in reach
-  on CY1 / CY2 / TR3, 8 on TR2, 6 on TR7, 4 on CL1 (with tunnels: CY3 51, TR4 47 with tubes and barrels); whenever
-  more than `POOL_SIZE` are in reach, the first one left without a light ranks beyond `FADE_NEAR`, so no lamp
-  within the full-energy distance goes dark; at every lamp's node a light of its class shines.
+  on CY1 / CY2 / TR3, 8 on TR2, 6 on TR7, 4 on CL1 (with tunnels: CY3 51, TR4 50 with tubes, barrels, signs and
+  obelisks); whenever more than `POOL_SIZE` are in reach, the first one left without a light ranks beyond
+  `FADE_NEAR` (the pool's own cut, `TrackLights.min_cut`, since 2026-12-05: CY3 at least 103.2 m, TR4 107.9 m; the
+  check before recomputed it after the camera had moved and never saw a cut), so no lamp within the full-energy
+  distance goes dark; at every lamp's node a light of its class shines.
 - Checked with `verify/track_lights.gd -- --track=<T>` (every lamp: its prop index belongs to its node and the
   slot's sprite size, the lamp is the lens on the glb quad (at most 0.008 m off, the rounding), the light is at
   least 4 m above the road below (CY 8.2 m, TR3 7.0 m, TR7 11.8 m) and at least 0.3 m from any track surface (CY2:
@@ -346,6 +348,72 @@ side, staggered (left at nodes ≡ 0, right at ≡ 2 mod 4), so the road edge ge
   outside the wall, the light at least 0.31 m from any surface; one lamp every 4 nodes through the runs (0 gaps); a
   tube light shines at every lamp's node while driving (565 of 565 lamp nodes with street, fire and tube lamps).
 
+### Signs and flashers (TR4)
+
+Reloaded only, part of "Tunnel lights" (switch, strength, pool as above). TR4's other glowing roadside sprites
+(EXE.md "Lights in the tracks", research table) became pool lights where they can reach the road; the rest only glow
+("Emissive painted lights", "Glowing sprites").
+
+- Data: `lights/signs_TR4.json` (committed, own measurement), the fire format (`"prop"` = slot = the animated
+  description, `"uv"`, `"anim"`, lamp = `[node, x, y, z, prop index]` read off the glb quad `prop_<i>` at uv) plus an
+  optional `"frame_rgb"` in `"anim"`: the light's colour per frame (`TrackLights.anim_color`, set on the pool light
+  every frame and used for the car reflection; without it the group's `rgb`). A lamp whose frame gain is 0 keeps its
+  pool light (energy 0, invisible), so blinking does not fade in and out over `FADE_TIME`.
+- Positions and frames measured on the sprite textures (`tracks/TR4/TR4_anim_<slot>.png`, `TR4_0500.png`) and on
+  the glb; for every placed prop the distance from the lamp to the road surface (between the verges) and whether
+  the line from the lamp to the road crosses a track surface:
+
+  | What | Slot | Lamp (uv) | Frames | Placed, distance to the road | Light | Class |
+  |---|---|---|---|---|---|---|
+  | barrier with two flashers | 26 | left lens (0.128, 0.085), right lens (0.894, 0.085): the lit yellow texels (columns 7-17 / 76-85, rows 0-10 of 90 x 65), 2.75 m above the foot | 2 × 10 / 60 s: frame 0 right lamp on, frame 1 left (the unlit lens is grey) | 6 at nodes 421-433, 6 ... 13 m | yes, 12 (one per lens), `frame_gain` [0, 1] / [1, 0], (255,253,157) | flasher |
+  | Cash Cabaret sign | 20 | (0.5, 0.30) between CA$H (v 0.21) and the CABARET column (v 0.40), 18.4 m above the road | 3 × 2: neon luminance 0.35 / 0.59 / 1.0 (CA$H dim, bright, + CABARET), colours (217,109,255) / (240,59,255) / (149,84,255) (the neon texels' mean, max channel 255) | 2 back to back above the tunnel portal (node 1015), 18 m | yes, 2, colour per frame | neon_sign |
+  | neon strip, orange-red running spot | 44 | spots u 0.239 / 0.511 / 0.825, v 0.491 (the bright texels' centroid per frame, 70 x 4) | 3 × 14: the spot runs left to right | 7 at node 92 (the arch), 21 m up: props 18, 20, 23 at 22 ... 33 m with a free line; 17 / 19 / 21 / 22 at 41 ... 83 m | yes, 3 strips × 3 spots, each on in its frame only, (255,168,138) | neon_strip |
+  | neon strip, cyan running spot | 23 | as d44 | 3 × 14 | 6 at nodes 90 / 94, 18 m up: every spot 18 ... 67 m, all but one behind a track surface (the arch roof) | no (glow only) | - |
+  | tree with fairy lights | 5 | (0.445, 0.702): the light dots' centroid (21 x 110), 2.1 m above the foot | static | 8 at nodes 1012-1013, 4 m | yes, 8, weak, (191,255,230) | fairy_tree |
+  | white blinking light | 6 | 1 x 1 m | 2 × 2 | 20 at nodes 105-185, 31 ... 107 m, all 10 ... 35 m below the road behind the terrain | no | - |
+  | red aircraft warning light | 9 | 1 x 1 m | 2 × 3 | 2: node 162 at 83 m, node 459 at 22 m behind a track surface | no | - |
+  | neon cowgirl / neon wheel / light arch | 1 / 12 / 17 | - | 4 × 15 / 5 × 4 / 2 × 10 | 1 at 43 m (49 m above the road), 2 at 76 / 92 m, 5 at 66 ... 108 m | no (glow only) | - |
+  | lit facade | 11 | - | static | 6 at nodes 1020-1023 beside the tunnel, 17 ... 48 m, behind the tunnel wall | no | - |
+
+  Rule: a light only where the lamp reaches the road with a range of about 35 m at most and nothing of the track
+  stands in between (pool lights cast no shadows, a light behind a wall would shine through it).
+- Classes (`CLASSES`, all `"outside": 1.0`, inset 0): `flasher` energy 7, range 18 m, attenuation 1.0, size 0.3,
+  radiance 10; `neon_sign` 9 / 28 m / 1.0, size 1.5, radiance 4; `neon_strip` 9 / 34 m / 0.9, size 1.0, radiance 6;
+  `fairy_tree` 1.5 / 10 m / 1.0, size 0.6, radiance 3. Gain 1.0. Energies chosen strong (the owner wants lights that
+  show on the road); tune in game.
+- Knocked over: every lamp has its prop index (a flasher's two lamps go out together; the trees too).
+- Checked with `verify/track_lights.gd -- --track=TR4`: every lamp on its sprite quad at the group's uv (at most
+  0.007 m), at least 1.0 m above the foot, at least 1.3 m from any track surface (strips 6.3 m, Cash 9.7 m); the frame
+  tables against `TR4_anim.json` (delay, frame count, a colour per frame) and `prop_anim_frame` for race clocks
+  0 ... 400 (gain and colour); every shining animated light's energy and colour while driving (11143 light-frames
+  with the barrels); a light assigned at every lamp's node; a flasher knocked over: both lamps and their reflections
+  off, back when stood up.
+
+### Magenta obelisks (TR4)
+
+Reloaded only, part of "Tunnel lights". The magenta "towers" along TR4's edge (around segment 214 and more) are
+neither 3D models nor sprites: they are painted into the outermost terrain strips (0 and 9) as texture 0/12C0, a
+dark obelisk with two magenta neon strips (columns 11-32 of 128, the magenta at columns 15-30, rows 60-100) on a
+transparent tile; the chunks of nodes 180-436 and 928-1012, both sides, so an obelisk every 2 nodes per side, about
+14 m outside the road edge (340 in all). Found by scanning every TR4 texture for magenta texels (r, b > 120, g <
+0.6 × min(r, b)): only 12C0 among the track surfaces (06B0 has 50 stray texels; the rest are sprites); the 3D models'
+textures (`TR4_frn1*.png`, `TR4_side.png`, `TR4_top1.png`) have none.
+
+- Glow: `lights/emissive_TR4.json` entry 0/12C0 (threshold 0.15 ... 0.22 on the sRGB luminance inside the uv box u
+  0.08 ... 0.26, v 0.44 ... 0.8: exactly the 397 magenta texels; strength 4), so every obelisk shines.
+- Lights: `lights/towers_TR4.json` (the edge format, `"tower"`: texture, uv (0.1758, 0.625) = the obelisk's centre
+  column 22.5 and the middle of the magenta rows, u tiled, and the runs). Measured on the glb: on every 0/12C0
+  triangle the point at that uv (barycentric in uv), 340 points; one lamp every 4 nodes per side (left at nodes ≡ 0,
+  right at ≡ 2 mod 4, like the tubes), and only where the line from the obelisk to 2.5 m above the nearest road point
+  crosses no track surface: the obelisks standing 11 ... 14 m high on top of the embankment (left 236-252, right 194,
+  294-378, 934-990) have the terrain in between and only glow. 80 lamps left (184-232, 256-436, 932-1012), 46 right.
+- Class `tower_neon`: weak, energy 2.5, range 22 m (the road edge 11.5 ... 15 m away), attenuation 1.0, inset 0.5 m
+  (off the strip towards the road), `"outside": 1.0`, size 0.6, radiance 4, colour (255,40,250) (the strip texels
+  (227,7,223) scaled); gain 1.0.
+- Checked with `verify/track_lights.gd -- --track=TR4`: every lamp on a 0/12C0 triangle (at most 0.006 m) at the uv
+  (at most 0.0006 off), 11.5 ... 15.1 m outside the road edge, a free line to the road, the light at least 0.45 m
+  from any surface, one every 4 nodes through the runs (0 gaps), a tower light at every lamp's node while driving.
+
 ### Emissive painted lights
 
 Reloaded only (game panel "Light glow", yellow, 0 ... 2, default 1, `--glow=<k>`, right below "Light strength";
@@ -385,12 +453,26 @@ them (thin lines of light along the car's sides on TR4).
   | CY3 | 6/B000 | pair of small wall lamps | 0.3 ... 0.7 | - | 4 |
   | TR3 | 0/06B0, 0/07A0 | brass wall lamp above the windows | 0.5 ... 0.8 | v 0 ... 0.2 (the lit sill and the window pictures not) | 4 |
   | TR6 | 0/09B0 | barred cyan wall lamp | 0.35 ... 0.7 | - | 4 |
+  | TR4 | 0/12C0 | outermost terrain strips: dark obelisk with two magenta neon strips | 0.15 ... 0.22 | u 0.08 ... 0.26, v 0.44 ... 0.8 (exactly the 397 magenta texels, luminance 0.27) | 4 |
 
 - How TR4's strips were found: the glb's materials sorted by bright bluish texels; the only terrain textures with a
   blue-white tube are 12A0 / 17A0 (one picture: barrier with the tube on top and a grille) and GA00 (the fence with
-  the same tube); 02B0's white band is the painted road edge line (not a light). The 70 × 4 streaks 2300 / 4400 and
-  the magenta pillars are roadside sprites (`prop_*`), not track surfaces: they belong to the sprite light step
-  (TODO.md). Confirmed with `--glowview` on TR4 segment 402 (the barrier tubes along both road edges).
+  the same tube); 02B0's white band is the painted road edge line (not a light). The 70 × 4 streaks 2300 / 4400 are
+  roadside sprites (`prop_*`, "Glowing sprites" below); the magenta pillars are track surfaces after all: the
+  obelisks of 0/12C0 ("Magenta obelisks (TR4)"). Confirmed with `--glowview` on TR4 segment 402 (the barrier tubes along both road edges).
+- Glowing sprites (TR4, 2026-12-05): roadside sprites are StandardMaterial3D, not the track shader, so they get the
+  material's own emission instead: animated descriptions listed under `"sprites"` in `lights/emissive_<T>.json`
+  (`{"descr", "threshold": [lo, hi], "strength", "saturation"?, "uv"?}`) get one emission texture per frame
+  (`main.gd` `_sprite_emission`: the frame × smoothstep(lo, hi, max(r, g, b)), the HSV value, because neon is
+  saturated and its luminance low; × smoothstep on the HSV saturation if given; 0 outside the uv box), set on the
+  glb's material (frame 0, so the sprite glows with "Animated props" off too) and on the description's animated copy
+  (swapped with the frame in `_animate_props`); `emission_operator` multiply (the default add would add the white
+  emission colour to every texel), energy = strength × "Light glow". Only TR4 has entries, so no other track
+  changes (`verify/prop_anim.gd --check` passes for all tracks). TR4: cowgirl d1, neon wheel d12, light arch d17,
+  Cash Cabaret d20, neon strips d23 / d44 (threshold 0.55 ... 0.8, Cash 0.45 ... 0.7), barrier flashers d26 (0.85 ...
+  0.94, saturation 0.25 ... 0.4, v 0 ... 0.18: only the lit yellow lens, not the unlit lens' white glints nor the
+  yellow stripes), strength 1.5. Not glowing: the static sprites (fairy-light trees d5, lit facade d11, buildings) and
+  the white / red blinkers d6 / d9 (2 × 2 texels). In the car's probe the props stay ambient-only ("Car materials").
 - Not emissive on purpose: the painted light pools on the tunnel roads (CY1, CY2, CY3, TR4) and the AL3 gallery's
   window light (painted ground), CY1's grey bar 12/B000 (a ledge, see "Tunnel lights").
 - Glow / bloom: the environment has none (`glow_enabled` off). It would take `env.glow_enabled = true` with

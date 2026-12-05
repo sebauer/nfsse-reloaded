@@ -77,6 +77,7 @@ var contrast_label: Label              # its label (shows the final ambient and 
 var glow_gain := 1.0                   # game panel "Light glow" (--glow=<k>, 0 ... 2): × the emission of painted lights
 var glow_view := false                 # --glowview: the emissive mask in magenta (debug)
 var emissive_mats: Array[ShaderMaterial] = []   # the current track's emissive materials (_track_materials)
+var sprite_emit_mats: Array = []      # [BaseMaterial3D, strength] of the glowing animated sprites (_collect_prop_anim)
 
 ## How the game maps its horizon picture (toolkit/docs/EXE.md "Horizon"; read from the code, not compared in game).
 ## Horizontally the picture is a cylinder panorama: image x = heading × 1280 px / full turn (EXE 0x4a8f0,
@@ -715,9 +716,14 @@ func _add_sun_facing_shadow(mi: MeshInstance3D) -> void:
 ## its prop planes and their sun_shadow copies as a surface override, so a frame change is one texture swap per
 ## description (cost independent of the prop count and the distance) and the shadow follows the frame's outline.
 ## Off ("Animated props", --staticprops): the overrides are removed, the glb's own first frame as before.
+## Glowing sprites (Reloaded only): descriptions listed under "sprites" in lights/emissive_<T>.json get an emission
+## texture per frame (the frame × the mask of its bright texels, _sprite_emission) on the glb material (so the first
+## frame glows with "Animated props" off too) and on the description's copy (swapped with the frame); emission energy
+## = the entry's strength × "Light glow" (_set_glow).
 func _collect_prop_anim(path: String) -> void:
-	prop_anim.clear()
+	prop_anim.clear(); sprite_emit_mats.clear()
 	if not FileAccess.file_exists(path): return
+	var glow := _load_sprite_emissive(road.track_name)    # description -> entry
 	var js: Variant = JSON.parse_string(FileAccess.get_file_as_string(path))
 	if typeof(js) != TYPE_DICTIONARY: return
 	for a: Dictionary in js.get("anim", []):
@@ -727,18 +733,27 @@ func _collect_prop_anim(path: String) -> void:
 				if nd is MeshInstance3D: nodes.append(nd)
 		if nodes.is_empty(): continue            # not placed on the track (or no glb prop)
 		var frames: Array[Texture2D] = []
+		var emits: Array[Texture2D] = []
+		var ge: Dictionary = glow.get(int(a["descr"]), {})
 		for f in a["files"]:
 			var img: Image = null
 			if f != null: img = Image.load_from_file(ProjectSettings.globalize_path(path.get_base_dir() + "/" + str(f)))
 			if img == null or img.is_empty(): frames.clear(); break   # a frame missing: leave the description static
+			if not ge.is_empty(): emits.append(_sprite_emission(img, ge))
 			img.generate_mipmaps()
 			frames.append(ImageTexture.create_from_image(img))
 		var base := nodes[0].mesh.surface_get_material(0) as BaseMaterial3D
 		if frames.is_empty() or base == null: continue
+		if not emits.is_empty():
+			base.emission_enabled = true; base.emission_texture = emits[0]
+			base.emission = Color.WHITE; base.emission_operator = BaseMaterial3D.EMISSION_OP_MULTIPLY   # Add would add white
+			sprite_emit_mats.append([base, float(ge.get("strength", 1.0))])
 		var mat := base.duplicate() as BaseMaterial3D
 		mat.albedo_texture = frames[0]
+		if not emits.is_empty(): sprite_emit_mats.append([mat, float(ge.get("strength", 1.0))])
 		prop_anim.append({"descr": int(a["descr"]), "delay": maxi(int(a["delay"]), 1), "frames": frames,
-			"material": mat, "nodes": nodes, "shown": 0})
+			"emission": emits, "material": mat, "nodes": nodes, "shown": 0})
+	if not sprite_emit_mats.is_empty(): _set_glow(glow_gain)
 	_apply_prop_anim()
 
 ## The overrides on (animated) or off (the glb's material), then the current frame.
@@ -763,6 +778,8 @@ func _animate_props() -> void:
 		if f != a["shown"]:
 			a["shown"] = f
 			(a["material"] as BaseMaterial3D).albedo_texture = fr[f]
+			var em: Array[Texture2D] = a["emission"]
+			if not em.is_empty(): (a["material"] as BaseMaterial3D).emission_texture = em[f]
 
 func set_animated_props(on: bool) -> void:
 	animated_props = on
@@ -1037,11 +1054,48 @@ func _load_emissive(track: String) -> Dictionary:
 		out[t] = e
 	return out
 
-## "Light glow" gain on every emissive track material (0 = no emission at all: the look without this feature).
+## lights/emissive_<track>.json "sprites": [{"descr", "threshold": [lo, hi], "strength", "saturation"?, "uv"?, "comment"}] (animated
+## descriptions only). Returns description -> entry; {} without a file or list.
+func _load_sprite_emissive(track: String) -> Dictionary:
+	var out := {}
+	var path := "%s/emissive_%s.json" % [EMISSIVE_DIR, track]
+	if not FileAccess.file_exists(path): return out
+	var data = JSON.parse_string(FileAccess.get_file_as_string(path))
+	if not (data is Dictionary): return out
+	for e in data.get("sprites", []): out[int(e.get("descr", -1))] = e
+	return out
+
+## Emission texture of a sprite frame: rgb × smoothstep(lo, hi, max(r, g, b)) (the HSV value: neon is saturated, so
+## not the luminance) × smoothstep(s_lo, s_hi, HSV saturation) if the entry has "saturation" (keeps white glints of an
+## unlit lens dark), 0 outside the entry's uv box (u0, v0, u1, v1, v down); alpha kept.
+func _sprite_emission(src: Image, e: Dictionary) -> Texture2D:
+	var img := src.duplicate() as Image
+	if img.is_compressed(): img.decompress()
+	img.convert(Image.FORMAT_RGBA8)
+	var th: Array = e.get("threshold", [0.55, 0.8])
+	var box: Array = e.get("uv", [0.0, 0.0, 1.0, 1.0])
+	var sat: Array = e.get("saturation", [])
+	var w := img.get_width(); var h := img.get_height()
+	for y in h:
+		for x in w:
+			var c := img.get_pixel(x, y)
+			var u := (x + 0.5) / w; var v := (y + 0.5) / h
+			var mx := maxf(c.r, maxf(c.g, c.b))
+			var m := smoothstep(float(th[0]), float(th[1]), mx)
+			if sat.size() == 2: m *= smoothstep(float(sat[0]), float(sat[1]), (mx - minf(c.r, minf(c.g, c.b))) / maxf(mx, 1e-4))
+			if u < float(box[0]) or u > float(box[2]) or v < float(box[1]) or v > float(box[3]): m = 0.0
+			img.set_pixel(x, y, Color(c.r * m, c.g * m, c.b * m, c.a))
+	img.generate_mipmaps()
+	return ImageTexture.create_from_image(img)
+
+## "Light glow" gain on every emissive track material and glowing sprite (0 = no emission at all: the look without
+## this feature).
 func _set_glow(k: float) -> void:
 	glow_gain = k
 	for m in emissive_mats:
 		m.set_shader_parameter("glow_gain", k); m.set_shader_parameter("mask_view", glow_view)
+	for ms: Array in sprite_emit_mats:
+		(ms[0] as BaseMaterial3D).emission_energy_multiplier = float(ms[1]) * k
 
 ## Debug lines of the virtual road: centre (white), verges (yellow), barriers (red).
 func _road_lines(r: TrackRoad) -> MeshInstance3D:
