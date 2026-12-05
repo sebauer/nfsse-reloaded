@@ -46,7 +46,7 @@ float port of the original car physics, and draws them with modern lighting, sha
   track's sky and scenery, a tunnel look, and every track light (tunnel lamps today) mirrored in paint and glass.
 - **Tunnel lights and street lamps:** real lights at the lamps the original paints into its tunnel textures (CY1,
   CY2, CY3, TR3, TR4, TR6), in each tunnel's own colour, and under every street lamp sprite (CL1, CY1-3, TR2, TR3,
-  TR4, TR7; subtle by day, strong at night); tunnels without painted lamps stay dark (switch "Tunnel lights",
+  TR4, TR7; subtle by day, strong at night) and in TR4's burning oil barrels (flickering with the flames); tunnels without painted lamps stay dark (switch "Tunnel lights",
   `--nolights`).
 - **Glowing painted lights:** the lamps and light strips the original paints into its track textures (TR4's
   barrier light tubes, the tunnel lamps) glow, and the car's paint and glass reflect them ("Light glow" slider,

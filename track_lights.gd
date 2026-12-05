@@ -73,6 +73,11 @@ const CLASSES := {
 			"size": 0.3, "radiance": 7.0},
 	"street_globe": {"energy": 8.0, "range": 34.0, "attenuation": 1.0, "inset": 0.3, "flicker": 0.0, "flicker_hz": 0.0, "outside": 1.0,
 			"size": 1.2, "radiance": 6.0},
+	# fire_barrel: TR4's burning oil barrels (fire_TR4.json), the light in the flame core 2.3 m above the sprite's foot;
+	# its energy follows the sprite's frame (the group's "anim" table) and flickers on top (flicker: the energy dips
+	# by up to this share, two sines at flicker_hz and 2.37 × it, a phase per barrel).
+	"fire_barrel": {"energy": 4.0, "range": 12.0, "attenuation": 1.0, "inset": 0.0, "flicker": 0.15, "flicker_hz": 6.0, "outside": 1.0,
+			"size": 0.5, "radiance": 8.0},
 }
 const TARGET_HEIGHT := 2.5
 const AHEAD_NODES := 20           # about 120 m: the search window ahead of the camera's segment

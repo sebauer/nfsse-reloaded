@@ -284,6 +284,32 @@ hangs under every lamp's lens, wherever the game places one.
   upper levels 20 ... 50 m to the side); while driving, a light of the lamp's class shines at every lamp's node;
   knocked over / stood up again).
 
+### Fire barrels (TR4)
+
+Reloaded only, part of "Tunnel lights" (switch, strength, pool as above). TR4's burning oil barrels (prop slot 29,
+animated 29-33: 5 flame frames × 16 / 60 s, 98 placed at nodes 440-832 on both sides about 10 m from the road; the
+only fire barrels in the game) each get a flickering pool light in the flame.
+
+- Data: `lights/fire_TR4.json` (committed, own measurement), the street lamp format plus the group's `"anim"`:
+  `{"delay": 16, "frame_gain": [0.788, 0.706, 0.794, 1.0, 0.79]}`. The light sits in the flame core, uv (0.496,
+  0.243) of the 50 x 120 sprite (the bright texels of all five frames: columns 7-41, centre row 29; per frame v
+  0.222 ... 0.259), read off the glb quad: 2.27 m above the sprite's foot, 0.4 m above the drum's rim (row 45),
+  so not the brief's 1.8 m, which would put it inside the drum. `frame_gain` = each frame's flame luminance (sum
+  over the flame texels of `tracks/TR4/TR4_anim_29..33.png`) over the brightest frame's (frame 3, the tall flame).
+- Class `fire_barrel`: energy 4.0, range 12 m, attenuation 1.0, inset 0, colour (255,170,60) orange-yellow,
+  `"outside": 1.0`, reflection size 0.5 m, radiance 8; gain 1.0 (TR4 is a night track). Energy = class energy ×
+  "Light strength" × gain × the frame gain of the frame the sprite shows (`TrackLights.anim_gain`: frame =
+  `main.gd prop_anim_frame(race clock, delay, frames)`, the clock the sprites use, so light and flame change
+  together; all barrels are in step like their sprites; "Animated props" off: frame 0) × the flicker (`flicker`
+  0.15 at `flicker_hz` 6: the energy dips by up to 15 % with two sines and a phase per barrel, so neighbours do not
+  pulse together).
+- Checked with `verify/track_lights.gd -- --track=TR4`: every barrel light on the flame core of its quad (at most
+  0.008 m off), at least 2.27 m above the foot and 1.21 m from any track surface; a light at every barrel node
+  while driving; the group's delay and frame count equal TR4_anim.json's description 29 (5 × 16); `anim_gain`
+  equals the frame table at `prop_anim_frame`'s frame for race clocks 0 ... 400 (and frame 0 with "Animated
+  props" off); every shining barrel light's energy is the product above with a flicker factor within 0.85 ... 1
+  (6715 light-frames). Knocked over: as street lamps.
+
 ### Emissive painted lights
 
 Reloaded only (game panel "Light glow", yellow, 0 ... 2, default 1, `--glow=<k>`, right below "Light strength";
