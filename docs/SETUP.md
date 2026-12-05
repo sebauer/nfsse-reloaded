@@ -25,8 +25,11 @@ You need Godot 4.5, Python 3.9+, your NFS SE install and the CD (or its ISO). Th
   `tailslab-windows-portable-<version>.exe`, on macOS `tailslab-macos-<version>.dmg` (drag `TailsLab.app` into
   `/Applications`; it is unsigned, so open it once by right-click > Open for Gatekeeper). The script finds the
   installed app by itself; otherwise pass `--converter` (the `.exe`, or `TailsLab.app` on macOS).
-- [Blender](https://www.blender.org/) 4 or newer. The script finds it by itself in `/Applications` (macOS), under
-  `Program Files\Blender Foundation` (Windows) or as `blender` on PATH; otherwise pass `--blender`.
+- [Blender](https://www.blender.org/) 4 or newer. On Windows take the installer or the portable zip from
+  [blender.org/download](https://www.blender.org/download/), NOT the Microsoft Store version: Windows does not let
+  other programs start that one ("Access is denied"). The script finds Blender by itself in `/Applications` (macOS),
+  under `Program Files\Blender Foundation` (Windows) or as `blender` on PATH; otherwise pass `--blender` (e.g. the
+  `blender.exe` in the unpacked portable folder).
 
 Without these two everything else is built and the script prints the manual steps, but the tracks show only the
 debug lines of the road.
