@@ -75,6 +75,7 @@ var shadow_contrast := 0.0             # game panel "Shadow contrast" (--shadowc
 									   # contrast (SHADOW_CONTRAST_MAX_REDUCTION, SHADOW_FLATTEN_MAX)
 var contrast_label: Label              # its label (shows the final ambient and sun energy)
 var glow_gain := 1.0                   # game panel "Light glow" (--glow=<k>, 0 ... 2): × the emission of painted lights
+var render_scale := 1.0                # game panel "Render scale" (--renderscale=<f>, 0.5 ... 1): 3D resolution × f
 var glow_view := false                 # --glowview: the emissive mask in magenta (debug)
 var emissive_mats: Array[ShaderMaterial] = []   # the current track's emissive materials (_track_materials)
 var sprite_emit_mats: Array = []      # [BaseMaterial3D, strength] of the glowing animated sprites (_collect_prop_anim)
@@ -1271,6 +1272,7 @@ func _build_ui() -> void:
 	_add_shadow_contrast_control(box)
 	_add_tunnel_light_controls(box)
 	_add_glow_control(box)
+	_add_render_scale_control(box)
 	_add_car_look_controls(box)
 	var keys := Label.new(); keys.text = "F1 = this panel · F2 = physics panel · F3 = debug overlay · F8 = HUD"
 	keys.add_theme_font_size_override("font_size", 12); keys.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
@@ -1478,6 +1480,27 @@ func _add_glow_control(box: VBoxContainer) -> void:
 	var set_g := func(v: float) -> void: _set_glow(v); gl.text = "Light glow × %.2f" % v
 	gs.value_changed.connect(set_g); set_g.call(gs.value)
 	var row := HBoxContainer.new(); box.add_child(row); row.add_child(gl); row.add_child(gs)
+
+## Game panel, light group below "Light glow" (Reloaded only): "Render scale" slider 0.5 ... 1 (step 0.05), default 1,
+## --renderscale=<f>: the 3D scene is rendered at f × the window's pixels and scaled up bilinearly
+## (Viewport.scaling_3d_scale); the 2D UI (HUD, panels, overlay) stays at full resolution. 1 = unchanged rendering.
+## For slow GPUs; project.godot has allow_hidpi off, so a Retina screen already renders at the logical window size.
+func _add_render_scale_control(box: VBoxContainer) -> void:
+	for a in OS.get_cmdline_user_args():
+		if a.begins_with("--renderscale="): render_scale = clampf(float(a.substr(14)), 0.5, 1.0)
+	var rl := Label.new(); rl.add_theme_font_size_override("font_size", 13)
+	rl.add_theme_color_override("font_color", Color(1, 0.85, 0.3))
+	var rs := HSlider.new(); rs.min_value = 0.5; rs.max_value = 1.0; rs.step = 0.05; rs.value = render_scale
+	rs.focus_mode = Control.FOCUS_NONE; rs.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	rs.size_flags_vertical = Control.SIZE_SHRINK_CENTER
+	rs.tooltip_text = "3D resolution × f, scaled up bilinearly (1 = full resolution); the UI stays sharp"
+	rl.tooltip_text = rs.tooltip_text; rl.mouse_filter = Control.MOUSE_FILTER_PASS
+	var vp := get_viewport()
+	vp.scaling_3d_mode = Viewport.SCALING_3D_MODE_BILINEAR
+	var set_r := func(v: float) -> void:
+		render_scale = v; vp.scaling_3d_scale = v; rl.text = "Render scale × %.2f" % v
+	rs.value_changed.connect(set_r); set_r.call(rs.value)
+	var row := HBoxContainer.new(); box.add_child(row); row.add_child(rl); row.add_child(rs)
 
 ## Game panel: "Car materials" (CarMesh.materials_on; --nocarmat), "Reflect scenery" (CarMesh.scenery, default on; --noscenery)
 ## and the reflection strength slider 0 ... 2 (--reflect=<k>); the paint's clear coat "Coat" 0 ... 1 (--coat=<k>) and

@@ -52,6 +52,13 @@ debug text shows instead (each says so in the status line); a track needs only i
 
 Then open this folder (the repository root) in Godot 4.7 and run it (F5).
 
+High-DPI screens (Retina Macs): `project.godot` sets `display/window/dpi/allow_hidpi=false`, so Godot renders at
+the logical window size (1600x900) and macOS scales the window up. With it on, Godot rendered at the native pixel
+count (about 4x the pixels on a built-in Retina display), the frame rate dropped (TR4: ~19 FPS) and the panels and
+overlays came out at a fraction of their size. On 1x displays nothing changes. Still too slow: lower the game panel's
+"Render scale" (`--renderscale=<f>`, 0.5 ... 1): the 3D scene is drawn at f × the window's pixels and scaled up
+bilinearly, the HUD and panels stay sharp.
+
 To start it from the command line instead, import the project first, and again after `build_assets.py` added
 files (the import cache `.godot/` is not in
 the repository; without it every `class_name` is unknown and `main.gd` fails with parse errors):
@@ -74,7 +81,7 @@ The graph shows the frame times of the last 5 s (green up to 60 FPS, yellow up t
 and the physics ticks (30 Hz) per drawn frame.
 
 Command line (after `--`): `--track=AL1`, `--seg=300`, `--car=CZR1`, `--cam=0..3` (game view, 4 = the old
-NFSSE Reloaded camera), `--pan=<deg>` (camera pan), `--nolookback` (look back with B off), `--nolights` (tunnel lights off), `--lightstrength=<k>` (tunnel light energy, 0 ... 2, default 1), `--glow=<k>` (glow of the lights painted into the track textures, 0 ... 2, default 1, 0 = off; `--glowview` shows them in magenta), `--ambient=<k>` (ambient light × k on top of the track's own value, 0 ... 1.5, default 1), `--brightness=<k>` (sun and ambient × k together on top of the track's own brightness, contrast unchanged, 0.3 ... 1.5, default 1), `--shadowcontrast=<c>` (shadow contrast at constant sunlit brightness: c > 0 darker shadows, c < 0 weaker shadows (light moved from the sun to the ambient), -1 ... 1, default 0), `--nopanel` (both panels hidden), `--nodebug` (debug overlay off at startup), `--physics` (physics panel open), `--shot=<png>`, `--stand`, `--speed=<km/h>`,
+NFSSE Reloaded camera), `--pan=<deg>` (camera pan), `--nolookback` (look back with B off), `--nolights` (tunnel lights off), `--lightstrength=<k>` (tunnel light energy, 0 ... 2, default 1), `--glow=<k>` (glow of the lights painted into the track textures, 0 ... 2, default 1, 0 = off; `--glowview` shows them in magenta), `--renderscale=<f>` (3D resolution × f, scaled up bilinearly, the UI stays sharp; 0.5 ... 1, default 1; panel "Render scale"), `--ambient=<k>` (ambient light × k on top of the track's own value, 0 ... 1.5, default 1), `--brightness=<k>` (sun and ambient × k together on top of the track's own brightness, contrast unchanged, 0.3 ... 1.5, default 1), `--shadowcontrast=<c>` (shadow contrast at constant sunlit brightness: c > 0 darker shadows, c < 0 weaker shadows (light moved from the sun to the ambient), -1 ... 1, default 0), `--nopanel` (both panels hidden), `--nodebug` (debug overlay off at startup), `--physics` (physics panel open), `--shot=<png>`, `--stand`, `--speed=<km/h>`,
 `--hudscale=<0.4..1>` (size of the HUD's tachometer and map, default 0.65), `--steer=<-1..1>` (with `--seg` and `--shot`: steering held, 1 = left key), `--brake`, `--shotair=<n>`,
 `--shotframe=<n>` (with `--seg`: shoot at drawn frame n instead of 120), `--release=<n>` (with `--brake`: release
 the brake below 50 km/h and shoot n frames later), `--manual` / `--auto` (gearbox; manual is the default), `--race` (race simulation on),

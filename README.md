@@ -75,6 +75,8 @@ The full list is [TODO.md](TODO.md). The most visible ones:
   vertical jitter over hill crests.
 - No particle effects (dust, tyre smoke, sparks); the engine sound of the bonus car TRAFC is off.
 - Developed on macOS (Apple silicon), also runs on Windows 11; Godot 4.7.
+- Retina Macs render at the logical window size (hi-DPI off, scaled up by macOS, slightly soft); on a slow GPU
+  lower "Render scale" in the game panel (`--renderscale=<f>`). Details: [docs/SETUP.md](docs/SETUP.md).
 
 ## Setup
 
