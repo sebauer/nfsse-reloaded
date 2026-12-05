@@ -52,6 +52,17 @@ debug text shows instead (each says so in the status line); a track needs only i
 
 Then open this folder (the repository root) in Godot 4.5 and run it (F5).
 
+To start it from the command line instead, import the project first, and again after `build_assets.py` added
+files (the import cache `.godot/` is not in
+the repository; without it every `class_name` is unknown and `main.gd` fails with parse errors):
+
+```
+godot --headless --path . --import
+godot --path .
+```
+
+`godot` stands for your Godot 4.5 executable (Windows: the `..._console.exe` shows the log).
+
 Controls: arrows (or W / S / D), `A` / `Z` = shift up / down, `T` = automatic / manual gearbox, `Space` = handbrake, `N` + `Shift` = nitro (only with the "NITRO cheat" checkbox on), `B` (held) = look back (Reloaded, switchable), `R` = reset, `H` = horn, `C` = next view (cockpit, in-car, chase near, chase far),
 `F1` = game settings panel (car, track, view, driving options, sound, soft shadows, shadow distance, car materials and reflections; open at startup, right edge below the game HUD's bar), `F2` = physics
 panel of the car (PBS sliders, Reload / Reset / Export JSON and the status line; closed at startup, beside the game

@@ -109,6 +109,17 @@ line ends, and quote paths with spaces (e.g. `--converter "C:\Users\me\Downloads
 add the track models later: `--only glb` (with `--converter` / `--blender` if needed). Then open the folder in
 Godot 4.5 and run it (F5).
 
+To start it from the command line instead, import the project first, and again after `build_assets.py` added
+files (the import cache `.godot/` is not in
+the repository; without it every `class_name` is unknown and `main.gd` fails with parse errors):
+
+```
+godot --headless --path . --import
+godot --path .
+```
+
+`godot` stands for your Godot 4.5 executable (Windows: the `..._console.exe` shows the log).
+
 Controls in short: arrows (or WASD) to drive, `A` / `Z` to shift, `C` for the next view, `B` (held) to look back, `R` to reset, `F1` game
 settings, `F2` physics sliders, `F3` debug overlay. Full list of controls, options and command line:
 [docs/SETUP.md](docs/SETUP.md); every exported asset: [ASSETS.md](ASSETS.md).
