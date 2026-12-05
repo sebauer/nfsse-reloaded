@@ -13,9 +13,14 @@
 ## FADE_FAR) and with the camera's tunnel amount (TrackModes.tunnel_amount: OUTSIDE_GAIN outside, 1 inside).
 ## Game panel "Tunnel lights" (default on, --nolights) and "Light strength" (0 ... 2, --lightstrength=<k>).
 ##
-## Designed for more kinds (street lamps, fire barrels, the foundry; TODO.md "Light sources at street lamps"): a
-## lamp has a class (CLASSES: energy, range, attenuation, inset towards the road, flicker, reflection size and
-## radiance); a new kind is a new file loader that appends lamps with their class.
+## Kinds (KINDS, one file each, the same format): tunnels_<T>.json (above), street_<T>.json (the street lamps of the
+## roadside sprites: curved lamps, floodlight masts, lantern and globe posts, at the lens drawn on the glb quad),
+## fire_<T>.json (TR4's burning oil barrels, the energy following the sprite's animation frame) and edge_<T>.json
+## (TR4's barrier light tubes). A lamp has a class (CLASSES: energy, range, attenuation, inset towards the road,
+## flicker, reflection size and radiance), the file's "gain" (the track's lamp gain: dusk / night 1.0, daylight
+## about 0.5, so the lamps stay subtle where the sun shines), optionally its prop (the roadside sprite it belongs
+## to: knocked over, TrackRoad.knocked, its light goes out) and the group's "anim" (frame table: the light follows
+## the sprite's frame, main.gd prop_anim_frame on the same 60 Hz race clock).
 ##
 ## Car reflections (car_mesh.gd set_lights / LIGHT_GLSL): car_lights() hands the car the CAR_LIGHTS pool lights with
 ## energy nearest to it: the painted lamp's position (no inset: the reflection shows the lamp where it is drawn), its
@@ -26,6 +31,7 @@ class_name TrackLights
 extends Node3D
 
 const POOL_SIZE := 32
+const KINDS := ["tunnels", "street", "fire", "edge"]   # lights/<kind>_<T>.json
 const LIGHT_DIR := "res://lights"
 ## Light classes (tunnel_ceiling: lamps in the roof, about 7 ... 8 m above the road; tunnel_wall: lamps high on the
 ## walls, 8 ... 15 m up and about 9 m to the side (TR3, TR6), hence the longer range; tunnel_wall_low: the small lamps
@@ -53,6 +59,20 @@ const CLASSES := {
 			"size": 0.6, "radiance": 10.0},
 	"tunnel_truss": {"energy": 10.0, "range": 40.0, "attenuation": 0.7, "inset": 0.3, "flicker": 0.0, "flicker_hz": 0.0, "outside": 1.0,
 			"size": 1.2, "radiance": 10.0},
+	# street lamps (street_<T>.json; × the file's gain): the light hangs `inset` m under the lens, towards the road.
+	# street_sodium: the curved amber lamps of CL1 / CY1-3, lens 8.4 ... 9.4 m up; street_sodium_dim: TR7's curved
+	# lamps, 12 m up (longer range, softer); street_white: TR2's floodlight masts, 13.6 m; street_warm: TR3's lantern
+	# posts, 7.1 m; street_globe: TR4's globe lamp posts at the start, 15.5 m (the globe is 2.5 m wide: big reflection).
+	"street_sodium": {"energy": 5.0, "range": 22.0, "attenuation": 1.0, "inset": 0.3, "flicker": 0.0, "flicker_hz": 0.0, "outside": 1.0,
+			"size": 0.35, "radiance": 8.0},
+	"street_sodium_dim": {"energy": 5.0, "range": 28.0, "attenuation": 0.9, "inset": 0.3, "flicker": 0.0, "flicker_hz": 0.0, "outside": 1.0,
+			"size": 0.35, "radiance": 6.0},
+	"street_white": {"energy": 7.0, "range": 32.0, "attenuation": 1.0, "inset": 0.4, "flicker": 0.0, "flicker_hz": 0.0, "outside": 1.0,
+			"size": 0.8, "radiance": 10.0},
+	"street_warm": {"energy": 4.0, "range": 18.0, "attenuation": 1.0, "inset": 0.25, "flicker": 0.0, "flicker_hz": 0.0, "outside": 1.0,
+			"size": 0.3, "radiance": 7.0},
+	"street_globe": {"energy": 8.0, "range": 34.0, "attenuation": 1.0, "inset": 0.3, "flicker": 0.0, "flicker_hz": 0.0, "outside": 1.0,
+			"size": 1.2, "radiance": 6.0},
 }
 const TARGET_HEIGHT := 2.5
 const AHEAD_NODES := 20           # about 120 m: the search window ahead of the camera's segment
@@ -73,6 +93,10 @@ var lamp_raw := PackedVector3Array()   # the painted lamp itself (no inset): the
 var lamp_node := PackedInt32Array()
 var lamp_color := PackedColorArray()
 var lamp_class: Array[Dictionary] = []
+var lamp_gain := PackedFloat32Array()  # the file's "gain" (the track's lamp gain for this kind)
+var lamp_prop := PackedInt32Array()    # roadside prop of the lamp (TrackRoad prop index), -1 = none
+var lamp_anim := PackedInt32Array()    # index into `anims` (the group's frame table), -1 = none
+var anims: Array[Dictionary] = []      # {"delay": 1/60 s per frame, "gain": PackedFloat32Array per frame}
 var node_first := PackedInt32Array()   # lamps of node n: node_first[n] ..< node_first[n + 1]
 var refl_ps := PackedVector4Array()    # car_lights: per reflected light world position (xyz), size (w)
 var refl_cl := PackedVector4Array()    # its radiance (rgb), length (w; 0 = sphere)
@@ -82,7 +106,11 @@ var pool_lamp := PackedInt32Array()    # lamp index of each pool light, -1 = fre
 var pool_w := PackedFloat32Array()     # its fade weight 0 ... 1 (FADE_TIME)
 var active := 0                        # pool lights with energy > 0 in the last update
 var max_active := 0                    # highest `active` seen (verify/track_lights.gd)
+var wanted := 0                        # lamps in reach in the last update (before the cut to POOL_SIZE)
+var max_wanted := 0                    # highest `wanted` seen (verify/track_lights.gd: is the pool big enough?)
 var clock := 0.0
+var race_clock := 0                    # main.gd: race_start.clock (60 Hz), drives the "anim" frame tables
+var anim_on := true                    # main.gd: "Animated props" (off: frame 0, as the sprites)
 
 func _ready() -> void:
 	for i in POOL_SIZE:
@@ -97,24 +125,34 @@ func _ready() -> void:
 func load_track(r: TrackRoad) -> void:
 	road = r
 	lamp_pos.clear(); lamp_raw.clear(); lamp_node.clear(); lamp_color.clear(); lamp_class.clear()
-	node_first.clear(); refl_ps.clear(); refl_cl.clear(); refl_n = 0
+	lamp_gain.clear(); lamp_prop.clear(); lamp_anim.clear(); anims.clear()
+	node_first.clear(); refl_ps.clear(); refl_cl.clear(); refl_n = 0; max_wanted = 0
 	pool_lamp.fill(-1); pool_w.fill(0.0)
 	for l in pool: l.visible = false; l.light_energy = 0.0
 	if road == null: return
-	var path := "%s/tunnels_%s.json" % [LIGHT_DIR, road.track_name]
-	var lamps: Array = []                  # [node, pos, colour, class, painted pos]
-	if FileAccess.file_exists(path):
+	var lamps: Array = []                  # [node, pos, colour, class, painted pos, gain, prop, anim]
+	for kind: String in KINDS:
+		var path := "%s/%s_%s.json" % [LIGHT_DIR, kind, road.track_name]
+		if not FileAccess.file_exists(path): continue
 		var d: Variant = JSON.parse_string(FileAccess.get_file_as_string(path))
-		if typeof(d) == TYPE_DICTIONARY:
-			for g: Dictionary in d.get("groups", []):
-				var cls: Dictionary = CLASSES.get(str(g.get("class", "")), CLASSES.tunnel_ceiling)
-				var rgb: Array = g.get("rgb", [255, 255, 255])
-				var col := Color8(int(rgb[0]), int(rgb[1]), int(rgb[2]))
-				for e: Array in g.get("lamps", []):
-					var n := int(e[0])
-					if n < 0 or n >= road.count: continue
-					var p := Vector3(-float(e[1]), float(e[2]), float(e[3]))      # TRI -> Reloaded (TrackRoad)
-					lamps.append([n, _inset(n, p, float(cls.inset)), col, cls, p])
+		if typeof(d) != TYPE_DICTIONARY: continue
+		var gain := float(d.get("gain", 1.0))
+		for g: Dictionary in d.get("groups", []):
+			var cls: Dictionary = CLASSES.get(str(g.get("class", "")), CLASSES.tunnel_ceiling)
+			var rgb: Array = g.get("rgb", [255, 255, 255])
+			var col := Color8(int(rgb[0]), int(rgb[1]), int(rgb[2]))
+			var ai := -1
+			if g.has("anim"):
+				var a: Dictionary = g.anim
+				anims.append({"delay": maxi(int(a.get("delay", 1)), 1), "gain": PackedFloat32Array(a.get("frame_gain", [1.0]))})
+				ai = anims.size() - 1
+			for e: Array in g.get("lamps", []):
+				var n := int(e[0])
+				if n < 0 or n >= road.count: continue
+				var p := Vector3(-float(e[1]), float(e[2]), float(e[3]))      # TRI -> Reloaded (TrackRoad)
+				var pi := int(e[4]) if e.size() > 4 else -1
+				if pi >= road.knocked.size(): pi = -1
+				lamps.append([n, _inset(n, p, float(cls.inset)), col, cls, p, gain, pi, ai])
 	lamps.sort_custom(func(a: Array, b: Array) -> bool: return a[0] < b[0])
 	node_first.resize(road.count + 1)
 	var j := 0
@@ -123,7 +161,7 @@ func load_track(r: TrackRoad) -> void:
 		node_first[n] = j
 	for e: Array in lamps:
 		lamp_node.append(e[0]); lamp_pos.append(e[1]); lamp_color.append(e[2]); lamp_class.append(e[3])
-		lamp_raw.append(e[4])
+		lamp_raw.append(e[4]); lamp_gain.append(e[5]); lamp_prop.append(e[6]); lamp_anim.append(e[7])
 
 ## The painted lamp moved `d` m towards TARGET_HEIGHT above the road centre of node `n`.
 func _inset(n: int, p: Vector3, d: float) -> Vector3:
@@ -169,11 +207,13 @@ func update(cam: Camera3D, seg: int, tunnel: float, dt: float) -> void:
 			if seen.has(n): continue
 			seen[n] = true
 			for i in range(node_first[n], node_first[n + 1]):
+				if lamp_prop[i] >= 0 and road.knocked[lamp_prop[i]] != 0: continue   # knocked over: off
 				var v := lamp_pos[i] - cp
 				var dist := v.length()
 				if dist >= FADE_FAR: continue
 				want.append(Vector2(dist * (1.0 if v.dot(fwd) >= 0.0 else BEHIND_WEIGHT), i))
 		want.sort()
+		wanted = want.size(); max_wanted = maxi(max_wanted, wanted)
 		if want.size() > POOL_SIZE: want.resize(POOL_SIZE)
 	var chosen := {}
 	for w in want: chosen[int(w.y)] = true
@@ -206,7 +246,7 @@ func update(cam: Camera3D, seg: int, tunnel: float, dt: float) -> void:
 			var cls: Dictionary = lamp_class[li]
 			var fade := 1.0 - smoothstep(FADE_NEAR, FADE_FAR, cp.distance_to(lamp_pos[li]))
 			var gain := strength * lerpf(float(cls.get("outside", OUTSIDE_GAIN)), 1.0, inside)
-			e = float(cls.energy) * gain * pool_w[p] * fade * _flicker(cls, li)
+			e = float(cls.energy) * gain * lamp_gain[li] * pool_w[p] * fade * _flicker(cls, li) * anim_gain(li)
 		if not is_finite(e): e = 0.0
 		l.light_energy = e
 		l.visible = e > 0.0005
@@ -214,7 +254,17 @@ func update(cam: Camera3D, seg: int, tunnel: float, dt: float) -> void:
 	max_active = maxi(max_active, active)
 	assert(active <= POOL_SIZE)
 
-## Energy factor of a flickering class (fire, step 2): 1 for steady lights.
+## Energy factor of the lamp's animation frame (its group's "anim" frame table, the frame the sprite shows at the
+## race clock: main.gd prop_anim_frame, EXE 0x595f6); 1 without a table. "Animated props" off: frame 0.
+func anim_gain(li: int) -> float:
+	var ai := lamp_anim[li]
+	if ai < 0: return 1.0
+	var a: Dictionary = anims[ai]
+	var g: PackedFloat32Array = a.gain
+	if g.is_empty(): return 1.0
+	return g[(race_clock / int(a.delay)) % g.size()] if anim_on else g[0]
+
+## Energy factor of a flickering class (fire): 1 for steady lights.
 func _flicker(cls: Dictionary, li: int) -> float:
 	var a := float(cls.flicker)
 	if a <= 0.0: return 1.0

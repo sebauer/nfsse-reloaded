@@ -1907,6 +1907,8 @@ func _tunnel_light(dt: float) -> void:
 		var p := Vector2(cam.position.x, cam.position.z)
 		seg = road.track_segment(car.segment, p)
 		t = TrackModes.tunnel_amount(road, seg, p)
+	# lights of animated sprites (TR4's fire barrels) follow the frame the sprite shows (_animate_props)
+	track_lights.race_clock = race_start.clock; track_lights.anim_on = animated_props
 	track_lights.update(cam, seg, t, dt)
 	if car_mesh != null:
 		car_mesh.set_daylight(1.0 - t)

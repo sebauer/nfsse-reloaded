@@ -219,8 +219,70 @@ The exceptions are TR3's barn and TR7's foundry hall: their lamps are not painte
 - The car is lit by these lights with "Car materials" on (Godot's standard lighting in the lit shaders); with them
   off the car stays unlit as in the game. Its paint, glass and chrome also reflect the nearest of them as lamps
   ("Light reflections on the car" below); with "Tunnel lights" off there is nothing to reflect.
-- Prepared for step 2 (street lamps, TR4's fire barrels, TR7's foundry, TODO.md "Light sources at street lamps"):
-  `lights/props_<T>.json`, another class per kind (flicker for fire), the same pool.
+- More kinds share the pool and the switches: street lamps, TR4's fire barrels and barrier tubes (below). TR7's
+  foundry (sparks, ladle, furnace) and TR4's flashers / neon are still to come (TODO.md "Light sources at street
+  lamps").
+
+### Street lamps
+
+Reloaded only, part of "Tunnel lights" (same switch, same "Light strength", same pool; `--nolights` turns them off
+too). The game's street lamps are roadside sprites (toolkit/docs/EXE.md "Lights in the tracks"): a real light now
+hangs under every lamp's lens, wherever the game places one.
+
+- Data: `lights/street_<T>.json` (committed, our own measurement), the format of the tunnel files plus a file-level
+  `"gain"` and, per group, `"prop"` (the sprite slot) and `"uv"` (the lens in the sprite texture: u from the quad's
+  uv-0 corner, v down; `"uv_note"` says which texels); lamp = `[node, x, y, z, prop index]` in raw TRI axes, the
+  lens itself, read off the glb quad `prop_<i>` (corners by their uv, bilinear at u, v). So the light sits on the
+  lens the converter draws, whatever the sprite's rotation (CY's 43 / 164 / 213 and TR3's 32 included; the
+  research formula foot + (u - 0.5) × W across the road gives the same for rotation 0 / 128). The `head_*` fields
+  of `lights/props_<T>.json` (an automated pass, 0.3 m for CY1 / CY2 / TR7) are not used.
+- The lens (u, v) from the sprite pixels (the amber / brightest texels of the texture the glb uses; 2026-12-05):
+
+  | Track | Slot | Sprite | Lens u, v | Lens above the foot | Placed | Class | Colour |
+  |---|---|---|---|---|---|---|---|
+  | CL1 | 10 | curved lamp with banner, 7 x 10 m | 0.914, 0.062 | +2.90 m towards the road, 9.38 m | 42 | street_sodium | (255,215,75) |
+  | CY1 | 10 | curved lamp, 4 x 9 m | 0.867, 0.070 | +1.47 m, 8.37 m | 174 | street_sodium | (255,220,86) |
+  | CY2 | 7 | curved lamp, 4 x 9 m | 0.869, 0.070 | +1.48 m, 8.37 m | 172 | street_sodium | (255,220,86) |
+  | CY3 | 7 | curved lamp, 4 x 9 m | 0.867, 0.070 | +1.47 m, 8.37 m | 163 | street_sodium | (255,216,66) |
+  | TR2 | 5 | floodlight mast, 4 x 15 m | 0.485, 0.095 | centred, 13.58 m | 38 | street_white | (240,250,255) |
+  | TR3 | 33 | lantern post, 1 x 8 m | 0.501, 0.116 | centred, 7.07 m (lantern glass) | 19 (nodes 132-955, the forest 859-955 included) | street_warm | (255,230,160) |
+  | TR4 | 19 | globe lamp post, 3 x 17 m | 0.503, 0.090 | centred, 15.46 m | 4 (start, 1007-1010) | street_globe | (255,254,210) |
+  | TR7 | 28 | curved lamp, 5 x 14 m | 0.833, 0.145 | +1.67 m, 11.97 m | 79 | street_sodium_dim | (255,240,140) |
+
+  Colours: the lens texels' mean, scaled to 255 and mixed a quarter towards white (a lamp's light is paler than its
+  painted lens); TR3's lantern glass is grey in the texture, so the research's warm incandescent. Not lit here:
+  TR3 slot 34 (the barn bulbs) and TR7 slot 22 (the truss lamps), both in `lights/tunnels_<T>.json`.
+- Classes (`track_lights.gd` `CLASSES`, all `"outside": 1.0`: street lamps do not take `OUTSIDE_GAIN`):
+
+  | Class | Energy | Range | Attenuation | Inset | Size | Radiance | For |
+  |---|---|---|---|---|---|---|---|
+  | street_sodium | 5.0 | 22 m | 1.0 | 0.3 m | 0.35 m | 8 | lens 8.4 ... 9.4 m up |
+  | street_sodium_dim | 5.0 | 28 m | 0.9 | 0.3 m | 0.35 m | 6 | TR7, 12 m up |
+  | street_white | 7.0 | 32 m | 1.0 | 0.4 m | 0.8 m | 10 | TR2's masts, 13.6 m |
+  | street_warm | 4.0 | 18 m | 1.0 | 0.25 m | 0.3 m | 7 | TR3's lanterns, 7.1 m |
+  | street_globe | 8.0 | 34 m | 1.0 | 0.3 m | 1.2 m | 6 | TR4's globes, 15.5 m, 2.5 m wide |
+
+  The energy is chosen so that the road under a lamp gets about 0.5 (Godot's omni falloff: energy / d^attenuation)
+  at gain 1.
+- Lamp gain per track (the file's `"gain"`, × the class energy; the game draws all tracks unlit, so by day the
+  lamps stay subtle, at dusk / night they are strong): CL1, CY1, CY2, CY3, TR2, TR3 0.5 (daylight), TR4, TR7 1.0
+  (night / dusk; TR6 has no street lamps). A track without street lamps (AL1-3, CL2, CL3, TR1, TR5, TR6) has no
+  file. The owner tunes the gains in the files and the classes in `CLASSES`; "Light strength" scales everything.
+- Knocked over: a lamp with a prop index goes dark while `TrackRoad.knocked[i]` is set (it leaves the pool's set
+  and fades out over `FADE_TIME`, its reflection with it) and comes back when the race restarts.
+- Many lamps: the pool ranks by distance, so dense groups (TR3's forest, CY's lamps every 5 ... 10 nodes on both
+  sides) do not pop. Measured while driving the whole lamp stretches: at most 24 lamps in reach on CY1 / CY2 / TR3,
+  8 on TR2, 6 on TR7, 4 on CL1 (tunnels: CY3 51, TR4 46); whenever more than `POOL_SIZE` are in reach, the first one
+  left without a light ranks beyond `FADE_NEAR` (CY3 70.8 m, TR4 80.5 m), so no lamp within the full-energy
+  distance goes dark.
+- Checked with `verify/track_lights.gd -- --track=<T>` (every lamp: its prop index belongs to its node and the
+  slot's sprite size, the lamp is the lens on the glb quad (at most 0.008 m off, the rounding), the light is at
+  least 4 m above the road below (CY 8.2 m, TR3 7.0 m, TR7 11.8 m) and at least 0.3 m from any track surface (CY2:
+  three lamps 0.32 ... 0.35 m under an overpass, else 2.6 m and more); the curved lamps with rotation 0 left / 128
+  right of the road point their arm at it (CL1 42 of 42, CY1 168 of 168, CY2 157 of 157, CY3 156 of 156, TR7 79 of
+  79; 4 / 13 / 7 CY lamps stand on the other side for their rotation: they light the city's other streets, some on
+  upper levels 20 ... 50 m to the side); while driving, a light of the lamp's class shines at every lamp's node;
+  knocked over / stood up again).
 
 ### Emissive painted lights
 
