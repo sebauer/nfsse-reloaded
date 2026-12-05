@@ -1,0 +1,14 @@
+{"track": "TR7", "kind": "emissive",
+ "format": "emissive painted lights (Reloaded only, main.gd TRACK_EMISSION; sprites: main.gd _sprite_emission): texture = glb material 'background/<id>' or its FAM id; threshold = [lo, hi] smoothstep on the texel's sRGB luminance (0..1); strength = emission x texel colour (HDR, above 1 for the car's scenery probe); tint = rgb factor (optional); uv = [u0, v0, u1, v1] box in the texture tile (optional, v down). sprites = glowing roadside props: descr = an animated description (<T>_anim.json) or material = the glb material of a static bitmap slot or 3D model texture (main.gd _static_sprite_emission), threshold = [lo, hi] smoothstep on the texel's max channel (HSV value, 0..1), saturation = [lo, hi] smoothstep on the HSV saturation (optional), uv = box in the texture (optional), strength = emission energy (x 'Light glow'); our own measurement",
+ "entries": [
+  {"texture": "0/03B0", "threshold": [0.35, 0.5], "strength": 4.0, "uv": [0.0, 0.18, 1.0, 0.37], "comment": "hall floor left of the road: the orange molten channel (rows 20-41 of 111); the dark floor below stays unlit (lights/foundry_TR7.json: pool lights along it)"},
+  {"texture": "0/03C0", "threshold": [0.08, 0.14], "strength": 2.0, "uv": [0.27, 0.8, 0.75, 1.0], "comment": "far hall wall (50 ... 90 m left): the dark red heat glow at its foot (rows 94-110, columns 32-80 of 111); the walls 0/04B0, 0/04C0 have red-painted girders, not glow: left out"}
+ ],
+ "sprites": [
+  {"descr": 29, "threshold": [0.5, 0.7], "strength": 1.5, "comment": "molten pour stream (9, 34 ... 41 m left of the road): the whole stream"},
+  {"descr": 0, "threshold": [0.4, 0.6], "strength": 1.5, "comment": "sparks of the pour (13): the spark dots of the 4 frames"},
+  {"descr": 40, "threshold": [0.5, 0.7], "strength": 1.5, "comment": "curve chevron signs (25): the lit dots of the lit chevron per frame; the blue ground and the unlit dots stay dark"},
+  {"material": "foreground/0/3200", "threshold": [0.75, 0.9], "uv": [0.4, 0.55, 1.0, 1.0], "strength": 1.5, "comment": "ladle above the pour (static, 9): the molten metal in its mouth only; the rusty rims and chains stay unlit"},
+  {"material": "foreground/0/3900", "threshold": [0.55, 0.75], "saturation": [0.5, 0.7], "strength": 1.5, "comment": "furnace backdrop (static, 1, 62 m left, 82 m from the hall): the orange glowing pillars and the hot floor lines; glow only"},
+  {"material": "props/2/0/assets/ANT", "threshold": [0.5, 0.7], "saturation": [0.5, 0.7], "strength": 2.0, "comment": "antenna mast (model 2, 65 m left): the red warning lights (6 texels); glow only"}
+ ]}

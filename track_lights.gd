@@ -18,7 +18,9 @@
 ## fire_<T>.json (TR4's burning oil barrels, the energy following the sprite's animation frame) and edge_<T>.json
 ## (TR4's barrier light tubes), signs_<T>.json (TR4's other glowing sprites: barrier flashers, the Cash Cabaret
 ## sign, the running neon strips, the fairy-light trees; the fire format, a frame table can also carry a colour per
-## frame) and towers_<T>.json (TR4's magenta obelisks painted into the outermost terrain strips; the edge format).
+## frame; also TR7's curve chevrons and CY1's LED sign), towers_<T>.json (TR4's magenta obelisks
+## painted into the outermost terrain strips; the edge format) and foundry_<T>.json (TR7's foundry: the pour streams and
+## their sparks in the fire format, and the molten channel in the hall floor, lamps without a prop).
 ## A lamp has a class (CLASSES: energy, range, attenuation, inset towards the road, flicker, reflection size and
 ## radiance), the file's "gain" (the track's lamp gain: dusk / night 1.0, daylight about 0.5, so the lamps stay
 ## subtle where the sun shines), optionally its prop (the roadside sprite it belongs to: knocked over,
@@ -34,7 +36,7 @@ class_name TrackLights
 extends Node3D
 
 const POOL_SIZE := 48             # TR4: barrier tubes, barrels, obelisks, flashers and the tunnel bars, see docs/LIGHTING.md 3.4
-const KINDS := ["tunnels", "street", "fire", "edge", "signs", "towers"]   # lights/<kind>_<T>.json
+const KINDS := ["tunnels", "street", "fire", "edge", "signs", "towers", "foundry"]   # lights/<kind>_<T>.json
 const LIGHT_DIR := "res://lights"
 ## Light classes (tunnel_ceiling: lamps in the roof, about 7 ... 8 m above the road; tunnel_wall: lamps high on the
 ## walls, 8 ... 15 m up and about 9 m to the side (TR3, TR6), hence the longer range; tunnel_wall_low: the small lamps
@@ -105,6 +107,24 @@ const CLASSES := {
 	# weak (the painted strips glow through lights/emissive_TR4.json), the range just reaches the road edge.
 	"tower_neon": {"energy": 2.5, "range": 22.0, "attenuation": 1.0, "inset": 0.5, "flicker": 0.0, "flicker_hz": 0.0, "outside": 1.0,
 			"size": 0.6, "radiance": 4.0},
+	# signs_<T>.json besides TR4's: chevron: TR7's curve chevron signs (5 x 3 m, 6 m up, 11 ... 24 m from the road), one
+	# lamp per chevron (left / right, alternating with the sprite's 2 frames), weak; led_sign: CY1's amber LED sign
+	# EXPRESS LANES CLOSED hanging over the road edge (7 m up), weak.
+	"chevron": {"energy": 2.0, "range": 12.0, "attenuation": 1.0, "inset": 0.3, "flicker": 0.0, "flicker_hz": 0.0, "outside": 1.0,
+			"size": 0.4, "radiance": 6.0},
+	"led_sign": {"energy": 2.0, "range": 12.0, "attenuation": 1.0, "inset": 0.3, "flicker": 0.0, "flicker_hz": 0.0, "outside": 1.0,
+			"size": 1.0, "radiance": 4.0},
+	# TR7's foundry (foundry_TR7.json; the hall is roofed but no tunnel by its node mode: outside 1.0): molten_pour: the
+	# molten metal poured from the ladles (9 streams, 34 ... 41 m left of the road, the light in the stream's centre
+	# about 9 m up), bright and far-reaching (range 40, so the pool reaches the road edge), a slow small flicker;
+	# sparks: the spark bursts at the pours (13, mostly 13 ... 15 m left, 7 ... 10 m up), energy per sprite frame;
+	# molten_channel: the glowing channel in the hall floor (0/03B0, 41 m left), a light every 4 nodes 1.5 m above it.
+	"molten_pour": {"energy": 8.0, "range": 40.0, "attenuation": 0.9, "inset": 0.5, "flicker": 0.08, "flicker_hz": 2.0, "outside": 1.0,
+			"size": 1.0, "radiance": 8.0},
+	"sparks": {"energy": 3.0, "range": 12.0, "attenuation": 1.0, "inset": 0.0, "flicker": 0.0, "flicker_hz": 0.0, "outside": 1.0,
+			"size": 0.5, "radiance": 6.0},
+	"molten_channel": {"energy": 5.0, "range": 30.0, "attenuation": 0.9, "inset": 0.0, "flicker": 0.0, "flicker_hz": 0.0, "outside": 1.0,
+			"size": 2.0, "radiance": 6.0},
 }
 const TARGET_HEIGHT := 2.5
 const AHEAD_NODES := 20           # about 120 m: the search window ahead of the camera's segment

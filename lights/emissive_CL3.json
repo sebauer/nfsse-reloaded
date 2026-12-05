@@ -1,0 +1,8 @@
+{"track": "CL3", "kind": "emissive",
+ "format": "emissive painted lights (Reloaded only, main.gd TRACK_EMISSION; sprites: main.gd _sprite_emission): texture = glb material 'background/<id>' or its FAM id; threshold = [lo, hi] smoothstep on the texel's sRGB luminance (0..1); strength = emission x texel colour (HDR, above 1 for the car's scenery probe); tint = rgb factor (optional); uv = [u0, v0, u1, v1] box in the texture tile (optional, v down). sprites = glowing roadside props: descr = an animated description (<T>_anim.json) or material = the glb material of a static bitmap slot or 3D model texture (main.gd _static_sprite_emission), threshold = [lo, hi] smoothstep on the texel's max channel (HSV value, 0..1), saturation = [lo, hi] smoothstep on the HSV saturation (optional), uv = box in the texture (optional), strength = emission energy (x 'Light glow'); our own measurement",
+ "entries": [
+
+ ],
+ "sprites": [
+  {"material": "props/0/0/assets/fron", "threshold": [0.3, 0.45], "uv": [0.27, 0.09, 0.68, 0.19], "strength": 0.8, "comment": "lighthouse (model 0, node 1382, 72 m left): the lantern windows (the game paints them with the sky mirrored, unlit: a day track, static model, no beam); a faint glow so the lantern reads as lit; no pool light"}
+ ]}

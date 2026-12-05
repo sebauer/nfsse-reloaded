@@ -1,0 +1,5 @@
+{"track": "CY1", "kind": "signs", "gain": 1.0, "format": "roadside sprites that glow, the fire_TR4.json format (Reloaded only, track_lights.gd): gain = the track's lamp gain; per group prop = sprite slot (= the animated description), class, rgb, uv = the lamp in the sprite texture (u from the quad's uv-0 corner, v down: the centroid of the texels that glow, main.gd _sprite_emission's mask), anim (optional) = the sprite's animation (delay in 1/60 s, = <T>_anim.json) with the light's energy per frame; lamp = [TRI node, TRI x, y, z (metres, raw TRI axes: read from the glb quad prop_<i> at uv), prop index i (knocked over = light off)]; our own measurement, not EA data",
+ "groups": [
+  {"label": "LED sign EXPRESS LANES CLOSED", "prop": 7, "class": "led_sign", "rgb": [195, 172, 13], "colour": "amber (the LED dots (245,225,0) darkened)", "uv": [0.4881, 0.4816], "uv_note": "centroid of the LED dots (max channel >= 0.6) of 128 x 63; static sprite (glb material foreground/7/0000)",
+   "lamps": [[1185, -408.62, -2.01, 7014.51, 504],[1519, -101.42, 3.9, 8886.63, 724]]}
+ ]}

@@ -23,10 +23,11 @@ File references give the identifier and its line as of commit `6ff9afd`; lines d
    ▼  _apply_light_scene(): env ambient, sun energy, mirror env ambient, car coat glint (_car_sun)
  track surfaces  TRACK_SHADER (Burley diffuse, roughness 1, no specular)
    │  + TRACK_EMISSION on the textures listed in lights/emissive_<T>.json × "Light glow"
-   │  roadside sprites (StandardMaterial3D): emission texture per frame for the "sprites" of emissive_<T>.json
+   │  roadside props (StandardMaterial3D): emission texture for the "sprites" of emissive_<T>.json
+   │                   (animated: one per frame; static bitmaps and 3D models: one per material)
    ▼
  pool lights     track_lights.gd: POOL_SIZE OmniLight3D at the lamps of
-   │             lights/{tunnels,street,fire,edge,signs,towers}_<T>.json
+   │             lights/{tunnels,street,fire,edge,signs,towers,foundry}_<T>.json
    │  energy = class energy × "Light strength" × outside/tunnel gain × file gain × pool fade × distance fade
    │           × flicker × animation frame gain;  colour = group rgb or the frame's (frame_rgb)
    │           off with "Tunnel lights" / --nolights
@@ -93,7 +94,9 @@ file glow through the material's own emission (`main.gd` `_collect_prop_anim`, `
              × (inside uv box ? 1 : 0)
     EMISSION = texel colour × mask × strength × "Light glow"                  (one texture per frame, swapped with it)
 
-Set on the glb material (frame 0, so it glows with "Animated props" off) and on the animated copy.
+Set on the glb material (frame 0, so it glows with "Animated props" off) and on the animated copy. Static props: an
+entry with `"material"` (the glb material name of a static bitmap slot or a 3D model's texture) instead of `"descr"`
+gets the same mask on its own picture, once per material (`main.gd` `_static_sprite_emission`).
 
 ### 1.3 Pool lights (track_lights.gd)
 
@@ -179,7 +182,9 @@ game into the constants or data files.
 | `strength` | entry; loader default 1.0 (shader uniform default 0) | 4 or 6 | ≥ 0 (HDR) | emission brightness | > 1 clips in view, matters for the probe | JSON | screenshot of the car's paint |
 | `tint` | entry (optional) | [1, 1, 1] | rgb factor | colour of the emission | - | JSON | - |
 | `uv` [u0, v0, u1, v1] | entry (optional) | [0, 0, 1, 1] | box in the texture tile, v down | restricts the mask to part of the tile | - | JSON | `--glowview` |
-| `sprites` | top-level list (optional) | - | `{"descr", "threshold", "strength", "saturation"?, "uv"?}` | animated roadside sprites that glow (`_load_sprite_emissive`, `_sprite_emission`) | only animated descriptions; `sprite_emit_mats` for "Light glow" | JSON | `verify/prop_anim.gd --check` (all tracks), screenshot |
+| `sprites` | top-level list (optional) | - | `{"descr" or "material", "threshold", "strength", "saturation"?, "uv"?}` | roadside props that glow (`_load_sprite_emissive`, `_load_static_sprite_emissive`, `_sprite_emission`) | `sprite_emit_mats` for "Light glow" | JSON | `verify/prop_anim.gd --check` (all tracks), screenshot |
+| sprite `descr` | sprite entry | - | animated description of `<T>_anim.json` | one emission texture per frame, swapped with the frame | - | JSON | `verify/prop_anim.gd --check` |
+| sprite `material` | sprite entry | - | glb material name: `foreground/0/3200` (bitmap slot; CY1: `foreground/7/0000`), `props/2/0/assets/ANT` (3D model) | static props: one emission texture per material, shared by every prop drawing it (`_static_sprite_emission`, kept as meta `sprite_emit`) | an entry with both keys counts as animated | JSON | `verify/prop_anim.gd --check` (listed found and glowing, nothing else) |
 | sprite `threshold` [lo, hi] | sprite entry; default [0.55, 0.8] | per entry | 0 ... 1 (max channel) | which texels glow | the HSV value, so saturated neon passes | JSON | - |
 | sprite `saturation` [lo, hi] | sprite entry (optional) | - | 0 ... 1 | keeps white / grey texels dark (TR4 flashers: the unlit lens) | - | JSON | - |
 | sprite `strength` | sprite entry; default 1.0 | 1.5 | ≥ 0 | `emission_energy_multiplier` = strength × "Light glow" | the props are ambient-only in the probe: no car reflection of the glow | JSON | - |
@@ -193,7 +198,7 @@ Values per track: section 3.3.
 | "Tunnel lights" | `TrackLights.enabled`, `_add_tunnel_light_controls` l.1389 | on | on / off | all pool lights (tunnel, street, fire, edge, signs, towers) and with them all lamp reflections on the car | - | panel checkbox, `--nolights` | `verify/track_lights.gd -- --track=<T> --nolights` |
 | "Light strength" | `TrackLights.strength` | 1.0 | 0 ... 2 (step 0.05) | × every pool light's energy | also × the car reflection's radiance | panel, `--lightstrength=<k>` | label |
 | Pool size | `POOL_SIZE` l.33 | 48 | ≥ max lamps in reach, or the lamps cut rank beyond `FADE_NEAR` | lights available at once | cost per light; `verify/track_lights.gd` prints `max_wanted` and the pool's own cut (`TrackLights.min_cut`) | constant | `verify/track_lights.gd` (no lamp within `FADE_NEAR` without a light) |
-| Kinds | `KINDS` l.34 | tunnels, street, fire, edge, signs, towers | - | which `lights/<kind>_<T>.json` load | a new kind needs an entry here | constant | - |
+| Kinds | `KINDS` l.39 | tunnels, street, fire, edge, signs, towers, foundry | - | which `lights/<kind>_<T>.json` load | a new kind needs an entry here | constant | - |
 | Classes | `CLASSES` l.51-87 | section 3.2 | per field below | per lamp type | - | constant | `verify/track_lights.gd` |
 | class `energy` | `CLASSES` | 0.8 ... 10 | ≥ 0 | light on surfaces | does NOT change the car reflection (radiance uses `E / energy`) | constant | screenshot `--stand` |
 | class `range` | `CLASSES` | 8 ... 40 m | > 0 | where the light ends | too short leaves nothing on the road (fire: 20 m) | constant | screenshot |
@@ -206,9 +211,10 @@ Values per track: section 3.3.
 | class `length` | `CLASSES` (optional) | 0 | ≥ 0 | tube length; carried to `lr_cl.w` but NOT used by the shader yet | - | constant | - |
 | File `gain` | `lights/<kind>_<T>.json` top level | 1.0 if missing | ≥ 0 | × energy of all lamps of the file (the track's lamp gain: day 0.5, night 1.0) | also scales the car reflection | JSON | `verify/track_lights.gd` |
 | Group `rgb` | JSON group | per group | 0 ... 255 | light and reflection colour | - | JSON | - |
-| Group `anim` | JSON group (fire, signs) | e.g. delay 16, frame_gain 5 values | - | energy per sprite frame (0 = off in that frame) | must match `<T>_anim.json` | JSON | `verify/track_lights.gd` (anim) |
+| Group `anim` | JSON group (fire, signs, foundry) | e.g. delay 16, frame_gain 5 values | - | energy per sprite frame (0 = off in that frame) | must match `<T>_anim.json` | JSON | `verify/track_lights.gd` (anim) |
 | Group `anim.frame_rgb` | JSON group (optional; TR4 Cash Cabaret) | missing = `rgb` | one [r, g, b] per frame | light and reflection colour per frame (`anim_color`) | same clock as `frame_gain` | JSON | `verify/track_lights.gd` (anim: colour per clock, shining lights' colour) |
 | Lamp position | JSON `lamps` [node, x, y, z (, prop)] | measured | raw TRI axes, m | where the light is | prop index: knocked over = off | JSON (re-measure, see GRAPHICS.md) | `verify/track_lights.gd` (placement) |
+| Group `surface` | JSON group (foundry: TR7's channel) | - | `{"texture", "v", "above", "runs"}` | lamps above a glowing floor texture (no prop) | checks only, not read by `track_lights.gd` | JSON | `verify/track_lights.gd` (lamp `above` m over the texture at row v, every 4 nodes) |
 | Search window | `AHEAD_NODES` l.89, `BEHIND_NODES` l.90 | 20, 4 | nodes | which lamps are considered | `FADE_FAR` cuts before the window ends (20 nodes ≈ 120 m) | constant | `verify/track_lights.gd` |
 | Behind weight | `BEHIND_WEIGHT` l.91 | 2.5 | ≥ 1 | lamps behind the camera rank farther | - | constant | - |
 | Distance fade | `FADE_NEAR` l.92, `FADE_FAR` l.93 | 60 m, 110 m | NEAR < FAR | full energy up to NEAR, 0 from FAR | verify requires no unlit lamp within `FADE_NEAR` | constant | `verify/track_lights.gd` |
@@ -240,22 +246,23 @@ Values per track: section 3.3.
 
 Effective defaults (sliders at 1 / 1 / 0): ambient = 0.4 × factor, sun 0.8, L at 50°.
 
-| Track | `LIGHT_SCENE` | Ambient / sun / L | tunnels_ | street_ (gain) | fire_ | edge_ | signs_ | towers_ | emissive_ | props_ (research only) |
-|---|---|---|---|---|---|---|---|---|---|---|
-| AL1 | - | 0.40 / 0.80 / 1.01 | - | - | - | - | - | - | - | yes |
-| AL2, AL3 | - | 0.40 / 0.80 / 1.01 | - | - | - | - | - | - | - | - |
-| CL1 | - | 0.40 / 0.80 / 1.01 | - | yes (0.5) | - | - | - | - | - | yes |
-| CL2, CL3 | - | 0.40 / 0.80 / 1.01 | - | - | - | - | - | - | - | - |
-| CY1 | - | 0.40 / 0.80 / 1.01 | yes | yes (0.5) | - | - | - | - | yes | yes |
-| CY2 | - | 0.40 / 0.80 / 1.01 | yes | yes (0.5) | - | - | - | - | yes | yes |
-| CY3 | - | 0.40 / 0.80 / 1.01 | yes | yes (0.5) | - | - | - | - | yes | yes |
-| TR1 | - | 0.40 / 0.80 / 1.01 | - | - | - | - | - | - | - | - |
-| TR2 | - | 0.40 / 0.80 / 1.01 | - | yes (0.5) | - | - | - | - | - | yes |
-| TR3 | ambient 0.75, sun 1.0 (untuned guess) | 0.30 / 0.80 / 0.91 | yes | yes (0.5) | - | - | - | - | yes | yes |
-| TR4 | ambient 0.6, sun 1.0 (untuned guess) | 0.24 / 0.80 / 0.85 | yes | yes (1.0) | yes (1.0) | yes (1.0) | yes (1.0) | yes (1.0) | yes | yes |
-| TR5 | - | 0.40 / 0.80 / 1.01 | - | - | - | - | - | - | - | - |
-| TR6 | - | 0.40 / 0.80 / 1.01 | yes | - | - | - | - | - | yes | - |
-| TR7 | - | 0.40 / 0.80 / 1.01 | yes (hall trusses) | yes (1.0) | - | - | - | - | - | yes |
+| Track | `LIGHT_SCENE` | Ambient / sun / L | tunnels_ | street_ (gain) | fire_ | edge_ | signs_ | towers_ | foundry_ | emissive_ | props_ (research only) |
+|---|---|---|---|---|---|---|---|---|---|---|---|
+| AL1 | - | 0.40 / 0.80 / 1.01 | - | - | - | - | - | - | - | - | yes |
+| AL2, AL3 | - | 0.40 / 0.80 / 1.01 | - | - | - | - | - | - | - | - | - |
+| CL1 | - | 0.40 / 0.80 / 1.01 | - | yes (0.5) | - | - | - | - | - | - | yes |
+| CL2 | - | 0.40 / 0.80 / 1.01 | - | - | - | - | - | - | - | - | - |
+| CL3 | - | 0.40 / 0.80 / 1.01 | - | - | - | - | - | - | - | yes (sprites only) | - |
+| CY1 | - | 0.40 / 0.80 / 1.01 | yes | yes (0.5) | - | - | yes (1.0) | - | - | yes | yes |
+| CY2 | - | 0.40 / 0.80 / 1.01 | yes | yes (0.5) | - | - | - | - | - | yes | yes |
+| CY3 | - | 0.40 / 0.80 / 1.01 | yes | yes (0.5) | - | - | - | - | - | yes | yes |
+| TR1 | - | 0.40 / 0.80 / 1.01 | - | - | - | - | - | - | - | yes (sprites only) | - |
+| TR2 | - | 0.40 / 0.80 / 1.01 | - | yes (0.5) | - | - | - | - | - | - | yes |
+| TR3 | ambient 0.75, sun 1.0 (untuned guess) | 0.30 / 0.80 / 0.91 | yes | yes (0.5) | - | - | - | - | - | yes | yes |
+| TR4 | ambient 0.6, sun 1.0 (untuned guess) | 0.24 / 0.80 / 0.85 | yes | yes (1.0) | yes (1.0) | yes (1.0) | yes (1.0) | yes (1.0) | - | yes | yes |
+| TR5 | - | 0.40 / 0.80 / 1.01 | - | - | - | - | - | - | - | - | - |
+| TR6 | - | 0.40 / 0.80 / 1.01 | yes | - | - | - | - | - | - | yes | - |
+| TR7 | - | 0.40 / 0.80 / 1.01 | yes (hall trusses) | yes (1.0) | - | - | yes (1.0) | - | yes (1.0) | yes | yes |
 
 `tunnels_<T>.json` has no `gain` field (1.0). `props_<T>.json` is the research output (prop descriptions, head
 positions) and is not loaded at run time; its `head_*` fields are partly wrong (GRAPHICS.md "Street lamps").
@@ -281,6 +288,11 @@ positions) and is not loaded at run time; its `head_*` fields are partly wrong (
 | neon_strip | 9.0 | 34 m | 0.9 | 0 | 0 | 1.0 | 1.0 m | 6 | - | TR4 neon strips (running spot) |
 | fairy_tree | 1.5 | 10 m | 1.0 | 0 | 0 | 1.0 | 0.6 m | 3 | - | TR4 trees with fairy lights |
 | tower_neon | 2.5 | 22 m | 1.0 | 0.5 m | 0 | 1.0 | 0.6 m | 4 | - | TR4 magenta obelisks |
+| chevron | 2.0 | 12 m | 1.0 | 0.3 m | 0 | 1.0 | 0.4 m | 6 | - | TR7 curve chevrons (one per chevron, alternating) |
+| led_sign | 2.0 | 12 m | 1.0 | 0.3 m | 0 | 1.0 | 1.0 m | 4 | - | CY1 LED sign |
+| molten_pour | 8.0 | 40 m | 0.9 | 0.5 m | 0.08 @ 2 Hz | 1.0 | 1.0 m | 8 | - | TR7 pour streams |
+| sparks | 3.0 | 12 m | 1.0 | 0 | 0 | 1.0 | 0.5 m | 6 | - | TR7 spark bursts (energy per frame) |
+| molten_channel | 5.0 | 30 m | 0.9 | 0 | 0 | 1.0 | 2.0 m | 6 | - | TR7 molten channel in the hall floor |
 
 "(0.4)" = no `outside` field: `OUTSIDE_GAIN`. An unknown class name in a JSON group falls back to `tunnel_ceiling`.
 
@@ -310,6 +322,11 @@ positions) and is not loaded at run time; its `head_*` fields are partly wrong (
 | TR6 | tunnels_TR6 | tunnel_wall | 124 | 110,235,255 | 1.0 | |
 | TR7 | tunnels_TR7 | tunnel_truss | 12 | 254,254,226 | 1.0 | truss lamps = prop slot 22 |
 | TR7 | street_TR7 | street_sodium_dim | 79 | 255,240,140 | 1.0 | |
+| TR7 | foundry_TR7 | molten_pour | 9 | 255,235,150 | 1.0 | slot 29, delay 5, frame_gain 0.961 / 0.992 / 1.0, flicker 0.08 |
+| TR7 | foundry_TR7 | sparks | 13 | 255,200,80 | 1.0 | slot 0, delay 7, frame_gain 0.95 / 1 / 0.23 / 0 |
+| TR7 | foundry_TR7 | molten_channel | 18 | 255,184,85 | 1.0 | no prop: 1.5 m above the 0/03B0 band, every 4 nodes 1012 ... 56 |
+| TR7 | signs_TR7 | chevron ×2 (left / right chevron) | 25 + 25 | 245,237,154 | 1.0 | slot 40, delay 18, frame_gain [1, 0] / [0, 1] |
+| CY1 | signs_CY1 | led_sign | 2 | 195,172,13 | 1.0 | static (slot 7) |
 
 Emissive entries (`lights/emissive_<T>.json`; what each texture is: GRAPHICS.md "Emissive painted lights"):
 
@@ -326,6 +343,11 @@ Emissive entries (`lights/emissive_<T>.json`; what each texture is: GRAPHICS.md 
 | TR4 | 0/09C0 | 0.25 ... 0.45 | v 0.05 ... 0.4 | 4 |
 | TR4 | 0/12C0 (magenta obelisks) | 0.15 ... 0.22 | u 0.08 ... 0.26, v 0.44 ... 0.8 | 4 |
 | TR6 | 0/09B0 | 0.35 ... 0.7 | - | 4 |
+| TR7 | 0/03B0 (molten channel) | 0.35 ... 0.5 | v 0.18 ... 0.37 | 4 |
+| TR7 | 0/03C0 (heat glow, far hall wall) | 0.08 ... 0.14 | u 0.27 ... 0.75, v 0.8 ... 1 | 2 |
+| TR4 | 0/07B0, 0/07C0, 0/08B0, 0/08C0 (house fronts: lit windows) | 0.35 ... 0.55 | - | 4 |
+| TR4 | 0/10B0, 0/10C0 (night city: light dots) | 0.25 ... 0.45 | - | 4 |
+| TR4 | 0/06B0 (casino through the tunnel windows: chandeliers) | 0.6 ... 0.8 | v 0.1 ... 0.34 | 3 |
 
 No tint is set anywhere.
 
@@ -337,12 +359,32 @@ Glowing sprites (`"sprites"`, threshold on the max channel):
 | TR4 | 20 | Cash Cabaret | 0.45 ... 0.7 | - | - | 1.5 |
 | TR4 | 23, 44 | neon strips (running spot) | 0.55 ... 0.8 | - | - | 1.5 |
 | TR4 | 26 | barrier flashers (lit lens only) | 0.85 ... 0.94 | 0.25 ... 0.4 | v 0 ... 0.18 | 1.5 |
+| TR7 | 29, 0 | pour streams, sparks | 0.5 ... 0.7 / 0.4 ... 0.6 | - | - | 1.5 |
+| TR7 | 40 | curve chevrons (lit dots) | 0.5 ... 0.7 | - | - | 1.5 |
+
+Static glowing props (`"material"`, same mask):
+
+| Track | Material | What | Threshold | Saturation | uv box | Strength |
+|---|---|---|---|---|---|---|
+| TR7 | foreground/0/3200 | ladle: molten metal in its mouth | 0.75 ... 0.9 | - | u 0.4 ... 1, v 0.55 ... 1 | 1.5 |
+| TR7 | foreground/0/3900 | furnace backdrop: glowing pillars, hot floor lines | 0.55 ... 0.75 | 0.5 ... 0.7 | - | 1.5 |
+| TR7 | props/2/0/assets/ANT | antenna: red warning lights | 0.5 ... 0.7 | 0.5 ... 0.7 | - | 2 |
+| CY1 | foreground/7/0000 | LED sign EXPRESS LANES CLOSED | 0.5 ... 0.7 | - | - | 1.5 |
+| TR4 | foreground/0/3800, 3900, 4700 | Pawn Brokers, Bondsman / Bail, Late Nite Hotel neon | 0.6 ... 0.8 (4700: 0.55 ... 0.75) | 0.5 ... 0.7 / 0.4 ... 0.6 / 0.4 ... 0.6 | - | 1.5 |
+| TR4 | foreground/0/3600 | shops' back: door lamp, door streaks | 0.5 ... 0.7 | - | u 0.54 ... 0.8, v 0.5 ... 0.98 | 1.5 |
+| TR4 | foreground/0/4000, 4100 | high-rise d40: windows (back: red glow band too) | 0.6 ... 0.8 | - | - | 1.5 |
+| TR4 | foreground/0/4200 | skyline d42: windows, neon-lit tower faces | 0.5 ... 0.7 | - | - | 1.5 |
+| TR4 | foreground/0/4300 | pyramid d43: red fire at the tip | 0.6 ... 0.8 | 0.5 ... 0.7 | v 0 ... 0.3 | 2 |
+| TR4 | props/3/0/assets/frn1 | facade model 3: floodlights, windows | 0.35 ... 0.6 | - | - | 1.5 |
+| TR4 | props/1/0/assets/frn1 | portal model 1: cyan arch | 0.45 ... 0.7 | 0.15 ... 0.3 | v 0 ... 0.42 | 1.5 |
+| TR1 | foreground/0/3100 | fuel pumps: GAS globe | 0.6 ... 0.8 | - | v 0 ... 0.2 | 1.5 |
+| CL3 | props/0/0/assets/fron | lighthouse: lantern windows (faint) | 0.3 ... 0.45 | - | u 0.27 ... 0.68, v 0.09 ... 0.19 | 0.8 |
 
 ### 3.4 Pool constants (same for every track)
 
 | Constant | Value |
 |---|---|
-| `POOL_SIZE` | 48 (measured peak in reach: TR4 50 with signs and obelisks, the lamps left out ranked at least 107.9 m, so beyond `FADE_NEAR`; CY3 51 (cut at least 103.2 m); CY1 / CY2 / TR3 24) |
+| `POOL_SIZE` | 48 (measured peak in reach: TR4 50 with signs and obelisks, the lamps left out ranked at least 107.9 m, so beyond `FADE_NEAR`; CY3 51 (cut at least 103.2 m); CY1 24 (with the LED sign), CY2 25, TR3 24; TR7 21 with the foundry (streams, sparks, channel), chevrons, trusses and street lamps) |
 | `AHEAD_NODES` / `BEHIND_NODES` | 20 / 4 |
 | `BEHIND_WEIGHT` | 2.5 |
 | `FADE_NEAR` / `FADE_FAR` | 60 m / 110 m |
@@ -354,8 +396,8 @@ Glowing sprites (`"sprites"`, threshold on the max channel):
 ## 4. Known limits and open points
 - **Props in the probe:** the roadside props keep their StandardMaterial3D and are ambient-only in the car's
   "Reflect scenery" probe (inside-out faces, GRAPHICS.md "Car materials"); in the main view they are lit normally.
-  TR4's neon signs and flashers glow (StandardMaterial3D emission, "sprites" of `emissive_TR4.json`), but not in the
-  probe; static sprites (fairy-light trees, lit facade) and TR7's foundry do not glow.
+  The glowing props ("sprites" of `emissive_<T>.json`, animated and static) glow in the main view but not in the probe.
+  Not glowing: TR4's fairy-light trees d5, lit facade d11, blinkers d6 / d9, the magenta halo 0/12B0.
 - **Tubes reflect as spheres:** `edge_tube` `length` is carried to `lr_cl.w` but the shader draws spheres; a tube
   needs an axis array and Karis' segment point (GRAPHICS.md "Light reflections on the car").
 - **No bloom:** `glow_enabled` off, linear tonemapper clips at 1; emissive HDR only shows in the probe. What it
@@ -374,8 +416,10 @@ Glowing sprites (`"sprites"`, threshold on the max channel):
   cyan neon strips d23 (behind the arch roof or 31 m and more away) and three d44 strips (41 ... 83 m), the obelisks on
   top of the embankment (terrain in between). No light and no glow: TR4's white / red blinkers (31 ... 107 m, behind
   the terrain), the lit facade at the tunnel (behind the tunnel wall). GRAPHICS.md "Signs and flashers (TR4)".
-- **Missing light sources:** TR7 foundry (sparks, ladle, furnace),
-  AL1's locomotive headlight (TODO.md "Light sources at street lamps").
+- **Missing light sources:** AL1's locomotive headlight (steam, skipped; TODO.md "Light sources at street lamps").
+  TR4's Pawn Brokers shops have no pool light (behind the embankment, 30 ... 41 m from the road: glow only); the
+  furnace, ladle, antenna, TR1's fuel pumps and CL3's lighthouse only glow (GRAPHICS.md "Foundry, chevrons, LED sign
+  and other glowing props"). CL3's lighthouse is static and unlit in the game (no beam): only a faint lantern glow.
 - **Untuned:** `LIGHT_SCENE` TR3 / TR4 are guesses; class energies, gains, emissive strengths, `size` / `radiance`,
   `LIGHT_MIN_ALPHA`, `TUNNEL_LOOK`, `COAT_*` wait for in-game tuning (TODO.md).
 - **Sun direction is fixed** for all tracks (TODO.md "Sun position"); a per-track sun must also re-turn the prop
@@ -429,7 +473,8 @@ tunnels count: `TUNNEL_SHORT_M` / `TUNNEL_LONG_M`.
 positions (GRAPHICS.md describes how each kind was measured), a check in `verify/track_lights.gd`, a row in sections
 3.2 / 3.3 here. Blinking / running / colour-cycling sprites: an `"anim"` with `frame_gain` (0 = off) and optionally
 `frame_rgb`; a running light = one group per spot position, each on in its frame (TR4 neon strips). Make the sprite
-glow too: a `"sprites"` entry in `lights/emissive_<T>.json`.
+glow too: a `"sprites"` entry in `lights/emissive_<T>.json` (`"descr"` for an animated description, `"material"` = the
+glb material name for a static bitmap or a 3D model's texture; preview the mask on the exported texture first).
 
 **Softer / harder sun shadows:** "Soft shadows", softness and "Sun angle" sliders (`--softness`, `--sunangle`,
 `--hardshadows`); defaults `SUN_SOFT_DEFAULT_K`, `SUN_SOFT_ANGLE_DEG`.

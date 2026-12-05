@@ -414,6 +414,70 @@ textures (`TR4_frn1*.png`, `TR4_side.png`, `TR4_top1.png`) have none.
   (at most 0.0006 off), 11.5 ... 15.1 m outside the road edge, a free line to the road, the light at least 0.45 m
   from any surface, one every 4 nodes through the runs (0 gaps), a tower light at every lamp's node while driving.
 
+### Foundry, chevrons, LED sign and other glowing props (TR7, CY1, TR4, TR1, CL3)
+
+Reloaded only, part of "Tunnel lights" (pool lights) and "Light glow" (emission). The remaining light sources of the
+research table (EXE.md "Lights in the tracks"), 2026-12-05. Measuring method as for TR4's signs: the glowing texels of
+the sprite / model texture by the emission mask itself (`_sprite_emission`: max channel, optional saturation, uv box;
+previewed offline on the exported textures, the mask in magenta, before anything went in), the lamp = the centroid of
+those texels read off the glb quad `prop_<i>` at that uv; for a pool light the distance to the road and whether the
+line from the lamp to 2.5 m above the road crosses a track surface (the rule of "Signs and flashers (TR4)").
+Generator scripts stay outside the repo.
+
+- **TR7 foundry** (`lights/foundry_TR7.json`, kind `foundry`; hall nodes 1012 ... 64):
+  - Pour streams, d29 (slots 29-31, 3 × 5 ticks), 9 at nodes 3-36 and 1016 / 1020, 34 ... 41 m left of the road: one
+    light per stream (the ladle d32 hangs right above it, so one light for both) at the stream's centroid (uv 0.506,
+    0.519), 8.6 m up; class `molten_pour` (255,235,150), energy 8, range 40 m, attenuation 0.9, inset 0.5, flicker
+    0.08 at 2 Hz; `frame_gain` [0.961, 0.992, 1.0] (the frames' summed glow: about constant).
+  - Sparks, d0 (slots 0-3, 4 × 7 ticks), 13 at nodes 4-51 and 1020, mostly 13 ... 15 m left, 7 ... 10 m up (three at
+    nodes 48-51 near the road): class `sparks` (255,200,80), energy 3, range 12 m, at the burst's centroid (0.481,
+    0.520); `frame_gain` [0.95, 1, 0.23, 0] in step with the sprite (burst, spread, red embers, nearly gone; from the
+    bright yellow-white spark texels per frame).
+  - Molten channel: the orange band of terrain texture 0/03B0 (rows 20-41 of 111, centre v 0.279), strip 1 left of the
+    road, about 41 m from the node: 18 lights every 4 nodes (1012 ... 56; at the hall's end, nodes 60-64, the strip
+    fans out and the band runs off diagonally: none), each 1.5 m above the band's point (on the surface a light would
+    not light it); class `molten_channel` (255,184,85), energy 5, range 30 m, attenuation 0.9, size 2.
+  - Glow only: the ladle d32 (static, the molten metal in its mouth: max 0.75 ... 0.9 inside u 0.4 ... 1, v 0.55 ...
+    1; the rusty rims stay dark), the furnace d39 (static backdrop 62 m left of node 60: the orange pillars and hot
+    floor lines, saturation ≥ 0.5), the stream and sparks sprites themselves, 0/03B0 (the channel band) and the far
+    hall wall 0/03C0 (the dark red heat glow at its foot, luminance 0.08 ... 0.14 inside u 0.27 ... 0.75, v 0.8 ... 1:
+    749 texels, all red-brown). Left out: the walls 0/04B0 / 0/04C0 (their red is painted girders, the mask caught
+    0 ... 6 texels).
+- **TR7 curve chevrons**, d40 (slots 40 / 41, 2 × 18 ticks), 25 at curves (nodes 85-985), 6 m up, 11 ... 24 m from
+  the road: frame 40 lights the left chevron, 41 the right one (warm white dots on dark blue). Glow: max 0.5 ... 0.7
+  (the blue ground and the unlit dots stay dark). Light: two groups in `lights/signs_TR7.json`, one lamp per chevron at
+  the lit dots' centroid of its frame (u 0.421 / 0.590, v 0.50: the dots form a ">" so the centroid lies near the tip,
+  not at the chevron's box centre), `frame_gain` [1, 0] / [0, 1]; class `chevron` (245,237,154), energy 2, range 12 m,
+  inset 0.3, size 0.4. A knocked sign switches both off.
+- **TR7 antenna** (model 2 `ANT`, 65 m left): the red warning lights glow (6 texels, saturation ≥ 0.5); no light.
+- **CY1 LED sign** "EXPRESS LANES CLOSED", d7 (static), 2 at nodes 1185 / 1519 over the road edge (5 m out, 7.2 m
+  up): glow on the amber LED dots (max 0.5 ... 0.7; the grid stays dark); light in `lights/signs_CY1.json` at the dots'
+  centroid (0.488, 0.482), class `led_sign` (195,172,13), energy 2, range 12 m, inset 0.3, gain 1.0.
+- **TR4 shops and backdrop** (glow only, `lights/emissive_TR4.json`): Pawn Brokers d38 (13, front slot 38: magenta
+  neon, saturation ≥ 0.5), Bondsman / Bail d39 (3), Late Nite Hotel d47 (1, 44 m up), the shops' back side slot 36
+  (door lamp and the brightest door streaks inside a uv box), high-rise d40 (slots 40 / 41: windows, the back's red
+  glow band), skyline d42, pyramid d43 (the red fire at the tip only, steady: the game does not animate it), facade
+  model 3 (floodlights and windows), portal model 1 (the cyan arch, the hazard stripes left out by a uv box); terrain:
+  house fronts 0/07B0, 07C0, 08B0, 08C0 (lit windows, luminance 0.35 ... 0.55), night city 0/10B0, 10C0 (light dots),
+  casino interior 0/06B0 (the two chandeliers only, v 0.1 ... 0.34). No pool light for the Pawn Brokers shops: even
+  the 3 nearest (nodes 520, 524, 722, 23 ... 26 m out, 11 ... 15 m up) stand on the embankment above the trench, every
+  line from the sign to the road crosses it (1 ... 4 track surfaces) and the road is 30 ... 41 m away, so a light would
+  shine through the wall. Left out: 0/12B0 (the magenta halo is luminance 0.1: no clean mask).
+- **TR1 fuel pumps**, d31 (4, 20 m from the road): the yellow GAS globe glows (uv v 0 ... 0.2; the red pump stays
+  unlit); no light.
+- **CL3 lighthouse** (model 0 `fron`, prop 762, node 1382, 72 m left, 42 m high): the game does not animate it. CL3
+  has no animated description (EXE.md "Animated props": none on CL1-3), a 3D model is drawn with its one texture set
+  (the drawer `0x59490` → `0x66738`, no frame or rotation term), the model has a single material and 30 vertices (no
+  beam geometry), and no sprite near it is a beam. Its lantern windows are painted with the sky mirrored in them, unlit
+  (CL3 is a day track). Reloaded adds only a faint lantern glow (the windows, max 0.3 ... 0.45 inside u 0.27 ... 0.68,
+  v 0.09 ... 0.19, strength 0.8) and no light (72 m from the road, a day track); no rotating beam, since the game has
+  none.
+- Checked with `verify/track_lights.gd` (TR7, CY1, TR4 and every other track with lights): every new lamp on its quad
+  at the group's uv (at most 0.007 m), the channel lamps 1.5 m above the 0/03B0 band at its row, one every 4 nodes, the
+  frame tables against `<T>_anim.json` and `prop_anim_frame`, the chevrons' alternation, a light at every lamp's node
+  while driving, a chevron and the LED sign knocked over (lights and reflections off, back when stood up); the static
+  glow with `verify/prop_anim.gd --check` (every listed material found and glowing, no other prop material glows).
+
 ### Emissive painted lights
 
 Reloaded only (game panel "Light glow", yellow, 0 ... 2, default 1, `--glow=<k>`, right below "Light strength";
@@ -471,8 +535,15 @@ them (thin lines of light along the car's sides on TR4).
   changes (`verify/prop_anim.gd --check` passes for all tracks). TR4: cowgirl d1, neon wheel d12, light arch d17,
   Cash Cabaret d20, neon strips d23 / d44 (threshold 0.55 ... 0.8, Cash 0.45 ... 0.7), barrier flashers d26 (0.85 ...
   0.94, saturation 0.25 ... 0.4, v 0 ... 0.18: only the lit yellow lens, not the unlit lens' white glints nor the
-  yellow stripes), strength 1.5. Not glowing: the static sprites (fairy-light trees d5, lit facade d11, buildings) and
-  the white / red blinkers d6 / d9 (2 × 2 texels). In the car's probe the props stay ambient-only ("Car materials").
+  yellow stripes), strength 1.5. Not glowing: the white / red blinkers d6 / d9 (2 × 2 texels), the fairy-light trees
+  d5 and the lit facade d11. In the car's probe the props stay ambient-only ("Car materials").
+- Static glowing props (2026-12-05): a `"sprites"` entry with `"material"` (the glb material name of a static bitmap
+  slot, `foreground/0/3200`, or of a 3D model's texture, `props/2/0/assets/ANT`; the naming differs per track, CY1 uses
+  `foreground/7/0000`) instead of `"descr"`: `main.gd` `_static_sprite_emission` gives that material (shared by every
+  prop drawing it) the emission texture of its own picture with the same mask, operator multiply, energy = strength
+  × "Light glow"; kept as a meta on the material, so a reload of the cached glb does not rebuild it. Used on TR7, CY1,
+  TR4, TR1, CL3 ("Foundry, chevrons, LED sign and other glowing props"); `verify/prop_anim.gd --check` checks every
+  track: each listed material found and glowing, no other prop material glows (tracks without entries unchanged).
 - Not emissive on purpose: the painted light pools on the tunnel roads (CY1, CY2, CY3, TR4) and the AL3 gallery's
   window light (painted ground), CY1's grey bar 12/B000 (a ledge, see "Tunnel lights").
 - Glow / bloom: the environment has none (`glow_enabled` off). It would take `env.glow_enabled = true` with
