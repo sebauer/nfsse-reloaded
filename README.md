@@ -78,8 +78,12 @@ The full list is [TODO.md](TODO.md). The most visible ones:
 ## Setup
 
 You need Godot 4.5, Python 3.9+, your NFS SE install and the CD (or its ISO). The track models also need:
-- AndyGura's [nfs-resources-converter](https://github.com/AndyGura/nfs-resources-converter) (Apache 2.0). It pins
-  numpy 1.26, so it needs Python 3.9 to 3.12, best in its own venv.
+- AndyGura's [tailslab](https://github.com/AndyGura/tailslab) (Apache 2.0, formerly nfs-resources-converter): download
+  the app from its [releases](https://github.com/AndyGura/tailslab/releases), on Windows
+  `tailslab-windows-setup-<version>.exe` (installs to `Program Files\TailsLab`) or the portable
+  `tailslab-windows-portable-<version>.exe`, on macOS `tailslab-macos-<version>.dmg` (drag `TailsLab.app` into
+  `/Applications`; it is unsigned, so open it once by right-click > Open for Gatekeeper). The script finds the
+  installed app by itself; otherwise pass `--converter` (the `.exe`, or `TailsLab.app` on macOS).
 - [Blender](https://www.blender.org/) 4 or newer. The script finds it by itself in `/Applications` (macOS), under
   `Program Files\Blender Foundation` (Windows) or as `blender` on PATH; otherwise pass `--blender`.
 
@@ -91,23 +95,16 @@ git clone --recurse-submodules https://github.com/sebauer/nfsse-reloaded.git
 cd nfsse-reloaded
 pip install -r toolkit/requirements.txt
 
-# optional, for the track models: the converter in its own venv
-git clone https://github.com/AndyGura/nfs-resources-converter.git ../nfs-resources-converter
-python3.12 -m venv ../nfs-resources-converter/.venv
-../nfs-resources-converter/.venv/bin/pip install -r ../nfs-resources-converter/requirements.txt
-
 python3 build_assets.py --game <game folder> --cd <NFSSE.iso or CD folder> \
-    --converter ../nfs-resources-converter \
-    --converter-python ../nfs-resources-converter/.venv/bin/python \
-    [--blender <Blender executable>]
+    [--converter <tailslab app>] [--blender <Blender executable>]
 ```
 
-On Windows use `py` (or `python`) instead of `python3` (`py -3.12 -m venv ...` for the converter's venv),
-`.venv\Scripts\pip` and `.venv\Scripts\python.exe` instead of `.venv/bin/...`, `` ` `` (PowerShell) or `^` (cmd)
-instead of `\` at the line ends, and quote paths with spaces.
+On Windows use `py` (or `python`) instead of `python3`, `` ` `` (PowerShell) or `^` (cmd) instead of `\` at the
+line ends, and quote paths with spaces (e.g. `--converter "C:\Users\me\Downloads\tailslab-windows-portable-0.1.4.exe"`).
 
 `build_assets.py` exports the data it needs from your own install into the git-ignored `cars/` and `tracks/`. To
-add the track models later: `--only glb` with the converter options. Then open the folder in Godot 4.5 and run it (F5).
+add the track models later: `--only glb` (with `--converter` / `--blender` if needed). Then open the folder in
+Godot 4.5 and run it (F5).
 
 Controls in short: arrows (or WASD) to drive, `A` / `Z` to shift, `C` for the next view, `B` (held) to look back, `R` to reset, `F1` game
 settings, `F2` physics sliders, `F3` debug overlay. Full list of controls, options and command line:

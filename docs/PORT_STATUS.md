@@ -196,7 +196,7 @@ needs the first file, the others are optional. All of them are made by `build_as
   (toolkit/docs/FORMATS.md "TRI track files"). Required.
 
 - `<T>.glb`: the visual model, optional (without it only the debug lines of the road are drawn). Made with
-  AndyGura's [nfs-resources-converter](https://github.com/AndyGura/nfs-resources-converter) and Blender (OBJ
+  AndyGura's [tailslab](https://github.com/AndyGura/tailslab) (formerly nfs-resources-converter) and Blender (OBJ
   imported with Forward X, Up Z, exported as glTF binary with the textures embedded). Godot imports
   the glb when the project is opened in the editor; without the import it is read at run time.
   The converter's glb marks all materials opaque, so at load every material whose texture has alpha (the

@@ -443,6 +443,12 @@ static reading, not checked by emulation or in the game.
   FAM part 3, glTF writer as in `collision_glb.py`) would remove both and allow any colour variant (`R01` / `M01` /
   `T01`, German `GTRACKFM`) with the horizon and animation frames from the same family. Plan and check: ASSETS.md
   "Proposal: our own track exporter".
+- [ ] tailslab glb check (2026-12-05): `build_assets.py` now runs the tailslab 0.1.4 app instead of the converter
+  checkout `28381ed`. Build the 17 glb files with it (`--out` a scratch folder) and compare them against the ones in
+  use: the `prop_<i>` nodes, geometry, texture pixels, animated props (`verify/prop_anim.gd`) and shadows; on Windows
+  also check that `convert` runs headless (windowed build: no console, output only in
+  `~/nfs-resources-converter-logs.log`). tailslab can write `map.glb` only through Blender itself (gg-web-engine
+  export, Forward Y): if a later version writes glb without Blender, consider dropping the Blender step.
 - [ ] PDN exporter for the crash body (see Physics, crash mode): `build_assets.py` reports the `crash` step as GAP
   until it exists; then add it as a step that writes the `"crash"` entry into cars/<CAR>.json.
 

@@ -10,7 +10,7 @@ is the Reloaded side.
 
 ```
 python3 build_assets.py --game <game folder> --cd <NFSSE.iso or CD folder> \
-    [--converter <nfs-resources-converter checkout> --blender <Blender>]
+    [--converter <tailslab app> --blender <Blender>]
 ```
 
 Run it from the repository root with Python 3.9+, numpy and Pillow (`pip install -r toolkit/requirements.txt`).
@@ -32,11 +32,12 @@ clone, after a change to an exporter, or with `--only` / `--cars` / `--tracks` f
 | `--cd PATH` | the CD for the car specs (`NFSSE_CD`): an ISO (extracted with `bsdtar`), a mounted CD or a copy |
 | `--variant R01\|M01\|T01` | colour variant of the horizon (default `R01`, falls back to `M01` where there is none: TR5) |
 | `--german` | German install: cockpits from `SIMDATA/GDASH`, HUD from `MASKHIG.FSH` |
-| `--converter DIR`, `--converter-python PY`, `--blender EXE` | the track model step (`NFS_CONVERTER`, `NFS_CONVERTER_PYTHON`, `BLENDER`) |
+| `--converter EXE`, `--blender EXE` | the track model step (`NFS_CONVERTER`, `BLENDER`): the tailslab app (Windows `.exe`, macOS `TailsLab.app` or its inner executable; default: the installed app, see below) and Blender |
 
 `<out>/build_manifest.json` (ignored by git: it holds hashes of EA files and local paths) records per unit
 (one car, bank or track of a step): the step, every source file with size and sha256, the tool, the toolkit
-commit, the date and the files written; for the track models also the converter's commit, its Python and Blender.
+commit, the date and the files written; for the track models also the tailslab executable, its version (from the
+file name) and Blender.
 Units that were skipped keep their entry from an earlier run. At the end the script checks that every expected
 output exists and prints one line per step (`ok`, `MISSING n`, `MANUAL`, `GAP`). Exit code 1 only on errors;
 `MANUAL` (an input or tool is not available) and `GAP` (no exporter exists) are not errors.
@@ -64,25 +65,32 @@ Paths of the sources are relative to the game folder unless marked CD.
 
 | step | asset | source | tool | output | read by |
 |---|---|---|---|---|---|
-| `glb` | track model | `SIMDATA/MISC/<T>.TRI` + `SIMDATA/ETRACKFM/<T3>_001.FAM` | AndyGura's [nfs-resources-converter](https://github.com/AndyGura/nfs-resources-converter) + Blender | `tracks/<T>/<T>.glb` (optional for a track: without it only the debug lines of the road are drawn) | `main.gd` (model, `prop_<i>` nodes for knocked props, animated props, shadows), `verify/prop_anim.gd`, `prop_sprites.gd`, `collision_overlay.gd`, `main_props.gd` |
+| `glb` | track model | `SIMDATA/MISC/<T>.TRI` + `SIMDATA/ETRACKFM/<T3>_001.FAM` | AndyGura's [tailslab](https://github.com/AndyGura/tailslab) app (formerly nfs-resources-converter) + Blender | `tracks/<T>/<T>.glb` (optional for a track: without it only the debug lines of the road are drawn) | `main.gd` (model, `prop_<i>` nodes for knocked props, animated props, shadows), `verify/prop_anim.gd`, `prop_sprites.gd`, `collision_overlay.gd`, `main_props.gd` |
 
 How the existing glb files were made, and what the script does with `--converter` and `--blender`:
 
 1. The converter turns the TRI into `map.obj` + `terrain.mtl` (terrain chunks, fences and the roadside props as
    `prop_<i>` objects) and the FAM into PNG folders. It needs the game's layout: it finds the textures of
-   `SIMDATA/MISC/<T>.TRI` in `SIMDATA/ETRACKFM/<T3>_001.FAM`. The script links both files into a scratch folder
-   and runs `python run.py convert <scratch>/in --out <scratch>/out` in the converter checkout, with its settings
-   forced through environment variables (one OBJ with the props, no `.blend`, no collision helpers).
+   `SIMDATA/MISC/<T>.TRI` in `SIMDATA/ETRACKFM/<T3>_001.FAM`, and `terrain.mtl` points into the FAM's export
+   (`../../ETRACKFM/<T3>_001.FAM/`), so both are converted together. The script copies both files into a scratch
+   folder and runs `<tailslab> convert in --out out` there, with the conversion settings forced through environment
+   variables (`CONVERTER_ENV` in `build_assets.py`: one OBJ with the props, no chunks, no `.blend`, no gg-web-engine
+   export). `--converter` is the tailslab app from its
+   [releases](https://github.com/AndyGura/tailslab/releases); without it the script looks for
+   `/Applications/TailsLab.app`, `Program Files\TailsLab\tailslab-<version>.exe` (the Windows setup) and
+   `tailslab` on PATH. The app's executable takes the command line of tailslab's `run.py`. tailslab exits 0 even
+   when a file fails (the reason goes to `skipped.txt` and `~/nfs-resources-converter-logs.log`), so the script
+   checks that `map.obj` exists.
 2. Blender imports `map.obj` with Forward X, Up Z and exports glTF binary with the exporter's defaults
    (textures embedded): `Blender -b --factory-startup -P <script>`, the script is `BLENDER_SCRIPT` in
    `build_assets.py`. By hand: File > Import > Wavefront (.obj), Forward X, Up Z; File > Export > glTF 2.0,
    format glTF Binary.
 
-Checked 2026-12-04 (converter `28381ed`, Blender 5.0.0, exporter 5.0.21): all 17 rebuilt glb files have the same
-glTF JSON, geometry and texture pixels as the ones in use; the embedded PNGs are byte-identical when the converter
-runs with the same Pillow: `AL1.glb` was made with Pillow 10.2.0 (the converter's `requirements.txt`), the other 16
-with Pillow 11.x (11.3.0 matches). Use a Python with the converter's requirements (`numpy`, `Pillow`, `tqdm`;
-`eel` only for its GUI) as `--converter-python`.
+The existing 17 glb files were made with the converter checkout `28381ed` (run as `python run.py convert`, Blender
+5.0.0, Pillow 10.2.0 for `AL1.glb`, 11.x for the others). Checked 2026-12-04 (converter `28381ed`, Blender 5.0.0,
+exporter 5.0.21): all 17 rebuilt glb files have the same glTF JSON, geometry and texture pixels as the ones in use;
+the embedded PNGs are byte-identical with the same Pillow (11.3.0 matches the 16). glb files built with the tailslab
+0.1.4 app (which bundles Pillow 12.3.0) are not yet compared against them (TODO.md, Assets).
 
 Godot extracts the glb's embedded textures on import into `tracks/<T>/<T>_<image>.png` (with `.import` files):
 made by the editor / `Godot --headless --path . --import`, not by the script.
