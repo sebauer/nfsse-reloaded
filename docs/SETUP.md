@@ -18,7 +18,7 @@ Then export the game data from your own install (EA data: it goes into the ignor
 into the repo). One script does all of it, from the repository root with Python 3.9+ and numpy + Pillow
 (`pip install -r toolkit/requirements.txt`).
 
-You need Godot 4.5, Python 3.9+, your NFS SE install and the CD (or its ISO). The track models also need:
+You need Godot 4.7, Python 3.9+, your NFS SE install and the CD (or its ISO). The track models also need:
 - AndyGura's [tailslab](https://github.com/AndyGura/tailslab) (Apache 2.0, formerly nfs-resources-converter): download
   the app from its [releases](https://github.com/AndyGura/tailslab/releases), on Windows
   `tailslab-windows-setup-<version>.exe` (installs to `Program Files\TailsLab`) or the portable
@@ -50,7 +50,7 @@ What is optional: without the sound banks Reloaded runs silently, without the co
 falls back to the far chase view, without the car models the car is a box, without the HUD archive Reloaded's
 debug text shows instead (each says so in the status line); a track needs only its road JSON (see "Tracks" in [PORT_STATUS.md](PORT_STATUS.md)).
 
-Then open this folder (the repository root) in Godot 4.5 and run it (F5).
+Then open this folder (the repository root) in Godot 4.7 and run it (F5).
 
 To start it from the command line instead, import the project first, and again after `build_assets.py` added
 files (the import cache `.godot/` is not in
@@ -61,7 +61,7 @@ godot --headless --path . --import
 godot --path .
 ```
 
-`godot` stands for your Godot 4.5 executable (Windows: the `..._console.exe` shows the log).
+`godot` stands for your Godot 4.7 executable (Windows: the `..._console.exe` shows the log).
 
 Controls: arrows (or W / S / D), `A` / `Z` = shift up / down, `T` = automatic / manual gearbox, `Space` = handbrake, `N` + `Shift` = nitro (only with the "NITRO cheat" checkbox on), `B` (held) = look back (Reloaded, switchable), `R` = reset, `H` = horn, `C` = next view (cockpit, in-car, chase near, chase far),
 `F1` = game settings panel (car, track, view, driving options, sound, soft shadows, shadow distance, car materials and reflections; open at startup, right edge below the game HUD's bar), `F2` = physics

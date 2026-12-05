@@ -6,7 +6,7 @@ data; everything reads the local exports (`cars`, `tracks`) and the game folder.
 
 ## Requirements
 
-- Godot 4.5 (`GODOT`, default `/Applications/Godot.app/Contents/MacOS/Godot`).
+- Godot 4.7 (`GODOT`, default `/Applications/Godot.app/Contents/MacOS/Godot`).
 - `cars/*.json` and `tracks/AL1/` exported (`build_assets.py`, see `ASSETS.md`); `cars/sounds/`
   for the sound scripts. In a worktree, symlink them from the main checkout.
 - A fresh checkout has no `.godot` class cache yet: run `Godot --headless --path . --import` once

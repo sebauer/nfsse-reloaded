@@ -12,7 +12,7 @@
 #   printed for reading (no PASS / FAIL),
 #   and start_lights.py (start lights, shift keys and clock format of the EXE against race_start.gd's values; prints PASS / FAIL),
 #   prop_anim.py (frame choice of the animated props in the EXE against the rule main.gd uses; prints PASS / FAIL).
-# Environment: NFSSE_GAME (required: game folder, read only), GODOT (Godot 4.5 binary), NFSSE_VERIFY_OUT, PYTHON.
+# Environment: NFSSE_GAME (required: game folder, read only), GODOT (Godot 4.7 binary), NFSSE_VERIFY_OUT, PYTHON.
 HERE=$(cd "$(dirname "$0")" && pwd)
 ROOT=$(dirname "$HERE")
 GODOT=${GODOT:-/Applications/Godot.app/Contents/MacOS/Godot}

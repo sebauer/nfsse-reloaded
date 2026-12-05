@@ -1,6 +1,6 @@
 # NFSSE Reloaded
 
-A refresh of *The Need for Speed: Special Edition* (1996) in Godot 4.5. It drives the game's own tracks and cars with a
+A refresh of *The Need for Speed: Special Edition* (1996) in Godot 4.7. It drives the game's own tracks and cars with a
 float port of the original car physics, and draws them with modern lighting, shadows and car materials.
 
 <p>
@@ -73,11 +73,11 @@ The full list is [TODO.md](TODO.md). The most visible ones:
 - Some track glitches: misplaced fences on AL1, a rendering glitch on the AL2 / AL22 bridge, a flat sand patch on CL3,
   vertical jitter over hill crests.
 - No particle effects (dust, tyre smoke, sparks); the engine sound of the bonus car TRAFC is off.
-- Developed and tested on macOS (Apple silicon) with Godot 4.5; other platforms are untested.
+- Developed on macOS (Apple silicon), also runs on Windows 11; Godot 4.7.
 
 ## Setup
 
-You need Godot 4.5, Python 3.9+, your NFS SE install and the CD (or its ISO). The track models also need:
+You need Godot 4.7, Python 3.9+, your NFS SE install and the CD (or its ISO). The track models also need:
 - AndyGura's [tailslab](https://github.com/AndyGura/tailslab) (Apache 2.0, formerly nfs-resources-converter): download
   the app from its [releases](https://github.com/AndyGura/tailslab/releases), on Windows
   `tailslab-windows-setup-<version>.exe` (installs to `Program Files\TailsLab`) or the portable
@@ -107,7 +107,7 @@ line ends, and quote paths with spaces (e.g. `--converter "C:\Users\me\Downloads
 
 `build_assets.py` exports the data it needs from your own install into the git-ignored `cars/` and `tracks/`. To
 add the track models later: `--only glb` (with `--converter` / `--blender` if needed). Then open the folder in
-Godot 4.5 and run it (F5).
+Godot 4.7 and run it (F5).
 
 To start it from the command line instead, import the project first, and again after `build_assets.py` added
 files (the import cache `.godot/` is not in
@@ -118,7 +118,7 @@ godot --headless --path . --import
 godot --path .
 ```
 
-`godot` stands for your Godot 4.5 executable (Windows: the `..._console.exe` shows the log).
+`godot` stands for your Godot 4.7 executable (Windows: the `..._console.exe` shows the log).
 
 Controls in short: arrows (or WASD) to drive, `A` / `Z` to shift, `C` for the next view, `B` (held) to look back, `R` to reset, `F1` game
 settings, `F2` physics sliders, `F3` debug overlay. Full list of controls, options and command line:
