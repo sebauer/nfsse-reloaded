@@ -723,7 +723,10 @@ func _add_sun_facing_shadow(mi: MeshInstance3D) -> void:
 ## = the entry's strength × "Light glow" (_set_glow).
 func _collect_prop_anim(path: String) -> void:
 	prop_anim.clear(); sprite_emit_mats.clear()
-	if not FileAccess.file_exists(path): return
+	_static_sprite_emission()
+	if not FileAccess.file_exists(path):
+		if not sprite_emit_mats.is_empty(): _set_glow(glow_gain)
+		return
 	var glow := _load_sprite_emissive(road.track_name)    # description -> entry
 	var js: Variant = JSON.parse_string(FileAccess.get_file_as_string(path))
 	if typeof(js) != TYPE_DICTIONARY: return
@@ -756,6 +759,36 @@ func _collect_prop_anim(path: String) -> void:
 			"emission": emits, "material": mat, "nodes": nodes, "shown": 0})
 	if not sprite_emit_mats.is_empty(): _set_glow(glow_gain)
 	_apply_prop_anim()
+
+## Static glowing props (Reloaded only): "sprites" entries of lights/emissive_<T>.json with a "material" (the glb
+## material name, e.g. "foreground/0/3200" for a bitmap slot or "props/2/0/assets/ANT" for a 3D model's texture; the
+## naming differs per track) instead of a "descr": that material of the roadside props (prop_<i>, bitmaps and models)
+## gets the emission texture of its own picture (_sprite_emission: the same mask as for the animated sprites),
+## operator multiply, energy = strength × "Light glow". One material is shared by every prop drawing that texture, so
+## the cost does not depend on the prop count. The emission texture is kept on the material (meta), so a reload of
+## the cached glb does not build it again. Tracks without such entries are untouched.
+func _static_sprite_emission() -> void:
+	var want := _load_static_sprite_emissive(road.track_name)    # material name -> entry
+	if want.is_empty() or track_root == null: return
+	var done := {}
+	var stack: Array[Node] = [track_root]
+	while not stack.is_empty():
+		var n: Node = stack.pop_back()
+		for c in n.get_children(): stack.append(c)
+		var mi := n as MeshInstance3D
+		if mi == null or mi.mesh == null or not str(mi.name).begins_with("prop_"): continue
+		for s in mi.mesh.get_surface_count():
+			var bm := mi.mesh.surface_get_material(s) as BaseMaterial3D
+			if bm == null or done.has(bm) or not want.has(bm.resource_name) or bm.albedo_texture == null: continue
+			done[bm] = true
+			var e: Dictionary = want[bm.resource_name]
+			if not bm.has_meta("sprite_emit"):
+				var img := bm.albedo_texture.get_image()
+				if img == null or img.is_empty(): continue
+				bm.set_meta("sprite_emit", _sprite_emission(img, e))
+			bm.emission_enabled = true; bm.emission_texture = bm.get_meta("sprite_emit")
+			bm.emission = Color.WHITE; bm.emission_operator = BaseMaterial3D.EMISSION_OP_MULTIPLY
+			sprite_emit_mats.append([bm, float(e.get("strength", 1.0))])
 
 ## The overrides on (animated) or off (the glb's material), then the current frame.
 func _apply_prop_anim() -> void:
@@ -1055,16 +1088,27 @@ func _load_emissive(track: String) -> Dictionary:
 		out[t] = e
 	return out
 
-## lights/emissive_<track>.json "sprites": [{"descr", "threshold": [lo, hi], "strength", "saturation"?, "uv"?, "comment"}] (animated
-## descriptions only). Returns description -> entry; {} without a file or list.
+## lights/emissive_<track>.json "sprites": [{"descr" | "material", "threshold": [lo, hi], "strength", "saturation"?, "uv"?,
+## "comment"}]. Entries with "descr": animated descriptions; returns description -> entry; {} without a file or list.
 func _load_sprite_emissive(track: String) -> Dictionary:
 	var out := {}
-	var path := "%s/emissive_%s.json" % [EMISSIVE_DIR, track]
-	if not FileAccess.file_exists(path): return out
-	var data = JSON.parse_string(FileAccess.get_file_as_string(path))
-	if not (data is Dictionary): return out
-	for e in data.get("sprites", []): out[int(e.get("descr", -1))] = e
+	for e: Dictionary in _sprite_entries(track):
+		if e.has("descr"): out[int(e.descr)] = e
 	return out
+
+## The static "sprites" entries (with "material", see _static_sprite_emission): glb material name -> entry.
+func _load_static_sprite_emissive(track: String) -> Dictionary:
+	var out := {}
+	for e: Dictionary in _sprite_entries(track):
+		if e.has("material") and not e.has("descr"): out[str(e.material)] = e
+	return out
+
+func _sprite_entries(track: String) -> Array:
+	var path := "%s/emissive_%s.json" % [EMISSIVE_DIR, track]
+	if not FileAccess.file_exists(path): return []
+	var data = JSON.parse_string(FileAccess.get_file_as_string(path))
+	if not (data is Dictionary): return []
+	return data.get("sprites", [])
 
 ## Emission texture of a sprite frame: rgb × smoothstep(lo, hi, max(r, g, b)) (the HSV value: neon is saturated, so
 ## not the luminance) × smoothstep(s_lo, s_hi, HSV saturation) if the entry has "saturation" (keeps white glints of an

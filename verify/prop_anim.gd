@@ -5,7 +5,8 @@ extends SceneTree
 # every placed animated description is animated (all frames loaded, the frame size = the glb texture's, frame 0 =
 # the glb's texture within MAX_DIFF per channel), every prop plane and its sun_shadow copy carry the description's
 # material, the shown texture follows prop_anim_frame over two cycles of the race clock and changes, and
-# "Animated props" off removes the overrides (the glb's material, as before).
+# "Animated props" off removes the overrides (the glb's material, as before). Then every track with a glb: the static
+# glowing props (_static_glow, see there).
 #   Godot --headless --path . -s res://verify/prop_anim.gd -- --check
 const MAX_DIFF := 6.0 / 255.0     # the glb's palette conversion vs fam.py's (63 -> 255 scaling): up to 3 levels
 var main: Node
@@ -75,8 +76,52 @@ func _process(_d: float) -> bool:
 		ok = ok and good
 		print(line, "\n     ", "ok" if good else "BAD")
 	ok = ok and tracks > 0
-	print("prop animation: %s (%d tracks, %d animated descriptions)" % ["PASS" if ok else "FAIL", tracks, total])
+	print("prop animation %s (%d tracks, %d animated descriptions)" % ["PASS" if ok else "FAIL", tracks, total])
+	var glow_ok := _static_glow(names, tdir)
+	print("static prop glow %s" % ("PASS" if glow_ok else "FAIL"))
+	print("prop_anim: %s" % ("PASS" if ok and glow_ok else "FAIL"))
 	return true
+
+## Static glowing props (main.gd _static_sprite_emission, "sprites" entries with "material" in lights/emissive_<T>.json),
+## every track with a glb: each listed material is found on a roadside prop and glows (emission texture of its own
+## size, operator multiply, energy = strength × "Light glow"); no other prop material glows except the glb materials
+## of the animated glowing descriptions; a track without entries has no glowing prop material at all.
+func _static_glow(names: Array[String], tdir: String) -> bool:
+	var ok := true
+	for ti in names.size():
+		var t := names[ti]
+		if not FileAccess.file_exists("%s/%s/%s.glb" % [tdir, t, t]): continue
+		main.call("_on_track_selected", ti + 1)
+		var want: Dictionary = main.call("_load_static_sprite_emissive", t)
+		var anim_base := {}
+		for e: Dictionary in main.get("prop_anim"):
+			if not (e["emission"] as Array).is_empty(): anim_base[(e["nodes"][0] as MeshInstance3D).mesh.surface_get_material(0)] = true
+		var mats := {}
+		var stack: Array[Node] = [main.get("track_root")]
+		while not stack.is_empty():
+			var n: Node = stack.pop_back()
+			stack.append_array(n.get_children())
+			var mi := n as MeshInstance3D
+			if mi == null or mi.mesh == null or not str(mi.name).begins_with("prop_"): continue
+			for s in mi.mesh.get_surface_count():
+				var bm := mi.mesh.surface_get_material(s) as BaseMaterial3D
+				if bm: mats[bm] = true
+		var found := {}; var stray := 0; var bad := 0
+		var k: float = main.get("glow_gain")
+		for bm: BaseMaterial3D in mats:
+			if want.has(bm.resource_name):
+				found[bm.resource_name] = true
+				var e: Dictionary = want[bm.resource_name]
+				var et := bm.emission_texture
+				if not (bm.emission_enabled and et != null and bm.albedo_texture != null and et.get_size() == bm.albedo_texture.get_size()
+						and bm.emission_operator == BaseMaterial3D.EMISSION_OP_MULTIPLY
+						and is_equal_approx(bm.emission_energy_multiplier, float(e.get("strength", 1.0)) * k)): bad += 1
+			elif bm.emission_enabled and not anim_base.has(bm): stray += 1
+		var good := found.size() == want.size() and bad == 0 and stray == 0
+		if not want.is_empty() or stray > 0 or not good:
+			print("%-4s static glowing materials: %d listed, %d found, %d wrong, %d other prop materials glowing %s" % [t, want.size(), found.size(), bad, stray, "ok" if good else "BAD"])
+		ok = ok and good
+	return ok
 
 ## Largest channel difference over the opaque pixels of two textures of the same size (1.0 if they differ in size).
 func _diff(a: Texture2D, b: Texture2D) -> float:
