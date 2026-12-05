@@ -199,10 +199,11 @@ The exceptions are TR3's barn and TR7's foundry hall: their lamps are not painte
   lights skip `OUTSIDE_GAIN`; the car reflects them there like any pool light ("Light reflections on the car").
   Step 2 must skip slot 22 of TR7: it is lit here.
 - `track_lights.gd` (`TrackLights`, a node of main.gd, loaded in `_on_track_selected`, updated in `_tunnel_light`):
-  a fixed pool of `POOL_SIZE` = 32 `OmniLight3D` without shadows. The lamps are sorted by node with an index per node,
+  a fixed pool of `POOL_SIZE` = 48 `OmniLight3D` without shadows (32 until the TR4 barrier tubes: with them, the
+  barrels and the tunnel bars up to 47 lamps are in reach there, CY3's tunnels 51). The lamps are sorted by node with an index per node,
   so each frame only the nodes from `BEHIND_NODES` (4) before to `AHEAD_NODES` (20) after the camera's segment are
   looked at; their lamps are ranked by distance to the camera, lamps behind the camera counting `BEHIND_WEIGHT`
-  (2.5) times farther, and the best 32 get a light. A light whose lamp leaves the set fades out over `FADE_TIME`
+  (2.5) times farther, and the best 48 get a light. A light whose lamp leaves the set fades out over `FADE_TIME`
   (0.35 s) and moves to its new lamp only at energy 0, where it fades in: nothing pops. The energy also fades with
   the distance (`FADE_NEAR` 60 m ... `FADE_FAR` 110 m) and with the camera's tunnel amount (`OUTSIDE_GAIN` 0.4
   outside, 1 inside; the TR4 arch 88-91 is too short for a tunnel amount and stays at 0.4).
@@ -271,10 +272,10 @@ hangs under every lamp's lens, wherever the game places one.
 - Knocked over: a lamp with a prop index goes dark while `TrackRoad.knocked[i]` is set (it leaves the pool's set
   and fades out over `FADE_TIME`, its reflection with it) and comes back when the race restarts.
 - Many lamps: the pool ranks by distance, so dense groups (TR3's forest, CY's lamps every 5 ... 10 nodes on both
-  sides) do not pop. Measured while driving the whole lamp stretches: at most 24 lamps in reach on CY1 / CY2 / TR3,
-  8 on TR2, 6 on TR7, 4 on CL1 (tunnels: CY3 51, TR4 46); whenever more than `POOL_SIZE` are in reach, the first one
-  left without a light ranks beyond `FADE_NEAR` (CY3 70.8 m, TR4 80.5 m), so no lamp within the full-energy
-  distance goes dark.
+  sides) do not pop. Measured while driving the whole lamp stretches at 250 km/h pace: at most 24 lamps in reach
+  on CY1 / CY2 / TR3, 8 on TR2, 6 on TR7, 4 on CL1 (with tunnels: CY3 51, TR4 47 with tubes and barrels); whenever
+  more than `POOL_SIZE` are in reach, the first one left without a light ranks beyond `FADE_NEAR`, so no lamp
+  within the full-energy distance goes dark; at every lamp's node a light of its class shines.
 - Checked with `verify/track_lights.gd -- --track=<T>` (every lamp: its prop index belongs to its node and the
   slot's sprite size, the lamp is the lens on the glb quad (at most 0.008 m off, the rounding), the light is at
   least 4 m above the road below (CY 8.2 m, TR3 7.0 m, TR7 11.8 m) and at least 0.3 m from any track surface (CY2:
@@ -287,7 +288,7 @@ hangs under every lamp's lens, wherever the game places one.
 ### Fire barrels (TR4)
 
 Reloaded only, part of "Tunnel lights" (switch, strength, pool as above). TR4's burning oil barrels (prop slot 29,
-animated 29-33: 5 flame frames × 16 / 60 s, 98 placed at nodes 440-832 on both sides about 10 m from the road; the
+animated 29-33: 5 flame frames × 16 / 60 s, 98 placed at nodes 440-832 on both sides 12 ... 14 m from the node; the
 only fire barrels in the game) each get a flickering pool light in the flame.
 
 - Data: `lights/fire_TR4.json` (committed, own measurement), the street lamp format plus the group's `"anim"`:
@@ -296,7 +297,9 @@ only fire barrels in the game) each get a flickering pool light in the flame.
   0.222 ... 0.259), read off the glb quad: 2.27 m above the sprite's foot, 0.4 m above the drum's rim (row 45),
   so not the brief's 1.8 m, which would put it inside the drum. `frame_gain` = each frame's flame luminance (sum
   over the flame texels of `tracks/TR4/TR4_anim_29..33.png`) over the brightest frame's (frame 3, the tall flame).
-- Class `fire_barrel`: energy 4.0, range 12 m, attenuation 1.0, inset 0, colour (255,170,60) orange-yellow,
+- Class `fire_barrel`: energy 6.0, range 20 m (the barrels stand 12 ... 14 m to the side of the node, 6 ... 7 m from
+  the road edge behind the fence; with a 12 ... 14 m range Godot's range window left almost nothing on the road),
+  attenuation 1.0, inset 0, colour (255,170,60) orange-yellow,
   `"outside": 1.0`, reflection size 0.5 m, radiance 8; gain 1.0 (TR4 is a night track). Energy = class energy ×
   "Light strength" × gain × the frame gain of the frame the sprite shows (`TrackLights.anim_gain`: frame =
   `main.gd prop_anim_frame(race clock, delay, frames)`, the clock the sprites use, so light and flame change
@@ -308,7 +311,37 @@ only fire barrels in the game) each get a flickering pool light in the flame.
   while driving; the group's delay and frame count equal TR4_anim.json's description 29 (5 × 16); `anim_gain`
   equals the frame table at `prop_anim_frame`'s frame for race clocks 0 ... 400 (and frame 0 with "Animated
   props" off); every shining barrel light's energy is the product above with a flicker factor within 0.85 ... 1
-  (6715 light-frames). Knocked over: as street lamps.
+  (10027 light-frames). Knocked over: as street lamps.
+
+### Barrier light tubes (TR4)
+
+Reloaded only, part of "Tunnel lights" (switch, strength, pool as above). Along almost all of TR4 a blue-white light
+tube runs on top of the barrier at the road edge (painted into the barrier textures 0/12A0, 0/17A0 and the fence
+0/GA00; they glow, "Emissive painted lights"). Real lights now sit on the tube, one every 4 nodes (about 24 m) per
+side, staggered (left at nodes ≡ 0, right at ≡ 2 mod 4), so the road edge gets a light pool every 12 m.
+
+- Data: `lights/edge_TR4.json` (committed, own measurement): the tunnel format (lamp = `[node, x, y, z]`, raw TRI
+  axes) plus `"gain"` and `"tube"` (the measured textures with the tube's centre row as v, the node runs per side,
+  the height). Measured on the glb: the tube's centre line is the iso-line v = row (12A0 / 17A0: rows 17-24 of 56,
+  v 0.375; GA00: rows 2-10 of 41, v 0.1585; v tiled, every whole-number offset) on every triangle of those
+  materials (5368 line pieces); per node and side the piece crossing the node's cross-section plane nearest the
+  road, kept if it lies 1 m inside ... 3.5 m outside the invisible wall (`barrier_l` / `barrier_r`) and -1 ... 7 m
+  above the banked road plane (other roads' tubes nearby drop out). The tube is drawn at nodes 16-1012 on the left,
+  16-435 and 613-1011 on the right (not in the tunnel 1016-15; the right side's gap 436-612 is the barrel stretch's
+  fence without a tube), 0.5 ... 1.1 m above the road, 0.8 ... 2.8 m outside the wall: 250 lamps left, 205 right.
+- Class `edge_tube`: energy 5.0, range 16 m, attenuation 1.0, inset 0.4 m (off the barrier towards the road),
+  colour (220,230,255) (the tube texels, rows 19-22, (122,124,142) scaled), `"outside": 1.0`, reflection size 0.3 m,
+  radiance 8, `length` 0; gain 1.0. The car reflects each as a sphere: the tube as a segment needs its axis in the
+  shader (a third array, Karis' representative point on the segment, "Light reflections on the car"); the hook is
+  the class's `length` (carried in `lr_cl.w`) and a per-lamp axis to be added to the data (the iso-line pieces give
+  the direction).
+- Brightness: at TR4 segment 650 (chase view, `--stand`, right tube lit) the road's right half got 17 % of its
+  pixels more than 10 levels brighter than with `--nolights` (mean +6 on a mean of 40), the barrels' light reaches
+  the road edge (range 20 m); the owner tunes in game.
+- Checked with `verify/track_lights.gd -- --track=TR4`: every lamp lies on a triangle of a tube material (at most
+  0.006 m) at the tube's row (at most 0.006 of the texture off), 0.5 ... 1.1 m above the banked road, 0.8 ... 2.8 m
+  outside the wall, the light at least 0.31 m from any surface; one lamp every 4 nodes through the runs (0 gaps); a
+  tube light shines at every lamp's node while driving (565 of 565 lamp nodes with street, fire and tube lamps).
 
 ### Emissive painted lights
 
@@ -584,8 +617,8 @@ lamps, fire barrels, neon, the foundry: all pool lights) reflects through one me
   faint spots on the roof, nothing on the coat (the paint's specular on Godot's path is the coat's 0.7 ... 35 %;
   why the size widens so little was not looked into); hence the analytic reflection, which also works for lights
   beyond the shader's per-object light budget and shows the lamp's shape.
-- Tubes (TODO.md light queue item 4, TR4's barrier tubes): `length` > 0 is already carried in `lr_cl.w` but drawn as
-  a sphere. A tube needs its axis too (a third vec4 array, e.g. `lr_ax`: direction × half length) and Karis'
+- Tubes (TR4's barrier tubes, `edge_tube`, now with `length` 0, see "Barrier light tubes (TR4)"): `length` > 0 is
+  already carried in `lr_cl.w` but drawn as a sphere. A tube needs its axis too (a third vec4 array, e.g. `lr_ax`: direction × half length) and Karis'
   representative point on the segment: the point of the segment closest to the reflection ray, then the sphere step
   around it with the tube's radius, the normalisation α / α' once for the length (instead of squared) and the
   irradiance of a line source.

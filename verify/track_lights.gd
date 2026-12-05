@@ -11,7 +11,8 @@ extends SceneTree
 #        columns 45-52 / 141-148 of 194, rows 22-23 of 24), at least 2.5 m under the girder's lower edge (row 16), at
 #        least 1 m from any track surface (props left out), the hall roof above the girder, the floor at least 20 m
 #        below, the light at least 20 m above the node; per truss one lamp over the road (within the verges).
-#     2. Drive: the car put on every node from 12 before the first lamp to 30 past the last (one node per 2 frames):
+#     2. Drive: the car put on every node from 12 before the first lamp to 30 past the last (one node per NODE_TIME of
+#        game time, at least 2 frames, Engine.time_scale TIME_SCALE: the pace of a car at about 250 km/h):
 #        never more than POOL_SIZE lights with energy, no NaN in lights or car; lights on in the lamp stretch (off with
 #        --nolights); after the lamps (TR6 mine from node 340) all lights fade out. Car reflections (car_lights, fed by
 #        main.gd every frame): at most CAR_LIGHTS, finite, a size > 0, radiance within the class's radiance × "Light
@@ -34,6 +35,11 @@ extends SceneTree
 #        anim_gain follows main.gd prop_anim_frame's frame for clocks 0 ... 400 (and frame 0 with "Animated props"
 #        off), the energy of every shining fire light equals class energy × strength × gain × fade weight × distance
 #        fade × frame gain × a flicker factor within [1 - flicker, 1].
+#     6. Barrier tubes (lights/edge_<T>.json), every lamp: it lies on a triangle of a tube material (the file's "tube"
+#        textures) at the tube's centre row (|v - row| < 0.02 of the texture, < 0.03 m from the triangle), 0.2 ... 1.5 m
+#        above the banked road plane, 0.5 ... 3.5 m outside the invisible wall, the light at least MIN_CLEAR m from
+#        any track surface; per side one lamp every 4 nodes through the file's node runs (no gap); while driving a
+#        light of the class shines at every lamp's node.
 #     Prints PASS / FAIL.
 var main: Node
 var f := 0
@@ -70,10 +76,15 @@ var fire_n := 0
 var phase := 0               # 0 drive, 1.. knocked test
 var kn_li := -1              # knocked test: lamp index
 var kn_f := 0
+const NODE_TIME := 0.085    # s of game time per node in the drive: about 70 m/s (250 km/h), a fast car's pace
+const TIME_SCALE := 4.0     # Engine.time_scale of the drive: fewer frames per node, game time unchanged
+var node_t := 0.0           # game time at the current node
+var node_f := 0             # frames at the current node
 var barn_refl := 0           # TR3: barn frames with a reflected bulb
 var hall_refl := 0           # TR7: hall frames with a reflected truss lamp
 
 func _initialize() -> void:
+	Engine.time_scale = TIME_SCALE
 	nolights = "--nolights" in OS.get_cmdline_user_args()
 	var sc: PackedScene = load(ProjectSettings.get_setting("application/run/main_scene"))
 	main = sc.instantiate()
@@ -141,6 +152,14 @@ func _placement(road: TrackRoad) -> void:
 		for g: Dictionary in sd.groups:
 			prop_groups.append([kind, g])
 			_sprite_lamps(road, kind, g)
+			for e: Array in g.lamps:
+				if not lamp_nodes.has(int(e[0])): lamp_nodes[int(e[0])] = []
+				(lamp_nodes[int(e[0])] as Array).append(TrackLights.CLASSES[g["class"]])
+	var ep := "res://lights/edge_%s.json" % road.track_name
+	if FileAccess.file_exists(ep):
+		var ed: Dictionary = JSON.parse_string(FileAccess.get_file_as_string(ep))
+		_edge_lamps(road, ed)
+		for g: Dictionary in ed.groups:
 			for e: Array in g.lamps:
 				if not lamp_nodes.has(int(e[0])): lamp_nodes[int(e[0])] = []
 				(lamp_nodes[int(e[0])] as Array).append(TrackLights.CLASSES[g["class"]])
@@ -223,6 +242,71 @@ func _sprite_lamps(road: TrackRoad, kind: String, g: Dictionary) -> void:
 	print("%s %s (%s, slot %d, %s m): %d lamps; lens max %.3f m off the glb quad; light at least %.2f m up, at least %.2f m from the model; arm towards the road %d of %d (%d standing on the other side for their rotation: facing another street)" % [
 		road.track_name, g.label, kind, int(g.prop), size, g.lamps.size(), worst, low, clear, inward, inward_n, far])
 	_expect(bad == 0 and inward == inward_n, "%s %s: every lamp on its sprite's lens, above the road, clear of the model" % [road.track_name, g.label])
+
+## Barrier tubes: every lamp on a tube triangle at the tube's row, beside the road, clear of the model; no gaps.
+func _edge_lamps(road: TrackRoad, d: Dictionary) -> void:
+	var tl: TrackLights = main.get("track_lights")
+	var tr: Node3D = main.get("track_root")
+	var rows: Dictionary = d.tube.textures
+	var tris := []                     # [a, b, c, uv a, uv b, uv c, row]
+	for mi: MeshInstance3D in tr.find_children("*", "MeshInstance3D", true, false):
+		if mi.mesh == null: continue
+		for sf in mi.mesh.get_surface_count():
+			var m := mi.mesh.surface_get_material(sf)
+			var row := -1.0
+			for t: String in rows:
+				if m and m.resource_name.ends_with(t): row = float(rows[t])
+			if row < 0.0: continue
+			var arr := mi.mesh.surface_get_arrays(sf)
+			var vs: PackedVector3Array = arr[Mesh.ARRAY_VERTEX]; var uv: PackedVector2Array = arr[Mesh.ARRAY_TEX_UV]
+			var idx: PackedInt32Array = arr[Mesh.ARRAY_INDEX]
+			for t in range(0, idx.size(), 3):
+				tris.append([mi.global_transform * vs[idx[t]], mi.global_transform * vs[idx[t + 1]], mi.global_transform * vs[idx[t + 2]],
+						uv[idx[t]], uv[idx[t + 1]], uv[idx[t + 2]], row])
+	for g: Dictionary in d.groups:
+		var bad := 0; var worst_d := 0.0; var worst_v := 0.0; var hmin := INF; var hmax := -INF; var omin := INF; var omax := -INF; var clear := INF
+		var nodes := {}
+		for e: Array in g.lamps:
+			var n := int(e[0]); nodes[n] = true
+			var p := Vector3(-float(e[1]), float(e[2]), float(e[3]))
+			var best := INF; var bv := 1.0
+			for t: Array in tris:
+				var a: Vector3 = t[0]
+				if a.distance_squared_to(p) > 400.0: continue
+				var q := _closest_on_tri(p, a, t[1], t[2])
+				var dq := q.distance_to(p)
+				best = minf(best, dq)
+				if dq < 0.03:      # a triangle through the lamp (the barrier strip and the fence can meet there): its row
+					var w := Geometry3D.get_triangle_barycentric_coords(q, a, t[1], t[2])
+					var v: float = w.x * (t[3] as Vector2).y + w.y * (t[4] as Vector2).y + w.z * (t[5] as Vector2).y
+					bv = minf(bv, absf((v - floorf(v)) - float(t[6])))
+			var fw := (road.pos[road.node(n + 1)] - road.pos[n]).normalized()
+			var up := fw.cross(road.right[n]).normalized()
+			if up.y < 0.0: up = -up
+			var h := (p - road.pos[n]).dot(up)
+			var lat := (p - road.pos[n]).dot(road.right[n])
+			var right := lat > (road.verge_r[n] - road.verge_l[n]) * 0.5
+			var out := (lat - road.barrier_r[n]) if right else (-road.barrier_l[n] - lat)
+			var light := Vector3.INF
+			for li in range(tl.node_first[n], tl.node_first[n + 1]):
+				if tl.lamp_raw[li].distance_to(p) < 0.01: light = tl.lamp_pos[li]
+			var c := _probe(light, light, true).x if light.is_finite() else 0.0
+			worst_d = maxf(worst_d, best); worst_v = maxf(worst_v, bv); hmin = minf(hmin, h); hmax = maxf(hmax, h)
+			omin = minf(omin, out); omax = maxf(omax, out); clear = minf(clear, c)
+			if not (best < 0.03 and bv < 0.02 and h >= 0.2 and h <= 1.5 and out >= 0.5 and out <= 3.5 and c >= MIN_CLEAR):
+				bad += 1
+				print("FAIL %s %s node %d: %.3f m from a tube triangle, row off by %.3f, %.2f m above the road, %.2f m outside the wall, light %.2f m from the model" % [
+					road.track_name, g.label, n, best, bv, h, out, c])
+		# one lamp every 4 nodes through the runs of its side
+		var runs: String = d.tube.runs_left if str(g.label).ends_with("left") else d.tube.runs_right
+		var gaps := 0
+		for r: String in runs.split(","):
+			var ab := r.strip_edges().split("-")
+			for n in range(int(ab[0]), int(ab[1]) + 1):
+				if posmod(n - (0 if str(g.label).ends_with("left") else 2), 4) == 0 and not nodes.has(n): gaps += 1
+		print("%s %s: %d lamps; tube triangle max %.3f m, row max %.3f off; %.2f ... %.2f m above the road, %.2f ... %.2f m outside the wall; light at least %.2f m from the model; %d gaps in %s" % [
+			road.track_name, g.label, g.lamps.size(), worst_d, worst_v, hmin, hmax, omin, omax, clear, gaps, runs])
+		_expect(bad == 0 and gaps == 0, "%s %s: every lamp on the tube, beside the road, clear of the model, one every 4 nodes" % [road.track_name, g.label])
 
 ## Hanging bulbs of roadside props: every lamp against its sprite, the road and the roof.
 func _bulbs(road: TrackRoad, g: Dictionary) -> void:
@@ -404,7 +488,7 @@ func _knock_test(road: TrackRoad, tl: TrackLights) -> bool:
 		return true
 	return false
 
-func _process(_d: float) -> bool:
+func _process(dt: float) -> bool:
 	f += 1
 	if f < 5: return false
 	var road: TrackRoad = main.get("road")
@@ -417,7 +501,7 @@ func _process(_d: float) -> bool:
 		_placement(road)
 		seg = maxi(tl.lamp_node[0] - 12, 0) if not road.closed else tl.lamp_node[0] - 12
 		seg_end = tl.lamp_node[tl.lamp_node.size() - 1] + 30
-		if road.track_name == "TR4": seg = 400; seg_end = 1024 + 30      # barrels 440-832, the start, the tunnel over the wrap (1016 ... 15)
+		if road.track_name == "TR4": seg = 0; seg_end = 1024 + 30        # tubes 16-1012, barrels 440-832, the start, the tunnel over the wrap (1016 ... 15)
 		if road.track_name == "TR6": dark_from = 345; seg_end = 420     # the mine without lamps from 325
 		if road.track_name == "TR7": seg = 60; seg_end = 1024 + 47 + 30   # street lamps 72-1003, the hall over the wrap (1022 ... 47)
 		print("drive %d ... %d" % [seg, seg_end])
@@ -433,7 +517,9 @@ func _process(_d: float) -> bool:
 	if phase > 0: return _knock_test(road, tl)
 	if tl.active > 0: lit_frames += 1
 	if tl.wanted > TrackLights.POOL_SIZE: min_cut = minf(min_cut, _cut_rank(tl, seg))
-	if not nolights and lamp_nodes.has(road.node(seg)) and f % 2 == 1:
+	var step := phase == 0 and node_t + dt >= NODE_TIME and node_f >= 1
+	node_t += dt; node_f += 1
+	if not nolights and lamp_nodes.has(road.node(seg)) and step:      # the last frame at the lamp's node
 		for cls: Dictionary in lamp_nodes[road.node(seg)]:
 			at_lamp_n += 1
 			if _shines(tl, cls): at_lamp_lit += 1
@@ -462,8 +548,8 @@ func _process(_d: float) -> bool:
 	if dark_from >= 0 and seg >= dark_from + 10:
 		dark_n += 1
 		if tl.active > 0 or tl.refl_n > 0: dark_bad += 1
-	if f % 2 == 0:
-		seg += 1
+	if step:
+		seg += 1; node_t = 0.0; node_f = 0
 		main.call("_start_at", seg)
 	if seg <= seg_end: return false
 	if not prop_groups.is_empty() and phase == 0 and not nolights:
@@ -493,11 +579,11 @@ func _finish(road: TrackRoad, tl: TrackLights) -> void:
 			_expect(hall_refl == hall_n, "hall: the car reflects a truss lamp in every frame (%d of %d)" % [hall_refl, hall_n])
 			var full := float(TrackLights.CLASSES.tunnel_truss.energy) * TrackLights.strength
 			_expect(hall_max > 0.9 * full, "hall: truss lights at full class energy outside a tunnel (max %.2f of %.2f)" % [hall_max, full])
-	if not prop_groups.is_empty() and not nolights:
-		_expect(at_lamp_lit == at_lamp_n, "sprite lamps: a light of the lamp's class shines at every lamp's node (%d of %d; missing at %s)" % [at_lamp_lit, at_lamp_n, at_lamp_miss])
+	if not lamp_nodes.is_empty() and not nolights:
+		_expect(at_lamp_lit == at_lamp_n, "street, fire and tube lamps: a light of the lamp's class shines at every lamp's node (%d of %d; missing at %s)" % [at_lamp_lit, at_lamp_n, at_lamp_miss])
 	print("pool: at most %d lamps in reach (POOL_SIZE %d); nearest lamp left without a light ranked %.1f m (FADE_NEAR %.0f)" % [tl.max_wanted, TrackLights.POOL_SIZE, min_cut, TrackLights.FADE_NEAR])
 	_expect(min_cut >= TrackLights.FADE_NEAR, "pool: no lamp within FADE_NEAR left without a light")
 	if fire_n > 0 or _has_anim():
 		_anim_table(road, tl)
-		_expect(fire_n > 0 and fire_bad == 0, "fire lights: energy = class × gains × frame gain × flicker in [1 - flicker, 1] (%d bad of %d)" % [fire_bad, fire_n])
+		_expect((fire_n > 0 or nolights) and fire_bad == 0, "fire lights: energy = class × gains × frame gain × flicker in [1 - flicker, 1] (%d bad of %d)" % [fire_bad, fire_n])
 	print("track_lights: " + ("PASS" if fails == 0 else "FAIL"))

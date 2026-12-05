@@ -30,7 +30,7 @@
 class_name TrackLights
 extends Node3D
 
-const POOL_SIZE := 32
+const POOL_SIZE := 48             # TR4: barrier tubes, barrels and the tunnel bars, up to 55 lamps in reach
 const KINDS := ["tunnels", "street", "fire", "edge"]   # lights/<kind>_<T>.json
 const LIGHT_DIR := "res://lights"
 ## Light classes (tunnel_ceiling: lamps in the roof, about 7 ... 8 m above the road; tunnel_wall: lamps high on the
@@ -73,11 +73,17 @@ const CLASSES := {
 			"size": 0.3, "radiance": 7.0},
 	"street_globe": {"energy": 8.0, "range": 34.0, "attenuation": 1.0, "inset": 0.3, "flicker": 0.0, "flicker_hz": 0.0, "outside": 1.0,
 			"size": 1.2, "radiance": 6.0},
-	# fire_barrel: TR4's burning oil barrels (fire_TR4.json), the light in the flame core 2.3 m above the sprite's foot;
+	# fire_barrel: TR4's burning oil barrels (fire_TR4.json), the light in the flame core 2.3 m above the sprite's foot,
+	# 12 ... 14 m to the side of the node, 6 ... 7 m from the road edge, behind the fence: hence the 20 m range;
 	# its energy follows the sprite's frame (the group's "anim" table) and flickers on top (flicker: the energy dips
 	# by up to this share, two sines at flicker_hz and 2.37 × it, a phase per barrel).
-	"fire_barrel": {"energy": 4.0, "range": 12.0, "attenuation": 1.0, "inset": 0.0, "flicker": 0.15, "flicker_hz": 6.0, "outside": 1.0,
+	"fire_barrel": {"energy": 6.0, "range": 20.0, "attenuation": 1.0, "inset": 0.0, "flicker": 0.15, "flicker_hz": 6.0, "outside": 1.0,
 			"size": 0.5, "radiance": 8.0},
+	# edge_tube: the light tubes on top of TR4's barriers (edge_TR4.json), a light every 4 nodes (24 m) per side,
+	# 0.5 ... 1 m above the road, moved 0.4 m off the tube towards the road. length = 0: reflected as a sphere for now
+	# (a tube needs its axis in the shader, docs/GRAPHICS.md "Light reflections on the car").
+	"edge_tube": {"energy": 5.0, "range": 16.0, "attenuation": 1.0, "inset": 0.4, "flicker": 0.0, "flicker_hz": 0.0, "outside": 1.0,
+			"size": 0.3, "radiance": 8.0, "length": 0.0},
 }
 const TARGET_HEIGHT := 2.5
 const AHEAD_NODES := 20           # about 120 m: the search window ahead of the camera's segment
