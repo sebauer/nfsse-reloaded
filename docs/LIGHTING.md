@@ -310,9 +310,6 @@ No tint is set anywhere.
 | `CAR_LIGHTS` | 12 |
 
 ## 4. Known limits and open points
-
-- **Shadow distance default:** code `SUN_SHADOW_MAX_DISTANCE` = 500 m and the slider starts there, but the comment in
-  `main.gd` (l.167, l.184), GRAPHICS.md and TODO.md say the author chose 110 m on 2026-12-04. Decide and align.
 - **Props in the probe:** the roadside props keep their StandardMaterial3D and are ambient-only in the car's
   "Reflect scenery" probe (inside-out faces, GRAPHICS.md "Car materials"); in the main view they are lit normally.
   Emissive neon / sprite lamps (TR4 neon, flashers, TR7 foundry) do not glow: the emissive variant is track surfaces only.

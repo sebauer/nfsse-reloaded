@@ -164,7 +164,7 @@ const SUN_SHADOW_NORMAL_BIAS := 0.5
 ## that d = SUN_SHADOW_REF_DISTANCE gives the old values exactly (splits 4.8 / 14.4 / 36 m, Godot's fade start 0.8):
 ##   split_i [m] = SUN_SHADOW_SPLITS_i × 80 × (d / 80) ^ SUN_SHADOW_SPLIT_EXP_i   (fraction = split_i / d)
 ##   fade start  = 1 - SUN_SHADOW_FADE_M / d            (the last 16 m fade out, as at 80 m)
-## 110 m (default, the author's choice 2026-12-04): splits 5.6 / 17.4 / 45.6 m, fade from 94 m; 350 m: 10 / 35 /
+## 110 m (earlier default, since 2026-12-05 500 m = the author's choice): splits 5.6 / 17.4 / 45.6 m, fade from 94 m; 350 m: 10 / 35 /
 ## 104 m, fade from 334 m; 500 m: 12 / 43 / 135 m. The near splits grow much slower than d (square root for the
 ## first); the doubled shadow atlas (project.godot, 8192) keeps the car's shadow as sharp.
 const SUN_SHADOW_MAX_DISTANCE := 500.0
@@ -181,7 +181,7 @@ const SUN_SHADOW_BLUR := 0.5
 ## PCSS has a bug that made the softness depend on the place on the track (SUN_SOFT_REF_M below; the old notes
 ## "0.1° is a smudge, 0.5° is gone" were that bug far from the world origin). The panel's softness slider k scales only the blur (blur = SUN_SOFT_BLUR × k, default
 ## SUN_SOFT_DEFAULT_K); the angle has its own slider "Sun angle" (0 ... SUN_ANGLE_MAX_DEG°, default
-## SUN_SOFT_ANGLE_DEG). Soft shadows off = angle 0. Defaults k 1.5, 0.39°, 110 m: the author's choice (2026-12-04).
+## SUN_SOFT_ANGLE_DEG). Soft shadows off = angle 0. Defaults k 1.5, 0.39°, 500 m: the author's choice (2026-12-05).
 ## --hardshadows / --softness=<k> / --sunangle=<deg> on the command line.
 ## Godot multiplies the depth bias by the blur (effective bias = shadow_bias × shadow_blur; tested: at blur 0 even
 ## bias 1.0 gives acne), so a small blur takes the bias with it and the road shadows itself (concentric moiré).

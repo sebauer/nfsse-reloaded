@@ -63,7 +63,7 @@ Shadow distance (game panel slider "Shadow distance", 80 ... 500 m, default 110 
 (the old range) a rolling shadow edge ran ahead of the car along rock walls (CL1 1600, CL2). The four splits and the
 fade scale with the distance d so that 80 m gives the old values exactly: split i in m = (old split at 80 m) ×
 (d / 80) ^ (0.5, 0.6, 0.72), fade start = 1 - 16 m / d (the last 16 m fade out, Godot's 0.8 at 80 m). 80 m: 4.8 /
-14.4 / 36 m; 110 m (default): 5.6 / 17.4 / 45.6 m, fade from 94 m; 350 m: 10 / 35 / 104 m, fade from 334 m; 500 m: 12 / 43 / 135 m. The shadow atlas is 8192 (project.godot,
+14.4 / 36 m; 110 m: 5.6 / 17.4 / 45.6 m, fade from 94 m; 350 m: 10 / 35 / 104 m, fade from 334 m; 500 m (default, the author's choice): 12 / 43 / 135 m. The shadow atlas is 8192 (project.godot,
 `directional_shadow/size`; 16-bit depth, 128 MB instead of 32 MB): at 4096 the car's shadow edge was visibly jagged
 at 350 m, at 8192 it matches the old 80 m / 4096 look (and at 80 m it is a little finer than before). Biases
 unchanged: no acne in the far splits (CL1, CL3, AL1 segment 1405, softness 0 / 1 / 2 and hard), no peter-panning.
