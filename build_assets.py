@@ -139,7 +139,7 @@ def units_pbs(c):
 def run_pbs(c, pbs, st):
     inp = os.path.join(st, '_in')
     os.makedirs(inp)
-    os.symlink(pbs, os.path.join(inp, os.path.basename(pbs)))
+    shutil.copy2(pbs, inp)                          # a copy: symlinks need admin rights on Windows
     tool(c, 'pbs.py', 'export', inp, os.path.join(st, 'cars'))
     shutil.rmtree(inp)
 
@@ -281,7 +281,7 @@ def run_glb(c, t, tri_p, fam, st):
     work = os.path.join(st, '_conv')
     for sub, p in (('MISC', tri_p), ('ETRACKFM', fam)):
         os.makedirs(os.path.join(work, 'in', 'SIMDATA', sub), exist_ok=True)
-        os.symlink(p, os.path.join(work, 'in', 'SIMDATA', sub, os.path.basename(p)))
+        shutil.copy2(p, os.path.join(work, 'in', 'SIMDATA', sub))
     env = dict(os.environ, **CONVERTER_ENV)
     run([c.converter_python, 'run.py', 'convert', os.path.join(work, 'in'), '--out', os.path.join(work, 'out')],
         cwd=c.converter, env=env)
