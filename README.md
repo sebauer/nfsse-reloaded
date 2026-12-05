@@ -61,7 +61,7 @@ float port of the original car physics, and draws them with modern lighting, sha
   produced (e.g. when entering and leaving tunnels).
 
 Details on what is original behaviour and what is added: [docs/GRAPHICS.md](docs/GRAPHICS.md),
-[docs/PORT_STATUS.md](docs/PORT_STATUS.md).
+[docs/PORT_STATUS.md](docs/PORT_STATUS.md); all lighting knobs: [docs/LIGHTING.md](docs/LIGHTING.md).
 
 ## Known issues
 
@@ -100,6 +100,7 @@ settings, `F2` physics sliders, `F3` debug overlay. Full list of controls, optio
 | [docs/SETUP.md](docs/SETUP.md) | Setup, controls, command line, PBS export |
 | [docs/PORT_STATUS.md](docs/PORT_STATUS.md) | What is ported from the game: physics, race logic, sound, steering, tracks, cockpit, HUD |
 | [docs/GRAPHICS.md](docs/GRAPHICS.md) | Light and shadows, cameras, car model, materials |
+| [docs/LIGHTING.md](docs/LIGHTING.md) | Lighting tuning guide: every light knob, where it lives, how to change and check it |
 | [TODO.md](TODO.md) | Open points |
 | [toolkit/docs/EXE.md](https://github.com/sebauer/nfsse-toolkit/blob/main/docs/EXE.md), [FORMATS.md](https://github.com/sebauer/nfsse-toolkit/blob/main/docs/FORMATS.md) | Reverse-engineering notes and file formats |
 | [verify/](verify/) | Checks against the EXE and regression scripts (`sh verify/run_all.sh`) |

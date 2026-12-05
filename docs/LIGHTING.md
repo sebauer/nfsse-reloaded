@@ -1,0 +1,404 @@
+# Lighting: tuning guide
+
+The one place that lists every lighting knob of NFSSE Reloaded: where it lives, what it does, what it interacts
+with, how to change it and how to check it. The research behind the values (why a class has its energy, how the
+lamps were measured, Godot bugs worked around) stays in [GRAPHICS.md](GRAPHICS.md); this file only points there.
+
+Everything here is Reloaded only: the original game draws every surface unlit at full brightness and paints its
+lamps into the textures (toolkit/docs/EXE.md "Lights in the tracks").
+
+File references give the identifier and its line as of commit `6ff9afd`; lines drift, search by identifier.
+
+**Rule: every change to a lighting value, class, data file, slider or shader updates this file in the same commit**
+(see the checklist at the end).
+
+## 1. Architecture and order of operations
+
+```
+ main.gd  LIGHT_SCENE[track] (ambient, sun, brightness, contrast)          per track, constant
+   │  scene_light():      ambient = AMBIENT_ENERGY × LS.ambient × "Ambient" slider
+   │                      sun     = SUN_ENERGY     × LS.sun
+   │  scene_brightness(): × LS.brightness × "Brightness" slider            (sun and ambient together)
+   │  contrast_light():   effective c = clamp(LS.contrast + "Shadow contrast", -1, 1), keeps L constant
+   ▼  _apply_light_scene(): env ambient, sun energy, mirror env ambient, car coat glint (_car_sun)
+ track surfaces  TRACK_SHADER (Burley diffuse, roughness 1, no specular)
+   │  + TRACK_EMISSION on the textures listed in lights/emissive_<T>.json × "Light glow"
+   ▼
+ pool lights     track_lights.gd: POOL_SIZE OmniLight3D at the lamps of lights/{tunnels,street,fire,edge}_<T>.json
+   │  energy = class energy × "Light strength" × outside/tunnel gain × file gain × pool fade × distance fade
+   │           × flicker × animation frame gain;   off with "Tunnel lights" / --nolights
+   ▼
+ car             car_mesh.gd lit shaders (Godot lighting: sun + shadows, ambient, sky / probe radiance, pool lights)
+   │  + clear coat sky reflection (COAT_SKY_GAIN), sun glint (COAT_SUN_GLINT), tunnel look (TUNNEL_LOOK)
+   │  + light reflections: the CAR_LIGHTS nearest pool lights as spheres (LIGHT_GLSL, Karis, Fresnel)
+   ▼
+ shadows         only the sun casts shadows (track, props via sun-facing copies, car); pool lights cast none
+```
+
+Per frame (`main.gd` `_tunnel_light`, line 1904): tunnel amount of the camera (`TrackModes.tunnel_amount`) ->
+`track_lights.update` (pool assignment, fades, energies) -> `car_mesh.set_daylight(1 - tunnel)` ->
+`track_lights.car_lights(car position)` -> `car_mesh.set_lights` (reflection uniforms).
+On a track change (`_on_track_selected`): `track_lights.load_track` (line 660), `_apply_light_scene` (661),
+`_track_materials` (emissive materials, `_set_glow`).
+
+### 1.1 Scene light (sun and ambient)
+
+Base balance (`main.gd` line 107 ff.): a level sunlit surface shows the texture's own colour,
+`L = sun × sin(elevation) + ambient ≈ 1`. Defaults: sun 0.8 at 50° (sin 0.766), ambient 0.4, so L = 1.013; a
+shadow keeps the ambient part (40 %). Linear tonemapper, exposure 1 (line 494): anything above 1 clips in the main
+view (no bloom). Ambient colour fixed white (`AMBIENT_COLOR`), not the sky.
+
+Order in `_apply_light_scene` (line 880):
+
+1. `scene_light(track, ambient_k)` (line 847): `ambient = AMBIENT_ENERGY × LIGHT_SCENE.ambient × ambient_k`,
+   `sun = SUN_ENERGY × LIGHT_SCENE.sun` (factors default 1.0 for unlisted tracks and the test ground).
+2. `scene_brightness(track, brightness_k)` (line 852): `k = LIGHT_SCENE.brightness × brightness_k`; sun and
+   ambient × k (ratio, i.e. shadow contrast, unchanged; L × k).
+3. `scene_contrast` (line 856) + `contrast_light` (line 862) with `s = max(sin(elevation), 0.05)`,
+   `L = sun × s + ambient` (after step 2), effective `c = clamp(LIGHT_SCENE.contrast + shadow_contrast, -1, 1)`:
+
+       c > 0:  ambient' = ambient × (1 - SHADOW_CONTRAST_MAX_REDUCTION × c)
+       c < 0:  ambient' = ambient + SHADOW_FLATTEN_MAX × |c| × (L - ambient)
+       sun'    = (L - ambient') / s          (so L stays exactly; c = 0 returns the input unchanged)
+
+4. Results go to `env.ambient_light_energy`, `sun.light_energy`, the mirror's tunnel environment and
+   `CarMesh.sky.sun_col` (coat glint). The panel labels show the intermediate and final values.
+
+Examples (GRAPHICS.md "Light and camera"): default c = 1: ambient 0.08, sun 1.218; c = -1: 0.890 / 0.160;
+TR3 with brightness 0.6 and c = -0.5: 0.327 / 0.288.
+
+The scene light is NOT changed in tunnels (the roof's sun shadow darkens them). Anything that should change it
+there must work relative to the `_apply_light_scene` result, not to `AMBIENT_ENERGY` (comment at `_tunnel_light`).
+
+### 1.2 Track shader and emissive painted lights
+
+All track surfaces except the roadside props (`prop_<i>`) get `TRACK_SHADER` (line 302): albedo texture, Burley
+diffuse, roughness 1, no specular, normal turned to the viewer (needed for the reflection probe). Textures listed in
+`lights/emissive_<T>.json` get the emissive variant (`TRACK_EMISSION`, line 339):
+
+    mask     = smoothstep(threshold.lo, threshold.hi, sRGB luminance of the texel) × (inside uv box ? 1 : 0)
+    EMISSION = texel colour × tint × mask × strength × "Light glow"
+
+Strength above 1 is HDR: clipped at 1 in the main view, kept in the car's "Reflect scenery" probe, so paint and
+glass reflect the painted lamps. Emission lights nothing else (no GI). Details: GRAPHICS.md "Emissive painted lights".
+
+### 1.3 Pool lights (track_lights.gd)
+
+`POOL_SIZE` OmniLight3D, no shadows, `light_specular` 0.5, follow the camera. Each frame the lamps of the nodes
+`seg - BEHIND_NODES ... seg + AHEAD_NODES` are ranked by distance (lamps behind the camera × `BEHIND_WEIGHT`), lamps
+at or beyond `FADE_FAR` dropped, knocked-over props' lamps dropped, the best `POOL_SIZE` get a light. A light leaving
+its lamp fades out over `FADE_TIME` and only then moves (fade in from 0). Energy per light (`update`, line 208):
+
+    E = class.energy
+      × TrackLights.strength                              ("Light strength", --lightstrength)
+      × lerp(class.outside or OUTSIDE_GAIN, 1, tunnel)     (camera's tunnel amount 0 ... 1)
+      × file gain                                         ("gain" of the lights/<kind>_<T>.json, default 1.0)
+      × pool fade weight                                  (0 ... 1 over FADE_TIME)
+      × (1 - smoothstep(FADE_NEAR, FADE_FAR, distance camera -> light))
+      × flicker (fire: 1 - flicker × (0.5 + 0.25 sin t + 0.25 sin(2.37 t + 1.3)), t = clock × flicker_hz × 2π + phase)
+      × frame gain (group "anim": frame_gain[frame of the sprite], frame 0 with "Animated props" off)
+
+Range and attenuation come from the class (Godot omni falloff, roughly energy / d^attenuation, cut at range). The
+light sits `inset` m from the painted lamp towards a point `TARGET_HEIGHT` (2.5 m) above the road centre.
+Pool lights light everything with Godot's lighting: track, props (StandardMaterial3D) and the car (only with
+"Car materials" on; off = the unlit car of the game).
+
+### 1.4 Car reflections (car_mesh.gd)
+
+`TrackLights.car_lights(p)` (line 188) takes the pool lights with energy nearest the car, at most `CAR_LIGHTS` (12),
+and hands them as spheres: position = the painted lamp (no inset), radius = class `size`,
+radiance = colour (linear) × class `radiance` × `E / class.energy`, w = class `length` (0 = sphere).
+`CarMesh.set_lights` puts them in the uniforms `lr_n`, `lr_ps[12]`, `lr_cl[12]`; `LIGHT_GLSL` (line 316) adds per light
+and lobe (class base lobe; paint also the clear coat lobe, F0 0.04 at the coat roughness) Karis' sphere-light GGX
+specular with Schlick Fresnel, capped at F × radiance, × "Reflections × k", as emission.
+
+Besides the lamps the lit car shaders have: Godot's sky / probe reflection (`SPECULAR` / `METALLIC` per class, the
+coat via `COAT_SKY_GAIN`), the coat's sun glint, the tunnel look (`TUNNEL_LOOK`: dark wall reflection and a top-down
+ambient shade, faded in by `1 - daylight`), the brake-light glow (`TAIL_GLOW`). Details: GRAPHICS.md "Car materials",
+"Light reflections on the car".
+
+### 1.5 Shadows
+
+Only the sun (`DirectionalLight3D`) casts shadows: track, roadside props (one-plane bitmaps through a sun-facing
+shadow-only copy, `_add_sun_facing_shadow`) and the car. Pool lights have `shadow_enabled = false`, so a lamp lights
+through walls within its range and the car casts no shadow from it. Shadow knobs are in the table below (2.1).
+
+## 2. Every knob
+
+Columns: where (file, identifier, line), default, range, effect, interactions, how to change, how to check.
+"Panel" = game panel (F1), light group (yellow labels). Panel sliders are live and not saved: bake values found in the
+game into the constants or data files.
+
+### 2.1 Scene light and shadows (main.gd)
+
+| Knob | Where | Default | Range | Effect | Interactions | Change | Check |
+|---|---|---|---|---|---|---|---|
+| Sun direction | `SUN_ROTATION_DEG` l.113 | (-50, 30, 0)°: 50° elevation | any | shadow direction, sin(elevation) in L and in `contrast_light` | the sun-facing prop shadow copies are turned once at load; the coat glint's `sun_dir` (`_car_sun`); call `_apply_light_scene` again if it changes at run time | constant | `verify/shadow_contrast.gd` (elevations 15 ... 85°) |
+| Sun energy | `SUN_ENERGY` l.114 | 0.8 | ≥ 0 | sunlit brightness | base of `LIGHT_SCENE.sun`; coat glint ∝ sun energy | constant (global) or `LIGHT_SCENE.sun` (per track) | label of "Brightness" / "Shadow contrast" shows the result |
+| Ambient energy | `AMBIENT_ENERGY` l.116 | 0.4 | ≥ 0 | brightness of shadows and faces away from the sun | everything lit by the scene: track, props, car, probe, mirror env | constant (global) or `LIGHT_SCENE.ambient` | "Ambient" label |
+| Ambient colour | `AMBIENT_COLOR` l.115 | white | colour | tint of shadows | fixed on purpose (no sky tint) | constant | - |
+| Track light scene | `LIGHT_SCENE` l.127 | TR3 {ambient 0.75, sun 1.0}, TR4 {ambient 0.6, sun 1.0}; others 1.0 | fields `ambient`, `sun`, `brightness` (1.0), `contrast` (0.0) | per-track factors, see 1.1 | sliders multiply / add on top | edit the table | `verify/shadow_contrast.gd` (iterates every listed track) |
+| "Ambient" slider | `ambient_k`, `AMBIENT_K_MAX` l.131, `_add_ambient_control` | 1.0 | 0 ... 1.5 (step 0.05) | ambient × k | before brightness and contrast; also darkens L | panel, `--ambient=<k>` | label |
+| "Brightness" slider | `brightness_k`, `BRIGHTNESS_K_MIN/_MAX` l.134-135 | 1.0 | 0.3 ... 1.5 | sun and ambient × k (contrast kept) | × `LIGHT_SCENE.brightness` | panel, `--brightness=<k>` | label, `verify/shadow_contrast.gd` |
+| "Shadow contrast" slider | `shadow_contrast` | 0.0 | -1 ... 1 | c > 0 darker shadows, c < 0 weaker, L constant | + `LIGHT_SCENE.contrast`, clamped; c > 0 raises sun energy (coat glint grows) | panel, `--shadowcontrast=<c>` | label, `verify/shadow_contrast.gd` |
+| Contrast strength | `SHADOW_CONTRAST_MAX_REDUCTION` l.146 | 0.8 | 0 ... 1 | ambient taken away at c = 1 | - | constant | `verify/shadow_contrast.gd` |
+| Flatten strength | `SHADOW_FLATTEN_MAX` l.147 | 0.8 | 0 ... 1 | share of the way ambient -> L at c = -1 | - | constant | `verify/shadow_contrast.gd` |
+| Min sin | `SHADOW_CONTRAST_MIN_SIN` l.148 | 0.05 | > 0 | guard for a low sun | - | constant | - |
+| Shadow bias | `SUN_SHADOW_BIAS` l.159, `SUN_SHADOW_NORMAL_BIAS` l.160 | 0.02 m, 0.5 | small | car shadow meets the tyres vs. acne | bias raised below blur 0.5 (`_set_soft_shadows`) | constant | screenshots (GRAPHICS.md) |
+| Shadow distance | `SUN_SHADOW_MAX_DISTANCE` l.170, `_DIST_MIN/_MAX` l.171-172 | **500 m** (see section 4) | 80 ... 500 m (step 10) | how far sun shadows reach; splits / fade scale with it | `SUN_SHADOW_SPLITS` / `_SPLIT_EXP` / `_FADE_M` / `_REF_DISTANCE` l.173-176; atlas 8192 in project.godot | panel "Shadow distance", `--shadowdist=<m>` | label |
+| Soft shadows | `SUN_SOFT_FILTER` / `SUN_HARD_FILTER` l.190-191 | on (Soft High) | on / off | PCSS soft shadows; off = old hard values | - | panel checkbox, `--hardshadows` | - |
+| Softness | `SUN_SOFT_BLUR` l.192 × slider k (`SUN_SOFT_DEFAULT_K` l.194), `SUN_SOFT_BLUR_MIN` l.193 | 1.5 × 1.5 = 2.25 | k 0 ... 2 | shadow blur | bias compensation | panel, `--softness=<k>` | - |
+| Sun angle | `SUN_SOFT_ANGLE_DEG` l.195, `SUN_ANGLE_MAX_DEG` l.196 | 0.39° | 0 ... 1° (step 0.01) | softening with caster distance | corrected per frame for a Godot bug (`SUN_SOFT_REF_M` 100 m, `_MIN_M` 5, `_MAX_DEG` 20, l.210-212) | panel "Sun angle", `--sunangle=<deg>` | - |
+| Tonemapper | `_build_world` l.494 | linear, exposure 1 | - | HDR clips at 1, no bloom (`glow_enabled` off) | emissive strength > 1 only shows in the probe | code | - |
+
+### 2.2 Emissive painted lights (main.gd + lights/emissive_<T>.json)
+
+| Knob | Where | Default | Range | Effect | Interactions | Change | Check |
+|---|---|---|---|---|---|---|---|
+| "Light glow" | `glow_gain`, `_add_glow_control` l.1412, `_set_glow` l.1041 | 1.0 | 0 ... 2 (step 0.05) | × all emission; 0 = no emission | car reflects it via the probe ("Reflect scenery") | panel, `--glow=<k>` | `--glowview` |
+| Mask view | `glow_view` | off | - | the mask in magenta on darkened listed textures | - | `--glowview` | - |
+| `texture` | emissive JSON entry | - | glb material `background/<id>` or FAM id `<chunk>/<id>` | which material glows | unlisted materials keep the plain shader | JSON | `--glowview` |
+| `threshold` [lo, hi] | entry; loader default [0.5, 0.8] | per entry | 0 ... 1 (sRGB luminance) | which texels glow, edge softness | lower lo = more texels glow | JSON | `--glowview` |
+| `strength` | entry; loader default 1.0 (shader uniform default 0) | 4 or 6 | ≥ 0 (HDR) | emission brightness | > 1 clips in view, matters for the probe | JSON | screenshot of the car's paint |
+| `tint` | entry (optional) | [1, 1, 1] | rgb factor | colour of the emission | - | JSON | - |
+| `uv` [u0, v0, u1, v1] | entry (optional) | [0, 0, 1, 1] | box in the texture tile, v down | restricts the mask to part of the tile | - | JSON | `--glowview` |
+
+Values per track: section 3.3.
+
+### 2.3 Pool lights (track_lights.gd)
+
+| Knob | Where | Default | Range | Effect | Interactions | Change | Check |
+|---|---|---|---|---|---|---|---|
+| "Tunnel lights" | `TrackLights.enabled`, `_add_tunnel_light_controls` l.1389 | on | on / off | all pool lights (tunnel, street, fire, edge) and with them all lamp reflections on the car | - | panel checkbox, `--nolights` | `verify/track_lights.gd -- --track=<T> --nolights` |
+| "Light strength" | `TrackLights.strength` | 1.0 | 0 ... 2 (step 0.05) | × every pool light's energy | also × the car reflection's radiance | panel, `--lightstrength=<k>` | label |
+| Pool size | `POOL_SIZE` l.33 | 48 | ≥ max lamps in reach | lights available at once | cost per light; `verify/track_lights.gd` prints `max_wanted` | constant | `verify/track_lights.gd` (no lamp within `FADE_NEAR` without a light) |
+| Kinds | `KINDS` l.34 | tunnels, street, fire, edge | - | which `lights/<kind>_<T>.json` load | a new kind needs an entry here | constant | - |
+| Classes | `CLASSES` l.51-87 | section 3.2 | per field below | per lamp type | - | constant | `verify/track_lights.gd` |
+| class `energy` | `CLASSES` | 0.8 ... 10 | ≥ 0 | light on surfaces | does NOT change the car reflection (radiance uses `E / energy`) | constant | screenshot `--stand` |
+| class `range` | `CLASSES` | 8 ... 40 m | > 0 | where the light ends | too short leaves nothing on the road (fire: 20 m) | constant | screenshot |
+| class `attenuation` | `CLASSES` | 0.7 ... 1.2 | Godot omni exponent | falloff; lower = reaches farther | - | constant | screenshot |
+| class `inset` | `CLASSES` | 0 ... 0.8 m | ≥ 0 | light moved off the painted lamp towards 2.5 m above the road centre (no hot spot in the ceiling) | `TARGET_HEIGHT` l.88 (2.5 m); verify checks clearances | constant | `verify/track_lights.gd` |
+| class `flicker`, `flicker_hz` | `CLASSES` | 0 / 0; fire 0.15 / 6 Hz | 0 ... 1 | relative energy dip | phase per lamp (`_flicker` l.279) | constant | `verify/track_lights.gd` (fire) |
+| class `outside` | `CLASSES` (optional) | missing = `OUTSIDE_GAIN` | 0 ... 1 | energy with the camera outside a tunnel | all street / fire / edge classes and `tunnel_truss` have 1.0 | constant | `verify/track_lights.gd` (TR7 full energy) |
+| class `size` | `CLASSES` | 0.3 ... 1.2 m | > 0 | radius of the lamp's reflection sphere | - | constant | `verify/track_lights.gd` (size > 0) |
+| class `radiance` | `CLASSES` | 5 ... 10 | ≥ 0 | brightness of the reflection at full class energy | × colour × `E / energy` | constant | `verify/track_lights.gd` (radiance bound) |
+| class `length` | `CLASSES` (optional) | 0 | ≥ 0 | tube length; carried to `lr_cl.w` but NOT used by the shader yet | - | constant | - |
+| File `gain` | `lights/<kind>_<T>.json` top level | 1.0 if missing | ≥ 0 | × energy of all lamps of the file (the track's lamp gain: day 0.5, night 1.0) | also scales the car reflection | JSON | `verify/track_lights.gd` |
+| Group `rgb` | JSON group | per group | 0 ... 255 | light and reflection colour | - | JSON | - |
+| Group `anim` | JSON group (fire) | delay 16, frame_gain 5 values | - | energy per sprite frame | must match `<T>_anim.json` | JSON | `verify/track_lights.gd` (anim) |
+| Lamp position | JSON `lamps` [node, x, y, z (, prop)] | measured | raw TRI axes, m | where the light is | prop index: knocked over = off | JSON (re-measure, see GRAPHICS.md) | `verify/track_lights.gd` (placement) |
+| Search window | `AHEAD_NODES` l.89, `BEHIND_NODES` l.90 | 20, 4 | nodes | which lamps are considered | `FADE_FAR` cuts before the window ends (20 nodes ≈ 120 m) | constant | `verify/track_lights.gd` |
+| Behind weight | `BEHIND_WEIGHT` l.91 | 2.5 | ≥ 1 | lamps behind the camera rank farther | - | constant | - |
+| Distance fade | `FADE_NEAR` l.92, `FADE_FAR` l.93 | 60 m, 110 m | NEAR < FAR | full energy up to NEAR, 0 from FAR | verify requires no unlit lamp within `FADE_NEAR` | constant | `verify/track_lights.gd` |
+| Pool fade | `FADE_TIME` l.94 | 0.35 s | > 0 | fade in / out when a lamp joins / leaves | - | constant | - |
+| Outside gain | `OUTSIDE_GAIN` l.95 | 0.4 | 0 ... 1 | energy of classes without `outside` with the camera outside a tunnel | camera tunnel amount (`TUNNEL_SHORT_M` / `_LONG_M`); TR4's arch 88-91 never counts as tunnel | constant | - |
+| Specular of the omni | `_ready` l.130 `light_specular` | 0.5 | 0 ... | Godot's own specular of the pool lights | the car's lamp reflections come from `LIGHT_GLSL`, not from this | code | - |
+| Tunnel weighting | `track_modes.gd` `TUNNEL_SHORT_M` l.53, `TUNNEL_LONG_M` l.54 | 60 m, 150 m | - | tunnel amount 0 up to 60 m runs, full from 150 m | drives `OUTSIDE_GAIN` and the car's tunnel look | constant | `verify/tunnel_light.gd --track=TR1 --check` (run_all.sh) |
+
+### 2.4 Car (car_mesh.gd)
+
+| Knob | Where | Default | Range | Effect | Interactions | Change | Check |
+|---|---|---|---|---|---|---|---|
+| "Car materials" | `CarMesh.materials_on` | on | on / off | lit shaders; off = unlit game look (no reflections at all) | - | panel, `--nocarmat` | `verify/car_materials.gd` (run_all.sh) |
+| "Reflect scenery" | `CarMesh.scenery`, probe `PROBE_SIZE` / `_HEIGHT` / `_MAX_DISTANCE` / `PROBE_HZ` l.211-214 | on; 80×40×80 m, 0.9 m, 250 m, 30 Hz | - | paint / glass / chrome mirror the track and the emissive lamps | without it: sky cubemap only, faded in tunnels | panel, `--noscenery` | - |
+| "Reflections × k" | `CarMesh.reflect_strength` | 1.0 | 0 ... 2 | specular, coat, metallic, sun glint, tunnel look and lamp reflections | - | panel, `--reflect=<k>` | - |
+| "Coat" | `CarMesh.coat_strength` | 1.0 | 0 ... 1 | paint clear coat | coat lobe of the lamp reflections too | panel, `--coat=<k>` | - |
+| "Paint roughness" | `CarMesh.paint_roughness` | 0.0 | 0 ... 1 | sharpness of the paint's base reflection | - | panel, `--roughness=<k>` | - |
+| Material classes | `MAT_PARAMS` l.172 | rough / spec / metal / coat / coat rough per class | - | per class look and Fresnel F0 (0.16 × spec², metallic: texel colour) | lamp reflections and tunnel look use these | constant | `--matview` |
+| Coat sky gain | `COAT_SKY_GAIN` l.194 | 0.35 | 0 ... 1 | coat reflection at grazing angles | - | constant | - |
+| Sun glint | `COAT_SUN_GLINT` l.200, `COAT_SUN_SIZE` l.201 | 3.0, 0.06 rad | - | peak and width of the sun's highlight on the coat | × sun energy after brightness / contrast; not shadowed | constant | - |
+| Brake glow | `TAIL_GLOW` l.202 | 0.6 | - | lit brake texels glow | - | constant | - |
+| Tunnel look | `TUNNEL_LOOK` l.152 | wall (0.13, 0.125, 0.12), shade 0.3 | - | reflected tunnel walls, top-down ambient shade | weight = 1 - daylight = tunnel amount | constant | `verify/car_materials.gd` |
+| Reflected lamps | `TrackLights.CAR_LIGHTS` l.96, `CarMesh.LIGHT_MAX` l.168, arrays `lr_ps[12]` / `lr_cl[12]` in `LIGHT_GLSL` l.318-319 | 12 | - | how many lamps the car mirrors | **all three must change together** (the GLSL size is a literal) | constants + shader | `verify/track_lights.gd` (≤ CAR_LIGHTS) |
+| Glare floor | `LIGHT_MIN_ALPHA` l.169 | 0.02 | > 0 | GGX alpha floor: glare around the lamp disc on smooth paint | - | constant | - |
+
+## 3. Per-track values
+
+### 3.1 Scene light and data files
+
+Effective defaults (sliders at 1 / 1 / 0): ambient = 0.4 × factor, sun 0.8, L at 50°.
+
+| Track | `LIGHT_SCENE` | Ambient / sun / L | tunnels_ | street_ (gain) | fire_ | edge_ | emissive_ | props_ (research only) |
+|---|---|---|---|---|---|---|---|---|
+| AL1 | - | 0.40 / 0.80 / 1.01 | - | - | - | - | - | yes |
+| AL2, AL3 | - | 0.40 / 0.80 / 1.01 | - | - | - | - | - | - |
+| CL1 | - | 0.40 / 0.80 / 1.01 | - | yes (0.5) | - | - | - | yes |
+| CL2, CL3 | - | 0.40 / 0.80 / 1.01 | - | - | - | - | - | - |
+| CY1 | - | 0.40 / 0.80 / 1.01 | yes | yes (0.5) | - | - | yes | yes |
+| CY2 | - | 0.40 / 0.80 / 1.01 | yes | yes (0.5) | - | - | yes | yes |
+| CY3 | - | 0.40 / 0.80 / 1.01 | yes | yes (0.5) | - | - | yes | yes |
+| TR1 | - | 0.40 / 0.80 / 1.01 | - | - | - | - | - | - |
+| TR2 | - | 0.40 / 0.80 / 1.01 | - | yes (0.5) | - | - | - | yes |
+| TR3 | ambient 0.75, sun 1.0 (untuned guess) | 0.30 / 0.80 / 0.91 | yes | yes (0.5) | - | - | yes | yes |
+| TR4 | ambient 0.6, sun 1.0 (untuned guess) | 0.24 / 0.80 / 0.85 | yes | yes (1.0) | yes (1.0) | yes (1.0) | yes | yes |
+| TR5 | - | 0.40 / 0.80 / 1.01 | - | - | - | - | - | - |
+| TR6 | - | 0.40 / 0.80 / 1.01 | yes | - | - | - | yes | - |
+| TR7 | - | 0.40 / 0.80 / 1.01 | yes (hall trusses) | yes (1.0) | - | - | - | yes |
+
+`tunnels_<T>.json` has no `gain` field (1.0). `props_<T>.json` is the research output (prop descriptions, head
+positions) and is not loaded at run time; its `head_*` fields are partly wrong (GRAPHICS.md "Street lamps").
+
+### 3.2 Light classes (`track_lights.gd` `CLASSES`)
+
+| Class | Energy | Range | Att. | Inset | Flicker | Outside | Size | Radiance | Length | Used by |
+|---|---|---|---|---|---|---|---|---|---|---|
+| tunnel_ceiling | 2.0 | 14 m | 1.2 | 0.6 m | 0 | (0.4) | 0.6 m | 8 | - | CY1, CY2, CY3, TR4 tunnels |
+| tunnel_wall | 2.0 | 18 m | 1.2 | 0.8 m | 0 | (0.4) | 0.5 m | 8 | - | TR3 wall lamps, TR6 mine |
+| tunnel_wall_low | 0.8 | 8 m | 1.2 | 0.4 m | 0 | (0.4) | 0.3 m | 5 | - | CY3 small wall lamps |
+| tunnel_bulb | 4.5 | 20 m | 1.0 | 0.3 m | 0 | (0.4) | 0.6 m | 10 | - | TR3 barn bulbs |
+| tunnel_truss | 10.0 | 40 m | 0.7 | 0.3 m | 0 | 1.0 | 1.2 m | 10 | - | TR7 hall |
+| street_sodium | 5.0 | 22 m | 1.0 | 0.3 m | 0 | 1.0 | 0.35 m | 8 | - | CL1, CY1, CY2, CY3 |
+| street_sodium_dim | 5.0 | 28 m | 0.9 | 0.3 m | 0 | 1.0 | 0.35 m | 6 | - | TR7 |
+| street_white | 7.0 | 32 m | 1.0 | 0.4 m | 0 | 1.0 | 0.8 m | 10 | - | TR2 |
+| street_warm | 4.0 | 18 m | 1.0 | 0.25 m | 0 | 1.0 | 0.3 m | 7 | - | TR3 |
+| street_globe | 8.0 | 34 m | 1.0 | 0.3 m | 0 | 1.0 | 1.2 m | 6 | - | TR4 start |
+| fire_barrel | 6.0 | 20 m | 1.0 | 0 | 0.15 @ 6 Hz | 1.0 | 0.5 m | 8 | - | TR4 barrels |
+| edge_tube | 5.0 | 16 m | 1.0 | 0.4 m | 0 | 1.0 | 0.3 m | 8 | 0 | TR4 barrier tubes |
+
+"(0.4)" = no `outside` field: `OUTSIDE_GAIN`. An unknown class name in a JSON group falls back to `tunnel_ceiling`.
+
+### 3.3 Lamps per track (data files)
+
+| Track | File | Group class | Lamps | Colour (rgb) | Gain | Extra |
+|---|---|---|---|---|---|---|
+| CL1 | street_CL1 | street_sodium | 42 | 255,215,75 | 0.5 | |
+| CY1 | tunnels_CY1 | tunnel_ceiling | 108 | 255,250,240 | 1.0 | |
+| CY1 | street_CY1 | street_sodium | 174 | 255,220,86 | 0.5 | |
+| CY2 | tunnels_CY2 | tunnel_ceiling | 176 | 255,235,190 | 1.0 | |
+| CY2 | street_CY2 | street_sodium | 172 | 255,220,86 | 0.5 | |
+| CY3 | tunnels_CY3 | tunnel_ceiling + tunnel_wall_low | 456 + 416 | 255,200,130 / 250,160,70 | 1.0 | |
+| CY3 | street_CY3 | street_sodium | 163 | 255,216,66 | 0.5 | |
+| TR2 | street_TR2 | street_white | 38 | 240,250,255 | 0.5 | |
+| TR3 | tunnels_TR3 | tunnel_wall ×2 groups + tunnel_bulb | 28 + 28 + 6 | 255,230,160 / 255,245,210 | 1.0 | barn bulbs = prop slot 34 |
+| TR3 | street_TR3 | street_warm | 19 | 255,230,160 | 0.5 | |
+| TR4 | tunnels_TR4 | tunnel_ceiling ×4 groups | 24 + 24 + 4 + 4 | 255,160,40 | 1.0 | |
+| TR4 | street_TR4 | street_globe | 4 | 255,254,210 | 1.0 | |
+| TR4 | fire_TR4 | fire_barrel | 98 | 255,170,60 | 1.0 | anim delay 16, frame_gain 0.788 / 0.706 / 0.794 / 1.0 / 0.79 |
+| TR4 | edge_TR4 | edge_tube ×2 (left / right) | 250 + 205 | 220,230,255 | 1.0 | |
+| TR6 | tunnels_TR6 | tunnel_wall | 124 | 110,235,255 | 1.0 | |
+| TR7 | tunnels_TR7 | tunnel_truss | 12 | 254,254,226 | 1.0 | truss lamps = prop slot 22 |
+| TR7 | street_TR7 | street_sodium_dim | 79 | 255,240,140 | 1.0 | |
+
+Emissive entries (`lights/emissive_<T>.json`; what each texture is: GRAPHICS.md "Emissive painted lights"):
+
+| Track | Texture | Threshold | uv box | Strength |
+|---|---|---|---|---|
+| CY1 | 12/C000 | 0.3 ... 0.8 | - | 4 |
+| CY2 | 12/B000 | 0.45 ... 0.8 | - | 4 |
+| CY3 | 6/C000 | 0.4 ... 0.8 | - | 4 |
+| CY3 | 6/B000 | 0.3 ... 0.7 | - | 4 |
+| TR3 | 0/06B0, 0/07A0 | 0.5 ... 0.8 | v 0 ... 0.2 | 4 |
+| TR4 | 0/12A0, 0/17A0 | 0.55 ... 0.85 | v 0.25 ... 0.53 | 6 |
+| TR4 | 0/GA00 | 0.55 ... 0.85 | v 0 ... 0.35 | 6 |
+| TR4 | 0/06C0 | 0.42 ... 0.6 | v 0.08 ... 0.42 | 4 |
+| TR4 | 0/09C0 | 0.25 ... 0.45 | v 0.05 ... 0.4 | 4 |
+| TR6 | 0/09B0 | 0.35 ... 0.7 | - | 4 |
+
+No tint is set anywhere.
+
+### 3.4 Pool constants (same for every track)
+
+| Constant | Value |
+|---|---|
+| `POOL_SIZE` | 48 (measured peak in reach: CY3 51, TR4 47; CY1 / CY2 / TR3 24) |
+| `AHEAD_NODES` / `BEHIND_NODES` | 20 / 4 |
+| `BEHIND_WEIGHT` | 2.5 |
+| `FADE_NEAR` / `FADE_FAR` | 60 m / 110 m |
+| `FADE_TIME` | 0.35 s |
+| `OUTSIDE_GAIN` | 0.4 |
+| `TARGET_HEIGHT` | 2.5 m |
+| `CAR_LIGHTS` | 12 |
+
+## 4. Known limits and open points
+
+- **Shadow distance default:** code `SUN_SHADOW_MAX_DISTANCE` = 500 m and the slider starts there, but the comment in
+  `main.gd` (l.167, l.184), GRAPHICS.md and TODO.md say the author chose 110 m on 2026-12-04. Decide and align.
+- **Props in the probe:** the roadside props keep their StandardMaterial3D and are ambient-only in the car's
+  "Reflect scenery" probe (inside-out faces, GRAPHICS.md "Car materials"); in the main view they are lit normally.
+  Emissive neon / sprite lamps (TR4 neon, flashers, TR7 foundry) do not glow: the emissive variant is track surfaces only.
+- **Tubes reflect as spheres:** `edge_tube` `length` is carried to `lr_cl.w` but the shader draws spheres; a tube
+  needs an axis array and Karis' segment point (GRAPHICS.md "Light reflections on the car").
+- **No bloom:** `glow_enabled` off, linear tonemapper clips at 1; emissive HDR only shows in the probe. What it
+  would take: GRAPHICS.md "Emissive painted lights", last item.
+- **No shadows from pool lights:** lamps light through walls within their range; the car casts no shadow from them
+  (TODO.md light work queue item 3).
+- **Lamps outside tunnels at 0.4:** tunnel classes without `outside` burn at `OUTSIDE_GAIN` when the camera is outside
+  a counted tunnel; TR4's arch 88-91 is too short to count, so its lamps never reach full energy. The car's lamp glints
+  outside follow the same factor.
+- **T / M / R variants:** only one texture set (R or ETRACKFM) is exported; lamp colours in `lights/` are from R
+  (TODO.md light work queue item 5).
+- **Night mode:** none. TR4 is a night track but the sun still casts clear shadows. Workaround today: Shadow contrast
+  -1 and a large Sun angle (TODO.md "Night mode per track").
+- **Headlights:** none (TODO.md "Car headlights"). Tunnels without painted lamps stay dark on purpose.
+- **Missing light sources:** TR4 flashers / blinkers / neon / magenta towers, TR7 foundry (sparks, ladle, furnace),
+  AL1's locomotive headlight (TODO.md "Light sources at street lamps").
+- **Untuned:** `LIGHT_SCENE` TR3 / TR4 are guesses; class energies, gains, emissive strengths, `size` / `radiance`,
+  `LIGHT_MIN_ALPHA`, `TUNNEL_LOOK`, `COAT_*` wait for in-game tuning (TODO.md).
+- **Sun direction is fixed** for all tracks (TODO.md "Sun position"); a per-track sun must also re-turn the prop
+  shadow copies.
+- **Car faces away from the sun** get the ambient only (40 %), darker than the game's unlit car (TODO.md "Car materials").
+- **Coat sun glint is not shadowed** (shows under bridges and trees).
+
+## 5. Cookbook
+
+**Lamps stronger on the road (all of them, quick test):** "Light strength" slider or `--lightstrength=1.5`. This
+also brightens their reflection on the car.
+
+**Lamps stronger on the road, one kind, bake it in:** raise the class `energy` (surfaces only, the car's lamp
+reflection stays as it is) and / or lower `attenuation` (reaches farther) and raise `range` (the pool must reach the
+road: if the lamp is high or far to the side, range ≥ distance lamp -> road + some metres). For tunnel classes that
+look too dim outside a tunnel, set `"outside": 1.0` or raise `OUTSIDE_GAIN`.
+
+**Lamps stronger on one track only:** the file's `"gain"` in `lights/<kind>_<T>.json` (scales surfaces AND the car
+reflection). Day tracks use 0.5, night tracks 1.0.
+
+**Lamp reflection on the car brighter / bigger:** class `radiance` (brightness) and `size` (disc radius); softer
+glare: `LIGHT_MIN_ALPHA`; overall: "Reflections × k". More lamps reflected: `CAR_LIGHTS`, `LIGHT_MAX` and the GLSL
+array sizes together.
+
+**Painted lamps glow more / less:** `strength` in `lights/emissive_<T>.json` (mainly visible in the car's
+reflection), `threshold` lo down to include more texels; check with `--glowview`. All at once: "Light glow" / `--glow=<k>`.
+
+**Darker shadows, sunlit ground unchanged:** "Shadow contrast" > 0 (`--shadowcontrast=0.5`); per track: `"contrast"` in
+`LIGHT_SCENE`. Stronger effect per step: `SHADOW_CONTRAST_MAX_REDUCTION`.
+
+**Weaker / misty shadows:** "Shadow contrast" < 0 plus a larger "Sun angle"; darker overall without harsh shadows:
+"Brightness" < 1 with a negative contrast (TR3 idea: brightness 0.6, contrast -0.5).
+
+**Whole track darker or brighter:** "Brightness" (keeps the contrast) or "Ambient" (changes contrast too). Per track:
+`LIGHT_SCENE` `"brightness"` / `"ambient"`.
+
+**Bake slider values into a track:** read the panel labels, then `LIGHT_SCENE["<T>"] = {"ambient": a, "sun": s,
+"brightness": b, "contrast": c}` (sliders multiply / add on top, so reset them to 1 / 1 / 0 afterwards). Run
+`verify/shadow_contrast.gd` (it iterates the listed tracks).
+
+**Tunnel look (darker / brighter tunnel):** the tunnel itself is the sun's roof shadow (ambient only), so ambient /
+brightness change it with the whole track. Lamp pools: tunnel class `energy` / `range` / `attenuation`. Painted lamps:
+emissive `strength`. The car in a tunnel: `TUNNEL_LOOK` `wall` (reflected wall brightness) and `shade`. Which
+tunnels count: `TUNNEL_SHORT_M` / `TUNNEL_LONG_M`.
+
+**Lights popping or lamps ahead missing:** `POOL_SIZE` up (check `max_wanted` printed by `verify/track_lights.gd`),
+`FADE_NEAR` / `FADE_FAR` closer (lamps fade out earlier, fewer in reach), `FADE_TIME` longer.
+
+**Add a new light source:** a group in an existing kind's file (or a new `lights/<kind>_<T>.json` plus the kind in
+`KINDS`), a class in `CLASSES` with all fields including `size` and `radiance` (else the reflection is 0), measured
+positions (GRAPHICS.md describes how each kind was measured), a check in `verify/track_lights.gd`, a row in sections
+3.2 / 3.3 here.
+
+**Softer / harder sun shadows:** "Soft shadows", softness and "Sun angle" sliders (`--softness`, `--sunangle`,
+`--hardshadows`); defaults `SUN_SOFT_DEFAULT_K`, `SUN_SOFT_ANGLE_DEG`.
+
+**Compare with and without:** `--nolights` (no pool lights, no lamp reflections), `--glow=0` (no emission),
+`--nocarmat` (unlit car), `--noscenery` (no probe), `--reflect=0`; screenshots with `--track=<T> --seg=<n> --cam=<m>
+--stand --shot=<png> --nopanel` (README / docs/SETUP.md).
+
+## 6. Checklist for every light change
+
+- [ ] This file updated in the same commit: the knob's row (section 2), the per-track tables (section 3), limits
+      (section 4) if one was solved or found.
+- [ ] Code comments next to the constant say the same as this file (value, range, default).
+- [ ] GRAPHICS.md only if the research / reasoning changed (no duplicated tables beyond what is there).
+- [ ] TODO.md item ticked or updated.
+- [ ] Check: `verify/track_lights.gd -- --track=<T>` for pool / class / data changes, `verify/shadow_contrast.gd` for
+      scene light changes, `verify/car_materials.gd` for car shader changes, `verify/tunnel_light.gd` for tunnel
+      amount changes; `--glowview` for emissive entries.

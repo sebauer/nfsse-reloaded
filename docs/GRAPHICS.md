@@ -5,6 +5,9 @@ HUD are in [PORT_STATUS.md](PORT_STATUS.md); setup, controls and options in [SET
 
 ## Light and camera
 
+Every lighting knob (constants, data files, sliders, command line, checks) in one table: [LIGHTING.md](LIGHTING.md).
+This section and the light sections below keep the research and the reasoning.
+
 The game draws its textures unlit. NFSSE Reloaded keeps a sun with shadows, balanced so that a lit, level
 surface shows about the texture's own colour (sun 0.8 at 50° elevation + neutral white ambient 0.4), with a
 linear tonemapper at exposure 1: no filmic or AgX desaturation, and the horizon picture passes through
