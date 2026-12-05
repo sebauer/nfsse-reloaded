@@ -9,7 +9,7 @@ is the Reloaded side.
 ## Rebuild everything
 
 ```
-NFSSE_GAME=<game folder> python3 build_assets.py --cd <NFSSE.iso or CD folder> \
+python3 build_assets.py --game <game folder> --cd <NFSSE.iso or CD folder> \
     [--converter <nfs-resources-converter checkout> --blender <Blender>]
 ```
 
@@ -21,6 +21,7 @@ clone, after a change to an exporter, or with `--only` / `--cars` / `--tracks` f
 
 | option | effect |
 |---|---|
+| `--game DIR` | the NFS SE game folder (read only, must hold `SIMDATA/`); without it the environment variable `NFSSE_GAME` |
 | `--list` | the steps with source, output and consumer, and how many units exist in `--out`; builds nothing |
 | `--dry-run` | what would be built |
 | `--only pbs,glb,...` | only these steps (always in the fixed order below) |

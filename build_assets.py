@@ -4,8 +4,9 @@
 What each step makes, from which original file and for whom: ASSETS.md. The steps call the exporters of the toolkit
 (toolkit/nfsse/<tool>.py, run as scripts) and, for the track models, AndyGura's nfs-resources-converter plus Blender.
 
-    NFSSE_GAME=<game folder> python3 build_assets.py [options]        (from the repository root)
+    python3 build_assets.py --game <game folder> [options]        (from the repository root; Windows: python)
 
+  --game DIR         the NFS SE game folder, read only; it must hold SIMDATA/ (or NFSSE_GAME)
   --out DIR          output root (default: the repository root, i.e. its cars/ and tracks/)
   --only S,S,...     only these steps (see --list); default: all default steps
   --cars C,C,...     only these cars (pbs, bnk, dash, cfm, materials); e.g. DVIPER,CZR1
@@ -407,9 +408,12 @@ def manual_glb(c):
 
 def setup(a):
     c = Ctx()
-    c.game = os.path.abspath(os.environ.get('NFSSE_GAME', ''))
-    if not os.environ.get('NFSSE_GAME') or not os.path.isdir(os.path.join(c.game, 'SIMDATA')):
-        sys.exit('error: set NFSSE_GAME to your NFS SE game folder (read only; it must hold SIMDATA/)')
+    game = a.game or os.environ.get('NFSSE_GAME')
+    if not game:
+        sys.exit('error: pass --game <your NFS SE game folder> (read only; it must hold SIMDATA/)')
+    c.game = os.path.abspath(game)
+    if not os.path.isdir(os.path.join(c.game, 'SIMDATA')):
+        sys.exit('error: no SIMDATA/ in the game folder ' + c.game)
     c.out = os.path.abspath(a.out or ROOT)
     c.force, c.dry, c.german, c.variant = a.force, a.dry_run, a.german, a.variant.upper()
     c.cars = {x.strip().upper() for x in a.cars.split(',') if x.strip()} if a.cars else None
@@ -445,7 +449,7 @@ def prepare_carspecs(c):
 
 
 def list_steps(c, steps):
-    print('NFSSE_GAME = %s\nout        = %s\n' % (c.game, c.out))
+    print('game = %s\nout  = %s\n' % (c.game, c.out))
     for name in steps:
         n, default, kind, units, toolname, source, output, consumer = STEP[name]
         us = list(units(c))
@@ -460,6 +464,7 @@ def list_steps(c, steps):
 def main(argv=None):
     ap = argparse.ArgumentParser(description=__doc__.split('\n')[0],
                                  formatter_class=argparse.RawDescriptionHelpFormatter, epilog='See ASSETS.md.')
+    ap.add_argument('--game')
     ap.add_argument('--out')
     ap.add_argument('--only')
     ap.add_argument('--cars')
@@ -510,7 +515,7 @@ def build(c, steps):
     conv = git_rev(c.converter) if c.converter and not glb_ready(c) else None
     now = datetime.datetime.now().astimezone().isoformat(timespec='seconds')
     man.update(game=c.game, last_run=now, toolkit_commit=tk, python=sys.version.split()[0])
-    print('NFSSE_GAME %s -> %s%s%s' % (c.game, c.out, ' (dry run)' if c.dry else '', ' (force)' if c.force else ''))
+    print('game %s -> %s%s%s' % (c.game, c.out, ' (dry run)' if c.dry else '', ' (force)' if c.force else ''))
     print('toolkit %s\n' % tk)
     tally = {}            # step -> {status: count}
     notes = []

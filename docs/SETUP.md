@@ -19,7 +19,7 @@ into the repo). One script does all of it, from the repository root with Python 
 (`pip install -r toolkit/requirements.txt`):
 
 ```
-NFSSE_GAME=<game folder> python3 build_assets.py --cd <NFSSE.iso or CD folder> \
+python3 build_assets.py --game <game folder> --cd <NFSSE.iso or CD folder> \
     [--converter <nfs-resources-converter checkout> --blender <Blender>]
 ```
 

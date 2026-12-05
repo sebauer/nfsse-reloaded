@@ -81,8 +81,10 @@ The full list is [TODO.md](TODO.md). The most visible ones:
 git clone --recurse-submodules https://github.com/sebauer/nfsse-reloaded.git
 cd nfsse-reloaded
 pip install -r toolkit/requirements.txt       # Python 3.9+, numpy, Pillow
-NFSSE_GAME=<game folder> python3 build_assets.py --cd <NFSSE.iso or CD folder>
+python3 build_assets.py --game <game folder> --cd <NFSSE.iso or CD folder>
 ```
+
+On Windows use `python` instead of `python3` and quote paths with spaces (`--game "C:\Games\NFSSE"`).
 
 `build_assets.py` exports the data it needs from your own install into the git-ignored `cars/` and `tracks/`. The track
 models additionally need AndyGura's [nfs-resources-converter](https://github.com/AndyGura/nfs-resources-converter) and
