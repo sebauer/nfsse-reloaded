@@ -22,7 +22,8 @@ What each step makes, from which original file and for whom: ASSETS.md. The step
   --converter DIR    nfs-resources-converter checkout for the track glb (or NFS_CONVERTER)
   --converter-python PY   Python with the converter's requirements (or NFS_CONVERTER_PYTHON; default: this one).
                      Pillow 10.2.0 (the converter's pin) gives PNGs byte-identical to the existing glb files
-  --blender EXE      Blender 4+ (or BLENDER; default: `blender` on PATH, else /Applications/Blender.app)
+  --blender EXE      Blender 4+ (or BLENDER; default: `blender` on PATH, else /Applications/Blender.app,
+                     else the newest Program Files\\Blender Foundation\\Blender *\\blender.exe)
 
 Python 3.9+ with numpy and Pillow (toolkit/requirements.txt). Writes <out>/build_manifest.json (ignored by git):
 per unit the step, the source files (size, sha256), the tool and the toolkit commit, the date and the outputs.
@@ -34,6 +35,7 @@ import glob
 import hashlib
 import json
 import os
+import re
 import shutil
 import subprocess
 import sys
@@ -406,6 +408,19 @@ def manual_glb(c):
             % glb_ready(c))
 
 
+def abs_if_path(p):
+    """a relative executable path absolute: the converter runs with cwd = its checkout"""
+    return os.path.abspath(p) if p and (os.sep in p or '/' in p) else p
+
+
+def windows_blender():
+    """the newest Blender under Program Files (the installer does not put it on PATH)"""
+    found = glob.glob(os.path.join(os.environ.get('ProgramFiles', r'C:\Program Files'),
+                                   'Blender Foundation', 'Blender *', 'blender.exe'))
+    return max(found, key=lambda f: [int(x) for x in re.findall(r'\d+', os.path.basename(os.path.dirname(f)))]) \
+        if found else None
+
+
 def setup(a):
     c = Ctx()
     game = a.game or os.environ.get('NFSSE_GAME')
@@ -422,9 +437,9 @@ def setup(a):
     c.dash_cars = names(os.path.join(c.dash_dir, '*DH.FSH'), 6) if c.dash_dir else []
     c.converter = a.converter or os.environ.get('NFS_CONVERTER')
     c.converter = os.path.abspath(c.converter) if c.converter else None
-    c.converter_python = a.converter_python or os.environ.get('NFS_CONVERTER_PYTHON') or sys.executable
-    c.blender = a.blender or os.environ.get('BLENDER') or shutil.which('blender') or \
-        first('/Applications/Blender.app/Contents/MacOS/Blender')
+    c.converter_python = abs_if_path(a.converter_python or os.environ.get('NFS_CONVERTER_PYTHON') or sys.executable)
+    c.blender = abs_if_path(a.blender or os.environ.get('BLENDER') or shutil.which('blender') or
+                            first('/Applications/Blender.app/Contents/MacOS/Blender') or windows_blender())
     c.cd = a.cd or os.environ.get('NFSSE_CD')
     c.carspecs = None
     c.tmp = None
