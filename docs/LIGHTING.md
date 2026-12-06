@@ -27,7 +27,7 @@ File references give the identifier and its line as of commit `6ff9afd`; lines d
    │  contrast_light():   effective c = clamp(LS.contrast + "Shadow contrast", -1, 1), keeps L constant
    ▼  _apply_light_scene(): env ambient (energy, LS.ambient_color), sun (energy, LS.sun_color), mirror env
                           ambient, car coat glint (_car_sun)
- track surfaces  TRACK_SHADER (Burley diffuse, roughness 1, no specular)
+ track surfaces  TRACK_SHADER (Burley diffuse, roughness 1, no specular; headlights: own term, 1.8)
    │  + TRACK_EMISSION on the textures listed in lights/emissive_<T>.json × "Light glow"
    │  roadside props (StandardMaterial3D): emission texture for the "sprites" of emissive_<T>.json
    │                   (animated: one per frame; static bitmaps and 3D models: one per material)
@@ -118,7 +118,11 @@ there must work relative to the `_apply_light_scene` result, not to `AMBIENT_ENE
 ### 1.2 Track shader and emissive painted lights
 
 All track surfaces except the roadside props (`prop_<i>`) get `TRACK_SHADER` (line 302): albedo texture, Burley
-diffuse, roughness 1, no specular, normal turned to the viewer (needed for the reflection probe). Textures listed in
+diffuse, roughness 1, no specular, normal turned to the viewer (needed for the reflection probe). Since 2026-12-06 the
+shader has its own `light()`: for the sun and every lamp except the car's headlights it is a copy of Godot 4.7's
+`light_compute` with `diffuse_burley` (size A = 0; with SPECULAR 0 and METALLIC 0 Godot's GGX specular is exactly
+0, so there is none): the same pixels as before (CL1 by day, TR3 and TR4 with their lamps: max 1 LSB). The
+headlights (recognised by their `light_specular`, `CarLights.HEAD_SPECULAR`) get their own term, section 1.8. Textures listed in
 `lights/emissive_<T>.json` get the emissive variant (`TRACK_EMISSION`, line 339):
 
     mask     = smoothstep(threshold.lo, threshold.hi, sRGB luminance of the texel) × (inside uv box ? 1 : 0)
@@ -410,16 +414,47 @@ reads it as sRGB, so the values are written with `linear_to_srgb`):
 
 - rows below the horizon: the road distance d = h / tan(angle); the wanted road irradiance r(d) = smoothstep(`NEAR_0`
   2 m, `NEAR` 7 m) × a linear fall from 1 at 7 m to `FAR_K` 0.35 at `FAR` 40 m and on to 0 at 2 × FAR, multiplied by
-  d^(1 + decay) to undo the spot falloff and the grazing angle; normalised by its peak `top`, so the spot energy is
-  `HEAD_ROAD` × top / h × "Headlight strength" (`beam_k`) and the evenly lit stretch from 7 m gets `HEAD_ROAD` (2.2)
-  per lamp; rows from the peak to the horizon stay 1 (the far end is the range's falloff);
-- the cut-off `CUT_DEG` 0.35° below the horizon, soft over `CUT_SOFT_DEG`, rising by `CUT_RISE_DEG` on the right side
-  (kerb side, over `CUT_RISE_W_DEG`); `SPILL` (0.6 %) above it;
+  d^decay / max(h / d, `HEAD_K`) to undo the spot falloff and the track shader's incidence (below: not the true
+  grazing angle h / d of 1 ... 2° at 20 ... 40 m, only down to `HEAD_K`); normalised by its peak `top` (about 29 m),
+  so the spot energy is `HEAD_ROAD` × top × "Headlight strength" (`beam_k` = top) and the evenly lit stretch from 7 m
+  gets `HEAD_ROAD` (2.4) per lamp; rows from the peak to the horizon stay 1 (the far end is the range's falloff);
+- the cut-off `CUT_DEG` 0.1° below the horizon (0.35° until 2026-12-06: a road rising past the cut-off went black),
+  soft over `CUT_SOFT_DEG`, rising by `CUT_RISE_DEG` on the right side (kerb side, over `CUT_RISE_W_DEG`); `SPILL`
+  (3 %, was 0.6 %) above it, so rising road, trees and signs above the line get a little;
 - sideways a gaussian of sigma `SPREAD_DEG` 28° plus a dim wide part (`SPREAD_WIDE` 0.45 at 2 × sigma), the edge of
   the texture fades to 0.
 
-Upright surfaces in the beam (barriers, signs, walls) are lit d / h times brighter than the road at the same distance
-(the road is hit at a grazing angle): that is physics and stays; near barriers show a bright patch. Specular 0.5.
+**On the track** (`TRACK_SHADER` `light()`, headlights only; constants in `car_lights.gd`, handed to the shader by
+`CarLights.track_light_consts()`). Why: the lamps sit about 0.6 m high and hit the road at 1 ... 2° at 20 ... 40 m.
+A pattern that divides out that true grazing angle (as until 2026-12-06) makes every facet tilted by 1° double or
+halve its light (hard steps at the segment edges over crests and uphill), gives anything facing the lamps d / h ≈ 50
+times the road (glaring grass banks and barriers), and Godot's Burley diffuse adds up to 2 ... 4 times more where the
+camera looks along the beam (a round hot spot on white lines). Now, per headlight and track pixel:
+
+    ndl   = dot(N, L);   ly = the lamp's elevation seen from the pixel (dot(L, world up))
+    inc   = min(max(ndl, HEAD_K), HEAD_CAP × max(ly, HEAD_K)) × smoothstep(HEAD_ONSET.x, HEAD_ONSET.y, ndl)
+    e     = light colour × inc / π × attenuation (incl. shadow)                    (Lambert, no Burley, no specular)
+    o     = max over r, g, b of e × albedo;  e ×= HEAD_WHITE × (1 - exp(-o / HEAD_WHITE)) / o      (soft knee)
+
+- `HEAD_K` 0.1: the floor of the incidence cos: the road (cos 0.015 ... 0.09 beyond 7 m) gets HEAD_K everywhere, so
+  segment tilts below about 5° change nothing; the pattern compensates exactly this.
+- `HEAD_ONSET` (-0.035, 0.005): faces turned away from the lamps (behind a crest) fade out softly over about 2°
+  instead of switching at cos 0.
+- `HEAD_CAP` 3: a face gets at most 3 × what a level face at the same spot gets: banks, barriers, walls and tunnel
+  walls facing the lamps at most 3 × the road (was d / h ≈ 50 ×).
+- `HEAD_WHITE` 0.6: the track textures put white paint (linear 0.9) next to asphalt of 0.01 ... 0.1 (TR4's night
+  textures 0.01 ... 0.03: 30 ... 90 times darker), so `HEAD_ROAD` alone cannot light the asphalt visibly and keep the
+  lines below the bloom threshold. The knee lets one lamp add at most 0.6 to a pixel (both: 1.2 < 1.3) and keeps
+  dark asphalt nearly linear (-5 % at o = 0.06). Applies to the headlights' share only; ambient, sun and pool lights
+  come on top (a line under a street lamp can still bloom, as without headlights).
+- The pool lights, the red rear light and the sun keep Godot's Burley (pixel-identical). They are told apart by
+  `light_specular`: the headlights have `HEAD_SPECULAR` 0.45 (Godot hands 2 × that to the shader as
+  SPECULAR_AMOUNT, `HEAD_MARK` = 0.9), the pool lights 0.5, the rear light 0.2. No other light may use 0.45. The
+  track has no specular anyway (SPECULAR 0), so the value only matters on props and cars.
+
+Props (StandardMaterial3D) and cars keep their own physical materials: a sign or car facing the lamps gets
+energy × I / d, about 1 / HEAD_K = 10 times the road (was d / h ≈ 30 ... 60 ×): signs still light up and bloom,
+their shadows in the beams are unchanged.
 
 **Shadows in the beams:** `shadow_enabled`, bias `HEAD_SHADOW_BIAS` 0.03, normal bias 1.0, blur 1.0;
 `shadow_caster_mask = CarMesh.CAR_LAYER | HEAD_SHADOW_LAYER` (layers 20 and 19). The car layer holds the player car
@@ -444,7 +479,7 @@ the unlit one): tail lamps = the texels of the brake-lights mask (`tail_tex`) ×
 `tail_glow`; headlight lenses = texels of the lamp's material class (`head_cls`) within the radius `r` of the lamp
 position (mirrored with |x|) × `LENS_COLOR` × `head_glow` (soft edge from 0.6 r, × 0.6 + 0.4 × texel luminance).
 `CarLights.step` sets: lens = `LENS_GLOW` (4.0) × "Headlight strength" × amount; tail = `TAIL_GLOW` (1.8) × "Tail light
-glow" × amount × (1 - brake) + `BRAKE_GLOW` (4.5) × "Brake light glow" × brake. The bloom threshold is 1.3
+glow" × amount × (1 - brake) + `BRAKE_GLOW` (3.5, 4.5 until 2026-12-06) × "Brake light glow" × brake. The bloom threshold is 1.3
 (smoothstep to 3.3): tail lights bloom weakly, brake lights clearly, on every track by day too. The lens glow is part
 of the body, so it vanishes with the body in the cockpit and in-car views: nothing glares into the cockpit camera;
 the beams themselves stay (they are not under the body).
@@ -602,13 +637,17 @@ Values per track: section 3.3.
 | "Headlight range" | `CarLights.head_range`, `HEAD_RANGE` / `_MIN` / `_MAX` | 60 m | 30 ... 120 m (step 5) | `spot_range` (the pattern's falloff end) and the reach of the prop shadow copies | prop copies only within 20 nodes (90 ... 156 m) | panel, `--headlightrange=<m>` | label |
 | "Tail light glow" | `CarLights.tail_strength` | 1.0 | 0 ... 2 | × `TAIL_GLOW` and `REAR_TAIL` | only while the lights are on | panel, `--tailglow=<k>` | `verify/car_lights.gd` section 3 |
 | "Brake light glow" | `CarLights.brake_strength` | 1.0 | 0 ... 2 | × `BRAKE_GLOW` and `REAR_BRAKE` | every track, day too | panel, `--brakeglow=<k>` | `verify/car_lights.gd` section 3 |
-| Road irradiance | `HEAD_ROAD` | 2.2 per lamp | ≥ 0 | road brightness of the evenly lit stretch (7 ... 40 m, then down to `FAR_K`) | upright surfaces d / h brighter | constant | screenshot |
-| Beam pattern | `CUT_DEG`, `CUT_SOFT_DEG`, `CUT_RISE_DEG`, `CUT_RISE_W_DEG`, `SPILL`, `NEAR_0`, `NEAR`, `FAR`, `FAR_K`, `SPREAD_DEG`, `SPREAD_WIDE`, `PROFILE_W` / `_H` | 0.35°, 0.25°, 1°, 12°, 0.006, 2 m, 7 m, 40 m, 0.35, 28°, 0.45, 128 × 512 | - | low-beam projector (1.8) | built per lamp height at `setup` | constant | screenshot |
-| Spot | `HEAD_COLOR`, `HEAD_ANGLE`, `HEAD_ANGLE_ATT`, `HEAD_DECAY`, `HEAD_AHEAD`, `HEAD_SPECULAR` | (1, 0.92, 0.8), 40°, 4, 1, 0.05 m, 0.5 | - | colour, cone, falloff, position in front of the body | the pattern compensates `HEAD_DECAY` | constant | `verify/car_lights.gd` section 3 |
+| Road irradiance | `HEAD_ROAD` | 2.4 per lamp (2.2 until 2026-12-06, then with Burley's extra and the grazing compensation) | ≥ 0 | road brightness of the evenly lit stretch (7 ... 40 m, then down to `FAR_K`) | track faces at most `HEAD_CAP` × brighter, props and cars about 1 / `HEAD_K`; the knee `HEAD_WHITE` limits bright paint | constant | `verify/car_lights.gd` section 3 (road at 10, 15, 25 m), screenshot |
+| Incidence floor | `HEAD_K` | 0.1 | 0.05 ... 0.2 | headlights on the track: incidence cos held at ≥ K; the pattern compensates only to K (1.8) | smaller: more even to the eye but steps return on gentle tilts; larger: props and cars (physical) dimmer relative to the road (1 / K) | constant (pattern and shader together) | screenshot over a crest |
+| Turned-away onset | `HEAD_ONSET` | (-0.035, 0.005) | cos | headlights fade out on track faces turned away from the lamps over about 2° | wider: softer edge behind crests | constant | screenshot |
+| Facing cap | `HEAD_CAP` | 3 | 1 ... 10 | track faces facing the lamps (banks, barriers, walls) at most this × a level face at the spot | street lamps are not affected (Burley path) | constant | screenshot (grass bank, TR4 barriers) |
+| Knee | `HEAD_WHITE` | 0.6 per lamp | 2 × it < 1.3 | at most this much added to a track pixel by one headlight (soft, 1 - exp): white lines stay below the bloom threshold, dark asphalt nearly linear | `verify/car_lights.gd` checks 2 × HEAD_WHITE < `GLOW_HDR_THRESHOLD` | constant | `verify/car_lights.gd` section 3, screenshot TR4 |
+| Beam pattern | `CUT_DEG`, `CUT_SOFT_DEG`, `CUT_RISE_DEG`, `CUT_RISE_W_DEG`, `SPILL`, `NEAR_0`, `NEAR`, `FAR`, `FAR_K`, `SPREAD_DEG`, `SPREAD_WIDE`, `PROFILE_W` / `_H` | 0.1° (was 0.35°), 0.25°, 1°, 12°, 0.03 (was 0.006), 2 m, 7 m, 40 m, 0.35, 28°, 0.45, 128 × 512 | - | low-beam projector (1.8) | built per lamp height at `setup` | constant | screenshot |
+| Spot | `HEAD_COLOR`, `HEAD_ANGLE`, `HEAD_ANGLE_ATT`, `HEAD_DECAY`, `HEAD_AHEAD`, `HEAD_SPECULAR` | (1, 0.92, 0.8), 40°, 4, 1, 0.05 m, 0.45 | - | colour, cone, falloff, position in front of the body; `HEAD_SPECULAR` is also the track shader's mark of a headlight (unique: pool lights 0.5, rear 0.2) | the pattern compensates `HEAD_DECAY` | constant | `verify/car_lights.gd` section 3 |
 | Beam shadows | `HEAD_SHADOW_BIAS`, `_NORMAL_BIAS`, `_BLUR`, `HEAD_SHADOW_LAYER` (1 << 18) | 0.03, 1.0, 1.0 | - | shadows of cars and props in the beams | the sun's caster mask excludes the layer; atlas budget 1.8 | constant | `verify/car_lights.gd -- --track=TR4` (section 4) |
 | Prop shadow copies | `PROP_SHADOWS`, `PROP_SHADOW_NODES` | 48, 20 | - | lamp-facing copies of one-plane bitmaps | cost: one more draw per copy in the two spot shadow maps | constant | `verify/car_lights.gd -- --track=<T>` |
 | Lens glow | `LENS_COLOR`, `LENS_GLOW` | (1, 0.95, 0.85), 4.0 | > 1.3 blooms | lit headlight lenses | × "Headlight strength" | constant | `verify/car_lights.gd` section 3 |
-| Tail / brake glow | `TAIL_GLOW`, `BRAKE_GLOW` | 1.8, 4.5 | tail 1.3 ... brake | lamp emission (bloom threshold 1.3) | × the sliders | constant | `verify/car_lights.gd` section 3 |
+| Tail / brake glow | `TAIL_GLOW`, `BRAKE_GLOW` | 1.8, 3.5 (was 4.5) | tail 1.3 ... brake | lamp emission (bloom threshold 1.3) | × the sliders | constant | `verify/car_lights.gd` section 3 |
 | Red road light | `REAR_COLOR`, `REAR_TAIL`, `REAR_BRAKE`, `REAR_RANGE`, `REAR_ANGLE`, `REAR_PITCH_DEG` | (1, 0.06, 0.03), 0.5, 2.5, 7 m, 65°, 30° | - | red light on the road behind the car | no shadow | constant | `verify/car_lights.gd` section 3 |
 | Fade | `FADE_TIME` | 0.12 s | > 0 | on / off and brake fades | - | constant | `verify/car_lights.gd` section 3 |
 | Lamp positions | `lights/cars.json` | measured (1.8) | - | where beams, lens glow and the rear light sit | overrides with a note per car | `verify/car_lights.gd -- --write` | `verify/car_lights.gd` section 1 |
@@ -875,7 +914,10 @@ and AL2 / AL22 T (the glow is centred near 93°). The other standard pictures sh
   (TODO.md: spots for the nearest 2 ... 3 AI cars, glow and rear light for all). Far cars would need coronas (a
   billboard halo; bloom of a few pixels is all a lens gives at 200 m). Prop shadows in the beams are verified by
   `verify/car_lights.gd` but hardly visible in the screenshots (few one-plane bitmaps stand close to TR4's road).
-  Near barriers and signs light up brightly (physics: upright surfaces). Auto leaves short tunnels (< 60 m) dark.
+  Signs and cars in the beam light up brightly (physical, about 10 × the road); track faces (barriers, banks) are
+  held at 3 × the road and a soft knee (`HEAD_WHITE`), both not physical, on purpose (1.8). The knee also flattens
+  bright track paint a little (white lines read light grey rather than white when only the headlights light them).
+  Auto leaves short tunnels (< 60 m) dark.
   Lamp positions of pop-up cars are stand-ins (bumper / nose lamps); MRX7, TRAFFC and TSUPRA use hand-picked areas.
   Tunnels without painted lamps are dark on purpose and now get the headlights.
 - **Sprites that only glow, no light:** TR4's cowgirl (43 m from the road), neon wheel / light arch (66 ... 108 m),
@@ -969,7 +1011,8 @@ to the picture's colour where the scenery meets it (the sampled colours are in s
 `HAZE_SAMPLE_ABOVE` / `_BELOW`. Misty TR3: haze plus "Brightness" < 1 and "Shadow contrast" < 0.
 
 **Headlights brighter / farther / softer:** "Headlight strength" / "Headlight range" (`--headlightstrength=1.5`,
-`--headlightrange=90`); bake it: `HEAD_ROAD`, `HEAD_RANGE`; a longer bright stretch: `FAR` / `FAR_K`; wider: `SPREAD_DEG`
+`--headlightrange=90`); bake it: `HEAD_ROAD`, `HEAD_RANGE` (white lines are held by the knee `HEAD_WHITE`; banks and
+barriers by `HEAD_CAP`); a longer bright stretch: `FAR` / `FAR_K`; wider: `SPREAD_DEG`
 / `SPREAD_WIDE`; a softer cut-off: `CUT_SOFT_DEG`. Headlights on a track by day: `"dark": true` in its `LIGHT_SCENE`
 entry (or "Headlights" On). Tail / brake lights: "Tail light glow" / "Brake light glow" (`--tailglow`, `--brakeglow`),
 bake `TAIL_GLOW` / `BRAKE_GLOW` (keep tail between 1.3 and the brake value) and `REAR_TAIL` / `REAR_BRAKE`. A car's lamp

@@ -453,7 +453,11 @@ const BUMPER_CAM_GAP := 0.1
 ## turned towards the viewer (VIEW), so it is right in both passes. With alpha scissor for the materials with alpha.
 ## The roadside props (prop_<i> nodes: animated sprites, sun-facing shadow copies) keep the StandardMaterial3D.
 ## Placeholders: 1 = the emission uniforms (TRACK_EMISSION_UNIFORMS or ""), 2 = alpha scissor, 3 = the emission
-## (TRACK_EMISSION or ""). Materials without an entry in lights/emissive_<T>.json get the plain variant.
+## (TRACK_EMISSION or ""), 4 = the headlight constants (CarLights.track_light_consts). Materials without an entry in
+## lights/emissive_<T>.json get the plain variant.
+## light(): every light but the car's headlights gets Godot's own diffuse_burley (copied, the same pixels as the
+## render_mode before 2026-12-06; the render_mode line only documents it now); the headlights (marked by their
+## light_specular) get a Lambert term with a floor and a cap on the incidence, see docs/LIGHTING.md 1.8.
 const TRACK_SHADER := """
 shader_type spatial;
 render_mode cull_disabled, diffuse_burley, specular_schlick_ggx;   // as StandardMaterial3D (a shader's default diffuse is Lambert)
@@ -475,6 +479,39 @@ void fragment() {
 	vec3 n = normalize((VIEW_MATRIX * vec4(world_n, 0.0)).xyz);
 	NORMAL = dot(n, VIEW) < 0.0 ? -n : n;
 	%s
+}
+%s
+float schlick5(float u) { float m = 1.0 - u; float m2 = m * m; return m2 * m2 * m; }
+void light() {
+	if (LIGHT_IS_DIRECTIONAL || abs(SPECULAR_AMOUNT - HEAD_MARK) > 1e-4) {
+		// sun, pool lights, the red rear light: Godot 4.7's light_compute (scene_forward_lights_inc.glsl) for
+		// diffuse_burley with size A = 0 (sun angle <= 0.39 deg: A <= 2.3e-5); specular_schlick_ggx gives exactly 0
+		// here (SPECULAR 0, METALLIC 0: f0 = f90 = 0), so there is no specular term
+		float ndl = min(dot(NORMAL, LIGHT), 1.0);
+		float cndv = max(dot(NORMAL, VIEW), 1e-4);
+		float cndl = max(ndl, 0.0);
+		vec3 h = normalize(VIEW + LIGHT);
+		float cldh = clamp(dot(LIGHT, h), 0.0, 1.0);
+		float fd90_1 = 2.0 * cldh * cldh * ROUGHNESS - 0.5;
+		float fdv = 1.0 + fd90_1 * schlick5(cndv);
+		float fdl = 1.0 + fd90_1 * schlick5(cndl);
+		DIFFUSE_LIGHT += LIGHT_COLOR * ((1.0 / PI) * fdv * fdl * cndl) * ATTENUATION;
+	} else {
+		// car headlights (SPECULAR_AMOUNT = 2 × light_specular = 2 × CarLights.HEAD_SPECULAR, docs/LIGHTING.md 1.8): Lambert with the incidence
+		// held at HEAD_K or above (the beam pattern compensates exactly that: the road is evenly lit, no steps at
+		// the segment edges), fading in over HEAD_ONSET around 0 (faces turned away stay dark), and capped at HEAD_CAP
+		// times what a level face at this spot gets (banks and barriers facing the lamps); no specular. Then a soft
+		// knee on what the lamp adds to the pixel (albedo × light, brightest channel): at most HEAD_WHITE per lamp, so
+		// white paint (albedo 0.9 next to asphalt of 0.01 ... 0.1 in the same texture) stays below the bloom threshold
+		// while the asphalt is lit almost linearly
+		float ndl = dot(NORMAL, LIGHT);
+		float ly = dot(LIGHT, VIEW_MATRIX[1].xyz);      // the lamp's elevation seen from here (world up in view space)
+		float ng = min(max(ndl, HEAD_K), HEAD_CAP * max(ly, HEAD_K)) * smoothstep(HEAD_ONSET.x, HEAD_ONSET.y, ndl);
+		vec3 e = LIGHT_COLOR * (ng / PI) * ATTENUATION;
+		float o = max(max(e.r * ALBEDO.r, e.g * ALBEDO.g), e.b * ALBEDO.b);
+		if (o > 1e-6) e *= HEAD_WHITE * (1.0 - exp(-o / HEAD_WHITE)) / o;
+		DIFFUSE_LIGHT += e;
+	}
 }
 """
 
@@ -1493,7 +1530,7 @@ func _track_materials(root: Node, track: String) -> void:
 					var sh := Shader.new()
 					sh.code = TRACK_SHADER % [TRACK_EMISSION_UNIFORMS if glow else "",
 						"ALPHA = c.a; ALPHA_SCISSOR_THRESHOLD = 0.5;" if cut else "",   # as _fix_alpha_materials
-						TRACK_EMISSION if glow else ""]
+						TRACK_EMISSION if glow else "", CarLights.track_light_consts()]
 					shaders[key] = sh
 				var m := ShaderMaterial.new(); m.shader = shaders[key]; m.resource_name = bm.resource_name
 				m.set_shader_parameter("albedo_tex", bm.albedo_texture); m.set_shader_parameter("albedo_col", bm.albedo_color)

@@ -18,7 +18,10 @@ extends SceneTree
 #        REAR_BRAKE; lights on without brake: tail emission > threshold but below the brake's, lens glow > threshold,
 #        headlights shining with shadows (caster mask = car layer | HEAD_SHADOW_LAYER), road light weaker than braking;
 #        the fades are smooth (one short step lands between the states); the beams sit in front of the body's front
-#        end (the own car never in a beam) and the road light behind its rear end; every material has the glow.
+#        end (the own car never in a beam) and the road light behind its rear end; every material has the glow;
+#        the beam profile lights the road (10, 15, 25 m) with HEAD_ROAD × ROAD(d) at the track shader's incidence
+#        max(h / d, HEAD_K) (10 %), the knee of both lamps (2 × HEAD_WHITE) is below the bloom threshold and only the
+#        headlights carry the track shader's mark HEAD_SPECULAR.
 #     4. With --track=<T>: main.gd live: headlights on / off by the scene (and --headlights), the sun ignores
 #        HEAD_SHADOW_LAYER; the car parked where one-plane bitmaps stand within 40 m ahead (TR4): lamp-facing shadow copies placed (shadows only, layer
 #        HEAD_SHADOW_LAYER only, within range ahead, turned to face the lamps), 3D / two-sided props on the layer.
@@ -330,6 +333,22 @@ func _check_states() -> void:
 		var m := l[0] as ShaderMaterial
 		if m.get_shader_parameter("mat_tex") == null: continue
 		_expect(m.get_shader_parameter("tail_glow") == cl.tail_glow and m.get_shader_parameter("head_glow") == cl.lens_glow, "a material without the glow")
+	# the beam on the track (main.gd TRACK_SHADER light()): the projector gives the road HEAD_ROAD × ROAD(d) at the
+	# shader's incidence max(h / d, HEAD_K); both lamps' knee stays below the bloom threshold; only the headlights
+	# carry the track shader's mark (light_specular = HEAD_SPECULAR; the pool lights have 0.5)
+	_expect(2.0 * CarLights.HEAD_WHITE < th, "knee: two lamps add up to %.2f, threshold %.2f" % [2.0 * CarLights.HEAD_WHITE, th])
+	_expect(is_equal_approx(cl.head[0].light_specular, CarLights.HEAD_SPECULAR) and absf(cl.rear.light_specular - CarLights.HEAD_SPECULAR) > 0.01
+			and absf(CarLights.HEAD_SPECULAR - 0.5) > 0.01, "headlight mark: specular %.2f, rear %.2f" % [cl.head[0].light_specular, cl.rear.light_specular])
+	var img := cl.profile.get_image(); img.clear_mipmaps()
+	var hl := cl.head[0].position.y
+	var ta := tan(deg_to_rad(CarLights.HEAD_ANGLE))
+	for d: float in [10.0, 15.0, 25.0]:
+		var y := clampi(roundi((hl / d / ta + 1.0) * CarLights.PROFILE_H / 2.0 - 0.5), 0, CarLights.PROFILE_H - 1)
+		var i := img.get_pixel(CarLights.PROFILE_W / 2, y).srgb_to_linear().r
+		var rd := 1.0 - (1.0 - CarLights.FAR_K) * (d - CarLights.NEAR) / (CarLights.FAR - CarLights.NEAR)
+		var irr := e0 * i * maxf(hl / d, CarLights.HEAD_K) / pow(d, CarLights.HEAD_DECAY)
+		var want := CarLights.HEAD_ROAD * rd * exp(-pow(rad_to_deg(atan(0.5 / CarLights.PROFILE_W * 2.0 * ta)) / CarLights.SPREAD_DEG, 2.0))
+		_expect(absf(irr / want - 1.0) < 0.1, "beam on the road at %.0f m: %.2f, wanted %.2f" % [d, irr, want])
 	print("  DVIPER: brake emission %.2f, tail %.2f, lens %.2f (threshold %.1f); beam energy %.0f; road light tail %.2f / brake %.2f" % [
 			brake_e, tail_e, _emis(mat, "head"), th, e0, CarLights.REAR_TAIL, CarLights.REAR_BRAKE])
 	cl.queue_free(); holder.queue_free()

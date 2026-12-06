@@ -29,7 +29,7 @@ extends Node3D
 const DATA := "res://lights/cars.json"
 const HEAD_SHADOW_LAYER := 1 << 18      # render layer 19: what casts into the beams (see above), ignored by the sun
 const HEAD_COLOR := Color(1.0, 0.92, 0.8)       # warm white (halogen)
-const HEAD_ROAD := 2.2                  # irradiance on the evenly lit road stretch (NEAR ... ) per lamp at "Headlight strength" 1
+const HEAD_ROAD := 2.4                  # irradiance on the evenly lit road stretch (NEAR ... ) per lamp at "Headlight strength" 1
 const HEAD_RANGE := 60.0                # m, default of "Headlight range" (spot_range; the pattern reaches out to it)
 const HEAD_RANGE_MIN := 30.0
 const HEAD_RANGE_MAX := 120.0
@@ -37,20 +37,35 @@ const HEAD_ANGLE := 40.0                # half angle (spot_angle): the pattern's
 const HEAD_ANGLE_ATT := 4.0             # spot_angle_attenuation: flat, the projector shapes the cone
 const HEAD_DECAY := 1.0                 # spot_attenuation (distance exponent); the pattern compensates the road's
 const HEAD_AHEAD := 0.05                # m in front of the body's front-most vertex (the own car never in the beam)
-const HEAD_SPECULAR := 0.5
+const HEAD_SPECULAR := 0.45            # light_specular: props and cars; also the track shader's mark of a headlight
+										# (main.gd TRACK_SHADER light(), HEAD_MARK): no other light may use this value
+## Headlights on the track (main.gd TRACK_SHADER light(); the props and cars keep their own physical materials):
+## the incidence cos is held at HEAD_K or above (the beam pattern compensates only that, not the true grazing angle
+## of 1 ... 2 deg: a facet tilted by 1 deg no longer doubles or halves the light), fades in over HEAD_ONSET (cos;
+## faces turned away from the lamps go dark, softly), and is capped at HEAD_CAP × the value of a level face at the
+## same spot (max(elevation of the lamp, HEAD_K)): banks, barriers and walls facing the lamps get at most HEAD_CAP ×
+## the road's light. Lambert, no specular. HEAD_WHITE: a soft knee on what one lamp adds to a track pixel (albedo ×
+## light, brightest channel, o -> HEAD_WHITE × (1 - exp(-o / HEAD_WHITE))): the track textures put white paint (0.9)
+## next to asphalt of 0.01 ... 0.1 (TR4's night textures 0.01 ... 0.03), so a road lit enough to see would blow the
+## lines out; with the knee both lamps add at most 2 × HEAD_WHITE (below the bloom threshold 1.3), the asphalt stays
+## almost linear (-5 % at o = 0.06).
+const HEAD_K := 0.1
+const HEAD_ONSET := Vector2(-0.035, 0.005)
+const HEAD_CAP := 3.0
+const HEAD_WHITE := 0.6
 const HEAD_SHADOW_BIAS := 0.03
 const HEAD_SHADOW_NORMAL_BIAS := 1.0
 const HEAD_SHADOW_BLUR := 1.0
 ## Beam pattern (beam_profile): elevations in degrees below the lamp's horizon. CUT: the cut-off line (left of the
 ## axis; right of it rising by CUT_RISE over CUT_RISE_W degrees, the kerb side of a right-hand-traffic beam), SPILL:
 ## what is left above it; the road profile: the road at distance d (lamp height h) is lit as ROAD(d) between NEAR and
-## FAR m (ramps in from 0 below NEAR_0, falls to FAR_K at FAR), the pattern divides out the grazing angle and the
-## distance falloff, so the road is evenly lit before it fades.
-const CUT_DEG := 0.35
+## FAR m (ramps in from 0 below NEAR_0, falls to FAR_K at FAR), the pattern divides out the track shader's incidence
+## (max(h / d, HEAD_K)) and the distance falloff, so the road is evenly lit before it fades.
+const CUT_DEG := 0.1
 const CUT_SOFT_DEG := 0.25
 const CUT_RISE_DEG := 1.0
 const CUT_RISE_W_DEG := 12.0
-const SPILL := 0.006
+const SPILL := 0.03
 const NEAR_0 := 2.0
 const NEAR := 7.0
 const FAR := 40.0
@@ -62,7 +77,7 @@ const PROFILE_H := 512
 const LENS_COLOR := Color(1.0, 0.95, 0.85)
 const LENS_GLOW := 4.0                  # emission of the lit lenses at "Headlight strength" 1 (blooms)
 const TAIL_GLOW := 1.8                  # tail lamps with the lights on, × the car's tail_on colour: blooms weakly
-const BRAKE_GLOW := 4.5                 # brake lights, every track: clear bloom
+const BRAKE_GLOW := 3.5                 # brake lights, every track: clear bloom
 const REAR_COLOR := Color(1.0, 0.06, 0.03)
 const REAR_TAIL := 0.5                  # red light on the road behind the car with the tail lights on
 const REAR_BRAKE := 2.5                 # ... while braking
@@ -90,7 +105,7 @@ var brake := 0.0                        # brake lights 0 ... 1 (faded)
 var head: Array[SpotLight3D] = []
 var rear: SpotLight3D
 var profile: ImageTexture
-var beam_k := 0.0                       # spot energy per unit of road irradiance (the pattern's normalisation / h)
+var beam_k := 0.0                       # spot energy per unit of road irradiance (the pattern's normalisation)
 var prop_pool: Array[MeshInstance3D] = []
 var prop_used := 0                      # copies placed in the last update_prop_shadows
 var prop_cache := {}                    # prop node -> [centre, widest horizontal extent] at its rest pose
@@ -113,6 +128,12 @@ static func target(dark: bool, tunnel: float) -> float:
 static func vec(a: Variant, d := Vector3.ZERO) -> Vector3:
 	return Vector3(a[0], a[1], a[2]) if a is Array and (a as Array).size() >= 3 else d
 
+## The headlight constants for main.gd TRACK_SHADER (light()).
+static func track_light_consts() -> String:
+	# Godot hands a spot's or omni's light_specular × 2 to the shader (light_storage.cpp specular_amount)
+	return "const float HEAD_MARK = %.6f;\nconst float HEAD_K = %.6f;\nconst float HEAD_CAP = %.6f;\nconst vec2 HEAD_ONSET = vec2(%.6f, %.6f);\nconst float HEAD_WHITE = %.6f;" % [
+		2.0 * HEAD_SPECULAR, HEAD_K, HEAD_CAP, HEAD_ONSET.x, HEAD_ONSET.y, HEAD_WHITE]
+
 ## Builds the lights for car mesh `m` (null: none); `with_spots`: the headlight beams too.
 func setup(m: CarMesh, with_spots := true) -> void:
 	for c in get_children(): remove_child(c); c.queue_free()
@@ -130,12 +151,12 @@ func setup(m: CarMesh, with_spots := true) -> void:
 	if spots:
 		var hl := maxf(fp.y, 0.2)
 		var bp := beam_profile(hl)
-		profile = bp[0]; beam_k = float(bp[1]) / hl
+		profile = bp[0]; beam_k = float(bp[1])
 		for sx in [1.0, -1.0]:
 			var s := SpotLight3D.new(); s.name = "headlight_" + ("l" if sx > 0.0 else "r")
 			s.position = Vector3(fp.x * sx, fp.y, maxf(fp.z, bb.end.z) + HEAD_AHEAD)
 			s.basis = Basis.looking_at(Vector3(0, 0, 1))            # -z of the light along the car's +z
-			s.light_color = HEAD_COLOR; s.light_specular = HEAD_SPECULAR
+			s.light_color = HEAD_COLOR; s.light_specular = HEAD_SPECULAR   # also the track shader's headlight mark
 			s.spot_angle = HEAD_ANGLE; s.spot_angle_attenuation = HEAD_ANGLE_ATT; s.spot_attenuation = HEAD_DECAY
 			s.light_projector = profile
 			s.shadow_enabled = true; s.shadow_caster_mask = CarMesh.CAR_LAYER | HEAD_SHADOW_LAYER
@@ -235,11 +256,11 @@ func facing_xform(mi: MeshInstance3D, p: Vector3) -> Variant:
 
 ## The low beam's projector texture for a lamp `h` m above the road (see the CUT_* / NEAR / FAR constants). Godot maps
 ## it over the spot's cone like its shadow (a perspective projection of 2 × spot_angle): u, v from tan(angle) / tan(
-## HEAD_ANGLE), v = 0 at the top. Intensity I(d) for the road point at distance d = h / tan(elevation): the road's
-## irradiance is energy × I × (h / d) × d^-HEAD_DECAY, so I ∝ ROAD(d) × d^(1 + HEAD_DECAY), normalised to 1.
-## Upright things facing the lamps get d / h times what the road at their distance gets (physics, the road is lit
-## at a grazing angle): signs and cars ahead light up brightly.
-## Returns [texture, normalisation]: the spot energy for a road irradiance E is E × normalisation / h.
+## HEAD_ANGLE), v = 0 at the top. Intensity I(d) for the road point at distance d = h / tan(elevation): the track
+## shader's road irradiance is energy × I × max(h / d, HEAD_K) × d^-HEAD_DECAY, so I ∝ ROAD(d) × d^HEAD_DECAY /
+## max(h / d, HEAD_K), normalised to 1. Upright track faces get at most HEAD_CAP × the road; props and cars facing
+## the lamps (their own materials, physical) about 1 / HEAD_K times: signs and cars ahead light up brightly.
+## Returns [texture, normalisation]: the spot energy for a road irradiance E is E × normalisation.
 static func beam_profile(h: float) -> Array:
 	var img := Image.create(PROFILE_W, PROFILE_H, false, Image.FORMAT_RGBA8)
 	var ta := tan(deg_to_rad(HEAD_ANGLE))
@@ -247,7 +268,7 @@ static func beam_profile(h: float) -> Array:
 		var r := smoothstep(NEAR_0, NEAR, d)
 		if d > FAR: r *= lerpf(FAR_K, 0.0, clampf((d - FAR) / FAR, 0.0, 1.0))
 		elif d > NEAR: r *= lerpf(1.0, FAR_K, (d - NEAR) / (FAR - NEAR))
-		return r * pow(d, 1.0 + HEAD_DECAY)
+		return r * pow(d, HEAD_DECAY) / maxf(h / d, HEAD_K)
 	# the largest value along the road (normalisation) and where it is: beyond it the hot spot carries on to the
 	# cut-off line (far upright things, signs and cars, stay lit; the road there fades by distance and range)
 	var top := 0.0; var d_top := 0.0

@@ -881,9 +881,11 @@ tunnels (the car's tunnel amount), panel "Headlights" Auto / On / Off. Brake lig
 
 - **Beams:** two SpotLight3D (player car) with a procedural low-beam projector: an even road stretch from 7 m,
   falling to 35 % at 40 m and out by the range (60 m), a sharp cut-off just below the horizon rising on the kerb side,
-  a wide soft spread. The projector compensates the spot's distance falloff and the grazing angle per lamp height, so
-  "Headlight strength" 1 means a road irradiance of 2.2 per lamp. Upright surfaces in the beam get d / h times that
-  (bright barriers and signs).
+  a wide soft spread. The projector compensates the spot's distance falloff and the track shader's incidence (held at
+  0.1 or above, not the true grazing angle), so "Headlight strength" 1 means a road irradiance of 2.4 per lamp, even
+  over crests. On the track the headlights have their own light term (`TRACK_SHADER` `light()`): faces facing the
+  lamps (banks, barriers) at most 3 × the road, a soft knee keeps white lines below the bloom; props and cars stay
+  physical (signs about 10 × the road). Details and knobs: LIGHTING.md 1.8.
 - **Shadows in the beams:** caster mask = the car layer plus a new layer (`HEAD_SHADOW_LAYER`) that `_collect_props`
   puts on the 3D-model props and the crossed bitmaps; one-plane bitmaps get lamp-facing shadow-only copies (pool of
   48 within 20 nodes ahead), as the sun's copies face the sun. The sun ignores that layer. The lamps sit 5 cm in front
