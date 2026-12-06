@@ -33,13 +33,15 @@ func _check_formulas() -> void:
 	var tracks := [""]
 	for t in MainScript.LIGHT_SCENE: tracks.append(t)
 	if not "TR1" in tracks: tracks.append("TR1")
-	for t: String in tracks:
-		_expect(MainScript.scene_brightness(t, 1.0) == 1.0 or MainScript.LIGHT_SCENE.get(t, {}).has("brightness"),
-			"%s brightness at k = 1 not 1" % t)
-		_expect(MainScript.scene_contrast(t, 0.0) == 0.0 or MainScript.LIGHT_SCENE.get(t, {}).has("contrast"),
-			"%s contrast at c = 0 not 0" % t)
+	for key: String in tracks:
+		var t := key.get_slice("/", 0); var v := key.get_slice("/", 1) if "/" in key else ""   # "<T>/<V>": a variant
+		var ls: Dictionary = MainScript.light_scene(t, v)
+		_expect(MainScript.scene_brightness(t, 1.0, v) == 1.0 or ls.has("brightness"),
+			"%s brightness at k = 1 not 1" % key)
+		_expect(MainScript.scene_contrast(t, 0.0, v) == 0.0 or ls.has("contrast"),
+			"%s contrast at c = 0 not 0" % key)
 		for ak: float in [0.5, 1.0, 1.5]:
-			var base0: Vector2 = MainScript.scene_light(t, ak)
+			var base0: Vector2 = MainScript.scene_light(t, ak, v)
 			_expect(base0 * 1.0 == base0, "%s k = 1 not bit-exact" % t)
 			for k: float in [0.3, 0.6, 1.0, 1.5]:
 				var base: Vector2 = base0 * k

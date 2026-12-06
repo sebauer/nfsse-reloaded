@@ -224,8 +224,10 @@ func _ready() -> void:
 	pool_w.resize(POOL_SIZE)
 	shadow_w.resize(POOL_SIZE); shadow_lamp.resize(POOL_SIZE); shadow_lamp.fill(-1); shadow_score.resize(POOL_SIZE)
 
-## Loads the lamps of `r`'s track (none for the test ground or a track without lights/ files).
-func load_track(r: TrackRoad) -> void:
+## Loads the lamps of `r`'s track (none for the test ground or a track without lights/ files). `v`: the texture
+## variant (main.gd variant: "", "T", "R"); a group's "variant_rgb" {"<V>": [r, g, b]} replaces its "rgb" there (TR6 T:
+## the mine lamps are painted white instead of cyan).
+func load_track(r: TrackRoad, v: String = "") -> void:
 	road = r
 	lamp_pos.clear(); lamp_raw.clear(); lamp_node.clear(); lamp_color.clear(); lamp_class.clear()
 	lamp_gain.clear(); lamp_prop.clear(); lamp_anim.clear(); anims.clear()
@@ -244,7 +246,7 @@ func load_track(r: TrackRoad) -> void:
 		var gain := float(d.get("gain", 1.0))
 		for g: Dictionary in d.get("groups", []):
 			var cls: Dictionary = CLASSES.get(str(g.get("class", "")), CLASSES.tunnel_ceiling)
-			var rgb: Array = g.get("rgb", [255, 255, 255])
+			var rgb: Array = (g.get("variant_rgb", {}) as Dictionary).get(v, g.get("rgb", [255, 255, 255]))
 			var col := Color8(int(rgb[0]), int(rgb[1]), int(rgb[2]))
 			var ai := -1
 			if g.has("anim"):

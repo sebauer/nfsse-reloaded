@@ -45,6 +45,10 @@ var prop_anim: Array[Dictionary] = []  # animated prop descriptions of the track
 var animated_props := true    # game panel "Animated props" (--staticprops: off = the glb's first frame, as before)
 var track_names: Array[String] = []
 var track_select: OptionButton
+var variant := ""             # texture variant of the track: "" = standard (the glb's 001 textures), "T", "R" (_apply_variant)
+var variant_select: OptionButton   # "Variant" selector beside the track selector (--variant=T|R)
+var variant_codes: Array[String] = []   # its items' codes for the current track
+var variant_tex := {}         # "<T>/<V>" -> {glb material name: ImageTexture} of the loaded variant (_variant_textures)
 var show_road := false
 var body_up := Vector3.UP    # smoothed road normal under the car
 var env: Environment
@@ -119,12 +123,18 @@ const HORIZON_RING_HI := 112
 ## Neutral linear tonemapping (exposure 1): no filmic/AgX desaturation, and the sky (the game's horizon
 ## picture) passes through unchanged, like the track. Fixed ambient colour instead of the sky, so that a
 ## horizon picture (a sunset, for example) does not tint the track model.
+## Default sun direction (rotation of the DirectionalLight3D in degrees: x = -elevation, y = yaw = -heading of the
+## sun, heading as the horizon picture: image x / width × span_deg). A LIGHT_SCENE entry can set its own "sun_rot".
 const SUN_ROTATION_DEG := Vector3(-50, 30, 0)
 const SUN_ENERGY := 0.8
 const AMBIENT_COLOR := Color(1, 1, 1)
 const AMBIENT_ENERGY := 0.4
 ## Light scene per track (Reloaded): factors on AMBIENT_ENERGY and SUN_ENERGY; a track not listed (and the test
-## ground) uses 1.0 for both. The game panel's "Ambient" slider (ambient_k, --ambient=<k>, 0 ... 1.5, default 1)
+## ground) uses 1.0 for both. Texture variants (Variant selector, --variant=T|R, _apply_variant): the entry of
+## "<T>/<V>" is laid over the one of "<T>" field by field (light_scene), after its "preset" (LIGHT_PRESETS) if it names
+## one; a variant without an entry (all R) uses the track's. Optional fields for every entry: "sun_rot" (Vector3, the
+## sun's rotation in degrees, default SUN_ROTATION_DEG), "sun_color" (default white), "ambient_color" (default
+## AMBIENT_COLOR). The game panel's "Ambient" slider (ambient_k, --ambient=<k>, 0 ... 1.5, default 1)
 ## multiplies the ambient on top (_apply_light_scene). Optional fields per track (not set for any track yet):
 ## "brightness" (default 1.0; × the "Brightness" slider, scales sun and ambient together) and "contrast" (default 0.0;
 ## + the "Shadow contrast" slider, the sum clamped to -1 ... 1). Order: scene_light (ambient, sun, "Ambient") ->
@@ -144,6 +154,37 @@ const LIGHT_SCENE := {
 	"CY1": {"haze": 0.0}, "TR2": {"haze": 0.0},
 	"TR3": {"ambient": 0.75, "sun": 1.0, "haze": 0.004},     # light guess, untuned; misty ("enchanted")
 	"TR4": {"ambient": 0.6, "sun": 1.0, "haze": 0.0025, "haze_color": Color(0.11, 0.12, 0.15)},   # light guess, untuned; night city haze
+	# T variants (docs/LIGHTING.md "Variants"): sun_rot from the brightest / warmest spot of the variant's horizon
+	# picture (heading = its x, elevation = its height above the skyline, clamped to 6 ... 20°), sun_color from that
+	# spot where it is clearly coloured (else the preset's); haze_color set where the skyline sample is off (dark
+	# rock or a bright glare line: guessed). UNTUNED starting points, not compared with the game.
+	"AL1/T": {"preset": "evening", "sun_rot": Vector3(-20, -169, 0), "sun_color": Color(1.0, 0.97, 0.77)},
+	"AL2/T": {"preset": "evening", "sun_rot": Vector3(-20, -93, 0), "sun_color": Color(1.0, 0.98, 0.6)},
+	"AL22/T": {"preset": "evening", "sun_rot": Vector3(-20, -93, 0), "sun_color": Color(1.0, 0.98, 0.6)},
+	"AL3/T": {"preset": "evening", "sun_rot": Vector3(-13, -100, 0), "sun_color": Color(1.0, 0.67, 0.48)},
+	"CL1/T": {"preset": "evening", "sun_rot": Vector3(-18, -65, 0), "sun_color": Color(1.0, 0.99, 0.6),
+		"haze_color": Color(0.62, 0.42, 0.38)},
+	"CL2/T": {"preset": "evening", "sun_rot": Vector3(-6, -27, 0), "haze_color": Color(0.6, 0.48, 0.38)},
+	"CL3/T": {"preset": "evening", "sun_rot": Vector3(-6, -2, 0), "haze_color": Color(0.55, 0.4, 0.28)},
+	"CY1/T": {"preset": "evening", "sun_rot": Vector3(-20, -153, 0), "sun_color": Color(1.0, 0.99, 0.73)},
+	"CY2/T": {"preset": "evening", "sun_rot": Vector3(-20, -179, 0), "haze_color": Color(0.42, 0.36, 0.34)},
+	"CY3/T": {"preset": "evening", "sun_rot": Vector3(-20, -3, 0)},
+	"TR6/T": {"preset": "evening", "sun_rot": Vector3(-6, -126, 0), "sun_color": Color(1.0, 0.84, 0.54),
+		"haze_color": Color(0.5, 0.36, 0.3)},
+	"TR1/T": {"preset": "overcast", "sun_rot": Vector3(-12, -1, 0), "haze_color": Color(0.45, 0.38, 0.32)},
+	"TR2/T": {"preset": "overcast", "sun_rot": Vector3(-12, -1, 0)},
+	"TR3/T": {"preset": "overcast", "sun_rot": Vector3(-6, -104, 0)},
+	"TR7/T": {"preset": "overcast", "sun_rot": Vector3(-18, -133, 0)},
+}
+## Shared presets of the variant entries (Reloaded, untuned). evening (sunsets: AL, CL, CY, TR6): a low warm sun,
+## warm ambient, a bit darker (a level surface at 20° sun elevation ≈ 0.83, at 6° ≈ 0.55 instead of ≈ 1).
+## overcast (TR1, TR2, TR3, TR7: grey or stormy skies): flat grey light, a weak sun (also a weak sun glint on the car,
+## the sky shader draws no sun disc), shadows flattened.
+const LIGHT_PRESETS := {
+	"evening": {"ambient": 1.2, "sun": 1.6, "brightness": 0.9, "sun_color": Color(1.0, 0.8, 0.6),
+		"ambient_color": Color(1.0, 0.87, 0.76)},
+	"overcast": {"ambient": 1.7, "sun": 0.4, "contrast": -0.3, "sun_color": Color(0.9, 0.92, 0.95),
+		"ambient_color": Color(0.93, 0.95, 1.0)},
 }
 const AMBIENT_K_MAX := 1.5
 ## Bloom (Reloaded, docs/LIGHTING.md "Bloom"): Godot's Environment glow, before the linear tonemapper. Only pixels
@@ -487,6 +528,8 @@ func _ready() -> void:
 	race_end.start = race_start; game_hud.start = race_start
 	_scan_cars()
 	for a in OS.get_cmdline_user_args():
+		if a.begins_with("--variant="): variant = a.substr(10).to_upper()   # texture variant T / R (with --track)
+	for a in OS.get_cmdline_user_args():
 		if a.begins_with("--shot="): shot_frames = 0; car.start_in_gear = true; car.reset()   # scripted runs start in D
 		if a == "--manual": gearbox_check.button_pressed = false                            # manual gearbox
 		if a == "--auto": gearbox_check.button_pressed = true                               # automatic gearbox
@@ -691,6 +734,36 @@ func _scan_tracks() -> void:
 	track_select.clear(); track_select.add_item(FLAT_NAME)
 	for t in track_names: track_select.add_item(t)
 
+## Texture variants of the game's track FAMs (docs/LIGHTING.md "Variants"; exported by build_assets.py, step
+## variants, into tracks/<T>/var/<V>/): T = <T3>_T01.FAM, the evening / weather variant the track menu switches on
+## (sunset on AL, CL, CY, TR6; overcast or storm on TR1, TR2, TR3, TR7), R = <T3>_R01.FAM, the rally cheat's road
+## without lines. M (mirror cheat, the track mirrored) is not supported (TODO.md).
+const VARIANT_NAMES := {"": "Standard", "T": "Evening (T)", "R": "Rally (R)"}
+
+## Fills the "Variant" selector with the variants tracks/<T>/var/<V>/ holds for `track` ("" = test ground: only
+## Standard) and selects `variant` if it exists, else Standard.
+func _scan_variants(track: String) -> void:
+	variant_codes = [""]
+	for v in ["T", "R"]:
+		if track != "" and FileAccess.file_exists("%s/%s/var/%s/map.json" % [TRACK_DIR, track, v]): variant_codes.append(v)
+	if not variant in variant_codes: variant = ""
+	if variant_select == null: return
+	variant_select.clear()
+	for i in variant_codes.size():
+		var v: String = variant_codes[i]
+		variant_select.add_item(VARIANT_NAMES[v])
+		var tip: String = {"": "The standard textures (ETRACKFM <T>_001.FAM, as the glb)",
+			"T": "<T>_T01.FAM: the evening / weather variant of the game's track menu (horizon, scenery, some sprites)",
+			"R": "<T>_R01.FAM: the rally cheat EARALLYE's textures (road without lines)"}[v]
+		if v == "R" and track == "TR1": tip += ".\nThe game never used it on TR1: the rally cheat skips this track"
+		variant_select.set_item_tooltip(i, tip.replace("<T>", track.substr(0, 3)))
+	variant_select.select(variant_codes.find(variant))
+	variant_select.disabled = variant_codes.size() < 2
+
+func _on_variant_selected(i: int) -> void:
+	variant = variant_codes[i]
+	_on_track_selected(track_select.selected)     # reload the track with the variant's textures, horizon and light
+
 func _on_track_selected(i: int) -> void:
 	if track_root: track_root.queue_free(); track_root = null
 	road_lines = null
@@ -700,6 +773,9 @@ func _on_track_selected(i: int) -> void:
 		var t := track_names[i - 1]
 		road = TrackRoad.load_json("%s/%s/%s_road.json" % [TRACK_DIR, t, t])
 		if road == null: status.text = "Cannot read road JSON: " + t
+	_scan_variants(road.track_name if road != null else "")
+	_apply_sun_dir()     # before the props: their sun-facing shadows are turned to it
+	var vdir := "%s/%s/var/%s" % [TRACK_DIR, road.track_name, variant] if road != null and variant != "" else ""
 	flat_root.visible = road == null
 	skid_mm.multimesh.visible_instance_count = 0; skid_i = 0; skid_live.clear()
 	if road != null:
@@ -709,24 +785,29 @@ func _on_track_selected(i: int) -> void:
 			# The converter's glb holds TRI (x, y, z) as (-z, y, -x). Reloaded uses (-x, y, z)
 			# (see TrackRoad), which is the glb turned by +90 degrees about the y axis.
 			model.rotation.y = PI / 2.0
+			_apply_variant(model, road.track_name)     # first: alpha and emission follow the variant's textures
 			_fix_alpha_materials(model)
 			_track_materials(model, road.track_name)
 			track_root.add_child(model)
 			_collect_props(model)
-			_collect_prop_anim("%s/%s/%s_anim.json" % [TRACK_DIR, road.track_name, road.track_name])
+			var anim := "%s/%s_anim.json" % [vdir, road.track_name]
+			if vdir == "" or not FileAccess.file_exists(anim): anim = "%s/%s/%s_anim.json" % [TRACK_DIR, road.track_name, road.track_name]
+			_collect_prop_anim(anim)
 			status.text = "%s loaded (%d nodes)" % [road.track_name, road.count]
 		else:
 			status.text = "%s: no %s.glb found, virtual road only" % [road.track_name, road.track_name]
 		road_lines = _road_lines(road)
 		road_lines.visible = show_road or model == null
 		track_root.add_child(road_lines)
-	var has_horizon := road != null and _set_horizon("%s/%s/%s_horizon" % [TRACK_DIR, road.track_name, road.track_name])
+	var std_horizon := "%s/%s/%s_horizon" % [TRACK_DIR, road.track_name, road.track_name] if road != null else ""
+	var has_horizon := road != null and vdir != "" and _set_horizon("%s/%s_horizon" % [vdir, road.track_name], std_horizon)
+	has_horizon = has_horizon or (road != null and _set_horizon(std_horizon))
 	if not has_horizon:      # test ground, or a track without a horizon picture: the procedural sky
 		env.sky = sky_flat
 	race_end.reset(car)
 	car.set_track(road)
 	race_start.reset(car)
-	track_lights.load_track(road)
+	track_lights.load_track(road, variant)
 	_apply_light_scene()
 	cam_heading = car.heading; cam_seg = car.segment; body_up = Vector3.UP
 	game_hud.reset()
@@ -849,11 +930,12 @@ func _static_sprite_emission() -> void:
 			if bm == null or done.has(bm) or not want.has(bm.resource_name) or bm.albedo_texture == null: continue
 			done[bm] = true
 			var e: Dictionary = want[bm.resource_name]
-			if not bm.has_meta("sprite_emit"):
+			var ekey := "sprite_emit_" + variant          # per texture variant (_apply_variant)
+			if not bm.has_meta(ekey):
 				var img := bm.albedo_texture.get_image()
 				if img == null or img.is_empty(): continue
-				bm.set_meta("sprite_emit", _sprite_emission(img, e))
-			var st: ImageTexture = bm.get_meta("sprite_emit")
+				bm.set_meta(ekey, _sprite_emission(img, e))
+			var st: ImageTexture = bm.get_meta(ekey)
 			if not st in far_glow_texs: far_glow_texs.append(st)
 			_compose_far_glow(st)
 			bm.emission_enabled = true; bm.emission_texture = st
@@ -914,7 +996,9 @@ func _draw_props() -> void:
 
 ## Shows `<base>.png` (with the values of `<base>.json`, both from `toolkit/nfsse/fam.py horizon`) as the sky.
 ## Returns false if there is no picture. The PNG is read directly, so it needs no import by the editor.
-func _set_horizon(base: String) -> bool:
+## `std_base`: for a variant's picture, the standard one; an open road's variant picture with its centre row 0
+## (CL3 T: the whole picture would lie below the horizon) takes the standard picture's row.
+func _set_horizon(base: String, std_base: String = "") -> bool:
 	if not FileAccess.file_exists(base + ".png"): return false
 	var img := Image.load_from_file(ProjectSettings.globalize_path(base + ".png"))
 	if img == null or img.is_empty(): return false
@@ -931,6 +1015,10 @@ func _set_horizon(base: String) -> bool:
 			mirror = bool(d.get("mirror", false))
 	var row_scale := HORIZON_ROW_SCALE
 	var trk := base.get_file().trim_suffix("_horizon").to_upper()
+	if row <= 0.5 and std_base != "" and not d.has("ring_lo") and not HORIZON_RING_LO.has(trk) \
+			and FileAccess.file_exists(std_base + ".json"):
+		var sd: Variant = JSON.parse_string(FileAccess.get_file_as_string(std_base + ".json"))
+		if typeof(sd) == TYPE_DICTIONARY: row = float(sd.get("horizon_row", row))
 	if d.has("ring_lo") or HORIZON_RING_LO.has(trk):      # circuit: the 3D ring's vertical placement
 		var lo := float(d.get("ring_lo", HORIZON_RING_LO.get(trk, 0)))
 		var hi := float(d.get("ring_hi", HORIZON_RING_HI))
@@ -977,7 +1065,7 @@ static func _horizon_haze_color(img: Image, row: float) -> Color:
 ## always off on the test ground), fog colour LIGHT_SCENE haze_color or the horizon's skyline colour.
 func _apply_post() -> void:
 	var track: String = road.track_name if road != null else ""
-	var ls: Dictionary = LIGHT_SCENE.get(track, {})
+	var ls := light_scene(track, variant)
 	var tb := float(ls.get("bloom", BLOOM_TRACK_DEFAULT))
 	var gi := GLOW_INTENSITY * tb * bloom_k
 	env.glow_enabled = gi > 0.0; env.glow_intensity = gi
@@ -1000,19 +1088,35 @@ func _car_sun() -> void:
 	var sc := sun.light_color * sun.light_energy; CarMesh.sky.sun_col = Vector3(sc.r, sc.g, sc.b)
 	if car_mesh != null: car_mesh.apply_sky()
 
-## Ambient and sun of track `track`: AMBIENT_ENERGY / SUN_ENERGY × LIGHT_SCENE (1.0 if not listed), the ambient
-## also × ak ("Ambient" slider), before the shadow contrast. Returns Vector2(ambient, sun energy).
-static func scene_light(track: String, ak: float) -> Vector2:
-	var ls: Dictionary = LIGHT_SCENE.get(track, {})
+## The LIGHT_SCENE entry of track `track` in texture variant `v` ("" = standard, "T", "R"): the track's entry, then
+## the variant entry's preset (LIGHT_PRESETS), then the variant entry itself, field by field. {} if nothing is listed.
+static func light_scene(track: String, v: String = "") -> Dictionary:
+	var out: Dictionary = (LIGHT_SCENE.get(track, {}) as Dictionary).duplicate()
+	if v != "" and LIGHT_SCENE.has(track + "/" + v):
+		var ve: Dictionary = LIGHT_SCENE[track + "/" + v]
+		if ve.has("preset"): out.merge(LIGHT_PRESETS[ve.preset], true)
+		out.merge(ve, true)
+	return out
+
+## Ambient and sun of track `track` (variant `v`): AMBIENT_ENERGY / SUN_ENERGY × LIGHT_SCENE (1.0 if not listed), the
+## ambient also × ak ("Ambient" slider), before the shadow contrast. Returns Vector2(ambient, sun energy).
+static func scene_light(track: String, ak: float, v: String = "") -> Vector2:
+	var ls := light_scene(track, v)
 	return Vector2(AMBIENT_ENERGY * float(ls.get("ambient", 1.0)) * ak, SUN_ENERGY * float(ls.get("sun", 1.0)))
 
 ## Brightness factor of track `track`: LIGHT_SCENE "brightness" (1.0 if not listed) × bk ("Brightness" slider).
-static func scene_brightness(track: String, bk: float) -> float:
-	return float(LIGHT_SCENE.get(track, {}).get("brightness", 1.0)) * bk
+static func scene_brightness(track: String, bk: float, v: String = "") -> float:
+	return float(light_scene(track, v).get("brightness", 1.0)) * bk
 
 ## Effective shadow contrast of track `track`: LIGHT_SCENE "contrast" (0.0 if not listed) + c (slider), in -1 ... 1.
-static func scene_contrast(track: String, c: float) -> float:
-	return clampf(float(LIGHT_SCENE.get(track, {}).get("contrast", 0.0)) + c, -1.0, 1.0)
+static func scene_contrast(track: String, c: float, v: String = "") -> float:
+	return clampf(float(light_scene(track, v).get("contrast", 0.0)) + c, -1.0, 1.0)
+
+## Sun direction of the selected track and variant (LIGHT_SCENE "sun_rot", default SUN_ROTATION_DEG). Before the
+## track model is loaded: the sun-facing prop shadows (_add_sun_facing_shadow) are turned to it.
+func _apply_sun_dir() -> void:
+	var track: String = road.track_name if road != null else ""
+	sun.rotation_degrees = light_scene(track, variant).get("sun_rot", SUN_ROTATION_DEG)
 
 ## Shadow contrast c (-1 ... 1) on a scene light (ambient, sun energy) for a sun at sin(elevation) = sin_el:
 ## Vector2(ambient', sun') with the same sun × sin_el + ambient. c > 0: ambient × (1 - SHADOW_CONTRAST_MAX_REDUCTION c);
@@ -1037,25 +1141,30 @@ func _sun_sin_elevation() -> float:
 ## the sun's elevation ever changes.
 func _apply_light_scene() -> void:
 	var track: String = road.track_name if road != null else ""
-	var base := scene_light(track, ambient_k)
-	var kb := scene_brightness(track, brightness_k)
+	var ls := light_scene(track, variant)
+	_apply_sun_dir()
+	var base := scene_light(track, ambient_k, variant)
+	var kb := scene_brightness(track, brightness_k, variant)
 	var bright := base * kb
-	var ce := scene_contrast(track, shadow_contrast)
+	var ce := scene_contrast(track, shadow_contrast, variant)
 	var fin := contrast_light(bright, _sun_sin_elevation(), ce)
 	env.ambient_light_energy = fin.x
+	env.ambient_light_color = ls.get("ambient_color", AMBIENT_COLOR)
 	sun.light_energy = fin.y
-	if mirror_env != null: mirror_env.ambient_light_energy = env.ambient_light_energy
+	sun.light_color = ls.get("sun_color", Color.WHITE)
+	if mirror_env != null:
+		mirror_env.ambient_light_energy = env.ambient_light_energy; mirror_env.ambient_light_color = env.ambient_light_color
 	_car_sun()
 	_apply_post()
 	if ambient_label != null:
-		var ka := float(LIGHT_SCENE.get(track, {}).get("ambient", 1.0))
+		var ka := float(ls.get("ambient", 1.0))
 		ambient_label.text = "Ambient × %.2f (%s%.2f)" % [ambient_k, "track × %.2f = " % ka if ka != 1.0 else "", base.x]
 	if brightness_label != null:
-		var tb := scene_brightness(track, 1.0)
+		var tb := scene_brightness(track, 1.0, variant)
 		brightness_label.text = "Brightness × %.2f (%sambient %.2f, sun %.2f)" % [brightness_k,
 			"track × %.2f, " % tb if tb != 1.0 else "", bright.x, bright.y]
 	if contrast_label != null:
-		var tc := scene_contrast(track, 0.0)
+		var tc := scene_contrast(track, 0.0, variant)
 		contrast_label.text = "Shadow contrast %+.2f (%sambient %.2f, sun %.2f)" % [shadow_contrast,
 			"track %+.2f = %+.2f, " % [tc, ce] if tc != 0.0 else "", fin.x, fin.y]
 
@@ -1085,6 +1194,68 @@ func _load_glb(path: String) -> Node3D:
 	var doc := GLTFDocument.new(); var st := GLTFState.new()
 	if doc.append_from_file(ProjectSettings.globalize_path(path), st) != OK: return null
 	return doc.generate_scene(st) as Node3D
+
+## Texture variant (Variant selector, --variant; VARIANT_NAMES): the glb material named in tracks/<T>/var/<V>/map.json
+## gets that PNG (toolkit `fam.py textures`: the converter's names and decoding, so the 001 export equals the glb's own
+## textures), every other one keeps the glb's 001 texture (a variant lacks some entries: TR4 GA00, CY2 left / rite,
+## TR1 R cutp). The glb's meshes and materials are shared by every load of the cached scene and _track_materials
+## replaces the surface materials, so each mesh keeps its glb materials (meta "glb_mats", recorded on first sight)
+## and their 001 texture (meta "tex_001"); here every surface gets its glb material back with the texture set
+## explicitly, also back to 001 for the standard. Runs before _fix_alpha_materials and _track_materials, so alpha
+## scissor, the emissive masks and the far-glow peaks follow the variant's textures (cached per variant). Returns the
+## number of materials that got a variant texture.
+func _apply_variant(root: Node, track: String) -> int:
+	var tex := _variant_textures(track, variant)
+	var n := 0
+	var seen := {}
+	var stack: Array[Node] = [root]
+	while not stack.is_empty():
+		var nd: Node = stack.pop_back()
+		stack.append_array(nd.get_children())
+		var mi := nd as MeshInstance3D
+		if mi == null or mi.mesh == null: continue
+		var mesh := mi.mesh
+		if not mesh.has_meta("glb_mats"):
+			var mats := []
+			for s in mesh.get_surface_count(): mats.append(mesh.surface_get_material(s))
+			mesh.set_meta("glb_mats", mats)
+		var glb: Array = mesh.get_meta("glb_mats")
+		for s in mesh.get_surface_count():
+			var bm := glb[s] as BaseMaterial3D
+			if bm == null: continue
+			mesh.surface_set_material(s, bm)
+			if seen.has(bm): continue
+			seen[bm] = true
+			if not bm.has_meta("tex_001"):
+				if bm.albedo_texture == null: continue          # untextured (the glb has a few)
+				bm.set_meta("tex_001", bm.albedo_texture)
+			var t: Texture2D = tex.get(bm.resource_name, null)
+			if t != null: n += 1
+			bm.albedo_texture = t if t != null else bm.get_meta("tex_001")
+	return n
+
+## {glb material name: ImageTexture} of tracks/<T>/var/<v>/ (map.json), {} for the standard or a missing variant.
+## Loaded like the editor imports the glb's textures: mipmaps, transparent edges filled (fix_alpha_border), sRGB by
+## the materials (source_color); the filter (anisotropic) comes from the material. Kept for the current track.
+func _variant_textures(track: String, v: String) -> Dictionary:
+	if v == "": return {}
+	var key := track + "/" + v
+	if variant_tex.has(key): return variant_tex[key]
+	var dir := "%s/%s/var/%s" % [TRACK_DIR, track, v]
+	var out := {}
+	var js: Variant = JSON.parse_string(FileAccess.get_file_as_string(dir + "/map.json")) if FileAccess.file_exists(dir + "/map.json") else null
+	if typeof(js) == TYPE_DICTIONARY:
+		var texs: Dictionary = js.get("textures", {})
+		for name: String in texs:
+			var img := Image.load_from_file(ProjectSettings.globalize_path(dir + "/" + str(texs[name]["file"])))
+			if img == null or img.is_empty(): continue
+			if img.detect_alpha() != Image.ALPHA_NONE: img.fix_alpha_edges()
+			img.generate_mipmaps()
+			out[name] = ImageTexture.create_from_image(img)
+	for k in variant_tex.keys():           # one track's variants at a time
+		if not str(k).begins_with(track + "/"): variant_tex.erase(k)
+	variant_tex[key] = out
+	return out
 
 ## The converter's glb marks every material opaque. The game keys roadside sprites with palette index 255
 ## (binary transparency), so every material whose texture has alpha gets alpha scissor. Returns the names of
@@ -1117,7 +1288,9 @@ func _fix_alpha_materials(root: Node) -> PackedStringArray:
 			if tex == null: continue
 			if not tex_alpha.has(tex): tex_alpha[tex] = _texture_has_alpha(tex)
 			var has_alpha: bool = tex_alpha[tex]
-			if not has_alpha: continue
+			if not has_alpha:
+				bm.transparency = BaseMaterial3D.TRANSPARENCY_DISABLED   # as the glb (a variant texture may differ)
+				continue
 			bm.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA_SCISSOR
 			bm.alpha_scissor_threshold = 0.5
 			bm.cull_mode = BaseMaterial3D.CULL_DISABLED
@@ -1133,7 +1306,8 @@ func _texture_has_alpha(tex: Texture2D) -> bool:
 	return img.detect_alpha() != Image.ALPHA_NONE
 
 ## Puts TRACK_SHADER on every surface of the track model except the roadside props (prop_<i>, see TRACK_SHADER),
-## one ShaderMaterial per glb material (the meshes are shared with the cached glb: a second load finds them done).
+## one ShaderMaterial per glb material and texture variant (kept on the glb material as meta "track_mat_<V>", so a
+## second load of the cached glb finds it; _apply_variant has put the glb materials back on the meshes).
 ## Materials listed in lights/emissive_<track>.json get the emissive variant (TRACK_EMISSION) with their entry's
 ## values; they are collected in emissive_mats for the "Light glow" gain (_set_glow).
 func _track_materials(root: Node, track: String) -> void:
@@ -1149,10 +1323,15 @@ func _track_materials(root: Node, track: String) -> void:
 		for c in n.get_children(): stack.append(c)
 		if mi == null or mi.mesh == null: continue
 		for s in mi.mesh.get_surface_count():
-			var sm := mi.mesh.surface_get_material(s) as ShaderMaterial    # already replaced (cached glb)
+			var sm := mi.mesh.surface_get_material(s) as ShaderMaterial    # already replaced (no _apply_variant)
 			if sm != null and sm.has_meta("emissive") and not sm in emissive_mats: emissive_mats.append(sm)
 			var bm := mi.mesh.surface_get_material(s) as BaseMaterial3D
 			if bm == null or bm.albedo_texture == null: continue
+			var mkey := "track_mat_" + variant
+			if not done.has(bm) and bm.has_meta(mkey):         # built on an earlier load of this variant
+				var cm: ShaderMaterial = bm.get_meta(mkey)
+				if cm.has_meta("emissive") and not cm in emissive_mats: emissive_mats.append(cm)
+				done[bm] = cm
 			if not done.has(bm):
 				var cut := bm.transparency == BaseMaterial3D.TRANSPARENCY_ALPHA_SCISSOR
 				var e: Dictionary = emit.get(bm.resource_name, {})
@@ -1180,6 +1359,7 @@ func _track_materials(root: Node, track: String) -> void:
 					m.set_meta("emissive", true)
 					emissive_mats.append(m)
 				done[bm] = m
+				bm.set_meta(mkey, m)
 			mi.mesh.surface_set_material(s, done[bm])
 	_set_glow(glow_gain)
 
@@ -1383,8 +1563,15 @@ func _build_ui() -> void:
 	box.add_child(car_select)
 	track_select = OptionButton.new(); track_select.item_selected.connect(_on_track_selected)
 	track_select.focus_mode = Control.FOCUS_NONE
-	box.add_child(track_select)
+	track_select.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	# texture variant of the track (_scan_variants, --variant=T|R) beside the track selector
+	variant_select = OptionButton.new(); variant_select.item_selected.connect(_on_variant_selected)
+	variant_select.focus_mode = Control.FOCUS_NONE
+	variant_select.tooltip_text = "Variant: the game's other texture sets of this track (tracks/<T>/var/; build_assets.py)"
+	var track_row := HBoxContainer.new(); track_row.add_child(track_select); track_row.add_child(variant_select)
+	box.add_child(track_row)
 	_scan_tracks()
+	_scan_variants("")
 	cam_select = OptionButton.new(); cam_select.focus_mode = Control.FOCUS_NONE
 	for c in GAME_CAMS: cam_select.add_item(c[0])
 	cam_select.add_item("Reloaded camera (old)")
