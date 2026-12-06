@@ -29,7 +29,7 @@ extends Node3D
 const DATA := "res://lights/cars.json"
 const HEAD_SHADOW_LAYER := 1 << 18      # render layer 19: what casts into the beams (see above), ignored by the sun
 const HEAD_COLOR := Color(1.0, 0.92, 0.8)       # warm white (halogen)
-const HEAD_ROAD := 2.4                  # irradiance on the evenly lit road stretch (NEAR ... ) per lamp at "Headlight strength" 1
+const HEAD_ROAD := 6.0                  # irradiance on the evenly lit road stretch (NEAR ... ) per lamp at "Headlight strength" 1
 const HEAD_RANGE := 60.0                # m, default of "Headlight range" (spot_range; the pattern reaches out to it)
 const HEAD_RANGE_MIN := 30.0
 const HEAD_RANGE_MAX := 120.0
@@ -48,7 +48,7 @@ const HEAD_SPECULAR := 0.45            # light_specular: props and cars; also th
 ## light, brightest channel, o -> HEAD_WHITE × (1 - exp(-o / HEAD_WHITE))): the track textures put white paint (0.9)
 ## next to asphalt of 0.01 ... 0.1 (TR4's night textures 0.01 ... 0.03), so a road lit enough to see would blow the
 ## lines out; with the knee both lamps add at most 2 × HEAD_WHITE (below the bloom threshold 1.3), the asphalt stays
-## almost linear (-5 % at o = 0.06).
+## almost linear (-5 % at o = 0.06, -14 % at o = 0.18).
 const HEAD_K := 0.1
 const HEAD_ONSET := Vector2(-0.035, 0.005)
 const HEAD_CAP := 3.0
@@ -66,8 +66,8 @@ const CUT_SOFT_DEG := 0.25
 const CUT_RISE_DEG := 1.0
 const CUT_RISE_W_DEG := 12.0
 const SPILL := 0.03
-const NEAR_0 := 2.0
-const NEAR := 7.0
+const NEAR_0 := 1.0
+const NEAR := 4.0
 const FAR := 40.0
 const FAR_K := 0.35
 const SPREAD_DEG := 28.0                # sideways falloff (gaussian sigma) of the pattern

@@ -879,10 +879,10 @@ Reloaded only (the game has no car lights; 2026-12-06, to be checked by the auth
 Headlights and tail lights come on in dark scenes (`LIGHT_SCENE` `"dark"`: TR3, TR4, TR7 and every T variant) and in
 tunnels (the car's tunnel amount), panel "Headlights" Auto / On / Off. Brake lights glow strongly on every track.
 
-- **Beams:** two SpotLight3D (player car) with a procedural low-beam projector: an even road stretch from 7 m,
+- **Beams:** two SpotLight3D (player car) with a procedural low-beam projector: an even road stretch from 4 m,
   falling to 35 % at 40 m and out by the range (60 m), a sharp cut-off just below the horizon rising on the kerb side,
   a wide soft spread. The projector compensates the spot's distance falloff and the track shader's incidence (held at
-  0.1 or above, not the true grazing angle), so "Headlight strength" 1 means a road irradiance of 2.4 per lamp, even
+  0.1 or above, not the true grazing angle), so "Headlight strength" 1 means a road irradiance of 6 per lamp, even
   over crests. On the track the headlights have their own light term (`TRACK_SHADER` `light()`): faces facing the
   lamps (banks, barriers) at most 3 × the road, a soft knee keeps white lines below the bloom; props and cars stay
   physical (signs about 10 × the road). Details and knobs: LIGHTING.md 1.8.
