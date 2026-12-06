@@ -213,7 +213,7 @@ const LIGHT_SCENE := {
 		"ambient": 1.42, "sun": 1.1, "contrast": -0.1},
 	"TR2/T": {"preset": "overcast", "sun_rot": Vector3(-12, 0, 0), "ambient": 1.42, "sun": 1.1, "contrast": -0.1},
 	"TR3/T": {"preset": "overcast", "sun_rot": Vector3(-6, -104, 0)},
-	"TR7/T": {"preset": "overcast", "sun_rot": Vector3(-18, -133, 0)},
+	"TR7/T": {"preset": "overcast", "sun_rot": Vector3(-18, -133, 0), "shadow_min": 0.0},  # keeps the flat overcast look (the author)
 }
 ## Shared presets of the variant entries (Reloaded, untuned). evening (sunsets: AL, CL, CY, TR6): a low warm sun,
 ## warm ambient, a bit darker (a level surface at 20° sun elevation ≈ 0.83, at 6° ≈ 0.55 instead of ≈ 1).
@@ -1273,7 +1273,7 @@ func _apply_light_scene() -> void:
 	var kb := scene_brightness(track, brightness_k, variant)
 	var bright := base * kb
 	var ce := scene_contrast(track, shadow_contrast, variant)
-	var floored := shadow_floor(bright, _sun_sin_elevation(), shadow_min)
+	var floored := shadow_floor(bright, _sun_sin_elevation(), shadow_min * float(ls.get("shadow_min", 1.0)))
 	var fin := contrast_light(floored, _sun_sin_elevation(), ce)
 	env.ambient_light_energy = fin.x
 	env.ambient_light_color = ls.get("ambient_color", AMBIENT_COLOR)

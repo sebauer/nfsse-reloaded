@@ -284,7 +284,7 @@ Two causes, both proved by A/B:
    | TR1 T, TR2 T (12°) | 0.751 | 0.583 -> 0.440 | 0.810 -> 1.495 | 22 % -> 41 % darker |
    | CL2 T, CL3 T, TR6 T (6°) | 0.552 | 0.432 -> 0.304 | 1.152 -> 2.378 | 22 % -> 45 % |
    | TR3 T (6°, overcast) | 0.713 | 0.688 -> 0.469 | 0.243 -> 2.334 | 4 % -> 34 % |
-   | TR7 T (18°, overcast) | 0.779 | 0.704 -> 0.513 | 0.244 -> 0.862 | 10 % -> 34 % |
+   | TR7 T (18°, overcast) | 0.779 | 0.704 (unchanged, scene `shadow_min` 0) | 0.244 | 10 % (kept flat) |
    | AL3 T (13°) | 0.691 | 0.432 -> 0.380 | 1.152 -> 1.382 | 37 % -> 45 % |
 
    Level sunlit ground keeps its brightness L in every scene. What changes with it: shadowed ground and faces turned
@@ -292,7 +292,9 @@ Two causes, both proved by A/B:
    cliffs) is darker overall; faces turned towards the sun get brighter (sun' × N·L: a wall facing a 6° sun at CL3 T
    0.30 + 2.38 instead of 0.43 + 1.15, both clip on light textures); the car's coat glint ∝ sun energy grows the same way.
    The overcast scenes (TR3 T, TR7 T) lose most of their flat look (their weak sun becomes a normal one at the same L);
-   set d lower (or 0) if that is unwanted, or give the overcast preset its own floor (not done: one knob for now).
+   The author's choice (2026-12-05): TR3 T and CL3 T as they are now; TR7 T keeps its flat overcast look, so its
+   LIGHT_SCENE entry has `"shadow_min": 0.0`. A scene's `shadow_min` (default 1.0) multiplies the slider's d for that
+   scene only (0 = no floor).
 
 Limits (not bugs): at 6° a road banked or sloped more than 6° away from the sun gets no sun at all (N·L ≤ 0: CL3
 segment 1388 banks 7° away, N·L -0.016), so no cast shadow can show there; and at 6° every bump, tree and cliff casts a
@@ -394,7 +396,7 @@ game into the constants or data files.
 | Sun energy | `SUN_ENERGY` l.114 | 0.8 | ≥ 0 | sunlit brightness | base of `LIGHT_SCENE.sun`; coat glint ∝ sun energy | constant (global) or `LIGHT_SCENE.sun` (per track) | label of "Brightness" / "Shadow contrast" shows the result |
 | Ambient energy | `AMBIENT_ENERGY` l.116 | 0.4 | ≥ 0 | brightness of shadows and faces away from the sun | everything lit by the scene: track, props, car, probe, mirror env | constant (global) or `LIGHT_SCENE.ambient` | "Ambient" label |
 | Ambient colour | `AMBIENT_COLOR` l.115, per scene `LIGHT_SCENE.ambient_color` | white | colour | tint of shadows | not the sky (a horizon picture does not tint the track); the variant presets set a warm / grey one | constant / table | - |
-| Track light scene | `LIGHT_SCENE` | TR3 {ambient 0.75, sun 1.0, haze 0.004, sun_rot (-50, -180, 0)}, TR5 {sun_rot (-35, 0, 0)}, TR4 {ambient 0.6, sun 1.0, haze 0.0025, haze_color}, haze 0 on AL1/AL2/AL22/AL3/CY1/TR2; others 1.0; variant entries "<T>/T" (3.6) | fields `ambient`, `sun`, `brightness` (1.0), `contrast` (0.0), `bloom`, `haze`, `haze_color` (2.5), `sun_rot`, `sun_color`, `ambient_color`; variant entries also `preset` | per-track factors, see 1.1; variants 1.7 | sliders multiply / add on top | edit the table | `verify/shadow_contrast.gd` (iterates every listed track and variant) |
+| Track light scene | `LIGHT_SCENE` | TR3 {ambient 0.75, sun 1.0, haze 0.004, sun_rot (-50, -180, 0)}, TR5 {sun_rot (-35, 0, 0)}, TR4 {ambient 0.6, sun 1.0, haze 0.0025, haze_color}, haze 0 on AL1/AL2/AL22/AL3/CY1/TR2; others 1.0; variant entries "<T>/T" (3.6) | fields `ambient`, `sun`, `brightness` (1.0), `contrast` (0.0), `bloom`, `haze`, `haze_color` (2.5), `sun_rot`, `sun_color`, `ambient_color`, `shadow_min` (× the "Low-sun shadow" d, 1.0; TR7 T 0); variant entries also `preset` | per-track factors, see 1.1; variants 1.7 | sliders multiply / add on top | edit the table | `verify/shadow_contrast.gd` (iterates every listed track and variant) |
 | Variant presets | `LIGHT_PRESETS` | evening, overcast (1.7) | fields as `LIGHT_SCENE` | shared base of the T entries | the variant entry's own fields win | edit the table | `verify/shadow_contrast.gd` |
 | Texture variant | `variant`, "Variant" selector (`_scan_variants`), `_apply_variant` | Standard | Standard, Evening (T), Rally (R): what `tracks/<T>/var/` holds | textures, horizon, animated frames, light scene, lamp colours | the track is reloaded | panel, `--variant=T\|R` | `verify/variants.gd -- --track=<T>` |
 | "Ambient" slider | `ambient_k`, `AMBIENT_K_MAX` l.131, `_add_ambient_control` | 1.0 | 0 ... 1.5 (step 0.05) | ambient × k | before brightness and contrast; also darkens L | panel, `--ambient=<k>` | label |
@@ -403,7 +405,7 @@ game into the constants or data files.
 | Contrast strength | `SHADOW_CONTRAST_MAX_REDUCTION` l.146 | 0.8 | 0 ... 1 | ambient taken away at c = 1 | - | constant | `verify/shadow_contrast.gd` |
 | Flatten strength | `SHADOW_FLATTEN_MAX` l.147 | 0.8 | 0 ... 1 | share of the way ambient -> L at c = -1 | - | constant | `verify/shadow_contrast.gd` |
 | Min sin | `SHADOW_CONTRAST_MIN_SIN` l.148 | 0.05 | > 0 | guard for a low sun | - | constant | - |
-| "Low-sun shadow" slider | `shadow_min`, `SHADOW_MIN_DEFAULT`, `SHADOW_MIN_MAX`, `shadow_floor`, `_add_shadow_min_control` | 0.45 | 0 ... 0.8 (step 0.05; 0 = the old light) | the sun carries at least d of a level sunlit surface's L: ambient ≤ (1 - d) L, sun raised, L constant (1.5.1) | after brightness, before the shadow contrast; only acts where sun × sin(el) < d L (low suns, overcast); raises the sun energy (coat glint, sun-facing faces) | panel, `--shadowmin=<d>` | label ("not needed" / the floored energies), `verify/shadow_contrast.gd` section 4 |
+| "Low-sun shadow" slider | `shadow_min`, `SHADOW_MIN_DEFAULT`, `SHADOW_MIN_MAX`, `shadow_floor`, `_add_shadow_min_control` | 0.45 | 0 ... 0.8 (step 0.05; 0 = the old light) | the sun carries at least d of a level sunlit surface's L: ambient ≤ (1 - d) L, sun raised, L constant (1.5.1) | after brightness, before the shadow contrast; only acts where sun × sin(el) < d L (low suns, overcast); raises the sun energy (coat glint, sun-facing faces) | panel, `--shadowmin=<d>`; per scene × LIGHT_SCENE `shadow_min` (TR7 T 0: flat overcast) | label ("not needed" / the floored energies), `verify/shadow_contrast.gd` section 4 |
 | Shadow bias | `SUN_SHADOW_BIAS`, `SUN_SHADOW_NORMAL_BIAS`, `SUN_BIAS_REF_ELEV` | 0.02 m, 0.5, 50° | small | car shadow meets the tyres vs. acne | bias raised below blur 0.5 and × max(1, cot(el) / cot(50°)) at a low sun (`sun_bias_for`, `_sun_bias`; 1.5.1) | constant | `verify/shadow_contrast.gd` section 4, screenshots |
 | Shadow distance | `SUN_SHADOW_MAX_DISTANCE` l.170, `_DIST_MIN/_MAX` l.171-172 | **500 m** (see section 4) | 80 ... 500 m (step 10) | how far sun shadows reach; splits / fade scale with it | `SUN_SHADOW_SPLITS` / `_SPLIT_EXP` / `_FADE_M` / `_REF_DISTANCE` l.173-176; atlas 8192 in project.godot | panel "Shadow distance", `--shadowdist=<m>` | label |
 | Soft shadows | `SUN_SOFT_FILTER` / `SUN_HARD_FILTER` l.190-191 | on (Soft High) | on / off | PCSS soft shadows; off = old hard values | - | panel checkbox, `--hardshadows` | - |

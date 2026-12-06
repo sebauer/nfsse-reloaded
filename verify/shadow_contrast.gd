@@ -154,7 +154,7 @@ func _process(_dt: float) -> bool:
 				_expect(absf(l1 - l0) <= 0.005 * l0, "%s live el %.0f k %.2f c %.2f: L %.4f vs %.4f" % [tname, el, k, c, l1, l0])
 				var ce: float = MainScript.scene_contrast(t, c, v)   # + the track's own contrast (overcast: -0.3)
 				var ab: float = MainScript.shadow_floor(MainScript.scene_light(t, main.get("ambient_k"), v) * MainScript.scene_brightness(t, k, v),
-					sun.global_transform.basis.z.normalized().y, main.get("shadow_min")).x   # the low-sun floor first
+					sun.global_transform.basis.z.normalized().y, main.get("shadow_min") * float(MainScript.light_scene(t, v).get("shadow_min", 1.0))).x   # the low-sun floor first
 				var want: float = ab * (1.0 - main.get("SHADOW_CONTRAST_MAX_REDUCTION") * ce) if ce > 0.0 \
 					else ab + main.get("SHADOW_FLATTEN_MAX") * -ce * (l0 - ab)
 				_expect(is_equal_approx(env.ambient_light_energy, want),
@@ -203,7 +203,7 @@ func _check_sun_sliders(env: Environment, sun: DirectionalLight3D, tname: String
 		_expect(sun.global_transform.basis.is_equal_approx(b), "%s sun %s vs sun_rot %s" % [tname, sun.rotation_degrees, want_rot])
 		var s := sin(deg_to_rad(p.x))
 		var want: Vector2 = MainScript.contrast_light(MainScript.shadow_floor(MainScript.scene_light(t, ak, v)
-			* MainScript.scene_brightness(t, bk, v), s, main.get("shadow_min")), s, MainScript.scene_contrast(t, sc0, v))
+			* MainScript.scene_brightness(t, bk, v), s, main.get("shadow_min") * float(MainScript.light_scene(t, v).get("shadow_min", 1.0))), s, MainScript.scene_contrast(t, sc0, v))
 		_expect(is_equal_approx(sun.shadow_bias, MainScript.sun_bias_for(sun.shadow_blur, s)),
 			"%s el %.0f: sun bias %.4f vs %.4f" % [tname, p.x, sun.shadow_bias, MainScript.sun_bias_for(sun.shadow_blur, s)])
 		_expect(absf(env.ambient_light_energy - want.x) < 1e-5 and absf(sun.light_energy - want.y) < 1e-4,
