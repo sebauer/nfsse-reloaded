@@ -499,7 +499,7 @@ them (thin lines of light along the car's sides on TR4).
   the texel's sRGB luminance (0 ... 1, the value an image editor shows), × 1 inside the uv box (u0, v0, u1, v1 of the
   texture tile, v down, tested on fract(UV)), else 0; EMISSION = texel colour × tint × mask × strength × "Light
   glow". The emission has the texture's own colour (blue-white tube, amber bars, cyan lamp). Strength above 1 is HDR:
-  the main view clips it at 1 (linear tonemapper, no glow / bloom), the probe keeps it (checked: the car's pixels got
+  the main view shows it through the bloom above `GLOW_HDR_THRESHOLD` (see "Bloom and haze"), the probe keeps it (checked: the car's pixels got
   brighter again from glow 1 to 2, which a clipped probe would not show).
 - Only materials with an entry get the emissive variant; every other track surface keeps the plain shader (no
   per-pixel cost). Pixels of surfaces without an entry are unchanged (TR4 segment 402 and CY1 segment 1100, chase
@@ -554,10 +554,31 @@ them (thin lines of light along the car's sides on TR4).
   track: each listed material found and glowing, no other prop material glows (tracks without entries unchanged).
 - Not emissive on purpose: the painted light pools on the tunnel roads (CY1, CY2, CY3, TR4) and the AL3 gallery's
   window light (painted ground), CY1's grey bar 12/B000 (a ledge, see "Tunnel lights").
-- Glow / bloom: the environment has none (`glow_enabled` off). It would take `env.glow_enabled = true` with
-  `glow_hdr_threshold` about 1.0 (so only HDR texels bloom: these lamps, the car's sun glint and lit brake lights;
-  the sky and lit ground stay at or below 1), additive or screen blend, levels 2 ... 5, the same for the mirror's
-  environment; a panel switch; cost a fraction of a millisecond (not measured). Not enabled: the owner decides.
+- Glow / bloom: on since 2026-12-05, see "Bloom and haze" below.
+
+### Bloom and haze
+
+Reloaded only, both on by default; every knob and the per-track values: [LIGHTING.md](LIGHTING.md) "Bloom" / "Haze".
+
+- Bloom = Godot's Environment glow before the linear tonemapper (`main.gd` `GLOW_*`, `_apply_post`). Threshold 1.3
+  (scale 2): the sky picture is unlit (≤ 1), a level sunlit surface is L ≈ 1 and a steep sun-facing face ≈ 1.2, so day
+  scenes do not bloom; only the HDR emissive lights (strength 1.5 ... 6) and the car's sun glint do. Additive blend,
+  levels 2 ... 5 (weights 0.3 / 1 / 0.6 / 0.4), intensity 0.8, no `glow_bloom`. Measured 2026-12-05 (1600x900,
+  segment 100, standing, bloom 1 vs 0, HUD / debug text rows excluded): AL1 mean |d| 0.0001 / 255 (max 1), CL1 0.0013
+  (max 4), TR1 0.0016 (max 3); TR4 segment 300: 4.7 / 255 on average, 9.6 % of the pixels change by more than 8
+  (halos around the obelisks and barrier tubes).
+- Haze = Godot's exponential depth fog (`fog_enabled`, not volumetric): opacity 1 - exp(-density × distance).
+  `fog_sky_affect` 0, so the horizon picture is never fogged; the colour is the mean of the picture's rows 6 above to
+  2 below the skyline row (the row the sky shader puts at elevation 0), so the fogged far scenery runs into the picture
+  without an edge. Sampled colours (sRGB): AL1 #174715 (forest), AL2 / AL22 #17293b, AL3 #3a4b6e, CL1 #8999ae,
+  CL2 #8a8478, CL3 #beab80, CY1 #4e5724, CY2 #707478, CY3 #77706e, TR1 #df781f, TR2 #374a17, TR3 #93989e, TR4
+  #000000 (mountain silhouette; overridden), TR5 #dd9457, TR6 #9a8580, TR7 #484b4e. Where the skyline is a dark ground
+  band (AL1, AL2, AL22, AL3, CY1, TR2) a haze would only darken the distance: haze 0 there.
+- Mirror: it renders with the world environment (glow and fog included); its tunnel copy (`mirror_env`) gets the
+  same glow / fog values (`_apply_post`). The car's "Reflect scenery" probe has no glow (no post-processing in
+  probes); whether Godot fogs the probe pass was not checked: the probe sees the scenery close to the car, where the
+  haze is a few per cent at most (TR3: 4 % at 10 m), so the reflections look about the same either way.
+- Not done: volumetric fog (would show the lamp cones; costly), height fog, a sun-scatter tint. FPS not measured.
 
 ## Car model
 

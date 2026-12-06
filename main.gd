@@ -74,6 +74,11 @@ var brightness_label: Label            # its label (shows the resulting ambient 
 var shadow_contrast := 0.0             # game panel "Shadow contrast" (--shadowcontrast=<c>, -1 ... 1): + the track's LIGHT_SCENE
 									   # contrast (SHADOW_CONTRAST_MAX_REDUCTION, SHADOW_FLATTEN_MAX)
 var contrast_label: Label              # its label (shows the final ambient and sun energy)
+var bloom_k := 1.0                     # game panel "Bloom" (--bloom=<k>, 0 ... BLOOM_K_MAX): × the track's bloom
+var bloom_label: Label
+var haze_k := 1.0                      # game panel "Haze" (--haze=<k>, 0 ... HAZE_K_MAX): × the track's haze density
+var haze_label: Label
+var haze_auto_color := Color(0.7, 0.75, 0.8)   # mean colour of the horizon picture at its skyline (_set_horizon)
 var glow_gain := 1.0                   # game panel "Light glow" (--glow=<k>, 0 ... 2): × the emission of painted lights
 var render_scale := 1.0                # game panel "Render scale" (--renderscale=<f>, 0.5 ... 1): 3D resolution × f
 var glow_view := false                 # --glowview: the emissive mask in magenta (debug)
@@ -126,11 +131,42 @@ const AMBIENT_ENERGY := 0.4
 ## tunnel environment (_update_mirror copies it), the coat's sun glint (_car_sun). The sky shader does not use it.
 ## TR3 and TR4: UNTUNED starting guesses (the author found the ambient too high there); find the values in the game
 ## with the "Ambient" slider, then bake them in here. TR1 is right as it is.
+## Optional fields for bloom and haze (see GLOW_* and HAZE_* below): "bloom" (× GLOW_INTENSITY, default
+## BLOOM_TRACK_DEFAULT), "haze" (fog density per m, default HAZE_DEFAULT), "haze_color" (Color, default: sampled
+## from the horizon picture).
+## Haze 0 where the horizon picture's skyline is a dark ground band (forest, lake, dark hills: the haze would only
+## darken the distance): AL1, AL2, AL22, AL3, CY1, TR2. TR4: the skyline is the black mountain silhouette, the haze
+## gets a dark blue-grey of its own (the night clouds) instead.
 const LIGHT_SCENE := {
-	"TR3": {"ambient": 0.75, "sun": 1.0},     # guess, untuned
-	"TR4": {"ambient": 0.6, "sun": 1.0},      # guess, untuned
+	"AL1": {"haze": 0.0}, "AL2": {"haze": 0.0}, "AL22": {"haze": 0.0}, "AL3": {"haze": 0.0},
+	"CY1": {"haze": 0.0}, "TR2": {"haze": 0.0},
+	"TR3": {"ambient": 0.75, "sun": 1.0, "haze": 0.004},     # light guess, untuned; misty ("enchanted")
+	"TR4": {"ambient": 0.6, "sun": 1.0, "haze": 0.0025, "haze_color": Color(0.11, 0.12, 0.15)},   # light guess, untuned; night city haze
 }
 const AMBIENT_K_MAX := 1.5
+## Bloom (Reloaded, docs/LIGHTING.md "Bloom"): Godot's Environment glow, before the linear tonemapper. Only pixels
+## brighter than GLOW_HDR_THRESHOLD feed the glow (Godot: × smoothstep(threshold, threshold + GLOW_HDR_SCALE, max(r, g, b))),
+## so the sky (≤ 1, unlit picture), sunlit asphalt and white paint (L ≈ 1, steep sun-facing faces ≈ 1.2) stay out and
+## only the HDR emissive lights (strength > 1: TR4 tubes and neon, flashers, TR7 foundry, tunnel lamps) and the car's
+## sun glint halo. Additive blend, no glow_bloom (that would add the whole picture). Intensity = GLOW_INTENSITY ×
+## LIGHT_SCENE "bloom" (BLOOM_TRACK_DEFAULT if not listed) × the panel's "Bloom" slider (--bloom=<k>, 0 = glow off).
+const GLOW_HDR_THRESHOLD := 1.3
+const GLOW_HDR_SCALE := 2.0
+const GLOW_INTENSITY := 0.8
+const GLOW_STRENGTH := 1.0
+const GLOW_LEVELS := [0.0, 0.3, 1.0, 0.6, 0.4, 0.0, 0.0]   # glow levels 1 ... 7 (small to wide halo)
+const BLOOM_TRACK_DEFAULT := 1.0
+const BLOOM_K_MAX := 3.0
+## Haze (Reloaded, docs/LIGHTING.md "Haze"): Godot's exponential depth fog (not volumetric), opacity
+## 1 - exp(-density × distance). Density = LIGHT_SCENE "haze" (HAZE_DEFAULT if not listed; the test ground has none)
+## × the panel's "Haze" slider (--haze=<k>, 0 = off). Colour = LIGHT_SCENE "haze_color" or, by default, the mean
+## colour of the horizon picture's rows just above and at the skyline (_horizon_haze_color), so the far scenery
+## blends into the picture with no edge. fog_sky_affect 0: the painted horizon is never fogged. No height fog,
+## no sun scatter, no aerial perspective.
+const HAZE_DEFAULT := 0.0006
+const HAZE_K_MAX := 3.0
+const HAZE_SAMPLE_ABOVE := 6       # horizon picture rows above the skyline row averaged for the haze colour
+const HAZE_SAMPLE_BELOW := 2       # and below it
 ## Brightness (Reloaded, game panel "Brightness", --brightness=<k>, default 1): track brightness × k scales sun and
 ## ambient together, so the shadow contrast (their ratio) stays and a level sunlit surface L scales by the factor.
 const BRIGHTNESS_K_MIN := 0.3
@@ -494,6 +530,12 @@ func _build_world() -> void:
 	e.ambient_light_source = Environment.AMBIENT_SOURCE_COLOR
 	e.ambient_light_color = AMBIENT_COLOR; e.ambient_light_energy = AMBIENT_ENERGY
 	e.tonemap_mode = Environment.TONE_MAPPER_LINEAR; e.tonemap_exposure = 1.0
+	e.glow_hdr_threshold = GLOW_HDR_THRESHOLD; e.glow_hdr_scale = GLOW_HDR_SCALE; e.glow_bloom = 0.0
+	e.glow_strength = GLOW_STRENGTH; e.glow_blend_mode = Environment.GLOW_BLEND_MODE_ADDITIVE
+	e.glow_normalized = false; e.glow_mix = 0.0
+	for i in GLOW_LEVELS.size(): e.set_glow_level(i, GLOW_LEVELS[i])
+	e.fog_mode = Environment.FOG_MODE_EXPONENTIAL; e.fog_light_energy = 1.0; e.fog_sun_scatter = 0.0
+	e.fog_sky_affect = 0.0; e.fog_aerial_perspective = 0.0; e.fog_height_density = 0.0
 	we.environment = e; add_child(we); env = e
 	sun = DirectionalLight3D.new(); sun.rotation_degrees = SUN_ROTATION_DEG
 	sun.light_energy = SUN_ENERGY
@@ -882,9 +924,46 @@ func _set_horizon(base: String) -> bool:
 	m.set_shader_parameter("horizon_row", row)
 	m.set_shader_parameter("height", h)
 	horizon_row_scale = row_scale
+	haze_auto_color = _horizon_haze_color(img, row)
 	horizon_fov = -1.0; _set_horizon_scale(HORIZON_GAME_FOV_DEG)
 	env.sky = sky_horizon
 	return true
+
+## Haze colour of a horizon picture: the mean (sRGB, as the sky shows it) of the rows HAZE_SAMPLE_ABOVE above to
+## HAZE_SAMPLE_BELOW below the skyline row `row` over the whole width; keyed pixels (alpha < 0.5) are skipped.
+static func _horizon_haze_color(img: Image, row: float) -> Color:
+	var h := img.get_height(); var w := img.get_width()
+	var r0 := clampi(int(row) - HAZE_SAMPLE_ABOVE, 0, h - 1); var r1 := clampi(int(row) + HAZE_SAMPLE_BELOW, 0, h - 1)
+	var sum := Vector3.ZERO; var n := 0
+	for y in range(r0, r1 + 1):
+		for x in w:
+			var c := img.get_pixel(x, y)
+			if c.a < 0.5: continue
+			sum += Vector3(c.r, c.g, c.b); n += 1
+	if n == 0: return img.get_pixel(0, r0)
+	sum /= float(n)
+	return Color(sum.x, sum.y, sum.z)
+
+## Bloom and haze of the selected track into the environment (and the mirror's tunnel copy): glow intensity
+## GLOW_INTENSITY × LIGHT_SCENE bloom × bloom_k (glow off at 0), fog density LIGHT_SCENE haze × haze_k (fog off at 0;
+## always off on the test ground), fog colour LIGHT_SCENE haze_color or the horizon's skyline colour.
+func _apply_post() -> void:
+	var track: String = road.track_name if road != null else ""
+	var ls: Dictionary = LIGHT_SCENE.get(track, {})
+	var tb := float(ls.get("bloom", BLOOM_TRACK_DEFAULT))
+	var gi := GLOW_INTENSITY * tb * bloom_k
+	env.glow_enabled = gi > 0.0; env.glow_intensity = gi
+	var th := float(ls.get("haze", HAZE_DEFAULT)) if track != "" else 0.0
+	var dens := th * haze_k
+	var col: Color = ls.get("haze_color", haze_auto_color)
+	env.fog_enabled = dens > 0.0; env.fog_density = dens; env.fog_light_color = col
+	if mirror_env != null:
+		for p in ["glow_enabled", "glow_intensity", "fog_enabled", "fog_density", "fog_light_color"]:
+			mirror_env.set(p, env.get(p))
+	if bloom_label != null:
+		bloom_label.text = "Bloom × %.2f (%sintensity %.2f)" % [bloom_k, "track × %.2f, " % tb if tb != 1.0 else "", gi]
+	if haze_label != null:
+		haze_label.text = "Haze × %.2f (%sdensity %.4f/m)" % [haze_k, "track %.4f, " % th if track != "" else "", dens]
 
 ## The sun of the car's clear coat glint (CarMesh.sky, COAT_SUN_GLINT in car_mesh.gd).
 func _car_sun() -> void:
@@ -939,6 +1018,7 @@ func _apply_light_scene() -> void:
 	sun.light_energy = fin.y
 	if mirror_env != null: mirror_env.ambient_light_energy = env.ambient_light_energy
 	_car_sun()
+	_apply_post()
 	if ambient_label != null:
 		var ka := float(LIGHT_SCENE.get(track, {}).get("ambient", 1.0))
 		ambient_label.text = "Ambient × %.2f (%s%.2f)" % [ambient_k, "track × %.2f = " % ka if ka != 1.0 else "", base.x]
@@ -1316,6 +1396,7 @@ func _build_ui() -> void:
 	_add_shadow_contrast_control(box)
 	_add_tunnel_light_controls(box)
 	_add_glow_control(box)
+	_add_post_controls(box)
 	_add_render_scale_control(box)
 	_add_car_look_controls(box)
 	var keys := Label.new(); keys.text = "F1 = this panel · F2 = physics panel · F3 = debug overlay · F8 = HUD"
@@ -1588,6 +1669,31 @@ func _add_glow_control(box: VBoxContainer) -> void:
 	var set_g := func(v: float) -> void: _set_glow(v); gl.text = "Light glow × %.2f" % v
 	gs.value_changed.connect(set_g); set_g.call(gs.value)
 	var row := HBoxContainer.new(); box.add_child(row); row.add_child(gl); row.add_child(gs)
+
+## Game panel, light group below "Light glow" (Reloaded only): "Bloom" slider 0 ... BLOOM_K_MAX (default 1, --bloom=<k>)
+## × the track's bloom (glow intensity, 0 = glow off) and "Haze" slider 0 ... HAZE_K_MAX (default 1, --haze=<k>)
+## × the track's haze density (0 = fog off); applied at once (_apply_post).
+func _add_post_controls(box: VBoxContainer) -> void:
+	for a in OS.get_cmdline_user_args():
+		if a.begins_with("--bloom="): bloom_k = clampf(float(a.substr(8)), 0.0, BLOOM_K_MAX)
+		if a.begins_with("--haze="): haze_k = clampf(float(a.substr(7)), 0.0, HAZE_K_MAX)
+	var mk := func(lo: float, hi: float, v: float, tip: String, on_change: Callable) -> Label:
+		var l := Label.new(); l.add_theme_font_size_override("font_size", 13)
+		l.add_theme_color_override("font_color", Color(1, 0.85, 0.3))
+		var sl := HSlider.new(); sl.min_value = lo; sl.max_value = hi; sl.step = 0.05; sl.value = v
+		sl.focus_mode = Control.FOCUS_NONE; sl.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+		sl.size_flags_vertical = Control.SIZE_SHRINK_CENTER
+		sl.tooltip_text = tip; l.tooltip_text = tip; l.mouse_filter = Control.MOUSE_FILTER_PASS
+		sl.value_changed.connect(on_change)
+		var row := HBoxContainer.new(); box.add_child(row); row.add_child(l); row.add_child(sl)
+		return l
+	bloom_label = mk.call(0.0, BLOOM_K_MAX, bloom_k,
+		"Halo around the bright HDR lights (emissive lamps, neon, the car's sun glint) × the track's bloom;\n0 = off. Sky and sunlit surfaces stay below the threshold",
+		func(v: float) -> void: bloom_k = v; _apply_post())
+	haze_label = mk.call(0.0, HAZE_K_MAX, haze_k,
+		"Distance haze (depth fog) × the track's density, in the colour of the horizon at the skyline;\n0 = off. The horizon picture itself is not fogged",
+		func(v: float) -> void: haze_k = v; _apply_post())
+	_apply_post()
 
 ## Game panel, light group below "Light glow" (Reloaded only): "Render scale" slider 0.5 ... 1 (step 0.05), default 1,
 ## --renderscale=<f>: the 3D scene is rendered at f × the window's pixels and scaled up bilinearly

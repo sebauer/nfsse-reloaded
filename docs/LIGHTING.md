@@ -15,7 +15,8 @@ File references give the identifier and its line as of commit `6ff9afd`; lines d
 ## 1. Architecture and order of operations
 
 ```
- main.gd  LIGHT_SCENE[track] (ambient, sun, brightness, contrast)          per track, constant
+ main.gd  LIGHT_SCENE[track] (ambient, sun, brightness, contrast,          per track, constant
+                             bloom, haze, haze_color)
    │  scene_light():      ambient = AMBIENT_ENERGY × LS.ambient × "Ambient" slider
    │                      sun     = SUN_ENERGY     × LS.sun
    │  scene_brightness(): × LS.brightness × "Brightness" slider            (sun and ambient together)
@@ -40,6 +41,10 @@ File references give the identifier and its line as of commit `6ff9afd`; lines d
                  pool lights: the "Car shadows from lights" (8) contributing most at the car (and at least the
                  "Light shadow threshold" 0.05) cast the car's shadow only
                  (shadow_caster_mask = car layer; TrackLights.car_shadows, fades over SHADOW_FADE_TIME)
+   ▼
+ post            _apply_post(): haze = exponential depth fog (density LS.haze × "Haze", colour = horizon skyline
+                 or LS.haze_color, sky not fogged); bloom = glow of everything above GLOW_HDR_THRESHOLD
+                 (intensity GLOW_INTENSITY × LS.bloom × "Bloom"), then the linear tonemapper (exposure 1)
 ```
 
 Per frame (`main.gd` `_tunnel_light`, line 1904): tunnel amount of the camera (`TrackModes.tunnel_amount`) ->
@@ -53,8 +58,9 @@ On a track change (`_on_track_selected`): `track_lights.load_track` (line 660), 
 
 Base balance (`main.gd` line 107 ff.): a level sunlit surface shows the texture's own colour,
 `L = sun × sin(elevation) + ambient ≈ 1`. Defaults: sun 0.8 at 50° (sin 0.766), ambient 0.4, so L = 1.013; a
-shadow keeps the ambient part (40 %). Linear tonemapper, exposure 1 (line 494): anything above 1 clips in the main
-view (no bloom). Ambient colour fixed white (`AMBIENT_COLOR`), not the sky.
+shadow keeps the ambient part (40 %). Linear tonemapper, exposure 1 (`_build_world`): anything above 1 clips in the
+main view; what is above `GLOW_HDR_THRESHOLD` (1.3) also blooms (section 1.6). Ambient colour fixed white
+(`AMBIENT_COLOR`), not the sky.
 
 Order in `_apply_light_scene` (line 880):
 
@@ -71,6 +77,7 @@ Order in `_apply_light_scene` (line 880):
 
 4. Results go to `env.ambient_light_energy`, `sun.light_energy`, the mirror's tunnel environment and
    `CarMesh.sky.sun_col` (coat glint). The panel labels show the intermediate and final values.
+5. `_apply_post()` (bloom and haze, section 1.6) runs at the end of every `_apply_light_scene`.
 
 Examples (GRAPHICS.md "Light and camera"): default c = 1: ambient 0.08, sun 1.218; c = -1: 0.890 / 0.160;
 TR3 with brightness 0.6 and c = -0.5: 0.327 / 0.288.
@@ -87,8 +94,8 @@ diffuse, roughness 1, no specular, normal turned to the viewer (needed for the r
     mask     = smoothstep(threshold.lo, threshold.hi, sRGB luminance of the texel) × (inside uv box ? 1 : 0)
     EMISSION = texel colour × tint × mask × strength × "Light glow"
 
-Strength above 1 is HDR: clipped at 1 in the main view, kept in the car's "Reflect scenery" probe, so paint and
-glass reflect the painted lamps. Emission lights nothing else (no GI). Details: GRAPHICS.md "Emissive painted lights".
+Strength above 1 is HDR: clipped at 1 in the main view but blooms there (section 1.6), kept in the car's
+"Reflect scenery" probe, so paint and glass reflect the painted lamps. Emission lights nothing else (no GI). Details: GRAPHICS.md "Emissive painted lights".
 
 Roadside sprites (`prop_<i>`) keep their StandardMaterial3D; animated descriptions listed under `"sprites"` in the same
 file glow through the material's own emission (`main.gd` `_collect_prop_anim`, `_sprite_emission`, operator multiply):
@@ -187,6 +194,44 @@ Checked for TR4's low barrier tubes (0.5 ... 1.1 m above the road, about the hei
 long sideways shadow fans across the road from the car, no acne on the body, no gap at the car (one screenshot,
 segment 300, 2026-12-05); the values stay.
 
+### 1.6 Bloom and haze (main.gd `_apply_post`)
+
+Both Reloaded only and on by default; both live in the one `Environment` of `_build_world` (fixed settings there,
+per-track values set by `_apply_post` on every `_apply_light_scene`, i.e. on a track change and on every light
+slider).
+
+**Bloom** = Godot's glow, computed before the linear tonemapper. A pixel feeds the glow with
+`colour × smoothstep(GLOW_HDR_THRESHOLD, GLOW_HDR_THRESHOLD + GLOW_HDR_SCALE, max(r, g, b))` (1.3 ... 3.3), blurred
+over the levels `GLOW_LEVELS` and added (`GLOW_BLEND_MODE_ADDITIVE`) × intensity:
+
+    intensity = GLOW_INTENSITY (0.8) × LIGHT_SCENE.bloom (BLOOM_TRACK_DEFAULT 1.0) × "Bloom" (bloom_k, 0 ... 3)
+    glow_enabled = intensity > 0
+
+What blooms: everything brighter than 1.3 in linear HDR before the tonemapper. The sky shader is unlit (≤ 1), a level
+sunlit surface is L ≈ 1.01, a steep sun-facing face ≈ 1.2 (sun 0.8 + ambient 0.4), so day scenes stay out (measured:
+AL1 / CL1 / TR1 differ by less than 0.002 / 255 on average, bloom 1 vs 0). Emissive texels are lit albedo + texel ×
+mask × strength × "Light glow", so the TR4 tubes / obelisks / tunnel lamps (strength 4 ... 6) bloom strongly, sprite
+neon and flashers (1.5) only on their bright texels, and the car's sun glint and lit brake lights a little.
+Interactions: "Light glow" (more emission = more bloom; 0 = none from the painted lights), "Brightness" > 1.3 or
+"Shadow contrast" near 1 can push sunlit white faces over the threshold (contrast 1: sun-facing ≈ 1.3); the mirror
+blooms too (its viewport uses the world environment; its tunnel copy gets the values); the probe never blooms (no
+post-processing in probes).
+
+**Haze** = Godot's exponential depth fog (`FOG_MODE_EXPONENTIAL`, not volumetric):
+
+    opacity(d) = 1 - exp(-density × d)          d = distance from the camera in m
+    density    = LIGHT_SCENE.haze (HAZE_DEFAULT 0.0006; 0 on the test ground) × "Haze" (haze_k, 0 ... 3)
+    colour     = LIGHT_SCENE.haze_color, else the horizon picture's skyline colour (_horizon_haze_color: mean of the
+                 rows HAZE_SAMPLE_ABOVE (6) above to HAZE_SAMPLE_BELOW (2) below the row at elevation 0, whole width)
+    fog_sky_affect 0 (the horizon picture is never fogged), fog_light_energy 1, no sun scatter, no aerial
+    perspective, no height fog
+
+Opacity at 0.0006 (day default): 6 % at 100 m, 26 % at 500 m; TR3 0.004: 33 % at 100 m, 70 % at 300 m; TR4 0.0025:
+22 % at 100 m, 53 % at 300 m. The fog is applied to every lit and unlit surface including emission (a far lamp fades
+into the haze too) and the car (a few per cent at chase distance). Interactions: none with the scene light (the haze
+colour is unlit, like the horizon picture: "Brightness" does not change it); the mirror is fogged the same way; the
+probe: not checked whether Godot fogs its pass, the scenery it sees is close (≤ 4 % on TR3 at 10 m).
+
 ## 2. Every knob
 
 Columns: where (file, identifier, line), default, range, effect, interactions, how to change, how to check.
@@ -201,7 +246,7 @@ game into the constants or data files.
 | Sun energy | `SUN_ENERGY` l.114 | 0.8 | ≥ 0 | sunlit brightness | base of `LIGHT_SCENE.sun`; coat glint ∝ sun energy | constant (global) or `LIGHT_SCENE.sun` (per track) | label of "Brightness" / "Shadow contrast" shows the result |
 | Ambient energy | `AMBIENT_ENERGY` l.116 | 0.4 | ≥ 0 | brightness of shadows and faces away from the sun | everything lit by the scene: track, props, car, probe, mirror env | constant (global) or `LIGHT_SCENE.ambient` | "Ambient" label |
 | Ambient colour | `AMBIENT_COLOR` l.115 | white | colour | tint of shadows | fixed on purpose (no sky tint) | constant | - |
-| Track light scene | `LIGHT_SCENE` l.127 | TR3 {ambient 0.75, sun 1.0}, TR4 {ambient 0.6, sun 1.0}; others 1.0 | fields `ambient`, `sun`, `brightness` (1.0), `contrast` (0.0) | per-track factors, see 1.1 | sliders multiply / add on top | edit the table | `verify/shadow_contrast.gd` (iterates every listed track) |
+| Track light scene | `LIGHT_SCENE` | TR3 {ambient 0.75, sun 1.0, haze 0.004}, TR4 {ambient 0.6, sun 1.0, haze 0.0025, haze_color}, haze 0 on AL1/AL2/AL22/AL3/CY1/TR2; others 1.0 | fields `ambient`, `sun`, `brightness` (1.0), `contrast` (0.0), `bloom`, `haze`, `haze_color` (2.5) | per-track factors, see 1.1 | sliders multiply / add on top | edit the table | `verify/shadow_contrast.gd` (iterates every listed track) |
 | "Ambient" slider | `ambient_k`, `AMBIENT_K_MAX` l.131, `_add_ambient_control` | 1.0 | 0 ... 1.5 (step 0.05) | ambient × k | before brightness and contrast; also darkens L | panel, `--ambient=<k>` | label |
 | "Brightness" slider | `brightness_k`, `BRIGHTNESS_K_MIN/_MAX` l.134-135 | 1.0 | 0.3 ... 1.5 | sun and ambient × k (contrast kept) | × `LIGHT_SCENE.brightness` | panel, `--brightness=<k>` | label, `verify/shadow_contrast.gd` |
 | "Shadow contrast" slider | `shadow_contrast` | 0.0 | -1 ... 1 | c > 0 darker shadows, c < 0 weaker, L constant | + `LIGHT_SCENE.contrast`, clamped; c > 0 raises sun energy (coat glint grows) | panel, `--shadowcontrast=<c>` | label, `verify/shadow_contrast.gd` |
@@ -213,7 +258,7 @@ game into the constants or data files.
 | Soft shadows | `SUN_SOFT_FILTER` / `SUN_HARD_FILTER` l.190-191 | on (Soft High) | on / off | PCSS soft shadows; off = old hard values | - | panel checkbox, `--hardshadows` | - |
 | Softness | `SUN_SOFT_BLUR` l.192 × slider k (`SUN_SOFT_DEFAULT_K` l.194), `SUN_SOFT_BLUR_MIN` l.193 | 1.5 × 1.5 = 2.25 | k 0 ... 2 | shadow blur | bias compensation | panel, `--softness=<k>` | - |
 | Sun angle | `SUN_SOFT_ANGLE_DEG` l.195, `SUN_ANGLE_MAX_DEG` l.196 | 0° (was 0.39° until 2026-12-05: PCSS cost, TR7 hall 44 vs 146 FPS) | 0 ... 1° (step 0.01) | softening with caster distance | corrected per frame for a Godot bug (`SUN_SOFT_REF_M` 100 m, `_MIN_M` 5, `_MAX_DEG` 20, l.210-212) | panel "Sun angle", `--sunangle=<deg>` | - |
-| Tonemapper | `_build_world` l.494 | linear, exposure 1 | - | HDR clips at 1, no bloom (`glow_enabled` off) | emissive strength > 1 only shows in the probe | code | - |
+| Tonemapper | `_build_world` | linear, exposure 1 | - | HDR clips at 1; above `GLOW_HDR_THRESHOLD` it also blooms (2.5) | emissive strength > 1 shows as bloom and in the probe | code | - |
 
 ### 2.2 Emissive painted lights (main.gd + lights/emissive_<T>.json)
 
@@ -293,6 +338,20 @@ Values per track: section 3.3.
 | Reflected lamps | `TrackLights.CAR_LIGHTS` l.96, `CarMesh.LIGHT_MAX` l.168, arrays `lr_ps[12]` / `lr_cl[12]` in `LIGHT_GLSL` l.318-319 | 12 | - | how many lamps the car mirrors | **all three must change together** (the GLSL size is a literal) | constants + shader | `verify/track_lights.gd` (≤ CAR_LIGHTS) |
 | Glare floor | `LIGHT_MIN_ALPHA` l.169 | 0.02 | > 0 | GGX alpha floor: glare around the lamp disc on smooth paint | - | constant | - |
 
+### 2.5 Bloom and haze (main.gd, `_build_world` + `_apply_post`)
+
+| Knob | Where | Default | Range | Effect | Interactions | Change | Check |
+|---|---|---|---|---|---|---|---|
+| Bloom threshold | `GLOW_HDR_THRESHOLD`, `GLOW_HDR_SCALE` | 1.3, 2.0 | threshold > 1.2 keeps day scenes clean | which pixels bloom (smoothstep 1.3 ... 3.3 of max(r, g, b)) | lower: sunlit white faces start to bloom (≈ 1.2, contrast 1: 1.3) | constant | pixel difference bloom 1 vs 0 on AL1 / CL1 / TR1 (section 1.6) |
+| Bloom intensity | `GLOW_INTENSITY` | 0.8 | ≥ 0 | halo brightness | × track `bloom` × "Bloom" | constant | TR4 screenshot |
+| Bloom strength / levels | `GLOW_STRENGTH`, `GLOW_LEVELS` | 1.0; levels 1 ... 7 = 0, 0.3, 1, 0.6, 0.4, 0, 0 | 0 ... 1 per level | halo size: low levels tight, high levels wide | additive blend (`GLOW_BLEND_MODE_ADDITIVE`), `glow_bloom` 0, not normalized | constant | screenshot |
+| Track bloom | `LIGHT_SCENE.bloom`, `BLOOM_TRACK_DEFAULT` | 1.0 (no track listed) | ≥ 0 | × intensity per track | - | table | "Bloom" label |
+| "Bloom" slider | `bloom_k`, `BLOOM_K_MAX`, `_add_post_controls` | 1.0 | 0 ... 3 (step 0.05) | × intensity; 0 = glow off | - | panel, `--bloom=<k>` | label shows the intensity |
+| Haze density | `LIGHT_SCENE.haze`, `HAZE_DEFAULT` | 0.0006 per m (test ground 0) | ≥ 0 | depth fog `1 - exp(-density × d)` | - | table | "Haze" label |
+| Haze colour | `LIGHT_SCENE.haze_color`, else `_horizon_haze_color` (`HAZE_SAMPLE_ABOVE` 6 / `_BELOW` 2 rows) | the horizon's skyline colour | Color (sRGB) | what the distance fades to | must match the picture at the skyline or an edge shows | table | screenshot towards the horizon |
+| "Haze" slider | `haze_k`, `HAZE_K_MAX`, `_add_post_controls` | 1.0 | 0 ... 3 (step 0.05) | × density; 0 = fog off | - | panel, `--haze=<k>` | label shows the density |
+| Fog settings | `_build_world` | exponential, `fog_sky_affect` 0, sun scatter 0, aerial perspective 0, height density 0, light energy 1 | - | horizon picture never fogged | - | code | - |
+
 ## 3. Per-track values
 
 ### 3.1 Scene light and data files
@@ -301,18 +360,18 @@ Effective defaults (sliders at 1 / 1 / 0): ambient = 0.4 × factor, sun 0.8, L a
 
 | Track | `LIGHT_SCENE` | Ambient / sun / L | tunnels_ | street_ (gain) | fire_ | edge_ | signs_ | towers_ | foundry_ | emissive_ | props_ (research only) |
 |---|---|---|---|---|---|---|---|---|---|---|---|
-| AL1 | - | 0.40 / 0.80 / 1.01 | - | - | - | - | - | - | - | - | yes |
-| AL2, AL3 | - | 0.40 / 0.80 / 1.01 | - | - | - | - | - | - | - | - | - |
+| AL1 | haze 0 | 0.40 / 0.80 / 1.01 | - | - | - | - | - | - | - | - | yes |
+| AL2, AL3 (AL22) | haze 0 | 0.40 / 0.80 / 1.01 | - | - | - | - | - | - | - | - | - |
 | CL1 | - | 0.40 / 0.80 / 1.01 | - | yes (0.5) | - | - | - | - | - | - | yes |
 | CL2 | - | 0.40 / 0.80 / 1.01 | - | - | - | - | - | - | - | - | - |
 | CL3 | - | 0.40 / 0.80 / 1.01 | - | - | - | - | - | - | - | yes (sprites only) | - |
-| CY1 | - | 0.40 / 0.80 / 1.01 | yes | yes (0.5) | - | - | yes (1.0) | - | - | yes | yes |
+| CY1 | haze 0 | 0.40 / 0.80 / 1.01 | yes | yes (0.5) | - | - | yes (1.0) | - | - | yes | yes |
 | CY2 | - | 0.40 / 0.80 / 1.01 | yes | yes (0.5) | - | - | - | - | - | yes | yes |
 | CY3 | - | 0.40 / 0.80 / 1.01 | yes | yes (0.5) | - | - | - | - | - | yes | yes |
 | TR1 | - | 0.40 / 0.80 / 1.01 | - | - | - | - | - | - | - | yes (sprites only) | - |
-| TR2 | - | 0.40 / 0.80 / 1.01 | - | yes (0.5) | - | - | - | - | - | - | yes |
-| TR3 | ambient 0.75, sun 1.0 (untuned guess) | 0.30 / 0.80 / 0.91 | yes | yes (0.5) | - | - | - | - | - | yes | yes |
-| TR4 | ambient 0.6, sun 1.0 (untuned guess) | 0.24 / 0.80 / 0.85 | yes | yes (1.0) | yes (1.0) | yes (1.0) | yes (1.0) | yes (1.0) | - | yes | yes |
+| TR2 | haze 0 | 0.40 / 0.80 / 1.01 | - | yes (0.5) | - | - | - | - | - | - | yes |
+| TR3 | ambient 0.75, sun 1.0 (untuned guess), haze 0.004 | 0.30 / 0.80 / 0.91 | yes | yes (0.5) | - | - | - | - | - | yes | yes |
+| TR4 | ambient 0.6, sun 1.0 (untuned guess), haze 0.0025 + colour | 0.24 / 0.80 / 0.85 | yes | yes (1.0) | yes (1.0) | yes (1.0) | yes (1.0) | yes (1.0) | - | yes | yes |
 | TR5 | - | 0.40 / 0.80 / 1.01 | - | - | - | - | - | - | - | - | - |
 | TR6 | - | 0.40 / 0.80 / 1.01 | yes | - | - | - | - | - | - | yes | - |
 | TR7 | - | 0.40 / 0.80 / 1.01 | yes (hall trusses) | yes (1.0) | - | - | yes (1.0) | - | yes (1.0) | yes | yes |
@@ -451,6 +510,24 @@ Static glowing props (`"material"`, same mask):
 | `SHADOW_FADE_TIME` / `SHADOW_HYST` | 0.3 s / 1.5 |
 | `SHADOW_BIAS` / `SHADOW_NORMAL_BIAS` / `SHADOW_BLUR` | 0.05 / 0.6 / 1.5 |
 
+### 3.5 Bloom and haze per track
+
+Bloom: `GLOW_INTENSITY` 0.8 on every track (no `bloom` entry yet). Haze density (opacity at 100 m / 500 m) and colour
+(sampled from the horizon unless overridden):
+
+| Track | haze | at 100 / 500 m | colour | Why |
+|---|---|---|---|---|
+| AL1, AL2, AL22, AL3 | 0 | - | (#174715, #17293b, #17293b, #3a4b6e) | skyline = dark forest / lake band: haze would only darken the distance |
+| CY1, TR2 | 0 | - | (#4e5724, #374a17) | dark green ground band |
+| CL1, CL2, CL3 | 0.0006 | 6 % / 26 % | #8999ae, #8a8478, #beab80 | default |
+| CY2, CY3 | 0.0006 | 6 % / 26 % | #707478, #77706e | default |
+| TR1, TR5 | 0.0006 | 6 % / 26 % | #df781f, #dd9457 (desert) | default, dusty |
+| TR6, TR7 | 0.0006 | 6 % / 26 % | #9a8580, #484b4e | default |
+| TR3 | 0.004 | 33 % / 86 % | #93989e (sampled) | misty, "enchanted" (first step of TODO "Misty mood, TR3") |
+| TR4 | 0.0025 | 22 % / 71 % | (0.11, 0.12, 0.15) set (sampled #000000 = the mountain silhouette) | night city haze; a black haze would only darken |
+
+None of these is tuned in the game yet (one screenshot each of TR3 and TR4, 2026-12-05).
+
 ## 4. Known limits and open points
 - **Props in the probe:** the roadside props keep their StandardMaterial3D and are ambient-only in the car's
   "Reflect scenery" probe (inside-out faces, GRAPHICS.md "Car materials"); in the main view they are lit normally.
@@ -458,8 +535,10 @@ Static glowing props (`"material"`, same mask):
   Not glowing: TR4's fairy-light trees d5, lit facade d11, blinkers d6 / d9, the magenta halo 0/12B0.
 - **Tubes reflect as spheres:** `edge_tube` `length` is carried to `lr_cl.w` but the shader draws spheres; a tube
   needs an axis array and Karis' segment point (GRAPHICS.md "Light reflections on the car").
-- **No bloom:** `glow_enabled` off, linear tonemapper clips at 1; emissive HDR only shows in the probe. What it
-  would take: GRAPHICS.md "Emissive painted lights", last item.
+- **Bloom and haze untuned:** values from two screenshots (TR4 segment 300, TR3 segment 200); no FPS measured.
+  The probe does not bloom; whether it is fogged is not checked. No volumetric fog (lamp cones), no height fog.
+  Haze colour is one colour per track (the horizon's mean at the skyline): a picture whose skyline changes a lot
+  along its width (TR4 dark mountains / grey clouds) can show a slight edge in places.
 - **Pool light shadows are car-only:** lamps light through walls within their range (the track casts no lamp
   shadow); props, other cars and the track do not shadow lamp light. The car's lamp shadow and the sun's car shadow add
   up (by day both show; the sun's is the darker one). The rear-view mirror (a SubViewport) draws them with its own
@@ -553,8 +632,19 @@ how many lamps: "Car shadows from lights" (`--lightshadows=<n>`, 0 = off); only 
 threshold" up (`--lightshadowmin=<f>`). Shadows swap too often: `SHADOW_HYST` up;
 shadow detached from the tyres: `SHADOW_NORMAL_BIAS` / `SHADOW_BIAS` down; acne on the car: up. Sharper: atlas size.
 
+**Bloom stronger / weaker / off:** "Bloom" slider (`--bloom=<k>`, 0 = off); per track: `"bloom"` in `LIGHT_SCENE`;
+bigger halo: weight on the higher `GLOW_LEVELS`; day scenes start to bloom: raise `GLOW_HDR_THRESHOLD` (check the
+pixel difference bloom 1 vs 0 on a day track). A lamp that should bloom more without lighting more: its emissive
+`strength`.
+
+**More / less haze:** "Haze" slider (`--haze=<k>`, 0 = off); per track: `"haze"` in `LIGHT_SCENE` (density per m:
+opacity at d = 1 - exp(-haze × d)). An edge between the fogged scenery and the horizon picture: set `"haze_color"`
+to the picture's colour where the scenery meets it (the sampled colours are in section 3.5), or change
+`HAZE_SAMPLE_ABOVE` / `_BELOW`. Misty TR3: haze plus "Brightness" < 1 and "Shadow contrast" < 0.
+
 **Compare with and without:** `--nolights` (no pool lights, no lamp reflections), `--glow=0` (no emission),
-`--nocarmat` (unlit car), `--noscenery` (no probe), `--reflect=0`, `--lightshadows=0` (no car shadows from lamps); screenshots with `--track=<T> --seg=<n> --cam=<m>
+`--nocarmat` (unlit car), `--noscenery` (no probe), `--reflect=0`, `--lightshadows=0` (no car shadows from lamps),
+`--bloom=0`, `--haze=0`; screenshots with `--track=<T> --seg=<n> --cam=<m>
 --stand --shot=<png> --nopanel` (README / docs/SETUP.md).
 
 ## 6. Checklist for every light change
@@ -566,4 +656,5 @@ shadow detached from the tyres: `SHADOW_NORMAL_BIAS` / `SHADOW_BIAS` down; acne 
 - [ ] TODO.md item ticked or updated.
 - [ ] Check: `verify/track_lights.gd -- --track=<T>` for pool / class / data changes, `verify/shadow_contrast.gd` for
       scene light changes, `verify/car_materials.gd` for car shader changes, `verify/tunnel_light.gd` for tunnel
-      amount changes; `--glowview` for emissive entries.
+      amount changes; `--glowview` for emissive entries; bloom / haze changes: screenshot pair with `--bloom=0` /
+      `--haze=0` and the pixel difference on a day track.
