@@ -166,7 +166,7 @@ const LIGHT_SCENE := {
 	"CY1": {"haze": 0.0}, "TR2": {"haze": 0.0},
 	"TR3": {"ambient": 0.75, "sun": 1.0, "haze": 0.004,      # light guess, untuned; misty ("enchanted")
 		"sun_rot": Vector3(-50, -180, 0)},   # sun rays at the picture's right edge (mirrored: heading 180)
-	"TR5": {"sun_rot": Vector3(-50, 0, 0)},  # the sun disc at x = 0 (mirrored: whole at heading 0, drawn at 22°)
+	"TR5": {"sun_rot": Vector3(-35, 0, 0)},  # the sun disc at x = 0 (mirrored: whole at heading 0, drawn at 22°); 35° = compromise between the drawn sun and brightness
 	"TR4": {"ambient": 0.6, "sun": 1.0, "haze": 0.0025, "haze_color": Color(0.11, 0.12, 0.15)},   # light guess, untuned; night city haze
 	# T variants (docs/LIGHTING.md "Variants"): sun_rot from the brightest / warmest spot of the variant's horizon
 	# picture (heading = its x, elevation = its height above the skyline, clamped to 6 ... 20°), sun_color from that

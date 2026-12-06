@@ -67,8 +67,9 @@ main view; what is above `GLOW_HDR_THRESHOLD` (1.3) also blooms (section 1.6). A
 (`AMBIENT_COLOR`), not the sky; sun white from `SUN_ROTATION_DEG` (-50, 30, 0). A `LIGHT_SCENE` entry can set its
 own `sun_rot`, `sun_color` and `ambient_color` (used by the texture variants, section 1.7). Standard tracks keep
 the defaults, except two whose horizon shows the sun (2026-12-05, section 3.6): TR3 `sun_rot` (-50, -180, 0) (sun
-rays at the picture's right edge, mirrored: heading 180) and TR5 (-50, 0, 0) (the sun disc at x = 0, mirrored: one
-whole sun at heading 0); both keep the 50° elevation, so their brightness balance is unchanged, only the shadows turn.
+rays at the picture's right edge, mirrored: heading 180) and TR5 (-35, 0, 0) (the sun disc at x = 0, mirrored: one
+whole sun at heading 0). TR3 keeps the 50° elevation; TR5 is lowered to 35°, a compromise between the drawn sun (≈ 22°)
+and brightness (Sebastian, 2026-12-05): longer shadows, flat ground a little darker.
 
 Order in `_apply_light_scene` (line 880):
 
@@ -316,7 +317,7 @@ game into the constants or data files.
 | Sun energy | `SUN_ENERGY` l.114 | 0.8 | ≥ 0 | sunlit brightness | base of `LIGHT_SCENE.sun`; coat glint ∝ sun energy | constant (global) or `LIGHT_SCENE.sun` (per track) | label of "Brightness" / "Shadow contrast" shows the result |
 | Ambient energy | `AMBIENT_ENERGY` l.116 | 0.4 | ≥ 0 | brightness of shadows and faces away from the sun | everything lit by the scene: track, props, car, probe, mirror env | constant (global) or `LIGHT_SCENE.ambient` | "Ambient" label |
 | Ambient colour | `AMBIENT_COLOR` l.115, per scene `LIGHT_SCENE.ambient_color` | white | colour | tint of shadows | not the sky (a horizon picture does not tint the track); the variant presets set a warm / grey one | constant / table | - |
-| Track light scene | `LIGHT_SCENE` | TR3 {ambient 0.75, sun 1.0, haze 0.004, sun_rot (-50, -180, 0)}, TR5 {sun_rot (-50, 0, 0)}, TR4 {ambient 0.6, sun 1.0, haze 0.0025, haze_color}, haze 0 on AL1/AL2/AL22/AL3/CY1/TR2; others 1.0; variant entries "<T>/T" (3.6) | fields `ambient`, `sun`, `brightness` (1.0), `contrast` (0.0), `bloom`, `haze`, `haze_color` (2.5), `sun_rot`, `sun_color`, `ambient_color`; variant entries also `preset` | per-track factors, see 1.1; variants 1.7 | sliders multiply / add on top | edit the table | `verify/shadow_contrast.gd` (iterates every listed track and variant) |
+| Track light scene | `LIGHT_SCENE` | TR3 {ambient 0.75, sun 1.0, haze 0.004, sun_rot (-50, -180, 0)}, TR5 {sun_rot (-35, 0, 0)}, TR4 {ambient 0.6, sun 1.0, haze 0.0025, haze_color}, haze 0 on AL1/AL2/AL22/AL3/CY1/TR2; others 1.0; variant entries "<T>/T" (3.6) | fields `ambient`, `sun`, `brightness` (1.0), `contrast` (0.0), `bloom`, `haze`, `haze_color` (2.5), `sun_rot`, `sun_color`, `ambient_color`; variant entries also `preset` | per-track factors, see 1.1; variants 1.7 | sliders multiply / add on top | edit the table | `verify/shadow_contrast.gd` (iterates every listed track and variant) |
 | Variant presets | `LIGHT_PRESETS` | evening, overcast (1.7) | fields as `LIGHT_SCENE` | shared base of the T entries | the variant entry's own fields win | edit the table | `verify/shadow_contrast.gd` |
 | Texture variant | `variant`, "Variant" selector (`_scan_variants`), `_apply_variant` | Standard | Standard, Evening (T), Rally (R): what `tracks/<T>/var/` holds | textures, horizon, animated frames, light scene, lamp colours | the track is reloaded | panel, `--variant=T\|R` | `verify/variants.gd -- --track=<T>` |
 | "Ambient" slider | `ambient_k`, `AMBIENT_K_MAX` l.131, `_add_ambient_control` | 1.0 | 0 ... 1.5 (step 0.05) | ambient × k | before brightness and contrast; also darkens L | panel, `--ambient=<k>` | label |
@@ -633,8 +634,8 @@ Sun check 2026-12-05 (every horizon picture, standard and T, looked at; heading 
 mirrored picture heading 180 is the right edge). Changed: CL3 / TR1 / TR2 T to heading 0 (the whole mirrored sun,
 GRAPHICS.md "Horizon mirror"), CL2 T to the glow's centre, and two standard tracks: TR3 (sun rays at the right edge,
 x ≈ 900 of 940 -> heading 180 on the mirror fold; was the default 330°, about the opposite side) and TR5 (sun disc at
-x = 0, drawn at ≈ 22° elevation -> heading 0; was 330°). Both standard ones keep the default 50° elevation (a 22° sun
-would make TR5 a third darker, `L = sun × sin(el) + ambient`). Kept: AL1, AL3, CL1, CY1, CY2, CY3, TR6, TR7 T (broad
+x = 0, drawn at ≈ 22° elevation -> heading 0; was 330°). TR3 keeps the default 50° elevation; TR5 uses 35°, a
+compromise (a 22° sun would make TR5 a third darker, `L = sun × sin(el) + ambient`; 35° costs about 15 %). Kept: AL1, AL3, CL1, CY1, CY2, CY3, TR6, TR7 T (broad
 glows with no disc, the estimated spot lies inside them; CY2's glow is at both edges, so 179° is right on the seam)
 and AL2 / AL22 T (the glow is centred near 93°). The other standard pictures show no sun (day skies, TR4 night). The circuits' T pictures place the skyline with the 3D ring
 (`HORIZON_RING_LO`), the open roads with the picture's centre row (CL3 T: 0, the standard row 64 is used).
