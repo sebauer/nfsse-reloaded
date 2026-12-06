@@ -71,11 +71,24 @@ rays at the picture's right edge, mirrored: heading 180) and TR5 (-35, 0, 0) (th
 whole sun at heading 0). TR3 keeps the 50° elevation; TR5 is lowered to 35°, a compromise between the drawn sun (≈ 22°)
 and brightness (Sebastian, 2026-12-05): longer shadows, flat ground a little darker.
 
+Sun direction live (2026-12-05): the panel's "Sun elevation" (2 ... 85°) and "Sun heading" (0 ... 359°) sliders
+(`_add_sun_controls`, step 1°) start at the scene's `sun_rot` (track + variant entry, else `SUN_ROTATION_DEG`) and go
+back to it on every track or variant change (`_reset_sun`). They put `x = -elevation`, `y = -heading` into the sun
+(`sun_rot_with`); untouched (NAN), the scene's `sun_rot` is used bit-exactly. A move re-runs `_apply_light_scene`
+(so `contrast_light`, the mirror's tunnel environment, the coat's glint and bloom / haze see the new elevation) and
+turns the props' sun-facing shadow copies again from their rest pose (`_turn_sun_shadows`, only when the rotation
+changed): the result equals that `sun_rot` written into `LIGHT_SCENE`. The sun's and ambient's energies stay the
+scene's, so a lower sun lights level ground less (`L = sun × sin(el) + ambient`), exactly as a table entry would.
+`--sunelev=<deg>` / `--sunheading=<deg>` replace the scene's values on every track (they persist across track changes
+like `--haze`; the sliders reset to the option's value, not the scene's). Labels: "Sun elevation 12° (track 12°)".
+Use them to find a `sun_rot`, then bake it into `LIGHT_SCENE`.
+
 Order in `_apply_light_scene` (line 880):
 
 0. `light_scene(track, variant)`: the track's entry with the variant's preset and entry laid over it (section 1.7);
-   "LIGHT_SCENE.x" below means this merged entry. `_apply_sun_dir()` sets the sun's rotation (also called by
-   `_on_track_selected` before the model loads: the sun-facing prop shadow copies are turned once at load).
+   "LIGHT_SCENE.x" below means this merged entry. `_apply_sun_dir()` sets the sun's rotation (`sun_rot` with the
+   "Sun elevation" / "Sun heading" sliders on top; also called by `_on_track_selected` before the model loads: the
+   sun-facing prop shadow copies are turned at load, and again by `_turn_sun_shadows` when a sun slider moves).
 1. `scene_light(track, ambient_k)` (line 847): `ambient = AMBIENT_ENERGY × LIGHT_SCENE.ambient × ambient_k`,
    `sun = SUN_ENERGY × LIGHT_SCENE.sun` (factors default 1.0 for unlisted tracks and the test ground).
 2. `scene_brightness(track, brightness_k)` (line 852): `k = LIGHT_SCENE.brightness × brightness_k`; sun and
@@ -285,7 +298,7 @@ for the light:
   (1.0, 0.8, 0.6), ambient colour (1.0, 0.87, 0.76): a level surface ≈ 0.83 at 20° sun elevation, ≈ 0.55 at 6°.
   `overcast` (TR1, TR2, TR3, TR7: grey / stormy skies) = ambient × 1.7, sun × 0.4, contrast -0.3, sun colour
   (0.9, 0.92, 0.95), ambient colour (0.93, 0.95, 1.0): flat grey light, weak shadows, a weak coat glint (the sky shader
-  draws no sun disc in any case).
+  draws no sun disc in any case). TR1 and TR2 T override it (section 3.6): ambient × 1.42, sun × 1.1, contrast -0.1.
 - **Sun direction per variant** (`sun_rot`): estimated from the variant's horizon picture: the brightest / warmest
   spot above the skyline (luminance + 0.3 × (r - b), smoothed over 15 × 5 pixels, rows from 6 down to the skyline);
   heading = its x / width × span_deg (180° per width on every track, the first copy on the mirrored circuits),
@@ -312,7 +325,9 @@ game into the constants or data files.
 
 | Knob | Where | Default | Range | Effect | Interactions | Change | Check |
 |---|---|---|---|---|---|---|---|
-| Sun direction | `SUN_ROTATION_DEG` l.113, per scene `LIGHT_SCENE.sun_rot` (x = -elevation, y = -heading of the sun) | (-50, 30, 0)°: 50° elevation; T variants see 3.6 | any | shadow direction, sin(elevation) in L and in `contrast_light` | `_apply_sun_dir` before the model loads (the sun-facing prop shadow copies are turned once at load); the coat glint's `sun_dir` (`_car_sun`); call `_apply_light_scene` again if it changes at run time | constant / table | `verify/shadow_contrast.gd` (elevations 15 ... 85°), `verify/variants.gd` |
+| Sun direction | `SUN_ROTATION_DEG` l.113, per scene `LIGHT_SCENE.sun_rot` (x = -elevation, y = -heading of the sun) | (-50, 30, 0)°: 50° elevation; T variants see 3.6 | any | shadow direction, sin(elevation) in L and in `contrast_light` | `_apply_sun_dir` before the model loads (the sun-facing prop shadow copies are turned at load, `_turn_sun_shadows` after a slider move); the coat glint's `sun_dir` (`_car_sun`); live: "Sun elevation" / "Sun heading" sliders | constant / table | `verify/shadow_contrast.gd` (elevations 15 ... 85°), `verify/variants.gd` |
+| "Sun elevation" slider | `sun_elev_set` (NAN = scene), `SUN_ELEV_MIN/_MAX`, `_add_sun_controls` | the scene's `sun_rot` elevation | 2 ... 85° (step 1) | sun height: shadow length, `sin(el)` in L (energies stay the scene's) | reset on track / variant change (`_reset_sun`); re-runs `_apply_light_scene` and `_turn_sun_shadows`; = that `sun_rot` in `LIGHT_SCENE` | panel, `--sunelev=<deg>` (all tracks) | label "(track N°)", `verify/shadow_contrast.gd` section 3 |
+| "Sun heading" slider | `sun_heading_set` (NAN = scene) | the scene's heading | 0 ... 359° (step 1), `sun_rot.y = -heading` | shadow direction | as "Sun elevation" | panel, `--sunheading=<deg>` (all tracks) | label, `verify/shadow_contrast.gd` section 3 |
 | Sun colour | `LIGHT_SCENE.sun_color` | white | colour | tint of sunlit surfaces | coat glint colour | table (presets, 1.7) | - |
 | Sun energy | `SUN_ENERGY` l.114 | 0.8 | ≥ 0 | sunlit brightness | base of `LIGHT_SCENE.sun`; coat glint ∝ sun energy | constant (global) or `LIGHT_SCENE.sun` (per track) | label of "Brightness" / "Shadow contrast" shows the result |
 | Ambient energy | `AMBIENT_ENERGY` l.116 | 0.4 | ≥ 0 | brightness of shadows and faces away from the sun | everything lit by the scene: track, props, car, probe, mirror env | constant (global) or `LIGHT_SCENE.ambient` | "Ambient" label |
@@ -622,13 +637,25 @@ line (haze density = the track's: 0 on AL1, AL2, AL22, AL3, CY1, TR2). All untun
 | CY1 | evening | (-20, -153): 153°, 20° (25.6) | yellow clouds, right | est. (1.0, 0.99, 0.73) | (haze 0) |
 | CY2 | evening | (-20, -179): 179°, 20° (28.4) | bright cloud, right edge | preset | set (0.42, 0.36, 0.34); auto (0.23, 0.19, 0.17) = dark skyline |
 | CY3 | evening | (-20, -3): 3°, 20° (24.3) | top left corner (the grey sky has no clear spot: weakest estimate) | preset | auto (0.34, 0.32, 0.26) |
-| TR1 | overcast | (-12, 0): 0°, 12° | the sun disc at the skyline, half at x = 0: mirrored, whole at heading 0 (was 1°) | preset | set (0.45, 0.38, 0.32); auto (0.41, 0.24, 0.10) = red rock |
-| TR2 | overcast | (-12, 0): 0°, 12° | the sun disc at the hills, half at x = 0: mirrored, whole at heading 0 (was 1°) | preset | (haze 0) |
+| TR1 | overcast + own light (below) | (-12, 0): 0°, 12° | the sun disc at the skyline, half at x = 0: mirrored, whole at heading 0 (was 1°) | preset | set (0.45, 0.38, 0.32); auto (0.41, 0.24, 0.10) = red rock |
+| TR2 | overcast + own light (below) | (-12, 0): 0°, 12° | the sun disc at the hills, half at x = 0: mirrored, whole at heading 0 (was 1°) | preset | (haze 0) |
 | TR3 | overcast | (-6, -104): 104°, 6° (5.6) | bright mist in the lake gap | preset | auto (0.42, 0.42, 0.43) (haze 0.004) |
 | TR6 | evening | (-6, -126): 126°, 6° (5.8) | orange glow beside the butte | est. (1.0, 0.84, 0.54) | set (0.5, 0.36, 0.3); auto (0.23, 0.13, 0.10) = dark rock |
 | TR7 | overcast | (-18, -133): 133°, 18° | lighter clouds over the city, right | preset | auto (0.28, 0.29, 0.30) |
 
 TR4 (only R) and TR5 (neither) have no T.
+
+TR1 and TR2 T (2026-12-05, Sebastian: keep the overcast mood, but some shadow): their mirrored horizons show one whole
+sun at heading 0, but the plain preset left almost no shadow (shadowed ground only 7 % darker than sunlit). Their
+entries keep the preset (colours, grey cool flat look) and set ambient × 1.42, sun × 1.1, contrast -0.1. At 12°:
+
+| | ambient × / sun × / contrast | final ambient / sun energy | L (level, sunlit) | shadowed ground vs L |
+|---|---|---|---|---|
+| preset only (before) | 1.7 / 0.4 / -0.3 | 0.696 / 0.243 | 0.747 | -7 % |
+| TR1, TR2 T (now) | 1.42 / 1.1 / -0.1 | 0.583 / 0.810 | 0.751 (+0.6 %) | -22 % (soft, visible) |
+
+Faces turned towards the 12° sun get brighter (≈ 0.58 + 0.79 = 1.37 vs 0.93), faces away darker (0.58 vs 0.70).
+TR3 / TR7 T and the preset are unchanged.
 
 Sun check 2026-12-05 (every horizon picture, standard and T, looked at; heading = x / width × 180°, 0 at x = 0; on a
 mirrored picture heading 180 is the right edge). Changed: CL3 / TR1 / TR2 T to heading 0 (the whole mirrored sun,

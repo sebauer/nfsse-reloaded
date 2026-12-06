@@ -78,6 +78,15 @@ var brightness_label: Label            # its label (shows the resulting ambient 
 var shadow_contrast := 0.0             # game panel "Shadow contrast" (--shadowcontrast=<c>, -1 ... 1): + the track's LIGHT_SCENE
 									   # contrast (SHADOW_CONTRAST_MAX_REDUCTION, SHADOW_FLATTEN_MAX)
 var contrast_label: Label              # its label (shows the final ambient and sun energy)
+var sun_elev_cli := NAN                # --sunelev=<deg> (SUN_ELEV_MIN ... _MAX): replaces the scene's sun elevation, every track
+var sun_heading_cli := NAN             # --sunheading=<deg> (0 ... 359): replaces the scene's sun heading, every track
+var sun_elev_set := NAN                # game panel "Sun elevation" in degrees (NAN = the scene's sun_rot); back to
+var sun_heading_set := NAN             # sun_*_cli on every track / variant change (_reset_sun); "Sun heading" likewise
+var sun_elev_slider: HSlider
+var sun_heading_slider: HSlider
+var sun_elev_label: Label
+var sun_heading_label: Label
+var sun_shadow_rot := Vector3.ZERO     # the sun rotation the props' sun-facing shadow copies are turned to
 var bloom_k := 1.0                     # game panel "Bloom" (--bloom=<k>, 0 ... BLOOM_K_MAX): × the track's bloom
 var bloom_label: Label
 var haze_k := 1.0                      # game panel "Haze" (--haze=<k>, 0 ... HAZE_K_MAX): × the track's haze density
@@ -138,6 +147,9 @@ const HORIZON_MIRROR_MODES := ["auto", "on", "off"]
 ## Default sun direction (rotation of the DirectionalLight3D in degrees: x = -elevation, y = yaw = -heading of the
 ## sun, heading as the horizon picture: image x / width × span_deg). A LIGHT_SCENE entry can set its own "sun_rot".
 const SUN_ROTATION_DEG := Vector3(-50, 30, 0)
+## Range of the panel's "Sun elevation" slider and --sunelev (degrees); "Sun heading" / --sunheading is 0 ... 359.
+const SUN_ELEV_MIN := 2.0
+const SUN_ELEV_MAX := 85.0
 const SUN_ENERGY := 0.8
 const AMBIENT_COLOR := Color(1, 1, 1)
 const AMBIENT_ENERGY := 0.4
@@ -147,7 +159,8 @@ const AMBIENT_ENERGY := 0.4
 ## one; a variant without an entry (all R) uses the track's. Optional fields for every entry: "sun_rot" (Vector3, the
 ## sun's rotation in degrees, default SUN_ROTATION_DEG), "sun_color" (default white), "ambient_color" (default
 ## AMBIENT_COLOR). The game panel's "Ambient" slider (ambient_k, --ambient=<k>, 0 ... 1.5, default 1)
-## multiplies the ambient on top (_apply_light_scene). Optional fields per track (not set for any track yet):
+## multiplies the ambient on top (_apply_light_scene). Optional fields per track (contrast: the overcast preset, TR1 and
+## TR2 T; brightness: the evening preset):
 ## "brightness" (default 1.0; × the "Brightness" slider, scales sun and ambient together) and "contrast" (default 0.0;
 ## + the "Shadow contrast" slider, the sum clamped to -1 ... 1). Order: scene_light (ambient, sun, "Ambient") ->
 ## × brightness (both) -> contrast_light. Everything lit by the scene follows: the track, props and car
@@ -187,8 +200,12 @@ const LIGHT_SCENE := {
 	"CY3/T": {"preset": "evening", "sun_rot": Vector3(-20, -3, 0)},
 	"TR6/T": {"preset": "evening", "sun_rot": Vector3(-6, -126, 0), "sun_color": Color(1.0, 0.84, 0.54),
 		"haze_color": Color(0.5, 0.36, 0.3)},
-	"TR1/T": {"preset": "overcast", "sun_rot": Vector3(-12, 0, 0), "haze_color": Color(0.45, 0.38, 0.32)},
-	"TR2/T": {"preset": "overcast", "sun_rot": Vector3(-12, 0, 0)},
+	# TR1, TR2 T: the horizon shows a whole sun, so a soft shadow (still overcast: grey, cool, flat): more sun, less
+	# ambient and contrast than the preset at the same level-ground L (12°: 0.751 vs the preset's 0.747); shadowed
+	# ground 22 % darker instead of 7 %.
+	"TR1/T": {"preset": "overcast", "sun_rot": Vector3(-12, 0, 0), "haze_color": Color(0.45, 0.38, 0.32),
+		"ambient": 1.42, "sun": 1.1, "contrast": -0.1},
+	"TR2/T": {"preset": "overcast", "sun_rot": Vector3(-12, 0, 0), "ambient": 1.42, "sun": 1.1, "contrast": -0.1},
 	"TR3/T": {"preset": "overcast", "sun_rot": Vector3(-6, -104, 0)},
 	"TR7/T": {"preset": "overcast", "sun_rot": Vector3(-18, -133, 0)},
 }
@@ -790,7 +807,9 @@ func _on_track_selected(i: int) -> void:
 		road = TrackRoad.load_json("%s/%s/%s_road.json" % [TRACK_DIR, t, t])
 		if road == null: status.text = "Cannot read road JSON: " + t
 	_scan_variants(road.track_name if road != null else "")
+	_reset_sun()         # the sun sliders back to the scene's values (or --sunelev / --sunheading)
 	_apply_sun_dir()     # before the props: their sun-facing shadows are turned to it
+	sun_shadow_rot = sun.rotation_degrees
 	var vdir := "%s/%s/var/%s" % [TRACK_DIR, road.track_name, variant] if road != null and variant != "" else ""
 	flat_root.visible = road == null
 	skid_mm.multimesh.visible_instance_count = 0; skid_i = 0; skid_live.clear()
@@ -853,7 +872,20 @@ func _collect_props(model: Node3D) -> void:
 ## line to face the sun (shadows only; a child, hidden while the prop lies knocked over); the plane itself casts
 ## none and its material receives none, else the crossing copy would shade half of it. Reloaded only.
 func _add_sun_facing_shadow(mi: MeshInstance3D) -> void:
-	var g := mi.global_transform; var c := Vector3.ZERO; var t := Vector3.ZERO
+	var x: Variant = _sun_shadow_xform(mi, mi.global_transform)
+	if x == null: return
+	var copy := MeshInstance3D.new(); copy.mesh = mi.mesh; copy.name = "sun_shadow"
+	copy.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_SHADOWS_ONLY
+	mi.add_child(copy); copy.global_transform = x
+	mi.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+	for s in mi.mesh.get_surface_count():
+		var bm := mi.mesh.surface_get_material(s) as BaseMaterial3D
+		if bm: bm.disable_receive_shadows = true
+
+## Global transform of the sun-facing shadow copy of plane `mi` standing at global transform `g` (its rest pose):
+## turned about its vertical centre line to face the current sun. null if the plane or the sun is (near) vertical.
+func _sun_shadow_xform(mi: MeshInstance3D, g: Transform3D) -> Variant:
+	var c := Vector3.ZERO; var t := Vector3.ZERO
 	var v: PackedVector3Array = mi.mesh.surface_get_arrays(0)[Mesh.ARRAY_VERTEX]
 	for a in v.size():
 		c += g * v[a] / v.size()
@@ -861,17 +893,23 @@ func _add_sun_facing_shadow(mi: MeshInstance3D) -> void:
 			var d := g * v[b] - g * v[a]; d.y = 0.0
 			if d.length() > t.length(): t = d
 	var l := -sun.basis.z; var want := Vector3(-l.z, 0.0, l.x)    # horizontal, across the sun's direction
-	if t.length() < 0.01 or want.length() < 0.01: return
+	if t.length() < 0.01 or want.length() < 0.01: return null
 	var ang := t.signed_angle_to(want, Vector3.UP)
 	ang = wrapf(ang, -PI / 2.0, PI / 2.0)                      # a plane has no front: turn by at most 90°
 	var r := Basis(Vector3.UP, ang)
-	var copy := MeshInstance3D.new(); copy.mesh = mi.mesh; copy.name = "sun_shadow"
-	copy.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_SHADOWS_ONLY
-	mi.add_child(copy); copy.global_transform = Transform3D(r, c - r * c) * g
-	mi.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
-	for s in mi.mesh.get_surface_count():
-		var bm := mi.mesh.surface_get_material(s) as BaseMaterial3D
-		if bm: bm.disable_receive_shadows = true
+	return Transform3D(r, c - r * c) * g
+
+## The sun moved at run time ("Sun elevation" / "Sun heading"): turns every sun-facing shadow copy to it again, from
+## its prop's rest pose (prop_rest), as _add_sun_facing_shadow would have at load with that sun.
+func _turn_sun_shadows() -> void:
+	sun_shadow_rot = sun.rotation_degrees
+	for arr: Array in prop_meshes.values():
+		for nd: Node in arr:
+			var copy := nd.get_node_or_null("sun_shadow") as MeshInstance3D
+			if copy == null or not prop_rest.has(nd): continue
+			var g: Transform3D = prop_rest[nd]
+			var x: Variant = _sun_shadow_xform(nd as MeshInstance3D, g)
+			if x != null: copy.transform = g.affine_inverse() * (x as Transform3D)
 
 ## Animated props (EXE 0x595f6, toolkit/docs/EXE.md "Animated props"): a description with flag bit 2 draws texture
 ## slot `texture + (clock / delay) % frames`, clock = the 60 Hz race clock [0x65c94] (race_start.clock, +2 per tick),
@@ -1148,8 +1186,27 @@ static func scene_contrast(track: String, c: float, v: String = "") -> float:
 ## Sun direction of the selected track and variant (LIGHT_SCENE "sun_rot", default SUN_ROTATION_DEG). Before the
 ## track model is loaded: the sun-facing prop shadows (_add_sun_facing_shadow) are turned to it.
 func _apply_sun_dir() -> void:
+	sun.rotation_degrees = sun_rot_with(_scene_sun_rot(), sun_elev_set, sun_heading_set)
+
+## The scene's sun rotation of the selected track and variant (LIGHT_SCENE "sun_rot", default SUN_ROTATION_DEG).
+func _scene_sun_rot() -> Vector3:
 	var track: String = road.track_name if road != null else ""
-	sun.rotation_degrees = light_scene(track, variant).get("sun_rot", SUN_ROTATION_DEG)
+	return light_scene(track, variant).get("sun_rot", SUN_ROTATION_DEG)
+
+## Sun rotation `rot` (degrees) with elevation `elev` and heading `heading` (degrees) put in where they are not NAN:
+## x = -elevation, y = -heading. Both NAN: `rot` unchanged (bit-exact).
+static func sun_rot_with(rot: Vector3, elev: float, heading: float) -> Vector3:
+	if not is_nan(elev): rot.x = -elev
+	if not is_nan(heading): rot.y = -heading
+	return rot
+
+## Elevation and heading in degrees (heading 0 ... 360) of sun rotation `rot`.
+static func sun_elev_heading(rot: Vector3) -> Vector2:
+	return Vector2(-rot.x, fposmod(-rot.y, 360.0))
+
+## On a track or variant change: the sun sliders back to the scene's values, or to --sunelev / --sunheading.
+func _reset_sun() -> void:
+	sun_elev_set = sun_elev_cli; sun_heading_set = sun_heading_cli
 
 ## Shadow contrast c (-1 ... 1) on a scene light (ambient, sun energy) for a sun at sin(elevation) = sin_el:
 ## Vector2(ambient', sun') with the same sun × sin_el + ambient. c > 0: ambient × (1 - SHADOW_CONTRAST_MAX_REDUCTION c);
@@ -1170,12 +1227,13 @@ func _sun_sin_elevation() -> float:
 
 ## Ambient and sun of the selected track (scene_light), × the brightness (scene_brightness), with the shadow contrast
 ## on top (scene_contrast, contrast_light), into the environment, the mirror's tunnel environment and the coat's sun
-## glint. Called on a track change and by the "Ambient", "Brightness" and "Shadow contrast" sliders; call it again if
-## the sun's elevation ever changes.
+## glint. Called on a track change and by the "Ambient", "Brightness", "Shadow contrast", "Sun elevation" and "Sun
+## heading" sliders (it sets the sun direction itself, _apply_sun_dir, and re-turns the prop shadows if it moved).
 func _apply_light_scene() -> void:
 	var track: String = road.track_name if road != null else ""
 	var ls := light_scene(track, variant)
 	_apply_sun_dir()
+	if sun.rotation_degrees != sun_shadow_rot: _turn_sun_shadows()   # only after a sun slider moved
 	var base := scene_light(track, ambient_k, variant)
 	var kb := scene_brightness(track, brightness_k, variant)
 	var bright := base * kb
@@ -1200,6 +1258,11 @@ func _apply_light_scene() -> void:
 		var tc := scene_contrast(track, 0.0, variant)
 		contrast_label.text = "Shadow contrast %+.2f (%sambient %.2f, sun %.2f)" % [shadow_contrast,
 			"track %+.2f = %+.2f, " % [tc, ce] if tc != 0.0 else "", fin.x, fin.y]
+	if sun_elev_label != null:
+		var eh := sun_elev_heading(sun.rotation_degrees); var se := sun_elev_heading(_scene_sun_rot())
+		sun_elev_label.text = "Sun elevation %.0f° (track %.0f°)" % [eh.x, se.x]
+		sun_heading_label.text = "Sun heading %.0f° (track %.0f°)" % [eh.y, se.y]
+		sun_elev_slider.set_value_no_signal(eh.x); sun_heading_slider.set_value_no_signal(eh.y)
 
 ## The game draws the picture's rows flat, HORIZON_ROW_SCALE screen rows each, around the projected horizon,
 ## so in angle the picture depends on the view's fov (f = 320 / tan(fov / 2)): taller in the cockpit (85°)
@@ -1723,6 +1786,7 @@ func _build_ui() -> void:
 	var tun_row := HBoxContainer.new(); box.add_child(tun_row)
 	for w: Control in [tun, fade_label, fade]: tun_row.add_child(w)
 	_add_shadow_controls(box)
+	_add_sun_controls(box)
 	_add_ambient_control(box)
 	_add_brightness_control(box)
 	_add_shadow_contrast_control(box)
@@ -1845,6 +1909,39 @@ func _add_shadow_controls(box: VBoxContainer) -> void:
 	ds.value_changed.connect(dist); dist.call(ds.value)   # (a Range outside the tree emits no value_changed)
 	var drow := HBoxContainer.new(); box.add_child(drow); drow.add_child(dl); drow.add_child(ds)
 	var arow := HBoxContainer.new(); box.add_child(arow); arow.add_child(al); arow.add_child(an)
+
+## Game panel, light group (Reloaded only): "Sun elevation" (SUN_ELEV_MIN ... _MAX degrees) and "Sun heading"
+## (0 ... 359 degrees, the horizon picture's sense: sun_rot.y = -heading) sliders, step 1. They start at the scene's
+## sun_rot (LIGHT_SCENE incl. the variant, else SUN_ROTATION_DEG) and go back to it on every track or variant change
+## (_reset_sun). --sunelev=<deg> / --sunheading=<deg> replace the scene's value on every track (they persist across
+## track changes like the other options; the slider then resets to the option's value). Moving one turns the sun
+## live and re-runs _apply_light_scene (contrast_light with the new elevation, mirror environment, the coat's glint,
+## bloom / haze) and turns the props' sun-facing shadow copies (_turn_sun_shadows): the same as that sun_rot in
+## LIGHT_SCENE. Labels: the value and the scene's value.
+func _add_sun_controls(box: VBoxContainer) -> void:
+	for a in OS.get_cmdline_user_args():
+		if a.begins_with("--sunelev="): sun_elev_cli = clampf(float(a.substr(10)), SUN_ELEV_MIN, SUN_ELEV_MAX)
+		if a.begins_with("--sunheading="): sun_heading_cli = fposmod(float(a.substr(13)), 360.0)
+	_reset_sun()
+	var mk := func(lo: float, hi: float, tip: String, on_change: Callable) -> Array:
+		var l := Label.new(); l.add_theme_font_size_override("font_size", 13)
+		l.add_theme_color_override("font_color", Color(1, 0.85, 0.3))
+		var sl := HSlider.new(); sl.min_value = lo; sl.max_value = hi; sl.step = 1.0
+		sl.focus_mode = Control.FOCUS_NONE; sl.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+		sl.size_flags_vertical = Control.SIZE_SHRINK_CENTER
+		sl.tooltip_text = tip; l.tooltip_text = tip; l.mouse_filter = Control.MOUSE_FILTER_PASS
+		sl.value_changed.connect(on_change)
+		var row := HBoxContainer.new(); box.add_child(row); row.add_child(l); row.add_child(sl)
+		return [l, sl]
+	var e: Array = mk.call(SUN_ELEV_MIN, SUN_ELEV_MAX,
+		"Sun height above the horizon in degrees (track = the scene's value; reset on a track change).\n"
+		+ "Sun and ambient energy stay the scene's: a level surface gets L = sun × sin(elevation) + ambient (lower = darker)",
+		func(v: float) -> void: sun_elev_set = v; _apply_light_scene())
+	var h: Array = mk.call(0.0, 359.0,
+		"Sun direction in degrees as in the horizon picture (0 = its x = 0, growing with x; reset on a track change)",
+		func(v: float) -> void: sun_heading_set = v; _apply_light_scene())
+	sun_elev_label = e[0]; sun_elev_slider = e[1]; sun_heading_label = h[0]; sun_heading_slider = h[1]
+	_apply_light_scene()
 
 ## Game panel, light group (Reloaded only): "Ambient" slider, 0 ... AMBIENT_K_MAX × the track's ambient (LIGHT_SCENE),
 ## default 1, --ambient=<k>; applied at once (_apply_light_scene). The label shows the resulting ambient energy.
