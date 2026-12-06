@@ -28,6 +28,22 @@ the shadows get darker (they keep the ambient part only) and a level sunlit surf
 own colour (sun 0.61 + ambient). Two optional fields per track (none set yet; the owner tunes them with the sliders
 first): `"brightness"` (default 1.0) and `"contrast"` (default 0.0), see the next two paragraphs.
 
+Texture variants (Reloaded, 2026-12-05; knobs and per-track values: LIGHTING.md 1.7 / 3.6). The game has an evening /
+weather texture set per track (`T01`, switched in the track menu) and the rally cheat's (`R01`); the "Variant" selector
+(`--variant=T|R`) swaps the glb's textures for them by material name (toolkit `fam.py textures`, the converter's names
+and decoding: the `001` export is pixel-identical to the glb's own textures on all 17 models, except TR2 `ga00`).
+Reasoning for the light: the T textures hardly darken (mean ±1, toolkit FORMATS.md), so the evening look must come from
+the light; the T horizons show where the bright sky is, so the sun's heading and (low) elevation are read from the
+picture's brightest / warmest spot with the same mapping the sky shader uses (heading = x / width × 180°, rows above
+the skyline -> elevation by the chase view's projection). That makes the shadows fall away from the glow in the
+picture. A real elevation of 1 ... 3° (CL2, CL3: the sun on the sea line) would leave the ground unlit (sun × sin 2°)
+and stretch every shadow over the road, so it is clamped to 6 ... 20°. Overcast pictures (TR1, TR2, TR3, TR7) get a
+flat grey light instead (weak sun, flattened shadows): their sun disc, where there is one, sits low in grey haze. The
+haze colour is sampled from the shown picture, so it follows the variant; a few T skylines are a dark rock band or a
+glare line, there it is set by hand. The variant's alpha masks, emissive masks and far-glow peaks are rebuilt from its
+own textures (the swap runs before `_fix_alpha_materials` / `_track_materials`); runtime-loaded PNGs get mipmaps and
+filled transparent edges like the editor's import. Not compared with the game.
+
 Brightness (Reloaded only, game panel "Brightness" in the light group, yellow, 0.3 ... 1.5, default 1;
 `--brightness=<k>`; `main.gd` `BRIGHTNESS_K_MIN` / `_MAX`, `scene_brightness`): scales sun AND ambient together, so
 their ratio (the shadow contrast) stays and a level sunlit surface L scales by the factor. Effective factor = the
