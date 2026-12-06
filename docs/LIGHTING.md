@@ -109,6 +109,27 @@ Set on the glb material (frame 0, so it glows with "Animated props" off) and on 
 entry with `"material"` (the glb material name of a static bitmap slot or a 3D model's texture) instead of `"descr"`
 gets the same mask on its own picture, once per material (`main.gd` `_static_sprite_emission`).
 
+**Far glow** (`far_glow`, `FAR_GLOW_DEFAULT` 1, panel "Far glow" 0 ... 2, `--farglow=<k>`; 2026-12-05). Without it
+a thin painted light seen from afar (TR4 obelisk stripes and barrier tubes at 100 ... 500 m) is averaged with its
+dark surroundings by the texture's mipmaps: the sprite emission drops with the coverage, and on the track textures
+the mask even vanishes (it is taken from the averaged texel, whose luminance falls below `threshold.lo`). Its
+emission then stays below the bloom threshold (1.3, section 1.6): a thin line, no halo. Every emissive texture now
+also has a **peak mip chain** (`_peak_mips`: each level the per-channel maximum of its 2 × 2 source block instead
+of the mean), so the light keeps its peak value at every distance:
+
+    track (TRACK_EMISSION): peak  = texel × mask per texel (box applied, sRGB, `_track_peak_emission`), sampled
+                                    as uniform `emit_peak`
+                            e     = e_old + far_glow × clamp(mip level, 0, 1) × (peak − e_old),  e_old = texel × mask
+                                    (mip level from the UV derivatives × texture size: texels ≥ 1 px get e_old)
+    sprites:                texture = mean chain + far_glow × (peak chain − mean chain), per byte, mip 1 and below
+                                    (`_far_glow_texture`, `_compose_far_glow`; mip 0 is the same in both)
+
+0 = exactly the old emission; 1 = the peak (a far light stays as bright as near, about 1 ... 2 px wide); above 1
+extrapolates (brighter than the peak far away, clamped at 0 ... 255 for sprites). Near lights do not change at any
+value (TR4 segment 300: the near obelisk's mean 122.0 at 0, 122.1 at 1). Cost: one extra texture per emissive
+material / sprite frame, built at load (TR4: +≈ 100 ms for the 32 sprite textures); the slider recomposes the
+sprite textures (≈ 20 ms on TR4).
+
 ### 1.3 Pool lights (track_lights.gd)
 
 `POOL_SIZE` OmniLight3D, `light_specular` 0.5, follow the camera (shadows: only the car's, from a few of them, 1.5). Each frame the lamps of the nodes from
@@ -212,7 +233,10 @@ sunlit surface is L ≈ 1.01, a steep sun-facing face ≈ 1.2 (sun 0.8 + ambient
 AL1 / CL1 / TR1 differ by less than 0.002 / 255 on average, bloom 1 vs 0). Emissive texels are lit albedo + texel ×
 mask × strength × "Light glow", so the TR4 tubes / obelisks / tunnel lamps (strength 4 ... 6) bloom strongly, sprite
 neon and flashers (1.5) only on their bright texels, and the car's sun glint and lit brake lights a little.
-Interactions: "Light glow" (more emission = more bloom; 0 = none from the painted lights), "Brightness" > 1.3 or
+Far lights keep their peak emission through "Far glow" (section 1.2), and the glow levels 4 ... 6 carry weight so a
+light a few pixels big still gets a halo (`GLOW_LEVELS`, section 2.5).
+Interactions: "Light glow" (more emission = more bloom; 0 = none from the painted lights), "Far glow" (0 = far thin
+lights fade below the threshold again), "Brightness" > 1.3 or
 "Shadow contrast" near 1 can push sunlit white faces over the threshold (contrast 1: sun-facing ≈ 1.3); the mirror
 blooms too (its viewport uses the world environment; its tunnel copy gets the values); the probe never blooms (no
 post-processing in probes).
@@ -265,6 +289,7 @@ game into the constants or data files.
 | Knob | Where | Default | Range | Effect | Interactions | Change | Check |
 |---|---|---|---|---|---|---|---|
 | "Light glow" | `glow_gain`, `_add_glow_control` l.1412, `_set_glow` l.1041 | 1.0 | 0 ... 2 (step 0.05) | × all emission (track textures and glowing sprites); 0 = no emission | car reflects the track's via the probe ("Reflect scenery") | panel, `--glow=<k>` | `--glowview` (track textures only) |
+| "Far glow" | `far_glow`, `FAR_GLOW_DEFAULT` / `_MAX`, `_add_far_glow_control`, `_set_far_glow` | 1.0 | 0 ... 2 (step 0.05) | far thin lights keep their peak emission (peak mip chains, section 1.2); 0 = the old mean | × "Light glow" and strength; feeds the bloom (1.6); near lights unchanged | panel, `--farglow=<k>` | TR4 `--seg=300 --stand` pair with `--farglow=0` |
 | Mask view | `glow_view` | off | - | the mask in magenta on darkened listed textures | - | `--glowview` | - |
 | `texture` | emissive JSON entry | - | glb material `background/<id>` or FAM id `<chunk>/<id>` | which material glows | unlisted materials keep the plain shader | JSON | `--glowview` |
 | `threshold` [lo, hi] | entry; loader default [0.5, 0.8] | per entry | 0 ... 1 (sRGB luminance) | which texels glow, edge softness | lower lo = more texels glow | JSON | `--glowview` |
@@ -344,7 +369,7 @@ Values per track: section 3.3.
 |---|---|---|---|---|---|---|---|
 | Bloom threshold | `GLOW_HDR_THRESHOLD`, `GLOW_HDR_SCALE` | 1.3, 2.0 | threshold > 1.2 keeps day scenes clean | which pixels bloom (smoothstep 1.3 ... 3.3 of max(r, g, b)) | lower: sunlit white faces start to bloom (≈ 1.2, contrast 1: 1.3) | constant | pixel difference bloom 1 vs 0 on AL1 / CL1 / TR1 (section 1.6) |
 | Bloom intensity | `GLOW_INTENSITY` | 0.8 | ≥ 0 | halo brightness | × track `bloom` × "Bloom" | constant | TR4 screenshot |
-| Bloom strength / levels | `GLOW_STRENGTH`, `GLOW_LEVELS` | 1.0; levels 1 ... 7 = 0, 0.3, 1, 0.6, 0.4, 0, 0 | 0 ... 1 per level | halo size: low levels tight, high levels wide | additive blend (`GLOW_BLEND_MODE_ADDITIVE`), `glow_bloom` 0, not normalized | constant | screenshot |
+| Bloom strength / levels | `GLOW_STRENGTH`, `GLOW_LEVELS` | 1.0; levels 1 ... 7 = 0, 0.3, 1, 0.8, 0.6, 0.3, 0 (until 2026-12-05: 0, 0.3, 1, 0.6, 0.4, 0, 0) | 0 ... 1 per level | halo size: low levels tight, high levels wide | additive blend (`GLOW_BLEND_MODE_ADDITIVE`), `glow_bloom` 0, not normalized | constant | screenshot |
 | Track bloom | `LIGHT_SCENE.bloom`, `BLOOM_TRACK_DEFAULT` | 1.0 (no track listed) | ≥ 0 | × intensity per track | - | table | "Bloom" label |
 | "Bloom" slider | `bloom_k`, `BLOOM_K_MAX`, `_add_post_controls` | 1.0 | 0 ... 3 (step 0.05) | × intensity; 0 = glow off | - | panel, `--bloom=<k>` | label shows the intensity |
 | Haze density | `LIGHT_SCENE.haze`, `HAZE_DEFAULT` | 0.0006 per m (test ground 0) | ≥ 0 | depth fog `1 - exp(-density × d)` | - | table | "Haze" label |
@@ -536,6 +561,9 @@ None of these is tuned in the game yet (one screenshot each of TR3 and TR4, 2026
 - **Tubes reflect as spheres:** `edge_tube` `length` is carried to `lr_cl.w` but the shader draws spheres; a tube
   needs an axis array and Karis' segment point (GRAPHICS.md "Light reflections on the car").
 - **Bloom and haze untuned:** values from two screenshots (TR4 segment 300, TR3 segment 200); no FPS measured.
+  Far glow: far TR4 obelisks / tubes are now solid and bright, but their halo at 300 ... 500 m stays a few pixels
+  (the light itself is 1 ... 2 px); a bigger far halo would need more weight on levels 5 ... 7 (also widens the near
+  halos) or a size-independent bloom. Checked on one screenshot pair only (TR4 segment 300).
   The probe does not bloom; whether it is fogged is not checked. No volumetric fog (lamp cones), no height fog.
   Haze colour is one colour per track (the horizon's mean at the skyline): a picture whose skyline changes a lot
   along its width (TR4 dark mountains / grey clouds) can show a slight edge in places.
@@ -633,7 +661,8 @@ threshold" up (`--lightshadowmin=<f>`). Shadows swap too often: `SHADOW_HYST` up
 shadow detached from the tyres: `SHADOW_NORMAL_BIAS` / `SHADOW_BIAS` down; acne on the car: up. Sharper: atlas size.
 
 **Bloom stronger / weaker / off:** "Bloom" slider (`--bloom=<k>`, 0 = off); per track: `"bloom"` in `LIGHT_SCENE`;
-bigger halo: weight on the higher `GLOW_LEVELS`; day scenes start to bloom: raise `GLOW_HDR_THRESHOLD` (check the
+bigger halo: weight on the higher `GLOW_LEVELS`; far lights without halo: "Far glow" up (`--farglow=<k>`), then the
+higher levels; day scenes start to bloom: raise `GLOW_HDR_THRESHOLD` (check the
 pixel difference bloom 1 vs 0 on a day track). A lamp that should bloom more without lighting more: its emissive
 `strength`.
 
@@ -644,7 +673,7 @@ to the picture's colour where the scenery meets it (the sampled colours are in s
 
 **Compare with and without:** `--nolights` (no pool lights, no lamp reflections), `--glow=0` (no emission),
 `--nocarmat` (unlit car), `--noscenery` (no probe), `--reflect=0`, `--lightshadows=0` (no car shadows from lamps),
-`--bloom=0`, `--haze=0`; screenshots with `--track=<T> --seg=<n> --cam=<m>
+`--bloom=0`, `--haze=0`, `--farglow=0` (far lights averaged as before); screenshots with `--track=<T> --seg=<n> --cam=<m>
 --stand --shot=<png> --nopanel` (README / docs/SETUP.md).
 
 ## 6. Checklist for every light change

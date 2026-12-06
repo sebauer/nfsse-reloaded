@@ -563,10 +563,20 @@ Reloaded only, both on by default; every knob and the per-track values: [LIGHTIN
 - Bloom = Godot's Environment glow before the linear tonemapper (`main.gd` `GLOW_*`, `_apply_post`). Threshold 1.3
   (scale 2): the sky picture is unlit (≤ 1), a level sunlit surface is L ≈ 1 and a steep sun-facing face ≈ 1.2, so day
   scenes do not bloom; only the HDR emissive lights (strength 1.5 ... 6) and the car's sun glint do. Additive blend,
-  levels 2 ... 5 (weights 0.3 / 1 / 0.6 / 0.4), intensity 0.8, no `glow_bloom`. Measured 2026-12-05 (1600x900,
+  levels 2 ... 6 (weights 0.3 / 1 / 0.8 / 0.6 / 0.3; until 2026-12-05 0.3 / 1 / 0.6 / 0.4 on 2 ... 5), intensity 0.8,
+  no `glow_bloom`. Measured 2026-12-05 (1600x900,
   segment 100, standing, bloom 1 vs 0, HUD / debug text rows excluded): AL1 mean |d| 0.0001 / 255 (max 1), CL1 0.0013
-  (max 4), TR1 0.0016 (max 3); TR4 segment 300: 4.7 / 255 on average, 9.6 % of the pixels change by more than 8
+  (max 4), TR1 0.0016 (max 3); re-measured with the 2026-12-05 levels and Far glow 1: AL1 0.0000 (max 0), CL1 0.0001 (max 1),
+  TR1 0.0000 (max 0); TR4 segment 300: 4.7 / 255 on average, 9.6 % of the pixels change by more than 8
   (halos around the obelisks and barrier tubes).
+- Far glow (2026-12-05): far thin lights (TR4 obelisk stripes, barrier tubes at 100 ... 500 m) were only thin lines
+  without a halo: the mipmaps average them with the dark texels around (on the track textures the luminance mask is
+  taken from the averaged texel and vanishes altogether), so their emission fell below the threshold. Fix: every
+  emissive texture also gets a max-filtered "peak" mip chain, blended in by "Far glow" (`--farglow=<k>`, default 1,
+  0 = old); mip 0 is unchanged, so near lights are not brighter. Chosen over a derivative-based gain because the
+  real coverage of a light inside a texel is unknown per texture (a gain would over-brighten wide lights) and a
+  clamped-LOD sample aliases (thin lines flicker); the peak chain needs no per-texture tuning and works for the
+  StandardMaterial3D sprites too (composed into their emission texture). Details: LIGHTING.md 1.2.
 - Haze = Godot's exponential depth fog (`fog_enabled`, not volumetric): opacity 1 - exp(-density × distance).
   `fog_sky_affect` 0, so the horizon picture is never fogged; the colour is the mean of the picture's rows 6 above to
   2 below the skyline row (the row the sky shader puts at elevation 0), so the fogged far scenery runs into the picture

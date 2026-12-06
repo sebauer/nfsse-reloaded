@@ -80,6 +80,8 @@ var haze_k := 1.0                      # game panel "Haze" (--haze=<k>, 0 ... HA
 var haze_label: Label
 var haze_auto_color := Color(0.7, 0.75, 0.8)   # mean colour of the horizon picture at its skyline (_set_horizon)
 var glow_gain := 1.0                   # game panel "Light glow" (--glow=<k>, 0 ... 2): × the emission of painted lights
+var far_glow := FAR_GLOW_DEFAULT       # game panel "Far glow" (--farglow=<k>, 0 ... FAR_GLOW_MAX): peak mips of the emission
+var far_glow_texs: Array[ImageTexture] = []   # the glowing sprites' emission textures (mean / peak chains as meta)
 var render_scale := 1.0                # game panel "Render scale" (--renderscale=<f>, 0.5 ... 1): 3D resolution × f
 var glow_view := false                 # --glowview: the emissive mask in magenta (debug)
 var emissive_mats: Array[ShaderMaterial] = []   # the current track's emissive materials (_track_materials)
@@ -154,7 +156,18 @@ const GLOW_HDR_THRESHOLD := 1.3
 const GLOW_HDR_SCALE := 2.0
 const GLOW_INTENSITY := 0.8
 const GLOW_STRENGTH := 1.0
-const GLOW_LEVELS := [0.0, 0.3, 1.0, 0.6, 0.4, 0.0, 0.0]   # glow levels 1 ... 7 (small to wide halo)
+## Glow levels 1 ... 7 (small to wide halo). Levels 4 ... 6 carry weight so a light only a few pixels big (far
+## obelisks / tubes, 100 ... 500 m) still gets a visible halo (until 2026-12-05: 0, 0.3, 1, 0.6, 0.4, 0, 0).
+const GLOW_LEVELS := [0.0, 0.3, 1.0, 0.8, 0.6, 0.3, 0.0]
+## Far glow (Reloaded, docs/LIGHTING.md "Far glow"): a thin painted light seen from afar is averaged with its dark
+## surroundings by the texture's mipmaps, so its emission (and on the track textures even the mask: the averaged texel
+## falls below the luminance threshold) drops below GLOW_HDR_THRESHOLD and it gets no halo. Every emissive texture also
+## gets a "peak" mip chain (per-channel max of each 2 × 2 block instead of the mean, _peak_mips); the emission is
+## mean + k × (peak − mean), k = the panel's "Far glow" (--farglow=<k>, 0 ... FAR_GLOW_MAX; 0 = the old look).
+## Mip level 0 is the same in both chains, so a light whose texels are at least one pixel big is unchanged (track
+## shader: the blend fades in from mip 0 to 1 by the texture derivatives; sprites: the composed chain's level 0).
+const FAR_GLOW_DEFAULT := 1.0
+const FAR_GLOW_MAX := 2.0
 const BLOOM_TRACK_DEFAULT := 1.0
 const BLOOM_K_MAX := 3.0
 ## Haze (Reloaded, docs/LIGHTING.md "Haze"): Godot's exponential depth fog (not volumetric), opacity
@@ -366,6 +379,8 @@ void fragment() {
 ## the uv box (u0, v0, u1, v1 of the texture tile: fract(UV)); emission = texel colour × tint × mask × strength × the
 ## panel's "Light glow" gain. Strength above 1 is HDR: the main view clips at 1 (linear tonemapper), the car's scenery
 ## probe keeps it, so paint and glass reflect the lamps brightly. mask_view (--glowview) shows the mask in magenta.
+## Far glow: emit_peak = texel × mask per texel (sRGB, box applied) with a max-filtered mip chain (_track_peak_emission),
+## blended in by far_glow × clamp(mip level, 0, 1) (FAR_GLOW_DEFAULT); far_glow 0 = exactly the emission above.
 const TRACK_EMISSION_UNIFORMS := """
 uniform vec2 emit_lum = vec2(0.5, 0.8);
 uniform vec4 emit_box = vec4(0.0, 0.0, 1.0, 1.0);
@@ -373,13 +388,23 @@ uniform vec3 emit_tint = vec3(1.0);
 uniform float emit_strength = 0.0;
 uniform float glow_gain = 1.0;
 uniform bool mask_view = false;
+uniform sampler2D emit_peak : source_color, filter_linear_mipmap_anisotropic, repeat_enable;
+uniform float far_glow = 0.0;
 """
 const TRACK_EMISSION := """
 	vec3 srgb = mix(c.rgb * 12.92, 1.055 * pow(c.rgb, vec3(1.0 / 2.4)) - 0.055, step(vec3(0.0031308), c.rgb));
 	vec2 t = fract(UV);
 	float inside = step(emit_box.x, t.x) * step(t.x, emit_box.z) * step(emit_box.y, t.y) * step(t.y, emit_box.w);
 	float m = smoothstep(emit_lum.x, emit_lum.y, dot(srgb, vec3(0.2126, 0.7152, 0.0722))) * inside;
-	EMISSION = c.rgb * emit_tint * (m * emit_strength * glow_gain);
+	vec3 e = c.rgb * m;
+	if (far_glow > 0.0) {      // Far glow: towards the peak mip chain once minified (mip 0 -> 1); near texels unchanged
+		vec2 ts = vec2(textureSize(emit_peak, 0));
+		vec2 dx = dFdx(UV) * ts, dy = dFdy(UV) * ts;
+		float lod = 0.5 * log2(max(max(dot(dx, dx), dot(dy, dy)), 1e-8));
+		vec3 pk = texture(emit_peak, UV).rgb * albedo_col.rgb;
+		e = max(e + far_glow * clamp(lod, 0.0, 1.0) * (pk - e), vec3(0.0));
+	}
+	EMISSION = e * emit_tint * (emit_strength * glow_gain);
 	if (mask_view) { ALBEDO = c.rgb * 0.15; EMISSION = vec3(1.0, 0.0, 1.0) * m * 2.0; }
 """
 ## Folder of the per-track emissive light lists (emissive_<T>.json, our own measurement, committed).
@@ -764,7 +789,7 @@ func _add_sun_facing_shadow(mi: MeshInstance3D) -> void:
 ## frame glows with "Animated props" off too) and on the description's copy (swapped with the frame); emission energy
 ## = the entry's strength × "Light glow" (_set_glow).
 func _collect_prop_anim(path: String) -> void:
-	prop_anim.clear(); sprite_emit_mats.clear()
+	prop_anim.clear(); sprite_emit_mats.clear(); far_glow_texs.clear()
 	_static_sprite_emission()
 	if not FileAccess.file_exists(path):
 		if not sprite_emit_mats.is_empty(): _set_glow(glow_gain)
@@ -828,7 +853,10 @@ func _static_sprite_emission() -> void:
 				var img := bm.albedo_texture.get_image()
 				if img == null or img.is_empty(): continue
 				bm.set_meta("sprite_emit", _sprite_emission(img, e))
-			bm.emission_enabled = true; bm.emission_texture = bm.get_meta("sprite_emit")
+			var st: ImageTexture = bm.get_meta("sprite_emit")
+			if not st in far_glow_texs: far_glow_texs.append(st)
+			_compose_far_glow(st)
+			bm.emission_enabled = true; bm.emission_texture = st
 			bm.emission = Color.WHITE; bm.emission_operator = BaseMaterial3D.EMISSION_OP_MULTIPLY
 			sprite_emit_mats.append([bm, float(e.get("strength", 1.0))])
 
@@ -1147,6 +1175,8 @@ func _track_materials(root: Node, track: String) -> void:
 					m.set_shader_parameter("emit_box", Vector4(box[0], box[1], box[2], box[3]))
 					m.set_shader_parameter("emit_tint", Vector3(tint[0], tint[1], tint[2]))
 					m.set_shader_parameter("emit_strength", float(e.get("strength", 1.0)))
+					m.set_shader_parameter("emit_peak", _track_peak_emission(bm.albedo_texture, Vector2(th[0], th[1]),
+						Vector4(box[0], box[1], box[2], box[3])))
 					m.set_meta("emissive", true)
 					emissive_mats.append(m)
 				done[bm] = m
@@ -1210,8 +1240,89 @@ func _sprite_emission(src: Image, e: Dictionary) -> Texture2D:
 			if sat.size() == 2: m *= smoothstep(float(sat[0]), float(sat[1]), (mx - minf(c.r, minf(c.g, c.b))) / maxf(mx, 1e-4))
 			if u < float(box[0]) or u > float(box[2]) or v < float(box[1]) or v > float(box[3]): m = 0.0
 			img.set_pixel(x, y, Color(c.r * m, c.g * m, c.b * m, c.a))
-	img.generate_mipmaps()
-	return ImageTexture.create_from_image(img)
+	return _far_glow_texture(img)
+
+## Emission texture with both mip chains (Far glow, FAR_GLOW_DEFAULT): the mean chain (generate_mipmaps, the old
+## texture) and the peak chain (_peak_mips) as meta "far_glow" [mean, peak, offset of mip 1]; the texture holds
+## mean + far_glow × (peak − mean) (_compose_far_glow). Registered in far_glow_texs for the slider.
+func _far_glow_texture(img: Image) -> ImageTexture:
+	var peak := _peak_mips(img)
+	var mean := img.duplicate() as Image
+	mean.generate_mipmaps()
+	var t := ImageTexture.create_from_image(mean)
+	t.set_meta("far_glow", [mean.get_data(), peak.get_data(), mean.get_mipmap_offset(1) if mean.get_mipmap_count() > 0 else 0])
+	t.set_meta("far_k", 0.0)
+	_compose_far_glow(t)
+	far_glow_texs.append(t)
+	return t
+
+## The texture's data = mean + far_glow × (peak − mean) per byte (mip 1 and below; mip 0 is the same in both).
+func _compose_far_glow(t: ImageTexture) -> void:
+	if not t.has_meta("far_glow") or is_equal_approx(float(t.get_meta("far_k")), far_glow): return
+	var ch: Array = t.get_meta("far_glow")
+	var mean: PackedByteArray = ch[0]
+	var peak: PackedByteArray = ch[1]
+	var d := mean
+	if is_equal_approx(far_glow, 1.0): d = peak
+	elif far_glow > 0.0:
+		d = mean.duplicate()
+		var k := far_glow
+		for i in range(int(ch[2]), d.size()):
+			var a := mean[i]
+			d[i] = clampi(int(a + k * (peak[i] - a) + 0.5), 0, 255)
+	t.update(Image.create_from_data(t.get_width(), t.get_height(), true, Image.FORMAT_RGBA8, d))
+	t.set_meta("far_k", far_glow)
+
+## Mip chain of an RGBA8 image (without mipmaps) where every level is the per-channel maximum of the source block of
+## the level above (2 × 2, 3 at an odd edge) instead of the mean: a thin bright line keeps its peak value at every
+## distance (Far glow). Same layout as generate_mipmaps.
+static func _peak_mips(src: Image) -> Image:
+	var out := src.duplicate() as Image
+	out.generate_mipmaps()
+	var data := out.get_data()
+	var sw := src.get_width(); var sh := src.get_height()
+	var prev := src.get_data()
+	for lvl in range(1, out.get_mipmap_count() + 1):
+		var dw := maxi(sw / 2, 1); var dh := maxi(sh / 2, 1)
+		var cur := PackedByteArray(); cur.resize(dw * dh * 4)
+		for y in dh:
+			var y0 := y * sh / dh; var y1 := (y + 1) * sh / dh
+			for x in dw:
+				var x0 := x * sw / dw; var x1 := (x + 1) * sw / dw
+				for c in 4:
+					var mx := 0
+					for yy in range(y0, y1):
+						for xx in range(x0, x1):
+							mx = maxi(mx, prev[(yy * sw + xx) * 4 + c])
+					cur[(y * dw + x) * 4 + c] = mx
+		var off := out.get_mipmap_offset(lvl)
+		for i in cur.size(): data[off + i] = cur[i]
+		prev = cur; sw = dw; sh = dh
+	return Image.create_from_data(src.get_width(), src.get_height(), true, Image.FORMAT_RGBA8, data)
+
+## Far glow source of an emissive track texture: texel × the TRACK_EMISSION mask (smoothstep of the sRGB luminance,
+## 0 outside the uv box) per texel, sRGB, with the peak mip chain (_peak_mips). Kept on the texture (meta) for reloads.
+func _track_peak_emission(tex: Texture2D, lum: Vector2, box: Vector4) -> Texture2D:
+	var key := "%s %s" % [lum, box]
+	var cache: Dictionary = tex.get_meta("far_peak", {})
+	if cache.has(key): return cache[key]
+	var img := tex.get_image()
+	if img == null or img.is_empty(): return null
+	img = img.duplicate() as Image
+	if img.is_compressed(): img.decompress()
+	img.clear_mipmaps(); img.convert(Image.FORMAT_RGBA8)
+	var w := img.get_width(); var h := img.get_height()
+	for y in h:
+		for x in w:
+			var c := img.get_pixel(x, y)
+			var u := (x + 0.5) / w; var v := (y + 0.5) / h
+			var m := smoothstep(lum.x, lum.y, 0.2126 * c.r + 0.7152 * c.g + 0.0722 * c.b)
+			if u < box.x or u > box.z or v < box.y or v > box.w: m = 0.0
+			var l := c.srgb_to_linear()
+			img.set_pixel(x, y, Color(l.r * m, l.g * m, l.b * m, c.a).linear_to_srgb())
+	var t := ImageTexture.create_from_image(_peak_mips(img))
+	cache[key] = t; tex.set_meta("far_peak", cache)
+	return t
 
 ## "Light glow" gain on every emissive track material and glowing sprite (0 = no emission at all: the look without
 ## this feature).
@@ -1219,6 +1330,7 @@ func _set_glow(k: float) -> void:
 	glow_gain = k
 	for m in emissive_mats:
 		m.set_shader_parameter("glow_gain", k); m.set_shader_parameter("mask_view", glow_view)
+		m.set_shader_parameter("far_glow", far_glow)
 	for ms: Array in sprite_emit_mats:
 		(ms[0] as BaseMaterial3D).emission_energy_multiplier = float(ms[1]) * k
 
@@ -1669,6 +1781,31 @@ func _add_glow_control(box: VBoxContainer) -> void:
 	var set_g := func(v: float) -> void: _set_glow(v); gl.text = "Light glow × %.2f" % v
 	gs.value_changed.connect(set_g); set_g.call(gs.value)
 	var row := HBoxContainer.new(); box.add_child(row); row.add_child(gl); row.add_child(gs)
+	_add_far_glow_control(box)
+
+## Game panel, below "Light glow" (Reloaded only): "Far glow" slider 0 ... FAR_GLOW_MAX, default FAR_GLOW_DEFAULT,
+## --farglow=<k>: how far the emission of the painted lights and glowing sprites is pulled from the mean towards the
+## peak mip chain (FAR_GLOW_DEFAULT), so far thin lights keep their brightness and halo; 0 = the old look.
+func _add_far_glow_control(box: VBoxContainer) -> void:
+	for a in OS.get_cmdline_user_args():
+		if a.begins_with("--farglow="): far_glow = clampf(float(a.substr(10)), 0.0, FAR_GLOW_MAX)
+	var fl := Label.new(); fl.add_theme_font_size_override("font_size", 13)
+	fl.add_theme_color_override("font_color", Color(1, 0.85, 0.3))
+	var fs := HSlider.new(); fs.min_value = 0.0; fs.max_value = FAR_GLOW_MAX; fs.step = 0.05; fs.value = far_glow
+	fs.focus_mode = Control.FOCUS_NONE; fs.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	fs.size_flags_vertical = Control.SIZE_SHRINK_CENTER
+	fs.tooltip_text = "Keeps far thin lights (obelisks, tubes, neon 100 ... 500 m away) bright, so they bloom too\n(1 = default, 0 = the old look: they fade into their dark surroundings); near lights are unchanged"
+	fl.tooltip_text = fs.tooltip_text; fl.mouse_filter = Control.MOUSE_FILTER_PASS
+	var set_f := func(v: float) -> void: far_glow = v; fl.text = "Far glow × %.2f" % v; _set_far_glow(v)
+	fs.value_changed.connect(set_f); set_f.call(fs.value)
+	var row := HBoxContainer.new(); box.add_child(row); row.add_child(fl); row.add_child(fs)
+
+## "Far glow" on the track materials (uniform) and the sprite textures (composed per byte: TR4's 32 textures
+## about 20 ms).
+func _set_far_glow(k: float) -> void:
+	far_glow = k
+	for m in emissive_mats: m.set_shader_parameter("far_glow", k)
+	for t in far_glow_texs: _compose_far_glow(t)
 
 ## Game panel, light group below "Light glow" (Reloaded only): "Bloom" slider 0 ... BLOOM_K_MAX (default 1, --bloom=<k>)
 ## × the track's bloom (glow intensity, 0 = glow off) and "Haze" slider 0 ... HAZE_K_MAX (default 1, --haze=<k>)
