@@ -170,12 +170,14 @@ repeats plainly, so its right edge meets its left edge as a seam at heading 0 an
 TR2 have half a sun cut exactly at the left edge (x = 0), drawn plainly half a disc at both seams; mirrored, the two
 halves meet as one whole sun at heading 0 (TR5's standard picture has the same half sun at x = 0, and the game
 mirrors it). They were clearly painted to be mirrored, but where the game mirrors them is not found (the T variant
-picks no other table entry), so Reloaded overrides it: `HORIZON_MIRROR` in `main.gd` ({"CL3/T", "TR1/T", "TR2/T"},
+picks no other table entry), so Reloaded overrides it: `HORIZON_MIRROR` in `main.gd` ({"CL3/T", "TR1/T", "TR2/T", "TR6/T"},
 keys like `LIGHT_SCENE`), applied in `_set_horizon` on top of the JSON flag (`horizon_mirror()`). Panel "Horizon
 mirror" in the light group below "Haze": Auto (JSON flag or the override table, default) / On / Off (forced for the
 horizon shown), `--horizonmirror=auto|on|off`; switching re-sets the shader flag at once, no reload. With Auto every
 horizon not in the table is drawn as before. The light of these three scenes points at the whole sun (heading 0,
-LIGHTING.md 3.6). Checked by `verify/horizon.gd`.
+LIGHTING.md 3.6). TR6 T (2026-12-05, Sebastian: it must be mirrored) has no half sun but a sunset glow in the middle
+(x 123 ... 514 of 640) and a dark left edge against a brighter right one: mirrored, both seams close; the glow keeps
+its place in the first half (its sun at 126° is unchanged), the second half shows it at 234° instead of 306°. Checked by `verify/horizon.gd`.
 
 ### Tunnel lights
 
@@ -296,14 +298,17 @@ hangs under every lamp's lens, wherever the game places one.
   | street_sodium | 5.0 | 22 m | 1.0 | 0.3 m | 0.35 m | 8 | lens 8.4 ... 9.4 m up |
   | street_sodium_dim | 5.0 | 28 m | 0.9 | 0.3 m | 0.35 m | 6 | TR7, 12 m up |
   | street_white | 7.0 | 32 m | 1.0 | 0.4 m | 0.8 m | 10 | TR2's masts, 13.6 m |
-  | street_warm | 4.0 | 18 m | 1.0 | 0.25 m | 0.3 m | 7 | TR3's lanterns, 7.1 m |
+  | street_warm | 4.0 | 22 m | 1.0 | 0 | 0.3 m | 7 | TR3's gas lanterns, 7.1 m: glow all around, the light in the glass |
   | street_globe | 8.0 | 34 m | 1.0 | 0.3 m | 1.2 m | 6 | TR4's globes, 15.5 m, 2.5 m wide |
 
   The energy is chosen so that the road under a lamp gets about 0.5 (Godot's omni falloff: energy / d^attenuation)
   at gain 1.
 - Lamp gain per track (the file's `"gain"`, × the class energy; the game draws all tracks unlit, so by day the
-  lamps stay subtle, at dusk / night they are strong): CL1, CY1, CY2, CY3, TR2, TR3 0.5 (daylight), TR4, TR7 1.0
-  (night / dusk; TR6 has no street lamps). A track without street lamps (AL1-3, CL2, CL3, TR1, TR5, TR6) has no
+  lamps stay subtle, at dusk / night they are strong): CL1, CY1, CY2, CY3, TR2 0.5 (daylight), TR4, TR7 1.0
+  (night / dusk; TR6 has no street lamps), TR3 1.0 (2026-12-05: its lanterns are gas lamps that glow all around,
+  Sebastian wanted them "a whole lot more intense", most of all in the misty forest at 859-955; class street_warm
+  puts the light into the glass, inset 0, range 22 m, and the glass itself glows with strength 8 and a warm tint,
+  bright enough to bloom: `lights/emissive_TR3.json` "sprites", LIGHTING.md 3.3). A track without street lamps (AL1-3, CL2, CL3, TR1, TR5, TR6) has no
   file. The owner tunes the gains in the files and the classes in `CLASSES`; "Light strength" scales everything.
 - Knocked over: a lamp with a prop index goes dark while `TrackRoad.knocked[i]` is set (it leaves the pool's set
   and fades out over `FADE_TIME`, its reflection with it) and comes back when the race restarts.

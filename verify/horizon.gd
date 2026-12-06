@@ -7,8 +7,8 @@ extends SceneTree
 # below the horizon line (the game: open roads 2 rows per image row around the shape's centre row; circuits a
 # 3D ring from the line − (hi − lo) to + (hi + lo), main.gd HORIZON_RING_LO). The texture variants' pictures
 # (tracks/<T>/var/<V>/<T>_horizon.png, main.gd _apply_variant) as well, with the standard picture as fallback for a
-# centre row 0 (CL3 T). Mirror: main.gd horizon_mirror resolves the HORIZON_MIRROR overrides (CL3/T, TR1/T, TR2/T
-# mirrored; CL3 and TR1 standard, CL3/R not; TR3 by its JSON flag) and the forced modes on / off; with the pictures
+# centre row 0 (CL3 T). Mirror: main.gd horizon_mirror resolves the HORIZON_MIRROR overrides (CL3/T, TR1/T, TR2/T,
+# TR6/T mirrored; CL3 and TR1 standard, CL3/R not; TR3 by its JSON flag) and the forced modes on / off; with the pictures
 # present, _set_horizon's shader flag follows them and the panel's mode switch re-applies it live.
 #   Godot --headless --path . -s res://verify/horizon.gd -- --check
 const MIN_ABOVE := 16.0     # screen rows of 480 the picture must reach above the horizon line
@@ -58,7 +58,8 @@ func _process(_d: float) -> bool:
 func _check_mirror(tdir: String) -> bool:
 	var ok := true
 	# [key, JSON flag, expected auto]
-	for c: Array in [["CL3/T", false, true], ["TR1/T", false, true], ["TR2/T", false, true], ["CL3", false, false],
+	for c: Array in [["CL3/T", false, true], ["TR1/T", false, true], ["TR2/T", false, true], ["TR6/T", false, true], ["TR6", false, false],
+			["CL3", false, false],
 			["CL3/R", false, false], ["TR1", false, false], ["TR3", true, true], ["AL1/T", false, false]]:
 		var auto: bool = main.call("horizon_mirror", c[0], c[1], "auto")
 		var on: bool = main.call("horizon_mirror", c[0], c[1], "on")

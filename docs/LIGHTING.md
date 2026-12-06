@@ -128,7 +128,7 @@ file glow through the material's own emission (`main.gd` `_collect_prop_anim`, `
     mask     = smoothstep(threshold.lo, threshold.hi, max(r, g, b))           (HSV value, not luminance: neon)
              × smoothstep(saturation.lo, saturation.hi, HSV saturation)      (only with "saturation")
              × (inside uv box ? 1 : 0)
-    EMISSION = texel colour × mask × strength × "Light glow"                  (one texture per frame, swapped with it)
+    EMISSION = texel colour × tint × mask × strength × "Light glow"           (one texture per frame, swapped with it; tint optional, ≤ 1)
 
 Set on the glb material (frame 0, so it glows with "Animated props" off) and on the animated copy. Static props: an
 entry with `"material"` (the glb material name of a static bitmap slot or a 3D model's texture) instead of `"descr"`
@@ -360,11 +360,12 @@ game into the constants or data files.
 | `strength` | entry; loader default 1.0 (shader uniform default 0) | 4 or 6 | ≥ 0 (HDR) | emission brightness | > 1 clips in view, matters for the probe | JSON | screenshot of the car's paint |
 | `tint` | entry (optional) | [1, 1, 1] | rgb factor | colour of the emission | - | JSON | - |
 | `uv` [u0, v0, u1, v1] | entry (optional) | [0, 0, 1, 1] | box in the texture tile, v down | restricts the mask to part of the tile | - | JSON | `--glowview` |
-| `sprites` | top-level list (optional) | - | `{"descr" or "material", "threshold", "strength", "saturation"?, "uv"?}` | roadside props that glow (`_load_sprite_emissive`, `_load_static_sprite_emissive`, `_sprite_emission`) | `sprite_emit_mats` for "Light glow" | JSON | `verify/prop_anim.gd --check` (all tracks), screenshot |
+| `sprites` | top-level list (optional) | - | `{"descr" or "material", "threshold", "strength", "saturation"?, "uv"?, "tint"?}` | roadside props that glow (`_load_sprite_emissive`, `_load_static_sprite_emissive`, `_sprite_emission`) | `sprite_emit_mats` for "Light glow" | JSON | `verify/prop_anim.gd --check` (all tracks), screenshot |
 | sprite `descr` | sprite entry | - | animated description of `<T>_anim.json` | one emission texture per frame, swapped with the frame | - | JSON | `verify/prop_anim.gd --check` |
 | sprite `material` | sprite entry | - | glb material name: `foreground/0/3200` (bitmap slot; CY1: `foreground/7/0000`), `props/2/0/assets/ANT` (3D model) | static props: one emission texture per material, shared by every prop drawing it (`_static_sprite_emission`, kept as meta `sprite_emit`) | an entry with both keys counts as animated | JSON | `verify/prop_anim.gd --check` (listed found and glowing, nothing else) |
 | sprite `threshold` [lo, hi] | sprite entry; default [0.55, 0.8] | per entry | 0 ... 1 (max channel) | which texels glow | the HSV value, so saturated neon passes | JSON | - |
 | sprite `saturation` [lo, hi] | sprite entry (optional) | - | 0 ... 1 | keeps white / grey texels dark (TR4 flashers: the unlit lens) | - | JSON | - |
+| sprite `tint` | sprite entry (optional) | [1, 1, 1] | rgb factor 0 ... 1 | colour of the emission (baked into the emission texture, so at most the texel colour) | - | JSON | screenshot |
 | sprite `strength` | sprite entry; default 1.0 | 1.5 | ≥ 0 | `emission_energy_multiplier` = strength × "Light glow" | the props are ambient-only in the probe: no car reflection of the glow | JSON | - |
 
 Values per track: section 3.3.
@@ -459,7 +460,7 @@ Effective defaults (sliders at 1 / 1 / 0): ambient = 0.4 × factor, sun 0.8, L a
 | CY3 | - | 0.40 / 0.80 / 1.01 | yes | yes (0.5) | - | - | - | - | - | yes | yes |
 | TR1 | - | 0.40 / 0.80 / 1.01 | - | - | - | - | - | - | - | yes (sprites only) | - |
 | TR2 | haze 0 | 0.40 / 0.80 / 1.01 | - | yes (0.5) | - | - | - | - | - | - | yes |
-| TR3 | ambient 0.75, sun 1.0 (untuned guess), haze 0.004 | 0.30 / 0.80 / 0.91 | yes | yes (0.5) | - | - | - | - | - | yes | yes |
+| TR3 | ambient 0.75, sun 1.0 (untuned guess), haze 0.004 | 0.30 / 0.80 / 0.91 | yes | yes (1.0) | - | - | - | - | - | yes | yes |
 | TR4 | ambient 0.6, sun 1.0 (untuned guess), haze 0.0025 + colour | 0.24 / 0.80 / 0.85 | yes | yes (1.0) | yes (1.0) | yes (1.0) | yes (1.0) | yes (1.0) | - | yes | yes |
 | TR5 | - | 0.40 / 0.80 / 1.01 | - | - | - | - | - | - | - | - | - |
 | TR6 | - | 0.40 / 0.80 / 1.01 | yes | - | - | - | - | - | - | yes | - |
@@ -481,7 +482,7 @@ positions) and is not loaded at run time; its `head_*` fields are partly wrong (
 | street_sodium | 5.0 | 22 m | 1.0 | 0.3 m | 0 | 1.0 | 0.35 m | 8 | - | CL1, CY1, CY2, CY3 |
 | street_sodium_dim | 5.0 | 28 m | 0.9 | 0.3 m | 0 | 1.0 | 0.35 m | 6 | - | TR7 |
 | street_white | 7.0 | 32 m | 1.0 | 0.4 m | 0 | 1.0 | 0.8 m | 10 | - | TR2 |
-| street_warm | 4.0 | 18 m | 1.0 | 0.25 m | 0 | 1.0 | 0.3 m | 7 | - | TR3 |
+| street_warm | 4.0 | 22 m | 1.0 | 0 | 0 | 1.0 | 0.3 m | 7 | - | TR3 gas lanterns (glow all around: the light in the glass, no inset; was 18 m / 0.25 m until 2026-12-05) |
 | street_globe | 8.0 | 34 m | 1.0 | 0.3 m | 0 | 1.0 | 1.2 m | 6 | - | TR4 start |
 | fire_barrel | 6.0 | 20 m | 1.0 | 0 | 0.15 @ 6 Hz | 1.0 | 0.5 m | 8 | - | TR4 barrels |
 | edge_tube | 5.0 | 16 m | 1.0 | 0.4 m | 0 | 1.0 | 0.3 m | 8 | 0 | TR4 barrier tubes |
@@ -511,7 +512,7 @@ positions) and is not loaded at run time; its `head_*` fields are partly wrong (
 | CY3 | street_CY3 | street_sodium | 163 | 255,216,66 | 0.5 | |
 | TR2 | street_TR2 | street_white | 38 | 240,250,255 | 0.5 | |
 | TR3 | tunnels_TR3 | tunnel_wall ×2 groups + tunnel_bulb | 28 + 28 + 6 | 255,230,160 / 255,245,210 | 1.0 | barn bulbs = prop slot 34 |
-| TR3 | street_TR3 | street_warm | 19 | 255,230,160 | 0.5 | |
+| TR3 | street_TR3 | street_warm | 19 | 255,230,160 | 1.0 | gas lamps: gain 1.0 even by day (was 0.5, Sebastian 2026-12-05: "a whole lot more intense"); the glass glows (sprites entry) |
 | TR4 | tunnels_TR4 | tunnel_ceiling ×4 groups | 24 + 24 + 4 + 4 | 255,160,40 | 1.0 | |
 | TR4 | street_TR4 | street_globe | 4 | 255,254,210 | 1.0 | |
 | TR4 | fire_TR4 | fire_barrel | 98 | 255,170,60 | 1.0 | anim delay 16, frame_gain 0.788 / 0.706 / 0.794 / 1.0 / 0.79 |
@@ -551,7 +552,7 @@ Emissive entries (`lights/emissive_<T>.json`; what each texture is: GRAPHICS.md 
 | TR4 | 0/10B0, 0/10C0 (night city: light dots) | 0.25 ... 0.45 | - | 4 |
 | TR4 | 0/06B0 (casino through the tunnel windows: chandeliers) | 0.6 ... 0.8 | v 0.1 ... 0.34 | 3 |
 
-No tint is set anywhere.
+No tint is set on the track textures; one sprite entry has a tint (TR3 lanterns, below).
 
 Glowing sprites (`"sprites"`, threshold on the max channel):
 
@@ -581,6 +582,7 @@ Static glowing props (`"material"`, same mask):
 | TR4 | props/1/0/assets/frn1 | portal model 1: cyan arch | 0.45 ... 0.7 | 0.15 ... 0.3 | v 0 ... 0.42 | 1.5 |
 | TR1 | foreground/0/3100 | fuel pumps: GAS globe | 0.6 ... 0.8 | - | v 0 ... 0.2 | 1.5 |
 | CL3 | props/0/0/assets/fron | lighthouse: lantern windows (faint) | 0.3 ... 0.45 | - | u 0.27 ... 0.68, v 0.09 ... 0.19 | 0.8 |
+| TR3 | foreground/0/3300 | lantern posts (gas lamps): the whole glass, tint 1, 0.9, 0.63 (the lamps' warm colour; the glass is grey-green) | 0.3 ... 0.5 | - | v 0.092 ... 0.18 (rows 14-26 of 150) | 8 (mid-grey glass, sRGB 0.52 = 0.24 linear: twice the tunnel lamps' 4 to bloom; same texels in T / R) |
 
 ### 3.4 Pool constants (same for every track)
 
@@ -640,7 +642,7 @@ line (haze density = the track's: 0 on AL1, AL2, AL22, AL3, CY1, TR2). All untun
 | TR1 | overcast + own light (below) | (-12, 0): 0°, 12° | the sun disc at the skyline, half at x = 0: mirrored, whole at heading 0 (was 1°) | preset | set (0.45, 0.38, 0.32); auto (0.41, 0.24, 0.10) = red rock |
 | TR2 | overcast + own light (below) | (-12, 0): 0°, 12° | the sun disc at the hills, half at x = 0: mirrored, whole at heading 0 (was 1°) | preset | (haze 0) |
 | TR3 | overcast | (-6, -104): 104°, 6° (5.6) | bright mist in the lake gap | preset | auto (0.42, 0.42, 0.43) (haze 0.004) |
-| TR6 | evening | (-6, -126): 126°, 6° (5.8) | orange glow beside the butte | est. (1.0, 0.84, 0.54) | set (0.5, 0.36, 0.3); auto (0.23, 0.13, 0.10) = dark rock |
+| TR6 | evening | (-6, -126): 126°, 6° (5.8) | orange glow beside the butte (horizon mirrored since 2026-12-05, `HORIZON_MIRROR`: the glow is mid-picture, so 126° stays; second half at 234°) | est. (1.0, 0.84, 0.54) | set (0.5, 0.36, 0.3); auto (0.23, 0.13, 0.10) = dark rock |
 | TR7 | overcast | (-18, -133): 133°, 18° | lighter clouds over the city, right | preset | auto (0.28, 0.29, 0.30) |
 
 TR4 (only R) and TR5 (neither) have no T.

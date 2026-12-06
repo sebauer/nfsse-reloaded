@@ -133,9 +133,11 @@ const HORIZON_RING_HI := 112
 ## and TR2 have HALF a sun cut exactly at the left edge (x = 0): drawn plainly, half a disc sits at the seam
 ## (heading 0 and 180); mirrored, the two halves meet as one whole sun at heading 0. They were clearly made to be
 ## mirrored, but the game's mechanism for these T pictures is not found in the EXE yet (toolkit docs/EXE.md "Horizon",
-## the T variant does not pick another table entry), so this is an override. Panel "Horizon mirror" Auto / On / Off
+## the T variant does not pick another table entry), so this is an override. TR6 T (no half sun, the sunset glow
+## behind the buttes in the middle): mirrored by Sebastian's decision (2026-12-05), so its plain seams at heading 0
+## and 180 (dark left edge against the brighter right edge) close; the glow keeps its place in the first half. Panel "Horizon mirror" Auto / On / Off
 ## (--horizonmirror=auto|on|off): Auto = JSON flag, then this table; On / Off force it for the horizon shown.
-const HORIZON_MIRROR := {"CL3/T": true, "TR1/T": true, "TR2/T": true}
+const HORIZON_MIRROR := {"CL3/T": true, "TR1/T": true, "TR2/T": true, "TR6/T": true}
 const HORIZON_MIRROR_MODES := ["auto", "on", "off"]
 
 ## Light. The game draws its textures unlit at full brightness; Reloaded keeps a sun with shadows but
@@ -198,6 +200,8 @@ const LIGHT_SCENE := {
 	"CY1/T": {"preset": "evening", "sun_rot": Vector3(-20, -153, 0), "sun_color": Color(1.0, 0.99, 0.73)},
 	"CY2/T": {"preset": "evening", "sun_rot": Vector3(-20, -179, 0), "haze_color": Color(0.42, 0.36, 0.34)},
 	"CY3/T": {"preset": "evening", "sun_rot": Vector3(-20, -3, 0)},
+	# TR6: mirrored since 2026-12-05 (HORIZON_MIRROR); the glow lies mid-picture (x 123 ... 514, brightest around
+	# x 448), so the first half is unchanged and the mirrored second half shows it at 234° instead of 306°: 126° kept.
 	"TR6/T": {"preset": "evening", "sun_rot": Vector3(-6, -126, 0), "sun_color": Color(1.0, 0.84, 0.54),
 		"haze_color": Color(0.5, 0.36, 0.3)},
 	# TR1, TR2 T: the horizon shows a whole sun, so a soft shadow (still overcast: grey, cool, flat): more sun, less
@@ -1498,7 +1502,8 @@ func _sprite_entries(track: String) -> Array:
 
 ## Emission texture of a sprite frame: rgb × smoothstep(lo, hi, max(r, g, b)) (the HSV value: neon is saturated, so
 ## not the luminance) × smoothstep(s_lo, s_hi, HSV saturation) if the entry has "saturation" (keeps white glints of an
-## unlit lens dark), 0 outside the entry's uv box (u0, v0, u1, v1, v down); alpha kept.
+## unlit lens dark), 0 outside the entry's uv box (u0, v0, u1, v1, v down), × the entry's "tint" (rgb factor 0 ... 1,
+## optional: TR3's grey-green lantern glass glows warm); alpha kept.
 func _sprite_emission(src: Image, e: Dictionary) -> Texture2D:
 	var img := src.duplicate() as Image
 	if img.is_compressed(): img.decompress()
@@ -1506,6 +1511,7 @@ func _sprite_emission(src: Image, e: Dictionary) -> Texture2D:
 	var th: Array = e.get("threshold", [0.55, 0.8])
 	var box: Array = e.get("uv", [0.0, 0.0, 1.0, 1.0])
 	var sat: Array = e.get("saturation", [])
+	var tn: Array = e.get("tint", [1.0, 1.0, 1.0])
 	var w := img.get_width(); var h := img.get_height()
 	for y in h:
 		for x in w:
@@ -1515,7 +1521,7 @@ func _sprite_emission(src: Image, e: Dictionary) -> Texture2D:
 			var m := smoothstep(float(th[0]), float(th[1]), mx)
 			if sat.size() == 2: m *= smoothstep(float(sat[0]), float(sat[1]), (mx - minf(c.r, minf(c.g, c.b))) / maxf(mx, 1e-4))
 			if u < float(box[0]) or u > float(box[2]) or v < float(box[1]) or v > float(box[3]): m = 0.0
-			img.set_pixel(x, y, Color(c.r * m, c.g * m, c.b * m, c.a))
+			img.set_pixel(x, y, Color(c.r * m * float(tn[0]), c.g * m * float(tn[1]), c.b * m * float(tn[2]), c.a))
 	return _far_glow_texture(img)
 
 ## Emission texture with both mip chains (Far glow, FAR_GLOW_DEFAULT): the mean chain (generate_mipmaps, the old
@@ -2152,7 +2158,7 @@ func _add_post_controls(box: VBoxContainer) -> void:
 
 ## Game panel, light group below "Haze" (Reloaded only): "Horizon mirror" Auto / On / Off (--horizonmirror=auto|on|off,
 ## default auto): Auto = the horizon JSON's mirror flag (the EXE's table) or the HORIZON_MIRROR override (CL3, TR1,
-## TR2 T); On / Off force it for the horizon shown. Applied at once (_set_horizon_mirror_mode).
+## TR2, TR6 T); On / Off force it for the horizon shown. Applied at once (_set_horizon_mirror_mode).
 func _add_horizon_mirror_control(box: VBoxContainer) -> void:
 	for a in OS.get_cmdline_user_args():
 		if a.begins_with("--horizonmirror="): _set_horizon_mirror_mode(a.substr(16).to_lower())
@@ -2162,7 +2168,7 @@ func _add_horizon_mirror_control(box: VBoxContainer) -> void:
 	ob.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	for t in ["Auto (game table + overrides)", "On", "Off"]: ob.add_item(t)
 	ob.select(HORIZON_MIRROR_MODES.find(horizon_mirror_mode))
-	ob.tooltip_text = "Draw every second width of the 180° horizon picture mirrored.\nAuto: the game's per-track flag (TR3, TR5, TR7) and the T pictures of CL3, TR1, TR2 (half a sun at the edge)"
+	ob.tooltip_text = "Draw every second width of the 180° horizon picture mirrored.\nAuto: the game's per-track flag (TR3, TR5, TR7) and the T pictures of CL3, TR1, TR2 (half a sun at the edge) and TR6"
 	l.tooltip_text = ob.tooltip_text; l.mouse_filter = Control.MOUSE_FILTER_PASS
 	ob.item_selected.connect(func(i: int) -> void: _set_horizon_mirror_mode(HORIZON_MIRROR_MODES[i]))
 	var row := HBoxContainer.new(); box.add_child(row); row.add_child(l); row.add_child(ob)

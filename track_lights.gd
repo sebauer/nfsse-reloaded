@@ -81,14 +81,15 @@ const CLASSES := {
 	# street lamps (street_<T>.json; × the file's gain): the light hangs `inset` m under the lens, towards the road.
 	# street_sodium: the curved amber lamps of CL1 / CY1-3, lens 8.4 ... 9.4 m up; street_sodium_dim: TR7's curved
 	# lamps, 12 m up (longer range, softer); street_white: TR2's floodlight masts, 13.6 m; street_warm: TR3's lantern
-	# posts, 7.1 m; street_globe: TR4's globe lamp posts at the start, 15.5 m (the globe is 2.5 m wide: big reflection).
+	# posts, 7.1 m: gas lamps glowing all around, not shining down, so the light sits in the glass (inset 0) and
+	# reaches 22 m (was inset 0.25, range 18; the glass glows through a "sprites" entry, emissive_TR3.json); street_globe: TR4's globe lamp posts at the start, 15.5 m (the globe is 2.5 m wide: big reflection).
 	"street_sodium": {"energy": 5.0, "range": 22.0, "attenuation": 1.0, "inset": 0.3, "flicker": 0.0, "flicker_hz": 0.0, "outside": 1.0,
 			"size": 0.35, "radiance": 8.0},
 	"street_sodium_dim": {"energy": 5.0, "range": 28.0, "attenuation": 0.9, "inset": 0.3, "flicker": 0.0, "flicker_hz": 0.0, "outside": 1.0,
 			"size": 0.35, "radiance": 6.0},
 	"street_white": {"energy": 7.0, "range": 32.0, "attenuation": 1.0, "inset": 0.4, "flicker": 0.0, "flicker_hz": 0.0, "outside": 1.0,
 			"size": 0.8, "radiance": 10.0},
-	"street_warm": {"energy": 4.0, "range": 18.0, "attenuation": 1.0, "inset": 0.25, "flicker": 0.0, "flicker_hz": 0.0, "outside": 1.0,
+	"street_warm": {"energy": 4.0, "range": 22.0, "attenuation": 1.0, "inset": 0.0, "flicker": 0.0, "flicker_hz": 0.0, "outside": 1.0,
 			"size": 0.3, "radiance": 7.0},
 	"street_globe": {"energy": 8.0, "range": 34.0, "attenuation": 1.0, "inset": 0.3, "flicker": 0.0, "flicker_hz": 0.0, "outside": 1.0,
 			"size": 1.2, "radiance": 6.0},
