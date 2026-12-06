@@ -4,7 +4,7 @@ A refresh of *The Need for Speed: Special Edition* (1996) in Godot 4.7. It drive
 float port of the original car physics, and draws them with modern lighting, shadows and car materials.
 
 <p>
-  <img src="docs/img/cl3-evening.jpg" alt="CL3, evening variant: driving into the low sun, chase view" width="49%">
+  <img src="docs/img/cl3-evening.jpg" alt="CL3, evening variant: chevrons along the cliff road into the low sun, chase view" width="49%">
   <img src="docs/img/cl3-evening-cockpit.jpg" alt="CL3, evening variant, cockpit view" width="49%">
 </p>
 <p>
