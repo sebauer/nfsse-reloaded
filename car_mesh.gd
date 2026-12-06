@@ -136,7 +136,8 @@ const LAND_PITCH := 0.3
 ## sun glint (COAT_SUN_GLINT);
 ## glass: dark, smooth, the Fresnel reflection only;
 ## trim: matt plastic; chrome: metallic, the reflection tinted by the texture; rubber: matt; light: lamp lenses,
-## smooth plastic (with the brake lights on the tail mask's texels also glow, TAIL_GLOW).
+## smooth plastic. Lamp glow (car_lights.gd, set_lamps / set_glow): the tail mask's texels glow in the car's lit
+## tail colour (tail lights, brake lights), the head lamp's lenses in warm white (LAMP_GLSL).
 ## Reflection strength (panel slider, --reflect=<k>, 0 ... 2) scales specular, the clear coat and metallic; in tunnels
 ## without the probe they fade out with the sun (set_daylight, from main.gd _tunnel_light): the sky must not shine on
 ## a car in a tunnel; with the probe they stay (refl_p: the probe sees the tunnel).
@@ -199,7 +200,6 @@ const COAT_SKY_GAIN := 0.35
 ## knows no shadow map): under a tree or a bridge the glint stays; in tunnels it fades with the daylight.
 const COAT_SUN_GLINT := 3.0
 const COAT_SUN_SIZE := 0.06
-const TAIL_GLOW := 0.6
 ## Smooth normals for the lit body: a corner takes the area-weighted mean of the face normals around its position
 ## that differ from its own face by less than CREASE_DEG (the game's model has no normals; it is drawn unlit).
 const CREASE_DEG := 40.0
@@ -249,6 +249,30 @@ void fragment() {
 }
 """
 
+## Lamp glow of both body shaders (car_lights.gd: set_lamps, set_glow): the tail mask's texels (palette index 254)
+## glow tail_glow × the car's lit tail colour (tail lights, brake lights); the texels of class head_cls within
+## head_ps.w m of the head lamp (head_ps.xyz, the left lamp, x mirrored) glow head_glow × warm white, a little of the
+## texture's brightness kept, the edge soft. Both 0: nothing of this runs.
+const LAMP_GLSL := """
+uniform sampler2D tail_tex : hint_default_black, filter_nearest, repeat_enable;   // the brake light texels
+uniform float tail_glow = 0.0;
+uniform vec3 tail_rgb = vec3(0.96, 0.007, 0.007);  // the lit tail colour, linear
+uniform float head_glow = 0.0;
+uniform vec3 head_rgb = vec3(1.0, 0.9, 0.7);
+uniform vec4 head_ps = vec4(0.0, 0.0, 0.0, 0.0);    // the left head lamp (model frame, m), radius
+uniform int head_cls = 5;
+vec3 lamp_glow(vec3 col, int id, vec3 mp, vec2 uv) {
+	vec3 e = vec3(0.0);
+	if (tail_glow > 0.0) e += tail_rgb * tail_glow * texture(tail_tex, uv).r;
+	if (head_glow > 0.0 && id == head_cls) {
+		float d = length(vec3(abs(mp.x), mp.y, mp.z) - head_ps.xyz);
+		float k = 1.0 - smoothstep(head_ps.w * 0.6, head_ps.w, d);
+		e += head_rgb * head_glow * k * (0.6 + 0.4 * dot(col, vec3(0.3, 0.59, 0.11)));
+	}
+	return e;
+}
+"""
+
 const BODY_SHADER := """
 shader_type spatial;
 render_mode unshaded, cull_back;
@@ -257,6 +281,8 @@ uniform sampler2D albedo_tex : source_color, filter_linear_mipmap_anisotropic, r
 uniform int wells = 0;
 uniform vec4 well_a[4];             // sign of the side (model x), |x| of the inner end, centre z, half length
 uniform float well_top[96];         // the arch's top per wheel at N points along the car (4 × N)
+uniform sampler2D mat_tex : filter_nearest, repeat_enable;           // class id × 1/255 per texel (lamp glow)
+""" + LAMP_GLSL + """
 varying vec3 mpos;
 void vertex() {
 	mpos = VERTEX;
@@ -274,6 +300,7 @@ void fragment() {
 	vec4 c = texture(albedo_tex, UV);
 	if (c.a < 0.5) discard;
 	ALBEDO = c.rgb;
+	if (tail_glow > 0.0 || head_glow > 0.0) ALBEDO += lamp_glow(c.rgb, int(texture(mat_tex, UV).r * 255.0 + 0.5), mpos, UV);
 }
 """
 
@@ -363,12 +390,10 @@ vec3 light_refl(vec3 vtx, vec3 nrm, vec3 view, mat4 inv_view, vec3 f0, float rou
 const BODY_LIT_SHADER := """
 shader_type spatial;
 render_mode cull_back;
-""" + TUNNEL_GLSL + LIGHT_GLSL + """
+""" + TUNNEL_GLSL + LIGHT_GLSL + LAMP_GLSL + """
 const int N = 24;              // ARCH_SAMPLES
 uniform sampler2D albedo_tex : source_color, filter_linear_mipmap_anisotropic, repeat_enable;
 uniform sampler2D mat_tex : filter_nearest, repeat_enable;           // class id × 1/255 per texel
-uniform sampler2D tail_tex : hint_default_black, filter_nearest, repeat_enable;   // the brake light texels
-uniform float tail_glow = 0.0;
 uniform vec4 cls_a[6];          // roughness, specular, metallic, clearcoat per class
 uniform float cls_ccr[6];       // clearcoat roughness
 uniform vec4 cls_col[6];        // preview colour
@@ -408,7 +433,8 @@ void fragment() {
 		ROUGHNESS = a.x;
 		SPECULAR = clamp(a.y * refl_p, 0.0, 1.0);
 		METALLIC = a.z * clamp(refl_p, 0.0, 1.0);
-		EMISSION = c.rgb * tail_glow * texture(tail_tex, UV).r;
+		EMISSION = vec3(0.0);
+		if (tail_glow > 0.0 || head_glow > 0.0) EMISSION = lamp_glow(c.rgb, id, mpos, UV);
 		if (a.w > 0.0) {
 			// the clear coat (COAT_SKY_GAIN) rides on Godot's specular path, so it reflects what that path sees: the
 			// "Reflect scenery" probe (scenery and sky) or, without it, the sky's radiance cubemap. Godot's
@@ -502,6 +528,11 @@ var wheels := {}                        # "fl" -> {pivot, spin, front, angle, ma
 var tail := []                          # [material, off texture, on texture] of textures with index 254
 var tail_pedal := 10                    # brake lights on while the brake pedal +0x3b9 > this (0x66921)
 var brake_lit := false
+var tail_on := Color(0.98, 0.08, 0.08)  # the lit tail colour (the EXE's table, sRGB)
+var body_box := AABB()                  # the high model's body (no wheels) in the model frame, m: front end = end.z
+var glow := Vector2.ZERO                # lamp glow: x the head lamps' lenses, y the tail mask (set_glow)
+var lamp_ps := Vector4.ZERO             # the left head lamp (model frame) and the lens radius (set_lamps)
+var lamp_cls := 5                       # the lens texels' class (MAT_CLASSES index)
 var high: Node3D                        # the high-poly model (ORIP +0x52e)
 var low: Node3D                         # the low-poly model (ORIP +0x666), null if the export has none
 var low_poly := false                   # car +0x78e
@@ -556,6 +587,7 @@ func _build(js: Dictionary, dir: String) -> void:
 	var pal: Dictionary = js.get("palette", {})
 	tail_pedal = int(pal.get("brake_pedal_above", tail_pedal))
 	var off := _rgb(pal.get("tail_off_rgb", [61, 12, 12])); var on := _rgb(pal.get("tail_on_rgb", [251, 20, 20]))
+	tail_on = on
 	var mdl: Dictionary = js.models.high
 	var sz: Array = mdl.get("bbox", {}).get("size_m", [0, 0, 0])
 	bbox_size = Vector3(sz[0], sz[1], sz[2])
@@ -739,6 +771,10 @@ func _build_model(mdl: Dictionary, dir: String, off: Color, on: Color, root: Nod
 		parts.append([t, verts, uvs])
 	var all := PackedVector3Array()
 	for pt: Array in parts: all.append_array(pt[1])
+	if with_wheels and all.size() > 0:
+		var bb := AABB(all[0], Vector3.ZERO)
+		for p in all: bb = bb.expand(p)
+		body_box = bb
 	var normals := smooth_normals(all)
 	var at := 0
 	for pt: Array in parts:
@@ -1013,7 +1049,7 @@ func apply_look() -> void:
 		m.set_shader_parameter("lr_min_a", LIGHT_MIN_ALPHA)
 		_set_light_params(m)
 		m.set_shader_parameter("matview", matview)
-		m.set_shader_parameter("tail_glow", TAIL_GLOW if brake_lit else 0.0)
+		_set_glow_params(m)
 		var a := PackedVector4Array(); var ccr := PackedFloat32Array(); var col := PackedVector4Array()
 		for n in MAT_CLASSES:
 			var p: Array = MAT_PARAMS[n]
@@ -1045,6 +1081,29 @@ func set_daylight(d: float) -> void:
 		(l[0] as ShaderMaterial).set_shader_parameter("refl_k", k)
 		(l[0] as ShaderMaterial).set_shader_parameter("refl_p", reflect_strength if scenery else k)
 		(l[0] as ShaderMaterial).set_shader_parameter("tunnel", 1.0 - daylight)
+
+## The head lamp for the lens glow (car_lights.gd, lights/cars.json): `p` the left lamp in the model frame (m, x =
+## left; the right one mirrored), `r` the lens radius, `cls` the lens texels' class (MAT_CLASSES index).
+func set_lamps(p: Vector3, r: float, cls: int) -> void:
+	lamp_ps = Vector4(p.x, p.y, p.z, r); lamp_cls = cls if cls >= 0 else 5
+	for l: Array in look: _set_glow_params(l[0] as ShaderMaterial)
+
+## Lamp glow (LAMP_GLSL, from car_lights.gd every frame): `head` = the lenses' emission, `tail` = the tail mask's
+## (× the lit tail colour). Materials are only touched when a value changed.
+func set_glow(head: float, tail: float) -> void:
+	var g := Vector2(head, tail)
+	if g == glow: return
+	glow = g
+	for l: Array in look:
+		var m := l[0] as ShaderMaterial
+		m.set_shader_parameter("head_glow", glow.x); m.set_shader_parameter("tail_glow", glow.y)
+
+func _set_glow_params(m: ShaderMaterial) -> void:
+	var tl := tail_on.srgb_to_linear(); var hc := CarLights.LENS_COLOR.srgb_to_linear()
+	m.set_shader_parameter("tail_rgb", Vector3(tl.r, tl.g, tl.b))
+	m.set_shader_parameter("head_rgb", Vector3(hc.r, hc.g, hc.b))
+	m.set_shader_parameter("head_ps", lamp_ps); m.set_shader_parameter("head_cls", lamp_cls)
+	m.set_shader_parameter("head_glow", glow.x); m.set_shader_parameter("tail_glow", glow.y)
 
 ## The track lights the car reflects (LIGHT_GLSL; main.gd _tunnel_light with TrackLights.car_lights): the first `n`
 ## entries of `ps` (world position, radius) and `cl` (radiance, length), at most LIGHT_MAX. n = 0: none.
@@ -1114,7 +1173,6 @@ func update(car: CarModel, dt: float, cam: Camera3D) -> void:
 		brake_lit = lit
 		for t: Array in tail:
 			(t[0] as ShaderMaterial).set_shader_parameter("albedo_tex", t[2] if lit else t[1])
-			(t[0] as ShaderMaterial).set_shader_parameter("tail_glow", TAIL_GLOW if lit else 0.0)
 	if low_poly: return                  # the game skips the tyre pictures and morphs too (0x668c8)
 	var turn_f := deg_to_rad(clampf(car.steer_eff * 360.0 / 256.0, -STEER_MAX_DEG, STEER_MAX_DEG))   # front axle angle, positive = left, drawn at most 35°
 	var fd := float(car.p.get("front_drive", 0.0))

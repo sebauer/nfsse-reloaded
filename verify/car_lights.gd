@@ -1,0 +1,383 @@
+extends SceneTree
+# Car lights (car_lights.gd, lights/cars.json, main.gd LIGHT_SCENE "dark", car_mesh.gd LAMP_GLSL). Headless:
+#   Godot --headless --path . -s res://verify/car_lights.gd [-- --track=TR4]
+#   Godot --headless --path . -s res://verify/car_lights.gd -- --write     (re-measures lights/cars.json, see below)
+#     1. Lamps: for every car of cars/ with an exported model, lights/cars.json has an entry and it is our measurement
+#        (measure(): the left / right centroids of the front lens texels and of the tail mask texels (palette index
+#        254) of the high model, sampled over its triangles; front lens = the entry's rule: class "light" (auto) or
+#        another class, both within FRONT_ZONE m of the body's front end, or a texel "uv" of a texture (the lamp
+#        painted there, front-most hit on the left)): stored position = measured within 1 cm, the right lamp the left
+#        one mirrored within SYM m; front lamps in the front quarter of the body, tail lamps in the rear quarter, both
+#        inside the body's width and height, the two lamps at least 0.4 m apart.
+#     2. When: every T variant (tracks/<T>/var/T) and TR3, TR4, TR7 are LIGHT_SCENE "dark", every other standard track
+#        not; CarLights.target: On 1, Off 0, Auto 1 when dark, else the car's tunnel amount; through every tunnel of
+#        CY2, TR6 and AL1 (half-node steps) the Auto target equals TrackModes.tunnel_amount, ramps (no step > 0.6), is
+#        1 deep in TR6's mine and 0 outside the tunnels.
+#     3. States (a CarMesh + CarLights, DVIPER): lights off and no brake: no glow, headlights and red road light dark;
+#        brake by day: tail emission (lit tail colour × glow, max channel) > GLOW_HDR_THRESHOLD, the road light at
+#        REAR_BRAKE; lights on without brake: tail emission > threshold but below the brake's, lens glow > threshold,
+#        headlights shining with shadows (caster mask = car layer | HEAD_SHADOW_LAYER), road light weaker than braking;
+#        the fades are smooth (one short step lands between the states); the beams sit in front of the body's front
+#        end (the own car never in a beam) and the road light behind its rear end; every material has the glow.
+#     4. With --track=<T>: main.gd live: headlights on / off by the scene (and --headlights), the sun ignores
+#        HEAD_SHADOW_LAYER; the car parked where one-plane bitmaps stand within 40 m ahead (TR4): lamp-facing shadow copies placed (shadows only, layer
+#        HEAD_SHADOW_LAYER only, within range ahead, turned to face the lamps), 3D / two-sided props on the layer.
+#     --write: re-measures every car by its rule (keeps rules and notes) and writes lights/cars.json.
+#     Prints PASS / FAIL, exits 1 on a FAIL.
+const MainScript := preload("res://main.gd")
+const FRONT_ZONE := 0.6       # m from the body's front / rear end: where the lens / tail texels are taken
+const SYM := 0.03             # m: left and right lamp measured separately, mirrored
+var fails := 0
+var checks := 0
+var main: Node
+var f := 0
+var track := ""
+
+func _initialize() -> void:
+	var args := OS.get_cmdline_user_args()
+	for a in args:
+		if a.begins_with("--track="): track = a.substr(8)
+	if "--write" in args:
+		_write(); quit(); return
+	_check_lamps()
+	_check_when()
+	_check_states()
+	if track == "":
+		_finish(); return
+	var sc: PackedScene = load(ProjectSettings.get_setting("application/run/main_scene"))
+	main = sc.instantiate()
+	root.add_child(main)
+
+func _expect(ok: bool, msg: String) -> void:
+	checks += 1
+	if not ok:
+		fails += 1; print("FAIL ", msg)
+
+func _finish() -> void:
+	print("%s car_lights: %d checks, %d failed" % ["PASS" if fails == 0 else "FAIL", checks, fails])
+	quit(1 if fails > 0 else 0)
+
+## --- 1. lamps -------------------------------------------------------------------------------------------------
+
+## The cars with an exported model.
+func _cars() -> Array[String]:
+	var out: Array[String] = []
+	for fn in DirAccess.get_files_at("res://cars"):
+		if fn.ends_with(".json") and not CarMesh._load_json(fn.get_basename()).is_empty(): out.append(fn.get_basename())
+	return out
+
+## Samples of the high model's body: positions (model frame, m), weights (m²), class ids, tail mask flags,
+## texture keys and uvs; plus the body's box. Each triangle gets about 9 samples per texel it covers (at least 3).
+func _samples(car: String) -> Dictionary:
+	var js := CarMesh._load_json(car)
+	var mm := CarMesh.load_material_map(car)
+	var tx: Dictionary = mm.get("textures", {})
+	var mdl: Dictionary = js.models.high
+	var unit := float(js.get("scale", 1.0 / 128.0))
+	var files: Dictionary = mdl.texture_files
+	var dir := "%s/%s" % [CarMesh.MODEL_DIR, car]
+	var cls_img := {}; var tail_img := {}
+	var o := {"pos": PackedVector3Array(), "w": PackedFloat32Array(), "id": PackedByteArray(), "tail": PackedByteArray(),
+			"tris": [], "box": AABB()}
+	var first := true
+	for s: Dictionary in mdl.submeshes:
+		if str(s.part).begins_with("wheel_") or s.texture == null: continue
+		var t := str(s.texture)
+		if not files.has(t) or t == "shad": continue
+		var fe: Dictionary = files[t]
+		var key := str(fe.file).get_basename()
+		var size := Vector2i(fe.size[0], fe.size[1])
+		if not cls_img.has(t):
+			cls_img[t] = CarMesh.class_image(tx.get(key, {}), size)
+			tail_img[t] = null
+			if fe.get("tail_mask") != null:
+				tail_img[t] = Image.load_from_file(ProjectSettings.globalize_path(dir + "/" + str(fe.tail_mask)))
+		var ci: Image = cls_img[t]; var ti: Variant = tail_img[t]
+		var tr: Array = s.triangles
+		@warning_ignore("integer_division")
+		for k in tr.size() / 3:
+			var P: Array[Vector3] = []; var U: Array[Vector2] = []
+			for j in 3:
+				var p: Array = s.positions[int(tr[k * 3 + j])]; var u: Array = s.uvs[int(tr[k * 3 + j])]
+				P.append(Vector3(-float(p[0]), float(p[1]), float(p[2])) * unit); U.append(Vector2(u[0], u[1]))
+				if first: o.box = AABB(P[j], Vector3.ZERO); first = false
+				o.box = (o.box as AABB).expand(P[j])
+			o.tris.append([key, P, U, ci, size])
+			var area := (P[1] - P[0]).cross(P[2] - P[0]).length() * 0.5
+			var uva := absf((U[1] - U[0]).cross(U[2] - U[0])) * 0.5 * size.x * size.y
+			var m := clampi(int(ceil(sqrt(uva) * 3.0)), 2, 80)
+			var smp: Array[Vector2] = []
+			for i in m + 1:
+				for j in m + 1 - i:
+					var a := (i + 0.33) / (m + 1.0); var b := (j + 0.33) / (m + 1.0)
+					if a + b <= 1.0: smp.append(Vector2(a, b))
+			var w := area / maxf(smp.size(), 1)
+			for q in smp:
+				var uv := U[0] * (1.0 - q.x - q.y) + U[1] * q.x + U[2] * q.y
+				var px := Vector2i(clampi(int(fposmod(uv.x, 1.0) * size.x), 0, size.x - 1), clampi(int(fposmod(uv.y, 1.0) * size.y), 0, size.y - 1))
+				o.pos.append(P[0] * (1.0 - q.x - q.y) + P[1] * q.x + P[2] * q.y)
+				o.w.append(w)
+				o.id.append(int(ci.get_pixel(px.x, px.y).r * 255.0 + 0.5))
+				o.tail.append(1 if ti != null and (ti as Image).get_pixel(px.x, px.y).r > 0.5 else 0)
+	return o
+
+## Left / right centroid and radius of the samples passing `take` (index -> bool), x > 0 = left.
+func _centroids(o: Dictionary, take: Callable) -> Dictionary:
+	var acc := [[Vector3.ZERO, 0.0], [Vector3.ZERO, 0.0]]
+	var idx := [[], []]
+	for i in (o.pos as PackedVector3Array).size():
+		if not take.call(i): continue
+		var side := 0 if o.pos[i].x > 0.0 else 1
+		acc[side][0] += o.pos[i] * o.w[i]; acc[side][1] += o.w[i]; idx[side].append(i)
+	if acc[0][1] <= 0.0 or acc[1][1] <= 0.0: return {}
+	var l: Vector3 = acc[0][0] / acc[0][1]; var r: Vector3 = acc[1][0] / acc[1][1]
+	var ms := 0.0
+	for i: int in idx[0]: ms += (o.pos[i] - l).length_squared() * o.w[i]
+	return {"l": l, "r": r, "rad": clampf(2.0 * sqrt(ms / acc[0][1]), 0.05, 0.3), "area": acc[0][1]}
+
+## The 3D point (left side, front-most) of texel `uv` of texture `key`; Vector3.INF if no triangle holds it.
+func _uv_point(o: Dictionary, key: String, uv: Vector2) -> Array:
+	var best := Vector3.INF; var cls := -1
+	for t: Array in o.tris:
+		if t[0] != key: continue
+		var U: Array[Vector2] = t[2]; var P: Array[Vector3] = t[1]
+		var d := (U[1] - U[0]).cross(U[2] - U[0])
+		if absf(d) < 1e-12: continue
+		var a := (uv - U[0]).cross(U[2] - U[0]) / d
+		var b := (U[1] - U[0]).cross(uv - U[0]) / d
+		if a < -1e-6 or b < -1e-6 or a + b > 1.0 + 1e-6: continue
+		var p := P[0] * (1.0 - a - b) + P[1] * a + P[2] * b
+		if p.x > 0.0 and (best == Vector3.INF or p.z > best.z):
+			best = p
+			var sz: Vector2i = t[4]
+			cls = int((t[3] as Image).get_pixel(clampi(int(uv.x * sz.x), 0, sz.x - 1), clampi(int(uv.y * sz.y), 0, sz.y - 1)).r * 255.0 + 0.5)
+	return [best, cls]
+
+## The measurement of one car by its rules: {"front": {l, r, rad, cls}, "tail": {l, r}}, a part {} if nothing found.
+func measure(car: String, front_rule: Dictionary) -> Dictionary:
+	var o := _samples(car)
+	var box: AABB = o.box
+	var out := {"box": box}
+	if front_rule.has("uv"):
+		var u: Array = front_rule.uv
+		var hit := _uv_point(o, str(u[0]), Vector2(u[1], u[2]))
+		var p: Vector3 = hit[0]
+		out.front = {} if p == Vector3.INF else {"l": p, "r": Vector3(-p.x, p.y, p.z), "rad": float(front_rule.get("r", 0.08)),
+				"cls": CarMesh.MAT_CLASSES[maxi(hit[1], 0)], "area": 0.0}     # right = the left mirrored (one texel)
+	else:
+		var cname := str(front_rule.get("class", "light"))
+		var cid := CarMesh.MAT_CLASSES.find(cname)
+		var c := _centroids(o, func(i: int) -> bool: return o.id[i] == cid and o.pos[i].z > box.end.z - FRONT_ZONE)
+		if not c.is_empty(): c.cls = cname
+		out.front = c
+	out.tail = _centroids(o, func(i: int) -> bool: return o.tail[i] == 1 and o.pos[i].z < box.position.z + FRONT_ZONE)
+	return out
+
+func _r3(v: Vector3) -> Array: return [snappedf(v.x, 0.001), snappedf(v.y, 0.001), snappedf(v.z, 0.001)]
+
+func _check_lamps() -> void:
+	var cars := CarLights.data()
+	_expect(not cars.is_empty(), "lights/cars.json missing or empty")
+	for car in _cars():
+		var e: Dictionary = cars.get(car, {})
+		_expect(not e.is_empty(), "%s: no entry in lights/cars.json" % car)
+		if e.is_empty(): continue
+		var fr: Dictionary = e.get("front", {}); var tl: Dictionary = e.get("tail", {})
+		var m := measure(car, fr.get("rule", {}))
+		var box: AABB = m.box
+		for part in ["front", "tail"]:
+			var me: Dictionary = m[part]; var fe: Dictionary = e.get(part, {})
+			_expect(not me.is_empty(), "%s %s: nothing measured" % [car, part])
+			if me.is_empty(): continue
+			var p := CarLights.vec(fe.get("pos"), Vector3.INF)
+			var ok := p != Vector3.INF and p.distance_to(me.l) < 0.01
+			_expect(ok, "%s %s: stored %s, measured %s" % [car, part, p, me.l])
+			var mr: Vector3 = me.r
+			_expect(Vector3(-mr.x, mr.y, mr.z).distance_to(me.l) < SYM, "%s %s: left %s / right %s not symmetric" % [car, part, me.l, mr])
+			var len := box.size.z
+			if part == "front": _expect(p.z > box.end.z - 0.25 * len, "%s front lamp z %.2f not in the front quarter (%.2f)" % [car, p.z, box.end.z])
+			else: _expect(p.z < box.position.z + 0.25 * len, "%s tail lamp z %.2f not in the rear quarter (%.2f)" % [car, p.z, box.position.z])
+			_expect(p.x >= 0.2 and p.x <= box.end.x + 0.02, "%s %s: x %.2f outside 0.2 ... half width" % [car, part, p.x])
+			_expect(p.y > box.position.y and p.y < box.end.y, "%s %s: y %.2f outside the body" % [car, part, p.y])
+			if part == "front":
+				_expect(str(fe.get("cls", "")) == str(me.cls) and absf(float(fe.get("r", 0.0)) - float(me.rad)) < 0.01,
+						"%s front: cls / r %s %s, measured %s %s" % [car, fe.get("cls"), fe.get("r"), me.cls, me.rad])
+		print("  %-7s front %s (%s, %s) tail %s" % [car, fr.get("pos"), fr.get("how", "?"), fr.get("cls", "?"), tl.get("pos")])
+
+func _write() -> void:
+	var old := CarLights.data()
+	var cars := {}
+	for car in _cars():
+		var e: Dictionary = old.get(car, {})
+		var fr: Dictionary = (e.get("front", {}) as Dictionary).duplicate()
+		var rule: Dictionary = fr.get("rule", {"class": "light"})
+		var m := measure(car, rule)
+		var mf: Dictionary = m.front
+		if mf.is_empty():
+			print("%s: no front lamp found by %s" % [car, rule]); continue
+		fr.rule = rule
+		fr.how = "auto" if rule == {"class": "light"} else "override"
+		fr.pos = _r3(mf.l); fr.r = snappedf(mf.rad, 0.001); fr.cls = mf.cls
+		var tl: Dictionary = (e.get("tail", {}) as Dictionary).duplicate()
+		tl.rule = {"tail_mask": true}; tl.how = "auto"
+		if not (m.tail as Dictionary).is_empty(): tl.pos = _r3(m.tail.l)
+		cars[car] = {"front": fr, "tail": tl}
+		if e.has("note"): cars[car].note = e.note
+		print("%s front %s %s r %.3f tail %s" % [car, fr.pos, fr.cls, fr.r, tl.get("pos")])
+	var js: Dictionary = JSON.parse_string(FileAccess.get_file_as_string(CarLights.DATA)) if FileAccess.file_exists(CarLights.DATA) else {}
+	js.format = "nfsse-car-lights/1"
+	js.cars = cars
+	var fa := FileAccess.open(CarLights.DATA, FileAccess.WRITE)
+	# short arrays and rules on one line
+	var txt := JSON.stringify(js, " ", false)
+	var re := RegEx.create_from_string("(\\[|\\{)\\s*([^\\[\\]{}]*?)\\s*(\\]|\\})")
+	var ws := RegEx.create_from_string("\\s*\\n\\s*")
+	var out := ""; var at := 0
+	for mt in re.search_all(txt):
+		out += txt.substr(at, mt.get_start() - at) + mt.get_string(1) + ws.sub(mt.get_string(2), " ", true) + mt.get_string(3)
+		at = mt.get_end()
+	fa.store_string(out + txt.substr(at) + "\n")
+	fa.close()
+
+## --- 2. when ---------------------------------------------------------------------------------------------------
+
+func _check_when() -> void:
+	for t in DirAccess.get_directories_at("res://tracks"):
+		var std_dark: bool = MainScript.light_scene(t, "").get("dark", false)
+		_expect(std_dark == (t in ["TR3", "TR4", "TR7"]), "%s: dark %s" % [t, std_dark])
+		if DirAccess.dir_exists_absolute("res://tracks/%s/var/T" % t):
+			_expect(MainScript.light_scene(t, "T").get("dark", false) == true, "%s T: not dark" % t)
+		if DirAccess.dir_exists_absolute("res://tracks/%s/var/R" % t):
+			_expect(MainScript.light_scene(t, "R").get("dark", false) == std_dark, "%s R: dark differs from the standard" % t)
+	var m0 := CarLights.mode
+	CarLights.mode = CarLights.ON; _expect(CarLights.target(false, 0.0) == 1.0, "On: target not 1")
+	CarLights.mode = CarLights.OFF; _expect(CarLights.target(true, 1.0) == 0.0, "Off: target not 0")
+	CarLights.mode = CarLights.AUTO
+	_expect(CarLights.target(true, 0.0) == 1.0 and CarLights.target(false, 0.0) == 0.0 and CarLights.target(false, 0.4) == 0.4,
+			"Auto: dark / tunnel targets")
+	for t in ["CY2", "TR6", "AL1"]:
+		var road := TrackRoad.load_json("res://tracks/%s/%s_road.json" % [t, t])
+		if road == null: print("  (no %s road)" % t); continue
+		var prev := -1.0; var maxstep := 0.0; var deep := 0.0; var full := 0
+		for s in road.count * 2:
+			var n := s >> 1
+			var a := road.pos[road.node(n)]; var b := road.pos[road.node(n + 1)]
+			var p := Vector2(a.x, a.z).lerp(Vector2(b.x, b.z), 0.5 * (s & 1))
+			var ta := TrackModes.tunnel_amount(road, n, p)
+			var g := CarLights.target(false, ta)
+			if g != ta: _expect(false, "%s node %d: target %.3f, tunnel %.3f" % [t, n, g, ta]); break
+			if prev >= 0.0: maxstep = maxf(maxstep, absf(g - prev))
+			prev = g; deep = maxf(deep, g)
+			if g >= 1.0: full += 1
+		_expect(maxstep <= 0.6, "%s: target step %.2f between half nodes" % [t, maxstep])
+		if t == "TR6": _expect(deep == 1.0 and full > 20, "TR6: not full in the mine (max %.2f, %d)" % [deep, full])
+		print("  %s: Auto target max %.2f, largest step %.2f, half nodes at 1: %d" % [t, deep, maxstep, full])
+	CarLights.mode = m0
+
+## --- 3. states -------------------------------------------------------------------------------------------------
+
+func _emis(m: ShaderMaterial, which: String) -> float:
+	var g: float = m.get_shader_parameter(which + "_glow")
+	var c: Vector3 = m.get_shader_parameter(which + "_rgb")
+	return g * maxf(c.x, maxf(c.y, c.z))
+
+func _check_states() -> void:
+	var th: float = MainScript.GLOW_HDR_THRESHOLD
+	var mesh := CarMesh.create("DVIPER")
+	if mesh == null: print("  (no DVIPER model: states skipped)"); return
+	var holder := Node3D.new(); root.add_child(holder); holder.add_child(mesh)
+	var cl := CarLights.new(); root.add_child(cl); cl.setup(mesh, true)
+	var mat := mesh.look[mesh.look.size() - 1][0] as ShaderMaterial
+	for l: Array in mesh.look:
+		if (l[0] as ShaderMaterial).get_shader_parameter("mat_tex") != null: mat = l[0]; break
+	var run := func(tgt: float, brake: bool) -> void:
+		mesh.brake_lit = brake
+		for i in 30: cl.step(1.0 / 60.0, tgt)
+	# off, no brake
+	run.call(0.0, false)
+	_expect(_emis(mat, "tail") == 0.0 and _emis(mat, "head") == 0.0, "off: glow %.2f / %.2f" % [_emis(mat, "tail"), _emis(mat, "head")])
+	_expect(not cl.head[0].visible and not cl.head[1].visible and not cl.rear.visible, "off: a light still on")
+	# brake by day
+	run.call(0.0, true)
+	var brake_e := _emis(mat, "tail")
+	_expect(brake_e > th, "brake by day: tail emission %.2f not above %.2f" % [brake_e, th])
+	_expect(cl.rear.visible and is_equal_approx(cl.rear.light_energy, CarLights.REAR_BRAKE * CarLights.brake_strength), "brake: road light %.2f" % cl.rear.light_energy)
+	_expect(not cl.head[0].visible, "brake by day: headlights on")
+	# lights on, no brake
+	run.call(1.0, false)
+	var tail_e := _emis(mat, "tail")
+	_expect(tail_e > th and tail_e < brake_e, "lights on: tail emission %.2f not in %.2f ... %.2f" % [tail_e, th, brake_e])
+	_expect(_emis(mat, "head") > th, "lights on: lens emission %.2f" % _emis(mat, "head"))
+	_expect(cl.rear.visible and cl.rear.light_energy > 0.0 and cl.rear.light_energy < CarLights.REAR_BRAKE * CarLights.brake_strength,
+			"lights on: road light %.2f" % cl.rear.light_energy)
+	for s in cl.head:
+		_expect(s.visible and s.light_energy > 0.0 and s.shadow_enabled and s.shadow_caster_mask == CarMesh.CAR_LAYER | CarLights.HEAD_SHADOW_LAYER,
+				"lights on: %s energy %.1f shadow %s mask %d" % [s.name, s.light_energy, s.shadow_enabled, s.shadow_caster_mask])
+		_expect(s.position.z > mesh.body_box.end.z and s.light_projector != null, "%s at z %.2f, body front %.2f" % [s.name, s.position.z, mesh.body_box.end.z])
+		_expect(s.basis.z.dot(Vector3(0, 0, -1)) > 0.99, "%s not aimed forward" % s.name)
+	_expect(cl.rear.position.z < mesh.body_box.position.z, "road light at z %.2f, body rear %.2f" % [cl.rear.position.z, mesh.body_box.position.z])
+	_expect(-cl.rear.basis.z.z < -0.5 and -cl.rear.basis.z.y < 0.0, "road light not aimed back and down")
+	# smooth: one short step lands between the states
+	mesh.brake_lit = true; cl.step(1.0 / 60.0, 1.0)
+	var mid := _emis(mat, "tail")
+	_expect(mid > tail_e and mid < brake_e, "brake fade: %.2f not between %.2f and %.2f" % [mid, tail_e, brake_e])
+	var e0 := cl.head[0].light_energy
+	mesh.brake_lit = false; cl.step(1.0 / 60.0, 0.0)
+	_expect(cl.head[0].light_energy > 0.0 and cl.head[0].light_energy < e0, "headlight fade: %.2f after %.2f" % [cl.head[0].light_energy, e0])
+	# every material carries the glow
+	run.call(1.0, true)
+	for l: Array in mesh.look:
+		var m := l[0] as ShaderMaterial
+		if m.get_shader_parameter("mat_tex") == null: continue
+		_expect(m.get_shader_parameter("tail_glow") == cl.tail_glow and m.get_shader_parameter("head_glow") == cl.lens_glow, "a material without the glow")
+	print("  DVIPER: brake emission %.2f, tail %.2f, lens %.2f (threshold %.1f); beam energy %.0f; road light tail %.2f / brake %.2f" % [
+			brake_e, tail_e, _emis(mat, "head"), th, e0, CarLights.REAR_TAIL, CarLights.REAR_BRAKE])
+	cl.queue_free(); holder.queue_free()
+
+## --- 4. main live ----------------------------------------------------------------------------------------------
+
+func _process(_dt: float) -> bool:
+	if main == null: return false
+	f += 1
+	if f == 60 and main.road != null:
+		# park the car where one-plane bitmaps stand within 40 m ahead (the start may have none)
+		var r: TrackRoad = main.road
+		for s in r.count:
+			var near := 0
+			for k in range(1, 8):
+				for i: int in r.props_at.get(r.node(s + k), []):
+					if r.prop_type[i] == 4 and main.prop_meshes.has(i) and r.prop_pos[i].distance_to(r.pos[r.node(s)]) < 40.0: near += 1
+			if near >= 3: main._start_at(s); break
+	if f < 90: return false
+	var cl: CarLights = main.car_lights
+	var dark: bool = main.scene_dark
+	var on: bool = CarLights.mode == CarLights.ON or (CarLights.mode == CarLights.AUTO and (dark or main.car_light_target() > 0.0))
+	_expect(cl.head.size() == 2 and cl.head[0].visible == on, "%s: headlights %s, expected %s" % [track, cl.head[0].visible if cl.head.size() > 0 else null, on])
+	_expect(main.sun.shadow_caster_mask & CarLights.HEAD_SHADOW_LAYER == 0, "the sun casts the lamp-facing copies")
+	if on and main.road != null:
+		var used := cl.prop_used
+		var lp: Vector3 = (cl.head[0].global_position + cl.head[1].global_position) * 0.5
+		var bad := 0
+		for i in used:
+			var c := cl.prop_pool[i]
+			if not c.visible or c.layers != CarLights.HEAD_SHADOW_LAYER or c.cast_shadow != GeometryInstance3D.SHADOW_CASTING_SETTING_SHADOWS_ONLY: bad += 1
+			var cc := c.global_transform * c.mesh.get_aabb().get_center()
+			var fw: Vector3 = cl.global_transform.basis.z
+			if cc.distance_to(lp) > CarLights.head_range + 10.0 or (cc - lp).dot(fw) < -2.0: bad += 1
+			# turned to face the lamps: the plane's horizontal extent across the direction to them
+			var ext := c.global_transform.basis * (c.mesh.get_aabb().size * Vector3(1, 0, 1))
+			var l := cc - lp; l.y = 0.0
+			if c.mesh.get_aabb().size.y > 0.0 and absf(ext.normalized().dot(l.normalized())) > 0.2: bad += 1
+		_expect(bad == 0, "%s: %d lamp-facing copies wrong" % [track, bad])
+		var layered := 0
+		for i in main.road.prop_type.size():
+			if main.road.prop_type[i] == 4: continue
+			var n: Node = main.track_root.find_child("prop_%d" % i, true, false)
+			if n == null: continue
+			var gi := n as GeometryInstance3D
+			if gi == null and n.get_child_count() > 0: gi = n.get_child(0) as GeometryInstance3D
+			if gi != null and gi.layers & CarLights.HEAD_SHADOW_LAYER: layered += 1
+		print("  %s segment %d: lamp-facing copies %d, 3D / two-sided props on the layer %d" % [track, main.car.segment, used, layered])
+		if track == "TR4": _expect(used > 0, "TR4: no lamp-facing copies ahead")
+	_finish()
+	return true

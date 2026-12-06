@@ -70,6 +70,8 @@ var sun: DirectionalLight3D
 var sun_soft_angle := 0.0    # the panel's sun angle in degrees (0 = soft shadows off); _sun_softness applies it
 var mirror_env: Environment  # the mirror's own background in tunnels (TrackModes.mirror_fill), else null
 var track_lights: TrackLights  # Reloaded: lights at the lamps painted into the tunnels (track_lights.gd)
+var car_lights: CarLights      # Reloaded: the car's headlights, tail and brake lights (car_lights.gd)
+var scene_dark := false        # LIGHT_SCENE "dark" of the loaded track and variant (headlights on in Auto)
 var ambient_k := 1.0                   # game panel "Ambient" (--ambient=<k>): × the track's LIGHT_SCENE ambient
 var ambient_label: Label               # its label (shows the resulting ambient energy for the track)
 var brightness_k := 1.0                # game panel "Brightness" (--brightness=<k>, BRIGHTNESS_K_MIN ... _MAX): × the track's
@@ -175,45 +177,49 @@ const AMBIENT_ENERGY := 0.4
 ## Optional fields for bloom and haze (see GLOW_* and HAZE_* below): "bloom" (× GLOW_INTENSITY, default
 ## BLOOM_TRACK_DEFAULT), "haze" (fog density per m, default HAZE_DEFAULT), "haze_color" (Color, default: sampled
 ## from the horizon picture).
+## "dark": true (Reloaded, car_lights.gd): a dark scene, the car's headlights and tail lights are on in "Headlights"
+## Auto. Set on the night / dusk / stormy tracks TR3, TR4, TR7 and on every T variant (evening / overcast); elsewhere
+## they come on in tunnels only (by the car's tunnel amount). A variant entry inherits the track's (light_scene).
 ## Haze 0 where the horizon picture's skyline is a dark ground band (forest, lake, dark hills: the haze would only
 ## darken the distance): AL1, AL2, AL22, AL3, CY1, TR2. TR4: the skyline is the black mountain silhouette, the haze
 ## gets a dark blue-grey of its own (the night clouds) instead.
 const LIGHT_SCENE := {
 	"AL1": {"haze": 0.0}, "AL2": {"haze": 0.0}, "AL22": {"haze": 0.0}, "AL3": {"haze": 0.0},
 	"CY1": {"haze": 0.0}, "TR2": {"haze": 0.0},
-	"TR3": {"ambient": 0.75, "sun": 1.0, "haze": 0.004,      # light guess, untuned; misty ("enchanted")
+	"TR3": {"ambient": 0.75, "sun": 1.0, "haze": 0.004, "dark": true,      # light guess, untuned; misty ("enchanted")
 		"sun_rot": Vector3(-50, -180, 0)},   # sun rays at the picture's right edge (mirrored: heading 180)
 	"TR5": {"sun_rot": Vector3(-35, 0, 0)},  # the sun disc at x = 0 (mirrored: whole at heading 0, drawn at 22°); 35° = compromise between the drawn sun and brightness
-	"TR4": {"ambient": 0.6, "sun": 1.0, "haze": 0.0025, "haze_color": Color(0.11, 0.12, 0.15)},   # light guess, untuned; night city haze
+	"TR4": {"ambient": 0.6, "sun": 1.0, "haze": 0.0025, "haze_color": Color(0.11, 0.12, 0.15), "dark": true},   # light guess, untuned; night city haze
+	"TR7": {"dark": true},
 	# T variants (docs/LIGHTING.md "Variants"): sun_rot from the brightest / warmest spot of the variant's horizon
 	# picture (heading = its x, elevation = its height above the skyline, clamped to 6 ... 20°), sun_color from that
 	# spot where it is clearly coloured (else the preset's); haze_color set where the skyline sample is off (dark
 	# rock or a bright glare line: guessed). UNTUNED starting points, not compared with the game. CL3, TR1, TR2: the
 	# half sun at x = 0 becomes one whole sun at heading 0 with the mirror (HORIZON_MIRROR), so heading 0 exactly;
 	# CL2: the centre of the glow at the sea line (x 90 ... 210), not its left end (was 27°).
-	"AL1/T": {"preset": "evening", "sun_rot": Vector3(-20, -169, 0), "sun_color": Color(1.0, 0.97, 0.77)},
-	"AL2/T": {"preset": "evening", "sun_rot": Vector3(-20, -93, 0), "sun_color": Color(1.0, 0.98, 0.6)},
-	"AL22/T": {"preset": "evening", "sun_rot": Vector3(-20, -93, 0), "sun_color": Color(1.0, 0.98, 0.6)},
-	"AL3/T": {"preset": "evening", "sun_rot": Vector3(-13, -100, 0), "sun_color": Color(1.0, 0.67, 0.48)},
-	"CL1/T": {"preset": "evening", "sun_rot": Vector3(-18, -65, 0), "sun_color": Color(1.0, 0.99, 0.6),
+	"AL1/T": {"preset": "evening", "dark": true, "sun_rot": Vector3(-20, -169, 0), "sun_color": Color(1.0, 0.97, 0.77)},
+	"AL2/T": {"preset": "evening", "dark": true, "sun_rot": Vector3(-20, -93, 0), "sun_color": Color(1.0, 0.98, 0.6)},
+	"AL22/T": {"preset": "evening", "dark": true, "sun_rot": Vector3(-20, -93, 0), "sun_color": Color(1.0, 0.98, 0.6)},
+	"AL3/T": {"preset": "evening", "dark": true, "sun_rot": Vector3(-13, -100, 0), "sun_color": Color(1.0, 0.67, 0.48)},
+	"CL1/T": {"preset": "evening", "dark": true, "sun_rot": Vector3(-18, -65, 0), "sun_color": Color(1.0, 0.99, 0.6),
 		"haze_color": Color(0.62, 0.42, 0.38)},
-	"CL2/T": {"preset": "evening", "sun_rot": Vector3(-6, -44, 0), "haze_color": Color(0.6, 0.48, 0.38)},
-	"CL3/T": {"preset": "evening", "sun_rot": Vector3(-6, 0, 0), "haze_color": Color(0.55, 0.4, 0.28)},
-	"CY1/T": {"preset": "evening", "sun_rot": Vector3(-20, -153, 0), "sun_color": Color(1.0, 0.99, 0.73)},
-	"CY2/T": {"preset": "evening", "sun_rot": Vector3(-20, -179, 0), "haze_color": Color(0.42, 0.36, 0.34)},
-	"CY3/T": {"preset": "evening", "sun_rot": Vector3(-20, -3, 0)},
+	"CL2/T": {"preset": "evening", "dark": true, "sun_rot": Vector3(-6, -44, 0), "haze_color": Color(0.6, 0.48, 0.38)},
+	"CL3/T": {"preset": "evening", "dark": true, "sun_rot": Vector3(-6, 0, 0), "haze_color": Color(0.55, 0.4, 0.28)},
+	"CY1/T": {"preset": "evening", "dark": true, "sun_rot": Vector3(-20, -153, 0), "sun_color": Color(1.0, 0.99, 0.73)},
+	"CY2/T": {"preset": "evening", "dark": true, "sun_rot": Vector3(-20, -179, 0), "haze_color": Color(0.42, 0.36, 0.34)},
+	"CY3/T": {"preset": "evening", "dark": true, "sun_rot": Vector3(-20, -3, 0)},
 	# TR6: mirrored since 2026-12-05 (HORIZON_MIRROR); the glow lies mid-picture (x 123 ... 514, brightest around
 	# x 448), so the first half is unchanged and the mirrored second half shows it at 234° instead of 306°: 126° kept.
-	"TR6/T": {"preset": "evening", "sun_rot": Vector3(-6, -126, 0), "sun_color": Color(1.0, 0.84, 0.54),
+	"TR6/T": {"preset": "evening", "dark": true, "sun_rot": Vector3(-6, -126, 0), "sun_color": Color(1.0, 0.84, 0.54),
 		"haze_color": Color(0.5, 0.36, 0.3)},
 	# TR1, TR2 T: the horizon shows a whole sun, so a soft shadow (still overcast: grey, cool, flat): more sun, less
 	# ambient and contrast than the preset at the same level-ground L (12°: 0.751 vs the preset's 0.747); shadowed
 	# ground 22 % darker instead of 7 % (since the low-sun floor SHADOW_MIN_DEFAULT: 41 %, same L).
-	"TR1/T": {"preset": "overcast", "sun_rot": Vector3(-12, 0, 0), "haze_color": Color(0.45, 0.38, 0.32),
+	"TR1/T": {"preset": "overcast", "dark": true, "sun_rot": Vector3(-12, 0, 0), "haze_color": Color(0.45, 0.38, 0.32),
 		"ambient": 1.42, "sun": 1.1, "contrast": -0.1},
-	"TR2/T": {"preset": "overcast", "sun_rot": Vector3(-12, 0, 0), "ambient": 1.42, "sun": 1.1, "contrast": -0.1},
-	"TR3/T": {"preset": "overcast", "sun_rot": Vector3(-6, -104, 0)},
-	"TR7/T": {"preset": "overcast", "sun_rot": Vector3(-18, -133, 0), "shadow_min": 0.0},  # keeps the flat overcast look (the author)
+	"TR2/T": {"preset": "overcast", "dark": true, "sun_rot": Vector3(-12, 0, 0), "ambient": 1.42, "sun": 1.1, "contrast": -0.1},
+	"TR3/T": {"preset": "overcast", "dark": true, "sun_rot": Vector3(-6, -104, 0)},
+	"TR7/T": {"preset": "overcast", "dark": true, "sun_rot": Vector3(-18, -133, 0), "shadow_min": 0.0},  # keeps the flat overcast look (the author)
 }
 ## Shared presets of the variant entries (Reloaded, untuned). evening (sunsets: AL, CL, CY, TR6): a low warm sun,
 ## warm ambient, a bit darker (a level surface at 20° sun elevation ≈ 0.83, at 6° ≈ 0.55 instead of ≈ 1).
@@ -666,9 +672,11 @@ func _build_world() -> void:
 	sun.light_energy = SUN_ENERGY
 	sun.shadow_enabled = true; sun.shadow_bias = SUN_SHADOW_BIAS; sun.shadow_normal_bias = SUN_SHADOW_NORMAL_BIAS
 	sun.shadow_blur = SUN_SHADOW_BLUR; sun.directional_shadow_blend_splits = true
+	sun.shadow_caster_mask = 0xFFFFF & ~CarLights.HEAD_SHADOW_LAYER   # the lamp-facing prop copies cast into the headlights only
 	add_child(sun); _set_soft_shadows(true, SUN_SOFT_DEFAULT_K, SUN_SOFT_ANGLE_DEG); _set_shadow_distance(SUN_SHADOW_MAX_DISTANCE)
 	_car_sun()      # the sun of the car coat's glint (car_mesh.gd COAT_SUN_GLINT)
 	track_lights = TrackLights.new(); track_lights.name = "track_lights"; add_child(track_lights)
+	car_lights = CarLights.new(); car_lights.name = "car_lights"; add_child(car_lights)    # not under `body` (hidden from the seat)
 
 	# ground with a 10 m grid
 	flat_root = Node3D.new(); add_child(flat_root)
@@ -707,7 +715,8 @@ func _load_body(car_id: String) -> String:
 	for c in body.get_children(): body.remove_child(c); c.queue_free()
 	car_mesh = CarMesh.create(car_id); skid_live.clear()
 	if car_mesh != null:
-		body.add_child(car_mesh); return ""
+		body.add_child(car_mesh); car_lights.setup(car_mesh, true); return ""
+	car_lights.setup(null)
 	_build_box()
 	return "No 3D model for %s, box placeholder (python3 toolkit/nfsse/cfm.py export <CARFAMS> cars/model)" % car_id
 
@@ -884,11 +893,18 @@ func _collect_props(model: Node3D) -> void:
 		var m := re.search(str(nd.name))
 		if m == null or not (nd is Node3D): continue
 		var i := int(m.get_string(1))
+		if i < road.prop_type.size() and road.prop_type[i] != 4: _head_shadow_layer(nd)
 		if i >= road.prop_type.size() or road.prop_type[i] == 1: continue
 		if not prop_meshes.has(i): prop_meshes[i] = []
 		(prop_meshes[i] as Array).append(nd)
 		prop_rest[nd] = (nd as Node3D).global_transform
 		if road.prop_type[i] == 4 and nd is MeshInstance3D: _add_sun_facing_shadow(nd)
+
+## 3D roadside models and two-sided bitmaps (two planes at right angles) cast into the car's headlights as they are:
+## their meshes join CarLights.HEAD_SHADOW_LAYER (the one-plane bitmaps get lamp-facing copies, car_lights.gd).
+func _head_shadow_layer(nd: Node) -> void:
+	if nd is GeometryInstance3D: (nd as GeometryInstance3D).layers |= CarLights.HEAD_SHADOW_LAYER
+	for c in nd.get_children(): _head_shadow_layer(c)
 
 ## A bitmap prop is one flat plane, so its shadow is as wide as the plane seen from the sun: one standing edge-on
 ## to the (fixed) sun casts a line, and which signs and trees have a shadow depended on the road's direction
@@ -1266,6 +1282,7 @@ func _sun_sin_elevation() -> float:
 func _apply_light_scene() -> void:
 	var track: String = road.track_name if road != null else ""
 	var ls := light_scene(track, variant)
+	scene_dark = bool(ls.get("dark", false))
 	_apply_sun_dir()
 	if sun.rotation_degrees != sun_shadow_rot: _turn_sun_shadows()   # only after a sun slider moved
 	_sun_bias()                                                      # the depth bias follows the elevation
@@ -1832,6 +1849,7 @@ func _build_ui() -> void:
 	_add_brightness_control(box)
 	_add_shadow_contrast_control(box)
 	_add_tunnel_light_controls(box)
+	_add_car_light_controls(box)
 	_add_glow_control(box)
 	_add_post_controls(box)
 	_add_horizon_mirror_control(box)
@@ -2151,6 +2169,51 @@ func _add_tunnel_light_controls(box: VBoxContainer) -> void:
 		TrackLights.shadow_opacity = v; ol.text = "Light shadow opacity %.2f" % v
 	ops.value_changed.connect(set_os); set_os.call(ops.value)
 	var orow := HBoxContainer.new(); box.add_child(orow); orow.add_child(ol); orow.add_child(ops)
+
+## Game panel, light group below the track lights (Reloaded only, car_lights.gd): "Headlights" Auto / On / Off
+## (CarLights.mode, --headlights=auto|on|off; Auto = on in the LIGHT_SCENE "dark" scenes and in tunnels), "Headlight
+## strength" (CarLights.head_strength 0 ... 2, --headlightstrength=<k>: beams and lens glow), "Headlight range"
+## (CarLights.head_range HEAD_RANGE_MIN ... _MAX m, --headlightrange=<m>), "Tail light glow" (CarLights.tail_strength
+## 0 ... 2, --tailglow=<k>: tail glow and the red light behind the car) and "Brake light glow" (CarLights.brake_strength
+## 0 ... 2, --brakeglow=<k>).
+func _add_car_light_controls(box: VBoxContainer) -> void:
+	for a in OS.get_cmdline_user_args():
+		if a.begins_with("--headlights="): CarLights.mode = maxi(["auto", "on", "off"].find(a.substr(13).to_lower()), 0)
+		if a.begins_with("--headlightstrength="): CarLights.head_strength = clampf(float(a.substr(20)), 0.0, 2.0)
+		if a.begins_with("--headlightrange="):
+			CarLights.head_range = clampf(float(a.substr(17)), CarLights.HEAD_RANGE_MIN, CarLights.HEAD_RANGE_MAX)
+		if a.begins_with("--tailglow="): CarLights.tail_strength = clampf(float(a.substr(11)), 0.0, 2.0)
+		if a.begins_with("--brakeglow="): CarLights.brake_strength = clampf(float(a.substr(12)), 0.0, 2.0)
+	var yellow := Color(1, 0.85, 0.3)
+	var l := Label.new(); l.add_theme_font_size_override("font_size", 13)
+	l.add_theme_color_override("font_color", yellow); l.text = "Headlights"
+	var ob := OptionButton.new(); ob.focus_mode = Control.FOCUS_NONE
+	ob.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	for t in ["Auto (dark scenes and tunnels)", "On", "Off"]: ob.add_item(t)
+	ob.select(CarLights.mode)
+	ob.tooltip_text = "The car's headlights and tail lights. Auto: on in the dark scenes (every T variant, TR3, TR4, TR7)\nand in tunnels (faded with the tunnel amount). Brake lights glow on every track"
+	l.tooltip_text = ob.tooltip_text; l.mouse_filter = Control.MOUSE_FILTER_PASS
+	ob.item_selected.connect(func(i: int) -> void: CarLights.mode = i)
+	var row := HBoxContainer.new(); box.add_child(row); row.add_child(l); row.add_child(ob)
+	var mk := func(lo: float, hi: float, step: float, v: float, tip: String, on_change: Callable) -> void:
+		var sl := Label.new(); sl.add_theme_font_size_override("font_size", 13)
+		sl.add_theme_color_override("font_color", yellow)
+		var s := HSlider.new(); s.min_value = lo; s.max_value = hi; s.step = step; s.value = v
+		s.focus_mode = Control.FOCUS_NONE; s.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+		s.size_flags_vertical = Control.SIZE_SHRINK_CENTER
+		s.tooltip_text = tip; sl.tooltip_text = tip; sl.mouse_filter = Control.MOUSE_FILTER_PASS
+		s.value_changed.connect(func(x: float) -> void: sl.text = on_change.call(x))
+		sl.text = on_change.call(v)
+		var r := HBoxContainer.new(); box.add_child(r); r.add_child(sl); r.add_child(s)
+	mk.call(0.0, 2.0, 0.05, CarLights.head_strength, "Headlight beams and lens glow (1 = default)",
+		func(x: float) -> String: CarLights.head_strength = x; return "Headlight strength × %.2f" % x)
+	mk.call(CarLights.HEAD_RANGE_MIN, CarLights.HEAD_RANGE_MAX, 5.0, CarLights.head_range,
+		"Where the headlight beams end (spot range, %.0f m = default)" % CarLights.HEAD_RANGE,
+		func(x: float) -> String: CarLights.head_range = x; return "Headlight range %.0f m" % x)
+	mk.call(0.0, 2.0, 0.05, CarLights.tail_strength, "Tail light glow with the lights on and its red light on the road (1 = default)",
+		func(x: float) -> String: CarLights.tail_strength = x; return "Tail light glow × %.2f" % x)
+	mk.call(0.0, 2.0, 0.05, CarLights.brake_strength, "Brake light glow and its red light on the road, every track (1 = default)",
+		func(x: float) -> String: CarLights.brake_strength = x; return "Brake light glow × %.2f" % x)
 
 ## Game panel, light group below "Light strength" (Reloaded only): "Light glow" slider 0 ... 2, default 1, --glow=<k>:
 ## the gain of the emissive painted lights (lights/emissive_<T>.json, TRACK_EMISSION); 0 = the look without them.
@@ -2548,6 +2611,7 @@ func _process(dt: float) -> void:
 	else:
 		for w in body.get_children():
 			if w.name.begins_with("wheel_f"): w.rotation.y = deg_to_rad(car.steer_eff * 360.0 / 256.0)
+	_car_lights(dt)
 	var d := car.dbg
 	var gname := "%s (%s; A/Z shift, T)" % [car.gear_name(), "auto" if car.auto_shift else "manual"]
 	hud.text = "%s   %3d km/h   Gear %s   %5d rpm%s\nSlip angle F %5.1f°  R %5.1f°   Grip usage F %3d%%  R %3d%%\nGrip limit F %4.1f  R %4.1f m/s²   Long. %5.1f  Lat. %5.1f m/s²   Yaw %5.1f°/s\nSteering %s %5.1f  effective %5.1f (1/256 circle)%s%s\n%s\nArrows/WASD · R = reset · H = horn · C = view · B = look back · F1 = settings · F2 = physics · F3 = this text / FPS graph · F8 = HUD · gamepad" % [
@@ -2751,6 +2815,18 @@ func _tunnel_light(dt: float) -> void:
 		car_mesh.set_lights(track_lights.refl_ps, track_lights.refl_cl, n)
 		# the lights contributing most at the car cast its shadow (car layer only; TrackLights.car_shadows)
 		track_lights.car_shadows(car_mesh.global_position + Vector3.UP * 0.7, dt)
+
+## The car's lights (car_lights.gd): headlights by "Headlights" (Auto: the scene's "dark" flag, else the car's tunnel
+## amount), brake lights by the pedal; then the lamp-facing shadow copies of the props ahead.
+func car_light_target() -> float:
+	var t := 0.0
+	if road != null: t = TrackModes.tunnel_amount(road, car.segment, car.pos)
+	return CarLights.target(scene_dark and road != null, t)
+
+func _car_lights(dt: float) -> void:
+	if car_mesh == null: return
+	car_lights.step(dt, car_light_target())
+	car_lights.update_prop_shadows(road, car.segment, prop_meshes)
 
 ## HUD line for the track: segment (car +0x48), offset from the road centre, surface, grip bonus.
 func _track_hud() -> String:

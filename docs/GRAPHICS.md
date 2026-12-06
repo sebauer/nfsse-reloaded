@@ -740,8 +740,9 @@ sun shadows of the track and of the car itself, ambient, tunnel light) and gives
   texture's own colour (sun × sin(elevation) + ambient ≈ 1, as on the track) and faces turned away from the sun
   the ambient only. The model has no normals: per corner the area-weighted mean of the face normals at that
   position within 40° (`CREASE_DEG`). No self-shadow acne with the sun's biases (roof, rear deck, wings checked).
-  Wheel wells, tyre blur, grooves and the brake lights work as before; lit brake-light texels also glow a little
-  (`TAIL_GLOW`), so they stay red in a shadow.
+  Wheel wells, tyre blur, grooves and the brake lights work as before; lit brake-light texels glow (since 2026-12-06
+  `LAMP_GLSL` with the car lights' tail / brake values instead of `TAIL_GLOW` 0.6, section "Car lights"), so they
+  stay red in a shadow.
 - Per class (`MAT_PARAMS`): paint = a smooth base (roughness 0) whose reflection is the clear coat (strength 1;
   details below); glass = smooth, Fresnel reflection; trim and rubber = matt; chrome = metallic (reflection tinted
   by the texture); light = smooth plastic. Tyres: rubber matt, the rim's light grey texels a little metallic.
@@ -871,3 +872,42 @@ leaving shadow has faded out, so never more than the set number render. Omni (cu
 (8192, quadrants 2 / 2 / 3 / 3: an omni shadow takes two cells, 20 fit: 4 at 2048 px, 16 at 1024 px per hemisphere;
 128 MB), bias 0.05 / normal bias 0.6 / blur 1.5 (also fine for TR4's low barrier tubes: long sideways shadows). The sun's shadows are unchanged. Every knob and the
 algorithm: docs/LIGHTING.md 1.5 and 2.3; check: `verify/track_lights.gd` section 9.
+
+### Car lights
+
+Reloaded only (the game has no car lights; 2026-12-06, to be checked by the author in the game): `car_lights.gd`.
+Headlights and tail lights come on in dark scenes (`LIGHT_SCENE` `"dark"`: TR3, TR4, TR7 and every T variant) and in
+tunnels (the car's tunnel amount), panel "Headlights" Auto / On / Off. Brake lights glow strongly on every track.
+
+- **Beams:** two SpotLight3D (player car) with a procedural low-beam projector: an even road stretch from 7 m,
+  falling to 35 % at 40 m and out by the range (60 m), a sharp cut-off just below the horizon rising on the kerb side,
+  a wide soft spread. The projector compensates the spot's distance falloff and the grazing angle per lamp height, so
+  "Headlight strength" 1 means a road irradiance of 2.2 per lamp. Upright surfaces in the beam get d / h times that
+  (bright barriers and signs).
+- **Shadows in the beams:** caster mask = the car layer plus a new layer (`HEAD_SHADOW_LAYER`) that `_collect_props`
+  puts on the 3D-model props and the crossed bitmaps; one-plane bitmaps get lamp-facing shadow-only copies (pool of
+  48 within 20 nodes ahead), as the sun's copies face the sun. The sun ignores that layer. The lamps sit 5 cm in front
+  of the body, so the own car never shadows its beams. The track casts nothing into them. Atlas: 1 cell per spot
+  (2 of 40 besides the pool lights' omni pairs).
+- **Glow:** `LAMP_GLSL` in both body shaders: tail mask × lit tail colour × 1.8 with the lights on (weak bloom, threshold
+  1.3), × 4.5 braking (clear bloom); headlight lenses (texels of the lamp's class within its radius) × 4.0. Part of
+  the body, so hidden with it in the cockpit and in-car views (no glare into the cockpit camera; the beams stay).
+- **Red road light:** a shadowless SpotLight3D behind the car aimed 30° down, 0.5 with the tail lights, 2.5 braking,
+  faded together with the brake (0.12 s).
+- **Lamp positions** (`lights/cars.json`, measured by `verify/car_lights.gd` from the high body model and the
+  material maps; `-- --write` regenerates): left lamp in metres (car frame, y up, z forward), lens radius, class.
+
+| Car | Front lamp (m) | Source | Class, r | Tail lamp (m) | Note |
+|---|---|---|---|---|---|
+| ANSX | 0.564, 0.376, 2.191 | auto | light, 0.29 | 0.396, 0.756, -2.037 | pop-ups: bumper lamps stand in |
+| CZR1 | 0.664, 0.505, 2.253 | auto | light, 0.30 | 0.529, 0.753, -2.197 | pop-ups: nose lamps stand in |
+| DVIPER | 0.669, 0.576, 1.993 | override | chrome, 0.27 | 0.685, 0.640, -2.008 | headlamps are chrome on topv; the light texels are corner lamps |
+| F512TR | 0.631, 0.318, 2.053 | auto | light, 0.05 | 0.693, 0.508, -2.047 | pop-ups: bumper lamps stand in |
+| LDIABL | 0.574, 0.278, 2.164 | auto | light, 0.24 | 0.654, 0.758, -2.196 | pop-ups: nose lamps stand in |
+| MRX7 | 0.626, 0.417, 1.896 | override (uv of frnt) | glass, 0.08 | 0.468, 0.624, -2.103 | pop-ups, no light texels: the lamp painted beside the intake |
+| P911 | 0.636, 0.608, 1.914 | override | chrome, 0.14 | 0.593, 0.431, -2.025 | round headlamps are chrome; light texels = indicators |
+| TRAFFC | 0.908, 0.772, 1.763 | override (uv of topp) | glass, 0.12 | 0.761, 1.212, -2.219 | headlight cluster painted on topp; light texels = side markers |
+| TSUPRA | 0.615, 0.660, 1.951 | override | chrome, 0.18 | 0.388, 0.847, -2.212 | no light texels at the front |
+
+Traffic and cop models in `cars/model` are not drawn yet (no opponents / traffic, no material maps). Every knob,
+the beam pattern and the budget: docs/LIGHTING.md 1.8 and 2.6; check: `verify/car_lights.gd` (and `-- --track=TR4`).

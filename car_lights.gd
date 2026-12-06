@@ -1,0 +1,274 @@
+## Car lights (Reloaded only; the game has none, toolkit/docs/EXE.md "Lights in the tracks"): headlights, tail
+## lights and brake lights of one car. Every knob: docs/LIGHTING.md "Car lights"; why: docs/GRAPHICS.md "Car lights".
+##
+## When: the headlights (and with them the tail lights) are on in the dark scenes (main.gd LIGHT_SCENE "dark": every
+## T variant, TR3, TR4, TR7) and in tunnels on every track by the car's tunnel amount (TrackModes.tunnel_amount with
+## its portal ramps; arches have weight 0), "Headlights" Auto / On / Off (--headlights=auto|on|off): target().
+## Brake lights glow on every track while the brake pedal is above the car's tail_pedal (CarMesh.brake_lit).
+##
+## Lamps: lights/cars.json (our own measurement of the material maps and tail masks, verify/car_lights.gd --write):
+## per car the left front lamp and the left tail lamp (model frame, metres, x = left; the right lamp is mirrored),
+## the lens glow radius and class. The lights hang in a rig that follows the body's sprung part (pitch and roll of
+## the suspension), not under the body node: that is hidden in the views from the driver's seat, the beams must stay.
+##
+## Front: two SpotLight3D (player car only, `spots`), warm white, with a projector texture that shapes a low beam
+## (beam_profile: a horizontal cut-off just below the lamp's horizon, the hot spot under it, a dimmer foreground and a
+## wide spread). They sit HEAD_AHEAD in front of the body's front-most vertex, so the own car is behind them: it can
+## neither shadow nor catch its own beams. Shadows: casters are the CAR_LAYER (other cars, once there are any) and
+## HEAD_SHADOW_LAYER: the 3D roadside models and the two-sided bitmaps (main.gd _collect_props adds the layer) and,
+## for the one-plane bitmaps, up to PROP_SHADOWS shadow-only copies turned to face the lamps (update_prop_shadows:
+## the sun-facing copies of the sun shadow are edge-on to a light from ahead). The track itself does not cast (no
+## acne on the road at grazing angles; walls do not shadow the beams). The sun ignores HEAD_SHADOW_LAYER.
+## Lens glow: the lamp's texels (class `cls` within `r` of the lamp, CarMesh head_ps) glow LENS_GLOW (bloom).
+## Rear: the tail mask texels (palette index 254) glow TAIL_GLOW with the lights on and BRAKE_GLOW while braking
+## (bloom above GLOW_HDR_THRESHOLD 1.3), plus one red SpotLight3D behind the car pointing back and down (no shadow),
+## REAR_TAIL / REAR_BRAKE. All states fade over FADE_TIME.
+class_name CarLights
+extends Node3D
+
+const DATA := "res://lights/cars.json"
+const HEAD_SHADOW_LAYER := 1 << 18      # render layer 19: what casts into the beams (see above), ignored by the sun
+const HEAD_COLOR := Color(1.0, 0.92, 0.8)       # warm white (halogen)
+const HEAD_ROAD := 2.2                  # irradiance on the evenly lit road stretch (NEAR ... ) per lamp at "Headlight strength" 1
+const HEAD_RANGE := 60.0                # m, default of "Headlight range" (spot_range; the pattern reaches out to it)
+const HEAD_RANGE_MIN := 30.0
+const HEAD_RANGE_MAX := 120.0
+const HEAD_ANGLE := 40.0                # half angle (spot_angle): the pattern's spread, a low beam is wide
+const HEAD_ANGLE_ATT := 4.0             # spot_angle_attenuation: flat, the projector shapes the cone
+const HEAD_DECAY := 1.0                 # spot_attenuation (distance exponent); the pattern compensates the road's
+const HEAD_AHEAD := 0.05                # m in front of the body's front-most vertex (the own car never in the beam)
+const HEAD_SPECULAR := 0.5
+const HEAD_SHADOW_BIAS := 0.03
+const HEAD_SHADOW_NORMAL_BIAS := 1.0
+const HEAD_SHADOW_BLUR := 1.0
+## Beam pattern (beam_profile): elevations in degrees below the lamp's horizon. CUT: the cut-off line (left of the
+## axis; right of it rising by CUT_RISE over CUT_RISE_W degrees, the kerb side of a right-hand-traffic beam), SPILL:
+## what is left above it; the road profile: the road at distance d (lamp height h) is lit as ROAD(d) between NEAR and
+## FAR m (ramps in from 0 below NEAR_0, falls to FAR_K at FAR), the pattern divides out the grazing angle and the
+## distance falloff, so the road is evenly lit before it fades.
+const CUT_DEG := 0.35
+const CUT_SOFT_DEG := 0.25
+const CUT_RISE_DEG := 1.0
+const CUT_RISE_W_DEG := 12.0
+const SPILL := 0.006
+const NEAR_0 := 2.0
+const NEAR := 7.0
+const FAR := 40.0
+const FAR_K := 0.35
+const SPREAD_DEG := 28.0                # sideways falloff (gaussian sigma) of the pattern
+const SPREAD_WIDE := 0.45               # a wide, dim part to the sides (sigma 2 × SPREAD_DEG)
+const PROFILE_W := 128
+const PROFILE_H := 512
+const LENS_COLOR := Color(1.0, 0.95, 0.85)
+const LENS_GLOW := 4.0                  # emission of the lit lenses at "Headlight strength" 1 (blooms)
+const TAIL_GLOW := 1.8                  # tail lamps with the lights on, × the car's tail_on colour: blooms weakly
+const BRAKE_GLOW := 4.5                 # brake lights, every track: clear bloom
+const REAR_COLOR := Color(1.0, 0.06, 0.03)
+const REAR_TAIL := 0.5                  # red light on the road behind the car with the tail lights on
+const REAR_BRAKE := 2.5                 # ... while braking
+const REAR_RANGE := 7.0
+const REAR_ANGLE := 65.0
+const REAR_PITCH_DEG := 30.0            # aimed back and this far down
+const REAR_AHEAD := 0.05                # m behind the rear-most vertex
+const FADE_TIME := 0.12                 # s, on / off and brake fades
+const PROP_SHADOWS := 48                # one-plane bitmaps with a lamp-facing shadow copy at once
+const PROP_SHADOW_NODES := 20           # road nodes ahead searched for them (node spacing 4.5 ... 7.8 m)
+
+enum {AUTO, ON, OFF}
+static var mode := AUTO                 # "Headlights" (--headlights=auto|on|off)
+static var head_strength := 1.0         # "Headlight strength" (--headlightstrength=<k>, 0 ... 2): beams and lens glow
+static var head_range := HEAD_RANGE     # "Headlight range" (--headlightrange=<m>)
+static var tail_strength := 1.0         # "Tail light glow" (--tailglow=<k>, 0 ... 2): tail glow and the red road light
+static var brake_strength := 1.0        # "Brake light glow" (--brakeglow=<k>, 0 ... 2): brake glow and its road light
+static var _data := {}
+
+var mesh: CarMesh
+var spots := true                       # real headlight beams (the player's car)
+var lamp := {}                          # this car's entry of lights/cars.json
+var amount := 0.0                       # headlights / tail lights 0 ... 1 (faded)
+var brake := 0.0                        # brake lights 0 ... 1 (faded)
+var head: Array[SpotLight3D] = []
+var rear: SpotLight3D
+var profile: ImageTexture
+var beam_k := 0.0                       # spot energy per unit of road irradiance (the pattern's normalisation / h)
+var prop_pool: Array[MeshInstance3D] = []
+var prop_used := 0                      # copies placed in the last update_prop_shadows
+var prop_cache := {}                    # prop node -> [centre, widest horizontal extent] at its rest pose
+var lens_glow := 0.0                    # as set on the car (verify)
+var tail_glow := 0.0
+
+## The lamps of every car (lights/cars.json "cars").
+static func data() -> Dictionary:
+	if _data.is_empty() and FileAccess.file_exists(DATA):
+		var js: Variant = JSON.parse_string(FileAccess.get_file_as_string(DATA))
+		if typeof(js) == TYPE_DICTIONARY: _data = (js as Dictionary).get("cars", {})
+	return _data
+
+## The headlights' target 0 ... 1: Off 0, On 1, Auto 1 in a dark scene, else the car's tunnel amount.
+static func target(dark: bool, tunnel: float) -> float:
+	if mode == ON: return 1.0
+	if mode == OFF: return 0.0
+	return 1.0 if dark else clampf(tunnel, 0.0, 1.0)
+
+static func vec(a: Variant, d := Vector3.ZERO) -> Vector3:
+	return Vector3(a[0], a[1], a[2]) if a is Array and (a as Array).size() >= 3 else d
+
+## Builds the lights for car mesh `m` (null: none); `with_spots`: the headlight beams too.
+func setup(m: CarMesh, with_spots := true) -> void:
+	for c in get_children(): remove_child(c); c.queue_free()
+	head.clear(); rear = null; prop_pool.clear(); prop_cache.clear(); prop_used = 0
+	mesh = m; spots = with_spots; amount = 0.0; brake = 0.0
+	if m == null: return
+	lamp = data().get(m.car_name, {})
+	var bb := m.body_box
+	var front: Dictionary = lamp.get("front", {})
+	var tail: Dictionary = lamp.get("tail", {})
+	# defaults for a car without an entry: the box's front / rear corners
+	var fp := vec(front.get("pos"), Vector3(bb.size.x * 0.35, bb.position.y + bb.size.y * 0.35, bb.end.z - 0.1))
+	var tp := vec(tail.get("pos"), Vector3(bb.size.x * 0.35, bb.position.y + bb.size.y * 0.5, bb.position.z + 0.1))
+	m.set_lamps(fp, float(front.get("r", 0.12)), CarMesh.MAT_CLASSES.find(str(front.get("cls", "light"))))
+	if spots:
+		var hl := maxf(fp.y, 0.2)
+		var bp := beam_profile(hl)
+		profile = bp[0]; beam_k = float(bp[1]) / hl
+		for sx in [1.0, -1.0]:
+			var s := SpotLight3D.new(); s.name = "headlight_" + ("l" if sx > 0.0 else "r")
+			s.position = Vector3(fp.x * sx, fp.y, maxf(fp.z, bb.end.z) + HEAD_AHEAD)
+			s.basis = Basis.looking_at(Vector3(0, 0, 1))            # -z of the light along the car's +z
+			s.light_color = HEAD_COLOR; s.light_specular = HEAD_SPECULAR
+			s.spot_angle = HEAD_ANGLE; s.spot_angle_attenuation = HEAD_ANGLE_ATT; s.spot_attenuation = HEAD_DECAY
+			s.light_projector = profile
+			s.shadow_enabled = true; s.shadow_caster_mask = CarMesh.CAR_LAYER | HEAD_SHADOW_LAYER
+			s.shadow_bias = HEAD_SHADOW_BIAS; s.shadow_normal_bias = HEAD_SHADOW_NORMAL_BIAS; s.shadow_blur = HEAD_SHADOW_BLUR
+			s.visible = false
+			add_child(s); head.append(s)
+		for i in PROP_SHADOWS:
+			var c := MeshInstance3D.new(); c.name = "head_shadow_%d" % i; c.top_level = true; c.visible = false
+			c.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_SHADOWS_ONLY; c.layers = HEAD_SHADOW_LAYER
+			add_child(c); prop_pool.append(c)
+	rear = SpotLight3D.new(); rear.name = "rear_light"
+	rear.position = Vector3(0, tp.y, minf(tp.z, bb.position.z) - REAR_AHEAD)
+	rear.basis = Basis.looking_at(Vector3(0, -sin(deg_to_rad(REAR_PITCH_DEG)), -cos(deg_to_rad(REAR_PITCH_DEG))))
+	rear.light_color = REAR_COLOR; rear.light_specular = 0.2
+	rear.spot_range = REAR_RANGE; rear.spot_angle = REAR_ANGLE; rear.spot_angle_attenuation = 1.0
+	rear.shadow_enabled = false; rear.visible = false
+	add_child(rear)
+
+## Per drawn frame (after the car mesh's update): fades, energies, the rig's place and the glow on the car.
+## `tgt` = target() of the scene and the car's tunnel amount.
+func step(dt: float, tgt: float) -> void:
+	if mesh == null: return
+	amount = move_toward(amount, clampf(tgt, 0.0, 1.0), dt / FADE_TIME)
+	brake = move_toward(brake, 1.0 if mesh.brake_lit else 0.0, dt / FADE_TIME)
+	var n: Node3D = mesh.sprung if mesh.sprung != null else mesh
+	if n.is_inside_tree() and is_inside_tree(): global_transform = n.global_transform
+	var he := HEAD_ROAD * beam_k * head_strength * amount
+	for s in head:
+		s.spot_range = head_range
+		s.light_energy = he
+		s.visible = he > 0.0
+	var re := REAR_TAIL * tail_strength * amount * (1.0 - brake) + REAR_BRAKE * brake_strength * brake
+	if rear != null:
+		rear.light_energy = re; rear.visible = re > 0.0
+	lens_glow = LENS_GLOW * head_strength * amount
+	tail_glow = TAIL_GLOW * tail_strength * amount * (1.0 - brake) + BRAKE_GLOW * brake_strength * brake
+	mesh.set_glow(lens_glow, tail_glow)
+
+## Lamp-facing shadow copies of the one-plane bitmaps ahead (type 4; see the header): the props of the road nodes
+## seg - 1 ... seg + PROP_SHADOW_NODES within the beams' range in front of the lamps, nearest first, at most
+## PROP_SHADOWS; each a copy of the prop's mesh (with its animated frame's material) turned about its vertical
+## centre line to face the lamps. Knocked-over props are skipped (they lie flat).
+func update_prop_shadows(road: TrackRoad, seg: int, prop_meshes: Dictionary) -> void:
+	prop_used = 0
+	if prop_pool.is_empty() or road == null or head.is_empty() or not head[0].visible:
+		for c in prop_pool: c.visible = false
+		return
+	var lp := (head[0].global_position + head[1].global_position) * 0.5
+	var fw := global_transform.basis.z; fw.y = 0.0; fw = fw.normalized()     # the car's forward (+z)
+	var cand := []
+	for k in range(-1, PROP_SHADOW_NODES + 1):
+		var nd := road.node(seg + k)
+		if not road.props_at.has(nd): continue
+		for i: int in road.props_at[nd]:
+			if road.prop_type[i] != 4 or not prop_meshes.has(i): continue
+			if i < road.knocked.size() and road.knocked[i] != 0: continue
+			var d := road.prop_pos[i] - lp
+			var dist := d.length()
+			if dist > head_range or d.dot(fw) < -1.0: continue
+			cand.append([dist, i])
+	cand.sort_custom(func(a: Array, b: Array) -> bool: return a[0] < b[0])
+	for e: Array in cand:
+		if prop_used >= prop_pool.size(): break
+		for node: Node in prop_meshes[e[1]]:
+			var mi := node as MeshInstance3D
+			if mi == null or mi.mesh == null or prop_used >= prop_pool.size(): continue
+			var x: Variant = facing_xform(mi, lp)
+			if x == null: continue
+			var c := prop_pool[prop_used]; prop_used += 1
+			if c.mesh != mi.mesh: c.mesh = mi.mesh
+			for s in mi.mesh.get_surface_count():
+				var o := mi.get_surface_override_material(s)
+				if c.get_surface_override_material(s) != o: c.set_surface_override_material(s, o)
+			c.global_transform = x; c.visible = true
+	for j in range(prop_used, prop_pool.size()): prop_pool[j].visible = false
+
+## Global transform of a copy of plane `mi` turned about its vertical centre line to face point `p` (as main.gd
+## _sun_shadow_xform does for the sun); null for a plane without horizontal extent. Centre and extent are cached.
+func facing_xform(mi: MeshInstance3D, p: Vector3) -> Variant:
+	var g := mi.global_transform
+	if not prop_cache.has(mi):
+		var c := Vector3.ZERO; var t := Vector3.ZERO
+		var v: PackedVector3Array = mi.mesh.surface_get_arrays(0)[Mesh.ARRAY_VERTEX]
+		for a in v.size():
+			c += v[a] / v.size()
+			for b in range(a + 1, v.size()):
+				var d := g.basis * (v[b] - v[a]); d.y = 0.0
+				if d.length() > t.length(): t = d
+		prop_cache[mi] = [c, t]
+	var cc: Vector3 = g * (prop_cache[mi][0] as Vector3)
+	var t: Vector3 = prop_cache[mi][1]
+	var l := cc - p; var want := Vector3(-l.z, 0.0, l.x)
+	if t.length() < 0.01 or want.length() < 0.01: return null
+	var ang := wrapf(t.signed_angle_to(want, Vector3.UP), -PI / 2.0, PI / 2.0)
+	var r := Basis(Vector3.UP, ang)
+	return Transform3D(r, cc - r * cc) * g
+
+## The low beam's projector texture for a lamp `h` m above the road (see the CUT_* / NEAR / FAR constants). Godot maps
+## it over the spot's cone like its shadow (a perspective projection of 2 × spot_angle): u, v from tan(angle) / tan(
+## HEAD_ANGLE), v = 0 at the top. Intensity I(d) for the road point at distance d = h / tan(elevation): the road's
+## irradiance is energy × I × (h / d) × d^-HEAD_DECAY, so I ∝ ROAD(d) × d^(1 + HEAD_DECAY), normalised to 1.
+## Upright things facing the lamps get d / h times what the road at their distance gets (physics, the road is lit
+## at a grazing angle): signs and cars ahead light up brightly.
+## Returns [texture, normalisation]: the spot energy for a road irradiance E is E × normalisation / h.
+static func beam_profile(h: float) -> Array:
+	var img := Image.create(PROFILE_W, PROFILE_H, false, Image.FORMAT_RGBA8)
+	var ta := tan(deg_to_rad(HEAD_ANGLE))
+	var road := func(d: float) -> float:
+		var r := smoothstep(NEAR_0, NEAR, d)
+		if d > FAR: r *= lerpf(FAR_K, 0.0, clampf((d - FAR) / FAR, 0.0, 1.0))
+		elif d > NEAR: r *= lerpf(1.0, FAR_K, (d - NEAR) / (FAR - NEAR))
+		return r * pow(d, 1.0 + HEAD_DECAY)
+	# the largest value along the road (normalisation) and where it is: beyond it the hot spot carries on to the
+	# cut-off line (far upright things, signs and cars, stay lit; the road there fades by distance and range)
+	var top := 0.0; var d_top := 0.0
+	for i in 800:
+		var r: float = road.call(0.5 + i * 0.25)
+		if r > top: top = r; d_top = 0.5 + i * 0.25
+	var col := PackedFloat32Array(); col.resize(PROFILE_H)
+	for y in PROFILE_H:
+		var e := -rad_to_deg(atan((2.0 * (y + 0.5) / PROFILE_H - 1.0) * ta))   # elevation, + up (v = 0 top)
+		col[y] = e
+	for x in PROFILE_W:
+		var hz := rad_to_deg(atan((2.0 * (x + 0.5) / PROFILE_W - 1.0) * ta))   # + = right of the axis (u = 1 right)
+		var side := exp(-pow(hz / SPREAD_DEG, 2.0)) * (1.0 - SPREAD_WIDE) + SPREAD_WIDE * exp(-pow(hz / (2.0 * SPREAD_DEG), 2.0))
+		side *= 1.0 - smoothstep(0.8 * HEAD_ANGLE, HEAD_ANGLE, absf(hz))
+		var cut := -CUT_DEG + CUT_RISE_DEG * clampf(hz / CUT_RISE_W_DEG, 0.0, 1.0)
+		for y in PROFILE_H:
+			var e := col[y]
+			var below := 1.0 - smoothstep(cut - CUT_SOFT_DEG, cut + CUT_SOFT_DEG, e)
+			var d := h / tan(deg_to_rad(maxf(-e, 0.01)))     # the road point seen at this elevation
+			var v := 1.0 if d >= d_top else clampf(road.call(d) / top, 0.0, 1.0)
+			var i := (v * below + SPILL * (1.0 - below)) * side
+			img.set_pixel(x, y, Color(i, i, i, 1.0).linear_to_srgb())   # Godot reads projectors as sRGB
+	img.generate_mipmaps()
+	return [ImageTexture.create_from_image(img), top]

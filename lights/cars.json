@@ -1,0 +1,147 @@
+{
+ "format": "nfsse-car-lights/1",
+ "about": "NFSSE Reloaded car lights (car_lights.gd): per car the LEFT front (head) lamp and the LEFT tail lamp in the car model's frame (metres, x = left, y = up, z = forward; the right lamp is x mirrored), our own measurement of the material maps (materials/<CAR>.json) and the tail masks (palette index 254) of the exported models, no game data. front.rule: how it was measured (verify/car_lights.gd measure(); {\"class\": \"light\"} = auto: the centroid of the lamp-class texels within 0.6 m of the body's front end; another class or a texel uv = hand override, see the note); front.r / front.cls: the glowing lens (texels of that class within r of the lamp). tail.rule tail_mask: the centroid of the tail mask texels within 0.6 m of the body's rear end. Re-measure: Godot --headless --path . -s res://verify/car_lights.gd -- --write (keeps rules and notes).",
+ "cars": {
+  "ANSX": {
+   "front": {
+    "rule": {"class": "light"},
+    "how": "auto",
+    "pos": [0.564, 0.376, 2.191],
+    "r": 0.291,
+    "cls": "light"
+   },
+   "tail": {
+    "rule": {"tail_mask": true},
+    "how": "auto",
+    "pos": [0.396, 0.756, -2.037]
+   },
+   "note": "pop-up headlights (closed, not drawn): the lamps in the front bumper (light texels of frnt) stand in for them"
+  },
+  "CZR1": {
+   "front": {
+    "rule": {"class": "light"},
+    "how": "auto",
+    "pos": [0.664, 0.505, 2.253],
+    "r": 0.3,
+    "cls": "light"
+   },
+   "tail": {
+    "rule": {"tail_mask": true},
+    "how": "auto",
+    "pos": [0.529, 0.753, -2.197]
+   },
+   "note": "pop-up headlights (closed, not drawn): the lamps in the front bumper (light texels of frnt) stand in for them"
+  },
+  "DVIPER": {
+   "front": {
+    "rule": {"class": "chrome"},
+    "how": "override",
+    "pos": [0.669, 0.576, 1.993],
+    "r": 0.273,
+    "cls": "chrome"
+   },
+   "tail": {
+    "rule": {"tail_mask": true},
+    "how": "auto",
+    "pos": [0.685, 0.64, -2.008]
+   },
+   "note": "override: the headlights under their covers on the wings are chrome in the hand-corrected map (topv); the light texels at the front are the small corner lamps"
+  },
+  "F512TR": {
+   "front": {
+    "rule": {"class": "light"},
+    "how": "auto",
+    "pos": [0.631, 0.318, 2.053],
+    "r": 0.05,
+    "cls": "light"
+   },
+   "tail": {
+    "rule": {"tail_mask": true},
+    "how": "auto",
+    "pos": [0.693, 0.508, -2.047]
+   },
+   "note": "pop-up headlights (closed, not drawn): the small lamps in the nose (light texels of frnt) stand in for them"
+  },
+  "LDIABL": {
+   "front": {
+    "rule": {"class": "light"},
+    "how": "auto",
+    "pos": [0.574, 0.278, 2.164],
+    "r": 0.241,
+    "cls": "light"
+   },
+   "tail": {
+    "rule": {"tail_mask": true},
+    "how": "auto",
+    "pos": [0.654, 0.758, -2.196]
+   },
+   "note": "pop-up headlights (closed, not drawn): the lamps in the front bumper (light texels of frnt) stand in for them"
+  },
+  "MRX7": {
+   "front": {
+    "rule": {
+     "uv": ["frnt", 0.72, 0.39],
+     "r": 0.08
+    },
+    "how": "override",
+    "pos": [0.626, 0.417, 1.896],
+    "r": 0.08,
+    "cls": "glass"
+   },
+   "tail": {
+    "rule": {"tail_mask": true},
+    "how": "auto",
+    "pos": [0.468, 0.624, -2.103]
+   },
+   "note": "override: pop-up headlights (closed, not drawn) and no light texels in the map (heuristic, unchecked): the lamp painted beside the bumper intake (frnt texels 34-52 x 9-12 of 61 x 28) stands in for them"
+  },
+  "P911": {
+   "front": {
+    "rule": {"class": "chrome"},
+    "how": "override",
+    "pos": [0.636, 0.608, 1.914],
+    "r": 0.143,
+    "cls": "chrome"
+   },
+   "tail": {
+    "rule": {"tail_mask": true},
+    "how": "auto",
+    "pos": [0.593, 0.431, -2.025]
+   },
+   "note": "override: the round headlamps on the wings are chrome in the map; the light texels at the front are the indicators below them"
+  },
+  "TRAFFC": {
+   "front": {
+    "rule": {
+     "uv": ["topp", 0.088, 0.556],
+     "r": 0.12
+    },
+    "how": "override",
+    "pos": [0.908, 0.772, 1.763],
+    "r": 0.12,
+    "cls": "glass"
+   },
+   "tail": {
+    "rule": {"tail_mask": true},
+    "how": "auto",
+    "pos": [0.761, 1.212, -2.219]
+   },
+   "note": "override: the headlight cluster painted on topp (texels 8-27 x 18-28 of 199 x 45); the light texels at the front are side markers (heuristic map, unchecked)"
+  },
+  "TSUPRA": {
+   "front": {
+    "rule": {"class": "chrome"},
+    "how": "override",
+    "pos": [0.615, 0.66, 1.951],
+    "r": 0.184,
+    "cls": "chrome"
+   },
+   "tail": {
+    "rule": {"tail_mask": true},
+    "how": "auto",
+    "pos": [0.388, 0.847, -2.212]
+   },
+   "note": "override: no light texels at the front (heuristic map, unchecked); the headlamps are chrome there"
+  }
+ }
+}
