@@ -83,6 +83,9 @@ var bloom_label: Label
 var haze_k := 1.0                      # game panel "Haze" (--haze=<k>, 0 ... HAZE_K_MAX): × the track's haze density
 var haze_label: Label
 var haze_auto_color := Color(0.7, 0.75, 0.8)   # mean colour of the horizon picture at its skyline (_set_horizon)
+var horizon_mirror_mode := "auto"      # game panel "Horizon mirror" (--horizonmirror=auto|on|off, HORIZON_MIRROR)
+var horizon_key := ""                  # "<T>" or "<T>/<V>" of the horizon shown (_set_horizon)
+var horizon_json_mirror := false       # its <T>_horizon.json "mirror" flag
 var glow_gain := 1.0                   # game panel "Light glow" (--glow=<k>, 0 ... 2): × the emission of painted lights
 var far_glow := FAR_GLOW_DEFAULT       # game panel "Far glow" (--farglow=<k>, 0 ... FAR_GLOW_MAX): peak mips of the emission
 var far_glow_texs: Array[ImageTexture] = []   # the glowing sprites' emission textures (mean / peak chains as meta)
@@ -116,6 +119,15 @@ const HORIZON_ROW_FALLBACK := 0.8
 ## <T>_horizon.json may carry ring_lo / ring_hi itself; else these values from the EXE table (data 0xec5dc) apply.
 const HORIZON_RING_LO := {"TR1": -60, "TR2": -80, "TR3": -20, "TR4": -100, "TR5": -50, "TR6": -20, "TR7": -50}
 const HORIZON_RING_HI := 112
+## Mirrored horizons (Reloaded override, on top of <T>_horizon.json "mirror"; the JSON's flag comes from the EXE's
+## per-track table, true for TR3, TR5, TR7 only). Key "<T>" or "<T>/<V>" like LIGHT_SCENE. The T pictures of CL3, TR1
+## and TR2 have HALF a sun cut exactly at the left edge (x = 0): drawn plainly, half a disc sits at the seam
+## (heading 0 and 180); mirrored, the two halves meet as one whole sun at heading 0. They were clearly made to be
+## mirrored, but the game's mechanism for these T pictures is not found in the EXE yet (toolkit docs/EXE.md "Horizon",
+## the T variant does not pick another table entry), so this is an override. Panel "Horizon mirror" Auto / On / Off
+## (--horizonmirror=auto|on|off): Auto = JSON flag, then this table; On / Off force it for the horizon shown.
+const HORIZON_MIRROR := {"CL3/T": true, "TR1/T": true, "TR2/T": true}
+const HORIZON_MIRROR_MODES := ["auto", "on", "off"]
 
 ## Light. The game draws its textures unlit at full brightness; Reloaded keeps a sun with shadows but
 ## balances it so that a lit, level surface shows about the texture's own colour: sun energy × sin(elevation)
@@ -152,27 +164,31 @@ const AMBIENT_ENERGY := 0.4
 const LIGHT_SCENE := {
 	"AL1": {"haze": 0.0}, "AL2": {"haze": 0.0}, "AL22": {"haze": 0.0}, "AL3": {"haze": 0.0},
 	"CY1": {"haze": 0.0}, "TR2": {"haze": 0.0},
-	"TR3": {"ambient": 0.75, "sun": 1.0, "haze": 0.004},     # light guess, untuned; misty ("enchanted")
+	"TR3": {"ambient": 0.75, "sun": 1.0, "haze": 0.004,      # light guess, untuned; misty ("enchanted")
+		"sun_rot": Vector3(-50, -180, 0)},   # sun rays at the picture's right edge (mirrored: heading 180)
+	"TR5": {"sun_rot": Vector3(-50, 0, 0)},  # the sun disc at x = 0 (mirrored: whole at heading 0, drawn at 22°)
 	"TR4": {"ambient": 0.6, "sun": 1.0, "haze": 0.0025, "haze_color": Color(0.11, 0.12, 0.15)},   # light guess, untuned; night city haze
 	# T variants (docs/LIGHTING.md "Variants"): sun_rot from the brightest / warmest spot of the variant's horizon
 	# picture (heading = its x, elevation = its height above the skyline, clamped to 6 ... 20°), sun_color from that
 	# spot where it is clearly coloured (else the preset's); haze_color set where the skyline sample is off (dark
-	# rock or a bright glare line: guessed). UNTUNED starting points, not compared with the game.
+	# rock or a bright glare line: guessed). UNTUNED starting points, not compared with the game. CL3, TR1, TR2: the
+	# half sun at x = 0 becomes one whole sun at heading 0 with the mirror (HORIZON_MIRROR), so heading 0 exactly;
+	# CL2: the centre of the glow at the sea line (x 90 ... 210), not its left end (was 27°).
 	"AL1/T": {"preset": "evening", "sun_rot": Vector3(-20, -169, 0), "sun_color": Color(1.0, 0.97, 0.77)},
 	"AL2/T": {"preset": "evening", "sun_rot": Vector3(-20, -93, 0), "sun_color": Color(1.0, 0.98, 0.6)},
 	"AL22/T": {"preset": "evening", "sun_rot": Vector3(-20, -93, 0), "sun_color": Color(1.0, 0.98, 0.6)},
 	"AL3/T": {"preset": "evening", "sun_rot": Vector3(-13, -100, 0), "sun_color": Color(1.0, 0.67, 0.48)},
 	"CL1/T": {"preset": "evening", "sun_rot": Vector3(-18, -65, 0), "sun_color": Color(1.0, 0.99, 0.6),
 		"haze_color": Color(0.62, 0.42, 0.38)},
-	"CL2/T": {"preset": "evening", "sun_rot": Vector3(-6, -27, 0), "haze_color": Color(0.6, 0.48, 0.38)},
-	"CL3/T": {"preset": "evening", "sun_rot": Vector3(-6, -2, 0), "haze_color": Color(0.55, 0.4, 0.28)},
+	"CL2/T": {"preset": "evening", "sun_rot": Vector3(-6, -44, 0), "haze_color": Color(0.6, 0.48, 0.38)},
+	"CL3/T": {"preset": "evening", "sun_rot": Vector3(-6, 0, 0), "haze_color": Color(0.55, 0.4, 0.28)},
 	"CY1/T": {"preset": "evening", "sun_rot": Vector3(-20, -153, 0), "sun_color": Color(1.0, 0.99, 0.73)},
 	"CY2/T": {"preset": "evening", "sun_rot": Vector3(-20, -179, 0), "haze_color": Color(0.42, 0.36, 0.34)},
 	"CY3/T": {"preset": "evening", "sun_rot": Vector3(-20, -3, 0)},
 	"TR6/T": {"preset": "evening", "sun_rot": Vector3(-6, -126, 0), "sun_color": Color(1.0, 0.84, 0.54),
 		"haze_color": Color(0.5, 0.36, 0.3)},
-	"TR1/T": {"preset": "overcast", "sun_rot": Vector3(-12, -1, 0), "haze_color": Color(0.45, 0.38, 0.32)},
-	"TR2/T": {"preset": "overcast", "sun_rot": Vector3(-12, -1, 0)},
+	"TR1/T": {"preset": "overcast", "sun_rot": Vector3(-12, 0, 0), "haze_color": Color(0.45, 0.38, 0.32)},
+	"TR2/T": {"preset": "overcast", "sun_rot": Vector3(-12, 0, 0)},
 	"TR3/T": {"preset": "overcast", "sun_rot": Vector3(-6, -104, 0)},
 	"TR7/T": {"preset": "overcast", "sun_rot": Vector3(-18, -133, 0)},
 }
@@ -1015,6 +1031,9 @@ func _set_horizon(base: String, std_base: String = "") -> bool:
 			mirror = bool(d.get("mirror", false))
 	var row_scale := HORIZON_ROW_SCALE
 	var trk := base.get_file().trim_suffix("_horizon").to_upper()
+	var vd := base.get_base_dir()      # tracks/<T>/var/<V> for a variant's picture
+	horizon_key = trk + ("/" + vd.get_file().to_upper() if vd.get_base_dir().get_file() == "var" else "")
+	horizon_json_mirror = mirror
 	if row <= 0.5 and std_base != "" and not d.has("ring_lo") and not HORIZON_RING_LO.has(trk) \
 			and FileAccess.file_exists(std_base + ".json"):
 		var sd: Variant = JSON.parse_string(FileAccess.get_file_as_string(std_base + ".json"))
@@ -1036,7 +1055,7 @@ func _set_horizon(base: String, std_base: String = "") -> bool:
 	m.set_shader_parameter("top_color", Color(top.r, top.g, top.b))
 	m.set_shader_parameter("bottom_color", Color(bottom.r, bottom.g, bottom.b))
 	m.set_shader_parameter("widths_per_turn", 360.0 / span)
-	m.set_shader_parameter("mirror", mirror)
+	m.set_shader_parameter("mirror", horizon_mirror(horizon_key, mirror, horizon_mirror_mode))
 	m.set_shader_parameter("horizon_row", row)
 	m.set_shader_parameter("height", h)
 	horizon_row_scale = row_scale
@@ -1044,6 +1063,20 @@ func _set_horizon(base: String, std_base: String = "") -> bool:
 	horizon_fov = -1.0; _set_horizon_scale(HORIZON_GAME_FOV_DEG)
 	env.sky = sky_horizon
 	return true
+
+## Whether the horizon `key` ("<T>" or "<T>/<V>") is drawn mirrored: mode "on" / "off" force it, "auto" = the JSON's
+## flag `json_mirror` or HORIZON_MIRROR.
+static func horizon_mirror(key: String, json_mirror: bool, mode: String = "auto") -> bool:
+	if mode == "on": return true
+	if mode == "off": return false
+	return json_mirror or bool(HORIZON_MIRROR.get(key, false))
+
+## Panel "Horizon mirror" / --horizonmirror: re-applies the mirror flag to the horizon shown (no reload).
+func _set_horizon_mirror_mode(mode: String) -> void:
+	horizon_mirror_mode = mode if mode in HORIZON_MIRROR_MODES else "auto"
+	if sky_horizon != null and horizon_key != "":
+		(sky_horizon.sky_material as ShaderMaterial).set_shader_parameter("mirror",
+			horizon_mirror(horizon_key, horizon_json_mirror, horizon_mirror_mode))
 
 ## Haze colour of a horizon picture: the mean (sRGB, as the sky shows it) of the rows HAZE_SAMPLE_ABOVE above to
 ## HAZE_SAMPLE_BELOW below the skyline row `row` over the whole width; keyed pixels (alpha < 0.5) are skipped.
@@ -1696,6 +1729,7 @@ func _build_ui() -> void:
 	_add_tunnel_light_controls(box)
 	_add_glow_control(box)
 	_add_post_controls(box)
+	_add_horizon_mirror_control(box)
 	_add_render_scale_control(box)
 	_add_car_look_controls(box)
 	var keys := Label.new(); keys.text = "F1 = this panel · F2 = physics panel · F3 = debug overlay · F8 = HUD"
@@ -2018,6 +2052,23 @@ func _add_post_controls(box: VBoxContainer) -> void:
 		"Distance haze (depth fog) × the track's density, in the colour of the horizon at the skyline;\n0 = off. The horizon picture itself is not fogged",
 		func(v: float) -> void: haze_k = v; _apply_post())
 	_apply_post()
+
+## Game panel, light group below "Haze" (Reloaded only): "Horizon mirror" Auto / On / Off (--horizonmirror=auto|on|off,
+## default auto): Auto = the horizon JSON's mirror flag (the EXE's table) or the HORIZON_MIRROR override (CL3, TR1,
+## TR2 T); On / Off force it for the horizon shown. Applied at once (_set_horizon_mirror_mode).
+func _add_horizon_mirror_control(box: VBoxContainer) -> void:
+	for a in OS.get_cmdline_user_args():
+		if a.begins_with("--horizonmirror="): _set_horizon_mirror_mode(a.substr(16).to_lower())
+	var l := Label.new(); l.add_theme_font_size_override("font_size", 13)
+	l.add_theme_color_override("font_color", Color(1, 0.85, 0.3)); l.text = "Horizon mirror"
+	var ob := OptionButton.new(); ob.focus_mode = Control.FOCUS_NONE
+	ob.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	for t in ["Auto (game table + overrides)", "On", "Off"]: ob.add_item(t)
+	ob.select(HORIZON_MIRROR_MODES.find(horizon_mirror_mode))
+	ob.tooltip_text = "Draw every second width of the 180° horizon picture mirrored.\nAuto: the game's per-track flag (TR3, TR5, TR7) and the T pictures of CL3, TR1, TR2 (half a sun at the edge)"
+	l.tooltip_text = ob.tooltip_text; l.mouse_filter = Control.MOUSE_FILTER_PASS
+	ob.item_selected.connect(func(i: int) -> void: _set_horizon_mirror_mode(HORIZON_MIRROR_MODES[i]))
+	var row := HBoxContainer.new(); box.add_child(row); row.add_child(l); row.add_child(ob)
 
 ## Game panel, light group below "Light glow" (Reloaded only): "Render scale" slider 0.5 ... 1 (step 0.05), default 1,
 ## --renderscale=<f>: the 3D scene is rendered at f × the window's pixels and scaled up bilinearly

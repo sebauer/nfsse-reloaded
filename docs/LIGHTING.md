@@ -65,8 +65,10 @@ Base balance (`main.gd` line 107 ff.): a level sunlit surface shows the texture'
 shadow keeps the ambient part (40 %). Linear tonemapper, exposure 1 (`_build_world`): anything above 1 clips in the
 main view; what is above `GLOW_HDR_THRESHOLD` (1.3) also blooms (section 1.6). Ambient colour white
 (`AMBIENT_COLOR`), not the sky; sun white from `SUN_ROTATION_DEG` (-50, 30, 0). A `LIGHT_SCENE` entry can set its
-own `sun_rot`, `sun_color` and `ambient_color` (used by the texture variants, section 1.7; every standard track
-keeps the defaults, so the standard look is unchanged).
+own `sun_rot`, `sun_color` and `ambient_color` (used by the texture variants, section 1.7). Standard tracks keep
+the defaults, except two whose horizon shows the sun (2026-12-05, section 3.6): TR3 `sun_rot` (-50, -180, 0) (sun
+rays at the picture's right edge, mirrored: heading 180) and TR5 (-50, 0, 0) (the sun disc at x = 0, mirrored: one
+whole sun at heading 0); both keep the 50° elevation, so their brightness balance is unchanged, only the shadows turn.
 
 Order in `_apply_light_scene` (line 880):
 
@@ -314,7 +316,7 @@ game into the constants or data files.
 | Sun energy | `SUN_ENERGY` l.114 | 0.8 | ≥ 0 | sunlit brightness | base of `LIGHT_SCENE.sun`; coat glint ∝ sun energy | constant (global) or `LIGHT_SCENE.sun` (per track) | label of "Brightness" / "Shadow contrast" shows the result |
 | Ambient energy | `AMBIENT_ENERGY` l.116 | 0.4 | ≥ 0 | brightness of shadows and faces away from the sun | everything lit by the scene: track, props, car, probe, mirror env | constant (global) or `LIGHT_SCENE.ambient` | "Ambient" label |
 | Ambient colour | `AMBIENT_COLOR` l.115, per scene `LIGHT_SCENE.ambient_color` | white | colour | tint of shadows | not the sky (a horizon picture does not tint the track); the variant presets set a warm / grey one | constant / table | - |
-| Track light scene | `LIGHT_SCENE` | TR3 {ambient 0.75, sun 1.0, haze 0.004}, TR4 {ambient 0.6, sun 1.0, haze 0.0025, haze_color}, haze 0 on AL1/AL2/AL22/AL3/CY1/TR2; others 1.0; variant entries "<T>/T" (3.6) | fields `ambient`, `sun`, `brightness` (1.0), `contrast` (0.0), `bloom`, `haze`, `haze_color` (2.5), `sun_rot`, `sun_color`, `ambient_color`; variant entries also `preset` | per-track factors, see 1.1; variants 1.7 | sliders multiply / add on top | edit the table | `verify/shadow_contrast.gd` (iterates every listed track and variant) |
+| Track light scene | `LIGHT_SCENE` | TR3 {ambient 0.75, sun 1.0, haze 0.004, sun_rot (-50, -180, 0)}, TR5 {sun_rot (-50, 0, 0)}, TR4 {ambient 0.6, sun 1.0, haze 0.0025, haze_color}, haze 0 on AL1/AL2/AL22/AL3/CY1/TR2; others 1.0; variant entries "<T>/T" (3.6) | fields `ambient`, `sun`, `brightness` (1.0), `contrast` (0.0), `bloom`, `haze`, `haze_color` (2.5), `sun_rot`, `sun_color`, `ambient_color`; variant entries also `preset` | per-track factors, see 1.1; variants 1.7 | sliders multiply / add on top | edit the table | `verify/shadow_contrast.gd` (iterates every listed track and variant) |
 | Variant presets | `LIGHT_PRESETS` | evening, overcast (1.7) | fields as `LIGHT_SCENE` | shared base of the T entries | the variant entry's own fields win | edit the table | `verify/shadow_contrast.gd` |
 | Texture variant | `variant`, "Variant" selector (`_scan_variants`), `_apply_variant` | Standard | Standard, Evening (T), Rally (R): what `tracks/<T>/var/` holds | textures, horizon, animated frames, light scene, lamp colours | the track is reloaded | panel, `--variant=T\|R` | `verify/variants.gd -- --track=<T>` |
 | "Ambient" slider | `ambient_k`, `AMBIENT_K_MAX` l.131, `_add_ambient_control` | 1.0 | 0 ... 1.5 (step 0.05) | ambient × k | before brightness and contrast; also darkens L | panel, `--ambient=<k>` | label |
@@ -614,18 +616,27 @@ line (haze density = the track's: 0 on AL1, AL2, AL22, AL3, CY1, TR2). All untun
 | AL2, AL22 | evening | (-20, -93): 93°, 20° (24.0) | yellow glow above the peaks | est. (1.0, 0.98, 0.6) | (haze 0) |
 | AL3 | evening | (-13, -100): 100°, 13° | red glow at the peaks | est. (1.0, 0.67, 0.48) | (haze 0) |
 | CL1 | evening | (-18, -65): 65°, 18° | yellow band (ambiguous, the whole sky glows) | est. (1.0, 0.99, 0.6) | set (0.62, 0.42, 0.38); auto (0.84, 0.41, 0.33) = glare line |
-| CL2 | evening | (-6, -27): 27°, 6° (1.6) | bright clouds at the sea line | preset | set (0.6, 0.48, 0.38); auto (0.79, 0.62, 0.41) |
-| CL3 | evening | (-6, -2): 2°, 6° (2.0) | the sun disc at the sea line, left edge | preset | set (0.55, 0.4, 0.28); auto (0.64, 0.41, 0.15) |
+| CL2 | evening | (-6, -44): 44°, 6° (1.6) | centre of the glow at the sea line (x 90 ... 210; was 27°, its left end) | preset | set (0.6, 0.48, 0.38); auto (0.79, 0.62, 0.41) |
+| CL3 | evening | (-6, 0): 0°, 6° (2.0) | the sun disc at the sea line, half at x = 0: mirrored (`HORIZON_MIRROR`) one whole sun at heading 0 (was 2°) | preset | set (0.55, 0.4, 0.28); auto (0.64, 0.41, 0.15) |
 | CY1 | evening | (-20, -153): 153°, 20° (25.6) | yellow clouds, right | est. (1.0, 0.99, 0.73) | (haze 0) |
 | CY2 | evening | (-20, -179): 179°, 20° (28.4) | bright cloud, right edge | preset | set (0.42, 0.36, 0.34); auto (0.23, 0.19, 0.17) = dark skyline |
 | CY3 | evening | (-20, -3): 3°, 20° (24.3) | top left corner (the grey sky has no clear spot: weakest estimate) | preset | auto (0.34, 0.32, 0.26) |
-| TR1 | overcast | (-12, -1): 1°, 12° | the sun disc at the skyline, left edge | preset | set (0.45, 0.38, 0.32); auto (0.41, 0.24, 0.10) = red rock |
-| TR2 | overcast | (-12, -1): 1°, 12° | the sun disc at the hills, left edge | preset | (haze 0) |
+| TR1 | overcast | (-12, 0): 0°, 12° | the sun disc at the skyline, half at x = 0: mirrored, whole at heading 0 (was 1°) | preset | set (0.45, 0.38, 0.32); auto (0.41, 0.24, 0.10) = red rock |
+| TR2 | overcast | (-12, 0): 0°, 12° | the sun disc at the hills, half at x = 0: mirrored, whole at heading 0 (was 1°) | preset | (haze 0) |
 | TR3 | overcast | (-6, -104): 104°, 6° (5.6) | bright mist in the lake gap | preset | auto (0.42, 0.42, 0.43) (haze 0.004) |
 | TR6 | evening | (-6, -126): 126°, 6° (5.8) | orange glow beside the butte | est. (1.0, 0.84, 0.54) | set (0.5, 0.36, 0.3); auto (0.23, 0.13, 0.10) = dark rock |
 | TR7 | overcast | (-18, -133): 133°, 18° | lighter clouds over the city, right | preset | auto (0.28, 0.29, 0.30) |
 
-TR4 (only R) and TR5 (neither) have no T. The circuits' T pictures place the skyline with the 3D ring
+TR4 (only R) and TR5 (neither) have no T.
+
+Sun check 2026-12-05 (every horizon picture, standard and T, looked at; heading = x / width × 180°, 0 at x = 0; on a
+mirrored picture heading 180 is the right edge). Changed: CL3 / TR1 / TR2 T to heading 0 (the whole mirrored sun,
+GRAPHICS.md "Horizon mirror"), CL2 T to the glow's centre, and two standard tracks: TR3 (sun rays at the right edge,
+x ≈ 900 of 940 -> heading 180 on the mirror fold; was the default 330°, about the opposite side) and TR5 (sun disc at
+x = 0, drawn at ≈ 22° elevation -> heading 0; was 330°). Both standard ones keep the default 50° elevation (a 22° sun
+would make TR5 a third darker, `L = sun × sin(el) + ambient`). Kept: AL1, AL3, CL1, CY1, CY2, CY3, TR6, TR7 T (broad
+glows with no disc, the estimated spot lies inside them; CY2's glow is at both edges, so 179° is right on the seam)
+and AL2 / AL22 T (the glow is centred near 93°). The other standard pictures show no sun (day skies, TR4 night). The circuits' T pictures place the skyline with the 3D ring
 (`HORIZON_RING_LO`), the open roads with the picture's centre row (CL3 T: 0, the standard row 64 is used).
 
 ## 4. Known limits and open points
@@ -670,8 +681,8 @@ TR4 (only R) and TR5 (neither) have no T. The circuits' T pictures place the sky
   and other glowing props"). CL3's lighthouse is static and unlit in the game (no beam): only a faint lantern glow.
 - **Untuned:** `LIGHT_SCENE` TR3 / TR4 are guesses; class energies, gains, emissive strengths, `size` / `radiance`,
   `LIGHT_MIN_ALPHA`, `TUNNEL_LOOK`, `COAT_*` wait for in-game tuning (TODO.md).
-- **Sun direction** is per scene (`sun_rot`), but every standard track still uses the default (-50, 30, 0); only
-  the T variants have their own (estimated from the horizon, 3.6).
+- **Sun direction** is per scene (`sun_rot`); the standard tracks use the default (-50, 30, 0) except TR3 and TR5
+  (their horizon shows the sun, 3.6); the T variants have their own (estimated from the horizon, 3.6).
 - **Car faces away from the sun** get the ambient only (40 %), darker than the game's unlit car (TODO.md "Car materials").
 - **Coat sun glint is not shadowed** (shows under bridges and trees).
 

@@ -163,6 +163,20 @@ Not in the game: the horizon picture's top rows fade into the sky colour over `H
 The game draws the rows flat, so its top edge is straight; mapped onto constant elevations it would show as a
 hard arc in a wide view.
 
+Horizon mirror. The horizon picture covers 180°, so it is seen twice per turn (`HORIZON_SHADER`: heading
+h -> u = h / 180°, heading 0 = picture x 0). The game's per-track table (toolkit docs/EXE.md "Horizon", exported as the
+JSON's `mirror` by `fam.py horizon`) draws every second width mirrored on TR3, TR5 and TR7 only; every other picture
+repeats plainly, so its right edge meets its left edge as a seam at heading 0 and 180. The T pictures of CL3, TR1 and
+TR2 have half a sun cut exactly at the left edge (x = 0), drawn plainly half a disc at both seams; mirrored, the two
+halves meet as one whole sun at heading 0 (TR5's standard picture has the same half sun at x = 0, and the game
+mirrors it). They were clearly painted to be mirrored, but where the game mirrors them is not found (the T variant
+picks no other table entry), so Reloaded overrides it: `HORIZON_MIRROR` in `main.gd` ({"CL3/T", "TR1/T", "TR2/T"},
+keys like `LIGHT_SCENE`), applied in `_set_horizon` on top of the JSON flag (`horizon_mirror()`). Panel "Horizon
+mirror" in the light group below "Haze": Auto (JSON flag or the override table, default) / On / Off (forced for the
+horizon shown), `--horizonmirror=auto|on|off`; switching re-sets the shader flag at once, no reload. With Auto every
+horizon not in the table is drawn as before. The light of these three scenes points at the whole sun (heading 0,
+LIGHTING.md 3.6). Checked by `verify/horizon.gd`.
+
 ### Tunnel lights
 
 Reloaded only (game panel "Tunnel lights", yellow, default on, `--nolights`; "Light strength" 0 ... 2,
