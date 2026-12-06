@@ -5,9 +5,9 @@
 ## docs/GRAPHICS.md "Tunnel lights"), groups of lamps with a light class and a colour.
 ## Tunnels without painted lamps get no lights (they stay dark).
 ##
-## A fixed pool of POOL_SIZE OmniLight3D (no shadows) follows the camera: each frame the lamps of the nodes from
-## BEHIND_NODES before the camera's segment to the node where the road ahead has run fade_far() m (42 ... 44 nodes
-## at 250 m; lamps sorted by node, so this is a window, not a scan of all lamps) are ranked by distance, those
+## A fixed pool of POOL_SIZE OmniLight3D (shadows: the car's only, car_shadows below) follows the camera: each
+## frame the lamps of the nodes from BEHIND_NODES before the camera's segment to the node where the road ahead has
+## run fade_far() m (42 ... 44 nodes at 250 m; lamps sorted by node, so this is a window, not a scan of all lamps) are ranked by distance, those
 ## behind the camera counting BEHIND_WEIGHT times farther; the best POOL_SIZE get a light. A light whose lamp drops
 ## out of the set fades out (FADE_TIME) and only then moves to another lamp, where it fades in from 0: nothing pops.
 ## On top the energy fades with the distance (fade_near() ... fade_far() = FADE_NEAR ... FADE_FAR × "Light
@@ -34,6 +34,16 @@
 ## size and its radiance (colour × the class's radiance × the light's current share of its class energy, i.e. after
 ## "Light strength", OUTSIDE_GAIN, the pool fade, the distance fade and the flicker). So every light of the pool
 ## reflects, and a light fading out fades out of the reflection too; no pool light (--nolights), no reflection.
+##
+## Car shadows (car_shadows, from main.gd after update): the shadow_count pool lights that contribute most at the car
+## (light_energy × Godot's omni attenuation at the car's distance, 0 beyond the range) cast a shadow of the car only:
+## shadow_caster_mask = CarMesh.CAR_LAYER, so the track and its props never cast (no pool shadows of walls, no
+## self-shadowing of the track, cheap: one small caster per shadow). Hysteresis: a light holding a shadow ranks
+## SHADOW_HYST times stronger, so two similar lamps do not swap back and forth. The shadow fades with
+## shadow_opacity (0 ... shadow_opacity over SHADOW_FADE_TIME); at most shadow_count lights have shadow_enabled at any
+## time, a newcomer waits until a leaving shadow has faded out. Game panel "Car shadows from lights" (0 ... SHADOW_MAX,
+## 0 = off, --lightshadows=<n>) and "Light shadow opacity" (--lightshadowopacity=<f>). Atlas: project.godot
+## rendering/lights_and_shadows/positional_shadow (docs/LIGHTING.md 2.3).
 class_name TrackLights
 extends Node3D
 
@@ -142,10 +152,19 @@ const DISTANCE_MAX := 2.0
 const FADE_TIME := 0.35           # s, fade in / out of a pool light when its lamp joins / leaves the set
 const OUTSIDE_GAIN := 0.4         # energy with the camera outside a tunnel (tunnel amount 0); 1 inside
 const CAR_LIGHTS := 12            # pool lights reflected in the car (car_lights; car_mesh.gd LIGHT_MAX)
+const SHADOW_MAX := 6             # "Car shadows from lights" slider maximum (the positional atlas holds 8 big slots)
+const SHADOW_FADE_TIME := 0.3     # s, a car shadow fades in / out over this (shadow_opacity 0 ... the slider's)
+const SHADOW_HYST := 1.5          # a light holding a shadow ranks this many times stronger (no swapping back and forth)
+const SHADOW_MIN_SCORE := 0.01    # contribution at the car below this: no shadow (the car is (nearly) out of range)
+const SHADOW_BIAS := 0.05         # omni shadow_bias (Godot default 0.1): the car's own lamp shadow without acne
+const SHADOW_NORMAL_BIAS := 0.6   # omni shadow_normal_bias (default 1.0): lower keeps the shadow at the tyres
+const SHADOW_BLUR := 1.5          # omni shadow_blur (default 1.0): a lamp is no point, the shadow is soft
 
 static var enabled := true        # "Tunnel lights" (--nolights)
 static var strength := 1.0        # "Light strength" (--lightstrength=<k>)
 static var distance := 1.0        # "Light distance" (--lightdistance=<k or m>): × FADE_NEAR / FADE_FAR and the window
+static var shadow_count := 3      # "Car shadows from lights" (--lightshadows=<n>, 0 ... SHADOW_MAX, 0 = off)
+static var shadow_opacity := 0.8  # "Light shadow opacity" (--lightshadowopacity=<f>, 0 ... 1)
 
 static func fade_near() -> float: return FADE_NEAR * distance
 static func fade_far() -> float: return FADE_FAR * distance
@@ -180,15 +199,25 @@ var step_len := PackedFloat32Array()   # m from node n to node n + 1 along the r
 var clock := 0.0
 var race_clock := 0                    # main.gd: race_start.clock (60 Hz), drives the "anim" frame tables
 var anim_on := true                    # main.gd: "Animated props" (off: frame 0, as the sprites)
+var shadow_w := PackedFloat32Array()   # car shadow fade weight of each pool light 0 ... 1 (SHADOW_FADE_TIME)
+var shadow_lamp := PackedInt32Array()  # the lamp the pool light's shadow belongs to (-1 = none)
+var shadow_on := {}                    # pool index -> true: holds a car shadow (fading in or full)
+var shadow_score := PackedFloat32Array()   # car_shadows: contribution at the car per pool light (verify)
+var shadows := 0                       # pool lights with shadow_enabled after the last car_shadows
+var max_shadows := 0
 
 func _ready() -> void:
 	for i in POOL_SIZE:
 		var l := OmniLight3D.new(); l.name = "track_light_%d" % i
 		l.shadow_enabled = false; l.visible = false; l.light_energy = 0.0
 		l.light_specular = 0.5
+		l.shadow_caster_mask = CarMesh.CAR_LAYER       # only the car casts (car_shadows)
+		l.shadow_bias = SHADOW_BIAS; l.shadow_normal_bias = SHADOW_NORMAL_BIAS; l.shadow_blur = SHADOW_BLUR
+		l.shadow_opacity = 0.0
 		add_child(l); pool.append(l)
 	pool_lamp.resize(POOL_SIZE); pool_lamp.fill(-1)
 	pool_w.resize(POOL_SIZE)
+	shadow_w.resize(POOL_SIZE); shadow_lamp.resize(POOL_SIZE); shadow_lamp.fill(-1); shadow_score.resize(POOL_SIZE)
 
 ## Loads the lamps of `r`'s track (none for the test ground or a track without lights/ files).
 func load_track(r: TrackRoad) -> void:
@@ -198,7 +227,8 @@ func load_track(r: TrackRoad) -> void:
 	node_first.clear(); refl_ps.clear(); refl_cl.clear(); refl_n = 0; max_wanted = 0; min_cut = INF
 	max_near = 0; max_window = 0; step_len.clear()
 	pool_lamp.fill(-1); pool_w.fill(0.0)
-	for l in pool: l.visible = false; l.light_energy = 0.0
+	shadow_w.fill(0.0); shadow_lamp.fill(-1); shadow_on.clear(); shadows = 0; max_shadows = 0
+	for l in pool: l.visible = false; l.light_energy = 0.0; l.shadow_enabled = false; l.shadow_opacity = 0.0
 	if road == null: return
 	var lamps: Array = []                  # [node, pos, colour, class, painted pos, gain, prop, anim]
 	for kind: String in KINDS:
@@ -266,6 +296,65 @@ func car_lights(p: Vector3) -> int:
 		refl_ps[k] = Vector4(lamp_raw[li].x, lamp_raw[li].y, lamp_raw[li].z, float(cls.get("size", 0.3)))
 		refl_cl[k] = Vector4(c.r * rad, c.g * rad, c.b * rad, float(cls.get("length", 0.0)))
 	return refl_n
+
+## Godot's omni falloff (scene_forward_lights_inc.glsl get_omni_attenuation): window (1 - (d / range)^4)^2 ×
+## d^-attenuation; 0 from the range on.
+static func omni_falloff(d: float, rng: float, att: float) -> float:
+	var nd := d / rng
+	nd *= nd; nd *= nd
+	nd = maxf(1.0 - nd, 0.0)
+	return nd * nd * pow(maxf(d, 0.0001), -att)
+
+## Contribution of pool light `p` at `pos` (light_energy × omni_falloff), 0 for a free or dark light.
+func light_score(p: int, pos: Vector3) -> float:
+	var l := pool[p]
+	if pool_lamp[p] < 0 or not l.visible or l.light_energy <= 0.0: return 0.0
+	return l.light_energy * omni_falloff(l.global_position.distance_to(pos), l.omni_range, l.omni_attenuation)
+
+## Car shadows (see the header): the shadow_count lights contributing most at the car at `pos` cast its shadow,
+## fading in / out over SHADOW_FADE_TIME. Call after update() of the frame.
+func car_shadows(pos: Vector3, dt: float) -> void:
+	var n := clampi(shadow_count, 0, SHADOW_MAX) if enabled else 0
+	var ranked: Array[Vector2] = []        # (- ranking score, pool index)
+	for p in POOL_SIZE:
+		if shadow_lamp[p] >= 0 and pool_lamp[p] != shadow_lamp[p]:   # moved to another lamp (it was dark): no shadow
+			shadow_w[p] = 0.0; shadow_lamp[p] = -1; shadow_on.erase(p)
+		var sc := light_score(p, pos)
+		shadow_score[p] = sc
+		if sc < SHADOW_MIN_SCORE:
+			shadow_on.erase(p)               # dark or out of range: leaves at once (fades out below)
+			continue
+		ranked.append(Vector2(-sc * (SHADOW_HYST if shadow_on.has(p) else 1.0), p))
+	ranked.sort()
+	var keep := {}
+	for k in mini(n, ranked.size()): keep[int(ranked[k].y)] = true
+	for p: int in shadow_on.keys():
+		if not keep.has(p): shadow_on.erase(p)
+	# newcomers only while fewer than n lights have a shadow (the leaving ones fade out first)
+	var used := 0
+	for p in POOL_SIZE:
+		if shadow_w[p] > 0.0 or shadow_on.has(p): used += 1
+	for k in mini(n, ranked.size()):
+		var p := int(ranked[k].y)
+		if shadow_on.has(p): continue
+		if shadow_w[p] <= 0.0:             # a new shadow needs a free one of the n
+			if used >= n: continue
+			used += 1
+		shadow_on[p] = true; shadow_lamp[p] = pool_lamp[p]   # (a leaving one that is back fades in again)
+	var step := dt / SHADOW_FADE_TIME
+	shadows = 0
+	for p in POOL_SIZE:
+		var l := pool[p]
+		if shadow_on.has(p): shadow_w[p] = minf(shadow_w[p] + step, 1.0)
+		else:
+			shadow_w[p] = maxf(shadow_w[p] - step, 0.0)
+			if shadow_w[p] <= 0.0: shadow_lamp[p] = -1
+		var on := shadow_w[p] > 0.0 and l.visible
+		if l.shadow_enabled != on: l.shadow_enabled = on
+		var o := shadow_w[p] * shadow_opacity if on else 0.0
+		if l.shadow_opacity != o: l.shadow_opacity = o
+		if on: shadows += 1
+	max_shadows = maxi(max_shadows, shadows)
 
 ## Per drawn frame: `seg` = the camera's segment, `tunnel` = its tunnel amount (0 ... 1).
 func update(cam: Camera3D, seg: int, tunnel: float, dt: float) -> void:

@@ -56,6 +56,12 @@ extends SceneTree
 #        straight below it the first track surface is the texture, "above" m down (± 0.2), at its row v (± 0.035); the
 #        light clear of the model; one lamp every "step" nodes (default 4; TR7's channel 8) through the runs; a light of
 #        the class at every lamp's node.
+#     9. Car shadows (TrackLights.car_shadows, every frame of the drive and the knocked test): at most shadow_count
+#        lights with shadow_enabled, each with shadow_caster_mask = CarMesh.CAR_LAYER (only the car casts) and shining;
+#        every light holding a shadow is among the shadow_count lights contributing most at the car (its score ×
+#        SHADOW_HYST at least the n-th best score); shadow_opacity never jumps (per frame at most dt / SHADOW_FADE_TIME
+#        × shadow_opacity, except when the light itself is dark); shadows were cast in the lamp stretch (none with
+#        --nolights, none in TR6's dark mine).
 #     Prints PASS / FAIL.
 var main: Node
 var f := 0
@@ -101,6 +107,13 @@ var node_t := 0.0           # game time at the current node
 var node_f := 0             # frames at the current node
 var barn_refl := 0           # TR3: barn frames with a reflected bulb
 var hall_refl := 0           # TR7: hall frames with a reflected truss lamp
+var sh_prev := PackedFloat32Array()   # car shadows: shadow_opacity of each pool light in the previous frame
+var sh_frames := 0           # frames with a car shadow
+var sh_bad := 0              # frames breaking a car shadow rule
+var sh_jump := 0.0           # largest opacity step seen, in units of the allowed step
+var sh_msgs: Array = []
+var sh_max := 0
+var sh_dt := 0.0
 
 func _initialize() -> void:
 	Engine.time_scale = TIME_SCALE
@@ -120,6 +133,39 @@ func _check_refl(tl: TrackLights, s: int) -> void:
 		var ps := tl.refl_ps[k]; var cl := tl.refl_cl[k]
 		if not (ps.is_finite() and cl.is_finite()) or ps.w <= 0.0 or cl.x < 0.0 or cl.y < 0.0 or cl.z < 0.0 or maxf(cl.x, maxf(cl.y, cl.z)) > rmax:
 			_expect(false, "segment %d: reflected light %d bad: %s %s" % [s, k, ps, cl])
+
+## Car shadows of this frame (section 9).
+func _check_shadows(tl: TrackLights, s: int, dt: float) -> void:
+	if sh_prev.is_empty(): sh_prev.resize(TrackLights.POOL_SIZE)
+	var n := TrackLights.shadow_count
+	var best: Array[float] = []
+	for p in TrackLights.POOL_SIZE:
+		if tl.shadow_score[p] >= TrackLights.SHADOW_MIN_SCORE: best.append(tl.shadow_score[p])
+	best.sort(); best.reverse()
+	var nth: float = best[n - 1] if n > 0 and best.size() >= n else 0.0
+	var on := 0; var bad := ""
+	# the state checked is the previous frame's (main.gd ran after this script then): its dt is not this one
+	var allow := maxf(dt, sh_dt) / TrackLights.SHADOW_FADE_TIME * TrackLights.shadow_opacity + 1e-4
+	sh_dt = dt
+	for p in TrackLights.POOL_SIZE:
+		var l := tl.pool[p]
+		if l.shadow_enabled:
+			on += 1
+			if l.shadow_caster_mask != CarMesh.CAR_LAYER: bad += " light %d caster mask %x" % [p, l.shadow_caster_mask]
+			if not l.visible: bad += " light %d dark with a shadow" % p
+		if tl.shadow_on.has(p) and tl.shadow_score[p] * TrackLights.SHADOW_HYST < nth * 0.999:
+			bad += " light %d holds a shadow with score %.3f, n-th best %.3f" % [p, tl.shadow_score[p], nth]
+		var o := l.shadow_opacity if l.shadow_enabled else 0.0
+		if l.visible and absf(o - sh_prev[p]) > 0.0:
+			sh_jump = maxf(sh_jump, absf(o - sh_prev[p]) / allow)
+			if absf(o - sh_prev[p]) > allow * 1.05: bad += " light %d opacity %.3f -> %.3f" % [p, sh_prev[p], o]
+		sh_prev[p] = o
+	if on > n: bad += " %d shadows (max %d)" % [on, n]
+	sh_max = maxi(sh_max, on)
+	if on > 0: sh_frames += 1
+	if bad != "":
+		sh_bad += 1
+		if sh_msgs.size() < 6: sh_msgs.append("segment %d:%s" % [s, bad])
 
 ## Whether the car reflects a lamp of class `cls` (told by its size) with radiance.
 func _reflects(tl: TrackLights, cls: Dictionary) -> bool:
@@ -705,6 +751,7 @@ func _process(dt: float) -> bool:
 			_expect(false, "segment %d: light %s NaN" % [seg, l.name])
 	if not is_finite(car.pos.x) or not is_finite(car.pos.y) or not is_finite(car.height):
 		_expect(false, "segment %d: car NaN" % seg)
+	_check_shadows(tl, seg, dt)
 	if phase > 0: return _knock_test(road, tl)
 	if tl.active > 0: lit_frames += 1
 	var step := phase == 0 and node_t + dt >= NODE_TIME and node_f >= 1
@@ -737,7 +784,7 @@ func _process(dt: float) -> bool:
 				hall_max = maxf(hall_max, tl.pool[p].light_energy / tl.pool_w[p])
 	if dark_from >= 0 and seg >= dark_from + 10:
 		dark_n += 1
-		if tl.active > 0 or tl.refl_n > 0: dark_bad += 1
+		if tl.active > 0 or tl.refl_n > 0 or tl.shadows > 0: dark_bad += 1
 	if step:
 		seg += 1; node_t = 0.0; node_f = 0
 		main.call("_start_at", seg)
@@ -768,8 +815,13 @@ func _finish(road: TrackRoad, tl: TrackLights) -> void:
 	else:
 		_expect(lit_frames > 20, "lights shone in the lamp stretch (%d frames lit)" % lit_frames)
 		_expect(refl_frames > 20, "the car reflected lights in the lamp stretch (%d frames)" % refl_frames)
+	for m: String in sh_msgs: print("     " + m)
+	_expect(sh_bad == 0, "car shadows: at most %d (max seen %d), caster mask = car layer, the strongest at the car, no opacity jump (largest step %.2f of the allowed; %d bad frames)" % [
+			TrackLights.shadow_count, sh_max, sh_jump, sh_bad])
+	if nolights or TrackLights.shadow_count == 0: _expect(sh_frames == 0, "no car shadow without lights (%d frames)" % sh_frames)
+	else: _expect(sh_frames > 20, "the car cast shadows from the lights in the lamp stretch (%d frames)" % sh_frames)
 	if dark_from >= 0 and not nolights:
-		_expect(dark_bad == 0, "no light and no car reflection from node %d on (mine without lamps; %d of %d frames lit)" % [dark_from + 10, dark_bad, dark_n])
+		_expect(dark_bad == 0, "no light, no car reflection and no car shadow from node %d on (mine without lamps; %d of %d frames lit)" % [dark_from + 10, dark_bad, dark_n])
 	if road.track_name == "TR3":
 		if nolights: _expect(barn_lit == 0 and barn_refl == 0, "--nolights: no bulb in the barn, none reflected")
 		else:

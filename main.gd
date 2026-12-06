@@ -1487,7 +1487,9 @@ func _add_shadow_contrast_control(box: VBoxContainer) -> void:
 ## Game panel, in the light group below the sun / shadow rows (Reloaded only): "Tunnel lights" at the lamps painted
 ## in the tunnels (track_lights.gd; --nolights = off), their "Light strength" slider (--lightstrength=<k>) and the
 ## "Light distance" slider (TrackLights.distance, 0.5 ... 2 × the fade distances FADE_NEAR 150 m / FADE_FAR 250 m;
-## --lightdistance=<k> as a factor, or <m> > 10 as the full-energy distance in metres).
+## --lightdistance=<k> as a factor, or <m> > 10 as the full-energy distance in metres), "Car shadows from lights"
+## (TrackLights.shadow_count 0 ... SHADOW_MAX, default 3, --lightshadows=<n>) and "Light shadow opacity"
+## (TrackLights.shadow_opacity 0 ... 1, default 0.8, --lightshadowopacity=<f>).
 func _add_tunnel_light_controls(box: VBoxContainer) -> void:
 	var args := OS.get_cmdline_user_args()
 	TrackLights.enabled = not "--nolights" in args
@@ -1497,6 +1499,8 @@ func _add_tunnel_light_controls(box: VBoxContainer) -> void:
 			var v := float(a.substr(16))
 			if v > 10.0: v /= TrackLights.FADE_NEAR                   # metres of full energy
 			TrackLights.distance = clampf(v, TrackLights.DISTANCE_MIN, TrackLights.DISTANCE_MAX)
+		if a.begins_with("--lightshadows="): TrackLights.shadow_count = clampi(int(a.substr(15)), 0, TrackLights.SHADOW_MAX)
+		if a.begins_with("--lightshadowopacity="): TrackLights.shadow_opacity = clampf(float(a.substr(21)), 0.0, 1.0)
 	var lights := CheckBox.new(); lights.text = "Tunnel lights (at the lamps painted in the tunnels)"
 	lights.focus_mode = Control.FOCUS_NONE; lights.button_pressed = TrackLights.enabled
 	for k in ["font_color", "font_pressed_color", "font_hover_color", "font_hover_pressed_color"]:
@@ -1526,6 +1530,30 @@ func _add_tunnel_light_controls(box: VBoxContainer) -> void:
 		dl.text = "Light distance %.0f m (to %.0f m)" % [TrackLights.fade_near(), TrackLights.fade_far()]
 	ds.value_changed.connect(set_ds); set_ds.call(ds.value)
 	var drow := HBoxContainer.new(); box.add_child(drow); drow.add_child(dl); drow.add_child(ds)
+	var sl := Label.new(); sl.add_theme_font_size_override("font_size", 13)
+	sl.add_theme_color_override("font_color", Color(1, 0.85, 0.3))
+	var ss := HSlider.new(); ss.min_value = 0; ss.max_value = TrackLights.SHADOW_MAX; ss.step = 1
+	ss.value = TrackLights.shadow_count
+	ss.focus_mode = Control.FOCUS_NONE; ss.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	ss.size_flags_vertical = Control.SIZE_SHRINK_CENTER
+	ss.tooltip_text = ("The lights contributing most at the car cast a shadow of the car (only the car casts; 0 = off,\n"
+		+ "default 3; fades in / out over %.1f s)") % TrackLights.SHADOW_FADE_TIME
+	sl.tooltip_text = ss.tooltip_text; sl.mouse_filter = Control.MOUSE_FILTER_PASS
+	var set_ss := func(v: float) -> void:
+		TrackLights.shadow_count = int(v); sl.text = "Car shadows from lights %d" % int(v)
+	ss.value_changed.connect(set_ss); set_ss.call(ss.value)
+	var srow := HBoxContainer.new(); box.add_child(srow); srow.add_child(sl); srow.add_child(ss)
+	var ol := Label.new(); ol.add_theme_font_size_override("font_size", 13)
+	ol.add_theme_color_override("font_color", Color(1, 0.85, 0.3))
+	var ops := HSlider.new(); ops.min_value = 0.0; ops.max_value = 1.0; ops.step = 0.05; ops.value = TrackLights.shadow_opacity
+	ops.focus_mode = Control.FOCUS_NONE; ops.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	ops.size_flags_vertical = Control.SIZE_SHRINK_CENTER
+	ops.tooltip_text = "Opacity of the car's shadows from the lights (1 = the light is fully blocked)"
+	ol.tooltip_text = ops.tooltip_text; ol.mouse_filter = Control.MOUSE_FILTER_PASS
+	var set_os := func(v: float) -> void:
+		TrackLights.shadow_opacity = v; ol.text = "Light shadow opacity %.2f" % v
+	ops.value_changed.connect(set_os); set_os.call(ops.value)
+	var orow := HBoxContainer.new(); box.add_child(orow); orow.add_child(ol); orow.add_child(ops)
 
 ## Game panel, light group below "Light strength" (Reloaded only): "Light glow" slider 0 ... 2, default 1, --glow=<k>:
 ## the gain of the emissive painted lights (lights/emissive_<T>.json, TRACK_EMISSION); 0 = the look without them.
@@ -2057,6 +2085,8 @@ func _tunnel_light(dt: float) -> void:
 		# the track lights the car reflects: the pool lights with energy nearest to it (after their fades)
 		var n := track_lights.car_lights(car_mesh.global_position)
 		car_mesh.set_lights(track_lights.refl_ps, track_lights.refl_cl, n)
+		# the lights contributing most at the car cast its shadow (car layer only; TrackLights.car_shadows)
+		track_lights.car_shadows(car_mesh.global_position + Vector3.UP * 0.7, dt)
 
 ## HUD line for the track: segment (car +0x48), offset from the road centre, surface, grip bonus.
 func _track_hud() -> String:

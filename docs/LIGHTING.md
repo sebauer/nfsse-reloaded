@@ -36,12 +36,15 @@ File references give the identifier and its line as of commit `6ff9afd`; lines d
    │  + clear coat sky reflection (COAT_SKY_GAIN), sun glint (COAT_SUN_GLINT), tunnel look (TUNNEL_LOOK)
    │  + light reflections: the CAR_LIGHTS nearest pool lights as spheres (LIGHT_GLSL, Karis, Fresnel)
    ▼
- shadows         only the sun casts shadows (track, props via sun-facing copies, car); pool lights cast none
+ shadows         the sun: track, props via sun-facing copies, car
+                 pool lights: the "Car shadows from lights" (3) contributing most at the car cast the car's shadow only
+                 (shadow_caster_mask = car layer; TrackLights.car_shadows, fades over SHADOW_FADE_TIME)
 ```
 
 Per frame (`main.gd` `_tunnel_light`, line 1904): tunnel amount of the camera (`TrackModes.tunnel_amount`) ->
 `track_lights.update` (pool assignment, fades, energies) -> `car_mesh.set_daylight(1 - tunnel)` ->
-`track_lights.car_lights(car position)` -> `car_mesh.set_lights` (reflection uniforms).
+`track_lights.car_lights(car position)` -> `car_mesh.set_lights` (reflection uniforms) ->
+`track_lights.car_shadows(car position + 0.7 m up)` (which pool lights cast the car's shadow).
 On a track change (`_on_track_selected`): `track_lights.load_track` (line 660), `_apply_light_scene` (661),
 `_track_materials` (emissive materials, `_set_glow`).
 
@@ -100,7 +103,7 @@ gets the same mask on its own picture, once per material (`main.gd` `_static_spr
 
 ### 1.3 Pool lights (track_lights.gd)
 
-`POOL_SIZE` OmniLight3D, no shadows, `light_specular` 0.5, follow the camera. Each frame the lamps of the nodes from
+`POOL_SIZE` OmniLight3D, `light_specular` 0.5, follow the camera (shadows: only the car's, from a few of them, 1.5). Each frame the lamps of the nodes from
 `seg - BEHIND_NODES` to the node where the road ahead of `seg` has run `fade_far()` m (42 ... 44 nodes at 250 m,
 capped at `AHEAD_MAX`) are ranked by distance (lamps behind the camera × `BEHIND_WEIGHT`), lamps
 at or beyond `fade_far()` dropped, knocked-over props' lamps dropped, the best `POOL_SIZE` get a light. A light leaving
@@ -140,9 +143,29 @@ ambient shade, faded in by `1 - daylight`), the brake-light glow (`TAIL_GLOW`). 
 
 ### 1.5 Shadows
 
-Only the sun (`DirectionalLight3D`) casts shadows: track, roadside props (one-plane bitmaps through a sun-facing
-shadow-only copy, `_add_sun_facing_shadow`) and the car. Pool lights have `shadow_enabled = false`, so a lamp lights
-through walls within its range and the car casts no shadow from it. Shadow knobs are in the table below (2.1).
+The sun (`DirectionalLight3D`) casts shadows of everything: track, roadside props (one-plane bitmaps through a
+sun-facing shadow-only copy, `_add_sun_facing_shadow`) and the car. Sun knobs: table 2.1.
+
+Pool lights cast the car's shadow only (`track_lights.gd` `car_shadows`, called from `_tunnel_light` after
+`car_lights`): every pool light has `shadow_caster_mask = CarMesh.CAR_LAYER` (the layer the car's body, wells and
+tyre meshes are on since the reflection probe), so nothing but the car is drawn into its shadow map: the track never
+shadows itself or the car from a lamp, a lamp still lights through walls within its range. Each frame:
+
+    score    = light_energy × omni_falloff(distance light -> car, range, attenuation)     (Godot's omni falloff:
+               (1 - (d / range)^4)^2 × d^-attenuation; 0 beyond the range; dark lights 0)
+    rank     = score × SHADOW_HYST (1.5) for a light already holding a shadow, else score; scores < SHADOW_MIN_SCORE out
+    holders  = the best "Car shadows from lights" (n, default 3) by rank
+    newcomer = gets a shadow only while fewer than n lights have one (a leaving shadow fades out first)
+    opacity  = shadow weight (0 ... 1 over SHADOW_FADE_TIME 0.3 s) × "Light shadow opacity" (0.8); shadow_enabled
+               only while the weight is > 0
+
+So at most n lights render a shadow at any time, a shadow never pops (fades in and out; a light that went dark loses
+it at once, invisible), and two lamps of about the same strength do not swap back and forth. The shadow maps live in
+the positional shadow atlas (project.godot `rendering/lights_and_shadows/positional_shadow/atlas_size` 8192,
+quadrants 4 / 4 / 16 / 64 (Godot's default subdivision): up to 8 omni shadows in the two 2048-px quadrants; 16-bit
+depth, 128 MB). Cost: one shadow map per light with only the car in it (a few thousand triangles, cube mode = 6 faces).
+Bias: `SHADOW_BIAS` 0.05, `SHADOW_NORMAL_BIAS` 0.6 (Godot 0.1 / 1.0: the lower values keep the shadow at the tyres;
+the track does not cast, so acne could only show on the car itself), `SHADOW_BLUR` 1.5 (a lamp is no point light).
 
 ## 2. Every knob
 
@@ -223,6 +246,14 @@ Values per track: section 3.3.
 | Pool fade | `FADE_TIME` l.94 | 0.35 s | > 0 | fade in / out when a lamp joins / leaves | - | constant | - |
 | Outside gain | `OUTSIDE_GAIN` l.95 | 0.4 | 0 ... 1 | energy of classes without `outside` with the camera outside a tunnel | camera tunnel amount (`TUNNEL_SHORT_M` / `_LONG_M`); TR4's arch 88-91 never counts as tunnel | constant | - |
 | Specular of the omni | `_ready` l.130 `light_specular` | 0.5 | 0 ... | Godot's own specular of the pool lights | the car's lamp reflections come from `LIGHT_GLSL`, not from this | code | - |
+| "Car shadows from lights" | `TrackLights.shadow_count`, `SHADOW_MAX`; `car_shadows`, `_add_tunnel_light_controls` | 3 | 0 ... 6 (0 = off) | the n pool lights contributing most at the car cast the car's shadow (1.5) | off with "Tunnel lights"; one shadow map each (cost); the sun's car shadow stays; more than 8 do not fit the atlas's big quadrants | panel, `--lightshadows=<n>` | `verify/track_lights.gd` (section 9: ≤ n, caster mask, strongest, no jumps) |
+| "Light shadow opacity" | `TrackLights.shadow_opacity` | 0.8 | 0 ... 1 (step 0.05) | how much of a light the car blocks (`shadow_opacity` at full fade) | × the shadow fade weight | panel, `--lightshadowopacity=<f>` | - |
+| Shadow fade | `SHADOW_FADE_TIME` | 0.3 s | > 0 | fade in / out of a car shadow when a light gains / loses it | a newcomer waits until a leaving shadow has faded out | constant | `verify/track_lights.gd` (opacity step ≤ dt / fade × opacity) |
+| Shadow hysteresis | `SHADOW_HYST` | 1.5 | ≥ 1 | a light holding a shadow ranks this many times stronger | higher = fewer swaps, a weaker light may keep it longer | constant | `verify/track_lights.gd` (holder's score × hyst ≥ n-th best) |
+| Shadow minimum | `SHADOW_MIN_SCORE` | 0.01 | ≥ 0 | lights contributing less at the car get no shadow | - | constant | - |
+| Shadow caster mask | `_ready`: `shadow_caster_mask = CarMesh.CAR_LAYER` | car layer (1 << 19) | layer bits | only the car casts pool shadows | every car mesh must be on `CAR_LAYER` (body, wells, tyres) | code | `verify/track_lights.gd` |
+| Shadow bias | `SHADOW_BIAS`, `SHADOW_NORMAL_BIAS`, `SHADOW_BLUR` | 0.05, 0.6, 1.5 | small | acne on the car vs. a gap at the tyres; softness | soft filter quality: project default (Low) | constant | screenshot `--stand` under a lamp |
+| Positional shadow atlas | project.godot `rendering/lights_and_shadows/positional_shadow/atlas_size` | 8192 (quadrants 2 / 2 / 3 / 4 = 4 / 4 / 16 / 64 slots) | power of 2 | resolution of the car's lamp shadows (2048-px slots) | memory 128 MB (16 bit); the mirror's SubViewport keeps its own (Godot default) atlas | project.godot | screenshot |
 | Tunnel weighting | `track_modes.gd` `TUNNEL_SHORT_M` l.53, `TUNNEL_LONG_M` l.54 | 60 m, 150 m | - | tunnel amount 0 up to 60 m runs, full from 150 m | drives `OUTSIDE_GAIN` and the car's tunnel look | constant | `verify/tunnel_light.gd --track=TR1 --check` (run_all.sh) |
 
 ### 2.4 Car (car_mesh.gd)
@@ -394,6 +425,10 @@ Static glowing props (`"material"`, same mask):
 | `OUTSIDE_GAIN` | 0.4 |
 | `TARGET_HEIGHT` | 2.5 m |
 | `CAR_LIGHTS` | 12 |
+| `shadow_count` / `SHADOW_MAX` | 3 / 6 |
+| `shadow_opacity` | 0.8 |
+| `SHADOW_FADE_TIME` / `SHADOW_HYST` / `SHADOW_MIN_SCORE` | 0.3 s / 1.5 / 0.01 |
+| `SHADOW_BIAS` / `SHADOW_NORMAL_BIAS` / `SHADOW_BLUR` | 0.05 / 0.6 / 1.5 |
 
 ## 4. Known limits and open points
 - **Props in the probe:** the roadside props keep their StandardMaterial3D and are ambient-only in the car's
@@ -404,8 +439,11 @@ Static glowing props (`"material"`, same mask):
   needs an axis array and Karis' segment point (GRAPHICS.md "Light reflections on the car").
 - **No bloom:** `glow_enabled` off, linear tonemapper clips at 1; emissive HDR only shows in the probe. What it
   would take: GRAPHICS.md "Emissive painted lights", last item.
-- **No shadows from pool lights:** lamps light through walls within their range; the car casts no shadow from them
-  (TODO.md light work queue item 3).
+- **Pool light shadows are car-only:** lamps light through walls within their range (the track casts no lamp
+  shadow); props, other cars and the track do not shadow lamp light. The car's lamp shadow and the sun's car shadow add
+  up (by day both show; the sun's is the darker one). The rear-view mirror (a SubViewport) draws them with its own
+  positional atlas (Godot's default 2048, coarser); the reflection probe does not see the car at all. Look, bias and FPS not checked
+  in the game yet (2026-12-05: 3 screenshots).
 - **Pool limit at long light distances:** "Light distance" above about 1.4 (210 m full energy) on CY3 puts more lamps
   within the full-energy distance than `POOL_SIZE` (96) holds: the nearest keep their light, the farthest go dark
   (no popping, the pool fades). Other tracks fit up to 2.0.
@@ -488,8 +526,12 @@ glb material name for a static bitmap or a 3D model's texture; preview the mask 
 **Softer / harder sun shadows:** "Soft shadows", softness and "Sun angle" sliders (`--softness`, `--sunangle`,
 `--hardshadows`); defaults `SUN_SOFT_DEFAULT_K`, `SUN_SOFT_ANGLE_DEG`.
 
+**Car shadows from the lamps stronger / weaker / off:** "Light shadow opacity" (`--lightshadowopacity=<f>`);
+how many lamps: "Car shadows from lights" (`--lightshadows=<n>`, 0 = off). Shadows swap too often: `SHADOW_HYST` up;
+shadow detached from the tyres: `SHADOW_NORMAL_BIAS` / `SHADOW_BIAS` down; acne on the car: up. Sharper: atlas size.
+
 **Compare with and without:** `--nolights` (no pool lights, no lamp reflections), `--glow=0` (no emission),
-`--nocarmat` (unlit car), `--noscenery` (no probe), `--reflect=0`; screenshots with `--track=<T> --seg=<n> --cam=<m>
+`--nocarmat` (unlit car), `--noscenery` (no probe), `--reflect=0`, `--lightshadows=0` (no car shadows from lamps); screenshots with `--track=<T> --seg=<n> --cam=<m>
 --stand --shot=<png> --nopanel` (README / docs/SETUP.md).
 
 ## 6. Checklist for every light change
