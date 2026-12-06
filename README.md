@@ -5,7 +5,7 @@ float port of the original car physics, and draws them with modern lighting, sha
 
 <p>
   <img src="docs/img/cl3-evening.jpg" alt="CL3, evening variant: RX-7 on the cliff road into the low sun, chase view" width="49%">
-  <img src="docs/img/cl3-evening-cockpit.jpg" alt="CL3, evening variant, cockpit view" width="49%">
+  <img src="docs/img/al2-day.jpg" alt="AL2 by day: Ferrari 512TR on the mountain road, chase view" width="49%">
 </p>
 <p>
   <img src="docs/img/tr4-barrels.jpg" alt="TR4: burning barrels and lit barrier tubes" width="49%">
