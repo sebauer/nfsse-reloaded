@@ -150,7 +150,7 @@ hard arc in a wide view.
 ### Tunnel lights
 
 Reloaded only (game panel "Tunnel lights", yellow, default on, `--nolights`; "Light strength" 0 ... 2,
-`--lightstrength=<k>`; both in the panel's light group, right below the shadow rows "Soft shadows", "Shadow
+`--lightstrength=<k>`; "Light distance" 0.5 ... 2 × the fade distances, `--lightdistance=<k or m>`; all in the panel's light group, right below the shadow rows "Soft shadows", "Shadow
 distance" and "Sun angle", above the car look controls). The game has no lights at all: its tunnel lamps are painted into the ceiling and wall
 textures, with painted light pools on the road (toolkit/docs/EXE.md "Lights in the tracks"). Reloaded puts real
 Godot lights where those lamps are painted, so the darker tunnel (roof shadow, above) gets light pools on the road
@@ -202,14 +202,17 @@ The exceptions are TR3's barn and TR7's foundry hall: their lamps are not painte
   lights skip `OUTSIDE_GAIN`; the car reflects them there like any pool light ("Light reflections on the car").
   Step 2 must skip slot 22 of TR7: it is lit here.
 - `track_lights.gd` (`TrackLights`, a node of main.gd, loaded in `_on_track_selected`, updated in `_tunnel_light`):
-  a fixed pool of `POOL_SIZE` = 48 `OmniLight3D` without shadows (32 until the TR4 barrier tubes: with them, the
-  barrels and the tunnel bars up to 47 lamps are in reach there, CY3's tunnels 51). The lamps are sorted by node with an index per node,
-  so each frame only the nodes from `BEHIND_NODES` (4) before to `AHEAD_NODES` (20) after the camera's segment are
-  looked at; their lamps are ranked by distance to the camera, lamps behind the camera counting `BEHIND_WEIGHT`
-  (2.5) times farther, and the best 48 get a light. A light whose lamp leaves the set fades out over `FADE_TIME`
-  (0.35 s) and moves to its new lamp only at energy 0, where it fades in: nothing pops. The energy also fades with
-  the distance (`FADE_NEAR` 60 m ... `FADE_FAR` 110 m) and with the camera's tunnel amount (`OUTSIDE_GAIN` 0.4
-  outside, 1 inside; the TR4 arch 88-91 is too short for a tunnel amount and stays at 0.4).
+  a fixed pool of `POOL_SIZE` = 96 `OmniLight3D` without shadows (32 until the TR4 barrier tubes, 48 until the fade
+  distances grew from 60 / 110 m to 150 / 250 m on 2026-12-05: with 60 m lamps visibly lit up in view once the
+  ambient was lowered; now up to 68 lamps rank within 150 m on CY3, 62 on TR4). The lamps are sorted by node with an
+  index per node, so each frame only the nodes from `BEHIND_NODES` (4) before the camera's segment to the node where
+  the road ahead has run `FADE_FAR` (42 ... 44 nodes at 250 m; at most `AHEAD_MAX` 200) are looked at; their lamps
+  are ranked by distance to the camera, lamps behind the camera counting `BEHIND_WEIGHT` (2.5) times farther, and
+  the best 96 get a light. A light whose lamp leaves the set fades out over `FADE_TIME` (0.35 s) and moves to its new
+  lamp only at energy 0, where it fades in: nothing pops. The energy also fades with the distance (`FADE_NEAR` 150 m
+  ... `FADE_FAR` 250 m, both × "Light distance") and with the camera's tunnel amount (`OUTSIDE_GAIN` 0.4 outside, 1
+  inside; the TR4 arch 88-91 is too short for a tunnel amount and stays at 0.4). The update costs about 0.04 ... 0.07 ms
+  per frame (worst 0.15 ms on CY3).
 - Classes (`CLASSES`): energy, range, attenuation, inset (the light sits that far from the painted lamp towards a
   point 2.5 m above the road centre, so it does not burn a hot spot into the ceiling) and flicker (0 for tunnels;
   for fire later). `tunnel_ceiling` 2.0 / 14 m, `tunnel_wall` (lamps 8 ... 15 m up the walls, TR3 / TR6) 2.0 / 18 m,
@@ -275,12 +278,13 @@ hangs under every lamp's lens, wherever the game places one.
 - Knocked over: a lamp with a prop index goes dark while `TrackRoad.knocked[i]` is set (it leaves the pool's set
   and fades out over `FADE_TIME`, its reflection with it) and comes back when the race restarts.
 - Many lamps: the pool ranks by distance, so dense groups (TR3's forest, CY's lamps every 5 ... 10 nodes on both
-  sides) do not pop. Measured while driving the whole lamp stretches at 250 km/h pace: at most 24 lamps in reach
-  on CY1 / CY2 / TR3, 8 on TR2, 6 on TR7, 4 on CL1 (with tunnels: CY3 51, TR4 50 with tubes, barrels, signs and
-  obelisks); whenever more than `POOL_SIZE` are in reach, the first one left without a light ranks beyond
-  `FADE_NEAR` (the pool's own cut, `TrackLights.min_cut`, since 2026-12-05: CY3 at least 103.2 m, TR4 107.9 m; the
-  check before recomputed it after the camera had moved and never saw a cut), so no lamp within the full-energy
-  distance goes dark; at every lamp's node a light of its class shines.
+  sides) do not pop. Measured while driving the whole lamp stretches at 250 km/h pace (fade 150 / 250 m): lamps
+  ranked within `FADE_NEAR` at most 68 on CY3, 62 on TR4, 33 on CY2, 32 on TR3, 31 on CY1, 30 on TR6, 22 on TR7, 9
+  on TR2, 4 on CL1 (in reach up to `FADE_FAR`: CY3 96, TR4 80); whenever more than `POOL_SIZE` are in reach, the
+  first one left without a light ranks beyond `FADE_NEAR` (the pool's own cut, `TrackLights.min_cut`), so no lamp
+  within the full-energy distance goes dark; at every lamp's node a light of its class shines. "Light distance" above
+  about 1.4 (210 m) lets more lamps rank within the full-energy distance than the pool holds on CY3 (135 at 2.0):
+  the nearest keep their light, the farthest go dark; TR4 stays within the pool up to 2.0 (87).
 - Checked with `verify/track_lights.gd -- --track=<T>` (every lamp: its prop index belongs to its node and the
   slot's sprite size, the lamp is the lens on the glb quad (at most 0.008 m off, the rounding), the light is at
   least 4 m above the road below (CY 8.2 m, TR3 7.0 m, TR7 11.8 m) and at least 0.3 m from any track surface (CY2:
@@ -427,16 +431,20 @@ Generator scripts stay outside the repo.
 - **TR7 foundry** (`lights/foundry_TR7.json`, kind `foundry`; hall nodes 1012 ... 64):
   - Pour streams, d29 (slots 29-31, 3 × 5 ticks), 9 at nodes 3-36 and 1016 / 1020, 34 ... 41 m left of the road: one
     light per stream (the ladle d32 hangs right above it, so one light for both) at the stream's centroid (uv 0.506,
-    0.519), 8.6 m up; class `molten_pour` (255,235,150), energy 8, range 40 m, attenuation 0.9, inset 0.5, flicker
-    0.08 at 2 Hz; `frame_gain` [0.961, 0.992, 1.0] (the frames' summed glow: about constant).
+    0.519), 8.6 m up, 28 ... 35 m from the road edge; class `molten_pour` (255,235,150), energy 8, range 30 m,
+    attenuation 0.7, inset 7 (the light 7 m off the stream towards the road, so range 30 still reaches the road edge;
+    the car reflects the stream itself; until 2026-12-05 range 40 at the stream, inset 0.5, attenuation 0.9: it
+    covered the whole hall), flicker 0.08 at 2 Hz; `frame_gain` [0.961, 0.992, 1.0] (the frames' summed glow: about constant).
   - Sparks, d0 (slots 0-3, 4 × 7 ticks), 13 at nodes 4-51 and 1020, mostly 13 ... 15 m left, 7 ... 10 m up (three at
     nodes 48-51 near the road): class `sparks` (255,200,80), energy 3, range 12 m, at the burst's centroid (0.481,
     0.520); `frame_gain` [0.95, 1, 0.23, 0] in step with the sprite (burst, spread, red embers, nearly gone; from the
     bright yellow-white spark texels per frame).
   - Molten channel: the orange band of terrain texture 0/03B0 (rows 20-41 of 111, centre v 0.279), strip 1 left of the
-    road, about 41 m from the node: 18 lights every 4 nodes (1012 ... 56; at the hall's end, nodes 60-64, the strip
-    fans out and the band runs off diagonally: none), each 1.5 m above the band's point (on the surface a light would
-    not light it); class `molten_channel` (255,184,85), energy 5, range 30 m, attenuation 0.9, size 2.
+    road, about 41 m from the node: 9 lights every 8 nodes (the nodes divisible by 8, 1016 ... 56; at the hall's end,
+    nodes 60-64, the strip fans out and the band runs off diagonally: none), each 3 m above the band's point (on the
+    surface a light would not light it); class `molten_channel` (255,184,85), energy 7, range 30 m, attenuation 0.9,
+    size 2 (until 2026-12-05 18 lights every 4 nodes, 1.5 m up, energy 5: the floor gets about the same light with
+    half the lights, a bit less right on the band, a bit more beside it).
   - Glow only: the ladle d32 (static, the molten metal in its mouth: max 0.75 ... 0.9 inside u 0.4 ... 1, v 0.55 ...
     1; the rusty rims stay dark), the furnace d39 (static backdrop 62 m left of node 60: the orange pillars and hot
     floor lines, saturation ≥ 0.5), the stream and sparks sprites themselves, 0/03B0 (the channel band) and the far
@@ -473,7 +481,7 @@ Generator scripts stay outside the repo.
   v 0.09 ... 0.19, strength 0.8) and no light (72 m from the road, a day track); no rotating beam, since the game has
   none.
 - Checked with `verify/track_lights.gd` (TR7, CY1, TR4 and every other track with lights): every new lamp on its quad
-  at the group's uv (at most 0.007 m), the channel lamps 1.5 m above the 0/03B0 band at its row, one every 4 nodes, the
+  at the group's uv (at most 0.007 m), the channel lamps 3 m above the 0/03B0 band at its row, one every 8 nodes, the
   frame tables against `<T>_anim.json` and `prop_anim_frame`, the chevrons' alternation, a light at every lamp's node
   while driving, a chevron and the LED sign knocked over (lights and reflections off, back when stood up); the static
   glow with `verify/prop_anim.gd --check` (every listed material found and glowing, no other prop material glows).

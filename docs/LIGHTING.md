@@ -100,9 +100,10 @@ gets the same mask on its own picture, once per material (`main.gd` `_static_spr
 
 ### 1.3 Pool lights (track_lights.gd)
 
-`POOL_SIZE` OmniLight3D, no shadows, `light_specular` 0.5, follow the camera. Each frame the lamps of the nodes
-`seg - BEHIND_NODES ... seg + AHEAD_NODES` are ranked by distance (lamps behind the camera × `BEHIND_WEIGHT`), lamps
-at or beyond `FADE_FAR` dropped, knocked-over props' lamps dropped, the best `POOL_SIZE` get a light. A light leaving
+`POOL_SIZE` OmniLight3D, no shadows, `light_specular` 0.5, follow the camera. Each frame the lamps of the nodes from
+`seg - BEHIND_NODES` to the node where the road ahead of `seg` has run `fade_far()` m (42 ... 44 nodes at 250 m,
+capped at `AHEAD_MAX`) are ranked by distance (lamps behind the camera × `BEHIND_WEIGHT`), lamps
+at or beyond `fade_far()` dropped, knocked-over props' lamps dropped, the best `POOL_SIZE` get a light. A light leaving
 its lamp fades out over `FADE_TIME` and only then moves (fade in from 0). A lamp in an off frame (frame gain 0) keeps
 its light (energy 0, invisible), so blinking does not fade. Energy per light (`update`, line 208):
 
@@ -111,7 +112,7 @@ its light (energy 0, invisible), so blinking does not fade. Energy per light (`u
       × lerp(class.outside or OUTSIDE_GAIN, 1, tunnel)     (camera's tunnel amount 0 ... 1)
       × file gain                                         ("gain" of the lights/<kind>_<T>.json, default 1.0)
       × pool fade weight                                  (0 ... 1 over FADE_TIME)
-      × (1 - smoothstep(FADE_NEAR, FADE_FAR, distance camera -> light))
+      × (1 - smoothstep(fade_near(), fade_far(), distance camera -> light))   (FADE_NEAR / FADE_FAR × "Light distance")
       × flicker (fire: 1 - flicker × (0.5 + 0.25 sin t + 0.25 sin(2.37 t + 1.3)), t = clock × flicker_hz × 2π + phase)
       × frame gain (group "anim": frame_gain[frame of the sprite], frame 0 with "Animated props" off)
 
@@ -197,7 +198,8 @@ Values per track: section 3.3.
 |---|---|---|---|---|---|---|---|
 | "Tunnel lights" | `TrackLights.enabled`, `_add_tunnel_light_controls` l.1389 | on | on / off | all pool lights (tunnel, street, fire, edge, signs, towers) and with them all lamp reflections on the car | - | panel checkbox, `--nolights` | `verify/track_lights.gd -- --track=<T> --nolights` |
 | "Light strength" | `TrackLights.strength` | 1.0 | 0 ... 2 (step 0.05) | × every pool light's energy | also × the car reflection's radiance | panel, `--lightstrength=<k>` | label |
-| Pool size | `POOL_SIZE` l.33 | 48 | ≥ max lamps in reach, or the lamps cut rank beyond `FADE_NEAR` | lights available at once | cost per light; `verify/track_lights.gd` prints `max_wanted` and the pool's own cut (`TrackLights.min_cut`) | constant | `verify/track_lights.gd` (no lamp within `FADE_NEAR` without a light) |
+| "Light distance" | `TrackLights.distance`, `DISTANCE_MIN` / `_MAX`; `fade_near()` / `fade_far()` | 1.0 (150 m, to 250 m) | 0.5 ... 2 (step 0.05) | × `FADE_NEAR` and `FADE_FAR`; the search window follows `fade_far()` | above about 1.4 more lamps rank within the full-energy distance than `POOL_SIZE` on CY3 (the nearest keep their light, the farthest go dark); GPU cost grows with it (TR4 seg 1006: 8.75 ms at 0.5, 8.93 at 1, 9.00 at 2) | panel (label shows the metres), `--lightdistance=<k>` (factor) or `<m>` (> 10: metres of full energy, / 150) | label, `verify/track_lights.gd -- --track=<T> --lightdistance=<k>` |
+| Pool size | `POOL_SIZE` | 96 | ≥ max lamps ranked within `FADE_NEAR` (section 3.4) | lights available at once | cost per light; `verify/track_lights.gd` prints `max_wanted`, `max_near` and the pool's own cut (`TrackLights.min_cut`) | constant | `verify/track_lights.gd` (`max_near` ≤ `POOL_SIZE`, no lamp within `fade_near()` without a light) |
 | Kinds | `KINDS` l.39 | tunnels, street, fire, edge, signs, towers, foundry | - | which `lights/<kind>_<T>.json` load | a new kind needs an entry here | constant | - |
 | Classes | `CLASSES` l.51-87 | section 3.2 | per field below | per lamp type | - | constant | `verify/track_lights.gd` |
 | class `energy` | `CLASSES` | 0.8 ... 10 | ≥ 0 | light on surfaces | does NOT change the car reflection (radiance uses `E / energy`) | constant | screenshot `--stand` |
@@ -214,10 +216,10 @@ Values per track: section 3.3.
 | Group `anim` | JSON group (fire, signs, foundry) | e.g. delay 16, frame_gain 5 values | - | energy per sprite frame (0 = off in that frame) | must match `<T>_anim.json` | JSON | `verify/track_lights.gd` (anim) |
 | Group `anim.frame_rgb` | JSON group (optional; TR4 Cash Cabaret) | missing = `rgb` | one [r, g, b] per frame | light and reflection colour per frame (`anim_color`) | same clock as `frame_gain` | JSON | `verify/track_lights.gd` (anim: colour per clock, shining lights' colour) |
 | Lamp position | JSON `lamps` [node, x, y, z (, prop)] | measured | raw TRI axes, m | where the light is | prop index: knocked over = off | JSON (re-measure, see GRAPHICS.md) | `verify/track_lights.gd` (placement) |
-| Group `surface` | JSON group (foundry: TR7's channel) | - | `{"texture", "v", "above", "runs"}` | lamps above a glowing floor texture (no prop) | checks only, not read by `track_lights.gd` | JSON | `verify/track_lights.gd` (lamp `above` m over the texture at row v, every 4 nodes) |
-| Search window | `AHEAD_NODES` l.89, `BEHIND_NODES` l.90 | 20, 4 | nodes | which lamps are considered | `FADE_FAR` cuts before the window ends (20 nodes ≈ 120 m) | constant | `verify/track_lights.gd` |
+| Group `surface` | JSON group (foundry: TR7's channel) | - | `{"texture", "v", "above", "step", "runs"}` | lamps above a glowing floor texture (no prop) | checks only, not read by `track_lights.gd` | JSON | `verify/track_lights.gd` (lamp `above` m over the texture at row v, one every `step` nodes (default 4), no gap in `runs`) |
+| Search window | `BEHIND_NODES`, `AHEAD_MAX`, `step_len` | 4 behind; ahead until the road has run `fade_far()` (42 ... 44 nodes at 250 m, node spacing 4.5 ... 7.8 m), at most 200 | nodes | which lamps are considered | follows "Light distance" (about 90 nodes at 2.0); cost of `update` 0.04 ... 0.07 ms per frame, worst 0.15 ms (CY3) | constant | `verify/track_lights.gd` (prints `max_window`; checks 250 m fit within `AHEAD_MAX` from every node) |
 | Behind weight | `BEHIND_WEIGHT` l.91 | 2.5 | ≥ 1 | lamps behind the camera rank farther | - | constant | - |
-| Distance fade | `FADE_NEAR` l.92, `FADE_FAR` l.93 | 60 m, 110 m | NEAR < FAR | full energy up to NEAR, 0 from FAR | verify requires no unlit lamp within `FADE_NEAR` | constant | `verify/track_lights.gd` |
+| Distance fade | `FADE_NEAR`, `FADE_FAR` | 150 m, 250 m (until 2026-12-05 60 / 110 m: lamps lit up visibly in view with a lower ambient) | NEAR < FAR | full energy up to NEAR, 0 from FAR, both × "Light distance" | verify requires no unlit lamp within `fade_near()`; more lamps in reach need a bigger pool | constant | `verify/track_lights.gd` |
 | Pool fade | `FADE_TIME` l.94 | 0.35 s | > 0 | fade in / out when a lamp joins / leaves | - | constant | - |
 | Outside gain | `OUTSIDE_GAIN` l.95 | 0.4 | 0 ... 1 | energy of classes without `outside` with the camera outside a tunnel | camera tunnel amount (`TUNNEL_SHORT_M` / `_LONG_M`); TR4's arch 88-91 never counts as tunnel | constant | - |
 | Specular of the omni | `_ready` l.130 `light_specular` | 0.5 | 0 ... | Godot's own specular of the pool lights | the car's lamp reflections come from `LIGHT_GLSL`, not from this | code | - |
@@ -290,9 +292,9 @@ positions) and is not loaded at run time; its `head_*` fields are partly wrong (
 | tower_neon | 2.5 | 22 m | 1.0 | 0.5 m | 0 | 1.0 | 0.6 m | 4 | - | TR4 magenta obelisks |
 | chevron | 2.0 | 12 m | 1.0 | 0.3 m | 0 | 1.0 | 0.4 m | 6 | - | TR7 curve chevrons (one per chevron, alternating) |
 | led_sign | 2.0 | 12 m | 1.0 | 0.3 m | 0 | 1.0 | 1.0 m | 4 | - | CY1 LED sign |
-| molten_pour | 8.0 | 40 m | 0.9 | 0.5 m | 0.08 @ 2 Hz | 1.0 | 1.0 m | 8 | - | TR7 pour streams |
+| molten_pour | 8.0 | 30 m | 0.7 | 7.0 m | 0.08 @ 2 Hz | 1.0 | 1.0 m | 8 | - | TR7 pour streams (the light 7 m off the stream towards the road: range 30 still reaches the road edge 28 ... 35 m away) |
 | sparks | 3.0 | 12 m | 1.0 | 0 | 0 | 1.0 | 0.5 m | 6 | - | TR7 spark bursts (energy per frame) |
-| molten_channel | 5.0 | 30 m | 0.9 | 0 | 0 | 1.0 | 2.0 m | 6 | - | TR7 molten channel in the hall floor |
+| molten_channel | 7.0 | 30 m | 0.9 | 0 | 0 | 1.0 | 2.0 m | 6 | - | TR7 molten channel in the hall floor (a light every 8 nodes, 3 m up) |
 
 "(0.4)" = no `outside` field: `OUTSIDE_GAIN`. An unknown class name in a JSON group falls back to `tunnel_ceiling`.
 
@@ -324,7 +326,7 @@ positions) and is not loaded at run time; its `head_*` fields are partly wrong (
 | TR7 | street_TR7 | street_sodium_dim | 79 | 255,240,140 | 1.0 | |
 | TR7 | foundry_TR7 | molten_pour | 9 | 255,235,150 | 1.0 | slot 29, delay 5, frame_gain 0.961 / 0.992 / 1.0, flicker 0.08 |
 | TR7 | foundry_TR7 | sparks | 13 | 255,200,80 | 1.0 | slot 0, delay 7, frame_gain 0.95 / 1 / 0.23 / 0 |
-| TR7 | foundry_TR7 | molten_channel | 18 | 255,184,85 | 1.0 | no prop: 1.5 m above the 0/03B0 band, every 4 nodes 1012 ... 56 |
+| TR7 | foundry_TR7 | molten_channel | 9 | 255,184,85 | 1.0 | no prop: 3 m above the 0/03B0 band, every 8 nodes (`"step": 8`) 1016 ... 56 |
 | TR7 | signs_TR7 | chevron ×2 (left / right chevron) | 25 + 25 | 245,237,154 | 1.0 | slot 40, delay 18, frame_gain [1, 0] / [0, 1] |
 | CY1 | signs_CY1 | led_sign | 2 | 195,172,13 | 1.0 | static (slot 7) |
 
@@ -384,10 +386,10 @@ Static glowing props (`"material"`, same mask):
 
 | Constant | Value |
 |---|---|
-| `POOL_SIZE` | 48 (measured peak in reach: TR4 50 with signs and obelisks, the lamps left out ranked at least 107.9 m, so beyond `FADE_NEAR`; CY3 51 (cut at least 103.2 m); CY1 24 (with the LED sign), CY2 25, TR3 24; TR7 21 with the foundry (streams, sparks, channel), chevrons, trusses and street lamps) |
-| `AHEAD_NODES` / `BEHIND_NODES` | 20 / 4 |
+| `POOL_SIZE` | 96. Peaks measured by `verify/track_lights.gd` while driving each lamp stretch (lamps ranked within `FADE_NEAR` 150 m / in reach up to `FADE_FAR` 250 m): CY3 68 / 96, TR4 62 / 80, CY2 33 / 48, TR3 32 / 32, CY1 31 / 46, TR6 30 / 46, TR7 22 / 33, TR2 9 / 12, CL1 4 / 6; no lamp is cut at "Light distance" 1. Larger distances: CY3 81 within 180 m at 1.2, 96 within 210 m at 1.4 (the limit), 135 within 300 m at 2.0 (then the farthest within the full-energy distance go dark); TR4 69 / 73 / 87 (fits up to 2.0) |
+| `BEHIND_NODES` / ahead | 4 / until the road has run `fade_far()` (42 ... 44 nodes at 250 m), `AHEAD_MAX` 200 |
 | `BEHIND_WEIGHT` | 2.5 |
-| `FADE_NEAR` / `FADE_FAR` | 60 m / 110 m |
+| `FADE_NEAR` / `FADE_FAR` | 150 m / 250 m (× "Light distance" 0.5 ... 2) |
 | `FADE_TIME` | 0.35 s |
 | `OUTSIDE_GAIN` | 0.4 |
 | `TARGET_HEIGHT` | 2.5 m |
@@ -404,6 +406,9 @@ Static glowing props (`"material"`, same mask):
   would take: GRAPHICS.md "Emissive painted lights", last item.
 - **No shadows from pool lights:** lamps light through walls within their range; the car casts no shadow from them
   (TODO.md light work queue item 3).
+- **Pool limit at long light distances:** "Light distance" above about 1.4 (210 m full energy) on CY3 puts more lamps
+  within the full-energy distance than `POOL_SIZE` (96) holds: the nearest keep their light, the farthest go dark
+  (no popping, the pool fades). Other tracks fit up to 2.0.
 - **Lamps outside tunnels at 0.4:** tunnel classes without `outside` burn at `OUTSIDE_GAIN` when the camera is outside
   a counted tunnel; TR4's arch 88-91 is too short to count, so its lamps never reach full energy. The car's lamp glints
   outside follow the same factor.
@@ -465,8 +470,12 @@ brightness change it with the whole track. Lamp pools: tunnel class `energy` / `
 emissive `strength`. The car in a tunnel: `TUNNEL_LOOK` `wall` (reflected wall brightness) and `shade`. Which
 tunnels count: `TUNNEL_SHORT_M` / `TUNNEL_LONG_M`.
 
-**Lights popping or lamps ahead missing:** `POOL_SIZE` up (check `max_wanted` printed by `verify/track_lights.gd`),
-`FADE_NEAR` / `FADE_FAR` closer (lamps fade out earlier, fewer in reach), `FADE_TIME` longer.
+**Lights popping or lamps ahead missing:** `POOL_SIZE` up (check `max_near` / `max_wanted` printed by
+`verify/track_lights.gd`), "Light distance" / `FADE_NEAR` / `FADE_FAR` closer (lamps fade out earlier, fewer in reach),
+`FADE_TIME` longer.
+
+**Lamps visibly light up in the distance (low ambient):** "Light distance" up (`--lightdistance=1.4` or `=210`);
+bake it into `FADE_NEAR` / `FADE_FAR` and re-measure the pool peaks (section 3.4) with `verify/track_lights.gd`.
 
 **Add a new light source:** a group in an existing kind's file (or a new `lights/<kind>_<T>.json` plus the kind in
 `KINDS`), a class in `CLASSES` with all fields including `size` and `radiance` (else the reflection is 0), measured

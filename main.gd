@@ -1485,12 +1485,18 @@ func _add_shadow_contrast_control(box: VBoxContainer) -> void:
 	_apply_light_scene()
 
 ## Game panel, in the light group below the sun / shadow rows (Reloaded only): "Tunnel lights" at the lamps painted
-## in the tunnels (track_lights.gd; --nolights = off) and their "Light strength" slider (--lightstrength=<k>).
+## in the tunnels (track_lights.gd; --nolights = off), their "Light strength" slider (--lightstrength=<k>) and the
+## "Light distance" slider (TrackLights.distance, 0.5 ... 2 × the fade distances FADE_NEAR 150 m / FADE_FAR 250 m;
+## --lightdistance=<k> as a factor, or <m> > 10 as the full-energy distance in metres).
 func _add_tunnel_light_controls(box: VBoxContainer) -> void:
 	var args := OS.get_cmdline_user_args()
 	TrackLights.enabled = not "--nolights" in args
 	for a in args:
 		if a.begins_with("--lightstrength="): TrackLights.strength = clampf(float(a.substr(16)), 0.0, 2.0)
+		if a.begins_with("--lightdistance="):
+			var v := float(a.substr(16))
+			if v > 10.0: v /= TrackLights.FADE_NEAR                   # metres of full energy
+			TrackLights.distance = clampf(v, TrackLights.DISTANCE_MIN, TrackLights.DISTANCE_MAX)
 	var lights := CheckBox.new(); lights.text = "Tunnel lights (at the lamps painted in the tunnels)"
 	lights.focus_mode = Control.FOCUS_NONE; lights.button_pressed = TrackLights.enabled
 	for k in ["font_color", "font_pressed_color", "font_hover_color", "font_hover_pressed_color"]:
@@ -1505,6 +1511,21 @@ func _add_tunnel_light_controls(box: VBoxContainer) -> void:
 	var set_ls := func(v: float) -> void: TrackLights.strength = v; ll.text = "Light strength × %.2f" % v
 	ls.value_changed.connect(set_ls); set_ls.call(ls.value)
 	var lrow := HBoxContainer.new(); box.add_child(lrow); lrow.add_child(ll); lrow.add_child(ls)
+	var dl := Label.new(); dl.add_theme_font_size_override("font_size", 13)
+	dl.add_theme_color_override("font_color", Color(1, 0.85, 0.3))
+	var ds := HSlider.new(); ds.min_value = TrackLights.DISTANCE_MIN; ds.max_value = TrackLights.DISTANCE_MAX; ds.step = 0.05
+	ds.value = TrackLights.distance
+	ds.focus_mode = Control.FOCUS_NONE; ds.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	ds.size_flags_vertical = Control.SIZE_SHRINK_CENTER
+	ds.tooltip_text = ("How far the lights reach full energy (× %.0f m, fading out to × %.0f m). Beyond about 1.4 the pool of %d " \
+		+ "lights can run out on the busiest track (CY3): the nearest lamps keep their light, the farthest go dark") % [
+		TrackLights.FADE_NEAR, TrackLights.FADE_FAR, TrackLights.POOL_SIZE]
+	dl.tooltip_text = ds.tooltip_text; dl.mouse_filter = Control.MOUSE_FILTER_PASS
+	var set_ds := func(v: float) -> void:
+		TrackLights.distance = v
+		dl.text = "Light distance %.0f m (to %.0f m)" % [TrackLights.fade_near(), TrackLights.fade_far()]
+	ds.value_changed.connect(set_ds); set_ds.call(ds.value)
+	var drow := HBoxContainer.new(); box.add_child(drow); drow.add_child(dl); drow.add_child(ds)
 
 ## Game panel, light group below "Light strength" (Reloaded only): "Light glow" slider 0 ... 2, default 1, --glow=<k>:
 ## the gain of the emissive painted lights (lights/emissive_<T>.json, TRACK_EMISSION); 0 = the look without them.

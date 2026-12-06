@@ -6,12 +6,14 @@
 ## Tunnels without painted lamps get no lights (they stay dark).
 ##
 ## A fixed pool of POOL_SIZE OmniLight3D (no shadows) follows the camera: each frame the lamps of the nodes from
-## BEHIND_NODES before to AHEAD_NODES after the camera's segment (lamps sorted by node, so this is a window, not a
-## scan of all lamps) are ranked by distance, those behind the camera counting BEHIND_WEIGHT times farther; the
-## best POOL_SIZE get a light. A light whose lamp drops out of the set fades out (FADE_TIME) and only then moves to
-## another lamp, where it fades in from 0: nothing pops. On top the energy fades with the distance (FADE_NEAR ...
-## FADE_FAR) and with the camera's tunnel amount (TrackModes.tunnel_amount: OUTSIDE_GAIN outside, 1 inside).
-## Game panel "Tunnel lights" (default on, --nolights) and "Light strength" (0 ... 2, --lightstrength=<k>).
+## BEHIND_NODES before the camera's segment to the node where the road ahead has run fade_far() m (42 ... 44 nodes
+## at 250 m; lamps sorted by node, so this is a window, not a scan of all lamps) are ranked by distance, those
+## behind the camera counting BEHIND_WEIGHT times farther; the best POOL_SIZE get a light. A light whose lamp drops
+## out of the set fades out (FADE_TIME) and only then moves to another lamp, where it fades in from 0: nothing pops.
+## On top the energy fades with the distance (fade_near() ... fade_far() = FADE_NEAR ... FADE_FAR × "Light
+## distance") and with the camera's tunnel amount (TrackModes.tunnel_amount: OUTSIDE_GAIN outside, 1 inside).
+## Game panel "Tunnel lights" (default on, --nolights), "Light strength" (0 ... 2, --lightstrength=<k>) and
+## "Light distance" (DISTANCE_MIN ... DISTANCE_MAX × the fade distances, --lightdistance=<k or m>).
 ##
 ## Kinds (KINDS, one file each, the same format): tunnels_<T>.json (above), street_<T>.json (the street lamps of the
 ## roadside sprites: curved lamps, floodlight masts, lantern and globe posts, at the lens drawn on the glb quad),
@@ -35,7 +37,7 @@
 class_name TrackLights
 extends Node3D
 
-const POOL_SIZE := 48             # TR4: barrier tubes, barrels, obelisks, flashers and the tunnel bars, see docs/LIGHTING.md 3.4
+const POOL_SIZE := 96             # >= the peak of lamps ranked within FADE_NEAR on every track, see docs/LIGHTING.md 3.4
 const KINDS := ["tunnels", "street", "fire", "edge", "signs", "towers", "foundry"]   # lights/<kind>_<T>.json
 const LIGHT_DIR := "res://lights"
 ## Light classes (tunnel_ceiling: lamps in the roof, about 7 ... 8 m above the road; tunnel_wall: lamps high on the
@@ -115,29 +117,38 @@ const CLASSES := {
 	"led_sign": {"energy": 2.0, "range": 12.0, "attenuation": 1.0, "inset": 0.3, "flicker": 0.0, "flicker_hz": 0.0, "outside": 1.0,
 			"size": 1.0, "radiance": 4.0},
 	# TR7's foundry (foundry_TR7.json; the hall is roofed but no tunnel by its node mode: outside 1.0): molten_pour: the
-	# molten metal poured from the ladles (9 streams, 34 ... 41 m left of the road, the light in the stream's centre
-	# about 9 m up), bright and far-reaching (range 40, so the pool reaches the road edge), a slow small flicker;
+	# molten metal poured from the ladles (9 streams, 34 ... 41 m left of the road, the stream's centre about 9 m up,
+	# 28 ... 35 m from the road edge), a slow small flicker; the light sits 7 m off the stream towards the road (inset;
+	# the car still reflects the stream itself) so that range 30 still reaches the road edge (range 40 at the stream
+	# covered the whole hall: every pixel paid for it), attenuation 0.7 keeps the road about as bright as before;
 	# sparks: the spark bursts at the pours (13, mostly 13 ... 15 m left, 7 ... 10 m up), energy per sprite frame;
-	# molten_channel: the glowing channel in the hall floor (0/03B0, 41 m left), a light every 4 nodes 1.5 m above it.
-	"molten_pour": {"energy": 8.0, "range": 40.0, "attenuation": 0.9, "inset": 0.5, "flicker": 0.08, "flicker_hz": 2.0, "outside": 1.0,
+	# molten_channel: the glowing channel in the hall floor (0/03B0, 41 m left), a light every 8 nodes (about 48 m) 3 m
+	# above it (was every 4 nodes at 1.5 m and energy 5: about the same light on the floor with half the lights).
+	"molten_pour": {"energy": 8.0, "range": 30.0, "attenuation": 0.7, "inset": 7.0, "flicker": 0.08, "flicker_hz": 2.0, "outside": 1.0,
 			"size": 1.0, "radiance": 8.0},
 	"sparks": {"energy": 3.0, "range": 12.0, "attenuation": 1.0, "inset": 0.0, "flicker": 0.0, "flicker_hz": 0.0, "outside": 1.0,
 			"size": 0.5, "radiance": 6.0},
-	"molten_channel": {"energy": 5.0, "range": 30.0, "attenuation": 0.9, "inset": 0.0, "flicker": 0.0, "flicker_hz": 0.0, "outside": 1.0,
+	"molten_channel": {"energy": 7.0, "range": 30.0, "attenuation": 0.9, "inset": 0.0, "flicker": 0.0, "flicker_hz": 0.0, "outside": 1.0,
 			"size": 2.0, "radiance": 6.0},
 }
 const TARGET_HEIGHT := 2.5
-const AHEAD_NODES := 20           # about 120 m: the search window ahead of the camera's segment
+const AHEAD_MAX := 200            # nodes: cap of the search window ahead (it ends where the road has run fade_far() m)
 const BEHIND_NODES := 4
 const BEHIND_WEIGHT := 2.5        # a lamp behind the camera ranks as if this many times farther
-const FADE_NEAR := 60.0           # m from the camera: full energy up to here
-const FADE_FAR := 110.0           # m: zero from here
+const FADE_NEAR := 150.0          # m from the camera: full energy up to here (× "Light distance")
+const FADE_FAR := 250.0           # m: zero from here (× "Light distance")
+const DISTANCE_MIN := 0.5         # "Light distance" slider range (× FADE_NEAR / FADE_FAR)
+const DISTANCE_MAX := 2.0
 const FADE_TIME := 0.35           # s, fade in / out of a pool light when its lamp joins / leaves the set
 const OUTSIDE_GAIN := 0.4         # energy with the camera outside a tunnel (tunnel amount 0); 1 inside
 const CAR_LIGHTS := 12            # pool lights reflected in the car (car_lights; car_mesh.gd LIGHT_MAX)
 
 static var enabled := true        # "Tunnel lights" (--nolights)
 static var strength := 1.0        # "Light strength" (--lightstrength=<k>)
+static var distance := 1.0        # "Light distance" (--lightdistance=<k or m>): × FADE_NEAR / FADE_FAR and the window
+
+static func fade_near() -> float: return FADE_NEAR * distance
+static func fade_far() -> float: return FADE_FAR * distance
 
 var road: TrackRoad
 var lamp_pos := PackedVector3Array()   # Reloaded axes, inset applied; sorted by node
@@ -161,6 +172,11 @@ var max_active := 0                    # highest `active` seen (verify/track_lig
 var wanted := 0                        # lamps in reach in the last update (before the cut to POOL_SIZE)
 var max_wanted := 0                    # highest `wanted` seen (verify/track_lights.gd: is the pool big enough?)
 var min_cut := INF                     # smallest rank distance of a lamp in reach left without a light (pool full)
+var near := 0                          # lamps ranked within fade_near() in the last update
+var max_near := 0                      # highest `near` seen (verify/track_lights.gd: POOL_SIZE must cover it)
+var window := 0                        # nodes searched in the last update (BEHIND_NODES + ahead)
+var max_window := 0
+var step_len := PackedFloat32Array()   # m from node n to node n + 1 along the road (the window's length ahead)
 var clock := 0.0
 var race_clock := 0                    # main.gd: race_start.clock (60 Hz), drives the "anim" frame tables
 var anim_on := true                    # main.gd: "Animated props" (off: frame 0, as the sprites)
@@ -180,6 +196,7 @@ func load_track(r: TrackRoad) -> void:
 	lamp_pos.clear(); lamp_raw.clear(); lamp_node.clear(); lamp_color.clear(); lamp_class.clear()
 	lamp_gain.clear(); lamp_prop.clear(); lamp_anim.clear(); anims.clear()
 	node_first.clear(); refl_ps.clear(); refl_cl.clear(); refl_n = 0; max_wanted = 0; min_cut = INF
+	max_near = 0; max_window = 0; step_len.clear()
 	pool_lamp.fill(-1); pool_w.fill(0.0)
 	for l in pool: l.visible = false; l.light_energy = 0.0
 	if road == null: return
@@ -209,6 +226,8 @@ func load_track(r: TrackRoad) -> void:
 				if pi >= road.knocked.size(): pi = -1
 				lamps.append([n, _inset(n, p, float(cls.inset)), col, cls, p, gain, pi, ai])
 	lamps.sort_custom(func(a: Array, b: Array) -> bool: return a[0] < b[0])
+	step_len.resize(road.count)
+	for n in road.count: step_len[n] = road.pos[n].distance_to(road.pos[road.node(n + 1)])
 	node_first.resize(road.count + 1)
 	var j := 0
 	for n in road.count + 1:
@@ -255,20 +274,31 @@ func update(cam: Camera3D, seg: int, tunnel: float, dt: float) -> void:
 	var cp := cam.global_position if cam else Vector3.ZERO
 	var fwd := -cam.global_transform.basis.z if cam else Vector3.FORWARD
 	if enabled and strength > 0.0 and road != null and not lamp_pos.is_empty():
+		var far := fade_far(); var near_m := fade_near()
 		var seen := {}
-		for k in range(seg - BEHIND_NODES, seg + AHEAD_NODES + 1):
+		var ahead := 0.0                   # m along the road from the camera's segment to node k
+		window = 0
+		for k in range(seg - BEHIND_NODES, seg + AHEAD_MAX + 1):
+			if k > seg and ahead >= far: break           # the road ahead has run fade_far(): no lamp beyond is in reach
 			if not road.closed and (k < 0 or k >= road.count): continue
 			var n := road.node(k)
+			if k >= seg: ahead += step_len[n]
 			if seen.has(n): continue
-			seen[n] = true
+			seen[n] = true; window += 1
 			for i in range(node_first[n], node_first[n + 1]):
 				if lamp_prop[i] >= 0 and road.knocked[lamp_prop[i]] != 0: continue   # knocked over: off
 				var v := lamp_pos[i] - cp
 				var dist := v.length()
-				if dist >= FADE_FAR: continue
+				if dist >= far: continue
 				want.append(Vector2(dist * (1.0 if v.dot(fwd) >= 0.0 else BEHIND_WEIGHT), i))
 		want.sort()
+		max_window = maxi(max_window, window)
 		wanted = want.size(); max_wanted = maxi(max_wanted, wanted)
+		near = 0
+		for w in want:
+			if w.x >= near_m: break
+			near += 1
+		max_near = maxi(max_near, near)
 		if want.size() > POOL_SIZE:
 			min_cut = minf(min_cut, want[POOL_SIZE].x)
 			want.resize(POOL_SIZE)
@@ -301,7 +331,7 @@ func update(cam: Camera3D, seg: int, tunnel: float, dt: float) -> void:
 		var e := 0.0
 		if li >= 0 and pool_w[p] > 0.0:
 			var cls: Dictionary = lamp_class[li]
-			var fade := 1.0 - smoothstep(FADE_NEAR, FADE_FAR, cp.distance_to(lamp_pos[li]))
+			var fade := 1.0 - smoothstep(fade_near(), fade_far(), cp.distance_to(lamp_pos[li]))
 			var gain := strength * lerpf(float(cls.get("outside", OUTSIDE_GAIN)), 1.0, inside)
 			e = float(cls.energy) * gain * lamp_gain[li] * pool_w[p] * fade * _flicker(cls, li) * anim_gain(li)
 			if lamp_anim[li] >= 0: l.light_color = anim_color(li)     # a frame table with colours: the frame's

@@ -27,9 +27,11 @@ extends SceneTree
 #        surface (props left out); for the curved lamps with rotation 0 left / 128 right of the road (as the game places them for this road) the
 #        lens is nearer the road centre than the pole.
 #        While driving, at every lamp's node a light of its class shines (not with --nolights). Pool: max lamps in
-#        reach (`max_wanted`) is printed, and whenever more lamps are in reach than POOL_SIZE, the first one left
-#        without a light ranks at least FADE_NEAR away (no lamp within the full-energy distance goes dark). A lamp of
-#        a frame table whose current frame is off (gain 0) counts when a pool light is assigned to it.
+#        reach (`max_wanted`), the peak of lamps ranked within fade_near() (`max_near`) and the longest search window
+#        (`max_window`, nodes) are printed; `max_near` <= POOL_SIZE, the window ahead covers fade_far() along the
+#        road, and whenever more lamps are in reach than POOL_SIZE, the first one left without a light ranks at least
+#        fade_near() away (no lamp within the full-energy distance goes dark). A lamp of a frame table whose current
+#        frame is off (gain 0) counts when a pool light is assigned to it.
 #     4. Knocked over (TrackRoad.knocked): the car parked at a sprite lamp (the first sprite group's first lamp and the
 #        first lamp of the first group of each KNOCK_CLASSES class: TR4's barrier flasher, TR7's chevron sign (both
 #        lamps of a sprite), CY1's LED sign), its light assigned; the prop knocked over: the light fades out and the car
@@ -52,7 +54,8 @@ extends SceneTree
 #        lamp's node.
 #     8. Lamps above a glowing floor texture (a group with "surface": TR7's molten channel, foundry_TR7.json), every lamp:
 #        straight below it the first track surface is the texture, "above" m down (± 0.2), at its row v (± 0.035); the
-#        light clear of the model; one lamp every 4 nodes through the runs; a light of the class at every lamp's node.
+#        light clear of the model; one lamp every "step" nodes (default 4; TR7's channel 8) through the runs; a light of
+#        the class at every lamp's node.
 #     Prints PASS / FAIL.
 var main: Node
 var f := 0
@@ -271,12 +274,12 @@ func _sprite_lamps(road: TrackRoad, kind: String, g: Dictionary) -> void:
 
 ## Lamps above a glowing floor texture (TR7's molten channel, a group with "surface"): straight below every lamp the
 ## first track surface is a triangle of the texture, `above` m down (± 0.2: the strip's quads are not planar), at the texture row v (± 0.035, u tiled);
-## the light clear of the model; one lamp every 4 nodes through the surface's runs (no gap).
+## the light clear of the model; one lamp every `step` nodes (default 4) through the surface's runs (no gap).
 func _surface_lamps(road: TrackRoad, g: Dictionary) -> void:
 	var tl: TrackLights = main.get("track_lights")
 	var tr: Node3D = main.get("track_root")
 	var sf: Dictionary = g.surface
-	var tex := str(sf.texture); var row := float(sf.v); var above := float(sf.above)
+	var tex := str(sf.texture); var row := float(sf.v); var above := float(sf.above); var every := int(sf.get("step", 4))
 	var tris := []                     # [a, b, c, uv a, uv b, uv c, is the texture]
 	for mi: MeshInstance3D in tr.find_children("*", "MeshInstance3D", true, false):
 		if mi.mesh == null or str(mi.name).begins_with("prop_") or str(mi.get_parent().name).begins_with("prop_"): continue
@@ -324,10 +327,10 @@ func _surface_lamps(road: TrackRoad, g: Dictionary) -> void:
 	for r: String in str(sf.runs).split(","):
 		var ab := r.strip_edges().split("-")
 		for n in range(int(ab[0]), int(ab[1]) + 1):
-			if n % 4 == 0 and not nodes.has(n): gaps += 1
+			if n % every == 0 and not nodes.has(n): gaps += 1
 	print("%s %s: %d lamps; %s %.2f ... %.2f m below, row max %.3f off; light at least %.2f m from the model; %d gaps in %s" % [
 		road.track_name, g.label, g.lamps.size(), tex, dmin, dmax, vmax, clear, gaps, sf.runs])
-	_expect(bad == 0 and gaps == 0, "%s %s: every lamp %.1f m above the %s band, clear of the model, one every 4 nodes" % [road.track_name, g.label, above, tex])
+	_expect(bad == 0 and gaps == 0 and nodes.size() == g.lamps.size(), "%s %s: every lamp %.1f m above the %s band, clear of the model, one every %d nodes" % [road.track_name, g.label, above, tex, every])
 	for e: Array in g.lamps:
 		if not lamp_nodes.has(int(e[0])): lamp_nodes[int(e[0])] = []
 		(lamp_nodes[int(e[0])] as Array).append(TrackLights.CLASSES[g["class"]])
@@ -564,7 +567,7 @@ func _check_fire(tl: TrackLights) -> void:
 		var li := tl.pool_lamp[p]
 		if li < 0 or tl.lamp_anim[li] < 0 or not tl.pool[p].visible: continue
 		var cls: Dictionary = tl.lamp_class[li]
-		var fade := 1.0 - smoothstep(TrackLights.FADE_NEAR, TrackLights.FADE_FAR, cam.global_position.distance_to(tl.lamp_pos[li]))
+		var fade := 1.0 - smoothstep(TrackLights.fade_near(), TrackLights.fade_far(), cam.global_position.distance_to(tl.lamp_pos[li]))
 		var base := float(cls.energy) * TrackLights.strength * float(cls.get("outside", TrackLights.OUTSIDE_GAIN)) * tl.lamp_gain[li] * tl.pool_w[p] * fade * tl.anim_gain(li)
 		if base <= 1e-4: continue
 		fire_n += 1
@@ -728,7 +731,7 @@ func _process(dt: float) -> bool:
 			if li >= 0 and tl.pool[p].visible and tl.lamp_class[li] == TrackLights.CLASSES.tunnel_truss:
 				hall_lit += 1; break
 		if _reflects(tl, TrackLights.CLASSES.tunnel_truss): hall_refl += 1
-		for p in TrackLights.POOL_SIZE:      # energy without the fade-in weight (the distance fade is 1 up to 60 m)
+		for p in TrackLights.POOL_SIZE:      # energy without the fade-in weight (the distance fade is 1 up to fade_near())
 			var li := tl.pool_lamp[p]
 			if li >= 0 and tl.pool[p].visible and tl.pool_w[p] > 0.0 and tl.lamp_class[li] == TrackLights.CLASSES.tunnel_truss:
 				hall_max = maxf(hall_max, tl.pool[p].light_energy / tl.pool_w[p])
@@ -743,6 +746,19 @@ func _process(dt: float) -> bool:
 		phase = 1; return false
 	_finish(road, tl)
 	return true
+
+## The search window ahead (TrackLights.update) reaches fade_far() along the road from every node: the node where it
+## ends is at least fade_far() m of road ahead (or the road's end), and it stays within AHEAD_MAX.
+func _window_check(road: TrackRoad) -> void:
+	var tl: TrackLights = main.get("track_lights")
+	var worst := 0
+	for s in road.count:
+		var ahead := 0.0; var k := s
+		while ahead < TrackLights.fade_far() and k < s + TrackLights.AHEAD_MAX + 1:
+			if not road.closed and k >= road.count: break
+			ahead += tl.step_len[road.node(k)]; k += 1
+		worst = maxi(worst, k - s)
+	_expect(worst <= TrackLights.AHEAD_MAX, "search window: %.0f m of road ahead take at most %d nodes (AHEAD_MAX %d)" % [TrackLights.fade_far(), worst, TrackLights.AHEAD_MAX])
 
 func _finish(road: TrackRoad, tl: TrackLights) -> void:
 	_expect(tl.max_active <= TrackLights.POOL_SIZE, "at most %d lights with energy (max seen %d)" % [TrackLights.POOL_SIZE, tl.max_active])
@@ -769,8 +785,10 @@ func _finish(road: TrackRoad, tl: TrackLights) -> void:
 	if not lamp_nodes.is_empty() and not nolights:
 		_expect(at_lamp_lit == at_lamp_n, "street, fire, sign, tube and obelisk lamps: a light of the lamp's class shines at every lamp's node (%d of %d; missing at %s)" % [at_lamp_lit, at_lamp_n, at_lamp_miss])
 	min_cut = tl.min_cut               # the pool's own cut while driving (TrackLights.update)
-	print("pool: at most %d lamps in reach (POOL_SIZE %d); nearest lamp left without a light ranked %.1f m (FADE_NEAR %.0f)" % [tl.max_wanted, TrackLights.POOL_SIZE, min_cut, TrackLights.FADE_NEAR])
-	_expect(min_cut >= TrackLights.FADE_NEAR, "pool: no lamp within FADE_NEAR left without a light")
+	print("pool: at most %d lamps in reach, %d ranked within fade_near (POOL_SIZE %d); nearest lamp left without a light ranked %.1f m (fade %.0f ... %.0f m); search window at most %d nodes" % [
+			tl.max_wanted, tl.max_near, TrackLights.POOL_SIZE, min_cut, TrackLights.fade_near(), TrackLights.fade_far(), tl.max_window])
+	_expect(min_cut >= TrackLights.fade_near() and tl.max_near <= TrackLights.POOL_SIZE, "pool: no lamp within fade_near left without a light")
+	_window_check(road)
 	if fire_n > 0 or _has_anim():
 		_anim_table(road, tl)
 		_alternation(road)
