@@ -183,7 +183,7 @@ const SUN_SHADOW_BLUR := 0.5
 ## PCSS has a bug that made the softness depend on the place on the track (SUN_SOFT_REF_M below; the old notes
 ## "0.1° is a smudge, 0.5° is gone" were that bug far from the world origin). The panel's softness slider k scales only the blur (blur = SUN_SOFT_BLUR × k, default
 ## SUN_SOFT_DEFAULT_K); the angle has its own slider "Sun angle" (0 ... SUN_ANGLE_MAX_DEG°, default
-## SUN_SOFT_ANGLE_DEG). Soft shadows off = angle 0. Defaults k 1.5, 0.39°, 500 m: the author's choice (2026-12-05).
+## SUN_SOFT_ANGLE_DEG). Soft shadows off = angle 0. Defaults k 1.5, 0° (was 0.39° until 2026-12-05: PCSS too expensive under high roofs), 500 m: the author's choice.
 ## --hardshadows / --softness=<k> / --sunangle=<deg> on the command line.
 ## Godot multiplies the depth bias by the blur (effective bias = shadow_bias × shadow_blur; tested: at blur 0 even
 ## bias 1.0 gives acne), so a small blur takes the bias with it and the road shadows itself (concentric moiré).
@@ -194,7 +194,7 @@ const SUN_HARD_FILTER := RenderingServer.SHADOW_QUALITY_SOFT_LOW   # Godot's def
 const SUN_SOFT_BLUR := 1.5
 const SUN_SOFT_BLUR_MIN := 0.05
 const SUN_SOFT_DEFAULT_K := 1.5
-const SUN_SOFT_ANGLE_DEG := 0.39
+const SUN_SOFT_ANGLE_DEG := 0.0   # 2026-12-05 the author: was 0.39; PCSS cost up to 3x frame time under TR7's hall roof (44 -> 146 FPS)
 const SUN_ANGLE_MAX_DEG := 1.0
 ## Godot 4.5 bug (scene_forward_clustered.glsl, directional PCSS): the blocker search radius is
 ##   (range_pos - range_begin) × tan(angle),  range_pos = dot(light dir, vertex) in VIEW space,

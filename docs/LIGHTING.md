@@ -169,7 +169,7 @@ game into the constants or data files.
 | Shadow distance | `SUN_SHADOW_MAX_DISTANCE` l.170, `_DIST_MIN/_MAX` l.171-172 | **500 m** (see section 4) | 80 ... 500 m (step 10) | how far sun shadows reach; splits / fade scale with it | `SUN_SHADOW_SPLITS` / `_SPLIT_EXP` / `_FADE_M` / `_REF_DISTANCE` l.173-176; atlas 8192 in project.godot | panel "Shadow distance", `--shadowdist=<m>` | label |
 | Soft shadows | `SUN_SOFT_FILTER` / `SUN_HARD_FILTER` l.190-191 | on (Soft High) | on / off | PCSS soft shadows; off = old hard values | - | panel checkbox, `--hardshadows` | - |
 | Softness | `SUN_SOFT_BLUR` l.192 × slider k (`SUN_SOFT_DEFAULT_K` l.194), `SUN_SOFT_BLUR_MIN` l.193 | 1.5 × 1.5 = 2.25 | k 0 ... 2 | shadow blur | bias compensation | panel, `--softness=<k>` | - |
-| Sun angle | `SUN_SOFT_ANGLE_DEG` l.195, `SUN_ANGLE_MAX_DEG` l.196 | 0.39° | 0 ... 1° (step 0.01) | softening with caster distance | corrected per frame for a Godot bug (`SUN_SOFT_REF_M` 100 m, `_MIN_M` 5, `_MAX_DEG` 20, l.210-212) | panel "Sun angle", `--sunangle=<deg>` | - |
+| Sun angle | `SUN_SOFT_ANGLE_DEG` l.195, `SUN_ANGLE_MAX_DEG` l.196 | 0° (was 0.39° until 2026-12-05: PCSS cost, TR7 hall 44 vs 146 FPS) | 0 ... 1° (step 0.01) | softening with caster distance | corrected per frame for a Godot bug (`SUN_SOFT_REF_M` 100 m, `_MIN_M` 5, `_MAX_DEG` 20, l.210-212) | panel "Sun angle", `--sunangle=<deg>` | - |
 | Tonemapper | `_build_world` l.494 | linear, exposure 1 | - | HDR clips at 1, no bloom (`glow_enabled` off) | emissive strength > 1 only shows in the probe | code | - |
 
 ### 2.2 Emissive painted lights (main.gd + lights/emissive_<T>.json)

@@ -72,11 +72,11 @@ Cost (M4 Pro, 1600×900): video memory +97 MB (240 -> 338 MB); at the 120 Hz cap
 
 Soft shadows (game panel checkbox "Soft shadows" with a softness slider and the row "Sun angle", default on;
 `--hardshadows` / `--softness=<k>` / `--sunangle=<deg>`): Godot's High shadow filter (`soft_shadow_filter_quality` in project.godot, switched at run time
-with `RenderingServer.directional_soft_shadow_filter_set_quality`), shadow blur 1.5 × softness 1.5 = 2.25 and a sun angle of 0.39° (defaults: the author's choice, 2026-12-04; were
+with `RenderingServer.directional_soft_shadow_filter_set_quality`), shadow blur 1.5 × softness 1.5 = 2.25 and a sun angle of 0.39° (0° since 2026-12-05, see below; defaults: the author's choice, 2026-12-04; were
 softness 1 and 0.02°),
 so the edges get softer with the distance from the caster (PCSS) while the car's shadow stays dark at the tyres.
 The softness slider scales only the blur (0 ... 2 ×, default 1.5); the sun angle is set directly with its own slider
-(0 ... 1°, step 0.01, default 0.39°; greyed out with soft shadows off). Godot's directional PCSS widens far more than a real sun would: at
+(0 ... 1°, step 0.01, default 0° since 2026-12-05 (was 0.39°: the PCSS blocker search made TR7's hall entrance drop from ~146 to 44 FPS at 1600x900); greyed out with soft shadows off). Godot's directional PCSS widens far more than a real sun would: at
 0.1° the car's shadow is already a faint smudge, at 0.3 ... 0.6° it disappears (that was mostly the bug below). Godot
 multiplies the depth bias by the blur (at blur 0 even a bias of 1.0 left acne): with the plain 0.02 m bias a small
 softness gave the road concentric moiré rings (it shadowed itself). Below blur 0.5 the bias is raised so that bias ×
