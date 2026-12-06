@@ -10,14 +10,17 @@ What each step makes, from which original file and for whom: ASSETS.md. The step
   --out DIR          output root (default: the repository root, i.e. its cars/ and tracks/)
   --only S,S,...     only these steps (see --list); default: all default steps
   --cars C,C,...     only these cars (pbs, bnk, dash, cfm, materials); e.g. DVIPER,CZR1
-  --tracks T,T,...   only these tracks (road, horizon, glb, anim, collision, anomalies); e.g. AL1,TR7
+  --tracks T,T,...   only these tracks (road, horizon, glb, anim, variants, collision, anomalies); e.g. AL1,TR7
   --list             list the steps, their sources and outputs, and what exists in --out; builds nothing
   --force            rebuild and overwrite existing outputs (default: a unit whose output exists is skipped,
                      "skip (exists)", so hand-corrected files are never lost)
   --dry-run          only say what would be built
   --cd PATH          the CD (ISO file, mounted CD or a copy) for the car specs SIMDATA/CARSPECS/*.PBS (or NFSSE_CD);
                      without it <game>/SIMDATA/CARSPECS is used if present, else the step is MANUAL
-  --variant V        colour variant of the horizon FAM: R01 (default, falls back to M01), M01 or T01
+  --variants V,V     the texture variants of the step "variants" (default T,R): T = NTRACKFM/<T3>_T01.FAM (the
+                     evening / weather variant of the track menu), R = <T3>_R01.FAM (rally: road without lines);
+                     each to tracks/<T>/var/<V>/ (textures by glb material name, horizon, animated props). M (mirror)
+                     is not supported yet
   --german           German install: cockpits from SIMDATA/GDASH, HUD from MASKHIG.FSH
   --converter EXE    the tailslab app for the track glb (or NFS_CONVERTER): the .exe (setup or portable) on
                      Windows, TailsLab.app (or the executable inside it) on macOS. Default: /Applications/TailsLab.app,
@@ -223,10 +226,16 @@ def units_road(c):
                                            os.path.join(st, 'tracks', t, t + '_road.json')))
 
 
+def default_fam(c, t):
+    """the standard texture family 001, the one the converter's glb is made from. AL22 (the AL2 variant) uses AL2's
+    texture families, as in the game. German installs have GTRACKFM (German signs) instead of ETRACKFM."""
+    k = t[:3]
+    return first(game_path(c, 'ETRACKFM', '%s_001.FAM' % k), game_path(c, 'GTRACKFM', '%s_001.FAM' % k))
+
+
 def horizon_fam(c, t):
-    k = t[:3]           # AL22 (the AL2 variant) uses AL2's texture families, as in the game
-    order = [c.variant] + (['M01'] if c.variant == 'R01' else [])
-    return first(*[game_path(c, 'NTRACKFM', '%s_%s.FAM' % (k, v)) for v in order])
+    # 001, as the glb and the anim frames (until 2026-12-05 R01 / M01: byte-identical horizons)
+    return default_fam(c, t)
 
 
 def units_horizon(c):
@@ -238,9 +247,8 @@ def units_horizon(c):
 
 
 def anim_fam(c, t):
-    # the variant the glb's textures match: R01, else the ETRACKFM family the converter uses (TR5)
-    k = t[:3]
-    return first(game_path(c, 'NTRACKFM', '%s_R01.FAM' % k), game_path(c, 'ETRACKFM', '%s_001.FAM' % k))
+    # the family the glb's textures come from, 001 (until 2026-12-05 R01: byte-identical frames)
+    return default_fam(c, t)
 
 
 def animated(c, t):
@@ -262,6 +270,37 @@ def units_anim(c):
         yield t, 'tracks/%s/%s_anim.json' % (t, t), [tri_p, fam], \
             (lambda st, t=t, tri_p=tri_p, fam=fam: tool(c, 'fam.py', 'anim', tri_p, fam,
                                                          os.path.join(st, 'tracks', t)))
+
+
+VARIANTS = {'T': 'T01', 'R': 'R01'}     # tracks/<T>/var/<V>/ <- NTRACKFM/<T3>_<file>.FAM (M01: not yet)
+
+
+def variant_fam(c, t, v):
+    return first(game_path(c, 'NTRACKFM', '%s_%s.FAM' % (t[:3], VARIANTS[v])))
+
+
+def run_variant(c, t, v, fam_p, tri_p, st):
+    """textures (fam.py textures: by glb material name + map.json), horizon and animated-prop frames of a variant
+    into tracks/<T>/var/<V>/; its .gdignore keeps the Godot editor from importing them (main.gd reads the PNGs
+    itself)"""
+    d = os.path.join(st, 'tracks', t, 'var', v)
+    tool(c, 'fam.py', 'textures', fam_p, d)
+    tool(c, 'fam.py', 'horizon', fam_p, os.path.join(d, t + '_horizon.png'))
+    if animated(c, t):
+        tool(c, 'fam.py', 'anim', tri_p, fam_p, d)
+    with open(os.path.join(d, '.gdignore'), 'w') as f:
+        f.write('')
+
+
+def units_variants(c):
+    for t in track_list(c):
+        tri_p = game_path(c, 'MISC', t + '.TRI')
+        for v in c.variants:
+            fam_p = variant_fam(c, t, v)
+            if not fam_p:
+                continue        # the track has no such variant (TR4: no T, TR5: neither)
+            yield '%s/%s' % (t, v), 'tracks/%s/var/%s/map.json' % (t, v), [fam_p, tri_p], \
+                (lambda st, t=t, v=v, fam_p=fam_p, tri_p=tri_p: run_variant(c, t, v, fam_p, tri_p, st))
 
 
 def glb_ready(c):
@@ -348,13 +387,17 @@ STEPS = [
      '"crash" entry of cars/<CAR>.json', 'car_model.gd _crash_setup'),
     ('road', True, 'auto', units_road, 'tri.py export', 'SIMDATA/MISC/<T>.TRI',
      'tracks/<T>/<T>_road.json', 'main.gd, track_road.gd, verify scripts'),
-    ('horizon', True, 'auto', units_horizon, 'fam.py horizon', 'SIMDATA/NTRACKFM/<T3>_R01.FAM (TR5: M01)',
+    ('horizon', True, 'auto', units_horizon, 'fam.py horizon', 'SIMDATA/ETRACKFM/<T3>_001.FAM',
      'tracks/<T>/<T>_horizon.png/.json', 'main.gd _set_horizon, verify/horizon.gd'),
     ('glb', True, 'external', units_glb, 'tailslab + Blender',
      'SIMDATA/MISC/<T>.TRI + SIMDATA/ETRACKFM/<T3>_001.FAM', 'tracks/<T>/<T>.glb',
      'main.gd (track model, props), verify/prop_anim.gd, prop_sprites.gd, collision_overlay.gd'),
-    ('anim', True, 'auto', units_anim, 'fam.py anim', 'SIMDATA/MISC/<T>.TRI + NTRACKFM/<T3>_R01.FAM (TR5: ETRACKFM 001)',
+    ('anim', True, 'auto', units_anim, 'fam.py anim', 'SIMDATA/MISC/<T>.TRI + ETRACKFM/<T3>_001.FAM',
      'tracks/<T>/<T>_anim.json + _anim_<slot>.png', 'main.gd _collect_prop_anim, verify/prop_anim.gd'),
+    ('variants', True, 'auto', units_variants, 'fam.py textures + horizon + anim',
+     'SIMDATA/NTRACKFM/<T3>_{T01,R01}.FAM (+ MISC/<T>.TRI)',
+     'tracks/<T>/var/<V>/: map.json + textures, <T>_horizon.png/.json, <T>_anim.json + frames',
+     'main.gd _apply_variant (Variant selector, --variant), verify/variants.gd'),
     ('collision', False, 'analysis', units_collision, 'collision_glb.py', 'tracks/<T>/<T>_road.json',
      'analysis/<T>_collision.glb', 'Blender / verify/collision_overlay.gd (debugging)'),
     ('anomalies', False, 'analysis', units_anomalies, 'track_anomalies.py', 'tracks/<T>/<T>_road.json',
@@ -474,7 +517,11 @@ def setup(a):
     if not os.path.isdir(os.path.join(c.game, 'SIMDATA')):
         sys.exit('error: no SIMDATA/ in the game folder ' + c.game)
     c.out = os.path.abspath(a.out or ROOT)
-    c.force, c.dry, c.german, c.variant = a.force, a.dry_run, a.german, a.variant.upper()
+    c.force, c.dry, c.german = a.force, a.dry_run, a.german
+    c.variants = [x.strip().upper() for x in a.variants.split(',') if x.strip()]
+    bad = [x for x in c.variants if x not in VARIANTS]
+    if bad:
+        sys.exit('error: unknown variant(s) %s; variants: %s' % (', '.join(bad), ', '.join(VARIANTS)))
     c.cars = {x.strip().upper() for x in a.cars.split(',') if x.strip()} if a.cars else None
     c.tracks = {x.strip().upper() for x in a.tracks.split(',') if x.strip()} if a.tracks else None
     c.dash_dir = first(game_path(c, 'GDASH') if c.german else None, game_path(c, 'DASH'), game_path(c, 'GDASH'))
@@ -533,7 +580,7 @@ def main(argv=None):
     ap.add_argument('--force', action='store_true')
     ap.add_argument('--dry-run', action='store_true')
     ap.add_argument('--cd')
-    ap.add_argument('--variant', default='R01', choices=['R01', 'M01', 'T01', 'r01', 'm01', 't01'])
+    ap.add_argument('--variants', default='T,R')
     ap.add_argument('--german', action='store_true')
     ap.add_argument('--converter')
     ap.add_argument('--blender')
