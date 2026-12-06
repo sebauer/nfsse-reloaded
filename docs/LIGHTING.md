@@ -23,6 +23,7 @@ File references give the identifier and its line as of commit `6ff9afd`; lines d
    │  scene_light():      ambient = AMBIENT_ENERGY × LS.ambient × "Ambient" slider
    │                      sun     = SUN_ENERGY     × LS.sun
    │  scene_brightness(): × LS.brightness × "Brightness" slider            (sun and ambient together)
+   │  shadow_floor():     low sun: ambient <= (1 - d) × L, sun raised to keep L (d = "Low-sun shadow", 1.5.1)
    │  contrast_light():   effective c = clamp(LS.contrast + "Shadow contrast", -1, 1), keeps L constant
    ▼  _apply_light_scene(): env ambient (energy, LS.ambient_color), sun (energy, LS.sun_color), mirror env
                           ambient, car coat glint (_car_sun)
@@ -240,6 +241,67 @@ Checked for TR4's low barrier tubes (0.5 ... 1.1 m above the road, about the hei
 long sideways shadow fans across the road from the car, no acne on the body, no gap at the car (one screenshot,
 segment 300, 2026-12-05); the values stay.
 
+### 1.5.1 Low sun (2026-12-05)
+
+At a low sun (the T variants, 6 ... 20°) the car and the props cast no visible shadow. Measured (TR1 T, segment 79,
+chase view, sun 12°, linear luminance of the same road patches with the sun shadow on / off, A/B in one run):
+
+| | car-shadow patch | sunlit road (3 patches) |
+|---|---|---|
+| before | 0.822 | 0.942 ... 0.951 |
+| depth bias × 5 (0.1) | 0.822 | 1.000 |
+| TR1 at 50° (standard) | 0.402 | 1.000 |
+
+Two causes, both proved by A/B:
+1. **The lit road shadowed itself.** A level receiver's depth changes by texel / tan(elevation) per shadow texel,
+   so the depth bias it needs grows with cot(elevation). `SUN_SHADOW_BIAS` was tuned at 50° (cot 0.84); at 12° (cot
+   4.7) the blurred filter (soft shadows, blur 2.25) put a quarter of the sunlit road into its own shadow: lit road
+   5.8 % darker with shadows on, i.e. a third of the remaining car-shadow contrast gone. A larger normal bias helps
+   only slowly (0.5 -> 4: 5.8 % -> 0.9 %); the depth bias × 5 removes it completely without moving the car's shadow.
+   Fix: `_sun_bias` / `sun_bias_for` scale the depth bias by `max(1, cot(el) / cot(SUN_BIAS_REF_ELEV))`,
+   `SUN_BIAS_REF_ELEV` = 50°: unchanged from 50° up (TR1 standard screenshot before / after: max 1/255), × 2.1 at 30°,
+   × 5.6 at 12° (0.112), × 11.3 at 6° (0.227), × 24 at 2°. Re-applied by `_apply_light_scene` (sun sliders) and
+   `_set_soft_shadows` (blur). No peter-panning seen at 12° and 6° (the car-shadow patch is the same at bias 0.02 and
+   0.1; tyres sit in their shadow in `low_sun_*` screenshots).
+2. **The light math leaves the sun almost nothing.** With L = sun × sin(el) + ambient held constant, a shadow keeps
+   the ambient part; at a low sun sin(el) is small and the scenes kept a high ambient, so a shadow on level ground was
+   only `sun × sin(el) / L` darker: TR1 T 22 % (measured 18 %: Godot's Burley diffuse gives less than Lambert against
+   the sun), CL3 T / CL2 T / TR6 T (6°) 22 %, TR7 T (18°, overcast) ≈ 10 %, TR3 T (6°, overcast) 4 %, against 60 % at
+   the default 50°. On a grey, noisy road texture 18 % linear (≈ 9 % in sRGB) does not read as a shadow.
+   Fix: the **low-sun shadow floor** d (`SHADOW_MIN_DEFAULT` 0.45, panel "Low-sun shadow", `--shadowmin=<d>`,
+   `shadow_floor`): the sun carries at least d of L on level ground,
+
+       ambient' = min(ambient, (1 - d) × L),   sun' = (L - ambient') / sin(el)       (L unchanged)
+
+   applied after the brightness and **before** the shadow contrast (the slider and the scenes' `contrast` still
+   flatten / deepen from there). 0.45 ≈ the evening preset at 20° (0.48), so every sun from about 20° down shadows
+   like a 20° evening sun. Scenes whose sun already carries d are bit-exact unchanged: every standard track
+   (all at 35 ... 50°; the default light needs 24° or more) and the evening variants at 18 ... 20° (AL1, AL2, AL22,
+   CL1, CY1 ... CY3). Changed (`verify/shadow_contrast.gd` prints the first three):
+
+   | Scene | L | ambient | sun | level shadow |
+   |---|---|---|---|---|
+   | TR1 T, TR2 T (12°) | 0.751 | 0.583 -> 0.440 | 0.810 -> 1.495 | 22 % -> 41 % darker |
+   | CL2 T, CL3 T, TR6 T (6°) | 0.552 | 0.432 -> 0.304 | 1.152 -> 2.378 | 22 % -> 45 % |
+   | TR3 T (6°, overcast) | 0.713 | 0.688 -> 0.469 | 0.243 -> 2.334 | 4 % -> 34 % |
+   | TR7 T (18°, overcast) | 0.779 | 0.704 -> 0.513 | 0.244 -> 0.862 | 10 % -> 34 % |
+   | AL3 T (13°) | 0.691 | 0.432 -> 0.380 | 1.152 -> 1.382 | 37 % -> 45 % |
+
+   Level sunlit ground keeps its brightness L in every scene. What changes with it: shadowed ground and faces turned
+   away from the sun get darker (ambient' < ambient), so a low-sun scene with much shadow (CL3 T: terrain, trees,
+   cliffs) is darker overall; faces turned towards the sun get brighter (sun' × N·L: a wall facing a 6° sun at CL3 T
+   0.30 + 2.38 instead of 0.43 + 1.15, both clip on light textures); the car's coat glint ∝ sun energy grows the same way.
+   The overcast scenes (TR3 T, TR7 T) lose most of their flat look (their weak sun becomes a normal one at the same L);
+   set d lower (or 0) if that is unwanted, or give the overcast preset its own floor (not done: one knob for now).
+
+Limits (not bugs): at 6° a road banked or sloped more than 6° away from the sun gets no sun at all (N·L ≤ 0: CL3
+segment 1388 banks 7° away, N·L -0.016), so no cast shadow can show there; and at 6° every bump, tree and cliff casts a
+shadow ten times its height, so much of CL3 T lies in terrain shadow where the car's own shadow is lost. A sun straight
+ahead (TR1 T heading 0) puts the 5 ... 6 m car shadow straight behind the car, seen end-on by the chase camera (measured
+35 % darker, but it covers the bottom middle of the picture and has no lit road behind it to compare with); from the
+side (`--sunheading=70`) it reads clearly. Screenshots 2026-12-05: TR1 T segment 79 (heading 0 and 70), CL3 T
+segment 1634 (6°, car shadow and chevron poles to the left).
+
 ### 1.6 Bloom and haze (main.gd `_apply_post`)
 
 Both Reloaded only and on by default; both live in the one `Environment` of `_build_world` (fixed settings there,
@@ -341,7 +403,8 @@ game into the constants or data files.
 | Contrast strength | `SHADOW_CONTRAST_MAX_REDUCTION` l.146 | 0.8 | 0 ... 1 | ambient taken away at c = 1 | - | constant | `verify/shadow_contrast.gd` |
 | Flatten strength | `SHADOW_FLATTEN_MAX` l.147 | 0.8 | 0 ... 1 | share of the way ambient -> L at c = -1 | - | constant | `verify/shadow_contrast.gd` |
 | Min sin | `SHADOW_CONTRAST_MIN_SIN` l.148 | 0.05 | > 0 | guard for a low sun | - | constant | - |
-| Shadow bias | `SUN_SHADOW_BIAS` l.159, `SUN_SHADOW_NORMAL_BIAS` l.160 | 0.02 m, 0.5 | small | car shadow meets the tyres vs. acne | bias raised below blur 0.5 (`_set_soft_shadows`) | constant | screenshots (GRAPHICS.md) |
+| "Low-sun shadow" slider | `shadow_min`, `SHADOW_MIN_DEFAULT`, `SHADOW_MIN_MAX`, `shadow_floor`, `_add_shadow_min_control` | 0.45 | 0 ... 0.8 (step 0.05; 0 = the old light) | the sun carries at least d of a level sunlit surface's L: ambient ≤ (1 - d) L, sun raised, L constant (1.5.1) | after brightness, before the shadow contrast; only acts where sun × sin(el) < d L (low suns, overcast); raises the sun energy (coat glint, sun-facing faces) | panel, `--shadowmin=<d>` | label ("not needed" / the floored energies), `verify/shadow_contrast.gd` section 4 |
+| Shadow bias | `SUN_SHADOW_BIAS`, `SUN_SHADOW_NORMAL_BIAS`, `SUN_BIAS_REF_ELEV` | 0.02 m, 0.5, 50° | small | car shadow meets the tyres vs. acne | bias raised below blur 0.5 and × max(1, cot(el) / cot(50°)) at a low sun (`sun_bias_for`, `_sun_bias`; 1.5.1) | constant | `verify/shadow_contrast.gd` section 4, screenshots |
 | Shadow distance | `SUN_SHADOW_MAX_DISTANCE` l.170, `_DIST_MIN/_MAX` l.171-172 | **500 m** (see section 4) | 80 ... 500 m (step 10) | how far sun shadows reach; splits / fade scale with it | `SUN_SHADOW_SPLITS` / `_SPLIT_EXP` / `_FADE_M` / `_REF_DISTANCE` l.173-176; atlas 8192 in project.godot | panel "Shadow distance", `--shadowdist=<m>` | label |
 | Soft shadows | `SUN_SOFT_FILTER` / `SUN_HARD_FILTER` l.190-191 | on (Soft High) | on / off | PCSS soft shadows; off = old hard values | - | panel checkbox, `--hardshadows` | - |
 | Softness | `SUN_SOFT_BLUR` l.192 × slider k (`SUN_SOFT_DEFAULT_K` l.194), `SUN_SOFT_BLUR_MIN` l.193 | 1.5 × 1.5 = 2.25 | k 0 ... 2 | shadow blur | bias compensation | panel, `--softness=<k>` | - |
@@ -715,6 +778,9 @@ and AL2 / AL22 T (the glow is centred near 93°). The other standard pictures sh
   (their horizon shows the sun, 3.6); the T variants have their own (estimated from the horizon, 3.6).
 - **Car faces away from the sun** get the ambient only (40 %), darker than the game's unlit car (TODO.md "Car materials").
 - **Coat sun glint is not shadowed** (shows under bridges and trees).
+- **Low sun** (1.5.1): roads banked away from a 6° sun get no sun (no shadow possible there); the low-sun floor
+  makes sun-facing faces and the coat glint brighter and overcast T scenes less flat; the floor value 0.45 is the
+  author's to tune (one screenshot set, 2026-12-05).
 
 ## 5. Cookbook
 

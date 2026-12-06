@@ -78,6 +78,8 @@ var brightness_label: Label            # its label (shows the resulting ambient 
 var shadow_contrast := 0.0             # game panel "Shadow contrast" (--shadowcontrast=<c>, -1 ... 1): + the track's LIGHT_SCENE
 									   # contrast (SHADOW_CONTRAST_MAX_REDUCTION, SHADOW_FLATTEN_MAX)
 var contrast_label: Label              # its label (shows the final ambient and sun energy)
+var shadow_min := SHADOW_MIN_DEFAULT   # game panel "Low-sun shadow" (--shadowmin=<d>, 0 ... SHADOW_MIN_MAX): shadow_floor
+var shadow_min_label: Label
 var sun_elev_cli := NAN                # --sunelev=<deg> (SUN_ELEV_MIN ... _MAX): replaces the scene's sun elevation, every track
 var sun_heading_cli := NAN             # --sunheading=<deg> (0 ... 359): replaces the scene's sun heading, every track
 var sun_elev_set := NAN                # game panel "Sun elevation" in degrees (NAN = the scene's sun_rot); back to
@@ -206,7 +208,7 @@ const LIGHT_SCENE := {
 		"haze_color": Color(0.5, 0.36, 0.3)},
 	# TR1, TR2 T: the horizon shows a whole sun, so a soft shadow (still overcast: grey, cool, flat): more sun, less
 	# ambient and contrast than the preset at the same level-ground L (12°: 0.751 vs the preset's 0.747); shadowed
-	# ground 22 % darker instead of 7 %.
+	# ground 22 % darker instead of 7 % (since the low-sun floor SHADOW_MIN_DEFAULT: 41 %, same L).
 	"TR1/T": {"preset": "overcast", "sun_rot": Vector3(-12, 0, 0), "haze_color": Color(0.45, 0.38, 0.32),
 		"ambient": 1.42, "sun": 1.1, "contrast": -0.1},
 	"TR2/T": {"preset": "overcast", "sun_rot": Vector3(-12, 0, 0), "ambient": 1.42, "sun": 1.1, "contrast": -0.1},
@@ -272,6 +274,17 @@ const BRIGHTNESS_K_MAX := 1.5
 ## ambient' = ambient + SHADOW_FLATTEN_MAX × |c| × (L - ambient), sun' = (L - ambient') / sin(elevation); at c = -1 the
 ## ambient is 80 % of the way to L and the shadows are weak (a misty look). The effective c is the track's LIGHT_SCENE
 ## "contrast" + the slider, clamped to -1 ... 1.
+## Low-sun shadow (Reloaded, game panel "Low-sun shadow", --shadowmin=<d>, 0 ... SHADOW_MIN_MAX, default
+## SHADOW_MIN_DEFAULT; 0 = the old light): with L kept, the sun's part of a level sunlit surface is sun × sin(elevation)
+## = L - ambient, so a low sun gives a faint shadow however the scene is set: TR1 T at 12° ambient 0.583 of L 0.751
+## (shadow 22 % darker, 18 % measured with Godot's Burley diffuse against the sun), CL3 T at 6° 22 %, TR3 T 6° 4 %,
+## against 60 % for the default sun at 50°. The floor makes the sun carry at least d of L on level ground:
+##   ambient' = min(ambient, (1 - d) × L),  sun' = (L - ambient') / sin(elevation)   (shadow_floor; L unchanged)
+## before the shadow contrast (so its slider and the LIGHT_SCENE "contrast" still flatten or deepen from there). Scenes
+## already above d are unchanged bit-exact (the default light from 24° up, every non-variant track, the evening variants
+## at 18 ... 20°); changed: TR1 / TR2 T, CL2 / CL3 / TR6 T, AL3 T, TR3 / TR7 T (docs/LIGHTING.md 1.5.1).
+const SHADOW_MIN_DEFAULT := 0.45
+const SHADOW_MIN_MAX := 0.8
 const SHADOW_CONTRAST_MAX_REDUCTION := 0.8
 const SHADOW_FLATTEN_MAX := 0.8
 const SHADOW_CONTRAST_MIN_SIN := 0.05
@@ -287,6 +300,13 @@ const SHADOW_CONTRAST_MIN_SIN := 0.05
 ## shadow texels along the surface normal.
 const SUN_SHADOW_BIAS := 0.02
 const SUN_SHADOW_NORMAL_BIAS := 0.5
+## Low sun (2026-12-05): the depth bias needed by a level receiver grows with cot(elevation) (over one shadow texel /
+## filter radius its depth changes by texel / tan(elevation)), so the bias tuned at 50° let the lit road shadow itself
+## at a low sun: at 12° (TR1 T) the blurred filter put about a quarter of the sunlit road into its own shadow (lit road
+## 5.8 % darker with shadows on than off, measured), a third of the car shadow's contrast. The bias is scaled by
+## cot(elevation) / cot(SUN_BIAS_REF_ELEV), at least 1 (50° and above: unchanged; 12°: × 5.6, 6°: × 11.3; _sun_bias).
+## The normal bias needs no such factor (its offset covers the same filter radius at every elevation).
+const SUN_BIAS_REF_ELEV := 50.0
 ## Shadow distance (game panel "Shadow distance", --shadowdist=<m>; SUN_SHADOW_DIST_MIN ... _MAX, default
 ## SUN_SHADOW_MAX_DISTANCE): at 80 m the shadow ended close enough that a rolling shadow edge ran ahead of the car
 ## along rock walls. The split ends (Godot: fractions of the distance) and the fade scale with the distance d so
@@ -1215,6 +1235,16 @@ func _reset_sun() -> void:
 ## Shadow contrast c (-1 ... 1) on a scene light (ambient, sun energy) for a sun at sin(elevation) = sin_el:
 ## Vector2(ambient', sun') with the same sun × sin_el + ambient. c > 0: ambient × (1 - SHADOW_CONTRAST_MAX_REDUCTION c);
 ## c < 0: ambient moved SHADOW_FLATTEN_MAX |c| of the way to L. c = 0 returns it unchanged.
+## Low-sun shadow floor d (SHADOW_MIN_DEFAULT) on a scene light (ambient, sun energy) for a sun at sin(elevation) =
+## sin_el: Vector2(ambient', sun') with the same L = sun × sin_el + ambient and sun' × sin_el >= d × L. Unchanged
+## (bit-exact) when the sun already carries d of L, or d <= 0.
+static func shadow_floor(light: Vector2, sin_el: float, d: float) -> Vector2:
+	var s := maxf(sin_el, 0.01)      # (SUN_ELEV_MIN 2°: sin 0.035)
+	var lit := light.y * s + light.x
+	var amb := (1.0 - clampf(d, 0.0, 1.0)) * lit
+	if d <= 0.0 or light.x <= amb: return light
+	return Vector2(amb, (lit - amb) / s)
+
 static func contrast_light(light: Vector2, sin_el: float, c: float) -> Vector2:
 	if c == 0.0: return light
 	var s := maxf(sin_el, SHADOW_CONTRAST_MIN_SIN)
@@ -1238,11 +1268,13 @@ func _apply_light_scene() -> void:
 	var ls := light_scene(track, variant)
 	_apply_sun_dir()
 	if sun.rotation_degrees != sun_shadow_rot: _turn_sun_shadows()   # only after a sun slider moved
+	_sun_bias()                                                      # the depth bias follows the elevation
 	var base := scene_light(track, ambient_k, variant)
 	var kb := scene_brightness(track, brightness_k, variant)
 	var bright := base * kb
 	var ce := scene_contrast(track, shadow_contrast, variant)
-	var fin := contrast_light(bright, _sun_sin_elevation(), ce)
+	var floored := shadow_floor(bright, _sun_sin_elevation(), shadow_min)
+	var fin := contrast_light(floored, _sun_sin_elevation(), ce)
 	env.ambient_light_energy = fin.x
 	env.ambient_light_color = ls.get("ambient_color", AMBIENT_COLOR)
 	sun.light_energy = fin.y
@@ -1262,6 +1294,9 @@ func _apply_light_scene() -> void:
 		var tc := scene_contrast(track, 0.0, variant)
 		contrast_label.text = "Shadow contrast %+.2f (%sambient %.2f, sun %.2f)" % [shadow_contrast,
 			"track %+.2f = %+.2f, " % [tc, ce] if tc != 0.0 else "", fin.x, fin.y]
+	if shadow_min_label != null:
+		shadow_min_label.text = "Low-sun shadow %.2f (%s)" % [shadow_min,
+			"ambient %.2f, sun %.2f" % [floored.x, floored.y] if floored != bright else "not needed"]
 	if sun_elev_label != null:
 		var eh := sun_elev_heading(sun.rotation_degrees); var se := sun_elev_heading(_scene_sun_rot())
 		sun_elev_label.text = "Sun elevation %.0f° (track %.0f°)" % [eh.x, se.x]
@@ -1830,9 +1865,21 @@ func _build_ui() -> void:
 func _set_soft_shadows(on: bool, softness: float, angle: float) -> void:
 	RenderingServer.directional_soft_shadow_filter_set_quality(SUN_SOFT_FILTER if on else SUN_HARD_FILTER)
 	var blur := maxf(SUN_SOFT_BLUR * softness, SUN_SOFT_BLUR_MIN) if on else SUN_SHADOW_BLUR
-	sun.shadow_blur = blur; sun.shadow_bias = SUN_SHADOW_BIAS * maxf(blur, SUN_SHADOW_BLUR) / blur
+	sun.shadow_blur = blur
 	sun_soft_angle = angle if on else 0.0
-	_sun_softness()
+	_sun_bias(); _sun_softness()
+
+## Depth bias of the sun shadow for the current blur and sun elevation: SUN_SHADOW_BIAS, raised below SUN_SHADOW_BLUR to
+## keep the product with the blur, × max(1, cot(elevation) / cot(SUN_BIAS_REF_ELEV)) (low sun, see SUN_BIAS_REF_ELEV).
+func _sun_bias() -> void:
+	sun.shadow_bias = sun_bias_for(sun.shadow_blur, _sun_sin_elevation())
+
+## The sun shadow's depth bias at blur `blur` and sin(elevation) `sin_el` (_sun_bias).
+static func sun_bias_for(blur: float, sin_el: float) -> float:
+	var s := clampf(sin_el, sin(deg_to_rad(SUN_ELEV_MIN)), 1.0)
+	var cot := sqrt(1.0 - s * s) / s
+	var k := maxf(1.0, cot * tan(deg_to_rad(SUN_BIAS_REF_ELEV)))
+	return SUN_SHADOW_BIAS * maxf(blur, SUN_SHADOW_BLUR) / blur * k
 
 ## Sun angle for Godot that undoes its PCSS bug (SUN_SOFT_REF_M): C of the cascade that holds the car, replicating
 ## RendererSceneCull::_light_instance_setup_directional_shadow (frustum slice -> bounding sphere -> near plane).
@@ -1999,7 +2046,25 @@ func _add_shadow_contrast_control(box: VBoxContainer) -> void:
 	contrast_label.tooltip_text = sl.tooltip_text; contrast_label.mouse_filter = Control.MOUSE_FILTER_PASS
 	sl.value_changed.connect(func(v: float) -> void: shadow_contrast = v; _apply_light_scene())
 	var row := HBoxContainer.new(); box.add_child(row); row.add_child(contrast_label); row.add_child(sl)
+	_add_shadow_min_control(box)
 	_apply_light_scene()
+
+## Game panel, light group: "Low-sun shadow" d (0 ... SHADOW_MIN_MAX, default SHADOW_MIN_DEFAULT, --shadowmin=<d>):
+## the sun carries at least d of a level sunlit surface's brightness L (shadow_floor, before the shadow contrast).
+func _add_shadow_min_control(box: VBoxContainer) -> void:
+	for a in OS.get_cmdline_user_args():
+		if a.begins_with("--shadowmin="): shadow_min = clampf(float(a.substr(12)), 0.0, SHADOW_MIN_MAX)
+	shadow_min_label = Label.new(); shadow_min_label.add_theme_font_size_override("font_size", 13)
+	shadow_min_label.add_theme_color_override("font_color", Color(1, 0.85, 0.3))
+	var sl := HSlider.new(); sl.min_value = 0.0; sl.max_value = SHADOW_MIN_MAX; sl.step = 0.05; sl.value = shadow_min
+	sl.focus_mode = Control.FOCUS_NONE; sl.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	sl.size_flags_vertical = Control.SIZE_SHRINK_CENTER
+	sl.tooltip_text = ("Low sun: the sun carries at least this part of a level sunlit surface's brightness L\n"
+		+ "(ambient <= (1 - d) L, L unchanged; shadows at least that much darker before the shadow contrast;\n"
+		+ "0 = off, default %.2f; a sun at 50° carries 0.60)") % SHADOW_MIN_DEFAULT
+	shadow_min_label.tooltip_text = sl.tooltip_text; shadow_min_label.mouse_filter = Control.MOUSE_FILTER_PASS
+	sl.value_changed.connect(func(v: float) -> void: shadow_min = v; _apply_light_scene())
+	var row := HBoxContainer.new(); box.add_child(row); row.add_child(shadow_min_label); row.add_child(sl)
 
 ## Game panel, in the light group below the sun / shadow rows (Reloaded only): "Tunnel lights" at the lamps painted
 ## in the tunnels (track_lights.gd; --nolights = off), their "Light strength" slider (--lightstrength=<k>) and the

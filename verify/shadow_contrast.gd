@@ -16,6 +16,9 @@ extends SceneTree
 #        environment, the mirror environment and the coat's glint equal the formulas with that sun_rot (as if it were
 #        in LIGHT_SCENE), the props' sun-facing shadow copies are turned to it (on a track with props); _reset_sun
 #        (track / variant change) restores the start values bit-exactly.
+#     4. low sun (shadow_floor, sun_bias_for): the floor keeps L, gives the sun at least d of L, leaves every
+#        non-variant track's own light bit-exact; the depth bias is the old one from SUN_BIAS_REF_ELEV up and grows with
+#        cot(elevation) below; the live sun bias follows the "Sun elevation" slider (section 3).
 # Prints PASS / FAIL, exits 1 on a FAIL.
 const MainScript := preload("res://main.gd")
 var main: Node
@@ -69,6 +72,7 @@ func _check_formulas() -> void:
 								"%s c %.2f: ambient %.4f" % [t, c, r.x])
 							_expect(r.y >= 0.0 and r.y <= base.y, "%s c %.2f: sun %.4f (base %.4f)" % [t, c, r.y, base.y])
 							_expect(r.x <= l0 * (1.0 + 1e-6) and r.x >= base.x, "%s c %.2f: ambient %.4f outside %.4f ... L %.4f" % [t, c, r.x, base.x, l0])
+	_check_low_sun()
 	var d: Vector2 = MainScript.contrast_light(MainScript.scene_light("", 1.0), sin(deg_to_rad(50.0)), 1.0)
 	print("default scene, 50°, c = 1: ambient %.3f sun %.3f" % [d.x, d.y])
 	var t4: Vector2 = MainScript.contrast_light(MainScript.scene_light("TR4", 1.0), sin(deg_to_rad(50.0)), 1.0)
@@ -77,6 +81,49 @@ func _check_formulas() -> void:
 	print("TR3, 50°, brightness 0.6, c = -0.5: ambient %.3f sun %.3f" % [m3.x, m3.y])
 	var dm: Vector2 = MainScript.contrast_light(MainScript.scene_light("", 1.0), sin(deg_to_rad(50.0)), -1.0)
 	print("default scene, 50°, c = -1: ambient %.3f sun %.3f" % [dm.x, dm.y])
+
+## Low sun (main.gd shadow_floor, SHADOW_MIN_DEFAULT; sun_bias_for, SUN_BIAS_REF_ELEV): the floor keeps L, gives the sun
+## at least d of L on level ground and leaves a light that already has it bit-exact (all scenes at 50°); the depth
+## bias is the old one from SUN_BIAS_REF_ELEV up and × cot(el) / cot(ref) below.
+func _check_low_sun() -> void:
+	var dm: float = MainScript.SHADOW_MIN_DEFAULT
+	for key: String in [""] + MainScript.LIGHT_SCENE.keys():
+		var t := key.get_slice("/", 0); var v := key.get_slice("/", 1) if "/" in key else ""
+		var base: Vector2 = MainScript.scene_light(t, 1.0, v) * MainScript.scene_brightness(t, 1.0, v)
+		if not "/" in key:   # every track's own light (not the variants: overcast has a weak sun at any elevation)
+			_expect(MainScript.shadow_floor(base, sin(deg_to_rad(50.0)), dm) == base, "%s floor changes the 50° light" % key)
+			var sr: Vector3 = MainScript.light_scene(t, v).get("sun_rot", MainScript.SUN_ROTATION_DEG)
+			_expect(MainScript.shadow_floor(base, sin(deg_to_rad(-sr.x)), dm) == base, "%s floor changes the scene's light" % key)
+		for el: float in [2.0, 6.0, 12.0, 20.0, 35.0, 50.0, 85.0]:
+			var s := sin(deg_to_rad(el))
+			for d: float in [0.0, 0.25, dm, 0.8]:
+				var r: Vector2 = MainScript.shadow_floor(base, s, d)
+				var l0 := base.y * s + base.x; var l1 := r.y * s + r.x
+				_expect(absf(l1 - l0) <= 1e-5 * l0, "%s el %.0f d %.2f: floor L %.5f vs %.5f" % [key, el, d, l1, l0])
+				_expect(r.y * s >= d * l0 - 1e-5, "%s el %.0f d %.2f: sun part %.4f below %.4f" % [key, el, d, r.y * s, d * l0])
+				_expect(r.x <= base.x and r.x >= 0.0, "%s el %.0f d %.2f: ambient %.4f (base %.4f)" % [key, el, d, r.x, base.x])
+				if base.y * s >= d * l0 or d == 0.0: _expect(r == base, "%s el %.0f d %.2f: floor not bit-exact" % [key, el, d])
+	for key: String in ["TR1/T", "CL3/T", "TR3/T"]:
+		var t := key.get_slice("/", 0); var v := key.get_slice("/", 1)
+		var ls: Dictionary = MainScript.light_scene(t, v)
+		var s := sin(deg_to_rad(-(ls.sun_rot as Vector3).x))
+		var base: Vector2 = MainScript.scene_light(t, 1.0, v) * MainScript.scene_brightness(t, 1.0, v)
+		var c: float = MainScript.scene_contrast(t, 0.0, v)
+		var old: Vector2 = MainScript.contrast_light(base, s, c)
+		var now: Vector2 = MainScript.contrast_light(MainScript.shadow_floor(base, s, dm), s, c)
+		print("%s low sun: L %.3f, ambient %.3f -> %.3f, sun %.3f -> %.3f, level shadow %.0f %% -> %.0f %% darker" % [key,
+			old.y * s + old.x, old.x, now.x, old.y, now.y, 100.0 * (1.0 - old.x / (old.y * s + old.x)),
+			100.0 * (1.0 - now.x / (now.y * s + now.x))])
+	var b0: float = MainScript.SUN_SHADOW_BIAS
+	for blur: float in [0.05, 0.5, 2.25]:
+		var hb: float = b0 * maxf(blur, MainScript.SUN_SHADOW_BLUR) / blur
+		for el: float in [50.0, 60.0, 85.0]:
+			_expect(is_equal_approx(MainScript.sun_bias_for(blur, sin(deg_to_rad(el))), hb), "bias at %.0f° blur %.2f not the old one" % [el, blur])
+		for el: float in [2.0, 6.0, 12.0, 30.0]:
+			var want := hb * tan(deg_to_rad(MainScript.SUN_BIAS_REF_ELEV)) / tan(deg_to_rad(el))
+			_expect(absf(MainScript.sun_bias_for(blur, sin(deg_to_rad(el))) - want) <= 1e-4 * want, "bias at %.0f° blur %.2f" % [el, blur])
+	print("sun bias (blur 2.25): 50° %.3f, 12° %.3f, 6° %.3f" % [MainScript.sun_bias_for(2.25, sin(deg_to_rad(50.0))),
+		MainScript.sun_bias_for(2.25, sin(deg_to_rad(12.0))), MainScript.sun_bias_for(2.25, sin(deg_to_rad(6.0)))])
 
 func _lit(env: Environment, sun: DirectionalLight3D) -> float:
 	return sun.light_energy * sun.global_transform.basis.z.normalized().y + env.ambient_light_energy
@@ -106,7 +153,8 @@ func _process(_dt: float) -> bool:
 				var l1 := _lit(env, sun)
 				_expect(absf(l1 - l0) <= 0.005 * l0, "%s live el %.0f k %.2f c %.2f: L %.4f vs %.4f" % [tname, el, k, c, l1, l0])
 				var ce: float = MainScript.scene_contrast(t, c, v)   # + the track's own contrast (overcast: -0.3)
-				var ab: float = MainScript.scene_light(t, main.get("ambient_k"), v).x * MainScript.scene_brightness(t, k, v)
+				var ab: float = MainScript.shadow_floor(MainScript.scene_light(t, main.get("ambient_k"), v) * MainScript.scene_brightness(t, k, v),
+					sun.global_transform.basis.z.normalized().y, main.get("shadow_min")).x   # the low-sun floor first
 				var want: float = ab * (1.0 - main.get("SHADOW_CONTRAST_MAX_REDUCTION") * ce) if ce > 0.0 \
 					else ab + main.get("SHADOW_FLATTEN_MAX") * -ce * (l0 - ab)
 				_expect(is_equal_approx(env.ambient_light_energy, want),
@@ -154,8 +202,10 @@ func _check_sun_sliders(env: Environment, sun: DirectionalLight3D, tname: String
 		var b := Basis.from_euler(want_rot * PI / 180.0)
 		_expect(sun.global_transform.basis.is_equal_approx(b), "%s sun %s vs sun_rot %s" % [tname, sun.rotation_degrees, want_rot])
 		var s := sin(deg_to_rad(p.x))
-		var want: Vector2 = MainScript.contrast_light(MainScript.scene_light(t, ak, v) * MainScript.scene_brightness(t, bk, v),
-			s, MainScript.scene_contrast(t, sc0, v))
+		var want: Vector2 = MainScript.contrast_light(MainScript.shadow_floor(MainScript.scene_light(t, ak, v)
+			* MainScript.scene_brightness(t, bk, v), s, main.get("shadow_min")), s, MainScript.scene_contrast(t, sc0, v))
+		_expect(is_equal_approx(sun.shadow_bias, MainScript.sun_bias_for(sun.shadow_blur, s)),
+			"%s el %.0f: sun bias %.4f vs %.4f" % [tname, p.x, sun.shadow_bias, MainScript.sun_bias_for(sun.shadow_blur, s)])
 		_expect(absf(env.ambient_light_energy - want.x) < 1e-5 and absf(sun.light_energy - want.y) < 1e-4,
 			"%s el %.0f h %.0f: ambient %.4f sun %.4f vs %.4f %.4f" % [tname, p.x, p.y, env.ambient_light_energy, sun.light_energy, want.x, want.y])
 		var me: Environment = main.get("mirror_env")

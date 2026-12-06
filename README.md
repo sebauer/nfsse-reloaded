@@ -41,7 +41,7 @@ float port of the original car physics, and draws them with modern lighting, sha
   keep their own colours; shadows for roadside props and the car; an ambient light per track with a live
   "Ambient" slider (`--ambient=<k>`), a "Brightness" slider (`--brightness=<k>`: sun and ambient together) and a
   "Shadow contrast" slider (`--shadowcontrast=<c>`, -1 ... 1: darker or weaker shadows, sunlit ground as bright as
-  before).
+  before) and a "Low-sun shadow" floor (`--shadowmin=<d>`: low evening suns still cast visible shadows).
 - **Lit, glossy cars:** paint with clear coat, glass, chrome and rubber as separate materials, reflections of the
   track's sky and scenery, a tunnel look, and every track light (tunnel lamps today) mirrored in paint and glass.
 - **Tunnel lights and street lamps:** real lights at the lamps the original paints into its tunnel textures (CY1,
