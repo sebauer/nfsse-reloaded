@@ -4,11 +4,12 @@ A refresh of *The Need for Speed: Special Edition* (1996) in Godot 4.7. It drive
 float port of the original car physics, and draws them with modern lighting, shadows and car materials.
 
 <p>
-  <img src="docs/img/chase-view.jpg" alt="Chase view on CL1" width="49%">
-  <img src="docs/img/cockpit.jpg" alt="Cockpit view on AL1" width="49%">
+  <img src="docs/img/cl3-evening.jpg" alt="CL3, evening variant: driving into the low sun, chase view" width="49%">
+  <img src="docs/img/cl3-evening-cockpit.jpg" alt="CL3, evening variant, cockpit view" width="49%">
 </p>
 <p>
-  <img src="docs/img/forest.jpg" alt="Lit Ferrari in the forest on AL1, far chase camera" width="60%">
+  <img src="docs/img/tr4-barrels.jpg" alt="TR4: burning barrels and lit barrier tubes" width="49%">
+  <img src="docs/img/tr4-tunnel.jpg" alt="TR4: neon tunnel with bloom" width="49%">
 </p>
 
 > **Prototype.** This is a work in progress and a sibling of the [Enhanced patch](https://github.com/sebauer/nfsse-enhanced).
