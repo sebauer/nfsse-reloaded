@@ -794,12 +794,14 @@ lamps, fire barrels, neon, the foundry: all pool lights) reflects through one me
 ### Car shadows from the pool lights
 
 Reloaded only (light work queue item 3, 2026-12-05): the night look under street lamps, in tunnels and in TR7's hall.
-The "Car shadows from lights" (default 3, 0 ... 6) pool lights that contribute most at the car (light energy × Godot's
-omni falloff at the car's distance, not the pure distance) get `shadow_enabled`; `Light3D.shadow_caster_mask`
+The "Car shadows from lights" (default 8, 0 ... 16) pool lights that contribute most at the car (light energy × Godot's
+omni falloff at the car's distance, not the pure distance) and at least the "Light shadow threshold" (default 0.05: lights
+the car hardly sees never get one) get `shadow_enabled`; `Light3D.shadow_caster_mask`
 (Godot ≥ 4.4) = `CarMesh.CAR_LAYER`, so only the car (body, wells, tyres, already on that layer for the reflection
 probe) is drawn into their shadow maps: the track and props cast nothing (cheap, no self-shadowing of the track, no
 change to how lamps light through walls). A light holding a shadow ranks 1.5 × stronger (hysteresis), shadows fade in
 and out over 0.3 s through `shadow_opacity` (× "Light shadow opacity", default 0.8), and a newcomer waits until a
 leaving shadow has faded out, so never more than the set number render. Omni (cube) shadows in the positional atlas
-(8192, 2048-px slots), bias 0.05 / normal bias 0.6 / blur 1.5. The sun's shadows are unchanged. Every knob and the
+(8192, quadrants 2 / 2 / 3 / 3: an omni shadow takes two cells, 20 fit: 4 at 2048 px, 16 at 1024 px per hemisphere;
+128 MB), bias 0.05 / normal bias 0.6 / blur 1.5 (also fine for TR4's low barrier tubes: long sideways shadows). The sun's shadows are unchanged. Every knob and the
 algorithm: docs/LIGHTING.md 1.5 and 2.3; check: `verify/track_lights.gd` section 9.

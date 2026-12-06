@@ -1488,8 +1488,9 @@ func _add_shadow_contrast_control(box: VBoxContainer) -> void:
 ## in the tunnels (track_lights.gd; --nolights = off), their "Light strength" slider (--lightstrength=<k>) and the
 ## "Light distance" slider (TrackLights.distance, 0.5 ... 2 × the fade distances FADE_NEAR 150 m / FADE_FAR 250 m;
 ## --lightdistance=<k> as a factor, or <m> > 10 as the full-energy distance in metres), "Car shadows from lights"
-## (TrackLights.shadow_count 0 ... SHADOW_MAX, default 3, --lightshadows=<n>) and "Light shadow opacity"
-## (TrackLights.shadow_opacity 0 ... 1, default 0.8, --lightshadowopacity=<f>).
+## (TrackLights.shadow_count 0 ... SHADOW_MAX 16, default 8, --lightshadows=<n>), "Light shadow threshold"
+## (TrackLights.shadow_min 0 ... SHADOW_MIN_MAX, default SHADOW_MIN_SCORE 0.05, --lightshadowmin=<f>) and "Light shadow
+## opacity" (TrackLights.shadow_opacity 0 ... 1, default 0.8, --lightshadowopacity=<f>).
 func _add_tunnel_light_controls(box: VBoxContainer) -> void:
 	var args := OS.get_cmdline_user_args()
 	TrackLights.enabled = not "--nolights" in args
@@ -1501,6 +1502,7 @@ func _add_tunnel_light_controls(box: VBoxContainer) -> void:
 			TrackLights.distance = clampf(v, TrackLights.DISTANCE_MIN, TrackLights.DISTANCE_MAX)
 		if a.begins_with("--lightshadows="): TrackLights.shadow_count = clampi(int(a.substr(15)), 0, TrackLights.SHADOW_MAX)
 		if a.begins_with("--lightshadowopacity="): TrackLights.shadow_opacity = clampf(float(a.substr(21)), 0.0, 1.0)
+		if a.begins_with("--lightshadowmin="): TrackLights.shadow_min = clampf(float(a.substr(17)), 0.0, TrackLights.SHADOW_MIN_MAX)
 	var lights := CheckBox.new(); lights.text = "Tunnel lights (at the lamps painted in the tunnels)"
 	lights.focus_mode = Control.FOCUS_NONE; lights.button_pressed = TrackLights.enabled
 	for k in ["font_color", "font_pressed_color", "font_hover_color", "font_hover_pressed_color"]:
@@ -1537,12 +1539,25 @@ func _add_tunnel_light_controls(box: VBoxContainer) -> void:
 	ss.focus_mode = Control.FOCUS_NONE; ss.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	ss.size_flags_vertical = Control.SIZE_SHRINK_CENTER
 	ss.tooltip_text = ("The lights contributing most at the car cast a shadow of the car (only the car casts; 0 = off,\n"
-		+ "default 3; fades in / out over %.1f s)") % TrackLights.SHADOW_FADE_TIME
+		+ "default 8; only lights above the threshold; fades in / out over %.1f s)") % TrackLights.SHADOW_FADE_TIME
 	sl.tooltip_text = ss.tooltip_text; sl.mouse_filter = Control.MOUSE_FILTER_PASS
 	var set_ss := func(v: float) -> void:
 		TrackLights.shadow_count = int(v); sl.text = "Car shadows from lights %d" % int(v)
 	ss.value_changed.connect(set_ss); set_ss.call(ss.value)
 	var srow := HBoxContainer.new(); box.add_child(srow); srow.add_child(sl); srow.add_child(ss)
+	var tl := Label.new(); tl.add_theme_font_size_override("font_size", 13)
+	tl.add_theme_color_override("font_color", Color(1, 0.85, 0.3))
+	var ts := HSlider.new(); ts.min_value = 0.0; ts.max_value = TrackLights.SHADOW_MIN_MAX; ts.step = 0.01
+	ts.value = TrackLights.shadow_min
+	ts.focus_mode = Control.FOCUS_NONE; ts.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	ts.size_flags_vertical = Control.SIZE_SHRINK_CENTER
+	ts.tooltip_text = ("A light casts the car's shadow only if it contributes at least this at the car\n"
+		+ "(energy × falloff; 1 = a unit light at 1 m; default %.2f)") % TrackLights.SHADOW_MIN_SCORE
+	tl.tooltip_text = ts.tooltip_text; tl.mouse_filter = Control.MOUSE_FILTER_PASS
+	var set_ts := func(v: float) -> void:
+		TrackLights.shadow_min = v; tl.text = "Light shadow threshold %.2f" % v
+	ts.value_changed.connect(set_ts); set_ts.call(ts.value)
+	var trow := HBoxContainer.new(); box.add_child(trow); trow.add_child(tl); trow.add_child(ts)
 	var ol := Label.new(); ol.add_theme_font_size_override("font_size", 13)
 	ol.add_theme_color_override("font_color", Color(1, 0.85, 0.3))
 	var ops := HSlider.new(); ops.min_value = 0.0; ops.max_value = 1.0; ops.step = 0.05; ops.value = TrackLights.shadow_opacity

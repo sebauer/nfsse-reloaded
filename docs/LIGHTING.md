@@ -37,7 +37,8 @@ File references give the identifier and its line as of commit `6ff9afd`; lines d
    │  + light reflections: the CAR_LIGHTS nearest pool lights as spheres (LIGHT_GLSL, Karis, Fresnel)
    ▼
  shadows         the sun: track, props via sun-facing copies, car
-                 pool lights: the "Car shadows from lights" (3) contributing most at the car cast the car's shadow only
+                 pool lights: the "Car shadows from lights" (8) contributing most at the car (and at least the
+                 "Light shadow threshold" 0.05) cast the car's shadow only
                  (shadow_caster_mask = car layer; TrackLights.car_shadows, fades over SHADOW_FADE_TIME)
 ```
 
@@ -153,19 +154,38 @@ shadows itself or the car from a lamp, a lamp still lights through walls within 
 
     score    = light_energy × omni_falloff(distance light -> car, range, attenuation)     (Godot's omni falloff:
                (1 - (d / range)^4)^2 × d^-attenuation; 0 beyond the range; dark lights 0)
-    rank     = score × SHADOW_HYST (1.5) for a light already holding a shadow, else score; scores < SHADOW_MIN_SCORE out
-    holders  = the best "Car shadows from lights" (n, default 3) by rank
+    rank     = score × SHADOW_HYST (1.5) for a light already holding a shadow, else score; scores below the
+               "Light shadow threshold" (shadow_min, default SHADOW_MIN_SCORE 0.05) are out, holders included
+    holders  = the best "Car shadows from lights" (n, default 8, max SHADOW_MAX 16) by rank
     newcomer = gets a shadow only while fewer than n lights have one (a leaving shadow fades out first)
     opacity  = shadow weight (0 ... 1 over SHADOW_FADE_TIME 0.3 s) × "Light shadow opacity" (0.8); shadow_enabled
                only while the weight is > 0
 
 So at most n lights render a shadow at any time, a shadow never pops (fades in and out; a light that went dark loses
-it at once, invisible), and two lamps of about the same strength do not swap back and forth. The shadow maps live in
-the positional shadow atlas (project.godot `rendering/lights_and_shadows/positional_shadow/atlas_size` 8192,
-quadrants 4 / 4 / 16 / 64 (Godot's default subdivision): up to 8 omni shadows in the two 2048-px quadrants; 16-bit
-depth, 128 MB). Cost: one shadow map per light with only the car in it (a few thousand triangles, cube mode = 6 faces).
+it at once, invisible), and two lamps of about the same strength do not swap back and forth. The threshold keeps
+lights the car hardly sees from getting a shadow whatever n is: the score is the light's contribution at the car (1 =
+a unit light 1 m away); at 0.05 a shadow would darken the car's surroundings by a few per cent at most (invisible).
+Examples: a TR4 barrier tube (`edge_tube`, energy 5, range 16) 7 m away 0.67, 9.5 m 0.41, 13 m 0.12, 14.2 m 0.05,
+15 m 0.02; a tunnel ceiling lamp (energy 2, range 14) straight above (6.3 m) 0.2, 9 m away 0.1, 12 m 0.02.
+TR4 in the right lane (verify drive, nodes 30 ... 1000): the right tubes are 7 ... 9.5 m from the car, the left ones
+14 ... 15.5 m (about the threshold); a tube holds a shadow in every frame a tube is above the threshold, about 1.2
+holders per frame on average (0.8 of them tubes), up to 7 near the barrels and obelisks.
+
+The shadow maps live in the positional shadow atlas (project.godot `rendering/lights_and_shadows/positional_shadow/`):
+`atlas_size` 8192, quadrant subdivisions 2 / 2 / 3 / 3 (`atlas_quadrant_3_subdiv` = 3; Godot's default is 2 / 2 / 3 / 4)
+= 4 / 4 / 16 / 16 cells of 2048 / 2048 / 1024 / 1024 px. Godot 4 stores an omni shadow in two neighbouring cells of
+one quadrant (dual-paraboloid layout: one hemisphere per cell; cube mode renders the 6 faces into a temporary cubemap
+and copies them in), so the atlas holds 2 + 2 + 8 + 8 = 20 omni shadows: the 4 lights covering most of the screen get
+2 × 2048² (one hemisphere 2048 px across), up to 16 more 2 × 1024². With Godot's default quadrant 3 (64 cells of 512)
+lights 13 ... 16 of 16 would get 512-px cells. Memory unchanged: 8192² × 16 bit (`atlas_16_bits`, default) = 128 MB.
+(The two-cell layout is from Godot's source, light_storage.cpp `_shadow_atlas_find_omni_shadows`; not measured here.)
+Cost: one shadow map per light with only the car in it (a few thousand triangles, cube mode = 6 faces), so 16 shadows
+mean 96 small car passes per frame.
 Bias: `SHADOW_BIAS` 0.05, `SHADOW_NORMAL_BIAS` 0.6 (Godot 0.1 / 1.0: the lower values keep the shadow at the tyres;
 the track does not cast, so acne could only show on the car itself), `SHADOW_BLUR` 1.5 (a lamp is no point light).
+Checked for TR4's low barrier tubes (0.5 ... 1.1 m above the road, about the height of the car's sills and windows):
+long sideways shadow fans across the road from the car, no acne on the body, no gap at the car (one screenshot,
+segment 300, 2026-12-05); the values stay.
 
 ## 2. Every knob
 
@@ -246,14 +266,14 @@ Values per track: section 3.3.
 | Pool fade | `FADE_TIME` l.94 | 0.35 s | > 0 | fade in / out when a lamp joins / leaves | - | constant | - |
 | Outside gain | `OUTSIDE_GAIN` l.95 | 0.4 | 0 ... 1 | energy of classes without `outside` with the camera outside a tunnel | camera tunnel amount (`TUNNEL_SHORT_M` / `_LONG_M`); TR4's arch 88-91 never counts as tunnel | constant | - |
 | Specular of the omni | `_ready` l.130 `light_specular` | 0.5 | 0 ... | Godot's own specular of the pool lights | the car's lamp reflections come from `LIGHT_GLSL`, not from this | code | - |
-| "Car shadows from lights" | `TrackLights.shadow_count`, `SHADOW_MAX`; `car_shadows`, `_add_tunnel_light_controls` | 3 | 0 ... 6 (0 = off) | the n pool lights contributing most at the car cast the car's shadow (1.5) | off with "Tunnel lights"; one shadow map each (cost); the sun's car shadow stays; more than 8 do not fit the atlas's big quadrants | panel, `--lightshadows=<n>` | `verify/track_lights.gd` (section 9: ≤ n, caster mask, strongest, no jumps) |
+| "Car shadows from lights" | `TrackLights.shadow_count`, `SHADOW_MAX`; `car_shadows`, `_add_tunnel_light_controls` | 8 | 0 ... 16 (0 = off) | the n pool lights contributing most at the car (above the threshold) cast the car's shadow (1.5) | off with "Tunnel lights"; one shadow map each (cost); the sun's car shadow stays; the atlas holds 20 omni shadows (4 at 2048, 16 at 1024 px) | panel, `--lightshadows=<n>` | `verify/track_lights.gd` (section 9: ≤ n, threshold, caster mask, strongest, no jumps, TR4 tubes) |
+| "Light shadow threshold" | `TrackLights.shadow_min`, default `SHADOW_MIN_SCORE`, slider max `SHADOW_MIN_MAX` | 0.05 | 0 ... 0.5 (step 0.01) | lights contributing less at the car (score, 1.5) get no shadow, holders included | higher = fewer shadows, only the close lamps; 0 = only the count limits | panel, `--lightshadowmin=<f>` | `verify/track_lights.gd` (section 9: every holder ≥ threshold) |
 | "Light shadow opacity" | `TrackLights.shadow_opacity` | 0.8 | 0 ... 1 (step 0.05) | how much of a light the car blocks (`shadow_opacity` at full fade) | × the shadow fade weight | panel, `--lightshadowopacity=<f>` | - |
 | Shadow fade | `SHADOW_FADE_TIME` | 0.3 s | > 0 | fade in / out of a car shadow when a light gains / loses it | a newcomer waits until a leaving shadow has faded out | constant | `verify/track_lights.gd` (opacity step ≤ dt / fade × opacity) |
 | Shadow hysteresis | `SHADOW_HYST` | 1.5 | ≥ 1 | a light holding a shadow ranks this many times stronger | higher = fewer swaps, a weaker light may keep it longer | constant | `verify/track_lights.gd` (holder's score × hyst ≥ n-th best) |
-| Shadow minimum | `SHADOW_MIN_SCORE` | 0.01 | ≥ 0 | lights contributing less at the car get no shadow | - | constant | - |
 | Shadow caster mask | `_ready`: `shadow_caster_mask = CarMesh.CAR_LAYER` | car layer (1 << 19) | layer bits | only the car casts pool shadows | every car mesh must be on `CAR_LAYER` (body, wells, tyres) | code | `verify/track_lights.gd` |
 | Shadow bias | `SHADOW_BIAS`, `SHADOW_NORMAL_BIAS`, `SHADOW_BLUR` | 0.05, 0.6, 1.5 | small | acne on the car vs. a gap at the tyres; softness | soft filter quality: project default (Low) | constant | screenshot `--stand` under a lamp |
-| Positional shadow atlas | project.godot `rendering/lights_and_shadows/positional_shadow/atlas_size` | 8192 (quadrants 2 / 2 / 3 / 4 = 4 / 4 / 16 / 64 slots) | power of 2 | resolution of the car's lamp shadows (2048-px slots) | memory 128 MB (16 bit); the mirror's SubViewport keeps its own (Godot default) atlas | project.godot | screenshot |
+| Positional shadow atlas | project.godot `rendering/lights_and_shadows/positional_shadow/atlas_size`, `atlas_quadrant_3_subdiv` | 8192, quadrants 2 / 2 / 3 / 3 = 4 / 4 / 16 / 16 cells of 2048 / 2048 / 1024 / 1024 px | power of 2; subdiv 1 = 1, 2 = 4, 3 = 16, 4 = 64 cells | an omni shadow takes 2 cells of one quadrant: 20 omni shadows (4 at 2048, 16 at 1024 px per hemisphere), 1.5 | memory 128 MB (16 bit); the mirror's SubViewport keeps its own (Godot default 2048, quadrants 2 / 2 / 3 / 4) atlas | project.godot | screenshot |
 | Tunnel weighting | `track_modes.gd` `TUNNEL_SHORT_M` l.53, `TUNNEL_LONG_M` l.54 | 60 m, 150 m | - | tunnel amount 0 up to 60 m runs, full from 150 m | drives `OUTSIDE_GAIN` and the car's tunnel look | constant | `verify/tunnel_light.gd --track=TR1 --check` (run_all.sh) |
 
 ### 2.4 Car (car_mesh.gd)
@@ -425,9 +445,10 @@ Static glowing props (`"material"`, same mask):
 | `OUTSIDE_GAIN` | 0.4 |
 | `TARGET_HEIGHT` | 2.5 m |
 | `CAR_LIGHTS` | 12 |
-| `shadow_count` / `SHADOW_MAX` | 3 / 6 |
+| `shadow_count` / `SHADOW_MAX` | 8 / 16 |
+| `shadow_min` (`SHADOW_MIN_SCORE`) / `SHADOW_MIN_MAX` | 0.05 / 0.5 |
 | `shadow_opacity` | 0.8 |
-| `SHADOW_FADE_TIME` / `SHADOW_HYST` / `SHADOW_MIN_SCORE` | 0.3 s / 1.5 / 0.01 |
+| `SHADOW_FADE_TIME` / `SHADOW_HYST` | 0.3 s / 1.5 |
 | `SHADOW_BIAS` / `SHADOW_NORMAL_BIAS` / `SHADOW_BLUR` | 0.05 / 0.6 / 1.5 |
 
 ## 4. Known limits and open points
@@ -443,7 +464,8 @@ Static glowing props (`"material"`, same mask):
   shadow); props, other cars and the track do not shadow lamp light. The car's lamp shadow and the sun's car shadow add
   up (by day both show; the sun's is the darker one). The rear-view mirror (a SubViewport) draws them with its own
   positional atlas (Godot's default 2048, coarser); the reflection probe does not see the car at all. Look, bias and FPS not checked
-  in the game yet (2026-12-05: 3 screenshots).
+  in the game yet (2026-12-05: 3 screenshots; with 8 / 16 shadows one more, TR4 tubes). More than 20 shadows would not
+  fit the atlas (quadrants 2 / 2 / 3 / 3); FPS with 16 not measured.
 - **Pool limit at long light distances:** "Light distance" above about 1.4 (210 m full energy) on CY3 puts more lamps
   within the full-energy distance than `POOL_SIZE` (96) holds: the nearest keep their light, the farthest go dark
   (no popping, the pool fades). Other tracks fit up to 2.0.
@@ -527,7 +549,8 @@ glb material name for a static bitmap or a 3D model's texture; preview the mask 
 `--hardshadows`); defaults `SUN_SOFT_DEFAULT_K`, `SUN_SOFT_ANGLE_DEG`.
 
 **Car shadows from the lamps stronger / weaker / off:** "Light shadow opacity" (`--lightshadowopacity=<f>`);
-how many lamps: "Car shadows from lights" (`--lightshadows=<n>`, 0 = off). Shadows swap too often: `SHADOW_HYST` up;
+how many lamps: "Car shadows from lights" (`--lightshadows=<n>`, 0 = off); only the close / strong ones: "Light shadow
+threshold" up (`--lightshadowmin=<f>`). Shadows swap too often: `SHADOW_HYST` up;
 shadow detached from the tyres: `SHADOW_NORMAL_BIAS` / `SHADOW_BIAS` down; acne on the car: up. Sharper: atlas size.
 
 **Compare with and without:** `--nolights` (no pool lights, no lamp reflections), `--glow=0` (no emission),

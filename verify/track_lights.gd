@@ -58,10 +58,14 @@ extends SceneTree
 #        the class at every lamp's node.
 #     9. Car shadows (TrackLights.car_shadows, every frame of the drive and the knocked test): at most shadow_count
 #        lights with shadow_enabled, each with shadow_caster_mask = CarMesh.CAR_LAYER (only the car casts) and shining;
-#        every light holding a shadow is among the shadow_count lights contributing most at the car (its score ×
-#        SHADOW_HYST at least the n-th best score); shadow_opacity never jumps (per frame at most dt / SHADOW_FADE_TIME
-#        × shadow_opacity, except when the light itself is dark); shadows were cast in the lamp stretch (none with
-#        --nolights, none in TR6's dark mine).
+#        every light holding a shadow contributes at least shadow_min ("Light shadow threshold") at the car and is
+#        among the shadow_count lights contributing most there (its score × SHADOW_HYST at least the n-th best score);
+#        shadow_opacity never jumps (per frame at most dt / SHADOW_FADE_TIME × shadow_opacity, except when the light
+#        itself is dark); shadows were cast in the lamp stretch (none with --nolights, none in TR6's dark mine). TR4:
+#        in the barrier tube stretch (nodes TUBE_FROM ... TUBE_TO), in the frames where a tube light (edge_tube)
+#        contributes at least shadow_min at the car, a tube light holds a car shadow (at least TUBE_SHADOW_SHARE of
+#        them: a newcomer may wait for a fading slot); the holders per frame there are printed (mean, max). The car
+#        drives in the right lane: the right tubes are 7 ... 9 m away, the left ones 14 ... 15 m (score about 0.05).
 #     Prints PASS / FAIL.
 var main: Node
 var f := 0
@@ -114,6 +118,15 @@ var sh_jump := 0.0           # largest opacity step seen, in units of the allowe
 var sh_msgs: Array = []
 var sh_max := 0
 var sh_dt := 0.0
+const TUBE_FROM := 30        # TR4: barrier tube stretch checked in section 9 (tubes 16 ... 1012, the start left out)
+const TUBE_TO := 1000
+const TUBE_SHADOW_SHARE := 0.95
+var tube_n := 0              # TR4: frames in the tube stretch
+var tube_el := 0             # ... with a tube light at or above the threshold at the car
+var tube_sh := 0             # ... of them with a tube light holding a car shadow
+var tube_hold := 0           # ... sum of the holders (mean = tube_hold / tube_n)
+var tube_hold_max := 0
+var tube_tubes := 0          # ... sum of the tube lights among the holders
 
 func _initialize() -> void:
 	Engine.time_scale = TIME_SCALE
@@ -140,7 +153,7 @@ func _check_shadows(tl: TrackLights, s: int, dt: float) -> void:
 	var n := TrackLights.shadow_count
 	var best: Array[float] = []
 	for p in TrackLights.POOL_SIZE:
-		if tl.shadow_score[p] >= TrackLights.SHADOW_MIN_SCORE: best.append(tl.shadow_score[p])
+		if tl.shadow_score[p] >= TrackLights.shadow_min and tl.shadow_score[p] > 0.0: best.append(tl.shadow_score[p])
 	best.sort(); best.reverse()
 	var nth: float = best[n - 1] if n > 0 and best.size() >= n else 0.0
 	var on := 0; var bad := ""
@@ -153,6 +166,8 @@ func _check_shadows(tl: TrackLights, s: int, dt: float) -> void:
 			on += 1
 			if l.shadow_caster_mask != CarMesh.CAR_LAYER: bad += " light %d caster mask %x" % [p, l.shadow_caster_mask]
 			if not l.visible: bad += " light %d dark with a shadow" % p
+		if tl.shadow_on.has(p) and tl.shadow_score[p] < TrackLights.shadow_min:
+			bad += " light %d holds a shadow with score %.3f below the threshold %.3f" % [p, tl.shadow_score[p], TrackLights.shadow_min]
 		if tl.shadow_on.has(p) and tl.shadow_score[p] * TrackLights.SHADOW_HYST < nth * 0.999:
 			bad += " light %d holds a shadow with score %.3f, n-th best %.3f" % [p, tl.shadow_score[p], nth]
 		var o := l.shadow_opacity if l.shadow_enabled else 0.0
@@ -163,6 +178,18 @@ func _check_shadows(tl: TrackLights, s: int, dt: float) -> void:
 	if on > n: bad += " %d shadows (max %d)" % [on, n]
 	sh_max = maxi(sh_max, on)
 	if on > 0: sh_frames += 1
+	var road: TrackRoad = main.get("road")
+	if road.track_name == "TR4" and phase == 0 and s >= TUBE_FROM and s <= TUBE_TO and not nolights:
+		tube_n += 1; tube_hold += tl.shadow_on.size(); tube_hold_max = maxi(tube_hold_max, tl.shadow_on.size())
+		var tubes := 0; var eligible := false
+		for p in TrackLights.POOL_SIZE:
+			if tl.pool_lamp[p] < 0 or tl.lamp_class[tl.pool_lamp[p]] != TrackLights.CLASSES.edge_tube: continue
+			if tl.shadow_on.has(p): tubes += 1
+			if tl.shadow_score[p] >= TrackLights.shadow_min and tl.shadow_score[p] > 0.0: eligible = true
+		tube_tubes += tubes
+		if eligible:
+			tube_el += 1
+			if tubes > 0: tube_sh += 1
 	if bad != "":
 		sh_bad += 1
 		if sh_msgs.size() < 6: sh_msgs.append("segment %d:%s" % [s, bad])
@@ -816,10 +843,13 @@ func _finish(road: TrackRoad, tl: TrackLights) -> void:
 		_expect(lit_frames > 20, "lights shone in the lamp stretch (%d frames lit)" % lit_frames)
 		_expect(refl_frames > 20, "the car reflected lights in the lamp stretch (%d frames)" % refl_frames)
 	for m: String in sh_msgs: print("     " + m)
-	_expect(sh_bad == 0, "car shadows: at most %d (max seen %d), caster mask = car layer, the strongest at the car, no opacity jump (largest step %.2f of the allowed; %d bad frames)" % [
-			TrackLights.shadow_count, sh_max, sh_jump, sh_bad])
+	_expect(sh_bad == 0, "car shadows: at most %d (max seen %d), caster mask = car layer, above the threshold %.2f, the strongest at the car, no opacity jump (largest step %.2f of the allowed; %d bad frames)" % [
+			TrackLights.shadow_count, sh_max, TrackLights.shadow_min, sh_jump, sh_bad])
 	if nolights or TrackLights.shadow_count == 0: _expect(sh_frames == 0, "no car shadow without lights (%d frames)" % sh_frames)
 	else: _expect(sh_frames > 20, "the car cast shadows from the lights in the lamp stretch (%d frames)" % sh_frames)
+	if road.track_name == "TR4" and not nolights and TrackLights.shadow_count > 0:
+		_expect(tube_el > tube_n / 2 and tube_sh >= TUBE_SHADOW_SHARE * tube_el, "barrier tubes: a tube light holds a car shadow in %d of the %d frames with a tube above the threshold (%d frames, nodes %d ... %d); holders per frame mean %.1f, max %d, of them tubes mean %.1f" % [
+				tube_sh, tube_el, tube_n, TUBE_FROM, TUBE_TO, float(tube_hold) / maxf(tube_n, 1), tube_hold_max, float(tube_tubes) / maxf(tube_n, 1)])
 	if dark_from >= 0 and not nolights:
 		_expect(dark_bad == 0, "no light, no car reflection and no car shadow from node %d on (mine without lamps; %d of %d frames lit)" % [dark_from + 10, dark_bad, dark_n])
 	if road.track_name == "TR3":
