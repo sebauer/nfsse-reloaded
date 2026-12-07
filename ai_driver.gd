@@ -58,7 +58,7 @@ const STEER_LEAD := 0.15           # s of travel ahead at which the steering tak
 const STUCK_TIME := 4.0            # s without 2 m of progress (not holding, not finished): recover
 const CRASH_TIME := 8.0            # s in the crash mode: recover
 const WRONG_WAY_TIME := 2.5        # s pointing more than 100 degrees off the road: recover
-const FINISH_GRIP := 2.8           # open roads past the finish line: CarModel.grip_scale (stops in ~150 m, not 440)
+const FINISH_GRIP := 2.0           # open roads past the finish line: CarModel.grip_scale (owner: 2.0; AL1 Viper stops in ~215 m, not 440)
 
 static var _cal_cache := {}        # car name -> calibration
 static var _base_cache := {}       # track|car|nodes|strength|keep_lane -> line and profile without the start blend

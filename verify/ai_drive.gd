@@ -24,7 +24,7 @@ const CREST_PROFILE_MIN := 70.0
 const CREST_DROP_MAX := 3.0
 const RUNIN_NODES := 50            # 300 m before the finish line
 const RUNIN_DROP_MAX := 0.5        # m/s
-const STOP_DIST_MAX := 200.0       # m past the finish line: AL1 (Viper) stands within this (grip boost after the line)
+const STOP_DIST_MAX := 250.0       # m past the finish line: AL1 (Viper) stands within this (grip boost after the line)
 
 func _init() -> void:
 	var tracks: Array[String] = ["AL1", "TR1"]; var car_id := "DVIPER"; var strength := 0.85; var laps := 1

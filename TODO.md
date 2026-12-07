@@ -204,9 +204,9 @@ static reading, not checked by emulation or in the game.
   rest (no recovery there; run-off walls accepted): AL1 71.8 m/s at the line, all 9 open roads 0 wall ticks before
   and after the line. `verify/ai_drive.gd` checks the run-in (no brake over the last 300 m unless the profile needs it).
 - [x] Open-road finish stop distance (owner, 2026-12-07, docs/AI_DRIVER.md "Finish"): the Viper stopped 440 m past
-  the AL1 line, out of the player's sight. Past the line the AI car gets `CarModel.grip_scale` = 2.8 (Reloaded
-  addition: axle limits, lateral and braking caps; 1.0 = the game, bit-identical): AL1 154 m, the other open roads
-  41 ... 142 m, 0 wall ticks after the line. `verify/ai_drive.gd --check`: AL1 Viper stands within 200 m.
+  the AL1 line, out of the player's sight. Past the line the AI car gets `CarModel.grip_scale` = 2.0 (set by the owner; 2.8 gave 154 m) (Reloaded
+  addition: axle limits, lateral and braking caps; 1.0 = the game, bit-identical): AL1 215 m; with 2.8 the other open roads
+  41 ... 142 m, 0 wall ticks after the line. `verify/ai_drive.gd --check`: AL1 Viper stands within 250 m.
 - [ ] Open-road finish: nothing compares finish times yet (race positions, results).
 
 ## Sound

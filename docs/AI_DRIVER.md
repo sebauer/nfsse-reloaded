@@ -149,10 +149,10 @@ had moved. Fix: the coming tick's speed, the side the steering is on kept, 0.02 
 Past the finish line (`stop_node` = finish segment + 1; `crossed` stays set once the car got there) the driver
 brakes to a stop: throttle 0, brake pedal `BRAKE_MAX` (eased while the front slides, within the friction circle as
 everywhere), half the pedal below 3 m/s to stand. There the car gets much more grip: `CarModel.grip_scale` =
-`FINISH_GRIP` (2.8; a Reloaded addition, see docs/PORT_STATUS.md "Car physics": axle limits, lateral cap and braking
+`FINISH_GRIP` (2.0, set by the owner; 2.8 stopped in 154 m; a Reloaded addition, see docs/PORT_STATUS.md "Car physics": axle limits, lateral cap and braking
 cap `brake_max`, which alone held the Viper at about 7.7 m/s²), and the friction circle of the brake pedal uses the
 calibrated lateral limit × that scale. `restart()`, `recover()` and `CarModel.reset()` put it back to 1.0 (past the
-line `inputs()` sets it again). Owner's goal: the AI stops within 100 ... 200 m past the line (about 150 m on AL1)
+line `inputs()` sets it again). Goal: the AI stops within about 100 ... 220 m past the line (215 m on AL1 with 2.0)
 instead of about 440 m, so the player still sees it. The steering keeps following the line; the run-off is not
 planned around (it may hit a wall there, accepted by the owner). `finished` = past the line and below 0.5 m/s, or
 stuck / crashed / turned round there (the timers that trigger a recovery before the line just end the run past
@@ -161,11 +161,11 @@ it: no recovery loop after the finish). Only leaving the road data (`RaceEnd.lef
 run-in: over the last 50 nodes (300 m) before the line the brake pedal stays 0 and the speed drops by at most
 0.5 m/s, unless the profile there is below the entry speed (genuine braking, reported). It also prints the stop
 distance past the line (path travelled), the body's dive (`lean_pitch`) and how far the heading leaves the road
-there; `--check` fails if the Viper on AL1 does not stand within `STOP_DIST_MAX` = 200 m.
+there; `--check` fails if the Viper on AL1 does not stand within `STOP_DIST_MAX` = 250 m.
 
 Speed at the line, Viper, strength 0.85 (2026-12-07): AL1 34.6 → 71.8 m/s (the run 167.7 → 169.1 s to the stop;
 162.9 s with the finish grip). Stop distance AL1: 432 m (72 nodes) without the grip boost; with `FINISH_GRIP`
-2.5 / 2.8 / 3.0: 172 / 154 / 144 m. All open roads, no braking in the run-in except where a corner needs it:
+2.0 / 2.5 / 2.8 / 3.0: 215 / 172 / 154 / 144 m. All open roads, no braking in the run-in except where a corner needs it:
 
 | track | at the line (m/s) | run-in | wall ticks before / after the line | stop past the line (2.8) |
 |---|---|---|---|---|
