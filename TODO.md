@@ -165,13 +165,23 @@ static reading, not checked by emulation or in the game.
   finish of open roads, laps on circuits, timed reset onto the road as the only recovery, waits for race clock 310
   with the race simulation. Check `verify/ai_drive.gd` (AL1 + one TR1 lap, in run_all.sh). All 8 cars on all 16
   tracks complete without recovery, 34 wall ticks in 128 runs.
-- [ ] Stage 2: lane changes and overtaking by steering (`AiDriver.offset`, then into the profile), awareness of the
+- [x] Stage 2 (2026-12-07, docs/AI_DRIVER.md): racing line over the full road width (minimum curvature within the
+  verges less 1.3 m, multi-level relaxation, straight over flights, cached; `lat_lo` / `lat_hi` / `keep_lane` for a
+  later lane constraint), the owner's feedback "too strict keep-right" and the AL1 crest braking (ZR1 68 → 56 m/s at
+  nodes 320 ... 350, the right lane ended past the crest) fixed. Mid-corner slowness measured: steering gain
+  calibrated at a dead-zone angle (2 ... 3 × too low), pedal target 0.45 s ahead + no holding throttle (car 1 ... 3
+  m/s under its profile); fixed, plus grip of crests / banks, friction circle in the backward pass, roll pull,
+  brake eased while the front slides. Viper AL1 179.4 → 167.9 s, TR1 51.0 → 47.7 s; 128 runs: 34 → 0 wall ticks.
+  `verify/ai_drive.gd` has a crest check (ZR1 AL1).
+- [ ] Driver feel to check in the game (owner): corner speed against the player, the racing line across both
+  directions, front-wheel twitching from the 0x40e05 wrap dithering (more steering reversals than stage 1).
+- [ ] Stage 3: lane changes and overtaking by steering (`AiDriver.offset`, then into the profile), awareness of the
   player and of each other, more opponents and a grid, a strength setting in the UI (race setup), rubber band only
   if wanted.
 - [ ] Car-to-car collisions (see Physics), opponent sound (engine, tyres, horn), skid marks, headlights for the
   nearest opponents (see the car lights follow-ups), opponent dots and positions on the HUD map, race positions.
-- [ ] Driver quality: TR7 595 ... 605 (steep kinked downhill) the car flies further than predicted and lands off the
-  line (1 wall tick); flights generally predicted from node data only. Low-speed lateral limit underestimated
+- [ ] Driver quality: flights predicted from node data only (stage 1: TR7 595 ... 605 landed off the line; the TR4
+  node 436 slope glitch caps one node at 55 m/s). Minimum curvature is not minimum time (no late apex). Low-speed lateral limit underestimated
   (6° slip criterion): hairpins slow. Front wheels can twitch where the 32-bit wrap of 0x40e05 leaves gaps (the
   driver dithers); decide whether opponents follow the player's "Fix steering overflow" option.
 - [ ] Opponent drawing: tunnel look (`set_daylight`) and live material settings are not applied to the opponent's

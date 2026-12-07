@@ -1,4 +1,4 @@
-## AI driver, stage 1 (Reloaded's own, not a port of the game's opponents): drives one CarModel along a TrackRoad
+## AI driver, stage 2 (Reloaded's own, not a port of the game's opponents): drives one CarModel along a TrackRoad
 ## through the driver inputs only (throttle, brake, analog steering, the shift keys of the automatic), the same
 ## arguments a human's input gives CarModel._tick. No teleporting, no speed or heading writes while driving; the
 ## only exception is the recovery (a timed reset onto the road, see recover()).
@@ -7,20 +7,27 @@
 ## - Calibration (calibrate(), once per car, cached): headless test drives of the car on flat ground measure what
 ##   this physics actually allows: the usable lateral acceleration v x yaw rate per speed (steering ramp at held
 ##   speed, until the car slides), the braking deceleration per speed (analog brake at BRAKE_MAX) and the steering
-##   gain (path curvature per radian of effective steering angle) per speed.
-## - Line: the lane centre per node (open roads: the outer right-hand lane; circuits: the middle of the road),
-##   smoothed along the road, plus `offset` (metres, + = right) on top for later stages (lane changes, overtaking).
-## - Speed profile per node: from the curvature of that line and the calibrated lateral limit x `strength`, capped
-##   at crests where a flight (simulated like CarModel._vertical) would leave the line or land too fast, then a
-##   backward pass with the calibrated braking deceleration (x strength, less the downhill slope force, none in the
-##   air) so every curve is reached slow enough. Open roads end with a stop 25 nodes past the finish line.
-## - Steering: pure pursuit to a point on the line ahead (look-ahead grows with speed), the needed curvature turned
-##   into an effective front axle angle with the calibrated gain (plus a slow correction from the measured yaw
-##   rate), then into the steering angle +0x18 by inverting the game's speed term (0x40e05, its 32-bit wrap
+##   gain (path curvature per radian of effective steering angle, at 1.6 units or more) per speed.
+## - Line: a racing line over the usable road width (both directions; the verges less LINE_MARGIN), the minimum
+##   curvature path within those bounds (_relax: multi-level Gauss-Seidel on the squared second differences of the
+##   line points), held straight over flights and just after the landings. The usable range is per node (lat_lo /
+##   lat_hi; keep_lane restricts it to the right-hand lane of open roads, for later stages with traffic), plus
+##   `offset` (metres, + = right) on top for later stages (lane changes, overtaking).
+## - Speed profile per node: from the curvature of that line and the calibrated lateral limit x `strength` (plus the
+##   road's grip change of CarModel._track_bonus: crests less, dips and banks more), capped at crests where a flight
+##   (simulated like CarModel._vertical) would leave the line or land too fast, then a backward pass with the
+##   calibrated braking deceleration (x strength, less what the curve takes of the grip, less the downhill slope
+##   force, none in the air) so every curve is reached slow enough. Open roads end with a stop 25 nodes past the
+##   finish line.
+## - Steering: the line's curvature a little ahead (feed-forward) plus a pure pursuit of the car's distance and
+##   heading error against the line (look-ahead grows with speed), less the bank's roll pull; the needed curvature
+##   turned into an effective front axle angle with the calibrated gain (plus a correction integrated from the measured
+##   yaw rate), then into the steering angle +0x18 by inverting the game's speed term (0x40e05, its 32-bit wrap
 ##   included), then into an analog stick position through the joystick path (CarModel.steer_analog with the
 ##   Enhanced fine table, analog_fine). In the air the steering holds the road's curve (no wind-up).
-## - Pedals: target speed from the profile a reaction distance ahead; proportional throttle (analog) or brake
-##   (analog, at most BRAKE_MAX: above pedal 200 the game halves the steering, 0x40e05).
+## - Pedals: target speed from the profile a short lead ahead; throttle = a learned holding pedal (integral) plus a
+##   proportional part; brake = the deceleration the profile asks for (feed-forward) less a proportional part
+##   (analog, at most BRAKE_MAX: above pedal 200 the game halves the steering, 0x40e05; eased while the front slides).
 ## - Gearbox: the automatic; the driver presses "up" (N -> D) once when it may start.
 class_name AiDriver
 extends RefCounted
@@ -31,25 +38,38 @@ const THROTTLE_MAX := 0.999        # analog throttle (1.0 would take the keyboar
 const THROTTLE_TURN := 0.96        # pedal 245 while steering in first gear: no launch wheelspin (pedal > 250, 0x3f05b)
 const CAL_SPEEDS := [6.0, 10.0, 15.0, 20.0, 25.0, 30.0, 35.0, 40.0, 45.0, 50.0, 55.0, 60.0, 65.0, 70.0, 75.0, 80.0, 85.0, 90.0]
 const CAL_SLIP_DEG := 6.0          # calibration: the car slides once the body slip angle passes this
-const TRIM_GAIN := 0.02           # per tick: share of the curvature error added to the steering correction
-const START_BLEND := 250.0         # m over which the start offset blends into the lane
-const LANE_SMOOTH := 6             # nodes each side over which the lane offset is averaged
+const TRIM_GAIN := 0.05           # per tick: share of the curvature error added to the steering correction
+const TRIM_MAX := 0.3             # radians: limit of that correction (banks and braking change the gain up to 3x)
+const START_BLEND := 250.0         # m over which the start offset blends into the line
+const LINE_MARGIN := 1.3           # m between the car's centre on the line and the verge (half a car width + 0.3)
+const LINE_LEVELS := [32, 16, 8, 4, 2, 1]   # _relax: node spacing of the levels, coarse to fine
+const LINE_ITERS := 40             # _relax: Gauss-Seidel sweeps per level
+const AIR_STIFF := 40.0            # _relax: weight of the line's bending over a flight (and LAND_NODES after it)
+const LAND_NODES := 4
 const CURV_SMOOTH := 2             # nodes each side over which the line's curvature is averaged
+const PEDAL_LEAD := 0.2            # s of travel ahead at which the pedals take the profile speed (+ 2 m)
+const LOOK_TIME := 0.5            # s of travel: look-ahead of the pursuit of the error to the line (+ 5 m, 8 ... 55 m)
+const BRAKE_GAIN := 0.4            # brake pedal per m/s of speed error (- = the car is slower than the profile)
+const STEER_LEAD := 0.15           # s of travel ahead at which the steering takes the line's curvature
 const STUCK_TIME := 4.0            # s without 2 m of progress (not holding, not finished): recover
 const CRASH_TIME := 8.0            # s in the crash mode: recover
 const WRONG_WAY_TIME := 2.5        # s pointing more than 100 degrees off the road: recover
 
 static var _cal_cache := {}        # car name -> calibration
-static var _base_cache := {}       # track|car|nodes|strength -> the profile without the start blend (start_here)
+static var _base_cache := {}       # track|car|nodes|strength|keep_lane -> line and profile without the start blend
 
 var car: CarModel
 var road: TrackRoad
 var strength := 0.85               # fraction of the calibrated lateral / braking limit used (0.5 ... 1)
-var offset := 0.0                  # extra line offset (m, + = right), on top of the lane line (not in the profile)
+var offset := 0.0                  # extra line offset (m, + = right), on top of the racing line (not in the profile)
+var keep_lane := false             # usable range = the right-hand lane only (open roads; for later stages with traffic)
 var hold := false                  # stand (the start countdown): no throttle, no shift
 var cal := {}
 
-var lane := PackedFloat32Array()   # line offset from each node (m, + = right of the node)
+var lat_lo := PackedFloat32Array() # usable range of the line per node (m from the node, + = right): car centre
+var lat_hi := PackedFloat32Array()
+var line_off := PackedFloat32Array()   # line offset from each node (m, + = right of the node)
+var base_off := PackedFloat32Array()   # the racing line before the start blend
 var pts := PackedVector2Array()    # the line's point at each node (x, z)
 var slen := PackedFloat32Array()   # line length from node i to i + 1
 var curv := PackedFloat32Array()   # signed curvature of the line at the node (1/m, + = left)
@@ -60,6 +80,7 @@ var stop_node := -1                # open roads: stand still from this node on (
 
 # state
 var shift_prev := 0
+var thr_hold := 0.6                # learned throttle that holds the speed (integral part of the pedal control)
 var steer_trim := 0.0              # slow yaw correction (radians of effective steering angle)
 var progress := 0.0                # nodes driven (unwrapped on circuits)
 var best_progress := 0.0
@@ -86,69 +107,189 @@ func setup(c: CarModel, r: TrackRoad, strength_ := 0.85) -> void:
 	car.steer_analog = true; car.analog_fine = true; car.steer_input = true
 	if not car.auto_shift: car.set_automatic(true)
 	cal = calibrate(car.pbs)
+	_kcap = PackedFloat32Array()         # v_for_curv's table belongs to the car
 
 ## Line and speed profile from the car's current place: the line blends from the car's offset across the road into
-## the lane over the first START_BLEND metres (a lane change by steering). Resets the driver's state.
-## The profile without the blend is computed once per track, car and strength (_base_cache: the crest check costs a
-## few hundred ms on an open road); here only the blend region is redone, then the backward pass.
+## the racing line over the first START_BLEND metres. Resets the driver's state.
+## The racing line and the profile without the blend are computed once per track, car, strength and keep_lane
+## (_base_cache: line relaxation and crest check cost a few hundred ms on an open road); here only the blend region is
+## redone, then the backward pass.
 func start_here() -> void:
-	var key := "%s|%s|%d|%.3f" % [road.track_name, car.car_name, road.count, strength]
+	var key := "%s|%s|%d|%.3f|%s" % [road.track_name, car.car_name, road.count, strength, keep_lane]
+	_bounds()
 	if not _base_cache.has(key):
-		_build_line(-1, 0.0)
+		var t0 := Time.get_ticks_usec()
+		var o := _initial_line()
+		_relax(o, PackedFloat32Array(), LINE_LEVELS)
+		_set_line(o)
 		_profile()
-		_base_cache[key] = {"vlim": vlim.duplicate(), "air": air.duplicate(), "stop": stop_node}
-	var base: Dictionary = _base_cache[key]
+		# hold the line straight over the flights at the profile speed and just after them, then the profile again
+		if air.count(1) > 0:
+			var w := PackedFloat32Array(); w.resize(road.count); w.fill(1.0)
+			for i in road.count:
+				if air[i] != 0:
+					for k in LAND_NODES + 2: w[road.node(i - 1 + k)] = AIR_STIFF
+			var o0 := o.duplicate()
+			var free := PackedByteArray(); free.resize(road.count)
+			for i in road.count:
+				if w[i] > 1.0:
+					for k in range(-30, 31): free[road.node(i + k)] = 1
+			_relax(o, w, [4, 2, 1], free)
+			# check again only the crests whose flights (up to 40 nodes) cross a part of the line that moved
+			var redo := PackedByteArray(); redo.resize(road.count)
+			for i in road.count:
+				if absf(o[i] - o0[i]) > 0.05:
+					for k in 41: redo[road.node(i - k)] = 1
+			_set_line(o)
+			_profile(redo)
+		_base_cache[key] = {"off": o, "vlim": vlim.duplicate(), "air": air.duplicate(), "stop": stop_node,
+			"ms": (Time.get_ticks_usec() - t0) / 1000.0}
+	_base = _base_cache[key]
+	var base := _base
+	base_off = base.off
+	build_ms = base.ms
 	var seg := car.segment
-	_build_line(seg, road.lateral(seg, car.pos))
+	_set_line(base_off, seg, road.lateral(seg, car.pos))
 	vlim = (base.vlim as PackedFloat32Array).duplicate(); air = (base.air as PackedByteArray).duplicate()
 	stop_node = base.stop
 	vmax.resize(road.count)
-	var blend_nodes := int(START_BLEND / 6.0) + LANE_SMOOTH + CURV_SMOOTH + 2
-	for k in range(-LANE_SMOOTH - CURV_SMOOTH - 2, blend_nodes):
+	var blend_nodes := int(START_BLEND / 6.0) + CURV_SMOOTH + 2
+	for k in range(-CURV_SMOOTH - 2, blend_nodes):
 		if not road.closed and (seg + k < 0 or seg + k >= road.count): continue
 		var i := road.node(seg + k)
-		vlim[i] = minf(vlim[i], v_for_curv(curv[i]))
+		vlim[i] = minf(vlim[i], v_for_curv(curv[i], i))
 	_backward(vlim, vmax)
 	restart()
+	# circuits: once past the blend, the plain racing line again (else the next lap would brake for the start's kink)
+	_blend_end = float(seg + blend_nodes) if road.closed else -1.0
+
+var _base := {}
+var _blend_end := -1.0             # circuits: progress (nodes) after which the start blend is taken out again
+
+## Back to the racing line without the start blend (its profile from the cache).
+func _end_blend() -> void:
+	_blend_end = -1.0
+	_set_line(base_off)
+	vlim = (_base.vlim as PackedFloat32Array).duplicate()
+	_backward(vlim, vmax)
+
+var build_ms := 0.0                # time the cached line + profile took (ms; 0 = this driver did not build them)
 
 func restart() -> void:
-	shift_prev = 0; steer_trim = 0.0; stuck_t = 0.0; crash_t = 0.0; wrong_t = 0.0
+	shift_prev = 0; steer_trim = 0.0; stuck_t = 0.0; crash_t = 0.0; wrong_t = 0.0; thr_hold = 0.6
 	progress = float(car.segment); best_progress = progress
 	laps = 0; lap_ticks = PackedInt32Array(); _lap_start = 0; ticks = 0; finished = false
 
-func _lane_offset(i: int) -> float:
-	if road.closed:
-		return (road.verge_r[i] - road.verge_l[i]) * 0.5
-	var nr := maxi(road.lanes_r[i], 1)
-	var w := road.verge_r[i] / nr
-	return road.verge_r[i] - w * 0.5
-
-func _build_line(start_seg: int, start_lat: float) -> void:
+## The usable range of the line per node (car centre, m from the node, + = right): the verges less LINE_MARGIN; with
+## keep_lane on an open road the right-hand outer lane only. Later stages (traffic) can narrow lat_lo / lat_hi further
+## before the line is built (not part of the cache key yet).
+func _bounds() -> void:
 	var n := road.count
-	var raw := PackedFloat32Array(); raw.resize(n)
-	for i in n: raw[i] = _lane_offset(i)
-	lane.resize(n)
+	lat_lo.resize(n); lat_hi.resize(n)
 	for i in n:
-		var s := 0.0; var w := 0.0
-		for k in range(-LANE_SMOOTH, LANE_SMOOTH + 1):
-			var j := i + k
-			if not road.closed and (j < 0 or j >= n): continue
-			s += raw[road.node(j)]; w += 1.0
-		lane[i] = s / w
+		var lo := -road.verge_l[i] + LINE_MARGIN
+		var hi := road.verge_r[i] - LINE_MARGIN
+		if keep_lane and not road.closed:
+			var w := road.verge_r[i] / maxi(road.lanes_r[i], 1)
+			lo = maxf(lo, road.verge_r[i] - w + 0.5)
+			hi = minf(hi, road.verge_r[i] - 0.5)
+		if lo > hi: lo = (lo + hi) * 0.5; hi = lo
+		lat_lo[i] = lo; lat_hi[i] = hi
+
+func _initial_line() -> PackedFloat32Array:
+	var o := PackedFloat32Array(); o.resize(road.count)
+	for i in road.count: o[i] = (lat_lo[i] + lat_hi[i]) * 0.5
+	return o
+
+## Minimum curvature line within [lat_lo, lat_hi]: minimises sum w_j |P(j-1) - 2 P(j) + P(j+1)|^2 over the line points
+## P(j) = node + right x o(j) by Gauss-Seidel sweeps (over-relaxed, clamped to the range), coarse to fine: at level k
+## only every k-th node moves (its range the narrowest within +-k/2, its weight the largest), the nodes between are
+## interpolated. Circuits wrap; open roads have free ends. w empty = all 1; free (not empty): only the nodes marked
+## there move.
+func _relax(o: PackedFloat32Array, w: PackedFloat32Array, levels: Array, free := PackedByteArray()) -> void:
+	var all_free := free.size() != road.count
+	var n := road.count
+	for k: int in levels:
+		var idx := PackedInt32Array()
+		if road.closed:
+			var m_count := maxi(int(roundf(float(n) / k)), 8)
+			for m in m_count: idx.append(int(roundf(float(m) * n / m_count)) % n)
+		else:
+			var i := 0
+			while i < n - 1: idx.append(i); i += k
+			idx.append(n - 1)
+		var mc := idx.size()
+		var bx := PackedFloat32Array(); var bz := PackedFloat32Array()
+		var rx := PackedFloat32Array(); var rz := PackedFloat32Array()
+		var lo := PackedFloat32Array(); var hi := PackedFloat32Array(); var cw := PackedFloat32Array()
+		var co := PackedFloat32Array()
+		bx.resize(mc); bz.resize(mc); rx.resize(mc); rz.resize(mc)
+		lo.resize(mc); hi.resize(mc); cw.resize(mc); co.resize(mc)
+		for m in mc:
+			var i := idx[m]
+			var h := road.heading[i]
+			bx[m] = road.pos[i].x; bz[m] = road.pos[i].z
+			rx[m] = -cos(h); rz[m] = sin(h)
+			var l := -INF; var u := INF; var ww := 0.0
+			for d in range(-(k / 2), k / 2 + 1):
+				var j := i + d
+				if not road.closed and (j < 0 or j >= n): continue
+				j = road.node(j)
+				l = maxf(l, lat_lo[j]); u = minf(u, lat_hi[j])
+				ww = maxf(ww, w[j] if w.size() == n else 1.0)
+			if l > u: l = (l + u) * 0.5; u = l
+			lo[m] = l; hi[m] = u; cw[m] = ww
+			co[m] = clampf(o[i], l, u)
+		var closed := road.closed
+		for _it in LINE_ITERS:
+			for m in mc:
+				if not all_free and free[idx[m]] == 0: continue
+				# terms j = m-1 (coef 1), m (-2), m+1 (1), each the second difference at j without m's own offset
+				var num := 0.0; var den := 0.0
+				for t in 3:
+					var j := m - 1 + t
+					var coef := -2.0 if t == 1 else 1.0
+					if not closed and (j < 1 or j > mc - 2): continue
+					var j0 := posmod(j - 1, mc); var j1 := posmod(j, mc); var j2 := posmod(j + 1, mc)
+					var dx := bx[j0] + rx[j0] * co[j0] - 2.0 * (bx[j1] + rx[j1] * co[j1]) + bx[j2] + rx[j2] * co[j2]
+					var dz := bz[j0] + rz[j0] * co[j0] - 2.0 * (bz[j1] + rz[j1] * co[j1]) + bz[j2] + rz[j2] * co[j2]
+					dx -= coef * rx[m] * co[m]; dz -= coef * rz[m] * co[m]
+					var cwj := cw[j1]
+					num += cwj * coef * (rx[m] * dx + rz[m] * dz); den += cwj * coef * coef
+				if den <= 0.0: continue
+				var target := -num / den
+				co[m] = clampf(co[m] + 1.6 * (target - co[m]), lo[m], hi[m])
+		# back to all nodes: the moved ones, linear in between
+		for m in mc:
+			var i0 := idx[m]
+			if all_free or free[i0] != 0: o[i0] = co[m]
+			if not closed and m == mc - 1: break
+			var m1 := (m + 1) % mc
+			var i1 := idx[m1]
+			var gap := posmod(i1 - i0, n) if closed else i1 - i0
+			for d in range(1, gap):
+				var j := road.node(i0 + d)
+				if not all_free and free[j] == 0: continue
+				o[j] = clampf(lerpf(co[m], co[m1], float(d) / gap), lat_lo[j], lat_hi[j])
+
+## Line points, lengths and curvature from the offsets `o`; from start_seg on (>= 0) the car's offset start_lat
+## blends into it (smoothstep over START_BLEND m of road, a lane change by steering).
+func _set_line(o: PackedFloat32Array, start_seg := -1, start_lat := 0.0) -> void:
+	var n := road.count
+	line_off = o.duplicate()
 	if start_seg >= 0:
-		# blend from the start offset: smoothstep over START_BLEND m of road
 		var d := 0.0; var i := start_seg
-		var off0 := start_lat - lane[start_seg]
+		var off0 := start_lat - line_off[start_seg]
 		while d < START_BLEND:
 			var t := smoothstep(0.0, 1.0, d / START_BLEND)
-			lane[road.node(i)] += off0 * (1.0 - t)
+			line_off[road.node(i)] += off0 * (1.0 - t)
 			d += 6.0; i += 1
 			if not road.closed and i >= n: break
 	pts.resize(n); slen.resize(n); curv.resize(n)
 	for i in n:
 		var h := road.heading[i]
 		var p := road.pos[i]
-		pts[i] = Vector2(p.x, p.z) + Vector2(-cos(h), sin(h)) * lane[i]
+		pts[i] = Vector2(p.x, p.z) + Vector2(-cos(h), sin(h)) * line_off[i]
 	for i in n:
 		slen[i] = maxf(pts[i].distance_to(pts[road.node(i + 1)]), 0.1) if (road.closed or i < n - 1) else 6.0
 	var raw_k := PackedFloat32Array(); raw_k.resize(n)
@@ -168,16 +309,45 @@ func _build_line(start_seg: int, start_lat: float) -> void:
 
 # --- speed profile ---
 
-## Highest speed whose calibrated lateral limit x strength holds curvature k.
-func v_for_curv(k: float) -> float:
+## Highest speed whose calibrated lateral limit x strength holds curvature k; at node i (>= 0) with the road's grip
+## change there (grip_c).
+func v_for_curv(k: float, i := -1) -> float:
 	k = absf(k)
 	var vtop: float = cal.vtop
 	if k < 1e-5: return vtop
-	var v := vtop
-	while v > 3.0:
-		if strength * lat_limit(v) >= k * v * v: return v
-		v -= 0.5
+	if _kcap_strength != strength or _kcap.is_empty():
+		# the curvature each speed vtop, vtop - 0.5, ... holds (the lateral limit is not monotonic in v: scanned)
+		_kcap_strength = strength; _kcap = PackedFloat32Array()
+		var v := vtop
+		while v > 3.0:
+			_kcap.append(strength * lat_limit(v) / (v * v)); v -= 0.5
+	var c := strength * grip_c(i) if i >= 0 else 0.0
+	for m in _kcap.size():
+		if _kcap[m] + c / (vtop - 0.5 * m) >= k: return vtop - 0.5 * m
 	return 3.0
+
+## The road's change of the grip at node i per m/s of speed (CarModel._track_bonus, 0x4071c: added to the lateral cap
+## and the axle limits): vertical curvature x 4 (x 1.5 when compressed), plus |roll| / 64 (the road's bank stands in
+## for the car's roll). Losses over a crest count fully, gains (dips, banks) half. The bonus acts per tick, so the
+## vertical curvature is taken over 5 nodes, of the slope with single-node glitches taken out (median of 3; TR4 node
+## 436 has one).
+func grip_c(i: int) -> float:
+	var a := i - 2; var b := i + 3
+	if not road.closed: a = maxi(a, 1); b = mini(b, road.count - 2)
+	var c := 0.0
+	if b > a:
+		var step := (_slope_med(b) - _slope_med(a)) / float(b - a)
+		c = sin(floorf(roundf(step * 16384.0 / TAU) / 16.0) * TAU / 1024.0) * 4.0
+	if c > 0.0: c *= 1.5 * 0.5
+	var bank := absf(asin(clampf(road.right[i].y, -1.0, 1.0)))
+	return c + bank / CarModel.ANGLE_UNIT / 64.0 * 0.5
+
+func _slope_med(i: int) -> float:
+	var x := road.slope[road.node(i - 1)]; var y := road.slope[road.node(i)]; var z := road.slope[road.node(i + 1)]
+	return maxf(minf(x, y), minf(maxf(x, y), z))
+
+var _kcap := PackedFloat32Array()
+var _kcap_strength := -1.0
 
 func lat_limit(v: float) -> float:
 	return _interp(cal.lat, v)
@@ -193,10 +363,10 @@ static func _interp(tab: Array, v: float) -> float:
 			return lerpf(tab[i - 1], tab[i], (v - sp[i - 1]) / (sp[i] - sp[i - 1]))
 	return tab[tab.size() - 1]
 
-func _profile() -> void:
+func _profile(redo := PackedByteArray()) -> void:
 	var n := road.count
 	vlim.resize(n); vmax.resize(n)
-	for i in n: vlim[i] = v_for_curv(curv[i])
+	for i in n: vlim[i] = v_for_curv(curv[i], i)
 	if not road.closed:
 		stop_node = clampi(RaceEnd.finish_segment(road) + 25, 20, n - 10)
 		for i in range(stop_node, n): vlim[i] = 0.0
@@ -207,26 +377,51 @@ func _profile() -> void:
 	# straight flight path and the landing must be slow enough for the profile there (no braking in the air);
 	# else the crest is capped at the fastest safe speed (the speed may also be low enough not to take off at all)
 	# two rounds: the second sees the flights of the first (no braking in the air, see _backward)
+	# redo (not empty): only the crests marked there are checked again, the others keep the last call's result
+	# (_crest: per round and node the cap, take-off and landing node)
+	var reuse := redo.size() == n and _crest.size() == 2 * n * 3
+	if not reuse: _crest.resize(2 * n * 3)
 	air.resize(n)
-	for _round in 2:
+	for rnd in 2:
 		air.fill(0)
 		for i in n:
 			if not road.closed and i >= n - 3: break
 			if road.slope_step(i) >= -0.002 and road.slope_step(road.node(i - 1)) >= -0.002: continue
-			# the flight is not monotonic in the speed (kinks of the road): the cap is just below the slowest unsafe speed
-			var v := 14.0
-			while v < vmax[i] and _flight_ok(i, v + 1.0): v += 1.0
-			if v < vmax[i]: vlim[i] = minf(vlim[i], v)
-			# the flight that remains at the profile speed
-			_flight_ok(i, minf(v, vmax[i]))
-			if _fl_air >= AIR_MIN_TICKS:
-				var j := _fl_from
-				while j != _fl_land and j - _fl_from < road.count:
-					air[road.node(j)] = 1; j += 1
+			var r := (rnd * n + i) * 3
+			if not reuse or redo[i] != 0:
+				# the flight is not monotonic in the speed (kinks of the road): the cap is just below the slowest unsafe speed;
+				# below _takeoff_speed there is no take-off at all (the same steps of 1 m/s from 14 on)
+				var v := 14.0 + maxf(floorf(_takeoff_speed(i) - 15.0), 0.0)
+				while v < vmax[i] and _flight_ok(i, v + 1.0): v += 1.0
+				_crest[r] = v if v < vmax[i] else INF
+				# the flight that remains at the profile speed
+				_flight_ok(i, minf(v, vmax[i]))
+				_crest[r + 1] = _fl_from; _crest[r + 2] = _fl_land if _fl_air >= AIR_MIN_TICKS else _fl_from
+			vlim[i] = minf(vlim[i], _crest[r])
+			var j := int(_crest[r + 1])
+			while j != int(_crest[r + 2]) and j - int(_crest[r + 1]) < n:
+				air[road.node(j)] = 1; j += 1
 		_backward(vlim, vmax)
 
+var _crest := PackedFloat32Array()
+
+## Speed below which the car cannot take off near node i (saves most of the crest check's time). The car leaves the
+## road when the road drops 0.25 m (AIR_HEIGHT) below its parabola (1.245 x 1.5 g = 18.3 m/s^2 down, 1.25 v ahead);
+## with the slope falling by at most D within the next 16 nodes the road drops at most D x below the take-off tangent,
+## which beats the parabola by at most (1.25 v D)^2 / 36.6: no take-off while that stays below 0.25 (here 0.12, margin).
+func _takeoff_speed(i: int) -> float:
+	var hi := -INF; var lo := INF
+	for k in range(-1, 17):
+		var j := i + k
+		if not road.closed and (j < 0 or j >= road.count): continue
+		var sl := road.slope[road.node(j)]
+		hi = maxf(hi, sl); lo = minf(lo, sl)
+	if hi - lo < 1e-4: return INF
+	return sqrt(0.12 * 36.6) / (1.25 * (hi - lo))
+
 ## Backward pass: v_i^2 <= v_(i+1)^2 + 2 a ds / 1.25 (the position advances 1.25 x v x dt, 0x41241), a = the
-## calibrated braking deceleration x strength, less the downhill slope force (+0x3e1).
+## calibrated braking deceleration x strength, less what the curve's lateral acceleration takes of the grip (friction
+## circle) and the downhill slope force (+0x3e1).
 func _backward(lim: PackedFloat32Array, out: PackedFloat32Array) -> void:
 	var n := road.count
 	for i in n: out[i] = lim[i]
@@ -235,7 +430,9 @@ func _backward(lim: PackedFloat32Array, out: PackedFloat32Array) -> void:
 		var i := n - 2 if not road.closed else n - 1
 		while i >= 0:
 			var vn := out[road.node(i + 1)]
-			var a := strength * brake_decel(vn)
+			# the tyres share their grip: braking in a curve leaves sqrt(1 - (lateral / limit)^2) of the deceleration
+			var u := absf(curv[i]) * vn * vn / maxf(lat_limit(vn), 1.0)
+			var a := strength * brake_decel(vn) * sqrt(maxf(1.0 - u * u, 0.1))
 			var sl := road.slope[i]
 			if sl < 0.0: a -= CarModel.G * sin(-sl)
 			a = maxf(a, 2.0)
@@ -302,51 +499,61 @@ func car_f() -> float:
 	var u := road.along(s, car.pos) / maxf(slen[road.node(s)], 0.1)
 	return float(s) + clampf(u, -0.5, 1.5)
 
-## Point on the line `dist` metres ahead of fractional node f (offset added across).
-func line_point(f: float, dist: float) -> Vector2:
-	var i := int(floorf(f)); var u := f - floorf(f)
-	var rem := dist + u * slen[road.node(i)]
-	while rem > slen[road.node(i)]:
-		if not road.closed and i >= road.count - 2: break
-		rem -= slen[road.node(i)]; i += 1
-	var a := pts[road.node(i)]; var b := pts[road.node(i + 1)]
-	var t := clampf(rem / slen[road.node(i)], 0.0, 1.5)
-	var p := a.lerp(b, t)
-	if offset != 0.0:
-		var d := (b - a).normalized()
-		p += Vector2(-d.y, d.x) * offset                     # right of the direction (x, z) is (-z, x)
-	return p
-
 ## Inputs for the next tick: [throttle, brake, steer_in, shift] (CarModel._tick / step arguments).
 func inputs() -> Array:
 	var v := car.v_long
 	var f := car_f()
-	# --- pedals ---
-	var react := 1.25 * maxf(v, 0.0) * 0.45 + 4.0
+	# --- pedals: the profile a short lead ahead (PEDAL_LEAD s + 2 m; the profile already brakes in time) ---
+	var lead := 1.25 * maxf(v, 0.0) * PEDAL_LEAD + 2.0
 	var vt := INF
 	var k := 0.0
-	while k <= react:
-		vt = minf(vt, profile_at(f + k / 6.0)); k += 3.0
+	while true:
+		vt = minf(vt, profile_at(f + minf(k, lead) / 6.0))
+		if k >= lead: break
+		k += 3.0
+	# the profile's own deceleration there (m/s^2, from v^2 over the next node)
+	var fa := f + lead / 6.0
+	var ds := slen[road.node(int(floorf(fa)))] / CarModel.POS_SCALE
+	var v1 := profile_at(fa + 1.0)
+	var dec := maxf((vt * vt - v1 * v1) / (2.0 * ds), 0.0) if v1 < vt else 0.0
 	var thr := 0.0; var brk := 0.0
 	var e := vt - v
-	if e > 0.0: thr = clampf(0.4 + e * 0.3, 0.0, THROTTLE_MAX)
-	elif e > -1.5: thr = clampf(0.4 + e * 0.25, 0.0, THROTTLE_MAX)
-	else: brk = clampf(0.25 + (-e - 1.5) * 0.12, 0.0, BRAKE_MAX)
+	if dec > 1.2 or e < -1.0:
+		# brake pedal: the profile's deceleration (calibrated at BRAKE_MAX; about 1 m/s^2 comes from coasting) less the
+		# speed error, continuous into the throttle when the car is slower than the profile (dead band: no flicker)
+		var x := BRAKE_MAX * maxf(dec - 1.0, 0.0) / maxf(brake_decel(v), 1.0) - BRAKE_GAIN * e
+		if x > 0.02: brk = minf(x, BRAKE_MAX)
+		elif x < -0.02: thr = clampf(-x * 2.0, 0.0, clampf(thr_hold + 0.3 * e, 0.0, THROTTLE_MAX))
+	elif e < -0.3:
+		thr = clampf(thr_hold * (1.0 + e) / 0.7, 0.0, THROTTLE_MAX)   # lift
+	else:
+		# throttle: learned holding pedal + proportional part; the holding pedal adapts while the car is near its target
+		if e < 3.0: thr_hold = clampf(thr_hold + 0.004 * e, 0.3, THROTTLE_MAX)
+		thr = clampf(thr_hold + 0.3 * e, 0.0, THROTTLE_MAX)
+	# front axle sliding (CarModel front_flags 4) while braking: ease off so the front tyres grip and steer again
+	if brk > 0.3 and car.front_flags & 4 != 0: brk = 0.3
 	if vt < 0.5 and v < 3.0: thr = 0.0; brk = 0.5               # the stop past the finish
-	# --- steering: pure pursuit ---
-	var look := clampf(5.0 + 0.75 * 1.25 * absf(v), 8.0, 55.0)
-	var tp := line_point(f, look)
-	var d := tp - car.pos
-	var fwd := Vector2(sin(car.heading), cos(car.heading)); var lft := Vector2(cos(car.heading), -sin(car.heading))
-	var alpha := atan2(d.dot(lft), d.dot(fwd))
-	var kd := 2.0 * sin(alpha) / maxf(d.length(), 1.0)          # wanted curvature, + = left
+	# --- steering: feed-forward of the line's curvature a little ahead + pure pursuit of the error to the line ---
+	var look := clampf(5.0 + LOOK_TIME * 1.25 * absf(v), 8.0, 55.0)
+	var kff := _curv_at(f + 1.25 * absf(v) * STEER_LEAD / 6.0)
+	var s := car.segment
+	var a := pts[road.node(s)]; var b := pts[road.node(s + 1)]
+	var dir := (b - a).normalized()
+	var rgt := Vector2(-dir.y, dir.x)
+	var err_r := (car.pos - a).dot(rgt) - offset                  # car right of the (offset) line, m
+	var psi := wrapf(car.heading - atan2(dir.x, dir.y), -PI, PI)    # car heading left of the line's direction
+	var kd := kff + 2.0 * (err_r - look * sin(psi)) / (look * look)   # wanted curvature, + = left
+	var alpha := atan2(err_r - look * sin(psi), look)
 	# wanted effective front axle angle: curvature / calibrated gain (curvature per radian of steer_eff at this speed),
 	# plus a correction integrated from the measured path curvature (yaw rate / v) against the wanted one
+	# on a banked road the heading is also pulled by the roll (CarModel._roll_pull, 0x41565): that share of the path
+	# curvature needs no steering
+	var kyaw := kd - _roll_pull_curv()
 	var g := gain(absf(v))
-	var eff := kd / g
+	var eff := kyaw / g
 	if v > 8.0 and car.on_ground and car.air_ticks == 0 and not car.crashed:
 		var kact := deg_to_rad(car.yaw * CarModel.YAW_UNIT) / v
-		steer_trim = clampf(steer_trim + (kd - kact) / g * TRIM_GAIN, -0.05, 0.05)
+		steer_trim = clampf(steer_trim + (kyaw - kact) / g * TRIM_GAIN, -TRIM_MAX, TRIM_MAX)
 	else:
 		steer_trim *= 0.9
 	eff += steer_trim
@@ -359,8 +566,20 @@ func inputs() -> Array:
 	if not hold and car.selector != 3 and shift_prev != 2: shift = 2
 	shift_prev = shift
 	if hold: thr = 0.0; brk = 0.0
-	dbg = {"vt": vt, "e": e, "alpha": alpha, "units": units, "trim": steer_trim, "f": f, "eff": eff}
+	dbg = {"vt": vt, "e": e, "dec": dec, "alpha": alpha, "err": err_r, "units": units, "trim": steer_trim, "f": f, "eff": eff}
 	return [thr, brk, st, shift]
+
+## Path curvature (1/m, + = left) the roll pull of CarModel._roll_pull adds this tick: heading -= sin(roll) x v x
+## (next node's heading - this one's) / 128 per tick, over the 1.25 x v / TICK metres of the tick.
+func _roll_pull_curv() -> float:
+	if absf(car.roll_g) <= 3.0: return 0.0
+	var d := road.heading_step(car.segment)
+	return -sin(floorf(car.roll_g * 4.0) * TAU / 1024.0) * d / 128.0 * TICK / CarModel.POS_SCALE
+
+## The line's curvature at fractional node f (interpolated).
+func _curv_at(f: float) -> float:
+	var i := int(floorf(f))
+	return lerpf(curv[road.node(i)], curv[road.node(i + 1)], f - floorf(f))
 
 ## Steering angle +0x18 (units) that gives the effective front axle angle `eff` (units) in this tick's 0x40e05:
 ## x 1.5 below 12 m/s (brake pedal < 10), x 0.5 with the brake pedal over 200, else steer - (steer x v) / 128 with the
@@ -426,6 +645,7 @@ func _watch() -> void:
 		if cand < progress - n * 0.5: cand += n
 		elif cand > progress + n * 0.5: cand -= n
 		progress = cand
+		if _blend_end >= 0.0 and progress > _blend_end: _end_blend()
 		var lap := int(floorf((progress - float(CarModel.START_NODE)) / n))
 		if lap > laps:
 			laps = lap; lap_ticks.append(ticks - _lap_start); _lap_start = ticks
@@ -556,7 +776,7 @@ static func _gain_test(pbs: Dictionary, v0: float) -> float:
 	c.set_speed(v0)
 	c.steer_input = false
 	var wb: float = c.p.wheelbase
-	var want := clampf(6.0 * wb / (v0 * v0), 0.004, 0.06)          # radians of steer_eff
+	var want := clampf(6.0 * wb / (v0 * v0), 0.04, 0.06)            # radians of steer_eff (>= 1.6 units: below, a dead zone)
 	var drv := AiDriver.new(); drv.car = c
 	var sk := 0.0; var se := 0.0
 	for t in 60:

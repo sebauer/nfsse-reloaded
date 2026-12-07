@@ -1,13 +1,19 @@
 extends SceneTree
-# Headless drive of the AI driver (ai_driver.gd, stage 1): the car drives by itself through the driver inputs only.
+# Headless drive of the AI driver (ai_driver.gd): the car drives by itself through the driver inputs only.
 # Default (and --check): Viper on AL1 from the start to the stop past the finish, then one lap of TR1 (a circuit),
-# each from a standing start beside the player's grid place (TR1 skipped if it is not exported). Prints time, wall
-# ticks, air ticks, recoveries, top speed, mean distance from the line, steering reversals.
+# each from a standing start beside the player's grid place (TR1 skipped if it is not exported), then the crest
+# check. Prints time, wall ticks, air ticks, recoveries, top speed, mean distance from the line, steering reversals,
+# line build time.
 #   --track=<T> (only this track)  --car=<CAR>  --strength=<0.3..1>  --laps=<n> (circuits)  --cal (print the
 #   calibration)  --trace (per-second log)
 # --check: PASS if each run reaches its end (AL1: stopped past the finish; TR1: one lap) without NaN, at most
-# WALL_MAX wall ticks and no recovery.
+# WALL_MAX wall ticks and no recovery; and the crest check passes.
+# Crest check (default tracks only): ZR1 on AL1 up to node 360. Stage 1 braked from 68 to 56 m/s between nodes 320
+# and 350 (its lane line ended just past the crest, so the flight check capped the profile there). PASS if the profile
+# stays >= CREST_PROFILE_MIN over nodes 320 ... 355 and the car loses at most CREST_DROP_MAX m/s there.
 const WALL_MAX := 5
+const CREST_PROFILE_MIN := 70.0
+const CREST_DROP_MAX := 3.0
 
 func _init() -> void:
 	var tracks: Array[String] = ["AL1", "TR1"]; var car_id := "DVIPER"; var strength := 0.85; var laps := 1
@@ -27,11 +33,34 @@ func _init() -> void:
 	var ok := true
 	for track in tracks:
 		ok = _run(track, pbs, strength, laps, args.has("--trace")) and ok
+	if tracks.size() > 1:
+		ok = _crest() and ok
 	if args.has("--check"):
-		print("ai_drive: %s (expect each run to reach its end, no NaN, wall ticks <= %d, no recovery)" % ["PASS" if ok else "FAIL", WALL_MAX])
+		print("ai_drive: %s (expect each run to reach its end, no NaN, wall ticks <= %d, no recovery; crest check)" % ["PASS" if ok else "FAIL", WALL_MAX])
 		quit(0 if ok else 1)
 		return
 	quit()
+
+func _crest() -> bool:
+	var road := TrackRoad.load_json("res://tracks/AL1/AL1_road.json")
+	if road == null or not FileAccess.file_exists("res://cars/CZR1.json"): return true
+	var pbs: Dictionary = JSON.parse_string(FileAccess.get_file_as_string("res://cars/CZR1.json"))
+	var car := CarModel.new()
+	car.load_pbs(pbs); car.set_track(road); Opponent.grid(car, road)
+	var ai := AiDriver.new()
+	ai.setup(car, road, 0.85); ai.start_here()
+	var pmin := INF
+	for i in range(320, 356): pmin = minf(pmin, ai.vmax[i])
+	var v_in := -1.0; var v_min := INF; var t := 0
+	while car.segment <= 360 and t < 30 * 120:
+		ai.tick(); t += 1
+		if car.segment >= 320 and car.segment <= 355:
+			if v_in < 0.0: v_in = car.v_long
+			v_min = minf(v_min, car.v_long)
+	var ok := v_in > 0.0 and pmin >= CREST_PROFILE_MIN and v_in - v_min <= CREST_DROP_MAX
+	print("crest AL1 CZR1 nodes 320-355: profile min %.1f m/s (>= %.0f), speed %.1f in, min %.1f (drop <= %.0f): %s" % [
+		pmin, CREST_PROFILE_MIN, v_in, v_min, CREST_DROP_MAX, "ok" if ok else "FAIL"])
+	return ok
 
 func _run(track: String, pbs: Dictionary, strength: float, laps: int, trace: bool) -> bool:
 	var road := TrackRoad.load_json("res://tracks/%s/%s_road.json" % [track, track])
@@ -56,7 +85,7 @@ func _run(track: String, pbs: Dictionary, strength: float, laps: int, trace: boo
 		vmax = maxf(vmax, car.v_long)
 		if car.on_ground and car.v_long > 10.0 and not car.crashed:
 			var i := road.node(car.segment)
-			lat_err += absf(road.lateral(car.segment, car.pos) - ai.lane[i]); lat_n += 1
+			lat_err += absf(road.lateral(car.segment, car.pos) - ai.line_off[i]); lat_n += 1
 			var rate := car.steer - prev_steer
 			if absf(rate) > 0.3 and signf(rate) != signf(last_rate): flips += 1
 			if absf(rate) > 0.3: last_rate = rate
@@ -64,9 +93,9 @@ func _run(track: String, pbs: Dictionary, strength: float, laps: int, trace: boo
 		if is_nan(car.pos.x) or is_nan(car.v_long) or is_nan(car.heading) or is_nan(car.height):
 			nan = true; break
 		if trace and t % 30 == 0:
-			print("  t %5.1f seg %4d v %5.1f vt %5.1f lat %5.2f lane %5.2f steer %5.1f gear %s thr %d brk %d wall %d" % [
+			print("  t %5.1f seg %4d v %5.1f vt %5.1f lat %5.2f line %5.2f steer %5.1f gear %s thr %d brk %d wall %d" % [
 				t / 30.0, car.segment, car.v_long, ai.dbg.get("vt", 0.0), road.lateral(car.segment, car.pos),
-				ai.lane[road.node(car.segment)], car.steer, car.gear_name(), car.pedal_pos, car.brake_pos, walls])
+				ai.line_off[road.node(car.segment)], car.steer, car.gear_name(), car.pedal_pos, car.brake_pos, walls])
 		if road.closed and ai.laps >= laps: break
 		if not road.closed and ai.finished: break
 	var done := ai.laps >= laps if road.closed else ai.finished
@@ -78,7 +107,7 @@ func _run(track: String, pbs: Dictionary, strength: float, laps: int, trace: boo
 	else:
 		what = "stopped at segment %d/%d (finish line %d)" % [car.segment, road.count - 1, RaceEnd.finish_segment(road)]
 	var ok := done and not nan and walls <= WALL_MAX and ai.recoveries == 0
-	print("%s %s strength %.2f: %s in %.1f s, vmax %.1f km/h, wall ticks %d, air ticks %d, recoveries %d, mean line error %.2f m, steering reversals %d, NaN %s" % [
+	print("%s %s strength %.2f: %s in %.1f s, vmax %.1f km/h, wall ticks %d, air ticks %d, recoveries %d, mean line error %.2f m, steering reversals %d, NaN %s, line built in %.0f ms" % [
 		track, pbs.get("_name", "?"), strength, what, t / 30.0, vmax * 3.6, walls, air, ai.recoveries,
-		lat_err / maxf(lat_n, 1.0), flips, nan])
+		lat_err / maxf(lat_n, 1.0), flips, nan, ai.build_ms])
 	return ok

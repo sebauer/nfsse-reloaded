@@ -1,8 +1,9 @@
-# AI driver (stage 1)
+# AI driver (stage 2)
 
 Reloaded's own AI driver, not a port of the game's opponents (those are kinematic and slide sideways, see
 nfsse-toolkit docs/EXE.md "Opponent AI", not yet in the `toolkit/` submodule; deliberately not ported). Stage 1: one opponent drives the track by itself with
-the same physics as the player.
+the same physics as the player. Stage 2: a racing line over the full road width and a driver that holds the profile
+through the corners.
 
 - `ai_driver.gd` (`AiDriver`): the driver. Independent of main.gd's UI, usable headless: input = a `CarModel` on a
   `TrackRoad`, output = the arguments of the car's tick (throttle, brake, steering, shift key), decided per tick.
@@ -30,47 +31,77 @@ scratch car on flat ground, once per car (static cache, about 150 ms):
 |---|---|
 | `lat`: usable lateral acceleration v × yaw rate (m/s²) | speed held, steering ramped 0 ... 30 units over 5 s through the same analog path; best value while the body slip angle stays below 6° and the speed above 80 % |
 | `brake`: deceleration (m/s²) | full-throttle run to top speed, then analog brake `BRAKE_MAX` (pedal 199) to a stop, binned by speed |
-| `gain`: path curvature per radian of effective steering angle | steering angle +0x18 set directly for about 6 m/s² kinematic lateral acceleration, speed held, steady state |
+| `gain`: path curvature per radian of effective steering angle | steering angle +0x18 set directly for about 6 m/s² kinematic lateral acceleration but at least 0.04 rad (1.6 units), speed held, steady state |
 | `vtop` | top speed reached on the flat |
 
 Typical values (all 8 cars within ±15 %): lateral 4 m/s² at 10 m/s (limited by the slip criterion), 14 ... 17.6
-from 20 m/s on; braking 8 ... 12 m/s²; gain 0.16 at 10 m/s falling to 0.005 at 60 m/s (the physics understeers
-strongly at speed). Units: speeds are the car's `v_long`; positions advance 1.25 × v × dt (0x41241), so the
+from 20 m/s on; braking 8 ... 12 m/s²; gain 0.17 at 10 m/s falling to 0.027 at 50 m/s and 0.018 at 60 m/s.
+Stage 1 measured the gain at the tiny angle 6 × wheelbase / v² (0.24 units at 50 m/s), where the physics has
+almost a dead zone: 0.011 at 50 m/s, 0.006 at 60 m/s, 2 ... 3 × too low for real corners (Viper, 50 m/s: 0.025 at
+1 ... 8 units). The driver then steered 2 ... 3 × too much and cut 2 ... 3 m inside its line. Units: speeds are the car's `v_long`; positions advance 1.25 × v × dt (0x41241), so the
 backward pass divides distances by 1.25, and curvature = yaw rate / v.
 
 ## Line
 
-Per node the lane centre: open roads the outer right-hand lane (`verge_r − lane width / 2`, lane width =
-`verge_r / lanes_r`), circuits the middle between the verges; averaged over ±6 nodes. From the start the line blends
-from the car's grid offset into the lane over 250 m (a lane change by steering). `AiDriver.offset` (m, + = right) is
-added on top for later stages (lane changes, overtaking); it is not yet part of the speed profile.
+A racing line over the usable road width, both directions (no traffic yet). Usable range per node (`lat_lo`,
+`lat_hi`, car centre): the verges less `LINE_MARGIN` 1.3 m (half a car width + 0.3; the game puts the car on the
+shoulder when its centre passes the verge). `keep_lane` narrows it to the right-hand lane of open roads (for later
+stages: traffic forces the car back into its lane). `AiDriver.offset` (m, + = right) is added on top for later stages
+(overtaking); it is not part of the profile.
+
+`_relax`: minimum curvature within the range: minimises Σ w |P(j-1) − 2 P(j) + P(j+1)|² over the line points
+P = node + right × offset, by Gauss-Seidel sweeps (over-relaxed 1.6, clamped to the range), multi-level (every 32nd,
+16th ... node moves, the ones between interpolated; the coarse range is the narrowest within the gap). Circuits wrap,
+open roads have free ends. Width changes come in through the range. Flights: after the first profile the line is
+relaxed again with weight 40 on the nodes the car flies over at the profile speed and 4 nodes after the landing
+(straight there), only within 30 nodes of them, and the crests whose flights touch a part that moved are checked
+again (all 128 runs: 0 wall ticks with it, 4 without).
+
+From the start the line blends from the car's grid offset into the racing line over 250 m (smoothstep); on circuits
+the blend is taken out once the car is past it (else the next lap would brake for the kink at the grid).
+
+Cost (cached per track, car, strength, keep_lane; built when the track or the opponent loads): 0.1 s (TR1) ... 1.4 s
+(AL1), stage 1 0.1 ... 0.7 s. Relaxation about 170 ms on AL1, the rest is the crest check (twice, the second time
+partly). `build_ms` holds it; `verify/ai_drive.gd` prints it.
 
 ## Speed profile
 
-1. Curve limit per node: the highest v with `strength × lat(v) ≥ |curvature| × v²` (curvature of the line averaged
-   over ±2 nodes).
+1. Curve limit per node: the highest v with `strength × (lat(v) + c × v) ≥ |curvature| × v²` (curvature of the line
+   averaged over ±2 nodes). `c` (`grip_c`) is the road's grip change of `CarModel._track_bonus` (0x4071c) per m/s:
+   vertical curvature × 4 over 5 nodes (slope with single-node glitches taken out: TR4 node 436 has slope −0.35
+   between 0.07s), losses over crests fully, gains (dips, banks: |roll| / 64) half.
 2. Open roads: 0 from 25 nodes past the finish line (`RaceEnd.finish_segment`): the opponent stops there and stays.
-3. Backward pass: `v_i² ≤ v_(i+1)² + 2 a ds / 1.25` with `a = strength × brake(v) − g sin(downhill slope)`.
+3. Backward pass: `v_i² ≤ v_(i+1)² + 2 a ds / 1.25` with `a = strength × brake(v) × √(1 − u²) − g sin(downhill
+   slope)`, u = the curve's lateral acceleration / the lateral limit (the tyres share their grip).
 4. Crests: at every node where the slope falls, the flight is simulated like `CarModel._vertical` (vy from the road
    slope, 1.5 g, flight above 0.25 m, the bounce after more than 20 ticks). A flight of 4+ ticks is unsafe if the line
    leaves the straight flight path by more than 1.5 m or the landing is faster than the profile there. The crest
    speed is capped just below the slowest unsafe speed (the flight is not monotonic in the speed). Flights that stay
    are marked: no braking there in the backward pass (and the downhill pitch speeds the car up). Two rounds, then the
-   backward pass again. This costs 0.2 ... 0.7 s per track and car (cached; done when the track or opponent loads).
+   backward pass again. Speeds below a bound from the slope range of the next 16 nodes are skipped (no take-off
+   possible there; identical results on all tracks).
 
-`strength` (default 0.85, 0.3 ... 1) scales both lateral and braking limits. No UI yet (`Opponent.strength`).
+`strength` (default 0.85, 0.3 ... 1) scales lateral and braking limits. No UI yet (`Opponent.strength`).
 
 ## Control
 
-- Pedals: target = the lowest profile speed within a reaction distance (0.45 s + 4 m); proportional analog throttle
-  (at most 0.999: 1.0 would take the keyboard ramp; 0.96 while steering in 1st gear, no launch wheelspin) or analog
-  brake (at most 0.78 = pedal 199: above 200 the game halves the steering, 0x40e05). With ABS the analog brake is set
-  at once, without it ramps (both as the player's).
-- Steering: pure pursuit to the line point 5 m + 0.75 s of travel ahead (8 ... 55 m); curvature → effective angle with the calibrated
-  gain, plus a slow integral correction from the measured path curvature; → steering angle by inverting 0x40e05
-  (× 1.5 below 12 m/s, the speed term with the game's 32-bit wrap); → analog stick position by inverting
-  `CarModel.analog_target` with the Enhanced fine table (`analog_fine`), sent through the joystick path
-  (`steer_analog`), which ramps the angle as for a player's stick. In the air the steering holds the road's curve.
+- Pedals: target `vt` = the profile 0.2 s of travel + 2 m ahead (the profile already brakes in time; stage 1 took
+  the lowest profile within 0.45 s + 4 m, which kept the car 2 ... 3 m/s under it all through every braking zone).
+  Where the profile decelerates (more than 1.2 m/s²) or the car is more than 1 m/s too fast: brake pedal =
+  BRAKE_MAX × (profile deceleration − 1) / calibrated deceleration − 0.4 × (vt − v), continuous into throttle when the
+  car is slower (dead band, no flicker). Else throttle = a learned holding pedal (integral, 0.3 ... 0.999) + 0.3 ×
+  (vt − v), or a lift just above the target. Stage 1 had no holding part: 0.4 at zero error, while holding a speed
+  takes 0.6 ... 0.9 (measured on the flat, by gear), so the car sank under its target in every corner. Brake at most
+  0.78 = pedal 199 (above 200 the game halves the steering, 0x40e05), at most 0.3 while the front axle slides
+  (front_flags 4). Analog throttle at most 0.999 (1.0 would take the keyboard ramp; 0.96 while steering in 1st gear).
+- Steering: curvature = the line's curvature 0.15 s ahead (feed-forward) + pure pursuit of the error to the line:
+  2 (e − L sin ψ) / L² (e = distance right of the line, ψ = heading left of it, L = 5 m + 0.5 s of travel, 8 ... 55 m),
+  less the bank's roll pull (`CarModel._roll_pull`, 0x41565: on banked roads the heading turns by itself); → effective
+  angle with the calibrated gain, plus a correction integrated from the measured yaw rate (0.05 per tick, up to
+  ±0.3 rad: banks and braking change the gain up to 3 ×); → steering angle by inverting 0x40e05 (× 1.5 below
+  12 m/s, the speed term with the game's 32-bit wrap); → analog stick position by inverting `CarModel.analog_target`
+  with the Enhanced fine table (`analog_fine`), sent through the joystick path (`steer_analog`). In the air the
+  steering holds the road's curve.
 - Gearbox: the automatic. The driver presses "up" once (N → D) when it may start.
 
 ## Recovery
@@ -80,20 +111,39 @@ standing, when: no 2 m of progress for 4 s (not while holding or after the finis
 it points more than 100° off the road for 2.5 s, or it leaves the road data (`RaceEnd.left_road`). This is the only
 direct write to the car's position. Knocked-over props stay knocked over.
 
-## Measured (headless, `verify/ai_drive.gd`, strength 0.85, 2026-12-06)
+## Measured (headless, `verify/ai_drive.gd`, strength 0.85, 2026-12-07)
 
-Viper: AL1 start to the stop past the finish 179.4 s (0 wall ticks, 164 air ticks), TR1 one lap from a standing start
-51.0 s (0 wall ticks). All 8 cars on all 16 tracks (128 runs): every run completes, 34 wall ticks in total (at most 3
-per run, mostly AL3, CL2, CL3, CY3, TR7), no recovery. Strength 0.6 / 1.0: AL1 193.6 / 174.1 s, TR1 56.1 / 49.0 s,
-0 wall ticks.
+| | stage 1 | stage 2 |
+|---|---|---|
+| Viper AL1 (start to the stop past the finish) | 179.4 s, 0 wall ticks | 167.9 s, 0 wall ticks |
+| Viper TR1 (one lap, standing start) | 51.0 s, 0 | 47.7 s, 0 |
+| ZR1 AL1 / TR1 | 181.0 s / 52.4 s, 0 / 0 | 168.0 s / 48.7 s, 0 / 0 |
+| ZR1 AL1 crest, nodes 320 ... 355 | 68 → 56 m/s (profile 56 at node 348) | 67.8 m/s through (profile ≥ 79) |
+| all 8 cars × 16 tracks (128 runs) | 19248 s, 34 wall ticks, 0 recoveries | 18035 s (−6.3 %), 0 wall ticks, 0 recoveries |
+| mean distance from the line (Viper AL1 / TR1) | 0.81 / 1.71 m | 0.16 / 0.18 m |
+
+Corner minimum speeds, Viper (stage 1 lane line → stage 2 racing line; profile minimum in brackets): AL1 nodes
+612 ... 635 33.1 (35.3) → 45.9 (46.8) m/s, 653 ... 670 39.6 (43.8) → 46.8 (47.3), 790 ... 812 39.0 (47.8) → 51.8
+(52.3), 1196 ... 1226 29.0 (30.3) → 30.4 (30.8); TR1 114 ... 152 46.5 (47.3) → 52.4 (54.8), 426 ... 472 43.2 (43.8)
+→ 45.3 (45.8). Lateral acceleration used at the apexes: 11 ... 14 m/s² of a calibrated 15 ... 18.
+
+Stage 1 mid-corner analysis (Viper AL1): at the apexes the car was 1 ... 2 m/s under its profile, in the braking
+zones 2 ... 3 m/s under it, and it used only 9 ... 11 m/s² (60 ... 70 % of the calibrated limit). Pedal experiments
+(lane line): reaction lead 0.45 → 0 s: −2.8 s; throttle at zero error 0.4 → 0.7: −1.2 s; both −3.8 s. The calibrated
+lateral limit itself is right from 20 m/s on (17.2 ... 18.0 m/s² for any slip criterion up to 30°) and too low only
+below 20 m/s (9.3 at 15 m/s, really 15 ... 17). `strength` 0.85 costs 8 % corner speed by design (1.0: AL1 −5 s).
 
 ## Known limits
 
 - The steering's speed term wraps in 32 bits (0x40e05, `fix_steer_overflow` off as for the player): some effective
-  angles are unreachable at speed; the driver dithers between the two ends, which can make the drawn front wheels
-  twitch.
-- Flights are predicted from the node data only; on steep, kinked downhills (TR7 nodes 595 ... 605) the car still
-  flies further than predicted and lands off the line (one wall tick there).
+  angles are unreachable at speed; the driver dithers between the two ends (about ±0.4 units every few ticks, now
+  more often than in stage 1: ~1100 small steering reversals on AL1 against 62), which can make the drawn front
+  wheels twitch.
+- Flights are predicted from the node data only; the slope glitch at TR4 node 436 still caps one node at 55 m/s.
 - Low-speed lateral limits are underestimated (slip criterion), so hairpins are taken slowly.
-- No car-to-car interaction: the opponent drives through the player (the start blend crosses the player's lane).
+- Minimum curvature is not minimum time (no late apex, no use of the exit acceleration).
+- The profile has no forward pass: the car accelerates as hard as it can; the steep uphill AL1 790 ... 810 costs it
+  speed at full throttle (as it would the player).
+- No car-to-car interaction: the opponent drives through the player (the start blend crosses the player's lane, and
+  the racing line uses both directions).
 - The opponent's model ignores the tunnel look (`set_daylight`) and live changes of the car material settings.
