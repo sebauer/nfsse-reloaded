@@ -223,12 +223,15 @@ static reading, not checked by emulation or in the game.
   position table in nfsse-enhanced `nfsse/hud.py`) and the pause menu if there is one (resume, restart, quit?).
   Needs the race simulation for the clock behaviour.
 
-- [ ] Fences misplaced (AL1, e.g. segment ~298, left side): in NFSSE Reloaded the fence runs right at the road
+- [x] Fences misplaced (AL1, e.g. segment ~298, left side): in NFSSE Reloaded the fence runs right at the road
   edge and follows it in waves; in the game it stands further out on the grass and runs straight
-  (the author's comparison screenshots, 2026-12-03). The fence follows the converter's rule, which track_glb.py reproduces.
-  Find how the game places fences (TRI per-node fence flags/texture, which side, at which distance: barrier,
-  verge or a terrain column) and either correct the glb fence or draw the fences ourselves from the TRI.
-  Check whether the physics wall (barrier distance) is where the game's fence/wall really is.
+  (the author's comparison screenshots, 2026-12-03). Done 2026-12-06: track_glb.py now places fences by the EXE's
+  rules (toolkit docs/EXE.md "Fences"): left at A7 or A8 by the node mode (AL1 chunks 68-84 move 8-15 m out, TR6
+  137-146 up to 9 m), height 2.0 / 0.9 m by bit 5 of the fence byte, texture id 0x20 + (f & 0x1f) (TR4 chunks 48-156
+  left: missing texture, no fence; TR3 chunks 0-1: 0/19A0), no TR7 shift. The physics wall (node barrier) needs no
+  change: every fence now stands 0.6 m or more outside it (the old AL1 fence stood up to 6 m inside).
+  Not yet compared with the original game by the author: AL1 segments 272-339 left (fence far out on the grass),
+  AL1 376-415 left (low fence), TR4 192-627 left (no fence at all?).
 
 - [ ] Vertical jitter over crests (the author, 2026-12-03): driving over a hill crest, most clearly in the cockpit
   view, the whole picture shakes up and down by a few pixels. Cause unknown. Suspects: the road height under the

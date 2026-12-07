@@ -378,9 +378,14 @@ side, staggered (left at nodes ≡ 0, right at ≡ 2 mod 4), so the road edge ge
   v 0.375; GA00: rows 2-10 of 41, v 0.1585; v tiled, every whole-number offset) on every triangle of those
   materials (5368 line pieces); per node and side the piece crossing the node's cross-section plane nearest the
   road, kept if it lies 1 m inside ... 3.5 m outside the invisible wall (`barrier_l` / `barrier_r`) and -1 ... 7 m
-  above the banked road plane (other roads' tubes nearby drop out). The tube is drawn at nodes 16-1012 on the left,
-  16-435 and 613-1011 on the right (not in the tunnel 1016-15; the right side's gap 436-612 is the barrel stretch's
-  fence without a tube), 0.5 ... 1.1 m above the road, 0.8 ... 2.8 m outside the wall: 250 lamps left, 205 right.
+  above the banked road plane (other roads' tubes nearby drop out). The tube is drawn at nodes 16-436 and 628-1012 on
+  the left (since the EXE fence rules, 2026-12-06: no left fence in TR4 chunks 48-156, its texture id names a missing
+  shape; 192-436 keep the barrier's tube), 16-435 and 613-1011 on the right (not in the tunnel 1016-15; the right
+  side's gap 436-612 is the barrel stretch's fence without a tube), 0.3 ... 0.95 m above the road, 0.8 ... 2.8 m
+  outside the wall: 203 lamps left, 205 right (remeasured 2026-12-06 with the 0.9 m fences; before 250 + 205).
+  The remeasurement keeps only hits 0.2 ... 1.5 m above the road (the check's window; -1 ... 7 m took a low 17A0
+  hit at node 624). 18 left lamps (nodes 304-352 on the barrier tube, 940-984 on the lower fence) are 0.28 ... 0.30 m
+  from the model, just under the check's MIN_CLEAR 0.3 (open).
 - Class `edge_tube`: energy 5.0, range 16 m, attenuation 1.0, inset 0.4 m (off the barrier towards the road),
   colour (220,230,255) (the tube texels, rows 19-22, (122,124,142) scaled), `"outside": 1.0`, reflection size 0.3 m,
   radiance 8, `length` 0; gain 1.0. The car reflects each as a sphere: the tube as a segment needs its axis in the
@@ -559,7 +564,7 @@ them (thin lines of light along the car's sides on TR4).
   | Track | Texture | What | Threshold | uv box | Strength |
   |---|---|---|---|---|---|
   | TR4 | 0/12A0, 0/17A0 | barrier at the road edge (strip 2 / 7, 282 chunks): blue-white light tube on top | 0.55 ... 0.85 | v 0.25 ... 0.53 (tube rows; the grille below not) | 6 |
-  | TR4 | 0/GA00 | barrier fence (left / right fence, 389 chunks): the same tube | 0.55 ... 0.85 | v 0 ... 0.35 | 6 |
+  | TR4 | 0/GA00 | barrier fence (left / right fence, 280 chunks; 389 before the EXE fence rules): the same tube | 0.55 ... 0.85 | v 0 ... 0.35 | 6 |
   | TR4 | 0/06C0 | tunnel ceiling: 2 × 2 amber bars | 0.42 ... 0.6 | v 0.08 ... 0.42 (the orange speckle stays below) | 4 |
   | TR4 | 0/09C0 | arch 88-91: 2 × 2 amber bars | 0.25 ... 0.45 | v 0.05 ... 0.4 | 4 |
   | CY1 | 12/C000 | round ceiling lamp with halo | 0.3 ... 0.8 | - | 4 |

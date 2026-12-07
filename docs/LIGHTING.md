@@ -755,7 +755,7 @@ positions) and is not loaded at run time; its `head_*` fields are partly wrong (
 | TR4 | tunnels_TR4 | tunnel_ceiling ×4 groups | 24 + 24 + 4 + 4 | 255,160,40 | 1.0 | |
 | TR4 | street_TR4 | street_globe | 4 | 255,254,210 | 1.0 | |
 | TR4 | fire_TR4 | fire_barrel | 98 | 255,170,60 | 1.0 | anim delay 16, frame_gain 0.788 / 0.706 / 0.794 / 1.0 / 0.79 |
-| TR4 | edge_TR4 | edge_tube ×2 (left / right) | 250 + 205 | 220,230,255 | 1.0 | |
+| TR4 | edge_TR4 | edge_tube ×2 (left / right) | 203 + 205 | 220,230,255 | 1.0 | |
 | TR4 | signs_TR4 | flasher ×2 (left / right lens) | 6 + 6 | 255,253,157 | 1.0 | slot 26, delay 10, frame_gain [0, 1] / [1, 0] |
 | TR4 | signs_TR4 | neon_sign | 2 | per frame 217,109,255 / 240,59,255 / 149,84,255 | 1.0 | slot 20, delay 2, frame_gain 0.35 / 0.59 / 1.0, frame_rgb |
 | TR4 | signs_TR4 | neon_strip ×3 (spot 1 / 2 / 3) | 3 + 3 + 3 | 255,168,138 | 1.0 | slot 44, delay 14, each spot on in its frame only |

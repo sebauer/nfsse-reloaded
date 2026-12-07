@@ -72,7 +72,7 @@ The full list is [TODO.md](TODO.md). The most visible ones:
 - No opponents, traffic or police, no car-to-car collisions.
 - Tunnels are darker than in the game; tunnels without painted lamps (AL1, AL3, CL2, TR7, ...) are dark, the cars
   have no headlights yet. No lights at the street lamps yet.
-- Some track glitches: misplaced fences on AL1, vertical jitter over hill crests.
+- Some track glitches: vertical jitter over hill crests.
 - No particle effects (dust, tyre smoke, sparks); the engine sound of the bonus car TRAFC is off.
 - Developed on macOS (Apple silicon), also runs on Windows 11; Godot 4.7.
 - Retina Macs render at the logical window size (hi-DPI off, scaled up by macOS, slightly soft); on a slow GPU
