@@ -193,6 +193,10 @@ static reading, not checked by emulation or in the game.
   `--norubber`; F3 shows gap and factors. Check `verify/rubber_band.gd` (in run_all.sh). Extra load cost AL1 ~1 s
   (two more profiles, cached).
 - [ ] Rubber band: tune the RB_* constants by driving (owner).
+- [x] Debug track map (2026-12-07, `debug_map.gd`, `F4`, `--nodebugmap`): whole track at the left, one dot per car
+  (entry list {car, kind, colour}: traffic / police can be added), gap and speed of the nearest opponent ahead /
+  behind. Open: the game's real map dot colours (fixed palette indices per race slot, table [0x5d5e8]; the RGB of
+  those race-palette entries is not traced, so the dots use the car's paint colour).
 - [ ] Stage 3: lane changes and overtaking by steering (`AiDriver.offset`, then into the profile), awareness of the
   player and of each other, more opponents and a grid.
 - [ ] Car-to-car collisions (see Physics), opponent sound (engine, tyres, horn), skid marks, headlights for the

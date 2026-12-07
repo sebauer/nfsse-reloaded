@@ -16,6 +16,7 @@ var body: Node3D
 var car_mesh: CarMesh     # the game's 3D model of the car (null: box placeholder)
 var cam: Camera3D
 var hud: Label
+var debug_map: DebugMap     # Reloaded's debug track map (debug_map.gd, F4; --nodebugmap hides it at startup)
 var status: Label
 var sliders := {}            # param -> HSlider
 var car_select: OptionButton
@@ -988,6 +989,8 @@ func _build_ui() -> void:
 	layer.add_child(dbg)
 	game_hud.debug_label = dbg   # F3 cycles it, hud.gd keeps it below the bar
 	if "--nodebug" in OS.get_cmdline_user_args(): dbg.mode = 0   # debug overlay off at startup (screenshots)
+	debug_map = DebugMap.new(); debug_map.debug_box = dbg; debug_map.hud = game_hud; layer.add_child(debug_map)
+	if "--nodebugmap" in OS.get_cmdline_user_args(): debug_map.visible = false
 
 	# two panels at the right edge: game settings (F1, open) and, beside it on its left, the physics panel (F2, closed)
 	var box := _ui_panel_box(layer); ui_panel = box.get_parent().get_parent() as PanelContainer
@@ -1510,13 +1513,17 @@ func _process(dt: float) -> void:
 	_car_lights(dt)
 	var d := car.dbg
 	var gname := "%s (%s; A/Z shift, T)" % [car.gear_name(), "auto" if car.auto_shift else "manual"]
-	hud.text = "%s   %3d km/h   Gear %s   %5d rpm%s\nSlip angle F %5.1f°  R %5.1f°   Grip usage F %3d%%  R %3d%%\nGrip limit F %4.1f  R %4.1f m/s²   Long. %5.1f  Lat. %5.1f m/s²   Yaw %5.1f°/s\nSteering %s %5.1f  effective %5.1f (1/256 circle)%s%s\n%s\nArrows/WASD · R = reset · H = horn · C = view · B = look back · F1 = settings · F2 = physics · F3 = this text / FPS graph · F8 = HUD · gamepad" % [
+	hud.text = "%s   %3d km/h   Gear %s   %5d rpm%s\nSlip angle F %5.1f°  R %5.1f°   Grip usage F %3d%%  R %3d%%\nGrip limit F %4.1f  R %4.1f m/s²   Long. %5.1f  Lat. %5.1f m/s²   Yaw %5.1f°/s\nSteering %s %5.1f  effective %5.1f (1/256 circle)%s%s\n%s\nArrows/WASD · R = reset · H = horn · C = view · B = look back · F1 = settings · F2 = physics · F3 = this text / FPS graph · F4 = track map · F8 = HUD · gamepad" % [
 		car.car_name, int(car.v_long * 3.6), gname, int(car.rpm), "  [Rally]" if car.mode_m else "",
 		d.get("slip_f", 0.0), d.get("slip_r", 0.0), int(d.get("sat_f", 0.0) * 100), int(d.get("sat_r", 0.0) * 100),
 		d.get("lim_f", 0.0), d.get("lim_r", 0.0), d.get("ax", 0.0), d.get("ay", 0.0), rad_to_deg(car.yaw_rate),
 		"pad" if car.steer_analog else "keys", car.steer, car.steer_eff,
 		"   Squeal" if car.squeal else "", "   Skid marks" if car.skid_f or car.skid_r else "", _track_hud()]
 	if opponent != null and road != null: hud.text += "\n" + opponent.ai.rubber_text()
+	if debug_map.visible:                                   # the map's cars: one entry per CarModel
+		debug_map.road = road
+		debug_map.entries = [{"car": car, "kind": "player"}]
+		if opponent != null: debug_map.entries.append({"car": opponent.car, "kind": "opponent"})
 	if shot_frames >= 0:
 		shot_frames += 1
 		if shot_frames > 60: fps_acc += Vector2(dt, 1.0)      # --print-fps: mean frame time from frame 60 on

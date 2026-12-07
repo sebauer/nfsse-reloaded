@@ -62,7 +62,11 @@ Controls: arrows (or W / S / D), `A` / `Z` = shift up / down, `T` = automatic / 
 `F1` = game settings panel (car, track and its texture variant; under them "Configure Race…" (popup: Time trial or Duel against one AI opponent: track, variant, your car, opponent car, strength 0.6 ... 1 and the "Rubber band" checkbox (default on; docs/AI_DRIVER.md "Rubber band"); "Start race" turns the race simulation on and restarts with the countdown) and "Cancel Race" (enabled only during a race: back to free driving, opponent removed); view, driving options, sound, soft shadows, shadow distance, car materials and reflections; open at startup, right edge below the game HUD's bar), `F2` = physics
 panel of the car (PBS sliders, Reload / Reset / Export JSON and the status line; closed at startup, beside the game
 settings panel), `F3` = Reloaded's debug overlay (top left below the game HUD's bar; cycles off -> debug text + FPS
-line -> debug text + FPS line + frame-time graph, text + FPS line at startup), `F8` = the game's HUD (the game's HUD
+line -> debug text + FPS line + frame-time graph, text + FPS line at startup), `F4` = Reloaded's debug track map
+(debug_map.gd, on at startup, `--nodebugmap` hides it: the whole track at the left below the debug text and above
+the tachometer, open roads as a tall strip, circuits as a compact square, start / finish marked; every car a dot in
+its paint colour (an assumption: the game colours its map dots per race slot, see debug_map.gd), the player with a
+white ring; the nearest opponent ahead and behind gets its gap along the road in m and its speed in km/h), `F8` = the game's HUD (the game's HUD
 key), gamepad (left stick, triggers, A = handbrake). `P` is kept free for the game's pause (not ported yet).
 The graph shows the frame times of the last 5 s (green up to 60 FPS, yellow up to 30 FPS, red above, scale
 40 ... 100 ms, clipped spikes with a red cap); the FPS line averages over the last second and adds the worst frame
