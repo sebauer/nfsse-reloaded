@@ -192,7 +192,17 @@ static reading, not checked by emulation or in the game.
   countdown, after the finish, with the player standing or crashed. Race setup checkbox "Rubber band" (default on),
   `--norubber`; F3 shows gap and factors. Check `verify/rubber_band.gd` (in run_all.sh). Extra load cost AL1 ~1 s
   (two more profiles, cached).
+- [x] Rubber band stronger + car performance (owner: AI Diablo vs his RX-7 never caught, 2026-12-07, docs/AI_DRIVER.md
+  "Rubber band"): both directions stronger (dead zone ±30 m, full at 250 m; ahead strength − 0.12, cap − 12 %;
+  behind strength 0.95 (1.0 hit a wall after a hop), power +25 %); ahead scaled by the opponent car's advantage over
+  the player's (calibrated top speed, 0-160 km/h, lateral limit): up to cap 0.80 at 250 m and 0.65 from 800 m,
+  referred to the player car's top speed. `verify/rubber_band.gd`: Diablo vs RX-7 both ways. AI launch (docs "Start"):
+  revs in N in the countdown (calibrated pedal per car), no 245 throttle cap during the launch (Diablo AL1 6.6 → 5.4 s
+  to 100 km/h with a countdown).
 - [ ] Rubber band: tune the RB_* constants by driving (owner).
+- [ ] Player launch: the player's automatic start (shift key with the throttle) is slower than revving in N first
+  (Diablo 7.2 s vs 5.7 s to 100 km/h); the Diablo's ~4.7 s from the game's data is not reachable in this physics
+  (long first gear, torque table; launch term only while the engine is > 3 m/s ahead of the road speed).
 - [x] Debug track map (2026-12-07, `debug_map.gd`, `F4`, `--nodebugmap`): whole track at the left, one dot per car
   (entry list {car, kind, colour}: traffic / police can be added), gap and speed of the nearest opponent ahead /
   behind. Open: the game's real map dot colours (fixed palette indices per race slot, table [0x5d5e8]; the RGB of

@@ -36,9 +36,11 @@
 ## - Gearbox: the automatic; the selector is set to D (CarModel.set_selector) once the car may start.
 ## - Rubber band (Reloaded's own, optional: `rubber`, needs the player's place through set_player each frame): the
 ##   gap along the road to the player, outside a dead zone, blends the profile towards one built for a lower strength
-##   (ahead: plus a cap on the target speed) or for strength RB_STRENGTH_BEHIND and the car's top speed with more
+##   (ahead: plus a cap on the target speed, stronger and down to the player car's top speed when the opponent's car
+##   outperforms the player's: rb_strong) or for strength RB_STRENGTH_BEHIND and the car's top speed with more
 ##   engine power (behind: plus CarModel.power_scale on straights). Neutral before the start, past the finish line and
 ##   while the player stands or crashes. The constants RB_* below are the knobs (docs/AI_DRIVER.md "Rubber band").
+## - Start: revs in N during the countdown (and without one where it pays), then D at full throttle (_launch_cal).
 class_name AiDriver
 extends RefCounted
 
@@ -63,20 +65,32 @@ const STEER_LEAD := 0.15           # s of travel ahead at which the steering tak
 const STUCK_TIME := 4.0            # s without 2 m of progress (not holding, not finished): recover
 const CRASH_TIME := 8.0            # s in the crash mode: recover
 const WRONG_WAY_TIME := 2.5        # s pointing more than 100 degrees off the road: recover
-const FINISH_GRIP := 2.0           # open roads past the finish line: CarModel.grip_scale (owner: 2.0; AL1 Viper stops in ~215 m, not 440)
+const LAUNCH_V := 27.78            # m/s (100 km/h): the launch calibration's target
+const LAUNCH_PEDALS := [0, 96, 112, 128, 144, 160, 176, 192, 208, 224, 240, 255]   # revving pedals tried
+const LAUNCH_RPM_TOL := 50         # rpm under the revving limit that counts as reached
+const LAUNCH_END_V := 15.0         # m/s: the launch (no THROTTLE_TURN cap) ends here, at the first upshift or a wide steer
+const LAUNCH_STEER_MAX := 8.0      # units: steering beyond this ends the launch (the cap applies again)
+const PERF_V := 44.44              # m/s (160 km/h): acceleration time of the performance comparison (calibrate)
+const FINISH_GRIP := 2.0          # open roads past the finish line: CarModel.grip_scale (owner: 2.0; AL1 Viper stops in ~215 m, not 440)
 
 # --- rubber band (Reloaded's own; docs/AI_DRIVER.md "Rubber band"). Gap = opponent's distance along the road ahead of
 # the player (m, + = opponent ahead). The effect k (-1 ... +1, + = catch up) is 0 within RB_DEAD, rises smoothly
 # (smoothstep) to full at RB_FULL and follows that target with a first-order lag of RB_TAU seconds.
-const RB_DEAD := 50.0              # m: dead zone either side, no effect
-const RB_FULL := 300.0             # m: full effect from this gap on
+const RB_DEAD := 30.0              # m: dead zone either side, no effect
+const RB_FULL := 250.0             # m: full effect from this gap on
 const RB_TAU := 2.0                # s: time constant of the filter on k (no steps, no oscillation)
-const RB_STRENGTH_AHEAD := 0.10    # ahead: strength lowered by up to this (absolute; at least 0.3): corners and braking
-const RB_SPEED_AHEAD := 0.10       # ahead: target speed capped at (1 - this) x the car's top speed (straights)
-const RB_STRENGTH_BEHIND := 1.0    # behind: strength raised up to this (1.0 = the calibrated limits)
-const RB_POWER_BEHIND := 0.15      # behind: engine power + up to this (CarModel.power_scale), on straights
+const RB_STRENGTH_AHEAD := 0.12    # ahead: strength lowered by up to this (absolute; at least 0.3): corners and braking
+const RB_SPEED_AHEAD := 0.12       # ahead: target speed capped at (1 - this) x cap_ref() at RB_FULL (straights)
+const RB_STRENGTH_BEHIND := 0.95   # behind: strength raised up to this (1.0 = the calibrated limits)
+const RB_POWER_BEHIND := 0.25      # behind: engine power + up to this (CarModel.power_scale), on straights
 const RB_POWER_LAT := [0.3, 0.6]   # power: full while the curve ahead uses less than [0] of the lateral limit, none above [1]
 const RB_PLAYER_STAND := 2.0       # m/s: the player slower than this counts as standing: neutral
+# ahead, scaled by how much the opponent's car outperforms the player's (rb_strong 0 ... 1, set_player_car):
+const RB_SPEED_STRONG := 0.20      # ahead, rb_strong 1: the target speed cap at RB_FULL (instead of RB_SPEED_AHEAD)
+const RB_FAR := 800.0              # m: from RB_FULL to here the cap drops further (smoothstep) ...
+const RB_SPEED_FAR := 0.15         # ... by up to this x rb_strong (rb_strong 1: 0.80 at 250 m, 0.65 from 800 m)
+const RB_PERF_FULL := 0.15         # performance advantage of the opponent's car (fraction) for rb_strong = 1
+# (the cap's reference speed also moves from the opponent's top speed towards the player car's, by rb_strong)
 const RB_NODE_LEN := 6.0           # m per road node (the gap is counted in nodes)
 
 static var _cal_cache := {}        # car name -> calibration
@@ -116,6 +130,9 @@ var laps := 0
 var lap_ticks := PackedInt32Array()
 var _lap_start := 0
 var ticks := 0
+var launching := false             # standing start: in N revving (launch pedal) until it may go and the rpm is up
+var launch_run := false            # after the clutch engaged at the start: no THROTTLE_TURN cap (see LAUNCH_END_V)
+var _held := false                 # a countdown (hold) came before the launch: rev with launch_hold, else launch_free
 var finished := false              # circuits: never; open roads: past the finish line and standing (or stuck there)
 var crossed := false               # open roads: the car has been past the finish line (stays set)
 var dbg := {}
@@ -125,6 +142,11 @@ var player_v := 0.0
 var player_neutral := true         # the player stands, crashed or finished: no rubber band
 var rb_gap := 0.0                  # m, + = this car ahead of the player
 var rb_k := 0.0                    # filtered effect: -1 = full hold back (far ahead) ... +1 = full catch up (far behind)
+var rb_far := 0.0                  # filtered: 0 ... 1 from RB_FULL to RB_FAR ahead (the strong cap's second step)
+var rb_strong := 0.0               # 0 ... 1: the opponent's car outperforms the player's (perf_adv / RB_PERF_FULL)
+var perf_adv := 0.0                # performance advantage of the opponent's car over the player's (fraction, - = slower)
+var player_car := ""               # the player's car name perf_adv was computed for
+var player_vtop := 0.0             # its calibrated top speed (0 = unknown)
 var vmax_lo := PackedFloat32Array()   # rubber band: profile at strength_lo (ahead) and at strength_hi + more power (behind)
 var vmax_hi := PackedFloat32Array()
 var strength_lo := 0.85
@@ -283,7 +305,8 @@ func restart() -> void:
 	progress = float(car.segment); best_progress = progress
 	laps = 0; lap_ticks = PackedInt32Array(); _lap_start = 0; ticks = 0; finished = false; crossed = false
 	car.grip_scale = 1.0
-	rb_k = 0.0; rb_gap = 0.0; player_prog = NAN; player_neutral = true
+	launching = car.selector != 3 and absf(car.v_long) < 0.5; launch_run = false; _held = false
+	rb_k = 0.0; rb_far = 0.0; rb_gap = 0.0; player_prog = NAN; player_neutral = true
 	if rubber: car.power_scale = 1.0
 
 ## The usable range of the line per node (car centre, m from the node, + = right): the verges less LINE_MARGIN; with
@@ -639,7 +662,7 @@ func inputs() -> Array:
 	var v1 := profile_at(fa + 1.0)
 	# rubber band ahead: the target capped below the top speed (straights)
 	if rb_k < 0.0:
-		var vcap := speed_factor() * float(cal.vtop)
+		var vcap := speed_factor() * cap_ref()
 		if vt > vcap: vt = vcap; v1 = minf(v1, vcap)
 	var dec := maxf((vt * vt - v1 * v1) / (2.0 * ds), 0.0) if v1 < vt else 0.0
 	var thr := 0.0; var brk := 0.0
@@ -703,7 +726,7 @@ func inputs() -> Array:
 		var ul := absf(kyaw) * v * v / maxf(lat_limit(absf(v)) * car.grip_scale, 1.0)
 		brk = minf(brk, BRAKE_MAX * sqrt(maxf(1.0 - ul * ul, 0.0)))
 	var units := steer_for_eff(rad_to_deg(eff) * 256.0 / 360.0, _pedal(brk))
-	if absf(units) > 3.0 and car.gear == 0: thr = minf(thr, THROTTLE_TURN)
+	if absf(units) > 3.0 and car.gear == 0 and not launch_run: thr = minf(thr, THROTTLE_TURN)
 	if hold: thr = 0.0; brk = 0.0
 	dbg = {"vt": vt, "e": e, "dec": dec, "alpha": alpha, "err": err_r, "units": units, "trim": steer_trim, "f": f, "eff": eff}
 	return [units, _pedal(thr), _pedal(brk)]
@@ -768,10 +791,23 @@ func gain(v: float) -> float:
 
 ## One physics tick: the inputs, the car's tick, then progress and recovery.
 func tick() -> void:
+	# standing start: rev in N (during the countdown, and without one as long as it pays, calibrate's launch_free) then
+	# D at full throttle: the clutch engages at high revs (the first gear's launch term, see _launch_cal)
+	var rev := -1
+	if launching:
+		if hold: _held = true
+		var p: int = cal.get("launch_hold" if _held else "launch_free", 0)
+		if not hold and (p == 0 or car.rpm >= launch_rpm(car.pbs, p) - LAUNCH_RPM_TOL):
+			launching = false; launch_run = true
+		else:
+			rev = p
 	# gearbox: the automatic, the selector set to D directly once the car may start
-	if not hold and car.selector != 3: car.set_selector(3)
+	if not hold and not launching and car.selector != 3: car.set_selector(3)
+	if launch_run and (car.gear != 0 or car.v_long > LAUNCH_END_V or absf(car.steer) > LAUNCH_STEER_MAX):
+		launch_run = false
 	if rubber: _rubber()
 	var i := inputs()
+	if rev >= 0: i[1] = rev; i[2] = 0
 	car.drive_tick(i[0], i[1], i[2])
 	ticks += 1
 	_watch()
@@ -835,25 +871,56 @@ func set_player(f: float, v: float, neutral := false) -> void:
 func _rubber() -> void:
 	if is_nan(player_prog): rb_k = 0.0; return
 	rb_gap = (progress - player_prog) * RB_NODE_LEN
-	var target := 0.0
+	var target := 0.0; var far := 0.0
 	if not (player_neutral or hold or _past_line()):
 		target = -signf(rb_gap) * smoothstep(RB_DEAD, RB_FULL, absf(rb_gap))
-	rb_k += (target - rb_k) * minf(1.0 / (TICK * RB_TAU), 1.0)
+		if rb_gap > 0.0: far = smoothstep(RB_FULL, RB_FAR, rb_gap)
+	var a := minf(1.0 / (TICK * RB_TAU), 1.0)
+	rb_k += (target - rb_k) * a
+	rb_far += (far - rb_far) * a
 	if _past_line() or (absf(rb_k) < 1e-4 and target == 0.0): rb_k = 0.0
+	if _past_line() or (rb_far < 1e-4 and far == 0.0): rb_far = 0.0
+
+## The player's car for the rubber band's performance comparison (cached calibration of both cars): perf_adv = the
+## geometric mean of the ratios opponent / player of the top speed, the acceleration (1 / time 0 ... PERF_V) and the
+## mean lateral limit over 20 ... 60 m/s, less 1; rb_strong = clamp(perf_adv / RB_PERF_FULL, 0, 1).
+func set_player_car(pbs: Dictionary) -> void:
+	var pc := calibrate(pbs)
+	player_car = str(pbs.get("_name", "car"))
+	player_vtop = float(pc.vtop)
+	var r_top := float(cal.vtop) / maxf(float(pc.vtop), 1.0)
+	var r_acc := float(pc.t_acc) / maxf(float(cal.t_acc), 0.1)
+	var r_lat := _lat_mean(cal) / maxf(_lat_mean(pc), 1.0)
+	perf_adv = pow(r_top * r_acc * r_lat, 1.0 / 3.0) - 1.0
+	rb_strong = clampf(perf_adv / RB_PERF_FULL, 0.0, 1.0)
+
+static func _lat_mean(c: Dictionary) -> float:
+	var s := 0.0; var n := 0
+	for i in CAL_SPEEDS.size():
+		if CAL_SPEEDS[i] >= 20.0 and CAL_SPEEDS[i] <= 60.0: s += float(c.lat[i]); n += 1
+	return s / maxf(n, 1)
 
 ## Rubber band factors now: effective strength, target speed cap (x top speed), engine power (CarModel.power_scale).
 func strength_eff() -> float:
 	return lerpf(strength, strength_hi if rb_k > 0.0 else strength_lo, absf(rb_k))
 
+## Ahead: (1 - RB_SPEED_AHEAD .. RB_SPEED_STRONG by rb_strong) x |k|, less RB_SPEED_FAR x rb_strong x rb_far.
 func speed_factor() -> float:
-	return 1.0 - RB_SPEED_AHEAD * maxf(-rb_k, 0.0)
+	if rb_k >= 0.0: return 1.0
+	return 1.0 - lerpf(RB_SPEED_AHEAD, RB_SPEED_STRONG, rb_strong) * -rb_k - RB_SPEED_FAR * rb_strong * rb_far
+
+## Reference of the ahead cap: the opponent's top speed, moved towards the player car's lower one by rb_strong.
+func cap_ref() -> float:
+	var vt := float(cal.vtop)
+	if player_vtop <= 0.0: return vt
+	return lerpf(vt, minf(vt, player_vtop), rb_strong)
 
 ## One line for main.gd's debug text (F3).
 func rubber_text() -> String:
 	if not rubber: return "Opponent rubber band off"
-	return "Opponent rubber band: gap %+6.0f m%s   k %+5.2f   strength %.2f   speed x%.3f   power x%.3f" % [
+	return "Opponent rubber band: gap %+6.0f m%s   k %+5.2f   strength %.2f   speed x%.3f (cap %.0f m/s)   power x%.3f   car %+.0f%% vs %s (strong %.2f)" % [
 		rb_gap, " (neutral)" if player_neutral or hold or _past_line() else "", rb_k, strength_eff(), speed_factor(),
-		car.power_scale]
+		speed_factor() * cap_ref() if rb_k < 0.0 else INF, car.power_scale, perf_adv * 100.0, player_car, rb_strong]
 
 ## Open roads: the car is past the finish line (or has been: crossed).
 func _past_line() -> bool:
@@ -887,13 +954,15 @@ static func calibrate(pbs: Dictionary) -> Dictionary:
 	var key: String = str(pbs.get("_name", "car"))
 	if _cal_cache.has(key): return _cal_cache[key]
 	var c := _test_car(pbs)
-	# acceleration run to the top speed, then the brake run
-	var vtop := 0.0; var same := 0
-	for _t in 30 * 90:
+	# acceleration run to the top speed (time to PERF_V: the rubber band's performance comparison), then the brake run
+	var vtop := 0.0; var same := 0; var t_acc := -1.0
+	for t in 30 * 90:
 		c.drive_tick(0.0, 255, 0)
+		if t_acc < 0.0 and c.v_long >= PERF_V: t_acc = (t + 1) / TICK
 		if c.v_long > vtop + 0.02: vtop = c.v_long; same = 0
 		else: same += 1
 		if same > 60: break
+	if t_acc < 0.0: t_acc = 60.0
 	var brake: Array = []; brake.resize(CAL_SPEEDS.size()); brake.fill(0.0)
 	var cnt: Array = []; cnt.resize(CAL_SPEEDS.size()); cnt.fill(0)
 	var prev := c.v_long
@@ -913,9 +982,46 @@ static func calibrate(pbs: Dictionary) -> Dictionary:
 	var gn: Array = []
 	for v0: float in CAL_SPEEDS:
 		gn.append(_gain_test(pbs, minf(v0, vtop - 1.0)))
-	var r := {"lat": lat, "brake": brake, "vtop": vtop, "gain": gn}
+	var r := {"lat": lat, "brake": brake, "vtop": vtop, "gain": gn, "t_acc": t_acc}
+	_launch_cal(pbs, r)
 	_cal_cache[key] = r
 	return r
+
+## The launch through the driver interface (stand in N with the throttle pedal p, set_selector(3), throttle 255): the
+## pedal with the shortest time to LAUNCH_V, once with unlimited revving (a countdown: `launch_hold`, its time
+## `t_launch_hold`) and once with the revving counted (no countdown: `launch_free`, `t_launch_free`); pedal 0 = no
+## revving, straight into D. Revving in N is what the player can do in the countdown too: with the clutch engaging at
+## high revs, the first gear's launch term (0x3f05b: force from the engine / road speed difference, throttle > 250)
+## gives wheelspin and the full grip instead of the torque table at idle (Diablo 7.0 -> 5.7 s to 100 km/h).
+static func _launch_cal(pbs: Dictionary, r: Dictionary) -> void:
+	for free in [false, true]:
+		var best := INF; var bp := 0
+		for p in LAUNCH_PEDALS:
+			var t := _launch_test(pbs, p, free)
+			if t < best - 0.01: best = t; bp = p
+		r["launch_free" if free else "launch_hold"] = bp
+		r["t_launch_free" if free else "t_launch_hold"] = best
+
+## Ticks to LAUNCH_V (in s): rev in N with pedal p (until the rpm stands at its limit), D, throttle 255. free: the
+## revving counts.
+static func _launch_test(pbs: Dictionary, p: int, free: bool) -> float:
+	var c := CarModel.new()
+	c.load_pbs(pbs); c.driver = true
+	var n := 0
+	if p > 0:
+		var lim := launch_rpm(pbs, p)
+		while n < 90 and c.rpm < lim - LAUNCH_RPM_TOL:
+			c.drive_tick(0.0, p, 0); n += 1
+		if not free: n = 0
+	c.set_selector(3)
+	for t in 30 * 15:
+		c.drive_tick(0.0, 255, 0)
+		if c.v_long >= LAUNCH_V: return (n + t + 1) / TICK
+	return INF
+
+## The rpm the engine stands at in N with throttle pedal p (0x3ea98: the limit redline x pedal / 256).
+static func launch_rpm(pbs: Dictionary, p: int) -> int:
+	return (int(pbs.get("redline", 6000)) * p) >> 8
 
 static func _bin(v: float) -> int:
 	var best := 0

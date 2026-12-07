@@ -31,7 +31,7 @@ force (pedal × (lim_f + lim_r)) follow, plus the lateral cap `lat_max` (`0x40f5
 **Reloaded addition: `CarModel.power_scale`** (default 1.0 = the game; the multiply is skipped at 1.0, bit-identical).
 It multiplies the engine's positive drive force in `_engine` (`0x3ed68`: torque table × pedal, or the first-gear launch
 term), before `drive_scale`; engine braking, drag and the rev limiter are untouched (so the top speed, rev-limited for
-most cars, hardly changes: Viper 71.80 → 71.82 m/s at 1.15). Only the AI driver's rubber band sets it (up to 1.15 on
+most cars, hardly changes: Viper 71.80 → 71.82 m/s at 1.15). Only the AI driver's rubber band sets it (up to 1.25 on
 straights while far behind the player, docs/AI_DRIVER.md "Rubber band"); `reset()` puts it back to 1.0.
 
 Nitro (engine force block `0x3ed8e`, checked by emulation: `verify/emu/nitro.py`): with the clutch engaged a boost

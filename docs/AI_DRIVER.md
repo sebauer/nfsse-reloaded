@@ -110,7 +110,7 @@ partly). `build_ms` holds it; `verify/ai_drive.gd` prints it.
   pedal 200 (physics: above 200 the game halves the steering, 0x40e05), at most 0.3 while the front axle slides
   (front_flags 4), and at most BRAKE_MAX × √(1 − u²), u = the lateral acceleration the steering asks for / the
   calibrated limit (friction circle, as in the backward pass; with the brake applied at once instead of ramped, a
-  Viper braking on the landing of a hop on AL3 slid into the wall without it). Throttle up to pedal 255 (245 while steering in 1st gear: no launch wheelspin). The pedal values
+  Viper braking on the landing of a hop on AL3 slid into the wall without it). Throttle up to pedal 255 (245 while steering more than 3 units in 1st gear: no launch wheelspin in slow corners; not during the start's launch, see "Start"). The pedal values
   (0 ... 1 in the controller) are set as pedals 0 ... 255 directly: no ramps (stage 2 went through the analog input
   path, whose throttle ramp made 1.0 unusable: 0.999 at most).
 - Steering: curvature = the line's curvature 0.15 s ahead (feed-forward) + pure pursuit of the error to the line:
@@ -122,7 +122,47 @@ partly). `build_ms` holds it; `verify/ai_drive.gd` prints it.
   12 m/s, × 2 above brake pedal 200, the speed term with the game's 32-bit wrap, all with the speed and brake pedal
   the coming tick uses), set directly (`drive_tick`). Where the wanted angle falls in a gap of the wrap, the side the
   steering is on now is kept (0.02 units off the edge). In the air the steering holds the road's curve.
-- Gearbox: the automatic. `set_selector(3)` (N → D) once the car may start.
+- Gearbox: the automatic. `set_selector(3)` (N → D) once the car may start (after revving, see "Start").
+
+## Start (2026-12-07)
+
+The owner saw the AI Diablo start slowly (over 6 s to 100 km/h on AL1, no quicker than the RX-7). Cause: the AI
+engaged D at idle. With the clutch engaging at idle the first gear pulls from the torque table at low rpm; with the
+engine revved in N it engages with the first gear's launch term (`0x3f05b`, throttle > 250, engine more than 3 m/s
+ahead of the road speed: force = difference × 1.25, i.e. wheelspin at the grip limit until the rpm meets the road).
+The AWD Diablo has no rear wheelspin branch of its own (`front_drive` > 0), so this term is its only launch. Revving
+in N is what a player can do in the countdown too (no physics change).
+
+- `calibrate()` also measures the launch (`_launch_cal`): per car the revving pedal p (rpm limit redline × p / 256)
+  with the shortest time 0 ... 100 km/h after `set_selector(3)` and throttle 255, with unlimited revving
+  (`launch_hold`, a countdown) and with the revving counted (`launch_free`, no countdown; 0 = straight into D).
+- The driver (`launching` after `restart()` with the car standing in N): revs with `launch_hold` during `hold` (the
+  countdown), else with `launch_free`; selects D once it may go and the rpm stands at the limit (`LAUNCH_RPM_TOL`).
+  Then `launch_run`: no `THROTTLE_TURN` cap (the start blend steers about 4.6 units at a standstill, which capped
+  the throttle at 245 and cut the launch term) until the first upshift, `LAUNCH_END_V` 15 m/s or more than
+  `LAUNCH_STEER_MAX` 8 units of steering. After a recovery (in D) nothing changes.
+- The start blend's profile (about 32 m/s at the kink where the blend leaves the grid offset) never holds the car
+  back: the target stays 4 ... 18 m/s above the speed through the launch (all 8 cars, AL1).
+
+0 ... 100 km/h (s; "best" = flat ground through the driver interface, revving pedal in brackets; "player" = the
+automatic with the shift key pressed together with the throttle, accel.gd's start; AI on AL1 from the grid, which
+goes downhill after about 5 s, so AL1 times are below the flat ones):
+
+| car | player | best, countdown | best, no countdown | AI AL1 before | AI AL1 now, no countdown | AI AL1 now, countdown |
+|---|---|---|---|---|---|---|
+| Viper | 5.47 | 5.03 (176) | 5.30 (0) | 5.37 | 5.33 | 5.07 |
+| Diablo | 7.17 | 5.70 (255) | 6.43 (255) | 6.63 | 6.10 | 5.37 |
+| RX-7 | 6.70 | 5.73 (208) | 6.53 (208) | 6.33 | 6.30 | 5.50 |
+| NSX | 7.07 | 6.27 (255) | 6.93 (0) | 6.50 | 6.47 | 5.87 |
+| ZR1 | 5.33 | 4.97 (176) | 5.20 (0) | 5.10 | 5.10 | 4.90 |
+| F512TR | 5.43 | 4.83 (192) | 5.27 (0) | 5.20 | 5.20 | 4.80 |
+| 911 | 5.87 | 5.57 (176) | 5.70 (0) | 5.53 | 5.50 | 5.40 |
+| Supra | 5.50 | 5.27 (128) | 5.37 (0) | 5.23 | 5.20 | 5.13 |
+
+The Diablo's ~4.7 s from the game's data is out of reach in this physics through any pedal sequence (revving
+beyond the best pedal makes it slower for most cars; the Diablo is best at 255): after the launch term ends (about
+11 m/s) its long first gear (to about 28 m/s) pulls with the torque table at about 3.7 m/s². The player's own start
+(shift key with the throttle) does not rev first: 7.2 s for the Diablo (TODO "Player launch").
 
 ## Steering reversals (2026-12-07)
 
@@ -196,7 +236,19 @@ off, so headless uses without a player (`verify/ai_drive.gd`) are unchanged. Off
   countdown (`hold`), the AI past the finish line, the player slower than `RB_PLAYER_STAND`, in the crash mode or past
   the finish line of an open road.
 - Ahead (k < 0): the profile blends towards one built for strength − `RB_STRENGTH_AHEAD` (corners and braking), and
-  the target speed is capped at (1 − `RB_SPEED_AHEAD` × |k|) × the car's top speed (straights).
+  the target speed is capped (straights) at
+
+  cap = (1 − lerp(`RB_SPEED_AHEAD`, `RB_SPEED_STRONG`, s) × |k| − `RB_SPEED_FAR` × s × far) × lerp(vtop_AI, min(vtop_AI, vtop_player), s)
+
+  far = smoothstep(`RB_FULL`, `RB_FAR`, gap), filtered like k; s = `rb_strong`, how much the opponent's car outperforms
+  the player's: perf_adv = (vtop_AI / vtop_player × t_player / t_AI × lat_AI / lat_player)^(1/3) − 1 from both cars'
+  calibration (top speed, time 0 ... 160 km/h of the calibration's full-throttle run, mean lateral limit 20 ... 60
+  m/s), s = clamp(perf_adv / `RB_PERF_FULL`, 0, 1). Equal cars (s = 0): the mild cap 0.88 × the AI's top speed at
+  250 m. Clearly faster AI car (s = 1): 0.80 at 250 m, 0.65 from 800 m, of the player car's top speed (a cap of the
+  Diablo's own 90.5 m/s would never bind against an RX-7 at 70.8). `AiDriver.set_player_car(pbs)` computes it;
+  `Opponent.frame` calls it with the player's car (`player.pbs`) whenever the player's car name changes (the
+  calibration is cached per car: about 150 ms the first time). Examples: Diablo vs RX-7 +15 % (s 1.0), Viper vs RX-7
+  +15 %, F512TR vs RX-7 +21 %, RX-7 vs Diablo −13 % (s 0).
 - Behind (k > 0): the profile blends towards one built for strength `RB_STRENGTH_BEHIND` and the top speed with more
   power, and `CarModel.power_scale` = 1 + `RB_POWER_BEHIND` × k × straightness (full while the curve ahead uses less
   than `RB_POWER_LAT`[0] of the calibrated lateral limit, none above [1]; a Reloaded addition, docs/PORT_STATUS.md).
@@ -206,17 +258,21 @@ off, so headless uses without a player (`verify/ai_drive.gd`) are unchanged. Off
   pedal target takes lerp(base, ahead or behind profile, |k|) per node: the braking points follow the effective
   strength, so the extra power and grip never make the car arrive at a corner too fast. The power hardly raises the
   top speed (rev limiter; Viper 71.80 → 71.82 m/s at 1.15), it shortens the acceleration out of corners.
-- F3 debug text: one line "Opponent rubber band: gap, (neutral), k, strength (effective), speed × (cap factor), power ×".
+- F3 debug text (`rubber_text()`): one line "Opponent rubber band: gap, (neutral), k, strength (effective), speed ×
+  (cap factor, cap in m/s), power ×, car ±% vs <player car> (strong s)".
 
 | constant | default | meaning |
 |---|---|---|
-| `RB_DEAD` | 50 m | dead zone either side of the player: no effect |
-| `RB_FULL` | 300 m | full effect from this gap on (smoothstep between) |
+| `RB_DEAD` | 30 m (was 50) | dead zone either side of the player: no effect |
+| `RB_FULL` | 250 m (was 300) | full effect from this gap on (smoothstep between) |
 | `RB_TAU` | 2 s | filter time constant: larger = calmer, slower reaction |
-| `RB_STRENGTH_AHEAD` | 0.10 | ahead: strength lowered by up to this (0.85 → 0.75; at least 0.3) |
-| `RB_SPEED_AHEAD` | 0.10 | ahead: target speed capped at up to 10 % under the top speed |
-| `RB_STRENGTH_BEHIND` | 1.0 | behind: strength raised up to this (never below the base strength) |
-| `RB_POWER_BEHIND` | 0.15 | behind: up to +15 % engine force on straights |
+| `RB_STRENGTH_AHEAD` | 0.12 (was 0.10) | ahead: strength lowered by up to this (0.85 → 0.73; at least 0.3) |
+| `RB_SPEED_AHEAD` | 0.12 (was 0.10) | ahead, equal cars: target speed capped at up to 12 % under the top speed |
+| `RB_SPEED_STRONG` | 0.20 | ahead, s = 1: the cap at `RB_FULL` instead |
+| `RB_FAR`, `RB_SPEED_FAR` | 800 m, 0.15 | ahead: from `RB_FULL` to `RB_FAR` the cap drops by up to 0.15 × s more |
+| `RB_PERF_FULL` | 0.15 | performance advantage of the opponent's car for s = 1 |
+| `RB_STRENGTH_BEHIND` | 0.95 (was 1.0) | behind: strength raised up to this (never below the base strength); 1.0 put the RX-7 into a wall after a hop on AL1 (node 1084) |
+| `RB_POWER_BEHIND` | 0.25 (was 0.15) | behind: up to +25 % engine force on straights |
 | `RB_POWER_LAT` | 0.3, 0.6 | straightness ramp for the power (share of the lateral limit used by the curve ahead) |
 | `RB_PLAYER_STAND` | 2 m/s | the player slower than this: neutral |
 
@@ -226,16 +282,28 @@ AI too slow in front → lower `RB_SPEED_AHEAD` / `RB_STRENGTH_AHEAD`; oscillati
 or `RB_DEAD`. A changed strength constant rebuilds the profiles on the next load.
 
 Measured (`verify/rubber_band.gd`, Viper, strength 0.85; the scripted player = the AI's own run without the rubber band
-shifted by 300 m, so without it the gap stays 300 m):
+shifted by 300 m, so without it the gap stays 300 m); first version (2026-12-07) → now:
 
-| | gap every 10 s (m) |
-|---|---|
-| AL1, player 300 m ahead | −301 −267 −224 −189 −206 −179 (60 s) |
-| AL1, player 300 m behind | +300 +300 +285 +239 +199 +186 |
-| TR1, player 300 m ahead | −300 −271 −242 −225 (40 s) |
-| TR1, player 300 m behind | +300 +283 +249 +232 |
+| | gap every 10 s (m), first version | now |
+|---|---|---|
+| AL1, player 300 m ahead | −301 −267 −224 −189 −206 −179 (60 s) | −295 −237 −172 −140 −170 −143 |
+| AL1, player 300 m behind | +300 +300 +285 +239 +199 +186 | +300 +300 +271 +203 +153 +140 |
+| TR1, player 300 m ahead | −300 −271 −242 −225 (40 s) | −295 −248 −202 −204 |
+| TR1, player 300 m behind | +300 +283 +249 +232 | +300 +280 +238 +209 |
 
-No wall ticks, no recovery; with the player standing 300 m ahead the run is identical to the one without.
+Mismatched cars on AL1, 150 s, both from the same grid place, the player = the other car's AI run without the rubber
+band (same strength 0.85); gap every 10 s (m). The first version alone capped the Diablo at 0.9 × its own 90.5 m/s,
+which never binds against an RX-7 (70.8 m/s): its gap would be close to the run without.
+
+| | without the rubber band | strong cap with the first version's other constants | now |
+|---|---|---|---|
+| AI Diablo vs player RX-7 | +22 +106 +236 +407 +472 +387 +455 +571 +530 +422 +428 +638 +793 +911 +960 | +21 +106 +200 +194 +138 +84 +142 +195 +210 +123 +121 +226 +295 +270 +209 | +21 +106 +181 +160 +102 +58 +112 +157 +175 +98 +97 +188 +245 +223 +161 |
+| AI RX-7 vs player Diablo | −22 −106 −236 −407 −472 −387 −455 −571 −530 −422 −428 −638 −793 −911 −955 | −21 −106 −231 −386 −436 −333 −350 −418 −333 −317 −308 −449 −537 −600 −606 (1 wall tick, strength 1.0) | −21 −105 −223 −363 −404 −320 −333 −405 −314 −280 −282 −407 −485 −551 −566 |
+
+The Diablo's lead stays at 60 ... 250 m (it is still the faster car through the corners, where only the strength
+reduction acts); the slowest cap was 56.6 m/s. `--check` requires its lead to stay within `MISMATCH_GAP_MAX` 400 m
+from 40 s on, and the RX-7 behind to end closer than without the rubber band. No wall ticks, no recovery; with the
+player standing 300 m ahead the run is identical to the one without.
 
 ## Recovery
 

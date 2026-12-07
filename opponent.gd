@@ -71,6 +71,8 @@ func frame(dt: float, cam: Camera3D) -> void:
 	if road == null: return
 	ai.hold = race_start != null and race_start.enabled and race_start.clock < START_CLOCK
 	if ai.rubber:
+		# the player's car for the performance comparison (calibrated once per car; again after a car change)
+		if ai.player_car != str(player.pbs.get("_name", "car")): ai.set_player_car(player.pbs)
 		ai.set_player(ai.node_f(player), player.v_long, player.crashed or RaceEnd.status(road, player.segment) == 2)
 	ai.step(dt)
 	var rp := car.render_pos(); var rh := car.render_heading()
