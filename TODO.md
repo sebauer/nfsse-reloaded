@@ -171,6 +171,16 @@ static reading, not checked by emulation or in the game.
   `PASS_TRIGGER_T` 3 s), following gap (`FOLLOW_T` 0.5 s + 4 m), the alongside rule (`SIDE_MARGIN` 0.6 m), the
   defend's feel (`DEF_RANGE` 30 m, `DEF_EARLY` 80 m; too often / too late?), the horn's loudness and Doppler; all
   constants in docs/AI_DRIVER.md "Racecraft". Open: racecraft between AIs only gets used with more opponents.
+- [x] Racecraft: the AI braked behind a slowing player down to a standstill instead of passing (owner, 2026-12-07; fixed
+  the same day, docs/AI_DRIVER.md "Racecraft"): cause a running pass was never re-targeted when the car moved into the
+  target lane (a player on the racing line), and the path was checked at the other car's place now. Now: the path is
+  checked where the AI will reach the car (a merge done by then is a way out), the car's lateral speed is predicted,
+  a running pass gets a new target, the merge is as hard as needed up to the grip (`MOVE_GRIP` 0.9) to be done before
+  the car, a slow / standing car is passed wherever there is room (corner side only a tie-break). Checks g / h / i / w
+  in `verify/ai_racecraft.gd`.
+- [ ] To check in the game (owner): brake in front of the AI from 50 m to a stop, on the line and off it: it should go
+  around without braking much; lateral moves are now harder when the gap is short (up to 90 % of the grip left): too
+  abrupt? `MOVE_GRIP`. Known limit: a car swerving across the AI's side while it is alongside can still be hit.
 - [ ] Optional later: cap the player's yaw change from hits (the hitter spins as much as the hit car: equal lever
   arms in a corner-to-corner hit), AI push resistance (heavier / steadier AI under contact), damage.
 - [ ] Not done from the game's contact code: a crashing human crashes any car it touches; the AI car's crash through

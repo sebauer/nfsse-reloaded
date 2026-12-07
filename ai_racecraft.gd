@@ -6,29 +6,42 @@
 ## Per tick, before the driver's inputs (AiDriver.tick -> update()):
 ## - Perception: every other car within LOOK_BEHIND ... LOOK_AHEAD along the AI's line (circuits wrap): distance along
 ##   the line (centre to centre, + = ahead), lateral place (m right of the node line), speed along the road, half
-##   width across and half length along the road (the crash box turned by its heading), bumper gap.
+##   width across and half length along the road (the crash box turned by its heading), bumper gap, and for a car ahead
+##   its lateral place where the AI will reach it (`lp`: its lateral speed for the time to the meeting, at most
+##   PREDICT_T; a car on the racing line swings across the road).
 ## - A plan is a lateral target `plan_t` in road coordinates (m right of the node line, constant over the plan): while
 ##   it runs the driver's reference is that lateral instead of the racing line (shift_at(): the shift from the line to
 ##   it, with its slope and the curvature difference for the pursuit and the feed-forward). Every change of the plan
 ##   (start, new target, end) hands the jump at the car to the driver's rejoin, which merges smoothly within the lateral
-##   budget MOVE_ACCEL (AiDriver.rc_jump, the same quintic merge as a change of `offset`). A target relative to the road
+##   budget MOVE_ACCEL (AiDriver.rc_jump, the same quintic merge as a change of `offset`; a pass as hard as it must be
+##   to be done before the car is reached, up to MOVE_GRIP of the grip the line's curve leaves). A target relative to the road
 ##   instead of the scalar `offset` relative to the racing line, because the racing line swings across the whole road
 ##   on the straights (AL1: 7 m within 500 m): a constant offset from it would not hold a place beside a car.
 ##   Kinds: PASS (beside the car ahead until RETURN_GAP past it), SIDE (keep clear of a car alongside), DEFEND (the
 ##   inside of the next corner until its apex).
-## - Alongside (any car whose bumpers overlap ours within SIDE_LONG): the reference ahead must keep SIDE_MARGIN to it on
+## - Alongside (any car beside us whose bumpers overlap ours within SIDE_LONG; a car in the same lane is followed or
+##   passed, not alongside): the reference ahead must keep SIDE_MARGIN to it on
 ##   the side we are on; if the plan (or the line) would come closer, the target is set to the nearest lateral that
 ##   keeps it (only ever away from that car); with no room left (squeezed against the verge) the AI drops back
 ##   (speed cap: that car's speed - SQUEEZE_DV) unless it is ahead of it.
-## - Passing: the nearest car ahead in the corridor of the planned path (lateral gap below CORRIDOR_MARGIN), slower
-##   than the AI's own profile there by PASS_DV, within reach (PASS_TRIGGER_T / _GAP): candidates left and right of
-##   every car in the pass window (PASS_MARGIN beside each), within the usable range (AiDriver lat_lo / lat_hi: the
-##   verges less half a car width + 0.3 m) over the whole window, clear of every other car in it and of faster cars
-##   coming from behind on that side; the smaller move wins, SIDE_PREF for the side that fits the next corner (the
-##   inside unless it is longer than LONG_CORNER, then the outside). No candidate: follow, retry every REPLAN_TICKS.
-##   The plan ends RETURN_GAP + RETURN_T x v past the car (back to the line), or when the car is no longer slower or
-##   the room ahead runs out before alongside.
-## - Following: the nearest car ahead in the planned corridor caps the target speed at its speed + FOLLOW_K x (gap -
+## - In the way (_blocker): the nearest car ahead that the planned path runs into: the path (the running merge
+##   included) where the AI will be when it reaches that car at the speeds now (bumper gap x v / closing speed, closing
+##   at least CLOSE_MIN) and while alongside it (at most OVERLAP_MAX m), against `lp`, closer than both half widths +
+##   CORRIDOR_MARGIN. A pass merge that is done by then is a way out, not an obstacle.
+## - Passing: the car in the way, slower than the AI's own profile there by PASS_DV, within reach (PASS_TRIGGER_T /
+##   _GAP): candidates left and right of every car in the pass window (PASS_MARGIN beside each), within the usable
+##   range (AiDriver lat_lo / lat_hi: the verges less half a car width + 0.3 m) over the whole window, within the
+##   alongside limits of cars up to SIDE_LONG + SIDE_PASS, clear of every other car in it and of faster cars coming
+##   from behind on that side. Each needs a lateral budget to be done before the car is reached (_accel_for); allowed
+##   up to MOVE_GRIP x (strength x the calibrated lateral limit - the line's curve over that stretch), at least
+##   MOVE_ACCEL. Candidates that make it first, then the smaller move; SIDE_PREF for the side that fits the next corner
+##   (the inside unless it is longer than LONG_CORNER, then the outside), only SIDE_TIE past a car slower than
+##   SLOW_SHARE of the profile (around it wherever there is room). No candidate: follow, retry every REPLAN_TICKS.
+##   While it runs (_repass): the merge is made harder (up to the grip) when it would not be done before the car is
+##   reached; a new target (SWITCH_COST for the other side) when the car moved into the planned path or another car is
+##   in the way. The plan ends RETURN_GAP + RETURN_T x v past the car (back to the line), or when the car is no longer
+##   slower or the room ahead runs out before alongside.
+## - Following: the car in the way caps the target speed at its speed + FOLLOW_K x (gap -
 ##   FOLLOW_MIN - FOLLOW_T x v), and at the closing speed that still stops the closing by FOLLOW_MIN with FOLLOW_BRAKE
 ##   of the calibrated braking deceleration; never below its speed - FOLLOW_DROP (no full stops behind a moving car).
 ## - Speed on a plan's path: a target lateral off the racing line takes the corners on another radius: the target speed
@@ -57,9 +70,11 @@ const PASS_MARGIN := 1.0           # kept to every car in the pass window
 const SIDE_MARGIN := 0.6           # at least this to a car alongside (alongside rule)
 const SIDE_EXTRA := 0.3            # m added when the alongside rule moves the target (no new move for every centimetre)
 const SIDE_LONG := 3.0             # m bumper gap below which a car counts as alongside
+const SIDE_PASS := 2.0             # m: a pass target keeps the alongside limits of cars within SIDE_LONG + this (no flip-flop)
 const SIDE_SOON := 1.0             # s: a car in a lane beside that will be alongside within this counts already
 # --- moves
-const MOVE_ACCEL := 3.0            # m/s^2: lateral acceleration budget of the merges racecraft starts (rejoin: 2)
+const MOVE_ACCEL := 3.0            # m/s^2: lateral acceleration budget of the merges racecraft starts (rejoin: 2) ...
+const MOVE_GRIP := 0.9             # ... a pass up to this share of the grip left (strength x lateral limit - the line's curve)
 const SIDE_ACCEL := 6.0            # m/s^2: the same for moves of the alongside rule (away from a car)
 # --- passing
 const PASS_DV := 1.5               # m/s: the car ahead must be this much slower than the AI's profile at its place
@@ -72,7 +87,14 @@ const REPLAN_TICKS := 15           # ticks between pass attempts while following
 const CORNER_K := 0.004            # 1/m: line curvature from which a node belongs to a corner (radius 250 m)
 const CORNER_LOOK := 250.0         # m: the next corner is looked for this far ahead of the car to pass (defend: DEF_LOOK)
 const LONG_CORNER := 120.0         # m: a longer corner is passed around the outside, a shorter one on the inside
-const SIDE_PREF := 1.5             # m of lateral move a pass on the corner's preferred side may cost more
+const SIDE_PREF := 1.5             # m of lateral move a pass on the corner's preferred side may cost more ...
+const SIDE_TIE := 0.3              # ... only this (a tie-break) past a car slower than SLOW_SHARE of the AI's profile
+const SLOW_SHARE := 0.5
+const SWITCH_COST := 1.0           # m: a new pass target on the other side of the car than the running one costs this more
+const CLOSE_MIN := 1.0             # m/s: closing speed at least this when the meeting place is estimated
+const OVERLAP_MAX := 60.0          # m of the AI's travel alongside a car over which the planned path is checked
+const PREDICT_T := 1.5             # s: a car ahead's lateral place where the AI reaches it: its lateral speed for at most this
+const HURRY := 0.9                 # a running pass merge is made harder when that shortens it below this share
 # --- following
 const FOLLOW_T := 0.5              # s: time gap kept behind a car that cannot be passed (bumper to bumper) ...
 const FOLLOW_MIN := 4.0            # ... + this many metres
@@ -124,6 +146,7 @@ var obs: Array = []                # this tick's perception: {car, f, d, lat, v,
 var rng := RandomNumberGenerator.new()
 var _ticks := 0
 var _replan := 0
+var _move_accel := 0.0             # lateral budget of the running pass merge (m/s^2)
 var _def_corner := -999999         # node of the last corner defended (or found already covered)
 var _hw := 0.96                    # own half width across / half length along the road (this tick)
 var _hl := 2.26
@@ -192,6 +215,7 @@ func update(ai: AiDriver) -> void:
 	var bounds := _side_bounds(ai)
 	_keep_clear(ai, bounds)
 	_maintain(ai, bounds)
+	if plan == Plan.PASS: _repass(ai, bounds)
 	if plan == Plan.NONE: _try_pass(ai, bounds)
 	if plan == Plan.NONE and not ai.crossed: _try_defend(ai, bounds)   # past the finish line: nothing to defend
 	_follow(ai, v)
@@ -216,10 +240,19 @@ func _perceive(ai: AiDriver) -> void:
 		var d := _dist(ai, _f, fo)
 		if d > LOOK_AHEAD or d < -LOOK_BEHIND: continue
 		var h := road.heading[road.node(c.segment)]
-		var vo := CarCollision._vel(c).dot(Vector2(sin(h), cos(h)))
+		var vel := CarCollision._vel(c)
+		var vo := vel.dot(Vector2(sin(h), cos(h)))
 		var ho := _half(c, road)
-		obs.append({car = c, f = fo, d = d, lat = road.lateral(c.segment, p), v = vo, hw = ho.x, hl = ho.y,
-			gap = absf(d) - _hl - ho.y})
+		var lat := road.lateral(c.segment, p)
+		var gap := absf(d) - _hl - ho.y
+		# where it will be across the road when the AI reaches it (a car ahead): its lateral speed (positions advance
+		# 1.25 x v) for the time to the meeting, at most PREDICT_T, kept on the road
+		var lp := lat
+		if d > 0.0 and gap > 0.0:
+			var t := minf(gap / (1.25 * maxf(car.v_long - vo, CLOSE_MIN)), PREDICT_T)
+			var n := road.node(c.segment)
+			lp = clampf(lat + 1.25 * vel.dot(Vector2(-cos(h), sin(h))) * t, -road.verge_l[n] + ho.x, road.verge_r[n] - ho.x)
+		obs.append({car = c, f = fo, d = d, lat = lat, lp = lp, v = vo, hw = ho.x, hl = ho.y, gap = gap})
 
 ## Half width across and half length along the road of a car's crash box, turned by its heading against the road.
 static func _half(c: CarModel, road: TrackRoad) -> Vector2:
@@ -258,7 +291,7 @@ static func _room(ai: AiDriver, f: float, len: float) -> Vector2:
 
 ## Lateral limits [lo, hi] for the AI's centre from the cars alongside (bumpers within SIDE_LONG, or in a lane beside
 ## and alongside within SIDE_SOON): SIDE_MARGIN on the side the AI is on now. Also the car closest to squeezing it.
-func _side_bounds(ai: AiDriver) -> Dictionary:
+func _side_bounds(ai: AiDriver, long := SIDE_LONG) -> Dictionary:
 	var lo := -INF; var hi := INF; var lo_car = null; var hi_car = null
 	var v := ai.car.v_long
 	for o: Dictionary in obs:
@@ -266,7 +299,8 @@ func _side_bounds(ai: AiDriver) -> Dictionary:
 		var beside: bool = absf(_my_lat - o.lat) >= _hw + o.hw
 		var closing: float = maxf((v - o.v) if o.d > 0.0 else (o.v - v), 0.0)
 		var soon: float = o.gap - 1.25 * closing * SIDE_SOON if beside else o.gap
-		if soon > SIDE_LONG: continue
+		if soon > long: continue
+		if not beside and o.gap > 0.0: continue      # in the same lane ahead or behind: following / passing, not alongside
 		if _my_lat >= o.lat:
 			if o.lat + clear > lo: lo = o.lat + clear; lo_car = o
 		elif o.lat - clear < hi: hi = o.lat - clear; hi_car = o
@@ -341,17 +375,94 @@ func _obs_of(c: CarModel) -> Dictionary:
 		if o.car == c: return o
 	return {}
 
-## The nearest car ahead whose lateral place is within the planned path's corridor (CORRIDOR_MARGIN), or {}.
+## The nearest car ahead that the planned path (the running merge included) runs into, or {}: the path where the AI
+## will be when it reaches that car (_meet) and while it is alongside, against the car's lateral place (it keeps it),
+## closer than both half widths + CORRIDOR_MARGIN. A running pass merge that is done by then is a way out, not a block.
 func _blocker(ai: AiDriver) -> Dictionary:
 	var best := {}
 	for o: Dictionary in obs:
 		if o.d <= 0.0 or o.gap < -0.5: continue
-		if absf(o.lat - _plan_lat(ai, o.f)) >= _hw + o.hw + CORRIDOR_MARGIN: continue
+		if not _hits(ai, o): continue
 		if best.is_empty() or o.d < best.d: best = o
 	return best
 
+## Does the planned path come within the corridor of car o from the place the AI reaches it on, alongside it?
+func _hits(ai: AiDriver, o: Dictionary) -> bool:
+	var lim: float = _hw + o.hw + CORRIDOR_MARGIN
+	var v := maxf(ai.car.v_long, 0.0)
+	var m := minf(_meet(ai, o), PASS_WINDOW_MAX)
+	var span: float = minf(2.0 * (_hl + o.hl) * v / maxf(v - o.v, CLOSE_MIN), OVERLAP_MAX)
+	var k := 0.0
+	while true:
+		if absf(o.lp - _plan_lat(ai, _f_ahead(ai, _f, m + k))) < lim: return true
+		if k >= span: return false
+		k = minf(k + 6.0, span)
+	return false
+
+## Line length (m) the AI travels until its front reaches car o's rear at the speeds now (o ahead; closing at least
+## CLOSE_MIN): the bumper gap x v / closing speed (positions of both advance 1.25 x v).
+func _meet(ai: AiDriver, o: Dictionary) -> float:
+	var v := maxf(ai.car.v_long, 0.0)
+	return maxf(o.gap, 0.0) * v / maxf(v - o.v, CLOSE_MIN)
+
+## The fractional node `m` metres of line ahead of fractional node f.
+static func _f_ahead(ai: AiDriver, f: float, m: float) -> float:
+	var r := ai.road
+	var i := int(floorf(f)); var u := f - floorf(f)
+	var s: float = maxf(ai.slen[r.node(i)], 0.1)
+	if m <= (1.0 - u) * s: return f + m / s
+	m -= (1.0 - u) * s; i += 1
+	while true:
+		if not r.closed and i >= r.count - 1: return float(i)
+		s = maxf(ai.slen[r.node(i)], 0.1)
+		if m <= s: return float(i) + m / s
+		m -= s; i += 1
+	return f
+
+## Lateral acceleration a pass merge may use at speed v over the next `len` m: MOVE_GRIP of what the calibrated lateral
+## limit x strength leaves beside the line's curve there, at least MOVE_ACCEL.
+func _grip_accel(ai: AiDriver, v: float, len: float) -> float:
+	var r := ai.road
+	var km := 0.0; var i := int(floorf(_f)); var s := 0.0
+	while s <= len:
+		var n := r.node(i)
+		km = maxf(km, absf(ai.curv[n]))
+		if not r.closed and i >= r.count - 1: break
+		s += ai.slen[n]; i += 1
+	return maxf(MOVE_GRIP * (ai.strength * ai.lat_limit(absf(v)) - km * v * v), MOVE_ACCEL)
+
+## Lateral budget a merge by `amp` m needs to be done within `len` m at speed v (the rejoin's length formula solved
+## for the budget): REJOIN_K x |amp| x max(v, REJOIN_V_MIN)^2 / len^2.
+static func _accel_for(amp: float, v: float, len: float) -> float:
+	var vv := maxf(absf(v), AiDriver.REJOIN_V_MIN)
+	return AiDriver.REJOIN_K * absf(amp) * vv * vv / maxf(len, 1.0) ** 2
+
+## While a pass runs: the merge made harder (up to the grip) when it would not be done before the car is reached;
+## a new target when the car moved into the planned path or another car is in the way.
+func _repass(ai: AiDriver, b: Dictionary) -> void:
+	var o := _obs_of(plan_car)
+	if o.is_empty() or o.d <= 0.0 or o.gap <= 0.0: return
+	var v := ai.car.v_long
+	var rest: float = ai.rj_len - ai._rj_dist(_f) if ai.rj_len > 0.0 else 0.0
+	var m := _meet(ai, o)
+	if rest > m:
+		var amax := _grip_accel(ai, v, m)
+		var amp: float = ai._rejoin_at(_f).x
+		var acc := minf(_accel_for(amp, v, m), amax)
+		var vv := maxf(absf(v), AiDriver.REJOIN_V_MIN)
+		var len := vv * sqrt(AiDriver.REJOIN_K * absf(amp) / acc)
+		if acc > _move_accel and len < HURRY * rest:
+			ai.rc_jump(_f, 0.0, 0.0, acc)
+			_move_accel = acc
+	if _replan > 0: _replan -= 1; return
+	var bl := _blocker(ai)
+	if bl.is_empty(): return
+	if bl.car != plan_car or absf(plan_t - bl.lp) < _hw + bl.hw + CORRIDOR_MARGIN:
+		_try_pass(ai, b, true)
+
 ## Plans a pass of the car ahead in the way (see the class description).
-func _try_pass(ai: AiDriver, b: Dictionary) -> void:
+## `again`: a running pass gets a new target (_repass): no trigger distance, a change of side costs SWITCH_COST.
+func _try_pass(ai: AiDriver, b: Dictionary, again := false) -> void:
 	if _replan > 0: _replan -= 1; return
 	var bl := _blocker(ai)
 	if bl.is_empty(): return
@@ -359,7 +470,7 @@ func _try_pass(ai: AiDriver, b: Dictionary) -> void:
 	var prof: float = ai.profile_at(bl.f)
 	if bl.v >= prof - PASS_DV: return                                   # not slower than the AI wants to be: follow
 	var closing := maxf(v - bl.v, 0.1)
-	if bl.gap > PASS_TRIGGER_GAP + FOLLOW_MIN + FOLLOW_T * v and bl.gap / (1.25 * closing) > PASS_TRIGGER_T: return
+	if not again and bl.gap > PASS_TRIGGER_GAP + FOLLOW_MIN + FOLLOW_T * v and bl.gap / (1.25 * closing) > PASS_TRIGGER_T: return
 	var plan_close := maxf(maxf(v, prof) - bl.v, PASS_DV)
 	var t_clear: float = (maxf(bl.gap, 0.0) + 2.0 * (_hl + bl.hl) + RETURN_GAP) / (1.25 * plan_close)
 	var s_end: float = minf(bl.d + 1.25 * bl.v * t_clear + bl.hl + RETURN_GAP, PASS_WINDOW_MAX)
@@ -370,25 +481,38 @@ func _try_pass(ai: AiDriver, b: Dictionary) -> void:
 	if not cn.is_empty():
 		var inside := -signf(cn.dir)
 		pref = inside if cn.len <= LONG_CORNER else -inside
-	var best := INF; var best_t := 0.0
+	# a slow or standing car: around it wherever there is room, the corner's side only a tie-break
+	var bonus := SIDE_TIE if bl.v < SLOW_SHARE * prof else SIDE_PREF
+	# the merge must be done before the AI reaches the car: as gentle as MOVE_ACCEL when there is the distance, up to
+	# the grip when not; a candidate that even the grip cannot make in time only after every one that can
+	var meet := _meet(ai, bl)
+	var amax := _grip_accel(ai, v, meet)
+	var now := _plan_lat(ai, _f)
+	var best := INF; var best_t := 0.0; var best_a := MOVE_ACCEL
+	b = _side_bounds(ai, SIDE_LONG + SIDE_PASS)
 	for o: Dictionary in obs:
 		if o.d < -(_hl + o.hl) - 2.0 or o.d > s_end: continue
 		for side in [-1.0, 1.0]:
-			var t: float = o.lat + side * (_hw + o.hw + PASS_MARGIN)
+			var t: float = o.lp + side * (_hw + o.hw + PASS_MARGIN)
 			if t < room.x or t > room.y or t < b.lo or t > b.hi: continue
 			if not _clear_of_all(t, v, s_end): continue
-			var score := absf(t - _my_lat) - (SIDE_PREF if pref != 0.0 and signf(t - bl.lat) == pref else 0.0)
-			if score < best: best = score; best_t = t
+			var need := _accel_for(t - now, v, meet)
+			var score := absf(t - _my_lat) - (bonus if pref != 0.0 and signf(t - bl.lp) == pref else 0.0)
+			if need > amax: score += 100.0 + need
+			if again and signf(t - bl.lp) != signf(plan_t - bl.lp): score += SWITCH_COST
+			if score < best: best = score; best_t = t; best_a = clampf(need, MOVE_ACCEL, amax)
 	if best == INF:
 		_replan = REPLAN_TICKS; why = "no room to pass"
 		return
-	_set_plan(ai, Plan.PASS, best_t, bl.car, MOVE_ACCEL)
-	passes += 1
+	if again and absf(best_t - plan_t) < 0.05: return
+	_set_plan(ai, Plan.PASS, best_t, bl.car, best_a)
+	_move_accel = best_a
+	if not again: passes += 1
 
 ## Lateral t keeps PASS_MARGIN to every car in the pass window and no faster car comes from behind there.
 func _clear_of_all(t: float, v: float, s_end: float) -> bool:
 	for o: Dictionary in obs:
-		var near: bool = absf(t - o.lat) < _hw + o.hw + PASS_MARGIN - 0.01
+		var near: bool = absf(t - o.lp) < _hw + o.hw + PASS_MARGIN - 0.01
 		if not near: continue
 		if o.d >= -(_hl + o.hl) - 2.0 and o.d <= s_end: return false
 		# behind: closing on that side within 2 s

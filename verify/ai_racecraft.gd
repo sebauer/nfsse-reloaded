@@ -18,8 +18,18 @@ extends SceneTree
 #                 AI): defend on: the AI moves to the inside once (one defend, inside shift >= DEF_SHIFT_MIN m, at most
 #                 DEF_REVERSALS direction changes of the steering reference against the line (REV_HYST) up to DEF_END), 0 contacts; defend off: no
 #                 move, the same path as without the other car (OFF_SAME)
+#   w  wiring     an Opponent set up as main.gd does (race_cars, humans, prepare()): rc.others = the player's car,
+#                 rc.players = the human (the earlier bug: only this check filled rc.others, the game's AI ignored the player)
+#   g  straight   a car 50 m ahead on the AI's racing line (nodes 229 ...) brakes from the AI's speed at STOP_DECEL
+#                 towards a standstill where the line crosses the middle of the road (about node 316): the AI passes,
+#                 its speed stays above STOP_VMIN of its start speed (before: stale pass target, followed to a stop)
+#   h  standing   a car standing in the middle of the road (node 512) 275 m ahead, the AI at 63 m/s: passes, no braking
+#   i  corner     as g from node 1029, just before the corners at 1055 ... 1090 (reference speed: the lower of the
+#                 start speed and the AI's own minimum there without the other car)
+#   Every car of g / h / i: passed, 0 contacts.
+# Scripted cars head along their own path (a lateral move shows in their velocity, as a driven car's would).
 # Everywhere: no NaN, no wall ticks, no recovery. --check: PASS / FAIL with the values.
-#   Godot --headless --path . -s res://verify/ai_racecraft.gd -- [--check] [--trace] [--case=a|b|c|d|e|f]
+#   Godot --headless --path . -s res://verify/ai_racecraft.gd -- [--check] [--trace] [--case=a|b|c|d|e|f|w|g|h|i]
 const SETTLE_TICKS := 60
 const FOLLOW_GAP_MIN := 3.0
 const FOLLOW_GAP_MAX := 40.0
@@ -30,6 +40,8 @@ const DEF_REVERSALS := 2
 const REV_HYST := 0.5              # m: a lateral move against the line counts from this size on
 const DEF_END := 1075              # f runs until the AI reaches this node (past the apex, about 1060)
 const OFF_SAME := 0.01
+const STOP_DECEL := 3.0            # m/s^2: g / i: the car ahead brakes to a standstill with this
+const STOP_VMIN := 0.6             # g / h / i: the AI's speed stays above this share of its speed at the start ...
 
 var pbs: Dictionary
 var road: TrackRoad
@@ -52,6 +64,8 @@ class Puppet:
 		var h0 := road.heading[road.node(i)]
 		var h := h0 + wrapf(road.heading[road.node(i + 1)] - h0, -PI, PI) * u
 		var p := Vector2(lerpf(a.x, b.x, u), lerpf(a.z, b.z, u)) + Vector2(-cos(h), sin(h)) * lat
+		# heading along its own path (a lateral move shows in its velocity, as a driven car's would)
+		if not first and p.distance_to(car.pos) > 0.01: h = atan2(p.x - car.pos.x, p.y - car.pos.y)
 		car.prev_pos = car.pos; car.prev_heading = car.heading; car.prev_height = car.height
 		car.pos = p; car.heading = h
 		car.segment = road.nearest_segment(p) if first else car.segment
@@ -83,8 +97,12 @@ func _init() -> void:
 		if only in ["", "e"]: ok = _horn(false) and ok
 		if only in ["", "f"]: ok = _defend(true) and ok
 		if only in ["", "f"]: ok = _defend(false) and ok
+		if only in ["", "w"]: ok = _wiring() and ok
+		if only in ["", "g"]: ok = _stop_ahead("g straight", 200, 50.0, 50.0, STOP_DECEL, true) and ok
+		if only in ["", "h"]: ok = _stop_ahead("h standing", 440, 60.0, 275.0, -1.0, false) and ok
+		if only in ["", "i"]: ok = _stop_ahead("i corner", 1000, 50.0, 50.0, STOP_DECEL, true) and ok
 	if args.has("--check"):
-		print("ai_racecraft: %s (expect a: pass on the straight, b: pass or wait before a corner, c: follow two cars abreast with a gap, no stop, d: no steering into a car alongside, e: honk behind the player only, lengths 5..19 ticks, one at a time, quiet with the gap open, f: defend once to the inside, no weaving, off = on the line; 0 contacts, no NaN, no walls, no recovery)" % ("PASS" if ok else "FAIL"))
+		print("ai_racecraft: %s (expect a: pass on the straight, b: pass or wait before a corner, c: follow two cars abreast with a gap, no stop, d: no steering into a car alongside, e: honk behind the player only, lengths 5..19 ticks, one at a time, quiet with the gap open, f: defend once to the inside, no weaving, off = on the line, w: Opponent.prepare gives the AI the player's car, g / h / i: around a braking / standing car, speed kept above 60 %%; 0 contacts, no NaN, no walls, no recovery)" % ("PASS" if ok else "FAIL"))
 		quit(0 if ok else 1)
 		return
 	quit()
@@ -332,3 +350,75 @@ func _defend_run(on: bool, attacker: bool) -> Dictionary:
 		elif (dir > 0 and x > ext) or (dir < 0 and x < ext): ext = x
 	return {ok = _common(ai, run), ai = ai, run = run, defends = ai.rc.defends, moves = ai.rc.moves, commit = commit_seg,
 		shift_max = shift_max, rev = rev, seg = ai.car.segment, pos = pos}
+
+## g / h / i: a car `gap` m ahead (bumper to bumper) of the AI (on its line at `node`, v0, settled), braking from the
+## AI's speed to a standstill with `decel` (m/s^2; < 0: standing from the start). `on_line`: it drives the AI's racing
+## line while it brakes (as a player would; g would stand where the line crosses the middle of the road, about node 316),
+## else it holds the middle of the road. The AI goes around it: passed, 0 contacts, its speed above STOP_VMIN of its
+## speed at the scenario's start (of the lower of that and its own minimum over the same ticks without the other car:
+## i brakes for the corners at 1055 ... 1090 anyway).
+func _stop_ahead(name: String, node: int, v0: float, gap: float, decel: float, on_line: bool) -> bool:
+	var r := _stop_run(node, v0, gap, decel, true, on_line)
+	var alone := _stop_run(node, v0, gap, decel, false, on_line)
+	var ref: float = minf(r.v_start, alone.run.vmin)
+	var ok: bool = r.ok and r.t_pass > 0.0 and r.run.vmin >= STOP_VMIN * ref
+	print("%s AL1 (car %s %.0f m ahead at node %d, %s): passed after %.1f s, side gap min %.2f m, bumper gap min %.1f m, AI v at the start %.1f m/s, min %.1f m/s (%.0f %% of %.1f; alone %.1f), passes %d, moves %d, %s: %s" % [
+		name, "on the AI's line" if on_line else "in the middle", gap, r.node_p, ("braking from %.0f m/s at %.0f m/s^2, stands at node %s" % [r.v_start, decel, str(r.stop) if r.stop >= 0 else "- (passed before)"]) if decel > 0.0 else "standing",
+		r.t_pass, r.run.side_gap, r.run.bump_gap, r.v_start, r.run.vmin, 100.0 * r.run.vmin / ref, ref, alone.run.vmin,
+		r.ai.rc.passes, r.ai.rc.moves, _flags(r.ai, r.run), "ok" if ok else "FAIL"])
+	return ok
+
+func _stop_run(node: int, v0: float, gap: float, decel: float, other: bool, on_line := false) -> Dictionary:
+	# on_line: the car drives on the AI's racing line (its lateral follows the line) instead of holding the middle
+	var ai := _ai(node, v0)
+	var v_start := ai.car.v_long
+	var f0 := ai.car_f() + (gap + 2.0 * ai.car.crash.half.z) / 6.0
+	var p := Puppet.new(pbs, road, f0, AiRacecraft._line_at(ai, f0) if on_line else _mid(f0), v_start if decel > 0.0 else 0.0)
+	var pups: Array = [p] if other else []
+	_start(ai, pups)
+	var col := CarCollision.new(); var run := Run.new()
+	var t_pass := -1.0; var n := 30 * 25; var stop := -1
+	while run.ticks < n:
+		if decel > 0.0: p.v = maxf(p.v - decel / 30.0, 0.0)
+		if stop < 0 and p.v <= 0.0: stop = int(p.f)
+		if on_line and p.v > 0.0: p.lat = AiRacecraft._line_at(ai, p.f)
+		if other: _tick(ai, pups, col, run)
+		else:
+			p.step(); _tick(ai, [], col, run)
+		if t_pass < 0.0 and _d(ai, p) < -10.0:
+			t_pass = run.ticks / 30.0; n = mini(n, run.ticks + 30 * 3)
+	return {ok = _common(ai, run), ai = ai, run = run, t_pass = t_pass, v_start = v_start, node_p = int(f0), stop = stop}
+
+## The middle of the road at fractional node f (m right of the node line).
+func _mid(f: float) -> float:
+	var n := road.node(int(floorf(f)))
+	return (road.verge_r[n] - road.verge_l[n]) * 0.5
+
+## w: the game's wiring (the earlier bug: rc.others was only filled by this check, so in the game the AI ignored the
+## player). An Opponent set up as main.gd does (player, set_road, per frame race_cars = main.gd _race_cars(): the
+## player's car and every opponent's, humans = [the player's car]), then prepare() and one lockstep tick with the
+## player's car ahead: the AI's rc.others holds the player's car (not its own), rc.players the human, its perception
+## sees the player.
+func _wiring() -> bool:
+	var player := CarModel.new()
+	player.load_pbs(pbs); player.set_track(road)
+	var o := Opponent.new()
+	o.car.load_pbs(pbs)
+	o.player = player
+	o.set_road(road)
+	var s := road.start(40, 0.0)
+	player.heading = s.heading; player.segment = s.segment; player.pos = s.pos; player.place_on_road()
+	player.prev_pos = player.pos; player.prev_heading = player.heading; player.prev_height = player.height
+	var cars: Array = [player]
+	for c in [o.car]: cars.append(c)                     # main.gd _race_cars(): the player, then every opponent
+	o.race_cars = cars; o.humans = [player]
+	o.prepare()
+	o.ai.tick()
+	var rc := o.ai.rc
+	var seen := false
+	for ob: Dictionary in rc.obs: seen = seen or ob.car == player
+	var ok: bool = rc.others.size() == 1 and rc.others[0] == player and rc.players == [player] and seen
+	print("w wiring (Opponent.prepare with race_cars / humans as main.gd sets them): rc.others %d car(s), the player's %s, its own %s, rc.players the player %s, perception sees the player %s: %s" % [
+		rc.others.size(), rc.others.has(player), rc.others.has(o.car), rc.players == [player], seen, "ok" if ok else "FAIL"])
+	o.free()
+	return ok
