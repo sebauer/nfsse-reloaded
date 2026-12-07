@@ -234,7 +234,22 @@ static reading, not checked by emulation or in the game.
   referred to the player car's top speed. `verify/rubber_band.gd`: Diablo vs RX-7 both ways. AI launch (docs "Start"):
   revs in N in the countdown (calibrated pedal per car), no 245 throttle cap during the launch (Diablo AL1 6.6 → 5.4 s
   to 100 km/h with a countdown).
-- [ ] Rubber band: tune the RB_* constants by driving (owner).
+- [x] Rubber band rework + strength (owner: the AI races away on straights or stays level but is far too slow in
+  corners, 2026-12-07, docs/AI_DRIVER.md "Rubber band"): strength default 0.85 → 0.88 (`AiDriver.STRENGTH_DEFAULT`,
+  highest with 0 wall ticks in 128 runs; 0.95 had 6); behind: grip boost (`CarModel.grip_scale` up to +8 %, the behind
+  profile planned for that grip: `cal_grip`) instead of strength 0.95, power on straights +25 % → +8 %; ahead: cap
+  −18 % (was −12 %), dead zone 20 m, full at 150 m (was 30 / 250). Behind the AI gains mainly in corners, ahead it
+  loses on straights too (`verify/rubber_band.gd` prints the corner / straight split and checks it). Live knobs
+  (static `AiDriver.rb_*`) in the game panel section "Opponent / rubber band" with "Reset to defaults".
+  `verify/ai_drive.gd --all` (16 tracks × 8 cars, totals).
+- [ ] Rubber band: tune the knobs by driving (owner; live in the panel section "Opponent / rubber band", then bake
+  the values into the RB_* constants). Behind it now comes back more slowly than before (AL1 −192 m after 60 s from
+  −300, was −138): raise `rb_grip_behind` / `rb_power_behind` if it never catches up.
+- [ ] AI strength above 0.88 (owner wants about 0.95): 128 runs give 1 ... 6 wall ticks from 0.89 on (docs/AI_DRIVER.md
+  "Speed profile"): TR4 banked left-hander nodes 300 ... 335 at 76 m/s (steering trim saturated at `TRIM_MAX`, the car
+  drifts inside, `REJOIN_FAR` captures follow it), AL3 / CL3 tight corners at the limit (understeer, captured 2 ... 3 m
+  outside the line). Fix the driver there (e.g. no `REJOIN_FAR` capture while the car drifts away in a corner, lift
+  instead; trim range on banks), then raise `STRENGTH_DEFAULT`.
 - [x] Player launch: no change (the author, 2026-12-07). The player revs in N during the countdown and shifts up by hand
   (also with the automatic), so the launch is dosed by the player, as it should be. Measured for reference: shifting
   with the throttle without revving first gives the Diablo 7.2 s to 100 km/h vs 5.7 s revved; the game data's ~4.7 s

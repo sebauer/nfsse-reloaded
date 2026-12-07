@@ -7,7 +7,7 @@
 class_name RaceSetup
 extends PopupPanel
 
-const STRENGTH_DEFAULT := 0.85
+const STRENGTH_DEFAULT := AiDriver.STRENGTH_DEFAULT
 
 var main: Node                     # main.gd
 var mode_select: OptionButton      # 0 = Time trial, 1 = Duel

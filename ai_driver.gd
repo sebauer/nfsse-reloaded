@@ -43,10 +43,12 @@
 ## - Gearbox: the automatic; the selector is set to D (CarModel.set_selector) once the car may start.
 ## - Rubber band (Reloaded's own, optional: `rubber`, needs the player's place through set_player each frame): the
 ##   gap along the road to the player, outside a dead zone, blends the profile towards one built for a lower strength
-##   (ahead: plus a cap on the target speed, stronger and down to the player car's top speed when the opponent's car
-##   outperforms the player's: rb_strong) or for strength RB_STRENGTH_BEHIND and the car's top speed with more
-##   engine power (behind: plus CarModel.power_scale on straights). Neutral before the start, past the finish line and
-##   while the player stands or crashes. The constants RB_* below are the knobs (docs/AI_DRIVER.md "Rubber band").
+##   (ahead: plus a cap on the target speed on the straights, stronger and down to the player car's top speed when the
+##   opponent's car outperforms the player's: rb_strong) or for more grip (behind: CarModel.grip_scale up to
+##   1 + rb_grip_behind, the profile built for that grip: faster corners and later braking; plus a little engine power
+##   on straights, CarModel.power_scale). Neutral before the start, past the finish line and while the player stands
+##   or crashes. The knobs are the static rb_* variables (defaults RB_* below; main.gd's "Rubber band" panel section
+##   changes them live) and `strength` (docs/AI_DRIVER.md "Rubber band").
 ## - Start: revs in N during the countdown (and without one where it pays), then D at full throttle (_launch_cal);
 ##   only the line's own corners (steer_corner), not merging, end the launch or cap the throttle in first gear.
 class_name AiDriver
@@ -96,29 +98,48 @@ const FINISH_GRIP := 2.0          # open roads past the finish line: CarModel.gr
 # --- rubber band (Reloaded's own; docs/AI_DRIVER.md "Rubber band"). Gap = opponent's distance along the road ahead of
 # the player (m, + = opponent ahead). The effect k (-1 ... +1, + = catch up) is 0 within RB_DEAD, rises smoothly
 # (smoothstep) to full at RB_FULL and follows that target with a first-order lag of RB_TAU seconds.
-const RB_DEAD := 30.0              # m: dead zone either side, no effect
-const RB_FULL := 250.0             # m: full effect from this gap on
+# The defaults of the static rb_* variables below (the live knobs; rb_reset() restores these).
+const RB_DEAD := 20.0              # m: dead zone either side, no effect
+const RB_FULL := 150.0             # m: full effect from this gap on
 const RB_TAU := 2.0                # s: time constant of the filter on k (no steps, no oscillation)
 const RB_STRENGTH_AHEAD := 0.12    # ahead: strength lowered by up to this (absolute; at least 0.3): corners and braking
-const RB_SPEED_AHEAD := 0.12       # ahead: target speed capped at (1 - this) x cap_ref() at RB_FULL (straights)
-const RB_STRENGTH_BEHIND := 0.95   # behind: strength raised up to this (1.0 = the calibrated limits)
-const RB_POWER_BEHIND := 0.25      # behind: engine power + up to this (CarModel.power_scale), on straights
+const RB_SPEED_AHEAD := 0.18       # ahead: target speed capped at (1 - this) x cap_ref() at full effect (straights)
+const RB_GRIP_BEHIND := 0.08       # behind: CarModel.grip_scale up to 1 + this; the behind profile is built for it
+const RB_POWER_BEHIND := 0.08      # behind: engine power + up to this (CarModel.power_scale), on straights
 const RB_POWER_LAT := [0.3, 0.6]   # power: full while the curve ahead uses less than [0] of the lateral limit, none above [1]
 const RB_PLAYER_STAND := 2.0       # m/s: the player slower than this counts as standing: neutral
 # ahead, scaled by how much the opponent's car outperforms the player's (rb_strong 0 ... 1, set_player_car):
-const RB_SPEED_STRONG := 0.20      # ahead, rb_strong 1: the target speed cap at RB_FULL (instead of RB_SPEED_AHEAD)
+const RB_SPEED_STRONG := 0.08      # ahead, rb_strong 1: the target speed cap at full effect rb_speed_ahead + this
 const RB_FAR := 800.0              # m: from RB_FULL to here the cap drops further (smoothstep) ...
 const RB_SPEED_FAR := 0.15         # ... by up to this x rb_strong (rb_strong 1: 0.80 at 250 m, 0.65 from 800 m)
 const RB_PERF_FULL := 0.15         # performance advantage of the opponent's car (fraction) for rb_strong = 1
 # (the cap's reference speed also moves from the opponent's top speed towards the player car's, by rb_strong)
 const RB_NODE_LEN := 6.0           # m per road node (the gap is counted in nodes)
+const STRENGTH_DEFAULT := 0.88     # the opponent's strength (race setup, --strength=): highest with 0 wall ticks in all 128 runs
+
+# The rubber band's live knobs (shared by every driver; main.gd's "Rubber band" section). rb_strength_ahead,
+# rb_grip_behind and rb_power_behind shape the two extra profiles and are taken over only when they are built
+# (strength_lo, grip_hi, power_hi; the car always gets the grip and power its profile was planned for): after a change
+# call rebuild_profiles(). rb_dead, rb_full, rb_tau and rb_speed_ahead act at once.
+static var rb_dead := RB_DEAD
+static var rb_full := RB_FULL
+static var rb_tau := RB_TAU
+static var rb_strength_ahead := RB_STRENGTH_AHEAD
+static var rb_speed_ahead := RB_SPEED_AHEAD
+static var rb_grip_behind := RB_GRIP_BEHIND
+static var rb_power_behind := RB_POWER_BEHIND
+
+## The rubber band's knobs back to their defaults (the RB_* constants).
+static func rb_reset() -> void:
+	rb_dead = RB_DEAD; rb_full = RB_FULL; rb_tau = RB_TAU; rb_strength_ahead = RB_STRENGTH_AHEAD
+	rb_speed_ahead = RB_SPEED_AHEAD; rb_grip_behind = RB_GRIP_BEHIND; rb_power_behind = RB_POWER_BEHIND
 
 static var _cal_cache := {}        # car name -> calibration
 static var _base_cache := {}       # track|car|nodes|strength|keep_lane -> racing line and profile
 
 var car: CarModel
 var road: TrackRoad
-var strength := 0.85               # fraction of the calibrated lateral / braking limit used (0.5 ... 1)
+var strength := STRENGTH_DEFAULT   # fraction of the calibrated lateral / braking limit used (0.3 ... 1)
 var offset := 0.0                  # extra line offset (m, + = right), on top of the racing line (not in the profile)
 var keep_lane := false             # usable range = the right-hand lane only (open roads; for later stages with traffic)
 var hold := false                  # stand (the start countdown): no throttle, selector stays in N
@@ -181,12 +202,14 @@ var rb_strong := 0.0               # 0 ... 1: the opponent's car outperforms the
 var perf_adv := 0.0                # performance advantage of the opponent's car over the player's (fraction, - = slower)
 var player_car := ""               # the player's car name perf_adv was computed for
 var player_vtop := 0.0             # its calibrated top speed (0 = unknown)
-var vmax_lo := PackedFloat32Array()   # rubber band: profile at strength_lo (ahead) and at strength_hi + more power (behind)
+var vmax_lo := PackedFloat32Array()   # rubber band: profile at strength_lo (ahead) and for grip_hi + more power (behind)
 var vmax_hi := PackedFloat32Array()
-var strength_lo := 0.85
-var strength_hi := 0.85
-var vtop_hi := 0.0                 # top speed with power_scale 1 + RB_POWER_BEHIND
+var strength_lo := STRENGTH_DEFAULT
+var grip_hi := 1.0                 # grip_scale the behind profile is built for (1 + rb_grip_behind): the car's at k = 1
+var power_hi := 1.0                # power_scale on straights at k = 1 (1 + rb_power_behind when the profiles were built)
+var vtop_hi := 0.0                 # top speed with power_scale power_hi
 var _vtop_ov := 0.0                # > 0: the profile's top speed while building the behind profile
+var _lim := {}                     # the lateral / braking tables the profile uses (cal, or cal_grip's while building the behind one)
 var _alt_lo := {}
 var _alt_hi := {}
 var _fl_air := 0                  # the last _flight_ok: ticks in the air, take-off and landing node
@@ -197,11 +220,11 @@ var _fl_land := 0
 
 ## Drive `c` (loaded, on track `r`) with `strength_` (0.3 ... 1). Calibrates the car (cached). Then put the car on
 ## its start place and call start_here().
-func setup(c: CarModel, r: TrackRoad, strength_ := 0.85) -> void:
+func setup(c: CarModel, r: TrackRoad, strength_ := STRENGTH_DEFAULT) -> void:
 	car = c; road = r; strength = clampf(strength_, 0.3, 1.0)
 	car.driver = true                  # CarModel's driver interface (drive_tick): no player input path
 	if not car.auto_shift: car.set_automatic(true)
-	cal = calibrate(car.pbs)
+	cal = calibrate(car.pbs); _lim = cal
 	_kcap = PackedFloat32Array()         # v_for_curv's table belongs to the car
 
 ## Line and speed profile, and the driver's state reset for a start from the car's current place: the car merges
@@ -209,6 +232,12 @@ func setup(c: CarModel, r: TrackRoad, strength_ := 0.85) -> void:
 ## the line, so the line and the profile are the cached ones (_base_cache, once per track, car, strength and keep_lane:
 ## line relaxation and crest check cost a few hundred ms on an open road).
 func start_here() -> void:
+	_load_profiles()
+	restart()
+
+## The line and the profiles (cached, see start_here) without touching the car or the driver's state: start_here, and
+## rebuild_profiles() after a live change of `strength` or the rubber band's profile knobs.
+func _load_profiles() -> void:
 	var key := "%s|%s|%d|%.3f|%s" % [road.track_name, car.car_name, road.count, strength, keep_lane]
 	_bounds()
 	if not _base_cache.has(key):
@@ -248,27 +277,38 @@ func start_here() -> void:
 	vmax.resize(road.count)
 	_backward(vlim, vmax)
 	if rubber: _alt_profiles()
-	restart()
 
-## Rubber band: the local limits (curve, finish, crest caps, flights) on the cached racing line at the strengths for
-## ahead and behind, the behind one with the top speed under more engine power; cached like the base (the crest check
-## is most of the cost). Leaves vlim / vmax / air / stop_node for start_here to set.
+## Live change of `strength` or of rb_strength_ahead / rb_grip_behind / rb_power_behind (main.gd's panel): the profiles
+## again for the new values (cached per value: the first time costs what a load does, AL1 about 1 ... 2 s), the car
+## drives on from where it is (the line does not change with them). Returns the build time in ms (0 = cached).
+func rebuild_profiles() -> float:
+	if road == null: return 0.0
+	var t0 := Time.get_ticks_usec()
+	_kcap = PackedFloat32Array()
+	_load_profiles()
+	return (Time.get_ticks_usec() - t0) / 1000.0
+
+## Rubber band: the local limits (curve, finish, crest caps, flights) on the cached racing line for ahead (strength
+## less rb_strength_ahead) and behind (the same strength of the lateral and braking limits measured with grip_scale
+## grip_hi, cal_grip, and the top speed with more engine power); cached like the base (the crest check is most of the
+## cost). Leaves vlim / vmax / air / stop_node for start_here to set.
 func _build_alt(key: String) -> void:
-	strength_lo = maxf(strength - RB_STRENGTH_AHEAD, 0.3)
-	strength_hi = maxf(RB_STRENGTH_BEHIND, strength)
-	vtop_hi = top_speed(car.pbs, 1.0 + RB_POWER_BEHIND)
+	strength_lo = maxf(strength - rb_strength_ahead, 0.3)
+	grip_hi = 1.0 + rb_grip_behind; power_hi = 1.0 + rb_power_behind
+	vtop_hi = top_speed(car.pbs, power_hi)
 	var line_set := false
 	for hi in [false, true]:
-		var s := strength_hi if hi else strength_lo
+		var s := strength if hi else strength_lo
 		var vt := vtop_hi if hi else 0.0
-		var k2 := "%s|rb|%.3f|%.2f" % [key, s, vt]
+		var g := grip_hi if hi else 1.0
+		var k2 := "%s|rb|%.3f|%.2f|%.3f" % [key, s, vt, g]
 		if not _base_cache.has(k2):
 			if not line_set: _set_line(base_off); line_set = true
 			var t0 := Time.get_ticks_usec()
 			var s0 := strength
-			strength = s; _vtop_ov = vt
+			strength = s; _vtop_ov = vt; _lim = cal_grip(car.pbs, g)
 			_profile()
-			strength = s0; _vtop_ov = 0.0
+			strength = s0; _vtop_ov = 0.0; _lim = cal
 			_base_cache[k2] = {"vlim": vlim.duplicate(), "air": air.duplicate(), "ms": (Time.get_ticks_usec() - t0) / 1000.0}
 		if hi: _alt_hi = _base_cache[k2]
 		else: _alt_lo = _base_cache[k2]
@@ -276,20 +316,51 @@ func _build_alt(key: String) -> void:
 
 var rb_build_ms := 0.0             # time the two rubber band profiles took when built (ms, cached afterwards)
 
-## Rubber band: vmax_lo / vmax_hi on the racing line, backward pass at their strengths with their flights.
+## Rubber band: vmax_lo / vmax_hi on the racing line, backward pass at their strengths / grip with their flights.
 func _alt_profiles() -> void:
 	var s0 := strength; var a0 := air
 	for hi in [false, true]:
 		var alt: Dictionary = _alt_hi if hi else _alt_lo
-		strength = strength_hi if hi else strength_lo
+		strength = s0 if hi else strength_lo
 		_vtop_ov = vtop_hi if hi else 0.0
+		_lim = cal_grip(car.pbs, grip_hi) if hi else cal
 		air = alt.air
 		var lim := (alt.vlim as PackedFloat32Array).duplicate()
 		var out := PackedFloat32Array(); out.resize(road.count)
 		_backward(lim, out)
 		if hi: vmax_hi = out
 		else: vmax_lo = out
-	strength = s0; air = a0; _vtop_ov = 0.0
+	strength = s0; air = a0; _vtop_ov = 0.0; _lim = cal
+
+## The lateral and braking limits (as calibrate's lat / brake) with CarModel.grip_scale = g, cached per car and g:
+## measured like calibrate's, each value taken as the calibrated one x the measured ratio clamped to 1 ... g (the
+## grip scales the axle, braking and lateral caps, so the ratio is about g; where the steering lock limits, at low
+## speed, it stays 1; the clamp keeps the measuring noise of single speeds out). g = 1: the calibration itself.
+static func cal_grip(pbs: Dictionary, g: float) -> Dictionary:
+	var base := calibrate(pbs)
+	if g == 1.0: return base
+	var key := "%s|grip|%.3f" % [str(pbs.get("_name", "car")), g]
+	if _cal_cache.has(key): return _cal_cache[key]
+	var c := _test_car(pbs, g)
+	var vtop := 0.0; var same := 0
+	for _t in 30 * 90:
+		c.drive_tick(0.0, 255, 0)
+		if c.v_long > vtop + 0.02: vtop = c.v_long; same = 0
+		else: same += 1
+		if same > 60: break
+	var brake := _brake_run(c)
+	var lat: Array = []; var br: Array = []
+	var lo := minf(g, 1.0); var hi := maxf(g, 1.0)
+	for i in CAL_SPEEDS.size():
+		var v0: float = minf(CAL_SPEEDS[i], float(base.vtop) - 1.0)
+		var b0 := _lat_test(pbs, v0)
+		var r := _lat_test(pbs, v0, g) / b0 if b0 > 0.1 else 1.0
+		lat.append(float(base.lat[i]) * clampf(r, lo, hi))
+		var rb: float = brake[i] / float(base.brake[i]) if float(base.brake[i]) > 0.1 else 1.0
+		br.append(float(base.brake[i]) * clampf(rb, lo, hi))
+	var out := {"lat": lat, "brake": br}
+	_cal_cache[key] = out
+	return out
 
 ## Top speed on the flat with CarModel.power_scale = ps (cached per car).
 static func top_speed(pbs: Dictionary, ps: float) -> float:
@@ -446,9 +517,9 @@ func v_for_curv(k: float, i := -1) -> float:
 	k = absf(k)
 	var vtop := _vtop()
 	if k < 1e-5: return vtop
-	if _kcap_strength != strength or _kcap_vtop != vtop or _kcap.is_empty():
+	if _kcap_strength != strength or _kcap_vtop != vtop or not is_same(_kcap_lim, _lim) or _kcap.is_empty():
 		# the curvature each speed vtop, vtop - 0.5, ... holds (the lateral limit is not monotonic in v: scanned)
-		_kcap_strength = strength; _kcap_vtop = vtop; _kcap = PackedFloat32Array()
+		_kcap_strength = strength; _kcap_vtop = vtop; _kcap_lim = _lim; _kcap = PackedFloat32Array()
 		var v := vtop
 		while v > 3.0:
 			_kcap.append(strength * lat_limit(v) / (v * v)); v -= 0.5
@@ -479,17 +550,19 @@ func _slope_med(i: int) -> float:
 
 var _kcap := PackedFloat32Array()
 var _kcap_strength := -1.0
+var _kcap_lim := {}
 var _kcap_vtop := -1.0
 
 ## The profile's top speed: the calibrated one (or the rubber band's with more power while building that profile).
 func _vtop() -> float:
 	return _vtop_ov if _vtop_ov > 0.0 else float(cal.vtop)
 
+## The calibrated limits (the behind profile's boosted ones while it is built: _lim).
 func lat_limit(v: float) -> float:
-	return _interp(cal.lat, v)
+	return _interp(_lim.lat if not _lim.is_empty() else cal.lat, v)
 
 func brake_decel(v: float) -> float:
-	return _interp(cal.brake, v)
+	return _interp(_lim.brake if not _lim.is_empty() else cal.brake, v)
 
 static func _interp(tab: Array, v: float) -> float:
 	var sp: Array = CAL_SPEEDS
@@ -623,6 +696,11 @@ func _flight_ok(i: int, v: float) -> bool:
 	if land < 0 or dev > AIR_DEV: return false
 	return v <= vmax[road.node(land)] + 0.5
 
+## The grip factor the car has this tick from the rubber band (1 without it; past the finish line 1: the stop brakes
+## with the full pedal there anyway). Scales the calibrated braking deceleration of the brake pedal's feed-forward.
+func _grip_now() -> float:
+	return car.grip_scale if rubber and rb_k > 0.0 else 1.0
+
 ## Profile speed at fractional node f.
 ## With the rubber band acting (rb_k != 0) the blend towards the ahead or behind profile.
 func profile_at(f: float) -> float:
@@ -677,7 +755,7 @@ func inputs() -> Array:
 	if dec > 1.2 or e < -1.0:
 		# brake pedal: the profile's deceleration (calibrated at BRAKE_MAX; about 1 m/s^2 comes from coasting) less the
 		# speed error, continuous into the throttle when the car is slower than the profile (dead band: no flicker)
-		var x := BRAKE_MAX * maxf(dec - 1.0, 0.0) / maxf(brake_decel(v), 1.0) - BRAKE_GAIN * e
+		var x := BRAKE_MAX * maxf(dec - 1.0, 0.0) / maxf(brake_decel(v) * _grip_now(), 1.0) - BRAKE_GAIN * e
 		if x > 0.02: brk = minf(x, BRAKE_MAX)
 		elif x < -0.02: thr = clampf(-x * 2.0, 0.0, clampf(thr_hold + 0.3 * e, 0.0, 1.0))
 	elif e < -0.3:
@@ -692,11 +770,14 @@ func inputs() -> Array:
 	if _past_line():
 		car.grip_scale = FINISH_GRIP
 		thr = 0.0; brk = BRAKE_MAX if absf(v) >= 3.0 else 0.5
-	# rubber band behind: more engine power on straights (CarModel.power_scale); untouched with the rubber band off
+	# rubber band behind: more grip (CarModel.grip_scale; the behind profile is built for it: faster corners, later
+	# braking) and a little more engine power on straights (CarModel.power_scale); untouched with the rubber band off.
+	# Past the finish line rb_k is 0 and FINISH_GRIP above stays.
 	if rubber:
+		if not _past_line(): car.grip_scale = lerpf(1.0, grip_hi, maxf(rb_k, 0.0))
 		var ul := absf(_curv_at(f + 1.25 * absf(v) * STEER_LEAD / 6.0)) * v * v / maxf(lat_limit(absf(v)), 1.0)
 		var straight := clampf((RB_POWER_LAT[1] - ul) / (RB_POWER_LAT[1] - RB_POWER_LAT[0]), 0.0, 1.0)
-		car.power_scale = 1.0 + RB_POWER_BEHIND * maxf(rb_k, 0.0) * straight
+		car.power_scale = lerpf(1.0, power_hi, maxf(rb_k, 0.0) * straight)
 	# front axle sliding (CarModel front_flags 4) while braking: ease off so the front tyres grip and steer again
 	if brk > 0.3 and car.front_flags & 4 != 0: brk = 0.3
 	# --- steering: feed-forward of the reference's curvature a little ahead + pure pursuit of the error to it. The
@@ -998,9 +1079,9 @@ func _rubber() -> void:
 	rb_gap = (progress - player_prog) * RB_NODE_LEN
 	var target := 0.0; var far := 0.0
 	if not (player_neutral or hold or _past_line()):
-		target = -signf(rb_gap) * smoothstep(RB_DEAD, RB_FULL, absf(rb_gap))
-		if rb_gap > 0.0: far = smoothstep(RB_FULL, RB_FAR, rb_gap)
-	var a := minf(1.0 / (TICK * RB_TAU), 1.0)
+		target = -signf(rb_gap) * smoothstep(rb_dead, maxf(rb_full, rb_dead + 1.0), absf(rb_gap))
+		if rb_gap > 0.0: far = smoothstep(maxf(rb_full, rb_dead + 1.0), maxf(RB_FAR, rb_full + 1.0), rb_gap)
+	var a := minf(1.0 / (TICK * maxf(rb_tau, 0.05)), 1.0)
 	rb_k += (target - rb_k) * a
 	rb_far += (far - rb_far) * a
 	if _past_line() or (absf(rb_k) < 1e-4 and target == 0.0): rb_k = 0.0
@@ -1025,14 +1106,19 @@ static func _lat_mean(c: Dictionary) -> float:
 		if CAL_SPEEDS[i] >= 20.0 and CAL_SPEEDS[i] <= 60.0: s += float(c.lat[i]); n += 1
 	return s / maxf(n, 1)
 
-## Rubber band factors now: effective strength, target speed cap (x top speed), engine power (CarModel.power_scale).
+## Rubber band factors now: effective strength (ahead; behind the strength stays and the grip rises: grip_eff),
+## target speed cap (x top speed), engine power (CarModel.power_scale).
 func strength_eff() -> float:
-	return lerpf(strength, strength_hi if rb_k > 0.0 else strength_lo, absf(rb_k))
+	return lerpf(strength, strength_lo, -rb_k) if rb_k < 0.0 else strength
 
-## Ahead: (1 - RB_SPEED_AHEAD .. RB_SPEED_STRONG by rb_strong) x |k|, less RB_SPEED_FAR x rb_strong x rb_far.
+## Behind: the grip the profile blend is planned for (= CarModel.grip_scale while the rubber band acts).
+func grip_eff() -> float:
+	return lerpf(1.0, grip_hi, rb_k) if rb_k > 0.0 else 1.0
+
+## Ahead: (1 - rb_speed_ahead (+ RB_SPEED_STRONG by rb_strong)) x |k|, less RB_SPEED_FAR x rb_strong x rb_far.
 func speed_factor() -> float:
 	if rb_k >= 0.0: return 1.0
-	return 1.0 - lerpf(RB_SPEED_AHEAD, RB_SPEED_STRONG, rb_strong) * -rb_k - RB_SPEED_FAR * rb_strong * rb_far
+	return 1.0 - (rb_speed_ahead + RB_SPEED_STRONG * rb_strong) * -rb_k - RB_SPEED_FAR * rb_strong * rb_far
 
 ## Reference of the ahead cap: the opponent's top speed, moved towards the player car's lower one by rb_strong.
 func cap_ref() -> float:
@@ -1043,9 +1129,10 @@ func cap_ref() -> float:
 ## One line for main.gd's debug text (F3).
 func rubber_text() -> String:
 	if not rubber: return "Opponent rubber band off"
-	return "Opponent rubber band: gap %+6.0f m%s   k %+5.2f   strength %.2f   speed x%.3f (cap %.0f m/s)   power x%.3f   car %+.0f%% vs %s (strong %.2f)" % [
-		rb_gap, " (neutral)" if player_neutral or hold or _past_line() else "", rb_k, strength_eff(), speed_factor(),
-		speed_factor() * cap_ref() if rb_k < 0.0 else INF, car.power_scale, perf_adv * 100.0, player_car, rb_strong]
+	return "Opponent rubber band: gap %+6.0f m%s   k %+5.2f   strength %.2f   grip x%.3f   speed x%.3f (cap %.0f m/s)   power x%.3f   car %+.0f%% vs %s (strong %.2f)" % [
+		rb_gap, " (neutral)" if player_neutral or hold or _past_line() else "", rb_k, strength_eff(), car.grip_scale,
+		speed_factor(), speed_factor() * cap_ref() if rb_k < 0.0 else INF, car.power_scale, perf_adv * 100.0, player_car,
+		rb_strong]
 
 ## Open roads: the car is past the finish line (or has been: crossed).
 func _past_line() -> bool:
@@ -1089,18 +1176,7 @@ static func calibrate(pbs: Dictionary) -> Dictionary:
 		else: same += 1
 		if same > 60: break
 	if t_acc < 0.0: t_acc = 60.0
-	var brake: Array = []; brake.resize(CAL_SPEEDS.size()); brake.fill(0.0)
-	var cnt: Array = []; cnt.resize(CAL_SPEEDS.size()); cnt.fill(0)
-	var prev := c.v_long
-	for _t in 30 * 30:
-		c.drive_tick(0.0, 0, _pedal(BRAKE_MAX))
-		var a := (prev - c.v_long) * TICK; prev = c.v_long
-		if c.v_long < 2.0: break
-		var b := _bin(c.v_long)
-		brake[b] += a; cnt[b] += 1
-	for i in brake.size():
-		brake[i] = brake[i] / cnt[i] if cnt[i] > 0 else -1.0
-	_fill(brake)
+	var brake := _brake_run(c)
 	# lateral: per speed, hold the speed and ramp the steering until the car slides
 	var lat: Array = []
 	for v0: float in CAL_SPEEDS:
@@ -1119,6 +1195,22 @@ static func calibrate(pbs: Dictionary) -> Dictionary:
 ## revving, straight into D. Revving in N is what the player can do in the countdown too: with the clutch engaging at
 ## high revs, the first gear's launch term (0x3f05b: force from the engine / road speed difference, throttle > 250)
 ## gives wheelspin and the full grip instead of the torque table at idle (Diablo 7.0 -> 5.7 s to 100 km/h).
+## The brake run from the car's speed (BRAKE_MAX) down to 2 m/s: mean deceleration per CAL_SPEEDS bin.
+static func _brake_run(c: CarModel) -> Array:
+	var brake: Array = []; brake.resize(CAL_SPEEDS.size()); brake.fill(0.0)
+	var cnt: Array = []; cnt.resize(CAL_SPEEDS.size()); cnt.fill(0)
+	var prev := c.v_long
+	for _t in 30 * 30:
+		c.drive_tick(0.0, 0, _pedal(BRAKE_MAX))
+		var a := (prev - c.v_long) * TICK; prev = c.v_long
+		if c.v_long < 2.0: break
+		var b := _bin(c.v_long)
+		brake[b] += a; cnt[b] += 1
+	for i in brake.size():
+		brake[i] = brake[i] / cnt[i] if cnt[i] > 0 else -1.0
+	_fill(brake)
+	return brake
+
 static func _launch_cal(pbs: Dictionary, r: Dictionary) -> void:
 	for free in [false, true]:
 		var best := INF; var bp := 0
@@ -1163,15 +1255,16 @@ static func _fill(t: Array) -> void:
 			while j < t.size() and t[j] < 0.0: j += 1
 			t[i] = t[j] if j < t.size() else (t[i - 1] if i > 0 else 5.0)
 
-static func _test_car(pbs: Dictionary) -> CarModel:
+static func _test_car(pbs: Dictionary, grip := 1.0) -> CarModel:
 	var c := CarModel.new()
 	c.start_in_gear = true
 	c.load_pbs(pbs)
 	c.driver = true
+	c.grip_scale = grip
 	return c
 
-static func _lat_test(pbs: Dictionary, v0: float) -> float:
-	var c := _test_car(pbs)
+static func _lat_test(pbs: Dictionary, v0: float, grip := 1.0) -> float:
+	var c := _test_car(pbs, grip)
 	c.set_speed(v0)
 	# settle the automatic's gear on a straight
 	for _t in 45:

@@ -79,8 +79,8 @@ NFSSE Reloaded camera), `--pan=<deg>` (camera pan), `--nolookback` (look back wi
 the brake below 50 km/h and shoot n frames later), `--manual` / `--auto` (gearbox; manual is the default), `--race` (race simulation on),
 `--opponent=<CAR>` (one AI opponent beside the player on the grid, car names as `--car`; with `--race` it starts at race
 clock 310; docs/AI_DRIVER.md), `--strength=<s>` (the opponent's driving strength, AiDriver.strength, 0.3 ... 1, default
-0.85), `--norubber` (the opponent's rubber band off; default on, also the race setup's "Rubber band" checkbox; the F3
-debug text shows its gap, strength, speed and power factors), `--racesetup` (the "Configure Race…" popup open at startup, for screenshots),
+0.88), `--norubber` (the opponent's rubber band off; default on, also the race setup's "Rubber band" checkbox; the F3
+debug text shows its gap, strength, grip, speed and power factors), `--racesetup` (the "Configure Race…" popup open at startup, for screenshots),
 `--hardshadows` (soft shadows off), `--softness=<k>` (shadow blur × k, 0 ... 2, default 1.5), `--sunangle=<deg>` (sun angle for
 the soft shadows, 0 ... 1°, default 0, was 0.39 until 2026-12-05), `--shadowdist=<m>`
 (sun shadow range, 80 ... 500 m, default 500), `--staticprops` (animated props off), `--nocarmat` (car materials off: the game's unlit car), `--noscenery`

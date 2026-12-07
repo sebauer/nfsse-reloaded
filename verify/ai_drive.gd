@@ -6,6 +6,9 @@ extends SceneTree
 # top speed, mean distance from the line, steering reversals, line build time.
 #   --track=<T> (only this track)  --car=<CAR>  --strength=<0.3..1>  --laps=<n> (circuits)  --cal (print the
 #   calibration)  --trace (per-second log)
+#   --all: every exported track (AL22 = AL2 left out: 16) x every car (TRAFFC left out: 8), one line per run and the
+#   totals (time, wall ticks before the finish line, recoveries, steering reversals); with --check PASS if every run
+#   passes as below (the crest check is not run; the run-in is only reported: it is tuned for the Viper). --cars=A,B,... limits the cars (to split the 128 runs).
 # --check: PASS if each run reaches its end (AL1: stopped past the finish; TR1: one lap) without NaN, at most
 # WALL_MAX wall ticks (open roads: before the finish line; the ticks after it, where the car brakes to a stop wherever
 # it gets and may hit a wall, are only reported), at most REVERSALS_MAX steering reversals (a change of the steering
@@ -27,7 +30,7 @@ const RUNIN_DROP_MAX := 0.5        # m/s
 const STOP_DIST_MAX := 250.0       # m past the finish line: AL1 (Viper) stands within this (grip boost after the line)
 
 func _init() -> void:
-	var tracks: Array[String] = ["AL1", "TR1"]; var car_id := "DVIPER"; var strength := 0.85; var laps := 1
+	var tracks: Array[String] = ["AL1", "TR1"]; var car_id := "DVIPER"; var strength := AiDriver.STRENGTH_DEFAULT; var laps := 1
 	var args := OS.get_cmdline_user_args()
 	for a in args:
 		if a.begins_with("--track="): tracks = [a.substr(8)]
@@ -35,6 +38,9 @@ func _init() -> void:
 		if a.begins_with("--strength="): strength = float(a.substr(11))
 		if a.begins_with("--laps="): laps = int(a.substr(7))
 	var pbs: Dictionary = JSON.parse_string(FileAccess.get_file_as_string("res://cars/%s.json" % car_id))
+	if args.has("--all"):
+		_all(strength, args)
+		return
 	var t0 := Time.get_ticks_msec()
 	var cal := AiDriver.calibrate(pbs)
 	if args.has("--cal"):
@@ -51,6 +57,35 @@ func _init() -> void:
 		quit(0 if ok else 1)
 		return
 	quit()
+
+## --all: every track x every car, totals.
+func _all(strength: float, args: PackedStringArray) -> void:
+	var tracks: Array[String] = []
+	for d in DirAccess.get_directories_at("res://tracks"):
+		if d != "AL22" and FileAccess.file_exists("res://tracks/%s/%s_road.json" % [d, d]): tracks.append(d)
+	var cars: Array[String] = []
+	for f in DirAccess.get_files_at("res://cars"):
+		if f.ends_with(".json") and f != "TRAFFC.json": cars.append(f.get_basename())
+	for a in args:
+		if a.begins_with("--cars="): cars.assign(a.substr(7).to_upper().split(","))
+	var ok := true
+	_tot = {"t": 0.0, "walls": 0, "rec": 0, "flips_max": 0, "flips": 0, "runs": 0, "failed": [], "runin": []}
+	for car_id in cars:
+		var pbs: Dictionary = JSON.parse_string(FileAccess.get_file_as_string("res://cars/%s.json" % car_id))
+		for track in tracks:
+			var good := _run(track, pbs, strength, 1, false)
+			if not good: _tot.failed.append("%s %s" % [track, car_id])
+			ok = good and ok
+	print("ai_drive --all strength %.2f: %d runs, %.1f s in all, wall ticks %d, recoveries %d, steering reversals max %d mean %.0f; failed: %s; run-in braking (reported only): %s" % [
+		strength, _tot.runs, _tot.t, _tot.walls, _tot.rec, _tot.flips_max, float(_tot.flips) / maxf(_tot.runs, 1.0),
+		", ".join(_tot.failed) if not _tot.failed.is_empty() else "none", ", ".join(_tot.runin) if not _tot.runin.is_empty() else "none"])
+	if args.has("--check"):
+		print("ai_drive: %s (expect each run to reach its end, no NaN, wall ticks <= %d, steering reversals <= %d, no recovery)" % ["PASS" if ok else "FAIL", WALL_MAX, REVERSALS_MAX])
+		quit(0 if ok else 1)
+		return
+	quit()
+
+var _tot := {}                     # --all: totals over the runs
 
 func _crest() -> bool:
 	var road := TrackRoad.load_json("res://tracks/AL1/AL1_road.json")
@@ -127,6 +162,9 @@ func _run(track: String, pbs: Dictionary, strength: float, laps: int, trace: boo
 		if road.closed and ai.laps >= laps: break
 		if not road.closed and ai.finished: break
 	var done := ai.laps >= laps if road.closed else ai.finished
+	if not _tot.is_empty():
+		_tot.t += t / 30.0; _tot.walls += walls; _tot.rec += ai.recoveries; _tot.runs += 1
+		_tot.flips += flips; _tot.flips_max = maxi(_tot.flips_max, flips)
 	var what := ""
 	if road.closed:
 		var lt := []
@@ -149,6 +187,7 @@ func _run(track: String, pbs: Dictionary, strength: float, laps: int, trace: boo
 		print("%s %s stop past the finish line: %.0f m (%.1f nodes), body dive max %.1f deg, heading off the road max %.0f deg%s" % [
 			track, pbs.get("_name", "?"), stop_d, stop_d / 6.0, lean_max, off_max,
 			(": %s (<= %.0f m)" % ["ok" if stop_ok else "FAIL", STOP_DIST_MAX]) if al1v else ""])
+		if not ri_ok and not _tot.is_empty(): _tot.runin.append("%s %s" % [track, pbs.get("_name", "?")]); ri_ok = true
 		ok = ok and ri_ok and v_line >= 0.0 and stop_ok
 	print("%s %s strength %.2f: %s in %.1f s, vmax %.1f km/h, wall ticks %d, air ticks %d, recoveries %d, rejoins %d, mean line error %.2f m (to the reference, merges taken out: %.2f m), steering reversals %d, NaN %s, line built in %.0f ms" % [
 		track, pbs.get("_name", "?"), strength, what, t / 30.0, vmax * 3.6, walls, air, ai.recoveries, ai.rejoins - 1,
