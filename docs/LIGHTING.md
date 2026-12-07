@@ -46,7 +46,7 @@ panel rows) is `scene_light.gd` (`SceneLight`, main.gd `scene_light`), the track
    │  + clear coat sky reflection (COAT_SKY_GAIN), sun glint (COAT_SUN_GLINT), tunnel look (TUNNEL_LOOK)
    │  + light reflections: the LIGHT_MAX nearest pool lights as spheres (LIGHT_GLSL, Karis, Fresnel)
    ▼
- car lights      car_lights.gd (section 1.8): on in dark scenes (LIGHT_SCENE "dark") and in tunnels (Auto: 1 s in / 2 s out)
+ car lights      car_lights.gd (section 1.8): on in dark scenes (LIGHT_SCENE "dark") and in tunnels (Auto: 0.5 s in / 0.5 s out)
    │  2 SpotLight3D headlights (low-beam projector, shadows of the car layer and HEAD_SHADOW_LAYER), lens glow,
    │  tail / brake glow (LAMP_GLSL in car_mesh.gd, emission), red SpotLight3D on the road behind the car
    ▼
@@ -445,14 +445,14 @@ car's own tunnel switch (since 2026-12-07, like a real car's light sensor; `CarL
 ```
 in_tunnel = mode of the car's node (car.segment) in TrackModes.TUNNEL (4, 7, 9, 12, 13), any run length
 game time = CarModel.timer_ticks / 30 (physics ticks: deterministic headless, stands still in the pause)
-off -> on  when in_tunnel without a break for HEAD_AUTO_ON_S (1.0 s)
-on  -> off when open without a break for HEAD_AUTO_OFF_S (2.0 s)   (a short open gap keeps them on)
+off -> on  when in_tunnel without a break for HEAD_AUTO_ON_S (0.5 s)
+on  -> off when open without a break for HEAD_AUTO_OFF_S (0.5 s)   (a short open gap keeps them on)
 auto = move_toward(auto, on ? 1 : 0, dt / HEAD_AUTO_FADE_S (0.2 s))
 reset (track load, _reset, _start_at, a jump > HEAD_AUTO_JUMP = 8 nodes, ticks running back): taken from the car's
       node at once, no delay (a start inside a tunnel: on at once)
 ```
 
-So every tunnel the car spends more than 1 s in lights up (CY2's 50 m and 73 m tunnels at 100 km/h), a 24 m
+So every tunnel the car spends more than 0.5 s in lights up (CY2's 50 m and 73 m tunnels at 100 km/h), a 24 m
 underpass at 200 km/h (0.43 s) does not; the camera and the tunnel amount play no part (the car's tunnel look,
 the pool lights' `OUTSIDE_GAIN` and the darkness still use them). Before 2026-12-07 Auto followed the tunnel amount
 (0 for runs up to 60 m, CY2 tunnel 1 got 14 %). A dark scene is a `LIGHT_SCENE` entry with `"dark": true`:
@@ -711,8 +711,8 @@ Values per track: section 3.3.
 | Knob | Where | Default | Range | Effect | Interactions | Change | Check |
 |---|---|---|---|---|---|---|---|
 | "Headlights" | `CarLights.mode`, `CarLights.add_controls` | Auto | Auto / On / Off | Auto: on in dark scenes, else the car's tunnel switch (1.8) | tail lights and the lens glow follow it; brake lights do not | panel, `--headlights=auto\|on\|off` | `verify/car_lights.gd` section 2, `verify/head_auto.gd` |
-| Auto on delay | `HEAD_AUTO_ON_S` | 1.0 s | 0.3 ... 3 | time on tunnel nodes (without a break) before Auto switches on | shorter: short underpasses at speed switch too; longer: short tunnels at speed stay dark | constant | `verify/head_auto.gd` |
-| Auto off delay | `HEAD_AUTO_OFF_S` | 2.0 s | 0.5 ... 5 | time on open nodes before Auto switches off | longer: the lights stay on between close tunnels (CY2 tunnel 1 / 2 are 16 nodes apart: off in between at 100 km/h) | constant | `verify/head_auto.gd` |
+| Auto on delay | `HEAD_AUTO_ON_S` | 0.5 s (the author, 2026-12-07; was 1.0) | 0.3 ... 3 | time on tunnel nodes (without a break) before Auto switches on | shorter: short underpasses at speed switch too; longer: short tunnels at speed stay dark | constant | `verify/head_auto.gd` |
+| Auto off delay | `HEAD_AUTO_OFF_S` | 0.5 s (the author, 2026-12-07; was 2.0) | 0.5 ... 5 | time on open nodes before Auto switches off | longer: the lights stay on between close tunnels (CY2 tunnel 1 / 2 are 16 nodes apart: off in between at 100 km/h) | constant | `verify/head_auto.gd` |
 | Auto fade | `HEAD_AUTO_FADE_S` | 0.2 s | 0 ... 1 | Auto's switch fades over this (`FADE_TIME` 0.12 s on top) | - | constant | `verify/head_auto.gd` |
 | Auto teleport jump | `HEAD_AUTO_JUMP` | 8 nodes | - | a larger jump of the car's node between two frames resets Auto (taken from the node at once) | track load, reset and `_start_at` reset it anyway | constant | `verify/head_auto.gd` (teleport) |
 | Dark scene | `LIGHT_SCENE` field `"dark"` | TR3, TR4, TR7, every `"<T>/T"` | bool | Auto switches the lights on for the whole track | - | edit the table | `verify/car_lights.gd` section 2 (all tracks and variants) |

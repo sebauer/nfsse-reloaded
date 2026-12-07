@@ -97,8 +97,8 @@ const PROP_SHADOW_NODES := 20           # road nodes ahead searched for them (no
 ## quickly stays dark (24 m at 200 km/h: 0.43 s), every tunnel the car spends more than HEAD_AUTO_ON_S in lights up,
 ## whatever its length. Reset (track load, reset, teleport: auto_reset, or a jump of more than HEAD_AUTO_JUMP nodes):
 ## the state is taken from the node the car stands on, at once (a start inside a tunnel: on without the delay).
-const HEAD_AUTO_ON_S := 1.0
-const HEAD_AUTO_OFF_S := 2.0
+const HEAD_AUTO_ON_S := 0.5    # the author, 2026-12-07 (was 1.0)
+const HEAD_AUTO_OFF_S := 0.5   # the author, 2026-12-07 (was 2.0)
 const HEAD_AUTO_FADE_S := 0.2
 const HEAD_AUTO_JUMP := 8               # nodes between two updates: a teleport (a car at 300 km/h does 1 ... 2 per frame)
 

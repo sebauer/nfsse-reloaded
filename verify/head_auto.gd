@@ -1,9 +1,9 @@
 extends SceneTree
 # Headlights Auto in a day scene (car_lights.gd auto_step / auto_update: like a real car's light sensor). Headless, cheap:
 #   Godot --headless --path . -s res://verify/head_auto.gd
-#     1. Timeline (auto_step, 30 Hz ticks): open 1 s, tunnel 0.5 s (stays off), open 1 s, tunnel 1.5 s (on at
-#        HEAD_AUTO_ON_S), open 1.5 s (stays on), tunnel 0.5 s (stays on, the off timer starts again), open 3 s (off at
-#        HEAD_AUTO_OFF_S); switches within one tick of their time, the amount fully there HEAD_AUTO_FADE_S later and
+#     1. Timeline (auto_step, 30 Hz ticks; phases relative to the delays): open 1 s, tunnel 0.6 × ON (stays off),
+#        open 1 s, tunnel ON + 0.5 s (on at HEAD_AUTO_ON_S), open 0.6 × OFF (stays on), tunnel 0.6 × ON (stays on, the
+#        off timer starts again), open OFF + 1 s (off at HEAD_AUTO_OFF_S); switches within one tick of their time, the amount fully there HEAD_AUTO_FADE_S later and
 #        ramping (no step above one tick's share of the fade). A start on a tunnel node: on at once; on an open one: off.
 #     2. CY2 road (auto_update with the car's segment and tick count): a drive at 100 km/h from node 330 to 380: fully on
 #        in tunnel 1 (336-347, 73 m) and in tunnel 2 (364-371, 50 m); then a teleport to node 1230 (more than
@@ -26,7 +26,9 @@ func _initialize() -> void:
 
 func _timeline() -> void:
 	var cl := CarLights.new()
-	var plan := [[false, 1.0], [true, 0.5], [false, 1.0], [true, 1.5], [false, 1.5], [true, 0.5], [false, 3.0]]
+	var on_s := CarLights.HEAD_AUTO_ON_S; var off_s := CarLights.HEAD_AUTO_OFF_S
+	var plan := [[false, 1.0], [true, 0.6 * on_s], [false, 1.0], [true, on_s + 0.5], [false, 0.6 * off_s],
+			[true, 0.6 * on_s], [false, off_s + 1.0]]
 	cl.auto_reset()
 	var t := 0.0; var prev := cl.auto_step(0.0, false)
 	_expect(prev == 0.0 and not cl.auto_on, "start on an open node: off")
@@ -47,14 +49,14 @@ func _timeline() -> void:
 			max_step = maxf(max_step, absf(a - prev)); prev = a
 			if starts.size() == 2 and a > 0.0: on_in_short = true
 	var tol := TICK * 1.01
-	_expect(not on_in_short, "0.5 s tunnel after open road: stays off")
+	_expect(not on_in_short, "%.2f s tunnel after open road: stays off" % (0.6 * on_s))
 	_expect(flips.size() == 2, "two switches (on, off), got %s" % [flips])
 	if flips.size() == 2:
 		var t_on: float = flips[0][0] - starts[3]; var t_off: float = flips[1][0] - starts[6]
 		_expect(flips[0][1] == true and absf(t_on - CarLights.HEAD_AUTO_ON_S) <= tol,
-				"on %.3f s into the 1.5 s tunnel (HEAD_AUTO_ON_S %.1f)" % [t_on, CarLights.HEAD_AUTO_ON_S])
+				"on %.3f s into the long tunnel (HEAD_AUTO_ON_S %.1f)" % [t_on, CarLights.HEAD_AUTO_ON_S])
 		_expect(flips[1][1] == false and absf(t_off - CarLights.HEAD_AUTO_OFF_S) <= tol,
-				"off %.3f s into the last open stretch (HEAD_AUTO_OFF_S %.1f; the 1.5 s open gap and the 0.5 s tunnel kept it on)" % [
+				"off %.3f s into the last open stretch (HEAD_AUTO_OFF_S %.1f; the short open gap and the short tunnel kept it on)" % [
 				t_off, CarLights.HEAD_AUTO_OFF_S])
 		_expect(full_at.size() == 2 and absf(float(full_at[0][0]) - float(flips[0][0]) - CarLights.HEAD_AUTO_FADE_S) <= tol
 				and absf(float(full_at[1][0]) - float(flips[1][0]) - CarLights.HEAD_AUTO_FADE_S) <= tol,
