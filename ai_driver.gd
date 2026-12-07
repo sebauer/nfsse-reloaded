@@ -18,8 +18,10 @@
 ##   road's grip change of CarModel._track_bonus: crests less, dips and banks more), capped at crests where a flight
 ##   (simulated like CarModel._vertical) would leave the line or land too fast, then a backward pass with the
 ##   calibrated braking deceleration (x strength, less what the curve takes of the grip, less the downhill slope
-##   force, none in the air) so every curve is reached slow enough. Open roads end with a stop 25 nodes past the
-##   finish line.
+##   force, none in the air) so every curve is reached slow enough. Open roads: the profile ends at the finish line
+##   (nothing past it limits the speed before it: no stop, no curve, crest or flight caps there), so the car crosses
+##   the line flat out if the road before it allows; past the line it brakes to a stop wherever it comes to rest
+##   (_past_line), still following the line; no recovery there.
 ## - Steering: the line's curvature a little ahead (feed-forward) plus a pure pursuit of the car's distance and
 ##   heading error against the line (look-ahead grows with speed), less the bank's roll pull; the needed curvature
 ##   turned into an effective front axle angle with the calibrated gain (plus a correction integrated from the measured
@@ -77,7 +79,7 @@ var curv := PackedFloat32Array()   # signed curvature of the line at the node (1
 var vlim := PackedFloat32Array()   # local limit before the backward pass (curve, crest, stop)
 var vmax := PackedFloat32Array()   # speed profile (v_long, m/s)
 var air := PackedByteArray()      # 1 = the car flies over this node at the profile speed
-var stop_node := -1                # open roads: stand still from this node on (-1: circuit)
+var stop_node := -1                # open roads: first node past the finish line, brake to a stop from here (-1: circuit)
 
 # state
 var thr_hold := 0.6                # learned throttle that holds the speed (integral part of the pedal control)
@@ -92,7 +94,8 @@ var laps := 0
 var lap_ticks := PackedInt32Array()
 var _lap_start := 0
 var ticks := 0
-var finished := false
+var finished := false              # circuits: never; open roads: past the finish line and standing (or stuck there)
+var crossed := false               # open roads: the car has been past the finish line (stays set)
 var dbg := {}
 var _fl_air := 0                  # the last _flight_ok: ticks in the air, take-off and landing node
 var _fl_from := 0
@@ -178,7 +181,7 @@ var build_ms := 0.0                # time the cached line + profile took (ms; 0 
 func restart() -> void:
 	steer_trim = 0.0; stuck_t = 0.0; crash_t = 0.0; wrong_t = 0.0; thr_hold = 0.6
 	progress = float(car.segment); best_progress = progress
-	laps = 0; lap_ticks = PackedInt32Array(); _lap_start = 0; ticks = 0; finished = false
+	laps = 0; lap_ticks = PackedInt32Array(); _lap_start = 0; ticks = 0; finished = false; crossed = false
 
 ## The usable range of the line per node (car centre, m from the node, + = right): the verges less LINE_MARGIN; with
 ## keep_lane on an open road the right-hand outer lane only. Later stages (traffic) can narrow lat_lo / lat_hi further
@@ -368,8 +371,9 @@ func _profile(redo := PackedByteArray()) -> void:
 	vlim.resize(n); vmax.resize(n)
 	for i in n: vlim[i] = v_for_curv(curv[i], i)
 	if not road.closed:
-		stop_node = clampi(RaceEnd.finish_segment(road) + 25, 20, n - 10)
-		for i in range(stop_node, n): vlim[i] = 0.0
+		# past the finish line nothing limits the profile before it (the driver brakes to a stop there, _past_line)
+		stop_node = clampi(RaceEnd.finish_segment(road) + 1, 20, n - 10)
+		for i in range(stop_node, n): vlim[i] = cal.vtop
 	else:
 		stop_node = -1
 	_backward(vlim, vmax)
@@ -385,7 +389,7 @@ func _profile(redo := PackedByteArray()) -> void:
 	for rnd in 2:
 		air.fill(0)
 		for i in n:
-			if not road.closed and i >= n - 3: break
+			if not road.closed and (i >= n - 3 or i >= stop_node): break      # no crest caps past the finish line
 			if road.slope_step(i) >= -0.002 and road.slope_step(road.node(i - 1)) >= -0.002: continue
 			var r := (rnd * n + i) * 3
 			if not reuse or redo[i] != 0:
@@ -531,9 +535,11 @@ func inputs() -> Array:
 		# throttle: learned holding pedal + proportional part; the holding pedal adapts while the car is near its target
 		if e < 3.0: thr_hold = clampf(thr_hold + 0.004 * e, 0.3, 1.0)
 		thr = clampf(thr_hold + 0.3 * e, 0.0, 1.0)
+	# open roads past the finish line: brake to a stop (eased while the front slides and within the friction circle,
+	# below); standing: hold it with half the pedal. The steering keeps following the line.
+	if _past_line(): thr = 0.0; brk = BRAKE_MAX if absf(v) >= 3.0 else 0.5
 	# front axle sliding (CarModel front_flags 4) while braking: ease off so the front tyres grip and steer again
 	if brk > 0.3 and car.front_flags & 4 != 0: brk = 0.3
-	if vt < 0.5 and v < 3.0: thr = 0.0; brk = 0.5               # the stop past the finish
 	# --- steering: feed-forward of the line's curvature a little ahead + pure pursuit of the error to the line ---
 	var look := clampf(5.0 + LOOK_TIME * 1.25 * absf(v), 8.0, 55.0)
 	var kff := _curv_at(f + 1.25 * absf(v) * STEER_LEAD / 6.0)
@@ -668,12 +674,21 @@ func _watch() -> void:
 		best_progress = progress; stuck_t = 0.0
 	elif not hold and not finished:
 		stuck_t += dt
-	if not road.closed and car.segment >= stop_node - 2 and absf(car.v_long) < 0.5: finished = true
+	crossed = crossed or _past_line()
+	if crossed and absf(car.v_long) < 0.5: finished = true
 	crash_t = crash_t + dt if car.crashed else 0.0
 	var off := absf(wrapf(road.heading[road.node(car.segment)] - car.heading, -PI, PI))
 	wrong_t = wrong_t + dt if (off > deg_to_rad(100.0) and not car.crashed) else 0.0
-	if stuck_t > STUCK_TIME or crash_t > CRASH_TIME or wrong_t > WRONG_WAY_TIME or RaceEnd.left_road(car):
+	if RaceEnd.left_road(car):
 		recover()
+	elif stuck_t > STUCK_TIME or crash_t > CRASH_TIME or wrong_t > WRONG_WAY_TIME:
+		# past the finish line no recovery: stuck, crashed or turned round there (a run-off wall), it is simply finished
+		if crossed: finished = true
+		else: recover()
+
+## Open roads: the car is past the finish line (or has been: crossed).
+func _past_line() -> bool:
+	return crossed or (stop_node >= 0 and not road.closed and car.segment >= stop_node)
 
 ## Recovery (the only place that moves the car directly): stand on the line two nodes ahead of the furthest point
 ## reached, heading along the road, in D, speed 0. Props knocked over stay knocked over.

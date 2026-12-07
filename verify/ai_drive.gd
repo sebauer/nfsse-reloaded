@@ -7,9 +7,12 @@ extends SceneTree
 #   --track=<T> (only this track)  --car=<CAR>  --strength=<0.3..1>  --laps=<n> (circuits)  --cal (print the
 #   calibration)  --trace (per-second log)
 # --check: PASS if each run reaches its end (AL1: stopped past the finish; TR1: one lap) without NaN, at most
-# WALL_MAX wall ticks, at most REVERSALS_MAX steering reversals (a change of the steering angle +0x18 by more than 0.3
-# units per tick against the direction of the last such change, on the ground above 10 m/s) and no recovery; and the
-# crest check passes.
+# WALL_MAX wall ticks (open roads: before the finish line; the ticks after it, where the car brakes to a stop wherever
+# it gets and may hit a wall, are only reported), at most REVERSALS_MAX steering reversals (a change of the steering
+# angle +0x18 by more than 0.3 units per tick against the direction of the last such change, on the ground above 10
+# m/s) and no recovery; on open roads the run-in check: over the last RUNIN_NODES nodes (300 m) before the finish
+# line the brake pedal stays 0 and the speed drops by at most RUNIN_DROP_MAX, unless the profile there is below the
+# speed the car enters with (then the braking is genuine, reported as such); and the crest check passes.
 # Crest check (default tracks only): ZR1 on AL1 up to node 360. Stage 1 braked from 68 to 56 m/s between nodes 320
 # and 350 (its lane line ended just past the crest, so the flight check capped the profile there). PASS if the profile
 # stays >= CREST_PROFILE_MIN over nodes 320 ... 355 and the car loses at most CREST_DROP_MAX m/s there.
@@ -17,6 +20,8 @@ const WALL_MAX := 5
 const REVERSALS_MAX := 150         # 2026-12-07, direct input + interpolated line direction: AL1 45, TR1 18 (before: 1095 / 408)
 const CREST_PROFILE_MIN := 70.0
 const CREST_DROP_MAX := 3.0
+const RUNIN_NODES := 50            # 300 m before the finish line
+const RUNIN_DROP_MAX := 0.5        # m/s
 
 func _init() -> void:
 	var tracks: Array[String] = ["AL1", "TR1"]; var car_id := "DVIPER"; var strength := 0.85; var laps := 1
@@ -81,9 +86,19 @@ func _run(track: String, pbs: Dictionary, strength: float, laps: int, trace: boo
 	var walls := 0; var nan := false; var vmax := 0.0; var air := 0; var t := 0
 	var limit := 30 * (400 if not road.closed else 200 * laps)
 	var lat_err := 0.0; var lat_n := 0; var flips := 0; var last_rate := 0.0; var prev_steer := 0.0
+	# open roads: the run-in to the finish line and the stop after it
+	var fin := RaceEnd.finish_segment(road) if not road.closed else -1
+	var walls_after := 0; var v_line := -1.0; var ri_in := -1.0; var ri_min := INF; var ri_brk := 0
 	while t < limit:
 		ai.tick(); t += 1
-		if car.wall_side != 0: walls += 1
+		if car.wall_side != 0:
+			if fin >= 0 and (v_line >= 0.0 or car.segment > fin): walls_after += 1
+			else: walls += 1
+		if fin >= 0 and v_line < 0.0:
+			if car.segment > fin: v_line = car.v_long
+			elif car.segment >= fin - RUNIN_NODES:
+				if ri_in < 0.0: ri_in = car.v_long
+				ri_min = minf(ri_min, car.v_long); ri_brk = maxi(ri_brk, car.brake_pos)
 		if car.air_ticks > 0: air += 1
 		vmax = maxf(vmax, car.v_long)
 		if car.on_ground and car.v_long > 10.0 and not car.crashed:
@@ -108,8 +123,17 @@ func _run(track: String, pbs: Dictionary, strength: float, laps: int, trace: boo
 		for l in ai.lap_ticks: lt.append("%.1f s" % (l / 30.0))
 		what = "%d lap(s) %s" % [ai.laps, ", ".join(lt)]
 	else:
-		what = "stopped at segment %d/%d (finish line %d)" % [car.segment, road.count - 1, RaceEnd.finish_segment(road)]
+		what = "stopped at segment %d/%d (finish line %d)" % [car.segment, road.count - 1, fin]
 	var ok := done and not nan and walls <= WALL_MAX and ai.recoveries == 0 and flips <= REVERSALS_MAX
+	if fin >= 0:
+		var pmin := INF
+		for i in range(fin - RUNIN_NODES, fin + 1): pmin = minf(pmin, ai.vmax[i])
+		var needed := pmin < ri_in - RUNIN_DROP_MAX
+		var ri_ok := needed or (ri_brk == 0 and ri_in - ri_min <= RUNIN_DROP_MAX)
+		print("%s %s run-in to the finish line (nodes %d ... %d): speed %.1f in, min %.1f, %.1f m/s (%.0f km/h) at the line, brake pedal max %d, profile min %.1f%s; wall ticks after the line %d: %s" % [
+			track, pbs.get("_name", "?"), fin - RUNIN_NODES, fin, ri_in, ri_min, v_line, v_line * 3.6, ri_brk, pmin,
+			" (the profile needs braking)" if needed else "", walls_after, "ok" if ri_ok else "FAIL"])
+		ok = ok and ri_ok and v_line >= 0.0
 	print("%s %s strength %.2f: %s in %.1f s, vmax %.1f km/h, wall ticks %d, air ticks %d, recoveries %d, mean line error %.2f m, steering reversals %d, NaN %s, line built in %.0f ms" % [
 		track, pbs.get("_name", "?"), strength, what, t / 30.0, vmax * 3.6, walls, air, ai.recoveries,
 		lat_err / maxf(lat_n, 1.0), flips, nan, ai.build_ms])

@@ -81,7 +81,11 @@ partly). `build_ms` holds it; `verify/ai_drive.gd` prints it.
    averaged over ±2 nodes). `c` (`grip_c`) is the road's grip change of `CarModel._track_bonus` (0x4071c) per m/s:
    vertical curvature × 4 over 5 nodes (slope with single-node glitches taken out: TR4 node 436 has slope −0.35
    between 0.07s), losses over crests fully, gains (dips, banks: |roll| / 64) half.
-2. Open roads: 0 from 25 nodes past the finish line (`RaceEnd.finish_segment`): the opponent stops there and stays.
+2. Open roads: the profile ends at the finish line (`RaceEnd.finish_segment`): every node past it gets the top speed
+   and no crest check, so nothing beyond the line (no stop, no curve, crest or flight cap) slows the car before it;
+   the limits of the nodes before the line apply as usual (a flight that lands past the line still has to stay on
+   the line). Until 2026-12-07 the profile stopped 25 nodes (150 m) past the line, and the backward pass from about
+   70 m/s needs more than that: the Viper braked from 63 to 35 m/s over the last 300 m of AL1. See "Finish".
 3. Backward pass: `v_i² ≤ v_(i+1)² + 2 a ds / 1.25` with `a = strength × brake(v) × √(1 − u²) − g sin(downhill
    slope)`, u = the curve's lateral acceleration / the lateral limit (the tyres share their grip).
 4. Crests: at every node where the slope falls, the flight is simulated like `CarModel._vertical` (vy from the road
@@ -140,18 +144,46 @@ had moved. Fix: the coming tick's speed, the side the steering is on kept, 0.02 
 
 `--check` fails above `REVERSALS_MAX` = 150 per run.
 
+## Finish (open roads)
+
+Past the finish line (`stop_node` = finish segment + 1; `crossed` stays set once the car got there) the driver
+brakes to a stop: throttle 0, brake pedal `BRAKE_MAX` (eased while the front slides, within the friction circle as
+everywhere), half the pedal below 3 m/s to stand. The steering keeps following the line; the run-off is not
+planned around (it may hit a wall there, accepted by the owner). `finished` = past the line and below 0.5 m/s, or
+stuck / crashed / turned round there (the timers that trigger a recovery before the line just end the run past
+it: no recovery loop after the finish). Only leaving the road data (`RaceEnd.left_road`) still recovers.
+`verify/ai_drive.gd` counts wall ticks after the line separately (reported, not part of `WALL_MAX`) and checks the
+run-in: over the last 50 nodes (300 m) before the line the brake pedal stays 0 and the speed drops by at most
+0.5 m/s, unless the profile there is below the entry speed (genuine braking, reported).
+
+Speed at the line, Viper, strength 0.85 (2026-12-07): AL1 34.6 → 71.8 m/s (the run 167.7 → 169.1 s, now to a stop
+74 nodes past the line instead of 24). All open roads, no braking in the run-in except where a corner needs it:
+
+| track | at the line (m/s) | run-in | wall ticks before / after the line |
+|---|---|---|---|
+| AL1 | 71.8 | flat out | 0 / 0 |
+| AL2 (AL22 identical) | 70.7 | flat out | 0 / 0 |
+| AL3 | 61.9 | flat out | 0 / 0 |
+| CL1 | 66.6 | flat out | 0 / 0 |
+| CL2 | 65.2 | flat out | 0 / 0 |
+| CL3 | 37.1 | profile brakes (corner, profile min 30.8) | 0 / 0 |
+| CY1 | 54.9 | flat out | 0 / 0 |
+| CY2 | 57.8 | profile brakes (63.1 → 56.4, profile min 56.8) | 0 / 0 |
+| CY3 | 58.9 | flat out | 0 / 0 |
+
 ## Recovery
 
 `AiDriver.recover()` puts the car back on the line two nodes past the furthest point reached, along the road, in D,
 standing, when: no 2 m of progress for 4 s (not while holding or after the finish), the crash mode lasts 8 s,
-it points more than 100° off the road for 2.5 s, or it leaves the road data (`RaceEnd.left_road`). This is the only
+it points more than 100° off the road for 2.5 s, or it leaves the road data (`RaceEnd.left_road`). Past the finish
+line of an open road only the last one: the others end the run there (`finished`, see "Finish"). This is the only
 direct write to the car's position. Knocked-over props stay knocked over.
 
 ## Measured (headless, `verify/ai_drive.gd`, strength 0.85, 2026-12-07)
 
 | | stage 1 | stage 2 | stage 2 + driver interface (direct control, steering fixes) |
 |---|---|---|---|
-| Viper AL1 (start to the stop past the finish) | 179.4 s, 0 wall ticks | 167.9 s, 0 wall ticks | 167.7 s, 0 |
+| Viper AL1 (start to the stop past the finish; since 2026-12-07 flat out over the line, 169.1 s) | 179.4 s, 0 wall ticks | 167.9 s, 0 wall ticks | 167.7 s, 0 |
 | Viper TR1 (one lap, standing start) | 51.0 s, 0 | 47.7 s, 0 | 47.8 s, 0 |
 | ZR1 AL1 / TR1 | 181.0 s / 52.4 s, 0 / 0 | 168.0 s / 48.7 s, 0 / 0 | 168.1 s / 48.7 s, 0 / 0 |
 | ZR1 AL1 crest, nodes 320 ... 355 | 68 → 56 m/s (profile 56 at node 348) | 67.8 m/s through (profile ≥ 79) | 67.9 m/s through |

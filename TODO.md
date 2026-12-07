@@ -193,7 +193,12 @@ static reading, not checked by emulation or in the game.
   overflow" option.
 - [ ] Opponent drawing: tunnel look (`set_daylight`) and live material settings are not applied to the opponent's
   model; no "Reflect scenery" probe for it (cost).
-- [ ] Open-road finish: the opponent just stops 25 nodes past the finish line; nothing compares finish times yet.
+- [x] Open-road finish braking (owner, AL1 against the CZR1, 2026-12-07, docs/AI_DRIVER.md "Finish"): the profile
+  stopped 25 nodes past the line, so the AI braked before it (Viper AL1 34.6 m/s at the line). Now the profile ends
+  at the line (nothing past it limits the speed), the driver brakes to a stop after crossing it wherever it comes to
+  rest (no recovery there; run-off walls accepted): AL1 71.8 m/s at the line, all 9 open roads 0 wall ticks before
+  and after the line. `verify/ai_drive.gd` checks the run-in (no brake over the last 300 m unless the profile needs it).
+- [ ] Open-road finish: nothing compares finish times yet (race positions, results).
 
 ## Sound
 
