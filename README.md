@@ -70,8 +70,9 @@ Details on what is original behaviour and what is added: [docs/GRAPHICS.md](docs
 The full list is [TODO.md](TODO.md). The most visible ones:
 
 - No opponents, traffic or police, no car-to-car collisions.
-- Tunnels are darker than in the game; tunnels without painted lamps (AL1, AL3, CL2, TR7, ...) are dark, the cars
-  have no headlights yet. No lights at the street lamps yet.
+- Lights (Reloaded's own, the game has none) are first values, not tuned in the game yet: the player car's
+  headlights come on in dark scenes and, with Auto, in tunnels; street lamps burn only in the dark scenes (TR3, TR4,
+  TR7, the T variants); tunnels without painted lamps (AL1, AL3, CL2, TR7, ...) are lit only by the headlights.
 - Some track glitches: vertical jitter over hill crests.
 - Double shadows at tunnel portals, depending on the sun's position: the game paints the roof's shadow into the
   textures, and Reloaded's real sun shadow falls beside it (e.g. CY1). Removed under bridges and arches (CY1, CY2,

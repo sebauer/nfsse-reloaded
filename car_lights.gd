@@ -3,8 +3,8 @@
 ##
 ## When: the headlights (and with them the tail lights) are on in the dark scenes (scene_light.gd LIGHT_SCENE "dark": every
 ## T variant, TR3, TR4, TR7) and in tunnels on every track like a real car's light sensor (auto_step: on after the car
-## has been on tunnel nodes, TrackModes.TUNNEL, for HEAD_AUTO_ON_S, whatever the tunnel's length; off after
-## HEAD_AUTO_OFF_S on open nodes; faded over HEAD_AUTO_FADE_S), "Headlights" Auto / On / Off
+## has been on tunnel nodes, TrackModes.TUNNEL, or under CL3's forest roof, mode 8, for HEAD_AUTO_ON_S, whatever the
+## stretch's length; off after HEAD_AUTO_OFF_S on open nodes; faded over HEAD_AUTO_FADE_S), "Headlights" Auto / On / Off
 ## (--headlights=auto|on|off): target().
 ## Brake lights glow on every track while the brake pedal is above the car's tail_pedal (CarMesh.brake_lit).
 ##
@@ -91,7 +91,7 @@ const FADE_TIME := 0.12                 # s, on / off and brake fades
 const PROP_SHADOWS := 48                # one-plane bitmaps with a lamp-facing shadow copy at once
 const PROP_SHADOW_NODES := 20           # road nodes ahead searched for them (node spacing 4.5 ... 7.8 m)
 ## Auto in a day scene (auto_step): like a real car's light sensor, by the car's own segment (car +0x48: its node's
-## mode, TrackModes.TUNNEL) and game time (physics ticks), not the camera. On once the car has been on tunnel nodes
+## mode, TrackModes.TUNNEL or the forest roof TrackModes.COVERED_EXTRA: car_in_tunnel) and game time (physics ticks), not the camera. On once the car has been on tunnel nodes
 ## for more than HEAD_AUTO_ON_S without a break, off once it has been on open nodes for more than HEAD_AUTO_OFF_S
 ## (a short gap between two tunnels keeps them on); the switch fades over HEAD_AUTO_FADE_S. A short underpass passed
 ## quickly stays dark (24 m at 200 km/h: 0.43 s), every tunnel the car spends more than HEAD_AUTO_ON_S in lights up,
@@ -146,15 +146,19 @@ static func target(dark: bool, tunnel: float) -> float:
 	if mode == OFF: return 0.0
 	return 1.0 if dark else clampf(tunnel, 0.0, 1.0)
 
-## Whether the car on segment `seg` is in a tunnel for Auto: the mode of its node is a tunnel mode (TrackModes.TUNNEL).
+## Whether the car on segment `seg` is in a tunnel for Auto: the mode of its node is a tunnel mode (TrackModes.TUNNEL)
+## or the forest roof (TrackModes.COVERED_EXTRA, mode 8: CL3's redwoods, nodes 428-635, 1241 m; the game's car flag
+## +0x4ae counts it too). Only Auto's switch: the car's tunnel look, the tunnel light and the mirror stay on TUNNEL.
 static func car_in_tunnel(road: TrackRoad, seg: int) -> bool:
-	return road != null and TrackModes.is_tunnel(TrackModes.mode_at(road, seg))
+	if road == null: return false
+	var m := TrackModes.mode_at(road, seg)
+	return TrackModes.is_tunnel(m) or m in TrackModes.COVERED_EXTRA
 
 ## Auto's state back to "unknown": the next auto_step takes it from the car's node at once (track load, reset, teleport).
 func auto_reset() -> void:
 	auto_fresh = true; auto_tick = -1; auto_node = -1
 
-## Auto's tunnel switch, `dt` s of game time on: `in_tunnel` = the car is on a tunnel node now (car_in_tunnel).
+## Auto's tunnel switch, `dt` s of game time on: `in_tunnel` = the car is on a tunnel (or forest roof) node now (car_in_tunnel).
 ## On after more than HEAD_AUTO_ON_S on tunnel nodes, off after more than HEAD_AUTO_OFF_S on open ones, faded over
 ## HEAD_AUTO_FADE_S; after auto_reset the state of `in_tunnel` at once. Returns auto_amount.
 func auto_step(dt: float, in_tunnel: bool) -> float:
@@ -355,8 +359,8 @@ static func beam_profile(h: float) -> Array:
 	return [ImageTexture.create_from_image(img), top]
 
 ## Game panel (main.gd _build_ui), light group below the track lights (Reloaded only): "Headlights" Auto / On / Off
-## (CarLights.mode, --headlights=auto|on|off; Auto = on in the SceneLight.LIGHT_SCENE "dark" scenes and in tunnels after
-## HEAD_AUTO_ON_S, off HEAD_AUTO_OFF_S after one), "Headlight
+## (CarLights.mode, --headlights=auto|on|off; Auto = on in the SceneLight.LIGHT_SCENE "dark" scenes and in tunnels and
+## CL3's forest after HEAD_AUTO_ON_S, off HEAD_AUTO_OFF_S after one), "Headlight
 ## strength" (CarLights.head_strength 0 ... 2, --headlightstrength=<k>: beams and lens glow), "Headlight range"
 ## (CarLights.head_range HEAD_RANGE_MIN ... _MAX m, --headlightrange=<m>), "Tail light glow" (CarLights.tail_strength
 ## 0 ... 2, --tailglow=<k>: tail glow and the red light behind the car) and "Brake light glow" (CarLights.brake_strength
@@ -377,7 +381,7 @@ static func add_controls(box: VBoxContainer) -> void:
 	for t in ["Auto (dark scenes and tunnels)", "On", "Off"]: ob.add_item(t)
 	ob.select(CarLights.mode)
 	ob.tooltip_text = ("The car's headlights and tail lights. Auto: always on in the dark scenes (every T variant, TR3, TR4, TR7);\n"
-		+ "elsewhere like a real car's light sensor: on after %.0f s in a tunnel (any length), off %.0f s after leaving it.\n"
+		+ "elsewhere like a real car's light sensor: on after %.1f s in a tunnel (any length) or CL3's forest, off %.1f s after leaving it.\n"
 		+ "Brake lights glow on every track") % [CarLights.HEAD_AUTO_ON_S, CarLights.HEAD_AUTO_OFF_S]
 	l.tooltip_text = ob.tooltip_text; l.mouse_filter = Control.MOUSE_FILTER_PASS
 	ob.item_selected.connect(func(i: int) -> void: CarLights.mode = i)

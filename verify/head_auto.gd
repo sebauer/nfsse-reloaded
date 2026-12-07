@@ -8,6 +8,8 @@ extends SceneTree
 #     2. CY2 road (auto_update with the car's segment and tick count): a drive at 100 km/h from node 330 to 380: fully on
 #        in tunnel 1 (336-347, 73 m) and in tunnel 2 (364-371, 50 m); then a teleport to node 1230 (more than
 #        HEAD_AUTO_JUMP nodes: reset) and a drive at 200 km/h through the 24 m underpass 1244-1247: stays off.
+#     3. CL3 road: a drive at 100 km/h from node 400 to 680 through the forest roof (mode 8, nodes 428-635, 1241 m):
+#        off before it, fully on from node 440 to 635, off again (amount 0) from node 650 on.
 #     Prints PASS / FAIL, exits 1 on a FAIL.
 const TICK := 1.0 / CarModel.TICK
 var fails := 0
@@ -19,6 +21,7 @@ func _expect(ok: bool, msg: String) -> void:
 func _initialize() -> void:
 	_timeline()
 	_cy2()
+	_cl3()
 	print("head_auto: " + ("PASS" if fails == 0 else "FAIL"))
 	quit(0 if fails == 0 else 1)
 
@@ -100,4 +103,29 @@ func _cy2() -> void:
 	mx = r[0]
 	print("  CY2 1230 ... 1260 at 200 km/h: %s" % [r[2]])
 	_expect(mx[1] == 0.0, "CY2 underpass 1244-1247 (24 m) at 200 km/h: lights stay off (max %.2f; teleport from node 380 reset them)" % mx[1])
+	cl.free()
+
+## --- 3. CL3 forest ----------------------------------------------------------------------------------------------
+
+func _cl3() -> void:
+	var road := TrackRoad.load_json("res://tracks/CL3/CL3_road.json")
+	if road == null: _expect(false, "no CL3 road (tracks/CL3/CL3_road.json)"); return
+	var cl := CarLights.new()
+	cl.auto_reset()
+	var v := 100.0 / 3.6 * TICK              # m per tick
+	var seg := 400; var along := 0.0; var ticks := 1000; var log: Array = []; var was := cl.auto_on
+	var before := 0.0; var inside := 1.0; var after := 0.0
+	while seg < 680:
+		var amt := cl.auto_update(road, seg, ticks)
+		if cl.auto_on != was: log.append("%s at node %d" % ["on" if cl.auto_on else "off", seg]); was = cl.auto_on
+		if seg < 428: before = maxf(before, amt)
+		elif seg >= 440 and seg <= 635: inside = minf(inside, amt)
+		elif seg >= 650: after = maxf(after, amt)
+		ticks += 1; along += v
+		while seg < 680 and along >= road.pos[seg].distance_to(road.pos[seg + 1]):
+			along -= road.pos[seg].distance_to(road.pos[seg + 1]); seg += 1
+	print("  CL3 400 ... 680 at 100 km/h: %s" % [log])
+	_expect(before == 0.0, "CL3 before the forest (400-427): off (max %.2f)" % before)
+	_expect(inside >= 0.999, "CL3 forest roof (mode 8) 440-635: lights fully on (min %.2f)" % inside)
+	_expect(after == 0.0, "CL3 after the forest (650-680): off again (max %.2f)" % after)
 	cl.free()

@@ -170,18 +170,17 @@ const SHADOW_CONTRAST_MIN_SIN := 0.05
 ## car's tunnel look (car_mesh.gd set_daylight) follows the tunnel amount. Tunnels with lamps painted
 ## into their textures get real lights there (track_lights.gd, game panel "Track lights", docs/GRAPHICS.md
 ## "Tunnel lights"); the car reflects the nearest of them (car_mesh.gd set_lights, LIGHT_GLSL).
-## Tunnel darkness (2026-12-07): the painted roof shadows are gone from the textures (toolkit painted_shadows.json:
-## the darker copies under bridges, arches and in tunnels show their open-road twin), so long tunnels darken through
-## the light: the ambient (the only light deep in a tunnel besides the track lights and the car's lamps; the roof
-## shadows the sun) is scaled by lerp(1, TUNNEL_AMBIENT_MIN, dark), dark = TrackModes.tunnel_dark of the camera (the
-## depth into the tunnel, TUNNEL_DARK_START_M / _RAMP_M there; main.gd _tunnel_light -> set_tunnel_dark). Relative to
-## the track's value from apply(), so the "Ambient" / "Brightness" / contrast sliders keep working. The sun is left
-## alone (its shadow does the portals); the sky picture, the tunnel lights and the car's lamps are not scaled.
-## Off since 2026-12-07 (1.0): the long tunnels (AL1, AL3, CL2) keep their painted dark road again ("keep" in the
-## list; the bright road under dark painted walls looked wrong, AL3 seg 612), so no extra darkening is needed; the
-## mechanism stays for tuning (< 1 darkens every long tunnel on top of its painting). Per track / variant:
-## LIGHT_SCENE "tunnel_ambient" (default TUNNEL_AMBIENT_MIN; a variant inherits the track's): CY2 0.5 (its 1058 m
-## tunnel 592-767 has no painted roof shadow to keep and lamps of its own, lights/tunnels_CY2.json; first guess, 2026-12-07).
+## Tunnel darkness (docs/LIGHTING.md 1.1.1): painted roof shadows are removed from the textures only under bridges
+## and arches (CY1, CY2, TR1, TR5; toolkit painted_shadows.json: the darker copy shows its open-road twin, the real
+## sun shadow darkens the road); long tunnels keep their painting ("keep" entries: AL1, AL3, CL2). The ambient (deep
+## in a tunnel the only light besides the track lights and the car's lamps; the roof shadows the sun) is scaled by
+## lerp(1, tunnel_ambient, dark), dark = TrackModes.tunnel_dark of the camera (the depth into the tunnel,
+## TUNNEL_DARK_START_M / _RAMP_M there; main.gd _tunnel_light -> set_tunnel_dark), relative to the track's value from
+## apply(), so the "Ambient" / "Brightness" / contrast sliders keep working. The sun, the sky picture, the tunnel
+## lights and the car's lamps are not scaled. tunnel_ambient = LIGHT_SCENE "tunnel_ambient" of the track (a variant
+## inherits it), else TUNNEL_AMBIENT_MIN 1.0 = off. Only CY2 sets one, 0.5 (first guess): its 1058 m tunnel 592-767
+## (lamps of its own, lights/tunnels_CY2.json); it also darkens CY2's 71-73 m tunnels slightly in their middle (dark
+## about 0.12 there: ambient about 6 % lower).
 const TUNNEL_AMBIENT_MIN := 1.0
 ## Sun shadow (Godot's defaults, bias 0.1 / normal bias 2.0 over 100 m in 4 splits, let the car's shadow
 ## start well away from the tyres: peter-panning). Small biases need sharp near splits; the car at the chase
