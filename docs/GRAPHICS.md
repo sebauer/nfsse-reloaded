@@ -75,7 +75,7 @@ energy), so the car's lit shaders and the "Reflect scenery" probe follow. Side e
 `SceneLight.apply` (fixed `SUN_ROTATION_DEG` today; the "Sun angle" slider is the sun disc's size for soft shadows,
 not the elevation). The scene light is still not changed in tunnels. Check: `verify/shadow_contrast.gd`.
 
-Shadow distance (game panel slider "Shadow distance", 80 ... 500 m, default 110 (the author's choice, 2026-12-04; was 350); `--shadowdist=<m>`): up to 80 m
+Shadow distance (game panel slider "Shadow distance", 80 ... 500 m, default 500 (the author's choice, 2026-12-05; was 110 from 2026-12-04, 350 before); `--shadowdist=<m>`): up to 80 m
 (the old range) a rolling shadow edge ran ahead of the car along rock walls (CL1 1600, CL2). The four splits and the
 fade scale with the distance d so that 80 m gives the old values exactly: split i in m = (old split at 80 m) ×
 (d / 80) ^ (0.5, 0.6, 0.72), fade start = 1 - 16 m / d (the last 16 m fade out, Godot's 0.8 at 80 m). 80 m: 4.8 /
@@ -181,7 +181,7 @@ its place in the first half (its sun at 126° is unchanged), the second half sho
 
 ### Tunnel lights
 
-Reloaded only (game panel "Tunnel lights", yellow, default on, `--nolights`; "Light strength" 0 ... 2,
+Reloaded only (game panel "Track lights" (until 2026-12-06 "Tunnel lights"; it switches every pool light), yellow, default on, `--nolights`; "Light strength" 0 ... 2,
 `--lightstrength=<k>`; "Light distance" 0.5 ... 2 × the fade distances, `--lightdistance=<k or m>`; all in the panel's light group, right below the shadow rows "Soft shadows", "Shadow
 distance" and "Sun angle", above the car look controls). The game has no lights at all: its tunnel lamps are painted into the ceiling and wall
 textures, with painted light pools on the road (toolkit/docs/EXE.md "Lights in the tracks"). Reloaded puts real
@@ -257,14 +257,14 @@ The exceptions are TR3's barn and TR7's foundry hall: their lamps are not painte
   (m, default 0, for a tube class later), see "Light reflections on the car".
 - The car is lit by these lights with "Car materials" on (Godot's standard lighting in the lit shaders); with them
   off the car stays unlit as in the game. Its paint, glass and chrome also reflect the nearest of them as lamps
-  ("Light reflections on the car" below); with "Tunnel lights" off there is nothing to reflect.
+  ("Light reflections on the car" below); with "Track lights" off there is nothing to reflect.
 - More kinds share the pool and the switches: street lamps, TR4's fire barrels, barrier tubes, flashers / neon signs
   and magenta obelisks (below). TR7's foundry (sparks, ladle, furnace) is still to come (TODO.md "Light sources at
   street lamps").
 
 ### Street lamps
 
-Reloaded only, part of "Tunnel lights" (same switch, same "Light strength", same pool; `--nolights` turns them off
+Reloaded only, part of the pool lights (same switch "Track lights", same "Light strength", same pool; `--nolights` turns them off
 too). The game's street lamps are roadside sprites (toolkit/docs/EXE.md "Lights in the tracks"): a real light now
 hangs under every lamp's lens, wherever the game places one.
 
@@ -331,7 +331,7 @@ hangs under every lamp's lens, wherever the game places one.
 
 ### Fire barrels (TR4)
 
-Reloaded only, part of "Tunnel lights" (switch, strength, pool as above). TR4's burning oil barrels (prop slot 29,
+Reloaded only, part of the pool lights (switch "Track lights", strength, pool as above). TR4's burning oil barrels (prop slot 29,
 animated 29-33: 5 flame frames × 16 / 60 s, 98 placed at nodes 440-832 on both sides 12 ... 14 m from the node; the
 only fire barrels in the game) each get a flickering pool light in the flame.
 
@@ -359,7 +359,7 @@ only fire barrels in the game) each get a flickering pool light in the flame.
 
 ### Barrier light tubes (TR4)
 
-Reloaded only, part of "Tunnel lights" (switch, strength, pool as above). Along almost all of TR4 a blue-white light
+Reloaded only, part of the pool lights (switch "Track lights", strength, pool as above). Along almost all of TR4 a blue-white light
 tube runs on top of the barrier at the road edge (painted into the barrier textures 0/12A0, 0/17A0 and the fence
 0/GA00; they glow, "Emissive painted lights"). Real lights now sit on the tube, one every 4 nodes (about 24 m) per
 side, staggered (left at nodes ≡ 0, right at ≡ 2 mod 4), so the road edge gets a light pool every 12 m.
@@ -389,7 +389,7 @@ side, staggered (left at nodes ≡ 0, right at ≡ 2 mod 4), so the road edge ge
 
 ### Signs and flashers (TR4)
 
-Reloaded only, part of "Tunnel lights" (switch, strength, pool as above). TR4's other glowing roadside sprites
+Reloaded only, part of the pool lights (switch "Track lights", strength, pool as above). TR4's other glowing roadside sprites
 (EXE.md "Lights in the tracks", research table) became pool lights where they can reach the road; the rest only glow
 ("Emissive painted lights", "Glowing sprites").
 
@@ -430,7 +430,7 @@ Reloaded only, part of "Tunnel lights" (switch, strength, pool as above). TR4's 
 
 ### Magenta obelisks (TR4)
 
-Reloaded only, part of "Tunnel lights". The magenta "towers" along TR4's edge (around segment 214 and more) are
+Reloaded only, part of the pool lights ("Track lights"). The magenta "towers" along TR4's edge (around segment 214 and more) are
 neither 3D models nor sprites: they are painted into the outermost terrain strips (0 and 9) as texture 0/12C0, a
 dark obelisk with two magenta neon strips (columns 11-32 of 128, the magenta at columns 15-30, rows 60-100) on a
 transparent tile; the chunks of nodes 180-436 and 928-1012, both sides, so an obelisk every 2 nodes per side, about
@@ -455,7 +455,7 @@ textures (`TR4_frn1*.png`, `TR4_side.png`, `TR4_top1.png`) have none.
 
 ### Foundry, chevrons, LED sign and other glowing props (TR7, CY1, TR4, TR1, CL3)
 
-Reloaded only, part of "Tunnel lights" (pool lights) and "Light glow" (emission). The remaining light sources of the
+Reloaded only, part of the pool lights ("Track lights") and "Light glow" (emission). The remaining light sources of the
 research table (EXE.md "Lights in the tracks"), 2026-12-05. Measuring method as for TR4's signs: the glowing texels of
 the sprite / model texture by the emission mask itself (`TrackMaterial.sprite_emission`: max channel, optional saturation, uv box;
 previewed offline on the exported textures, the mask in magenta, before anything went in), the lamp = the centroid of
@@ -541,7 +541,7 @@ them (thin lines of light along the car's sides on TR4).
   view, `--stand`: 0 of 1,014,687 / 966,214 compared pixels differ; car, its shadow and the HUD clock excluded, which
   change from run to run). "Light glow" 0 = exactly the old look (0 differing pixels outside the car on both).
   Emission does not light other surfaces: the road next to a strip does not get brighter (its painted light pools
-  stay as they are); real light comes from "Tunnel lights" only.
+  stay as they are); real light comes from the pool lights ("Track lights") only.
 - Data: `lights/emissive_<T>.json` (committed, our own measurement: names, thresholds and boxes, no game pixels):
   `{"track", "kind": "emissive", "entries": [{"texture", "threshold": [lo, hi], "strength", "tint"?, "uv"?,
   "comment"}]}`. `texture` is the glb's material name (`background/0/12A0`) or the FAM id (`0/12A0`; the converter
@@ -810,16 +810,16 @@ sun shadows of the track and of the car itself, ambient, tunnel light) and gives
 ### Light reflections on the car
 
 Reloaded only, part of "Car materials" (the author's decision 2026-12-04: every light source of the track must
-reflect in the car's paint and glass). Every light of the `track_lights.gd` pool ("Tunnel lights"; later street
+reflect in the car's paint and glass). Every light of the `track_lights.gd` pool (switch "Track lights"; tunnel lamps first, later street
 lamps, fire barrels, neon, the foundry: all pool lights) reflects through one mechanism, inside and outside tunnels.
 
 - Data path: `TrackLights.car_lights(p)` (main.gd `_tunnel_light`, every frame after the pool's update, p = the
-  car's position) takes the pool lights with energy, nearest to the car first, at most `CAR_LIGHTS` = 12
-  (`CarMesh.LIGHT_MAX`), and fills `refl_ps` (world position of the painted lamp, without the light's inset, so the
+  car's position) takes the pool lights with energy, nearest to the car first, at most `CarMesh.LIGHT_MAX` = 12
+  (also the size of the shader arrays), and fills `refl_ps` (world position of the painted lamp, without the light's inset, so the
   reflection shows the lamp where it is drawn; w = the class's `size`) and `refl_cl` (rgb = colour, linear, ×
   the class's `radiance` × `light_energy / energy`, i.e. after "Light strength", `OUTSIDE_GAIN`, the pool fade, the
   distance fade and the flicker: a light fading out fades out of the reflection; w = the class's `length`, 0 =
-  sphere). `CarMesh.set_lights` puts them on every car material as uniforms `lr_n`, `lr_ps[12]`, `lr_cl[12]` (only
+  sphere). `CarMesh.set_lights` puts them on every car material as uniforms `lr_n`, `lr_ps[LIGHT_MAX]`, `lr_cl[LIGHT_MAX]` (only
   when something changed from or to none).
 - Shader (`car_mesh.gd` `LIGHT_GLSL`, `light_refl()`, in `BODY_LIT_SHADER` and `TYRE_LIT_SHADER`, world space): per
   light and lobe (base: the class's F0 from specular / metallic and its roughness; paint also the clear coat lobe,
@@ -834,7 +834,7 @@ lamps, fire barrels, neon, the foundry: all pool lights) reflects through one me
   0.3 / 5; `tunnel_bulb` 0.6 / 10; `tunnel_truss` 1.2 / 10. A mirror (coat at grazing angles, chrome, glass at
   grazing angles) shows a lamp at radiance × F, the coat head-on 4 % of it (0.3 for a tunnel lamp). Outside tunnels
   the pool lights burn at `OUTSIDE_GAIN` 0.4, so a lamp's glint is 0.4 × as bright there: subtle head-on, clear at
-  grazing angles. Tuning knobs: `size` and `radiance` per class, `LIGHT_MIN_ALPHA` (glare), `CAR_LIGHTS`, the
+  grazing angles. Tuning knobs: `size` and `radiance` per class, `LIGHT_MIN_ALPHA` (glare), `CarMesh.LIGHT_MAX`, the
   "Reflections × k" and "Light strength" sliders.
 - No light in the pool (outside the lamp stretches, `--nolights`): `lr_n` = 0 and the code does not run; the car's
   pixels are identical to before (TR1 segment 200 outside, TR7 segment 530 in the unlit tunnel, CY1 segment 1100

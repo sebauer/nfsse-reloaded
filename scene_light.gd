@@ -164,7 +164,7 @@ const SHADOW_CONTRAST_MIN_SIN := 0.05
 ## the tunnel roof darkens the road by itself (a tunnel is darker than the game's unlit drawing, on purpose). The
 ## earlier tunnel light (sun faded out, ambient lifted to the texture's own colour) is off (main.gd _tunnel_light); only
 ## the car's tunnel look (car_mesh.gd set_daylight) still follows the tunnel amount. Tunnels with lamps painted
-## into their textures get real lights there (track_lights.gd, game panel "Tunnel lights", docs/GRAPHICS.md
+## into their textures get real lights there (track_lights.gd, game panel "Track lights", docs/GRAPHICS.md
 ## "Tunnel lights"); the car reflects the nearest of them (car_mesh.gd set_lights, LIGHT_GLSL).
 ## Sun shadow (Godot's defaults, bias 0.1 / normal bias 2.0 over 100 m in 4 splits, let the car's shadow
 ## start well away from the tyres: peter-panning). Small biases need sharp near splits; the car at the chase
@@ -185,8 +185,8 @@ const SUN_BIAS_REF_ELEV := 50.0
 ## that d = SUN_SHADOW_REF_DISTANCE gives the old values exactly (splits 4.8 / 14.4 / 36 m, Godot's fade start 0.8):
 ##   split_i [m] = SUN_SHADOW_SPLITS_i × 80 × (d / 80) ^ SUN_SHADOW_SPLIT_EXP_i   (fraction = split_i / d)
 ##   fade start  = 1 - SUN_SHADOW_FADE_M / d            (the last 16 m fade out, as at 80 m)
-## 110 m (earlier default, since 2026-12-05 500 m = the author's choice): splits 5.6 / 17.4 / 45.6 m, fade from 94 m; 350 m: 10 / 35 /
-## 104 m, fade from 334 m; 500 m: 12 / 43 / 135 m. The near splits grow much slower than d (square root for the
+## 110 m (the default until 2026-12-05): splits 5.6 / 17.4 / 45.6 m, fade from 94 m; 350 m: 10 / 35 / 104 m, fade
+## from 334 m; 500 m (the default, the author's choice): 12 / 43 / 135 m. The near splits grow much slower than d (square root for the
 ## first); the doubled shadow atlas (project.godot, 8192) keeps the car's shadow as sharp.
 const SUN_SHADOW_MAX_DISTANCE := 500.0
 const SUN_SHADOW_DIST_MIN := 80.0
@@ -565,7 +565,7 @@ func add_shadow_controls(box: VBoxContainer) -> void:
 	soft.toggled.connect(apply_soft); k.value_changed.connect(apply_soft); an.value_changed.connect(apply_soft)
 	apply_soft.call()   # (a Range outside the tree emits no value_changed)
 	box.add_child(soft); box.add_child(k)
-	# one row: "Shadow distance 350 m" + slider (80 m = the old range)
+	# one row: "Shadow distance 500 m" + slider (80 m = the old range)
 	var dl := Label.new(); dl.add_theme_font_size_override("font_size", 13)
 	var ds := HSlider.new(); ds.min_value = SUN_SHADOW_DIST_MIN; ds.max_value = SUN_SHADOW_DIST_MAX; ds.step = 10.0
 	ds.focus_mode = Control.FOCUS_NONE; ds.size_flags_horizontal = Control.SIZE_EXPAND_FILL

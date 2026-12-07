@@ -12,7 +12,7 @@
 ## out of the set fades out (FADE_TIME) and only then moves to another lamp, where it fades in from 0: nothing pops.
 ## On top the energy fades with the distance (fade_near() ... fade_far() = FADE_NEAR ... FADE_FAR × "Light
 ## distance") and with the camera's tunnel amount (TrackModes.tunnel_amount: OUTSIDE_GAIN outside, 1 inside).
-## Game panel "Tunnel lights" (default on, --nolights), "Light strength" (0 ... 2, --lightstrength=<k>) and
+## Game panel "Track lights" (all pool lights: tunnels, street lamps, fires, signs ...; default on, --nolights), "Light strength" (0 ... 2, --lightstrength=<k>) and
 ## "Light distance" (DISTANCE_MIN ... DISTANCE_MAX × the fade distances, --lightdistance=<k or m>).
 ##
 ## Kinds (KINDS, one file each, the same format): tunnels_<T>.json (above), street_<T>.json (the street lamps of the
@@ -29,7 +29,7 @@
 ## TrackRoad.knocked, its light goes out) and the group's "anim" (frame table: the light follows the sprite's frame,
 ## main.gd prop_anim_frame on the same 60 Hz race clock; with "frame_rgb" also its colour).
 ##
-## Car reflections (car_mesh.gd set_lights / LIGHT_GLSL): car_lights() hands the car the CAR_LIGHTS pool lights with
+## Car reflections (car_mesh.gd set_lights / LIGHT_GLSL): car_lights() hands the car the CarMesh.LIGHT_MAX pool lights with
 ## energy nearest to it: the painted lamp's position (no inset: the reflection shows the lamp where it is drawn), its
 ## size and its radiance (colour × the class's radiance × the light's current share of its class energy, i.e. after
 ## "Light strength", OUTSIDE_GAIN, the pool fade, the distance fade and the flicker). So every light of the pool
@@ -154,7 +154,6 @@ const DISTANCE_MIN := 0.5         # "Light distance" slider range (× FADE_NEAR 
 const DISTANCE_MAX := 2.0
 const FADE_TIME := 0.35           # s, fade in / out of a pool light when its lamp joins / leaves the set
 const OUTSIDE_GAIN := 0.4         # energy with the camera outside a tunnel (tunnel amount 0); 1 inside
-const CAR_LIGHTS := 12            # pool lights reflected in the car (car_lights; car_mesh.gd LIGHT_MAX)
 const SHADOW_MAX := 16            # "Car shadows from lights" slider maximum (the positional atlas holds 20 omni shadows)
 const SHADOW_FADE_TIME := 0.3     # s, a car shadow fades in / out over this (shadow_opacity 0 ... the slider's)
 const SHADOW_HYST := 1.5          # a light holding a shadow ranks this many times stronger (no swapping back and forth)
@@ -165,7 +164,7 @@ const SHADOW_BIAS := 0.05         # omni shadow_bias (Godot default 0.1): the ca
 const SHADOW_NORMAL_BIAS := 0.6   # omni shadow_normal_bias (default 1.0): lower keeps the shadow at the tyres
 const SHADOW_BLUR := 1.5          # omni shadow_blur (default 1.0): a lamp is no point, the shadow is soft
 
-static var enabled := true        # "Tunnel lights" (--nolights)
+static var enabled := true        # "Track lights" (--nolights)
 static var strength := 1.0        # "Light strength" (--lightstrength=<k>)
 static var distance := 1.0        # "Light distance" (--lightdistance=<k or m>): × FADE_NEAR / FADE_FAR and the window
 static var shadow_count := 8      # "Car shadows from lights" (--lightshadows=<n>, 0 ... SHADOW_MAX, 0 = off)
@@ -283,7 +282,7 @@ func _inset(n: int, p: Vector3, d: float) -> Vector3:
 func lamp_count() -> int:
 	return lamp_pos.size()
 
-## The lights the car at `p` (world) reflects: the CAR_LIGHTS pool lights with energy nearest to `p`, nearest first,
+## The lights the car at `p` (world) reflects: the CarMesh.LIGHT_MAX pool lights with energy nearest to `p`, nearest first,
 ## into refl_ps (position of the painted lamp, size), refl_cl (colour × class radiance × light_energy / class energy,
 ## length); returns their number (refl_n). Call after update() of the frame.
 func car_lights(p: Vector3) -> int:
@@ -293,7 +292,7 @@ func car_lights(p: Vector3) -> int:
 		if li >= 0 and pool[i].visible and pool[i].light_energy > 0.0:
 			near.append(Vector2(p.distance_to(lamp_raw[li]), i))
 	near.sort()
-	if near.size() > CAR_LIGHTS: near.resize(CAR_LIGHTS)
+	if near.size() > CarMesh.LIGHT_MAX: near.resize(CarMesh.LIGHT_MAX)
 	refl_n = near.size()
 	refl_ps.resize(refl_n); refl_cl.resize(refl_n)
 	for k in refl_n:
@@ -465,8 +464,8 @@ func _flicker(cls: Dictionary, li: int) -> float:
 	var t := clock * float(cls.flicker_hz) * TAU + float(li) * 2.399
 	return 1.0 - a * (0.5 + 0.25 * sin(t) + 0.25 * sin(t * 2.37 + 1.3))
 
-## Game panel (main.gd _build_ui), in the light group below the sun / shadow rows (Reloaded only): "Tunnel lights" at the lamps painted
-## in the tunnels (--nolights = off), their "Light strength" slider (--lightstrength=<k>) and the
+## Game panel (main.gd _build_ui), in the light group below the sun / shadow rows (Reloaded only): "Track lights", the switch of
+## the whole pool (tunnels, street lamps, fires, signs ...; not the car's own lights, car_lights.gd; --nolights = off), their "Light strength" slider (--lightstrength=<k>) and the
 ## "Light distance" slider (TrackLights.distance, 0.5 ... 2 × the fade distances FADE_NEAR 150 m / FADE_FAR 250 m;
 ## --lightdistance=<k> as a factor, or <m> > 10 as the full-energy distance in metres), "Car shadows from lights"
 ## (TrackLights.shadow_count 0 ... SHADOW_MAX 16, default 8, --lightshadows=<n>), "Light shadow threshold"
@@ -484,7 +483,7 @@ static func add_controls(box: VBoxContainer) -> void:
 		if a.begins_with("--lightshadows="): TrackLights.shadow_count = clampi(int(a.substr(15)), 0, TrackLights.SHADOW_MAX)
 		if a.begins_with("--lightshadowopacity="): TrackLights.shadow_opacity = clampf(float(a.substr(21)), 0.0, 1.0)
 		if a.begins_with("--lightshadowmin="): TrackLights.shadow_min = clampf(float(a.substr(17)), 0.0, TrackLights.SHADOW_MIN_MAX)
-	var lights := CheckBox.new(); lights.text = "Tunnel lights (at the lamps painted in the tunnels)"
+	var lights := CheckBox.new(); lights.text = "Track lights (tunnels, street lamps, fires, signs)"
 	lights.focus_mode = Control.FOCUS_NONE; lights.button_pressed = TrackLights.enabled
 	for k in ["font_color", "font_pressed_color", "font_hover_color", "font_hover_pressed_color"]:
 		lights.add_theme_color_override(k, Color(1, 0.85, 0.3))
@@ -494,7 +493,7 @@ static func add_controls(box: VBoxContainer) -> void:
 	ll.add_theme_color_override("font_color", Color(1, 0.85, 0.3))
 	var ls := HSlider.new(); ls.min_value = 0.0; ls.max_value = 2.0; ls.step = 0.05; ls.value = TrackLights.strength
 	ls.focus_mode = Control.FOCUS_NONE; ls.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-	ls.size_flags_vertical = Control.SIZE_SHRINK_CENTER; ls.tooltip_text = "Energy of the tunnel lights (1 = default)"
+	ls.size_flags_vertical = Control.SIZE_SHRINK_CENTER; ls.tooltip_text = "Energy of the track lights (1 = default)"
 	var set_ls := func(v: float) -> void: TrackLights.strength = v; ll.text = "Light strength × %.2f" % v
 	ls.value_changed.connect(set_ls); set_ls.call(ls.value)
 	var lrow := HBoxContainer.new(); box.add_child(lrow); lrow.add_child(ll); lrow.add_child(ls)

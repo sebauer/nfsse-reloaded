@@ -40,11 +40,11 @@ panel rows) is `scene_light.gd` (`SceneLight`, main.gd `scene_light`), the track
    │             lights/{tunnels,street,fire,edge,signs,towers,foundry}_<T>.json
    │  energy = class energy × "Light strength" × outside/tunnel gain × file gain × pool fade × distance fade
    │           × flicker × animation frame gain;  colour = group rgb or the frame's (frame_rgb)
-   │           off with "Tunnel lights" / --nolights
+   │           off with "Track lights" / --nolights
    ▼
  car             car_mesh.gd lit shaders (Godot lighting: sun + shadows, ambient, sky / probe radiance, pool lights)
    │  + clear coat sky reflection (COAT_SKY_GAIN), sun glint (COAT_SUN_GLINT), tunnel look (TUNNEL_LOOK)
-   │  + light reflections: the CAR_LIGHTS nearest pool lights as spheres (LIGHT_GLSL, Karis, Fresnel)
+   │  + light reflections: the LIGHT_MAX nearest pool lights as spheres (LIGHT_GLSL, Karis, Fresnel)
    ▼
  car lights      car_lights.gd (section 1.8): on in dark scenes (LIGHT_SCENE "dark") and in tunnels (tunnel amount)
    │  2 SpotLight3D headlights (low-beam projector, shadows of the car layer and HEAD_SHADOW_LAYER), lens glow,
@@ -197,10 +197,10 @@ Pool lights light everything with Godot's lighting: track, props (StandardMateri
 
 ### 1.4 Car reflections (car_mesh.gd)
 
-`TrackLights.car_lights(p)` (line 188) takes the pool lights with energy nearest the car, at most `CAR_LIGHTS` (12),
+`TrackLights.car_lights(p)` takes the pool lights with energy nearest the car, at most `CarMesh.LIGHT_MAX` (12),
 and hands them as spheres: position = the painted lamp (no inset), radius = class `size`,
 radiance = colour (linear) × class `radiance` × `E / class.energy`, w = class `length` (0 = sphere).
-`CarMesh.set_lights` puts them in the uniforms `lr_n`, `lr_ps[12]`, `lr_cl[12]`; `LIGHT_GLSL` (line 316) adds per light
+`CarMesh.set_lights` puts them in the uniforms `lr_n`, `lr_ps[LIGHT_MAX]`, `lr_cl[LIGHT_MAX]`; `LIGHT_GLSL` adds per light
 and lobe (class base lobe; paint also the clear coat lobe, F0 0.04 at the coat roughness) Karis' sphere-light GGX
 specular with Schlick Fresnel, capped at F × radiance, × "Reflections × k", as emission.
 
@@ -550,7 +550,7 @@ game into the constants or data files.
 | Min sin | `SHADOW_CONTRAST_MIN_SIN` | 0.05 | > 0 | guard for a low sun | - | constant | - |
 | "Low-sun shadow" slider | `shadow_min`, `SHADOW_MIN_DEFAULT`, `SHADOW_MIN_MAX`, `shadow_floor`, `add_shadow_min_control` | 0.45 | 0 ... 0.8 (step 0.05; 0 = the old light) | the sun carries at least d of a level sunlit surface's L: ambient ≤ (1 - d) L, sun raised, L constant (1.5.1) | after brightness, before the shadow contrast; only acts where sun × sin(el) < d L (low suns, overcast); raises the sun energy (coat glint, sun-facing faces) | panel, `--shadowmin=<d>`; per scene × LIGHT_SCENE `shadow_min` (TR7 T 0: flat overcast) | label ("not needed" / the floored energies), `verify/shadow_contrast.gd` section 4 |
 | Shadow bias | `SUN_SHADOW_BIAS`, `SUN_SHADOW_NORMAL_BIAS`, `SUN_BIAS_REF_ELEV` | 0.02 m, 0.5, 50° | small | car shadow meets the tyres vs. acne | bias raised below blur 0.5 and × max(1, cot(el) / cot(50°)) at a low sun (`sun_bias_for`, `sun_bias`; 1.5.1) | constant | `verify/shadow_contrast.gd` section 4, screenshots |
-| Shadow distance | `SUN_SHADOW_MAX_DISTANCE`, `_DIST_MIN/_MAX`, `set_shadow_distance`, `add_shadow_controls` | **500 m** (see section 4) | 80 ... 500 m (step 10) | how far sun shadows reach; splits / fade scale with it | `SUN_SHADOW_SPLITS` / `_SPLIT_EXP` / `_FADE_M` / `_REF_DISTANCE`; atlas 8192 in project.godot | panel "Shadow distance", `--shadowdist=<m>` | label |
+| Shadow distance | `SUN_SHADOW_MAX_DISTANCE`, `_DIST_MIN/_MAX`, `set_shadow_distance`, `add_shadow_controls` | **500 m** (since 2026-12-05; 110 m before) | 80 ... 500 m (step 10) | how far sun shadows reach; splits / fade scale with it | `SUN_SHADOW_SPLITS` / `_SPLIT_EXP` / `_FADE_M` / `_REF_DISTANCE`; atlas 8192 in project.godot | panel "Shadow distance", `--shadowdist=<m>` | label |
 | Soft shadows | `SUN_SOFT_FILTER` / `SUN_HARD_FILTER`, `set_soft_shadows` | on (Soft High) | on / off | PCSS soft shadows; off = old hard values | - | panel checkbox, `--hardshadows` | - |
 | Softness | `SUN_SOFT_BLUR` × slider k (`SUN_SOFT_DEFAULT_K`), `SUN_SOFT_BLUR_MIN` | 1.5 × 1.5 = 2.25 | k 0 ... 2 | shadow blur | bias compensation | panel, `--softness=<k>` | - |
 | Sun angle | `SUN_SOFT_ANGLE_DEG`, `SUN_ANGLE_MAX_DEG` | 0° (was 0.39° until 2026-12-05: PCSS cost, TR7 hall 44 vs 146 FPS) | 0 ... 1° (step 0.01) | softening with caster distance | corrected per frame for a Godot bug (`sun_softness`, called by main.gd `_process` after the camera; `SUN_SOFT_REF_M` 100 m, `_MIN_M` 5, `_MAX_DEG` 20) | panel "Sun angle", `--sunangle=<deg>` | - |
@@ -582,7 +582,7 @@ Values per track: section 3.3.
 
 | Knob | Where | Default | Range | Effect | Interactions | Change | Check |
 |---|---|---|---|---|---|---|---|
-| "Tunnel lights" | `TrackLights.enabled`, `TrackLights.add_controls` | on | on / off | all pool lights (tunnel, street, fire, edge, signs, towers) and with them all lamp reflections on the car | - | panel checkbox, `--nolights` | `verify/track_lights.gd -- --track=<T> --nolights` |
+| "Track lights" | `TrackLights.enabled`, `TrackLights.add_controls` | on | on / off | all pool lights (tunnel, street, fire, edge, signs, towers) and with them all lamp reflections on the car | - | panel checkbox, `--nolights` | `verify/track_lights.gd -- --track=<T> --nolights` |
 | "Light strength" | `TrackLights.strength` | 1.0 | 0 ... 2 (step 0.05) | × every pool light's energy | also × the car reflection's radiance | panel, `--lightstrength=<k>` | label |
 | "Light distance" | `TrackLights.distance`, `DISTANCE_MIN` / `_MAX`; `fade_near()` / `fade_far()` | 1.0 (150 m, to 250 m) | 0.5 ... 2 (step 0.05) | × `FADE_NEAR` and `FADE_FAR`; the search window follows `fade_far()` | above about 1.4 more lamps rank within the full-energy distance than `POOL_SIZE` on CY3 (the nearest keep their light, the farthest go dark); GPU cost grows with it (TR4 seg 1006: 8.75 ms at 0.5, 8.93 at 1, 9.00 at 2) | panel (label shows the metres), `--lightdistance=<k>` (factor) or `<m>` (> 10: metres of full energy, / 150) | label, `verify/track_lights.gd -- --track=<T> --lightdistance=<k>` |
 | Pool size | `POOL_SIZE` | 96 | ≥ max lamps ranked within `FADE_NEAR` (section 3.4) | lights available at once | cost per light; `verify/track_lights.gd` prints `max_wanted`, `max_near` and the pool's own cut (`TrackLights.min_cut`) | constant | `verify/track_lights.gd` (`max_near` ≤ `POOL_SIZE`, no lamp within `fade_near()` without a light) |
@@ -609,7 +609,7 @@ Values per track: section 3.3.
 | Pool fade | `FADE_TIME` l.94 | 0.35 s | > 0 | fade in / out when a lamp joins / leaves | - | constant | - |
 | Outside gain | `OUTSIDE_GAIN` l.95 | 0.4 | 0 ... 1 | energy of classes without `outside` with the camera outside a tunnel | camera tunnel amount (`TUNNEL_SHORT_M` / `_LONG_M`); TR4's arch 88-91 never counts as tunnel | constant | - |
 | Specular of the omni | `_ready` l.130 `light_specular` | 0.5 | 0 ... | Godot's own specular of the pool lights | the car's lamp reflections come from `LIGHT_GLSL`, not from this | code | - |
-| "Car shadows from lights" | `TrackLights.shadow_count`, `SHADOW_MAX`; `car_shadows`, `add_controls` | 8 | 0 ... 16 (0 = off) | the n pool lights contributing most at the car (above the threshold) cast the car's shadow (1.5) | off with "Tunnel lights"; one shadow map each (cost); the sun's car shadow stays; the atlas holds 20 omni shadows (4 at 2048, 16 at 1024 px) | panel, `--lightshadows=<n>` | `verify/track_lights.gd` (section 9: ≤ n, threshold, caster mask, strongest, no jumps, TR4 tubes) |
+| "Car shadows from lights" | `TrackLights.shadow_count`, `SHADOW_MAX`; `car_shadows`, `add_controls` | 8 | 0 ... 16 (0 = off) | the n pool lights contributing most at the car (above the threshold) cast the car's shadow (1.5) | off with "Track lights"; one shadow map each (cost); the sun's car shadow stays; the atlas holds 20 omni shadows (4 at 2048, 16 at 1024 px) | panel, `--lightshadows=<n>` | `verify/track_lights.gd` (section 9: ≤ n, threshold, caster mask, strongest, no jumps, TR4 tubes) |
 | "Light shadow threshold" | `TrackLights.shadow_min`, default `SHADOW_MIN_SCORE`, slider max `SHADOW_MIN_MAX` | 0.05 | 0 ... 0.5 (step 0.01) | lights contributing less at the car (score, 1.5) get no shadow, holders included | higher = fewer shadows, only the close lamps; 0 = only the count limits | panel, `--lightshadowmin=<f>` | `verify/track_lights.gd` (section 9: every holder ≥ threshold) |
 | "Light shadow opacity" | `TrackLights.shadow_opacity` | 0.8 | 0 ... 1 (step 0.05) | how much of a light the car blocks (`shadow_opacity` at full fade) | × the shadow fade weight | panel, `--lightshadowopacity=<f>` | - |
 | Shadow fade | `SHADOW_FADE_TIME` | 0.3 s | > 0 | fade in / out of a car shadow when a light gains / loses it | a newcomer waits until a leaving shadow has faded out | constant | `verify/track_lights.gd` (opacity step ≤ dt / fade × opacity) |
@@ -633,7 +633,7 @@ Values per track: section 3.3.
 | Sun glint | `COAT_SUN_GLINT` l.200, `COAT_SUN_SIZE` l.201 | 3.0, 0.06 rad | - | peak and width of the sun's highlight on the coat | × sun energy after brightness / contrast; not shadowed | constant | - |
 | Tail / brake / lens glow | `CarLights` (table 2.6) | - | - | `LAMP_GLSL` emission (replaces `TAIL_GLOW` 0.6, 2026-12-06) | - | - | `verify/car_lights.gd` |
 | Tunnel look | `TUNNEL_LOOK` l.152 | wall (0.13, 0.125, 0.12), shade 0.3 | - | reflected tunnel walls, top-down ambient shade | weight = 1 - daylight = tunnel amount | constant | `verify/car_materials.gd` |
-| Reflected lamps | `TrackLights.CAR_LIGHTS` l.96, `CarMesh.LIGHT_MAX` l.168, arrays `lr_ps[12]` / `lr_cl[12]` in `LIGHT_GLSL` l.318-319 | 12 | - | how many lamps the car mirrors | **all three must change together** (the GLSL size is a literal) | constants + shader | `verify/track_lights.gd` (≤ CAR_LIGHTS) |
+| Reflected lamps | `CarMesh.LIGHT_MAX` (also sizes the arrays `lr_ps` / `lr_cl` in `LIGHT_GLSL`, filled in with `%`; `TrackLights.car_lights` uses it too) | 12 | - | how many lamps the car mirrors | one constant since 2026-12-06 (was `CAR_LIGHTS`, `LIGHT_MAX` and a literal 12 in the GLSL); more costs per-pixel shader time on the car | constant | `verify/track_lights.gd` (≤ LIGHT_MAX) |
 | Glare floor | `LIGHT_MIN_ALPHA` l.169 | 0.02 | > 0 | GGX alpha floor: glare around the lamp disc on smooth paint | - | constant | - |
 
 ### 2.5 Bloom and haze (scene_light.gd, `build` + `apply_post`)
@@ -831,7 +831,7 @@ Static glowing props (`"material"`, same mask):
 | `FADE_TIME` | 0.35 s |
 | `OUTSIDE_GAIN` | 0.4 |
 | `TARGET_HEIGHT` | 2.5 m |
-| `CAR_LIGHTS` | 12 |
+| `CarMesh.LIGHT_MAX` (lamps reflected in the car) | 12 |
 | `shadow_count` / `SHADOW_MAX` | 8 / 16 |
 | `shadow_min` (`SHADOW_MIN_SCORE`) / `SHADOW_MIN_MAX` | 0.05 / 0.5 |
 | `shadow_opacity` | 0.8 |
@@ -980,8 +980,8 @@ look too dim outside a tunnel, set `"outside": 1.0` or raise `OUTSIDE_GAIN`.
 reflection). Day tracks use 0.5, night tracks 1.0.
 
 **Lamp reflection on the car brighter / bigger:** class `radiance` (brightness) and `size` (disc radius); softer
-glare: `LIGHT_MIN_ALPHA`; overall: "Reflections × k". More lamps reflected: `CAR_LIGHTS`, `LIGHT_MAX` and the GLSL
-array sizes together.
+glare: `LIGHT_MIN_ALPHA`; overall: "Reflections × k". More lamps reflected: `CarMesh.LIGHT_MAX` (also sizes
+the GLSL arrays).
 
 **Painted lamps glow more / less:** `strength` in `lights/emissive_<T>.json` (mainly visible in the car's
 reflection), `threshold` lo down to include more texels; check with `--glowview`. All at once: "Light glow" / `--glow=<k>`.

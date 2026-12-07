@@ -1083,7 +1083,7 @@ func _build_ui() -> void:
 	var tun_row := HBoxContainer.new(); box.add_child(tun_row)
 	for w: Control in [tun, fade_label, fade]: tun_row.add_child(w)
 	# the light group (Reloaded only), in this order: sun shadow, sun, ambient, brightness, shadow contrast and low-sun
-	# shadow (scene_light.gd), tunnel lights (track_lights.gd), car lights (car_lights.gd), light glow and far glow
+	# shadow (scene_light.gd), track lights (track_lights.gd), car lights (car_lights.gd), light glow and far glow
 	# (track_material.gd), bloom and haze (scene_light.gd)
 	scene_light.add_shadow_controls(box)
 	scene_light.add_sun_controls(box)

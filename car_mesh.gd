@@ -166,7 +166,7 @@ const TUNNEL_LOOK := {
 ## F × radiance (a reflection is never brighter than the mirror image of the lamp). Added as emission, × the
 ## reflection strength. A smooth coat mirrors the lamp's disc, rough classes spread it into a weak sheen. No light
 ## in the pool (outside the lamp stretches, --nolights): lr_n = 0, the shaders give the same pixels as before.
-const LIGHT_MAX := 12
+const LIGHT_MAX := 12                   # the one value: lights handed over (TrackLights.car_lights) and the GLSL array size
 const LIGHT_MIN_ALPHA := 0.02           # GGX alpha floor of the light glints: a soft glare around the lamp disc on smooth paint
 const MAT_DIR := "res://materials"
 const MAT_CLASSES := ["paint", "glass", "trim", "chrome", "rubber", "light"]
@@ -338,15 +338,16 @@ float tunnel_ao(vec3 nrm, mat4 inv_view) {
 }
 """
 
-## The light reflections of the lit shaders (LIGHT_MAX, set_lights): uniforms and light_refl(). Needs TUNNEL_GLSL
+## The light reflections of the lit shaders (LIGHT_MAX, set_lights): uniforms and light_refl(); the arrays are sized
+## by LIGHT_MAX (filled in with %, so the text must hold no other %). Needs TUNNEL_GLSL
 ## (refl_s). lr_cl.w is the length of a tube light (0 = sphere; tubes are not drawn as tubes yet: a tube would need
 ## its axis (another vec4 array) and Karis' representative point on the segment first (the point of the segment
 ## closest to the reflection ray), then the sphere step around it, with the normalisation alpha / alpha' once per
 ## widened dimension instead of squared).
 const LIGHT_GLSL := """
 uniform int lr_n = 0;           // lights in lr_ps / lr_cl (0: nothing of this runs)
-uniform vec4 lr_ps[12];         // LIGHT_MAX: world position, radius
-uniform vec4 lr_cl[12];         // radiance (colour × class radiance × energy share), length (0 = sphere)
+uniform vec4 lr_ps[%d];         // LIGHT_MAX: world position, radius
+uniform vec4 lr_cl[%d];         // radiance (colour × class radiance × energy share), length (0 = sphere)
 uniform float lr_min_a = 0.02;  // LIGHT_MIN_ALPHA
 // one specular lobe (f0, rough) of all lights: Karis' representative point on the sphere, GGX, energy normalised
 vec3 lr_lobe(vec3 p, vec3 n, vec3 v, vec3 r, float nv, vec3 f0, float rough) {
@@ -387,7 +388,7 @@ vec3 light_refl(vec3 vtx, vec3 nrm, vec3 view, mat4 inv_view, vec3 f0, float rou
 	if (coat > 0.0) col += coat * lr_lobe(p, n, v, r, nv, vec3(0.04), coat_rough);
 	return col * refl_s;
 }
-"""
+""" % [LIGHT_MAX, LIGHT_MAX]
 
 ## BODY_SHADER lit, per material class (see MAT_PARAMS); the same wells cut-out.
 const BODY_LIT_SHADER := """
