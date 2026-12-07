@@ -64,8 +64,8 @@ panel of the car (PBS sliders, Reload / Reset / Export JSON and the status line;
 settings panel), `F3` = Reloaded's debug overlay (top left below the game HUD's bar; cycles off -> debug text + FPS
 line -> debug text + FPS line + frame-time graph, text + FPS line at startup), `F4` = Reloaded's debug track map
 (debug_map.gd, on at startup, `--nodebugmap` hides it: the whole track at the left below the debug text and above
-the tachometer, open roads as a tall strip, circuits as a compact square, start / finish marked; every car a dot in
-its paint colour (an assumption: the game colours its map dots per race slot, see debug_map.gd), the player with a
+the tachometer, open roads as a tall strip, circuits as a compact square, start / finish marked; every car a small dot in
+the game's map colour of its race slot (player red, opponent yellow; hud.gd MAP_SLOT_COLOURS), the player with a
 white ring; the nearest opponent ahead and behind gets its gap along the road in m and its speed in km/h), `F8` = the game's HUD (the game's HUD
 key), gamepad (left stick, triggers, A = handbrake). `P` is kept free for the game's pause (not ported yet).
 The graph shows the frame times of the last 5 s (green up to 60 FPS, yellow up to 30 FPS, red above, scale

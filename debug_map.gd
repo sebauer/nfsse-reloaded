@@ -9,13 +9,11 @@
 ## "traffic" / "police", colour: Color (optional)}. The nearest opponent ahead and behind the player (along the
 ## road; circuits: the shorter way round) get a label with the gap in metres and the speed in km/h.
 ##
-## Colours. The game's map (0x31cb4) draws car slot i in a fixed palette index from the table [0x5d5e8] (set at
-## 0x55c6e: slots 0..7 = 245, 248, 240, 250, white, 249, 252, 251), not from the car's paint; with police on
-## (`[0x4dd08]`, head-to-head) the police car (slot 2) blinks between the slot-0 colour and index 252 every 5 map
-## draws. The RGB of those race-palette entries was not traced (they are not in MASKHI.FSH's palettes). So here a
-## car's dot uses the dominant colour of its paint instead (an assumption, PAINT_*): the mean of the "paint" texels
-## of the model's top-view texture `topv` (material map, CarMesh.class_image; without a map all opaque texels),
-## brightened to at least PAINT_MIN_VALUE. The player has a larger dot with a white ring.
+## Colours: the game's map colours by race slot (GameHud.MAP_SLOT_COLOURS; hud.gd has the facts and the one
+## assumption): player = slot 0 (red), opponent = slot 1 (yellow), police = slot 2, blinking as on the game's map
+## between the slot-0 colour and palette index 252 (5 of 11 map draws in the slot-0 colour), traffic (never on
+## the game's map) cycles slots 3 .. 7. An entry's own `colour` wins. Dots: slightly wider than the road line,
+## with a dark rim; the player has a white ring instead of part of the rim (about the same size).
 class_name DebugMap
 extends Control
 
@@ -25,16 +23,14 @@ const CIRCUIT_SIZE := 0.34          # circuits: the square's side as a share of 
 const TURN_STEP := 3                # degrees between the tried turns of the track
 const LINE_W := 2.0                 # px at 900 rows (all sizes scale with the window height / REF_H)
 const REF_H := 900.0
-const DOT_R := 4.0
-const PLAYER_R := 5.5
+const DOT_R := 2.0                  # dot radius (px at 900 rows): the line is LINE_W wide
+const RIM := 1.0                    # dark rim around every dot
+const PLAYER_RING := 1.0            # the player's white ring (replaces the dark rim's inner part)
 const LINE_COLOR := Color(0.92, 0.92, 0.92)
 const OUTLINE := Color(0, 0, 0, 0.75)
 const START_COLOR := Color(0.3, 1.0, 0.3)
 const FINISH_COLOR := Color(1.0, 0.3, 0.3)
-const PAINT_TEX := "topv"
-const PAINT_MIN_VALUE := 0.7
-const FALLBACK := {"player": Color(1, 1, 1), "opponent": Color(1, 0.6, 0.1), "traffic": Color(0.6, 0.6, 0.6),
-		"police": Color(0.3, 0.5, 1)}
+const TRAFFIC_SLOTS := [3, 4, 5, 6, 7]
 
 var debug_box: Control              # main.gd: the debug overlay (its bottom is the map's top while it is shown)
 var hud: GameHud                    # main.gd: the game HUD (bar bottom, tachometer)
@@ -46,7 +42,7 @@ var _length := 0.0                  # circuits: one lap (m); open roads: to the 
 var _track := Control.new()         # the cached track line
 var _key := []                      # road and rect the cached line was built for
 var _xf := Transform2D.IDENTITY     # world (x, z) -> map pixels
-var _colours := {}                  # car name -> paint colour
+var _blink := 0                     # police: the game's map counter [0x4ba04], 0 .. 10 per draw
 
 func _ready() -> void:
 	mouse_filter = Control.MOUSE_FILTER_IGNORE
@@ -170,6 +166,10 @@ func _draw() -> void:
 			if road.closed: g = wrapf(g, -_length * 0.5, _length * 0.5)
 			if g >= 0.0 and (ahead.is_empty() or g < ahead.gap): ahead = {"e": e, "gap": g}
 			if g < 0.0 and (behind.is_empty() or g > behind.gap): behind = {"e": e, "gap": g}
+	_blink = 0 if _blink >= 10 else _blink + 1
+	var ti := 0
+	for e: Dictionary in entries:          # traffic slots in entry order
+		if e.get("kind", "") == "traffic": e["_slot"] = TRAFFIC_SLOTS[ti % TRAFFIC_SLOTS.size()]; ti += 1
 	for e: Dictionary in entries:          # player last: on top
 		if e.get("kind", "") != "player": _dot(e, k, false)
 	for e: Dictionary in entries:
@@ -184,37 +184,17 @@ func _draw() -> void:
 func _dot(e: Dictionary, k: float, is_player: bool) -> void:
 	var c: CarModel = e.car
 	var p := _map(c.pos)
-	var r := (PLAYER_R if is_player else DOT_R) * k
-	draw_circle(p, r + 1.5 * k, OUTLINE)
-	if is_player: draw_circle(p, r + 0.5 * k, Color.WHITE); r -= 1.5 * k
+	var r := DOT_R * k
+	draw_circle(p, r + (PLAYER_RING + RIM) * k if is_player else r + RIM * k, OUTLINE)
+	if is_player: draw_circle(p, r + PLAYER_RING * k, Color.WHITE)
 	draw_circle(p, r, _colour(e))
 
 func _colour(e: Dictionary) -> Color:
 	if e.has("colour"): return e.colour
-	var c: CarModel = e.car
-	if not _colours.has(c.car_name):
-		_colours[c.car_name] = paint_colour(c.car_name, FALLBACK.get(e.get("kind", ""), Color.WHITE))
-	return _colours[c.car_name]
-
-## Dominant paint colour of `car` (see the header: an assumption, not the game's map colour), `fallback` without
-## an exported model.
-static func paint_colour(car: String, fallback: Color) -> Color:
-	var path := ProjectSettings.globalize_path("%s/%s/%s.png" % [CarMesh.MODEL_DIR, car, PAINT_TEX])
-	if not FileAccess.file_exists(path): return fallback
-	var img := Image.load_from_file(path)
-	if img == null or img.is_empty(): return fallback
-	img.convert(Image.FORMAT_RGBA8)
-	var cls: Image = null
-	var mm: Dictionary = CarMesh.load_material_map(car).get("textures", {})
-	if mm.has(PAINT_TEX): cls = CarMesh.class_image(mm[PAINT_TEX], img.get_size())
-	var sum := Vector3.ZERO; var n := 0
-	for y in img.get_height():
-		for x in img.get_width():
-			var px := img.get_pixel(x, y)
-			if px.a < 0.5: continue
-			if cls != null and roundi(cls.get_pixel(x, y).r * 255.0) != 0: continue    # 0 = paint
-			sum += Vector3(px.r, px.g, px.b); n += 1
-	if n == 0: return fallback
-	sum /= n
-	var col := Color(sum.x, sum.y, sum.z)
-	return Color.from_hsv(col.h, col.s, maxf(col.v, PAINT_MIN_VALUE))
+	var sc: Array = GameHud.MAP_SLOT_COLOURS
+	match e.get("kind", ""):
+		"player": return sc[0]
+		"opponent": return sc[1]
+		"police": return sc[0] if _blink > 5 else GameHud.MAP_INDEX_252
+		"traffic": return sc[int(e.get("_slot", 3))]
+	return Color.WHITE

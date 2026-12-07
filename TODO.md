@@ -207,12 +207,13 @@ static reading, not checked by emulation or in the game.
   ahead of the road speed).
 - [x] Debug track map (2026-12-07, `debug_map.gd`, `F4`, `--nodebugmap`): whole track at the left, one dot per car
   (entry list {car, kind, colour}: traffic / police can be added), gap and speed of the nearest opponent ahead /
-  behind. Open: the game's real map dot colours (fixed palette indices per race slot, table [0x5d5e8]; the RGB of
-  those race-palette entries is not traced, so the dots use the car's paint colour).
+  behind. Dots in the game's map colours per race slot (2026-12-07: palette 240 .. 252 from the EXE's data 0x16d18,
+  queued by the HUD loader 0x5f8cc; see hud.gd), small (radius 2 px at 900 rows plus rim).
 - [ ] Stage 3: lane changes and overtaking by steering (`AiDriver.offset`, then into the profile), awareness of the
   player and of each other, more opponents and a grid.
 - [ ] Car-to-car collisions (see Physics), opponent sound (engine, tyres, horn), skid marks, headlights for the
-  nearest opponents (see the car lights follow-ups), opponent dots and positions on the HUD map, race positions.
+  nearest opponents (see the car lights follow-ups), race positions (the HUD map's opponent dot / arrows are done
+  2026-12-07; its ahead / behind is road progress until race positions exist).
 - [ ] Driver quality: flights predicted from node data only (stage 1: TR7 595 ... 605 landed off the line; the TR4
   node 436 slope glitch caps one node at 55 m/s). Minimum curvature is not minimum time (no late apex). Low-speed lateral limit underestimated
   (6° slip criterion): hairpins slow. The 32-bit wrap of 0x40e05 leaves gaps of unreachable front axle angles (the
@@ -267,7 +268,8 @@ static reading, not checked by emulation or in the game.
   (`toolkit/nfsse/maskhi.py`); debug text behind `F2`. Approximated: race clock without countdown unless the race
   simulation is on, no record times
   (grey clock blank on open roads, best lap of the run on circuits), total laps fixed at 2, finish = last node,
-  position always 1/2, no split time, police or opponents on the map, mph only, map buffer position not traced.
+  position always 1/2, no split time, mph only, map buffer position not traced. Map (2026-12-07): racers by slot
+  colour, off-map arrows, police dot (no police car yet), open roads end 60 nodes past the finish (table 0xaab4).
   Not compared with the game (screenshots of the game's HUD in a chase and the cockpit view would confirm the
   layout); the HUD code addresses could go into toolkit/docs/EXE.md.
 - [x] HUD scale (the author, 2026-12-03): tachometer and map at 0.65 of the game's size by default, anchored at

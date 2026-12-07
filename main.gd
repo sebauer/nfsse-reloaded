@@ -1503,6 +1503,8 @@ func _process(dt: float) -> void:
 	_update_camera(dt, rh)
 	track_overlaps.update(cam_seg)                        # after the camera: main view, mirror, look back
 	scene_light.sun_softness()                              # after the camera (SceneLight.SUN_SOFT_REF_M)
+	game_hud.map_cars = [{"car": car, "slot": 0}]           # the map's cars by race slot (hud.gd)
+	if opponent != null: game_hud.map_cars.append({"car": opponent.car, "slot": 1})
 	game_hud.step(dt, car, road, not cockpit.visible)       # tachometer and map outside the cockpit view
 	_place_panels()                                         # below the HUD's bar (start lights, F8)
 	_tunnel_light(dt)

@@ -58,16 +58,52 @@ const TACH_A0 := 425
 const TACH_SPAN := 600
 const TACH_OVER := 980
 const NEEDLE_COLOR := Color(1, 0, 0)
-## Map (0x31cb4): heading-up around the node of the car's segment (node angle +0x16), 1 pixel per 8 track
-## units (positions >> 19), every 16th node joined by white lines (colour [0x5d5c4] = VGA (63, 63, 63)).
-## Centre in the board: the map buffer origin is 2 and the lines are centred at (+0x38, +0x45); the board is
-## drawn at (2, 2) of the buffer. Where the buffer lands on screen is not traced: Reloaded puts the board at
-## its own position (510, 303). The car is drawn as 'pos1'; opponents, police and the arrows ('aro1',
-## 'aru1') for cars off the map do not exist in Reloaded.
+## Map (0x31cb4, 640x480 branch; static reading, not compared in game): heading-up around the node of the
+## player's segment (node angle +0x16), 1 pixel per 8 track units (positions >> 19). Where the buffer lands on
+## screen is not traced: Reloaded puts the board at its own position (510, 303). In the board (buffer origin 2,
+## board drawn at (2, 2)):
+## - Road: lines through the nodes player node + 16 i, i = -29 .. 30 (tables 0xa6b8 / 0xa6dc by track number
+##   [0x4da12]; TR1: -19 .. 20 with 13.5 nodes per step (i × 0x6c >> 3, 0x32079); TR7: -31 .. 32), white
+##   ([0x5d5c4] = VGA (63, 63, 63)), centred at (+0x38, +0x45). Open roads (0x32099): a node < 0 is clamped to 0,
+##   a node past E + 60 to E + 60, E = word table 0xaab4 + 6 × track + 2 × stage (CY 1740 1580 2020, CL 1740 1660
+##   1660, AL 1900 2132 1988) = node count - 180 on all nine stages = finish segment [0x5c164] + 1; the road
+##   ends 60 nodes past it. Circuits wrap (+ node count [0x4ba00]).
+## - Finish (0x321e4): a short red line ([0x5d5a4] = VGA (63, 0, 0)) across the road at node E (circuits: 0),
+##   direction from E to E + 8; its length (about 2 px each side, 0x323ca) is approximated here.
+## - Cars (0x32455): racer slots n - 1 down to 0 (n = 1 single race, 2 head-to-head, 8 tournament: [0x4da20]),
+##   so the player (slot 0) last, on top; traffic is never drawn. A car is placed at its NODE (+0x48), not at its
+##   position. If its node is within MAP_NODE_RANGE of the player's (480; TR1 256, TR7 512; table 0xa694 ->
+##   [0x4b98c]) and it lands within |x| < 56, |y| < 61 of the centre (+0x38, +0x46), 0x32ac0 draws a dot in the
+##   slot's colour (MAP_SLOT_COLOURS): a 7 x 5 rect from (x - 3, y - 3), 3-px rows at y - 4 and y + 2, then
+##   'pos1' (a ring) at (x - 4, y - 5). Otherwise an arrow: a triangle in the slot's colour plus 'aro1' at the
+##   bottom (y 0x83, pointing down) for a car behind the player, or 'aru1' at the top (y 0, pointing up) for one
+##   ahead; x 0x5b head-to-head, else 0x60 - 13 × slot. Behind: head-to-head = the player's race position
+##   [0x4b8c8] is 1, else the car's position [0x4bd33 + slot] > the player's. Reloaded's race position is an
+##   assumption: further along the road (circuits: the shorter way round, laps not compared).
+## - Police (0x328ed): only head-to-head with police ([0x4dd08]), slot 2 car flag +0x51a & 4, within 320 nodes
+##   and |x| < 56, |y| < 68: a dot blinking between the slot-0 colour and index 252 (counter [0x4ba04] 0..10 per
+##   map draw, > 5 = slot 0's colour); never an arrow.
 const MAP_CENTRE := Vector2(56, 69)
+const MAP_DOT_CENTRE := Vector2(56, 70)
 const MAP_UNITS_PER_PX := 8.0
-const MAP_NODE_STEP := 16
 const MAP_LINE_COLOR := Color(1, 1, 1)
+const MAP_STEPS := {"": [-29, 30, 16.0, 480], "TR1": [-19, 20, 13.5, 256], "TR7": [-31, 32, 16.0, 512]}
+const MAP_PAST_FINISH := 60
+const MAP_BOX := Vector2(56, 61)
+const MAP_POLICE_BOX := Vector2(56, 68)
+const MAP_POLICE_NODES := 320
+const MAP_ARROW_Y := [131, 0]          # aro1 (behind, bottom), aru1 (ahead, top)
+## Colours of the car slots on the map. FACT (static reading): the map takes palette index [0x5d5e8 + slot],
+## set at 0x55c6e: 245, 248, 240, 250, [0x5d5c4] (nearest to white), 249, 252, 251. The HUD loader 0x5f7c8
+## queues entries 240 .. 252 from the EXE's data 0x16d18 (6-bit VGA, 0x5f8cc -> queue 0x55ea0), after the car
+## loader 0x64e14 (police lights 250 .. 253) and the cockpit palette, flushed at 0x63791 (0x55f58 -> 0x84080,
+## which keeps 6-bit × 4 as the 8-bit RGB). 245 (55,0,0) red, 248 (63,51,0) yellow, 240 (0,47,0) green,
+## 250 (63,32,1) orange, 249 (36,1,49) purple, 252 (1,1,63) blue, 251 (0,63,63) cyan. ASSUMED: slot 4's
+## nearest-to-white entry is shown as (63,63,63). Not ported: with police lights on, 0x66971 rewrites 250 .. 253
+## every 15 ticks (red / blue from 0x16de0 / 0x16dec), which recolours slots 3, 6, 7.
+const MAP_SLOT_COLOURS := [Color8(220, 0, 0), Color8(252, 204, 0), Color8(0, 188, 0), Color8(252, 128, 4),
+		Color8(252, 252, 252), Color8(144, 4, 196), Color8(4, 4, 252), Color8(0, 252, 252)]
+const MAP_INDEX_252 := Color8(4, 4, 252)
 ## Not available in Reloaded, shown as assumed values: total laps of a circuit race (the race setup,
 ## [0x5c160]) and the race position (always 1 of 2, label 'head' "/2").
 const TOTAL_LAPS := 2
@@ -94,6 +130,10 @@ var _last_seg := -1
 var _fresh := true             # first update after a reset
 var _lap_valid := false        # the current lap began at the line or at the race start (else no best lap)
 var _map: Control              # child with clip_contents: the map's board and lines
+## Cars on the map (main.gd, per frame): [{car: CarModel, slot: int (race slot, 0 = player), police: bool}].
+## Racers are the entries without police; empty = the player alone. Traffic never appears (as in the game).
+var map_cars: Array = []
+var _police_blink := 0         # [0x4ba04]
 ## Tachometer and map size (main.gd's "HUD scale" slider); the bar and the start lights are not scaled.
 var element_scale := ELEMENT_SCALE_DEFAULT :
 	set(v): element_scale = clampf(v, ELEMENT_SCALE_MIN, ELEMENT_SCALE_MAX); queue_redraw()
@@ -353,19 +393,80 @@ func _draw_map() -> void:
 	var seg := road.node(car.segment)
 	var n0 := road.pos[seg]; var h := road.heading[seg]
 	var fwd := Vector2(sin(h), cos(h)); var rgt := Vector2(-cos(h), sin(h))   # Reloaded (x, z)
-	var to_map := func(p: Vector2) -> Vector2:
-		var dp := p - Vector2(n0.x, n0.z)
-		return MAP_CENTRE + Vector2(dp.dot(rgt), -dp.dot(fwd)) / MAP_UNITS_PER_PX
+	# map offset (x right, y forward, in map pixels) of node n from the player's node
+	var off := func(n: int) -> Vector2:
+		var p := road.pos[road.node(n)]
+		var dp := Vector2(p.x - n0.x, p.z - n0.z)
+		return Vector2(dp.dot(rgt), dp.dot(fwd)) / MAP_UNITS_PER_PX
+	var st: Array = MAP_STEPS.get(road.track_name.to_upper(), MAP_STEPS[""])
+	var last := finish_node() + MAP_PAST_FINISH                     # open roads: the end of the drawn road
 	var pts := PackedVector2Array()
-	var i := posmod(seg, MAP_NODE_STEP)
-	while i < road.count:
-		pts.append(to_map.call(Vector2(road.pos[i].x, road.pos[i].z)))
-		i += MAP_NODE_STEP
-	if road.closed and pts.size() > 2: pts.append(pts[0])
-	if pts.size() >= 2: _map.draw_polyline(pts, MAP_LINE_COLOR, 1.0)
-	if tex.has("pos1"):
-		var cp: Vector2 = to_map.call(car.pos)
-		var ps: Dictionary = info["pos1"]
-		@warning_ignore("integer_division")
-		_map.draw_texture(tex["pos1"], (cp - Vector2(int(ps["w"]) / 2, int(ps["h"]) / 2)).floor())
+	for i in range(int(st[0]), int(st[1]) + 1):
+		var n := seg + floori(i * float(st[2]))
+		if not road.closed: n = clampi(n, 0, last)
+		var q: Vector2 = off.call(n)
+		pts.append(MAP_CENTRE + Vector2(q.x, -q.y))
+	_map.draw_polyline(pts, MAP_LINE_COLOR, 1.0)
+	# finish line across the road at E (circuits: node 0)
+	var e := 0 if road.closed else finish_node()
+	var pe: Vector2 = off.call(e); var pd: Vector2 = off.call(e + 8)
+	var dir := Vector2(pd.x - pe.x, -(pd.y - pe.y)).normalized()
+	var ce := MAP_CENTRE + Vector2(pe.x, -pe.y)
+	var across := Vector2(-dir.y, dir.x) * 2.0
+	_map.draw_line(ce - across, ce + across, NEEDLE_COLOR, 1.0)
+	# cars: racers from the highest slot down to the player (slot 0) on top
+	var racers: Array = []; var police: Dictionary = {}
+	for e2: Dictionary in map_cars:
+		if e2.get("police", false): police = e2
+		else: racers.append(e2)
+	if racers.is_empty(): racers = [{"car": car, "slot": 0}]
+	racers.sort_custom(func(a: Dictionary, b: Dictionary) -> bool: return int(a.slot) > int(b.slot))
+	var mode := 0 if racers.size() == 1 else (1 if racers.size() == 2 else 2)   # [0x4da20]
+	for e2: Dictionary in racers:
+		var c: CarModel = e2.car; var slot := int(e2.slot)
+		var col: Color = MAP_SLOT_COLOURS[slot % MAP_SLOT_COLOURS.size()]
+		var d := _node_gap(c.segment, car.segment)
+		var q: Vector2 = off.call(c.segment)
+		if absi(d) <= int(st[3]) and absf(q.x) < MAP_BOX.x and absf(q.y) < MAP_BOX.y:
+			_map_dot(MAP_DOT_CENTRE + Vector2(q.x, -q.y), col)
+			continue
+		# off the map: arrow at the bottom (car behind the player) or at the top (ahead)
+		var behind := d < 0
+		var ax := 0x5b if mode == 1 else 0x60 - 13 * slot
+		var ay: int = MAP_ARROW_Y[0 if behind else 1]
+		var tri := PackedVector2Array([Vector2(ax + 1, ay + 1), Vector2(ax + 9, ay + 1), Vector2(ax + 5, ay + 5)]) \
+				if behind else PackedVector2Array([Vector2(ax + 1, 5), Vector2(ax + 9, 5), Vector2(ax + 5, 1)])
+		_map.draw_colored_polygon(tri, col)
+		var shp := "aro1" if behind else "aru1"
+		if tex.has(shp): _map.draw_texture(tex[shp], Vector2(ax, ay))
+	# police: head-to-head only, a blinking dot, no arrow
+	_police_blink += 1
+	if _police_blink > 10: _police_blink = 0
+	if mode == 1 and not police.is_empty():
+		var pc: CarModel = police.car
+		var q: Vector2 = off.call(pc.segment)
+		if absi(_node_gap(pc.segment, car.segment)) < MAP_POLICE_NODES and absf(q.x) < MAP_POLICE_BOX.x \
+				and absf(q.y) < MAP_POLICE_BOX.y:
+			_map_dot(MAP_DOT_CENTRE + Vector2(q.x, -q.y), MAP_SLOT_COLOURS[0] if _police_blink > 5 else MAP_INDEX_252)
 	_map.draw_set_transform(Vector2.ZERO, 0.0, Vector2.ONE)
+
+## Open roads: E of the map (EXE table 0xaab4 = finish segment [0x5c164] + 1, see the map notes).
+func finish_node() -> int:
+	return RaceEnd.finish_segment(road) + 1
+
+## Nodes from `b` to `a` along the road; circuits the shorter way round. Positive = `a` ahead (an assumption for
+## the race position, see the map notes).
+func _node_gap(a: int, b: int) -> int:
+	var d := a - b
+	@warning_ignore("integer_division")
+	var half := road.count / 2
+	if road.closed: d = posmod(d + half, road.count) - half
+	return d
+
+## A car dot of 0x32ac0 at map pixel p: 7 x 5 rect, 3-px rows above and below, the ring 'pos1' over it.
+func _map_dot(p: Vector2, col: Color) -> void:
+	var x := floorf(p.x); var y := floorf(p.y)
+	_map.draw_rect(Rect2(x - 3, y - 3, 7, 5), col)
+	_map.draw_rect(Rect2(x - 1, y - 4, 3, 1), col)
+	_map.draw_rect(Rect2(x - 1, y + 2, 3, 1), col)
+	if tex.has("pos1"): _map.draw_texture(tex["pos1"], Vector2(x - 4, y - 5))

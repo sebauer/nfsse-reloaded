@@ -407,7 +407,10 @@ the game:
 - Outside the cockpit view (modes 1 ... 3 and the old camera): the R&T tachometer bottom left, its red needle at
   425 + 600 × rpm / redline (1/1024 circle) from the tip to a quarter of the way to the centre; the map bottom
   right, heading-up around the node of the car's segment, 8 track units per pixel, every 16th node joined by
-  white lines, the car as the ring `pos1`.
+  white lines (TR1: 13.5 nodes, 0x32074) from 29 steps behind to 30 ahead, open roads only up to 60 nodes past the
+  finish (EXE table 0xaab4), a red finish line across the road; the racers (player slot 0, opponent slot 1) as a
+  dot in the slot's palette colour under the ring `pos1` at their node, or as an arrow (`aro1` bottom = behind,
+  `aru1` top = ahead) when off the map; police (head-to-head) as a blinking dot. Details: hud.gd map notes.
 - Laid out like the cockpit art (640×480 scaled to the window height); on a window wider than 4:3 the bar's
   groups, the tachometer and the map are spread over the width as the Enhanced patch does it at 1024×768.
 - HUD scale (Reloaded, slider in the game settings panel, `--hudscale=<0.4..1>`, default 0.65): the tachometer and
@@ -427,8 +430,9 @@ Approximated or missing:
 - Laps are counted here when the segment wraps; total laps fixed at 2 (the race setup is not ported); the game's
   four-second hold of the last lap time is left out.
 - Distance: the finish segment (`[0x5c164]`) is taken as the last node of the road.
-- Race position always 1 of 2 (`head`): no opponents. No split time (`splt`), no police, opponent dots or
-  off-map arrows on the map, no time trial / other race modes (`[0x4b8cc]`, `[0x4da20]`), mph only.
+- Race position always 1 of 2 (`head`). No split time (`splt`), no time trial / other race modes (`[0x4b8cc]`,
+  `[0x4da20]`), mph only. Map: behind / ahead for the arrows is by road progress (the game: race positions); the
+  police dot is wired but Reloaded has no police car yet; the finish line's length is approximated.
 - Where the map buffer lands on the screen is not traced: the board is drawn at its own position.
 - What the game draws below its 640×384 window in the chase views (rows 416 ... 479) is not known; the
   tachometer and the map are drawn over the 3D view.
