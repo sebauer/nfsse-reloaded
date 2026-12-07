@@ -78,6 +78,8 @@ var horizon_mirror_mode := "auto"      # game panel "Horizon mirror" (--horizonm
 var horizon_key := ""                  # "<T>" or "<T>/<V>" of the horizon shown (_set_horizon)
 var horizon_json_mirror := false       # its <T>_horizon.json "mirror" flag
 var opponent: Opponent = null          # --opponent=<CAR>: one AI car (opponent.gd, ai_driver.gd); null = none
+var collision := CarCollision.new()     # car-to-car collisions (car_collision.gd), only with an opponent on a road
+var lockstep := false                  # this frame: player and opponent ticked together with the collisions (_simulate)
 var rubber_band := true                # the opponent's rubber band (AiDriver.rubber; --norubber, race setup checkbox)
 var race_setup: RaceSetup              # "Configure Race…" popup (race_setup.gd)
 var render_scale := 1.0                # game panel "Render scale" (--renderscale=<f>, 0.5 ... 1): 3D resolution × f
@@ -1409,8 +1411,28 @@ func _simulate(dt: float) -> void:
 	# shift key held (the car acts on a new press, 0x48714): 1 = down (Z), 2 = up (A)
 	var shift := 2 if Input.is_action_pressed("shift_up") else (1 if Input.is_action_pressed("shift_down") else 0)
 	var resets := race_end.void_resets
-	race_end.step(car, dt, i[0], i[1], i[2], shift)     # = car.step, unless the game takes the car over
+	lockstep = opponent != null and road != null and opponent.road != null
+	if lockstep:
+		# with other cars: every car's tick, then the car-to-car collisions, once per physics tick (the game's
+		# 0x1c878 after all car ticks); the opponent's own accumulator follows the player's for the drawing
+		opponent.prepare()
+		car._acc += dt
+		while car._acc >= 1.0 / CarModel.TICK:
+			car._acc -= 1.0 / CarModel.TICK
+			race_end.tick_one(car, i[0], i[1], i[2], shift)
+			opponent.ai.tick()
+			_collide()
+		opponent.car._acc = car._acc
+	else:
+		race_end.step(car, dt, i[0], i[1], i[2], shift)     # = car.step, unless the game takes the car over
 	if race_end.void_resets != resets: _reset()          # the car left the road: the rest of the reset (camera, HUD)
+
+## Car-to-car collisions of this tick (car_collision.gd) and their sounds (the player's sound object hears every
+## contact, by its distance to the camera).
+func _collide() -> void:
+	collision.step([car, opponent.car])
+	for e: Dictionary in collision.last_events:
+		if e.sound: snd.car_hit(e.j, e.pos)
 
 ## Race simulation (Reloaded option, default off): the game's race logic: the ends of the open roads
 ## (race_end.gd: finish take-over 0x10180, start-area hold) and the race start (race_start.gd: race clock,
@@ -1433,6 +1455,7 @@ func _reset() -> void:
 	game_hud.reset()
 	race_start.reset(car)          # race clock 0; with the race simulation the countdown and the start camera
 	if opponent != null: opponent.restart()
+	collision.reset()
 	if car_lights != null: car_lights.auto_reset()   # headlights Auto: from the start node at once
 
 ## Orientation of the car body: heading, tilted onto the road plane (`up`).
@@ -1493,7 +1516,9 @@ func _skid_wheels() -> Array:
 
 func _process(dt: float) -> void:
 	_simulate(dt)
-	if opponent != null: opponent.frame(dt, cam)
+	if opponent != null:
+		if lockstep: opponent.place(dt, cam)
+		else: opponent.frame(dt, cam)
 	var rp := car.render_pos(); var rh := car.render_heading()
 	body.position = Vector3(rp.x, car.render_height(), rp.y)
 	if road != null: body.basis = car.render_basis(rh)     # height, pitch and roll of the car (0x38808)

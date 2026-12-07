@@ -18,8 +18,9 @@ static reading, not checked by emulation or in the game.
     inertia 2 stand in (Viper: 0.962 / 0.574 / 2.262, mass 1.04, inertia 2.03).
   - **approx** integrate `0x2c9c0` / rotation `0x2c894` in float (the game: sine table, atan2 `0x927b0`, 16.16);
     ~1e-4 per tick, enough to part the chaotic runs after ~10-15 ticks. An exact port is possible but costly.
-  - **missing** the traffic check `0x1d7fd` (timer = 1 when a car approaches), car-to-car contact in mode 4,
-    non-player cars in mode 4 (rpm to 1500 for car 1 `[0x5c270]`).
+  - **missing** the traffic check `0x1d7fd` (timer = 1 when a car approaches), the rpm to 1500 for car 1
+    `[0x5c270]` in mode 4. Car-to-car contact in mode 4 and the opponent in mode 4 run through Reloaded's own
+    `car_collision.gd` (2026-12-07), not the game's code.
   - **missing** the crash camera (`[0x65c98]` = 60 in `0x1d7db`, read at `0x14aa9`): Reloaded leaves the
     inside views and keeps the chase camera level; the game's mode 60 is not traced.
   - Impact sound (`0x52e40` type 4 = slot 37 / type 2 = slot by impulse × 20, `0x52c38`) is played by car_sound.gd
@@ -70,8 +71,9 @@ static reading, not checked by emulation or in the game.
   `car.handbrake`. Also ported in that branch: on track number 3 (TR1) outside segments 98..464 the braking limit
   also caps the lateral sum (`0x40f1d`). Left: the start-grid write (`0x51862`, no direct caller found) and the
   debug call `0x78c30` (only active with `[0x174f8]` = 4, never written) are not ported.
-- [ ] Car to car collisions, traffic, police: **missing**; formula documented (`0x1c6a4`,
-  `0x1e314`, impulse `0x2afb8` not read). Opponents: stage 1 below ("AI opponents").
+- [x] Car-to-car collisions (2026-12-07, `car_collision.gd`, docs/PORT_STATUS.md "Car-to-car collisions"): Reloaded's
+  own (not the game's `0x1c878` / `0x2afb8`, see toolkit docs/EXE.md "Car-to-car collisions"), player and opponent
+  alike; check `verify/car_collision.gd`. Open points under "AI opponents" below. Traffic, police: **missing**.
 - [x] FIXED 2026-12-03 (`_roll_pull` now wraps the node heading step; verify/phantom_drive.gd shows 0 roll-pull ticks, laps faster; to be confirmed by the author in the game; the cause text below is kept for the record). Phantom collision on Rusty Springs (TR1) and TR2-TR4 (the author, 2026-12-03): shortly before the first arch ahead of the
   last right-hand bend, on the inside of the bend, something rams the car. It is not the track walls (barrier
   distance). Suspects: a prop/sign hit box (`prop_hit.gd`, props hit 3 on the AL1 drive; check TR1 separately) or a roadside object
@@ -156,6 +158,17 @@ static reading, not checked by emulation or in the game.
   player's input / rpm really run at 15 Hz in the game (found while porting the countdown, not followed).
 
 ## AI opponents
+
+- [ ] Car-to-car collisions to check in the game (owner): feel of rear / side / head-on hits, `YAW_GAIN` (1.5: a
+  corner hit at 12 m/s turns the hit car ~45°), `FRICTION` (0.4), `CRASH_IMPULSE` (20), the sound slots (33 / 34 /
+  36) and the body shake; all constants in docs/PORT_STATUS.md "Car-to-car collisions".
+- [ ] AI reaction to contacts (next step): avoid, overtake, block, horn; nothing reads the contacts yet
+  (`CarCollision.last_events` has them per tick).
+- [ ] Optional later: cap the player's yaw change from hits (the hitter spins as much as the hit car: equal lever
+  arms in a corner-to-corner hit), AI push resistance (heavier / steadier AI under contact), damage.
+- [ ] Not done from the game's contact code: a crashing human crashes any car it touches; the AI car's crash through
+  its yaw recovery after a side hit (mode 3, `0x7b8d8`); force feedback; replay event codes; the crash-mode traffic
+  check `0x1d7fd` (timer held while a racer approaches). The sound plays at the contact point (game: the other car).
 
 - [ ] Difficulty setting (the author, 2026-12-07): a difficulty control for the opponents (e.g. in the Configure Race
   popup). The current balance feels good, but the opponents may need to be somewhat weaker to be closer to the

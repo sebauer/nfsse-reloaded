@@ -93,6 +93,74 @@ by emulation in `verify/emu/start_lights.py`):
   once). The game ends it in the cockpit view and its update rate is not traced: approximated.
 
 
+## Car-to-car collisions (Reloaded's own, 2026-12-07)
+
+**Status:** `car_collision.gd` (class `CarCollision`), Reloaded's own collision, not a port: the game's version
+(toolkit/docs/EXE.md "Car-to-car collisions": pair walk `0x1c878`, 32-case point-in-box test with a 32-round
+separation, normal impulse `0x2afb8` without friction, crash above 13 / 16) was read but is not reproduced, and
+nothing is compared with the EXE. Check: `verify/car_collision.gd` (in run_all.sh).
+
+How it runs: main.gd ticks the player and the opponent in lockstep when an opponent drives on a road (player tick
+through `race_end.tick_one`, then the opponent's `AiDriver.tick`, then `CarCollision.step`), once per physics tick
+after all car ticks, as the game does. Without an opponent (or on the test ground) the player's path is unchanged
+(`race_end.step`), so every single-car check gives the same numbers.
+
+- **Pairs** as in the game: cars within `PAIR_NODES` road nodes (circuits wrap), sorted by node, each pair resolved
+  and written back at once; broad phase |Δx|, |Δz| < sum of the bounding radii (length of the half extents).
+- **Shape**: the `.PDN` crash box of `CarModel.crash` (half extents, mass, inertia; without a PDN export the model
+  box, mass 1, inertia 2), as a rectangle turned by the heading in the top view: separating axis test over the four
+  box axes, plus a height test (box from the car's height up to 2 × half height: a car in the air above another
+  does not touch it). Normal: the axis of first contact (one that still separated the boxes on the previous tick,
+  the least overlap among those; else the least overlap of all), pointing from A to B. Contact point: centroid of
+  the overlap polygon (the two rectangles clipped against each other). A crashing car takes part with its body
+  (position, velocity, yaw rate w.y).
+- **Impulse** at the contact point with both masses and the scalar yaw inertia (k = 1/mA + 1/mB + (rA⊥·n)²/IA +
+  (rB⊥·n)²/IB), only when the contact points close; restitution `RESTITUTION` above `BOUNCE_MIN_V` closing speed, 0
+  below. Coulomb friction against the sliding of the contact points before the hit (as the crash body's impulse
+  `0x2a918` takes it): at most `FRICTION` × j and never more than stops the sliding. A driving car gets the change
+  in its world velocity (so in `v_long` / `v_lat`) and in its yaw rate (× `YAW_GAIN`, clamped to the car's ±150
+  units); the tyre model decides the rest (a spin or not). A crashing car gets it in its body (vel, w.y).
+- **Penetration**: positional correction only, split by inverse mass: `CORRECT` × (penetration − `SLOP`) per tick,
+  at most `CORRECT_MAX`. No velocity shove, so side by side contact is smooth (check: 5 s pressed together, 0.03 m
+  penetration, lateral speed steady).
+- **Crash** only when the normal impulse exceeds `CRASH_IMPULSE`: both cars go into the existing crash mode
+  (`CarModel.crash_hit`: the body from the car as for a wall crash, `0x1cbb0`), with a kick from the hit instead of
+  the game's fixed one: w × `KICK_KEEP_W`, + `KICK_W` rad/s about up × n (the roof tips away from the hitter), +
+  `KICK_UP` m/s up. Light and medium hits never crash a car (the game also crashes the other car when a crashing
+  human is touched, and crashes AI cars through their yaw recovery: not done here).
+- **Sound and shake** as the game (`0x1c6a4`): when j ≥ the global gate (`SOUND_GATE`, after a sound j +
+  `SOUND_GATE_ADD` for `SOUND_GATE_TICKS` ticks), the player's CarSound plays the one-shot type 2 / kind 2 (slot by
+  20 j: > 110 → 36, > 60 → 34, else 33) with the distance volume and pan of the **contact point** seen from the
+  camera (the game: the position of the car that is not the view car); body shake on both cars: roll ±min(j,
+  `SHAKE_MAX`), the other car the opposite sign, pitch the same random sign on both, counters `SHAKE_TICKS` (the
+  existing drawn shake of `CarModel`). The gate is separate from the crash mode's impact gate (the game shares one).
+- **Differences from the EXE**: no point-in-box test / 32-round separation / rewind; friction (the game has none);
+  the full yaw change × `YAW_GAIN` (the game: half the body's yaw rate); the lateral part also reaches the AI car
+  (the game's kinematic AI loses it); the crash threshold higher and the kick from the hit; no force feedback, no
+  replay event codes; the AI does not react to contacts.
+
+| Constant | Value | Meaning |
+|---|---|---|
+| `PAIR_NODES` | 2 | partners within this many road nodes (game) |
+| `RESTITUTION` | 0.1 | bounce of the normal impulse (game: × 0.55 = (1 + 0.1) / 2) |
+| `BOUNCE_MIN_V` | 1.0 m/s | no bounce below this closing speed (resting contact) |
+| `FRICTION` | 0.4 | Coulomb µ: rubbing side by side drags the other car (Viper 28 vs 25 m/s pressed together: about 1 m/s per 1.5 s) |
+| `YAW_GAIN` | 1.5 | × the yaw rate change of a driving car; 1.0 = plain physics, where a corner hit at 12 m/s turns the hit car only ~15° (the tyre model kills the yaw); 1.5: ~45°, 2.0: a full spin |
+| `SLOP` | 0.02 m | penetration left alone |
+| `CORRECT` | 0.4 | share of the penetration above `SLOP` removed per tick |
+| `CORRECT_MAX` | 0.3 m | correction per tick at most |
+| `CRASH_IMPULSE` | 20 | normal impulse for the crash mode (≈ 36 m/s closing speed centred, Viper; game: 13 AI / 16 human) |
+| `KICK_W` | 3.85 rad/s | crash kick about up × n (the game's side term `[0xa5bc]`) |
+| `KICK_KEEP_W` | 0.35 | share of the angular velocity kept at the kick (`[0xa5b8]`) |
+| `KICK_UP` | 5.7 m/s | upward speed at the kick (`[0xa5c4]`) |
+| `SOUND_GATE` / `SOUND_GATE_ADD` / `SOUND_GATE_TICKS` | 0.4 / 0.5 / 10 | sound gate (`[0xa5d4]`, `[0xa5d0]`) |
+| `SHAKE_MAX` / `SHAKE_TICKS` | 10 / 0x1c | body shake amplitude and counters |
+
+Measured (`verify/car_collision.gd`, two Vipers coasting in N): rear hit at 12 m/s closing speed 1.4 m off centre:
+the hit car turns 43°, the hitter 60° (equal lever arms: both spin, see TODO); centred: 0°; head-on at 30 m/s each
+(AL1): impulse 29.8, both crash.
+
+
 ## Sound
 
 `car_sound.gd` plays the samples of the car's bank (`VIPERSW` for `DVIPER`, …) and of the collision bank

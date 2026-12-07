@@ -8,8 +8,9 @@ through the corners.
 - `ai_driver.gd` (`AiDriver`): the driver. Independent of main.gd's UI, usable headless: input = a `CarModel` on a
   `TrackRoad`, output = the arguments of the car's tick (throttle, brake, steering, shift key), decided per tick.
 - `opponent.gd` (`Opponent`): one opponent in main.gd: its own `CarModel` + `AiDriver` + the car's 3D model
-  (`CarMesh`: wheels, steering, suspension, brake lights). No headlights, sound, skid marks, HUD or map entry,
-  no car-to-car collisions.
+  (`CarMesh`: wheels, steering, suspension, brake lights). No headlights, sound or skid marks.
+- `car_collision.gd` (`CarCollision`): car-to-car collisions, opponent and player alike (docs/PORT_STATUS.md
+  "Car-to-car collisions"); main.gd ticks both cars in lockstep for it.
 - `verify/ai_drive.gd`: the headless check (in `verify/run_all.sh`); `verify/rubber_band.gd`: the rubber band's.
 
 Try it: `godot --path . -- --track=AL1 --opponent=CZR1` (names as `--car`; add `--race` for the countdown: the
@@ -346,6 +347,7 @@ below 20 m/s (9.3 at 15 m/s, really 15 ... 17). `strength` 0.85 costs 8 % corner
 - Minimum curvature is not minimum time (no late apex, no use of the exit acceleration).
 - The profile has no forward pass: the car accelerates as hard as it can; the steep uphill AL1 790 ... 810 costs it
   speed at full throttle (as it would the player).
-- No car-to-car interaction: the opponent drives through the player (the start blend crosses the player's lane, and
-  the racing line uses both directions).
+- Car-to-car collisions act on the opponent like on the player (car_collision.gd, docs/PORT_STATUS.md "Car-to-car
+  collisions"), but the driver does not react to them: no avoiding, overtaking, blocking or horn; it drives its line
+  into the player (the start blend crosses the player's lane, and the racing line uses both directions).
 - The opponent's model ignores the tunnel look (`set_daylight`) and live changes of the car material settings.

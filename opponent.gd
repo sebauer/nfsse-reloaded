@@ -1,7 +1,8 @@
 ## One AI opponent in main.gd (`--opponent=<CAR>`): its own CarModel driven by an AiDriver (ai_driver.gd), drawn with
-## the car's 3D model (wheels, steering, suspension and brake lights through CarMesh.update). No headlights, sound,
-## skid marks, HUD or map entry, no car-to-car collisions. With the race simulation on it waits for the start
-## (race clock 310, as the game's opponents, 0x7d0a7: just past the green light at 300).
+## the car's 3D model (wheels, steering, suspension and brake lights through CarMesh.update). No headlights, sound or
+## skid marks; car-to-car collisions with the player (car_collision.gd; main.gd ticks both cars in lockstep). With the
+## race simulation on it waits for the start (race clock 310, as the game's opponents, 0x7d0a7: just past the green
+## light at 300).
 ## Rubber band (AiDriver.rubber, `rubber`; race setup checkbox, `--norubber`): needs the player's car (`player`), whose
 ## place, speed and crash / finish state go to the driver every frame.
 class_name Opponent
@@ -66,15 +67,25 @@ func restart() -> void:
 	ai.start_here()
 	if mesh != null: mesh.reset_suspension()
 
-## Per drawn frame: the driver's ticks, then the body like the player's (main.gd _process).
+## Per drawn frame: the driver's ticks, then the body like the player's (main.gd _process). main.gd instead calls
+## prepare(), ticks ai.tick() in lockstep with the player's ticks (car-to-car collisions) and then place().
 func frame(dt: float, cam: Camera3D) -> void:
 	if road == null: return
+	prepare()
+	ai.step(dt)
+	place(dt, cam)
+
+## Once per drawn frame before the ticks: the start hold and the rubber band's view of the player.
+func prepare() -> void:
 	ai.hold = race_start != null and race_start.enabled and race_start.clock < START_CLOCK
 	if ai.rubber:
 		# the player's car for the performance comparison (calibrated once per car; again after a car change)
 		if ai.player_car != str(player.pbs.get("_name", "car")): ai.set_player_car(player.pbs)
 		ai.set_player(ai.node_f(player), player.v_long, player.crashed or RaceEnd.status(road, player.segment) == 2)
-	ai.step(dt)
+
+## Once per drawn frame after the ticks: the drawn body.
+func place(dt: float, cam: Camera3D) -> void:
+	if road == null: return
 	var rp := car.render_pos(); var rh := car.render_heading()
 	position = Vector3(rp.x, car.render_height(), rp.y)
 	basis = car.render_basis(rh)

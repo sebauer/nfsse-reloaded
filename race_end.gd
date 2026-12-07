@@ -85,8 +85,12 @@ func step(car: CarModel, dt: float, throttle: float, brake: float, steer_in: flo
 	car._acc += dt
 	while car._acc >= 1.0 / CarModel.TICK:
 		car._acc -= 1.0 / CarModel.TICK
-		tick(car, throttle, brake, steer_in, start.gate_shift(car, shift) if start != null else shift)
-		if start != null: start.advance(car)
+		tick_one(car, throttle, brake, steer_in, shift)
+
+## One fixed tick of step() (main.gd runs the ticks itself when other cars tick in lockstep with the player's).
+func tick_one(car: CarModel, throttle: float, brake: float, steer_in: float, shift := 0) -> void:
+	tick(car, throttle, brake, steer_in, start.gate_shift(car, shift) if start != null else shift)
+	if start != null: start.advance(car)
 
 func tick(car: CarModel, throttle: float, brake: float, steer_in: float, shift := 0) -> void:
 	var road := car.track

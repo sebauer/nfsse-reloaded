@@ -434,6 +434,14 @@ func _events(geo: Vector2i) -> void:
 	if car.crash_sound != 0:
 		_crash_one_shot(car.crash_sound, 1, int(car.crash_impact * 65536.0) * 20, geo.x, geo.y)
 
+## A car-to-car contact (car_collision.gd, the game's 0x1c6a4 -> 0x52e40(-1, type 2, kind 2, j)): slot by 20 x the
+## normal impulse j (36 above 110, 34 above 60, else 33), volume by the distance of `src` (the contact point) to the
+## camera, pan by its angle; pitch 64. Played at once (the collisions run after the car's tick and its sound pass).
+func car_hit(j: float, src: Vector3) -> void:
+	if car == null or slots.is_empty() or fx_volume <= 0: return
+	var geo := camera_geometry(src, listener_pos, listener_yaw)
+	_crash_one_shot(2, 2, int(j * 65536.0) * 20, geo.x, geo.y)
+
 ## 0x52d2c with voice -1: slot from type / kind / force, volume = distance volume, pan from the angle.
 func _crash_one_shot(typ: int, kind: int, force: int, dist: int, angle: int) -> void:
 	var slot := crash_slot(typ, kind, force)

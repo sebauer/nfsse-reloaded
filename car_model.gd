@@ -1434,18 +1434,39 @@ func _crash_start(side: int, m: float, fence: int, h: float) -> void:
 	var k0 := (kc * 3) / 4
 	@warning_ignore("integer_division")
 	var k1 := e / 4
-	# 0x1cbb0: the body from the car
+	_crash_body()
+	# 0x78204: the kick, w += k0 x right - k1 x up + kb x back
+	crash.w += (crash.m0 * k0 - crash.m1 * k1 + crash.m2 * kb) / 65536.0
+	_crash_begin()
+
+## 0x1cbb0: the body from the car (position raised by the half height along its up axis, velocity with vy, the
+## yaw rate as angular velocity about the vertical, matrix from heading, roll and pitch), timer 300.
+func _crash_body() -> void:
 	crash.pos = CrashBody.to_body(Vector3(pos.x, height, pos.y))
 	crash.vel = CrashBody.to_body(Vector3(vel.x, vy, vel.y))
 	crash.w = Vector3(0.0, deg_to_rad(yaw * YAW_UNIT), 0.0)
 	crash.set_reloaded_basis(Basis(Vector3.UP, heading) * Basis(Vector3.BACK, roll) * Basis(Vector3.RIGHT, -pitch))
 	crash.pos += crash.m1 * crash.half.y
 	crash.timer = CrashBody.TIMER
-	# 0x78204: the kick, w += k0 x right - k1 x up + kb x back
-	crash.w += (crash.m0 * k0 - crash.m1 * k1 + crash.m2 * kb) / 65536.0
+
+## The car is in the crash mode from now on (after _crash_body and the kick).
+func _crash_begin() -> void:
 	crashed = true; crash_count += 1; crash_seg = segment
 	crash_basis = crash.reloaded_basis(); prev_crash_basis = crash_basis
 	crash_pos = CrashBody.from_body(crash.pos - crash.m1 * crash.half.y); prev_crash_pos = crash_pos
+
+## Reloaded's car-to-car crash (car_collision.gd, CarCollision.CRASH_IMPULSE): into the crash mode like a wall
+## crash, but the kick comes from the hit instead of the game's fixed one (0x1e838: w x 0.35, w += -3.85 x road
+## side - 1.85 x road forward, vel += 5.7 m/s up). Here: w x KICK_KEEP_W, then KICK_W rad/s about the horizontal axis
+## up x n, so the roof tips away along `n` (the direction of the impulse this car got, Reloaded (x, z), unit),
+## and KICK_UP m/s up. Needs a road (the crash mode runs only there).
+func crash_hit(n: Vector2) -> void:
+	if crashed or track == null: return
+	_crash_body()
+	var nb := CrashBody.to_body(Vector3(n.x, 0.0, n.y))
+	crash.w = crash.w * CarCollision.KICK_KEEP_W + Vector3.UP.cross(nb) * CarCollision.KICK_W
+	crash.vel.y += CarCollision.KICK_UP
+	_crash_begin()
 
 ## Road frame of the crash (0x7dbd8, body space, fixed point as in the game: CrashBody.road_frame): node point,
 ## its right vector, forward to the next node and up = forward x right (TRI space).
