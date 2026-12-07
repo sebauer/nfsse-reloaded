@@ -179,6 +179,9 @@ static reading, not checked by emulation or in the game.
   is in a tunnel, `0x80533`), `0x530b0` (slot 97) **missing** with the police.
 - [ ] Opponent and traffic voices, car-to-car crash sounds (`0x1c769`) **missing**.
 - [ ] Sound of the bonus car TRAFC is rendered very oddly (the author, 2026-12-04; the bonus car, NOT the traffic vehicles): check how its engine sound is played (BNK/bank, pitch, volume, rpm mapping, slots/voices) against the EXE and the other cars, and fix.
+- [ ] AL3: the sound for driving through the snow at the roadside is missing (the author, 2026-12-07). Find out what
+  the game plays there (surface of the verge nodes, slot / volume / pitch, any per-track bank) and compare with the
+  off-road branch in `car_sound.gd`; cause not investigated yet.
 - [ ] Mixer: linear amplitude vs volume **approx**; pan 0 = left follows from the game's geometry, not from the mixer.
 
 ## Views and graphics
