@@ -176,7 +176,9 @@ sprite textures (≈ 20 ms on TR4).
 capped at `AHEAD_MAX`) are ranked by distance (lamps behind the camera × `BEHIND_WEIGHT`), lamps
 at or beyond `fade_far()` dropped, knocked-over props' lamps dropped, the best `POOL_SIZE` get a light. A light leaving
 its lamp fades out over `FADE_TIME` and only then moves (fade in from 0). A lamp in an off frame (frame gain 0) keeps
-its light (energy 0, invisible), so blinking does not fade. Energy per light (`update`, line 208):
+its light (energy 0, invisible), so blinking does not fade. Street lamps (`street_<T>.json`) are loaded only in a dark
+scene (`TrackLights.street_on`: `LIGHT_SCENE` "dark" of track and variant, as for the headlights; since 2026-12-06):
+on in TR3, TR4, TR7 and every T variant, off on the day scenes CL1, CY1-3, TR2 (standard and R). Energy per light (`update`, line 208):
 
     E = class.energy
       × TrackLights.strength                              ("Light strength", --lightstrength)
@@ -586,7 +588,8 @@ Values per track: section 3.3.
 | "Light strength" | `TrackLights.strength` | 1.0 | 0 ... 2 (step 0.05) | × every pool light's energy | also × the car reflection's radiance | panel, `--lightstrength=<k>` | label |
 | "Light distance" | `TrackLights.distance`, `DISTANCE_MIN` / `_MAX`; `fade_near()` / `fade_far()` | 1.0 (150 m, to 250 m) | 0.5 ... 2 (step 0.05) | × `FADE_NEAR` and `FADE_FAR`; the search window follows `fade_far()` | above about 1.4 more lamps rank within the full-energy distance than `POOL_SIZE` on CY3 (the nearest keep their light, the farthest go dark); GPU cost grows with it (TR4 seg 1006: 8.75 ms at 0.5, 8.93 at 1, 9.00 at 2) | panel (label shows the metres), `--lightdistance=<k>` (factor) or `<m>` (> 10: metres of full energy, / 150) | label, `verify/track_lights.gd -- --track=<T> --lightdistance=<k>` |
 | Pool size | `POOL_SIZE` | 96 | ≥ max lamps ranked within `FADE_NEAR` (section 3.4) | lights available at once | cost per light; `verify/track_lights.gd` prints `max_wanted`, `max_near` and the pool's own cut (`TrackLights.min_cut`) | constant | `verify/track_lights.gd` (`max_near` ≤ `POOL_SIZE`, no lamp within `fade_near()` without a light) |
-| Kinds | `KINDS` l.39 | tunnels, street, fire, edge, signs, towers, foundry | - | which `lights/<kind>_<T>.json` load | a new kind needs an entry here | constant | - |
+| Kinds | `KINDS` | tunnels, street, fire, edge, signs, towers, foundry | - | which `lights/<kind>_<T>.json` load | a new kind needs an entry here | constant | - |
+| Street lamps by day / night | `STREET_KIND`, `street_on`, `load_track` | on only where `LIGHT_SCENE` "dark" | - | street_<T>.json loaded only in a dark scene (night tracks, T variants) | the same flag as the headlights' Auto; to light them on a day scene give it "dark" (also turns the headlights on) or change `street_on` | `LIGHT_SCENE` | `verify/track_lights.gd` section 0 |
 | Classes | `CLASSES` l.51-87 | section 3.2 | per field below | per lamp type | - | constant | `verify/track_lights.gd` |
 | class `energy` | `CLASSES` | 0.8 ... 10 | ≥ 0 | light on surfaces | does NOT change the car reflection (radiance uses `E / energy`) | constant | screenshot `--stand` |
 | class `range` | `CLASSES` | 8 ... 40 m | > 0 | where the light ends | too short leaves nothing on the road (fire: 20 m) | constant | screenshot |
@@ -739,7 +742,7 @@ positions) and is not loaded at run time; its `head_*` fields are partly wrong (
 
 | Track | File | Group class | Lamps | Colour (rgb) | Gain | Extra |
 |---|---|---|---|---|---|---|
-| CL1 | street_CL1 | street_sodium | 42 | 255,215,75 | 0.5 | |
+| CL1 | street_CL1 | street_sodium | 42 | 255,215,75 | 0.5 | street lamps of CL1, CY1-3, TR2: only on the T variant (dark scene) |
 | CY1 | tunnels_CY1 | tunnel_ceiling | 108 | 255,250,240 | 1.0 | |
 | CY1 | street_CY1 | street_sodium | 174 | 255,220,86 | 0.5 | |
 | CY2 | tunnels_CY2 | tunnel_ceiling | 176 | 255,235,190 | 1.0 | |

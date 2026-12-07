@@ -266,7 +266,12 @@ The exceptions are TR3's barn and TR7's foundry hall: their lamps are not painte
 
 Reloaded only, part of the pool lights (same switch "Track lights", same "Light strength", same pool; `--nolights` turns them off
 too). The game's street lamps are roadside sprites (toolkit/docs/EXE.md "Lights in the tracks"): a real light now
-hangs under every lamp's lens, wherever the game places one.
+hangs under every lamp's lens, wherever the game places one. Only in a dark scene (since 2026-12-06, the author:
+"on real day tracks the street lamps must be off"): `TrackLights.street_on` = `SceneLight` `LIGHT_SCENE` "dark" of
+the track and variant, the flag that also turns the headlights on in Auto. On: TR3, TR4, TR7 (and their R variants)
+and every T variant; off (not loaded): CL1, CY1-3, TR2 standard and R. A variant switch reloads the lamps. The day
+tracks have no lens glow of their own (no street entry in `lights/emissive_<T>.json`; only TR3's lantern glass
+glows, and TR3 is dark). `verify/track_lights.gd` section 0 checks it.
 
 - Data: `lights/street_<T>.json` (committed, our own measurement), the format of the tunnel files plus a file-level
   `"gain"` and, per group, `"prop"` (the sprite slot) and `"uv"` (the lens in the sprite texture: u from the quad's
@@ -304,7 +309,8 @@ hangs under every lamp's lens, wherever the game places one.
   The energy is chosen so that the road under a lamp gets about 0.5 (Godot's omni falloff: energy / d^attenuation)
   at gain 1.
 - Lamp gain per track (the file's `"gain"`, × the class energy; the game draws all tracks unlit, so by day the
-  lamps stay subtle, at dusk / night they are strong): CL1, CY1, CY2, CY3, TR2 0.5 (daylight), TR4, TR7 1.0
+  lamps stay subtle, at dusk / night they are strong): CL1, CY1, CY2, CY3, TR2 0.5 (daylight; since 2026-12-06 they burn only on their T variants, so this is now the T
+  variants' gain), TR4, TR7 1.0
   (night / dusk; TR6 has no street lamps), TR3 1.0 (2026-12-05: its lanterns are gas lamps that glow all around,
   Sebastian wanted them "a whole lot more intense", most of all in the misty forest at 859-955; class street_warm
   puts the light into the glass, inset 0, range 22 m, and the glass itself glows with strength 8 and a warm tint,

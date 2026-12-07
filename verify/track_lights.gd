@@ -1,6 +1,9 @@
 extends SceneTree
 # Tunnel lights (track_lights.gd, lights/tunnels_<T>.json). Needs the track:
 #   Godot --headless --path . -s res://verify/track_lights.gd -- --track=CY1 [--nolights]
+#     0. Street lamps only in a dark scene (TrackLights.street_on, _street_check): off on CL1 / CL1 R, on on CL1 T and
+#        TR3; the loaded track and variant has all street lamps of street_<T>.json or none (day: placement and drive
+#        leave them out; a day scene with street lamps only ends here).
 #     1. Placement: the painted lamp of the first entry of every group lies on the track model's surface (distance
 #        to the nearest triangle of the glb, raw position before the inset) and, straight above the road, below the
 #        roof (ray up from the road: the first roof hit is at the lamp's height for ceiling lamps). Groups of hanging
@@ -70,6 +73,8 @@ extends SceneTree
 var main: Node
 var f := 0
 var fails := 0
+var street_lit := true       # section 0: street lamps on for this track and variant (TrackLights.street_on)
+var street_file := 0         # ... lamps in street_<T>.json on the road
 var seg := 0
 var seg_end := 0
 var lit_frames := 0
@@ -200,6 +205,28 @@ func _reflects(tl: TrackLights, cls: Dictionary) -> bool:
 		if is_equal_approx(tl.refl_ps[k].w, float(cls.size)) and tl.refl_cl[k].x + tl.refl_cl[k].y + tl.refl_cl[k].z > 0.0: return true
 	return false
 
+## Section 0, street lamps only in a dark scene (TrackLights.street_on): CL1 standard and CL1/R are day scenes without
+## street lamps, CL1/T and TR3 dark scenes with them; the loaded track and variant has all lamps of street_<T>.json
+## (on the road) when street_on, none otherwise.
+func _street_check(road: TrackRoad, tl: TrackLights) -> void:
+	_expect(not TrackLights.street_on("CL1") and not TrackLights.street_on("CL1", "R") and TrackLights.street_on("CL1", "T")
+			and TrackLights.street_on("TR3"), "street lamps: off on CL1 and CL1/R (day), on on CL1/T and TR3 (dark)")
+	var v: String = main.get("variant")
+	street_lit = TrackLights.street_on(road.track_name, v)
+	var sp := "res://lights/%s_%s.json" % [TrackLights.STREET_KIND, road.track_name]
+	if not FileAccess.file_exists(sp): return
+	var sd: Dictionary = JSON.parse_string(FileAccess.get_file_as_string(sp))
+	var classes := {}
+	for g: Dictionary in sd.groups:
+		classes[TrackLights.CLASSES[g["class"]]] = true
+		for e: Array in g.lamps:
+			if int(e[0]) >= 0 and int(e[0]) < road.count: street_file += 1
+	var loaded := 0
+	for i in tl.lamp_count():
+		if classes.has(tl.lamp_class[i]): loaded += 1
+	_expect(loaded == (street_file if street_lit else 0), "%s%s: %d of %d street lamps loaded (%s scene)" % [
+		road.track_name, "/" + v if v != "" else "", loaded, street_file, "dark" if street_lit else "day"])
+
 func _expect(ok: bool, what: String) -> void:
 	print(("ok   " if ok else "FAIL ") + what)
 	if not ok: fails += 1
@@ -240,6 +267,7 @@ func _placement(road: TrackRoad) -> void:
 	for kind: String in ["street", "fire", "signs", "foundry"]:
 		var sp := "res://lights/%s_%s.json" % [kind, road.track_name]
 		if not FileAccess.file_exists(sp): continue
+		if kind == TrackLights.STREET_KIND and not street_lit: continue   # day scene: not loaded (section 0)
 		var sd: Dictionary = JSON.parse_string(FileAccess.get_file_as_string(sp))
 		for g: Dictionary in sd.groups:
 			if g.has("surface"):
@@ -760,6 +788,9 @@ func _process(dt: float) -> bool:
 	if road == null:
 		print("no track loaded: run with -- --track=<T>"); print("track_lights: FAIL"); return true
 	if f == 5:
+		_street_check(road, tl)
+		if tl.lamp_count() == 0 and not street_lit and street_file > 0:   # a day scene with street lamps only (CL1, TR2)
+			print("no lamps on this day scene: nothing to drive"); print("track_lights: " + ("PASS" if fails == 0 else "FAIL")); return true
 		_expect(tl.lamp_count() > 0, "%s: %d lamps loaded" % [road.track_name, tl.lamp_count()])
 		if tl.lamp_count() == 0: print("track_lights: FAIL"); return true
 		_placement(road)

@@ -28,6 +28,9 @@
 ## subtle where the sun shines), optionally its prop (the roadside sprite it belongs to: knocked over,
 ## TrackRoad.knocked, its light goes out) and the group's "anim" (frame table: the light follows the sprite's frame,
 ## main.gd prop_anim_frame on the same 60 Hz race clock; with "frame_rgb" also its colour).
+## Street lamps burn only in a dark scene (street_on: SceneLight LIGHT_SCENE "dark" of the track and variant, as for
+## the headlights: the night tracks TR3, TR4, TR7 with their R variants, and every T variant); on a day scene (CL1,
+## CY1-3, TR2 standard and R) they are not loaded (the author, 2026-12-06). The other kinds burn on every scene.
 ##
 ## Car reflections (car_mesh.gd set_lights / LIGHT_GLSL): car_lights() hands the car the CarMesh.LIGHT_MAX pool lights with
 ## energy nearest to it: the painted lamp's position (no inset: the reflection shows the lamp where it is drawn), its
@@ -52,6 +55,7 @@ extends Node3D
 const POOL_SIZE := 96             # >= the peak of lamps ranked within FADE_NEAR on every track, see docs/LIGHTING.md 3.4
 const KINDS := ["tunnels", "street", "fire", "edge", "signs", "towers", "foundry"]   # lights/<kind>_<T>.json
 const LIGHT_DIR := "res://lights"
+const STREET_KIND := "street"     # the kind that burns only in a dark scene (street_on)
 ## Light classes (tunnel_ceiling: lamps in the roof, about 7 ... 8 m above the road; tunnel_wall: lamps high on the
 ## walls, 8 ... 15 m up and about 9 m to the side (TR3, TR6), hence the longer range; tunnel_wall_low: the small lamps
 ## low on CY3's walls; tunnel_bulb: the bulbs of TR3's barn, hanging free 8.3 m above the road centre every 4 nodes
@@ -226,7 +230,7 @@ func _ready() -> void:
 
 ## Loads the lamps of `r`'s track (none for the test ground or a track without lights/ files). `v`: the texture
 ## variant (main.gd variant: "", "T", "R"); a group's "variant_rgb" {"<V>": [r, g, b]} replaces its "rgb" there (TR6 T:
-## the mine lamps are painted white instead of cyan).
+## the mine lamps are painted white instead of cyan). Street lamps only where street_on (a dark scene).
 func load_track(r: TrackRoad, v: String = "") -> void:
 	road = r
 	lamp_pos.clear(); lamp_raw.clear(); lamp_node.clear(); lamp_color.clear(); lamp_class.clear()
@@ -239,6 +243,7 @@ func load_track(r: TrackRoad, v: String = "") -> void:
 	if road == null: return
 	var lamps: Array = []                  # [node, pos, colour, class, painted pos, gain, prop, anim]
 	for kind: String in KINDS:
+		if kind == STREET_KIND and not street_on(road.track_name, v): continue   # day scene: street lamps off
 		var path := "%s/%s_%s.json" % [LIGHT_DIR, kind, road.track_name]
 		if not FileAccess.file_exists(path): continue
 		var d: Variant = JSON.parse_string(FileAccess.get_file_as_string(path))
@@ -273,6 +278,11 @@ func load_track(r: TrackRoad, v: String = "") -> void:
 	for e: Array in lamps:
 		lamp_node.append(e[0]); lamp_pos.append(e[1]); lamp_color.append(e[2]); lamp_class.append(e[3])
 		lamp_raw.append(e[4]); lamp_gain.append(e[5]); lamp_prop.append(e[6]); lamp_anim.append(e[7])
+
+## Whether the street lamps (street_<T>.json) of track `track`, variant `v` burn: only in a dark scene (SceneLight
+## light_scene "dark", the same flag that turns the headlights on in Auto).
+static func street_on(track: String, v: String = "") -> bool:
+	return bool(SceneLight.light_scene(track, v).get("dark", false))
 
 ## The painted lamp moved `d` m towards TARGET_HEIGHT above the road centre of node `n`.
 func _inset(n: int, p: Vector3, d: float) -> Vector3:
