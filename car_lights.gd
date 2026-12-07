@@ -112,6 +112,7 @@ var prop_used := 0                      # copies placed in the last update_prop_
 var prop_cache := {}                    # prop node -> [centre, widest horizontal extent] at its rest pose
 var lens_glow := 0.0                    # as set on the car (verify)
 var tail_glow := 0.0
+var tail_only := 0.0                    # the tail lights' part of tail_glow (not on the brake-only texels)
 
 ## The lamps of every car (lights/cars.json "cars").
 static func data() -> Dictionary:
@@ -193,8 +194,9 @@ func step(dt: float, tgt: float) -> void:
 	if rear != null:
 		rear.light_energy = re; rear.visible = re > 0.0
 	lens_glow = LENS_GLOW * head_strength * scene_head * amount
-	tail_glow = TAIL_GLOW * tail_strength * amount * (1.0 - brake) + BRAKE_GLOW * brake_strength * brake
-	mesh.set_glow(lens_glow, tail_glow)
+	tail_only = TAIL_GLOW * tail_strength * amount * (1.0 - brake)
+	tail_glow = tail_only + BRAKE_GLOW * brake_strength * brake
+	mesh.set_glow(lens_glow, tail_glow, tail_only)   # third brake lights (brake_only) glow with the brake part only
 
 ## Lamp-facing shadow copies of the one-plane bitmaps ahead (type 4; see the header): the props of the road nodes
 ## seg - 1 ... seg + PROP_SHADOW_NODES within the beams' range in front of the lamps, nearest first, at most

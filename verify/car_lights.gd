@@ -26,7 +26,10 @@ extends SceneTree
 #     4. With --track=<T>: main.gd live: headlights on / off by the scene (and --headlights), the sun ignores
 #        HEAD_SHADOW_LAYER; the car parked where one-plane bitmaps stand within 40 m ahead (TR4): lamp-facing shadow copies placed (shadows only, layer
 #        HEAD_SHADOW_LAYER only, within range ahead, turned to face the lamps), 3D / two-sided props on the layer.
-#     --write: re-measures every car by its rule (keeps rules and notes) and writes lights/cars.json.
+#     3b. Third brake lights (lights/cars.json "brake_only", car_mesh.gd brake_mask): the listed cars have brake-only
+#        texels (tail mask green, inside the 254 mask), the others none; lights on without brake: those texels dark
+#        (tail_glow - tail_only = 0), braking: lit above the bloom threshold.
+#     --write: re-measures every car by its rule (keeps rules, brake_only and notes) and writes lights/cars.json.
 #     Prints PASS / FAIL, exits 1 on a FAIL.
 const MainScript := preload("res://main.gd")
 const FRONT_ZONE := 0.6       # m from the body's front / rear end: where the lens / tail texels are taken
@@ -46,6 +49,7 @@ func _initialize() -> void:
 	_check_lamps()
 	_check_when()
 	_check_states()
+	_check_brake_only()
 	if track == "":
 		_finish(); return
 	var sc: PackedScene = load(ProjectSettings.get_setting("application/run/main_scene"))
@@ -226,6 +230,7 @@ func _write() -> void:
 		tl.rule = {"tail_mask": true}; tl.how = "auto"
 		if not (m.tail as Dictionary).is_empty(): tl.pos = _r3(m.tail.l)
 		cars[car] = {"front": fr, "tail": tl}
+		if e.has("brake_only"): cars[car].brake_only = e.brake_only     # hand-made (third brake lights), kept
 		if e.has("note"): cars[car].note = e.note
 		print("%s front %s %s r %.3f tail %s" % [car, fr.pos, fr.cls, fr.r, tl.get("pos")])
 	var js: Dictionary = JSON.parse_string(FileAccess.get_file_as_string(CarLights.DATA)) if FileAccess.file_exists(CarLights.DATA) else {}
@@ -286,6 +291,44 @@ func _emis(m: ShaderMaterial, which: String) -> float:
 	var g: float = m.get_shader_parameter(which + "_glow")
 	var c: Vector3 = m.get_shader_parameter(which + "_rgb")
 	return g * maxf(c.x, maxf(c.y, c.z))
+
+## --- 3b. third brake lights -------------------------------------------------------------------------------------
+
+## The cars with "brake_only" in lights/cars.json (DVIPER, ANSX, MRX7, TSUPRA): the tail mask has brake-only texels
+## (green), each a whole 254 component inside a listed rect, the others none; with the tail lights on and no brake
+## they get no glow (tail_glow - tail_only = 0), braking they glow like the rest (tail_only 0).
+func _check_brake_only() -> void:
+	var th: float = MainScript.GLOW_HDR_THRESHOLD
+	for car in _cars():
+		var listed: bool = CarLights.data().get(car, {}).has("brake_only")
+		var mesh := CarMesh.create(car)
+		if mesh == null: continue
+		var holder := Node3D.new(); root.add_child(holder); holder.add_child(mesh)
+		var cl := CarLights.new(); root.add_child(cl); cl.setup(mesh, false)
+		var only := 0; var all := 0
+		for l: Array in mesh.look:
+			var t: Texture2D = (l[0] as ShaderMaterial).get_shader_parameter("tail_tex")
+			if t == null: continue
+			var img := t.get_image()
+			for y in img.get_height():
+				for x in img.get_width():
+					var c := img.get_pixel(x, y)
+					if c.r > 0.5: all += 1
+					if c.g > 0.5: only += 1; if c.r < 0.5: _expect(false, "%s: brake-only texel outside the 254 mask" % car)
+		if listed: _expect(only > 0 and only < all, "%s: brake-only texels %d of %d" % [car, only, all])
+		else: _expect(only == 0, "%s: %d brake-only texels without an entry" % [car, only])
+		if listed:
+			mesh.brake_lit = false
+			for i in 30: cl.step(1.0 / 60.0, 1.0)
+			var m := mesh.look[0][0] as ShaderMaterial
+			var tg: float = m.get_shader_parameter("tail_glow"); var to: float = m.get_shader_parameter("tail_only")
+			_expect(tg > th and absf(tg - to) < 1e-5, "%s lights on: tail glow %.2f, brake-only texels %.2f" % [car, tg, tg - to])
+			mesh.brake_lit = true
+			for i in 30: cl.step(1.0 / 60.0, 1.0)
+			tg = m.get_shader_parameter("tail_glow"); to = m.get_shader_parameter("tail_only")
+			_expect(to == 0.0 and tg > th, "%s braking: brake-only texels %.2f" % [car, tg - to])
+			print("  %s: %d of %d tail mask texels brake only" % [car, only, all])
+		cl.queue_free(); holder.queue_free()
 
 func _check_states() -> void:
 	var th: float = MainScript.GLOW_HDR_THRESHOLD

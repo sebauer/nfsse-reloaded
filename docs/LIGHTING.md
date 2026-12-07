@@ -488,6 +488,20 @@ glow" × amount × (1 - brake) + `BRAKE_GLOW` (3.5, 4.5 until 2026-12-06) × "Br
 of the body, so it vanishes with the body in the cockpit and in-car views: nothing glares into the cockpit camera;
 the beams themselves stay (they are not under the body).
 
+**Third brake lights** (2026-12-06): the export has one palette index (254) for every brake texel, and in the game
+all of them light only when braking. Reloaded's tail lights would light the whole mask, so the high spoiler / rear
+edge lines of DVIPER, ANSX, MRX7 and TSUPRA glowed as tail lights. `lights/cars.json` lists them per car (hand-made,
+not by position on the model): `"brake_only": [{"texture": "rsid", "rect": [x0, y0, x1, y1], "what": ...}]`.
+`car_mesh.gd` `brake_mask` splits each 254 mask into 8-connected components in texture space; a component whose
+bounding box lies inside a rect goes into the mask's green channel. `LAMP_GLSL`: tail_rgb × (tail_glow × r -
+tail_only × g), tail_only = the tail lights' part (`TAIL_GLOW` × "Tail light glow" × amount × (1 - brake)): those
+texels are dark with the tail lights alone and glow like the rest when braking; lights off or full brake: as before.
+Rects (texels of rsid): DVIPER [42, 5, 51, 7] (small line above the tail lamps), ANSX [0, 55, 37, 65] (spoiler
+line), MRX7 [268, 71, 279, 76] (short line), TSUPRA [250, 72, 263, 76] (spoiler line). CZR1, F512TR, LDIABL, P911,
+TRAFFC have no third brake light (F512TR's second component at x 0 ... 10 is the tail lamp's other part). Contact
+sheet: the masks with numbered components (`verify/car_lights.gd` section 3b checks the four). `--write` keeps
+`brake_only`.
+
 **Red light behind the car:** one `SpotLight3D` `REAR_AHEAD` behind the rear-most vertex at the tail lamps' height,
 aimed back and `REAR_PITCH_DEG` 30° down, `REAR_COLOR`, range `REAR_RANGE` 7 m, angle 65°, no shadow;
 energy = `REAR_TAIL` 0.5 × "Tail light glow" × amount × (1 - brake) + `REAR_BRAKE` 2.5 × "Brake light glow" × brake
@@ -655,6 +669,7 @@ Values per track: section 3.3.
 | Tail / brake glow | `TAIL_GLOW`, `BRAKE_GLOW` | 1.8, 3.5 (was 4.5) | tail 1.3 ... brake | lamp emission (bloom threshold 1.3) | × the sliders | constant | `verify/car_lights.gd` section 3 |
 | Red road light | `REAR_COLOR`, `REAR_TAIL`, `REAR_BRAKE`, `REAR_RANGE`, `REAR_ANGLE`, `REAR_PITCH_DEG` | (1, 0.06, 0.03), 0.5, 2.5, 7 m, 65°, 30° | - | red light on the road behind the car | no shadow | constant | `verify/car_lights.gd` section 3 |
 | Fade | `FADE_TIME` | 0.12 s | > 0 | on / off and brake fades | - | constant | `verify/car_lights.gd` section 3 |
+| Third brake lights | `lights/cars.json` `"brake_only"` (per car: texture, texel rect) | DVIPER, ANSX, MRX7, TSUPRA | - | 254 components inside a rect glow only when braking (1.8) | `car_mesh.gd` `brake_mask`, `LAMP_GLSL` tail_only | edit the file by hand (`--write` keeps it) | `verify/car_lights.gd` section 3b |
 | Lamp positions | `lights/cars.json` | measured (1.8) | - | where beams, lens glow and the rear light sit | overrides with a note per car | `verify/car_lights.gd -- --write` | `verify/car_lights.gd` section 1 |
 
 ## 3. Per-track values

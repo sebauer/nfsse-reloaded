@@ -250,12 +250,15 @@ void fragment() {
 """
 
 ## Lamp glow of both body shaders (car_lights.gd: set_lamps, set_glow): the tail mask's texels (palette index 254)
-## glow tail_glow × the car's lit tail colour (tail lights, brake lights); the texels of class head_cls within
+## glow tail_glow × the car's lit tail colour (tail lights, brake lights); the brake-only texels (the mask's green
+## channel: third brake lights listed in lights/cars.json "brake_only", brake_mask) glow tail_glow - tail_only, the
+## brake part alone (tail_only = the tail lights' part of tail_glow: 0 with the lights off or at full brake); the texels of class head_cls within
 ## head_ps.w m of the head lamp (head_ps.xyz, the left lamp, x mirrored) glow head_glow × warm white, a little of the
 ## texture's brightness kept, the edge soft. Both 0: nothing of this runs.
 const LAMP_GLSL := """
-uniform sampler2D tail_tex : hint_default_black, filter_nearest, repeat_enable;   // the brake light texels
+uniform sampler2D tail_tex : hint_default_black, filter_nearest, repeat_enable;   // r: the 254 texels, g: brake only
 uniform float tail_glow = 0.0;
+uniform float tail_only = 0.0;
 uniform vec3 tail_rgb = vec3(0.96, 0.007, 0.007);  // the lit tail colour, linear
 uniform float head_glow = 0.0;
 uniform vec3 head_rgb = vec3(1.0, 0.9, 0.7);
@@ -263,7 +266,7 @@ uniform vec4 head_ps = vec4(0.0, 0.0, 0.0, 0.0);    // the left head lamp (model
 uniform int head_cls = 5;
 vec3 lamp_glow(vec3 col, int id, vec3 mp, vec2 uv) {
 	vec3 e = vec3(0.0);
-	if (tail_glow > 0.0) e += tail_rgb * tail_glow * texture(tail_tex, uv).r;
+	if (tail_glow > 0.0) { vec2 tm = texture(tail_tex, uv).rg; e += tail_rgb * (tail_glow * tm.x - tail_only * tm.y); }
 	if (head_glow > 0.0 && id == head_cls) {
 		float d = length(vec3(abs(mp.x), mp.y, mp.z) - head_ps.xyz);
 		float k = 1.0 - smoothstep(head_ps.w * 0.6, head_ps.w, d);
@@ -531,6 +534,7 @@ var brake_lit := false
 var tail_on := Color(0.98, 0.08, 0.08)  # the lit tail colour (the EXE's table, sRGB)
 var body_box := AABB()                  # the high model's body (no wheels) in the model frame, m: front end = end.z
 var glow := Vector2.ZERO                # lamp glow: x the head lamps' lenses, y the tail mask (set_glow)
+var tail_only := 0.0                    # the tail lights' part of glow.y: not on the brake-only texels (set_glow)
 var lamp_ps := Vector4.ZERO             # the left head lamp (model frame) and the lens radius (set_lamps)
 var lamp_cls := 5                       # the lens texels' class (MAT_CLASSES index)
 var high: Node3D                        # the high-poly model (ORIP +0x52e)
@@ -619,7 +623,8 @@ func _build_model(mdl: Dictionary, dir: String, off: Color, on: Color, root: Nod
 					for x in img.get_width():
 						if mask.get_pixel(x, y).r > 0.5: on_img.set_pixel(x, y, Color(on, 1.0))
 				on_img.generate_mipmaps()
-				mask_tex = ImageTexture.create_from_image(mask)
+				mask_tex = ImageTexture.create_from_image(brake_mask(mask, str(f.file).get_basename(),
+						CarLights.data().get(car_name, {}).get("brake_only", [])))
 		img.generate_mipmaps()
 		texs[n] = {"tex": ImageTexture.create_from_image(img), "alpha": bool(f.get("transparent", false)),
 				"on": ImageTexture.create_from_image(on_img) if on_img else null,
@@ -1089,14 +1094,57 @@ func set_lamps(p: Vector3, r: float, cls: int) -> void:
 	for l: Array in look: _set_glow_params(l[0] as ShaderMaterial)
 
 ## Lamp glow (LAMP_GLSL, from car_lights.gd every frame): `head` = the lenses' emission, `tail` = the tail mask's
-## (× the lit tail colour). Materials are only touched when a value changed.
-func set_glow(head: float, tail: float) -> void:
+## (× the lit tail colour), `only` = the tail lights' part of it (the brake-only texels get tail - only). Materials
+## are only touched when a value changed.
+func set_glow(head: float, tail: float, only := 0.0) -> void:
 	var g := Vector2(head, tail)
-	if g == glow: return
-	glow = g
+	if g == glow and only == tail_only: return
+	glow = g; tail_only = only
 	for l: Array in look:
 		var m := l[0] as ShaderMaterial
 		m.set_shader_parameter("head_glow", glow.x); m.set_shader_parameter("tail_glow", glow.y)
+		m.set_shader_parameter("tail_only", tail_only)
+
+## The tail mask texture of `mask` (the 254 texels white) for texture `tex` (its PNG's base name): r = every 254
+## texel, g = the brake-only ones: the 8-connected components whose bounding box lies inside a rect of a `rules`
+## entry {"texture": tex, "rect": [x0, y0, x1, y1]} (texels, inclusive; lights/cars.json "brake_only": third brake
+## lights, which glow with the brake only, not as tail lights).
+static func brake_mask(mask: Image, tex: String, rules: Array) -> Image:
+	var w := mask.get_width(); var h := mask.get_height()
+	var out := Image.create(w, h, false, Image.FORMAT_RGBA8)
+	var on := PackedByteArray(); on.resize(w * h)
+	for y in h:
+		for x in w:
+			if mask.get_pixel(x, y).r > 0.5: on[y * w + x] = 1; out.set_pixel(x, y, Color(1, 0, 0, 1))
+			else: out.set_pixel(x, y, Color(0, 0, 0, 1))
+	var rects: Array[Rect2i] = []
+	for r: Dictionary in rules:
+		if str(r.get("texture", "")) != tex: continue
+		var a: Array = r.get("rect", [])
+		if a.size() == 4: rects.append(Rect2i(int(a[0]), int(a[1]), int(a[2]) - int(a[0]) + 1, int(a[3]) - int(a[1]) + 1))
+	if rects.is_empty(): return out
+	var seen := PackedByteArray(); seen.resize(w * h)
+	for i0 in w * h:
+		if on[i0] == 0 or seen[i0] == 1: continue
+		var comp := PackedInt32Array([i0]); seen[i0] = 1
+		var k := 0
+		var lo := Vector2i(w, h); var hi := Vector2i(-1, -1)
+		while k < comp.size():
+			var i := comp[k]; k += 1
+			var p := Vector2i(i % w, i / w)
+			lo = Vector2i(mini(lo.x, p.x), mini(lo.y, p.y)); hi = Vector2i(maxi(hi.x, p.x), maxi(hi.y, p.y))
+			for dy in range(-1, 2):
+				for dx in range(-1, 2):
+					var q := p + Vector2i(dx, dy)
+					if q.x < 0 or q.y < 0 or q.x >= w or q.y >= h: continue
+					var j := q.y * w + q.x
+					if on[j] == 1 and seen[j] == 0: seen[j] = 1; comp.append(j)
+		var box := Rect2i(lo, hi - lo + Vector2i.ONE)
+		var only := false
+		for r in rects: if r.encloses(box): only = true
+		if only:
+			for i in comp: out.set_pixel(i % w, i / w, Color(1, 1, 0, 1))
+	return out
 
 func _set_glow_params(m: ShaderMaterial) -> void:
 	var tl := tail_on.srgb_to_linear(); var hc := CarLights.LENS_COLOR.srgb_to_linear()
@@ -1104,6 +1152,7 @@ func _set_glow_params(m: ShaderMaterial) -> void:
 	m.set_shader_parameter("head_rgb", Vector3(hc.r, hc.g, hc.b))
 	m.set_shader_parameter("head_ps", lamp_ps); m.set_shader_parameter("head_cls", lamp_cls)
 	m.set_shader_parameter("head_glow", glow.x); m.set_shader_parameter("tail_glow", glow.y)
+	m.set_shader_parameter("tail_only", tail_only)
 
 ## The track lights the car reflects (LIGHT_GLSL; main.gd _tunnel_light with TrackLights.car_lights): the first `n`
 ## entries of `ps` (world position, radius) and `cl` (radiance, length), at most LIGHT_MAX. n = 0: none.
