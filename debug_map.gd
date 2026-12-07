@@ -100,9 +100,9 @@ func _build(r: Rect2) -> void:
 	# the same way up whatever the window's shape: open roads start straight below the finish, circuits try a full
 	# turn and keep the start / finish below the track's centre
 	var best := -1.0
-	var p0 := Vector2(road.pos[0].x, -road.pos[0].z)
+	var p0 := Vector2(-road.pos[0].x, -road.pos[0].z)
 	var fin := road.pos[RaceEnd.finish_segment(road)] if not road.closed else road.pos[0]
-	var p1 := Vector2(fin.x, -fin.z)
+	var p1 := Vector2(-fin.x, -fin.z)
 	# open roads: one turn only, the start straight below the finish (the road reads as a line from bottom to top)
 	var turns: Array = []
 	if road.closed:
@@ -114,7 +114,7 @@ func _build(r: Rect2) -> void:
 		var t := Transform2D(a, Vector2.ZERO)
 		var lo := Vector2(INF, INF); var hi := -lo
 		for p in road.pos:
-			var q := t * Vector2(p.x, -p.z)       # Reloaded heading 0 = +z: up on the map at turn 0
+			var q := t * Vector2(-p.x, -p.z)      # heading 0 = +z up, the road's right (-x) right: not mirrored
 			lo = lo.min(q); hi = hi.max(q)
 		if not road.closed and (t * p0).y <= (t * p1).y: continue
 		if road.closed and (t * p0).y <= (lo.y + hi.y) * 0.5: continue
@@ -125,7 +125,7 @@ func _build(r: Rect2) -> void:
 			_xf = Transform2D(0.0, Vector2(s, s), 0.0, r.get_center() - c * s) * t
 
 func _map(p: Vector2) -> Vector2:
-	return _xf * Vector2(p.x, -p.y)
+	return _xf * Vector2(-p.x, -p.y)
 
 func _k() -> float:
 	return get_viewport_rect().size.y / REF_H
