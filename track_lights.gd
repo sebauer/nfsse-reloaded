@@ -104,9 +104,9 @@ const CLASSES := {
 	"fire_barrel": {"energy": 6.0, "range": 20.0, "attenuation": 1.0, "inset": 0.0, "flicker": 0.15, "flicker_hz": 6.0, "outside": 1.0,
 			"size": 0.5, "radiance": 8.0},
 	# edge_tube: the light tubes on top of TR4's barriers (edge_TR4.json), a light every 4 nodes (24 m) per side,
-	# 0.5 ... 1 m above the road, moved 0.4 m off the tube towards the road. length = 0: reflected as a sphere for now
+	# 0.5 ... 1 m above the road, moved 0.43 m off the tube towards the road. length = 0: reflected as a sphere for now
 	# (a tube needs its axis in the shader, docs/GRAPHICS.md "Light reflections on the car").
-	"edge_tube": {"energy": 5.0, "range": 16.0, "attenuation": 1.0, "inset": 0.4, "flicker": 0.0, "flicker_hz": 0.0, "outside": 1.0,
+	"edge_tube": {"energy": 5.0, "range": 16.0, "attenuation": 1.0, "inset": 0.43, "flicker": 0.0, "flicker_hz": 0.0, "outside": 1.0,
 			"size": 0.3, "radiance": 8.0, "length": 0.0},
 	# TR4's other glowing sprites (signs_TR4.json), all with a frame table: flasher: the two lamps on the barriers at
 	# nodes 421-433 (6 barriers, 6 ... 13 m from the road, 2.75 m above the foot), on / off with the sprite's frame
