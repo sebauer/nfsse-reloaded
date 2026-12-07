@@ -157,6 +157,11 @@ static reading, not checked by emulation or in the game.
 
 ## AI opponents
 
+- [ ] Difficulty setting (the author, 2026-12-07): a difficulty control for the opponents (e.g. in the Configure Race
+  popup). The current balance feels good, but the opponents may need to be somewhat weaker to be closer to the
+  original. Candidate knobs: `strength`, the rubber band constants (ahead / behind, `RB_*` in ai_driver.gd), the
+  start (revving in N). The original has no difficulty option (toolkit docs/EXE.md "Opponent AI": the race type
+  picks a driver record; Head To Head uses the neutral record H), so this is a Reloaded addition.
 - [x] Stage 1 (2026-12-06, docs/AI_DRIVER.md): one opponent (`--opponent=<CAR>`, `opponent.gd`) driven by
   `ai_driver.gd` with the player's physics, through the driver inputs only (analog throttle / brake / stick, the
   automatic's shift key). Per-car calibration by headless test drives (lateral limit, braking, steering gain), lane
