@@ -1,0 +1,524 @@
+## AI racecraft (Reloaded's own; docs/AI_DRIVER.md "Racecraft"): makes an AiDriver aware of the other cars on its road.
+## Generic over a list of cars (`others`: the player, other opponents, later traffic and police); the horn reacts to
+## `players` only (as the game's, toolkit docs/EXE.md "Opponent AI": horn 0x79d0a). Nothing here runs while `others` is
+## empty, so an AI driving alone is untouched.
+##
+## Per tick, before the driver's inputs (AiDriver.tick -> update()):
+## - Perception: every other car within LOOK_BEHIND ... LOOK_AHEAD along the AI's line (circuits wrap): distance along
+##   the line (centre to centre, + = ahead), lateral place (m right of the node line), speed along the road, half
+##   width across and half length along the road (the crash box turned by its heading), bumper gap.
+## - A plan is a lateral target `plan_t` in road coordinates (m right of the node line, constant over the plan): while
+##   it runs the driver's reference is that lateral instead of the racing line (shift_at(): the shift from the line to
+##   it, with its slope and the curvature difference for the pursuit and the feed-forward). Every change of the plan
+##   (start, new target, end) hands the jump at the car to the driver's rejoin, which merges smoothly within the lateral
+##   budget MOVE_ACCEL (AiDriver.rc_jump, the same quintic merge as a change of `offset`). A target relative to the road
+##   instead of the scalar `offset` relative to the racing line, because the racing line swings across the whole road
+##   on the straights (AL1: 7 m within 500 m): a constant offset from it would not hold a place beside a car.
+##   Kinds: PASS (beside the car ahead until RETURN_GAP past it), SIDE (keep clear of a car alongside), DEFEND (the
+##   inside of the next corner until its apex).
+## - Alongside (any car whose bumpers overlap ours within SIDE_LONG): the reference ahead must keep SIDE_MARGIN to it on
+##   the side we are on; if the plan (or the line) would come closer, the target is set to the nearest lateral that
+##   keeps it (only ever away from that car); with no room left (squeezed against the verge) the AI drops back
+##   (speed cap: that car's speed - SQUEEZE_DV) unless it is ahead of it.
+## - Passing: the nearest car ahead in the corridor of the planned path (lateral gap below CORRIDOR_MARGIN), slower
+##   than the AI's own profile there by PASS_DV, within reach (PASS_TRIGGER_T / _GAP): candidates left and right of
+##   every car in the pass window (PASS_MARGIN beside each), within the usable range (AiDriver lat_lo / lat_hi: the
+##   verges less half a car width + 0.3 m) over the whole window, clear of every other car in it and of faster cars
+##   coming from behind on that side; the smaller move wins, SIDE_PREF for the side that fits the next corner (the
+##   inside unless it is longer than LONG_CORNER, then the outside). No candidate: follow, retry every REPLAN_TICKS.
+##   The plan ends RETURN_GAP + RETURN_T x v past the car (back to the line), or when the car is no longer slower or
+##   the room ahead runs out before alongside.
+## - Following: the nearest car ahead in the planned corridor caps the target speed at its speed + FOLLOW_K x (gap -
+##   FOLLOW_MIN - FOLLOW_T x v), and at the closing speed that still stops the closing by FOLLOW_MIN with FOLLOW_BRAKE
+##   of the calibrated braking deceleration; never below its speed - FOLLOW_DROP (no full stops behind a moving car).
+## - Speed on a plan's path: a target lateral off the racing line takes the corners on another radius: the target speed
+##   is capped by the curve limit of that path (AiDriver.v_for_curv) with a braking run-up; else the speed profile
+##   stays the racing line's (no lifting on the straights).
+## - Defending (`defend`, DEFEND_DEFAULT; main.gd --nodefend, race setup checkbox): a faster car (DEF_DV) or one within
+##   DEF_GAP_T, up to DEF_RANGE behind and not beside, before a corner: the AI moves to the inside of that corner
+##   (DEF_INSET inside the usable range) once, committed in the last DEF_EARLY m before its braking point (never
+##   in the braking zone itself), held to the apex, then back to the line; at most one move per corner, no reaction
+##   to the attacker after the commitment (only the alongside rule, which moves away from a car), never when the
+##   attacker already has its nose on the inside.
+## - Horn (as the game's 0x79d0a, checked every HORN_CHECK ticks with the planner): behind a player's car by whole
+##   nodes g >= 1, in the same lane (the cars' widths overlap across the road), and |speed| > HORN_V_PER_NODE x g
+##   m/s (gap below 0.3 s at 6 m per node). One honk at a time, HORN_LEN + random(HORN_RAND) ticks (0x80a60); the next
+##   one only after it ended (while blocked: a series of short honks with gaps of 0 ... 3 ticks, as in the game).
+##   `honking` per tick; the sound is main.gd's (CarSound.ai_horn: the opponent bank's slot 65, 0x80974).
+class_name AiRacecraft
+extends RefCounted
+
+# --- perception
+const LOOK_AHEAD := 200.0          # m along the line ahead (centre to centre) in which other cars count
+const LOOK_BEHIND := 80.0          # m behind (defending, blind spot, alongside)
+# --- lateral clearances: m between the cars' sides across the road (beyond both half widths)
+const CORRIDOR_MARGIN := 0.5       # a car ahead closer than this to the planned path is in the way (follow / pass)
+const PASS_MARGIN := 1.0           # kept to every car in the pass window
+const SIDE_MARGIN := 0.6           # at least this to a car alongside (alongside rule)
+const SIDE_EXTRA := 0.3            # m added when the alongside rule moves the target (no new move for every centimetre)
+const SIDE_LONG := 3.0             # m bumper gap below which a car counts as alongside
+const SIDE_SOON := 1.0             # s: a car in a lane beside that will be alongside within this counts already
+# --- moves
+const MOVE_ACCEL := 3.0            # m/s^2: lateral acceleration budget of the merges racecraft starts (rejoin: 2)
+const SIDE_ACCEL := 6.0            # m/s^2: the same for moves of the alongside rule (away from a car)
+# --- passing
+const PASS_DV := 1.5               # m/s: the car ahead must be this much slower than the AI's profile at its place
+const PASS_TRIGGER_T := 3.0        # s: plan a pass when the bumper gap closes within this (at the current closing speed)
+const PASS_TRIGGER_GAP := 25.0     # m: ... or when the bumper gap is below this + the following gap
+const PASS_WINDOW_MAX := 400.0     # m: the room and the other cars are checked this far at most
+const RETURN_GAP := 4.0            # m bumper gap ahead of the passed car before going back to the line ...
+const RETURN_T := 0.3              # ... + this many seconds of the AI's speed
+const REPLAN_TICKS := 15           # ticks between pass attempts while following (0.5 s)
+const CORNER_K := 0.004            # 1/m: line curvature from which a node belongs to a corner (radius 250 m)
+const CORNER_LOOK := 250.0         # m: the next corner is looked for this far ahead of the car to pass (defend: DEF_LOOK)
+const LONG_CORNER := 120.0         # m: a longer corner is passed around the outside, a shorter one on the inside
+const SIDE_PREF := 1.5             # m of lateral move a pass on the corner's preferred side may cost more
+# --- following
+const FOLLOW_T := 0.5              # s: time gap kept behind a car that cannot be passed (bumper to bumper) ...
+const FOLLOW_MIN := 4.0            # ... + this many metres
+const FOLLOW_K := 0.6              # 1/s: target speed per metre of gap above (below) the wanted gap
+const FOLLOW_BRAKE := 0.6          # share of the calibrated braking deceleration x strength the closing is planned with
+const FOLLOW_DROP := 5.0           # m/s: the follow cap never falls below the leader's speed - this (no full stops)
+const SQUEEZE_DV := 2.0            # m/s: squeezed alongside with no room: drop back at the other car's speed - this
+# --- defending
+const DEFEND_DEFAULT := true       # defending on by default (main.gd --nodefend, race setup checkbox "Opponent defends")
+const DEF_RANGE := 30.0            # m bumper gap behind within which an attacker counts
+const DEF_DV := 0.5                # m/s: an attacker at least this much faster ...
+const DEF_GAP_T := 0.6             # ... or closer than this many seconds of the AI's speed and not DEF_DV slower
+const DEF_NEAR := 2.0              # m: an attacker closer than this (bumper gap) is too close to move in front of
+const DEF_NOSE := 6.0              # m: an attacker closer than this and more than half a car inside: it has the inside
+const DEF_LOOK := 300.0            # m: the corner to defend lies within this
+const DEF_EARLY := 80.0            # m: commit in the last this many metres before the braking point (not inside it)
+const DEF_INSET := 0.3             # m inside the usable range's inside edge (lat_lo / lat_hi: 1.3 m from the verge)
+const DEF_MIN := 1.0               # m: a smaller move to the inside is not worth it (already there)
+# --- horn (0x79d0a, 0x80a60)
+const HORN_CHECK := 4              # ticks between checks (the planner 0x7a040 runs every 4 ticks)
+const HORN_V_PER_NODE := 20.0      # m/s per node of gap (|speed| > 20 x gap: < 0.3 s at 6 m per node)
+const HORN_LEN := 5                # ticks of a honk ...
+const HORN_RAND := 15              # ... + random(15) ([0xdf48], [0xdf4c])
+
+enum Plan { NONE, PASS, SIDE, DEFEND }
+const PLAN_NAMES := ["line", "pass", "side", "defend"]
+
+var others: Array = []             # CarModel: every other car on the road (the AI's own car is skipped)
+var players: Array = []            # CarModel: the cars the horn reacts to (humans)
+var defend := DEFEND_DEFAULT
+
+var plan := Plan.NONE
+var plan_t := 0.0                  # target lateral of the plan (m right of the node line)
+var plan_car: CarModel = null      # the car passed / defended against / kept clear of
+var plan_end := 0.0                # DEFEND: the apex (fractional node, as AiDriver.car_f) where the plan ends
+var cap := INF                     # target speed cap this tick (m/s; INF = none), AiDriver.inputs
+var cap_dec := 0.0                 # deceleration that goes with it (m/s^2, feed-forward of the brake pedal)
+var honk_ticks := 0                # ticks left of the running honk (0x17778)
+var honking := false               # the horn sounds this tick (after_tick)
+# statistics since restart
+var moves := 0                     # plan changes (lateral moves: start, new target, end)
+var passes := 0
+var defends := 0
+var honks := 0
+var squeezed := 0                  # ticks squeezed alongside without room
+var why := ""                      # what the cap / plan is for (debug text)
+
+var obs: Array = []                # this tick's perception: {car, f, d, lat, v, hw, hl, gap}
+var rng := RandomNumberGenerator.new()
+var _ticks := 0
+var _replan := 0
+var _def_corner := -999999         # node of the last corner defended (or found already covered)
+var _hw := 0.96                    # own half width across / half length along the road (this tick)
+var _hl := 2.26
+var _my_lat := 0.0                 # own lateral (m right of the node line)
+var _f := 0.0                      # own fractional node
+
+func _init() -> void:
+	rng.seed = 0x79d0a
+
+func reset() -> void:
+	plan = Plan.NONE; plan_car = null; cap = INF; cap_dec = 0.0; honk_ticks = 0; honking = false
+	moves = 0; passes = 0; defends = 0; honks = 0; squeezed = 0; why = ""; obs.clear()
+	_ticks = 0; _replan = 0; _def_corner = -999999
+
+var active: bool:
+	get: return plan != Plan.NONE
+
+## The reference shift from the racing line (+ AiDriver.offset) to the plan's lateral at fractional node f:
+## [r (m, + = right), dr / d line length, d2r/ds2 as the curvature difference line - plan path (1/m)]; zero without a plan.
+func shift_at(ai: AiDriver, f: float) -> Vector3:
+	if plan == Plan.NONE: return Vector3.ZERO
+	var i := int(floorf(f)); var u := f - floorf(f)
+	var line := lerpf(ai.line_off[ai.road.node(i)], ai.line_off[ai.road.node(i + 1)], u)
+	var d1 := lerpf(_line_slope(ai, i), _line_slope(ai, i + 1), u)
+	var kt := lerpf(k_lat(ai, i, plan_t), k_lat(ai, i + 1, plan_t), u)
+	return Vector3(plan_t - line - ai.offset, -d1, ai._curv_at(f) - kt)
+
+## d line_off / d line length at node i (central difference).
+func _line_slope(ai: AiDriver, i: int) -> float:
+	var r := ai.road
+	if not r.closed and (i <= 0 or i >= r.count - 1): return 0.0
+	var a := r.node(i - 1); var b := r.node(i + 1)
+	return (ai.line_off[b] - ai.line_off[a]) / maxf(ai.slen[a] + ai.slen[r.node(i)], 0.1)
+
+## Curvature (1/m, + = left) at node i of the path at a constant lateral `t` (m right of the node line), computed like
+## AiDriver._set_line does for the racing line (three points, averaged over +- CURV_SMOOTH nodes).
+func k_lat(ai: AiDriver, i: int, t: float) -> float:
+	var r := ai.road
+	var s := 0.0; var w := 0.0
+	for k in range(-AiDriver.CURV_SMOOTH, AiDriver.CURV_SMOOTH + 1):
+		var j := i + k
+		if not r.closed and (j < 1 or j >= r.count - 1): continue
+		var a := _lat_pt(r, j - 1, t); var p := _lat_pt(r, j, t); var b := _lat_pt(r, j + 1, t)
+		var da := wrapf(atan2(b.x - p.x, b.y - p.y) - atan2(p.x - a.x, p.y - a.y), -PI, PI)
+		s += da / maxf(((p - a).length() + (b - p).length()) * 0.5, 0.1); w += 1.0
+	return s / w if w > 0.0 else 0.0
+
+static func _lat_pt(r: TrackRoad, j: int, t: float) -> Vector2:
+	var n := r.node(j); var h := r.heading[n]
+	return Vector2(r.pos[n].x, r.pos[n].z) + Vector2(-cos(h), sin(h)) * t
+
+# --- per tick ---
+
+## Before the driver's inputs: perception, plan, speed cap, horn check.
+func update(ai: AiDriver) -> void:
+	cap = INF; cap_dec = 0.0; why = ""
+	var car := ai.car
+	_ticks += 1
+	if ai.hold or car.crashed or not car.on_ground or ai.launching:
+		# no moves at the start, in the air, crashed: the rejoin takes the car back on its own
+		plan = Plan.NONE; plan_car = null
+		return
+	_f = ai.car_f()
+	_perceive(ai)
+	var v := car.v_long
+	var bounds := _side_bounds(ai)
+	_keep_clear(ai, bounds)
+	_maintain(ai, bounds)
+	if plan == Plan.NONE: _try_pass(ai, bounds)
+	if plan == Plan.NONE and not ai.crossed: _try_defend(ai, bounds)   # past the finish line: nothing to defend
+	_follow(ai, v)
+	_path_cap(ai, v)
+	_horn(v)
+
+## After the car's tick: the honk timer (0x80974: plays while it runs, counted down per tick).
+func after_tick() -> void:
+	honking = honk_ticks > 0
+	if honking: honk_ticks -= 1
+
+func _perceive(ai: AiDriver) -> void:
+	obs.clear()
+	var car := ai.car; var road := ai.road
+	var me := _half(car, road)
+	_hw = me.x; _hl = me.y
+	_my_lat = road.lateral(car.segment, car.pos)
+	for c: CarModel in others:
+		if c == null or c == car or c.track != road: continue
+		var p := CarCollision._pos(c)
+		var fo := ai.node_f(c)
+		var d := _dist(ai, _f, fo)
+		if d > LOOK_AHEAD or d < -LOOK_BEHIND: continue
+		var h := road.heading[road.node(c.segment)]
+		var vo := CarCollision._vel(c).dot(Vector2(sin(h), cos(h)))
+		var ho := _half(c, road)
+		obs.append({car = c, f = fo, d = d, lat = road.lateral(c.segment, p), v = vo, hw = ho.x, hl = ho.y,
+			gap = absf(d) - _hl - ho.y})
+
+## Half width across and half length along the road of a car's crash box, turned by its heading against the road.
+static func _half(c: CarModel, road: TrackRoad) -> Vector2:
+	var a := wrapf(c.heading - road.heading[road.node(c.segment)], -PI, PI)
+	var hx := c.crash.half.x; var hz := c.crash.half.z
+	return Vector2(absf(hx * cos(a)) + absf(hz * sin(a)), absf(hz * cos(a)) + absf(hx * sin(a)))
+
+## Line length from fractional node a to b (m, + = b ahead; circuits wrapped to +- half a lap).
+static func _dist(ai: AiDriver, a: float, b: float) -> float:
+	var d := ai._line_dist(b) - ai._line_dist(a)
+	if ai.road.closed:
+		var total := ai.cum[ai.road.count - 1] + ai.slen[ai.road.count - 1]
+		d = wrapf(d, -total * 0.5, total * 0.5)
+	return d
+
+## The planned reference's lateral at fractional node f (m right of the node line), the running merge included
+## (`merge` false: where the reference merges to, the plan's target or the line).
+func _plan_lat(ai: AiDriver, f: float, merge := true) -> float:
+	var base := plan_t if plan != Plan.NONE else _line_at(ai, f) + ai.offset
+	return base + ai._rejoin_at(f).x if merge else base
+
+static func _line_at(ai: AiDriver, f: float) -> float:
+	var i := int(floorf(f))
+	return lerpf(ai.line_off[ai.road.node(i)], ai.line_off[ai.road.node(i + 1)], f - floorf(f))
+
+## Usable range for the car's centre over the line from `f` for `len` metres: [max lat_lo, min lat_hi].
+static func _room(ai: AiDriver, f: float, len: float) -> Vector2:
+	var lo := -INF; var hi := INF
+	var i := int(floorf(f)); var s := 0.0
+	while s <= len:
+		var n := ai.road.node(i)
+		lo = maxf(lo, ai.lat_lo[n]); hi = minf(hi, ai.lat_hi[n])
+		if not ai.road.closed and i >= ai.road.count - 1: break
+		s += ai.slen[n]; i += 1
+	return Vector2(lo, hi)
+
+## Lateral limits [lo, hi] for the AI's centre from the cars alongside (bumpers within SIDE_LONG, or in a lane beside
+## and alongside within SIDE_SOON): SIDE_MARGIN on the side the AI is on now. Also the car closest to squeezing it.
+func _side_bounds(ai: AiDriver) -> Dictionary:
+	var lo := -INF; var hi := INF; var lo_car = null; var hi_car = null
+	var v := ai.car.v_long
+	for o: Dictionary in obs:
+		var clear: float = _hw + o.hw + SIDE_MARGIN
+		var beside: bool = absf(_my_lat - o.lat) >= _hw + o.hw
+		var closing: float = maxf((v - o.v) if o.d > 0.0 else (o.v - v), 0.0)
+		var soon: float = o.gap - 1.25 * closing * SIDE_SOON if beside else o.gap
+		if soon > SIDE_LONG: continue
+		if _my_lat >= o.lat:
+			if o.lat + clear > lo: lo = o.lat + clear; lo_car = o
+		elif o.lat - clear < hi: hi = o.lat - clear; hi_car = o
+	return {lo = lo, hi = hi, lo_car = lo_car, hi_car = hi_car}
+
+## Does the planned reference over the next stretch leave the alongside limits? The place it merges to counts (the
+## plan's target or the line): a merge runs from the car's place to it without overshoot.
+func _violates(ai: AiDriver, b: Dictionary) -> bool:
+	if b.lo == -INF and b.hi == INF: return false
+	var len := clampf(1.25 * absf(ai.car.v_long) * 1.5, 20.0, 60.0)
+	var k := 0.0
+	while k <= len:
+		var p := _plan_lat(ai, _f + k / 6.0, false)
+		if p < b.lo - 0.05 or p > b.hi + 0.05: return true
+		k += 6.0
+	return false
+
+## Alongside rule: the planned reference never comes closer than SIDE_MARGIN to a car beside; if it would (the line
+## or a plan heading there, the other car moving over), the target becomes the nearest lateral that keeps the margin
+## (away from that car only); squeezed without room: drop back.
+func _keep_clear(ai: AiDriver, b: Dictionary) -> void:
+	if not _violates(ai, b): return
+	var room := _room(ai, _f, 60.0)
+	var want: float = clampf(_plan_lat(ai, _f, false), b.lo + SIDE_EXTRA, b.hi - SIDE_EXTRA)
+	if b.lo + SIDE_EXTRA > b.hi - SIDE_EXTRA: want = (b.lo + b.hi) * 0.5
+	var squeeze: bool = want < room.x or want > room.y or b.lo > b.hi
+	want = clampf(want, room.x, room.y)
+	var kind := plan if plan == Plan.PASS else Plan.SIDE
+	var other: Dictionary = b.lo_car if b.lo_car != null and (b.hi_car == null or _my_lat - b.lo_car.lat < b.hi_car.lat - _my_lat) else b.hi_car
+	if absf(want - (plan_t if plan != Plan.NONE else INF)) > 0.05:
+		_set_plan(ai, kind, want, plan_car if kind == Plan.PASS else other.car, SIDE_ACCEL)
+	if squeeze:
+		squeezed += 1
+		for o in [b.lo_car, b.hi_car]:
+			if o != null and o.d > -_hl:            # it is level or ahead: let it go
+				_set_cap(o.v - SQUEEZE_DV, 0.0, "squeezed")
+
+## Ends plans that are done: a pass past the car (or no longer worth it, or out of room before alongside), the
+## alongside plan when nothing is beside any more, defending at the apex. The line must not lead into a car beside.
+func _maintain(ai: AiDriver, b: Dictionary) -> void:
+	if plan == Plan.NONE: return
+	var v := ai.car.v_long
+	var end := false
+	var o := _obs_of(plan_car)
+	match plan:
+		Plan.PASS:
+			if o.is_empty():
+				end = true
+			else:
+				var past: bool = o.d < 0.0 and o.gap > RETURN_GAP + RETURN_T * absf(v)
+				var slower: bool = o.v < ai.profile_at(o.f) - 0.5 * PASS_DV
+				var room := _room(ai, _f, minf(maxf(o.d, 0.0) + 50.0, PASS_WINDOW_MAX))
+				var fits := plan_t >= room.x - 0.05 and plan_t <= room.y + 0.05
+				end = past or (o.gap > SIDE_LONG and o.d > 0.0 and (not slower or not fits))
+		Plan.SIDE:
+			end = b.lo == -INF and b.hi == INF
+		Plan.DEFEND:
+			end = _dist(ai, _f, plan_end) <= 0.0
+	if end and not _violates_line(ai, b):
+		_set_plan(ai, Plan.NONE, 0.0, null, MOVE_ACCEL)
+		if plan == Plan.NONE: _replan = REPLAN_TICKS
+
+func _violates_line(ai: AiDriver, b: Dictionary) -> bool:
+	var p := plan; plan = Plan.NONE
+	var r := _violates(ai, b)
+	plan = p
+	return r
+
+func _obs_of(c: CarModel) -> Dictionary:
+	if c == null: return {}
+	for o: Dictionary in obs:
+		if o.car == c: return o
+	return {}
+
+## The nearest car ahead whose lateral place is within the planned path's corridor (CORRIDOR_MARGIN), or {}.
+func _blocker(ai: AiDriver) -> Dictionary:
+	var best := {}
+	for o: Dictionary in obs:
+		if o.d <= 0.0 or o.gap < -0.5: continue
+		if absf(o.lat - _plan_lat(ai, o.f)) >= _hw + o.hw + CORRIDOR_MARGIN: continue
+		if best.is_empty() or o.d < best.d: best = o
+	return best
+
+## Plans a pass of the car ahead in the way (see the class description).
+func _try_pass(ai: AiDriver, b: Dictionary) -> void:
+	if _replan > 0: _replan -= 1; return
+	var bl := _blocker(ai)
+	if bl.is_empty(): return
+	var v := ai.car.v_long
+	var prof: float = ai.profile_at(bl.f)
+	if bl.v >= prof - PASS_DV: return                                   # not slower than the AI wants to be: follow
+	var closing := maxf(v - bl.v, 0.1)
+	if bl.gap > PASS_TRIGGER_GAP + FOLLOW_MIN + FOLLOW_T * v and bl.gap / (1.25 * closing) > PASS_TRIGGER_T: return
+	var plan_close := maxf(maxf(v, prof) - bl.v, PASS_DV)
+	var t_clear: float = (maxf(bl.gap, 0.0) + 2.0 * (_hl + bl.hl) + RETURN_GAP) / (1.25 * plan_close)
+	var s_end: float = minf(bl.d + 1.25 * bl.v * t_clear + bl.hl + RETURN_GAP, PASS_WINDOW_MAX)
+	var room := _room(ai, _f, s_end)
+	# the side the next corner after the car prefers: its inside (left turn: left = smaller lateral), the outside if long
+	var pref := 0.0
+	var cn := _next_corner(ai, bl.f, CORNER_LOOK)
+	if not cn.is_empty():
+		var inside := -signf(cn.dir)
+		pref = inside if cn.len <= LONG_CORNER else -inside
+	var best := INF; var best_t := 0.0
+	for o: Dictionary in obs:
+		if o.d < -(_hl + o.hl) - 2.0 or o.d > s_end: continue
+		for side in [-1.0, 1.0]:
+			var t: float = o.lat + side * (_hw + o.hw + PASS_MARGIN)
+			if t < room.x or t > room.y or t < b.lo or t > b.hi: continue
+			if not _clear_of_all(t, v, s_end): continue
+			var score := absf(t - _my_lat) - (SIDE_PREF if pref != 0.0 and signf(t - bl.lat) == pref else 0.0)
+			if score < best: best = score; best_t = t
+	if best == INF:
+		_replan = REPLAN_TICKS; why = "no room to pass"
+		return
+	_set_plan(ai, Plan.PASS, best_t, bl.car, MOVE_ACCEL)
+	passes += 1
+
+## Lateral t keeps PASS_MARGIN to every car in the pass window and no faster car comes from behind there.
+func _clear_of_all(t: float, v: float, s_end: float) -> bool:
+	for o: Dictionary in obs:
+		var near: bool = absf(t - o.lat) < _hw + o.hw + PASS_MARGIN - 0.01
+		if not near: continue
+		if o.d >= -(_hl + o.hl) - 2.0 and o.d <= s_end: return false
+		# behind: closing on that side within 2 s
+		if o.d < 0.0 and o.v > v and o.gap < 1.25 * (o.v - v) * 2.0 + SIDE_LONG: return false
+	return true
+
+## The next corner from fractional node f within `look` m: {start (node, unwrapped), start_d (m from f), dir (+1 =
+## left turn), len (m), apex (node, unwrapped), vmin (profile minimum)}; {} if none.
+func _next_corner(ai: AiDriver, f: float, look: float) -> Dictionary:
+	var r := ai.road
+	var i := int(floorf(f)) + 1
+	var s := ai._line_dist(float(i)) - ai._line_dist(f)
+	if r.closed: s = fposmod(s, ai.cum[r.count - 1] + ai.slen[r.count - 1])
+	while s <= look:
+		if not r.closed and i >= r.count - 2: return {}
+		var n := r.node(i)
+		if absf(ai.curv[n]) >= CORNER_K:
+			var dir := signf(ai.curv[n])
+			var apex := i; var km := 0.0; var vmin := INF; var len := 0.0; var j := i
+			while true:
+				var m := r.node(j)
+				if signf(ai.curv[m]) != dir or absf(ai.curv[m]) < CORNER_K * 0.5: break
+				if absf(ai.curv[m]) > km: km = absf(ai.curv[m]); apex = j
+				vmin = minf(vmin, ai.vmax[m]); len += ai.slen[m]; j += 1
+				if (not r.closed and j >= r.count - 1) or j - i > r.count: break
+			return {start = i, start_d = s, dir = dir, len = len, apex = apex, vmin = vmin}
+		s += ai.slen[n]; i += 1
+	return {}
+
+## Defending (see the class description).
+func _try_defend(ai: AiDriver, b: Dictionary) -> void:
+	if not defend: return
+	var v := ai.car.v_long
+	var att := {}
+	for o: Dictionary in obs:
+		if o.d >= 0.0 or o.gap > DEF_RANGE or o.gap < DEF_NEAR: continue
+		if o.v - v < DEF_DV and (o.gap > DEF_GAP_T * v or o.v < v - DEF_DV): continue   # faster, or close and as fast
+		if att.is_empty() or o.gap < att.gap: att = o
+	if att.is_empty(): return
+	var cn := _next_corner(ai, _f, DEF_LOOK)
+	if cn.is_empty() or int(cn.start) == _def_corner: return
+	var a := maxf(ai.strength * ai.brake_decel(v) * 0.9, 2.0)
+	var d_brake: float = 1.25 * maxf(v * v - cn.vmin * cn.vmin, 0.0) / (2.0 * a)
+	var before: float = cn.start_d - d_brake
+	if before < 0.0 or before > DEF_EARLY: return                      # in the braking zone already, or still early
+	var room := _room(ai, _f, _dist(ai, _f, float(cn.apex)))
+	var inside := -signf(cn.dir)                                         # left turn: the inside is the left (-)
+	var t: float = room.y - DEF_INSET if inside > 0.0 else room.x + DEF_INSET
+	_def_corner = int(cn.start)                                          # at most one decision per corner
+	# already on the inside: the line stays within DEF_MIN of it all the way to the corner
+	var gain := -INF
+	for k in range(0, int(ceilf(cn.start_d / 6.0)) + 1):
+		gain = maxf(gain, inside * (t - _plan_lat(ai, _f + k)))
+	if gain < DEF_MIN: return
+	# never in front of an attacker that already has its nose on the inside (close and more than half a car inside)
+	if att.gap < DEF_NOSE and inside * (att.lat - _my_lat) > _hw: return
+	if t < b.lo or t > b.hi: return
+	_set_plan(ai, Plan.DEFEND, t, att.car, MOVE_ACCEL)
+	plan_end = float(cn.apex)
+	defends += 1
+
+## Following: the nearest car ahead in the planned corridor caps the speed (see the class description).
+func _follow(ai: AiDriver, v: float) -> void:
+	var bl := _blocker(ai)
+	if bl.is_empty(): return
+	var vo: float = bl.v
+	var want := FOLLOW_MIN + FOLLOW_T * maxf(v, vo)
+	var a := maxf(FOLLOW_BRAKE * ai.strength * ai.brake_decel(maxf(v, 1.0)), 1.0)
+	var room: float = maxf(bl.gap - FOLLOW_MIN, 0.0)
+	var c1: float = vo + FOLLOW_K * (bl.gap - want)
+	var c2: float = vo + sqrt(2.0 * a * room / CarModel.POS_SCALE)
+	var c := maxf(minf(c1, c2), maxf(vo - FOLLOW_DROP, 0.0))
+	var dec := 0.0
+	if v > vo and v >= c - 0.5:
+		dec = minf(CarModel.POS_SCALE * (v - vo) * (v - vo) / (2.0 * maxf(room, 0.5)), 12.0)
+	_set_cap(c, dec, "follow %.0f m" % bl.gap)
+
+## A plan's path off the racing line: its curve limits with a braking run-up (see the class description).
+func _path_cap(ai: AiDriver, v: float) -> void:
+	if plan == Plan.NONE: return
+	var a := maxf(0.8 * ai.strength * ai.brake_decel(maxf(v, 1.0)), 2.0)
+	var horizon := minf(CarModel.POS_SCALE * v * v / (2.0 * a) + 20.0, 300.0)
+	if plan == Plan.DEFEND: horizon = minf(horizon, maxf(_dist(ai, _f, plan_end), 0.0) + 6.0)
+	var i := int(floorf(_f)) + 1
+	var d := ai._line_dist(float(i)) - ai._line_dist(_f)
+	if ai.road.closed: d = fposmod(d, ai.cum[ai.road.count - 1] + ai.slen[ai.road.count - 1])
+	var best := INF; var bdec := 0.0
+	while d <= horizon:
+		if not ai.road.closed and i >= ai.road.count - 1: break
+		var n := ai.road.node(i)
+		var kt := k_lat(ai, i, plan_t)
+		if absf(kt) > absf(ai.curv[n]) + 2e-4:
+			var vc := ai.v_for_curv(kt, n)
+			var allow := sqrt(vc * vc + 2.0 * a * d / CarModel.POS_SCALE)
+			if allow < best:
+				best = allow
+				bdec = CarModel.POS_SCALE * maxf(v * v - vc * vc, 0.0) / (2.0 * maxf(d, 1.0)) if v >= allow - 0.5 else 0.0
+		d += ai.slen[n]; i += 1
+	if best < INF: _set_cap(best, bdec, "path")
+
+func _set_cap(c: float, dec: float, what: String) -> void:
+	if c < cap:
+		cap = c; cap_dec = dec; why = what
+
+## Horn check (0x79d0a), every HORN_CHECK ticks: see the class description.
+func _horn(v: float) -> void:
+	if _ticks % HORN_CHECK != 0 or honk_ticks > 0: return
+	for o: Dictionary in obs:
+		if not players.has(o.car): continue
+		var g := int(floorf(o.f)) - int(floorf(_f))
+		var tr: TrackRoad = o.car.track
+		@warning_ignore("integer_division")
+		if tr.closed and absi(g) > tr.count / 2: g -= signi(g) * tr.count
+		if g < 1 or absf(o.lat - _my_lat) >= _hw + o.hw: continue
+		if absf(v) > HORN_V_PER_NODE * g:
+			honk_ticks = HORN_LEN + rng.randi_range(0, HORN_RAND - 1)
+			honks += 1
+			return
+
+## Starts, changes or ends (kind NONE) the plan; the jump of the reference at the car goes to the driver's rejoin.
+func _set_plan(ai: AiDriver, kind: Plan, t: float, c: CarModel, accel: float) -> void:
+	var old := shift_at(ai, _f)
+	plan = kind; plan_t = t; plan_car = c
+	var nw := shift_at(ai, _f)
+	ai.rc_jump(_f, old.x - nw.x, old.y - nw.y, accel)
+	moves += 1
+
+## One line for main.gd's debug text (F3).
+func text() -> String:
+	return "Opponent racecraft: %s%s   cap %s%s   defend %s   passes %d  defends %d  moves %d  honks %d%s" % [
+		PLAN_NAMES[plan], (" %+.1f m" % plan_t) if plan != Plan.NONE else "",
+		("%.0f m/s" % cap) if cap < INF else "-", (" (%s)" % why) if why != "" else "",
+		"on" if defend else "off", passes, defends, moves, honks, "   HONK" if honking else ""]

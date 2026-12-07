@@ -162,8 +162,15 @@ static reading, not checked by emulation or in the game.
 - [ ] Car-to-car collisions to check in the game (owner): feel of rear / side / head-on hits, `YAW_GAIN` (1.5: a
   corner hit at 12 m/s turns the hit car ~45°), `FRICTION` (0.4), `CRASH_IMPULSE` (20), the sound slots (33 / 34 /
   36) and the body shake; all constants in docs/PORT_STATUS.md "Car-to-car collisions".
-- [ ] AI reaction to contacts (next step): avoid, overtake, block, horn; nothing reads the contacts yet
-  (`CarCollision.last_events` has them per tick).
+- [x] AI racecraft (2026-12-07, `ai_racecraft.gd`, docs/AI_DRIVER.md "Racecraft"): avoid, pass on the side with room
+  (the next corner's side preferred), follow with a time gap when there is none, never steer into a car alongside,
+  the game's horn (`0x79d0a`, slot 65 of `O<car>MB`, own channel), defend once to the inside per corner (switchable:
+  `--nodefend`, Configure Race "Opponent defends", default on). Check `verify/ai_racecraft.gd` (in run_all.sh).
+  Driving alone unchanged. The AI still does not react to a contact itself (`CarCollision.last_events`).
+- [ ] To check in the game (owner): racecraft against the player: passes (`PASS_MARGIN` 1 m, `MOVE_ACCEL` 3 m/s²,
+  `PASS_TRIGGER_T` 3 s), following gap (`FOLLOW_T` 0.5 s + 4 m), the alongside rule (`SIDE_MARGIN` 0.6 m), the
+  defend's feel (`DEF_RANGE` 30 m, `DEF_EARLY` 80 m; too often / too late?), the horn's loudness and Doppler; all
+  constants in docs/AI_DRIVER.md "Racecraft". Open: racecraft between AIs only gets used with more opponents.
 - [ ] Optional later: cap the player's yaw change from hits (the hitter spins as much as the hit car: equal lever
   arms in a corner-to-corner hit), AI push resistance (heavier / steadier AI under contact), damage.
 - [ ] Not done from the game's contact code: a crashing human crashes any car it touches; the AI car's crash through
@@ -240,10 +247,10 @@ static reading, not checked by emulation or in the game.
 - [ ] To check in the game (owner): the start with `--race` on AL/CL (opponent in the left lane), CY (inner lane,
   its line merges towards the player's lane: contacts likely if the player starts slowly), TR3 (outer left lane);
   the merge after a contact (`REJOIN_*` in ai_driver.gd: budget 2 m/s², 3 ticks following the car after contact).
-- [ ] Stage 3: lane changes and overtaking by steering (`AiDriver.offset` merges through the rejoin already; then
-  into the profile), awareness of the player and of each other, more opponents and the staggered grid of more racers
+- [ ] Stage 3: more opponents and the staggered grid of more racers (lane changes, overtaking and awareness of the
+  other cars: done 2026-12-07, "AI racecraft" above; `rc.others` takes a list, so feed it every racer)
   (`TrackRoad.grid_node(slot, racers)`, the slot order per race type in toolkit docs/EXE.md "Start grid").
-- [ ] Car-to-car collisions (see Physics), opponent sound (engine, tyres, horn), skid marks, headlights for the
+- [ ] Car-to-car collisions (see Physics), opponent sound (engine, tyres; the horn is done 2026-12-07), skid marks, headlights for the
   nearest opponents (see the car lights follow-ups), race positions (the HUD map's opponent dot / arrows are done
   2026-12-07; its ahead / behind is road progress until race positions exist).
 - [ ] Driver quality: flights predicted from node data only (stage 1: TR7 595 ... 605 landed off the line; the TR4

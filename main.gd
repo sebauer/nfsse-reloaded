@@ -81,6 +81,7 @@ var opponent: Opponent = null          # --opponent=<CAR>: one AI car (opponent.
 var collision := CarCollision.new()     # car-to-car collisions (car_collision.gd), only with an opponent on a road
 var lockstep := false                  # this frame: player and opponent ticked together with the collisions (_simulate)
 var rubber_band := true                # the opponent's rubber band (AiDriver.rubber; --norubber, race setup checkbox)
+var defend := AiRacecraft.DEFEND_DEFAULT   # the opponent defends the inside before corners (ai_racecraft.gd; --nodefend, race setup)
 var race_setup: RaceSetup              # "Configure Race…" popup (race_setup.gd)
 var render_scale := 1.0                # game panel "Render scale" (--renderscale=<f>, 0.5 ... 1): 3D resolution × f
 
@@ -305,6 +306,7 @@ func _ready() -> void:
 	for a in OS.get_cmdline_user_args():
 		if a.begins_with("--strength="): strength = clampf(float(a.substr(11)), 0.3, 1.0)   # the opponent's AiDriver.strength
 		if a == "--norubber": rubber_band = false                                            # the opponent's rubber band off
+		if a == "--nodefend": defend = false                                                 # the opponent does not defend (racecraft)
 	for a in OS.get_cmdline_user_args():
 		if a.begins_with("--opponent="): _add_opponent(a.substr(11).to_upper(), strength)
 	if "--racesetup" in OS.get_cmdline_user_args(): race_setup.open()   # the "Configure Race…" popup open (screenshots)
@@ -320,22 +322,27 @@ func _add_opponent(id: String, strength := RaceSetup.STRENGTH_DEFAULT) -> void:
 	opponent = Opponent.new(); opponent.name = "opponent"; add_child(opponent)
 	opponent.car_id = id; opponent.strength = strength
 	opponent.race_start = race_start
-	opponent.player = car; opponent.rubber = rubber_band
+	opponent.player = car; opponent.rubber = rubber_band; opponent.defend = defend
 	scene_light.coat_sun_changed.connect(opponent.apply_sky)
 	var note := opponent.load_car(data)
 	if note != "": status.text += "\n" + note
+	snd.load_ai_horn(opponent.car.car_name)          # its horn (silent without the sound export)
 	opponent.set_road(road)
 
-## The opponent for the race setup (race_setup.gd): car `id` ("" = none) with `strength` and the rubber band on / off
-## (`rubber`); an existing one is kept (new strength / rubber band) if the car is the same, else replaced.
-func set_opponent(id: String, strength: float, rubber := true) -> void:
+## The opponent for the race setup (race_setup.gd): car `id` ("" = none) with `strength`, the rubber band on / off
+## (`rubber`) and defending on / off (`defend_`); an existing one is kept (new strength / rubber band) if the car is the
+## same, else replaced.
+func set_opponent(id: String, strength: float, rubber := true, defend_ := AiRacecraft.DEFEND_DEFAULT) -> void:
 	if opponent != null and (id == "" or id != opponent.car_id):
 		opponent.queue_free(); opponent = null
+		snd.ai_horn(false, Vector3.ZERO)
 	if id == "": return
-	rubber_band = rubber
+	rubber_band = rubber; defend = defend_
 	if opponent == null: _add_opponent(id, strength)
 	elif opponent.strength != strength or opponent.rubber != rubber:
-		opponent.strength = strength; opponent.rubber = rubber; opponent.set_road(road)
+		opponent.strength = strength; opponent.rubber = rubber; opponent.defend = defend; opponent.set_road(road)
+	else:
+		opponent.defend = defend; opponent.ai.rc.defend = defend
 
 ## Puts the car on segment `seg` of the track, in the right lane (like the reset does for the start).
 func _start_at(seg: int) -> void:
@@ -1422,6 +1429,8 @@ func _simulate(dt: float) -> void:
 			race_end.tick_one(car, i[0], i[1], i[2], shift)
 			opponent.ai.tick()
 			_collide()
+			# the opponent's horn (ai_racecraft.gd decides, the game's 0x80974 plays it per tick)
+			snd.ai_horn(opponent.ai.rc.honking, Vector3(opponent.car.pos.x, opponent.car.height + 0.5, opponent.car.pos.y))
 		opponent.car._acc = car._acc
 	else:
 		race_end.step(car, dt, i[0], i[1], i[2], shift)     # = car.step, unless the game takes the car over
@@ -1548,7 +1557,7 @@ func _process(dt: float) -> void:
 		d.get("lim_f", 0.0), d.get("lim_r", 0.0), d.get("ax", 0.0), d.get("ay", 0.0), rad_to_deg(car.yaw_rate),
 		"pad" if car.steer_analog else "keys", car.steer, car.steer_eff,
 		"   Squeal" if car.squeal else "", "   Skid marks" if car.skid_f or car.skid_r else "", _track_hud()]
-	if opponent != null and road != null: hud.text += "\n" + opponent.ai.rubber_text()
+	if opponent != null and road != null: hud.text += "\n" + opponent.ai.rubber_text() + "\n" + opponent.ai.rc.text()
 	if debug_map.visible:                                   # the map's cars: one entry per CarModel
 		debug_map.road = road
 		debug_map.entries = [{"car": car, "kind": "player"}]

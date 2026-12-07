@@ -160,6 +160,8 @@ var rj_slope := 0.0                # its slope there (m per m of line, + = movin
 var rj_f0 := 0.0                   # capture place (fractional node)
 var rj_len := 0.0                  # merge length (m); 0 = no merge running
 var rejoins := 0                   # captures since restart (the start, pushes off the line, offset changes)
+# racecraft (ai_racecraft.gd, Reloaded's own): the other cars. Nothing of it runs while rc.others is empty.
+var rc := AiRacecraft.new()
 var _rj_pending := false           # capture at the next inputs() (restart, recover)
 var _rj_contact := 0               # ticks left of following the car after a contact (contact())
 var _rj_was_off := false           # last tick in the air or crashed (the next ground tick may capture)
@@ -315,6 +317,7 @@ func restart() -> void:
 	rj_len = 0.0; rejoins = 0; _rj_pending = true; _offset_prev = offset; _rj_contact = 0; _rj_was_off = false
 	rb_k = 0.0; rb_far = 0.0; rb_gap = 0.0; player_prog = NAN; player_neutral = true
 	if rubber: car.power_scale = 1.0
+	rc.reset()
 
 ## The usable range of the line per node (car centre, m from the node, + = right): the verges less LINE_MARGIN; with
 ## keep_lane on an open road the right-hand outer lane only. Later stages (traffic) can narrow lat_lo / lat_hi further
@@ -663,7 +666,12 @@ func inputs() -> Array:
 	if rb_k < 0.0:
 		var vcap := speed_factor() * cap_ref()
 		if vt > vcap: vt = vcap; v1 = minf(v1, vcap)
+	# racecraft (other cars): following, squeezed, or a plan's path off the line: the target capped, with the
+	# deceleration it needs as the brake's feed-forward (rc.cap is INF without other cars)
+	var rc_dec := 0.0
+	if rc.cap < vt: vt = rc.cap; v1 = minf(v1, rc.cap); rc_dec = rc.cap_dec
 	var dec := maxf((vt * vt - v1 * v1) / (2.0 * ds), 0.0) if v1 < vt else 0.0
+	if rc_dec > dec: dec = rc_dec
 	var thr := 0.0; var brk := 0.0
 	var e := vt - v
 	if dec > 1.2 or e < -1.0:
@@ -704,11 +712,17 @@ func inputs() -> Array:
 	var rgt := Vector2(-dir.y, dir.x)
 	var err0 := (car.pos - a.lerp(b, u)).dot(rgt) - offset        # car right of the (offset) line, m
 	var psi0 := wrapf(car.heading - atan2(dir.x, dir.y), -PI, PI)  # car heading left of the line's direction
+	# a racecraft plan (ai_racecraft.gd): the reference is its lateral instead of the line; the rejoin works on top
+	var rcs := Vector3.ZERO
+	if rc.active:
+		rcs = rc.shift_at(self, f)
+		err0 -= rcs.x; psi0 = wrapf(psi0 + atan(rcs.y), -PI, PI)
 	var rj := _rejoin_update(f, err0, psi0, v)
 	var err_r := err0 - rj.x                                       # car right of the reference
 	var psi := psi0 + atan(rj.y)                                   # car heading left of the reference's direction
 	var kline := _curv_at(f_ff)                                    # the line's own curvature (its corners)
 	var kff := kline - _rejoin_at(f_ff).z
+	if rc.active: kff -= rc.shift_at(self, f_ff).z
 	# wanted curvature, + = left; during the countdown only the reference's own curve (no pursuit: the wheel stands
 	# still, a pursuit at a standstill only turned it)
 	var kd := kff if hold else kff + 2.0 * (err_r - look * sin(psi)) / (look * look)
@@ -742,7 +756,7 @@ func inputs() -> Array:
 		thr = minf(thr, THROTTLE_TURN)
 	if hold: thr = 0.0; brk = 0.0
 	dbg = {"vt": vt, "e": e, "dec": dec, "alpha": alpha, "err": err_r, "psi": psi, "kff": kff, "kd": kd, "units": units,
-		"trim": steer_trim, "f": f, "eff": eff, "rejoin": rj.x, "corner": steer_corner}
+		"trim": steer_trim, "f": f, "eff": eff, "rejoin": rj.x, "corner": steer_corner, "rc": rcs.x}
 	return [units, _pedal(thr), _pedal(brk)]
 
 static func _pedal(x: float) -> int:
@@ -775,6 +789,12 @@ func _eff_for_curv(k: float, v: float) -> float:
 # - a change of `offset`: the reference stays where it is and merges to the new offset (lane changes, overtaking).
 # The speed profile stays the line's: merging never brakes or lifts.
 
+## Racecraft (ai_racecraft.gd) changed its plan: the reference at fractional node f jumped by -da (m) and its slope by
+## -dm; the rejoin takes the car from where the reference was onto the new one, within the lateral budget `accel`.
+func rc_jump(f: float, da: float, dm: float, accel: float) -> void:
+	var rj := _rejoin_at(f)
+	_capture(f, rj.x + da, rj.y + dm, car.v_long, false, accel)
+
 ## A car-to-car contact this tick (main.gd after CarCollision.step): the reference follows the car for a few ticks.
 func contact() -> void:
 	if _rj_contact == 0: rejoins += 1       # one count per contact
@@ -804,9 +824,9 @@ func _rejoin_update(f: float, err0: float, psi0: float, v: float) -> Vector3:
 ## max(v, REJOIN_V_MIN) x sqrt(REJOIN_K |a| / REJOIN_ACCEL) within REJOIN_LEN_MIN ... REJOIN_LEN_MAX; the slope taken
 ## towards the line up to 2 |a| / length (no overshoot past it), away from it up to 0.5 |a| / length (about 4 % of |a|
 ## past the capture place). No merge below REJOIN_MIN.
-func _capture(f: float, a: float, m: float, v: float, count := true) -> void:
+func _capture(f: float, a: float, m: float, v: float, count := true, accel := REJOIN_ACCEL) -> void:
 	if absf(a) < REJOIN_MIN: rj_len = 0.0; return
-	var len := clampf(maxf(absf(v), REJOIN_V_MIN) * sqrt(REJOIN_K * absf(a) / REJOIN_ACCEL), REJOIN_LEN_MIN, REJOIN_LEN_MAX)
+	var len := clampf(maxf(absf(v), REJOIN_V_MIN) * sqrt(REJOIN_K * absf(a) / accel), REJOIN_LEN_MIN, REJOIN_LEN_MAX)
 	var mmax := (2.0 if m * a < 0.0 else 0.5) * absf(a) / len
 	rj_amp = a; rj_slope = clampf(m, -mmax, mmax); rj_f0 = f; rj_len = len
 	if count: rejoins += 1
@@ -909,9 +929,12 @@ func tick() -> void:
 	if launch_run and (car.gear != 0 or car.v_long > LAUNCH_END_V or absf(steer_corner) > LAUNCH_STEER_MAX):
 		launch_run = false
 	if rubber: _rubber()
+	var racing := not rc.others.is_empty()
+	if racing: rc.update(self)            # the other cars: plan, speed cap, horn (ai_racecraft.gd)
 	var i := inputs()
 	if rev >= 0: i[1] = rev; i[2] = 0
 	car.drive_tick(i[0], i[1], i[2])
+	if racing or rc.honk_ticks > 0: rc.after_tick()
 	ticks += 1
 	_watch()
 

@@ -1,10 +1,12 @@
 ## One AI opponent in main.gd (`--opponent=<CAR>`): its own CarModel driven by an AiDriver (ai_driver.gd), drawn with
-## the car's 3D model (wheels, steering, suspension and brake lights through CarMesh.update). No headlights, sound or
-## skid marks; car-to-car collisions with the player (car_collision.gd; main.gd ticks both cars in lockstep). With the
+## the car's 3D model (wheels, steering, suspension and brake lights through CarMesh.update). No headlights, engine sound
+## or skid marks (its horn: main.gd, CarSound.ai_horn); car-to-car collisions with the player (car_collision.gd; main.gd ticks both cars in lockstep). With the
 ## race simulation on it waits for the start (race clock 310, as the game's opponents, 0x7d0a7: just past the green
 ## light at 300).
 ## Rubber band (AiDriver.rubber, `rubber`; race setup checkbox, `--norubber`): needs the player's car (`player`), whose
 ## place, speed and crash / finish state go to the driver every frame.
+## Racecraft (ai_racecraft.gd, AiDriver.rc): the player's car is the other car the driver avoids, passes, follows,
+## honks at and (`defend`; race setup checkbox, `--nodefend`) defends against; main.gd plays the horn.
 class_name Opponent
 extends Node3D
 
@@ -18,7 +20,8 @@ var race_start: RaceStart
 var strength := 0.85               # AiDriver.strength: share of the car's measured limits used (--strength=, race setup)
 var car_id := ""                   # the car's file name in cars/ (as --opponent=), for the race setup
 var rubber := true                 # rubber band (AiDriver.rubber) when there is a player; race setup, --norubber
-var player: CarModel               # the player's car (main.gd); null = no rubber band
+var player: CarModel               # the player's car (main.gd); null = no rubber band, no racecraft
+var defend := AiRacecraft.DEFEND_DEFAULT   # racecraft: defend the inside before corners (race setup, --nodefend)
 
 ## Loads the car (PBS JSON). Returns "" or a note for the status line.
 func load_car(pbs: Dictionary) -> String:

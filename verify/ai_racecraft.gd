@@ -1,0 +1,334 @@
+extends SceneTree
+# Headless check of the AI's racecraft (ai_racecraft.gd, docs/AI_DRIVER.md "Racecraft"): the AI (Viper, strength 0.85)
+# with scripted other cars on AL1. A scripted car is a CarModel moved kinematically along the road (fractional node,
+# lateral m right of the node line, speed; the position advances 1.25 x v like every car, 0x41241), so the AI and the
+# collisions see it like any car. Ticks as main.gd's lockstep: the scripted cars, the AI, then CarCollision.step (the
+# AI's contact() for its contacts). The AI first drives SETTLE_TICKS alone from its place on the line, then the
+# scripted cars appear relative to it.
+#   a  straight   a car on the AI's line at 30 m/s ahead on the straight (nodes 230 ...): the AI passes, 0 contacts
+#   b  corner     a car on the AI's line at 30 m/s just before the right-hander at node 1055: passes or waits, 0 contacts
+#   c  narrow     two cars side by side at 25 m/s on the 10 m road (nodes 390 ...), no room beside them: the AI follows
+#                 with a gap (bumper gap at the end FOLLOW_GAP_MIN ... FOLLOW_GAP_MAX m), no full stop, 0 contacts
+#   d  alongside  a car held beside the AI (right of it, 0.9 m between the sides) where the line swings to the right
+#                 (nodes 20 ... 80): the AI does not steer into it (gap between the sides >= SIDE_GAP_MIN), 0 contacts
+#   e  horn       the player's car (and a car beside it, no room) 2 m in front of the AI, both slowing from its speed to
+#                 70 % of it: the AI honks (honk lengths 5 ... 19 ticks, never two at once, checks every 4 ticks), no
+#                 honk once the following gap is open (last HORN_QUIET s); the same with a car that is not a player: no honk
+#   f  defend     a faster car 15 m behind before the right-hander at node 1055 (it follows the AI's line, brakes for the
+#                 AI): defend on: the AI moves to the inside once (one defend, inside shift >= DEF_SHIFT_MIN m, at most
+#                 DEF_REVERSALS direction changes of the steering reference against the line (REV_HYST) up to DEF_END), 0 contacts; defend off: no
+#                 move, the same path as without the other car (OFF_SAME)
+# Everywhere: no NaN, no wall ticks, no recovery. --check: PASS / FAIL with the values.
+#   Godot --headless --path . -s res://verify/ai_racecraft.gd -- [--check] [--trace] [--case=a|b|c|d|e|f]
+const SETTLE_TICKS := 60
+const FOLLOW_GAP_MIN := 3.0
+const FOLLOW_GAP_MAX := 40.0
+const SIDE_GAP_MIN := 0.3
+const HORN_QUIET := 3.0
+const DEF_SHIFT_MIN := 1.0
+const DEF_REVERSALS := 2
+const REV_HYST := 0.5              # m: a lateral move against the line counts from this size on
+const DEF_END := 1075              # f runs until the AI reaches this node (past the apex, about 1060)
+const OFF_SAME := 0.01
+
+var pbs: Dictionary
+var road: TrackRoad
+var trace := false
+
+## A scripted car: kinematic along the road.
+class Puppet:
+	var car := CarModel.new()
+	var road: TrackRoad
+	var f := 0.0                   # fractional node (node + along / node spacing)
+	var lat := 0.0                 # m right of the node line
+	var v := 0.0                   # m/s
+	func _init(pbs: Dictionary, r: TrackRoad, f0: float, lat0: float, v0: float) -> void:
+		road = r; f = f0; lat = lat0; v = v0
+		car.load_pbs(pbs); car.set_track(r); car.driver = true
+		place(true)
+	func place(first := false) -> void:
+		var i := int(floorf(f)); var u := f - floorf(f)
+		var a := road.pos[road.node(i)]; var b := road.pos[road.node(i + 1)]
+		var h0 := road.heading[road.node(i)]
+		var h := h0 + wrapf(road.heading[road.node(i + 1)] - h0, -PI, PI) * u
+		var p := Vector2(lerpf(a.x, b.x, u), lerpf(a.z, b.z, u)) + Vector2(-cos(h), sin(h)) * lat
+		car.prev_pos = car.pos; car.prev_heading = car.heading; car.prev_height = car.height
+		car.pos = p; car.heading = h
+		car.segment = road.nearest_segment(p) if first else car.segment
+		car.place_on_road()
+		car.set_speed(v)
+		if first: car.prev_pos = car.pos; car.prev_heading = car.heading; car.prev_height = car.height
+	func step() -> void:
+		var i := int(floorf(f))
+		var seg := road.pos[road.node(i)].distance_to(road.pos[road.node(i + 1)])
+		f += 1.25 * v / CarModel.TICK / maxf(seg, 0.1)
+		place()
+
+func _init() -> void:
+	pbs = JSON.parse_string(FileAccess.get_file_as_string("res://cars/DVIPER.json"))
+	road = TrackRoad.load_json("res://tracks/AL1/AL1_road.json")
+	var args := OS.get_cmdline_user_args()
+	trace = args.has("--trace")
+	var ok := road != null
+	var only := ""
+	for a in args:
+		if a.begins_with("--case="): only = a.substr(7)
+	if not ok: print("ai_racecraft: tracks/AL1 missing")
+	else:
+		if only in ["", "a"]: ok = _straight() and ok
+		if only in ["", "b"]: ok = _corner() and ok
+		if only in ["", "c"]: ok = _narrow() and ok
+		if only in ["", "d"]: ok = _alongside() and ok
+		if only in ["", "e"]: ok = _horn(true) and ok
+		if only in ["", "e"]: ok = _horn(false) and ok
+		if only in ["", "f"]: ok = _defend(true) and ok
+		if only in ["", "f"]: ok = _defend(false) and ok
+	if args.has("--check"):
+		print("ai_racecraft: %s (expect a: pass on the straight, b: pass or wait before a corner, c: follow two cars abreast with a gap, no stop, d: no steering into a car alongside, e: honk behind the player only, lengths 5..19 ticks, one at a time, quiet with the gap open, f: defend once to the inside, no weaving, off = on the line; 0 contacts, no NaN, no walls, no recovery)" % ("PASS" if ok else "FAIL"))
+		quit(0 if ok else 1)
+		return
+	quit()
+
+## The AI on its line at `node` with speed v0, driven SETTLE_TICKS alone.
+func _ai(node: int, v0: float, defend := true) -> AiDriver:
+	var car := CarModel.new()
+	car.load_pbs(pbs); car.set_track(road)
+	Opponent.grid(car, road, 0.5)
+	var ai := AiDriver.new()
+	ai.setup(car, road, 0.85)
+	ai.start_here()
+	car.start_in_gear = true; car.reset(); car.start_in_gear = false
+	var s := road.start(node, ai.line_off[node])
+	car.heading = s.heading; car.segment = s.segment; car.pos = s.pos
+	car.place_on_road()
+	car.prev_pos = car.pos; car.prev_heading = car.heading; car.prev_height = car.height
+	car.set_speed(v0)
+	ai.restart()
+	ai.rc.defend = defend
+	for _t in SETTLE_TICKS: ai.tick()
+	return ai
+
+class Run:
+	var ticks := 0
+	var contacts := 0
+	var walls := 0
+	var nan := false
+	var vmin := INF
+	var side_gap := INF            # smallest gap between the sides while the bumpers overlap
+	var bump_gap := INF            # smallest bumper gap to a car ahead in the AI's lane
+
+## One tick of everything; `script` (Callable(t)) sets the scripted cars' speed / lateral before they move.
+func _tick(ai: AiDriver, pups: Array, col: CarCollision, run: Run) -> void:
+	for p: Puppet in pups: p.step()
+	ai.tick()
+	var cars: Array = [ai.car]
+	for p: Puppet in pups: cars.append(p.car)
+	var before := col.contacts
+	col.step(cars)
+	for e: Dictionary in col.last_events:
+		if e.a == ai.car or e.b == ai.car: ai.contact()
+	run.contacts += col.contacts - before
+	run.ticks += 1
+	var c := ai.car
+	if c.wall_side != 0: run.walls += 1
+	for x: float in [c.pos.x, c.pos.y, c.v_long, c.heading, c.height, c.steer]:
+		if not is_finite(x): run.nan = true
+	if c.on_ground: run.vmin = minf(run.vmin, c.v_long)
+	var my := road.lateral(c.segment, c.pos)
+	for p: Puppet in pups:
+		var d := AiRacecraft._dist(ai, ai.car_f(), ai.node_f(p.car))
+		var hl := c.crash.half.z + p.car.crash.half.z
+		var lg := absf(my - road.lateral(p.car.segment, p.car.pos)) - c.crash.half.x - p.car.crash.half.x
+		if absf(d) < hl: run.side_gap = minf(run.side_gap, lg)
+		elif d > 0.0 and lg < 0.0: run.bump_gap = minf(run.bump_gap, d - hl)
+	if trace and run.ticks % 5 == 0:
+		var ps := ""
+		for p: Puppet in pups: ps += " | d %5.1f lat %5.2f v %4.1f" % [AiRacecraft._dist(ai, ai.car_f(), ai.node_f(p.car)), road.lateral(p.car.segment, p.car.pos), p.v]
+		print("    t %5.1f seg %4d v %5.1f lat %5.2f line %5.2f c %d%s  %s" % [run.ticks / 30.0, c.segment, c.v_long, my,
+			AiRacecraft._line_at(ai, ai.car_f()), run.contacts, ps, ai.rc.text()])
+
+func _common(ai: AiDriver, run: Run) -> bool:
+	return run.contacts == 0 and not run.nan and run.walls == 0 and ai.recoveries == 0
+
+func _flags(ai: AiDriver, run: Run) -> String:
+	return "contacts %d, wall ticks %d, recoveries %d, NaN %s" % [run.contacts, run.walls, ai.recoveries, run.nan]
+
+## d (m, + = puppet ahead) of a puppet from the AI.
+func _d(ai: AiDriver, p: Puppet) -> float:
+	return AiRacecraft._dist(ai, ai.car_f(), ai.node_f(p.car))
+
+func _start(ai: AiDriver, pups: Array) -> void:
+	for p: Puppet in pups: ai.rc.others.append(p.car)
+
+## a: a slower car on the AI's line ahead on the straight.
+func _straight() -> bool:
+	var ai := _ai(220, 45.0)
+	var f0 := ai.car_f() + 60.0 / 6.0
+	var p := Puppet.new(pbs, road, f0, AiRacecraft._line_at(ai, f0), 30.0)
+	_start(ai, [p])
+	var col := CarCollision.new(); var run := Run.new()
+	var t_pass := -1.0; var lat_max := 0.0
+	while run.ticks < 30 * 25:
+		p.lat = AiRacecraft._line_at(ai, p.f)
+		_tick(ai, [p], col, run)
+		lat_max = maxf(lat_max, absf(road.lateral(ai.car.segment, ai.car.pos) - ai.line_off[road.node(ai.car.segment)]))
+		if t_pass < 0.0 and _d(ai, p) < -10.0: t_pass = run.ticks / 30.0
+		if t_pass > 0.0 and run.ticks / 30.0 > t_pass + 4.0: break
+	var ok := t_pass > 0.0 and _common(ai, run)
+	print("a straight AL1 (car 60 m ahead at 30 m/s on the AI's line): passed after %.1f s, side gap min %.2f m, AI v min %.1f m/s, off the line max %.1f m, passes %d, moves %d, %s: %s" % [
+		t_pass, run.side_gap, run.vmin, lat_max, ai.rc.passes, ai.rc.moves, _flags(ai, run), "ok" if ok else "FAIL"])
+	return ok
+
+## b: a slower car on the AI's line just before the right-hander at node 1055 (10 m road).
+func _corner() -> bool:
+	var ai := _ai(985, 65.0)
+	var f0 := 1030.0
+	var p := Puppet.new(pbs, road, f0, AiRacecraft._line_at(ai, f0), 30.0)
+	_start(ai, [p])
+	var col := CarCollision.new(); var run := Run.new()
+	var t_pass := -1.0; var n_pass := -1
+	while run.ticks < 30 * 20 and ai.car.segment < 1180:
+		p.lat = AiRacecraft._line_at(ai, p.f)
+		_tick(ai, [p], col, run)
+		if t_pass < 0.0 and _d(ai, p) < -10.0: t_pass = run.ticks / 30.0; n_pass = ai.car.segment
+	var what := ("passed after %.1f s (10 m ahead at node %d)" % [t_pass, n_pass]) if t_pass > 0.0 else "waited behind"
+	var ok := _common(ai, run) and (t_pass > 0.0 or run.bump_gap > 0.0)
+	print("b corner AL1 1055 (car at 30 m/s on the AI's line from node 1030): %s, bumper gap min %.1f m, side gap min %.2f m, AI v min %.1f m/s, passes %d, %s: %s" % [
+		what, run.bump_gap, run.side_gap, run.vmin, ai.rc.passes, _flags(ai, run), "ok" if ok else "FAIL"])
+	return ok
+
+## c: two cars side by side, no room to pass on the 10 m road.
+func _narrow() -> bool:
+	var ai := _ai(380, 40.0)
+	var f0 := ai.car_f() + 70.0 / 6.0
+	var p1 := Puppet.new(pbs, road, f0, -1.8, 25.0)
+	var p2 := Puppet.new(pbs, road, f0, 1.8, 25.0)
+	_start(ai, [p1, p2])
+	var col := CarCollision.new(); var run := Run.new()
+	var passed := false; var v_late := INF
+	while run.ticks < 30 * 15:
+		_tick(ai, [p1, p2], col, run)
+		if _d(ai, p1) < 0.0 or _d(ai, p2) < 0.0: passed = true
+		if run.ticks > 30 * 8: v_late = minf(v_late, ai.car.v_long)
+	var gap_end := minf(_d(ai, p1), _d(ai, p2)) - ai.car.crash.half.z - p1.car.crash.half.z
+	var ok := _common(ai, run) and not passed and run.vmin > 12.5 and gap_end >= FOLLOW_GAP_MIN and gap_end <= FOLLOW_GAP_MAX
+	print("c narrow AL1 390 (two cars abreast at 25 m/s, lateral -1.8 / +1.8 m): passed %s, bumper gap at 15 s %.1f m (%.0f ... %.0f), min %.1f m, AI v min %.1f m/s (after 8 s %.1f), %s: %s" % [
+		passed, gap_end, FOLLOW_GAP_MIN, FOLLOW_GAP_MAX, run.bump_gap, run.vmin, v_late, _flags(ai, run), "ok" if ok else "FAIL"])
+	return ok
+
+## d: a car held beside the AI where the AI's line swings over to its side.
+func _alongside() -> bool:
+	var ai := _ai(8, 30.0)
+	var my := road.lateral(ai.car.segment, ai.car.pos)
+	var lat := my + ai.car.crash.half.x * 2.0 + 0.9
+	var p := Puppet.new(pbs, road, ai.node_f(ai.car), lat, ai.car.v_long)
+	_start(ai, [p])
+	var col := CarCollision.new(); var run := Run.new()
+	var line_max := -INF
+	while run.ticks < 30 * 6:
+		p.v = ai.car.v_long
+		p.f = ai.node_f(ai.car) - 1.25 * p.v / CarModel.TICK / 6.0    # step() moves it level with the AI again
+		_tick(ai, [p], col, run)
+		line_max = maxf(line_max, ai.line_off[road.node(ai.car.segment)])
+	var ok := _common(ai, run) and run.side_gap >= SIDE_GAP_MIN
+	print("d alongside AL1 20 ... (car held beside on the right at lateral %.1f m, the AI's line goes to %+.1f m): gap between the sides min %.2f m (>= %.1f), AI at node %d, %s: %s" % [
+		lat, line_max, run.side_gap, SIDE_GAP_MIN, ai.car.segment, _flags(ai, run), "ok" if ok else "FAIL"])
+	return ok
+
+## e: the player's car close in front (with a car beside it: no room), both slowing down.
+func _horn(player: bool) -> bool:
+	var ai := _ai(385, 30.0)
+	var v0 := ai.car.v_long
+	var my := clampf(road.lateral(ai.car.segment, ai.car.pos), -3.5, 3.5)
+	var f0 := ai.car_f() + (ai.car.crash.half.z * 2.0 + 2.0) / 6.0
+	var p1 := Puppet.new(pbs, road, f0, my, v0)
+	var p2 := Puppet.new(pbs, road, f0, my + (2.5 if my < 0.0 else -2.5), v0)
+	_start(ai, [p1, p2])
+	if player: ai.rc.players = [p1.car]
+	var col := CarCollision.new(); var run := Run.new()
+	var on := PackedByteArray(); var late := 0
+	var n := 30 * 10
+	while run.ticks < n:
+		var t := run.ticks / 30.0
+		var vp := maxf(v0 - 3.0 * t, 0.7 * v0)
+		p1.v = vp; p2.v = vp
+		_tick(ai, [p1, p2], col, run)
+		on.append(1 if ai.rc.honking else 0)
+		if ai.rc.honking and run.ticks > n - 30 * HORN_QUIET: late += 1
+	# honks: runs of ticks with the horn on
+	var lens: Array[int] = []; var starts: Array[int] = []; var k := 0
+	while k < on.size():
+		if on[k] == 1:
+			var s := k
+			while k < on.size() and on[k] == 1: k += 1
+			lens.append(k - s); starts.append(s)
+		else: k += 1
+	var len_ok := true; var res_ok := true
+	for i in lens.size():
+		# a honk that runs into the next one would show as one run longer than 19 ticks; starts follow 4-tick checks
+		if lens[i] < AiRacecraft.HORN_LEN or lens[i] > AiRacecraft.HORN_LEN + AiRacecraft.HORN_RAND - 1: len_ok = false
+		if i > 0 and (starts[i] - starts[0]) % AiRacecraft.HORN_CHECK != 0: res_ok = false
+	var good := _common(ai, run) and late == 0 and len_ok and res_ok
+	if player: good = good and ai.rc.honks >= 1 and ai.rc.honks == lens.size()
+	else: good = good and ai.rc.honks == 0
+	print("e horn (%s 2 m ahead, both slowing from %.0f to %.0f m/s, no room beside): honks %d, lengths %s ticks, starts on the 4-tick checks %s, honk ticks in the last %.0f s %d, bumper gap min %.1f m, AI v min %.1f m/s, %s: %s" % [
+		"the player's car" if player else "a car that is not a player", v0, 0.7 * v0, ai.rc.honks, str(lens), res_ok, HORN_QUIET, late,
+		run.bump_gap, run.vmin, _flags(ai, run), "ok" if good else "FAIL"])
+	return good
+
+## f: a faster car close behind before the right-hander at node 1055. Defend off: compared with the AI's own run
+## without the other car (the same ticks, every position within OFF_SAME m).
+func _defend(on: bool) -> bool:
+	var r := _defend_run(on, true)
+	var good: bool = r.ok
+	var same := ""
+	if on: good = good and r.defends == 1 and r.shift_max >= DEF_SHIFT_MIN and r.rev <= DEF_REVERSALS
+	else:
+		var alone := _defend_run(false, false)
+		var dmax := 0.0
+		for i in mini(r.pos.size(), alone.pos.size()): dmax = maxf(dmax, (r.pos[i] - alone.pos[i]).length())
+		good = good and r.defends == 0 and r.moves == 0 and dmax <= OFF_SAME
+		same = ", largest distance from its run without the other car %.3f m (<= %.2f)" % [dmax, OFF_SAME]
+	print("f defend %s (car 15 m behind, 3 m/s faster, right-hander at node 1055): defends %d (committed at node %d), moves %d, inside of the line max %.1f m, direction changes of the steering reference against the line %d (<= %d)%s, AI at node %d, v min %.1f m/s, %s: %s" % [
+		"on " if on else "off", r.defends, r.commit, r.moves, r.shift_max, r.rev, DEF_REVERSALS, same, r.seg, r.run.vmin,
+		_flags(r.ai, r.run), "ok" if good else "FAIL"])
+	return good
+
+func _defend_run(on: bool, attacker: bool) -> Dictionary:
+	var ai := _ai(935, 68.0, on)
+	var f0 := ai.car_f() - (ai.car.crash.half.z * 2.0 + 15.0) / 6.0
+	var p := Puppet.new(pbs, road, f0, AiRacecraft._line_at(ai, f0), ai.car.v_long + 3.0)
+	var pups: Array = [p] if attacker else []
+	_start(ai, pups)
+	var col := CarCollision.new(); var run := Run.new()
+	var shift_max := 0.0; var rev := 0; var dir := 0; var ext := 0.0; var commit_seg := -1
+	var pos := PackedVector2Array()
+	while run.ticks < 30 * 15 and ai.car.segment < DEF_END:
+		# the attacker: on the AI's line, 3 m/s faster; behind the AI in its lane it keeps 8 m, beside it keeps 0.6 m
+		# between the sides (a scripted car that never steers into the AI)
+		var my := road.lateral(ai.car.segment, ai.car.pos)
+		p.lat = AiRacecraft._line_at(ai, p.f)
+		var d := _d(ai, p)
+		var hl := ai.car.crash.half.z + p.car.crash.half.z
+		var clear := ai.car.crash.half.x + p.car.crash.half.x + 0.6
+		if absf(d) < hl + 3.0:
+			var pl := road.lateral(p.car.segment, p.car.pos)
+			p.lat = minf(p.lat, my - clear) if pl < my else maxf(p.lat, my + clear)
+		var same := absf(p.lat - my) < clear
+		p.v = ai.car.v_long + 3.0 if (not same or -d - hl > 8.0) else ai.car.v_long - 1.0
+		_tick(ai, pups, col, run)
+		pos.append(ai.car.pos)
+		if commit_seg < 0 and ai.rc.plan == AiRacecraft.Plan.DEFEND: commit_seg = ai.car.segment
+		# the AI's lateral against its line, + = towards the inside (right)
+		shift_max = maxf(shift_max, road.lateral(ai.car.segment, ai.car.pos) - AiRacecraft._line_at(ai, ai.car_f()))
+		# direction changes of the reference the AI steers to, against its line (plan + merge at the car)
+		var x: float = ai.dbg.get("rc", 0.0) + ai.dbg.get("rejoin", 0.0)
+		if dir >= 0 and x < ext - REV_HYST:
+			if dir > 0: rev += 1
+			dir = -1; ext = x
+		elif dir <= 0 and x > ext + REV_HYST:
+			if dir < 0: rev += 1
+			dir = 1; ext = x
+		elif (dir > 0 and x > ext) or (dir < 0 and x < ext): ext = x
+	return {ok = _common(ai, run), ai = ai, run = run, defends = ai.rc.defends, moves = ai.rc.moves, commit = commit_seg,
+		shift_max = shift_max, rev = rev, seg = ai.car.segment, pos = pos}

@@ -137,7 +137,9 @@ after all car ticks, as the game does. Without an opponent (or on the test groun
 - **Differences from the EXE**: no point-in-box test / 32-round separation / rewind; friction (the game has none);
   the full yaw change × `YAW_GAIN` (the game: half the body's yaw rate); the lateral part also reaches the AI car
   (the game's kinematic AI loses it); the crash threshold higher and the kick from the hit; no force feedback, no
-  replay event codes; the AI does not react to contacts.
+  replay event codes. The AI does not react to a contact itself, but avoids them: docs/AI_DRIVER.md "Racecraft"
+  (`ai_racecraft.gd`, Reloaded's own: passing, following, the alongside rule, defending; the game's lane-bin
+  opponent logic is not ported).
 
 | Constant | Value | Meaning |
 |---|---|---|
@@ -236,7 +238,14 @@ Approximated or missing:
   linear amplitude. Pan 0 is the left: that follows from the game's own geometry (a car left of the camera
   gets pan 0), not from the mixer itself (`PAN_ZERO_IS_LEFT` at the top of `car_sound.gd`).
 - Godot resamples with its own filter; the game's mixer ran at the sound card's rate, so the tone differs.
-- No opponents, traffic or police, no car-to-car crashes. ABS silences the tyres of a braking axle on every 4th tick (slide amount 0), as in the game.
+- The opponent's horn (2026-12-07): the game's trigger and timing (docs/AI_DRIVER.md "Racecraft", horn
+  `0x79d0a`, `0x80a60`) and its playback `0x80974`: slot 65 of the opponent's own bank `O<car>MB` (table `0x7fa80`
+  by car index), pitch 64 (table `0x7faa8`) times the game's Doppler factor `0x1bcccc00 / (Δd + 0x1bcccc) >> 8`
+  from the change of the distance to the camera (silent in a tick where it jumps by `0x96000` or more), volume by
+  the distance curve, pan by the direction (`CarSound.ai_horn`). Differences: its own mixer channel (16) instead
+  of the game's voice 4, so it never cuts another sound; one honk at a time per opponent (the game: one in the
+  race); read from the code, not emulated. No other opponent sound yet (engine, tyres, crashes of the opponent).
+- No traffic or police; car-to-car crash sounds see "Car-to-car collisions". ABS silences the tyres of a braking axle on every 4th tick (slide amount 0), as in the game.
   With the police the siren is missing too, and its tunnel variant (slots 98 / 100 of `NFS_FMmb`, `0x800a0`).
 
 ## Steering
