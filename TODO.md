@@ -225,7 +225,7 @@ static reading, not checked by emulation or in the game.
 
 - [ ] Fences misplaced (AL1, e.g. segment ~298, left side): in NFSSE Reloaded the fence runs right at the road
   edge and follows it in waves; in the game it stands further out on the grass and runs straight
-  (the author's comparison screenshots, 2026-12-03). The fence comes from the converter's glb, not from our code.
+  (the author's comparison screenshots, 2026-12-03). The fence follows the converter's rule, which track_glb.py reproduces.
   Find how the game places fences (TRI per-node fence flags/texture, which side, at which distance: barrier,
   verge or a terrain column) and either correct the glb fence or draw the fences ourselves from the TRI.
   Check whether the physics wall (barrier distance) is where the game's fence/wall really is.
@@ -237,11 +237,11 @@ static reading, not checked by emulation or in the game.
   Reproduce with a headless/windowed run over a crest (e.g. AL1 jump spots) and log the camera height per frame;
   check whether the jitter is already in the car pose or only appears in the camera. Compare with the game.
 
-- [ ] Rendering glitch on the bridge of AL2 / AL22 (the author, 2026-12-03): visible while driving over it; the exact
-  look and segment are not noted yet. Find the segment (the HUD shows it) and take screenshots (`--track=AL2
-  --seg=<n> --shot=...`), then check whether it is in the converter's glb (bridge geometry/textures, z-fighting,
-  missing faces, alpha handling of the materials in main.gd) or in our code (camera near plane, road overlay).
-  Compare with the game.
+- [x] Rendering glitch on the bridge of AL2 / AL22 (the author, 2026-12-03). Cause (2026-12-06): terrain strips whose
+  texture id names a shape the FAM lacks (AL2 `11/B000`, `11/C000`, chunks 180, 203 near nodes 720 and 812, ...);
+  the game skips them (EXE: NULL texture pointer, toolkit docs/EXE.md "Terrain textures"), the converter's glb drew
+  them white. `track_glb.py` leaves them out on every track (577 strips; also CY1's white tunnel ends);
+  `verify/terrain_textured.gd` checks that no untextured terrain is left. To check in the game: AL2 bridge.
 
 - [ ] Sun position (the author, 2026-12-03): set the sun (direction, and with it the shadows; probably colour and
   energy too) per track and per time of day (the T01/M01/R01 variants) so that it fits the horizon picture, e.g.
@@ -383,7 +383,13 @@ static reading, not checked by emulation or in the game.
 - [ ] Car lights follow-ups: (1) real headlight spots for the nearest 2-3 AI cars once opponents / traffic exist (`CarLights.setup(mesh, true)`; atlas has room: 2 cells per car), all other cars `setup(mesh, false)` (glow and rear light only, no shadows); (2) coronas (billboard halos) for far headlights / tail lights, bloom alone gives a few pixels at 200 m; (3) traffic / cop models need lamp positions in `lights/cars.json` (no material maps: overrides by UV or position); (4) tune in the game: `HEAD_ROAD`, whether Auto should also light short tunnels (< 60 m); the segment steps over crests, glaring banks / barriers and the hot spot on white lines are fixed 2026-12-06 (track shader `light()` for the headlights: incidence floor `HEAD_K`, cap `HEAD_CAP`, knee `HEAD_WHITE`, docs/LIGHTING.md 1.8): to be checked in the game.
 - [ ] Forest ambient sounds (the author, 2026-12-04): when driving through forests, fade in fitting ambient sounds (birds, wind in the trees, rustling). Reloaded-only extension (the game has none), switchable and part of the sound optimisation below. Trigger: node mode 8 (forest roof, the redwoods of CL3, see `track_modes.gd`) and, where the glb/props show dense trees, maybe other stretches; fade in/out like the tunnel sounds (`smooth_tunnel` logic in `car_sound.gd`). Needs own sound material (no EA files in the repo, so own or freely licensed samples under the project licence); maybe different beds per track (redwoods vs. palms).
 - [ ] Map: coloured player dot (the author, 2026-12-04): the player's position marker on the game HUD's map (`hud.gd`) should be drawn in colour, as in the original (not the current plain marker). Check the original's colour and shape for the player (and for opponents/traffic, if the map shows them) in the EXE's map drawing and the HUD archive (`toolkit/nfsse/maskhi.py`, `hud.json`), keep it readable at the new HUD scale (`element_scale`, default 0.65).
-- [ ] CL3 near the lighthouse: sand-coloured flat patch (the author, 2026-12-04; screenshot: CL3, segment 1313, road offset 2.8 m left, chase far, F512TR): left of the road, shortly before the lighthouse, a large flat yellow-ochre polygon with hard straight edges lies over the grass, clearly different from the surrounding terrain (no texture detail, lit like a plain colour). Find out whether it is a terrain/ground piece of the track glb with a wrong or missing texture (fallback colour), a z-fighting or too-high ground polygon, or a Reloaded effect (shadow, soft-shadow/prop shadow copy `sun_shadow`, alpha-scissor material). Check with `toolkit/nfsse/track_anomalies.py` and the TRI/FAM data of CL3 around segment 1300-1330, compare with the game's picture of that spot, and look at it with shadows off (`--hardshadows`) and the prop shadow copies hidden.
+- [x] CL3 near the lighthouse: sand-coloured flat patch (the author, 2026-12-04; segment 1313). Cause (2026-12-06): in
+  the data, strip 0 (`5/C000`) of chunks 362-365 (the other leg of the hairpin) reaches back over the road of nodes
+  1316-1328, 0.3-2.6 m above it; the game never draws the two together (it draws from the viewer's block forward).
+  Fix: toolkit `track_glb.py intrusions` lists every terrain strip over the road of far nodes (only CL3 on all 17
+  tracks: 16 strips, also 324-336 over nodes 1432-1481), `tracks/<T>/<T>_intrusions.json` next to the glb, and
+  `track_intrusions.gd` shows each only while the camera is within its window of its own chunk; checked by
+  `verify/terrain_textured.gd`. To check in the game: drive CL3 1250-1480 in both views, the mirror and look back.
 - [x] DONE 2026-12-04 (B + R + W and N + B removed from the keys, N + Shift kept: it only acts with the panel's NITRO cheat checkbox; R resets also with B held; `_nitro` / `nitro_combo` unchanged in `car_model.gd` for `verify/emu/nitro.py`; to be confirmed by the author in the game) Remove the NITRO cheat key combination (the author, 2026-12-04): B+R+W (and N+Shift/B if it counts as the cheat) no longer triggers nitro in Reloaded; this frees key B for "Look back with key B" below. Keep the nitro block itself (`0x3ed8e..0x3eea8`, ×4 torque path, `_nitro`) so `verify/nitro` and the emulation comparison still work: only decouple it from the key input in `main.gd` (~line 1006); activation stays available via the game panel's NITRO checkbox. Update README/controls and the docs that mention the key combo (EXE.md keeps documenting the original cheat, marked "not in Reloaded"). Physics unchanged with nitro off.
 - [x] DONE 2026-12-04 (panel checkbox "Look back with B", default on, `--nolookback`; chase views and the old camera turn 180° about the car in 0.18 s with smoothstep, reversible mid-turn; cockpit and in-car cut to a rear bumper camera without dashboard and mirror; see docs/GRAPHICS.md; to be confirmed by the author in the game) Look back with key B (the author, 2026-12-04): hold B to look backwards (the camera turns 180 degrees, back to the normal view on release), as in the later NFS games (not in NFS SE). Reloaded-only extension, switchable. Check: B is already read in `main.gd` (~line 1006) for the NITRO cheat combination (B+R+W, `_nitro`): the look-back key must not trigger or disturb it (or pick the cheat's keys apart, e.g. look back only while no other cheat key is held). Works in chase and cockpit view (cockpit: dashboard and mirror stay, outside view turns; maybe hide the cockpit overlay while looking back); the rear-view mirror (see below) and the horizon/sky rows must follow the turned camera (`_set_horizon_fov`); sound view (cockpit/outside sound) unchanged.
 - [ ] Sound optimisation (the author, 2026-12-03): improve the sound beyond the original's mixer, as a modern layer
@@ -447,18 +453,12 @@ static reading, not checked by emulation or in the game.
 
 ## Assets
 
-- [ ] Own track exporter (2026-12-04): the track glb is the only asset `build_assets.py` cannot make with the
-  toolkit alone; it needs AndyGura's converter and Blender (ASSETS.md "External tools"). A
-  `toolkit/nfsse/track_glb.py <TRI> <FAM> <out.glb>` (terrain chunks, fences, prop planes `prop_<i>`, ORIP props of
-  FAM part 3, glTF writer as in `collision_glb.py`) would remove both and allow any colour variant (`R01` / `M01` /
-  `T01`, German `GTRACKFM`) with the horizon and animation frames from the same family. Plan and check: ASSETS.md
-  "Proposal: our own track exporter".
-- [ ] tailslab glb check (2026-12-05): `build_assets.py` now runs the tailslab 0.1.4 app instead of the converter
-  checkout `28381ed`. Build the 17 glb files with it (`--out` a scratch folder) and compare them against the ones in
-  use: the `prop_<i>` nodes, geometry, texture pixels, animated props (`verify/prop_anim.gd`) and shadows; on Windows
-  also check that `convert` runs headless (windowed build: no console, output only in
-  `~/nfs-resources-converter-logs.log`). tailslab can write `map.glb` only through Blender itself (gg-web-engine
-  export, Forward Y): if a later version writes glb without Blender, consider dropping the Blender step.
+- [x] Own track exporter (2026-12-06): `toolkit/nfsse/track_glb.py` makes the glb (step `glb`, no tailslab, no
+  Blender); `compare` against the converter's glbs shows only the intended left-out strips (ASSETS.md "The track
+  model"). Open: other colour variants as their own glb (today `variants` swaps textures by material name).
+- [ ] AI speed records (2026-12-06): `tri.py` exports the 600 3-byte records behind the TRI node table raw as
+  `ai_speed_0` / `_1` / `_2` per chunk (road JSON). Order, meaning and units are not checked (FORMATS.md "AI speed
+  records ?"; the per-chunk indexing is inferred from the data): read them in the EXE before using them.
 - [ ] PDN exporter for the crash body (see Physics, crash mode): `build_assets.py` reports the `crash` step as GAP
   until it exists; then add it as a step that writes the `"crash"` entry into cars/<CAR>.json.
 

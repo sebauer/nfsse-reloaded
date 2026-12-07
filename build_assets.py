@@ -2,7 +2,7 @@
 """Rebuild every asset NFSSE Reloaded derives from the original game data (cars/, tracks/), in a fixed order.
 
 What each step makes, from which original file and for whom: ASSETS.md. The steps call the exporters of the toolkit
-(toolkit/nfsse/<tool>.py, run as scripts) and, for the track models, AndyGura's tailslab app plus Blender.
+(toolkit/nfsse/<tool>.py, run as scripts); no other program is needed.
 
     python3 build_assets.py --game <game folder> [options]        (from the repository root; Windows: python)
 
@@ -22,15 +22,9 @@ What each step makes, from which original file and for whom: ASSETS.md. The step
                      each to tracks/<T>/var/<V>/ (textures by glb material name, horizon, animated props). M (mirror)
                      is not supported yet
   --german           German install: cockpits from SIMDATA/GDASH, HUD from MASKHIG.FSH
-  --converter EXE    the tailslab app for the track glb (or NFS_CONVERTER): the .exe (setup or portable) on
-                     Windows, TailsLab.app (or the executable inside it) on macOS. Default: /Applications/TailsLab.app,
-                     Program Files\\TailsLab\\tailslab-*.exe, else `tailslab` on PATH
-  --blender EXE      Blender 4+ (or BLENDER; default: `blender` on PATH, else /Applications/Blender.app,
-                     else the newest Program Files\\Blender Foundation\\Blender *\\blender.exe)
 
 Python 3.9+ with numpy and Pillow (toolkit/requirements.txt). Writes <out>/build_manifest.json (ignored by git):
 per unit the step, the source files (size, sha256), the tool and the toolkit commit, the date and the outputs.
-Without the converter or Blender the glb step reports MANUAL with the exact steps; everything else still runs.
 """
 import argparse
 import datetime
@@ -38,7 +32,6 @@ import glob
 import hashlib
 import json
 import os
-import re
 import shutil
 import subprocess
 import sys
@@ -54,35 +47,6 @@ MANIFEST_FORMAT = 'nfsse-reloaded-build-manifest/1'
 CAR_BANK = {'TSUPRA': 'SUPRA_SW', 'LDIABL': 'DIABLOSW', 'P911': '911_SW', 'CZR1': 'ZR1_SW', 'F512TR': 'TR512_SW',
             'DVIPER': 'VIPERSW', 'ANSX': 'NSX_SW', 'MRX7': 'RX7_SW', 'TRAFFC': 'TRAFFC'}
 COLL_BANKS = ('COLLSWWT', 'COLLSWMT')
-
-# Blender side of the glb step: the converter's OBJ with Forward X / Up Z, exported as glTF binary with the
-# exporter's defaults (textures embedded). This is the manual recipe from docs/PORT_STATUS.md "Tracks"; it reproduces the existing glb files.
-BLENDER_SCRIPT = '''import bpy, sys
-a = sys.argv[sys.argv.index('--') + 1:]
-bpy.ops.wm.read_factory_settings(use_empty=True)
-bpy.ops.wm.obj_import(filepath=a[0], forward_axis='X', up_axis='Z')
-bpy.ops.export_scene.gltf(filepath=a[1], export_format='GLB')
-'''
-# tailslab 0.1.4 conversion settings ([Conversion] of ~/nfs-resources-converter-settings.ini; the environment
-# overrides it): one OBJ with the props, no chunks, no .blend (Blender runs separately), no gg-web-engine export,
-# spherical sky texture, images without extra files (positions, palettes, mipmaps, texts), LOD 0 only.
-# The collision helpers of the converter 28381ed (maps__save_*_collisions) are gone in tailslab.
-CONVERTER_ENV = {'NFS_RESOURCES_CONVERTER_CONVERSION_' + k.upper(): v for k, v in {
-    'images__save_image_positions': 'false',
-    'images__save_palettes': 'false',
-    'images__save_mipmaps': 'false',
-    'images__save_embedded_palette': 'false',
-    'images__save_texts': 'false',
-    'maps__save_as_chunked': 'false',
-    'maps__tnfs_chunks_per_file': '1',
-    'maps__save_spherical_skybox_texture': 'true',
-    'maps__add_props_to_obj': 'true',
-    'maps__save_all_lods': 'false',
-    'geometry__save_obj': 'true',
-    'geometry__save_blend': 'false',
-    'geometry__export_to_gg_web_engine': 'false',
-}.items()}
-
 
 class Ctx:
     pass
@@ -227,7 +191,7 @@ def units_road(c):
 
 
 def default_fam(c, t):
-    """the standard texture family 001, the one the converter's glb is made from. AL22 (the AL2 variant) uses AL2's
+    """the standard texture family 001, the one the track glb is made from. AL22 (the AL2 variant) uses AL2's
     texture families, as in the game. German installs have GTRACKFM (German signs) instead of ETRACKFM."""
     k = t[:3]
     return first(game_path(c, 'ETRACKFM', '%s_001.FAM' % k), game_path(c, 'GTRACKFM', '%s_001.FAM' % k))
@@ -303,54 +267,21 @@ def units_variants(c):
                 (lambda st, t=t, v=v, fam_p=fam_p, tri_p=tri_p: run_variant(c, t, v, fam_p, tri_p, st))
 
 
-def glb_ready(c):
-    """None if tailslab and Blender are usable, else the reason"""
-    if not c.converter:
-        return 'no tailslab (--converter / NFS_CONVERTER)'
-    if not os.path.isfile(c.converter):
-        return 'tailslab not found: ' + c.converter
-    if not c.blender:
-        return 'no Blender (--blender / BLENDER)'
-    return None
-
-
 def units_glb(c):
+    # the family 001 of ETRACKFM (no language variants)
     for t in track_list(c):
         tri_p = game_path(c, 'MISC', t + '.TRI')
-        fam = game_path(c, 'ETRACKFM', '%s_001.FAM' % t[:3])
-        ok = glb_ready(c) is None
-        yield t, 'tracks/%s/%s.glb' % (t, t), [tri_p, fam], \
-            (lambda st, t=t, tri_p=tri_p, fam=fam: run_glb(c, t, tri_p, fam, st)) if ok else None
-
-
-def converter_cmd(c):
-    """tailslab's command line, run in the scratch folder that holds in/ (relative paths: no drive letters)"""
-    return [c.converter, 'convert', 'in', '--out', 'out']
+        fam = first(game_path(c, 'ETRACKFM', '%s_001.FAM' % t[:3]))
+        yield t, 'tracks/%s/%s.glb' % (t, t), [tri_p, fam] if fam else [tri_p], \
+            (lambda st, t=t, tri_p=tri_p, fam=fam: run_glb(c, t, tri_p, fam, st)) if fam else None
 
 
 def run_glb(c, t, tri_p, fam, st):
-    # tailslab resolves the FAM relative to the TRI (SIMDATA/ETRACKFM/<T3>_001.FAM): mirror that layout. terrain.mtl
-    # takes the textures from the FAM's export (../../ETRACKFM/<T3>_001.FAM/), so both are converted
-    work = os.path.join(st, '_conv')
-    for sub, p in (('MISC', tri_p), ('ETRACKFM', fam)):
-        os.makedirs(os.path.join(work, 'in', 'SIMDATA', sub), exist_ok=True)
-        shutil.copy2(p, os.path.join(work, 'in', 'SIMDATA', sub))
-    run(converter_cmd(c), cwd=work, env=dict(os.environ, **CONVERTER_ENV))
-    obj = os.path.join(work, 'out', 'SIMDATA', 'MISC', os.path.basename(tri_p), 'map.obj')
-    if not os.path.exists(obj):
-        # tailslab exits 0 when a file fails: its reason is in skipped.txt (and ~/nfs-resources-converter-logs.log)
-        sk = os.path.join(work, 'out', 'SIMDATA', 'MISC', 'skipped.txt')
-        why = open(sk).read()[-2000:] if os.path.exists(sk) else 'see ~/nfs-resources-converter-logs.log'
-        raise RuntimeError('tailslab wrote no %s:\n%s' % (obj, why))
-    script = os.path.join(work, 'obj2glb.py')
-    with open(script, 'w') as f:
-        f.write(BLENDER_SCRIPT)
-    dst = os.path.join(st, 'tracks', t, t + '.glb')
-    os.makedirs(os.path.dirname(dst))
-    run([c.blender, '-b', '--factory-startup', '-P', script, '--', obj, dst], cwd=os.path.dirname(obj))
-    shutil.rmtree(work)
-    if not os.path.exists(dst):
-        raise RuntimeError('Blender wrote no ' + dst)
+    """the track model and the list of terrain strips Reloaded shows only near their own chunk"""
+    d = os.path.join(st, 'tracks', t)
+    os.makedirs(d)
+    tool(c, 'track_glb.py', 'export', tri_p, fam, os.path.join(d, t + '.glb'))
+    tool(c, 'track_glb.py', 'intrusions', tri_p, fam, os.path.join(d, t + '_intrusions.json'))
 
 
 def analysis_units(c, script, suffix):
@@ -389,9 +320,9 @@ STEPS = [
      'tracks/<T>/<T>_road.json', 'main.gd, track_road.gd, verify scripts'),
     ('horizon', True, 'auto', units_horizon, 'fam.py horizon', 'SIMDATA/ETRACKFM/<T3>_001.FAM',
      'tracks/<T>/<T>_horizon.png/.json', 'main.gd _set_horizon, verify/horizon.gd'),
-    ('glb', True, 'external', units_glb, 'tailslab + Blender',
-     'SIMDATA/MISC/<T>.TRI + SIMDATA/ETRACKFM/<T3>_001.FAM', 'tracks/<T>/<T>.glb',
-     'main.gd (track model, props), verify/prop_anim.gd, prop_sprites.gd, collision_overlay.gd'),
+    ('glb', True, 'auto', units_glb, 'track_glb.py export + intrusions',
+     'SIMDATA/MISC/<T>.TRI + SIMDATA/ETRACKFM/<T3>_001.FAM', 'tracks/<T>/<T>.glb + <T>_intrusions.json',
+     'main.gd (track model, props), track_intrusions.gd, verify/prop_anim.gd, prop_sprites.gd, terrain_textured.py'),
     ('anim', True, 'auto', units_anim, 'fam.py anim', 'SIMDATA/MISC/<T>.TRI + ETRACKFM/<T3>_001.FAM',
      'tracks/<T>/<T>_anim.json + _anim_<slot>.png', 'main.gd _collect_prop_anim, verify/prop_anim.gd'),
     ('variants', True, 'auto', units_variants, 'fam.py textures + horizon + anim',
@@ -453,61 +384,6 @@ def materials_check(c, car):
         return 'error', str(e).splitlines()[0]
 
 
-def manual_glb(c):
-    return ('MANUAL (%s). Per track <T> (texture family <T3> = first three letters, AL22 -> AL2):\n'
-            '    1) tailslab app (github.com/AndyGura/tailslab/releases): convert a folder <dir> holding\n'
-            '       SIMDATA/MISC/<T>.TRI and SIMDATA/ETRACKFM/<T3>_001.FAM to <conv>, on the command line\n'
-            '       <tailslab executable> convert <dir> --out <conv>, or in its GUI converter (settings: no chunks,\n'
-            '       props in the OBJ, OBJ on; .blend and gg-web-engine export may stay off)\n'
-            '    2) Blender 4+: File > Import > Wavefront (.obj) <conv>/SIMDATA/MISC/<T>.TRI/map.obj, Forward X, Up Z;\n'
-            '       File > Export > glTF 2.0, format glTF Binary, default options (textures embedded) -> tracks/<T>/<T>.glb\n'
-            '    Automated: pass --converter <tailslab app> and --blender <exe> (or NFS_CONVERTER / BLENDER).'
-            % glb_ready(c))
-
-
-def abs_if_path(p):
-    """a relative executable path absolute: the tools run with cwd = a scratch folder"""
-    return os.path.abspath(p) if p and (os.sep in p or '/' in p) else p
-
-
-def newest(found):
-    """the path with the highest version numbers in its file name"""
-    return max(found, key=lambda f: [int(x) for x in re.findall(r'\d+', os.path.basename(f))]) if found else None
-
-
-def app_exe(p):
-    """a macOS .app bundle -> its executable (Info.plist CFBundleExecutable); anything else unchanged"""
-    if p and p.rstrip('/\\').endswith('.app') and os.path.isdir(p):
-        import plistlib
-        try:
-            with open(os.path.join(p, 'Contents', 'Info.plist'), 'rb') as f:
-                return os.path.join(p, 'Contents', 'MacOS', plistlib.load(f)['CFBundleExecutable'])
-        except (OSError, KeyError, ValueError):
-            return newest(glob.glob(os.path.join(p, 'Contents', 'MacOS', 'tailslab*'))) or p
-    return p
-
-
-def default_tailslab():
-    """the installed tailslab: macOS /Applications, Windows the setup's {pf}\\TailsLab, else PATH"""
-    pf = os.environ.get('ProgramFiles', r'C:\Program Files')
-    return first('/Applications/TailsLab.app', os.path.expanduser('~/Applications/TailsLab.app')) or \
-        newest(glob.glob(os.path.join(pf, 'TailsLab', 'tailslab-*.exe'))) or shutil.which('tailslab')
-
-
-def tailslab_version(exe):
-    """the version in the executable's name (tailslab-0.1.4, tailslab-windows-portable-0.1.4.exe), else None"""
-    m = re.search(r'(\d+(?:\.\d+)+)', os.path.basename(exe or ''))
-    return m.group(1) if m else None
-
-
-def windows_blender():
-    """the newest Blender under Program Files (the installer does not put it on PATH)"""
-    found = glob.glob(os.path.join(os.environ.get('ProgramFiles', r'C:\Program Files'),
-                                   'Blender Foundation', 'Blender *', 'blender.exe'))
-    return max(found, key=lambda f: [int(x) for x in re.findall(r'\d+', os.path.basename(os.path.dirname(f)))]) \
-        if found else None
-
-
 def setup(a):
     c = Ctx()
     game = a.game or os.environ.get('NFSSE_GAME')
@@ -526,12 +402,6 @@ def setup(a):
     c.tracks = {x.strip().upper() for x in a.tracks.split(',') if x.strip()} if a.tracks else None
     c.dash_dir = first(game_path(c, 'GDASH') if c.german else None, game_path(c, 'DASH'), game_path(c, 'GDASH'))
     c.dash_cars = names(os.path.join(c.dash_dir, '*DH.FSH'), 6) if c.dash_dir else []
-    conv = a.converter or os.environ.get('NFS_CONVERTER') or default_tailslab()
-    # absolute (it runs in a scratch folder), also a bare name in the current folder; else a name on PATH
-    c.converter = app_exe(os.path.abspath(conv) if conv and os.path.exists(conv) else
-                          shutil.which(conv) or abs_if_path(conv) if conv else None)
-    c.blender = abs_if_path(a.blender or os.environ.get('BLENDER') or shutil.which('blender') or
-                            first('/Applications/Blender.app/Contents/MacOS/Blender') or windows_blender())
     c.cd = a.cd or os.environ.get('NFSSE_CD')
     c.carspecs = None
     c.tmp = None
@@ -582,8 +452,6 @@ def main(argv=None):
     ap.add_argument('--cd')
     ap.add_argument('--variants', default='T,R')
     ap.add_argument('--german', action='store_true')
-    ap.add_argument('--converter')
-    ap.add_argument('--blender')
     a = ap.parse_args(argv)
     c = setup(a)
     if a.only:
@@ -618,13 +486,11 @@ def build(c, steps):
         except (OSError, ValueError):
             pass
     tk = git_rev(TOOLKIT)
-    conv = tailslab_version(c.converter) if c.converter and not glb_ready(c) else None
     now = datetime.datetime.now().astimezone().isoformat(timespec='seconds')
     man.update(game=c.game, last_run=now, toolkit_commit=tk, python=sys.version.split()[0])
     print('game %s -> %s%s%s' % (c.game, c.out, ' (dry run)' if c.dry else '', ' (force)' if c.force else ''))
     print('toolkit %s\n' % tk)
     tally = {}            # step -> {status: count}
-    notes = []
     errors = 0
     for name in steps:
         n, default, kind, units, toolname, source, output, consumer = STEP[name]
@@ -651,11 +517,6 @@ def build(c, steps):
                 continue
             if runner is None:
                 t['manual'] = t.get('manual', 0) + 1
-                if name == 'glb':
-                    print('  %-9s MANUAL: %s' % (unit, marker))
-                    if manual_glb(c) not in notes:
-                        notes.append(manual_glb(c))
-                    continue
                 if name == 'pbs':
                     msg = ('MANUAL: the PBS files are on the CD only: pass --cd <NFSSE.iso or CD folder> '
                            '(or NFSSE_CD), or put SIMDATA/CARSPECS into the game folder')
@@ -668,8 +529,6 @@ def build(c, steps):
             if c.dry:
                 t['would build'] = t.get('would build', 0) + 1
                 print('  %-9s would build %s' % (unit, marker))
-                if name == 'glb':
-                    print('            tailslab: %s   (in <scratch>)' % ' '.join(converter_cmd(c)))
                 continue
             st = os.path.join(c.tmp, 'stage', name, unit)
             os.makedirs(st)
@@ -688,16 +547,11 @@ def build(c, steps):
                      'sources': [src_info(c, s) for s in srcs if s], 'outputs': written}
             if kept:
                 entry['kept_existing'] = kept
-            if name == 'glb':
-                entry.update(converter=c.converter, converter_version=conv, blender=c.blender)
             if name == 'pbs' and c.cd:
                 entry['cd'] = c.cd
             man['units'][key] = entry
             print('  %-9s built %s (%d files%s)' % (unit, marker, len(written),
                                                     ', %d existing kept' % len(kept) if kept else ''))
-        for msg in notes:
-            print('  ' + msg)
-        notes = []
     if not c.dry:
         os.makedirs(c.out, exist_ok=True)
         with open(mpath, 'w') as f:
@@ -721,7 +575,7 @@ def selfcheck(c, steps, tally, errors):
             have = len(us) - len(miss)
             if not miss:
                 state = 'ok'
-            elif kind == 'external' or (kind == 'auto' and all(u[3] is None for u in miss)):
+            elif kind == 'auto' and all(u[3] is None for u in miss):
                 state = 'MANUAL (%d missing)' % len(miss)
                 manual += len(miss)
             elif kind == 'analysis':

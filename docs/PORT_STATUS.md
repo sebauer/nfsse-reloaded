@@ -195,9 +195,11 @@ needs the first file, the others are optional. All of them are made by `build_as
 - `<T>_road.json`: the "virtual road" of the game's track file, the only track data the car physics reads
   (toolkit/docs/FORMATS.md "TRI track files"). Required.
 
-- `<T>.glb`: the visual model, optional (without it only the debug lines of the road are drawn). Made with
-  AndyGura's [tailslab](https://github.com/AndyGura/tailslab) (formerly nfs-resources-converter) and Blender (OBJ
-  imported with Forward X, Up Z, exported as glTF binary with the textures embedded). Godot imports
+- `<T>.glb`: the visual model, optional (without it only the debug lines of the road are drawn). Made by the
+  toolkit's `track_glb.py` (step `glb` of build_assets.py) in the layout of the glb that AndyGura's
+  [tailslab](https://github.com/AndyGura/tailslab) (formerly nfs-resources-converter) and Blender made before; its
+  rules were learned from that converter (Apache 2.0). Terrain strips the game does not draw are left out, and
+  `<T>_intrusions.json` lists the strips `track_intrusions.gd` shows only near their own chunk (CL3). Godot imports
   the glb when the project is opened in the editor; without the import it is read at run time.
   The converter's glb marks all materials opaque, so at load every material whose texture has alpha (the
   roadside objects) is switched to alpha scissor (threshold 0.5, no backface culling). Every material also
