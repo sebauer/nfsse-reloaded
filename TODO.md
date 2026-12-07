@@ -70,8 +70,8 @@ static reading, not checked by emulation or in the game.
   `car.handbrake`. Also ported in that branch: on track number 3 (TR1) outside segments 98..464 the braking limit
   also caps the lateral sum (`0x40f1d`). Left: the start-grid write (`0x51862`, no direct caller found) and the
   debug call `0x78c30` (only active with `[0x174f8]` = 4, never written) are not ported.
-- [ ] Car to car collisions, traffic, opponents, police: **missing**; formula documented (`0x1c6a4`,
-  `0x1e314`, impulse `0x2afb8` not read).
+- [ ] Car to car collisions, traffic, police: **missing**; formula documented (`0x1c6a4`,
+  `0x1e314`, impulse `0x2afb8` not read). Opponents: stage 1 below ("AI opponents").
 - [x] FIXED 2026-12-03 (`_roll_pull` now wraps the node heading step; verify/phantom_drive.gd shows 0 roll-pull ticks, laps faster; to be confirmed by the author in the game; the cause text below is kept for the record). Phantom collision on Rusty Springs (TR1) and TR2-TR4 (the author, 2026-12-03): shortly before the first arch ahead of the
   last right-hand bend, on the inside of the bend, something rams the car. It is not the track walls (barrier
   distance). Suspects: a prop/sign hit box (`prop_hit.gd`, props hit 3 on the AL1 drive; check TR1 separately) or a roadside object
@@ -154,6 +154,29 @@ static reading, not checked by emulation or in the game.
   other tick), 0x10 every fourth. Bit 4 gates the loop at `0x51b07` (over `[0x5c298]`) and the rpm update
   `0x3ea98` in gear (`0x40a2a`, every tick in N); the emulation harness sets 4 permanently. Check whether the
   player's input / rpm really run at 15 Hz in the game (found while porting the countdown, not followed).
+
+## AI opponents
+
+- [x] Stage 1 (2026-12-06, docs/AI_DRIVER.md): one opponent (`--opponent=<CAR>`, `opponent.gd`) driven by
+  `ai_driver.gd` with the player's physics, through the driver inputs only (analog throttle / brake / stick, the
+  automatic's shift key). Per-car calibration by headless test drives (lateral limit, braking, steering gain), lane
+  line (open roads the right-hand lane, circuits the middle), speed profile from curvature + backward pass + crest /
+  flight check, pure-pursuit steering through the inverted 0x40e05 speed term and the analog table, stop past the
+  finish of open roads, laps on circuits, timed reset onto the road as the only recovery, waits for race clock 310
+  with the race simulation. Check `verify/ai_drive.gd` (AL1 + one TR1 lap, in run_all.sh). All 8 cars on all 16
+  tracks complete without recovery, 34 wall ticks in 128 runs.
+- [ ] Stage 2: lane changes and overtaking by steering (`AiDriver.offset`, then into the profile), awareness of the
+  player and of each other, more opponents and a grid, a strength setting in the UI (race setup), rubber band only
+  if wanted.
+- [ ] Car-to-car collisions (see Physics), opponent sound (engine, tyres, horn), skid marks, headlights for the
+  nearest opponents (see the car lights follow-ups), opponent dots and positions on the HUD map, race positions.
+- [ ] Driver quality: TR7 595 ... 605 (steep kinked downhill) the car flies further than predicted and lands off the
+  line (1 wall tick); flights generally predicted from node data only. Low-speed lateral limit underestimated
+  (6° slip criterion): hairpins slow. Front wheels can twitch where the 32-bit wrap of 0x40e05 leaves gaps (the
+  driver dithers); decide whether opponents follow the player's "Fix steering overflow" option.
+- [ ] Opponent drawing: tunnel look (`set_daylight`) and live material settings are not applied to the opponent's
+  model; no "Reflect scenery" probe for it (cost).
+- [ ] Open-road finish: the opponent just stops 25 nodes past the finish line; nothing compares finish times yet.
 
 ## Sound
 

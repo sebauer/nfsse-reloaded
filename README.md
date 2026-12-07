@@ -34,7 +34,8 @@ float port of the original car physics, and draws them with modern lighting, sha
 | Cars | 9 cars with 3D models, cockpit dashboards, engine and tyre sound |
 | Race logic | Start countdown, start camera, ends of the open roads (optional "race simulation") |
 | Views and HUD | The game's four views, race HUD, rear-view mirror |
-| Missing | Opponents, traffic, police, car-to-car crashes, pause, race setup and other race modes |
+| Opponents | Stage 1: one AI opponent (`--opponent=<CAR>`) drives with the same physics, through the driver inputs only ([docs/AI_DRIVER.md](docs/AI_DRIVER.md)) |
+| Missing | More opponents, overtaking, traffic, police, car-to-car crashes, pause, race setup and other race modes |
 
 ## Improvements over the original
 
@@ -125,7 +126,8 @@ godot --path .
 `godot` stands for your Godot 4.7 executable (Windows: the `..._console.exe` shows the log).
 
 Controls in short: arrows (or WASD) to drive, `A` / `Z` to shift, `C` for the next view, `B` (held) to look back, `R` to reset, `F1` game
-settings, `F2` physics sliders, `F3` debug overlay. Full list of controls, options and command line:
+settings, `F2` physics sliders, `F3` debug overlay. `-- --track=AL1 --opponent=CZR1` adds one AI opponent beside you
+on the grid (names as `--car`; with `--race` it waits for the green light). Full list of controls, options and command line:
 [docs/SETUP.md](docs/SETUP.md); every exported asset: [ASSETS.md](ASSETS.md).
 
 ## Documentation
@@ -136,6 +138,7 @@ settings, `F2` physics sliders, `F3` debug overlay. Full list of controls, optio
 | [docs/PORT_STATUS.md](docs/PORT_STATUS.md) | What is ported from the game: physics, race logic, sound, steering, tracks, cockpit, HUD |
 | [docs/GRAPHICS.md](docs/GRAPHICS.md) | Light and shadows, cameras, car model, materials |
 | [docs/LIGHTING.md](docs/LIGHTING.md) | Lighting tuning guide: every light knob, where it lives, how to change and check it |
+| [docs/AI_DRIVER.md](docs/AI_DRIVER.md) | The AI driver (stage 1): calibration, line, speed profile, control, recovery |
 | [TODO.md](TODO.md) | Open points |
 | [toolkit/docs/EXE.md](https://github.com/sebauer/nfsse-toolkit/blob/main/docs/EXE.md), [FORMATS.md](https://github.com/sebauer/nfsse-toolkit/blob/main/docs/FORMATS.md) | Reverse-engineering notes and file formats |
 | [verify/](verify/) | Checks against the EXE and regression scripts (`sh verify/run_all.sh`) |

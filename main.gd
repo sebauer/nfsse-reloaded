@@ -74,6 +74,7 @@ var car_lights: CarLights      # Reloaded: the car's headlights, tail and brake 
 var horizon_mirror_mode := "auto"      # game panel "Horizon mirror" (--horizonmirror=auto|on|off, HORIZON_MIRROR)
 var horizon_key := ""                  # "<T>" or "<T>/<V>" of the horizon shown (_set_horizon)
 var horizon_json_mirror := false       # its <T>_horizon.json "mirror" flag
+var opponent: Opponent = null          # --opponent=<CAR>: one AI car (opponent.gd, ai_driver.gd); null = none
 var render_scale := 1.0                # game panel "Render scale" (--renderscale=<f>, 0.5 ... 1): 3D resolution × f
 
 ## How the game maps its horizon picture (toolkit/docs/EXE.md "Horizon"; read from the code, not compared in game).
@@ -293,8 +294,23 @@ func _ready() -> void:
 		if a.begins_with("--track="):      # start on a track, e.g. -- --track=AL1
 			var i := track_names.find(a.substr(8))
 			if i >= 0: track_select.select(i + 1); _on_track_selected(i + 1)
+	for a in OS.get_cmdline_user_args():
+		if a.begins_with("--opponent="): _add_opponent(a.substr(11).to_upper())
 	if shot_seg >= 0: _start_at(shot_seg)
 	cam_select.select(cam_mode)
+
+## One AI opponent (opponent.gd) with the car `id` (the names of --car), beside the player on the grid.
+func _add_opponent(id: String) -> void:
+	var path := "%s/%s.json" % [CAR_DIR, id]
+	var data: Variant = JSON.parse_string(FileAccess.get_file_as_string(path)) if FileAccess.file_exists(path) else null
+	if typeof(data) != TYPE_DICTIONARY:
+		status.text += "\nOpponent: no car %s in cars/" % id; return
+	opponent = Opponent.new(); opponent.name = "opponent"; add_child(opponent)
+	opponent.race_start = race_start
+	scene_light.coat_sun_changed.connect(opponent.apply_sky)
+	var note := opponent.load_car(data)
+	if note != "": status.text += "\n" + note
+	opponent.set_road(road)
 
 ## Puts the car on segment `seg` of the track, in the right lane (like the reset does for the start).
 func _start_at(seg: int) -> void:
@@ -545,6 +561,7 @@ func _on_track_selected(i: int) -> void:
 	scene_light.apply()
 	cam_heading = car.heading; cam_seg = car.segment; body_up = Vector3.UP
 	game_hud.reset()
+	if opponent != null: opponent.set_road(road)
 
 ## Finds the converter's prop meshes (prop_<i>, prop_<i>_2 of two-sided bitmaps) for the knocked-over
 ## drawing. 3D-model props are hit as well, but the game draws them unchanged.
@@ -1373,6 +1390,7 @@ func _reset() -> void:
 	if car_mesh != null: car_mesh.reset_suspension()
 	game_hud.reset()
 	race_start.reset(car)          # race clock 0; with the race simulation the countdown and the start camera
+	if opponent != null: opponent.restart()
 
 ## Orientation of the car body: heading, tilted onto the road plane (`up`).
 func _body_basis(h: float, up: Vector3) -> Basis:
@@ -1432,6 +1450,7 @@ func _skid_wheels() -> Array:
 
 func _process(dt: float) -> void:
 	_simulate(dt)
+	if opponent != null: opponent.frame(dt, cam)
 	var rp := car.render_pos(); var rh := car.render_heading()
 	body.position = Vector3(rp.x, car.render_height(), rp.y)
 	if road != null: body.basis = car.render_basis(rh)     # height, pitch and roll of the car (0x38808)
