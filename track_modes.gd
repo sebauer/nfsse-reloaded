@@ -47,7 +47,7 @@ static func mirror_fill(road: TrackRoad, cam_seg: int) -> Variant:
 ## Reloaded only: the car's tunnel look (car_mesh.gd set_daylight: the made-up tunnel reflection instead of the
 ## sky) only suits tunnels long enough that the open track is hardly seen from inside. Short covered stretches
 ## (the gantries of TR1 / TR2, 18 m; the rock arches of TR1, 42 m; TR5, CY1, CY2, TR7 arches up to 54 m) keep
-## the normal look. (The scene light itself is no longer changed in tunnels, see main.gd.) A run of tunnel nodes
+## the normal look. (The scene light itself is no longer changed in tunnels, see scene_light.gd.) A run of tunnel nodes
 ## up to TUNNEL_SHORT_M long gets none, from TUNNEL_LONG_M on the full one, linear in between (AL1's 72 m
 ## tunnels about 13 %, TR4's 150 m one full).
 const TUNNEL_SHORT_M := 60.0

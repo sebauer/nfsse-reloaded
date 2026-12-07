@@ -66,46 +66,15 @@ var race_end := RaceEnd.new()  # the game's take-over before the start area / pa
 							   # (only with the race simulation on), and the reset after leaving the road (always)
 var race_check: CheckBox       # "Race simulation" (--race): the game's race logic, default off (_set_race_sim)
 var race_start := RaceStart.new()  # race clock, start countdown and lights, start camera (race simulation only)
-var sun: DirectionalLight3D
-var sun_soft_angle := 0.0    # the panel's sun angle in degrees (0 = soft shadows off); _sun_softness applies it
-var mirror_env: Environment  # the mirror's own background in tunnels (TrackModes.mirror_fill), else null
+var scene_light: SceneLight   # Reloaded: sun, ambient, bloom, haze per track and their panel rows (scene_light.gd)
+var sun: DirectionalLight3D  # = scene_light.sun
+var track_mat := TrackMaterial.new()   # Reloaded: the track shader, emissive lights, far glow (track_material.gd)
 var track_lights: TrackLights  # Reloaded: lights at the lamps painted into the tunnels (track_lights.gd)
 var car_lights: CarLights      # Reloaded: the car's headlights, tail and brake lights (car_lights.gd)
-var scene_dark := false        # LIGHT_SCENE "dark" of the loaded track and variant (headlights on in Auto)
-var ambient_k := 1.0                   # game panel "Ambient" (--ambient=<k>): × the track's LIGHT_SCENE ambient
-var ambient_label: Label               # its label (shows the resulting ambient energy for the track)
-var brightness_k := 1.0                # game panel "Brightness" (--brightness=<k>, BRIGHTNESS_K_MIN ... _MAX): × the track's
-									   # LIGHT_SCENE brightness, scales sun and ambient together
-var brightness_label: Label            # its label (shows the resulting ambient and sun energy, before the contrast)
-var shadow_contrast := 0.0             # game panel "Shadow contrast" (--shadowcontrast=<c>, -1 ... 1): + the track's LIGHT_SCENE
-									   # contrast (SHADOW_CONTRAST_MAX_REDUCTION, SHADOW_FLATTEN_MAX)
-var contrast_label: Label              # its label (shows the final ambient and sun energy)
-var shadow_min := SHADOW_MIN_DEFAULT   # game panel "Low-sun shadow" (--shadowmin=<d>, 0 ... SHADOW_MIN_MAX): shadow_floor
-var shadow_min_label: Label
-var sun_elev_cli := NAN                # --sunelev=<deg> (SUN_ELEV_MIN ... _MAX): replaces the scene's sun elevation, every track
-var sun_heading_cli := NAN             # --sunheading=<deg> (0 ... 359): replaces the scene's sun heading, every track
-var sun_elev_set := NAN                # game panel "Sun elevation" in degrees (NAN = the scene's sun_rot); back to
-var sun_heading_set := NAN             # sun_*_cli on every track / variant change (_reset_sun); "Sun heading" likewise
-var sun_elev_slider: HSlider
-var sun_heading_slider: HSlider
-var sun_elev_label: Label
-var sun_heading_label: Label
-var sun_shadow_rot := Vector3.ZERO     # the sun rotation the props' sun-facing shadow copies are turned to
-var bloom_k := 1.0                     # game panel "Bloom" (--bloom=<k>, 0 ... BLOOM_K_MAX): × the track's bloom
-var bloom_label: Label
-var haze_k := 1.0                      # game panel "Haze" (--haze=<k>, 0 ... HAZE_K_MAX): × the track's haze density
-var haze_label: Label
-var haze_auto_color := Color(0.7, 0.75, 0.8)   # mean colour of the horizon picture at its skyline (_set_horizon)
 var horizon_mirror_mode := "auto"      # game panel "Horizon mirror" (--horizonmirror=auto|on|off, HORIZON_MIRROR)
 var horizon_key := ""                  # "<T>" or "<T>/<V>" of the horizon shown (_set_horizon)
 var horizon_json_mirror := false       # its <T>_horizon.json "mirror" flag
-var glow_gain := 1.0                   # game panel "Light glow" (--glow=<k>, 0 ... 2): × the emission of painted lights
-var far_glow := FAR_GLOW_DEFAULT       # game panel "Far glow" (--farglow=<k>, 0 ... FAR_GLOW_MAX): peak mips of the emission
-var far_glow_texs: Array[ImageTexture] = []   # the glowing sprites' emission textures (mean / peak chains as meta)
 var render_scale := 1.0                # game panel "Render scale" (--renderscale=<f>, 0.5 ... 1): 3D resolution × f
-var glow_view := false                 # --glowview: the emissive mask in magenta (debug)
-var emissive_mats: Array[ShaderMaterial] = []   # the current track's emissive materials (_track_materials)
-var sprite_emit_mats: Array = []      # [BaseMaterial3D, strength] of the glowing animated sprites (_collect_prop_anim)
 
 ## How the game maps its horizon picture (toolkit/docs/EXE.md "Horizon"; read from the code, not compared in game).
 ## Horizontally the picture is a cylinder panorama: image x = heading × 1280 px / full turn (EXE 0x4a8f0,
@@ -133,7 +102,7 @@ const HORIZON_ROW_FALLBACK := 0.8
 const HORIZON_RING_LO := {"TR1": -60, "TR2": -80, "TR3": -20, "TR4": -100, "TR5": -50, "TR6": -20, "TR7": -50}
 const HORIZON_RING_HI := 112
 ## Mirrored horizons (Reloaded override, on top of <T>_horizon.json "mirror"; the JSON's flag comes from the EXE's
-## per-track table, true for TR3, TR5, TR7 only). Key "<T>" or "<T>/<V>" like LIGHT_SCENE. The T pictures of CL3, TR1
+## per-track table, true for TR3, TR5, TR7 only). Key "<T>" or "<T>/<V>" like SceneLight.LIGHT_SCENE. The T pictures of CL3, TR1
 ## and TR2 have HALF a sun cut exactly at the left edge (x = 0): drawn plainly, half a disc sits at the seam
 ## (heading 0 and 180); mirrored, the two halves meet as one whole sun at heading 0. They were clearly made to be
 ## mirrored, but the game's mechanism for these T pictures is not found in the EXE yet (toolkit docs/EXE.md "Horizon",
@@ -144,230 +113,6 @@ const HORIZON_RING_HI := 112
 const HORIZON_MIRROR := {"CL3/T": true, "TR1/T": true, "TR2/T": true, "TR6/T": true}
 const HORIZON_MIRROR_MODES := ["auto", "on", "off"]
 
-## Light. The game draws its textures unlit at full brightness; Reloaded keeps a sun with shadows but
-## balances it so that a lit, level surface shows about the texture's own colour: sun energy × sin(elevation)
-## + ambient ≈ 1 (Godot's directional light gives albedo × energy × N·L). Shadows keep the ambient part.
-## Neutral linear tonemapping (exposure 1): no filmic/AgX desaturation, and the sky (the game's horizon
-## picture) passes through unchanged, like the track. Fixed ambient colour instead of the sky, so that a
-## horizon picture (a sunset, for example) does not tint the track model.
-## Default sun direction (rotation of the DirectionalLight3D in degrees: x = -elevation, y = yaw = -heading of the
-## sun, heading as the horizon picture: image x / width × span_deg). A LIGHT_SCENE entry can set its own "sun_rot".
-const SUN_ROTATION_DEG := Vector3(-50, 30, 0)
-## Range of the panel's "Sun elevation" slider and --sunelev (degrees); "Sun heading" / --sunheading is 0 ... 359.
-const SUN_ELEV_MIN := 2.0
-const SUN_ELEV_MAX := 85.0
-const SUN_ENERGY := 0.8
-const AMBIENT_COLOR := Color(1, 1, 1)
-const AMBIENT_ENERGY := 0.4
-## Light scene per track (Reloaded): factors on AMBIENT_ENERGY and SUN_ENERGY; a track not listed (and the test
-## ground) uses 1.0 for both. Texture variants (Variant selector, --variant=T|R, _apply_variant): the entry of
-## "<T>/<V>" is laid over the one of "<T>" field by field (light_scene), after its "preset" (LIGHT_PRESETS) if it names
-## one; a variant without an entry (all R) uses the track's. Optional fields for every entry: "sun_rot" (Vector3, the
-## sun's rotation in degrees, default SUN_ROTATION_DEG), "sun_color" (default white), "ambient_color" (default
-## AMBIENT_COLOR). The game panel's "Ambient" slider (ambient_k, --ambient=<k>, 0 ... 1.5, default 1)
-## multiplies the ambient on top (_apply_light_scene). Optional fields per track (contrast: the overcast preset, TR1 and
-## TR2 T; brightness: the evening preset):
-## "brightness" (default 1.0; × the "Brightness" slider, scales sun and ambient together) and "contrast" (default 0.0;
-## + the "Shadow contrast" slider, the sum clamped to -1 ... 1). Order: scene_light (ambient, sun, "Ambient") ->
-## × brightness (both) -> contrast_light. Everything lit by the scene follows: the track, props and car
-## (their materials use the environment's ambient), the "Reflect scenery" probe (rendered with it), the mirror's
-## tunnel environment (_update_mirror copies it), the coat's sun glint (_car_sun). The sky shader does not use it.
-## TR3 and TR4: UNTUNED starting guesses (the author found the ambient too high there); find the values in the game
-## with the "Ambient" slider, then bake them in here. TR1 is right as it is.
-## Optional fields for bloom and haze (see GLOW_* and HAZE_* below): "bloom" (× GLOW_INTENSITY, default
-## BLOOM_TRACK_DEFAULT), "haze" (fog density per m, default HAZE_DEFAULT), "haze_color" (Color, default: sampled
-## from the horizon picture).
-## "dark": true (Reloaded, car_lights.gd): a dark scene, the car's headlights and tail lights are on in "Headlights"
-## Auto. Set on the night / dusk / stormy tracks TR3, TR4, TR7 and on every T variant (evening / overcast); elsewhere
-## they come on in tunnels only (by the car's tunnel amount). A variant entry inherits the track's (light_scene).
-## "head" (Reloaded, car_lights.gd, default 1.0): × the headlight beams and lens glow in this scene (with "Headlight
-## strength"), not the tail / brake glow. 0.5 on every T variant (dusk / overcast: full beams killed the mood; the
-## author, 2026-12-06); the night tracks TR3, TR4, TR7 keep 1.
-## Haze 0 where the horizon picture's skyline is a dark ground band (forest, lake, dark hills: the haze would only
-## darken the distance): AL1, AL2, AL22, AL3, CY1, TR2. TR4: the skyline is the black mountain silhouette, the haze
-## gets a dark blue-grey of its own (the night clouds) instead.
-const LIGHT_SCENE := {
-	"AL1": {"haze": 0.0}, "AL2": {"haze": 0.0}, "AL22": {"haze": 0.0}, "AL3": {"haze": 0.0},
-	"CY1": {"haze": 0.0}, "TR2": {"haze": 0.0},
-	"TR3": {"ambient": 0.75, "sun": 1.0, "haze": 0.004, "dark": true,      # light guess, untuned; misty ("enchanted")
-		"sun_rot": Vector3(-50, -180, 0)},   # sun rays at the picture's right edge (mirrored: heading 180)
-	"TR5": {"sun_rot": Vector3(-35, 0, 0)},  # the sun disc at x = 0 (mirrored: whole at heading 0, drawn at 22°); 35° = compromise between the drawn sun and brightness
-	"TR4": {"ambient": 0.6, "sun": 1.0, "haze": 0.0025, "haze_color": Color(0.11, 0.12, 0.15), "dark": true},   # light guess, untuned; night city haze
-	"TR7": {"dark": true},
-	# T variants (docs/LIGHTING.md "Variants"): sun_rot from the brightest / warmest spot of the variant's horizon
-	# picture (heading = its x, elevation = its height above the skyline, clamped to 6 ... 20°), sun_color from that
-	# spot where it is clearly coloured (else the preset's); haze_color set where the skyline sample is off (dark
-	# rock or a bright glare line: guessed). UNTUNED starting points, not compared with the game. CL3, TR1, TR2: the
-	# half sun at x = 0 becomes one whole sun at heading 0 with the mirror (HORIZON_MIRROR), so heading 0 exactly;
-	# CL2: the centre of the glow at the sea line (x 90 ... 210), not its left end (was 27°).
-	"AL1/T": {"preset": "evening", "dark": true, "head": 0.5, "sun_rot": Vector3(-20, -169, 0), "sun_color": Color(1.0, 0.97, 0.77)},
-	"AL2/T": {"preset": "evening", "dark": true, "head": 0.5, "sun_rot": Vector3(-20, -93, 0), "sun_color": Color(1.0, 0.98, 0.6)},
-	"AL22/T": {"preset": "evening", "dark": true, "head": 0.5, "sun_rot": Vector3(-20, -93, 0), "sun_color": Color(1.0, 0.98, 0.6)},
-	"AL3/T": {"preset": "evening", "dark": true, "head": 0.5, "sun_rot": Vector3(-13, -100, 0), "sun_color": Color(1.0, 0.67, 0.48)},
-	"CL1/T": {"preset": "evening", "dark": true, "head": 0.5, "sun_rot": Vector3(-18, -65, 0), "sun_color": Color(1.0, 0.99, 0.6),
-		"haze_color": Color(0.62, 0.42, 0.38)},
-	"CL2/T": {"preset": "evening", "dark": true, "head": 0.5, "sun_rot": Vector3(-6, -44, 0), "haze_color": Color(0.6, 0.48, 0.38)},
-	"CL3/T": {"preset": "evening", "dark": true, "head": 0.5, "sun_rot": Vector3(-6, 0, 0), "haze_color": Color(0.55, 0.4, 0.28)},
-	"CY1/T": {"preset": "evening", "dark": true, "head": 0.5, "sun_rot": Vector3(-20, -153, 0), "sun_color": Color(1.0, 0.99, 0.73)},
-	"CY2/T": {"preset": "evening", "dark": true, "head": 0.5, "sun_rot": Vector3(-20, -179, 0), "haze_color": Color(0.42, 0.36, 0.34)},
-	"CY3/T": {"preset": "evening", "dark": true, "head": 0.5, "sun_rot": Vector3(-20, -3, 0)},
-	# TR6: mirrored since 2026-12-05 (HORIZON_MIRROR); the glow lies mid-picture (x 123 ... 514, brightest around
-	# x 448), so the first half is unchanged and the mirrored second half shows it at 234° instead of 306°: 126° kept.
-	"TR6/T": {"preset": "evening", "dark": true, "head": 0.5, "sun_rot": Vector3(-6, -126, 0), "sun_color": Color(1.0, 0.84, 0.54),
-		"haze_color": Color(0.5, 0.36, 0.3)},
-	# TR1, TR2 T: the horizon shows a whole sun, so a soft shadow (still overcast: grey, cool, flat): more sun, less
-	# ambient and contrast than the preset at the same level-ground L (12°: 0.751 vs the preset's 0.747); shadowed
-	# ground 22 % darker instead of 7 % (since the low-sun floor SHADOW_MIN_DEFAULT: 41 %, same L).
-	"TR1/T": {"preset": "overcast", "dark": true, "head": 0.5, "sun_rot": Vector3(-12, 0, 0), "haze_color": Color(0.45, 0.38, 0.32),
-		"ambient": 1.42, "sun": 1.1, "contrast": -0.1},
-	"TR2/T": {"preset": "overcast", "dark": true, "head": 0.5, "sun_rot": Vector3(-12, 0, 0), "ambient": 1.42, "sun": 1.1, "contrast": -0.1},
-	"TR3/T": {"preset": "overcast", "dark": true, "head": 0.5, "sun_rot": Vector3(-6, -104, 0)},
-	"TR7/T": {"preset": "overcast", "dark": true, "head": 0.5, "sun_rot": Vector3(-18, -133, 0), "shadow_min": 0.0},  # keeps the flat overcast look (the author)
-}
-## Shared presets of the variant entries (Reloaded, untuned). evening (sunsets: AL, CL, CY, TR6): a low warm sun,
-## warm ambient, a bit darker (a level surface at 20° sun elevation ≈ 0.83, at 6° ≈ 0.55 instead of ≈ 1).
-## overcast (TR1, TR2, TR3, TR7: grey or stormy skies): flat grey light, a weak sun (also a weak sun glint on the car,
-## the sky shader draws no sun disc), shadows flattened.
-const LIGHT_PRESETS := {
-	"evening": {"ambient": 1.2, "sun": 1.6, "brightness": 0.9, "sun_color": Color(1.0, 0.8, 0.6),
-		"ambient_color": Color(1.0, 0.87, 0.76)},
-	"overcast": {"ambient": 1.7, "sun": 0.4, "contrast": -0.3, "sun_color": Color(0.9, 0.92, 0.95),
-		"ambient_color": Color(0.93, 0.95, 1.0)},
-}
-const AMBIENT_K_MAX := 1.5
-## Bloom (Reloaded, docs/LIGHTING.md "Bloom"): Godot's Environment glow, before the linear tonemapper. Only pixels
-## brighter than GLOW_HDR_THRESHOLD feed the glow (Godot: × smoothstep(threshold, threshold + GLOW_HDR_SCALE, max(r, g, b))),
-## so the sky (≤ 1, unlit picture), sunlit asphalt and white paint (L ≈ 1, steep sun-facing faces ≈ 1.2) stay out and
-## only the HDR emissive lights (strength > 1: TR4 tubes and neon, flashers, TR7 foundry, tunnel lamps) and the car's
-## sun glint halo. Additive blend, no glow_bloom (that would add the whole picture). Intensity = GLOW_INTENSITY ×
-## LIGHT_SCENE "bloom" (BLOOM_TRACK_DEFAULT if not listed) × the panel's "Bloom" slider (--bloom=<k>, 0 = glow off).
-const GLOW_HDR_THRESHOLD := 1.3
-const GLOW_HDR_SCALE := 2.0
-const GLOW_INTENSITY := 0.8
-const GLOW_STRENGTH := 1.0
-## Glow levels 1 ... 7 (small to wide halo). Levels 4 ... 6 carry weight so a light only a few pixels big (far
-## obelisks / tubes, 100 ... 500 m) still gets a visible halo (until 2026-12-05: 0, 0.3, 1, 0.6, 0.4, 0, 0).
-const GLOW_LEVELS := [0.0, 0.3, 1.0, 0.8, 0.6, 0.3, 0.0]
-## Far glow (Reloaded, docs/LIGHTING.md "Far glow"): a thin painted light seen from afar is averaged with its dark
-## surroundings by the texture's mipmaps, so its emission (and on the track textures even the mask: the averaged texel
-## falls below the luminance threshold) drops below GLOW_HDR_THRESHOLD and it gets no halo. Every emissive texture also
-## gets a "peak" mip chain (per-channel max of each 2 × 2 block instead of the mean, _peak_mips); the emission is
-## mean + k × (peak − mean), k = the panel's "Far glow" (--farglow=<k>, 0 ... FAR_GLOW_MAX; 0 = the old look).
-## Mip level 0 is the same in both chains, so a light whose texels are at least one pixel big is unchanged (track
-## shader: the blend fades in from mip 0 to 1 by the texture derivatives; sprites: the composed chain's level 0).
-const FAR_GLOW_DEFAULT := 1.0
-const FAR_GLOW_MAX := 2.0
-const BLOOM_TRACK_DEFAULT := 1.0
-const BLOOM_K_MAX := 3.0
-## Haze (Reloaded, docs/LIGHTING.md "Haze"): Godot's exponential depth fog (not volumetric), opacity
-## 1 - exp(-density × distance). Density = LIGHT_SCENE "haze" (HAZE_DEFAULT if not listed; the test ground has none)
-## × the panel's "Haze" slider (--haze=<k>, 0 = off). Colour = LIGHT_SCENE "haze_color" or, by default, the mean
-## colour of the horizon picture's rows just above and at the skyline (_horizon_haze_color), so the far scenery
-## blends into the picture with no edge. fog_sky_affect 0: the painted horizon is never fogged. No height fog,
-## no sun scatter, no aerial perspective.
-const HAZE_DEFAULT := 0.0006
-const HAZE_K_MAX := 3.0
-const HAZE_SAMPLE_ABOVE := 6       # horizon picture rows above the skyline row averaged for the haze colour
-const HAZE_SAMPLE_BELOW := 2       # and below it
-## Brightness (Reloaded, game panel "Brightness", --brightness=<k>, default 1): track brightness × k scales sun and
-## ambient together, so the shadow contrast (their ratio) stays and a level sunlit surface L scales by the factor.
-const BRIGHTNESS_K_MIN := 0.3
-const BRIGHTNESS_K_MAX := 1.5
-## Shadow contrast (Reloaded, game panel "Shadow contrast", --shadowcontrast=<c>, 0 ... 1, default 0 = the look
-## above): on top of LIGHT_SCENE and the "Ambient" slider, takes ambient away and gives it to the sun so that a level,
-## sunlit surface keeps exactly its brightness L = sun × sin(elevation) + ambient (shadows get darker, sunlit
-## ground stays):  ambient' = ambient × (1 - SHADOW_CONTRAST_MAX_REDUCTION × c),  sun' = (L - ambient') / sin(elevation)
-## (contrast_light; sin(elevation) at least SHADOW_CONTRAST_MIN_SIN). c = 1 on the default scene: ambient 0.08, sun
-## 1.218 at 50°. Faces turned away from the sun (and the car's sides) get darker too, steeper sunlit faces brighter.
-## Negative c (down to -1) flattens instead: light moves from the sun to the ambient at the same L,
-## ambient' = ambient + SHADOW_FLATTEN_MAX × |c| × (L - ambient), sun' = (L - ambient') / sin(elevation); at c = -1 the
-## ambient is 80 % of the way to L and the shadows are weak (a misty look). The effective c is the track's LIGHT_SCENE
-## "contrast" + the slider, clamped to -1 ... 1.
-## Low-sun shadow (Reloaded, game panel "Low-sun shadow", --shadowmin=<d>, 0 ... SHADOW_MIN_MAX, default
-## SHADOW_MIN_DEFAULT; 0 = the old light): with L kept, the sun's part of a level sunlit surface is sun × sin(elevation)
-## = L - ambient, so a low sun gives a faint shadow however the scene is set: TR1 T at 12° ambient 0.583 of L 0.751
-## (shadow 22 % darker, 18 % measured with Godot's Burley diffuse against the sun), CL3 T at 6° 22 %, TR3 T 6° 4 %,
-## against 60 % for the default sun at 50°. The floor makes the sun carry at least d of L on level ground:
-##   ambient' = min(ambient, (1 - d) × L),  sun' = (L - ambient') / sin(elevation)   (shadow_floor; L unchanged)
-## before the shadow contrast (so its slider and the LIGHT_SCENE "contrast" still flatten or deepen from there). Scenes
-## already above d are unchanged bit-exact (the default light from 24° up, every non-variant track, the evening variants
-## at 18 ... 20°); changed: TR1 / TR2 T, CL2 / CL3 / TR6 T, AL3 T, TR3 / TR7 T (docs/LIGHTING.md 1.5.1).
-const SHADOW_MIN_DEFAULT := 0.45
-const SHADOW_MIN_MAX := 0.8
-const SHADOW_CONTRAST_MAX_REDUCTION := 0.8
-const SHADOW_FLATTEN_MAX := 0.8
-const SHADOW_CONTRAST_MIN_SIN := 0.05
-## Tunnels (node modes 4, 7, 9, 12, 13, see track_modes.gd): the scene light is left alone: the sun's shadow of
-## the tunnel roof darkens the road by itself (a tunnel is darker than the game's unlit drawing, on purpose). The
-## earlier tunnel light (sun faded out, ambient lifted to the texture's own colour) is off (_tunnel_light); only
-## the car's tunnel look (car_mesh.gd set_daylight) still follows the tunnel amount. Tunnels with lamps painted
-## into their textures get real lights there (track_lights.gd, game panel "Tunnel lights", docs/GRAPHICS.md
-## "Tunnel lights"); the car reflects the nearest of them (car_mesh.gd set_lights, LIGHT_GLSL).
-## Sun shadow (Godot's defaults, bias 0.1 / normal bias 2.0 over 100 m in 4 splits, let the car's shadow
-## start well away from the tyres: peter-panning). Small biases need sharp near splits; the car at the chase
-## views is 3 ... 12 m from the camera and lies in the first two. Bias in m along the light, normal bias in
-## shadow texels along the surface normal.
-const SUN_SHADOW_BIAS := 0.02
-const SUN_SHADOW_NORMAL_BIAS := 0.5
-## Low sun (2026-12-05): the depth bias needed by a level receiver grows with cot(elevation) (over one shadow texel /
-## filter radius its depth changes by texel / tan(elevation)), so the bias tuned at 50° let the lit road shadow itself
-## at a low sun: at 12° (TR1 T) the blurred filter put about a quarter of the sunlit road into its own shadow (lit road
-## 5.8 % darker with shadows on than off, measured), a third of the car shadow's contrast. The bias is scaled by
-## cot(elevation) / cot(SUN_BIAS_REF_ELEV), at least 1 (50° and above: unchanged; 12°: × 5.6, 6°: × 11.3; _sun_bias).
-## The normal bias needs no such factor (its offset covers the same filter radius at every elevation).
-const SUN_BIAS_REF_ELEV := 50.0
-## Shadow distance (game panel "Shadow distance", --shadowdist=<m>; SUN_SHADOW_DIST_MIN ... _MAX, default
-## SUN_SHADOW_MAX_DISTANCE): at 80 m the shadow ended close enough that a rolling shadow edge ran ahead of the car
-## along rock walls. The split ends (Godot: fractions of the distance) and the fade scale with the distance d so
-## that d = SUN_SHADOW_REF_DISTANCE gives the old values exactly (splits 4.8 / 14.4 / 36 m, Godot's fade start 0.8):
-##   split_i [m] = SUN_SHADOW_SPLITS_i × 80 × (d / 80) ^ SUN_SHADOW_SPLIT_EXP_i   (fraction = split_i / d)
-##   fade start  = 1 - SUN_SHADOW_FADE_M / d            (the last 16 m fade out, as at 80 m)
-## 110 m (earlier default, since 2026-12-05 500 m = the author's choice): splits 5.6 / 17.4 / 45.6 m, fade from 94 m; 350 m: 10 / 35 /
-## 104 m, fade from 334 m; 500 m: 12 / 43 / 135 m. The near splits grow much slower than d (square root for the
-## first); the doubled shadow atlas (project.godot, 8192) keeps the car's shadow as sharp.
-const SUN_SHADOW_MAX_DISTANCE := 500.0
-const SUN_SHADOW_DIST_MIN := 80.0
-const SUN_SHADOW_DIST_MAX := 500.0
-const SUN_SHADOW_REF_DISTANCE := 80.0
-const SUN_SHADOW_SPLITS := Vector3(0.06, 0.18, 0.45)    # at 80 m: split ends × distance = 4.8, 14.4, 36 m
-const SUN_SHADOW_SPLIT_EXP := Vector3(0.5, 0.6, 0.72)
-const SUN_SHADOW_FADE_M := 16.0
-const SUN_SHADOW_BLUR := 0.5
-## Soft shadows (Reloaded, game panel "Soft shadows", default on; off = the values above with Godot's default
-## filter, the old hard look): the High filter (also set in project.godot), a wider blur and a sun disc of
-## SUN_SOFT_ANGLE_DEG, so that a shadow gets softer with the distance from its caster (PCSS). Godot's directional
-## PCSS has a bug that made the softness depend on the place on the track (SUN_SOFT_REF_M below; the old notes
-## "0.1° is a smudge, 0.5° is gone" were that bug far from the world origin). The panel's softness slider k scales only the blur (blur = SUN_SOFT_BLUR × k, default
-## SUN_SOFT_DEFAULT_K); the angle has its own slider "Sun angle" (0 ... SUN_ANGLE_MAX_DEG°, default
-## SUN_SOFT_ANGLE_DEG). Soft shadows off = angle 0. Defaults k 1.5, 0° (was 0.39° until 2026-12-05: PCSS too expensive under high roofs), 500 m: the author's choice.
-## --hardshadows / --softness=<k> / --sunangle=<deg> on the command line.
-## Godot multiplies the depth bias by the blur (effective bias = shadow_bias × shadow_blur; tested: at blur 0 even
-## bias 1.0 gives acne), so a small blur takes the bias with it and the road shadows itself (concentric moiré).
-## Below SUN_SHADOW_BLUR the bias is raised to keep the hard values' product (0.01 m); the blur stays at least
-## SUN_SOFT_BLUR_MIN (softness 0 = the sharpest shadow without acne). From softness 1/3 up the bias is unchanged.
-const SUN_SOFT_FILTER := RenderingServer.SHADOW_QUALITY_SOFT_HIGH
-const SUN_HARD_FILTER := RenderingServer.SHADOW_QUALITY_SOFT_LOW   # Godot's default
-const SUN_SOFT_BLUR := 1.5
-const SUN_SOFT_BLUR_MIN := 0.05
-const SUN_SOFT_DEFAULT_K := 1.5
-const SUN_SOFT_ANGLE_DEG := 0.0   # 2026-12-05 the author: was 0.39; PCSS cost up to 3x frame time under TR7's hall roof (44 -> 146 FPS)
-const SUN_ANGLE_MAX_DEG := 1.0
-## Godot 4.5 bug (scene_forward_clustered.glsl, directional PCSS): the blocker search radius is
-##   (range_pos - range_begin) × tan(angle),  range_pos = dot(light dir, vertex) in VIEW space,
-##   range_begin = z_max of the cascade (renderer_scene_cull.cpp) in WORLD space.
-## Mixing the spaces adds the camera's world position along the sun axis: |radius| = (C + z·cam) × tan(angle)
-## instead of C × tan(angle), C = the receiver's distance from the cascade's near plane (≈ cascade radius +
-## pancake 20 m, about 30 m for the car in the chase view). The softness therefore grew with the distance from
-## the world origin along the sun (TR3: start z·cam ≈ 0 sharp, segment 300 z·cam ≈ 855 m gone), not with the
-## caster-receiver gap. _sun_softness gives Godot an angle with tan(a') = tan(angle) × SUN_SOFT_REF_M / |C + z·cam|
-## every frame, C computed as Godot does for the cascade holding the car: the car's shadow is the same everywhere,
-## as Godot shows it at |C + z·cam| = SUN_SOFT_REF_M (the panel's angle refers to that). Far cascades have a
-## larger C (less soft than near ones by C_near / C_far once |z·cam| ≫ C); not fixable from outside the shader.
-## Shown by moving the whole scene 800 m along the sun axis (TR3 segment 2, chase near): without the correction
-## the car's shadow went from shadow/lit 0.78 to 0.93 (gone), with it the two images are the same (mean 0.09/255).
-const SUN_SOFT_REF_M := 100.0
-const SUN_SOFT_MIN_M := 5.0            # |C + z·cam| floor (where z·cam ≈ -C the bug's radius passes through 0)
-const SUN_SOFT_MAX_DEG := 20.0         # cap of the angle handed to Godot
 
 ## Skid marks (Reloaded drawing; the condition is the game's, 0x671dc): strip pieces of SKID_PIECE_LEN m in a
 ## ring buffer of SKID_PIECES (4 wheels skidding at 50 m/s: 40 s of marks), SKID_LIFT m above the road against
@@ -444,115 +189,6 @@ const OLD_CAM_FOV := 65.0
 const LOOK_BACK_TIME := 0.10
 const BUMPER_CAM_HEIGHT := 0.8
 const BUMPER_CAM_GAP := 0.1
-
-## Track surfaces (_track_materials): the glb's StandardMaterial3D replaced by this shader, same look in the main view
-## (albedo texture, Godot's default diffuse, roughness 1, no specular: see _fix_alpha_materials). Why: every track
-## material is two-sided (cull disabled) and the converter's faces are inside out (winding and normals point away
-## from the visible side; its axis mapping is a mirror), so Godot's side check (normal = -normal on back faces) turns
-## them right in the main view, but in a ReflectionProbe pass that check comes out the other way (Godot 4.5; also
-## for a correct Godot PlaneMesh with cull disabled): the faces the probe sees get normals pointing away from it, the
-## sun and the lamps light their far side and the probe's picture of the track is ambient only (0.4 instead of ≈ 1:
-## TR4's dark night textures went black in the car's paint and glass). Here the normal comes from the vertex normal
-## turned towards the viewer (VIEW), so it is right in both passes. With alpha scissor for the materials with alpha.
-## The roadside props (prop_<i> nodes: animated sprites, sun-facing shadow copies) keep the StandardMaterial3D.
-## Placeholders: 1 = the emission uniforms (TRACK_EMISSION_UNIFORMS or ""), 2 = alpha scissor, 3 = the emission
-## (TRACK_EMISSION or ""), 4 = the headlight constants (CarLights.track_light_consts). Materials without an entry in
-## lights/emissive_<T>.json get the plain variant.
-## light(): every light but the car's headlights gets Godot's own diffuse_burley (copied, the same pixels as the
-## render_mode before 2026-12-06; the render_mode line only documents it now); the headlights (marked by their
-## light_specular) get a Lambert term with a floor and a cap on the incidence, see docs/LIGHTING.md 1.8.
-const TRACK_SHADER := """
-shader_type spatial;
-render_mode cull_disabled, diffuse_burley, specular_schlick_ggx;   // as StandardMaterial3D (a shader's default diffuse is Lambert)
-uniform sampler2D albedo_tex : source_color, filter_linear_mipmap_anisotropic, repeat_enable;
-uniform vec4 albedo_col : source_color = vec4(1.0);
-uniform vec3 uv_scale = vec3(1.0);
-uniform vec3 uv_offset = vec3(0.0);
-%s
-varying vec3 world_n;
-void vertex() {
-	UV = UV * uv_scale.xy + uv_offset.xy;
-	world_n = MODEL_NORMAL_MATRIX * NORMAL;
-}
-void fragment() {
-	vec4 c = texture(albedo_tex, UV) * albedo_col;
-	ALBEDO = c.rgb;
-	%s
-	ROUGHNESS = 1.0; SPECULAR = 0.0; METALLIC = 0.0;
-	vec3 n = normalize((VIEW_MATRIX * vec4(world_n, 0.0)).xyz);
-	NORMAL = dot(n, VIEW) < 0.0 ? -n : n;
-	%s
-}
-%s
-float schlick5(float u) { float m = 1.0 - u; float m2 = m * m; return m2 * m2 * m; }
-void light() {
-	if (LIGHT_IS_DIRECTIONAL || abs(SPECULAR_AMOUNT - HEAD_MARK) > 1e-4) {
-		// sun, pool lights, the red rear light: Godot 4.7's light_compute (scene_forward_lights_inc.glsl) for
-		// diffuse_burley with size A = 0 (sun angle <= 0.39 deg: A <= 2.3e-5); specular_schlick_ggx gives exactly 0
-		// here (SPECULAR 0, METALLIC 0: f0 = f90 = 0), so there is no specular term
-		float ndl = min(dot(NORMAL, LIGHT), 1.0);
-		float cndv = max(dot(NORMAL, VIEW), 1e-4);
-		float cndl = max(ndl, 0.0);
-		vec3 h = normalize(VIEW + LIGHT);
-		float cldh = clamp(dot(LIGHT, h), 0.0, 1.0);
-		float fd90_1 = 2.0 * cldh * cldh * ROUGHNESS - 0.5;
-		float fdv = 1.0 + fd90_1 * schlick5(cndv);
-		float fdl = 1.0 + fd90_1 * schlick5(cndl);
-		DIFFUSE_LIGHT += LIGHT_COLOR * ((1.0 / PI) * fdv * fdl * cndl) * ATTENUATION;
-	} else {
-		// car headlights (SPECULAR_AMOUNT = 2 × light_specular = 2 × CarLights.HEAD_SPECULAR, docs/LIGHTING.md 1.8): Lambert with the incidence
-		// held at HEAD_K or above (the beam pattern compensates exactly that: the road is evenly lit, no steps at
-		// the segment edges), fading in over HEAD_ONSET around 0 (faces turned away stay dark), and capped at HEAD_CAP
-		// times what a level face at this spot gets (banks and barriers facing the lamps); no specular. Then a soft
-		// knee on what the lamp adds to the pixel (albedo × light, brightest channel): at most HEAD_WHITE per lamp, so
-		// white paint (albedo 0.9 next to asphalt of 0.01 ... 0.1 in the same texture) stays below the bloom threshold
-		// while the asphalt is lit almost linearly
-		float ndl = dot(NORMAL, LIGHT);
-		float ly = dot(LIGHT, VIEW_MATRIX[1].xyz);      // the lamp's elevation seen from here (world up in view space)
-		float ng = min(max(ndl, HEAD_K), HEAD_CAP * max(ly, HEAD_K)) * smoothstep(HEAD_ONSET.x, HEAD_ONSET.y, ndl);
-		vec3 e = LIGHT_COLOR * (ng / PI) * ATTENUATION;
-		float o = max(max(e.r * ALBEDO.r, e.g * ALBEDO.g), e.b * ALBEDO.b);
-		if (o > 1e-6) e *= HEAD_WHITE * (1.0 - exp(-o / HEAD_WHITE)) / o;
-		DIFFUSE_LIGHT += e;
-	}
-}
-"""
-
-## Emissive painted lights (Reloaded only; docs/GRAPHICS.md "Emissive painted lights"): the bright texels of the
-## textures listed in lights/emissive_<T>.json glow. mask = smoothstep(lo, hi) of the texel's sRGB luminance, only inside
-## the uv box (u0, v0, u1, v1 of the texture tile: fract(UV)); emission = texel colour × tint × mask × strength × the
-## panel's "Light glow" gain. Strength above 1 is HDR: the main view clips at 1 (linear tonemapper), the car's scenery
-## probe keeps it, so paint and glass reflect the lamps brightly. mask_view (--glowview) shows the mask in magenta.
-## Far glow: emit_peak = texel × mask per texel (sRGB, box applied) with a max-filtered mip chain (_track_peak_emission),
-## blended in by far_glow × clamp(mip level, 0, 1) (FAR_GLOW_DEFAULT); far_glow 0 = exactly the emission above.
-const TRACK_EMISSION_UNIFORMS := """
-uniform vec2 emit_lum = vec2(0.5, 0.8);
-uniform vec4 emit_box = vec4(0.0, 0.0, 1.0, 1.0);
-uniform vec3 emit_tint = vec3(1.0);
-uniform float emit_strength = 0.0;
-uniform float glow_gain = 1.0;
-uniform bool mask_view = false;
-uniform sampler2D emit_peak : source_color, filter_linear_mipmap_anisotropic, repeat_enable;
-uniform float far_glow = 0.0;
-"""
-const TRACK_EMISSION := """
-	vec3 srgb = mix(c.rgb * 12.92, 1.055 * pow(c.rgb, vec3(1.0 / 2.4)) - 0.055, step(vec3(0.0031308), c.rgb));
-	vec2 t = fract(UV);
-	float inside = step(emit_box.x, t.x) * step(t.x, emit_box.z) * step(emit_box.y, t.y) * step(t.y, emit_box.w);
-	float m = smoothstep(emit_lum.x, emit_lum.y, dot(srgb, vec3(0.2126, 0.7152, 0.0722))) * inside;
-	vec3 e = c.rgb * m;
-	if (far_glow > 0.0) {      // Far glow: towards the peak mip chain once minified (mip 0 -> 1); near texels unchanged
-		vec2 ts = vec2(textureSize(emit_peak, 0));
-		vec2 dx = dFdx(UV) * ts, dy = dFdy(UV) * ts;
-		float lod = 0.5 * log2(max(max(dot(dx, dx), dot(dy, dy)), 1e-8));
-		vec3 pk = texture(emit_peak, UV).rgb * albedo_col.rgb;
-		e = max(e + far_glow * clamp(lod, 0.0, 1.0) * (pk - e), vec3(0.0));
-	}
-	EMISSION = e * emit_tint * (emit_strength * glow_gain);
-	if (mask_view) { ALBEDO = c.rgb * 0.15; EMISSION = vec3(1.0, 0.0, 1.0) * m * 2.0; }
-"""
-## Folder of the per-track emissive light lists (emissive_<T>.json, our own measurement, committed).
-const EMISSIVE_DIR := "res://lights"
 
 ## Sky shader: heading -> u (repeating, optionally every second width mirrored), tan(elevation) -> row.
 ## Above the picture the colour of its first pixel, below it the colour of its last pixel, as in the game
@@ -698,25 +334,14 @@ func _build_world() -> void:
 	var e := Environment.new()
 	e.background_mode = Environment.BG_SKY
 	sky_flat = Sky.new(); sky_flat.sky_material = ProceduralSkyMaterial.new(); e.sky = sky_flat
-	e.ambient_light_source = Environment.AMBIENT_SOURCE_COLOR
-	e.ambient_light_color = AMBIENT_COLOR; e.ambient_light_energy = AMBIENT_ENERGY
-	e.tonemap_mode = Environment.TONE_MAPPER_LINEAR; e.tonemap_exposure = 1.0
-	e.glow_hdr_threshold = GLOW_HDR_THRESHOLD; e.glow_hdr_scale = GLOW_HDR_SCALE; e.glow_bloom = 0.0
-	e.glow_strength = GLOW_STRENGTH; e.glow_blend_mode = Environment.GLOW_BLEND_MODE_ADDITIVE
-	e.glow_normalized = false; e.glow_mix = 0.0
-	for i in GLOW_LEVELS.size(): e.set_glow_level(i, GLOW_LEVELS[i])
-	e.fog_mode = Environment.FOG_MODE_EXPONENTIAL; e.fog_light_energy = 1.0; e.fog_sun_scatter = 0.0
-	e.fog_sky_affect = 0.0; e.fog_aerial_perspective = 0.0; e.fog_height_density = 0.0
 	we.environment = e; add_child(we); env = e
-	sun = DirectionalLight3D.new(); sun.rotation_degrees = SUN_ROTATION_DEG
-	sun.light_energy = SUN_ENERGY
-	sun.shadow_enabled = true; sun.shadow_bias = SUN_SHADOW_BIAS; sun.shadow_normal_bias = SUN_SHADOW_NORMAL_BIAS
-	sun.shadow_blur = SUN_SHADOW_BLUR; sun.directional_shadow_blend_splits = true
-	sun.shadow_caster_mask = 0xFFFFF & ~CarLights.HEAD_SHADOW_LAYER   # the lamp-facing prop copies cast into the headlights only
-	add_child(sun); _set_soft_shadows(true, SUN_SOFT_DEFAULT_K, SUN_SOFT_ANGLE_DEG); _set_shadow_distance(SUN_SHADOW_MAX_DISTANCE)
-	_car_sun()      # the sun of the car coat's glint (car_mesh.gd COAT_SUN_GLINT)
+	scene_light = SceneLight.new(); scene_light.name = "scene_light"; add_child(scene_light)
+	scene_light.sun_moved.connect(_turn_sun_shadows)
+	scene_light.coat_sun_changed.connect(func() -> void: if car_mesh != null: car_mesh.apply_sky())
+	scene_light.build(e); sun = scene_light.sun     # light part of the environment, the sun and the coat's sun
 	track_lights = TrackLights.new(); track_lights.name = "track_lights"; add_child(track_lights)
 	car_lights = CarLights.new(); car_lights.name = "car_lights"; add_child(car_lights)    # not under `body` (hidden from the seat)
+	scene_light.car_lights = car_lights
 
 	# ground with a 10 m grid
 	flat_root = Node3D.new(); add_child(flat_root)
@@ -748,6 +373,7 @@ func _build_world() -> void:
 	skid_mm.material_override = sm; add_child(skid_mm)
 
 	cam = Camera3D.new(); cam.fov = OLD_CAM_FOV; cam.far = 3000; add_child(cam)
+	scene_light.cam = cam; scene_light.body = body    # sun_softness: the cascade holding the car
 
 ## The car body: the game's 3D model if it has been exported (CarMesh, `python3 toolkit/nfsse/cfm.py export`), else
 ## the box placeholder. Returns a note for the status line ("" if the model was found).
@@ -880,9 +506,9 @@ func _on_track_selected(i: int) -> void:
 		road = TrackRoad.load_json("%s/%s/%s_road.json" % [TRACK_DIR, t, t])
 		if road == null: status.text = "Cannot read road JSON: " + t
 	_scan_variants(road.track_name if road != null else "")
-	_reset_sun()         # the sun sliders back to the scene's values (or --sunelev / --sunheading)
-	_apply_sun_dir()     # before the props: their sun-facing shadows are turned to it
-	sun_shadow_rot = sun.rotation_degrees
+	# the sun sliders back to the scene's values (or --sunelev / --sunheading), the sun turned to the scene's direction
+	# before the props: their sun-facing shadows are turned to it
+	scene_light.start_track(road.track_name if road != null else "", variant)
 	var vdir := "%s/%s/var/%s" % [TRACK_DIR, road.track_name, variant] if road != null and variant != "" else ""
 	flat_root.visible = road == null
 	skid_mm.multimesh.visible_instance_count = 0; skid_i = 0; skid_live.clear()
@@ -895,7 +521,7 @@ func _on_track_selected(i: int) -> void:
 			model.rotation.y = PI / 2.0
 			_apply_variant(model, road.track_name)     # first: alpha and emission follow the variant's textures
 			_fix_alpha_materials(model)
-			_track_materials(model, road.track_name)
+			track_mat.apply_to(model, road.track_name, variant)
 			track_root.add_child(model)
 			_collect_props(model)
 			var anim := "%s/%s_anim.json" % [vdir, road.track_name]
@@ -916,7 +542,7 @@ func _on_track_selected(i: int) -> void:
 	car.set_track(road)
 	race_start.reset(car)
 	track_lights.load_track(road, variant)
-	_apply_light_scene()
+	scene_light.apply()
 	cam_heading = car.heading; cam_seg = car.segment; body_up = Vector3.UP
 	game_hud.reset()
 
@@ -952,7 +578,7 @@ func _head_shadow_layer(nd: Node) -> void:
 ## line to face the sun (shadows only; a child, hidden while the prop lies knocked over); the plane itself casts
 ## none and its material receives none, else the crossing copy would shade half of it. Reloaded only.
 func _add_sun_facing_shadow(mi: MeshInstance3D) -> void:
-	var x: Variant = _sun_shadow_xform(mi, mi.global_transform)
+	var x: Variant = scene_light.sun_shadow_xform(mi, mi.global_transform)
 	if x == null: return
 	var copy := MeshInstance3D.new(); copy.mesh = mi.mesh; copy.name = "sun_shadow"
 	copy.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_SHADOWS_ONLY
@@ -962,33 +588,15 @@ func _add_sun_facing_shadow(mi: MeshInstance3D) -> void:
 		var bm := mi.mesh.surface_get_material(s) as BaseMaterial3D
 		if bm: bm.disable_receive_shadows = true
 
-## Global transform of the sun-facing shadow copy of plane `mi` standing at global transform `g` (its rest pose):
-## turned about its vertical centre line to face the current sun. null if the plane or the sun is (near) vertical.
-func _sun_shadow_xform(mi: MeshInstance3D, g: Transform3D) -> Variant:
-	var c := Vector3.ZERO; var t := Vector3.ZERO
-	var v: PackedVector3Array = mi.mesh.surface_get_arrays(0)[Mesh.ARRAY_VERTEX]
-	for a in v.size():
-		c += g * v[a] / v.size()
-		for b in range(a + 1, v.size()):
-			var d := g * v[b] - g * v[a]; d.y = 0.0
-			if d.length() > t.length(): t = d
-	var l := -sun.basis.z; var want := Vector3(-l.z, 0.0, l.x)    # horizontal, across the sun's direction
-	if t.length() < 0.01 or want.length() < 0.01: return null
-	var ang := t.signed_angle_to(want, Vector3.UP)
-	ang = wrapf(ang, -PI / 2.0, PI / 2.0)                      # a plane has no front: turn by at most 90°
-	var r := Basis(Vector3.UP, ang)
-	return Transform3D(r, c - r * c) * g
-
-## The sun moved at run time ("Sun elevation" / "Sun heading"): turns every sun-facing shadow copy to it again, from
-## its prop's rest pose (prop_rest), as _add_sun_facing_shadow would have at load with that sun.
+## The sun moved at run time ("Sun elevation" / "Sun heading"; SceneLight.sun_moved): turns every sun-facing shadow
+## copy to it again, from its prop's rest pose (prop_rest), as _add_sun_facing_shadow would have at load with that sun.
 func _turn_sun_shadows() -> void:
-	sun_shadow_rot = sun.rotation_degrees
 	for arr: Array in prop_meshes.values():
 		for nd: Node in arr:
 			var copy := nd.get_node_or_null("sun_shadow") as MeshInstance3D
 			if copy == null or not prop_rest.has(nd): continue
 			var g: Transform3D = prop_rest[nd]
-			var x: Variant = _sun_shadow_xform(nd as MeshInstance3D, g)
+			var x: Variant = scene_light.sun_shadow_xform(nd as MeshInstance3D, g)
 			if x != null: copy.transform = g.affine_inverse() * (x as Transform3D)
 
 ## Animated props (EXE 0x595f6, toolkit/docs/EXE.md "Animated props"): a description with flag bit 2 draws texture
@@ -1000,16 +608,16 @@ func _turn_sun_shadows() -> void:
 ## description (cost independent of the prop count and the distance) and the shadow follows the frame's outline.
 ## Off ("Animated props", --staticprops): the overrides are removed, the glb's own first frame as before.
 ## Glowing sprites (Reloaded only): descriptions listed under "sprites" in lights/emissive_<T>.json get an emission
-## texture per frame (the frame × the mask of its bright texels, _sprite_emission) on the glb material (so the first
+## texture per frame (the frame × the mask of its bright texels, TrackMaterial.sprite_emission) on the glb material (so the first
 ## frame glows with "Animated props" off too) and on the description's copy (swapped with the frame); emission energy
-## = the entry's strength × "Light glow" (_set_glow).
+## = the entry's strength × "Light glow" (TrackMaterial.set_glow).
 func _collect_prop_anim(path: String) -> void:
-	prop_anim.clear(); sprite_emit_mats.clear(); far_glow_texs.clear()
-	_static_sprite_emission()
+	prop_anim.clear(); track_mat.sprite_emit_mats.clear(); track_mat.far_glow_texs.clear()
+	track_mat.static_sprite_emission(track_root, road.track_name, variant)
 	if not FileAccess.file_exists(path):
-		if not sprite_emit_mats.is_empty(): _set_glow(glow_gain)
+		if not track_mat.sprite_emit_mats.is_empty(): track_mat.set_glow(track_mat.glow_gain)
 		return
-	var glow := _load_sprite_emissive(road.track_name)    # description -> entry
+	var glow := TrackMaterial.load_sprite_emissive(road.track_name)    # description -> entry
 	var js: Variant = JSON.parse_string(FileAccess.get_file_as_string(path))
 	if typeof(js) != TYPE_DICTIONARY: return
 	for a: Dictionary in js.get("anim", []):
@@ -1025,7 +633,7 @@ func _collect_prop_anim(path: String) -> void:
 			var img: Image = null
 			if f != null: img = Image.load_from_file(ProjectSettings.globalize_path(path.get_base_dir() + "/" + str(f)))
 			if img == null or img.is_empty(): frames.clear(); break   # a frame missing: leave the description static
-			if not ge.is_empty(): emits.append(_sprite_emission(img, ge))
+			if not ge.is_empty(): emits.append(track_mat.sprite_emission(img, ge))
 			img.generate_mipmaps()
 			frames.append(ImageTexture.create_from_image(img))
 		var base := nodes[0].mesh.surface_get_material(0) as BaseMaterial3D
@@ -1033,48 +641,14 @@ func _collect_prop_anim(path: String) -> void:
 		if not emits.is_empty():
 			base.emission_enabled = true; base.emission_texture = emits[0]
 			base.emission = Color.WHITE; base.emission_operator = BaseMaterial3D.EMISSION_OP_MULTIPLY   # Add would add white
-			sprite_emit_mats.append([base, float(ge.get("strength", 1.0))])
+			track_mat.sprite_emit_mats.append([base, float(ge.get("strength", 1.0))])
 		var mat := base.duplicate() as BaseMaterial3D
 		mat.albedo_texture = frames[0]
-		if not emits.is_empty(): sprite_emit_mats.append([mat, float(ge.get("strength", 1.0))])
+		if not emits.is_empty(): track_mat.sprite_emit_mats.append([mat, float(ge.get("strength", 1.0))])
 		prop_anim.append({"descr": int(a["descr"]), "delay": maxi(int(a["delay"]), 1), "frames": frames,
 			"emission": emits, "material": mat, "nodes": nodes, "shown": 0})
-	if not sprite_emit_mats.is_empty(): _set_glow(glow_gain)
+	if not track_mat.sprite_emit_mats.is_empty(): track_mat.set_glow(track_mat.glow_gain)
 	_apply_prop_anim()
-
-## Static glowing props (Reloaded only): "sprites" entries of lights/emissive_<T>.json with a "material" (the glb
-## material name, e.g. "foreground/0/3200" for a bitmap slot or "props/2/0/assets/ANT" for a 3D model's texture; the
-## naming differs per track) instead of a "descr": that material of the roadside props (prop_<i>, bitmaps and models)
-## gets the emission texture of its own picture (_sprite_emission: the same mask as for the animated sprites),
-## operator multiply, energy = strength × "Light glow". One material is shared by every prop drawing that texture, so
-## the cost does not depend on the prop count. The emission texture is kept on the material (meta), so a reload of
-## the cached glb does not build it again. Tracks without such entries are untouched.
-func _static_sprite_emission() -> void:
-	var want := _load_static_sprite_emissive(road.track_name)    # material name -> entry
-	if want.is_empty() or track_root == null: return
-	var done := {}
-	var stack: Array[Node] = [track_root]
-	while not stack.is_empty():
-		var n: Node = stack.pop_back()
-		for c in n.get_children(): stack.append(c)
-		var mi := n as MeshInstance3D
-		if mi == null or mi.mesh == null or not str(mi.name).begins_with("prop_"): continue
-		for s in mi.mesh.get_surface_count():
-			var bm := mi.mesh.surface_get_material(s) as BaseMaterial3D
-			if bm == null or done.has(bm) or not want.has(bm.resource_name) or bm.albedo_texture == null: continue
-			done[bm] = true
-			var e: Dictionary = want[bm.resource_name]
-			var ekey := "sprite_emit_" + variant          # per texture variant (_apply_variant)
-			if not bm.has_meta(ekey):
-				var img := bm.albedo_texture.get_image()
-				if img == null or img.is_empty(): continue
-				bm.set_meta(ekey, _sprite_emission(img, e))
-			var st: ImageTexture = bm.get_meta(ekey)
-			if not st in far_glow_texs: far_glow_texs.append(st)
-			_compose_far_glow(st)
-			bm.emission_enabled = true; bm.emission_texture = st
-			bm.emission = Color.WHITE; bm.emission_operator = BaseMaterial3D.EMISSION_OP_MULTIPLY
-			sprite_emit_mats.append([bm, float(e.get("strength", 1.0))])
 
 ## The overrides on (animated) or off (the glb's material), then the current frame.
 func _apply_prop_anim() -> void:
@@ -1177,7 +751,7 @@ func _set_horizon(base: String, std_base: String = "") -> bool:
 	m.set_shader_parameter("horizon_row", row)
 	m.set_shader_parameter("height", h)
 	horizon_row_scale = row_scale
-	haze_auto_color = _horizon_haze_color(img, row)
+	scene_light.haze_auto_color = SceneLight.horizon_haze_color(img, row)
 	horizon_fov = -1.0; _set_horizon_scale(HORIZON_GAME_FOV_DEG)
 	env.sky = sky_horizon
 	return true
@@ -1195,171 +769,6 @@ func _set_horizon_mirror_mode(mode: String) -> void:
 	if sky_horizon != null and horizon_key != "":
 		(sky_horizon.sky_material as ShaderMaterial).set_shader_parameter("mirror",
 			horizon_mirror(horizon_key, horizon_json_mirror, horizon_mirror_mode))
-
-## Haze colour of a horizon picture: the mean (sRGB, as the sky shows it) of the rows HAZE_SAMPLE_ABOVE above to
-## HAZE_SAMPLE_BELOW below the skyline row `row` over the whole width; keyed pixels (alpha < 0.5) are skipped.
-static func _horizon_haze_color(img: Image, row: float) -> Color:
-	var h := img.get_height(); var w := img.get_width()
-	var r0 := clampi(int(row) - HAZE_SAMPLE_ABOVE, 0, h - 1); var r1 := clampi(int(row) + HAZE_SAMPLE_BELOW, 0, h - 1)
-	var sum := Vector3.ZERO; var n := 0
-	for y in range(r0, r1 + 1):
-		for x in w:
-			var c := img.get_pixel(x, y)
-			if c.a < 0.5: continue
-			sum += Vector3(c.r, c.g, c.b); n += 1
-	if n == 0: return img.get_pixel(0, r0)
-	sum /= float(n)
-	return Color(sum.x, sum.y, sum.z)
-
-## Bloom and haze of the selected track into the environment (and the mirror's tunnel copy): glow intensity
-## GLOW_INTENSITY × LIGHT_SCENE bloom × bloom_k (glow off at 0), fog density LIGHT_SCENE haze × haze_k (fog off at 0;
-## always off on the test ground), fog colour LIGHT_SCENE haze_color or the horizon's skyline colour.
-func _apply_post() -> void:
-	var track: String = road.track_name if road != null else ""
-	var ls := light_scene(track, variant)
-	var tb := float(ls.get("bloom", BLOOM_TRACK_DEFAULT))
-	var gi := GLOW_INTENSITY * tb * bloom_k
-	env.glow_enabled = gi > 0.0; env.glow_intensity = gi
-	var th := float(ls.get("haze", HAZE_DEFAULT)) if track != "" else 0.0
-	var dens := th * haze_k
-	var col: Color = ls.get("haze_color", haze_auto_color)
-	env.fog_enabled = dens > 0.0; env.fog_density = dens; env.fog_light_color = col
-	if mirror_env != null:
-		for p in ["glow_enabled", "glow_intensity", "fog_enabled", "fog_density", "fog_light_color"]:
-			mirror_env.set(p, env.get(p))
-	if bloom_label != null:
-		bloom_label.text = "Bloom × %.2f (%sintensity %.2f)" % [bloom_k, "track × %.2f, " % tb if tb != 1.0 else "", gi]
-	if haze_label != null:
-		haze_label.text = "Haze × %.2f (%sdensity %.4f/m)" % [haze_k, "track %.4f, " % th if track != "" else "", dens]
-
-## The sun of the car's clear coat glint (CarMesh.sky, COAT_SUN_GLINT in car_mesh.gd).
-func _car_sun() -> void:
-	CarMesh.sky = {}
-	CarMesh.sky.sun_dir = sun.global_transform.basis.z.normalized()
-	var sc := sun.light_color * sun.light_energy; CarMesh.sky.sun_col = Vector3(sc.r, sc.g, sc.b)
-	if car_mesh != null: car_mesh.apply_sky()
-
-## The LIGHT_SCENE entry of track `track` in texture variant `v` ("" = standard, "T", "R"): the track's entry, then
-## the variant entry's preset (LIGHT_PRESETS), then the variant entry itself, field by field. {} if nothing is listed.
-static func light_scene(track: String, v: String = "") -> Dictionary:
-	var out: Dictionary = (LIGHT_SCENE.get(track, {}) as Dictionary).duplicate()
-	if v != "" and LIGHT_SCENE.has(track + "/" + v):
-		var ve: Dictionary = LIGHT_SCENE[track + "/" + v]
-		if ve.has("preset"): out.merge(LIGHT_PRESETS[ve.preset], true)
-		out.merge(ve, true)
-	return out
-
-## Ambient and sun of track `track` (variant `v`): AMBIENT_ENERGY / SUN_ENERGY × LIGHT_SCENE (1.0 if not listed), the
-## ambient also × ak ("Ambient" slider), before the shadow contrast. Returns Vector2(ambient, sun energy).
-static func scene_light(track: String, ak: float, v: String = "") -> Vector2:
-	var ls := light_scene(track, v)
-	return Vector2(AMBIENT_ENERGY * float(ls.get("ambient", 1.0)) * ak, SUN_ENERGY * float(ls.get("sun", 1.0)))
-
-## Brightness factor of track `track`: LIGHT_SCENE "brightness" (1.0 if not listed) × bk ("Brightness" slider).
-static func scene_brightness(track: String, bk: float, v: String = "") -> float:
-	return float(light_scene(track, v).get("brightness", 1.0)) * bk
-
-## Effective shadow contrast of track `track`: LIGHT_SCENE "contrast" (0.0 if not listed) + c (slider), in -1 ... 1.
-static func scene_contrast(track: String, c: float, v: String = "") -> float:
-	return clampf(float(light_scene(track, v).get("contrast", 0.0)) + c, -1.0, 1.0)
-
-## Sun direction of the selected track and variant (LIGHT_SCENE "sun_rot", default SUN_ROTATION_DEG). Before the
-## track model is loaded: the sun-facing prop shadows (_add_sun_facing_shadow) are turned to it.
-func _apply_sun_dir() -> void:
-	sun.rotation_degrees = sun_rot_with(_scene_sun_rot(), sun_elev_set, sun_heading_set)
-
-## The scene's sun rotation of the selected track and variant (LIGHT_SCENE "sun_rot", default SUN_ROTATION_DEG).
-func _scene_sun_rot() -> Vector3:
-	var track: String = road.track_name if road != null else ""
-	return light_scene(track, variant).get("sun_rot", SUN_ROTATION_DEG)
-
-## Sun rotation `rot` (degrees) with elevation `elev` and heading `heading` (degrees) put in where they are not NAN:
-## x = -elevation, y = -heading. Both NAN: `rot` unchanged (bit-exact).
-static func sun_rot_with(rot: Vector3, elev: float, heading: float) -> Vector3:
-	if not is_nan(elev): rot.x = -elev
-	if not is_nan(heading): rot.y = -heading
-	return rot
-
-## Elevation and heading in degrees (heading 0 ... 360) of sun rotation `rot`.
-static func sun_elev_heading(rot: Vector3) -> Vector2:
-	return Vector2(-rot.x, fposmod(-rot.y, 360.0))
-
-## On a track or variant change: the sun sliders back to the scene's values, or to --sunelev / --sunheading.
-func _reset_sun() -> void:
-	sun_elev_set = sun_elev_cli; sun_heading_set = sun_heading_cli
-
-## Shadow contrast c (-1 ... 1) on a scene light (ambient, sun energy) for a sun at sin(elevation) = sin_el:
-## Vector2(ambient', sun') with the same sun × sin_el + ambient. c > 0: ambient × (1 - SHADOW_CONTRAST_MAX_REDUCTION c);
-## c < 0: ambient moved SHADOW_FLATTEN_MAX |c| of the way to L. c = 0 returns it unchanged.
-## Low-sun shadow floor d (SHADOW_MIN_DEFAULT) on a scene light (ambient, sun energy) for a sun at sin(elevation) =
-## sin_el: Vector2(ambient', sun') with the same L = sun × sin_el + ambient and sun' × sin_el >= d × L. Unchanged
-## (bit-exact) when the sun already carries d of L, or d <= 0.
-static func shadow_floor(light: Vector2, sin_el: float, d: float) -> Vector2:
-	var s := maxf(sin_el, 0.01)      # (SUN_ELEV_MIN 2°: sin 0.035)
-	var lit := light.y * s + light.x
-	var amb := (1.0 - clampf(d, 0.0, 1.0)) * lit
-	if d <= 0.0 or light.x <= amb: return light
-	return Vector2(amb, (lit - amb) / s)
-
-static func contrast_light(light: Vector2, sin_el: float, c: float) -> Vector2:
-	if c == 0.0: return light
-	var s := maxf(sin_el, SHADOW_CONTRAST_MIN_SIN)
-	var lit := light.y * s + light.x
-	var amb: float
-	if c > 0.0: amb = light.x * (1.0 - SHADOW_CONTRAST_MAX_REDUCTION * minf(c, 1.0))
-	else: amb = light.x + SHADOW_FLATTEN_MAX * minf(-c, 1.0) * (lit - light.x)
-	return Vector2(amb, (lit - amb) / s)
-
-## sin of the sun's elevation (its direction towards the sun, up component).
-func _sun_sin_elevation() -> float:
-	var b := sun.global_transform.basis if sun.is_inside_tree() else sun.basis
-	return b.z.normalized().y
-
-## Ambient and sun of the selected track (scene_light), × the brightness (scene_brightness), with the shadow contrast
-## on top (scene_contrast, contrast_light), into the environment, the mirror's tunnel environment and the coat's sun
-## glint. Called on a track change and by the "Ambient", "Brightness", "Shadow contrast", "Sun elevation" and "Sun
-## heading" sliders (it sets the sun direction itself, _apply_sun_dir, and re-turns the prop shadows if it moved).
-func _apply_light_scene() -> void:
-	var track: String = road.track_name if road != null else ""
-	var ls := light_scene(track, variant)
-	scene_dark = bool(ls.get("dark", false))
-	if car_lights != null: car_lights.scene_head = float(ls.get("head", 1.0))
-	_apply_sun_dir()
-	if sun.rotation_degrees != sun_shadow_rot: _turn_sun_shadows()   # only after a sun slider moved
-	_sun_bias()                                                      # the depth bias follows the elevation
-	var base := scene_light(track, ambient_k, variant)
-	var kb := scene_brightness(track, brightness_k, variant)
-	var bright := base * kb
-	var ce := scene_contrast(track, shadow_contrast, variant)
-	var floored := shadow_floor(bright, _sun_sin_elevation(), shadow_min * float(ls.get("shadow_min", 1.0)))
-	var fin := contrast_light(floored, _sun_sin_elevation(), ce)
-	env.ambient_light_energy = fin.x
-	env.ambient_light_color = ls.get("ambient_color", AMBIENT_COLOR)
-	sun.light_energy = fin.y
-	sun.light_color = ls.get("sun_color", Color.WHITE)
-	if mirror_env != null:
-		mirror_env.ambient_light_energy = env.ambient_light_energy; mirror_env.ambient_light_color = env.ambient_light_color
-	_car_sun()
-	_apply_post()
-	if ambient_label != null:
-		var ka := float(ls.get("ambient", 1.0))
-		ambient_label.text = "Ambient × %.2f (%s%.2f)" % [ambient_k, "track × %.2f = " % ka if ka != 1.0 else "", base.x]
-	if brightness_label != null:
-		var tb := scene_brightness(track, 1.0, variant)
-		brightness_label.text = "Brightness × %.2f (%sambient %.2f, sun %.2f)" % [brightness_k,
-			"track × %.2f, " % tb if tb != 1.0 else "", bright.x, bright.y]
-	if contrast_label != null:
-		var tc := scene_contrast(track, 0.0, variant)
-		contrast_label.text = "Shadow contrast %+.2f (%sambient %.2f, sun %.2f)" % [shadow_contrast,
-			"track %+.2f = %+.2f, " % [tc, ce] if tc != 0.0 else "", fin.x, fin.y]
-	if shadow_min_label != null:
-		shadow_min_label.text = "Low-sun shadow %.2f (%s)" % [shadow_min,
-			"ambient %.2f, sun %.2f" % [floored.x, floored.y] if floored != bright else "not needed"]
-	if sun_elev_label != null:
-		var eh := sun_elev_heading(sun.rotation_degrees); var se := sun_elev_heading(_scene_sun_rot())
-		sun_elev_label.text = "Sun elevation %.0f° (track %.0f°)" % [eh.x, se.x]
-		sun_heading_label.text = "Sun heading %.0f° (track %.0f°)" % [eh.y, se.y]
-		sun_elev_slider.set_value_no_signal(eh.x); sun_heading_slider.set_value_no_signal(eh.y)
 
 ## The game draws the picture's rows flat, HORIZON_ROW_SCALE screen rows each, around the projected horizon,
 ## so in angle the picture depends on the view's fov (f = 320 / tan(fov / 2)): taller in the cockpit (85°)
@@ -1391,10 +800,10 @@ func _load_glb(path: String) -> Node3D:
 ## Texture variant (Variant selector, --variant; VARIANT_NAMES): the glb material named in tracks/<T>/var/<V>/map.json
 ## gets that PNG (toolkit `fam.py textures`: the converter's names and decoding, so the 001 export equals the glb's own
 ## textures), every other one keeps the glb's 001 texture (a variant lacks some entries: TR4 GA00, CY2 left / rite,
-## TR1 R cutp). The glb's meshes and materials are shared by every load of the cached scene and _track_materials
+## TR1 R cutp). The glb's meshes and materials are shared by every load of the cached scene and TrackMaterial.apply_to
 ## replaces the surface materials, so each mesh keeps its glb materials (meta "glb_mats", recorded on first sight)
 ## and their 001 texture (meta "tex_001"); here every surface gets its glb material back with the texture set
-## explicitly, also back to 001 for the standard. Runs before _fix_alpha_materials and _track_materials, so alpha
+## explicitly, also back to 001 for the standard. Runs before _fix_alpha_materials and TrackMaterial.apply_to, so alpha
 ## scissor, the emissive masks and the far-glow peaks follow the variant's textures (cached per variant). Returns the
 ## number of materials that got a variant texture.
 func _apply_variant(root: Node, track: String) -> int:
@@ -1497,217 +906,6 @@ func _texture_has_alpha(tex: Texture2D) -> bool:
 		img = img.duplicate() as Image
 		if img.decompress() != OK: return false
 	return img.detect_alpha() != Image.ALPHA_NONE
-
-## Puts TRACK_SHADER on every surface of the track model except the roadside props (prop_<i>, see TRACK_SHADER),
-## one ShaderMaterial per glb material and texture variant (kept on the glb material as meta "track_mat_<V>", so a
-## second load of the cached glb finds it; _apply_variant has put the glb materials back on the meshes).
-## Materials listed in lights/emissive_<track>.json get the emissive variant (TRACK_EMISSION) with their entry's
-## values; they are collected in emissive_mats for the "Light glow" gain (_set_glow).
-func _track_materials(root: Node, track: String) -> void:
-	var emit := _load_emissive(track)   # glb material name -> entry
-	emissive_mats.clear()
-	var shaders := {}     # alpha scissor? + 2 × emissive? -> Shader
-	var done := {}        # BaseMaterial3D -> ShaderMaterial
-	var stack: Array[Node] = [root]
-	while not stack.is_empty():
-		var n: Node = stack.pop_back()
-		var mi := n as MeshInstance3D
-		if mi != null and str(mi.name).begins_with("prop_"): continue     # with its children (sun_shadow)
-		for c in n.get_children(): stack.append(c)
-		if mi == null or mi.mesh == null: continue
-		for s in mi.mesh.get_surface_count():
-			var sm := mi.mesh.surface_get_material(s) as ShaderMaterial    # already replaced (no _apply_variant)
-			if sm != null and sm.has_meta("emissive") and not sm in emissive_mats: emissive_mats.append(sm)
-			var bm := mi.mesh.surface_get_material(s) as BaseMaterial3D
-			if bm == null or bm.albedo_texture == null: continue
-			var mkey := "track_mat_" + variant
-			if not done.has(bm) and bm.has_meta(mkey):         # built on an earlier load of this variant
-				var cm: ShaderMaterial = bm.get_meta(mkey)
-				if cm.has_meta("emissive") and not cm in emissive_mats: emissive_mats.append(cm)
-				done[bm] = cm
-			if not done.has(bm):
-				var cut := bm.transparency == BaseMaterial3D.TRANSPARENCY_ALPHA_SCISSOR
-				var e: Dictionary = emit.get(bm.resource_name, {})
-				var glow := not e.is_empty()
-				var key := int(cut) + 2 * int(glow)
-				if not shaders.has(key):
-					var sh := Shader.new()
-					sh.code = TRACK_SHADER % [TRACK_EMISSION_UNIFORMS if glow else "",
-						"ALPHA = c.a; ALPHA_SCISSOR_THRESHOLD = 0.5;" if cut else "",   # as _fix_alpha_materials
-						TRACK_EMISSION if glow else "", CarLights.track_light_consts()]
-					shaders[key] = sh
-				var m := ShaderMaterial.new(); m.shader = shaders[key]; m.resource_name = bm.resource_name
-				m.set_shader_parameter("albedo_tex", bm.albedo_texture); m.set_shader_parameter("albedo_col", bm.albedo_color)
-				m.set_shader_parameter("uv_scale", bm.uv1_scale); m.set_shader_parameter("uv_offset", bm.uv1_offset)
-				if not e.is_empty():
-					var th: Array = e.get("threshold", [0.5, 0.8])
-					var box: Array = e.get("uv", [0.0, 0.0, 1.0, 1.0])
-					var tint: Array = e.get("tint", [1.0, 1.0, 1.0])
-					m.set_shader_parameter("emit_lum", Vector2(th[0], th[1]))
-					m.set_shader_parameter("emit_box", Vector4(box[0], box[1], box[2], box[3]))
-					m.set_shader_parameter("emit_tint", Vector3(tint[0], tint[1], tint[2]))
-					m.set_shader_parameter("emit_strength", float(e.get("strength", 1.0)))
-					m.set_shader_parameter("emit_peak", _track_peak_emission(bm.albedo_texture, Vector2(th[0], th[1]),
-						Vector4(box[0], box[1], box[2], box[3])))
-					m.set_meta("emissive", true)
-					emissive_mats.append(m)
-				done[bm] = m
-				bm.set_meta(mkey, m)
-			mi.mesh.surface_set_material(s, done[bm])
-	_set_glow(glow_gain)
-
-## lights/emissive_<track>.json: {"entries": [{"texture", "threshold": [lo, hi], "strength", "tint"?, "uv"?, "comment"}]}.
-## "texture" is the glb material name ("background/0/12A0") or the FAM id ("0/12A0" = background/0/12A0).
-## Returns material name -> entry; {} without a file.
-func _load_emissive(track: String) -> Dictionary:
-	var out := {}
-	var path := "%s/emissive_%s.json" % [EMISSIVE_DIR, track]
-	if not FileAccess.file_exists(path): return out
-	var data = JSON.parse_string(FileAccess.get_file_as_string(path))
-	if not (data is Dictionary): push_warning("bad JSON: " + path); return out
-	for e in data.get("entries", []):
-		var t := str(e.get("texture", ""))
-		if not (t.begins_with("background/") or t.begins_with("foreground/")): t = "background/" + t
-		out[t] = e
-	return out
-
-## lights/emissive_<track>.json "sprites": [{"descr" | "material", "threshold": [lo, hi], "strength", "saturation"?, "uv"?,
-## "comment"}]. Entries with "descr": animated descriptions; returns description -> entry; {} without a file or list.
-func _load_sprite_emissive(track: String) -> Dictionary:
-	var out := {}
-	for e: Dictionary in _sprite_entries(track):
-		if e.has("descr"): out[int(e.descr)] = e
-	return out
-
-## The static "sprites" entries (with "material", see _static_sprite_emission): glb material name -> entry.
-func _load_static_sprite_emissive(track: String) -> Dictionary:
-	var out := {}
-	for e: Dictionary in _sprite_entries(track):
-		if e.has("material") and not e.has("descr"): out[str(e.material)] = e
-	return out
-
-func _sprite_entries(track: String) -> Array:
-	var path := "%s/emissive_%s.json" % [EMISSIVE_DIR, track]
-	if not FileAccess.file_exists(path): return []
-	var data = JSON.parse_string(FileAccess.get_file_as_string(path))
-	if not (data is Dictionary): return []
-	return data.get("sprites", [])
-
-## Emission texture of a sprite frame: rgb × smoothstep(lo, hi, max(r, g, b)) (the HSV value: neon is saturated, so
-## not the luminance) × smoothstep(s_lo, s_hi, HSV saturation) if the entry has "saturation" (keeps white glints of an
-## unlit lens dark), 0 outside the entry's uv box (u0, v0, u1, v1, v down), × the entry's "tint" (rgb factor 0 ... 1,
-## optional: TR3's grey-green lantern glass glows warm); alpha kept.
-func _sprite_emission(src: Image, e: Dictionary) -> Texture2D:
-	var img := src.duplicate() as Image
-	if img.is_compressed(): img.decompress()
-	img.convert(Image.FORMAT_RGBA8)
-	var th: Array = e.get("threshold", [0.55, 0.8])
-	var box: Array = e.get("uv", [0.0, 0.0, 1.0, 1.0])
-	var sat: Array = e.get("saturation", [])
-	var tn: Array = e.get("tint", [1.0, 1.0, 1.0])
-	var w := img.get_width(); var h := img.get_height()
-	for y in h:
-		for x in w:
-			var c := img.get_pixel(x, y)
-			var u := (x + 0.5) / w; var v := (y + 0.5) / h
-			var mx := maxf(c.r, maxf(c.g, c.b))
-			var m := smoothstep(float(th[0]), float(th[1]), mx)
-			if sat.size() == 2: m *= smoothstep(float(sat[0]), float(sat[1]), (mx - minf(c.r, minf(c.g, c.b))) / maxf(mx, 1e-4))
-			if u < float(box[0]) or u > float(box[2]) or v < float(box[1]) or v > float(box[3]): m = 0.0
-			img.set_pixel(x, y, Color(c.r * m * float(tn[0]), c.g * m * float(tn[1]), c.b * m * float(tn[2]), c.a))
-	return _far_glow_texture(img)
-
-## Emission texture with both mip chains (Far glow, FAR_GLOW_DEFAULT): the mean chain (generate_mipmaps, the old
-## texture) and the peak chain (_peak_mips) as meta "far_glow" [mean, peak, offset of mip 1]; the texture holds
-## mean + far_glow × (peak − mean) (_compose_far_glow). Registered in far_glow_texs for the slider.
-func _far_glow_texture(img: Image) -> ImageTexture:
-	var peak := _peak_mips(img)
-	var mean := img.duplicate() as Image
-	mean.generate_mipmaps()
-	var t := ImageTexture.create_from_image(mean)
-	t.set_meta("far_glow", [mean.get_data(), peak.get_data(), mean.get_mipmap_offset(1) if mean.get_mipmap_count() > 0 else 0])
-	t.set_meta("far_k", 0.0)
-	_compose_far_glow(t)
-	far_glow_texs.append(t)
-	return t
-
-## The texture's data = mean + far_glow × (peak − mean) per byte (mip 1 and below; mip 0 is the same in both).
-func _compose_far_glow(t: ImageTexture) -> void:
-	if not t.has_meta("far_glow") or is_equal_approx(float(t.get_meta("far_k")), far_glow): return
-	var ch: Array = t.get_meta("far_glow")
-	var mean: PackedByteArray = ch[0]
-	var peak: PackedByteArray = ch[1]
-	var d := mean
-	if is_equal_approx(far_glow, 1.0): d = peak
-	elif far_glow > 0.0:
-		d = mean.duplicate()
-		var k := far_glow
-		for i in range(int(ch[2]), d.size()):
-			var a := mean[i]
-			d[i] = clampi(int(a + k * (peak[i] - a) + 0.5), 0, 255)
-	t.update(Image.create_from_data(t.get_width(), t.get_height(), true, Image.FORMAT_RGBA8, d))
-	t.set_meta("far_k", far_glow)
-
-## Mip chain of an RGBA8 image (without mipmaps) where every level is the per-channel maximum of the source block of
-## the level above (2 × 2, 3 at an odd edge) instead of the mean: a thin bright line keeps its peak value at every
-## distance (Far glow). Same layout as generate_mipmaps.
-static func _peak_mips(src: Image) -> Image:
-	var out := src.duplicate() as Image
-	out.generate_mipmaps()
-	var data := out.get_data()
-	var sw := src.get_width(); var sh := src.get_height()
-	var prev := src.get_data()
-	for lvl in range(1, out.get_mipmap_count() + 1):
-		var dw := maxi(sw / 2, 1); var dh := maxi(sh / 2, 1)
-		var cur := PackedByteArray(); cur.resize(dw * dh * 4)
-		for y in dh:
-			var y0 := y * sh / dh; var y1 := (y + 1) * sh / dh
-			for x in dw:
-				var x0 := x * sw / dw; var x1 := (x + 1) * sw / dw
-				for c in 4:
-					var mx := 0
-					for yy in range(y0, y1):
-						for xx in range(x0, x1):
-							mx = maxi(mx, prev[(yy * sw + xx) * 4 + c])
-					cur[(y * dw + x) * 4 + c] = mx
-		var off := out.get_mipmap_offset(lvl)
-		for i in cur.size(): data[off + i] = cur[i]
-		prev = cur; sw = dw; sh = dh
-	return Image.create_from_data(src.get_width(), src.get_height(), true, Image.FORMAT_RGBA8, data)
-
-## Far glow source of an emissive track texture: texel × the TRACK_EMISSION mask (smoothstep of the sRGB luminance,
-## 0 outside the uv box) per texel, sRGB, with the peak mip chain (_peak_mips). Kept on the texture (meta) for reloads.
-func _track_peak_emission(tex: Texture2D, lum: Vector2, box: Vector4) -> Texture2D:
-	var key := "%s %s" % [lum, box]
-	var cache: Dictionary = tex.get_meta("far_peak", {})
-	if cache.has(key): return cache[key]
-	var img := tex.get_image()
-	if img == null or img.is_empty(): return null
-	img = img.duplicate() as Image
-	if img.is_compressed(): img.decompress()
-	img.clear_mipmaps(); img.convert(Image.FORMAT_RGBA8)
-	var w := img.get_width(); var h := img.get_height()
-	for y in h:
-		for x in w:
-			var c := img.get_pixel(x, y)
-			var u := (x + 0.5) / w; var v := (y + 0.5) / h
-			var m := smoothstep(lum.x, lum.y, 0.2126 * c.r + 0.7152 * c.g + 0.0722 * c.b)
-			if u < box.x or u > box.z or v < box.y or v > box.w: m = 0.0
-			var l := c.srgb_to_linear()
-			img.set_pixel(x, y, Color(l.r * m, l.g * m, l.b * m, c.a).linear_to_srgb())
-	var t := ImageTexture.create_from_image(_peak_mips(img))
-	cache[key] = t; tex.set_meta("far_peak", cache)
-	return t
-
-## "Light glow" gain on every emissive track material and glowing sprite (0 = no emission at all: the look without
-## this feature).
-func _set_glow(k: float) -> void:
-	glow_gain = k
-	for m in emissive_mats:
-		m.set_shader_parameter("glow_gain", k); m.set_shader_parameter("mask_view", glow_view)
-		m.set_shader_parameter("far_glow", far_glow)
-	for ms: Array in sprite_emit_mats:
-		(ms[0] as BaseMaterial3D).emission_energy_multiplier = float(ms[1]) * k
 
 ## Debug lines of the virtual road: centre (white), verges (yellow), barriers (red).
 func _road_lines(r: TrackRoad) -> MeshInstance3D:
@@ -1884,15 +1082,18 @@ func _build_ui() -> void:
 		fade_label.text = "%.2f s" % v)
 	var tun_row := HBoxContainer.new(); box.add_child(tun_row)
 	for w: Control in [tun, fade_label, fade]: tun_row.add_child(w)
-	_add_shadow_controls(box)
-	_add_sun_controls(box)
-	_add_ambient_control(box)
-	_add_brightness_control(box)
-	_add_shadow_contrast_control(box)
-	_add_tunnel_light_controls(box)
-	_add_car_light_controls(box)
-	_add_glow_control(box)
-	_add_post_controls(box)
+	# the light group (Reloaded only), in this order: sun shadow, sun, ambient, brightness, shadow contrast and low-sun
+	# shadow (scene_light.gd), tunnel lights (track_lights.gd), car lights (car_lights.gd), light glow and far glow
+	# (track_material.gd), bloom and haze (scene_light.gd)
+	scene_light.add_shadow_controls(box)
+	scene_light.add_sun_controls(box)
+	scene_light.add_ambient_control(box)
+	scene_light.add_brightness_control(box)
+	scene_light.add_shadow_contrast_control(box)
+	TrackLights.add_controls(box)
+	CarLights.add_controls(box)
+	track_mat.add_glow_control(box)
+	scene_light.add_post_controls(box)
 	_add_horizon_mirror_control(box)
 	_add_render_scale_control(box)
 	_add_car_look_controls(box)
@@ -1919,411 +1120,6 @@ func _build_ui() -> void:
 	status = Label.new(); status.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
 	status.add_theme_font_size_override("font_size", 12); pbox.add_child(status)
 	_style_panel(box); _style_panel(pbox)
-
-## Sun shadow: soft (SUN_SOFT_* blur × softness, sun angle in degrees) or the old hard values (SUN_SHADOW_*, angle 0).
-func _set_soft_shadows(on: bool, softness: float, angle: float) -> void:
-	RenderingServer.directional_soft_shadow_filter_set_quality(SUN_SOFT_FILTER if on else SUN_HARD_FILTER)
-	var blur := maxf(SUN_SOFT_BLUR * softness, SUN_SOFT_BLUR_MIN) if on else SUN_SHADOW_BLUR
-	sun.shadow_blur = blur
-	sun_soft_angle = angle if on else 0.0
-	_sun_bias(); _sun_softness()
-
-## Depth bias of the sun shadow for the current blur and sun elevation: SUN_SHADOW_BIAS, raised below SUN_SHADOW_BLUR to
-## keep the product with the blur, × max(1, cot(elevation) / cot(SUN_BIAS_REF_ELEV)) (low sun, see SUN_BIAS_REF_ELEV).
-func _sun_bias() -> void:
-	sun.shadow_bias = sun_bias_for(sun.shadow_blur, _sun_sin_elevation())
-
-## The sun shadow's depth bias at blur `blur` and sin(elevation) `sin_el` (_sun_bias).
-static func sun_bias_for(blur: float, sin_el: float) -> float:
-	var s := clampf(sin_el, sin(deg_to_rad(SUN_ELEV_MIN)), 1.0)
-	var cot := sqrt(1.0 - s * s) / s
-	var k := maxf(1.0, cot * tan(deg_to_rad(SUN_BIAS_REF_ELEV)))
-	return SUN_SHADOW_BIAS * maxf(blur, SUN_SHADOW_BLUR) / blur * k
-
-## Sun angle for Godot that undoes its PCSS bug (SUN_SOFT_REF_M): C of the cascade that holds the car, replicating
-## RendererSceneCull::_light_instance_setup_directional_shadow (frustum slice -> bounding sphere -> near plane).
-func _sun_softness() -> void:
-	if sun_soft_angle <= 0.0 or cam == null or body == null or not cam.is_inside_tree() or not body.is_inside_tree():
-		sun.light_angular_distance = 0.0; return
-	var z := sun.global_transform.basis.z.normalized()
-	var ct := cam.global_transform
-	var depth := -(ct.affine_inverse() * body.global_position).z      # the car's depth in the view
-	var near := cam.near; var far := minf(sun.directional_shadow_max_distance, cam.far)
-	var ends := [near]
-	for f: float in [sun.directional_shadow_split_1, sun.directional_shadow_split_2, sun.directional_shadow_split_3]:
-		ends.append(near + f * (far - near))
-	ends.append(far)
-	var i := 0
-	while i < 3 and depth >= ends[i + 1]: i += 1
-	var d0: float = ends[maxi(i - 1, 0)] if sun.directional_shadow_blend_splits else ends[i]
-	var d1: float = ends[i + 1]
-	var pr := cam.get_camera_projection()
-	var tx := 1.0 / pr.x.x; var ty := 1.0 / pr.y.y                  # tan of the half fov across and up
-	var pts: Array[Vector3] = []
-	var center := Vector3.ZERO
-	for d: float in [d0, d1]:
-		for sx: float in [-1.0, 1.0]:
-			for sy: float in [-1.0, 1.0]:
-				var p := ct * Vector3(sx * d * tx, sy * d * ty, -d); pts.append(p); center += p
-	center /= 8.0
-	var radius := 0.0
-	for p in pts: radius = maxf(radius, center.distance_to(p))
-	var size := float(ProjectSettings.get_setting("rendering/lights_and_shadows/directional_shadow/size", 4096))
-	radius *= size / (size - 2.0)
-	var c := z.dot(center) + radius + sun.directional_shadow_pancake_size - z.dot(body.global_position)
-	var k := SUN_SOFT_REF_M / maxf(absf(c + z.dot(ct.origin)), SUN_SOFT_MIN_M)
-	sun.light_angular_distance = minf(rad_to_deg(atan(tan(deg_to_rad(sun_soft_angle)) * k)), SUN_SOFT_MAX_DEG)
-
-## Sun shadow range d in m with splits and fade scaled from the 80 m values (formula at SUN_SHADOW_MAX_DISTANCE).
-func _set_shadow_distance(d: float) -> void:
-	var r := d / SUN_SHADOW_REF_DISTANCE
-	sun.directional_shadow_max_distance = d
-	sun.directional_shadow_split_1 = SUN_SHADOW_SPLITS.x * pow(r, SUN_SHADOW_SPLIT_EXP.x - 1.0)
-	sun.directional_shadow_split_2 = SUN_SHADOW_SPLITS.y * pow(r, SUN_SHADOW_SPLIT_EXP.y - 1.0)
-	sun.directional_shadow_split_3 = SUN_SHADOW_SPLITS.z * pow(r, SUN_SHADOW_SPLIT_EXP.z - 1.0)
-	sun.directional_shadow_fade_start = 1.0 - SUN_SHADOW_FADE_M / d
-
-## Game panel: "Soft shadows" checkbox, the softness slider (0 ... 2 × SUN_SOFT_BLUR) and the sun angle slider.
-func _add_shadow_controls(box: VBoxContainer) -> void:
-	var soft := CheckBox.new(); soft.focus_mode = Control.FOCUS_NONE
-	var k := HSlider.new(); k.min_value = 0.0; k.max_value = 2.0; k.step = 0.05; k.value = SUN_SOFT_DEFAULT_K
-	k.focus_mode = Control.FOCUS_NONE
-	k.tooltip_text = "Shadow blur × k (default %.2f; the sun angle has its own slider)" % SUN_SOFT_DEFAULT_K
-	var al := Label.new(); al.add_theme_font_size_override("font_size", 13)
-	var an := HSlider.new(); an.min_value = 0.0; an.max_value = SUN_ANGLE_MAX_DEG; an.step = 0.01
-	an.value = SUN_SOFT_ANGLE_DEG; an.focus_mode = Control.FOCUS_NONE
-	an.size_flags_horizontal = Control.SIZE_EXPAND_FILL; an.size_flags_vertical = Control.SIZE_SHRINK_CENTER
-	an.tooltip_text = ("Sun angle (shadows soften with distance from the caster, PCSS; default %.2f°).\n"
-		+ "Corrected for a Godot bug: the same softness everywhere on the track.") % SUN_SOFT_ANGLE_DEG
-	al.tooltip_text = an.tooltip_text; al.mouse_filter = Control.MOUSE_FILTER_PASS
-	var apply := func(_v = null) -> void:
-		k.editable = soft.button_pressed; an.editable = soft.button_pressed
-		_set_soft_shadows(soft.button_pressed, k.value, an.value)
-		soft.text = "Soft shadows (blur × %.2f)" % k.value; al.text = "Sun angle %.2f°" % an.value
-	var args := OS.get_cmdline_user_args()
-	soft.button_pressed = not "--hardshadows" in args
-	for a in args:
-		if a.begins_with("--softness="): k.value = float(a.substr(11))
-		if a.begins_with("--sunangle="): an.value = float(a.substr(11))
-	soft.toggled.connect(apply); k.value_changed.connect(apply); an.value_changed.connect(apply)
-	apply.call()   # (a Range outside the tree emits no value_changed)
-	box.add_child(soft); box.add_child(k)
-	# one row: "Shadow distance 350 m" + slider (80 m = the old range)
-	var dl := Label.new(); dl.add_theme_font_size_override("font_size", 13)
-	var ds := HSlider.new(); ds.min_value = SUN_SHADOW_DIST_MIN; ds.max_value = SUN_SHADOW_DIST_MAX; ds.step = 10.0
-	ds.focus_mode = Control.FOCUS_NONE; ds.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-	ds.size_flags_vertical = Control.SIZE_SHRINK_CENTER; ds.tooltip_text = "Sun shadow range (80 m = old)"
-	var dist := func(v: float) -> void:
-		_set_shadow_distance(v); dl.text = "Shadow distance %d m" % v
-	ds.value = SUN_SHADOW_MAX_DISTANCE
-	for a in args:
-		if a.begins_with("--shadowdist="): ds.value = float(a.substr(13))
-	ds.value_changed.connect(dist); dist.call(ds.value)   # (a Range outside the tree emits no value_changed)
-	var drow := HBoxContainer.new(); box.add_child(drow); drow.add_child(dl); drow.add_child(ds)
-	var arow := HBoxContainer.new(); box.add_child(arow); arow.add_child(al); arow.add_child(an)
-
-## Game panel, light group (Reloaded only): "Sun elevation" (SUN_ELEV_MIN ... _MAX degrees) and "Sun heading"
-## (0 ... 359 degrees, the horizon picture's sense: sun_rot.y = -heading) sliders, step 1. They start at the scene's
-## sun_rot (LIGHT_SCENE incl. the variant, else SUN_ROTATION_DEG) and go back to it on every track or variant change
-## (_reset_sun). --sunelev=<deg> / --sunheading=<deg> replace the scene's value on every track (they persist across
-## track changes like the other options; the slider then resets to the option's value). Moving one turns the sun
-## live and re-runs _apply_light_scene (contrast_light with the new elevation, mirror environment, the coat's glint,
-## bloom / haze) and turns the props' sun-facing shadow copies (_turn_sun_shadows): the same as that sun_rot in
-## LIGHT_SCENE. Labels: the value and the scene's value.
-func _add_sun_controls(box: VBoxContainer) -> void:
-	for a in OS.get_cmdline_user_args():
-		if a.begins_with("--sunelev="): sun_elev_cli = clampf(float(a.substr(10)), SUN_ELEV_MIN, SUN_ELEV_MAX)
-		if a.begins_with("--sunheading="): sun_heading_cli = fposmod(float(a.substr(13)), 360.0)
-	_reset_sun()
-	var mk := func(lo: float, hi: float, tip: String, on_change: Callable) -> Array:
-		var l := Label.new(); l.add_theme_font_size_override("font_size", 13)
-		l.add_theme_color_override("font_color", Color(1, 0.85, 0.3))
-		var sl := HSlider.new(); sl.min_value = lo; sl.max_value = hi; sl.step = 1.0
-		sl.focus_mode = Control.FOCUS_NONE; sl.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-		sl.size_flags_vertical = Control.SIZE_SHRINK_CENTER
-		sl.tooltip_text = tip; l.tooltip_text = tip; l.mouse_filter = Control.MOUSE_FILTER_PASS
-		sl.value_changed.connect(on_change)
-		var row := HBoxContainer.new(); box.add_child(row); row.add_child(l); row.add_child(sl)
-		return [l, sl]
-	var e: Array = mk.call(SUN_ELEV_MIN, SUN_ELEV_MAX,
-		"Sun height above the horizon in degrees (track = the scene's value; reset on a track change).\n"
-		+ "Sun and ambient energy stay the scene's: a level surface gets L = sun × sin(elevation) + ambient (lower = darker)",
-		func(v: float) -> void: sun_elev_set = v; _apply_light_scene())
-	var h: Array = mk.call(0.0, 359.0,
-		"Sun direction in degrees as in the horizon picture (0 = its x = 0, growing with x; reset on a track change)",
-		func(v: float) -> void: sun_heading_set = v; _apply_light_scene())
-	sun_elev_label = e[0]; sun_elev_slider = e[1]; sun_heading_label = h[0]; sun_heading_slider = h[1]
-	_apply_light_scene()
-
-## Game panel, light group (Reloaded only): "Ambient" slider, 0 ... AMBIENT_K_MAX × the track's ambient (LIGHT_SCENE),
-## default 1, --ambient=<k>; applied at once (_apply_light_scene). The label shows the resulting ambient energy.
-func _add_ambient_control(box: VBoxContainer) -> void:
-	for a in OS.get_cmdline_user_args():
-		if a.begins_with("--ambient="): ambient_k = clampf(float(a.substr(10)), 0.0, AMBIENT_K_MAX)
-	ambient_label = Label.new(); ambient_label.add_theme_font_size_override("font_size", 13)
-	ambient_label.add_theme_color_override("font_color", Color(1, 0.85, 0.3))
-	var sl := HSlider.new(); sl.min_value = 0.0; sl.max_value = AMBIENT_K_MAX; sl.step = 0.05; sl.value = ambient_k
-	sl.focus_mode = Control.FOCUS_NONE; sl.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-	sl.size_flags_vertical = Control.SIZE_SHRINK_CENTER
-	sl.tooltip_text = "Ambient light × k on top of the track's own value (1 = default; base %.2f)" % AMBIENT_ENERGY
-	sl.value_changed.connect(func(v: float) -> void: ambient_k = v; _apply_light_scene())
-	var row := HBoxContainer.new(); box.add_child(row); row.add_child(ambient_label); row.add_child(sl)
-	_apply_light_scene()
-
-## Game panel, light group (Reloaded only): "Brightness" slider BRIGHTNESS_K_MIN ... _MAX × the track's brightness
-## (LIGHT_SCENE), default 1, --brightness=<k>; scales sun and ambient together (same contrast); applied at once
-## (_apply_light_scene). The label shows the resulting ambient and sun energy before the shadow contrast.
-func _add_brightness_control(box: VBoxContainer) -> void:
-	for a in OS.get_cmdline_user_args():
-		if a.begins_with("--brightness="): brightness_k = clampf(float(a.substr(13)), BRIGHTNESS_K_MIN, BRIGHTNESS_K_MAX)
-	brightness_label = Label.new(); brightness_label.add_theme_font_size_override("font_size", 13)
-	brightness_label.add_theme_color_override("font_color", Color(1, 0.85, 0.3))
-	var sl := HSlider.new(); sl.min_value = BRIGHTNESS_K_MIN; sl.max_value = BRIGHTNESS_K_MAX; sl.step = 0.05
-	sl.value = brightness_k
-	sl.focus_mode = Control.FOCUS_NONE; sl.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-	sl.size_flags_vertical = Control.SIZE_SHRINK_CENTER
-	sl.tooltip_text = "Sun and ambient × k together on top of the track's own brightness (1 = default; contrast unchanged)"
-	brightness_label.tooltip_text = sl.tooltip_text; brightness_label.mouse_filter = Control.MOUSE_FILTER_PASS
-	sl.value_changed.connect(func(v: float) -> void: brightness_k = v; _apply_light_scene())
-	var row := HBoxContainer.new(); box.add_child(row); row.add_child(brightness_label); row.add_child(sl)
-	_apply_light_scene()
-
-## Game panel, light group (Reloaded only): "Shadow contrast" slider -1 ... 1 (SHADOW_CONTRAST_MAX_REDUCTION,
-## SHADOW_FLATTEN_MAX), default 0, --shadowcontrast=<c>; added to the track's LIGHT_SCENE contrast; applied at once
-## (_apply_light_scene). The label shows the final ambient and sun energy.
-func _add_shadow_contrast_control(box: VBoxContainer) -> void:
-	for a in OS.get_cmdline_user_args():
-		if a.begins_with("--shadowcontrast="): shadow_contrast = clampf(float(a.substr(17)), -1.0, 1.0)
-	contrast_label = Label.new(); contrast_label.add_theme_font_size_override("font_size", 13)
-	contrast_label.add_theme_color_override("font_color", Color(1, 0.85, 0.3))
-	var sl := HSlider.new(); sl.min_value = -1.0; sl.max_value = 1.0; sl.step = 0.05; sl.value = shadow_contrast
-	sl.focus_mode = Control.FOCUS_NONE; sl.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-	sl.size_flags_vertical = Control.SIZE_SHRINK_CENTER
-	sl.tooltip_text = ("c > 0, darker shadows: ambient × (1 - %.1f c); c < 0, weaker shadows: ambient + %.1f |c| × (L - ambient);\n"
-		+ "the sun set so that a level sunlit surface keeps its brightness L (0 = default look)") % [
-		SHADOW_CONTRAST_MAX_REDUCTION, SHADOW_FLATTEN_MAX]
-	contrast_label.tooltip_text = sl.tooltip_text; contrast_label.mouse_filter = Control.MOUSE_FILTER_PASS
-	sl.value_changed.connect(func(v: float) -> void: shadow_contrast = v; _apply_light_scene())
-	var row := HBoxContainer.new(); box.add_child(row); row.add_child(contrast_label); row.add_child(sl)
-	_add_shadow_min_control(box)
-	_apply_light_scene()
-
-## Game panel, light group: "Low-sun shadow" d (0 ... SHADOW_MIN_MAX, default SHADOW_MIN_DEFAULT, --shadowmin=<d>):
-## the sun carries at least d of a level sunlit surface's brightness L (shadow_floor, before the shadow contrast).
-func _add_shadow_min_control(box: VBoxContainer) -> void:
-	for a in OS.get_cmdline_user_args():
-		if a.begins_with("--shadowmin="): shadow_min = clampf(float(a.substr(12)), 0.0, SHADOW_MIN_MAX)
-	shadow_min_label = Label.new(); shadow_min_label.add_theme_font_size_override("font_size", 13)
-	shadow_min_label.add_theme_color_override("font_color", Color(1, 0.85, 0.3))
-	var sl := HSlider.new(); sl.min_value = 0.0; sl.max_value = SHADOW_MIN_MAX; sl.step = 0.05; sl.value = shadow_min
-	sl.focus_mode = Control.FOCUS_NONE; sl.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-	sl.size_flags_vertical = Control.SIZE_SHRINK_CENTER
-	sl.tooltip_text = ("Low sun: the sun carries at least this part of a level sunlit surface's brightness L\n"
-		+ "(ambient <= (1 - d) L, L unchanged; shadows at least that much darker before the shadow contrast;\n"
-		+ "0 = off, default %.2f; a sun at 50° carries 0.60)") % SHADOW_MIN_DEFAULT
-	shadow_min_label.tooltip_text = sl.tooltip_text; shadow_min_label.mouse_filter = Control.MOUSE_FILTER_PASS
-	sl.value_changed.connect(func(v: float) -> void: shadow_min = v; _apply_light_scene())
-	var row := HBoxContainer.new(); box.add_child(row); row.add_child(shadow_min_label); row.add_child(sl)
-
-## Game panel, in the light group below the sun / shadow rows (Reloaded only): "Tunnel lights" at the lamps painted
-## in the tunnels (track_lights.gd; --nolights = off), their "Light strength" slider (--lightstrength=<k>) and the
-## "Light distance" slider (TrackLights.distance, 0.5 ... 2 × the fade distances FADE_NEAR 150 m / FADE_FAR 250 m;
-## --lightdistance=<k> as a factor, or <m> > 10 as the full-energy distance in metres), "Car shadows from lights"
-## (TrackLights.shadow_count 0 ... SHADOW_MAX 16, default 8, --lightshadows=<n>), "Light shadow threshold"
-## (TrackLights.shadow_min 0 ... SHADOW_MIN_MAX, default SHADOW_MIN_SCORE 0.05, --lightshadowmin=<f>) and "Light shadow
-## opacity" (TrackLights.shadow_opacity 0 ... 1, default 0.8, --lightshadowopacity=<f>).
-func _add_tunnel_light_controls(box: VBoxContainer) -> void:
-	var args := OS.get_cmdline_user_args()
-	TrackLights.enabled = not "--nolights" in args
-	for a in args:
-		if a.begins_with("--lightstrength="): TrackLights.strength = clampf(float(a.substr(16)), 0.0, 2.0)
-		if a.begins_with("--lightdistance="):
-			var v := float(a.substr(16))
-			if v > 10.0: v /= TrackLights.FADE_NEAR                   # metres of full energy
-			TrackLights.distance = clampf(v, TrackLights.DISTANCE_MIN, TrackLights.DISTANCE_MAX)
-		if a.begins_with("--lightshadows="): TrackLights.shadow_count = clampi(int(a.substr(15)), 0, TrackLights.SHADOW_MAX)
-		if a.begins_with("--lightshadowopacity="): TrackLights.shadow_opacity = clampf(float(a.substr(21)), 0.0, 1.0)
-		if a.begins_with("--lightshadowmin="): TrackLights.shadow_min = clampf(float(a.substr(17)), 0.0, TrackLights.SHADOW_MIN_MAX)
-	var lights := CheckBox.new(); lights.text = "Tunnel lights (at the lamps painted in the tunnels)"
-	lights.focus_mode = Control.FOCUS_NONE; lights.button_pressed = TrackLights.enabled
-	for k in ["font_color", "font_pressed_color", "font_hover_color", "font_hover_pressed_color"]:
-		lights.add_theme_color_override(k, Color(1, 0.85, 0.3))
-	lights.toggled.connect(func(on: bool) -> void: TrackLights.enabled = on)
-	box.add_child(lights)
-	var ll := Label.new(); ll.add_theme_font_size_override("font_size", 13)
-	ll.add_theme_color_override("font_color", Color(1, 0.85, 0.3))
-	var ls := HSlider.new(); ls.min_value = 0.0; ls.max_value = 2.0; ls.step = 0.05; ls.value = TrackLights.strength
-	ls.focus_mode = Control.FOCUS_NONE; ls.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-	ls.size_flags_vertical = Control.SIZE_SHRINK_CENTER; ls.tooltip_text = "Energy of the tunnel lights (1 = default)"
-	var set_ls := func(v: float) -> void: TrackLights.strength = v; ll.text = "Light strength × %.2f" % v
-	ls.value_changed.connect(set_ls); set_ls.call(ls.value)
-	var lrow := HBoxContainer.new(); box.add_child(lrow); lrow.add_child(ll); lrow.add_child(ls)
-	var dl := Label.new(); dl.add_theme_font_size_override("font_size", 13)
-	dl.add_theme_color_override("font_color", Color(1, 0.85, 0.3))
-	var ds := HSlider.new(); ds.min_value = TrackLights.DISTANCE_MIN; ds.max_value = TrackLights.DISTANCE_MAX; ds.step = 0.05
-	ds.value = TrackLights.distance
-	ds.focus_mode = Control.FOCUS_NONE; ds.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-	ds.size_flags_vertical = Control.SIZE_SHRINK_CENTER
-	ds.tooltip_text = ("How far the lights reach full energy (× %.0f m, fading out to × %.0f m). Beyond about 1.4 the pool of %d " \
-		+ "lights can run out on the busiest track (CY3): the nearest lamps keep their light, the farthest go dark") % [
-		TrackLights.FADE_NEAR, TrackLights.FADE_FAR, TrackLights.POOL_SIZE]
-	dl.tooltip_text = ds.tooltip_text; dl.mouse_filter = Control.MOUSE_FILTER_PASS
-	var set_ds := func(v: float) -> void:
-		TrackLights.distance = v
-		dl.text = "Light distance %.0f m (to %.0f m)" % [TrackLights.fade_near(), TrackLights.fade_far()]
-	ds.value_changed.connect(set_ds); set_ds.call(ds.value)
-	var drow := HBoxContainer.new(); box.add_child(drow); drow.add_child(dl); drow.add_child(ds)
-	var sl := Label.new(); sl.add_theme_font_size_override("font_size", 13)
-	sl.add_theme_color_override("font_color", Color(1, 0.85, 0.3))
-	var ss := HSlider.new(); ss.min_value = 0; ss.max_value = TrackLights.SHADOW_MAX; ss.step = 1
-	ss.value = TrackLights.shadow_count
-	ss.focus_mode = Control.FOCUS_NONE; ss.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-	ss.size_flags_vertical = Control.SIZE_SHRINK_CENTER
-	ss.tooltip_text = ("The lights contributing most at the car cast a shadow of the car (only the car casts; 0 = off,\n"
-		+ "default 8; only lights above the threshold; fades in / out over %.1f s)") % TrackLights.SHADOW_FADE_TIME
-	sl.tooltip_text = ss.tooltip_text; sl.mouse_filter = Control.MOUSE_FILTER_PASS
-	var set_ss := func(v: float) -> void:
-		TrackLights.shadow_count = int(v); sl.text = "Car shadows from lights %d" % int(v)
-	ss.value_changed.connect(set_ss); set_ss.call(ss.value)
-	var srow := HBoxContainer.new(); box.add_child(srow); srow.add_child(sl); srow.add_child(ss)
-	var tl := Label.new(); tl.add_theme_font_size_override("font_size", 13)
-	tl.add_theme_color_override("font_color", Color(1, 0.85, 0.3))
-	var ts := HSlider.new(); ts.min_value = 0.0; ts.max_value = TrackLights.SHADOW_MIN_MAX; ts.step = 0.01
-	ts.value = TrackLights.shadow_min
-	ts.focus_mode = Control.FOCUS_NONE; ts.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-	ts.size_flags_vertical = Control.SIZE_SHRINK_CENTER
-	ts.tooltip_text = ("A light casts the car's shadow only if it contributes at least this at the car\n"
-		+ "(energy × falloff; 1 = a unit light at 1 m; default %.2f)") % TrackLights.SHADOW_MIN_SCORE
-	tl.tooltip_text = ts.tooltip_text; tl.mouse_filter = Control.MOUSE_FILTER_PASS
-	var set_ts := func(v: float) -> void:
-		TrackLights.shadow_min = v; tl.text = "Light shadow threshold %.2f" % v
-	ts.value_changed.connect(set_ts); set_ts.call(ts.value)
-	var trow := HBoxContainer.new(); box.add_child(trow); trow.add_child(tl); trow.add_child(ts)
-	var ol := Label.new(); ol.add_theme_font_size_override("font_size", 13)
-	ol.add_theme_color_override("font_color", Color(1, 0.85, 0.3))
-	var ops := HSlider.new(); ops.min_value = 0.0; ops.max_value = 1.0; ops.step = 0.05; ops.value = TrackLights.shadow_opacity
-	ops.focus_mode = Control.FOCUS_NONE; ops.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-	ops.size_flags_vertical = Control.SIZE_SHRINK_CENTER
-	ops.tooltip_text = "Opacity of the car's shadows from the lights (1 = the light is fully blocked)"
-	ol.tooltip_text = ops.tooltip_text; ol.mouse_filter = Control.MOUSE_FILTER_PASS
-	var set_os := func(v: float) -> void:
-		TrackLights.shadow_opacity = v; ol.text = "Light shadow opacity %.2f" % v
-	ops.value_changed.connect(set_os); set_os.call(ops.value)
-	var orow := HBoxContainer.new(); box.add_child(orow); orow.add_child(ol); orow.add_child(ops)
-
-## Game panel, light group below the track lights (Reloaded only, car_lights.gd): "Headlights" Auto / On / Off
-## (CarLights.mode, --headlights=auto|on|off; Auto = on in the LIGHT_SCENE "dark" scenes and in tunnels), "Headlight
-## strength" (CarLights.head_strength 0 ... 2, --headlightstrength=<k>: beams and lens glow), "Headlight range"
-## (CarLights.head_range HEAD_RANGE_MIN ... _MAX m, --headlightrange=<m>), "Tail light glow" (CarLights.tail_strength
-## 0 ... 2, --tailglow=<k>: tail glow and the red light behind the car) and "Brake light glow" (CarLights.brake_strength
-## 0 ... 2, --brakeglow=<k>).
-func _add_car_light_controls(box: VBoxContainer) -> void:
-	for a in OS.get_cmdline_user_args():
-		if a.begins_with("--headlights="): CarLights.mode = maxi(["auto", "on", "off"].find(a.substr(13).to_lower()), 0)
-		if a.begins_with("--headlightstrength="): CarLights.head_strength = clampf(float(a.substr(20)), 0.0, 2.0)
-		if a.begins_with("--headlightrange="):
-			CarLights.head_range = clampf(float(a.substr(17)), CarLights.HEAD_RANGE_MIN, CarLights.HEAD_RANGE_MAX)
-		if a.begins_with("--tailglow="): CarLights.tail_strength = clampf(float(a.substr(11)), 0.0, 2.0)
-		if a.begins_with("--brakeglow="): CarLights.brake_strength = clampf(float(a.substr(12)), 0.0, 2.0)
-	var yellow := Color(1, 0.85, 0.3)
-	var l := Label.new(); l.add_theme_font_size_override("font_size", 13)
-	l.add_theme_color_override("font_color", yellow); l.text = "Headlights"
-	var ob := OptionButton.new(); ob.focus_mode = Control.FOCUS_NONE
-	ob.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-	for t in ["Auto (dark scenes and tunnels)", "On", "Off"]: ob.add_item(t)
-	ob.select(CarLights.mode)
-	ob.tooltip_text = "The car's headlights and tail lights. Auto: on in the dark scenes (every T variant, TR3, TR4, TR7)\nand in tunnels (faded with the tunnel amount). Brake lights glow on every track"
-	l.tooltip_text = ob.tooltip_text; l.mouse_filter = Control.MOUSE_FILTER_PASS
-	ob.item_selected.connect(func(i: int) -> void: CarLights.mode = i)
-	var row := HBoxContainer.new(); box.add_child(row); row.add_child(l); row.add_child(ob)
-	var mk := func(lo: float, hi: float, step: float, v: float, tip: String, on_change: Callable) -> void:
-		var sl := Label.new(); sl.add_theme_font_size_override("font_size", 13)
-		sl.add_theme_color_override("font_color", yellow)
-		var s := HSlider.new(); s.min_value = lo; s.max_value = hi; s.step = step; s.value = v
-		s.focus_mode = Control.FOCUS_NONE; s.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-		s.size_flags_vertical = Control.SIZE_SHRINK_CENTER
-		s.tooltip_text = tip; sl.tooltip_text = tip; sl.mouse_filter = Control.MOUSE_FILTER_PASS
-		s.value_changed.connect(func(x: float) -> void: sl.text = on_change.call(x))
-		sl.text = on_change.call(v)
-		var r := HBoxContainer.new(); box.add_child(r); r.add_child(sl); r.add_child(s)
-	mk.call(0.0, 2.0, 0.05, CarLights.head_strength, "Headlight beams and lens glow (1 = default)",
-		func(x: float) -> String: CarLights.head_strength = x; return "Headlight strength × %.2f" % x)
-	mk.call(CarLights.HEAD_RANGE_MIN, CarLights.HEAD_RANGE_MAX, 5.0, CarLights.head_range,
-		"Where the headlight beams end (spot range, %.0f m = default)" % CarLights.HEAD_RANGE,
-		func(x: float) -> String: CarLights.head_range = x; return "Headlight range %.0f m" % x)
-	mk.call(0.0, 2.0, 0.05, CarLights.tail_strength, "Tail light glow with the lights on and its red light on the road (1 = default)",
-		func(x: float) -> String: CarLights.tail_strength = x; return "Tail light glow × %.2f" % x)
-	mk.call(0.0, 2.0, 0.05, CarLights.brake_strength, "Brake light glow and its red light on the road, every track (1 = default)",
-		func(x: float) -> String: CarLights.brake_strength = x; return "Brake light glow × %.2f" % x)
-
-## Game panel, light group below "Light strength" (Reloaded only): "Light glow" slider 0 ... 2, default 1, --glow=<k>:
-## the gain of the emissive painted lights (lights/emissive_<T>.json, TRACK_EMISSION); 0 = the look without them.
-## --glowview shows their mask in magenta.
-func _add_glow_control(box: VBoxContainer) -> void:
-	var args := OS.get_cmdline_user_args()
-	glow_view = "--glowview" in args
-	for a in args:
-		if a.begins_with("--glow="): glow_gain = clampf(float(a.substr(7)), 0.0, 2.0)
-	var gl := Label.new(); gl.add_theme_font_size_override("font_size", 13)
-	gl.add_theme_color_override("font_color", Color(1, 0.85, 0.3))
-	var gs := HSlider.new(); gs.min_value = 0.0; gs.max_value = 2.0; gs.step = 0.05; gs.value = glow_gain
-	gs.focus_mode = Control.FOCUS_NONE; gs.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-	gs.size_flags_vertical = Control.SIZE_SHRINK_CENTER
-	gs.tooltip_text = "Glow of the lights painted into the track textures (1 = default, 0 = off);\nthe car reflects them"
-	gl.tooltip_text = gs.tooltip_text; gl.mouse_filter = Control.MOUSE_FILTER_PASS
-	var set_g := func(v: float) -> void: _set_glow(v); gl.text = "Light glow × %.2f" % v
-	gs.value_changed.connect(set_g); set_g.call(gs.value)
-	var row := HBoxContainer.new(); box.add_child(row); row.add_child(gl); row.add_child(gs)
-	_add_far_glow_control(box)
-
-## Game panel, below "Light glow" (Reloaded only): "Far glow" slider 0 ... FAR_GLOW_MAX, default FAR_GLOW_DEFAULT,
-## --farglow=<k>: how far the emission of the painted lights and glowing sprites is pulled from the mean towards the
-## peak mip chain (FAR_GLOW_DEFAULT), so far thin lights keep their brightness and halo; 0 = the old look.
-func _add_far_glow_control(box: VBoxContainer) -> void:
-	for a in OS.get_cmdline_user_args():
-		if a.begins_with("--farglow="): far_glow = clampf(float(a.substr(10)), 0.0, FAR_GLOW_MAX)
-	var fl := Label.new(); fl.add_theme_font_size_override("font_size", 13)
-	fl.add_theme_color_override("font_color", Color(1, 0.85, 0.3))
-	var fs := HSlider.new(); fs.min_value = 0.0; fs.max_value = FAR_GLOW_MAX; fs.step = 0.05; fs.value = far_glow
-	fs.focus_mode = Control.FOCUS_NONE; fs.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-	fs.size_flags_vertical = Control.SIZE_SHRINK_CENTER
-	fs.tooltip_text = "Keeps far thin lights (obelisks, tubes, neon 100 ... 500 m away) bright, so they bloom too\n(1 = default, 0 = the old look: they fade into their dark surroundings); near lights are unchanged"
-	fl.tooltip_text = fs.tooltip_text; fl.mouse_filter = Control.MOUSE_FILTER_PASS
-	var set_f := func(v: float) -> void: far_glow = v; fl.text = "Far glow × %.2f" % v; _set_far_glow(v)
-	fs.value_changed.connect(set_f); set_f.call(fs.value)
-	var row := HBoxContainer.new(); box.add_child(row); row.add_child(fl); row.add_child(fs)
-
-## "Far glow" on the track materials (uniform) and the sprite textures (composed per byte: TR4's 32 textures
-## about 20 ms).
-func _set_far_glow(k: float) -> void:
-	far_glow = k
-	for m in emissive_mats: m.set_shader_parameter("far_glow", k)
-	for t in far_glow_texs: _compose_far_glow(t)
-
-## Game panel, light group below "Light glow" (Reloaded only): "Bloom" slider 0 ... BLOOM_K_MAX (default 1, --bloom=<k>)
-## × the track's bloom (glow intensity, 0 = glow off) and "Haze" slider 0 ... HAZE_K_MAX (default 1, --haze=<k>)
-## × the track's haze density (0 = fog off); applied at once (_apply_post).
-func _add_post_controls(box: VBoxContainer) -> void:
-	for a in OS.get_cmdline_user_args():
-		if a.begins_with("--bloom="): bloom_k = clampf(float(a.substr(8)), 0.0, BLOOM_K_MAX)
-		if a.begins_with("--haze="): haze_k = clampf(float(a.substr(7)), 0.0, HAZE_K_MAX)
-	var mk := func(lo: float, hi: float, v: float, tip: String, on_change: Callable) -> Label:
-		var l := Label.new(); l.add_theme_font_size_override("font_size", 13)
-		l.add_theme_color_override("font_color", Color(1, 0.85, 0.3))
-		var sl := HSlider.new(); sl.min_value = lo; sl.max_value = hi; sl.step = 0.05; sl.value = v
-		sl.focus_mode = Control.FOCUS_NONE; sl.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-		sl.size_flags_vertical = Control.SIZE_SHRINK_CENTER
-		sl.tooltip_text = tip; l.tooltip_text = tip; l.mouse_filter = Control.MOUSE_FILTER_PASS
-		sl.value_changed.connect(on_change)
-		var row := HBoxContainer.new(); box.add_child(row); row.add_child(l); row.add_child(sl)
-		return l
-	bloom_label = mk.call(0.0, BLOOM_K_MAX, bloom_k,
-		"Halo around the bright HDR lights (emissive lamps, neon, the car's sun glint) × the track's bloom;\n0 = off. Sky and sunlit surfaces stay below the threshold",
-		func(v: float) -> void: bloom_k = v; _apply_post())
-	haze_label = mk.call(0.0, HAZE_K_MAX, haze_k,
-		"Distance haze (depth fog) × the track's density, in the colour of the horizon at the skyline;\n0 = off. The horizon picture itself is not fogged",
-		func(v: float) -> void: haze_k = v; _apply_post())
-	_apply_post()
 
 ## Game panel, light group below "Haze" (Reloaded only): "Horizon mirror" Auto / On / Off (--horizonmirror=auto|on|off,
 ## default auto): Auto = the horizon JSON's mirror flag (the EXE's table) or the HORIZON_MIRROR override (CL3, TR1,
@@ -2644,7 +1440,7 @@ func _process(dt: float) -> void:
 	if road != null and road.knocked != prop_drawn: _draw_props()
 	_animate_props()
 	_update_camera(dt, rh)
-	_sun_softness()                                         # after the camera (SUN_SOFT_REF_M)
+	scene_light.sun_softness()                              # after the camera (SceneLight.SUN_SOFT_REF_M)
 	game_hud.step(dt, car, road, not cockpit.visible)       # tachometer and map outside the cockpit view
 	_place_panels()                                         # below the HUD's bar (start lights, F8)
 	_tunnel_light(dt)
@@ -2831,15 +1627,16 @@ func _update_mirror() -> void:
 	if fill == null:
 		mirror_cam.environment = null
 	else:
-		if mirror_env == null: mirror_env = env.duplicate()
-		mirror_env.background_mode = Environment.BG_COLOR; mirror_env.background_color = fill
-		mirror_env.ambient_light_energy = env.ambient_light_energy
-		mirror_cam.environment = mirror_env
+		if scene_light.mirror_env == null: scene_light.mirror_env = env.duplicate()
+		var me := scene_light.mirror_env
+		me.background_mode = Environment.BG_COLOR; me.background_color = fill
+		me.ambient_light_energy = env.ambient_light_energy
+		mirror_cam.environment = me
 
 ## Tunnel look of the car by the camera's place on the road (TrackModes.tunnel_amount). The scene light is not
-## touched in tunnels (see the note at AMBIENT_ENERGY); the tunnel lights (track_lights.gd) follow the camera.
+## touched in tunnels (see the "Tunnels" note in scene_light.gd); the tunnel lights (track_lights.gd) follow the camera.
 ## Should a tunnel light fade or lift the ambient again, it must work relative to the track's value set by
-## _apply_light_scene (LIGHT_SCENE × "Ambient" × "Brightness", shadow contrast), not to AMBIENT_ENERGY.
+## SceneLight.apply (LIGHT_SCENE × "Ambient" × "Brightness", shadow contrast), not to SceneLight.AMBIENT_ENERGY.
 func _tunnel_light(dt: float) -> void:
 	var t := 0.0; var seg := 0
 	if road != null:
@@ -2862,7 +1659,7 @@ func _tunnel_light(dt: float) -> void:
 func car_light_target() -> float:
 	var t := 0.0
 	if road != null: t = TrackModes.tunnel_amount(road, car.segment, car.pos)
-	return CarLights.target(scene_dark and road != null, t)
+	return CarLights.target(scene_light.dark and road != null, t)
 
 func _car_lights(dt: float) -> void:
 	if car_mesh == null: return

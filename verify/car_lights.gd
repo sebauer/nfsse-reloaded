@@ -1,5 +1,5 @@
 extends SceneTree
-# Car lights (car_lights.gd, lights/cars.json, main.gd LIGHT_SCENE "dark", car_mesh.gd LAMP_GLSL). Headless:
+# Car lights (car_lights.gd, lights/cars.json, scene_light.gd LIGHT_SCENE "dark", car_mesh.gd LAMP_GLSL). Headless:
 #   Godot --headless --path . -s res://verify/car_lights.gd [-- --track=TR4]
 #   Godot --headless --path . -s res://verify/car_lights.gd -- --write     (re-measures lights/cars.json, see below)
 #     1. Lamps: for every car of cars/ with an exported model, lights/cars.json has an entry and it is our measurement
@@ -31,7 +31,6 @@ extends SceneTree
 #        (tail_glow - tail_only = 0), braking: lit above the bloom threshold.
 #     --write: re-measures every car by its rule (keeps rules, brake_only and notes) and writes lights/cars.json.
 #     Prints PASS / FAIL, exits 1 on a FAIL.
-const MainScript := preload("res://main.gd")
 const FRONT_ZONE := 0.6       # m from the body's front / rear end: where the lens / tail texels are taken
 const SYM := 0.03             # m: left and right lamp measured separately, mirrored
 var fails := 0
@@ -252,14 +251,14 @@ func _write() -> void:
 
 func _check_when() -> void:
 	for t in DirAccess.get_directories_at("res://tracks"):
-		var std_dark: bool = MainScript.light_scene(t, "").get("dark", false)
+		var std_dark: bool = SceneLight.light_scene(t, "").get("dark", false)
 		_expect(std_dark == (t in ["TR3", "TR4", "TR7"]), "%s: dark %s" % [t, std_dark])
-		_expect(float(MainScript.light_scene(t, "").get("head", 1.0)) == 1.0, "%s: headlight factor not 1" % t)
+		_expect(float(SceneLight.light_scene(t, "").get("head", 1.0)) == 1.0, "%s: headlight factor not 1" % t)
 		if DirAccess.dir_exists_absolute("res://tracks/%s/var/T" % t):
-			_expect(MainScript.light_scene(t, "T").get("dark", false) == true, "%s T: not dark" % t)
-			_expect(float(MainScript.light_scene(t, "T").get("head", 1.0)) == 0.5, "%s T: headlight factor not 0.5" % t)
+			_expect(SceneLight.light_scene(t, "T").get("dark", false) == true, "%s T: not dark" % t)
+			_expect(float(SceneLight.light_scene(t, "T").get("head", 1.0)) == 0.5, "%s T: headlight factor not 0.5" % t)
 		if DirAccess.dir_exists_absolute("res://tracks/%s/var/R" % t):
-			_expect(MainScript.light_scene(t, "R").get("dark", false) == std_dark, "%s R: dark differs from the standard" % t)
+			_expect(SceneLight.light_scene(t, "R").get("dark", false) == std_dark, "%s R: dark differs from the standard" % t)
 	var m0 := CarLights.mode
 	CarLights.mode = CarLights.ON; _expect(CarLights.target(false, 0.0) == 1.0, "On: target not 1")
 	CarLights.mode = CarLights.OFF; _expect(CarLights.target(true, 1.0) == 0.0, "Off: target not 0")
@@ -298,7 +297,7 @@ func _emis(m: ShaderMaterial, which: String) -> float:
 ## (green), each a whole 254 component inside a listed rect, the others none; with the tail lights on and no brake
 ## they get no glow (tail_glow - tail_only = 0), braking they glow like the rest (tail_only 0).
 func _check_brake_only() -> void:
-	var th: float = MainScript.GLOW_HDR_THRESHOLD
+	var th: float = SceneLight.GLOW_HDR_THRESHOLD
 	for car in _cars():
 		var listed: bool = CarLights.data().get(car, {}).has("brake_only")
 		var mesh := CarMesh.create(car)
@@ -331,7 +330,7 @@ func _check_brake_only() -> void:
 		cl.queue_free(); holder.queue_free()
 
 func _check_states() -> void:
-	var th: float = MainScript.GLOW_HDR_THRESHOLD
+	var th: float = SceneLight.GLOW_HDR_THRESHOLD
 	var mesh := CarMesh.create("DVIPER")
 	if mesh == null: print("  (no DVIPER model: states skipped)"); return
 	var holder := Node3D.new(); root.add_child(holder); holder.add_child(mesh)
@@ -387,7 +386,7 @@ func _check_states() -> void:
 		var m := l[0] as ShaderMaterial
 		if m.get_shader_parameter("mat_tex") == null: continue
 		_expect(m.get_shader_parameter("tail_glow") == cl.tail_glow and m.get_shader_parameter("head_glow") == cl.lens_glow, "a material without the glow")
-	# the beam on the track (main.gd TRACK_SHADER light()): the projector gives the road HEAD_ROAD × ROAD(d) at the
+	# the beam on the track (track_material.gd TRACK_SHADER light()): the projector gives the road HEAD_ROAD × ROAD(d) at the
 	# shader's incidence max(h / d, HEAD_K); both lamps' knee stays below the bloom threshold; only the headlights
 	# carry the track shader's mark (light_specular = HEAD_SPECULAR; the pool lights have 0.5)
 	_expect(2.0 * CarLights.HEAD_WHITE < th, "knee: two lamps add up to %.2f, threshold %.2f" % [2.0 * CarLights.HEAD_WHITE, th])
@@ -423,11 +422,11 @@ func _process(_dt: float) -> bool:
 			if near >= 3: main._start_at(s); break
 	if f < 90: return false
 	var cl: CarLights = main.car_lights
-	var dark: bool = main.scene_dark
+	var dark: bool = main.scene_light.dark
 	var on: bool = CarLights.mode == CarLights.ON or (CarLights.mode == CarLights.AUTO and (dark or main.car_light_target() > 0.0))
 	_expect(cl.head.size() == 2 and cl.head[0].visible == on, "%s: headlights %s, expected %s" % [track, cl.head[0].visible if cl.head.size() > 0 else null, on])
 	_expect(main.sun.shadow_caster_mask & CarLights.HEAD_SHADOW_LAYER == 0, "the sun casts the lamp-facing copies")
-	var want_head := float(MainScript.light_scene(track, main.variant).get("head", 1.0))
+	var want_head := float(SceneLight.light_scene(track, main.variant).get("head", 1.0))
 	_expect(cl.scene_head == want_head, "%s: scene headlight factor %.2f, expected %.2f" % [track, cl.scene_head, want_head])
 	if on and main.road != null:
 		var used := cl.prop_used

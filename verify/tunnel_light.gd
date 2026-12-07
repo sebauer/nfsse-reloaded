@@ -100,7 +100,7 @@ func _process_check() -> bool:
 		print("TR1 %d ... %d: light %s" % [arches[arch_i][0], arches[arch_i][1], "unchanged" if fails == 0 else "CHANGED"])
 		arch_i += 1; seg = 0
 		if arch_i >= arches.size():
-			_expect(ref == Vector2(main.get("AMBIENT_ENERGY"), main.get("SUN_ENERGY")), "open-road values = AMBIENT_ENERGY / SUN_ENERGY")
+			_expect(ref == Vector2(SceneLight.AMBIENT_ENERGY, SceneLight.SUN_ENERGY), "open-road values = AMBIENT_ENERGY / SUN_ENERGY")
 			print("tunnel_light: " + ("PASS" if fails == 0 else "FAIL"))
 			return true
 	return false

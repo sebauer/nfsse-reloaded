@@ -13,9 +13,9 @@ surface shows about the texture's own colour (sun 0.8 at 50° elevation + neutra
 linear tonemapper at exposure 1: no filmic or AgX desaturation, and the horizon picture passes through
 unchanged like the track. Shadows keep the ambient part (40 %). The sun's shadow uses small biases (0.02 m,
 normal bias 0.5) with sharp near splits, so the car's shadow meets the tyres (Godot's defaults 0.1 / 2.0 over
-100 m left a visible gap). Values at the top of `main.gd`.
+100 m left a visible gap). Values at the top of `scene_light.gd`.
 
-Light scene per track (Reloaded only, `main.gd` `LIGHT_SCENE`, `_apply_light_scene`): a factor on the ambient and one on
+Light scene per track (Reloaded only, `scene_light.gd` `LIGHT_SCENE`, `apply`): a factor on the ambient and one on
 the sun per track, 1.0 for every track not listed (and the test ground). TR3 ambient 0.75 and TR4 ambient 0.6 are
 untuned starting guesses (the author found the ambient too high on most tracks, TR3 and TR4 above all; TR1 is right
 as it is). On top, the game panel's "Ambient" slider in the light group (yellow, 0 ... 1.5 × the track's value,
@@ -41,20 +41,20 @@ and stretch every shadow over the road, so it is clamped to 6 ... 20°. Overcast
 flat grey light instead (weak sun, flattened shadows): their sun disc, where there is one, sits low in grey haze. The
 haze colour is sampled from the shown picture, so it follows the variant; a few T skylines are a dark rock band or a
 glare line, there it is set by hand. The variant's alpha masks, emissive masks and far-glow peaks are rebuilt from its
-own textures (the swap runs before `_fix_alpha_materials` / `_track_materials`); runtime-loaded PNGs get mipmaps and
+own textures (the swap runs before `_fix_alpha_materials` / `TrackMaterial.apply_to`); runtime-loaded PNGs get mipmaps and
 filled transparent edges like the editor's import. Not compared with the game.
 
 Brightness (Reloaded only, game panel "Brightness" in the light group, yellow, 0.3 ... 1.5, default 1;
-`--brightness=<k>`; `main.gd` `BRIGHTNESS_K_MIN` / `_MAX`, `scene_brightness`): scales sun AND ambient together, so
+`--brightness=<k>`; `scene_light.gd` `BRIGHTNESS_K_MIN` / `_MAX`, `scene_brightness`): scales sun AND ambient together, so
 their ratio (the shadow contrast) stays and a level sunlit surface L scales by the factor. Effective factor = the
 track's `LIGHT_SCENE` `"brightness"` × slider. The label shows the resulting ambient and sun energy (before the
 shadow contrast). Use it with a negative shadow contrast for a darker scene without harsh shadows.
 
-Order of operations (`_apply_light_scene`): (ambient, sun) = `scene_light` (AMBIENT_ENERGY / SUN_ENERGY × the
+Order of operations (`SceneLight.apply`): (ambient, sun) = `scene_light` (AMBIENT_ENERGY / SUN_ENERGY × the
 track's factors, ambient × "Ambient" slider) -> × brightness (both) -> `contrast_light` with the effective contrast.
 
 Shadow contrast (Reloaded only, game panel "Shadow contrast" in the light group, yellow, -1 ... 1, default 0 = the
-look above; `--shadowcontrast=<c>`, negatives allowed; `main.gd` `SHADOW_CONTRAST_MAX_REDUCTION` = 0.8,
+look above; `--shadowcontrast=<c>`, negatives allowed; `scene_light.gd` `SHADOW_CONTRAST_MAX_REDUCTION` = 0.8,
 `SHADOW_FLATTEN_MAX` = 0.8, `scene_contrast`, `contrast_light`): darker (c > 0) or weaker (c < 0) shadows without
 changing sunlit ground. Effective c = clamp(the track's `LIGHT_SCENE` `"contrast"` + slider, -1, 1). It applies on
 top of `LIGHT_SCENE`, the "Ambient" slider and the brightness: with that ambient a and sun energy e and
@@ -68,11 +68,11 @@ shadows are weak; e' stays >= 0 and a' <= L. c = 0 with brightness 1 is bit-exac
 Default scene at 50° (s = 0.766), c = 1: ambient 0.08, sun 1.218 (L 1.013 unchanged); TR4 at c = 1: 0.048 / 1.051;
 default scene at c = -1: 0.890 / 0.160; TR3 with brightness 0.6 and c = -0.5: 0.327 / 0.288 (L 0.548).
 A large sun angle (soft shadows) helps the misty look further.
-The values go to the environment, the mirror's tunnel environment and the coat's sun glint (`_car_sun`, sun colour ×
+The values go to the environment, the mirror's tunnel environment and the coat's sun glint (`car_sun`, sun colour ×
 energy), so the car's lit shaders and the "Reflect scenery" probe follow. Side effects: faces turned away from the sun
 (car sides, walls in shade) get darker like the shadows, faces steeper towards the sun than level ground get brighter
 (up to e' + a' at normal incidence), and the coat's glint grows with e'. The elevation is read from the sun node in
-`_apply_light_scene` (fixed `SUN_ROTATION_DEG` today; the "Sun angle" slider is the sun disc's size for soft shadows,
+`SceneLight.apply` (fixed `SUN_ROTATION_DEG` today; the "Sun angle" slider is the sun disc's size for soft shadows,
 not the elevation). The scene light is still not changed in tunnels. Check: `verify/shadow_contrast.gd`.
 
 Shadow distance (game panel slider "Shadow distance", 80 ... 500 m, default 110 (the author's choice, 2026-12-04; was 350); `--shadowdist=<m>`): up to 80 m
@@ -108,7 +108,7 @@ space, so the radius is |C + z·cam| × tan(angle) instead of C × tan(angle) (C
 about 30 m for the car in the chase view; z·cam = the camera's world position along the sun axis). The softness grew
 with the distance from the world origin along the sun (TR3 start ≈ 0 m, segment 300 ≈ 855 m: the shadow gone), not
 with height as such. Shown by moving the whole scene 800 m along the sun axis: without correction shadow/lit 0.78 ->
-0.93, with it the two images are the same. `_sun_softness` (every frame) hands Godot an angle with tan(a') =
+0.93, with it the two images are the same. `SceneLight.sun_softness` (every frame) hands Godot an angle with tan(a') =
 tan(angle) × 100 m / |C + z·cam| (`SUN_SOFT_REF_M`; C computed as Godot does for the cascade that holds the car):
 the panel's angle now means the same everywhere, as Godot draws it 100 m from the near plane. Left over: shadows in
 the far cascades are a little sharper than near ones (their C is larger); a full fix needs Godot's shader.
@@ -457,7 +457,7 @@ textures (`TR4_frn1*.png`, `TR4_side.png`, `TR4_top1.png`) have none.
 
 Reloaded only, part of "Tunnel lights" (pool lights) and "Light glow" (emission). The remaining light sources of the
 research table (EXE.md "Lights in the tracks"), 2026-12-05. Measuring method as for TR4's signs: the glowing texels of
-the sprite / model texture by the emission mask itself (`_sprite_emission`: max channel, optional saturation, uv box;
+the sprite / model texture by the emission mask itself (`TrackMaterial.sprite_emission`: max channel, optional saturation, uv box;
 previewed offline on the exported textures, the mask in magenta, before anything went in), the lamp = the centroid of
 those texels read off the glb quad `prop_<i>` at that uv; for a pool light the distance to the road and whether the
 line from the lamp to 2.5 m above the road crosses a track surface (the rule of "Signs and flashers (TR4)").
@@ -530,7 +530,7 @@ grey line, and the car's paint reflected only a few per cent of it. Now the brig
 light, so they look lit in the main view and the "Reflect scenery" probe sees them bright: paint and glass reflect
 them (thin lines of light along the car's sides on TR4).
 
-- Shader (`main.gd` `TRACK_SHADER` with `TRACK_EMISSION_UNIFORMS` / `TRACK_EMISSION`): mask = smoothstep(lo, hi) of
+- Shader (`track_material.gd` `TRACK_SHADER` with `TRACK_EMISSION_UNIFORMS` / `TRACK_EMISSION`): mask = smoothstep(lo, hi) of
   the texel's sRGB luminance (0 ... 1, the value an image editor shows), × 1 inside the uv box (u0, v0, u1, v1 of the
   texture tile, v down, tested on fract(UV)), else 0; EMISSION = texel colour × tint × mask × strength × "Light
   glow". The emission has the texture's own colour (blue-white tube, amber bars, cyan lamp). Strength above 1 is HDR:
@@ -546,7 +546,7 @@ them (thin lines of light along the car's sides on TR4).
   `{"track", "kind": "emissive", "entries": [{"texture", "threshold": [lo, hi], "strength", "tint"?, "uv"?,
   "comment"}]}`. `texture` is the glb's material name (`background/0/12A0`) or the FAM id (`0/12A0`; the converter
   names the materials `background/<chunk>/<id>`, the FAM ids of `lights/tunnels_<T>.json` map 1:1). Loaded in
-  `_track_materials` (`_load_emissive`); "Light glow" sets `glow_gain` on the collected materials (`_set_glow`).
+  `TrackMaterial.apply_to` (`load_emissive`); "Light glow" sets `glow_gain` on the collected materials (`set_glow`).
 
   | Track | Texture | What | Threshold | uv box | Strength |
   |---|---|---|---|---|---|
@@ -570,7 +570,7 @@ them (thin lines of light along the car's sides on TR4).
 - Glowing sprites (TR4, 2026-12-05): roadside sprites are StandardMaterial3D, not the track shader, so they get the
   material's own emission instead: animated descriptions listed under `"sprites"` in `lights/emissive_<T>.json`
   (`{"descr", "threshold": [lo, hi], "strength", "saturation"?, "uv"?}`) get one emission texture per frame
-  (`main.gd` `_sprite_emission`: the frame × smoothstep(lo, hi, max(r, g, b)), the HSV value, because neon is
+  (`track_material.gd` `sprite_emission`: the frame × smoothstep(lo, hi, max(r, g, b)), the HSV value, because neon is
   saturated and its luminance low; × smoothstep on the HSV saturation if given; 0 outside the uv box), set on the
   glb's material (frame 0, so the sprite glows with "Animated props" off too) and on the description's animated copy
   (swapped with the frame in `_animate_props`); `emission_operator` multiply (the default add would add the white
@@ -582,7 +582,7 @@ them (thin lines of light along the car's sides on TR4).
   d5 and the lit facade d11. In the car's probe the props stay ambient-only ("Car materials").
 - Static glowing props (2026-12-05): a `"sprites"` entry with `"material"` (the glb material name of a static bitmap
   slot, `foreground/0/3200`, or of a 3D model's texture, `props/2/0/assets/ANT`; the naming differs per track, CY1 uses
-  `foreground/7/0000`) instead of `"descr"`: `main.gd` `_static_sprite_emission` gives that material (shared by every
+  `foreground/7/0000`) instead of `"descr"`: `track_material.gd` `static_sprite_emission` gives that material (shared by every
   prop drawing it) the emission texture of its own picture with the same mask, operator multiply, energy = strength
   × "Light glow"; kept as a meta on the material, so a reload of the cached glb does not rebuild it. Used on TR7, CY1,
   TR4, TR1, CL3 ("Foundry, chevrons, LED sign and other glowing props"); `verify/prop_anim.gd --check` checks every
@@ -595,7 +595,7 @@ them (thin lines of light along the car's sides on TR4).
 
 Reloaded only, both on by default; every knob and the per-track values: [LIGHTING.md](LIGHTING.md) "Bloom" / "Haze".
 
-- Bloom = Godot's Environment glow before the linear tonemapper (`main.gd` `GLOW_*`, `_apply_post`). Threshold 1.3
+- Bloom = Godot's Environment glow before the linear tonemapper (`scene_light.gd` `GLOW_*`, `apply_post`). Threshold 1.3
   (scale 2): the sky picture is unlit (≤ 1), a level sunlit surface is L ≈ 1 and a steep sun-facing face ≈ 1.2, so day
   scenes do not bloom; only the HDR emissive lights (strength 1.5 ... 6) and the car's sun glint do. Additive blend,
   levels 2 ... 6 (weights 0.3 / 1 / 0.8 / 0.6 / 0.3; until 2026-12-05 0.3 / 1 / 0.6 / 0.4 on 2 ... 5), intensity 0.8,
@@ -619,8 +619,8 @@ Reloaded only, both on by default; every knob and the per-track values: [LIGHTIN
   CL2 #8a8478, CL3 #beab80, CY1 #4e5724, CY2 #707478, CY3 #77706e, TR1 #df781f, TR2 #374a17, TR3 #93989e, TR4
   #000000 (mountain silhouette; overridden), TR5 #dd9457, TR6 #9a8580, TR7 #484b4e. Where the skyline is a dark ground
   band (AL1, AL2, AL22, AL3, CY1, TR2) a haze would only darken the distance: haze 0 there.
-- Mirror: it renders with the world environment (glow and fog included); its tunnel copy (`mirror_env`) gets the
-  same glow / fog values (`_apply_post`). The car's "Reflect scenery" probe has no glow (no post-processing in
+- Mirror: it renders with the world environment (glow and fog included); its tunnel copy (`SceneLight.mirror_env`) gets the
+  same glow / fog values (`apply_post`). The car's "Reflect scenery" probe has no glow (no post-processing in
   probes); whether Godot fogs the probe pass was not checked: the probe sees the scenery close to the car, where the
   haze is a few per cent at most (TR3: 4 % at 10 m), so the reflections look about the same either way.
 - Not done: volumetric fog (would show the lamp cones; costly), height fog, a sun-scatter tint. FPS not measured.
@@ -778,8 +778,8 @@ sun shadows of the track and of the car itself, ambient, tunnel light) and gives
   ambient alone (0.4 of the texture instead of about 1). On TR4's dark night textures that is black, darker than the
   horizon picture's cloud band that the car reflects without the probe. Shown with a mirror ball on the car's layer:
   the probe's ground did not change when the sun was switched off (TR4 0.056 both) but lit up with a light from
-  below; a correct plane with cull back was lit, the same plane with cull disabled was not. Fix (`main.gd`
-  `TRACK_SHADER`, `_track_materials`): the track surfaces get a shader with the StandardMaterial3D's look (albedo
+  below; a correct plane with cull back was lit, the same plane with cull disabled was not. Fix (`track_material.gd`
+  `TRACK_SHADER`, `apply_to`): the track surfaces get a shader with the StandardMaterial3D's look (albedo
   texture, Burley diffuse, roughness 1, no specular; alpha scissor where `_fix_alpha_materials` set it) whose
   normal is the vertex normal turned towards the viewer, right in both passes. The main view is pixel-identical
   (TR1, TR4, CY1, AL1 chase view); in the probe the ground is now sun-lit (mirror ball, lower half: TR4 0.056 ->

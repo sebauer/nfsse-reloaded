@@ -125,7 +125,7 @@ const LAND_PITCH := 0.3
 ## (BODY_LIT_SHADER, TYRE_LIT_SHADER) use Godot's standard lighting: the sun with its shadows (soft-shadow and
 ## shadow-distance settings included), the ambient and the environment's radiance, i.e. the sky (the horizon
 ## panorama of HORIZON_SHADER, a sky shader, is rendered into Godot's radiance cubemap like any sky), so
-## reflections show the track's own horizon and sky colours. Lit like the track (main.gd: sun energy ×
+## reflections show the track's own horizon and sky colours. Lit like the track (scene_light.gd: sun energy ×
 ## sin(elevation) + ambient ≈ 1), a level, sunlit surface shows its texture colour; faces away from the sun get the
 ## ambient only. A car without a map is drawn as paint everywhere.
 ## Per class: roughness, specular (Godot SPECULAR, 0.5 = F0 4 %), metallic, clearcoat, clearcoat roughness,
@@ -407,7 +407,7 @@ uniform vec4 well_a[4];
 uniform float well_top[96];
 uniform float refl_p = 1.0;     // reflection strength for Godot's reflection path: × daylight without the probe
 uniform float coat_gain = 0.35; // COAT_SKY_GAIN
-uniform vec3 sun_dir = vec3(0.321, 0.766, 0.557);   // towards the sun (world; main.gd SUN_ROTATION_DEG)
+uniform vec3 sun_dir = vec3(0.321, 0.766, 0.557);   // towards the sun (world; SceneLight.SUN_ROTATION_DEG)
 uniform vec3 sun_col = vec3(0.8);               // sun colour × energy
 uniform vec2 sun_glint = vec2(3.0, 0.06);       // COAT_SUN_GLINT, COAT_SUN_SIZE
 varying vec3 mpos;
@@ -1068,7 +1068,7 @@ func apply_look() -> void:
 	apply_sky()
 	_set_probe(materials_on and scenery)
 
-## Sets the sun of the coat's glint (COAT_SUN_GLINT) on all of the car's materials, from `sky` (main.gd _car_sun):
+## Sets the sun of the coat's glint (COAT_SUN_GLINT) on all of the car's materials, from `sky` (SceneLight.car_sun):
 ## sun_dir (world, towards the sun), sun_col (colour × energy).
 func apply_sky() -> void:
 	if not sky.has("sun_dir"): return

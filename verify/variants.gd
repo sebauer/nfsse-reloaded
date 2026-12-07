@@ -7,7 +7,7 @@ extends SceneTree
 #     main.gd loaded from the PNG, same size as the PNG), every other one its standard (001) texture;
 #   - back on standard every material shows the same picture as on the first standard load (image data hash), the
 #     same number of materials with alpha scissor and of emissive materials;
-#   - the horizon picture is the variant's (its width / height), the sun direction is the LIGHT_SCENE value of
+#   - the horizon picture is the variant's (its width / height), the sun direction is the SceneLight.LIGHT_SCENE value of
 #     "<T>/<V>" (else the default), and standard restores SUN_ROTATION_DEG;
 #   - TR6 T: the tunnel lamps take the group's variant_rgb.
 #   Godot --headless --path . -s res://verify/variants.gd -- --track=TR6
@@ -59,7 +59,7 @@ func _counts(ms: Dictionary) -> Vector2i:
 		var m: Material = ms[k][1]
 		if m is BaseMaterial3D and (m as BaseMaterial3D).transparency == BaseMaterial3D.TRANSPARENCY_ALPHA_SCISSOR: cut += 1
 		if m is ShaderMaterial and "ALPHA_SCISSOR" in (m as ShaderMaterial).shader.code: cut += 1
-	return Vector2i(cut, (main.get("emissive_mats") as Array).size())
+	return Vector2i(cut, (main.get("track_mat").emissive_mats as Array).size())
 
 func _select(v: String) -> void:
 	var codes: Array = main.get("variant_codes")
@@ -73,7 +73,7 @@ func _check(v: String) -> void:
 	_expect(main.get("variant") == v, "%s: variant %s, wanted %s" % [t, main.get("variant"), v])
 	_expect(not ms.is_empty(), "%s %s: no textured materials" % [t, v])
 	var sunrot: Vector3 = (main.get("sun") as DirectionalLight3D).rotation_degrees
-	var want_rot: Vector3 = main.light_scene(t, v).get("sun_rot", main.SUN_ROTATION_DEG)
+	var want_rot: Vector3 = SceneLight.light_scene(t, v).get("sun_rot", SceneLight.SUN_ROTATION_DEG)
 	_expect(sunrot.is_equal_approx(want_rot), "%s %s: sun %s, wanted %s" % [t, v, sunrot, want_rot])
 	var sky: Sky = main.get("sky_horizon")
 	var hz: Texture2D = (sky.sky_material as ShaderMaterial).get_shader_parameter("horizon")

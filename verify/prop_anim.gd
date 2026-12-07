@@ -82,7 +82,7 @@ func _process(_d: float) -> bool:
 	print("prop_anim: %s" % ("PASS" if ok and glow_ok else "FAIL"))
 	return true
 
-## Static glowing props (main.gd _static_sprite_emission, "sprites" entries with "material" in lights/emissive_<T>.json),
+## Static glowing props (track_material.gd static_sprite_emission, "sprites" entries with "material" in lights/emissive_<T>.json),
 ## every track with a glb: each listed material is found on a roadside prop and glows (emission texture of its own
 ## size, operator multiply, energy = strength × "Light glow"); no other prop material glows except the glb materials
 ## of the animated glowing descriptions; a track without entries has no glowing prop material at all.
@@ -92,7 +92,7 @@ func _static_glow(names: Array[String], tdir: String) -> bool:
 		var t := names[ti]
 		if not FileAccess.file_exists("%s/%s/%s.glb" % [tdir, t, t]): continue
 		main.call("_on_track_selected", ti + 1)
-		var want: Dictionary = main.call("_load_static_sprite_emissive", t)
+		var want: Dictionary = TrackMaterial.load_static_sprite_emissive(t)
 		var anim_base := {}
 		for e: Dictionary in main.get("prop_anim"):
 			if not (e["emission"] as Array).is_empty(): anim_base[(e["nodes"][0] as MeshInstance3D).mesh.surface_get_material(0)] = true
@@ -107,7 +107,7 @@ func _static_glow(names: Array[String], tdir: String) -> bool:
 				var bm := mi.mesh.surface_get_material(s) as BaseMaterial3D
 				if bm: mats[bm] = true
 		var found := {}; var stray := 0; var bad := 0
-		var k: float = main.get("glow_gain")
+		var k: float = main.get("track_mat").glow_gain
 		for bm: BaseMaterial3D in mats:
 			if want.has(bm.resource_name):
 				found[bm.resource_name] = true

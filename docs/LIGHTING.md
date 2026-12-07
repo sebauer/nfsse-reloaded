@@ -7,7 +7,11 @@ lamps were measured, Godot bugs worked around) stays in [GRAPHICS.md](GRAPHICS.m
 Everything here is Reloaded only: the original game draws every surface unlit at full brightness and paints its
 lamps into the textures (toolkit/docs/EXE.md "Lights in the tracks").
 
-File references give the identifier and its line as of commit `6ff9afd`; lines drift, search by identifier.
+File references give the identifier and its line as of commit `6ff9afd`; lines drift, search by identifier. Since
+2026-12-06 the lighting code is out of `main.gd`: the scene light (sun, ambient, bloom, haze, LIGHT_SCENE and their
+panel rows) is `scene_light.gd` (`SceneLight`, main.gd `scene_light`), the track shader and the emission
+`track_material.gd` (`TrackMaterial`, main.gd `track_mat`), the panel rows of the pool and car lights
+`TrackLights.add_controls` / `CarLights.add_controls`; references into these files and into main.gd give no line.
 
 **Rule: every change to a lighting value, class, data file, slider or shader updates this file in the same commit**
 (see the checklist at the end).
@@ -15,19 +19,19 @@ File references give the identifier and its line as of commit `6ff9afd`; lines d
 ## 1. Architecture and order of operations
 
 ```
- main.gd  light_scene(track, variant) = LIGHT_SCENE[track]                per track and texture variant,
+ SceneLight light_scene(track, variant) = LIGHT_SCENE[track]                per track and texture variant,
             <- LIGHT_PRESETS[preset of "<T>/<V>"] <- LIGHT_SCENE["<T>/<V>"]      constant (section 1.7)
             (ambient, sun, brightness, contrast, bloom, haze, haze_color,
              sun_rot, sun_color, ambient_color)
-   │  _apply_sun_dir():   sun rotation = LS.sun_rot (default SUN_ROTATION_DEG), before the track model loads
+   │  apply_sun_dir():    sun rotation = LS.sun_rot (default SUN_ROTATION_DEG), before the track model loads
    │  scene_light():      ambient = AMBIENT_ENERGY × LS.ambient × "Ambient" slider
    │                      sun     = SUN_ENERGY     × LS.sun
    │  scene_brightness(): × LS.brightness × "Brightness" slider            (sun and ambient together)
    │  shadow_floor():     low sun: ambient <= (1 - d) × L, sun raised to keep L (d = "Low-sun shadow", 1.5.1)
    │  contrast_light():   effective c = clamp(LS.contrast + "Shadow contrast", -1, 1), keeps L constant
-   ▼  _apply_light_scene(): env ambient (energy, LS.ambient_color), sun (energy, LS.sun_color), mirror env
-                          ambient, car coat glint (_car_sun)
- track surfaces  TRACK_SHADER (Burley diffuse, roughness 1, no specular; headlights: own term, 1.8)
+   ▼  apply():           env ambient (energy, LS.ambient_color), sun (energy, LS.sun_color), mirror env
+                         ambient, car coat glint (car_sun)
+ track surfaces  TrackMaterial: TRACK_SHADER (Burley diffuse, roughness 1, no specular; headlights: own term, 1.8)
    │  + TRACK_EMISSION on the textures listed in lights/emissive_<T>.json × "Light glow"
    │  roadside props (StandardMaterial3D): emission texture for the "sprites" of emissive_<T>.json
    │                   (animated: one per frame; static bitmaps and 3D models: one per material)
@@ -51,23 +55,23 @@ File references give the identifier and its line as of commit `6ff9afd`; lines d
                  "Light shadow threshold" 0.05) cast the car's shadow only
                  (shadow_caster_mask = car layer; TrackLights.car_shadows, fades over SHADOW_FADE_TIME)
    ▼
- post            _apply_post(): haze = exponential depth fog (density LS.haze × "Haze", colour = horizon skyline
+ post            SceneLight.apply_post(): haze = exponential depth fog (density LS.haze × "Haze", colour = horizon skyline
                  or LS.haze_color, sky not fogged); bloom = glow of everything above GLOW_HDR_THRESHOLD
                  (intensity GLOW_INTENSITY × LS.bloom × "Bloom"), then the linear tonemapper (exposure 1)
 ```
 
-Per frame (`main.gd` `_tunnel_light`, line 1904): tunnel amount of the camera (`TrackModes.tunnel_amount`) ->
+Per frame (`main.gd` `_tunnel_light`): tunnel amount of the camera (`TrackModes.tunnel_amount`) ->
 `track_lights.update` (pool assignment, fades, energies) -> `car_mesh.set_daylight(1 - tunnel)` ->
 `track_lights.car_lights(car position)` -> `car_mesh.set_lights` (reflection uniforms) ->
 `track_lights.car_shadows(car position + 0.7 m up)` (which pool lights cast the car's shadow).
-On a track change (`_on_track_selected`): `track_lights.load_track` (line 660), `_apply_light_scene` (661),
-`_track_materials` (emissive materials, `_set_glow`).
+On a track change (main.gd `_on_track_selected`): `scene_light.start_track` (sun sliders reset, sun turned before the
+props load), `track_mat.apply_to` (emissive materials, `set_glow`), `track_lights.load_track`, `scene_light.apply()`.
 
 ### 1.1 Scene light (sun and ambient)
 
-Base balance (`main.gd` line 107 ff.): a level sunlit surface shows the texture's own colour,
+Base balance (`scene_light.gd`, the comment above `SUN_ROTATION_DEG`): a level sunlit surface shows the texture's own colour,
 `L = sun × sin(elevation) + ambient ≈ 1`. Defaults: sun 0.8 at 50° (sin 0.766), ambient 0.4, so L = 1.013; a
-shadow keeps the ambient part (40 %). Linear tonemapper, exposure 1 (`_build_world`): anything above 1 clips in the
+shadow keeps the ambient part (40 %). Linear tonemapper, exposure 1 (`SceneLight.build`): anything above 1 clips in the
 main view; what is above `GLOW_HDR_THRESHOLD` (1.3) also blooms (section 1.6). Ambient colour white
 (`AMBIENT_COLOR`), not the sky; sun white from `SUN_ROTATION_DEG` (-50, 30, 0). A `LIGHT_SCENE` entry can set its
 own `sun_rot`, `sun_color` and `ambient_color` (used by the texture variants, section 1.7). Standard tracks keep
@@ -77,28 +81,29 @@ whole sun at heading 0). TR3 keeps the 50° elevation; TR5 is lowered to 35°, a
 and brightness (Sebastian, 2026-12-05): longer shadows, flat ground a little darker.
 
 Sun direction live (2026-12-05): the panel's "Sun elevation" (2 ... 85°) and "Sun heading" (0 ... 359°) sliders
-(`_add_sun_controls`, step 1°) start at the scene's `sun_rot` (track + variant entry, else `SUN_ROTATION_DEG`) and go
-back to it on every track or variant change (`_reset_sun`). They put `x = -elevation`, `y = -heading` into the sun
-(`sun_rot_with`); untouched (NAN), the scene's `sun_rot` is used bit-exactly. A move re-runs `_apply_light_scene`
+(`SceneLight.add_sun_controls`, step 1°) start at the scene's `sun_rot` (track + variant entry, else `SUN_ROTATION_DEG`) and go
+back to it on every track or variant change (`reset_sun`). They put `x = -elevation`, `y = -heading` into the sun
+(`sun_rot_with`); untouched (NAN), the scene's `sun_rot` is used bit-exactly. A move re-runs `SceneLight.apply`
 (so `contrast_light`, the mirror's tunnel environment, the coat's glint and bloom / haze see the new elevation) and
-turns the props' sun-facing shadow copies again from their rest pose (`_turn_sun_shadows`, only when the rotation
-changed): the result equals that `sun_rot` written into `LIGHT_SCENE`. The sun's and ambient's energies stay the
+turns the props' sun-facing shadow copies again from their rest pose (signal `sun_moved` -> main.gd
+`_turn_sun_shadows`, only when the rotation changed): the result equals that `sun_rot` written into `LIGHT_SCENE`. The sun's and ambient's energies stay the
 scene's, so a lower sun lights level ground less (`L = sun × sin(el) + ambient`), exactly as a table entry would.
 `--sunelev=<deg>` / `--sunheading=<deg>` replace the scene's values on every track (they persist across track changes
 like `--haze`; the sliders reset to the option's value, not the scene's). Labels: "Sun elevation 12° (track 12°)".
 Use them to find a `sun_rot`, then bake it into `LIGHT_SCENE`.
 
-Order in `_apply_light_scene` (line 880):
+Order in `SceneLight.apply` (`scene_light.gd`):
 
 0. `light_scene(track, variant)`: the track's entry with the variant's preset and entry laid over it (section 1.7);
-   "LIGHT_SCENE.x" below means this merged entry. `_apply_sun_dir()` sets the sun's rotation (`sun_rot` with the
-   "Sun elevation" / "Sun heading" sliders on top; also called by `_on_track_selected` before the model loads: the
-   sun-facing prop shadow copies are turned at load, and again by `_turn_sun_shadows` when a sun slider moves).
-1. `scene_light(track, ambient_k)` (line 847): `ambient = AMBIENT_ENERGY × LIGHT_SCENE.ambient × ambient_k`,
+   "LIGHT_SCENE.x" below means this merged entry. `apply_sun_dir()` sets the sun's rotation (`sun_rot` with the
+   "Sun elevation" / "Sun heading" sliders on top; also called by `start_track` from main.gd `_on_track_selected` before the model
+   loads: the sun-facing prop shadow copies are turned at load, and again by main.gd `_turn_sun_shadows` when a sun
+   slider moves).
+1. `scene_light(track, ambient_k)`: `ambient = AMBIENT_ENERGY × LIGHT_SCENE.ambient × ambient_k`,
    `sun = SUN_ENERGY × LIGHT_SCENE.sun` (factors default 1.0 for unlisted tracks and the test ground).
-2. `scene_brightness(track, brightness_k)` (line 852): `k = LIGHT_SCENE.brightness × brightness_k`; sun and
+2. `scene_brightness(track, brightness_k)`: `k = LIGHT_SCENE.brightness × brightness_k`; sun and
    ambient × k (ratio, i.e. shadow contrast, unchanged; L × k).
-3. `scene_contrast` (line 856) + `contrast_light` (line 862) with `s = max(sin(elevation), 0.05)`,
+3. `scene_contrast` + `contrast_light` with `s = max(sin(elevation), 0.05)`,
    `L = sun × s + ambient` (after step 2), effective `c = clamp(LIGHT_SCENE.contrast + shadow_contrast, -1, 1)`:
 
        c > 0:  ambient' = ambient × (1 - SHADOW_CONTRAST_MAX_REDUCTION × c)
@@ -107,23 +112,23 @@ Order in `_apply_light_scene` (line 880):
 
 4. Results go to `env.ambient_light_energy` (and `_color`), `sun.light_energy` (and `light_color`), the mirror's
    tunnel environment and `CarMesh.sky.sun_col` (coat glint). The panel labels show the intermediate and final values.
-5. `_apply_post()` (bloom and haze, section 1.6) runs at the end of every `_apply_light_scene`.
+5. `apply_post()` (bloom and haze, section 1.6) runs at the end of every `apply`.
 
 Examples (GRAPHICS.md "Light and camera"): default c = 1: ambient 0.08, sun 1.218; c = -1: 0.890 / 0.160;
 TR3 with brightness 0.6 and c = -0.5: 0.327 / 0.288.
 
 The scene light is NOT changed in tunnels (the roof's sun shadow darkens them). Anything that should change it
-there must work relative to the `_apply_light_scene` result, not to `AMBIENT_ENERGY` (comment at `_tunnel_light`).
+there must work relative to the `SceneLight.apply` result, not to `AMBIENT_ENERGY` (comment at `_tunnel_light`).
 
 ### 1.2 Track shader and emissive painted lights
 
-All track surfaces except the roadside props (`prop_<i>`) get `TRACK_SHADER` (line 302): albedo texture, Burley
+All track surfaces except the roadside props (`prop_<i>`) get `TRACK_SHADER` (`track_material.gd`): albedo texture, Burley
 diffuse, roughness 1, no specular, normal turned to the viewer (needed for the reflection probe). Since 2026-12-06 the
 shader has its own `light()`: for the sun and every lamp except the car's headlights it is a copy of Godot 4.7's
 `light_compute` with `diffuse_burley` (size A = 0; with SPECULAR 0 and METALLIC 0 Godot's GGX specular is exactly
 0, so there is none): the same pixels as before (CL1 by day, TR3 and TR4 with their lamps: max 1 LSB). The
 headlights (recognised by their `light_specular`, `CarLights.HEAD_SPECULAR`) get their own term, section 1.8. Textures listed in
-`lights/emissive_<T>.json` get the emissive variant (`TRACK_EMISSION`, line 339):
+`lights/emissive_<T>.json` get the emissive variant (`TRACK_EMISSION`):
 
     mask     = smoothstep(threshold.lo, threshold.hi, sRGB luminance of the texel) × (inside uv box ? 1 : 0)
     EMISSION = texel colour × tint × mask × strength × "Light glow"
@@ -132,7 +137,7 @@ Strength above 1 is HDR: clipped at 1 in the main view but blooms there (section
 "Reflect scenery" probe, so paint and glass reflect the painted lamps. Emission lights nothing else (no GI). Details: GRAPHICS.md "Emissive painted lights".
 
 Roadside sprites (`prop_<i>`) keep their StandardMaterial3D; animated descriptions listed under `"sprites"` in the same
-file glow through the material's own emission (`main.gd` `_collect_prop_anim`, `_sprite_emission`, operator multiply):
+file glow through the material's own emission (`main.gd` `_collect_prop_anim`, `TrackMaterial.sprite_emission`, operator multiply):
 
     mask     = smoothstep(threshold.lo, threshold.hi, max(r, g, b))           (HSV value, not luminance: neon)
              × smoothstep(saturation.lo, saturation.hi, HSV saturation)      (only with "saturation")
@@ -141,22 +146,22 @@ file glow through the material's own emission (`main.gd` `_collect_prop_anim`, `
 
 Set on the glb material (frame 0, so it glows with "Animated props" off) and on the animated copy. Static props: an
 entry with `"material"` (the glb material name of a static bitmap slot or a 3D model's texture) instead of `"descr"`
-gets the same mask on its own picture, once per material (`main.gd` `_static_sprite_emission`).
+gets the same mask on its own picture, once per material (`TrackMaterial.static_sprite_emission`).
 
-**Far glow** (`far_glow`, `FAR_GLOW_DEFAULT` 1, panel "Far glow" 0 ... 2, `--farglow=<k>`; 2026-12-05). Without it
+**Far glow** (`TrackMaterial.far_glow`, `FAR_GLOW_DEFAULT` 1, panel "Far glow" 0 ... 2, `--farglow=<k>`; 2026-12-05). Without it
 a thin painted light seen from afar (TR4 obelisk stripes and barrier tubes at 100 ... 500 m) is averaged with its
 dark surroundings by the texture's mipmaps: the sprite emission drops with the coverage, and on the track textures
 the mask even vanishes (it is taken from the averaged texel, whose luminance falls below `threshold.lo`). Its
 emission then stays below the bloom threshold (1.3, section 1.6): a thin line, no halo. Every emissive texture now
-also has a **peak mip chain** (`_peak_mips`: each level the per-channel maximum of its 2 × 2 source block instead
+also has a **peak mip chain** (`peak_mips`: each level the per-channel maximum of its 2 × 2 source block instead
 of the mean), so the light keeps its peak value at every distance:
 
-    track (TRACK_EMISSION): peak  = texel × mask per texel (box applied, sRGB, `_track_peak_emission`), sampled
+    track (TRACK_EMISSION): peak  = texel × mask per texel (box applied, sRGB, `track_peak_emission`), sampled
                                     as uniform `emit_peak`
                             e     = e_old + far_glow × clamp(mip level, 0, 1) × (peak − e_old),  e_old = texel × mask
                                     (mip level from the UV derivatives × texture size: texels ≥ 1 px get e_old)
     sprites:                texture = mean chain + far_glow × (peak chain − mean chain), per byte, mip 1 and below
-                                    (`_far_glow_texture`, `_compose_far_glow`; mip 0 is the same in both)
+                                    (`far_glow_texture`, `compose_far_glow`; mip 0 is the same in both)
 
 0 = exactly the old emission; 1 = the peak (a far light stays as bright as near, about 1 ... 2 px wide); above 1
 extrapolates (brighter than the peak far away, clamped at 0 ... 255 for sprites). Near lights do not change at any
@@ -270,10 +275,10 @@ Two causes, both proved by A/B:
    4.7) the blurred filter (soft shadows, blur 2.25) put a quarter of the sunlit road into its own shadow: lit road
    5.8 % darker with shadows on, i.e. a third of the remaining car-shadow contrast gone. A larger normal bias helps
    only slowly (0.5 -> 4: 5.8 % -> 0.9 %); the depth bias × 5 removes it completely without moving the car's shadow.
-   Fix: `_sun_bias` / `sun_bias_for` scale the depth bias by `max(1, cot(el) / cot(SUN_BIAS_REF_ELEV))`,
+   Fix: `sun_bias` / `sun_bias_for` scale the depth bias by `max(1, cot(el) / cot(SUN_BIAS_REF_ELEV))`,
    `SUN_BIAS_REF_ELEV` = 50°: unchanged from 50° up (TR1 standard screenshot before / after: max 1/255), × 2.1 at 30°,
-   × 5.6 at 12° (0.112), × 11.3 at 6° (0.227), × 24 at 2°. Re-applied by `_apply_light_scene` (sun sliders) and
-   `_set_soft_shadows` (blur). No peter-panning seen at 12° and 6° (the car-shadow patch is the same at bias 0.02 and
+   × 5.6 at 12° (0.112), × 11.3 at 6° (0.227), × 24 at 2°. Re-applied by `SceneLight.apply` (sun sliders) and
+   `set_soft_shadows` (blur). No peter-panning seen at 12° and 6° (the car-shadow patch is the same at bias 0.02 and
    0.1; tyres sit in their shadow in `low_sun_*` screenshots).
 2. **The light math leaves the sun almost nothing.** With L = sun × sin(el) + ambient held constant, a shadow keeps
    the ambient part; at a low sun sin(el) is small and the scenes kept a high ambient, so a shadow on level ground was
@@ -316,10 +321,10 @@ ahead (TR1 T heading 0) puts the 5 ... 6 m car shadow straight behind the car, s
 side (`--sunheading=70`) it reads clearly. Screenshots 2026-12-05: TR1 T segment 79 (heading 0 and 70), CL3 T
 segment 1634 (6°, car shadow and chevron poles to the left).
 
-### 1.6 Bloom and haze (main.gd `_apply_post`)
+### 1.6 Bloom and haze (scene_light.gd `apply_post`)
 
-Both Reloaded only and on by default; both live in the one `Environment` of `_build_world` (fixed settings there,
-per-track values set by `_apply_post` on every `_apply_light_scene`, i.e. on a track change and on every light
+Both Reloaded only and on by default; both live in the one `Environment` of main.gd `_build_world` (fixed settings
+in `SceneLight.build`, per-track values set by `apply_post` on every `apply`, i.e. on a track change and on every light
 slider).
 
 **Bloom** = Godot's glow, computed before the linear tonemapper. A pixel feeds the glow with
@@ -346,7 +351,7 @@ post-processing in probes).
 
     opacity(d) = 1 - exp(-density × d)          d = distance from the camera in m
     density    = LIGHT_SCENE.haze (HAZE_DEFAULT 0.0006; 0 on the test ground) × "Haze" (haze_k, 0 ... 3)
-    colour     = LIGHT_SCENE.haze_color, else the horizon picture's skyline colour (_horizon_haze_color: mean of the
+    colour     = LIGHT_SCENE.haze_color, else the horizon picture's skyline colour (horizon_haze_color: mean of the
                  rows HAZE_SAMPLE_ABOVE (6) above to HAZE_SAMPLE_BELOW (2) below the row at elevation 0, whole width)
     fog_sky_affect 0 (the horizon picture is never fogged), fog_light_energy 1, no sun scatter, no aerial
     perspective, no height fog
@@ -363,8 +368,8 @@ The game has up to three more texture sets per track (toolkit docs/FORMATS.md "T
 evening / weather variant of the track menu, `R01`, the rally cheat's (road without lines), `M01`, the mirror cheat's
 (not supported: TODO.md). `build_assets.py` (step `variants`) exports T and R into `tracks/<T>/var/<V>/` (textures by
 glb material name + `map.json`, horizon, animated-prop frames); the game panel's "Variant" selector beside the track
-selector (or `--variant=T|R`) reloads the track with them (`_apply_variant`, before `_fix_alpha_materials` /
-`_track_materials`, so alpha scissor, emissive masks and far-glow peaks follow the variant's textures). What changes
+selector (or `--variant=T|R`) reloads the track with them (main.gd `_apply_variant`, before `_fix_alpha_materials` /
+`TrackMaterial.apply_to`, so alpha scissor, emissive masks and far-glow peaks follow the variant's textures). What changes
 for the light:
 
 - **Scene light:** `light_scene(track, variant)` lays, field by field, the preset named by `LIGHT_SCENE["<T>/<V>"]`
@@ -382,7 +387,7 @@ for the light:
   (the chase view's projection, `_set_horizon_scale`), clamped to 6 ... 20° (a lower sun leaves the ground unlit and
   stretches every shadow). Sun colour = the spot's colour (the brightest 15 % of a 31 × 13 window, normalised, 60 %
   towards it from white) where it is clearly coloured, else the preset's. Table in section 3.6.
-- **Haze:** the automatic colour (`_horizon_haze_color`) is sampled from the picture that is shown, so it follows the
+- **Haze:** the automatic colour (`horizon_haze_color`) is sampled from the picture that is shown, so it follows the
   variant's horizon; where that skyline sample is off (dark rock, a bright glare line) the variant entry sets
   `haze_color` (guessed, section 3.6). Haze density is the track's.
 - **Lamps:** `track_lights.load_track(road, variant)`: a group's `variant_rgb` {"<V>": [r, g, b]} replaces its `rgb`
@@ -404,7 +409,7 @@ TR3 (misty dusk), TR4 (night), TR7 (stormy foundry), and every texture variant T
 and the standard textures of the other tracks are day. `amount` and the brake state fade over `FADE_TIME` (0.12 s).
 Short tunnels therefore get weak or no headlights in Auto (AL1's 72 m tunnels: 0.13); On forces them.
 **Per scene:** the `LIGHT_SCENE` field `"head"` (default 1) scales the beams and the lens glow (`CarLights.scene_head`,
-set by `_apply_light_scene`, × "Headlight strength"); every T variant has 0.5 (dusk / overcast: the full beams
+set by `SceneLight.apply`, × "Headlight strength"); every T variant has 0.5 (dusk / overcast: the full beams
 killed the mood), the night tracks TR3, TR4, TR7 keep 1. Tail and brake glow and the red road light are not scaled.
 
 **Headlights** (player car only, `setup(mesh, true)`): two `SpotLight3D` at the left lamp of `lights/cars.json`
@@ -523,49 +528,49 @@ Columns: where (file, identifier, line), default, range, effect, interactions, h
 "Panel" = game panel (F1), light group (yellow labels). Panel sliders are live and not saved: bake values found in the
 game into the constants or data files.
 
-### 2.1 Scene light and shadows (main.gd)
+### 2.1 Scene light and shadows (scene_light.gd)
 
 | Knob | Where | Default | Range | Effect | Interactions | Change | Check |
 |---|---|---|---|---|---|---|---|
-| Sun direction | `SUN_ROTATION_DEG` l.113, per scene `LIGHT_SCENE.sun_rot` (x = -elevation, y = -heading of the sun) | (-50, 30, 0)°: 50° elevation; T variants see 3.6 | any | shadow direction, sin(elevation) in L and in `contrast_light` | `_apply_sun_dir` before the model loads (the sun-facing prop shadow copies are turned at load, `_turn_sun_shadows` after a slider move); the coat glint's `sun_dir` (`_car_sun`); live: "Sun elevation" / "Sun heading" sliders | constant / table | `verify/shadow_contrast.gd` (elevations 15 ... 85°), `verify/variants.gd` |
-| "Sun elevation" slider | `sun_elev_set` (NAN = scene), `SUN_ELEV_MIN/_MAX`, `_add_sun_controls` | the scene's `sun_rot` elevation | 2 ... 85° (step 1) | sun height: shadow length, `sin(el)` in L (energies stay the scene's) | reset on track / variant change (`_reset_sun`); re-runs `_apply_light_scene` and `_turn_sun_shadows`; = that `sun_rot` in `LIGHT_SCENE` | panel, `--sunelev=<deg>` (all tracks) | label "(track N°)", `verify/shadow_contrast.gd` section 3 |
+| Sun direction | `SUN_ROTATION_DEG`, per scene `LIGHT_SCENE.sun_rot` (x = -elevation, y = -heading of the sun) | (-50, 30, 0)°: 50° elevation; T variants see 3.6 | any | shadow direction, sin(elevation) in L and in `contrast_light` | `apply_sun_dir` before the model loads (the sun-facing prop shadow copies are turned at load, main.gd `_turn_sun_shadows` after a slider move); the coat glint's `sun_dir` (`car_sun`); live: "Sun elevation" / "Sun heading" sliders | constant / table | `verify/shadow_contrast.gd` (elevations 15 ... 85°), `verify/variants.gd` |
+| "Sun elevation" slider | `sun_elev_set` (NAN = scene), `SUN_ELEV_MIN/_MAX`, `add_sun_controls` | the scene's `sun_rot` elevation | 2 ... 85° (step 1) | sun height: shadow length, `sin(el)` in L (energies stay the scene's) | reset on track / variant change (`reset_sun`); re-runs `apply` and main.gd `_turn_sun_shadows`; = that `sun_rot` in `LIGHT_SCENE` | panel, `--sunelev=<deg>` (all tracks) | label "(track N°)", `verify/shadow_contrast.gd` section 3 |
 | "Sun heading" slider | `sun_heading_set` (NAN = scene) | the scene's heading | 0 ... 359° (step 1), `sun_rot.y = -heading` | shadow direction | as "Sun elevation" | panel, `--sunheading=<deg>` (all tracks) | label, `verify/shadow_contrast.gd` section 3 |
 | Sun colour | `LIGHT_SCENE.sun_color` | white | colour | tint of sunlit surfaces | coat glint colour | table (presets, 1.7) | - |
-| Sun energy | `SUN_ENERGY` l.114 | 0.8 | ≥ 0 | sunlit brightness | base of `LIGHT_SCENE.sun`; coat glint ∝ sun energy | constant (global) or `LIGHT_SCENE.sun` (per track) | label of "Brightness" / "Shadow contrast" shows the result |
-| Ambient energy | `AMBIENT_ENERGY` l.116 | 0.4 | ≥ 0 | brightness of shadows and faces away from the sun | everything lit by the scene: track, props, car, probe, mirror env | constant (global) or `LIGHT_SCENE.ambient` | "Ambient" label |
-| Ambient colour | `AMBIENT_COLOR` l.115, per scene `LIGHT_SCENE.ambient_color` | white | colour | tint of shadows | not the sky (a horizon picture does not tint the track); the variant presets set a warm / grey one | constant / table | - |
+| Sun energy | `SUN_ENERGY` | 0.8 | ≥ 0 | sunlit brightness | base of `LIGHT_SCENE.sun`; coat glint ∝ sun energy | constant (global) or `LIGHT_SCENE.sun` (per track) | label of "Brightness" / "Shadow contrast" shows the result |
+| Ambient energy | `AMBIENT_ENERGY` | 0.4 | ≥ 0 | brightness of shadows and faces away from the sun | everything lit by the scene: track, props, car, probe, mirror env | constant (global) or `LIGHT_SCENE.ambient` | "Ambient" label |
+| Ambient colour | `AMBIENT_COLOR`, per scene `LIGHT_SCENE.ambient_color` | white | colour | tint of shadows | not the sky (a horizon picture does not tint the track); the variant presets set a warm / grey one | constant / table | - |
 | Track light scene | `LIGHT_SCENE` | TR3 {ambient 0.75, sun 1.0, haze 0.004, sun_rot (-50, -180, 0)}, TR5 {sun_rot (-35, 0, 0)}, TR4 {ambient 0.6, sun 1.0, haze 0.0025, haze_color}, haze 0 on AL1/AL2/AL22/AL3/CY1/TR2; others 1.0; variant entries "<T>/T" (3.6) | fields `ambient`, `sun`, `brightness` (1.0), `contrast` (0.0), `bloom`, `haze`, `haze_color` (2.5), `sun_rot`, `sun_color`, `ambient_color`, `shadow_min` (× the "Low-sun shadow" d, 1.0; TR7 T 0); variant entries also `preset` | per-track factors, see 1.1; variants 1.7 | sliders multiply / add on top | edit the table | `verify/shadow_contrast.gd` (iterates every listed track and variant) |
 | Variant presets | `LIGHT_PRESETS` | evening, overcast (1.7) | fields as `LIGHT_SCENE` | shared base of the T entries | the variant entry's own fields win | edit the table | `verify/shadow_contrast.gd` |
-| Texture variant | `variant`, "Variant" selector (`_scan_variants`), `_apply_variant` | Standard | Standard, Evening (T), Rally (R): what `tracks/<T>/var/` holds | textures, horizon, animated frames, light scene, lamp colours | the track is reloaded | panel, `--variant=T\|R` | `verify/variants.gd -- --track=<T>` |
-| "Ambient" slider | `ambient_k`, `AMBIENT_K_MAX` l.131, `_add_ambient_control` | 1.0 | 0 ... 1.5 (step 0.05) | ambient × k | before brightness and contrast; also darkens L | panel, `--ambient=<k>` | label |
-| "Brightness" slider | `brightness_k`, `BRIGHTNESS_K_MIN/_MAX` l.134-135 | 1.0 | 0.3 ... 1.5 | sun and ambient × k (contrast kept) | × `LIGHT_SCENE.brightness` | panel, `--brightness=<k>` | label, `verify/shadow_contrast.gd` |
-| "Shadow contrast" slider | `shadow_contrast` | 0.0 | -1 ... 1 | c > 0 darker shadows, c < 0 weaker, L constant | + `LIGHT_SCENE.contrast`, clamped; c > 0 raises sun energy (coat glint grows) | panel, `--shadowcontrast=<c>` | label, `verify/shadow_contrast.gd` |
-| Contrast strength | `SHADOW_CONTRAST_MAX_REDUCTION` l.146 | 0.8 | 0 ... 1 | ambient taken away at c = 1 | - | constant | `verify/shadow_contrast.gd` |
-| Flatten strength | `SHADOW_FLATTEN_MAX` l.147 | 0.8 | 0 ... 1 | share of the way ambient -> L at c = -1 | - | constant | `verify/shadow_contrast.gd` |
-| Min sin | `SHADOW_CONTRAST_MIN_SIN` l.148 | 0.05 | > 0 | guard for a low sun | - | constant | - |
-| "Low-sun shadow" slider | `shadow_min`, `SHADOW_MIN_DEFAULT`, `SHADOW_MIN_MAX`, `shadow_floor`, `_add_shadow_min_control` | 0.45 | 0 ... 0.8 (step 0.05; 0 = the old light) | the sun carries at least d of a level sunlit surface's L: ambient ≤ (1 - d) L, sun raised, L constant (1.5.1) | after brightness, before the shadow contrast; only acts where sun × sin(el) < d L (low suns, overcast); raises the sun energy (coat glint, sun-facing faces) | panel, `--shadowmin=<d>`; per scene × LIGHT_SCENE `shadow_min` (TR7 T 0: flat overcast) | label ("not needed" / the floored energies), `verify/shadow_contrast.gd` section 4 |
-| Shadow bias | `SUN_SHADOW_BIAS`, `SUN_SHADOW_NORMAL_BIAS`, `SUN_BIAS_REF_ELEV` | 0.02 m, 0.5, 50° | small | car shadow meets the tyres vs. acne | bias raised below blur 0.5 and × max(1, cot(el) / cot(50°)) at a low sun (`sun_bias_for`, `_sun_bias`; 1.5.1) | constant | `verify/shadow_contrast.gd` section 4, screenshots |
-| Shadow distance | `SUN_SHADOW_MAX_DISTANCE` l.170, `_DIST_MIN/_MAX` l.171-172 | **500 m** (see section 4) | 80 ... 500 m (step 10) | how far sun shadows reach; splits / fade scale with it | `SUN_SHADOW_SPLITS` / `_SPLIT_EXP` / `_FADE_M` / `_REF_DISTANCE` l.173-176; atlas 8192 in project.godot | panel "Shadow distance", `--shadowdist=<m>` | label |
-| Soft shadows | `SUN_SOFT_FILTER` / `SUN_HARD_FILTER` l.190-191 | on (Soft High) | on / off | PCSS soft shadows; off = old hard values | - | panel checkbox, `--hardshadows` | - |
-| Softness | `SUN_SOFT_BLUR` l.192 × slider k (`SUN_SOFT_DEFAULT_K` l.194), `SUN_SOFT_BLUR_MIN` l.193 | 1.5 × 1.5 = 2.25 | k 0 ... 2 | shadow blur | bias compensation | panel, `--softness=<k>` | - |
-| Sun angle | `SUN_SOFT_ANGLE_DEG` l.195, `SUN_ANGLE_MAX_DEG` l.196 | 0° (was 0.39° until 2026-12-05: PCSS cost, TR7 hall 44 vs 146 FPS) | 0 ... 1° (step 0.01) | softening with caster distance | corrected per frame for a Godot bug (`SUN_SOFT_REF_M` 100 m, `_MIN_M` 5, `_MAX_DEG` 20, l.210-212) | panel "Sun angle", `--sunangle=<deg>` | - |
-| Tonemapper | `_build_world` | linear, exposure 1 | - | HDR clips at 1; above `GLOW_HDR_THRESHOLD` it also blooms (2.5) | emissive strength > 1 shows as bloom and in the probe | code | - |
+| Texture variant | main.gd `variant`, "Variant" selector (`_scan_variants`), `_apply_variant` | Standard | Standard, Evening (T), Rally (R): what `tracks/<T>/var/` holds | textures, horizon, animated frames, light scene, lamp colours | the track is reloaded | panel, `--variant=T\|R` | `verify/variants.gd -- --track=<T>` |
+| "Ambient" slider | `ambient_k`, `AMBIENT_K_MAX`, `add_ambient_control` | 1.0 | 0 ... 1.5 (step 0.05) | ambient × k | before brightness and contrast; also darkens L | panel, `--ambient=<k>` | label |
+| "Brightness" slider | `brightness_k`, `BRIGHTNESS_K_MIN/_MAX`, `add_brightness_control` | 1.0 | 0.3 ... 1.5 | sun and ambient × k (contrast kept) | × `LIGHT_SCENE.brightness` | panel, `--brightness=<k>` | label, `verify/shadow_contrast.gd` |
+| "Shadow contrast" slider | `shadow_contrast`, `add_shadow_contrast_control` | 0.0 | -1 ... 1 | c > 0 darker shadows, c < 0 weaker, L constant | + `LIGHT_SCENE.contrast`, clamped; c > 0 raises sun energy (coat glint grows) | panel, `--shadowcontrast=<c>` | label, `verify/shadow_contrast.gd` |
+| Contrast strength | `SHADOW_CONTRAST_MAX_REDUCTION` | 0.8 | 0 ... 1 | ambient taken away at c = 1 | - | constant | `verify/shadow_contrast.gd` |
+| Flatten strength | `SHADOW_FLATTEN_MAX` | 0.8 | 0 ... 1 | share of the way ambient -> L at c = -1 | - | constant | `verify/shadow_contrast.gd` |
+| Min sin | `SHADOW_CONTRAST_MIN_SIN` | 0.05 | > 0 | guard for a low sun | - | constant | - |
+| "Low-sun shadow" slider | `shadow_min`, `SHADOW_MIN_DEFAULT`, `SHADOW_MIN_MAX`, `shadow_floor`, `add_shadow_min_control` | 0.45 | 0 ... 0.8 (step 0.05; 0 = the old light) | the sun carries at least d of a level sunlit surface's L: ambient ≤ (1 - d) L, sun raised, L constant (1.5.1) | after brightness, before the shadow contrast; only acts where sun × sin(el) < d L (low suns, overcast); raises the sun energy (coat glint, sun-facing faces) | panel, `--shadowmin=<d>`; per scene × LIGHT_SCENE `shadow_min` (TR7 T 0: flat overcast) | label ("not needed" / the floored energies), `verify/shadow_contrast.gd` section 4 |
+| Shadow bias | `SUN_SHADOW_BIAS`, `SUN_SHADOW_NORMAL_BIAS`, `SUN_BIAS_REF_ELEV` | 0.02 m, 0.5, 50° | small | car shadow meets the tyres vs. acne | bias raised below blur 0.5 and × max(1, cot(el) / cot(50°)) at a low sun (`sun_bias_for`, `sun_bias`; 1.5.1) | constant | `verify/shadow_contrast.gd` section 4, screenshots |
+| Shadow distance | `SUN_SHADOW_MAX_DISTANCE`, `_DIST_MIN/_MAX`, `set_shadow_distance`, `add_shadow_controls` | **500 m** (see section 4) | 80 ... 500 m (step 10) | how far sun shadows reach; splits / fade scale with it | `SUN_SHADOW_SPLITS` / `_SPLIT_EXP` / `_FADE_M` / `_REF_DISTANCE`; atlas 8192 in project.godot | panel "Shadow distance", `--shadowdist=<m>` | label |
+| Soft shadows | `SUN_SOFT_FILTER` / `SUN_HARD_FILTER`, `set_soft_shadows` | on (Soft High) | on / off | PCSS soft shadows; off = old hard values | - | panel checkbox, `--hardshadows` | - |
+| Softness | `SUN_SOFT_BLUR` × slider k (`SUN_SOFT_DEFAULT_K`), `SUN_SOFT_BLUR_MIN` | 1.5 × 1.5 = 2.25 | k 0 ... 2 | shadow blur | bias compensation | panel, `--softness=<k>` | - |
+| Sun angle | `SUN_SOFT_ANGLE_DEG`, `SUN_ANGLE_MAX_DEG` | 0° (was 0.39° until 2026-12-05: PCSS cost, TR7 hall 44 vs 146 FPS) | 0 ... 1° (step 0.01) | softening with caster distance | corrected per frame for a Godot bug (`sun_softness`, called by main.gd `_process` after the camera; `SUN_SOFT_REF_M` 100 m, `_MIN_M` 5, `_MAX_DEG` 20) | panel "Sun angle", `--sunangle=<deg>` | - |
+| Tonemapper | `build` | linear, exposure 1 | - | HDR clips at 1; above `GLOW_HDR_THRESHOLD` it also blooms (2.5) | emissive strength > 1 shows as bloom and in the probe | code | - |
 
-### 2.2 Emissive painted lights (main.gd + lights/emissive_<T>.json)
+### 2.2 Emissive painted lights (track_material.gd + lights/emissive_<T>.json)
 
 | Knob | Where | Default | Range | Effect | Interactions | Change | Check |
 |---|---|---|---|---|---|---|---|
-| "Light glow" | `glow_gain`, `_add_glow_control` l.1412, `_set_glow` l.1041 | 1.0 | 0 ... 2 (step 0.05) | × all emission (track textures and glowing sprites); 0 = no emission | car reflects the track's via the probe ("Reflect scenery") | panel, `--glow=<k>` | `--glowview` (track textures only) |
-| "Far glow" | `far_glow`, `FAR_GLOW_DEFAULT` / `_MAX`, `_add_far_glow_control`, `_set_far_glow` | 1.0 | 0 ... 2 (step 0.05) | far thin lights keep their peak emission (peak mip chains, section 1.2); 0 = the old mean | × "Light glow" and strength; feeds the bloom (1.6); near lights unchanged | panel, `--farglow=<k>` | TR4 `--seg=300 --stand` pair with `--farglow=0` |
+| "Light glow" | `glow_gain`, `add_glow_control`, `set_glow` | 1.0 | 0 ... 2 (step 0.05) | × all emission (track textures and glowing sprites); 0 = no emission | car reflects the track's via the probe ("Reflect scenery") | panel, `--glow=<k>` | `--glowview` (track textures only) |
+| "Far glow" | `far_glow`, `FAR_GLOW_DEFAULT` / `_MAX`, `add_far_glow_control`, `set_far_glow` | 1.0 | 0 ... 2 (step 0.05) | far thin lights keep their peak emission (peak mip chains, section 1.2); 0 = the old mean | × "Light glow" and strength; feeds the bloom (1.6); near lights unchanged | panel, `--farglow=<k>` | TR4 `--seg=300 --stand` pair with `--farglow=0` |
 | Mask view | `glow_view` | off | - | the mask in magenta on darkened listed textures | - | `--glowview` | - |
 | `texture` | emissive JSON entry | - | glb material `background/<id>` or FAM id `<chunk>/<id>` | which material glows | unlisted materials keep the plain shader | JSON | `--glowview` |
 | `threshold` [lo, hi] | entry; loader default [0.5, 0.8] | per entry | 0 ... 1 (sRGB luminance) | which texels glow, edge softness | lower lo = more texels glow | JSON | `--glowview` |
 | `strength` | entry; loader default 1.0 (shader uniform default 0) | 4 or 6 | ≥ 0 (HDR) | emission brightness | > 1 clips in view, matters for the probe | JSON | screenshot of the car's paint |
 | `tint` | entry (optional) | [1, 1, 1] | rgb factor | colour of the emission | - | JSON | - |
 | `uv` [u0, v0, u1, v1] | entry (optional) | [0, 0, 1, 1] | box in the texture tile, v down | restricts the mask to part of the tile | - | JSON | `--glowview` |
-| `sprites` | top-level list (optional) | - | `{"descr" or "material", "threshold", "strength", "saturation"?, "uv"?, "tint"?}` | roadside props that glow (`_load_sprite_emissive`, `_load_static_sprite_emissive`, `_sprite_emission`) | `sprite_emit_mats` for "Light glow" | JSON | `verify/prop_anim.gd --check` (all tracks), screenshot |
+| `sprites` | top-level list (optional) | - | `{"descr" or "material", "threshold", "strength", "saturation"?, "uv"?, "tint"?}` | roadside props that glow (`load_sprite_emissive`, `load_static_sprite_emissive`, `sprite_emission`) | `sprite_emit_mats` for "Light glow" | JSON | `verify/prop_anim.gd --check` (all tracks), screenshot |
 | sprite `descr` | sprite entry | - | animated description of `<T>_anim.json` | one emission texture per frame, swapped with the frame | - | JSON | `verify/prop_anim.gd --check` |
-| sprite `material` | sprite entry | - | glb material name: `foreground/0/3200` (bitmap slot; CY1: `foreground/7/0000`), `props/2/0/assets/ANT` (3D model) | static props: one emission texture per material, shared by every prop drawing it (`_static_sprite_emission`, kept as meta `sprite_emit`) | an entry with both keys counts as animated | JSON | `verify/prop_anim.gd --check` (listed found and glowing, nothing else) |
+| sprite `material` | sprite entry | - | glb material name: `foreground/0/3200` (bitmap slot; CY1: `foreground/7/0000`), `props/2/0/assets/ANT` (3D model) | static props: one emission texture per material, shared by every prop drawing it (`static_sprite_emission`, kept as meta `sprite_emit`) | an entry with both keys counts as animated | JSON | `verify/prop_anim.gd --check` (listed found and glowing, nothing else) |
 | sprite `threshold` [lo, hi] | sprite entry; default [0.55, 0.8] | per entry | 0 ... 1 (max channel) | which texels glow | the HSV value, so saturated neon passes | JSON | - |
 | sprite `saturation` [lo, hi] | sprite entry (optional) | - | 0 ... 1 | keeps white / grey texels dark (TR4 flashers: the unlit lens) | - | JSON | - |
 | sprite `tint` | sprite entry (optional) | [1, 1, 1] | rgb factor 0 ... 1 | colour of the emission (baked into the emission texture, so at most the texel colour) | - | JSON | screenshot |
@@ -577,7 +582,7 @@ Values per track: section 3.3.
 
 | Knob | Where | Default | Range | Effect | Interactions | Change | Check |
 |---|---|---|---|---|---|---|---|
-| "Tunnel lights" | `TrackLights.enabled`, `_add_tunnel_light_controls` l.1389 | on | on / off | all pool lights (tunnel, street, fire, edge, signs, towers) and with them all lamp reflections on the car | - | panel checkbox, `--nolights` | `verify/track_lights.gd -- --track=<T> --nolights` |
+| "Tunnel lights" | `TrackLights.enabled`, `TrackLights.add_controls` | on | on / off | all pool lights (tunnel, street, fire, edge, signs, towers) and with them all lamp reflections on the car | - | panel checkbox, `--nolights` | `verify/track_lights.gd -- --track=<T> --nolights` |
 | "Light strength" | `TrackLights.strength` | 1.0 | 0 ... 2 (step 0.05) | × every pool light's energy | also × the car reflection's radiance | panel, `--lightstrength=<k>` | label |
 | "Light distance" | `TrackLights.distance`, `DISTANCE_MIN` / `_MAX`; `fade_near()` / `fade_far()` | 1.0 (150 m, to 250 m) | 0.5 ... 2 (step 0.05) | × `FADE_NEAR` and `FADE_FAR`; the search window follows `fade_far()` | above about 1.4 more lamps rank within the full-energy distance than `POOL_SIZE` on CY3 (the nearest keep their light, the farthest go dark); GPU cost grows with it (TR4 seg 1006: 8.75 ms at 0.5, 8.93 at 1, 9.00 at 2) | panel (label shows the metres), `--lightdistance=<k>` (factor) or `<m>` (> 10: metres of full energy, / 150) | label, `verify/track_lights.gd -- --track=<T> --lightdistance=<k>` |
 | Pool size | `POOL_SIZE` | 96 | ≥ max lamps ranked within `FADE_NEAR` (section 3.4) | lights available at once | cost per light; `verify/track_lights.gd` prints `max_wanted`, `max_near` and the pool's own cut (`TrackLights.min_cut`) | constant | `verify/track_lights.gd` (`max_near` ≤ `POOL_SIZE`, no lamp within `fade_near()` without a light) |
@@ -604,7 +609,7 @@ Values per track: section 3.3.
 | Pool fade | `FADE_TIME` l.94 | 0.35 s | > 0 | fade in / out when a lamp joins / leaves | - | constant | - |
 | Outside gain | `OUTSIDE_GAIN` l.95 | 0.4 | 0 ... 1 | energy of classes without `outside` with the camera outside a tunnel | camera tunnel amount (`TUNNEL_SHORT_M` / `_LONG_M`); TR4's arch 88-91 never counts as tunnel | constant | - |
 | Specular of the omni | `_ready` l.130 `light_specular` | 0.5 | 0 ... | Godot's own specular of the pool lights | the car's lamp reflections come from `LIGHT_GLSL`, not from this | code | - |
-| "Car shadows from lights" | `TrackLights.shadow_count`, `SHADOW_MAX`; `car_shadows`, `_add_tunnel_light_controls` | 8 | 0 ... 16 (0 = off) | the n pool lights contributing most at the car (above the threshold) cast the car's shadow (1.5) | off with "Tunnel lights"; one shadow map each (cost); the sun's car shadow stays; the atlas holds 20 omni shadows (4 at 2048, 16 at 1024 px) | panel, `--lightshadows=<n>` | `verify/track_lights.gd` (section 9: ≤ n, threshold, caster mask, strongest, no jumps, TR4 tubes) |
+| "Car shadows from lights" | `TrackLights.shadow_count`, `SHADOW_MAX`; `car_shadows`, `add_controls` | 8 | 0 ... 16 (0 = off) | the n pool lights contributing most at the car (above the threshold) cast the car's shadow (1.5) | off with "Tunnel lights"; one shadow map each (cost); the sun's car shadow stays; the atlas holds 20 omni shadows (4 at 2048, 16 at 1024 px) | panel, `--lightshadows=<n>` | `verify/track_lights.gd` (section 9: ≤ n, threshold, caster mask, strongest, no jumps, TR4 tubes) |
 | "Light shadow threshold" | `TrackLights.shadow_min`, default `SHADOW_MIN_SCORE`, slider max `SHADOW_MIN_MAX` | 0.05 | 0 ... 0.5 (step 0.01) | lights contributing less at the car (score, 1.5) get no shadow, holders included | higher = fewer shadows, only the close lamps; 0 = only the count limits | panel, `--lightshadowmin=<f>` | `verify/track_lights.gd` (section 9: every holder ≥ threshold) |
 | "Light shadow opacity" | `TrackLights.shadow_opacity` | 0.8 | 0 ... 1 (step 0.05) | how much of a light the car blocks (`shadow_opacity` at full fade) | × the shadow fade weight | panel, `--lightshadowopacity=<f>` | - |
 | Shadow fade | `SHADOW_FADE_TIME` | 0.3 s | > 0 | fade in / out of a car shadow when a light gains / loses it | a newcomer waits until a leaving shadow has faded out | constant | `verify/track_lights.gd` (opacity step ≤ dt / fade × opacity) |
@@ -631,7 +636,7 @@ Values per track: section 3.3.
 | Reflected lamps | `TrackLights.CAR_LIGHTS` l.96, `CarMesh.LIGHT_MAX` l.168, arrays `lr_ps[12]` / `lr_cl[12]` in `LIGHT_GLSL` l.318-319 | 12 | - | how many lamps the car mirrors | **all three must change together** (the GLSL size is a literal) | constants + shader | `verify/track_lights.gd` (≤ CAR_LIGHTS) |
 | Glare floor | `LIGHT_MIN_ALPHA` l.169 | 0.02 | > 0 | GGX alpha floor: glare around the lamp disc on smooth paint | - | constant | - |
 
-### 2.5 Bloom and haze (main.gd, `_build_world` + `_apply_post`)
+### 2.5 Bloom and haze (scene_light.gd, `build` + `apply_post`)
 
 | Knob | Where | Default | Range | Effect | Interactions | Change | Check |
 |---|---|---|---|---|---|---|---|
@@ -639,19 +644,19 @@ Values per track: section 3.3.
 | Bloom intensity | `GLOW_INTENSITY` | 0.8 | ≥ 0 | halo brightness | × track `bloom` × "Bloom" | constant | TR4 screenshot |
 | Bloom strength / levels | `GLOW_STRENGTH`, `GLOW_LEVELS` | 1.0; levels 1 ... 7 = 0, 0.3, 1, 0.8, 0.6, 0.3, 0 (until 2026-12-05: 0, 0.3, 1, 0.6, 0.4, 0, 0) | 0 ... 1 per level | halo size: low levels tight, high levels wide | additive blend (`GLOW_BLEND_MODE_ADDITIVE`), `glow_bloom` 0, not normalized | constant | screenshot |
 | Track bloom | `LIGHT_SCENE.bloom`, `BLOOM_TRACK_DEFAULT` | 1.0 (no track listed) | ≥ 0 | × intensity per track | - | table | "Bloom" label |
-| "Bloom" slider | `bloom_k`, `BLOOM_K_MAX`, `_add_post_controls` | 1.0 | 0 ... 3 (step 0.05) | × intensity; 0 = glow off | - | panel, `--bloom=<k>` | label shows the intensity |
+| "Bloom" slider | `bloom_k`, `BLOOM_K_MAX`, `add_post_controls` | 1.0 | 0 ... 3 (step 0.05) | × intensity; 0 = glow off | - | panel, `--bloom=<k>` | label shows the intensity |
 | Haze density | `LIGHT_SCENE.haze`, `HAZE_DEFAULT` | 0.0006 per m (test ground 0) | ≥ 0 | depth fog `1 - exp(-density × d)` | - | table | "Haze" label |
-| Haze colour | `LIGHT_SCENE.haze_color`, else `_horizon_haze_color` (`HAZE_SAMPLE_ABOVE` 6 / `_BELOW` 2 rows) | the horizon's skyline colour | Color (sRGB) | what the distance fades to | must match the picture at the skyline or an edge shows | table | screenshot towards the horizon |
-| "Haze" slider | `haze_k`, `HAZE_K_MAX`, `_add_post_controls` | 1.0 | 0 ... 3 (step 0.05) | × density; 0 = fog off | - | panel, `--haze=<k>` | label shows the density |
-| Fog settings | `_build_world` | exponential, `fog_sky_affect` 0, sun scatter 0, aerial perspective 0, height density 0, light energy 1 | - | horizon picture never fogged | - | code | - |
+| Haze colour | `LIGHT_SCENE.haze_color`, else `horizon_haze_color` (`HAZE_SAMPLE_ABOVE` 6 / `_BELOW` 2 rows) | the horizon's skyline colour | Color (sRGB) | what the distance fades to | must match the picture at the skyline or an edge shows | table | screenshot towards the horizon |
+| "Haze" slider | `haze_k`, `HAZE_K_MAX`, `add_post_controls` | 1.0 | 0 ... 3 (step 0.05) | × density; 0 = fog off | - | panel, `--haze=<k>` | label shows the density |
+| Fog settings | `build` | exponential, `fog_sky_affect` 0, sun scatter 0, aerial perspective 0, height density 0, light energy 1 | - | horizon picture never fogged | - | code | - |
 
 ### 2.6 Car lights (car_lights.gd, main.gd)
 
 | Knob | Where | Default | Range | Effect | Interactions | Change | Check |
 |---|---|---|---|---|---|---|---|
-| "Headlights" | `CarLights.mode`, `_add_car_light_controls` | Auto | Auto / On / Off | Auto: on in dark scenes, else the tunnel amount (1.8) | tail lights and the lens glow follow it; brake lights do not | panel, `--headlights=auto\|on\|off` | `verify/car_lights.gd` section 2 |
+| "Headlights" | `CarLights.mode`, `CarLights.add_controls` | Auto | Auto / On / Off | Auto: on in dark scenes, else the tunnel amount (1.8) | tail lights and the lens glow follow it; brake lights do not | panel, `--headlights=auto\|on\|off` | `verify/car_lights.gd` section 2 |
 | Dark scene | `LIGHT_SCENE` field `"dark"` | TR3, TR4, TR7, every `"<T>/T"` | bool | Auto switches the lights on for the whole track | - | edit the table | `verify/car_lights.gd` section 2 (all tracks and variants) |
-| Scene headlight factor | `LIGHT_SCENE` field `"head"` -> `CarLights.scene_head` (`_apply_light_scene`) | 1.0; 0.5 on every `"<T>/T"` | ≥ 0 | × the beams' energy and the lens glow in this scene; not the tail / brake glow or the red road light | stacks with "Headlight strength" | edit the table | `verify/car_lights.gd` sections 2 (T 0.5, standard 1), 3 (halves beam and lens only), 4 (live value) |
+| Scene headlight factor | `LIGHT_SCENE` field `"head"` -> `CarLights.scene_head` (`SceneLight.apply`) | 1.0; 0.5 on every `"<T>/T"` | ≥ 0 | × the beams' energy and the lens glow in this scene; not the tail / brake glow or the red road light | stacks with "Headlight strength" | edit the table | `verify/car_lights.gd` sections 2 (T 0.5, standard 1), 3 (halves beam and lens only), 4 (live value) |
 | "Headlight strength" | `CarLights.head_strength` | 1.0 | 0 ... 2 | × beam energy and lens glow | - | panel, `--headlightstrength=<k>` | label |
 | "Headlight range" | `CarLights.head_range`, `HEAD_RANGE` / `_MIN` / `_MAX` | 60 m | 30 ... 120 m (step 5) | `spot_range` (the pattern's falloff end) and the reach of the prop shadow copies | prop copies only within 20 nodes (90 ... 156 m) | panel, `--headlightrange=<m>` | label |
 | "Tail light glow" | `CarLights.tail_strength` | 1.0 | 0 ... 2 | × `TAIL_GLOW` and `REAR_TAIL` | only while the lights are on | panel, `--tailglow=<k>` | `verify/car_lights.gd` section 3 |

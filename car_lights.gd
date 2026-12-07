@@ -1,7 +1,7 @@
 ## Car lights (Reloaded only; the game has none, toolkit/docs/EXE.md "Lights in the tracks"): headlights, tail
 ## lights and brake lights of one car. Every knob: docs/LIGHTING.md "Car lights"; why: docs/GRAPHICS.md "Car lights".
 ##
-## When: the headlights (and with them the tail lights) are on in the dark scenes (main.gd LIGHT_SCENE "dark": every
+## When: the headlights (and with them the tail lights) are on in the dark scenes (scene_light.gd LIGHT_SCENE "dark": every
 ## T variant, TR3, TR4, TR7) and in tunnels on every track by the car's tunnel amount (TrackModes.tunnel_amount with
 ## its portal ramps; arches have weight 0), "Headlights" Auto / On / Off (--headlights=auto|on|off): target().
 ## Brake lights glow on every track while the brake pedal is above the car's tail_pedal (CarMesh.brake_lit).
@@ -38,8 +38,8 @@ const HEAD_ANGLE_ATT := 4.0             # spot_angle_attenuation: flat, the proj
 const HEAD_DECAY := 1.0                 # spot_attenuation (distance exponent); the pattern compensates the road's
 const HEAD_AHEAD := 0.05                # m in front of the body's front-most vertex (the own car never in the beam)
 const HEAD_SPECULAR := 0.45            # light_specular: props and cars; also the track shader's mark of a headlight
-										# (main.gd TRACK_SHADER light(), HEAD_MARK): no other light may use this value
-## Headlights on the track (main.gd TRACK_SHADER light(); the props and cars keep their own physical materials):
+										# (track_material.gd TRACK_SHADER light(), HEAD_MARK): no other light may use this value
+## Headlights on the track (track_material.gd TRACK_SHADER light(); the props and cars keep their own physical materials):
 ## the incidence cos is held at HEAD_K or above (the beam pattern compensates only that, not the true grazing angle
 ## of 1 ... 2 deg: a facet tilted by 1 deg no longer doubles or halves the light), fades in over HEAD_ONSET (cos;
 ## faces turned away from the lamps go dark, softly), and is capped at HEAD_CAP × the value of a level face at the
@@ -100,7 +100,7 @@ static var _data := {}
 var mesh: CarMesh
 var spots := true                       # real headlight beams (the player's car)
 var lamp := {}                          # this car's entry of lights/cars.json
-var scene_head := 1.0                   # main.gd LIGHT_SCENE "head" of the scene: × beams and lens glow (T variants 0.5)
+var scene_head := 1.0                   # SceneLight LIGHT_SCENE "head" of the scene (SceneLight.apply): × beams and lens glow (T variants 0.5)
 var amount := 0.0                       # headlights / tail lights 0 ... 1 (faded)
 var brake := 0.0                        # brake lights 0 ... 1 (faded)
 var head: Array[SpotLight3D] = []
@@ -130,7 +130,7 @@ static func target(dark: bool, tunnel: float) -> float:
 static func vec(a: Variant, d := Vector3.ZERO) -> Vector3:
 	return Vector3(a[0], a[1], a[2]) if a is Array and (a as Array).size() >= 3 else d
 
-## The headlight constants for main.gd TRACK_SHADER (light()).
+## The headlight constants for TrackMaterial.TRACK_SHADER (light()).
 static func track_light_consts() -> String:
 	# Godot hands a spot's or omni's light_specular × 2 to the shader (light_storage.cpp specular_amount)
 	return "const float HEAD_MARK = %.6f;\nconst float HEAD_K = %.6f;\nconst float HEAD_CAP = %.6f;\nconst vec2 HEAD_ONSET = vec2(%.6f, %.6f);\nconst float HEAD_WHITE = %.6f;" % [
@@ -236,8 +236,8 @@ func update_prop_shadows(road: TrackRoad, seg: int, prop_meshes: Dictionary) -> 
 			c.global_transform = x; c.visible = true
 	for j in range(prop_used, prop_pool.size()): prop_pool[j].visible = false
 
-## Global transform of a copy of plane `mi` turned about its vertical centre line to face point `p` (as main.gd
-## _sun_shadow_xform does for the sun); null for a plane without horizontal extent. Centre and extent are cached.
+## Global transform of a copy of plane `mi` turned about its vertical centre line to face point `p` (as
+## SceneLight.sun_shadow_xform does for the sun); null for a plane without horizontal extent. Centre and extent are cached.
 func facing_xform(mi: MeshInstance3D, p: Vector3) -> Variant:
 	var g := mi.global_transform
 	if not prop_cache.has(mi):
@@ -296,3 +296,48 @@ static func beam_profile(h: float) -> Array:
 			img.set_pixel(x, y, Color(i, i, i, 1.0).linear_to_srgb())   # Godot reads projectors as sRGB
 	img.generate_mipmaps()
 	return [ImageTexture.create_from_image(img), top]
+
+## Game panel (main.gd _build_ui), light group below the track lights (Reloaded only): "Headlights" Auto / On / Off
+## (CarLights.mode, --headlights=auto|on|off; Auto = on in the SceneLight.LIGHT_SCENE "dark" scenes and in tunnels), "Headlight
+## strength" (CarLights.head_strength 0 ... 2, --headlightstrength=<k>: beams and lens glow), "Headlight range"
+## (CarLights.head_range HEAD_RANGE_MIN ... _MAX m, --headlightrange=<m>), "Tail light glow" (CarLights.tail_strength
+## 0 ... 2, --tailglow=<k>: tail glow and the red light behind the car) and "Brake light glow" (CarLights.brake_strength
+## 0 ... 2, --brakeglow=<k>).
+static func add_controls(box: VBoxContainer) -> void:
+	for a in OS.get_cmdline_user_args():
+		if a.begins_with("--headlights="): CarLights.mode = maxi(["auto", "on", "off"].find(a.substr(13).to_lower()), 0)
+		if a.begins_with("--headlightstrength="): CarLights.head_strength = clampf(float(a.substr(20)), 0.0, 2.0)
+		if a.begins_with("--headlightrange="):
+			CarLights.head_range = clampf(float(a.substr(17)), CarLights.HEAD_RANGE_MIN, CarLights.HEAD_RANGE_MAX)
+		if a.begins_with("--tailglow="): CarLights.tail_strength = clampf(float(a.substr(11)), 0.0, 2.0)
+		if a.begins_with("--brakeglow="): CarLights.brake_strength = clampf(float(a.substr(12)), 0.0, 2.0)
+	var yellow := Color(1, 0.85, 0.3)
+	var l := Label.new(); l.add_theme_font_size_override("font_size", 13)
+	l.add_theme_color_override("font_color", yellow); l.text = "Headlights"
+	var ob := OptionButton.new(); ob.focus_mode = Control.FOCUS_NONE
+	ob.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	for t in ["Auto (dark scenes and tunnels)", "On", "Off"]: ob.add_item(t)
+	ob.select(CarLights.mode)
+	ob.tooltip_text = "The car's headlights and tail lights. Auto: on in the dark scenes (every T variant, TR3, TR4, TR7)\nand in tunnels (faded with the tunnel amount). Brake lights glow on every track"
+	l.tooltip_text = ob.tooltip_text; l.mouse_filter = Control.MOUSE_FILTER_PASS
+	ob.item_selected.connect(func(i: int) -> void: CarLights.mode = i)
+	var row := HBoxContainer.new(); box.add_child(row); row.add_child(l); row.add_child(ob)
+	var mk := func(lo: float, hi: float, step: float, v: float, tip: String, on_change: Callable) -> void:
+		var sl := Label.new(); sl.add_theme_font_size_override("font_size", 13)
+		sl.add_theme_color_override("font_color", yellow)
+		var s := HSlider.new(); s.min_value = lo; s.max_value = hi; s.step = step; s.value = v
+		s.focus_mode = Control.FOCUS_NONE; s.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+		s.size_flags_vertical = Control.SIZE_SHRINK_CENTER
+		s.tooltip_text = tip; sl.tooltip_text = tip; sl.mouse_filter = Control.MOUSE_FILTER_PASS
+		s.value_changed.connect(func(x: float) -> void: sl.text = on_change.call(x))
+		sl.text = on_change.call(v)
+		var r := HBoxContainer.new(); box.add_child(r); r.add_child(sl); r.add_child(s)
+	mk.call(0.0, 2.0, 0.05, CarLights.head_strength, "Headlight beams and lens glow (1 = default)",
+		func(x: float) -> String: CarLights.head_strength = x; return "Headlight strength × %.2f" % x)
+	mk.call(CarLights.HEAD_RANGE_MIN, CarLights.HEAD_RANGE_MAX, 5.0, CarLights.head_range,
+		"Where the headlight beams end (spot range, %.0f m = default)" % CarLights.HEAD_RANGE,
+		func(x: float) -> String: CarLights.head_range = x; return "Headlight range %.0f m" % x)
+	mk.call(0.0, 2.0, 0.05, CarLights.tail_strength, "Tail light glow with the lights on and its red light on the road (1 = default)",
+		func(x: float) -> String: CarLights.tail_strength = x; return "Tail light glow × %.2f" % x)
+	mk.call(0.0, 2.0, 0.05, CarLights.brake_strength, "Brake light glow and its red light on the road, every track (1 = default)",
+		func(x: float) -> String: CarLights.brake_strength = x; return "Brake light glow × %.2f" % x)

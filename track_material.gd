@@ -1,0 +1,427 @@
+## Track material (Reloaded): the shader on every surface of the track model (TRACK_SHADER: the same look as the glb's
+## StandardMaterial3D in the main view and in the car's scenery probe, the car headlights' light() term), the emissive
+## painted lights of the track textures and glowing sprites (lights/emissive_<T>.json), their far glow (peak mip
+## chains) and the game panel's "Light glow" / "Far glow" rows. Every knob: docs/LIGHTING.md; why: docs/GRAPHICS.md
+## "Emissive painted lights".
+##
+## main.gd keeps one instance (`track_mat`): apply_to() after it has loaded a track model (main.gd _apply_variant and
+## _fix_alpha_materials first), static_sprite_emission() and sprite_emission() for the roadside props
+## (main.gd _collect_prop_anim); the emissive materials it made are in emissive_mats and sprite_emit_mats.
+class_name TrackMaterial
+extends RefCounted
+
+## Far glow (Reloaded, docs/LIGHTING.md "Far glow"): a thin painted light seen from afar is averaged with its dark
+## surroundings by the texture's mipmaps, so its emission (and on the track textures even the mask: the averaged texel
+## falls below the luminance threshold) drops below GLOW_HDR_THRESHOLD and it gets no halo. Every emissive texture also
+## gets a "peak" mip chain (per-channel max of each 2 × 2 block instead of the mean, peak_mips); the emission is
+## mean + k × (peak − mean), k = the panel's "Far glow" (--farglow=<k>, 0 ... FAR_GLOW_MAX; 0 = the old look).
+## Mip level 0 is the same in both chains, so a light whose texels are at least one pixel big is unchanged (track
+## shader: the blend fades in from mip 0 to 1 by the texture derivatives; sprites: the composed chain's level 0).
+const FAR_GLOW_DEFAULT := 1.0
+const FAR_GLOW_MAX := 2.0
+
+## Track surfaces (apply_to): the glb's StandardMaterial3D replaced by this shader, same look in the main view
+## (albedo texture, Godot's default diffuse, roughness 1, no specular: see main.gd _fix_alpha_materials). Why: every track
+## material is two-sided (cull disabled) and the converter's faces are inside out (winding and normals point away
+## from the visible side; its axis mapping is a mirror), so Godot's side check (normal = -normal on back faces) turns
+## them right in the main view, but in a ReflectionProbe pass that check comes out the other way (Godot 4.5; also
+## for a correct Godot PlaneMesh with cull disabled): the faces the probe sees get normals pointing away from it, the
+## sun and the lamps light their far side and the probe's picture of the track is ambient only (0.4 instead of ≈ 1:
+## TR4's dark night textures went black in the car's paint and glass). Here the normal comes from the vertex normal
+## turned towards the viewer (VIEW), so it is right in both passes. With alpha scissor for the materials with alpha.
+## The roadside props (prop_<i> nodes: animated sprites, sun-facing shadow copies) keep the StandardMaterial3D.
+## Placeholders: 1 = the emission uniforms (TRACK_EMISSION_UNIFORMS or ""), 2 = alpha scissor, 3 = the emission
+## (TRACK_EMISSION or ""), 4 = the headlight constants (CarLights.track_light_consts). Materials without an entry in
+## lights/emissive_<T>.json get the plain variant.
+## light(): every light but the car's headlights gets Godot's own diffuse_burley (copied, the same pixels as the
+## render_mode before 2026-12-06; the render_mode line only documents it now); the headlights (marked by their
+## light_specular) get a Lambert term with a floor and a cap on the incidence, see docs/LIGHTING.md 1.8.
+const TRACK_SHADER := """
+shader_type spatial;
+render_mode cull_disabled, diffuse_burley, specular_schlick_ggx;   // as StandardMaterial3D (a shader's default diffuse is Lambert)
+uniform sampler2D albedo_tex : source_color, filter_linear_mipmap_anisotropic, repeat_enable;
+uniform vec4 albedo_col : source_color = vec4(1.0);
+uniform vec3 uv_scale = vec3(1.0);
+uniform vec3 uv_offset = vec3(0.0);
+%s
+varying vec3 world_n;
+void vertex() {
+	UV = UV * uv_scale.xy + uv_offset.xy;
+	world_n = MODEL_NORMAL_MATRIX * NORMAL;
+}
+void fragment() {
+	vec4 c = texture(albedo_tex, UV) * albedo_col;
+	ALBEDO = c.rgb;
+	%s
+	ROUGHNESS = 1.0; SPECULAR = 0.0; METALLIC = 0.0;
+	vec3 n = normalize((VIEW_MATRIX * vec4(world_n, 0.0)).xyz);
+	NORMAL = dot(n, VIEW) < 0.0 ? -n : n;
+	%s
+}
+%s
+float schlick5(float u) { float m = 1.0 - u; float m2 = m * m; return m2 * m2 * m; }
+void light() {
+	if (LIGHT_IS_DIRECTIONAL || abs(SPECULAR_AMOUNT - HEAD_MARK) > 1e-4) {
+		// sun, pool lights, the red rear light: Godot 4.7's light_compute (scene_forward_lights_inc.glsl) for
+		// diffuse_burley with size A = 0 (sun angle <= 0.39 deg: A <= 2.3e-5); specular_schlick_ggx gives exactly 0
+		// here (SPECULAR 0, METALLIC 0: f0 = f90 = 0), so there is no specular term
+		float ndl = min(dot(NORMAL, LIGHT), 1.0);
+		float cndv = max(dot(NORMAL, VIEW), 1e-4);
+		float cndl = max(ndl, 0.0);
+		vec3 h = normalize(VIEW + LIGHT);
+		float cldh = clamp(dot(LIGHT, h), 0.0, 1.0);
+		float fd90_1 = 2.0 * cldh * cldh * ROUGHNESS - 0.5;
+		float fdv = 1.0 + fd90_1 * schlick5(cndv);
+		float fdl = 1.0 + fd90_1 * schlick5(cndl);
+		DIFFUSE_LIGHT += LIGHT_COLOR * ((1.0 / PI) * fdv * fdl * cndl) * ATTENUATION;
+	} else {
+		// car headlights (SPECULAR_AMOUNT = 2 × light_specular = 2 × CarLights.HEAD_SPECULAR, docs/LIGHTING.md 1.8): Lambert with the incidence
+		// held at HEAD_K or above (the beam pattern compensates exactly that: the road is evenly lit, no steps at
+		// the segment edges), fading in over HEAD_ONSET around 0 (faces turned away stay dark), and capped at HEAD_CAP
+		// times what a level face at this spot gets (banks and barriers facing the lamps); no specular. Then a soft
+		// knee on what the lamp adds to the pixel (albedo × light, brightest channel): at most HEAD_WHITE per lamp, so
+		// white paint (albedo 0.9 next to asphalt of 0.01 ... 0.1 in the same texture) stays below the bloom threshold
+		// while the asphalt is lit almost linearly
+		float ndl = dot(NORMAL, LIGHT);
+		float ly = dot(LIGHT, VIEW_MATRIX[1].xyz);      // the lamp's elevation seen from here (world up in view space)
+		float ng = min(max(ndl, HEAD_K), HEAD_CAP * max(ly, HEAD_K)) * smoothstep(HEAD_ONSET.x, HEAD_ONSET.y, ndl);
+		vec3 e = LIGHT_COLOR * (ng / PI) * ATTENUATION;
+		float o = max(max(e.r * ALBEDO.r, e.g * ALBEDO.g), e.b * ALBEDO.b);
+		if (o > 1e-6) e *= HEAD_WHITE * (1.0 - exp(-o / HEAD_WHITE)) / o;
+		DIFFUSE_LIGHT += e;
+	}
+}
+"""
+
+## Emissive painted lights (Reloaded only; docs/GRAPHICS.md "Emissive painted lights"): the bright texels of the
+## textures listed in lights/emissive_<T>.json glow. mask = smoothstep(lo, hi) of the texel's sRGB luminance, only inside
+## the uv box (u0, v0, u1, v1 of the texture tile: fract(UV)); emission = texel colour × tint × mask × strength × the
+## panel's "Light glow" gain. Strength above 1 is HDR: the main view clips at 1 (linear tonemapper), the car's scenery
+## probe keeps it, so paint and glass reflect the lamps brightly. mask_view (--glowview) shows the mask in magenta.
+## Far glow: emit_peak = texel × mask per texel (sRGB, box applied) with a max-filtered mip chain (track_peak_emission),
+## blended in by far_glow × clamp(mip level, 0, 1) (FAR_GLOW_DEFAULT); far_glow 0 = exactly the emission above.
+const TRACK_EMISSION_UNIFORMS := """
+uniform vec2 emit_lum = vec2(0.5, 0.8);
+uniform vec4 emit_box = vec4(0.0, 0.0, 1.0, 1.0);
+uniform vec3 emit_tint = vec3(1.0);
+uniform float emit_strength = 0.0;
+uniform float glow_gain = 1.0;
+uniform bool mask_view = false;
+uniform sampler2D emit_peak : source_color, filter_linear_mipmap_anisotropic, repeat_enable;
+uniform float far_glow = 0.0;
+"""
+const TRACK_EMISSION := """
+	vec3 srgb = mix(c.rgb * 12.92, 1.055 * pow(c.rgb, vec3(1.0 / 2.4)) - 0.055, step(vec3(0.0031308), c.rgb));
+	vec2 t = fract(UV);
+	float inside = step(emit_box.x, t.x) * step(t.x, emit_box.z) * step(emit_box.y, t.y) * step(t.y, emit_box.w);
+	float m = smoothstep(emit_lum.x, emit_lum.y, dot(srgb, vec3(0.2126, 0.7152, 0.0722))) * inside;
+	vec3 e = c.rgb * m;
+	if (far_glow > 0.0) {      // Far glow: towards the peak mip chain once minified (mip 0 -> 1); near texels unchanged
+		vec2 ts = vec2(textureSize(emit_peak, 0));
+		vec2 dx = dFdx(UV) * ts, dy = dFdy(UV) * ts;
+		float lod = 0.5 * log2(max(max(dot(dx, dx), dot(dy, dy)), 1e-8));
+		vec3 pk = texture(emit_peak, UV).rgb * albedo_col.rgb;
+		e = max(e + far_glow * clamp(lod, 0.0, 1.0) * (pk - e), vec3(0.0));
+	}
+	EMISSION = e * emit_tint * (emit_strength * glow_gain);
+	if (mask_view) { ALBEDO = c.rgb * 0.15; EMISSION = vec3(1.0, 0.0, 1.0) * m * 2.0; }
+"""
+## Folder of the per-track emissive light lists (emissive_<T>.json, our own measurement, committed).
+const EMISSIVE_DIR := "res://lights"
+
+var glow_gain := 1.0                   # game panel "Light glow" (--glow=<k>, 0 ... 2): × the emission of painted lights
+var far_glow := FAR_GLOW_DEFAULT       # game panel "Far glow" (--farglow=<k>, 0 ... FAR_GLOW_MAX): peak mips of the emission
+var far_glow_texs: Array[ImageTexture] = []   # the glowing sprites' emission textures (mean / peak chains as meta)
+var glow_view := false                 # --glowview: the emissive mask in magenta (debug)
+var emissive_mats: Array[ShaderMaterial] = []   # the current track's emissive materials (apply_to)
+var sprite_emit_mats: Array = []      # [BaseMaterial3D, strength] of the glowing sprites (main.gd _collect_prop_anim, static_sprite_emission)
+
+## Puts TRACK_SHADER on every surface of the track model except the roadside props (prop_<i>, see TRACK_SHADER),
+## one ShaderMaterial per glb material and texture variant (kept on the glb material as meta "track_mat_<V>", so a
+## second load of the cached glb finds it; `variant` = main.gd variant; main.gd _apply_variant has put the glb
+## materials back on the meshes).
+## Materials listed in lights/emissive_<track>.json get the emissive variant (TRACK_EMISSION) with their entry's
+## values; they are collected in emissive_mats for the "Light glow" gain (set_glow).
+func apply_to(root: Node, track: String, variant: String) -> void:
+	var emit := load_emissive(track)   # glb material name -> entry
+	emissive_mats.clear()
+	var shaders := {}     # alpha scissor? + 2 × emissive? -> Shader
+	var done := {}        # BaseMaterial3D -> ShaderMaterial
+	var stack: Array[Node] = [root]
+	while not stack.is_empty():
+		var n: Node = stack.pop_back()
+		var mi := n as MeshInstance3D
+		if mi != null and str(mi.name).begins_with("prop_"): continue     # with its children (sun_shadow)
+		for c in n.get_children(): stack.append(c)
+		if mi == null or mi.mesh == null: continue
+		for s in mi.mesh.get_surface_count():
+			var sm := mi.mesh.surface_get_material(s) as ShaderMaterial    # already replaced (no main.gd _apply_variant)
+			if sm != null and sm.has_meta("emissive") and not sm in emissive_mats: emissive_mats.append(sm)
+			var bm := mi.mesh.surface_get_material(s) as BaseMaterial3D
+			if bm == null or bm.albedo_texture == null: continue
+			var mkey := "track_mat_" + variant
+			if not done.has(bm) and bm.has_meta(mkey):         # built on an earlier load of this variant
+				var cm: ShaderMaterial = bm.get_meta(mkey)
+				if cm.has_meta("emissive") and not cm in emissive_mats: emissive_mats.append(cm)
+				done[bm] = cm
+			if not done.has(bm):
+				var cut := bm.transparency == BaseMaterial3D.TRANSPARENCY_ALPHA_SCISSOR
+				var e: Dictionary = emit.get(bm.resource_name, {})
+				var glow := not e.is_empty()
+				var key := int(cut) + 2 * int(glow)
+				if not shaders.has(key):
+					var sh := Shader.new()
+					sh.code = TRACK_SHADER % [TRACK_EMISSION_UNIFORMS if glow else "",
+						"ALPHA = c.a; ALPHA_SCISSOR_THRESHOLD = 0.5;" if cut else "",   # as main.gd _fix_alpha_materials
+						TRACK_EMISSION if glow else "", CarLights.track_light_consts()]
+					shaders[key] = sh
+				var m := ShaderMaterial.new(); m.shader = shaders[key]; m.resource_name = bm.resource_name
+				m.set_shader_parameter("albedo_tex", bm.albedo_texture); m.set_shader_parameter("albedo_col", bm.albedo_color)
+				m.set_shader_parameter("uv_scale", bm.uv1_scale); m.set_shader_parameter("uv_offset", bm.uv1_offset)
+				if not e.is_empty():
+					var th: Array = e.get("threshold", [0.5, 0.8])
+					var box: Array = e.get("uv", [0.0, 0.0, 1.0, 1.0])
+					var tint: Array = e.get("tint", [1.0, 1.0, 1.0])
+					m.set_shader_parameter("emit_lum", Vector2(th[0], th[1]))
+					m.set_shader_parameter("emit_box", Vector4(box[0], box[1], box[2], box[3]))
+					m.set_shader_parameter("emit_tint", Vector3(tint[0], tint[1], tint[2]))
+					m.set_shader_parameter("emit_strength", float(e.get("strength", 1.0)))
+					m.set_shader_parameter("emit_peak", track_peak_emission(bm.albedo_texture, Vector2(th[0], th[1]),
+						Vector4(box[0], box[1], box[2], box[3])))
+					m.set_meta("emissive", true)
+					emissive_mats.append(m)
+				done[bm] = m
+				bm.set_meta(mkey, m)
+			mi.mesh.surface_set_material(s, done[bm])
+	set_glow(glow_gain)
+
+## lights/emissive_<track>.json: {"entries": [{"texture", "threshold": [lo, hi], "strength", "tint"?, "uv"?, "comment"}]}.
+## "texture" is the glb material name ("background/0/12A0") or the FAM id ("0/12A0" = background/0/12A0).
+## Returns material name -> entry; {} without a file.
+static func load_emissive(track: String) -> Dictionary:
+	var out := {}
+	var path := "%s/emissive_%s.json" % [EMISSIVE_DIR, track]
+	if not FileAccess.file_exists(path): return out
+	var data = JSON.parse_string(FileAccess.get_file_as_string(path))
+	if not (data is Dictionary): push_warning("bad JSON: " + path); return out
+	for e in data.get("entries", []):
+		var t := str(e.get("texture", ""))
+		if not (t.begins_with("background/") or t.begins_with("foreground/")): t = "background/" + t
+		out[t] = e
+	return out
+
+## lights/emissive_<track>.json "sprites": [{"descr" | "material", "threshold": [lo, hi], "strength", "saturation"?, "uv"?,
+## "comment"}]. Entries with "descr": animated descriptions; returns description -> entry; {} without a file or list.
+static func load_sprite_emissive(track: String) -> Dictionary:
+	var out := {}
+	for e: Dictionary in sprite_entries(track):
+		if e.has("descr"): out[int(e.descr)] = e
+	return out
+
+## The static "sprites" entries (with "material", see static_sprite_emission): glb material name -> entry.
+static func load_static_sprite_emissive(track: String) -> Dictionary:
+	var out := {}
+	for e: Dictionary in sprite_entries(track):
+		if e.has("material") and not e.has("descr"): out[str(e.material)] = e
+	return out
+
+static func sprite_entries(track: String) -> Array:
+	var path := "%s/emissive_%s.json" % [EMISSIVE_DIR, track]
+	if not FileAccess.file_exists(path): return []
+	var data = JSON.parse_string(FileAccess.get_file_as_string(path))
+	if not (data is Dictionary): return []
+	return data.get("sprites", [])
+
+## Emission texture of a sprite frame: rgb × smoothstep(lo, hi, max(r, g, b)) (the HSV value: neon is saturated, so
+## not the luminance) × smoothstep(s_lo, s_hi, HSV saturation) if the entry has "saturation" (keeps white glints of an
+## unlit lens dark), 0 outside the entry's uv box (u0, v0, u1, v1, v down), × the entry's "tint" (rgb factor 0 ... 1,
+## optional: TR3's grey-green lantern glass glows warm); alpha kept.
+func sprite_emission(src: Image, e: Dictionary) -> Texture2D:
+	var img := src.duplicate() as Image
+	if img.is_compressed(): img.decompress()
+	img.convert(Image.FORMAT_RGBA8)
+	var th: Array = e.get("threshold", [0.55, 0.8])
+	var box: Array = e.get("uv", [0.0, 0.0, 1.0, 1.0])
+	var sat: Array = e.get("saturation", [])
+	var tn: Array = e.get("tint", [1.0, 1.0, 1.0])
+	var w := img.get_width(); var h := img.get_height()
+	for y in h:
+		for x in w:
+			var c := img.get_pixel(x, y)
+			var u := (x + 0.5) / w; var v := (y + 0.5) / h
+			var mx := maxf(c.r, maxf(c.g, c.b))
+			var m := smoothstep(float(th[0]), float(th[1]), mx)
+			if sat.size() == 2: m *= smoothstep(float(sat[0]), float(sat[1]), (mx - minf(c.r, minf(c.g, c.b))) / maxf(mx, 1e-4))
+			if u < float(box[0]) or u > float(box[2]) or v < float(box[1]) or v > float(box[3]): m = 0.0
+			img.set_pixel(x, y, Color(c.r * m * float(tn[0]), c.g * m * float(tn[1]), c.b * m * float(tn[2]), c.a))
+	return far_glow_texture(img)
+
+## Emission texture with both mip chains (Far glow, FAR_GLOW_DEFAULT): the mean chain (generate_mipmaps, the old
+## texture) and the peak chain (peak_mips) as meta "far_glow" [mean, peak, offset of mip 1]; the texture holds
+## mean + far_glow × (peak − mean) (compose_far_glow). Registered in far_glow_texs for the slider.
+func far_glow_texture(img: Image) -> ImageTexture:
+	var peak := peak_mips(img)
+	var mean := img.duplicate() as Image
+	mean.generate_mipmaps()
+	var t := ImageTexture.create_from_image(mean)
+	t.set_meta("far_glow", [mean.get_data(), peak.get_data(), mean.get_mipmap_offset(1) if mean.get_mipmap_count() > 0 else 0])
+	t.set_meta("far_k", 0.0)
+	compose_far_glow(t)
+	far_glow_texs.append(t)
+	return t
+
+## The texture's data = mean + far_glow × (peak − mean) per byte (mip 1 and below; mip 0 is the same in both).
+func compose_far_glow(t: ImageTexture) -> void:
+	if not t.has_meta("far_glow") or is_equal_approx(float(t.get_meta("far_k")), far_glow): return
+	var ch: Array = t.get_meta("far_glow")
+	var mean: PackedByteArray = ch[0]
+	var peak: PackedByteArray = ch[1]
+	var d := mean
+	if is_equal_approx(far_glow, 1.0): d = peak
+	elif far_glow > 0.0:
+		d = mean.duplicate()
+		var k := far_glow
+		for i in range(int(ch[2]), d.size()):
+			var a := mean[i]
+			d[i] = clampi(int(a + k * (peak[i] - a) + 0.5), 0, 255)
+	t.update(Image.create_from_data(t.get_width(), t.get_height(), true, Image.FORMAT_RGBA8, d))
+	t.set_meta("far_k", far_glow)
+
+## Mip chain of an RGBA8 image (without mipmaps) where every level is the per-channel maximum of the source block of
+## the level above (2 × 2, 3 at an odd edge) instead of the mean: a thin bright line keeps its peak value at every
+## distance (Far glow). Same layout as generate_mipmaps.
+static func peak_mips(src: Image) -> Image:
+	var out := src.duplicate() as Image
+	out.generate_mipmaps()
+	var data := out.get_data()
+	var sw := src.get_width(); var sh := src.get_height()
+	var prev := src.get_data()
+	for lvl in range(1, out.get_mipmap_count() + 1):
+		var dw := maxi(sw / 2, 1); var dh := maxi(sh / 2, 1)
+		var cur := PackedByteArray(); cur.resize(dw * dh * 4)
+		for y in dh:
+			var y0 := y * sh / dh; var y1 := (y + 1) * sh / dh
+			for x in dw:
+				var x0 := x * sw / dw; var x1 := (x + 1) * sw / dw
+				for c in 4:
+					var mx := 0
+					for yy in range(y0, y1):
+						for xx in range(x0, x1):
+							mx = maxi(mx, prev[(yy * sw + xx) * 4 + c])
+					cur[(y * dw + x) * 4 + c] = mx
+		var off := out.get_mipmap_offset(lvl)
+		for i in cur.size(): data[off + i] = cur[i]
+		prev = cur; sw = dw; sh = dh
+	return Image.create_from_data(src.get_width(), src.get_height(), true, Image.FORMAT_RGBA8, data)
+
+## Far glow source of an emissive track texture: texel × the TRACK_EMISSION mask (smoothstep of the sRGB luminance,
+## 0 outside the uv box) per texel, sRGB, with the peak mip chain (peak_mips). Kept on the texture (meta) for reloads.
+static func track_peak_emission(tex: Texture2D, lum: Vector2, box: Vector4) -> Texture2D:
+	var key := "%s %s" % [lum, box]
+	var cache: Dictionary = tex.get_meta("far_peak", {})
+	if cache.has(key): return cache[key]
+	var img := tex.get_image()
+	if img == null or img.is_empty(): return null
+	img = img.duplicate() as Image
+	if img.is_compressed(): img.decompress()
+	img.clear_mipmaps(); img.convert(Image.FORMAT_RGBA8)
+	var w := img.get_width(); var h := img.get_height()
+	for y in h:
+		for x in w:
+			var c := img.get_pixel(x, y)
+			var u := (x + 0.5) / w; var v := (y + 0.5) / h
+			var m := smoothstep(lum.x, lum.y, 0.2126 * c.r + 0.7152 * c.g + 0.0722 * c.b)
+			if u < box.x or u > box.z or v < box.y or v > box.w: m = 0.0
+			var l := c.srgb_to_linear()
+			img.set_pixel(x, y, Color(l.r * m, l.g * m, l.b * m, c.a).linear_to_srgb())
+	var t := ImageTexture.create_from_image(peak_mips(img))
+	cache[key] = t; tex.set_meta("far_peak", cache)
+	return t
+
+## "Light glow" gain on every emissive track material and glowing sprite (0 = no emission at all: the look without
+## this feature).
+func set_glow(k: float) -> void:
+	glow_gain = k
+	for m in emissive_mats:
+		m.set_shader_parameter("glow_gain", k); m.set_shader_parameter("mask_view", glow_view)
+		m.set_shader_parameter("far_glow", far_glow)
+	for ms: Array in sprite_emit_mats:
+		(ms[0] as BaseMaterial3D).emission_energy_multiplier = float(ms[1]) * k
+
+## Static glowing props (Reloaded only): "sprites" entries of lights/emissive_<T>.json with a "material" (the glb
+## material name, e.g. "foreground/0/3200" for a bitmap slot or "props/2/0/assets/ANT" for a 3D model's texture; the
+## naming differs per track) instead of a "descr": that material of the roadside props (prop_<i>, bitmaps and models)
+## gets the emission texture of its own picture (sprite_emission: the same mask as for the animated sprites),
+## operator multiply, energy = strength × "Light glow". One material is shared by every prop drawing that texture, so
+## the cost does not depend on the prop count. The emission texture is kept on the material (meta), so a reload of
+## the cached glb does not build it again. Tracks without such entries are untouched.
+func static_sprite_emission(track_root: Node, track: String, variant: String) -> void:
+	var want := load_static_sprite_emissive(track)    # material name -> entry
+	if want.is_empty() or track_root == null: return
+	var done := {}
+	var stack: Array[Node] = [track_root]
+	while not stack.is_empty():
+		var n: Node = stack.pop_back()
+		for c in n.get_children(): stack.append(c)
+		var mi := n as MeshInstance3D
+		if mi == null or mi.mesh == null or not str(mi.name).begins_with("prop_"): continue
+		for s in mi.mesh.get_surface_count():
+			var bm := mi.mesh.surface_get_material(s) as BaseMaterial3D
+			if bm == null or done.has(bm) or not want.has(bm.resource_name) or bm.albedo_texture == null: continue
+			done[bm] = true
+			var e: Dictionary = want[bm.resource_name]
+			var ekey := "sprite_emit_" + variant          # per texture variant (main.gd _apply_variant)
+			if not bm.has_meta(ekey):
+				var img := bm.albedo_texture.get_image()
+				if img == null or img.is_empty(): continue
+				bm.set_meta(ekey, sprite_emission(img, e))
+			var st: ImageTexture = bm.get_meta(ekey)
+			if not st in far_glow_texs: far_glow_texs.append(st)
+			compose_far_glow(st)
+			bm.emission_enabled = true; bm.emission_texture = st
+			bm.emission = Color.WHITE; bm.emission_operator = BaseMaterial3D.EMISSION_OP_MULTIPLY
+			sprite_emit_mats.append([bm, float(e.get("strength", 1.0))])
+
+## Game panel, light group below "Light strength" (Reloaded only): "Light glow" slider 0 ... 2, default 1, --glow=<k>:
+## the gain of the emissive painted lights (lights/emissive_<T>.json, TRACK_EMISSION); 0 = the look without them.
+## --glowview shows their mask in magenta.
+func add_glow_control(box: VBoxContainer) -> void:
+	var args := OS.get_cmdline_user_args()
+	glow_view = "--glowview" in args
+	for a in args:
+		if a.begins_with("--glow="): glow_gain = clampf(float(a.substr(7)), 0.0, 2.0)
+	var gl := Label.new(); gl.add_theme_font_size_override("font_size", 13)
+	gl.add_theme_color_override("font_color", Color(1, 0.85, 0.3))
+	var gs := HSlider.new(); gs.min_value = 0.0; gs.max_value = 2.0; gs.step = 0.05; gs.value = glow_gain
+	gs.focus_mode = Control.FOCUS_NONE; gs.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	gs.size_flags_vertical = Control.SIZE_SHRINK_CENTER
+	gs.tooltip_text = "Glow of the lights painted into the track textures (1 = default, 0 = off);\nthe car reflects them"
+	gl.tooltip_text = gs.tooltip_text; gl.mouse_filter = Control.MOUSE_FILTER_PASS
+	var set_g := func(v: float) -> void: set_glow(v); gl.text = "Light glow × %.2f" % v
+	gs.value_changed.connect(set_g); set_g.call(gs.value)
+	var row := HBoxContainer.new(); box.add_child(row); row.add_child(gl); row.add_child(gs)
+	add_far_glow_control(box)
+
+## Game panel, below "Light glow" (Reloaded only): "Far glow" slider 0 ... FAR_GLOW_MAX, default FAR_GLOW_DEFAULT,
+## --farglow=<k>: how far the emission of the painted lights and glowing sprites is pulled from the mean towards the
+## peak mip chain (FAR_GLOW_DEFAULT), so far thin lights keep their brightness and halo; 0 = the old look.
+func add_far_glow_control(box: VBoxContainer) -> void:
+	for a in OS.get_cmdline_user_args():
+		if a.begins_with("--farglow="): far_glow = clampf(float(a.substr(10)), 0.0, FAR_GLOW_MAX)
+	var fl := Label.new(); fl.add_theme_font_size_override("font_size", 13)
+	fl.add_theme_color_override("font_color", Color(1, 0.85, 0.3))
+	var fs := HSlider.new(); fs.min_value = 0.0; fs.max_value = FAR_GLOW_MAX; fs.step = 0.05; fs.value = far_glow
+	fs.focus_mode = Control.FOCUS_NONE; fs.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	fs.size_flags_vertical = Control.SIZE_SHRINK_CENTER
+	fs.tooltip_text = "Keeps far thin lights (obelisks, tubes, neon 100 ... 500 m away) bright, so they bloom too\n(1 = default, 0 = the old look: they fade into their dark surroundings); near lights are unchanged"
+	fl.tooltip_text = fs.tooltip_text; fl.mouse_filter = Control.MOUSE_FILTER_PASS
+	var set_f := func(v: float) -> void: far_glow = v; fl.text = "Far glow × %.2f" % v; set_far_glow(v)
+	fs.value_changed.connect(set_f); set_f.call(fs.value)
+	var row := HBoxContainer.new(); box.add_child(row); row.add_child(fl); row.add_child(fs)
+
+## "Far glow" on the track materials (uniform) and the sprite textures (composed per byte: TR4's 32 textures
+## about 20 ms).
+func set_far_glow(k: float) -> void:
+	far_glow = k
+	for m in emissive_mats: m.set_shader_parameter("far_glow", k)
+	for t in far_glow_texs: compose_far_glow(t)

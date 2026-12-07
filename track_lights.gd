@@ -464,3 +464,89 @@ func _flicker(cls: Dictionary, li: int) -> float:
 	if a <= 0.0: return 1.0
 	var t := clock * float(cls.flicker_hz) * TAU + float(li) * 2.399
 	return 1.0 - a * (0.5 + 0.25 * sin(t) + 0.25 * sin(t * 2.37 + 1.3))
+
+## Game panel (main.gd _build_ui), in the light group below the sun / shadow rows (Reloaded only): "Tunnel lights" at the lamps painted
+## in the tunnels (--nolights = off), their "Light strength" slider (--lightstrength=<k>) and the
+## "Light distance" slider (TrackLights.distance, 0.5 ... 2 × the fade distances FADE_NEAR 150 m / FADE_FAR 250 m;
+## --lightdistance=<k> as a factor, or <m> > 10 as the full-energy distance in metres), "Car shadows from lights"
+## (TrackLights.shadow_count 0 ... SHADOW_MAX 16, default 8, --lightshadows=<n>), "Light shadow threshold"
+## (TrackLights.shadow_min 0 ... SHADOW_MIN_MAX, default SHADOW_MIN_SCORE 0.05, --lightshadowmin=<f>) and "Light shadow
+## opacity" (TrackLights.shadow_opacity 0 ... 1, default 0.8, --lightshadowopacity=<f>).
+static func add_controls(box: VBoxContainer) -> void:
+	var args := OS.get_cmdline_user_args()
+	TrackLights.enabled = not "--nolights" in args
+	for a in args:
+		if a.begins_with("--lightstrength="): TrackLights.strength = clampf(float(a.substr(16)), 0.0, 2.0)
+		if a.begins_with("--lightdistance="):
+			var v := float(a.substr(16))
+			if v > 10.0: v /= TrackLights.FADE_NEAR                   # metres of full energy
+			TrackLights.distance = clampf(v, TrackLights.DISTANCE_MIN, TrackLights.DISTANCE_MAX)
+		if a.begins_with("--lightshadows="): TrackLights.shadow_count = clampi(int(a.substr(15)), 0, TrackLights.SHADOW_MAX)
+		if a.begins_with("--lightshadowopacity="): TrackLights.shadow_opacity = clampf(float(a.substr(21)), 0.0, 1.0)
+		if a.begins_with("--lightshadowmin="): TrackLights.shadow_min = clampf(float(a.substr(17)), 0.0, TrackLights.SHADOW_MIN_MAX)
+	var lights := CheckBox.new(); lights.text = "Tunnel lights (at the lamps painted in the tunnels)"
+	lights.focus_mode = Control.FOCUS_NONE; lights.button_pressed = TrackLights.enabled
+	for k in ["font_color", "font_pressed_color", "font_hover_color", "font_hover_pressed_color"]:
+		lights.add_theme_color_override(k, Color(1, 0.85, 0.3))
+	lights.toggled.connect(func(on: bool) -> void: TrackLights.enabled = on)
+	box.add_child(lights)
+	var ll := Label.new(); ll.add_theme_font_size_override("font_size", 13)
+	ll.add_theme_color_override("font_color", Color(1, 0.85, 0.3))
+	var ls := HSlider.new(); ls.min_value = 0.0; ls.max_value = 2.0; ls.step = 0.05; ls.value = TrackLights.strength
+	ls.focus_mode = Control.FOCUS_NONE; ls.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	ls.size_flags_vertical = Control.SIZE_SHRINK_CENTER; ls.tooltip_text = "Energy of the tunnel lights (1 = default)"
+	var set_ls := func(v: float) -> void: TrackLights.strength = v; ll.text = "Light strength × %.2f" % v
+	ls.value_changed.connect(set_ls); set_ls.call(ls.value)
+	var lrow := HBoxContainer.new(); box.add_child(lrow); lrow.add_child(ll); lrow.add_child(ls)
+	var dl := Label.new(); dl.add_theme_font_size_override("font_size", 13)
+	dl.add_theme_color_override("font_color", Color(1, 0.85, 0.3))
+	var ds := HSlider.new(); ds.min_value = TrackLights.DISTANCE_MIN; ds.max_value = TrackLights.DISTANCE_MAX; ds.step = 0.05
+	ds.value = TrackLights.distance
+	ds.focus_mode = Control.FOCUS_NONE; ds.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	ds.size_flags_vertical = Control.SIZE_SHRINK_CENTER
+	ds.tooltip_text = ("How far the lights reach full energy (× %.0f m, fading out to × %.0f m). Beyond about 1.4 the pool of %d " \
+		+ "lights can run out on the busiest track (CY3): the nearest lamps keep their light, the farthest go dark") % [
+		TrackLights.FADE_NEAR, TrackLights.FADE_FAR, TrackLights.POOL_SIZE]
+	dl.tooltip_text = ds.tooltip_text; dl.mouse_filter = Control.MOUSE_FILTER_PASS
+	var set_ds := func(v: float) -> void:
+		TrackLights.distance = v
+		dl.text = "Light distance %.0f m (to %.0f m)" % [TrackLights.fade_near(), TrackLights.fade_far()]
+	ds.value_changed.connect(set_ds); set_ds.call(ds.value)
+	var drow := HBoxContainer.new(); box.add_child(drow); drow.add_child(dl); drow.add_child(ds)
+	var sl := Label.new(); sl.add_theme_font_size_override("font_size", 13)
+	sl.add_theme_color_override("font_color", Color(1, 0.85, 0.3))
+	var ss := HSlider.new(); ss.min_value = 0; ss.max_value = TrackLights.SHADOW_MAX; ss.step = 1
+	ss.value = TrackLights.shadow_count
+	ss.focus_mode = Control.FOCUS_NONE; ss.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	ss.size_flags_vertical = Control.SIZE_SHRINK_CENTER
+	ss.tooltip_text = ("The lights contributing most at the car cast a shadow of the car (only the car casts; 0 = off,\n"
+		+ "default 8; only lights above the threshold; fades in / out over %.1f s)") % TrackLights.SHADOW_FADE_TIME
+	sl.tooltip_text = ss.tooltip_text; sl.mouse_filter = Control.MOUSE_FILTER_PASS
+	var set_ss := func(v: float) -> void:
+		TrackLights.shadow_count = int(v); sl.text = "Car shadows from lights %d" % int(v)
+	ss.value_changed.connect(set_ss); set_ss.call(ss.value)
+	var srow := HBoxContainer.new(); box.add_child(srow); srow.add_child(sl); srow.add_child(ss)
+	var tl := Label.new(); tl.add_theme_font_size_override("font_size", 13)
+	tl.add_theme_color_override("font_color", Color(1, 0.85, 0.3))
+	var ts := HSlider.new(); ts.min_value = 0.0; ts.max_value = TrackLights.SHADOW_MIN_MAX; ts.step = 0.01
+	ts.value = TrackLights.shadow_min
+	ts.focus_mode = Control.FOCUS_NONE; ts.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	ts.size_flags_vertical = Control.SIZE_SHRINK_CENTER
+	ts.tooltip_text = ("A light casts the car's shadow only if it contributes at least this at the car\n"
+		+ "(energy × falloff; 1 = a unit light at 1 m; default %.2f)") % TrackLights.SHADOW_MIN_SCORE
+	tl.tooltip_text = ts.tooltip_text; tl.mouse_filter = Control.MOUSE_FILTER_PASS
+	var set_ts := func(v: float) -> void:
+		TrackLights.shadow_min = v; tl.text = "Light shadow threshold %.2f" % v
+	ts.value_changed.connect(set_ts); set_ts.call(ts.value)
+	var trow := HBoxContainer.new(); box.add_child(trow); trow.add_child(tl); trow.add_child(ts)
+	var ol := Label.new(); ol.add_theme_font_size_override("font_size", 13)
+	ol.add_theme_color_override("font_color", Color(1, 0.85, 0.3))
+	var ops := HSlider.new(); ops.min_value = 0.0; ops.max_value = 1.0; ops.step = 0.05; ops.value = TrackLights.shadow_opacity
+	ops.focus_mode = Control.FOCUS_NONE; ops.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	ops.size_flags_vertical = Control.SIZE_SHRINK_CENTER
+	ops.tooltip_text = "Opacity of the car's shadows from the lights (1 = the light is fully blocked)"
+	ol.tooltip_text = ops.tooltip_text; ol.mouse_filter = Control.MOUSE_FILTER_PASS
+	var set_os := func(v: float) -> void:
+		TrackLights.shadow_opacity = v; ol.text = "Light shadow opacity %.2f" % v
+	ops.value_changed.connect(set_os); set_os.call(ops.value)
+	var orow := HBoxContainer.new(); box.add_child(orow); orow.add_child(ol); orow.add_child(ops)
