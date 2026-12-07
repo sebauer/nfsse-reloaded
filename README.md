@@ -71,10 +71,13 @@ Details on what is original behaviour and what is added: [docs/GRAPHICS.md](docs
 The full list is [TODO.md](TODO.md). The most visible ones:
 
 - No opponents, traffic or police, no car-to-car collisions.
-- Tunnels are darker than in the game; tunnels without painted lamps (AL1, AL3, CL2, TR7, ...) are dark, the cars
-  have no headlights yet. No lights at the street lamps yet.
-- Some track glitches: misplaced fences on AL1, a rendering glitch on the AL2 / AL22 bridge, a flat sand patch on CL3,
-  vertical jitter over hill crests.
+- Lights (Reloaded's own, the game has none) are first values, not tuned in the game yet: the player car's
+  headlights come on in dark scenes and, with Auto, in tunnels; street lamps burn only in the dark scenes (TR3, TR4,
+  TR7, the T variants); tunnels without painted lamps (AL1, AL3, CL2, TR7, ...) are lit only by the headlights.
+- Some track glitches: vertical jitter over hill crests.
+- Double shadows at tunnel portals, depending on the sun's position: the game paints the roof's shadow into the
+  textures, and Reloaded's real sun shadow falls beside it (e.g. CY1). Removed under bridges and arches (CY1, CY2,
+  TR1, TR5); long tunnels keep their painted textures (toolkit `nfsse/painted_shadows.json`, docs/LIGHTING.md 1.1.1).
 - No particle effects (dust, tyre smoke, sparks); the engine sound of the bonus car TRAFC is off.
 - Developed on macOS (Apple silicon), also runs on Windows 11; Godot 4.7.
 - Retina Macs render at the logical window size (hi-DPI off, scaled up by macOS, slightly soft); on a slow GPU
@@ -82,36 +85,24 @@ The full list is [TODO.md](TODO.md). The most visible ones:
 
 ## Setup
 
-You need Godot 4.7, Python 3.9+, your NFS SE install and the CD (or its ISO). The track models also need:
-- AndyGura's [tailslab](https://github.com/AndyGura/tailslab) (Apache 2.0, formerly nfs-resources-converter): download
-  the app from its [releases](https://github.com/AndyGura/tailslab/releases), on Windows
-  `tailslab-windows-setup-<version>.exe` (installs to `Program Files\TailsLab`) or the portable
-  `tailslab-windows-portable-<version>.exe`, on macOS `tailslab-macos-<version>.dmg` (drag `TailsLab.app` into
-  `/Applications`; it is unsigned, so open it once by right-click > Open for Gatekeeper). The script finds the
-  installed app by itself; otherwise pass `--converter` (the `.exe`, or `TailsLab.app` on macOS).
-- [Blender](https://www.blender.org/) 4 or newer. On Windows take the installer or the portable zip from
-  [blender.org/download](https://www.blender.org/download/), NOT the Microsoft Store version: Windows does not let
-  other programs start that one ("Access is denied"). The script finds Blender by itself in `/Applications` (macOS),
-  under `Program Files\Blender Foundation` (Windows) or as `blender` on PATH; otherwise pass `--blender` (e.g. the
-  `blender.exe` in the unpacked portable folder).
-
-Without these two everything else is built and the script prints the manual steps, but the tracks show only the
-debug lines of the road.
+You need Godot 4.7, Python 3.9+ (numpy, Pillow), your NFS SE install and the CD (or its ISO). Nothing else: the
+track models are made by the toolkit's own exporter (`toolkit/nfsse/track_glb.py`), whose naming and geometry rules
+were learned from AndyGura's converter ([tailslab](https://github.com/AndyGura/tailslab), Apache 2.0, formerly
+nfs-resources-converter).
 
 ```
 git clone --recurse-submodules https://github.com/sebauer/nfsse-reloaded.git
 cd nfsse-reloaded
 pip install -r toolkit/requirements.txt
 
-python3 build_assets.py --game <game folder> --cd <NFSSE.iso or CD folder> \
-    [--converter <tailslab app>] [--blender <Blender executable>]
+python3 build_assets.py --game <game folder> --cd <NFSSE.iso or CD folder>
 ```
 
 On Windows use `py` (or `python`) instead of `python3`, `` ` `` (PowerShell) or `^` (cmd) instead of `\` at the
-line ends, and quote paths with spaces (e.g. `--converter "C:\Users\me\Downloads\tailslab-windows-portable-0.1.4.exe"`).
+line ends, and quote paths with spaces (e.g. `--game "C:\Games\NFS SE"`).
 
 `build_assets.py` exports the data it needs from your own install into the git-ignored `cars/` and `tracks/`. To
-add the track models later: `--only glb` (with `--converter` / `--blender` if needed). Then open the folder in
+rebuild only the track models: `--only glb --force`. Then open the folder in
 Godot 4.7 and run it (F5).
 
 To start it from the command line instead, import the project first, and again after `build_assets.py` added

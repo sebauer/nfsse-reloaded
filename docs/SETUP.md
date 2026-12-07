@@ -18,29 +18,17 @@ Then export the game data from your own install (EA data: it goes into the ignor
 into the repo). One script does all of it, from the repository root with Python 3.9+ and numpy + Pillow
 (`pip install -r toolkit/requirements.txt`).
 
-You need Godot 4.7, Python 3.9+, your NFS SE install and the CD (or its ISO). The track models also need:
-- AndyGura's [tailslab](https://github.com/AndyGura/tailslab) (Apache 2.0, formerly nfs-resources-converter): download
-  the app from its [releases](https://github.com/AndyGura/tailslab/releases), on Windows
-  `tailslab-windows-setup-<version>.exe` (installs to `Program Files\TailsLab`) or the portable
-  `tailslab-windows-portable-<version>.exe`, on macOS `tailslab-macos-<version>.dmg` (drag `TailsLab.app` into
-  `/Applications`; it is unsigned, so open it once by right-click > Open for Gatekeeper). The script finds the
-  installed app by itself; otherwise pass `--converter` (the `.exe`, or `TailsLab.app` on macOS).
-- [Blender](https://www.blender.org/) 4 or newer. On Windows take the installer or the portable zip from
-  [blender.org/download](https://www.blender.org/download/), NOT the Microsoft Store version: Windows does not let
-  other programs start that one ("Access is denied"). The script finds Blender by itself in `/Applications` (macOS),
-  under `Program Files\Blender Foundation` (Windows) or as `blender` on PATH; otherwise pass `--blender` (e.g. the
-  `blender.exe` in the unpacked portable folder).
-
-Without these two everything else is built and the script prints the manual steps, but the tracks show only the
-debug lines of the road.
+You need Godot 4.7, Python 3.9+ (numpy, Pillow), your NFS SE install and the CD (or its ISO). Nothing else: the
+track models are made by the toolkit's own exporter (`toolkit/nfsse/track_glb.py`), whose naming and geometry rules
+were learned from AndyGura's converter ([tailslab](https://github.com/AndyGura/tailslab), Apache 2.0, formerly
+nfs-resources-converter).
 
 ```
-python3 build_assets.py --game <game folder> --cd <NFSSE.iso or CD folder> \
-    [--converter <tailslab app>] [--blender <Blender executable>]
+python3 build_assets.py --game <game folder> --cd <NFSSE.iso or CD folder>
 ```
 
 On Windows use `py` (or `python`) instead of `python3`, `` ` `` (PowerShell) or `^` (cmd) instead of `\` at the
-line ends, and quote paths with spaces (e.g. `--converter "C:\Users\me\Downloads\tailslab-windows-portable-0.1.4.exe"`).
+line ends, and quote paths with spaces (e.g. `--game "C:\Games\NFS SE"`).
 
 The car specs (PBS) are on the CD only, hence `--cd`. Existing files are kept unless
 `--force` is given. [ASSETS.md](ASSETS.md) lists every asset (source file, step, output, which code reads it),

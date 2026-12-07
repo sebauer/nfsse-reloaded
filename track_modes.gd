@@ -53,31 +53,95 @@ static func mirror_fill(road: TrackRoad, cam_seg: int) -> Variant:
 const TUNNEL_SHORT_M := 60.0
 const TUNNEL_LONG_M := 150.0
 
-## Weight of each node's tunnel look, 0 ... 1 (0 on open nodes): by the length of the run of tunnel nodes it
-## belongs to (sum of the node distances; runs wrap on closed tracks). Cached on the road.
-static func tunnel_weights(road: TrackRoad) -> PackedFloat32Array:
-	if road.has_meta("tunnel_weights"): return road.get_meta("tunnel_weights")
-	var w := PackedFloat32Array(); w.resize(road.count)
+## The runs of tunnel nodes, scanned once and cached on the road (tunnel_weights and tunnel_depths derive from it):
+## per node the run's index ("run", -1 on open nodes), the distance (m, along the road in plan) from the run's
+## entrance to the node's start ("from") and the run's length ("len"; 0 on open nodes). Runs wrap on closed tracks
+## (the scan begins on an open node, so a run over the wrap stays whole); "all" = a closed track that is all tunnel
+## (no run is listed then).
+static func tunnel_runs(road: TrackRoad) -> Dictionary:
+	if road.has_meta("tunnel_runs"): return road.get_meta("tunnel_runs")
 	var n := road.count
-	var start := 0                     # begin the scan on an open node, so a run over the wrap stays whole
+	var run := PackedInt32Array(); run.resize(n); run.fill(-1)
+	var from := PackedFloat64Array(); from.resize(n)
+	var total := PackedFloat64Array(); total.resize(n)
+	var start := 0
 	if road.closed:
 		while start < n and is_tunnel(road.mode[start]): start += 1
-	if start < n:
-		var k := 0
-		while k < n:
-			if not is_tunnel(road.mode[(start + k) % n]): k += 1; continue
-			var run: Array[int] = []; var len := 0.0
-			while k < n and is_tunnel(road.mode[(start + k) % n]):
-				var j := (start + k) % n
-				var nx := road.pos[road.node(j + 1)]
-				len += Vector2(nx.x - road.pos[j].x, nx.z - road.pos[j].z).length()
-				run.append(j); k += 1
-			var wt := clampf((len - TUNNEL_SHORT_M) / (TUNNEL_LONG_M - TUNNEL_SHORT_M), 0.0, 1.0)
-			for j in run: w[j] = wt
-	else:
+	var k := 0; var id := 0
+	while start < n and k < n:
+		if not is_tunnel(road.mode[(start + k) % n]): k += 1; continue
+		var nodes: Array[int] = []; var len := 0.0
+		while k < n and is_tunnel(road.mode[(start + k) % n]):
+			var j := (start + k) % n
+			var nx := road.pos[road.node(j + 1)]
+			run[j] = id; from[j] = len; nodes.append(j)
+			len += Vector2(nx.x - road.pos[j].x, nx.z - road.pos[j].z).length()
+			k += 1
+		for j in nodes: total[j] = len
+		id += 1
+	var t := {"run": run, "from": from, "len": total, "all": start >= n}
+	road.set_meta("tunnel_runs", t)
+	return t
+
+## Weight of each node's tunnel look, 0 ... 1 (0 on open nodes): by the length of the run of tunnel nodes it
+## belongs to (tunnel_runs). Cached on the road.
+static func tunnel_weights(road: TrackRoad) -> PackedFloat32Array:
+	if road.has_meta("tunnel_weights"): return road.get_meta("tunnel_weights")
+	var t := tunnel_runs(road)
+	var w := PackedFloat32Array(); w.resize(road.count)
+	if t["all"]:
 		w.fill(1.0)                    # a closed track that is all tunnel
+	else:
+		var run: PackedInt32Array = t["run"]; var total: PackedFloat64Array = t["len"]
+		for j in road.count:
+			if run[j] >= 0: w[j] = clampf((total[j] - TUNNEL_SHORT_M) / (TUNNEL_LONG_M - TUNNEL_SHORT_M), 0.0, 1.0)
 	road.set_meta("tunnel_weights", w)
 	return w
+
+## Reloaded only: tunnel darkness (docs/LIGHTING.md 1.1.1 "Tunnel darkness"). The game paints a roof's shadow into
+## the textures under it; the toolkit's glb gives the darker copies their open-road twin only under bridges and
+## arches (CY1, CY2, TR1, TR5; painted_shadows.json), the long tunnels keep their painting ("keep" entries). The
+## darkness grows with the depth into the tunnel, the distance along the road to the nearer portal of its run of
+## tunnel nodes: 0 up to TUNNEL_DARK_START_M, smoothstep to 1 at TUNNEL_DARK_START_M + TUNNEL_DARK_RAMP_M. A passage
+## up to 2 × TUNNEL_DARK_START_M long (underpasses, bridges, arches) gets none; AL1's 72 m tunnels and CY2's 71-73 m
+## ones reach 0.12 in the middle; a tunnel from 2 × (start + ramp) long reaches 1 in its middle.
+## SceneLight.set_tunnel_dark scales the ambient with it towards the track's "tunnel_ambient" (global
+## TUNNEL_AMBIENT_MIN 1.0 = no effect; only CY2 sets 0.5).
+const TUNNEL_DARK_START_M := 25.0
+const TUNNEL_DARK_RAMP_M := 50.0
+
+## Per node: distance (m) along the road from the start of its node to the nearer portal of its tunnel run, with the
+## run's portal distances: Vector3(depth at the node, distance from the entrance, distance to the exit); outside
+## tunnels (0, -1, -1). From tunnel_runs; cached on the road.
+static func tunnel_depths(road: TrackRoad) -> Array[Vector3]:
+	if road.has_meta("tunnel_depths"): return road.get_meta("tunnel_depths")
+	var t := tunnel_runs(road)
+	var out: Array[Vector3] = []; out.resize(road.count); out.fill(Vector3(0, -1, -1))
+	if t["all"]:
+		out.fill(Vector3(1e6, 1e6, 1e6))                   # a closed track that is all tunnel
+	else:
+		var run: PackedInt32Array = t["run"]; var from: PackedFloat64Array = t["from"]
+		var total: PackedFloat64Array = t["len"]
+		for j in road.count:
+			if run[j] >= 0: out[j] = Vector3(minf(from[j], total[j] - from[j]), from[j], total[j] - from[j])
+	road.set_meta("tunnel_depths", out)
+	return out
+
+## Depth (m) of a point in a tunnel (segment `seg`, plan position p): the distance along the road to the nearer
+## portal of its run, continuous along the road (0 outside and at the portals).
+static func tunnel_depth(road: TrackRoad, seg: int, p: Vector2) -> float:
+	if road == null or road.mode.is_empty(): return 0.0
+	var d := tunnel_depths(road)
+	var i := road.node(seg)
+	if d[i].y < 0.0: return 0.0
+	var n1 := road.node(seg + 1)
+	var len := Vector2(road.pos[n1].x - road.pos[i].x, road.pos[n1].z - road.pos[i].z).length()
+	var a := clampf(road.along(seg, p), 0.0, len)
+	return maxf(0.0, minf(d[i].y + a, d[i].z - a))
+
+## Tunnel darkness 0 ... 1 of a point (tunnel_depth through the TUNNEL_DARK_* ramp, smoothstep).
+static func tunnel_dark(road: TrackRoad, seg: int, p: Vector2) -> float:
+	return smoothstep(TUNNEL_DARK_START_M, TUNNEL_DARK_START_M + TUNNEL_DARK_RAMP_M, tunnel_depth(road, seg, p))
 
 ## Reloaded only (the game draws unlit, so its tunnels need nothing): how far a point is inside a tunnel,
 ## 0 ... 1. The fraction of the stretch `half_width` nodes before and after the point (segment `seg` plus the

@@ -64,7 +64,10 @@ extends SceneTree
 #        every light holding a shadow contributes at least shadow_min ("Light shadow threshold") at the car and is
 #        among the shadow_count lights contributing most there (its score × SHADOW_HYST at least the n-th best score);
 #        shadow_opacity never jumps (per frame at most dt / SHADOW_FADE_TIME × shadow_opacity, except when the light
-#        itself is dark); shadows were cast in the lamp stretch (none with --nolights, none in TR6's dark mine). TR4:
+#        itself is dark); shadows were cast in the lamp stretch wherever a lit light reached the threshold at the car
+#        (in at least SHADOW_EL_SHARE of the frames where some light's contribution at the car is at least shadow_min;
+#        when no light reaches it anywhere, e.g. CY2 by day with its street lamps off, the reason is printed and no
+#        shadow is expected; none with --nolights, none in TR6's dark mine). TR4:
 #        in the barrier tube stretch (nodes TUBE_FROM ... TUBE_TO), in the frames where a tube light (edge_tube)
 #        contributes at least shadow_min at the car, a tube light holds a car shadow (at least TUBE_SHADOW_SHARE of
 #        them: a newcomer may wait for a fading slot); the holders per frame there are printed (mean, max). The car
@@ -123,6 +126,10 @@ var sh_jump := 0.0           # largest opacity step seen, in units of the allowe
 var sh_msgs: Array = []
 var sh_max := 0
 var sh_dt := 0.0
+var sh_el := 0               # frames where some lit light contributes at least shadow_min at the car
+var sh_el_on := 0            # ... of them with a car shadow
+var sh_best := 0.0           # largest contribution of a light at the car seen (the reason when sh_el is 0)
+const SHADOW_EL_SHARE := 0.95
 const TUBE_FROM := 30        # TR4: barrier tube stretch checked in section 9 (tubes 16 ... 1012, the start left out)
 const TUBE_TO := 1000
 const TUBE_SHADOW_SHARE := 0.95
@@ -185,6 +192,10 @@ func _check_shadows(tl: TrackLights, s: int, dt: float) -> void:
 	if on > n: bad += " %d shadows (max %d)" % [on, n]
 	sh_max = maxi(sh_max, on)
 	if on > 0: sh_frames += 1
+	if not best.is_empty():
+		sh_el += 1
+		if on > 0: sh_el_on += 1
+	for p in TrackLights.POOL_SIZE: sh_best = maxf(sh_best, tl.shadow_score[p])
 	var road: TrackRoad = main.get("road")
 	if road.track_name == "TR4" and phase == 0 and s >= TUBE_FROM and s <= TUBE_TO and not nolights:
 		tube_n += 1; tube_hold += tl.shadow_on.size(); tube_hold_max = maxi(tube_hold_max, tl.shadow_on.size())
@@ -879,7 +890,13 @@ func _finish(road: TrackRoad, tl: TrackLights) -> void:
 	_expect(sh_bad == 0, "car shadows: at most %d (max seen %d), caster mask = car layer, above the threshold %.2f, the strongest at the car, no opacity jump (largest step %.2f of the allowed; %d bad frames)" % [
 			TrackLights.shadow_count, sh_max, TrackLights.shadow_min, sh_jump, sh_bad])
 	if nolights or TrackLights.shadow_count == 0: _expect(sh_frames == 0, "no car shadow without lights (%d frames)" % sh_frames)
-	else: _expect(sh_frames > 20, "the car cast shadows from the lights in the lamp stretch (%d frames)" % sh_frames)
+	elif sh_el == 0:
+		print("     no lit light reached the shadow threshold %.2f at the car (largest contribution %.3f): no car shadow expected" % [
+				TrackLights.shadow_min, sh_best])
+		_expect(sh_frames == 0, "no car shadow without a light above the threshold (%d frames)" % sh_frames)
+	else:
+		_expect(sh_el_on >= SHADOW_EL_SHARE * sh_el, "the car cast shadows from the lights where one reached the threshold %.2f at it (%d of %d frames; %d frames with a shadow, largest contribution %.3f)" % [
+				TrackLights.shadow_min, sh_el_on, sh_el, sh_frames, sh_best])
 	if road.track_name == "TR4" and not nolights and TrackLights.shadow_count > 0:
 		_expect(tube_el > tube_n / 2 and tube_sh >= TUBE_SHADOW_SHARE * tube_el, "barrier tubes: a tube light holds a car shadow in %d of the %d frames with a tube above the threshold (%d frames, nodes %d ... %d); holders per frame mean %.1f, max %d, of them tubes mean %.1f" % [
 				tube_sh, tube_el, tube_n, TUBE_FROM, TUBE_TO, float(tube_hold) / maxf(tube_n, 1), tube_hold_max, float(tube_tubes) / maxf(tube_n, 1)])

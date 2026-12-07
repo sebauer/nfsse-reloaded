@@ -233,6 +233,9 @@ static reading, not checked by emulation or in the game.
   is in a tunnel, `0x80533`), `0x530b0` (slot 97) **missing** with the police.
 - [ ] Opponent and traffic voices, car-to-car crash sounds (`0x1c769`) **missing**.
 - [ ] Sound of the bonus car TRAFC is rendered very oddly (the author, 2026-12-04; the bonus car, NOT the traffic vehicles): check how its engine sound is played (BNK/bank, pitch, volume, rpm mapping, slots/voices) against the EXE and the other cars, and fix.
+- [ ] AL3: the sound for driving through the snow at the roadside is missing (the author, 2026-12-07). Find out what
+  the game plays there (surface of the verge nodes, slot / volume / pitch, any per-track bank) and compare with the
+  off-road branch in `car_sound.gd`; cause not investigated yet.
 - [ ] Mixer: linear amplitude vs volume **approx**; pan 0 = left follows from the game's geometry, not from the mixer.
 
 ## Views and graphics
@@ -277,12 +280,15 @@ static reading, not checked by emulation or in the game.
   position table in nfsse-enhanced `nfsse/hud.py`) and the pause menu if there is one (resume, restart, quit?).
   Needs the race simulation for the clock behaviour.
 
-- [ ] Fences misplaced (AL1, e.g. segment ~298, left side): in NFSSE Reloaded the fence runs right at the road
+- [x] Fences misplaced (AL1, e.g. segment ~298, left side): in NFSSE Reloaded the fence runs right at the road
   edge and follows it in waves; in the game it stands further out on the grass and runs straight
-  (the author's comparison screenshots, 2026-12-03). The fence comes from the converter's glb, not from our code.
-  Find how the game places fences (TRI per-node fence flags/texture, which side, at which distance: barrier,
-  verge or a terrain column) and either correct the glb fence or draw the fences ourselves from the TRI.
-  Check whether the physics wall (barrier distance) is where the game's fence/wall really is.
+  (the author's comparison screenshots, 2026-12-03). Done 2026-12-06: track_glb.py now places fences by the EXE's
+  rules (toolkit docs/EXE.md "Fences"): left at A7 or A8 by the node mode (AL1 chunks 68-84 move 8-15 m out, TR6
+  137-146 up to 9 m), height 2.0 / 0.9 m by bit 5 of the fence byte, texture id 0x20 + (f & 0x1f) (TR4 chunks 48-156
+  left: missing texture, no fence; TR3 chunks 0-1: 0/19A0), no TR7 shift. The physics wall (node barrier) needs no
+  change: every fence now stands 0.6 m or more outside it (the old AL1 fence stood up to 6 m inside).
+  Not yet compared with the original game by the author: AL1 segments 272-339 left (fence far out on the grass),
+  AL1 376-415 left (low fence), TR4 192-627 left (no fence at all?).
 
 - [ ] Vertical jitter over crests (the author, 2026-12-03): driving over a hill crest, most clearly in the cockpit
   view, the whole picture shakes up and down by a few pixels. Cause unknown. Suspects: the road height under the
@@ -291,11 +297,11 @@ static reading, not checked by emulation or in the game.
   Reproduce with a headless/windowed run over a crest (e.g. AL1 jump spots) and log the camera height per frame;
   check whether the jitter is already in the car pose or only appears in the camera. Compare with the game.
 
-- [ ] Rendering glitch on the bridge of AL2 / AL22 (the author, 2026-12-03): visible while driving over it; the exact
-  look and segment are not noted yet. Find the segment (the HUD shows it) and take screenshots (`--track=AL2
-  --seg=<n> --shot=...`), then check whether it is in the converter's glb (bridge geometry/textures, z-fighting,
-  missing faces, alpha handling of the materials in main.gd) or in our code (camera near plane, road overlay).
-  Compare with the game.
+- [x] Rendering glitch on the bridge of AL2 / AL22 (the author, 2026-12-03). Cause (2026-12-06): terrain strips whose
+  texture id names a shape the FAM lacks (AL2 `11/B000`, `11/C000`, chunks 180, 203 near nodes 720 and 812, ...);
+  the game skips them (EXE: NULL texture pointer, toolkit docs/EXE.md "Terrain textures"), the converter's glb drew
+  them white. `track_glb.py` leaves them out on every track (577 strips; also CY1's white tunnel ends);
+  `verify/terrain_textured.gd` checks that no untextured terrain is left. To check in the game: AL2 bridge.
 
 - [ ] Sun position (the author, 2026-12-03): set the sun (direction, and with it the shadows; probably colour and
   energy too) per track and per time of day (the T01/M01/R01 variants) so that it fits the horizon picture, e.g.
@@ -325,6 +331,12 @@ static reading, not checked by emulation or in the game.
   shares the horizon scale with the main view.
 - [ ] Chase views: horizon at about 48 % of the 4:3 frame vs about 44 % in the game (the game draws a
   640x384 window below the 32-row bar).
+- [ ] Chase camera moves up and down when driving uphill / downhill (the author, 2026-12-07). Compare the camera
+  height and pitch on slopes with the game (`0x136b0`, see also the missing ground clamp below); cause not
+  investigated yet.
+- [ ] Look back (B) while driving uphill puts the camera below the road surface, so nothing is visible (the author,
+  2026-12-07). Probably the turned camera ignores the slope behind the car (**unconfirmed**); check that downhill
+  and the other chase views behave too.
 - [ ] Chase camera: the "at most 6 m above ground" clamp (`0x13e9a`) **missing**; whether `0x136b0` runs per
   tick or per frame is **unconfirmed**. Road cameras (modes 4+) **missing**.
 - [ ] Cockpit: radar lights stay dark (no police); speedometer always mph; needles not snapped to pixels;
@@ -401,6 +413,11 @@ static reading, not checked by emulation or in the game.
   surface (no floating on crests, no seams), surface-dependent look (dark rubber on asphalt, ruts/lighter tracks on
   gravel), and the overlap seams above.
 
+- [ ] Wrong shadows of upright sprites (the author, 2026-12-07): sign boards over the road (frequent on CY, motorway
+  signs) cast strange shadows, as seemingly all upright sprites do; the shadows of the overpass guard rails lie on the
+  ground at another angle than the overpass itself. Likely cause (**unconfirmed**): the shadow-only copy turned towards
+  the sun (`_add_sun_facing_shadow`), which is wrong for planes that belong to a structure. Those need to cast in their
+  own orientation; the "clean solution" below must not turn them either.
 - [ ] Prop shadows, clean solution (the author, 2026-12-04): the current fix (`_add_sun_facing_shadow`, a shadow-only copy of every type-4 prop turned towards the sun) is a stopgap: it doubles the prop instances in the shadow pass (CL1 +798), is fixed to one sun direction (must be re-turned when the sun changes per track), and the visible plane no longer receives shadows (car shadow no longer falls on signs). Replace it with a vertex shader in the shadow pass of the prop materials that turns the plane towards the sun, so there are no copies. Measure FPS before/after; check all tracks, not just CL1/CY1/AL1.
 - [x] Car receives no shadows (the author, 2026-12-04): done as "Car materials" (docs/GRAPHICS.md "Car materials"): lit car shaders (`BODY_LIT_SHADER` / `TYRE_LIT_SHADER` in `car_mesh.gd`, Godot's standard lighting: sun, its shadows incl. soft-shadow / shadow-distance settings, ambient, tunnel light), material classes per texel from `materials/<CAR>.json` (paint / glass / trim / chrome / rubber / light), reflections of the sky (radiance of the horizon sky) and optionally of the scenery (ReflectionProbe, "Reflect scenery"); game panel "Car materials" (off = the old unlit look, pixel-identical), "Reflections × k". Wheel wells, tyre blur, brake lights kept; no self-shadow acne found (sun biases unchanged).
 - [ ] Car materials, open points (2026-12-04): hand-correct the heuristic maps of MRX7, TRAFFC, TSUPRA (`toolkit/nfsse/car_materials.py preview`; ANSX, CZR1, LDIABL, P911 rebuilt paint-first after in-game / preview feedback 2026-12-04: paint by default, regions on the model's own quads for windows, intakes, grilles, plates, the Diablo's engine-cover louvres, lamps, and the painted wheels of the low-poly side textures; check them in game) and the low-poly textures of F512TR / DVIPER (only the high-poly ones were corrected); police / other export-only cars have no map (drawn as paint). Tune `MAT_PARAMS` in game (only screenshots so far: CL1, AL1, CL3, CL2 gallery, CY1 gantry shadow). Faces away from the sun get the ambient only (40 %) and look darker than the game's unlit car: consider a sky-coloured ambient for the car or a small wrap term if that is too dark in game. The sky reflection has no occlusion (recessed windows reflect the open sky). "Reflect scenery" costs about 0.5 ms (probe every frame, default atlas 256): try a lower update rate or resolution if it is to be on by default. Tunnel/street lamps (items below) will now light the car. Car in tunnels (2026-12-04): the car looked switched off (sun and sky reflection gone, flat ambient only); now a made-up tunnel reflection (walls + ceiling lamp row) and a soft top-down shade, faded in with `set_daylight` (`TUNNEL_LOOK` in `car_mesh.gd`, docs/GRAPHICS.md "Car materials"); tune `TUNNEL_LOOK` in game; the made-up lamp row is replaced by the real lights' reflections since 2026-12-04 (light work queue item 2).
@@ -434,10 +451,44 @@ static reading, not checked by emulation or in the game.
 - [ ] Tune per-track light scene values (knobs: docs/LIGHTING.md; TR3, TR4 guessed; the owner finds values with the Ambient slider, then bake them into the table): `scene_light.gd` `LIGHT_SCENE` (ambient and sun factor per track, default 1.0), game panel "Ambient" (`--ambient=<k>`), docs/GRAPHICS.md "Light and camera".
 - [ ] Tune brightness / contrast per track; TR3 wanted misty: about brightness 0.6, contrast -0.5, large sun angle: the owner's findings go into LIGHT_SCENE (`"brightness"`, `"contrast"` fields, default 1.0 / 0.0): `scene_light.gd` `brightness_k`, `shadow_contrast` (sliders, default 1 / 0), `SHADOW_CONTRAST_MAX_REDUCTION` (0.8), `SHADOW_FLATTEN_MAX` (0.8), game panel "Brightness" (`--brightness=<k>`) and "Shadow contrast" (`--shadowcontrast=<c>`, -1 ... 1), docs/GRAPHICS.md "Light and camera"; check whether the coat's sun glint or the "Reflect scenery" probe look too hot at high sun energy (c = 1: sun 1.22 instead of 0.8).
 - [x] Car headlights (DONE 2026-12-06, to be checked by the author in the game; docs/LIGHTING.md 1.8 / 2.6, docs/GRAPHICS.md "Car lights", `verify/car_lights.gd`): two SpotLight3D with a low-beam projector at the measured lamp positions (`lights/cars.json`), shadows of cars and props in the beams, lens / tail / brake glow with bloom, a red light on the road behind; on in dark scenes (`LIGHT_SCENE` `"dark"`) and tunnels, panel "Headlights" Auto / On / Off plus strength / range / tail / brake sliders.
-- [ ] Car lights follow-ups: (1) real headlight spots for the nearest 2-3 AI cars once opponents / traffic exist (`CarLights.setup(mesh, true)`; atlas has room: 2 cells per car), all other cars `setup(mesh, false)` (glow and rear light only, no shadows); (2) coronas (billboard halos) for far headlights / tail lights, bloom alone gives a few pixels at 200 m; (3) traffic / cop models need lamp positions in `lights/cars.json` (no material maps: overrides by UV or position); (4) tune in the game: `HEAD_ROAD`, whether Auto should also light short tunnels (< 60 m); the segment steps over crests, glaring banks / barriers and the hot spot on white lines are fixed 2026-12-06 (track shader `light()` for the headlights: incidence floor `HEAD_K`, cap `HEAD_CAP`, knee `HEAD_WHITE`, docs/LIGHTING.md 1.8): to be checked in the game.
+- [ ] Car lights follow-ups: (1) real headlight spots for the nearest 2-3 AI cars once opponents / traffic exist (`CarLights.setup(mesh, true)`; atlas has room: 2 cells per car), all other cars `setup(mesh, false)` (glow and rear light only, no shadows); (2) coronas (billboard halos) for far headlights / tail lights, bloom alone gives a few pixels at 200 m; (3) traffic / cop models need lamp positions in `lights/cars.json` (no material maps: overrides by UV or position); (4) tune in the game: `HEAD_ROAD` (short tunnels: Auto by time since 2026-12-07); the segment steps over crests, glaring banks / barriers and the hot spot on white lines are fixed 2026-12-06 (track shader `light()` for the headlights: incidence floor `HEAD_K`, cap `HEAD_CAP`, knee `HEAD_WHITE`, docs/LIGHTING.md 1.8): to be checked in the game.
+- [x] Headlights Auto like a real car, CY2 big tunnel darker with brighter lamps (the author, 2026-12-07; DONE 2026-12-07, to be checked by the author in the game; docs/LIGHTING.md 1.1.1, 1.8, 2.6, 3.3): Auto switches on after `HEAD_AUTO_ON_S` 0.5 s on tunnel nodes (any length), off after `HEAD_AUTO_OFF_S` 0.5 s in the open (both 1 s / 2 s at first, shortened by the author the same day), fade `HEAD_AUTO_FADE_S` 0.2 s, by the car's segment and game time, a start in a tunnel on at once (`verify/head_auto.gd`); CY2 `LIGHT_SCENE` `"tunnel_ambient"` 0.5 (new per-track field) and the wall lamps of the 1058 m tunnel class `tunnel_wall` with file gain 2.5 (`lights/tunnels_CY2.json`): first guesses, tune in the game (drive CY2 330-380, the underpasses 1244 / 1340, the big tunnel 592-767; at seg 717 the change is modest); `verify/track_lights.gd` expects car shadows only where a light reaches the threshold.
+- [x] Headlights Auto also in CL3's forest (DONE 2026-12-07, to be checked by the author in the game: drive CL3 428-635): `CarLights.car_in_tunnel` also counts node mode 8 (forest roof, `TrackModes.COVERED_EXTRA`; only CL3 has it, nodes 428-635, 1241 m), same delays; only Auto's switch, the car's tunnel look, tunnel amount / weights / depths, pool lights and mirror stay on the tunnel modes (docs/LIGHTING.md 1.8; `verify/head_auto.gd` section 3).
 - [ ] Forest ambient sounds (the author, 2026-12-04): when driving through forests, fade in fitting ambient sounds (birds, wind in the trees, rustling). Reloaded-only extension (the game has none), switchable and part of the sound optimisation below. Trigger: node mode 8 (forest roof, the redwoods of CL3, see `track_modes.gd`) and, where the glb/props show dense trees, maybe other stretches; fade in/out like the tunnel sounds (`smooth_tunnel` logic in `car_sound.gd`). Needs own sound material (no EA files in the repo, so own or freely licensed samples under the project licence); maybe different beds per track (redwoods vs. palms).
 - [ ] Map: coloured player dot (the author, 2026-12-04): the player's position marker on the game HUD's map (`hud.gd`) should be drawn in colour, as in the original (not the current plain marker). Check the original's colour and shape for the player (and for opponents/traffic, if the map shows them) in the EXE's map drawing and the HUD archive (`toolkit/nfsse/maskhi.py`, `hud.json`), keep it readable at the new HUD scale (`element_scale`, default 0.65).
-- [ ] CL3 near the lighthouse: sand-coloured flat patch (the author, 2026-12-04; screenshot: CL3, segment 1313, road offset 2.8 m left, chase far, F512TR): left of the road, shortly before the lighthouse, a large flat yellow-ochre polygon with hard straight edges lies over the grass, clearly different from the surrounding terrain (no texture detail, lit like a plain colour). Find out whether it is a terrain/ground piece of the track glb with a wrong or missing texture (fallback colour), a z-fighting or too-high ground polygon, or a Reloaded effect (shadow, soft-shadow/prop shadow copy `sun_shadow`, alpha-scissor material). Check with `toolkit/nfsse/track_anomalies.py` and the TRI/FAM data of CL3 around segment 1300-1330, compare with the game's picture of that spot, and look at it with shadows off (`--hardshadows`) and the prop shadow copies hidden.
+- [x] CL3 near the lighthouse: sand-coloured flat patch (the author, 2026-12-04; segment 1313). Cause (2026-12-06): in
+  the data, strip 0 (`5/C000`) of chunks 362-365 (the other leg of the hairpin) reaches back over the road of nodes
+  1316-1328, 0.3-2.6 m above it; the game never draws the two together (it draws from the viewer's block forward).
+  Fix: toolkit `track_glb.py overlaps` lists every terrain strip over the road of far nodes (only CL3 on all 17
+  tracks: 16 strips, also 324-336 over nodes 1432-1481), `tracks/<T>/<T>_overlaps.json` next to the glb, and
+  `track_overlaps.gd` shows each only while the camera is within its window of its own chunk; checked by
+  `verify/terrain_textured.gd`. 2026-12-07, generalised (the legs' terrain also overlaps beside the road: foreign
+  meadow cutting into the house at 1426, strips floating at 1335): the exporter cuts every terrain triangle that
+  overlaps the terrain of a road part > 24 nodes away (< 30 m height difference) along the overlap into
+  `<strip>_over<k>` meshes (CL3 186 strips -> 380 pieces, AL2 / AL22 28 -> 56), fences and props over the other
+  leg's terrain are listed as a whole (CL3 10 fences, 59 props, e.g. the house prop_795); only the leg nearer to the
+  camera (in nodes) is drawn there, no holes (sampled < 0.3 m2), CL3 switches at camera nodes 1387-1393 (nearest
+  switching mesh 102 m away). Checked by the author in the game 2026-12-07: good so far.
+- [x] DONE 2026-12-07 (to be checked by the author in the game) Painted roof shadows: the game paints a roof's shadow
+  into the road under it (darker copies of the open-road texture), so under bridges and arches the road showed two
+  dark bands (painted + the offset real sun shadow). Toolkit `track_glb.py shadows` finds the copies (tunnel-mode
+  chunks, same size, RGB correlation >= 0.87, factor < 0.9) into the reviewed list `toolkit/nfsse/painted_shadows.json`
+  (AL1, AL3, CL2, CY1, CY2, TR1, TR5; T / R variants inherit the 001 pairs; TR1 `13A0` added by hand: a repaint, not a
+  copy); the glb and the variant textures give them their bright twin (open road pixel-identical; the other 10 glbs
+  byte-identical). Long tunnels lost their painted darkness and are darkened by the light instead: ambient ×
+  lerp(1, 0.5, smoothstep over the depth 25 ... 75 m to the nearer portal), short passages untouched (docs/LIGHTING.md
+  1.1.1). To drive: CY1 498-512 and 1060-1175, CY2 84-92 and 247-255, TR1 400-412, TR5 360-412, AL1 1596 and 1836,
+  AL3 616-640 and 1080-1120, CL2 1144-1175 and 1464-1575, TR6 mine (199-546), CY3 / TR3 / TR4 / TR7 tunnels.
+  Same day, after the author's test (AL3 seg 612: bright road under dark painted walls did not fit): the long tunnels
+  of AL1, AL3 and CL2 keep their painting (`"keep"` entries in the list, survive a rerun) and the ambient darkening is
+  off (`TUNNEL_AMBIENT_MIN` 1.0); only the bridges and arches of CY1, CY2, TR1, TR5 are unpainted.
+- [ ] Unlimited draw distance shows things the game never shows (the author, 2026-12-07): Reloaded draws the whole
+  track, the game only a window of blocks around the car, so scenery of far road parts can look odd. Example: on CL3
+  after the lighthouse a big "wall" stands in view, the back of the higher terrain of the opposite road part. There
+  are such places at several spots. Find a nice solution (not decided; keep the long view distance in mind): first
+  collect the places per track with screenshots, then weigh e.g. closing or dressing the open backs, hiding or
+  fading far road parts per camera position, or fog / a distance limit (see the fog item under "Views and graphics"). The
+  overlap rule above only handles terrain that overlaps, not terrain that is merely visible from behind.
 - [x] DONE 2026-12-04 (B + R + W and N + B removed from the keys, N + Shift kept: it only acts with the panel's NITRO cheat checkbox; R resets also with B held; `_nitro` / `nitro_combo` unchanged in `car_model.gd` for `verify/emu/nitro.py`; to be confirmed by the author in the game) Remove the NITRO cheat key combination (the author, 2026-12-04): B+R+W (and N+Shift/B if it counts as the cheat) no longer triggers nitro in Reloaded; this frees key B for "Look back with key B" below. Keep the nitro block itself (`0x3ed8e..0x3eea8`, ×4 torque path, `_nitro`) so `verify/nitro` and the emulation comparison still work: only decouple it from the key input in `main.gd` (~line 1006); activation stays available via the game panel's NITRO checkbox. Update README/controls and the docs that mention the key combo (EXE.md keeps documenting the original cheat, marked "not in Reloaded"). Physics unchanged with nitro off.
 - [x] DONE 2026-12-04 (panel checkbox "Look back with B", default on, `--nolookback`; chase views and the old camera turn 180° about the car in 0.18 s with smoothstep, reversible mid-turn; cockpit and in-car cut to a rear bumper camera without dashboard and mirror; see docs/GRAPHICS.md; to be confirmed by the author in the game) Look back with key B (the author, 2026-12-04): hold B to look backwards (the camera turns 180 degrees, back to the normal view on release), as in the later NFS games (not in NFS SE). Reloaded-only extension, switchable. Check: B is already read in `main.gd` (~line 1006) for the NITRO cheat combination (B+R+W, `_nitro`): the look-back key must not trigger or disturb it (or pick the cheat's keys apart, e.g. look back only while no other cheat key is held). Works in chase and cockpit view (cockpit: dashboard and mirror stay, outside view turns; maybe hide the cockpit overlay while looking back); the rear-view mirror (see below) and the horizon/sky rows must follow the turned camera (`_set_horizon_fov`); sound view (cockpit/outside sound) unchanged.
 - [ ] Sound optimisation (the author, 2026-12-03): improve the sound beyond the original's mixer, as a modern layer
@@ -501,18 +552,12 @@ static reading, not checked by emulation or in the game.
 
 ## Assets
 
-- [ ] Own track exporter (2026-12-04): the track glb is the only asset `build_assets.py` cannot make with the
-  toolkit alone; it needs AndyGura's converter and Blender (ASSETS.md "External tools"). A
-  `toolkit/nfsse/track_glb.py <TRI> <FAM> <out.glb>` (terrain chunks, fences, prop planes `prop_<i>`, ORIP props of
-  FAM part 3, glTF writer as in `collision_glb.py`) would remove both and allow any colour variant (`R01` / `M01` /
-  `T01`, German `GTRACKFM`) with the horizon and animation frames from the same family. Plan and check: ASSETS.md
-  "Proposal: our own track exporter".
-- [ ] tailslab glb check (2026-12-05): `build_assets.py` now runs the tailslab 0.1.4 app instead of the converter
-  checkout `28381ed`. Build the 17 glb files with it (`--out` a scratch folder) and compare them against the ones in
-  use: the `prop_<i>` nodes, geometry, texture pixels, animated props (`verify/prop_anim.gd`) and shadows; on Windows
-  also check that `convert` runs headless (windowed build: no console, output only in
-  `~/nfs-resources-converter-logs.log`). tailslab can write `map.glb` only through Blender itself (gg-web-engine
-  export, Forward Y): if a later version writes glb without Blender, consider dropping the Blender step.
+- [x] Own track exporter (2026-12-06): `toolkit/nfsse/track_glb.py` makes the glb (step `glb`, no tailslab, no
+  Blender); `compare` against the converter's glbs shows only the intended left-out strips (ASSETS.md "The track
+  model"). Open: other colour variants as their own glb (today `variants` swaps textures by material name).
+- [ ] AI speed records (2026-12-06): `tri.py` exports the 600 3-byte records behind the TRI node table raw as
+  `ai_speed_0` / `_1` / `_2` per chunk (road JSON). Order, meaning and units are not checked (FORMATS.md "AI speed
+  records ?"; the per-chunk indexing is inferred from the data): read them in the EXE before using them.
 - [ ] PDN exporter for the crash body (see Physics, crash mode): `build_assets.py` reports the `crash` step as GAP
   until it exists; then add it as a step that writes the `"crash"` entry into cars/<CAR>.json.
 

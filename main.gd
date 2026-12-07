@@ -70,6 +70,7 @@ var race_start := RaceStart.new()  # race clock, start countdown and lights, sta
 var scene_light: SceneLight   # Reloaded: sun, ambient, bloom, haze per track and their panel rows (scene_light.gd)
 var sun: DirectionalLight3D  # = scene_light.sun
 var track_mat := TrackMaterial.new()   # Reloaded: the track shader, emissive lights, far glow (track_material.gd)
+var track_overlaps := TrackOverlaps.new()   # Reloaded: where far road parts overlap, only the camera's leg
 var track_lights: TrackLights  # Reloaded: lights at the lamps painted into the tunnels (track_lights.gd)
 var car_lights: CarLights      # Reloaded: the car's headlights, tail and brake lights (car_lights.gd)
 var horizon_mirror_mode := "auto"      # game panel "Horizon mirror" (--horizonmirror=auto|on|off, HORIZON_MIRROR)
@@ -342,6 +343,7 @@ func _start_at(seg: int) -> void:
 	race_end.reset(car); race_start.reset(car)
 	cam_heading = car.heading; cam_seg = car.segment
 	game_hud.reset()
+	if car_lights != null: car_lights.auto_reset()   # headlights Auto: from the new node at once
 
 func _setup_input() -> void:
 	var map := {
@@ -530,8 +532,10 @@ func _on_variant_selected(i: int) -> void:
 
 func _on_track_selected(i: int) -> void:
 	if track_root: track_root.queue_free(); track_root = null
+	track_overlaps.load_track(null, null, "")
 	road_lines = null
 	road = null
+	if car_lights != null: car_lights.auto_reset()
 	prop_meshes.clear(); prop_rest.clear(); prop_anim.clear()
 	if i > 0:
 		var t := track_names[i - 1]
@@ -556,6 +560,7 @@ func _on_track_selected(i: int) -> void:
 			track_mat.apply_to(model, road.track_name, variant)
 			track_root.add_child(model)
 			_collect_props(model)
+			track_overlaps.load_track(model, road, "%s/%s/%s_overlaps.json" % [TRACK_DIR, road.track_name, road.track_name])
 			var anim := "%s/%s_anim.json" % [vdir, road.track_name]
 			if vdir == "" or not FileAccess.file_exists(anim): anim = "%s/%s/%s_anim.json" % [TRACK_DIR, road.track_name, road.track_name]
 			_collect_prop_anim(anim)
@@ -1419,6 +1424,7 @@ func _reset() -> void:
 	game_hud.reset()
 	race_start.reset(car)          # race clock 0; with the race simulation the countdown and the start camera
 	if opponent != null: opponent.restart()
+	if car_lights != null: car_lights.auto_reset()   # headlights Auto: from the start node at once
 
 ## Orientation of the car body: heading, tilted onto the road plane (`up`).
 func _body_basis(h: float, up: Vector3) -> Basis:
@@ -1487,6 +1493,7 @@ func _process(dt: float) -> void:
 	if road != null and road.knocked != prop_drawn: _draw_props()
 	_animate_props()
 	_update_camera(dt, rh)
+	track_overlaps.update(cam_seg)                        # after the camera: main view, mirror, look back
 	scene_light.sun_softness()                              # after the camera (SceneLight.SUN_SOFT_REF_M)
 	game_hud.step(dt, car, road, not cockpit.visible)       # tachometer and map outside the cockpit view
 	_place_panels()                                         # below the HUD's bar (start lights, F8)
@@ -1680,16 +1687,18 @@ func _update_mirror() -> void:
 		me.ambient_light_energy = env.ambient_light_energy
 		mirror_cam.environment = me
 
-## Tunnel look of the car by the camera's place on the road (TrackModes.tunnel_amount). The scene light is not
-## touched in tunnels (see the "Tunnels" note in scene_light.gd); the tunnel lights (track_lights.gd) follow the camera.
-## Should a tunnel light fade or lift the ambient again, it must work relative to the track's value set by
-## SceneLight.apply (LIGHT_SCENE × "Ambient" × "Brightness", shadow contrast), not to SceneLight.AMBIENT_ENERGY.
+## Tunnel look of the car by the camera's place on the road (TrackModes.tunnel_amount) and the tunnel darkness of the
+## scene (TrackModes.tunnel_dark, the depth into a long tunnel: SceneLight.set_tunnel_dark lowers the ambient, see the
+## "Tunnels" notes in scene_light.gd); the tunnel lights (track_lights.gd) follow the camera. The darkness works
+## relative to the track's value set by SceneLight.apply (LIGHT_SCENE × "Ambient" × "Brightness", shadow contrast).
 func _tunnel_light(dt: float) -> void:
-	var t := 0.0; var seg := 0
+	var t := 0.0; var seg := 0; var dark := 0.0
 	if road != null:
 		var p := Vector2(cam.position.x, cam.position.z)
 		seg = road.track_segment(car.segment, p)
 		t = TrackModes.tunnel_amount(road, seg, p)
+		dark = TrackModes.tunnel_dark(road, seg, p)
+	scene_light.set_tunnel_dark(dark)
 	# lights of animated sprites (TR4's fire barrels) follow the frame the sprite shows (_animate_props)
 	track_lights.race_clock = race_start.clock; track_lights.anim_on = animated_props
 	track_lights.update(cam, seg, t, dt)
@@ -1701,15 +1710,15 @@ func _tunnel_light(dt: float) -> void:
 		# the lights contributing most at the car cast its shadow (car layer only; TrackLights.car_shadows)
 		track_lights.car_shadows(car_mesh.global_position + Vector3.UP * 0.7, dt)
 
-## The car's lights (car_lights.gd): headlights by "Headlights" (Auto: the scene's "dark" flag, else the car's tunnel
-## amount), brake lights by the pedal; then the lamp-facing shadow copies of the props ahead.
+## The car's lights (car_lights.gd): headlights by "Headlights" (Auto: the scene's "dark" flag, else the tunnel switch
+## of the car's own segment, CarLights.auto_update in _car_lights), brake lights by the pedal; then the lamp-facing
+## shadow copies of the props ahead.
 func car_light_target() -> float:
-	var t := 0.0
-	if road != null: t = TrackModes.tunnel_amount(road, car.segment, car.pos)
-	return CarLights.target(scene_light.dark and road != null, t)
+	return CarLights.target(scene_light.dark and road != null, car_lights.auto_amount if road != null else 0.0)
 
 func _car_lights(dt: float) -> void:
 	if car_mesh == null: return
+	car_lights.auto_update(road, car.segment, car.timer_ticks)     # game time: the car's physics ticks
 	car_lights.step(dt, car_light_target())
 	car_lights.update_prop_shadows(road, car.segment, prop_meshes)
 

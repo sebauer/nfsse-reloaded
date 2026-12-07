@@ -46,7 +46,7 @@ panel rows) is `scene_light.gd` (`SceneLight`, main.gd `scene_light`), the track
    │  + clear coat sky reflection (COAT_SKY_GAIN), sun glint (COAT_SUN_GLINT), tunnel look (TUNNEL_LOOK)
    │  + light reflections: the LIGHT_MAX nearest pool lights as spheres (LIGHT_GLSL, Karis, Fresnel)
    ▼
- car lights      car_lights.gd (section 1.8): on in dark scenes (LIGHT_SCENE "dark") and in tunnels (tunnel amount)
+ car lights      car_lights.gd (section 1.8): on in dark scenes (LIGHT_SCENE "dark") and in tunnels (Auto: 0.5 s in / 0.5 s out)
    │  2 SpotLight3D headlights (low-beam projector, shadows of the car layer and HEAD_SHADOW_LAYER), lens glow,
    │  tail / brake glow (LAMP_GLSL in car_mesh.gd, emission), red SpotLight3D on the road behind the car
    ▼
@@ -60,7 +60,8 @@ panel rows) is `scene_light.gd` (`SceneLight`, main.gd `scene_light`), the track
                  (intensity GLOW_INTENSITY × LS.bloom × "Bloom"), then the linear tonemapper (exposure 1)
 ```
 
-Per frame (`main.gd` `_tunnel_light`): tunnel amount of the camera (`TrackModes.tunnel_amount`) ->
+Per frame (`main.gd` `_tunnel_light`): tunnel darkness of the camera (`TrackModes.tunnel_dark` ->
+`scene_light.set_tunnel_dark`, 1.1.1), tunnel amount of the camera (`TrackModes.tunnel_amount`) ->
 `track_lights.update` (pool assignment, fades, energies) -> `car_mesh.set_daylight(1 - tunnel)` ->
 `track_lights.car_lights(car position)` -> `car_mesh.set_lights` (reflection uniforms) ->
 `track_lights.car_shadows(car position + 0.7 m up)` (which pool lights cast the car's shadow).
@@ -117,8 +118,43 @@ Order in `SceneLight.apply` (`scene_light.gd`):
 Examples (GRAPHICS.md "Light and camera"): default c = 1: ambient 0.08, sun 1.218; c = -1: 0.890 / 0.160;
 TR3 with brightness 0.6 and c = -0.5: 0.327 / 0.288.
 
-The scene light is NOT changed in tunnels (the roof's sun shadow darkens them). Anything that should change it
-there must work relative to the `SceneLight.apply` result, not to `AMBIENT_ENERGY` (comment at `_tunnel_light`).
+In tunnels the sun is NOT changed (the roof's sun shadow darkens them); only the ambient is lowered deep in long
+tunnels (1.1.1). Anything that changes the scene light there must work relative to the `SceneLight.apply` result, not
+to `AMBIENT_ENERGY` (comment at `_tunnel_light`).
+
+### 1.1.1 Tunnel darkness (2026-12-07)
+
+The game paints a roof's shadow into the textures under it (the road under a bridge, an arch or in a tunnel uses a
+darker copy of the open road's picture). The toolkit's track glb (and the T / R variant textures) give such a copy
+its bright open-road twin **only under bridges and arches** (CY1, CY2, TR1, TR5; toolkit `nfsse/painted_shadows.json`,
+docs/FORMATS.md "Painted shadows"): there the real sun shadow alone darkens the road (with the painting, the painted
+band and the offset real shadow made two dark bands). The long tunnels (AL1, AL3, CL2) keep their painting (`"keep"`
+entries in the list), because their walls and ceiling are painted dark as well and a bright road under them did not
+fit (AL3 seg 612).
+
+The darkening below is therefore **off** globally (`TUNNEL_AMBIENT_MIN` = 1.0) and only used where a track sets its
+own value (`LIGHT_SCENE` field `"tunnel_ambient"`, inherited by the track's variants): **CY2 0.5** (first guess, to be
+tuned in the game) for its 1058 m tunnel 592-767, which has painted lamps of its own (`tunnels_CY2.json`, 3.3) and
+was as bright as the open road. The same value also darkens CY2's 71-73 m tunnels a little in their middle (dark
+about 0.12 there, so the ambient is about 6 % lower; smoothstep 25 ... 75 m):
+
+```
+depth  = distance along the road from the camera to the nearer portal of its run of tunnel nodes (m)
+         (TrackModes.tunnel_depth; runs of modes 4, 7, 9, 12, 13, wrapped on circuits; 0 outside)
+dark   = smoothstep(TUNNEL_DARK_START_M, TUNNEL_DARK_START_M + TUNNEL_DARK_RAMP_M, depth)    (TrackModes.tunnel_dark)
+ambient = SceneLight.apply's ambient × lerp(1, tunnel_ambient, dark)                       (SceneLight.tunnel_ambient)
+         tunnel_ambient = LIGHT_SCENE "tunnel_ambient" of track / variant, else TUNNEL_AMBIENT_MIN (SceneLight.tunnel_amb_min)
+```
+
+With 25 m / 50 m and a value of 0.5 (CY2; elsewhere 1.0 = no effect): runs up to 50 m long (every underpass, arch and short tunnel: CY1 / CY2 / TR5 bridges 24 m,
+TR1 arches 42 m, CY2 48 / 50 m) stay at 0; AL1's 72 m tunnels and the 71 ... 84 m ones (AL3, CY2, TR7) reach 0.12 ...
+0.27 in the middle; from 150 m on the middle gets the full value. At most 0.05 change per quarter node (no steps). The
+sun is not changed (its shadow does the portals); the sky picture, the pool lights, the emissive painted lights and
+the car's lamps are not scaled, so deep in a tunnel they count for more. The car is lit by the same ambient (darker
+with it); its tunnel look (`TUNNEL_LOOK`) still follows the tunnel amount. A value below 1 applies to every tunnel
+of its track, also on top of painted dark pictures (with the first global try of 0.5: TR6 mine segment 320, screen
+mean 32.4 -> 30.9). Per frame from the camera (`set_tunnel_dark`;
+`apply` keeps the track's value in `ambient_track`); the mirror's tunnel environment copies it.
 
 ### 1.2 Track shader and emissive painted lights
 
@@ -404,12 +440,30 @@ Reloaded only: the game has no car lights. `CarLights` (a `Node3D` child of main
 `body.visible = false` does not hide it) follows `car_mesh.sprung` every frame (`step`). Per frame in `main._process`
 (`_car_lights`): `car_light_target()` -> `CarLights.step(dt, target)` -> `update_prop_shadows`.
 
-**When on** (`CarLights.target(dark, tunnel)`): "Headlights" On = 1, Off = 0, Auto = 1 in a dark scene, else the
-car's tunnel amount (`TrackModes.tunnel_amount(road, car.segment, car.pos)`: the portal ramps, 0 for runs ≤ 60 m and
-full from 150 m, `TUNNEL_SHORT_M` / `TUNNEL_LONG_M`). A dark scene is a `LIGHT_SCENE` entry with `"dark": true`:
+**When on** (`CarLights.target(dark, auto)`): "Headlights" On = 1, Off = 0, Auto = 1 in a dark scene, else the
+car's own tunnel switch (since 2026-12-07, like a real car's light sensor; `CarLights.auto_update`, called by
+`_car_lights` every frame):
+
+```
+in_tunnel = mode of the car's node (car.segment) in TrackModes.TUNNEL (4, 7, 9, 12, 13) or TrackModes.COVERED_EXTRA
+            (8: CL3's forest roof, nodes 428-635, 1241 m; since 2026-12-07), any run length (car_in_tunnel)
+game time = CarModel.timer_ticks / 30 (physics ticks: deterministic headless, stands still in the pause)
+off -> on  when in_tunnel without a break for HEAD_AUTO_ON_S (0.5 s)
+on  -> off when open without a break for HEAD_AUTO_OFF_S (0.5 s)   (a short open gap keeps them on)
+auto = move_toward(auto, on ? 1 : 0, dt / HEAD_AUTO_FADE_S (0.2 s))
+reset (track load, _reset, _start_at, a jump > HEAD_AUTO_JUMP = 8 nodes, ticks running back): taken from the car's
+      node at once, no delay (a start inside a tunnel: on at once)
+```
+
+So every tunnel the car spends more than 0.5 s in lights up (CY2's 50 m and 73 m tunnels at 100 km/h), a 24 m
+underpass at 200 km/h (0.43 s) does not; CL3's redwood forest switches them on the same way. Mode 8 counts only for
+Auto's switch: the car's tunnel look, the tunnel amount / weights / depths, the pool lights and the mirror stay on
+the tunnel modes. The camera and the tunnel amount play no part (the car's tunnel look, the pool lights'
+`OUTSIDE_GAIN` and the darkness still use them). Before 2026-12-07 Auto followed the tunnel amount
+(0 for runs up to 60 m, CY2 tunnel 1 got 14 %). A dark scene is a `LIGHT_SCENE` entry with `"dark": true`:
 TR3 (misty dusk), TR4 (night), TR7 (stormy foundry), and every texture variant T `"<T>/T"` (evenings, overcast). R
-and the standard textures of the other tracks are day. `amount` and the brake state fade over `FADE_TIME` (0.12 s).
-Short tunnels therefore get weak or no headlights in Auto (AL1's 72 m tunnels: 0.13); On forces them.
+and the standard textures of the other tracks are day. `amount` and the brake state fade over `FADE_TIME` (0.12 s)
+on top. Check: `verify/head_auto.gd`.
 **Per scene:** the `LIGHT_SCENE` field `"head"` (default 1) scales the beams and the lens glow (`CarLights.scene_head`,
 set by `SceneLight.apply`, × "Headlight strength"); every T variant has 0.5 (dusk / overcast: the full beams
 killed the mood), the night tracks TR3, TR4, TR7 keep 1. Tail and brake glow and the red road light are not scaled.
@@ -540,6 +594,10 @@ game into the constants or data files.
 | Sun colour | `LIGHT_SCENE.sun_color` | white | colour | tint of sunlit surfaces | coat glint colour | table (presets, 1.7) | - |
 | Sun energy | `SUN_ENERGY` | 0.8 | ≥ 0 | sunlit brightness | base of `LIGHT_SCENE.sun`; coat glint ∝ sun energy | constant (global) or `LIGHT_SCENE.sun` (per track) | label of "Brightness" / "Shadow contrast" shows the result |
 | Ambient energy | `AMBIENT_ENERGY` | 0.4 | ≥ 0 | brightness of shadows and faces away from the sun | everything lit by the scene: track, props, car, probe, mirror env | constant (global) or `LIGHT_SCENE.ambient` | "Ambient" label |
+| Tunnel darkness start | `track_modes.gd` `TUNNEL_DARK_START_M` | 25 m | ≥ 0 | depth into a tunnel (to the nearer portal) where the darkness begins; runs up to twice this long stay lit | short passages vs. long tunnels (1.1.1) | constant | `TrackModes.tunnel_dark` profile; screenshots |
+| Tunnel darkness ramp | `track_modes.gd` `TUNNEL_DARK_RAMP_M` | 50 m | > 0 | depth over which the darkness rises (smoothstep) to 1 | full darkness from 2 × (start + ramp) = 150 m runs | constant | as above |
+| Tunnel ambient | `TUNNEL_AMBIENT_MIN` | 1.0 (off; 0.5 tried, 1.1.1) | 0 ... 1 | ambient × this at full tunnel darkness (× the track's value from `apply`) | only the ambient; sun, pool lights, emissive lights, car lamps unchanged; the car darkens with it | constant | `verify/shadow_contrast.gd` (outside tunnels unchanged); screenshots |
+| Tunnel ambient per track | `LIGHT_SCENE` field `"tunnel_ambient"` (`SceneLight.tunnel_amb_min`, set by `apply`) | missing = `TUNNEL_AMBIENT_MIN`; **CY2 0.5** (first guess 2026-12-07, also CY2 T / R) | 0 ... 1 | replaces `TUNNEL_AMBIENT_MIN` for that track (a variant entry may override it) | darkness ramp `TUNNEL_DARK_*` unchanged: CY2's short tunnels (48 ... 73 m) get at most 0.27 of it, the 1058 m tunnel the full value from about 75 m in | edit the table | screenshot CY2 seg 717 |
 | Ambient colour | `AMBIENT_COLOR`, per scene `LIGHT_SCENE.ambient_color` | white | colour | tint of shadows | not the sky (a horizon picture does not tint the track); the variant presets set a warm / grey one | constant / table | - |
 | Track light scene | `LIGHT_SCENE` | TR3 {ambient 0.75, sun 1.0, haze 0.004, sun_rot (-50, -180, 0)}, TR5 {sun_rot (-35, 0, 0)}, TR4 {ambient 0.6, sun 1.0, haze 0.0025, haze_color}, haze 0 on AL1/AL2/AL22/AL3/CY1/TR2; others 1.0; variant entries "<T>/T" (3.6) | fields `ambient`, `sun`, `brightness` (1.0), `contrast` (0.0), `bloom`, `haze`, `haze_color` (2.5), `sun_rot`, `sun_color`, `ambient_color`, `shadow_min` (× the "Low-sun shadow" d, 1.0; TR7 T 0); variant entries also `preset` | per-track factors, see 1.1; variants 1.7 | sliders multiply / add on top | edit the table | `verify/shadow_contrast.gd` (iterates every listed track and variant) |
 | Variant presets | `LIGHT_PRESETS` | evening, overcast (1.7) | fields as `LIGHT_SCENE` | shared base of the T entries | the variant entry's own fields win | edit the table | `verify/shadow_contrast.gd` |
@@ -657,7 +715,11 @@ Values per track: section 3.3.
 
 | Knob | Where | Default | Range | Effect | Interactions | Change | Check |
 |---|---|---|---|---|---|---|---|
-| "Headlights" | `CarLights.mode`, `CarLights.add_controls` | Auto | Auto / On / Off | Auto: on in dark scenes, else the tunnel amount (1.8) | tail lights and the lens glow follow it; brake lights do not | panel, `--headlights=auto\|on\|off` | `verify/car_lights.gd` section 2 |
+| "Headlights" | `CarLights.mode`, `CarLights.add_controls` | Auto | Auto / On / Off | Auto: on in dark scenes, else the car's tunnel switch (1.8) | tail lights and the lens glow follow it; brake lights do not | panel, `--headlights=auto\|on\|off` | `verify/car_lights.gd` section 2, `verify/head_auto.gd` |
+| Auto on delay | `HEAD_AUTO_ON_S` | 0.5 s (the author, 2026-12-07; was 1.0) | 0.3 ... 3 | time on tunnel nodes or CL3's forest roof (mode 8; without a break) before Auto switches on | shorter: short underpasses at speed switch too; longer: short tunnels at speed stay dark | constant | `verify/head_auto.gd` |
+| Auto off delay | `HEAD_AUTO_OFF_S` | 0.5 s (the author, 2026-12-07; was 2.0) | 0.5 ... 5 | time on open nodes before Auto switches off | longer: the lights stay on between close tunnels (CY2 tunnel 1 / 2 are 16 nodes apart: off in between at 100 km/h) | constant | `verify/head_auto.gd` |
+| Auto fade | `HEAD_AUTO_FADE_S` | 0.2 s | 0 ... 1 | Auto's switch fades over this (`FADE_TIME` 0.12 s on top) | - | constant | `verify/head_auto.gd` |
+| Auto teleport jump | `HEAD_AUTO_JUMP` | 8 nodes | - | a larger jump of the car's node between two frames resets Auto (taken from the node at once) | track load, reset and `_start_at` reset it anyway | constant | `verify/head_auto.gd` (teleport) |
 | Dark scene | `LIGHT_SCENE` field `"dark"` | TR3, TR4, TR7, every `"<T>/T"` | bool | Auto switches the lights on for the whole track | - | edit the table | `verify/car_lights.gd` section 2 (all tracks and variants) |
 | Scene headlight factor | `LIGHT_SCENE` field `"head"` -> `CarLights.scene_head` (`SceneLight.apply`) | 1.0; 0.5 on every `"<T>/T"` | ≥ 0 | × the beams' energy and the lens glow in this scene; not the tail / brake glow or the red road light | stacks with "Headlight strength" | edit the table | `verify/car_lights.gd` sections 2 (T 0.5, standard 1), 3 (halves beam and lens only), 4 (live value) |
 | "Headlight strength" | `CarLights.head_strength` | 1.0 | 0 ... 2 | × beam energy and lens glow | - | panel, `--headlightstrength=<k>` | label |
@@ -694,7 +756,7 @@ Effective defaults (sliders at 1 / 1 / 0): ambient = 0.4 × factor, sun 0.8, L a
 | CL2 | - | 0.40 / 0.80 / 1.01 | - | - | - | - | - | - | - | - | - |
 | CL3 | - | 0.40 / 0.80 / 1.01 | - | - | - | - | - | - | - | yes (sprites only) | - |
 | CY1 | haze 0 | 0.40 / 0.80 / 1.01 | yes | yes (0.5) | - | - | yes (1.0) | - | - | yes | yes |
-| CY2 | - | 0.40 / 0.80 / 1.01 | yes | yes (0.5) | - | - | - | - | - | yes | yes |
+| CY2 | tunnel_ambient 0.5 (first guess) | 0.40 / 0.80 / 1.01 | yes (2.5) | yes (0.5) | - | - | - | - | - | yes | yes |
 | CY3 | - | 0.40 / 0.80 / 1.01 | yes | yes (0.5) | - | - | - | - | - | yes | yes |
 | TR1 | - | 0.40 / 0.80 / 1.01 | - | - | - | - | - | - | - | yes (sprites only) | - |
 | TR2 | haze 0 | 0.40 / 0.80 / 1.01 | - | yes (0.5) | - | - | - | - | - | - | yes |
@@ -705,7 +767,7 @@ Effective defaults (sliders at 1 / 1 / 0): ambient = 0.4 × factor, sun 0.8, L a
 | TR7 | - | 0.40 / 0.80 / 1.01 | yes (hall trusses) | yes (1.0) | - | - | yes (1.0) | - | yes (1.0) | yes | yes |
 
 Headlight factor `"head"` (1.8): 1 on every standard track (the night tracks TR3, TR4, TR7 included); 0.5 on every
-T variant (3.6). `tunnels_<T>.json` has no `gain` field (1.0). A group may carry `variant_rgb` {"<V>": [r, g, b]}: its colour in
+T variant (3.6). `tunnels_<T>.json` has no `gain` field (1.0), except CY2 (2.5, section 3.3). A group may carry `variant_rgb` {"<V>": [r, g, b]}: its colour in
 that texture variant (TR6 T: 200, 245, 255, the white the T01 texture paints, texel mean 178 / 218 / 227). `props_<T>.json` is the research output (prop descriptions, head
 positions) and is not loaded at run time; its `head_*` fields are partly wrong (GRAPHICS.md "Street lamps").
 
@@ -724,7 +786,7 @@ positions) and is not loaded at run time; its `head_*` fields are partly wrong (
 | street_warm | 4.0 | 22 m | 1.0 | 0 | 0 | 1.0 | 0.3 m | 7 | - | TR3 gas lanterns (glow all around: the light in the glass, no inset; was 18 m / 0.25 m until 2026-12-05) |
 | street_globe | 8.0 | 34 m | 1.0 | 0.3 m | 0 | 1.0 | 1.2 m | 6 | - | TR4 start |
 | fire_barrel | 6.0 | 20 m | 1.0 | 0 | 0.15 @ 6 Hz | 1.0 | 0.5 m | 8 | - | TR4 barrels |
-| edge_tube | 5.0 | 16 m | 1.0 | 0.4 m | 0 | 1.0 | 0.3 m | 8 | 0 | TR4 barrier tubes |
+| edge_tube | 5.0 | 16 m | 1.0 | 0.43 m | 0 | 1.0 | 0.3 m | 8 | 0 | TR4 barrier tubes |
 | flasher | 7.0 | 18 m | 1.0 | 0 | 0 | 1.0 | 0.3 m | 10 | - | TR4 barrier flashers (on / off per frame) |
 | neon_sign | 9.0 | 28 m | 1.0 | 0 | 0 | 1.0 | 1.5 m | 4 | - | TR4 Cash Cabaret (colour per frame) |
 | neon_strip | 9.0 | 34 m | 0.9 | 0 | 0 | 1.0 | 1.0 m | 6 | - | TR4 neon strips (running spot) |
@@ -745,7 +807,7 @@ positions) and is not loaded at run time; its `head_*` fields are partly wrong (
 | CL1 | street_CL1 | street_sodium | 42 | 255,215,75 | 1.5 | street lamps of CL1, CY1-3, TR2: only on the T variant (dark scene); gain 1.5 since 2026-12-06 (was the daylight 0.5) |
 | CY1 | tunnels_CY1 | tunnel_ceiling | 108 | 255,250,240 | 1.0 | |
 | CY1 | street_CY1 | street_sodium | 174 | 255,220,86 | 1.5 | |
-| CY2 | tunnels_CY2 | tunnel_ceiling | 176 | 255,235,190 | 1.0 | |
+| CY2 | tunnels_CY2 | tunnel_wall (was tunnel_ceiling) | 176 | 255,235,190 | 2.5 | the wall fixtures 8 m up, 9 ... 10 m beside the road centre of the 1058 m tunnel: `tunnel_wall` (range 18) reaches the road, the file gain 2.5 lights it clearly and lets the car cast their shadow (contribution at the car about 0.19, threshold 0.05; with the old class and gain 1: 0.03, no shadow). First guess 2026-12-07, tune in the game: the file's `gain` (and the class) |
 | CY2 | street_CY2 | street_sodium | 172 | 255,220,86 | 1.5 | |
 | CY3 | tunnels_CY3 | tunnel_ceiling + tunnel_wall_low | 456 + 416 | 255,200,130 / 250,160,70 | 1.0 | |
 | CY3 | street_CY3 | street_sodium | 163 | 255,216,66 | 1.5 | |
@@ -755,7 +817,7 @@ positions) and is not loaded at run time; its `head_*` fields are partly wrong (
 | TR4 | tunnels_TR4 | tunnel_ceiling ×4 groups | 24 + 24 + 4 + 4 | 255,160,40 | 1.0 | |
 | TR4 | street_TR4 | street_globe | 4 | 255,254,210 | 1.0 | |
 | TR4 | fire_TR4 | fire_barrel | 98 | 255,170,60 | 1.0 | anim delay 16, frame_gain 0.788 / 0.706 / 0.794 / 1.0 / 0.79 |
-| TR4 | edge_TR4 | edge_tube ×2 (left / right) | 250 + 205 | 220,230,255 | 1.0 | |
+| TR4 | edge_TR4 | edge_tube ×2 (left / right) | 203 + 205 | 220,230,255 | 1.0 | |
 | TR4 | signs_TR4 | flasher ×2 (left / right lens) | 6 + 6 | 255,253,157 | 1.0 | slot 26, delay 10, frame_gain [0, 1] / [1, 0] |
 | TR4 | signs_TR4 | neon_sign | 2 | per frame 217,109,255 / 240,59,255 / 149,84,255 | 1.0 | slot 20, delay 2, frame_gain 0.35 / 0.59 / 1.0, frame_rgb |
 | TR4 | signs_TR4 | neon_strip ×3 (spot 1 / 2 / 3) | 3 + 3 + 3 | 255,168,138 | 1.0 | slot 44, delay 14, each spot on in its frame only |
@@ -911,6 +973,21 @@ and AL2 / AL22 T (the glow is centred near 93°). The other standard pictures sh
 (`HORIZON_RING_LO`), the open roads with the picture's centre row (CL3 T: 0, the standard row 64 is used).
 
 ## 4. Known limits and open points
+- **CY2 big tunnel untuned (2026-12-07):** `"tunnel_ambient"` 0.5 and the lamps' gain 2.5 (class `tunnel_wall`) are
+  first guesses; at seg 717 the difference to before is modest (darker walls, brighter lamp pools; the road stays
+  fairly bright, the car shadows from the lamps are faint). Knobs: `LIGHT_SCENE["CY2"]["tunnel_ambient"]`, `gain` in
+  `lights/tunnels_CY2.json`, the `tunnel_wall` class (shared with TR3 / TR6).
+- **Headlights Auto by node mode:** the tunnel modes and CL3's forest roof (mode 8) switch them; another covered
+  stretch (TR7's hall, mode 17) does not, nor would a tunnel run of open-mode nodes. CL3's forest is not checked in
+  the game yet (drive CL3 428-635).
+- **Tunnel darkness off** except CY2 (0.5): `TUNNEL_AMBIENT_MIN` = 1.0 (1.1.1) since the long tunnels keep their
+  painting; with a global 0.5 the bright road in AL3's tunnels did not fit the dark painted walls (the author, 2026-12-07). The portals of
+  the painted long tunnels (AL1, AL3, CL2 and the tunnels with their own dark pictures) still show the painted step
+  at the segment line next to the offset real shadow, depending on the sun's position (still visible on CY1, the
+  author, 2026-12-07; README "Known issues"). TR1 `13A0` (road under the arches) is a darker repaint, not a copy, and was listed by hand.
+- **Lights on props hidden by the overlap rule:** a pool light or glow attached to a prop that `track_overlaps.gd`
+  hides (a prop standing over a far road part, CL3 / AL2) would stay on while the prop is hidden; none of the hidden
+  props of CL3 / AL2 carries a light today.
 - **Props in the probe:** the roadside props keep their StandardMaterial3D and are ambient-only in the car's
   "Reflect scenery" probe (inside-out faces, GRAPHICS.md "Car materials"); in the main view they are lit normally.
   The glowing props ("sprites" of `emissive_<T>.json`, animated and static) glow in the main view but not in the probe.
@@ -948,7 +1025,7 @@ and AL2 / AL22 T (the glow is centred near 93°). The other standard pictures sh
   Signs and cars in the beam light up brightly (physical, about 10 × the road); track faces (barriers, banks) are
   held at 3 × the road and a soft knee (`HEAD_WHITE`), both not physical, on purpose (1.8). The knee also flattens
   bright track paint a little (white lines read light grey rather than white when only the headlights light them).
-  Auto leaves short tunnels (< 60 m) dark.
+  Auto leaves a roof passed in less than `HEAD_AUTO_ON_S` (0.5 s) dark.
   Lamp positions of pop-up cars are stand-ins (bumper / nose lamps); MRX7, TRAFFC and TSUPRA use hand-picked areas.
   Tunnels without painted lamps are dark on purpose and now get the headlights.
 - **Sprites that only glow, no light:** TR4's cowgirl (43 m from the road), neon wheel / light arch (66 ... 108 m),

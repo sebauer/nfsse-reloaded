@@ -9,8 +9,7 @@ is the Reloaded side.
 ## Rebuild everything
 
 ```
-python3 build_assets.py --game <game folder> --cd <NFSSE.iso or CD folder> \
-    [--converter <tailslab app> --blender <Blender>]
+python3 build_assets.py --game <game folder> --cd <NFSSE.iso or CD folder>
 ```
 
 Run it from the repository root with Python 3.9+, numpy and Pillow (`pip install -r toolkit/requirements.txt`).
@@ -32,12 +31,11 @@ clone, after a change to an exporter, or with `--only` / `--cars` / `--tracks` f
 | `--cd PATH` | the CD for the car specs (`NFSSE_CD`): an ISO (extracted with `bsdtar`), a mounted CD or a copy |
 | `--variants T,R` | the texture variants of the step `variants` (default `T,R`; `M` is not supported yet) |
 | `--german` | German install: cockpits from `SIMDATA/GDASH`, HUD from `MASKHIG.FSH` |
-| `--converter EXE`, `--blender EXE` | the track model step (`NFS_CONVERTER`, `BLENDER`): the tailslab app (Windows `.exe`, macOS `TailsLab.app` or its inner executable; default: the installed app, see below) and Blender |
 
 `<out>/build_manifest.json` (ignored by git: it holds hashes of EA files and local paths) records per unit
 (one car, bank or track of a step): the step, every source file with size and sha256, the tool, the toolkit
-commit, the date and the files written; for the track models also the tailslab executable, its version (from the
-file name) and Blender.
+commit, the date and the files written (older manifests may still carry `converter`, `converter_version` and
+`blender` in the `glb` entries from the tailslab + Blender days; a rebuild replaces them).
 Units that were skipped keep their entry from an earlier run. At the end the script checks that every expected
 output exists and prints one line per step (`ok`, `MISSING n`, `MANUAL`, `GAP`). Exit code 1 only on errors;
 `MANUAL` (an input or tool is not available) and `GAP` (no exporter exists) are not errors.
@@ -57,41 +55,37 @@ Paths of the sources are relative to the game folder unless marked CD.
 | `dash` | cockpits | `SIMDATA/DASH/<CAR>DH.FSH` (German: `GDASH`) | `dash.py export` | `cars/dash/<CAR>/<CAR>.json` + one PNG per shape; `cars/dash/.gdignore` (the PNGs are read with `Image.load_from_file`, the editor need not import them) | `cockpit.gd` |
 | `cfm` | car 3D models | `SIMDATA/CARFAMS/<CAR>.CFM` (39 models: the 9 player cars, traffic, police, the `M*` variants) | `cfm.py export` | `cars/model/<CAR>/<CAR>.json` + texture PNGs (`_254` tail light masks, `_cop` police masks) | `car_mesh.gd`, `car_model.gd` (the prop hit box from the model box) |
 | `hud` | race HUD | `SIMDATA/MISC/MASKHI.FSH` (German: `MASKHIG.FSH`) | `maskhi.py` | `cars/hud/hud.json` + one PNG per shape | `hud.gd` |
-| `road` | virtual road | `SIMDATA/MISC/<T>.TRI` | `tri.py export` | `tracks/<T>/<T>_road.json` (required: a track without it is not listed) | `main.gd`, `track_road.gd`, `track_modes.gd`, most `verify/*.gd`, `collision_glb.py`, `track_anomalies.py` |
+| `road` | virtual road | `SIMDATA/MISC/<T>.TRI` | `tri.py export` | `tracks/<T>/<T>_road.json` (required: a track without it is not listed; since 2026-12-06 also `ai_speed_0`/`_1`/`_2`, the raw 3-byte records per chunk, not interpreted yet) | `main.gd`, `track_road.gd`, `track_modes.gd`, most `verify/*.gd`, `collision_glb.py`, `track_anomalies.py` |
 | `horizon` | horizon picture | `SIMDATA/ETRACKFM/<T3>_001.FAM` (German install: `GTRACKFM`) | `fam.py horizon` | `tracks/<T>/<T>_horizon.png` + `.json` | `main.gd` `_set_horizon`, `verify/horizon.gd` |
 | `anim` | animated prop frames | `SIMDATA/MISC/<T>.TRI` + `SIMDATA/ETRACKFM/<T3>_001.FAM`, only tracks whose TRI has animated prop descriptions (AL1, TR1-TR7) | `fam.py anim` | `tracks/<T>/<T>_anim.json` + `<T>_anim_<slot>.png` | `main.gd` `_collect_prop_anim`, `verify/prop_anim.gd` |
+| `glb` | track model | `SIMDATA/MISC/<T>.TRI` + `SIMDATA/ETRACKFM/<T3>_001.FAM` (English family only, no language variants) | `track_glb.py export` + `track_glb.py overlaps` | `tracks/<T>/<T>.glb` (optional for a track: without it only the debug lines of the road are drawn) + `tracks/<T>/<T>_overlaps.json` (terrain strips over a far road, shown only near their own chunk; only CL3 lists any) | `main.gd` (model, `prop_<i>` nodes for knocked props, animated props, shadows), `track_overlaps.gd`, `verify/prop_anim.gd`, `prop_sprites.gd`, `terrain_textured.gd`, `collision_overlay.gd`, `main_props.gd` |
 | `variants` | texture variants T (evening / weather, the track menu's switch) and R (rally cheat: road without lines) | `SIMDATA/NTRACKFM/<T3>_T01.FAM`, `<T3>_R01.FAM` (+ `MISC/<T>.TRI`); 31 units: T on every track but TR4, TR5; R on every track but TR5 (TR1's R was never used by the game) | `fam.py textures` + `horizon` + `anim` | `tracks/<T>/var/<V>/`: `map.json` + one PNG per texture under its glb material name (`background_1_A000.png`, ...), `<T>_horizon.png/.json`, `<T>_anim.json` + frames, `.gdignore` (the editor does not import them; `main.gd` reads the PNGs) | `main.gd` `_apply_variant` ("Variant" selector, `--variant`), `verify/variants.gd`, `verify/horizon.gd` |
 
-### External tools (automated when available, else MANUAL)
+### The track model (`glb`)
 
-| step | asset | source | tool | output | read by |
-|---|---|---|---|---|---|
-| `glb` | track model | `SIMDATA/MISC/<T>.TRI` + `SIMDATA/ETRACKFM/<T3>_001.FAM` | AndyGura's [tailslab](https://github.com/AndyGura/tailslab) app (formerly nfs-resources-converter) + Blender | `tracks/<T>/<T>.glb` (optional for a track: without it only the debug lines of the road are drawn) | `main.gd` (model, `prop_<i>` nodes for knocked props, animated props, shadows), `verify/prop_anim.gd`, `prop_sprites.gd`, `collision_overlay.gd`, `main_props.gd` |
+`toolkit/nfsse/track_glb.py` writes the glb in the layout the converter + Blender used to make (node, mesh and
+material names, `prop_<i>` nodes, rotation, flat normals, float32 positions and UVs, embedded textures, one image
+for identical pictures of one shape name), so Reloaded's code reads it unchanged. Its rules were learned from
+AndyGura's converter ([tailslab](https://github.com/AndyGura/tailslab), Apache 2.0, formerly
+nfs-resources-converter), quirks included (also its TR2 `ga00` palette choice). No other program is needed.
 
-How the existing glb files were made, and what the script does with `--converter` and `--blender`:
+Deliberate differences from the converter's glb (`track_glb.py compare <TRI> <FAM> <converter glb> --textures`
+lists them as intended and fails on anything else; checked 2026-12-06 on all 17 tracks against the glbs in use
+until then):
 
-1. The converter turns the TRI into `map.obj` + `terrain.mtl` (terrain chunks, fences and the roadside props as
-   `prop_<i>` objects) and the FAM into PNG folders. It needs the game's layout: it finds the textures of
-   `SIMDATA/MISC/<T>.TRI` in `SIMDATA/ETRACKFM/<T3>_001.FAM`, and `terrain.mtl` points into the FAM's export
-   (`../../ETRACKFM/<T3>_001.FAM/`), so both are converted together. The script copies both files into a scratch
-   folder and runs `<tailslab> convert in --out out` there, with the conversion settings forced through environment
-   variables (`CONVERTER_ENV` in `build_assets.py`: one OBJ with the props, no chunks, no `.blend`, no gg-web-engine
-   export). `--converter` is the tailslab app from its
-   [releases](https://github.com/AndyGura/tailslab/releases); without it the script looks for
-   `/Applications/TailsLab.app`, `Program Files\TailsLab\tailslab-<version>.exe` (the Windows setup) and
-   `tailslab` on PATH. The app's executable takes the command line of tailslab's `run.py`. tailslab exits 0 even
-   when a file fails (the reason goes to `skipped.txt` and `~/nfs-resources-converter-logs.log`), so the script
-   checks that `map.obj` exists.
-2. Blender imports `map.obj` with Forward X, Up Z and exports glTF binary with the exporter's defaults
-   (textures embedded): `Blender -b --factory-startup -P <script>`, the script is `BLENDER_SCRIPT` in
-   `build_assets.py`. By hand: File > Import > Wavefront (.obj), Forward X, Up Z; File > Export > glTF 2.0,
-   format glTF Binary.
-
-The existing 17 glb files were made with the converter checkout `28381ed` (run as `python run.py convert`, Blender
-5.0.0, Pillow 10.2.0 for `AL1.glb`, 11.x for the others). Checked 2026-12-04 (converter `28381ed`, Blender 5.0.0,
-exporter 5.0.21): all 17 rebuilt glb files have the same glTF JSON, geometry and texture pixels as the ones in use;
-the embedded PNGs are byte-identical with the same Pillow (11.3.0 matches the 16). glb files built with the tailslab
-0.1.4 app (which bundles Pillow 12.3.0) are not yet compared against them (TODO.md, Assets).
+- Terrain strips whose texture id names a shape the FAM lacks are left out: the game draws nothing there (EXE,
+  toolkit docs/EXE.md "Terrain textures"); the converter made them untextured white surfaces (CY1's tunnel ends,
+  the AL2 / AL22 bridge). Per track: AL1 22, AL2 35, AL22 35, AL3 2, CL3 3, CY1 43, CY2 92, CY3 288, TR2 15,
+  TR4 42; none on CL1, CL2, TR1, TR3, TR5, TR6, TR7. Everything else (geometry, UVs, winding, materials, texture
+  pixels) is the same; the vertex count per mesh can differ (shared vertices) and image names lose trailing blanks
+  (`top ` -> `top`), neither changes the picture.
+- Fences follow the game's EXE rules (side, column, height, texture; toolkit docs/EXE.md "Fences"), not the
+  converter's; `compare` lists them by chunk and side without comparing them node by node.
+- `<T>_overlaps.json` (new): see the `glb` row above and `track_overlaps.gd`.
+- Painted roof shadows (2026-12-07): the darker copies of open-road textures under bridges, arches and in tunnels
+  listed in `toolkit/nfsse/painted_shadows.json` get their bright twin's picture (CY1, CY2, TR1, TR5; the long
+  tunnels of AL1, AL3, CL2 are listed with `"keep"` and stay painted; `compare` lists them, the variant export
+  `fam.py textures` does the same; toolkit docs/FORMATS.md "Painted shadows"). The real sun shadow does the darkening.
 
 Godot extracts the glb's embedded textures on import into `tracks/<T>/<T>_<image>.png` (with `.import` files):
 made by the editor / `Godot --headless --path . --import`, not by the script.
@@ -149,6 +143,9 @@ python3 toolkit/nfsse/fam.py anim <game>/SIMDATA/MISC/TR7.TRI <game>/SIMDATA/ETR
 python3 toolkit/nfsse/fam.py textures <game>/SIMDATA/NTRACKFM/CL1_T01.FAM tracks/CL1/var/T
 python3 toolkit/nfsse/fam.py horizon <game>/SIMDATA/NTRACKFM/CL1_T01.FAM tracks/CL1/var/T/CL1_horizon.png
 touch tracks/CL1/var/T/.gdignore
+# track model + the list of terrain strips over far road
+python3 toolkit/nfsse/track_glb.py export <game>/SIMDATA/MISC/CL3.TRI <game>/SIMDATA/ETRACKFM/CL3_001.FAM tracks/CL3/CL3.glb
+python3 toolkit/nfsse/track_glb.py overlaps <game>/SIMDATA/MISC/CL3.TRI <game>/SIMDATA/ETRACKFM/CL3_001.FAM tracks/CL3/CL3_overlaps.json
 # check: the 001 export equals the glb's textures
 NFSSE_GAME=<game> python3 verify/textures_001.py
 # analysis (reads tracks/<T>/<T>_road.json)
@@ -156,7 +153,6 @@ python3 toolkit/nfsse/collision_glb.py [TR1 ...]        # analysis/<T>_collision
 python3 toolkit/nfsse/track_anomalies.py [TR1 ...]      # analysis/<T>_anomalies.txt
 ```
 
-The track glb by hand: see "External tools" above.
 
 ## Read from the game folder directly (not exported)
 
@@ -175,43 +171,24 @@ written by "Export JSON"), `analysis/`, `build_manifest.json`, `verify/emu/out/`
 `pbs`, `bnk`, `dash`, `cfm`, `hud` and `road`, `horizon`, `glb`, `anim`, `variants` are independent of each other; each reads
 only the game files. `materials` checks against the `cfm` export, `collision` and `anomalies` need `road`. The
 frames of `anim` must come from the texture family the glb was made from, else frame 0 differs from the glb's
-picture (`verify/prop_anim.gd` checks frame 0 against the glb with a small tolerance): the converter uses
+picture (`verify/prop_anim.gd` checks frame 0 against the glb with a small tolerance): the glb uses
 `ETRACKFM/<T3>_001`, and so do `horizon` and `anim` since 2026-12-05 (before: `R01`, TR5 `M01`; the frames and
 horizon pictures are byte-identical, the horizon JSON differs in `source` and, on AL2 / AL22, in the centre row:
 `001` 82, `R01` 104, so the AL2 picture now sits 22 rows (44 screen rows) lower, as the English game draws it; TR5's
 row is not used, it is a circuit). `variants` replaces textures by the glb's material names: `fam.py textures`
 names and decodes them as the converter does; `verify/textures_001.py` checks that the `001` export reproduces the
-glb's textures (all 17 models pixel-identical except TR2 `ga00`, whose attached palette in `001` is broken).
+glb's textures (all 17 models pixel-identical except TR2 `ga00`, whose attached palette in `001` is broken: the glb
+takes the listed `!pal` there, as the converter did).
 
 ## Known gaps and caveats
 
-- Track models depend on a third-party converter (not in the toolkit) and Blender. See the proposal below.
 - The glb textures, horizon and animation frames come from `ETRACKFM/<T3>_001.FAM` (English signs). The `T01` and
   `R01` variants are applied at run time by material name (step `variants`); `M01` (mirror cheat: the track is
   mirrored, signs mirrored) is not supported. A variant lacks a few textures (TR4 `GA00`, CY2 `left` / `rite`,
-  TR1 R `cutp`): those keep the `001` texture. A German install's `GTRACKFM` is not supported by the converter (it
-  hard-codes `ETRACKFM`).
+  TR1 R `cutp`): those keep the `001` texture. The track model is made from `ETRACKFM` only (no language variants).
 - PNG bytes depend on the Pillow version (zlib settings); pixels do not. The script's own exporters gave PNGs
   byte-identical to the ones in use with Pillow 11.3.0 / numpy 2.0.2.
 - `cars/model/<CAR>/<CAR>.json` exported before the toolkit's wording change differ from a fresh export in the
   `axes` text only ("the sandbox" -> "NFSSE Reloaded").
 - `NTRACKFM/TR8_R01.FAM` has no TRI and is not used.
 - The hi-res HUD variants (`MASKHJ` / `MASKHK`, Enhanced patch) are not used: `hud.gd` scales the 640x480 one.
-
-## Proposal: our own track exporter (TODO)
-
-A toolkit exporter `toolkit/nfsse/track_glb.py <TRI> <FAM> <out.glb>` would remove the converter and Blender from
-the chain. What it needs, all readable without Blender:
-
-- terrain: the `TRKD` chunks (0x120 bytes, 4 nodes each; vertices relative to the nodes, 7 fraction bits; the
-  converter's `TerrainChunk.read_matrix` / `build_models` is the reference, with its texture id mapping
-  `_get_texture_name_from_id` and the fence rules), FAM part 0 textures;
-- props: bitmaps and two-sided bitmaps as planes (`prop_<i>`, `prop_<i>_2`; the foot and axis rules are already
-  checked in FORMATS.md and `verify/prop_sprites.gd`), 3D props from the ORIP models of FAM part 3 (`cfm.py`
-  reads ORIP already), textures from FAM part 1 (`fam.objects`);
-- a glTF writer: `collision_glb.py` already writes glb files with plain Python.
-
-Gains: one tool for every step, any colour variant (`R01` / `M01` / `T01`, German `GTRACKFM`) with the horizon and
-animation frames from the same family, alpha materials and specular set in the file instead of fixed up at load
-(`main.gd`), and room for higher-quality geometry later. Check: the same node names and vertex positions as the
-converter's glb (the comparison used for the test above), then `verify/run_all.sh` and `verify/prop_anim.gd`.
