@@ -69,7 +69,7 @@ var race_start := RaceStart.new()  # race clock, start countdown and lights, sta
 var scene_light: SceneLight   # Reloaded: sun, ambient, bloom, haze per track and their panel rows (scene_light.gd)
 var sun: DirectionalLight3D  # = scene_light.sun
 var track_mat := TrackMaterial.new()   # Reloaded: the track shader, emissive lights, far glow (track_material.gd)
-var track_intrusions := TrackIntrusions.new()   # Reloaded: where far road parts overlap, only the camera's leg
+var track_overlaps := TrackOverlaps.new()   # Reloaded: where far road parts overlap, only the camera's leg
 var track_lights: TrackLights  # Reloaded: lights at the lamps painted into the tunnels (track_lights.gd)
 var car_lights: CarLights      # Reloaded: the car's headlights, tail and brake lights (car_lights.gd)
 var horizon_mirror_mode := "auto"      # game panel "Horizon mirror" (--horizonmirror=auto|on|off, HORIZON_MIRROR)
@@ -500,7 +500,7 @@ func _on_variant_selected(i: int) -> void:
 
 func _on_track_selected(i: int) -> void:
 	if track_root: track_root.queue_free(); track_root = null
-	track_intrusions.load_track(null, null, "")
+	track_overlaps.load_track(null, null, "")
 	road_lines = null
 	road = null
 	if car_lights != null: car_lights.auto_reset()
@@ -528,7 +528,7 @@ func _on_track_selected(i: int) -> void:
 			track_mat.apply_to(model, road.track_name, variant)
 			track_root.add_child(model)
 			_collect_props(model)
-			track_intrusions.load_track(model, road, "%s/%s/%s_intrusions.json" % [TRACK_DIR, road.track_name, road.track_name])
+			track_overlaps.load_track(model, road, "%s/%s/%s_overlaps.json" % [TRACK_DIR, road.track_name, road.track_name])
 			var anim := "%s/%s_anim.json" % [vdir, road.track_name]
 			if vdir == "" or not FileAccess.file_exists(anim): anim = "%s/%s/%s_anim.json" % [TRACK_DIR, road.track_name, road.track_name]
 			_collect_prop_anim(anim)
@@ -1446,7 +1446,7 @@ func _process(dt: float) -> void:
 	if road != null and road.knocked != prop_drawn: _draw_props()
 	_animate_props()
 	_update_camera(dt, rh)
-	track_intrusions.update(cam_seg)                        # after the camera: main view, mirror, look back
+	track_overlaps.update(cam_seg)                        # after the camera: main view, mirror, look back
 	scene_light.sun_softness()                              # after the camera (SceneLight.SUN_SOFT_REF_M)
 	game_hud.step(dt, car, road, not cockpit.visible)       # tachometer and map outside the cockpit view
 	_place_panels()                                         # below the HUD's bar (start lights, F8)

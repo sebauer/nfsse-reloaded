@@ -58,7 +58,7 @@ Paths of the sources are relative to the game folder unless marked CD.
 | `road` | virtual road | `SIMDATA/MISC/<T>.TRI` | `tri.py export` | `tracks/<T>/<T>_road.json` (required: a track without it is not listed; since 2026-12-06 also `ai_speed_0`/`_1`/`_2`, the raw 3-byte records per chunk, not interpreted yet) | `main.gd`, `track_road.gd`, `track_modes.gd`, most `verify/*.gd`, `collision_glb.py`, `track_anomalies.py` |
 | `horizon` | horizon picture | `SIMDATA/ETRACKFM/<T3>_001.FAM` (German install: `GTRACKFM`) | `fam.py horizon` | `tracks/<T>/<T>_horizon.png` + `.json` | `main.gd` `_set_horizon`, `verify/horizon.gd` |
 | `anim` | animated prop frames | `SIMDATA/MISC/<T>.TRI` + `SIMDATA/ETRACKFM/<T3>_001.FAM`, only tracks whose TRI has animated prop descriptions (AL1, TR1-TR7) | `fam.py anim` | `tracks/<T>/<T>_anim.json` + `<T>_anim_<slot>.png` | `main.gd` `_collect_prop_anim`, `verify/prop_anim.gd` |
-| `glb` | track model | `SIMDATA/MISC/<T>.TRI` + `SIMDATA/ETRACKFM/<T3>_001.FAM` (English family only, no language variants) | `track_glb.py export` + `track_glb.py intrusions` | `tracks/<T>/<T>.glb` (optional for a track: without it only the debug lines of the road are drawn) + `tracks/<T>/<T>_intrusions.json` (terrain strips over a far road, shown only near their own chunk; only CL3 lists any) | `main.gd` (model, `prop_<i>` nodes for knocked props, animated props, shadows), `track_intrusions.gd`, `verify/prop_anim.gd`, `prop_sprites.gd`, `terrain_textured.gd`, `collision_overlay.gd`, `main_props.gd` |
+| `glb` | track model | `SIMDATA/MISC/<T>.TRI` + `SIMDATA/ETRACKFM/<T3>_001.FAM` (English family only, no language variants) | `track_glb.py export` + `track_glb.py overlaps` | `tracks/<T>/<T>.glb` (optional for a track: without it only the debug lines of the road are drawn) + `tracks/<T>/<T>_overlaps.json` (terrain strips over a far road, shown only near their own chunk; only CL3 lists any) | `main.gd` (model, `prop_<i>` nodes for knocked props, animated props, shadows), `track_overlaps.gd`, `verify/prop_anim.gd`, `prop_sprites.gd`, `terrain_textured.gd`, `collision_overlay.gd`, `main_props.gd` |
 | `variants` | texture variants T (evening / weather, the track menu's switch) and R (rally cheat: road without lines) | `SIMDATA/NTRACKFM/<T3>_T01.FAM`, `<T3>_R01.FAM` (+ `MISC/<T>.TRI`); 31 units: T on every track but TR4, TR5; R on every track but TR5 (TR1's R was never used by the game) | `fam.py textures` + `horizon` + `anim` | `tracks/<T>/var/<V>/`: `map.json` + one PNG per texture under its glb material name (`background_1_A000.png`, ...), `<T>_horizon.png/.json`, `<T>_anim.json` + frames, `.gdignore` (the editor does not import them; `main.gd` reads the PNGs) | `main.gd` `_apply_variant` ("Variant" selector, `--variant`), `verify/variants.gd`, `verify/horizon.gd` |
 
 ### The track model (`glb`)
@@ -79,7 +79,9 @@ until then):
   TR4 42; none on CL1, CL2, TR1, TR3, TR5, TR6, TR7. Everything else (geometry, UVs, winding, materials, texture
   pixels) is the same; the vertex count per mesh can differ (shared vertices) and image names lose trailing blanks
   (`top ` -> `top`), neither changes the picture.
-- `<T>_intrusions.json` (new): see the `glb` row above and `track_intrusions.gd`.
+- Fences follow the game's EXE rules (side, column, height, texture; toolkit docs/EXE.md "Fences"), not the
+  converter's; `compare` lists them by chunk and side without comparing them node by node.
+- `<T>_overlaps.json` (new): see the `glb` row above and `track_overlaps.gd`.
 - Painted roof shadows (2026-12-07): the darker copies of open-road textures under bridges, arches and in tunnels
   listed in `toolkit/nfsse/painted_shadows.json` get their bright twin's picture (CY1, CY2, TR1, TR5; the long
   tunnels of AL1, AL3, CL2 are listed with `"keep"` and stay painted; `compare` lists them, the variant export
@@ -143,7 +145,7 @@ python3 toolkit/nfsse/fam.py horizon <game>/SIMDATA/NTRACKFM/CL1_T01.FAM tracks/
 touch tracks/CL1/var/T/.gdignore
 # track model + the list of terrain strips over far road
 python3 toolkit/nfsse/track_glb.py export <game>/SIMDATA/MISC/CL3.TRI <game>/SIMDATA/ETRACKFM/CL3_001.FAM tracks/CL3/CL3.glb
-python3 toolkit/nfsse/track_glb.py intrusions <game>/SIMDATA/MISC/CL3.TRI <game>/SIMDATA/ETRACKFM/CL3_001.FAM tracks/CL3/CL3_intrusions.json
+python3 toolkit/nfsse/track_glb.py overlaps <game>/SIMDATA/MISC/CL3.TRI <game>/SIMDATA/ETRACKFM/CL3_001.FAM tracks/CL3/CL3_overlaps.json
 # check: the 001 export equals the glb's textures
 NFSSE_GAME=<game> python3 verify/textures_001.py
 # analysis (reads tracks/<T>/<T>_road.json)

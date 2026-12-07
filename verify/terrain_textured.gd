@@ -1,9 +1,9 @@
 extends SceneTree
 # Every terrain strip and fence of every track glb has a textured material (the strips the game does not draw are
 # left out by toolkit track_glb.py; before, the converter's glb drew them white), and the meshes of
-# tracks/<T>/<T>_intrusions.json (terrain pieces, fences and props over the terrain of a far road part) exist, each
+# tracks/<T>/<T>_overlaps.json (terrain pieces, fences and props over the terrain of a far road part) exist, each
 # is shown at its own chunk and hidden at its partners' chunks, and two listed meshes that are each other's partners
-# are never shown together at any camera node (TrackIntrusions; CL3 and AL2 have lists, the expected counts below).
+# are never shown together at any camera node (TrackOverlaps; CL3 and AL2 have lists, the expected counts below).
 #   Godot --headless --path . -s res://verify/terrain_textured.gd
 const TRACKS := ["AL1", "AL2", "AL22", "AL3", "CL1", "CL2", "CL3", "CY1", "CY2", "CY3",
 	"TR1", "TR2", "TR3", "TR4", "TR5", "TR6", "TR7"]
@@ -27,11 +27,11 @@ func _initialize() -> void:
 				if m == null or m.albedo_texture == null: bad.append(str(mi.name))
 		var line := "%-4s %5d terrain meshes, untextured %d %s" % [t, n, bad.size(), bad.slice(0, 3)]
 		ok = ok and bad.is_empty() and n > 0
-		var ip := "res://tracks/%s/%s_intrusions.json" % [t, t]
+		var ip := "res://tracks/%s/%s_overlaps.json" % [t, t]
 		var listed := 0
 		if FileAccess.file_exists(ip):
 			var road := TrackRoad.load_json("res://tracks/%s/%s_road.json" % [t, t])
-			var ti := TrackIntrusions.new()
+			var ti := TrackOverlaps.new()
 			ti.load_track(model, road, ip)
 			listed = (JSON.parse_string(FileAccess.get_file_as_string(ip))["meshes"] as Array).size()
 			var own_ok := true
