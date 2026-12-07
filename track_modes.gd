@@ -83,9 +83,9 @@ static func tunnel_weights(road: TrackRoad) -> PackedFloat32Array:
 ## textures under it; the toolkit's glb gives those darker copies their open-road twin (painted_shadows.json), so
 ## the light has to darken long tunnels instead. The darkness grows with the depth into the tunnel, the distance
 ## along the road to the nearer portal of its run of tunnel nodes: 0 up to TUNNEL_DARK_START_M, smoothstep to 1 at
-## TUNNEL_DARK_START_M + TUNNEL_DARK_RAMP_M. A passage up to 2 × TUNNEL_DARK_START_M long (underpasses, arches, the
-## short tunnels of AL1: 72 m -> 0.03) stays lit like the open road apart from the real sun shadow; a tunnel from
-## 2 × (start + ramp) long reaches the full darkness in its middle. SceneLight.set_tunnel_dark scales the ambient
+## TUNNEL_DARK_START_M + TUNNEL_DARK_RAMP_M. A passage up to 2 × TUNNEL_DARK_START_M long (underpasses, bridges,
+## arches) stays lit like the open road apart from the real sun shadow; AL1's 72 m tunnels reach 0.12 in the middle;
+## a tunnel from 2 × (start + ramp) long reaches the full darkness in its middle. SceneLight.set_tunnel_dark scales the ambient
 ## with it (TUNNEL_AMBIENT_MIN there).
 const TUNNEL_DARK_START_M := 25.0
 const TUNNEL_DARK_RAMP_M := 50.0
