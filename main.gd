@@ -1637,16 +1637,18 @@ func _update_mirror() -> void:
 		me.ambient_light_energy = env.ambient_light_energy
 		mirror_cam.environment = me
 
-## Tunnel look of the car by the camera's place on the road (TrackModes.tunnel_amount). The scene light is not
-## touched in tunnels (see the "Tunnels" note in scene_light.gd); the tunnel lights (track_lights.gd) follow the camera.
-## Should a tunnel light fade or lift the ambient again, it must work relative to the track's value set by
-## SceneLight.apply (LIGHT_SCENE × "Ambient" × "Brightness", shadow contrast), not to SceneLight.AMBIENT_ENERGY.
+## Tunnel look of the car by the camera's place on the road (TrackModes.tunnel_amount) and the tunnel darkness of the
+## scene (TrackModes.tunnel_dark, the depth into a long tunnel: SceneLight.set_tunnel_dark lowers the ambient, see the
+## "Tunnels" notes in scene_light.gd); the tunnel lights (track_lights.gd) follow the camera. The darkness works
+## relative to the track's value set by SceneLight.apply (LIGHT_SCENE × "Ambient" × "Brightness", shadow contrast).
 func _tunnel_light(dt: float) -> void:
-	var t := 0.0; var seg := 0
+	var t := 0.0; var seg := 0; var dark := 0.0
 	if road != null:
 		var p := Vector2(cam.position.x, cam.position.z)
 		seg = road.track_segment(car.segment, p)
 		t = TrackModes.tunnel_amount(road, seg, p)
+		dark = TrackModes.tunnel_dark(road, seg, p)
+	scene_light.set_tunnel_dark(dark)
 	# lights of animated sprites (TR4's fire barrels) follow the frame the sprite shows (_animate_props)
 	track_lights.race_clock = race_start.clock; track_lights.anim_on = animated_props
 	track_lights.update(cam, seg, t, dt)

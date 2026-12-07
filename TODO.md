@@ -399,6 +399,18 @@ static reading, not checked by emulation or in the game.
   leg's terrain are listed as a whole (CL3 10 fences, 59 props, e.g. the house prop_795); only the leg nearer to the
   camera (in nodes) is drawn there, no holes (sampled < 0.3 m2), CL3 switches at camera nodes 1387-1393 (nearest
   switching mesh 102 m away). Checked by the author in the game 2026-12-07: good so far.
+- [x] DONE 2026-12-07 (to be checked by the author in the game) Painted roof shadows: the game paints a roof's shadow
+  into the road under it (darker copies of the open-road texture), so under bridges and arches the road showed two
+  dark bands (painted + the offset real sun shadow). Toolkit `track_glb.py shadows` finds the copies (tunnel-mode
+  chunks, same size, RGB correlation >= 0.87, factor < 0.9) into the reviewed list `toolkit/nfsse/painted_shadows.json`
+  (AL1, AL3, CL2, CY1, CY2, TR1, TR5; T / R variants inherit the 001 pairs; TR1 `13A0` added by hand: a repaint, not a
+  copy); the glb and the variant textures give them their bright twin (open road pixel-identical; the other 10 glbs
+  byte-identical). Long tunnels lost their painted darkness and are darkened by the light instead: ambient ×
+  lerp(1, 0.5, smoothstep over the depth 25 ... 75 m to the nearer portal), short passages untouched (docs/LIGHTING.md
+  1.1.1). To drive: CY1 498-512 and 1060-1175, CY2 84-92 and 247-255, TR1 400-412, TR5 360-412, AL1 1596 and 1836,
+  AL3 616-640 and 1080-1120, CL2 1144-1175 and 1464-1575, TR6 mine (199-546), CY3 / TR3 / TR4 / TR7 tunnels (darker
+  on top of their own painting now). Tune `TUNNEL_DARK_START_M`, `_RAMP_M`, `TUNNEL_AMBIENT_MIN`; remove a list entry
+  to keep a painted copy.
 - [ ] Unlimited draw distance shows things the game never shows (the author, 2026-12-07): Reloaded draws the whole
   track, the game only a window of blocks around the car, so scenery of far road parts can look odd. Example: on CL3
   after the lighthouse a big "wall" stands in view, the back of the higher terrain of the opposite road part. There

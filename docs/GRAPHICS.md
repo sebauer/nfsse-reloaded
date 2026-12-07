@@ -22,8 +22,10 @@ as it is). On top, the game panel's "Ambient" slider in the light group (yellow,
 default 1; `--ambient=<k>`; the label shows the resulting energy, e.g. TR4 at 1.0: 0.6 × 0.4 = 0.24) changes the
 ambient at once. Everything lit by the scene follows: track, props and the car (their materials take the
 environment's ambient), the "Reflect scenery" probe (rendered with it), the mirror's tunnel environment, the coat's
-sun glint (sun factor). The sky shader does not use the ambient. The scene light is not changed in tunnels; should a
-tunnel light fade or lift the ambient again, it has to work relative to the track's value. Note: with less ambient
+sun glint (sun factor). The sky shader does not use the ambient. In tunnels the sun is not changed; deep in long
+tunnels the ambient is lowered relative to the track's value (tunnel darkness, docs/LIGHTING.md 1.1.1), because the
+road textures no longer carry the game's painted roof shadows (the toolkit's glb gives those darker copies their
+open-road twin; under bridges and arches the real sun shadow alone darkens the road). Note: with less ambient
 the shadows get darker (they keep the ambient part only) and a level sunlit surface is darker than the texture's
 own colour (sun 0.61 + ambient). Two optional fields per track (none set yet; the owner tunes them with the sliders
 first): `"brightness"` (default 1.0) and `"contrast"` (default 0.0), see the next two paragraphs.
