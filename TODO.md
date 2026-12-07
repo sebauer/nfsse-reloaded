@@ -482,6 +482,49 @@ static reading, not checked by emulation or in the game.
   "Car model" Heave). Constants checked by the author in motion (2026-12-03). Left: no per-wheel road contact (the
   wheels follow the body's road plane, not the road under each tyre); no heave from road bumps.
 
+## Release (sandbox builds on GitHub)
+
+Goal (2026-12-07): offer a sandbox build as a GitHub release soon. The release must hold no EA data, so the player
+makes the assets once from their own CD/install. Plan, smallest steps first:
+
+- [ ] **One asset load path (runtime only).** Almost everything is already read at runtime (`Image.load_from_file`
+  in cockpit, HUD, car textures, horizon, anim props, variants); only the track glb goes through the editor import
+  (`main.gd` `_load_glb`: imported PackedScene if present, `GLTFDocument` as fallback). Always use `GLTFDocument`,
+  also in the editor, so what is tested is what ships. The import options lost (`AL1.glb.import`: `generate_lods`,
+  `create_shadow_meshes`, mesh compression) are performance only; compare AL1 (2-3 screenshots, FPS) against today.
+  Bonus: no `--import` step for the data in new worktrees.
+- [ ] **Data folder outside the package.** `CAR_DIR` / `TRACK_DIR` (and HUD/cockpit dirs) from one setting:
+  `res://cars|tracks` in the editor (as today), `user://data/...` (or a folder next to the executable) in an
+  export. Mind case-sensitive paths on Linux.
+- [ ] **Build flags (feature tags).** Two export presets in `export_presets.cfg`: "Sandbox" (custom feature tag
+  `sandbox`) and later "Release". One central check (e.g. `Build.sandbox := OS.has_feature("editor") or
+  OS.has_feature("sandbox")`) guards slider panel, debug overlay, FPS graph and the command-line switches (today
+  spread over `main.gd`, `scene_light.gd`, `track_material.gd`, `track_lights.gd`). GDScript has no conditional
+  compilation: to really leave debug code out, exclude whole files via the preset's export filter and load them
+  with `load()` behind the check (no `preload`).
+- [ ] **Asset builder without Python on the player's machine.** Package `build_assets.py` + toolkit (numpy,
+  Pillow) with PyInstaller or Nuitka as one executable per platform (built in CI on macOS/Windows/Linux runners;
+  ~30-60 MB each; PyInstaller is sometimes flagged by Windows virus scanners, Nuitka less so; on macOS it sits
+  inside the signed app bundle). Long term option: port the exporters to GDScript and drop Python entirely.
+- [ ] **ISO as input.** Check first (no code change): does the CD image alone (its SIMDATA, not an install) cover
+  every `build_assets.py` step? Then accept an ISO directly (pure-Python ISO reader, e.g. pycdlib, so Windows
+  needs no extra tools); today `--cd` only serves CARSPECS.
+- [ ] **Setup screen in the game.** No second app: when the data is missing, Godot shows a setup screen instead
+  of the menu (`FileDialog`: ISO or game folder), runs the packaged builder via `OS.execute_with_pipe` with a
+  progress display, writes to the data folder, then continues.
+- [ ] **Precompute cache (only if load time or FPS got worse).** After the builder, a "preparing tracks" pass over
+  all tracks: glb -> `ImporterMesh` -> `generate_lods()`, `create_shadow_mesh()`, compressed `get_mesh()` ->
+  `PackedScene.pack()` -> `ResourceSaver.save("user://cache/<T>.scn")`; later loads read only the .scn. Cache the
+  raw geometry only (materials, variants, `TrackMaterial.apply_to` stay per load, or code changes would leave
+  them stale). Cache key: Godot version + own cache version + glb hash (`build_manifest.json`). To check in a real
+  export build: is `generate_lods` (meshoptimizer) in the export templates? Runtime texture VRAM compression
+  (`Image.compress`) is probably editor-only; irrelevant at these texture sizes.
+- [ ] **CI release workflow.** On a tag: headless `Godot --export-release "Sandbox"` for macOS/Windows/Linux
+  (export templates installed in the job) plus the builder executables, draft release as in nfsse-enhanced
+  (publish by hand). macOS unsigned at first: document "right-click -> Open" (Gatekeeper).
+- [ ] **Licence check of the package**: no file derived from EA data in the export (export filter excludes
+  `cars/`, `tracks/`, `build_manifest.json`); LICENSE, LICENSE-assets and ASSETS.md included.
+
 ## Code quality
 
 - [ ] GDScript debugger warnings (the author, 2026-12-03, screenshot of the editor's debugger on script reload;
