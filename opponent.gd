@@ -20,7 +20,9 @@ var race_start: RaceStart
 var strength := 0.85               # AiDriver.strength: share of the car's measured limits used (--strength=, race setup)
 var car_id := ""                   # the car's file name in cars/ (as --opponent=), for the race setup
 var rubber := true                 # rubber band (AiDriver.rubber) when there is a player; race setup, --norubber
-var player: CarModel               # the player's car (main.gd); null = no rubber band, no racecraft
+var player: CarModel               # the player's car (main.gd); null = no rubber band
+var race_cars: Array = []          # CarModel: every car of the race, this one included (main.gd, per frame)
+var humans: Array = []             # CarModel: the human drivers' cars (the horn reacts to these only)
 var defend := AiRacecraft.DEFEND_DEFAULT   # racecraft: defend the inside before corners (race setup, --nodefend)
 
 ## Loads the car (PBS JSON). Returns "" or a note for the status line.
@@ -82,6 +84,12 @@ func frame(dt: float, cam: Camera3D) -> void:
 ## Once per drawn frame before the ticks: the start hold and the rubber band's view of the player.
 func prepare() -> void:
 	ai.hold = race_start != null and race_start.enabled and race_start.clock < START_CLOCK
+	# racecraft (ai_racecraft.gd): every other car of the race (main.gd `race_cars`: the player, other opponents, later
+	# traffic and police) is avoided, passed, followed, defended against; the horn reacts to the humans only
+	var others: Array = []
+	for c in race_cars:
+		if c != null and c != car: others.append(c)
+	ai.rc.others = others; ai.rc.players = humans; ai.rc.defend = defend
 	if ai.rubber:
 		# the player's car for the performance comparison (calibrated once per car; again after a car change)
 		if ai.player_car != str(player.pbs.get("_name", "car")): ai.set_player_car(player.pbs)

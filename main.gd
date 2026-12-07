@@ -1422,6 +1422,8 @@ func _simulate(dt: float) -> void:
 	if lockstep:
 		# with other cars: every car's tick, then the car-to-car collisions, once per physics tick (the game's
 		# 0x1c878 after all car ticks); the opponent's own accumulator follows the player's for the drawing
+		var cars := _race_cars()
+		for o: Opponent in _opponents(): o.race_cars = cars; o.humans = [car]
 		opponent.prepare()
 		car._acc += dt
 		while car._acc >= 1.0 / CarModel.TICK:
@@ -1439,10 +1441,21 @@ func _simulate(dt: float) -> void:
 ## Car-to-car collisions of this tick (car_collision.gd) and their sounds (the player's sound object hears every
 ## contact, by its distance to the camera).
 func _collide() -> void:
-	collision.step([car, opponent.car])
+	collision.step(_race_cars())
 	for e: Dictionary in collision.last_events:
 		if e.sound: snd.car_hit(e.j, e.pos)
-		if e.a == opponent.car or e.b == opponent.car: opponent.ai.contact()   # the AI merges back from where it was put
+		for o: Opponent in _opponents():
+			if e.a == o.car or e.b == o.car: o.ai.contact()   # the AI merges back from where it was put
+
+## Every AI opponent of the race (today at most one: `opponent`; more opponents, traffic and police join here).
+func _opponents() -> Array:
+	return [opponent] if opponent != null and opponent.road != null else []
+
+## Every car of the race: the player's and every opponent's. Collisions and every AI's racecraft use this list.
+func _race_cars() -> Array:
+	var r: Array = [car]
+	for o: Opponent in _opponents(): r.append(o.car)
+	return r
 
 ## Race simulation (Reloaded option, default off): the game's race logic: the ends of the open roads
 ## (race_end.gd: finish take-over 0x10180, start-area hold) and the race start (race_start.gd: race clock,
