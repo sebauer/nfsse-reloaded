@@ -652,7 +652,10 @@ a car change loads its model. From the data and the EXE:
   it), placed with the body's transform as before (heading, pitch, roll, height).
 - Textures: in the game unshaded (their shading is painted in, the game draws them unlit; NFSSE Reloaded lights
   them per material, see "Car materials" below, switchable back to the game's look), `!PAL` palette, index 255 by
-  alpha scissor; backfaces culled, two-sided polygons twice.
+  alpha scissor; backfaces culled, two-sided polygons twice. Sampled clamped, not wrapped: many models put the
+  car's centre line on a texture edge (both mirrored halves of roof / hood map to v = 0 or u = 1, F512TR `J001`,
+  MRX7 `topv`); wrapping let the bilinear / mip filter blend in the opposite edge, a line down the middle of the car
+  (fixed 2026-12-07). The game's uvs stay within 0 ... 1 (except two vertices of the export-only MF512M / MP911T).
 - Tail lights: the pixels of palette index 254 get the car type's colour from the EXE's table, the lit one while
   the brake pedal is above 10 (`0x66921`), as in the game.
 - Wheels: four nodes on the tyre quads' axles (labels `lt_frnt` ...); all of them roll, the front ones steer (see
@@ -691,10 +694,16 @@ Not as in the game (modernisation, see toolkit/docs/EXE.md "Car model" for what 
   quad is. Width = the real car's stock tyre section width of the time, front / rear (`TYRE_WIDTH`, e.g. Viper
   0.275 / 0.335 m, NSX 0.205 / 0.225), 0.24 m for other cars; the `circ` discs (0.24 ... 0.41 m inboard) follow
   the same front/rear proportions but are too deep for most cars. The front wheels turn about a kingpin halfway
-  into the tyre's width.
+  into the tyre's width. Per car the outer face may sit inboard of the quad (`TYRE_INSET`): only the MRX7 (front
+  1.2 cm, rear 3.5 cm), whose quads sit at the body box's widest x while its flanks curve inward at wheel height
+  (body side above the tyres 112 ... 114 units rear, tyre quad 117); the whole wheel moves (pivot, travel, well depth,
+  skid marks), the well's outer end stays at the body side.
+- The game's `shad` strips (a vertical quad across the car at each axle, axle height to the road, opaque in its
+  outer quarters: the flat tyres' width seen end-on) are not drawn on a model with 3D tyres; inboard of the wells
+  they hung below the body as dark blocks next to the tyres (seen from behind at a low camera).
 - Wheel arches and wells instead of the game's "tyres always over the body" (render group `outside`): the body
   sides run flat through the wheels with the arch only painted dark. Per wheel a tube along x is cut out of the
-  body by its shader (every body pixel inside it is discarded: the side panel, the underside, the `shad` strip) and
+  body by its shader (every body pixel inside it is discarded: the side panel, the underside) and
   closed by a dark liner (faces visible from inside only), so the tyre sits in real depth with plain depth
   testing. Tube cross-section: within r + 4 cm of the wheel centre along the car, up to the circle of that radius
   but at most 1.2 cm below the body's lowest upward-facing surface above it (vertical rays through the body
@@ -747,8 +756,9 @@ sun shadows of the track and of the car itself, ambient, tunnel light) and gives
   the lower body darker, which the heuristic took for trim or glass): the grid keeps only the heuristic's lights,
   everything else is paint, and regions on the model's own quads carve out windows (glass), intakes, grilles,
   number plates and the Diablo's engine-cover louvres (trim), headlights / exhausts (chrome), lamp lenses (light)
-  and on the low-poly side textures the painted wheels (rubber); MRX7, TRAFFC, TSUPRA are the heuristic's
-  proposal, not checked by hand. A car without a map
+  and on the low-poly side textures the painted wheels (rubber); TRAFFC, TSUPRA are the heuristic's
+  proposal, not checked by hand; MRX7 too, except glass regions for the rear window and windscreen (high and low
+  poly: the heuristic read their dark middles as trim, which split the rear window into three parts). A car without a map
   is drawn as paint everywhere (lit, with the paint values).
 - Shaders: `BODY_LIT_SHADER` / `TYRE_LIT_SHADER` use Godot's standard lighting (sun, its shadows with the
   soft-shadow and shadow-distance settings, ambient, environment radiance), so a level, sunlit surface shows the

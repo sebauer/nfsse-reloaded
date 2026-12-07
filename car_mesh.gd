@@ -49,6 +49,12 @@ const TYRE_WIDTH := {"DVIPER": [0.275, 0.335], "CZR1": [0.275, 0.315], "F512TR":
 		"TSUPRA": [0.235, 0.255], "ANSX": [0.205, 0.225], "LDIABL": [0.245, 0.335], "MRX7": [0.225, 0.225],
 		"P911": [0.205, 0.245]}
 const TYRE_WIDTH_DEFAULT := 0.24
+## Outer face inboard of the tyre quad (m, front / rear), per car; others 0. The MRX7's tyre quads sit at the body
+## box's widest x (front 114, rear 117 units), but its flanks curve inward at wheel height: the body side just above
+## the tyres measures 112 ... 115 units front, 112 ... 114 rear (horizontal rays, _ray_x), so the 3D tyres stuck
+## out of the body. Moved to about 112.5 units, just under the fender edge. The whole wheel moves (pivot, travel
+## rays, well depth, skid marks: wheels[k].centre); the well's outer end stays at the body side.
+const TYRE_INSET := {"MRX7": [0.012, 0.035]}
 const TYRE_INNER_DARK := 0.45
 const TYRE_GROOVES := 60
 const STEER_PIVOT := 0.5
@@ -60,7 +66,7 @@ const STEER_PIVOT := 0.5
 ## down to the body's lowest point there. The tube runs from the body's side (tyre quad + body_gap) inboard by the
 ## depth the steered tyre needs (STEER_MAX_DEG at STEER_PIVOT, + WELL_CLEARANCE). STEER_MAX_DEG also limits the
 ## drawn front wheel angle (a real car locks at about 35°; the physics angle reaches 57° standing). The body shader discards every
-## body pixel inside the tube (the side panels within the arch, the underside and the 'shad' strip in the well);
+## body pixel inside the tube (the side panels within the arch and the underside in the well; the 'shad' strips are not drawn);
 ## a dark liner (WELL_COLOR, faces visible from inside only) closes the tube's roof, ends and inner side.
 const ARCH_MARGIN := 0.04
 const FENDER_MARGIN := 0.012
@@ -256,7 +262,7 @@ void fragment() {
 ## head_ps.w m of the head lamp (head_ps.xyz, the left lamp, x mirrored) glow head_glow × warm white, a little of the
 ## texture's brightness kept, the edge soft. Both 0: nothing of this runs.
 const LAMP_GLSL := """
-uniform sampler2D tail_tex : hint_default_black, filter_nearest, repeat_enable;   // r: the 254 texels, g: brake only
+uniform sampler2D tail_tex : hint_default_black, filter_nearest, repeat_disable;   // r: the 254 texels, g: brake only
 uniform float tail_glow = 0.0;
 uniform float tail_only = 0.0;
 uniform vec3 tail_rgb = vec3(0.96, 0.007, 0.007);  // the lit tail colour, linear
@@ -276,15 +282,20 @@ vec3 lamp_glow(vec3 col, int id, vec3 mp, vec2 uv) {
 }
 """
 
+## The body's textures are sampled clamped (repeat_disable), not wrapped: many models put the car's centre line on
+## a texture edge (both mirrored halves of the roof / hood map to v = 0 or u = 1, e.g. the F512TR's J001, the
+## MRX7's topv), and with wrapping the bilinear / mip filter blended that edge with the opposite one: a line down
+## the middle of the car (F512TR: dark and red, depending on the rows). The game's own uvs stay within 0 ... 1
+## (exception: two vertices of the export-only MF512M / MP911T at u 1.36).
 const BODY_SHADER := """
 shader_type spatial;
 render_mode unshaded, cull_back;
 const int N = 24;              // ARCH_SAMPLES
-uniform sampler2D albedo_tex : source_color, filter_linear_mipmap_anisotropic, repeat_enable;
+uniform sampler2D albedo_tex : source_color, filter_linear_mipmap_anisotropic, repeat_disable;
 uniform int wells = 0;
 uniform vec4 well_a[4];             // sign of the side (model x), |x| of the inner end, centre z, half length
 uniform float well_top[96];         // the arch's top per wheel at N points along the car (4 × N)
-uniform sampler2D mat_tex : filter_nearest, repeat_enable;           // class id × 1/255 per texel (lamp glow)
+uniform sampler2D mat_tex : filter_nearest, repeat_disable;           // class id × 1/255 per texel (lamp glow)
 """ + LAMP_GLSL + """
 varying vec3 mpos;
 void vertex() {
@@ -396,8 +407,8 @@ shader_type spatial;
 render_mode cull_back;
 """ + TUNNEL_GLSL + LIGHT_GLSL + LAMP_GLSL + """
 const int N = 24;              // ARCH_SAMPLES
-uniform sampler2D albedo_tex : source_color, filter_linear_mipmap_anisotropic, repeat_enable;
-uniform sampler2D mat_tex : filter_nearest, repeat_enable;           // class id × 1/255 per texel
+uniform sampler2D albedo_tex : source_color, filter_linear_mipmap_anisotropic, repeat_disable;
+uniform sampler2D mat_tex : filter_nearest, repeat_disable;           // class id × 1/255 per texel
 uniform vec4 cls_a[6];          // roughness, specular, metallic, clearcoat per class
 uniform float cls_ccr[6];       // clearcoat roughness
 uniform vec4 cls_col[6];        // preview colour
@@ -652,6 +663,8 @@ func _build_model(mdl: Dictionary, dir: String, off: Color, on: Color, root: Nod
 		var front: bool = k.begins_with("f")
 		var centre := _mv(wi.centre)
 		var sx := signf(centre.x) if centre.x != 0.0 else 1.0
+		var x_side := absf(centre.x)      # the tyre quad's x: the body side (the well's outer end)
+		centre.x -= sx * float(TYRE_INSET.get(car_name, [0.0, 0.0])[0 if front else 1])
 		var r := float(wi.get("roll_radius", wi.get("radius", 40.0))) * unit
 		var w := float(widths[0] if front else widths[1])
 		var piv_in := STEER_PIVOT * w if front else 0.0
@@ -687,7 +700,7 @@ func _build_model(mdl: Dictionary, dir: String, off: Color, on: Color, root: Nod
 		# the well: from the body side inboard as deep as the steered tyre reaches
 		var th := deg_to_rad(STEER_MAX_DEG) if front else 0.0
 		var depth := maxf(w, piv_in + (w - piv_in) * cos(th) + r * sin(th)) + WELL_CLEARANCE
-		var x_out := absf(centre.x) + float(wi.get("body_gap", 0.0)) * unit + 0.005
+		var x_out := x_side + float(wi.get("body_gap", 0.0)) * unit + 0.005
 		var x_in := absf(centre.x) - depth
 		var arch := r + ARCH_MARGIN
 		var tops := PackedFloat32Array()
@@ -748,6 +761,10 @@ func _build_model(mdl: Dictionary, dir: String, off: Color, on: Color, root: Nod
 		if part.begins_with("wheel_") and (wheels.has(part.substr(6)) or str(tn).begins_with("@")): continue
 		var t := str(tn)
 		if t == "@frntires" or t == "@rertires": continue
+		# the 'shad' strips: the game's flat tyres seen end-on (a vertical quad across the car at each axle from axle
+		# height to the road, opaque only in its outer quarters = the tyres' width); with 3D tyres they are not
+		# drawn (inboard of the wells they hung below the body as dark blocks next to the tyres)
+		if t == "shad" and not wheels.is_empty(): continue
 		if not mats.has(t):
 			var tex: Texture2D = null
 			var size := Vector2i(1, 1)
