@@ -947,7 +947,8 @@ and AL2 / AL22 T (the glow is centred near 93°). The other standard pictures sh
 - **Tunnel darkness off:** `TUNNEL_AMBIENT_MIN` = 1.0 (1.1.1) since the long tunnels keep their painting; with
   0.5 the bright road in AL3's tunnels did not fit the dark painted walls (the author, 2026-12-07). The portals of
   the painted long tunnels (AL1, AL3, CL2 and the tunnels with their own dark pictures) still show the painted step
-  at the segment line next to the offset real shadow. TR1 `13A0` (road under the arches) is a darker repaint, not a copy, and was listed by hand.
+  at the segment line next to the offset real shadow, depending on the sun's position (still visible on CY1, the
+  author, 2026-12-07; README "Known issues"). TR1 `13A0` (road under the arches) is a darker repaint, not a copy, and was listed by hand.
 - **Props in the probe:** the roadside props keep their StandardMaterial3D and are ambient-only in the car's
   "Reflect scenery" probe (inside-out faces, GRAPHICS.md "Car materials"); in the main view they are lit normally.
   The glowing props ("sprites" of `emissive_<T>.json`, animated and static) glow in the main view but not in the probe.

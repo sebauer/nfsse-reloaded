@@ -73,6 +73,9 @@ The full list is [TODO.md](TODO.md). The most visible ones:
 - Tunnels are darker than in the game; tunnels without painted lamps (AL1, AL3, CL2, TR7, ...) are dark, the cars
   have no headlights yet. No lights at the street lamps yet.
 - Some track glitches: vertical jitter over hill crests.
+- Double shadows at tunnel portals, depending on the sun's position: the game paints the roof's shadow into the
+  textures, and Reloaded's real sun shadow falls beside it (e.g. CY1). Removed under bridges and arches (CY1, CY2,
+  TR1, TR5); long tunnels keep their painted textures (toolkit `nfsse/painted_shadows.json`, docs/LIGHTING.md 1.1.1).
 - No particle effects (dust, tyre smoke, sparks); the engine sound of the bonus car TRAFC is off.
 - Developed on macOS (Apple silicon), also runs on Windows 11; Godot 4.7.
 - Retina Macs render at the logical window size (hi-DPI off, scaled up by macOS, slightly soft); on a slow GPU
