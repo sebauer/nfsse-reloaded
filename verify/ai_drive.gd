@@ -12,7 +12,9 @@ extends SceneTree
 # angle +0x18 by more than 0.3 units per tick against the direction of the last such change, on the ground above 10
 # m/s) and no recovery; on open roads the run-in check: over the last RUNIN_NODES nodes (300 m) before the finish
 # line the brake pedal stays 0 and the speed drops by at most RUNIN_DROP_MAX, unless the profile there is below the
-# speed the car enters with (then the braking is genuine, reported as such); and the crest check passes.
+# speed the car enters with (then the braking is genuine, reported as such); AL1 with the Viper stands within
+# STOP_DIST_MAX past the finish line (path travelled; dive and heading off the road there are only printed); and the
+# crest check passes.
 # Crest check (default tracks only): ZR1 on AL1 up to node 360. Stage 1 braked from 68 to 56 m/s between nodes 320
 # and 350 (its lane line ended just past the crest, so the flight check capped the profile there). PASS if the profile
 # stays >= CREST_PROFILE_MIN over nodes 320 ... 355 and the car loses at most CREST_DROP_MAX m/s there.
@@ -22,6 +24,7 @@ const CREST_PROFILE_MIN := 70.0
 const CREST_DROP_MAX := 3.0
 const RUNIN_NODES := 50            # 300 m before the finish line
 const RUNIN_DROP_MAX := 0.5        # m/s
+const STOP_DIST_MAX := 200.0       # m past the finish line: AL1 (Viper) stands within this (grip boost after the line)
 
 func _init() -> void:
 	var tracks: Array[String] = ["AL1", "TR1"]; var car_id := "DVIPER"; var strength := 0.85; var laps := 1
@@ -89,11 +92,18 @@ func _run(track: String, pbs: Dictionary, strength: float, laps: int, trace: boo
 	# open roads: the run-in to the finish line and the stop after it
 	var fin := RaceEnd.finish_segment(road) if not road.closed else -1
 	var walls_after := 0; var v_line := -1.0; var ri_in := -1.0; var ri_min := INF; var ri_brk := 0
+	var stop_d := 0.0; var lean_max := 0.0; var off_max := 0.0; var prev_pos := car.pos
 	while t < limit:
 		ai.tick(); t += 1
 		if car.wall_side != 0:
 			if fin >= 0 and (v_line >= 0.0 or car.segment > fin): walls_after += 1
 			else: walls += 1
+		if v_line >= 0.0:
+			# past the line: the path travelled (stop distance), the body's dive and the heading off the road (spin)
+			stop_d += car.pos.distance_to(prev_pos)
+			lean_max = maxf(lean_max, absf(car.lean_pitch) / 65536.0 * 360.0 / 256.0)
+			off_max = maxf(off_max, absf(rad_to_deg(wrapf(road.heading[road.node(car.segment)] - car.heading, -PI, PI))))
+		prev_pos = car.pos
 		if fin >= 0 and v_line < 0.0:
 			if car.segment > fin: v_line = car.v_long
 			elif car.segment >= fin - RUNIN_NODES:
@@ -133,7 +143,13 @@ func _run(track: String, pbs: Dictionary, strength: float, laps: int, trace: boo
 		print("%s %s run-in to the finish line (nodes %d ... %d): speed %.1f in, min %.1f, %.1f m/s (%.0f km/h) at the line, brake pedal max %d, profile min %.1f%s; wall ticks after the line %d: %s" % [
 			track, pbs.get("_name", "?"), fin - RUNIN_NODES, fin, ri_in, ri_min, v_line, v_line * 3.6, ri_brk, pmin,
 			" (the profile needs braking)" if needed else "", walls_after, "ok" if ri_ok else "FAIL"])
-		ok = ok and ri_ok and v_line >= 0.0
+		# the stop past the line (AL1 with the Viper: within STOP_DIST_MAX)
+		var al1v: bool = track == "AL1" and pbs.get("_name", "") == "DVIPER"
+		var stop_ok: bool = not al1v or (done and stop_d <= STOP_DIST_MAX)
+		print("%s %s stop past the finish line: %.0f m (%.1f nodes), body dive max %.1f deg, heading off the road max %.0f deg%s" % [
+			track, pbs.get("_name", "?"), stop_d, stop_d / 6.0, lean_max, off_max,
+			(": %s (<= %.0f m)" % ["ok" if stop_ok else "FAIL", STOP_DIST_MAX]) if al1v else ""])
+		ok = ok and ri_ok and v_line >= 0.0 and stop_ok
 	print("%s %s strength %.2f: %s in %.1f s, vmax %.1f km/h, wall ticks %d, air ticks %d, recoveries %d, mean line error %.2f m, steering reversals %d, NaN %s, line built in %.0f ms" % [
 		track, pbs.get("_name", "?"), strength, what, t / 30.0, vmax * 3.6, walls, air, ai.recoveries,
 		lat_err / maxf(lat_n, 1.0), flips, nan, ai.build_ms])

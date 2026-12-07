@@ -72,6 +72,13 @@ var steer_analog := false           # steering device: false = keys (0x483e4), t
 var steer_kbd_mult := 1             # Enhanced option steer=2: keyboard step x 2 (patched loads at 0x4840b..)
 var fix_steer_overflow := false     # Reloaded: steer x v at 0x40e3c without the 32-bit overflow
 var steer_input := true             # tests: false = the steering angle +0x18 is set from outside
+# Reloaded addition (not the game): GRIP SCALE. Multiplies the car's own grip: the static axle limits of
+# _update_limits (G x load share x PBS grip, not the weight transfer, not the surface factor, not the track bonus),
+# so the lateral force (slip curve x limit), the friction circle and the brake force (pedal x (lim_f + lim_r))
+# follow; plus the total lateral cap lat_max (0x40f52) and the braking cap brake_max (0x40ec2), which would otherwise
+# keep the boosted axles at the PBS values. Set only by the AI driver after the finish line of an open road (stops
+# within about 150 m instead of 440); the player never sets it. 1.0 = the game: every multiply is skipped (bit-identical).
+var grip_scale := 1.0
 # Reloaded deviation (not the game): DIRECT ANALOG INPUT. The game shapes every input with ramps / rate limits (keys
 # 0x483e4 / 0x48990, joystick 0x4853c, analog pedal axis 0x48a80). Reloaded keeps them only for binary inputs (keys):
 # an analog device (steer_analog / pedal_analog) sets the steering angle +0x18 = analog_target(x) and the pedals
@@ -312,6 +319,7 @@ func reset() -> void:
 	speed_est = 0.0; pedal_pos = 0; brake_pos = 0
 	race_tick = 0; handbrake_on = false; abs_on = false; tc_on = false    # 0x50b48 / 0x50b52, 0x5090b
 	_acc = 0.0
+	grip_scale = 1.0
 	segment = 0; surface = 0; surf_flag = 0; grip_bonus = 0.0; road_offset = 0.0; height = 0.0; pitch = 0.0; roll = 0.0
 	road_normal = Vector3.UP; pitch_g = 0.0; roll_g = 0.0; vy = 0.0; slope_acc = 0.0; road_height = 0.0
 	on_ground = true; air_ticks = 0; landing = 0.0; land_shake = 0; landed = false
@@ -441,8 +449,11 @@ func _update_limits(ax: float) -> void:
 	if p.is_empty(): return
 	var transfer: float = _mode("weight_transfer") / p.get("wheelbase", 2.5) * ax
 	var sg: float = _surface().grip
-	lim_front = max((G * _share(true) * _mode("grip_front") - transfer) * sg, 0.0)
-	lim_rear = max((G * _share(false) * _mode("grip_rear") + transfer) * sg, 0.0)
+	var gf: float = G * _share(true) * _mode("grip_front")
+	var gr: float = G * _share(false) * _mode("grip_rear")
+	if grip_scale != 1.0: gf *= grip_scale; gr *= grip_scale     # Reloaded (grip_scale), skipped at 1.0
+	lim_front = max((gf - transfer) * sg, 0.0)
+	lim_rear = max((gr + transfer) * sg, 0.0)
 
 # --- drive train: rpm 0x3ea98, gear change 0x3e9c4 / 0x188a0, engine force 0x3ed68 ---
 
@@ -1024,9 +1035,12 @@ func _tick(throttle: float, brake: float, steer_in: float, shift := 0) -> void:
 		var bmax: float = _mode("brake_max_low")
 		if speed_est >= 40.0: bmax = max(_mode("brake_max_high"), bmax)
 		elif speed_est >= 26.78: bmax = _mode("brake_max_high")
+		if grip_scale != 1.0: bmax *= grip_scale                  # Reloaded (grip_scale), skipped at 1.0
 		ax = clamp(ax, -bmax, bmax)
 		if track_number == 3 and (segment <= 0x61 or segment >= 0x1d1): ay = clamp(ay, -bmax, bmax)
-	var lat_cap: float = max(p.lat_max + grip_bonus, 0.0)   # the bonus of the previous tick
+	var lat_max: float = p.lat_max
+	if grip_scale != 1.0: lat_max *= grip_scale                   # Reloaded (grip_scale), skipped at 1.0
+	var lat_cap: float = max(lat_max + grip_bonus, 0.0)   # the bonus of the previous tick
 	ay = clamp(ay, -lat_cap, lat_cap)
 	_update_limits(ax)       # grip of the next tick (0x40f80), from the unscaled sum
 	if track != null: _track_bonus()

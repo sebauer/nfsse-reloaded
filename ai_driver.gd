@@ -21,7 +21,8 @@
 ##   force, none in the air) so every curve is reached slow enough. Open roads: the profile ends at the finish line
 ##   (nothing past it limits the speed before it: no stop, no curve, crest or flight caps there), so the car crosses
 ##   the line flat out if the road before it allows; past the line it brakes to a stop wherever it comes to rest
-##   (_past_line), still following the line; no recovery there.
+##   (_past_line), still following the line, with much more grip (CarModel.grip_scale = FINISH_GRIP, a Reloaded
+##   addition: stops in about 150 m); no recovery there.
 ## - Steering: the line's curvature a little ahead (feed-forward) plus a pure pursuit of the car's distance and
 ##   heading error against the line (look-ahead grows with speed), less the bank's roll pull; the needed curvature
 ##   turned into an effective front axle angle with the calibrated gain (plus a correction integrated from the measured
@@ -57,6 +58,7 @@ const STEER_LEAD := 0.15           # s of travel ahead at which the steering tak
 const STUCK_TIME := 4.0            # s without 2 m of progress (not holding, not finished): recover
 const CRASH_TIME := 8.0            # s in the crash mode: recover
 const WRONG_WAY_TIME := 2.5        # s pointing more than 100 degrees off the road: recover
+const FINISH_GRIP := 2.8           # open roads past the finish line: CarModel.grip_scale (stops in ~150 m, not 440)
 
 static var _cal_cache := {}        # car name -> calibration
 static var _base_cache := {}       # track|car|nodes|strength|keep_lane -> line and profile without the start blend
@@ -182,6 +184,7 @@ func restart() -> void:
 	steer_trim = 0.0; stuck_t = 0.0; crash_t = 0.0; wrong_t = 0.0; thr_hold = 0.6
 	progress = float(car.segment); best_progress = progress
 	laps = 0; lap_ticks = PackedInt32Array(); _lap_start = 0; ticks = 0; finished = false; crossed = false
+	car.grip_scale = 1.0
 
 ## The usable range of the line per node (car centre, m from the node, + = right): the verges less LINE_MARGIN; with
 ## keep_lane on an open road the right-hand outer lane only. Later stages (traffic) can narrow lat_lo / lat_hi further
@@ -535,9 +538,12 @@ func inputs() -> Array:
 		# throttle: learned holding pedal + proportional part; the holding pedal adapts while the car is near its target
 		if e < 3.0: thr_hold = clampf(thr_hold + 0.004 * e, 0.3, 1.0)
 		thr = clampf(thr_hold + 0.3 * e, 0.0, 1.0)
-	# open roads past the finish line: brake to a stop (eased while the front slides and within the friction circle,
+	# open roads past the finish line: much more grip (CarModel.grip_scale, a Reloaded addition: axle limits, lateral
+	# and braking caps) and brake to a stop (eased while the front slides and within the boosted friction circle,
 	# below); standing: hold it with half the pedal. The steering keeps following the line.
-	if _past_line(): thr = 0.0; brk = BRAKE_MAX if absf(v) >= 3.0 else 0.5
+	if _past_line():
+		car.grip_scale = FINISH_GRIP
+		thr = 0.0; brk = BRAKE_MAX if absf(v) >= 3.0 else 0.5
 	# front axle sliding (CarModel front_flags 4) while braking: ease off so the front tyres grip and steer again
 	if brk > 0.3 and car.front_flags & 4 != 0: brk = 0.3
 	# --- steering: feed-forward of the line's curvature a little ahead + pure pursuit of the error to the line ---
@@ -571,7 +577,7 @@ func inputs() -> Array:
 	# the tyres share their grip (friction circle, as in the backward pass): the brake pedal at most what the lateral
 	# acceleration the steering asks for leaves (the direct brake on a hop's landing slid a Viper on AL3 into the wall)
 	if brk > 0.0:
-		var ul := absf(kyaw) * v * v / maxf(lat_limit(absf(v)), 1.0)
+		var ul := absf(kyaw) * v * v / maxf(lat_limit(absf(v)) * car.grip_scale, 1.0)
 		brk = minf(brk, BRAKE_MAX * sqrt(maxf(1.0 - ul * ul, 0.0)))
 	var units := steer_for_eff(rad_to_deg(eff) * 256.0 / 360.0, _pedal(brk))
 	if absf(units) > 3.0 and car.gear == 0: thr = minf(thr, THROTTLE_TURN)
@@ -706,6 +712,7 @@ func recover() -> void:
 	car.prev_pos = car.pos; car.prev_heading = car.heading; car.prev_height = car.height
 	car.prev_pitch = car.pitch; car.prev_roll = car.roll
 	stuck_t = 0.0; crash_t = 0.0; wrong_t = 0.0; steer_trim = 0.0
+	car.grip_scale = 1.0                 # car.reset() did it too; past the line inputs() sets it again
 	recoveries += 1
 
 # --- calibration ---

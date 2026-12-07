@@ -21,6 +21,13 @@ Viper, full throttle from standstill, measured like the game's statistics (clock
 
 "Rally mode" switches the global flag `[0x4dd2c]`: the game's rally cheat, off in a normal race.
 
+**Reloaded addition: `CarModel.grip_scale`** (default 1.0 = the game; at 1.0 every multiply is skipped, so the
+physics stay bit-identical). It scales the static axle limits of `_update_limits` (G × load share × PBS grip; not
+the weight transfer, the surface factor or the track bonus), so the lateral force, the friction circle and the brake
+force (pedal × (lim_f + lim_r)) follow, plus the lateral cap `lat_max` (`0x40f52`) and the braking cap `brake_max`
+(`0x40ec2`). Only the AI driver sets it (2.8 after the finish line of an open road, docs/AI_DRIVER.md "Finish");
+`reset()` puts it back to 1.0. The player never sets it.
+
 Nitro (engine force block `0x3ed8e`, checked by emulation: `verify/emu/nitro.py`): with the clutch engaged a boost
 tick forces full throttle, skips the rev limiter and multiplies the engine force by 4; from a standstill or in low
 gears the rear wheels spin (burnout, skid marks). "NITRO cheat" switches the game's flag `[0x4cca0]` (the cheat

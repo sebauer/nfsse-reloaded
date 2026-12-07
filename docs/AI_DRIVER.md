@@ -148,28 +148,39 @@ had moved. Fix: the coming tick's speed, the side the steering is on kept, 0.02 
 
 Past the finish line (`stop_node` = finish segment + 1; `crossed` stays set once the car got there) the driver
 brakes to a stop: throttle 0, brake pedal `BRAKE_MAX` (eased while the front slides, within the friction circle as
-everywhere), half the pedal below 3 m/s to stand. The steering keeps following the line; the run-off is not
+everywhere), half the pedal below 3 m/s to stand. There the car gets much more grip: `CarModel.grip_scale` =
+`FINISH_GRIP` (2.8; a Reloaded addition, see docs/PORT_STATUS.md "Car physics": axle limits, lateral cap and braking
+cap `brake_max`, which alone held the Viper at about 7.7 m/s²), and the friction circle of the brake pedal uses the
+calibrated lateral limit × that scale. `restart()`, `recover()` and `CarModel.reset()` put it back to 1.0 (past the
+line `inputs()` sets it again). Owner's goal: the AI stops within 100 ... 200 m past the line (about 150 m on AL1)
+instead of about 440 m, so the player still sees it. The steering keeps following the line; the run-off is not
 planned around (it may hit a wall there, accepted by the owner). `finished` = past the line and below 0.5 m/s, or
 stuck / crashed / turned round there (the timers that trigger a recovery before the line just end the run past
 it: no recovery loop after the finish). Only leaving the road data (`RaceEnd.left_road`) still recovers.
 `verify/ai_drive.gd` counts wall ticks after the line separately (reported, not part of `WALL_MAX`) and checks the
 run-in: over the last 50 nodes (300 m) before the line the brake pedal stays 0 and the speed drops by at most
-0.5 m/s, unless the profile there is below the entry speed (genuine braking, reported).
+0.5 m/s, unless the profile there is below the entry speed (genuine braking, reported). It also prints the stop
+distance past the line (path travelled), the body's dive (`lean_pitch`) and how far the heading leaves the road
+there; `--check` fails if the Viper on AL1 does not stand within `STOP_DIST_MAX` = 200 m.
 
-Speed at the line, Viper, strength 0.85 (2026-12-07): AL1 34.6 → 71.8 m/s (the run 167.7 → 169.1 s, now to a stop
-74 nodes past the line instead of 24). All open roads, no braking in the run-in except where a corner needs it:
+Speed at the line, Viper, strength 0.85 (2026-12-07): AL1 34.6 → 71.8 m/s (the run 167.7 → 169.1 s to the stop;
+162.9 s with the finish grip). Stop distance AL1: 432 m (72 nodes) without the grip boost; with `FINISH_GRIP`
+2.5 / 2.8 / 3.0: 172 / 154 / 144 m. All open roads, no braking in the run-in except where a corner needs it:
 
-| track | at the line (m/s) | run-in | wall ticks before / after the line |
-|---|---|---|---|
-| AL1 | 71.8 | flat out | 0 / 0 |
-| AL2 (AL22 identical) | 70.7 | flat out | 0 / 0 |
-| AL3 | 61.9 | flat out | 0 / 0 |
-| CL1 | 66.6 | flat out | 0 / 0 |
-| CL2 | 65.2 | flat out | 0 / 0 |
-| CL3 | 37.1 | profile brakes (corner, profile min 30.8) | 0 / 0 |
-| CY1 | 54.9 | flat out | 0 / 0 |
-| CY2 | 57.8 | profile brakes (63.1 → 56.4, profile min 56.8) | 0 / 0 |
-| CY3 | 58.9 | flat out | 0 / 0 |
+| track | at the line (m/s) | run-in | wall ticks before / after the line | stop past the line (2.8) |
+|---|---|---|---|---|
+| AL1 | 71.8 | flat out | 0 / 0 | 154 m |
+| AL2 (AL22 identical) | 70.7 | flat out | 0 / 0 | 142 m |
+| AL3 | 61.9 | flat out | 0 / 0 | 119 m |
+| CL1 | 66.6 | flat out | 0 / 0 | 132 m |
+| CL2 | 65.2 | flat out | 0 / 0 | 119 m |
+| CL3 | 37.1 | profile brakes (corner, profile min 30.8) | 0 / 0 | 41 m |
+| CY1 | 54.9 | flat out | 0 / 0 | 89 m |
+| CY2 | 57.8 | profile brakes (63.1 → 56.4, profile min 56.8) | 0 / 0 | 99 m |
+| CY3 | 58.9 | flat out | 0 / 0 | 104 m |
+
+Side effects (numbers only, not looked at): the body dive (`lean_pitch`, the cockpit camera and the body) reaches
+4.5° while braking past the line (1.6° without the boost); the heading stays within 6° of the road (no spin).
 
 ## Recovery
 
