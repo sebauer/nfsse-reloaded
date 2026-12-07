@@ -277,7 +277,7 @@ def units_glb(c):
 
 
 def run_glb(c, t, tri_p, fam, st):
-    """the track model and the list of terrain strips Reloaded shows only near their own chunk"""
+    """the track model and the list of meshes over far road parts that Reloaded shows only with the camera's leg"""
     d = os.path.join(st, 'tracks', t)
     os.makedirs(d)
     tool(c, 'track_glb.py', 'export', tri_p, fam, os.path.join(d, t + '.glb'))
