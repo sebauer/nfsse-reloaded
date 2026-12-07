@@ -91,7 +91,7 @@ func open() -> void:
 	mode_select.select(1 if opp != null else 0)
 	var oi: int = main.car_files.find(opp.car_id + ".json") if opp != null else -1
 	opp_select.select(oi if oi >= 0 else main.car_select.selected)
-	strength_slider.value = opp.strength if opp != null else STRENGTH_DEFAULT
+	strength_slider.value = opp.strength if opp != null else main.next_strength   # the panel's (default STRENGTH_DEFAULT)
 	strength_slider.value_changed.emit(strength_slider.value)
 	rubber_check.button_pressed = opp.rubber if opp != null else main.rubber_band
 	defend_check.button_pressed = opp.defend if opp != null else main.defend

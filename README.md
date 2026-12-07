@@ -119,7 +119,8 @@ godot --path .
 Controls in short: arrows (or WASD) to drive, `A` / `Z` to shift, `C` for the next view, `B` (held) to look back, `R` to reset, `F1` game
 settings, `F2` physics sliders, `F3` debug overlay, `F4` debug track map, `M` the game's map. `-- --track=AL1 --opponent=CZR1` adds one AI opponent beside you
 on the grid (names as `--car`; with `--race` it waits for the green light); or use "Configure Race…" in the `F1` panel (Time trial
-or Duel, track, cars, opponent strength; "Cancel Race" beside it ends the race). Full list of controls, options and command line:
+or Duel, track, cars, opponent strength; "Cancel Race" beside it ends the race). Everything else in the `F1` panel sits
+in collapsible sections (folded at startup), the opponent's strength and rubber band live in "Opponent / rubber band". Full list of controls, options and command line:
 [docs/SETUP.md](docs/SETUP.md); every exported asset: [ASSETS.md](ASSETS.md).
 
 ## Documentation

@@ -242,6 +242,10 @@ static reading, not checked by emulation or in the game.
   loses on straights too (`verify/rubber_band.gd` prints the corner / straight split and checks it). Live knobs
   (static `AiDriver.rb_*`) in the game panel section "Opponent / rubber band" with "Reset to defaults".
   `verify/ai_drive.gd --all` (16 tracks × 8 cars, totals).
+- [x] Game panel in collapsible sections (owner, 2026-12-07): below track, car, "Configure Race…" / "Cancel Race"
+  everything sits in FoldableContainer sections, all folded at startup, state kept while the program runs: "Opponent /
+  rubber band", "Driving & input", "Camera & views", "Sound", "HUD & debug", "Sun, shadows & exposure", "Lights, glow &
+  post", "Scenery & rendering", "Car look" (docs/SETUP.md). No control removed, command line options unchanged.
 - [ ] Rubber band: tune the knobs by driving (owner; live in the panel section "Opponent / rubber band", then bake
   the values into the RB_* constants). Behind it now comes back more slowly than before (AL1 −192 m after 60 s from
   −300, was −138): raise `rb_grip_behind` / `rb_power_behind` if it never catches up.

@@ -581,7 +581,8 @@ file, without it the verify compares (1 cm) and checks symmetry, front / rear qu
 ## 2. Every knob
 
 Columns: where (file, identifier, line), default, range, effect, interactions, how to change, how to check.
-"Panel" = game panel (F1), light group (yellow labels). Panel sliders are live and not saved: bake values found in the
+"Panel" = game panel (F1), the sections "Sun, shadows & exposure" and "Lights, glow & post" (yellow labels; folded
+at startup, click the title to open). Panel sliders are live and not saved: bake values found in the
 game into the constants or data files.
 
 ### 2.1 Scene light and shadows (scene_light.gd)

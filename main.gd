@@ -307,6 +307,7 @@ func _ready() -> void:
 		if a.begins_with("--strength="): strength = clampf(float(a.substr(11)), 0.3, 1.0)   # the opponent's AiDriver.strength
 		if a == "--norubber": rubber_band = false                                            # the opponent's rubber band off
 		if a == "--nodefend": defend = false                                                 # the opponent does not defend (racecraft)
+	next_strength = strength; _sync_rubber_panel()          # the panel's strength slider (also without an opponent)
 	for a in OS.get_cmdline_user_args():
 		if a.begins_with("--opponent="): _add_opponent(a.substr(11).to_upper(), strength)
 	if "--racesetup" in OS.get_cmdline_user_args(): race_setup.open()   # the "Configure Race…" popup open (screenshots)
@@ -328,6 +329,7 @@ func _add_opponent(id: String, strength := RaceSetup.STRENGTH_DEFAULT) -> void:
 	if note != "": status.text += "\n" + note
 	snd.load_ai_horn(opponent.car.car_name)          # its horn (silent without the sound export)
 	opponent.set_road(road)
+	_sync_rubber_panel()
 
 ## The opponent for the race setup (race_setup.gd): car `id` ("" = none) with `strength`, the rubber band on / off
 ## (`rubber`) and defending on / off (`defend_`); an existing one is kept (new strength / rubber band) if the car is the
@@ -336,13 +338,14 @@ func set_opponent(id: String, strength: float, rubber := true, defend_ := AiRace
 	if opponent != null and (id == "" or id != opponent.car_id):
 		opponent.queue_free(); opponent = null
 		snd.ai_horn(false, Vector3.ZERO)
-	if id == "": return
+	if id == "": _sync_rubber_panel(); return
 	rubber_band = rubber; defend = defend_
 	if opponent == null: _add_opponent(id, strength)
 	elif opponent.strength != strength or opponent.rubber != rubber:
 		opponent.strength = strength; opponent.rubber = rubber; opponent.defend = defend; opponent.set_road(road)
 	else:
 		opponent.defend = defend; opponent.ai.rc.defend = defend
+	_sync_rubber_panel()
 
 ## Puts the car on segment `seg` of the track, in the right lane (like the reset does for the start).
 func _start_at(seg: int) -> void:
@@ -1029,22 +1032,34 @@ func _build_ui() -> void:
 	cancel_race_btn.disabled = not race_on
 	_scan_tracks()
 	_scan_variants("")
+	# everything below the race controls in collapsible sections (FoldableContainer), all folded at startup; the panel
+	# is built once, so each section's open / closed state lasts while the program runs
+	var sec_opp := _section(box, "Opponent / rubber band")
+	var sec_drive := _section(box, "Driving & input")
+	var sec_cam := _section(box, "Camera & views")
+	var sec_snd := _section(box, "Sound")
+	var sec_hud := _section(box, "HUD & debug")
+	var sec_light := _section(box, "Sun, shadows & exposure")
+	var sec_lamps := _section(box, "Lights, glow & post")
+	var sec_scene := _section(box, "Scenery & rendering")
+	var sec_look := _section(box, "Car look")
+	_add_rubber_controls(sec_opp)
 	cam_select = OptionButton.new(); cam_select.focus_mode = Control.FOCUS_NONE
 	for c in GAME_CAMS: cam_select.add_item(c[0])
 	cam_select.add_item("Reloaded camera (old)")
 	cam_select.select(cam_mode)
 	cam_select.item_selected.connect(func(i: int) -> void: cam_mode = i)
-	box.add_child(cam_select)
+	sec_cam.add_child(cam_select)
 	# camera pan (Reloaded): orbits the chase views around the car
 	var pan_label := Label.new(); pan_label.add_theme_font_size_override("font_size", 13)
 	pan_label.add_theme_color_override("font_color", Color(1, 0.85, 0.3))
-	box.add_child(pan_label)
+	sec_cam.add_child(pan_label)
 	pan_slider = HSlider.new(); pan_slider.min_value = -180; pan_slider.max_value = 180; pan_slider.step = 1
 	pan_slider.focus_mode = Control.FOCUS_NONE
 	pan_slider.value_changed.connect(func(v: float):
 		cam_pan = deg_to_rad(v)
 		pan_label.text = "Camera pan: %+d° (chase views; 0 = game camera)" % int(v))
-	box.add_child(pan_slider); pan_label.text = "Camera pan: +0° (chase views; 0 = game camera)"
+	sec_cam.add_child(pan_slider); pan_label.text = "Camera pan: +0° (chase views; 0 = game camera)"
 	# Reloaded only: look back while B is held (LOOK_BACK_TIME; --nolookback = off)
 	var look := CheckBox.new(); look.text = "Look back with B (chase: turn; cockpit/in-car: rear bumper cam)"
 	look.focus_mode = Control.FOCUS_NONE
@@ -1052,76 +1067,77 @@ func _build_ui() -> void:
 	for k in ["font_color", "font_pressed_color", "font_hover_color", "font_hover_pressed_color"]:
 		look.add_theme_color_override(k, Color(1, 0.85, 0.3))
 	look.toggled.connect(func(on: bool) -> void: look_back_on = on)
-	box.add_child(look)
+	sec_cam.add_child(look)
 	var lines := CheckBox.new(); lines.text = "Show virtual road (centre, verges, walls)"
 	lines.focus_mode = Control.FOCUS_NONE
 	lines.toggled.connect(func(on):
 		show_road = on
 		if road_lines: road_lines.visible = on)
-	box.add_child(lines)
+	sec_hud.add_child(lines)
 	# the game's animated roadside sprites (_collect_prop_anim); off = every prop its first frame (--staticprops)
 	var anim := CheckBox.new(); anim.text = "Animated props"; anim.focus_mode = Control.FOCUS_NONE
 	animated_props = not "--staticprops" in OS.get_cmdline_user_args()
 	anim.button_pressed = animated_props
 	anim.toggled.connect(set_animated_props)
-	box.add_child(anim)
+	sec_scene.add_child(anim)
 
 	var mode := CheckBox.new(); mode.text = "Rally mode (cheat, flag [0x4dd2c])"
 	mode.focus_mode = Control.FOCUS_NONE
 	mode.toggled.connect(func(on): car.mode_m = on; car._update_limits(0.0))
-	box.add_child(mode)
 	var nitro := CheckBox.new(); nitro.text = "NITRO cheat (flag [0x4cca0]; N + Shift: 2 s boost)"
 	nitro.focus_mode = Control.FOCUS_NONE
 	nitro.toggled.connect(func(on: bool) -> void: car.nitro_cheat = on)
-	box.add_child(nitro)
 	gearbox_check = CheckBox.new(); gearbox_check.text = "Automatic gearbox (player option +0x3e9; T, shift A / Z)"
 	car.set_automatic(false)                      # default: manual gearbox (Sebastian, 2026-12-03); --auto / T / checkbox: automatic
 	gearbox_check.focus_mode = Control.FOCUS_NONE; gearbox_check.button_pressed = car.auto_shift
 	gearbox_check.toggled.connect(func(on: bool) -> void: car.set_automatic(on))
-	box.add_child(gearbox_check)
+	sec_drive.add_child(gearbox_check)
 	# driving aids, player options with the game's defaults (ABS on, traction control off); greyed out for a car
 	# without them (PBS 0x334 / 0x338), as the game's menu shows N/A (_update_aid_checks)
 	abs_check = CheckBox.new(); abs_check.focus_mode = Control.FOCUS_NONE; abs_check.button_pressed = car.abs_option
 	abs_check.toggled.connect(func(on: bool) -> void: car.abs_option = on)
-	box.add_child(abs_check)
+	sec_drive.add_child(abs_check)
 	tc_check = CheckBox.new(); tc_check.focus_mode = Control.FOCUS_NONE; tc_check.button_pressed = car.tc_option
 	tc_check.toggled.connect(func(on: bool) -> void: car.tc_option = on)
-	box.add_child(tc_check)
+	sec_drive.add_child(tc_check)
 	_update_aid_checks()
 	# keyboard steering x 2 and "Fix steering overflow" are off by default; the gamepad is always direct (CarModel.steer_analog)
 	car.steer_kbd_mult = 1
 	for opt in [["Fix steering overflow (0x40e3c)", func(on: bool) -> void: car.fix_steer_overflow = on, car.fix_steer_overflow],
 			["Enhanced: keyboard steering × 2 (steer=2)", func(on: bool) -> void: car.steer_kbd_mult = 2 if on else 1, false]]:
 		var cb := CheckBox.new(); cb.text = opt[0]; cb.focus_mode = Control.FOCUS_NONE; cb.button_pressed = opt[2]
-		cb.toggled.connect(opt[1]); box.add_child(cb)
+		cb.toggled.connect(opt[1]); sec_drive.add_child(cb)
+	# the game's cheats change the car's driving too: last in this section
+	sec_drive.add_child(mode); sec_drive.add_child(nitro)
 
 	# sound: the game's effects volume (0..127) and which view the sound code assumes
 	var vol_label := Label.new(); vol_label.add_theme_font_size_override("font_size", 13)
 	vol_label.add_theme_color_override("font_color", Color(1, 0.85, 0.3))
-	box.add_child(vol_label)
+	sec_snd.add_child(vol_label)
 	var vol := HSlider.new(); vol.min_value = 0; vol.max_value = 127; vol.step = 1
 	vol.focus_mode = Control.FOCUS_NONE
 	vol.value_changed.connect(func(v: float):
 		snd.fx_volume = int(v)
 		vol_label.text = "Sound effects volume: %d / 127%s" % [int(v), "  (off)" if int(v) == 0 else ""])
-	box.add_child(vol); vol.value = 100
+	sec_snd.add_child(vol); vol.value = 100
 	var incar := OptionButton.new(); incar.focus_mode = Control.FOCUS_NONE
 	for t in ["Sound by view (cockpit/in-car: cockpit)", "Always cockpit sound (with shift sound)",
 			"Always outside sound"]:
 		incar.add_item(t)
 	incar.select(sound_view)
 	incar.item_selected.connect(func(i: int) -> void: sound_view = i)
-	box.add_child(incar)
+	sec_snd.add_child(incar)
 	# HUD scale (Reloaded): size of the game HUD's tachometer and map, 1.0 = the game's (hud.gd element_scale)
 	var hs_label := Label.new(); hs_label.add_theme_font_size_override("font_size", 13)
 	hs_label.add_theme_color_override("font_color", Color(1, 0.85, 0.3))
-	box.add_child(hs_label)
+	sec_hud.add_child(hs_label)
 	hud_scale_slider = HSlider.new(); hud_scale_slider.min_value = GameHud.ELEMENT_SCALE_MIN
 	hud_scale_slider.max_value = GameHud.ELEMENT_SCALE_MAX; hud_scale_slider.step = 0.05
 	hud_scale_slider.focus_mode = Control.FOCUS_NONE
 	hud_scale_slider.value_changed.connect(func(v: float):
 		game_hud.element_scale = v; hs_label.text = "HUD scale: %.2f (tachometer, map; 1 = game)" % v)
-	box.add_child(hud_scale_slider); hud_scale_slider.value = GameHud.ELEMENT_SCALE_DEFAULT
+	sec_hud.add_child(hud_scale_slider); hud_scale_slider.value = GameHud.ELEMENT_SCALE_DEFAULT
+	sec_hud.move_child(lines, -1)       # below the HUD scale
 
 	# Reloaded only: fade the tunnel-dependent sounds in and out (car_sound.gd smooth_tunnel; off = the game)
 	var tun := CheckBox.new(); tun.text = "Smooth tunnel sound"; tun.focus_mode = Control.FOCUS_NONE
@@ -1139,23 +1155,24 @@ func _build_ui() -> void:
 	fade.value_changed.connect(func(v: float) -> void:
 		snd.tunnel_fade = v
 		fade_label.text = "%.2f s" % v)
-	var tun_row := HBoxContainer.new(); box.add_child(tun_row)
+	var tun_row := HBoxContainer.new(); sec_snd.add_child(tun_row)
 	for w: Control in [tun, fade_label, fade]: tun_row.add_child(w)
-	# the light group (Reloaded only), in this order: sun shadow, sun, ambient, brightness, shadow contrast and low-sun
-	# shadow (scene_light.gd), track lights (track_lights.gd), car lights (car_lights.gd), light glow and far glow
+	# the light groups (Reloaded only), in this order: section "Sun, shadows & exposure": sun shadow, sun, ambient,
+	# brightness, shadow contrast and low-sun shadow (scene_light.gd); section "Lights, glow & post": track lights
+	# (track_lights.gd), car lights (car_lights.gd), light glow and far glow
 	# (track_material.gd), bloom and haze (scene_light.gd)
-	scene_light.add_shadow_controls(box)
-	scene_light.add_sun_controls(box)
-	scene_light.add_ambient_control(box)
-	scene_light.add_brightness_control(box)
-	scene_light.add_shadow_contrast_control(box)
-	TrackLights.add_controls(box)
-	CarLights.add_controls(box)
-	track_mat.add_glow_control(box)
-	scene_light.add_post_controls(box)
-	_add_horizon_mirror_control(box)
-	_add_render_scale_control(box)
-	_add_car_look_controls(box)
+	scene_light.add_shadow_controls(sec_light)
+	scene_light.add_sun_controls(sec_light)
+	scene_light.add_ambient_control(sec_light)
+	scene_light.add_brightness_control(sec_light)
+	scene_light.add_shadow_contrast_control(sec_light)
+	TrackLights.add_controls(sec_lamps)
+	CarLights.add_controls(sec_lamps)
+	track_mat.add_glow_control(sec_lamps)
+	scene_light.add_post_controls(sec_lamps)
+	_add_horizon_mirror_control(sec_scene)
+	_add_render_scale_control(sec_scene)
+	_add_car_look_controls(sec_look)
 	var keys := Label.new(); keys.text = "F1 = this panel · F2 = physics panel · F3 = debug overlay · F8 = HUD"
 	keys.add_theme_font_size_override("font_size", 12); keys.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
 	box.add_child(keys)
@@ -1179,6 +1196,114 @@ func _build_ui() -> void:
 	status = Label.new(); status.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
 	status.add_theme_font_size_override("font_size", 12); pbox.add_child(status)
 	_style_panel(box); _style_panel(pbox)
+
+## A collapsible section of the game panel (FoldableContainer, folded at startup) titled `title`; returns its box.
+func _section(box: VBoxContainer, title: String) -> VBoxContainer:
+	var fc := FoldableContainer.new(); fc.title = title; fc.folded = true; fc.focus_mode = Control.FOCUS_NONE
+	box.add_child(fc)
+	var v := VBoxContainer.new(); fc.add_child(v)
+	return v
+
+## Game panel, section "Opponent / rubber band": live sliders for the opponent's strength (Opponent.strength /
+## AiDriver.strength) and the rubber band's knobs (the static AiDriver.rb_*; defaults AiDriver.RB_*), a "Reset to
+## defaults" button and a status line. The knobs that shape the profiles (strength, ahead strength reduction, behind
+## grip and power) rebuild them (AiDriver.rebuild_profiles, the car drives on) once the slider is released or after
+## RB_REBUILD_PAUSE s without a change (a new value costs a profile build: AL1 about 1 ... 2 s); the others act at once.
+## The effect shows in the F3 debug text's "Opponent rubber band" line.
+const RB_REBUILD_PAUSE := 0.4
+var rb_sliders := {}               # knob name -> HSlider
+var rb_status: Label
+var rb_timer: Timer
+var rb_dirty := false              # a profile knob changed since the last rebuild
+var next_strength := AiDriver.STRENGTH_DEFAULT   # the panel's strength while there is no opponent (race setup default)
+
+func _add_rubber_controls(box: VBoxContainer) -> void:
+	rb_timer = Timer.new(); rb_timer.one_shot = true; rb_timer.wait_time = RB_REBUILD_PAUSE; add_child(rb_timer)
+	rb_timer.timeout.connect(_rb_rebuild)
+	# [name, label format, min, max, step, rebuild, tooltip]
+	for k in [["strength", "Opponent strength %.2f", 0.6, 1.0, 0.01, true,
+				"Share of the car's calibrated grip and braking limits the AI uses (AiDriver.strength; default %.2f)" % AiDriver.STRENGTH_DEFAULT],
+			["rb_dead", "Dead zone %.0f m", 0.0, 100.0, 5.0, false, "No rubber band within this gap either side (RB_DEAD %.0f m)" % AiDriver.RB_DEAD],
+			["rb_full", "Full effect from %.0f m", 50.0, 500.0, 10.0, false, "Full effect from this gap on, smooth between (RB_FULL %.0f m)" % AiDriver.RB_FULL],
+			["rb_tau", "Reaction time %.1f s", 0.5, 5.0, 0.1, false, "Filter time constant of the effect (RB_TAU %.1f s)" % AiDriver.RB_TAU],
+			["rb_grip_behind", "Behind: grip +%.0f %%", 0.0, 0.2, 0.01, true,
+				"Behind: grip up to this more, the profile planned for it: faster corners, later braking (RB_GRIP_BEHIND %.2f)" % AiDriver.RB_GRIP_BEHIND],
+			["rb_power_behind", "Behind: power +%.0f %% (straights)", 0.0, 0.3, 0.01, true,
+				"Behind: engine power up to this more on straights (RB_POWER_BEHIND %.2f)" % AiDriver.RB_POWER_BEHIND],
+			["rb_strength_ahead", "Ahead: strength −%.2f (corners)", 0.0, 0.3, 0.01, true,
+				"Ahead: strength lowered by up to this: slower corners, earlier braking (RB_STRENGTH_AHEAD %.2f)" % AiDriver.RB_STRENGTH_AHEAD],
+			["rb_speed_ahead", "Ahead: speed cap −%.0f %% (straights)", 0.0, 0.4, 0.01, false,
+				"Ahead: target speed capped at up to this under the top speed (RB_SPEED_AHEAD %.2f; more for a clearly faster AI car)" % AiDriver.RB_SPEED_AHEAD]]:
+		var lb := Label.new(); lb.add_theme_font_size_override("font_size", 13)
+		lb.add_theme_color_override("font_color", Color(1, 0.85, 0.3))
+		var sl := HSlider.new(); sl.min_value = k[2]; sl.max_value = k[3]; sl.step = k[4]; sl.focus_mode = Control.FOCUS_NONE
+		sl.tooltip_text = k[6]; lb.tooltip_text = k[6]; lb.mouse_filter = Control.MOUSE_FILTER_PASS
+		box.add_child(lb); box.add_child(sl); rb_sliders[k[0]] = sl
+		var fmt: String = k[1]; var pct: bool = fmt.contains("%%"); var knob: String = k[0]; var rebuild: bool = k[5]
+		sl.value_changed.connect(func(v: float) -> void:
+			lb.text = fmt % (v * 100.0 if pct else v)
+			_rb_set(knob, v)
+			if rebuild: rb_dirty = true; rb_timer.start())
+		if rebuild:
+			sl.drag_ended.connect(func(_changed: bool) -> void:
+				if rb_dirty: rb_timer.stop(); _rb_rebuild())
+	var row := HBoxContainer.new(); box.add_child(row)
+	var reset := Button.new(); reset.text = "Reset to defaults"; reset.focus_mode = Control.FOCUS_NONE
+	reset.tooltip_text = "Strength %.2f and the rubber band's RB_* defaults" % AiDriver.STRENGTH_DEFAULT
+	reset.pressed.connect(func() -> void:
+		AiDriver.rb_reset(); _rb_set("strength", AiDriver.STRENGTH_DEFAULT)
+		_sync_rubber_panel(); _rb_rebuild())
+	row.add_child(reset)
+	rb_status = Label.new(); rb_status.add_theme_font_size_override("font_size", 12)
+	rb_status.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART; box.add_child(rb_status)
+	_sync_rubber_panel()
+
+## A rubber band slider's value to its knob. strength: the opponent's (and next_strength, the race setup's default
+## for a new one).
+func _rb_set(knob: String, v: float) -> void:
+	match knob:
+		"strength":
+			next_strength = v
+			if opponent != null: opponent.strength = v; opponent.ai.strength = clampf(v, 0.3, 1.0)
+		"rb_dead": AiDriver.rb_dead = v
+		"rb_full": AiDriver.rb_full = v
+		"rb_tau": AiDriver.rb_tau = v
+		"rb_grip_behind": AiDriver.rb_grip_behind = v
+		"rb_power_behind": AiDriver.rb_power_behind = v
+		"rb_strength_ahead": AiDriver.rb_strength_ahead = v
+		"rb_speed_ahead": AiDriver.rb_speed_ahead = v
+
+func _rb_get(knob: String) -> float:
+	match knob:
+		"strength": return opponent.strength if opponent != null else next_strength
+		"rb_dead": return AiDriver.rb_dead
+		"rb_full": return AiDriver.rb_full
+		"rb_tau": return AiDriver.rb_tau
+		"rb_grip_behind": return AiDriver.rb_grip_behind
+		"rb_power_behind": return AiDriver.rb_power_behind
+		"rb_strength_ahead": return AiDriver.rb_strength_ahead
+		"rb_speed_ahead": return AiDriver.rb_speed_ahead
+	return 0.0
+
+## The rubber band sliders from the knobs and the opponent (main.gd calls it when the opponent changes); the status.
+func _sync_rubber_panel() -> void:
+	if rb_sliders.is_empty(): return
+	for knob: String in rb_sliders:
+		(rb_sliders[knob] as HSlider).value = _rb_get(knob)   # writes the same value back; no rebuild (cleared below)
+	rb_dirty = false; rb_timer.stop()
+	_rb_status("")
+
+func _rb_status(extra: String) -> void:
+	var t := "No opponent (Configure Race…): the values apply to the next one" if opponent == null else (
+		"Opponent %s, rubber band %s" % [opponent.car.car_name, "on" if opponent.ai.rubber else "off (race setup)"])
+	rb_status.text = t + ("\n" + extra if extra != "" else "") + "\nLive effect: F3 debug text, line \"Opponent rubber band\""
+
+## The profiles again for the changed knobs (every opponent; the car drives on).
+func _rb_rebuild() -> void:
+	rb_dirty = false
+	var ms := 0.0
+	for o in _opponents(): ms += (o as Opponent).ai.rebuild_profiles()
+	if opponent != null: _rb_status("Profiles rebuilt in %.0f ms" % ms if ms >= 1.0 else "Profiles from the cache")
 
 ## Game panel, light group below "Haze" (Reloaded only): "Horizon mirror" Auto / On / Off (--horizonmirror=auto|on|off,
 ## default auto): Auto = the horizon JSON's mirror flag (the EXE's table) or the HORIZON_MIRROR override (CL3, TR1,
