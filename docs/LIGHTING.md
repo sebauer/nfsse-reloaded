@@ -724,7 +724,7 @@ positions) and is not loaded at run time; its `head_*` fields are partly wrong (
 | street_warm | 4.0 | 22 m | 1.0 | 0 | 0 | 1.0 | 0.3 m | 7 | - | TR3 gas lanterns (glow all around: the light in the glass, no inset; was 18 m / 0.25 m until 2026-12-05) |
 | street_globe | 8.0 | 34 m | 1.0 | 0.3 m | 0 | 1.0 | 1.2 m | 6 | - | TR4 start |
 | fire_barrel | 6.0 | 20 m | 1.0 | 0 | 0.15 @ 6 Hz | 1.0 | 0.5 m | 8 | - | TR4 barrels |
-| edge_tube | 5.0 | 16 m | 1.0 | 0.4 m | 0 | 1.0 | 0.3 m | 8 | 0 | TR4 barrier tubes |
+| edge_tube | 5.0 | 16 m | 1.0 | 0.43 m | 0 | 1.0 | 0.3 m | 8 | 0 | TR4 barrier tubes |
 | flasher | 7.0 | 18 m | 1.0 | 0 | 0 | 1.0 | 0.3 m | 10 | - | TR4 barrier flashers (on / off per frame) |
 | neon_sign | 9.0 | 28 m | 1.0 | 0 | 0 | 1.0 | 1.5 m | 4 | - | TR4 Cash Cabaret (colour per frame) |
 | neon_strip | 9.0 | 34 m | 0.9 | 0 | 0 | 1.0 | 1.0 m | 6 | - | TR4 neon strips (running spot) |

@@ -384,9 +384,9 @@ side, staggered (left at nodes ≡ 0, right at ≡ 2 mod 4), so the road edge ge
   side's gap 436-612 is the barrel stretch's fence without a tube), 0.3 ... 0.95 m above the road, 0.8 ... 2.8 m
   outside the wall: 203 lamps left, 205 right (remeasured 2026-12-06 with the 0.9 m fences; before 250 + 205).
   The remeasurement keeps only hits 0.2 ... 1.5 m above the road (the check's window; -1 ... 7 m took a low 17A0
-  hit at node 624). 18 left lamps (nodes 304-352 on the barrier tube, 940-984 on the lower fence) are 0.28 ... 0.30 m
-  from the model, just under the check's MIN_CLEAR 0.3 (open).
-- Class `edge_tube`: energy 5.0, range 16 m, attenuation 1.0, inset 0.4 m (off the barrier towards the road),
+  hit at node 624). With the inset 0.4 m 18 left lamps (nodes 304-352, 940-984) came 0.28 ... 0.30 m from the lower
+  barriers, under the check's MIN_CLEAR 0.3; the inset is 0.43 m since.
+- Class `edge_tube`: energy 5.0, range 16 m, attenuation 1.0, inset 0.43 m (off the barrier towards the road),
   colour (220,230,255) (the tube texels, rows 19-22, (122,124,142) scaled), `"outside": 1.0`, reflection size 0.3 m,
   radiance 8, `length` 0; gain 1.0. The car reflects each as a sphere: the tube as a segment needs its axis in the
   shader (a third array, Karis' representative point on the segment, "Light reflections on the car"); the hook is
