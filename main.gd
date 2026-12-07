@@ -975,6 +975,7 @@ func _build_cockpit() -> void:
 	var cl := CanvasLayer.new(); cl.layer = 0; add_child(cl)
 	cockpit = Cockpit.new(); cockpit.visible = false; cl.add_child(cockpit)
 	game_hud = GameHud.new(); cl.add_child(game_hud)     # over the dashboard
+	game_hud.cockpit = cockpit; cockpit.map_on = game_hud.map_on   # the map in the cockpit view (M), gear lever
 	mirror_vp = SubViewport.new(); mirror_vp.size = Vector2i(8, 8)
 	mirror_vp.render_target_update_mode = SubViewport.UPDATE_DISABLED
 	add_child(mirror_vp)
@@ -1505,7 +1506,7 @@ func _process(dt: float) -> void:
 	scene_light.sun_softness()                              # after the camera (SceneLight.SUN_SOFT_REF_M)
 	game_hud.map_cars = [{"car": car, "slot": 0}]           # the map's cars by race slot (hud.gd)
 	if opponent != null: game_hud.map_cars.append({"car": opponent.car, "slot": 1})
-	game_hud.step(dt, car, road, not cockpit.visible)       # tachometer and map outside the cockpit view
+	game_hud.step(dt, car, road, not cockpit.visible)       # tachometer outside the cockpit view; map board / dashboard
 	_place_panels()                                         # below the HUD's bar (start lights, F8)
 	_tunnel_light(dt)
 	if car_mesh != null: car_mesh.update(car, dt, cam)      # after the camera: lean, low-poly, wheel side
@@ -1515,7 +1516,7 @@ func _process(dt: float) -> void:
 	_car_lights(dt)
 	var d := car.dbg
 	var gname := "%s (%s; A/Z shift, T)" % [car.gear_name(), "auto" if car.auto_shift else "manual"]
-	hud.text = "%s   %3d km/h   Gear %s   %5d rpm%s\nSlip angle F %5.1f°  R %5.1f°   Grip usage F %3d%%  R %3d%%\nGrip limit F %4.1f  R %4.1f m/s²   Long. %5.1f  Lat. %5.1f m/s²   Yaw %5.1f°/s\nSteering %s %5.1f  effective %5.1f (1/256 circle)%s%s\n%s\nArrows/WASD · R = reset · H = horn · C = view · B = look back · F1 = settings · F2 = physics · F3 = this text / FPS graph · F4 = track map · F8 = HUD · gamepad" % [
+	hud.text = "%s   %3d km/h   Gear %s   %5d rpm%s\nSlip angle F %5.1f°  R %5.1f°   Grip usage F %3d%%  R %3d%%\nGrip limit F %4.1f  R %4.1f m/s²   Long. %5.1f  Lat. %5.1f m/s²   Yaw %5.1f°/s\nSteering %s %5.1f  effective %5.1f (1/256 circle)%s%s\n%s\nArrows/WASD · R = reset · H = horn · C = view · B = look back · F1 = settings · F2 = physics · F3 = this text / FPS graph · F4 = track map · F8 = HUD · M = map · gamepad" % [
 		car.car_name, int(car.v_long * 3.6), gname, int(car.rpm), "  [Rally]" if car.mode_m else "",
 		d.get("slip_f", 0.0), d.get("slip_r", 0.0), int(d.get("sat_f", 0.0) * 100), int(d.get("sat_r", 0.0) * 100),
 		d.get("lim_f", 0.0), d.get("lim_r", 0.0), d.get("ax", 0.0), d.get("ay", 0.0), rad_to_deg(car.yaw_rate),

@@ -264,12 +264,14 @@ static reading, not checked by emulation or in the game.
 ## Views and graphics
 
 - [x] Game HUD (`hud.gd`, docs/PORT_STATUS.md "Game HUD"): the bar at the top in every view (race time, speed, gear, miles left
-  or laps, position), the R&T tachometer and the map outside the cockpit view, from the game's `MASKHI.FSH`
+  or laps, position), the R&T tachometer outside the cockpit view and the map in every view, from the game's `MASKHI.FSH`
   (`toolkit/nfsse/maskhi.py`); debug text behind `F2`. Approximated: race clock without countdown unless the race
   simulation is on, no record times
   (grey clock blank on open roads, best lap of the run on circuits), total laps fixed at 2, finish = last node,
-  position always 1/2, no split time, mph only, map buffer position not traced. Map (2026-12-07): racers by slot
+  position always 1/2, no split time, mph only. Map (2026-12-07): racers by slot
   colour, off-map arrows, police dot (no police car yet), open roads end 60 nodes past the finish (table 0xaab4).
+  Map in the cockpit view and the `M` key (2026-12-07, static reading, EXE.md "Game HUD"): buffer at (518, 304) in
+  every view, the darkened dashboard under it in the cockpit, grey frame, gear lever not animated while it is on.
   Not compared with the game (screenshots of the game's HUD in a chase and the cockpit view would confirm the
   layout); the HUD code addresses could go into toolkit/docs/EXE.md.
 - [x] HUD scale (the author, 2026-12-03): tachometer and map at 0.65 of the game's size by default, anchored at

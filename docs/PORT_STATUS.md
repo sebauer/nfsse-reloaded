@@ -405,8 +405,12 @@ the game:
   (three red digits, leading zeros blank), gear (R, N, 1 ...), remaining distance in tenths of a mile (open
   roads: segments × 48 / 1600, rounded up) or lap / total laps, race position.
 - Outside the cockpit view (modes 1 ... 3 and the old camera): the R&T tachometer bottom left, its red needle at
-  425 + 600 × rpm / redline (1/1024 circle) from the tip to a quarter of the way to the centre; the map bottom
-  right, heading-up around the node of the car's segment, 8 track units per pixel, every 16th node joined by
+  425 + 600 × rpm / redline (1/1024 circle) from the tip to a quarter of the way to the centre.
+- The map in every view (the game blits one 116×142 buffer at (518, 304) in the cockpit and outside it), `M` =
+  on / off like the game's map key (one flag for all views, on at the start; with the map on the cockpit's gear
+  lever is not animated, as in the game). Background: the board `mpbd` drawn at (2, 2) of the buffer outside the
+  cockpit, in the cockpit view the dashboard art under it darkened twice by 0.6; a 2-pixel grey frame round the
+  buffer. In the cockpit view it scales with the dashboard art (no HUD scale). The map itself: heading-up around the node of the car's segment, 8 track units per pixel, every 16th node joined by
   white lines (TR1: 13.5 nodes, 0x32074) from 29 steps behind to 30 ahead, open roads only up to 60 nodes past the
   finish (EXE table 0xaab4), a red finish line across the road; the racers (player slot 0, opponent slot 1) as a
   dot in the slot's palette colour under the ring `pos1` at their node, or as an arrow (`aro1` bottom = behind,
@@ -433,6 +437,7 @@ Approximated or missing:
 - Race position always 1 of 2 (`head`). No split time (`splt`), no time trial / other race modes (`[0x4b8cc]`,
   `[0x4da20]`), mph only. Map: behind / ahead for the arrows is by road progress (the game: race positions); the
   police dot is wired but Reloaded has no police car yet; the finish line's length is approximated.
-- Where the map buffer lands on the screen is not traced: the board is drawn at its own position.
+- Map: the nearest-palette rounding of the game's 0.6 shade is ignored; `--nomap` starts with it off. Reloaded keeps
+  the map state over resets (the game turns it on at every race start).
 - What the game draws below its 640×384 window in the chase views (rows 416 ... 479) is not known; the
   tachometer and the map are drawn over the 3D view.

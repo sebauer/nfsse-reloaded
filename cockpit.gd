@@ -31,6 +31,10 @@ var car: CarModel
 var mirror_texture: Texture2D  # the rear view (a SubViewport of main.gd), drawn into the mirror rectangle
 var car_name := ""
 var hint := ""                 # why there is no cockpit (status line), "" = fine
+## The game's map is on (GameHud.map_on, [0x4b988]). FACT (static reading): the gear lever routine 0x2e4f0 returns
+## at once while it is set (0x2e522), so the lever is not animated; the map (hud.gd, drawn over this overlay at
+## (518, 304)) covers its gate anyway.
+var map_on := false
 var _gear_now := 0             # car +0x3ed as last seen
 var _gear_from := 0            # car +0x41d: the gear before the last change (0x40c55)
 
@@ -194,7 +198,7 @@ func _speedo() -> void:
 ## to the new gear's column (12, where the counter waits for the clutch), into the new gear (11..1).
 func _gear_lever() -> void:
 	var c := car.shift_anim
-	if c <= 0: return
+	if c <= 0 or map_on: return
 	var g: Dictionary = info["gear"]
 	var pts: Array = g["points"]
 	if pts.size() < 2: return

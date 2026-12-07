@@ -1,13 +1,14 @@
 ## The game's race HUD drawn over the 3D view: the 32-row bar at the top (all views), the R&T tachometer
-## (bottom left) and the map (bottom right) in the views outside the cockpit. Fed from the ported state
-## (CarModel, TrackRoad) and a race clock of its own.
-## How the EXE does it (static reading, not compared in game; toolkit/docs/EXE.md has no HUD section yet):
+## (bottom left) in the views outside the cockpit and the map (bottom right, all views, M toggles it). Fed from the
+## ported state (CarModel, TrackRoad) and a race clock of its own.
+## How the EXE does it (static reading, not compared in game; toolkit/docs/EXE.md "Game HUD"):
 ## - bar 'stat' and its labels: full redraw 0x2f2a4; values: 0x30d8c (640x480 branch, [0x4c308] != 0), which
 ##   calls the digit painters 0x2d5dc (clock), 0x2ddc0 (speed), 0x2dee8 (gear), 0x2df78 (miles), 0x2e100 (laps),
 ##   0x2e368 (position). Fonts from the shape names in data 0xf6c84 (grey 'gry0'..'gryb' -> [0x656b8], yellow
 ##   'yel0'..'yelb' -> [0x656e8], red 'red0'..'redb' -> [0x65728]), loaded at 0x5f574.
 ## - tachometer: 0x31168 (exterior HUD 0x314e4 only), needle from 0x5f382 / 0x311b6.
-## - map: 0x31cb4 (board 'mpbd' outside the cockpit view, road lines 0x32074).
+## - map: 0x31cb4 draws it into its own buffer every frame, in every view; the cockpit draw 0x31684 and the
+##   exterior HUD 0x314e4 both blit that buffer to the screen; the M key toggles it (see the map notes below).
 ##
 ## The art comes from the game's HUD archive, exported with
 ## `python3 toolkit/nfsse/maskhi.py <game>/SIMDATA/MISC/MASKHI.FSH cars/hud` (EA data, ignored by git):
@@ -23,7 +24,8 @@
 ## 0x2d3ac), the start lights (0x2dbbc) replace the bar while the clock is under 360, the yellow time appears
 ## at clock 390 (0x2d5e5). Off: the clock counts the simulated time since the reset and the bar shows at once.
 ## Keys: F3 = Reloaded's debug overlay (cycles off / text + FPS line / + frame-time graph; text + FPS line at startup,
-## placed below the bar), F8 = this HUD on/off (the game's HUD key; its HUD modes are not ported yet).
+## placed below the bar), F8 = this HUD on/off (the game's HUD key; its HUD modes are not ported yet), M = the map
+## on/off (the game's map key, see `map_on`). Option --nomap: start with the map off (screenshots).
 class_name GameHud
 extends Control
 
@@ -59,9 +61,21 @@ const TACH_SPAN := 600
 const TACH_OVER := 980
 const NEEDLE_COLOR := Color(1, 0, 0)
 ## Map (0x31cb4, 640x480 branch; static reading, not compared in game): heading-up around the node of the
-## player's segment (node angle +0x16), 1 pixel per 8 track units (positions >> 19). Where the buffer lands on
-## screen is not traced: Reloaded puts the board at its own position (510, 303). In the board (buffer origin 2,
-## board drawn at (2, 2)):
+## player's segment (node angle +0x16), 1 pixel per 8 track units (positions >> 19).
+## Buffer and placement (FACTS, static reading): 0x31cb4 draws into its own 116 x 142 buffer [0x14584] (created at
+## 0x5bb06; 320x200: 58 x 54) with origin (2, 2), and both views blit that buffer to the screen at (518, 304)
+## (0x81280 at 0x31bdf in the cockpit, 0x31634 outside; 320x200: (259, 126)), only while [0x4b988] (map on) is set.
+## The shape header's own position of 'mpbd' (510, 303) is not used: 0x814e0 draws it at the given (2, 2), so the
+## board's top left lands at (520, 306). Background by view (0x31dad): outside the cockpit (camera mode != 0, or
+## the dashboard off with F9, [0x4ba2c]) the board 'mpbd'; in the cockpit view the 113 x 140 crop [0x14580] of the
+## dashboard at (520, 306), grabbed by the dashboard redraw 0x30094 (0x300f9) and darkened there by two passes of the
+## polygon shader 0x8a0cf over the whole crop with the shade table 0x18118 (set at 0x55c60 from 0x89f98: every
+## palette colour × 0x9999/65536 = 0.6, nearest palette entry). Before the first grab ([0x4ba0c] = 0) nothing is
+## blitted there. Then (both views) two 1-pixel outlines (1, 1)-(114, 140) and (0, 0)-(115, 141) in buffer pixels,
+## colour [0x4ba08] = nearest to VGA (26, 26, 26) (0x55c24): a 2-pixel grey frame round the buffer that covers the
+## board's last 4 columns and rows. ASSUMED: the nearest-palette rounding of the shade is ignored (Reloaded
+## multiplies by 0.6 × 0.6); the frame colour is shown as (104, 104, 104).
+## In the board (all coordinates below are relative to the buffer origin (2, 2)):
 ## - Road: lines through the nodes player node + 16 i, i = -29 .. 30 (tables 0xa6b8 / 0xa6dc by track number
 ##   [0x4da12]; TR1: -19 .. 20 with 13.5 nodes per step (i × 0x6c >> 3, 0x32079); TR7: -31 .. 32), white
 ##   ([0x5d5c4] = VGA (63, 63, 63)), centred at (+0x38, +0x45). Open roads (0x32099): a node < 0 is clamped to 0,
@@ -83,6 +97,22 @@ const NEEDLE_COLOR := Color(1, 0, 0)
 ## - Police (0x328ed): only head-to-head with police ([0x4dd08]), slot 2 car flag +0x51a & 4, within 320 nodes
 ##   and |x| < 56, |y| < 68: a dot blinking between the slot-0 colour and index 252 (counter [0x4ba04] 0..10 per
 ##   map draw, > 5 = slot 0's colour); never an arrow.
+## The M key (FACTS, static reading): 0x2f644 (called by both HUD draws, i.e. in every view, once per drawn
+## frame) toggles [0x4b988] = 1 - [0x4b988] on a key press (debounce [0xa9a0]: once per press). The key is the
+## configurable map key, word [0x7cb62] (controls menu), default 'M' (0x39ba5; English and German), turned into
+## a scan code at 0x36c05 -> [0x4d950], tested in the key table 0x17ac8; or a joystick button ([0x4f1d8],
+## [0x4f274] & 2, not ported). Two states only, one flag for all views: the state carries over between views.
+## The race display setup 0x5ba1c sets it to 1 (0x5ba52), so every race starts with the map on. Turning it off
+## sets [0x4b8d4], which makes the cockpit redraw the whole dashboard (0x30094) where the map was; outside the
+## cockpit 0x2f84c repaints the area. While the map is on, the cockpit's gear lever (0x2e522) is not animated: the
+## map covers it (Cockpit.map_on). Reloaded keeps the state over car resets and track changes (it has no race
+## restart); --nomap starts with it off.
+const MAP_BUF_AT := Vector2(518, 304)      # screen position of the buffer (0x31634 / 0x31bdf)
+const MAP_BUF_SIZE := Vector2(116, 142)    # buffer size (0x5bb06)
+const MAP_ORIGIN := Vector2(2, 2)          # buffer origin of the board and of everything below (0x31cc9)
+const MAP_COCKPIT_CROP := Rect2(520, 306, 113, 140)   # dashboard crop [0x14580] (0x300db, 0x5bae2)
+const MAP_COCKPIT_SHADE := 0.6 * 0.6      # two shade passes of × 0.6 (0x30128, 0x3019d; table 0x89f98(0x9999))
+const MAP_FRAME_COLOR := Color8(104, 104, 104)        # [0x4ba08] = nearest to VGA (26, 26, 26)
 const MAP_CENTRE := Vector2(56, 69)
 const MAP_DOT_CENTRE := Vector2(56, 70)
 const MAP_UNITS_PER_PX := 8.0
@@ -108,7 +138,8 @@ const MAP_INDEX_252 := Color8(4, 4, 252)
 ## [0x5c160]) and the race position (always 1 of 2, label 'head' "/2").
 const TOTAL_LAPS := 2
 const RACE_POSITION := 1
-## Scale of the tachometer and the map (Reloaded, not in the game): 1.0 = the game's size and layout.
+## Scale of the tachometer and the map outside the cockpit view (Reloaded, not in the game): 1.0 = the game's size
+## and layout. In the cockpit view the map keeps the dashboard art's scale.
 const ELEMENT_SCALE_DEFAULT := 0.65
 const ELEMENT_SCALE_MIN := 0.4
 const ELEMENT_SCALE_MAX := 1.0
@@ -118,7 +149,14 @@ var tex := {}                  # shape name -> ImageTexture
 var hint := ""                 # why there is no HUD (status line), "" = fine
 var car: CarModel
 var road: TrackRoad
-var exterior := true           # tachometer and map: every view except the cockpit (mode 0)
+var exterior := true           # tachometer and the map's board: every view except the cockpit (mode 0)
+var cockpit: Cockpit           # main.gd: the cockpit overlay (dashboard art for the map's background, gear lever)
+var map_on := true :           # [0x4b988], toggled with M (see the map notes)
+	set(v):
+		map_on = v
+		if cockpit != null: cockpit.map_on = v
+		queue_redraw()
+var _map_k := 1.0              # scale of the map buffer on screen (640x480 pixels -> window pixels)
 var debug_label: DebugOverlay  # Reloaded's debug overlay (main.gd), cycled with F3, kept below the bar
 var clock := 0.0               # race time in seconds: the race clock - 300 with the race simulation, else since
 							   # the last reset
@@ -146,6 +184,7 @@ func _ready() -> void:
 	add_child(_map)
 	_map.draw.connect(_draw_map)
 	hint = load_art()
+	if "--nomap" in OS.get_cmdline_user_args(): map_on = false
 
 ## Loads the exported HUD archive. Returns "" or the reason why there is none.
 func load_art() -> String:
@@ -197,6 +236,7 @@ func _input(event: InputEvent) -> void:
 	if k == null or not k.pressed or k.echo: return
 	if k.physical_keycode == KEY_F3 and debug_label != null: debug_label.cycle()
 	if k.physical_keycode == KEY_F8: visible = not visible
+	if k.physical_keycode == KEY_M: map_on = not map_on        # the game's map key (0x2f76c)
 
 ## Screen y of the bar's bottom edge (start lights included), 0 when the HUD is hidden or has no art.
 func bar_bottom() -> float:
@@ -227,14 +267,23 @@ func _draw() -> void:
 		draw_set_transform(o + tp * (1.0 - es) * k, 0.0, Vector2(k, k) * es)
 		_tach()
 	draw_set_transform(Vector2.ZERO, 0.0, Vector2.ONE)
-	_map.visible = exterior and road != null and tex.has("mpbd")
-	if _map.visible:
-		var mb: Dictionary = info["mpbd"]
-		var mp := Vector2(float(mb["x"]) + _shift[5], float(mb["y"]))
-		var ms := Vector2(float(mb["w"]), float(mb["h"]))
-		var pv := mp + ms                                                      # pivot: bottom right
+	var in_cockpit := not exterior and cockpit != null and cockpit.loaded()
+	_map.visible = map_on and road != null and (in_cockpit or (exterior and tex.has("mpbd")))
+	if _map.visible and in_cockpit:
+		# cockpit view: the buffer sits at (518, 304) of the dashboard art and scales with it (cockpit.gd
+		# art_rect: 4:3, centred); no "HUD scale" and no wide-window shift, it covers the dashboard's own pixels
+		var a := cockpit.art_rect(); var kc := a.size.x / ART_SIZE.x
+		_map_k = kc
+		_map.position = a.position + MAP_BUF_AT * kc
+		_map.size = MAP_BUF_SIZE * kc
+	elif _map.visible:
+		# outside the cockpit: the same place, moved with the bar's right group on wide windows (Reloaded) and
+		# scaled by "HUD scale" about the buffer's bottom right corner (Reloaded)
+		var mp := MAP_BUF_AT + Vector2(_shift[5], 0.0)
+		var pv := mp + MAP_BUF_SIZE                                            # pivot: bottom right
+		_map_k = k * es
 		_map.position = o + (pv * (1.0 - es) + mp * es) * k
-		_map.size = ms * k * es
+		_map.size = MAP_BUF_SIZE * k * es
 
 # --- the bar ---
 
@@ -383,13 +432,28 @@ func _tach() -> void:
 	for off in [Vector2(0, 0), Vector2(1, 0), Vector2(0, 1)]:
 		draw_line(Vector2(tip) + off + Vector2(0.5, 0.5), Vector2(q) + off + Vector2(0.5, 0.5), NEEDLE_COLOR, 1.0)
 
-# --- map (exterior views), drawn by the clipping child _map ---
+# --- map (all views; board outside the cockpit, darkened dashboard in it), drawn by the clipping child _map ---
 
 func _draw_map() -> void:
-	if road == null or car == null or not tex.has("mpbd"): return
-	var k: float = _frame()[0] * element_scale
-	_map.draw_set_transform(Vector2.ZERO, 0.0, Vector2(k, k))
-	_map.draw_texture(tex["mpbd"], Vector2.ZERO)
+	if road == null or car == null: return
+	var k := _map_k
+	_map.draw_set_transform(MAP_ORIGIN * k, 0.0, Vector2(k, k))           # from here on: relative to the origin (2, 2)
+	if not exterior and cockpit != null and cockpit.loaded():
+		# cockpit: the darkened dashboard crop (0x31dd6), a copy of the art under it
+		var dash: Texture2D = cockpit.tex.get("dash")
+		if dash != null:
+			var sh := MAP_COCKPIT_SHADE
+			_map.draw_texture_rect_region(dash, Rect2(Vector2.ZERO, MAP_COCKPIT_CROP.size), MAP_COCKPIT_CROP,
+					Color(sh, sh, sh))
+	elif tex.has("mpbd"):
+		_map.draw_texture(tex["mpbd"], Vector2.ZERO)                        # 0x814e0 at (2, 2), header position unused
+	# the 2-pixel frame (0x31e34, 0x31e7f): outlines (1, 1)-(114, 140) and (0, 0)-(115, 141) of the buffer
+	for r in [Rect2(-1, -1, 114, 140), Rect2(-2, -2, 116, 142)]:
+		var q: Rect2 = r
+		_map.draw_rect(Rect2(q.position, Vector2(q.size.x, 1)), MAP_FRAME_COLOR)
+		_map.draw_rect(Rect2(q.position + Vector2(0, q.size.y - 1), Vector2(q.size.x, 1)), MAP_FRAME_COLOR)
+		_map.draw_rect(Rect2(q.position, Vector2(1, q.size.y)), MAP_FRAME_COLOR)
+		_map.draw_rect(Rect2(q.position + Vector2(q.size.x - 1, 0), Vector2(1, q.size.y)), MAP_FRAME_COLOR)
 	var seg := road.node(car.segment)
 	var n0 := road.pos[seg]; var h := road.heading[seg]
 	var fwd := Vector2(sin(h), cos(h)); var rgt := Vector2(-cos(h), sin(h))   # Reloaded (x, z)
