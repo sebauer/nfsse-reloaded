@@ -100,6 +100,7 @@ static var _data := {}
 var mesh: CarMesh
 var spots := true                       # real headlight beams (the player's car)
 var lamp := {}                          # this car's entry of lights/cars.json
+var scene_head := 1.0                   # main.gd LIGHT_SCENE "head" of the scene: × beams and lens glow (T variants 0.5)
 var amount := 0.0                       # headlights / tail lights 0 ... 1 (faded)
 var brake := 0.0                        # brake lights 0 ... 1 (faded)
 var head: Array[SpotLight3D] = []
@@ -183,7 +184,7 @@ func step(dt: float, tgt: float) -> void:
 	brake = move_toward(brake, 1.0 if mesh.brake_lit else 0.0, dt / FADE_TIME)
 	var n: Node3D = mesh.sprung if mesh.sprung != null else mesh
 	if n.is_inside_tree() and is_inside_tree(): global_transform = n.global_transform
-	var he := HEAD_ROAD * beam_k * head_strength * amount
+	var he := HEAD_ROAD * beam_k * head_strength * scene_head * amount
 	for s in head:
 		s.spot_range = head_range
 		s.light_energy = he
@@ -191,7 +192,7 @@ func step(dt: float, tgt: float) -> void:
 	var re := REAR_TAIL * tail_strength * amount * (1.0 - brake) + REAR_BRAKE * brake_strength * brake
 	if rear != null:
 		rear.light_energy = re; rear.visible = re > 0.0
-	lens_glow = LENS_GLOW * head_strength * amount
+	lens_glow = LENS_GLOW * head_strength * scene_head * amount
 	tail_glow = TAIL_GLOW * tail_strength * amount * (1.0 - brake) + BRAKE_GLOW * brake_strength * brake
 	mesh.set_glow(lens_glow, tail_glow)
 

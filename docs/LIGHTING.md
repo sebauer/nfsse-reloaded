@@ -403,6 +403,9 @@ full from 150 m, `TUNNEL_SHORT_M` / `TUNNEL_LONG_M`). A dark scene is a `LIGHT_S
 TR3 (misty dusk), TR4 (night), TR7 (stormy foundry), and every texture variant T `"<T>/T"` (evenings, overcast). R
 and the standard textures of the other tracks are day. `amount` and the brake state fade over `FADE_TIME` (0.12 s).
 Short tunnels therefore get weak or no headlights in Auto (AL1's 72 m tunnels: 0.13); On forces them.
+**Per scene:** the `LIGHT_SCENE` field `"head"` (default 1) scales the beams and the lens glow (`CarLights.scene_head`,
+set by `_apply_light_scene`, × "Headlight strength"); every T variant has 0.5 (dusk / overcast: the full beams
+killed the mood), the night tracks TR3, TR4, TR7 keep 1. Tail and brake glow and the red road light are not scaled.
 
 **Headlights** (player car only, `setup(mesh, true)`): two `SpotLight3D` at the left lamp of `lights/cars.json`
 mirrored (±x), moved forward to `HEAD_AHEAD` (5 cm) in front of the body's front-most vertex (`CarMesh.body_box`), so
@@ -634,6 +637,7 @@ Values per track: section 3.3.
 |---|---|---|---|---|---|---|---|
 | "Headlights" | `CarLights.mode`, `_add_car_light_controls` | Auto | Auto / On / Off | Auto: on in dark scenes, else the tunnel amount (1.8) | tail lights and the lens glow follow it; brake lights do not | panel, `--headlights=auto\|on\|off` | `verify/car_lights.gd` section 2 |
 | Dark scene | `LIGHT_SCENE` field `"dark"` | TR3, TR4, TR7, every `"<T>/T"` | bool | Auto switches the lights on for the whole track | - | edit the table | `verify/car_lights.gd` section 2 (all tracks and variants) |
+| Scene headlight factor | `LIGHT_SCENE` field `"head"` -> `CarLights.scene_head` (`_apply_light_scene`) | 1.0; 0.5 on every `"<T>/T"` | ≥ 0 | × the beams' energy and the lens glow in this scene; not the tail / brake glow or the red road light | stacks with "Headlight strength" | edit the table | `verify/car_lights.gd` sections 2 (T 0.5, standard 1), 3 (halves beam and lens only), 4 (live value) |
 | "Headlight strength" | `CarLights.head_strength` | 1.0 | 0 ... 2 | × beam energy and lens glow | - | panel, `--headlightstrength=<k>` | label |
 | "Headlight range" | `CarLights.head_range`, `HEAD_RANGE` / `_MIN` / `_MAX` | 60 m | 30 ... 120 m (step 5) | `spot_range` (the pattern's falloff end) and the reach of the prop shadow copies | prop copies only within 20 nodes (90 ... 156 m) | panel, `--headlightrange=<m>` | label |
 | "Tail light glow" | `CarLights.tail_strength` | 1.0 | 0 ... 2 | × `TAIL_GLOW` and `REAR_TAIL` | only while the lights are on | panel, `--tailglow=<k>` | `verify/car_lights.gd` section 3 |
@@ -677,7 +681,8 @@ Effective defaults (sliders at 1 / 1 / 0): ambient = 0.4 × factor, sun 0.8, L a
 | TR6 | - | 0.40 / 0.80 / 1.01 | yes | - | - | - | - | - | - | yes | - |
 | TR7 | - | 0.40 / 0.80 / 1.01 | yes (hall trusses) | yes (1.0) | - | - | yes (1.0) | - | yes (1.0) | yes | yes |
 
-`tunnels_<T>.json` has no `gain` field (1.0). A group may carry `variant_rgb` {"<V>": [r, g, b]}: its colour in
+Headlight factor `"head"` (1.8): 1 on every standard track (the night tracks TR3, TR4, TR7 included); 0.5 on every
+T variant (3.6). `tunnels_<T>.json` has no `gain` field (1.0). A group may carry `variant_rgb` {"<V>": [r, g, b]}: its colour in
 that texture variant (TR6 T: 200, 245, 255, the white the T01 texture paints, texel mean 178 / 218 / 227). `props_<T>.json` is the research output (prop descriptions, head
 positions) and is not loaded at run time; its `head_*` fields are partly wrong (GRAPHICS.md "Street lamps").
 
@@ -838,6 +843,8 @@ Heading / elevation as estimated from the T horizon (`var/T/<T>_horizon.png`, th
 in brackets before the 6 ... 20° clamp); sun colour "est." = from that spot, "preset" = the preset's; haze colour
 "auto" = sampled from the T picture's skyline, "set" = guessed by eye because the sample is a dark band or a glare
 line (haze density = the track's: 0 on AL1, AL2, AL22, AL3, CY1, TR2). All untuned, not compared with the game.
+Every T entry also has `"head": 0.5` (headlight beams and lens glow at half, section 1.8; the author 2026-12-06:
+full beams killed the dusk / overcast mood); the night standards TR3, TR4, TR7 keep 1.
 
 | Track | Preset | sun_rot (heading, elevation) | Spot | Sun colour | Haze colour |
 |---|---|---|---|---|---|

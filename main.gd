@@ -180,6 +180,9 @@ const AMBIENT_ENERGY := 0.4
 ## "dark": true (Reloaded, car_lights.gd): a dark scene, the car's headlights and tail lights are on in "Headlights"
 ## Auto. Set on the night / dusk / stormy tracks TR3, TR4, TR7 and on every T variant (evening / overcast); elsewhere
 ## they come on in tunnels only (by the car's tunnel amount). A variant entry inherits the track's (light_scene).
+## "head" (Reloaded, car_lights.gd, default 1.0): × the headlight beams and lens glow in this scene (with "Headlight
+## strength"), not the tail / brake glow. 0.5 on every T variant (dusk / overcast: full beams killed the mood; the
+## author, 2026-12-06); the night tracks TR3, TR4, TR7 keep 1.
 ## Haze 0 where the horizon picture's skyline is a dark ground band (forest, lake, dark hills: the haze would only
 ## darken the distance): AL1, AL2, AL22, AL3, CY1, TR2. TR4: the skyline is the black mountain silhouette, the haze
 ## gets a dark blue-grey of its own (the night clouds) instead.
@@ -197,29 +200,29 @@ const LIGHT_SCENE := {
 	# rock or a bright glare line: guessed). UNTUNED starting points, not compared with the game. CL3, TR1, TR2: the
 	# half sun at x = 0 becomes one whole sun at heading 0 with the mirror (HORIZON_MIRROR), so heading 0 exactly;
 	# CL2: the centre of the glow at the sea line (x 90 ... 210), not its left end (was 27°).
-	"AL1/T": {"preset": "evening", "dark": true, "sun_rot": Vector3(-20, -169, 0), "sun_color": Color(1.0, 0.97, 0.77)},
-	"AL2/T": {"preset": "evening", "dark": true, "sun_rot": Vector3(-20, -93, 0), "sun_color": Color(1.0, 0.98, 0.6)},
-	"AL22/T": {"preset": "evening", "dark": true, "sun_rot": Vector3(-20, -93, 0), "sun_color": Color(1.0, 0.98, 0.6)},
-	"AL3/T": {"preset": "evening", "dark": true, "sun_rot": Vector3(-13, -100, 0), "sun_color": Color(1.0, 0.67, 0.48)},
-	"CL1/T": {"preset": "evening", "dark": true, "sun_rot": Vector3(-18, -65, 0), "sun_color": Color(1.0, 0.99, 0.6),
+	"AL1/T": {"preset": "evening", "dark": true, "head": 0.5, "sun_rot": Vector3(-20, -169, 0), "sun_color": Color(1.0, 0.97, 0.77)},
+	"AL2/T": {"preset": "evening", "dark": true, "head": 0.5, "sun_rot": Vector3(-20, -93, 0), "sun_color": Color(1.0, 0.98, 0.6)},
+	"AL22/T": {"preset": "evening", "dark": true, "head": 0.5, "sun_rot": Vector3(-20, -93, 0), "sun_color": Color(1.0, 0.98, 0.6)},
+	"AL3/T": {"preset": "evening", "dark": true, "head": 0.5, "sun_rot": Vector3(-13, -100, 0), "sun_color": Color(1.0, 0.67, 0.48)},
+	"CL1/T": {"preset": "evening", "dark": true, "head": 0.5, "sun_rot": Vector3(-18, -65, 0), "sun_color": Color(1.0, 0.99, 0.6),
 		"haze_color": Color(0.62, 0.42, 0.38)},
-	"CL2/T": {"preset": "evening", "dark": true, "sun_rot": Vector3(-6, -44, 0), "haze_color": Color(0.6, 0.48, 0.38)},
-	"CL3/T": {"preset": "evening", "dark": true, "sun_rot": Vector3(-6, 0, 0), "haze_color": Color(0.55, 0.4, 0.28)},
-	"CY1/T": {"preset": "evening", "dark": true, "sun_rot": Vector3(-20, -153, 0), "sun_color": Color(1.0, 0.99, 0.73)},
-	"CY2/T": {"preset": "evening", "dark": true, "sun_rot": Vector3(-20, -179, 0), "haze_color": Color(0.42, 0.36, 0.34)},
-	"CY3/T": {"preset": "evening", "dark": true, "sun_rot": Vector3(-20, -3, 0)},
+	"CL2/T": {"preset": "evening", "dark": true, "head": 0.5, "sun_rot": Vector3(-6, -44, 0), "haze_color": Color(0.6, 0.48, 0.38)},
+	"CL3/T": {"preset": "evening", "dark": true, "head": 0.5, "sun_rot": Vector3(-6, 0, 0), "haze_color": Color(0.55, 0.4, 0.28)},
+	"CY1/T": {"preset": "evening", "dark": true, "head": 0.5, "sun_rot": Vector3(-20, -153, 0), "sun_color": Color(1.0, 0.99, 0.73)},
+	"CY2/T": {"preset": "evening", "dark": true, "head": 0.5, "sun_rot": Vector3(-20, -179, 0), "haze_color": Color(0.42, 0.36, 0.34)},
+	"CY3/T": {"preset": "evening", "dark": true, "head": 0.5, "sun_rot": Vector3(-20, -3, 0)},
 	# TR6: mirrored since 2026-12-05 (HORIZON_MIRROR); the glow lies mid-picture (x 123 ... 514, brightest around
 	# x 448), so the first half is unchanged and the mirrored second half shows it at 234° instead of 306°: 126° kept.
-	"TR6/T": {"preset": "evening", "dark": true, "sun_rot": Vector3(-6, -126, 0), "sun_color": Color(1.0, 0.84, 0.54),
+	"TR6/T": {"preset": "evening", "dark": true, "head": 0.5, "sun_rot": Vector3(-6, -126, 0), "sun_color": Color(1.0, 0.84, 0.54),
 		"haze_color": Color(0.5, 0.36, 0.3)},
 	# TR1, TR2 T: the horizon shows a whole sun, so a soft shadow (still overcast: grey, cool, flat): more sun, less
 	# ambient and contrast than the preset at the same level-ground L (12°: 0.751 vs the preset's 0.747); shadowed
 	# ground 22 % darker instead of 7 % (since the low-sun floor SHADOW_MIN_DEFAULT: 41 %, same L).
-	"TR1/T": {"preset": "overcast", "dark": true, "sun_rot": Vector3(-12, 0, 0), "haze_color": Color(0.45, 0.38, 0.32),
+	"TR1/T": {"preset": "overcast", "dark": true, "head": 0.5, "sun_rot": Vector3(-12, 0, 0), "haze_color": Color(0.45, 0.38, 0.32),
 		"ambient": 1.42, "sun": 1.1, "contrast": -0.1},
-	"TR2/T": {"preset": "overcast", "dark": true, "sun_rot": Vector3(-12, 0, 0), "ambient": 1.42, "sun": 1.1, "contrast": -0.1},
-	"TR3/T": {"preset": "overcast", "dark": true, "sun_rot": Vector3(-6, -104, 0)},
-	"TR7/T": {"preset": "overcast", "dark": true, "sun_rot": Vector3(-18, -133, 0), "shadow_min": 0.0},  # keeps the flat overcast look (the author)
+	"TR2/T": {"preset": "overcast", "dark": true, "head": 0.5, "sun_rot": Vector3(-12, 0, 0), "ambient": 1.42, "sun": 1.1, "contrast": -0.1},
+	"TR3/T": {"preset": "overcast", "dark": true, "head": 0.5, "sun_rot": Vector3(-6, -104, 0)},
+	"TR7/T": {"preset": "overcast", "dark": true, "head": 0.5, "sun_rot": Vector3(-18, -133, 0), "shadow_min": 0.0},  # keeps the flat overcast look (the author)
 }
 ## Shared presets of the variant entries (Reloaded, untuned). evening (sunsets: AL, CL, CY, TR6): a low warm sun,
 ## warm ambient, a bit darker (a level surface at 20° sun elevation ≈ 0.83, at 6° ≈ 0.55 instead of ≈ 1).
@@ -1320,6 +1323,7 @@ func _apply_light_scene() -> void:
 	var track: String = road.track_name if road != null else ""
 	var ls := light_scene(track, variant)
 	scene_dark = bool(ls.get("dark", false))
+	if car_lights != null: car_lights.scene_head = float(ls.get("head", 1.0))
 	_apply_sun_dir()
 	if sun.rotation_degrees != sun_shadow_rot: _turn_sun_shadows()   # only after a sun slider moved
 	_sun_bias()                                                      # the depth bias follows the elevation

@@ -10,7 +10,8 @@ extends SceneTree
 #        one mirrored within SYM m; front lamps in the front quarter of the body, tail lamps in the rear quarter, both
 #        inside the body's width and height, the two lamps at least 0.4 m apart.
 #     2. When: every T variant (tracks/<T>/var/T) and TR3, TR4, TR7 are LIGHT_SCENE "dark", every other standard track
-#        not; CarLights.target: On 1, Off 0, Auto 1 when dark, else the car's tunnel amount; through every tunnel of
+#        not; LIGHT_SCENE "head" (headlight factor) 0.5 on every T variant, 1 on every standard track (TR3, TR4, TR7
+#        included); CarLights.target: On 1, Off 0, Auto 1 when dark, else the car's tunnel amount; through every tunnel of
 #        CY2, TR6 and AL1 (half-node steps) the Auto target equals TrackModes.tunnel_amount, ramps (no step > 0.6), is
 #        1 deep in TR6's mine and 0 outside the tunnels.
 #     3. States (a CarMesh + CarLights, DVIPER): lights off and no brake: no glow, headlights and red road light dark;
@@ -21,7 +22,7 @@ extends SceneTree
 #        end (the own car never in a beam) and the road light behind its rear end; every material has the glow;
 #        the beam profile lights the road (10, 15, 25 m) with HEAD_ROAD × ROAD(d) at the track shader's incidence
 #        max(h / d, HEAD_K) (10 %), the knee of both lamps (2 × HEAD_WHITE) is below the bloom threshold and only the
-#        headlights carry the track shader's mark HEAD_SPECULAR.
+#        headlights carry the track shader's mark HEAD_SPECULAR; scene_head 0.5 halves beams and lens glow, not the tail.
 #     4. With --track=<T>: main.gd live: headlights on / off by the scene (and --headlights), the sun ignores
 #        HEAD_SHADOW_LAYER; the car parked where one-plane bitmaps stand within 40 m ahead (TR4): lamp-facing shadow copies placed (shadows only, layer
 #        HEAD_SHADOW_LAYER only, within range ahead, turned to face the lamps), 3D / two-sided props on the layer.
@@ -248,8 +249,10 @@ func _check_when() -> void:
 	for t in DirAccess.get_directories_at("res://tracks"):
 		var std_dark: bool = MainScript.light_scene(t, "").get("dark", false)
 		_expect(std_dark == (t in ["TR3", "TR4", "TR7"]), "%s: dark %s" % [t, std_dark])
+		_expect(float(MainScript.light_scene(t, "").get("head", 1.0)) == 1.0, "%s: headlight factor not 1" % t)
 		if DirAccess.dir_exists_absolute("res://tracks/%s/var/T" % t):
 			_expect(MainScript.light_scene(t, "T").get("dark", false) == true, "%s T: not dark" % t)
+			_expect(float(MainScript.light_scene(t, "T").get("head", 1.0)) == 0.5, "%s T: headlight factor not 0.5" % t)
 		if DirAccess.dir_exists_absolute("res://tracks/%s/var/R" % t):
 			_expect(MainScript.light_scene(t, "R").get("dark", false) == std_dark, "%s R: dark differs from the standard" % t)
 	var m0 := CarLights.mode
@@ -325,6 +328,14 @@ func _check_states() -> void:
 	var mid := _emis(mat, "tail")
 	_expect(mid > tail_e and mid < brake_e, "brake fade: %.2f not between %.2f and %.2f" % [mid, tail_e, brake_e])
 	var e0 := cl.head[0].light_energy
+	# the scene's headlight factor (LIGHT_SCENE "head"): × beams and lens glow, not the tail / brake glow
+	cl.step(0.0, 1.0)                                       # dt 0: the fades stay where they are
+	var lens0 := cl.lens_glow; var tail0 := cl.tail_glow
+	cl.scene_head = 0.5; cl.step(0.0, 1.0)
+	_expect(is_equal_approx(cl.head[0].light_energy, 0.5 * e0) and is_equal_approx(cl.lens_glow, 0.5 * lens0)
+			and is_equal_approx(cl.tail_glow, tail0), "scene factor 0.5: beam %.1f / %.1f, lens %.2f / %.2f, tail %.2f / %.2f" % [
+			cl.head[0].light_energy, e0, cl.lens_glow, lens0, cl.tail_glow, tail0])
+	cl.scene_head = 1.0; cl.step(0.0, 1.0)
 	mesh.brake_lit = false; cl.step(1.0 / 60.0, 0.0)
 	_expect(cl.head[0].light_energy > 0.0 and cl.head[0].light_energy < e0, "headlight fade: %.2f after %.2f" % [cl.head[0].light_energy, e0])
 	# every material carries the glow
@@ -373,6 +384,8 @@ func _process(_dt: float) -> bool:
 	var on: bool = CarLights.mode == CarLights.ON or (CarLights.mode == CarLights.AUTO and (dark or main.car_light_target() > 0.0))
 	_expect(cl.head.size() == 2 and cl.head[0].visible == on, "%s: headlights %s, expected %s" % [track, cl.head[0].visible if cl.head.size() > 0 else null, on])
 	_expect(main.sun.shadow_caster_mask & CarLights.HEAD_SHADOW_LAYER == 0, "the sun casts the lamp-facing copies")
+	var want_head := float(MainScript.light_scene(track, main.variant).get("head", 1.0))
+	_expect(cl.scene_head == want_head, "%s: scene headlight factor %.2f, expected %.2f" % [track, cl.scene_head, want_head])
 	if on and main.road != null:
 		var used := cl.prop_used
 		var lp: Vector3 = (cl.head[0].global_position + cl.head[1].global_position) * 0.5
