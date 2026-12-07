@@ -22,7 +22,8 @@ const STEER_KEY_TARGET := 27.0      # keyboard steering target 0x1b0000 = 27/256
 # joystick: steering angle per step, data 0xc538 (0x4853c); step 0 = +T[0], j >= 1 = T[j + 1], j < 0 = -T[-j]
 const STEER_TABLE := [0.2, 0.4, 0.7, 1.0, 1.4, 1.8, 2.3, 2.8, 3.4, 4.0, 4.8, 5.7, 6.6, 7.5, 8.5, 9.5, 10.5,
 		11.5, 12.5, 13.5, 14.5, 15.5, 16.5, 17.5, 18.5, 19.5, 20.7, 21.9, 23.2, 24.3, 25.6, 26.9, 28.5, 30.0]
-const STEER_STEPS := 35.0           # joystick: steps from the centre to the calibrated end, 3 of them dead zone (0x4e0b8)
+const STEER_STEPS := 35.0           # joystick: steps from the centre to the calibrated end, 3 of them dead zone (0x4e0b8);
+                                    # Reloaded's analog_target keeps the dead zone and the table's shape
 const SKID_MIN := 60.0              # skid mark from this slide amount on, with axle flag 1 or 2 (0x67212, 0x67229)
 const REV_TABLE := [67, 67, 67, 119, 164, 212, 263, 341]   # data 0xc268, by gear R, N, 1..6
 const RPM_MAX := 11000              # rpm clamp (0x3ed2b)
@@ -67,11 +68,28 @@ var auto_shift := true              # automatic gearbox (player option): shifts 
 var start_in_gear := false          # tests: reset() puts the car in D / 1st with the clutch engaged (the state the
                                     # emulator harness starts from); false = the game's start in N (0x50915)
 var ramp_pedals := true             # pedals follow the input with the game's rates (0x48990 / 0x48a80)
-var steer_analog := false           # steering device: false = keys (0x483e4), true = joystick (0x4853c)
+var steer_analog := false           # steering device: false = keys (0x483e4), true = analog (stick, wheel): direct
 var steer_kbd_mult := 1             # Enhanced option steer=2: keyboard step x 2 (patched loads at 0x4840b..)
-var analog_fine := false            # Enhanced option analog: joystick angle interpolated inside the step
 var fix_steer_overflow := false     # Reloaded: steer x v at 0x40e3c without the 32-bit overflow
 var steer_input := true             # tests: false = the steering angle +0x18 is set from outside
+# Reloaded deviation (not the game): DIRECT ANALOG INPUT. The game shapes every input with ramps / rate limits (keys
+# 0x483e4 / 0x48990, joystick 0x4853c, analog pedal axis 0x48a80). Reloaded keeps them only for binary inputs (keys):
+# an analog device (steer_analog / pedal_analog) sets the steering angle +0x18 = analog_target(x) and the pedals
+# +0x3b1 / +0x3b9 = input x 255 at once, in the tick it arrives. The game's joystick rate limit is not ported any more
+# (verify/emu/steer_input.py keeps a Python copy of it for the EXE comparison).
+var pedal_analog := false           # pedal device: false = keys (0x48990 ramps, inputs 0 / 1), true = analog (triggers, pedals)
+var exe_analog_pedals := false      # TEST ONLY (verify/aids.gd, case abs_analog against the EXE): inputs between 0 and 1
+                                    # with pedal_analog off take the game's analog pedal axis 0x48a80 (ramps); main.gd
+                                    # never sets it. Off: such inputs are applied directly as with pedal_analog
+# Non-human driver (AI, Reloaded): its own control interface, no player input path (no keys, stick table, ramps or
+# shift keys). With `driver` on, _tick ignores its input arguments and takes these control quantities as they are;
+# everything downstream (0x40e05 speed term, halving above brake pedal 200, gearbox, physics) is the player's.
+# Set them with control() / drive_tick(); the automatic's selector with set_selector().
+var driver := false
+var ctl_steer := 0.0                # steering angle +0x18 (units of 1/256 circle, + = left), clamped to +-30
+var ctl_throttle := 0               # throttle pedal +0x3b1, 0..255
+var ctl_brake := 0                  # brake pedal +0x3b9, 0..255
+var ctl_handbrake := false          # handbrake +0x3f5
 # driving aids: PBS 0x334 (ABS) / 0x338 (traction control) and the player options of the menu (words [0x76cad] /
 # [0x76ca3], 0 = on); the loader (0x51046, 0x51083) sets car +0x492 / +0x48e = option on and PBS field > 0. The menu
 # (0x73a80, on every car change) sets ABS on and traction control off for a car that has them: the defaults here.
@@ -490,16 +508,8 @@ func _shift() -> void:
 func _shift_keys(key: int) -> void:
 	var press := key != shift_key_prev
 	if auto_shift:
-		if press and key == 1 and selector >= 2:
-			selector -= 1
-			if selector == 2: gear = -1; clutch = false
-			else: gear = 0; clutch = true; shifting = false          # R: the tick turns gear 0 into -2
-		elif press and key == 2 and selector <= 2:
-			selector += 1
-			if selector == 2: clutch = false; gear = -1
-			else:
-				gear = 0; clutch = false; shifting = true
-				clutch_ticks = int(p.shift_ticks) + 1; pedal_saved = pedal_pos
+		if press and key == 1 and selector >= 2: _selector_step(-1)
+		elif press and key == 2 and selector <= 2: _selector_step(1)
 	else:
 		if press and key == 1 and gear >= -1:
 			gear -= 1; clutch = false; shifting = true
@@ -513,6 +523,37 @@ func _shift_keys(key: int) -> void:
 			shifting = false; pedal_pos = pedal_saved
 			if gear != -1: clutch = true
 		clutch_ticks -= 1
+
+## The automatic's selector one place down (-1) or up (+1), as a shift key press moves it (0x48714).
+func _selector_step(d: int) -> void:
+	if d < 0:
+		selector -= 1
+		if selector == 2: gear = -1; clutch = false
+		else: gear = 0; clutch = true; shifting = false          # R: the tick turns gear 0 into -2
+	else:
+		selector += 1
+		if selector == 2: clutch = false; gear = -1
+		else:
+			gear = 0; clutch = false; shifting = true
+			clutch_ticks = int(p.shift_ticks) + 1; pedal_saved = pedal_pos
+
+## Non-human driver: the automatic's selector to `sel` (1 = R, 2 = N, 3 = D) directly, through the same state
+## changes as the selector moving there one place at a time (N -> D: first gear, clutch open for shift_ticks + 1).
+## Switches to the automatic if needed.
+func set_selector(sel: int) -> void:
+	if not auto_shift: set_automatic(true)
+	sel = clampi(sel, 1, 3)
+	while selector != sel: _selector_step(1 if sel > selector else -1)
+
+## Non-human driver: the control quantities for the following ticks (driver mode on; see `driver`).
+func control(steer_units: float, throttle_pedal: int, brake_pedal: int, hand := false) -> void:
+	driver = true
+	ctl_steer = steer_units; ctl_throttle = throttle_pedal; ctl_brake = brake_pedal; ctl_handbrake = hand
+
+## Non-human driver: one physics tick with these control quantities.
+func drive_tick(steer_units: float, throttle_pedal: int, brake_pedal: int, hand := false) -> void:
+	control(steer_units, throttle_pedal, brake_pedal, hand)
+	_tick(0.0, 0.0, 0.0, 0)
 
 ## Switches between the automatic and the manual gearbox while driving (the game sets it once per race from
 ## the player option). A running gear change is finished at once; the automatic's selector follows the gear.
@@ -751,12 +792,15 @@ func _ramp_brake(target: int) -> void:
 	var up := int(p.brake_rise_low if low else p.brake_rise_high)
 	brake_pos = _toward(brake_pos, target, up + up / 4, int(p.brake_fall_low if low else p.brake_fall_high))
 
-## Keys (inputs of exactly 0 or 1) as 0x48990, anything between as the analog axis 0x48a80 (with ABS, +0x492,
-## the analog brake sets the pedal at once instead of ramping it, 0x48b23).
+## Keys (inputs of exactly 0 or 1) as 0x48990. Anything between: applied directly (_pedals_direct), or with
+## exe_analog_pedals (TEST ONLY) as the game's analog axis 0x48a80 (with ABS, +0x492, the analog brake sets the pedal
+## at once instead of ramping it, 0x48b23).
 ## SIMPLIFIED: assumes one input call per physics tick (the game: every second tick, bit 4 of [0x4f1bc]).
 func _pedals(th: float, br: float) -> void:
 	var digital: bool = (th <= 0.0 or th >= 1.0) and (br <= 0.0 or br >= 1.0)
-	if digital:
+	if not digital and not exe_analog_pedals:
+		_pedals_direct(th, br)
+	elif digital:
 		if th >= 1.0:
 			brake_pos = 0; _ramp_throttle(255)
 		elif br >= 1.0:
@@ -773,7 +817,17 @@ func _pedals(th: float, br: float) -> void:
 		brake_pos = 0
 		pedal_pos = _toward(pedal_pos, int(round(th * 255.0)), 76, 51 if clutch else 12)
 
-# --- steering input (0x10400 calls 0x483e4 for keys or 0x4853c for the joystick, once per tick) ---
+## Direct analog pedals (Reloaded deviation, pedal_analog): the pedals take the input at once, 0..1 -> 0..255
+## (1.0 included), no ramp, no rate limit. As on the game's analog axis (0x48a80) a pressed brake zeroes the throttle.
+func _pedals_direct(th: float, br: float) -> void:
+	var b := int(round(clampf(br, 0.0, 1.0) * 255.0))
+	if b > 0:
+		pedal_pos = 0; brake_pos = b
+	else:
+		brake_pos = 0; pedal_pos = int(round(clampf(th, 0.0, 1.0) * 255.0))
+
+# --- steering input (0x10400 calls 0x483e4 for keys or 0x4853c for the joystick, once per tick; Reloaded: keys only,
+# analog devices set the angle directly, see analog_target) ---
 # 0x10400 also passes the angle to a point six segments ahead (0x10010), but drops it unless it is within
 # 0x40 raw (0.001 units): in effect always 0, so it is left out here (it would bend the rules below slightly).
 # The game's positive angle turns right (left key -> step -32, right key -> 28, joystick x grows to the right:
@@ -796,39 +850,20 @@ func _steer_keys(dir: int) -> void:
 			if dir == 0: st /= 2.0
 	steer = move_toward(steer, target, st)
 
-## Joystick angle for the stick position x (-1..1, positive = left as everywhere in Reloaded).
-## 0x4e0b8: step j = floor(x_game x 35) -+ 3 (dead zone), -32..31; 0x4853c: angle from the table 0xc538.
-## analog_fine = the Enhanced patch: linear between neighbouring table values (exe.analog_steering).
+## Steering angle (units, + = left) for the analog position x (-1..1, + = left as everywhere in Reloaded), applied
+## directly (Reloaded deviation, see steer_analog). The game's joystick (0x4e0b8 / 0x4853c) has 32 steps per side
+## (x x 35, 3 of them dead zone) and the angle table 0xc538 (the Enhanced patch "analog" interpolates inside a step);
+## Reloaded keeps the table's shape as one smooth, symmetric curve: 0 inside the dead zone |x| < 3/35, then linear
+## through 0 and the table values T[0] ... T[32] evenly spaced up to full lock 28.5 units at |x| = 1 (the game's largest
+## joystick angle). Unlike the game it is 0 at the centre (the game's step 0 is +0.2 units, slightly right).
 func analog_target(x: float) -> float:
-	var pv := clampf(-x, -1.0, 1.0) * STEER_STEPS        # the game's x grows to the right
-	var s := int(floorf(pv))
-	var j: int = clampi(s - 3, 0, 31) if pv >= 0.0 else clampi(s + 3, -32, 0)
-	var a := _steer_step_angle(j)
-	if analog_fine and j >= 1 and j <= 30:
-		var w := (pv - 4.0) * 31.0 / 30.0
-		var k := int(w) + 1
-		a = lerpf(_steer_step_angle(k - 1), _steer_step_angle(k), w - floorf(w))
-	elif analog_fine and j <= -1 and j >= -31:
-		var m := (-pv - 3.0) * 32.0 / 31.0
-		var k := mini(int(m) + 1, 33)
-		a = lerpf(_steer_step_angle(1 - k), _steer_step_angle(-k), m - floorf(m))
-	return -a
-
-func _steer_step_angle(j: int) -> float:
-	if j >= 1: return STEER_TABLE[mini(j + 1, 33)]
-	if j == 0: return STEER_TABLE[0]
-	return -STEER_TABLE[mini(-j, 33)]
-
-## Joystick (0x4853c): towards the centre the angle follows at once; away from it at most 1.5 units per
-## tick (4 when more than 12 away), less (v - 18 m/s) / 128 above 18 m/s.
-func _steer_analog(x: float) -> void:
-	var e := analog_target(x) - steer
-	if e > 0.0 and steer < 0.0: steer += min(e, -steer)
-	elif e < 0.0 and steer > 0.0: steer += max(e, -steer)
-	else:
-		var b := (v_long - 18.0) / 128.0 if v_long > 18.0 else 0.0
-		var r := (4.0 if abs(e) > 12.0 else 1.5) - b
-		steer += clampf(e, -r, r)
+	var pv := absf(clampf(x, -1.0, 1.0)) * STEER_STEPS
+	if pv <= 3.0: return 0.0
+	var w := (pv - 3.0) / (STEER_STEPS - 3.0) * 33.0        # 0 = dead zone edge (angle 0), k = T[k - 1]
+	var k := mini(int(w), 32)
+	var a0: float = 0.0 if k == 0 else STEER_TABLE[k - 1]
+	var a := lerpf(a0, STEER_TABLE[mini(k, 32)], w - float(k))
+	return a if x > 0.0 else -a
 
 ## Advances real time dt in fixed 1/30 s ticks.
 ## shift: the shift key held now (0 none, 1 down, 2 up); the car acts on a new press (0x48714).
@@ -875,16 +910,19 @@ func _tick(throttle: float, brake: float, steer_in: float, shift := 0) -> void:
 	wheelspin = false
 	speed_est = max(abs(vel.x), abs(vel.y)) + min(abs(vel.x), abs(vel.y)) / 4.0      # 0x40908
 	# input (0x10400, once per tick before the physics; v_long is still the previous tick's)
-	if not steer_input: pass
-	elif steer_analog: _steer_analog(steer_in)
+	if driver: steer = clampf(ctl_steer, -30.0, 30.0); shift = 0       # non-human driver: set directly
+	elif not steer_input: pass
+	elif steer_analog: steer = analog_target(steer_in)          # Reloaded: direct, no rate limit (0x4853c not used)
 	else: _steer_keys(signi(int(roundf(steer_in))) if abs(steer_in) >= 0.5 else 0)
 	# shift keys, then the pedals (0x48990 calls 0x48714 first); in R the throttle drives backwards.
 	# Both shift bits mean nitro: the control word reader clears them (0x49453)
 	timer_ticks += 1
 	if nitro_combo: shift = 0
 	_shift_keys(shift)
-	handbrake_on = handbrake                                    # 0x489e0 / 0x48ad2: control word bit 0x8000
-	if ramp_pedals: _pedals(throttle, brake)
+	handbrake_on = ctl_handbrake if driver else handbrake       # 0x489e0 / 0x48ad2: control word bit 0x8000
+	if driver: pedal_pos = clampi(ctl_throttle, 0, 255); brake_pos = clampi(ctl_brake, 0, 255)
+	elif pedal_analog: _pedals_direct(throttle, brake)          # Reloaded: direct (keys: the game's ramps below)
+	elif ramp_pedals: _pedals(throttle, brake)
 	else:
 		pedal_pos = int(round(clamp(throttle, 0.0, 1.0) * 255.0))
 		brake_pos = int(round(clamp(brake, 0.0, 1.0) * 255.0))

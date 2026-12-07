@@ -9,7 +9,7 @@ visual side (light, camera, car model, materials) in [GRAPHICS.md](GRAPHICS.md).
 **Status:** `car_model.gd` is a floating point port of the game's car physics (EXE `0x408e0`, see
 toolkit/docs/EXE.md "Car physics"): 30 Hz ticks, world velocity, velocity-cancelling axle forces with the PBS grip
 curves, friction circle, weight transfer, engine, rpm, wheelspin and automatic gearbox, drag and rolling
-resistance, pedal rates, steering input (keys and joystick), slide amounts and skid marks, 1.25 position
+resistance, pedal rates, steering input (keys; analog devices directly, a Reloaded deviation), slide amounts and skid marks, 1.25 position
 scale, ABS, traction control and the handbrake. Left out so far: the yaw controller of the rally mode, collisions
 between cars. On a track the parts that read the track data are active as well (see "Tracks").
 
@@ -49,7 +49,7 @@ the car starts in N. Automatic (default): `A` moves the selector up R → N → 
 gives N at any speed; R only by selecting it, and in R the throttle drives backwards). In D the gears change by
 the PBS shift points. Manual: `A` / `Z` one gear up / down, from 1st down to N and R. `T` (or the panel's
 checkbox, or `--manual` / `--auto`) switches between automatic and manual while driving; Reloaded starts with the
-manual gearbox and with the Enhanced patch's fine analog steering on (keyboard steering × 2 is off); the game takes it once per race
+manual gearbox (keyboard steering × 2 is off); the game takes it once per race
 from the player option (the manual has no 248/256 efficiency loss). With the race simulation on, the shift keys
 are ignored during the start countdown as in the game (see "Race start" below).
 
@@ -160,11 +160,24 @@ Approximated or missing:
 
 ## Steering
 
-The steering input is the game's (toolkit/docs/EXE.md "Steering input", emulated): the keys use the keyboard path
-`0x483e4` (target 27/256 circle, step from PBS `0x300` and the speed: slower at speed, turning in at half the
-step, centring at 4 ×), the gamepad's left stick the joystick path `0x4853c` (35 steps with a dead zone of 3,
-angle table, rate limited away from the centre, instant towards it). Whichever was used last steers. The HUD
-shows the device, the steering angle and the angle the front axle uses.
+Keys: the game's steering input (toolkit/docs/EXE.md "Steering input", emulated): the keyboard path `0x483e4`
+(target 27/256 circle, step from PBS `0x300` and the speed: slower at speed, turning in at half the step, centring
+at 4 ×); the pedal keys ramp with the game's rates (`0x48990`).
+
+**Reloaded deviation: direct analog input.** The game shapes every input with ramps / rate limits, also the
+joystick (`0x4853c`: 35 steps with a dead zone of 3, angle table, rate limited away from the centre, instant towards
+it) and the analog pedal axis (`0x48a80`: throttle up 76 / down 51 or 12 per tick, the brake with the PBS rates
+unless ABS). Reloaded keeps the shaping only for binary inputs (keys). Non-binary devices (gamepad stick and
+triggers; later wheels and pedals) are applied in the tick they arrive, without ramp or rate limit
+(`CarModel.steer_analog` / `pedal_analog`): steering angle +0x18 = `analog_target(x)`, a smooth symmetric curve
+through the game's angle table (0 inside the dead zone |x| < 3/35, then linear through 0 and the table values up to
+the game's largest joystick angle 28.5 units at full stick; unlike the game 0 at the centre, where the game's step 0
+is 0.2 units right); pedals = trigger × 255 (1.0 = 255), a pressed brake zeroes the throttle as on the game's axis.
+Everything after the input (the `0x40e05` speed term, the halving above brake pedal 200, the physics) is unchanged.
+Per input (steering, pedals) whichever device was used last acts. The HUD shows the steering device, the steering
+angle and the angle the front axle uses. The game's joystick rate limit is not ported any more (only the EXE
+comparison `verify/emu/steer_input.py` keeps a Python model of it); `CarModel.exe_analog_pedals` (test only, for
+`verify/aids.gd`'s analog brake case) keeps the game's analog pedal axis.
 
 Options:
 
@@ -174,7 +187,6 @@ Options:
   of 27.5 units), the car scrubs less speed, the lateral limit (`lat_max`) is reached all the same. Off =
   the game.
 - "Enhanced: keyboard steering × 2" = the patch option `steer=2` (PBS `0x300` × 2).
-- "Enhanced: fine analog steering" = the patch option `analog` (angle interpolated inside each joystick step).
 
 Skid marks follow the game's condition (`0x671dc`): per axle, slide amount (`+0x405/+0x409`) ≥ 60 with axle
 flag 1 or 2. On a flat road that is mainly locked-wheel braking (brake pedal > 245) and real slides; cornering

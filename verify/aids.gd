@@ -3,7 +3,8 @@ extends SceneTree
 # brake 0/1 or 0..1 (analog), steering key (1 = right as in the game, -1 = left, 0 = none), handbrake 0/1, shift key
 # 0 / 1 down / 2 up], ...]} -> --out=TXT, one line per tick in the game's sign convention:
 # v_long v_lat yaw rpm gear pedal brake slide_f slide_r front_flags rear_flags handbrake abs tc.
-# Start in gear (as the emulator harness), flat ground, keyboard steering, pedals with the game's rates.
+# Start in gear (as the emulator harness), flat ground, keyboard steering, pedals with the game's rates (analog values:
+# the game's analog axis, CarModel.exe_analog_pedals, not Reloaded's direct analog input).
 func _init() -> void:
 	var src := ""; var dst := ""
 	for a in OS.get_cmdline_user_args():
@@ -18,6 +19,7 @@ func _init() -> void:
 	car.tc_option = cfg.get("tc", false)
 	car.load_pbs(JSON.parse_string(FileAccess.get_file_as_string("res://cars/%s.json" % cfg.car)))
 	car.steer_input = true; car.steer_analog = false
+	car.exe_analog_pedals = true    # TEST ONLY: analog brake values take the game's analog axis 0x48a80 as in the EXE
 	var out := ""
 	for seg in cfg.sched:
 		for i in int(seg[0]):

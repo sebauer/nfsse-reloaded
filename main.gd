@@ -1045,11 +1045,10 @@ func _build_ui() -> void:
 	race_check.focus_mode = Control.FOCUS_NONE; race_check.button_pressed = race_end.enabled
 	race_check.toggled.connect(_set_race_sim)
 	box.add_child(race_check)
-	# fine analog steering (Enhanced patch) is on by default (Sebastian, 2026-12-03); keyboard steering x 2 and "Fix steering overflow" stay off
-	car.steer_kbd_mult = 1; car.analog_fine = true
+	# keyboard steering x 2 and "Fix steering overflow" are off by default; the gamepad is always direct (CarModel.steer_analog)
+	car.steer_kbd_mult = 1
 	for opt in [["Fix steering overflow (0x40e3c)", func(on: bool) -> void: car.fix_steer_overflow = on, car.fix_steer_overflow],
-			["Enhanced: keyboard steering × 2 (steer=2)", func(on: bool) -> void: car.steer_kbd_mult = 2 if on else 1, false],
-			["Enhanced: fine analog steering (analog)", func(on: bool) -> void: car.analog_fine = on, true]]:
+			["Enhanced: keyboard steering × 2 (steer=2)", func(on: bool) -> void: car.steer_kbd_mult = 2 if on else 1, false]]:
 		var cb := CheckBox.new(); cb.text = opt[0]; cb.focus_mode = Control.FOCUS_NONE; cb.button_pressed = opt[2]
 		cb.toggled.connect(opt[1]); box.add_child(cb)
 
@@ -1323,23 +1322,26 @@ func _input_axis() -> Array:
 	var thr := Input.get_action_strength("throttle")
 	var brk := Input.get_action_strength("brake")
 	var st := Input.get_action_strength("left") - Input.get_action_strength("right")
-	# steering device as in the game: keys (0x483e4) or joystick (0x4853c); the last one used wins
+	# steering and pedal devices: keys (the game's ramps, 0x483e4 / 0x48990) or the gamepad (Reloaded: direct analog input,
+	# CarModel.steer_analog / pedal_analog, no ramp); per input the last device used wins
 	if st != 0.0: steer_pad = false
+	if thr != 0.0 or brk != 0.0: pedal_pad = false
 	if Input.get_connected_joypads().size() > 0:
 		var j := Input.get_connected_joypads()[0]
 		var ax := -Input.get_joy_axis(j, JOY_AXIS_LEFT_X)
 		if abs(ax) > 0.05: steer_pad = true
 		if steer_pad: st = ax
-		thr = max(thr, Input.get_joy_axis(j, JOY_AXIS_TRIGGER_RIGHT))
-		brk = max(brk, Input.get_joy_axis(j, JOY_AXIS_TRIGGER_LEFT))
+		var tr := Input.get_joy_axis(j, JOY_AXIS_TRIGGER_RIGHT); var tl := Input.get_joy_axis(j, JOY_AXIS_TRIGGER_LEFT)
+		if thr == 0.0 and brk == 0.0 and (tr > 0.05 or tl > 0.05): pedal_pad = true
+		if pedal_pad: thr = tr; brk = tl
 	else:
-		steer_pad = false
+		steer_pad = false; pedal_pad = false
 	if shot_frames >= 0 and shot_seg >= 0:   # screenshot on a track segment: short run, straight on
-		thr = 1.0 if shot_frames < 60 and not shot_stand and not shot_brake else 0.0; st = shot_steer; steer_pad = false
+		thr = 1.0 if shot_frames < 60 and not shot_stand and not shot_brake else 0.0; st = shot_steer; steer_pad = false; pedal_pad = false
 		if shot_brake and shot_released < 0: brk = 1.0
 	elif shot_frames >= 0:   # scripted run for the screenshot: accelerate, then turn
-		thr = 1.0; st = 0.6 if shot_frames > 240 else 0.0; steer_pad = false
-	car.steer_analog = steer_pad
+		thr = 1.0; st = 0.6 if shot_frames > 240 else 0.0; steer_pad = false; pedal_pad = false
+	car.steer_analog = steer_pad; car.pedal_analog = pedal_pad
 	return [thr, brk, st]
 
 var cam_heading := 0.0       # camera heading (camera struct +0x78), follows the car's heading
@@ -1353,7 +1355,8 @@ var pan_slider: HSlider
 var look_back_on := true     # Reloaded: B looks back (LOOK_BACK_TIME); panel checkbox, --nolookback = off
 var look_back_t := 0.0       # chase views' turn, 0 = forward ... 1 = backwards (linear; eased in _update_camera)
 var hud_scale_slider: HSlider   # game panel: GameHud.element_scale (--hudscale=<0.4..1>)
-var steer_pad := false       # steering with the gamepad's left stick (the game's joystick path)
+var steer_pad := false       # steering with the gamepad's left stick (direct analog input, CarModel.steer_analog)
+var pedal_pad := false       # pedals with the gamepad's triggers (direct analog input, CarModel.pedal_analog)
 var gearbox_check: CheckBox  # automatic / manual gearbox (T)
 var abs_check: CheckBox      # player options ABS / traction control
 var tc_check: CheckBox

@@ -1,6 +1,8 @@
-"""Steering input 0x483e4 (keys) and 0x4853c (analog) in the EXE against a float model of what car_model.gd does
-(_steer_keys / _steer_analog), 20000 random states. usage: steer_input.py [car]
-The model here is a copy: if car_model.gd's steering input changes, change kb_model / an_model too."""
+"""Steering input 0x483e4 (keys) and 0x4853c (analog) in the EXE against a float model, 20000 random states.
+usage: steer_input.py [car]
+kb_model is a copy of car_model.gd's _steer_keys: if that changes, change kb_model too. an_model is the game's joystick
+path as the port had it (rate limit towards the stick's angle); NFSSE Reloaded no longer uses it (analog devices set the
+angle directly, CarModel.analog_target), so an_model only documents the EXE here (not reachable from car_model.gd)."""
 import sys,json,struct,random,math
 from common import *
 import emu,le

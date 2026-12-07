@@ -173,8 +173,14 @@ static reading, not checked by emulation or in the game.
   m/s under its profile); fixed, plus grip of crests / banks, friction circle in the backward pass, roll pull,
   brake eased while the front slides. Viper AL1 179.4 → 167.9 s, TR1 51.0 → 47.7 s; 128 runs: 34 → 0 wall ticks.
   `verify/ai_drive.gd` has a crest check (ZR1 AL1).
+- [x] Direct analog input + AI driver interface (2026-12-07, docs/PORT_STATUS.md "Steering", docs/AI_DRIVER.md):
+  gamepad stick and triggers act directly (no ramp / rate limit; Reloaded deviation, keys keep the game's shaping,
+  old joystick path and the "fine analog steering" checkbox removed); the AI sets steering angle, pedals and the
+  selector through `CarModel.drive_tick` / `set_selector`, decoupled from all player input. Steering reversals
+  (cause: pursuit heading measured against the node chord, stepping at every node) Viper AL1 1095 → 45, TR1 408 → 20;
+  front axle flips in the wrap gaps 463 → 47 (coming tick's speed, side kept). `--check` bounds reversals (150).
 - [ ] Driver feel to check in the game (owner): corner speed against the player, the racing line across both
-  directions, front-wheel twitching from the 0x40e05 wrap dithering (more steering reversals than stage 1).
+  directions, front wheels (should be calm now); gamepad feel without ramps (light smoothing needed?).
 - [ ] Stage 3: lane changes and overtaking by steering (`AiDriver.offset`, then into the profile), awareness of the
   player and of each other, more opponents and a grid, a strength setting in the UI (race setup), rubber band only
   if wanted.
@@ -182,8 +188,9 @@ static reading, not checked by emulation or in the game.
   nearest opponents (see the car lights follow-ups), opponent dots and positions on the HUD map, race positions.
 - [ ] Driver quality: flights predicted from node data only (stage 1: TR7 595 ... 605 landed off the line; the TR4
   node 436 slope glitch caps one node at 55 m/s). Minimum curvature is not minimum time (no late apex). Low-speed lateral limit underestimated
-  (6° slip criterion): hairpins slow. Front wheels can twitch where the 32-bit wrap of 0x40e05 leaves gaps (the
-  driver dithers); decide whether opponents follow the player's "Fix steering overflow" option.
+  (6° slip criterion): hairpins slow. The 32-bit wrap of 0x40e05 leaves gaps of unreachable front axle angles (the
+  driver holds one side, occasional 2-unit jumps); decide whether opponents follow the player's "Fix steering
+  overflow" option.
 - [ ] Opponent drawing: tunnel look (`set_daylight`) and live material settings are not applied to the opponent's
   model; no "Reflect scenery" probe for it (cost).
 - [ ] Open-road finish: the opponent just stops 25 nodes past the finish line; nothing compares finish times yet.

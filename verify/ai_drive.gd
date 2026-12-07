@@ -7,11 +7,14 @@ extends SceneTree
 #   --track=<T> (only this track)  --car=<CAR>  --strength=<0.3..1>  --laps=<n> (circuits)  --cal (print the
 #   calibration)  --trace (per-second log)
 # --check: PASS if each run reaches its end (AL1: stopped past the finish; TR1: one lap) without NaN, at most
-# WALL_MAX wall ticks and no recovery; and the crest check passes.
+# WALL_MAX wall ticks, at most REVERSALS_MAX steering reversals (a change of the steering angle +0x18 by more than 0.3
+# units per tick against the direction of the last such change, on the ground above 10 m/s) and no recovery; and the
+# crest check passes.
 # Crest check (default tracks only): ZR1 on AL1 up to node 360. Stage 1 braked from 68 to 56 m/s between nodes 320
 # and 350 (its lane line ended just past the crest, so the flight check capped the profile there). PASS if the profile
 # stays >= CREST_PROFILE_MIN over nodes 320 ... 355 and the car loses at most CREST_DROP_MAX m/s there.
 const WALL_MAX := 5
+const REVERSALS_MAX := 150         # 2026-12-07, direct input + interpolated line direction: AL1 45, TR1 18 (before: 1095 / 408)
 const CREST_PROFILE_MIN := 70.0
 const CREST_DROP_MAX := 3.0
 
@@ -36,7 +39,7 @@ func _init() -> void:
 	if tracks.size() > 1:
 		ok = _crest() and ok
 	if args.has("--check"):
-		print("ai_drive: %s (expect each run to reach its end, no NaN, wall ticks <= %d, no recovery; crest check)" % ["PASS" if ok else "FAIL", WALL_MAX])
+		print("ai_drive: %s (expect each run to reach its end, no NaN, wall ticks <= %d, steering reversals <= %d, no recovery; crest check)" % ["PASS" if ok else "FAIL", WALL_MAX, REVERSALS_MAX])
 		quit(0 if ok else 1)
 		return
 	quit()
@@ -106,7 +109,7 @@ func _run(track: String, pbs: Dictionary, strength: float, laps: int, trace: boo
 		what = "%d lap(s) %s" % [ai.laps, ", ".join(lt)]
 	else:
 		what = "stopped at segment %d/%d (finish line %d)" % [car.segment, road.count - 1, RaceEnd.finish_segment(road)]
-	var ok := done and not nan and walls <= WALL_MAX and ai.recoveries == 0
+	var ok := done and not nan and walls <= WALL_MAX and ai.recoveries == 0 and flips <= REVERSALS_MAX
 	print("%s %s strength %.2f: %s in %.1f s, vmax %.1f km/h, wall ticks %d, air ticks %d, recoveries %d, mean line error %.2f m, steering reversals %d, NaN %s, line built in %.0f ms" % [
 		track, pbs.get("_name", "?"), strength, what, t / 30.0, vmax * 3.6, walls, air, ai.recoveries,
 		lat_err / maxf(lat_n, 1.0), flips, nan, ai.build_ms])

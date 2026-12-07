@@ -58,8 +58,8 @@ float port of the original car physics, and draws them with modern lighting, sha
   and landing rebound).
 - **Cameras and screen:** free orbit of the chase camera, any window size with the HUD spread over the width,
   adjustable HUD scale.
-- **More precise steering:** a bug in the original's steering at high speed is fixed, and analog input (gamepad)
-  is finer.
+- **More precise steering:** a bug in the original's steering at high speed is fixed, and analog input (gamepad
+  stick and triggers) acts directly, without the original's ramps (the keyboard keeps them).
 - **Sound:** the original's sound behaviour is reproduced, with smoother transitions than the original engine
   produced (e.g. when entering and leaving tunnels).
 

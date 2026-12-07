@@ -1,12 +1,13 @@
 ## AI driver, stage 2 (Reloaded's own, not a port of the game's opponents): drives one CarModel along a TrackRoad
-## through the driver inputs only (throttle, brake, analog steering, the shift keys of the automatic), the same
-## arguments a human's input gives CarModel._tick. No teleporting, no speed or heading writes while driving; the
-## only exception is the recovery (a timed reset onto the road, see recover()).
+## through CarModel's driver interface only (drive_tick: steering angle +0x18, throttle and brake pedal 0..255;
+## set_selector: the automatic's selector), decoupled from every player input path (keys, gamepad, stick table, shift
+## keys); everything downstream of those quantities is the player's physics. No teleporting, no speed or heading
+## writes while driving; the only exception is the recovery (a timed reset onto the road, see recover()).
 ##
 ## How it works (docs/AI_DRIVER.md has the details and the numbers):
 ## - Calibration (calibrate(), once per car, cached): headless test drives of the car on flat ground measure what
 ##   this physics actually allows: the usable lateral acceleration v x yaw rate per speed (steering ramp at held
-##   speed, until the car slides), the braking deceleration per speed (analog brake at BRAKE_MAX) and the steering
+##   speed, until the car slides), the braking deceleration per speed (brake pedal BRAKE_MAX) and the steering
 ##   gain (path curvature per radian of effective steering angle, at 1.6 units or more) per speed.
 ## - Line: a racing line over the usable road width (both directions; the verges less LINE_MARGIN), the minimum
 ##   curvature path within those bounds (_relax: multi-level Gauss-Seidel on the squared second differences of the
@@ -23,19 +24,19 @@
 ##   heading error against the line (look-ahead grows with speed), less the bank's roll pull; the needed curvature
 ##   turned into an effective front axle angle with the calibrated gain (plus a correction integrated from the measured
 ##   yaw rate), then into the steering angle +0x18 by inverting the game's speed term (0x40e05, its 32-bit wrap
-##   included), then into an analog stick position through the joystick path (CarModel.steer_analog with the
-##   Enhanced fine table, analog_fine). In the air the steering holds the road's curve (no wind-up).
+##   included; in a gap of the wrap the side the steering is on is kept), set directly. The line's direction at the car
+##   is interpolated between the nodes' tangents (the chord's direction stepped at every node and flipped the steering
+##   every tick). In the air the steering holds the road's curve (no wind-up).
 ## - Pedals: target speed from the profile a short lead ahead; throttle = a learned holding pedal (integral) plus a
 ##   proportional part; brake = the deceleration the profile asks for (feed-forward) less a proportional part
-##   (analog, at most BRAKE_MAX: above pedal 200 the game halves the steering, 0x40e05; eased while the front slides).
-## - Gearbox: the automatic; the driver presses "up" (N -> D) once when it may start.
+##   (at most BRAKE_MAX = pedal 200: above it the game halves the steering, 0x40e05; eased while the front slides).
+## - Gearbox: the automatic; the selector is set to D (CarModel.set_selector) once the car may start.
 class_name AiDriver
 extends RefCounted
 
 const TICK := CarModel.TICK
-const BRAKE_MAX := 0.78            # analog brake pedal 199: below 200, where the steering would be halved (0x40e05)
-const THROTTLE_MAX := 0.999        # analog throttle (1.0 would take the keyboard ramp, 0x48990)
-const THROTTLE_TURN := 0.96        # pedal 245 while steering in first gear: no launch wheelspin (pedal > 250, 0x3f05b)
+const BRAKE_MAX := 200.0 / 255.0   # brake pedal 200 (physics: above 200 the game halves the steering, 0x40e05)
+const THROTTLE_TURN := 245.0 / 255.0   # throttle pedal 245 while steering in first gear: no launch wheelspin (pedal > 250, 0x3f05b)
 const CAL_SPEEDS := [6.0, 10.0, 15.0, 20.0, 25.0, 30.0, 35.0, 40.0, 45.0, 50.0, 55.0, 60.0, 65.0, 70.0, 75.0, 80.0, 85.0, 90.0]
 const CAL_SLIP_DEG := 6.0          # calibration: the car slides once the body slip angle passes this
 const TRIM_GAIN := 0.05           # per tick: share of the curvature error added to the steering correction
@@ -63,7 +64,7 @@ var road: TrackRoad
 var strength := 0.85               # fraction of the calibrated lateral / braking limit used (0.5 ... 1)
 var offset := 0.0                  # extra line offset (m, + = right), on top of the racing line (not in the profile)
 var keep_lane := false             # usable range = the right-hand lane only (open roads; for later stages with traffic)
-var hold := false                  # stand (the start countdown): no throttle, no shift
+var hold := false                  # stand (the start countdown): no throttle, selector stays in N
 var cal := {}
 
 var lat_lo := PackedFloat32Array() # usable range of the line per node (m from the node, + = right): car centre
@@ -79,7 +80,6 @@ var air := PackedByteArray()      # 1 = the car flies over this node at the prof
 var stop_node := -1                # open roads: stand still from this node on (-1: circuit)
 
 # state
-var shift_prev := 0
 var thr_hold := 0.6                # learned throttle that holds the speed (integral part of the pedal control)
 var steer_trim := 0.0              # slow yaw correction (radians of effective steering angle)
 var progress := 0.0                # nodes driven (unwrapped on circuits)
@@ -104,7 +104,7 @@ var _fl_land := 0
 ## its start place and call start_here().
 func setup(c: CarModel, r: TrackRoad, strength_ := 0.85) -> void:
 	car = c; road = r; strength = clampf(strength_, 0.3, 1.0)
-	car.steer_analog = true; car.analog_fine = true; car.steer_input = true
+	car.driver = true                  # CarModel's driver interface (drive_tick): no player input path
 	if not car.auto_shift: car.set_automatic(true)
 	cal = calibrate(car.pbs)
 	_kcap = PackedFloat32Array()         # v_for_curv's table belongs to the car
@@ -176,7 +176,7 @@ func _end_blend() -> void:
 var build_ms := 0.0                # time the cached line + profile took (ms; 0 = this driver did not build them)
 
 func restart() -> void:
-	shift_prev = 0; steer_trim = 0.0; stuck_t = 0.0; crash_t = 0.0; wrong_t = 0.0; thr_hold = 0.6
+	steer_trim = 0.0; stuck_t = 0.0; crash_t = 0.0; wrong_t = 0.0; thr_hold = 0.6
 	progress = float(car.segment); best_progress = progress
 	laps = 0; lap_ticks = PackedInt32Array(); _lap_start = 0; ticks = 0; finished = false
 
@@ -499,7 +499,8 @@ func car_f() -> float:
 	var u := road.along(s, car.pos) / maxf(slen[road.node(s)], 0.1)
 	return float(s) + clampf(u, -0.5, 1.5)
 
-## Inputs for the next tick: [throttle, brake, steer_in, shift] (CarModel._tick / step arguments).
+## Control quantities for the next tick: [steering angle +0x18 (units, + = left), throttle pedal 0..255, brake pedal
+## 0..255] (CarModel.drive_tick). The pedal logic below works in 0..1 and is scaled at the end.
 func inputs() -> Array:
 	var v := car.v_long
 	var f := car_f()
@@ -523,13 +524,13 @@ func inputs() -> Array:
 		# speed error, continuous into the throttle when the car is slower than the profile (dead band: no flicker)
 		var x := BRAKE_MAX * maxf(dec - 1.0, 0.0) / maxf(brake_decel(v), 1.0) - BRAKE_GAIN * e
 		if x > 0.02: brk = minf(x, BRAKE_MAX)
-		elif x < -0.02: thr = clampf(-x * 2.0, 0.0, clampf(thr_hold + 0.3 * e, 0.0, THROTTLE_MAX))
+		elif x < -0.02: thr = clampf(-x * 2.0, 0.0, clampf(thr_hold + 0.3 * e, 0.0, 1.0))
 	elif e < -0.3:
-		thr = clampf(thr_hold * (1.0 + e) / 0.7, 0.0, THROTTLE_MAX)   # lift
+		thr = clampf(thr_hold * (1.0 + e) / 0.7, 0.0, 1.0)   # lift
 	else:
 		# throttle: learned holding pedal + proportional part; the holding pedal adapts while the car is near its target
-		if e < 3.0: thr_hold = clampf(thr_hold + 0.004 * e, 0.3, THROTTLE_MAX)
-		thr = clampf(thr_hold + 0.3 * e, 0.0, THROTTLE_MAX)
+		if e < 3.0: thr_hold = clampf(thr_hold + 0.004 * e, 0.3, 1.0)
+		thr = clampf(thr_hold + 0.3 * e, 0.0, 1.0)
 	# front axle sliding (CarModel front_flags 4) while braking: ease off so the front tyres grip and steer again
 	if brk > 0.3 and car.front_flags & 4 != 0: brk = 0.3
 	if vt < 0.5 and v < 3.0: thr = 0.0; brk = 0.5               # the stop past the finish
@@ -538,9 +539,12 @@ func inputs() -> Array:
 	var kff := _curv_at(f + 1.25 * absf(v) * STEER_LEAD / 6.0)
 	var s := car.segment
 	var a := pts[road.node(s)]; var b := pts[road.node(s + 1)]
-	var dir := (b - a).normalized()
+	# the line's direction at the car: the tangents at both nodes interpolated along the segment (the chord's own
+	# direction steps by the curvature x 6 m at every node; x the look-ahead that flipped the steering every tick)
+	var u := clampf(f - float(s), 0.0, 1.0)
+	var dir := _tangent(s).lerp(_tangent(s + 1), u).normalized()
 	var rgt := Vector2(-dir.y, dir.x)
-	var err_r := (car.pos - a).dot(rgt) - offset                  # car right of the (offset) line, m
+	var err_r := (car.pos - a.lerp(b, u)).dot(rgt) - offset       # car right of the (offset) line, m
 	var psi := wrapf(car.heading - atan2(dir.x, dir.y), -PI, PI)    # car heading left of the line's direction
 	var kd := kff + 2.0 * (err_r - look * sin(psi)) / (look * look)   # wanted curvature, + = left
 	var alpha := atan2(err_r - look * sin(psi), look)
@@ -558,16 +562,19 @@ func inputs() -> Array:
 		steer_trim *= 0.9
 	eff += steer_trim
 	if not car.on_ground: eff = curv[road.node(car.segment)] / g     # in the air: hold the road's curve, no wind-up
-	var units := steer_for_eff(rad_to_deg(eff) * 256.0 / 360.0)
-	var st := stick_for(units)
+	# the tyres share their grip (friction circle, as in the backward pass): the brake pedal at most what the lateral
+	# acceleration the steering asks for leaves (the direct brake on a hop's landing slid a Viper on AL3 into the wall)
+	if brk > 0.0:
+		var ul := absf(kyaw) * v * v / maxf(lat_limit(absf(v)), 1.0)
+		brk = minf(brk, BRAKE_MAX * sqrt(maxf(1.0 - ul * ul, 0.0)))
+	var units := steer_for_eff(rad_to_deg(eff) * 256.0 / 360.0, _pedal(brk))
 	if absf(units) > 3.0 and car.gear == 0: thr = minf(thr, THROTTLE_TURN)
-	# --- gearbox: the automatic, N -> D with one press of "up" ---
-	var shift := 0
-	if not hold and car.selector != 3 and shift_prev != 2: shift = 2
-	shift_prev = shift
 	if hold: thr = 0.0; brk = 0.0
 	dbg = {"vt": vt, "e": e, "dec": dec, "alpha": alpha, "err": err_r, "units": units, "trim": steer_trim, "f": f, "eff": eff}
-	return [thr, brk, st, shift]
+	return [units, _pedal(thr), _pedal(brk)]
+
+static func _pedal(x: float) -> int:
+	return int(round(clampf(x, 0.0, 1.0) * 255.0))
 
 ## Path curvature (1/m, + = left) the roll pull of CarModel._roll_pull adds this tick: heading -= sin(roll) x v x
 ## (next node's heading - this one's) / 128 per tick, over the 1.25 x v / TICK metres of the tick.
@@ -575,6 +582,13 @@ func _roll_pull_curv() -> float:
 	if absf(car.roll_g) <= 3.0: return 0.0
 	var d := road.heading_step(car.segment)
 	return -sin(floorf(car.roll_g * 4.0) * TAU / 1024.0) * d / 128.0 * TICK / CarModel.POS_SCALE
+
+## The line's direction at node i: the chord from the node before to the node after (the end chord at open road ends).
+func _tangent(i: int) -> Vector2:
+	var i0 := i - 1; var i1 := i + 1
+	if not road.closed:
+		i0 = clampi(i0, 0, road.count - 2); i1 = clampi(i1, i0 + 1, road.count - 1)
+	return (pts[road.node(i1)] - pts[road.node(i0)]).normalized()
 
 ## The line's curvature at fractional node f (interpolated).
 func _curv_at(f: float) -> float:
@@ -584,11 +598,16 @@ func _curv_at(f: float) -> float:
 ## Steering angle +0x18 (units) that gives the effective front axle angle `eff` (units) in this tick's 0x40e05:
 ## x 1.5 below 12 m/s (brake pedal < 10), x 0.5 with the brake pedal over 200, else steer - (steer x v) / 128 with the
 ## game's 32-bit wrap (CarModel.fix_steer_overflow off): monotonic with gaps, solved by bisection.
-func steer_for_eff(eff: float) -> float:
-	var v := car.v_long
-	if car.speed_est < 12.0:
-		return clampf(eff / 1.5 if car.brake_pos < 10 else eff, -30.0, 30.0)
-	if car.brake_pos > 200: return clampf(eff * 2.0, -30.0, 30.0)
+## Speed, speed_est and brake pedal as the coming tick sees them (CarModel.v_long / speed_est are the last tick's: with
+## them the steering often landed on the wrong side of a wrap gap and the front axle angle jumped 2 units).
+func steer_for_eff(eff: float, brake_pedal := -1) -> float:
+	var h := car.heading
+	var v := car.vel.dot(Vector2(sin(h), cos(h)))                       # v_long of the coming tick (0x40d60)
+	var se := maxf(absf(car.vel.x), absf(car.vel.y)) + minf(absf(car.vel.x), absf(car.vel.y)) / 4.0   # 0x40908
+	var bp := car.brake_pos if brake_pedal < 0 else brake_pedal
+	if se < 12.0:
+		return clampf(eff / 1.5 if bp < 10 else eff, -30.0, 30.0)
+	if bp > 200: return clampf(eff * 2.0, -30.0, 30.0)
 	var lo := -30.0; var hi := 30.0
 	if _eff_of(hi, v) <= eff: return hi
 	if _eff_of(lo, v) >= eff: return lo
@@ -596,8 +615,12 @@ func steer_for_eff(eff: float) -> float:
 		var m := (lo + hi) * 0.5
 		if _eff_of(m, v) < eff: lo = m
 		else: hi = m
-	# in a gap of the wrap: the nearer side
-	return lo if absf(_eff_of(lo, v) - eff) <= absf(_eff_of(hi, v) - eff) else hi
+	# in a gap of the wrap (the wanted angle is unreachable): stay on the side the steering is on now (hysteresis over the
+	# whole gap; taking the nearer side each tick made the front axle angle flip by 2 units every few ticks)
+	if _eff_of(hi, v) - _eff_of(lo, v) > 0.1:
+		# 0.02 units off the edge, a margin for the speed's quantisation
+		return hi + 0.02 if car.steer >= (lo + hi) * 0.5 else lo - 0.02
+	return (lo + hi) * 0.5
 
 func _eff_of(steer: float, v: float) -> float:
 	var prod := int(steer * 65536.0) * int(floorf(v * 256.0))
@@ -608,22 +631,12 @@ func _eff_of(steer: float, v: float) -> float:
 func gain(v: float) -> float:
 	return maxf(_interp(cal.gain, v), 0.002)
 
-## Analog stick position for a steering angle (units of 1/256 circle, + = left): inverse of
-## CarModel.analog_target with the fine table, by bisection (the table is monotonic).
-func stick_for(units: float) -> float:
-	var lo := -1.0; var hi := 1.0
-	if car.analog_target(hi) <= units: return hi
-	if car.analog_target(lo) >= units: return lo
-	for _i in 22:
-		var m := (lo + hi) * 0.5
-		if car.analog_target(m) < units: lo = m
-		else: hi = m
-	return (lo + hi) * 0.5
-
 ## One physics tick: the inputs, the car's tick, then progress and recovery.
 func tick() -> void:
+	# gearbox: the automatic, the selector set to D directly once the car may start
+	if not hold and car.selector != 3: car.set_selector(3)
 	var i := inputs()
-	car._tick(i[0], i[1], i[2], i[3])
+	car.drive_tick(i[0], i[1], i[2])
 	ticks += 1
 	_watch()
 
@@ -684,7 +697,7 @@ func recover() -> void:
 
 ## What the car can do in this physics, measured by short headless drives on flat ground (cached per car):
 ## lat[i] = usable lateral acceleration v x yaw rate (m/s^2) at CAL_SPEEDS[i], brake[i] = deceleration with the
-## analog brake at BRAKE_MAX, vtop = top speed reached on the flat.
+## brake pedal BRAKE_MAX, vtop = top speed reached on the flat.
 static func calibrate(pbs: Dictionary) -> Dictionary:
 	var key: String = str(pbs.get("_name", "car"))
 	if _cal_cache.has(key): return _cal_cache[key]
@@ -692,7 +705,7 @@ static func calibrate(pbs: Dictionary) -> Dictionary:
 	# acceleration run to the top speed, then the brake run
 	var vtop := 0.0; var same := 0
 	for _t in 30 * 90:
-		c._tick(THROTTLE_MAX, 0.0, 0.0, 0)
+		c.drive_tick(0.0, 255, 0)
 		if c.v_long > vtop + 0.02: vtop = c.v_long; same = 0
 		else: same += 1
 		if same > 60: break
@@ -700,10 +713,9 @@ static func calibrate(pbs: Dictionary) -> Dictionary:
 	var cnt: Array = []; cnt.resize(CAL_SPEEDS.size()); cnt.fill(0)
 	var prev := c.v_long
 	for _t in 30 * 30:
-		c._tick(0.0, BRAKE_MAX, 0.0, 0)
+		c.drive_tick(0.0, 0, _pedal(BRAKE_MAX))
 		var a := (prev - c.v_long) * TICK; prev = c.v_long
 		if c.v_long < 2.0: break
-		if c.brake_pos < int(BRAKE_MAX * 255.0) - 2: continue      # pedal still ramping
 		var b := _bin(c.v_long)
 		brake[b] += a; cnt[b] += 1
 	for i in brake.size():
@@ -738,7 +750,7 @@ static func _test_car(pbs: Dictionary) -> CarModel:
 	var c := CarModel.new()
 	c.start_in_gear = true
 	c.load_pbs(pbs)
-	c.steer_analog = true; c.analog_fine = true
+	c.driver = true
 	return c
 
 static func _lat_test(pbs: Dictionary, v0: float) -> float:
@@ -746,14 +758,12 @@ static func _lat_test(pbs: Dictionary, v0: float) -> float:
 	c.set_speed(v0)
 	# settle the automatic's gear on a straight
 	for _t in 45:
-		c._tick(clampf(0.4 + (v0 - c.v_long) * 0.5, 0.0, THROTTLE_MAX), 0.0, 0.0, 0)
+		c.drive_tick(0.0, _pedal(0.4 + (v0 - c.v_long) * 0.5), 0)
 	c.set_speed(v0)
 	var best := 0.0; var bad := 0
-	var drv := AiDriver.new(); drv.car = c
 	for t in 150:
 		var units := 30.0 * t / 150.0
-		var st := drv.stick_for(units)
-		c._tick(clampf(0.4 + (v0 - c.v_long) * 0.5, 0.0, THROTTLE_TURN), 0.0, st, 0)
+		c.drive_tick(units, _pedal(minf(0.4 + (v0 - c.v_long) * 0.5, THROTTLE_TURN)), 0)
 		var v := c.v_long
 		if v < 2.0: break
 		var slip := rad_to_deg(atan2(absf(c.v_lat), v))
@@ -772,16 +782,15 @@ static func _gain_test(pbs: Dictionary, v0: float) -> float:
 	var c := _test_car(pbs)
 	c.set_speed(v0)
 	for _t in 45:
-		c._tick(clampf(0.4 + (v0 - c.v_long) * 0.5, 0.0, THROTTLE_MAX), 0.0, 0.0, 0)
+		c.drive_tick(0.0, _pedal(0.4 + (v0 - c.v_long) * 0.5), 0)
 	c.set_speed(v0)
-	c.steer_input = false
 	var wb: float = c.p.wheelbase
 	var want := clampf(6.0 * wb / (v0 * v0), 0.04, 0.06)            # radians of steer_eff (>= 1.6 units: below, a dead zone)
 	var drv := AiDriver.new(); drv.car = c
 	var sk := 0.0; var se := 0.0
 	for t in 60:
-		c.steer = drv.steer_for_eff(rad_to_deg(want) * 256.0 / 360.0)
-		c._tick(clampf(0.4 + (v0 - c.v_long) * 0.5, 0.0, THROTTLE_TURN), 0.0, 0.0, 0)
+		c.drive_tick(drv.steer_for_eff(rad_to_deg(want) * 256.0 / 360.0, 0),
+			_pedal(minf(0.4 + (v0 - c.v_long) * 0.5, THROTTLE_TURN)), 0)
 		if t >= 40:
 			sk += deg_to_rad(c.yaw * CarModel.YAW_UNIT) / maxf(c.v_long, 1.0)
 			se += deg_to_rad(c.steer_eff * 360.0 / 256.0)

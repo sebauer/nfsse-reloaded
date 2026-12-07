@@ -17,8 +17,19 @@ opponent starts at race clock 310 like the game's, 0x7d0a7). Without `--opponent
 
 ## Rules
 
-- Only driver inputs while driving: no teleporting, no writes to speed, heading or the steering angle. The car runs
-  through `CarModel._tick(throttle, brake, steer_in, shift)` exactly as the player's (`car_model.gd` is unchanged).
+- Only the driver's control quantities while driving: no teleporting, no writes to position, speed or heading.
+- The driver is decoupled from every player input path (keys and their ramps, the gamepad's direct analog input, the
+  stick table `analog_target`, the shift keys). It uses CarModel's **driver interface** (Reloaded's own, for a
+  non-human driver):
+
+  | call / field | sets |
+  |---|---|
+  | `drive_tick(steer_units, throttle_pedal, brake_pedal, hand := false)` | one tick with these quantities (= `control()` + `_tick`) |
+  | `control(...)`, fields `driver`, `ctl_steer`, `ctl_throttle`, `ctl_brake`, `ctl_handbrake` | `driver` on: `_tick` ignores its input arguments and sets the steering angle +0x18 = `ctl_steer` (units of 1/256 circle, + = left, clamped ±30), throttle pedal +0x3b1 and brake pedal +0x3b9 (0 ... 255) and the handbrake +0x3f5 as they are; no shift key |
+  | `set_selector(sel)` | the automatic's selector (1 = R, 2 = N, 3 = D) directly, through the same state changes as the selector moving there (N → D: first gear, clutch open for shift_ticks + 1) |
+
+  Everything downstream (the 0x40e05 speed term with its 32-bit wrap, the halving above brake pedal 200, gearbox,
+  aids, physics) is exactly the player's.
 - The one exception is the **recovery**: a timed reset onto the road (below).
 
 ## Calibration (what the car can do in this physics)
@@ -29,8 +40,8 @@ scratch car on flat ground, once per car (static cache, about 150 ms):
 
 | table (per speed 6 ... 90 m/s) | how |
 |---|---|
-| `lat`: usable lateral acceleration v × yaw rate (m/s²) | speed held, steering ramped 0 ... 30 units over 5 s through the same analog path; best value while the body slip angle stays below 6° and the speed above 80 % |
-| `brake`: deceleration (m/s²) | full-throttle run to top speed, then analog brake `BRAKE_MAX` (pedal 199) to a stop, binned by speed |
+| `lat`: usable lateral acceleration v × yaw rate (m/s²) | speed held, steering angle ramped 0 ... 30 units over 5 s; best value while the body slip angle stays below 6° and the speed above 80 % |
+| `brake`: deceleration (m/s²) | full-throttle run to top speed, then brake pedal `BRAKE_MAX` (200) to a stop, binned by speed |
 | `gain`: path curvature per radian of effective steering angle | steering angle +0x18 set directly for about 6 m/s² kinematic lateral acceleration but at least 0.04 rad (1.6 units), speed held, steady state |
 | `vtop` | top speed reached on the flat |
 
@@ -89,20 +100,45 @@ partly). `build_ms` holds it; `verify/ai_drive.gd` prints it.
   the lowest profile within 0.45 s + 4 m, which kept the car 2 ... 3 m/s under it all through every braking zone).
   Where the profile decelerates (more than 1.2 m/s²) or the car is more than 1 m/s too fast: brake pedal =
   BRAKE_MAX × (profile deceleration − 1) / calibrated deceleration − 0.4 × (vt − v), continuous into throttle when the
-  car is slower (dead band, no flicker). Else throttle = a learned holding pedal (integral, 0.3 ... 0.999) + 0.3 ×
+  car is slower (dead band, no flicker). Else throttle = a learned holding pedal (integral, 0.3 ... 1) + 0.3 ×
   (vt − v), or a lift just above the target. Stage 1 had no holding part: 0.4 at zero error, while holding a speed
   takes 0.6 ... 0.9 (measured on the flat, by gear), so the car sank under its target in every corner. Brake at most
-  0.78 = pedal 199 (above 200 the game halves the steering, 0x40e05), at most 0.3 while the front axle slides
-  (front_flags 4). Analog throttle at most 0.999 (1.0 would take the keyboard ramp; 0.96 while steering in 1st gear).
+  pedal 200 (physics: above 200 the game halves the steering, 0x40e05), at most 0.3 while the front axle slides
+  (front_flags 4), and at most BRAKE_MAX × √(1 − u²), u = the lateral acceleration the steering asks for / the
+  calibrated limit (friction circle, as in the backward pass; with the brake applied at once instead of ramped, a
+  Viper braking on the landing of a hop on AL3 slid into the wall without it). Throttle up to pedal 255 (245 while steering in 1st gear: no launch wheelspin). The pedal values
+  (0 ... 1 in the controller) are set as pedals 0 ... 255 directly: no ramps (stage 2 went through the analog input
+  path, whose throttle ramp made 1.0 unusable: 0.999 at most).
 - Steering: curvature = the line's curvature 0.15 s ahead (feed-forward) + pure pursuit of the error to the line:
-  2 (e − L sin ψ) / L² (e = distance right of the line, ψ = heading left of it, L = 5 m + 0.5 s of travel, 8 ... 55 m),
+  2 (e − L sin ψ) / L² (e = distance right of the line, ψ = heading left of it, L = 5 m + 0.5 s of travel, 8 ... 55 m;
+  the line's direction at the car is interpolated between the tangents of the two nodes, see "Steering reversals"),
   less the bank's roll pull (`CarModel._roll_pull`, 0x41565: on banked roads the heading turns by itself); → effective
   angle with the calibrated gain, plus a correction integrated from the measured yaw rate (0.05 per tick, up to
   ±0.3 rad: banks and braking change the gain up to 3 ×); → steering angle by inverting 0x40e05 (× 1.5 below
-  12 m/s, the speed term with the game's 32-bit wrap); → analog stick position by inverting `CarModel.analog_target`
-  with the Enhanced fine table (`analog_fine`), sent through the joystick path (`steer_analog`). In the air the
-  steering holds the road's curve.
-- Gearbox: the automatic. The driver presses "up" once (N → D) when it may start.
+  12 m/s, × 2 above brake pedal 200, the speed term with the game's 32-bit wrap, all with the speed and brake pedal
+  the coming tick uses), set directly (`drive_tick`). Where the wanted angle falls in a gap of the wrap, the side the
+  steering is on now is kept (0.02 units off the edge). In the air the steering holds the road's curve.
+- Gearbox: the automatic. `set_selector(3)` (N → D) once the car may start.
+
+## Steering reversals (2026-12-07)
+
+Measure (`verify/ai_drive.gd`, unchanged): a change of +0x18 by more than 0.3 units in one tick against the direction
+of the last such change, on the ground above 10 m/s. Stage 1: 62 on AL1; stage 2: 1095 (AL1) / 408 (TR1); with
+`fix_steer_overflow` on 1527, so the 32-bit wrap was not the cause.
+
+Cause, from a per-tick log of Viper AL1: the wanted effective angle itself flipped (1303 reversals of the controller
+output, a period-2 pattern ±1 unit at 50 ... 70 m/s, e.g. 4.1 / 5.2 / 4.2 / 5.3 units in successive ticks). The
+pursuit measured the heading error ψ against the chord from node s to s + 1; that direction steps by curvature ×
+6 m at every node (every 2 ... 3 ticks at speed), and the look-ahead L (≈ 45 m at 65 m/s) turns a 0.024 rad step into
+1.1 m of pursuit error, ≈ 2 units of steering. Fix: the line's direction at the car interpolated between the node
+tangents (and the error measured to the interpolated point): AL1 1131 → 43 reversals with the direct control.
+
+A second, smaller effect: the actual front axle angle (`steer_eff`, which the drawn wheels show) still flipped 463
+times on AL1 although +0x18 moved by hundredths: in the wrap's gaps (unreachable effective angles, 2 units wide) the
+driver took the nearer end each tick, and its speed was the last tick's `v_long`, so the gap edge (steer × v = 128)
+had moved. Fix: the coming tick's speed, the side the steering is on kept, 0.02 units margin: 463 → 47.
+
+`--check` fails above `REVERSALS_MAX` = 150 per run.
 
 ## Recovery
 
@@ -113,14 +149,15 @@ direct write to the car's position. Knocked-over props stay knocked over.
 
 ## Measured (headless, `verify/ai_drive.gd`, strength 0.85, 2026-12-07)
 
-| | stage 1 | stage 2 |
-|---|---|---|
-| Viper AL1 (start to the stop past the finish) | 179.4 s, 0 wall ticks | 167.9 s, 0 wall ticks |
-| Viper TR1 (one lap, standing start) | 51.0 s, 0 | 47.7 s, 0 |
-| ZR1 AL1 / TR1 | 181.0 s / 52.4 s, 0 / 0 | 168.0 s / 48.7 s, 0 / 0 |
-| ZR1 AL1 crest, nodes 320 ... 355 | 68 → 56 m/s (profile 56 at node 348) | 67.8 m/s through (profile ≥ 79) |
-| all 8 cars × 16 tracks (128 runs) | 19248 s, 34 wall ticks, 0 recoveries | 18035 s (−6.3 %), 0 wall ticks, 0 recoveries |
-| mean distance from the line (Viper AL1 / TR1) | 0.81 / 1.71 m | 0.16 / 0.18 m |
+| | stage 1 | stage 2 | stage 2 + driver interface (direct control, steering fixes) |
+|---|---|---|---|
+| Viper AL1 (start to the stop past the finish) | 179.4 s, 0 wall ticks | 167.9 s, 0 wall ticks | 167.7 s, 0 |
+| Viper TR1 (one lap, standing start) | 51.0 s, 0 | 47.7 s, 0 | 47.8 s, 0 |
+| ZR1 AL1 / TR1 | 181.0 s / 52.4 s, 0 / 0 | 168.0 s / 48.7 s, 0 / 0 | 168.1 s / 48.7 s, 0 / 0 |
+| ZR1 AL1 crest, nodes 320 ... 355 | 68 → 56 m/s (profile 56 at node 348) | 67.8 m/s through (profile ≥ 79) | 67.9 m/s through |
+| all 8 cars × 16 tracks (128 runs) | 19248 s, 34 wall ticks, 0 recoveries | 18035 s (−6.3 %), 0 wall ticks, 0 recoveries | 18025 s, 0 wall ticks, 0 recoveries |
+| steering reversals Viper AL1 / TR1 | 62 / ? | 1095 / 408 | 45 / 20 (128 runs: at most 112, mean 57) |
+| mean distance from the line (Viper AL1 / TR1) | 0.81 / 1.71 m | 0.16 / 0.18 m | 0.18 / 0.19 m |
 
 Corner minimum speeds, Viper (stage 1 lane line → stage 2 racing line; profile minimum in brackets): AL1 nodes
 612 ... 635 33.1 (35.3) → 45.9 (46.8) m/s, 653 ... 670 39.6 (43.8) → 46.8 (47.3), 790 ... 812 39.0 (47.8) → 51.8
@@ -136,9 +173,8 @@ below 20 m/s (9.3 at 15 m/s, really 15 ... 17). `strength` 0.85 costs 8 % corner
 ## Known limits
 
 - The steering's speed term wraps in 32 bits (0x40e05, `fix_steer_overflow` off as for the player): some effective
-  angles are unreachable at speed; the driver dithers between the two ends (about ±0.4 units every few ticks, now
-  more often than in stage 1: ~1100 small steering reversals on AL1 against 62), which can make the drawn front
-  wheels twitch.
+  angles are unreachable at speed (gaps of 2 units); the driver holds one side of a gap until the pursuit asks for
+  the other, so the front axle angle still jumps by 2 units now and then (47 times on Viper AL1).
 - Flights are predicted from the node data only; the slope glitch at TR4 node 436 still caps one node at 55 m/s.
 - Low-speed lateral limits are underestimated (slip criterion), so hairpins are taken slowly.
 - Minimum curvature is not minimum time (no late apex, no use of the exit acceleration).
