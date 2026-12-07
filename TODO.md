@@ -277,6 +277,12 @@ static reading, not checked by emulation or in the game.
   shares the horizon scale with the main view.
 - [ ] Chase views: horizon at about 48 % of the 4:3 frame vs about 44 % in the game (the game draws a
   640x384 window below the 32-row bar).
+- [ ] Chase camera moves up and down when driving uphill / downhill (the author, 2026-12-07). Compare the camera
+  height and pitch on slopes with the game (`0x136b0`, see also the missing ground clamp below); cause not
+  investigated yet.
+- [ ] Look back (B) while driving uphill puts the camera below the road surface, so nothing is visible (the author,
+  2026-12-07). Probably the turned camera ignores the slope behind the car (**unconfirmed**); check that downhill
+  and the other chase views behave too.
 - [ ] Chase camera: the "at most 6 m above ground" clamp (`0x13e9a`) **missing**; whether `0x136b0` runs per
   tick or per frame is **unconfirmed**. Road cameras (modes 4+) **missing**.
 - [ ] Cockpit: radar lights stay dark (no police); speedometer always mph; needles not snapped to pixels;
