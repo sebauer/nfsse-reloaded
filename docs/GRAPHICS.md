@@ -892,7 +892,9 @@ algorithm: docs/LIGHTING.md 1.5 and 2.3; check: `verify/track_lights.gd` section
 
 Reloaded only (the game has no car lights; 2026-12-06, to be checked by the author in the game): `car_lights.gd`.
 Headlights and tail lights come on in dark scenes (`LIGHT_SCENE` `"dark"`: TR3, TR4, TR7 and every T variant) and in
-tunnels (the car's tunnel amount), panel "Headlights" Auto / On / Off. Brake lights glow strongly on every track.
+tunnels (Auto like a real car's light sensor since 2026-12-07: on after 1 s on tunnel nodes, whatever the tunnel's
+length, off 2 s after leaving, by the car's own segment and game time; docs/LIGHTING.md 1.8), panel "Headlights"
+Auto / On / Off. Brake lights glow strongly on every track.
 
 - **Beams:** two SpotLight3D (player car) with a procedural low-beam projector: an even road stretch from 4 m,
   falling to 35 % at 40 m and out by the range (60 m), a sharp cut-off just below the horizon rising on the kerb side,
