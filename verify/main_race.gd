@@ -1,5 +1,5 @@
 extends SceneTree
-# main.gd with the race simulation switched on through its checkbox: the countdown starts at the reset, the HUD
+# main.gd with the race simulation switched on through set_race (as "Configure Race…" / --race): the countdown starts at the reset, the HUD
 # shows the start lights, the start camera runs and ends, the car stands until the green light, the HUD clock
 # follows the race clock; switched off again: no countdown. Run with and without a track:
 #   Godot --headless --path . -s res://verify/main_race.gd -- --track=AL1
@@ -17,7 +17,7 @@ func _process(_d: float) -> bool:
 	var car: CarModel = main.get("car")
 	var hud: GameHud = main.get("game_hud")
 	if f == 3:
-		(main.get("race_check") as CheckBox).button_pressed = true      # _set_race_sim(true): reset + countdown
+		main.call("set_race", true)      # _set_race_sim(true): reset + countdown
 		p0 = car.pos
 		print("race on: clock %d, counting %s, lights %s, start camera %s, track %s" % [
 			rs.clock, rs.counting(), rs.lights_shown(), rs.intro, car.track != null])
@@ -28,7 +28,7 @@ func _process(_d: float) -> bool:
 		for l in log: print(l)
 		var ok := rs.clock > 360 and not rs.intro and not rs.lights_shown() and (car.pos - p0).length() < 0.05 \
 				and absf(hud.clock - rs.race_time()) < 1e-6
-		(main.get("race_check") as CheckBox).button_pressed = false
+		main.call("set_race", false)
 		ok = ok and not rs.counting() and not rs.intro and not rs.lights_shown()
 		print("main_race: %s (clock %d, race time %.2f s, car moved %.3f m)" % ["PASS" if ok else "FAIL", rs.clock,
 			rs.race_time(), (car.pos - p0).length()])

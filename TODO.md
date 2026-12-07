@@ -56,7 +56,7 @@ static reading, not checked by emulation or in the game.
   the handbrake ported it turns the car across the road: AL1 at 237 km/h stops after 8.1 s, no crash); mode 8 (CL3
   redwoods) mirror colour; circuits have no laps, so they never finish. The crash-mode walls per mode (`0x1d173`,
   ceiling in mode 4 `0x1d364`) are in with the crash mode.
-- [x] Race simulation option (panel checkbox / `--race`, default off): the race-end logic of `race_end.gd` (finish
+- [x] Race simulation option (panel "Configure Race…" / "Cancel Race", `--race`, default off; the checkbox was removed 2026-12-07): the race-end logic of `race_end.gd` (finish
   take-over, start-area hold, HUD FINISHED / NOT RACING) runs only with it on (`RaceEnd.enabled`). Always on: a
   car that leaves an open road (2 m past the last node or behind node 0, or 10 m below the road) is reset to the
   start as with R; this replaced the old hold at the last node. The start countdown (`race_start.gd`) hangs on
@@ -183,8 +183,8 @@ static reading, not checked by emulation or in the game.
   directions, front wheels (should be calm now); gamepad feel without ramps (light smoothing needed?).
 - [x] Race setup popup (2026-12-07, `race_setup.gd`): "Configure Race…" in the game panel, a shortcut for test races:
   Time trial or Duel (one opponent), track, variant, player car, opponent car, opponent strength 0.6 ... 1 (also
-  `--strength=`); "Start race" applies through main.gd's handlers, race simulation on, countdown; "End race" = free
-  driving. No results, positions or laps. Check `verify/race_setup.gd` (not in run_all.sh). Steering keys still act
+  `--strength=`); "Start race" applies through main.gd's handlers, race simulation on, countdown; the panel's "Cancel Race"
+  (beside it, enabled only during a race) = free driving. No results, positions or laps. Check `verify/race_setup.gd` (not in run_all.sh). Steering keys still act
   on the car while the popup is open (no pause).
 - [ ] Stage 3: lane changes and overtaking by steering (`AiDriver.offset`, then into the profile), awareness of the
   player and of each other, more opponents and a grid, rubber band only

@@ -1,8 +1,8 @@
 ## "Configure Race…" popup (game panel button, `--racesetup` opens it at startup): a shortcut to start a test race.
 ## Mode Time trial (no opponent) or Duel (one AI opponent, opponent.gd), track and variant, player car, opponent car
 ## and strength (AiDriver.strength). "Start race" applies it through main.gd's own handlers (the panel stays in sync),
-## turns the race simulation on and restarts at the start with the countdown; "End race" switches the race
-## simulation off and removes the opponent (free driving). Nothing else: no results, laps or positions.
+## turns the race simulation on and restarts at the start with the countdown; the panel's "Cancel Race" (end_race)
+## switches the race simulation off and removes the opponent (free driving). Nothing else: no results, laps or positions.
 ## Every control has focus_mode NONE like the panel's, so no key stays captured after the popup closes.
 class_name RaceSetup
 extends PopupPanel
@@ -18,7 +18,6 @@ var car_select: OptionButton       # main.car_files
 var opp_select: OptionButton       # main.car_files
 var strength_slider: HSlider
 var strength_label: Label
-var end_button: Button
 
 func _init(main_: Node) -> void:
 	main = main_
@@ -50,7 +49,6 @@ func _init(main_: Node) -> void:
 	note.text = "Start race: race simulation on, back to the start with the countdown"
 	note.modulate.a = 0.7; box.add_child(note)
 	var row := HBoxContainer.new(); row.alignment = BoxContainer.ALIGNMENT_END; box.add_child(row)
-	end_button = _button(row, "End race (free driving)", func() -> void: end_race(); hide())
 	_button(row, "Cancel", hide)
 	_button(row, "Start race", func() -> void: apply(_selection()); hide())
 
@@ -102,7 +100,6 @@ func _update_enabled() -> void:
 	var duel := mode_select.selected == 1
 	opp_select.disabled = not duel; strength_slider.editable = duel
 	strength_label.modulate.a = 1.0 if duel else 0.5
-	end_button.disabled = not (main.race_check.button_pressed or main.opponent != null)
 
 func _selection() -> Dictionary:
 	var oi := opp_select.selected
@@ -124,10 +121,9 @@ func apply(sel: Dictionary) -> void:
 	if ci >= 0 and ci != main.car_select.selected:
 		main.car_select.select(ci); main._on_car_selected(ci)
 	main.set_opponent(sel.get("opponent", ""), sel.get("strength", STRENGTH_DEFAULT))
-	if main.race_check.button_pressed: main._reset()          # already on: only back to the start, countdown again
-	else: main.race_check.button_pressed = true               # _set_race_sim(true): reset with the countdown
+	main.set_race(true)                                       # race simulation on: back to the start, countdown
 
 ## Back to free driving: race simulation off, no opponent.
 func end_race() -> void:
 	main.set_opponent("", 0.0)
-	main.race_check.button_pressed = false
+	main.set_race(false)

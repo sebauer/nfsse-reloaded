@@ -64,7 +64,8 @@ var phys_panel: PanelContainer   # the car's physics panel (PBS sliders, export)
 var sound_view := 0          # 0 = sound follows the view (cockpit sound in modes 0 and 1), 1 = always cockpit, 2 = always outside
 var race_end := RaceEnd.new()  # the game's take-over before the start area / past the finish of an open road
 							   # (only with the race simulation on), and the reset after leaving the road (always)
-var race_check: CheckBox       # "Race simulation" (--race): the game's race logic, default off (_set_race_sim)
+var race_on := false           # race simulation running (--race, "Configure Race…", set_race): the game's race logic
+var cancel_race_btn: Button    # "Cancel Race" beside "Configure Race…": enabled only while a race runs
 var race_start := RaceStart.new()  # race clock, start countdown and lights, start camera (race simulation only)
 var scene_light: SceneLight   # Reloaded: sun, ambient, bloom, haze per track and their panel rows (scene_light.gd)
 var sun: DirectionalLight3D  # = scene_light.sun
@@ -277,7 +278,7 @@ func _ready() -> void:
 		if a.begins_with("--seg="): shot_seg = int(a.substr(6))
 		if a == "--nopanel": ui_panel.visible = false; phys_panel.visible = false
 		if a == "--physics": phys_panel.visible = true                                     # open the physics panel
-		if a == "--race": race_check.button_pressed = true                                 # race simulation on
+		if a == "--race": set_race(true)                                                   # race simulation on
 		if a == "--stand": shot_stand = true
 		if a == "--print-fps": DisplayServer.window_set_vsync_mode(DisplayServer.VSYNC_DISABLED)
 		if a == "--brake": shot_brake = true
@@ -995,6 +996,14 @@ func _build_ui() -> void:
 	variant_select.tooltip_text = "Variant: the game's other texture sets of this track (tracks/<T>/var/; build_assets.py)"
 	var track_row := HBoxContainer.new(); track_row.add_child(track_select); track_row.add_child(variant_select)
 	box.add_child(track_row)
+	# race: "Configure Race…" popup (race_setup.gd) and "Cancel Race" (back to free driving, RaceSetup.end_race)
+	race_setup = RaceSetup.new(self); add_child(race_setup)
+	var race_row := HBoxContainer.new(); box.add_child(race_row)
+	var rs_btn := Button.new(); rs_btn.text = "Configure Race…"; rs_btn.focus_mode = Control.FOCUS_NONE
+	rs_btn.pressed.connect(race_setup.open); race_row.add_child(rs_btn)
+	cancel_race_btn = Button.new(); cancel_race_btn.text = "Cancel Race"; cancel_race_btn.focus_mode = Control.FOCUS_NONE
+	cancel_race_btn.pressed.connect(race_setup.end_race); race_row.add_child(cancel_race_btn)
+	cancel_race_btn.disabled = not race_on
 	_scan_tracks()
 	_scan_variants("")
 	cam_select = OptionButton.new(); cam_select.focus_mode = Control.FOCUS_NONE
@@ -1056,13 +1065,6 @@ func _build_ui() -> void:
 	tc_check.toggled.connect(func(on: bool) -> void: car.tc_option = on)
 	box.add_child(tc_check)
 	_update_aid_checks()
-	race_check = CheckBox.new(); race_check.text = "Race simulation (finish take-over, start area)"
-	race_check.focus_mode = Control.FOCUS_NONE; race_check.button_pressed = race_end.enabled
-	race_check.toggled.connect(_set_race_sim)
-	box.add_child(race_check)
-	race_setup = RaceSetup.new(self); add_child(race_setup)
-	var rs_btn := Button.new(); rs_btn.text = "Configure Race…"; rs_btn.focus_mode = Control.FOCUS_NONE
-	rs_btn.pressed.connect(race_setup.open); box.add_child(rs_btn)
 	# keyboard steering x 2 and "Fix steering overflow" are off by default; the gamepad is always direct (CarModel.steer_analog)
 	car.steer_kbd_mult = 1
 	for opt in [["Fix steering overflow (0x40e3c)", func(on: bool) -> void: car.fix_steer_overflow = on, car.fix_steer_overflow],
@@ -1404,6 +1406,11 @@ func _set_race_sim(on: bool) -> void:
 	race_end.enabled = on; race_start.enabled = on
 	if on: _reset()
 	else: race_start.end_intro()
+
+## Starts (on: back to the start with the countdown) or ends the race simulation; keeps "Cancel Race" in sync.
+func set_race(on: bool) -> void:
+	race_on = on; _set_race_sim(on)
+	if cancel_race_btn != null: cancel_race_btn.disabled = not on
 
 ## Back to the start: the origin of the test ground or the start of the track.
 func _reset() -> void:

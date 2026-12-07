@@ -22,7 +22,7 @@
 ## Reloaded: the take-over sets `car.handbrake` (the input the car tick copies into +0x3f5), which overrides the
 ## player's handbrake key as 0x10180 overrides the key input in the game.
 ##
-## Race simulation (Reloaded option, main.gd checkbox "Race simulation" / `--race`, default off): `enabled`
+## Race simulation (Reloaded option, main.gd set_race: "Configure Race…" / `--race`, default off): `enabled`
 ## switches the race logic above on. Off, nothing of it runs: no race status, no start-area hold, no take-over.
 ## The start countdown (race_start.gd, `start`) hangs on the same switch: step() gates the shift keys and
 ## advances its race clock once per tick.

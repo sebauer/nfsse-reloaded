@@ -53,7 +53,7 @@ manual gearbox (keyboard steering × 2 is off); the game takes it once per race
 from the player option (the manual has no 248/256 efficiency loss). With the race simulation on, the shift keys
 are ignored during the start countdown as in the game (see "Race start" below).
 
-Race simulation (panel checkbox "Race simulation", or `--race`; default off): switches on the game's race logic:
+Race simulation (panel "Configure Race…" → Start race, or `--race`; "Cancel Race" ends it; default off): switches on the game's race logic:
 the race start (countdown, start lights, start camera, see "Race start" below) and the end of the open roads
 (finish take-over and start-area hold, see "Ends of the open roads" below). Switching it on puts the car back at
 the start and starts the countdown; so does every reset (`R`) and track change while it is on. Off, the car

@@ -1,5 +1,5 @@
 ## The game's race start: the race clock, the start countdown with its lights and the start camera. Runs only
-## with the race simulation on (`enabled`, main.gd checkbox "Race simulation" / `--race`); off, the clock still
+## with the race simulation on (`enabled`, main.gd set_race: "Configure Race…" / `--race`); off, the clock still
 ## counts but nothing is gated and the HUD keeps its own clock (Reloaded's behaviour before the option).
 ##
 ## Game (static reading; lights, shift keys and clock format emulated by verify/emu/start_lights.py):
