@@ -3,8 +3,8 @@
 ## rim, so both stay readable on bright and dark scenery. Placed at the left: below the debug text block (F3,
 ## debug_overlay.gd; else below the game HUD's bar) and above the game HUD's tachometer (bottom left; the strip ends
 ## above it). Open roads: a tall strip down the left edge; circuits: a compact square. The track is turned to fit
-## the space (the angle with the largest scale, in TURN_STEP steps; always the same way up: open roads start at the
-## bottom and run upwards, circuits have the start / finish below the centre) and drawn once into a child canvas item; only
+## the space: open roads with the start straight below the finish (a line from bottom to top); circuits by the angle
+## with the largest scale, in TURN_STEP steps, with the start / finish below the centre. Drawn once into a child canvas item; only
 ## the dots and labels are redrawn per frame, and nothing runs while the map is hidden.
 ## Cars: main.gd passes a list of entries, one per CarModel: {car: CarModel, kind: "player" / "opponent" /
 ## "traffic" / "police", colour: Color (optional)}. The nearest opponent ahead and behind the player (along the
@@ -21,7 +21,7 @@ extends Control
 const MARGIN := 8.0                 # from the window's left edge, the text block above and the tachometer below
 const STRIP_WIDTH := 0.2            # open roads: the strip's width as a share of the window width
 const CIRCUIT_SIZE := 0.34          # circuits: the square's side as a share of the window height
-const TURN_STEP := 3                # degrees between the tried turns of the track
+const TURN_STEP := 3                # degrees between the tried turns of the track (circuits)
 const LINE_W := 2.0                 # px at 900 rows (all sizes scale with the window height / REF_H)
 const REF_H := 900.0
 const DOT_R := 2.0                  # dot radius (px at 900 rows): the line is LINE_W wide
@@ -97,14 +97,21 @@ func _build(r: Rect2) -> void:
 	_arc.resize(road.count); _arc[0] = 0.0
 	for i in range(1, road.count): _arc[i] = _arc[i - 1] + road.pos[i].distance_to(road.pos[i - 1])
 	_length = _arc[road.count - 1] + (road.pos[0].distance_to(road.pos[road.count - 1]) if road.closed else 0.0)
-	# a full turn is tried, but only turns that keep the map the same way up whatever the window's shape: open roads
-	# start below the finish (the drive runs upwards), circuits have the start / finish below the track's centre
+	# the same way up whatever the window's shape: open roads start straight below the finish, circuits try a full
+	# turn and keep the start / finish below the track's centre
 	var best := -1.0
 	var p0 := Vector2(road.pos[0].x, -road.pos[0].z)
 	var fin := road.pos[RaceEnd.finish_segment(road)] if not road.closed else road.pos[0]
 	var p1 := Vector2(fin.x, -fin.z)
-	for deg in range(0, 360, TURN_STEP):
-		var t := Transform2D(deg_to_rad(deg), Vector2.ZERO)
+	# open roads: one turn only, the start straight below the finish (the road reads as a line from bottom to top)
+	var turns: Array = []
+	if road.closed:
+		for deg in range(0, 360, TURN_STEP): turns.append(deg_to_rad(deg))
+	else:
+		var d := p1 - p0
+		turns.append(-PI / 2.0 - atan2(d.y, d.x))
+	for a: float in turns:
+		var t := Transform2D(a, Vector2.ZERO)
 		var lo := Vector2(INF, INF); var hi := -lo
 		for p in road.pos:
 			var q := t * Vector2(p.x, -p.z)       # Reloaded heading 0 = +z: up on the map at turn 0
