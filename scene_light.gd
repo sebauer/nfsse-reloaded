@@ -51,7 +51,10 @@ const AMBIENT_ENERGY := 0.4
 ## from the horizon picture).
 ## "dark": true (Reloaded, car_lights.gd): a dark scene, the car's headlights and tail lights are on in "Headlights"
 ## Auto. Set on the night / dusk / stormy tracks TR3, TR4, TR7 and on every T variant (evening / overcast); elsewhere
-## they come on in tunnels only (by the car's tunnel amount). A variant entry inherits the track's (light_scene).
+## they come on in tunnels only (CarLights.auto_step: after HEAD_AUTO_ON_S on tunnel nodes). A variant entry inherits
+## the track's (light_scene).
+## "tunnel_ambient" (Reloaded, default TUNNEL_AMBIENT_MIN): the ambient factor at full tunnel darkness (see the
+## "Tunnels" notes below), CY2 0.5.
 ## "head" (Reloaded, car_lights.gd, default 1.0): × the headlight beams and lens glow in this scene (with "Headlight
 ## strength"), not the tail / brake glow. 0.5 on every T variant (dusk / overcast: full beams killed the mood; the
 ## author, 2026-12-06); the night tracks TR3, TR4, TR7 keep 1.
@@ -61,6 +64,7 @@ const AMBIENT_ENERGY := 0.4
 const LIGHT_SCENE := {
 	"AL1": {"haze": 0.0}, "AL2": {"haze": 0.0}, "AL22": {"haze": 0.0}, "AL3": {"haze": 0.0},
 	"CY1": {"haze": 0.0}, "TR2": {"haze": 0.0},
+	"CY2": {"tunnel_ambient": 0.5},          # first guess, untuned: the big tunnel (592-767) darker, its lamps carry it
 	"TR3": {"ambient": 0.75, "sun": 1.0, "haze": 0.004, "dark": true,      # light guess, untuned; misty ("enchanted")
 		"sun_rot": Vector3(-50, -180, 0)},   # sun rays at the picture's right edge (mirrored: heading 180)
 	"TR5": {"sun_rot": Vector3(-35, 0, 0)},  # the sun disc at x = 0 (mirrored: whole at heading 0, drawn at 22°); 35° = compromise between the drawn sun and brightness
@@ -175,7 +179,9 @@ const SHADOW_CONTRAST_MIN_SIN := 0.05
 ## alone (its shadow does the portals); the sky picture, the tunnel lights and the car's lamps are not scaled.
 ## Off since 2026-12-07 (1.0): the long tunnels (AL1, AL3, CL2) keep their painted dark road again ("keep" in the
 ## list; the bright road under dark painted walls looked wrong, AL3 seg 612), so no extra darkening is needed; the
-## mechanism stays for tuning (< 1 darkens every long tunnel on top of its painting).
+## mechanism stays for tuning (< 1 darkens every long tunnel on top of its painting). Per track / variant:
+## LIGHT_SCENE "tunnel_ambient" (default TUNNEL_AMBIENT_MIN; a variant inherits the track's): CY2 0.5 (its 1058 m
+## tunnel 592-767 has no painted roof shadow to keep and lamps of its own, lights/tunnels_CY2.json; first guess, 2026-12-07).
 const TUNNEL_AMBIENT_MIN := 1.0
 ## Sun shadow (Godot's defaults, bias 0.1 / normal bias 2.0 over 100 m in 4 splits, let the car's shadow
 ## start well away from the tyres: peter-panning). Small biases need sharp near splits; the car at the chase
@@ -279,6 +285,7 @@ var haze_label: Label
 var haze_auto_color := Color(0.7, 0.75, 0.8)   # mean colour of the horizon picture at its skyline (main.gd _set_horizon)
 var ambient_track := AMBIENT_ENERGY   # the ambient apply() worked out (before the tunnel darkness)
 var tunnel_dark := 0.0                 # TrackModes.tunnel_dark of the camera (set_tunnel_dark)
+var tunnel_amb_min := TUNNEL_AMBIENT_MIN   # LIGHT_SCENE "tunnel_ambient" of the track and variant (apply)
 
 ## Sets the light part of main.gd's environment `e` (ambient source and colour, linear tonemapping, glow, fog) and
 ## makes the sun (default direction and energy, shadow biases, soft shadows, shadow distance), then the coat's sun.
@@ -451,6 +458,7 @@ func sun_sin_elevation() -> float:
 func apply() -> void:
 	var ls := light_scene(track_name, variant)
 	dark = bool(ls.get("dark", false))
+	tunnel_amb_min = float(ls.get("tunnel_ambient", TUNNEL_AMBIENT_MIN))
 	if car_lights != null: car_lights.scene_head = float(ls.get("head", 1.0))
 	apply_sun_dir()
 	if sun.rotation_degrees != sun_shadow_rot:      # only after a sun slider moved: main.gd turns the prop shadows
@@ -463,7 +471,7 @@ func apply() -> void:
 	var floored := shadow_floor(bright, sun_sin_elevation(), shadow_min * float(ls.get("shadow_min", 1.0)))
 	var fin := contrast_light(floored, sun_sin_elevation(), ce)
 	ambient_track = fin.x
-	env.ambient_light_energy = tunnel_ambient(fin.x, tunnel_dark)
+	env.ambient_light_energy = tunnel_ambient(fin.x, tunnel_dark, tunnel_amb_min)
 	env.ambient_light_color = ls.get("ambient_color", AMBIENT_COLOR)
 	sun.light_energy = fin.y
 	sun.light_color = ls.get("sun_color", Color.WHITE)
@@ -491,16 +499,17 @@ func apply() -> void:
 		sun_heading_label.text = "Sun heading %.0f° (track %.0f°)" % [eh.y, se.y]
 		sun_elev_slider.set_value_no_signal(eh.x); sun_heading_slider.set_value_no_signal(eh.y)
 
-## Ambient `a` at tunnel darkness `dark` (0 ... 1): a × lerp(1, TUNNEL_AMBIENT_MIN, dark).
-static func tunnel_ambient(a: float, dark: float) -> float:
-	return a * lerpf(1.0, TUNNEL_AMBIENT_MIN, clampf(dark, 0.0, 1.0))
+## Ambient `a` at tunnel darkness `dark` (0 ... 1): a × lerp(1, mn, dark); mn = the scene's LIGHT_SCENE
+## "tunnel_ambient" (tunnel_amb_min), default TUNNEL_AMBIENT_MIN.
+static func tunnel_ambient(a: float, dark: float, mn := TUNNEL_AMBIENT_MIN) -> float:
+	return a * lerpf(1.0, mn, clampf(dark, 0.0, 1.0))
 
 ## The camera's tunnel darkness (main.gd _tunnel_light, every frame): the ambient of the environment and of the
 ## mirror's tunnel environment follows it (tunnel_ambient of the track's value from apply()).
 func set_tunnel_dark(dark: float) -> void:
 	if dark == tunnel_dark: return
 	tunnel_dark = dark
-	env.ambient_light_energy = tunnel_ambient(ambient_track, dark)
+	env.ambient_light_energy = tunnel_ambient(ambient_track, dark, tunnel_amb_min)
 	if mirror_env != null: mirror_env.ambient_light_energy = env.ambient_light_energy
 
 ## Sun shadow: soft (SUN_SOFT_* blur × softness, sun angle in degrees) or the old hard values (SUN_SHADOW_*, angle 0).

@@ -311,6 +311,7 @@ func _start_at(seg: int) -> void:
 	race_end.reset(car); race_start.reset(car)
 	cam_heading = car.heading; cam_seg = car.segment
 	game_hud.reset()
+	if car_lights != null: car_lights.auto_reset()   # headlights Auto: from the new node at once
 
 func _setup_input() -> void:
 	var map := {
@@ -502,6 +503,7 @@ func _on_track_selected(i: int) -> void:
 	track_intrusions.load_track(null, null, "")
 	road_lines = null
 	road = null
+	if car_lights != null: car_lights.auto_reset()
 	prop_meshes.clear(); prop_rest.clear(); prop_anim.clear()
 	if i > 0:
 		var t := track_names[i - 1]
@@ -1376,6 +1378,7 @@ func _reset() -> void:
 	if car_mesh != null: car_mesh.reset_suspension()
 	game_hud.reset()
 	race_start.reset(car)          # race clock 0; with the race simulation the countdown and the start camera
+	if car_lights != null: car_lights.auto_reset()   # headlights Auto: from the start node at once
 
 ## Orientation of the car body: heading, tilted onto the road plane (`up`).
 func _body_basis(h: float, up: Vector3) -> Basis:
@@ -1660,15 +1663,15 @@ func _tunnel_light(dt: float) -> void:
 		# the lights contributing most at the car cast its shadow (car layer only; TrackLights.car_shadows)
 		track_lights.car_shadows(car_mesh.global_position + Vector3.UP * 0.7, dt)
 
-## The car's lights (car_lights.gd): headlights by "Headlights" (Auto: the scene's "dark" flag, else the car's tunnel
-## amount), brake lights by the pedal; then the lamp-facing shadow copies of the props ahead.
+## The car's lights (car_lights.gd): headlights by "Headlights" (Auto: the scene's "dark" flag, else the tunnel switch
+## of the car's own segment, CarLights.auto_update in _car_lights), brake lights by the pedal; then the lamp-facing
+## shadow copies of the props ahead.
 func car_light_target() -> float:
-	var t := 0.0
-	if road != null: t = TrackModes.tunnel_amount(road, car.segment, car.pos)
-	return CarLights.target(scene_light.dark and road != null, t)
+	return CarLights.target(scene_light.dark and road != null, car_lights.auto_amount if road != null else 0.0)
 
 func _car_lights(dt: float) -> void:
 	if car_mesh == null: return
+	car_lights.auto_update(road, car.segment, car.timer_ticks)     # game time: the car's physics ticks
 	car_lights.step(dt, car_light_target())
 	car_lights.update_prop_shadows(road, car.segment, prop_meshes)
 
