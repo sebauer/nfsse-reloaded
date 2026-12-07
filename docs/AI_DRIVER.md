@@ -162,7 +162,7 @@ goes downhill after about 5 s, so AL1 times are below the flat ones):
 The Diablo's ~4.7 s from the game's data is out of reach in this physics through any pedal sequence (revving
 beyond the best pedal makes it slower for most cars; the Diablo is best at 255): after the launch term ends (about
 11 m/s) its long first gear (to about 28 m/s) pulls with the torque table at about 3.7 m/s². The player's own start
-(shift key with the throttle) does not rev first: 7.2 s for the Diablo (TODO "Player launch").
+(shift key with the throttle) does not rev first: 7.2 s for the Diablo; the player revs in N during the countdown and doses it by hand (no change wanted).
 
 ## Steering reversals (2026-12-07)
 

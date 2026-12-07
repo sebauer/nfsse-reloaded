@@ -200,9 +200,11 @@ static reading, not checked by emulation or in the game.
   revs in N in the countdown (calibrated pedal per car), no 245 throttle cap during the launch (Diablo AL1 6.6 → 5.4 s
   to 100 km/h with a countdown).
 - [ ] Rubber band: tune the RB_* constants by driving (owner).
-- [ ] Player launch: the player's automatic start (shift key with the throttle) is slower than revving in N first
-  (Diablo 7.2 s vs 5.7 s to 100 km/h); the Diablo's ~4.7 s from the game's data is not reachable in this physics
-  (long first gear, torque table; launch term only while the engine is > 3 m/s ahead of the road speed).
+- [x] Player launch: no change (the author, 2026-12-07). The player revs in N during the countdown and shifts up by hand
+  (also with the automatic), so the launch is dosed by the player, as it should be. Measured for reference: shifting
+  with the throttle without revving first gives the Diablo 7.2 s to 100 km/h vs 5.7 s revved; the game data's ~4.7 s
+  is not reachable in this physics (long first gear, torque table; launch term only while the engine is > 3 m/s
+  ahead of the road speed).
 - [x] Debug track map (2026-12-07, `debug_map.gd`, `F4`, `--nodebugmap`): whole track at the left, one dot per car
   (entry list {car, kind, colour}: traffic / police can be added), gap and speed of the nearest opponent ahead /
   behind. Open: the game's real map dot colours (fixed palette indices per race slot, table [0x5d5e8]; the RGB of
