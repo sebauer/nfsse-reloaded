@@ -128,8 +128,10 @@ The game paints a roof's shadow into the textures under it (the road under a bri
 darker copy of the open road's picture). Since 2026-12-07 the toolkit's track glb (and the T / R variant textures)
 give those copies their bright open-road twin (toolkit `nfsse/painted_shadows.json`, docs/FORMATS.md "Painted
 shadows"; AL1, AL3, CL2, CY1, CY2, TR1, TR5): under short roofs the real sun shadow alone darkens the road (before,
-the painted band and the offset real shadow made two dark bands). Long tunnels lost their painted darkness with it, so
-the light darkens them instead:
+the painted band and the offset real shadow made two dark bands). **Only bridges and arches** (CY1, CY2, TR1, TR5):
+the long tunnels of AL1, AL3 and CL2 keep their painted road (`"keep"` entries in the list, 2026-12-07), because
+their walls and ceiling are painted dark as well and the bright road under them did not fit (AL3 seg 612). With that
+the darkening below is **off** (`TUNNEL_AMBIENT_MIN` = 1.0); it stays as a knob, first tried with 0.5:
 
 ```
 depth  = distance along the road from the camera to the nearer portal of its run of tunnel nodes (m)
@@ -138,7 +140,7 @@ dark   = smoothstep(TUNNEL_DARK_START_M, TUNNEL_DARK_START_M + TUNNEL_DARK_RAMP_
 ambient = SceneLight.apply's ambient × lerp(1, TUNNEL_AMBIENT_MIN, dark)                   (SceneLight.tunnel_ambient)
 ```
 
-With 25 m / 50 m / 0.5: runs up to 50 m long (every underpass, arch and short tunnel: CY1 / CY2 / TR5 bridges 24 m,
+With 25 m / 50 m / 0.5 (the first try; now 1.0 = no effect): runs up to 50 m long (every underpass, arch and short tunnel: CY1 / CY2 / TR5 bridges 24 m,
 TR1 arches 42 m, CY2 48 / 50 m) stay at 0; AL1's 72 m tunnels and the 71 ... 84 m ones (AL3, CY2, TR7) reach 0.12 ...
 0.27 in the middle; from 150 m on the middle gets the full value. At most 0.05 change per quarter node (no steps). The
 sun is not changed (its shadow does the portals); the sky picture, the pool lights, the emissive painted lights and
@@ -570,7 +572,7 @@ game into the constants or data files.
 | Ambient energy | `AMBIENT_ENERGY` | 0.4 | ≥ 0 | brightness of shadows and faces away from the sun | everything lit by the scene: track, props, car, probe, mirror env | constant (global) or `LIGHT_SCENE.ambient` | "Ambient" label |
 | Tunnel darkness start | `track_modes.gd` `TUNNEL_DARK_START_M` | 25 m | ≥ 0 | depth into a tunnel (to the nearer portal) where the darkness begins; runs up to twice this long stay lit | short passages vs. long tunnels (1.1.1) | constant | `TrackModes.tunnel_dark` profile; screenshots |
 | Tunnel darkness ramp | `track_modes.gd` `TUNNEL_DARK_RAMP_M` | 50 m | > 0 | depth over which the darkness rises (smoothstep) to 1 | full darkness from 2 × (start + ramp) = 150 m runs | constant | as above |
-| Tunnel ambient | `TUNNEL_AMBIENT_MIN` | 0.5 | 0 ... 1 | ambient × this at full tunnel darkness (× the track's value from `apply`) | only the ambient; sun, pool lights, emissive lights, car lamps unchanged; the car darkens with it | constant | `verify/shadow_contrast.gd` (outside tunnels unchanged); screenshots |
+| Tunnel ambient | `TUNNEL_AMBIENT_MIN` | 1.0 (off; 0.5 tried, 1.1.1) | 0 ... 1 | ambient × this at full tunnel darkness (× the track's value from `apply`) | only the ambient; sun, pool lights, emissive lights, car lamps unchanged; the car darkens with it | constant | `verify/shadow_contrast.gd` (outside tunnels unchanged); screenshots |
 | Ambient colour | `AMBIENT_COLOR`, per scene `LIGHT_SCENE.ambient_color` | white | colour | tint of shadows | not the sky (a horizon picture does not tint the track); the variant presets set a warm / grey one | constant / table | - |
 | Track light scene | `LIGHT_SCENE` | TR3 {ambient 0.75, sun 1.0, haze 0.004, sun_rot (-50, -180, 0)}, TR5 {sun_rot (-35, 0, 0)}, TR4 {ambient 0.6, sun 1.0, haze 0.0025, haze_color}, haze 0 on AL1/AL2/AL22/AL3/CY1/TR2; others 1.0; variant entries "<T>/T" (3.6) | fields `ambient`, `sun`, `brightness` (1.0), `contrast` (0.0), `bloom`, `haze`, `haze_color` (2.5), `sun_rot`, `sun_color`, `ambient_color`, `shadow_min` (× the "Low-sun shadow" d, 1.0; TR7 T 0); variant entries also `preset` | per-track factors, see 1.1; variants 1.7 | sliders multiply / add on top | edit the table | `verify/shadow_contrast.gd` (iterates every listed track and variant) |
 | Variant presets | `LIGHT_PRESETS` | evening, overcast (1.7) | fields as `LIGHT_SCENE` | shared base of the T entries | the variant entry's own fields win | edit the table | `verify/shadow_contrast.gd` |
@@ -942,10 +944,10 @@ and AL2 / AL22 T (the glow is centred near 93°). The other standard pictures sh
 (`HORIZON_RING_LO`), the open roads with the picture's centre row (CL3 T: 0, the standard row 64 is used).
 
 ## 4. Known limits and open points
-- **Tunnel darkness untuned:** `TUNNEL_DARK_*` / `TUNNEL_AMBIENT_MIN` (1.1.1) are first guesses from 4 screenshots
-  (CY1 498, TR1 405, TR6 195 / 320), not driven. Tunnels whose own dark pictures were kept get darker than before
-  (little where lamps dominate, TR6); AL3's long tunnels (painted copy at k 0.27) are now lighter than the painting
-  (twin × 0.5 ambient). TR1 `13A0` (road under the arches) is a darker repaint, not a copy, and was listed by hand.
+- **Tunnel darkness off:** `TUNNEL_AMBIENT_MIN` = 1.0 (1.1.1) since the long tunnels keep their painting; with
+  0.5 the bright road in AL3's tunnels did not fit the dark painted walls (the author, 2026-12-07). The portals of
+  the painted long tunnels (AL1, AL3, CL2 and the tunnels with their own dark pictures) still show the painted step
+  at the segment line next to the offset real shadow. TR1 `13A0` (road under the arches) is a darker repaint, not a copy, and was listed by hand.
 - **Props in the probe:** the roadside props keep their StandardMaterial3D and are ambient-only in the car's
   "Reflect scenery" probe (inside-out faces, GRAPHICS.md "Car materials"); in the main view they are lit normally.
   The glowing props ("sprites" of `emissive_<T>.json`, animated and static) glow in the main view but not in the probe.

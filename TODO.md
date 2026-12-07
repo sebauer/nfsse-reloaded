@@ -408,9 +408,10 @@ static reading, not checked by emulation or in the game.
   byte-identical). Long tunnels lost their painted darkness and are darkened by the light instead: ambient ×
   lerp(1, 0.5, smoothstep over the depth 25 ... 75 m to the nearer portal), short passages untouched (docs/LIGHTING.md
   1.1.1). To drive: CY1 498-512 and 1060-1175, CY2 84-92 and 247-255, TR1 400-412, TR5 360-412, AL1 1596 and 1836,
-  AL3 616-640 and 1080-1120, CL2 1144-1175 and 1464-1575, TR6 mine (199-546), CY3 / TR3 / TR4 / TR7 tunnels (darker
-  on top of their own painting now). Tune `TUNNEL_DARK_START_M`, `_RAMP_M`, `TUNNEL_AMBIENT_MIN`; remove a list entry
-  to keep a painted copy.
+  AL3 616-640 and 1080-1120, CL2 1144-1175 and 1464-1575, TR6 mine (199-546), CY3 / TR3 / TR4 / TR7 tunnels.
+  Same day, after the author's test (AL3 seg 612: bright road under dark painted walls did not fit): the long tunnels
+  of AL1, AL3 and CL2 keep their painting (`"keep"` entries in the list, survive a rerun) and the ambient darkening is
+  off (`TUNNEL_AMBIENT_MIN` 1.0); only the bridges and arches of CY1, CY2, TR1, TR5 are unpainted.
 - [ ] Unlimited draw distance shows things the game never shows (the author, 2026-12-07): Reloaded draws the whole
   track, the game only a window of blocks around the car, so scenery of far road parts can look odd. Example: on CL3
   after the lighthouse a big "wall" stands in view, the back of the higher terrain of the opposite road part. There

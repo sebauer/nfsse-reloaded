@@ -86,7 +86,7 @@ static func tunnel_weights(road: TrackRoad) -> PackedFloat32Array:
 ## TUNNEL_DARK_START_M + TUNNEL_DARK_RAMP_M. A passage up to 2 × TUNNEL_DARK_START_M long (underpasses, bridges,
 ## arches) stays lit like the open road apart from the real sun shadow; AL1's 72 m tunnels reach 0.12 in the middle;
 ## a tunnel from 2 × (start + ramp) long reaches the full darkness in its middle. SceneLight.set_tunnel_dark scales the ambient
-## with it (TUNNEL_AMBIENT_MIN there).
+## with it (TUNNEL_AMBIENT_MIN there; 1.0 = off since 2026-12-07, the long tunnels keep their painting).
 const TUNNEL_DARK_START_M := 25.0
 const TUNNEL_DARK_RAMP_M := 50.0
 

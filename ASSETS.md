@@ -81,9 +81,9 @@ until then):
   (`top ` -> `top`), neither changes the picture.
 - `<T>_intrusions.json` (new): see the `glb` row above and `track_intrusions.gd`.
 - Painted roof shadows (2026-12-07): the darker copies of open-road textures under bridges, arches and in tunnels
-  listed in `toolkit/nfsse/painted_shadows.json` get their bright twin's picture (AL1, AL3, CL2, CY1, CY2, TR1, TR5;
-  `compare` lists them, the variant export `fam.py textures` does the same; toolkit docs/FORMATS.md "Painted
-  shadows"). The real sun shadow and the tunnel darkness (docs/LIGHTING.md 1.1.1) do the darkening.
+  listed in `toolkit/nfsse/painted_shadows.json` get their bright twin's picture (CY1, CY2, TR1, TR5; the long
+  tunnels of AL1, AL3, CL2 are listed with `"keep"` and stay painted; `compare` lists them, the variant export
+  `fam.py textures` does the same; toolkit docs/FORMATS.md "Painted shadows"). The real sun shadow does the darkening.
 
 Godot extracts the glb's embedded textures on import into `tracks/<T>/<T>_<image>.png` (with `.import` files):
 made by the editor / `Godot --headless --path . --import`, not by the script.

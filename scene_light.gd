@@ -173,7 +173,10 @@ const SHADOW_CONTRAST_MIN_SIN := 0.05
 ## depth into the tunnel, TUNNEL_DARK_START_M / _RAMP_M there; main.gd _tunnel_light -> set_tunnel_dark). Relative to
 ## the track's value from apply(), so the "Ambient" / "Brightness" / contrast sliders keep working. The sun is left
 ## alone (its shadow does the portals); the sky picture, the tunnel lights and the car's lamps are not scaled.
-const TUNNEL_AMBIENT_MIN := 0.5
+## Off since 2026-12-07 (1.0): the long tunnels (AL1, AL3, CL2) keep their painted dark road again ("keep" in the
+## list; the bright road under dark painted walls looked wrong, AL3 seg 612), so no extra darkening is needed; the
+## mechanism stays for tuning (< 1 darkens every long tunnel on top of its painting).
+const TUNNEL_AMBIENT_MIN := 1.0
 ## Sun shadow (Godot's defaults, bias 0.1 / normal bias 2.0 over 100 m in 4 splits, let the car's shadow
 ## start well away from the tyres: peter-panning). Small biases need sharp near splits; the car at the chase
 ## views is 3 ... 12 m from the camera and lies in the first two. Bias in m along the light, normal bias in
