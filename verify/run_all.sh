@@ -8,6 +8,7 @@
 #   tunnel sound fade (Reloaded only, needs tracks AL3 and TR6: off = the game's hard switch, on = ramps),
 #   animated props (every track with <T>_anim.json from toolkit/nfsse/fam.py anim: frames loaded, frame by the clock),
 #   AI driver (ai_drive.gd: AL1 to the stop past the finish and one lap of TR1 if exported; no NaN, few wall ticks, no recovery),
+#   start grid and AI start (ai_start.gd: grid places against the EXE's table; 8 cars on AL1 / CY1 / TR1 / TR3 with the countdown: wheel straight at green, few reversals, launch time, no walls),
 #   its rubber band (rubber_band.gd: a scripted player 300 m ahead / behind / standing on AL1 and TR1: gap shrinks, neutral; AI Diablo vs RX-7 both ways on AL1),
 #   car-to-car collisions (car_collision.gd: off-centre rear hit spins, centred not, side by side smooth, head-on crashes, airborne no contact).
 #   --emu (or automatically when the venv verify/emu/out/venv exists and NFS.EXE is found):
@@ -45,6 +46,7 @@ run car_materials.gd --check
 [ -e "$ROOT/tracks/AL3/AL3_road.json" ] && [ -e "$ROOT/tracks/TR6/TR6_road.json" ] && run tunnel_fade.gd --check
 ls "$ROOT"/tracks/*/*_anim.json >/dev/null 2>&1 && run prop_anim.gd --check
 run ai_drive.gd --check
+run ai_start.gd --check
 run rubber_band.gd --check
 run car_collision.gd --check
 if [ "$1" = "--emu" ] || { [ -x "$PYTHON" ] && [ -e "$NFSSE_GAME/NFS.EXE" ]; }; then

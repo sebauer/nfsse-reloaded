@@ -110,7 +110,7 @@ var _ghost := PackedFloat32Array()   # the run without the rubber band: progress
 func _drive(road: TrackRoad, pbs: Dictionary, rubber: bool, start: float, moving: float, ticks: int,
 		ghost: PackedFloat32Array, player_pbs: Dictionary) -> Dictionary:
 	var car := CarModel.new()
-	car.load_pbs(pbs); car.set_track(road); Opponent.grid(car, road)
+	car.load_pbs(pbs); car.set_track(road); Opponent.grid(car, road, 0.5)
 	var ai := AiDriver.new()
 	ai.rubber = rubber
 	ai.setup(car, road, 0.85)

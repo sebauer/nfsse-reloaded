@@ -205,7 +205,7 @@ As in the EXE (compared tick by tick with the game's sound code in an emulator, 
   - Roadside object knocked over (33).
   - Landing (37) after more than 10 ticks in the air, at full volume and centred in every view. It is the
     only landing cue in the game (no separate thump, no threshold on the vertical speed, no louder sound for
-    a harder landing); 37 is one of the crash samples. On the AL1 drive 6 of the 9 jumps are long enough.
+    a harder landing); 37 is one of the crash samples. On the AL1 drive (`verify/full_drive.gd`) 6 of the 10 jumps are long enough.
   - Crash mode: an impact sound when an impulse beats the last one by 0.5 (or 10 ticks passed): 37 while the
     wheels are down, else 33 / 35 / 34 / 36 by the impulse. The first tick of a crash always plays 37.
   Compared with the game's code in the emulator: which sample, volume and pan for each kind (random camera
@@ -410,7 +410,17 @@ Simplified or missing:
   there: its block loader waits for a key past the end of the data). Circuits have no ends.
 - Not ported: downforce, traffic, car-to-car crashes (documented in toolkit/docs/EXE.md), laps on the circuits
   (they never finish).
-- The start position is node 18 in the right lane (taken from the converter's notes, not from the EXE).
+- Start grid from the EXE (2026-12-07, toolkit docs/EXE.md "Start grid", Head To Head; `TrackRoad.grid_node` /
+  `grid_lateral`): player (slot 7, `CarModel.reset`, `START_NODE` 20) and opponent (slot 6, `Opponent.grid`) side by
+  side at node 20, lane width w = whole metres of node 10's right verge / its right lanes; player +w/2, opponent
+  −w/2 (+w on the one-way CY roads, whose node 0 has no left lanes; TR3: opponent −w more, node 20 has 2 left lanes
+  and 1 right lane), heading along the road; the opponent random 0 ... 1 m further in world z (the EXE's random,
+  `Opponent.grid(…, ahead)`, fixed in the checks). AL/CL +2.5 / −2.5 m, CY +7.5 / +2.5, TR1 ±4.5, TR2 ±4, TR3
+  +2.5 / −7.5, TR4 ±3.5, TR5 ±7, TR6/TR7 ±3. Approximations: the EXE's human on open roads takes world x = the
+  lateral offset and ignores the node's own x (up to 0.66 m at node 20; Reloaded measures from the node line); the
+  driver record's lane offset (`+0x33c`, 0 for Head To Head's record H) and the staggered grid of more racers are not
+  used. Checked by `verify/ai_start.gd`. Before: node 18 + 3 m in the right lane (from the converter's notes), the
+  opponent 3.5 m left of the player.
 
 ### Collision data in Blender
 

@@ -8,12 +8,13 @@
 ## - Calibration (calibrate(), once per car, cached): headless test drives of the car on flat ground measure what
 ##   this physics actually allows: the usable lateral acceleration v x yaw rate per speed (steering ramp at held
 ##   speed, until the car slides), the braking deceleration per speed (brake pedal BRAKE_MAX) and the steering
-##   gain (path curvature per radian of effective steering angle, at 1.6 units or more) per speed.
+##   gain (path curvature per radian of effective steering angle, at 1.6 units or more) per speed, plus the gain at
+##   walking pace (gain_lo, for the geometric steering below CAL_SPEEDS[0]).
 ## - Line: a racing line over the usable road width (both directions; the verges less LINE_MARGIN), the minimum
 ##   curvature path within those bounds (_relax: multi-level Gauss-Seidel on the squared second differences of the
 ##   line points), held straight over flights and just after the landings. The usable range is per node (lat_lo /
 ##   lat_hi; keep_lane restricts it to the right-hand lane of open roads, for later stages with traffic), plus
-##   `offset` (metres, + = right) on top for later stages (lane changes, overtaking).
+##   `offset` (metres, + = right) on top for later stages (lane changes, overtaking; changes merge like a rejoin).
 ## - Speed profile per node: from the curvature of that line and the calibrated lateral limit x `strength` (plus the
 ##   road's grip change of CarModel._track_bonus: crests less, dips and banks more), capped at crests where a flight
 ##   (simulated like CarModel._vertical) would leave the line or land too fast, then a backward pass with the
@@ -23,13 +24,19 @@
 ##   the line flat out if the road before it allows; past the line it brakes to a stop wherever it comes to rest
 ##   (_past_line), still following the line, with much more grip (CarModel.grip_scale = FINISH_GRIP, a Reloaded
 ##   addition: stops in about 150 m); no recovery there.
-## - Steering: the line's curvature a little ahead (feed-forward) plus a pure pursuit of the car's distance and
-##   heading error against the line (look-ahead grows with speed), less the bank's roll pull; the needed curvature
-##   turned into an effective front axle angle with the calibrated gain (plus a correction integrated from the measured
-##   yaw rate), then into the steering angle +0x18 by inverting the game's speed term (0x40e05, its 32-bit wrap
-##   included; in a gap of the wrap the side the steering is on is kept), set directly. The line's direction at the car
-##   is interpolated between the nodes' tangents (the chord's direction stepped at every node and flipped the steering
-##   every tick). In the air the steering holds the road's curve (no wind-up).
+## - Rejoin (Reloaded's own): the steering follows a reference = line + offset + a lateral shift that starts at the
+##   car's place and heading and merges smoothly back to 0 (quintic, length from the speed and a lateral acceleration
+##   budget REJOIN_ACCEL). Captured at the start and a recovery, during and after car-to-car contacts (contact()),
+##   after a landing or a crash more than REJOIN_TRIGGER off, anywhere more than REJOIN_FAR off, and when `offset`
+##   changes. Speed before the exact line: the profile stays the line's, merging never brakes or lifts.
+## - Steering: the reference's curvature a little ahead (feed-forward) plus a pure pursuit of the car's distance and
+##   heading error against it (look-ahead grows with speed), less the bank's roll pull; the needed curvature
+##   turned into an effective front axle angle with the calibrated gain (geometric with the walking-pace gain at low
+##   speed; plus a correction integrated from the measured yaw rate), then into the steering angle +0x18 by inverting
+##   the game's speed term (0x40e05, its 32-bit wrap included; in a gap of the wrap the side the steering is on is
+##   kept), set directly. The line's direction at the car is interpolated between the nodes' tangents (the chord's
+##   direction stepped at every node and flipped the steering every tick). In the air the steering holds the road's
+##   curve (no wind-up); during the countdown (hold) only the reference's own curve (no pursuit at a standstill).
 ## - Pedals: target speed from the profile a short lead ahead; throttle = a learned holding pedal (integral) plus a
 ##   proportional part; brake = the deceleration the profile asks for (feed-forward) less a proportional part
 ##   (at most BRAKE_MAX = pedal 200: above it the game halves the steering, 0x40e05; eased while the front slides).
@@ -40,7 +47,8 @@
 ##   outperforms the player's: rb_strong) or for strength RB_STRENGTH_BEHIND and the car's top speed with more
 ##   engine power (behind: plus CarModel.power_scale on straights). Neutral before the start, past the finish line and
 ##   while the player stands or crashes. The constants RB_* below are the knobs (docs/AI_DRIVER.md "Rubber band").
-## - Start: revs in N during the countdown (and without one where it pays), then D at full throttle (_launch_cal).
+## - Start: revs in N during the countdown (and without one where it pays), then D at full throttle (_launch_cal);
+##   only the line's own corners (steer_corner), not merging, end the launch or cap the throttle in first gear.
 class_name AiDriver
 extends RefCounted
 
@@ -51,7 +59,6 @@ const CAL_SPEEDS := [6.0, 10.0, 15.0, 20.0, 25.0, 30.0, 35.0, 40.0, 45.0, 50.0, 
 const CAL_SLIP_DEG := 6.0          # calibration: the car slides once the body slip angle passes this
 const TRIM_GAIN := 0.05           # per tick: share of the curvature error added to the steering correction
 const TRIM_MAX := 0.3             # radians: limit of that correction (banks and braking change the gain up to 3x)
-const START_BLEND := 250.0         # m over which the start offset blends into the line
 const LINE_MARGIN := 1.3           # m between the car's centre on the line and the verge (half a car width + 0.3)
 const LINE_LEVELS := [32, 16, 8, 4, 2, 1]   # _relax: node spacing of the levels, coarse to fine
 const LINE_ITERS := 40             # _relax: Gauss-Seidel sweeps per level
@@ -69,7 +76,20 @@ const LAUNCH_V := 27.78            # m/s (100 km/h): the launch calibration's ta
 const LAUNCH_PEDALS := [0, 96, 112, 128, 144, 160, 176, 192, 208, 224, 240, 255]   # revving pedals tried
 const LAUNCH_RPM_TOL := 50         # rpm under the revving limit that counts as reached
 const LAUNCH_END_V := 15.0         # m/s: the launch (no THROTTLE_TURN cap) ends here, at the first upshift or a wide steer
-const LAUNCH_STEER_MAX := 8.0      # units: steering beyond this ends the launch (the cap applies again)
+const LAUNCH_STEER_MAX := 8.0      # units: the line's corner asking for more steering ends the launch (the cap applies again)
+const LOW_V := 3.0                 # m/s: below this the steering is geometric (_eff_for_curv), blended up to CAL_SPEEDS[0]
+const GAIN_LO_V := 2.0             # m/s: speed of the walking-pace gain calibration (cal.gain_lo)
+const EFF_LOCK := 45.0 * TAU / 256.0   # radians: the largest effective front axle angle (lock 30 units x 1.5, 0x40e05)
+# rejoin (docs/AI_DRIVER.md "Rejoin"): the merge back onto the line
+const REJOIN_ACCEL := 2.0          # m/s^2: lateral acceleration budget of the merge (at the planned speed)
+const REJOIN_K := 5.77             # max |d2/dt2| of the quintic's value basis (1 - 10 t^3 + 15 t^4 - 6 t^5)
+const REJOIN_V_MIN := 20.0         # m/s: the merge is planned for at least this speed (a standing start speeds up in it)
+const REJOIN_LEN_MIN := 30.0       # m
+const REJOIN_LEN_MAX := 400.0      # m
+const REJOIN_TRIGGER := 1.0        # m off the reference after a landing or a crash: capture there
+const REJOIN_FAR := 3.0            # m off the reference at any time (on the ground, not crashed): capture
+const REJOIN_CONTACT_TICKS := 3    # ticks after the last car-to-car contact (contact()) during which the reference follows the car
+const REJOIN_MIN := 0.05           # m: smaller shifts start no merge
 const PERF_V := 44.44              # m/s (160 km/h): acceleration time of the performance comparison (calibrate)
 const FINISH_GRIP := 2.0          # open roads past the finish line: CarModel.grip_scale (owner: 2.0; AL1 Viper stops in ~215 m, not 440)
 
@@ -94,7 +114,7 @@ const RB_PERF_FULL := 0.15         # performance advantage of the opponent's car
 const RB_NODE_LEN := 6.0           # m per road node (the gap is counted in nodes)
 
 static var _cal_cache := {}        # car name -> calibration
-static var _base_cache := {}       # track|car|nodes|strength|keep_lane -> line and profile without the start blend
+static var _base_cache := {}       # track|car|nodes|strength|keep_lane -> racing line and profile
 
 var car: CarModel
 var road: TrackRoad
@@ -108,9 +128,10 @@ var cal := {}
 var lat_lo := PackedFloat32Array() # usable range of the line per node (m from the node, + = right): car centre
 var lat_hi := PackedFloat32Array()
 var line_off := PackedFloat32Array()   # line offset from each node (m, + = right of the node)
-var base_off := PackedFloat32Array()   # the racing line before the start blend
+var base_off := PackedFloat32Array()   # the racing line (cached)
 var pts := PackedVector2Array()    # the line's point at each node (x, z)
 var slen := PackedFloat32Array()   # line length from node i to i + 1
+var cum := PackedFloat32Array()    # line length from node 0 to node i
 var curv := PackedFloat32Array()   # signed curvature of the line at the node (1/m, + = left)
 var vlim := PackedFloat32Array()   # local limit before the backward pass (curve, crest, stop)
 var vmax := PackedFloat32Array()   # speed profile (v_long, m/s)
@@ -132,6 +153,17 @@ var _lap_start := 0
 var ticks := 0
 var launching := false             # standing start: in N revving (launch pedal) until it may go and the rpm is up
 var launch_run := false            # after the clutch engaged at the start: no THROTTLE_TURN cap (see LAUNCH_END_V)
+var steer_corner := 0.0            # units: the steering the line's corners alone ask for (last inputs())
+# rejoin state (_capture)
+var rj_amp := 0.0                  # shift at the capture (m right of the line + offset)
+var rj_slope := 0.0                # its slope there (m per m of line, + = moving right)
+var rj_f0 := 0.0                   # capture place (fractional node)
+var rj_len := 0.0                  # merge length (m); 0 = no merge running
+var rejoins := 0                   # captures since restart (the start, pushes off the line, offset changes)
+var _rj_pending := false           # capture at the next inputs() (restart, recover)
+var _rj_contact := 0               # ticks left of following the car after a contact (contact())
+var _rj_was_off := false           # last tick in the air or crashed (the next ground tick may capture)
+var _offset_prev := 0.0
 var _held := false                 # a countdown (hold) came before the launch: rev with launch_hold, else launch_free
 var finished := false              # circuits: never; open roads: past the finish line and standing (or stuck there)
 var crossed := false               # open roads: the car has been past the finish line (stays set)
@@ -170,11 +202,10 @@ func setup(c: CarModel, r: TrackRoad, strength_ := 0.85) -> void:
 	cal = calibrate(car.pbs)
 	_kcap = PackedFloat32Array()         # v_for_curv's table belongs to the car
 
-## Line and speed profile from the car's current place: the line blends from the car's offset across the road into
-## the racing line over the first START_BLEND metres. Resets the driver's state.
-## The racing line and the profile without the blend are computed once per track, car, strength and keep_lane
-## (_base_cache: line relaxation and crest check cost a few hundred ms on an open road); here only the blend region is
-## redone, then the backward pass.
+## Line and speed profile, and the driver's state reset for a start from the car's current place: the car merges
+## from wherever it stands onto the racing line through the rejoin (_capture, "Rejoin" below), not through a change of
+## the line, so the line and the profile are the cached ones (_base_cache, once per track, car, strength and keep_lane:
+## line relaxation and crest check cost a few hundred ms on an open road).
 func start_here() -> void:
 	var key := "%s|%s|%d|%.3f|%s" % [road.track_name, car.car_name, road.count, strength, keep_lane]
 	_bounds()
@@ -205,29 +236,17 @@ func start_here() -> void:
 			_profile(redo)
 		_base_cache[key] = {"off": o, "vlim": vlim.duplicate(), "air": air.duplicate(), "stop": stop_node,
 			"ms": (Time.get_ticks_usec() - t0) / 1000.0}
-	_base = _base_cache[key]
-	var base := _base
+	var base: Dictionary = _base_cache[key]
 	base_off = base.off
 	build_ms = base.ms
-	var seg := car.segment
 	if rubber: _build_alt(key)
-	_set_line(base_off, seg, road.lateral(seg, car.pos))
+	_set_line(base_off)
 	vlim = (base.vlim as PackedFloat32Array).duplicate(); air = (base.air as PackedByteArray).duplicate()
 	stop_node = base.stop
 	vmax.resize(road.count)
-	_blend_limits(vlim, seg)
 	_backward(vlim, vmax)
-	if rubber: _alt_profiles(seg)
+	if rubber: _alt_profiles()
 	restart()
-	# circuits: once past the blend, the plain racing line again (else the next lap would brake for the start's kink)
-	_blend_end = float(seg + int(START_BLEND / 6.0) + CURV_SMOOTH + 2) if road.closed else -1.0
-
-## The curve limits of the start blend region (the line there is the blended one) into lim.
-func _blend_limits(lim: PackedFloat32Array, seg: int) -> void:
-	for k in range(-CURV_SMOOTH - 2, int(START_BLEND / 6.0) + CURV_SMOOTH + 2):
-		if not road.closed and (seg + k < 0 or seg + k >= road.count): continue
-		var i := road.node(seg + k)
-		lim[i] = minf(lim[i], v_for_curv(curv[i], i))
 
 ## Rubber band: the local limits (curve, finish, crest caps, flights) on the cached racing line at the strengths for
 ## ahead and behind, the behind one with the top speed under more engine power; cached like the base (the crest check
@@ -255,9 +274,8 @@ func _build_alt(key: String) -> void:
 
 var rb_build_ms := 0.0             # time the two rubber band profiles took when built (ms, cached afterwards)
 
-## Rubber band: vmax_lo / vmax_hi on the current line (seg >= 0: with the start blend's curve limits), backward pass at
-## their strengths with their flights.
-func _alt_profiles(seg := -1) -> void:
+## Rubber band: vmax_lo / vmax_hi on the racing line, backward pass at their strengths with their flights.
+func _alt_profiles() -> void:
 	var s0 := strength; var a0 := air
 	for hi in [false, true]:
 		var alt: Dictionary = _alt_hi if hi else _alt_lo
@@ -265,7 +283,6 @@ func _alt_profiles(seg := -1) -> void:
 		_vtop_ov = vtop_hi if hi else 0.0
 		air = alt.air
 		var lim := (alt.vlim as PackedFloat32Array).duplicate()
-		if seg >= 0: _blend_limits(lim, seg)
 		var out := PackedFloat32Array(); out.resize(road.count)
 		_backward(lim, out)
 		if hi: vmax_hi = out
@@ -287,17 +304,6 @@ static func top_speed(pbs: Dictionary, ps: float) -> float:
 	_cal_cache[key] = vtop
 	return vtop
 
-var _base := {}
-var _blend_end := -1.0             # circuits: progress (nodes) after which the start blend is taken out again
-
-## Back to the racing line without the start blend (its profile from the cache).
-func _end_blend() -> void:
-	_blend_end = -1.0
-	_set_line(base_off)
-	vlim = (_base.vlim as PackedFloat32Array).duplicate()
-	_backward(vlim, vmax)
-	if rubber and not _alt_lo.is_empty(): _alt_profiles()
-
 var build_ms := 0.0                # time the cached line + profile took (ms; 0 = this driver did not build them)
 
 func restart() -> void:
@@ -305,7 +311,8 @@ func restart() -> void:
 	progress = float(car.segment); best_progress = progress
 	laps = 0; lap_ticks = PackedInt32Array(); _lap_start = 0; ticks = 0; finished = false; crossed = false
 	car.grip_scale = 1.0
-	launching = car.selector != 3 and absf(car.v_long) < 0.5; launch_run = false; _held = false
+	launching = car.selector != 3 and absf(car.v_long) < 0.5; launch_run = false; _held = false; steer_corner = 0.0
+	rj_len = 0.0; rejoins = 0; _rj_pending = true; _offset_prev = offset; _rj_contact = 0; _rj_was_off = false
 	rb_k = 0.0; rb_far = 0.0; rb_gap = 0.0; player_prog = NAN; player_neutral = true
 	if rubber: car.power_scale = 1.0
 
@@ -401,26 +408,18 @@ func _relax(o: PackedFloat32Array, w: PackedFloat32Array, levels: Array, free :=
 				if not all_free and free[j] == 0: continue
 				o[j] = clampf(lerpf(co[m], co[m1], float(d) / gap), lat_lo[j], lat_hi[j])
 
-## Line points, lengths and curvature from the offsets `o`; from start_seg on (>= 0) the car's offset start_lat
-## blends into it (smoothstep over START_BLEND m of road, a lane change by steering).
-func _set_line(o: PackedFloat32Array, start_seg := -1, start_lat := 0.0) -> void:
+## Line points, lengths (and the length up to each node) and curvature from the offsets `o`.
+func _set_line(o: PackedFloat32Array) -> void:
 	var n := road.count
 	line_off = o.duplicate()
-	if start_seg >= 0:
-		var d := 0.0; var i := start_seg
-		var off0 := start_lat - line_off[start_seg]
-		while d < START_BLEND:
-			var t := smoothstep(0.0, 1.0, d / START_BLEND)
-			line_off[road.node(i)] += off0 * (1.0 - t)
-			d += 6.0; i += 1
-			if not road.closed and i >= n: break
-	pts.resize(n); slen.resize(n); curv.resize(n)
+	pts.resize(n); slen.resize(n); curv.resize(n); cum.resize(n)
 	for i in n:
 		var h := road.heading[i]
 		var p := road.pos[i]
 		pts[i] = Vector2(p.x, p.z) + Vector2(-cos(h), sin(h)) * line_off[i]
 	for i in n:
 		slen[i] = maxf(pts[i].distance_to(pts[road.node(i + 1)]), 0.1) if (road.closed or i < n - 1) else 6.0
+	for i in n: cum[i] = 0.0 if i == 0 else cum[i - 1] + slen[i - 1]
 	var raw_k := PackedFloat32Array(); raw_k.resize(n)
 	for i in n:
 		if not road.closed and (i == 0 or i >= n - 1): raw_k[i] = 0.0; continue
@@ -692,9 +691,10 @@ func inputs() -> Array:
 		car.power_scale = 1.0 + RB_POWER_BEHIND * maxf(rb_k, 0.0) * straight
 	# front axle sliding (CarModel front_flags 4) while braking: ease off so the front tyres grip and steer again
 	if brk > 0.3 and car.front_flags & 4 != 0: brk = 0.3
-	# --- steering: feed-forward of the line's curvature a little ahead + pure pursuit of the error to the line ---
+	# --- steering: feed-forward of the reference's curvature a little ahead + pure pursuit of the error to it. The
+	# reference is the line + offset + the rejoin shift (the merge back onto the line, _rejoin_update) ---
 	var look := clampf(5.0 + LOOK_TIME * 1.25 * absf(v), 8.0, 55.0)
-	var kff := _curv_at(f + 1.25 * absf(v) * STEER_LEAD / 6.0)
+	var f_ff := f + 1.25 * absf(v) * STEER_LEAD / 6.0
 	var s := car.segment
 	var a := pts[road.node(s)]; var b := pts[road.node(s + 1)]
 	# the line's direction at the car: the tangents at both nodes interpolated along the segment (the chord's own
@@ -702,17 +702,25 @@ func inputs() -> Array:
 	var u := clampf(f - float(s), 0.0, 1.0)
 	var dir := _tangent(s).lerp(_tangent(s + 1), u).normalized()
 	var rgt := Vector2(-dir.y, dir.x)
-	var err_r := (car.pos - a.lerp(b, u)).dot(rgt) - offset       # car right of the (offset) line, m
-	var psi := wrapf(car.heading - atan2(dir.x, dir.y), -PI, PI)    # car heading left of the line's direction
-	var kd := kff + 2.0 * (err_r - look * sin(psi)) / (look * look)   # wanted curvature, + = left
+	var err0 := (car.pos - a.lerp(b, u)).dot(rgt) - offset        # car right of the (offset) line, m
+	var psi0 := wrapf(car.heading - atan2(dir.x, dir.y), -PI, PI)  # car heading left of the line's direction
+	var rj := _rejoin_update(f, err0, psi0, v)
+	var err_r := err0 - rj.x                                       # car right of the reference
+	var psi := psi0 + atan(rj.y)                                   # car heading left of the reference's direction
+	var kline := _curv_at(f_ff)                                    # the line's own curvature (its corners)
+	var kff := kline - _rejoin_at(f_ff).z
+	# wanted curvature, + = left; during the countdown only the reference's own curve (no pursuit: the wheel stands
+	# still, a pursuit at a standstill only turned it)
+	var kd := kff if hold else kff + 2.0 * (err_r - look * sin(psi)) / (look * look)
 	var alpha := atan2(err_r - look * sin(psi), look)
-	# wanted effective front axle angle: curvature / calibrated gain (curvature per radian of steer_eff at this speed),
-	# plus a correction integrated from the measured path curvature (yaw rate / v) against the wanted one
+	# wanted effective front axle angle: curvature / calibrated gain (_eff_for_curv, geometric at walking pace), plus a
+	# correction integrated from the measured path curvature (yaw rate / v) against the wanted one
 	# on a banked road the heading is also pulled by the roll (CarModel._roll_pull, 0x41565): that share of the path
 	# curvature needs no steering
-	var kyaw := kd - _roll_pull_curv()
+	var kroll := _roll_pull_curv()
+	var kyaw := kd - kroll
 	var g := gain(absf(v))
-	var eff := kyaw / g
+	var eff := _eff_for_curv(kyaw, v)
 	if v > 8.0 and car.on_ground and car.air_ticks == 0 and not car.crashed:
 		var kact := deg_to_rad(car.yaw * CarModel.YAW_UNIT) / v
 		steer_trim = clampf(steer_trim + (kyaw - kact) / g * TRIM_GAIN, -TRIM_MAX, TRIM_MAX)
@@ -726,13 +734,108 @@ func inputs() -> Array:
 		var ul := absf(kyaw) * v * v / maxf(lat_limit(absf(v)) * car.grip_scale, 1.0)
 		brk = minf(brk, BRAKE_MAX * sqrt(maxf(1.0 - ul * ul, 0.0)))
 	var units := steer_for_eff(rad_to_deg(eff) * 256.0 / 360.0, _pedal(brk))
-	if absf(units) > 3.0 and car.gear == 0 and not launch_run: thr = minf(thr, THROTTLE_TURN)
+	# the steering the line's corners alone ask for (no pursuit, no merge): what ends the launch (tick) and caps the
+	# throttle in first gear; merging onto the line never cuts the throttle (a wide steer for any reason still does)
+	steer_corner = rad_to_deg(_eff_for_curv(kline - kroll, v)) * 256.0 / 360.0
+	if absf(car.vel.x) + absf(car.vel.y) < 12.0: steer_corner /= 1.5      # steer_for_eff's x 1.5 below 12 m/s
+	if car.gear == 0 and not launch_run and (absf(steer_corner) > 3.0 or absf(units) > LAUNCH_STEER_MAX):
+		thr = minf(thr, THROTTLE_TURN)
 	if hold: thr = 0.0; brk = 0.0
-	dbg = {"vt": vt, "e": e, "dec": dec, "alpha": alpha, "err": err_r, "units": units, "trim": steer_trim, "f": f, "eff": eff}
+	dbg = {"vt": vt, "e": e, "dec": dec, "alpha": alpha, "err": err_r, "psi": psi, "kff": kff, "kd": kd, "units": units,
+		"trim": steer_trim, "f": f, "eff": eff, "rejoin": rj.x, "corner": steer_corner}
 	return [units, _pedal(thr), _pedal(brk)]
 
 static func _pedal(x: float) -> int:
 	return int(round(clampf(x, 0.0, 1.0) * 255.0))
+
+## Effective front axle angle (radians, + = left) for path curvature k at speed v: k / the calibrated gain. At walking
+## pace geometric: k / the walking-pace gain (cal.gain_lo, measured at GAIN_LO_V like the others; in this physics
+## about 1 / (2 x wheelbase), the curvature a front axle angle gives without slip), clamped to the lock, blended
+## (smoothstep) into the calibrated table from LOW_V up to its first speed CAL_SPEEDS[0].
+func _eff_for_curv(k: float, v: float) -> float:
+	var av := absf(v)
+	var e := k / gain(av)
+	if av < CAL_SPEEDS[0]:
+		var eg := clampf(k / maxf(float(cal.get("gain_lo", cal.gain[0])), 0.002), -EFF_LOCK, EFF_LOCK)
+		e = lerpf(eg, e, smoothstep(LOW_V, CAL_SPEEDS[0], av))
+	return e
+
+# --- rejoin (Reloaded's own; docs/AI_DRIVER.md "Rejoin") ---
+# The reference the steering follows is the line + `offset` + a lateral shift r(d) (m, + = right) over the line length
+# d since a capture: r starts at the car's own place and heading and goes smoothly to 0 (quintic Hermite: value and
+# slope at the capture, zero value, slope and curvature at the end; curvature 0 at the capture, so no steering step at
+# either end). The merge length grows with the speed and the size of the shift, limited by the lateral acceleration
+# budget REJOIN_ACCEL. Captures (events, so the plain line following, where the pursuit holds the car within about a
+# metre, is untouched; capturing every small drift let the car slide ever wider through long fast corners, TR4):
+# - the start and a recovery (restart / recover, _rj_pending),
+# - car-to-car contacts (contact(), from main.gd's collision step): while in contact and REJOIN_CONTACT_TICKS after,
+#   the reference follows the car (it does not steer against the push), then merges back from where it was put,
+# - the first tick on the ground after a flight or a crash, when more than REJOIN_TRIGGER off the reference,
+# - more than REJOIN_FAR off the reference at any time on the ground (anything else that put it far off),
+# - a change of `offset`: the reference stays where it is and merges to the new offset (lane changes, overtaking).
+# The speed profile stays the line's: merging never brakes or lifts.
+
+## A car-to-car contact this tick (main.gd after CarCollision.step): the reference follows the car for a few ticks.
+func contact() -> void:
+	if _rj_contact == 0: rejoins += 1       # one count per contact
+	_rj_contact = REJOIN_CONTACT_TICKS + 1
+
+## The rejoin shift at the car this tick: captures as above, then [r, dr/dd, d2r/dd2] at fractional node f.
+## err0 / psi0: the car's error to the line + offset (m right) and heading (rad left of the line).
+func _rejoin_update(f: float, err0: float, psi0: float, v: float) -> Vector3:
+	var rj := _rejoin_at(f)
+	if offset != _offset_prev:
+		_capture(f, rj.x + _offset_prev - offset, rj.y, v)
+		_offset_prev = offset
+		rj = _rejoin_at(f)
+	var ground := car.on_ground and car.air_ticks == 0 and not car.crashed
+	var off := absf(err0 - rj.x)
+	var cap := _rj_pending or _rj_contact > 0
+	if ground and (off > REJOIN_FAR or (_rj_was_off and off > REJOIN_TRIGGER)): cap = true
+	_rj_was_off = not ground
+	if cap:
+		_capture(f, err0, -tan(clampf(psi0, -1.0, 1.0)), v, _rj_contact == 0)
+		_rj_pending = false; _rj_contact = maxi(_rj_contact - 1, 0)
+		rj = _rejoin_at(f)
+	if rj_len > 0.0 and _rj_dist(f) >= rj_len: rj_len = 0.0       # merged
+	return rj
+
+## A new merge from shift `a` (m right of the line + offset) with slope `m` (m per m) at node f, speed v: length
+## max(v, REJOIN_V_MIN) x sqrt(REJOIN_K |a| / REJOIN_ACCEL) within REJOIN_LEN_MIN ... REJOIN_LEN_MAX; the slope taken
+## towards the line up to 2 |a| / length (no overshoot past it), away from it up to 0.5 |a| / length (about 4 % of |a|
+## past the capture place). No merge below REJOIN_MIN.
+func _capture(f: float, a: float, m: float, v: float, count := true) -> void:
+	if absf(a) < REJOIN_MIN: rj_len = 0.0; return
+	var len := clampf(maxf(absf(v), REJOIN_V_MIN) * sqrt(REJOIN_K * absf(a) / REJOIN_ACCEL), REJOIN_LEN_MIN, REJOIN_LEN_MAX)
+	var mmax := (2.0 if m * a < 0.0 else 0.5) * absf(a) / len
+	rj_amp = a; rj_slope = clampf(m, -mmax, mmax); rj_f0 = f; rj_len = len
+	if count: rejoins += 1
+
+## [r, dr/dd, d2r/dd2] of the running merge at fractional node f (zero when none runs or it is done).
+func _rejoin_at(f: float) -> Vector3:
+	if rj_len <= 0.0: return Vector3.ZERO
+	var d := _rj_dist(f)
+	if d >= rj_len: return Vector3.ZERO
+	var l := rj_len
+	var t := clampf(d / l, 0.0, 1.0)
+	var t2 := t * t; var t3 := t2 * t; var t4 := t3 * t; var t5 := t4 * t
+	var ml := rj_slope * l
+	var r := rj_amp * (1.0 - 10.0 * t3 + 15.0 * t4 - 6.0 * t5) + ml * (t - 6.0 * t3 + 8.0 * t4 - 3.0 * t5)
+	var r1 := rj_amp * (-30.0 * t2 + 60.0 * t3 - 30.0 * t4) + ml * (1.0 - 18.0 * t2 + 32.0 * t3 - 15.0 * t4)
+	var r2 := rj_amp * (-60.0 * t + 180.0 * t2 - 120.0 * t3) + ml * (-36.0 * t + 96.0 * t2 - 60.0 * t3)
+	return Vector3(r, r1 / l, r2 / (l * l))
+
+## Line length (m) from the capture place to fractional node f (circuits: wrapped to +- half a lap).
+func _rj_dist(f: float) -> float:
+	var d := _line_dist(f) - _line_dist(rj_f0)
+	if road.closed:
+		var total := cum[road.count - 1] + slen[road.count - 1]
+		d = wrapf(d, -total * 0.5, total * 0.5)
+	return d
+
+func _line_dist(f: float) -> float:
+	var i := road.node(int(floorf(f)))
+	return cum[i] + (f - floorf(f)) * slen[i]
 
 ## Path curvature (1/m, + = left) the roll pull of CarModel._roll_pull adds this tick: heading -= sin(roll) x v x
 ## (next node's heading - this one's) / 128 per tick, over the 1.25 x v / TICK metres of the tick.
@@ -803,7 +906,7 @@ func tick() -> void:
 			rev = p
 	# gearbox: the automatic, the selector set to D directly once the car may start
 	if not hold and not launching and car.selector != 3: car.set_selector(3)
-	if launch_run and (car.gear != 0 or car.v_long > LAUNCH_END_V or absf(car.steer) > LAUNCH_STEER_MAX):
+	if launch_run and (car.gear != 0 or car.v_long > LAUNCH_END_V or absf(steer_corner) > LAUNCH_STEER_MAX):
 		launch_run = false
 	if rubber: _rubber()
 	var i := inputs()
@@ -830,7 +933,6 @@ func _watch() -> void:
 		if cand < progress - n * 0.5: cand += n
 		elif cand > progress + n * 0.5: cand -= n
 		progress = cand
-		if _blend_end >= 0.0 and progress > _blend_end: _end_blend()
 		var lap := int(floorf((progress - float(CarModel.START_NODE)) / n))
 		if lap > laps:
 			laps = lap; lap_ticks.append(ticks - _lap_start); _lap_start = ticks
@@ -942,6 +1044,7 @@ func recover() -> void:
 	car.prev_pos = car.pos; car.prev_heading = car.heading; car.prev_height = car.height
 	car.prev_pitch = car.pitch; car.prev_roll = car.roll
 	stuck_t = 0.0; crash_t = 0.0; wrong_t = 0.0; steer_trim = 0.0
+	rj_len = 0.0; _rj_pending = true      # on the line: no merge unless an offset is set
 	car.grip_scale = 1.0                 # car.reset() did it too; past the line inputs() sets it again
 	recoveries += 1
 
@@ -982,7 +1085,7 @@ static func calibrate(pbs: Dictionary) -> Dictionary:
 	var gn: Array = []
 	for v0: float in CAL_SPEEDS:
 		gn.append(_gain_test(pbs, minf(v0, vtop - 1.0)))
-	var r := {"lat": lat, "brake": brake, "vtop": vtop, "gain": gn, "t_acc": t_acc}
+	var r := {"lat": lat, "brake": brake, "vtop": vtop, "gain": gn, "t_acc": t_acc, "gain_lo": _gain_test(pbs, GAIN_LO_V)}
 	_launch_cal(pbs, r)
 	_cal_cache[key] = r
 	return r

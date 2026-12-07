@@ -227,8 +227,22 @@ static reading, not checked by emulation or in the game.
   (entry list {car, kind, colour}: traffic / police can be added), gap and speed of the nearest opponent ahead /
   behind. Dots in the game's map colours per race slot (2026-12-07: palette 240 .. 252 from the EXE's data 0x16d18,
   queued by the HUD loader 0x5f8cc; see hud.gd), small (radius 2 px at 900 rows plus rim).
-- [ ] Stage 3: lane changes and overtaking by steering (`AiDriver.offset`, then into the profile), awareness of the
-  player and of each other, more opponents and a grid.
+- [x] AI start, rejoin and the EXE grid (2026-12-07, docs/AI_DRIVER.md "Start", "Low-speed steering", "Rejoin";
+  docs/PORT_STATUS.md start grid): the owner saw the AI's wheel at full lock before the start and a hesitant start
+  (CY1 Diablo 15 nodes behind the F512TR at 10 s). Cause: the old start blend kinked the line's direction at its
+  first node, the pursuit turned the wheel 10 ... 13 units at a standstill, which ended the launch (throttle 245, no
+  launch term). Now: no start blend; a rejoin reference (line + offset + a quintic shift from the car's place to 0
+  within a lateral budget of 2 m/s², captured at the start, after contacts / landings / crashes, far off, or an
+  offset change; profile unchanged, so merging never brakes); no pursuit during the countdown; geometric steering
+  with the walking-pace gain below 3 m/s; the launch and first-gear throttle cap look only at the line's corners.
+  Grid as the EXE's Head To Head (node 20, lane width from node 10; player +w/2, opponent −w/2, CY +w, TR3 −w; random
+  0 ... 1 m in world z). Check `verify/ai_start.gd` (in run_all.sh). 128 runs: 18025 → 17762 s, 0 wall ticks.
+- [ ] To check in the game (owner): the start with `--race` on AL/CL (opponent in the left lane), CY (inner lane,
+  its line merges towards the player's lane: contacts likely if the player starts slowly), TR3 (outer left lane);
+  the merge after a contact (`REJOIN_*` in ai_driver.gd: budget 2 m/s², 3 ticks following the car after contact).
+- [ ] Stage 3: lane changes and overtaking by steering (`AiDriver.offset` merges through the rejoin already; then
+  into the profile), awareness of the player and of each other, more opponents and the staggered grid of more racers
+  (`TrackRoad.grid_node(slot, racers)`, the slot order per race type in toolkit docs/EXE.md "Start grid").
 - [ ] Car-to-car collisions (see Physics), opponent sound (engine, tyres, horn), skid marks, headlights for the
   nearest opponents (see the car lights follow-ups), race positions (the HUD map's opponent dot / arrows are done
   2026-12-07; its ahead / behind is road progress until race positions exist).

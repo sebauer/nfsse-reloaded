@@ -11,7 +11,8 @@ through the corners.
   (`CarMesh`: wheels, steering, suspension, brake lights). No headlights, sound or skid marks.
 - `car_collision.gd` (`CarCollision`): car-to-car collisions, opponent and player alike (docs/PORT_STATUS.md
   "Car-to-car collisions"); main.gd ticks both cars in lockstep for it.
-- `verify/ai_drive.gd`: the headless check (in `verify/run_all.sh`); `verify/rubber_band.gd`: the rubber band's.
+- `verify/ai_drive.gd`: the headless check (in `verify/run_all.sh`); `verify/rubber_band.gd`: the rubber band's;
+  `verify/ai_start.gd`: the start grid and the start with the countdown.
 
 Try it: `godot --path . -- --track=AL1 --opponent=CZR1` (names as `--car`; add `--race` for the countdown: the
 opponent starts at race clock 310 like the game's, 0x7d0a7). Without `--opponent` nothing changes.
@@ -45,6 +46,7 @@ scratch car on flat ground, once per car (static cache, about 150 ms):
 | `brake`: deceleration (m/s²) | full-throttle run to top speed, then brake pedal `BRAKE_MAX` (200) to a stop, binned by speed |
 | `gain`: path curvature per radian of effective steering angle | steering angle +0x18 set directly for about 6 m/s² kinematic lateral acceleration but at least 0.04 rad (1.6 units), speed held, steady state |
 | `vtop` | top speed reached on the flat |
+| `gain_lo` (one value) | the gain test at walking pace (`GAIN_LO_V` 2 m/s): about 1 / (2 × wheelbase) in this physics (Diablo 0.186, Viper 0.202) |
 
 Typical values (all 8 cars within ±15 %): lateral 4 m/s² at 10 m/s (limited by the slip criterion), 14 ... 17.6
 from 20 m/s on; braking 8 ... 12 m/s²; gain 0.17 at 10 m/s falling to 0.027 at 50 m/s and 0.018 at 60 m/s.
@@ -59,7 +61,7 @@ A racing line over the usable road width, both directions (no traffic yet). Usab
 `lat_hi`, car centre): the verges less `LINE_MARGIN` 1.3 m (half a car width + 0.3; the game puts the car on the
 shoulder when its centre passes the verge). `keep_lane` narrows it to the right-hand lane of open roads (for later
 stages: traffic forces the car back into its lane). `AiDriver.offset` (m, + = right) is added on top for later stages
-(overtaking); it is not part of the profile.
+(overtaking); it is not part of the profile, and a change of it merges like a rejoin (see "Rejoin").
 
 `_relax`: minimum curvature within the range: minimises Σ w |P(j-1) − 2 P(j) + P(j+1)|² over the line points
 P = node + right × offset, by Gauss-Seidel sweeps (over-relaxed 1.6, clamped to the range), multi-level (every 32nd,
@@ -69,8 +71,10 @@ relaxed again with weight 40 on the nodes the car flies over at the profile spee
 (straight there), only within 30 nodes of them, and the crests whose flights touch a part that moved are checked
 again (all 128 runs: 0 wall ticks with it, 4 without).
 
-From the start the line blends from the car's grid offset into the racing line over 250 m (smoothstep); on circuits
-the blend is taken out once the car is past it (else the next lap would brake for the kink at the grid).
+The line never changes for the start: the car merges onto it from its grid place through the rejoin (see "Rejoin").
+Until 2026-12-07 the line itself blended from the grid offset into the racing line over 250 m; its first node kinked
+the line's direction (the node before the blend kept the racing line), so the pursuit saw up to 0.34 rad of heading
+error at a standstill and turned the wheel to 10 ... 13 units during the countdown (see "Start").
 
 Cost (cached per track, car, strength, keep_lane; built when the track or the opponent loads): 0.1 s (TR1) ... 1.4 s
 (AL1), stage 1 0.1 ... 0.7 s. Relaxation about 170 ms on AL1, the rest is the crest check (twice, the second time
@@ -114,7 +118,8 @@ partly). `build_ms` holds it; `verify/ai_drive.gd` prints it.
   Viper braking on the landing of a hop on AL3 slid into the wall without it). Throttle up to pedal 255 (245 while steering more than 3 units in 1st gear: no launch wheelspin in slow corners; not during the start's launch, see "Start"). The pedal values
   (0 ... 1 in the controller) are set as pedals 0 ... 255 directly: no ramps (stage 2 went through the analog input
   path, whose throttle ramp made 1.0 unusable: 0.999 at most).
-- Steering: curvature = the line's curvature 0.15 s ahead (feed-forward) + pure pursuit of the error to the line:
+- Steering: the reference is the line + `offset` + the rejoin shift (see "Rejoin"). Curvature = the reference's
+  curvature 0.15 s ahead (feed-forward) + pure pursuit of the error to it:
   2 (e − L sin ψ) / L² (e = distance right of the line, ψ = heading left of it, L = 5 m + 0.5 s of travel, 8 ... 55 m;
   the line's direction at the car is interpolated between the tangents of the two nodes, see "Steering reversals"),
   less the bank's roll pull (`CarModel._roll_pull`, 0x41565: on banked roads the heading turns by itself); → effective
@@ -122,7 +127,9 @@ partly). `build_ms` holds it; `verify/ai_drive.gd` prints it.
   ±0.3 rad: banks and braking change the gain up to 3 ×); → steering angle by inverting 0x40e05 (× 1.5 below
   12 m/s, × 2 above brake pedal 200, the speed term with the game's 32-bit wrap, all with the speed and brake pedal
   the coming tick uses), set directly (`drive_tick`). Where the wanted angle falls in a gap of the wrap, the side the
-  steering is on now is kept (0.02 units off the edge). In the air the steering holds the road's curve.
+  steering is on now is kept (0.02 units off the edge). In the air the steering holds the road's curve. During the
+  countdown (`hold`) only the reference's own curvature, no pursuit (the wheel stands where the road's curve puts it).
+  Below `LOW_V` 3 m/s geometric (see "Low-speed steering").
 - Gearbox: the automatic. `set_selector(3)` (N → D) once the car may start (after revving, see "Start").
 
 ## Start (2026-12-07)
@@ -139,11 +146,31 @@ in N is what a player can do in the countdown too (no physics change).
   (`launch_hold`, a countdown) and with the revving counted (`launch_free`, no countdown; 0 = straight into D).
 - The driver (`launching` after `restart()` with the car standing in N): revs with `launch_hold` during `hold` (the
   countdown), else with `launch_free`; selects D once it may go and the rpm stands at the limit (`LAUNCH_RPM_TOL`).
-  Then `launch_run`: no `THROTTLE_TURN` cap (the start blend steers about 4.6 units at a standstill, which capped
-  the throttle at 245 and cut the launch term) until the first upshift, `LAUNCH_END_V` 15 m/s or more than
-  `LAUNCH_STEER_MAX` 8 units of steering. After a recovery (in D) nothing changes.
-- The start blend's profile (about 32 m/s at the kink where the blend leaves the grid offset) never holds the car
-  back: the target stays 4 ... 18 m/s above the speed through the launch (all 8 cars, AL1).
+  Then `launch_run`: no `THROTTLE_TURN` cap until the first upshift, `LAUNCH_END_V` 15 m/s, or the line's own
+  corners asking for more than `LAUNCH_STEER_MAX` 8 units (`steer_corner`: the steering for the line's curvature
+  alone, without pursuit and merge). After a recovery (in D) nothing changes.
+- The `THROTTLE_TURN` cap in first gear likewise looks at `steer_corner` (> 3 units), plus any steering over 8 units;
+  merging onto the line never cuts the throttle.
+- The profile is the racing line's (no start blend), the target stays far above the speed through the launch.
+
+Fixed 2026-12-07 (owner: the AI's wheel at full left lock before the start, then a hesitant start; CY1 Diablo 15
+nodes behind the F512TR after 10 s): the start blend's kink (see "Line") made the pursuit ask for 10 ... 13 units at a
+standstill during the countdown on CY1, TR1 and TR3 (4 ... 5 on AL1); above `LAUNCH_STEER_MAX` this ended the launch
+at once, the throttle fell to 245 and the launch term (throttle > 250) never came. The calibrated gain was not the
+cause: at walking pace this physics gives 0.19 per radian (Diablo), close to the table's 0.172 at 6 m/s. The Diablo's
+throttle 0 at 8 s in D2 in the trace was the automatic's upshift (pedal cut for its 2 shift ticks, the physics), not
+the driver. With the countdown (`verify/ai_start.gd`, opponent grid place, jitter 0.5 m):
+
+| | steering at green | CY1 Diablo 0-100 km/h | Diablo v at 1 / 5 / 10 / 20 s | F512TR v at 1 / 5 / 10 / 20 s |
+|---|---|---|---|---|
+| before (old grid, node 18) | AL1 −3.8 ... −4.6, CY1 +8.8 ... +10.4, TR1 −11 ... −13, TR3 −9.5 ... −11 units | 6.93 s | 4.0 / 20.6 / 37.5 / 58.9 m/s | 4.6 / 27.6 / 43.9 / 63.6 |
+| now (EXE grid, node 20) | 0.0 everywhere | 5.67 s (calibration 5.70) | 8.4 / 25.5 / 41.3 / 60.9 | 5.4 / 28.5 / 44.4 / 63.9 |
+
+Without the countdown (`ai_drive.gd --track=CY1 --trace`, same grid place for both cars) the Diablo was 15 nodes
+behind the F512TR at 10 s and 27 at 20 s, now 7 and 14 (the rest is the cars: 5.70 vs 4.83 s to 100 km/h). All 32
+starts of `verify/ai_start.gd` (8 cars × AL1, CY1, TR1, TR3): steering 0.0 at green, 0 reversals in the first 3 s,
+the launch runs to 15 m/s, 100 km/h within 0.05 s of the calibration on CY1 / TR1, quicker on AL1 (downhill), 0.4 ...
+0.8 s slower on TR3 (the grid lies on a 12 ... 22° climb), no wall ticks.
 
 0 ... 100 km/h (s; "best" = flat ground through the driver interface, revving pedal in brackets; "player" = the
 automatic with the shift key pressed together with the throttle, accel.gd's start; AI on AL1 from the grid, which
@@ -164,6 +191,55 @@ The Diablo's ~4.7 s from the game's data is out of reach in this physics through
 beyond the best pedal makes it slower for most cars; the Diablo is best at 255): after the launch term ends (about
 11 m/s) its long first gear (to about 28 m/s) pulls with the torque table at about 3.7 m/s². The player's own start
 (shift key with the throttle) does not rev first: 7.2 s for the Diablo; the player revs in N during the countdown and doses it by hand (no change wanted).
+
+## Low-speed steering (2026-12-07)
+
+`_eff_for_curv(k, v)`: the effective front axle angle for path curvature k. Above `CAL_SPEEDS[0]` (6 m/s) k / the
+calibrated gain, unchanged. Below `LOW_V` (3 m/s) geometric: k / `gain_lo` (the gain measured at 2 m/s), clamped to
+the lock (`EFF_LOCK`, 45 units = 30 × 1.5); smoothstep blend between 3 and 6 m/s. A kinematic bicycle with the
+wheelbase (tan δ / wheelbase) would be wrong here: this physics turns with about half that curvature at walking pace
+(Diablo 0.19 per radian, 1 / wheelbase = 0.38), the same up to 0.2 rad, so its own measured gain is the geometry. In
+practice this changes the low-speed steering by under 10 %; what kept the wheel straight at the start is the hold
+rule (no pursuit during the countdown) and the rejoin (no error at the start).
+
+## Rejoin (2026-12-07)
+
+Owner's wish: the AI should not stay on its line at all costs; speed has priority over the exact line. Mechanism
+(`_rejoin_update`, `_capture`, `_rejoin_at`): the steering follows a reference = line + `offset` + a lateral shift
+r(d) (m, + = right) over the line length d since a capture. r starts at the car's own place (error 0) with its
+heading's slope and goes to 0 as a quintic Hermite: r(0) = a, r′(0) = m, r″(0) = 0, r(L) = r′(L) = r″(L) = 0, so the
+steering has no step at either end. The pursuit takes the error and heading against the reference (err − r, ψ +
+atan r′), the feed-forward the reference's curvature (line − r″). The speed profile stays the line's: merging never
+brakes or lifts, and it neither ends the launch nor caps the throttle (`steer_corner`, see "Start").
+
+- Length L = max(v, `REJOIN_V_MIN` 20 m/s) × √(`REJOIN_K` 5.77 × |a| / `REJOIN_ACCEL` 2 m/s²) within `REJOIN_LEN_MIN` 30
+  ... `REJOIN_LEN_MAX` 400 m (5.77 = the largest |H0″| of the quintic: the lateral acceleration of the merge stays
+  at the budget at the planned speed; a standing start plans for 20 m/s, as it speeds up in the merge). E.g. 4 m at a
+  standstill: 68 m; 1 m at 67 m/s: 114 m; 4 m at 70 m/s: 240 m.
+- Slope: the car's heading against the line (m = −tan ψ), towards the line at most 2 |a| / L (no overshoot past the
+  line), away from it at most 0.5 |a| / L (about 4 % of |a| beyond the car's place); the pursuit takes the rest.
+  Shifts under `REJOIN_MIN` 0.05 m start no merge.
+- Captures (events; the plain line following stays the pursuit's, within about a metre):
+  - the start (`restart`) and a recovery (`recover`; on the line, so no merge unless `offset` is set);
+  - car-to-car contacts: main.gd calls `contact()` for every contact event of the opponent after `CarCollision.step`;
+    while in contact and `REJOIN_CONTACT_TICKS` 3 after, the reference follows the car (it does not steer against
+    the push), then it merges back from where it was put;
+  - the first tick on the ground after a flight or a crash, when more than `REJOIN_TRIGGER` 1 m off the reference
+    (a landing off the line no longer pulls hard);
+  - more than `REJOIN_FAR` 3 m off the reference at any time on the ground;
+  - a change of `offset`: the reference stays where it is and merges to the new offset (lane changes, overtaking).
+- Not taken: capturing whenever the car is 1 m off. On long fast corners (TR4, F512TR / Diablo at 72 m/s) the car
+  then drifted out by 1 m, captured, drifted again: 26 captures, up to 7 m off the line, a wall tick; 128 runs 605
+  captures, 4 wall ticks. With the events: 88 captures in 128 runs (mostly landings), 0 wall ticks.
+- `rejoins` counts the captures since the start (the start's included; `ai_drive.gd` prints the others); `dbg.rejoin`
+  the shift at the car (F3).
+
+Pushes in a headless test (Viper, `contact()` at the push, 8 s after): AL1 node 321 at 67 m/s, 6 m/s sideways (1 m
+off): merged in about 1 s, no speed lost, steering at most 10 units in the push tick; TR1 node 181 at 58 m/s, 10 m/s
+sideways (3.5 m off): back on the line after about 2.5 s, 55.8 m/s at the lowest, no wall.
+
+This is the base for stage 3 (overtaking, avoiding): set `offset` (or narrow `lat_lo` / `lat_hi`), the rejoin makes
+the lane change within the same lateral budget.
 
 ## Steering reversals (2026-12-07)
 
@@ -255,7 +331,7 @@ off, so headless uses without a player (`verify/ai_drive.gd`) are unchanged. Off
   than `RB_POWER_LAT`[0] of the calibrated lateral limit, none above [1]; a Reloaded addition, docs/PORT_STATUS.md).
 - Profiles: the two extra profiles (curve limits, finish, crest check, flights) are built on the cached racing line
   when the opponent loads (`_build_alt`, cached per track, car, strength; `rb_build_ms`): AL1 about 1.0 s, TR1 0.1 s,
-  on top of the base line's 1.0 / 0.1 s. Per start only their backward passes are redone (start blend). Per tick the
+  on top of the base line's 1.0 / 0.1 s. Per start only their backward passes are redone. Per tick the
   pedal target takes lerp(base, ahead or behind profile, |k|) per node: the braking points follow the effective
   strength, so the extra power and grip never make the car arrive at a corner too fast. The power hardly raises the
   top speed (rev limiter; Viper 71.80 → 71.82 m/s at 1.15), it shortens the acceleration out of corners.
@@ -316,15 +392,15 @@ direct write to the car's position. Knocked-over props stay knocked over.
 
 ## Measured (headless, `verify/ai_drive.gd`, strength 0.85, 2026-12-07)
 
-| | stage 1 | stage 2 | stage 2 + driver interface (direct control, steering fixes) |
-|---|---|---|---|
-| Viper AL1 (start to the stop past the finish; since 2026-12-07 flat out over the line, 169.1 s) | 179.4 s, 0 wall ticks | 167.9 s, 0 wall ticks | 167.7 s, 0 |
-| Viper TR1 (one lap, standing start) | 51.0 s, 0 | 47.7 s, 0 | 47.8 s, 0 |
-| ZR1 AL1 / TR1 | 181.0 s / 52.4 s, 0 / 0 | 168.0 s / 48.7 s, 0 / 0 | 168.1 s / 48.7 s, 0 / 0 |
-| ZR1 AL1 crest, nodes 320 ... 355 | 68 → 56 m/s (profile 56 at node 348) | 67.8 m/s through (profile ≥ 79) | 67.9 m/s through |
-| all 8 cars × 16 tracks (128 runs) | 19248 s, 34 wall ticks, 0 recoveries | 18035 s (−6.3 %), 0 wall ticks, 0 recoveries | 18025 s, 0 wall ticks, 0 recoveries |
-| steering reversals Viper AL1 / TR1 | 62 / ? | 1095 / 408 | 45 / 20 (128 runs: at most 112, mean 57) |
-| mean distance from the line (Viper AL1 / TR1) | 0.81 / 1.71 m | 0.16 / 0.18 m | 0.18 / 0.19 m |
+| | stage 1 | stage 2 | stage 2 + driver interface (direct control, steering fixes) | EXE grid (node 20) + rejoin, no start blend |
+|---|---|---|---|---|
+| Viper AL1 (start to the stop past the finish; since 2026-12-07 flat out over the line, 169.1 s) | 179.4 s, 0 wall ticks | 167.9 s, 0 wall ticks | 167.7 s, 0 | 164.2 s, 0 (164.2 before it) |
+| Viper TR1 (one lap, standing start) | 51.0 s, 0 | 47.7 s, 0 | 47.8 s, 0 | 47.7 s, 0 |
+| ZR1 AL1 / TR1 | 181.0 s / 52.4 s, 0 / 0 | 168.0 s / 48.7 s, 0 / 0 | 168.1 s / 48.7 s, 0 / 0 | 164.9 s / 48.7 s, 0 / 0 |
+| ZR1 AL1 crest, nodes 320 ... 355 | 68 → 56 m/s (profile 56 at node 348) | 67.8 m/s through (profile ≥ 79) | 67.9 m/s through | 67.7 m/s through |
+| all 8 cars × 16 tracks (128 runs) | 19248 s, 34 wall ticks, 0 recoveries | 18035 s (−6.3 %), 0 wall ticks, 0 recoveries | 18025 s, 0 wall ticks, 0 recoveries | 17762 s, 0 wall ticks, 0 recoveries; 88 rejoins after the start (mostly landings) |
+| steering reversals Viper AL1 / TR1 | 62 / ? | 1095 / 408 | 45 / 20 (128 runs: at most 112, mean 57) | 47 / 19 (128 runs: at most 113, mean 58) |
+| mean distance from the line (Viper AL1 / TR1) | 0.81 / 1.71 m | 0.16 / 0.18 m | 0.18 / 0.19 m | 0.19 / 0.27 m (to the reference: 0.19 / 0.25; TR1 merges 4 m from the grid) |
 
 Corner minimum speeds, Viper (stage 1 lane line → stage 2 racing line; profile minimum in brackets): AL1 nodes
 612 ... 635 33.1 (35.3) → 45.9 (46.8) m/s, 653 ... 670 39.6 (43.8) → 46.8 (47.3), 790 ... 812 39.0 (47.8) → 51.8
@@ -349,5 +425,7 @@ below 20 m/s (9.3 at 15 m/s, really 15 ... 17). `strength` 0.85 costs 8 % corner
   speed at full throttle (as it would the player).
 - Car-to-car collisions act on the opponent like on the player (car_collision.gd, docs/PORT_STATUS.md "Car-to-car
   collisions"), but the driver does not react to them: no avoiding, overtaking, blocking or horn; it drives its line
-  into the player (the start blend crosses the player's lane, and the racing line uses both directions).
+  into the player (the merge from the grid can cross the player's lane, e.g. CY1: grid +2.5 m, line +8.3 m next to
+  the player at +7.5 m; the racing line uses both directions). The contact itself is handled: the reference follows
+  the push and merges back ("Rejoin").
 - The opponent's model ignores the tunnel look (`set_daylight`) and live changes of the car material settings.

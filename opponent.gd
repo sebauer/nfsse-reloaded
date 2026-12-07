@@ -9,7 +9,6 @@ class_name Opponent
 extends Node3D
 
 const START_CLOCK := 310           # the game's opponents start at race clock 310 (0x7d0a7)
-const GRID_GAP := 3.5              # m beside the player's grid place
 
 var car := CarModel.new()
 var ai := AiDriver.new()
@@ -34,17 +33,19 @@ func load_car(pbs: Dictionary) -> String:
 	box.mesh = bm; box.position.y = 0.6; add_child(box)
 	return "Opponent %s: no 3D model, box placeholder" % car.car_name
 
-## Puts `c` on the grid beside the player's start place (CarModel.reset: START_NODE, half the right verge, 3 m
-## ahead): GRID_GAP m to the left if the road has room there, else to the right.
-static func grid(c: CarModel, r: TrackRoad) -> void:
-	c.reset()                            # the player's place
-	var n := r.node(c.segment)
-	var lat := r.lateral(c.segment, c.pos)
-	var side := -1.0 if r.verge_l[n] + lat >= GRID_GAP + 1.0 else 1.0
-	var h := r.heading[n]
-	c.pos += Vector2(-cos(h), sin(h)) * GRID_GAP * side
+## Puts `c` on the opponent's grid place (Head To Head slot 6, the racer placement 0x7c7e8 / 0x7c294; toolkit
+## docs/EXE.md "Start grid"): node 20 beside the player (CarModel.reset, slot 7), lateral TrackRoad.grid_lateral
+## (AL / CL the left lane, CY the inner lane, TR3 the outer left lane, circuits w / 2 left of the node line), heading
+## along the road, plus `ahead` m in world z as the EXE's random 0 ... 1 m (`ahead` < 0: random; the checks fix it).
+## The driver record's lane offset (+0x33c) is 0 for Head To Head (record H) and not applied.
+static func grid(c: CarModel, r: TrackRoad, ahead := -1.0) -> void:
+	c.reset()                            # state as at the race start (and the player's place)
+	var n := CarModel.START_NODE
+	var s := r.start(n, r.grid_lateral(TrackRoad.GRID_OPPONENT_SLOT, n))
+	c.heading = s.heading; c.segment = s.segment
+	c.pos = s.pos + Vector2(0.0, ahead if ahead >= 0.0 else randf())
 	c.place_on_road()
-	c.prev_pos = c.pos; c.prev_heading = c.heading; c.prev_height = c.height
+	c.prev_pos = c.pos; c.prev_heading = c.heading; c.prev_height = c.height; c.prev_road_height = c.road_height
 	c.prev_pitch = c.pitch; c.prev_roll = c.roll
 
 ## A new road (null = the test ground: the opponent is hidden and stands).

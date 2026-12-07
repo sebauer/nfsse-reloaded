@@ -155,3 +155,29 @@ func slope_step(seg: int) -> float:
 func start(seg: int, offset := 0.0) -> Dictionary:
 	var n := pos[node(seg)]; var h := heading[node(seg)]
 	return {"pos": Vector2(n.x - cos(h) * offset, n.z + sin(h) * offset), "heading": h, "segment": seg}
+
+# --- start grid (toolkit docs/EXE.md "Start grid": 0x370c0 slots, 0x7c938 human, 0x7c7e8 racer) ---
+const GRID_PLAYER_SLOT := 7        # Head To Head and the first single race: the player starts last
+const GRID_OPPONENT_SLOT := 6
+
+## Grid node of slot g: 32 - 4 x floor(g / 2) with at most 2 racers (side by side), else 32 - 2 g (staggered).
+static func grid_node(slot: int, racers := 2) -> int:
+	@warning_ignore("integer_division")
+	return 32 - 4 * (slot / 2) if racers <= 2 else 32 - 2 * slot
+
+## Lane width of the grid: the whole metres of node 10's right verge over its right lanes (table 0x7d15c).
+func grid_lane_width() -> float:
+	var i := node(10)
+	return floorf(verge_r[i]) / maxi(lanes_r[i], 1)
+
+## Lateral place of slot g at node n (m right of the node line): (g mod 2) x w - w / 2, - w more for even slots where
+## node n has 2 left lanes and 1 right lane (TR3), + w where node 0 has no left lanes (CY: the racers' 0x7c7e8; the
+## human's 0x7c938 ignores it but sets world x = b, and CY's node line lies w left of x = 0, so the same place results).
+## Open roads: the EXE's human ignores the node's own x as well (up to 0.66 m at node 20, not reproduced).
+func grid_lateral(slot: int, n: int) -> float:
+	var w := grid_lane_width()
+	var b := (slot % 2) * w - w * 0.5
+	n = node(n)
+	if slot % 2 == 0 and lanes_l[n] == 2 and lanes_r[n] == 1: b -= w
+	if lanes_l[node(0)] == 0: b += w
+	return b

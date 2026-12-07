@@ -1,9 +1,9 @@
 extends SceneTree
 # Headless drive of the AI driver (ai_driver.gd): the car drives by itself through the driver inputs only.
 # Default (and --check): Viper on AL1 from the start to the stop past the finish, then one lap of TR1 (a circuit),
-# each from a standing start beside the player's grid place (TR1 skipped if it is not exported), then the crest
-# check. Prints time, wall ticks, air ticks, recoveries, top speed, mean distance from the line, steering reversals,
-# line build time.
+# each from a standing start on the opponent's grid place (Opponent.grid; TR1 skipped if it is not exported), then the
+# crest check. Prints time, wall ticks, air ticks, recoveries, rejoins (merges back onto the line after the start's),
+# top speed, mean distance from the line, steering reversals, line build time.
 #   --track=<T> (only this track)  --car=<CAR>  --strength=<0.3..1>  --laps=<n> (circuits)  --cal (print the
 #   calibration)  --trace (per-second log)
 # --check: PASS if each run reaches its end (AL1: stopped past the finish; TR1: one lap) without NaN, at most
@@ -57,7 +57,7 @@ func _crest() -> bool:
 	if road == null or not FileAccess.file_exists("res://cars/CZR1.json"): return true
 	var pbs: Dictionary = JSON.parse_string(FileAccess.get_file_as_string("res://cars/CZR1.json"))
 	var car := CarModel.new()
-	car.load_pbs(pbs); car.set_track(road); Opponent.grid(car, road)
+	car.load_pbs(pbs); car.set_track(road); Opponent.grid(car, road, 0.5)
 	var ai := AiDriver.new()
 	ai.setup(car, road, 0.85); ai.start_here()
 	var pmin := INF
@@ -80,15 +80,15 @@ func _run(track: String, pbs: Dictionary, strength: float, laps: int, trace: boo
 		return track != "AL1"
 	var car := CarModel.new()
 	car.load_pbs(pbs)
-	car.set_track(road)                     # the player's grid place (START_NODE, right lane)
-	# beside the player's place, as main.gd --opponent puts it
-	Opponent.grid(car, road)
+	car.set_track(road)
+	# the opponent's grid place (as main.gd --opponent puts it; its random 0 ... 1 m ahead fixed at 0.5)
+	Opponent.grid(car, road, 0.5)
 	var ai := AiDriver.new()
 	ai.setup(car, road, strength)
 	ai.start_here()
 	var walls := 0; var nan := false; var vmax := 0.0; var air := 0; var t := 0
 	var limit := 30 * (400 if not road.closed else 200 * laps)
-	var lat_err := 0.0; var lat_n := 0; var flips := 0; var last_rate := 0.0; var prev_steer := 0.0
+	var lat_err := 0.0; var ref_err := 0.0; var lat_n := 0; var flips := 0; var last_rate := 0.0; var prev_steer := 0.0
 	# open roads: the run-in to the finish line and the stop after it
 	var fin := RaceEnd.finish_segment(road) if not road.closed else -1
 	var walls_after := 0; var v_line := -1.0; var ri_in := -1.0; var ri_min := INF; var ri_brk := 0
@@ -113,7 +113,7 @@ func _run(track: String, pbs: Dictionary, strength: float, laps: int, trace: boo
 		vmax = maxf(vmax, car.v_long)
 		if car.on_ground and car.v_long > 10.0 and not car.crashed:
 			var i := road.node(car.segment)
-			lat_err += absf(road.lateral(car.segment, car.pos) - ai.line_off[i]); lat_n += 1
+			lat_err += absf(road.lateral(car.segment, car.pos) - ai.line_off[i]); ref_err += absf(ai.dbg.get("err", 0.0)); lat_n += 1
 			var rate := car.steer - prev_steer
 			if absf(rate) > 0.3 and signf(rate) != signf(last_rate): flips += 1
 			if absf(rate) > 0.3: last_rate = rate
@@ -150,7 +150,7 @@ func _run(track: String, pbs: Dictionary, strength: float, laps: int, trace: boo
 			track, pbs.get("_name", "?"), stop_d, stop_d / 6.0, lean_max, off_max,
 			(": %s (<= %.0f m)" % ["ok" if stop_ok else "FAIL", STOP_DIST_MAX]) if al1v else ""])
 		ok = ok and ri_ok and v_line >= 0.0 and stop_ok
-	print("%s %s strength %.2f: %s in %.1f s, vmax %.1f km/h, wall ticks %d, air ticks %d, recoveries %d, mean line error %.2f m, steering reversals %d, NaN %s, line built in %.0f ms" % [
-		track, pbs.get("_name", "?"), strength, what, t / 30.0, vmax * 3.6, walls, air, ai.recoveries,
-		lat_err / maxf(lat_n, 1.0), flips, nan, ai.build_ms])
+	print("%s %s strength %.2f: %s in %.1f s, vmax %.1f km/h, wall ticks %d, air ticks %d, recoveries %d, rejoins %d, mean line error %.2f m (to the reference, merges taken out: %.2f m), steering reversals %d, NaN %s, line built in %.0f ms" % [
+		track, pbs.get("_name", "?"), strength, what, t / 30.0, vmax * 3.6, walls, air, ai.recoveries, ai.rejoins - 1,
+		lat_err / maxf(lat_n, 1.0), ref_err / maxf(lat_n, 1.0), flips, nan, ai.build_ms])
 	return ok

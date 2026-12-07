@@ -1,7 +1,8 @@
 extends SceneTree
 # Headless drive over a whole track with a simple driver: progress, jumps, no NaN, never below the road.
 # --track=AL1 --throttle=1.0 --lat=2.0 (target lane offset, m right); --check: AL1 reference values
-# (2026-12-03, a06d820: 227.9 s, segment 2077/2079, 9 jumps, max air 42 ticks, wall ticks 63, no NaN).
+# (2026-12-07, start on the EXE's grid place, node 20: 221.2 s, segment 2077/2079, 10 jumps, max air 42 ticks, wall
+# ticks 54, no NaN; before, from node 18 + 3 m: 227.9 s, 9 jumps, wall ticks 63).
 func _init() -> void:
 	var track := "AL1"; var thr := 1.0; var lat_t := 2.0
 	for a in OS.get_cmdline_user_args():
@@ -45,8 +46,8 @@ func _init() -> void:
 	print("sound one-shots: %d landings after more than 10 ticks in the air (slot 37) at tick %s; %d wall crashes (slot 35)" % [
 		lands.size(), ", ".join(lands), wall_snd])
 	if OS.get_cmdline_user_args().has("--check"):
-		var ok := best >= road.count - 3 and jumps == 9 and max_air == 42 and not nan and below >= -0.001
-		print("full_drive: %s (expect segment %d/%d, 9 jumps, max air 42 ticks, no NaN, never below the road)" % ["PASS" if ok else "FAIL", road.count - 3, road.count - 1])
+		var ok := best >= road.count - 3 and jumps == 10 and max_air == 42 and not nan and below >= -0.001
+		print("full_drive: %s (expect segment %d/%d, 10 jumps, max air 42 ticks, no NaN, never below the road)" % ["PASS" if ok else "FAIL", road.count - 3, road.count - 1])
 		quit(0 if ok else 1)
 		return
 	quit()

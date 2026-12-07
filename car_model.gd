@@ -43,7 +43,7 @@ const TRACK_NUMBERS := {"cy": 0, "cl": 1, "al": 2, "tr1": 3, "tr2": 4, "tr6": 5,
 const ASSIST := [16, 10, 6, 4, 4, 4, 3, 3, 3, 3, 3, 2, 1, 1, 1, 1, 1, 1, 1]
 const ASSIST_M := [16, 16, 8, 4, 2, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1]
 const ANGLE_UNIT := TAU / 256.0     # the game's angle unit as 16.16: 1/256 circle
-const START_NODE := 18              # start line of the open roads (?: from the converter, not checked)
+const START_NODE := 20              # grid node of the player (Head To Head slot 7, TrackRoad.grid_node; toolkit docs/EXE.md "Start grid")
 const SLOPE_G := 2511.0 / 65536.0   # slope force: (sin(pitch) >> 8) x 2511 = g x sin(pitch) (0x38b92)
 const SLOPE_UP := 0x2666 / 65536.0  # ... x 0.15 while the car climbs (+0x58 > 0, 0x38bcb)
 const G_TICK := 21424.0 / 65536.0   # gravity per tick: dt / 4 x 0x9cf5c (9.81) >> 14 (0x38825), 0.327 m/s
@@ -338,9 +338,9 @@ func reset() -> void:
 	crashed = false; crash_end = 0; crash_sound = 0; crash_impact = 0.0; crash_count = 0
 	crash_snd_level = CRASH_SND_LEVEL; crash_snd_wait = 0
 	if track != null:
-		var s := track.start(START_NODE, track.verge_r[START_NODE] * 0.5)
-		heading = s.heading; segment = s.segment
-		pos = s.pos + Vector2(sin(heading), cos(heading)) * 3.0     # between two nodes, right lane
+		# the player's grid place (0x7c938, Head To Head slot 7): node 20, lateral as TrackRoad.grid_lateral, along the road
+		var s := track.start(START_NODE, track.grid_lateral(TrackRoad.GRID_PLAYER_SLOT, START_NODE))
+		heading = s.heading; segment = s.segment; pos = s.pos
 		place_on_road()
 	prev_pos = pos; prev_heading = heading; prev_height = height; prev_road_height = road_height; prev_pitch = pitch; prev_roll = roll
 	_update_limits(0.0)

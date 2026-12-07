@@ -1433,6 +1433,7 @@ func _collide() -> void:
 	collision.step([car, opponent.car])
 	for e: Dictionary in collision.last_events:
 		if e.sound: snd.car_hit(e.j, e.pos)
+		if e.a == opponent.car or e.b == opponent.car: opponent.ai.contact()   # the AI merges back from where it was put
 
 ## Race simulation (Reloaded option, default off): the game's race logic: the ends of the open roads
 ## (race_end.gd: finish take-over 0x10180, start-area hold) and the race start (race_start.gd: race clock,
