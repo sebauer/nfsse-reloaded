@@ -1,4 +1,4 @@
-{"track": "CY1", "kind": "street", "gain": 0.5,
+{"track": "CY1", "kind": "street", "gain": 1.5,
  "format": "street lamps of the roadside sprites (Reloaded only, track_lights.gd); gain = the track's lamp gain for these lamps (dusk / night 1.0, daylight 0.5; x the class energy); per group: prop = sprite slot (prop description), class, rgb, uv = the lens in the sprite texture (u from the quad's uv 0 corner, v down); lamp = [TRI node, TRI x, y, z (metres, raw TRI axes: the lens read from the glb quad prop_<i> at uv), prop index i (road JSON order = glb prop_<i>; knocked over = light off)]; our own measurement, not EA data",
  "groups": [
   {"label": "curved street lamp, amber lens", "prop": 10, "class": "street_sodium", "rgb": [255,220,86], "colour": "amber, sodium", "uv": [0.8672, 0.0696], "uv_note": "lens: amber texels columns 49-61, rows 8-9 of 64 x 128",

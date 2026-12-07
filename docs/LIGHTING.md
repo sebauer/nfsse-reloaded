@@ -742,14 +742,14 @@ positions) and is not loaded at run time; its `head_*` fields are partly wrong (
 
 | Track | File | Group class | Lamps | Colour (rgb) | Gain | Extra |
 |---|---|---|---|---|---|---|
-| CL1 | street_CL1 | street_sodium | 42 | 255,215,75 | 0.5 | street lamps of CL1, CY1-3, TR2: only on the T variant (dark scene) |
+| CL1 | street_CL1 | street_sodium | 42 | 255,215,75 | 1.5 | street lamps of CL1, CY1-3, TR2: only on the T variant (dark scene); gain 1.5 since 2026-12-06 (was the daylight 0.5) |
 | CY1 | tunnels_CY1 | tunnel_ceiling | 108 | 255,250,240 | 1.0 | |
-| CY1 | street_CY1 | street_sodium | 174 | 255,220,86 | 0.5 | |
+| CY1 | street_CY1 | street_sodium | 174 | 255,220,86 | 1.5 | |
 | CY2 | tunnels_CY2 | tunnel_ceiling | 176 | 255,235,190 | 1.0 | |
-| CY2 | street_CY2 | street_sodium | 172 | 255,220,86 | 0.5 | |
+| CY2 | street_CY2 | street_sodium | 172 | 255,220,86 | 1.5 | |
 | CY3 | tunnels_CY3 | tunnel_ceiling + tunnel_wall_low | 456 + 416 | 255,200,130 / 250,160,70 | 1.0 | |
-| CY3 | street_CY3 | street_sodium | 163 | 255,216,66 | 0.5 | |
-| TR2 | street_TR2 | street_white | 38 | 240,250,255 | 0.5 | |
+| CY3 | street_CY3 | street_sodium | 163 | 255,216,66 | 1.5 | |
+| TR2 | street_TR2 | street_white | 38 | 240,250,255 | 1.5 | |
 | TR3 | tunnels_TR3 | tunnel_wall ×2 groups + tunnel_bulb | 28 + 28 + 6 | 255,230,160 / 255,245,210 | 1.0 | barn bulbs = prop slot 34 |
 | TR3 | street_TR3 | street_warm | 19 | 255,230,160 | 1.0 | gas lamps: gain 1.0 even by day (was 0.5, Sebastian 2026-12-05: "a whole lot more intense"); the glass glows (sprites entry) |
 | TR4 | tunnels_TR4 | tunnel_ceiling ×4 groups | 24 + 24 + 4 + 4 | 255,160,40 | 1.0 | |

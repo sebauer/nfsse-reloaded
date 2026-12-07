@@ -24,8 +24,8 @@
 ## painted into the outermost terrain strips; the edge format) and foundry_<T>.json (TR7's foundry: the pour streams and
 ## their sparks in the fire format, and the molten channel in the hall floor, lamps without a prop).
 ## A lamp has a class (CLASSES: energy, range, attenuation, inset towards the road, flicker, reflection size and
-## radiance), the file's "gain" (the track's lamp gain: dusk / night 1.0, daylight about 0.5, so the lamps stay
-## subtle where the sun shines), optionally its prop (the roadside sprite it belongs to: knocked over,
+## radiance), the file's "gain" (the track's lamp gain: night 1.0; the street lamps of CL1, CY1-3, TR2, which burn
+## only on their evening T variants, 1.5 to show against the low sun), optionally its prop (the roadside sprite it belongs to: knocked over,
 ## TrackRoad.knocked, its light goes out) and the group's "anim" (frame table: the light follows the sprite's frame,
 ## main.gd prop_anim_frame on the same 60 Hz race clock; with "frame_rgb" also its colour).
 ## Street lamps burn only in a dark scene (street_on: SceneLight LIGHT_SCENE "dark" of the track and variant, as for

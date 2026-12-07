@@ -18,7 +18,7 @@ extends SceneTree
 #        game time, at least 2 frames, Engine.time_scale TIME_SCALE: the pace of a car at about 250 km/h):
 #        never more than POOL_SIZE lights with energy, no NaN in lights or car; lights on in the lamp stretch (off with
 #        --nolights); after the lamps (TR6 mine from node 340) all lights fade out. Car reflections (car_lights, fed by
-#        main.gd every frame): at most CarMesh.LIGHT_MAX, finite, a size > 0, radiance within the class's radiance × "Light
+#        main.gd every frame): at most CarMesh.LIGHT_MAX, finite, a size > 0, radiance within the class's radiance × file gain × "Light
 #        strength"; reflected lights in the lamp stretch, none with --nolights or in TR6's dark mine. TR3: a bulb
 #        lights the barn and the car reflects a bulb there. TR7: driven over the wrap (1010 ... 47 + 30); a truss light
 #        shines in every frame in the hall (nodes 1022 ... 47) at full class energy (no OUTSIDE_GAIN), and the car
@@ -146,7 +146,9 @@ func _check_refl(tl: TrackLights, s: int) -> void:
 		_expect(false, "segment %d: %d reflected lights" % [s, tl.refl_n])
 	var rmax := 0.0
 	for c: Dictionary in TrackLights.CLASSES.values(): rmax = maxf(rmax, float(c.radiance))
-	rmax *= TrackLights.strength * 1.001
+	var gmax := 1.0                     # the file gains (street lamps of the T variants up to 1.5)
+	for g in tl.lamp_gain: gmax = maxf(gmax, float(g))
+	rmax *= TrackLights.strength * gmax * 1.001
 	for k in tl.refl_n:
 		var ps := tl.refl_ps[k]; var cl := tl.refl_cl[k]
 		if not (ps.is_finite() and cl.is_finite()) or ps.w <= 0.0 or cl.x < 0.0 or cl.y < 0.0 or cl.z < 0.0 or maxf(cl.x, maxf(cl.y, cl.z)) > rmax:

@@ -308,9 +308,11 @@ glows, and TR3 is dark). `verify/track_lights.gd` section 0 checks it.
 
   The energy is chosen so that the road under a lamp gets about 0.5 (Godot's omni falloff: energy / d^attenuation)
   at gain 1.
-- Lamp gain per track (the file's `"gain"`, × the class energy; the game draws all tracks unlit, so by day the
-  lamps stay subtle, at dusk / night they are strong): CL1, CY1, CY2, CY3, TR2 0.5 (daylight; since 2026-12-06 they burn only on their T variants, so this is now the T
-  variants' gain), TR4, TR7 1.0
+- Lamp gain per track (the file's `"gain"`, × the class energy, also × the car's reflection of the lamp): CL1, CY1,
+  CY2, CY3, TR2 1.5 (2026-12-06: they burn only on their T variants since then, at dusk; the old daylight gain 0.5
+  left hardly a pool, 1.0 not much more: CL1 T seg 258 lit the verge by about +4 levels at 1.0, +14 at 1.5, nothing
+  blown out; the evening scene's sun and ambient still dominate, more would need the class energy / range or a
+  darker scene), TR4, TR7 1.0
   (night / dusk; TR6 has no street lamps), TR3 1.0 (2026-12-05: its lanterns are gas lamps that glow all around,
   Sebastian wanted them "a whole lot more intense", most of all in the misty forest at 859-955; class street_warm
   puts the light into the glass, inset 0, range 22 m, and the glass itself glows with strength 8 and a warm tint,
