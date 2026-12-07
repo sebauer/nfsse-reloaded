@@ -35,7 +35,7 @@ float port of the original car physics, and draws them with modern lighting, sha
 | Race logic | Start countdown, start camera, ends of the open roads (optional "race simulation") |
 | Views and HUD | The game's four views, race HUD, rear-view mirror |
 | Opponents | Stage 1: one AI opponent (`--opponent=<CAR>`) drives with the same physics, through the driver inputs only ([docs/AI_DRIVER.md](docs/AI_DRIVER.md)) |
-| Missing | More opponents, overtaking, traffic, police, car-to-car crashes, pause, race setup and other race modes |
+| Missing | More opponents, overtaking, traffic, police, car-to-car crashes, pause, results and other race modes (a minimal "Configure Race…" popup exists) |
 
 ## Improvements over the original
 
@@ -127,7 +127,8 @@ godot --path .
 
 Controls in short: arrows (or WASD) to drive, `A` / `Z` to shift, `C` for the next view, `B` (held) to look back, `R` to reset, `F1` game
 settings, `F2` physics sliders, `F3` debug overlay. `-- --track=AL1 --opponent=CZR1` adds one AI opponent beside you
-on the grid (names as `--car`; with `--race` it waits for the green light). Full list of controls, options and command line:
+on the grid (names as `--car`; with `--race` it waits for the green light); or use "Configure Race…" in the `F1` panel (Time trial
+or Duel, track, cars, opponent strength). Full list of controls, options and command line:
 [docs/SETUP.md](docs/SETUP.md); every exported asset: [ASSETS.md](ASSETS.md).
 
 ## Documentation

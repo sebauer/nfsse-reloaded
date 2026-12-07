@@ -181,8 +181,13 @@ static reading, not checked by emulation or in the game.
   front axle flips in the wrap gaps 463 → 47 (coming tick's speed, side kept). `--check` bounds reversals (150).
 - [ ] Driver feel to check in the game (owner): corner speed against the player, the racing line across both
   directions, front wheels (should be calm now); gamepad feel without ramps (light smoothing needed?).
+- [x] Race setup popup (2026-12-07, `race_setup.gd`): "Configure Race…" in the game panel, a shortcut for test races:
+  Time trial or Duel (one opponent), track, variant, player car, opponent car, opponent strength 0.6 ... 1 (also
+  `--strength=`); "Start race" applies through main.gd's handlers, race simulation on, countdown; "End race" = free
+  driving. No results, positions or laps. Check `verify/race_setup.gd` (not in run_all.sh). Steering keys still act
+  on the car while the popup is open (no pause).
 - [ ] Stage 3: lane changes and overtaking by steering (`AiDriver.offset`, then into the profile), awareness of the
-  player and of each other, more opponents and a grid, a strength setting in the UI (race setup), rubber band only
+  player and of each other, more opponents and a grid, rubber band only
   if wanted.
 - [ ] Car-to-car collisions (see Physics), opponent sound (engine, tyres, horn), skid marks, headlights for the
   nearest opponents (see the car lights follow-ups), opponent dots and positions on the HUD map, race positions.

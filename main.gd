@@ -75,6 +75,7 @@ var horizon_mirror_mode := "auto"      # game panel "Horizon mirror" (--horizonm
 var horizon_key := ""                  # "<T>" or "<T>/<V>" of the horizon shown (_set_horizon)
 var horizon_json_mirror := false       # its <T>_horizon.json "mirror" flag
 var opponent: Opponent = null          # --opponent=<CAR>: one AI car (opponent.gd, ai_driver.gd); null = none
+var race_setup: RaceSetup              # "Configure Race…" popup (race_setup.gd)
 var render_scale := 1.0                # game panel "Render scale" (--renderscale=<f>, 0.5 ... 1): 3D resolution × f
 
 ## How the game maps its horizon picture (toolkit/docs/EXE.md "Horizon"; read from the code, not compared in game).
@@ -294,23 +295,37 @@ func _ready() -> void:
 		if a.begins_with("--track="):      # start on a track, e.g. -- --track=AL1
 			var i := track_names.find(a.substr(8))
 			if i >= 0: track_select.select(i + 1); _on_track_selected(i + 1)
+	var strength := RaceSetup.STRENGTH_DEFAULT
 	for a in OS.get_cmdline_user_args():
-		if a.begins_with("--opponent="): _add_opponent(a.substr(11).to_upper())
+		if a.begins_with("--strength="): strength = clampf(float(a.substr(11)), 0.3, 1.0)   # the opponent's AiDriver.strength
+	for a in OS.get_cmdline_user_args():
+		if a.begins_with("--opponent="): _add_opponent(a.substr(11).to_upper(), strength)
+	if "--racesetup" in OS.get_cmdline_user_args(): race_setup.open()   # the "Configure Race…" popup open (screenshots)
 	if shot_seg >= 0: _start_at(shot_seg)
 	cam_select.select(cam_mode)
 
 ## One AI opponent (opponent.gd) with the car `id` (the names of --car), beside the player on the grid.
-func _add_opponent(id: String) -> void:
+func _add_opponent(id: String, strength := RaceSetup.STRENGTH_DEFAULT) -> void:
 	var path := "%s/%s.json" % [CAR_DIR, id]
 	var data: Variant = JSON.parse_string(FileAccess.get_file_as_string(path)) if FileAccess.file_exists(path) else null
 	if typeof(data) != TYPE_DICTIONARY:
 		status.text += "\nOpponent: no car %s in cars/" % id; return
 	opponent = Opponent.new(); opponent.name = "opponent"; add_child(opponent)
+	opponent.car_id = id; opponent.strength = strength
 	opponent.race_start = race_start
 	scene_light.coat_sun_changed.connect(opponent.apply_sky)
 	var note := opponent.load_car(data)
 	if note != "": status.text += "\n" + note
 	opponent.set_road(road)
+
+## The opponent for the race setup (race_setup.gd): car `id` ("" = none) with `strength`; an existing one is kept
+## (new strength) if the car is the same, else replaced.
+func set_opponent(id: String, strength: float) -> void:
+	if opponent != null and (id == "" or id != opponent.car_id):
+		opponent.queue_free(); opponent = null
+	if id == "": return
+	if opponent == null: _add_opponent(id, strength)
+	elif opponent.strength != strength: opponent.strength = strength; opponent.set_road(road)
 
 ## Puts the car on segment `seg` of the track, in the right lane (like the reset does for the start).
 func _start_at(seg: int) -> void:
@@ -1045,6 +1060,9 @@ func _build_ui() -> void:
 	race_check.focus_mode = Control.FOCUS_NONE; race_check.button_pressed = race_end.enabled
 	race_check.toggled.connect(_set_race_sim)
 	box.add_child(race_check)
+	race_setup = RaceSetup.new(self); add_child(race_setup)
+	var rs_btn := Button.new(); rs_btn.text = "Configure Race…"; rs_btn.focus_mode = Control.FOCUS_NONE
+	rs_btn.pressed.connect(race_setup.open); box.add_child(rs_btn)
 	# keyboard steering x 2 and "Fix steering overflow" are off by default; the gamepad is always direct (CarModel.steer_analog)
 	car.steer_kbd_mult = 1
 	for opt in [["Fix steering overflow (0x40e3c)", func(on: bool) -> void: car.fix_steer_overflow = on, car.fix_steer_overflow],

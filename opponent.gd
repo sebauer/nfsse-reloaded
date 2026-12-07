@@ -13,7 +13,8 @@ var ai := AiDriver.new()
 var mesh: CarMesh                  # null: no exported model, a plain box
 var road: TrackRoad
 var race_start: RaceStart
-var strength := 0.85               # AiDriver.strength: share of the car's measured limits used (no UI yet)
+var strength := 0.85               # AiDriver.strength: share of the car's measured limits used (--strength=, race setup)
+var car_id := ""                   # the car's file name in cars/ (as --opponent=), for the race setup
 
 ## Loads the car (PBS JSON). Returns "" or a note for the status line.
 func load_car(pbs: Dictionary) -> String:

@@ -71,7 +71,7 @@ godot --path .
 `godot` stands for your Godot 4.7 executable (Windows: the `..._console.exe` shows the log).
 
 Controls: arrows (or W / S / D), `A` / `Z` = shift up / down, `T` = automatic / manual gearbox, `Space` = handbrake, `N` + `Shift` = nitro (only with the "NITRO cheat" checkbox on), `B` (held) = look back (Reloaded, switchable), `R` = reset, `H` = horn, `C` = next view (cockpit, in-car, chase near, chase far),
-`F1` = game settings panel (car, track and its texture variant, view, driving options, sound, soft shadows, shadow distance, car materials and reflections; open at startup, right edge below the game HUD's bar), `F2` = physics
+`F1` = game settings panel (car, track and its texture variant, view, driving options, race simulation and the "Configure Race…" popup (Time trial or Duel against one AI opponent: track, variant, your car, opponent car and strength 0.6 ... 1; "Start race" turns the race simulation on and restarts with the countdown, "End race" back to free driving), sound, soft shadows, shadow distance, car materials and reflections; open at startup, right edge below the game HUD's bar), `F2` = physics
 panel of the car (PBS sliders, Reload / Reset / Export JSON and the status line; closed at startup, beside the game
 settings panel), `F3` = Reloaded's debug overlay (top left below the game HUD's bar; cycles off -> debug text + FPS
 line -> debug text + FPS line + frame-time graph, text + FPS line at startup), `F8` = the game's HUD (the game's HUD
@@ -86,7 +86,8 @@ NFSSE Reloaded camera), `--pan=<deg>` (camera pan), `--nolookback` (look back wi
 `--shotframe=<n>` (with `--seg`: shoot at drawn frame n instead of 120), `--release=<n>` (with `--brake`: release
 the brake below 50 km/h and shoot n frames later), `--manual` / `--auto` (gearbox; manual is the default), `--race` (race simulation on),
 `--opponent=<CAR>` (one AI opponent beside the player on the grid, car names as `--car`; with `--race` it starts at race
-clock 310; docs/AI_DRIVER.md),
+clock 310; docs/AI_DRIVER.md), `--strength=<s>` (the opponent's driving strength, AiDriver.strength, 0.3 ... 1, default
+0.85), `--racesetup` (the "Configure Race…" popup open at startup, for screenshots),
 `--hardshadows` (soft shadows off), `--softness=<k>` (shadow blur × k, 0 ... 2, default 1.5), `--sunangle=<deg>` (sun angle for
 the soft shadows, 0 ... 1°, default 0, was 0.39 until 2026-12-05), `--shadowdist=<m>`
 (sun shadow range, 80 ... 500 m, default 500), `--staticprops` (animated props off), `--nocarmat` (car materials off: the game's unlit car), `--noscenery`
