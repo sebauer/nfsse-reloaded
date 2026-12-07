@@ -281,7 +281,7 @@ def run_glb(c, t, tri_p, fam, st):
     d = os.path.join(st, 'tracks', t)
     os.makedirs(d)
     tool(c, 'track_glb.py', 'export', tri_p, fam, os.path.join(d, t + '.glb'))
-    tool(c, 'track_glb.py', 'intrusions', tri_p, fam, os.path.join(d, t + '_intrusions.json'))
+    tool(c, 'track_glb.py', 'overlaps', tri_p, fam, os.path.join(d, t + '_overlaps.json'))
 
 
 def analysis_units(c, script, suffix):
@@ -320,9 +320,9 @@ STEPS = [
      'tracks/<T>/<T>_road.json', 'main.gd, track_road.gd, verify scripts'),
     ('horizon', True, 'auto', units_horizon, 'fam.py horizon', 'SIMDATA/ETRACKFM/<T3>_001.FAM',
      'tracks/<T>/<T>_horizon.png/.json', 'main.gd _set_horizon, verify/horizon.gd'),
-    ('glb', True, 'auto', units_glb, 'track_glb.py export + intrusions',
-     'SIMDATA/MISC/<T>.TRI + SIMDATA/ETRACKFM/<T3>_001.FAM', 'tracks/<T>/<T>.glb + <T>_intrusions.json',
-     'main.gd (track model, props), track_intrusions.gd, verify/prop_anim.gd, prop_sprites.gd, terrain_textured.py'),
+    ('glb', True, 'auto', units_glb, 'track_glb.py export + overlaps',
+     'SIMDATA/MISC/<T>.TRI + SIMDATA/ETRACKFM/<T3>_001.FAM', 'tracks/<T>/<T>.glb + <T>_overlaps.json',
+     'main.gd (track model, props), track_overlaps.gd, verify/prop_anim.gd, prop_sprites.gd, terrain_textured.py'),
     ('anim', True, 'auto', units_anim, 'fam.py anim', 'SIMDATA/MISC/<T>.TRI + ETRACKFM/<T3>_001.FAM',
      'tracks/<T>/<T>_anim.json + _anim_<slot>.png', 'main.gd _collect_prop_anim, verify/prop_anim.gd'),
     ('variants', True, 'auto', units_variants, 'fam.py textures + horizon + anim',

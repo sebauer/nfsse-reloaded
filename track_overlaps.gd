@@ -1,15 +1,15 @@
 ## Terrain of far-apart road parts that overlaps (CL3: the two legs of the lighthouse hairpin, nodes about 1280-1355
 ## and 1424-1495; AL2: 1652-1680 and 1740-1772). The game never shows both: it draws only the blocks from the
 ## viewer's block forward (toolkit docs/EXE.md "Track rendering internals"). Reloaded sees farther, so where such
-## terrain overlaps only the leg the camera is on is drawn. The toolkit's exporter (track_glb.py overlaps()) has
+## terrain overlaps only the leg the camera is on is drawn. The toolkit's exporter (track_overlaps.py overlaps()) has
 ## already cut every overlapping terrain triangle along the other leg's outline: the overlapped pieces are separate
 ## meshes (<strip>_over<k>), and fences and props standing over the other leg's terrain are listed as a whole.
 ## Each listed mesh is shown only while the camera's node (main.gd cam_seg; the mirror and the look-back view use the
 ## same camera place) is nearer to its own node range than to every partner range (equal distance: the lower range
 ## wins), so at every place exactly one leg's terrain is drawn, without holes. Unlisted meshes are always shown.
-## The list is tracks/<T>/<T>_intrusions.json, made next to the glb by build_assets.py (toolkit track_glb.py
-## intrusions). Reloaded only.
-class_name TrackIntrusions
+## The list is tracks/<T>/<T>_overlaps.json, made next to the glb by build_assets.py (toolkit track_glb.py
+## overlaps, track_overlaps.py). Reloaded only.
+class_name TrackOverlaps
 extends RefCounted
 
 var entries: Array[Dictionary] = []     # {meshes: Array[Node3D], lo, hi, partners: Array (of [lo, hi])}

@@ -405,9 +405,9 @@ static reading, not checked by emulation or in the game.
 - [x] CL3 near the lighthouse: sand-coloured flat patch (the author, 2026-12-04; segment 1313). Cause (2026-12-06): in
   the data, strip 0 (`5/C000`) of chunks 362-365 (the other leg of the hairpin) reaches back over the road of nodes
   1316-1328, 0.3-2.6 m above it; the game never draws the two together (it draws from the viewer's block forward).
-  Fix: toolkit `track_glb.py intrusions` lists every terrain strip over the road of far nodes (only CL3 on all 17
-  tracks: 16 strips, also 324-336 over nodes 1432-1481), `tracks/<T>/<T>_intrusions.json` next to the glb, and
-  `track_intrusions.gd` shows each only while the camera is within its window of its own chunk; checked by
+  Fix: toolkit `track_glb.py overlaps` lists every terrain strip over the road of far nodes (only CL3 on all 17
+  tracks: 16 strips, also 324-336 over nodes 1432-1481), `tracks/<T>/<T>_overlaps.json` next to the glb, and
+  `track_overlaps.gd` shows each only while the camera is within its window of its own chunk; checked by
   `verify/terrain_textured.gd`. 2026-12-07, generalised (the legs' terrain also overlaps beside the road: foreign
   meadow cutting into the house at 1426, strips floating at 1335): the exporter cuts every terrain triangle that
   overlaps the terrain of a road part > 24 nodes away (< 30 m height difference) along the overlap into
