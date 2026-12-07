@@ -11,9 +11,8 @@ extends SceneTree
 #        inside the body's width and height, the two lamps at least 0.4 m apart.
 #     2. When: every T variant (tracks/<T>/var/T) and TR3, TR4, TR7 are LIGHT_SCENE "dark", every other standard track
 #        not; LIGHT_SCENE "head" (headlight factor) 0.5 on every T variant, 1 on every standard track (TR3, TR4, TR7
-#        included); CarLights.target: On 1, Off 0, Auto 1 when dark, else the car's tunnel amount; through every tunnel of
-#        CY2, TR6 and AL1 (half-node steps) the Auto target equals TrackModes.tunnel_amount, ramps (no step > 0.6), is
-#        1 deep in TR6's mine and 0 outside the tunnels.
+#        included); CarLights.target: On 1, Off 0, Auto 1 when dark, else Auto's tunnel switch (CarLights.auto_step,
+#        checked by verify/head_auto.gd).
 #     3. States (a CarMesh + CarLights, DVIPER): lights off and no brake: no glow, headlights and red road light dark;
 #        brake by day: tail emission (lit tail colour × glow, max channel) > GLOW_HDR_THRESHOLD, the road light at
 #        REAR_BRAKE; lights on without brake: tail emission > threshold but below the brake's, lens glow > threshold,
@@ -265,23 +264,6 @@ func _check_when() -> void:
 	CarLights.mode = CarLights.AUTO
 	_expect(CarLights.target(true, 0.0) == 1.0 and CarLights.target(false, 0.0) == 0.0 and CarLights.target(false, 0.4) == 0.4,
 			"Auto: dark / tunnel targets")
-	for t in ["CY2", "TR6", "AL1"]:
-		var road := TrackRoad.load_json("res://tracks/%s/%s_road.json" % [t, t])
-		if road == null: print("  (no %s road)" % t); continue
-		var prev := -1.0; var maxstep := 0.0; var deep := 0.0; var full := 0
-		for s in road.count * 2:
-			var n := s >> 1
-			var a := road.pos[road.node(n)]; var b := road.pos[road.node(n + 1)]
-			var p := Vector2(a.x, a.z).lerp(Vector2(b.x, b.z), 0.5 * (s & 1))
-			var ta := TrackModes.tunnel_amount(road, n, p)
-			var g := CarLights.target(false, ta)
-			if g != ta: _expect(false, "%s node %d: target %.3f, tunnel %.3f" % [t, n, g, ta]); break
-			if prev >= 0.0: maxstep = maxf(maxstep, absf(g - prev))
-			prev = g; deep = maxf(deep, g)
-			if g >= 1.0: full += 1
-		_expect(maxstep <= 0.6, "%s: target step %.2f between half nodes" % [t, maxstep])
-		if t == "TR6": _expect(deep == 1.0 and full > 20, "TR6: not full in the mine (max %.2f, %d)" % [deep, full])
-		print("  %s: Auto target max %.2f, largest step %.2f, half nodes at 1: %d" % [t, deep, maxstep, full])
 	CarLights.mode = m0
 
 ## --- 3. states -------------------------------------------------------------------------------------------------
