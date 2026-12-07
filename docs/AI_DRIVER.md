@@ -10,7 +10,7 @@ through the corners.
 - `opponent.gd` (`Opponent`): one opponent in main.gd: its own `CarModel` + `AiDriver` + the car's 3D model
   (`CarMesh`: wheels, steering, suspension, brake lights). No headlights, sound, skid marks, HUD or map entry,
   no car-to-car collisions.
-- `verify/ai_drive.gd`: the headless check (in `verify/run_all.sh`).
+- `verify/ai_drive.gd`: the headless check (in `verify/run_all.sh`); `verify/rubber_band.gd`: the rubber band's.
 
 Try it: `godot --path . -- --track=AL1 --opponent=CZR1` (names as `--car`; add `--race` for the countdown: the
 opponent starts at race clock 310 like the game's, 0x7d0a7). Without `--opponent` nothing changes.
@@ -181,6 +181,61 @@ Speed at the line, Viper, strength 0.85 (2026-12-07): AL1 34.6 → 71.8 m/s (the
 
 Side effects (numbers only, not looked at): the body dive (`lean_pitch`, the cockpit camera and the body) reaches
 4.5° while braking past the line (1.6° without the boost); the heading stays within 6° of the road (no spin).
+
+## Rubber band (2026-12-07)
+
+Reloaded's own (the original's rubber band, nfsse-toolkit docs/EXE.md "Opponent AI", is not copied). On by default for
+main.gd's opponent (`Opponent.rubber`, race setup checkbox "Rubber band", `--norubber`); `AiDriver.rubber` defaults to
+off, so headless uses without a player (`verify/ai_drive.gd`) are unchanged. Off, not a single value changes.
+
+- Gap = (the AI's progress − the player's) × 6 m per node, + = the AI ahead. The player's place comes from
+  `Opponent.frame` every drawn frame (`AiDriver.set_player`: fractional node, speed, crashed / finished), unwrapped
+  like the AI's progress on circuits (a lapped player counts as a lap behind).
+- Effect k (−1 ... +1, + = catch up) = −sign(gap) × smoothstep(`RB_DEAD`, `RB_FULL`, |gap|), followed with a
+  first-order lag of `RB_TAU` s. Neutral (target 0, decays with the lag; set to 0 at once past the AI's finish line):
+  countdown (`hold`), the AI past the finish line, the player slower than `RB_PLAYER_STAND`, in the crash mode or past
+  the finish line of an open road.
+- Ahead (k < 0): the profile blends towards one built for strength − `RB_STRENGTH_AHEAD` (corners and braking), and
+  the target speed is capped at (1 − `RB_SPEED_AHEAD` × |k|) × the car's top speed (straights).
+- Behind (k > 0): the profile blends towards one built for strength `RB_STRENGTH_BEHIND` and the top speed with more
+  power, and `CarModel.power_scale` = 1 + `RB_POWER_BEHIND` × k × straightness (full while the curve ahead uses less
+  than `RB_POWER_LAT`[0] of the calibrated lateral limit, none above [1]; a Reloaded addition, docs/PORT_STATUS.md).
+- Profiles: the two extra profiles (curve limits, finish, crest check, flights) are built on the cached racing line
+  when the opponent loads (`_build_alt`, cached per track, car, strength; `rb_build_ms`): AL1 about 1.0 s, TR1 0.1 s,
+  on top of the base line's 1.0 / 0.1 s. Per start only their backward passes are redone (start blend). Per tick the
+  pedal target takes lerp(base, ahead or behind profile, |k|) per node: the braking points follow the effective
+  strength, so the extra power and grip never make the car arrive at a corner too fast. The power hardly raises the
+  top speed (rev limiter; Viper 71.80 → 71.82 m/s at 1.15), it shortens the acceleration out of corners.
+- F3 debug text: one line "Opponent rubber band: gap, (neutral), k, strength (effective), speed × (cap factor), power ×".
+
+| constant | default | meaning |
+|---|---|---|
+| `RB_DEAD` | 50 m | dead zone either side of the player: no effect |
+| `RB_FULL` | 300 m | full effect from this gap on (smoothstep between) |
+| `RB_TAU` | 2 s | filter time constant: larger = calmer, slower reaction |
+| `RB_STRENGTH_AHEAD` | 0.10 | ahead: strength lowered by up to this (0.85 → 0.75; at least 0.3) |
+| `RB_SPEED_AHEAD` | 0.10 | ahead: target speed capped at up to 10 % under the top speed |
+| `RB_STRENGTH_BEHIND` | 1.0 | behind: strength raised up to this (never below the base strength) |
+| `RB_POWER_BEHIND` | 0.15 | behind: up to +15 % engine force on straights |
+| `RB_POWER_LAT` | 0.3, 0.6 | straightness ramp for the power (share of the lateral limit used by the curve ahead) |
+| `RB_PLAYER_STAND` | 2 m/s | the player slower than this: neutral |
+
+Tuning: too visible a catch-up → lower `RB_POWER_BEHIND` or raise `RB_FULL`; the AI never comes back → raise
+`RB_POWER_BEHIND` or lower `RB_FULL` (`RB_STRENGTH_BEHIND` above 1.0 would plan beyond the calibrated limits); the
+AI too slow in front → lower `RB_SPEED_AHEAD` / `RB_STRENGTH_AHEAD`; oscillating around the dead zone → raise `RB_TAU`
+or `RB_DEAD`. A changed strength constant rebuilds the profiles on the next load.
+
+Measured (`verify/rubber_band.gd`, Viper, strength 0.85; the scripted player = the AI's own run without the rubber band
+shifted by 300 m, so without it the gap stays 300 m):
+
+| | gap every 10 s (m) |
+|---|---|
+| AL1, player 300 m ahead | −301 −267 −224 −189 −206 −179 (60 s) |
+| AL1, player 300 m behind | +300 +300 +285 +239 +199 +186 |
+| TR1, player 300 m ahead | −300 −271 −242 −225 (40 s) |
+| TR1, player 300 m behind | +300 +283 +249 +232 |
+
+No wall ticks, no recovery; with the player standing 300 m ahead the run is identical to the one without.
 
 ## Recovery
 

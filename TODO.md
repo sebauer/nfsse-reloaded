@@ -186,9 +186,15 @@ static reading, not checked by emulation or in the game.
   `--strength=`); "Start race" applies through main.gd's handlers, race simulation on, countdown; the panel's "Cancel Race"
   (beside it, enabled only during a race) = free driving. No results, positions or laps. Check `verify/race_setup.gd` (not in run_all.sh). Steering keys still act
   on the car while the popup is open (no pause).
+- [x] Rubber band (2026-12-07, docs/AI_DRIVER.md "Rubber band"): gap along the road to the player, dead zone ±50 m,
+  full at 300 m, filtered; ahead: profile towards strength − 0.10 and target speed capped up to −10 %; behind: profile
+  towards strength 1.0 and `CarModel.power_scale` up to +15 % on straights (Reloaded addition). Neutral at the
+  countdown, after the finish, with the player standing or crashed. Race setup checkbox "Rubber band" (default on),
+  `--norubber`; F3 shows gap and factors. Check `verify/rubber_band.gd` (in run_all.sh). Extra load cost AL1 ~1 s
+  (two more profiles, cached).
+- [ ] Rubber band: tune the RB_* constants by driving (owner).
 - [ ] Stage 3: lane changes and overtaking by steering (`AiDriver.offset`, then into the profile), awareness of the
-  player and of each other, more opponents and a grid, rubber band only
-  if wanted.
+  player and of each other, more opponents and a grid.
 - [ ] Car-to-car collisions (see Physics), opponent sound (engine, tyres, horn), skid marks, headlights for the
   nearest opponents (see the car lights follow-ups), opponent dots and positions on the HUD map, race positions.
 - [ ] Driver quality: flights predicted from node data only (stage 1: TR7 595 ... 605 landed off the line; the TR4

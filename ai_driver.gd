@@ -34,6 +34,11 @@
 ##   proportional part; brake = the deceleration the profile asks for (feed-forward) less a proportional part
 ##   (at most BRAKE_MAX = pedal 200: above it the game halves the steering, 0x40e05; eased while the front slides).
 ## - Gearbox: the automatic; the selector is set to D (CarModel.set_selector) once the car may start.
+## - Rubber band (Reloaded's own, optional: `rubber`, needs the player's place through set_player each frame): the
+##   gap along the road to the player, outside a dead zone, blends the profile towards one built for a lower strength
+##   (ahead: plus a cap on the target speed) or for strength RB_STRENGTH_BEHIND and the car's top speed with more
+##   engine power (behind: plus CarModel.power_scale on straights). Neutral before the start, past the finish line and
+##   while the player stands or crashes. The constants RB_* below are the knobs (docs/AI_DRIVER.md "Rubber band").
 class_name AiDriver
 extends RefCounted
 
@@ -60,6 +65,20 @@ const CRASH_TIME := 8.0            # s in the crash mode: recover
 const WRONG_WAY_TIME := 2.5        # s pointing more than 100 degrees off the road: recover
 const FINISH_GRIP := 2.0           # open roads past the finish line: CarModel.grip_scale (owner: 2.0; AL1 Viper stops in ~215 m, not 440)
 
+# --- rubber band (Reloaded's own; docs/AI_DRIVER.md "Rubber band"). Gap = opponent's distance along the road ahead of
+# the player (m, + = opponent ahead). The effect k (-1 ... +1, + = catch up) is 0 within RB_DEAD, rises smoothly
+# (smoothstep) to full at RB_FULL and follows that target with a first-order lag of RB_TAU seconds.
+const RB_DEAD := 50.0              # m: dead zone either side, no effect
+const RB_FULL := 300.0             # m: full effect from this gap on
+const RB_TAU := 2.0                # s: time constant of the filter on k (no steps, no oscillation)
+const RB_STRENGTH_AHEAD := 0.10    # ahead: strength lowered by up to this (absolute; at least 0.3): corners and braking
+const RB_SPEED_AHEAD := 0.10       # ahead: target speed capped at (1 - this) x the car's top speed (straights)
+const RB_STRENGTH_BEHIND := 1.0    # behind: strength raised up to this (1.0 = the calibrated limits)
+const RB_POWER_BEHIND := 0.15      # behind: engine power + up to this (CarModel.power_scale), on straights
+const RB_POWER_LAT := [0.3, 0.6]   # power: full while the curve ahead uses less than [0] of the lateral limit, none above [1]
+const RB_PLAYER_STAND := 2.0       # m/s: the player slower than this counts as standing: neutral
+const RB_NODE_LEN := 6.0           # m per road node (the gap is counted in nodes)
+
 static var _cal_cache := {}        # car name -> calibration
 static var _base_cache := {}       # track|car|nodes|strength|keep_lane -> line and profile without the start blend
 
@@ -69,6 +88,7 @@ var strength := 0.85               # fraction of the calibrated lateral / brakin
 var offset := 0.0                  # extra line offset (m, + = right), on top of the racing line (not in the profile)
 var keep_lane := false             # usable range = the right-hand lane only (open roads; for later stages with traffic)
 var hold := false                  # stand (the start countdown): no throttle, selector stays in N
+var rubber := false                # rubber band on (main.gd's opponent with a player); off: not a single value changes
 var cal := {}
 
 var lat_lo := PackedFloat32Array() # usable range of the line per node (m from the node, + = right): car centre
@@ -99,6 +119,20 @@ var ticks := 0
 var finished := false              # circuits: never; open roads: past the finish line and standing (or stuck there)
 var crossed := false               # open roads: the car has been past the finish line (stays set)
 var dbg := {}
+# rubber band state
+var player_prog := NAN             # the player's place in nodes (unwrapped like progress on circuits); NAN = none
+var player_v := 0.0
+var player_neutral := true         # the player stands, crashed or finished: no rubber band
+var rb_gap := 0.0                  # m, + = this car ahead of the player
+var rb_k := 0.0                    # filtered effect: -1 = full hold back (far ahead) ... +1 = full catch up (far behind)
+var vmax_lo := PackedFloat32Array()   # rubber band: profile at strength_lo (ahead) and at strength_hi + more power (behind)
+var vmax_hi := PackedFloat32Array()
+var strength_lo := 0.85
+var strength_hi := 0.85
+var vtop_hi := 0.0                 # top speed with power_scale 1 + RB_POWER_BEHIND
+var _vtop_ov := 0.0                # > 0: the profile's top speed while building the behind profile
+var _alt_lo := {}
+var _alt_hi := {}
 var _fl_air := 0                  # the last _flight_ok: ticks in the air, take-off and landing node
 var _fl_from := 0
 var _fl_land := 0
@@ -154,19 +188,82 @@ func start_here() -> void:
 	base_off = base.off
 	build_ms = base.ms
 	var seg := car.segment
+	if rubber: _build_alt(key)
 	_set_line(base_off, seg, road.lateral(seg, car.pos))
 	vlim = (base.vlim as PackedFloat32Array).duplicate(); air = (base.air as PackedByteArray).duplicate()
 	stop_node = base.stop
 	vmax.resize(road.count)
-	var blend_nodes := int(START_BLEND / 6.0) + CURV_SMOOTH + 2
-	for k in range(-CURV_SMOOTH - 2, blend_nodes):
-		if not road.closed and (seg + k < 0 or seg + k >= road.count): continue
-		var i := road.node(seg + k)
-		vlim[i] = minf(vlim[i], v_for_curv(curv[i], i))
+	_blend_limits(vlim, seg)
 	_backward(vlim, vmax)
+	if rubber: _alt_profiles(seg)
 	restart()
 	# circuits: once past the blend, the plain racing line again (else the next lap would brake for the start's kink)
-	_blend_end = float(seg + blend_nodes) if road.closed else -1.0
+	_blend_end = float(seg + int(START_BLEND / 6.0) + CURV_SMOOTH + 2) if road.closed else -1.0
+
+## The curve limits of the start blend region (the line there is the blended one) into lim.
+func _blend_limits(lim: PackedFloat32Array, seg: int) -> void:
+	for k in range(-CURV_SMOOTH - 2, int(START_BLEND / 6.0) + CURV_SMOOTH + 2):
+		if not road.closed and (seg + k < 0 or seg + k >= road.count): continue
+		var i := road.node(seg + k)
+		lim[i] = minf(lim[i], v_for_curv(curv[i], i))
+
+## Rubber band: the local limits (curve, finish, crest caps, flights) on the cached racing line at the strengths for
+## ahead and behind, the behind one with the top speed under more engine power; cached like the base (the crest check
+## is most of the cost). Leaves vlim / vmax / air / stop_node for start_here to set.
+func _build_alt(key: String) -> void:
+	strength_lo = maxf(strength - RB_STRENGTH_AHEAD, 0.3)
+	strength_hi = maxf(RB_STRENGTH_BEHIND, strength)
+	vtop_hi = top_speed(car.pbs, 1.0 + RB_POWER_BEHIND)
+	var line_set := false
+	for hi in [false, true]:
+		var s := strength_hi if hi else strength_lo
+		var vt := vtop_hi if hi else 0.0
+		var k2 := "%s|rb|%.3f|%.2f" % [key, s, vt]
+		if not _base_cache.has(k2):
+			if not line_set: _set_line(base_off); line_set = true
+			var t0 := Time.get_ticks_usec()
+			var s0 := strength
+			strength = s; _vtop_ov = vt
+			_profile()
+			strength = s0; _vtop_ov = 0.0
+			_base_cache[k2] = {"vlim": vlim.duplicate(), "air": air.duplicate(), "ms": (Time.get_ticks_usec() - t0) / 1000.0}
+		if hi: _alt_hi = _base_cache[k2]
+		else: _alt_lo = _base_cache[k2]
+	rb_build_ms = float(_alt_lo.ms) + float(_alt_hi.ms)
+
+var rb_build_ms := 0.0             # time the two rubber band profiles took when built (ms, cached afterwards)
+
+## Rubber band: vmax_lo / vmax_hi on the current line (seg >= 0: with the start blend's curve limits), backward pass at
+## their strengths with their flights.
+func _alt_profiles(seg := -1) -> void:
+	var s0 := strength; var a0 := air
+	for hi in [false, true]:
+		var alt: Dictionary = _alt_hi if hi else _alt_lo
+		strength = strength_hi if hi else strength_lo
+		_vtop_ov = vtop_hi if hi else 0.0
+		air = alt.air
+		var lim := (alt.vlim as PackedFloat32Array).duplicate()
+		if seg >= 0: _blend_limits(lim, seg)
+		var out := PackedFloat32Array(); out.resize(road.count)
+		_backward(lim, out)
+		if hi: vmax_hi = out
+		else: vmax_lo = out
+	strength = s0; air = a0; _vtop_ov = 0.0
+
+## Top speed on the flat with CarModel.power_scale = ps (cached per car).
+static func top_speed(pbs: Dictionary, ps: float) -> float:
+	var key := "%s|vtop|%.3f" % [str(pbs.get("_name", "car")), ps]
+	if _cal_cache.has(key): return _cal_cache[key]
+	var c := _test_car(pbs)
+	c.power_scale = ps
+	var vtop := 0.0; var same := 0
+	for _t in 30 * 90:
+		c.drive_tick(0.0, 255, 0)
+		if c.v_long > vtop + 0.02: vtop = c.v_long; same = 0
+		else: same += 1
+		if same > 60: break
+	_cal_cache[key] = vtop
+	return vtop
 
 var _base := {}
 var _blend_end := -1.0             # circuits: progress (nodes) after which the start blend is taken out again
@@ -177,6 +274,7 @@ func _end_blend() -> void:
 	_set_line(base_off)
 	vlim = (_base.vlim as PackedFloat32Array).duplicate()
 	_backward(vlim, vmax)
+	if rubber and not _alt_lo.is_empty(): _alt_profiles()
 
 var build_ms := 0.0                # time the cached line + profile took (ms; 0 = this driver did not build them)
 
@@ -185,6 +283,8 @@ func restart() -> void:
 	progress = float(car.segment); best_progress = progress
 	laps = 0; lap_ticks = PackedInt32Array(); _lap_start = 0; ticks = 0; finished = false; crossed = false
 	car.grip_scale = 1.0
+	rb_k = 0.0; rb_gap = 0.0; player_prog = NAN; player_neutral = true
+	if rubber: car.power_scale = 1.0
 
 ## The usable range of the line per node (car centre, m from the node, + = right): the verges less LINE_MARGIN; with
 ## keep_lane on an open road the right-hand outer lane only. Later stages (traffic) can narrow lat_lo / lat_hi further
@@ -319,11 +419,11 @@ func _set_line(o: PackedFloat32Array, start_seg := -1, start_lat := 0.0) -> void
 ## change there (grip_c).
 func v_for_curv(k: float, i := -1) -> float:
 	k = absf(k)
-	var vtop: float = cal.vtop
+	var vtop := _vtop()
 	if k < 1e-5: return vtop
-	if _kcap_strength != strength or _kcap.is_empty():
+	if _kcap_strength != strength or _kcap_vtop != vtop or _kcap.is_empty():
 		# the curvature each speed vtop, vtop - 0.5, ... holds (the lateral limit is not monotonic in v: scanned)
-		_kcap_strength = strength; _kcap = PackedFloat32Array()
+		_kcap_strength = strength; _kcap_vtop = vtop; _kcap = PackedFloat32Array()
 		var v := vtop
 		while v > 3.0:
 			_kcap.append(strength * lat_limit(v) / (v * v)); v -= 0.5
@@ -354,6 +454,11 @@ func _slope_med(i: int) -> float:
 
 var _kcap := PackedFloat32Array()
 var _kcap_strength := -1.0
+var _kcap_vtop := -1.0
+
+## The profile's top speed: the calibrated one (or the rubber band's with more power while building that profile).
+func _vtop() -> float:
+	return _vtop_ov if _vtop_ov > 0.0 else float(cal.vtop)
 
 func lat_limit(v: float) -> float:
 	return _interp(cal.lat, v)
@@ -376,7 +481,7 @@ func _profile(redo := PackedByteArray()) -> void:
 	if not road.closed:
 		# past the finish line nothing limits the profile before it (the driver brakes to a stop there, _past_line)
 		stop_node = clampi(RaceEnd.finish_segment(road) + 1, 20, n - 10)
-		for i in range(stop_node, n): vlim[i] = cal.vtop
+		for i in range(stop_node, n): vlim[i] = _vtop()
 	else:
 		stop_node = -1
 	_backward(vlim, vmax)
@@ -494,16 +599,25 @@ func _flight_ok(i: int, v: float) -> bool:
 	return v <= vmax[road.node(land)] + 0.5
 
 ## Profile speed at fractional node f.
+## With the rubber band acting (rb_k != 0) the blend towards the ahead or behind profile.
 func profile_at(f: float) -> float:
 	var i := int(floorf(f))
-	return lerpf(vmax[road.node(i)], vmax[road.node(i + 1)], f - floorf(f))
+	var a := road.node(i); var b := road.node(i + 1)
+	var v := lerpf(vmax[a], vmax[b], f - floorf(f))
+	if rb_k == 0.0 or vmax_hi.size() != vmax.size(): return v
+	var alt := vmax_hi if rb_k > 0.0 else vmax_lo
+	return lerpf(v, lerpf(alt[a], alt[b], f - floorf(f)), absf(rb_k))
 
 # --- driving ---
 
 ## Fractional node of the car on the line: segment + distance along / segment length.
 func car_f() -> float:
-	var s := car.segment
-	var u := road.along(s, car.pos) / maxf(slen[road.node(s)], 0.1)
+	return node_f(car)
+
+## The same for any car on this road (the player for the rubber band).
+func node_f(c: CarModel) -> float:
+	var s := c.segment
+	var u := road.along(s, c.pos) / maxf(slen[road.node(s)], 0.1)
 	return float(s) + clampf(u, -0.5, 1.5)
 
 ## Control quantities for the next tick: [steering angle +0x18 (units, + = left), throttle pedal 0..255, brake pedal
@@ -523,6 +637,10 @@ func inputs() -> Array:
 	var fa := f + lead / 6.0
 	var ds := slen[road.node(int(floorf(fa)))] / CarModel.POS_SCALE
 	var v1 := profile_at(fa + 1.0)
+	# rubber band ahead: the target capped below the top speed (straights)
+	if rb_k < 0.0:
+		var vcap := speed_factor() * float(cal.vtop)
+		if vt > vcap: vt = vcap; v1 = minf(v1, vcap)
 	var dec := maxf((vt * vt - v1 * v1) / (2.0 * ds), 0.0) if v1 < vt else 0.0
 	var thr := 0.0; var brk := 0.0
 	var e := vt - v
@@ -544,6 +662,11 @@ func inputs() -> Array:
 	if _past_line():
 		car.grip_scale = FINISH_GRIP
 		thr = 0.0; brk = BRAKE_MAX if absf(v) >= 3.0 else 0.5
+	# rubber band behind: more engine power on straights (CarModel.power_scale); untouched with the rubber band off
+	if rubber:
+		var ul := absf(_curv_at(f + 1.25 * absf(v) * STEER_LEAD / 6.0)) * v * v / maxf(lat_limit(absf(v)), 1.0)
+		var straight := clampf((RB_POWER_LAT[1] - ul) / (RB_POWER_LAT[1] - RB_POWER_LAT[0]), 0.0, 1.0)
+		car.power_scale = 1.0 + RB_POWER_BEHIND * maxf(rb_k, 0.0) * straight
 	# front axle sliding (CarModel front_flags 4) while braking: ease off so the front tyres grip and steer again
 	if brk > 0.3 and car.front_flags & 4 != 0: brk = 0.3
 	# --- steering: feed-forward of the line's curvature a little ahead + pure pursuit of the error to the line ---
@@ -647,6 +770,7 @@ func gain(v: float) -> float:
 func tick() -> void:
 	# gearbox: the automatic, the selector set to D directly once the car may start
 	if not hold and car.selector != 3: car.set_selector(3)
+	if rubber: _rubber()
 	var i := inputs()
 	car.drive_tick(i[0], i[1], i[2])
 	ticks += 1
@@ -691,6 +815,45 @@ func _watch() -> void:
 		# past the finish line no recovery: stuck, crashed or turned round there (a run-off wall), it is simply finished
 		if crossed: finished = true
 		else: recover()
+
+## The player's place for the rubber band (once per drawn frame is enough): fractional node `f` (node_f), speed `v`
+## (m/s), `neutral` = crashed or finished (standing below RB_PLAYER_STAND counts too).
+func set_player(f: float, v: float, neutral := false) -> void:
+	player_v = v
+	player_neutral = neutral or absf(v) < RB_PLAYER_STAND
+	if road.closed:
+		var n := float(road.count)
+		var ref := player_prog if not is_nan(player_prog) else progress
+		var cand := floorf(ref / n) * n + fposmod(f, n)
+		if cand < ref - n * 0.5: cand += n
+		elif cand > ref + n * 0.5: cand -= n
+		player_prog = cand
+	else:
+		player_prog = f
+
+## Rubber band, per tick: the gap, the target effect from it (0 in the dead zone and while neutral) and the filter.
+func _rubber() -> void:
+	if is_nan(player_prog): rb_k = 0.0; return
+	rb_gap = (progress - player_prog) * RB_NODE_LEN
+	var target := 0.0
+	if not (player_neutral or hold or _past_line()):
+		target = -signf(rb_gap) * smoothstep(RB_DEAD, RB_FULL, absf(rb_gap))
+	rb_k += (target - rb_k) * minf(1.0 / (TICK * RB_TAU), 1.0)
+	if _past_line() or (absf(rb_k) < 1e-4 and target == 0.0): rb_k = 0.0
+
+## Rubber band factors now: effective strength, target speed cap (x top speed), engine power (CarModel.power_scale).
+func strength_eff() -> float:
+	return lerpf(strength, strength_hi if rb_k > 0.0 else strength_lo, absf(rb_k))
+
+func speed_factor() -> float:
+	return 1.0 - RB_SPEED_AHEAD * maxf(-rb_k, 0.0)
+
+## One line for main.gd's debug text (F3).
+func rubber_text() -> String:
+	if not rubber: return "Opponent rubber band off"
+	return "Opponent rubber band: gap %+6.0f m%s   k %+5.2f   strength %.2f   speed x%.3f   power x%.3f" % [
+		rb_gap, " (neutral)" if player_neutral or hold or _past_line() else "", rb_k, strength_eff(), speed_factor(),
+		car.power_scale]
 
 ## Open roads: the car is past the finish line (or has been: crossed).
 func _past_line() -> bool:

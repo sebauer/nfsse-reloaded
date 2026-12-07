@@ -1,6 +1,6 @@
 ## "Configure Race…" popup (game panel button, `--racesetup` opens it at startup): a shortcut to start a test race.
 ## Mode Time trial (no opponent) or Duel (one AI opponent, opponent.gd), track and variant, player car, opponent car
-## and strength (AiDriver.strength). "Start race" applies it through main.gd's own handlers (the panel stays in sync),
+## and strength (AiDriver.strength), rubber band on / off (AiDriver.rubber). "Start race" applies it through main.gd's own handlers (the panel stays in sync),
 ## turns the race simulation on and restarts at the start with the countdown; the panel's "Cancel Race" (end_race)
 ## switches the race simulation off and removes the opponent (free driving). Nothing else: no results, laps or positions.
 ## Every control has focus_mode NONE like the panel's, so no key stays captured after the popup closes.
@@ -18,6 +18,7 @@ var car_select: OptionButton       # main.car_files
 var opp_select: OptionButton       # main.car_files
 var strength_slider: HSlider
 var strength_label: Label
+var rubber_check: CheckBox         # the opponent's rubber band (default on)
 
 func _init(main_: Node) -> void:
 	main = main_
@@ -45,6 +46,10 @@ func _init(main_: Node) -> void:
 	strength_slider.tooltip_text = "Share of the car's calibrated grip and braking limits the AI uses (AiDriver.strength)"
 	strength_slider.value_changed.connect(func(v: float) -> void: strength_label.text = "Opponent strength %.2f" % v)
 	box.add_child(strength_slider)
+	rubber_check = CheckBox.new(); rubber_check.text = "Rubber band"; rubber_check.focus_mode = Control.FOCUS_NONE
+	rubber_check.button_pressed = true
+	rubber_check.tooltip_text = "The opponent holds back when far ahead and catches up when far behind (AiDriver rubber band)"
+	box.add_child(rubber_check)
 	var note := Label.new(); note.add_theme_font_size_override("font_size", 12)
 	note.text = "Start race: race simulation on, back to the start with the countdown"
 	note.modulate.a = 0.7; box.add_child(note)
@@ -83,6 +88,7 @@ func open() -> void:
 	opp_select.select(oi if oi >= 0 else main.car_select.selected)
 	strength_slider.value = opp.strength if opp != null else STRENGTH_DEFAULT
 	strength_slider.value_changed.emit(strength_slider.value)
+	rubber_check.button_pressed = opp.rubber if opp != null else main.rubber_band
 	_update_enabled()
 	size = Vector2i.ZERO; popup_centered()      # the contents' size, centred
 
@@ -98,17 +104,18 @@ func _fill_variants(track_i: int, current: String) -> void:
 
 func _update_enabled() -> void:
 	var duel := mode_select.selected == 1
-	opp_select.disabled = not duel; strength_slider.editable = duel
+	opp_select.disabled = not duel; strength_slider.editable = duel; rubber_check.disabled = not duel
 	strength_label.modulate.a = 1.0 if duel else 0.5
 
 func _selection() -> Dictionary:
 	var oi := opp_select.selected
 	return {"track": track_select.selected, "variant": variant_codes[maxi(variant_select.selected, 0)],
 		"car": car_select.selected, "opponent": main.car_files[oi].get_basename() if mode_select.selected == 1 and oi >= 0 else "",
-		"strength": strength_slider.value}
+		"strength": strength_slider.value, "rubber": rubber_check.button_pressed}
 
 ## Starts a race: `sel` = {track: index into main's track list (0 = test ground), variant: "" | "T" | "R", car: index
-## into main.car_files, opponent: car id ("" = time trial), strength: AiDriver.strength}. Through main's handlers.
+## into main.car_files, opponent: car id ("" = time trial), strength: AiDriver.strength, rubber: rubber band on (default
+## true)}. Through main's handlers.
 func apply(sel: Dictionary) -> void:
 	var opp: Opponent = main.opponent
 	if opp != null and opp.car_id != sel.get("opponent", ""): main.set_opponent("", 0.0)   # not reloaded with the track
@@ -120,7 +127,7 @@ func apply(sel: Dictionary) -> void:
 	var ci: int = sel.get("car", main.car_select.selected)
 	if ci >= 0 and ci != main.car_select.selected:
 		main.car_select.select(ci); main._on_car_selected(ci)
-	main.set_opponent(sel.get("opponent", ""), sel.get("strength", STRENGTH_DEFAULT))
+	main.set_opponent(sel.get("opponent", ""), sel.get("strength", STRENGTH_DEFAULT), sel.get("rubber", true))
 	main.set_race(true)                                       # race simulation on: back to the start, countdown
 
 ## Back to free driving: race simulation off, no opponent.

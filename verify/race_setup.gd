@@ -1,6 +1,8 @@
 extends SceneTree
 # main.gd's "Configure Race…" popup (race_setup.gd): opens it, then its apply path: Duel creates the opponent with the
-# chosen car and strength and turns the race simulation on; a second Duel with another strength keeps the car;
+# chosen car and strength and turns the race simulation on (rubber band on by default: checkbox checked, driver on
+# with the player as reference); a second Duel with another strength keeps the car; the "Rubber band" checkbox off
+# (selection rubber = false) keeps the car and switches the driver's rubber band off, the popup shows it unchecked;
 # Time trial removes the opponent; end_race (the panel's "Cancel Race") switches the race simulation off.
 #   Godot --headless --path . -s res://verify/race_setup.gd -- --track=AL1
 var main: Node
@@ -18,6 +20,8 @@ func _process(_d: float) -> bool:
 	var eff := func(o: Opponent) -> float: return o.ai.strength if main.get("road") != null else o.strength   # test ground: no AI setup
 	rs.open()
 	ok = ok and rs.visible and rs.mode_select.selected == 0 and rs.opp_select.disabled
+	ok = ok and rs.rubber_check.button_pressed and rs.rubber_check.disabled
+	var rb := func(o: Opponent) -> bool: return o.rubber and (o.ai.rubber if main.get("road") != null else true)
 	rs.apply({"track": main.get("track_select").selected, "variant": "", "car": files.find("DVIPER.json"),
 		"opponent": "CZR1", "strength": 0.7})
 	var o: Opponent = main.get("opponent")
@@ -25,11 +29,20 @@ func _process(_d: float) -> bool:
 	print("duel: opponent %s strength %.2f race %s" % [o.car_id if o else "-", eff.call(o) if o else 0.0, main.get("race_on")])
 	rs.apply({"opponent": "CZR1", "strength": 0.9})
 	var o2: Opponent = main.get("opponent")
-	var kept := o2 == o and is_equal_approx(eff.call(o2), 0.9)
-	print("same car, strength 0.9: kept %s strength %.2f" % [o2 == o, eff.call(o2) if o2 else 0.0])
+	var kept: bool = o2 == o and is_equal_approx(eff.call(o2), 0.9) and rb.call(o2)
+	print("same car, strength 0.9: kept %s strength %.2f rubber band %s" % [o2 == o, eff.call(o2) if o2 else 0.0, rb.call(o2) if o2 else false])
 	rs.open()
 	ok = ok and rs.mode_select.selected == 1 and rs.opp_select.get_item_text(rs.opp_select.selected) == "CZR1"
+	ok = ok and rs.rubber_check.button_pressed and not rs.rubber_check.disabled
 	rs.hide()
+	rs.apply({"opponent": "CZR1", "strength": 0.9, "rubber": false})
+	var o3: Opponent = main.get("opponent")
+	var off: bool = o3 == o and not o3.rubber and not o3.ai.rubber and o3.car.power_scale == 1.0
+	rs.open()
+	off = off and not rs.rubber_check.button_pressed
+	rs.hide()
+	print("rubber band off: kept %s opponent %s driver %s, checkbox %s" % [o3 == o, o3.rubber, o3.ai.rubber, rs.rubber_check.button_pressed])
+	ok = ok and off
 	rs.apply({"opponent": ""})
 	var tt: bool = main.get("opponent") == null and main.get("race_on")
 	print("time trial: opponent %s race %s" % [main.get("opponent"), main.get("race_on")])

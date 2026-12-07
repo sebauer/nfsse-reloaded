@@ -1,0 +1,97 @@
+extends SceneTree
+# Headless check of the AI driver's rubber band (ai_driver.gd, AiDriver.rubber, docs/AI_DRIVER.md "Rubber band").
+# A simulated player: a scripted place along the road, the opponent's own run without the rubber band shifted by
+# RB_OFFSET m ahead or behind (so without the rubber band the gap stays exactly RB_OFFSET; a constant pace from a
+# standing start would pass the launching opponent first), or standing still RB_OFFSET m ahead. Per track (default AL1 and the circuit TR1, if exported) and case the opponent drives SECONDS from its
+# grid place with the rubber band on; the gap is compared with the run without it.
+# PASS per case: factors act in the right direction (player ahead of the AI = AI behind: k > 0, strength above the
+# base, power > 1, no speed cap; player behind: k < 0, strength below the base, speed cap < 1, no extra power), the
+# gap after SECONDS is smaller than without the rubber band, no wall ticks, no NaN, no recovery; and with the player
+# standing still RB_OFFSET m ahead the rubber band stays neutral the whole time (k = 0, power 1) and the run is
+# identical to the one without it.
+#   Godot --headless --path . -s res://verify/rubber_band.gd -- [--track=<T>] [--car=<CAR>] [--check]
+const RB_OFFSET := 300.0           # m between the simulated player and the opponent at the start
+const SECONDS := 60.0              # s of driving per case (circuits: at most 40, within the first lap)
+
+func _init() -> void:
+	var tracks: Array[String] = ["AL1", "TR1"]; var car_id := "DVIPER"
+	var args := OS.get_cmdline_user_args()
+	for a in args:
+		if a.begins_with("--track="): tracks = [a.substr(8)]
+		if a.begins_with("--car="): car_id = a.substr(6).to_upper()
+	var pbs: Dictionary = JSON.parse_string(FileAccess.get_file_as_string("res://cars/%s.json" % car_id))
+	var ok := true
+	for track in tracks:
+		var road := TrackRoad.load_json("res://tracks/%s/%s_road.json" % [track, track])
+		if road == null:
+			print("%s: not exported, skipped" % track)
+			ok = ok and track != "AL1"
+			continue
+		ok = _track(road, pbs) and ok
+	print("rubber_band: %s (expect the factors in the right direction, the gap smaller than without the rubber band, no wall ticks / NaN / recovery, neutral with the player standing)" % ("PASS" if ok else "FAIL"))
+	quit(0 if ok else 1)
+
+func _track(road: TrackRoad, pbs: Dictionary) -> bool:
+	var secs := SECONDS if not road.closed else 40.0
+	var ticks := int(secs * AiDriver.TICK)
+	var off := _drive(road, pbs, false, 0.0, 0.0, ticks)
+	var pace: float = (off.prog - off.prog0) / secs            # nodes per second
+	_ghost = off.trace
+	print("%s %s: %.0f s per case, the AI's mean pace %.1f m/s, rubber band profiles built in %.0f ms (once per track, car, strength)" % [
+		road.track_name, pbs.get("_name", "?"), secs, pace * AiDriver.RB_NODE_LEN, off.rb_ms])
+	var ok := true
+	var nodes := RB_OFFSET / AiDriver.RB_NODE_LEN
+	for c in [["player ahead (AI behind)", nodes, 1.0], ["player behind (AI ahead)", -nodes, 1.0], ["player standing ahead", nodes, 0.0]]:
+		var on := _drive(road, pbs, true, c[1], c[2], ticks)
+		var gap_off: float = -c[1] * AiDriver.RB_NODE_LEN if c[2] > 0.0 else (off.prog - off.prog0 - c[1]) * AiDriver.RB_NODE_LEN
+		var gaps := []
+		for g in on.gaps: gaps.append("%+.0f" % g)
+		var good: bool = on.walls == 0 and not on.nan and on.rec == 0
+		var what := ""
+		if c[2] == 0.0:
+			good = good and on.k_max == 0.0 and on.k_min == 0.0 and on.p_max == 1.0 and is_equal_approx(on.prog, off.prog)
+			what = "neutral: k %+.2f ... %+.2f, power max %.3f, end place %s the run without" % [on.k_min, on.k_max, on.p_max,
+				"same as" if is_equal_approx(on.prog, off.prog) else "DIFFERENT from"]
+		else:
+			if c[1] > 0.0:
+				good = good and on.k_max > 0.5 and on.k_min >= 0.0 and on.s_max > 0.85 + 0.05 and on.p_max > 1.05 and on.sf_min == 1.0
+			else:
+				good = good and on.k_min < -0.5 and on.k_max <= 0.0 and on.s_min < 0.85 - 0.03 and on.sf_min < 0.95 and on.p_max == 1.0
+			good = good and absf(on.gap) < absf(gap_off) - 20.0
+			what = "gap %+.0f m after %.0f s (without the rubber band %+.0f m); k %+.2f ... %+.2f, strength %.2f ... %.2f, speed x%.3f min, power x%.3f max" % [
+				on.gap, secs, gap_off, on.k_min, on.k_max, on.s_min, on.s_max, on.sf_min, on.p_max]
+		print("  %s: %s; gap every 10 s %s m; wall ticks %d, NaN %s, recoveries %d: %s" % [c[0], what, " ".join(gaps), on.walls, on.nan, on.rec,
+			"ok" if good else "FAIL"])
+		ok = ok and good
+	return ok
+
+var _ghost := PackedFloat32Array()   # the run without the rubber band: progress and speed per tick
+
+## The opponent from its grid place for `ticks`; rubber band on with the simulated player `start` nodes ahead of the
+## opponent's start: moving = the run without the rubber band (_ghost) shifted by `start`, else standing there.
+func _drive(road: TrackRoad, pbs: Dictionary, rubber: bool, start: float, moving: float, ticks: int) -> Dictionary:
+	var car := CarModel.new()
+	car.load_pbs(pbs); car.set_track(road); Opponent.grid(car, road)
+	var ai := AiDriver.new()
+	ai.rubber = rubber
+	ai.setup(car, road, 0.85)
+	var t0 := Time.get_ticks_usec()
+	ai.start_here()
+	var r := {"prog0": ai.progress, "walls": 0, "nan": false, "k_min": 0.0, "k_max": 0.0, "s_min": 1.0, "s_max": 0.0,
+		"sf_min": 1.0, "p_max": 1.0, "gaps": [], "trace": PackedFloat32Array(), "rb_ms": ai.rb_build_ms if ai.rb_build_ms > 0.0 else (Time.get_ticks_usec() - t0) / 1000.0}
+	var p0: float = r.prog0 + start
+	for t in ticks:
+		if rubber:
+			var pf := p0 if moving == 0.0 else _ghost[2 * t] + start
+			ai.set_player(pf if not road.closed else fposmod(pf, road.count), _ghost[2 * t + 1] * moving)
+		else:
+			r.trace.append(ai.progress); r.trace.append(car.v_long)
+		ai.tick()
+		if car.wall_side != 0: r.walls += 1
+		if is_nan(car.pos.x) or is_nan(car.v_long) or is_nan(car.heading): r.nan = true; break
+		r.k_min = minf(r.k_min, ai.rb_k); r.k_max = maxf(r.k_max, ai.rb_k)
+		r.s_min = minf(r.s_min, ai.strength_eff()); r.s_max = maxf(r.s_max, ai.strength_eff())
+		r.sf_min = minf(r.sf_min, ai.speed_factor()); r.p_max = maxf(r.p_max, car.power_scale)
+		if rubber and (t + 1) % (10 * int(AiDriver.TICK)) == 0: r.gaps.append(ai.rb_gap)
+	r.prog = ai.progress; r.gap = ai.rb_gap; r.rec = ai.recoveries
+	return r

@@ -79,6 +79,11 @@ var steer_input := true             # tests: false = the steering angle +0x18 is
 # keep the boosted axles at the PBS values. Set only by the AI driver after the finish line of an open road (stops
 # within about 150 m instead of 440); the player never sets it. 1.0 = the game: every multiply is skipped (bit-identical).
 var grip_scale := 1.0
+# Reloaded addition (not the game): POWER SCALE. Multiplies the engine's positive drive force (_engine, 0x3ed68: torque
+# table x pedal, or the first-gear launch term) before drive_scale; engine braking and drag are not touched. Set only
+# by the AI driver's rubber band (ai_driver.gd: up to +15 % while far behind the player); the player never sets it.
+# 1.0 = the game: the multiply is skipped (bit-identical). reset() puts it back to 1.0.
+var power_scale := 1.0
 # Reloaded deviation (not the game): DIRECT ANALOG INPUT. The game shapes every input with ramps / rate limits (keys
 # 0x483e4 / 0x48990, joystick 0x4853c, analog pedal axis 0x48a80). Reloaded keeps them only for binary inputs (keys):
 # an analog device (steer_analog / pedal_analog) sets the steering angle +0x18 = analog_target(x) and the pedals
@@ -319,7 +324,7 @@ func reset() -> void:
 	speed_est = 0.0; pedal_pos = 0; brake_pos = 0
 	race_tick = 0; handbrake_on = false; abs_on = false; tc_on = false    # 0x50b48 / 0x50b52, 0x5090b
 	_acc = 0.0
-	grip_scale = 1.0
+	grip_scale = 1.0; power_scale = 1.0
 	segment = 0; surface = 0; surf_flag = 0; grip_bonus = 0.0; road_offset = 0.0; height = 0.0; pitch = 0.0; roll = 0.0
 	road_normal = Vector3.UP; pitch_g = 0.0; roll_g = 0.0; vy = 0.0; slope_acc = 0.0; road_height = 0.0
 	on_ground = true; air_ticks = 0; landing = 0.0; land_shake = 0; landed = false
@@ -651,6 +656,7 @@ func _engine(pedal: int, boost := false) -> float:
 				else:
 					f = f * pedal / 256.0
 				if boost: f *= 4.0                    # 0x3f05b
+				if power_scale != 1.0 and f > 0.0: f *= power_scale   # Reloaded (power_scale, AI rubber band), skipped at 1.0
 	f *= float(int(_mode("drive_scale")) >> 6) / 4.0
 	var spin := false
 	if mode_m and _surface().spin and abs(f) > lim_rear and rpm < redline and pedal > 240:

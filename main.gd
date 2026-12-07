@@ -77,6 +77,7 @@ var horizon_mirror_mode := "auto"      # game panel "Horizon mirror" (--horizonm
 var horizon_key := ""                  # "<T>" or "<T>/<V>" of the horizon shown (_set_horizon)
 var horizon_json_mirror := false       # its <T>_horizon.json "mirror" flag
 var opponent: Opponent = null          # --opponent=<CAR>: one AI car (opponent.gd, ai_driver.gd); null = none
+var rubber_band := true                # the opponent's rubber band (AiDriver.rubber; --norubber, race setup checkbox)
 var race_setup: RaceSetup              # "Configure Race…" popup (race_setup.gd)
 var render_scale := 1.0                # game panel "Render scale" (--renderscale=<f>, 0.5 ... 1): 3D resolution × f
 
@@ -300,6 +301,7 @@ func _ready() -> void:
 	var strength := RaceSetup.STRENGTH_DEFAULT
 	for a in OS.get_cmdline_user_args():
 		if a.begins_with("--strength="): strength = clampf(float(a.substr(11)), 0.3, 1.0)   # the opponent's AiDriver.strength
+		if a == "--norubber": rubber_band = false                                            # the opponent's rubber band off
 	for a in OS.get_cmdline_user_args():
 		if a.begins_with("--opponent="): _add_opponent(a.substr(11).to_upper(), strength)
 	if "--racesetup" in OS.get_cmdline_user_args(): race_setup.open()   # the "Configure Race…" popup open (screenshots)
@@ -315,19 +317,22 @@ func _add_opponent(id: String, strength := RaceSetup.STRENGTH_DEFAULT) -> void:
 	opponent = Opponent.new(); opponent.name = "opponent"; add_child(opponent)
 	opponent.car_id = id; opponent.strength = strength
 	opponent.race_start = race_start
+	opponent.player = car; opponent.rubber = rubber_band
 	scene_light.coat_sun_changed.connect(opponent.apply_sky)
 	var note := opponent.load_car(data)
 	if note != "": status.text += "\n" + note
 	opponent.set_road(road)
 
-## The opponent for the race setup (race_setup.gd): car `id` ("" = none) with `strength`; an existing one is kept
-## (new strength) if the car is the same, else replaced.
-func set_opponent(id: String, strength: float) -> void:
+## The opponent for the race setup (race_setup.gd): car `id` ("" = none) with `strength` and the rubber band on / off
+## (`rubber`); an existing one is kept (new strength / rubber band) if the car is the same, else replaced.
+func set_opponent(id: String, strength: float, rubber := true) -> void:
 	if opponent != null and (id == "" or id != opponent.car_id):
 		opponent.queue_free(); opponent = null
 	if id == "": return
+	rubber_band = rubber
 	if opponent == null: _add_opponent(id, strength)
-	elif opponent.strength != strength: opponent.strength = strength; opponent.set_road(road)
+	elif opponent.strength != strength or opponent.rubber != rubber:
+		opponent.strength = strength; opponent.rubber = rubber; opponent.set_road(road)
 
 ## Puts the car on segment `seg` of the track, in the right lane (like the reset does for the start).
 func _start_at(seg: int) -> void:
@@ -1511,6 +1516,7 @@ func _process(dt: float) -> void:
 		d.get("lim_f", 0.0), d.get("lim_r", 0.0), d.get("ax", 0.0), d.get("ay", 0.0), rad_to_deg(car.yaw_rate),
 		"pad" if car.steer_analog else "keys", car.steer, car.steer_eff,
 		"   Squeal" if car.squeal else "", "   Skid marks" if car.skid_f or car.skid_r else "", _track_hud()]
+	if opponent != null and road != null: hud.text += "\n" + opponent.ai.rubber_text()
 	if shot_frames >= 0:
 		shot_frames += 1
 		if shot_frames > 60: fps_acc += Vector2(dt, 1.0)      # --print-fps: mean frame time from frame 60 on

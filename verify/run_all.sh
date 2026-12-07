@@ -7,7 +7,8 @@
 #   car material maps (materials/<CAR>.json valid and complete for every exported car, "Car materials" switch),
 #   tunnel sound fade (Reloaded only, needs tracks AL3 and TR6: off = the game's hard switch, on = ramps),
 #   animated props (every track with <T>_anim.json from toolkit/nfsse/fam.py anim: frames loaded, frame by the clock),
-#   AI driver (ai_drive.gd: AL1 to the stop past the finish and one lap of TR1 if exported; no NaN, few wall ticks, no recovery).
+#   AI driver (ai_drive.gd: AL1 to the stop past the finish and one lap of TR1 if exported; no NaN, few wall ticks, no recovery),
+#   its rubber band (rubber_band.gd: a scripted player 300 m ahead / behind / standing on AL1 and TR1: gap shrinks, neutral).
 #   --emu (or automatically when the venv verify/emu/out/venv exists and NFS.EXE is found):
 #   the EXE comparisons scen.py, jumps.py --cases, drive_keys.py, gearbox.py, nitro.py, aids.py, crash.py and sound.py oneshots ambient,
 #   printed for reading (no PASS / FAIL),
@@ -43,6 +44,7 @@ run car_materials.gd --check
 [ -e "$ROOT/tracks/AL3/AL3_road.json" ] && [ -e "$ROOT/tracks/TR6/TR6_road.json" ] && run tunnel_fade.gd --check
 ls "$ROOT"/tracks/*/*_anim.json >/dev/null 2>&1 && run prop_anim.gd --check
 run ai_drive.gd --check
+run rubber_band.gd --check
 if [ "$1" = "--emu" ] || { [ -x "$PYTHON" ] && [ -e "$NFSSE_GAME/NFS.EXE" ]; }; then
 	echo "--- EXE comparisons (largest differences; read, no PASS / FAIL)"
 	cd "$HERE/emu" || exit 2

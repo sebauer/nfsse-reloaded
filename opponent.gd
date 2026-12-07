@@ -2,6 +2,8 @@
 ## the car's 3D model (wheels, steering, suspension and brake lights through CarMesh.update). No headlights, sound,
 ## skid marks, HUD or map entry, no car-to-car collisions. With the race simulation on it waits for the start
 ## (race clock 310, as the game's opponents, 0x7d0a7: just past the green light at 300).
+## Rubber band (AiDriver.rubber, `rubber`; race setup checkbox, `--norubber`): needs the player's car (`player`), whose
+## place, speed and crash / finish state go to the driver every frame.
 class_name Opponent
 extends Node3D
 
@@ -15,6 +17,8 @@ var road: TrackRoad
 var race_start: RaceStart
 var strength := 0.85               # AiDriver.strength: share of the car's measured limits used (--strength=, race setup)
 var car_id := ""                   # the car's file name in cars/ (as --opponent=), for the race setup
+var rubber := true                 # rubber band (AiDriver.rubber) when there is a player; race setup, --norubber
+var player: CarModel               # the player's car (main.gd); null = no rubber band
 
 ## Loads the car (PBS JSON). Returns "" or a note for the status line.
 func load_car(pbs: Dictionary) -> String:
@@ -48,6 +52,8 @@ func set_road(r: TrackRoad) -> void:
 	visible = r != null
 	if r == null: return
 	car.set_track(r)
+	ai.rubber = rubber and player != null
+	if not ai.rubber: car.power_scale = 1.0
 	ai.setup(car, r, strength)
 	restart()
 
@@ -64,6 +70,8 @@ func restart() -> void:
 func frame(dt: float, cam: Camera3D) -> void:
 	if road == null: return
 	ai.hold = race_start != null and race_start.enabled and race_start.clock < START_CLOCK
+	if ai.rubber:
+		ai.set_player(ai.node_f(player), player.v_long, player.crashed or RaceEnd.status(road, player.segment) == 2)
 	ai.step(dt)
 	var rp := car.render_pos(); var rh := car.render_heading()
 	position = Vector3(rp.x, car.render_height(), rp.y)
