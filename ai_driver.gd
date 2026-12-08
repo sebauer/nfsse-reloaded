@@ -1214,6 +1214,15 @@ func _clamp_ref(f: float, rj: Vector3) -> float:
 	if x > e.y: return e.y
 	return NAN
 
+## Read-only (debug drawing, ai_lines.gd): the reference's lateral at fractional node f (m right of the node line) as
+## inputs() builds it from the current state: base (_ref_base: plan, lazy line or line + offset) + the merge's shift
+## (_rejoin_at), clamped to the road (_edges, as _clamp_ref / _edge_shift) unless a gravel exit's first stage runs.
+func ref_lateral_at(f: float) -> float:
+	var x := _ref_base(f) + _rejoin_at(f).x
+	if rj_exit: return x
+	var e := _edges(f)
+	return clampf(x, e.x, e.y)
+
 ## The rejoin shift [r, dr/dd, d2r/dd2] that puts the reference at road lateral `t` at node f and along the road there
 ## (its slope against the base; the curvature goes to the feed-forward separately, k_lat).
 func _edge_shift(f: float, t: float) -> Vector3:

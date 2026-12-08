@@ -1,0 +1,113 @@
+## Debug drawing of the AI drivers' lines on the road (main.gd: panel "Show AI lines", `--ailines`), for every opponent
+## of the race (main.gd _opponents()):
+## - the racing line (AiDriver.line_off, m right of the node line) in green: a static mesh, rebuilt when the road, the
+##   opponent's car or its line changes;
+## - the anticipated path: the reference the driver steers to (AiDriver.ref_lateral_at: base = line + offset, lazy line
+##   hold or racecraft plan lateral, + the merge's shift, clamped to the road) from the car to PATH_LEN m of line ahead,
+##   redrawn every frame: cyan, orange while a racecraft plan (pass / side / defend) runs, magenta while a merge back
+##   (rejoin, gravel exit) runs.
+## Both are flat ribbons a little above the virtual road's plane (TrackRoad.height of the segment) at the driver's own
+## positions: the node line + the horizontal right vector (-cos h, sin h) x the lateral, interpolated along the segment
+## as AiDriver does (pts, inputs()).
+class_name AiLines
+extends Node3D
+
+const LIFT := 0.12                 # m above the road plane (the road_lines debug lines: 0.15)
+const LINE_W := 0.25               # m: width of the racing line's ribbon
+const PATH_W := 0.4                # m: width of the path's ribbon
+const PATH_LEN := 150.0            # m of line ahead of the car
+const PATH_STEP := 3.0             # m between the path's samples
+const C_LINE := Color(0.1, 0.9, 0.2)
+const C_PATH := Color(0.1, 0.85, 1.0)
+const C_PLAN := Color(1.0, 0.55, 0.05)
+const C_MERGE := Color(1.0, 0.2, 0.9)
+
+var _mat: StandardMaterial3D
+var _lines := {}                   # Opponent -> [MeshInstance3D, road, car name, line_off copy]
+var _path := MeshInstance3D.new()
+var _imm := ImmediateMesh.new()
+
+func _init() -> void:
+	_mat = StandardMaterial3D.new()
+	_mat.vertex_color_use_as_albedo = true
+	_mat.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
+	_mat.cull_mode = BaseMaterial3D.CULL_DISABLED
+	_path.mesh = _imm; _path.material_override = _mat
+	_path.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+	add_child(_path)
+
+## Per drawn frame (main.gd, after the opponents' bodies are placed): `opps` = main.gd _opponents(). Hidden: nothing
+## is built or drawn.
+func update(opps: Array) -> void:
+	_imm.clear_surfaces()
+	# the racing lines: drop the ones of opponents that left, build new or changed ones
+	for o in _lines.keys():
+		if not is_instance_valid(o) or not o in opps or not visible:
+			var mi: MeshInstance3D = _lines[o][0]
+			mi.queue_free(); _lines.erase(o)
+	if not visible: return
+	for o: Opponent in opps:
+		var ai := o.ai
+		if ai.road == null or ai.line_off.size() != ai.road.count or ai.pts.size() != ai.road.count: continue
+		var e: Array = _lines.get(o, [])
+		if e.is_empty() or e[1] != ai.road or e[2] != o.car.car_name or e[3] != ai.line_off:
+			if not e.is_empty(): (e[0] as MeshInstance3D).queue_free()
+			var mi := _line_mesh(ai)
+			add_child(mi)
+			_lines[o] = [mi, ai.road, o.car.car_name, ai.line_off.duplicate()]
+	# the anticipated paths
+	var started := false
+	for o: Opponent in opps:
+		var ai := o.ai
+		if ai.road == null or ai.pts.size() != ai.road.count: continue
+		var col := C_PLAN if ai.rc.active else (C_MERGE if ai.rj_len > 0.0 else C_PATH)
+		var f := ai.car_f()
+		var prev := []
+		var d := 0.0
+		while d <= PATH_LEN:
+			var lat := ai.ref_lateral_at(f)
+			var pair := _pair(ai.road, f, lat, PATH_W)
+			if not prev.is_empty():
+				if not started: _imm.surface_begin(Mesh.PRIMITIVE_TRIANGLES); started = true
+				_quad(prev[0], prev[1], pair[0], pair[1], col)
+			prev = pair
+			if not ai.road.closed and f >= ai.road.count - 2: break
+			f = AiRacecraft._f_ahead(ai, f, PATH_STEP)
+			d += PATH_STEP
+	if started: _imm.surface_end()
+
+## The static racing line of driver `ai`: one quad per segment of the node line.
+func _line_mesh(ai: AiDriver) -> MeshInstance3D:
+	var r := ai.road
+	var st := SurfaceTool.new(); st.begin(Mesh.PRIMITIVE_TRIANGLES)
+	var last := r.count if r.closed else r.count - 1
+	var prev := _pair(r, 0.0, ai.line_off[0], LINE_W)
+	for i in last:
+		var j := r.node(i + 1)
+		# the segment's own plane at both ends (the next node's lateral at u = 1 of segment i)
+		var nxt := _pair(r, float(i) + 0.999, ai.line_off[j], LINE_W)
+		for v in [prev[0], prev[1], nxt[0], prev[1], nxt[1], nxt[0]]:
+			st.set_color(C_LINE); st.add_vertex(v)
+		prev = _pair(r, float(i + 1), ai.line_off[j], LINE_W)
+	var mi := MeshInstance3D.new(); mi.mesh = st.commit(); mi.material_override = _mat
+	mi.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+	return mi
+
+## The ribbon's two edge points (width w) at fractional node f, road lateral `lat` (m right of the node line).
+static func _pair(r: TrackRoad, f: float, lat: float, w: float) -> Array:
+	return [_point(r, f, lat - w * 0.5), _point(r, f, lat + w * 0.5)]
+
+## World point at fractional node f, lateral `lat`: the node line + the horizontal right vector x lat at both nodes,
+## interpolated along the segment (AiDriver pts / inputs()), at the segment's road plane + LIFT.
+static func _point(r: TrackRoad, f: float, lat: float) -> Vector3:
+	var i := int(floorf(f)); var u := f - floorf(f)
+	var a := r.pos[r.node(i)]; var b := r.pos[r.node(i + 1)]
+	var ha := r.heading[r.node(i)]; var hb := r.heading[r.node(i + 1)]
+	var pa := Vector2(a.x, a.z) + Vector2(-cos(ha), sin(ha)) * lat
+	var pb := Vector2(b.x, b.z) + Vector2(-cos(hb), sin(hb)) * lat
+	var p := pa.lerp(pb, u)
+	return Vector3(p.x, r.height(i, p) + LIFT, p.y)
+
+func _quad(a0: Vector3, a1: Vector3, b0: Vector3, b1: Vector3, col: Color) -> void:
+	for v in [a0, a1, b0, a1, b1, b0]:
+		_imm.surface_set_color(col); _imm.surface_add_vertex(v)

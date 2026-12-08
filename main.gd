@@ -52,6 +52,7 @@ var variant_select: OptionButton   # "Variant" selector beside the track selecto
 var variant_codes: Array[String] = []   # its items' codes for the current track
 var variant_tex := {}         # "<T>/<V>" -> {glb material name: ImageTexture} of the loaded variant (_variant_textures)
 var show_road := false
+var ai_lines := AiLines.new()   # the opponents' racing line and anticipated path on the road (ai_lines.gd; --ailines, panel)
 var body_up := Vector3.UP    # smoothed road normal under the car
 var env: Environment
 var sky_flat: Sky            # procedural sky of the test ground
@@ -287,6 +288,7 @@ func _ready() -> void:
 	_setup_input()
 	_build_world()
 	snd = CarSound.new(); add_child(snd); snd.attach(car)
+	ai_lines.visible = "--ailines" in OS.get_cmdline_user_args(); add_child(ai_lines)
 	_build_ui()
 	race_end.start = race_start; game_hud.start = race_start
 	car.ticked.connect(_on_car_tick)       # the game's world step after the car: crash camera (0x6324c, 0x136b0)
@@ -1112,6 +1114,12 @@ func _build_ui() -> void:
 		show_road = on
 		if road_lines: road_lines.visible = on)
 	sec_hud.add_child(lines)
+	# the opponents' racing line (green) and the path the driver steers to (ai_lines.gd; --ailines)
+	var ail := CheckBox.new(); ail.text = "Show AI lines (racing line, planned path)"
+	ail.focus_mode = Control.FOCUS_NONE; ail.button_pressed = ai_lines.visible
+	ail.tooltip_text = "Green: the racing line. Path ahead: cyan, orange during a pass / side / defend plan, magenta while merging back"
+	ail.toggled.connect(func(on: bool) -> void: ai_lines.visible = on)
+	sec_hud.add_child(ail)
 	# the game's animated roadside sprites (_collect_prop_anim); off = every prop its first frame (--staticprops)
 	var anim := CheckBox.new(); anim.text = "Animated props"; anim.focus_mode = Control.FOCUS_NONE
 	animated_props = not "--staticprops" in OS.get_cmdline_user_args()
@@ -1721,6 +1729,7 @@ func _process(dt: float) -> void:
 	if opponent != null:
 		if lockstep: opponent.place(dt, cam)
 		else: opponent.frame(dt, cam)
+	ai_lines.update(_opponents())
 	var rp := car.render_pos(); var rh := car.render_heading()
 	body.position = Vector3(rp.x, car.render_height(), rp.y)
 	if road != null: body.basis = car.render_basis(rh)     # height, pitch and roll of the car (0x38808)
