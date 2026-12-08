@@ -218,6 +218,17 @@ static reading, not checked by emulation or in the game.
   it should swerve to the other side without (much) braking; too nervous (`EVADE_COST`, `SWITCH_COST`) or too abrupt
   (`EVADE_GRIP` 1.0, `EVADE_EFF` 0.6)? Known limits: a cut harder than a car's grip (2 g) or just before a crest (the
   plan is dropped in the air) can still end in a contact.
+- [x] Gravel exit + squeeze order (owner, 2026-12-08, docs/AI_DRIVER.md "Gravel exit", "Racecraft"): an AI put onto the
+  shoulder merged back with the gentle rejoin budget (2 m/s² over up to 400 m) and treated the shoulder as its path.
+  Now a merge that would run off the road is a two-stage exit (off the shoulder with `EXIT_GRIP` 0.85 of the grip
+  there, then the soft merge), the reference stays on the road (`EDGE_MARGIN` 1 m), light contacts (`CONTACT_LIGHT_J`)
+  keep the reference, no contact winds up the yaw trim; squeezed against the verge: hold the edge with a light contact,
+  then lift, then brake, never the gravel. AL1 shoulder 1.2 ... 1.8 s → 0.57 ... 0.73 s, speed loss up to 16.7 → 8.8 m/s.
+  Checks `verify/ai_gravel.gd`, l / m in `verify/ai_racecraft.gd`.
+- [ ] To check in the game (owner): push the AI onto the shoulder (side, at speed): it should leave it at once, without
+  a visible twitch (`EXIT_GRIP` 0.85: the first steering tick can be a step of about 10 units); squeeze it slowly
+  against the verge: it should hold the edge and lean on you lightly, not brake; cut in fast: it should brake. Tracks
+  with other shoulders: TR1 (grip 1, drag 20 ×), AL3 (snow, grip 0.3), tracks from 4 on (grip 1.2).
 - [ ] Optional later: cap the player's yaw change from hits (the hitter spins as much as the hit car: equal lever
   arms in a corner-to-corner hit), AI push resistance (heavier / steadier AI under contact), damage.
 - [ ] Not done from the game's contact code: a crashing human crashes any car it touches; the AI car's crash through

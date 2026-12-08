@@ -1595,7 +1595,7 @@ func _collide() -> void:
 	for e: Dictionary in collision.last_events:
 		if e.sound: snd.car_hit(e.j, e.pos)
 		for o: Opponent in _opponents():
-			if e.a == o.car or e.b == o.car: o.ai.contact()   # the AI merges back from where it was put
+			if e.a == o.car or e.b == o.car: o.ai.contact(e.j)   # the AI merges back from where it was put (a light one: holds its track)
 
 ## Every AI opponent of the race (today at most one: `opponent`; more opponents, traffic and police join here).
 func _opponents() -> Array:

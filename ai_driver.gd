@@ -29,7 +29,13 @@
 ##   budget REJOIN_ACCEL). Captured only on real disturbances: the start and a recovery, during and after car-to-car
 ##   contacts (contact()), after a flight (what the flight moved the car) or a crash more than REJOIN_TRIGGER off, and
 ##   when `offset` changes (racecraft too). The car's own drift is never captured. Speed before the exact line: the
-##   profile stays the line's, merging never brakes or lifts.
+##   profile stays the line's, merging never brakes or lifts. A light car-to-car contact (CONTACT_LIGHT_J) captures
+##   nothing: the car holds its track.
+## - Gravel exit (Reloaded's own): a merge that would run off the road (EDGE_MARGIN inside the verges; e.g. from a car
+##   pushed onto the shoulder) is planned in two stages: off the shoulder to the edge of the usable range with a large
+##   share of the grip there (EXIT_GRIP of the shoulder's), then the soft merge to the line. The reference is clamped
+##   to the road every tick except during that first stage; on the shoulder the throttle is lifted only as far as the
+##   lateral grip needs it (EXIT_U_LIFT).
 ## - Steering: the reference's curvature a little ahead (feed-forward) plus a pure pursuit of the car's distance and
 ##   heading error against it (look-ahead grows with speed), less the bank's roll pull; the needed curvature
 ##   turned into an effective front axle angle with the calibrated gain (geometric with the walking-pace gain at low
@@ -115,6 +121,17 @@ const REJOIN_TRIGGER := 1.0        # m off the reference after a real flight or 
 const REJOIN_AIR_TICKS := 4        # ticks in the air that count as a real flight (= AIR_MIN_TICKS; shorter hops: no capture)
 const REJOIN_CONTACT_TICKS := 3    # ticks after the last car-to-car contact (contact()) during which the reference follows the car
 const REJOIN_MIN := 0.05           # m: smaller shifts start no merge
+# gravel exit (docs/AI_DRIVER.md "Gravel exit"): off the shoulder by the shortest way, then the soft merge
+const EDGE_MARGIN := 1.0           # m: the reference's centre at least this far inside the verges (the car's side at the
+                                   # verge line; the physics puts the car on the shoulder when its centre passes the verge)
+const EXIT_GRIP := 0.85            # an exit may use this share of the grip on the car's surface (strength x the calibrated
+                                   # lateral limit x the shoulder's grip, less the line's curve) ...
+const EXIT_LEN_MIN := 10.0         # m: ... its length at least this
+const EXIT_CURVE_T := 1.0          # s of travel: the line's curve over this stretch takes its share of that grip
+const EXIT_U_LIFT := 0.8           # on the shoulder: full throttle while the steering asks for less than this share of the
+                                   # shoulder's lateral grip, none at all of it (only as much lift as the exit needs)
+const CONTACT_LIGHT_J := 4.0       # normal impulse (car_collision.gd, ~ m/s x mass 1) below which a contact is light: the
+                                   # reference does not follow the car (it holds its track); CRASH_IMPULSE is 20
 const PERF_V := 44.44              # m/s (160 km/h): acceleration time of the performance comparison (calibrate)
 const FINISH_GRIP := 2.0          # open roads past the finish line: CarModel.grip_scale (owner: 2.0; AL1 Viper stops in ~215 m, not 440)
 
@@ -207,6 +224,12 @@ var rj_amp := 0.0                  # shift at the capture (m right of the line +
 var rj_slope := 0.0                # its slope there (m per m of line, + = moving right)
 var rj_f0 := 0.0                   # capture place (fractional node)
 var rj_len := 0.0                  # merge length (m); 0 = no merge running
+var rj_end := 0.0                  # shift at the end of the merge (m; 0 = the line; else a gravel exit's first stage
+                                   # ends here at the usable range's edge, then the soft merge from there)
+var rj_exit := false               # a gravel exit's first stage runs (starts off the road: not clamped to the edges)
+var exits := 0                     # gravel exits since restart
+var _ref_clamped := false          # the reference stood at an edge this tick (EDGE_MARGIN)
+var _touch := 0                    # ticks left after any car-to-car contact (contact()): the yaw trim does not integrate
 var rejoins := 0                   # captures since restart (the start, pushes off the line, offset changes)
 # racecraft (ai_racecraft.gd, Reloaded's own): the other cars. Nothing of it runs while rc.others is empty.
 var rc := AiRacecraft.new()
@@ -415,7 +438,7 @@ func restart() -> void:
 	laps = 0; lap_ticks = PackedInt32Array(); _lap_start = 0; ticks = 0; finished = false; crossed = false
 	car.grip_scale = 1.0
 	launching = car.selector != 3 and absf(car.v_long) < 0.5; launch_run = false; _held = false; steer_corner = 0.0
-	rj_len = 0.0; rejoins = 0; _rj_pending = true; _offset_prev = offset; _rj_contact = 0; _rj_was_off = false; _rj_air = 0; _rj_crash = false; _rj_pre = 0.0
+	rj_len = 0.0; rj_end = 0.0; rj_exit = false; exits = 0; _touch = 0; rejoins = 0; _rj_pending = true; _offset_prev = offset; _rj_contact = 0; _rj_was_off = false; _rj_air = 0; _rj_crash = false; _rj_pre = 0.0
 	rb_k = 0.0; rb_far = 0.0; rb_gap = 0.0; player_prog = NAN; player_neutral = true
 	if rubber: car.power_scale = 1.0
 	rc.reset()
@@ -777,7 +800,8 @@ func inputs() -> Array:
 	# racecraft (other cars): following, squeezed, or a plan's path off the line: the target capped, with the
 	# deceleration it needs as the brake's feed-forward (rc.cap is INF without other cars)
 	var rc_dec := 0.0
-	if rc.cap < vt: vt = rc.cap; v1 = minf(v1, rc.cap); rc_dec = rc.cap_dec
+	var rc_lift := false
+	if rc.cap < vt: vt = rc.cap; v1 = minf(v1, rc.cap); rc_dec = rc.cap_dec; rc_lift = rc.cap_lift
 	var dec := maxf((vt * vt - v1 * v1) / (2.0 * ds), 0.0) if v1 < vt else 0.0
 	if rc_dec > dec: dec = rc_dec
 	var thr := 0.0; var brk := 0.0
@@ -794,6 +818,9 @@ func inputs() -> Array:
 		# throttle: learned holding pedal + proportional part; the holding pedal adapts while the car is near its target
 		if e < 3.0: thr_hold = clampf(thr_hold + 0.004 * e, 0.3, 1.0)
 		thr = clampf(thr_hold + 0.3 * e, 0.0, 1.0)
+	# racecraft's lift (squeezed against the verge, light): off the throttle as far as the speed is above the cap, no brake
+	if rc_lift and e < 0.0:
+		brk = 0.0; thr = clampf(thr_hold * (1.0 + e) / 0.7, 0.0, 1.0) if e < -0.3 else thr
 	# open roads past the finish line: much more grip (CarModel.grip_scale, a Reloaded addition: axle limits, lateral
 	# and braking caps) and brake to a stop (eased while the front slides and within the boosted friction circle,
 	# below); standing: hold it with half the pedal. The steering keeps following the line.
@@ -833,11 +860,17 @@ func inputs() -> Array:
 		rcs = rc.shift_at(self, f)
 		err0 -= rcs.x; psi0 = wrapf(psi0 + atan(rcs.y), -PI, PI)
 	var rj := _rejoin_update(f, err0, psi0, v)
+	# the reference never lies off the road (EDGE_MARGIN inside the verges), except a gravel exit's first stage, which
+	# starts at the car's place on the shoulder and leaves it by the shortest way
+	var edge := _clamp_ref(f, rj) if not rj_exit else NAN
+	_ref_clamped = not is_nan(edge)
+	if _ref_clamped: rj = _edge_shift(f, edge)
 	var err_r := err0 - rj.x                                       # car right of the reference
 	var psi := psi0 + atan(rj.y)                                   # car heading left of the reference's direction
 	var kline := _curv_at(f_ff)                                    # the line's own curvature (its corners)
 	var kff := kline - _rejoin_at(f_ff).z
 	if rc.active: kff -= rc.shift_at(self, f_ff).z
+	if _ref_clamped: kff = rc.k_lat(self, road.node(int(floorf(f_ff))), edge)   # along the edge: its own curve
 	# wanted curvature, + = left; during the countdown only the reference's own curve (no pursuit: the wheel stands
 	# still, a pursuit at a standstill only turned it)
 	var kd := kff if hold else kff + 2.0 * (err_r - look * sin(psi)) / (look * look)
@@ -854,12 +887,15 @@ func inputs() -> Array:
 	var g := gain(absf(v))
 	var eff := _eff_for_curv(kyaw, v)
 	var us := 0.0
+	if _touch > 0: _touch -= 1
 	if v > 8.0 and car.on_ground and car.air_ticks == 0 and not car.crashed:
 		var kact := deg_to_rad(car.yaw * CarModel.YAW_UNIT) / v
 		# the limit is wider where the trim takes steering away (TRIM_LESS: on banks the car turns in up to 5 x more
 		# than the flat-ground gain says, TR4 300 ... 335) than where it adds steering (TRIM_MAX: a front at its limit
 		# does not turn more with more lock; that is the understeer rule's)
-		var tr := steer_trim + (kyaw - kact) / g * TRIM_GAIN
+		# not while touching another car: its push turns the car (CarCollision's yaw), not the tyres; integrated, the trim
+		# held the steering against the push and turned the car off the road when the contact ended
+		var tr := steer_trim + ((kyaw - kact) / g * TRIM_GAIN if _touch == 0 else 0.0)
 		var less := tr * kyaw < 0.0
 		steer_trim = clampf(tr, -TRIM_LESS if less else -TRIM_MAX, TRIM_MAX if not less else TRIM_LESS) if kyaw != 0.0 \
 			else clampf(tr, -TRIM_MAX, TRIM_MAX)
@@ -879,9 +915,15 @@ func inputs() -> Array:
 	if not car.on_ground: eff = curv[road.node(car.segment)] / g     # in the air: hold the road's curve, no wind-up
 	# the tyres share their grip (friction circle, as in the backward pass): the brake pedal at most what the lateral
 	# acceleration the steering asks for leaves (the direct brake on a hop's landing slid a Viper on AL3 into the wall)
+	var sg := _surface_grip()
 	if brk > 0.0:
-		var ul := absf(kyaw) * v * v / maxf(lat_limit(absf(v)) * car.grip_scale, 1.0)
+		var ul := absf(kyaw) * v * v / maxf(lat_limit(absf(v)) * car.grip_scale * sg, 1.0)
 		brk = minf(brk, BRAKE_MAX * sqrt(maxf(1.0 - ul * ul, 0.0)))
+	# on the shoulder (gravel exit): the throttle only as far as the lateral grip there leaves room for it; full while
+	# the steering asks for less than EXIT_U_LIFT of it (the shoulder's drag costs speed enough)
+	if car.surface != 0 and thr > 0.0:
+		var us_sh := absf(kyaw) * v * v / maxf(lat_limit(absf(v)) * car.grip_scale * sg, 1.0)
+		thr = minf(thr, clampf((1.0 - us_sh) / (1.0 - EXIT_U_LIFT), 0.0, 1.0))
 	# understeer (_understeer): off the throttle and a light brake (the load moves to the front axle, 0x40f80, and the
 	# speed comes down) until the front grips again; the line's profile is not worth the wall
 	if us_level > 0.0 and not _past_line() and not hold:
@@ -896,7 +938,8 @@ func inputs() -> Array:
 		thr = minf(thr, THROTTLE_TURN)
 	if hold: thr = 0.0; brk = 0.0
 	dbg = {"vt": vt, "e": e, "dec": dec, "alpha": alpha, "err": err_r, "psi": psi, "kff": kff, "kd": kd, "units": units,
-		"trim": steer_trim, "f": f, "eff": eff, "rejoin": rj.x, "corner": steer_corner, "rc": rcs.x, "us": us_level}
+		"trim": steer_trim, "f": f, "eff": eff, "rejoin": rj.x, "corner": steer_corner, "rc": rcs.x, "us": us_level,
+		"exit": rj_exit, "edge": _ref_clamped}
 	return [units, _pedal(thr), _pedal(brk)]
 
 ## Understeer this tick (0 ... 1): the car turns clearly less than the steering asks for (yaw rate / v below US_RATIO
@@ -957,8 +1000,12 @@ func rc_jump(f: float, da: float, dm: float, accel: float) -> void:
 	var rj := _rejoin_at(f)
 	_capture(f, rj.x + da, rj.y + dm, car.v_long, false, accel)
 
-## A car-to-car contact this tick (main.gd after CarCollision.step): the reference follows the car for a few ticks.
-func contact() -> void:
+## A car-to-car contact this tick (main.gd after CarCollision.step, `j` = its normal impulse, the event's j): the
+## reference follows the car for a few ticks. A light one (j below CONTACT_LIGHT_J: a brush at the side, a touch) does
+## not move the reference: the car holds its track (racecraft's "hold the edge": a light contact before the gravel).
+func contact(j := INF) -> void:
+	_touch = REJOIN_CONTACT_TICKS + 1
+	if j < CONTACT_LIGHT_J and _rj_contact == 0: return
 	if _rj_contact == 0: rejoins += 1       # one count per contact
 	_rj_contact = REJOIN_CONTACT_TICKS + 1
 
@@ -989,32 +1036,137 @@ func _rejoin_update(f: float, err0: float, psi0: float, v: float) -> Vector3:
 		_capture(f, err0 - keep, -tan(clampf(psi0, -1.0, 1.0)), v, _rj_contact == 0)
 		_rj_pending = false; _rj_contact = maxi(_rj_contact - 1, 0)
 		rj = _rejoin_at(f)
-	if rj_len > 0.0 and _rj_dist(f) >= rj_len: rj_len = 0.0       # merged
+	if rj_len > 0.0 and _rj_dist(f) >= rj_len:
+		if rj_end != 0.0:
+			# a gravel exit's first stage is done (at the usable range's edge): the soft merge on from there
+			_capture(f, rj_end, 0.0, v, false)
+			rj = _rejoin_at(f)
+		else:
+			rj_len = 0.0; rj_exit = false                               # merged
 	return rj
 
 ## A new merge from shift `a` (m right of the line + offset) with slope `m` (m per m) at node f, speed v: length
 ## max(v, REJOIN_V_MIN) x sqrt(REJOIN_K |a| / REJOIN_ACCEL) within REJOIN_LEN_MIN ... REJOIN_LEN_MAX; the slope taken
 ## towards the line up to 2 |a| / length (no overshoot past it), away from it up to 0.5 |a| / length (about 4 % of |a|
 ## past the capture place). No merge below REJOIN_MIN.
+## If that merge would run off the road (the reference closer than EDGE_MARGIN to a verge or beyond it, e.g. a car put
+## onto the shoulder by a contact, a landing, a crash), it is a gravel exit instead (_exit).
 func _capture(f: float, a: float, m: float, v: float, count := true, accel := REJOIN_ACCEL) -> void:
-	if absf(a) < REJOIN_MIN: rj_len = 0.0; return
+	rj_end = 0.0; rj_exit = false
+	if absf(a) < REJOIN_MIN and _off_road(f, a) == 0: rj_len = 0.0; return
 	var len := clampf(maxf(absf(v), REJOIN_V_MIN) * sqrt(REJOIN_K * absf(a) / accel), REJOIN_LEN_MIN, REJOIN_LEN_MAX)
 	var mmax := (2.0 if m * a < 0.0 else 0.5) * absf(a) / len
 	rj_amp = a; rj_slope = clampf(m, -mmax, mmax); rj_f0 = f; rj_len = len
 	if count: rejoins += 1
+	var side := _path_off_road(f)
+	if side != 0: _exit(f, a, m, v, side)
+
+## The gravel exit (docs/AI_DRIVER.md "Gravel exit"): from shift `a` (slope `m`) at node f to the near edge of the
+## usable range (lat_lo / lat_hi: the verges less LINE_MARGIN; `side` -1 = off on the left, +1 right) with the exit
+## budget (_exit_accel: EXIT_GRIP of the grip on the surface the car is on), the same quintic; then (_rejoin_update) the
+## soft merge from there to the line. Where the line itself is at that edge, the exit goes straight to it.
+func _exit(f: float, a: float, m: float, v: float, side: int) -> void:
+	var acc := _exit_accel(v)
+	var vv := maxf(absf(v), REJOIN_V_MIN)
+	# the end shift: the edge where the exit ends (its length from the amplitude to the edge here, then once again)
+	var end := 0.0; var len := EXIT_LEN_MIN
+	for _k in 2:
+		var fe := AiRacecraft._f_ahead(self, f, len)
+		var n := road.node(int(floorf(fe)))
+		var t := lat_lo[n] if side < 0 else lat_hi[n]
+		var base := _ref_base(fe)
+		end = minf(t - base, 0.0) if side < 0 else maxf(t - base, 0.0)
+		len = clampf(vv * sqrt(REJOIN_K * absf(a - end) / acc), EXIT_LEN_MIN, REJOIN_LEN_MAX)
+	if absf(end) < REJOIN_MIN: end = 0.0
+	var amp := a - end
+	var mmax := (2.0 if m * amp < 0.0 else 0.5) * absf(amp) / len
+	rj_amp = a; rj_end = end; rj_slope = clampf(m, -mmax, mmax); rj_f0 = f; rj_len = len; rj_exit = true
+	exits += 1
+
+## Lateral budget of a gravel exit at speed v (m/s^2): EXIT_GRIP x (strength x the calibrated lateral limit x the grip
+## of the surface the car is on x CarModel.grip_scale - the line's largest curve over the next EXIT_CURVE_T x v^2), at least
+## REJOIN_ACCEL.
+func _exit_accel(v: float) -> float:
+	var km := 0.0; var f := car_f(); var s := 0.0
+	var i := int(floorf(f))
+	while s <= EXIT_CURVE_T * 1.25 * absf(v) + 10.0:
+		var n := road.node(i)
+		km = maxf(km, absf(curv[n]))
+		if not road.closed and i >= road.count - 1: break
+		s += slen[n]; i += 1
+	var grip := strength * lat_limit(absf(v)) * _surface_grip() * car.grip_scale
+	return maxf(EXIT_GRIP * (grip - km * v * v), REJOIN_ACCEL)
+
+## The grip factor of the surface the car is on (CarModel's surface table: the shoulder's, at most 1; the road 1).
+func _surface_grip() -> float:
+	if car.surface == 0: return 1.0
+	return minf(float(car.surf_shoulder.grip), 1.0)
+
+## The reference's base at fractional node f (m right of the node line): racecraft's plan lateral, else the line +
+## `offset`. The rejoin shift is added to it.
+func _ref_base(f: float) -> float:
+	if rc.active: return rc.plan_t
+	var i := int(floorf(f))
+	return lerpf(line_off[road.node(i)], line_off[road.node(i + 1)], f - floorf(f)) + offset
+
+## The reference's allowed range at fractional node f (m right of the node line): EDGE_MARGIN inside the verges.
+func _edges(f: float) -> Vector2:
+	var i := int(floorf(f)); var u := f - floorf(f)
+	var a := road.node(i); var b := road.node(i + 1)
+	var lo := -lerpf(road.verge_l[a], road.verge_l[b], u) + EDGE_MARGIN
+	var hi := lerpf(road.verge_r[a], road.verge_r[b], u) - EDGE_MARGIN
+	if lo > hi: lo = (lo + hi) * 0.5; hi = lo
+	return Vector2(lo, hi)
+
+## Is shift r at node f off the road (outside _edges, 2 cm tolerance)? -1 left, +1 right, 0 no.
+func _off_road(f: float, r: float) -> int:
+	var e := _edges(f)
+	var x := _ref_base(f) + r
+	if x < e.x - 0.02: return -1
+	if x > e.y + 0.02: return 1
+	return 0
+
+## Does the running merge (from its capture place, every 3 m) leave the road? The side of the first place off it.
+func _path_off_road(f: float) -> int:
+	var d := 0.0
+	while d <= rj_len:
+		var fd := AiRacecraft._f_ahead(self, f, d)
+		var s := _off_road(fd, _rejoin_at(fd).x)
+		if s != 0: return s
+		if not road.closed and fd >= road.count - 2: break
+		d += 3.0
+	return 0
+
+## The reference at the car clamped to the road (_edges); NAN when it is on it, else the edge's lateral.
+func _clamp_ref(f: float, rj: Vector3) -> float:
+	var e := _edges(f)
+	var x := _ref_base(f) + rj.x
+	if x < e.x: return e.x
+	if x > e.y: return e.y
+	return NAN
+
+## The rejoin shift [r, dr/dd, d2r/dd2] that puts the reference at road lateral `t` at node f and along the road there
+## (its slope against the base; the curvature goes to the feed-forward separately, k_lat).
+func _edge_shift(f: float, t: float) -> Vector3:
+	var f1 := AiRacecraft._f_ahead(self, f, 3.0)
+	var e0 := _edges(f); var e1 := _edges(f1)
+	var t1 := e1.x if t <= e0.x + 1e-4 else e1.y
+	var r0 := t - _ref_base(f); var r1 := t1 - _ref_base(f1)
+	return Vector3(r0, (r1 - r0) / 3.0, 0.0)
 
 ## [r, dr/dd, d2r/dd2] of the running merge at fractional node f (zero when none runs or it is done).
 func _rejoin_at(f: float) -> Vector3:
 	if rj_len <= 0.0: return Vector3.ZERO
 	var d := _rj_dist(f)
-	if d >= rj_len: return Vector3.ZERO
+	if d >= rj_len: return Vector3(rj_end, 0.0, 0.0)
 	var l := rj_len
 	var t := clampf(d / l, 0.0, 1.0)
 	var t2 := t * t; var t3 := t2 * t; var t4 := t3 * t; var t5 := t4 * t
 	var ml := rj_slope * l
-	var r := rj_amp * (1.0 - 10.0 * t3 + 15.0 * t4 - 6.0 * t5) + ml * (t - 6.0 * t3 + 8.0 * t4 - 3.0 * t5)
-	var r1 := rj_amp * (-30.0 * t2 + 60.0 * t3 - 30.0 * t4) + ml * (1.0 - 18.0 * t2 + 32.0 * t3 - 15.0 * t4)
-	var r2 := rj_amp * (-60.0 * t + 180.0 * t2 - 120.0 * t3) + ml * (-36.0 * t + 96.0 * t2 - 60.0 * t3)
+	var a := rj_amp - rj_end                                   # a gravel exit's first stage ends at rj_end, not 0
+	var r := rj_end + a * (1.0 - 10.0 * t3 + 15.0 * t4 - 6.0 * t5) + ml * (t - 6.0 * t3 + 8.0 * t4 - 3.0 * t5)
+	var r1 := a * (-30.0 * t2 + 60.0 * t3 - 30.0 * t4) + ml * (1.0 - 18.0 * t2 + 32.0 * t3 - 15.0 * t4)
+	var r2 := a * (-60.0 * t + 180.0 * t2 - 120.0 * t3) + ml * (-36.0 * t + 96.0 * t2 - 60.0 * t3)
 	return Vector3(r, r1 / l, r2 / (l * l))
 
 ## Line length (m) from the capture place to fractional node f (circuits: wrapped to +- half a lap).
@@ -1269,7 +1421,7 @@ func recover() -> void:
 	car.prev_pos = car.pos; car.prev_heading = car.heading; car.prev_height = car.height
 	car.prev_pitch = car.pitch; car.prev_roll = car.roll
 	stuck_t = 0.0; crash_t = 0.0; wrong_t = 0.0; steer_trim = 0.0
-	rj_len = 0.0; _rj_pending = true      # on the line: no merge unless an offset is set
+	rj_len = 0.0; rj_end = 0.0; rj_exit = false; _rj_pending = true      # on the line: no merge unless an offset is set
 	car.grip_scale = 1.0                 # car.reset() did it too; past the line inputs() sets it again
 	recoveries += 1
 

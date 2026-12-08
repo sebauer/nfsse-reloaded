@@ -16,7 +16,7 @@ through the corners.
 - `verify/ai_drive.gd`: the headless check (in `verify/run_all.sh`; `--all` the 128 runs, `--behind` with the rubber
   band's behind boost forced on); `verify/rubber_band.gd`: the rubber band's;
   `verify/ai_start.gd`: the start grid and the start with the countdown; `verify/ai_racecraft.gd`: racecraft with
-  scripted cars.
+  scripted cars; `verify/ai_gravel.gd`: the gravel exit (see "Gravel exit").
 
 Try it: `godot --path . -- --track=AL1 --opponent=CZR1` (names as `--car`; add `--race` for the countdown: the
 opponent starts at race clock 310 like the game's, 0x7d0a7). Without `--opponent` nothing changes.
@@ -290,9 +290,13 @@ brakes or lifts, and it neither ends the launch nor caps the throttle (`steer_co
   Shifts under `REJOIN_MIN` 0.05 m start no merge.
 - Captures (events; the plain line following stays the pursuit's, within about a metre):
   - the start (`restart`) and a recovery (`recover`; on the line, so no merge unless `offset` is set);
-  - car-to-car contacts: main.gd calls `contact()` for every contact event of the opponent after `CarCollision.step`;
-    while in contact and `REJOIN_CONTACT_TICKS` 3 after, the reference follows the car (it does not steer against
-    the push), then it merges back from where it was put;
+  - car-to-car contacts: main.gd calls `contact(j)` for every contact event of the opponent after `CarCollision.step`
+    (j = the event's normal impulse); while in contact and `REJOIN_CONTACT_TICKS` 3 after, the reference follows the
+    car (it does not steer against the push), then it merges back from where it was put. A light contact (j below
+    `CONTACT_LIGHT_J` 4, since 2026-12-08) does not move the reference: the car holds its track (racecraft's "hold the
+    edge", see "Racecraft"). During any contact and 3 ticks after, the yaw trim does not integrate (the push turns the
+    car, not its tyres: the trim held the steering against a side push and turned the car onto the shoulder when the
+    contact ended);
   - the first tick on the ground after a flight of `REJOIN_AIR_TICKS` 4 or more (shorter hops do not count) or a
     crash, when it put the car more than `REJOIN_TRIGGER` 1 m off: after a flight only what the flight moved the car is
     taken over (its error to the reference at the take-off stays to be pulled back), after a crash all of it;
@@ -313,6 +317,68 @@ sideways (3.5 m off): back on the line after about 2.5 s, 55.8 m/s at the lowest
 
 This is the base for stage 3 (overtaking, avoiding): set `offset` (or narrow `lat_lo` / `lat_hi`), the rejoin makes
 the lane change within the same lateral budget.
+
+## Gravel exit (2026-12-08)
+
+Owner (in the game): an AI put onto the shoulder (a contact, a landing) did not leave it as fast as it could but took
+it as part of its new path. Cause: the capture after the disturbance planned the merge from the car's place on the
+shoulder back to the line with the gentle `REJOIN_ACCEL` 2 m/s² over up to 400 m, and nothing checked whether that path
+ran off the road; the shoulder (`CarModel.shoulder_surface`: AL1 and most tracks grip 0.8 and 15 × the drag, TR1 20 ×
+the drag, AL3 grip 0.3, tracks from 4 on grip 1.2) costs up to 17 m/s at 220 km/h.
+
+- Every capture (`_capture`: start, recovery, contact, landing, crash, `offset`, racecraft's `rc_jump`) checks its merge
+  every 3 m (`_path_off_road`) against the road: the reference's centre at least `EDGE_MARGIN` 1.0 m inside the verges
+  (`_edges`; the car's side at the verge line; the physics puts the car on the shoulder when its centre passes the
+  verge). If it leaves the road (in practice: it starts off it), the merge becomes a **gravel exit** (`_exit`): a first
+  stage, the same quintic, from the car's place and heading to the near edge of the usable range (`lat_lo` / `lat_hi`,
+  `LINE_MARGIN` 1.3 m from the verge; straight onto the line where the line is at that edge) with the exit budget
+  `EXIT_GRIP` 0.85 × (strength × the calibrated lateral limit × the grip of the surface the car is on (the shoulder's,
+  at most 1) × `CarModel.grip_scale` − the line's largest curvature over the next `EXIT_CURVE_T` 1 s of travel × v²),
+  at least `REJOIN_ACCEL`, length at least `EXIT_LEN_MIN` 10 m; then (value and slope continuous, curvature 0 at the
+  joint) the soft merge from that edge to the line with `REJOIN_ACCEL` as before. `rj_end` holds the first stage's end
+  shift (0 = the line), `rj_exit` that it runs, `exits` counts them.
+- The reference is clamped to the road (`_clamp_ref`, `EDGE_MARGIN`) every tick, along the edge's direction and curve
+  (`k_lat`) where it binds, except during an exit's first stage (it starts at the car's place off the road and leaves it
+  by the shortest way). In practice it binds only for an `offset` beyond the edges: the line and racecraft's targets
+  lie within `lat_lo` / `lat_hi`, the squeeze target within the edges.
+- On the shoulder the throttle is only taken off as far as the lateral grip there needs it: full while the steering
+  asks for less than `EXIT_U_LIFT` 0.8 of the shoulder's lateral limit (calibrated limit × the shoulder's grip ×
+  `grip_scale`), none at all of it (the shoulder's drag costs enough speed already). The brake pedal's friction circle
+  uses the shoulder's grip there too. Not needed in the check below (full throttle all the way, no spin).
+
+Check (`verify/ai_gravel.gd`, in run_all.sh): Viper at the default strength on its line on AL1, put sideways onto the
+left shoulder (centre 1.3 m beyond the verge, the barrier 3 m out, heading along the road, the speed kept) with a
+`contact()` as if pushed there; on the straight from node 214 (the line 1.3 m from the left verge) and before the
+right-hander at node 1055 (from node 1014, the line −0.8 ... +0.2 m, so 4.3 ... 5.3 m to merge); 6 s; against the
+same run without the put. Before → now:
+
+| case | on the shoulder | speed loss max | time lost after 6 s | steering max |
+|---|---|---|---|---|
+| straight 80 km/h | 1.20 → 0.57 s | 3.4 → 1.7 m/s | 0.49 → 0.25 s | 2.7 → 11.7 units |
+| straight 150 km/h | 1.30 → 0.60 s | 8.2 → 4.2 m/s | 0.92 → 0.47 s | 2.8 → 9.5 |
+| straight 220 km/h | 1.37 → 0.67 s | 16.7 → 8.8 m/s | 1.48 → 0.85 s | 2.7 → 10.7 |
+| corner 80 km/h | 1.53 → 0.60 s | 4.2 → 1.9 m/s | 0.56 → 0.28 s | 7.6 → 9.5 |
+| corner 150 km/h | 1.80 → 0.70 s | 12.8 → 4.8 m/s | 1.07 → 0.36 s | 9.5 → 8.9 |
+| corner 220 km/h | 1.47 → 0.73 s | 9.4 → 7.6 m/s | 0.39 → 0.17 s | 8.9 → 8.9 |
+
+Heading at most 7° off the road (no spin), no wall ticks, no recovery, no NaN, before and now. `--check` fails above
+1 s on the shoulder. The steering's first tick is a step (up to 12 units at 80 km/h, 11 at 220 km/h: the exit's
+curvature 0.15 s ahead in the feed-forward), the car stays within 7° of the road. Tried: `EXIT_GRIP` 0.7 gave 0.60 ...
+0.67 s on the straight, but 1.17 s in the corner case at 220 km/h (the curve then still counted 2.5 s ahead, the corner
+at 1055 took the whole budget).
+
+Tuning: the exit too abrupt (steering step) → lower `EXIT_GRIP`; the car leaves the shoulder too slowly → raise it (the
+shoulder's grip is in it already, so AL3's snow gets a gentle exit by itself). `EDGE_MARGIN` closer to 0.96 (half a
+car) lets squeezed cars and the clamp use the tarmac up to the verge line.
+
+| constant | default | meaning |
+|---|---|---|
+| `EDGE_MARGIN` | 1.0 m | the reference's centre at least this far inside the verges (clamp; exit trigger; racecraft's squeeze target) |
+| `EXIT_GRIP` | 0.85 | share of the grip on the car's surface (less the line's curve) a gravel exit's first stage may use |
+| `EXIT_CURVE_T` | 1 s | the line's curve over this much travel counts against that grip |
+| `EXIT_LEN_MIN` | 10 m | shortest first stage |
+| `EXIT_U_LIFT` | 0.8 | on the shoulder: full throttle up to this share of the shoulder's lateral grip, linear to none at all of it |
+| `CONTACT_LIGHT_J` | 4 | normal impulse below which a contact is light: the reference stays (CarCollision.CRASH_IMPULSE 20 is the crash) |
 
 ## Steering reversals (2026-12-07)
 
@@ -534,8 +600,21 @@ m), so a constant offset does not hold a place beside a car; `offset` is still a
   over), the target becomes the nearest lateral that keeps it (+ `SIDE_EXTRA` 0.3 m), only ever away from that car;
   it ends when nothing is beside. The check uses the place the reference merges to (the plan's target or the line;
   a merge has no overshoot), so a running merge does not trigger new moves; the "soon" test counts only a closing
-  car (one ahead slower, one behind faster). Squeezed with no room left (the verge): the AI drops back (cap: the other car's
-  speed − `SQUEEZE_DV` 2 m/s) unless it is ahead. A plan only ends (back to the line) when the line keeps the margin.
+  car (one ahead slower, one behind faster). A plan only ends (back to the line) when the line keeps the margin.
+  **Squeezed** with no room left (against the verge; since 2026-12-08 the owner's order: 1. accept a light contact and
+  hold the edge, 2. lift a little, 3. brake, 4. only then the gravel): the target is the edge of the tarmac (`_edge_room`:
+  `EDGE_MARGIN` 1 m from the verge over the next 60 m, a little more than the usable range), and per car beside that is
+  level or ahead (`_squeeze`): it takes nothing of the AI's place there (also `SQUEEZE_T` 0.5 s later at its own lateral
+  speed): hold; a **light** contact (it moves across towards the AI slower than `LIGHT_VLAT` 2 m/s, its speed within
+  `LIGHT_DV` 4 m/s of the AI's, the predicted normal impulse of a centred side hit, 1.1 × that speed / (1/m + 1/m),
+  below `CONTACT_LIGHT_J` 4; the crash is 20) that takes at most `LIGHT_OVERLAP` 0.4 m of the place now: hold, the
+  contact is accepted (the driver keeps its reference through it, see "Rejoin"); light but more: lift (`rc.cap_lift`:
+  the cap at the other car's speed − `SQUEEZE_LIFT_DV` 1 m/s takes only the throttle, never the brake); still so after
+  `SQUEEZE_LIFT_TICKS` 15, or a **strong** squeeze (fast across, not level: a cut-in, a hit from behind): the brake, as
+  before (cap: the other car's speed − `SQUEEZE_DV` 2 m/s). Before, every squeeze dropped back with the brake
+  (scenario l: 46 → 41 m/s) and a contact's capture could merge from the shoulder (see "Gravel exit"). `rc.sq_holds`,
+  `sq_lifts`, `sq_brakes` count the ticks. Passes and evasions never target the gravel (their candidates lie within the
+  usable range).
 - **defend**: see below.
 
 **In the way** (`_blocker`, `_hits`): the nearest car ahead that the planned path runs into. The path (the plan's
@@ -641,6 +720,8 @@ along the road, ticked like main.gd's lockstep with the collisions):
 | i: as g from node 1029, just before the corners 1055 ... 1090 | before: followed it to 0.9 m/s, passed after 23.7 s; then: passed after 7.5 s, v min 38.7 m/s (the AI alone brakes to 39.1 there), 0 contacts; since the cut-in fix 7.5 s, v min 39.1 m/s, 0 contacts |
 | j: the AI passes a car at 36 m/s on its line (AL1 straight, AI from node 220 at 45 m/s); the car moves into the AI's pass target (smoothstep, at most 15 m/s² across, ≥ 1 s) and is there 1.0 / 0.6 / 0.3 s before the AI reaches it | before the fix: 1.0 / 0.6 s passed, no braking, 0 contacts; 0.3 s: braked down to 23.4 m/s (47 % of 50.1), 8 contacts, passed after 12.9 s. Now: all three take the other gap without braking (min 100 % of the speed at the cut), 0 contacts, passed after 2.5 / 2.2 / 2.0 s |
 | k: the same before the right-hander at 1055 (car at 42 m/s from node 1020, at most 0.9 of the AI's profile) | before and now: passed (4.4 ... 3.8 s / 4.6 ... 4.3 s), 0 contacts, v min 40.4 m/s = the AI's own corner minimum |
+| l: a car beside on the right (0.9 m between the sides, AL1 straight from node 214, the AI's line 1.3 m from the left verge) moves across at 0.5 m/s until it takes 0.2 m of the AI's place at the tarmac's edge, level with the AI (its speed the AI's, at least the start speed) (2026-12-08) | before: dropped back with the brake (v 45.9 → 41.0 m/s, brake 200, 26 light contacts, ended 8 m behind it); now: holds the edge (lateral min −4.14 m, verge −5), v min 46.0 m/s, no brake, 85 light contacts (impulse at most 0.13), never on the shoulder, no crash |
+| m: a car beside on the right, 4 m ahead, cuts across in 0.8 s (about 4 m/s) until it takes 1 m of the AI's place at the edge (2026-12-08) | before and now: brakes (pedal 200, 45.9 → 41.2 m/s), lets it in, passes it on the right, 0 contacts, never on the shoulder |
 
 The scripted cars head along their own path since the pass rework (a lateral move shows in their velocity, as a
 driven car's would; `lp` needs it); b ... f gave the same values as before. The cut-in fix changed only f on (v min
@@ -673,6 +754,15 @@ stop or 200 s): 1 ... 6 passes per run, 1 or 2 lead changes, 0 contacts, 0 wall 
 Driving alone (`ai_drive.gd --check`, `ai_start.gd --check`): identical before and after (AL1 164.2 s, 47 reversals,
 line error 0.19 m; TR1 47.7 s, 19, 0.27 m; all 32 starts the same values).
 
+Squeeze order and gravel exit (2026-12-08): a ... k as before except f defend on (v min 38.0 → 38.8 m/s, 3 → 4 moves:
+beside the attacker at the corner's inside it now holds the edge instead of braking) and i (side gap min 2.38 → 2.29
+m); every case also checks that the AI is never on the shoulder. The scripted cars now head along their own scripted
+path (a contact's push on their position is not their move; it showed as a lateral speed of up to 1.2 m/s and made a
+light squeeze look strong); without contacts nothing changes. Driving alone: `ai_start.gd` and `rubber_band.gd`
+identical; `ai_drive.gd` AL1 (strength 0.95) 162.0 → 161.9 s, steering reversals 40 → 46: the landing capture at
+node 1480 (1.3 m off the line, the line near the verge) is now a gravel exit (its merge came closer than `EDGE_MARGIN`
+to the verge); TR1 identical.
+
 | constant | default | meaning |
 |---|---|---|
 | `LOOK_AHEAD` / `LOOK_BEHIND` | 200 / 80 m | other cars counted within this along the line |
@@ -702,7 +792,11 @@ line error 0.19 m; TR1 47.7 s, 19, 0.27 m; all 32 starts the same values).
 | `SIDE_PREF` | 1.5 m | a pass on the corner's preferred side may move this much more |
 | `FOLLOW_T` / `FOLLOW_MIN` / `FOLLOW_K` | 0.5 s / 4 m / 0.6 per s | following gap and its speed gain |
 | `FOLLOW_BRAKE` / `FOLLOW_DROP` | 0.6 / 5 m/s | closing planned with this share of the braking; cap never below the leader − this |
-| `SQUEEZE_DV` | 2 m/s | squeezed alongside: drop back at the other's speed − this |
+| `SQUEEZE_DV` | 2 m/s | squeezed alongside, strong (or the lift did not clear it): drop back with the brake at the other's speed − this |
+| `LIGHT_VLAT` / `LIGHT_DV` | 2 / 4 m/s | squeezed: light while the other car moves across towards the AI slower than this, and is this level along the road (+ the predicted impulse below `AiDriver.CONTACT_LIGHT_J` 4) |
+| `LIGHT_OVERLAP` | 0.4 m | squeezed, light: held at the edge while the other car takes at most this of the AI's place there |
+| `SQUEEZE_T` | 0.5 s | squeezed: the other car's place across this far ahead (no contact coming: hold) |
+| `SQUEEZE_LIFT_DV` / `SQUEEZE_LIFT_TICKS` | 1 m/s / 15 | squeezed, light, more overlap: lift (no brake) to the other's speed − this; the brake after this many ticks |
 | `DEFEND_DEFAULT` | true | defending on |
 | `DEF_RANGE` / `DEF_NEAR` / `DEF_NOSE` | 30 / 2 / 6 m | attacker within this bumper gap behind / not closer / closer and half a car inside: it has the inside |
 | `DEF_DV` / `DEF_GAP_T` | 0.5 m/s / 0.6 s | attacker this much faster, or closer than this and not this much slower |
@@ -755,6 +849,8 @@ below 20 m/s (9.3 at 15 m/s, really 15 ... 17). `strength` 0.85 costs 8 % corner
 - Minimum curvature is not minimum time (no late apex, no use of the exit acceleration).
 - The profile has no forward pass: the car accelerates as hard as it can; the steep uphill AL1 790 ... 810 costs it
   speed at full throttle (as it would the player).
+- A car pushed hard off the road by a kinematic force (a scripted car that keeps moving into it) cannot be held by
+  steering; the gravel exit only starts once the push lets go. An `offset` beyond the edges is clamped, not merged.
 - Racecraft ("Racecraft") predicts a car ahead's lateral move from its lateral speed only (capped, the stretch from
   where it could stop to there; no lateral acceleration, so a lane change ending is seen late), takes a constant
   target lateral per plan (a pass through a long corner holds one lateral, not a parallel racing line), and knows no
