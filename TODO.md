@@ -181,6 +181,18 @@ static reading, not checked by emulation or in the game.
 - [ ] To check in the game (owner): brake in front of the AI from 50 m to a stop, on the line and off it: it should go
   around without braking much; lateral moves are now harder when the gap is short (up to 90 % of the grip left): too
   abrupt? `MOVE_GRIP`. Known limit: a car swerving across the AI's side while it is alongside can still be hit.
+- [x] Racecraft: a late cut into the pass lane made the AI brake instead of taking the other gap (owner, 2026-12-07;
+  fixed the same day, docs/AI_DRIVER.md "Racecraft", "Late cut-in"). Causes: the car's lateral speed predicted for
+  1.5 s overshot a lane change (the AI chased the side the car moved to, then switched late and crossed its path),
+  a running pass that found no gap waited 0.5 s (`REPLAN_TICKS`) before it looked again, a gap the gentle merge could
+  not make counted only as a last resort (+100) and the follow cap braked. Now: the car's place is a stretch (where it
+  stops if it ends its move now ... `lp`, at most `PREDICT_MAX` 3 m across), gaps are scored by the speed they cost
+  (an evasion up to the full grip with only the braking it needs, friction circle), re-chosen in the same tick, no
+  switch to an unreachable gap. Checks j / k in `verify/ai_racecraft.gd`.
+- [ ] To check in the game (owner): pass the AI's car, then move into its pass lane 1 s / 0.5 s before it reaches you:
+  it should swerve to the other side without (much) braking; too nervous (`EVADE_COST`, `SWITCH_COST`) or too abrupt
+  (`EVADE_GRIP` 1.0, `EVADE_EFF` 0.6)? Known limits: a cut harder than a car's grip (2 g) or just before a crest (the
+  plan is dropped in the air) can still end in a contact.
 - [ ] Optional later: cap the player's yaw change from hits (the hitter spins as much as the hit car: equal lever
   arms in a corner-to-corner hit), AI push resistance (heavier / steadier AI under contact), damage.
 - [ ] Not done from the game's contact code: a crashing human crashes any car it touches; the AI car's crash through

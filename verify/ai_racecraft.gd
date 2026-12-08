@@ -27,9 +27,18 @@ extends SceneTree
 #   i  corner     as g from node 1029, just before the corners at 1055 ... 1090 (reference speed: the lower of the
 #                 start speed and the AI's own minimum there without the other car)
 #   Every car of g / h / i: passed, 0 contacts.
+#   j  cut-in     the AI passes a slower car (36 m/s, on the AI's line, AL1 straight from node 220); when the AI would
+#                 reach it within dt + the move time, the car moves into the AI's pass target (smoothstep, at most
+#                 CUT_ACCEL across, at least CUT_T) and is there dt = 1.0 / 0.6 / 0.3 s before the AI reaches it: the AI
+#                 takes another gap, passed, 0 contacts; for dt > CUT_HARD its speed from the cut on stays above CUT_VMIN
+#                 of its speed at the cut (or its own minimum without the car over the same ticks)
+#   k  cut-in     the same before the right-hander at node 1055 (car at 42 m/s from node 1020, at most CUT_SHARE of the
+#                 AI's profile, so it slows for the corners too)
+#   Options for j / k (exploration): --vp= car speed, --at= its start (node), --beside= m beside the AI's line instead of
+#   on it (it cuts into the AI's line), --cutt= / --cuta= move time / lateral acceleration limit.
 # Scripted cars head along their own path (a lateral move shows in their velocity, as a driven car's would).
 # Everywhere: no NaN, no wall ticks, no recovery. --check: PASS / FAIL with the values.
-#   Godot --headless --path . -s res://verify/ai_racecraft.gd -- [--check] [--trace] [--case=a|b|c|d|e|f|w|g|h|i]
+#   Godot --headless --path . -s res://verify/ai_racecraft.gd -- [--check] [--trace] [--case=a|b|c|d|e|f|w|g|h|i|j|k]
 const SETTLE_TICKS := 60
 const FOLLOW_GAP_MIN := 3.0
 const FOLLOW_GAP_MAX := 40.0
@@ -42,10 +51,22 @@ const DEF_END := 1075              # f runs until the AI reaches this node (past
 const OFF_SAME := 0.01
 const STOP_DECEL := 3.0            # m/s^2: g / i: the car ahead brakes to a standstill with this
 const STOP_VMIN := 0.6             # g / h / i: the AI's speed stays above this share of its speed at the start ...
+const CUT_DT := [1.0, 0.6, 0.3]    # j / k: the car is in the AI's pass lane this many s before the AI reaches it ...
+const CUT_T := 1.0                 # ... after a move over at least this many s (smoothstep; peak 6 x move / time^2 m/s^2) ...
+const CUT_ACCEL := 15.0            # ... but at most this lateral acceleration (m/s^2, smoothstep peak; a car at its grip)
+const CUT_BESIDE := 0.0            # ... from this many m beside the AI's line (its path clear until then)
+const CUT_SHARE := 0.9             # j / k: the car drives at most this share of the AI's speed profile (slower in corners)
+const CUT_VMIN := 0.9              # j / k: the AI's speed stays above this share of its speed at the cut (1.0 / 0.6 s)
+const CUT_HARD := 0.5              # s: a cut this close or closer (dt) only needs 0 contacts (the speed may be lost)
 
 var pbs: Dictionary
 var road: TrackRoad
 var trace := false
+var cut_vp := 0.0                  # --vp=: j / k with this speed of the car instead (exploration)
+var cut_t := CUT_T                 # --cutt=: j / k with this move time instead
+var cut_at := 0.0                  # --at=: j / k with the car starting here instead
+var cut_accel := CUT_ACCEL         # --cuta=: j / k with this lateral acceleration limit of the car's move instead
+var cut_beside := CUT_BESIDE       # --beside=: j / k with the car this far beside the AI's line (0: on it)
 
 ## A scripted car: kinematic along the road.
 class Puppet:
@@ -87,6 +108,11 @@ func _init() -> void:
 	var only := ""
 	for a in args:
 		if a.begins_with("--case="): only = a.substr(7)
+		if a.begins_with("--vp="): cut_vp = float(a.substr(5))
+		if a.begins_with("--cutt="): cut_t = float(a.substr(7))
+		if a.begins_with("--at="): cut_at = float(a.substr(5))
+		if a.begins_with("--beside="): cut_beside = float(a.substr(9))
+		if a.begins_with("--cuta="): cut_accel = float(a.substr(7))
 	if not ok: print("ai_racecraft: tracks/AL1 missing")
 	else:
 		if only in ["", "a"]: ok = _straight() and ok
@@ -101,8 +127,12 @@ func _init() -> void:
 		if only in ["", "g"]: ok = _stop_ahead("g straight", 200, 50.0, 50.0, STOP_DECEL, true) and ok
 		if only in ["", "h"]: ok = _stop_ahead("h standing", 440, 60.0, 275.0, -1.0, false) and ok
 		if only in ["", "i"]: ok = _stop_ahead("i corner", 1000, 50.0, 50.0, STOP_DECEL, true) and ok
+		for dt in CUT_DT:
+			if only in ["", "j"]: ok = _cut_in("j straight", 220, 45.0, -60.0, 36.0, cut_beside, dt) and ok
+		for dt in CUT_DT:
+			if only in ["", "k"]: ok = _cut_in("k corner", 985, 65.0, 1020.0, 42.0, cut_beside, dt) and ok
 	if args.has("--check"):
-		print("ai_racecraft: %s (expect a: pass on the straight, b: pass or wait before a corner, c: follow two cars abreast with a gap, no stop, d: no steering into a car alongside, e: honk behind the player only, lengths 5..19 ticks, one at a time, quiet with the gap open, f: defend once to the inside, no weaving, off = on the line, w: Opponent.prepare gives the AI the player's car, g / h / i: around a braking / standing car, speed kept above 60 %%; 0 contacts, no NaN, no walls, no recovery)" % ("PASS" if ok else "FAIL"))
+		print("ai_racecraft: %s (expect a: pass on the straight, b: pass or wait before a corner, c: follow two cars abreast with a gap, no stop, d: no steering into a car alongside, e: honk behind the player only, lengths 5..19 ticks, one at a time, quiet with the gap open, f: defend once to the inside, no weaving, off = on the line, w: Opponent.prepare gives the AI the player's car, g / h / i: around a braking / standing car, speed kept above 60 %%, j / k: a car moving into the pass lane 1.0 / 0.6 / 0.3 s before: another gap, speed kept above 90 %% (1.0 / 0.6 s); 0 contacts, no NaN, no walls, no recovery)" % ("PASS" if ok else "FAIL"))
 		quit(0 if ok else 1)
 		return
 	quit()
@@ -388,6 +418,79 @@ func _stop_run(node: int, v0: float, gap: float, decel: float, other: bool, on_l
 		if t_pass < 0.0 and _d(ai, p) < -10.0:
 			t_pass = run.ticks / 30.0; n = mini(n, run.ticks + 30 * 3)
 	return {ok = _common(ai, run), ai = ai, run = run, t_pass = t_pass, v_start = v_start, node_p = int(f0), stop = stop}
+
+## j / k: a slower car ahead (`at` > 0: at that node, < 0: -at m ahead of the AI); `beside` 0: on the AI's line (the
+## AI plans its pass), else this many m beside it, towards the middle of the road (the AI's path is clear). When the AI
+## would reach it (bumper gap / closing speed now) within dt + cut_t, it moves into the AI's path (the pass target, or
+## the AI's line where it is; smoothstep over cut_t) and holds it there: it is in the AI's path dt before the AI
+## reaches it. Expect: the AI takes another gap, passed, 0 contacts, and (dt > CUT_HARD) its speed from the cut on
+## stays above CUT_VMIN of the lower of its speed at the cut and its own minimum over the same ticks without the car.
+func _cut_in(name: String, node: int, v0: float, at: float, vp: float, beside: float, dt: float) -> bool:
+	if cut_vp > 0.0: vp = cut_vp
+	if cut_at != 0.0: at = cut_at
+	var r := _cut_run(node, v0, at, vp, beside, dt, true)
+	var alone := _cut_run(node, v0, at, vp, beside, dt, false)
+	var c0: int = r.cut_tick
+	var va := INF
+	if c0 >= 0:
+		for i in range(c0, mini(r.end_tick, alone.vs.size())): va = minf(va, alone.vs[i])
+	var ref: float = minf(r.v_cut, va)
+	var vmin := INF
+	if c0 >= 0:
+		for i in range(c0, r.vs.size()): vmin = minf(vmin, r.vs[i])
+	var ok: bool = r.ok and r.t_pass > 0.0 and c0 >= 0
+	if dt > CUT_HARD: ok = ok and vmin >= CUT_VMIN * ref
+	print("%s cut-in %.1f s (car at %.0f m/s from node %d, %s, moves %+.1f -> %+.1f m in %.1f s, into the AI's %s, AI at node %d): passed after %.1f s on the %s, AI v at the cut %.1f m/s, min %.1f m/s (%.0f %% of %.1f; alone %.1f), brake max %d, side gap min %.2f m, bumper gap min %.1f m, passes %d, moves %d, %s: %s" % [
+		name, dt, vp, r.node_p, ("%.1f m beside the AI's line" % beside) if beside != 0.0 else "on the AI's line", r.lat0, r.lat1, r.cut_len,
+		"line" if r.into_line else "pass target", r.cut_node, r.t_pass, r.side, r.v_cut, vmin, 100.0 * vmin / maxf(ref, 0.1), ref, va,
+		r.brk, r.run.side_gap, r.run.bump_gap, r.ai.rc.passes, r.ai.rc.moves, _flags(r.ai, r.run), "ok" if ok else "FAIL"])
+	return ok
+
+func _cut_run(node: int, v0: float, at: float, vp: float, beside: float, dt: float, other: bool) -> Dictionary:
+	var ai := _ai(node, v0)
+	var f0 := at if at > 0.0 else ai.car_f() - at / 6.0
+	var off := 0.0
+	if beside != 0.0: off = beside * (-1.0 if AiRacecraft._line_at(ai, f0) > _mid(f0) else 1.0)
+	var p := Puppet.new(pbs, road, f0, AiRacecraft._line_at(ai, f0) + off, vp)
+	var pups: Array = [p] if other else []
+	_start(ai, pups)
+	var col := CarCollision.new(); var run := Run.new()
+	var t_pass := -1.0; var n := 30 * 20; var cut := -1; var lat0 := 0.0; var lat1 := 0.0; var into_line := false
+	var v_cut := 0.0; var cut_node := -1; var side := "-"; var brk := 0; var cut_len := cut_t
+	var vs := PackedFloat32Array()
+	while run.ticks < n:
+		p.v = minf(vp, CUT_SHARE * ai.profile_at(p.f))      # slower than the AI, also in the corners
+		var d := _d(ai, p)
+		var gap := d - ai.car.crash.half.z - p.car.crash.half.z
+		if cut < 0:
+			p.lat = AiRacecraft._line_at(ai, p.f) + off
+			var rc := ai.rc
+			var ready: bool = (rc.plan == AiRacecraft.Plan.PASS and rc.plan_car == p.car) or beside != 0.0
+			var to: float = rc.plan_t if rc.plan != AiRacecraft.Plan.NONE else AiRacecraft._line_at(ai, p.f)
+			var tt := maxf(cut_t, sqrt(6.0 * absf(to - p.lat) / cut_accel))
+			if other and ready and gap > 0.0 and gap / (1.25 * maxf(ai.car.v_long - p.v, 0.1)) <= dt + tt:
+				cut = run.ticks; lat0 = p.lat; v_cut = ai.car.v_long; cut_node = ai.car.segment
+				into_line = rc.plan == AiRacecraft.Plan.NONE
+				lat1 = to; cut_len = tt
+		if cut >= 0:
+			if into_line: lat1 = AiRacecraft._line_at(ai, p.f)
+			p.lat = lerpf(lat0, lat1, smoothstep(0.0, 1.0, (run.ticks - cut) / (30.0 * cut_len)))
+		if other: _tick(ai, pups, col, run)
+		else:
+			p.step(); _tick(ai, [], col, run)
+		vs.append(ai.car.v_long)
+		if trace and other and cut >= 0 and t_pass < 0.0:
+			var ob := ai.rc._obs_of(p.car)
+			print("    t %5.2f v %5.1f brk %3d lat %5.2f | p d %5.1f gap %5.1f lat %5.2f lp %5.2f | %s ev %s" % [(run.ticks - cut) / 30.0, ai.car.v_long,
+				ai.car.brake_pos, road.lateral(ai.car.segment, ai.car.pos), d, gap, p.lat, ob.get("lp", 0.0), ("G" if ai.car.on_ground else "A") + ("C" if ai.car.crashed else "") + ai.rc.text().substr(19), str(ai.rc._ev) + " bl %s m %.1f pl %.2f" % [str(not ai.rc._blocker(ai).is_empty()), ai.rc._meet(ai, ob) if not ob.is_empty() else 0.0, ai.rc._plan_lat(ai, ai.rc._f_ahead(ai, ai.rc._f, ai.rc._meet(ai, ob) if not ob.is_empty() else 0.0))]])
+		if cut >= 0 and t_pass < 0.0: brk = maxi(brk, ai.car.brake_pos)
+		if other and t_pass < 0.0 and _d(ai, p) < -10.0:
+			t_pass = (run.ticks - cut) / 30.0 if cut >= 0 else -2.0; n = mini(n, run.ticks + 30 * 2)
+			side = "left" if road.lateral(ai.car.segment, ai.car.pos) < road.lateral(p.car.segment, p.car.pos) else "right"
+	if not other: return {vs = vs}
+	return {ok = _common(ai, run), ai = ai, run = run, t_pass = t_pass, cut_tick = cut, end_tick = run.ticks, v_cut = v_cut,
+		node_p = int(f0), lat0 = lat0, lat1 = lat1, cut_node = cut_node, side = side, brk = brk, vs = vs, into_line = into_line,
+		cut_len = cut_len}
 
 ## The middle of the road at fractional node f (m right of the node line).
 func _mid(f: float) -> float:
