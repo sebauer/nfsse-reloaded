@@ -26,9 +26,10 @@
 ##   addition: stops in about 150 m); no recovery there.
 ## - Rejoin (Reloaded's own): the steering follows a reference = line + offset + a lateral shift that starts at the
 ##   car's place and heading and merges smoothly back to 0 (quintic, length from the speed and a lateral acceleration
-##   budget REJOIN_ACCEL). Captured at the start and a recovery, during and after car-to-car contacts (contact()),
-##   after a landing or a crash more than REJOIN_TRIGGER off, anywhere more than REJOIN_FAR off, and when `offset`
-##   changes. Speed before the exact line: the profile stays the line's, merging never brakes or lifts.
+##   budget REJOIN_ACCEL). Captured only on real disturbances: the start and a recovery, during and after car-to-car
+##   contacts (contact()), after a flight (what the flight moved the car) or a crash more than REJOIN_TRIGGER off, and
+##   when `offset` changes (racecraft too). The car's own drift is never captured. Speed before the exact line: the
+##   profile stays the line's, merging never brakes or lifts.
 ## - Steering: the reference's curvature a little ahead (feed-forward) plus a pure pursuit of the car's distance and
 ##   heading error against it (look-ahead grows with speed), less the bank's roll pull; the needed curvature
 ##   turned into an effective front axle angle with the calibrated gain (geometric with the walking-pace gain at low
@@ -37,6 +38,10 @@
 ##   kept), set directly. The line's direction at the car is interpolated between the nodes' tangents (the chord's
 ##   direction stepped at every node and flipped the steering every tick). In the air the steering holds the road's
 ##   curve (no wind-up); during the countdown (hold) only the reference's own curve (no pursuit at a standstill).
+##   The pursuit takes the car's course (velocity), the gain the grip the tyres have now (banks, crests, the rubber
+##   band's boost: calibrated tables per grip factor), the steering stops at the front's peak angle (EFF_CAP_K).
+## - Understeer (_understeer): the car turning clearly less than asked with the steering at its limit, or drifting
+##   out of a corner: off the throttle and a light brake until the front grips again (not while the tail comes round).
 ## - Pedals: target speed from the profile a short lead ahead; throttle = a learned holding pedal (integral) plus a
 ##   proportional part; brake = the deceleration the profile asks for (feed-forward) less a proportional part
 ##   (at most BRAKE_MAX = pedal 200: above it the game halves the steering, 0x40e05; eased while the front slides).
@@ -58,9 +63,13 @@ const TICK := CarModel.TICK
 const BRAKE_MAX := 200.0 / 255.0   # brake pedal 200 (physics: above 200 the game halves the steering, 0x40e05)
 const THROTTLE_TURN := 245.0 / 255.0   # throttle pedal 245 while steering in first gear: no launch wheelspin (pedal > 250, 0x3f05b)
 const CAL_SPEEDS := [6.0, 10.0, 15.0, 20.0, 25.0, 30.0, 35.0, 40.0, 45.0, 50.0, 55.0, 60.0, 65.0, 70.0, 75.0, 80.0, 85.0, 90.0]
+const LAT_SPIKE := 1.05            # calibration: a lateral limit above this x its larger neighbour is a transient (cut)
 const CAL_SLIP_DEG := 6.0          # calibration: the car slides once the body slip angle passes this
 const TRIM_GAIN := 0.05           # per tick: share of the curvature error added to the steering correction
-const TRIM_MAX := 0.3             # radians: limit of that correction (banks and braking change the gain up to 3x)
+const TRIM_MAX := 0.3             # radians: limit of that correction where it adds steering (braking changes the gain up to 3x)
+const GAIN_GRIPS := [0.5, 1.0, 2.0, 4.0]   # grip factors of the gain tables (cal.gain_g; 1.0 = cal.gain)
+const GRIP_F_RATE := 0.05          # per tick: the grip factor of the gain follows the car's (about 0.7 s)
+const TRIM_LESS := 0.6            # radians: its limit where it takes steering away (banks: TR4 needs about 0.45)
 const LINE_MARGIN := 1.3           # m between the car's centre on the line and the verge (half a car width + 0.3)
 const LINE_LEVELS := [32, 16, 8, 4, 2, 1]   # _relax: node spacing of the levels, coarse to fine
 const LINE_ITERS := 40             # _relax: Gauss-Seidel sweeps per level
@@ -68,6 +77,7 @@ const AIR_STIFF := 40.0            # _relax: weight of the line's bending over a
 const LAND_NODES := 4
 const CURV_SMOOTH := 2             # nodes each side over which the line's curvature is averaged
 const PEDAL_LEAD := 0.2            # s of travel ahead at which the pedals take the profile speed (+ 2 m)
+const COURSE_V := 5.0              # m/s: above this the pursuit takes the car's course (velocity), below its heading
 const LOOK_TIME := 0.5            # s of travel: look-ahead of the pursuit of the error to the line (+ 5 m, 8 ... 55 m)
 const BRAKE_GAIN := 0.4            # brake pedal per m/s of speed error (- = the car is slower than the profile)
 const STEER_LEAD := 0.15           # s of travel ahead at which the steering takes the line's curvature
@@ -82,14 +92,27 @@ const LAUNCH_STEER_MAX := 8.0      # units: the line's corner asking for more st
 const LOW_V := 3.0                 # m/s: below this the steering is geometric (_eff_for_curv), blended up to CAL_SPEEDS[0]
 const GAIN_LO_V := 2.0             # m/s: speed of the walking-pace gain calibration (cal.gain_lo)
 const EFF_LOCK := 45.0 * TAU / 256.0   # radians: the largest effective front axle angle (lock 30 units x 1.5, 0x40e05)
+const EFF_CAP_K := 1.3             # the steering's effective angle at most this x the angle of the calibrated lateral limit ...
+const EFF_CAP_V0 := 15.0           # ... from EFF_CAP_V1 m/s on, blended in from here (below: the lock, hairpins)
+const EFF_CAP_V1 := 20.0
+# understeer (docs/AI_DRIVER.md "Understeer"): lift and brake lightly while the front does not turn the car
+const US_RATIO := 0.8              # the car turns less than this share of the wanted yaw curvature ...
+const US_RANGE := 0.3              # ... full effect this much lower
+const US_K_MIN := 0.002            # 1/m: only in real corners (wanted curvature, line curvature for the error rule)
+const US_LOCK := 27.0              # units: the steering this near the lock (30) counts as at its limit
+const US_ERR := 1.0                # m outside the reference in a corner and still moving out ...
+const US_ERR_RANGE := 1.5          # ... full effect this much further out
+const US_BRAKE := 0.2              # brake pedal (x 255) at full effect: light (front_flags 4 caps the brake at 0.3 anyway)
+const US_OVER := 1.3               # the car turns more than this x the wanted yaw curvature: no understeer response
+const US_DECAY := 0.9              # per tick: the effect fades (about 0.3 s) once the front grips again
 # rejoin (docs/AI_DRIVER.md "Rejoin"): the merge back onto the line
 const REJOIN_ACCEL := 2.0          # m/s^2: lateral acceleration budget of the merge (at the planned speed)
 const REJOIN_K := 5.77             # max |d2/dt2| of the quintic's value basis (1 - 10 t^3 + 15 t^4 - 6 t^5)
 const REJOIN_V_MIN := 20.0         # m/s: the merge is planned for at least this speed (a standing start speeds up in it)
 const REJOIN_LEN_MIN := 30.0       # m
 const REJOIN_LEN_MAX := 400.0      # m
-const REJOIN_TRIGGER := 1.0        # m off the reference after a landing or a crash: capture there
-const REJOIN_FAR := 3.0            # m off the reference at any time (on the ground, not crashed): capture
+const REJOIN_TRIGGER := 1.0        # m off the reference after a real flight or a crash: capture there
+const REJOIN_AIR_TICKS := 4        # ticks in the air that count as a real flight (= AIR_MIN_TICKS; shorter hops: no capture)
 const REJOIN_CONTACT_TICKS := 3    # ticks after the last car-to-car contact (contact()) during which the reference follows the car
 const REJOIN_MIN := 0.05           # m: smaller shifts start no merge
 const PERF_V := 44.44              # m/s (160 km/h): acceleration time of the performance comparison (calibrate)
@@ -101,11 +124,11 @@ const FINISH_GRIP := 2.0          # open roads past the finish line: CarModel.gr
 # The defaults of the static rb_* variables below (the live knobs; rb_reset() restores these).
 const RB_DEAD := 20.0              # m: dead zone either side, no effect
 const RB_FULL := 150.0             # m: full effect from this gap on
-const RB_TAU := 2.0                # s: time constant of the filter on k (no steps, no oscillation)
+const RB_TAU := 1.0                # s: time constant of the filter on k (no steps, no oscillation)
 const RB_STRENGTH_AHEAD := 0.12    # ahead: strength lowered by up to this (absolute; at least 0.3): corners and braking
-const RB_SPEED_AHEAD := 0.18       # ahead: target speed capped at (1 - this) x cap_ref() at full effect (straights)
-const RB_GRIP_BEHIND := 0.08       # behind: CarModel.grip_scale up to 1 + this; the behind profile is built for it
-const RB_POWER_BEHIND := 0.08      # behind: engine power + up to this (CarModel.power_scale), on straights
+const RB_SPEED_AHEAD := 0.20       # ahead: target speed capped at (1 - this) x cap_ref() at full effect (straights)
+const RB_GRIP_BEHIND := 0.12       # behind: CarModel.grip_scale up to 1 + this; the behind profile is built for it
+const RB_POWER_BEHIND := 0.12      # behind: engine power + up to this (CarModel.power_scale), on straights
 const RB_POWER_LAT := [0.3, 0.6]   # power: full while the curve ahead uses less than [0] of the lateral limit, none above [1]
 const RB_PLAYER_STAND := 2.0       # m/s: the player slower than this counts as standing: neutral
 # ahead, scaled by how much the opponent's car outperforms the player's (rb_strong 0 ... 1, set_player_car):
@@ -115,7 +138,7 @@ const RB_SPEED_FAR := 0.15         # ... by up to this x rb_strong (rb_strong 1:
 const RB_PERF_FULL := 0.15         # performance advantage of the opponent's car (fraction) for rb_strong = 1
 # (the cap's reference speed also moves from the opponent's top speed towards the player car's, by rb_strong)
 const RB_NODE_LEN := 6.0           # m per road node (the gap is counted in nodes)
-const STRENGTH_DEFAULT := 0.88     # the opponent's strength (race setup, --strength=): highest with 0 wall ticks in all 128 runs
+const STRENGTH_DEFAULT := 0.98     # the opponent's strength (race setup, --strength=): highest with 0 wall ticks in all 128 runs, also with the rubber band's behind boost (docs/AI_DRIVER.md)
 
 # The rubber band's live knobs (shared by every driver; main.gd's "Rubber band" section). rb_strength_ahead,
 # rb_grip_behind and rb_power_behind shape the two extra profiles and are taken over only when they are built
@@ -162,6 +185,10 @@ var stop_node := -1                # open roads: first node past the finish line
 # state
 var thr_hold := 0.6                # learned throttle that holds the speed (integral part of the pedal control)
 var steer_trim := 0.0              # slow yaw correction (radians of effective steering angle)
+var grip_f := 1.0                  # the tyres' grip now against flat ground (_grip_factor), for gain()
+var _eff_capped := false           # the steering stands at the front's peak angle this tick (EFF_CAP_K x eff_peak)
+var us_level := 0.0                # understeer response 0 ... 1 (_understeer, filtered): lift, light brake
+var _us_out_prev := 0.0
 var progress := 0.0                # nodes driven (unwrapped on circuits)
 var best_progress := 0.0
 var stuck_t := 0.0
@@ -185,7 +212,10 @@ var rejoins := 0                   # captures since restart (the start, pushes o
 var rc := AiRacecraft.new()
 var _rj_pending := false           # capture at the next inputs() (restart, recover)
 var _rj_contact := 0               # ticks left of following the car after a contact (contact())
-var _rj_was_off := false           # last tick in the air or crashed (the next ground tick may capture)
+var _rj_was_off := false           # a real disturbance (a flight of REJOIN_AIR_TICKS or more, a crash) before this ground tick
+var _rj_air := 0                   # ticks of the flight running now
+var _rj_crash := false             # a crash before this ground tick (the capture takes the whole error)
+var _rj_pre := 0.0                 # the car's error to the reference on the last ground tick (m right)
 var _offset_prev := 0.0
 var _held := false                 # a countdown (hold) came before the launch: rev with launch_hold, else launch_free
 var finished := false              # circuits: never; open roads: past the finish line and standing (or stuck there)
@@ -380,12 +410,12 @@ static func top_speed(pbs: Dictionary, ps: float) -> float:
 var build_ms := 0.0                # time the cached line + profile took (ms; 0 = this driver did not build them)
 
 func restart() -> void:
-	steer_trim = 0.0; stuck_t = 0.0; crash_t = 0.0; wrong_t = 0.0; thr_hold = 0.6
+	steer_trim = 0.0; grip_f = 1.0; us_level = 0.0; _us_out_prev = 0.0; stuck_t = 0.0; crash_t = 0.0; wrong_t = 0.0; thr_hold = 0.6
 	progress = float(car.segment); best_progress = progress
 	laps = 0; lap_ticks = PackedInt32Array(); _lap_start = 0; ticks = 0; finished = false; crossed = false
 	car.grip_scale = 1.0
 	launching = car.selector != 3 and absf(car.v_long) < 0.5; launch_run = false; _held = false; steer_corner = 0.0
-	rj_len = 0.0; rejoins = 0; _rj_pending = true; _offset_prev = offset; _rj_contact = 0; _rj_was_off = false
+	rj_len = 0.0; rejoins = 0; _rj_pending = true; _offset_prev = offset; _rj_contact = 0; _rj_was_off = false; _rj_air = 0; _rj_crash = false; _rj_pre = 0.0
 	rb_k = 0.0; rb_far = 0.0; rb_gap = 0.0; player_prog = NAN; player_neutral = true
 	if rubber: car.power_scale = 1.0
 	rc.reset()
@@ -792,7 +822,11 @@ func inputs() -> Array:
 	var dir := _tangent(s).lerp(_tangent(s + 1), u).normalized()
 	var rgt := Vector2(-dir.y, dir.x)
 	var err0 := (car.pos - a.lerp(b, u)).dot(rgt) - offset        # car right of the (offset) line, m
-	var psi0 := wrapf(car.heading - atan2(dir.x, dir.y), -PI, PI)  # car heading left of the line's direction
+	# the car's course (its velocity's direction) left of the line's direction; standing or slow: its heading. The
+	# heading alone made a sliding car look as if it pointed back to the line (AL3 911: nose in, sliding out 8 m)
+	var course := car.heading
+	if car.vel.length() > COURSE_V: course = atan2(car.vel.x, car.vel.y)
+	var psi0 := wrapf(course - atan2(dir.x, dir.y), -PI, PI)
 	# a racecraft plan (ai_racecraft.gd): the reference is its lateral instead of the line; the rejoin works on top
 	var rcs := Vector3.ZERO
 	if rc.active:
@@ -814,20 +848,45 @@ func inputs() -> Array:
 	# curvature needs no steering
 	var kroll := _roll_pull_curv()
 	var kyaw := kd - kroll
+	# filtered (GRIP_F_RATE per tick): the axle limits move every tick with the load transfer and the vertical curvature,
+	# and a gain that follows them flipped the steering (reversals 120 -> 190 per run)
+	if car.on_ground: grip_f += (_grip_factor() - grip_f) * GRIP_F_RATE
 	var g := gain(absf(v))
 	var eff := _eff_for_curv(kyaw, v)
+	var us := 0.0
 	if v > 8.0 and car.on_ground and car.air_ticks == 0 and not car.crashed:
 		var kact := deg_to_rad(car.yaw * CarModel.YAW_UNIT) / v
-		steer_trim = clampf(steer_trim + (kyaw - kact) / g * TRIM_GAIN, -TRIM_MAX, TRIM_MAX)
+		# the limit is wider where the trim takes steering away (TRIM_LESS: on banks the car turns in up to 5 x more
+		# than the flat-ground gain says, TR4 300 ... 335) than where it adds steering (TRIM_MAX: a front at its limit
+		# does not turn more with more lock; that is the understeer rule's)
+		var tr := steer_trim + (kyaw - kact) / g * TRIM_GAIN
+		var less := tr * kyaw < 0.0
+		steer_trim = clampf(tr, -TRIM_LESS if less else -TRIM_MAX, TRIM_MAX if not less else TRIM_LESS) if kyaw != 0.0 \
+			else clampf(tr, -TRIM_MAX, TRIM_MAX)
+		us = _understeer(kyaw, kact, kline, err_r)
 	else:
 		steer_trim *= 0.9
+	us_level = 0.0 if us < 0.0 else maxf(us, us_level * US_DECAY)
 	eff += steer_trim
+	# not past the front's peak: more lock than about the angle of the calibrated lateral limit (eff_peak) only makes
+	# the front slide (AL3 911 at 60 m/s went to the lock 30 and turned less than at 15); the trim does not wind up there
+	_eff_capped = false
+	if absf(v) > EFF_CAP_V0 and car.on_ground:
+		var cap := lerpf(EFF_LOCK, EFF_CAP_K * float(cal.get("eff_peak", EFF_LOCK)), smoothstep(EFF_CAP_V0, EFF_CAP_V1, absf(v)))
+		if absf(eff) > cap:
+			if steer_trim * eff > 0.0: steer_trim -= signf(steer_trim) * minf(absf(eff) - cap, absf(steer_trim))
+			eff = signf(eff) * cap; _eff_capped = true
 	if not car.on_ground: eff = curv[road.node(car.segment)] / g     # in the air: hold the road's curve, no wind-up
 	# the tyres share their grip (friction circle, as in the backward pass): the brake pedal at most what the lateral
 	# acceleration the steering asks for leaves (the direct brake on a hop's landing slid a Viper on AL3 into the wall)
 	if brk > 0.0:
 		var ul := absf(kyaw) * v * v / maxf(lat_limit(absf(v)) * car.grip_scale, 1.0)
 		brk = minf(brk, BRAKE_MAX * sqrt(maxf(1.0 - ul * ul, 0.0)))
+	# understeer (_understeer): off the throttle and a light brake (the load moves to the front axle, 0x40f80, and the
+	# speed comes down) until the front grips again; the line's profile is not worth the wall
+	if us_level > 0.0 and not _past_line() and not hold:
+		thr *= 1.0 - us_level
+		brk = maxf(brk, US_BRAKE * us_level)
 	var units := steer_for_eff(rad_to_deg(eff) * 256.0 / 360.0, _pedal(brk))
 	# the steering the line's corners alone ask for (no pursuit, no merge): what ends the launch (tick) and caps the
 	# throttle in first gear; merging onto the line never cuts the throttle (a wide steer for any reason still does)
@@ -837,8 +896,30 @@ func inputs() -> Array:
 		thr = minf(thr, THROTTLE_TURN)
 	if hold: thr = 0.0; brk = 0.0
 	dbg = {"vt": vt, "e": e, "dec": dec, "alpha": alpha, "err": err_r, "psi": psi, "kff": kff, "kd": kd, "units": units,
-		"trim": steer_trim, "f": f, "eff": eff, "rejoin": rj.x, "corner": steer_corner, "rc": rcs.x}
+		"trim": steer_trim, "f": f, "eff": eff, "rejoin": rj.x, "corner": steer_corner, "rc": rcs.x, "us": us_level}
 	return [units, _pedal(thr), _pedal(brk)]
+
+## Understeer this tick (0 ... 1): the car turns clearly less than the steering asks for (yaw rate / v below US_RATIO
+## of the wanted yaw curvature) while the steering is at its limit (front axle sliding, front_flags 4; the yaw trim at
+## TRIM_MAX; the steering near the lock); or, in a corner of the line, the car is more than US_ERR outside the
+## reference and still moving out.
+func _understeer(kyaw: float, kact: float, kline: float, err_r: float) -> float:
+	var u := 0.0
+	var at_limit := car.front_flags & 4 != 0 or absf(car.steer) >= US_LOCK or _eff_capped \
+		or (absf(steer_trim) >= TRIM_MAX * 0.95 and signf(steer_trim) == signf(kyaw))
+	if absf(kyaw) > US_K_MIN and at_limit:
+		var ratio := kact * signf(kyaw) / absf(kyaw)
+		u = clampf((US_RATIO - ratio) / US_RANGE, 0.0, 1.0)
+	var outward := err_r * signf(kline)            # + = outside the reference (left corner: right of it)
+	# the car turning less into the corner than wanted (not when it already turns more: the tail is coming round)
+	var turns_in := kact * signf(kline)
+	var under := turns_in < maxf(kyaw * signf(kline), 0.0)
+	if absf(kline) > US_K_MIN and outward > US_ERR and outward > _us_out_prev and under:
+		u = maxf(u, clampf((outward - US_ERR) / US_ERR_RANGE, 0.0, 1.0))
+	_us_out_prev = outward
+	# oversteer (the car turns clearly more than wanted, e.g. after the lift: 911 on AL3): the response ends at once
+	if absf(kyaw) > US_K_MIN and kact * signf(kyaw) > US_OVER * absf(kyaw): u = -1.0
+	return u
 
 static func _pedal(x: float) -> int:
 	return int(round(clampf(x, 0.0, 1.0) * 255.0))
@@ -860,14 +941,14 @@ func _eff_for_curv(k: float, v: float) -> float:
 # d since a capture: r starts at the car's own place and heading and goes smoothly to 0 (quintic Hermite: value and
 # slope at the capture, zero value, slope and curvature at the end; curvature 0 at the capture, so no steering step at
 # either end). The merge length grows with the speed and the size of the shift, limited by the lateral acceleration
-# budget REJOIN_ACCEL. Captures (events, so the plain line following, where the pursuit holds the car within about a
-# metre, is untouched; capturing every small drift let the car slide ever wider through long fast corners, TR4):
+# budget REJOIN_ACCEL. Captures only on real disturbances (the car's own drift, understeer or a bank's pull, is never
+# captured: following it, the old far-off capture REJOIN_FAR 3 m, took the car into the wall on TR4 / AL3 / CL3):
 # - the start and a recovery (restart / recover, _rj_pending),
 # - car-to-car contacts (contact(), from main.gd's collision step): while in contact and REJOIN_CONTACT_TICKS after,
 #   the reference follows the car (it does not steer against the push), then merges back from where it was put,
-# - the first tick on the ground after a flight or a crash, when more than REJOIN_TRIGGER off the reference,
-# - more than REJOIN_FAR off the reference at any time on the ground (anything else that put it far off),
-# - a change of `offset`: the reference stays where it is and merges to the new offset (lane changes, overtaking).
+# - the first tick on the ground after a flight of REJOIN_AIR_TICKS or more (only what the flight moved the car; its
+#   error at the take-off stays to be pulled back) or a crash (all of it), when that is more than REJOIN_TRIGGER,
+# - a change of `offset` (and racecraft's plans, rc_jump): the reference stays where it is and merges to the new one.
 # The speed profile stays the line's: merging never brakes or lifts.
 
 ## Racecraft (ai_racecraft.gd) changed its plan: the reference at fractional node f jumped by -da (m) and its slope by
@@ -890,12 +971,22 @@ func _rejoin_update(f: float, err0: float, psi0: float, v: float) -> Vector3:
 		_offset_prev = offset
 		rj = _rejoin_at(f)
 	var ground := car.on_ground and car.air_ticks == 0 and not car.crashed
-	var off := absf(err0 - rj.x)
 	var cap := _rj_pending or _rj_contact > 0
-	if ground and (off > REJOIN_FAR or (_rj_was_off and off > REJOIN_TRIGGER)): cap = true
-	_rj_was_off = not ground
+	# real disturbances only: a flight of REJOIN_AIR_TICKS or more, a crash. The car's own drift (understeer, a bank's
+	# pull, the limit, and a wall it drifted into) is never captured: the reference stays and the car keeps pulling back.
+	# After a flight only what the flight moved the car is taken over (its error to the reference at the take-off stays
+	# to be pulled back); after a crash all of it.
+	_rj_air = 0 if ground else _rj_air + 1
+	if car.crashed: _rj_crash = true
+	if car.crashed or _rj_air >= REJOIN_AIR_TICKS: _rj_was_off = true
+	var keep := 0.0                    # the car's error to the new reference
+	if ground and _rj_was_off:
+		if not _rj_crash: keep = _rj_pre
+		if absf(err0 - rj.x - keep) > REJOIN_TRIGGER: cap = true
+		_rj_was_off = false; _rj_crash = false
+	if ground: _rj_pre = err0 - rj.x
 	if cap:
-		_capture(f, err0, -tan(clampf(psi0, -1.0, 1.0)), v, _rj_contact == 0)
+		_capture(f, err0 - keep, -tan(clampf(psi0, -1.0, 1.0)), v, _rj_contact == 0)
 		_rj_pending = false; _rj_contact = maxi(_rj_contact - 1, 0)
 		rj = _rejoin_at(f)
 	if rj_len > 0.0 and _rj_dist(f) >= rj_len: rj_len = 0.0       # merged
@@ -989,9 +1080,24 @@ func _eff_of(steer: float, v: float) -> float:
 	if not car.fix_steer_overflow: prod = wrapi(prod, -0x80000000, 0x80000000)
 	return steer - float(prod / 32768) / 65536.0
 
-## Path curvature per radian of effective steering angle at speed v (calibrated; 1 / wheelbase at walking pace).
+## Path curvature per radian of effective steering angle at speed v (calibrated; 1 / wheelbase at walking pace), for the
+## grip factor `grip_f` the car has now (_grip_factor; the calibrated tables at GAIN_GRIPS, interpolated in log grip).
 func gain(v: float) -> float:
-	return maxf(_interp(cal.gain, v), 0.002)
+	if grip_f == 1.0 or not cal.has("gain_g"): return maxf(_interp(cal.gain, v), 0.002)
+	var gs: Array = GAIN_GRIPS
+	var x := clampf(grip_f, gs[0], gs[gs.size() - 1])
+	var j := 0
+	while j < gs.size() - 2 and x > gs[j + 1]: j += 1
+	var t := log(x / gs[j]) / log(gs[j + 1] / gs[j])
+	return maxf(lerpf(_interp(cal.gain_g[j], v), _interp(cal.gain_g[j + 1], v), t), 0.002)
+
+## The grip the car's tyres have now against flat ground (for the steering gain): CarModel.grip_scale x the road's
+## grip bonus over the front axle's limit without it (banks and dips more, crests less: CarModel._track_bonus).
+func _grip_factor() -> float:
+	var lf := car.lim_front
+	var base := lf - car.grip_bonus
+	if base < 1.0 or lf <= 0.0: return car.grip_scale
+	return clampf(car.grip_scale * lf / base, GAIN_GRIPS[0], GAIN_GRIPS[GAIN_GRIPS.size() - 1])
 
 ## One physics tick: the inputs, the car's tick, then progress and recovery.
 func tick() -> void:
@@ -1178,13 +1284,35 @@ static func calibrate(pbs: Dictionary) -> Dictionary:
 	if t_acc < 0.0: t_acc = 60.0
 	var brake := _brake_run(c)
 	# lateral: per speed, hold the speed and ramp the steering until the car slides
-	var lat: Array = []
+	var lat: Array = []; var eff_lat: Array = []
 	for v0: float in CAL_SPEEDS:
 		lat.append(_lat_test(pbs, minf(v0, vtop - 1.0)))
+		eff_lat.append(_lat_eff)
+	# single-speed outliers out (from 20 m/s on): at most LAT_SPIKE x the larger neighbour. The ramp test now and then
+	# catches a transient: 911 at 65 m/s measured 23.6 m/s^2 between 16.4 and 16.7, and its profile took AL3 1430 ...
+	# 1460 at 65 m/s, 3 m/s too fast (the car slid 7 m wide)
+	for i in range(3, lat.size()):
+		var nb: float = lat[i - 1] if i == lat.size() - 1 else maxf(lat[i - 1], lat[i + 1])
+		lat[i] = minf(lat[i], nb * LAT_SPIKE)
+	# the front's peak angle: median of the angles at the lateral limit from 20 m/s on (single speeds scatter: wrap gaps)
+	var ep: Array = []
+	for i in CAL_SPEEDS.size():
+		if CAL_SPEEDS[i] >= 20.0 and eff_lat[i] > 0.0: ep.append(eff_lat[i])
+	ep.sort()
 	var gn: Array = []
 	for v0: float in CAL_SPEEDS:
 		gn.append(_gain_test(pbs, minf(v0, vtop - 1.0)))
-	var r := {"lat": lat, "brake": brake, "vtop": vtop, "gain": gn, "t_acc": t_acc, "gain_lo": _gain_test(pbs, GAIN_LO_V)}
+	# the gain with more or less grip (CarModel.grip_scale): the road's grip bonus (banks, dips; crests take grip away,
+	# 0x4071c) and the rubber band's boost change it as much (TR4's bank: axle limits x 3.5, gain x 3 at 78 m/s)
+	var gg: Array = []
+	for gs: float in GAIN_GRIPS:
+		var row: Array = []
+		for i in CAL_SPEEDS.size():
+			row.append(gn[i] if gs == 1.0 else _gain_test(pbs, minf(CAL_SPEEDS[i], vtop - 1.0), gs))
+		gg.append(row)
+	var r := {"lat": lat, "brake": brake, "vtop": vtop, "gain": gn, "gain_g": gg, "eff_lat": eff_lat,
+		"eff_peak": ep[ep.size() / 2] if not ep.is_empty() else EFF_LOCK, "t_acc": t_acc,
+		"gain_lo": _gain_test(pbs, GAIN_LO_V)}
 	_launch_cal(pbs, r)
 	_cal_cache[key] = r
 	return r
@@ -1264,6 +1392,7 @@ static func _test_car(pbs: Dictionary, grip := 1.0) -> CarModel:
 	return c
 
 static func _lat_test(pbs: Dictionary, v0: float, grip := 1.0) -> float:
+	_lat_eff = 0.0
 	var c := _test_car(pbs, grip)
 	c.set_speed(v0)
 	# settle the automatic's gear on a straight
@@ -1283,13 +1412,15 @@ static func _lat_test(pbs: Dictionary, v0: float, grip := 1.0) -> float:
 			if bad > 3: break
 		else:
 			bad = 0
-			best = maxf(best, al)
+			if al > best: best = al; _lat_eff = deg_to_rad(absf(c.steer_eff) * 360.0 / 256.0)
 	return best
+
+static var _lat_eff := 0.0         # _lat_test: the effective front axle angle (rad) at the best lateral acceleration
 
 ## Steady path curvature per radian of effective steering angle (+0x18 set directly, the input path off) at a small
 ## angle (about 6 m/s^2 of the kinematic lateral acceleration), speed held.
-static func _gain_test(pbs: Dictionary, v0: float) -> float:
-	var c := _test_car(pbs)
+static func _gain_test(pbs: Dictionary, v0: float, grip := 1.0) -> float:
+	var c := _test_car(pbs, grip)
 	c.set_speed(v0)
 	for _t in 45:
 		c.drive_tick(0.0, _pedal(0.4 + (v0 - c.v_long) * 0.5), 0)

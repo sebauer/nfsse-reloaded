@@ -13,7 +13,8 @@ through the corners.
   "Car-to-car collisions"); main.gd ticks both cars in lockstep for it.
 - `ai_racecraft.gd` (`AiRacecraft`, `AiDriver.rc`): the other cars: avoiding, passing, following, keeping clear
   alongside, defending, the horn (see "Racecraft"). Idle while its car list is empty (driving alone is unchanged).
-- `verify/ai_drive.gd`: the headless check (in `verify/run_all.sh`); `verify/rubber_band.gd`: the rubber band's;
+- `verify/ai_drive.gd`: the headless check (in `verify/run_all.sh`; `--all` the 128 runs, `--behind` with the rubber
+  band's behind boost forced on); `verify/rubber_band.gd`: the rubber band's;
   `verify/ai_start.gd`: the start grid and the start with the countdown; `verify/ai_racecraft.gd`: racecraft with
   scripted cars.
 
@@ -50,6 +51,12 @@ scratch car on flat ground, once per car (static cache, about 150 ms):
 | `gain`: path curvature per radian of effective steering angle | steering angle +0x18 set directly for about 6 m/s² kinematic lateral acceleration but at least 0.04 rad (1.6 units), speed held, steady state |
 | `vtop` | top speed reached on the flat |
 | `gain_lo` (one value) | the gain test at walking pace (`GAIN_LO_V` 2 m/s): about 1 / (2 × wheelbase) in this physics (Diablo 0.186, Viper 0.202) |
+| `gain_g` (since 2026-12-07) | the gain test with `CarModel.grip_scale` at the grip factors `GAIN_GRIPS` 0.5 / 1 / 2 / 4: at speed the gain is limited by the axle limits and grows about in proportion to them (Diablo at 78 m/s: 0.0048 / 0.0115 / 0.022 / 0.038) |
+| `eff_lat`, `eff_peak` (since 2026-12-07) | the effective front axle angle at the best lateral acceleration of the `lat` test, per speed; `eff_peak` = its median from 20 m/s on (13 ... 17 units) |
+
+A lateral value above `LAT_SPIKE` 1.05 × its larger neighbour (from 20 m/s on) is cut to that: the ramp test now and
+then catches a transient (911 at 65 m/s: 23.6 m/s² between 16.4 and 16.7; its profile took AL3 1430 ... 1460 3 m/s too
+fast and the car slid 7 m wide). Only the 911's table changed (65 m/s: 17.5).
 
 Typical values (all 8 cars within ±15 %): lateral 4 m/s² at 10 m/s (limited by the slip criterion), 14 ... 17.6
 from 20 m/s on; braking 8 ... 12 m/s²; gain 0.17 at 10 m/s falling to 0.027 at 50 m/s and 0.018 at 60 m/s.
@@ -104,20 +111,41 @@ partly). `build_ms` holds it; `verify/ai_drive.gd` prints it.
    backward pass again. Speeds below a bound from the slope range of the next 16 nodes are skipped (no take-off
    possible there; identical results on all tracks).
 
-`strength` (default `AiDriver.STRENGTH_DEFAULT` 0.88 since 2026-12-07, was 0.85; 0.3 ... 1) scales lateral and
+`strength` (default `AiDriver.STRENGTH_DEFAULT` 0.98 since 2026-12-07, was 0.88, 0.85; 0.3 ... 1) scales lateral and
 braking limits (`Opponent.strength`: race setup, `--strength=`, the game panel's live slider, section "Opponent /
-rubber band"). 0.88 is the highest value with 0 wall ticks in all 128 runs (8 cars × 16 tracks, `verify/ai_drive.gd
---all`):
+rubber band"). 0.98 is the highest value with 0 wall ticks and 0 recoveries in all 128 runs (8 cars × 16 tracks,
+`verify/ai_drive.gd --all`) both plain and with the rubber band's behind boost (`--all --behind`: a scripted player
+always 300 m ahead, k = +1, grip × 1.12 with its profile, power × 1.12 on straights). Before / after the stability fixes
+of 2026-12-07 (rejoin captures, understeer, steering gain with the grip, course, front peak angle, see "Control",
+"Understeer", "Rejoin"):
 
-| strength | 0.85 | 0.87 | 0.88 | 0.89 | 0.90 | 0.92 | 0.93 | 0.95 | 1.0 |
+| strength | 0.88 | 0.90 | 0.92 | 0.95 | 0.96 | 0.97 | 0.98 | 0.99 | 1.0 |
 |---|---|---|---|---|---|---|---|---|---|
-| 128 runs, time | 17762 s | 17667 s | 17622 s | 17577 s | 17533 s | 17444 s | 17401 s | 17321 s | 17149 s |
-| wall ticks | 0 | 0 | 0 | 1 | 3 | 2 | 3 | 6 | 29 |
+| before: time, wall ticks | 17622 s, 0 | 17534 s, 3 | 17444 s, 2 | 17321 s, 6 | | | | | 17149 s, 29 |
+| after: time, wall ticks | 17640 s, 0 | 17552 s, 0 | 17461 s, 0 | 17339 s, 0 | 17299 s, 0 | 17261 s, 0 | 17226 s, 0 | 17191 s, 0 | 17160 s, 0 |
+| after, max error to the reference (m) | 3.6 | 4.0 | 2.9 | 4.9 | 3.4 | 3.4 | 3.7 | 3.1 | 3.5 |
+| behind boost before (grip 0.12): time, wall ticks | 17128 s, 3 | | | 16846 s, 11 | | | | | 16679 s, 29 |
+| behind boost after: time, wall ticks | 16912 s, 0 | 16831 s, 0 | 16748 s, 0 | 16637 s, 0 | 16599 s, 0 | 16567 s, 0 | 16534 s, 0 | 16500 s, 1 | 16471 s, 1 |
+| behind boost after, max error (m) | 4.2 | 5.7 | 4.5 | 4.9 | 4.4 | 4.4 | 4.4 | 4.4 | 4.4 |
 
-No recovery at any of them. The walls from 0.89 on: TR4 Diablo / F512TR in the banked left-hander nodes 300 ... 335 at
-76 m/s (the steering trim saturates at `TRIM_MAX` against the bank's pull, the car drifts 2.7 m inside the line, the
-`REJOIN_FAR` captures follow it to the wall), AL3 / CL3 Supra and AL3 911 in tight corners at the limit (understeer,
-2 ... 2.6 m outside the line, again captured). A higher default needs a fix there first (TODO.md).
+No recovery anywhere; steering reversals at most 98 per run after (117 ... 141 before; `REVERSALS_MAX` 150). The
+plain runs cost about 0.1 % time (the understeer response lifts where the car used to slide). The only walls left:
+CL2 Supra with the behind boost at 0.99 / 1.0 (1 tick each). "Max error" is the largest distance from the reference
+before the finish line (`ai_drive.gd` prints it per run and the worst of `--all`): AL1 crest at node 1063 (the car flies
+7 ticks over a right-hander and lands 3.5 m out), TR4 / TR5 banked corners. The "before" errors are not comparable
+(the old `REJOIN_FAR` capture reset the reference whenever the car was 3 m off).
+
+The walls before, and what fixed them:
+- TR4 Diablo / F512TR, banked left-hander nodes 300 ... 335 at 76 m/s: the bank's grip bonus (`CarModel._track_bonus`,
+  |roll| × v / 64: the axle limits 12 → 42) makes the car turn 3 ... 5 × more per steering angle than the flat-ground
+  gain; the trim saturated at `TRIM_MAX` (0.3 rad) taking steering away, the car ran 2.7 ... 4 m inside the line and
+  the `REJOIN_FAR` captures followed it to the inner wall. Now the gain follows the grip (`gain_g`, "Control") and the
+  trim may take away up to `TRIM_LESS` 0.6: max line error there 4.6 → 1.2 m (Diablo 0.95), 6.8 → 1.6 m (1.0).
+- AL3 / CL3 Supra, AL3 911, tight corners at the limit: the front axle slid (`front_flags` 4) at full throttle, the
+  steering went to the lock, the car ran 2 ... 3 m wide and was captured there, then further out to the wall. Now the
+  understeer response lifts / brakes lightly and the steering stops at the front's peak angle; the 911's lateral
+  spike is cut. Max line error AL3 Supra 8.5 → 2.6 m, CL3 Supra 4.2 → 2.7 m, AL3 911 9.7 → 2.9 m (0.95; at 1.0: 10.8 →
+  3.0, 6.7 → 2.9, 9.9 → 3.0).
 
 ## Control
 
@@ -140,13 +168,38 @@ No recovery at any of them. The walls from 0.89 on: TR4 Diablo / F512TR in the b
   the line's direction at the car is interpolated between the tangents of the two nodes, see "Steering reversals"),
   less the bank's roll pull (`CarModel._roll_pull`, 0x41565: on banked roads the heading turns by itself); → effective
   angle with the calibrated gain, plus a correction integrated from the measured yaw rate (0.05 per tick, up to
-  ±0.3 rad: banks and braking change the gain up to 3 ×); → steering angle by inverting 0x40e05 (× 1.5 below
+  `TRIM_MAX` 0.3 rad where it adds steering, `TRIM_LESS` 0.6 where it takes steering away); → at most `EFF_CAP_K` 1.3 ×
+  the front's peak angle `eff_peak` from 20 m/s on (blended in from 15; below: the lock); → steering angle by
+  inverting 0x40e05 (× 1.5 below
   12 m/s, × 2 above brake pedal 200, the speed term with the game's 32-bit wrap, all with the speed and brake pedal
-  the coming tick uses), set directly (`drive_tick`). Where the wanted angle falls in a gap of the wrap, the side the
+  the coming tick uses), set directly (`drive_tick`). Since 2026-12-07 (stability at higher strength):
+  - the heading error ψ is the car's course (its velocity's direction) against the line above `COURSE_V` 5 m/s, its
+    heading below: a car sliding outward with the nose in looked as if it pointed back to the line (AL3 911);
+  - the gain is the calibrated one for the grip the tyres have now (`gain_g`, interpolated in log grip): grip factor =
+    `CarModel.grip_scale` × the front axle's limit over that limit without the road's grip bonus (banks and dips more,
+    crests less), filtered with `GRIP_F_RATE` 0.05 per tick (unfiltered it flipped the steering: reversals 120 → 190);
+  - the front's peak angle cap: more lock than about the angle of the calibrated lateral limit only makes the front
+    slide (AL3 911 at 60 m/s went to the lock 30 and turned less than at 15 units); the trim does not wind up there. Where the wanted angle falls in a gap of the wrap, the side the
   steering is on now is kept (0.02 units off the edge). In the air the steering holds the road's curve. During the
   countdown (`hold`) only the reference's own curvature, no pursuit (the wheel stands where the road's curve puts it).
   Below `LOW_V` 3 m/s geometric (see "Low-speed steering").
 - Gearbox: the automatic. `set_selector(3)` (N → D) once the car may start (after revving, see "Start").
+
+## Understeer (2026-12-07)
+
+`_understeer()`, per tick on the ground above 8 m/s, gives 0 ... 1; `us_level` follows it at once upwards and decays by
+`US_DECAY` 0.9 per tick (about 0.3 s). Response: throttle × (1 − level), brake pedal at least `US_BRAKE` 0.2 × level
+(pedal 51; the load moves to the front axle, 0x40f80, and the speed comes down), after the friction circle cap (which
+leaves no brake at the limit). Not past the finish line, not during the countdown. Triggers:
+- the car turns less than `US_RATIO` 0.8 of the wanted yaw curvature (yaw rate / v against the steering's target,
+  above `US_K_MIN` 0.002 1/m), full at 0.5 (`US_RANGE` 0.3), while the steering is at its limit: front axle sliding
+  (`front_flags` 4), the steering within 3 units of the lock (`US_LOCK` 27), the front's peak angle cap, or the trim
+  at `TRIM_MAX` adding steering;
+- in a corner of the line (|curvature| > `US_K_MIN`) the car is more than `US_ERR` 1 m outside the reference, still
+  moving out and turning in less than wanted; full 1.5 m further out (`US_ERR_RANGE`).
+- Never while the car turns more than `US_OVER` 1.3 × the wanted curvature (the tail coming round, e.g. the 911 after a
+  lift): the level drops to 0 at once.
+The speed profile is unchanged: the response costs only where the car would slide (128 runs at 0.88: 17622 → 17640 s).
 
 ## Start (2026-12-07)
 
@@ -240,10 +293,14 @@ brakes or lifts, and it neither ends the launch nor caps the throttle (`steer_co
   - car-to-car contacts: main.gd calls `contact()` for every contact event of the opponent after `CarCollision.step`;
     while in contact and `REJOIN_CONTACT_TICKS` 3 after, the reference follows the car (it does not steer against
     the push), then it merges back from where it was put;
-  - the first tick on the ground after a flight or a crash, when more than `REJOIN_TRIGGER` 1 m off the reference
-    (a landing off the line no longer pulls hard);
-  - more than `REJOIN_FAR` 3 m off the reference at any time on the ground;
-  - a change of `offset`: the reference stays where it is and merges to the new offset (lane changes, overtaking).
+  - the first tick on the ground after a flight of `REJOIN_AIR_TICKS` 4 or more (shorter hops do not count) or a
+    crash, when it put the car more than `REJOIN_TRIGGER` 1 m off: after a flight only what the flight moved the car is
+    taken over (its error to the reference at the take-off stays to be pulled back), after a crash all of it;
+  - a change of `offset` (and racecraft's plans, `rc_jump`): the reference stays where it is and merges to the new one.
+  - Never the car's own drift (since 2026-12-07): the far-off capture (`REJOIN_FAR`, more than 3 m off at any time)
+    is gone, and so is a landing capture of the error the car had before the take-off. Following the drift (understeer,
+    a bank's pull) as the new reference took the car to the wall (TR4, AL3, CL3); now it keeps pulling back to the line
+    and the understeer response ("Understeer") makes that possible. Captures after the start in 128 runs: 96 → 45 at 0.88, 138 → 54 at 0.95 (the rest: landings, mostly AL1 / AL2 / AL3).
 - Not taken: capturing whenever the car is 1 m off. On long fast corners (TR4, F512TR / Diablo at 72 m/s) the car
   then drifted out by 1 m, captured, drifted again: 26 captures, up to 7 m off the line, a wall tick; 128 runs 605
   captures, 4 wall ticks. With the events: 88 captures in 128 runs (mostly landings), 0 wall ticks.
@@ -327,7 +384,7 @@ Why the rework: the first version helped the AI behind only on straights (+25 % 
 stayed at strength 0.85 (8 % under the calibrated limit), and ahead its straight cap started at 30 m and reached only
 12 % at 250 m. In the game (the author, same car) the AI raced away on straights or stayed level and was
 disproportionately slow in corners. Now behind it gains mainly in corners (grip), ahead it loses on straights too, and
-the base strength is 0.88. As in the original, both act on corners and straights, but physically: grip, engine power
+the base strength is 0.98 (0.88 when this was tuned). As in the original, both act on corners and straights, but physically: grip, engine power
 and the planned speeds, never a speed write.
 
 - Gap = (the AI's progress − the player's) × 6 m per node, + = the AI ahead. The player's place comes from
@@ -381,18 +438,19 @@ and the planned speeds, never a speed write.
 |---|---|---|
 | `rb_dead` (`RB_DEAD`) | 20 m (was 30, 50) | dead zone either side of the player: no effect |
 | `rb_full` (`RB_FULL`) | 150 m (was 250, 300) | full effect from this gap on (smoothstep between) |
-| `rb_tau` (`RB_TAU`) | 2 s | filter time constant: larger = calmer, slower reaction |
-| `rb_strength_ahead` (`RB_STRENGTH_AHEAD`) | 0.12 | ahead: strength lowered by up to this (0.88 → 0.76; at least 0.3): corners and braking |
-| `rb_speed_ahead` (`RB_SPEED_AHEAD`) | 0.18 (was 0.12, 0.10) | ahead, equal cars: target speed capped at up to 18 % under the top speed (straights) |
+| `rb_tau` (`RB_TAU`) | 1 s (owner's tuning 2026-12-07, was 2) | filter time constant: larger = calmer, slower reaction |
+| `rb_strength_ahead` (`RB_STRENGTH_AHEAD`) | 0.12 | ahead: strength lowered by up to this (0.98 → 0.86; at least 0.3): corners and braking |
+| `rb_speed_ahead` (`RB_SPEED_AHEAD`) | 0.20 (owner's tuning, was 0.18, 0.12, 0.10) | ahead, equal cars: target speed capped at up to 20 % under the top speed (straights) |
 | `RB_SPEED_STRONG` | 0.08 | ahead, s = 1: the cap this much stronger (was the absolute 0.20 against 0.12) |
 | `RB_FAR`, `RB_SPEED_FAR` | 800 m, 0.15 | ahead: from `rb_full` to `RB_FAR` the cap drops by up to 0.15 × s more |
 | `RB_PERF_FULL` | 0.15 | performance advantage of the opponent's car for s = 1 |
-| `rb_grip_behind` (`RB_GRIP_BEHIND`) | 0.08 (new; replaces `RB_STRENGTH_BEHIND` 0.95) | behind: grip up to +8 %, the behind profile planned for it |
-| `rb_power_behind` (`RB_POWER_BEHIND`) | 0.08 (was 0.25, 0.15) | behind: up to +8 % engine force on straights |
+| `rb_grip_behind` (`RB_GRIP_BEHIND`) | 0.12 (owner's tuning, was 0.08; replaces `RB_STRENGTH_BEHIND` 0.95) | behind: grip up to +12 %, the behind profile planned for it |
+| `rb_power_behind` (`RB_POWER_BEHIND`) | 0.12 (owner's tuning, was 0.08, 0.25, 0.15) | behind: up to +12 % engine force on straights |
 | `RB_POWER_LAT` | 0.3, 0.6 | straightness ramp for the power (share of the lateral limit used by the curve ahead) |
 | `RB_PLAYER_STAND` | 2 m/s | the player slower than this: neutral |
 
-Tuning (try it live in the panel section, then bake the values into the constants): the AI never comes back from
+The defaults since 2026-12-07 are the owner's slider values (tuned live at strength 0.88; kept with the default
+strength 0.98). Tuning (try it live in the panel section, then bake the values into the constants): the AI never comes back from
 behind → raise `rb_grip_behind` (corners; above about 0.12 the corner speeds get visibly unreal) or `rb_power_behind`
 (straights) or lower `rb_full`; too visible a catch-up → the other way round. The AI too slow in front → lower
 `rb_speed_ahead` (straights) / `rb_strength_ahead` (corners); it runs away in front → raise them (for a clearly faster
@@ -411,6 +469,13 @@ at 0.88.
 | AL1, player 300 m behind (AI ahead) | +300 +300 +272 +206 +154 +142; corners −0.30 s (−3.7 %), straights −1.93 s (−4.0 %) | +300 +298 +222 +104 +63 +80; corners −0.17 s (−2.1 %), straights −2.97 s (−6.3 %) |
 | TR1, player 300 m ahead (AI behind), 40 s | −295 −248 −203 −205; corners +0.70 s (+4.5 %), straights +0.77 s (+3.3 %) | −290 −267 −249 −243; corners +0.33 s (+2.3 %), straights +0.53 s (+2.2 %) |
 | TR1, player 300 m behind (AI ahead) | +300 +280 +237 +209; corners −0.77 s (−5.5 %), straights −0.63 s (−2.7 %) | +300 +284 +220 +168; corners −0.70 s (−5.5 %), straights −1.27 s (−5.3 %) |
+
+With the owner's knobs (2026-12-07: tau 1 s, grip and power behind 0.12, speed cap ahead 0.20) at strength 0.98:
+AL1 AI behind −278 −235 −195 −164 −177 −138 (corners +0.33 s, +4.7 %; straights +1.77 s, +3.4 %); AI ahead +300 +294
++200 +79 +58 +71 (corners −3.8 %, straights −6.0 %); TR1 behind −281 −245 −217 −214, ahead +300 +300 +227 +143.
+Mismatched cars on AL1: AI Diablo vs player RX-7 +22 +106 +95 +77 +43 +35 +94 +104 +70 +51 +57 +146 +166 +80 +68 (largest
+from 40 s on 166 m, limit 400); AI RX-7 vs player Diablo ends at −700 m (without −1089). `verify/rubber_band.gd` passes
+unchanged (its expectations are relative: directions, gap smaller than without, corner / straight split).
 
 Behind the help is now mostly in the corners (per second there) and smaller in all: the AI comes back more slowly
 (AL1 −192 m after 60 s instead of −138; grip 0.10 gave −183 / TR1 −236). Ahead the gap tightens much more, mostly on

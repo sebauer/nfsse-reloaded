@@ -9,6 +9,9 @@ extends SceneTree
 #   --all: every exported track (AL22 = AL2 left out: 16) x every car (TRAFFC left out: 8), one line per run and the
 #   totals (time, wall ticks before the finish line, recoveries, steering reversals); with --check PASS if every run
 #   passes as below (the crest check is not run; the run-in is only reported: it is tuned for the Viper). --cars=A,B,... limits the cars (to split the 128 runs).
+#   --behind: the rubber band on with a scripted player always BEHIND_GAP ahead of the AI (the AI behind: k -> +1, the
+#   grip boost rb_grip_behind with the profile planned for it and the power on straights; default knobs), to check that
+#   the boosted profile drives as cleanly as the plain one.
 # --check: PASS if each run reaches its end (AL1: stopped past the finish; TR1: one lap) without NaN, at most
 # WALL_MAX wall ticks (open roads: before the finish line; the ticks after it, where the car brakes to a stop wherever
 # it gets and may hit a wall, are only reported), at most REVERSALS_MAX steering reversals (a change of the steering
@@ -28,6 +31,8 @@ const CREST_DROP_MAX := 3.0
 const RUNIN_NODES := 50            # 300 m before the finish line
 const RUNIN_DROP_MAX := 0.5        # m/s
 const STOP_DIST_MAX := 250.0       # m past the finish line: AL1 (Viper) stands within this (grip boost after the line)
+const BEHIND_GAP := 300.0          # m: --behind, the scripted player's lead (full effect from AiDriver.rb_full)
+var behind := false
 
 func _init() -> void:
 	var tracks: Array[String] = ["AL1", "TR1"]; var car_id := "DVIPER"; var strength := AiDriver.STRENGTH_DEFAULT; var laps := 1
@@ -38,6 +43,8 @@ func _init() -> void:
 		if a.begins_with("--strength="): strength = float(a.substr(11))
 		if a.begins_with("--laps="): laps = int(a.substr(7))
 	var pbs: Dictionary = JSON.parse_string(FileAccess.get_file_as_string("res://cars/%s.json" % car_id))
+	behind = args.has("--behind")
+	if behind: AiDriver.rb_reset()
 	if args.has("--all"):
 		_all(strength, args)
 		return
@@ -69,15 +76,15 @@ func _all(strength: float, args: PackedStringArray) -> void:
 	for a in args:
 		if a.begins_with("--cars="): cars.assign(a.substr(7).to_upper().split(","))
 	var ok := true
-	_tot = {"t": 0.0, "walls": 0, "rec": 0, "flips_max": 0, "flips": 0, "runs": 0, "failed": [], "runin": []}
+	_tot = {"t": 0.0, "walls": 0, "rec": 0, "flips_max": 0, "flips": 0, "ref_max": 0.0, "ref_at": "", "runs": 0, "failed": [], "runin": []}
 	for car_id in cars:
 		var pbs: Dictionary = JSON.parse_string(FileAccess.get_file_as_string("res://cars/%s.json" % car_id))
 		for track in tracks:
 			var good := _run(track, pbs, strength, 1, false)
 			if not good: _tot.failed.append("%s %s" % [track, car_id])
 			ok = good and ok
-	print("ai_drive --all strength %.2f: %d runs, %.1f s in all, wall ticks %d, recoveries %d, steering reversals max %d mean %.0f; failed: %s; run-in braking (reported only): %s" % [
-		strength, _tot.runs, _tot.t, _tot.walls, _tot.rec, _tot.flips_max, float(_tot.flips) / maxf(_tot.runs, 1.0),
+	print("ai_drive --all strength %.2f%s: %d runs, %.1f s in all, wall ticks %d, recoveries %d, steering reversals max %d mean %.0f, max error to the reference %.2f m (%s); failed: %s; run-in braking (reported only): %s" % [
+		strength, " (rubber band: AI behind)" if behind else "", _tot.runs, _tot.t, _tot.walls, _tot.rec, _tot.flips_max, float(_tot.flips) / maxf(_tot.runs, 1.0), _tot.ref_max, _tot.ref_at,
 		", ".join(_tot.failed) if not _tot.failed.is_empty() else "none", ", ".join(_tot.runin) if not _tot.runin.is_empty() else "none"])
 	if args.has("--check"):
 		print("ai_drive: %s (expect each run to reach its end, no NaN, wall ticks <= %d, steering reversals <= %d, no recovery)" % ["PASS" if ok else "FAIL", WALL_MAX, REVERSALS_MAX])
@@ -120,7 +127,9 @@ func _run(track: String, pbs: Dictionary, strength: float, laps: int, trace: boo
 	Opponent.grid(car, road, 0.5)
 	var ai := AiDriver.new()
 	ai.setup(car, road, strength)
+	ai.rubber = behind
 	ai.start_here()
+	var g_sum := 0.0; var g_n := 0; var ref_max := 0.0
 	var walls := 0; var nan := false; var vmax := 0.0; var air := 0; var t := 0
 	var limit := 30 * (400 if not road.closed else 200 * laps)
 	var lat_err := 0.0; var ref_err := 0.0; var lat_n := 0; var flips := 0; var last_rate := 0.0; var prev_steer := 0.0
@@ -129,7 +138,11 @@ func _run(track: String, pbs: Dictionary, strength: float, laps: int, trace: boo
 	var walls_after := 0; var v_line := -1.0; var ri_in := -1.0; var ri_min := INF; var ri_brk := 0
 	var stop_d := 0.0; var lean_max := 0.0; var off_max := 0.0; var prev_pos := car.pos
 	while t < limit:
+		if behind:
+			var pf := ai.progress + BEHIND_GAP / AiDriver.RB_NODE_LEN
+			ai.set_player(fposmod(pf, road.count) if road.closed else pf, maxf(car.v_long, 30.0))
 		ai.tick(); t += 1
+		if behind and not ai.crossed: g_sum += car.grip_scale; g_n += 1
 		if car.wall_side != 0:
 			if fin >= 0 and (v_line >= 0.0 or car.segment > fin): walls_after += 1
 			else: walls += 1
@@ -149,6 +162,7 @@ func _run(track: String, pbs: Dictionary, strength: float, laps: int, trace: boo
 		if car.on_ground and car.v_long > 10.0 and not car.crashed:
 			var i := road.node(car.segment)
 			lat_err += absf(road.lateral(car.segment, car.pos) - ai.line_off[i]); ref_err += absf(ai.dbg.get("err", 0.0)); lat_n += 1
+			if not ai.crossed: ref_max = maxf(ref_max, absf(ai.dbg.get("err", 0.0)))
 			var rate := car.steer - prev_steer
 			if absf(rate) > 0.3 and signf(rate) != signf(last_rate): flips += 1
 			if absf(rate) > 0.3: last_rate = rate
@@ -165,6 +179,7 @@ func _run(track: String, pbs: Dictionary, strength: float, laps: int, trace: boo
 	if not _tot.is_empty():
 		_tot.t += t / 30.0; _tot.walls += walls; _tot.rec += ai.recoveries; _tot.runs += 1
 		_tot.flips += flips; _tot.flips_max = maxi(_tot.flips_max, flips)
+		if ref_max > _tot.ref_max: _tot.ref_max = ref_max; _tot.ref_at = "%s %s" % [track, pbs.get("_name", "?")]
 	var what := ""
 	if road.closed:
 		var lt := []
@@ -189,7 +204,8 @@ func _run(track: String, pbs: Dictionary, strength: float, laps: int, trace: boo
 			(": %s (<= %.0f m)" % ["ok" if stop_ok else "FAIL", STOP_DIST_MAX]) if al1v else ""])
 		if not ri_ok and not _tot.is_empty(): _tot.runin.append("%s %s" % [track, pbs.get("_name", "?")]); ri_ok = true
 		ok = ok and ri_ok and v_line >= 0.0 and stop_ok
-	print("%s %s strength %.2f: %s in %.1f s, vmax %.1f km/h, wall ticks %d, air ticks %d, recoveries %d, rejoins %d, mean line error %.2f m (to the reference, merges taken out: %.2f m), steering reversals %d, NaN %s, line built in %.0f ms" % [
+	print("%s %s strength %.2f: %s in %.1f s, vmax %.1f km/h, wall ticks %d, air ticks %d, recoveries %d, rejoins %d, mean line error %.2f m (to the reference, merges taken out: %.2f m, max %.2f m before the finish line), steering reversals %d, NaN %s, line built in %.0f ms" % [
 		track, pbs.get("_name", "?"), strength, what, t / 30.0, vmax * 3.6, walls, air, ai.recoveries, ai.rejoins - 1,
-		lat_err / maxf(lat_n, 1.0), ref_err / maxf(lat_n, 1.0), flips, nan, ai.build_ms])
+		lat_err / maxf(lat_n, 1.0), ref_err / maxf(lat_n, 1.0), ref_max, flips, nan, ai.build_ms])
+	if behind: print("  rubber band (AI behind): mean grip_scale %.3f before the finish line, rb_k at the end %+.2f" % [g_sum / maxf(g_n, 1.0), ai.rb_k])
 	return ok

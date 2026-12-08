@@ -261,11 +261,18 @@ static reading, not checked by emulation or in the game.
 - [ ] Rubber band: tune the knobs by driving (owner; live in the panel section "Opponent / rubber band", then bake
   the values into the RB_* constants). Behind it now comes back more slowly than before (AL1 −192 m after 60 s from
   −300, was −138): raise `rb_grip_behind` / `rb_power_behind` if it never catches up.
-- [ ] AI strength above 0.88 (owner wants about 0.95): 128 runs give 1 ... 6 wall ticks from 0.89 on (docs/AI_DRIVER.md
-  "Speed profile"): TR4 banked left-hander nodes 300 ... 335 at 76 m/s (steering trim saturated at `TRIM_MAX`, the car
-  drifts inside, `REJOIN_FAR` captures follow it), AL3 / CL3 tight corners at the limit (understeer, captured 2 ... 3 m
-  outside the line). Fix the driver there (e.g. no `REJOIN_FAR` capture while the car drifts away in a corner, lift
-  instead; trim range on banks), then raise `STRENGTH_DEFAULT`.
+- [x] AI strength above 0.88 (owner wanted about 0.95; 2026-12-07, docs/AI_DRIVER.md "Speed profile", "Understeer",
+  "Rejoin", "Control"): the rejoin captures only real disturbances (no far-off capture, landings take over only what the
+  flight moved the car), an understeer response (lift, light brake), the steering gain follows the tyres' grip (banks:
+  TR4), the pursuit takes the course, the steering stops at the front's peak angle, the 911's lateral calibration spike
+  cut. 128 runs: 0 wall ticks from 0.88 to 1.0 (before 3 ... 29 from 0.90 on), with the rubber band's behind boost 0
+  up to 0.98. `STRENGTH_DEFAULT` 0.88 → 0.98. To be confirmed by the owner in the game (racecraft at 0.98 untested
+  beyond `verify/ai_racecraft.gd`; lower it in the panel if the AI is too strong).
+- [x] Rubber band defaults = the owner's slider values (2026-12-07): `RB_TAU` 2 → 1 s, `RB_GRIP_BEHIND` 0.08 → 0.12,
+  `RB_POWER_BEHIND` 0.08 → 0.12, `RB_SPEED_AHEAD` 0.18 → 0.20 (strength ahead 0.12, dead zone 20 m, full 150 m kept).
+- [ ] CL2 Supra with the rubber band's behind boost at strength 0.99 / 1.0: 1 wall tick (`ai_drive.gd --all --behind`);
+  AL1 crest node 1063 (the car flies 7 ticks over a right-hander and lands 3.5 ... 6 m out, F512TR / CZR1): the crest
+  check allows it (only 1.5 m off the straight flight path at the profile speed). Look at both if the default rises.
 - [x] Player launch: no change (the author, 2026-12-07). The player revs in N during the countdown and shifts up by hand
   (also with the automatic), so the launch is dosed by the player, as it should be. Measured for reference: shifting
   with the throttle without revving first gives the Diablo 7.2 s to 100 km/h vs 5.7 s revved; the game data's ~4.7 s
