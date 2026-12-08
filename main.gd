@@ -1008,6 +1008,15 @@ func _build_ui() -> void:
 		look.add_theme_color_override(k, Color(1, 0.85, 0.3))
 	look.toggled.connect(func(on: bool) -> void: look_back_on = on)
 	box.add_child(look)
+	# Reloaded option: the game's camera logic around a crash (crash_camera.gd `classic`; --classiccam = on)
+	var classic := CheckBox.new()
+	classic.text = "Classic camera (game: spins and wrong way also switch to the road camera, 2 s hold)"
+	classic.focus_mode = Control.FOCUS_NONE
+	crash_cam.classic = "--classiccam" in OS.get_cmdline_user_args(); classic.button_pressed = crash_cam.classic
+	for k in ["font_color", "font_pressed_color", "font_hover_color", "font_hover_pressed_color"]:
+		classic.add_theme_color_override(k, Color(1, 0.85, 0.3))
+	classic.toggled.connect(func(on: bool) -> void: crash_cam.classic = on)
+	box.add_child(classic)
 	var lines := CheckBox.new(); lines.text = "Show virtual road (centre, verges, walls)"
 	lines.focus_mode = Control.FOCUS_NONE
 	lines.toggled.connect(func(on):
@@ -1522,8 +1531,10 @@ func _update_camera(dt: float, rh: float) -> void:
 	if mode == CAM_COCKPIT and not cockpit.loaded(): mode = CAM_COCKPIT_FALLBACK   # no dashboard export
 	var inside := mode == CAM_COCKPIT or mode == CAM_IN_CAR
 	var chase := mode == 2 or mode == 3 or mode >= GAME_CAMS.size() and mode < CrashCamera.SEAT
+	var seat := mode == CrashCamera.SEAT or mode == CrashCamera.SEAT_CENTRE
 	# Reloaded: look back (LOOK_BACK_TIME): the bumper camera for the views from the seat, else the chase turn;
-	# not in the game's crash and transition modes 10, 11, 13
+	# never in the crash's mode 13; in the move back into the seat (10, 11) only without the classic camera
+	if seat and not crash_cam.classic: chase = true
 	var back := look_back_on and (Input.is_action_pressed("look_back") or look_back_hold)
 	var bumper := back and inside
 	look_back_t = move_toward(look_back_t, 1.0 if back and chase else 0.0, dt / LOOK_BACK_TIME)
@@ -1580,7 +1591,8 @@ func _update_camera(dt: float, rh: float) -> void:
 	elif mode == CrashCamera.SEAT or mode == CrashCamera.SEAT_CENTRE:
 		# the move back into the seat (type 3 like the chase views, offset and heading eased per tick, >> 4)
 		cam_heading = crash_cam.draw_heading(car)
-		pose = chase_pose(car, road, body.position, crash_cam.draw_off(car), cam_heading, rh, cam_pan, 0.0)
+		pose = chase_pose(car, road, body.position, crash_cam.draw_off(car), cam_heading, rh, cam_pan,
+				0.0 if crash_cam.classic else look_back_t)
 	else:
 		# heading += (car heading - heading) >> 3 per update (0x13cd1); keeps easing while looking back, so the
 		# camera returns smoothly on release. The offset eases after a mode change (crash_camera.gd, 0x13630).
@@ -1749,4 +1761,6 @@ func _track_hud() -> String:
 		+ ("   CRASH (game) %d" % car.wall_spins if car.wall_spins > 0 else "")
 		+ ("   TUNNEL" if TrackModes.is_tunnel(TrackModes.mode_at(road, car.segment)) else "")
 		+ (["", "   NOT RACING (start area)", "   FINISHED"][RaceEnd.status(road, car.segment)] if race_end.enabled else "")
-		+ ("   COUNTDOWN %.1f s" % race_start.to_go() if race_start.counting() else "")]
+		+ ("   COUNTDOWN %.1f s" % race_start.to_go() if race_start.counting() else "")
+		+ "   Cam %d %s%s" % [crash_cam.mode, "classic" if crash_cam.classic else "modern",
+			" (hold %d)" % crash_cam.timer if crash_cam.timer > 0 else ""]]

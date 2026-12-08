@@ -28,7 +28,9 @@ static reading, not checked by emulation or in the game.
     `verify/crash_camera.gd`. Left: **unconfirmed** in the game (static reading; e.g. that mode 13 also comes up
     when the car faces the wrong way or spins without a crash, 2 s after it is straight again); **approx** the
     first update of mode 13 starts from the drawn camera of the last frame, float easing; Reloaded decisions:
-    look back only in modes 2 / 3 (bumper camera in 0 / 1), the camera pan also turns modes 10, 11, 13, the view
+    by default only the crash mode switches to mode 13 (panel "Classic camera" / `--classiccam` = the game's attitude
+    check, spins and wrong way included, 2 s hold); look back in modes 2 / 3 (bumper camera in 0 / 1) and, without
+    the classic camera, in 10 / 11, the camera pan also turns modes 10, 11, 13, the view
     list (panel) sets the next mode and switches only once the timer is 0, the old Reloaded camera has no crash
     camera; the view key's other columns (`+0x1c` other car, `+0x20` not racing: road cameras 4 ... 7, 9, 12)
     **missing**.

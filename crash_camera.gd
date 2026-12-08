@@ -36,6 +36,10 @@
 ## interpolated between the last two updates (offset, heading, pitch) on the interpolated car. Without a dashboard
 ## export (`has_cockpit` false) the view key and the return from mode 13 go straight to 0 (drawn as 3), not
 ## through 10.
+## Classic camera (`classic`, Reloaded option, default off): on = the game's attitude check 0x14de8 decides (a spin
+## or driving the wrong way also switches to mode 13 and holds it for 60 ticks); off = only the crash mode itself
+## counts as a bad attitude, so mode 13 lasts exactly as long as the crash, and the timer (view key gate) runs only
+## then. The easing of 2 / 3 and the move back through 10 / 11 are the same in both.
 ## APPROX: on the first update of mode 13 the camera position and heading of the previous view are the drawn ones
 ## of the last frame (main.gd keeps `pos`, `heading` and `seg` in step for the views it draws); float easing
 ## instead of the >> steps; the view key uses the race column +0x24 always.
@@ -72,6 +76,7 @@ var has_cockpit := true          # Reloaded: false without a dashboard export (m
 var prev_off := Vector3.ZERO
 var prev_heading := 0.0
 var prev_look := 0.0
+var classic := false            # Reloaded: true = the game's attitude check, false = only the crash mode switches
 var road_switches := 0           # switches to mode 13 since the reset (checks)
 var _crash_ticks := false        # the car was in the crash mode after the last tick: this tick ran 0x1cfe0
 var _entered := false
@@ -179,6 +184,10 @@ func choose(car: CarModel, road: TrackRoad, m: int) -> void:
 	next = m
 	if timer == 0: _switch(car, road, m)
 
+## The attitude the switches use: the game's 0x14de8 with `classic`, else only "not in the crash mode".
+func _ok(car: CarModel, road: TrackRoad) -> bool:
+	return car_ok(car, road) if classic else not car.crashed
+
 ## One world step after the car's tick: the timer of the crash mode, 0x6324c, the camera update 0x136b0.
 func tick(car: CarModel, road: TrackRoad) -> void:
 	prev_off = off; prev_heading = heading; prev_look = look
@@ -187,7 +196,7 @@ func tick(car: CarModel, road: TrackRoad) -> void:
 	_crash_ticks = car.crashed
 	if timer > 0: timer -= 1
 	if mode != next or mode <= 3 or mode == SEAT:
-		if not car_ok(car, road):
+		if not _ok(car, road):
 			timer = TIMER
 			if mode <= 3 or mode == SEAT or mode == SEAT_CENTRE: _switch(car, road, ROAD)
 		elif mode != next and timer == 0:
@@ -198,7 +207,7 @@ func tick(car: CarModel, road: TrackRoad) -> void:
 
 ## 0x14b00.
 func _switch(car: CarModel, road: TrackRoad, m: int) -> void:
-	var ok := car_ok(car, road)
+	var ok := _ok(car, road)
 	if (m <= 3 or m == SEAT or m == SEAT_CENTRE) and not ok:
 		m = ROAD
 		if road != null: heading = road.heading[road.node(car.segment)]
