@@ -383,7 +383,7 @@ changes (checked: `verify/rubber_band.gd`, the player's place fed in with the ru
 Why the rework: the first version helped the AI behind only on straights (+25 % engine power) while its corner speed
 stayed at strength 0.85 (8 % under the calibrated limit), and ahead its straight cap started at 30 m and reached only
 12 % at 250 m. In the game (the author, same car) the AI raced away on straights or stayed level and was
-disproportionately slow in corners. Now behind it gains mainly in corners (grip), ahead it loses on straights too, and
+disproportionately slow in corners. Now behind it gains in corners as well as on straights (grip and power, with the owner's knobs about evenly: TR1 at 0.95 +3.1 % / +3.3 %), ahead it loses on straights too, and
 the base strength is 0.98 (0.88 when this was tuned). As in the original, both act on corners and straights, but physically: grip, engine power
 and the planned speeds, never a speed write.
 

@@ -9,7 +9,7 @@ extends SceneTree
 # grip > 1, power > 1, no speed cap; player behind: k < 0, strength below the base, speed cap < 1, no extra grip or
 # power), the gap after SECONDS is smaller than without the rubber band, no wall ticks, no NaN, no recovery; where the
 # AI gains or loses (_split: the time per node against the run without, split into corners and straights by the base
-# profile, CORNER_SHARE): behind it gains more per second in corners than on straights (the grip boost), ahead it loses
+# profile, CORNER_SHARE): behind it gains per second in corners at least BEHIND_CORNER_MIN of what it gains on straights (the grip boost: the corners are no longer the weak part), ahead it loses
 # on straights at least STRAIGHT_LOSS_MIN of what it loses per second in corners (the cap tightens the straights);
 # with the player standing still RB_OFFSET m ahead the rubber band stays neutral the whole time (k = 0, grip and power
 # 1) and the run is identical to the one without it; with the rubber band off (player 300 m ahead fed in anyway) the
@@ -23,6 +23,7 @@ const MISMATCH_GAP_MAX := 400.0    # m
 const SECONDS := 60.0              # s of driving per case (circuits: at most 40, within the first lap)
 const CORNER_SHARE := 0.98         # a node is a corner (or its braking) where the base profile is below this x top speed
 const STRAIGHT_LOSS_MIN := 0.5     # ahead: loss per second on straights >= this x the loss per second in corners
+const BEHIND_CORNER_MIN := 0.8     # behind: gain per second in corners >= this x the gain on straights (the owner's knobs, grip and power both +12 %, help about evenly, like the original's single factor; TR1 at 0.95: +3.1 % vs +3.3 %)
 
 func _init() -> void:
 	var tracks: Array[String] = ["AL1", "TR1"]; var car_id := "DVIPER"
@@ -41,7 +42,7 @@ func _init() -> void:
 			continue
 		ok = _track(road, pbs) and ok
 		if track == "AL1" and car_id == "DVIPER": ok = _mismatch(road) and ok
-	print("rubber_band: %s (expect the factors in the right direction, the gap smaller than without the rubber band, behind: gains mainly in corners, ahead: loses on straights too, no wall ticks / NaN / recovery, neutral with the player standing, off = without)" % ("PASS" if ok else "FAIL"))
+	print("rubber_band: %s (expect the factors in the right direction, the gap smaller than without the rubber band, behind: gains in corners too, ahead: loses on straights too, no wall ticks / NaN / recovery, neutral with the player standing, off = without)" % ("PASS" if ok else "FAIL"))
 	quit(0 if ok else 1)
 
 func _track(road: TrackRoad, pbs: Dictionary) -> bool:
@@ -77,7 +78,7 @@ func _track(road: TrackRoad, pbs: Dictionary) -> bool:
 			var rate_c: float = sp[0] / maxf(sp[2], 0.1); var rate_s: float = sp[1] / maxf(sp[3], 0.1)
 			if c[1] > 0.0:
 				good = good and on.k_max > 0.5 and on.k_min >= 0.0 and on.s_min == s0 and on.s_max == s0 and on.sf_min == 1.0
-				good = good and on.g_max > 1.0 + 0.5 * AiDriver.RB_GRIP_BEHIND and on.p_max > 1.02 and rate_c > rate_s and sp[0] > 0.0
+				good = good and on.g_max > 1.0 + 0.5 * AiDriver.RB_GRIP_BEHIND and on.p_max > 1.02 and rate_c >= BEHIND_CORNER_MIN * rate_s and sp[0] > 0.0
 			else:
 				good = good and on.k_min < -0.5 and on.k_max <= 0.0 and on.s_min < s0 - 0.03 and on.sf_min < 0.9 and on.p_max == 1.0
 				good = good and on.g_max == 1.0 and sp[1] < 0.0 and rate_s <= STRAIGHT_LOSS_MIN * rate_c
