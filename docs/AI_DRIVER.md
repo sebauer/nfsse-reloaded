@@ -853,10 +853,10 @@ radius, and even a 0.25 m partial inset cost 5 ... 11 m/s at most AL1 corners (t
 `shift_at` returns the shift s d w, its slope s d w′ and the curvature difference against the line from the shifted
 points, computed like the line's own (three points, averaged over ± `CURV_SMOOTH` nodes; `_dp.dk`); `_path_cap` caps
 with that curvature. The plan starts with w = 0 at the car (no jump), ends at the fade-out's end on the line (no jump;
-the lazy line may take its side there as after any plan). `plan_t` follows the path at the car each tick, because
-`AiDriver._ref_base` reads it: exact at the car (the edge clamp); ahead of the car (the off-road check of a merge that
-starts during a defence, the gravel exit's end) the driver sees the constant lateral of the car's place, as for the
-other plans (see "Known limits").
+the lazy line may take its side there as after any plan). `plan_t` follows the path at the car each tick;
+`AiDriver._ref_base` takes the plan's path at every place (line + `offset` + `rc.shift_at(f).x`), so the off-road check
+of a merge that starts during a defence, the edge clamp and the debug display (`--ailines`) see the shifted line ahead
+of the car too.
 
 Owner's rule (2026-12-08): speed has priority; covering the inside is only worth speed when speed can no longer keep
 the place. The move's **cost** is the largest shortfall, from the car to the apex (+ 6 m), of the defended path's
@@ -1103,10 +1103,6 @@ below 20 m/s (9.3 at 15 m/s, really 15 ... 17). `strength` 0.85 costs 8 % corner
 - Racecraft ("Racecraft") predicts a car ahead's lateral move from its lateral speed only (capped, the stretch from
   where it could stop to there; no lateral acceleration, so a lane change ending is seen late), takes a constant
   target lateral per pass / alongside plan (a pass through a long corner holds one lateral, not a parallel racing line),
-  and knows no slipstream. The defence path (the shifted line) is exact for the reference, the feed-forward and the
-  speed cap, but `AiDriver._ref_base` returns `rc.plan_t` (the path's lateral at the car) for every place: a merge
-  captured during a defence (a contact, a landing) is checked for leaving the road against that constant lateral, and
-  the edge clamp's slope misses the path's own slope (only while clamped). Exact would be `_ref_base` returning the
-  line + `offset` + `rc.shift_at(f).x` while a plan runs. In the air (and crashed) it drops its plan, so a cut just before a crest can still end in a contact.
+  and knows no slipstream. In the air (and crashed) it drops its plan, so a cut just before a crest can still end in a contact.
   A contact itself is handled by the rejoin (the reference follows the push and merges back).
 - The opponent's model ignores the tunnel look (`set_daylight`) and live changes of the car material settings.

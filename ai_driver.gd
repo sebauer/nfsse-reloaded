@@ -1169,12 +1169,12 @@ func _surface_grip() -> float:
 	if car.surface == 0: return 1.0
 	return minf(float(car.surf_shoulder.grip), 1.0)
 
-## The reference's base at fractional node f (m right of the node line): racecraft's plan lateral, else the line +
-## `offset`. The rejoin shift is added to it.
+## The reference's base at fractional node f (m right of the node line): racecraft's plan path (rc.shift_at: a pass /
+## alongside plan's constant lateral, a defence's shifted line), else the line + `offset`. The rejoin shift is added.
 func _ref_base(f: float) -> float:
-	if rc.active: return rc.plan_t
 	var i := int(floorf(f))
 	var line := lerpf(line_off[road.node(i)], line_off[road.node(i + 1)], f - floorf(f)) + offset
+	if rc.active: return line + rc.shift_at(self, f).x
 	if lz_on: return line + (lz_t - line) * (1.0 - _lz_q(f).x)
 	return line
 
