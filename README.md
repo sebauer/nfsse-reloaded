@@ -119,6 +119,12 @@ Controls in short: arrows (or WASD) to drive, `A` / `Z` to shift, `C` for the ne
 settings, `F2` physics sliders, `F3` debug overlay. Full list of controls, options and command line:
 [docs/SETUP.md](docs/SETUP.md); every exported asset: [ASSETS.md](ASSETS.md).
 
+Drive log (telemetry): the checkbox "Drive log" in the physics panel (`F2`) or `--drivelog[=<path>]` writes one CSV
+line per physics tick (speed, gear, rpm, pedals, inputs, steering, gearbox state, drive force, resistance, slope)
+until it is switched off or the program ends; without a path it goes to
+`user://drivelog_<car>_<track>_<time>.csv` (macOS: `~/Library/Application Support/Godot/app_userdata/NFSSE Reloaded/`).
+The F3 overlay shows the file's full path while logging.
+
 ## Documentation
 
 | | |

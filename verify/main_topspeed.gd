@@ -1,0 +1,46 @@
+extends SceneTree
+# main.gd (main.tscn) as the player drives it: full throttle by the throttle action (keyboard path), steering by
+# the left / right actions from a simple lane controller, manual shifting by the shift_up action at shift_rpm
+# (or --auto). Prints speed / gear / rpm every second and the top speed per segment range. Run:
+#   Godot --headless --fixed-fps 60 --path . -s res://verify/main_topspeed.gd -- --track=CY1 --car=F512TR [--auto] [--secs=60]
+var main: Node
+var f := 0
+var secs := 60
+var vmax := 0.0
+var shift_hold := 0
+func _initialize() -> void:
+	for a in OS.get_cmdline_user_args():
+		if a.begins_with("--secs="): secs = int(a.substr(7))
+	var sc: PackedScene = load(ProjectSettings.get_setting("application/run/main_scene"))
+	main = sc.instantiate()
+	root.add_child(main)
+func _process(_d: float) -> bool:
+	f += 1
+	var car: CarModel = main.get("car")
+	var road: TrackRoad = main.get("road")
+	Input.action_press("throttle")
+	# lane controller on the keys: aim 2 m right of the centre line
+	Input.action_release("left"); Input.action_release("right")
+	if road != null:
+		var look := 3 + int(car.v_long / 4.0)
+		var ori := -road.heading[road.node(mini(car.segment + look, road.count - 1))]
+		var he := wrapf((ori + car.heading) * 256.0 / TAU, -128.0, 128.0)
+		var lat := road.lateral(car.segment, car.pos) - 2.0
+		var want := -clampf(he - lat * 1.5, -27.0, 27.0)       # positive = left (car.steer's sign)
+		if want > car.steer + 1.0: Input.action_press("left")
+		elif want < car.steer - 1.0: Input.action_press("right")
+	# automatic: A once to select D (the car starts in N); manual gearbox: tap A at the shift rpm
+	if car.auto_shift:
+		if f == 2: Input.action_press("shift_up")
+		if f == 6: Input.action_release("shift_up")
+	else:
+		if shift_hold > 0: shift_hold -= 1
+		if shift_hold == 0: Input.action_release("shift_up")
+		if car.gear < 5 and car.rpm >= int(car.pbs.shift_rpm[0]) and shift_hold == 0 and car.clutch_ticks < 0:
+			Input.action_press("shift_up"); shift_hold = 4
+	vmax = maxf(vmax, car.v_long)
+	if f % 60 == 0:
+		print("t %3d s  seg %4d  lat %6.2f  %6.1f mph  gear %s  rpm %5d  pedal %3d  steer %6.2f  vmax %.1f mph" % [
+			f / 60, car.segment, road.lateral(car.segment, car.pos) if road != null else 0.0, car.v_long * 2.23694,
+			car.gear_name(), car.rpm, car.pedal_pos, car.steer, vmax * 2.23694])
+	return f >= secs * 60
