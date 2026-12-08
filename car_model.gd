@@ -357,12 +357,13 @@ func _surface() -> Dictionary:
 ## Shoulder entries of the surface table for a track file name (0x3f364): AL3 (track 2, stage 2)
 ## 0.3 / 1 / 0.1, TR1 (track 3) 1.0 / 20 / 0.2, tracks from 4 on 1.2 / 1 / 0.2, else the default.
 ## In the AL3 branch the flag of entry 2 (the one the files use) is not written: it stays from the
-## previous race, 0 (BSS) in the first race after the start; taken as 0 here.
+## previous race, 0 (BSS) in the first race after the start, 1 after a race on any other track (every
+## other branch sets it). Taken as 1 here, the usual case: gravel tyre sound and cockpit shake in the snow.
 static func shoulder_surface(track_name: String) -> Dictionary:
 	var n := track_name.to_lower()
 	var t: int = TRACK_NUMBERS.get(n, TRACK_NUMBERS.get(n.substr(0, 2), -1))
 	var stage := int(n.substr(2)) - 1 if t >= 0 and t < 3 else 0
-	if t == 2 and stage == 2: return {"grip": 0x4c / 256.0, "drag": 1.0, "roll": 0x1999 / 65536.0, "spin": false}
+	if t == 2 and stage == 2: return {"grip": 0x4c / 256.0, "drag": 1.0, "roll": 0x1999 / 65536.0, "spin": true}
 	if t >= 4: return {"grip": 0x133 / 256.0, "drag": 1.0, "roll": 0x3333 / 65536.0, "spin": true}
 	if t == 3: return {"grip": 1.0, "drag": 0x1400 / 256.0, "roll": 0x3333 / 65536.0, "spin": true}
 	return SURF_SHOULDER
