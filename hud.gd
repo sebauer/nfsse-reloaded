@@ -79,6 +79,7 @@ const ELEMENT_SCALE_MAX := 1.0
 
 var info := {}                 # shape name -> {x, y, w, h}
 var tex := {}                  # shape name -> ImageTexture
+var _cols := {}                # "shape:column" -> 1-pixel-wide ImageTexture (gap fill of _grouped)
 var hint := ""                 # why there is no HUD (status line), "" = fine
 var car: CarModel
 var road: TrackRoad
@@ -109,7 +110,7 @@ func _ready() -> void:
 
 ## Loads the exported HUD archive. Returns "" or the reason why there is none.
 func load_art() -> String:
-	info = {}; tex.clear()
+	info = {}; tex.clear(); _cols.clear()
 	var path := HUD_DIR + "/hud.json"
 	if not FileAccess.file_exists(path):
 		return "No game HUD (%s missing):\npython3 toolkit/nfsse/maskhi.py <game>/SIMDATA/MISC/MASKHI.FSH cars/hud" % \
@@ -248,7 +249,16 @@ func _grouped(n: String) -> void:
 		draw_texture_rect_region(t, Rect2(a + _shift[g], y0, b - a, h), Rect2(a - x0, 0, b - a, h))
 		var gap: float = _shift[g + 1] - _shift[g] if g < 5 else 0.0
 		if gap > 0.0 and b < x0 + w:
-			draw_texture_rect_region(t, Rect2(b + _shift[g], y0, gap, h), Rect2(b - 1.0 - x0, 0, 1, h))
+			draw_texture_rect(_column(n, int(b - 1.0 - x0)), Rect2(b + _shift[g], y0, gap, h), false)
+
+## One column of a shape as its own texture: stretched over a gap, a region of the full texture would pick up
+## the next column through the linear filter (the gear box's yellow edge turned the speed gap brown).
+func _column(n: String, c: int) -> Texture2D:
+	var key := "%s:%d" % [n, c]
+	if not _cols.has(key):
+		var img := (tex[n] as Texture2D).get_image()
+		_cols[key] = ImageTexture.create_from_image(img.get_region(Rect2i(c, 0, 1, img.get_height())))
+	return _cols[key]
 
 ## A shape at its own position, moved right by `dx`.
 func _at(n: String, dx: float) -> void:
@@ -296,11 +306,11 @@ func _speed() -> void:
 		x += float(SPEED_AT[2])
 
 ## Open roads: remaining distance in tenths of a mile, one digit, the bar's '.', one digit (0x2df78).
-## The finish segment [0x5c164] is not known in Reloaded: the last node of the road.
+## Counted to the finish line [0x5c164] (race_end.gd), not to the end of the road data.
 func _miles() -> void:
 	var left := 0
 	if road != null:
-		var fin := road.count - 1
+		var fin := RaceEnd.finish_segment(road)
 		@warning_ignore("integer_division")
 		left = (fin - car.segment) * MILES_NUM / MILES_DEN + 1 if fin > car.segment else 0
 	var x := float(MILES_AT[0]) + _shift[MILES_AT[4]]
