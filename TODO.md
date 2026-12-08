@@ -188,12 +188,13 @@ static reading, not checked by emulation or in the game.
   corner hit at 12 m/s turns the hit car ~45°), `FRICTION` (0.4), `CRASH_IMPULSE` (20), the sound slots (33 / 34 /
   36) and the body shake; all constants in docs/PORT_STATUS.md "Car-to-car collisions".
 - [x] AI racecraft (2026-12-07, `ai_racecraft.gd`, docs/AI_DRIVER.md "Racecraft"): avoid, pass on the side with room
-  (the next corner's side preferred), follow with a time gap when there is none, never steer into a car alongside,
+  (the next corner's side preferred), follow (tight since 2026-12-08) when there is none, never steer into a car alongside,
   the game's horn (`0x79d0a`, slot 65 of `O<car>MB`, own channel), defend once to the inside per corner (switchable:
   `--nodefend`, Configure Race "Opponent defends", default on). Check `verify/ai_racecraft.gd` (in run_all.sh).
   Driving alone unchanged. The AI still does not react to a contact itself (`CarCollision.last_events`).
 - [ ] To check in the game (owner): racecraft against the player: passes (`PASS_MARGIN` 1 m, `MOVE_ACCEL` 3 m/s²,
-  `PASS_TRIGGER_T` 3 s), following gap (`FOLLOW_T` 0.5 s + 4 m), the alongside rule (`SIDE_MARGIN` 0.6 m), the
+  `PASS_TRIGGER_T` 3 s), tight following (`FOLLOW_GAP` 1 m, `FOLLOW_REACT` 0.2 s; 2026-12-08: no fixed gap, brakes only
+  when a collision threatens; the horn then honks in series behind the player), the alongside rule (`SIDE_MARGIN` 0.6 m), the
   defend's feel (`DEF_RANGE` 30 m, `DEF_EARLY` 80 m; too often / too late?), the horn's loudness and Doppler; all
   constants in docs/AI_DRIVER.md "Racecraft". Open: racecraft between AIs only gets used with more opponents.
 - [x] Racecraft: the AI braked behind a slowing player down to a standstill instead of passing (owner, 2026-12-07; fixed

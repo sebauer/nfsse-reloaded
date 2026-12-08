@@ -8,12 +8,14 @@ extends SceneTree
 #   a  straight   a car on the AI's line at 30 m/s ahead on the straight (nodes 230 ...): the AI passes, 0 contacts
 #   b  corner     a car on the AI's line at 30 m/s just before the right-hander at node 1055: passes or waits, 0 contacts
 #   c  narrow     two cars side by side at 25 m/s on the 10 m road (nodes 390 ...), no room beside them: the AI follows
-#                 with a gap (bumper gap at the end FOLLOW_GAP_MIN ... FOLLOW_GAP_MAX m), no full stop, 0 contacts
+#                 tight (bumper gap at the end FOLLOW_GAP_MIN ... FOLLOW_GAP_MAX m; before 2026-12-08 it kept 4 m + 0.5 s
+#                 = 16.5 m), no full stop, 0 contacts
 #   d  alongside  a car held beside the AI (right of it, 0.9 m between the sides) where the line swings to the right
 #                 (nodes 20 ... 80): the AI does not steer into it (gap between the sides >= SIDE_GAP_MIN), 0 contacts
 #   e  horn       the player's car (and a car beside it, no room) 2 m in front of the AI, both slowing from its speed to
-#                 70 % of it: the AI honks (honk lengths 5 ... 19 ticks, never two at once, checks every 4 ticks), no
-#                 honk once the following gap is open (last HORN_QUIET s); the same with a car that is not a player: no honk
+#                 70 % of it, from HORN_PULL_T s on pulling away at HORN_PULL_A: the AI honks while close (honk lengths
+#                 5 ... 19 ticks, a new one only when the last has ended, checks every 4 ticks), none once the gap is open
+#                 (last HORN_QUIET s); the same with a car that is not a player: no honk
 #   f  defend     a faster car 15 m behind before the right-hander at node 1055 (it follows the AI's line, brakes for the
 #                 AI): defend on: the AI moves to the inside once (one defend, inside shift >= DEF_SHIFT_MIN m, at most
 #                 DEF_REVERSALS direction changes of the steering reference against the line (REV_HYST) up to DEF_END), 0 contacts; defend off: no
@@ -42,17 +44,23 @@ extends SceneTree
 #   m  cut-in     a car beside on the right, its centre SQM_AHEAD m ahead, cuts across fast (smoothstep over SQM_T s, peak
 #                 about 4 m/s) until it takes SQM_OVER m of the AI's place at the edge: strong, the AI lifts / brakes and
 #                 lets it in, never on the shoulder, no crash
+#   n  cut-in     a car beside the AI's line, its rear N_GAP m ahead of the AI's front, cuts across in N_T s until it
+#                 overlaps the AI's lane by N_OVER m (AL1 straight from node 220), N_DV faster than the AI: the AI never
+#                 brakes and the follow cap never asks for less than its speed (owner 2026-12-08: no braking without a
+#                 collision threat); N_DV slower: the AI follows tight (bumper gap reported) or passes; 0 contacts
 #   Options for j / k (exploration): --vp= car speed, --at= its start (node), --beside= m beside the AI's line instead of
 #   on it (it cuts into the AI's line), --cutt= / --cuta= move time / lateral acceleration limit.
 # Scripted cars head along their own path (a lateral move shows in their velocity, as a driven car's would).
 # Everywhere: no NaN, no wall ticks, no recovery, never on the shoulder; 0 contacts except l (light contacts are its
 # point). --check: PASS / FAIL with the values.
-#   Godot --headless --path . -s res://verify/ai_racecraft.gd -- [--check] [--trace] [--case=a|b|c|d|e|f|w|g|h|i|j|k|l|m]
+#   Godot --headless --path . -s res://verify/ai_racecraft.gd -- [--check] [--trace] [--case=a|b|c|d|e|f|w|g|h|i|j|k|l|m|n]
 const SETTLE_TICKS := 60
-const FOLLOW_GAP_MIN := 3.0
-const FOLLOW_GAP_MAX := 40.0
+const FOLLOW_GAP_MIN := 0.2
+const FOLLOW_GAP_MAX := 3.0
 const SIDE_GAP_MIN := 0.3
-const HORN_QUIET := 3.0
+const HORN_QUIET := 2.0
+const HORN_PULL_T := 5.5           # e: s: the cars ahead pull away from here on ...
+const HORN_PULL_A := 8.0           # ... at this many m/s^2 (kinematic)
 const DEF_SHIFT_MIN := 1.0
 const DEF_REVERSALS := 2
 const REV_HYST := 0.5              # m: a lateral move against the line counts from this size on
@@ -73,6 +81,10 @@ const SQ_VKEEP := 0.97             # l: the AI's speed stays above this share of
 const SQM_AHEAD := 4.0             # m: m's car this far ahead (centre to centre; 0.5 m of the cars' lengths overlap)
 const SQM_T := 0.8                 # s: m's move across ...
 const SQM_OVER := 1.0              # ... until it takes this many m of the AI's place at the tarmac's edge
+const N_GAP := 2.0                 # n: m bumper gap ahead of the AI when the car starts its move across ...
+const N_T := 1.0                   # ... over this many s (smoothstep) ...
+const N_OVER := 0.4                # ... until it overlaps the AI's lane (its line) by this many m
+const N_DV := 3.0                  # n: m/s faster (slower) than the AI at the start, constant
 
 var pbs: Dictionary
 var road: TrackRoad
@@ -150,8 +162,10 @@ func _init() -> void:
 			if only in ["", "k"]: ok = _cut_in("k corner", 985, 65.0, 1020.0, 42.0, cut_beside, dt) and ok
 		if only in ["", "l"]: ok = _squeeze(false) and ok
 		if only in ["", "m"]: ok = _squeeze(true) and ok
+		if only in ["", "n"]: ok = _cut_front(N_DV) and ok
+		if only in ["", "n"]: ok = _cut_front(-N_DV) and ok
 	if args.has("--check"):
-		print("ai_racecraft: %s (expect a: pass on the straight, b: pass or wait before a corner, c: follow two cars abreast with a gap, no stop, d: no steering into a car alongside, e: honk behind the player only, lengths 5..19 ticks, one at a time, quiet with the gap open, f: defend once to the inside, no weaving, off = on the line, w: Opponent.prepare gives the AI the player's car, g / h / i: around a braking / standing car, speed kept above 60 %%, j / k: a car moving into the pass lane 1.0 / 0.6 / 0.3 s before: another gap, speed kept above 90 %% (1.0 / 0.6 s), l: squeezed slowly against the verge: holds the edge, light contacts only, speed kept, m: a fast cut-in beside: lifts / brakes; 0 contacts (l: light ones allowed, no crash), never on the shoulder, no NaN, no walls, no recovery)" % ("PASS" if ok else "FAIL"))
+		print("ai_racecraft: %s (expect a: pass on the straight, b: pass or wait before a corner, c: follow two cars abreast tight, no stop, d: no steering into a car alongside, e: honk behind the player only, lengths 5..19 ticks, one at a time, quiet once they pull away, f: defend once to the inside, no weaving, off = on the line, w: Opponent.prepare gives the AI the player's car, g / h / i: around a braking / standing car, speed kept above 60 %%, j / k: a car moving into the pass lane 1.0 / 0.6 / 0.3 s before: another gap, speed kept above 90 %% (1.0 / 0.6 s), l: squeezed slowly against the verge: holds the edge, light contacts only, speed kept, m: a fast cut-in beside: lifts / brakes, n: a car cutting in just ahead: faster: no braking, slower: tight following or a pass; 0 contacts (l: light ones allowed, no crash), never on the shoulder, no NaN, no walls, no recovery)" % ("PASS" if ok else "FAIL"))
 		quit(0 if ok else 1)
 		return
 	quit()
@@ -324,23 +338,26 @@ func _horn(player: bool) -> bool:
 	_start(ai, [p1, p2])
 	if player: ai.rc.players = [p1.car]
 	var col := CarCollision.new(); var run := Run.new()
-	var on := PackedByteArray(); var late := 0
+	var on := PackedByteArray(); var late := 0; var hs: Array[int] = []
 	var n := 30 * 10
 	while run.ticks < n:
 		var t := run.ticks / 30.0
 		var vp := maxf(v0 - 3.0 * t, 0.7 * v0)
+		if t > HORN_PULL_T: vp = 0.7 * v0 + HORN_PULL_A * (t - HORN_PULL_T)
 		p1.v = vp; p2.v = vp
+		var h0 := ai.rc.honks
 		_tick(ai, [p1, p2], col, run)
 		on.append(1 if ai.rc.honking else 0)
+		if ai.rc.honks > h0: hs.append(run.ticks - 1)
 		if ai.rc.honking and run.ticks > n - 30 * HORN_QUIET: late += 1
-	# honks: runs of ticks with the horn on
-	var lens: Array[int] = []; var starts: Array[int] = []; var k := 0
-	while k < on.size():
-		if on[k] == 1:
-			var s := k
-			while k < on.size() and on[k] == 1: k += 1
-			lens.append(k - s); starts.append(s)
-		else: k += 1
+	# honks: from each start (the honk counter went up) the ticks with the horn on, up to the next start (a follower
+	# close behind honks one after the other with gaps of 0 ... 3 ticks, so runs of the horn can join)
+	var lens: Array[int] = []; var starts: Array[int] = []
+	for i in hs.size():
+		var k := hs[i]; var e := hs[i + 1] if i + 1 < hs.size() else on.size()
+		while k < e and on[k] == 1: k += 1
+		lens.append(k - hs[i]); starts.append(hs[i])
+		if k < e and on.slice(k, e).has(1): lens[i] = 99      # the horn on again without a new honk: not one at a time
 	var len_ok := true; var res_ok := true
 	for i in lens.size():
 		# a honk that runs into the next one would show as one run longer than 19 ticks; starts follow 4-tick checks
@@ -349,8 +366,8 @@ func _horn(player: bool) -> bool:
 	var good := _common(ai, run) and late == 0 and len_ok and res_ok
 	if player: good = good and ai.rc.honks >= 1 and ai.rc.honks == lens.size()
 	else: good = good and ai.rc.honks == 0
-	print("e horn (%s 2 m ahead, both slowing from %.0f to %.0f m/s, no room beside): honks %d, lengths %s ticks, starts on the 4-tick checks %s, honk ticks in the last %.0f s %d, bumper gap min %.1f m, AI v min %.1f m/s, %s: %s" % [
-		"the player's car" if player else "a car that is not a player", v0, 0.7 * v0, ai.rc.honks, str(lens), res_ok, HORN_QUIET, late,
+	print("e horn (%s 2 m ahead, both slowing from %.0f to %.0f m/s, pulling away from %.1f s, no room beside): honks %d, lengths %s ticks, starts on the 4-tick checks %s, honk ticks in the last %.0f s %d, bumper gap min %.1f m, AI v min %.1f m/s, %s: %s" % [
+		"the player's car" if player else "a car that is not a player", v0, 0.7 * v0, HORN_PULL_T, ai.rc.honks, str(lens), res_ok, HORN_QUIET, late,
 		run.bump_gap, run.vmin, _flags(ai, run), "ok" if good else "FAIL"])
 	return good
 
@@ -560,6 +577,40 @@ func _squeeze(fast: bool) -> bool:
 		"m cut-in" if fast else "l squeeze", ("fast (%.1f s)" % SQM_T) if fast else ("slowly (%.1f m/s)" % SQ_VLAT), lat0, lat1, edge,
 		-road.verge_l[road.node(c.segment)], lat_min, v0, run.vmin, run.brk_max, rc.squeezed, rc.get("sq_holds"), rc.get("sq_lifts"), rc.get("sq_brakes"),
 		d_end, run.j_max, run.crashes, _flags(ai, run), "ok" if ok else "FAIL"])
+	return ok
+
+## n: a car beside the AI's line just ahead (rear N_GAP m ahead of the AI's front) cuts across until it overlaps the
+## AI's lane by N_OVER m, `dv` m/s faster (or slower) than the AI, its speed constant. AL1 straight from node 220.
+func _cut_front(dv: float) -> bool:
+	var ai := _ai(220, 45.0)
+	var c := ai.car
+	var v0 := c.v_long
+	var hw := c.crash.half.x
+	var f0 := ai.car_f() + (2.0 * c.crash.half.z + N_GAP) / 6.0
+	var line0 := AiRacecraft._line_at(ai, f0)
+	var side := -1.0 if line0 > _mid(f0) else 1.0                       # beside the line towards the middle of the road
+	var off0 := side * (2.0 * hw + 0.6)
+	var off1 := side * (2.0 * hw - N_OVER)
+	var p := Puppet.new(pbs, road, f0, line0 + off0, v0 + dv)
+	_start(ai, [p])
+	var col := CarCollision.new(); var run := Run.new()
+	var below := 0; var below_max := 0.0; var passed := false; var gaps := PackedFloat32Array()
+	while run.ticks < 30 * 8:
+		var t := run.ticks / 30.0
+		p.lat = AiRacecraft._line_at(ai, p.f) + lerpf(off0, off1, smoothstep(0.0, N_T, t))
+		_tick(ai, [p], col, run)
+		# the follow cap below the AI's speed (it would lift or brake for the car)
+		if ai.rc.why.begins_with("follow") and ai.rc.cap < c.v_long - 0.01:
+			below += 1; below_max = maxf(below_max, c.v_long - ai.rc.cap)
+		if _d(ai, p) < 0.0: passed = true
+		if run.ticks > 30 * 5: gaps.append(_d(ai, p) - c.crash.half.z - p.car.crash.half.z)
+	var g_end := gaps[gaps.size() - 1]
+	var ok := _common(ai, run)
+	if dv > 0.0: ok = ok and run.brk_max == 0 and below == 0 and run.vmin >= v0 - 0.1
+	else: ok = ok and (passed or g_end < FOLLOW_GAP_MAX)
+	print("n cut-in %s (car %+.0f m/s, rear %.0f m ahead, cuts across in %.1f s to %.1f m into the AI's lane): AI v at the start %.1f m/s, min %.1f m/s, brake max %d, follow cap below the AI's speed %d ticks (max %.1f m/s), passed %s, bumper gap min %.1f m, at the end %.1f m, passes %d, %s: %s" % [
+		"faster" if dv > 0.0 else "slower", dv, N_GAP, N_T, N_OVER, v0, run.vmin, run.brk_max, below, below_max, passed,
+		run.bump_gap, g_end, ai.rc.passes, _flags(ai, run), "ok" if ok else "FAIL"])
 	return ok
 
 ## The middle of the road at fractional node f (m right of the node line).

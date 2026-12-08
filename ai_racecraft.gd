@@ -50,9 +50,11 @@
 ##   of the follow cap). The plan ends RETURN_GAP + RETURN_T x v past the car (back to the line), or when the car is no
 ##   longer slower or the room ahead runs out before alongside (then REPLAN_TICKS before the next pass: no start / end
 ##   flip-flop).
-## - Following: the car in the way caps the target speed at its speed + FOLLOW_K x (gap -
-##   FOLLOW_MIN - FOLLOW_T x v), and at the closing speed that still stops the closing by FOLLOW_MIN with FOLLOW_BRAKE
-##   of the calibrated braking deceleration; never below its speed - FOLLOW_DROP (no full stops behind a moving car).
+## - Following (as tight as possible, owner 2026-12-08: no fixed distance or time gap): the car in the way caps the
+##   target speed at its speed + the closing speed that can still be stopped within the bumper gap less FOLLOW_GAP,
+##   after FOLLOW_REACT s of reaction, with FOLLOW_BRAKE of the calibrated braking deceleration x strength. The AI
+##   brakes only above that (a collision threatens); a car pulling away (faster) is never a reason to slow down, the
+##   cap is never below its speed (no full stops behind a moving car).
 ## - Speed on a plan's path: a target lateral off the racing line takes the corners on another radius: the target speed
 ##   is capped by the curve limit of that path (AiDriver.v_for_curv) with a braking run-up; else the speed profile
 ##   stays the racing line's (no lifting on the straights).
@@ -88,7 +90,8 @@ const SIDE_ACCEL := 6.0            # m/s^2: the same for moves of the alongside 
 # --- passing
 const PASS_DV := 1.5               # m/s: the car ahead must be this much slower than the AI's profile at its place
 const PASS_TRIGGER_T := 3.0        # s: plan a pass when the bumper gap closes within this (at the current closing speed)
-const PASS_TRIGGER_GAP := 25.0     # m: ... or when the bumper gap is below this + the following gap
+const PASS_TRIGGER_GAP := 29.0     # m: ... or when the bumper gap is below this ...
+const PASS_TRIGGER_GT := 0.5       # ... + this many seconds of the AI's speed
 const PASS_WINDOW_MAX := 400.0     # m: the room and the other cars are checked this far at most
 const RETURN_GAP := 4.0            # m bumper gap ahead of the passed car before going back to the line ...
 const RETURN_T := 0.3              # ... + this many seconds of the AI's speed
@@ -116,11 +119,11 @@ const EVADE_COST := 0.5            # m: a move above MOVE_GRIP scores this much 
 const LOSS_COST := 1.0             # ... and every m/s of speed it must lose by braking this many m
 const EVADE_STEPS := 20            # braking levels tried (0 ... EVADE_BRAKE)
 # --- following
-const FOLLOW_T := 0.5              # s: time gap kept behind a car that cannot be passed (bumper to bumper) ...
-const FOLLOW_MIN := 4.0            # ... + this many metres
-const FOLLOW_K := 0.6              # 1/s: target speed per metre of gap above (below) the wanted gap
+const FOLLOW_GAP := 1.0            # m: bumper margin the closing must be stopped short of (following: no other gap kept)
+const FOLLOW_REACT := 0.2          # s: reaction time before the planned braking acts (closing x this on top)
 const FOLLOW_BRAKE := 0.6          # share of the calibrated braking deceleration x strength the closing is planned with
-const FOLLOW_DROP := 5.0           # m/s: the follow cap never falls below the leader's speed - this (no full stops)
+const FOLLOW_VF := 0.2             # per tick: filter of the leader's speed measured from the gap's change
+const FOLLOW_IN := 2.0             # 1/s: closer than FOLLOW_GAP the cap drops below the leader's speed by this x the metres inside
 const SQUEEZE_DV := 2.0            # m/s: squeezed alongside with no room: drop back at the other car's speed - this
 # --- squeezed towards the verge (docs/AI_DRIVER.md "Racecraft", owner's order: 1. a light contact, holding the edge;
 # 2. a little lift; 3. the brake; 4. only then the gravel). A contact is light when the other car moves across towards
@@ -192,6 +195,12 @@ var _hl := 2.26
 var _my_lat := 0.0                 # own lateral (m right of the node line)
 var _my_vlat := 0.0                # own speed across the road (+ = right; positions advance 1.25 x this)
 var _f := 0.0                      # own fractional node
+var _fl_car: CarModel = null       # following: the car followed last tick, its bumper gap then, the tick, its speed
+var _fl_gap := 0.0                 # as the gap sees it (filtered)
+var _fl_tick := -10
+var _fl_vo := 0.0
+var _fl_v := 0.0                   # its own speed along the road last tick
+var _fl_dl := 0.0                  # its braking (filtered)
 
 func _init() -> void:
 	rng.seed = 0x79d0a
@@ -200,7 +209,7 @@ func reset() -> void:
 	plan = Plan.NONE; plan_car = null; cap = INF; cap_dec = 0.0; honk_ticks = 0; honking = false
 	moves = 0; passes = 0; defends = 0; honks = 0; squeezed = 0; why = ""; obs.clear(); cap_lift = false
 	sq_holds = 0; sq_lifts = 0; sq_brakes = 0; _sq_lift = 0
-	_ticks = 0; _replan = 0; _def_corner = -999999
+	_ticks = 0; _replan = 0; _def_corner = -999999; _fl_car = null; _fl_tick = -10
 
 var active: bool:
 	get: return plan != Plan.NONE
@@ -636,7 +645,7 @@ func _try_pass(ai: AiDriver, b: Dictionary, again := false) -> void:
 	var prof: float = ai.profile_at(bl.f)
 	if bl.v >= prof - PASS_DV: return                                   # not slower than the AI wants to be: follow
 	var closing := maxf(v - bl.v, 0.1)
-	if not again and bl.gap > PASS_TRIGGER_GAP + FOLLOW_MIN + FOLLOW_T * v and bl.gap / (1.25 * closing) > PASS_TRIGGER_T: return
+	if not again and bl.gap > PASS_TRIGGER_GAP + PASS_TRIGGER_GT * v and bl.gap / (1.25 * closing) > PASS_TRIGGER_T: return
 	var plan_close := maxf(maxf(v, prof) - bl.v, PASS_DV)
 	var t_clear: float = (maxf(bl.gap, 0.0) + 2.0 * (_hl + bl.hl) + RETURN_GAP) / (1.25 * plan_close)
 	var s_end: float = minf(bl.d + 1.25 * bl.v * t_clear + bl.hl + RETURN_GAP, PASS_WINDOW_MAX)
@@ -768,17 +777,38 @@ func _follow(ai: AiDriver, v: float) -> void:
 		# evading it (_hurry): only the braking the move needs, not following
 		if _ev.y > 0.0: _set_cap(v - _ev.z, _ev.y, "evade")
 		return
+	# the leader's speed as the gap sees it: v less the closing measured from the gap's change since the last tick
+	# (filtered, FOLLOW_VF); along the road it differs from its own speed in a corner (another radius) and by the
+	# heading, and a creep of 0.1 m/s closed a 1 m margin in 10 s
+	# and its braking (m/s^2, >= 0) from its own speed's change, filtered the same
 	var vo: float = bl.v
-	var want := FOLLOW_MIN + FOLLOW_T * maxf(v, vo)
+	if _fl_car == bl.car and _fl_tick == _ticks - 1:
+		var vg: float = v - (_fl_gap - bl.gap) * CarModel.TICK / CarModel.POS_SCALE
+		_fl_vo = lerpf(_fl_vo, vg, FOLLOW_VF)
+		_fl_dl = lerpf(_fl_dl, maxf((_fl_v - bl.v) * CarModel.TICK, 0.0), FOLLOW_VF)
+		vo = _fl_vo
+	else:
+		_fl_vo = vo; _fl_dl = 0.0
+	_fl_car = bl.car; _fl_gap = bl.gap; _fl_tick = _ticks; _fl_v = bl.v
+	vo = maxf(vo, 0.0)
 	var a := maxf(FOLLOW_BRAKE * ai.strength * ai.brake_decel(maxf(v, 1.0)), 1.0)
-	var room: float = maxf(bl.gap - FOLLOW_MIN, 0.0)
-	var c1: float = vo + FOLLOW_K * (bl.gap - want)
-	var c2: float = vo + sqrt(2.0 * a * room / CarModel.POS_SCALE)
-	var c := maxf(minf(c1, c2), maxf(vo - FOLLOW_DROP, 0.0))
+	var dl := minf(_fl_dl, a - 1.0)                                    # the leader's braking the AI's planned one must beat
+	# the gap was seen before the AI's own move of this tick (1.25 x v / TICK; the cars ahead have already moved)
+	var gap: float = bl.gap - CarModel.POS_SCALE * maxf(v, 0.0) / CarModel.TICK
+	var room: float = maxf(gap - FOLLOW_GAP, 0.0)
+	# the largest closing speed w that is stopped within the room (positions advance 1.25 x v) while the leader keeps
+	# braking at dl: FOLLOW_REACT s at w (growing by dl), then the planned braking a against it (a - dl);
+	# at or below the leader's speed + w no collision threatens: no braking, whatever the gap
+	var ar := a - dl; var tr := FOLLOW_REACT
+	var w := sqrt(ar * (tr * tr * (dl + ar) + 2.0 * room / CarModel.POS_SCALE)) - tr * (dl + ar)
+	var c := vo + w - FOLLOW_IN * maxf(FOLLOW_GAP - gap, 0.0)
+	# a car pulling away (faster than the AI) is no threat even inside the margin: hold the speed, never slow down;
+	# only with the bumpers overlapping (a car cutting across the AI's nose) the AI drops back
+	if vo >= v and gap > 0.0: c = maxf(c, v)
 	var dec := 0.0
 	if v > vo and v >= c - 0.5:
 		dec = minf(CarModel.POS_SCALE * (v - vo) * (v - vo) / (2.0 * maxf(room, 0.5)), 12.0)
-	_set_cap(c, dec, "follow %.0f m" % bl.gap)
+	_set_cap(c, dec, "follow %.1f m" % gap)
 
 ## A plan's path off the racing line: its curve limits with a braking run-up (see the class description).
 func _path_cap(ai: AiDriver, v: float) -> void:
