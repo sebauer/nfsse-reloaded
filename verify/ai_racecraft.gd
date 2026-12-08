@@ -48,12 +48,16 @@ extends SceneTree
 #                 overlaps the AI's lane by N_OVER m (AL1 straight from node 220), N_DV faster than the AI: the AI never
 #                 brakes and the follow cap never asks for less than its speed (owner 2026-12-08: no braking without a
 #                 collision threat); N_DV slower: the AI follows tight (bumper gap reported) or passes; 0 contacts
+#   o  pulls away a car on the AI's line PULL_GAP m ahead on the AL1 straight (from node 220), always at least PULL_DV0
+#                 m/s faster than the AI, its speed rising by PULL_A m/s^2 (the AI's profile there is its top speed, so the
+#                 car is "slower than the profile" all the time): the AI plans no pass (2026-12-08: a pass needs closing),
+#                 stays within PULL_LAT m of its line, never brakes, 0 contacts
 #   Options for j / k (exploration): --vp= car speed, --at= its start (node), --beside= m beside the AI's line instead of
 #   on it (it cuts into the AI's line), --cutt= / --cuta= move time / lateral acceleration limit.
 # Scripted cars head along their own path (a lateral move shows in their velocity, as a driven car's would).
 # Everywhere: no NaN, no wall ticks, no recovery, never on the shoulder; 0 contacts except l (light contacts are its
 # point). --check: PASS / FAIL with the values.
-#   Godot --headless --path . -s res://verify/ai_racecraft.gd -- [--check] [--trace] [--case=a|b|c|d|e|f|w|g|h|i|j|k|l|m|n]
+#   Godot --headless --path . -s res://verify/ai_racecraft.gd -- [--check] [--trace] [--case=a|b|c|d|e|f|w|g|h|i|j|k|l|m|n|o]
 const SETTLE_TICKS := 60
 const FOLLOW_GAP_MIN := 0.2
 const FOLLOW_GAP_MAX := 3.0
@@ -85,6 +89,11 @@ const N_GAP := 2.0                 # n: m bumper gap ahead of the AI when the ca
 const N_T := 1.0                   # ... over this many s (smoothstep) ...
 const N_OVER := 0.4                # ... until it overlaps the AI's lane (its line) by this many m
 const N_DV := 3.0                  # n: m/s faster (slower) than the AI at the start, constant
+const PULL_GAP := 15.0             # o: m bumper gap ahead at the start (within the pass trigger) ...
+const PULL_DV0 := 2.0              # ... the car at least this many m/s faster than the AI ...
+const PULL_A := 1.0                # ... its speed rising by this many m/s^2
+const PULL_LAT := 0.3              # o: m the AI may be off its line
+const PULL_SECONDS := 10.0
 
 var pbs: Dictionary
 var road: TrackRoad
@@ -164,8 +173,9 @@ func _init() -> void:
 		if only in ["", "m"]: ok = _squeeze(true) and ok
 		if only in ["", "n"]: ok = _cut_front(N_DV) and ok
 		if only in ["", "n"]: ok = _cut_front(-N_DV) and ok
+		if only in ["", "o"]: ok = _pull_away() and ok
 	if args.has("--check"):
-		print("ai_racecraft: %s (expect a: pass on the straight, b: pass or wait before a corner, c: follow two cars abreast tight, no stop, d: no steering into a car alongside, e: honk behind the player only, lengths 5..19 ticks, one at a time, quiet once they pull away, f: defend once to the inside, no weaving, off = on the line, w: Opponent.prepare gives the AI the player's car, g / h / i: around a braking / standing car, speed kept above 60 %%, j / k: a car moving into the pass lane 1.0 / 0.6 / 0.3 s before: another gap, speed kept above 90 %% (1.0 / 0.6 s), l: squeezed slowly against the verge: holds the edge, light contacts only, speed kept, m: a fast cut-in beside: lifts / brakes, n: a car cutting in just ahead: faster: no braking, slower: tight following or a pass; 0 contacts (l: light ones allowed, no crash), never on the shoulder, no NaN, no walls, no recovery)" % ("PASS" if ok else "FAIL"))
+		print("ai_racecraft: %s (expect a: pass on the straight, b: pass or wait before a corner, c: follow two cars abreast tight, no stop, d: no steering into a car alongside, e: honk behind the player only, lengths 5..19 ticks, one at a time, quiet once they pull away, f: defend once to the inside, no weaving, off = on the line, w: Opponent.prepare gives the AI the player's car, g / h / i: around a braking / standing car, speed kept above 60 %%, j / k: a car moving into the pass lane 1.0 / 0.6 / 0.3 s before: another gap, speed kept above 90 %% (1.0 / 0.6 s), l: squeezed slowly against the verge: holds the edge, light contacts only, speed kept, m: a fast cut-in beside: lifts / brakes, n: a car cutting in just ahead: faster: no braking, slower: tight following or a pass, o: behind a car pulling away: no pass, on the line; 0 contacts (l: light ones allowed, no crash), never on the shoulder, no NaN, no walls, no recovery)" % ("PASS" if ok else "FAIL"))
 		quit(0 if ok else 1)
 		return
 	quit()
@@ -594,13 +604,16 @@ func _cut_front(dv: float) -> bool:
 	var p := Puppet.new(pbs, road, f0, line0 + off0, v0 + dv)
 	_start(ai, [p])
 	var col := CarCollision.new(); var run := Run.new()
-	var below := 0; var below_max := 0.0; var passed := false; var gaps := PackedFloat32Array()
+	var below := 0; var below_max := 0.0; var passed := false; var gaps := PackedFloat32Array(); var caught := false
 	while run.ticks < 30 * 8:
 		var t := run.ticks / 30.0
 		p.lat = AiRacecraft._line_at(ai, p.f) + lerpf(off0, off1, smoothstep(0.0, N_T, t))
 		_tick(ai, [p], col, run)
-		# the follow cap below the AI's speed (it would lift or brake for the car)
-		if ai.rc.why.begins_with("follow") and ai.rc.cap < c.v_long - 0.01:
+		# the follow cap below the AI's speed (it would lift or brake for the car) until the AI first reaches the car's
+		# speed (from then on it is a slower car: the AI, below its profile, follows it tight and passes it; since
+		# 2026-12-08 a pass starts only when the AI is really closing, no longer behind the faster car at the cut)
+		caught = caught or c.v_long >= p.v
+		if ai.rc.why.begins_with("follow") and ai.rc.cap < c.v_long - 0.01 and not (dv > 0.0 and caught):
 			below += 1; below_max = maxf(below_max, c.v_long - ai.rc.cap)
 		if _d(ai, p) < 0.0: passed = true
 		if run.ticks > 30 * 5: gaps.append(_d(ai, p) - c.crash.half.z - p.car.crash.half.z)
@@ -611,6 +624,29 @@ func _cut_front(dv: float) -> bool:
 	print("n cut-in %s (car %+.0f m/s, rear %.0f m ahead, cuts across in %.1f s to %.1f m into the AI's lane): AI v at the start %.1f m/s, min %.1f m/s, brake max %d, follow cap below the AI's speed %d ticks (max %.1f m/s), passed %s, bumper gap min %.1f m, at the end %.1f m, passes %d, %s: %s" % [
 		"faster" if dv > 0.0 else "slower", dv, N_GAP, N_T, N_OVER, v0, run.vmin, run.brk_max, below, below_max, passed,
 		run.bump_gap, g_end, ai.rc.passes, _flags(ai, run), "ok" if ok else "FAIL"])
+	return ok
+
+## o: a car on the AI's line just ahead that pulls away (faster than the AI and accelerating harder): no pass plan,
+## the AI stays on its line and does not brake.
+func _pull_away() -> bool:
+	var ai := _ai(220, 45.0)
+	var c := ai.car
+	var f0 := ai.car_f() + (2.0 * c.crash.half.z + PULL_GAP) / 6.0
+	var p := Puppet.new(pbs, road, f0, AiRacecraft._line_at(ai, f0), c.v_long + PULL_DV0)
+	_start(ai, [p])
+	var col := CarCollision.new(); var run := Run.new()
+	var pass_ticks := 0; var off_max := 0.0
+	while run.ticks < int(30 * PULL_SECONDS):
+		p.lat = AiRacecraft._line_at(ai, p.f)
+		p.v = maxf(p.v, c.v_long + PULL_DV0) + PULL_A / 30.0
+		_tick(ai, [p], col, run)
+		if ai.rc.plan == AiRacecraft.Plan.PASS: pass_ticks += 1
+		off_max = maxf(off_max, absf(road.lateral(c.segment, c.pos) - AiRacecraft._line_at(ai, ai.car_f())))
+	var gap_end := _d(ai, p) - c.crash.half.z - p.car.crash.half.z
+	var ok := _common(ai, run) and ai.rc.passes == 0 and pass_ticks == 0 and off_max <= PULL_LAT and run.brk_max == 0
+	print("o pulls away AL1 220 (car on the AI's line %.0f m ahead, at least %.0f m/s faster than the AI, speeding up at %.0f m/s^2): passes %d, pass ticks %d, off the line max %.2f m (<= %.1f), brake max %d, AI v %.1f -> %.1f m/s, gap at the end %.0f m, %s: %s" % [
+		PULL_GAP, PULL_DV0, PULL_A, ai.rc.passes, pass_ticks, off_max, PULL_LAT, run.brk_max, run.vmin, c.v_long, gap_end,
+		_flags(ai, run), "ok" if ok else "FAIL"])
 	return ok
 
 ## The middle of the road at fractional node f (m right of the node line).

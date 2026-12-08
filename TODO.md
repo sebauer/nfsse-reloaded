@@ -226,6 +226,15 @@ static reading, not checked by emulation or in the game.
   keep the reference, no contact winds up the yaw trim; squeezed against the verge: hold the edge with a light contact,
   then lift, then brake, never the gravel. AL1 shoulder 1.2 ... 1.8 s → 0.57 ... 0.73 s, speed loss up to 16.7 → 8.8 m/s.
   Checks `verify/ai_gravel.gd`, l / m in `verify/ai_racecraft.gd`.
+- [x] Racecraft: pass only when closing (owner, 2026-12-08, docs/AI_DRIVER.md "Racecraft", "Pass only when closing"): on
+  a full-throttle stretch the profile is the top speed, so a player accelerating away counted as slower; a 45 s pass ran
+  behind him on CY1 and its target flipped in a kink (lift and brake 84 → 79 m/s). Now a pass needs closing (or the
+  follow cap holding the AI back), ends when the car pulls away, re-plans only for a near encounter; the path is checked
+  from 1 m bumper gap with the AI's speeding up, and crossing close behind a car at its speed is held by the follow cap.
+  Check o in `verify/ai_racecraft.gd`.
+- [ ] To check in the game (owner): pull away from the AI after the start / on a straight: it should stay on its line
+  at full throttle (no side change behind you); follow it tight and let it pass: does it still pull out (it passes
+  only when it is faster or held back behind you)?
 - [ ] To check in the game (owner): push the AI onto the shoulder (side, at speed): it should leave it at once, without
   a visible twitch (`EXIT_GRIP` 0.85: the first steering tick can be a step of about 10 units); squeeze it slowly
   against the verge: it should hold the edge and lean on you lightly, not brake; cut in fast: it should brake. Tracks

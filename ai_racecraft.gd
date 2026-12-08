@@ -29,9 +29,11 @@
 ##   does not clear it or the squeeze is strong (a fast cut-in); never the gravel. Not when the AI is ahead of it.
 ## - In the way (_blocker): the nearest car ahead that the planned path runs into: the path (the running merge
 ##   included) where the AI will be when it reaches that car at the speeds now (bumper gap x v / closing speed, closing
-##   at least CLOSE_MIN) and while alongside it (at most OVERLAP_MAX m), against `lp`, closer than both half widths +
-##   CORRIDOR_MARGIN. A pass merge that is done by then is a way out, not an obstacle.
-## - Passing: the car in the way, slower than the AI's own profile there by PASS_DV, within reach (PASS_TRIGGER_T /
+##   at least CLOSE_MIN; from HIT_GAP bumper gap on, the AI speeding up by MEET_ACCEL while below its profile) and while
+##   alongside it (at most OVERLAP_MAX m), against `lp`, closer than both half widths + CORRIDOR_MARGIN. A pass merge
+##   that is done by then is a way out, not an obstacle.
+## - Passing: the car in the way, slower by PASS_DV than the AI's own profile there AND than the AI itself (it is really
+##   closing; or the AI is held back behind it by the follow cap: then its profile counts), within reach (PASS_TRIGGER_T /
 ##   _GAP): candidates left and right of every car in the pass window (PASS_MARGIN beside each), within the usable
 ##   range (AiDriver lat_lo / lat_hi: the verges less half a car width + 0.3 m) over the whole window, within the
 ##   alongside limits of cars up to SIDE_LONG + SIDE_PASS, clear of every other car in it and of faster cars coming
@@ -47,9 +49,10 @@
 ##   gap it cannot reach (it would cross the car's path), and with no gap at all it holds where it is instead of
 ##   steering on into the car. _hurry: a merge that would not be done before the car is reached is made harder (up to
 ##   MOVE_GRIP), beyond that it is an evasion (merge from the car's own place, braking only as much as it needs instead
-##   of the follow cap). The plan ends RETURN_GAP + RETURN_T x v past the car (back to the line), or when the car is no
-##   longer slower or the room ahead runs out before alongside (then REPLAN_TICKS before the next pass: no start / end
-##   flip-flop).
+##   of the follow cap). _repass only for a near encounter (the car within the pass trigger's reach: no side changes for
+##   a car 100 m ahead). The plan ends RETURN_GAP + RETURN_T x v past the car (back to the line), or when the car is no
+##   longer slower, pulls away (faster than the AI by PULL_DV, not alongside) or the room ahead runs out before
+##   alongside (then REPLAN_TICKS before the next pass: no start / end flip-flop).
 ## - Following (as tight as possible, owner 2026-12-08: no fixed distance or time gap): the car in the way caps the
 ##   target speed at its speed + the closing speed that can still be stopped within the bumper gap less FOLLOW_GAP,
 ##   after FOLLOW_REACT s of reaction, with FOLLOW_BRAKE of the calibrated braking deceleration x strength. The AI
@@ -88,7 +91,11 @@ const MOVE_ACCEL := 3.0            # m/s^2: lateral acceleration budget of the m
 const MOVE_GRIP := 0.9             # ... a pass up to this share of the grip left (strength x lateral limit - the line's curve)
 const SIDE_ACCEL := 6.0            # m/s^2: the same for moves of the alongside rule (away from a car)
 # --- passing
-const PASS_DV := 1.5               # m/s: the car ahead must be this much slower than the AI's profile at its place
+const PASS_DV := 1.5               # m/s: the car ahead must be this much slower than the AI's profile at its place and
+                                   # than the AI itself (closing; held back by the follow cap: its profile instead)
+const PULL_DV := 0.75              # m/s: a running pass ends when the car is this much faster than the AI (pulling away)
+                                   # and not alongside (0.5 PASS_DV; between the two the pass keeps going: hysteresis)
+const HELD_DV := 0.3               # m/s: the follow cap within this of the AI's speed holds it back behind that car
 const PASS_TRIGGER_T := 3.0        # s: plan a pass when the bumper gap closes within this (at the current closing speed)
 const PASS_TRIGGER_GAP := 29.0     # m: ... or when the bumper gap is below this ...
 const PASS_TRIGGER_GT := 0.5       # ... + this many seconds of the AI's speed
@@ -104,6 +111,9 @@ const SIDE_TIE := 0.3              # ... only this (a tie-break) past a car slow
 const SLOW_SHARE := 0.5
 const SWITCH_COST := 1.0           # m: a new pass target on the other side of the car than the running one costs this more
 const CLOSE_MIN := 1.0             # m/s: closing speed at least this when the meeting place is estimated
+const HIT_GAP := 1.0               # m: the path is checked from where the bumper gap is down to this (crossing close behind
+                                   # a car at an angle, the front corner touches its rear before the bumpers meet)
+const MEET_ACCEL := 2.0            # m/s^2: the AI below its profile speeds up this much on the way to a car ahead (_meet)
 const OVERLAP_MAX := 60.0          # m of the AI's travel alongside a car over which the planned path is checked
 const PREDICT_T := 1.5             # s: a car ahead's lateral place where the AI reaches it: its lateral speed for at most this ...
 const PREDICT_MAX := 3.0           # ... and at most this many m across (a car moving over goes about one lane, it stops there)
@@ -201,6 +211,8 @@ var _fl_tick := -10
 var _fl_vo := 0.0
 var _fl_v := 0.0                   # its own speed along the road last tick
 var _fl_dl := 0.0                  # its braking (filtered)
+var _held_car: CarModel = null     # the car whose follow cap held the AI back (cap < v + HELD_DV), and the tick
+var _held_tick := -10
 
 func _init() -> void:
 	rng.seed = 0x79d0a
@@ -209,7 +221,7 @@ func reset() -> void:
 	plan = Plan.NONE; plan_car = null; cap = INF; cap_dec = 0.0; honk_ticks = 0; honking = false
 	moves = 0; passes = 0; defends = 0; honks = 0; squeezed = 0; why = ""; obs.clear(); cap_lift = false
 	sq_holds = 0; sq_lifts = 0; sq_brakes = 0; _sq_lift = 0
-	_ticks = 0; _replan = 0; _def_corner = -999999; _fl_car = null; _fl_tick = -10
+	_ticks = 0; _replan = 0; _def_corner = -999999; _fl_car = null; _fl_tick = -10; _held_car = null; _held_tick = -10
 
 var active: bool:
 	get: return plan != Plan.NONE
@@ -469,9 +481,12 @@ func _maintain(ai: AiDriver, b: Dictionary) -> void:
 			else:
 				var past: bool = o.d < 0.0 and o.gap > RETURN_GAP + RETURN_T * absf(v)
 				var slower: bool = o.v < ai.profile_at(o.f) - 0.5 * PASS_DV
+				# pulling away (faster than the AI) and not alongside: nothing to pass, back to the line (2026-12-08: an
+				# accelerating car on a full-throttle stretch looked slower than the profile, vtop, and a 45 s pass ran)
+				var away: bool = o.v > v + PULL_DV
 				var room := _room(ai, _f, minf(maxf(o.d, 0.0) + 50.0, PASS_WINDOW_MAX))
 				var fits := plan_t >= room.x - 0.05 and plan_t <= room.y + 0.05
-				end = past or (o.gap > SIDE_LONG and o.d > 0.0 and (not slower or not fits))
+				end = past or (o.gap > SIDE_LONG and o.d > 0.0 and (not slower or away or not fits))
 		Plan.SIDE:
 			end = b.lo == -INF and b.hi == INF
 		Plan.DEFEND:
@@ -524,11 +539,20 @@ static func _off(o: Dictionary, x: float) -> float:
 static func _side(o: Dictionary, x: float) -> float:
 	return -1.0 if x < (o.lo + o.hi) * 0.5 else 1.0
 
-## Line length (m) the AI travels until its front reaches car o's rear at the speeds now (o ahead; closing at least
-## CLOSE_MIN): the bumper gap x v / closing speed (positions of both advance 1.25 x v).
+## Line length (m) the AI travels until its front is HIT_GAP short of car o's rear (o ahead; closing at least
+## CLOSE_MIN): the bumper gap x v / closing speed (positions of both advance 1.25 x v); while the AI is below its
+## profile there it speeds up (MEET_ACCEL) and gets there sooner. Without both a follower held at the leader's speed
+## (closing about 0) saw the meeting 100 m and more ahead, started a pass merge across close behind the car, sped up
+## once the follow cap let go and hit its rear corner while still crossing (2026-12-08, verify scenario n).
 func _meet(ai: AiDriver, o: Dictionary) -> float:
 	var v := maxf(ai.car.v_long, 0.0)
-	return maxf(o.gap, 0.0) * v / maxf(v - o.v, CLOSE_MIN)
+	# up to where the bumper gap is down to HIT_GAP after the AI's own move of this tick (the gap is seen before it)
+	var gap := maxf(o.gap - HIT_GAP - CarModel.POS_SCALE * v / CarModel.TICK, 0.0)
+	var c := maxf(v - o.v, CLOSE_MIN)
+	var a := MEET_ACCEL if ai.profile_at(o.f) > v + 1.0 else 0.0
+	if a <= 0.0 or gap <= 0.0: return gap * v / c
+	var t := (-c + sqrt(c * c + 2.0 * a * gap / CarModel.POS_SCALE)) / a     # 1.25 (c t + a t^2 / 2) = gap
+	return CarModel.POS_SCALE * (v * t + 0.5 * a * t * t)
 
 ## The fractional node `m` metres of line ahead of fractional node f.
 static func _f_ahead(ai: AiDriver, f: float, m: float) -> float:
@@ -568,9 +592,18 @@ func _repass(ai: AiDriver, b: Dictionary) -> void:
 	var o := _obs_of(plan_car)
 	if o.is_empty() or o.d <= 0.0 or o.gap <= 0.0: return
 	var bl := _blocker(ai)
-	if bl.is_empty(): return
+	if bl.is_empty() or not _near(ai, bl): return
 	if bl.car != plan_car or _off(bl, plan_t) < _hw + bl.hw + CORRIDOR_MARGIN:
 		_try_pass(ai, b, true)
+
+## Car o ahead within the pass trigger's reach: its bumper gap below PASS_TRIGGER_GAP + PASS_TRIGGER_GT x v, or closing
+## within PASS_TRIGGER_T. A running pass re-plans only for such a near encounter (before 2026-12-08 out to 400 m: the AI
+## switched sides behind a car 115 m ahead).
+func _near(ai: AiDriver, o: Dictionary) -> bool:
+	var v := ai.car.v_long
+	if o.gap <= PASS_TRIGGER_GAP + PASS_TRIGGER_GT * v: return true
+	var closing: float = v - o.v
+	return closing > 0.0 and o.gap / (1.25 * closing) <= PASS_TRIGGER_T
 
 ## After the plan is chosen: a pass merge that would not be done before the car is reached is made harder (up to
 ## MOVE_GRIP of the grip; HURRY); one that even that cannot make in time is an evasion (_evade): the move up to
@@ -606,11 +639,13 @@ func _hurry(ai: AiDriver) -> void:
 ## its speed (following). `m`: line metres to the meeting at the speeds now.
 func _evade(ai: AiDriver, o: Dictionary, t: float, v: float, m: float) -> Vector3:
 	var vc: float = v - o.v
-	if vc <= CLOSE_MIN: return Vector3(MOVE_ACCEL, 0.0, 0.0)
 	var side := _side(o, t)
 	var c: float = (o.hi if side > 0.0 else o.lo) + side * (_hw + o.hw + EVADE_MARGIN)
 	var dist := side * (c - _my_lat)
 	if dist <= 0.0: return Vector3(MOVE_ACCEL, 0.0, 0.0)              # clear already
+	# hardly closing (following it at about its speed): no evasion; the follow cap holds the AI behind the car while it
+	# moves across (before 2026-12-08 this counted as clear, and with no follow cap the AI sped up into its rear corner)
+	if vc <= CLOSE_MIN: return Vector3(-1.0, 0.0, 0.0)
 	var u := 1.25 * side * _my_vlat                                      # m/s across towards the gap (+) now
 	var g := _grip_accel(ai, v, m, EVADE_GRIP)
 	var bfull := ai.strength * ai.brake_decel(maxf(v, 1.0))
@@ -644,6 +679,11 @@ func _try_pass(ai: AiDriver, b: Dictionary, again := false) -> void:
 	var v := ai.car.v_long
 	var prof: float = ai.profile_at(bl.f)
 	if bl.v >= prof - PASS_DV: return                                   # not slower than the AI wants to be: follow
+	# a new pass only when the AI is really closing on it (2026-12-08: on a full-throttle stretch the profile is the top
+	# speed, so a car accelerating away looked slower and the AI started a pass behind a car pulling away); held back
+	# behind it by the follow cap (following tight at its speed) the profile alone counts
+	var held: bool = _held_car == bl.car and _ticks - _held_tick <= 2
+	if not again and not held and bl.v >= v - PASS_DV: return
 	var closing := maxf(v - bl.v, 0.1)
 	if not again and bl.gap > PASS_TRIGGER_GAP + PASS_TRIGGER_GT * v and bl.gap / (1.25 * closing) > PASS_TRIGGER_T: return
 	var plan_close := maxf(maxf(v, prof) - bl.v, PASS_DV)
@@ -805,6 +845,7 @@ func _follow(ai: AiDriver, v: float) -> void:
 	# a car pulling away (faster than the AI) is no threat even inside the margin: hold the speed, never slow down;
 	# only with the bumpers overlapping (a car cutting across the AI's nose) the AI drops back
 	if vo >= v and gap > 0.0: c = maxf(c, v)
+	if c < v + HELD_DV: _held_car = bl.car; _held_tick = _ticks
 	var dec := 0.0
 	if v > vo and v >= c - 0.5:
 		dec = minf(CarModel.POS_SCALE * (v - vo) * (v - vo) / (2.0 * maxf(room, 0.5)), 12.0)

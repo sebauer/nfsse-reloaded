@@ -592,7 +592,8 @@ the reference at the car to the rejoin (`AiDriver.rc_jump`, the quintic merge of
 to the racing line, and the line swings over the whole road on the straights (AL1 nodes 470 ... 560: +3.3 to −3.7
 m), so a constant offset does not hold a place beside a car; `offset` is still added under no plan. Kinds:
 - **pass**: beside the car ahead until `RETURN_GAP` 4 m + `RETURN_T` 0.3 s × v past it, then back to the line;
-  ended early when the car is no longer slower or the room runs out before the AI is alongside.
+  ended early when the car is no longer slower, pulls away (more than `PULL_DV` 0.75 m/s faster than the AI and not
+  alongside; since 2026-12-08) or the room runs out before the AI is alongside.
 - **side** (alongside rule): a car beside the AI whose bumpers overlap the AI's within `SIDE_LONG` 3 m (or a car in a
   lane beside that will within `SIDE_SOON` 1 s; a car in the same lane ahead or behind is followed or passed, not
   alongside): the reference over the next 1.5 s of travel must keep `SIDE_MARGIN` 0.6 m to it
@@ -619,14 +620,19 @@ m), so a constant offset does not hold a place beside a car; `offset` is still a
 
 **In the way** (`_blocker`, `_hits`): the nearest car ahead that the planned path runs into. The path (the plan's
 target or the line, the running merge included) is taken where the AI will be when its front reaches that car's rear
-at the speeds now (line metres = bumper gap × v / closing speed, closing at least `CLOSE_MIN` 1 m/s) and on over the
+(`_meet`: line metres = bumper gap × v / closing speed, closing at least `CLOSE_MIN` 1 m/s; since 2026-12-08 the gap less
+`HIT_GAP` 1 m and one tick of the AI's own travel, the gap is seen before its move, and with `MEET_ACCEL` 2 m/s² of
+speeding up while the AI is below its profile; the pass merges are planned to be done by that place too) and on over the
 stretch it is alongside (at most `OVERLAP_MAX` 60 m, every 6 m), against the car's `lp`: in the way when closer than
 both half widths + `CORRIDOR_MARGIN` 0.5 m. A running pass merge that is done by then is a way out, not an obstacle
 (before: the path was taken at the car's place now, merge included, so an unfinished merge counted as blocked).
 
-**Passing.** The car in the way is passed when it is slower than the AI's own profile at its place by `PASS_DV` 1.5 m/s
-and the gap closes within `PASS_TRIGGER_T` 3 s or is below `PASS_TRIGGER_GAP` 29 m + `PASS_TRIGGER_GT` 0.5 s × v (the old
-25 m + following gap, unchanged when the following gap went). Candidates:
+**Passing.** The car in the way is passed when it is slower by `PASS_DV` 1.5 m/s than the AI's own profile at its place
+and (since 2026-12-08) than the AI itself, i.e. the AI is really closing; held back behind it by the follow cap (the cap
+within `HELD_DV` 0.3 m/s of its speed: following tight) the profile alone counts. And the gap closes within
+`PASS_TRIGGER_T` 3 s or is below `PASS_TRIGGER_GAP` 29 m + `PASS_TRIGGER_GT` 0.5 s × v (the old 25 m + following gap,
+unchanged when the following gap went). Before 2026-12-08 only the profile counted: on a full-throttle stretch it is the
+top speed, so an accelerating player pulling away looked slower (CY1, see "Pass only when closing" below). Candidates:
 left and right of every car in the pass window (to `RETURN_GAP` past the car at the planned closing speed, at most
 `PASS_WINDOW_MAX` 400 m), `PASS_MARGIN` 1 m beside its `lp`; valid when inside the usable range (`lat_lo` / `lat_hi`:
 the verges less half a car + 0.3 m) over the whole window, within the alongside limits of the cars up to `SIDE_LONG` +
@@ -655,8 +661,12 @@ the verges less half a car + 0.3 m) over the whole window, within the alongside 
   what the line's curve leaves), is `EVADE_MARGIN` 0.3 m clear of the car's stretch when its front reaches the car's
   rear (the move need not be finished). Its merge starts from the car's own place and lateral slope (not from the
   reference, which a car at the grip lags behind) with that lateral budget; the follow cap is replaced by the
-  braking it needs (cap: v − the speed loss, with that deceleration as the brake's feed-forward).
-- While it runs (`_repass`, every tick, no wait): when the car moved into the planned path (the target within the
+  braking it needs (cap: v − the speed loss, with that deceleration as the brake's feed-forward). Closing by
+  `CLOSE_MIN` or less (following it at about its speed) is no evasion: the follow cap holds the AI behind the car
+  while it moves across (until 2026-12-08 this counted as clear: no follow cap, the AI sped up and hit the car's rear
+  corner while crossing close behind it).
+- While it runs (`_repass`, every tick, no wait; since 2026-12-08 only for a near encounter: the car within the pass
+  trigger's gap or closing within `PASS_TRIGGER_T`, before out to `PASS_WINDOW_MAX` 400 m): when the car moved into the planned path (the target within the
   corridor of its stretch) or another car is in the way: a new target in the same tick (the other side of the car
   costs `SWITCH_COST` 1 m: the hysteresis against flip-flopping); a running pass may squeeze a gap at the edge of the
   room to `CORRIDOR_MARGIN`. It does not change to a gap it cannot reach (it would cross the car's path; it keeps
@@ -737,7 +747,8 @@ along the road, ticked like main.gd's lockstep with the collisions):
 | k: the same before the right-hander at 1055 (car at 42 m/s from node 1020, at most 0.9 of the AI's profile) | before and now: passed (4.4 ... 3.8 s / 4.6 ... 4.3 s), 0 contacts, v min 40.4 m/s = the AI's own corner minimum |
 | l: a car beside on the right (0.9 m between the sides, AL1 straight from node 214, the AI's line 1.3 m from the left verge) moves across at 0.5 m/s until it takes 0.2 m of the AI's place at the tarmac's edge, level with the AI (its speed the AI's, at least the start speed) (2026-12-08) | before: dropped back with the brake (v 45.9 → 41.0 m/s, brake 200, 26 light contacts, ended 8 m behind it); now: holds the edge (lateral min −4.14 m, verge −5), v min 46.0 m/s, no brake, 85 light contacts (impulse at most 0.13), never on the shoulder, no crash |
 | m: a car beside on the right, 4 m ahead, cuts across in 0.8 s (about 4 m/s) until it takes 1 m of the AI's place at the edge (2026-12-08) | before and now: brakes (pedal 200, 45.9 → 41.2 m/s; with the tight following 43.8 m/s), lets it in, 0 contacts, never on the shoulder |
-| n: a car beside the AI's line, rear 2 m ahead of the AI's front, cuts across in 1 s until it overlaps the AI's lane by 0.4 m (AL1 straight from node 220), 3 m/s faster / slower (2026-12-08) | faster: brake 0, the follow cap never below the AI's speed, v 46.1 → min 46.2 m/s, 0 contacts (then passes it); slower: brakes for the cut (pedal 200, 46.1 → 41.5 m/s), follows 0.3 ... 1.1 m behind, then passes it on the left, 0 contacts |
+| n: a car beside the AI's line, rear 2 m ahead of the AI's front, cuts across in 1 s until it overlaps the AI's lane by 0.4 m (AL1 straight from node 220), 3 m/s faster / slower (2026-12-08) | faster: brake 0, the follow cap never below the AI's speed until the AI first reaches the car's speed, v 46.1 → min 46.2 m/s, 0 contacts (then catches it, the car being slower than its profile, follows it tight and passes it); slower: brakes for the cut (pedal 200, 46.1 → 41.8 m/s), follows 0.3 ... 1.1 m behind, then passes it on the left, 0 contacts |
+| o: a car on the AI's line 15 m ahead (AL1 straight from node 220), always at least 2 m/s faster than the AI, speeding up at 1 m/s² (2026-12-08) | before: 2 passes (294 ticks of pass plan), up to 3.8 m off the line; now: no pass, at most 0.08 m off the line, brake 0, 0 contacts |
 
 The scripted cars head along their own path since the pass rework (a lateral move shows in their velocity, as a
 driven car's would; `lp` needs it); b ... f gave the same values as before. The cut-in fix changed only f on (v min
@@ -785,6 +796,18 @@ counted from their starts since a follower close behind honks one after the othe
 (the attacker moving back in front at the end no longer brakes it); i passed after 7.4 s (7.6), bumper gap min 8.6 m
 (11.0); m v min 41.2 → 43.8 m/s (it drops back only as far as the overlap needs); n new.
 
+**Pass only when closing** (owner, 2026-12-08). CY1, LDIABL against LDIABL (the "player" an `AiDriver` at 0.95 from
+the player's grid place, the AI at 0.95 with the rubber band): at 10.9 s a pass plan started against the faster player
+(37.9 vs 30.3 m/s: the profile there is the top speed) and ran 45 s while the player stayed within 200 m; at nodes 529
+... 541 its target flipped from +1.3 to +8.7 m in a kink, the path cap and the merge made the AI lift and brake (pedal
+121) from 84.3 to 79.0 m/s, and the gap grew from 115 to 143 m by 50 s. Fix: a new pass needs closing (or the follow cap
+holding the AI back), a running pass ends when the car pulls away, `_repass` only re-plans for a near encounter.
+Through nodes 520 ... 545: before 83.9 → 79.0 → 79.1 m/s, brake up to 141, gap 115.0 → 119.6 m (140 m at 50 s, 173 m at
+60 s); now 84.2 → 85.1 m/s at full throttle on the line, gap 105.3 → 103.7 m (96 m at 50 s, 84 m at 60 s); no pass plan
+in the 60 s. The other cases (`verify/ai_racecraft.gd`): a ... m unchanged in outcome; f defend on v min 39.6 → 38.8 m/s
+(as before the tight following: the attacker moving back in front of the AI at the end is followed a little earlier, `HIT_GAP`), g 4 → 3 moves, i passed after
+7.5 s (7.4), n faster now follows and then passes the car once it has caught it (see n); driving alone identical.
+
 | constant | default | meaning |
 |---|---|---|
 | `LOOK_AHEAD` / `LOOK_BEHIND` | 200 / 80 m | other cars counted within this along the line |
@@ -796,6 +819,7 @@ counted from their starts since a follower close behind honks one after the othe
 | `MOVE_GRIP` | 0.9 | a pass merge up to this share of the grip the line's curve leaves (strength × lateral limit − curve) |
 | `HURRY` | 0.9 | a running pass merge is made harder when that shortens it below this share of the rest |
 | `CLOSE_MIN` / `OVERLAP_MAX` | 1 m/s / 60 m | meeting place: closing at least this; the path checked this far alongside the car |
+| `HIT_GAP` / `MEET_ACCEL` | 1 m / 2 m/s² | meeting place: where the bumper gap is down to this (after the AI's move of the tick); the AI below its profile speeds up this much on the way |
 | `PREDICT_T` / `PREDICT_MAX` | 1.5 s / 3 m | a car ahead's lateral speed counts for at most this long / this far (its place where the AI reaches it) |
 | `LAT_STOP` | 15 m/s² | a car moving across can end its move this hard at most (the near end of its stretch) |
 | `EVADE_GRIP` / `EVADE_BRAKE` / `EVADE_EFF` | 1.0 / 0.8 / 0.6 | evasion: share of the grip left for the move / of strength × braking at most / of the lateral acceleration the estimate counts on |
@@ -805,7 +829,9 @@ counted from their starts since a follower close behind honks one after the othe
 | `SIDE_PASS` | 2 m | a pass target keeps the alongside limits of cars up to `SIDE_LONG` + this |
 | `SIDE_TIE` / `SLOW_SHARE` | 0.3 m / 0.5 | past a car slower than this share of the profile the corner's side is only this (a tie-break) |
 | `SWITCH_COST` | 1 m | a new target on the other side of the car than the running pass |
-| `PASS_DV` | 1.5 m/s | the car ahead this much slower than the AI's profile: pass |
+| `PASS_DV` | 1.5 m/s | the car ahead this much slower than the AI's profile and than the AI itself (closing): pass |
+| `HELD_DV` | 0.3 m/s | the follow cap within this of the AI's speed: held back behind that car (then the profile alone counts for a pass) |
+| `PULL_DV` | 0.75 m/s | a running pass ends when the car is this much faster than the AI (pulling away) and not alongside |
 | `PASS_TRIGGER_T` / `PASS_TRIGGER_GAP` / `PASS_TRIGGER_GT` | 3 s / 29 m / 0.5 s | plan the pass when the gap closes within this, or is below this + this × v |
 | `PASS_WINDOW_MAX` | 400 m | room and other cars checked this far |
 | `RETURN_GAP` / `RETURN_T` | 4 m / 0.3 s | past the car by this (+ this × v) before going back to the line |
