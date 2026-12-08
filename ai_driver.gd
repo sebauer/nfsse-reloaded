@@ -116,6 +116,14 @@ const US_ERR_RANGE := 1.5          # ... full effect this much further out
 const US_BRAKE := 0.2              # brake pedal (x 255) at full effect: light (front_flags 4 caps the brake at 0.3 anyway)
 const US_OVER := 1.3               # the car turns more than this x the wanted yaw curvature: no understeer response
 const US_DECAY := 0.9              # per tick: the effect fades (about 0.3 s) once the front grips again
+const US_T := 1.0                  # s: the yaw-ratio rule predicts the outward drift over this time ...
+const US_HALF_W := 0.95            # ... of the car's side (half a car width, m) towards the outside verge ...
+const US_SPARE_FULL := 0.3         # ... and acts fully when the room left after the drift is below this (m) ...
+const US_SPARE_NONE := 1.5         # ... not at all above this (m; smooth between)
+const CREST_LOSS_FREE := 0.05      # per m/s: this much of a crest's grip loss (grip_c < 0) the curve limits ignore (the
+                                   # game's slope step of 2 units, 0.049: AL1 nodes 650 ... 668) ...
+const CREST_LOSS_SHARE := 1.0      # ... and this share of the rest they count (0: a take-off crest like TR7 node 956 went
+                                   # 42 instead of 34 m/s, the car landed in the next corner and spun; see docs)
 # rejoin (docs/AI_DRIVER.md "Rejoin"): the merge back onto the line
 const REJOIN_ACCEL := 2.0          # m/s^2: lateral acceleration budget of the merge (at the planned speed)
 const REJOIN_K := 5.77             # max |d2/dt2| of the quintic's value basis (1 - 10 t^3 + 15 t^4 - 6 t^5)
@@ -626,6 +634,7 @@ func grip_c(i: int) -> float:
 		var step := (_slope_med(b) - _slope_med(a)) / float(b - a)
 		c = sin(floorf(roundf(step * 16384.0 / TAU) / 16.0) * TAU / 1024.0) * 4.0
 	if c > 0.0: c *= 1.5 * 0.5
+	else: c = minf(c + CREST_LOSS_FREE, 0.0) * CREST_LOSS_SHARE
 	var bank := absf(asin(clampf(road.right[i].y, -1.0, 1.0)))
 	return c + bank / CarModel.ANGLE_UNIT / 64.0 * 0.5
 
@@ -932,7 +941,7 @@ func inputs() -> Array:
 		var less := tr * kyaw < 0.0
 		steer_trim = clampf(tr, -TRIM_LESS if less else -TRIM_MAX, TRIM_MAX if not less else TRIM_LESS) if kyaw != 0.0 \
 			else clampf(tr, -TRIM_MAX, TRIM_MAX)
-		us = _understeer(kyaw, kact, kline, err_r)
+		us = _understeer(kyaw, kact, kline, err_r, psi, v)
 	else:
 		steer_trim *= 0.9
 	us_level = 0.0 if us < 0.0 else maxf(us, us_level * US_DECAY)
@@ -977,15 +986,19 @@ func inputs() -> Array:
 
 ## Understeer this tick (0 ... 1): the car turns clearly less than the steering asks for (yaw rate / v below US_RATIO
 ## of the wanted yaw curvature) while the steering is at its limit (front axle sliding, front_flags 4; the yaw trim at
-## TRIM_MAX; the steering near the lock); or, in a corner of the line, the car is more than US_ERR outside the
-## reference and still moving out.
-func _understeer(kyaw: float, kact: float, kline: float, err_r: float) -> float:
+## TRIM_MAX; the steering near the lock), weighted by how near that brings the car to the outside verge (_us_danger);
+## or, in a corner of the line, the car is more than US_ERR outside the reference and still moving out (not weighted:
+## it measures a real deviation, and weighted the shoulder ticks of the 128 runs doubled, 16 -> 32).
+func _understeer(kyaw: float, kact: float, kline: float, err_r: float, psi: float, v: float) -> float:
 	var u := 0.0
 	var at_limit := car.front_flags & 4 != 0 or absf(car.steer) >= US_LOCK or _eff_capped \
 		or (absf(steer_trim) >= TRIM_MAX * 0.95 and signf(steer_trim) == signf(kyaw))
 	if absf(kyaw) > US_K_MIN and at_limit:
 		var ratio := kact * signf(kyaw) / absf(kyaw)
 		u = clampf((US_RATIO - ratio) / US_RANGE, 0.0, 1.0)
+		# only when the shortfall would carry the car near the outside verge (_us_danger): a front at its limit with room
+		# to spare costs nothing (2026-12-08)
+		if u > 0.0: u *= _us_danger(kyaw, kact, psi, v)
 	var outward := err_r * signf(kline)            # + = outside the reference (left corner: right of it)
 	# the car turning less into the corner than wanted (not when it already turns more: the tail is coming round)
 	var turns_in := kact * signf(kline)
@@ -996,6 +1009,22 @@ func _understeer(kyaw: float, kact: float, kline: float, err_r: float) -> float:
 	# oversteer (the car turns clearly more than wanted, e.g. after the lift: 911 on AL3): the response ends at once
 	if absf(kyaw) > US_K_MIN and kact * signf(kyaw) > US_OVER * absf(kyaw): u = -1.0
 	return u
+
+## How near the understeer brings the car to the outside verge (0 ... 1, the yaw-ratio rule's weight): the outward drift
+## over US_T predicted from the curvature shortfall (kyaw - kact, 0.5 dk v^2 T^2) and the car's outward course against
+## the reference (v sin psi x T), against the room from the car's side to the outside verge (the narrowest over that
+## travel). Full when the room left is below US_SPARE_FULL, none above US_SPARE_NONE.
+func _us_danger(kyaw: float, kact: float, psi: float, v: float) -> float:
+	var side := signf(kyaw)                         # + = left turn: the outside is the right verge
+	var dk := maxf((kyaw - kact) * side, 0.0)
+	var drift := 0.5 * dk * v * v * US_T * US_T - side * v * sin(psi) * US_T
+	var lat := road.lateral(car.segment, car.pos)   # m right of the node line
+	var room := INF
+	for k in int(ceilf(v * US_T / 6.0)) + 1:
+		var n := road.node(car.segment + k)
+		room = minf(room, road.verge_r[n] - lat if side > 0.0 else road.verge_l[n] + lat)
+	var spare := room - US_HALF_W - maxf(drift, 0.0)
+	return clampf((US_SPARE_NONE - spare) / (US_SPARE_NONE - US_SPARE_FULL), 0.0, 1.0)
 
 static func _pedal(x: float) -> int:
 	return int(round(clampf(x, 0.0, 1.0) * 255.0))

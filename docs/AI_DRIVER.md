@@ -96,7 +96,8 @@ partly). `build_ms` holds it; `verify/ai_drive.gd` prints it.
 1. Curve limit per node: the highest v with `strength × (lat(v) + c × v) ≥ |curvature| × v²` (curvature of the line
    averaged over ±2 nodes). `c` (`grip_c`) is the road's grip change of `CarModel._track_bonus` (0x4071c) per m/s:
    vertical curvature × 4 over 5 nodes (slope with single-node glitches taken out: TR4 node 436 has slope −0.35
-   between 0.07s), losses over crests fully, gains (dips, banks: |roll| / 64) half.
+   between 0.07s), gains (dips, banks: |roll| / 64) half; of a loss over a crest the first `CREST_LOSS_FREE` 0.05 per
+   m/s are ignored, the rest counts (`CREST_LOSS_SHARE` 1.0). See "Crest corners" below.
 2. Open roads: the profile ends at the finish line (`RaceEnd.finish_segment`): every node past it gets the top speed
    and no crest check, so nothing beyond the line (no stop, no curve, crest or flight cap) slows the car before it;
    the limits of the nodes before the line apply as usual (a flight that lands past the line still has to stay on
@@ -201,6 +202,54 @@ leaves no brake at the limit). Not past the finish line, not during the countdow
 - Never while the car turns more than `US_OVER` 1.3 × the wanted curvature (the tail coming round, e.g. the 911 after a
   lift): the level drops to 0 at once.
 The speed profile is unchanged: the response costs only where the car would slide (128 runs at 0.88: 17622 → 17640 s).
+
+Since 2026-12-08 the yaw-ratio rule acts only where the understeer is a real danger (the owner: correct it only when it
+puts the car near the track limit / gravel). `_us_danger()` weights it 0 ... 1:
+- predicted outward drift over `US_T` 1 s: 0.5 × (kyaw − kact) × v² × T² (the curvature shortfall, towards the
+  outside of the wanted turn) + the car's outward course against the reference, −side × v × sin ψ × T;
+- room: from the car's centre to the outside verge, the narrowest over the nodes of that travel (v × T / 6 m + 1),
+  less `US_HALF_W` 0.95 m (half a car width);
+- spare = room − max(drift, 0): full response below `US_SPARE_FULL` 0.3 m, none above `US_SPARE_NONE` 1.5 m, linear
+  between.
+The error rule (`US_ERR`) is not weighted: it measures a real deviation (more than 1 m outside the reference and still
+moving out), and weighting it with the same danger doubled the shoulder ticks of the 128 runs (16 → 32, see "Crest
+corners"). The oversteer exit is unchanged. Ungated, the yaw-ratio rule fired with plenty of room: on AL2 the ANSX had
+161 rule ticks, 152 of them with danger < 1 (most 0). The 128 runs with the crest change below: ungated 17308.2 s and
+71 shoulder ticks, gated 17303.1 s and 16.
+
+## Crest corners (2026-12-08)
+
+AL1 nodes 650 ... 668: a left-hander over a crest. The profile counted the crest's grip loss fully (`grip_c` −0.048 per
+m/s, the game's slope step of 2 units) on top of the strength margin and capped node 662 at 46 m/s: the ZR1 braked
+from 48.4 to 45.6 m/s (pedal 34) for nothing; with the loss left out it drives through at full throttle 0.39 m from
+the verge (no shoulder, no wall). A share of the loss alone did not work:
+- share 0: 0 wall ticks, 0 recoveries in the 128 runs, but the loss is real at sharper crests: TR7 node 952 ... 958
+  (`grip_c` −0.47, a take-off) went 42 instead of 34 m/s, the 911 landed in the next corner (node 976) and spun to
+  5 m/s; TR3 node 765 ... 776 (−0.11) 4 ... 6 m outside the reference; shoulder ticks 19 → 35, max error to the
+  reference 4.1 → 8.0 m;
+- share 0.5: still braking at AL1 (ZR1 pedal 10, Diablo 32) and the same TR7 / TR3 errors.
+So the first `CREST_LOSS_FREE` 0.05 per m/s of a crest's loss are ignored (the strength margin and the tyres absorb a
+slope step of 2 units; AL1 650 ... 668 is exactly that) and the rest counts fully (`CREST_LOSS_SHARE` 1.0). The rubber
+band's profiles (`_build_alt`) go through the same `v_for_curv` / `grip_c`, so they get it too.
+
+AL1 nodes 640 → 690, solo, default strength 0.93:
+
+| car | before: time, exit, verge margin, brake | after |
+|---|---|---|
+| ZR1 | 4.97 s, 50.0 m/s, 0.06 m, 34 | 4.77 s, 51.9 m/s, 0.33 m, 0 |
+| Viper | 4.70 s, 52.2 m/s, 0.30 m, 38 | 4.53 s, 54.3 m/s, 0.36 m, 0 |
+| Diablo | 4.83 s, 51.7 m/s, 0.32 m, 61 | 4.57 s, 54.6 m/s, 0.37 m, 0 |
+
+(verge margin: the car's side to the nearer verge, m; the cars also arrive 1 ... 1.7 m/s faster, the profile before the
+corner is higher.) `verify/ai_drive.gd` checks it (crest corner check: ZR1, brake pedal ≤ 10, no shoulder, no wall).
+
+128 runs (`ai_drive.gd --all`, 0.93), before → after (crest dead band + understeer gating): 17430.8 → 17303.1 s
+(−0.7 %), wall ticks 0 → 0, recoveries 0 → 0, shoulder ticks 19 → 16, steering reversals max 96 → 103 (mean 56 → 57),
+max error to the reference 4.14 → 5.32 m (TR5 F512TR). Run-in (reported only): CL2 911 loses 0.5 m/s without braking
+in the last 300 m (65.4 → 64.9, was 63.3 → 63.3). Racecraft case i (`verify/ai_racecraft.gd`: a car braking to a stop
+on the AI's line from node 1029) now ends with 1 contact: the AI arrives 2 m/s faster (the crest at node 1060 no longer
+caps the profile at 42.8 but 45.8 m/s), passes on the left, and the car, following its line through the S, moves left
+into it (the known limit "a car swerving across the AI's side while it is alongside can still be hit").
 
 ## Start (2026-12-07)
 
