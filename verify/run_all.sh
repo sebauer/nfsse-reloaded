@@ -5,6 +5,7 @@
 #   (race simulation on: countdown, shift keys ignored until the green light, lights; off: drives at once),
 #   horizon (every track with a horizon picture sets the sky, picture placed across the horizon line),
 #   car material maps (materials/<CAR>.json valid and complete for every exported car, "Car materials" switch),
+#   chase camera between ticks (no 30 Hz jitter, look back rigid in the car frame),
 #   tunnel sound fade (Reloaded only, needs tracks AL3 and TR6: off = the game's hard switch, on = ramps),
 #   animated props (every track with <T>_anim.json from toolkit/nfsse/fam.py anim: frames loaded, frame by the clock).
 #   --emu (or automatically when the venv verify/emu/out/venv exists and NFS.EXE is found):
@@ -38,6 +39,7 @@ run race_end.gd --check
 run race_start.gd --check
 run horizon.gd --check
 run car_materials.gd --check
+run camera_jitter.gd --check
 [ -e "$ROOT/tracks/TR1/TR1_road.json" ] && run tunnel_light.gd --track=TR1 --check
 [ -e "$ROOT/tracks/AL3/AL3_road.json" ] && [ -e "$ROOT/tracks/TR6/TR6_road.json" ] && run tunnel_fade.gd --check
 ls "$ROOT"/tracks/*/*_anim.json >/dev/null 2>&1 && run prop_anim.gd --check
