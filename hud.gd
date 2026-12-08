@@ -458,10 +458,14 @@ func _draw_map() -> void:
 	var n0 := road.pos[seg]; var h := road.heading[seg]
 	var fwd := Vector2(sin(h), cos(h)); var rgt := Vector2(-cos(h), sin(h))   # Reloaded (x, z)
 	# map offset (x right, y forward, in map pixels) of node n from the player's node
-	var off := func(n: int) -> Vector2:
+	var off0 := func(n: int) -> Vector2:
 		var p := road.pos[road.node(n)]
 		var dp := Vector2(p.x - n0.x, p.z - n0.z)
 		return Vector2(dp.dot(rgt), dp.dot(fwd)) / MAP_UNITS_PER_PX
+	# Reloaded: the map scrolls with the player's place between its node and the next (the game steps it per node), so
+	# the road and the other cars' dots (also between their nodes) move smoothly instead of jittering
+	var pl := _map_off_smooth(off0, car)
+	var off := func(n: int) -> Vector2: return off0.call(n) - pl
 	var st: Array = MAP_STEPS.get(road.track_name.to_upper(), MAP_STEPS[""])
 	var last := finish_node() + MAP_PAST_FINISH                     # open roads: the end of the drawn road
 	var pts := PackedVector2Array()
@@ -490,7 +494,7 @@ func _draw_map() -> void:
 		var c: CarModel = e2.car; var slot := int(e2.slot)
 		var col: Color = MAP_SLOT_COLOURS[slot % MAP_SLOT_COLOURS.size()]
 		var d := _node_gap(c.segment, car.segment)
-		var q: Vector2 = off.call(c.segment)
+		var q := _map_off_smooth(off, c)
 		if absi(d) <= int(st[3]) and absf(q.x) < MAP_BOX.x and absf(q.y) < MAP_BOX.y:
 			_map_dot(MAP_DOT_CENTRE + Vector2(q.x, -q.y), col)
 			continue
@@ -508,7 +512,7 @@ func _draw_map() -> void:
 	if _police_blink > 10: _police_blink = 0
 	if mode == 1 and not police.is_empty():
 		var pc: CarModel = police.car
-		var q: Vector2 = off.call(pc.segment)
+		var q := _map_off_smooth(off, pc)
 		if absi(_node_gap(pc.segment, car.segment)) < MAP_POLICE_NODES and absf(q.x) < MAP_POLICE_BOX.x \
 				and absf(q.y) < MAP_POLICE_BOX.y:
 			_map_dot(MAP_DOT_CENTRE + Vector2(q.x, -q.y), MAP_SLOT_COLOURS[0] if _police_blink > 5 else MAP_INDEX_252)
@@ -527,9 +531,19 @@ func _node_gap(a: int, b: int) -> int:
 	if road.closed: d = posmod(d + half, road.count) - half
 	return d
 
-## A car dot of 0x32ac0 at map pixel p: 7 x 5 rect, 3-px rows above and below, the ring 'pos1' over it.
+## Map offset of car `c`: the game puts a dot on its node (6 m steps) and the map's pixel grid; Reloaded
+## interpolates between its node and the next by the car's place along the road, so a dot glides instead of jittering.
+func _map_off_smooth(off: Callable, c: CarModel) -> Vector2:
+	var s := road.node(c.segment)
+	var a: Vector2 = off.call(s); var b: Vector2 = off.call(s + 1)
+	var len := road.pos[road.node(s + 1)].distance_to(road.pos[s])
+	var t := clampf(road.along(s, c.pos) / maxf(len, 0.01), 0.0, 1.0)
+	return a.lerp(b, t)
+
+## A car dot of 0x32ac0 at map pixel p: 7 x 5 rect, 3-px rows above and below, the ring 'pos1' over it. Reloaded:
+## at sub-pixel places (no floor to the map's pixel grid), so a moving dot does not jump by whole map pixels.
 func _map_dot(p: Vector2, col: Color) -> void:
-	var x := floorf(p.x); var y := floorf(p.y)
+	var x := p.x; var y := p.y
 	_map.draw_rect(Rect2(x - 3, y - 3, 7, 5), col)
 	_map.draw_rect(Rect2(x - 1, y - 4, 3, 1), col)
 	_map.draw_rect(Rect2(x - 1, y + 2, 3, 1), col)
