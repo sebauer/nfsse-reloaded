@@ -21,7 +21,10 @@ static reading, not checked by emulation or in the game.
   - **missing** the traffic check `0x1d7fd` (timer = 1 when a car approaches), car-to-car contact in mode 4,
     non-player cars in mode 4 (rpm to 1500 for car 1 `[0x5c270]`).
   - **missing** the crash camera (`[0x65c98]` = 60 in `0x1d7db`, read at `0x14aa9`): Reloaded leaves the
-    inside views and keeps the chase camera level; the game's mode 60 is not traced.
+    inside views and keeps the chase camera level; the game's mode 60 is not traced. With it: the "at most 6 m
+    above ground" clamp of the chase update (`0x13e9a`), which acts only when car `+0x88` -> `+0x512` = 4, most
+    likely the crash mode (rigid body, `0x1cfe0`; **unconfirmed** that `+0x88` points to a car struct): never in
+    normal driving.
   - Impact sound (`0x52e40` type 4 = slot 37 / type 2 = slot by impulse × 20, `0x52c38`) is played by car_sound.gd
     (emulated: `verify/emu/crash.py` impact ticks / impulses, `sound.py oneshots` slot / volume / pan). Left:
     slide sound in the crash **approx**.
@@ -283,8 +286,6 @@ static reading, not checked by emulation or in the game.
   target of the visual suspension (Modernisation), which tilts the body without the wheels.
 - [ ] Rear-view mirror: own view record (view object `0xe8e28`), camera position and left-right flip **approx**;
   shares the horizon scale with the main view.
-- [ ] Chase views: horizon at about 48 % of the 4:3 frame vs about 44 % in the game (the game draws a
-  640x384 window below the 32-row bar).
 - [x] 2026-12-07 (EXE check: the slope term `0x13dbe` and the offset turned by the car's pitch are game-faithful,
   confirmed by disassembly; chase far ~3.9 m above the car at −10 %, 2.8 m level, ~1.95 m at +10 %. The visible
   bobbing was the 30 Hz tick staircase, fixed with the jitter item above; confirmed by the author in the
@@ -296,8 +297,9 @@ static reading, not checked by emulation or in the game.
   turn; `--lookback` for screenshots; docs/GRAPHICS.md, `verify/camera_jitter.gd`; confirmed by the author
   in the game 2026-12-07) Look back (B) while driving uphill puts the camera below the road surface, so nothing is visible
   (the author, 2026-12-07).
-- [ ] Chase camera: the "at most 6 m above ground" clamp (`0x13e9a`) **missing**; whether `0x136b0` runs per
-  tick or per frame is **unconfirmed**. Road cameras (modes 4+) **missing**.
+- [ ] Road cameras (modes 4+, other cars and replays) **missing**; only useful once Reloaded has opponents or
+  replays. (Whether `0x136b0` runs per tick or per frame stays untraced; since 2026-12-07 it no longer matters for
+  the picture: the camera is interpolated between ticks and the heading easing is normalised to 30 Hz.)
 - [ ] Cockpit: radar lights stay dark (no police); speedometer always mph; needles not snapped to pixels;
   gear lever animation **unconfirmed**; in-cockpit key toggles and texts (`0x2f644`, `0x30d8c`) **missing**.
 - [x] Car model: the game's high-poly model from the CFM (`toolkit/nfsse/cfm.py`, `car_mesh.gd`), every car with an export,
