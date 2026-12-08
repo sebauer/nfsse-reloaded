@@ -158,10 +158,10 @@ const FINISH_GRIP := 2.0          # open roads past the finish line: CarModel.gr
 # (smoothstep) to full at RB_FULL and follows that target with a first-order lag of RB_TAU seconds.
 # The defaults of the static rb_* variables below (the live knobs; rb_reset() restores these).
 const RB_DEAD := 20.0              # m: dead zone either side, no effect
-const RB_FULL := 150.0             # m: full effect from this gap on
+const RB_FULL := 180.0             # m: full effect from this gap on (the owner's tuning, 2026-12-08)
 const RB_TAU := 1.0                # s: time constant of the filter on k (no steps, no oscillation)
 const RB_STRENGTH_AHEAD := 0.12    # ahead: strength lowered by up to this (absolute; at least 0.3): corners and braking
-const RB_SPEED_AHEAD := 0.20       # ahead: target speed capped at (1 - this) x cap_ref() at full effect (straights)
+const RB_SPEED_AHEAD := 0.18       # ahead (the owner's tuning, 2026-12-08): target speed capped at (1 - this) x cap_ref() at full effect (straights)
 const RB_GRIP_BEHIND := 0.12       # behind: CarModel.grip_scale up to 1 + this; the behind profile is built for it
 const RB_POWER_BEHIND := 0.12      # behind: engine power + up to this (CarModel.power_scale), on straights
 const RB_POWER_LAT := [0.3, 0.6]   # power: full while the curve ahead uses less than [0] of the lateral limit, none above [1]
@@ -173,7 +173,7 @@ const RB_SPEED_FAR := 0.15         # ... by up to this x rb_strong (rb_strong 1:
 const RB_PERF_FULL := 0.15         # performance advantage of the opponent's car (fraction) for rb_strong = 1
 # (the cap's reference speed also moves from the opponent's top speed towards the player car's, by rb_strong)
 const RB_NODE_LEN := 6.0           # m per road node (the gap is counted in nodes)
-const STRENGTH_DEFAULT := 0.95     # the opponent's strength (race setup, --strength=): the owner's choice (2026-12-07), margin under 0.98, the highest with 0 wall ticks in all 128 runs, also with the rubber band's behind boost (docs/AI_DRIVER.md)
+const STRENGTH_DEFAULT := 0.92     # the opponent's strength (race setup, --strength=): the owner's choice (2026-12-08, was 0.95), margin under 0.98, the highest with 0 wall ticks in all 128 runs, also with the rubber band's behind boost (docs/AI_DRIVER.md)
 
 # The rubber band's live knobs (shared by every driver; main.gd's "Rubber band" section). rb_strength_ahead,
 # rb_grip_behind and rb_power_behind shape the two extra profiles and are taken over only when they are built

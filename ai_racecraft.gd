@@ -71,6 +71,9 @@
 ##   nodes g >= 1, in the same lane (the cars' widths overlap across the road), and |speed| > HORN_V_PER_NODE x g
 ##   m/s (gap below 0.3 s at 6 m per node). One honk at a time, HORN_LEN + random(HORN_RAND) ticks (0x80a60); the next
 ##   one only after it ended (while blocked: a series of short honks with gaps of 0 ... 3 ticks, as in the game).
+##   Reloaded limit (the owner's, 2026-12-08; the game honks without end behind a slow player): a series lasts at most
+##   HORN_BURST s (the running honk is cut there) and ends HORN_END s after its last honk started; then HORN_COOLDOWN s
+##   without a honk, whatever happens.
 ##   `honking` per tick; the sound is main.gd's (CarSound.ai_horn: the opponent bank's slot 65, 0x80974).
 class_name AiRacecraft
 extends RefCounted
@@ -164,6 +167,9 @@ const HORN_CHECK := 4              # ticks between checks (the planner 0x7a040 r
 const HORN_V_PER_NODE := 20.0      # m/s per node of gap (|speed| > 20 x gap: < 0.3 s at 6 m per node)
 const HORN_LEN := 5                # ticks of a honk ...
 const HORN_RAND := 15              # ... + random(15) ([0xdf48], [0xdf4c])
+const HORN_BURST := 2.5            # s: Reloaded: a series of honks lasts at most this (from its first honk) ...
+const HORN_END := 1.0              # s: ... and ends this long after its last honk started (no longer close) ...
+const HORN_COOLDOWN := 6.0         # s: ... then no honk for this long
 
 enum Plan { NONE, PASS, SIDE, DEFEND }
 const PLAN_NAMES := ["line", "pass", "side", "defend"]
@@ -181,6 +187,9 @@ var cap_dec := 0.0                 # deceleration that goes with it (m/s^2, feed
 var cap_lift := false              # the cap is a lift only: AiDriver.inputs takes the throttle off, never brakes for it
 var honk_ticks := 0                # ticks left of the running honk (0x17778)
 var honking := false               # the horn sounds this tick (after_tick)
+var _burst0 := -1                  # tick the running series of honks started (-1: none)
+var _burst_last := 0               # tick its last honk started
+var _horn_cool := 0                # no honk before this tick (HORN_COOLDOWN after a series)
 # statistics since restart
 var moves := 0                     # plan changes (lateral moves: start, new target, end)
 var passes := 0
@@ -219,6 +228,7 @@ func _init() -> void:
 
 func reset() -> void:
 	plan = Plan.NONE; plan_car = null; cap = INF; cap_dec = 0.0; honk_ticks = 0; honking = false
+	_burst0 = -1; _burst_last = 0; _horn_cool = 0
 	moves = 0; passes = 0; defends = 0; honks = 0; squeezed = 0; why = ""; obs.clear(); cap_lift = false
 	sq_holds = 0; sq_lifts = 0; sq_brakes = 0; _sq_lift = 0
 	_ticks = 0; _replan = 0; _def_corner = -999999; _fl_car = null; _fl_tick = -10; _held_car = null; _held_tick = -10
@@ -880,7 +890,11 @@ func _set_cap(c: float, dec: float, what: String) -> void:
 
 ## Horn check (0x79d0a), every HORN_CHECK ticks: see the class description.
 func _horn(v: float) -> void:
-	if _ticks % HORN_CHECK != 0 or honk_ticks > 0: return
+	if _burst0 >= 0 and (_ticks - _burst0 >= roundi(HORN_BURST * CarModel.TICK) \
+			or _ticks - _burst_last >= roundi(HORN_END * CarModel.TICK)):
+		honk_ticks = 0; _burst0 = -1                     # the series is over: cut the honk, cool down
+		_horn_cool = _ticks + roundi(HORN_COOLDOWN * CarModel.TICK)
+	if _ticks < _horn_cool or _ticks % HORN_CHECK != 0 or honk_ticks > 0: return
 	for o: Dictionary in obs:
 		if not players.has(o.car): continue
 		var g := int(floorf(o.f)) - int(floorf(_f))
@@ -891,6 +905,8 @@ func _horn(v: float) -> void:
 		if absf(v) > HORN_V_PER_NODE * g:
 			honk_ticks = HORN_LEN + rng.randi_range(0, HORN_RAND - 1)
 			honks += 1
+			if _burst0 < 0: _burst0 = _ticks
+			_burst_last = _ticks
 			return
 
 ## Starts, changes or ends (kind NONE) the plan; the jump of the reference at the car goes to the driver's rejoin.

@@ -112,7 +112,7 @@ partly). `build_ms` holds it; `verify/ai_drive.gd` prints it.
    backward pass again. Speeds below a bound from the slope range of the next 16 nodes are skipped (no take-off
    possible there; identical results on all tracks).
 
-`strength` (default `AiDriver.STRENGTH_DEFAULT` 0.95 since 2026-12-07, the owner's choice for margin; briefly 0.98, was 0.88, 0.85; 0.3 ... 1) scales lateral and
+`strength` (default `AiDriver.STRENGTH_DEFAULT` 0.92 since 2026-12-08, the owner's tuning with the rubber band below; 0.95 from 2026-12-07; briefly 0.98, was 0.88, 0.85; 0.3 ... 1) scales lateral and
 braking limits (`Opponent.strength`: race setup, `--strength=`, the game panel's live slider, section "Opponent /
 rubber band"). 0.98 (not the default: 0.95 leaves margin) is the highest value with 0 wall ticks and 0 recoveries in all 128 runs (8 cars × 16 tracks,
 `verify/ai_drive.gd --all`) both plain and with the rubber band's behind boost (`--all --behind`: a scripted player
@@ -538,8 +538,8 @@ and the planned speeds, never a speed write.
   far = smoothstep(`rb_full`, `RB_FAR`, gap), filtered like k; s = `rb_strong`, how much the opponent's car outperforms
   the player's: perf_adv = (vtop_AI / vtop_player × t_player / t_AI × lat_AI / lat_player)^(1/3) − 1 from both cars'
   calibration (top speed, time 0 ... 160 km/h of the calibration's full-throttle run, mean lateral limit 20 ... 60
-  m/s), s = clamp(perf_adv / `RB_PERF_FULL`, 0, 1). Equal cars (s = 0): 0.82 × the AI's top speed from 150 m. Clearly
-  faster AI car (s = 1): 0.74 from 150 m, down to 0.59 from 800 m, of the player car's top speed (a cap of the
+  m/s), s = clamp(perf_adv / `RB_PERF_FULL`, 0, 1). Equal cars (s = 0): 0.82 × the AI's top speed from 180 m. Clearly
+  faster AI car (s = 1): 0.74 from 180 m, down to 0.59 from 800 m, of the player car's top speed (a cap of the
   Diablo's own 90.5 m/s would never bind against an RX-7 at 70.8). `AiDriver.set_player_car(pbs)` computes it;
   `Opponent.frame` calls it with the player's car (`player.pbs`) whenever the player's car name changes (the
   calibration is cached per car: about 150 ms the first time). Examples: Diablo vs RX-7 +15 % (s 1.0), Viper vs RX-7
@@ -573,10 +573,10 @@ and the planned speeds, never a speed write.
 | knob (constant = default) | default | meaning |
 |---|---|---|
 | `rb_dead` (`RB_DEAD`) | 20 m (was 30, 50) | dead zone either side of the player: no effect |
-| `rb_full` (`RB_FULL`) | 150 m (was 250, 300) | full effect from this gap on (smoothstep between) |
+| `rb_full` (`RB_FULL`) | 180 m (owner's tuning 2026-12-08, was 150, 250, 300) | full effect from this gap on (smoothstep between) |
 | `rb_tau` (`RB_TAU`) | 1 s (owner's tuning 2026-12-07, was 2) | filter time constant: larger = calmer, slower reaction |
 | `rb_strength_ahead` (`RB_STRENGTH_AHEAD`) | 0.12 | ahead: strength lowered by up to this (0.98 → 0.86; at least 0.3): corners and braking |
-| `rb_speed_ahead` (`RB_SPEED_AHEAD`) | 0.20 (owner's tuning, was 0.18, 0.12, 0.10) | ahead, equal cars: target speed capped at up to 20 % under the top speed (straights) |
+| `rb_speed_ahead` (`RB_SPEED_AHEAD`) | 0.18 (owner's tuning 2026-12-08, was 0.20, 0.18, 0.12, 0.10) | ahead, equal cars: target speed capped at up to 18 % under the top speed (straights) |
 | `RB_SPEED_STRONG` | 0.08 | ahead, s = 1: the cap this much stronger (was the absolute 0.20 against 0.12) |
 | `RB_FAR`, `RB_SPEED_FAR` | 800 m, 0.15 | ahead: from `rb_full` to `RB_FAR` the cap drops by up to 0.15 × s more |
 | `RB_PERF_FULL` | 0.15 | performance advantage of the opponent's car for s = 1 |
@@ -794,7 +794,10 @@ planner's rate): behind a player's car by whole nodes g ≥ 1, in the same lane 
 across the road; the game: the same lane bin) and |speed| > `HORN_V_PER_NODE` 20 × g m/s (gap below 0.3 s at 6 m per
 node; the game's random factor is always 0, so it honks at the first check). One honk at a time, `HORN_LEN` 5 +
 random(`HORN_RAND` 15) ticks (`0x80a60`: [0xdf48], [0xdf4c]); the next only after it ended, so while blocked a series
-of short honks with gaps of 0 ... 3 ticks, as in the game. `rc.honking` per tick; main.gd plays it after the
+of short honks with gaps of 0 ... 3 ticks, as in the game. Reloaded limit (owner, 2026-12-08: the game honks without
+end while the AI follows tight): a series lasts at most `HORN_BURST` 2.5 s from its first honk (the running honk is
+cut there) and ends `HORN_END` 1 s after its last honk started; then `HORN_COOLDOWN` 6 s without a honk, whatever
+happens (check e: two series of 2.4 and 1.8 s, 6.2 s apart). `rc.honking` per tick; main.gd plays it after the
 opponent's tick (`CarSound.ai_horn`, docs/PORT_STATUS.md "Sound"). Not taken: the game's second trigger (passing a
 human stopped by the police) and its open-road flag `[0x5bb80]` (meaning not known); one honk at a time per AI (the
 game: in the whole race; one opponent here).

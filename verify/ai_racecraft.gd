@@ -14,8 +14,10 @@ extends SceneTree
 #                 (nodes 20 ... 80): the AI does not steer into it (gap between the sides >= SIDE_GAP_MIN), 0 contacts
 #   e  horn       the player's car (and a car beside it, no room) 2 m in front of the AI, both slowing from its speed to
 #                 70 % of it, from HORN_PULL_T s on pulling away at HORN_PULL_A: the AI honks while close (honk lengths
-#                 5 ... 19 ticks, a new one only when the last has ended, checks every 4 ticks), none once the gap is open
-#                 (last HORN_QUIET s); the same with a car that is not a player: no honk
+#                 5 ... 19 ticks, a new one only when the last has ended, checks every 4 ticks; the last honk of a series
+#                 may be cut), series of at most HORN_BURST s with at least HORN_COOLDOWN s between them (two series:
+#                 close for longer than burst + cooldown), none once the gap is open (last HORN_QUIET s); the same with a
+#                 car that is not a player: no honk
 #   f  defend     a faster car 15 m behind before the right-hander at node 1055 (it follows the AI's line, brakes for the
 #                 AI): defend on: the AI moves to the inside once (one defend, inside shift >= DEF_SHIFT_MIN m, at most
 #                 DEF_REVERSALS direction changes of the steering reference against the line (REV_HYST) up to DEF_END), 0 contacts; defend off: no
@@ -63,7 +65,7 @@ const FOLLOW_GAP_MIN := 0.2
 const FOLLOW_GAP_MAX := 3.0
 const SIDE_GAP_MIN := 0.3
 const HORN_QUIET := 2.0
-const HORN_PULL_T := 5.5           # e: s: the cars ahead pull away from here on ...
+const HORN_PULL_T := 9.5           # e: s: the cars ahead pull away from here on ...
 const HORN_PULL_A := 8.0           # ... at this many m/s^2 (kinematic)
 const DEF_SHIFT_MIN := 1.0
 const DEF_REVERSALS := 2
@@ -175,7 +177,7 @@ func _init() -> void:
 		if only in ["", "n"]: ok = _cut_front(-N_DV) and ok
 		if only in ["", "o"]: ok = _pull_away() and ok
 	if args.has("--check"):
-		print("ai_racecraft: %s (expect a: pass on the straight, b: pass or wait before a corner, c: follow two cars abreast tight, no stop, d: no steering into a car alongside, e: honk behind the player only, lengths 5..19 ticks, one at a time, quiet once they pull away, f: defend once to the inside, no weaving, off = on the line, w: Opponent.prepare gives the AI the player's car, g / h / i: around a braking / standing car, speed kept above 60 %%, j / k: a car moving into the pass lane 1.0 / 0.6 / 0.3 s before: another gap, speed kept above 90 %% (1.0 / 0.6 s), l: squeezed slowly against the verge: holds the edge, light contacts only, speed kept, m: a fast cut-in beside: lifts / brakes, n: a car cutting in just ahead: faster: no braking, slower: tight following or a pass, o: behind a car pulling away: no pass, on its path; 0 contacts (l: light ones allowed, no crash), never on the shoulder, no NaN, no walls, no recovery)" % ("PASS" if ok else "FAIL"))
+		print("ai_racecraft: %s (expect a: pass on the straight, b: pass or wait before a corner, c: follow two cars abreast tight, no stop, d: no steering into a car alongside, e: honk behind the player only, lengths 5..19 ticks, one at a time, series <= 2.5 s at least 6 s apart, quiet once they pull away, f: defend once to the inside, no weaving, off = on the line, w: Opponent.prepare gives the AI the player's car, g / h / i: around a braking / standing car, speed kept above 60 %%, j / k: a car moving into the pass lane 1.0 / 0.6 / 0.3 s before: another gap, speed kept above 90 %% (1.0 / 0.6 s), l: squeezed slowly against the verge: holds the edge, light contacts only, speed kept, m: a fast cut-in beside: lifts / brakes, n: a car cutting in just ahead: faster: no braking, slower: tight following or a pass, o: behind a car pulling away: no pass, on its path; 0 contacts (l: light ones allowed, no crash), never on the shoulder, no NaN, no walls, no recovery)" % ("PASS" if ok else "FAIL"))
 		quit(0 if ok else 1)
 		return
 	quit()
@@ -349,7 +351,7 @@ func _horn(player: bool) -> bool:
 	if player: ai.rc.players = [p1.car]
 	var col := CarCollision.new(); var run := Run.new()
 	var on := PackedByteArray(); var late := 0; var hs: Array[int] = []
-	var n := 30 * 10
+	var n := 30 * 14
 	while run.ticks < n:
 		var t := run.ticks / 30.0
 		var vp := maxf(v0 - 3.0 * t, 0.7 * v0)
@@ -368,16 +370,32 @@ func _horn(player: bool) -> bool:
 		while k < e and on[k] == 1: k += 1
 		lens.append(k - hs[i]); starts.append(hs[i])
 		if k < e and on.slice(k, e).has(1): lens[i] = 99      # the horn on again without a new honk: not one at a time
+	# series: honks whose starts are less than HORN_COOLDOWN s apart; their span (first start to the horn's last tick)
+	var bursts: Array = []             # [first start, last horn tick]
+	for i in starts.size():
+		var last := starts[i] + lens[i] - 1
+		if bursts.is_empty() or starts[i] - bursts[-1][1] > 30 * AiRacecraft.HORN_COOLDOWN * 0.5: bursts.append([starts[i], last])
+		else: bursts[-1][1] = last
+	var spans: Array[float] = []; var gaps: Array[float] = []
+	var burst_ok := true
+	for b in bursts.size():
+		spans.append((bursts[b][1] - bursts[b][0] + 1) / 30.0)
+		if spans[b] > AiRacecraft.HORN_BURST + 0.05: burst_ok = false
+		if b > 0:
+			gaps.append((bursts[b][0] - bursts[b - 1][1] - 1) / 30.0)
+			if gaps[-1] < AiRacecraft.HORN_COOLDOWN - 0.05: burst_ok = false
 	var len_ok := true; var res_ok := true
 	for i in lens.size():
 		# a honk that runs into the next one would show as one run longer than 19 ticks; starts follow 4-tick checks
-		if lens[i] < AiRacecraft.HORN_LEN or lens[i] > AiRacecraft.HORN_LEN + AiRacecraft.HORN_RAND - 1: len_ok = false
-		if i > 0 and (starts[i] - starts[0]) % AiRacecraft.HORN_CHECK != 0: res_ok = false
-	var good := _common(ai, run) and late == 0 and len_ok and res_ok
-	if player: good = good and ai.rc.honks >= 1 and ai.rc.honks == lens.size()
+		# (within a series; the last honk of a series may be cut by HORN_BURST)
+		var cut := i + 1 == lens.size() or starts[i + 1] - starts[i] > 30 * AiRacecraft.HORN_COOLDOWN * 0.5
+		if (lens[i] < AiRacecraft.HORN_LEN and not cut) or lens[i] > AiRacecraft.HORN_LEN + AiRacecraft.HORN_RAND - 1: len_ok = false
+		if i > 0 and not (starts[i] - starts[i - 1] > 30 * AiRacecraft.HORN_COOLDOWN * 0.5) and (starts[i] - starts[i - 1]) % AiRacecraft.HORN_CHECK != 0: res_ok = false
+	var good := _common(ai, run) and late == 0 and len_ok and res_ok and burst_ok
+	if player: good = good and bursts.size() == 2 and ai.rc.honks == lens.size()
 	else: good = good and ai.rc.honks == 0
-	print("e horn (%s 2 m ahead, both slowing from %.0f to %.0f m/s, pulling away from %.1f s, no room beside): honks %d, lengths %s ticks, starts on the 4-tick checks %s, honk ticks in the last %.0f s %d, bumper gap min %.1f m, AI v min %.1f m/s, %s: %s" % [
-		"the player's car" if player else "a car that is not a player", v0, 0.7 * v0, HORN_PULL_T, ai.rc.honks, str(lens), res_ok, HORN_QUIET, late,
+	print("e horn (%s 2 m ahead, both slowing from %.0f to %.0f m/s, pulling away from %.1f s, no room beside): honks %d, lengths %s ticks, series %s s apart %s s, starts on the 4-tick checks %s, honk ticks in the last %.0f s %d, bumper gap min %.1f m, AI v min %.1f m/s, %s: %s" % [
+		"the player's car" if player else "a car that is not a player", v0, 0.7 * v0, HORN_PULL_T, ai.rc.honks, str(lens), str(spans), str(gaps), res_ok, HORN_QUIET, late,
 		run.bump_gap, run.vmin, _flags(ai, run), "ok" if good else "FAIL"])
 	return good
 
