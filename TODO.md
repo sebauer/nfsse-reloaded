@@ -20,11 +20,18 @@ static reading, not checked by emulation or in the game.
     ~1e-4 per tick, enough to part the chaotic runs after ~10-15 ticks. An exact port is possible but costly.
   - **missing** the traffic check `0x1d7fd` (timer = 1 when a car approaches), car-to-car contact in mode 4,
     non-player cars in mode 4 (rpm to 1500 for car 1 `[0x5c270]`).
-  - **missing** the crash camera (`[0x65c98]` = 60 in `0x1d7db`, read at `0x14aa9`): Reloaded leaves the
-    inside views and keeps the chase camera level; the game's mode 60 is not traced. With it: the "at most 6 m
-    above ground" clamp of the chase update (`0x13e9a`), which acts only when car `+0x88` -> `+0x512` = 4, most
-    likely the crash mode (rigid body, `0x1cfe0`; **unconfirmed** that `+0x88` points to a car struct): never in
-    normal driving.
+  - Crash camera (`crash_camera.gd`, EXE.md "Camera" / "Crash camera"): timer `[0x65c98]` (60 per crash tick
+    `0x1d7db`, cleared at the end), attitude check `0x14de8` (emulated: `verify/emu/crash_cam.py`), the per-tick
+    switch `0x6324c` to the road camera mode 13 and back through 10 / 11, the view key refused while the timer
+    runs (`0x14aa9`), modes 13 (type 4) and 10 / 11 (type 3), the 6 m clamp `0x13e9a` (car `+0x88` = the car,
+    `+0x512` = 4 = crash mode), the chase views' offset easing after a mode change; checked headless by
+    `verify/crash_camera.gd`. Left: **unconfirmed** in the game (static reading; e.g. that mode 13 also comes up
+    when the car faces the wrong way or spins without a crash, 2 s after it is straight again); **approx** the
+    first update of mode 13 starts from the drawn camera of the last frame, float easing; Reloaded decisions:
+    look back only in modes 2 / 3 (bumper camera in 0 / 1), the camera pan also turns modes 10, 11, 13, the view
+    list (panel) sets the next mode and switches only once the timer is 0, the old Reloaded camera has no crash
+    camera; the view key's other columns (`+0x1c` other car, `+0x20` not racing: road cameras 4 ... 7, 9, 12)
+    **missing**.
   - Impact sound (`0x52e40` type 4 = slot 37 / type 2 = slot by impulse × 20, `0x52c38`) is played by car_sound.gd
     (emulated: `verify/emu/crash.py` impact ticks / impulses, `sound.py oneshots` slot / volume / pan). Left:
     slide sound in the crash **approx**.

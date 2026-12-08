@@ -33,7 +33,7 @@ float port of the original car physics, and draws them with modern lighting, sha
 | Tracks | All open roads and circuits drive; road, walls, props and horizon follow the game |
 | Cars | 9 cars with 3D models, cockpit dashboards, engine and tyre sound |
 | Race logic | Start countdown, start camera, ends of the open roads (optional "race simulation") |
-| Views and HUD | The game's four views, race HUD, rear-view mirror |
+| Views and HUD | The game's four views and its crash camera, race HUD, rear-view mirror |
 | Missing | Opponents, traffic, police, car-to-car crashes, pause, race setup and other race modes |
 
 ## Improvements over the original

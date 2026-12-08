@@ -148,9 +148,17 @@ read from the code, not compared in the game):
 - Field of view 96° across the width of the 4:3 screen; NFSSE Reloaded keeps its vertical angle (79.6°), so a
   wide window shows more at the sides. The projection centre is placed with an off-centre frustum
   (`_game_projection`).
+- View key `C` as the game: 0, 1, 2, 3, then mode 10 (the camera moves from behind the car back into the driver's
+  seat, about 9 ticks) and 0. After a mode change the chase views' offset eases to its place (1/8 per tick; from the
+  in-car view mode 2 starts at 1.3 m up, 2.7 m behind).
+- Crash camera (`crash_camera.gd`): when the car is past 42° from the road direction or tilted more than 50.6° (a
+  crash, a spin, facing the wrong way), every game view switches to mode 13, a road camera 10 m behind and 2.8 m
+  above the car that looks along the road towards a point 12 m ahead of the car (at most 6 m above the road while the
+  car crashes). The view key does nothing meanwhile. It comes back at once when the crash ends, else 2 s after the
+  car is straight again; the cockpit and in-car views through mode 10 / 11 (back into the seat, about 8 ticks).
 
 Not in the game: the "Camera pan" slider (-180° ... +180°, 0 = the game's camera; `--pan=<deg>`) orbits the chase
-views (modes 2, 3 and the old NFSSE Reloaded camera) around the car: offset and view heading turn together about the
+views (modes 2, 3 and the old NFSSE Reloaded camera; also the crash camera and the move back into the seat) around the car: offset and view heading turn together about the
 car's up axis (modes 2, 3: inside the car's pitch and roll, so a panned camera tilts with the car; at pan 0 this is
 the game's formula), so the car keeps its place in the frame; positive = counter-clockwise seen from above (the
 camera swings out to the car's right). Distance, height, easing, slope term (scaled by the cosine of the pan) and
@@ -170,8 +178,10 @@ once to a rear bumper camera (car frame, 0.8 m above the road, 0.1 m behind the 
 with the chase views' projection: fov 96, row 224); no dashboard and no mirror while it is on, the HUD shows the
 tachometer and map as outside the cockpit. The sound view does not change (`main.gd` `LOOK_BACK_TIME`).
 
-Not confirmed: whether the game updates the camera per physics tick or per drawn frame (NFSSE Reloaded eases
-per 30 Hz tick), and that the car's origin is on the road surface (NFSSE Reloaded's is; the 3D models support it: their tyres end
+The look back works in modes 0 ... 3 and the old camera, not in the crash camera or the move back into the seat.
+
+Not confirmed: the game updates the camera once per physics tick (static reading, 0x51f0f) and possibly also per
+drawn frame (NFSSE Reloaded eases per 30 Hz tick), and that the car's origin is on the road surface (NFSSE Reloaded's is; the 3D models support it: their tyres end
 2.3 cm below the origin).
 
 Not in the game: the horizon picture's top rows fade into the sky colour over `HORIZON_TOP_FADE_DEG` (4°).
