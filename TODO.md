@@ -160,6 +160,9 @@ static reading, not checked by emulation or in the game.
     previous race). Look-at point and road direction as read from `0x13968 ... 0x13af4`, not emulated.
   - Engine sound during the countdown: no reader of the clock in the sound code (static), so it runs as usual.
   - Circuits: the game's lap times are clock − 300 (`0x505c4`); Reloaded's lap count is its own (see Game HUD).
+- [ ] Diablo (LDIABL): in almost every corner at full steering lock the front wheels leave tyre marks (the author,
+  2026-12-08). Check whether the game does the same or it is a port / PBS issue: compare the front slide and flags
+  (`skid_f` in `car_model.gd`, condition of `0x671dc`) tick by tick with `verify/emu`, and against the other cars.
 - [ ] Low-gravity bit (never set; maybe a removed cheat).
 - [x] Unit of the statistics clock `[0x65c94]`: 1/60 s, + 2 per 30 Hz race tick (`0x63551`, read only).
 - [ ] Tick flags `[0x4f1bc]` (set before every race tick, `0x634dc`): 1 every tick, 4 when the clock % 4 = 0 (every
