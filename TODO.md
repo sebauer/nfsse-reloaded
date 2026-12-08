@@ -217,8 +217,10 @@ static reading, not checked by emulation or in the game.
 - [ ] To check in the game (owner): racecraft against the player: passes (`PASS_MARGIN` 1 m, `MOVE_ACCEL` 3 m/s²,
   `PASS_TRIGGER_T` 3 s), tight following (`FOLLOW_GAP` 1 m, `FOLLOW_REACT` 0.2 s; 2026-12-08: no fixed gap, brakes only
   when a collision threatens; the horn then honks in series behind the player), the alongside rule (`SIDE_MARGIN` 0.6 m), the
-  defend's feel (`DEF_RANGE` 30 m, `DEF_EARLY` 80 m; since 2026-12-08 only where it costs nothing against a follower,
-  up to the closing speed (`DEF_COST_MAX` 4 m/s) against a fast attacker: on AL1 now rare; too rare?), the horn's loudness and Doppler; all
+  defend's feel (`DEF_RANGE` 30 m, `DEF_EARLY` 80 m; since 2026-12-08 the racing line shifted to the inside, faded in
+  and out: only what costs nothing against a follower (small offsets, AL1: 5 of 10 corners), up to the closing speed
+  (`DEF_COST_MAX` 4 m/s) against a fast attacker (10 of 11); enough door-closing? `DEF_OUT`, `DEF_INSET`, `MOVE_ACCEL`),
+  the horn's loudness and Doppler; all
   constants in docs/AI_DRIVER.md "Racecraft". Open: racecraft between AIs only gets used with more opponents.
 - [x] Racecraft: the AI braked behind a slowing player down to a standstill instead of passing (owner, 2026-12-07; fixed
   the same day, docs/AI_DRIVER.md "Racecraft"): cause a running pass was never re-targeted when the car moved into the
