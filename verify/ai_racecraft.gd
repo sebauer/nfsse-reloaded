@@ -30,7 +30,9 @@ extends SceneTree
 #   h  standing   a car standing in the middle of the road (node 512) 275 m ahead, the AI at 63 m/s: passes, no braking
 #   i  corner     as g from node 1029, just before the corners at 1055 ... 1090 (reference speed: the lower of the
 #                 start speed and the AI's own minimum there without the other car)
-#   Every car of g / h / i: passed, 0 contacts.
+#   Every car of g / h / i: passed, 0 contacts; i (the car swerves into the AI's side as the AI passes it, owner's
+#   squeeze rules 2026-12-08): light contacts allowed (impulse below AiDriver.CONTACT_LIGHT_J, no crash) and no squeeze
+#   lift / brake while the AI is ahead (its front bumper ahead of the car's centre).
 #   j  cut-in     the AI passes a slower car (36 m/s, on the AI's line, AL1 straight from node 220); when the AI would
 #                 reach it within dt + the move time, the car moves into the AI's pass target (smoothstep, at most
 #                 CUT_ACCEL across, at least CUT_T) and is there dt = 1.0 / 0.6 / 0.3 s before the AI reaches it: the AI
@@ -41,11 +43,15 @@ extends SceneTree
 #   l  squeeze    a car beside on the right (0.9 m between the sides, AL1 straight from node 214, the AI's line at the
 #                 left edge of the usable range) moves slowly across (SQ_VLAT) until it takes SQ_OVER m of the AI's place at
 #                 the edge of the tarmac (AiDriver.EDGE_MARGIN from the verge) and stays level (its speed the AI's, at least
-#                 the start speed): the AI holds its track at the edge (light contacts allowed: owner's order), keeps its
-#                 speed (v min >= SQ_VKEEP of the start), never on the shoulder, no crash
-#   m  cut-in     a car beside on the right, its centre SQM_AHEAD m ahead, cuts across fast (smoothstep over SQM_T s, peak
-#                 about 4 m/s) until it takes SQM_OVER m of the AI's place at the edge: strong, the AI lifts / brakes and
-#                 lets it in, never on the shoulder, no crash
+#                 the start speed): level = the AI ahead (its front ahead of the car's centre): it holds its track at the
+#                 edge on the throttle (light contacts allowed: owner's rules), no lift, no brake, keeps its speed (v min
+#                 >= SQ_VKEEP of the start), never on the shoulder, no crash
+#   m  cut-in     a car beside on the right, its centre SQM_AHEAD m ahead (the AI behind), cuts across fast (smoothstep
+#                 over SQM_T s, peak about 4 m/s) until it takes SQM_OVER m of the AI's place at the edge: strong, the AI
+#                 lifts and at most the minimal impulse (brake pedal <= AiRacecraft.SQUEEZE_BRAKE, v min >= start -
+#                 SQUEEZE_LOSS), light contacts allowed, never on the shoulder, no crash. Mirrored: the car level
+#                 (SQM_BEHIND, the AI ahead), the same fast move but taking only SQ_OVER (a scripted car cannot be pushed
+#                 back): the AI holds the throttle as in l
 #   n  cut-in     a car beside the AI's line, its rear N_GAP m ahead of the AI's front, cuts across in N_T s until it
 #                 overlaps the AI's lane by N_OVER m (AL1 straight from node 220), N_DV faster than the AI: the AI never
 #                 brakes and the follow cap never asks for less than its speed (owner 2026-12-08: no braking without a
@@ -57,8 +63,7 @@ extends SceneTree
 #   Options for j / k (exploration): --vp= car speed, --at= its start (node), --beside= m beside the AI's line instead of
 #   on it (it cuts into the AI's line), --cutt= / --cuta= move time / lateral acceleration limit.
 # Scripted cars head along their own path (a lateral move shows in their velocity, as a driven car's would).
-# Everywhere: no NaN, no wall ticks, no recovery, never on the shoulder; 0 contacts except l (light contacts are its
-# point). --check: PASS / FAIL with the values.
+# Everywhere: no NaN, no wall ticks, no recovery, never on the shoulder; 0 contacts except i / l / m (light ones). --check: PASS / FAIL with the values.
 #   Godot --headless --path . -s res://verify/ai_racecraft.gd -- [--check] [--trace] [--case=a|b|c|d|e|f|w|g|h|i|j|k|l|m|n|o]
 const SETTLE_TICKS := 60
 const FOLLOW_GAP_MIN := 0.2
@@ -84,7 +89,9 @@ const CUT_HARD := 0.5              # s: a cut this close or closer (dt) only nee
 const SQ_VLAT := 0.5               # l: m/s across the slow squeeze
 const SQ_OVER := 0.2               # l: m of the AI's place at the tarmac's edge it takes in the end
 const SQ_VKEEP := 0.97             # l: the AI's speed stays above this share of its start speed (no dropping back)
-const SQM_AHEAD := 4.0             # m: m's car this far ahead (centre to centre; 0.5 m of the cars' lengths overlap)
+const SQM_AHEAD := 4.0             # m: m's car this far ahead (centre to centre; 0.5 m of the cars' lengths overlap): the
+                                   # AI's front (half length 2.26 m) behind its centre
+const SQM_BEHIND := 0.0            # m: the mirrored m: level (the AI's front ahead of the car's centre)
 const SQM_T := 0.8                 # s: m's move across ...
 const SQM_OVER := 1.0              # ... until it takes this many m of the AI's place at the tarmac's edge
 const N_GAP := 2.0                 # n: m bumper gap ahead of the AI when the car starts its move across ...
@@ -166,18 +173,19 @@ func _init() -> void:
 		if only in ["", "w"]: ok = _wiring() and ok
 		if only in ["", "g"]: ok = _stop_ahead("g straight", 200, 50.0, 50.0, STOP_DECEL, true) and ok
 		if only in ["", "h"]: ok = _stop_ahead("h standing", 440, 60.0, 275.0, -1.0, false) and ok
-		if only in ["", "i"]: ok = _stop_ahead("i corner", 1000, 50.0, 50.0, STOP_DECEL, true) and ok
+		if only in ["", "i"]: ok = _stop_ahead("i corner", 1000, 50.0, 50.0, STOP_DECEL, true, true) and ok
 		for dt in CUT_DT:
 			if only in ["", "j"]: ok = _cut_in("j straight", 220, 45.0, -60.0, 36.0, cut_beside, dt) and ok
 		for dt in CUT_DT:
 			if only in ["", "k"]: ok = _cut_in("k corner", 985, 65.0, 1020.0, 42.0, cut_beside, dt) and ok
 		if only in ["", "l"]: ok = _squeeze(false) and ok
 		if only in ["", "m"]: ok = _squeeze(true) and ok
+		if only in ["", "m"]: ok = _squeeze(true, SQM_BEHIND) and ok
 		if only in ["", "n"]: ok = _cut_front(N_DV) and ok
 		if only in ["", "n"]: ok = _cut_front(-N_DV) and ok
 		if only in ["", "o"]: ok = _pull_away() and ok
 	if args.has("--check"):
-		print("ai_racecraft: %s (expect a: pass on the straight, b: pass or wait before a corner, c: follow two cars abreast tight, no stop, d: no steering into a car alongside, e: honk behind the player only, lengths 5..19 ticks, one at a time, series <= 2.5 s at least 6 s apart, quiet once they pull away, f: defend once to the inside, no weaving, off = on the line, w: Opponent.prepare gives the AI the player's car, g / h / i: around a braking / standing car, speed kept above 60 %%, j / k: a car moving into the pass lane 1.0 / 0.6 / 0.3 s before: another gap, speed kept above 90 %% (1.0 / 0.6 s), l: squeezed slowly against the verge: holds the edge, light contacts only, speed kept, m: a fast cut-in beside: lifts / brakes, n: a car cutting in just ahead: faster: no braking, slower: tight following or a pass, o: behind a car pulling away: no pass, on its path; 0 contacts (l: light ones allowed, no crash), never on the shoulder, no NaN, no walls, no recovery)" % ("PASS" if ok else "FAIL"))
+		print("ai_racecraft: %s (expect a: pass on the straight, b: pass or wait before a corner, c: follow two cars abreast tight, no stop, d: no steering into a car alongside, e: honk behind the player only, lengths 5..19 ticks, one at a time, series <= 2.5 s at least 6 s apart, quiet once they pull away, f: defend once to the inside, no weaving, off = on the line, w: Opponent.prepare gives the AI the player's car, g / h / i: around a braking / standing car, speed kept above 60 %%, j / k: a car moving into the pass lane 1.0 / 0.6 / 0.3 s before: another gap, speed kept above 90 %% (1.0 / 0.6 s), i: light contacts allowed, no squeeze lift / brake while ahead, l: squeezed slowly against the verge, level (ahead): holds the edge on the throttle, light contacts only, speed kept, m: a fast cut-in beside, the AI behind: lift and at most the minimal impulse, speed lost <= SQUEEZE_LOSS; ahead: throttle held, n: a car cutting in just ahead: faster: no braking, slower: tight following or a pass, o: behind a car pulling away: no pass, on its path; 0 contacts (i / l / m: light ones allowed, no crash), never on the shoulder, no NaN, no walls, no recovery)" % ("PASS" if ok else "FAIL"))
 		quit(0 if ok else 1)
 		return
 	quit()
@@ -213,6 +221,7 @@ class Run:
 	var crashes := 0               # crash-mode hits (CarCollision.CRASH_IMPULSE)
 	var j_max := 0.0               # largest contact impulse on the AI
 	var brk_max := 0               # largest brake pedal of the AI
+	var sq_ahead := 0              # ticks the squeeze lifted / braked while the AI's front was ahead of every car beside's centre
 
 ## One tick of everything; `script` (Callable(t)) sets the scripted cars' speed / lateral before they move.
 func _tick(ai: AiDriver, pups: Array, col: CarCollision, run: Run) -> void:
@@ -238,6 +247,13 @@ func _tick(ai: AiDriver, pups: Array, col: CarCollision, run: Run) -> void:
 		if not is_finite(x): run.nan = true
 	if c.on_ground: run.vmin = minf(run.vmin, c.v_long)
 	var my := road.lateral(c.segment, c.pos)
+	# owner's rule (2026-12-08): ahead (the AI's front bumper ahead of the other car's centre) no lift, no brake
+	if ai.rc.why.begins_with("squeezed: lift") or ai.rc.why.begins_with("squeezed: brake"):
+		var ahead := true
+		for p: Puppet in pups:
+			var dp := _d(ai, p)
+			if absf(dp) < c.crash.half.z + p.car.crash.half.z + AiRacecraft.SIDE_LONG and dp >= ai.rc._hl: ahead = false
+		if ahead: run.sq_ahead += 1
 	for p: Puppet in pups:
 		var d := AiRacecraft._dist(ai, ai.car_f(), ai.node_f(p.car))
 		var hl := c.crash.half.z + p.car.crash.half.z
@@ -251,7 +267,13 @@ func _tick(ai: AiDriver, pups: Array, col: CarCollision, run: Run) -> void:
 			AiRacecraft._line_at(ai, ai.car_f()), run.contacts, ps, ai.rc.text()])
 
 func _common(ai: AiDriver, run: Run) -> bool:
-	return run.contacts == 0 and not run.nan and run.walls == 0 and ai.recoveries == 0 and run.shoulder == 0
+	return run.contacts == 0 and _common_light(ai, run)
+
+## As _common, but light contacts allowed (impulse below AiDriver.CONTACT_LIGHT_J, no crash), and no squeeze lift / brake
+## while the AI is ahead.
+func _common_light(ai: AiDriver, run: Run) -> bool:
+	return run.j_max < AiDriver.CONTACT_LIGHT_J and run.crashes == 0 and run.sq_ahead == 0 and not run.nan \
+		and run.walls == 0 and ai.recoveries == 0 and run.shoulder == 0
 
 func _flags(ai: AiDriver, run: Run) -> String:
 	return "contacts %d, wall ticks %d, shoulder ticks %d, recoveries %d, NaN %s" % [run.contacts, run.walls, run.shoulder,
@@ -462,15 +484,19 @@ func _defend_run(on: bool, attacker: bool) -> Dictionary:
 ## else it holds the middle of the road. The AI goes around it: passed, 0 contacts, its speed above STOP_VMIN of its
 ## speed at the scenario's start (of the lower of that and its own minimum over the same ticks without the other car:
 ## i brakes for the corners at 1055 ... 1090 anyway).
-func _stop_ahead(name: String, node: int, v0: float, gap: float, decel: float, on_line: bool) -> bool:
+## `light`: light contacts allowed (i: the car swerves into the AI as it passes; owner 2026-12-08: the AI ahead holds
+## its place, the contact is accepted): impulse below AiDriver.CONTACT_LIGHT_J, no crash, no squeeze lift / brake ahead.
+func _stop_ahead(name: String, node: int, v0: float, gap: float, decel: float, on_line: bool, light := false) -> bool:
 	var r := _stop_run(node, v0, gap, decel, true, on_line)
 	var alone := _stop_run(node, v0, gap, decel, false, on_line)
 	var ref: float = minf(r.v_start, alone.run.vmin)
-	var ok: bool = r.ok and r.t_pass > 0.0 and r.run.vmin >= STOP_VMIN * ref
+	var base: bool = r.ok
+	if light: base = _common_light(r.ai, r.run)
+	var ok: bool = base and r.t_pass > 0.0 and r.run.vmin >= STOP_VMIN * ref
 	print("%s AL1 (car %s %.0f m ahead at node %d, %s): passed after %.1f s, side gap min %.2f m, bumper gap min %.1f m, AI v at the start %.1f m/s, min %.1f m/s (%.0f %% of %.1f; alone %.1f), passes %d, moves %d, %s: %s" % [
 		name, "on the AI's line" if on_line else "in the middle", gap, r.node_p, ("braking from %.0f m/s at %.0f m/s^2, stands at node %s" % [r.v_start, decel, str(r.stop) if r.stop >= 0 else "- (passed before)"]) if decel > 0.0 else "standing",
 		r.t_pass, r.run.side_gap, r.run.bump_gap, r.v_start, r.run.vmin, 100.0 * r.run.vmin / ref, ref, alone.run.vmin,
-		r.ai.rc.passes, r.ai.rc.moves, _flags(r.ai, r.run), "ok" if ok else "FAIL"])
+		r.ai.rc.passes, r.ai.rc.moves, _flags(r.ai, r.run) + (", contact impulse max %.2f, crashes %d, squeeze lift / brake ticks while ahead %d" % [r.run.j_max, r.run.crashes, r.run.sq_ahead] if light else ""), "ok" if ok else "FAIL"])
 	return ok
 
 func _stop_run(node: int, v0: float, gap: float, decel: float, other: bool, on_line := false) -> Dictionary:
@@ -571,19 +597,22 @@ func _cut_run(node: int, v0: float, at: float, vp: float, beside: float, dt: flo
 ## until it takes SQ_OVER / SQM_OVER m of the AI's place at the edge of the tarmac (AiDriver.EDGE_MARGIN from the left
 ## verge); l slowly (SQ_VLAT), m fast (smoothstep over SQM_T). Its speed: the AI's, at least the start speed (the AI can
 ## only drop back by lifting or braking). AL1 straight from node 214 (the AI's line 1.3 m from the left verge).
-func _squeeze(fast: bool) -> bool:
+func _squeeze(fast: bool, ahead := SQM_AHEAD) -> bool:
 	var ai := _ai(214, 45.0)
 	var c := ai.car
 	var v0 := c.v_long
 	var my := road.lateral(c.segment, c.pos)
 	var hw := c.crash.half.x
 	var lat0 := my + 2.0 * hw + 0.9
-	var f0 := ai.node_f(c) + (SQM_AHEAD / 6.0 if fast else 0.0)
+	var f0 := ai.node_f(c) + (ahead / 6.0 if fast else 0.0)
 	var p := Puppet.new(pbs, road, f0, lat0, v0)
 	_start(ai, [p])
 	var col := CarCollision.new(); var run := Run.new()
 	var edge := -road.verge_l[road.node(c.segment)] + AiDriver.EDGE_MARGIN
-	var lat1 := edge + hw - (SQM_OVER if fast else SQ_OVER) + p.car.crash.half.x
+	# the scripted car cannot be pushed back: the mirrored m (the AI ahead, holding the edge) takes only SQ_OVER, else
+	# it would shove the AI onto the shoulder whatever it does
+	var behind := fast and ahead >= c.crash.half.z
+	var lat1 := edge + hw - (SQM_OVER if behind else SQ_OVER) + p.car.crash.half.x
 	var lat_min := INF; var d_end := 0.0
 	while run.ticks < 30 * 8:
 		var t := run.ticks / 30.0
@@ -598,11 +627,16 @@ func _squeeze(fast: bool) -> bool:
 				t, road.lateral(c.segment, c.pos), c.v_long, c.steer, c.pedal_pos, c.brake_pos, ai.dbg.rejoin, ai.dbg.rc, ai.dbg.err,
 				ai.dbg.exit, ai.dbg.edge, ai.dbg.us, p.lat, _d(ai, p), ai.rc.why])
 	var rc := ai.rc
-	var ok := not run.nan and run.walls == 0 and ai.recoveries == 0 and run.shoulder == 0 and run.crashes == 0
-	if fast: ok = ok and (run.brk_max > 0 or run.vmin < v0 - 1.0) and run.contacts == 0
-	else: ok = ok and run.vmin >= SQ_VKEEP * v0
+	var ok := _common_light(ai, run)
+	if behind:
+		# the AI behind: it gives way with a lift and at most the minimal impulse, the speed lost within SQUEEZE_LOSS
+		ok = ok and rc.sq_lifts + rc.sq_brakes > 0 and run.brk_max <= ceili(AiRacecraft.SQUEEZE_BRAKE * 255.0) \
+			and run.vmin >= v0 - AiRacecraft.SQUEEZE_LOSS
+	else:
+		# the AI ahead (l: level, m: the car's centre behind the AI's front): on the throttle, no lift, no brake
+		ok = ok and run.brk_max == 0 and rc.sq_lifts + rc.sq_brakes == 0 and run.vmin >= SQ_VKEEP * v0
 	print("%s (car beside on the right moves %s from %+.1f to %+.1f m, the tarmac's edge for the AI's centre %+.1f m, verge %+.1f m): AI lateral min %+.2f m, v at the start %.1f m/s, min %.1f m/s, brake max %d, squeezed ticks %d (hold %s, lift %s, brake %s), the other car %+.1f m ahead at the end, contact impulse max %.2f, crashes %d, %s: %s" % [
-		"m cut-in" if fast else "l squeeze", ("fast (%.1f s)" % SQM_T) if fast else ("slowly (%.1f m/s)" % SQ_VLAT), lat0, lat1, edge,
+		("m cut-in, AI %s, car centre %+.1f m ahead," % ["behind" if behind else "ahead", ahead]) if fast else "l squeeze", ("fast (%.1f s)" % SQM_T) if fast else ("slowly (%.1f m/s)" % SQ_VLAT), lat0, lat1, edge,
 		-road.verge_l[road.node(c.segment)], lat_min, v0, run.vmin, run.brk_max, rc.squeezed, rc.get("sq_holds"), rc.get("sq_lifts"), rc.get("sq_brakes"),
 		d_end, run.j_max, run.crashes, _flags(ai, run), "ok" if ok else "FAIL"])
 	return ok

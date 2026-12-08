@@ -23,10 +23,11 @@
 ## - Alongside (any car beside us whose bumpers overlap ours within SIDE_LONG; a car in the same lane is followed or
 ##   passed, not alongside): the reference ahead must keep SIDE_MARGIN to it on
 ##   the side we are on; if the plan (or the line) would come closer, the target is set to the nearest lateral that
-##   keeps it (only ever away from that car). With no room left (squeezed against the verge) the owner's order: hold
-##   the edge of the tarmac and accept a light contact (LIGHT_VLAT, LIGHT_DV, LIGHT_OVERLAP), lift a little if it takes
-##   more of the AI's place (SQUEEZE_LIFT_DV, no brake), brake (speed cap: that car's speed - SQUEEZE_DV) if the lift
-##   does not clear it or the squeeze is strong (a fast cut-in); never the gravel. Not when the AI is ahead of it.
+##   keeps it (only ever away from that car). With no room left (squeezed against the verge) the owner's rules
+##   (2026-12-08): hold the edge of the tarmac, never the gravel. The AI ahead (its front bumper ahead of the other
+##   car's centre): on the throttle, no cap, the contact is accepted. Behind: lift (SQUEEZE_LIFT_DV, no brake); a
+##   minimal brake impulse (SQUEEZE_BRAKE, SQUEEZE_BRAKE_TICKS) only for a strong squeeze (LIGHT_VLAT, LIGHT_DV,
+##   CONTACT_LIGHT_J) or when the lift has not cleared it (SQUEEZE_LIFT_TICKS); one squeeze costs at most SQUEEZE_LOSS.
 ## - In the way (_blocker): the nearest car ahead that the planned path runs into: the path (the running merge
 ##   included) where the AI will be when it reaches that car at the speeds now (bumper gap x v / closing speed, closing
 ##   at least CLOSE_MIN; from HIT_GAP bumper gap on, the AI speeding up by MEET_ACCEL while below its profile) and while
@@ -57,7 +58,9 @@
 ##   target speed at its speed + the closing speed that can still be stopped within the bumper gap less FOLLOW_GAP,
 ##   after FOLLOW_REACT s of reaction, with FOLLOW_BRAKE of the calibrated braking deceleration x strength. The AI
 ##   brakes only above that (a collision threatens); a car pulling away (faster) is never a reason to slow down, the
-##   cap is never below its speed (no full stops behind a moving car).
+##   cap is never below its speed (no full stops behind a moving car). Inside the margin with overlapping bumpers it
+##   drops below (FOLLOW_IN); for a car cutting in (beside, faster across than CUT_VLAT, or squeezing) at about the AI's
+##   speed that is only a lift.
 ## - Speed on a plan's path: a target lateral off the racing line takes the corners on another radius: the target speed
 ##   is capped by the curve limit of that path (AiDriver.v_for_curv) with a braking run-up; else the speed profile
 ##   stays the racing line's (no lifting on the straights).
@@ -137,20 +140,24 @@ const FOLLOW_REACT := 0.2          # s: reaction time before the planned braking
 const FOLLOW_BRAKE := 0.6          # share of the calibrated braking deceleration x strength the closing is planned with
 const FOLLOW_VF := 0.2             # per tick: filter of the leader's speed measured from the gap's change
 const FOLLOW_IN := 2.0             # 1/s: closer than FOLLOW_GAP the cap drops below the leader's speed by this x the metres inside
-const SQUEEZE_DV := 2.0            # m/s: squeezed alongside with no room: drop back at the other car's speed - this
-# --- squeezed towards the verge (docs/AI_DRIVER.md "Racecraft", owner's order: 1. a light contact, holding the edge;
-# 2. a little lift; 3. the brake; 4. only then the gravel). A contact is light when the other car moves across towards
-# the AI slower than LIGHT_VLAT, its speed along the road is within LIGHT_DV of the AI's and the predicted normal impulse
-# (a centred side hit: (1 + restitution) x that speed / (1/m + 1/m)) stays below AiDriver.CONTACT_LIGHT_J
-# (CarCollision.CRASH_IMPULSE 20 is the crash); else strong (a fast cut-in, not level along the road): drop back with
-# the brake (SQUEEZE_DV) as before.
+const CUT_VLAT := 0.5              # m/s across towards the AI: a car ahead moving over this fast is cutting in (FOLLOW_IN: a lift)
+# --- squeezed towards the verge with no room left (docs/AI_DRIVER.md "Racecraft", owner's rules 2026-12-08): the AI
+# holds the edge of the tarmac (never the gravel). AHEAD (its front bumper ahead of the other car's centre): it stays on
+# the throttle, no cap at all; a contact is accepted. BEHIND: it lifts (throttle off, no brake); a minimal brake impulse
+# (SQUEEZE_BRAKE pedal, at most SQUEEZE_BRAKE_TICKS per squeeze) only for a strong squeeze or when the lift has not
+# cleared it within SQUEEZE_LIFT_TICKS. One squeeze costs at most SQUEEZE_LOSS m/s (below that: hold). A contact is light
+# when the other car moves across towards the AI slower than LIGHT_VLAT, its speed along the road is within LIGHT_DV of
+# the AI's and the predicted normal impulse (a centred side hit: (1 + restitution) x that speed / (1/m + 1/m)) stays below
+# AiDriver.CONTACT_LIGHT_J (CarCollision.CRASH_IMPULSE 20 is the crash); else strong (a fast cut-in, not level).
 const LIGHT_VLAT := 2.0            # m/s across the road: a slower squeeze is light
 const LIGHT_DV := 4.0              # m/s along the road: the cars about level (a side contact, not a hit from behind)
-const LIGHT_OVERLAP := 0.4         # m: a light squeeze is held at the edge while the other car takes at most this of the AI's
-                                   # place there (the contact pushes the cars apart; the AI stays on the tarmac)
 const SQUEEZE_T := 0.5             # s: the other car's place across this far ahead (its lateral speed now): no contact coming
-const SQUEEZE_LIFT_DV := 1.0       # m/s: light but more overlap than that: lift (no brake) to the other car's speed - this ...
-const SQUEEZE_LIFT_TICKS := 15     # ... and the brake (SQUEEZE_DV) only when the lift has not cleared it within this
+const SQUEEZE_LIFT_DV := 1.0       # m/s: behind: lift = the cap this far below the AI's speed, throttle off, never the brake
+const SQUEEZE_LIFT_TICKS := 15     # behind, light: the impulse only when the lift has not cleared it within this many ticks
+const SQUEEZE_BRAKE := 0.2         # brake pedal (0..1, BRAKE_MAX 0.78) of the impulse (Viper: about 2 m/s^2) ...
+const SQUEEZE_BRAKE_TICKS := 6     # ... for at most this many ticks (0.2 s) per squeeze
+const SQUEEZE_LOSS := 3.0          # m/s: one squeeze (lift + impulse) costs at most this below the AI's speed at its start
+const SQUEEZE_RESET := 30          # ticks without a squeeze before the next one counts as new (its own loss and impulse)
 # --- defending
 const DEFEND_DEFAULT := true       # defending on by default (main.gd --nodefend, race setup checkbox "Opponent defends")
 const DEF_RANGE := 30.0            # m bumper gap behind within which an attacker counts
@@ -184,7 +191,7 @@ var plan_car: CarModel = null      # the car passed / defended against / kept cl
 var plan_end := 0.0                # DEFEND: the apex (fractional node, as AiDriver.car_f) where the plan ends
 var cap := INF                     # target speed cap this tick (m/s; INF = none), AiDriver.inputs
 var cap_dec := 0.0                 # deceleration that goes with it (m/s^2, feed-forward of the brake pedal)
-var cap_lift := false              # the cap is a lift only: AiDriver.inputs takes the throttle off, never brakes for it
+var cap_brake := INF               # brake pedal limit of the cap (0..1; INF: none, 0: a lift, the throttle off only)
 var honk_ticks := 0                # ticks left of the running honk (0x17778)
 var honking := false               # the horn sounds this tick (after_tick)
 var _burst0 := -1                  # tick the running series of honks started (-1: none)
@@ -196,10 +203,14 @@ var passes := 0
 var defends := 0
 var honks := 0
 var squeezed := 0                  # ticks squeezed alongside without room
-var sq_holds := 0                  # ... of them held at the edge (a light contact accepted)
-var sq_lifts := 0                  # ... lifting
-var sq_brakes := 0                 # ... braking (strong, or the lift did not clear it)
+var sq_holds := 0                  # ... of them held at the edge (ahead, or no contact coming)
+var sq_lifts := 0                  # ... lifting (behind)
+var sq_brakes := 0                 # ... with the brake impulse (behind: strong, or the lift did not clear it)
 var _sq_lift := 0                  # ticks lifting in a row
+var _sq_brk := 0                   # impulse ticks of this squeeze
+var _sq_v0 := 0.0                  # the AI's speed when this squeeze started (SQUEEZE_LOSS)
+var _sq_free := SQUEEZE_RESET      # ticks since the last squeezed tick
+var _sq_cars: Array = []           # CarModel: the cars squeezing the AI against the verge this tick (_follow)
 var why := ""                      # what the cap / plan is for (debug text)
 
 var obs: Array = []                # this tick's perception: {car, f, d, lat, v, hw, hl, gap}
@@ -229,8 +240,8 @@ func _init() -> void:
 func reset() -> void:
 	plan = Plan.NONE; plan_car = null; cap = INF; cap_dec = 0.0; honk_ticks = 0; honking = false
 	_burst0 = -1; _burst_last = 0; _horn_cool = 0
-	moves = 0; passes = 0; defends = 0; honks = 0; squeezed = 0; why = ""; obs.clear(); cap_lift = false
-	sq_holds = 0; sq_lifts = 0; sq_brakes = 0; _sq_lift = 0
+	moves = 0; passes = 0; defends = 0; honks = 0; squeezed = 0; why = ""; obs.clear(); cap_brake = INF
+	sq_holds = 0; sq_lifts = 0; sq_brakes = 0; _sq_lift = 0; _sq_brk = 0; _sq_free = SQUEEZE_RESET
 	_ticks = 0; _replan = 0; _def_corner = -999999; _fl_car = null; _fl_tick = -10; _held_car = null; _held_tick = -10
 
 var active: bool:
@@ -274,9 +285,11 @@ static func _lat_pt(r: TrackRoad, j: int, t: float) -> Vector2:
 
 ## Before the driver's inputs: perception, plan, speed cap, horn check.
 func update(ai: AiDriver) -> void:
-	cap = INF; cap_dec = 0.0; why = ""; cap_lift = false
+	cap = INF; cap_dec = 0.0; why = ""; cap_brake = INF
 	var car := ai.car
 	_ticks += 1
+	_sq_free += 1
+	_sq_cars.clear()
 	if ai.hold or car.crashed or not car.on_ground or ai.launching:
 		# no moves at the start, in the air, crashed: the rejoin takes the car back on its own
 		plan = Plan.NONE; plan_car = null
@@ -405,10 +418,10 @@ func _violates(ai: AiDriver, b: Dictionary) -> bool:
 
 ## Alongside rule: the planned reference never comes closer than SIDE_MARGIN to a car beside; if it would (the line
 ## or a plan heading there, the other car moving over), the target becomes the nearest lateral that keeps the margin
-## (away from that car only). Squeezed without that room (against the verge), the owner's order: the target holds the
-## edge of the tarmac (AiDriver._edges: EDGE_MARGIN from the verge, a little more than the usable range) and a light
-## contact is accepted; a little lift if the other car takes more than LIGHT_OVERLAP of that place; the brake if the
-## lift does not clear it or the squeeze is strong (_squeeze); never the gravel.
+## (away from that car only). Squeezed without that room (against the verge), the owner's rules: the target holds the
+## edge of the tarmac (AiDriver._edges: EDGE_MARGIN from the verge, a little more than the usable range), never the
+## gravel. Ahead of every car squeezing it (its front bumper ahead of their centres): full speed, the contact is
+## accepted. Behind one: lift; a minimal brake impulse only if needed (_squeeze); SQUEEZE_LOSS at most per squeeze.
 func _keep_clear(ai: AiDriver, b: Dictionary) -> void:
 	if not _violates(ai, b): _sq_lift = 0; return
 	var room := _room(ai, _f, 60.0)
@@ -422,32 +435,39 @@ func _keep_clear(ai: AiDriver, b: Dictionary) -> void:
 	if absf(want - (plan_t if plan != Plan.NONE else INF)) > 0.05:
 		_set_plan(ai, kind, want, plan_car if kind == Plan.PASS else other.car, SIDE_ACCEL)
 	if not squeeze: _sq_lift = 0; return
+	var v := ai.car.v_long
+	if _sq_free > SQUEEZE_RESET: _sq_v0 = v; _sq_brk = 0          # a new squeeze: its own loss bound and impulse
+	_sq_free = 0
 	squeezed += 1
-	var act := 0                                   # 0 hold, 1 lift, 2 brake (the strongest over the cars beside)
-	var lift_to := INF; var brake_to := INF
+	var act := 0                                   # 0 hold, 1 lift, 2 impulse (the strongest over the cars beside)
 	for o in [b.lo_car, b.hi_car]:
-		if o == null or o.d <= -_hl: continue          # the AI is ahead of it: it does not drop back
-		var a := _squeeze(ai, o, want)
-		if a == 1: lift_to = minf(lift_to, minf(o.v, ai.car.v_long) - SQUEEZE_LIFT_DV)
-		if a == 2: brake_to = minf(brake_to, o.v - SQUEEZE_DV)
-		act = maxi(act, a)
+		if o == null: continue
+		_sq_cars.append(o.car)
+		# the AI ahead (its front bumper ahead of the other car's centre: the centre distance, after the AI's own move of
+		# this tick (the cars are seen before it), below its own half length along the road): it claims the place, no
+		# lift, no brake
+		if o.d - CarModel.POS_SCALE * maxf(v, 0.0) / CarModel.TICK < _hl: continue
+		act = maxi(act, _squeeze(ai, o, want))
 	if act == 1:
 		_sq_lift += 1
-		if _sq_lift > SQUEEZE_LIFT_TICKS: act = 2; brake_to = minf(lift_to, brake_to) - (SQUEEZE_DV - SQUEEZE_LIFT_DV)
+		if _sq_lift > SQUEEZE_LIFT_TICKS: act = 2
 	else:
 		_sq_lift = 0
+	if act == 2 and _sq_brk >= SQUEEZE_BRAKE_TICKS: act = 1        # the impulse is used up: lift only
+	if act > 0 and v <= _sq_v0 - SQUEEZE_LOSS: act = 0              # the squeeze has cost its bound: hold
 	match act:
 		0: sq_holds += 1; why = "squeezed: hold the edge"
 		1:
 			sq_lifts += 1
-			_set_cap(lift_to, 0.0, "squeezed: lift")
-			if cap == lift_to: cap_lift = true
-		2: sq_brakes += 1; _set_cap(brake_to, 0.0, "squeezed: brake")
+			_set_cap(v - SQUEEZE_LIFT_DV, 0.0, "squeezed: lift"); cap_brake = 0.0      # the first cap of the tick
+		2:
+			sq_brakes += 1; _sq_brk += 1
+			_set_cap(v - SQUEEZE_LIFT_DV, 0.0, "squeezed: brake impulse"); cap_brake = SQUEEZE_BRAKE
 
-## What a car beside (`o`, alongside) squeezing the AI against the verge asks for, with the AI's target at `want` (its
-## edge): 0 = hold (it leaves the AI's place there, also SQUEEZE_T later at its lateral speed, or the contact is light
-## and it takes at most LIGHT_OVERLAP of it now), 1 = lift (light, but it takes more), 2 = brake (a strong contact:
-## fast across, or not level along the road).
+## Whether a car beside (`o`, alongside, the AI behind it) squeezing the AI against the verge needs it to give way, with
+## the AI's target at `want` (its edge): 0 = no (it leaves the AI's place there, also SQUEEZE_T later at its lateral
+## speed), 1 = lift (a light contact coming), 2 = the brake impulse (a strong one: fast across, or not level along the
+## road, or a predicted impulse of CONTACT_LIGHT_J or more).
 func _squeeze(ai: AiDriver, o: Dictionary, want: float) -> int:
 	var s := 1.0 if o.lat > _my_lat else -1.0          # the side it is on (+1 = right of the AI)
 	# m/s the other car moves across towards the AI (its own move: the AI's, a push or its steering back to the edge
@@ -460,10 +480,7 @@ func _squeeze(ai: AiDriver, o: Dictionary, want: float) -> int:
 	var c: CarModel = o.car
 	var j := (1.0 + CarCollision.RESTITUTION) * close / maxf(ai.car.crash.inv_m + c.crash.inv_m, 0.1)
 	var light: bool = close < LIGHT_VLAT and absf(o.v - ai.car.v_long) < LIGHT_DV and j < AiDriver.CONTACT_LIGHT_J
-	if not light: return 2
-	# light: held while it takes at most LIGHT_OVERLAP of the place now (where a slow squeeze stops is not known; it is
-	# a push the AI holds against, and the lift comes when it takes more)
-	return 0 if over <= LIGHT_OVERLAP else 1
+	return 1 if light else 2
 
 ## The tarmac for the AI's centre over the line from `f` for `len` metres (AiDriver._edges: EDGE_MARGIN inside the
 ## verges), the narrowest place: what a car squeezed against the verge may use.
@@ -859,7 +876,15 @@ func _follow(ai: AiDriver, v: float) -> void:
 	var dec := 0.0
 	if v > vo and v >= c - 0.5:
 		dec = minf(CarModel.POS_SCALE * (v - vo) * (v - vo) / (2.0 * maxf(room, 0.5)), 12.0)
+	var sq_brk := cap_brake if cap_brake < INF else 0.0               # the squeeze's lift / impulse set before
 	_set_cap(c, dec, "follow %.1f m" % gap)
+	# a car cutting in (beside the AI, moving across towards it faster than CUT_VLAT, or squeezing it against the verge)
+	# with no closing to stop (by less than CLOSE_MIN; the cap below its speed only by FOLLOW_IN): opening the margin
+	# again is a lift, not the brake (owner 2026-12-08: behind a car alongside lift, no hard braking; scenario m was
+	# braked with the full pedal, 2 m/s lost). A car in the AI's lane that it crept into keeps the brake (scenario c).
+	var s := 1.0 if bl.lat > _my_lat else -1.0
+	var cutting: bool = absf(_my_lat - bl.lat) >= _hw + bl.hw or -s * bl.vlat > CUT_VLAT or _sq_cars.has(bl.car)
+	if why.begins_with("follow") and cutting and v - vo < CLOSE_MIN: cap_brake = sq_brk
 
 ## A plan's path off the racing line: its curve limits with a braking run-up (see the class description).
 func _path_cap(ai: AiDriver, v: float) -> void:
@@ -886,7 +911,7 @@ func _path_cap(ai: AiDriver, v: float) -> void:
 
 func _set_cap(c: float, dec: float, what: String) -> void:
 	if c < cap:
-		cap = c; cap_dec = dec; why = what; cap_lift = false
+		cap = c; cap_dec = dec; why = what; cap_brake = INF
 
 ## Horn check (0x79d0a), every HORN_CHECK ticks: see the class description.
 func _horn(v: float) -> void:

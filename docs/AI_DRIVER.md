@@ -249,7 +249,8 @@ max error to the reference 4.14 → 5.32 m (TR5 F512TR). Run-in (reported only):
 in the last 300 m (65.4 → 64.9, was 63.3 → 63.3). Racecraft case i (`verify/ai_racecraft.gd`: a car braking to a stop
 on the AI's line from node 1029) now ends with 1 contact: the AI arrives 2 m/s faster (the crest at node 1060 no longer
 caps the profile at 42.8 but 45.8 m/s), passes on the left, and the car, following its line through the S, moves left
-into it (the known limit "a car swerving across the AI's side while it is alongside can still be hit").
+into it (the known limit "a car swerving across the AI's side while it is alongside can still be hit"). Fixed the same day
+by the squeeze rules ahead / behind ("Racecraft" → Squeezed): 0 contacts.
 
 ## Start (2026-12-07)
 
@@ -722,18 +723,24 @@ m), so a constant offset does not hold a place beside a car; `offset` is still a
   it ends when nothing is beside. The check uses the place the reference merges to (the plan's target or the line;
   a merge has no overshoot), so a running merge does not trigger new moves; the "soon" test counts only a closing
   car (one ahead slower, one behind faster). A plan only ends (back to the line) when the line keeps the margin.
-  **Squeezed** with no room left (against the verge; since 2026-12-08 the owner's order: 1. accept a light contact and
-  hold the edge, 2. lift a little, 3. brake, 4. only then the gravel): the target is the edge of the tarmac (`_edge_room`:
-  `EDGE_MARGIN` 1 m from the verge over the next 60 m, a little more than the usable range), and per car beside that is
-  level or ahead (`_squeeze`): it takes nothing of the AI's place there (also `SQUEEZE_T` 0.5 s later at its own lateral
-  speed): hold; a **light** contact (it moves across towards the AI slower than `LIGHT_VLAT` 2 m/s, its speed within
-  `LIGHT_DV` 4 m/s of the AI's, the predicted normal impulse of a centred side hit, 1.1 × that speed / (1/m + 1/m),
-  below `CONTACT_LIGHT_J` 4; the crash is 20) that takes at most `LIGHT_OVERLAP` 0.4 m of the place now: hold, the
-  contact is accepted (the driver keeps its reference through it, see "Rejoin"); light but more: lift (`rc.cap_lift`:
-  the cap at the other car's speed − `SQUEEZE_LIFT_DV` 1 m/s takes only the throttle, never the brake); still so after
-  `SQUEEZE_LIFT_TICKS` 15, or a **strong** squeeze (fast across, not level: a cut-in, a hit from behind): the brake, as
-  before (cap: the other car's speed − `SQUEEZE_DV` 2 m/s). Before, every squeeze dropped back with the brake
-  (scenario l: 46 → 41 m/s) and a contact's capture could merge from the shoulder (see "Gravel exit"). `rc.sq_holds`,
+  **Squeezed** with no room left (against the verge; owner's rules 2026-12-08, second version): the target is the edge
+  of the tarmac (`_edge_room`: `EDGE_MARGIN` 1 m from the verge over the next 60 m, a little more than the usable
+  range), never the gravel; the AI keeps its line as long as it can and moves aside only as above. Then per car beside:
+  **AI ahead** (its front bumper ahead of that car's centre: the centre distance along the line, after the AI's own move
+  of the tick, below the AI's half length along the road): it claims the place, stays on the throttle, no cap, no lift,
+  no brake; a contact is accepted (the driver keeps its reference through it, see "Rejoin"). **AI behind** (its front at
+  or behind that car's centre), and that car takes some of the AI's place at the edge now or `SQUEEZE_T` 0.5 s later at
+  its own lateral speed (else: hold): a **light** squeeze (it moves across towards the AI slower than `LIGHT_VLAT` 2
+  m/s, its speed within `LIGHT_DV` 4 m/s of the AI's, the predicted normal impulse of a centred side hit, 1.1 × that
+  speed / (1/m + 1/m), below `CONTACT_LIGHT_J` 4; the crash is 20): lift (`rc.cap_brake` 0: the cap
+  `SQUEEZE_LIFT_DV` 1 m/s below the AI's speed takes the throttle off, never the brake); a **strong** one (a fast
+  cut-in, not level), or a lift that has not cleared it after `SQUEEZE_LIFT_TICKS` 15: a minimal brake impulse, the
+  pedal at most `SQUEEZE_BRAKE` 0.2 (Viper about 2 m/s²) for at most `SQUEEZE_BRAKE_TICKS` 6 (0.2 s) per squeeze, then
+  lift again. Bound: one squeeze (squeezed ticks less than `SQUEEZE_RESET` 30 apart) costs at most `SQUEEZE_LOSS` 3 m/s
+  below the AI's speed at its start; there it holds. The follow cap does not brake for such a car either (below). Until
+  this version a strong squeeze braked to the other car's speed − `SQUEEZE_DV` 2 m/s (gone) and the AI counted as ahead
+  only once fully past (centre distance ≤ −its half length): case i (a car swerving into the AI as it passes, its nose
+  already 1.5 m past that car's middle) braked 42 → 39 m/s, stayed alongside longer and was hit. `rc.sq_holds`,
   `sq_lifts`, `sq_brakes` count the ticks. Passes and evasions never target the gravel (their candidates lie within the
   usable range).
 - **defend**: see below.
@@ -811,7 +818,11 @@ target speed and the brake's feed-forward deceleration):
   (faster) never makes it slow down, even inside the margin (the cap is at least its own speed then); only with the
   bumpers overlapping (a car cutting across its nose, gap < 0) and inside the margin the cap drops below the leader's
   speed by `FOLLOW_IN` 2 /s × the metres inside (it opens the margin again; without it the throttle's lift band held
-  0.7 m/s over a cap equal to the leader's speed and crept into it). The gap is the one seen before the AI's own move
+  0.7 m/s over a cap equal to the leader's speed and crept into it). For a car cutting in (beside the AI across the
+  road, moving across towards it faster than `CUT_VLAT` 0.5 m/s, or squeezing it against the verge) at about its speed
+  (closing by less than `CLOSE_MIN` 1 m/s) that drop is a lift only (`rc.cap_brake`; the squeeze's impulse kept); since
+  2026-12-08, scenario m was braked with the full pedal (45.9 → 43.8 m/s); a car the AI crept into in its own lane
+  keeps the brake (scenario c). The gap is the one seen before the AI's own move
   of the tick (less 1.25 × v / 30: 1.9 m at 45 m/s, more than the margin), the leader's speed the one the gap sees (v
   less the closing measured from the gap's change per tick, filtered `FOLLOW_VF` 0.2 per tick: along the road a car on
   another radius or heading differs from its own speed by enough to creep into it), its braking from its own speed's
@@ -913,6 +924,16 @@ identical; `ai_drive.gd` AL1 (strength 0.95) 162.0 → 161.9 s, steering reversa
 node 1480 (1.3 m off the line, the line near the verge) is now a gravel exit (its merge came closer than `EDGE_MARGIN`
 to the verge); TR1 identical.
 
+Squeeze ahead / behind (2026-12-08, owner's rules: ahead hold the throttle, behind lift and at most a minimal impulse):
+case i 1 contact → 0 (the AI 0.6 m ahead-of-centre at the critical tick holds 41.9 m/s, passes after 7.5 s, side gap
+min 0.12 → 0.19 m, v min 37.3 m/s as before); i now also allows light contacts (no crash, no squeeze lift / brake while
+ahead). m (car centre 4 m ahead, the AI behind): brake max 200 → 51 (the impulse; before the follow cap's `FOLLOW_IN`
+and the squeeze braked), v min 43.8 → 44.0 m/s, 0 → 8 light contacts (impulse max 0.62), no shoulder; new mirrored m
+(level, the AI ahead, the car takes 0.2 m): holds the throttle, brake 0, light contacts (max 0.52), no shoulder. l
+identical (level = ahead: it was all holds already). Changed besides: f defend on v min 41.4 → 41.9 m/s; n slower v min
+41.8 → 41.4 m/s, passes it now (follow cap below the AI 21 → 34 ticks, 0 contacts). Others identical; `ai_drive.gd`
+unaffected (no other cars).
+
 Tight following (2026-12-08, owner: no braking without a collision threat): a, b, d, g, h, j, k, l unchanged; c follows
 0.5 m behind instead of 14 m; e honks in series while close (the leader now pulls away at the end, the honks are
 counted from their starts since a follower close behind honks one after the other); f defend on v min 38.8 → 39.6 m/s
@@ -964,11 +985,12 @@ in the 60 s. The other cases (`verify/ai_racecraft.gd`): a ... m unchanged in ou
 | `FOLLOW_GAP` / `FOLLOW_REACT` | 1 m / 0.2 s | following: bumper margin the closing must be stopped short of; reaction time before the braking |
 | `FOLLOW_BRAKE` | 0.6 | following: share of strength × the calibrated braking the closing is planned with (against the leader's braking) |
 | `FOLLOW_IN` / `FOLLOW_VF` | 2 per s / 0.2 per tick | following: overlapping and inside the margin, the cap below the leader's speed per m; filter of the leader's speed and braking seen by the gap |
-| `SQUEEZE_DV` | 2 m/s | squeezed alongside, strong (or the lift did not clear it): drop back with the brake at the other's speed − this |
-| `LIGHT_VLAT` / `LIGHT_DV` | 2 / 4 m/s | squeezed: light while the other car moves across towards the AI slower than this, and is this level along the road (+ the predicted impulse below `AiDriver.CONTACT_LIGHT_J` 4) |
-| `LIGHT_OVERLAP` | 0.4 m | squeezed, light: held at the edge while the other car takes at most this of the AI's place there |
+| `CUT_VLAT` | 0.5 m/s | following: a car moving across towards the AI faster than this is cutting in (at about its speed: `FOLLOW_IN` only as a lift) |
+| `LIGHT_VLAT` / `LIGHT_DV` | 2 / 4 m/s | squeezed, AI behind: light (lift) while the other car moves across towards the AI slower than this, and is this level along the road (+ the predicted impulse below `AiDriver.CONTACT_LIGHT_J` 4); else strong (impulse) |
 | `SQUEEZE_T` | 0.5 s | squeezed: the other car's place across this far ahead (no contact coming: hold) |
-| `SQUEEZE_LIFT_DV` / `SQUEEZE_LIFT_TICKS` | 1 m/s / 15 | squeezed, light, more overlap: lift (no brake) to the other's speed − this; the brake after this many ticks |
+| `SQUEEZE_LIFT_DV` / `SQUEEZE_LIFT_TICKS` | 1 m/s / 15 | squeezed, AI behind: lift = the cap this far below its speed, throttle off, no brake; the impulse after this many ticks of lifting |
+| `SQUEEZE_BRAKE` / `SQUEEZE_BRAKE_TICKS` | 0.2 / 6 | squeezed, AI behind, strong (or the lift did not clear it): the brake impulse's pedal (of 1; `BRAKE_MAX` 0.78) and its ticks per squeeze |
+| `SQUEEZE_LOSS` / `SQUEEZE_RESET` | 3 m/s / 30 | one squeeze costs at most this below the AI's speed at its start; squeezed ticks further apart than this start a new one |
 | `DEFEND_DEFAULT` | true | defending on |
 | `DEF_RANGE` / `DEF_NEAR` / `DEF_NOSE` | 30 / 2 / 6 m | attacker within this bumper gap behind / not closer / closer and half a car inside: it has the inside |
 | `DEF_DV` / `DEF_GAP_T` | 0.5 m/s / 0.6 s | attacker this much faster, or closer than this and not this much slower |

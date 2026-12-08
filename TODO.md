@@ -223,10 +223,12 @@ static reading, not checked by emulation or in the game.
   a running pass gets a new target, the merge is as hard as needed up to the grip (`MOVE_GRIP` 0.9) to be done before
   the car, a slow / standing car is passed wherever there is room (corner side only a tie-break). Checks g / h / i / w
   in `verify/ai_racecraft.gd`.
-- [ ] Racecraft case i (`verify/ai_racecraft.gd`, a car braking to a stop on the AI's line from AL1 node 1029) fails
-  since the crest dead band (2026-12-08, docs/AI_DRIVER.md "Crest corners"): the AI arrives 2 m/s faster, passes on
-  the left, and the car, following its line through the S at 1084 ... 1090, moves left into it (1 contact, side gap
-  0.12 m; with smaller dead bands 3 ... 4 contacts). The pass side should look at where the car's line goes.
+- [x] Racecraft case i (`verify/ai_racecraft.gd`, a car braking to a stop on the AI's line from AL1 node 1029) failed
+  since the crest dead band (2026-12-08, docs/AI_DRIVER.md "Crest corners"): the AI arrived 2 m/s faster, passed on
+  the left, the car moved left into it and the squeeze braked the AI although its nose was already past the car's
+  middle (1 contact). Fixed by the owner's squeeze rules (docs/AI_DRIVER.md "Racecraft" → Squeezed: AI ahead = front
+  bumper ahead of the other car's centre: throttle, no cap; behind: lift, at most a minimal impulse, `SQUEEZE_LOSS`):
+  0 contacts; i allows light contacts now. Mirrored case m (cut-in while the AI is ahead) added.
 - [x] AI brakes over the AL1 crest corner 650 ... 668 (owner, 2026-12-08): the profile ignores the first 0.05 per m/s
   of a crest's grip loss (`CREST_LOSS_FREE`); the understeer response's yaw-ratio rule acts only near the outside verge
   (`_us_danger`). docs/AI_DRIVER.md "Understeer", "Crest corners"; crest corner check in `verify/ai_drive.gd`.

@@ -841,8 +841,8 @@ func inputs() -> Array:
 	# racecraft (other cars): following, squeezed, or a plan's path off the line: the target capped, with the
 	# deceleration it needs as the brake's feed-forward (rc.cap is INF without other cars)
 	var rc_dec := 0.0
-	var rc_lift := false
-	if rc.cap < vt: vt = rc.cap; v1 = minf(v1, rc.cap); rc_dec = rc.cap_dec; rc_lift = rc.cap_lift
+	var rc_brk := INF
+	if rc.cap < vt: vt = rc.cap; v1 = minf(v1, rc.cap); rc_dec = rc.cap_dec; rc_brk = rc.cap_brake
 	var dec := maxf((vt * vt - v1 * v1) / (2.0 * ds), 0.0) if v1 < vt else 0.0
 	if rc_dec > dec: dec = rc_dec
 	var thr := 0.0; var brk := 0.0
@@ -859,9 +859,12 @@ func inputs() -> Array:
 		# throttle: learned holding pedal + proportional part; the holding pedal adapts while the car is near its target
 		if e < 3.0: thr_hold = clampf(thr_hold + 0.004 * e, 0.3, 1.0)
 		thr = clampf(thr_hold + 0.3 * e, 0.0, 1.0)
-	# racecraft's lift (squeezed against the verge, light): off the throttle as far as the speed is above the cap, no brake
-	if rc_lift and e < 0.0:
-		brk = 0.0; thr = clampf(thr_hold * (1.0 + e) / 0.7, 0.0, 1.0) if e < -0.3 else thr
+	# racecraft squeezed against the verge, the AI behind the other car: a lift (off the throttle as far as the speed is
+	# above the cap, no brake: rc.cap_brake 0) or a minimal brake impulse (the pedal at most rc.cap_brake)
+	if rc_brk < INF and e < 0.0:
+		thr = clampf(thr_hold * (1.0 + e) / 0.7, 0.0, 1.0) if e < -0.3 else thr
+		brk = rc_brk if rc_brk > 0.0 else 0.0
+		if brk > 0.0: thr = 0.0
 	# open roads past the finish line: much more grip (CarModel.grip_scale, a Reloaded addition: axle limits, lateral
 	# and braking caps) and brake to a stop (eased while the front slides and within the boosted friction circle,
 	# below); standing: hold it with half the pedal. The steering keeps following the line.
