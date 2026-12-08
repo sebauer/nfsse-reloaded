@@ -655,7 +655,7 @@ a car change loads its model. From the data and the EXE:
   alpha scissor; backfaces culled, two-sided polygons twice. Sampled clamped, not wrapped: many models put the
   car's centre line on a texture edge (both mirrored halves of roof / hood map to v = 0 or u = 1, F512TR `J001`,
   MRX7 `topv`); wrapping let the bilinear / mip filter blend in the opposite edge, a line down the middle of the car
-  (fixed 2026-12-07). The game's uvs stay within 0 ... 1 (except two vertices of the export-only MF512M / MP911T).
+  (fixed 2026-12-07). The game's uvs stay within 0 ... 1 (except two vertices of the non-drivable MF512M / MP911T).
 - Tail lights: the pixels of palette index 254 get the car type's colour from the EXE's table, the lit one while
   the brake pedal is above 10 (`0x66921`), as in the game.
 - Wheels: four nodes on the tyre quads' axles (labels `lt_frnt` ...); all of them roll, the front ones steer (see

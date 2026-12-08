@@ -286,7 +286,7 @@ vec3 lamp_glow(vec3 col, int id, vec3 mp, vec2 uv) {
 ## a texture edge (both mirrored halves of the roof / hood map to v = 0 or u = 1, e.g. the F512TR's J001, the
 ## MRX7's topv), and with wrapping the bilinear / mip filter blended that edge with the opposite one: a line down
 ## the middle of the car (F512TR: dark and red, depending on the rows). The game's own uvs stay within 0 ... 1
-## (exception: two vertices of the export-only MF512M / MP911T at u 1.36).
+## (exception: two vertices of the non-drivable MF512M / MP911T at u 1.36).
 const BODY_SHADER := """
 shader_type spatial;
 render_mode unshaded, cull_back;
