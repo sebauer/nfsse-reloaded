@@ -1699,7 +1699,7 @@ func _process(dt: float) -> void:
 	if debug_map.visible:                                   # the map's cars: one entry per CarModel
 		debug_map.road = road
 		debug_map.entries = [{"car": car, "kind": "player"}]
-		if opponent != null: debug_map.entries.append({"car": opponent.car, "kind": "opponent"})
+		if opponent != null: debug_map.entries.append({"car": opponent.car, "kind": "opponent", "info": opponent.ai.rubber_short()})
 	if shot_frames >= 0:
 		shot_frames += 1
 		if shot_frames > 60: fps_acc += Vector2(dt, 1.0)      # --print-fps: mean frame time from frame 60 on

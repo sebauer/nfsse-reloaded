@@ -1232,6 +1232,15 @@ func cap_ref() -> float:
 	if player_vtop <= 0.0: return vt
 	return lerpf(vt, minf(vt, player_vtop), rb_strong)
 
+## Very short form for the debug map's opponent label (debug_map.gd): k, effective strength, grip and power factor,
+## ahead the speed cap (m/s); "RB neutral" while it does not act, "" without rubber band.
+func rubber_short() -> String:
+	if not rubber: return ""
+	if player_neutral or hold or _past_line(): return "RB neutral"
+	var t := "k%+.2f S%.2f G×%.2f P×%.2f" % [rb_k, strength_eff(), car.grip_scale, car.power_scale]
+	if rb_k < 0.0: t += " cap %.0f m/s" % (speed_factor() * cap_ref())
+	return t
+
 ## One line for main.gd's debug text (F3).
 func rubber_text() -> String:
 	if not rubber: return "Opponent rubber band off"

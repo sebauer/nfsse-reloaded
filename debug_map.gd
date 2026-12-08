@@ -8,7 +8,8 @@
 ## the dots and labels are redrawn per frame, and nothing runs while the map is hidden.
 ## Cars: main.gd passes a list of entries, one per CarModel: {car: CarModel, kind: "player" / "opponent" /
 ## "traffic" / "police", colour: Color (optional)}. The nearest opponent ahead and behind the player (along the
-## road; circuits: the shorter way round) get a label with the gap in metres and the speed in km/h.
+## road; circuits: the shorter way round) get a label with the gap in metres, the speed in km/h and (in brackets) its difference to the player's,
+## and below it the entry's optional `info` (String; main.gd: the opponent's AiDriver.rubber_short()).
 ##
 ## Colours: the game's map colours by race slot (GameHud.MAP_SLOT_COLOURS; hud.gd has the facts and the one
 ## assumption): player = slot 0 (red), opponent = slot 1 (yellow), police = slot 2, blinking as on the game's map
@@ -193,8 +194,11 @@ func _draw() -> void:
 		if a.is_empty(): continue
 		var c: CarModel = a.e.car
 		var p := _map(c.pos)
-		_text(self, p + Vector2(10, 17) * k, "%+d m  %d km/h" % [roundi(a.gap), roundi(absf(c.v_long) * 3.6)],
-				_colour(a.e))
+		var t := "%+d m  %d km/h" % [roundi(a.gap), roundi(absf(c.v_long) * 3.6)]
+		if player != null: t += " (%+d)" % roundi((absf(c.v_long) - absf(player.v_long)) * 3.6)   # vs the player's speed
+		_text(self, p + Vector2(10, 17) * k, t, _colour(a.e))
+		var info: String = a.e.get("info", "")
+		if info != "": _text(self, p + Vector2(10, 33) * k, info, _colour(a.e))
 
 func _dot(e: Dictionary, k: float, is_player: bool) -> void:
 	var c: CarModel = e.car
