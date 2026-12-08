@@ -15,8 +15,9 @@ through the corners.
   alongside, defending, the horn (see "Racecraft"). Idle while its car list is empty (driving alone is unchanged).
 - `verify/ai_drive.gd`: the headless check (in `verify/run_all.sh`; `--all` the 128 runs, `--behind` with the rubber
   band's behind boost forced on); `verify/rubber_band.gd`: the rubber band's;
-  `verify/ai_start.gd`: the start grid and the start with the countdown; `verify/ai_racecraft.gd`: racecraft with
-  scripted cars; `verify/ai_gravel.gd`: the gravel exit (see "Gravel exit").
+  `verify/ai_start.gd`: the start grid and the start with the countdown; `verify/ai_line.gd`: the lazy line from the
+  grid (see "Lazy line"); `verify/ai_racecraft.gd`: racecraft with scripted cars; `verify/ai_gravel.gd`: the gravel
+  exit (see "Gravel exit").
 
 Try it: `godot --path . -- --track=AL1 --opponent=CZR1` (names as `--car`; add `--race` for the countdown: the
 opponent starts at race clock 310 like the game's, 0x7d0a7). Without `--opponent` nothing changes.
@@ -318,6 +319,75 @@ sideways (3.5 m off): back on the line after about 2.5 s, 55.8 m/s at the lowest
 This is the base for stage 3 (overtaking, avoiding): set `offset` (or narrow `lat_lo` / `lat_hi`), the rejoin makes
 the lane change within the same lateral budget.
 
+## Lazy line (2026-12-08)
+
+Owner's wish: on full-throttle stretches the AI keeps its side (it may drift a little) instead of pulling onto its
+line; it moves to the corner's entry side only in a window before the corner and only as far as the corner needs; the
+time lost must stay small. Before, a car off the line (the grid place, after a pass) merged onto it at once with the
+rejoin, and the line itself sweeps across the whole road between two corners.
+
+Mechanism (`_lazy_update`, `_lazy_need`, `_lazy_plan`, `_lazy_shift`; `lazy`, default on, main.gd `--nolazy` off for
+a comparison): the reference's base (what the rejoin works on top of, like a racecraft plan's lateral) is a constant
+road lateral `lz_t`, the side the car is on. A window before the first node that needs the line blends it onto the
+line + `offset`: r = (`lz_t` − line) × (1 − q), q the rejoin's quintic 10t³ − 15t⁴ + 6t⁵ over the window (no step in
+place, direction or curvature at either end), its length from `REJOIN_ACCEL` 2 m/s² at the speed the car will have at
+that node (as the rejoin: max(v, 20) × √(5.77 |move| / 2), 30 ... 400 m), ending exactly at that node. The window is
+predicted every tick (racecraft sees the planned path, `_ref_base`) and fixed once the car reaches its start. The speed
+profile stays the line's.
+
+A node needs the line ("not straight": by the profile, not by geometry) when
+- its profile is below the top speed less `LAZY_TOP` 0.5 m/s and below the speed the car would reach there at full
+  throttle + `LAZY_DV` 2 m/s (a corner or its braking zone at the car's speed; full-throttle speed from the car's
+  speed now with a(v) = a0 (1 − v²/vtop²), a0 from the calibrated time to 160 km/h, never above the profile), or
+- the car takes off there (`air`, from `LAZY_AIR_NODES` 6 nodes before, and `_flight_ok` at the car's speed: the line is
+  straight over flights; a lazy side over AL1's jump at 1428 / 1461 landed on the wall), or
+- the held lateral leaves the usable range there (`lat_lo` / `lat_hi`), or
+- the road's own curve at the held lateral would take more than `LAZY_U` 0.5 of the grip at that speed (kinks taken at
+  full throttle: the line straightens them, a constant lateral does not).
+Looked ahead `LAZY_SCAN` 600 m. "Only as far as the corner needs": a corner the car reaches well below its profile
+(a kink after the start) needs nothing, the car keeps its side through it.
+
+The side is taken
+- at the start and after a recovery: the car's place (the grid lane), clamped into the usable range;
+- when a racecraft plan ends (`_set_plan` → `lazy_resume`): its lateral (a pass stays in its lane; a plan that starts
+  ends the lazy base, the jump goes into the rejoin as before);
+- from the line (every `LAZY_CHECK` 6 ticks, no merge running): where the line's sweep across is slow enough that the
+  reference runs out within `LAZY_RUN` 2 m at `REJOIN_ACCEL` (the side is that run-out, the rejoin takes the
+  direction over: no step);
+each only when the window starts at least `LAZY_HOLD_T` 2 s of travel (at least `LAZY_HOLD_MIN` 30 m) ahead. Contacts,
+flights, gravel exits: the rejoin works on top of the lazy base as on the line. Past the finish line the base is the
+line again.
+
+| constant | default | meaning |
+|---|---|---|
+| `LAZY_DV` / `LAZY_TOP` | 2 / 0.5 m/s | a node needs the line: profile below the car's full-throttle speed there + this, and below the top speed − this |
+| `LAZY_U` | 0.5 | ... or the road's curve at the held side takes more than this share of the grip |
+| `LAZY_AIR_NODES` | 6 | ... or a flight (at the profile speed) within this many nodes, and the car takes off at its own speed |
+| `LAZY_SCAN` | 600 m | looked ahead for such a node |
+| `LAZY_HOLD_T` / `LAZY_HOLD_MIN` | 2 s / 30 m | the side is taken only when the window starts at least this far ahead |
+| `LAZY_RUN` | 2 m | from the line only where its sweep runs out within this |
+| `LAZY_CHECK` | 6 ticks | how often that is checked |
+
+Check `verify/ai_line.gd` (in run_all.sh; Viper from the opponent's grid place with the countdown, against the same
+start with `lazy` off):
+
+| track | lane | window (nodes, length, from the grid) | lane deviation before it | left the lane at | at the window's end | time 30 nodes later |
+|---|---|---|---|---|---|---|
+| AL1 | −2.5 m | 153 ... 163, 61 m, 796 m | 0.11 m | never (−2.5 → −2.2) | −0.09 m off the line, 59.4 m/s (59.4) | +0.03 s |
+| CY1 | +2.5 m | 488 ... 539, 304 m, 2809 m | 0.21 m | node 510 | −0.16 m off the line, 71.7 m/s (71.8) | +0.07 s |
+
+Before (lazy off): AL1 from −2.5 m to +3.6 m after 10 s, CY1 from +2.5 m to +4.0 m after 3 s (`verify/ai_start.gd`'s
+lateral at 0 / 3 / 10 s; now the grid lane within 0.1 m at 10 s on AL1, CY1, TR1 and TR3, launch and 100 km/h times
+unchanged). `verify/ai_drive.gd`: AL1 161.9 s (161.9), TR1 47.2 s (47.2), wall ticks 0, steering reversals 46 → 58 /
+19 → 18, mean distance from the line 0.18 → 0.77 m / 0.30 → 1.03 m (the held sides; to the reference unchanged 0.18 /
+0.27 m), air ticks 206 → 192 (the small hops before the window). `verify/rubber_band.gd`, `verify/ai_gravel.gd`,
+`verify/ai_racecraft.gd` pass (o now measures the distance from the AI's own path, the line or its held side).
+
+Two equal cars from the grid (CY1, LDIABL against an `AiDriver` LDIABL from the player's place, `verify/ai_racecraft.gd`'s
+diagnosis setting): both now keep their lanes abreast for 42 s (before: 76 contacts in the first 10 s, merging onto
+the same line); at the kink 520 ... 545, where both lines go to the player's side, the AI alongside on the inside keeps
+its side (alongside rule) and lifts and brakes for its tighter path (83 → 79 m/s), then follows.
+
 ## Gravel exit (2026-12-08)
 
 Owner (in the game): an AI put onto the shoulder (a contact, a landing) did not leave it as fast as it could but took
@@ -591,7 +661,8 @@ the reference at the car to the rejoin (`AiDriver.rc_jump`, the quintic merge of
 `MOVE_ACCEL` (3 m/s²; `SIDE_ACCEL` 6 for moves away from a car alongside; a pass as hard as it must be, below). Why not `offset`: `offset` is relative
 to the racing line, and the line swings over the whole road on the straights (AL1 nodes 470 ... 560: +3.3 to −3.7
 m), so a constant offset does not hold a place beside a car; `offset` is still added under no plan. Kinds:
-- **pass**: beside the car ahead until `RETURN_GAP` 4 m + `RETURN_T` 0.3 s × v past it, then back to the line;
+- **pass**: beside the car ahead until `RETURN_GAP` 4 m + `RETURN_T` 0.3 s × v past it, then back to the line (on a
+  full-throttle stretch it keeps the pass lane until the window before the next corner, see "Lazy line");
   ended early when the car is no longer slower, pulls away (more than `PULL_DV` 0.75 m/s faster than the AI and not
   alongside; since 2026-12-08) or the room runs out before the AI is alongside.
 - **side** (alongside rule): a car beside the AI whose bumpers overlap the AI's within `SIDE_LONG` 3 m (or a car in a
@@ -747,8 +818,8 @@ along the road, ticked like main.gd's lockstep with the collisions):
 | k: the same before the right-hander at 1055 (car at 42 m/s from node 1020, at most 0.9 of the AI's profile) | before and now: passed (4.4 ... 3.8 s / 4.6 ... 4.3 s), 0 contacts, v min 40.4 m/s = the AI's own corner minimum |
 | l: a car beside on the right (0.9 m between the sides, AL1 straight from node 214, the AI's line 1.3 m from the left verge) moves across at 0.5 m/s until it takes 0.2 m of the AI's place at the tarmac's edge, level with the AI (its speed the AI's, at least the start speed) (2026-12-08) | before: dropped back with the brake (v 45.9 → 41.0 m/s, brake 200, 26 light contacts, ended 8 m behind it); now: holds the edge (lateral min −4.14 m, verge −5), v min 46.0 m/s, no brake, 85 light contacts (impulse at most 0.13), never on the shoulder, no crash |
 | m: a car beside on the right, 4 m ahead, cuts across in 0.8 s (about 4 m/s) until it takes 1 m of the AI's place at the edge (2026-12-08) | before and now: brakes (pedal 200, 45.9 → 41.2 m/s; with the tight following 43.8 m/s), lets it in, 0 contacts, never on the shoulder |
-| n: a car beside the AI's line, rear 2 m ahead of the AI's front, cuts across in 1 s until it overlaps the AI's lane by 0.4 m (AL1 straight from node 220), 3 m/s faster / slower (2026-12-08) | faster: brake 0, the follow cap never below the AI's speed until the AI first reaches the car's speed, v 46.1 → min 46.2 m/s, 0 contacts (then catches it, the car being slower than its profile, follows it tight and passes it); slower: brakes for the cut (pedal 200, 46.1 → 41.8 m/s), follows 0.3 ... 1.1 m behind, then passes it on the left, 0 contacts |
-| o: a car on the AI's line 15 m ahead (AL1 straight from node 220), always at least 2 m/s faster than the AI, speeding up at 1 m/s² (2026-12-08) | before: 2 passes (294 ticks of pass plan), up to 3.8 m off the line; now: no pass, at most 0.08 m off the line, brake 0, 0 contacts |
+| n: a car beside the AI's line, rear 2 m ahead of the AI's front, cuts across in 1 s until it overlaps the AI's lane by 0.4 m (AL1 straight from node 220), 3 m/s faster / slower (2026-12-08) | faster: brake 0, the follow cap never below the AI's speed until the AI first reaches the car's speed, v 46.1 → min 46.2 m/s, 0 contacts (then catches it, the car being slower than its profile, follows it tight and passes it; with the lazy line, 2026-12-08: the car settles beside the AI's held side, the AI goes by without a plan, 27 m ahead at the end); slower: brakes for the cut (pedal 200, 46.1 → 41.8 m/s), follows 0.3 ... 1.1 m behind, then passes it on the left (lazy line: one pass started, 1.0 m behind at the end), 0 contacts |
+| o: a car on the AI's line 15 m ahead (AL1 straight from node 220), always at least 2 m/s faster than the AI, speeding up at 1 m/s² (2026-12-08) | before: 2 passes (294 ticks of pass plan), up to 3.8 m off the line; now: no pass, at most 0.08 m off the line (with the lazy line: 0.20 m off its path, the line or its held side), brake 0, 0 contacts |
 
 The scripted cars head along their own path since the pass rework (a lateral move shows in their velocity, as a
 driven car's would; `lp` needs it); b ... f gave the same values as before. The cut-in fix changed only f on (v min

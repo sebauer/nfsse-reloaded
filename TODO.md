@@ -226,19 +226,28 @@ static reading, not checked by emulation or in the game.
   keep the reference, no contact winds up the yaw trim; squeezed against the verge: hold the edge with a light contact,
   then lift, then brake, never the gravel. AL1 shoulder 1.2 ... 1.8 s → 0.57 ... 0.73 s, speed loss up to 16.7 → 8.8 m/s.
   Checks `verify/ai_gravel.gd`, l / m in `verify/ai_racecraft.gd`.
+- [ ] To check in the game (owner): push the AI onto the shoulder (side, at speed): it should leave it at once, without
+  a visible twitch (`EXIT_GRIP` 0.85: the first steering tick can be a step of about 10 units); squeeze it slowly
+  against the verge: it should hold the edge and lean on you lightly, not brake; cut in fast: it should brake. Tracks
+  with other shoulders: TR1 (grip 1, drag 20 ×), AL3 (snow, grip 0.3), tracks from 4 on (grip 1.2).
 - [x] Racecraft: pass only when closing (owner, 2026-12-08, docs/AI_DRIVER.md "Racecraft", "Pass only when closing"): on
   a full-throttle stretch the profile is the top speed, so a player accelerating away counted as slower; a 45 s pass ran
   behind him on CY1 and its target flipped in a kink (lift and brake 84 → 79 m/s). Now a pass needs closing (or the
   follow cap holding the AI back), ends when the car pulls away, re-plans only for a near encounter; the path is checked
   from 1 m bumper gap with the AI's speeding up, and crossing close behind a car at its speed is held by the follow cap.
   Check o in `verify/ai_racecraft.gd`.
-- [ ] To check in the game (owner): pull away from the AI after the start / on a straight: it should stay on its line
+- [ ] To check in the game (owner): pull away from the AI after the start / on a straight: it should stay on its path
   at full throttle (no side change behind you); follow it tight and let it pass: does it still pull out (it passes
   only when it is faster or held back behind you)?
-- [ ] To check in the game (owner): push the AI onto the shoulder (side, at speed): it should leave it at once, without
-  a visible twitch (`EXIT_GRIP` 0.85: the first steering tick can be a step of about 10 units); squeeze it slowly
-  against the verge: it should hold the edge and lean on you lightly, not brake; cut in fast: it should brake. Tracks
-  with other shoulders: TR1 (grip 1, drag 20 ×), AL3 (snow, grip 0.3), tracks from 4 on (grip 1.2).
+- [x] Lazy line (owner, 2026-12-08, docs/AI_DRIVER.md "Lazy line"): on full-throttle stretches the AI keeps its side
+  (the grid lane, a pass's lane, the line where it runs along the road) and moves to the line only in a window before
+  the first node that needs it (a corner or its braking at the speed the car will have, a flight, the road's curve at
+  that side), ending at that node; the profile stays the line's. AL1 / CY1 from the grid: lane held within 0.2 m for
+  800 / 2800 m, +0.03 / +0.07 s; AL1 161.9 s, TR1 47.2 s unchanged. Check `verify/ai_line.gd`; `--nolazy` for a comparison.
+- [ ] To check in the game (owner): start beside the AI and drive away / stay beside it: it should hold its grid lane
+  until the first corner's window (no crossing over in front of you), then merge smoothly; after a pass it should stay
+  in its pass lane on the straight. Too lazy / too late (`LAZY_DV`, `LAZY_U`, `REJOIN_ACCEL` for the window)? Two cars
+  abreast into a kink: the inside one lifts (CY1 520 ... 545).
 - [ ] Optional later: cap the player's yaw change from hits (the hitter spins as much as the hit car: equal lever
   arms in a corner-to-corner hit), AI push resistance (heavier / steadier AI under contact), damage.
 - [ ] Not done from the game's contact code: a crashing human crashes any car it touches; the AI car's crash through

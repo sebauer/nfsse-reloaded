@@ -2,7 +2,7 @@ extends SceneTree
 # Headless drive of the AI driver (ai_driver.gd): the car drives by itself through the driver inputs only.
 # Default (and --check): Viper on AL1 from the start to the stop past the finish, then one lap of TR1 (a circuit),
 # each from a standing start on the opponent's grid place (Opponent.grid; TR1 skipped if it is not exported), then the
-# crest check. Prints time, wall ticks, air ticks, recoveries, rejoins (merges back onto the line after the start's),
+# crest check. Prints time, wall ticks, air ticks, recoveries, rejoins (merges back onto the reference after the start's),
 # top speed, mean distance from the line, steering reversals, line build time.
 #   --track=<T> (only this track)  --car=<CAR>  --strength=<0.3..1>  --laps=<n> (circuits)  --cal (print the
 #   calibration)  --trace (per-second log)
@@ -137,11 +137,13 @@ func _run(track: String, pbs: Dictionary, strength: float, laps: int, trace: boo
 	var fin := RaceEnd.finish_segment(road) if not road.closed else -1
 	var walls_after := 0; var v_line := -1.0; var ri_in := -1.0; var ri_min := INF; var ri_brk := 0
 	var stop_d := 0.0; var lean_max := 0.0; var off_max := 0.0; var prev_pos := car.pos
+	var rj0 := 0
 	while t < limit:
 		if behind:
 			var pf := ai.progress + BEHIND_GAP / AiDriver.RB_NODE_LEN
 			ai.set_player(fposmod(pf, road.count) if road.closed else pf, maxf(car.v_long, 30.0))
 		ai.tick(); t += 1
+		if t == 1: rj0 = ai.rejoins       # the start's capture (none when the lazy line holds the grid place)
 		if behind and not ai.crossed: g_sum += car.grip_scale; g_n += 1
 		if car.wall_side != 0:
 			if fin >= 0 and (v_line >= 0.0 or car.segment > fin): walls_after += 1
@@ -205,7 +207,7 @@ func _run(track: String, pbs: Dictionary, strength: float, laps: int, trace: boo
 		if not ri_ok and not _tot.is_empty(): _tot.runin.append("%s %s" % [track, pbs.get("_name", "?")]); ri_ok = true
 		ok = ok and ri_ok and v_line >= 0.0 and stop_ok
 	print("%s %s strength %.2f: %s in %.1f s, vmax %.1f km/h, wall ticks %d, air ticks %d, recoveries %d, rejoins %d, mean line error %.2f m (to the reference, merges taken out: %.2f m, max %.2f m before the finish line), steering reversals %d, NaN %s, line built in %.0f ms" % [
-		track, pbs.get("_name", "?"), strength, what, t / 30.0, vmax * 3.6, walls, air, ai.recoveries, ai.rejoins - 1,
+		track, pbs.get("_name", "?"), strength, what, t / 30.0, vmax * 3.6, walls, air, ai.recoveries, ai.rejoins - rj0,
 		lat_err / maxf(lat_n, 1.0), ref_err / maxf(lat_n, 1.0), ref_max, flips, nan, ai.build_ms])
 	if behind: print("  rubber band (AI behind): mean grip_scale %.3f before the finish line, rb_k at the end %+.2f" % [g_sum / maxf(g_n, 1.0), ai.rb_k])
 	return ok

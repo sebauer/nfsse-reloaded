@@ -51,7 +51,7 @@ extends SceneTree
 #   o  pulls away a car on the AI's line PULL_GAP m ahead on the AL1 straight (from node 220), always at least PULL_DV0
 #                 m/s faster than the AI, its speed rising by PULL_A m/s^2 (the AI's profile there is its top speed, so the
 #                 car is "slower than the profile" all the time): the AI plans no pass (2026-12-08: a pass needs closing),
-#                 stays within PULL_LAT m of its line, never brakes, 0 contacts
+#                 stays within PULL_LAT m of its path (the line, or the side the lazy line holds), never brakes, 0 contacts
 #   Options for j / k (exploration): --vp= car speed, --at= its start (node), --beside= m beside the AI's line instead of
 #   on it (it cuts into the AI's line), --cutt= / --cuta= move time / lateral acceleration limit.
 # Scripted cars head along their own path (a lateral move shows in their velocity, as a driven car's would).
@@ -92,7 +92,7 @@ const N_DV := 3.0                  # n: m/s faster (slower) than the AI at the s
 const PULL_GAP := 15.0             # o: m bumper gap ahead at the start (within the pass trigger) ...
 const PULL_DV0 := 2.0              # ... the car at least this many m/s faster than the AI ...
 const PULL_A := 1.0                # ... its speed rising by this many m/s^2
-const PULL_LAT := 0.3              # o: m the AI may be off its line
+const PULL_LAT := 0.3              # o: m the AI may be off its path
 const PULL_SECONDS := 10.0
 
 var pbs: Dictionary
@@ -175,7 +175,7 @@ func _init() -> void:
 		if only in ["", "n"]: ok = _cut_front(-N_DV) and ok
 		if only in ["", "o"]: ok = _pull_away() and ok
 	if args.has("--check"):
-		print("ai_racecraft: %s (expect a: pass on the straight, b: pass or wait before a corner, c: follow two cars abreast tight, no stop, d: no steering into a car alongside, e: honk behind the player only, lengths 5..19 ticks, one at a time, quiet once they pull away, f: defend once to the inside, no weaving, off = on the line, w: Opponent.prepare gives the AI the player's car, g / h / i: around a braking / standing car, speed kept above 60 %%, j / k: a car moving into the pass lane 1.0 / 0.6 / 0.3 s before: another gap, speed kept above 90 %% (1.0 / 0.6 s), l: squeezed slowly against the verge: holds the edge, light contacts only, speed kept, m: a fast cut-in beside: lifts / brakes, n: a car cutting in just ahead: faster: no braking, slower: tight following or a pass, o: behind a car pulling away: no pass, on the line; 0 contacts (l: light ones allowed, no crash), never on the shoulder, no NaN, no walls, no recovery)" % ("PASS" if ok else "FAIL"))
+		print("ai_racecraft: %s (expect a: pass on the straight, b: pass or wait before a corner, c: follow two cars abreast tight, no stop, d: no steering into a car alongside, e: honk behind the player only, lengths 5..19 ticks, one at a time, quiet once they pull away, f: defend once to the inside, no weaving, off = on the line, w: Opponent.prepare gives the AI the player's car, g / h / i: around a braking / standing car, speed kept above 60 %%, j / k: a car moving into the pass lane 1.0 / 0.6 / 0.3 s before: another gap, speed kept above 90 %% (1.0 / 0.6 s), l: squeezed slowly against the verge: holds the edge, light contacts only, speed kept, m: a fast cut-in beside: lifts / brakes, n: a car cutting in just ahead: faster: no braking, slower: tight following or a pass, o: behind a car pulling away: no pass, on its path; 0 contacts (l: light ones allowed, no crash), never on the shoulder, no NaN, no walls, no recovery)" % ("PASS" if ok else "FAIL"))
 		quit(0 if ok else 1)
 		return
 	quit()
@@ -641,10 +641,11 @@ func _pull_away() -> bool:
 		p.v = maxf(p.v, c.v_long + PULL_DV0) + PULL_A / 30.0
 		_tick(ai, [p], col, run)
 		if ai.rc.plan == AiRacecraft.Plan.PASS: pass_ticks += 1
-		off_max = maxf(off_max, absf(road.lateral(c.segment, c.pos) - AiRacecraft._line_at(ai, ai.car_f())))
+		# off its own path: the line, or the side the lazy line holds there (AiDriver "Lazy line"; no plan runs)
+		off_max = maxf(off_max, absf(road.lateral(c.segment, c.pos) - ai._ref_base(ai.car_f())))
 	var gap_end := _d(ai, p) - c.crash.half.z - p.car.crash.half.z
 	var ok := _common(ai, run) and ai.rc.passes == 0 and pass_ticks == 0 and off_max <= PULL_LAT and run.brk_max == 0
-	print("o pulls away AL1 220 (car on the AI's line %.0f m ahead, at least %.0f m/s faster than the AI, speeding up at %.0f m/s^2): passes %d, pass ticks %d, off the line max %.2f m (<= %.1f), brake max %d, AI v %.1f -> %.1f m/s, gap at the end %.0f m, %s: %s" % [
+	print("o pulls away AL1 220 (car on the AI's line %.0f m ahead, at least %.0f m/s faster than the AI, speeding up at %.0f m/s^2): passes %d, pass ticks %d, off its path (line / lazy side) max %.2f m (<= %.1f), brake max %d, AI v %.1f -> %.1f m/s, gap at the end %.0f m, %s: %s" % [
 		PULL_GAP, PULL_DV0, PULL_A, ai.rc.passes, pass_ticks, off_max, PULL_LAT, run.brk_max, run.vmin, c.v_long, gap_end,
 		_flags(ai, run), "ok" if ok else "FAIL"])
 	return ok

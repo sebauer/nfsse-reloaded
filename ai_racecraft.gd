@@ -346,7 +346,7 @@ static func _dist(ai: AiDriver, a: float, b: float) -> float:
 ## The planned reference's lateral at fractional node f (m right of the node line), the running merge included
 ## (`merge` false: where the reference merges to, the plan's target or the line).
 func _plan_lat(ai: AiDriver, f: float, merge := true) -> float:
-	var base := plan_t if plan != Plan.NONE else _line_at(ai, f) + ai.offset
+	var base := ai._ref_base(f)                 # the plan's target, the lazy line's side (its window included) or the line
 	return base + ai._rejoin_at(f).x if merge else base
 
 static func _line_at(ai: AiDriver, f: float) -> float:
@@ -895,9 +895,13 @@ func _horn(v: float) -> void:
 
 ## Starts, changes or ends (kind NONE) the plan; the jump of the reference at the car goes to the driver's rejoin.
 func _set_plan(ai: AiDriver, kind: Plan, t: float, c: CarModel, accel: float) -> void:
-	var old := shift_at(ai, _f)
+	var old := ai.base_shift(_f)
+	var was := plan_t if plan != Plan.NONE else NAN
 	plan = kind; plan_t = t; plan_car = c
-	var nw := shift_at(ai, _f)
+	# the lazy line (AiDriver "Lazy line") gives way to a plan; a plan that ends keeps its side where the stretch allows
+	if kind != Plan.NONE: ai.lz_on = false
+	elif not is_nan(was): ai.lazy_resume(_f, was)
+	var nw := ai.base_shift(_f)
 	ai.rc_jump(_f, old.x - nw.x, old.y - nw.y, accel)
 	moves += 1
 

@@ -316,6 +316,7 @@ func _ready() -> void:
 		if a.begins_with("--strength="): strength = clampf(float(a.substr(11)), 0.3, 1.0)   # the opponent's AiDriver.strength
 		if a == "--norubber": rubber_band = false                                            # the opponent's rubber band off
 		if a == "--nodefend": defend = false                                                 # the opponent does not defend (racecraft)
+		if a == "--nolazy": AiDriver.lazy_default = false                                    # the opponent always on its line (no lazy line)
 	next_strength = strength; _sync_rubber_panel()          # the panel's strength slider (also without an opponent)
 	for a in OS.get_cmdline_user_args():
 		if a.begins_with("--opponent="): _add_opponent(a.substr(11).to_upper(), strength)

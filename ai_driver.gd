@@ -31,6 +31,11 @@
 ##   when `offset` changes (racecraft too). The car's own drift is never captured. Speed before the exact line: the
 ##   profile stays the line's, merging never brakes or lifts. A light car-to-car contact (CONTACT_LIGHT_J) captures
 ##   nothing: the car holds its track.
+## - Lazy line (Reloaded's own, `lazy`, 2026-12-08): where the profile leaves the car at full throttle the reference's base
+##   is the side the car is on (the grid place, a pass's lane, the line where it runs along the road), not the line; a
+##   window before the first node that needs the line (a corner or its braking at the speed the car will have there, a
+##   flight, the road's curve at that side, the usable range) blends it onto the line with the rejoin's quintic and
+##   budget, ending at that node. The profile stays the line's.
 ## - Gravel exit (Reloaded's own): a merge that would run off the road (EDGE_MARGIN inside the verges; e.g. from a car
 ##   pushed onto the shoulder) is planned in two stages: off the shoulder to the edge of the usable range with a large
 ##   share of the grip there (EXIT_GRIP of the shoulder's), then the soft merge to the line. The reference is clamped
@@ -130,6 +135,19 @@ const EXIT_LEN_MIN := 10.0         # m: ... its length at least this
 const EXIT_CURVE_T := 1.0          # s of travel: the line's curve over this stretch takes its share of that grip
 const EXIT_U_LIFT := 0.8           # on the shoulder: full throttle while the steering asks for less than this share of the
                                    # shoulder's lateral grip, none at all of it (only as much lift as the exit needs)
+# lazy line (docs/AI_DRIVER.md "Lazy line"): on full-throttle stretches the car keeps its side, merges to the line only
+# in a window before the next stretch that needs it
+const LAZY_DV := 2.0               # m/s: a node needs the line when its profile is below the speed the car would reach
+                                   # there at full throttle + this ...
+const LAZY_TOP := 0.5              # ... and below the top speed less this (a profile at the top speed limits nothing)
+const LAZY_U := 0.5                # ... or when the held lateral's own curve there takes more than this share of the grip
+const LAZY_SCAN := 600.0           # m of line looked ahead for such a node (REJOIN_LEN_MAX + the shortest hold)
+const LAZY_HOLD_T := 2.0           # s of travel: the side is taken only when the window starts at least this far ahead ...
+const LAZY_HOLD_MIN := 30.0        # ... and at least this many m
+const LAZY_RUN := 2.0              # m: taken from the line only where the reference's run-out across (its slope against the
+                                   # road at REJOIN_ACCEL) is at most this (not in the middle of the line's sweep across)
+const LAZY_AIR_NODES := 6         # nodes before a flight (at the profile speed) from which the car's own speed is checked
+const LAZY_CHECK := 6              # ticks between the checks whether the side can be taken (from the line)
 const CONTACT_LIGHT_J := 4.0       # normal impulse (car_collision.gd, ~ m/s x mass 1) below which a contact is light: the
                                    # reference does not follow the car (it holds its track); CRASH_IMPULSE is 20
 const PERF_V := 44.44              # m/s (160 km/h): acceleration time of the performance comparison (calibrate)
@@ -233,6 +251,18 @@ var _touch := 0                    # ticks left after any car-to-car contact (co
 var rejoins := 0                   # captures since restart (the start, pushes off the line, offset changes)
 # racecraft (ai_racecraft.gd, Reloaded's own): the other cars. Nothing of it runs while rc.others is empty.
 var rc := AiRacecraft.new()
+static var lazy_default := true    # main.gd --nolazy: new drivers without the lazy line (comparison in the game)
+var lazy := lazy_default           # lazy line on (off: the reference is the line on straights too, as before 2026-12-08)
+var lz_on := false                 # the lazy base runs: the reference holds road lateral lz_t, then the window to the line
+var lz_t := 0.0                    # the held lateral (m right of the node line)
+var lz_f0 := 0.0                   # the window to the line: its start (fractional node) ...
+var lz_len := INF                  # ... and length (m); predicted every tick until the car reaches it (lz_fixed)
+var lz_fixed := false
+var lz_need := -1.0                # the node that needs the line (window end); -1 none within LAZY_SCAN
+var lz_takes := 0                  # times the side was taken since restart (the start counts)
+var _lz_k := {}                    # node -> curvature of the path at lz_t (AiRacecraft.k_lat), for the current lz_t
+var _lz_check := 0
+var _tko := {}                     # node x 256 + speed -> the car flies there (_flies, lazy line)
 var _rj_pending := false           # capture at the next inputs() (restart, recover)
 var _rj_contact := 0               # ticks left of following the car after a contact (contact())
 var _rj_was_off := false           # a real disturbance (a flight of REJOIN_AIR_TICKS or more, a crash) before this ground tick
@@ -275,6 +305,7 @@ var _fl_land := 0
 ## its start place and call start_here().
 func setup(c: CarModel, r: TrackRoad, strength_ := STRENGTH_DEFAULT) -> void:
 	car = c; road = r; strength = clampf(strength_, 0.3, 1.0)
+	_tko = {}; _lz_k = {}
 	car.driver = true                  # CarModel's driver interface (drive_tick): no player input path
 	if not car.auto_shift: car.set_automatic(true)
 	cal = calibrate(car.pbs); _lim = cal
@@ -442,6 +473,7 @@ func restart() -> void:
 	rb_k = 0.0; rb_far = 0.0; rb_gap = 0.0; player_prog = NAN; player_neutral = true
 	if rubber: car.power_scale = 1.0
 	rc.reset()
+	lz_on = false; lz_fixed = false; lz_need = -1.0; lz_takes = 0; _lz_check = 0
 
 ## The usable range of the line per node (car centre, m from the node, + = right): the verges less LINE_MARGIN; with
 ## keep_lane on an open road the right-hand outer lane only. Later stages (traffic) can narrow lat_lo / lat_hi further
@@ -854,10 +886,11 @@ func inputs() -> Array:
 	var course := car.heading
 	if car.vel.length() > COURSE_V: course = atan2(car.vel.x, car.vel.y)
 	var psi0 := wrapf(course - atan2(dir.x, dir.y), -PI, PI)
-	# a racecraft plan (ai_racecraft.gd): the reference is its lateral instead of the line; the rejoin works on top
-	var rcs := Vector3.ZERO
-	if rc.active:
-		rcs = rc.shift_at(self, f)
+	# the reference's base: a racecraft plan's lateral (ai_racecraft.gd), the lazy line's held side and its window
+	# (_lazy_update), else the line; the rejoin works on top
+	_lazy_update(f, err0, v)
+	var rcs := base_shift(f)
+	if rc.active or lz_on:
 		err0 -= rcs.x; psi0 = wrapf(psi0 + atan(rcs.y), -PI, PI)
 	var rj := _rejoin_update(f, err0, psi0, v)
 	# the reference never lies off the road (EDGE_MARGIN inside the verges), except a gravel exit's first stage, which
@@ -869,7 +902,7 @@ func inputs() -> Array:
 	var psi := psi0 + atan(rj.y)                                   # car heading left of the reference's direction
 	var kline := _curv_at(f_ff)                                    # the line's own curvature (its corners)
 	var kff := kline - _rejoin_at(f_ff).z
-	if rc.active: kff -= rc.shift_at(self, f_ff).z
+	if rc.active or lz_on: kff -= base_shift(f_ff).z
 	if _ref_clamped: kff = rc.k_lat(self, road.node(int(floorf(f_ff))), edge)   # along the edge: its own curve
 	# wanted curvature, + = left; during the countdown only the reference's own curve (no pursuit: the wheel stands
 	# still, a pursuit at a standstill only turned it)
@@ -939,7 +972,7 @@ func inputs() -> Array:
 	if hold: thr = 0.0; brk = 0.0
 	dbg = {"vt": vt, "e": e, "dec": dec, "alpha": alpha, "err": err_r, "psi": psi, "kff": kff, "kd": kd, "units": units,
 		"trim": steer_trim, "f": f, "eff": eff, "rejoin": rj.x, "corner": steer_corner, "rc": rcs.x, "us": us_level,
-		"exit": rj_exit, "edge": _ref_clamped}
+		"exit": rj_exit, "edge": _ref_clamped, "lazy": lz_on}
 	return [units, _pedal(thr), _pedal(brk)]
 
 ## Understeer this tick (0 ... 1): the car turns clearly less than the steering asks for (yaw rate / v below US_RATIO
@@ -1013,6 +1046,8 @@ func contact(j := INF) -> void:
 ## err0 / psi0: the car's error to the line + offset (m right) and heading (rad left of the line).
 func _rejoin_update(f: float, err0: float, psi0: float, v: float) -> Vector3:
 	var rj := _rejoin_at(f)
+	if offset != _offset_prev and lz_on and not rc.active:
+		_offset_prev = offset            # the held side does not move with the offset (the window ends on the new one)
 	if offset != _offset_prev:
 		_capture(f, rj.x + _offset_prev - offset, rj.y, v)
 		_offset_prev = offset
@@ -1107,7 +1142,9 @@ func _surface_grip() -> float:
 func _ref_base(f: float) -> float:
 	if rc.active: return rc.plan_t
 	var i := int(floorf(f))
-	return lerpf(line_off[road.node(i)], line_off[road.node(i + 1)], f - floorf(f)) + offset
+	var line := lerpf(line_off[road.node(i)], line_off[road.node(i + 1)], f - floorf(f)) + offset
+	if lz_on: return line + (lz_t - line) * (1.0 - _lz_q(f).x)
+	return line
 
 ## The reference's allowed range at fractional node f (m right of the node line): EDGE_MARGIN inside the verges.
 func _edges(f: float) -> Vector2:
@@ -1180,6 +1217,175 @@ func _rj_dist(f: float) -> float:
 func _line_dist(f: float) -> float:
 	var i := road.node(int(floorf(f)))
 	return cum[i] + (f - floorf(f)) * slen[i]
+
+# --- lazy line (Reloaded's own; docs/AI_DRIVER.md "Lazy line") ---
+# Where the car is at full throttle anyway, the line's place across the road buys nothing: the line sweeps from one
+# corner's exit side to the next one's entry side, and a car on another place (the grid, after a pass) pulled onto it
+# for nothing. On such a stretch the reference's base is the side the car is on (lz_t, a constant road lateral, like a
+# racecraft plan's), clamped by the usable range; a window before the first node that needs the line blends it onto the
+# line (the rejoin's quintic, its length from REJOIN_ACCEL at the speed the car will have there), ending exactly at that
+# node. A node needs the line when its profile is clearly below the top speed and within LAZY_DV of the speed the car
+# would reach there at full throttle (a corner or its braking: the profile is the line's), when the held lateral leaves
+# the usable range there, when the car flies there (at the profile speed and at the speed it will have: the line is
+# straight over flights), or when the road's own curve at the held lateral would take more than LAZY_U of the grip.
+# The side is taken at the start and after a recovery (the grid place), when a racecraft plan ends (its lateral) and from
+# the line where its sweep across is slow (LAZY_RUN), each only when the window starts LAZY_HOLD_T ahead or more.
+# The rejoin works on top of it as on the line (contacts, flights, gravel exits); the speed profile stays the line's.
+
+## The reference's base shift from the line + offset at fractional node f: [r (m, + = right), dr / d line length,
+## curvature difference line - base path (1/m)]: racecraft's plan, the lazy line, else zero.
+func base_shift(f: float) -> Vector3:
+	if rc.active: return rc.shift_at(self, f)
+	if lz_on: return _lazy_shift(f)
+	return Vector3.ZERO
+
+## The lazy base: lz_t blended onto the line + offset by the window's quintic q (_lz_q): r = (lz_t - L) (1 - q).
+## Its curvature: q x the line's + (1 - q) x the held lateral's (AiRacecraft.k_lat) - 2 L' q' + (lz_t - L) q''.
+func _lazy_shift(f: float) -> Vector3:
+	var q := _lz_q(f)
+	var w := 1.0 - q.x
+	if w <= 0.0: return Vector3.ZERO
+	var i := int(floorf(f)); var u := f - floorf(f)
+	var line := lerpf(line_off[road.node(i)], line_off[road.node(i + 1)], u)
+	var d1 := lerpf(rc._line_slope(self, i), rc._line_slope(self, i + 1), u)
+	var x0 := lz_t - line - offset
+	var kh := lerpf(_lz_k_at(i), _lz_k_at(i + 1), u)
+	var l := lz_len
+	if l == INF: return Vector3(x0, -d1, _curv_at(f) - kh)
+	return Vector3(x0 * w, -d1 * w - x0 * q.y / l, w * (_curv_at(f) - kh) + 2.0 * d1 * q.y / l - x0 * q.z / (l * l))
+
+## The window's blend at fractional node f: [q, dq/dt, d2q/dt2] of 10 t^3 - 15 t^4 + 6 t^5 (0 = the held side, 1 = the
+## line), t = line metres from lz_f0 / lz_len; zero before the window and without one.
+func _lz_q(f: float) -> Vector3:
+	if lz_len == INF: return Vector3.ZERO
+	var t := clampf(AiRacecraft._dist(self, lz_f0, f) / lz_len, 0.0, 1.0)
+	var t2 := t * t; var t3 := t2 * t
+	return Vector3(t3 * (10.0 - 15.0 * t + 6.0 * t2), 30.0 * t2 * (1.0 - t) * (1.0 - t), 60.0 * t * (1.0 - t) * (1.0 - 2.0 * t))
+
+## Curvature of the path at the held lateral at node i (cached per lz_t).
+func _lz_k_at(i: int) -> float:
+	var n := road.node(i)
+	if not _lz_k.has(n): _lz_k[n] = rc.k_lat(self, i, lz_t)
+	return _lz_k[n]
+
+## Per tick before the reference (inputs): the window planned (fixed once the car reaches it) and ended at its node;
+## the side taken at the start / a recovery (the car's place) or from the line (every LAZY_CHECK ticks, no merge running).
+## err0: the car's error to the line + offset (m right).
+func _lazy_update(f: float, err0: float, v: float) -> void:
+	if lz_on:
+		if not lazy or _past_line() or rc.active: _lazy_end(f, v); return
+		if not lz_fixed: _lazy_plan(f, v)
+		if lz_fixed and AiRacecraft._dist(self, lz_f0, f) >= lz_len: lz_on = false     # on the line: the blend ends there
+		return
+	if not lazy or rc.active or _past_line() or not car.on_ground or car.crashed or _rj_contact > 0 or rj_exit: return
+	var i := int(floorf(f)); var u := f - floorf(f)
+	var n := road.node(i)
+	var line := lerpf(line_off[n], line_off[road.node(i + 1)], u) + offset
+	if _rj_pending:
+		_lazy_take(f, clampf(line + err0, lat_lo[n], lat_hi[n]), v)    # the start, a recovery: the side it stands on
+		return
+	if rj_len > 0.0: return
+	_lz_check += 1
+	if _lz_check < LAZY_CHECK: return
+	_lz_check = 0
+	# from the line: the side where the reference runs out across at REJOIN_ACCEL (its slope against the road taken over
+	# by the merge below: no step in its direction)
+	var s := lerpf(rc._line_slope(self, i), rc._line_slope(self, i + 1), u)
+	var vv := maxf(absf(v), REJOIN_V_MIN)
+	var run := signf(s) * REJOIN_K * (s * vv) * (s * vv) / (4.0 * REJOIN_ACCEL)
+	if absf(run) > LAZY_RUN or line + run < lat_lo[n] or line + run > lat_hi[n]: return
+	if not _lazy_take(f, line + run, v): return
+	var nw := _lazy_shift(f)
+	_capture(f, -nw.x, -nw.y, v, false)
+
+## A racecraft plan ended at lateral h (ai_racecraft.gd _set_plan): keep that side if the stretch allows it.
+func lazy_resume(f: float, h: float) -> void:
+	if not lazy or _past_line() or car.crashed: return
+	var n := road.node(int(floorf(f)))
+	if h < lat_lo[n] or h > lat_hi[n]: return
+	_lazy_take(f, h, car.v_long)
+
+## Takes side h if the window to the line starts LAZY_HOLD_T (at least LAZY_HOLD_MIN) ahead or more.
+func _lazy_take(f: float, h: float, v: float) -> bool:
+	lz_t = h; _lz_k.clear(); lz_fixed = false
+	if not _lazy_plan(f, v, true): return false
+	lz_on = true; lz_takes += 1
+	return true
+
+## The window: the first node ahead that needs the line (_lazy_need), the blend's length for the move from lz_t to the
+## line there (REJOIN_ACCEL at the speed the car will have there); predicted until the car reaches its start, then
+## fixed from there to that node. `first`: is there room to take the side (see _lazy_take)?
+func _lazy_plan(f: float, v: float, first := false) -> bool:
+	var nd := _lazy_need(f, v)
+	lz_need = nd.y
+	if nd.x == INF: lz_len = INF; return true
+	var j := int(nd.y)
+	var a := lz_t - (line_off[road.node(j)] + offset)
+	var lm := clampf(maxf(nd.z, REJOIN_V_MIN) * sqrt(REJOIN_K * absf(a) / REJOIN_ACCEL), REJOIN_LEN_MIN, REJOIN_LEN_MAX)
+	var ahead := nd.x - lm                                      # m from the car to the window's start
+	if first: lz_f0 = AiRacecraft._f_ahead(self, f, maxf(ahead, 0.0)); lz_len = lm
+	if first: return ahead >= maxf(LAZY_HOLD_T * CarModel.POS_SCALE * absf(v), LAZY_HOLD_MIN)
+	if ahead <= CarModel.POS_SCALE * absf(v) / TICK:
+		lz_fixed = true; lz_f0 = f; lz_len = maxf(nd.x, REJOIN_LEN_MIN)
+	else:
+		lz_f0 = AiRacecraft._f_ahead(self, f, ahead); lz_len = lm
+	return true
+
+## The first node from f on (LAZY_SCAN m) that needs the line for the held lateral lz_t: [line metres to it (INF: none),
+## the node, the speed the car would have there]. That speed: from v at full throttle, a(v) = a0 (1 - v^2 / vtop^2) x the
+## power factor (a0 from the calibrated time to PERF_V), never above the profile (it brakes there).
+func _lazy_need(f: float, v: float) -> Vector3:
+	var vt := float(cal.vtop)
+	if rubber and rb_k > 0.0 and vtop_hi > 0.0: vt = lerpf(vt, vtop_hi, rb_k)
+	var x := minf(PERF_V / float(cal.vtop), 0.99)
+	var a0 := float(cal.vtop) * 0.5 * log((1.0 + x) / (1.0 - x)) / maxf(float(cal.get("t_acc", 10.0)), 1.0) * car.power_scale
+	var grip := strength * car.grip_scale
+	var vp2 := maxf(v, 0.0) * maxf(v, 0.0)
+	var i := int(floorf(f))
+	var d := -(f - floorf(f)) * slen[road.node(i)]
+	while d <= LAZY_SCAN:
+		if not road.closed and i >= road.count - 1: break
+		var n := road.node(i)
+		var p := profile_at(float(i))
+		var vp := minf(sqrt(vp2), minf(vt, p))
+		if p < vt - LAZY_TOP and p < vp + LAZY_DV: return Vector3(maxf(d, 0.0), float(i), vp)
+		if lz_t < lat_lo[n] - 0.02 or lz_t > lat_hi[n] + 0.02: return Vector3(maxf(d, 0.0), float(i), vp)
+		# a flight (at the profile speed, and at the speed the car will have: _flies; slower it takes off a little earlier,
+		# so from LAZY_AIR_NODES before): the line is straight over it (the road may turn below the car: AL1 1428 and 1461
+		# landed on the wall)
+		if _air_near(i) and _flies(n, vp): return Vector3(maxf(d, 0.0), float(i), vp)
+		if vp * vp * absf(_lz_k_at(i)) > LAZY_U * grip * lat_limit(vp): return Vector3(maxf(d, 0.0), float(i), vp)
+		var ds := slen[n]
+		vp2 = minf(vp2, p * p)
+		vp2 += 2.0 * a0 * maxf(1.0 - vp2 / (vt * vt), 0.0) * ds / CarModel.POS_SCALE
+		d += ds; i += 1
+	return Vector3(INF, -1.0, 0.0)
+
+## A flight at the profile speed within LAZY_AIR_NODES from node i on?
+func _air_near(i: int) -> bool:
+	for k in LAZY_AIR_NODES + 1:
+		if not road.closed and i + k >= road.count: return false
+		if air[road.node(i + k)] != 0: return true
+	return false
+
+## Does the car take off near node n at speed v (rounded up to 1 m/s) for AIR_MIN_TICKS or more (_flight_ok's flight;
+## cached per node and speed)?
+func _flies(n: int, v: float) -> bool:
+	var vi := int(ceilf(v))
+	var key := n * 256 + vi
+	if not _tko.has(key):
+		var fa := _fl_air; var ff := _fl_from; var fl := _fl_land
+		_tko[key] = float(vi) >= _takeoff_speed(n) and (_flight_ok(n, float(vi)) or true) and _fl_air >= AIR_MIN_TICKS
+		_fl_air = fa; _fl_from = ff; _fl_land = fl
+	return _tko[key]
+
+## The lazy base ends off its window (lazy switched off, past the finish line): the rejoin takes the reference from where
+## it was onto the line (no step).
+func _lazy_end(f: float, v: float) -> void:
+	var old := _lazy_shift(f)
+	lz_on = false
+	var rj := _rejoin_at(f)
+	_capture(f, rj.x + old.x, rj.y + old.y, v, false)
 
 ## Path curvature (1/m, + = left) the roll pull of CarModel._roll_pull adds this tick: heading -= sin(roll) x v x
 ## (next node's heading - this one's) / 128 per tick, over the 1.25 x v / TICK metres of the tick.
@@ -1422,6 +1628,7 @@ func recover() -> void:
 	car.prev_pitch = car.pitch; car.prev_roll = car.roll
 	stuck_t = 0.0; crash_t = 0.0; wrong_t = 0.0; steer_trim = 0.0
 	rj_len = 0.0; rj_end = 0.0; rj_exit = false; _rj_pending = true      # on the line: no merge unless an offset is set
+	lz_on = false; lz_fixed = false                                      # (or on its side again: _lazy_update)
 	car.grip_scale = 1.0                 # car.reset() did it too; past the line inputs() sets it again
 	recoveries += 1
 
