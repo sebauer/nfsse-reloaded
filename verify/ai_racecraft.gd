@@ -60,11 +60,22 @@ extends SceneTree
 #                 m/s faster than the AI, its speed rising by PULL_A m/s^2 (the AI's profile there is its top speed, so the
 #                 car is "slower than the profile" all the time): the AI plans no pass (2026-12-08: a pass needs closing),
 #                 stays within PULL_LAT m of its path (the line, or the side the lazy line holds), never brakes, 0 contacts
+#   p  defend     CZR1 (default strength) on AL1 from node P_NODE; a car follows P_GAP m behind (centre to centre) at
+#                 the AI's speed in the AI's lane (it counts as an attacker: DEF_GAP_T) through the right-hander at 630
+#                 and the left crest corner at 654 ... 662 (until P_END). Owner's rule (2026-12-08): defending such a
+#                 follower costs nothing: the AI's speed at 630 and at P_END within P_DV of its run alone, its brake at
+#                 the crest corner (P_CREST) no more than alone (+ P_BRK), no racecraft speed cap from a plan's path
+#                 there, at most one defend move per corner (until 2026-12-08: 36 vs 46.8 m/s at 630, brake 29 at the
+#                 crest, 6 moves, one to +8.4 m); 0 contacts, walls / shoulder no more than alone (CZR1 alone touches the
+#                 verge at the crest corner: 1 wall tick, 28 shoulder ticks). Fast attacker: from P_ATT_NODE a car P_ATT_GAP m (bumper) behind,
+#                 P_ATT_DV faster (as f: 8 m behind in the AI's lane it drops back, beside it keeps clear) before the
+#                 left-hander at 1089 (the inside costs about 2.3 m/s there): the AI defends it (one move, the cost
+#                 estimate within the allowed loss), 0 contacts.
 #   Options for j / k (exploration): --vp= car speed, --at= its start (node), --beside= m beside the AI's line instead of
 #   on it (it cuts into the AI's line), --cutt= / --cuta= move time / lateral acceleration limit.
 # Scripted cars head along their own path (a lateral move shows in their velocity, as a driven car's would).
 # Everywhere: no NaN, no wall ticks, no recovery, never on the shoulder; 0 contacts except i / l / m (light ones). --check: PASS / FAIL with the values.
-#   Godot --headless --path . -s res://verify/ai_racecraft.gd -- [--check] [--trace] [--case=a|b|c|d|e|f|w|g|h|i|j|k|l|m|n|o]
+#   Godot --headless --path . -s res://verify/ai_racecraft.gd -- [--check] [--trace] [--case=a|b|c|d|e|f|w|g|h|i|j|k|l|m|n|o|p]
 const SETTLE_TICKS := 60
 const FOLLOW_GAP_MIN := 0.2
 const FOLLOW_GAP_MAX := 3.0
@@ -103,6 +114,18 @@ const PULL_DV0 := 2.0              # ... the car at least this many m/s faster t
 const PULL_A := 1.0                # ... its speed rising by this many m/s^2
 const PULL_LAT := 0.3              # o: m the AI may be off its path
 const PULL_SECONDS := 10.0
+const P_NODE := 520                # p: the AI's start (node; at its profile speed, settled alone)
+const P_GAP := 10.0                # p: the follower this many m behind (centre to centre), at the AI's speed and lateral
+const P_END := 690                 # p: until the AI reaches this node
+const P_AT := 630                  # p: the right-hander's apex region: speed compared here ...
+const P_DV := 0.5                  # ... and at P_END: at most this much below the AI's run alone
+const P_CREST := [636, 666]        # p: the crest corner: the brake pedal no more than alone + P_BRK
+const P_BRK := 5
+const P_RECOMMIT := 3.0            # p: a defend move starting less than this many nodes past the last one's apex: a re-commit
+const P_ATT_NODE := 1062           # p: fast attacker: the AI's start ...
+const P_ATT_GAP := 28.0            # ... the attacker this many m behind (bumper gap) ...
+const P_ATT_DV := 4.0              # ... and this many m/s faster
+const P_ATT_END := 1100
 
 var pbs: Dictionary
 var road: TrackRoad
@@ -184,19 +207,21 @@ func _init() -> void:
 		if only in ["", "n"]: ok = _cut_front(N_DV) and ok
 		if only in ["", "n"]: ok = _cut_front(-N_DV) and ok
 		if only in ["", "o"]: ok = _pull_away() and ok
+		if only in ["", "p"]: ok = _crest_follow() and ok
+		if only in ["", "p"]: ok = _crest_attack() and ok
 	if args.has("--check"):
-		print("ai_racecraft: %s (expect a: pass on the straight, b: pass or wait before a corner, c: follow two cars abreast tight, no stop, d: no steering into a car alongside, e: honk behind the player only, lengths 5..19 ticks, one at a time, series <= 2.5 s at least 6 s apart, quiet once they pull away, f: defend once to the inside, no weaving, off = on the line, w: Opponent.prepare gives the AI the player's car, g / h / i: around a braking / standing car, speed kept above 60 %%, j / k: a car moving into the pass lane 1.0 / 0.6 / 0.3 s before: another gap, speed kept above 90 %% (1.0 / 0.6 s), i: light contacts allowed, no squeeze lift / brake while ahead, l: squeezed slowly against the verge, level (ahead): holds the edge on the throttle, light contacts only, speed kept, m: a fast cut-in beside, the AI behind: lift and at most the minimal impulse, speed lost <= SQUEEZE_LOSS; ahead: throttle held, n: a car cutting in just ahead: faster: no braking, slower: tight following or a pass, o: behind a car pulling away: no pass, on its path; 0 contacts (i / l / m: light ones allowed, no crash), never on the shoulder, no NaN, no walls, no recovery)" % ("PASS" if ok else "FAIL"))
+		print("ai_racecraft: %s (expect a: pass on the straight, b: pass or wait before a corner, c: follow two cars abreast tight, no stop, d: no steering into a car alongside, e: honk behind the player only, lengths 5..19 ticks, one at a time, series <= 2.5 s at least 6 s apart, quiet once they pull away, f: defend once to the inside, no weaving, off = on the line, w: Opponent.prepare gives the AI the player's car, g / h / i: around a braking / standing car, speed kept above 60 %%, j / k: a car moving into the pass lane 1.0 / 0.6 / 0.3 s before: another gap, speed kept above 90 %% (1.0 / 0.6 s), i: light contacts allowed, no squeeze lift / brake while ahead, l: squeezed slowly against the verge, level (ahead): holds the edge on the throttle, light contacts only, speed kept, m: a fast cut-in beside, the AI behind: lift and at most the minimal impulse, speed lost <= SQUEEZE_LOSS; ahead: throttle held, n: a car cutting in just ahead: faster: no braking, slower: tight following or a pass, o: behind a car pulling away: no pass, on its path, p: a follower costs the defence nothing (speed as alone, no racecraft braking, at most one move per corner), a fast attacker is defended within the allowed loss; 0 contacts (i / l / m: light ones allowed, no crash), never on the shoulder, no NaN, no walls, no recovery)" % ("PASS" if ok else "FAIL"))
 		quit(0 if ok else 1)
 		return
 	quit()
 
 ## The AI on its line at `node` with speed v0, driven SETTLE_TICKS alone.
-func _ai(node: int, v0: float, defend := true) -> AiDriver:
+func _ai(node: int, v0: float, defend := true, car_pbs := {}, strength := 0.85) -> AiDriver:
 	var car := CarModel.new()
-	car.load_pbs(pbs); car.set_track(road)
+	car.load_pbs(pbs if car_pbs.is_empty() else car_pbs); car.set_track(road)
 	Opponent.grid(car, road, 0.5)
 	var ai := AiDriver.new()
-	ai.setup(car, road, 0.85)
+	ai.setup(car, road, strength)
 	ai.start_here()
 	car.start_in_gear = true; car.reset(); car.start_in_gear = false
 	var s := road.start(node, ai.line_off[node])
@@ -700,6 +725,83 @@ func _pull_away() -> bool:
 	print("o pulls away AL1 220 (car on the AI's line %.0f m ahead, at least %.0f m/s faster than the AI, speeding up at %.0f m/s^2): passes %d, pass ticks %d, off its path (line / lazy side) max %.2f m (<= %.1f), brake max %d, AI v %.1f -> %.1f m/s, gap at the end %.0f m, %s: %s" % [
 		PULL_GAP, PULL_DV0, PULL_A, ai.rc.passes, pass_ticks, off_max, PULL_LAT, run.brk_max, run.vmin, c.v_long, gap_end,
 		_flags(ai, run), "ok" if ok else "FAIL"])
+	return ok
+
+## p (follower): the AI's run with the follower (or alone): {v630, vend, brk (max over P_CREST), path (ticks with a
+## racecraft path cap from P_CREST[0] on), moves (defend moves per corner: apex -> count), run, ai}.
+func _crest_run(follower: bool) -> Dictionary:
+	var czr: Dictionary = JSON.parse_string(FileAccess.get_file_as_string("res://cars/CZR1.json"))
+	var ai := _ai(P_NODE, 0.0, true, czr, AiDriver.STRENGTH_DEFAULT)
+	ai.car.set_speed(ai.profile_at(ai.car_f()))
+	var p := Puppet.new(pbs, road, ai.car_f() - P_GAP / AiDriver.RB_NODE_LEN, road.lateral(ai.car.segment, ai.car.pos), ai.car.v_long)
+	var pups: Array = [p] if follower else []
+	_start(ai, pups)
+	var col := CarCollision.new(); var run := Run.new()
+	var v630 := -1.0; var brk := 0; var path := 0; var moves := {}; var was := false; var last_end := -INF; var again := 0
+	while run.ticks < 30 * 20 and ai.car.segment < P_END:
+		p.f = ai.car_f() - P_GAP / AiDriver.RB_NODE_LEN; p.lat = road.lateral(ai.car.segment, ai.car.pos); p.v = ai.car.v_long
+		p.f -= 1.25 * p.v / CarModel.TICK / 6.0                       # step() moves it on by one tick
+		_tick(ai, pups, col, run)
+		var sg := ai.car.segment
+		if v630 < 0.0 and sg >= P_AT: v630 = ai.car.v_long
+		if sg >= P_CREST[0] and sg <= P_CREST[1]: brk = maxi(brk, ai.car.brake_pos)
+		if sg >= P_CREST[0] and ai.rc.why == "path": path += 1
+		var d := ai.rc.plan == AiRacecraft.Plan.DEFEND
+		if d and not was:
+			moves[ai.rc.plan_end] = int(moves.get(ai.rc.plan_end, 0)) + 1
+			if ai.car_f() < last_end + P_RECOMMIT: again += 1
+			last_end = ai.rc.plan_end
+		was = d
+	return {v630 = v630, vend = ai.car.v_long, brk = brk, path = path, moves = moves, again = again, run = run, ai = ai}
+
+## p: a follower right behind (DEF_GAP_T) is defended only where that costs nothing.
+func _crest_follow() -> bool:
+	var r := _crest_run(true)
+	var alone := _crest_run(false)
+	var once: bool = r.again == 0
+	for k in r.moves: once = once and int(r.moves[k]) <= 1
+	var ok: bool = r.v630 >= alone.v630 - P_DV and r.vend >= alone.vend - P_DV and r.brk <= alone.brk + P_BRK \
+		and r.path == 0 and once and r.run.contacts == 0 and not r.run.nan and r.ai.recoveries == 0 \
+		and r.run.walls <= alone.run.walls and r.run.shoulder <= alone.run.shoulder    # CZR1 alone brushes the verge there
+	print("p defend follower (CZR1 on AL1 %d ... %d, a car %.0f m behind at its speed in its lane): v at %d %.1f m/s (alone %.1f), at %d %.1f (alone %.1f), brake max at the crest corner %d (alone %d), path cap ticks there %d, defends %d, moves per corner (apex: n) %s, re-commits in a corner's rest %d, %s: %s" % [
+		P_NODE, P_END, P_GAP, P_AT, r.v630, alone.v630, P_END, r.vend, alone.vend, r.brk, alone.brk, r.path,
+		r.ai.rc.defends, r.moves, r.again, _flags(r.ai, r.run) + " (alone: " + _flags(alone.ai, alone.run) + ")", "ok" if ok else "FAIL"])
+	return ok
+
+## p: a fast attacker before the left-hander at 1089 is defended within the allowed loss.
+func _crest_attack() -> bool:
+	var czr: Dictionary = JSON.parse_string(FileAccess.get_file_as_string("res://cars/CZR1.json"))
+	var ai := _ai(P_ATT_NODE, 0.0, true, czr, AiDriver.STRENGTH_DEFAULT)
+	ai.car.set_speed(ai.profile_at(ai.car_f()))
+	var f0 := ai.car_f() - (ai.car.crash.half.z * 2.0 + P_ATT_GAP) / 6.0
+	var p := Puppet.new(pbs, road, f0, AiRacecraft._line_at(ai, f0), ai.car.v_long + P_ATT_DV)
+	_start(ai, [p])
+	var col := CarCollision.new(); var run := Run.new()
+	var moves := {}; var was := false; var cost := -1.0; var allow := -1.0; var seg := -1; var last_end := -INF; var again := 0
+	while run.ticks < 30 * 15 and ai.car.segment < P_ATT_END:
+		var my := road.lateral(ai.car.segment, ai.car.pos)
+		p.lat = AiRacecraft._line_at(ai, p.f)
+		var d := _d(ai, p)
+		var hl := ai.car.crash.half.z + p.car.crash.half.z
+		var clear := ai.car.crash.half.x + p.car.crash.half.x + 0.6
+		if absf(d) < hl + 3.0:
+			var pl := road.lateral(p.car.segment, p.car.pos)
+			p.lat = minf(p.lat, my - clear) if pl < my else maxf(p.lat, my + clear)
+		var same := absf(p.lat - my) < clear
+		p.v = ai.car.v_long + P_ATT_DV if (not same or -d - hl > 8.0) else ai.car.v_long - 1.0
+		_tick(ai, [p], col, run)
+		var dd := ai.rc.plan == AiRacecraft.Plan.DEFEND
+		if dd and not was:
+			moves[ai.rc.plan_end] = int(moves.get(ai.rc.plan_end, 0)) + 1
+			cost = ai.rc.def_cost; allow = ai.rc.def_allow; seg = ai.car.segment
+			if ai.car_f() < last_end + P_RECOMMIT: again += 1
+			last_end = ai.rc.plan_end
+		was = dd
+	var once := again == 0
+	for k in moves: once = once and int(moves[k]) <= 1
+	var ok: bool = ai.rc.defends >= 1 and once and cost > 0.0 and cost <= allow and _common(ai, run)
+	print("p defend fast attacker (CZR1 from AL1 %d, a car %.0f m behind, %.0f m/s faster, left-hander at 1089): defends %d (last at node %d, cost estimate %.2f m/s, allowed %.2f), moves per corner (apex: n) %s, re-commits in a corner's rest %d, AI v min %.1f m/s, %s: %s" % [
+		P_ATT_NODE, P_ATT_GAP, P_ATT_DV, ai.rc.defends, seg, cost, allow, moves, again, run.vmin, _flags(ai, run), "ok" if ok else "FAIL"])
 	return ok
 
 ## The middle of the road at fractional node f (m right of the node line).

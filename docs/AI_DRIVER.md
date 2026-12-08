@@ -836,14 +836,40 @@ target speed and the brake's feed-forward deceleration):
 
 **Defending** (`rc.defend`, default `DEFEND_DEFAULT` = on; main.gd `--nodefend`, Configure Race "Opponent defends",
 `Opponent.defend`): an attacker = a car up to `DEF_RANGE` 30 m behind (bumper gap, at least `DEF_NEAR` 2 m: not beside),
-`DEF_DV` 0.5 m/s faster, or closer than `DEF_GAP_T` 0.6 s and not `DEF_DV` slower (a car just passed is no attacker). Before the next corner (within `DEF_LOOK` 300 m), in the last
-`DEF_EARLY` 80 m before its braking point (never inside the braking zone), the AI moves once to the corner's inside:
-`DEF_INSET` 0.3 m inside the usable range's inside edge (with `LINE_MARGIN` that leaves no car's width to the verge),
-held to the apex, then back to the line. One decision per corner (also when it finds itself already within `DEF_MIN`
-1 m of the inside all the way to the corner, or the attacker already has its nose inside: closer than `DEF_NOSE` 6 m
-and more than half a car inside: no move). No reaction to the attacker after the commitment except the alongside
-rule (which only moves away from a car), so it never pushes the attacker off the road. The tighter entry costs speed
-(path cap).
+`DEF_DV` 0.5 m/s faster, or closer than `DEF_GAP_T` 0.6 s and not `DEF_DV` slower (a car just passed is no attacker; a
+close follower is one). Before the next corner (within `DEF_LOOK` 300 m), in the last `DEF_EARLY` 80 m before its
+braking point (never inside the braking zone, never for the rest of a corner the car is already in), the AI may move
+once to the corner's inside, held to the apex, then back to the line.
+
+Owner's rule (2026-12-08): speed has priority; covering the inside is only worth speed when speed can no longer keep
+the place. The move's **cost** is the largest shortfall, from the car to the apex (+ 6 m), of the defended path's
+speed below what the racing line gives the AI there. The path's speed is exactly `_path_cap`'s (the curve limit of the
+constant lateral where it is tighter than the line, with the braking run-up 0.8 × strength × braking); the line's speed
+is the profile, at most what the car reaches from its speed now at full throttle (`AiDriver._lazy_need`'s
+a(v) = a0 (1 − v²/vtop²)). The loss **allowed** depends on the attacker's closing speed dv (its speed − the AI's):
+`DEF_COST_K` 1 × (dv − `DEF_FREE_DV` 1 m/s), at most `DEF_COST_MAX` 4 m/s, + `DEF_COST_TOL` 0.2 m/s (the estimate's
+noise). Reasoning: an attacker about as fast (just following) only gets past if the AI is slower, so the defence must
+cost nothing; one closing fast arrives anyway, its advantage is about dv, so giving up to dv still leaves the AI no
+worse off relative to it than being passed, more would hand it the exit. The target: `DEF_INSET` 0.3 m inside the usable
+range's inside edge (with `LINE_MARGIN` that leaves no car's width to the verge), else the largest partial inset
+(`DEF_STEP` 0.25 m steps towards the line) within the allowed cost and the alongside limits; none (or the move smaller
+than `DEF_MIN` 1 m, e.g. already on the inside): no defence. A constant lateral takes the corner on the road's radius,
+tighter than the line's outside-inside sweep, so on most AL1 corners any inset costs 5 ... 11 m/s and the follower gets
+no defence at all; a cheap one (1055: 0, 1089: 2.3 m/s) is defended against a fast attacker.
+
+Safety: no move when the attacker already has its nose inside (closer than `DEF_NOSE` 6 m and more than half a car
+inside); when it is `DEF_SIDE` 0.5 m or more towards the inside and reaches into the strip the AI moves into, the move
+(the quintic merge at `MOVE_ACCEL`, AiDriver `REJOIN_K`) must be done before it closes to `DEF_NEAR`. A defence declined
+for its cost or safety is checked again after `REPLAN_TICKS`; once made, the corner (up to its end) is done: **at most
+one move per corner**. No reaction to the attacker after the commitment except the alongside rule (which only moves
+away from a car), so it never pushes the attacker off the road.
+
+Until 2026-12-08 (owner's report, CZR1 on AL1, a car following 10 m behind at its speed): every corner was defended
+whatever it cost: the right-hander at 630 at +3.4 m braked the AI to 36 m/s (alone 46.8), the left crest corner at 654
+... 662 (−3.4 m) capped it at 44 and braked (pedal 29 at 662), exit 43 vs 49 m/s. And after the plan ended at the apex,
+`_next_corner` from inside the corner returned its rest with a new start node, which counted as a new corner: the AI
+re-committed there tick after tick (6 defend moves within 90 nodes, one to +8.4 m: the usable range over the one node
+to that "apex"). Now there: no defence, the same speeds as alone (`verify/ai_racecraft.gd` p).
 
 **Past the finish line** (open roads) everything but defending stays on: both cars brake to a stand at the road's
 end, and with racecraft off the later one ran into the earlier (two-AI run on AL1, 3.2 m/s; following alone could
@@ -873,6 +899,7 @@ along the road, ticked like main.gd's lockstep with the collisions):
 | d: car held beside on the right (0.9 m between the sides) while the line swings from −3.5 to +3.7 m | the AI stays left: gap between the sides at least 0.82 m, 0 contacts |
 | e: the player's car (and one beside it) 2 m ahead, both slowing from 33 to 23 m/s, from 5.5 s pulling away at 8 m/s² | 14 honks (5 ... 19 ticks, one after the other) while it follows tight (bumper gap down to 0.1 m), none in the last 2 s; a car that is not a player: no honk. Until 2026-12-08 (no pull-away) 2 honks, then the following gap was open |
 | f: car 15 m behind, 3 m/s faster, before the right-hander at 1055 | defend on: committed at node 1005 (before the braking point), the reference moves to the inside once and back (2 direction changes), up to 7.1 m inside the line at the entry, v min 39.3 m/s (40.4 without), 0 contacts; off: no move, the path identical to the run without the other car |
+| p: CZR1 (default strength) from node 520, a car following 10 m behind (centre to centre) at its speed in its lane, until node 690; and from node 1062 a car 28 m behind, 4 m/s faster, before the left-hander at 1089 | follower: v at 630 46.8 m/s, at 690 51.9 (alone the same), no brake at the crest corner, no path cap, no defence (before: 6 moves, braked to 36 m/s at 630, 47.4 at 690 vs 51.9 alone, pedal 77 at the crest); fast attacker: defends 1072 (cost 0) and 1089 (estimate 2.32 m/s, allowed 3.15; v min 36.9 m/s, 38.3 without defending), one move per corner, 0 contacts |
 | w: an `Opponent` set up as main.gd does (`race_cars` = player + opponents, `humans`, `prepare()`, one tick) | `rc.others` = the player's car only, `rc.players` = the human, the perception sees the player (fails when `prepare` does not fill `rc.others`) |
 | g: car 50 m ahead on the AI's racing line (node 229, 50 m/s), braking at 3 m/s² towards a stop where the line crosses the middle (node 316) | before: pass target set beside the car, the car (on the line) moved into it, the AI followed it to 0 m/s, 98 contacts, 1 recovery; now: passed after 4.7 s, AI v min 50.1 m/s (start 50.0), 4 moves, sides at least 0.58 m apart, 0 contacts |
 | h: car standing in the middle of the road (node 512), 275 m ahead of the AI at 63 m/s | before and now: passed after 3.5 s on the right, no braking (v min 62.9 m/s), 0 contacts |
@@ -995,12 +1022,15 @@ in the 60 s. The other cases (`verify/ai_racecraft.gd`): a ... m unchanged in ou
 | `DEF_RANGE` / `DEF_NEAR` / `DEF_NOSE` | 30 / 2 / 6 m | attacker within this bumper gap behind / not closer / closer and half a car inside: it has the inside |
 | `DEF_DV` / `DEF_GAP_T` | 0.5 m/s / 0.6 s | attacker this much faster, or closer than this and not this much slower |
 | `DEF_LOOK` / `DEF_EARLY` | 300 / 80 m | the corner within this; commit in the last this many metres before its braking point |
-| `DEF_INSET` / `DEF_MIN` | 0.3 / 1.0 m | inside target from the usable range's edge; smaller moves not made |
+| `DEF_INSET` / `DEF_MIN` / `DEF_STEP` | 0.3 / 1.0 / 0.25 m | inside target from the usable range's edge; smaller moves not made; partial insets tried in these steps |
+| `DEF_FREE_DV` / `DEF_COST_K` / `DEF_COST_MAX` / `DEF_COST_TOL` | 1 m/s / 1 / 4 m/s / 0.2 m/s | defence cost allowed: nothing below this closing speed, this much per m/s of closing above it, at most this; noise |
+| `DEF_SIDE` | 0.5 m | an attacker this far towards the inside is in the way of the move (timed against its closing) |
 | `HORN_CHECK` / `HORN_V_PER_NODE` / `HORN_LEN` / `HORN_RAND` | 4 ticks / 20 m/s / 5 / 15 ticks | the game's horn |
 
 Tuning: passes too timid → lower `PASS_MARGIN` / `CORRIDOR_MARGIN` or raise `PASS_TRIGGER_T`; too close behind →
 raise `FOLLOW_GAP` / `FOLLOW_REACT`; lane changes too abrupt → lower `MOVE_ACCEL`; defending too often / too late → `DEF_RANGE`,
-`DEF_DV`, `DEF_EARLY`.
+`DEF_DV`, `DEF_EARLY`; defending too costly / too rarely against a fast attacker → `DEF_COST_K`, `DEF_COST_MAX`,
+`DEF_FREE_DV`.
 
 ## Recovery
 
