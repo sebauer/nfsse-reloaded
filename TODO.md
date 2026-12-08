@@ -200,6 +200,9 @@ static reading, not checked by emulation or in the game.
   gate (only the cockpit's gear lever, `cockpit.gd`, not scaled). Open: the game panel (right edge, full height)
   covers the map bottom right while it is open (as before; F1 hides it).
 
+- [ ] Ultrawide screens (the author, 2026-12-07; later): rendering over the full width is fine, but the HUD
+  (tachometer, minimap etc.) should move further in from the screen edges there, e.g. a maximum HUD width / aspect or
+  an adjustable side margin. Check the cockpit view and 16:9 stays as it is.
 - [ ] HUD modes (the author, 2026-12-03): implement every HUD mode the game cycles through with F8 (today
   Reloaded has the one default bar, tachometer and map). First find them in the EXE (the F8 handler and what each
   mode draws; EXE.md already mentions an acceleration display "F8" in the patch table, `0x2d913..0x2da3e`, and a
