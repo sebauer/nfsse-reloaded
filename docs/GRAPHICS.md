@@ -139,21 +139,34 @@ read from the code, not compared in the game):
   1/8 per update. The camera looks along that heading, pitched 1.25 × the car's pitch and rolled with the
   car: no look-at point, so on a level road the horizon is on the projection centre: row 224 of 480 (the
   game's 3D window is rows 32 ... 416), 47 % from the top, not the middle.
-- On slopes the camera rises behind the car downhill and drops uphill; it stays between the track's walls.
+- On slopes the camera rises behind the car downhill and drops uphill (chase far: ~3.9 m above the car at
+  −10 %, 2.8 m level, ~1.95 m at +10 %); it stays between the track's walls.
+- Not in the game: NFSSE Reloaded interpolates the camera's inputs between the 30 Hz physics ticks like the drawn
+  body (car pitch and roll, the position for the slope term; in the cockpit and in-car views also the lean and the
+  body shake), so the view does not step at 30 Hz over crests and dips (`main.gd` `chase_pose`,
+  `verify/camera_jitter.gd`). Drawing only.
 - Field of view 96° across the width of the 4:3 screen; NFSSE Reloaded keeps its vertical angle (79.6°), so a
   wide window shows more at the sides. The projection centre is placed with an off-centre frustum
   (`_game_projection`).
 
 Not in the game: the "Camera pan" slider (-180° ... +180°, 0 = the game's camera; `--pan=<deg>`) orbits the chase
 views (modes 2, 3 and the old NFSSE Reloaded camera) around the car: offset and view heading turn together about the
-vertical, so the car keeps its place in the frame; positive = counter-clockwise seen from above (the camera swings
-out to the car's right). Distance, height, easing, slope term (scaled by the cosine of the pan) and the wall
-clamp work as before. The cockpit and in-car views ignore it.
+car's up axis (modes 2, 3: inside the car's pitch and roll, so a panned camera tilts with the car; at pan 0 this is
+the game's formula), so the car keeps its place in the frame; positive = counter-clockwise seen from above (the
+camera swings out to the car's right). Distance, height, easing, slope term (scaled by the cosine of the pan) and
+the wall clamp work as before. The cockpit and in-car views ignore it.
 
-Not in the game: look back (panel checkbox "Look back with B", default on; `--nolookback` = off). While `B` is held
-the chase views (modes 2, 3, old camera) turn 180° about the car like the pan, in 0.18 s with smoothstep easing, and
-turn back on release from wherever the turn is; the sky follows the camera. The cockpit and in-car views cut at
-once to a rear bumper camera (car frame, 0.6 m above the road, 0.1 m behind the model box's rear end, looking back
+Not in the game: look back (panel checkbox "Look back with B", default on; `--nolookback` = off; `--lookback` holds
+it from the start, for screenshots). While `B` is held the chase views (modes 2, 3, old camera) turn 180° about the
+car like the pan, in `LOOK_BACK_TIME` (0.1 s) with smoothstep easing, and turn back on release from wherever the
+turn is; the sky follows the camera. Modes 2 and 3 looking back are rigid in the car's frame: always the offset's
+height (1.7 / 2.8 m) above the car along its up axis and the same angle to it (view pitch and roll = the car's,
+1:1), no slope term, the car's heading instead of the eased camera heading, so on a steep hill the camera never
+dips under the road or behind the car. During the turn (w = smoothstep of the turn) the pitch and roll act in the
+car's frame outside the turn, the slope term fades by 1 − w, the view pitch scale from 1.25 to 1 and the heading
+from the eased camera heading to the car's; the eased heading keeps running underneath, so the return is smooth.
+The wall clamp still moves the camera across the road (`main.gd` `chase_pose`). The cockpit and in-car views cut at
+once to a rear bumper camera (car frame, 0.8 m above the road, 0.1 m behind the model box's rear end, looking back
 with the chase views' projection: fov 96, row 224); no dashboard and no mirror while it is on, the HUD shows the
 tachometer and map as outside the cockpit. The sound view does not change (`main.gd` `LOOK_BACK_TIME`).
 

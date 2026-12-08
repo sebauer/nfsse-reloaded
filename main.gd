@@ -181,7 +181,9 @@ const OLD_CAM_FOV := 65.0
 ## Look back (Reloaded only, not in NFS SE; panel checkbox "Look back with B", default on): while B is held the
 ## chase views (modes 2, 3 and the old Reloaded camera) turn 180° about the car, offset and view heading together
 ## like the camera pan, in LOOK_BACK_TIME with smoothstep easing; releasing B turns back the same way, from
-## wherever the turn is (look_back_t runs linearly between 0 and 1, the angle is PI × smoothstep of it). The views
+## wherever the turn is (look_back_t runs linearly between 0 and 1, the angle is PI × smoothstep of it). Modes 2
+## and 3 blend into a camera rigid in the car frame (always the offset's height above the car, same angle to it;
+## chase_pose). `--lookback` holds it from the start (screenshots). The views
 ## from the driver's seat (cockpit, in-car) cut at once to a rear bumper camera instead: in the car's frame
 ## (heading, pitch, roll, no easing), BUMPER_CAM_HEIGHT above the road and BUMPER_CAM_GAP behind the rear end
 ## (half the model box length, else half the PBS length), looking backwards with the chase views' projection
@@ -286,6 +288,7 @@ func _ready() -> void:
 		if a.begins_with("--shotframe="): shot_at = int(a.substr(12))
 		if a.begins_with("--release="): shot_release = int(a.substr(10))
 		if a.begins_with("--pan="): pan_slider.value = float(a.substr(6))   # camera pan in degrees
+		if a == "--lookback": look_back_hold = true; look_back_t = 1.0       # look back as if B were held
 		if a.begins_with("--hudscale="): hud_scale_slider.value = float(a.substr(11))   # tachometer + map size
 		if a.begins_with("--car="):        # start with this car, e.g. -- --car=CZR1
 			var ci := car_files.find(a.substr(6).to_upper() + ".json")
@@ -1340,6 +1343,7 @@ var cam_pan := 0.0           # Reloaded: chase views orbit the car by this angle
 var pan_slider: HSlider
 var look_back_on := true     # Reloaded: B looks back (LOOK_BACK_TIME); panel checkbox, --nolookback = off
 var look_back_t := 0.0       # chase views' turn, 0 = forward ... 1 = backwards (linear; eased in _update_camera)
+var look_back_hold := false  # --lookback: look back as if B were held (screenshots)
 var hud_scale_slider: HSlider   # game panel: GameHud.element_scale (--hudscale=<0.4..1>)
 var steer_pad := false       # steering with the gamepad's left stick (the game's joystick path)
 var gearbox_check: CheckBox  # automatic / manual gearbox (T)
@@ -1502,7 +1506,7 @@ func _update_camera(dt: float, rh: float) -> void:
 	if car.crashed and (mode == CAM_COCKPIT or mode == CAM_IN_CAR): mode = CAM_COCKPIT_FALLBACK
 	var inside := mode == CAM_COCKPIT or mode == CAM_IN_CAR
 	# Reloaded: look back (LOOK_BACK_TIME): the bumper camera for the views from the seat, else the chase turn
-	var back := look_back_on and Input.is_action_pressed("look_back")
+	var back := look_back_on and (Input.is_action_pressed("look_back") or look_back_hold)
 	var bumper := back and inside
 	look_back_t = move_toward(look_back_t, 1.0 if back and not inside else 0.0, dt / LOOK_BACK_TIME)
 	var look := PI * smoothstep(0.0, 1.0, look_back_t)
@@ -1523,7 +1527,9 @@ func _update_camera(dt: float, rh: float) -> void:
 	if inside:
 		# type 0: fixed in the car with its heading, pitch and roll, no easing (0x13780 ... 0x1387c, 0x140ef)
 		cam_heading = rh; cam_seg = car.segment
-		var cb := Basis(Vector3.UP, rh) * Basis(Vector3.RIGHT, -car.pitch) * Basis(Vector3(0, 0, 1), car.roll)
+		# Reloaded: pitch, roll, lean and body shake interpolated between the 30 Hz ticks like the body (drawing only)
+		var ip := car.render_pitch(); var ir := car.render_roll()
+		var cb := Basis(Vector3.UP, rh) * Basis(Vector3.RIGHT, -ip) * Basis(Vector3(0, 0, 1), ir)
 		if bumper:
 			# Reloaded: rear bumper camera, looking backwards along the car's -z (no PI turn as below)
 			var l: float = car.model_box.z if car.model_box != Vector3.ZERO else float(car.pbs.get("length", 4.4))
@@ -1538,31 +1544,19 @@ func _update_camera(dt: float, rh: float) -> void:
 		# are the negated Reloaded ones, the body shake (car.shake_*) is already in Reloaded radians.
 		if mode == CAM_COCKPIT: cam_shake = _cockpit_shake()
 		var u := CarModel.ANGLE_UNIT
-		var dp := -(car.lean_pitch / 65536.0 + cam_shake) * u - car.shake_pitch
-		var dr := -(car.lean_roll / 131072.0) * u - car.shake_roll
-		cam.basis = Basis(Vector3.UP, rh) * Basis(Vector3.RIGHT, -(car.pitch + dp)) * Basis(Vector3(0, 0, 1), car.roll + dr) \
+		var lean := car.render_lean(); var shake := car.render_shake()
+		var dp := -(lean.x / 65536.0 + cam_shake) * u - shake.x
+		var dr := -(lean.y / 131072.0) * u - shake.y
+		cam.basis = Basis(Vector3.UP, rh) * Basis(Vector3.RIGHT, -(ip + dp)) * Basis(Vector3(0, 0, 1), ir + dr) \
 				* Basis(Vector3.UP, PI)
 		if cockpit.visible: _update_mirror()
 		return
-	# heading += (car heading - heading) >> 3 per update (0x13cd1)
+	# heading += (car heading - heading) >> 3 per update (0x13cd1); keeps easing while looking back, so the
+	# camera returns smoothly on release
 	cam_heading = lerp_angle(cam_heading, rh, 1.0 - pow(1.0 - GAME_CAM_EASE, dt * GAME_CAM_RATE))
-	# offset in the car frame (Reloaded: x left, y up, z forward), turned by the car's pitch and roll and the
-	# camera heading (0x13544); the camera looks along the same frame, pitch × 1.25 (0x1409c). Reloaded: the pan
-	# turns the offset and the view heading together about the vertical, so the car keeps its place in the frame.
-	var yaw := Basis(Vector3.UP, cam_heading + cam_pan + look)   # Reloaded: + the look-back turn
-	# Reloaded: level while the car tumbles in a crash (the body's angles would turn the view upside down)
-	var cpitch := 0.0 if car.crashed else car.pitch
-	var tilt := Basis(Vector3(0, 0, 1), 0.0 if car.crashed else car.roll)
-	var off: Vector3 = GAME_CAMS[mode][1]
-	var p := body.position + yaw * Basis(Vector3.RIGHT, -cpitch) * tilt * off
+	var pose := chase_pose(car, road, body.position, GAME_CAMS[mode][1], cam_heading, rh, cam_pan, look_back_t)
+	var p := pose.origin
 	if road != null:
-		# slope term (0x13dbe): + sin(k × slope) × z offset / 2, slope interpolated over the segment,
-		# k = 1.5 downhill and 0.75 uphill: higher behind the car downhill, lower uphill
-		var n0 := road.node(car.segment); var n1 := road.node(car.segment + 1)
-		var len := maxf(Vector2(road.pos[n1].x - road.pos[n0].x, road.pos[n1].z - road.pos[n0].z).length(), 0.01)
-		var f := clampf(road.along(car.segment, car.pos) / len, 0.0, 1.0)
-		var sl := lerpf(road.slope[n0], road.slope[n1], f)
-		p.y += 0.5 * sin(sl * (0.75 if sl > 0.0 else 1.5)) * off.z * cos(cam_pan + look)   # along the car only
 		# keep the camera between the track's invisible walls (0x13eb7 ... 0x14067): its own segment, and the
 		# offset across the road clamped to the barrier distances of that node
 		var d := car.segment - cam_seg
@@ -1576,7 +1570,45 @@ func _update_camera(dt: float, rh: float) -> void:
 			var h := road.heading[nc]
 			p.x += -cos(h) * (cl - lat); p.z += sin(h) * (cl - lat)
 	cam.position = p
-	cam.basis = yaw * Basis(Vector3.RIGHT, -cpitch * GAME_CAM_PITCH_SCALE) * tilt * Basis(Vector3.UP, PI)
+	cam.basis = pose.basis
+
+## Chase camera (modes 2, 3) before the wall clamp, as a pure function of its inputs (main.gd and
+## verify/camera_jitter.gd both call it). origin = the drawn car position, off = GAME_CAMS offset (x left, y up,
+## z forward), heading = the eased camera heading (cam_heading), rh = the drawn car heading, pan = cam_pan,
+## back_t = look_back_t (0 = forward ... 1 = looking back, linear).
+## Game (0x136b0, back_t = 0, pan = 0): the offset turned by the car's pitch and roll and the camera heading
+## (0x13544), plus the slope term (0x13dbe); the view along the same frame, pitch × 1.25 (0x1409c), rolled with
+## the car. Reloaded: the inputs (pitch, roll, position for the slope term) are interpolated between the 30 Hz
+## ticks like the drawn body, so the camera does not step at 30 Hz.
+## Reloaded look back: w = smoothstep(back_t) turns the offset and the view by PI × w about the car's up axis
+## (inside the car frame, so the offset never dips under the car on a slope), fades the slope term by 1 - w,
+## the view pitch scale from 1.25 to 1 and the heading from the eased camera heading to the car's. At w = 1 the
+## camera is rigid in the car frame: always off.y above the car, the same angle to it. The pan turns inside the
+## car frame too (with pitch / roll the panned camera tilts with the car; at pan 0 the game's formula exactly).
+## Crash: pitch and roll 0 (level; the body's angles would turn the view upside down).
+static func chase_pose(car: CarModel, road: TrackRoad, origin: Vector3, off: Vector3, heading: float, rh: float,
+		pan: float, back_t: float) -> Transform3D:
+	var w := smoothstep(0.0, 1.0, back_t)
+	var turn := Basis(Vector3.UP, pan + PI * w)
+	var cpitch := 0.0 if car.crashed else car.render_pitch()
+	var tilt := Basis(Vector3(0, 0, 1), 0.0 if car.crashed else car.render_roll())
+	var yaw := Basis(Vector3.UP, lerp_angle(heading, rh, w) if w > 0.0 else heading)
+	var p := origin + yaw * Basis(Vector3.RIGHT, -cpitch) * tilt * turn * off
+	if road != null and w < 1.0:
+		# slope term (0x13dbe): + sin(k × slope) × z offset / 2, slope interpolated over the segment,
+		# k = 1.5 downhill and 0.75 uphill: higher behind the car downhill, lower uphill. Reloaded: progress of
+		# the drawn position (back to the previous segment while it is still before this one's node); × the
+		# cosine of the pan (along the car only) and faded out while looking back
+		var rp := car.render_pos()
+		var sg := car.segment
+		if road.along(sg, rp) < 0.0 and (road.closed or sg > 0): sg -= 1
+		var n0 := road.node(sg); var n1 := road.node(sg + 1)
+		var len := maxf(Vector2(road.pos[n1].x - road.pos[n0].x, road.pos[n1].z - road.pos[n0].z).length(), 0.01)
+		var f := clampf(road.along(sg, rp) / len, 0.0, 1.0)
+		var sl := lerpf(road.slope[n0], road.slope[n1], f)
+		p.y += 0.5 * sin(sl * (0.75 if sl > 0.0 else 1.5)) * off.z * cos(pan + PI * w) * (1.0 - w)
+	var vb := yaw * Basis(Vector3.RIGHT, -cpitch * lerpf(GAME_CAM_PITCH_SCALE, 1.0, w)) * tilt * turn * Basis(Vector3.UP, PI)
+	return Transform3D(vb, p)
 
 ## Start camera of the race simulation (race_start.gd, the game's camera mode 8): from 38 m behind and 9 m up
 ## towards the driver's eye, then the selected view. Drawn like the chase views (view object fov 96).

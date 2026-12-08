@@ -236,7 +236,12 @@ static reading, not checked by emulation or in the game.
   Not yet compared with the original game by the author: AL1 segments 272-339 left (fence far out on the grass),
   AL1 376-415 left (low fence), TR4 192-627 left (no fence at all?).
 
-- [ ] Vertical jitter over crests (the author, 2026-12-03): driving over a hill crest, most clearly in the cockpit
+- [x] DONE 2026-12-07 (cause: `main.gd` placed the camera at the interpolated body position but turned it with the
+  30 Hz tick values of the car's pitch / roll (and in the cockpit lean / body shake), the slope term used the tick
+  position: a 30 Hz staircase, chase far ~1.4° view pitch and ~0.1 m per tick step at 210 km/h. Fix: these inputs
+  interpolated between ticks like the body (`CarModel.render_pitch / render_roll / render_lean / render_shake`,
+  `main.gd` `chase_pose`), drawing only; `verify/camera_jitter.gd`: view pitch 2nd difference 0.064 -> 0.0024°
+  per frame at 144 fps; to be confirmed by the author in the game) Vertical jitter over crests (the author, 2026-12-03): driving over a hill crest, most clearly in the cockpit
   view, the whole picture shakes up and down by a few pixels. Cause unknown. Suspects: the road height under the
   car (TRI virtual road, slope/segment switch at a crest), the suspension/heave or landing-shake values feeding the
   camera, the camera following the car pose one tick late, or physics ticks vs rendered frames (interpolation).
@@ -277,12 +282,17 @@ static reading, not checked by emulation or in the game.
   shares the horizon scale with the main view.
 - [ ] Chase views: horizon at about 48 % of the 4:3 frame vs about 44 % in the game (the game draws a
   640x384 window below the 32-row bar).
-- [ ] Chase camera moves up and down when driving uphill / downhill (the author, 2026-12-07). Compare the camera
-  height and pitch on slopes with the game (`0x136b0`, see also the missing ground clamp below); cause not
-  investigated yet.
-- [ ] Look back (B) while driving uphill puts the camera below the road surface, so nothing is visible (the author,
-  2026-12-07). Probably the turned camera ignores the slope behind the car (**unconfirmed**); check that downhill
-  and the other chase views behave too.
+- [x] 2026-12-07 (EXE check: the slope term `0x13dbe` and the offset turned by the car's pitch are game-faithful,
+  confirmed by disassembly; chase far ~3.9 m above the car at −10 %, 2.8 m level, ~1.95 m at +10 %. The visible
+  bobbing was the 30 Hz tick staircase, fixed with the jitter item above; to be confirmed by the author in the
+  game) Chase camera moves up and down when driving uphill / downhill (the author, 2026-12-07). Compare the camera
+  height and pitch on slopes with the game (`0x136b0`, see also the missing ground clamp below).
+- [x] DONE 2026-12-07 (cause: the pitch was applied about the turned camera's own axis, so the 180° turn flipped
+  its sign for the offset, and the slope term lowered it further. Rule: looking back in modes 2 / 3 the camera is
+  rigid in the car frame, always the offset's height above the car and the same angle to it; blended in during the
+  turn; `--lookback` for screenshots; docs/GRAPHICS.md, `verify/camera_jitter.gd`; to be confirmed by the author
+  in the game) Look back (B) while driving uphill puts the camera below the road surface, so nothing is visible
+  (the author, 2026-12-07).
 - [ ] Chase camera: the "at most 6 m above ground" clamp (`0x13e9a`) **missing**; whether `0x136b0` runs per
   tick or per frame is **unconfirmed**. Road cameras (modes 4+) **missing**.
 - [ ] Cockpit: radar lights stay dark (no police); speedometer always mph; needles not snapped to pixels;

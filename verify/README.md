@@ -73,6 +73,7 @@ Run as `Godot --headless --path . -s res://verify/<script> [-- args]`. Most of t
 | `sound_smoke.gd` | CarSound loads the Viper banks, a prop hit plays slot 33 on channel 4 |
 | `shoulder.gd` | AL1 node 208, road vs shoulder, 100 / 180 km/h, throttle off / full (EXE: `emu/shoulder.py`) |
 | `shoulder_drive.gd` | driving from the road onto the shoulder (EXE: `emu/shoulder.py --drive`) |
+| `camera_jitter.gd` | chase camera between ticks (main.gd `chase_pose`, called directly; not in run_all.sh): AL1 drive drawn at 144 fps (`--fps=`), view pitch mean \|2nd difference\| < 0.01°/frame (now 0.0024, the old tick values 0.064), look back 0 / pan 0 = the game formula, look back fully on rigid in the car frame (2.8 m ± 1 cm above the car, same angle; also at the steepest up / downhill nodes). `--check` |
 | `camera_log.gd` | cockpit camera lean / shake (main.gd formula, copied) over 2 minutes of AL1, statistics per situation |
 | `camera_landing.gd` | cockpit camera offsets around the big AL1 jump landing |
 | `gearbox.gd` | NFSSE Reloaded side of `emu/gearbox.py` (`--in= --out=`) |
