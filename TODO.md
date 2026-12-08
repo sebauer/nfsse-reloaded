@@ -184,18 +184,28 @@ static reading, not checked by emulation or in the game.
   corner speeds planned for the old grip. Move the formula into one static function both use. (The steering already
   follows the live bonus: `_grip_factor` reads `lim_front` / `grip_bonus` every tick, so less bank grip later only
   means less steering gain there; the planned speed is what would be wrong.)
-- [ ] Car-to-car collisions to check in the game (owner): feel of rear / side / head-on hits, `YAW_GAIN` (1.5: a
-  corner hit at 12 m/s turns the hit car ~45°), `FRICTION` (0.4), `CRASH_IMPULSE` (20), the sound slots (33 / 34 /
+- [ ] Car-to-car collisions to check in the game (owner): feel of rear / side / head-on hits, the yaw gains (see the
+  item below; 1.5 on the side / for hard hits: a corner hit at 12 m/s turns the hit car ~45 ... 60°), `FRICTION` (0.4), `CRASH_IMPULSE` (20), the sound slots (33 / 34 /
   36) and the body shake; all constants in docs/PORT_STATUS.md "Car-to-car collisions".
-- [ ] **Car-to-car collisions: light contacts are messy** (owner, in game 2026-12-08): when two cars touch lightly
-  (side by side, slight overlap), they jitter against each other and it often ends in a strong spin of one or both;
-  the earlier "hooking" impression in sustained contact is the same thing. Since 2026-12-08 the AI accepts light
-  contacts on purpose (squeeze order: hold the edge), so this shows more often. To analyse in `car_collision.gd`
-  (`YAW_GAIN` 1.5 on every impulse, `FRICTION` 0.4 tangential, positional correction `CORRECT` / `SLOP`, contact point,
-  the tick order player / AI / collision in main.gd) and in the AI's reaction to contacts (`AiDriver.contact`, yaw trim,
-  racecraft): reproduce with scripted light side contacts (`verify/car_collision.gd` "side by side" passes today, so
-  the case in game differs: steering drivers, speed difference, both steering into each other), then fix; light
-  contacts should stay light (no spin from a brush).
+- [x] **Car-to-car collisions: light contacts are messy** (owner, in game 2026-12-08; fixed 2026-12-08, docs/PORT_STATUS.md
+  "Car-to-car collisions", checks a / b / c of `verify/car_collision.gd` with steering drivers on AL1). Measured causes:
+  (1) the contact point (`CarCollision.centroid`) in 32-bit world coordinates lost the area of a light contact: up to
+  2 km off, its lever arm turned an impulse of 0.01 ... 1 into a yaw kick of up to +-100 deg/s; (2) the height test
+  compared the centres' heights: nose to tail uphill (AL1 node 1200) they touched only after 0.9 m of overlap, then a
+  hard correction / impulse; (3) every impulse turned the car by `YAW_GAIN` 1.5 x the rigid change: a light rear bump
+  (1 ... 3 m/s, friction on the bumper 2 m from the centre + a small side offset) gave both cars +-70 deg/s at once,
+  which the tyre model and the counter-steering turned into a spin (2 m/s faster, 0.5 m off: 120 deg / 93 deg), and the
+  small kicks of cars leaning on each other side by side added up (impulses 0.15 -> 0.66). Fixed: centroid relative to
+  a corner, height test along the road plane, a yaw gain per car by where the contact is (side behind the centre
+  `YAW_GAIN` 1.5: PIT; side ahead `YAW_GAIN_FRONT` 0.5; front / rear face `YAW_GAIN_END` 0.25 rising to 1.5 from 3 to
+  10 m/s closing) x `REST_SHARE` 0.2 for resting contacts, with the impulse computed for that response. The AI's
+  contact handling (`AiDriver.contact`, yaw trim, rejoin) and the tick order were not a cause (unchanged).
+- [ ] Car-to-car collisions, to check in the game (owner, after the 2026-12-08 fix): a light bump on the AI's rear in a
+  corner (only a small twitch, no rocking, neither car spins); side by side leaning on each other (calm, no hooking);
+  a push on the side of its rear end (may turn it round); a hard hit from behind at a big speed difference (may spin
+  either car: the hitter of a 12 m/s off-centre hit on the flat turns 151 deg now, before 60 deg). Knobs:
+  `YAW_GAIN_END` (bump from behind), `REST_SHARE` (leaning on each other), `YAW_GAIN` / `YAW_GAIN_FRONT` (PIT and the
+  pusher's nose), `END_V_LO` / `END_V_HI` (from which speed difference a hit from behind spins).
 - [x] AI racecraft (2026-12-07, `ai_racecraft.gd`, docs/AI_DRIVER.md "Racecraft"): avoid, pass on the side with room
   (the next corner's side preferred), follow (tight since 2026-12-08) when there is none, never steer into a car alongside,
   the game's horn (`0x79d0a`, slot 65 of `O<car>MB`, own channel), defend once to the inside per corner (switchable:

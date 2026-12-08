@@ -110,17 +110,35 @@ after all car ticks, as the game does. Without an opponent (or on the test groun
   and written back at once; broad phase |Δx|, |Δz| < sum of the bounding radii (length of the half extents).
 - **Shape**: the `.PDN` crash box of `CarModel.crash` (half extents, mass, inertia; without a PDN export the model
   box, mass 1, inertia 2), as a rectangle turned by the heading in the top view: separating axis test over the four
-  box axes, plus a height test (box from the car's height up to 2 × half height: a car in the air above another
-  does not touch it). Normal: the axis of first contact (one that still separated the boxes on the previous tick,
+  box axes, plus a height test (box from the car's height up to 2 × half height, each car's bottom carried along its
+  own road plane to the point between the two cars: a car in the air above another does not touch it, two cars nose
+  to tail on a slope do; with the plain heights they overlapped 0.9 m before they touched uphill at AL1 node 1200,
+  where 4 ... 6 m apart their heights differ by 1.2 ... 1.7 m). Normal: the axis of first contact (one that still separated the boxes on the previous tick,
   the least overlap among those; else the least overlap of all), pointing from A to B. Contact point: centroid of
-  the overlap polygon (the two rectangles clipped against each other). A crashing car takes part with its body
+  the overlap polygon (the two rectangles clipped against each other), computed relative to one of its corners:
+  Vector2 is 32-bit, and in world coordinates (a few km) the area of a light contact was lost, the "centroid" landed
+  up to 2 km away and its lever arm turned an impulse of 0.01 into a full yaw kick (fixed 2026-12-08). A crashing car takes part with its body
   (position, velocity, yaw rate w.y).
 - **Impulse** at the contact point with both masses and the scalar yaw inertia (k = 1/mA + 1/mB + (rA⊥·n)²/IA +
   (rB⊥·n)²/IB), only when the contact points close; restitution `RESTITUTION` above `BOUNCE_MIN_V` closing speed, 0
   below. Coulomb friction against the sliding of the contact points before the hit (as the crash body's impulse
   `0x2a918` takes it): at most `FRICTION` × j and never more than stops the sliding. A driving car gets the change
-  in its world velocity (so in `v_long` / `v_lat`) and in its yaw rate (× `YAW_GAIN`, clamped to the car's ±150
-  units); the tyre model decides the rest (a spin or not). A crashing car gets it in its body (vel, w.y).
+  in its world velocity (so in `v_long` / `v_lat`) and in its yaw rate × its **yaw gain** (`CarCollision.yaw_gain`,
+  clamped to the car's ±150 units); the tyre model decides the rest (a spin or not). The impulse is computed with
+  that response (inverse inertia × gain in k), so it stops the closing exactly. A crashing car gets it in its body
+  (vel, w.y; gain 1).
+- **Yaw gain** (2026-12-08, owner's target: a light bump on the back only unsettles, a push on the side of the rear
+  may turn the car round, light side contacts stay light, the hitter does not spin from a light bump), per car from
+  where the contact is on it: on its **side** (normal across the car) behind the centre `YAW_GAIN`, ahead of it
+  `YAW_GAIN_FRONT` (blended over ±`SIDE_Z`); on its **front or rear face** (normal along the car) `YAW_GAIN_END`,
+  rising to `YAW_GAIN` from `END_V_LO` to `END_V_HI` closing speed (a hard hit from behind may still spin the car);
+  side and face blended by the normal's angle to the car's axis (|cos| `END_COS_LO` … `END_COS_HI`). Every gain ×
+  `REST_SHARE` for a resting contact (closing speed below `REST_V_LO`, all of it from `REST_V_HI`): its push still
+  moves the car sideways, but its small yaw kicks no longer add up tick by tick. Measured before (AL1 node 1192,
+  steering drivers, `verify/car_collision.gd` a / b / c): a light rear bump at 1 … 3 m/s gave both cars ±70°/s at
+  once (friction on the bumper 2 m from the centre plus a small side offset, × 1.5), and the tyre model with the
+  driver's counter-steering turned that into a spin of one or both (2 m/s faster, 0.5 m off: hitter 120°, hit car
+  93°); side by side, leaning on each other: the impulses grew 0.15 → 0.66.
 - **Penetration**: positional correction only, split by inverse mass: `CORRECT` × (penetration − `SLOP`) per tick,
   at most `CORRECT_MAX`. No velocity shove, so side by side contact is smooth (check: 5 s pressed together, 0.03 m
   penetration, lateral speed steady).
@@ -136,7 +154,7 @@ after all car ticks, as the game does. Without an opponent (or on the test groun
   `SHAKE_MAX`), the other car the opposite sign, pitch the same random sign on both, counters `SHAKE_TICKS` (the
   existing drawn shake of `CarModel`). The gate is separate from the crash mode's impact gate (the game shares one).
 - **Differences from the EXE**: no point-in-box test / 32-round separation / rewind; friction (the game has none);
-  the full yaw change × `YAW_GAIN` (the game: half the body's yaw rate); the lateral part also reaches the AI car
+  the yaw change × the yaw gain above (the game: half the body's yaw rate); the lateral part also reaches the AI car
   (the game's kinematic AI loses it); the crash threshold higher and the kick from the hit; no force feedback, no
   replay event codes. The AI does not react to a contact itself, but avoids them: docs/AI_DRIVER.md "Racecraft"
   (`ai_racecraft.gd`, Reloaded's own: passing, following, the alongside rule, defending; the game's lane-bin
@@ -148,7 +166,14 @@ after all car ticks, as the game does. Without an opponent (or on the test groun
 | `RESTITUTION` | 0.1 | bounce of the normal impulse (game: × 0.55 = (1 + 0.1) / 2) |
 | `BOUNCE_MIN_V` | 1.0 m/s | no bounce below this closing speed (resting contact) |
 | `FRICTION` | 0.4 | Coulomb µ: rubbing side by side drags the other car (Viper 28 vs 25 m/s pressed together: about 1 m/s per 1.5 s) |
-| `YAW_GAIN` | 1.5 | × the yaw rate change of a driving car; 1.0 = plain physics, where a corner hit at 12 m/s turns the hit car only ~15° (the tyre model kills the yaw); 1.5: ~45°, 2.0: a full spin |
+| `YAW_GAIN` | 1.5 | × the yaw rate change of a driving car from a contact on its side behind the centre (a push on the rear quarter: PIT-like, the AI turns round in check c) and from a hard hit on a face; 1.0 = plain physics, where a corner hit at 12 m/s turns the hit car only ~15° (the tyre model kills the yaw); 1.5: ~45 … 60°, 2.0: a full spin |
+| `YAW_GAIN_FRONT` | 0.5 | … from a contact on its side ahead of the centre (the nose of a car coming alongside, the hitter's front corner) |
+| `SIDE_Z` | 0.5 m | blend between the two along the car (± this from the centre) |
+| `YAW_GAIN_END` | 0.25 | … from a contact on its front or rear face (a bump from behind) up to `END_V_LO` closing speed; higher: the light bump turns the cars more (owner: small yaw, no spin) |
+| `END_V_LO` / `END_V_HI` | 3 / 10 m/s | closing speed from which a face contact's gain rises to `YAW_GAIN` (a hard hit from behind may spin the car) |
+| `END_COS_LO` / `END_COS_HI` | 0.6 / 0.85 | \|cos\| of the normal's angle to the car's axis: side below, face above, blended between |
+| `REST_V_LO` / `REST_V_HI` | 0.5 / 2.0 m/s | closing speed below which a contact is resting (× `REST_SHARE`), full gain from the upper value |
+| `REST_SHARE` | 0.2 | share of the yaw gain of a resting contact; 1.0: two cars leaning on each other side by side in a corner build up (one turned by 26 … 51°) |
 | `SLOP` | 0.02 m | penetration left alone |
 | `CORRECT` | 0.4 | share of the penetration above `SLOP` removed per tick |
 | `CORRECT_MAX` | 0.3 m | correction per tick at most |
@@ -159,9 +184,13 @@ after all car ticks, as the game does. Without an opponent (or on the test groun
 | `SOUND_GATE` / `SOUND_GATE_ADD` / `SOUND_GATE_TICKS` | 0.4 / 0.5 / 10 | sound gate (`[0xa5d4]`, `[0xa5d0]`) |
 | `SHAKE_MAX` / `SHAKE_TICKS` | 10 / 0x1c | body shake amplitude and counters |
 
-Measured (`verify/car_collision.gd`, two Vipers coasting in N): rear hit at 12 m/s closing speed 1.4 m off centre:
-the hit car turns 43°, the hitter 60° (equal lever arms: both spin, see TODO); centred: 0°; head-on at 30 m/s each
-(AL1): impulse 29.8, both crash.
+Measured (`verify/car_collision.gd`, 2026-12-08), two Vipers coasting in N: rear hit at 12 m/s closing speed 1.4 m
+off centre: the hit car turns 57°, the hitter 151° (a hard hit: full gain; before the yaw gain 43° / 60°); centred:
+0°; head-on at 30 m/s each (AL1): impulse 33.0, both crash. Steering drivers on AL1 (against the same run without
+collisions): a rear bump 1 … 3 m/s faster in the corner at node 1192, centred and 0.5 / 1.0 m off: both cars within
+3.6 … 5.9° of their heading without the bump, slip ≤ 1°, one contact episode (before: up to 185°, both spinning);
+side by side, both steering 0.15 m into each other: ≤ 5.2°, impulses falling (0.55 → 0.19); a push on the side of
+the rear quarter on the straight (node 225): the AI turns round (177°; before: 4°).
 
 
 ## Sound

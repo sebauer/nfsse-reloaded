@@ -4,9 +4,10 @@
 ## radii (|half extents| of the .PDN crash box, CarModel.crash). Narrow phase: the two crash boxes as yaw-rotated
 ## rectangles in the top view (separating axis test) plus a height overlap test. Response: a two-body impulse at the
 ## contact point with both masses and yaw inertias (restitution RESTITUTION) and Coulomb friction (FRICTION), which
-## changes only the velocity (so the longitudinal and lateral speed) and the yaw rate of each car; the tyre model
-## then decides whether a car spins. Penetration is removed by a split positional correction (a share of it per
-## tick, above a small slop), never by a velocity shove. Only very hard hits (normal impulse above CRASH_IMPULSE)
+## changes only the velocity (so the longitudinal and lateral speed) and the yaw rate of each car (x its yaw gain:
+## yaw_gain, by where the contact is on the car and how fast it closes); the tyre model then decides whether a car
+## spins. Penetration is removed by a split positional correction (a share of it per tick, above a small slop), never
+## by a velocity shove. Only very hard hits (normal impulse above CRASH_IMPULSE)
 ## put the cars into the crash mode, with the kick from the hit (CarModel.crash_hit). Sound (slot by the impulse,
 ## the game's gate) and body shake (the game's +-min(j, 10)) as in the EXE. Every constant is described in
 ## docs/PORT_STATUS.md "Car-to-car collisions".
@@ -18,7 +19,17 @@ extends RefCounted
 const PAIR_NODES := 2              # partners within this many road nodes (the game's pair walk 0x1c878)
 const RESTITUTION := 0.1           # bounce of the normal impulse (the game: x 0.55 = (1 + 0.1) / 2, 0x2afb8)
 const BOUNCE_MIN_V := 1.0          # m/s closing speed below which there is no bounce at all (resting contact)
-const YAW_GAIN := 1.5            # x the yaw rate change a driving car (not a crash body) gets from an impulse
+const YAW_GAIN := 1.5              # x the yaw rate change a driving car (not a crash body) gets from an impulse on its side
+const YAW_GAIN_FRONT := 0.5        # ... on its side ahead of the centre (blended over +-SIDE_Z m along the car)
+const SIDE_Z := 0.5                # m
+const YAW_GAIN_END := 0.25         # ... on its front / rear face (a bump from behind) at a closing speed up to END_V_LO
+const END_V_LO := 3.0              # m/s closing speed up to which a face contact turns the car by YAW_GAIN_END only ...
+const END_V_HI := 10.0             # ... rising to YAW_GAIN here (a hard hit from behind may spin the car)
+const REST_V_LO := 0.5             # m/s closing speed below which a contact is resting: REST_SHARE of the yaw gain ...
+const REST_V_HI := 2.0             # ... rising to the full gain here (a real hit)
+const REST_SHARE := 0.2             # (see yaw_gain)
+const END_COS_LO := 0.6            # |cos| of the normal's angle to the car's axis: below this a side contact ...
+const END_COS_HI := 0.85           # ... above this a face contact (blended between)
 const FRICTION := 0.4              # Coulomb mu in the contact: tangential impulse <= FRICTION x normal impulse
 const SLOP := 0.02                 # m of penetration left alone (no correction below it: no jitter)
 const CORRECT := 0.4               # share of the penetration above SLOP removed per tick, split by inverse mass
@@ -40,7 +51,9 @@ var contacts := 0                  # statistics: contact ticks, impulses, crashe
 var hits := 0
 var crashes := 0
 var max_impulse := 0.0
-var last_events: Array = []        # this tick: {pos: Vector3, j: float, a: CarModel, b: CarModel, sound: bool, crash: bool}
+var last_events: Array = []        # this tick: {pos: Vector3, j: float, a: CarModel, b: CarModel, sound: bool, crash: bool,
+                                   # for checks: jt (friction impulse), n (A -> B), pen, corr (m), vn (closing, m/s, < 0),
+                                   # dyaw_a / dyaw_b (yaw change, CarModel.YAW_UNIT)}
 
 func _init() -> void:
 	rng.seed = 0x1c6a4
@@ -86,6 +99,15 @@ static func _prev_pos(c: CarModel) -> Vector2:
 static func _bottom(c: CarModel) -> float:
 	return c.crash_pos.y if c.crashed else c.height
 
+## The bottom of a car's box carried along its road plane to the point p (between the two cars): on a slope the
+## centres of two cars nose to tail differ by more than the box height (AL1 node 1200: 1.2 ... 1.7 m over 4 ... 6 m),
+## and the plain heights let them overlap 0.9 m in the top view before they touched. Flat ground (tests): the height.
+static func _bottom_at(c: CarModel, p: Vector2) -> float:
+	var y := _bottom(c)
+	if c.track == null: return y
+	var q := _pos(c)
+	return y + c.track.height(c.segment, p) - c.track.height(c.segment, q)
+
 static func _vel(c: CarModel) -> Vector2:
 	if c.crashed:
 		var v := CrashBody.from_body(c.crash.vel)
@@ -100,7 +122,32 @@ static func _omega(c: CarModel) -> float:
 static func _perp(r: Vector2) -> Vector2:
 	return Vector2(r.y, -r.x)
 
-## Velocity change dv (world x, z) and yaw rate change dw (rad/s) on one car.
+## How much of the rigid yaw change a driving car takes from this contact (its yaw gain; r = contact point - centre,
+## n the normal, closing = closing speed of the contact points, m/s):
+## - on its side (normal across the car) behind the centre (a push on the rear quarter, PIT-like): the full YAW_GAIN;
+##   ahead of the centre (the nose of a car coming alongside, the hitter's front corner) YAW_GAIN_FRONT, blended over
+##   +-SIDE_Z m along the car;
+## - on its front or rear face (normal along the car: a bump from behind, the bumper of the car in front):
+##   YAW_GAIN_END, rising to YAW_GAIN with the closing speed from END_V_LO to END_V_HI (a hard hit from behind may
+##   still turn the car round);
+## blended over the normal's angle to the car's axis (END_COS_LO ... END_COS_HI = |cos| of it): a corner sits between.
+## A resting contact (closing speed below REST_V_LO: cars pressed together, every tick a small impulse) takes only
+## REST_SHARE of that, rising to all of it at REST_V_HI: its push still moves the car sideways (the tyres react), but
+## its small yaw kicks no longer add up tick by tick into a spin (with REST_SHARE 1, two cars side by side in a corner
+## leaning on each other: one turned by 26 ... 51 deg, AL1 node 1192).
+## Why: the impulse is rigid, the tyres have no say during it; a light bump (1 ... 3 m/s) on a bumper 2 m from the
+## centre, through its friction and a small side offset, gave both cars +-70 deg/s at once (x 1.5), which the tyre model
+## and the driver's counter-steering turned into a spin (AL1 node 1200, measured 2026-12-08).
+static func yaw_gain(c: CarModel, n: Vector2, r: Vector2, closing: float) -> float:
+	var fwd := Vector2(sin(c.heading), cos(c.heading))
+	var end := smoothstep(END_COS_LO, END_COS_HI, absf(n.dot(fwd)))
+	var z := r.dot(fwd)
+	var rest := lerpf(REST_SHARE, 1.0, smoothstep(REST_V_LO, REST_V_HI, closing))
+	var g_side := lerpf(YAW_GAIN, YAW_GAIN_FRONT, smoothstep(-SIDE_Z, SIDE_Z, z)) * rest
+	var g_end := lerpf(YAW_GAIN_END, YAW_GAIN, smoothstep(END_V_LO, END_V_HI, closing)) * rest
+	return lerpf(g_side, g_end, end)
+
+## Velocity change dv (world x, z) and yaw rate change dw (rad/s, the yaw gain already in it) on one car.
 static func _apply(c: CarModel, dv: Vector2, dw: float) -> void:
 	if c.crashed:
 		c.crash.vel += CrashBody.to_body(Vector3(dv.x, 0.0, dv.y))
@@ -109,7 +156,7 @@ static func _apply(c: CarModel, dv: Vector2, dw: float) -> void:
 	c.vel += dv
 	var fwd := Vector2(sin(c.heading), cos(c.heading)); var lft := Vector2(cos(c.heading), -sin(c.heading))
 	c.v_long = c.vel.dot(fwd); c.v_lat = c.vel.dot(lft)
-	c.yaw = clampf(c.yaw + dw * YAW_GAIN * 180.0 / PI / CarModel.YAW_UNIT, -CarModel.YAW_MAX, CarModel.YAW_MAX)
+	c.yaw = clampf(c.yaw + dw * 180.0 / PI / CarModel.YAW_UNIT, -CarModel.YAW_MAX, CarModel.YAW_MAX)
 
 static func _move(c: CarModel, d: Vector2) -> void:
 	c.pos += d
@@ -159,22 +206,28 @@ static func clip_polygon(subject: PackedVector2Array, clip: PackedVector2Array) 
 	return out
 
 ## Area centroid of a polygon (vertex mean when it is degenerate).
+## Relative to the first vertex: Vector2 is 32-bit, and with world coordinates of a few km the cross products (~1e7)
+## lost the whole area of a light contact (~0.01 m^2): the "centroid" landed km away, its lever arm turned a tiny
+## impulse into a full yaw kick (measured on AL1 node 1200: contact point 2 km off, yaw +100 deg/s from j = 1.1).
 static func centroid(poly: PackedVector2Array) -> Vector2:
+	if poly.is_empty(): return Vector2.ZERO
+	var o := poly[0]
 	var a := 0.0; var c := Vector2.ZERO; var m := Vector2.ZERO
 	for i in poly.size():
-		var p0 := poly[i]; var p1 := poly[(i + 1) % poly.size()]
+		var p0 := poly[i] - o; var p1 := poly[(i + 1) % poly.size()] - o
 		var cr := p0.cross(p1)
 		a += cr; c += (p0 + p1) * cr; m += p0
-	if absf(a) < 1e-6: return m / maxf(poly.size(), 1)
-	return c / (3.0 * a)
+	if absf(a) < 1e-6: return o + m / poly.size()
+	return o + c / (3.0 * a)
 
 ## Contact of two cars: null when they do not touch, else {n (unit, A -> B), pen (m), point}.
 static func contact(a: CarModel, b: CarModel) -> Variant:
 	var sa := a.crash.half; var sb := b.crash.half
 	# height: a car in the air above the other does not touch it (boxes from the bottom up, 2 x half height)
-	var ya := _bottom(a); var yb := _bottom(b)
-	if ya + 2.0 * sa.y <= yb or yb + 2.0 * sb.y <= ya: return null
 	var pa := _pos(a); var pb := _pos(b)
+	var mid := (pa + pb) * 0.5
+	var ya := _bottom_at(a, mid); var yb := _bottom_at(b, mid)
+	if ya + 2.0 * sa.y <= yb or yb + 2.0 * sb.y <= ya: return null
 	var cur := sat(pa, a.heading, sa, pb, b.heading, sb)
 	var over: PackedFloat32Array = cur.over
 	for o in over:
@@ -203,11 +256,17 @@ func _pair(a: CarModel, b: CarModel) -> void:
 	var n: Vector2 = c.n; var pt: Vector2 = c.point
 	var ra := pt - _pos(a); var rb := pt - _pos(b)
 	var ima := a.crash.inv_m; var imb := b.crash.inv_m
-	var iia := a.crash.inv_i; var iib := b.crash.inv_i
 	# normal impulse (B gets +j n, A -j n) when the contact points close
 	var vrel := (_vel(b) + _perp(rb) * _omega(b)) - (_vel(a) + _perp(ra) * _omega(a))
 	var vn := vrel.dot(n)
-	var j := 0.0
+	# each driving car turns by its yaw gain x the rigid yaw change (yaw_gain): the impulse is computed with that
+	# response (inverse yaw inertia x gain), so it stops the closing exactly instead of leaving a rest that comes back
+	# as a new impulse next tick (a crash body: its own inertia)
+	var ga := 1.0 if a.crashed else yaw_gain(a, n, ra, -vn)
+	var gb := 1.0 if b.crashed else yaw_gain(b, n, rb, -vn)
+	var iia := a.crash.inv_i * ga; var iib := b.crash.inv_i * gb
+	var j := 0.0; var jt := 0.0
+	var ya0 := a.yaw; var yb0 := b.yaw
 	if vn < 0.0:
 		var e := RESTITUTION if -vn > BOUNCE_MIN_V else 0.0
 		var k := ima + imb + pow(_perp(ra).dot(n), 2) * iia + pow(_perp(rb).dot(n), 2) * iib
@@ -216,7 +275,7 @@ func _pair(a: CarModel, b: CarModel) -> void:
 		# 0x2a918 takes it), at most FRICTION x j and never more than stops that sliding
 		var vt := vrel - n * vn
 		var vtl := vt.length()
-		var t := Vector2.ZERO; var jt := 0.0
+		var t := Vector2.ZERO
 		if vtl > 1e-4:
 			t = vt / vtl
 			var kt := ima + imb + pow(_perp(ra).dot(t), 2) * iia + pow(_perp(rb).dot(t), 2) * iib
@@ -233,7 +292,8 @@ func _pair(a: CarModel, b: CarModel) -> void:
 	if j <= 0.0: return
 	hits += 1; max_impulse = maxf(max_impulse, j)
 	var ev := {pos = Vector3(pt.x, (_bottom(a) + _bottom(b)) * 0.5 + 0.5, pt.y), j = j, a = a, b = b,
-		sound = false, crash = false}
+		sound = false, crash = false, jt = jt, n = n, pen = float(c.pen), corr = corr, vn = vn,
+		dyaw_a = a.yaw - ya0, dyaw_b = b.yaw - yb0}
 	# sound and body shake (0x1c6a4): only above the gate, shared by all pairs
 	if j >= gate:
 		ev.sound = true
