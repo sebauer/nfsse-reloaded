@@ -97,7 +97,7 @@ speed is positive = left like NFSSE Reloaded's `v_lat`.
 | `scen.py [name] [-rA:B]` | 12 flat scenarios (auto / manual / launch / brake / coast / part throttle / steer / rally) tick by tick |
 | `trk.py` | base: `TSim` on a real TRI track with segment update 0x4f534 and vertical 0x38808 |
 | `drive.py [ticks]` | EXE drives AL1 with a simple controller (log only) |
-| `cmp_trk.py [ticks]` | AL1: NFSSE Reloaded replays the EXE's steering / throttle (open loop; diverges after ~350 ticks once a small heading difference puts it into a wall) |
+| `cmp_trk.py [ticks] [track] [car] [seg] [closed]` | default AL1 / Viper: NFSSE Reloaded replays the EXE's steering / throttle (open loop; diverges after ~350 ticks once a small heading difference puts it into a wall); `closed`: both run drive.py's driver. `2400 CY1 F512TR 18 closed`: both reach 192 mph (the limiter) on the straight 800 ... 1040 before CY1's tunnel |
 | `jumps.py [ticks]`, `jumps.py --cases` | AL1 jumps, both sides with the controller on their own state (closed loop): whole road, or short runs in front of the big jumps |
 | `drive_keys.py [kmh] [--named]` | keyboard input 0x483e4 every tick: tap / hold at 50..200 km/h, standing start, braking; slide amounts, axle flags, skid marks |
 | `gearbox.py [case]` | N start, shift keys and the pedal input 0x48990 every tick: automatic N -> D (also from revs), R and back, D -> N -> D; manual up / down shifts, N, R |
@@ -113,6 +113,8 @@ speed is positive = left like NFSSE Reloaded's `v_lat`.
 | `prop_anim.py` | animated props: the texture choice 0x595f6 of the prop drawer 0x59490 for every bitmap description of every TRI (clock 0 ... 600, LOD 0 / 2) against (clock // delay) % frames, the rule main.gd uses; PASS / FAIL (no Godot) |
 | `start.py`, `start_manual.py` | game-like standing starts in the EXE (N -> D at full revs; manual shift points) |
 | `cmp_accel.py FILE` | EXE full-throttle run vs `accel.gd --raw --trace=FILE` |
+| `cmp_top.py [car] [ticks] [pedal]` | top end on flat ground, EXE vs `accel.gd --raw --ingear --ticks= --throttle=`: speed every 10 s, time to 160 ... 192 mph (F512TR: equal within 0.02 mph, 192 mph after 55.6 s on both) |
+| `grip.py [car] [kmh:steer:throttle ...]` | steady-state cornering on flat ground, fixed steering angle for 4 s (`steer_keys.gd` with a fourth row value): v, v_lat, yaw rate, lateral acceleration on both sides |
 | `heading_pull.py` | heading pull of a rolled car 0x41565 against its formula (no Godot) |
 | `heading_wrap.py` | the same pull on nodes whose orientation wraps (±180°, 0/360°) on TR1-TR4 / AL1: the EXE never sees a full-turn step (no Godot) |
 | `vy_formula.py` | the EXE's vertical speed on the ground against the slope formula (no Godot) |

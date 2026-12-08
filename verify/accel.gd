@@ -1,19 +1,21 @@
 extends SceneTree
 # Standing start at full throttle on flat ground: 0-60 / 0-100 mph, quarter mile, top speed.
-# --car=NAME --manual --rally --raw (pedals without ramp) --trace=FILE; --check: compare with the
+# --car=NAME --manual --rally --raw (pedals without ramp) --trace=FILE --ticks=N (default 1500) --throttle=0..1 (analog pedal, default 1); --check: compare with the
 # reference values of the Viper (automatic), print PASS / FAIL and exit 1 on a failure.
 # Automatic: the game's start, in N, shift-up key (D) pressed together with the throttle on the first tick;
 # --ingear starts in D with the clutch engaged instead (the emulator harness's state, emu/harness.py).
 # --manual: in 1st with the clutch engaged, no shifting.
 func _init() -> void:
 	var args := OS.get_cmdline_user_args()
-	var name := "DVIPER"; var auto := true; var rally := false; var trace := ""; var raw := false
+	var name := "DVIPER"; var auto := true; var rally := false; var trace := ""; var raw := false; var ticks := 1500; var thr := 1.0
 	for a in args:
 		if a.begins_with("--car="): name = a.substr(6)
 		if a == "--manual": auto = false
 		if a == "--rally": rally = true
 		if a == "--raw": raw = true
 		if a.begins_with("--trace="): trace = a.substr(8)
+		if a.begins_with("--ticks="): ticks = int(a.substr(8))
+		if a.begins_with("--throttle="): thr = float(a.substr(11))
 	var ingear := args.has("--ingear") or not auto
 	var check := args.has("--check")
 	var car := CarModel.new()
@@ -25,8 +27,8 @@ func _init() -> void:
 	var MPH := 2.24
 	var t60 := -1.0; var t100 := -1.0; var qm := -1.0; var qmv := 0.0; var dist := 0.0; var qz := -1.0; var qzv := 0.0
 	var out := ""; var t0 := -1.0
-	for i in 1500:
-		car._tick(1.0, 0.0, 0.0, 0 if ingear else 2)
+	for i in ticks:
+		car._tick(thr, 0.0, 0.0, 0 if ingear else 2)
 		var t := (i + 1) / 30.0
 		dist += car.v_long / 30.0
 		if t0 < 0 and car.v_long >= 0.2: t0 = t - 1.0 / 30.0
