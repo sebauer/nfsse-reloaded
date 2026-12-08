@@ -214,7 +214,8 @@ static reading, not checked by emulation or in the game.
   the game's horn (`0x79d0a`, slot 65 of `O<car>MB`, own channel), defend once to the inside per corner (switchable:
   `--nodefend`, Configure Race "Opponent defends", default on). Check `verify/ai_racecraft.gd` (in run_all.sh).
   Driving alone unchanged. The AI still does not react to a contact itself (`CarCollision.last_events`).
-- [ ] To check in the game (owner): racecraft against the player: passes (`PASS_MARGIN` 1 m, `MOVE_ACCEL` 3 m/s²,
+- [ ] To check in the game (owner): racecraft against the player: passes (`PASS_MARGIN` 0.5 m since 2026-12-08, the pass a
+  shifted racing line, `MOVE_ACCEL` 3 m/s²,
   `PASS_TRIGGER_T` 3 s), tight following (`FOLLOW_GAP` 1 m, `FOLLOW_REACT` 0.2 s; 2026-12-08: no fixed gap, brakes only
   when a collision threatens; the horn then honks in series behind the player), the alongside rule (`SIDE_MARGIN` 0.6 m), the
   defend's feel (`DEF_RANGE` 30 m, `DEF_EARLY` 80 m; since 2026-12-08 the racing line shifted to the inside, faded in
@@ -407,6 +408,12 @@ static reading, not checked by emulation or in the game.
   addition: axle limits, lateral and braking caps; 1.0 = the game, bit-identical): AL1 215 m; with 2.8 the other open roads
   41 ... 142 m, 0 wall ticks after the line. `verify/ai_drive.gd --check`: AL1 Viper stands within 250 m.
 - [ ] Open-road finish: nothing compares finish times yet (race positions, results).
+- [ ] AL1 node 1419: the driver understeers 1.3-1.6 m outside the line and loses ~2.4 m/s after small state differences
+  (fragile corner, `ai_driver.gd`; docs/AI_DRIVER.md "Racecraft", the defending lap).
+- [ ] AL2 nodes 355-365: the driver alone runs up to 2.4 m off its line (cuts early, `ai_driver.gd`); with the pass's
+  `PASS_MARGIN` 0.5 m a pass alongside a car in the middle there ends in contacts (car appearing at node 300: 15).
+  Also AL2 230: a car in the middle is passed only after 17-20 s (several pass plans, path cap); case n slower: the AI
+  follows and has not passed at the end of the case (docs/AI_DRIVER.md "Known limits").
 
 ## Sound
 

@@ -694,8 +694,11 @@ a list, so other opponents, traffic and the police can be added), `rc.players` =
 **Perception** (per tick, before the inputs): every other car within `LOOK_BEHIND` 80 m ... `LOOK_AHEAD` 200 m along
 the AI's line (circuits wrap): distance along the line, lateral place (m right of the node line), speed along the
 road, half width across and half length along the road (the `.PDN` crash box turned by its heading), bumper gap.
-For a car ahead also its lateral place where the AI will reach it (`lp`): its lateral speed (from its velocity, positions
-advance 1.25 × v) for the time to the meeting, at most `PREDICT_T` 1.5 s and `PREDICT_MAX` 3 m, kept on the road. A
+For a car ahead also its lateral place where the AI will reach it (`lp`): its lateral speed (since 2026-12-08 from the
+change of its lateral place since the last tick, × 30 / 1.25 as positions advance 1.25 × v; from its velocity across
+the node line only when it was not seen last tick or jumped by `LAT_JUMP` 1 m or more: the node's heading changes in
+steps, so the velocity across it spiked by about 0.9 m/s for one tick at node crossings, enough to flip a pass to the
+other side; positions advance 1.25 × v) for the time to the meeting, at most `PREDICT_T` 1.5 s and `PREDICT_MAX` 3 m, kept on the road. A
 player driving the racing line swings across the road (AL1: 7 m within 500 m); without this the AI chose the side the
 car was moving to. And the stretch it can be in then (`lo` ... `hi`): from where it stops if it ends its move now (its
 lateral speed² / 2 `LAT_STOP` 15 m/s²) to `lp`. Gaps, the corridor test and the clearance are taken against that stretch
@@ -703,7 +706,9 @@ lateral speed² / 2 `LAT_STOP` 15 m/s²) to `lp`. Gaps, the corridor test and th
 predicted 3 ... 8 m further on: the AI chased the side the car moved to, and when the car stopped it found itself on
 the wrong side, too late.
 
-**Plans.** A plan is a target lateral in road coordinates (`plan_t`, constant over the plan). While one runs, the
+**Plans.** A plan is a target lateral in road coordinates (`plan_t`, constant over the plan; a pass and a defence are
+shifted racing lines instead, see "Passing" and "Defending": `plan_t` is then the side's target near the car, for the
+display and the bounds). While one runs, the
 reference the steering follows is that lateral instead of the racing line (`shift_at`: the shift from the line,
 its slope for the pursuit's heading error and the curvature difference for the feed-forward: the reference's own
 curvature is the one of the path at that lateral, `k_lat`). Every change (start, new target, end) hands the jump of
@@ -711,7 +716,8 @@ the reference at the car to the rejoin (`AiDriver.rc_jump`, the quintic merge of
 `MOVE_ACCEL` (3 m/s²; `SIDE_ACCEL` 6 for moves away from a car alongside; a pass as hard as it must be, below). Why not `offset`: `offset` is relative
 to the racing line, and the line swings over the whole road on the straights (AL1 nodes 470 ... 560: +3.3 to −3.7
 m), so a constant offset does not hold a place beside a car; `offset` is still added under no plan. Kinds:
-- **pass**: beside the car ahead until `RETURN_GAP` 4 m + `RETURN_T` 0.3 s × v past it, then back to the line (on a
+- **pass**: the racing line, pushed beside the car ahead only as far as the margin needs, until `RETURN_GAP` 4 m +
+  `RETURN_T` 0.3 s × v past it, then back to the line (see "Pass path" below; on a
   full-throttle stretch it keeps the pass lane until the window before the next corner, see "Lazy line");
   ended early when the car is no longer slower, pulls away (more than `PULL_DV` 0.75 m/s faster than the AI and not
   alongside; since 2026-12-08) or the room runs out before the AI is alongside.
@@ -761,7 +767,7 @@ within `HELD_DV` 0.3 m/s of its speed: following tight) the profile alone counts
 unchanged when the following gap went). Before 2026-12-08 only the profile counted: on a full-throttle stretch it is the
 top speed, so an accelerating player pulling away looked slower (CY1, see "Pass only when closing" below). Candidates:
 left and right of every car in the pass window (to `RETURN_GAP` past the car at the planned closing speed, at most
-`PASS_WINDOW_MAX` 400 m), `PASS_MARGIN` 1 m beside its `lp`; valid when inside the usable range (`lat_lo` / `lat_hi`:
+`PASS_WINDOW_MAX` 400 m), `PASS_MARGIN` 0.5 m (1 m until 2026-12-08) beside its `lp`; valid when inside the usable range (`lat_lo` / `lat_hi`:
 the verges less half a car + 0.3 m) over the whole window, within the alongside limits of the cars up to `SIDE_LONG` +
 `SIDE_PASS` 2 m (a little wider than the alongside rule's, else the rule and the pass took turns at the edge of 3 m),
 `PASS_MARGIN` from every car in it and not in front of a faster car coming from behind on that side within 2 s.
@@ -772,7 +778,8 @@ the verges less half a car + 0.3 m) over the whole window, within the alongside 
   50² / 50² ≈ 20 m/s², above the grip: the merge gets the grip's budget and its longer length, and the follow cap
   (the path at the meeting place still runs into the car) brakes just enough until it fits; with 150 m to go: 2.2
   m/s², so `MOVE_ACCEL` 3.
-- Choice (score in metres, the lowest wins): the lateral move; the side the next corner after the car prefers gets
+- Choice (score in metres, the lowest wins): the lateral move (since 2026-12-08: the pass path's mean push off the
+  line over the window + its jump at the car); the side the next corner after the car prefers gets
   `SIDE_PREF` 1.5 m less (its inside, unless the corner is longer than `LONG_CORNER` 120 m: then the outside; a
   corner = line curvature ≥ `CORNER_K` 1/250 m, looked for `CORNER_LOOK` 250 m ahead), past a car slower than
   `SLOW_SHARE` 0.5 of the profile only `SIDE_TIE` 0.3 m (a slow or standing car: around it wherever there is room, the
@@ -805,6 +812,33 @@ the verges less half a car + 0.3 m) over the whole window, within the alongside 
   followed it down to a standstill (Sebastian's report, scenarios g / i below).
 - Waits: only `REPLAN_TICKS` after a pass ended (no longer slower, out of room: no start / end flip-flop) and after
   "no gap" without a plan (scenario e). Before, a running pass that found no gap also waited 0.5 s, braking.
+
+**Pass path** (since 2026-12-08; owner: on AL2 the AI stayed behind a car in the middle of the 10 m road although it
+could squeeze by). Until then a pass target was a constant road lateral: through the corners of a narrow road that is
+far off the line, its path cap (the curvature of a constant lateral) dropped the AI to the car's speed, and the side
+scores changed with the line's swing (sides +3.2 → −2.9 → line → +3.1, past after 12.1 s). Now the pass follows the
+racing line and is pushed to the chosen side only as far as needed to keep `PASS_MARGIN` to the car: the push
+N(x) = smooth max(0, s × (t − line(x))) (s the side, t = the car's `lp` ± (half widths + `PASS_MARGIN`); the smooth
+max over `PASS_SOFT` 0.5 m keeps the curvature finite where the line crosses t), times a weight w(x): a quintic fade-in
+(the rejoin's, over the `MOVE_ACCEL` length of the push, done by the meeting place), 1 from the meeting place to
+`RETURN_GAP` + `RETURN_T` × v past the car, a quintic fade-out over the `MOVE_ACCEL` length after it. Where the line
+already keeps the margin the push is 0: the AI stays on its line beside the car. Represented like the defence's
+shifted line: `shift_at` gives the shift w·N, its slope and the curvature difference from the shifted points
+(`_shift_dk`, smoothed as the defence's), so the feed-forward and `_path_cap` use the real path's curvature. A
+pass that must start harder than the fade (little distance to the meeting place): the fade-in is 0 and the jump at
+the car goes to the rejoin with the needed budget (`MOVE_ACCEL` ... `MOVE_GRIP`), as before; an evasion likewise.
+While it runs (`_pass_refresh`): the meeting place and the return point follow the car (rebuilt when either moved by
+`PASS_REPLAN` 2 m or more); when the meeting comes nearer than the fade-in planned, the rest of it becomes a rejoin merge.
+Hysteresis `PASS_TOL` 0.2 m: the running pass's own car counts as in the way only within `CORRIDOR_MARGIN` − 0.2 m
+(`_corridor`) and its alongside bound keeps `PASS_MARGIN` − 0.2 m: a path exactly at the margin re-planned every
+few ticks (case a: 24 moves, v min 33.4 m/s). The alongside rule: a car being passed that would come closer than its
+bound gets a pass path on the AI's side (`_pass_beside`, the push to its stretch + `PASS_MARGIN`) instead of a constant
+side lateral; a car ahead the AI is catching, not yet within `SIDE_LONG`, is left to `_blocker` (follow cap / pass):
+the 1.5 s static check forbade the line to cross its lane behind it (AL2: held on the outside at the path cap). The
+SIDE plan otherwise stays a constant lateral (it only ever moves away from a car beside, for a short time; a shifted
+line would add nothing there). AL2 (CZR1, a car in the middle 3 m/s below the AI's profile, case q): past after 11.3
+s on one side, 0 side changes, no path cap below the car's speed (before 12.1 s, 2 changes; off-centre 11.0 s vs 13.6
+s and 9 contacts).
 
 **Speed.** The profile stays the racing line's; caps only where needed (`rc.cap` / `rc.cap_dec` in `inputs()`: the
 target speed and the brake's feed-forward deceleration):
@@ -885,7 +919,10 @@ alongside limits (the path over the next 60 m), from the largest the room up to 
 steps to `DEF_MIN` 0.25 m; for each d the fade-out lengths in turn (the shortest first: the door closed longest; a
 longer one curves less), each first as late as the room allows, then `DEF_BACK` 10 m earlier at a time while it is over
 the budget (the fade-out's tightening then leaves the trail-braking before the apex), until it meets the fade-in. None
-(the line already within `DEF_MIN` of the inside, or every d over the budget): no defence. Near the apex the line
+(the line already within `DEF_MIN` of the inside, or every d over the budget): no defence. Since 2026-12-08 also none when the
+path closes less than `DEF_MIN` − 0.01 m of door: its largest inside move over the reference without it (the line, a lazy
+side or a merge still running towards the inside; `def_corners` "closed", not counted, checked again after
+`REPLAN_TICKS`); reported "0.00 m" defences at AL1 641 / 771 were not reproduced (the scratch lap gives 0.25 m there). Near the apex the line
 already trail-brakes at u ≈ 0.85 ... 0.9, so a corner whose decision point leaves no room before that (the left-hander
 at AL1 1089 from 1080) gets no defence. If the car still drifts towards the verge, the driver's understeer response
 (`_understeer`, weighted by verge danger) lifts or brakes as for any driving: the general safety net.
@@ -1032,7 +1069,11 @@ in the 60 s. The other cases (`verify/ai_racecraft.gd`): a ... m unchanged in ou
 |---|---|---|
 | `LOOK_AHEAD` / `LOOK_BEHIND` | 200 / 80 m | other cars counted within this along the line |
 | `CORRIDOR_MARGIN` | 0.5 m | lateral gap between the sides below which a car ahead is in the way |
-| `PASS_MARGIN` | 1.0 m | gap kept to the cars in a pass |
+| `PASS_MARGIN` | 0.5 m | gap kept to the cars in a pass (1.0 until 2026-12-08) |
+| `PASS_SOFT` | 0.5 m | pass path: the push off the line is a smooth max(0, ·) over this |
+| `PASS_TOL` | 0.2 m | pass hysteresis: its own car is in the way / out of its alongside bound only this far inside the margins |
+| `PASS_REPLAN` | 2 m | pass path rebuilt when the meeting place or the return point moved this far; fade-ins shorter than this: the rejoin |
+| `LAT_JUMP` | 1 m | perception: a lateral change per tick at least this (a reset, a crash) falls back to the velocity across |
 | `SIDE_MARGIN` / `SIDE_EXTRA` | 0.6 / 0.3 m | alongside: gap kept at least; added when the rule moves the target |
 | `SIDE_LONG` / `SIDE_SOON` | 3 m / 1 s | alongside: bumper gap; a car in a lane beside that is alongside within this |
 | `MOVE_ACCEL` / `SIDE_ACCEL` | 3 / 6 m/s² | lateral budget of the merges racecraft starts (a pass: at least) / of moves away from a car alongside |
@@ -1130,7 +1171,11 @@ below 20 m/s (9.3 at 15 m/s, really 15 ... 17). `strength` 0.85 costs 8 % corner
   steering; the gravel exit only starts once the push lets go. An `offset` beyond the edges is clamped, not merged.
 - Racecraft ("Racecraft") predicts a car ahead's lateral move from its lateral speed only (capped, the stretch from
   where it could stop to there; no lateral acceleration, so a lane change ending is seen late), takes a constant
-  target lateral per pass / alongside plan (a pass through a long corner holds one lateral, not a parallel racing line),
-  and knows no slipstream. In the air (and crashed) it drops its plan, so a cut just before a crest can still end in a contact.
+  target lateral per alongside plan (a pass is a shifted racing line since 2026-12-08), and knows no slipstream. With
+  `PASS_MARGIN` 0.5 m the driver's own tracking errors matter: at AL2 nodes 355 ... 365 the driver alone runs up to
+  2.4 m off its line (cutting early); a pass alongside a car in the middle of the road there (car appearing at node
+  300) had 15 contacts (before, with 1 m: 0, but 2 side changes and 12.6 s), case q starts at 320 for that reason. A
+  car at AL2 230 is passed only after 17 ... 20 s (several pass plans, the path cap below the car's speed for 7 ... 15
+  ticks). Case n (slower car cutting in): the AI follows and has not passed it at the end of the case (before: past). In the air (and crashed) it drops its plan, so a cut just before a crest can still end in a contact.
   A contact itself is handled by the rejoin (the reference follows the push and merges back).
 - The opponent's model ignores the tunnel look (`set_daylight`) and live changes of the car material settings.

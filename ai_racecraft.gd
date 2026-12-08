@@ -7,7 +7,8 @@
 ## - Perception: every other car within LOOK_BEHIND ... LOOK_AHEAD along the AI's line (circuits wrap): distance along
 ##   the line (centre to centre, + = ahead), lateral place (m right of the node line), speed along the road, half
 ##   width across and half length along the road (the crash box turned by its heading), bumper gap, and for a car ahead
-##   its lateral place where the AI will reach it (`lp`: its lateral speed for the time to the meeting, at most
+##   its lateral place where the AI will reach it (`lp`: its lateral speed (from the change of its lateral place since the
+##   last tick; the velocity across the node line spiked at node crossings) for the time to the meeting, at most
 ##   PREDICT_T and PREDICT_MAX m; a car on the racing line swings across the road) and the stretch it can be in then
 ##   (lo ... hi: from where it stops if it ends its move now, as hard as LAT_STOP, to lp). Gaps are beside that stretch.
 ## - A plan is a lateral target `plan_t` in road coordinates (m right of the node line, constant over the plan; not
@@ -19,8 +20,11 @@
 ##   to be done before the car is reached, up to MOVE_GRIP of the grip the line's curve leaves). A target relative to the road
 ##   instead of the scalar `offset` relative to the racing line, because the racing line swings across the whole road
 ##   on the straights (AL1: 7 m within 500 m): a constant offset from it would not hold a place beside a car.
-##   Kinds: PASS (beside the car ahead until RETURN_GAP past it), SIDE (keep clear of a car alongside), DEFEND (the
-##   racing line shifted towards the inside of the next corner: not a constant lateral, see Defending).
+##   Kinds: PASS (the racing line pushed beside the car ahead only as far as PASS_MARGIN needs, faded in by the meeting
+##   place and out after RETURN_GAP + RETURN_T x v past it: not a constant lateral, see _pass_new), SIDE (keep clear of
+##   a car alongside; a car being passed gets a pass path instead, _pass_beside), DEFEND (the racing line shifted
+##   towards the inside of the next corner: not a constant lateral, see Defending). PASS and DEFEND give shift_at the
+##   shift, its slope and the curvature difference from the shifted points (_shift_dk); _path_cap uses that curvature.
 ## - Alongside (any car beside us whose bumpers overlap ours within SIDE_LONG; a car in the same lane is followed or
 ##   passed, not alongside): the reference ahead must keep SIDE_MARGIN to it on
 ##   the side we are on; if the plan (or the line) would come closer, the target is set to the nearest lateral that
@@ -103,7 +107,7 @@ const LOOK_AHEAD := 200.0          # m along the line ahead (centre to centre) i
 const LOOK_BEHIND := 80.0          # m behind (defending, blind spot, alongside)
 # --- lateral clearances: m between the cars' sides across the road (beyond both half widths)
 const CORRIDOR_MARGIN := 0.5       # a car ahead closer than this to the planned path is in the way (follow / pass)
-const PASS_MARGIN := 1.0           # kept to every car in the pass window
+const PASS_MARGIN := 0.5           # kept to every car in the pass window (the car being passed: also by the alongside rule)
 const SIDE_MARGIN := 0.6           # at least this to a car alongside (alongside rule)
 const SIDE_EXTRA := 0.3            # m added when the alongside rule moves the target (no new move for every centimetre)
 const SIDE_LONG := 3.0             # m bumper gap below which a car counts as alongside
@@ -141,7 +145,13 @@ const OVERLAP_MAX := 60.0          # m of the AI's travel alongside a car over w
 const PREDICT_T := 1.5             # s: a car ahead's lateral place where the AI reaches it: its lateral speed for at most this ...
 const PREDICT_MAX := 3.0           # ... and at most this many m across (a car moving over goes about one lane, it stops there)
 const LAT_STOP := 15.0             # m/s^2: a car ahead moving across can end its move this hard at most (where it can be)
+const LAT_JUMP := 1.0              # m: a car's lateral place changing more than this in one tick (a reset, a recovery) is no
+                                   # move: its lateral speed then from its velocity
 const HURRY := 0.9                 # a running pass merge is made harder when that shortens it below this share
+const PASS_SOFT := 0.5             # m: the pass path blends from the line onto the held lateral over +- this (a smooth max)
+const PASS_TOL := 0.2              # m: a running pass re-plans for its car (in the way, alongside) only when it comes this much
+                                   # closer than PASS_MARGIN / CORRIDOR_MARGIN (a new path keeps PASS_MARGIN again)
+const PASS_REPLAN := 2.0           # m: the pass path's window follows the estimate when it moved more than this
 # --- evading (a pass that the MOVE_GRIP merge cannot make in time, e.g. the car moved into the pass lane late)
 const EVADE_GRIP := 1.0            # the move may use this share of the grip the line's curve leaves ...
 const EVADE_BRAKE := 0.8           # ... braking at most this share of strength x the calibrated braking, sharing the
@@ -267,6 +277,11 @@ var def_corners := {}              # debug: apex node -> the last defence decisi
 # x = line metres from f0, w: quintic fade-in over [0, x1], 1 to x2, quintic fade-out over [x2, x3];
 # dk: node -> its curvature - the line's (1/m, + = left; the nodes near the path, 0 elsewhere)
 var _dp := {}
+# the pass path (_pass_new, _pass_build, shift_at; {} while a PASS holds a constant lateral, the alongside rule's): the
+# line + offset pushed towards side s (+1: right) just as far as the held lateral t (plan_t) needs, weighted by the
+# window w: the fade-in over lin m before fa (the meeting), 1 to fb (past the car), the fade-out over lout m;
+# dk: node -> its curvature - the line's
+var _pp := {}
 var _hw := 0.96                    # own half width across / half length along the road (this tick)
 var _hl := 2.26
 var _my_lat := 0.0                 # own lateral (m right of the node line)
@@ -280,6 +295,7 @@ var _fl_v := 0.0                   # its own speed along the road last tick
 var _fl_dl := 0.0                  # its braking (filtered)
 var _held_car: CarModel = null     # the car whose follow cap held the AI back (cap < v + HELD_DV), and the tick
 var _held_tick := -10
+var _lat_seen := {}                # CarModel -> Vector2(tick, its lateral place then): its lateral speed from the change
 
 func _init() -> void:
 	rng.seed = 0x79d0a
@@ -290,7 +306,7 @@ func reset() -> void:
 	moves = 0; passes = 0; defends = 0; honks = 0; squeezed = 0; why = ""; obs.clear(); cap_brake = INF
 	sq_holds = 0; sq_lifts = 0; sq_brakes = 0; _sq_lift = 0; _sq_brk = 0; _sq_free = SQUEEZE_RESET
 	_ticks = 0; _replan = 0; _def_end = NAN; _def_retry = 0; def_cost = 0.0; def_allow = 0.0; def_d = 0.0; _fl_car = null; _fl_tick = -10; _held_car = null; _held_tick = -10
-	def_corners.clear(); _dp = {}
+	def_corners.clear(); _dp = {}; _pp = {}; _lat_seen.clear()
 
 var active: bool:
 	get: return plan != Plan.NONE
@@ -301,6 +317,7 @@ var active: bool:
 func shift_at(ai: AiDriver, f: float) -> Vector3:
 	if plan == Plan.NONE: return Vector3.ZERO
 	if plan == Plan.DEFEND: return _def_shift(ai, _dp, f)
+	if plan == Plan.PASS and not _pp.is_empty(): return _pass_shift(ai, _pp, f)
 	var i := int(floorf(f)); var u := f - floorf(f)
 	var line := lerpf(ai.line_off[ai.road.node(i)], ai.line_off[ai.road.node(i + 1)], u)
 	var d1 := lerpf(_line_slope(ai, i), _line_slope(ai, i + 1), u)
@@ -349,12 +366,13 @@ func update(ai: AiDriver) -> void:
 	if plan == Plan.DEFEND: plan_t = _line_at(ai, _f) + ai.offset + _def_shift(ai, _dp, _f).x
 	_perceive(ai)
 	var v := car.v_long
-	var bounds := _side_bounds(ai)
+	var bounds := _side_bounds(ai, SIDE_LONG, plan_car if plan == Plan.PASS else null)
 	_keep_clear(ai, bounds)
 	_maintain(ai, bounds)
 	if plan == Plan.PASS: _repass(ai, bounds)
 	if plan == Plan.NONE: _try_pass(ai, bounds)
 	_ev = Vector3(-1.0, 0.0, 0.0)
+	if plan == Plan.PASS: _pass_refresh(ai)
 	if plan == Plan.PASS: _hurry(ai)
 	if plan == Plan.NONE and not ai.crossed: _try_defend(ai, bounds)   # past the finish line: nothing to defend
 	_follow(ai, v)
@@ -386,20 +404,28 @@ func _perceive(ai: AiDriver) -> void:
 		var ho := _half(c, road)
 		var lat := road.lateral(c.segment, p)
 		var gap := absf(d) - _hl - ho.y
-		var vlat := vel.dot(Vector2(-cos(h), sin(h)))                   # m/s across the road, + = right
+		# m/s across the road (+ = right): from the change of its lateral place since the last tick (each place in its own
+		# segment's frame), else from its velocity against the node's heading. The node headings are piecewise constant, so
+		# against them a car following the road through a corner shows a lateral speed where it crosses a node (AL2: about
+		# 0.9 m/s for one tick at 40 m/s); predicted for up to PREDICT_T it moved `lp` 1.7 m and flipped a running pass to
+		# the other side (2026-12-08, AL2, a car in the middle of the road)
+		var vlat := vel.dot(Vector2(-cos(h), sin(h)))
+		var seen: Vector2 = _lat_seen.get(c, Vector2(-10.0, 0.0))
+		if int(seen.x) == _ticks - 1 and absf(lat - seen.y) < LAT_JUMP: vlat = (lat - seen.y) * CarModel.TICK / CarModel.POS_SCALE
+		_lat_seen[c] = Vector2(_ticks, lat)
 		# where it will be across the road when the AI reaches it (a car ahead): its lateral speed (positions advance
 		# 1.25 x v) for the time to the meeting, at most PREDICT_T, kept on the road
 		var lp := lat
 		if d > 0.0 and gap > 0.0:
 			var t := minf(gap / (1.25 * maxf(car.v_long - vo, CLOSE_MIN)), PREDICT_T)
 			var n := road.node(c.segment)
-			var dl := clampf(1.25 * vel.dot(Vector2(-cos(h), sin(h))) * t, -PREDICT_MAX, PREDICT_MAX)
+			var dl := clampf(1.25 * vlat * t, -PREDICT_MAX, PREDICT_MAX)
 			lp = clampf(lat + dl, -road.verge_l[n] + ho.x, road.verge_r[n] - ho.x)
 		# lo / hi: where it can be across the road then: from where it stops when it ends its move now (as hard as
 		# LAT_STOP) to `lp`; a gap must be clear of all of it
 		var dstop := 0.0
 		if d > 0.0 and gap > 0.0:
-			var vl := 1.25 * vel.dot(Vector2(-cos(h), sin(h)))
+			var vl := 1.25 * vlat
 			dstop = signf(lp - lat) * minf(vl * vl / (2.0 * LAT_STOP), absf(lp - lat))
 		obs.append({car = c, f = fo, d = d, lat = lat, lp = lp, lo = minf(lat + dstop, lp), hi = maxf(lat + dstop, lp),
 			v = vo, hw = ho.x, hl = ho.y, gap = gap, vlat = vlat})
@@ -441,17 +467,23 @@ static func _room(ai: AiDriver, f: float, len: float) -> Vector2:
 	return Vector2(lo, hi)
 
 ## Lateral limits [lo, hi] for the AI's centre from the cars alongside (bumpers within SIDE_LONG, or in a lane beside
-## and alongside within SIDE_SOON): SIDE_MARGIN on the side the AI is on now. Also the car closest to squeezing it.
-func _side_bounds(ai: AiDriver, long := SIDE_LONG) -> Dictionary:
+## and alongside within SIDE_SOON): SIDE_MARGIN on the side the AI is on now; to `pass_car` (the running pass's car: its
+## path keeps PASS_MARGIN) PASS_MARGIN - PASS_TOL. Also the car closest to squeezing it.
+func _side_bounds(ai: AiDriver, long := SIDE_LONG, pass_car: CarModel = null) -> Dictionary:
 	var lo := -INF; var hi := INF; var lo_car = null; var hi_car = null
 	var v := ai.car.v_long
 	for o: Dictionary in obs:
-		var clear: float = _hw + o.hw + SIDE_MARGIN
+		var clear: float = _hw + o.hw + (PASS_MARGIN - PASS_TOL if o.car == pass_car else SIDE_MARGIN)
 		var beside: bool = absf(_my_lat - o.lat) >= _hw + o.hw
 		var closing: float = maxf((v - o.v) if o.d > 0.0 else (o.v - v), 0.0)
 		var soon: float = o.gap - 1.25 * closing * SIDE_SOON if beside else o.gap
 		if soon > long: continue
 		if not beside and o.gap > 0.0: continue      # in the same lane ahead or behind: following / passing, not alongside
+		# a car ahead the AI is catching (closing by CLOSE_MIN), alongside only within SIDE_SOON by its closing (its bumper gap
+		# still above `long`): following / passing too. The path from the meeting on is kept clear of it by _blocker (follow
+		# cap, pass); the static limit over the next 1.5 s forbade the line to cross its lane behind it (AL2, 2026-12-08: held
+		# on the outside at the path cap, then following)
+		if o.d > 0.0 and o.gap > long and closing >= CLOSE_MIN: continue
 		if _my_lat >= o.lat:
 			if o.lat + clear > lo: lo = o.lat + clear; lo_car = o
 		elif o.lat - clear < hi: hi = o.lat - clear; hi_car = o
@@ -485,6 +517,12 @@ func _keep_clear(ai: AiDriver, b: Dictionary) -> void:
 	want = clampf(want, room.x, room.y)
 	var kind := plan if plan == Plan.PASS else Plan.SIDE
 	var other: Dictionary = b.lo_car if b.lo_car != null and (b.hi_car == null or _my_lat - b.lo_car.lat < b.hi_car.lat - _my_lat) else b.hi_car
+	# a car being passed (the AI closing on it by CLOSE_MIN) on one side only: a pass path beside it (the line pushed away
+	# from it just as far as PASS_MARGIN needs, from the car on until past it) instead of a constant lateral: the line's
+	# sweep where it does not come closer (AL2, 2026-12-08: alongside a car in the middle at 3 m/s more, the constant
+	# lateral held the inside through the corner's exit, the AI understeered 2.4 m off it and dropped below the car's speed)
+	if not squeeze and (b.lo == -INF or b.hi == INF) and other.v < ai.car.v_long - CLOSE_MIN and _pass_beside(ai, other, b, room):
+		_sq_lift = 0; return
 	# a defence (its path no constant lateral: fine at the car, it may run into the car further on) always becomes the
 	# alongside plan: a constant lateral, the nearest place that keeps the margin
 	if plan == Plan.DEFEND or absf(want - (plan_t if plan != Plan.NONE else INF)) > 0.05:
@@ -518,6 +556,30 @@ func _keep_clear(ai: AiDriver, b: Dictionary) -> void:
 		2:
 			sq_brakes += 1; _sq_brk += 1
 			_set_cap(v - SQUEEZE_LIFT_DV, 0.0, "squeezed: brake impulse"); cap_brake = SQUEEZE_BRAKE
+
+## The alongside rule's pass path beside car o (being passed, the only side limit b): hold lateral PASS_MARGIN beside its
+## stretch on the AI's side, the path held from the car on (the AI is at the car), if that lies within the room and the
+## path keeps b over the next stretch. Set as a PASS (SIDE_ACCEL for the move at the car); false: not possible.
+func _pass_beside(ai: AiDriver, o: Dictionary, b: Dictionary, room: Vector2) -> bool:
+	var s := 1.0 if _my_lat >= o.lat else -1.0
+	var t: float = (o.hi if s > 0.0 else o.lo) + s * (_hw + o.hw + PASS_MARGIN)
+	if t < room.x or t > room.y: return false
+	if plan == Plan.PASS and plan_car == o.car and not _pp.is_empty() and absf(t - plan_t) < 0.05: return false
+	var v := ai.car.v_long
+	b = _side_bounds(ai, SIDE_LONG, o.car)        # with the pass's own clearance to that car
+	var pp := _pass_new(ai, t, s, Vector2(0.0, _pass_xs(ai, o).y), v, _plan_lat(ai, _f))
+	pp = _pass_build(ai, pp, v)
+	var len := clampf(1.25 * absf(v) * 1.5, 20.0, 60.0)
+	var x := 0.0
+	while x <= len:
+		var f := _f_ahead(ai, _f, x)
+		var p := _line_at(ai, f) + ai.offset + _pass_shift(ai, pp, f).x
+		if p < b.lo - 0.05 or p > b.hi + 0.05: return false
+		x += 6.0
+	var fresh: bool = plan != Plan.PASS or plan_car != o.car
+	_set_plan(ai, Plan.PASS, t, o.car, SIDE_ACCEL, pp)
+	if fresh: passes += 1
+	return true
 
 ## Whether a car beside (`o`, alongside, the AI behind it) squeezing the AI against the verge needs it to give way, with
 ## the AI's target at `want` (its edge): 0 = no (it leaves the AI's place there, also SQUEEZE_T later at its lateral
@@ -602,7 +664,7 @@ func _blocker(ai: AiDriver) -> Dictionary:
 
 ## Does the planned path come within the corridor of car o from the place the AI reaches it on, alongside it?
 func _hits(ai: AiDriver, o: Dictionary) -> bool:
-	var lim: float = _hw + o.hw + CORRIDOR_MARGIN
+	var lim: float = _hw + o.hw + _corridor(o.car)
 	var v := maxf(ai.car.v_long, 0.0)
 	var m := minf(_meet(ai, o), PASS_WINDOW_MAX)
 	var span: float = minf(2.0 * (_hl + o.hl) * v / maxf(v - o.v, CLOSE_MIN), OVERLAP_MAX)
@@ -612,6 +674,12 @@ func _hits(ai: AiDriver, o: Dictionary) -> bool:
 		if k >= span: return false
 		k = minf(k + 6.0, span)
 	return false
+
+## The corridor margin against car c: CORRIDOR_MARGIN, less PASS_TOL for the car a running pass is passing (its path
+## keeps PASS_MARGIN, as much as CORRIDOR_MARGIN: without the tolerance every drift of the car's predicted place re-planned
+## the pass and the follow cap braked for a path exactly at the margin).
+func _corridor(c: CarModel) -> float:
+	return CORRIDOR_MARGIN - PASS_TOL if plan == Plan.PASS and c == plan_car else CORRIDOR_MARGIN
 
 ## Lateral distance (m) of x from the stretch car o sweeps until the AI reaches it ([lo, hi]; 0 inside).
 static func _off(o: Dictionary, x: float) -> float:
@@ -626,10 +694,11 @@ static func _side(o: Dictionary, x: float) -> float:
 ## profile there it speeds up (MEET_ACCEL) and gets there sooner. Without both a follower held at the leader's speed
 ## (closing about 0) saw the meeting 100 m and more ahead, started a pass merge across close behind the car, sped up
 ## once the follow cap let go and hit its rear corner while still crossing (2026-12-08, verify scenario n).
-func _meet(ai: AiDriver, o: Dictionary) -> float:
+func _meet(ai: AiDriver, o: Dictionary, extra := 0.0) -> float:
 	var v := maxf(ai.car.v_long, 0.0)
-	# up to where the bumper gap is down to HIT_GAP after the AI's own move of this tick (the gap is seen before it)
-	var gap := maxf(o.gap - HIT_GAP - CarModel.POS_SCALE * v / CarModel.TICK, 0.0)
+	# up to where the bumper gap is down to HIT_GAP after the AI's own move of this tick (the gap is seen before it);
+	# `extra`: m of relative travel further (the pass window's end: past the car)
+	var gap := maxf(o.gap + extra - HIT_GAP - CarModel.POS_SCALE * v / CarModel.TICK, 0.0)
 	var c := maxf(v - o.v, CLOSE_MIN)
 	var a := MEET_ACCEL if ai.profile_at(o.f) > v + 1.0 else 0.0
 	if a <= 0.0 or gap <= 0.0: return gap * v / c
@@ -675,7 +744,7 @@ func _repass(ai: AiDriver, b: Dictionary) -> void:
 	if o.is_empty() or o.d <= 0.0 or o.gap <= 0.0: return
 	var bl := _blocker(ai)
 	if bl.is_empty() or not _near(ai, bl): return
-	if bl.car != plan_car or _off(bl, plan_t) < _hw + bl.hw + CORRIDOR_MARGIN:
+	if bl.car != plan_car or _off(bl, plan_t) < _hw + bl.hw + _corridor(bl.car):
 		_try_pass(ai, b, true)
 
 ## Car o ahead within the pass trigger's reach: its bumper gap below PASS_TRIGGER_GAP + PASS_TRIGGER_GT x v, or closing
@@ -785,8 +854,9 @@ func _try_pass(ai: AiDriver, b: Dictionary, again := false) -> void:
 	var meet := _meet(ai, bl)
 	var amax := _grip_accel(ai, v, meet)
 	var now := _plan_lat(ai, _f)
-	var best := INF; var best_t := 0.0; var best_a := MOVE_ACCEL
-	b = _side_bounds(ai, SIDE_LONG + SIDE_PASS)
+	var xs := _pass_xs(ai, bl)
+	var best := INF; var best_t := 0.0; var best_a := MOVE_ACCEL; var best_p := {}
+	b = _side_bounds(ai, SIDE_LONG + SIDE_PASS, bl.car)
 	for o: Dictionary in obs:
 		if o.d < -(_hl + o.hl) - 2.0 or o.d > s_end: continue
 		for side in [-1.0, 1.0]:
@@ -796,17 +866,25 @@ func _try_pass(ai: AiDriver, b: Dictionary, again := false) -> void:
 			if again: t = clampf(t, room.x, room.y); margin = CORRIDOR_MARGIN
 			if t < room.x or t > room.y or t < b.lo or t > b.hi: continue
 			if not _clear_of_all(t, v, s_end, margin): continue
-			var need := _accel_for(t - now, v, meet)
+			# the pass path: the line, pushed towards that side just as far as t needs while near / alongside the car,
+			# faded in before the meeting (gently when there is the distance, else from the car on, harder)
+			var pp := _pass_new(ai, t, _side(bl, t), xs, v, now)
+			var need: float = pp.need
 			var acc := clampf(need, MOVE_ACCEL, amax)
-			var score := absf(t - _my_lat) - (bonus if pref != 0.0 and _side(bl, t) == pref else 0.0)
+			var pb := bonus if pref != 0.0 and _side(bl, t) == pref else 0.0
+			# the lateral move: how far the path leaves the line over the hold (on average) + the jump at the car
+			var score: float = pp.move + absf(pp.jump) - pb
 			if need > amax:
 				# too late for a gentle merge: evade (harder move, braking as needed) at the cost of the speed lost;
-				# a gap that cannot be reached without dropping back to the car's speed only after every other
+				# a gap that cannot be reached without dropping back to the car's speed only after every other. The
+				# path then holds from the car on; the merge to it starts from the car's place (_evade_capture)
+				pp.lin = 0.0
+				score = pp.move + absf(t - _my_lat) - pb
 				var ev := _evade(ai, bl, t, v, meet)
 				if ev.x > 0.0: score += EVADE_COST + LOSS_COST * ev.z; acc = ev.x
 				else: score += 100.0 + need; acc = _grip_accel(ai, v, meet, EVADE_GRIP)
 			if again and _side(bl, t) != _side(bl, plan_t): score += SWITCH_COST
-			if score < best: best = score; best_t = t; best_a = acc
+			if score < best: best = score; best_t = t; best_a = acc; best_p = pp
 	if best == INF:
 		# no gap: follow; without a plan look again after REPLAN_TICKS (a gap that opens and closes every other tick
 		# started and ended passes in turn: scenario e); a running pass looks again next tick, and when the car moves
@@ -821,7 +899,7 @@ func _try_pass(ai: AiDriver, b: Dictionary, again := false) -> void:
 	# a running pass does not change to a gap it cannot reach without dropping back (it would cross the car's path):
 	# it keeps its target while that is on the road, and the follow cap brakes
 	if again and best >= 100.0 and plan_t >= room.x and plan_t <= room.y: return
-	_set_plan(ai, Plan.PASS, best_t, bl.car, best_a)
+	_set_plan(ai, Plan.PASS, best_t, bl.car, best_a, _pass_build(ai, best_p, v))
 	_move_accel = best_a
 	if best_a > amax: _evade_capture(ai, best_a)
 	if not again: passes += 1
@@ -835,6 +913,126 @@ func _clear_of_all(t: float, v: float, s_end: float, margin := PASS_MARGIN) -> b
 		# behind: closing on that side within 2 s
 		if o.d < 0.0 and o.v > v and o.gap < 1.25 * (o.v - v) * 2.0 + SIDE_LONG: return false
 	return true
+
+## The pass window for car o ahead, line m from the car at the speeds now (_meet): [the meeting (the AI's front HIT_GAP
+## short of its rear), the AI RETURN_GAP + RETURN_T x v past it (its rear that far ahead of the car's front)], at most
+## PASS_WINDOW_MAX. A car alongside: the meeting is now.
+func _pass_xs(ai: AiDriver, o: Dictionary) -> Vector2:
+	var v := maxf(ai.car.v_long, 0.0)
+	var xa := minf(_meet(ai, o), PASS_WINDOW_MAX)
+	var past: float = o.d + _hl + o.hl + RETURN_GAP + RETURN_T * v + HIT_GAP - o.gap     # _meet's relative travel on
+	var xb := minf(_meet(ai, o, past), PASS_WINDOW_MAX)
+	return Vector2(xa, maxf(xb, xa))
+
+## A pass path to hold lateral t on side s (+1: right) of the car, window xs (_pass_xs) at speed v, the reference at the
+## car `now`: {s, t, fa / fb (fractional nodes: the hold from the meeting to past the car), lin (the fade-in's length
+## before fa; 0: the path holds from the car on), need (the lateral budget its moves need to be done by the meeting),
+## move (how far it leaves the line over the hold, on average, m), jump (its reference at the car - now, m)}; lout and
+## dk come with _pass_build.
+## The fade-in: the MOVE_ACCEL merge's length for the shift the meeting needs, ending there; shorter (from the car on)
+## when the meeting is nearer. With the reference at the car already off the line towards that side (a pass re-planned,
+## a lazy side) the path holds from the car on (no move back to the line and out again).
+func _pass_new(ai: AiDriver, t: float, s: float, xs: Vector2, v: float, now: float) -> Dictionary:
+	var pp := {s = s, t = t, fa = _f_ahead(ai, _f, xs.x), fb = _f_ahead(ai, _f, xs.y), lin = 0.0, lout = 0.0, dk = {}}
+	var amp := absf(_pn(ai, pp, pp.fa).x)
+	var line := _line_at(ai, _f) + ai.offset
+	if xs.x >= PASS_REPLAN and s * (now - line) <= AiDriver.REJOIN_MIN: pp.lin = minf(_def_len(amp, v), xs.x)
+	pp.jump = line + _pass_shift(ai, pp, _f).x - now
+	var need := _accel_for(pp.jump, v, xs.x)
+	if pp.lin > 0.0: need = maxf(need, _accel_for(amp, v, pp.lin))
+	pp.need = need
+	var sum := 0.0; var n := 0; var x := xs.x
+	while true:
+		sum += absf(_pn(ai, pp, _f_ahead(ai, _f, x)).x); n += 1
+		if x >= xs.y: break
+		x = minf(x + 6.0, xs.y)
+	pp.move = sum / n
+	return pp
+
+## The pass path's fade-out (the MOVE_ACCEL merge's length for its shift at fb) and its curvature against the line per
+## node (dk, as the defence path's: _shift_dk).
+func _pass_build(ai: AiDriver, pp: Dictionary, v: float) -> Dictionary:
+	if pp.is_empty(): return pp
+	pp.lout = _def_len(absf(_pn(ai, pp, pp.fb).x), v)
+	var cs := AiDriver.CURV_SMOOTH
+	var i0 := int(floorf(_f)) - cs - 1
+	var i1 := int(floorf(_f_ahead(ai, pp.fb, pp.lout))) + cs + 2
+	pp.dk = _shift_dk(ai, i0, i1, func(j: int) -> float: return _pw(ai, pp, float(j)).x * _pn(ai, pp, float(j)).x)
+	return pp
+
+## The pass path's shift from the line + offset at fractional node f (see shift_at): w(f) x n(f), its slope, and the
+## curvature difference from dk.
+func _pass_shift(ai: AiDriver, pp: Dictionary, f: float) -> Vector3:
+	var w := _pw(ai, pp, f)
+	var n := _pn(ai, pp, f)
+	var i := int(floorf(f)); var u := f - floorf(f)
+	var dk: Dictionary = pp.dk
+	var k := lerpf(float(dk.get(ai.road.node(i), 0.0)), float(dk.get(ai.road.node(i + 1), 0.0)), u)
+	return Vector3(w.x * n.x, w.y * n.x + w.x * n.y, -k)
+
+## How far the pass path is pushed off the line + offset at fractional node f before its window (w): [n (m, + = right),
+## dn / d line length]: towards side s just as far as the held lateral t needs, u = s (t - line) when positive (a smooth
+## max over PASS_SOFT where the line meets t: the path follows the line where that is far enough to the side already).
+func _pn(ai: AiDriver, pp: Dictionary, f: float) -> Vector2:
+	var u: float = pp.s * (pp.t - _line_at(ai, f) - ai.offset)
+	var h := PASS_SOFT
+	if u <= -h: return Vector2.ZERO
+	var i := int(floorf(f)); var a := f - floorf(f)
+	var d1 := lerpf(_line_slope(ai, i), _line_slope(ai, i + 1), a)
+	var g := u; var g1 := 1.0
+	if u < h: g = (u + h) * (u + h) / (4.0 * h); g1 = (u + h) / (2.0 * h)
+	return Vector2(pp.s * g, -g1 * d1)
+
+## The pass path's window at fractional node f: [w, dw/dx, d2w/dx2] (x line metres): the quintic fade-in over the lin m
+## before fa (lin 0: 1 from the car on), 1 to fb, the quintic fade-out over lout m after it.
+func _pw(ai: AiDriver, pp: Dictionary, f: float) -> Vector3:
+	var xa := _dist(ai, pp.fa, f)
+	var lin: float = pp.lin
+	if xa < 0.0 and lin > 0.0:
+		if xa <= -lin: return Vector3.ZERO
+		var q := _q5((xa + lin) / lin)
+		return Vector3(q.x, q.y / lin, q.z / (lin * lin))
+	var xb := _dist(ai, pp.fb, f)
+	if xb <= 0.0: return Vector3(1.0, 0.0, 0.0)
+	var lout: float = pp.lout
+	if xb >= lout: return Vector3.ZERO
+	var p := _q5(xb / lout)
+	return Vector3(1.0 - p.x, -p.y / lout, -p.z / (lout * lout))
+
+## Per tick while a pass path runs: its window follows the estimate (_pass_xs) where that leaves the reference at the
+## car unchanged: the meeting (the fade-in) while the car has not reached the fade-in, the hold's end while the car has
+## not reached it. In the fade-in with the meeting nearer than planned (the AI faster, the car slower): the rest of the
+## move becomes a merge to the path held from the car on (rc_jump with the budget that makes it by the meeting; _hurry
+## and the evasion take it from there).
+func _pass_refresh(ai: AiDriver) -> void:
+	if _pp.is_empty(): return
+	var o := _obs_of(plan_car)
+	if o.is_empty(): return
+	var v := ai.car.v_long
+	var xs := _pass_xs(ai, o)
+	var pp := _pp.duplicate()
+	var moved := false; var conv := false
+	var to_a := _dist(ai, _f, pp.fa)
+	if pp.lin > 0.0 and to_a > 0.0:
+		if to_a >= pp.lin and xs.x >= PASS_REPLAN:
+			if absf(to_a - xs.x) > PASS_REPLAN:
+				pp.fa = _f_ahead(ai, _f, xs.x)
+				pp.lin = minf(_def_len(absf(_pn(ai, pp, pp.fa).x), v), xs.x)
+				moved = true
+		elif to_a > xs.x + PASS_REPLAN:
+			pp.lin = 0.0; pp.fa = _f_ahead(ai, _f, xs.x); conv = true
+	if _dist(ai, _f, pp.fb) > 0.0:
+		var xb := maxf(xs.y, _dist(ai, _f, pp.fa))
+		if xb > 0.0 and absf(_dist(ai, _f, pp.fb) - xb) > PASS_REPLAN:
+			pp.fb = _f_ahead(ai, _f, xb); moved = true
+	if not moved and not conv: return
+	var old := shift_at(ai, _f)
+	_pp = _pass_build(ai, pp, v)
+	if not conv: return
+	var nw := shift_at(ai, _f)
+	var acc := clampf(_accel_for(old.x - nw.x, v, xs.x), MOVE_ACCEL, _grip_accel(ai, v, xs.x))
+	ai.rc_jump(_f, old.x - nw.x, old.y - nw.y, acc)
+	_move_accel = acc
 
 ## The next corner from fractional node f within `look` m: {start (node, unwrapped), start_d (m from f), dir (+1 =
 ## left turn), len (m), apex (node, unwrapped), vmin (profile minimum)}; {} if none.
@@ -919,6 +1117,16 @@ func _try_defend(ai: AiDriver, b: Dictionary) -> void:
 	if inside * (att.lat - _my_lat) > DEF_SIDE and att.lat + att.hw > minf(e0, e1) and att.lat - att.hw < maxf(e0, e1):
 		var tm: float = best.x1 / maxf(absf(v), AiDriver.REJOIN_V_MIN)
 		if att.gap - DEF_NEAR < CarModel.POS_SCALE * maxf(dv, 0.0) * tm: def_corners[key] = "nose"; return
+	# the door the path really closes: how far it takes the AI inside of where it would drive without it (the line, or
+	# a lazy side or a merge still running towards the inside). Under DEF_MIN (2026-12-08: "0.00 m" defences reported)
+	# it closes nothing: no move, not counted, checked again after REPLAN_TICKS
+	var door := -INF
+	var xd := 0.0
+	while xd <= best.x3:
+		var fx := _f_ahead(ai, _f, xd)
+		door = maxf(door, inside * (_line_at(ai, fx) + ai.offset + _def_shift(ai, best, fx).x - _plan_lat(ai, fx)))
+		xd += 3.0
+	if door < DEF_MIN - 0.01: def_corners[key] = "closed"; return
 	_dp = best
 	var pe := _f_ahead(ai, _f, best.x3)
 	_def_end = float(cn.end) if _dist(ai, pe, float(cn.end)) >= 0.0 else pe   # at most one move per corner
@@ -982,18 +1190,27 @@ func _def_fit(ai: AiDriver, ctx: Dictionary, d: float, mult: float, x3max := INF
 ## The defence path's data (_dp): the fade and its curvature against the line per node (dk), computed like the line's
 ## (AiDriver._set_line: three points, averaged over +- CURV_SMOOTH nodes), the shifted points against the line's own.
 func _def_build(ai: AiDriver, ctx: Dictionary, d: float, x1: float, x2: float, x3: float) -> Dictionary:
-	var r := ai.road
 	var cs := AiDriver.CURV_SMOOTH
 	var sd: float = ctx.s * d
 	var i0 := int(floorf(_f)) - cs - 1
 	var i1 := int(floorf(_f_ahead(ai, _f, x3))) + cs + 2
+	var f0 := _f
+	var dk := _shift_dk(ai, i0, i1, func(j: int) -> float: return sd * _dw(_dist(ai, f0, float(j)), x1, x2, x3).x)
+	return {f0 = _f, s = ctx.s, d = d, x1 = x1, x2 = x2, x3 = x3, dk = dk}
+
+## The curvature (1/m, + = left) of the line + offset shifted by shift(j) m (a Callable of the node, unwrapped) against the
+## line's own, per node from i0 to i1 (the ends CURV_SMOOTH + 1 nodes short), computed like the line's (AiDriver._set_line:
+## three points, averaged over +- CURV_SMOOTH nodes): node -> difference, only where it is not 0.
+func _shift_dk(ai: AiDriver, i0: int, i1: int, shift: Callable) -> Dictionary:
+	var r := ai.road
+	var cs := AiDriver.CURV_SMOOTH
 	var p0 := PackedVector2Array(); var p1 := PackedVector2Array()
 	for j in range(i0, i1 + 1):
 		var n := r.node(j); var h := r.heading[n]
 		var c := Vector2(r.pos[n].x, r.pos[n].z); var nv := Vector2(-cos(h), sin(h))
 		var l0 := ai.line_off[n] + ai.offset
 		p0.append(c + nv * l0)
-		p1.append(c + nv * (l0 + sd * _dw(_dist(ai, _f, float(j)), x1, x2, x3).x))
+		p1.append(c + nv * (l0 + float(shift.call(j))))
 	var raw := PackedFloat32Array(); raw.resize(p0.size())
 	for k in range(1, p0.size() - 1):
 		var j := i0 + k
@@ -1007,7 +1224,7 @@ func _def_build(ai: AiDriver, ctx: Dictionary, d: float, x1: float, x2: float, x
 			if not r.closed and (j < 0 or j >= r.count): continue
 			sm += raw[m]; w += 1.0
 		if w > 0.0 and absf(sm) > 0.0: dk[r.node(i0 + k)] = sm / w
-	return {f0 = _f, s = ctx.s, d = d, x1 = x1, x2 = x2, x3 = x3, dk = dk}
+	return dk
 
 ## Curvature (1/m, + = left) through three points (as AiDriver._set_line's raw curvature).
 static func _k3(a: Vector2, p: Vector2, b: Vector2) -> float:
@@ -1170,7 +1387,9 @@ func _path_cap(ai: AiDriver, v: float) -> void:
 	while d <= horizon:
 		if not ai.road.closed and i >= ai.road.count - 1: break
 		var n := ai.road.node(i)
-		var kt: float = k_lat(ai, i, plan_t)
+		# a pass path: the line's curvature + the path's own against it (none where it follows the line); else the constant
+		# lateral's
+		var kt: float = ai.curv[n] + float(_pp.dk.get(n, 0.0)) if plan == Plan.PASS and not _pp.is_empty() else k_lat(ai, i, plan_t)
 		if absf(kt) > absf(ai.curv[n]) + 2e-4:
 			var vc := ai.v_for_curv(kt, n)
 			var allow := sqrt(vc * vc + 2.0 * a * d / CarModel.POS_SCALE)
@@ -1206,10 +1425,12 @@ func _horn(v: float) -> void:
 			return
 
 ## Starts, changes or ends (kind NONE) the plan; the jump of the reference at the car goes to the driver's rejoin.
-func _set_plan(ai: AiDriver, kind: Plan, t: float, c: CarModel, accel: float) -> void:
+## `path`: a PASS's path (_pass_build); {} = a constant lateral (the alongside rule's or a hold).
+func _set_plan(ai: AiDriver, kind: Plan, t: float, c: CarModel, accel: float, path := {}) -> void:
 	var old := ai.base_shift(_f)
-	var was := plan_t if plan != Plan.NONE else NAN
+	var was := ai._ref_base(_f) if plan != Plan.NONE else NAN      # the plan's lateral at the car
 	plan = kind; plan_t = t; plan_car = c
+	_pp = path if kind == Plan.PASS else {}
 	# the lazy line (AiDriver "Lazy line") gives way to a plan; a plan that ends keeps its side where the stretch allows
 	if kind != Plan.NONE: ai.lz_on = false
 	elif not is_nan(was): ai.lazy_resume(_f, was)
