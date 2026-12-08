@@ -522,6 +522,28 @@ static reading, not checked by emulation or in the game.
   "Car model" Heave). Constants checked by the author in motion (2026-12-03). Left: no per-wheel road contact (the
   wheels follow the body's road plane, not the road under each tyre); no heave from road bumps.
 
+- [ ] Menus, hybrid (decided 2026-12-08; build them only once the race loop stands: opponents, start, finish,
+  pause). The original's flow and layout (Game Mode -> Control Central with 4 tiles -> car showcase / track screen
+  -> race -> pause -> finish menu -> standings), drawn natively in Godot (live text, any resolution, own options),
+  multiplayer screens dropped. Backgrounds: the original 640x480 reliefs with the baked text removed. Reconstruction
+  from the ISO (FRONTEND/ART + GART, both languages): per 12x12 tile the background is the group of screens that
+  agree in both languages on >= 2 distinct screens. Families beige (setup), teal (checkpoint / pause), blue
+  (standings) are clean except where every screen has text (title start, DONE); those spots get a one-off patch
+  made by the author (generative fill), the only part that goes into the repo (own asset); the build step
+  reconstructs the rest and must reproduce it exactly. Work files, masks and scripts:
+  workspace `menu-fill/` (outside the repos, EA-derived). Toolkit: `btree.py` (0x46fb) for ALPBST, CHECK/AL2, CY1,
+  LOOP3.
+
+- [ ] Track screens with a live background (the author's idea, 2026-12-08), instead of the reconstructed track
+  menu pictures (SEL + BST give only 2 screens per track: 17-26 % would need filling). Behind the track screen a slow
+  camera flight over that track (e.g. a smooth spline above the TRI road nodes, or a fixed set of nice views with
+  slow dolly), rendered into a SubViewport and run through a post shader that imitates the original look: relief /
+  emboss (better from depth + normals than from texture luminance, which shimmers in motion; a light blur first,
+  the originals are soft), then a gradient map in the track's colour scheme (ramp per track taken from the original
+  SEL/BST pictures at build time), the bright hot spot / vignette of the originals, darker zones under the text.
+  To decide: same effect for the other menus (car showcase?), load time (the track must be loaded for the menu;
+  load it in the background), whether opponents/traffic drive through.
+
 ## Release (sandbox builds on GitHub)
 
 Goal (2026-12-07): offer a sandbox build as a GitHub release soon. The release must hold no EA data, so the player
