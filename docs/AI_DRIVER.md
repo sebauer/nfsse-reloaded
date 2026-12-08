@@ -111,9 +111,9 @@ partly). `build_ms` holds it; `verify/ai_drive.gd` prints it.
    backward pass again. Speeds below a bound from the slope range of the next 16 nodes are skipped (no take-off
    possible there; identical results on all tracks).
 
-`strength` (default `AiDriver.STRENGTH_DEFAULT` 0.98 since 2026-12-07, was 0.88, 0.85; 0.3 ... 1) scales lateral and
+`strength` (default `AiDriver.STRENGTH_DEFAULT` 0.95 since 2026-12-07, the owner's choice for margin; briefly 0.98, was 0.88, 0.85; 0.3 ... 1) scales lateral and
 braking limits (`Opponent.strength`: race setup, `--strength=`, the game panel's live slider, section "Opponent /
-rubber band"). 0.98 is the highest value with 0 wall ticks and 0 recoveries in all 128 runs (8 cars × 16 tracks,
+rubber band"). 0.98 (not the default: 0.95 leaves margin) is the highest value with 0 wall ticks and 0 recoveries in all 128 runs (8 cars × 16 tracks,
 `verify/ai_drive.gd --all`) both plain and with the rubber band's behind boost (`--all --behind`: a scripted player
 always 300 m ahead, k = +1, grip × 1.12 with its profile, power × 1.12 on straights). Before / after the stability fixes
 of 2026-12-07 (rejoin captures, understeer, steering gain with the grip, course, front peak angle, see "Control",

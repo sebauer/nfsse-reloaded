@@ -138,7 +138,7 @@ const RB_SPEED_FAR := 0.15         # ... by up to this x rb_strong (rb_strong 1:
 const RB_PERF_FULL := 0.15         # performance advantage of the opponent's car (fraction) for rb_strong = 1
 # (the cap's reference speed also moves from the opponent's top speed towards the player car's, by rb_strong)
 const RB_NODE_LEN := 6.0           # m per road node (the gap is counted in nodes)
-const STRENGTH_DEFAULT := 0.98     # the opponent's strength (race setup, --strength=): highest with 0 wall ticks in all 128 runs, also with the rubber band's behind boost (docs/AI_DRIVER.md)
+const STRENGTH_DEFAULT := 0.95     # the opponent's strength (race setup, --strength=): the owner's choice (2026-12-07), margin under 0.98, the highest with 0 wall ticks in all 128 runs, also with the rubber band's behind boost (docs/AI_DRIVER.md)
 
 # The rubber band's live knobs (shared by every driver; main.gd's "Rubber band" section). rb_strength_ahead,
 # rb_grip_behind and rb_power_behind shape the two extra profiles and are taken over only when they are built

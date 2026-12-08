@@ -8,6 +8,14 @@ static reading, not checked by emulation or in the game.
 
 ## Physics
 
+- [ ] Analyse the road grip bonus on banks (`CarModel._track_bonus`, EXE 0x4071c): on banked corners (TR4 nodes
+  300-335) the axle limits rise from about 12 to 42, so a car turns 3-5x more per steering angle than on flat ground;
+  the owner feels it too strong while driving. Check against the EXE in detail (own work item): the roll term
+  |roll| x |v| / 64 (units of `roll`, which roll the game uses: the car's or the road's, sign, per tick or once),
+  the left-out downforce term, the cap of the bonus, and tick-by-tick with the Unicorn harness on a banked node
+  (verify/emu, there is no banked case yet). If the port is wrong, fix it in `_track_bonus`, then
+  `AiDriver.grip_c` (it repeats the formula for the speed profile, see "AI opponents") must follow, and the AI's
+  strength sweep (`verify/ai_drive.gd --all`, `--all --behind`) must be redone.
 - [x] Crash mode (car mode 4, `crash_body.gd`): start `0x1cb14` / `0x1cbb0`, kick `0x78204`, crash tick `0x1cfe0`
   with integrate `0x2c9c0`, plane `0x2a334`, impulse `0x2a918` (its in-place cross product kept), crash walls and
   tunnel ceiling (`0x1d14f`, road frame `0x7dbd8` in fixed point), countdown and ends (drive on `0x1ceb4`, reset
@@ -159,6 +167,11 @@ static reading, not checked by emulation or in the game.
 
 ## AI opponents
 
+- [ ] `AiDriver.grip_c` repeats the formula of `CarModel._track_bonus` (vertical curvature and bank) for the speed
+  profile instead of calling a shared function: a change of the bank bonus in car_model.gd would leave the AI's
+  corner speeds planned for the old grip. Move the formula into one static function both use. (The steering already
+  follows the live bonus: `_grip_factor` reads `lim_front` / `grip_bonus` every tick, so less bank grip later only
+  means less steering gain there; the planned speed is what would be wrong.)
 - [ ] Car-to-car collisions to check in the game (owner): feel of rear / side / head-on hits, `YAW_GAIN` (1.5: a
   corner hit at 12 m/s turns the hit car ~45°), `FRICTION` (0.4), `CRASH_IMPULSE` (20), the sound slots (33 / 34 /
   36) and the body shake; all constants in docs/PORT_STATUS.md "Car-to-car collisions".
