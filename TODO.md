@@ -187,6 +187,15 @@ static reading, not checked by emulation or in the game.
 - [ ] Car-to-car collisions to check in the game (owner): feel of rear / side / head-on hits, `YAW_GAIN` (1.5: a
   corner hit at 12 m/s turns the hit car ~45°), `FRICTION` (0.4), `CRASH_IMPULSE` (20), the sound slots (33 / 34 /
   36) and the body shake; all constants in docs/PORT_STATUS.md "Car-to-car collisions".
+- [ ] **Car-to-car collisions: light contacts are messy** (owner, in game 2026-12-08): when two cars touch lightly
+  (side by side, slight overlap), they jitter against each other and it often ends in a strong spin of one or both;
+  the earlier "hooking" impression in sustained contact is the same thing. Since 2026-12-08 the AI accepts light
+  contacts on purpose (squeeze order: hold the edge), so this shows more often. To analyse in `car_collision.gd`
+  (`YAW_GAIN` 1.5 on every impulse, `FRICTION` 0.4 tangential, positional correction `CORRECT` / `SLOP`, contact point,
+  the tick order player / AI / collision in main.gd) and in the AI's reaction to contacts (`AiDriver.contact`, yaw trim,
+  racecraft): reproduce with scripted light side contacts (`verify/car_collision.gd` "side by side" passes today, so
+  the case in game differs: steering drivers, speed difference, both steering into each other), then fix; light
+  contacts should stay light (no spin from a brush).
 - [x] AI racecraft (2026-12-07, `ai_racecraft.gd`, docs/AI_DRIVER.md "Racecraft"): avoid, pass on the side with room
   (the next corner's side preferred), follow (tight since 2026-12-08) when there is none, never steer into a car alongside,
   the game's horn (`0x79d0a`, slot 65 of `O<car>MB`, own channel), defend once to the inside per corner (switchable:
