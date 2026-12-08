@@ -112,7 +112,7 @@ partly). `build_ms` holds it; `verify/ai_drive.gd` prints it.
    backward pass again. Speeds below a bound from the slope range of the next 16 nodes are skipped (no take-off
    possible there; identical results on all tracks).
 
-`strength` (default `AiDriver.STRENGTH_DEFAULT` 0.92 since 2026-12-08, the owner's tuning with the rubber band below; 0.95 from 2026-12-07; briefly 0.98, was 0.88, 0.85; 0.3 ... 1) scales lateral and
+`strength` (default `AiDriver.STRENGTH_DEFAULT` 0.93 since 2026-12-08, the owner's tuning with the rubber band below (briefly 0.92); 0.95 from 2026-12-07; briefly 0.98, was 0.88, 0.85; 0.3 ... 1) scales lateral and
 braking limits (`Opponent.strength`: race setup, `--strength=`, the game panel's live slider, section "Opponent /
 rubber band"). 0.98 (not the default: 0.95 leaves margin) is the highest value with 0 wall ticks and 0 recoveries in all 128 runs (8 cars × 16 tracks,
 `verify/ai_drive.gd --all`) both plain and with the rubber band's behind boost (`--all --behind`: a scripted player
@@ -575,7 +575,7 @@ and the planned speeds, never a speed write.
 | `rb_dead` (`RB_DEAD`) | 20 m (was 30, 50) | dead zone either side of the player: no effect |
 | `rb_full` (`RB_FULL`) | 180 m (owner's tuning 2026-12-08, was 150, 250, 300) | full effect from this gap on (smoothstep between) |
 | `rb_tau` (`RB_TAU`) | 1 s (owner's tuning 2026-12-07, was 2) | filter time constant: larger = calmer, slower reaction |
-| `rb_strength_ahead` (`RB_STRENGTH_AHEAD`) | 0.12 | ahead: strength lowered by up to this (0.98 → 0.86; at least 0.3): corners and braking |
+| `rb_strength_ahead` (`RB_STRENGTH_AHEAD`) | 0.15 (owner's tuning 2026-12-08, was 0.12) | ahead: strength lowered by up to this (0.93 → 0.78; at least 0.3): corners and braking |
 | `rb_speed_ahead` (`RB_SPEED_AHEAD`) | 0.18 (owner's tuning 2026-12-08, was 0.20, 0.18, 0.12, 0.10) | ahead, equal cars: target speed capped at up to 18 % under the top speed (straights) |
 | `RB_SPEED_STRONG` | 0.08 | ahead, s = 1: the cap this much stronger (was the absolute 0.20 against 0.12) |
 | `RB_FAR`, `RB_SPEED_FAR` | 800 m, 0.15 | ahead: from `rb_full` to `RB_FAR` the cap drops by up to 0.15 × s more |
