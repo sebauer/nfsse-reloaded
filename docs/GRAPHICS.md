@@ -139,26 +139,53 @@ read from the code, not compared in the game):
   1/8 per update. The camera looks along that heading, pitched 1.25 × the car's pitch and rolled with the
   car: no look-at point, so on a level road the horizon is on the projection centre: row 224 of 480 (the
   game's 3D window is rows 32 ... 416), 47 % from the top, not the middle.
-- On slopes the camera rises behind the car downhill and drops uphill; it stays between the track's walls.
+- On slopes the camera rises behind the car downhill and drops uphill (chase far: ~3.9 m above the car at
+  −10 %, 2.8 m level, ~1.95 m at +10 %); it stays between the track's walls.
+- Not in the game: NFSSE Reloaded interpolates the camera's inputs between the 30 Hz physics ticks like the drawn
+  body (car pitch and roll, the position for the slope term; in the cockpit and in-car views also the lean and the
+  body shake), so the view does not step at 30 Hz over crests and dips (`main.gd` `chase_pose`,
+  `verify/camera_jitter.gd`). Drawing only.
 - Field of view 96° across the width of the 4:3 screen; NFSSE Reloaded keeps its vertical angle (79.6°), so a
   wide window shows more at the sides. The projection centre is placed with an off-centre frustum
   (`_game_projection`).
+- View key `C` as the game: 0, 1, 2, 3, then mode 10 (the camera moves from behind the car back into the driver's
+  seat, about 9 ticks) and 0. After a mode change the chase views' offset eases to its place (1/8 per tick; from the
+  in-car view mode 2 starts at 1.3 m up, 2.7 m behind).
+- Crash camera (`crash_camera.gd`): while the car crashes (crash mode 4) every game view switches to mode 13, a road camera 10 m behind and 2.8 m
+  above the car that looks along the road towards a point 12 m ahead of the car (at most 6 m above the road while the
+  car crashes). The view key does nothing meanwhile. It comes back when the crash ends; the cockpit and in-car views
+  through mode 10 / 11 (back into the seat, about 8 ticks).
+- Not in the game by default: the game also switches when the car is past 42° from the road direction or tilted
+  more than 50.6° without a crash (a spin, facing the wrong way) and comes back 2 s after it is straight again.
+  Reloaded does that only with the panel checkbox "Classic camera" (default off; `--classiccam` = on); off, only
+  the crash switches. The debug overlay (F3) shows `Cam <mode> classic / modern` and the hold timer while it runs.
 
 Not in the game: the "Camera pan" slider (-180° ... +180°, 0 = the game's camera; `--pan=<deg>`) orbits the chase
-views (modes 2, 3 and the old NFSSE Reloaded camera) around the car: offset and view heading turn together about the
-vertical, so the car keeps its place in the frame; positive = counter-clockwise seen from above (the camera swings
-out to the car's right). Distance, height, easing, slope term (scaled by the cosine of the pan) and the wall
-clamp work as before. The cockpit and in-car views ignore it.
+views (modes 2, 3 and the old NFSSE Reloaded camera; also the crash camera and the move back into the seat) around the car: offset and view heading turn together about the
+car's up axis (modes 2, 3: inside the car's pitch and roll, so a panned camera tilts with the car; at pan 0 this is
+the game's formula), so the car keeps its place in the frame; positive = counter-clockwise seen from above (the
+camera swings out to the car's right). Distance, height, easing, slope term (scaled by the cosine of the pan) and
+the wall clamp work as before. The cockpit and in-car views ignore it.
 
-Not in the game: look back (panel checkbox "Look back with B", default on; `--nolookback` = off). While `B` is held
-the chase views (modes 2, 3, old camera) turn 180° about the car like the pan, in 0.18 s with smoothstep easing, and
-turn back on release from wherever the turn is; the sky follows the camera. The cockpit and in-car views cut at
-once to a rear bumper camera (car frame, 0.6 m above the road, 0.1 m behind the model box's rear end, looking back
+Not in the game: look back (panel checkbox "Look back with B", default on; `--nolookback` = off; `--lookback` holds
+it from the start, for screenshots). While `B` is held the chase views (modes 2, 3, old camera) turn 180° about the
+car like the pan, in `LOOK_BACK_TIME` (0.1 s) with smoothstep easing, and turn back on release from wherever the
+turn is; the sky follows the camera. Modes 2 and 3 looking back are rigid in the car's frame: always the offset's
+height (1.7 / 2.8 m) above the car along its up axis and the same angle to it (view pitch and roll = the car's,
+1:1), no slope term, the car's heading instead of the eased camera heading, so on a steep hill the camera never
+dips under the road or behind the car. During the turn (w = smoothstep of the turn) the pitch and roll act in the
+car's frame outside the turn, the slope term fades by 1 − w, the view pitch scale from 1.25 to 1 and the heading
+from the eased camera heading to the car's; the eased heading keeps running underneath, so the return is smooth.
+The wall clamp still moves the camera across the road (`main.gd` `chase_pose`). The cockpit and in-car views cut at
+once to a rear bumper camera (car frame, 0.8 m above the road, 0.1 m behind the model box's rear end, looking back
 with the chase views' projection: fov 96, row 224); no dashboard and no mirror while it is on, the HUD shows the
 tachometer and map as outside the cockpit. The sound view does not change (`main.gd` `LOOK_BACK_TIME`).
 
-Not confirmed: whether the game updates the camera per physics tick or per drawn frame (NFSSE Reloaded eases
-per 30 Hz tick), and that the car's origin is on the road surface (NFSSE Reloaded's is; the 3D models support it: their tyres end
+The look back works in modes 0 ... 3 and the old camera, and in the move back into the seat (10, 11, as the chase
+turn) unless the classic camera is on; never in the crash camera (mode 13).
+
+Not confirmed: the game updates the camera once per physics tick (static reading, 0x51f0f) and possibly also per
+drawn frame (NFSSE Reloaded eases per 30 Hz tick), and that the car's origin is on the road surface (NFSSE Reloaded's is; the 3D models support it: their tyres end
 2.3 cm below the origin).
 
 Not in the game: the horizon picture's top rows fade into the sky colour over `HORIZON_TOP_FADE_DEG` (4°).
@@ -652,7 +679,10 @@ a car change loads its model. From the data and the EXE:
   it), placed with the body's transform as before (heading, pitch, roll, height).
 - Textures: in the game unshaded (their shading is painted in, the game draws them unlit; NFSSE Reloaded lights
   them per material, see "Car materials" below, switchable back to the game's look), `!PAL` palette, index 255 by
-  alpha scissor; backfaces culled, two-sided polygons twice.
+  alpha scissor; backfaces culled, two-sided polygons twice. Sampled clamped, not wrapped: many models put the
+  car's centre line on a texture edge (both mirrored halves of roof / hood map to v = 0 or u = 1, F512TR `J001`,
+  MRX7 `topv`); wrapping let the bilinear / mip filter blend in the opposite edge, a line down the middle of the car
+  (fixed 2026-12-07). The game's uvs stay within 0 ... 1 (except two vertices of the non-drivable MF512M / MP911T).
 - Tail lights: the pixels of palette index 254 get the car type's colour from the EXE's table, the lit one while
   the brake pedal is above 10 (`0x66921`), as in the game.
 - Wheels: four nodes on the tyre quads' axles (labels `lt_frnt` ...); all of them roll, the front ones steer (see
@@ -691,10 +721,16 @@ Not as in the game (modernisation, see toolkit/docs/EXE.md "Car model" for what 
   quad is. Width = the real car's stock tyre section width of the time, front / rear (`TYRE_WIDTH`, e.g. Viper
   0.275 / 0.335 m, NSX 0.205 / 0.225), 0.24 m for other cars; the `circ` discs (0.24 ... 0.41 m inboard) follow
   the same front/rear proportions but are too deep for most cars. The front wheels turn about a kingpin halfway
-  into the tyre's width.
+  into the tyre's width. Per car the outer face may sit inboard of the quad (`TYRE_INSET`): only the MRX7 (front
+  1.2 cm, rear 3.5 cm), whose quads sit at the body box's widest x while its flanks curve inward at wheel height
+  (body side above the tyres 112 ... 114 units rear, tyre quad 117); the whole wheel moves (pivot, travel, well depth,
+  skid marks), the well's outer end stays at the body side.
+- The game's `shad` strips (a vertical quad across the car at each axle, axle height to the road, opaque in its
+  outer quarters: the flat tyres' width seen end-on) are not drawn on a model with 3D tyres; inboard of the wells
+  they hung below the body as dark blocks next to the tyres (seen from behind at a low camera).
 - Wheel arches and wells instead of the game's "tyres always over the body" (render group `outside`): the body
   sides run flat through the wheels with the arch only painted dark. Per wheel a tube along x is cut out of the
-  body by its shader (every body pixel inside it is discarded: the side panel, the underside, the `shad` strip) and
+  body by its shader (every body pixel inside it is discarded: the side panel, the underside) and
   closed by a dark liner (faces visible from inside only), so the tyre sits in real depth with plain depth
   testing. Tube cross-section: within r + 4 cm of the wheel centre along the car, up to the circle of that radius
   but at most 1.2 cm below the body's lowest upward-facing surface above it (vertical rays through the body
@@ -747,8 +783,9 @@ sun shadows of the track and of the car itself, ambient, tunnel light) and gives
   the lower body darker, which the heuristic took for trim or glass): the grid keeps only the heuristic's lights,
   everything else is paint, and regions on the model's own quads carve out windows (glass), intakes, grilles,
   number plates and the Diablo's engine-cover louvres (trim), headlights / exhausts (chrome), lamp lenses (light)
-  and on the low-poly side textures the painted wheels (rubber); MRX7, TRAFFC, TSUPRA are the heuristic's
-  proposal, not checked by hand. A car without a map
+  and on the low-poly side textures the painted wheels (rubber); TRAFFC, TSUPRA are the heuristic's
+  proposal, not checked by hand; MRX7 too, except glass regions for the rear window and windscreen (high and low
+  poly: the heuristic read their dark middles as trim, which split the rear window into three parts). A car without a map
   is drawn as paint everywhere (lit, with the paint values).
 - Shaders: `BODY_LIT_SHADER` / `TYRE_LIT_SHADER` use Godot's standard lighting (sun, its shadows with the
   soft-shadow and shadow-distance settings, ambient, environment radiance), so a level, sunlit surface shows the

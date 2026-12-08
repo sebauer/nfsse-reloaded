@@ -29,8 +29,20 @@ static reading, not checked by emulation or in the game.
   - **missing** the traffic check `0x1d7fd` (timer = 1 when a car approaches), the rpm to 1500 for car 1
     `[0x5c270]` in mode 4. Car-to-car contact in mode 4 and the opponent in mode 4 run through Reloaded's own
     `car_collision.gd` (2026-12-07), not the game's code.
-  - **missing** the crash camera (`[0x65c98]` = 60 in `0x1d7db`, read at `0x14aa9`): Reloaded leaves the
-    inside views and keeps the chase camera level; the game's mode 60 is not traced.
+  - Crash camera (`crash_camera.gd`, EXE.md "Camera" / "Crash camera"): timer `[0x65c98]` (60 per crash tick
+    `0x1d7db`, cleared at the end), attitude check `0x14de8` (emulated: `verify/emu/crash_cam.py`), the per-tick
+    switch `0x6324c` to the road camera mode 13 and back through 10 / 11, the view key refused while the timer
+    runs (`0x14aa9`), modes 13 (type 4) and 10 / 11 (type 3), the 6 m clamp `0x13e9a` (car `+0x88` = the car,
+    `+0x512` = 4 = crash mode), the chase views' offset easing after a mode change; checked headless by
+    `verify/crash_camera.gd`. Left: **unconfirmed** in the game (static reading; e.g. that mode 13 also comes up
+    when the car faces the wrong way or spins without a crash, 2 s after it is straight again); **approx** the
+    first update of mode 13 starts from the drawn camera of the last frame, float easing; Reloaded decisions:
+    by default only the crash mode switches to mode 13 (panel "Classic camera" / `--classiccam` = the game's attitude
+    check, spins and wrong way included, 2 s hold); look back in modes 2 / 3 (bumper camera in 0 / 1) and, without
+    the classic camera, in 10 / 11, the camera pan also turns modes 10, 11, 13, the view
+    list (panel) sets the next mode and switches only once the timer is 0, the old Reloaded camera has no crash
+    camera; the view key's other columns (`+0x1c` other car, `+0x20` not racing: road cameras 4 ... 7, 9, 12)
+    **missing**.
   - Impact sound (`0x52e40` type 4 = slot 37 / type 2 = slot by impulse × 20, `0x52c38`) is played by car_sound.gd
     (emulated: `verify/emu/crash.py` impact ticks / impulses, `sound.py oneshots` slot / volume / pan). Left:
     slide sound in the crash **approx**.
@@ -356,9 +368,10 @@ static reading, not checked by emulation or in the game.
   is in a tunnel, `0x80533`), `0x530b0` (slot 97) **missing** with the police.
 - [ ] Opponent and traffic voices, car-to-car crash sounds (`0x1c769`) **missing**.
 - [ ] Sound of the bonus car TRAFC is rendered very oddly (the author, 2026-12-04; the bonus car, NOT the traffic vehicles): check how its engine sound is played (BNK/bank, pitch, volume, rpm mapping, slots/voices) against the EXE and the other cars, and fix.
-- [ ] AL3: the sound for driving through the snow at the roadside is missing (the author, 2026-12-07). Find out what
-  the game plays there (surface of the verge nodes, slot / volume / pitch, any per-track bank) and compare with the
-  off-road branch in `car_sound.gd`; cause not investigated yet.
+- [x] AL3: the sound for driving through the snow at the roadside is missing (the author, 2026-12-07). Cause: the AL3
+  branch of `0x3f364` never writes the traction flag of surface entry 2 (all snow nodes use it); the table is BSS, so
+  the flag is 0 only in the first race after the start and 1 after a race on any other track. The port took 0; now 1
+  (`car_model.gd` `shoulder_surface`): gravel tyre slots 38 / 40 and cockpit shake in the snow, grip unchanged.
 - [ ] Mixer: linear amplitude vs volume **approx**; pan 0 = left follows from the game's geometry, not from the mixer.
 
 ## Views and graphics
@@ -380,6 +393,9 @@ static reading, not checked by emulation or in the game.
   gate (only the cockpit's gear lever, `cockpit.gd`, not scaled). Open: the game panel (right edge, full height)
   covers the map bottom right while it is open (as before; F1 hides it).
 
+- [ ] Ultrawide screens (the author, 2026-12-07; later): rendering over the full width is fine, but the HUD
+  (tachometer, minimap etc.) should move further in from the screen edges there, e.g. a maximum HUD width / aspect or
+  an adjustable side margin. Check the cockpit view and 16:9 stays as it is.
 - [ ] HUD modes (the author, 2026-12-03): implement every HUD mode the game cycles through with F8 (today
   Reloaded has the one default bar, tachometer and map). First find them in the EXE (the F8 handler and what each
   mode draws; EXE.md already mentions an acceleration display "F8" in the patch table, `0x2d913..0x2da3e`, and a
@@ -416,7 +432,12 @@ static reading, not checked by emulation or in the game.
   Not yet compared with the original game by the author: AL1 segments 272-339 left (fence far out on the grass),
   AL1 376-415 left (low fence), TR4 192-627 left (no fence at all?).
 
-- [ ] Vertical jitter over crests (the author, 2026-12-03): driving over a hill crest, most clearly in the cockpit
+- [x] DONE 2026-12-07 (cause: `main.gd` placed the camera at the interpolated body position but turned it with the
+  30 Hz tick values of the car's pitch / roll (and in the cockpit lean / body shake), the slope term used the tick
+  position: a 30 Hz staircase, chase far ~1.4° view pitch and ~0.1 m per tick step at 210 km/h. Fix: these inputs
+  interpolated between ticks like the body (`CarModel.render_pitch / render_roll / render_lean / render_shake`,
+  `main.gd` `chase_pose`), drawing only; `verify/camera_jitter.gd`: view pitch 2nd difference 0.064 -> 0.0024°
+  per frame at 144 fps; confirmed by the author in the game 2026-12-07) Vertical jitter over crests (the author, 2026-12-03): driving over a hill crest, most clearly in the cockpit
   view, the whole picture shakes up and down by a few pixels. Cause unknown. Suspects: the road height under the
   car (TRI virtual road, slope/segment switch at a crest), the suspension/heave or landing-shake values feeding the
   camera, the camera following the car pose one tick late, or physics ticks vs rendered frames (interpolation).
@@ -455,16 +476,20 @@ static reading, not checked by emulation or in the game.
   target of the visual suspension (Modernisation), which tilts the body without the wheels.
 - [ ] Rear-view mirror: own view record (view object `0xe8e28`), camera position and left-right flip **approx**;
   shares the horizon scale with the main view.
-- [ ] Chase views: horizon at about 48 % of the 4:3 frame vs about 44 % in the game (the game draws a
-  640x384 window below the 32-row bar).
-- [ ] Chase camera moves up and down when driving uphill / downhill (the author, 2026-12-07). Compare the camera
-  height and pitch on slopes with the game (`0x136b0`, see also the missing ground clamp below); cause not
-  investigated yet.
-- [ ] Look back (B) while driving uphill puts the camera below the road surface, so nothing is visible (the author,
-  2026-12-07). Probably the turned camera ignores the slope behind the car (**unconfirmed**); check that downhill
-  and the other chase views behave too.
-- [ ] Chase camera: the "at most 6 m above ground" clamp (`0x13e9a`) **missing**; whether `0x136b0` runs per
-  tick or per frame is **unconfirmed**. Road cameras (modes 4+) **missing**.
+- [x] 2026-12-07 (EXE check: the slope term `0x13dbe` and the offset turned by the car's pitch are game-faithful,
+  confirmed by disassembly; chase far ~3.9 m above the car at −10 %, 2.8 m level, ~1.95 m at +10 %. The visible
+  bobbing was the 30 Hz tick staircase, fixed with the jitter item above; confirmed by the author in the
+  game 2026-12-07) Chase camera moves up and down when driving uphill / downhill (the author, 2026-12-07). Compare the camera
+  height and pitch on slopes with the game (`0x136b0`, see also the missing ground clamp below).
+- [x] DONE 2026-12-07 (cause: the pitch was applied about the turned camera's own axis, so the 180° turn flipped
+  its sign for the offset, and the slope term lowered it further. Rule: looking back in modes 2 / 3 the camera is
+  rigid in the car frame, always the offset's height above the car and the same angle to it; blended in during the
+  turn; `--lookback` for screenshots; docs/GRAPHICS.md, `verify/camera_jitter.gd`; confirmed by the author
+  in the game 2026-12-07) Look back (B) while driving uphill puts the camera below the road surface, so nothing is visible
+  (the author, 2026-12-07).
+- [ ] Road cameras (modes 4+, other cars and replays) **missing**; only useful once Reloaded has opponents or
+  replays. (Whether `0x136b0` runs per tick or per frame stays untraced; since 2026-12-07 it no longer matters for
+  the picture: the camera is interpolated between ticks and the heading easing is normalised to 30 Hz.)
 - [ ] Cockpit: radar lights stay dark (no police); speedometer always mph; needles not snapped to pixels;
   gear lever animation **unconfirmed**; in-cockpit key toggles and texts (`0x2f644`, `0x30d8c`) **missing**.
 - [x] Car model: the game's high-poly model from the CFM (`toolkit/nfsse/cfm.py`, `car_mesh.gd`), every car with an export,
@@ -497,6 +522,10 @@ static reading, not checked by emulation or in the game.
   units, fender edge 85 ... 90), so a 1 ... 2 cm sliver of tyre shows above the fender line from the front at
   some angles; the Warrior's
   wheel skirts are cut away with the arch; tread pattern is a simple groove stripe, no lighting.
+  Fixed 2026-12-07: dark blocks inboard of the tyres from behind at a low camera were the game's `shad` strips
+  (its flat tyres seen end-on), now not drawn with 3D tyres; the liners end at the body's underside on all cars
+  (checked by rays). MRX7 tyres stuck out of its inward-curving flanks: moved inboard (`TYRE_INSET`, front 1.2 cm,
+  rear 3.5 cm).
 - [x] Skid marks: continuous strips under the drawn tyres (were dashed quads at the tick position, up to a tick
   ahead of the drawn car). Open: pieces of 0.4 m show faint seams where they overlap on crests. (Steered front
   wheels need no contact offset: the contact patch stays at the wheel centre.)
@@ -546,7 +575,15 @@ static reading, not checked by emulation or in the game.
   own orientation; the "clean solution" below must not turn them either.
 - [ ] Prop shadows, clean solution (the author, 2026-12-04): the current fix (`_add_sun_facing_shadow`, a shadow-only copy of every type-4 prop turned towards the sun) is a stopgap: it doubles the prop instances in the shadow pass (CL1 +798), is fixed to one sun direction (must be re-turned when the sun changes per track), and the visible plane no longer receives shadows (car shadow no longer falls on signs). Replace it with a vertex shader in the shadow pass of the prop materials that turns the plane towards the sun, so there are no copies. Measure FPS before/after; check all tracks, not just CL1/CY1/AL1.
 - [x] Car receives no shadows (the author, 2026-12-04): done as "Car materials" (docs/GRAPHICS.md "Car materials"): lit car shaders (`BODY_LIT_SHADER` / `TYRE_LIT_SHADER` in `car_mesh.gd`, Godot's standard lighting: sun, its shadows incl. soft-shadow / shadow-distance settings, ambient, tunnel light), material classes per texel from `materials/<CAR>.json` (paint / glass / trim / chrome / rubber / light), reflections of the sky (radiance of the horizon sky) and optionally of the scenery (ReflectionProbe, "Reflect scenery"); game panel "Car materials" (off = the old unlit look, pixel-identical), "Reflections × k". Wheel wells, tyre blur, brake lights kept; no self-shadow acne found (sun biases unchanged).
-- [ ] Car materials, open points (2026-12-04): hand-correct the heuristic maps of MRX7, TRAFFC, TSUPRA (`toolkit/nfsse/car_materials.py preview`; ANSX, CZR1, LDIABL, P911 rebuilt paint-first after in-game / preview feedback 2026-12-04: paint by default, regions on the model's own quads for windows, intakes, grilles, plates, the Diablo's engine-cover louvres, lamps, and the painted wheels of the low-poly side textures; check them in game) and the low-poly textures of F512TR / DVIPER (only the high-poly ones were corrected); police / other export-only cars have no map (drawn as paint). Tune `MAT_PARAMS` in game (only screenshots so far: CL1, AL1, CL3, CL2 gallery, CY1 gantry shadow). Faces away from the sun get the ambient only (40 %) and look darker than the game's unlit car: consider a sky-coloured ambient for the car or a small wrap term if that is too dark in game. The sky reflection has no occlusion (recessed windows reflect the open sky). "Reflect scenery" costs about 0.5 ms (probe every frame, default atlas 256): try a lower update rate or resolution if it is to be on by default. Tunnel/street lamps (items below) will now light the car. Car in tunnels (2026-12-04): the car looked switched off (sun and sky reflection gone, flat ambient only); now a made-up tunnel reflection (walls + ceiling lamp row) and a soft top-down shade, faded in with `set_daylight` (`TUNNEL_LOOK` in `car_mesh.gd`, docs/GRAPHICS.md "Car materials"); tune `TUNNEL_LOOK` in game; the made-up lamp row is replaced by the real lights' reflections since 2026-12-04 (light work queue item 2).
+- [x] MRX7 rear window is split into three parts: the inner area is wrongly classified as trim (the author,
+  2026-12-07). Done 2026-12-07: glass regions in `materials/MRX7.json` (rear window `rsid`, the UV triangle of its two
+  faces; the windscreen `topv` had the same dark-middle-as-trim error; low-poly `low_rear` / `low_frnt` too).
+- [x] F512TR seen from the front has a continuous line down the middle, like a split (the author, 2026-12-07,
+  screenshot: over the roof / hood, rear-facing camera or look back). Done 2026-12-07: texture wrap. Both mirrored
+  halves map the centre line to the texture's edge (J001 v = 0, frnt u = 1) and the body shaders sampled with
+  `repeat_enable`, so the bilinear / mip filter blended in the opposite edge (different colours there). Now clamped
+  (`repeat_disable` for albedo, material and tail textures, lit and unlit shaders; docs/GRAPHICS.md "Car model").
+- [ ] Car materials, open points (2026-12-04): hand-correct the heuristic maps of MRX7, TRAFFC, TSUPRA (`toolkit/nfsse/car_materials.py preview`; ANSX, CZR1, LDIABL, P911 rebuilt paint-first after in-game / preview feedback 2026-12-04: paint by default, regions on the model's own quads for windows, intakes, grilles, plates, the Diablo's engine-cover louvres, lamps, and the painted wheels of the low-poly side textures; check them in game) and the low-poly textures of F512TR / DVIPER (only the high-poly ones were corrected); police / other non-drivable cars have no map (drawn as paint). Tune `MAT_PARAMS` in game (only screenshots so far: CL1, AL1, CL3, CL2 gallery, CY1 gantry shadow). Faces away from the sun get the ambient only (40 %) and look darker than the game's unlit car: consider a sky-coloured ambient for the car or a small wrap term if that is too dark in game. The sky reflection has no occlusion (recessed windows reflect the open sky). "Reflect scenery" costs about 0.5 ms (probe every frame, default atlas 256): try a lower update rate or resolution if it is to be on by default. Tunnel/street lamps (items below) will now light the car. Car in tunnels (2026-12-04): the car looked switched off (sun and sky reflection gone, flat ambient only); now a made-up tunnel reflection (walls + ceiling lamp row) and a soft top-down shade, faded in with `set_daylight` (`TUNNEL_LOOK` in `car_mesh.gd`, docs/GRAPHICS.md "Car materials"); tune `TUNNEL_LOOK` in game; the made-up lamp row is replaced by the real lights' reflections since 2026-12-04 (light work queue item 2).
 - [x] Paint looks matt, not lacquered (the author, 2026-12-04; also with "Reflect scenery"): paint = semi-matt base (roughness 0.4) under a sharp clear coat (0.05); the coat's sky reflection (horizon panorama, `COAT_SKY_GAIN` 0.35, ground below the picture) and a sun glint (`COAT_SUN_GLINT`) added in the shader, because Godot's own coat reflection is faint and replaced inside the reflection probe (docs/GRAPHICS.md "Car materials"). Game panel "Coat" and "Paint roughness" sliders, `--coat=<k>`, `--roughness=<k>`. Open: tune `COAT_SKY_GAIN` / `COAT_SUN_GLINT` / `COAT_SUN_SIZE` in game (screenshots only: CL1 Viper, TR4 tunnel); the glint is not shadowed (shows under trees / bridges); the coat reflects the scenery since 2026-12-04 (it rides on Godot's specular path, which the probe feeds; probe at `PROBE_HZ` 30). Retuned 2026-12-04 (paint looked like chrome, tinted by the sky: orange on TR1, silver-grey on TR6 / TR3): isolated with --coat=0 / --noscenery / --reflect=0: the coat's sky at 1 × the LDR sky (Godot's CLEARCOAT and the own term) and the base specular 0.35 under the probe; now the coat is all in the shader (no Godot CLEARCOAT), sky gain 0.35, base × (1 − coat × Fresnel), base specular 0.1.
 - [x] Animated roadside sprites (the author, 2026-12-04; done 2026-12-04): ported. The game (EXE `0x595f6` in the prop drawer `0x59490`, emulated: `verify/emu/prop_anim.py`) draws a type-4 description with flag bit 2 as texture slot `+2/4 + (clock / +9) % +8`, clock = the 60 Hz race clock `[0x65c94]`, one clock for all props; the frames are the next object slots of the FAM (open roads one FSH per slot, circuits shapes `NN00`; toolkit/docs/EXE.md "Animated props", FORMATS.md). `toolkit/nfsse/fam.py anim <TRI> <FAM> tracks/<T>` exports `<T>_anim.json` + `<T>_anim_<slot>.png` (use `R01`, else `ETRACKFM/<T>_001`: frame 0 = the glb texture within 3/255); `main.gd` `_collect_prop_anim` puts one material copy per description on its planes and sun-shadow copies (the shadow follows the frame) and swaps the texture by `race_start.clock`; game panel "Animated props" (default on, `--staticprops`). `verify/prop_anim.gd --check` in `run_all.sh`. 23 placed animated descriptions: AL1 locomotive, TR1 fan, TR2 pennants / flag / fountain, TR3 waterfalls (descr 1 / 35, 4 frames at 8 / 7 ticks: falling streaks, neighbouring planes out of phase) and spray, TR4 neon signs, lights, burning oil barrels (descr 29, 98 placed: not a lamp row), TR6 water, TR7 foundry sparks, pouring metal (the ladles), chevron sign. CY1's flag value 1 (descr 20, a plain bitmap, 8 placed) is not the animation bit; the drawer tests bits 0 / 1 only for two-sided bitmaps (corner order), so it has no effect. Left open: the LOD copies (`+2` low bits and the table `0x1458c` / `0x14604`, Reloaded uses the one texture with mipmaps); not compared in the running game (DOSBox) side by side.
 - [x] Darker light scene in tunnels (the author, 2026-12-04; done 2026-12-04): solved by switching the old tunnel light off in `_tunnel_light` (sun fade and ambient lift): the roof's sun shadow darkens the tunnel by itself and looks good enough. The scene light is no longer changed in tunnels; only the car's tunnel look follows (`tunnel_weights`). Open: sun shadow reach in very long tunnels (shadow distance 500 m), thin roofs leaking light, tunnels that are only partly roofed (galleries) get real stripes now; real tunnel lights below.
@@ -661,6 +698,49 @@ static reading, not checked by emulation or in the game.
   docs/GRAPHICS.md "Car model"); heave on jumps and landings (droop in the air, landing compression and rebound, docs/GRAPHICS.md
   "Car model" Heave). Constants checked by the author in motion (2026-12-03). Left: no per-wheel road contact (the
   wheels follow the body's road plane, not the road under each tyre); no heave from road bumps.
+
+## Release (sandbox builds on GitHub)
+
+Goal (2026-12-07): offer a sandbox build as a GitHub release soon. The release must hold no EA data, so the player
+makes the assets once from their own CD/install. Plan, smallest steps first:
+
+- [ ] **One asset load path (runtime only).** Almost everything is already read at runtime (`Image.load_from_file`
+  in cockpit, HUD, car textures, horizon, anim props, variants); only the track glb goes through the editor import
+  (`main.gd` `_load_glb`: imported PackedScene if present, `GLTFDocument` as fallback). Always use `GLTFDocument`,
+  also in the editor, so what is tested is what ships. The import options lost (`AL1.glb.import`: `generate_lods`,
+  `create_shadow_meshes`, mesh compression) are performance only; compare AL1 (2-3 screenshots, FPS) against today.
+  Bonus: no `--import` step for the data in new worktrees.
+- [ ] **Data folder outside the package.** `CAR_DIR` / `TRACK_DIR` (and HUD/cockpit dirs) from one setting:
+  `res://cars|tracks` in the editor (as today), `user://data/...` (or a folder next to the executable) in an
+  export. Mind case-sensitive paths on Linux.
+- [ ] **Build flags (feature tags).** Two export presets in `export_presets.cfg`: "Sandbox" (custom feature tag
+  `sandbox`) and later "Release". One central check (e.g. `Build.sandbox := OS.has_feature("editor") or
+  OS.has_feature("sandbox")`) guards slider panel, debug overlay, FPS graph and the command-line switches (today
+  spread over `main.gd`, `scene_light.gd`, `track_material.gd`, `track_lights.gd`). GDScript has no conditional
+  compilation: to really leave debug code out, exclude whole files via the preset's export filter and load them
+  with `load()` behind the check (no `preload`).
+- [ ] **Asset builder without Python on the player's machine.** Package `build_assets.py` + toolkit (numpy,
+  Pillow) with PyInstaller or Nuitka as one executable per platform (built in CI on macOS/Windows/Linux runners;
+  ~30-60 MB each; PyInstaller is sometimes flagged by Windows virus scanners, Nuitka less so; on macOS it sits
+  inside the signed app bundle). Long term option: port the exporters to GDScript and drop Python entirely.
+- [ ] **ISO as input.** Check first (no code change): does the CD image alone (its SIMDATA, not an install) cover
+  every `build_assets.py` step? Then accept an ISO directly (pure-Python ISO reader, e.g. pycdlib, so Windows
+  needs no extra tools); today `--cd` only serves CARSPECS.
+- [ ] **Setup screen in the game.** No second app: when the data is missing, Godot shows a setup screen instead
+  of the menu (`FileDialog`: ISO or game folder), runs the packaged builder via `OS.execute_with_pipe` with a
+  progress display, writes to the data folder, then continues.
+- [ ] **Precompute cache (only if load time or FPS got worse).** After the builder, a "preparing tracks" pass over
+  all tracks: glb -> `ImporterMesh` -> `generate_lods()`, `create_shadow_mesh()`, compressed `get_mesh()` ->
+  `PackedScene.pack()` -> `ResourceSaver.save("user://cache/<T>.scn")`; later loads read only the .scn. Cache the
+  raw geometry only (materials, variants, `TrackMaterial.apply_to` stay per load, or code changes would leave
+  them stale). Cache key: Godot version + own cache version + glb hash (`build_manifest.json`). To check in a real
+  export build: is `generate_lods` (meshoptimizer) in the export templates? Runtime texture VRAM compression
+  (`Image.compress`) is probably editor-only; irrelevant at these texture sizes.
+- [ ] **CI release workflow.** On a tag: headless `Godot --export-release "Sandbox"` for macOS/Windows/Linux
+  (export templates installed in the job) plus the builder executables, draft release as in nfsse-enhanced
+  (publish by hand). macOS unsigned at first: document "right-click -> Open" (Gatekeeper).
+- [ ] **Licence check of the package**: no file derived from EA data in the export (export filter excludes
+  `cars/`, `tracks/`, `build_manifest.json`); LICENSE, LICENSE-assets and ASSETS.md included.
 
 ## Code quality
 

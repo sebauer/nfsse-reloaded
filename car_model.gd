@@ -218,6 +218,8 @@ var sound_pedal := 0                # +0x3b1 as the tick leaves it: 0 during a g
 var accel_lat := 0.0                # +0x411, lateral sum of the axle forces (positive = left here)
 var lean_roll := 0                  # +0x365, body lean from the lateral acceleration, 16.16 game angle units
 var lean_pitch := 0                 # +0x369, body lean from the longitudinal acceleration (1/256 circle = 0x10000)
+var prev_lean_roll := 0             # the leans of the previous tick (drawing only: render_lean)
+var prev_lean_pitch := 0
 var last_gear := 0                  # +0x419, to notice a gear change (0x40c18)
 var shift_anim := 0                 # +0x421, countdown of the gear lever animation, 16 at a gear change
 var shift_sound := false            # this tick the countdown reached 11: the game plays the shift sound (0x40c93)
@@ -333,7 +335,7 @@ func reset() -> void:
 	shake_pitch = 0.0; shake_roll = 0.0; prev_shake_pitch = 0.0; prev_shake_roll = 0.0
 	prop_hit = -1; prop_hits = 0
 	if track != null: track.knocked.fill(0)         # zeroed at the race start (0x1c630)
-	sound_pedal = 0; accel_lat = 0.0; lean_roll = 0; lean_pitch = 0
+	sound_pedal = 0; accel_lat = 0.0; lean_roll = 0; lean_pitch = 0; prev_lean_roll = 0; prev_lean_pitch = 0
 	last_gear = gear; shift_anim = 0; shift_sound = false; wall_crash = 0.0; wall_crash_side = 0
 	crashed = false; crash_end = 0; crash_sound = 0; crash_impact = 0.0; crash_count = 0
 	crash_snd_level = CRASH_SND_LEVEL; crash_snd_wait = 0
@@ -386,12 +388,13 @@ func _surface() -> Dictionary:
 ## Shoulder entries of the surface table for a track file name (0x3f364): AL3 (track 2, stage 2)
 ## 0.3 / 1 / 0.1, TR1 (track 3) 1.0 / 20 / 0.2, tracks from 4 on 1.2 / 1 / 0.2, else the default.
 ## In the AL3 branch the flag of entry 2 (the one the files use) is not written: it stays from the
-## previous race, 0 (BSS) in the first race after the start; taken as 0 here.
+## previous race, 0 (BSS) in the first race after the start, 1 after a race on any other track (every
+## other branch sets it). Taken as 1 here, the usual case: gravel tyre sound and cockpit shake in the snow.
 static func shoulder_surface(track_name: String) -> Dictionary:
 	var n := track_name.to_lower()
 	var t: int = TRACK_NUMBERS.get(n, TRACK_NUMBERS.get(n.substr(0, 2), -1))
 	var stage := int(n.substr(2)) - 1 if t >= 0 and t < 3 else 0
-	if t == 2 and stage == 2: return {"grip": 0x4c / 256.0, "drag": 1.0, "roll": 0x1999 / 65536.0, "spin": false}
+	if t == 2 and stage == 2: return {"grip": 0x4c / 256.0, "drag": 1.0, "roll": 0x1999 / 65536.0, "spin": true}
 	if t >= 4: return {"grip": 0x133 / 256.0, "drag": 1.0, "roll": 0x3333 / 65536.0, "spin": true}
 	if t == 3: return {"grip": 1.0, "drag": 0x1400 / 256.0, "roll": 0x3333 / 65536.0, "spin": true}
 	return SURF_SHOULDER
@@ -906,6 +909,26 @@ func render_pos() -> Vector2:
 func render_heading() -> float:
 	return lerp_angle(prev_heading, heading, clamp(_acc * TICK, 0.0, 1.0))
 
+## Drawing between ticks: the fraction of the tick since the last one (0 = the previous tick's state, 1 = this tick's).
+func render_k() -> float:
+	return clampf(_acc * TICK, 0.0, 1.0)
+
+## Pitch and roll for drawing (radians, without the body shake): interpolated between the last two ticks.
+func render_pitch() -> float:
+	return lerpf(prev_pitch, pitch, render_k())
+
+func render_roll() -> float:
+	return lerpf(prev_roll, roll, render_k())
+
+## Body shake (shake_pitch, shake_roll) and lean (lean_pitch, lean_roll, game units) for drawing: interpolated.
+func render_shake() -> Vector2:
+	var k := render_k()
+	return Vector2(lerpf(prev_shake_pitch, shake_pitch, k), lerpf(prev_shake_roll, shake_roll, k))
+
+func render_lean() -> Vector2:
+	var k := render_k()
+	return Vector2(lerpf(prev_lean_pitch, lean_pitch, k), lerpf(prev_lean_roll, lean_roll, k))
+
 func _tick(throttle: float, brake: float, steer_in: float, shift := 0) -> void:
 	# [0xa5d0] / [0xa5d4]: the threshold of the crash impact sound falls back after 10 ticks (0x1c881)
 	if crash_snd_wait > 0: crash_snd_wait -= 1
@@ -920,7 +943,7 @@ func _tick(throttle: float, brake: float, steer_in: float, shift := 0) -> void:
 		return
 	var dt := 1.0 / TICK
 	prev_pos = pos; prev_heading = heading; prev_pitch = pitch; prev_roll = roll
-	prev_shake_pitch = shake_pitch; prev_shake_roll = shake_roll
+	prev_shake_pitch = shake_pitch; prev_shake_roll = shake_roll; prev_lean_pitch = lean_pitch; prev_lean_roll = lean_roll
 	wall_spin = false; prop_hit = -1
 	var fwd := Vector2(sin(heading), cos(heading))
 	var left := Vector2(cos(heading), -sin(heading))
@@ -1485,6 +1508,7 @@ func _crash_tick() -> void:
 	prev_road_height = road_height
 	prev_crash_basis = crash_basis; prev_crash_pos = crash_pos
 	prev_shake_pitch = 0.0; prev_shake_roll = 0.0; shake_pitch = 0.0; shake_roll = 0.0
+	prev_lean_pitch = lean_pitch; prev_lean_roll = lean_roll
 	shake_pitch_n = 0; shake_roll_n = 0
 	wall_spin = false; prop_hit = -1; wall_crash = 0.0; shift_sound = false; landing = 0.0; landed = false; wall_side = 0
 	skid_f = false; skid_r = false; squeal = false; nitro = false
@@ -1599,6 +1623,7 @@ func _crash_reset(f: Dictionary, ns: int) -> void:
 	place_on_road()
 	vel = Vector2.ZERO; vy = 0.0; yaw = 0.0; speed_est = 0.0
 	prev_pos = pos; prev_heading = heading; prev_height = height; prev_pitch = pitch; prev_roll = roll
+	prev_lean_pitch = lean_pitch; prev_lean_roll = lean_roll
 
 # compatibility with the Reloaded UI
 var vx: float:

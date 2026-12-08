@@ -29,6 +29,7 @@ var shot_seg := -1           # --seg=<n>: start on segment n of the track (with 
 var shot_stand := false      # --stand: with --seg and --shot, no throttle (the car stands still)
 var shot_speed := 0.0        # --speed=<km/h>: with --seg, start at this speed (m/s here)
 var shot_steer := 0.0       # --steer=<-1..1>: with --seg and --shot, hold the steering (1 = left key)
+var shot_crash := 0.0       # --crashangle=<deg>: with --seg, the car starts turned this far to the right (crash camera shots)
 var shot_brake := false      # --brake: with --seg and --shot, full brake from the start (no throttle), shot below 50 km/h
 var shot_air := 0            # --shotair=<n>: with --shot, shoot after n ticks in the air; -1 = right after a landing
 var fps_acc := Vector2.ZERO   # --print-fps (with --shot; vsync off): frame time sum, frames
@@ -68,6 +69,7 @@ var race_end := RaceEnd.new()  # the game's take-over before the start area / pa
 var race_on := false           # race simulation running (--race, "Configure Race…", set_race): the game's race logic
 var cancel_race_btn: Button    # "Cancel Race" beside "Configure Race…": enabled only while a race runs
 var race_start := RaceStart.new()  # race clock, start countdown and lights, start camera (race simulation only)
+var crash_cam := CrashCamera.new()  # the game's camera mode logic around a crash: modes 13, 10 / 11 (crash_camera.gd)
 var scene_light: SceneLight   # Reloaded: sun, ambient, bloom, haze per track and their panel rows (scene_light.gd)
 var sun: DirectionalLight3D  # = scene_light.sun
 var track_mat := TrackMaterial.new()   # Reloaded: the track shader, emissive lights, far glow (track_material.gd)
@@ -167,6 +169,8 @@ const CAM_COCKPIT := 0
 const CAM_IN_CAR := 1
 ## Without a dashboard export the cockpit view falls back to this mode.
 const CAM_COCKPIT_FALLBACK := 3
+## Row of GAME_CAMS with view object 1 (fov 96, centre row 224): also the projection of modes 10, 11 and 13.
+const CAM_CHASE_VIEW := 2
 ## View objects (data 0xe8de8 fov 85, 0xe8e08 fov 96): the angle across the 640 px width of 640x480 with
 ## square pixels (the projection 0x83b5c scales x and y by the same 320 / tan(fov / 2)). Reloaded keeps
 ## the game's vertical angle (Hor+): 2 × atan(tan(48°) × 480 / 640) = 79.6° at any aspect ratio. In the
@@ -179,8 +183,8 @@ const GAME_CAM_FOV_DEG := 96.0
 ## Reloaded uses the driver's eye) and that the picture is reversed left to right like a real mirror.
 const MIRROR_FOV_DEG := 70.0
 const GAME_CAM_EASE := 1.0 / 8.0        # heading easing per update (table +0x2c = 3)
-## NOT CONFIRMED: the camera routine 0x136b0 is called from the frame routine 0x5bc40 (under the flags
-## [0x65c8c] / [0x63e1c]); whether that is once per 30 Hz physics tick or per drawn frame is not traced.
+## The camera routine 0x136b0 runs once per world step (0x51f0f, after the crash camera check 0x6324c; static
+## reading), and also from the frame routine 0x5bc40 under the flags [0x65c8c] / [0x63e1c] (not traced when).
 ## Reloaded eases per 30 Hz tick.
 const GAME_CAM_RATE := 30.0
 const GAME_CAM_PITCH_SCALE := 1.25
@@ -189,7 +193,9 @@ const OLD_CAM_FOV := 65.0
 ## Look back (Reloaded only, not in NFS SE; panel checkbox "Look back with B", default on): while B is held the
 ## chase views (modes 2, 3 and the old Reloaded camera) turn 180° about the car, offset and view heading together
 ## like the camera pan, in LOOK_BACK_TIME with smoothstep easing; releasing B turns back the same way, from
-## wherever the turn is (look_back_t runs linearly between 0 and 1, the angle is PI × smoothstep of it). The views
+## wherever the turn is (look_back_t runs linearly between 0 and 1, the angle is PI × smoothstep of it). Modes 2
+## and 3 blend into a camera rigid in the car frame (always the offset's height above the car, same angle to it;
+## chase_pose). `--lookback` holds it from the start (screenshots). The views
 ## from the driver's seat (cockpit, in-car) cut at once to a rear bumper camera instead: in the car's frame
 ## (heading, pitch, roll, no easing), BUMPER_CAM_HEIGHT above the road and BUMPER_CAM_GAP behind the rear end
 ## (half the model box length, else half the PBS length), looking backwards with the chase views' projection
@@ -274,6 +280,7 @@ func _ready() -> void:
 	snd = CarSound.new(); add_child(snd); snd.attach(car)
 	_build_ui()
 	race_end.start = race_start; game_hud.start = race_start
+	car.ticked.connect(_on_car_tick)       # the game's world step after the car: crash camera (0x6324c, 0x136b0)
 	_scan_cars()
 	for a in OS.get_cmdline_user_args():
 		if a.begins_with("--variant="): variant = a.substr(10).to_upper()   # texture variant T / R (with --track)
@@ -294,11 +301,13 @@ func _ready() -> void:
 		if a.begins_with("--shotframe="): shot_at = int(a.substr(12))
 		if a.begins_with("--release="): shot_release = int(a.substr(10))
 		if a.begins_with("--pan="): pan_slider.value = float(a.substr(6))   # camera pan in degrees
+		if a == "--lookback": look_back_hold = true; look_back_t = 1.0       # look back as if B were held
 		if a.begins_with("--hudscale="): hud_scale_slider.value = float(a.substr(11))   # tachometer + map size
 		if a.begins_with("--car="):        # start with this car, e.g. -- --car=CZR1
 			var ci := car_files.find(a.substr(6).to_upper() + ".json")
 			if ci >= 0: car_select.select(ci); _on_car_selected(ci)
 		if a.begins_with("--cam="): cam_mode = clampi(int(a.substr(6)), 0, GAME_CAMS.size())   # game mode 0..3, 4 = old
+		if a.begins_with("--crashangle="): shot_crash = deg_to_rad(float(a.substr(13)))   # with --seg: towards the right wall
 		if a.begins_with("--track="):      # start on a track, e.g. -- --track=AL1
 			var i := track_names.find(a.substr(8))
 			if i >= 0: track_select.select(i + 1); _on_track_selected(i + 1)
@@ -313,6 +322,7 @@ func _ready() -> void:
 	if "--racesetup" in OS.get_cmdline_user_args(): race_setup.open()   # the "Configure Race…" popup open (screenshots)
 	if shot_seg >= 0: _start_at(shot_seg)
 	cam_select.select(cam_mode)
+	crash_cam.reset(car, mini(cam_mode, CAM_COCKPIT_FALLBACK))
 
 ## One AI opponent (opponent.gd) with the car `id` (the names of --car), beside the player on the grid.
 func _add_opponent(id: String, strength := RaceSetup.STRENGTH_DEFAULT) -> void:
@@ -355,11 +365,13 @@ func _start_at(seg: int) -> void:
 	var h: float = s.heading; var p: Vector2 = s.pos
 	car.heading = h; car.segment = n; car.pos = p
 	car.place_on_road()      # height, pitch and roll from the road plane, as at the race start
+	car.heading -= shot_crash   # --crashangle: turned towards the right wall (a crash with --speed=180)
 	car.set_speed(shot_speed)
 	car.prev_pos = car.pos; car.prev_heading = car.heading; car.prev_height = car.height
 	car.prev_pitch = car.pitch; car.prev_roll = car.roll
 	race_end.reset(car); race_start.reset(car)
 	cam_heading = car.heading; cam_seg = car.segment
+	crash_cam.reset(car, mini(cam_mode, CAM_COCKPIT_FALLBACK))
 	game_hud.reset()
 	if car_lights != null: car_lights.auto_reset()   # headlights Auto: from the new node at once
 
@@ -1048,7 +1060,9 @@ func _build_ui() -> void:
 	for c in GAME_CAMS: cam_select.add_item(c[0])
 	cam_select.add_item("Reloaded camera (old)")
 	cam_select.select(cam_mode)
-	cam_select.item_selected.connect(func(i: int) -> void: cam_mode = i)
+	cam_select.item_selected.connect(func(i: int) -> void:
+		cam_mode = i
+		if i < GAME_CAMS.size(): crash_cam.choose(car, road, i))   # Reloaded: the next mode, at once unless the timer runs
 	sec_cam.add_child(cam_select)
 	# camera pan (Reloaded): orbits the chase views around the car
 	var pan_label := Label.new(); pan_label.add_theme_font_size_override("font_size", 13)
@@ -1068,6 +1082,15 @@ func _build_ui() -> void:
 		look.add_theme_color_override(k, Color(1, 0.85, 0.3))
 	look.toggled.connect(func(on: bool) -> void: look_back_on = on)
 	sec_cam.add_child(look)
+	# Reloaded option: the game's camera logic around a crash (crash_camera.gd `classic`; --classiccam = on)
+	var classic := CheckBox.new()
+	classic.text = "Classic camera (game: spins and wrong way also switch to the road camera, 2 s hold)"
+	classic.focus_mode = Control.FOCUS_NONE
+	crash_cam.classic = "--classiccam" in OS.get_cmdline_user_args(); classic.button_pressed = crash_cam.classic
+	for k in ["font_color", "font_pressed_color", "font_hover_color", "font_hover_pressed_color"]:
+		classic.add_theme_color_override(k, Color(1, 0.85, 0.3))
+	classic.toggled.connect(func(on: bool) -> void: crash_cam.classic = on)
+	sec_cam.add_child(classic)
 	var lines := CheckBox.new(); lines.text = "Show virtual road (centre, verges, walls)"
 	lines.focus_mode = Control.FOCUS_NONE
 	lines.toggled.connect(func(on):
@@ -1443,6 +1466,7 @@ func _on_car_selected(i: int) -> void:
 		status.text = "Cannot read JSON: " + car_files[i]; return
 	car.load_pbs(data)
 	cam_heading = car.heading
+	crash_cam.eye_y = float(car.pbs.get("menu_36c", 0.9))   # modes 0 and 10 (0x147be / 0x147c4)
 	_sync_sliders()
 	_update_aid_checks()
 	status.text = "%s loaded" % car.car_name
@@ -1522,6 +1546,7 @@ var cam_pan := 0.0           # Reloaded: chase views orbit the car by this angle
 var pan_slider: HSlider
 var look_back_on := true     # Reloaded: B looks back (LOOK_BACK_TIME); panel checkbox, --nolookback = off
 var look_back_t := 0.0       # chase views' turn, 0 = forward ... 1 = backwards (linear; eased in _update_camera)
+var look_back_hold := false  # --lookback: look back as if B were held (screenshots)
 var hud_scale_slider: HSlider   # game panel: GameHud.element_scale (--hudscale=<0.4..1>)
 var steer_pad := false       # steering with the gamepad's left stick (direct analog input, CarModel.steer_analog)
 var pedal_pad := false       # pedals with the gamepad's triggers (direct analog input, CarModel.pedal_analog)
@@ -1599,6 +1624,7 @@ func set_race(on: bool) -> void:
 ## Back to the start: the origin of the test ground or the start of the track.
 func _reset() -> void:
 	race_end.reset(car); car.reset(); skid_live.clear(); cam_heading = car.heading; cam_seg = car.segment; cam_shake = 0.0   # 0x2f23e
+	crash_cam.reset(car, mini(cam_mode, CAM_COCKPIT_FALLBACK))   # 0x635c8: timer 0
 	if car_mesh != null: car_mesh.reset_suspension()
 	game_hud.reset()
 	race_start.reset(car)          # race clock 0; with the race simulation the countdown and the start camera
@@ -1725,28 +1751,35 @@ func _update_camera(dt: float, rh: float) -> void:
 	if Input.is_action_just_pressed("panel"): ui_panel.visible = not ui_panel.visible
 	if Input.is_action_just_pressed("physics_panel"): phys_panel.visible = not phys_panel.visible
 	if Input.is_action_just_pressed("view"):
-		# the game's view key (mode table +0x24): 0, 1, 2, 3, (10 = the move back into the seat), 0
-		cam_mode = 0 if cam_mode >= CAM_COCKPIT_FALLBACK else cam_mode + 1
+		# the game's view key (mode table +0x24): 0, 1, 2, 3, 10 (the move back into the seat), 0; refused while
+		# the crash timer runs (0x14aa9, crash_camera.gd)
+		if race_start.intro: cam_mode = 0 if cam_mode >= CAM_COCKPIT_FALLBACK else cam_mode + 1
+		elif cam_mode >= GAME_CAMS.size(): cam_mode = 0; crash_cam.choose(car, road, 0)
+		elif crash_cam.view_key(car, road): cam_mode = crash_cam.selection()
 		cam_select.select(cam_mode)
 		race_start.end_intro()                           # the game: mode 8 -> view key -> mode 0
 	if race_start.intro:
 		look_back_t = 0.0
 		_start_camera(); return
-	var mode := cam_mode
+	# the drawn mode: the game's current mode (+0) of the selected view, incl. 13 (crash), 10 / 11 (into the seat)
+	crash_cam.has_cockpit = cockpit.loaded()
+	var mode := cam_mode if cam_mode >= GAME_CAMS.size() else crash_cam.mode
 	if mode == CAM_COCKPIT and not cockpit.loaded(): mode = CAM_COCKPIT_FALLBACK   # no dashboard export
-	# crash: [0x65c98] = 60 (0x1d7db) makes the camera leave the views from inside the car (0x14aa9)
-	if car.crashed and (mode == CAM_COCKPIT or mode == CAM_IN_CAR): mode = CAM_COCKPIT_FALLBACK
 	var inside := mode == CAM_COCKPIT or mode == CAM_IN_CAR
-	# Reloaded: look back (LOOK_BACK_TIME): the bumper camera for the views from the seat, else the chase turn
-	var back := look_back_on and Input.is_action_pressed("look_back")
+	var chase := mode == 2 or mode == 3 or mode >= GAME_CAMS.size() and mode < CrashCamera.SEAT
+	var seat := mode == CrashCamera.SEAT or mode == CrashCamera.SEAT_CENTRE
+	# Reloaded: look back (LOOK_BACK_TIME): the bumper camera for the views from the seat, else the chase turn;
+	# never in the crash's mode 13; in the move back into the seat (10, 11) only without the classic camera
+	if seat and not crash_cam.classic: chase = true
+	var back := look_back_on and (Input.is_action_pressed("look_back") or look_back_hold)
 	var bumper := back and inside
-	look_back_t = move_toward(look_back_t, 1.0 if back and not inside else 0.0, dt / LOOK_BACK_TIME)
+	look_back_t = move_toward(look_back_t, 1.0 if back and chase else 0.0, dt / LOOK_BACK_TIME)
 	var look := PI * smoothstep(0.0, 1.0, look_back_t)
 	body.visible = not inside
 	cockpit.visible = mode == CAM_COCKPIT and not bumper
 	mirror_vp.render_target_update_mode = SubViewport.UPDATE_ALWAYS if cockpit.visible else SubViewport.UPDATE_DISABLED
 	snd.in_car = inside if sound_view == 0 else sound_view == 1
-	if mode >= GAME_CAMS.size():
+	if mode == GAME_CAMS.size():
 		# old Reloaded camera: follows only the smoothed heading, fixed distance and height
 		cam.projection = Camera3D.PROJECTION_PERSPECTIVE; cam.fov = OLD_CAM_FOV
 		_set_horizon_scale(GAME_CAM_FOV_DEG)
@@ -1755,16 +1788,20 @@ func _update_camera(dt: float, rh: float) -> void:
 		cam.position = body.position - fwd * 9.0 + Vector3(0, 3.5, 0)
 		cam.look_at(body.position + fwd * 4.0 + Vector3(0, 1.0, 0))
 		return
-	_game_projection(CAM_IN_CAR if bumper else mode)
+	# modes 10, 11, 13 use view object 1 (fov 96) like the chase views
+	_game_projection(CAM_IN_CAR if bumper else (mode if mode < GAME_CAMS.size() else CAM_CHASE_VIEW))
 	if inside:
 		# type 0: fixed in the car with its heading, pitch and roll, no easing (0x13780 ... 0x1387c, 0x140ef)
 		cam_heading = rh; cam_seg = car.segment
-		var cb := Basis(Vector3.UP, rh) * Basis(Vector3.RIGHT, -car.pitch) * Basis(Vector3(0, 0, 1), car.roll)
+		# Reloaded: pitch, roll, lean and body shake interpolated between the 30 Hz ticks like the body (drawing only)
+		var ip := car.render_pitch(); var ir := car.render_roll()
+		var cb := Basis(Vector3.UP, rh) * Basis(Vector3.RIGHT, -ip) * Basis(Vector3(0, 0, 1), ir)
 		if bumper:
 			# Reloaded: rear bumper camera, looking backwards along the car's -z (no PI turn as below)
 			var l: float = car.model_box.z if car.model_box != Vector3.ZERO else float(car.pbs.get("length", 4.4))
 			cam.position = body.position + cb * Vector3(0, BUMPER_CAM_HEIGHT, -(l / 2.0 + BUMPER_CAM_GAP))
 			cam.basis = cb
+			_crash_cam_sync()
 			return
 		var o: Vector3 = GAME_CAMS[mode][1]
 		if mode == CAM_COCKPIT: o.y = float(car.pbs.get("menu_36c", o.y))   # eye height PBS 0x36c (0x147b2)
@@ -1774,45 +1811,81 @@ func _update_camera(dt: float, rh: float) -> void:
 		# are the negated Reloaded ones, the body shake (car.shake_*) is already in Reloaded radians.
 		if mode == CAM_COCKPIT: cam_shake = _cockpit_shake()
 		var u := CarModel.ANGLE_UNIT
-		var dp := -(car.lean_pitch / 65536.0 + cam_shake) * u - car.shake_pitch
-		var dr := -(car.lean_roll / 131072.0) * u - car.shake_roll
-		cam.basis = Basis(Vector3.UP, rh) * Basis(Vector3.RIGHT, -(car.pitch + dp)) * Basis(Vector3(0, 0, 1), car.roll + dr) \
+		var lean := car.render_lean(); var shake := car.render_shake()
+		var dp := -(lean.x / 65536.0 + cam_shake) * u - shake.x
+		var dr := -(lean.y / 131072.0) * u - shake.y
+		cam.basis = Basis(Vector3.UP, rh) * Basis(Vector3.RIGHT, -(ip + dp)) * Basis(Vector3(0, 0, 1), ir + dr) \
 				* Basis(Vector3.UP, PI)
 		if cockpit.visible: _update_mirror()
+		_crash_cam_sync()
 		return
-	# heading += (car heading - heading) >> 3 per update (0x13cd1)
-	cam_heading = lerp_angle(cam_heading, rh, 1.0 - pow(1.0 - GAME_CAM_EASE, dt * GAME_CAM_RATE))
-	# offset in the car frame (Reloaded: x left, y up, z forward), turned by the car's pitch and roll and the
-	# camera heading (0x13544); the camera looks along the same frame, pitch × 1.25 (0x1409c). Reloaded: the pan
-	# turns the offset and the view heading together about the vertical, so the car keeps its place in the frame.
-	var yaw := Basis(Vector3.UP, cam_heading + cam_pan + look)   # Reloaded: + the look-back turn
-	# Reloaded: level while the car tumbles in a crash (the body's angles would turn the view upside down)
-	var cpitch := 0.0 if car.crashed else car.pitch
-	var tilt := Basis(Vector3(0, 0, 1), 0.0 if car.crashed else car.roll)
-	var off: Vector3 = GAME_CAMS[mode][1]
-	var p := body.position + yaw * Basis(Vector3.RIGHT, -cpitch) * tilt * off
-	if road != null:
-		# slope term (0x13dbe): + sin(k × slope) × z offset / 2, slope interpolated over the segment,
-		# k = 1.5 downhill and 0.75 uphill: higher behind the car downhill, lower uphill
-		var n0 := road.node(car.segment); var n1 := road.node(car.segment + 1)
-		var len := maxf(Vector2(road.pos[n1].x - road.pos[n0].x, road.pos[n1].z - road.pos[n0].z).length(), 0.01)
-		var f := clampf(road.along(car.segment, car.pos) / len, 0.0, 1.0)
-		var sl := lerpf(road.slope[n0], road.slope[n1], f)
-		p.y += 0.5 * sin(sl * (0.75 if sl > 0.0 else 1.5)) * off.z * cos(cam_pan + look)   # along the car only
-		# keep the camera between the track's invisible walls (0x13eb7 ... 0x14067): its own segment, and the
-		# offset across the road clamped to the barrier distances of that node
-		var d := car.segment - cam_seg
-		if road.closed: d = posmod(d + (road.count >> 1), road.count) - (road.count >> 1)
-		if absi(d) > 16: cam_seg = car.segment
-		cam_seg = road.track_segment(cam_seg, Vector2(p.x, p.z))
-		var nc := road.node(cam_seg)
-		var lat := road.lateral(cam_seg, Vector2(p.x, p.z))
-		var cl := clampf(lat, -road.barrier_l[nc], road.barrier_r[nc])
-		if cl != lat:
-			var h := road.heading[nc]
-			p.x += -cos(h) * (cl - lat); p.z += sin(h) * (cl - lat)
-	cam.position = p
-	cam.basis = yaw * Basis(Vector3.RIGHT, -cpitch * GAME_CAM_PITCH_SCALE) * tilt * Basis(Vector3.UP, PI)
+	var pose: Transform3D
+	if mode == CrashCamera.ROAD:
+		# the crash's road camera (type 4), updated per tick in crash_camera.gd, drawn between the updates
+		pose = crash_cam.road_draw(car, road, body.position, cam_pan)
+		cam_heading = crash_cam.draw_heading(car)
+	elif mode == CrashCamera.SEAT or mode == CrashCamera.SEAT_CENTRE:
+		# the move back into the seat (type 3 like the chase views, offset and heading eased per tick, >> 4)
+		cam_heading = crash_cam.draw_heading(car)
+		pose = chase_pose(car, road, body.position, crash_cam.draw_off(car), cam_heading, rh, cam_pan,
+				0.0 if crash_cam.classic else look_back_t)
+	else:
+		# heading += (car heading - heading) >> 3 per update (0x13cd1); keeps easing while looking back, so the
+		# camera returns smoothly on release. The offset eases after a mode change (crash_camera.gd, 0x13630).
+		cam_heading = lerp_angle(cam_heading, rh, 1.0 - pow(1.0 - GAME_CAM_EASE, dt * GAME_CAM_RATE))
+		var off: Vector3 = crash_cam.draw_off(car) if crash_cam.mode == mode else GAME_CAMS[mode][1]   # cockpit fallback: 3
+		pose = chase_pose(car, road, body.position, off, cam_heading, rh, cam_pan, look_back_t)
+	var p := CrashCamera.clamp_height(car, road, cam_seg, pose.origin)   # at most 6 m above the road in a crash (0x13e9a)
+	# keep the camera between the track's invisible walls (0x13eb7 ... 0x14067): its own segment, and the
+	# offset across the road clamped to the barrier distances of that node
+	var w := CrashCamera.walls(road, car.segment, cam_seg, p)
+	cam_seg = w[0]
+	cam.position = w[1]
+	cam.basis = pose.basis
+	if mode != CrashCamera.ROAD and mode != CrashCamera.SEAT and mode != CrashCamera.SEAT_CENTRE: _crash_cam_sync()
+
+## Chase camera (modes 2, 3) before the wall clamp, as a pure function of its inputs (main.gd and
+## verify/camera_jitter.gd both call it). origin = the drawn car position, off = GAME_CAMS offset (x left, y up,
+## z forward), heading = the eased camera heading (cam_heading), rh = the drawn car heading, pan = cam_pan,
+## back_t = look_back_t (0 = forward ... 1 = looking back, linear).
+## Game (0x136b0, back_t = 0, pan = 0): the offset turned by the car's pitch and roll and the camera heading
+## (0x13544), plus the slope term (0x13dbe); the view along the same frame, pitch × 1.25 (0x1409c), rolled with
+## the car. Reloaded: the inputs (pitch, roll, position for the slope term) are interpolated between the 30 Hz
+## ticks like the drawn body, so the camera does not step at 30 Hz.
+## Reloaded look back: w = smoothstep(back_t) turns the offset and the view by PI × w about the car's up axis
+## (inside the car frame, so the offset never dips under the car on a slope), fades the slope term by 1 - w,
+## the view pitch scale from 1.25 to 1 and the heading from the eased camera heading to the car's. At w = 1 the
+## camera is rigid in the car frame: always off.y above the car, the same angle to it. The pan turns inside the
+## car frame too (with pitch / roll the panned camera tilts with the car; at pan 0 the game's formula exactly).
+## Crash: the car's pitch and roll as in the game; the game leaves these views for mode 13 when they pass 50.6°
+## (crash_camera.gd).
+static func chase_pose(car: CarModel, road: TrackRoad, origin: Vector3, off: Vector3, heading: float, rh: float,
+		pan: float, back_t: float) -> Transform3D:
+	var w := smoothstep(0.0, 1.0, back_t)
+	var turn := Basis(Vector3.UP, pan + PI * w)
+	var cpitch := car.render_pitch()
+	var tilt := Basis(Vector3(0, 0, 1), car.render_roll())
+	var yaw := Basis(Vector3.UP, lerp_angle(heading, rh, w) if w > 0.0 else heading)
+	var p := origin + yaw * Basis(Vector3.RIGHT, -cpitch) * tilt * turn * off
+	if road != null and w < 1.0:
+		# slope term (0x13dbe, CrashCamera.slope_lift): + sin(k × slope) × z offset / 2: higher behind the car
+		# downhill, lower uphill; × the cosine of the pan (along the car only) and faded out while looking back
+		p.y += CrashCamera.slope_lift(car, road) * off.z * cos(pan + PI * w) * (1.0 - w)
+	var vb := yaw * Basis(Vector3.RIGHT, -cpitch * lerpf(GAME_CAM_PITCH_SCALE, 1.0, w)) * tilt * turn * Basis(Vector3.UP, PI)
+	return Transform3D(vb, p)
+
+## The world step after every car tick (CarModel.ticked): the game's crash camera logic (0x6324c) and the
+## update of its modes (0x136b0), for the game's views only (not the old Reloaded camera, not the start camera).
+func _on_car_tick() -> void:
+	if cam_mode >= GAME_CAMS.size() or race_start.intro: return
+	crash_cam.tick(car, road)
+	if crash_cam.selection() != cam_mode:
+		cam_mode = crash_cam.selection(); cam_select.select(cam_mode)
+
+## The views main.gd draws itself (0 ... 3) hand their camera to crash_camera.gd for a switch to mode 13:
+## position, heading and segment (the game's +0x1c, +0x78, +0x38).
+func _crash_cam_sync() -> void:
+	crash_cam.pos = cam.position; crash_cam.heading = cam_heading; crash_cam.seg = cam_seg
 
 ## Start camera of the race simulation (race_start.gd, the game's camera mode 8): from 38 m behind and 9 m up
 ## towards the driver's eye, then the selected view. Drawn like the chase views (view object fov 96).
@@ -1924,4 +1997,6 @@ func _track_hud() -> String:
 		+ ("   CRASH (game) %d" % car.wall_spins if car.wall_spins > 0 else "")
 		+ ("   TUNNEL" if TrackModes.is_tunnel(TrackModes.mode_at(road, car.segment)) else "")
 		+ (["", "   NOT RACING (start area)", "   FINISHED"][RaceEnd.status(road, car.segment)] if race_end.enabled else "")
-		+ ("   COUNTDOWN %.1f s" % race_start.to_go() if race_start.counting() else "")]
+		+ ("   COUNTDOWN %.1f s" % race_start.to_go() if race_start.counting() else "")
+		+ "   Cam %d %s%s" % [crash_cam.mode, "classic" if crash_cam.classic else "modern",
+			" (hold %d)" % crash_cam.timer if crash_cam.timer > 0 else ""]]

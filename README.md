@@ -33,9 +33,9 @@ float port of the original car physics, and draws them with modern lighting, sha
 | Tracks | All open roads and circuits drive; road, walls, props and horizon follow the game |
 | Cars | 9 cars with 3D models, cockpit dashboards, engine and tyre sound |
 | Race logic | Start countdown, start camera, ends of the open roads (optional "race simulation") |
-| Views and HUD | The game's four views, race HUD, rear-view mirror |
+| Views and HUD | The game's four views and its crash camera, race HUD, rear-view mirror |
 | Opponents | Stage 1: one AI opponent (`--opponent=<CAR>`) drives with the same physics, through the driver inputs only ([docs/AI_DRIVER.md](docs/AI_DRIVER.md)) |
-| Missing | More opponents, overtaking, traffic, police, car-to-car crashes, pause, results and other race modes (a minimal "Configure Race…" popup exists) |
+| Missing | More opponents, traffic, police, pause, results and other race modes (a minimal "Configure Race…" popup exists) |
 
 ## Improvements over the original
 
