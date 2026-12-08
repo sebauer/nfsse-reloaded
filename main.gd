@@ -86,6 +86,15 @@ var rubber_band := true                # the opponent's rubber band (AiDriver.ru
 var defend := AiRacecraft.DEFEND_DEFAULT   # the opponent defends the inside before corners (ai_racecraft.gd; --nodefend, race setup)
 var race_setup: RaceSetup              # "Configure Race…" popup (race_setup.gd)
 var render_scale := 1.0                # game panel "Render scale" (--renderscale=<f>, 0.5 ... 1): 3D resolution × f
+# Reloaded: drive log (telemetry), one CSV line per physics tick (--drivelog[=<path>], physics panel "Drive log").
+# No effect on the physics: it only reads the car after each tick (car.ticked) and the inputs of the frame.
+const DRIVELOG_FLUSH := 900            # buffered lines (30 s of ticks) before they are written
+var drivelog_file: FileAccess = null   # open while logging
+var drivelog_path := ""                # absolute path of the file being written
+var drivelog_buf := PackedStringArray()
+var drivelog_tick := 0                 # ticks since the log was started
+var drivelog_in := [0.0, 0.0, 0.0, 0]  # throttle, brake, steer input and shift key of the frame (_simulate)
+var drivelog_check: CheckBox
 
 ## How the game maps its horizon picture (toolkit/docs/EXE.md "Horizon"; read from the code, not compared in game).
 ## Horizontally the picture is a cylinder panorama: image x = heading × 1280 px / full turn (EXE 0x4a8f0,
@@ -281,6 +290,7 @@ func _ready() -> void:
 	_build_ui()
 	race_end.start = race_start; game_hud.start = race_start
 	car.ticked.connect(_on_car_tick)       # the game's world step after the car: crash camera (0x6324c, 0x136b0)
+	car.ticked.connect(_drivelog_line)     # drive log (no-op unless logging)
 	_scan_cars()
 	for a in OS.get_cmdline_user_args():
 		if a.begins_with("--variant="): variant = a.substr(10).to_upper()   # texture variant T / R (with --track)
@@ -322,6 +332,9 @@ func _ready() -> void:
 		if a.begins_with("--opponent="): _add_opponent(a.substr(11).to_upper(), strength)
 	if "--racesetup" in OS.get_cmdline_user_args(): race_setup.open()   # the "Configure Race…" popup open (screenshots)
 	if shot_seg >= 0: _start_at(shot_seg)
+	for a in OS.get_cmdline_user_args():
+		if a == "--drivelog": start_drivelog("")                          # default file in user://
+		elif a.begins_with("--drivelog="): start_drivelog(a.substr(11))   # this file
 	cam_select.select(cam_mode)
 	crash_cam.reset(car, mini(cam_mode, CAM_COCKPIT_FALLBACK))
 
@@ -608,6 +621,7 @@ func _on_track_selected(i: int) -> void:
 		env.sky = sky_flat
 	race_end.reset(car)
 	car.set_track(road)
+	if drivelog_file != null: _drivelog_car_line()
 	race_start.reset(car)
 	track_lights.load_track(road, variant)
 	scene_light.apply()
@@ -1219,6 +1233,16 @@ func _build_ui() -> void:
 		btn.pressed.connect(b[1]); row.add_child(btn)
 	status = Label.new(); status.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
 	status.add_theme_font_size_override("font_size", 12); pbox.add_child(status)
+	# Reloaded: drive log (telemetry CSV, one line per physics tick; --drivelog[=<path>])
+	drivelog_check = CheckBox.new(); drivelog_check.text = "Drive log (CSV per physics tick, path in the F3 overlay)"
+	drivelog_check.focus_mode = Control.FOCUS_NONE
+	drivelog_check.add_theme_font_size_override("font_size", 13)
+	for k in ["font_color", "font_pressed_color", "font_hover_color", "font_hover_pressed_color"]:
+		drivelog_check.add_theme_color_override(k, Color(1, 0.85, 0.3))
+	drivelog_check.toggled.connect(func(on: bool) -> void:
+		if on: start_drivelog("")
+		else: stop_drivelog())
+	pbox.add_child(drivelog_check)
 	_style_panel(box); _style_panel(pbox)
 
 ## A collapsible section of the game panel (FoldableContainer, folded at startup) titled `title`; returns its box.
@@ -1470,6 +1494,7 @@ func _on_car_selected(i: int) -> void:
 	crash_cam.eye_y = float(car.pbs.get("menu_36c", 0.9))   # modes 0 and 10 (0x147be / 0x147c4)
 	_sync_sliders()
 	_update_aid_checks()
+	if drivelog_file != null: _drivelog_car_line()
 	status.text = "%s loaded" % car.car_name
 	var no_sound := snd.load_car(car.car_name)       # reloads the sound banks for this car
 	if no_sound != "": status.text += "\n" + no_sound
@@ -1569,6 +1594,7 @@ func _simulate(dt: float) -> void:
 	# shift key held (the car acts on a new press, 0x48714): 1 = down (Z), 2 = up (A)
 	var shift := 2 if Input.is_action_pressed("shift_up") else (1 if Input.is_action_pressed("shift_down") else 0)
 	var resets := race_end.void_resets
+	drivelog_in = [i[0], i[1], i[2], shift]
 	lockstep = opponent != null and road != null and opponent.road != null
 	if lockstep:
 		# with other cars: every car's tick, then the car-to-car collisions, once per physics tick (the game's
@@ -1624,6 +1650,7 @@ func set_race(on: bool) -> void:
 
 ## Back to the start: the origin of the test ground or the start of the track.
 func _reset() -> void:
+	if drivelog_file != null: drivelog_buf.append("# reset"); _drivelog_flush()
 	race_end.reset(car); car.reset(); skid_live.clear(); cam_heading = car.heading; cam_seg = car.segment; cam_shake = 0.0   # 0x2f23e
 	crash_cam.reset(car, mini(cam_mode, CAM_COCKPIT_FALLBACK))   # 0x635c8: timer 0
 	if car_mesh != null: car_mesh.reset_suspension()
@@ -1727,6 +1754,7 @@ func _process(dt: float) -> void:
 		debug_map.road = road
 		debug_map.entries = [{"car": car, "kind": "player"}]
 		if opponent != null: debug_map.entries.append({"car": opponent.car, "kind": "opponent", "info": opponent.ai.rubber_short()})
+	if drivelog_file != null: hud.text += "\nDrive log: " + drivelog_path
 	if shot_frames >= 0:
 		shot_frames += 1
 		if shot_frames > 60: fps_acc += Vector2(dt, 1.0)      # --print-fps: mean frame time from frame 60 on
@@ -2001,3 +2029,75 @@ func _track_hud() -> String:
 		+ ("   COUNTDOWN %.1f s" % race_start.to_go() if race_start.counting() else "")
 		+ "   Cam %d %s%s" % [crash_cam.mode, "classic" if crash_cam.classic else "modern",
 			" (hold %d)" % crash_cam.timer if crash_cam.timer > 0 else ""]]
+
+## Drive log (Reloaded, telemetry): starts writing one CSV line per physics tick to `path` (absolute, res:// or
+## user://; "" = user://drivelog_<car>_<track>_<time>.csv). Header lines start with '#'. Buffered; written on stop,
+## reset, exit and every DRIVELOG_FLUSH lines; a car or track change adds a '#' line. Units: speeds m/s (mph
+## also), lat_m = metres right of the centre line, steer / steer_eff 1/256 circle (positive = left), drive = the
+## engine force in car_model.gd's tyre force unit (dbg.drive), ax = the axles' longitudinal force sum in m/s²
+## (accel_long), res_long_est = rolling + air resistance m/s² recomputed from this tick's v_long and surface (the
+## tick uses the previous tick's speed and the top_speed clamp), slope_acc m/s²: v_long grows by about
+## (ax - res_long_est + slope_acc) / 30 per tick. pedal_pos = +0x3b1 after the tick,
+## pedal_tick = the pedal the tick used (0 during a gear change).
+func start_drivelog(path: String) -> void:
+	stop_drivelog()
+	var trk := road.track_name if road != null else "flat"
+	if path == "":
+		path = "user://drivelog_%s_%s_%s.csv" % [car.car_name, trk,
+			Time.get_datetime_string_from_system().replace(":", "").replace("-", "").replace("T", "_")]
+	drivelog_file = FileAccess.open(path, FileAccess.WRITE)
+	if drivelog_file == null:
+		push_error("Drive log: cannot write %s (%s)" % [path, error_string(FileAccess.get_open_error())]); return
+	drivelog_path = ProjectSettings.globalize_path(path) if path.begins_with("res://") or path.begins_with("user://") \
+			else path
+	drivelog_tick = 0
+	drivelog_buf.clear()
+	drivelog_buf.append("# NFSSE Reloaded drive log, %s" % Time.get_datetime_string_from_system())
+	_drivelog_car_line()
+	drivelog_buf.append("tick,race_tick,track,segment,lat_m,surface,on_ground,v_long,mph,v_lat,gear,rpm,rpm_road,"
+		+ "pedal_pos,pedal_tick,brake_pos,thr_in,brake_in,steer_in,shift_key,steer,steer_eff,auto_shift,clutch,"
+		+ "clutch_ticks,shifting,handbrake,drive,ax,res_long_est,slope_acc")
+	print("Drive log: writing %s" % drivelog_path)
+	if drivelog_check != null: drivelog_check.set_pressed_no_signal(true)
+
+func stop_drivelog() -> void:
+	if drivelog_file == null: return
+	_drivelog_flush()
+	drivelog_file.close(); drivelog_file = null
+	print("Drive log: %d ticks written to %s" % [drivelog_tick, drivelog_path])
+	if drivelog_check != null: drivelog_check.set_pressed_no_signal(false)
+
+func _drivelog_car_line() -> void:
+	drivelog_buf.append("# car %s  track %s  top_speed %.3f m/s (%.1f mph)  redline %d  gearbox %s  rally %s" % [
+		car.car_name, road.track_name if road != null else "flat", car.p.get("top_speed", 0.0),
+		float(car.p.get("top_speed", 0.0)) * 2.23694, int(car.p.get("redline", 0)),
+		"auto" if car.auto_shift else "manual", car.mode_m])
+
+func _drivelog_flush() -> void:
+	if drivelog_file == null or drivelog_buf.is_empty(): return
+	drivelog_file.store_string("\n".join(drivelog_buf) + "\n")
+	drivelog_file.flush()
+	drivelog_buf.clear()
+
+## One line after each physics tick (car.ticked).
+func _drivelog_line() -> void:
+	if drivelog_file == null: return
+	drivelog_tick += 1
+	var c := car
+	var s: Dictionary = c._surface()
+	var vi := floorf(c.v_long)
+	var res: float = roundf(c.p.drag * floorf(65536.0 / c.p.mass)) / 65536.0 * s.drag * vi * vi + s.roll
+	var trk := road.track_name if road != null else "flat"
+	drivelog_buf.append("%d,%d,%s,%d,%.3f,%d,%d,%.4f,%.2f,%.4f,%s,%d,%d,%d,%d,%d,%.3f,%.3f,%.3f,%d,%.3f,%.3f,%d,%d,%d,%d,%d,%.4f,%.4f,%.4f,%.4f" % [
+		drivelog_tick, c.race_tick, trk, c.segment, road.lateral(c.segment, c.pos) if road != null else c.pos.x,
+		c.surface, int(c.on_ground), c.v_long, c.v_long * 2.23694, c.v_lat, c.gear_name(), c.rpm, c.rpm_road,
+		c.pedal_pos, c.sound_pedal, c.brake_pos, drivelog_in[0], drivelog_in[1], drivelog_in[2], drivelog_in[3],
+		c.steer, c.steer_eff, int(c.auto_shift), int(c.clutch), c.clutch_ticks, int(c.shifting), int(c.handbrake_on),
+		float(c.dbg.get("drive", 0.0)), c.accel_long, res, c.slope_acc])
+	if drivelog_buf.size() >= DRIVELOG_FLUSH: _drivelog_flush()
+
+func _exit_tree() -> void:
+	stop_drivelog()
+
+func _notification(what: int) -> void:
+	if what == NOTIFICATION_WM_CLOSE_REQUEST: stop_drivelog()

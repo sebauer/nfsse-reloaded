@@ -10,8 +10,8 @@ def lateral(s):
     return dx*math.cos(a)-dz*math.sin(a)
 def ahead_ori(s,k):
     n=s.node(min(s.g(0x48)+k,s.count-1)); return (n['ori']&0x3fff)<<10
-def drive(seg0=18,n=1800,throttle=lambda s:255,off=2.0,v0=0.0,lane=2.0,walls=True,steer_log=None):
-    s=TSim(walls=walls); s.place(seg0,offset=off,v=v0)
+def drive(seg0=18,n=1800,throttle=lambda s:255,off=2.0,v0=0.0,lane=2.0,walls=True,steer_log=None,track='AL1',car='DVIPER'):
+    s=TSim(track=track,car=car,walls=walls); s.place(seg0,offset=off,v=v0)
     out=[]; st_hist=[]
     for i in range(n):
         v=s.g(0x68)/65536

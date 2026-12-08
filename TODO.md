@@ -170,6 +170,9 @@ static reading, not checked by emulation or in the game.
     previous race). Look-at point and road direction as read from `0x13968 ... 0x13af4`, not emulated.
   - Engine sound during the countdown: no reader of the clock in the sound code (static), so it runs as usual.
   - Circuits: the game's lap times are clock − 300 (`0x505c4`); Reloaded's lap count is its own (see Game HUD).
+- [ ] Diablo (LDIABL): in almost every corner at full steering lock the front wheels leave tyre marks (the author,
+  2026-12-08). Check whether the game does the same or it is a port / PBS issue: compare the front slide and flags
+  (`skid_f` in `car_model.gd`, condition of `0x671dc`) tick by tick with `verify/emu`, and against the other cars.
 - [ ] Low-gravity bit (never set; maybe a removed cheat).
 - [x] Unit of the statistics clock `[0x65c94]`: 1/60 s, + 2 per 30 Hz race tick (`0x63551`, read only).
 - [ ] Tick flags `[0x4f1bc]` (set before every race tick, `0x634dc`): 1 every tick, 4 when the clock % 4 = 0 (every
@@ -674,7 +677,7 @@ static reading, not checked by emulation or in the game.
 - [ ] Tune brightness / contrast per track; TR3 wanted misty: about brightness 0.6, contrast -0.5, large sun angle: the owner's findings go into LIGHT_SCENE (`"brightness"`, `"contrast"` fields, default 1.0 / 0.0): `scene_light.gd` `brightness_k`, `shadow_contrast` (sliders, default 1 / 0), `SHADOW_CONTRAST_MAX_REDUCTION` (0.8), `SHADOW_FLATTEN_MAX` (0.8), game panel "Brightness" (`--brightness=<k>`) and "Shadow contrast" (`--shadowcontrast=<c>`, -1 ... 1), docs/GRAPHICS.md "Light and camera"; check whether the coat's sun glint or the "Reflect scenery" probe look too hot at high sun energy (c = 1: sun 1.22 instead of 0.8).
 - [x] Car headlights (DONE 2026-12-06, to be checked by the author in the game; docs/LIGHTING.md 1.8 / 2.6, docs/GRAPHICS.md "Car lights", `verify/car_lights.gd`): two SpotLight3D with a low-beam projector at the measured lamp positions (`lights/cars.json`), shadows of cars and props in the beams, lens / tail / brake glow with bloom, a red light on the road behind; on in dark scenes (`LIGHT_SCENE` `"dark"`) and tunnels, panel "Headlights" Auto / On / Off plus strength / range / tail / brake sliders.
 - [ ] Car lights follow-ups: (1) real headlight spots for the nearest 2-3 AI cars once opponents / traffic exist (`CarLights.setup(mesh, true)`; atlas has room: 2 cells per car), all other cars `setup(mesh, false)` (glow and rear light only, no shadows); (2) coronas (billboard halos) for far headlights / tail lights, bloom alone gives a few pixels at 200 m; (3) traffic / cop models need lamp positions in `lights/cars.json` (no material maps: overrides by UV or position); (4) tune in the game: `HEAD_ROAD` (short tunnels: Auto by time since 2026-12-07); the segment steps over crests, glaring banks / barriers and the hot spot on white lines are fixed 2026-12-06 (track shader `light()` for the headlights: incidence floor `HEAD_K`, cap `HEAD_CAP`, knee `HEAD_WHITE`, docs/LIGHTING.md 1.8): to be checked in the game.
-- [x] Headlights Auto like a real car, CY2 big tunnel darker with brighter lamps (the author, 2026-12-07; DONE 2026-12-07, to be checked by the author in the game; docs/LIGHTING.md 1.1.1, 1.8, 2.6, 3.3): Auto switches on after `HEAD_AUTO_ON_S` 0.5 s on tunnel nodes (any length), off after `HEAD_AUTO_OFF_S` 0.5 s in the open (both 1 s / 2 s at first, shortened by the author the same day), fade `HEAD_AUTO_FADE_S` 0.2 s, by the car's segment and game time, a start in a tunnel on at once (`verify/head_auto.gd`); CY2 `LIGHT_SCENE` `"tunnel_ambient"` 0.5 (new per-track field) and the wall lamps of the 1058 m tunnel class `tunnel_wall` with file gain 2.5 (`lights/tunnels_CY2.json`): first guesses, tune in the game (drive CY2 330-380, the underpasses 1244 / 1340, the big tunnel 592-767; at seg 717 the change is modest); `verify/track_lights.gd` expects car shadows only where a light reaches the threshold.
+- [x] Headlights Auto like a real car, CY2 big tunnel darker with brighter lamps (the author, 2026-12-07; DONE 2026-12-07, to be checked by the author in the game; docs/LIGHTING.md 1.1.1, 1.8, 2.6, 3.3): Auto switches on after `HEAD_AUTO_ON_S` 0.5 s on tunnel nodes (any length), off after `HEAD_AUTO_OFF_S` 0.5 s in the open (both 1 s / 2 s at first, shortened by the author the same day), fade `HEAD_AUTO_FADE_S` 0.2 s, by the car's segment and game time, a start in a tunnel on at once (`verify/head_auto.gd`); CY2 `LIGHT_SCENE` `"tunnel_ambient"` 0.5 (new per-track field) and the wall lamps of the 1058 m tunnel class `tunnel_wall` with file gain 2.5 (`lights/tunnels_CY2.json`): first guesses, tune in the game (drive CY2 330-380, the underpasses 1244 / 1340, the big tunnel 592-767; at seg 717 the change is modest); `verify/track_lights.gd` expects car shadows only where a light reaches the threshold. Both delays are live panel sliders since 2026-12-08: "Headlights on delay" / "Headlights off delay" (`CarLights.head_on_delay` / `head_off_delay`, 0 ... 3 s, `--headlightondelay=<s>` / `--headlightoffdelay=<s>`).
 - [x] Headlights Auto also in CL3's forest (DONE 2026-12-07, to be checked by the author in the game: drive CL3 428-635): `CarLights.car_in_tunnel` also counts node mode 8 (forest roof, `TrackModes.COVERED_EXTRA`; only CL3 has it, nodes 428-635, 1241 m), same delays; only Auto's switch, the car's tunnel look, tunnel amount / weights / depths, pool lights and mirror stay on the tunnel modes (docs/LIGHTING.md 1.8; `verify/head_auto.gd` section 3).
 - [ ] Forest ambient sounds (the author, 2026-12-04): when driving through forests, fade in fitting ambient sounds (birds, wind in the trees, rustling). Reloaded-only extension (the game has none), switchable and part of the sound optimisation below. Trigger: node mode 8 (forest roof, the redwoods of CL3, see `track_modes.gd`) and, where the glb/props show dense trees, maybe other stretches; fade in/out like the tunnel sounds (`smooth_tunnel` logic in `car_sound.gd`). Needs own sound material (no EA files in the repo, so own or freely licensed samples under the project licence); maybe different beds per track (redwoods vs. palms).
 - [ ] Map: coloured player dot (the author, 2026-12-04): the player's position marker on the game HUD's map (`hud.gd`) should be drawn in colour, as in the original (not the current plain marker). Check the original's colour and shape for the player (and for opponents/traffic, if the map shows them) in the EXE's map drawing and the HUD archive (`toolkit/nfsse/maskhi.py`, `hud.json`), keep it readable at the new HUD scale (`element_scale`, default 0.65).
@@ -757,6 +760,28 @@ static reading, not checked by emulation or in the game.
   docs/GRAPHICS.md "Car model"); heave on jumps and landings (droop in the air, landing compression and rebound, docs/GRAPHICS.md
   "Car model" Heave). Constants checked by the author in motion (2026-12-03). Left: no per-wheel road contact (the
   wheels follow the body's road plane, not the road under each tyre); no heave from road bumps.
+
+- [ ] Menus, hybrid (decided 2026-12-08; build them only once the race loop stands: opponents, start, finish,
+  pause). The original's flow and layout (Game Mode -> Control Central with 4 tiles -> car showcase / track screen
+  -> race -> pause -> finish menu -> standings), drawn natively in Godot (live text, any resolution, own options),
+  multiplayer screens dropped. Backgrounds: the original 640x480 reliefs with the baked text removed. Reconstruction
+  from the ISO (FRONTEND/ART + GART, both languages): per 12x12 tile the background is the group of screens that
+  agree in both languages on >= 2 distinct screens. Families beige (setup), teal (checkpoint / pause), blue
+  (standings) are clean except where every screen has text (title start, DONE); those spots get a one-off patch
+  made by the author (generative fill), the only part that goes into the repo (own asset); the build step
+  reconstructs the rest and must reproduce it exactly. Work files, masks and scripts:
+  workspace `menu-fill/` (outside the repos, EA-derived). Toolkit: `btree.py` (0x46fb) for ALPBST, CHECK/AL2, CY1,
+  LOOP3.
+
+- [ ] Track screens with a live background (the author's idea, 2026-12-08), instead of the reconstructed track
+  menu pictures (SEL + BST give only 2 screens per track: 17-26 % would need filling). Behind the track screen a slow
+  camera flight over that track (e.g. a smooth spline above the TRI road nodes, or a fixed set of nice views with
+  slow dolly), rendered into a SubViewport and run through a post shader that imitates the original look: relief /
+  emboss (better from depth + normals than from texture luminance, which shimmers in motion; a light blur first,
+  the originals are soft), then a gradient map in the track's colour scheme (ramp per track taken from the original
+  SEL/BST pictures at build time), the bright hot spot / vignette of the originals, darker zones under the text.
+  To decide: same effect for the other menus (car showcase?), load time (the track must be loaded for the menu;
+  load it in the background), whether opponents/traffic drive through.
 
 ## Release (sandbox builds on GitHub)
 

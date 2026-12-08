@@ -1,21 +1,21 @@
-"""EXE (Unicorn) vs car_model.gd (res://verify/trk_replay.gd) on AL1: the EXE drives with drive.py's controller,
+"""EXE (Unicorn) vs car_model.gd (res://verify/trk_replay.gd) on a track (default AL1, Viper; run(track=, car=)): the EXE drives with drive.py's controller,
 Reloaded replays the EXE's steering angle and throttle per tick (open loop), or with closed=True runs the same
 controller on its own state.
-usage: cmp_trk.py [ticks=850]   (prints both states every 30 ticks and the largest difference per value)"""
+usage: cmp_trk.py [ticks=850] [track=AL1] [car=DVIPER] [seg=18] [closed]   (prints both states every 30 ticks and the largest difference per value)"""
 import sys,json
 from drive import *
 # columns of trk_replay.gd's output
-GD_COLS=['v','vlat','x','z','y','vy','pitch','roll','seg','slopef','gear','rpm','air','head','road','landed','landing']
+GD_COLS=['v','vlat','x','z','y','vy','pitch','roll','seg','slopef','gear','rpm','air','head','road','landed','landing','surf','lat']
 LAST=None    # the EXE's TSim of the last run (its stub calls: 0x52ea8 = landing sound)
-def run(n=850,seg=18,off=2.0,v0=0.0,thr=None,rng=None,every=30,walls=True,closed=False,verbose=True):
-    s=TSim(walls=walls); s.place(seg,offset=off,v=v0)
+def run(n=850,seg=18,off=2.0,v0=0.0,thr=None,rng=None,every=30,walls=True,closed=False,verbose=True,track='AL1',car='DVIPER'):
+    s=TSim(track=track,car=car,walls=walls); s.place(seg,offset=off,v=v0)
     st0=s.vstate()
     thf=thr or (lambda s:255)
     steer_log=out('trk_steer.json'); src=out('trk_in.json'); dst=out('trk_out.txt')
     global LAST
-    s2,o_=drive(seg0=seg,n=n,off=off,v0=v0,throttle=thf,steer_log=steer_log,walls=walls); LAST=s2
+    s2,o_=drive(seg0=seg,n=n,off=off,v0=v0,throttle=thf,steer_log=steer_log,walls=walls,track=track,car=car); LAST=s2
     steer=[x/65536 for x in json.load(open(steer_log))]
-    cfg=dict(track='AL1',x=st0['x'],z=st0['z'],head=(s.g(0x10)&0xffffff)/65536,seg=st0['seg'],v=v0,steer=steer,th=[o['th'] for o in o_],closed=closed)
+    cfg=dict(track=track,car=car,x=st0['x'],z=st0['z'],head=(s.g(0x10)&0xffffff)/65536,seg=st0['seg'],v=v0,steer=steer,th=[o['th'] for o in o_],closed=closed)
     json.dump(cfg,open(src,'w'))
     if os.path.exists(dst): os.remove(dst)
     godot('trk_replay.gd','--in='+src,'--out='+dst,quiet=True)
@@ -35,5 +35,6 @@ def run(n=850,seg=18,off=2.0,v0=0.0,thr=None,rng=None,every=30,walls=True,closed
     if verbose: print('max diff (value, tick)',{k:(round(a,3),b) for k,(a,b) in mx.items()})
     return o_,g
 if __name__=='__main__':
-    n=int(sys.argv[1]) if len(sys.argv)>1 else 850
-    run(n)
+    a=[x for x in sys.argv[1:] if x!='closed']
+    n=int(a[0]) if len(a)>0 else 850
+    run(n,track=a[1] if len(a)>1 else 'AL1',car=a[2] if len(a)>2 else 'DVIPER',seg=int(a[3]) if len(a)>3 else 18,closed='closed' in sys.argv)

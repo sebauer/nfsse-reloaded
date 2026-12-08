@@ -3,9 +3,9 @@
 ##
 ## When: the headlights (and with them the tail lights) are on in the dark scenes (scene_light.gd LIGHT_SCENE "dark": every
 ## T variant, TR3, TR4, TR7) and in tunnels on every track like a real car's light sensor (auto_step: on after the car
-## has been on tunnel nodes, TrackModes.TUNNEL, or under CL3's forest roof, mode 8, for HEAD_AUTO_ON_S, whatever the
-## stretch's length; off after HEAD_AUTO_OFF_S on open nodes; faded over HEAD_AUTO_FADE_S), "Headlights" Auto / On / Off
-## (--headlights=auto|on|off): target().
+## has been on tunnel nodes, TrackModes.TUNNEL, or under CL3's forest roof, mode 8, for head_on_delay (default
+## HEAD_AUTO_ON_S), whatever the stretch's length; off after head_off_delay (HEAD_AUTO_OFF_S) on open nodes; faded over
+## HEAD_AUTO_FADE_S), "Headlights" Auto / On / Off (--headlights=auto|on|off): target().
 ## Brake lights glow on every track while the brake pedal is above the car's tail_pedal (CarMesh.brake_lit).
 ##
 ## Lamps: lights/cars.json (our own measurement of the material maps and tail masks, verify/car_lights.gd --write):
@@ -92,13 +92,15 @@ const PROP_SHADOWS := 48                # one-plane bitmaps with a lamp-facing s
 const PROP_SHADOW_NODES := 20           # road nodes ahead searched for them (node spacing 4.5 ... 7.8 m)
 ## Auto in a day scene (auto_step): like a real car's light sensor, by the car's own segment (car +0x48: its node's
 ## mode, TrackModes.TUNNEL or the forest roof TrackModes.COVERED_EXTRA: car_in_tunnel) and game time (physics ticks), not the camera. On once the car has been on tunnel nodes
-## for more than HEAD_AUTO_ON_S without a break, off once it has been on open nodes for more than HEAD_AUTO_OFF_S
+## for more than head_on_delay without a break, off once it has been on open nodes for more than head_off_delay
 ## (a short gap between two tunnels keeps them on); the switch fades over HEAD_AUTO_FADE_S. A short underpass passed
-## quickly stays dark (24 m at 200 km/h: 0.43 s), every tunnel the car spends more than HEAD_AUTO_ON_S in lights up,
-## whatever its length. Reset (track load, reset, teleport: auto_reset, or a jump of more than HEAD_AUTO_JUMP nodes):
+## quickly stays dark (24 m at 200 km/h: 0.43 s), every tunnel the car spends more than head_on_delay in lights up,
+## whatever its length. Both delays are panel sliders (HEAD_AUTO_ON_S / _OFF_S = their defaults, 0 ...
+## HEAD_AUTO_DELAY_MAX). Reset (track load, reset, teleport: auto_reset, or a jump of more than HEAD_AUTO_JUMP nodes):
 ## the state is taken from the node the car stands on, at once (a start inside a tunnel: on without the delay).
 const HEAD_AUTO_ON_S := 0.5    # the author, 2026-12-07 (was 1.0)
 const HEAD_AUTO_OFF_S := 0.5   # the author, 2026-12-07 (was 2.0)
+const HEAD_AUTO_DELAY_MAX := 3.0       # s, slider / CLI range of both delays (0 ... this)
 const HEAD_AUTO_FADE_S := 0.2
 const HEAD_AUTO_JUMP := 8               # nodes between two updates: a teleport (a car at 300 km/h does 1 ... 2 per frame)
 
@@ -106,6 +108,8 @@ enum {AUTO, ON, OFF}
 static var mode := AUTO                 # "Headlights" (--headlights=auto|on|off)
 static var head_strength := 1.0         # "Headlight strength" (--headlightstrength=<k>, 0 ... 2): beams and lens glow
 static var head_range := HEAD_RANGE     # "Headlight range" (--headlightrange=<m>)
+static var head_on_delay := HEAD_AUTO_ON_S    # "Headlights on delay" (--headlightondelay=<s>, 0 ... 3): Auto only
+static var head_off_delay := HEAD_AUTO_OFF_S  # "Headlights off delay" (--headlightoffdelay=<s>, 0 ... 3): Auto only
 static var tail_strength := 1.0         # "Tail light glow" (--tailglow=<k>, 0 ... 2): tail glow and the red road light
 static var brake_strength := 1.0        # "Brake light glow" (--brakeglow=<k>, 0 ... 2): brake glow and its road light
 static var _data := {}
@@ -159,8 +163,9 @@ func auto_reset() -> void:
 	auto_fresh = true; auto_tick = -1; auto_node = -1
 
 ## Auto's tunnel switch, `dt` s of game time on: `in_tunnel` = the car is on a tunnel (or forest roof) node now (car_in_tunnel).
-## On after more than HEAD_AUTO_ON_S on tunnel nodes, off after more than HEAD_AUTO_OFF_S on open ones, faded over
-## HEAD_AUTO_FADE_S; after auto_reset the state of `in_tunnel` at once. Returns auto_amount.
+## On after more than head_on_delay on tunnel nodes, off after more than head_off_delay on open ones (live: a change
+## mid-timer applies the new threshold), faded over HEAD_AUTO_FADE_S; after auto_reset the state of `in_tunnel` at
+## once. Returns auto_amount.
 func auto_step(dt: float, in_tunnel: bool) -> float:
 	if auto_fresh:
 		auto_fresh = false; auto_on = in_tunnel; auto_t = 0.0; auto_amount = 1.0 if in_tunnel else 0.0
@@ -168,7 +173,7 @@ func auto_step(dt: float, in_tunnel: bool) -> float:
 	if in_tunnel == auto_on: auto_t = 0.0
 	else:
 		auto_t += dt
-		if auto_t > (HEAD_AUTO_ON_S if in_tunnel else HEAD_AUTO_OFF_S) - 1e-6:
+		if auto_t > (head_on_delay if in_tunnel else head_off_delay) - 1e-6:
 			auto_on = in_tunnel; auto_t = 0.0
 	auto_amount = move_toward(auto_amount, 1.0 if auto_on else 0.0, dt / HEAD_AUTO_FADE_S)
 	return auto_amount
@@ -360,9 +365,10 @@ static func beam_profile(h: float) -> Array:
 
 ## Game panel (main.gd _build_ui), light group below the track lights (Reloaded only): "Headlights" Auto / On / Off
 ## (CarLights.mode, --headlights=auto|on|off; Auto = on in the SceneLight.LIGHT_SCENE "dark" scenes and in tunnels and
-## CL3's forest after HEAD_AUTO_ON_S, off HEAD_AUTO_OFF_S after one), "Headlight
-## strength" (CarLights.head_strength 0 ... 2, --headlightstrength=<k>: beams and lens glow), "Headlight range"
-## (CarLights.head_range HEAD_RANGE_MIN ... _MAX m, --headlightrange=<m>), "Tail light glow" (CarLights.tail_strength
+## CL3's forest after "Headlights on delay", off "Headlights off delay" after one), "Headlights on delay" / "Headlights
+## off delay" (CarLights.head_on_delay / head_off_delay 0 ... HEAD_AUTO_DELAY_MAX s, --headlightondelay=<s>,
+## --headlightoffdelay=<s>; Auto only), "Headlight strength" (CarLights.head_strength 0 ... 2,
+## --headlightstrength=<k>: beams and lens glow), "Headlight range" (CarLights.head_range HEAD_RANGE_MIN ... _MAX m, --headlightrange=<m>), "Tail light glow" (CarLights.tail_strength
 ## 0 ... 2, --tailglow=<k>: tail glow and the red light behind the car) and "Brake light glow" (CarLights.brake_strength
 ## 0 ... 2, --brakeglow=<k>).
 static func add_controls(box: VBoxContainer) -> void:
@@ -371,6 +377,10 @@ static func add_controls(box: VBoxContainer) -> void:
 		if a.begins_with("--headlightstrength="): CarLights.head_strength = clampf(float(a.substr(20)), 0.0, 2.0)
 		if a.begins_with("--headlightrange="):
 			CarLights.head_range = clampf(float(a.substr(17)), CarLights.HEAD_RANGE_MIN, CarLights.HEAD_RANGE_MAX)
+		if a.begins_with("--headlightondelay="):
+			CarLights.head_on_delay = clampf(float(a.substr(19)), 0.0, CarLights.HEAD_AUTO_DELAY_MAX)
+		if a.begins_with("--headlightoffdelay="):
+			CarLights.head_off_delay = clampf(float(a.substr(20)), 0.0, CarLights.HEAD_AUTO_DELAY_MAX)
 		if a.begins_with("--tailglow="): CarLights.tail_strength = clampf(float(a.substr(11)), 0.0, 2.0)
 		if a.begins_with("--brakeglow="): CarLights.brake_strength = clampf(float(a.substr(12)), 0.0, 2.0)
 	var yellow := Color(1, 0.85, 0.3)
@@ -381,8 +391,9 @@ static func add_controls(box: VBoxContainer) -> void:
 	for t in ["Auto (dark scenes and tunnels)", "On", "Off"]: ob.add_item(t)
 	ob.select(CarLights.mode)
 	ob.tooltip_text = ("The car's headlights and tail lights. Auto: always on in the dark scenes (every T variant, TR3, TR4, TR7);\n"
-		+ "elsewhere like a real car's light sensor: on after %.1f s in a tunnel (any length) or CL3's forest, off %.1f s after leaving it.\n"
-		+ "Brake lights glow on every track") % [CarLights.HEAD_AUTO_ON_S, CarLights.HEAD_AUTO_OFF_S]
+		+ "elsewhere like a real car's light sensor: on after the on delay in a tunnel (any length) or CL3's forest,\n"
+		+ "off the off delay after leaving it (both sliders below).\n"
+		+ "Brake lights glow on every track")
 	l.tooltip_text = ob.tooltip_text; l.mouse_filter = Control.MOUSE_FILTER_PASS
 	ob.item_selected.connect(func(i: int) -> void: CarLights.mode = i)
 	var row := HBoxContainer.new(); box.add_child(row); row.add_child(l); row.add_child(ob)
@@ -396,6 +407,14 @@ static func add_controls(box: VBoxContainer) -> void:
 		s.value_changed.connect(func(x: float) -> void: sl.text = on_change.call(x))
 		sl.text = on_change.call(v)
 		var r := HBoxContainer.new(); box.add_child(r); r.add_child(sl); r.add_child(s)
+	mk.call(0.0, CarLights.HEAD_AUTO_DELAY_MAX, 0.05, CarLights.head_on_delay,
+		("Auto only: time the car must spend on tunnel nodes or under CL3's forest roof (without a break)\n"
+		+ "before the headlights switch on; a shorter stay stays dark (%.2f s = default)") % CarLights.HEAD_AUTO_ON_S,
+		func(x: float) -> String: CarLights.head_on_delay = x; return "Headlights on delay %.2f s" % x)
+	mk.call(0.0, CarLights.HEAD_AUTO_DELAY_MAX, 0.05, CarLights.head_off_delay,
+		("Auto only: time the car must spend in the open (without a break) before the headlights switch off;\n"
+		+ "a shorter gap between two tunnels keeps them on (%.2f s = default)") % CarLights.HEAD_AUTO_OFF_S,
+		func(x: float) -> String: CarLights.head_off_delay = x; return "Headlights off delay %.2f s" % x)
 	mk.call(0.0, 2.0, 0.05, CarLights.head_strength, "Headlight beams and lens glow (1 = default)",
 		func(x: float) -> String: CarLights.head_strength = x; return "Headlight strength × %.2f" % x)
 	mk.call(CarLights.HEAD_RANGE_MIN, CarLights.HEAD_RANGE_MAX, 5.0, CarLights.head_range,
