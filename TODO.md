@@ -323,8 +323,8 @@ static reading, not checked by emulation or in the game.
   box fallback without one. Placement by the car origin on the road (tyres 2.3 cm below), scale 1/128 m from the
   EXE's box loader `0x65160`; brake lights by palette index 254 as in the game (`0x66921`); front wheels turned
   (see Modernisation: both wheels, physics angle), 3D tyres in cut-out wheel arches with wells (see
-  Modernisation; replaced the game's "tyres over the body" render group `outside`); low-poly model beyond 50 m depth
-  (`0x66d08`). Left open: police lights not drawn (masks exported); F512TR slot `red` drawn flat
+  Modernisation; replaced the game's "tyres over the body" render group `outside`); the game's low-poly model beyond 50 m
+  (`0x66d08`) is not used (removed 2026-12-09, see docs/GRAPHICS.md). Left open: police lights not drawn (masks exported); F512TR slot `red` drawn flat
   (**assumed**); the `!xxx` palette (VGA 48 ... 71 for the player car, `0x64f78`) **not traced**; compare the look
   with the game (steered wheels in a 3/4 view, the Warrior).
 - [ ] Low-resolution (320x200) view records not considered.

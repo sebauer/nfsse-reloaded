@@ -669,7 +669,7 @@ Reloaded only, both on by default; every knob and the per-track values: [LIGHTIN
 
 ## Car model
 
-`car_mesh.gd` builds the game's high- and low-poly model of the selected car (`<CAR>.CFM`, read by our own
+`car_mesh.gd` builds the game's high-poly model of the selected car (`<CAR>.CFM`, read by our own
 `toolkit/nfsse/cfm.py`; format in toolkit/docs/FORMATS.md "Car models", the game's use in toolkit/docs/EXE.md "Car model") at run time;
 a car change loads its model. From the data and the EXE:
 
@@ -691,11 +691,13 @@ a car change loads its model. From the data and the EXE:
   lean `+0x365` (`car.lean_*`, 30 Hz steps, not interpolated); braking dips the nose, a left turn rolls it to the
   right. Read from the code, the signs follow NFSSE Reloaded's convention (game angles negated); not compared with the
   game. Here that pose drives the suspension below (modernisation).
-- Low-poly model: drawn when the car origin is more than 50 m in front of the camera (camera-space depth, `0x66d08`;
-  never for car slot 2, the police). The chase views are nearer, so the player's car shows it only from far away.
 
 Not as in the game (modernisation, see toolkit/docs/EXE.md "Car model" for what the game does):
 
+- No level of detail: the high-poly model is drawn at every distance. The game switches to a low-poly model of
+  4 ... 6 polygons when the car is more than 50 m in front of the camera (`0x66d08`; never for car slot 2, the police)
+  and draws no car beyond 180 m. The high-poly models have at most 86 polygons (plus our 3D wheels), so the switch
+  would only cost looks. The export still contains the low-poly models.
 - Steered front wheels: NFSSE Reloaded deliberately turns both front wheels in every view by the angle the physics
   gives the front axle (`car.steer_eff`, `0x40e05`: incl. × 1.5 slowly, the speed term and "Fix steering
   overflow"; keys held: 40.5 units = 57° standing, 26.8 = 38° at 140 km/h), drawn at most 35° (a real car's lock), about the kingpin. The game
@@ -747,7 +749,7 @@ Not as in the game (modernisation, see toolkit/docs/EXE.md "Car model" for what 
   tyre top may come down by 1.75 cm + the measured gap between tyre and body (vertical rays; the smaller side of
   the axle; Viper front 3.2 cm, MRX7 7 ... 8 cm, most others 0) and rise by 5 cm; beyond that the pose is scaled
   back (bump stop). In practice about 0.8° pitch (Viper braking 1.6°, its front gap) and 0.8 ... 1° roll; the game's targets reach 1.6 ... 2.3° braking,
-  1.5° accelerating, 3.5° roll. The low-poly model turns as a whole about the same pivot. Trace:
+  1.5° accelerating, 3.5° roll. Trace:
   `verify/suspension.gd` (prints, no check).
 - Heave (visual pseudo-sim, car_mesh.gd `HEAVE_HZ`): the body's height relative to the wheels is a damped spring of
   its own (1.8 Hz, damping ratio 0.4). The body stays where the physics puts it. Above the road plane (drawn
