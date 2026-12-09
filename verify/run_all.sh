@@ -19,7 +19,10 @@
 #   no steering into a car alongside, the horn behind the player only, defend on / off, around a car braking to a stop
 #   or standing, another gap when a car moves into the pass lane late (straight, before a corner), Opponent.prepare's
 #   wiring of the player's car into rc.others, squeezed slowly against the verge: holds the edge with light contacts,
-#   a fast cut-in beside: lifts / brakes; 0 contacts except the light squeeze, never on the shoulder, no NaN),
+#   a fast cut-in beside: lifts / brakes; a close attacker closing fast: defended only while its nose stays behind,
+#   waiting behind cars that block the road without a recovery and recover() ahead of them, a hop during a pass keeps
+#   the plan, the squeeze's lift keeps the profile's braking, standing before oncoming cars arrive;
+#   0 contacts except the light squeeze, never on the shoulder, no NaN),
 #   AI gravel exit (ai_gravel.gd: the AI put onto the AL1 shoulder at 80 / 150 / 220 km/h on a straight and before a
 #   corner: back on the road within 1 s, no spin, no walls, no recovery),
 #   race setup popup (race_setup.gd, on the test ground and on AL1: Duel creates the opponent, strength / rubber band
