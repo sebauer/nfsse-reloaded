@@ -76,12 +76,13 @@ var steer_input := true             # tests: false = the steering angle +0x18 is
 # _update_limits (G x load share x PBS grip, not the weight transfer, not the surface factor, not the track bonus),
 # so the lateral force (slip curve x limit), the friction circle and the brake force (pedal x (lim_f + lim_r))
 # follow; plus the total lateral cap lat_max (0x40f52) and the braking cap brake_max (0x40ec2), which would otherwise
-# keep the boosted axles at the PBS values. Set only by the AI driver after the finish line of an open road (stops
-# within about 150 m instead of 440); the player never sets it. 1.0 = the game: every multiply is skipped (bit-identical).
+# keep the boosted axles at the PBS values. Set only by the AI driver: after the finish line of an open road
+# (FINISH_GRIP: the AL1 Viper stops in about 215 m instead of 440) and by its rubber band while behind the player (up
+# to 1 + RB_GRIP_BEHIND); the player never sets it. 1.0 = the game: every multiply is skipped (bit-identical).
 var grip_scale := 1.0
 # Reloaded addition (not the game): POWER SCALE. Multiplies the engine's positive drive force (_engine, 0x3ed68: torque
 # table x pedal, or the first-gear launch term) before drive_scale; engine braking and drag are not touched. Set only
-# by the AI driver's rubber band (ai_driver.gd: up to +15 % while far behind the player); the player never sets it.
+# by the AI driver's rubber band (ai_driver.gd: up to + RB_POWER_BEHIND, 12 %, on straights while far behind the player); the player never sets it.
 # 1.0 = the game: the multiply is skipped (bit-identical). reset() puts it back to 1.0.
 var power_scale := 1.0
 # Reloaded deviation (not the game): DIRECT ANALOG INPUT. The game shapes every input with ramps / rate limits (keys

@@ -114,7 +114,8 @@
 ##   still DEF_FAST_LEN car lengths behind then, never outside the alongside limits. One move per attack: no re-target,
 ##   and no new defence against that car (_def_lock) until it dropped back, got past, or the AI is past the corner.
 ##   Speed has priority (owner 2026-12-08): no speed cap from a defence (_path_cap skips DEFEND), no extra grip budget:
-##   the move is a normal MOVE_ACCEL merge within the driver's own limits (strength_eff).
+##   the move is a normal MOVE_ACCEL merge within the driver's own limits (the racecraft budgets use ai.strength, not
+##   the rubber band's strength_eff).
 ## - Horn (as the game's 0x79d0a, checked every HORN_CHECK ticks with the planner): behind a player's car by whole
 ##   nodes g >= 1, in the same lane (the cars' widths overlap across the road), and |speed| > HORN_V_PER_NODE x g
 ##   m/s (gap below 0.3 s at 6 m per node). One honk at a time, HORN_LEN + random(HORN_RAND) ticks (0x80a60); the next
@@ -276,7 +277,8 @@ var defend := DEFEND_DEFAULT
 var plan := Plan.NONE
 var plan_t := 0.0                  # target lateral of the plan (m right of the node line)
 var plan_car: CarModel = null      # the car passed / defended against / kept clear of
-var plan_end := 0.0                # DEFEND: where the plan ends (fractional node, as AiDriver.car_f): its fade-out's end
+var plan_end := 0.0                # DEFEND: where the plan ends (fractional node, as AiDriver.car_f): before a corner its
+                                   # braking point (or the move's end), on a straight _def_hold_end; NAN = not known yet
 var cap := INF                     # target speed cap this tick (m/s; INF = none), AiDriver.inputs
 var cap_dec := 0.0                 # deceleration that goes with it (m/s^2, feed-forward of the brake pedal)
 var cap_brake := INF               # brake pedal limit of the cap (0..1; INF: none, 0: a lift, the throttle off only)
@@ -1182,7 +1184,7 @@ func _try_pass(ai: AiDriver, b: Dictionary, again := false) -> void:
 ## its push held from the meeting on until it is past, as _pass_refresh moves the window's end with the car): at most its
 ## profile and the path's curve limit (v_for_curv of the line's curvature + the path's own, as _path_cap) with the braking
 ## run-up (0.8 x strength x the braking deceleration), speeding up from its speed now at full throttle (the calibrated
-## acceleration, as _def_ref). The car: at its lateral place `lp` (as the pass path assumes), at most the AI's profile +
+## acceleration a0 (1 - v^2 / vtop^2)). The car: at its lateral place `lp` (as the pass path assumes), at most the AI's profile +
 ## its deficit to it now (a car slower than the line keeps that), speeding up from its speed now as the AI could (the
 ## same car assumed). Line progress = 1.25 x speed / the path length factor (1 + curvature x the shift from the line:
 ## the outside of a corner is longer, the inside shorter). Returns the AI's line metres until it is past (its rear
@@ -1227,7 +1229,7 @@ func _gains(ai: AiDriver, o: Dictionary, pp: Dictionary, v: float, tol: float) -
 		fo[m] = clampf(1.0 + ai.curv[n] * (o.lp - line), 1.0 - GAIN_FAC, 1.0 + GAIN_FAC)
 	for m in range(nn - 2, -1, -1):
 		va[m] = minf(va[m], sqrt(va[m + 1] * va[m + 1] + 2.0 * ab * (dd[m + 1] - dd[m]) / CarModel.POS_SCALE))
-	# full-throttle acceleration (as _def_ref): a0 (1 - v^2 / vtop^2)
+	# full-throttle acceleration (calibrated): a0 (1 - v^2 / vtop^2)
 	var vt := float(ai.cal.vtop)
 	var x := minf(AiDriver.PERF_V / vt, 0.99)
 	var a0 := vt * 0.5 * log((1.0 + x) / (1.0 - x)) / maxf(float(ai.cal.get("t_acc", 10.0)), 1.0) * ai.car.power_scale

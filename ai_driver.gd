@@ -23,7 +23,7 @@
 ##   (nothing past it limits the speed before it: no stop, no curve, crest or flight caps there), so the car crosses
 ##   the line flat out if the road before it allows; past the line it brakes to a stop wherever it comes to rest
 ##   (_past_line), still following the line, with much more grip (CarModel.grip_scale = FINISH_GRIP, a Reloaded
-##   addition: stops in about 150 m); no recovery there.
+##   addition: AL1 Viper stops in about 215 m); no recovery there.
 ## - Rejoin (Reloaded's own): the steering follows a reference = line + offset + a lateral shift that starts at the
 ##   car's place and heading and merges smoothly back to 0 (quintic, length from the speed and a lateral acceleration
 ##   budget REJOIN_ACCEL). Captured only on real disturbances: the start and a recovery, during and after car-to-car
@@ -257,7 +257,6 @@ var rj_len := 0.0                  # merge length (m); 0 = no merge running
 var rj_end := 0.0                  # shift at the end of the merge (m; 0 = the line; else a gravel exit's first stage
                                    # ends here at the usable range's edge, then the soft merge from there)
 var rj_exit := false               # a gravel exit's first stage runs (starts off the road: not clamped to the edges)
-var exits := 0                     # gravel exits since restart
 var _ref_clamped := false          # the reference stood at an edge this tick (EDGE_MARGIN)
 var _touch := 0                    # ticks left after any car-to-car contact (contact()): the yaw trim does not integrate
 var rejoins := 0                   # captures since restart (the start, pushes off the line, offset changes)
@@ -271,7 +270,6 @@ var lz_f0 := 0.0                   # the window to the line: its start (fraction
 var lz_len := INF                  # ... and length (m); predicted every tick until the car reaches it (lz_fixed)
 var lz_fixed := false
 var lz_need := -1.0                # the node that needs the line (window end); -1 none within LAZY_SCAN
-var lz_takes := 0                  # times the side was taken since restart (the start counts)
 var _lz_k := {}                    # node -> curvature of the path at lz_t (AiRacecraft.k_lat), for the current lz_t
 var _lz_check := 0
 var _tko := {}                     # node x 256 + speed -> the car flies there (_flies, lazy line)
@@ -288,7 +286,6 @@ var crossed := false               # open roads: the car has been past the finis
 var dbg := {}
 # rubber band state
 var player_prog := NAN             # the player's place in nodes (unwrapped like progress on circuits); NAN = none
-var player_v := 0.0
 var player_neutral := true         # the player stands, crashed or finished: no rubber band
 var rb_gap := 0.0                  # m, + = this car ahead of the player
 var rb_k := 0.0                    # filtered effect: -1 = full hold back (far ahead) ... +1 = full catch up (far behind)
@@ -481,11 +478,11 @@ func restart() -> void:
 	laps = 0; lap_ticks = PackedInt32Array(); _lap_start = 0; ticks = 0; finished = false; crossed = false
 	car.grip_scale = 1.0
 	launching = car.selector != 3 and absf(car.v_long) < 0.5; launch_run = false; _held = false; steer_corner = 0.0
-	rj_len = 0.0; rj_end = 0.0; rj_exit = false; exits = 0; _touch = 0; rejoins = 0; _rj_pending = true; _offset_prev = offset; _rj_contact = 0; _rj_was_off = false; _rj_air = 0; _rj_crash = false; _rj_pre = 0.0
+	rj_len = 0.0; rj_end = 0.0; rj_exit = false; _touch = 0; rejoins = 0; _rj_pending = true; _offset_prev = offset; _rj_contact = 0; _rj_was_off = false; _rj_air = 0; _rj_crash = false; _rj_pre = 0.0
 	rb_k = 0.0; rb_far = 0.0; rb_gap = 0.0; player_prog = NAN; player_neutral = true
 	if rubber: car.power_scale = 1.0
 	rc.reset()
-	lz_on = false; lz_fixed = false; lz_need = -1.0; lz_takes = 0; _lz_check = 0
+	lz_on = false; lz_fixed = false; lz_need = -1.0; _lz_check = 0
 
 ## The usable range of the line per node (car centre, m from the node, + = right): the verges less LINE_MARGIN; with
 ## keep_lane on an open road the right-hand outer lane only. Later stages (traffic) can narrow lat_lo / lat_hi further
@@ -1174,7 +1171,6 @@ func _exit(f: float, a: float, m: float, v: float, side: int) -> void:
 	var amp := a - end
 	var mmax := (2.0 if m * amp < 0.0 else 0.5) * absf(amp) / len
 	rj_amp = a; rj_end = end; rj_slope = clampf(m, -mmax, mmax); rj_f0 = f; rj_len = len; rj_exit = true
-	exits += 1
 
 ## Lateral budget of a gravel exit at speed v (m/s^2): EXIT_GRIP x (strength x the calibrated lateral limit x the grip
 ## of the surface the car is on x CarModel.grip_scale - the line's largest curve over the next EXIT_CURVE_T x v^2), at least
@@ -1376,7 +1372,7 @@ func lazy_resume(f: float, h: float) -> void:
 func _lazy_take(f: float, h: float, v: float) -> bool:
 	lz_t = h; _lz_k.clear(); lz_fixed = false
 	if not _lazy_plan(f, v, true): return false
-	lz_on = true; lz_takes += 1
+	lz_on = true
 	return true
 
 ## The window: the first node ahead that needs the line (_lazy_need), the blend's length for the move from lz_t to the
@@ -1592,7 +1588,6 @@ func _watch() -> void:
 ## The player's place for the rubber band (once per drawn frame is enough): fractional node `f` (node_f), speed `v`
 ## (m/s), `neutral` = crashed or finished (standing below RB_PLAYER_STAND counts too).
 func set_player(f: float, v: float, neutral := false) -> void:
-	player_v = v
 	player_neutral = neutral or absf(v) < RB_PLAYER_STAND
 	if road.closed:
 		var n := float(road.count)
@@ -1637,14 +1632,10 @@ static func _lat_mean(c: Dictionary) -> float:
 		if CAL_SPEEDS[i] >= 20.0 and CAL_SPEEDS[i] <= 60.0: s += float(c.lat[i]); n += 1
 	return s / maxf(n, 1)
 
-## Rubber band factors now: effective strength (ahead; behind the strength stays and the grip rises: grip_eff),
-## target speed cap (x top speed), engine power (CarModel.power_scale).
+## Rubber band factors now: effective strength (ahead; behind the strength stays and the grip rises:
+## CarModel.grip_scale), target speed cap (x top speed), engine power (CarModel.power_scale).
 func strength_eff() -> float:
 	return lerpf(strength, strength_lo, -rb_k) if rb_k < 0.0 else strength
-
-## Behind: the grip the profile blend is planned for (= CarModel.grip_scale while the rubber band acts).
-func grip_eff() -> float:
-	return lerpf(1.0, grip_hi, rb_k) if rb_k > 0.0 else 1.0
 
 ## Ahead: (1 - rb_speed_ahead (+ RB_SPEED_STRONG by rb_strong)) x |k|, less RB_SPEED_FAR x rb_strong x rb_far.
 func speed_factor() -> float:
