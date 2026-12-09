@@ -25,7 +25,7 @@ func _init() -> void:
 		var lat := road.lateral(car.segment, car.pos) - 2.0
 		car.steer = -clampf(he - lat * 1.5, -27.0, 27.0)
 		car.step(dt, 1.0, 0.0, 0.0)
-		m.update(car, dt, null)
+		m.update(car, dt)
 		var cl := car.render_clearance()
 		var air := cl > CarMesh.AIR_EPS
 		if air and not was_air: air_s = ""; n = 0

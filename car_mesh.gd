@@ -1209,7 +1209,7 @@ func _update_probe(dt: float) -> void:
 ## Per drawn frame: body lean, steering, wheel roll and brake lights from the
 ## car's state. Wheel speed: the road speed (+0x68) for free wheels, the engine's road speed (+0x6c, above it while
 ## the wheels spin) for the driven axle, 0 while the axle is locked (0x3f56c). In the air the wheels keep that speed.
-func update(car: CarModel, dt: float, _cam: Camera3D) -> void:
+func update(car: CarModel, dt: float) -> void:
 	# body lean (0x66dd9): the game draws the whole model, wheels included, with pitch + lean +0x369 and roll + 3/4
 	# of lean +0x365 (the body shake is already in the parent's basis). Here that pose is the target of the
 	# suspension spring, which tilts only the sprung part (SPRING_HZ). Game angles are the negated Reloaded ones.

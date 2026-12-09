@@ -1504,7 +1504,7 @@ func _process(dt: float) -> void:
 	game_hud.step(dt, car, road, not cockpit.visible)       # tachometer and map outside the cockpit view
 	_place_panels()                                         # below the HUD's bar (start lights, F8)
 	_tunnel_light(dt)
-	if car_mesh != null: car_mesh.update(car, dt, cam)      # lean, suspension, wheels, brake lights
+	if car_mesh != null: car_mesh.update(car, dt)      # lean, suspension, wheels, brake lights
 	else:
 		for w in body.get_children():
 			if w.name.begins_with("wheel_f"): w.rotation.y = deg_to_rad(car.steer_eff * 360.0 / 256.0)

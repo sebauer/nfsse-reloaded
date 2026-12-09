@@ -697,7 +697,7 @@ Not as in the game (modernisation, see toolkit/docs/EXE.md "Car model" for what 
 - No level of detail: the high-poly model is drawn at every distance. The game switches to a low-poly model of
   4 ... 6 polygons when the car is more than 50 m in front of the camera (`0x66d08`; never for car slot 2, the police)
   and draws no car beyond 180 m. The high-poly models have at most 86 polygons (plus our 3D wheels), so the switch
-  would only cost looks. The export still contains the low-poly models.
+  would only cost looks. The asset build leaves the low-poly models out (`cfm.py --no-low`).
 - Steered front wheels: NFSSE Reloaded deliberately turns both front wheels in every view by the angle the physics
   gives the front axle (`car.steer_eff`, `0x40e05`: incl. × 1.5 slowly, the speed term and "Fix steering
   overflow"; keys held: 40.5 units = 57° standing, 26.8 = 38° at 140 km/h), drawn at most 35° (a real car's lock), about the kingpin. The game
@@ -774,7 +774,7 @@ sun shadows of the track and of the car itself, ambient, tunnel light) and gives
   shapes) gives every texel a class: paint, glass, trim (black plastic, grilles, underside), chrome (chrome,
   headlights), rubber, light (lamp lenses). Format: toolkit/docs/FORMATS.md "Car material maps". At load each
   texture's entry is rasterised into a class-id texture of the texture's size (nearest). Written by
-  `python3 toolkit/nfsse/car_materials.py suggest cars/model/<CAR> materials/<CAR>.json` (colour heuristic: near
+  `python3 toolkit/nfsse/car_materials.py suggest --no-low cars/model/<CAR> materials/<CAR>.json` (colour heuristic: near
   black = trim, grey = glass (darker grey = trim), bright grey = chrome, saturated red/orange/yellow away from the
   paint colour and the tail-light texels = light, the rest paint; white, silver and black cars by the grey value of
   the paint) and corrected by hand: `regions` (rectangles or polygons in UV or, with `"px": true`, in texels) are
@@ -784,10 +784,10 @@ sun shadows of the track and of the car itself, ambient, tunnel light) and gives
   number plates); ANSX, CZR1, LDIABL, P911 rebuilt paint-first (the artists shaded
   the lower body darker, which the heuristic took for trim or glass): the grid keeps only the heuristic's lights,
   everything else is paint, and regions on the model's own quads carve out windows (glass), intakes, grilles,
-  number plates and the Diablo's engine-cover louvres (trim), headlights / exhausts (chrome), lamp lenses (light)
-  and on the low-poly side textures the painted wheels (rubber); TRAFFC, TSUPRA are the heuristic's
-  proposal, not checked by hand; MRX7 too, except glass regions for the rear window and windscreen (high and low
-  poly: the heuristic read their dark middles as trim, which split the rear window into three parts). A car without a map
+  number plates and the Diablo's engine-cover louvres (trim), headlights / exhausts (chrome) and lamp lenses
+  (light); TRAFFC, TSUPRA are the heuristic's
+  proposal, not checked by hand; MRX7 too, except glass regions for the rear window and windscreen
+  (the heuristic read their dark middles as trim, which split the rear window into three parts). A car without a map
   is drawn as paint everywhere (lit, with the paint values).
 - Shaders: `BODY_LIT_SHADER` / `TYRE_LIT_SHADER` use Godot's standard lighting (sun, its shadows with the
   soft-shadow and shadow-distance settings, ambient, environment radiance), so a level, sunlit surface shows the
