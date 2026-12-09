@@ -186,7 +186,9 @@ static reading, not checked by emulation or in the game.
   profile instead of calling a shared function: a change of the bank bonus in car_model.gd would leave the AI's
   corner speeds planned for the old grip. Move the formula into one static function both use. (The steering already
   follows the live bonus: `_grip_factor` reads `lim_front` / `grip_bonus` every tick, so less bank grip later only
-  means less steering gain there; the planned speed is what would be wrong.)
+  means less steering gain there; the planned speed is what would be wrong.) `AiDriver._bonus_ahead` (the grip
+  bonus at the car's speed on its node and the next, for the steering's lateral budget) is a second copy of the same
+  formula and must move into the shared function too.
 - [ ] Car-to-car collisions to check in the game (owner): feel of rear / side / head-on hits, the yaw gains (see the
   item below; 1.5 on the side / for hard hits: a corner hit at 12 m/s turns the hit car ~45 ... 60°), `FRICTION` (0.4), `CRASH_IMPULSE` (20), the sound slots (33 / 34 /
   36) and the body shake; all constants in docs/PORT_STATUS.md "Car-to-car collisions".
@@ -211,9 +213,11 @@ static reading, not checked by emulation or in the game.
   pusher's nose), `END_V_LO` / `END_V_HI` (from which speed difference a hit from behind spins).
 - [x] AI racecraft (2026-12-07, `ai_racecraft.gd`, docs/AI_DRIVER.md "Racecraft"): avoid, pass on the side with room
   (the next corner's side preferred), follow (tight since 2026-12-08) when there is none, never steer into a car alongside,
-  the game's horn (`0x79d0a`, slot 65 of `O<car>MB`, own channel), defend once to the inside per corner (switchable:
-  `--nodefend`, Configure Race "Opponent defends", default on). Check `verify/ai_racecraft.gd` (in run_all.sh).
-  Driving alone unchanged. The AI still does not react to a contact itself (`CarCollision.last_events`).
+  the game's horn (`0x79d0a`, slot 65 of `O<car>MB`, own channel), defend (since 2026-12-08 a short door-closing move
+  against a real attack, before a corner and on straights; switchable: `--nodefend`, Configure Race "Opponent defends",
+  default on). Check `verify/ai_racecraft.gd` (in run_all.sh). Driving alone unchanged. Contacts: main.gd passes each
+  of `CarCollision.last_events` to `AiDriver.contact()`: the reference follows the push for a few ticks and merges back
+  (rejoin), the yaw trim pauses; a light contact (`CONTACT_LIGHT_J`) leaves the reference on its track.
 - [ ] To check in the game (owner): racecraft against the player: passes (`PASS_MARGIN` 0.5 m since 2026-12-08, the pass a
   shifted racing line, `MOVE_ACCEL` 3 m/s²,
   `PASS_TRIGGER_T` 3 s), tight following (`FOLLOW_GAP` 1 m, `FOLLOW_REACT` 0.2 s; 2026-12-08: no fixed gap, brakes only

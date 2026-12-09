@@ -24,7 +24,9 @@ opponent starts at race clock 310 like the game's, 0x7d0a7). Without `--opponent
 
 ## Rules
 
-- Only the driver's control quantities while driving: no teleporting, no writes to position, speed or heading.
+- Only the driver's control quantities while driving: no teleporting, no writes to position, speed or heading, with
+  one exception: the recovery (below, "Recovery": stuck, crashed, turned the wrong way or off the road data) places
+  the car back on the road.
 - The driver is decoupled from every player input path (keys and their ramps, the gamepad's direct analog input, the
   stick table `analog_target`, the shift keys). It uses CarModel's **driver interface** (Reloaded's own, for a
   non-human driver):
@@ -117,7 +119,8 @@ partly). `build_ms` holds it; `verify/ai_drive.gd` prints it.
 braking limits (`Opponent.strength`: race setup, `--strength=`, the game panel's live slider, section "Opponent /
 rubber band"). 0.98 (not the default: 0.95 leaves margin) is the highest value with 0 wall ticks and 0 recoveries in all 128 runs (8 cars × 16 tracks,
 `verify/ai_drive.gd --all`) both plain and with the rubber band's behind boost (`--all --behind`: a scripted player
-always 300 m ahead, k = +1, grip × 1.12 with its profile, power × 1.12 on straights). Before / after the stability fixes
+always 300 m ahead, k = +1, grip × 1.12 with its profile, power × 1.12 on straights; measured with the knobs of
+2026-12-07, the grip default is 0.13 since 2026-12-08). Before / after the stability fixes
 of 2026-12-07 (rejoin captures, understeer, steering gain with the grip, course, front peak angle, see "Control",
 "Understeer", "Rejoin"):
 
@@ -512,7 +515,7 @@ the drag, AL3 grip 0.3, tracks from 4 on grip 1.2) costs up to 17 m/s at 220 km/
   at most 1) × `CarModel.grip_scale` − the line's largest curvature over the next `EXIT_CURVE_T` 1 s of travel × v²),
   at least `REJOIN_ACCEL`, length at least `EXIT_LEN_MIN` 10 m; then (value and slope continuous, curvature 0 at the
   joint) the soft merge from that edge to the line with `REJOIN_ACCEL` as before. `rj_end` holds the first stage's end
-  shift (0 = the line), `rj_exit` that it runs, `exits` counts them.
+  shift (0 = the line), `rj_exit` that it runs.
 - The reference is clamped to the road (`_clamp_ref`, `EDGE_MARGIN`) every tick, along the edge's direction and curve
   (`k_lat`) where it binds, except during an exit's first stage (it starts at the car's place off the road and leaves it
   by the shortest way). In practice it binds only for an `offset` beyond the edges: the line and racecraft's targets
@@ -626,11 +629,11 @@ Why the rework: the first version helped the AI behind only on straights (+25 % 
 stayed at strength 0.85 (8 % under the calibrated limit), and ahead its straight cap started at 30 m and reached only
 12 % at 250 m. In the game (the author, same car) the AI raced away on straights or stayed level and was
 disproportionately slow in corners. Now behind it gains in corners as well as on straights (grip and power, with the owner's knobs about evenly: TR1 at 0.95 +3.1 % / +3.3 %), ahead it loses on straights too, and
-the base strength is 0.98 (0.88 when this was tuned). As in the original, both act on corners and straights, but physically: grip, engine power
+the base strength is `STRENGTH_DEFAULT` 0.95 (0.88 when this was tuned, 0.98 for a while). As in the original, both act on corners and straights, but physically: grip, engine power
 and the planned speeds, never a speed write.
 
 - Gap = (the AI's progress − the player's) × 6 m per node, + = the AI ahead. The player's place comes from
-  `Opponent.frame` every drawn frame (`AiDriver.set_player`: fractional node, speed, crashed / finished), unwrapped
+  `Opponent.prepare` every drawn frame (`AiDriver.set_player`: fractional node, speed, crashed / finished), unwrapped
   like the AI's progress on circuits (a lapped player counts as a lap behind).
 - Effect k (−1 ... +1, + = catch up) = −sign(gap) × smoothstep(`rb_dead`, `rb_full`, |gap|), followed with a
   first-order lag of `rb_tau` s. Neutral (target 0, decays with the lag; set to 0 at once past the AI's finish line):
@@ -644,10 +647,10 @@ and the planned speeds, never a speed write.
   far = smoothstep(`rb_full`, `RB_FAR`, gap), filtered like k; s = `rb_strong`, how much the opponent's car outperforms
   the player's: perf_adv = (vtop_AI / vtop_player × t_player / t_AI × lat_AI / lat_player)^(1/3) − 1 from both cars'
   calibration (top speed, time 0 ... 160 km/h of the calibration's full-throttle run, mean lateral limit 20 ... 60
-  m/s), s = clamp(perf_adv / `RB_PERF_FULL`, 0, 1). Equal cars (s = 0): 0.82 × the AI's top speed from 180 m. Clearly
-  faster AI car (s = 1): 0.74 from 180 m, down to 0.59 from 800 m, of the player car's top speed (a cap of the
+  m/s), s = clamp(perf_adv / `RB_PERF_FULL`, 0, 1). With the defaults: equal cars (s = 0): 0.88 × the AI's top speed from
+  250 m. Clearly faster AI car (s = 1): 0.80 from 250 m, down to 0.65 from 800 m, of the player car's top speed (a cap of the
   Diablo's own 90.5 m/s would never bind against an RX-7 at 70.8). `AiDriver.set_player_car(pbs)` computes it;
-  `Opponent.frame` calls it with the player's car (`player.pbs`) whenever the player's car name changes (the
+  `Opponent.prepare` calls it with the player's car (`player.pbs`) whenever the player's car name changes (the
   calibration is cached per car: about 150 ms the first time). Examples: Diablo vs RX-7 +15 % (s 1.0), Viper vs RX-7
   +15 %, F512TR vs RX-7 +21 %, RX-7 vs Diablo −13 % (s 0).
 - Behind (k > 0): more grip: `CarModel.grip_scale` = lerp(1, `grip_hi`, k), `grip_hi` = 1 + `rb_grip_behind`, and the
@@ -691,9 +694,10 @@ and the planned speeds, never a speed write.
 | `RB_POWER_LAT` | 0.3, 0.6 | straightness ramp for the power (share of the lateral limit used by the curve ahead) |
 | `RB_PLAYER_STAND` | 2 m/s | the player slower than this: neutral |
 
-The defaults since 2026-12-07 are the owner's slider values (tuned live at strength 0.88; kept with the default
-strength 0.98). Tuning (try it live in the panel section, then bake the values into the constants): the AI never comes back from
-behind → raise `rb_grip_behind` (corners; above about 0.12 the corner speeds get visibly unreal) or `rb_power_behind`
+The defaults are the owner's slider values (2026-12-07 tuned live at strength 0.88; retuned 2026-12-08 with the
+default strength `STRENGTH_DEFAULT` 0.95: `rb_full`, `rb_tau`, `rb_strength_ahead`, `rb_speed_ahead`, `rb_grip_behind`). Tuning (try it live in the panel section, then bake the values into the constants): the AI never comes back from
+behind → raise `rb_grip_behind` (corners; from about 0.12 on the boosted corner speeds start to look too fast: the default
+0.13 is the owner's accepted choice of 2026-12-08, go higher only with care) or `rb_power_behind`
 (straights) or lower `rb_full`; too visible a catch-up → the other way round. The AI too slow in front → lower
 `rb_speed_ahead` (straights) / `rb_strength_ahead` (corners); it runs away in front → raise them (for a clearly faster
 AI car `RB_SPEED_STRONG` / `RB_SPEED_FAR`). Oscillating around the dead zone → raise `rb_tau` or `rb_dead`. The corner /
@@ -702,10 +706,10 @@ straight balance is what `verify/rubber_band.gd` prints per case ("AI gains … 
 Measured (`verify/rubber_band.gd`, Viper; the scripted player = the AI's own run without the rubber band shifted by
 300 m, so without it the gap stays 300 m). Gap every 10 s (m); the time the AI gains against its run without, split
 into corners (a node where the base profile is below 0.98 × the top speed: a corner or its braking) and straights,
-in s and in % of the time spent there. Before: the first rework's constants at strength 0.85; now: the defaults above
-at 0.88.
+in s and in % of the time spent there. Before: the first rework's constants at strength 0.85; "now": the defaults of
+2026-12-07 at 0.88 (not the current defaults; measured with the old settings, not repeated since).
 
-| | before (0.85, power 0.25, strength behind 0.95, cap 0.12 at 30 ... 250 m) | now (0.88, grip 0.08, power 0.08, cap 0.18 at 20 ... 150 m) |
+| | before (0.85, power 0.25, strength behind 0.95, cap 0.12 at 30 ... 250 m) | "now" 2026-12-07 (0.88, grip 0.08, power 0.08, cap 0.18 at 20 ... 150 m) |
 |---|---|---|
 | AL1, player 300 m ahead (AI behind), 60 s | −293 −233 −167 −132 −165 −138; corners +0.20 s (+2.5 %), straights +1.97 s (+3.9 %) | −288 −260 −233 −209 −220 −192; corners +0.33 s (+4.2 %), straights +1.13 s (+2.2 %) |
 | AL1, player 300 m behind (AI ahead) | +300 +300 +272 +206 +154 +142; corners −0.30 s (−3.7 %), straights −1.93 s (−4.0 %) | +300 +298 +222 +104 +63 +80; corners −0.17 s (−2.1 %), straights −2.97 s (−6.3 %) |
@@ -725,7 +729,7 @@ the straights (AL1 down to 63 ... 80 m). AL1 has few corners by this measure (8 
 taken at full speed.
 
 Mismatched cars on AL1, 150 s, both from the same grid place, the player = the other car's AI run without the rubber
-band (same strength); gap every 10 s (m):
+band (same strength); gap every 10 s (m); measured 2026-12-07 with the settings of then (strengths as in the header):
 
 | | without the rubber band (0.88) | before (0.85) | now (0.88) |
 |---|---|---|---|
@@ -1058,8 +1062,10 @@ the AI drove a different line all the time and the owner, just following, got th
 follower 10 m behind, +1.5 m/s: 8 defences per lap, e.g. nodes 1015 ... 1061 1.75 m off the line for about 300 m; at
 1105 a shift towards the inside of the next corner while still in a corner, i.e. towards the outside of the current one).
 
-**Attacker**: the nearest car behind, bumper gap `DEF_NEAR` 2 m (closer: beside, the alongside rule's) ... `DEF_RANGE`
-60 m. Its place across the road is measured against the AI's **own track** (`track_at`: the AI's lateral where it
+**Attacker**: the nearest car behind, bumper gap `DEF_NEAR` 2 m ... `DEF_RANGE` 60 m. A car closer than `DEF_NEAR`
+whose bumpers do not overlap the AI's yet (0 ... 2 m behind) is deliberately neither an attacker nor alongside (since
+bfde1c9: a car behind counts as alongside only once its front reaches the AI's rear): the AI keeps its line, and the
+one coming from behind keeps clear (owner's rule). Its place across the road is measured against the AI's **own track** (`track_at`: the AI's lateral where it
 crossed each node, `_track`, interpolated between ticks and kept also in the air; `rel`, m, + = right, and its rate
 `relv` filtered by `REL_VF` 0.3 per tick), not against the racing line: a follower in the AI's slipstream is in its track
 whatever line (lazy side, plan) the AI drives. **Triggers** (checked every tick while no plan runs):
@@ -1149,7 +1155,8 @@ opponent's tick (`CarSound.ai_horn`, docs/PORT_STATUS.md "Sound"). Not taken: th
 human stopped by the police) and its open-road flag `[0x5bb80]` (meaning not known); one honk at a time per AI (the
 game: in the whole race; one opponent here).
 
-**Check** (`verify/ai_racecraft.gd`, in run_all.sh; Viper strength 0.85 on AL1, scripted cars moved kinematically
+**Check** (`verify/ai_racecraft.gd`, in run_all.sh; Viper strength 0.85 on AL1, cases p, q, t, u: CZR1 at
+`STRENGTH_DEFAULT`, partly on AL2; scripted cars moved kinematically
 along the road, ticked like main.gd's lockstep with the collisions):
 
 | case | result |
@@ -1325,6 +1332,9 @@ direct write to the car's position. Knocked-over props stay knocked over.
 
 ## Measured (headless, `verify/ai_drive.gd`, strength 0.85, 2026-12-07; at 0.88 see "Speed profile")
 
+Measured with the settings of then (strength 0.85, before the later driver changes); not repeated at the current
+default `STRENGTH_DEFAULT`.
+
 | | stage 1 | stage 2 | stage 2 + driver interface (direct control, steering fixes) | EXE grid (node 20) + rejoin, no start blend |
 |---|---|---|---|---|
 | Viper AL1 (start to the stop past the finish; since 2026-12-07 flat out over the line, 169.1 s) | 179.4 s, 0 wall ticks | 167.9 s, 0 wall ticks | 167.7 s, 0 | 164.2 s, 0 (164.2 before it) |
@@ -1368,4 +1378,9 @@ below 20 m/s (9.3 at 15 m/s, really 15 ... 17). `strength` 0.85 costs 8 % corner
   plans, the path cap below the car's speed for 14 ticks, 27 shoulder ticks; before the margin rule the same, 20.3 s);
   1 m off-centre now 11.0 s (before 19.0 s). In the air (and crashed) it drops its plan, so a cut just before a crest can still end in a contact.
   A contact itself is handled by the rejoin (the reference follows the push and merges back).
+- Rubber band neutral while the AI is behind: when it goes neutral (the player crashed, slower than `RB_PLAYER_STAND`
+  2 m/s, or finished) the behind grip boost (`CarModel.grip_scale`) decays with `rb_tau` 0.5 s, so within about 1 s,
+  while the profile blend falls back with the same k. An AI at an apex at the boosted profile may then be too fast for
+  the grip left and run wide. A potential glitch, not observed in the game yet; deliberately left as is (owner
+  2026-12-09).
 - The opponent's model ignores the tunnel look (`set_daylight`) and live changes of the car material settings.
