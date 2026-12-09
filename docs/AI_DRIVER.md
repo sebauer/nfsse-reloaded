@@ -1678,6 +1678,47 @@ zones 2 ... 3 m/s under it, and it used only 9 ... 11 m/s² (60 ... 70 % of the 
 lateral limit itself is right from 20 m/s on (17.2 ... 18.0 m/s² for any slip criterion up to 30°) and too low only
 below 20 m/s (9.3 at 15 m/s, really 15 ... 17). `strength` 0.85 costs 8 % corner speed by design (1.0: AL1 −5 s).
 
+## Drive log (2026-12-09)
+
+To see what the AI did and why, the player's drive log (README "Drive log", `--drivelog[=<path>]` or the physics panel's
+checkbox; files in `user://`, macOS `~/Library/Application Support/Godot/app_userdata/NFSSE Reloaded/`) carries the
+opponents too. Start it before the race (or press `R` while logging): the replay needs a race start in the log.
+Read only: the race is bit for bit the same with and without it. About 1.4 MB per minute.
+
+- **Columns** (appended; the player's old columns stay first): `clock` (race clock before the tick's advance), `x z
+  heading vx vz yaw height crashed` (the player after its tick, before the collisions), `p_state` (its exact state for
+  the replay: base64 of float64, main.gd `drivelog_pstate`), `frame` (drawn frame of the lockstep; a new number = the
+  opponents' `prepare()` ran before this tick). Per opponent, prefix `o0_`: `x z heading v vlat seg f lat line off_line
+  ref` (place, speed, fractional node, lateral, the racing line there, the reference it steers to), `thr brk steer gear
+  hold`, `kind` (as the AI lines show it: line / pass / alongside / defend / blocked road / merge back), `plan_t
+  plan_car why def_why block` (target lateral, the car, racecraft's cap / plan reason, the defence's reason, the blocked
+  stage), `cap follow_cap path_cap target` (lowest cap, the two caps, `target_at` = profile with the rubber band),
+  `rb_k rb_gap strength grip power speed_f` (rubber band), `gap dlat closing rel` (the player against it: bumper gap
+  along the road, < 0 overlapping; lateral player − AI; closing speed, + = the gap shrinks; `behind` / `rear` (its
+  front behind the AI's centre: the AI owns its line) / `alongside` / `ahead`), `state` (exact, for the replay).
+  Missing values are empty.
+- **Events** `#ev <tick> <kind> key=value ...` (after the data line of that tick; `grep '^#ev'`): `start` (log start,
+  `fresh=1` when nothing has ticked yet) and `restart` (race start, `R`, a new road or strength) with the opponent's
+  exact grid place, random states and settings; `green`, `go o0` (the AI released), `plan` (every plan change: from ->
+  to, target, car, why, block; followed by a `#path` line), `defend` (every new decision of `def_corners`, the declined
+  ones too: nose / late / closed / alongside), `contact` (impulse, crash), `recover o0`, `reset player` (R or left the
+  road), `finish`, `settings` (strength / rubber band / defend / knobs changed during the race).
+- **Marker**: key `Q` writes `#mark <tick>` (after that tick), a `#snap` line (plan, racecraft and rubber band text) and
+  a `#path` line, flushes the file and shows "Marker n set" at the top of the screen.
+- **Path** `#path <tick> o0 kind=... pts=f:ref:line:v;...`: the path the AI steers to (`AiLines.path_samples`, 150 m in
+  3 m steps): fractional node, its reference lateral, the racing line's lateral there, `target_at` there.
+
+**Replay** (`verify/replay_log.gd`, see verify/README.md):
+
+    Godot --headless --path . -s res://verify/replay_log.gd -- "<log.csv>" [--mark=<n>] [--window=5,5]
+
+It rebuilds the race from the last race start before the marker and lets the real AI drive again against the player's
+car, put on its logged state every tick, in main.gd's lockstep order. Tested 2026-12-09 (Viper vs Viper on AL1, race
+simulation, a scripted player alongside, the AI's alongside plan and a partial defence, 23 ticks of light contact; a run with
+`R` mid-race and free frame timing): the AI's state bit for bit equal on every tick, contacts included (the collision
+gets the same states, so the same impulse). It stays exact as long as the AI's state is; a player crash (no crash body
+on the puppet) or a settings change is reported as the point after which it is not guaranteed.
+
 ## Known limits
 
 - The steering's speed term wraps in 32 bits (0x40e05, `fix_steer_overflow` off as for the player): some effective
