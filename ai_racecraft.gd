@@ -103,16 +103,18 @@
 ##   blocked-road plan; a car counts until it is BLOCK_V_OFF fast): the normal rules. Stages, each only when the one
 ##   before finds nothing (_block_plan, every tick while no stage 1 / 2 path runs):
 ##   1. a tight gap on the tarmac: the pass search with the margins BLOCK_MARGINS in turn (down to BLOCK_OVERLAP of
-##      overlap with a car's side: contact accepted) instead of PASS_MARGIN + the tracking error, the tarmac to its
-##      edge as the room; past the cars at BLOCK_PASS_V at most;
+##      overlap: contact accepted; one budget for the gap, not per car: between two cars the target in the gap's
+##      middle, _block_gap) instead of PASS_MARGIN + the tracking error, the tarmac to its edge as the room; past the
+##      cars at BLOCK_PASS_V at most;
 ##   2. the gravel: the same with the shoulders up to the walls as the room (BLOCK_WALL inside their limits; the
 ##      driver's reference may leave the tarmac only for this path, AiDriver._edges), the curve limits with the
 ##      shoulder's grip where the path is off the tarmac (_path_cap), BLOCK_GRAVEL_V past the cars; never into a wall;
 ##   3. push: wall to wall no path: Plan.PUSH, a constant lateral at the widest gap (_push_target), driven into at
 ##      BLOCK_PUSH_V and held against the car with the throttle (a push, not a crash); stages 1 and 2 are tried again
 ##      every tick (a car shoved aside opens a gap);
-##   4. recovery: no 2 m of progress for AiDriver.STUCK_BLOCKED (instead of STUCK_TIME; held_back()): the driver's
-##      recover(), onto the first free place beyond the cars.
+##   4. recovery: a push that moves nothing for BLOCK_PUSH_DEAD (push_dead(), _push_watch), else no 2 m of progress
+##      for AiDriver.STUCK_BLOCKED (instead of STUCK_TIME; held_back()): the driver's recover(), onto the first free
+##      place beyond the cars.
 ##   The standing cars of a blocked road never get the follow cap (it would stop the AI) and no alongside limit: the
 ##   caps of _block_caps instead (BLOCK_PUSH_V where the AI's lane or path runs into a car, else the stage's pass speed,
 ##   each with a braking run-up). A blocked-road plan's merge is as short as the steering allows at walking pace
@@ -311,7 +313,8 @@ const BLOCK_TIME := 1.5            # s the follow cap must have held the AI behi
                                    # reach, so the normal pass had its chance) before the escalation starts
 const BLOCK_CLEAR := 0.5           # s without such a car ahead in reach (and no blocked-road plan running) before the
                                    # count / the escalation is dropped
-const BLOCK_OVERLAP := 0.3         # m: stage 1 / 2 take a gap down to this much overlap with a car's side (contact accepted)
+const BLOCK_OVERLAP := 0.3         # m: stage 1 / 2 take a gap down to this much narrower than the AI (contact accepted; in
+                                   # total, not per car: _block_gap)
 const BLOCK_MARGINS := [PASS_MARGIN, 0.25, 0.0, -BLOCK_OVERLAP]   # m between the sides tried in turn (the first: the
                                    # normal pass's, here without the tracking error and in the stage's wider room)
 const BLOCK_PASS_V := 8.0          # m/s: the AI's speed past the obstacle on a stage 1 path (from the bumpers meeting on) ...
@@ -320,6 +323,10 @@ const BLOCK_WALL := 0.5            # m between the car's side and the wall's lim
 const BLOCK_PUSH_V := 2.5          # m/s: stage 3 (and any path that runs into the obstacle): the speed it arrives at the
                                    # car with and pushes at (the throttle against it); a push, not a crash (impulse about
                                    # 1.4 of CarCollision.CRASH_IMPULSE 20 against an equal car)
+const BLOCK_PUSH_DEAD := 3.0       # s: a push that moves nothing this long (while pushing, the AI's progress along the road
+                                   # and every pushed car's movement below BLOCK_PUSH_MOVE since the window began): the
+                                   # driver recovers now instead of after AiDriver.STUCK_BLOCKED (owner 2026-12-09) ...
+const BLOCK_PUSH_MOVE := 0.5       # ... m: more than this (the AI forward, or a pushed car anywhere) starts the window anew
 const BLOCK_STEER_K := 0.12        # 1/m: path curvature a blocked-road move may ask for at walking pace (its merge's
 const BLOCK_MERGE_MIN := 5.0       # length from it, at least this many m; the rejoin's own minimum is 30 m)
 const BLOCK_RETARGET := 0.5        # m: the push's target follows the widest gap when that moved more than this
@@ -391,6 +398,11 @@ var blk_tight := 0
 var blk_gravel := 0
 var blk_push := 0
 var push_ticks := 0
+var push_dead_t := 0.0             # s pushing without anything moving (BLOCK_PUSH_DEAD; push_dead())
+var _pd_free := 0                  # ticks since the last pushing tick (BLOCK_CLEAR: the window dropped)
+var _pd_prog := NAN                # AiDriver.progress (nodes) at the window's start ...
+var _pd_pos := {}                  # ... and the pushed cars' places (CarModel -> pos)
+var _push_cars: Array = []         # CarModel: the cars pushed this tick (_block_caps)
 var _blk_ticks := 0                # ticks the follow cap held the AI behind a standing / crawling car (BLOCK_TIME)
 var _blk_free := 0                 # ticks since the last such tick / without such a car ahead (BLOCK_CLEAR)
 var _blk_pass := false             # the running PASS is a blocked-road one (stage `block`, margin _blk_m)
@@ -467,6 +479,10 @@ func waiting() -> bool:
 func held_back() -> bool:
 	return block > 0 or (_held_car != null and _ticks - _held_tick <= roundi(BLOCK_CLEAR * CarModel.TICK))
 
+## The push moves nothing (BLOCK_PUSH_DEAD s): AiDriver._watch recovers now.
+func push_dead() -> bool:
+	return push_dead_t > BLOCK_PUSH_DEAD
+
 ## A blocked-road gravel path runs (stage 2) or is being planned: the driver's reference may leave the tarmac, up to
 ## the walls (AiDriver._edges).
 func off_road() -> bool:
@@ -475,7 +491,7 @@ func off_road() -> bool:
 ## The blocked-road state without the statistics (the start, a recovery, past the finish line, a crash).
 func _block_reset() -> void:
 	block = 0; pushing = false; _blk_ticks = 0; _blk_free = 0; _blk_pass = false; _blk_m = PASS_MARGIN; _bk = 0
-	backing = false
+	backing = false; _pd_reset(); _push_cars.clear()
 
 ## The driver put the car somewhere else (AiDriver.recover): what belongs to the place and the situation before is
 ## dropped. The plan and its path without a merge (the driver captures at the new place), the defence's lock (that
@@ -1296,6 +1312,10 @@ func _try_pass(ai: AiDriver, b: Dictionary, again := false) -> void:
 			# a running pass may squeeze a gap to CORRIDOR_MARGIN at the edge of the room (a car moving over late)
 			var margin := PASS_MARGIN if st == 0 else bm
 			if again and st == 0: t = clampf(t, room.x, room.y); margin = CORRIDOR_MARGIN
+			# a blocked road's overlap is one budget for the whole gap, not per car (_block_gap)
+			if st > 0 and bm < 0.0 and t >= room_t.x and t <= room_t.y and t >= b.lo and t <= b.hi:
+				t = _block_gap(o, side, t, Vector2(maxf(room_t.x, b.lo), minf(room_t.y, b.hi)), s_end, vp, t_chk, -bm)
+				if is_nan(t): continue
 			if t < room_t.x or t > room_t.y or t < b.lo or t > b.hi: continue
 			if not _clear_of_all(ai, t, v, s_end, margin, vp, t_chk, not again and st == 0): continue
 			# the pass path: the line, pushed towards that side just as far as t needs while near / alongside the car,
@@ -1838,6 +1858,27 @@ static func wall_edges(r: TrackRoad, f: float, hw: float) -> Vector2:
 	if lo > hi: lo = (lo + hi) * 0.5; hi = lo
 	return Vector2(lo, hi)
 
+## A blocked-road candidate with overlap (_try_pass, a margin < 0): lateral t beside car o on `side`, overlapping its
+## side by `near` m. The overlap is one budget for the gap (owner 2026-12-09): between two obstacles at most
+## BLOCK_OVERLAP in total, not per car. The gap's other side: the nearest car there in the pass window (as
+## _clear_of_all's) or the limit `lim` (the stage's room, the side bounds: the tarmac's edge / the wall's limit, never
+## overlapped). Between two cars t moves into the middle of the gap (the overlap shared; at most to no overlap with o,
+## not past the limit); with only the limit beyond (a car beside the tarmac's edge / the wall) t stays: the whole
+## overlap with o, as before. NAN: the gap is more than BLOCK_OVERLAP narrower than the AI.
+func _block_gap(o: Dictionary, side: float, t: float, lim: Vector2, s_end: float, vp: float, t_chk: float,
+		near: float) -> float:
+	var far := INF                         # clearance (m between the sides; < 0: overlap) to the nearest car beyond t
+	for q: Dictionary in obs:
+		if q.car == o.car or q.d < -(_hl + q.hl) - 2.0 or q.d > s_end: continue
+		if q.kind != Kind.TRAFFIC and q.d > 0.0 and q.gap > 1.25 * maxf(vp - q.v, 0.0) * t_chk + SIDE_LONG: continue
+		if side * ((q.lo + q.hi) * 0.5 - t) <= 0.0: continue      # on o's side of t: not this gap's other side
+		far = minf(far, _off(q, t) - _hw - q.hw)
+	if is_inf(far): return t               # only the limit beyond: the whole overlap with o (at most BLOCK_OVERLAP), as before
+	var edge: float = lim.y - t if side > 0.0 else t - lim.x
+	var dt :=maxf(minf(minf((far + near) * 0.5, edge), near), 0.0)
+	if near - dt + maxf(dt - far, 0.0) > BLOCK_OVERLAP + 0.005: return NAN
+	return t + side * dt
+
 ## Per tick, after the perception: is the road blocked, is it free again.
 ## Blocked: the follow cap of the last tick held the AI (_held_car) behind a car slower than BLOCK_V (|speed| along the
 ## road: standing, crawling, creeping backwards) within the pass trigger's reach (_near: from there the normal pass looks
@@ -1949,6 +1990,7 @@ func _block_merge(ai: AiDriver) -> void:
 ## slower). Else past it: BLOCK_PASS_V on the tarmac, BLOCK_GRAVEL_V on a gravel path, until its bumpers are behind.
 func _block_caps(ai: AiDriver, v: float) -> void:
 	var a := maxf(FOLLOW_BRAKE * ai.brake_eff(maxf(v, 1.0)), 1.0)
+	_push_cars.clear()
 	for o: Dictionary in obs:
 		if not _slow(o) or o.d <= -(_hl + o.hl): continue
 		var push := false
@@ -1961,11 +2003,37 @@ func _block_caps(ai: AiDriver, v: float) -> void:
 		var dec := 0.0
 		if v > vp and v >= allow - 0.5: dec = minf(CarModel.POS_SCALE * (v * v - vp * vp) / (2.0 * maxf(room, 0.5)), 12.0)
 		_set_cap(allow, dec, "blocked: push" if push else "blocked: pass")
-		if push and o.gap <= HIT_GAP: pushing = true
+		if push and o.gap <= HIT_GAP: pushing = true; _push_cars.append(o.car)
 		# standing right behind it with a stage 1 / 2 path beside it that cannot be steered onto from here: back up
 		if push and _blk_pass and plan == Plan.PASS and absf(v) < BLOCK_BACK_STAND and o.gap < BLOCK_BACK_NEAR and not backing:
 			backing = true; _back_ticks = 0; backs += 1
 	if pushing: push_ticks += 1
+	_push_watch(ai)
+
+## Per tick of a blocked road: does the push move anything (BLOCK_PUSH_DEAD)? The time counts only while pushing (in
+## contact with a car the AI drives into, _block_caps); the window starts anew when the AI got BLOCK_PUSH_MOVE further
+## along the road or a pushed car moved that far (a car that yields, however slowly, is pushed on: STUCK_BLOCKED stays
+## the outer limit). Without a push for BLOCK_CLEAR s (backing up, waiting, a path past) the window is dropped: waiting
+## behind a blocked road never counts.
+func _push_watch(ai: AiDriver) -> void:
+	if not pushing:
+		_pd_free += 1
+		if _pd_free > roundi(BLOCK_CLEAR * CarModel.TICK): _pd_reset()
+		return
+	_pd_free = 0
+	var n := ai.road.node(int(floorf(_f)))
+	var moved := is_nan(_pd_prog) or (ai.progress - _pd_prog) * ai.slen[n] > BLOCK_PUSH_MOVE
+	for c: CarModel in _push_cars:
+		if not _pd_pos.has(c): _pd_pos[c] = c.pos
+		elif c.pos.distance_to(_pd_pos[c]) > BLOCK_PUSH_MOVE: moved = true
+	if moved:
+		push_dead_t = 0.0; _pd_prog = ai.progress; _pd_pos.clear()
+		for c: CarModel in _push_cars: _pd_pos[c] = c.pos
+	else:
+		push_dead_t += 1.0 / CarModel.TICK
+
+func _pd_reset() -> void:
+	push_dead_t = 0.0; _pd_free = 0; _pd_prog = NAN; _pd_pos.clear()
 
 ## Per tick while the AI backs up (AiDriver.tick drives: R, the wheel straight): until its front bumper is
 ## BLOCK_BACK_GAP from the nearest standing car in its lane, at most BLOCK_BACK_T s, not into a car behind
@@ -1973,6 +2041,7 @@ func _block_caps(ai: AiDriver, v: float) -> void:
 ## plans from the new place (its merge with that room, _block_merge).
 func _back_up(ai: AiDriver) -> void:
 	_back_ticks += 1
+	_pd_reset()                        # (backing up is no push: BLOCK_PUSH_DEAD's window starts anew after it)
 	why = "blocked: backing up"
 	var gap := INF; var rear := INF
 	for o: Dictionary in obs:

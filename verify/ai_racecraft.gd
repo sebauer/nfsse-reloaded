@@ -40,8 +40,18 @@ extends SceneTree
 #      wall       three standing across the road, wall to wall (16 m between the walls; +- 5.1 m and the middle, turned
 #                 90 degrees: 0.58 m between them, 0.64 m to the walls): no path: stage 3, it drives into them at
 #                 BLOCK_PUSH_V or less (contact, impulse below V_PUSH_J, no crash) and keeps pushing with the throttle on;
-#                 no recovery before AiDriver.STUCK_BLOCKED s without progress, then one: beyond them (RECOVER_GAP
+#                 the push moves nothing (kinematic cars): the recovery AiRacecraft.BLOCK_PUSH_DEAD s after the push
+#                 stalled (not before, at most V_DEAD_TOL s later than that after the first contact, before
+#                 AiDriver.STUCK_BLOCKED; until 2026-12-09 only after STUCK_BLOCKED 10 s): beyond them (RECOVER_GAP
 #                 ahead), racecraft's state dropped, it drives on without a contact
+#      creep      as wall, the three cars creeping away along the road at V_CREEP_V (a car that yields slowly): the AI
+#                 keeps pushing behind them for the whole run (V_SECONDS), no recovery, no crash, no wall
+#      gap        two cars abreast in the middle with a gap between them V_GAP_NARROW m narrower than the AI, two more
+#                 outside them V_GAP_OUT m apart (the tarmac otherwise closed; the shoulders free). The overlap is one
+#                 budget for the whole gap (owner 2026-12-09: AiRacecraft.BLOCK_OVERLAP in total, not per car):
+#                 0.2 m narrower: stage 1 through the gap, its target in the gap's middle (V_GAP_MID), past within
+#                 V_PAST s, no crash, no recovery, never on the shoulder; 0.5 m narrower: never stage 1 (until
+#                 2026-12-09 taken: 0.3 m per car), over the gravel past them instead, no recovery, no crash, no wall
 #      stop       two abreast as tight, V_STOP_AHEAD m ahead at V_STOP_V, braking to a stop from V_STOP_T s on (the AI
 #                 follows them down, nose to tail): standing there the stage 1 path cannot be steered onto, it backs up
 #                 (AiRacecraft.backing: R) and drives round: past within V_STOP_PAST s after they stand, standing at most
@@ -288,7 +298,11 @@ const V_GRID_HOLD := 4.0           # v grid: s of countdown (AiDriver.hold) ...
 const V_GRID_GAP := 2.0            # ... a car this far in front of the AI's bumper ...
 const V_GRID_ACC := 4.0            # ... launching at the green light with this (m/s^2), or not at all
 const V_GRID_SECONDS := 16.0
-const V_REC_TOL := 0.5             # v wall: s the recovery may come before STUCK_BLOCKED after the last 2 m of progress
+const V_DEAD_TOL := 1.5            # v wall: s the recovery may come later than BLOCK_PUSH_DEAD after the first contact
+const V_CREEP_V := 0.3             # v creep: m/s the cars across the road creep away at
+const V_GAP_NARROW := [0.2, 0.5]   # v gap: m the gap between the middle cars is narrower than the AI
+const V_GAP_OUT := 0.1             # v gap: m between a middle car and the outer one beside it
+const V_GAP_MID := 0.05            # v gap: m the stage 1 target may be off the gap's middle
 const Q_NODE := 300                # q: AL2, the car appears here (the AI Q_BEHIND nodes behind it; the owner's scenario;
                                    # 320 from e03b5bb until the margin rule's ERR_GRIP, 2026-12-08) ...
 const Q_BEHIND := 12               # (driven from the grid alone, about 30 m behind the car when it appears) ...
@@ -429,6 +443,9 @@ func _init() -> void:
 		if only in ["", "v", "v1"]: ok = _blocked_tight() and ok
 		if only in ["", "v", "v2"]: ok = _blocked_gravel() and ok
 		if only in ["", "v", "v3"]: ok = _blocked_wall() and ok
+		if only in ["", "v", "v3"]: ok = _blocked_wall(V_CREEP_V) and ok
+		for gn: float in V_GAP_NARROW:
+			if only in ["", "v", "v6"]: ok = _blocked_gap(gn) and ok
 		if only in ["", "v", "v4"]: ok = _blocked_stop() and ok
 		if only in ["", "v", "v5"]: ok = _blocked_grid(true) and ok
 		if only in ["", "v", "v5"]: ok = _blocked_grid(false) and ok
@@ -466,7 +483,7 @@ func _init() -> void:
 		for us: float in [1.0, -1.0]:
 			if only in ["", "u", "ub"]: ok = _alongside_line(us) and ok
 	if args.has("--check"):
-		print("ai_racecraft: %s (expect cf: the gaps' along-track coordinate jumps < 0.05 m per tick beside the centre line, a: pass on the straight, x: a hop during the pass keeps the plan, a flight ends it, the reference never jumps, y: a squeeze's lift / impulse never takes away braking the profile asks for, b: pass or wait before a corner, c: follow two cars abreast tight, no stop, d: no steering into a car alongside, v: a road blocked by standing cars: through a tight gap on the tarmac, else over the gravel (no wall), else it pushes and is recovered beyond them only after 10 s without progress, standing nose to tail behind cars that stopped it backs up and takes the gap (c: behind cars that merely drive slower no escalation), z: standing before two oncoming cars abreast reach it, e: honk behind the player only, lengths 5..19 ticks, one at a time, series <= 2.5 s at least 6 s apart, quiet once they pull away, f: at most one defend, no weaving, off = on the line, w: Opponent.prepare gives the AI the player's car, g / h / i: around a braking / standing car, speed kept above 60 %%, j / k: a car moving into the pass lane 1.0 / 0.6 / 0.3 s before: another gap, speed kept above 90 %% (1.0 / 0.6 s), i: light contacts allowed, no squeeze lift / brake while ahead, l: squeezed slowly against the verge, level (ahead): holds the edge on the throttle, light contacts only, speed kept, m: a fast cut-in beside, the AI behind: lift and at most the minimal impulse, speed lost <= SQUEEZE_LOSS; ahead: throttle held, n: a car cutting in just ahead: faster: no braking, slower: passed, o: behind a car pulling away: no pass, on its path, rb: rubber band full ahead: no pass of a car it could not get by at its capped speed; full behind: racecraft's curve limit not below the boosted profile, p: the door-closing defence: none against a follower in the track, one to the inside against a follower heading there or a fast attacker detected early (done by the braking point), none against a fast attacker at the rear, one on the straight against a pull-out (no second move), a close attacker closing at 3 m/s: defended only while its nose stays 3 m behind when the move is done, h: a car pulled out closing at 1 ... 8 m/s: the move starts early enough to be done with its nose 3 m behind, q: a car in the middle of AL2 passed within Q_PASS_T s, at most one side change, no path cap below its speed, r: held behind two cars abreast, a gap opens: the pass starts within R_REACT s, past without contact, s: a car on the inside of a corner, the AI a bit faster: no outside pass that loses speed there, no path cap, passed on the exit, t: a whole lap of AL1 / AL2 with a close follower in the track: no defend, the path as alone, u: a close follower beside the AI's track (AL1 520 ... 700, AL2 lap, defend off): not alongside, no side move, the path as alone; 0 contacts (i / l / m: light ones allowed, no crash), never on the shoulder, no NaN, no walls, no recovery)" % ("PASS" if ok else "FAIL"))
+		print("ai_racecraft: %s (expect cf: the gaps' along-track coordinate jumps < 0.05 m per tick beside the centre line, a: pass on the straight, x: a hop during the pass keeps the plan, a flight ends it, the reference never jumps, y: a squeeze's lift / impulse never takes away braking the profile asks for, b: pass or wait before a corner, c: follow two cars abreast tight, no stop, d: no steering into a car alongside, v: a road blocked by standing cars: through a tight gap on the tarmac (0.3 m of overlap in total, not per car), else over the gravel (no wall), else it pushes and is recovered beyond them 3 s after the push stalled (behind cars that yield slowly it keeps pushing), standing nose to tail behind cars that stopped it backs up and takes the gap (c: behind cars that merely drive slower no escalation), z: standing before two oncoming cars abreast reach it, e: honk behind the player only, lengths 5..19 ticks, one at a time, series <= 2.5 s at least 6 s apart, quiet once they pull away, f: at most one defend, no weaving, off = on the line, w: Opponent.prepare gives the AI the player's car, g / h / i: around a braking / standing car, speed kept above 60 %%, j / k: a car moving into the pass lane 1.0 / 0.6 / 0.3 s before: another gap, speed kept above 90 %% (1.0 / 0.6 s), i: light contacts allowed, no squeeze lift / brake while ahead, l: squeezed slowly against the verge, level (ahead): holds the edge on the throttle, light contacts only, speed kept, m: a fast cut-in beside, the AI behind: lift and at most the minimal impulse, speed lost <= SQUEEZE_LOSS; ahead: throttle held, n: a car cutting in just ahead: faster: no braking, slower: passed, o: behind a car pulling away: no pass, on its path, rb: rubber band full ahead: no pass of a car it could not get by at its capped speed; full behind: racecraft's curve limit not below the boosted profile, p: the door-closing defence: none against a follower in the track, one to the inside against a follower heading there or a fast attacker detected early (done by the braking point), none against a fast attacker at the rear, one on the straight against a pull-out (no second move), a close attacker closing at 3 m/s: defended only while its nose stays 3 m behind when the move is done, h: a car pulled out closing at 1 ... 8 m/s: the move starts early enough to be done with its nose 3 m behind, q: a car in the middle of AL2 passed within Q_PASS_T s, at most one side change, no path cap below its speed, r: held behind two cars abreast, a gap opens: the pass starts within R_REACT s, past without contact, s: a car on the inside of a corner, the AI a bit faster: no outside pass that loses speed there, no path cap, passed on the exit, t: a whole lap of AL1 / AL2 with a close follower in the track: no defend, the path as alone, u: a close follower beside the AI's track (AL1 520 ... 700, AL2 lap, defend off): not alongside, no side move, the path as alone; 0 contacts (i / l / m: light ones allowed, no crash), never on the shoulder, no NaN, no walls, no recovery)" % ("PASS" if ok else "FAIL"))
 		quit(0 if ok else 1)
 		return
 	quit()
@@ -698,20 +715,23 @@ func _narrow() -> bool:
 ## v: the blocked road's run: the AI against the standing scripted cars `pups` until it is past them (its rear past
 ## their fronts) + 3 s, a recovery, or V_SECONDS. {run, col, t_past (s; -1: not), stand (the longest time below
 ## V_STAND_V until then, s), stages (AiRacecraft.block values seen), t_block (the escalation's start), t_rec / stuck_rec
-## (a recovery's time and the stuck timer just before it), t_hit / v_hit (the first contact and the AI's speed going
+## (a recovery's time and the stuck timer just before it), dead_rec (AiRacecraft.push_dead_t just before it), t1 (the
+## first stage 1 path's target lateral), t_hit / v_hit (the first contact and the AI's speed going
 ## into it), push_thr (the largest throttle pedal while pushing), push_v (the largest speed while pushing)}.
 func _block_run(ai: AiDriver, pups: Array, script := Callable()) -> Dictionary:
 	_start(ai, pups)
 	var col := CarCollision.new(); var run := Run.new()
 	var r := {run = run, col = col, t_past = -1.0, stand = 0.0, stages = [], t_block = -1.0, t_rec = -1.0, stuck_rec = 0.0,
-		t_hit = -1.0, v_hit = 0.0, push_thr = 0, push_v = 0.0}
+		dead_rec = 0.0, t_hit = -1.0, v_hit = 0.0, push_thr = 0, push_v = 0.0, t1 = NAN}
 	var streak := 0
 	while run.ticks < roundi(30 * V_SECONDS):
-		var stuck0 := ai.stuck_t; var rec0 := ai.recoveries; var v0 := ai.car.v_long; var c0 := run.contacts
+		var stuck0 := ai.stuck_t; var dead0 := ai.rc.push_dead_t; var rec0 := ai.recoveries; var v0 := ai.car.v_long
+		var c0 := run.contacts
 		if script.is_valid(): script.call(run.ticks / 30.0)
 		_tick(ai, pups, col, run)
 		var t := run.ticks / 30.0
-		if ai.recoveries > rec0: r.t_rec = t; r.stuck_rec = stuck0; break
+		if ai.recoveries > rec0: r.t_rec = t; r.stuck_rec = stuck0; r.dead_rec = dead0; break
+		if is_nan(r.t1) and ai.rc.block == 1 and ai.rc.plan == AiRacecraft.Plan.PASS: r.t1 = ai.rc.plan_t
 		if run.contacts > c0 and r.t_hit < 0.0: r.t_hit = t; r.v_hit = v0
 		var blk := ai.rc.block
 		if blk > 0 and r.t_block < 0.0: r.t_block = t
@@ -766,36 +786,71 @@ func _blocked_gravel() -> bool:
 		"the road" if ai.car.surface == 0 else "the shoulder", "over" if ai.rc.block == 0 else "still on", "ok" if ok else "FAIL"])
 	return ok
 
-## v wall: three cars standing across the road, wall to wall: stage 3, it pushes; the recovery only after
-## AiDriver.STUCK_BLOCKED s without progress, beyond them.
-func _blocked_wall() -> bool:
+## v wall: three cars standing across the road, wall to wall: stage 3, it pushes; the push moves nothing (kinematic
+## cars): the recovery AiRacecraft.BLOCK_PUSH_DEAD s after it stalled, beyond them. `creep` > 0: the cars creep away
+## along the road at that speed (they yield): it keeps pushing, no recovery.
+func _blocked_wall(creep := 0.0) -> bool:
 	var ai := _ai(405, 40.0)
 	var f0 := ai.car_f() + V_AHEAD / 6.0
 	var pups := []
 	for l: float in [-5.1, 0.0, 5.1]:
-		var p := Puppet.new(pbs, road, f0, l, 0.0)
+		var p := Puppet.new(pbs, road, f0, l, creep)
 		p.turn = PI * 0.5; p.place(true)
 		pups.append(p)
 	var r := _block_run(ai, pups)
 	var run: Run = r.run
+	var rc := ai.rc
+	if creep > 0.0:
+		var okc: bool = r.t_rec < 0.0 and ai.recoveries == 0 and r.t_past < 0.0 and r.stages.has(3) and r.t_hit >= 0.0 \
+			and rc.push_ticks >= 30 * 10 and run.crashes == 0 and run.j_max < V_PUSH_J and not run.nan and run.walls == 0
+		print("v blocked creep AL1 %d (three cars across the road %.0f m ahead as wall, creeping away at %.1f m/s): %s; pushing: throttle pedal up to %d, at most %.1f m/s; after %.0f s: AI %.1f m/s, stuck timer %.1f s, push-dead timer %.1f s, recoveries %d: %s" % [
+			road.node(int(floorf(f0))), V_AHEAD, creep, _block_text(ai, r), r.push_thr, r.push_v, run.ticks / 30.0,
+			ai.car.v_long, ai.stuck_t, rc.push_dead_t, ai.recoveries, "ok" if okc else "FAIL"])
+		return okc
 	var hl := ai.car.crash.half.z + AiRacecraft._half(pups[0].car, road).y
 	var seg_rec := ai.car.segment
 	var ahead := INF
 	for p: Puppet in pups: ahead = minf(ahead, -_d(ai, p) - hl)        # bumper gap of the AI ahead of the nearest car
-	var rc := ai.rc
 	var clean: bool = rc.plan == AiRacecraft.Plan.NONE and rc.block == 0 and rc._fl_car == null and rc._held_car == null \
 		and rc._track.is_empty()
 	var run2 := Run.new()
 	for _t in 30 * 4: _tick(ai, pups, r.col, run2)
-	var ok: bool = r.t_rec >= 0.0 and r.stuck_rec >= AiDriver.STUCK_BLOCKED - V_REC_TOL and r.t_past < 0.0 and r.stages.has(3) \
-		and r.t_hit >= 0.0 and r.v_hit <= AiRacecraft.BLOCK_PUSH_V + 0.5 and rc.push_ticks >= 30 * 5 and r.push_thr >= V_PUSH_THR \
-		and run.j_max < V_PUSH_J and run.crashes == 0 and not run.nan and run.walls == 0 \
+	var dead := AiRacecraft.BLOCK_PUSH_DEAD
+	var ok: bool = r.t_rec >= 0.0 and r.dead_rec >= dead - 0.05 and r.stuck_rec < AiDriver.STUCK_BLOCKED \
+		and r.t_hit >= 0.0 and r.t_rec - r.t_hit >= dead and r.t_rec - r.t_hit <= dead + V_DEAD_TOL and r.t_past < 0.0 \
+		and r.stages.has(3) and r.v_hit <= AiRacecraft.BLOCK_PUSH_V + 0.5 and rc.push_ticks >= roundi(30 * dead) \
+		and r.push_thr >= V_PUSH_THR and run.j_max < V_PUSH_J and run.crashes == 0 and not run.nan and run.walls == 0 \
 		and ahead >= AiDriver.RECOVER_GAP - 0.05 and clean and ai.recoveries == 1 and run2.contacts == 0 and not run2.nan \
 		and run2.walls == 0 and run2.shoulder == 0 and ai.car.v_long > 10.0
-	print("v blocked wall AL1 %d (three cars standing across the road %.0f m ahead, lateral -5.1 / 0 / +5.1 m, wall to wall): %s; pushing: throttle pedal up to %d (>= %d), at most %.1f m/s; recovery at %.1f s after %.1f s without progress (>= %.1f), not past before; recovered to node %d (the cars at %d), %.1f m ahead of them (>= %.1f), racecraft state dropped %s, 4 s on: %.1f m/s, contacts %d, recoveries %d: %s" % [
-		road.node(int(floorf(f0))), V_AHEAD, _block_text(ai, r), r.push_thr, V_PUSH_THR, r.push_v, r.t_rec, r.stuck_rec,
-		AiDriver.STUCK_BLOCKED - V_REC_TOL, seg_rec, road.node(int(floorf(f0))), ahead,
+	print("v blocked wall AL1 %d (three cars standing across the road %.0f m ahead, lateral -5.1 / 0 / +5.1 m, wall to wall): %s; pushing: throttle pedal up to %d (>= %d), at most %.1f m/s; recovery at %.1f s, %.1f s after the first contact (%.1f ... %.1f), the push moving nothing for %.1f s, stuck timer %.1f s (< %.1f), not past before; recovered to node %d (the cars at %d), %.1f m ahead of them (>= %.1f), racecraft state dropped %s, 4 s on: %.1f m/s, contacts %d, recoveries %d: %s" % [
+		road.node(int(floorf(f0))), V_AHEAD, _block_text(ai, r), r.push_thr, V_PUSH_THR, r.push_v, r.t_rec, r.t_rec - r.t_hit,
+		dead, dead + V_DEAD_TOL, r.dead_rec, r.stuck_rec, AiDriver.STUCK_BLOCKED, seg_rec, road.node(int(floorf(f0))), ahead,
 		AiDriver.RECOVER_GAP, clean, ai.car.v_long, run2.contacts, ai.recoveries, "ok" if ok else "FAIL"])
+	return ok
+
+## v gap: a gap `narrow` m narrower than the AI between two standing cars in the middle, the tarmac beside them closed
+## by two more (V_GAP_OUT apart), the shoulders free: 0.2 m: stage 1 through the middle of the gap; 0.5 m: not on the
+## tarmac (BLOCK_OVERLAP in total), over the gravel.
+func _blocked_gap(narrow: float) -> bool:
+	var ai := _ai(380, 40.0)
+	var f0 := ai.car_f() + V_AHEAD / 6.0
+	var hw := ai.car.crash.half.x
+	var pw := Puppet.new(pbs, road, f0, 0.0, 0.0).car.crash.half.x
+	var li := hw - 0.5 * narrow + pw                   # the middle cars' centres: 2 hw - narrow between their sides
+	var lo := li + 2.0 * pw + V_GAP_OUT                # the outer ones
+	var pups := []
+	for l: float in [-lo, -li, li, lo]: pups.append(Puppet.new(pbs, road, f0, l, 0.0))
+	var r := _block_run(ai, pups)
+	var run: Run = r.run
+	var ok: bool = r.t_past >= 0.0 and r.t_past <= V_PAST and run.crashes == 0 and not run.nan and run.walls == 0 \
+		and ai.recoveries == 0
+	if narrow <= AiRacecraft.BLOCK_OVERLAP:
+		ok = ok and r.stages == [1] and absf(r.t1) <= V_GAP_MID and run.shoulder == 0
+	else:
+		ok = ok and not r.stages.has(1) and r.stages.has(2) and ai.rc.blk_tight == 0
+	print("v blocked gap AL1 %d (the gap between two cars standing in the middle %.1f m narrower than the AI: lateral +- %.2f m, two more at +- %.2f m): stage 1 target %s, past after %.1f s (<= %.0f), %s: %s" % [
+		road.node(int(floorf(f0))), narrow, li, lo, ("%+.2f m" % r.t1) if not is_nan(r.t1) else "none", r.t_past, V_PAST,
+		_block_text(ai, r), "ok" if ok else "FAIL"])
 	return ok
 
 ## v stop: the two cars of `tight` brake to a stop in front of the AI: it stands nose to tail behind them, backs up and

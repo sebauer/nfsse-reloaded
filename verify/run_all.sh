@@ -21,8 +21,8 @@
 #   wiring of the player's car into rc.others, squeezed slowly against the verge: holds the edge with light contacts,
 #   a fast cut-in beside: lifts / brakes; a close attacker closing fast: defended only while its nose stays behind,
 #   a pulled-out attacker closing at 1 ... 8 m/s: the move starts early enough (the trigger's reach grows with it),
-#   a road blocked by standing cars (v): through a tight gap on the tarmac, else over the gravel, else pushing and
-#   recovered beyond them only after 10 s without progress, backing up when it stands nose to tail behind them, no
+#   a road blocked by standing cars (v): through a tight gap on the tarmac (0.3 m of overlap in total), else over the
+#   gravel, else pushing and recovered beyond them 3 s after the push stalled (on behind cars that yield), backing up when it stands nose to tail behind them, no
 #   escalation behind cars that merely drive slower or on the grid before the green light, a hop during a pass keeps
 #   the plan, the squeeze's lift keeps the profile's braking, standing before oncoming cars arrive, under the rubber
 #   band no pass it could not complete at its capped speed and a curve limit not below the boosted profile, the gaps'

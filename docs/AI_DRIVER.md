@@ -1280,9 +1280,14 @@ tarmac's edge for the reference: an AI still on the shoulder leaves it by the gr
 
 1. **Tight gap on the tarmac.** The pass search itself (`_try_pass`: candidates beside every car, `_clear_of_all`,
    the pass path) with the margins `BLOCK_MARGINS` 0.5 / 0.25 / 0 / −0.3 m in turn instead of `PASS_MARGIN` + the
-   tracking error (the last: `BLOCK_OVERLAP` 0.3 m of overlap with a car's side, per car: contact accepted), the tarmac
-   up to its edge as the room (`_edge_room`: the car's side at the verge, instead of the usable range), no trigger
-   distance, no waits. Past the cars at `BLOCK_PASS_V` 8 m/s at most.
+   tracking error (the last: `BLOCK_OVERLAP` 0.3 m of overlap, contact accepted), the tarmac up to its edge as the
+   room (`_edge_room`: the car's side at the verge, instead of the usable range), no trigger distance, no waits. Past
+   the cars at `BLOCK_PASS_V` 8 m/s at most. The overlap is **one budget for the gap, not per car** (owner's decision
+   2026-12-09; `_block_gap`): between two obstacles a gap at most `BLOCK_OVERLAP` narrower than the AI is taken. Between
+   two cars the target goes into the gap's middle (the overlap shared: 0.2 m narrower = 0.1 m on each side); a car with
+   only the tarmac's edge (stage 2: the wall's limit) beyond takes the whole overlap, the edge none (as before: a single
+   car with room on the other side is passed as it was). Until then the overlap counted per car: a gap between two cars
+   up to 0.6 m narrower than the AI was taken, and with 0.5 m the AI pushed in the gap for the whole run.
 2. **Gravel.** The same search with the shoulders up to the walls as the room (`_wall_room`: the car's side
    `BLOCK_WALL` 0.5 m inside the wall's limit `TrackRoad.barrier_l / _r`, where `CarModel._road_edges` puts a car
    back). Only while such a path runs (and while it is planned) may the driver's reference leave the tarmac
@@ -1298,9 +1303,14 @@ tarmac's edge for the reference: an AI still on the shoulder leaves it by the gr
    car; `CarCollision.CRASH_IMPULSE` is 20) and keeps that as its target against the car: the pedal control raises the
    throttle to full while it is slower. Stages 1 and 2 are tried again every tick: a car shoved aside opens a gap.
    Which end of a car is the lighter one is not looked at.
-4. **Recovery.** No 2 m of progress for `AiDriver.STUCK_BLOCKED` 10 s (instead of `STUCK_TIME` 4 s; while
-   `AiRacecraft.held_back()`: in the escalation, or held by the follow cap within the last `BLOCK_CLEAR`): the
-   existing `recover()`, the first free place beyond the cars ("Recovery"). From a push that is 8.5 ... 10 s of pushing.
+4. **Recovery.** A push that moves nothing for `BLOCK_PUSH_DEAD` 3 s (owner's decision 2026-12-09; `_push_watch`,
+   `push_dead()` → `AiDriver._watch`): the time counts only while pushing (in contact with a car the AI drives into);
+   it starts anew whenever the AI got `BLOCK_PUSH_MOVE` 0.5 m further along the road or a pushed car moved 0.5 m (a
+   car that yields, however slowly: pushed on), and is dropped after `BLOCK_CLEAR` without a push (backing up and
+   waiting never count; a back-up drops it at once). Otherwise no 2 m of progress for `AiDriver.STUCK_BLOCKED` 10 s
+   (instead of `STUCK_TIME` 4 s; while `AiRacecraft.held_back()`: in the escalation, or held by the follow cap within
+   the last `BLOCK_CLEAR`), the outer limit. Either way the existing `recover()`, the first free place beyond the cars
+   ("Recovery"). Against cars standing across the road that is about 3 s after the first contact (before: 10 s).
 
 *Speed* (`_block_caps`): a blocked road's standing cars never get the follow cap (it would stop the AI behind them)
 and no alongside limit (`_side_bounds`); instead, per such car ahead or alongside, the speed the AI may have when the
@@ -1337,7 +1347,8 @@ crash (largest impulse measured 0.8), and an AI turned round by a contact cannot
 | `BLOCK_STEER_K` / `BLOCK_MERGE_MIN` | 0.12 1/m / 5 m | shortest merge of a blocked-road move |
 | `BLOCK_RETARGET` | 0.5 m | the push's aim follows the widest gap |
 | `BLOCK_BACK_GAP` / `_NEAR` / `_STAND` / `_V` / `_T` / `_REAR` | 7 m / 3.5 m / 0.5 m/s / 3 m/s / 4 s / 3 m | the back-up |
-| `AiDriver.STUCK_BLOCKED` | 10 s | no progress while held back / blocked: recovery |
+| `BLOCK_PUSH_DEAD` / `BLOCK_PUSH_MOVE` | 3 s / 0.5 m | a push that moves nothing (the AI along the road, a pushed car anywhere: less than this since the window began) for this long: recovery (higher: pushes longer; lower move: a slowly yielding car counts as moved sooner) |
+| `AiDriver.STUCK_BLOCKED` | 10 s | no progress while held back / blocked: recovery (the outer limit) |
 | `AiDriver.BACK_PEDAL` | 150 | throttle in R |
 
 Measured (`verify/ai_racecraft.gd` v; Viper 0.85 from 40 m/s, the scripted cars 150 m ahead on AL1; they are
@@ -1347,7 +1358,10 @@ kinematic: a push does not move them):
 |---|---|
 | tight: two abreast at ±1.8 m on the 10 m road (2.24 m to the verge: the normal pass needs the car's 1.92 m + 0.5 m + 0.34 m to the verge) | escalation 1.5 s after the braking starts, stage 1 with 0.25 m, past after 6.3 s, never below 0.5 m/s, 0 contacts, 0 shoulder ticks (before: stood behind them from 7.3 s for good) |
 | gravel: four abreast (±1.25, ±3.75 m: the tarmac closed) | stage 2, past after 6.8 s, never standing, 0 contacts, 182 ticks on the shoulder, 0 wall ticks, back on the road 3 s later at 17.7 m/s |
-| wall: three across the road at ±5.1 m and the middle (16 m between the walls, gaps of 0.6 m) | stage 3: contact at 6.0 s with 2.6 m/s, 317 push ticks with the throttle up to 255, largest impulse 0.8, no crash; recovery at 16.3 s = 10.0 s after the last 2 m of progress, 5.5 m beyond them, then drives on without contact |
+| wall: three across the road at ±5.1 m and the middle (16 m between the walls, gaps of 0.6 m) | stage 3: contact at 6.0 s with 2.6 m/s, 102 push ticks with the throttle up to 255, largest impulse 0.8, no crash; recovery at 9.2 s = 3.1 s after the first contact (the push moving nothing for 3.0 s; before `BLOCK_PUSH_DEAD`: 16.3 s, 10.0 s after the last 2 m of progress, 317 push ticks), 5.5 m beyond them, then drives on without contact |
+| creep: as wall, the three creeping away along the road at 0.3 m/s | pushes behind them for the whole 30 s run (first contact at 6.2 s, 722 push ticks), no recovery, largest impulse 0.8, no crash |
+| gap: two abreast in the middle, the gap between them 0.2 m narrower than the AI (±1.82 m), two more outside 0.1 m from them (±3.84 m: the tarmac otherwise closed) | stage 1 into the gap's middle (target +0.00 m), past after 6.9 s, light contacts (impulse up to 3.0), no shoulder (per-car overlap before: target +0.20 m, 61 push ticks, past after 8.6 s) |
+| gap: as above, 0.5 m narrower (±1.67 / ±3.69 m) | no stage 1; stage 2 over the gravel, past after 6.8 s, 0 contacts (per-car overlap before: stage 1 into the gap, pushed in it for the whole 30 s run) |
 | stop: the two of `tight` 40 m ahead at 12 m/s brake to a stop (standing from 10 s) | the AI follows them down nose to tail, escalation at 9.9 s, 1 back-up, past after 16.0 s, standing 0.3 s at most, light contacts only (0.2, from the following before) |
 | grid: a car 2 m in front in the AI's lane, 4 s countdown | launching at green: no escalation, 0 contacts; not starting: none before 5.9 s (green + the AI's launch + `BLOCK_TIME`), 1 back-up, past at 12.1 s |
 | c (regression): two abreast at 25 m/s, 15 m/s below the AI | 0 escalations, follows as before |
@@ -1566,8 +1580,9 @@ stuck and was put two nodes ahead after 4 s: into or through the blocker):
 - **Held back is not stuck yet.** While racecraft's follow cap holds the AI behind a car (`_held_car` within the last
   `BLOCK_CLEAR` 0.5 s) or the blocked-road escalation runs (`AiRacecraft.held_back()`), the stuck limit is
   `STUCK_BLOCKED` 10 s instead of `STUCK_TIME` 4 s. Behind a standing or crawling car the escalation starts after
-  1.5 s (a tight gap, the gravel, a push: "Racecraft" → Blocked road), so the recovery comes only after about 8.5 ...
-  10 s of pushing without 2 m of progress. (The morning's rule the same day let the timer stand while it waited:
+  1.5 s (a tight gap, the gravel, a push: "Racecraft" → Blocked road); a push that moves nothing recovers after
+  `AiRacecraft.BLOCK_PUSH_DEAD` 3 s of it (owner 2026-12-09), one that moves something only after 10 s without 2 m of
+  progress. (The morning's rule the same day let the timer stand while it waited:
   behind a standing car without a gap it waited for ever; replaced by the owner's decision "a complete standstill is
   never an option".) The crash and wrong-way timers run as before.
 - **Never onto a car.** The place must be free of every car racecraft knows (`rc.others` on this road,
@@ -1641,9 +1656,11 @@ below 20 m/s (9.3 at 15 m/s, really 15 ... 17). `strength` 0.85 costs 8 % corner
   1 m off-centre now 11.0 s (before 19.0 s). In a flight of 4 ticks or more (and crashed) it ends its plan and reacts to nothing while in the air, so a cut just before a crest can still end in a contact (a shorter hop keeps the plan, frozen: see "Plans").
   A contact itself is handled by the rejoin (the reference follows the push and merges back).
 - Blocked road ("Racecraft" → Blocked road): a push only moves a car that can roll (along its own axis); cars standing
-  across the road are not shoved aside, the AI pushes for 10 s and is recovered beyond them. The overlap accepted in
-  a tight gap is per car, so a gap between two cars may be up to 0.6 m narrower than the AI. The back-up goes straight
-  back along the car's own heading (not along the road) and is not checked against walls (it ends off the tarmac).
+  across the road are not shoved aside, the AI pushes for about 3 s (`BLOCK_PUSH_DEAD`) and is recovered beyond them.
+  A car that yields slowly (more than 0.5 m per 3 s) is pushed until `STUCK_BLOCKED` at most. The tight gap's overlap
+  budget looks at the nearest car beyond the target within the pass window only; the stage 1 path's corridor and caps
+  still allow each standing car the stage's margin (with the target in the gap's middle neither is reached). The
+  back-up goes straight back along the car's own heading (not along the road) and is not checked against walls (it ends off the tarmac).
   A car crawling backwards at less than 5 m/s counts as standing: the AI drives into it at 2.5 m/s. Following a car
   that brakes to a stop the AI's bumper touches it lightly before it stands (impulse 0.2; the follow cap's creep, not
   new).

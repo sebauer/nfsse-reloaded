@@ -258,6 +258,12 @@ static reading, not checked by emulation or in the game.
   stands). Standing nose to tail behind the car it backs up 7 m first (the AI's only use of R). Not on the grid before
   the launch, not past the finish line; a car driving again (7 m/s): the normal rules. `verify/ai_racecraft.gd` v
   (tight / gravel / wall / stop / grid; c: no escalation behind slower cars).
+- [x] Blocked road, owner's follow-ups 2026-12-09: (a) the tight gap's overlap is 0.3 m in total, not per car
+  (`_block_gap`: between two cars the target in the gap's middle; a car beside the edge as before); (b) a push that
+  moves nothing (neither the AI 0.5 m along the road nor a pushed car 0.5 m) recovers after `BLOCK_PUSH_DEAD` 3 s of
+  pushing instead of `STUCK_BLOCKED` 10 s; a car that yields slowly is pushed on. `verify/ai_racecraft.gd` v: wall
+  (recovery 3.1 s after the first contact), creep (0.3 m/s: no recovery), gap (0.2 m narrower: stage 1 in the middle;
+  0.5 m: the gravel).
 - [ ] Blocked road, to check in the game (owner): (1) park along the road so that a bit less than a car's width + 0.5 m
   is left to the verge: the AI should come through the gap without stopping, at about 30 km/h, without leaving the
   tarmac; (2) park across the middle of a 10 m road: the same; on a wide road it should pass normally at speed; (3)
@@ -265,7 +271,8 @@ static reading, not checked by emulation or in the game.
   should go round over the gravel at about 20 km/h, never touch the wall, and come back onto the road right after
   you; (4) wall to wall (not possible with one car: AL1's narrowest place is 13.5 m between the walls; for later, with
   more cars): it should drive into the cars at walking pace and push (does a car standing along the road get shoved?
-  not checked headless; across the road it does not move), and only after about 10 s of that appear beyond them; (5) brake to a stop directly in front of it on a narrow road,
+  not checked headless; across the road it does not move), and after about 3 s of a push that moves nothing appear
+  beyond them (a car that yields: it keeps pushing); (5) brake to a stop directly in front of it on a narrow road,
   staying in its way: it should stop behind you, after about 1.5 s reverse a few metres and drive round; (6) stop in
   front of it, wait until it starts to squeeze by, then drive off: it should simply race on (no odd swerve, not onto
   the gravel after you left); (7) at the start, stay standing in front of it (staggered grid later; today: move in

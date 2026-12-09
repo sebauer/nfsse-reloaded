@@ -26,8 +26,8 @@
 ##   addition: AL1 Viper stops in about 215 m); no recovery there.
 ## - Recovery (recover(), _watch): the timed reset onto the road when stuck (STUCK_TIME without progress; held behind
 ##   a car by racecraft or on a blocked road, where it squeezes by, takes the gravel or pushes: only after
-##   STUCK_BLOCKED), crashed for long, turned round or off the road data; never onto another car; past the finish
-##   line none (finished). The one time it reverses: racecraft's back-up from a blocked road (tick(): rc.backing).
+##   STUCK_BLOCKED; a push that moves nothing: after AiRacecraft.BLOCK_PUSH_DEAD), crashed for long, turned round or
+##   off the road data; never onto another car; past the finish line none (finished). The one time it reverses: racecraft's back-up from a blocked road (tick(): rc.backing).
 ## - Rejoin (Reloaded's own): the steering follows a reference = line + offset + a lateral shift that starts at the
 ##   car's place and heading and merges smoothly back to 0 (quintic, length from the speed and a lateral acceleration
 ##   budget REJOIN_ACCEL). Captured only on real disturbances: the start and a recovery, during and after car-to-car
@@ -98,7 +98,8 @@ const BRAKE_GAIN := 0.4            # brake pedal per m/s of speed error (- = the
 const STEER_LEAD := 0.15           # s of travel ahead at which the steering takes the line's curvature
 const STUCK_TIME := 4.0            # s without 2 m of progress (not holding, not finished): recover ...
 const STUCK_BLOCKED := 10.0        # ... this long while racecraft holds it behind a car or works on a blocked road (waiting,
-                                   # a tight gap, the gravel, pushing: AiRacecraft.held_back; about 8.5 ... 10 s of pushing)
+                                   # a tight gap, the gravel, pushing: AiRacecraft.held_back); a push that moves nothing
+                                   # ends sooner (AiRacecraft.BLOCK_PUSH_DEAD)
 const RECOVER_GAP := 4.0           # m bumper gap to every other car (AiRacecraft.SIDE_MARGIN beside one) at the recovery's place ...
 const RECOVER_SCAN := 100          # ... looked for over this many nodes ahead
 const BACK_PEDAL := 150            # throttle pedal (0 ... 255) in R while racecraft backs the car up from a blocked road
@@ -1676,7 +1677,10 @@ func _watch() -> void:
 	crash_t = crash_t + dt if car.crashed else 0.0
 	var off := absf(wrapf(road.heading[road.node(car.segment)] - car.heading, -PI, PI))
 	wrong_t = wrong_t + dt if (off > deg_to_rad(100.0) and not car.crashed) else 0.0
-	if RaceEnd.left_road(car) or stuck_t > stuck_max or crash_t > CRASH_TIME or wrong_t > WRONG_WAY_TIME:
+	# pushing on a blocked road that moves nothing (racecraft, AiRacecraft.BLOCK_PUSH_DEAD: neither the AI nor the car
+	# it pushes gets anywhere): recover now, not after STUCK_BLOCKED (owner 2026-12-09)
+	var dead := not rc.others.is_empty() and rc.push_dead()
+	if RaceEnd.left_road(car) or stuck_t > stuck_max or dead or crash_t > CRASH_TIME or wrong_t > WRONG_WAY_TIME:
 		# past the finish line no recovery: stuck, crashed or turned round there (a run-off wall), or off the end of
 		# the road data, it is simply finished
 		if crossed: finished = true
