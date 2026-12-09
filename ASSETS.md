@@ -114,6 +114,7 @@ missing.)
 | asset | source | licence | read by |
 |---|---|---|---|
 | `fonts/CopperplateCC-Bold.otf` (unmodified; its `.import` file sets the distance field rendering) | Copperplate CC 1.000, Copyright 2020 The Cowboy Collective (https://cowboycollective.cc) | SIL Open Font License 1.1 (`fonts/CopperplateCC-OFL.txt`), not the project's licences | `hud.gd` |
+| `fonts/CopperplateHud.ttf` (digits, R, N, / without serifs, bolder) | derived from the font above by `fonts/make_hud_font.py` | SIL Open Font License 1.1, like its source | `hud.gd` |
 
 ### Not generated: gaps
 

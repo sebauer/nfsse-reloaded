@@ -521,7 +521,8 @@ the game:
 
 - Own drawing (Reloaded): the bar and the map are drawn antialiased at the window's resolution in the style, places, sizes
   and colours of the game's bitmaps. Text: Copperplate CC Bold (`fonts/`, SIL OFL 1.1), slanted, slightly
-  emboldened and placed glyph by glyph on the game's digits, with their white highlight edge. Still the game's
+  emboldened and placed glyph by glyph on the game's digits, with their white highlight edge
+  (digits, R, N and / without the font's small serifs, which frayed the edge: `fonts/make_hud_font.py`). Still the game's
   art: the bar's five icons, the start lights, the tachometer.
 - The bar (`stat`, 32 rows) at the top in every view, with the label `segt` over its left half and `mile`
   (open roads) or `lap#` (circuits) and `head` ("/2") on the right. Values at the game's positions: grey reference time, yellow race time mm:ss.t (circuits: the current lap), speed in mph

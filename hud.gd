@@ -74,6 +74,9 @@ const DOT_R_YEL := 2.3
 ## by the same 640x480 pixels in all three sizes (the game's highlight edge; its art has no other shading). "MILES"
 ## and "LAP" have no highlight. Fitted to the game's digits (least squares over the pixels of red*, yel*, gry*).
 const FONT_PATH := "res://fonts/CopperplateCC-Bold.otf"
+## Glyphs with the highlight come from a version of the font without serifs, its weight (FONT_BOLD) built in
+## (fonts/make_hud_font.py): the serifs are about as wide as the highlight's offset and looked frayed with it.
+const FONT_DIGITS_PATH := "res://fonts/CopperplateHud.ttf"
 const FONT_SLANT := 0.172
 const FONT_BOLD := 0.28
 const FONT_PX := 96                        # size the glyphs are drawn at before the scale (distance field font)
@@ -211,6 +214,7 @@ var info := {}                 # shape name -> {x, y, w, h}
 var tex := {}                  # shape name -> ImageTexture (SHAPES)
 var _icons: Array[ImageTexture] = []     # the pictures of ICONS
 var _font: FontVariation       # FONT_PATH slanted and emboldened
+var _font_digits: FontVariation    # FONT_DIGITS_PATH slanted
 var _k := 1.0                  # the bar: 640x480 pixels -> window pixels (_draw)
 var _o := Vector2.ZERO         # its top left corner in the window
 var hint := ""                 # why there is no HUD (status line), "" = fine
@@ -259,10 +263,14 @@ func _ready() -> void:
 	_board.material = m
 	_board.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
 	_map.add_child(_board)
-	_font = FontVariation.new(); _font.base_font = load(FONT_PATH); _font.variation_embolden = FONT_BOLD
-	_font.variation_transform = Transform2D(Vector2(1.0, FONT_SLANT), Vector2(0.0, 1.0), Vector2.ZERO)
+	_font = _bar_font(FONT_PATH, FONT_BOLD); _font_digits = _bar_font(FONT_DIGITS_PATH, 0.0)
 	hint = load_art()
 	if "--nomap" in OS.get_cmdline_user_args(): map_on = false
+
+static func _bar_font(path: String, bold: float) -> FontVariation:
+	var f := FontVariation.new(); f.base_font = load(path); f.variation_embolden = bold
+	f.variation_transform = Transform2D(Vector2(1.0, FONT_SLANT), Vector2(0.0, 1.0), Vector2.ZERO)
+	return f
 
 ## Loads the exported HUD archive. Returns "" or the reason why there is none.
 func load_art() -> String:
@@ -458,9 +466,9 @@ func _char(ch: String, p: Vector2, em: Vector2, col: Color, hilite := true) -> v
 	var s := em * _k / FONT_PX
 	if hilite:
 		draw_set_transform(o + HILITE * _k, 0.0, s)
-		draw_char(_font, Vector2.ZERO, ch, FONT_PX, Color.WHITE)
+		draw_char(_font_digits, Vector2.ZERO, ch, FONT_PX, Color.WHITE)
 	draw_set_transform(o, 0.0, s)
-	draw_char(_font, Vector2.ZERO, ch, FONT_PX, col)
+	draw_char(_font_digits if hilite else _font, Vector2.ZERO, ch, FONT_PX, col)
 	draw_set_transform(Vector2.ZERO, 0.0, Vector2.ONE)
 
 ## Glyph i of GLYPHS (a digit, 10 = R, 11 = N) in digit font `font`, the cell's top-left corner at (x, y) (0x81214 draws
