@@ -50,4 +50,5 @@ func _process(_d: float) -> bool:
 	var ended: bool = not main.get("race_on") and main.get("cancel_race_btn").disabled
 	ok = ok and duel and kept and tt and ended
 	print("race_setup: %s" % ("PASS" if ok else "FAIL"))
+	quit(0 if ok else 1)
 	return true

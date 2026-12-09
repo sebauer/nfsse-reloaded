@@ -16,6 +16,8 @@ extends SceneTree
 #    green light, lateral place at 0 / 3 / 10 s, m right of the node line).
 #   Godot --headless --path . -s res://verify/ai_start.gd -- [--check] [--track=<T>] [--car=<CAR>] [--trace]
 #   --trace: per-tick log of the first 4 s after the green light (with --track and --car).
+# A start track or car that is not exported prints "SKIP <what> (missing <file>)" and counts as a FAIL; the grid
+# check covers the exported tracks of GRID and lists the missing ones (SKIP, not a FAIL).
 const JITTER := 0.5                # m: the opponent's random forward place, fixed for the check
 const GRID_TOL := 0.05             # m
 const STEER_GREEN_MAX := 1.0       # units of +0x18 at the green light
@@ -40,8 +42,8 @@ func _init() -> void:
 	for t in tracks:
 		var road := TrackRoad.load_json("res://tracks/%s/%s_road.json" % [t, t])
 		if road == null:
-			print("%s: not exported, skipped" % t)
-			ok = ok and t != "AL1"
+			print("SKIP start %s (missing tracks/%s/%s_road.json)" % [t, t, t])
+			ok = false
 			continue
 		for c in cars:
 			ok = _start(road, c, args.has("--trace")) and ok
@@ -54,12 +56,18 @@ func _init() -> void:
 
 ## Grid places of every exported track against GRID.
 func _grid() -> bool:
+	if not FileAccess.file_exists("res://cars/DVIPER.json"):
+		print("SKIP grid (missing cars/DVIPER.json)")
+		return false
 	var pbs: Dictionary = JSON.parse_string(FileAccess.get_file_as_string("res://cars/DVIPER.json"))
 	var ok := true
 	var rows := []
+	var missing := []
 	for t: String in GRID:
 		var road := TrackRoad.load_json("res://tracks/%s/%s_road.json" % [t, t])
-		if road == null: continue
+		if road == null:
+			missing.append(t)
+			continue
 		var pl := CarModel.new(); pl.load_pbs(pbs); pl.set_track(road)
 		var op := CarModel.new(); op.load_pbs(pbs); op.set_track(road); Opponent.grid(op, road, JITTER)
 		var n := CarModel.START_NODE
@@ -72,10 +80,14 @@ func _grid() -> bool:
 		ok = ok and good
 		rows.append("%s %+.2f / %+.2f (EXE %+.1f / %+.1f)%s" % [t, lp, lo, exp[0], exp[1], "" if good else " FAIL (seg %d, %.2f / %.2f m off)" % [pl.segment, pl.pos.distance_to(want_p), op.pos.distance_to(want_o)]])
 	print("grid (player / opponent, m right of node %d): %s" % [CarModel.START_NODE, ", ".join(rows)])
+	if not missing.is_empty(): print("SKIP grid %s (missing tracks/<T>/<T>_road.json)" % ", ".join(missing))
+	if rows.is_empty(): ok = false
 	return ok
 
 func _start(road: TrackRoad, car_id: String, trace: bool) -> bool:
-	if not FileAccess.file_exists("res://cars/%s.json" % car_id): return true
+	if not FileAccess.file_exists("res://cars/%s.json" % car_id):
+		print("SKIP start %s %s (missing cars/%s.json)" % [road.track_name, car_id, car_id])
+		return false
 	var pbs: Dictionary = JSON.parse_string(FileAccess.get_file_as_string("res://cars/%s.json" % car_id))
 	var car := CarModel.new()
 	car.load_pbs(pbs); car.set_track(road)

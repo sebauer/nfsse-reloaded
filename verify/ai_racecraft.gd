@@ -1,6 +1,6 @@
 extends SceneTree
-# Headless check of the AI's racecraft (ai_racecraft.gd, docs/AI_DRIVER.md "Racecraft"): the AI (Viper, strength 0.85)
-# with scripted other cars on AL1. A scripted car is a CarModel moved kinematically along the road (fractional node,
+# Headless check of the AI's racecraft (ai_racecraft.gd, docs/AI_DRIVER.md "Racecraft"): the AI (Viper, strength 0.85;
+# cases p, q, t, u: CZR1 at AiDriver.STRENGTH_DEFAULT, partly on AL2) with scripted other cars on AL1. A scripted car is a CarModel moved kinematically along the road (fractional node,
 # lateral m right of the node line, speed; the position advances 1.25 x v like every car, 0x41241), so the AI and the
 # collisions see it like any car. Ticks as main.gd's lockstep: the scripted cars, the AI, then CarCollision.step (the
 # AI's contact() for its contacts). The AI first drives SETTLE_TICKS alone from its place on the line, then the

@@ -11,6 +11,7 @@ extends SceneTree
 # Prints per run: the lane, the window (start node, end node, length), the largest lane deviation before it, the node
 # where the car first leaves the lane, the error to the line at the window's end, the times and speeds with / without.
 #   Godot --headless --path . -s res://verify/ai_line.gd -- [--check] [--track=<T>] [--car=<CAR>]
+# A track or car that is not exported prints "SKIP <what> (missing <file>)" and counts as a FAIL.
 const JITTER := 0.5                # m: the opponent's random forward place, fixed (as ai_start.gd)
 const LANE_TOL := 1.0              # m: lane held within this until the window
 const LINE_TOL := 0.5              # m: on the line at the window's end
@@ -28,8 +29,8 @@ func _init() -> void:
 	for t in tracks:
 		var road := TrackRoad.load_json("res://tracks/%s/%s_road.json" % [t, t])
 		if road == null:
-			print("%s: not exported, skipped" % t)
-			ok = ok and t != "AL1"
+			print("SKIP %s (missing tracks/%s/%s_road.json)" % [t, t, t])
+			ok = false
 			continue
 		for c in cars:
 			ok = _run(road, c) and ok
@@ -41,7 +42,9 @@ func _init() -> void:
 	quit()
 
 func _run(road: TrackRoad, car_id: String) -> bool:
-	if not FileAccess.file_exists("res://cars/%s.json" % car_id): return true
+	if not FileAccess.file_exists("res://cars/%s.json" % car_id):
+		print("SKIP %s %s (missing cars/%s.json)" % [road.track_name, car_id, car_id])
+		return false
 	var pbs: Dictionary = JSON.parse_string(FileAccess.get_file_as_string("res://cars/%s.json" % car_id))
 	var lz := _drive(road, pbs, true, -1)
 	if lz.is_empty(): return false

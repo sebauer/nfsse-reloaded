@@ -1,8 +1,9 @@
 extends SceneTree
 # Headless drive of the AI driver (ai_driver.gd): the car drives by itself through the driver inputs only.
 # Default (and --check): Viper on AL1 from the start to the stop past the finish, then one lap of TR1 (a circuit),
-# each from a standing start on the opponent's grid place (Opponent.grid; TR1 skipped if it is not exported), then the
-# crest checks. Prints time, wall ticks, shoulder ticks (the car's centre past the verge before the finish line; only
+# each from a standing start on the opponent's grid place (Opponent.grid), then the crest checks. A track or car a run
+# or check needs that is not exported prints "SKIP <what> (missing <file>)" and counts as a FAIL (no vacuous PASS).
+# --all only runs what is exported. Prints time, wall ticks, shoulder ticks (the car's centre past the verge before the finish line; only
 # reported), air ticks, recoveries, rejoins (merges back onto the reference after the start's),
 # top speed, mean distance from the line, steering reversals, line build time.
 #   --track=<T> (only this track)  --car=<CAR>  --strength=<0.3..1>  --laps=<n> (circuits)  --cal (print the
@@ -53,6 +54,11 @@ func _init() -> void:
 		if a.begins_with("--car="): car_id = a.substr(6).to_upper()
 		if a.begins_with("--strength="): strength = float(a.substr(11))
 		if a.begins_with("--laps="): laps = int(a.substr(7))
+	if not FileAccess.file_exists("res://cars/%s.json" % car_id):
+		print("SKIP ai_drive (missing cars/%s.json)" % car_id)
+		if args.has("--check"): print("ai_drive: FAIL (missing cars/%s.json)" % car_id)
+		quit(1)
+		return
 	var pbs: Dictionary = JSON.parse_string(FileAccess.get_file_as_string("res://cars/%s.json" % car_id))
 	behind = args.has("--behind")
 	if behind: AiDriver.rb_reset()
@@ -107,9 +113,20 @@ func _all(strength: float, args: PackedStringArray) -> void:
 
 var _tot := {}                     # --all: totals over the runs
 
+## A track / car a check needs: null / false with a SKIP line when it is not exported (the caller fails).
+func _need_road(track: String, what: String) -> TrackRoad:
+	var road := TrackRoad.load_json("res://tracks/%s/%s_road.json" % [track, track])
+	if road == null: print("SKIP %s (missing tracks/%s/%s_road.json)" % [what, track, track])
+	return road
+
+func _need_car(car_id: String, what: String) -> bool:
+	if FileAccess.file_exists("res://cars/%s.json" % car_id): return true
+	print("SKIP %s (missing cars/%s.json)" % [what, car_id])
+	return false
+
 func _crest() -> bool:
-	var road := TrackRoad.load_json("res://tracks/AL1/AL1_road.json")
-	if road == null or not FileAccess.file_exists("res://cars/CZR1.json"): return true
+	var road := _need_road("AL1", "crest AL1 CZR1")
+	if road == null or not _need_car("CZR1", "crest AL1 CZR1"): return false
 	var pbs: Dictionary = JSON.parse_string(FileAccess.get_file_as_string("res://cars/CZR1.json"))
 	var car := CarModel.new()
 	car.load_pbs(pbs); car.set_track(road); Opponent.grid(car, road, 0.5)
@@ -129,8 +146,8 @@ func _crest() -> bool:
 	return ok
 
 func _crest_corner(strength: float) -> bool:
-	var road := TrackRoad.load_json("res://tracks/AL1/AL1_road.json")
-	if road == null or not FileAccess.file_exists("res://cars/CZR1.json"): return true
+	var road := _need_road("AL1", "crest corner AL1 CZR1")
+	if road == null or not _need_car("CZR1", "crest corner AL1 CZR1"): return false
 	var pbs: Dictionary = JSON.parse_string(FileAccess.get_file_as_string("res://cars/CZR1.json"))
 	var car := CarModel.new()
 	car.load_pbs(pbs); car.set_track(road); Opponent.grid(car, road, 0.5)
@@ -150,11 +167,13 @@ func _crest_corner(strength: float) -> bool:
 	return ok
 
 func _crest_apex(strength: float) -> bool:
-	var road := TrackRoad.load_json("res://tracks/AL2/AL2_road.json")
-	if road == null: return true
+	var road := _need_road("AL2", "crest apex AL2")
+	if road == null: return false
 	var ok := true
 	for cid in ["DVIPER", "TSUPRA"]:
-		if not FileAccess.file_exists("res://cars/%s.json" % cid): continue
+		if not _need_car(cid, "crest apex AL2 %s" % cid):
+			ok = false
+			continue
 		var pbs: Dictionary = JSON.parse_string(FileAccess.get_file_as_string("res://cars/%s.json" % cid))
 		var car := CarModel.new()
 		car.load_pbs(pbs); car.set_track(road); Opponent.grid(car, road, 0.5)
@@ -177,8 +196,8 @@ func _crest_apex(strength: float) -> bool:
 func _run(track: String, pbs: Dictionary, strength: float, laps: int, trace: bool) -> bool:
 	var road := TrackRoad.load_json("res://tracks/%s/%s_road.json" % [track, track])
 	if road == null:
-		print("%s: not exported, skipped" % track)
-		return track != "AL1"
+		print("SKIP %s %s (missing tracks/%s/%s_road.json)" % [track, pbs.get("_name", "?"), track, track])
+		return false
 	var car := CarModel.new()
 	car.load_pbs(pbs)
 	car.set_track(road)

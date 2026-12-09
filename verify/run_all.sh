@@ -9,7 +9,7 @@
 #   crash camera (crash: mode 13 and back through 10, view key refused meanwhile; a clean AL1 drive never switches),
 #   tunnel sound fade (Reloaded only, needs tracks AL3 and TR6: off = the game's hard switch, on = ramps),
 #   animated props (every track with <T>_anim.json from toolkit/nfsse/fam.py anim: frames loaded, frame by the clock),
-#   AI driver (ai_drive.gd: AL1 to the stop past the finish and one lap of TR1 if exported; no NaN, few wall ticks, no recovery),
+#   AI driver (ai_drive.gd: AL1 to the stop past the finish and one lap of TR1, crest checks on AL1 / AL2; no NaN, few wall ticks, no recovery),
 #   start grid and AI start (ai_start.gd: grid places against the EXE's table; 8 cars on AL1 / CY1 / TR1 / TR3 with the countdown: wheel straight at green, few reversals, launch time, no walls),
 #   its lazy line (ai_line.gd: the Viper from the grid on AL1 / CY1 holds its lane until the window before the first node that needs the line, on the line there, no time lost against the start without it),
 #   its rubber band (rubber_band.gd: a scripted player 300 m ahead / behind / standing on AL1 and TR1: gap shrinks, neutral; AI Diablo vs RX-7 both ways on AL1),
@@ -21,7 +21,10 @@
 #   wiring of the player's car into rc.others, squeezed slowly against the verge: holds the edge with light contacts,
 #   a fast cut-in beside: lifts / brakes; 0 contacts except the light squeeze, never on the shoulder, no NaN),
 #   AI gravel exit (ai_gravel.gd: the AI put onto the AL1 shoulder at 80 / 150 / 220 km/h on a straight and before a
-#   corner: back on the road within 1 s, no spin, no walls, no recovery).
+#   corner: back on the road within 1 s, no spin, no walls, no recovery),
+#   race setup popup (race_setup.gd, on the test ground and on AL1: Duel creates the opponent, strength / rubber band
+#   changes keep it, Time trial removes it, Cancel Race ends the race simulation).
+#   ai_drive / ai_start / ai_line FAIL (with a "SKIP ... (missing ...)" line) when a track or car they need is not exported.
 #   --emu (or automatically when the venv verify/emu/out/venv exists and NFS.EXE is found):
 #   the EXE comparisons scen.py, jumps.py --cases, drive_keys.py, gearbox.py, nitro.py, aids.py, crash.py and sound.py oneshots ambient,
 #   printed for reading (no PASS / FAIL),
@@ -66,6 +69,8 @@ run rubber_band.gd --check
 run car_collision.gd --check
 run ai_racecraft.gd --check
 run ai_gravel.gd --check
+run race_setup.gd
+run race_setup.gd --track=AL1
 if [ "$1" = "--emu" ] || { [ -x "$PYTHON" ] && [ -e "$NFSSE_GAME/NFS.EXE" ]; }; then
 	echo "--- EXE comparisons (largest differences; read, no PASS / FAIL)"
 	cd "$HERE/emu" || exit 2
