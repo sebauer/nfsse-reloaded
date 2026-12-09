@@ -860,6 +860,7 @@ func inputs() -> Array:
 	# deceleration it needs as the brake's feed-forward (rc.cap is INF without other cars)
 	var rc_dec := 0.0
 	var rc_brk := INF
+	var vt_p := vt; var v1_p := v1                # the profile's own target (the rubber band's cap included), for the squeeze below
 	if rc.cap < vt: vt = rc.cap; v1 = minf(v1, rc.cap); rc_dec = rc.cap_dec; rc_brk = rc.cap_brake
 	var dec := maxf((vt * vt - v1 * v1) / (2.0 * ds), 0.0) if v1 < vt else 0.0
 	if rc_dec > dec: dec = rc_dec
@@ -878,10 +879,19 @@ func inputs() -> Array:
 		if e < 3.0: thr_hold = clampf(thr_hold + 0.004 * e, 0.3, 1.0)
 		thr = clampf(thr_hold + 0.3 * e, 0.0, 1.0)
 	# racecraft squeezed against the verge, the AI behind the other car: a lift (off the throttle as far as the speed is
-	# above the cap, no brake: rc.cap_brake 0) or a minimal brake impulse (the pedal at most rc.cap_brake)
+	# above the cap, no brake: rc.cap_brake 0) or a minimal brake impulse (the pedal at most rc.cap_brake). That limits
+	# the braking for racecraft's cap only: what the profile itself asks for there (a corner or the stop ahead: the
+	# pedal as above for its own target, without the cap) is never taken away (2026-12-09: the lift replaced it, and a
+	# car squeezed in a braking zone ran about 1 m/s over its profile, braking on and off)
 	if rc_brk < INF and e < 0.0:
 		thr = clampf(thr_hold * (1.0 + e) / 0.7, 0.0, 1.0) if e < -0.3 else thr
-		brk = rc_brk if rc_brk > 0.0 else 0.0
+		var dec_p := maxf((vt_p * vt_p - v1_p * v1_p) / (2.0 * ds), 0.0) if v1_p < vt_p else 0.0
+		var e_p := vt_p - v
+		var brk_p := 0.0
+		if dec_p > 1.2 or e_p < -1.0:
+			brk_p = BRAKE_MAX * maxf(dec_p - 1.0, 0.0) / maxf(brake_decel(v) * _grip_now(), 1.0) - BRAKE_GAIN * e_p
+			brk_p = minf(brk_p, BRAKE_MAX) if brk_p > 0.02 else 0.0
+		brk = maxf(rc_brk, brk_p)
 		if brk > 0.0: thr = 0.0
 	# open roads past the finish line: much more grip (CarModel.grip_scale, a Reloaded addition: axle limits, lateral
 	# and braking caps) and brake to a stop (eased while the front slides and within the boosted friction circle,

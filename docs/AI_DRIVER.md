@@ -831,7 +831,12 @@ pass path 1.5 m off the line): the plan stays / ends, the reference at the car m
   `SQUEEZE_LIFT_DV` 1 m/s below the AI's speed takes the throttle off, never the brake); a **strong** one (a fast
   cut-in, not level), or a lift that has not cleared it after `SQUEEZE_LIFT_TICKS` 15: a minimal brake impulse, the
   pedal at most `SQUEEZE_BRAKE` 0.2 (Viper about 2 m/s²) for at most `SQUEEZE_BRAKE_TICKS` 6 (0.2 s) per squeeze, then
-  lift again. Bound: one squeeze (squeezed ticks less than `SQUEEZE_RESET` 30 apart) costs at most `SQUEEZE_LOSS` 3 m/s
+  lift again. The lift and the impulse limit only the braking for racecraft's own cap: where the profile itself asks
+  for the brake (a corner or the stop ahead; `inputs()` computes the pedal for the profile's target without the cap)
+  that pedal stays, the squeeze may add to it but never takes it away (2026-12-09; before, the lift replaced it
+  whenever the cap, 1 m/s below the AI's speed, was below the profile's target, i.e. while the AI followed its profile
+  within 1 m/s through a braking zone: it ran about 1 m/s over the profile, the brake on and off; `verify/ai_racecraft.gd`
+  y). Bound: one squeeze (squeezed ticks less than `SQUEEZE_RESET` 30 apart) costs at most `SQUEEZE_LOSS` 3 m/s
   below the AI's speed at its start; there it holds. The follow cap does not brake for such a car either (below). Until
   this version a strong squeeze braked to the other car's speed − `SQUEEZE_DV` 2 m/s (gone) and the AI counted as ahead
   only once fully past (centre distance ≤ −its half length): case i (a car swerving into the AI as it passes, its nose

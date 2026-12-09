@@ -12,6 +12,12 @@ extends SceneTree
 #                 change); 6 (a flight): it ends; either way the steering reference at the car moves at most X_JUMP m in
 #                 one tick until X_WATCH ticks after (before 2026-12-09 the plan was dropped without a merge on the first
 #                 tick in the air: 1.5 / 1.8 m), passed, 0 contacts
+#   y  squeeze    the squeeze's lift / brake impulse against the profile's own braking (AiDriver.inputs, 2026-12-09): the
+#      brake      AI alone from node 985 into the braking zone of the right-hander at 1055, a squeeze's cap set by hand (its
+#                 speed - SQUEEZE_LIFT_DV, the brake pedal limited to 0 / SQUEEZE_BRAKE): on the straight the lift is
+#                 throttle 0, brake 0 and the impulse pedal 51; in the braking zone (at least Y_TICKS ticks with the pedal
+#                 >= Y_BRAKE without the cap) the pedal with the cap is never below the pedal without it (Y_TOL; before:
+#                 the lift replaced the profile's braking, -95 of 95)
 #   b  corner     a car on the AI's line at 30 m/s just before the right-hander at node 1055: passes or waits, 0 contacts
 #   c  narrow     two cars side by side at 25 m/s on the 10 m road (nodes 390 ...), no room beside them: the AI follows
 #                 tight (bumper gap at the end FOLLOW_GAP_MIN ... FOLLOW_GAP_MAX m; before 2026-12-08 it kept 4 m + 0.5 s
@@ -142,7 +148,7 @@ extends SceneTree
 #   on it (it cuts into the AI's line), --cutt= / --cuta= move time / lateral acceleration limit.
 # Scripted cars head along their own path (a lateral move shows in their velocity, as a driven car's would).
 # Everywhere: no NaN, no wall ticks, no recovery, never on the shoulder; 0 contacts except i / l / m (light ones). --check: PASS / FAIL with the values.
-#   Godot --headless --path . -s res://verify/ai_racecraft.gd -- [--check] [--trace] [--case=a|x|b|c|d|v|e|f|w|g|h|i|j|k|l|m|n|o|p|q|r|s|t|u]
+#   Godot --headless --path . -s res://verify/ai_racecraft.gd -- [--check] [--trace] [--case=a|x|b|y|c|d|v|e|f|w|g|h|i|j|k|l|m|n|o|p|q|r|s|t|u]
 const SETTLE_TICKS := 60
 const FOLLOW_GAP_MIN := 0.2
 const FOLLOW_GAP_MAX := 3.0
@@ -212,6 +218,9 @@ const X_AIR := [2, 6]              # x: ticks in the air: a hop (below AiDriver.
 const X_SHIFT := 1.5               # x: ... from where the pass path is this far off the racing line (m)
 const X_JUMP := 0.5                # x: the reference at the car moves at most this much in one tick (m) ...
 const X_WATCH := 15                # ... until this many ticks after the air ticks
+const Y_BRAKE := 60                # y: the braking zone: ticks with the brake pedal (0 ... 255) at least this without the cap ...
+const Y_TICKS := 20                # ... at least this many of them
+const Y_TOL := 3                   # y: pedal units the brake with the squeeze's cap may be below the one without (the calls' own effect)
 const V_AHEAD := 150.0             # v: the two standing cars this far ahead of the AI (40 m/s) ...
 const V_SECONDS := 22.0            # ... the run's length ...
 const V_WAIT := 10.0               # ... of which the AI must stand behind them at least this long, without a recovery
@@ -336,6 +345,7 @@ func _init() -> void:
 		for xa: int in X_AIR:
 			if only in ["", "x"]: ok = _hop(xa) and ok
 		if only in ["", "b"]: ok = _corner() and ok
+		if only in ["", "y"]: ok = _squeeze_brake() and ok
 		if only in ["", "c"]: ok = _narrow() and ok
 		if only in ["", "d"]: ok = _alongside() and ok
 		if only in ["", "v"]: ok = _blocked() and ok
@@ -370,7 +380,7 @@ func _init() -> void:
 		for us: float in [1.0, -1.0]:
 			if only in ["", "u", "ub"]: ok = _alongside_line(us) and ok
 	if args.has("--check"):
-		print("ai_racecraft: %s (expect a: pass on the straight, x: a hop during the pass keeps the plan, a flight ends it, the reference never jumps, b: pass or wait before a corner, c: follow two cars abreast tight, no stop, d: no steering into a car alongside, v: behind two standing cars that block the road it waits (no recovery, no contact), recover() goes ahead of them, e: honk behind the player only, lengths 5..19 ticks, one at a time, series <= 2.5 s at least 6 s apart, quiet once they pull away, f: at most one defend, no weaving, off = on the line, w: Opponent.prepare gives the AI the player's car, g / h / i: around a braking / standing car, speed kept above 60 %%, j / k: a car moving into the pass lane 1.0 / 0.6 / 0.3 s before: another gap, speed kept above 90 %% (1.0 / 0.6 s), i: light contacts allowed, no squeeze lift / brake while ahead, l: squeezed slowly against the verge, level (ahead): holds the edge on the throttle, light contacts only, speed kept, m: a fast cut-in beside, the AI behind: lift and at most the minimal impulse, speed lost <= SQUEEZE_LOSS; ahead: throttle held, n: a car cutting in just ahead: faster: no braking, slower: passed, o: behind a car pulling away: no pass, on its path, p: the door-closing defence: none against a follower in the track, one to the inside against a follower heading there or a fast attacker detected early (done by the braking point), none against a fast attacker at the rear, one on the straight against a pull-out (no second move), a close attacker closing at 3 m/s: defended only while its nose stays 3 m behind when the move is done, q: a car in the middle of AL2 passed within Q_PASS_T s, at most one side change, no path cap below its speed, r: held behind two cars abreast, a gap opens: the pass starts within R_REACT s, past without contact, s: a car on the inside of a corner, the AI a bit faster: no outside pass that loses speed there, no path cap, passed on the exit, t: a whole lap of AL1 / AL2 with a close follower in the track: no defend, the path as alone, u: a close follower beside the AI's track (AL1 520 ... 700, AL2 lap, defend off): not alongside, no side move, the path as alone; 0 contacts (i / l / m: light ones allowed, no crash), never on the shoulder, no NaN, no walls, no recovery)" % ("PASS" if ok else "FAIL"))
+		print("ai_racecraft: %s (expect a: pass on the straight, x: a hop during the pass keeps the plan, a flight ends it, the reference never jumps, y: a squeeze's lift / impulse never takes away braking the profile asks for, b: pass or wait before a corner, c: follow two cars abreast tight, no stop, d: no steering into a car alongside, v: behind two standing cars that block the road it waits (no recovery, no contact), recover() goes ahead of them, e: honk behind the player only, lengths 5..19 ticks, one at a time, series <= 2.5 s at least 6 s apart, quiet once they pull away, f: at most one defend, no weaving, off = on the line, w: Opponent.prepare gives the AI the player's car, g / h / i: around a braking / standing car, speed kept above 60 %%, j / k: a car moving into the pass lane 1.0 / 0.6 / 0.3 s before: another gap, speed kept above 90 %% (1.0 / 0.6 s), i: light contacts allowed, no squeeze lift / brake while ahead, l: squeezed slowly against the verge, level (ahead): holds the edge on the throttle, light contacts only, speed kept, m: a fast cut-in beside, the AI behind: lift and at most the minimal impulse, speed lost <= SQUEEZE_LOSS; ahead: throttle held, n: a car cutting in just ahead: faster: no braking, slower: passed, o: behind a car pulling away: no pass, on its path, p: the door-closing defence: none against a follower in the track, one to the inside against a follower heading there or a fast attacker detected early (done by the braking point), none against a fast attacker at the rear, one on the straight against a pull-out (no second move), a close attacker closing at 3 m/s: defended only while its nose stays 3 m behind when the move is done, q: a car in the middle of AL2 passed within Q_PASS_T s, at most one side change, no path cap below its speed, r: held behind two cars abreast, a gap opens: the pass starts within R_REACT s, past without contact, s: a car on the inside of a corner, the AI a bit faster: no outside pass that loses speed there, no path cap, passed on the exit, t: a whole lap of AL1 / AL2 with a close follower in the track: no defend, the path as alone, u: a close follower beside the AI's track (AL1 520 ... 700, AL2 lap, defend off): not alongside, no side move, the path as alone; 0 contacts (i / l / m: light ones allowed, no crash), never on the shoulder, no NaN, no walls, no recovery)" % ("PASS" if ok else "FAIL"))
 		quit(0 if ok else 1)
 		return
 	quit()
@@ -523,6 +533,42 @@ func _hop(air: int) -> bool:
 		air, shift0, AiRacecraft.PLAN_NAMES[plan_after] if plan_after >= 0 else "changed", AiRacecraft.PLAN_NAMES[want], jump, X_JUMP,
 		X_WATCH, t_pass, run.side_gap, _flags(ai, run), "ok" if ok else "FAIL"])
 	return ok
+
+## y: the squeeze's lift / brake impulse against the profile's own braking (AiDriver.inputs): the AI alone (no other car:
+## racecraft does not run, so its cap can be set here as a squeeze behind a car sets it: the AI's speed -
+## SQUEEZE_LIFT_DV, the brake pedal limited to 0 = a lift, or to SQUEEZE_BRAKE) from node 985 into the braking zone of
+## the right-hander at 1055. Per tick the pedals the driver asks for without and with that cap (inputs() called for
+## each, then the tick without it). On the straight the lift is a lift (throttle and brake 0) and the impulse the
+## impulse; where the profile brakes, the pedal with the cap is never below the pedal without it.
+func _squeeze_brake() -> bool:
+	var ai := _ai(985, 65.0)
+	var rc := ai.rc
+	var st := [0, 0, 0, 255]       # straight: pedal without the cap max, with the lift: brake max, throttle max, with the impulse: brake min
+	var bz := [0, 0, INF, INF]     # braking zone: ticks, pedal without the cap max, (with the lift - without) min, (with the impulse - without) min
+	var t := 0
+	while t < 30 * 12 and ai.car.segment < 1075:
+		var free: Array = ai.inputs()
+		var lift: Array = _sq_inputs(ai, 0.0)
+		var imp: Array = _sq_inputs(ai, AiRacecraft.SQUEEZE_BRAKE)
+		if int(free[2]) == 0 and bz[0] == 0:
+			st[0] = maxi(st[0], int(free[2])); st[1] = maxi(st[1], int(lift[2])); st[2] = maxi(st[2], int(lift[1]))
+			st[3] = mini(st[3], int(imp[2]))
+		elif int(free[2]) >= Y_BRAKE:
+			bz[0] += 1; bz[1] = maxi(bz[1], int(free[2]))
+			bz[2] = minf(bz[2], int(lift[2]) - int(free[2])); bz[3] = minf(bz[3], int(imp[2]) - int(free[2]))
+		rc.cap = INF; rc.cap_dec = 0.0; rc.cap_brake = INF
+		ai.tick(); t += 1
+	var imp_pedal := roundi(AiRacecraft.SQUEEZE_BRAKE * 255.0)
+	var ok: bool = st[1] == 0 and st[2] == 0 and st[3] == imp_pedal and bz[0] >= Y_TICKS and bz[2] >= -Y_TOL and bz[3] >= -Y_TOL \
+		and ai.recoveries == 0
+	print("y squeeze brake AL1 985 ... 1075 (the AI alone, a squeeze's cap set by hand): straight: lift = brake %d, throttle %d, impulse = brake %d (%d); braking zone (%d ticks, pedal without the cap up to %d): with the lift at least %+.0f, with the impulse at least %+.0f of the pedal without it (>= -%d): %s" % [
+		st[1], st[2], st[3], imp_pedal, bz[0], bz[1], bz[2], bz[3], Y_TOL, "ok" if ok else "FAIL"])
+	return ok
+
+## The driver's inputs with a squeeze's cap (the AI behind the car: its speed - SQUEEZE_LIFT_DV, the brake pedal `brk`).
+func _sq_inputs(ai: AiDriver, brk: float) -> Array:
+	ai.rc.cap = ai.car.v_long - AiRacecraft.SQUEEZE_LIFT_DV; ai.rc.cap_dec = 0.0; ai.rc.cap_brake = brk
+	return ai.inputs()
 
 ## b: a slower car on the AI's line just before the right-hander at node 1055 (10 m road).
 func _corner() -> bool:
