@@ -255,7 +255,12 @@ static reading, not checked by emulation or in the game.
   across the road / block it: see "Blocked road" below (since 2026-12-09 it no longer waits); (3) crash the AI near the
   player's car: the recovery must not put it onto that car; (4) fall off the road with an opponent racing: only the
   player goes back to the grid, opponent and race clock run on; (5) pass / defend over small crests: no twitch towards
-  the car being passed; (6) drive at the AI the wrong way: it stops), the horn's loudness and Doppler; all
+  the car being passed; (6) drive at the AI the wrong way: it stops; (7) since 2026-12-09 (the drive log's markers 1 / 2,
+  docs/AI_DRIVER.md "Start, end and abort of a pass"): pass the AI and stay a bit slower in front of it, then as fast:
+  it should not try to pass back unless really closing (`PASS_CLOSE_DV` 2 m/s, no held-up pass of you while you stay
+  near), an attempt that gains nothing for `PASS_GAIN_T` 1 s is aborted (`PASS_COOL_T` 3 s before the next); let it
+  pass you in a corner and follow it closely: it should take its line back as soon as it is ahead (your front behind
+  its centre), not stay on the pass path), the horn's loudness and Doppler; all
   constants in docs/AI_DRIVER.md "Racecraft". Open: racecraft between AIs only gets used with more opponents.
   Owner's decisions 2026-12-09 (no work): an AI that ends up beside the road past the finish line is not reset
   (ignored, the finish grip keeps it on the road in practice); on a reset of the player alone (left the road data)

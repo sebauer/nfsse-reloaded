@@ -45,8 +45,9 @@
 ##   that is done by then is a way out, not an obstacle. A car close ahead (SIDE_LONG) that the AI is not closing on and
 ##   that does not move across towards it faster than BESIDE_VLAT: its place now, PASS_TOL between the sides (beside it
 ##   the alongside rule keeps the margin; the AI may speed up beside it).
-## - Passing: the car in the way, slower by PASS_DV than the AI's own profile there AND than the AI itself (it is really
-##   closing; or the AI is held back behind it by the follow cap: then its profile counts), within reach (PASS_TRIGGER_T /
+## - Passing: the car in the way, slower by PASS_DV than the AI's own profile there AND slower than the AI itself by
+##   PASS_CLOSE_DV (it is really closing; or the AI is held back behind it by the follow cap: then its profile counts),
+##   within reach (PASS_TRIGGER_T /
 ##   _GAP). Held up behind it (owner 2026-12-08: the follow cap holds or brakes the AI below its own target, the car
 ##   within reach; _held_up): no PASS_DV at all, and a gap is looked for every tick (no REPLAN_TICKS wait) and taken at
 ##   once. Candidates left and right of every car in the pass window (PASS_MARGIN beside each), within the usable range
@@ -78,10 +79,17 @@
 ##   steering on into the car. _hurry: a merge that would not be done before the car is reached is made harder (up to
 ##   MOVE_GRIP), beyond that it is an evasion (merge from the car's own place, braking only as much as it needs instead
 ##   of the follow cap; another car in the way is still followed). _repass only for a near encounter (the car within the pass trigger's reach: no side changes for
-##   a car 100 m ahead). The plan ends RETURN_GAP + RETURN_T x v past the car (back to the line), or when the car is no
-##   longer slower (by 0.5 PASS_DV; a pass started held up: HELD_DV), pulls away (faster than the AI by PULL_DV, not
-##   alongside) or the room ahead runs out before alongside (then REPLAN_TICKS before the next pass: no start / end
-##   flip-flop).
+##   a car 100 m ahead). The plan ends as soon as the AI is ahead of the car by owner's rule 1 (its front OWN_HYST behind
+##   the AI's centre; until 2026-12-09 only RETURN_GAP + RETURN_T x v past it) and the AI takes its line back at once
+##   (while the car still overlaps its rear: the line, DEF_ROOM to the car's place, _pass_out; no defence against it at
+##   once, _def_lock). It is aborted (2026-12-09, speed first: no manoeuvre that costs speed without gaining a place)
+##   when the car is no longer slower (by 0.5 PASS_DV; a pass started held up: HELD_DV), pulls away (faster than the AI
+##   by PULL_DV, not alongside), the room ahead runs out before alongside, or the AI, out to its side, gained less than
+##   HELD_DV over PASS_GAIN_T and is not faster by HELD_DV now; then REPLAN_TICKS before the next pass, PASS_COOL_T
+##   before the next pass of that car, and after that only a really closing one while it stays near (_strict, also for a
+##   car that has just passed the AI; _pass_mode). A new pass that is not forced (not held up, not a slow car, not a
+##   blocked road) is not started on a path that needs an evasion to be merged to in time. At the car the pass becomes
+##   a path beside it (_beside_build: the margin beside where it will be, rebuilt every tick without a new plan).
 ## - Margin rule (owner 2026-12-08): PASS_MARGIN / CORRIDOR_MARGIN are the nominal clearance; the AI's expected tracking
 ##   error is added (_xtra: ERR_GRIP x the line's grip share over the stretch alongside the car, 0 on the straights) to
 ##   the pass target, the gap check against every car, the corridor (_hits, _repass: its PASS_TOL hysteresis stays on
@@ -198,8 +206,16 @@ const MOVE_ACCEL := 3.0            # m/s^2: lateral acceleration budget of the m
 const MOVE_GRIP := 0.9             # ... a pass up to this share of the grip left (strength x lateral limit - the line's curve)
 const SIDE_ACCEL := 6.0            # m/s^2: the same for moves of the alongside rule (away from a car)
 # --- passing
-const PASS_DV := 1.5               # m/s: the car ahead must be this much slower than the AI's profile at its place and
-                                   # than the AI itself (closing; held back by the follow cap: its profile instead)
+const PASS_DV := 1.5               # m/s: the car ahead must be this much slower than the AI's profile at its place ...
+const PASS_CLOSE_DV := 2.0         # ... and than the AI itself (really closing; held back by the follow cap: the profile
+                                   # alone). 2026-12-09: was PASS_DV; the owner's log started a pass at 1.51 / 1.54 m/s
+                                   # that never got by (existing cases start at 3.8 m/s and more, or held up; i: 1.50
+                                   # at first against a braking car, a few ticks later 2)
+const PASS_GAIN_T := 1.0           # s: a running pass is aborted when over this the AI gained less than HELD_DV on the car
+                                   # (the change of the centre distance, not the speeds: a path off the line is longer)
+const PASS_COOL_T := 3.0           # s: after an aborted pass (no gain, the car no longer slower or pulling away, out of
+                                   # room) no new pass of that car, held up or not (the log: pass, end, pass again 15 ticks
+                                   # later, held up)
 const PULL_DV := 0.75              # m/s: a running pass ends when the car is this much faster than the AI (pulling away)
                                    # and not alongside (0.5 PASS_DV; between the two the pass keeps going: hysteresis)
 const HELD_DV := 0.3               # m/s: the follow cap within this of the AI's speed holds it back behind that car
@@ -432,6 +448,16 @@ var _air := 0                      # ticks in the air in a row (update: a hop ke
 var _replan := 0                   # ticks to wait before the next pass attempt after a pass ended
 var _nogap := 0                    # ... after no gap was found (skipped while held up: a gap is looked for every tick)
 var _held_pass := false            # the running pass was started held up behind its car (no PASS_DV needed)
+var _pass_out := false             # the running PASS is over (ahead by owner's rule 1), only DEF_ROOM to the car still at
+                                   # the AI's rear is kept (_out_build)
+var _pa_d := PackedFloat32Array()  # the running pass: its car's centre distance per tick (PASS_GAIN_T: the abort)
+var _cool_car: CarModel = null     # PASS_COOL_T: the car of the last aborted pass and the tick until it may be passed again
+var _cool_until := -1
+var _d_seen := {}                  # CarModel -> Vector2(tick last seen, 1: behind the AI since): when it got ahead (_strict)
+var _strict := {}                  # CarModel -> true: it passed the AI (got ahead from behind, its rear past the AI's front)
+                                   # or its pass was aborted; while it stays within the pass trigger's reach (_near) and
+                                   # ahead: only a really closing pass of it (PASS_CLOSE_DV), not a held-up one
+var aborts := 0                    # statistics: passes aborted (PASS_GAIN_T, no longer slower, pulling away, room)
 var _move_accel := 0.0             # lateral budget of the running pass merge (m/s^2)
 var _ev := Vector3(-1.0, 0.0, 0.0) # this tick's evasion of the passed car: [lateral budget, braking, speed loss]; x < 0: none
 var _def_s := 0.0                  # the running defence's side (+1: right): its reference is the racing line, never
@@ -482,6 +508,7 @@ func reset() -> void:
 	sq_holds = 0; sq_lifts = 0; sq_brakes = 0; _sq_lift = 0; _sq_brk = 0; _sq_free = SQUEEZE_RESET
 	_ticks = 0; _air = 0; _replan = 0; _def_s = 0.0; _def_cend = NAN; _def_grip_on = false; _def_cap = false; _def_lock = null; _def_lock_f = NAN; def_d = 0.0; def_why = ""; _fl_car = null; _fl_tick = -10; _held_car = null; _held_tick = -10
 	_nogap = 0; _held_pass = false; _hu_car = null; _hu_tick = -10
+	_pa_d.clear(); _cool_car = null; _cool_until = -1; _d_seen.clear(); _strict.clear(); aborts = 0; _pass_out = false
 	_block_reset(); blocks = 0; blk_tight = 0; blk_gravel = 0; blk_push = 0; push_ticks = 0; backs = 0
 	def_corners.clear(); _pp = {}; _lat_seen.clear(); _acc_seen.clear(); _rel_seen.clear(); _track.clear(); _trk_last = Vector2(-100.0, 0.0)
 
@@ -520,7 +547,8 @@ func _block_reset() -> void:
 func placed() -> void:
 	plan = Plan.NONE; plan_car = null; _pp = {}; plan_end = 0.0; _move_accel = 0.0
 	_def_s = 0.0; _def_cend = NAN; _def_grip_on = false; _def_cap = false; _def_lock = null; _def_lock_f = NAN
-	_replan = 0; _nogap = 0; _held_pass = false
+	_replan = 0; _nogap = 0; _held_pass = false; _pass_out = false; _pa_d.clear(); _cool_car = null; _cool_until = -1
+	_d_seen.clear(); _strict.clear()
 	_fl_car = null; _fl_tick = -10; _held_car = null; _held_tick = -10; _hu_car = null; _hu_tick = -10
 	_sq_lift = 0; _sq_brk = 0; _sq_free = SQUEEZE_RESET
 	_block_reset()
@@ -588,6 +616,10 @@ func update(ai: AiDriver) -> void:
 		if not hop: _block_reset()
 		return
 	_perceive(ai)
+	# _strict ends once the car is out of the pass trigger's reach, behind the AI or gone
+	for c: CarModel in _strict.keys():
+		var so := _obs_of(c)
+		if so.is_empty() or (so.d < 0.0 and so.gap > 0.0) or not _near(ai, so): _strict.erase(c)
 	var v := car.v_long
 	pushing = false
 	_block_update(ai)
@@ -602,7 +634,7 @@ func update(ai: AiDriver) -> void:
 	elif plan == Plan.NONE: _try_pass(ai, bounds)
 	_ev = Vector3(-1.0, 0.0, 0.0)
 	if plan == Plan.PASS: _pass_refresh(ai)
-	if plan == Plan.PASS and not _blk_pass: _hurry(ai)
+	if plan == Plan.PASS and not _blk_pass and not _pp.has("pr") and not _pass_out: _hurry(ai)
 	if block > 0 and (plan == Plan.PUSH or (plan == Plan.PASS and _blk_pass)): _block_merge(ai)
 	if plan == Plan.NONE and not ai.crossed and block == 0: _try_defend(ai, bounds)   # past the finish line: nothing to defend
 	_follow(ai, v)
@@ -639,6 +671,13 @@ func _perceive(ai: AiDriver) -> void:
 		var ho := _half(c, road)
 		var lat := road.lateral(c.segment, p)
 		var gap := absf(d) - _hl - ho.y
+		# it got ahead of the AI (behind it a moment ago, its centre behind the AI's, now no overlap along the road: its rear
+		# ahead of the AI's front): it has just passed the AI (_strict)
+		var ds: Vector2 = _d_seen.get(c, Vector2(-10.0, 0.0))
+		var was_behind: bool = ds.y > 0.5 and int(ds.x) >= _ticks - CarModel.TICK
+		if d < 0.0: was_behind = true
+		elif gap > 0.0 and was_behind: _strict[c] = true; was_behind = false
+		_d_seen[c] = Vector2(_ticks, 1.0 if was_behind else 0.0)
 		# m/s across the road (+ = right): from the change of its lateral place since the last tick (each place in its own
 		# segment's frame), else from its velocity against the node's heading. The node headings are piecewise constant, so
 		# against them a car following the road through a corner shows a lateral speed where it crosses a node (AL2: about
@@ -787,8 +826,23 @@ func _side_bounds(ai: AiDriver, long := SIDE_LONG, pass_car: CarModel = null, ow
 ## before it). A car the alongside rule already keeps clear of counts as alongside until its front is OWN_HYST behind.
 func _owns(ai: AiDriver, o: Dictionary) -> bool:
 	if o.d >= 0.0: return false
-	var front: float = o.d - CarModel.POS_SCALE * maxf(ai.car.v_long, 0.0) / CarModel.TICK + o.hl
-	return front < (-OWN_HYST if plan == Plan.SIDE and plan_car == o.car else 0.0)
+	return _front(ai, o) < (-OWN_HYST if plan == Plan.SIDE and plan_car == o.car else 0.0)
+
+## Car o's front bumper along the road from the AI's centre (m, + = ahead), after the AI's own move of this tick.
+func _front(ai: AiDriver, o: Dictionary) -> float:
+	return o.d - CarModel.POS_SCALE * maxf(ai.car.v_long, 0.0) / CarModel.TICK + o.hl
+
+## The running pass's gain on its car (m/s) over the last PASS_GAIN_T: the change of its centre distance / (1.25 x that
+## time; positions advance 1.25 x v); INF until the AI has been out to the side of the car (no lateral overlap: its
+## move into the gap done; held up, a pass starts at the car's speed and speeds up only once it is out, case r) for
+## that long. Called once per tick (_maintain).
+func _pass_gain(o: Dictionary) -> float:
+	if _off(o, _my_lat) < _hw + o.hw: _pa_d.clear(); return INF
+	_pa_d.append(o.d)
+	var n := roundi(PASS_GAIN_T * CarModel.TICK)
+	if _pa_d.size() > n + 1: _pa_d = _pa_d.slice(_pa_d.size() - n - 1)
+	if _pa_d.size() <= n: return INF
+	return (_pa_d[0] - _pa_d[n]) / (CarModel.POS_SCALE * PASS_GAIN_T)
 
 ## Line metres ahead over which car o (beside the AI) stays alongside at the speeds now: until its centre is the
 ## alongside distance (both half lengths + SIDE_LONG) ahead or behind the AI's, at least 6 m, at most the alongside
@@ -854,6 +908,10 @@ func _violates(ai: AiDriver, b: Dictionary) -> bool:
 ## accepted. Behind one: lift; a minimal brake impulse only if needed (_squeeze); SQUEEZE_LOSS at most per squeeze.
 func _keep_clear(ai: AiDriver, b: Dictionary) -> void:
 	if plan == Plan.SIDE and not _pp.is_empty(): _side_refresh(ai)
+	elif plan == Plan.PASS and _pp.has("pr"): _beside_refresh(ai)
+	elif plan == Plan.PASS and _pass_out:
+		var oo := _obs_of(plan_car)
+		if not oo.is_empty(): _pp = _out_build(ai, oo, _pp.s); plan_t = _pp.t
 	var viol := _violates(ai, b)
 	# a constant lateral (squeezed before, or a car on each side) with one car beside left and room again: the side path
 	var upgrade: bool = not viol and plan == Plan.SIDE and _pp.is_empty() and (b.lo == -INF) != (b.hi == INF)
@@ -917,13 +975,18 @@ func _keep_clear(ai: AiDriver, b: Dictionary) -> void:
 ## path keeps b over the next stretch. Set as a PASS (SIDE_ACCEL for the move at the car); false: not possible.
 func _pass_beside(ai: AiDriver, o: Dictionary, b: Dictionary, room: Vector2) -> bool:
 	var s := 1.0 if _my_lat >= o.lat else -1.0
+	var mine: bool = plan == Plan.PASS and plan_car == o.car
+	# a pass path beside it runs already (built again every tick, _beside_refresh); a car the AI may not pass now
+	# (_pass_mode: its pass just aborted, or it just passed the AI; after that only when really closing): the side path
+	if mine and _pp.has("pr") and _pp.s == s: return false
+	if not mine:
+		var mode := _pass_mode(ai, o)
+		if mode == 0 or (mode == 1 and o.v >= ai.car.v_long - PASS_CLOSE_DV): return false
 	var t: float = (o.hi if s > 0.0 else o.lo) + s * (_hw + o.hw + PASS_MARGIN + _xtra(ai, o, s))
 	if t < room.x or t > room.y: return false
-	if plan == Plan.PASS and plan_car == o.car and not _pp.is_empty() and absf(t - plan_t) < 0.05: return false
 	var v := ai.car.v_long
 	b = _side_bounds(ai, SIDE_LONG, o.car, false) # with the pass's own clearance to that car (and the cars it is ahead of)
-	var pp := _pass_new(ai, t, s, Vector2(0.0, _pass_xs(ai, o).y), v, _plan_lat(ai, _f))
-	pp = _pass_build(ai, pp, v)
+	var pp := _beside_build(ai, o, s)
 	var len := clampf(1.25 * absf(v) * 1.5, 20.0, 60.0)
 	var x := 0.0
 	while x <= len:
@@ -932,9 +995,40 @@ func _pass_beside(ai: AiDriver, o: Dictionary, b: Dictionary, room: Vector2) -> 
 		if p < b.lo - 0.05 or p > b.hi + 0.05: return false
 		x += 6.0
 	var fresh: bool = plan != Plan.PASS or plan_car != o.car
-	_set_plan(ai, Plan.PASS, t, o.car, SIDE_ACCEL, pp)
+	_set_plan(ai, Plan.PASS, pp.t, o.car, SIDE_ACCEL, pp)
 	if fresh: passes += 1
 	return true
+
+## The room kept to the passed car while it still overlaps the AI's rear (the pass is over, _pass_out): the racing line,
+## held at DEF_ROOM beside its place now (no prediction of its move: owner's rule 1) on the AI's side s where the line
+## would go closer, over the stretch it stays alongside (_along_x). Built again every tick (_keep_clear).
+func _out_build(ai: AiDriver, o: Dictionary, s: float) -> Dictionary:
+	var pp := {s = s, t = o.lat + s * (_hw + o.hw + DEF_ROOM), fa = _f, fb = _f_ahead(ai, _f, maxf(_along_x(ai, o), 6.0)),
+		lin = 0.0, lout = 0.0, dk = {}}
+	return _pass_build(ai, pp, ai.car.v_long)
+
+## The pass path beside car o once the AI is at it (2026-12-09, the owner's log): the racing line (+ offset) pushed to side
+## s just as far as PASS_MARGIN (+ the tracking error, _xtra) beside where o WILL be needs (the side path's prediction,
+## _pred_of / _side_t: the nearer to the AI of o keeping its lateral speed or following the line's sweep), from the AI's
+## place to the pass window's end (RETURN_GAP + RETURN_T x v past o; at least the stretch it stays alongside). Built
+## again every tick from o's place then (_beside_refresh, as _side_refresh: not a new move): it follows the car, as close
+## to the line as the margin allows. Before, the pass held the lateral the car's place at the meeting asked for: where
+## the line swept away and the car followed the line, the AI kept that lateral, up to 10.4 m off its own line beside a car
+## it no longer gained on (marker 1); and beside the car the alongside rule re-planned it every tick by a few cm against
+## the car's predicted place (55 re-plans in 2 s, marker 2).
+func _beside_build(ai: AiDriver, o: Dictionary, s: float) -> Dictionary:
+	var oc: float = _hw + o.hw + PASS_MARGIN + _xtra(ai, o, s)
+	var x := maxf(maxf(_pass_xs(ai, o).y, _along_x(ai, o)), 6.0)
+	var pp := {s = s, t = o.lat + s * oc, fa = _f, fb = _f_ahead(ai, _f, x), lin = 0.0, lout = 0.0, dk = {},
+		pr = _pred_of(ai, o), oc = oc, h = PASS_SOFT}
+	return _pass_build(ai, pp, ai.car.v_long)
+
+## Per tick while a pass path beside its car runs: built again from the car's place now (_beside_build).
+func _beside_refresh(ai: AiDriver) -> void:
+	var o := _obs_of(plan_car)
+	if o.is_empty(): return
+	_pp = _beside_build(ai, o, _pp.s)
+	plan_t = _pp.t
 
 ## The alongside rule's side path beside car o (the only side limit b): the racing line (+ offset) pushed away from o just
 ## as far as its alongside limit + SIDE_EXTRA needs (a pass path's smooth max, _pn), the limit where o will be (_bound's
@@ -1000,13 +1094,20 @@ func _maintain(ai: AiDriver, b: Dictionary) -> void:
 	if plan == Plan.NONE: return
 	var v := ai.car.v_long
 	var end := false
+	var abort := false
 	var o := _obs_of(plan_car)
 	match plan:
 		Plan.PASS:
-			if o.is_empty():
-				end = true
+			if o.is_empty() or _pass_out:
+				# (the pass is over, only the room to the car still at the AI's rear is kept: until it no longer overlaps)
+				end = o.is_empty() or o.gap >= 0.0 or o.d >= 0.0
 			else:
-				var past: bool = o.d < 0.0 and o.gap > RETURN_GAP + RETURN_T * absf(v)
+				# owner's rule 1 (2026-12-09): the pass ends as soon as the AI is ahead of the car (its front OWN_HYST behind
+				# the AI's centre, _owns' hysteresis): the AI owns its line and takes it back at once, no clearance kept to the
+				# car behind (a contact is its business). Before, it ended only RETURN_GAP + RETURN_T x v past (18 m at 46
+				# m/s): with the passed car following close behind, the owner's log (marker 2) held the pass path for 9 s,
+				# up to 7.7 m off the line, 4 m/s slower, until that car was alongside again
+				var past: bool = (o.d < 0.0 and _front(ai, o) < -OWN_HYST) or (o.d < 0.0 and o.gap > RETURN_GAP + RETURN_T * absf(v))
 				# (a pass started held up: the car only has to be slower than the profile by HELD_DV)
 				var slower: bool = o.v < ai.target_at(o.f) - (HELD_DV if _held_pass else 0.5 * PASS_DV)
 				# pulling away (faster than the AI) and not alongside: nothing to pass, back to the line (2026-12-08: an
@@ -1015,7 +1116,28 @@ func _maintain(ai: AiDriver, b: Dictionary) -> void:
 				var away: bool = o.v > v + PULL_DV and not _blk_pass
 				var room := _stage_room(ai, block if _blk_pass else 0, minf(maxf(o.d, 0.0) + 50.0, PASS_WINDOW_MAX))
 				var fits := plan_t >= room.x - 0.05 and plan_t <= room.y + 0.05
-				end = past or (o.gap > SIDE_LONG and o.d > 0.0 and (not slower or away or not fits))
+				var off: bool = o.gap > SIDE_LONG and o.d > 0.0 and (not slower or away or not fits)
+				# the AI no longer gains (2026-12-09, speed has priority: no manoeuvre that costs speed without gaining a
+				# place): less than HELD_DV over the last PASS_GAIN_T, measured on the centre distance (the owner's log,
+				# marker 1: 1.3 s level with the car's rear, 9 m beside it), and not faster than it by HELD_DV now (a pass
+				# started held up, at the car's speed, speeds up into the gap: case r)
+				var gain := _pass_gain(o)
+				if _blk_pass: end = past or off
+				else: abort = not past and (off or (gain < HELD_DV and v - o.v < HELD_DV))
+				end = end or past
+				# ahead, the passed car still overlapping the AI's rear (its front between the AI's rear and centre): the
+				# line, but DEF_ROOM to that car's place (owner's rule 2 for a car at the rear: the AI takes the room, never
+				# steers into it; a scripted car in the middle of AL2's S-bends, case q, was hit by the line's sweep
+				# across it and the AI spun). Over once it no longer overlaps
+				if past and o.gap < 0.0 and not _blk_pass:
+					_pass_out = true
+					var was := shift_at(ai, _f)
+					_pp = _out_build(ai, o, 1.0 if _my_lat >= o.lat else -1.0)
+					plan_t = _pp.t
+					var now := shift_at(ai, _f)
+					ai.rc_jump(_f, was.x - now.x, was.y - now.y, MOVE_ACCEL)
+					moves += 1
+					return
 		Plan.SIDE:
 			end = b.lo == -INF and b.hi == INF
 		Plan.DEFEND:
@@ -1028,9 +1150,20 @@ func _maintain(ai: AiDriver, b: Dictionary) -> void:
 				or (not is_nan(plan_end) and _dist(ai, _f, plan_end) <= 0.0) or plan_t < room.x - 0.05 or plan_t > room.y + 0.05
 		Plan.PUSH:
 			end = block == 0               # (ended by _block_update; here only if the state was dropped elsewhere)
+	# an aborted pass ends also beside a car (the next tick's alongside rule keeps the margin with a side path) and that
+	# car is not passed again for PASS_COOL_T, then only when really closing while it stays near (_pass_mode)
+	if abort:
+		_cool_car = plan_car; _cool_until = _ticks + roundi(PASS_COOL_T * CarModel.TICK); aborts += 1; _strict[plan_car] = true
+		_set_plan(ai, Plan.NONE, 0.0, null, MOVE_ACCEL)
+		_replan = REPLAN_TICKS
+		return
 	if end and not _violates_line(ai, b):
+		var passed := plan_car if plan == Plan.PASS else null
 		_set_plan(ai, Plan.NONE, 0.0, null, MOVE_ACCEL)
 		if plan == Plan.NONE: _replan = REPLAN_TICKS
+		# the car just passed is no attack yet: no defence against it until it dropped back (DEF_DROP) or got past
+		# (_def_lock; 2026-12-09: with the pass ending at once, the AI defended against the car still at its rear, case q)
+		if passed != null and plan == Plan.NONE: _def_lock = passed; _def_lock_f = NAN
 
 func _violates_line(ai: AiDriver, b: Dictionary) -> bool:
 	var p := plan; plan = Plan.NONE
@@ -1186,11 +1319,21 @@ static func _accel_for(amp: float, v: float, len: float) -> float:
 ## way (no wait: the hysteresis against flip-flopping is SWITCH_COST).
 func _repass(ai: AiDriver, b: Dictionary) -> void:
 	var o := _obs_of(plan_car)
-	if o.is_empty() or o.d <= 0.0 or o.gap <= 0.0: return
+	if o.is_empty() or o.d <= 0.0 or o.gap <= 0.0 or _pass_out: return
 	var bl := _blocker(ai)
 	if bl.is_empty() or not _near(ai, bl): return
 	if bl.car != plan_car or _off(bl, plan_t) < _hw + bl.hw + _corridor(ai, bl, _side(bl, plan_t)):
 		_try_pass(ai, b, true)
+
+## The stricter pass trigger (2026-12-09): 0 = no new pass of car o: its last pass was aborted less than PASS_COOL_T ago
+## (_maintain); 1 = it has just passed the AI or its pass was aborted, and it stays near (_strict): only a really
+## closing pass (PASS_CLOSE_DV), the held-up exemption off (the owner's log: behind the car that had just passed it the
+## AI started passes at 1.5 m/s more and, held up, at 0.8 and -0.7 m/s, and never got by); 2 = the normal rules. A car
+## slower than SLOW_SHARE of the AI's profile (around it wherever there is room): 2.
+func _pass_mode(ai: AiDriver, o: Dictionary) -> int:
+	if o.v < SLOW_SHARE * ai.target_at(o.f): return 2
+	if o.car == _cool_car and _ticks < _cool_until: return 0
+	return 1 if _strict.has(o.car) else 2
 
 ## Held up behind car o (owner 2026-12-08: then a gap is looked for every tick and taken regardless of PASS_DV): its
 ## follow cap (_follow, within the last 2 ticks) holds or brakes the AI (below its speed + HELD_DV) and is below the
@@ -1300,14 +1443,20 @@ func _try_pass(ai: AiDriver, b: Dictionary, again := false) -> void:
 	var prof: float = ai.target_at(bl.f)
 	# held up behind it (owner 2026-12-08: always look for a gap then, and react at once): no PASS_DV, every tick
 	var up := _held_up(ai, bl) or st > 0
+	# not a car whose pass was just aborted, nor one that has just passed the AI (held up or not; _pass_mode); after that
+	# only a really closing pass of it while it stays near
+	var mode := _pass_mode(ai, bl) if not again and st == 0 else 2
+	if mode == 0: return
+	if mode == 1: up = false
 	if wait and not up: return                                          # ... look again after REPLAN_TICKS
 	if not up and not (again and _held_pass and bl.car == plan_car):
 		if bl.v >= prof - PASS_DV: return                               # not slower than the AI wants to be: follow
 		# a new pass only when the AI is really closing on it (2026-12-08: on a full-throttle stretch the profile is the
-		# top speed, so a car accelerating away looked slower and the AI started a pass behind a car pulling away); held
-		# back behind it by the follow cap (following tight at its speed) the profile alone counts
-		var held: bool = _held_car == bl.car and _ticks - _held_tick <= 2
-		if not again and not held and bl.v >= v - PASS_DV: return
+		# top speed, so a car accelerating away looked slower and the AI started a pass behind a car pulling away; since
+		# 2026-12-09 by PASS_CLOSE_DV: at 1.5 m/s the owner's log never got by); held back behind it by the follow cap
+		# (following tight at its speed) the profile alone counts
+		var held: bool = _held_car == bl.car and _ticks - _held_tick <= 2 and mode == 2
+		if not again and not held and bl.v >= v - PASS_CLOSE_DV: return
 	var closing := maxf(v - bl.v, 0.1)
 	if not again and st == 0 and bl.gap > PASS_TRIGGER_GAP + PASS_TRIGGER_GT * v and bl.gap / (1.25 * closing) > PASS_TRIGGER_T: return
 	var plan_close := maxf(maxf(v, prof) - bl.v, PASS_DV)
@@ -1394,6 +1543,14 @@ func _try_pass(ai: AiDriver, b: Dictionary, again := false) -> void:
 			var hold := clampf(_my_lat, room.x, room.y)
 			if absf(hold - plan_t) > 0.3: _set_plan(ai, Plan.PASS, hold, bl.car, SIDE_ACCEL)
 		why = "no gain on any pass path" if rejected else "no room to pass"
+		return
+	# speed first (owner 2026-12-09): a new pass that is not forced (not held up, not around a slow car, not a blocked
+	# road) is not started on a path the AI cannot merge to gently, by the grip, before the meeting (an evasion costs
+	# speed): it follows and looks again after REPLAN_TICKS (the log: a pass started 26 m behind a car 7 m/s slower took
+	# the far side of a sweeping line, 7.5 m off it, and lost 2 m/s)
+	if not again and not up and not slow and st == 0 and float(best_p.need) > amax:
+		_nogap = REPLAN_TICKS
+		why = "no gentle pass path"
 		return
 	if again and absf(best_t - plan_t) < 0.05: return
 	# a running pass does not change to a gap on the other side it cannot reach without dropping back (it would cross the
@@ -1606,10 +1763,20 @@ func _pw(ai: AiDriver, pp: Dictionary, f: float) -> Vector3:
 ## move becomes a merge to the path held from the car on (rc_jump with the budget that makes it by the meeting; _hurry
 ## and the evasion take it from there).
 func _pass_refresh(ai: AiDriver) -> void:
-	if _pp.is_empty(): return
+	if _pp.is_empty() or _pp.has("pr") or _pass_out: return        # beside the car: _beside_refresh; over: _keep_clear
 	var o := _obs_of(plan_car)
 	if o.is_empty(): return
 	var v := ai.car.v_long
+	# the meeting reached (the AI at the car): from here the path follows the car (_beside_build); the jump at the car goes
+	# to the rejoin (away from the car as the alongside rule's moves, towards the line gently)
+	if not _blk_pass and _dist(ai, _f, _pp.fa) <= 0.0:
+		var was := shift_at(ai, _f)
+		_pp = _beside_build(ai, o, _pp.s)
+		plan_t = _pp.t
+		var now := shift_at(ai, _f)
+		ai.rc_jump(_f, was.x - now.x, was.y - now.y, SIDE_ACCEL if _pp.s * (now.x - was.x) > 0.0 else MOVE_ACCEL)
+		moves += 1
+		return
 	var xs := _pass_xs(ai, o)
 	var pp := _pp.duplicate()
 	var moved := false; var conv := false
@@ -2290,6 +2457,8 @@ func _set_plan(ai: AiDriver, kind: Plan, t: float, c: CarModel, accel: float, pa
 	var was := ai._ref_base(_f) if plan != Plan.NONE else NAN      # the plan's lateral at the car
 	# a defence that ends (or becomes the alongside plan): that attack had its one move
 	if plan == Plan.DEFEND and kind != Plan.DEFEND: _def_lock = plan_car; _def_lock_f = _def_cend
+	if kind == Plan.PASS and (plan != Plan.PASS or plan_car != c): _pa_d.clear()     # a new pass: its own gain window
+	_pass_out = false
 	plan = kind; plan_t = t; plan_car = c
 	if kind != Plan.DEFEND: _def_grip_on = false; _def_cap = false
 	_pp = path if kind == Plan.PASS or kind == Plan.SIDE else {}
