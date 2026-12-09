@@ -591,7 +591,8 @@ line `inputs()` sets it again). Goal: the AI stops within about 100 ... 220 m pa
 instead of about 440 m, so the player still sees it. The steering keeps following the line; the run-off is not
 planned around (it may hit a wall there, accepted by the owner). `finished` = past the line and below 0.5 m/s, or
 stuck / crashed / turned round there (the timers that trigger a recovery before the line just end the run past
-it: no recovery loop after the finish). Only leaving the road data (`RaceEnd.left_road`) still recovers.
+it: no recovery loop after the finish), or off the end of the road data (`RaceEnd.left_road`; until 2026-12-09 that
+one still recovered: back onto the road two nodes past the furthest point, i.e. to the end again).
 `verify/ai_drive.gd` counts wall ticks after the line separately (reported, not part of `WALL_MAX`) and checks the
 run-in: over the last 50 nodes (300 m) before the line the brake pedal stays 0 and the speed drops by at most
 0.5 m/s, unless the profile there is below the entry speed (genuine braking, reported). It also prints the stop
@@ -1033,7 +1034,8 @@ target speed and the brake's feed-forward deceleration):
   the leader's own braking dl (it keeps braking): 1.25 × (w t + dl t²/2 + (w + dl t)² / 2(a − dl)) = gap − 1 m
   (positions advance 1.25 × v). Below that cap no collision threatens and the AI does not slow down for the car at
   all; above it brakes (feed-forward: the deceleration that stops the closing within the room). A car pulling away
-  (faster) never makes it slow down, even inside the margin (the cap is at least its own speed then); only with the
+  (faster, and moving: above `HELD_DV`; a standing car is never "pulling away" from a standing AI, see "Recovery")
+  never makes it slow down, even inside the margin (the cap is at least its own speed then); only with the
   bumpers overlapping (a car cutting across its nose, gap < 0) and inside the margin the cap drops below the leader's
   speed by `FOLLOW_IN` 2 /s × the metres inside (it opens the margin again; without it the throttle's lift band held
   0.7 m/s over a cap equal to the leader's speed and crept into it). For a car cutting in (beside the AI across the
@@ -1351,8 +1353,35 @@ closed too late / too early before a corner → `DEF_SLACK` / `DEF_LATE`; the mo
 `AiDriver.recover()` puts the car back on the line two nodes past the furthest point reached, along the road, in D,
 standing, when: no 2 m of progress for 4 s (not while holding or after the finish), the crash mode lasts 8 s,
 it points more than 100° off the road for 2.5 s, or it leaves the road data (`RaceEnd.left_road`). Past the finish
-line of an open road only the last one: the others end the run there (`finished`, see "Finish"). This is the only
-direct write to the car's position. Knocked-over props stay knocked over.
+line of an open road none of them recovers: they end the run there (`finished`, see "Finish"; since 2026-12-09 also
+leaving the road data, which still recovered and contradicted the rule). This is the only direct write to the car's
+position. Knocked-over props stay knocked over.
+
+With other cars (owner's decisions 2026-12-09; before, an AI held up behind a car that blocked the road counted as
+stuck and was put two nodes ahead after 4 s: into or through the blocker):
+- **Waiting is not stuck.** The stuck timer stands while racecraft's follow cap holds the AI behind a car
+  (`AiRacecraft.waiting()`: the cap of this tick within `HELD_DV` of its speed, as `_held_car`): it waits (and keeps
+  looking for a gap every tick, "Passing: held up"). The crash and wrong-way timers run as before.
+- **Never onto a car.** The place must be free of every car racecraft knows (`rc.others` on this road,
+  `_place_free`): `RECOVER_GAP` 4 m between the bumpers or `SIDE_MARGIN` 0.6 m between the sides, the AI standing
+  along the road on the line; else the next node ahead, up to `RECOVER_SCAN` 100 nodes (a car arriving from behind at
+  speed is not looked at).
+- **A new start.** What belonged to the situation before is dropped. Driver: the contact follow-up (`_touch`,
+  `_rj_contact`), the flight / crash flags of the rejoin (the recovery's own capture is the only one), the understeer
+  response (`us_level`), the holding pedal (`thr_hold` 0.6 as at a start). Racecraft (`placed()`): the plan and its
+  path without a merge, the defence's lock (`_def_lock`: that attack is over), the pass waits (`_replan`, `_nogap`),
+  the car followed and its filters (`_fl_*`: across the jump the gap's change read as a leader pulling away at up to
+  some hundred m/s, filtered into the cap for about a second), the cars that held it (`_held_*`, `_hu_*`), the
+  squeeze's counters and the AI's own track (`_track`: `_track_add` interpolated it across the jump, and no car was
+  behind it there; `track_at` falls back to its place + the line's swing). Kept: what was measured about the other
+  cars themselves (`_lat_seen`, `_acc_seen`), the horn's series and the statistics.
+
+`verify/ai_racecraft.gd` v: two cars standing abreast on the AL1 10 m road, 150 m ahead of the AI at 40 m/s: it stands
+0.6 m behind them from 7.3 s on and waits the remaining 14.7 s (0 recoveries, the stuck timer at most 0.3 s, 0
+contacts); `recover()` called there takes node 423 instead of 422 (4.3 m ahead of them) and it drives on without a
+contact. Standing there it also showed a creep: its own speed 0 against the standing leader's 0 counted as "pulling
+away" every 1.3 s (the cap 0 instead of below 0, the pedals' holding throttle with it): 3 cm each time, into the cars
+within 10 s. A leader below `HELD_DV` is no longer "pulling away" (`_follow`).
 
 ## Measured (headless, `verify/ai_drive.gd`, strength 0.85, 2026-12-07; at 0.88 see "Speed profile")
 

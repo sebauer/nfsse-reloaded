@@ -85,7 +85,7 @@
 ## - Following (as tight as possible, owner 2026-12-08: no fixed distance or time gap): the car in the way caps the
 ##   target speed at its speed + the closing speed that can still be stopped within the bumper gap less FOLLOW_GAP,
 ##   after FOLLOW_REACT s of reaction, with FOLLOW_BRAKE of the calibrated braking deceleration x strength. The AI
-##   brakes only above that (a collision threatens); a car pulling away (faster) is never a reason to slow down, the
+##   brakes only above that (a collision threatens); a car pulling away (faster, and moving) is never a reason to slow down, the
 ##   cap is never below its speed (no full stops behind a moving car). Inside the margin with overlapping bumpers it
 ##   drops below (FOLLOW_IN); for a car cutting in (beside, faster across than CUT_VLAT, or squeezing) at about the AI's
 ##   speed that is only a lift.
@@ -362,6 +362,24 @@ func reset() -> void:
 
 var active: bool:
 	get: return plan != Plan.NONE
+
+## The follow cap holds the AI behind a car this tick (_follow: the cap within HELD_DV of its speed): it waits there
+## (AiDriver._watch: the stuck timer does not run).
+func waiting() -> bool:
+	return _held_car != null and _held_tick == _ticks
+
+## The driver put the car somewhere else (AiDriver.recover): what belongs to the place and the situation before is
+## dropped. The plan and its path without a merge (the driver captures at the new place), the defence's lock (that
+## attack is over), the pass waits, the car followed and its filters (the gap jumped: its change is no speed), the cars
+## that held it, the squeeze's counters, the AI's own track (no car was behind it there) and the other cars' places
+## against it. What was measured about the other cars themselves (_lat_seen, _acc_seen), the horn and the statistics stay.
+func placed() -> void:
+	plan = Plan.NONE; plan_car = null; _pp = {}; plan_end = 0.0; _move_accel = 0.0
+	_def_s = 0.0; _def_cend = NAN; _def_lock = null; _def_lock_f = NAN
+	_replan = 0; _nogap = 0; _held_pass = false
+	_fl_car = null; _fl_tick = -10; _held_car = null; _held_tick = -10; _hu_car = null; _hu_tick = -10
+	_sq_lift = 0; _sq_brk = 0; _sq_free = SQUEEZE_RESET
+	_track.clear(); _trk_last = Vector2(-100.0, 0.0); _rel_seen.clear()
 
 ## The reference shift from the racing line (+ AiDriver.offset) to the plan's lateral at fractional node f:
 ## [r (m, + = right), dr / d line length, d2r/ds2 as the curvature difference line - plan path (1/m)]; zero without a plan.
@@ -1649,7 +1667,10 @@ func _follow(ai: AiDriver, v: float) -> void:
 	var c := vo + w - FOLLOW_IN * maxf(FOLLOW_GAP - gap, 0.0)
 	# a car pulling away (faster than the AI) is no threat even inside the margin: hold the speed, never slow down;
 	# only with the bumpers overlapping (a car cutting across the AI's nose) the AI drops back
-	if vo >= v and gap > 0.0: c = maxf(c, v)
+	# (a standing car, below HELD_DV, is not pulling away: the AI standing behind it inside the margin, its speed 0 as
+	# the leader's, got 0 as the cap now and then, the pedals' holding throttle with it, and crept into the car within
+	# 10 s; seen 2026-12-09 once it waits there instead of being recovered after 4 s)
+	if vo >= v and vo > HELD_DV and gap > 0.0: c = maxf(c, v)
 	if c < v + HELD_DV:
 		_held_car = bl.car; _held_tick = _ticks
 		if c < _own(ai, v) - HELD_DV: _hu_car = bl.car; _hu_tick = _ticks     # held up below its own target (_held_up)

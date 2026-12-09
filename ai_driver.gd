@@ -24,6 +24,9 @@
 ##   the line flat out if the road before it allows; past the line it brakes to a stop wherever it comes to rest
 ##   (_past_line), still following the line, with much more grip (CarModel.grip_scale = FINISH_GRIP, a Reloaded
 ##   addition: AL1 Viper stops in about 215 m); no recovery there.
+## - Recovery (recover(), _watch): the timed reset onto the road when stuck (not while waiting behind a car: racecraft's
+##   follow cap holds it), crashed for long, turned round or off the road data; never onto another car; past the finish
+##   line none (finished).
 ## - Rejoin (Reloaded's own): the steering follows a reference = line + offset + a lateral shift that starts at the
 ##   car's place and heading and merges smoothly back to 0 (quintic, length from the speed and a lateral acceleration
 ##   budget REJOIN_ACCEL). Captured only on real disturbances: the start and a recovery, during and after car-to-car
@@ -92,7 +95,9 @@ const COURSE_V := 5.0              # m/s: above this the pursuit takes the car's
 const LOOK_TIME := 0.5            # s of travel: look-ahead of the pursuit of the error to the line (+ 5 m, 8 ... 55 m)
 const BRAKE_GAIN := 0.4            # brake pedal per m/s of speed error (- = the car is slower than the profile)
 const STEER_LEAD := 0.15           # s of travel ahead at which the steering takes the line's curvature
-const STUCK_TIME := 4.0            # s without 2 m of progress (not holding, not finished): recover
+const STUCK_TIME := 4.0            # s without 2 m of progress (not holding, not finished, not waiting behind a car): recover
+const RECOVER_GAP := 4.0           # m bumper gap to every other car (AiRacecraft.SIDE_MARGIN beside one) at the recovery's place ...
+const RECOVER_SCAN := 100          # ... looked for over this many nodes ahead
 const CRASH_TIME := 8.0            # s in the crash mode: recover
 const WRONG_WAY_TIME := 2.5        # s pointing more than 100 degrees off the road: recover
 const LAUNCH_V := 27.78            # m/s (100 km/h): the launch calibration's target
@@ -1571,17 +1576,18 @@ func _watch() -> void:
 		progress = f
 	if progress > best_progress + 2.0 / 6.0:
 		best_progress = progress; stuck_t = 0.0
-	elif not hold and not finished:
+	elif not hold and not finished and not (not rc.others.is_empty() and rc.waiting()):
+		# (held behind a car by racecraft's follow cap it waits: the timer stands; owner 2026-12-09, the recovery put it
+		# through a car that blocked the road)
 		stuck_t += dt
 	crossed = crossed or _past_line()
 	if crossed and absf(car.v_long) < 0.5: finished = true
 	crash_t = crash_t + dt if car.crashed else 0.0
 	var off := absf(wrapf(road.heading[road.node(car.segment)] - car.heading, -PI, PI))
 	wrong_t = wrong_t + dt if (off > deg_to_rad(100.0) and not car.crashed) else 0.0
-	if RaceEnd.left_road(car):
-		recover()
-	elif stuck_t > STUCK_TIME or crash_t > CRASH_TIME or wrong_t > WRONG_WAY_TIME:
-		# past the finish line no recovery: stuck, crashed or turned round there (a run-off wall), it is simply finished
+	if RaceEnd.left_road(car) or stuck_t > STUCK_TIME or crash_t > CRASH_TIME or wrong_t > WRONG_WAY_TIME:
+		# past the finish line no recovery: stuck, crashed or turned round there (a run-off wall), or off the end of
+		# the road data, it is simply finished
 		if crossed: finished = true
 		else: recover()
 
@@ -1670,9 +1676,14 @@ func _past_line() -> bool:
 	return crossed or (stop_node >= 0 and not road.closed and car.segment >= stop_node)
 
 ## Recovery (the only place that moves the car directly): stand on the line two nodes ahead of the furthest point
-## reached, heading along the road, in D, speed 0. Props knocked over stay knocked over.
+## reached, heading along the road, in D, speed 0; if another car (rc.others) is there, at the first free place ahead
+## (_place_free). Props knocked over stay knocked over. What the driver and racecraft kept about the situation before
+## (contact, understeer response, plan, the car followed, its own track) is dropped: a new start from where it stands.
 func recover() -> void:
 	var seg := road.node(int(floorf(best_progress)) + 2)
+	var k := 0
+	while k < RECOVER_SCAN and not _place_free(seg) and (road.closed or seg < road.count - 3):
+		seg = road.node(seg + 1); k += 1
 	var knocked := road.knocked.duplicate()
 	var sig := car.start_in_gear
 	car.start_in_gear = true
@@ -1687,8 +1698,24 @@ func recover() -> void:
 	stuck_t = 0.0; crash_t = 0.0; wrong_t = 0.0; steer_trim = 0.0
 	rj_len = 0.0; rj_end = 0.0; rj_exit = false; _rj_pending = true      # on the line: no merge unless an offset is set
 	lz_on = false; lz_fixed = false                                      # (or on its side again: _lazy_update)
+	# nothing of the contact, flight or crash before reaches the new place (the capture above is the only one), no
+	# understeer response and the holding pedal as at a start
+	_touch = 0; _rj_contact = 0; _rj_was_off = false; _rj_air = 0; _rj_crash = false; _rj_pre = 0.0
+	us_level = 0.0; _us_out_prev = 0.0; thr_hold = 0.6
+	rc.placed()
 	car.grip_scale = 1.0                 # car.reset() did it too; past the line inputs() sets it again
 	recoveries += 1
+
+## Is the line at node `seg` free for the recovery: every other car racecraft knows (rc.others, on this road) at least
+## RECOVER_GAP away between the bumpers or AiRacecraft.SIDE_MARGIN between the sides (the car standing along the road)?
+func _place_free(seg: int) -> bool:
+	for c: CarModel in rc.others:
+		if c == null or c == car or c.track != road: continue
+		var ho := AiRacecraft._half(c, road)
+		var d := absf(AiRacecraft._dist(self, float(seg), node_f(c)))
+		var l := absf(road.lateral(c.segment, CarCollision._pos(c)) - line_off[seg])
+		if d < car.crash.half.z + ho.y + RECOVER_GAP and l < car.crash.half.x + ho.x + AiRacecraft.SIDE_MARGIN: return false
+	return true
 
 # --- calibration ---
 
