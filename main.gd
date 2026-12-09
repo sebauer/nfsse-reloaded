@@ -53,6 +53,7 @@ var variant_codes: Array[String] = []   # its items' codes for the current track
 var variant_tex := {}         # "<T>/<V>" -> {glb material name: ImageTexture} of the loaded variant (_variant_textures)
 var show_road := false
 var ai_lines := AiLines.new()   # the opponents' racing line and anticipated path on the road (ai_lines.gd; --ailines, panel)
+var ai_plan_label := Label.new() # under the AI lines toggle: the first opponent's plan kind (AiLines.kind_text)
 var body_up := Vector3.UP    # smoothed road normal under the car
 var env: Environment
 var sky_flat: Sky            # procedural sky of the test ground
@@ -1117,9 +1118,13 @@ func _build_ui() -> void:
 	# the opponents' racing line (green) and the path the driver steers to (ai_lines.gd; --ailines)
 	var ail := CheckBox.new(); ail.text = "Show AI lines (racing line, planned path)"
 	ail.focus_mode = Control.FOCUS_NONE; ail.button_pressed = ai_lines.visible
-	ail.tooltip_text = "Green: the racing line. Path ahead: cyan, orange during a pass / side / defend plan, magenta while merging back"
-	ail.toggled.connect(func(on: bool) -> void: ai_lines.visible = on)
+	ail.tooltip_text = "Green: the racing line. Path ahead: cyan on the line, orange passing, yellow alongside (leaving room),\nred defending, violet a blocked road (tight gap / gravel / push), magenta merging back"
+	ail.toggled.connect(func(on: bool) -> void:
+		ai_lines.visible = on; ai_plan_label.visible = on)
 	sec_hud.add_child(ail)
+	# what the opponent does now, in its path's colour (AiLines.kind_text; shown with the AI lines)
+	ai_plan_label.visible = ai_lines.visible
+	sec_hud.add_child(ai_plan_label)
 	# the game's animated roadside sprites (_collect_prop_anim); off = every prop its first frame (--staticprops)
 	var anim := CheckBox.new(); anim.text = "Animated props"; anim.focus_mode = Control.FOCUS_NONE
 	animated_props = not "--staticprops" in OS.get_cmdline_user_args()
@@ -1735,6 +1740,13 @@ func _process(dt: float) -> void:
 	_simulate(dt)
 	if opponent != null: opponent.place(dt)       # ticked in _simulate (lockstep); without a road nothing
 	ai_lines.update(_opponents())
+	if ai_plan_label.visible:
+		var ops := _opponents()
+		if ops.is_empty(): ai_plan_label.text = "AI: -"
+		else:
+			var oai: AiDriver = (ops[0] as Opponent).ai
+			ai_plan_label.text = "AI: " + AiLines.kind_text(oai)
+			ai_plan_label.add_theme_color_override("font_color", AiLines.KIND_COLORS[AiLines.kind(oai)])
 	var rp := car.render_pos(); var rh := car.render_heading()
 	body.position = Vector3(rp.x, car.render_height(), rp.y)
 	if road != null: body.basis = car.render_basis(rh)     # height, pitch and roll of the car (0x38808)

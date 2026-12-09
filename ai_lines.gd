@@ -4,8 +4,9 @@
 ##   opponent's car or its line changes;
 ## - the anticipated path: the reference the driver steers to (AiDriver.ref_lateral_at: base = line + offset, lazy line
 ##   hold or racecraft plan lateral, + the merge's shift, clamped to the road) from the car to PATH_LEN m of line ahead,
-##   redrawn every frame: cyan, orange while a racecraft plan (pass / side / defend) runs, magenta while a merge back
-##   (rejoin, gravel exit) runs.
+##   redrawn every frame, coloured by what the driver does (kind(), 2026-12-09): cyan no plan, orange a pass, yellow
+##   alongside (the side rule leaves a car room), red a defence, violet a blocked road (tight gap / gravel / push),
+##   magenta a merge back (rejoin, gravel exit) without a plan.
 ## Both are flat ribbons a little above the virtual road's plane (TrackRoad.height of the segment) at the driver's own
 ## positions: the node line + the horizontal right vector (-cos h, sin h) x the lateral, interpolated along the segment
 ## as AiDriver does (pts, inputs()).
@@ -19,8 +20,13 @@ const PATH_LEN := 150.0            # m of line ahead of the car
 const PATH_STEP := 3.0             # m between the path's samples
 const C_LINE := Color(0.1, 0.9, 0.2)
 const C_PATH := Color(0.1, 0.85, 1.0)
-const C_PLAN := Color(1.0, 0.55, 0.05)
+const C_PASS := Color(1.0, 0.55, 0.05)
+const C_SIDE := Color(1.0, 0.92, 0.1)
+const C_DEFEND := Color(1.0, 0.12, 0.12)
+const C_BLOCK := Color(0.55, 0.3, 1.0)
 const C_MERGE := Color(1.0, 0.2, 0.9)
+const KIND_NAMES := ["line", "pass", "alongside", "defend", "blocked road", "merge back"]
+const KIND_COLORS := [C_PATH, C_PASS, C_SIDE, C_DEFEND, C_BLOCK, C_MERGE]
 
 var _mat: StandardMaterial3D
 var _lines := {}                   # Opponent -> [MeshInstance3D, road, car name, line_off copy]
@@ -60,7 +66,7 @@ func update(opps: Array) -> void:
 	for o: Opponent in opps:
 		var ai := o.ai
 		if ai.road == null or ai.pts.size() != ai.road.count: continue
-		var col := C_PLAN if ai.rc.active else (C_MERGE if ai.rj_len > 0.0 else C_PATH)
+		var col: Color = KIND_COLORS[kind(ai)]
 		var f := ai.car_f()
 		var prev := []
 		var d := 0.0
@@ -75,6 +81,24 @@ func update(opps: Array) -> void:
 			f = AiRacecraft._f_ahead(ai, f, PATH_STEP)
 			d += PATH_STEP
 	if started: _imm.surface_end()
+
+## What driver `ai` does (index into KIND_NAMES / KIND_COLORS): a blocked road (any stage, or the push plan) first,
+## then the plan (pass, alongside = SIDE, defend), else a merge back, else the line.
+static func kind(ai: AiDriver) -> int:
+	var rc := ai.rc
+	if rc.block > 0 or rc.plan == AiRacecraft.Plan.PUSH: return 4
+	match rc.plan:
+		AiRacecraft.Plan.PASS: return 1
+		AiRacecraft.Plan.SIDE: return 2
+		AiRacecraft.Plan.DEFEND: return 3
+	return 5 if ai.rj_len > 0.0 else 0
+
+## Short text for the panel: the kind, a defence's reason (AiRacecraft.def_why) and door.
+static func kind_text(ai: AiDriver) -> String:
+	var k := kind(ai)
+	if k == 3: return "%s (%s, door %.2f m)" % [KIND_NAMES[k], ai.rc.def_why, ai.rc.def_d]
+	if k == 4 and ai.rc.block > 0: return "%s: %s" % [KIND_NAMES[k], AiRacecraft.BLOCK_NAMES[ai.rc.block]]
+	return KIND_NAMES[k]
 
 ## The static racing line of driver `ai`: one quad per segment of the node line.
 func _line_mesh(ai: AiDriver) -> MeshInstance3D:
