@@ -222,10 +222,22 @@ static reading, not checked by emulation or in the game.
   shifted racing line, `MOVE_ACCEL` 3 m/s²,
   `PASS_TRIGGER_T` 3 s), tight following (`FOLLOW_GAP` 1 m, `FOLLOW_REACT` 0.2 s; 2026-12-08: no fixed gap, brakes only
   when a collision threatens; the horn then honks in series behind the player), the alongside rule (`SIDE_MARGIN` 0.6 m), the
-  defend's feel (`DEF_RANGE` 30 m, `DEF_EARLY` 80 m; since 2026-12-08 the racing line shifted to the inside, faded in
-  and out: only what costs nothing against a follower (small offsets, AL1: 5 of 10 corners), up to the closing speed
-  (`DEF_COST_MAX` 4 m/s) against a fast attacker (10 of 11); enough door-closing? `DEF_OUT`, `DEF_INSET`, `MOVE_ACCEL`),
-  the horn's loudness and Doppler; all
+  defend's feel (since 2026-12-08 a short door-closing move against a real attack: one lane change at `MOVE_ACCEL`
+  3 m/s² towards the attack's side, only as far as closes the door (`DEF_SHUT` 0.5 m, `DEF_MIN` 0.25 m), then held;
+  attacker = nearest car `DEF_NEAR` 2 ... `DEF_RANGE` 60 m behind; trigger 1: a close follower (`DEF_CLOSE` 5 m) that
+  pulled out of the AI's track (`DEF_PULL` 0.8 m, or `DEF_PULL_MIN` 0.3 m moving out at `DEF_VLAT` 1 m/s); trigger 2:
+  before a corner (within `DEF_LOOK` 500 m) a car closing by `DEF_FAST_DV` 2 m/s or more that would be alongside at the
+  turn-in, still `DEF_FAST_LEN` 3 car lengths behind when the move is done; before a corner done at the braking point
+  (`DEF_SLACK` / `DEF_LATE` 10 m), on the straight over `DEF_AHEAD` 50 m held until the attack is over (`DEF_DROP`
+  10 m); never in a corner; one move per attack; nose rule: an attacker `DEF_SIDE` 0.5 m to that side must still be
+  `DEF_NOSE` 3 m behind when the move is done, and since 2026-12-09 that alone decides for trigger 1). To try: (1) pull
+  out behind the AI on a straight and before a corner, at about its speed and with a surplus (today a real lane change
+  only against a follower closing at about 1 m/s or less; closing at 2 m/s or more only a hold of the side it is on or
+  a move of up to about 0.5 m: the table in docs/AI_DRIVER.md "Defending" → Safety and limits; tuning open); (2) park
+  across the road / block it: the AI stops close behind and waits, no teleport, no creep; (3) crash the AI near the
+  player's car: the recovery must not put it onto that car; (4) fall off the road with an opponent racing: only the
+  player goes back to the grid, opponent and race clock run on; (5) pass / defend over small crests: no twitch towards
+  the car being passed; (6) drive at the AI the wrong way: it stops), the horn's loudness and Doppler; all
   constants in docs/AI_DRIVER.md "Racecraft". Open: racecraft between AIs only gets used with more opponents.
 - [x] Racecraft: the AI braked behind a slowing player down to a standstill instead of passing (owner, 2026-12-07; fixed
   the same day, docs/AI_DRIVER.md "Racecraft"): cause a running pass was never re-targeted when the car moved into the

@@ -1083,9 +1083,10 @@ target speed and the brake's feed-forward deceleration):
 
 **Defending** (`rc.defend`, default `DEFEND_DEFAULT` = on; main.gd `--nodefend`, Configure Race "Opponent defends",
 `Opponent.defend`). **Owner's decision 2026-12-08**: the defence is a short door-closing move against a real attack,
-nothing else. It replaces the shifted-line defence (below: "Until 2026-12-08"), which shifted the AI's racing line
-towards the inside of the next corner whenever a car a bit faster or merely close (`DEF_GAP_T` 0.6 s) followed,
-committed up to `DEF_EARLY` 80 m before the braking point with fades over the whole approach: in AL2's sequences of bends
+nothing else. It replaces the shifted-line defence (history, below: "Until 2026-12-08"; its constants are gone), which
+shifted the AI's racing line towards the inside of the next corner whenever a car a bit faster or merely close (the
+former `DEF_GAP_T` 0.6 s) followed, committed up to the former `DEF_EARLY` 80 m before the braking point with fades over
+the whole approach: in AL2's sequences of bends
 the AI drove a different line all the time and the owner, just following, got the racing line handed over (AL1 with a
 follower 10 m behind, +1.5 m/s: 8 defences per lap, e.g. nodes 1015 ... 1061 1.75 m off the line for about 300 m; at
 1105 a shift towards the inside of the next corner while still in a corner, i.e. towards the outside of the current one).
@@ -1179,7 +1180,8 @@ alone). A follower on the racing line instead of the AI's track (the AI on lazy 
 its track, i.e. pulled out): AL1 0 / AL2 2 defences. On wide roads the door can be far: closing a pull-out on a 10 m road
 from the far edge is a 5 m lane change (about 240 m long at 79 m/s at `MOVE_ACCEL`).
 
-**Until 2026-12-08** (the shifted-line defence, e48beea): an attacker = `DEF_DV` 0.5 m/s faster or within `DEF_GAP_T`
+**Until 2026-12-08** (history: the shifted-line defence, e48beea; none of the constants of this paragraph exists any
+more): an attacker = `DEF_DV` 0.5 m/s faster or within `DEF_GAP_T`
 0.6 s, up to 30 m behind; before a corner within 300 m, in the last `DEF_EARLY` 80 m before its braking point, the racing
 line shifted towards the inside by d × w(x) (fade-in over the `MOVE_ACCEL` length, fade-out `DEF_OUT` 1 ... 3 × that, as
 late as the room allows, `DEF_INSET` 0.3 m from the edge), the largest d in `DEF_STEP` 0.25 m steps within a grip budget

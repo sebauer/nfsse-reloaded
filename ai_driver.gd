@@ -1561,13 +1561,6 @@ func tick() -> void:
 	ticks += 1
 	_watch()
 
-## Like CarModel.step: real time dt in the car's fixed ticks, the inputs decided per tick.
-func step(dt: float) -> void:
-	car._acc += dt
-	while car._acc >= 1.0 / TICK:
-		car._acc -= 1.0 / TICK
-		tick()
-
 func _watch() -> void:
 	var dt := 1.0 / TICK
 	# progress in nodes, unwrapped on circuits

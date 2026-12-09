@@ -73,14 +73,8 @@ func restart() -> void:
 	ai.start_here()
 	if mesh != null: mesh.reset_suspension()
 
-## Per drawn frame: the driver's ticks, then the body like the player's (main.gd _process). main.gd instead calls
-## prepare(), ticks ai.tick() in lockstep with the player's ticks (car-to-car collisions) and then place().
-func frame(dt: float, cam: Camera3D) -> void:
-	if road == null: return
-	prepare()
-	ai.step(dt)
-	place(dt, cam)
-
+## Per drawn frame main.gd calls prepare(), ticks ai.tick() in lockstep with the player's ticks (car-to-car
+## collisions, main.gd _simulate) and then place() (main.gd _process).
 ## Once per drawn frame before the ticks: the start hold and the rubber band's view of the player.
 func prepare() -> void:
 	ai.hold = race_start != null and race_start.enabled and race_start.clock < START_CLOCK
