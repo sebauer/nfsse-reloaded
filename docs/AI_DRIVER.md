@@ -161,7 +161,8 @@ The walls before, and what fixed them:
   pedal 200 (physics: above 200 the game halves the steering, 0x40e05), at most 0.3 while the front axle slides
   (front_flags 4), and at most BRAKE_MAX × √(1 − u²), u = the lateral acceleration the steering asks for / the
   calibrated limit (friction circle, as in the backward pass; with the brake applied at once instead of ramped, a
-  Viper braking on the landing of a hop on AL3 slid into the wall without it). Throttle up to pedal 255 (245 while steering more than 3 units in 1st gear: no launch wheelspin in slow corners; not during the start's launch, see "Start"). The pedal values
+  Viper braking on the landing of a hop on AL3 slid into the wall without it). The throttle has a friction circle too
+  (since 2026-12-08, see "Throttle in corners"). Throttle up to pedal 255 (245 while steering more than 3 units in 1st gear: no launch wheelspin in slow corners; not during the start's launch, see "Start"). The pedal values
   (0 ... 1 in the controller) are set as pedals 0 ... 255 directly: no ramps (stage 2 went through the analog input
   path, whose throttle ramp made 1.0 unusable: 0.999 at most).
 - Steering: the reference is the line + `offset` + the rejoin shift (see "Rejoin"). Curvature = the reference's
@@ -251,6 +252,54 @@ on the AI's line from node 1029) now ends with 1 contact: the AI arrives 2 m/s f
 caps the profile at 42.8 but 45.8 m/s), passes on the left, and the car, following its line through the S, moves left
 into it (the known limit "a car swerving across the AI's side while it is alongside can still be hit"). Fixed the same day
 by the squeeze rules ahead / behind ("Racecraft" → Squeezed): 0 contacts.
+
+## Throttle in corners (2026-12-08)
+
+AL2 nodes 349 ... 365, a left-hander whose apex lies on a crest (the road's grip bonus, `CarModel._track_bonus` 0x4071c,
+swings from +4.4 m/s² in the dip before it to −5.7 at node 349: slope steps of 3 → −6 units): every car ran 1.9 ... 3.5 m
+wide of its line (Viper 3.0 m at node 359, Supra 3.5 m; the reference itself was the line there: no lazy side, no
+rejoin, no clamp). Per-tick trace, Viper: the car came off the brake at node 349 (1.8 m/s under the profile after the
+braking zone) and went to full throttle. The throttle's weight transfer (0x40f80: transfer = weight_transfer /
+wheelbase × the longitudinal force) took the front axle's limit from 13.5 to 6.4 m/s² in two ticks, the crest took its
+share on top; the front slid (`front_flags` 4) from node 352, the steering went to 19.5 units with the trim winding up,
+the understeer response braked, and the car drifted out and lost 9 m/s against the profile. Not the steering's lead
+or the line: the line lies on the inner edge from 346 to 358 with the road's own curvature (0.0093 1/m), no kink.
+
+Fix: a friction circle for the throttle, like the brake's. The calibrated lateral limit was measured holding the speed,
+so where the steering asks for more than `THR_U0` 0.95 of the lateral grip there now the throttle comes down, to a
+lift (pedal 0) at `THR_U1` 1.1: u = |wanted yaw curvature| × v² / (calibrated limit × `grip_scale` + the road's grip
+bonus at the car's node and the next, the lower, `_bonus_ahead`: the physics applies the previous tick's bonus, one
+tick late for a crest's step). From `EFF_CAP_V0` 15 m/s on, blended in up to 20 (below, the calibrated limit is a slip
+criterion, not the grip: hairpins). Not during the launch, not past the finish line. The lift is a real one: the load
+moves to the front axle; a floor at the holding pedal (`thr_hold`) changed nothing at AL2 (3.0 m).
+
+| AL2 nodes 355 ... 365, max distance from the line (m) | ZR1 | Viper | Diablo | F512TR | Supra | 911 | NSX | RX-7 |
+|---|---|---|---|---|---|---|---|---|
+| before | 2.35 | 2.98 | 2.36 | 2.14 | 3.47 | 2.35 | 2.04 | 1.90 |
+| after | 0.80 | 0.99 | 0.92 | 0.82 | 0.91 | 1.00 | 0.76 | 0.73 |
+
+All cars reach node 365 as fast as before (±0.1 s). 128 runs (`ai_drive.gd --all`, 0.93), before → after: 17303.2 →
+17364.8 s (+0.36 %), wall ticks 0 → 0, recoveries 0 → 0, shoulder ticks 16 → 5, steering reversals max 103 → 105
+(mean 57 → 56), mean distance from the line 0.890 → 0.867 m (mean of the runs), to the reference 0.241 → 0.219 m, max
+error to the reference 5.32 m (TR5 F512TR) → 4.06 m (CL3 Viper). The time goes where cars used to accelerate at the
+limit (AL3 +11 s over the 8 cars, CL2 +6, CY3 +6; AL2 +5). `ai_drive.gd`: Viper AL1 161.4 → 161.7 s, TR1 47.3 → 47.3 s.
+Check: `verify/ai_drive.gd` crest apex check (default / `--check`): Viper and Supra through AL2 355 ... 365 within
+`APEX_LINE_MAX` 1.4 m of the line, no shoulder, no wall.
+
+Tried:
+- the crest's whole grip loss in the profile (`CREST_LOSS_FREE` 0): AL2 1.2 ... 1.8 m, but it is what AL1 650 ... 668
+  needs ("Crest corners"); the worst node of the curve's ±2 nodes as the profile's loss, with the throttle rule: AL2
+  0.7 ... 1.3 m (floor 0.3), 128 runs +186 s and 41 shoulder ticks (floor 0);
+- the lift from the line's curvature only (feed-forward, without the pursuit's correction): AL2 still 1.0 ... 1.9 m;
+- `THR_U0` / `THR_U1` 1.0 / 1.2 or 1.05 / 1.25: 17336 / 17321 s, but 64 / 40 shoulder ticks; a floor of 0.3: AL2 up
+  to 1.4 m, 31 shoulder ticks; without the speed gate the hairpins (AL3 node 622 at 6 m/s) lifted too.
+
+AL1 node 1419 (the racecraft lap's "understeer", see "Racecraft"): alone the cars are 1.3 ... 1.9 m outside the line
+there too (RX-7 0.8 m), but in the air: the Viper flies from node 1394 to 1418 (two hops, about 60 air ticks over 1405 ... 1440) and
+the line bends in the last flight nodes (curvature −0.0016 ... −0.0038 1/m at 1415 ... 1418, the landing's bend
+reaching back into the flight through the ±2 node curvature average), within the flight check's `AIR_DEV` 1.5 m. Small
+state differences (grid jitter 0.3 ... 0.7 m) change the landing: 1400 → 1500 in 7.87 ... 7.97 s, before and after this
+change. Not a steering fault; the throttle rule does not change it. Open (line over flights).
 
 ## Start (2026-12-07)
 
