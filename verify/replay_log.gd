@@ -10,7 +10,8 @@ extends SceneTree
 # the logged race clock, per tick the puppet, the AI's tick, CarCollision.step and the AI's contact().
 # Compares per tick the AI's state with the logged one (position, speed, heading exactly; lateral, plan kind) and the
 # planned path at each '#path' snapshot; reports the first divergence, whether the marker's window is reproduced, a
-# table of the window every ~0.25 s and its event lines.
+# table of the window every ~0.25 s (the log's values and the replay's own: gap, plan, off the line, speed) and its
+# event lines, then the replay's own plan changes in the window.
 # Limits: a contact (the puppet does not react like the real car; but given the same states the impulse is the same, so
 # it only breaks when the states already differ), the player crashing (the puppet has no crash body), settings changed
 # during the race ('#ev settings').
@@ -129,7 +130,9 @@ func _run(file: String, mark_n: int, wb: float, wa: float) -> int:
 	var c_log := -1; var c_rep := -1; var crash_tick := -1
 	for e: Dictionary in events:
 		if e.kind == "contact" and e.tick > start and e.tick <= end: c_log = e.tick; break
-	var dev := {}                  # tick -> [dpos, dv, replay kind] for the table
+	var dev := {}                  # tick -> [dpos, dv, replay kind, its off line, its v, its gap / dlat to the player, why]
+	var rep_ev: Array = []         # [tick, line]: the replay's own plan changes (as main.gd's '#ev plan'), in the window
+	var pv_moves := o.ai.rc.moves; var pv_kind := ""
 	var prev_frame := -1
 	var ki: int = cols.o0_kind; var li: int = cols.o0_lat; var hi: int = cols.o0_hold
 	for t in range(start + 1, end + 1):
@@ -169,7 +172,14 @@ func _run(file: String, mark_n: int, wb: float, wa: float) -> int:
 			wx.pos = maxf(wx.pos, dpos); wx.v = maxf(wx.v, dv); wx.lat = maxf(wx.lat, dl)
 			if kind_bad: wx.kind += 1
 			if hold_bad: wx.hold += 1
-		dev[t] = [dpos, dv, kind]
+		var rc := o.ai.rc
+		var rel := Main.drivelog_relation(o.ai, player)
+		dev[t] = [dpos, dv, kind, lat - AiRacecraft._line_at(o.ai, o.ai.car_f()), o.car.v_long, rel[0], rel[1],
+			rc.def_why if rc.plan == AiRacecraft.Plan.DEFEND else rc.why, rel[3]]
+		if (rc.moves != pv_moves or kind != pv_kind) and t >= w0 - 1 and t <= w1:
+			rep_ev.append([t, "#rep %d plan from=%s to=%s target=%s why=%s moves=%d" % [t, pv_kind, kind,
+				("%.3f" % rc.plan_t) if rc.plan != AiRacecraft.Plan.NONE else "-", rc.why.replace(" ", "_"), rc.moves]])
+		pv_moves = rc.moves; pv_kind = kind
 		# the planned path at the snapshots of this tick
 		for pts: String in paths.get(t, []):
 			var smp := AiLines.path_samples(o.ai)
@@ -203,7 +213,7 @@ func _run(file: String, mark_n: int, wb: float, wa: float) -> int:
 		wx.pos, wx.v, wx.lat, wx.kind, wx.path])
 	# the window: table and events
 	print("")
-	print("     t    tick    gap   dlat  player     AI plan (why)                       AI off line  AI v  pl. v  | replay dpos  dv")
+	print("     t    tick    gap   dlat  player     AI plan (why)                       AI off line  AI v  pl. v  | replay dpos  dv    | replay: gap   dlat  player     plan (why)                     off line  AI v")
 	var k := 0
 	while true:
 		var t := w0 + roundi(k * TABLE_STEP)
@@ -215,11 +225,12 @@ func _run(file: String, mark_n: int, wb: float, wa: float) -> int:
 		if row[cols.o0_def_why] != "": why = row[cols.o0_def_why]
 		if row[cols.o0_block] != "": why += " [%s]" % row[cols.o0_block]
 		var plan := row[ki] + (" (%s)" % why if why != "" else "")
-		var d: Array = dev.get(t, [NAN, NAN, ""])
-		print("  %+5.2f  %5d  %6.1f  %+5.2f  %-9s  %-36s %+6.2f    %5.1f  %5.1f  |  %7.3f  %6.3f%s" % [
+		var d: Array = dev.get(t, [NAN, NAN, "", NAN, NAN, NAN, NAN, "", ""])
+		var rp: String = str(d[2]) + (" (%s)" % d[7] if d[7] != "" else "")
+		print("  %+5.2f  %5d  %6.1f  %+5.2f  %-9s  %-36s %+6.2f    %5.1f  %5.1f  |  %7.3f  %6.3f  |  %6.1f  %+5.2f  %-9s  %-30s %+6.2f  %5.1f" % [
 			(t - mark) / float(CarModel.TICK), t, float(row[cols.o0_gap]), float(row[cols.o0_dlat]), row[cols.o0_rel],
 			plan.left(36), float(row[cols.o0_off_line]), float(row[cols.o0_v]), float(row[cols.v_long]), d[0], d[1],
-			"" if d[2] == row[ki] else "  replay: " + str(d[2])])
+			d[5], d[6], d[8], rp.left(30), d[3], d[4]])
 	print("")
 	print("  events in the window:")
 	for x: Array in extra_lines:
@@ -229,6 +240,9 @@ func _run(file: String, mark_n: int, wb: float, wa: float) -> int:
 			var cut := s.find(" pts=")
 			s = s.left(cut) + " (pts: f:ref:line:v ...)" if cut >= 0 else s
 		print("    " + s)
+	print("")
+	print("  the replay's own plan changes in the window (%d):" % rep_ev.size())
+	for x: Array in rep_ev: print("    " + str(x[1]))
 	return 0
 
 ## Reads the log: columns, data rows, events, markers, path snapshots, the setup line.
