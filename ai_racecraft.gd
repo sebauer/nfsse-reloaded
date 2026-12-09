@@ -110,7 +110,8 @@
 ##   held until the attack is over (the car DEF_DROP back and not closing, past or gone) or the next corner needs the
 ##   line (its braking point; to its outside the merge back done by then, and only with time for that). Never in a
 ##   corner (|curvature| >= CORNER_K / 2 at the car), never in front of a nose on that side (an attacker DEF_SIDE or more
-##   to that side in the strip the move covers must still be DEF_NOSE behind when it is done), a fast one (DEF_FAST_DV)
+##   to that side in the strip the move covers must still be DEF_NOSE behind when it is done, at its closing speed now;
+##   that alone decides for trigger 1, however fast the close follower closes: owner 2026-12-09), trigger 2's fast one
 ##   still DEF_FAST_LEN car lengths behind then, never outside the alongside limits. One move per attack: no re-target,
 ##   and no new defence against that car (_def_lock) until it dropped back, got past, or the AI is past the corner.
 ##   Speed has priority (owner 2026-12-08): no speed cap from a defence (_path_cap skips DEFEND), no extra grip budget:
@@ -247,6 +248,7 @@ const DEF_PULL_MIN := 0.3          # ... or this far and moving to that side at 
 const DEF_VLAT := 1.0
 const DEF_FAST_DV := 2.0           # m/s: an attacker closing this fast counts when it would be alongside at the turn-in ...
 const DEF_FAST_LEN := 3.0          # ... and only while still this many of the AI's car lengths behind when the move is done
+                                   # (that trigger only; a close follower that pulled out: DEF_NOSE alone)
 const DEF_LOOK := 500.0            # m: the next corner is looked for this far ahead
 const DEF_SLACK := 10.0            # m: before a corner the move starts at most this much before it must (done at the
 const DEF_LATE := 10.0             # braking point), and at most this much later (done that far into the braking zone)
@@ -1500,15 +1502,18 @@ func _try_defend(ai: AiDriver, b: Dictionary) -> void:
 		x += 3.0
 	if door < DEF_MIN: def_corners[key] = "closed"; return
 	# safety: never in front of a nose on that side: an attacker DEF_SIDE or more to that side and in the strip the AI
-	# moves into must still be DEF_NOSE behind when the move is done (at its closing speed now); a car closing fast
-	# must still be DEF_FAST_LEN of the AI's car lengths behind then
+	# moves into must still be DEF_NOSE behind when the move is done (at its closing speed now). The far trigger (a
+	# car closing fast, alongside at the turn-in) only while it is still DEF_FAST_LEN of the AI's car lengths behind
+	# then; a close follower that pulled out is moved against however fast it closes, the nose rule alone decides
+	# (owner 2026-12-09: before, a close attacker closing at DEF_FAST_DV or more was always "late", the gap of
+	# DEF_CLOSE being less than those car lengths: the door only closed on a follower that was not closing)
 	var tm := maxf(len, AiDriver.REJOIN_LEN_MIN) / (CarModel.POS_SCALE * maxf(absf(v), AiDriver.REJOIN_V_MIN))
 	var gap_end: float = att.gap - CarModel.POS_SCALE * maxf(dv, 0.0) * tm
 	var e0 := _my_lat + s * _hw; var e1 := e0 + s * d0
 	if s * (att.lat - _my_lat) > DEF_SIDE and att.lat + att.hw > minf(e0, e1) and att.lat - att.hw < maxf(e0, e1) \
 			and gap_end < DEF_NOSE:
 		def_corners[key] = "nose"; return
-	if fast and gap_end < DEF_FAST_LEN * 2.0 * _hl: def_corners[key] = "late"; return
+	if why == "fast attacker" and gap_end < DEF_FAST_LEN * 2.0 * _hl: def_corners[key] = "late"; return
 	if t < b.lo or t > b.hi: def_corners[key] = "alongside"; return
 	_def_s = s; _def_cend = NAN
 	_set_plan(ai, Plan.DEFEND, t, att.car, MOVE_ACCEL)
