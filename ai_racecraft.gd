@@ -100,8 +100,10 @@
 ##   short door-closing move against a real attack, replacing the racing line shifted over the whole approach). Checked
 ##   every tick while no plan runs, against the nearest car behind (bumper gap DEF_NEAR ... DEF_RANGE). Its place is
 ##   measured against the AI's own track (where the AI drove there: track_at, _track; `rel`, and its rate `relv`).
-##   Triggers: (1) a close follower (bumper gap <= DEF_CLOSE, about a car length) that pulled out of the AI's track to a
-##   side (DEF_PULL) or heads there (DEF_PULL_MIN and DEF_VLAT); (2) before a corner, a car closing by DEF_FAST_DV or
+##   Triggers: (1) a follower within reach that pulled out of the AI's track to a side (DEF_PULL) or heads there
+##   (DEF_PULL_MIN and DEF_VLAT); the reach (_def_reach, owner 2026-12-09) grows with its closing speed: DEF_CLOSE (about
+##   a car length) for one not closing, else DEF_NOSE + 1.25 x closing x (the move's time + DEF_EARLY), at most DEF_RANGE:
+##   far enough back that the move to its side is done with its nose still DEF_NOSE behind; (2) before a corner, a car closing by DEF_FAST_DV or
 ##   more that would be alongside (its nose at the AI's rear) at the turn-in at its closing speed now. Merely following
 ##   in the AI's track triggers nothing. The move: one lane change at MOVE_ACCEL (the rejoin's merge) towards that side,
 ##   only as far as closes the door: the attacker finds no room for its width + PASS_MARGIN - DEF_SHUT beside the AI
@@ -114,8 +116,9 @@
 ##   held until the attack is over (the car DEF_DROP back and not closing, past or gone) or the next corner needs the
 ##   line (its braking point; to its outside the merge back done by then, and only with time for that). Never in a
 ##   corner (|curvature| >= CORNER_K / 2 at the car), never in front of a nose on that side (an attacker DEF_SIDE or more
-##   to that side in the strip the move covers must still be DEF_NOSE behind when it is done, at its closing speed now;
-##   that alone decides for trigger 1, however fast the close follower closes: owner 2026-12-09), trigger 2's fast one
+##   to that side, or heading there (trigger 1's side), in the strip the move covers must still be DEF_NOSE behind when
+##   it is done, at its closing speed now; that alone decides for trigger 1, however fast the follower closes: owner
+##   2026-12-09), trigger 2's fast one
 ##   still DEF_FAST_LEN car lengths behind then, never outside the alongside limits. One move per attack: no re-target,
 ##   and no new defence against that car (_def_lock) until it dropped back, got past, or the AI is past the corner.
 ##   Speed has priority (owner 2026-12-08): no speed cap from a defence (_path_cap skips DEFEND), no extra grip budget:
@@ -256,7 +259,10 @@ const DEF_NEAR := 2.0              # m: an attacker closer than this (bumper gap
                                    # the bumpers overlap, _side_bounds)
 const DEF_SIDE := 0.5              # m: an attacker this far to the side of the AI is in the way of a move to that side ...
 const DEF_NOSE := 3.0              # ... which must be done while its nose is still this far behind (bumper gap)
-const DEF_CLOSE := 5.0             # m bumper gap: a follower this close (about a car length) is right behind (slipstream)
+const DEF_CLOSE := 5.0             # m bumper gap: a follower this close (about a car length) is right behind; trigger 1's
+                                   # reach for one not closing (closing: _def_reach, up to DEF_RANGE)
+const DEF_EARLY := 0.2             # s of the attacker's closing added to trigger 1's reach (margin: the nose rule holds
+                                   # when the trigger fires)
 const DEF_PULL := 0.8              # m: a close follower this far to a side of the AI's track has pulled out to it ...
 const DEF_PULL_MIN := 0.3          # ... or this far and moving to that side at DEF_VLAT (m/s) or more: heading there
 const DEF_VLAT := 1.0
@@ -1498,18 +1504,16 @@ func _try_defend(ai: AiDriver, b: Dictionary) -> void:
 	# never a move in a corner (not to its outside, and its own line takes the AI through it)
 	if absf(ai.curv[ai.road.node(int(floorf(_f)))]) >= CORNER_K * 0.5: return
 	var dv: float = att.v - v
-	var close: bool = att.gap <= DEF_CLOSE
 	var fast := dv >= DEF_FAST_DV
 	var cn := _next_corner(ai, _f, DEF_LOOK)
 	var ins := 0.0; var before := INF
 	if not cn.is_empty():
 		ins = -signf(cn.dir)                                             # left turn: the inside is the left (-)
 		before = cn.start_d - _brake_dist(ai, v, cn.vmin)
-	# the side the close follower pulls out to (or heads for), 0: none (straight behind: only following)
+	# the side the follower pulls out to (or heads for), 0: none (straight behind: only following)
 	var side := 0.0
-	if close:
-		for s: float in [-1.0, 1.0]:
-			if s * att.rel >= DEF_PULL or (s * att.rel >= DEF_PULL_MIN and s * att.relv >= DEF_VLAT): side = s
+	for s: float in [-1.0, 1.0]:
+		if s * att.rel >= DEF_PULL or (s * att.rel >= DEF_PULL_MIN and s * att.relv >= DEF_VLAT): side = s
 	var why := ""; var s := 0.0; var x0 := 0.0; var x1 := DEF_AHEAD; var t := 0.0; var mv := Vector2.ZERO
 	var corner := false
 	if not cn.is_empty():
@@ -1519,6 +1523,15 @@ func _try_defend(ai: AiDriver, b: Dictionary) -> void:
 		t = _def_target(ai, ins, att, x0, x1)
 		mv = _def_move(ai, ins, t, x0, v)
 		corner = before <= mv.x + DEF_SLACK if mv.x > 0.0 else mv.y <= DEF_SLACK
+	# trigger 1's reach (owner 2026-12-09): DEF_CLOSE, and for a follower closing on the AI as far back as the move to its
+	# side needs to be done with its nose still DEF_NOSE behind (_def_reach; the move as below: before the corner the one
+	# to its inside, else the straight one)
+	var close := false
+	if side != 0.0:
+		var len_s := mv.x
+		if not (corner and side == ins):
+			len_s = _def_move(ai, side, _def_target(ai, side, att, 0.0, DEF_AHEAD), DEF_AHEAD, v).x
+		close = att.gap <= _def_reach(dv, len_s, v)
 	if corner:
 		if mv.x > 0.0 and before < mv.x - DEF_LATE: return                # it would not be done by the braking point
 		s = ins
@@ -1528,7 +1541,7 @@ func _try_defend(ai: AiDriver, b: Dictionary) -> void:
 			var t_in: float = cn.start_d / (CarModel.POS_SCALE * maxf(0.5 * (v + minf(cn.vmin, v)), 5.0))
 			if att.gap - CarModel.POS_SCALE * dv * t_in <= 0.0: why = "fast attacker"
 		if why == "": return
-	elif side != 0.0 and before > 0.0:
+	elif close and before > 0.0:
 		# on the straight: the follower pulled out of the AI's track; close that side, held until the attack is over or
 		# the next corner needs the line (a side that is that corner's outside: only with time to hold it and merge back)
 		s = side; why = "pulled out"; x0 = 0.0; x1 = DEF_AHEAD
@@ -1550,16 +1563,17 @@ func _try_defend(ai: AiDriver, b: Dictionary) -> void:
 		door = maxf(door, s * (t - _plan_lat(ai, _f_ahead(ai, _f, x))))
 		x += 3.0
 	if door < DEF_MIN: def_corners[key] = "closed"; return
-	# safety: never in front of a nose on that side: an attacker DEF_SIDE or more to that side and in the strip the AI
-	# moves into must still be DEF_NOSE behind when the move is done (at its closing speed now). The far trigger (a
+	# safety: never in front of a nose on that side: an attacker DEF_SIDE or more to that side, or heading there (the
+	# side trigger 1 found: with the reach it can be detected while still in the AI's track, 2026-12-09: case p g cut
+	# across its nose without this), and in the strip the AI moves into must still be DEF_NOSE behind when the move is
+	# done (at its closing speed now). The far trigger (a
 	# car closing fast, alongside at the turn-in) only while it is still DEF_FAST_LEN of the AI's car lengths behind
 	# then; a close follower that pulled out is moved against however fast it closes, the nose rule alone decides
 	# (owner 2026-12-09: before, a close attacker closing at DEF_FAST_DV or more was always "late", the gap of
 	# DEF_CLOSE being less than those car lengths: the door only closed on a follower that was not closing)
-	var tm := maxf(len, AiDriver.REJOIN_LEN_MIN) / (CarModel.POS_SCALE * maxf(absf(v), AiDriver.REJOIN_V_MIN))
-	var gap_end: float = att.gap - CarModel.POS_SCALE * maxf(dv, 0.0) * tm
+	var gap_end: float = att.gap - CarModel.POS_SCALE * maxf(dv, 0.0) * _def_time(len, v)
 	var e0 := _my_lat + s * _hw; var e1 := e0 + s * d0
-	if s * (att.lat - _my_lat) > DEF_SIDE and att.lat + att.hw > minf(e0, e1) and att.lat - att.hw < maxf(e0, e1) \
+	if (s * (att.lat - _my_lat) > DEF_SIDE or side == s) and att.lat + att.hw > minf(e0, e1) and att.lat - att.hw < maxf(e0, e1) \
 			and gap_end < DEF_NOSE:
 		def_corners[key] = "nose"; return
 	if why == "fast attacker" and gap_end < DEF_FAST_LEN * 2.0 * _hl: def_corners[key] = "late"; return
@@ -1616,6 +1630,18 @@ func _def_hold_end(ai: AiDriver, d: float, v: float) -> float:
 	var before: float = cn.start_d - _brake_dist(ai, v, cn.vmin)
 	if -signf(cn.dir) == _def_s: return _f_ahead(ai, _f, maxf(before, 0.0))
 	return _f_ahead(ai, _f, maxf(before - _merge_len(d, v), 0.0))
+
+## The time (s) a defence's move of length `len` m takes (0: no lane change, a hold; at least REJOIN_LEN_MIN) at speed
+## v: the merge at v (_merge_len is proportional to v: about 0.55 s for DEF_MIN, 1.1 s for 1 m, 2.5 s for 5 m).
+static func _def_time(len: float, v: float) -> float:
+	return maxf(len, AiDriver.REJOIN_LEN_MIN) / (CarModel.POS_SCALE * maxf(absf(v), AiDriver.REJOIN_V_MIN))
+
+## Trigger 1's reach (bumper gap, m) against a follower closing at dv (m/s) for a move of `len` m at speed v (owner
+## 2026-12-09: the trigger grows with the attacker's surplus): far enough back that the move is done with its nose still
+## DEF_NOSE behind (the nose rule in _try_defend), + DEF_EARLY s of its closing (it closes during the tick the trigger
+## waits for and between the estimate and the start); at least DEF_CLOSE (a follower not closing), at most DEF_RANGE.
+static func _def_reach(dv: float, len: float, v: float) -> float:
+	return clampf(DEF_NOSE + CarModel.POS_SCALE * maxf(dv, 0.0) * (_def_time(len, v) + DEF_EARLY), DEF_CLOSE, DEF_RANGE)
 
 ## A merge's length (m) for a lateral move d at speed v: the rejoin's at MOVE_ACCEL (AiDriver._capture's formula).
 static func _merge_len(d: float, v: float) -> float:

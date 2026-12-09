@@ -53,7 +53,7 @@ func _init(main_: Node) -> void:
 	box.add_child(rubber_check)
 	defend_check = CheckBox.new(); defend_check.text = "Opponent defends"; defend_check.focus_mode = Control.FOCUS_NONE
 	defend_check.button_pressed = AiRacecraft.DEFEND_DEFAULT
-	defend_check.tooltip_text = "When a car behind attacks (pulls out of its slipstream, or closes fast before a corner) the opponent closes that door once (AiRacecraft.defend)"
+	defend_check.tooltip_text = "When a car behind attacks (pulls out from behind it, or closes fast before a corner) the opponent closes that door once (AiRacecraft.defend)"
 	box.add_child(defend_check)
 	var note := Label.new(); note.add_theme_font_size_override("font_size", 12)
 	note.text = "Start race: race simulation on, back to the start with the countdown"
