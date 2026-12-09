@@ -850,6 +850,13 @@ func brake_eff(v: float) -> float:
 	if rb_k < 0.0: return lerpf(l, strength_lo * brake_decel(v), -rb_k)
 	return lerpf(l, strength * _interp(cal_grip(car.pbs, grip_hi).brake, v), rb_k)
 
+## ... the top speed of the full-throttle estimates (_lazy_need, racecraft's gain check) the same way: behind, the
+## base one blended towards vtop_hi (the behind profile's, with the more power of power_hi) by rb_k; else the base one.
+func vtop_eff() -> float:
+	var vt := float(cal.vtop)
+	if rubber and rb_k > 0.0 and vtop_hi > 0.0: vt = lerpf(vt, vtop_hi, rb_k)
+	return vt
+
 ## ... and the curve limit (v_for_curv) the same way: the base one blended by |rb_k| with the one at the ahead profile's
 ## strength or the behind profile's grip_hi limits and top speed (as _build_alt builds them).
 func v_curv_eff(k: float, i := -1) -> float:
@@ -1467,8 +1474,7 @@ func _lazy_plan(f: float, v: float, first := false) -> bool:
 ## the node, the speed the car would have there]. That speed: from v at full throttle, a(v) = a0 (1 - v^2 / vtop^2) x the
 ## power factor (a0 from the calibrated time to PERF_V), never above the profile (it brakes there).
 func _lazy_need(f: float, v: float) -> Vector3:
-	var vt := float(cal.vtop)
-	if rubber and rb_k > 0.0 and vtop_hi > 0.0: vt = lerpf(vt, vtop_hi, rb_k)
+	var vt := vtop_eff()
 	var x := minf(PERF_V / float(cal.vtop), 0.99)
 	var a0 := float(cal.vtop) * 0.5 * log((1.0 + x) / (1.0 - x)) / maxf(float(cal.get("t_acc", 10.0)), 1.0) * car.power_scale
 	var grip := strength * car.grip_scale

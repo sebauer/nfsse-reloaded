@@ -126,7 +126,8 @@
 ##   limit / braking deceleration" (pass and evasion budgets, the expected tracking error, following, the braking run-ups
 ##   of _path_cap / _gains / _brake_dist) is AiDriver.lat_eff / brake_eff, and a path's curve limit AiDriver.v_curv_eff:
 ##   the limits blended by |rb_k| as profile_at blends the profiles (ahead strength_lo = strength_eff(), behind the
-##   grip_hi limits). Before, these used the base profile and strength: a capped AI ahead planned passes it could not
+##   grip_hi limits). The corner minimum of _next_corner (the defence's braking point) is target_at's, the gain check's
+##   full-throttle top speed AiDriver.vtop_eff (behind: towards the boosted one). Before, these used the base profile and strength: a capped AI ahead planned passes it could not
 ##   finish, a boosted AI behind was capped to the unboosted curve limit on a pass path and braked. Rubber band off: the
 ##   same values as before.
 ## - Horn (as the game's 0x79d0a, checked every HORN_CHECK ticks with the planner): behind a player's car by whole
@@ -1276,10 +1277,12 @@ func _gains(ai: AiDriver, o: Dictionary, pp: Dictionary, v: float, tol: float) -
 		fo[m] = clampf(1.0 + ai.curv[n] * (o.lp - line), 1.0 - GAIN_FAC, 1.0 + GAIN_FAC)
 	for m in range(nn - 2, -1, -1):
 		va[m] = minf(va[m], sqrt(va[m + 1] * va[m + 1] + 2.0 * ab * (dd[m + 1] - dd[m]) / CarModel.POS_SCALE))
-	# full-throttle acceleration (calibrated): a0 (1 - v^2 / vtop^2)
-	var vt := float(ai.cal.vtop)
-	var x := minf(AiDriver.PERF_V / vt, 0.99)
-	var a0 := vt * 0.5 * log((1.0 + x) / (1.0 - x)) / maxf(float(ai.cal.get("t_acc", 10.0)), 1.0) * ai.car.power_scale
+	# full-throttle acceleration (calibrated, as AiDriver._lazy_need): a0 (1 - v^2 / vtop^2), vtop under the rubber band
+	# (vtop_eff: behind towards the boosted top speed; the ahead cap is in va, target_at)
+	var vt := ai.vtop_eff()
+	var vc := float(ai.cal.vtop)
+	var x := minf(AiDriver.PERF_V / vc, 0.99)
+	var a0 := vc * 0.5 * log((1.0 + x) / (1.0 - x)) / maxf(float(ai.cal.get("t_acc", 10.0)), 1.0) * ai.car.power_scale
 	# in time: where the AI is past (its rear RETURN_GAP ahead of the car's front), within GAIN_LOOK m
 	var past: float = _hl + o.hl + RETURN_GAP
 	var sa := 0.0; var so: float = o.d
@@ -1454,7 +1457,8 @@ func _pass_refresh(ai: AiDriver) -> void:
 	_move_accel = acc
 
 ## The next corner from fractional node f within `look` m: {start (node, unwrapped), start_d (m from f), dir (+1 =
-## left turn), len (m), apex (node, unwrapped), vmin (profile minimum)}; {} if none.
+## left turn), len (m), apex (node, unwrapped), vmin (minimum of the speed the driver targets: AiDriver.target_at, the
+## profile under the rubber band)}; {} if none.
 func _next_corner(ai: AiDriver, f: float, look: float) -> Dictionary:
 	var r := ai.road
 	var i := int(floorf(f)) + 1
@@ -1470,7 +1474,7 @@ func _next_corner(ai: AiDriver, f: float, look: float) -> Dictionary:
 				var m := r.node(j)
 				if signf(ai.curv[m]) != dir or absf(ai.curv[m]) < CORNER_K * 0.5: break
 				if absf(ai.curv[m]) > km: km = absf(ai.curv[m]); apex = j
-				vmin = minf(vmin, ai.vmax[m]); len += ai.slen[m]; j += 1
+				vmin = minf(vmin, ai.target_at(float(j))); len += ai.slen[m]; j += 1
 				if (not r.closed and j >= r.count - 1) or j - i > r.count: break
 			return {start = i, start_d = s, dir = dir, len = len, apex = apex, vmin = vmin, end = j}
 		s += ai.slen[n]; i += 1

@@ -632,7 +632,7 @@ stayed at strength 0.85 (8 % under the calibrated limit), and ahead its straight
 disproportionately slow in corners. Now behind it gains in corners as well as on straights (grip and power, with the owner's knobs about evenly: TR1 at 0.95 +3.1 % / +3.3 %), ahead it loses on straights too, and
 the base strength is `STRENGTH_DEFAULT` 0.95 (0.88 when this was tuned, 0.98 for a while). As in the original, both act on corners and straights, but physically: grip, engine power
 and the planned speeds, never a speed write. Racecraft plans with the same speeds and limits (`target_at`, `lat_eff`,
-`brake_eff`, `v_curv_eff`; see "Racecraft" → Under the rubber band).
+`brake_eff`, `v_curv_eff`, `vtop_eff`; see "Racecraft" → Under the rubber band).
 
 - Gap = (the AI's progress − the player's) × 6 m per node, + = the AI ahead. The player's place comes from
   `Opponent.prepare` every drawn frame (`AiDriver.set_player`: fractional node, speed, crashed / finished), unwrapped
@@ -1103,7 +1103,11 @@ moment, through helpers on `AiDriver` that the driver's own code uses too:
   `_path_cap`, `_gains` and the defence's braking point `_brake_dist`) is `lat_eff(v)` / `brake_eff(v)`, and a path's
   curve limit (`_path_cap`, `_gains`) `v_curv_eff(k, i)`: the limits blended by |`rb_k`| the way `profile_at` blends
   the profiles: ahead towards `strength_lo` (= `strength_eff()`), behind towards strength × the limits measured with
-  `grip_hi` (`cal_grip`) and the top speed `vtop_hi` (as `_build_alt` builds the behind profile).
+  `grip_hi` (`cal_grip`) and the top speed `vtop_hi` (as `_build_alt` builds the behind profile);
+- since 2026-12-09 also the two leftovers: the corner minimum of `_next_corner` (the defence's braking point and its
+  "alongside at the turn-in" time) is the minimum of `target_at` over the corner (was the base profile `vmax`), and the
+  gain check's full-throttle estimate uses `vtop_eff()` (behind: the base top speed blended towards `vtop_hi` by
+  `rb_k`, as the driver's `_lazy_need` uses it; was the base `cal.vtop`).
 
 With the rubber band off or neutral (`rb_k` 0) every value is the one before (all other cases identical). Before, racecraft
 used the base profile and `strength`: an AI capped ahead counted as held up behind a car it could not pass at its cap and
