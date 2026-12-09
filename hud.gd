@@ -10,7 +10,10 @@
 ## - map: 0x31cb4 draws it into its own buffer every frame, in every view; the cockpit draw 0x31684 and the
 ##   exterior HUD 0x314e4 both blit that buffer to the screen; the M key toggles it (see the map notes below).
 ##
-## The art comes from the game's HUD archive, exported with
+## Reloaded draws the bar and the map itself (antialiased, at the window's resolution) in the style of the game's
+## bitmaps: lines, dots and the map's board, and all text with the font Copperplate CC Bold (fonts/, SIL OFL 1.1), the
+## same design as the game's digits. Only these are still the game's art: the bar's five icons, the start lights
+## and the tachometer. They come from the game's HUD archive, exported with
 ## `python3 toolkit/nfsse/maskhi.py <game>/SIMDATA/MISC/MASKHI.FSH cars/hud` (EA data, ignored by git):
 ## res://cars/hud/hud.json plus one PNG per shape, positions on the 640x480 screen.
 ##
@@ -32,6 +35,7 @@ extends Control
 const HUD_DIR := "res://cars/hud"
 const ART_SIZE := Vector2(640, 480)
 const ART_FILTER := CanvasItem.TEXTURE_FILTER_LINEAR
+const SHAPES := ["tach", "srdd", "srdl", "syld", "syll", "sgrn"]      # drawn whole: tachometer, start lights
 const BAR_ROWS := 32.0           # the bar 'stat' and the start-light strip over it (640x480 rows)
 ## Column groups of the bar (patcher hud.py regroup of 'stat') and their shift at the patch's 1024x768
 ## layout (D = 384 extra columns); Reloaded scales the shifts by D / 384 for any window width.
@@ -46,6 +50,53 @@ const GEAR_AT := [378, 5, 3]              # x, y, group (0x2dee8)
 const MILES_AT := [440, 5, 19, 7, 4]      # x, y, step, gap, group (0x2df78)
 const LAPS_AT := [448, 5, 19, 498, 4]     # x, y, step, x of the total, group (0x2e100)
 const POS_AT := [580, 5, 5]               # x, y, group (0x2e368)
+## The bar's own drawing (Reloaded). Places, sizes and colours measured on the game's bar: 'stat' with the labels 'segt'
+## (left half of a normal race, [0x4b8cc] = 0), 'mile' / 'lap#' at (433, 1) and 'head' ("/2") at (569, 5).
+const YELLOW := Color8(255, 206, 0)
+const RED := Color8(222, 0, 0)
+const GREY := Color8(105, 105, 105)        # grey digits, frame and underline, the bar's bottom edge (rows 30, 31)
+const EDGE_Y := 30.0
+## Icons, cut from the game's art: shape, its place on the screen, x of the 28 x 28 frame (y 1, 1 pixel wide; the
+## picture is the 26 x 26 inside), end of the 1-pixel underline (row 24), group, frame colour.
+const ICONS := [["segt", Vector2i(1, 1), 1, 110, 0, GREY], ["segt", Vector2i(1, 1), 114, 253, 1, YELLOW],
+		["stat", Vector2i(0, 0), 349, 402, 3, YELLOW], ["stat", Vector2i(0, 0), 406, 538, 4, YELLOW],
+		["stat", Vector2i(0, 0), 542, 640, 5, YELLOW]]
+const ICON_Y := 1
+const ICON_SIZE := 28
+const UNDERLINE_Y := 24.0
+## Dots of the labels: x, y of the centre (the grey colon is slanted), radius.
+const DOTS_GRY := [Vector2(61.7, 11.2), Vector2(60.7, 17.6), Vector2(94.6, 17.4)]
+const DOTS_YEL := [Vector2(185.9, 11.8), Vector2(185.9, 18.8), Vector2(231.9, 19.8)]
+const DOT_MILES := Vector2(461.9, 19.8)
+const DOT_R_GRY := 1.67
+const DOT_R_YEL := 2.3
+## Text: the font slanted and slightly emboldened; under every glyph and dot a white copy, moved up and to the left
+## by the same 640x480 pixels in all three sizes (the game's highlight edge; its art has no other shading). "MILES"
+## and "LAP" have no highlight. Fitted to the game's digits (least squares over the pixels of red*, yel*, gry*).
+const FONT_PATH := "res://fonts/CopperplateCC-Bold.otf"
+const FONT_SLANT := 0.172
+const FONT_BOLD := 0.28
+const FONT_PX := 96                        # size the glyphs are drawn at before the scale (distance field font)
+const HILITE := Vector2(-1.06, -0.94)
+const HILITE_DOT := Vector2(-0.9, -0.88)
+const GLYPHS := "0123456789RN"
+const GLYPH_W := [0.965, 1.13, 1.07, 1.08, 1.045, 1.04, 1.09, 1.09, 1.03, 1.04, 0.995, 0.81]     # width / the font's own
+## Per digit font: colour, em size, baseline below the cell's top, x of each glyph's origin in the cell.
+const FONTS := {
+	"red": [RED, 33.26, 26.09, [-1.6, 3.8, 0.4, -1.3, -0.4, -0.3, -0.9, -2.6, -0.6, 0.1]],                  # cell 28 x 27
+	"yel": [YELLOW, 21.19, 17.04, [0.3, 2.5, 1.5, -0.1, 1.2, 0.1, 0.6, -0.9, -0.1, 0.5, 0.5, 1.1]],         # 19 x 18
+	"gry": [GREY, 14.21, 12.03, [0.2, 1.3, 0.1, -0.4, 0.1, 0.4, 0.4, -0.3, 0.4, 0.2]]}                      # 13 x 13
+const MILES_EM := Vector2(11.2, 10.33)     # "MILES" (label 'mile'): em size, baseline, x of the letters
+const MILES_Y := 16.9
+const MILES_X := [491.5, 503.8, 509.4, 518.7, 528.2]
+const LAP_EM := Vector2(10.4, 8.8)         # "LAP" (label 'lap#'), one letter below the other: em size, x, baselines
+const LAP_X := 435.3
+const LAP_Y := [7.9, 15.1, 22.0]
+const SLASH_EM := Vector2(11.4, 20.1)      # "/" of 'lap#' and 'head': em size, baseline, x
+const SLASH_Y := 21.65
+const SLASH_LAP_X := 488.6
+const SLASH_POS_X := 601.6
+const RACERS_AT := [611, 5]                # the "2" of 'head': cell x, y
 const MPH_PER_MPS := 0x23d70 / 65536.0    # 2.24 (0x2de09); the metric switch [0x7d140] is not ported
 ## The game's clock [0x65c94] runs at 60 Hz; the bar shows mm:ss.t (0x2d3ac: t = ticks % 60 / 6).
 const CLOCK_HZ := 60
@@ -62,6 +113,10 @@ const TACH_OVER := 980
 const NEEDLE_COLOR := Color(1, 0, 0)
 ## Map (0x31cb4, 640x480 branch; static reading, not compared in game): heading-up around the node of the
 ## player's segment (node angle +0x16), 1 pixel per 8 track units (positions >> 19).
+## Reloaded's own drawing, same scale, places, sizes and colours: everything moves between the nodes with the cars'
+## drawn (interpolated) positions, the map turns with the road direction interpolated between two nodes, the road goes through
+## every node instead of every 16th, the board is a shader (hud_map_board.gdshader) instead of 'mpbd', dots and
+## arrows are antialiased shapes instead of rects, 'pos1', 'aro1' and 'aru1'. The game's way:
 ## Buffer and placement (FACTS, static reading): 0x31cb4 draws into its own 116 x 142 buffer [0x14584] (created at
 ## 0x5bb06; 320x200: 58 x 54) with origin (2, 2), and both views blit that buffer to the screen at (518, 304)
 ## (0x81280 at 0x31bdf in the cockpit, 0x31634 outside; 320x200: (259, 126)), only while [0x4b988] (map on) is set.
@@ -89,14 +144,15 @@ const NEEDLE_COLOR := Color(1, 0, 0)
 ##   position. If its node is within MAP_NODE_RANGE of the player's (480; TR1 256, TR7 512; table 0xa694 ->
 ##   [0x4b98c]) and it lands within |x| < 56, |y| < 61 of the centre (+0x38, +0x46), 0x32ac0 draws a dot in the
 ##   slot's colour (MAP_SLOT_COLOURS): a 7 x 5 rect from (x - 3, y - 3), 3-px rows at y - 4 and y + 2, then
-##   'pos1' (a ring) at (x - 4, y - 5). Otherwise an arrow: a triangle in the slot's colour plus 'aro1' at the
+##   'pos1' (a ring) at (x - 4, y - 5): 7 x 7 in a 9 x 9 ring around pixel (x, y - 1), so exactly on the road line,
+##   whose centre is one row higher (0x45). Otherwise an arrow: a triangle in the slot's colour plus 'aro1' at the
 ##   bottom (y 0x83, pointing down) for a car behind the player, or 'aru1' at the top (y 0, pointing up) for one
 ##   ahead; x 0x5b head-to-head, else 0x60 - 13 × slot. Behind: head-to-head = the player's race position
 ##   [0x4b8c8] is 1, else the car's position [0x4bd33 + slot] > the player's. Reloaded's race position is an
 ##   assumption: further along the road (circuits: the shorter way round, laps not compared).
 ## - Police (0x328ed): only head-to-head with police ([0x4dd08]), slot 2 car flag +0x51a & 4, within 320 nodes
 ##   and |x| < 56, |y| < 68: a dot blinking between the slot-0 colour and index 252 (counter [0x4ba04] 0..10 per
-##   map draw, > 5 = slot 0's colour); never an arrow.
+##   map draw, > 5 = slot 0's colour); never an arrow. Reloaded counts at a fixed MAP_BLINK_HZ (ASSUMED rate).
 ## The M key (FACTS, static reading): 0x2f644 (called by both HUD draws, i.e. in every view, once per drawn
 ## frame) toggles [0x4b988] = 1 - [0x4b988] on a key press (debounce [0xa9a0]: once per press). The key is the
 ## configurable map key, word [0x7cb62] (controls menu), default 'M' (0x39ba5; English and German), turned into
@@ -113,8 +169,13 @@ const MAP_ORIGIN := Vector2(2, 2)          # buffer origin of the board and of e
 const MAP_COCKPIT_CROP := Rect2(520, 306, 113, 140)   # dashboard crop [0x14580] (0x300db, 0x5bae2)
 const MAP_COCKPIT_SHADE := 0.6 * 0.6      # two shade passes of × 0.6 (0x30128, 0x3019d; table 0x89f98(0x9999))
 const MAP_FRAME_COLOR := Color8(104, 104, 104)        # [0x4ba08] = nearest to VGA (26, 26, 26)
-const MAP_CENTRE := Vector2(56, 69)
-const MAP_DOT_CENTRE := Vector2(56, 70)
+const MAP_CENTRE := Vector2(56.5, 69.5)    # middle of pixel (56, 69): the player's place on the road line and its dot
+const MAP_DOT_R := 3.5                     # 7 x 7 pixels of colour ...
+const MAP_RIM := 1.0                       # ... in the 1-pixel ring 'pos1'
+const MAP_RIM_COLOR := Color8(24, 24, 24)  # pos1, aro1, aru1
+const MAP_LINE_W := 1.0                    # map pixels; at least MAP_LINE_MIN window pixels (Reloaded)
+const MAP_LINE_MIN := 1.5
+const MAP_BLINK_HZ := 30.0
 const MAP_UNITS_PER_PX := 8.0
 const MAP_LINE_COLOR := Color(1, 1, 1)
 const MAP_STEPS := {"": [-29, 30, 16.0, 480], "TR1": [-19, 20, 13.5, 256], "TR7": [-31, 32, 16.0, 512]}
@@ -123,6 +184,7 @@ const MAP_BOX := Vector2(56, 61)
 const MAP_POLICE_BOX := Vector2(56, 68)
 const MAP_POLICE_NODES := 320
 const MAP_ARROW_Y := [131, 0]          # aro1 (behind, bottom), aru1 (ahead, top)
+const MAP_ARROW := Vector2(11, 7)      # their size
 ## Colours of the car slots on the map. FACT (static reading): the map takes palette index [0x5d5e8 + slot],
 ## set at 0x55c6e: 245, 248, 240, 250, [0x5d5c4] (nearest to white), 249, 252, 251. The HUD loader 0x5f7c8
 ## queues entries 240 .. 252 from the EXE's data 0x16d18 (6-bit VGA, 0x5f8cc -> queue 0x55ea0), after the car
@@ -138,6 +200,7 @@ const MAP_INDEX_252 := Color8(4, 4, 252)
 ## [0x5c160]) and the race position (always 1 of 2, label 'head' "/2").
 const TOTAL_LAPS := 2
 const RACE_POSITION := 1
+const RACERS := 2
 ## Scale of the tachometer and the map outside the cockpit view (Reloaded, not in the game): 1.0 = the game's size
 ## and layout. In the cockpit view the map keeps the dashboard art's scale.
 const ELEMENT_SCALE_DEFAULT := 0.65
@@ -145,8 +208,11 @@ const ELEMENT_SCALE_MIN := 0.4
 const ELEMENT_SCALE_MAX := 1.0
 
 var info := {}                 # shape name -> {x, y, w, h}
-var tex := {}                  # shape name -> ImageTexture
-var _cols := {}                # "shape:column" -> 1-pixel-wide ImageTexture (gap fill of _grouped)
+var tex := {}                  # shape name -> ImageTexture (SHAPES)
+var _icons: Array[ImageTexture] = []     # the pictures of ICONS
+var _font: FontVariation       # FONT_PATH slanted and emboldened
+var _k := 1.0                  # the bar: 640x480 pixels -> window pixels (_draw)
+var _o := Vector2.ZERO         # its top left corner in the window
 var hint := ""                 # why there is no HUD (status line), "" = fine
 var car: CarModel
 var road: TrackRoad
@@ -168,11 +234,14 @@ var best_lap := -1.0           # circuits: best lap time of this run (grey clock
 var _last_seg := -1
 var _fresh := true             # first update after a reset
 var _lap_valid := false        # the current lap began at the line or at the race start (else no best lap)
-var _map: Control              # child with clip_contents: the map's board and lines
+var _map: Control              # child with clip_contents: the map's frame, lines and dots
+var _board: ColorRect          # its background outside the cockpit view (hud_map_board.gdshader), behind it
+var _road_pts := PackedVector2Array()    # the nodes (x, z) of _road_for; circuits: continued past the line for the wrap
+var _road_for: TrackRoad
 ## Cars on the map (main.gd, per frame): [{car: CarModel, slot: int (race slot, 0 = player), police: bool}].
 ## Racers are the entries without police; empty = the player alone. Traffic never appears (as in the game).
 var map_cars: Array = []
-var _police_blink := 0         # [0x4ba04]
+var _police_blink := 0.0       # [0x4ba04], 0 .. 11
 ## Tachometer and map size (main.gd's "HUD scale" slider); the bar and the start lights are not scaled.
 var element_scale := ELEMENT_SCALE_DEFAULT :
 	set(v): element_scale = clampf(v, ELEMENT_SCALE_MIN, ELEMENT_SCALE_MAX); queue_redraw()
@@ -184,12 +253,20 @@ func _ready() -> void:
 	_map = Control.new(); _map.clip_contents = true; _map.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	add_child(_map)
 	_map.draw.connect(_draw_map)
+	_board = ColorRect.new(); _board.mouse_filter = Control.MOUSE_FILTER_IGNORE; _board.show_behind_parent = true
+	var m := ShaderMaterial.new(); m.shader = preload("res://hud_map_board.gdshader")
+	m.set_shader_parameter("buffer_size", MAP_BUF_SIZE); m.set_shader_parameter("origin", MAP_ORIGIN)
+	_board.material = m
+	_board.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
+	_map.add_child(_board)
+	_font = FontVariation.new(); _font.base_font = load(FONT_PATH); _font.variation_embolden = FONT_BOLD
+	_font.variation_transform = Transform2D(Vector2(1.0, FONT_SLANT), Vector2(0.0, 1.0), Vector2.ZERO)
 	hint = load_art()
 	if "--nomap" in OS.get_cmdline_user_args(): map_on = false
 
 ## Loads the exported HUD archive. Returns "" or the reason why there is none.
 func load_art() -> String:
-	info = {}; tex.clear(); _cols.clear()
+	info = {}; tex.clear(); _icons.clear()
 	var path := HUD_DIR + "/hud.json"
 	if not FileAccess.file_exists(path):
 		return "No game HUD (%s missing):\npython3 toolkit/nfsse/maskhi.py <game>/SIMDATA/MISC/MASKHI.FSH cars/hud" % \
@@ -197,12 +274,18 @@ func load_art() -> String:
 	var data: Variant = JSON.parse_string(FileAccess.get_file_as_string(path))
 	if typeof(data) != TYPE_DICTIONARY: return "Cannot read HUD JSON: " + path
 	var shapes: Dictionary = (data as Dictionary).get("shapes", {})
-	for n in shapes:
-		var s: Dictionary = shapes[n]
-		var img := Image.load_from_file(ProjectSettings.globalize_path("%s/%s" % [HUD_DIR, str(s.get("file", ""))]))
-		if img == null or img.is_empty(): return "HUD image missing: " + str(s.get("file", ""))
-		img.fix_alpha_edges()
-		tex[n] = ImageTexture.create_from_image(img)
+	var art := {}
+	for n: String in SHAPES + ["stat", "segt"]:
+		var file := str((shapes.get(n, {}) as Dictionary).get("file", ""))
+		var img := Image.load_from_file(ProjectSettings.globalize_path("%s/%s" % [HUD_DIR, file])) if file != "" else null
+		if img == null or img.is_empty(): return "HUD image missing: " + n
+		art[n] = img
+	for n: String in SHAPES:
+		(art[n] as Image).fix_alpha_edges()
+		tex[n] = ImageTexture.create_from_image(art[n])
+	for ic: Array in ICONS:          # the picture inside the frame, as its own texture (no neighbours through the filter)
+		var at := Vector2i(int(ic[2]) + 1, ICON_Y + 1) - (ic[1] as Vector2i)
+		_icons.append(ImageTexture.create_from_image((art[ic[0]] as Image).get_region(Rect2i(at, Vector2i.ONE * (ICON_SIZE - 2)))))
 	info = shapes
 	return ""
 
@@ -228,6 +311,7 @@ func step(dt: float, c: CarModel, r: TrackRoad, outside: bool) -> void:
 			lap += 1; lap_start = clock; _lap_valid = true
 		_last_seg = s
 	_fresh = false
+	_police_blink = fmod(_police_blink + dt * MAP_BLINK_HZ, 11.0)
 	if debug_label != null: debug_label.top = bar_bottom()
 	if visible:
 		queue_redraw(); _map.queue_redraw()
@@ -258,9 +342,11 @@ func _draw() -> void:
 		_map.visible = false; return
 	var f := _frame(); var k: float = f[0]; var o: Vector2 = f[1]; var d: float = f[2]
 	for g in 6: _shift[g] = GROUP_SHIFT[g] * d / GROUP_REF_D
-	draw_set_transform(o, 0.0, Vector2(k, k))
-	if start != null and start.lights_shown(): _lights(d)
-	else: _bar()
+	_k = k; _o = o
+	if start != null and start.lights_shown():
+		draw_set_transform(o, 0.0, Vector2(k, k))
+		_lights(d)
+	else: _bar(d)
 	var es := element_scale
 	if exterior and tex.has("tach"):
 		var ts: Dictionary = info["tach"]
@@ -269,7 +355,8 @@ func _draw() -> void:
 		_tach()
 	draw_set_transform(Vector2.ZERO, 0.0, Vector2.ONE)
 	var in_cockpit := not exterior and cockpit != null and cockpit.loaded()
-	_map.visible = map_on and road != null and (in_cockpit or (exterior and tex.has("mpbd")))
+	_map.visible = map_on and road != null and (in_cockpit or exterior)
+	_board.visible = exterior
 	if _map.visible and in_cockpit:
 		# cockpit view: the buffer sits at (518, 304) of the dashboard art and scales with it (cockpit.gd
 		# art_rect: 4:3, centred); no "HUD scale" and no wide-window shift, it covers the dashboard's own pixels
@@ -285,15 +372,30 @@ func _draw() -> void:
 		_map_k = k * es
 		_map.position = o + (pv * (1.0 - es) + mp * es) * k
 		_map.size = MAP_BUF_SIZE * k * es
+	if _map.visible:          # whole window pixels: a clean frame
+		var a1 := _map.position.round(); var b1 := (_map.position + _map.size).round()
+		_map.position = a1; _map.size = b1 - a1
 
 # --- the bar ---
 
-func _bar() -> void:
-	_grouped("stat")
-	_grouped("segt")                  # the game's label for the left half in a normal race ([0x4b8cc] = 0)
+## Drawn in window pixels (Reloaded); on a window wider than 4:3 the groups move apart (_shift) on the black bar.
+func _bar(d: float) -> void:
+	draw_set_transform(Vector2.ZERO, 0.0, Vector2.ONE)
+	_rect(0.0, 0.0, ART_SIZE.x + d, BAR_ROWS, Color.BLACK)
+	_rect(0.0, EDGE_Y, ART_SIZE.x + d, BAR_ROWS, GREY)
+	for i in ICONS.size(): _icon(i)
 	var circuit := road != null and road.closed
-	var label := "lap#" if circuit else "mile"
-	_at(label, _shift[4]); _at("head", _shift[5])
+	for p: Vector2 in DOTS_GRY: _dot(p, 0, DOT_R_GRY, GREY)
+	for p: Vector2 in DOTS_YEL: _dot(p, 1, DOT_R_YEL, YELLOW)
+	var dx := _shift[4]
+	if circuit:
+		for i in 3: _char("LAP"[i], Vector2(LAP_X + dx, LAP_Y[i]), LAP_EM, YELLOW, false)
+		_char("/", Vector2(SLASH_LAP_X + dx, SLASH_Y), SLASH_EM, YELLOW)
+	else:
+		for i in 5: _char("MILES"[i], Vector2(MILES_X[i] + dx, MILES_Y), MILES_EM, YELLOW, false)
+		_dot(DOT_MILES, 4, DOT_R_YEL, YELLOW)
+	_char("/", Vector2(SLASH_POS_X + _shift[5], SLASH_Y), SLASH_EM, YELLOW)
+	_digits("yel", RACERS, 1, float(RACERS_AT[0]) + _shift[5], RACERS_AT[1], 0.0)
 	# reference time (grey): circuits [0x5c20c] (Reloaded: the best lap of this run), open roads the record
 	# of the track section from the records table [0x76ce4] (not in Reloaded: left blank)
 	if circuit and best_lap >= 0.0: _clock("gry", best_lap, CLOCK_GRY)
@@ -302,11 +404,10 @@ func _bar() -> void:
 		_clock("yel", clock - lap_start if circuit else clock, CLOCK_YEL)
 	_speed()
 	var gx := float(GEAR_AT[0]) + _shift[GEAR_AT[2]]
-	_glyph("yelr" if car.gear == -2 else ("yeln" if car.gear == -1 else "yel%d" % clampi(car.gear + 1, 0, 9)),
-			gx, GEAR_AT[1])
+	_glyph("yel", 10 if car.gear == -2 else (11 if car.gear == -1 else clampi(car.gear + 1, 0, 9)), gx, GEAR_AT[1])
 	if circuit: _laps()
 	else: _miles()
-	_glyph("yel%d" % RACE_POSITION, float(POS_AT[0]) + _shift[POS_AT[2]], POS_AT[1])
+	_digits("yel", RACE_POSITION, 1, float(POS_AT[0]) + _shift[POS_AT[2]], POS_AT[1], 0.0)
 
 ## Start lights (0x2dbbc, 640x480 branch): a black strip over the bar's 32 rows (fill [0x5d5c8]), five lamps at
 ## x = 130 i, y = 1. On a window wider than 4:3 the lamps and their step are stretched by the width like the
@@ -325,44 +426,53 @@ func _lights(d: float) -> void:
 		draw_texture_rect_region(t, Rect2(x + 3.0, y, nw - 6.0, h), Rect2(3.0, 0.0, w - 6.0, h))
 		draw_texture_rect_region(t, Rect2(x + nw - 3.0, y, 3.0, h), Rect2(w - 3.0, 0.0, 3.0, h))
 
-## A shape at its own position, split at the bar's group cuts; the gaps the shift opens repeat the last
-## column before them (the patcher's regroup).
-func _grouped(n: String) -> void:
-	if not tex.has(n): return
-	var s: Dictionary = info[n]
-	var t: Texture2D = tex[n]
-	var x0 := float(s["x"]); var y0 := float(s["y"]); var w := float(s["w"]); var h := float(s["h"])
-	for g in 6:
-		var a := maxf(float(GROUP_CUTS[g]), x0); var b := minf(float(GROUP_CUTS[g + 1]), x0 + w)
-		if b <= a: continue
-		draw_texture_rect_region(t, Rect2(a + _shift[g], y0, b - a, h), Rect2(a - x0, 0, b - a, h))
-		var gap: float = _shift[g + 1] - _shift[g] if g < 5 else 0.0
-		if gap > 0.0 and b < x0 + w:
-			draw_texture_rect(_column(n, int(b - 1.0 - x0)), Rect2(b + _shift[g], y0, gap, h), false)
+## A filled rectangle between two corners of the 640x480 screen, on whole window pixels.
+func _rect(x0: float, y0: float, x1: float, y1: float, col: Color) -> void:
+	var a := (_o + Vector2(x0, y0) * _k).round(); var b := (_o + Vector2(x1, y1) * _k).round()
+	draw_rect(Rect2(a, b - a), col)
 
-## One column of a shape as its own texture: stretched over a gap, a region of the full texture would pick up
-## the next column through the linear filter (the gear box's yellow edge turned the speed gap brown).
-func _column(n: String, c: int) -> Texture2D:
-	var key := "%s:%d" % [n, c]
-	if not _cols.has(key):
-		var img := (tex[n] as Texture2D).get_image()
-		_cols[key] = ImageTexture.create_from_image(img.get_region(Rect2i(c, 0, 1, img.get_height())))
-	return _cols[key]
+## An icon of ICONS: the game's picture in a frame, and the underline from the frame to the right.
+func _icon(i: int) -> void:
+	var ic: Array = ICONS[i]; var dx := _shift[ic[4]]; var col: Color = ic[5]
+	var w := maxf(roundf(_k), 1.0)                   # 1 pixel of the 640x480 screen
+	var a := (_o + Vector2(int(ic[2]) + dx, ICON_Y) * _k).round()
+	var s := Vector2.ONE * roundf(ICON_SIZE * _k)
+	draw_rect(Rect2(a, s), col)
+	draw_texture_rect(_icons[i], Rect2(a + Vector2(w, w), s - Vector2(w, w) * 2.0), false)
+	var x1 := roundf(_o.x + (int(ic[3]) + dx) * _k)
+	draw_rect(Rect2(a.x + s.x, roundf(_o.y + UNDERLINE_Y * _k), x1 - a.x - s.x, w), col)
 
-## A shape at its own position, moved right by `dx`.
-func _at(n: String, dx: float) -> void:
-	if not tex.has(n): return
-	var s: Dictionary = info[n]
-	draw_texture(tex[n], Vector2(float(s["x"]) + dx, float(s["y"])))
+## A round dot with the highlight, centre p on the 640x480 screen (moved with group g).
+func _dot(p: Vector2, g: int, r: float, col: Color) -> void:
+	var c := _o + (p + Vector2(_shift[g], 0.0)) * _k
+	_disc(self, c + HILITE_DOT * _k, r * _k, Color.WHITE)
+	_disc(self, c, r * _k, col)
 
-## A digit shape with its top-left corner at (x, y) (0x81214 draws at the given point).
-func _glyph(n: String, x: float, y: float) -> void:
-	if tex.has(n): draw_texture(tex[n], Vector2(x, y))
+## An antialiased disc of radius r (window pixels); Godot adds the soft edge outside the radius, hence the - 0.3.
+static func _disc(ci: CanvasItem, c: Vector2, r: float, col: Color) -> void:
+	ci.draw_circle(c, maxf(r - 0.3, 0.5), col, true, -1.0, true)
+
+## A character of the bar's font with its origin (left end of the baseline) at p on the 640x480 screen; em = its size.
+func _char(ch: String, p: Vector2, em: Vector2, col: Color, hilite := true) -> void:
+	var o := _o + p * _k
+	var s := em * _k / FONT_PX
+	if hilite:
+		draw_set_transform(o + HILITE * _k, 0.0, s)
+		draw_char(_font, Vector2.ZERO, ch, FONT_PX, Color.WHITE)
+	draw_set_transform(o, 0.0, s)
+	draw_char(_font, Vector2.ZERO, ch, FONT_PX, col)
+	draw_set_transform(Vector2.ZERO, 0.0, Vector2.ONE)
+
+## Glyph i of GLYPHS (a digit, 10 = R, 11 = N) in digit font `font`, the cell's top-left corner at (x, y) (0x81214 draws
+## at the given point).
+func _glyph(font: String, i: int, x: float, y: float) -> void:
+	var f: Array = FONTS[font]; var em: float = f[1]
+	_char(GLYPHS[i], Vector2(x + float(f[3][i]), y + float(f[2])), Vector2(em * float(GLYPH_W[i]), em), f[0])
 
 ## `count` digits of v (the lowest ones, leading zeros drawn: 0x2d47c) from x to the right.
 func _digits(font: String, v: int, count: int, x: float, y: float, step: float) -> void:
 	for i in range(count - 1, -1, -1):
-		_glyph("%s%d" % [font, v % 10], x + step * i, y)
+		_glyph(font, v % 10, x + step * i, y)
 		@warning_ignore("integer_division")
 		v = v / 10
 
@@ -390,8 +500,7 @@ func _speed() -> void:
 	var dig := [v / 100 % 10, v / 10 % 10, v % 10]
 	for i in 3:
 		var dv: int = dig[i]
-		if dv == 0 and i < 2 and lead: _glyph("redb", x, SPEED_AT[1])
-		else: _glyph("red%d" % dv, x, SPEED_AT[1]); lead = false
+		if dv != 0 or i == 2 or not lead: _glyph("red", dv, x, SPEED_AT[1]); lead = false
 		x += float(SPEED_AT[2])
 
 ## Open roads: remaining distance in tenths of a mile, one digit, the bar's '.', one digit (0x2df78).
@@ -404,8 +513,8 @@ func _miles() -> void:
 		left = (fin - car.segment) * MILES_NUM / MILES_DEN + 1 if fin > car.segment else 0
 	var x := float(MILES_AT[0]) + _shift[MILES_AT[4]]
 	@warning_ignore("integer_division")
-	_glyph("yel%d" % mini(left / 10, 9), x, MILES_AT[1])
-	_glyph("yel%d" % (left % 10), x + float(MILES_AT[2] + MILES_AT[3]), MILES_AT[1])
+	_glyph("yel", mini(left / 10, 9), x, MILES_AT[1])
+	_glyph("yel", left % 10, x + float(MILES_AT[2] + MILES_AT[3]), MILES_AT[1])
 
 ## Circuits: lap, the label's '/', total laps (0x2e100); one digit right-aligned, two from x.
 func _laps() -> void:
@@ -413,7 +522,7 @@ func _laps() -> void:
 	var step := float(LAPS_AT[2])
 	var l := mini(lap, TOTAL_LAPS)
 	if l >= 10: _digits("yel", l, 2, x, y, step)
-	else: _glyph("yelb", x, y); _digits("yel", l, 1, x + step, y, step)
+	else: _digits("yel", l, 1, x + step, y, step)
 	_digits("yel", TOTAL_LAPS, 2 if TOTAL_LAPS >= 10 else 1, float(LAPS_AT[3]) + dx, y, step)
 
 # --- tachometer (exterior views) ---
@@ -444,54 +553,33 @@ func _tach() -> void:
 
 # --- map (all views; board outside the cockpit, darkened dashboard in it), drawn by the clipping child _map ---
 
+## Drawn in window pixels (Reloaded): under a scale the antialiased edges would be scaled too.
 func _draw_map() -> void:
 	if road == null or car == null: return
 	var k := _map_k
-	_map.draw_set_transform(MAP_ORIGIN * k, 0.0, Vector2(k, k))           # from here on: relative to the origin (2, 2)
 	if not exterior and cockpit != null and cockpit.loaded():
 		# cockpit: the darkened dashboard crop (0x31dd6), a copy of the art under it
 		var dash: Texture2D = cockpit.tex.get("dash")
 		if dash != null:
 			var sh := MAP_COCKPIT_SHADE
-			_map.draw_texture_rect_region(dash, Rect2(Vector2.ZERO, MAP_COCKPIT_CROP.size), MAP_COCKPIT_CROP,
-					Color(sh, sh, sh))
-	elif tex.has("mpbd"):
-		_map.draw_texture(tex["mpbd"], Vector2.ZERO)                        # 0x814e0 at (2, 2), header position unused
-	# the 2-pixel frame (0x31e34, 0x31e7f): outlines (1, 1)-(114, 140) and (0, 0)-(115, 141) of the buffer
-	for r in [Rect2(-1, -1, 114, 140), Rect2(-2, -2, 116, 142)]:
-		var q: Rect2 = r
-		_map.draw_rect(Rect2(q.position, Vector2(q.size.x, 1)), MAP_FRAME_COLOR)
-		_map.draw_rect(Rect2(q.position + Vector2(0, q.size.y - 1), Vector2(q.size.x, 1)), MAP_FRAME_COLOR)
-		_map.draw_rect(Rect2(q.position, Vector2(1, q.size.y)), MAP_FRAME_COLOR)
-		_map.draw_rect(Rect2(q.position + Vector2(q.size.x - 1, 0), Vector2(1, q.size.y)), MAP_FRAME_COLOR)
-	var seg := road.node(car.segment)
-	var n0 := road.pos[seg]; var h := road.heading[seg]
-	var fwd := Vector2(sin(h), cos(h)); var rgt := Vector2(-cos(h), sin(h))   # Reloaded (x, z)
-	# map offset (x right, y forward, in map pixels) of node n from the player's node
-	var off0 := func(n: int) -> Vector2:
-		var p := road.pos[road.node(n)]
-		var dp := Vector2(p.x - n0.x, p.z - n0.z)
-		return Vector2(dp.dot(rgt), dp.dot(fwd)) / MAP_UNITS_PER_PX
-	# Reloaded: the map scrolls with the player's place between its node and the next (the game steps it per node), so
-	# the road and the other cars' dots (also between their nodes) move smoothly instead of jittering
-	var pl := _map_off_smooth(off0, car)
-	var off := func(n: int) -> Vector2: return off0.call(n) - pl
+			var at := cockpit.art_rect().position + MAP_COCKPIT_CROP.position * k - _map.position
+			_map.draw_texture_rect_region(dash, Rect2(at, MAP_COCKPIT_CROP.size * k), MAP_COCKPIT_CROP, Color(sh, sh, sh))
+	# the player's place: a fractional node; the map turns with the road's direction there and is centred on it
+	var f := _road_f(car)
+	var i0 := floori(f)
+	var h := lerp_angle(road.heading[road.node(i0)], road.heading[road.node(i0 + 1)], f - i0)
+	var s := k / MAP_UNITS_PER_PX
+	var xf := Transform2D(Vector2(-cos(h), -sin(h)) * s, Vector2(sin(h), -cos(h)) * s, Vector2.ZERO)   # right = +x, ahead = -y
+	xf.origin = (MAP_ORIGIN + MAP_CENTRE) * k - xf * _road_at(f)
 	var st: Array = MAP_STEPS.get(road.track_name.to_upper(), MAP_STEPS[""])
-	var last := finish_node() + MAP_PAST_FINISH                     # open roads: the end of the drawn road
-	var pts := PackedVector2Array()
-	for i in range(int(st[0]), int(st[1]) + 1):
-		var n := seg + floori(i * float(st[2]))
-		if not road.closed: n = clampi(n, 0, last)
-		var q: Vector2 = off.call(n)
-		pts.append(MAP_CENTRE + Vector2(q.x, -q.y))
-	_map.draw_polyline(pts, MAP_LINE_COLOR, 1.0)
+	var lw := maxf(MAP_LINE_W * k, MAP_LINE_MIN)
+	var pts := xf * _road_line(f + int(st[0]) * float(st[2]), f + int(st[1]) * float(st[2]))
+	if pts.size() > 1: _map.draw_polyline(pts, MAP_LINE_COLOR, lw, true)
 	# finish line across the road at E (circuits: node 0)
 	var e := 0 if road.closed else finish_node()
-	var pe: Vector2 = off.call(e); var pd: Vector2 = off.call(e + 8)
-	var dir := Vector2(pd.x - pe.x, -(pd.y - pe.y)).normalized()
-	var ce := MAP_CENTRE + Vector2(pe.x, -pe.y)
-	var across := Vector2(-dir.y, dir.x) * 2.0
-	_map.draw_line(ce - across, ce + across, NEEDLE_COLOR, 1.0)
+	var ce := xf * _road_at(e)
+	var across := (xf * _road_at(e + 8) - ce).normalized().orthogonal() * 2.0 * k
+	_map.draw_line(ce - across, ce + across, NEEDLE_COLOR, lw, true)
 	# cars: racers from the highest slot down to the player (slot 0) on top
 	var racers: Array = []; var police: Dictionary = {}
 	for e2: Dictionary in map_cars:
@@ -500,33 +588,28 @@ func _draw_map() -> void:
 	if racers.is_empty(): racers = [{"car": car, "slot": 0}]
 	racers.sort_custom(func(a: Dictionary, b: Dictionary) -> bool: return int(a.slot) > int(b.slot))
 	var mode := 0 if racers.size() == 1 else (1 if racers.size() == 2 else 2)   # [0x4da20]
+	var mid := (MAP_ORIGIN + MAP_CENTRE) * k
 	for e2: Dictionary in racers:
 		var c: CarModel = e2.car; var slot := int(e2.slot)
 		var col: Color = MAP_SLOT_COLOURS[slot % MAP_SLOT_COLOURS.size()]
 		var d := _node_gap(c.segment, car.segment)
-		var q := _map_off_smooth(off, c)
-		if absi(d) <= int(st[3]) and absf(q.x) < MAP_BOX.x and absf(q.y) < MAP_BOX.y:
-			_map_dot(MAP_DOT_CENTRE + Vector2(q.x, -q.y), col)
-			continue
+		var p := xf * _road_at(_road_f(c))
+		var q := (p - mid).abs() / k
+		if absi(d) <= int(st[3]) and q.x < MAP_BOX.x and q.y < MAP_BOX.y: _map_dot(p, col)
 		# off the map: arrow at the bottom (car behind the player) or at the top (ahead)
-		var behind := d < 0
-		var ax := 0x5b if mode == 1 else 0x60 - 13 * slot
-		var ay: int = MAP_ARROW_Y[0 if behind else 1]
-		var tri := PackedVector2Array([Vector2(ax + 1, ay + 1), Vector2(ax + 9, ay + 1), Vector2(ax + 5, ay + 5)]) \
-				if behind else PackedVector2Array([Vector2(ax + 1, 5), Vector2(ax + 9, 5), Vector2(ax + 5, 1)])
-		_map.draw_colored_polygon(tri, col)
-		var shp := "aro1" if behind else "aru1"
-		if tex.has(shp): _map.draw_texture(tex[shp], Vector2(ax, ay))
+		else: _map_arrow(0x5b if mode == 1 else 0x60 - 13 * slot, d < 0, col)
 	# police: head-to-head only, a blinking dot, no arrow
-	_police_blink += 1
-	if _police_blink > 10: _police_blink = 0
 	if mode == 1 and not police.is_empty():
 		var pc: CarModel = police.car
-		var q := _map_off_smooth(off, pc)
-		if absi(_node_gap(pc.segment, car.segment)) < MAP_POLICE_NODES and absf(q.x) < MAP_POLICE_BOX.x \
-				and absf(q.y) < MAP_POLICE_BOX.y:
-			_map_dot(MAP_DOT_CENTRE + Vector2(q.x, -q.y), MAP_SLOT_COLOURS[0] if _police_blink > 5 else MAP_INDEX_252)
-	_map.draw_set_transform(Vector2.ZERO, 0.0, Vector2.ONE)
+		var p := xf * _road_at(_road_f(pc))
+		var q := (p - mid).abs() / k
+		if absi(_node_gap(pc.segment, car.segment)) < MAP_POLICE_NODES and q.x < MAP_POLICE_BOX.x and q.y < MAP_POLICE_BOX.y:
+			_map_dot(p, MAP_SLOT_COLOURS[0] if _police_blink >= 6.0 else MAP_INDEX_252)
+	# the 2-pixel frame (0x31e34, 0x31e7f): outlines (1, 1)-(114, 140) and (0, 0)-(115, 141) of the buffer; drawn last
+	# (the game: before the road, whose lines are clipped to the board)
+	var w := maxf(roundf(2.0 * k), 1.0); var z := _map.size
+	for r: Rect2 in [Rect2(0, 0, z.x, w), Rect2(0, z.y - w, z.x, w), Rect2(0, w, w, z.y - 2.0 * w), Rect2(z.x - w, w, w, z.y - 2.0 * w)]:
+		_map.draw_rect(r, MAP_FRAME_COLOR)
 
 ## Open roads: E of the map (EXE table 0xaab4 = finish segment [0x5c164] + 1, see the map notes).
 func finish_node() -> int:
@@ -541,20 +624,48 @@ func _node_gap(a: int, b: int) -> int:
 	if road.closed: d = posmod(d + half, road.count) - half
 	return d
 
-## Map offset of car `c`: the game puts a dot on its node (6 m steps) and the map's pixel grid; Reloaded
-## interpolates between its node and the next by the car's place along the road, so a dot glides instead of jittering.
-func _map_off_smooth(off: Callable, c: CarModel) -> Vector2:
-	var s := road.node(c.segment)
-	var a: Vector2 = off.call(s); var b: Vector2 = off.call(s + 1)
-	var len := road.pos[road.node(s + 1)].distance_to(road.pos[s])
-	var t := clampf(road.along(s, c.pos) / maxf(len, 0.01), 0.0, 1.0)
-	return a.lerp(b, t)
+## Place of car `c` along the road as a fractional node, from its drawn position (render_pos: between the last two
+## physics ticks). along_f searches from the segment, so a segment change between two ticks makes no step.
+func _road_f(c: CarModel) -> float:
+	return road.along_f(c.segment, c.render_pos())
 
-## A car dot of 0x32ac0 at map pixel p: 7 x 5 rect, 3-px rows above and below, the ring 'pos1' over it. Reloaded:
-## at sub-pixel places (no floor to the map's pixel grid), so a moving dot does not jump by whole map pixels.
+## The road (x, z) at a fractional node.
+func _road_at(f: float) -> Vector2:
+	var i := floori(f)
+	var a := road.pos[road.node(i)]; var b := road.pos[road.node(i + 1)]
+	return Vector2(a.x, a.z).lerp(Vector2(b.x, b.z), f - i)
+
+## The road (x, z) from fractional node a to b: both ends and every node between them. Open roads: clamped to the
+## first node and MAP_PAST_FINISH nodes past E; circuits: wrapped, one lap at most.
+func _road_line(a: float, b: float) -> PackedVector2Array:
+	if _road_for != road:
+		_road_for = road; _road_pts.resize(0)
+		for p in road.pos: _road_pts.append(Vector2(p.x, p.z))
+		if road.closed: _road_pts.append_array(_road_pts.duplicate())
+	if road.closed:
+		b = minf(b, a + road.count)
+		var lap0 := floorf(a / road.count) * road.count
+		a -= lap0; b -= lap0
+	else:
+		var last := float(mini(finish_node() + MAP_PAST_FINISH, road.count - 1))
+		a = clampf(a, 0.0, last); b = clampf(b, 0.0, last)
+	var pts := PackedVector2Array()
+	if b - a < 0.1: return pts
+	pts.append(_road_at(a))
+	pts.append_array(_road_pts.slice(floori(a + 0.05) + 1, ceili(b - 0.05)))      # no two points at the same place
+	pts.append(_road_at(b))
+	return pts
+
+## A car dot at p (window pixels in _map), in the size of the game's (0x32ac0): a disc in a dark ring.
 func _map_dot(p: Vector2, col: Color) -> void:
-	var x := p.x; var y := p.y
-	_map.draw_rect(Rect2(x - 3, y - 3, 7, 5), col)
-	_map.draw_rect(Rect2(x - 1, y - 4, 3, 1), col)
-	_map.draw_rect(Rect2(x - 1, y + 2, 3, 1), col)
-	if tex.has("pos1"): _map.draw_texture(tex["pos1"], Vector2(x - 4, y - 5))
+	_disc(_map, p, (MAP_DOT_R + MAP_RIM) * _map_k, MAP_RIM_COLOR)
+	_disc(_map, p, MAP_DOT_R * _map_k, col)
+
+## An arrow for a car off the map, in the place and size of 'aro1' (behind: bottom, pointing down) / 'aru1' (top, up).
+func _map_arrow(x: float, behind: bool, col: Color) -> void:
+	var k := _map_k; var a := MAP_ORIGIN + Vector2(x, MAP_ARROW_Y[0 if behind else 1]); var z := MAP_ARROW
+	var base := 0.5 if behind else z.y - 0.5; var tip := z.y - 0.8 if behind else 0.8
+	var tri := PackedVector2Array([(a + Vector2(0.9, base)) * k, (a + Vector2(z.x - 0.9, base)) * k, (a + Vector2(z.x * 0.5, tip)) * k])
+	_map.draw_colored_polygon(tri, col)
+	tri.append(tri[0])
+	_map.draw_polyline(tri, MAP_RIM_COLOR, maxf(MAP_RIM * k, 1.0), true)

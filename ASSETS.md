@@ -109,6 +109,12 @@ writes them; its `materials` step only reports which cars have a map and runs `c
 the toolkit has that tool. (Work in progress in a parallel branch: until it is merged the step reports the maps as
 missing.)
 
+### Tracked in the repository (third party)
+
+| asset | source | licence | read by |
+|---|---|---|---|
+| `fonts/CopperplateCC-Bold.otf` (unmodified; its `.import` file sets the distance field rendering) | Copperplate CC 1.000, Copyright 2020 The Cowboy Collective (https://cowboycollective.cc) | SIL Open Font License 1.1 (`fonts/CopperplateCC-OFL.txt`), not the project's licences | `hud.gd` |
+
 ### Not generated: gaps
 
 | asset | source | state |

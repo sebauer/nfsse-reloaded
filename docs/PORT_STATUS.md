@@ -519,22 +519,27 @@ Approximated or missing:
 the ported state. Read from the EXE (640×480 code path; addresses in the comments of `hud.gd`), not compared in
 the game:
 
-- The bar `stat` (32 rows) at the top in every view, with the label `segt` over its left half and `mile`
-  (open roads) or `lap#` (circuits) and `head` ("/2") on the right. Values with the game's digit shapes at the
-  game's positions: grey reference time, yellow race time mm:ss.t (circuits: the current lap), speed in mph
+- Own drawing (Reloaded): the bar and the map are drawn antialiased at the window's resolution in the style, places, sizes
+  and colours of the game's bitmaps. Text: Copperplate CC Bold (`fonts/`, SIL OFL 1.1), slanted, slightly
+  emboldened and placed glyph by glyph on the game's digits, with their white highlight edge. Still the game's
+  art: the bar's five icons, the start lights, the tachometer.
+- The bar (`stat`, 32 rows) at the top in every view, with the label `segt` over its left half and `mile`
+  (open roads) or `lap#` (circuits) and `head` ("/2") on the right. Values at the game's positions: grey reference time, yellow race time mm:ss.t (circuits: the current lap), speed in mph
   (three red digits, leading zeros blank), gear (R, N, 1 ...), remaining distance in tenths of a mile (open
   roads: segments × 48 / 1600, rounded up) or lap / total laps, race position.
 - Outside the cockpit view (modes 1 ... 3 and the old camera): the R&T tachometer bottom left, its red needle at
   425 + 600 × rpm / redline (1/1024 circle) from the tip to a quarter of the way to the centre.
 - The map in every view (the game blits one 116×142 buffer at (518, 304) in the cockpit and outside it), `M` =
   on / off like the game's map key (one flag for all views, on at the start; with the map on the cockpit's gear
-  lever is not animated, as in the game). Background: the board `mpbd` drawn at (2, 2) of the buffer outside the
-  cockpit, in the cockpit view the dashboard art under it darkened twice by 0.6; a 2-pixel grey frame round the
-  buffer. In the cockpit view it scales with the dashboard art (no HUD scale). The map itself: heading-up around the node of the car's segment, 8 track units per pixel, every 16th node joined by
+  lever is not animated, as in the game). Background: outside the cockpit the board (the game: the dithered bitmap `mpbd`
+  at (2, 2) of the buffer; Reloaded: a smooth gradient, `hud_map_board.gdshader`), in the cockpit view the dashboard art under it darkened twice by 0.6; a 2-pixel grey frame round the
+  buffer. In the cockpit view it scales with the dashboard art (no HUD scale). The map itself (the game): heading-up around the node of the car's segment, 8 track units per pixel, every 16th node joined by
   white lines (TR1: 13.5 nodes, 0x32074) from 29 steps behind to 30 ahead, open roads only up to 60 nodes past the
   finish (EXE table 0xaab4), a red finish line across the road; the racers (player slot 0, opponent slot 1) as a
   dot in the slot's palette colour under the ring `pos1` at their node, or as an arrow (`aro1` bottom = behind,
-  `aru1` top = ahead) when off the map; police (head-to-head) as a blinking dot. Details: hud.gd map notes.
+  `aru1` top = ahead) when off the map; police (head-to-head) as a blinking dot. Reloaded: the same range through every node, the cars' drawn positions
+  between the nodes and the road direction interpolated between two nodes (smooth scrolling and turning); dots
+  and arrows are own shapes in the same size. Details: hud.gd map notes.
 - Laid out like the cockpit art (640×480 scaled to the window height); on a window wider than 4:3 the bar's
   groups, the tachometer and the map are spread over the width as the Enhanced patch does it at 1024×768.
 - HUD scale (Reloaded, slider in the game settings panel, `--hudscale=<0.4..1>`, default 0.65): the tachometer and

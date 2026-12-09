@@ -149,6 +149,8 @@ log headless (docs/AI_DRIVER.md "Drive log").
 - Code: [PolyForm Noncommercial License 1.0.0](LICENSE) (free for any noncommercial purpose).
 - The project's own non-code assets (art, models, sounds made for this project): Creative Commons
   Attribution-NonCommercial-ShareAlike 4.0 International (CC BY-NC-SA 4.0), see [LICENSE-assets](LICENSE-assets).
+- `fonts/CopperplateCC-Bold.otf` (the HUD's text) is a third-party font under the SIL Open Font License 1.1, not under
+  the project's licences: see [fonts/CopperplateCC-OFL.txt](fonts/CopperplateCC-OFL.txt).
 - `toolkit/` is a separate repository with its own licences (MIT for code, CC BY 4.0 for the docs).
 - Game data from Electronic Arts (car specs, tracks, textures, sounds, models, cockpits) is never included: bring
   your own game files and export them as described under "Setup". The exports (`cars/`, `tracks/`) are ignored by
