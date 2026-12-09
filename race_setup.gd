@@ -19,7 +19,7 @@ var opp_select: OptionButton       # main.car_files
 var strength_slider: HSlider
 var strength_label: Label
 var rubber_check: CheckBox         # the opponent's rubber band (default on)
-var defend_check: CheckBox         # the opponent defends the inside before corners (AiRacecraft.defend, default on)
+var defend_check: CheckBox         # the opponent closes the door against an attack (AiRacecraft.defend, default on)
 
 func _init(main_: Node) -> void:
 	main = main_
@@ -53,7 +53,7 @@ func _init(main_: Node) -> void:
 	box.add_child(rubber_check)
 	defend_check = CheckBox.new(); defend_check.text = "Opponent defends"; defend_check.focus_mode = Control.FOCUS_NONE
 	defend_check.button_pressed = AiRacecraft.DEFEND_DEFAULT
-	defend_check.tooltip_text = "With a faster car close behind before a corner the opponent closes the inside once (AiRacecraft.defend)"
+	defend_check.tooltip_text = "When a car behind attacks (pulls out of its slipstream, or closes fast before a corner) the opponent closes that door once (AiRacecraft.defend)"
 	box.add_child(defend_check)
 	var note := Label.new(); note.add_theme_font_size_override("font_size", 12)
 	note.text = "Start race: race simulation on, back to the start with the countdown"

@@ -84,7 +84,7 @@ var opponent: Opponent = null          # --opponent=<CAR>: one AI car (opponent.
 var collision := CarCollision.new()     # car-to-car collisions (car_collision.gd), only with an opponent on a road
 var lockstep := false                  # this frame: player and opponent ticked together with the collisions (_simulate)
 var rubber_band := true                # the opponent's rubber band (AiDriver.rubber; --norubber, race setup checkbox)
-var defend := AiRacecraft.DEFEND_DEFAULT   # the opponent defends the inside before corners (ai_racecraft.gd; --nodefend, race setup)
+var defend := AiRacecraft.DEFEND_DEFAULT   # the opponent closes the door against an attack (ai_racecraft.gd; --nodefend, race setup)
 var race_setup: RaceSetup              # "Configure Race…" popup (race_setup.gd)
 var render_scale := 1.0                # game panel "Render scale" (--renderscale=<f>, 0.5 ... 1): 3D resolution × f
 # Reloaded: drive log (telemetry), one CSV line per physics tick (--drivelog[=<path>], physics panel "Drive log").
