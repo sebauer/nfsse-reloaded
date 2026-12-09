@@ -412,8 +412,13 @@ static reading, not checked by emulation or in the game.
   (fragile corner, `ai_driver.gd`; docs/AI_DRIVER.md "Racecraft", the defending lap).
 - [ ] AL2 nodes 355-365: the driver alone runs up to 2.4 m off its line (cuts early, `ai_driver.gd`); with the pass's
   `PASS_MARGIN` 0.5 m a pass alongside a car in the middle there ends in contacts (car appearing at node 300: 15).
-  Also AL2 230: a car in the middle is passed only after 17-20 s (several pass plans, path cap); case n slower: the AI
-  follows and has not passed at the end of the case (docs/AI_DRIVER.md "Known limits").
+  Also AL2 230: a car in the middle is passed only after 17-20 s (several pass plans, path cap) (docs/AI_DRIVER.md
+  "Known limits").
+- [x] Racecraft case n slower (a slower car cutting in just ahead): the AI followed it to the end of the case. Now held
+  up behind a car the AI looks for a gap every tick without `PASS_DV`, checks the gap against racers only until it is
+  alongside + 1 s (`PASS_DEPTH_T`; traffic later: the long window), and a close car it is not closing on counts with
+  its place now for the follow cap: passed, 46.6 m ahead at the end; new case r (a gap opening beside two cars
+  abreast: pass started within the tick). docs/AI_DRIVER.md "Racecraft" → "Held up".
 
 ## Sound
 
