@@ -408,11 +408,6 @@ static reading, not checked by emulation or in the game.
   addition: axle limits, lateral and braking caps; 1.0 = the game, bit-identical): AL1 215 m; with 2.8 the other open roads
   41 ... 142 m, 0 wall ticks after the line. `verify/ai_drive.gd --check`: AL1 Viper stands within 250 m.
 - [ ] Open-road finish: nothing compares finish times yet (race positions, results).
-- [ ] AL1 node 1419: the driver understeers 1.3-1.6 m outside the line and loses ~2.4 m/s after small state differences
-  (fragile corner, `ai_driver.gd`; docs/AI_DRIVER.md "Racecraft", the defending lap). Measured 2026-12-08 (docs
-  "Throttle in corners"): not understeer but a flight, nodes 1394 ... 1418; the line bends in its last nodes (the
-  landing's curvature through the ±2 node average), the car lands 1.3 ... 1.9 m outside, within `AIR_DEV` 1.5 m; grid
-  jitter alone changes 1400 -> 1500 by 0.1 s. Open: a straight line over the whole flight (relax weights, landing).
 - [x] AL2 nodes 355-365, the driver alone up to 3.5 m off its line (2026-12-08, docs/AI_DRIVER.md "Throttle in
   corners"): full throttle off the brake at a crest apex, the weight transfer and the crest halved the front axle's
   limit, the front slid. Throttle friction circle (`THR_U0` / `THR_U1`): 0.7 ... 1.0 m for all 8 cars; check in

@@ -299,7 +299,7 @@ there too (RX-7 0.8 m), but in the air: the Viper flies from node 1394 to 1418 (
 the line bends in the last flight nodes (curvature −0.0016 ... −0.0038 1/m at 1415 ... 1418, the landing's bend
 reaching back into the flight through the ±2 node curvature average), within the flight check's `AIR_DEV` 1.5 m. Small
 state differences (grid jitter 0.3 ... 0.7 m) change the landing: 1400 → 1500 in 7.87 ... 7.97 s, before and after this
-change. Not a steering fault; the throttle rule does not change it. Open (line over flights).
+change. Not a steering fault; the throttle rule does not change it. Accepted as is (owner, 2026-12-08).
 
 ## Start (2026-12-07)
 
