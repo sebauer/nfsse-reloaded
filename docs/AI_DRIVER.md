@@ -937,6 +937,48 @@ line would add nothing there). AL2 (CZR1, a car in the middle 3 m/s below the AI
 s on one side, 0 side changes, no path cap below the car's speed (before 12.1 s, 2 changes; off-centre 11.0 s vs 13.6
 s and 9 contacts).
 
+**Gain check** (2026-12-08, owner: with the `--ailines` display, a car on the inside of a corner and the AI a bit
+faster, the AI planned its pass path around the *outside* of that corner: longer, a lower curve speed, it costs far too
+much speed and distance, the pass cannot work. `_try_pass` took the other side when the preferred one was blocked and
+checked only room, clearance and lateral budgets, never whether the AI is actually faster along that path; and the
+corner was longer than `LONG_CORNER`, so the outside was even the preferred side). Now a candidate is only taken when
+the AI can gain on its path (`_gains`, run for a candidate that would win the score, so for at most a few per tick):
+- The AI and the car are simulated along the line in `GAIN_DT` 0.1 s steps from now. The AI on the candidate's path
+  (`_pass_new`'s, its push held from the meeting place on until the AI is past, as `_pass_refresh` moves the window's
+  end with the car): at most its profile and the path's curve limit (`v_for_curv` of the line's curvature + the path's
+  own, `_shift_dk`, as `_path_cap`) with the braking run-up (0.8 × strength × the braking deceleration), speeding up from
+  its speed now at full throttle (the calibrated acceleration a0 (1 − v²/vtop²), as the defence's `_def_ref`). The car:
+  at its predicted lateral place `lp` (as the pass path assumes), at most the AI's profile + its deficit to it now (a car
+  slower than the line keeps that), speeding up from its speed now at its measured acceleration (from its speed's change
+  per tick, filtered `GAIN_AF` 0.1 per tick; at least 0, at most the AI's own full-throttle acceleration). Both move at
+  line progress 1.25 × speed / the path length factor 1 + curvature × shift from the line (the outside of a corner is
+  longer, the inside shorter; within 1 ± `GAIN_FAC` 0.15).
+- Taken only when (1) the AI gets past (its rear `RETURN_GAP` ahead of the car's front) within `GAIN_LOOK` 400 m of its
+  travel and (2) along the stretch the path is pushed off the line until then, the speed the AI can carry there (its
+  limit as line progress) is not below the car's by more than `GAIN_TOL` 0.5 m/s. (2) compares the limits, not the
+  speeds now: an AI below the car's speed now that will be faster (out of a corner, held up) is the time estimate's
+  matter; an outside path that is slower than the car on the inside is rejected wherever the AI would be now. A first
+  version rejected on the simulated speeds (the AI on the path slower than the car at any step): held up at the car's
+  speed and accelerating no faster, the AI never passed on the exit either.
+- A slow or standing car (below `SLOW_SHARE` 0.5 of the profile) is always gained on (an evasion, no check). A running
+  pass's re-target (`_repass`) is checked too; on its own side with `GAIN_HYST` 0.5 m/s more tolerance (no flip-flop
+  between the sides); a running pass is never ended by the check, it ends as before (`_maintain`: past, no longer
+  slower, `PULL_DV`, room). Candidates rejected count in `rc.nogain`; with none left: "no gain on any pass path", the AI
+  follows tight and looks again (held up: every tick; else after `REPLAN_TICKS`), e.g. on the corner exit or for an
+  inside gap.
+- `LONG_CORNER` / `SIDE_PREF` stay as a tie-break among the candidates that gain (a long fast corner the AI is really
+  faster through: the outside may still win). Not replaced by the simulated pass distance as a score: the side
+  preference keeps the plans stable while the estimate moves tick by tick.
+
+Case s (`verify/ai_racecraft.gd`; AL1 655 ... 679, a 145 m left-hander on the 15 m road, a car 12 m ahead on the inside
+line 2 m/s below the AI's profile, out of the corner speeding up at 0.5 m/s² at most): before, 3 pass plans, 2 of them
+around the outside losing speed in the corner (path speed below the car's), the path cap 7 ticks below the AI's speed
+in the corner (up to 2.7 m/s), passed after 7.3 s at node 717; now 1 plan, at node 681 after the corner's end, no path
+cap in the corner, AI v min there 46.5 m/s (46.3), passed after 8.0 s at node 724, 31 candidates rejected, side gap min
+0.97 m, 0 contacts. The other cases: g side gap min 0.39 → 0.53 m, bumper gap min 41.0 → 33.8 m (the pass starts a
+little later), i passed after 7.4 s (8.4), v min 39.1 m/s (32.7; alone 39.2), 0 contacts (3 light ones), side gap min
+2.37 m (−0.02); the others unchanged.
+
 **Margin rule** (2026-12-08, owner: `PASS_MARGIN` 0.5 m stays the nominal clearance, the AI's own tracking inaccuracy
 comes on top; straights tight, corners a bit more room). Since the throttle friction circle (e03b5bb) the AI no longer
 slid at AL2 355 ... 360, so case q's first pass plan held and passed on the right through the S-bend at nodes 384 ...
@@ -1123,6 +1165,7 @@ along the road, ticked like main.gd's lockstep with the collisions):
 | n: a car beside the AI's line, rear 2 m ahead of the AI's front, cuts across in 1 s until it overlaps the AI's lane by 0.4 m (AL1 straight from node 220), 3 m/s faster / slower (2026-12-08) | faster: brake 0, the follow cap never below the AI's speed until the AI first reaches the car's speed, v 46.1 → min 46.2 m/s, 0 contacts (then catches it, the car being slower than its profile, follows it tight and passes it; with the lazy line, 2026-12-08: the car settles beside the AI's held side, the AI goes by without a plan, 27 m ahead at the end); slower: brakes for the cut (pedal 200, 46.1 → 41.8 m/s), follows 0.3 ... 1.1 m behind, then passes it on the left (lazy line: one pass started, 1.0 m behind at the end), 0 contacts. Held up (2026-12-08): faster: 2 passes (the first ends when the car pulls away again while the AI moves across), past, 12.1 m ahead at the end (before 27.3 m, no plan), bumper gap min 1.1 m, brake 0, follow cap never below the AI's speed, 0 contacts; slower: **passes** (expected since then), 46.6 m ahead at the end, v min 41.4 m/s, follow cap below the AI's speed 24 ticks (31), 1 pass, 0 contacts |
 | r: two cars abreast 1.8 m either side of the middle of the 10 m road (AL1 from node 380, no room beside them), 10 m ahead at 40 m/s (the AI's start speed: not `PASS_DV` slower); after 4 s they drift 1.25 m to the right within 1 s, opening a tight gap on the left, beside the left car, on the far side from the AI's line (2026-12-08) | the AI follows 1.0 m behind, no pass before the drift; gap open at 4.47 s, pass started at 4.43 s (the car's predicted lateral move sees it a tick early; at most 0.5 s allowed), past the left car at 6.77 s, brake 0, side gap min 1.07 m, 0 contacts, no shoulder / wall / recovery. Before: no pass at all (the left car beside within `SIDE_LONG` + `SIDE_PASS` kept the AI on its side). Variants (drift +1.25 / −1.25 / +1.5 m, from 3 or 5 s): pass started 0.03 s before ... 0.00 s after the gap opened, 0 contacts |
 | o: a car on the AI's line 15 m ahead (AL1 straight from node 220), always at least 2 m/s faster than the AI, speeding up at 1 m/s² (2026-12-08) | before: 2 passes (294 ticks of pass plan), up to 3.8 m off the line; now: no pass, at most 0.08 m off the line (with the lazy line: 0.20 m off its path, the line or its held side), brake 0, 0 contacts |
+| s: a car 12 m ahead on the inside line (the AI's line 1 m to the left, at most to the usable range's edge) before the 145 m left-hander at AL1 655 ... 679 (15 m road; longer than `LONG_CORNER`: the outside preferred), 2 m/s below the AI's profile, out of the corner at most 0.5 m/s² faster, holding its lateral from the corner's end (2026-12-08) | before: 2 of 3 pass plans around the outside losing speed in the corner, path cap 7 ticks below the AI's speed there (up to 2.7 m/s), passed at node 717; now: no outside plan in the corner (31 candidates rejected by the gain check), no path cap, one pass from node 681 (the exit), past at node 724 after 8.0 s (bound: node 740), side gap min 0.97 m, 0 contacts |
 
 The scripted cars head along their own path since the pass rework (a lateral move shows in their velocity, as a
 driven car's would; `lp` needs it); b ... f gave the same values as before. The cut-in fix changed only f on (v min
@@ -1219,6 +1262,9 @@ in the 60 s. The other cases (`verify/ai_racecraft.gd`): a ... m unchanged in ou
 | `SIDE_PASS` | 2 m | a pass target keeps the alongside limits of cars up to `SIDE_LONG` + this |
 | `SIDE_TIE` / `SLOW_SHARE` | 0.3 m / 0.5 | past a car slower than this share of the profile the corner's side is only this (a tie-break) |
 | `SWITCH_COST` | 1 m | a new target on the other side of the car than the running pass |
+| `GAIN_TOL` / `GAIN_HYST` | 0.5 / 0.5 m/s | gain check: on the pushed stretch the AI's limit may be this much below the car's (line progress); a running pass's re-target on its own side this much more |
+| `GAIN_LOOK` / `GAIN_DT` | 400 m / 0.1 s | gain check: the AI must be past within this much of its travel; the simulation's time step |
+| `GAIN_AF` / `GAIN_FAC` | 0.1 per tick / 0.15 | filter of a car's measured acceleration; the path length factors within 1 ± this |
 | `PASS_DV` | 1.5 m/s | the car ahead this much slower than the AI's profile and than the AI itself (closing): pass; not needed when held up |
 | `HELD_DV` | 0.3 m/s | the follow cap within this of the AI's speed: held back behind that car (then the profile alone counts for a pass); and this far below the AI's own target too: held up (no `PASS_DV`, a gap looked for every tick) |
 | `PULL_DV` | 0.75 m/s | a running pass ends when the car is this much faster than the AI (pulling away) and not alongside |
@@ -1229,7 +1275,7 @@ in the 60 s. The other cases (`verify/ai_racecraft.gd`): a ... m unchanged in ou
 | `BEHIND_GAP` | 0.5 m | a car ahead by this bumper gap, not closed on and not cutting in (`LIGHT_VLAT`): not alongside (the AI may cross behind it) |
 | `RETURN_GAP` / `RETURN_T` | 4 m / 0.3 s | past the car by this (+ this × v) before going back to the line |
 | `REPLAN_TICKS` | 15 | ticks before the next pass attempt after a pass ended or no gap was found without a plan (a running pass, or held up after no gap: every tick) |
-| `CORNER_K` / `CORNER_LOOK` / `LONG_CORNER` | 1/250 m / 250 m / 120 m | corner detection; pass a longer corner on the outside |
+| `CORNER_K` / `CORNER_LOOK` / `LONG_CORNER` | 1/250 m / 250 m / 120 m | corner detection; a longer corner prefers the outside (a tie-break among candidates that gain) |
 | `SIDE_PREF` | 1.5 m | a pass on the corner's preferred side may move this much more |
 | `FOLLOW_GAP` / `FOLLOW_REACT` | 1 m / 0.2 s | following: bumper margin the closing must be stopped short of; reaction time before the braking |
 | `FOLLOW_BRAKE` | 0.6 | following: share of strength × the calibrated braking the closing is planned with (against the leader's braking) |

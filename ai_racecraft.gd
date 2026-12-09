@@ -53,10 +53,19 @@
 ##   that side. Each needs a lateral budget to be done before the car is reached (_accel_for); allowed
 ##   up to MOVE_GRIP x (strength x the calibrated lateral limit - the line's curve over that stretch), at least
 ##   MOVE_ACCEL. Score: the lateral move (m), SIDE_PREF less for the side that fits the next corner (the inside unless
-##   it is longer than LONG_CORNER, then the outside; only SIDE_TIE past a car slower than SLOW_SHARE of the profile),
+##   it is longer than LONG_CORNER, then the outside; only SIDE_TIE past a car slower than SLOW_SHARE of the profile; a
+##   tie-break among the candidates that gain, below),
 ##   and for a gap the gentle merge cannot make in time the speed it costs: an evasion (_evade) up to EVADE_GRIP of the
 ##   grip with the least braking that still clears the car (friction circle), EVADE_COST + LOSS_COST per m/s lost; a gap
-##   not reachable without dropping back to the car's speed only after all others (following). No candidate: follow,
+##   not reachable without dropping back to the car's speed only after all others (following). Gain check (owner
+##   2026-12-08, _gains): a candidate is only taken when the AI gains on its path: the AI and the car simulated along the
+##   line (the AI at its profile and the path's curve limit with the braking run-up, at full throttle from its speed now;
+##   the car at its lateral place, its deficit to the AI's profile kept, speeding up as measured; each at line progress =
+##   speed / the path length factor 1 + curvature x shift) must get the AI past (RETURN_GAP) within GAIN_LOOK m, and
+##   along the stretch the path is pushed off the line until then the speed the AI can carry there must not be below the
+##   car's by more than GAIN_TOL (the outside of a corner the car takes on the inside: rejected, the AI follows and looks
+##   again, e.g. on the exit). A slow or standing car (SLOW_SHARE) is always gained on. A running pass's re-target on its
+##   own side gets GAIN_HYST more (no flip-flop); a running pass ends as before (_maintain). No candidate: follow,
 ##   retry after REPLAN_TICKS (held up: every tick). While it runs (_repass, every tick, no wait): a new target in the same tick (SWITCH_COST
 ##   for the other side) when the car moved into the planned path or another car is in the way; it does not change to a
 ##   gap on the other side it cannot reach (it would cross the car's path; on its own side it moves on further out),
@@ -153,11 +162,19 @@ const RETURN_T := 0.3              # ... + this many seconds of the AI's speed
 const REPLAN_TICKS := 15           # ticks between pass attempts while following (0.5 s)
 const CORNER_K := 0.004            # 1/m: line curvature from which a node belongs to a corner (radius 250 m)
 const CORNER_LOOK := 250.0         # m: the next corner is looked for this far ahead of the car to pass (defend: DEF_LOOK)
-const LONG_CORNER := 120.0         # m: a longer corner is passed around the outside, a shorter one on the inside
+const LONG_CORNER := 120.0         # m: a longer corner prefers a pass around the outside, a shorter one the inside (a tie-break
+                                   # among candidates that gain: _gains)
 const SIDE_PREF := 1.5             # m of lateral move a pass on the corner's preferred side may cost more ...
 const SIDE_TIE := 0.3              # ... only this (a tie-break) past a car slower than SLOW_SHARE of the AI's profile
 const SLOW_SHARE := 0.5
 const SWITCH_COST := 1.0           # m: a new pass target on the other side of the car than the running one costs this more
+const GAIN_TOL := 0.5              # m/s: on its pass path (pushed off the line) the AI may make this much less progress
+                                   # along the line than the car before it is past, else the candidate does not gain (_gains)
+const GAIN_HYST := 0.5             # m/s: ... a running pass's re-target on its own side this much more (no flip-flop)
+const GAIN_LOOK := 400.0           # m of the AI's travel within which the gain estimate must get it past (RETURN_GAP)
+const GAIN_DT := 0.1               # s: time step of the gain estimate
+const GAIN_AF := 0.1               # per tick: filter of a car's acceleration measured from its speed's change
+const GAIN_FAC := 0.15             # the path length factors (1 + curvature x shift) kept within 1 +- this
 const CLOSE_MIN := 1.0             # m/s: closing speed at least this when the meeting place is estimated
 const HIT_GAP := 1.0               # m: the path is checked from where the bumper gap is down to this (crossing close behind
                                    # a car at an angle, the front corner touches its rear before the bumpers meet)
@@ -277,6 +294,7 @@ var moves := 0                     # plan changes (lateral moves: start, new tar
 var passes := 0
 var defends := 0
 var honks := 0
+var nogain := 0                    # pass candidates rejected because the AI would not gain on their path (_gains)
 var squeezed := 0                  # ticks squeezed alongside without room
 var sq_holds := 0                  # ... of them held at the edge (ahead, or no contact coming)
 var sq_lifts := 0                  # ... lifting (behind)
@@ -328,6 +346,7 @@ var _held_tick := -10
 var _hu_car: CarModel = null       # the car whose follow cap held the AI below its own target (held up), and the tick
 var _hu_tick := -10
 var _lat_seen := {}                # CarModel -> Vector2(tick, its lateral place then): its lateral speed from the change
+var _acc_seen := {}                # CarModel -> Vector3(tick, its speed then, its acceleration filtered (GAIN_AF))
 
 func _init() -> void:
 	rng.seed = 0x79d0a
@@ -335,11 +354,11 @@ func _init() -> void:
 func reset() -> void:
 	plan = Plan.NONE; plan_car = null; cap = INF; cap_dec = 0.0; honk_ticks = 0; honking = false
 	_burst0 = -1; _burst_last = 0; _horn_cool = 0
-	moves = 0; passes = 0; defends = 0; honks = 0; squeezed = 0; why = ""; obs.clear(); cap_brake = INF
+	moves = 0; passes = 0; defends = 0; honks = 0; squeezed = 0; nogain = 0; why = ""; obs.clear(); cap_brake = INF
 	sq_holds = 0; sq_lifts = 0; sq_brakes = 0; _sq_lift = 0; _sq_brk = 0; _sq_free = SQUEEZE_RESET
 	_ticks = 0; _replan = 0; _def_end = NAN; _def_retry = 0; def_cost = 0.0; def_allow = 0.0; def_d = 0.0; _fl_car = null; _fl_tick = -10; _held_car = null; _held_tick = -10
 	_nogap = 0; _held_pass = false; _hu_car = null; _hu_tick = -10
-	def_corners.clear(); _dp = {}; _pp = {}; _lat_seen.clear()
+	def_corners.clear(); _dp = {}; _pp = {}; _lat_seen.clear(); _acc_seen.clear()
 
 var active: bool:
 	get: return plan != Plan.NONE
@@ -446,6 +465,11 @@ func _perceive(ai: AiDriver) -> void:
 		var seen: Vector2 = _lat_seen.get(c, Vector2(-10.0, 0.0))
 		if int(seen.x) == _ticks - 1 and absf(lat - seen.y) < LAT_JUMP: vlat = (lat - seen.y) * CarModel.TICK / CarModel.POS_SCALE
 		_lat_seen[c] = Vector2(_ticks, lat)
+		# its acceleration along the road (m/s^2, filtered by GAIN_AF per tick; the gain check's prediction)
+		var sa: Vector3 = _acc_seen.get(c, Vector3(-10.0, vo, 0.0))
+		var acc := sa.z
+		if int(sa.x) == _ticks - 1: acc = lerpf(sa.z, (vo - sa.y) * CarModel.TICK, GAIN_AF)
+		_acc_seen[c] = Vector3(_ticks, vo, acc)
 		# where it will be across the road when the AI reaches it (a car ahead): its lateral speed (positions advance
 		# 1.25 x v) for the time to the meeting, at most PREDICT_T, kept on the road
 		var lp := lat
@@ -461,7 +485,7 @@ func _perceive(ai: AiDriver) -> void:
 			var vl := 1.25 * vlat
 			dstop = signf(lp - lat) * minf(vl * vl / (2.0 * LAT_STOP), absf(lp - lat))
 		obs.append({car = c, f = fo, d = d, lat = lat, lp = lp, lo = minf(lat + dstop, lp), hi = maxf(lat + dstop, lp),
-			v = vo, hw = ho.x, hl = ho.y, gap = gap, vlat = vlat, kind = kinds.get(c, Kind.RACER)})
+			v = vo, hw = ho.x, hl = ho.y, gap = gap, vlat = vlat, acc = acc, kind = kinds.get(c, Kind.RACER)})
 
 ## Half width across and half length along the road of a car's crash box, turned by its heading against the road.
 static func _half(c: CarModel, road: TrackRoad) -> Vector2:
@@ -967,7 +991,9 @@ func _try_pass(ai: AiDriver, b: Dictionary, again := false) -> void:
 		var inside := -signf(cn.dir)
 		pref = inside if cn.len <= LONG_CORNER else -inside
 	# a slow or standing car: around it wherever there is room, the corner's side only a tie-break
-	var bonus := SIDE_TIE if bl.v < SLOW_SHARE * prof else SIDE_PREF
+	var slow: bool = bl.v < SLOW_SHARE * prof
+	var bonus := SIDE_TIE if slow else SIDE_PREF
+	var rejected := false
 	# the merge must be done before the AI reaches the car: as gentle as MOVE_ACCEL when there is the distance, up to
 	# the grip when not; a candidate that even the grip cannot make in time only after every one that can
 	var meet := _meet(ai, bl)
@@ -1003,8 +1029,15 @@ func _try_pass(ai: AiDriver, b: Dictionary, again := false) -> void:
 				var ev := _evade(ai, bl, t, v, meet)
 				if ev.x > 0.0: score += EVADE_COST + LOSS_COST * ev.z; acc = ev.x
 				else: score += 100.0 + need; acc = _grip_accel(ai, v, meet, EVADE_GRIP)
-			if again and _side(bl, t) != _side(bl, plan_t): score += SWITCH_COST
-			if score < best: best = score; best_t = t; best_a = acc; best_p = pp
+			var own_side := again and _side(bl, t) == _side(bl, plan_t)
+			if again and not own_side: score += SWITCH_COST
+			if score >= best: continue
+			# the AI must gain on that path (owner 2026-12-08: no pass around the outside of a corner it loses on); a slow or
+			# standing car is always gained on (an evasion)
+			if not slow and is_inf(_gains(ai, bl, pp, v, GAIN_TOL + (GAIN_HYST if own_side else 0.0))):
+				nogain += 1; rejected = true
+				continue
+			best = score; best_t = t; best_a = acc; best_p = pp
 	if best == INF:
 		# no gap: follow; without a plan look again after REPLAN_TICKS (a gap that opens and closes every other tick
 		# started and ended passes in turn: scenario e); a running pass looks again next tick, and when the car moves
@@ -1013,7 +1046,7 @@ func _try_pass(ai: AiDriver, b: Dictionary, again := false) -> void:
 		elif _off(bl, plan_t) < _hw + bl.hw + CORRIDOR_MARGIN + _xtra(ai, bl, _side(bl, plan_t)):
 			var hold := clampf(_my_lat, room.x, room.y)
 			if absf(hold - plan_t) > 0.3: _set_plan(ai, Plan.PASS, hold, bl.car, SIDE_ACCEL)
-		why = "no room to pass"
+		why = "no gain on any pass path" if rejected else "no room to pass"
 		return
 	if again and absf(best_t - plan_t) < 0.05: return
 	# a running pass does not change to a gap on the other side it cannot reach without dropping back (it would cross the
@@ -1025,6 +1058,82 @@ func _try_pass(ai: AiDriver, b: Dictionary, again := false) -> void:
 	_move_accel = best_a
 	if best_a > amax: _evade_capture(ai, best_a)
 	if not again: passes += 1; _held_pass = up
+
+## The gain check of a pass candidate (owner 2026-12-08: a pass is only taken where the AI can really gain on its path):
+## the AI and car o simulated along the line in GAIN_DT steps from now. The AI on the candidate's path `pp` (_pass_new;
+## its push held from the meeting on until it is past, as _pass_refresh moves the window's end with the car): at most its
+## profile and the path's curve limit (v_for_curv of the line's curvature + the path's own, as _path_cap) with the braking
+## run-up (0.8 x strength x the braking deceleration), speeding up from its speed now at full throttle (the calibrated
+## acceleration, as _def_ref). The car: at its lateral place `lp` (as the pass path assumes), at most the AI's profile +
+## its deficit to it now (a car slower than the line keeps that), speeding up from its speed now as the AI could (the
+## same car assumed). Line progress = 1.25 x speed / the path length factor (1 + curvature x the shift from the line:
+## the outside of a corner is longer, the inside shorter). Returns the AI's line metres until it is past (its rear
+## RETURN_GAP ahead of the car's front) or INF: not within GAIN_LOOK m, or while pushed off the line the AI makes less
+## progress than the car by more than `tol` m/s (the path loses: e.g. around the outside of a corner the car takes on the
+## inside).
+func _gains(ai: AiDriver, o: Dictionary, pp: Dictionary, v: float, tol: float) -> float:
+	var r := ai.road
+	var cs := AiDriver.CURV_SMOOTH
+	var i0 := int(floorf(_f))
+	var look: float = GAIN_LOOK + maxf(o.d, 0.0) + 60.0
+	# nodes ahead: line metres from the car, the shift of the path (w x n, w held at 1 from the meeting on)
+	var ii := PackedInt32Array(); var dd := PackedFloat32Array(); var sh := PackedFloat32Array()
+	var i := i0; var d := -(_f - floorf(_f)) * ai.slen[r.node(i0)]
+	while d <= look:
+		if not r.closed and i >= r.count - 1: break
+		var w := 1.0
+		var lin: float = pp.lin
+		var xa := _dist(ai, pp.fa, float(i))
+		if xa < 0.0 and lin > 0.0: w = 0.0 if xa <= -lin else _q5((xa + lin) / lin).x
+		ii.append(i); dd.append(d); sh.append(w * _pn(ai, pp, float(i)).x)
+		d += ai.slen[r.node(i)]; i += 1
+	var nn := ii.size()
+	if nn < 2: return INF
+	var shift := func(j: int) -> float: return sh[clampi(j - i0, 0, nn - 1)]
+	var dk := _shift_dk(ai, i0 - cs - 1, ii[nn - 1] + cs + 2, shift)
+	# the AI's limit per node (profile, the path's curve limit) with the braking run-up; the car's (profile + deficit)
+	var ab := maxf(0.8 * ai.strength * ai.brake_decel(maxf(v, 1.0)), 2.0)
+	var va := PackedFloat32Array(); va.resize(nn)
+	var vo := PackedFloat32Array(); vo.resize(nn)
+	var fa := PackedFloat32Array(); fa.resize(nn)
+	var fo := PackedFloat32Array(); fo.resize(nn)
+	var dv0: float = o.v - ai.profile_at(o.f)
+	for m in nn:
+		var n := r.node(ii[m])
+		var p := ai.profile_at(float(ii[m]))
+		var kt: float = ai.curv[n] + float(dk.get(n, 0.0))
+		va[m] = minf(p, ai.v_for_curv(kt, n)) if absf(kt) > absf(ai.curv[n]) + 2e-4 else p
+		vo[m] = maxf(p + dv0, 0.0)
+		var line := ai.line_off[n] + ai.offset
+		fa[m] = clampf(1.0 + ai.curv[n] * sh[m], 1.0 - GAIN_FAC, 1.0 + GAIN_FAC)
+		fo[m] = clampf(1.0 + ai.curv[n] * (o.lp - line), 1.0 - GAIN_FAC, 1.0 + GAIN_FAC)
+	for m in range(nn - 2, -1, -1):
+		va[m] = minf(va[m], sqrt(va[m + 1] * va[m + 1] + 2.0 * ab * (dd[m + 1] - dd[m]) / CarModel.POS_SCALE))
+	# full-throttle acceleration (as _def_ref): a0 (1 - v^2 / vtop^2)
+	var vt := float(ai.cal.vtop)
+	var x := minf(AiDriver.PERF_V / vt, 0.99)
+	var a0 := vt * 0.5 * log((1.0 + x) / (1.0 - x)) / maxf(float(ai.cal.get("t_acc", 10.0)), 1.0) * ai.car.power_scale
+	# in time: where the AI is past (its rear RETURN_GAP ahead of the car's front), within GAIN_LOOK m
+	var past: float = _hl + o.hl + RETURN_GAP
+	var sa := 0.0; var so: float = o.d
+	var ua := maxf(v, 0.0); var uo: float = maxf(o.v, 0.0)
+	var ma := 0; var mo := 0
+	var done := INF
+	while sa <= GAIN_LOOK:
+		while ma + 1 < nn and dd[ma + 1] <= sa: ma += 1
+		while mo + 1 < nn and dd[mo + 1] <= so: mo += 1
+		if mo + 1 >= nn: return INF
+		if sa - so >= past: done = sa; break
+		ua = minf(ua + a0 * maxf(1.0 - ua * ua / (vt * vt), 0.0) * GAIN_DT, va[ma])
+		uo = minf(uo + clampf(o.acc, 0.0, a0 * maxf(1.0 - uo * uo / (vt * vt), 0.0)) * GAIN_DT, vo[mo])
+		sa += CarModel.POS_SCALE * ua / fa[ma] * GAIN_DT; so += CarModel.POS_SCALE * uo / fo[mo] * GAIN_DT
+	if is_inf(done): return INF
+	# along the stretch the path is pushed off the line until then: the speed the AI can carry there (its limit, as line
+	# progress) at least the car's - tol (the AI now below that, speeding up, is the time estimate's matter)
+	for m in nn:
+		if dd[m] > done: break
+		if absf(sh[m]) > 0.05 and va[m] / fa[m] < vo[m] / fo[m] - tol: return INF
+	return done
 
 ## Lateral t keeps PASS_MARGIN (+ the AI's tracking error towards each car, _xtra) to every car in the pass window and
 ## no faster car comes from behind there. The window: a TRAFFIC car up to s_end (line m); a RACER only when the AI (at

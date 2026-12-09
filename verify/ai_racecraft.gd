@@ -94,11 +94,19 @@ extends SceneTree
 #                 on the other side (owner 2026-12-08: always look for a gap when held up, react at once). Expect: the
 #                 pass starts at most R_REACT s after the gap is open (the AI's place beside the near car within the
 #                 usable range, PASS_MARGIN to it), the AI past that car within R_PAST s, 0 contacts
+#   s  inside     a car appears S_AHEAD m ahead of the AI before the left-hander at AL1 655 ... 679 (15 m road, 145 m long:
+#                 longer than LONG_CORNER, so the outside is the preferred side) on the inside line (the AI's line S_IN m
+#                 to the left, at most to the usable range's edge), S_DV below the AI's profile (the AI a bit faster), out
+#                 of the corner speeding up at S_ACC at most, from the corner's end holding its lateral (owner 2026-12-08:
+#                 the AI planned its pass around the outside, longer and slower). Expect: no pass plan on the outside
+#                 before the corner's end whose path speed (the profile and its curve limit) is below the car's (the
+#                 profile - S_DV) anywhere in the corner, no racecraft path cap below the AI's speed in the corner, passed
+#                 (10 m ahead) after the corner and before node S_PASS_NODE, 0 contacts, no shoulder / wall / recovery
 #   Options for j / k (exploration): --vp= car speed, --at= its start (node), --beside= m beside the AI's line instead of
 #   on it (it cuts into the AI's line), --cutt= / --cuta= move time / lateral acceleration limit.
 # Scripted cars head along their own path (a lateral move shows in their velocity, as a driven car's would).
 # Everywhere: no NaN, no wall ticks, no recovery, never on the shoulder; 0 contacts except i / l / m (light ones). --check: PASS / FAIL with the values.
-#   Godot --headless --path . -s res://verify/ai_racecraft.gd -- [--check] [--trace] [--case=a|b|c|d|e|f|w|g|h|i|j|k|l|m|n|o|p|q|r]
+#   Godot --headless --path . -s res://verify/ai_racecraft.gd -- [--check] [--trace] [--case=a|b|c|d|e|f|w|g|h|i|j|k|l|m|n|o|p|q|r|s]
 const SETTLE_TICKS := 60
 const FOLLOW_GAP_MIN := 0.2
 const FOLLOW_GAP_MAX := 3.0
@@ -160,6 +168,17 @@ const Q_PASS_T := 12.5             # s: passed (10 m behind the AI) within this 
                                    # ERR_GRIP, 2026-12-08: 11.5 / 12.0 s; from 320: before the pass path 12.1 / 13.6 s, then 11.3 / 11.0)
 const Q_SWITCH := 1                # at most this many changes of the pass's side
 const Q_CAP_DV := 1.0              # a racecraft path cap below the car's speed + this while near it: capped down to its speed
+const S_FROM := 590                # s: the AI's start (AL1, at its profile speed, settled alone) ...
+const S_NODE := 642                # ... the car appears here (just before the left-hander at 655 ... 679, 15 m road), ...
+const S_AHEAD := 12.0              # ... this many m ahead of the AI (centre to centre) ...
+const S_IN := 1.0                  # ... on the inside line: the AI's line this many m towards the corner's inside (left),
+                                   # at most to the usable range's edge ...
+const S_DV := 2.0                  # ... this many m/s below the AI's profile at its place (the AI a bit faster) ...
+const S_ACC := 0.5                 # ... speeding up at most this many m/s^2 (out of the corner the AI is clearly faster);
+                                   # from the corner's end on it holds its lateral
+const S_C0 := 645                  # s: the corner (from its braking zone) ...
+const S_C1 := 679                  # ... to its end
+const S_PASS_NODE := 740           # s: passed (10 m ahead) before the AI reaches this node (the exit straight 672 ... 730)
 const R_NODE := 380                # r: the AI's start (AL1 10 m road; at R_V0, settled alone) ...
 const R_V0 := 40.0
 const R_GAP := 10.0                # ... two cars abreast this far ahead (bumper gap) ...
@@ -260,8 +279,9 @@ func _init() -> void:
 		for ql in q_lats:
 			if only in ["", "q"]: ok = _al2_mid(ql) and ok
 		if only in ["", "r"]: ok = _gap_opens() and ok
+		if only in ["", "s"]: ok = _inside_corner() and ok
 	if args.has("--check"):
-		print("ai_racecraft: %s (expect a: pass on the straight, b: pass or wait before a corner, c: follow two cars abreast tight, no stop, d: no steering into a car alongside, e: honk behind the player only, lengths 5..19 ticks, one at a time, series <= 2.5 s at least 6 s apart, quiet once they pull away, f: defend once to the inside, no weaving, off = on the line, w: Opponent.prepare gives the AI the player's car, g / h / i: around a braking / standing car, speed kept above 60 %%, j / k: a car moving into the pass lane 1.0 / 0.6 / 0.3 s before: another gap, speed kept above 90 %% (1.0 / 0.6 s), i: light contacts allowed, no squeeze lift / brake while ahead, l: squeezed slowly against the verge, level (ahead): holds the edge on the throttle, light contacts only, speed kept, m: a fast cut-in beside, the AI behind: lift and at most the minimal impulse, speed lost <= SQUEEZE_LOSS; ahead: throttle held, n: a car cutting in just ahead: faster: no braking, slower: passed, o: behind a car pulling away: no pass, on its path, p: a follower gets a defence that costs nothing (at least one move, speed as alone, no racecraft braking, at most one move per corner), a fast attacker is defended within the grip budget; no racecraft cap while defending, brake as alone, q: a car in the middle of AL2 passed within Q_PASS_T s, at most one side change, no path cap below its speed, r: held behind two cars abreast, a gap opens: the pass starts within R_REACT s, past without contact; 0 contacts (i / l / m: light ones allowed, no crash), never on the shoulder, no NaN, no walls, no recovery)" % ("PASS" if ok else "FAIL"))
+		print("ai_racecraft: %s (expect a: pass on the straight, b: pass or wait before a corner, c: follow two cars abreast tight, no stop, d: no steering into a car alongside, e: honk behind the player only, lengths 5..19 ticks, one at a time, series <= 2.5 s at least 6 s apart, quiet once they pull away, f: defend once to the inside, no weaving, off = on the line, w: Opponent.prepare gives the AI the player's car, g / h / i: around a braking / standing car, speed kept above 60 %%, j / k: a car moving into the pass lane 1.0 / 0.6 / 0.3 s before: another gap, speed kept above 90 %% (1.0 / 0.6 s), i: light contacts allowed, no squeeze lift / brake while ahead, l: squeezed slowly against the verge, level (ahead): holds the edge on the throttle, light contacts only, speed kept, m: a fast cut-in beside, the AI behind: lift and at most the minimal impulse, speed lost <= SQUEEZE_LOSS; ahead: throttle held, n: a car cutting in just ahead: faster: no braking, slower: passed, o: behind a car pulling away: no pass, on its path, p: a follower gets a defence that costs nothing (at least one move, speed as alone, no racecraft braking, at most one move per corner), a fast attacker is defended within the grip budget; no racecraft cap while defending, brake as alone, q: a car in the middle of AL2 passed within Q_PASS_T s, at most one side change, no path cap below its speed, r: held behind two cars abreast, a gap opens: the pass starts within R_REACT s, past without contact, s: a car on the inside of a corner, the AI a bit faster: no outside pass that loses speed there, no path cap, passed on the exit; 0 contacts (i / l / m: light ones allowed, no crash), never on the shoulder, no NaN, no walls, no recovery)" % ("PASS" if ok else "FAIL"))
 		quit(0 if ok else 1)
 		return
 	quit()
@@ -964,6 +984,47 @@ func _gap_opens() -> bool:
 	print("r gap opens AL1 %d (two cars abreast %.0f m ahead at %.0f m/s, +-%.1f m from the middle, from %.1f s drifting %+.2f m in %.1f s): bumper gap before the drift %.1f m, pass ticks before %d, gap open at %.2f s, pass started at %.2f s (%+.2f s, <= %.1f), past the near car at %.2f s (%.1f s after the gap opened, <= %.0f), brake max from the start %d, side gap min %.2f m, AI v min %.1f m/s, passes %d, moves %d, %s: %s" % [
 		R_NODE, R_GAP, R_V, R_LAT, R_T0, R_SHIFT, R_DRIFT, gap0, pass_early, t_open, t_start, react, R_REACT, t_past,
 		t_past - t_open, R_PAST, brk, run.side_gap, run.vmin, ai.rc.passes, ai.rc.moves, _flags(ai, run), "ok" if ok else "FAIL"])
+	return ok
+
+## s: a car on the inside of a left-hander, a bit slower than the AI's profile, the AI close behind: no pass planned
+## around the outside that loses speed there, no racecraft path cap in the corner, passed on the exit.
+func _inside_corner() -> bool:
+	var ai := _ai(S_FROM, 55.0)
+	while ai.car.segment < S_NODE - 3: ai.tick()
+	var f0 := ai.car_f() + S_AHEAD / 6.0
+	var lat0 := maxf(AiRacecraft._line_at(ai, f0) - S_IN, ai.lat_lo[road.node(int(f0))])
+	var p := Puppet.new(pbs, road, f0, lat0, minf(ai.car.v_long, ai.profile_at(f0) - S_DV))
+	_start(ai, [p])
+	var col := CarCollision.new(); var run := Run.new()
+	var t_pass := -1.0; var n_pass := -1; var bad := 0; var plans := 0; var capped := 0; var cap_dv := 0.0
+	var side := 0.0; var was := false; var v_c := INF; var v_alone := INF
+	while run.ticks < 30 * 20:
+		p.v = minf(ai.profile_at(p.f) - S_DV, p.v + S_ACC / 30.0)
+		if p.f < S_C1: p.lat = maxf(AiRacecraft._line_at(ai, p.f) - S_IN, ai.lat_lo[road.node(int(p.f))])
+		_tick(ai, [p], col, run)
+		var rc := ai.rc
+		var seg := ai.car.segment
+		var passing := rc.plan == AiRacecraft.Plan.PASS and rc.plan_car == p.car
+		var sd := signf(rc.plan_t - road.lateral(p.car.segment, p.car.pos)) if passing else 0.0
+		if passing and (not was or sd != side) and t_pass < 0.0:
+			plans += 1
+			# on the outside (right of the car, a left-hander) before the corner's end: its path speed against the car's
+			if sd > 0.0 and seg < S_C1 and not rc._pp.is_empty():
+				var dk: Dictionary = rc._pp.dk
+				for i in range(maxi(seg, S_C0), S_C1 + 1):
+					var kt: float = ai.curv[i] + float(dk.get(i, 0.0))
+					var vp := minf(ai.profile_at(float(i)), ai.v_for_curv(kt, i)) if absf(kt) > absf(ai.curv[i]) + 2e-4 else ai.profile_at(float(i))
+					if vp < ai.profile_at(float(i)) - S_DV: bad += 1; break
+		was = passing; side = sd
+		if seg >= S_C0 - 15 and seg <= S_C1 and rc.why == "path" and rc.cap < ai.car.v_long:
+			capped += 1; cap_dv = maxf(cap_dv, ai.car.v_long - rc.cap)
+		if seg >= S_C0 and seg <= S_C1: v_c = minf(v_c, ai.car.v_long)
+		if t_pass < 0.0 and _d(ai, p) < -10.0: t_pass = run.ticks / 30.0; n_pass = seg
+		if t_pass > 0.0 and run.ticks / 30.0 > t_pass + 2.0: break
+	var ok := _common(ai, run) and bad == 0 and capped == 0 and t_pass > 0.0 and n_pass > S_C1 and n_pass <= S_PASS_NODE
+	print("s inside AL1 %d ... %d (car %.0f m ahead on the inside line from node %d, %.1f m/s below the AI's profile, +%.1f m/s^2 at most): outside pass plans losing speed in the corner %d (of %d plans), path cap below the AI's speed in the corner %d ticks (max %.1f m/s), AI v min in the corner %.1f m/s, passed after %.1f s at node %d (%d ... %d), no-gain rejections %d, side gap min %.2f m, %s: %s" % [
+		S_C0, S_C1, S_AHEAD, S_NODE, S_DV, S_ACC, bad, plans, capped, cap_dv, v_c, t_pass, n_pass, S_C1 + 1, S_PASS_NODE,
+		ai.rc.nogain, run.side_gap, _flags(ai, run), "ok" if ok else "FAIL"])
 	return ok
 
 ## The middle of the road at fractional node f (m right of the node line).
