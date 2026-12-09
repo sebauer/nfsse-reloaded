@@ -22,7 +22,8 @@
 #   a fast cut-in beside: lifts / brakes; a close attacker closing fast: defended only while its nose stays behind,
 #   waiting behind cars that block the road without a recovery and recover() ahead of them, a hop during a pass keeps
 #   the plan, the squeeze's lift keeps the profile's braking, standing before oncoming cars arrive, under the rubber
-#   band no pass it could not complete at its capped speed and a curve limit not below the boosted profile;
+#   band no pass it could not complete at its capped speed and a curve limit not below the boosted profile, the gaps'
+#   along-track coordinate continuous across node crossings beside the centre line (AL2 / TR1 laps, cf);
 #   0 contacts except the light squeeze, never on the shoulder, no NaN),
 #   AI gravel exit (ai_gravel.gd: the AI put onto the AL1 shoulder at 80 / 150 / 220 km/h on a straight and before a
 #   corner: back on the road within 1 s, no spin, no walls, no recovery),

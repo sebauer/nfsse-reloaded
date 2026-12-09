@@ -756,6 +756,16 @@ a list, so other opponents, traffic and the police can be added), `rc.players` =
 **Perception** (per tick, before the inputs): every other car within `LOOK_BEHIND` 80 m ... `LOOK_AHEAD` 200 m along
 the AI's line (circuits wrap): distance along the line, lateral place (m right of the node line), speed along the
 road, half width across and half length along the road (the `.PDN` crash box turned by its heading), bumper gap.
+The distance comes from a continuous coordinate (`TrackRoad.along_f`, since 2026-12-09) for both cars: the place along
+the centre line whose normal, interpolated between the two nodes' normals, passes through the car. `node_f` (the
+driver's coordinate: steering, profile, rubber band; unchanged) measures against the node's own heading, which changes
+in steps, so a car beside the centre line jumped at every node crossing in a corner by its lateral × the heading step:
+AL2 0.26 / 0.53 m at 3 / 6 m, TR1 0.11 / 0.21 m (verify case cf, a whole lap at 40 m/s; an earlier measurement in a
+race: AL2 up to 0.38 / 0.49 m). Those jumps reached the gaps, the speed the follow cap derives from the gap's change
+(AL2: through `FOLLOW_VF` up to 0.9 / 1.9 m/s off at 3 / 6 m for one car) and the alongside / behind classification
+near its limits (the earlier measurement: the derived speed up to 2.7 m/s off, 15 ... 78 flips per 30 s, up to 10 extra
+plan changes). With `along_f`: below 0.003 m per tick, speed error 0.01 m/s. Two cars abreast are now level to rounding: `_blocker`
+takes the running plan's car among cars within `LEVEL_TIE` 0.01 m (case r re-planned its pass 4 times without it).
 For a car ahead also its lateral place where the AI will reach it (`lp`): its lateral speed (since 2026-12-08 from the
 change of its lateral place since the last tick, × 30 / 1.25 as positions advance 1.25 × v; from its velocity across
 the node line only when it was not seen last tick or jumped by `LAT_JUMP` 1 m or more: the node's heading changes in
@@ -1238,6 +1248,7 @@ along the road, ticked like main.gd's lockstep with the collisions):
 
 | case | result |
 |---|---|
+| cf: racecraft's along-track coordinate (`TrackRoad.along_f`) stepped a whole lap of AL2 and TR1 at ±3 / ±6 m beside the centre line, 40 m/s (geometry only; a missing track: SKIP) | per-tick jump against the stepped place ≤ 0.002 m (limit 0.05), speed error through `FOLLOW_VF` ≤ 0.01 m/s; `node_f`'s way: AL2 0.26 / 0.53 m, 0.9 / 1.9 m/s; TR1 0.11 / 0.21 m, 0.4 / 0.7 m/s |
 | a: car on the AI's line 60 m ahead at 30 m/s, straight (nodes 230 ...) | passed after 2.8 s (before the pass rework: 3.6 s), sides at least 0.98 m apart, AI never below 46.2 m/s (41.9), 0 contacts |
 | b: car on the AI's line at 30 m/s from node 1030 (right-hander 1055, 10 m road) | plans the pass on the corner's inside (+0.5 m) at node 1013, brakes for that tighter path (v min 36.2 m/s), is 10 m ahead at node 1057 just past the apex (4.2 s), back on the line by 1066; 2 moves, no defend against the passed car, 0 contacts |
 | c: two cars abreast at 25 m/s (−1.8 / +1.8 m) on the 10 m road | no pass, follows 0.5 m behind at 24.6 ... 25 m/s (until 2026-12-08: 14 m), no stop, 0 contacts |

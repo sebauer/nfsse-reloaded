@@ -5,7 +5,8 @@
 ##
 ## Per tick, before the driver's inputs (AiDriver.tick -> update()):
 ## - Perception: every other car within LOOK_BEHIND ... LOOK_AHEAD along the AI's line (circuits wrap): distance along
-##   the line (centre to centre, + = ahead), lateral place (m right of the node line), speed along the road, half
+##   the line (centre to centre, + = ahead; both places from TrackRoad.along_f, continuous across the node crossings of
+##   a car beside the centre line, unlike node_f), lateral place (m right of the node line), speed along the road, half
 ##   width across and half length along the road (the crash box turned by its heading), bumper gap, and for a car ahead
 ##   its lateral place where the AI will reach it (`lp`: its lateral speed (from the change of its lateral place since the
 ##   last tick; the velocity across the node line spiked at node crossings) for the time to the meeting, at most
@@ -198,6 +199,7 @@ const PREDICT_T := 1.5             # s: a car ahead's lateral place where the AI
 const PREDICT_MAX := 3.0           # ... and at most this many m across (a car moving over goes about one lane, it stops there)
 const LAT_STOP := 15.0             # m/s^2: a car ahead moving across can end its move this hard at most (where it can be)
 const REL_VF := 0.3                # per tick: filter of a car's lateral speed against the AI's track (defending)
+const LEVEL_TIE := 0.01           # m: cars ahead this close along the road are level (_blocker: the running plan's car first)
 const LAT_JUMP := 1.0              # m: a car's lateral place changing more than this in one tick (a reset, a recovery) is no
                                    # move: its lateral speed then from its velocity
 const HURRY := 0.9                 # a running pass merge is made harder when that shortens it below this share
@@ -479,11 +481,15 @@ func _perceive(ai: AiDriver) -> void:
 	_my_lat = road.lateral(car.segment, car.pos)
 	var hm := road.heading[road.node(car.segment)]
 	_my_vlat = CarCollision._vel(car).dot(Vector2(-cos(hm), sin(hm)))
+	# along-track distances from the continuous coordinate (TrackRoad.along_f), not node_f: node_f jumps at the node
+	# crossings of a car beside the centre line in a corner (AL2: up to 0.49 m at 6 m), which jolted the gaps, the speed
+	# the follow cap derives from them (up to 2.7 m/s off) and the alongside / behind classification near its limits
+	var fme := road.along_f(car.segment, car.pos)
 	for c: CarModel in others:
 		if c == null or c == car or c.track != road: continue
 		var p := CarCollision._pos(c)
 		var fo := ai.node_f(c)
-		var d := _dist(ai, _f, fo)
+		var d := _dist(ai, fme, road.along_f(c.segment, p))
 		if d > LOOK_AHEAD or d < -LOOK_BEHIND: continue
 		var h := road.heading[road.node(c.segment)]
 		var vel := CarCollision._vel(c)
@@ -883,7 +889,9 @@ func _blocker(ai: AiDriver, skip: CarModel = null) -> Dictionary:
 	for o: Dictionary in obs:
 		if o.d <= 0.0 or o.gap < -0.5 or o.car == skip: continue
 		if not _hits(ai, o): continue
-		if best.is_empty() or o.d < best.d: best = o
+		# cars level within LEVEL_TIE: the running plan's car (two cars abreast are level to rounding with along_f;
+		# the order flipped with it and re-planned the pass 4 times in case r)
+		if best.is_empty() or o.d < best.d - LEVEL_TIE or (o.d <= best.d + LEVEL_TIE and o.car == plan_car): best = o
 	return best
 
 ## Does the planned path come within the corridor of car o from the place the AI reaches it on, alongside it?

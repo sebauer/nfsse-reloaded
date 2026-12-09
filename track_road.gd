@@ -128,6 +128,32 @@ func along(seg: int, p: Vector2) -> float:
 	var n := pos[node(seg)]; var h := heading[node(seg)]
 	return (p.x - n.x) * sin(h) + (p.y - n.z) * cos(h)
 
+## Continuous fractional node of point p (Reloaded x, z), searched from segment `seg`: segment i + u where the road's
+## normal, interpolated between the normals of nodes i and i + 1 (the node headings), through the point
+## lerp(node i, node i + 1, u) passes through p. Why: along() / AiDriver.node_f measure against the node's own heading,
+## which is piecewise constant, so a car beside the centre line jumps at every node crossing in a corner (lateral x the
+## heading step: AL2 up to 0.38 m at 3 m, 0.49 m at 6 m; TR1 0.21 m); here both sides of a node agree. Only racecraft's
+## along-track distances between cars use it (AiRacecraft._perceive); node_f stays for everything else (steering,
+## profile, rubber band). Unwrapped around seg (seg - 1 ... seg + 2 at most); open roads clamped to -0.5 ... 1.5 at the ends.
+func along_f(seg: int, p: Vector2) -> float:
+	var i := seg; var u := 0.0; var last := 0
+	for _k in 4:
+		var a := pos[node(i)]; var b := pos[node(i + 1)]
+		var h0 := heading[node(i)]; var h1 := heading[node(i + 1)]
+		var n0 := Vector2(-cos(h0), sin(h0)); var dn := Vector2(-cos(h1), sin(h1)) - n0
+		var w := p - Vector2(a.x, a.z); var e := Vector2(b.x - a.x, b.z - a.z)
+		# cross(w - u e, n0 + u dn) = 0: qa u^2 + qb u + qc = 0, the root near the straight one (-qc / qb)
+		var qa := -e.cross(dn); var qb := w.cross(dn) - e.cross(n0); var qc := w.cross(n0)
+		u = -qc / qb if absf(qb) > 1e-9 else 0.0
+		var disc := qb * qb - 4.0 * qa * qc
+		if absf(qa) > 1e-9 and disc >= 0.0:
+			var q := -0.5 * (qb + signf(qb) * sqrt(disc))
+			if absf(q) > 1e-9: u = qc / q
+		var step := -1 if u < 0.0 and (closed or i > 0) else (1 if u > 1.0 and (closed or i < count - 2) else 0)
+		if step == 0 or step == -last: break
+		i += step; last = step
+	return float(i) + clampf(u, -0.5, 1.5)
+
 ## Road plane of a segment as the game builds it (0x38548): through the node A, B = A + right vector
 ## and the next node C. Returns the plane; its normal points up.
 func plane(seg: int) -> Plane:

@@ -5,6 +5,10 @@ extends SceneTree
 # collisions see it like any car. Ticks as main.gd's lockstep: the scripted cars, the AI, then CarCollision.step (the
 # AI's contact() for its contacts). The AI first drives SETTLE_TICKS alone from its place on the line, then the
 # scripted cars appear relative to it.
+#   cf along_f    racecraft's along-track coordinate (TrackRoad.along_f, used for the gaps since 2026-12-09) stepped a
+#                 whole lap of AL2 and TR1 at CF_OFFS m beside the centre line (geometry only, no cars): its per-tick jump
+#                 against the stepped place below CF_JUMP (node_f's way: AL2 0.26 / 0.53 m at 3 / 6 m); a missing track:
+#                 SKIP (printed)
 #   a  straight   a car on the AI's line at 30 m/s ahead on the straight (nodes 230 ...): the AI passes, 0 contacts
 #   x  hop        as a; once the pass path is X_SHIFT m off the line the AI is in the air for 2 / 6 ticks (X_AIR;
 #                 CarModel.on_ground forced false before those ticks: a hop cannot be placed with the kinematic cars and
@@ -159,7 +163,7 @@ extends SceneTree
 #   on it (it cuts into the AI's line), --cutt= / --cuta= move time / lateral acceleration limit.
 # Scripted cars head along their own path (a lateral move shows in their velocity, as a driven car's would).
 # Everywhere: no NaN, no wall ticks, no recovery, never on the shoulder; 0 contacts except i / l / m (light ones). --check: PASS / FAIL with the values.
-#   Godot --headless --path . -s res://verify/ai_racecraft.gd -- [--check] [--trace] [--case=a|x|b|y|c|d|v|z|e|f|w|g|h|i|j|k|l|m|n|o|rb|p|q|r|s|t|u]
+#   Godot --headless --path . -s res://verify/ai_racecraft.gd -- [--check] [--trace] [--case=cf|a|x|b|y|c|d|v|z|e|f|w|g|h|i|j|k|l|m|n|o|rb|p|q|r|s|t|u]
 const SETTLE_TICKS := 60
 const FOLLOW_GAP_MIN := 0.2
 const FOLLOW_GAP_MAX := 3.0
@@ -297,6 +301,10 @@ const RB_X_BEHIND := 600.0         # rb: the rubber band's player this far behin
 const RB_X_GAP := 10.0             # ... a car this far ahead (bumper gap) on the AI's line ...
 const RB_X_DV := 0.5               # ... this many m/s below the AI's capped speed (AiDriver.rb_cap) ...
 const RB_X_SECONDS := 12.0         # ... for this long (or to node 590, before the corner at 618)
+const CF_TRACKS := ["AL2", "TR1"]  # cf: tracks stepped through (a whole lap) ...
+const CF_OFFS := [3.0, -3.0, 6.0, -6.0]   # ... at these laterals (m right of the centre line) ...
+const CF_V := 40.0                 # ... at this speed (m/s; positions advance 1.25 x v)
+const CF_JUMP := 0.05              # cf: m: the along-track place may change by at most this against the stepped one per tick
 const RB_X_TOL := 0.01             # rb behind: m/s racecraft's curve limit may be below the boosted profile (rounding)
 
 var pbs: Dictionary
@@ -361,6 +369,7 @@ func _init() -> void:
 		if a.begins_with("--qlat="): q_lats = [float(a.substr(7))]
 	if not ok: print("ai_racecraft: tracks/AL1 missing")
 	else:
+		if only in ["", "cf"]: ok = _along_cont() and ok
 		if only in ["", "a"]: ok = _straight() and ok
 		for xa: int in X_AIR:
 			if only in ["", "x"]: ok = _hop(xa) and ok
@@ -402,7 +411,7 @@ func _init() -> void:
 		for us: float in [1.0, -1.0]:
 			if only in ["", "u", "ub"]: ok = _alongside_line(us) and ok
 	if args.has("--check"):
-		print("ai_racecraft: %s (expect a: pass on the straight, x: a hop during the pass keeps the plan, a flight ends it, the reference never jumps, y: a squeeze's lift / impulse never takes away braking the profile asks for, b: pass or wait before a corner, c: follow two cars abreast tight, no stop, d: no steering into a car alongside, v: behind two standing cars that block the road it waits (no recovery, no contact), recover() goes ahead of them, z: standing before two oncoming cars abreast reach it, e: honk behind the player only, lengths 5..19 ticks, one at a time, series <= 2.5 s at least 6 s apart, quiet once they pull away, f: at most one defend, no weaving, off = on the line, w: Opponent.prepare gives the AI the player's car, g / h / i: around a braking / standing car, speed kept above 60 %%, j / k: a car moving into the pass lane 1.0 / 0.6 / 0.3 s before: another gap, speed kept above 90 %% (1.0 / 0.6 s), i: light contacts allowed, no squeeze lift / brake while ahead, l: squeezed slowly against the verge, level (ahead): holds the edge on the throttle, light contacts only, speed kept, m: a fast cut-in beside, the AI behind: lift and at most the minimal impulse, speed lost <= SQUEEZE_LOSS; ahead: throttle held, n: a car cutting in just ahead: faster: no braking, slower: passed, o: behind a car pulling away: no pass, on its path, rb: rubber band full ahead: no pass of a car it could not get by at its capped speed; full behind: racecraft's curve limit not below the boosted profile, p: the door-closing defence: none against a follower in the track, one to the inside against a follower heading there or a fast attacker detected early (done by the braking point), none against a fast attacker at the rear, one on the straight against a pull-out (no second move), a close attacker closing at 3 m/s: defended only while its nose stays 3 m behind when the move is done, q: a car in the middle of AL2 passed within Q_PASS_T s, at most one side change, no path cap below its speed, r: held behind two cars abreast, a gap opens: the pass starts within R_REACT s, past without contact, s: a car on the inside of a corner, the AI a bit faster: no outside pass that loses speed there, no path cap, passed on the exit, t: a whole lap of AL1 / AL2 with a close follower in the track: no defend, the path as alone, u: a close follower beside the AI's track (AL1 520 ... 700, AL2 lap, defend off): not alongside, no side move, the path as alone; 0 contacts (i / l / m: light ones allowed, no crash), never on the shoulder, no NaN, no walls, no recovery)" % ("PASS" if ok else "FAIL"))
+		print("ai_racecraft: %s (expect cf: the gaps' along-track coordinate jumps < 0.05 m per tick beside the centre line, a: pass on the straight, x: a hop during the pass keeps the plan, a flight ends it, the reference never jumps, y: a squeeze's lift / impulse never takes away braking the profile asks for, b: pass or wait before a corner, c: follow two cars abreast tight, no stop, d: no steering into a car alongside, v: behind two standing cars that block the road it waits (no recovery, no contact), recover() goes ahead of them, z: standing before two oncoming cars abreast reach it, e: honk behind the player only, lengths 5..19 ticks, one at a time, series <= 2.5 s at least 6 s apart, quiet once they pull away, f: at most one defend, no weaving, off = on the line, w: Opponent.prepare gives the AI the player's car, g / h / i: around a braking / standing car, speed kept above 60 %%, j / k: a car moving into the pass lane 1.0 / 0.6 / 0.3 s before: another gap, speed kept above 90 %% (1.0 / 0.6 s), i: light contacts allowed, no squeeze lift / brake while ahead, l: squeezed slowly against the verge, level (ahead): holds the edge on the throttle, light contacts only, speed kept, m: a fast cut-in beside, the AI behind: lift and at most the minimal impulse, speed lost <= SQUEEZE_LOSS; ahead: throttle held, n: a car cutting in just ahead: faster: no braking, slower: passed, o: behind a car pulling away: no pass, on its path, rb: rubber band full ahead: no pass of a car it could not get by at its capped speed; full behind: racecraft's curve limit not below the boosted profile, p: the door-closing defence: none against a follower in the track, one to the inside against a follower heading there or a fast attacker detected early (done by the braking point), none against a fast attacker at the rear, one on the straight against a pull-out (no second move), a close attacker closing at 3 m/s: defended only while its nose stays 3 m behind when the move is done, q: a car in the middle of AL2 passed within Q_PASS_T s, at most one side change, no path cap below its speed, r: held behind two cars abreast, a gap opens: the pass starts within R_REACT s, past without contact, s: a car on the inside of a corner, the AI a bit faster: no outside pass that loses speed there, no path cap, passed on the exit, t: a whole lap of AL1 / AL2 with a close follower in the track: no defend, the path as alone, u: a close follower beside the AI's track (AL1 520 ... 700, AL2 lap, defend off): not alongside, no side move, the path as alone; 0 contacts (i / l / m: light ones allowed, no crash), never on the shoulder, no NaN, no walls, no recovery)" % ("PASS" if ok else "FAIL"))
 		quit(0 if ok else 1)
 		return
 	quit()
@@ -1524,3 +1533,55 @@ func _alongside_line(side: float) -> bool:
 func _ub_lat(ai: AiDriver, f: float, side: float, hx: float) -> float:
 	var n := road.node(int(floorf(f)))
 	return clampf(AiRacecraft._line_at(ai, f) + ai.offset + side * U_B_W, -road.verge_l[n] + hx, road.verge_r[n] - hx)
+
+## cf: racecraft's along-track coordinate (TrackRoad.along_f) is continuous across node crossings for a car beside the
+## centre line in corners. A point stepped along the road at a constant lateral (CF_OFFS m, as a scripted car is placed:
+## positions and headings interpolated between the nodes) at CF_V m/s, a whole lap of AL2 and TR1; its segment as the
+## game tracks it (TrackRoad.track_segment). Per tick the error of the measured place against the stepped one (m along
+## the centre line); its largest change in one tick must stay below CF_JUMP. Also printed: the same for node_f's way
+## (along() against the node heading; before 2026-12-09 racecraft's gaps came from it: AL2 0.38 / 0.49 m at 3 / 6 m) and
+## the speed error a gap-derived speed shows through the follow filter (FOLLOW_VF). A missing track: SKIP (printed).
+func _along_cont() -> bool:
+	var ok := true
+	for tr: String in CF_TRACKS:
+		var path := "res://tracks/%s/%s_road.json" % [tr, tr]
+		if not FileAccess.file_exists(path):
+			print("cf %s: SKIP (%s missing)" % [tr, path]); continue
+		var r := TrackRoad.load_json(path)
+		var cum := PackedFloat64Array(); cum.resize(r.count + 1)
+		for i in r.count:
+			cum[i + 1] = cum[i] + Vector2(r.pos[i].x, r.pos[i].z).distance_to(Vector2(r.pos[r.node(i + 1)].x, r.pos[r.node(i + 1)].z))
+		var total := cum[r.count]
+		var x_at := func(f: float) -> float:
+			var i := int(floorf(f)); var k := posmod(i, r.count) if r.closed else clampi(i, 0, r.count - 1)
+			var ln := cum[k + 1] - cum[k]
+			return cum[k] + (f - floorf(f)) * ln + (total * float(floori(float(i) / r.count)) if r.closed else 0.0)
+		var res := ""
+		for off: float in CF_OFFS:
+			var f := 0.5; var seg := -1
+			var e_old := NAN; var e_new := NAN; var j_old := 0.0; var j_new := 0.0
+			var sv_old := 0.0; var sv_new := 0.0; var fv_old := 0.0; var fv_new := 0.0
+			var f_end := float(r.count) + 0.5 if r.closed else float(r.count - 3)
+			while f < f_end:
+				var i := int(floorf(f)); var u := f - floorf(f)
+				var a := r.pos[r.node(i)]; var b := r.pos[r.node(i + 1)]
+				var h0 := r.heading[r.node(i)]
+				var h := h0 + wrapf(r.heading[r.node(i + 1)] - h0, -PI, PI) * u
+				var p := Vector2(lerpf(a.x, b.x, u), lerpf(a.z, b.z, u)) + Vector2(-cos(h), sin(h)) * off
+				seg = r.nearest_segment(p) if seg < 0 else r.track_segment(seg, p)
+				var xt: float = x_at.call(f)
+				var xo: float = x_at.call(float(seg) + r.along(seg, p) / maxf(cum[seg + 1] - cum[seg], 0.1))
+				var xn: float = x_at.call(r.along_f(seg, p))
+				var eo := wrapf(xo - xt, -total * 0.5, total * 0.5); var en := wrapf(xn - xt, -total * 0.5, total * 0.5)
+				if not is_nan(e_old):
+					j_old = maxf(j_old, absf(eo - e_old)); j_new = maxf(j_new, absf(en - e_new))
+					fv_old = lerpf(fv_old, (eo - e_old) * CarModel.TICK / CarModel.POS_SCALE, AiRacecraft.FOLLOW_VF)
+					fv_new = lerpf(fv_new, (en - e_new) * CarModel.TICK / CarModel.POS_SCALE, AiRacecraft.FOLLOW_VF)
+					sv_old = maxf(sv_old, absf(fv_old)); sv_new = maxf(sv_new, absf(fv_new))
+				e_old = eo; e_new = en
+				f += CarModel.POS_SCALE * CF_V / CarModel.TICK / maxf(Vector2(a.x, a.z).distance_to(Vector2(b.x, b.z)), 0.1)
+			ok = ok and j_new < CF_JUMP
+			res += " | %+.0f m: jump %.3f m (node_f %.2f), speed error %.2f m/s (node_f %.2f)" % [off, j_new, j_old, sv_new, sv_old]
+		print("cf %s along_f (a whole lap at %.0f m/s, the largest per-tick jump of the along-track place, < %.2f m)%s: %s" % [
+			tr, CF_V, CF_JUMP, res, "ok" if ok else "FAIL"])
+	return ok
