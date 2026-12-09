@@ -53,7 +53,7 @@ Paths of the sources are relative to the game folder unless marked CD.
 | `pbs` | car specs | CD: `SIMDATA/CARSPECS/<CAR>.PBS` (9 cars, on the CD only) | `toolkit/nfsse/pbs.py export` | `cars/<CAR>.json` | `main.gd` (car list, physics, crash body), the `verify/*.gd` scripts (`DVIPER.json`) |
 | `bnk` | sounds | `SIMDATA/SOUNDBNK/<BANK>.BNK` (38 banks; used: the car banks of `car_sound.gd` `CAR_BANK`, `COLLSWWT`, `COLLSWMT`) | `bnk.py export` | `cars/sounds/<BANK>/<BANK>.json` + `<BANK>_<slot>.wav` | `car_sound.gd`, `verify/sound_smoke.gd`, `tunnel_fade.gd`, `verify/emu/sound.py` |
 | `dash` | cockpits | `SIMDATA/DASH/<CAR>DH.FSH` (German: `GDASH`) | `dash.py export` | `cars/dash/<CAR>/<CAR>.json` + one PNG per shape; `cars/dash/.gdignore` (the PNGs are read with `Image.load_from_file`, the editor need not import them) | `cockpit.gd` |
-| `cfm` | car 3D models | `SIMDATA/CARFAMS/<CAR>.CFM` (39 models: the 9 player cars, traffic, police, the `M*` variants) | `cfm.py export` | `cars/model/<CAR>/<CAR>.json` + texture PNGs (`_254` tail light masks, `_cop` police masks) | `car_mesh.gd`, `car_model.gd` (the prop hit box from the model box) |
+| `cfm` | car 3D models | `SIMDATA/CARFAMS/<CAR>.CFM` (39 models: the 9 player cars, traffic, police, the `M*` variants) | `cfm.py export --no-low` (without the low-poly models, which are not drawn) | `cars/model/<CAR>/<CAR>.json` + texture PNGs (`_254` tail light masks, `_cop` police masks) | `car_mesh.gd`, `car_model.gd` (the prop hit box from the model box) |
 | `hud` | race HUD | `SIMDATA/MISC/MASKHI.FSH` (German: `MASKHIG.FSH`) | `maskhi.py` | `cars/hud/hud.json` + one PNG per shape | `hud.gd` |
 | `road` | virtual road | `SIMDATA/MISC/<T>.TRI` | `tri.py export` | `tracks/<T>/<T>_road.json` (required: a track without it is not listed; since 2026-12-06 also `ai_speed_0`/`_1`/`_2`, the raw 3-byte records per chunk, not interpreted yet) | `main.gd`, `track_road.gd`, `track_modes.gd`, most `verify/*.gd`, `collision_glb.py`, `track_anomalies.py` |
 | `horizon` | horizon picture | `SIMDATA/ETRACKFM/<T3>_001.FAM` (German install: `GTRACKFM`) | `fam.py horizon` | `tracks/<T>/<T>_horizon.png` + `.json` | `main.gd` `_set_horizon`, `verify/horizon.gd` |
@@ -94,7 +94,7 @@ made by the editor / `Godot --headless --path . --import`, not by the script.
 
 | asset | made from | tool | read by |
 |---|---|---|---|
-| `materials/<CAR>.json`: car material maps (which texel is paint, glass, trim, chrome, rubber, light) | the `cfm` export of the car, then corrected by hand | `toolkit/nfsse/car_materials.py` (`suggest` for a first proposal, `check` to validate) | `car_mesh.gd` |
+| `materials/<CAR>.json`: car material maps (which texel is paint, glass, trim, chrome, rubber, light) | the `cfm` export of the car, then corrected by hand | `toolkit/nfsse/car_materials.py` (`suggest` for a first proposal, `check` to validate, both with `--no-low`) | `car_mesh.gd` |
 
 | `lights/tunnels_<T>.json`: where the game paints lamps into its tunnel textures (TRI node, TRI x, y, z per lamp; light class and colour per group) | own measurement on the converted track model (the lamp's uv located in the tunnel strips' triangles), colours estimated from the painted lamp and halo | research scripts, not in the repo (toolkit/docs/EXE.md "Lights in the tracks") | `track_lights.gd` |
 | `lights/emissive_<T>.json`: which track textures hold painted lights and which of their texels glow (material name, luminance threshold, uv box, strength, comment) | own measurement: texel luminance statistics of the converted textures, uv boxes read off the pictures, checked with `--glowview`; no game pixels | not in the repo (scratch analysis) | `main.gd` `_track_materials` |
@@ -133,7 +133,7 @@ python3 toolkit/nfsse/pbs.py export /tmp/nfsse-pbs/SIMDATA/CARSPECS cars
 python3 toolkit/nfsse/bnk.py export <game>/SIMDATA/SOUNDBNK cars/sounds
 python3 toolkit/nfsse/dash.py export <game>/SIMDATA/DASH cars/dash          # [cars ...]
 touch cars/dash/.gdignore
-python3 toolkit/nfsse/cfm.py export <game>/SIMDATA/CARFAMS cars/model       # [cars ...]
+python3 toolkit/nfsse/cfm.py export --no-low <game>/SIMDATA/CARFAMS cars/model   # [cars ...]
 python3 toolkit/nfsse/maskhi.py <game>/SIMDATA/MISC/MASKHI.FSH cars/hud
 # per track, e.g. AL1 / TR7
 python3 toolkit/nfsse/tri.py export <game>/SIMDATA/MISC/AL1.TRI tracks/AL1/AL1_road.json

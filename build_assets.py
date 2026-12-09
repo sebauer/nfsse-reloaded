@@ -147,12 +147,13 @@ def run_dash(c, car, st):
 
 
 def units_cfm(c):
+    # --no-low: car_mesh.gd draws the high-poly model at every distance
     for car in names(game_path(c, 'CARFAMS', '*.CFM'), 4):
         if c.cars and car not in c.cars:
             continue
         src = game_path(c, 'CARFAMS', car + '.CFM')
         yield car, 'cars/model/%s/%s.json' % (car, car), [src], \
-            (lambda st, car=car: tool(c, 'cfm.py', 'export', game_path(c, 'CARFAMS'),
+            (lambda st, car=car: tool(c, 'cfm.py', 'export', '--no-low', game_path(c, 'CARFAMS'),
                                       os.path.join(st, 'cars', 'model'), car))
 
 
@@ -308,7 +309,7 @@ STEPS = [
      'cars/sounds/<BANK>/', 'car_sound.gd, verify/emu/sound.py, sound_smoke.gd, tunnel_fade.gd'),
     ('dash', True, 'auto', units_dash, 'dash.py export', 'SIMDATA/DASH/<CAR>DH.FSH',
      'cars/dash/<CAR>/', 'cockpit.gd'),
-    ('cfm', True, 'auto', units_cfm, 'cfm.py export', 'SIMDATA/CARFAMS/<CAR>.CFM',
+    ('cfm', True, 'auto', units_cfm, 'cfm.py export --no-low', 'SIMDATA/CARFAMS/<CAR>.CFM',
      'cars/model/<CAR>/', 'car_mesh.gd, car_model.gd (prop hit box)'),
     ('hud', True, 'auto', units_hud, 'maskhi.py', 'SIMDATA/MISC/MASKHI.FSH',
      'cars/hud/', 'hud.gd'),
@@ -376,7 +377,7 @@ def materials_check(c, car):
     if not os.path.exists(tool_p):
         return 'present', 'materials/%s.json present (toolkit has no car_materials.py to check it)' % car
     model = os.path.join(c.out, 'cars', 'model', car)
-    args = ['check', m] + ([model] if os.path.isdir(model) else [])
+    args = ['check', '--no-low', m] + ([model] if os.path.isdir(model) else [])
     try:
         tool(c, 'car_materials.py', *args)
         return 'present', 'materials/%s.json checked' % car

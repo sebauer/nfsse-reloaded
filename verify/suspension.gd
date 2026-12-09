@@ -15,7 +15,7 @@ func _init() -> void:
 			s = cn + " " + str(ph[4]) + ":"
 			for i in int(ph[0]):
 				car.step(dt, ph[1], ph[2], ph[3])
-				m.update(car, dt, null)
+				m.update(car, dt)
 				if i % 10 == 9:
 					var t := Vector2(car.lean_pitch / 65536.0 * CarModel.ANGLE_UNIT, -(car.lean_roll - car.lean_roll / 4) / 65536.0 * CarModel.ANGLE_UNIT)
 					s += " %.2f/%.2f|%.2f/%.2f" % [rad_to_deg(t.x), rad_to_deg(m.spring[0].x), rad_to_deg(t.y), rad_to_deg(m.spring[0].y)]

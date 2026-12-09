@@ -1,12 +1,13 @@
 ## The game's 3D car model, read from the export of toolkit/nfsse/cfm.py (res://cars/model/<CAR>/<CAR>.json and the
 ## texture PNGs; EA data, git-ignored). Format: toolkit/docs/FORMATS.md "Car models", the game's use: toolkit/docs/EXE.md "Car model".
-## Both ORIPs are built into ArrayMeshes at run time: model units × 1/128 m, game axes (x right, y up,
+## The high-poly ORIP is built into ArrayMeshes at run time: model units × 1/128 m, game axes (x right, y up,
 ## z forward) with x negated into the Reloaded frame (x left), origin = the car's origin on the road (the tyres
 ## reach 3 units = 2.3 cm below it). The high-poly model's four wheels are separate nodes with 3D tyres in cut-out
 ## arches (see below): the front ones steer by the physics' front axle angle, all of them roll (visual only, see
 ## update()); the wheels stay on the road while the body pitches, rolls and heaves on a visual suspension (SPRING_HZ,
 ## HEAVE_HZ); in the air they hang down.
-## The low-poly model is shown from LOD_DEPTH on, as in the game.
+## No level of detail (Reloaded, departs from the game on purpose): the high-poly model is drawn at every distance. The
+## game draws the low-poly ORIP (4 ... 6 polygons) from 50 m on and no car beyond 180 m (0x66d08, toolkit/docs/EXE.md).
 class_name CarMesh
 extends Node3D
 
@@ -21,12 +22,6 @@ const MODEL_DIR := "res://cars/model"
 ## the Viper's three spokes, 36 for five. At 60 fps and r = 0.35 m: from 27 km/h, all blur at 53 km/h.
 const WHEEL_BLUR_FROM_DEG := 20.0
 const WHEEL_BLUR_FULL_DEG := 40.0
-
-## Low-poly model (0x66d08 sets car +0x78e, 0x66880 then draws the ORIP +0x666 instead of +0x52e): when the car
-## origin lies more than 0x1900 units of 1/128 m (50 m) in front of the camera (camera space depth +0x399), except
-## for car slot 2 (the police car). The game does not draw the car at all nearer than 0x20 (0.25 m) or beyond
-## 0x5a00 (180 m) or outside 2 × depth < |x| (not ported: Godot culls by the frustum).
-const LOD_DEPTH := 0x1900 / 128.0
 
 ## Front wheel turn (Reloaded, departs from the game on purpose): both front wheels turn in every view about a kingpin
 ## (STEER_PIVOT) by the angle the physics gives the front axle (car.steer_eff, 0x40e05). The game turns only
@@ -91,8 +86,7 @@ const WELL_COLOR := Color(0.045, 0.045, 0.05)
 ## TSUPRA rear 0.7 cm, all others 0) and rise by at most EXTEND_MAX. A pose beyond that is scaled back (pitch and roll
 ## together) and the spring's speed dropped (bump stop): with 1.75 cm about 0.75 ... 0.85° pitch (Viper braking 1.6°:
 ## front gap) and 0.8 ... 1° roll, the game's
-## targets reach 1.6 ... 2.3° braking, 1.5° accelerating, 3.5° roll. The low-poly model has no separate wheels:
-## it is rotated as a whole about the same pivot, without the lift.
+## targets reach 1.6 ... 2.3° braking, 1.5° accelerating, 3.5° roll.
 const SPRING_HZ := 1.7
 const SPRING_ZETA := 0.55
 const RIDE_LIFT := 0.0175
@@ -550,9 +544,6 @@ var tail_only := 0.0                    # the tail lights' part of glow.y: not o
 var lamp_ps := Vector4.ZERO             # the left head lamp (model frame) and the lens radius (set_lamps)
 var lamp_cls := 5                       # the lens texels' class (MAT_CLASSES index)
 var high: Node3D                        # the high-poly model (ORIP +0x52e)
-var low: Node3D                         # the low-poly model (ORIP +0x666), null if the export has none
-var low_poly := false                   # car +0x78e
-var police := false                     # car slot 2: never low-poly (Reloaded has no police)
 var sprung: Node3D                      # body_mesh + wells_mesh of the high-poly model (suspension, see SPRING_HZ)
 var sprung_pivot := Vector3.ZERO        # the sprung part's rotation centre (model frame)
 var travel := []                        # per wheel [tyre top point (model frame), max compression m, max extension m, front]
@@ -610,14 +601,11 @@ func _build(js: Dictionary, dir: String) -> void:
 	var mm := load_material_map(car_name)
 	mat_map = mm.get("textures", {}); mat_source = str(mm.get("source", ""))
 	high = Node3D.new(); high.name = "high"; add_child(high)
-	_build_model(mdl, dir, off, on, high, true)
-	if js.models.has("low"):
-		low = Node3D.new(); low.name = "low"; low.visible = false; add_child(low)
-		_build_model(js.models.low, dir, off, on, low, false)
+	_build_model(mdl, dir, off, on, high)
 	apply_look()
 
-## One ORIP into `root`; with `with_wheels` the wheel parts become pivot / spin nodes.
-func _build_model(mdl: Dictionary, dir: String, off: Color, on: Color, root: Node3D, with_wheels: bool) -> void:
+## One ORIP into `root`; the wheel parts become pivot / spin nodes.
+func _build_model(mdl: Dictionary, dir: String, off: Color, on: Color, root: Node3D) -> void:
 	# textures
 	var texs := {}      # shape name -> {tex, alpha, on, key (the PNG's name: the material map's key), size, mask}
 	var files: Dictionary = mdl.get("texture_files", {})
@@ -653,7 +641,7 @@ func _build_model(mdl: Dictionary, dir: String, off: Color, on: Color, root: Nod
 		if s.texture == null or str(s.texture) == "shad": continue
 		for i in s.triangles: tris.append(_mv(s.positions[int(i)]))
 	# wheels: pivot (steering, at the kingpin) -> spin (roll) -> the 3D tyre; arch and well per wheel
-	var wheel_info: Dictionary = mdl.get("wheels", {}) if with_wheels else {}
+	var wheel_info: Dictionary = mdl.get("wheels", {})
 	var well_a: Array[Vector4] = []
 	var well_top := PackedFloat32Array()
 	var liner := PackedVector3Array()
@@ -731,7 +719,7 @@ func _build_model(mdl: Dictionary, dir: String, off: Color, on: Color, root: Nod
 			if o[3] == t[3]: t[1] = minf(t[1], o[1])
 	# the sprung part: body and well liners, about the wheel centres' mean height halfway between the axles
 	var body_root := root
-	if with_wheels and not wheels.is_empty():
+	if not wheels.is_empty():
 		var lo := Vector3(INF, INF, INF); var hi := -lo
 		for k in wheels:
 			var c: Vector3 = wheels[k].centre
@@ -777,7 +765,7 @@ func _build_model(mdl: Dictionary, dir: String, off: Color, on: Color, root: Nod
 			var bm := ShaderMaterial.new(); bm.shader = _shader(BODY_SHADER)
 			look.append([bm, _shader(BODY_LIT_SHADER), bm.shader])
 			bm.set_shader_parameter("albedo_tex", tex)
-			bm.set_shader_parameter("wells", wheel_info.size() if with_wheels else 0)
+			bm.set_shader_parameter("wells", wheel_info.size())
 			bm.set_shader_parameter("well_a", well_a)
 			bm.set_shader_parameter("well_top", well_top)
 			var key: String = t if t.begins_with("@") else str(texs[t].key)
@@ -794,7 +782,7 @@ func _build_model(mdl: Dictionary, dir: String, off: Color, on: Color, root: Nod
 		parts.append([t, verts, uvs])
 	var all := PackedVector3Array()
 	for pt: Array in parts: all.append_array(pt[1])
-	if with_wheels and all.size() > 0:
+	if all.size() > 0:
 		var bb := AABB(all[0], Vector3.ZERO)
 		for p in all: bb = bb.expand(p)
 		body_box = bb
@@ -1218,10 +1206,10 @@ func _update_probe(dt: float) -> void:
 	elif probe.update_mode != ReflectionProbe.UPDATE_ONCE:
 		probe.update_mode = ReflectionProbe.UPDATE_ONCE
 
-## Per drawn frame: body lean, low-poly switch (by the camera), steering, wheel roll and brake lights from the
+## Per drawn frame: body lean, steering, wheel roll and brake lights from the
 ## car's state. Wheel speed: the road speed (+0x68) for free wheels, the engine's road speed (+0x6c, above it while
 ## the wheels spin) for the driven axle, 0 while the axle is locked (0x3f56c). In the air the wheels keep that speed.
-func update(car: CarModel, dt: float, cam: Camera3D) -> void:
+func update(car: CarModel, dt: float) -> void:
 	# body lean (0x66dd9): the game draws the whole model, wheels included, with pitch + lean +0x369 and roll + 3/4
 	# of lean +0x365 (the body shake is already in the parent's basis). Here that pose is the target of the
 	# suspension spring, which tilts only the sprung part (SPRING_HZ). Game angles are the negated Reloaded ones.
@@ -1231,16 +1219,11 @@ func update(car: CarModel, dt: float, cam: Camera3D) -> void:
 	_landing(car, dt)
 	_update_probe(dt)
 	_suspension(Vector2(car.lean_pitch / 65536.0 * u, -roll_lean / 65536.0 * u), dt)
-	var lp := (cam.global_transform.affine_inverse() * global_position) if cam else Vector3.ZERO
-	low_poly = low != null and not police and -lp.z > LOD_DEPTH
-	high.visible = not low_poly
-	if low != null: low.visible = low_poly
 	var lit := car.brake_pos > tail_pedal
 	if lit != brake_lit:
 		brake_lit = lit
 		for t: Array in tail:
 			(t[0] as ShaderMaterial).set_shader_parameter("albedo_tex", t[2] if lit else t[1])
-	if low_poly: return                  # the game skips the tyre pictures and morphs too (0x668c8)
 	var turn_f := deg_to_rad(clampf(car.steer_eff * 360.0 / 256.0, -STEER_MAX_DEG, STEER_MAX_DEG))   # front axle angle, positive = left, drawn at most 35°
 	var fd := float(car.p.get("front_drive", 0.0))
 	for k in wheels:
@@ -1298,8 +1281,8 @@ func _landing(car: CarModel, dt: float) -> void:
 	elif car.air_ticks == 0: air_pitch = NAN
 
 ## One drawn frame of the suspension: the pitch/roll spring (_spring_step) towards the game's lean, its travel limit
-## (see SPRING_HZ), the heave clamped to the travel the pose leaves (see HEAVE_HZ), then the pose of the sprung part,
-## the wheels (droop) and the low-poly model.
+## (see SPRING_HZ), the heave clamped to the travel the pose leaves (see HEAVE_HZ), then the pose of the sprung part
+## and the wheels (droop).
 func _suspension(target: Vector2, dt: float) -> void:
 	var r := _spring_step(spring[0], spring[1], target, SPRING_HZ, SPRING_ZETA, dt)
 	spring[0] = r[0]; spring[1] = r[1]
@@ -1332,7 +1315,6 @@ func _suspension(target: Vector2, dt: float) -> void:
 		(wh.pivot as Node3D).position.y = (wh.centre as Vector3).y - wheel_drop
 	var tf := Transform3D(bs, sprung_pivot - bs * sprung_pivot)
 	if sprung != null: sprung.transform = tf.translated(Vector3(0, RIDE_LIFT + heave.x - wheel_drop, 0))
-	if low != null: low.transform = tf
 
 ## Puts the suspension at rest (after a reset of the car).
 func reset_suspension() -> void:

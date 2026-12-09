@@ -1,7 +1,7 @@
 extends SceneTree
 # Car material maps (materials/<CAR>.json, car_mesh.gd "Car materials"): for every car in cars/ with an exported
 # model the map must exist and be valid (CarMesh.check_material_map), have an entry with the right size for every
-# body texture of the high and low model (the key is the PNG's name, see toolkit/nfsse/car_materials.py), and the
+# body texture of the high-poly model (the only one drawn; the key is the PNG's name, see toolkit/nfsse/car_materials.py), and the
 # built CarMesh must give every body material a class-id texture of its texture's size with ids 0 ... 5; switching
 # "Car materials" off must put the unlit shaders back; set_daylight 0 / 1 must switch the tunnel look fully on / exactly off;
 # set_lights must hand the lit shaders the reflected track lights (LIGHT_GLSL) and 0 lights must switch them off again.
@@ -22,19 +22,18 @@ func _initialize() -> void:
 		if not FileAccess.file_exists(path): errs.append("no map")
 		elif map.is_empty(): errs.append("map not valid")
 		var tx: Dictionary = map.get("textures", {})
-		# every body texture of both models has an entry of its size
-		for mk in js.models:
-			var mdl: Dictionary = js.models[mk]
-			var files: Dictionary = mdl.get("texture_files", {})
-			for s: Dictionary in mdl.submeshes:
-				var t: Variant = s.texture
-				if t == null or str(s.part).begins_with("wheel_") or str(t).begins_with("tyr") or str(t).begins_with("!"): continue
-				var key := str(t) if str(t).begins_with("@") else str(files.get(t, {}).get("file", "")).get_basename()
-				if key == "" or str(t) in ["@frntires", "@rertires"]: continue
-				if not tx.has(key): errs.append("%s: no entry" % key); continue
-				var e: Dictionary = tx[key]
-				if files.has(t) and e.has("size") and Vector2i(e.size[0], e.size[1]) != Vector2i(files[t].size[0], files[t].size[1]):
-					errs.append("%s: size %s, texture %s" % [key, e.size, files[t].size])
+		# every body texture of the high-poly model has an entry of its size
+		var mdl: Dictionary = js.models.high
+		var files: Dictionary = mdl.get("texture_files", {})
+		for s: Dictionary in mdl.submeshes:
+			var t: Variant = s.texture
+			if t == null or str(s.part).begins_with("wheel_") or str(t).begins_with("tyr") or str(t).begins_with("!"): continue
+			var key := str(t) if str(t).begins_with("@") else str(files.get(t, {}).get("file", "")).get_basename()
+			if key == "" or str(t) in ["@frntires", "@rertires"]: continue
+			if not tx.has(key): errs.append("%s: no entry" % key); continue
+			var e: Dictionary = tx[key]
+			if files.has(t) and e.has("size") and Vector2i(e.size[0], e.size[1]) != Vector2i(files[t].size[0], files[t].size[1]):
+				errs.append("%s: size %s, texture %s" % [key, e.size, files[t].size])
 		# the built model: class-id textures and the switch
 		CarMesh.materials_on = true
 		var m := CarMesh.create(car)
