@@ -1373,6 +1373,11 @@ line of an open road none of them recovers: they end the run there (`finished`, 
 leaving the road data, which still recovered and contradicted the rule). This is the only direct write to the car's
 position. Knocked-over props stay knocked over.
 
+The **player's** reset after leaving the road data (race_end.gd, main.gd `_reset(true)`) does not touch the opponent
+(owner's decision 2026-12-09; before, it went back to the grid with the player): it drives on, the race clock runs on;
+its rubber band and racecraft see the player at the start from the next tick (the rubber band neutral while the player
+stands, then holding the AI back by the gap). `R` and a new race restart both (`Opponent.restart`).
+
 With other cars (owner's decisions 2026-12-09; before, an AI held up behind a car that blocked the road counted as
 stuck and was put two nodes ahead after 4 s: into or through the blocker):
 - **Waiting is not stuck.** The stuck timer stands while racecraft's follow cap holds the AI behind a car

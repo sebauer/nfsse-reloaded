@@ -73,7 +73,10 @@ the race start (countdown, start lights, start camera, see "Race start" below) a
 the start and starts the countdown; so does every reset (`R`) and track change while it is on. Off, the car
 drives at once, the HUD clock counts from the reset, and the HUD shows no "FINISHED" / "NOT RACING". Independent
 of it, a car that leaves an open road at either end (more than 2 m past
-the last node or behind node 0, or 10 m below the road) is put back at the start as with `R`.
+the last node or behind node 0, or 10 m below the road) is put back at the start as with `R`. With an AI opponent
+racing (since 2026-12-09) only the player's car is put back (standing on its grid place in N; camera, skid marks,
+headlights as after `R`): the opponent drives on, the race clock and the HUD's time run on (no countdown, no start
+camera), the collision counters stay; `R` and a new race still restart both.
 
 Race start (`race_start.gd`, race simulation only; read from the EXE, lights, shift keys and clock format checked
 by emulation in `verify/emu/start_lights.py`):

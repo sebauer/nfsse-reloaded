@@ -37,7 +37,8 @@
 ## - it is more than VOID_DEPTH m below the road plane under it (a guard; the physics keeps it above the road).
 ## The segment tracking clamps at the ends (segment 0 / nodes − 2), so the first two only apply there.
 ## Circuits have no ends: nothing happens there. `void_resets` counts the resets; main.gd then does the rest of
-## its reset (camera, skid marks, HUD).
+## its reset (camera, skid marks, HUD). With an AI opponent racing only the player's car is put back: the opponent,
+## the race clock and the HUD's time go on (main.gd `_reset(true)`; a restart with R still restarts both).
 class_name RaceEnd
 extends RefCounted
 

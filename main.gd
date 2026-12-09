@@ -1621,7 +1621,8 @@ func _simulate(dt: float) -> void:
 		opponent.car._acc = car._acc
 	else:
 		race_end.step(car, dt, i[0], i[1], i[2], shift)     # = car.step, unless the game takes the car over
-	if race_end.void_resets != resets: _reset()          # the car left the road: the rest of the reset (camera, HUD)
+	# the car left the road: the rest of the reset (camera, HUD); with an opponent only the player is put back
+	if race_end.void_resets != resets: _reset(not _opponents().is_empty())
 
 ## Car-to-car collisions of this tick (car_collision.gd) and their sounds (the player's sound object hears every
 ## contact, by its distance to the camera).
@@ -1657,15 +1658,21 @@ func set_race(on: bool) -> void:
 	if cancel_race_btn != null: cancel_race_btn.disabled = not on
 
 ## Back to the start: the origin of the test ground or the start of the track.
-func _reset() -> void:
+## `player_only` (the player's car left the road data while an opponent races, race_end.gd "Leaving the road"; owner
+## 2026-12-09): only the player's car is put back on its grid place (standing, in N, as after R: camera, skid marks,
+## crash camera, suspension, headlights); the race goes on: the opponent drives on from where it is, the race clock and
+## the HUD's time run on (no countdown, no start camera: the shift keys work at once), the collision counters stay.
+## The opponent's rubber band and racecraft see the player at the start from the next tick on.
+func _reset(player_only := false) -> void:
 	if drivelog_file != null: drivelog_buf.append("# reset"); _drivelog_flush()
 	race_end.reset(car); car.reset(); skid_live.clear(); cam_heading = car.heading; cam_seg = car.segment; cam_shake = 0.0   # 0x2f23e
 	crash_cam.reset(car, mini(cam_mode, CAM_COCKPIT_FALLBACK))   # 0x635c8: timer 0
 	if car_mesh != null: car_mesh.reset_suspension()
-	game_hud.reset()
-	race_start.reset(car)          # race clock 0; with the race simulation the countdown and the start camera
-	if opponent != null: opponent.restart()
-	collision.reset()
+	if not player_only:
+		game_hud.reset()
+		race_start.reset(car)          # race clock 0; with the race simulation the countdown and the start camera
+		if opponent != null: opponent.restart()
+		collision.reset()
 	if car_lights != null: car_lights.auto_reset()   # headlights Auto: from the start node at once
 
 ## Orientation of the car body: heading, tilted onto the road plane (`up`).

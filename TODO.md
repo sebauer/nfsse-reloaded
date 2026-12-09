@@ -80,7 +80,7 @@ static reading, not checked by emulation or in the game.
 - [x] Race simulation option (panel "Configure Race…" / "Cancel Race", `--race`, default off; the checkbox was removed 2026-12-07): the race-end logic of `race_end.gd` (finish
   take-over, start-area hold, HUD FINISHED / NOT RACING) runs only with it on (`RaceEnd.enabled`). Always on: a
   car that leaves an open road (2 m past the last node or behind node 0, or 10 m below the road) is reset to the
-  start as with R; this replaced the old hold at the last node. The start countdown (`race_start.gd`) hangs on
+  start as with R (with an opponent racing only the player's car, the race goes on: 2026-12-09); this replaced the old hold at the last node. The start countdown (`race_start.gd`) hangs on
   the same switch; switching it on resets the car and starts the countdown.
 - [x] Handbrake (`Space` / gamepad A, car `+0x3f5` from control word bit `0x8000`, `0x489e0` / `0x48ad2`): rear drive 0
   and rear brake force 40, the front brake stays (`0x40b2b`; the docs said "front 0"), the longitudinal braking
