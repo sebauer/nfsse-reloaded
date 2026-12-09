@@ -28,6 +28,25 @@ const C_MERGE := Color(1.0, 0.2, 0.9)
 const KIND_NAMES := ["line", "pass", "alongside", "defend", "blocked road", "merge back"]
 const KIND_COLORS := [C_PATH, C_PASS, C_SIDE, C_DEFEND, C_BLOCK, C_MERGE]
 
+## A small legend of the colours for the HUD's bottom left corner (main.gd: shown with the lines).
+static func legend() -> Control:
+	var box := VBoxContainer.new(); box.add_theme_constant_override("separation", 0)
+	box.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	var names := ["racing line"]; names.append_array(KIND_NAMES); names[1] = "path, no plan"
+	var cols := [C_LINE]; cols.append_array(KIND_COLORS)
+	for i in names.size():
+		var row := HBoxContainer.new(); row.add_theme_constant_override("separation", 5)
+		row.mouse_filter = Control.MOUSE_FILTER_IGNORE
+		var sw := ColorRect.new(); sw.color = cols[i]; sw.custom_minimum_size = Vector2(14, 4)
+		sw.size_flags_vertical = Control.SIZE_SHRINK_CENTER; sw.mouse_filter = Control.MOUSE_FILTER_IGNORE
+		var l := Label.new(); l.text = names[i]; l.add_theme_font_size_override("font_size", 10)
+		l.add_theme_color_override("font_outline_color", Color.BLACK); l.add_theme_constant_override("outline_size", 3)
+		l.mouse_filter = Control.MOUSE_FILTER_IGNORE
+		row.add_child(sw); row.add_child(l); box.add_child(row)
+	box.set_anchors_and_offsets_preset(Control.PRESET_BOTTOM_LEFT, Control.PRESET_MODE_MINSIZE, 8)
+	box.grow_vertical = Control.GROW_DIRECTION_BEGIN
+	return box
+
 var _mat: StandardMaterial3D
 var _lines := {}                   # Opponent -> [MeshInstance3D, road, car name, line_off copy]
 var _path := MeshInstance3D.new()
