@@ -88,7 +88,8 @@
 ##   target speed at its speed + the closing speed that can still be stopped within the bumper gap less FOLLOW_GAP,
 ##   after FOLLOW_REACT s of reaction, with FOLLOW_BRAKE of the calibrated braking deceleration x strength. The AI
 ##   brakes only above that (a collision threatens); a car pulling away (faster, and moving) is never a reason to slow down, the
-##   cap is never below its speed (no full stops behind a moving car). Inside the margin with overlapping bumpers it
+##   cap is never below its speed (no full stops behind a moving car; a car coming the other way or reversing: its
+##   negative speed counts, the AI stops in time). Inside the margin with overlapping bumpers it
 ##   drops below (FOLLOW_IN); for a car cutting in (beside, faster across than CUT_VLAT, or squeezing) at about the AI's
 ##   speed that is only a lift.
 ## - Speed on a plan's path: a target lateral off the racing line takes the corners on another radius: the target speed
@@ -1662,7 +1663,8 @@ func _follow(ai: AiDriver, v: float) -> void:
 	else:
 		_fl_vo = vo; _fl_dl = 0.0
 	_fl_car = bl.car; _fl_gap = bl.gap; _fl_tick = _ticks; _fl_v = bl.v
-	vo = maxf(vo, 0.0)
+	# (vo < 0: a car coming the other way or reversing; its approach is part of the closing the cap and the braking
+	# plan for. Until 2026-12-09 it counted as standing at the gap now: the AI was still driving when it arrived)
 	var a := maxf(FOLLOW_BRAKE * ai.strength * ai.brake_decel(maxf(v, 1.0)), 1.0)
 	var dl := minf(_fl_dl, a - 1.0)                                    # the leader's braking the AI's planned one must beat
 	# the gap was seen before the AI's own move of this tick (1.25 x v / TICK; the cars ahead have already moved)

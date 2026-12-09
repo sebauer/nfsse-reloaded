@@ -1068,7 +1068,12 @@ target speed and the brake's feed-forward deceleration):
   less the closing measured from the gap's change per tick, filtered `FOLLOW_VF` 0.2 per tick: along the road a car on
   another radius or heading differs from its own speed by enough to creep into it), its braking from its own speed's
   change (same filter). Never below the leader's speed otherwise, so no full stops behind a moving car (`FOLLOW_DROP`
-  is gone). Before (until 2026-12-08) it kept `FOLLOW_MIN` 4 m + `FOLLOW_T` 0.5 s × v with a gain `FOLLOW_K` 0.6 /s,
+  is gone). A car **coming the other way or reversing** (its speed along the road negative; since 2026-12-09) enters
+  with that speed: its approach is part of the closing the cap allows and the braking is planned for (the cap = its
+  speed + w can be below 0: the AI brakes to a standstill and holds it; it does not reverse). Before, it counted as
+  standing at the gap of the moment (`max(vo, 0)`): two cars abreast coming at 8 m/s on the AL1 10 m road, the AI at
+  40 m/s 200 m away, was still at 2.2 m/s when they were 1 m from it; now it stands from 15 m on
+  (`verify/ai_racecraft.gd` z). A pass around such a car is planned as for any slow car; no rule makes room for it. Before (until 2026-12-08) it kept `FOLLOW_MIN` 4 m + `FOLLOW_T` 0.5 s × v with a gain `FOLLOW_K` 0.6 /s,
   so a faster player cutting in 10 m ahead at 70 m/s capped it about 60 km/h under the player's speed: it braked
   although the gap grew (owner's report, CY1);
 - a plan's path: the curve limit of the path at the target lateral (`v_for_curv` of `k_lat`, with the grip change)
