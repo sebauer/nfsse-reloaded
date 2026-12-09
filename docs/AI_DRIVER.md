@@ -813,8 +813,15 @@ pass path 1.5 m off the line): the plan stays / ends, the reference at the car m
   alongside; since 2026-12-08) or the room runs out before the AI is alongside.
 - **side** (alongside rule): a car beside the AI whose bumpers overlap the AI's within `SIDE_LONG` 3 m (or a car ahead in
   a lane beside that will within `SIDE_SOON` 1 s; a car in the same lane ahead or behind is followed or passed, not
-  alongside). A car **behind** counts only once its front reaches the AI's rear (the bumpers overlap; owner 2026-12-08:
-  keep the line as long as possible, the one coming from behind keeps clear). Before, a follower a little to the side
+  alongside). A car **behind** counts only once its front reaches the AI's **centre** (**owner's rule 1, 2026-12-09: the
+  car ahead owns its line**; `_owns`, with `OWN_HYST` 0.5 m hysteresis while an alongside plan against it runs). Before
+  that the AI is ahead: no alongside limit from that car at all, no move away from it, no prediction of its move, also
+  at the start; the AI stays on its line and on the throttle, a contact is the other car's business. A pass target
+  (`_pass_beside`, `_try_pass`) still keeps its clearance to such a car: the AI never steers into it. Until 2026-12-09
+  it counted from the bumpers overlapping (owner 2026-12-08), and the prediction of its move made the AI evade: case oa
+  (owner's situation A: a follower a bit faster moving to the inside of AL1 604) 6.1 m to the outside at node 628, v min
+  40 instead of 47 m/s; case ob (situation B: the AL1 start, a car close behind to the right, slightly overlapping) the
+  alongside plan for the whole 15 s, 1.17 m further left. Both now on the line as alone. Before 2026-12-08, a follower a little to the side
   counted from 3 m back (or 1 s of closing), and its place became a static limit over the next 20 ... 60 m: where the line
   swept towards its side (the inside of a corner) the AI held a constant lateral away from it, up to 7 m off its line onto
   the outside (in game, AL1 about 604; case u). The reference over the next 1.5 s of travel must keep `SIDE_MARGIN` 0.6 m to it
@@ -1130,10 +1137,22 @@ the AI drove a different line all the time and the owner, just following, got th
 follower 10 m behind, +1.5 m/s: 8 defences per lap, e.g. nodes 1015 ... 1061 1.75 m off the line for about 300 m; at
 1105 a shift towards the inside of the next corner while still in a corner, i.e. towards the outside of the current one).
 
-**Attacker**: the nearest car behind, bumper gap `DEF_NEAR` 2 m ... `DEF_RANGE` 60 m. A car closer than `DEF_NEAR`
-whose bumpers do not overlap the AI's yet (0 ... 2 m behind) is deliberately neither an attacker nor alongside (since
-bfde1c9: a car behind counts as alongside only once its front reaches the AI's rear): the AI keeps its line, and the
-one coming from behind keeps clear (owner's rule). Its place across the road is measured against the AI's **own track** (`track_at`: the AI's lateral where it
+**Owner's rules, 2026-12-09** (they supersede what below contradicts them):
+1. The car **ahead owns its line**. The AI is ahead while the other car's front bumper is behind the AI's centre. While
+   ahead it never moves away (no alongside limit, no evasion from a prediction, also at the start), stays on its line
+   or defends, on the throttle; a contact is the other car's business (see the alongside rule above).
+2. **Defending = closing the door** whenever room remains, also into and in a corner, towards its **inside** (never to
+   the outside). An attacker going for a side with its nose still behind the AI's rear: the AI moves in front of that
+   side; if the full move would cut across its nose: a **partial** move (not none). An attacker whose nose overlaps the
+   AI's rear but is behind its centre: the AI may still take room (towards it, leaving a small constant clearance,
+   `DEF_ROOM` 0.25 m) but never steers into it. Speed has priority: in a corner the tighter line is limited by the grip
+   (`DEF_LOSS` 1 m/s of the target speed at most). One move per attack (no weaving).
+3. **Really alongside** (its nose at the AI's centre or further): room is left as before (alongside and squeeze rules
+   unchanged).
+
+**Attacker**: the nearest car behind within `DEF_RANGE` 60 m (bumper gap), also one overlapping the AI's rear while its
+front is behind the AI's centre (rule 2; it is on the side it overlaps: "beside the rear"). Until 2026-12-09 a car closer
+than `DEF_NEAR` 2 m (now removed) was neither an attacker nor alongside. Its place across the road is measured against the AI's **own track** (`track_at`: the AI's lateral where it
 crossed each node, `_track`, interpolated between ticks and kept also in the air; `rel`, m, + = right, and its rate
 `relv` filtered by `REL_VF` 0.3 per tick), not against the racing line: a follower right behind the AI is in its track
 whatever line (lazy side, plan) the AI drives. **Triggers** (checked every tick while no plan runs):
@@ -1172,11 +1191,24 @@ its path would leave that side (`_def_move`; at most `DEF_SLACK` before), so it 
   its outside: ended so the merge back is done by its braking point, and only started with time for the move and that.
   The road narrowing past `plan_t` ends it too.
 
-**Safety and limits**: never a move while the AI is in a corner (|line curvature| ≥ `CORNER_K` / 2 at the car: never
-towards the outside of the corner it is in); never in front of a nose on that side: an attacker `DEF_SIDE` 0.5 m or more
-to that side, or heading there (trigger 1's side; since 2026-12-09: with the reach it can be found while still in the
-AI's track, and case p g cut across its nose without this), whose width reaches into the strip the move covers must
-still be `DEF_NOSE` 3 m behind (bumper gap) when the move is done, at its closing speed now ("nose"); trigger 2's fast attacker (`DEF_FAST_DV`) must still be
+- **In a corner** (|line curvature| ≥ `CORNER_K` / 2 at the car; rule 2, 2026-12-09; until then never a move there):
+  only towards its inside, and only against an attacker on that side (trigger 1's side, or overlapping the rear there);
+  the door over the rest of the corner (at most `DEF_AHEAD`), held to the corner's end ("in corner").
+- **Too late for the braking point** (it would end more than `DEF_LATE` into the braking zone; until 2026-12-09 no
+  move): the move starts now and is held through the corner to its end ("... late").
+- **Beside the rear** (rule 2): a car overlapping the AI's rear on a straight: towards it, as far as leaves `DEF_ROOM`.
+- In and into a corner the tighter line costs at most `DEF_LOSS` 1 m/s of the speed the AI targets there: the target
+  is moved back towards the line in `DEF_STEP` 0.25 m steps until the curve limit of its path (`v_curv_eff`) keeps that
+  at every node to the corner's end (`_def_grip`); `_path_cap` then holds the speed to that path's curve limits.
+
+**Safety and limits** (rule 2: a partial move instead of none, 2026-12-09): never into a car. An attacker on that side
+(`DEF_SIDE` 0.5 m or more to it, or heading there: trigger 1's side) whose nose would be closer than `DEF_NOSE` 3 m
+(bumper gap) when the move is done, at its closing speed now, and every car overlapping the AI's rear on that side, get
+`DEF_ROOM` 0.25 m between the sides at their place now: the move goes only that far ("<why> partial"); a door below
+`DEF_MIN` then: no move ("nose"). On a straight a partial move is held at its target also where the racing line goes
+further towards that car (`_def_cap`, until the car is `DEF_NOSE` back or more); in a corner the line beyond the door
+is the AI's own (rule 1; holding the target there would be the corner's outside). Until 2026-12-09 such a move was
+not made at all ("nose"), case p g (a pull-out at 3 m/s from 14 m) went past. Trigger 2's fast attacker (`DEF_FAST_DV`) must still be
 `DEF_FAST_LEN` 3 of the AI's car lengths behind then ("late"; else the AI stays on its line); the target within the
 alongside limits ("alongside"). The car-lengths rule belongs to trigger 2 only (owner's decision 2026-12-09): a close
 follower that pulled out (trigger 1) is moved against however fast it closes, as long as the nose rule holds. Before,
@@ -1213,16 +1245,17 @@ behind, the AI's 5.3 m lane change to the left edge, 2.2 s):
 | 8 m/s | 30.3 m | 5.3 m | 7.7 m | move |
 
 (before: all "nose", a hold at most). A follower that pulls out only inside its reach (case p g: 3 m left at 3 m/s from
-about 10 m, the reach 13.3 m) still gets no move ("nose"): the trigger cannot start a move earlier than the attack is
-seen. A surplus whose reach would pass `DEF_RANGE` 60 m (about 20 m/s for that lane change) is met only by the nose
+about 10 m, the reach 13.3 m; p i the same from 8 m) gets a partial move since rule 2 (0.25 m, `DEF_ROOM` to its side;
+until 2026-12-09 "nose", no move). A surplus whose reach would pass `DEF_RANGE` 60 m (about 20 m/s for that lane change) is met only by the nose
 rule (no move). **One move per attack**: a running defence is never re-targeted (no weaving; the follower switching
 sides changes nothing), and after it ends no new defence against that car (`_def_lock`) until it has dropped back
 (`DEF_DROP`, not closing), got past, or the AI is past the corner the defence was for. A car coming alongside turns
-the defence into the alongside plan (only away from it), as before. **Speed has priority** (owner 2026-12-08): no
-speed cap from a defence (`_path_cap` skips `DEFEND`), never a lift or brake for it. Decisions per corner (apex; a
-straight: −node) in `def_corners`: "<why> <door> m", or closed / nose / late / alongside; the HUD (F3) shows
-"defend <target> m (<why>, door <d> m)", why = follower inside / fast attacker / pulled out; `--ailines` draws the path
-orange while it runs.
+the defence into the alongside plan (only away from it), as before. **Speed has priority** (owner 2026-12-08): never a
+lift or brake for a defence; on a straight no speed cap (`_path_cap` skips it); in / into a corner (since 2026-12-09)
+the curve limits of its path, chosen within `DEF_LOSS`. Decisions per corner (apex; a straight: −node) in
+`def_corners`: "<why> <door> m", or closed / nose / late / alongside; the HUD (F3) shows "defend <target> m (<why>, door
+<d> m)", why = follower inside / fast attacker / pulled out / beside the rear / in corner, + " late" / " partial";
+`--ailines` draws the path red while it runs (the label under the panel's toggle shows the same text).
 
 Measured (CZR1, default strength, `verify/ai_racecraft.gd` p and t): a close follower 4 m behind in the AI's track:
 no defence (AL2 700 ... 900, AL1 990 ... 1100); heading 1.5 m to the inside before AL2's left-hander from 858 while
@@ -1231,9 +1264,16 @@ within 0.03 m of its target there); before the right-hander at AL2 1280 (the AI 
 inside (as a straight pull-out: the follower pulled out before the window), done by the braking point; a car 75 m
 behind closing at 8 m/s: the same door, "fast attacker"; a car 10 m behind closing at 4 m/s heading inside: since the
 reach (2026-12-09) a 2.2 m door to the inside on the straight before the braking zone ("pulled out";
-before: "nose", no move); a close follower closing at 3 m/s heading inside there (its gap held by the script): 4.8 m behind the AI holds
-the inside as above, 3.5 m behind "nose", no move; on the AL1 straight a car pulling out 3 m to the left while closing
-at 3 m/s from 14 m: "nose", no move (the 5.25 m lane change takes 2.5 s; it goes past); on the AL1 straight (400 ...) a pull-out to the left: one 5.25 m move to the left (the line is at the right edge
+before: "nose", no move); a close follower closing at 3 m/s heading inside there (its gap held by the script): 4.8 m and
+3.5 m behind the AI holds the inside as above (3.5 m: until 2026-12-09 "nose", no move); on the AL1 straight a car
+pulling out 3 m to the left while closing at 3 m/s from 14 m (p g) or 8 m (p i): a partial move, door 0.26 / 0.25 m,
+the car lifts (until 2026-12-09: "nose", no move, it went past); a car 1 m over the AI's rear, 0.8 m to its left (p j):
+"beside the rear partial", the room taken down to 0.23 ... 0.30 m, no contact; the same really alongside (1 m behind
+centre to centre, p k): no defence, room left (0.76 m at least); a corner inside dive (p l: AL1 990 ... 1100, an
+attacker 10 m behind closing at 2.5 m/s heads 2.4 m to the inside of 1055 from 6 m): "follower inside late partial",
+its front never past the AI's centre (−3.2 m at most), it lifts, the AI's v min 38.8 m/s as alone (loss 0.01 m/s),
+7.83 s to node 1100 (alone 7.80), 0 contacts; owner's situation A with defend on (oa): "in corner partial", door 0.30 m,
+0.27 m to the outside / 0.40 m to the inside of the run alone, v min as alone; on the AL1 straight (400 ...) a pull-out to the left: one 5.25 m move to the left (the line is at the right edge
 of the 10 m road), the later switch to the right changes nothing. A whole lap with a follower closing at +1.5 m/s to
 5 m behind and following in the AI's track: AL1 and AL2 0 defences, the path identical to the run alone (the
 shifted-line defence with the follower on the racing line: AL1 8 / AL2 24 defences, up to 6.3 / 7.2 m off its path
@@ -1402,9 +1442,10 @@ along the road, ticked like main.gd's lockstep with the collisions):
 | d: car held beside on the right (0.9 m between the sides) while the line swings from −3.5 to +3.7 m | the AI stays left: gap between the sides at least 0.82 m, 0 contacts |
 | e: the player's car (and one beside it, both 1.8 m from the middle of the 10 m road as in c: no room; until 2026-12-08 the other car was 2.5 m beside the player towards the middle, which left room on its far side that the AI, held up, now takes) 2 m ahead, both slowing from 33 to 23 m/s, from 5.5 s pulling away at 8 m/s² | 14 honks (5 ... 19 ticks, one after the other) while it follows tight (bumper gap down to 0.1 m), none in the last 2 s; a car that is not a player: no honk. Until 2026-12-08 (no pull-away) 2 honks, then the following gap was open |
 | f: car 15 m behind, 3 m/s faster, before the right-hander at 1055 | since the door-closing defence (2026-12-08): defend on: no defence (the AI's line is on the inside at the braking point, about node 1011: the door is closed; the car follows in its track), v min 41.3 m/s, 0 contacts; off: no move, the path identical to the run without the other car. Before: committed at node 1005, the line shifted to the inside up to 4.7 m |
-| p: the door-closing defence (2026-12-08), CZR1 (default strength), one scripted car behind placed against the AI's track | a: a close follower 4 m behind in the track (AL2 700 ... 900, AL1 990 ... 1100): 0 defences, the path as alone; b: it heads 1.5 m inside: AL2 858 (the AI on its lazy side on the inside: held there, door 5.2 m, 0.03 m from its target at the braking point), AL2 1280 (a 3.4 m move to the inside, 0.13 m beyond its target at the braking point); c: a car 75 m behind closing at 8 m/s: 1 defence, "fast attacker"; d: a car 10 m behind closing at 4 m/s heading inside: 1 defence, "pulled out", a 2.2 m door (until 2026-12-09, reach `DEF_CLOSE`: 0, "nose" / "late"); h: the reach table above; e: AL1 straight, a pull-out left then right: one 5.25 m move left, no second; 0 contacts everywhere |
+| p: the door-closing defence (2026-12-08), CZR1 (default strength), one scripted car behind placed against the AI's track | a: a close follower 4 m behind in the track (AL2 700 ... 900, AL1 990 ... 1100): 0 defences, the path as alone; b: it heads 1.5 m inside: AL2 858 (the AI on its lazy side on the inside: held there, door 5.2 m, 0.03 m from its target at the braking point), AL2 1280 (a 3.4 m move to the inside, 0.13 m beyond its target at the braking point); c: a car 75 m behind closing at 8 m/s: 1 defence, "fast attacker"; d: a car 10 m behind closing at 4 m/s heading inside: 1 defence, "pulled out", a 2.2 m door (until 2026-12-09, reach `DEF_CLOSE`: 0, "nose" / "late"); h: the reach table above; e: AL1 straight, a pull-out left then right: one 5.25 m move left, no second; owner's rule 2 (2026-12-09): f 3.5 m and g (until then "nose", no move) and i (from 8 m): partial moves; j (beside the rear): the room taken to 0.23 ... 0.30 m; k (really alongside): room left; l (corner inside dive, AL1 1055): the door closes, no room for the attacker, speed as alone; 0 contacts everywhere |
+| oa / ob: owner's situations A and B (rule 1, 2026-12-09), CZR1 | oa: AL1 545 ... 640, an attacker from 8 m behind closing at 2.5 m/s moves 2.4 m to the inside of 604, up to 1 m over the AI's rear, dropping back when the AI's line leaves it no room: defend off: the path as alone, v min 47.0 as alone, 0 contacts (before: 6.1 m to the outside at 628, v min 40); defend on: "in corner partial", door 0.30 m, 0.27 m to the outside / 0.40 m to the inside of the run alone, v min as alone. ob: the AL1 start, a car 0.5 m over the AI's rear 2.4 m to its right: never further left than alone (before: 1.17 m, the alongside plan for 15 s), 0 contacts |
 | t: a whole lap of AL1 / AL2 (CZR1 from node 20), a car closing at +1.5 m/s to 5 m behind and following in the AI's track | 0 / 0 defences, the path identical to the run alone (the shifted-line defence with the follower on the racing line: 8 / 24 defences, up to 6.3 / 7.2 m off) |
-| u beside: a car coming up from 5 m behind to overlap the AI (1 m behind centre to centre, as fast) on its own path 2.7 m beside the AI's racing line, inside / outside, AL1 578 ... 680, CZR1 (2026-12-08) | the side path: the clearance needs up to 2.16 m off the line; the reference at most 0.78 / 0.80 m beyond that, the AI itself 2.53 / 1.98 m (the driver's tracking where the line sweeps across, AL1 633 / 669), 1 side move, 0 contacts. Before (constant lateral): 10.6 / 11.1 m beyond the need, 22 / 3 side moves, 81 / 0 contacts |
+| u beside: a car alongside the AI (1 m behind centre to centre, as fast; until 2026-12-09 it came up from 5 m behind, now the AI's own line by rule 1) on its own path 2.7 m beside the AI's racing line, inside / outside, AL1 578 ... 680, CZR1 (2026-12-08) | the side path: the clearance needs up to 2.16 m off the line; the reference at most 0.77 / 0.82 m beyond that, the AI itself 2.50 / 1.93 m (the driver's tracking where the line sweeps across, AL1 674 / 668), 1 side move, 0 contacts. Before (constant lateral): 10.6 / 11.1 m beyond the need, 22 / 3 side moves, 81 / 0 contacts |
 | u: a follower 5 m behind (bumper gap; +1.5 m/s while further back, then as fast) in the AI's track but ±1.2 / ±2.5 m beside it, AL1 520 ... 700 and a whole lap of AL2, CZR1, defend off (2026-12-08, the owner's AL1 604) | since the overlap rule: 0 side moves, the path identical to the run alone, 0 contacts. Before: 6 of 8 failed, side moves AL1 +2.5 / −2.5: 51 / 6 (up to 13.2 / 3.4 m off the run alone; ±1.2 none), AL2 +1.2 / −1.2 / +2.5 / −2.5: 17 / 25 / 273 / 263 (0.8 / 2.8 / 13.9 / 11.6 m) |
 | w: an `Opponent` set up as main.gd does (`race_cars` = player + opponents, `humans`, `prepare()`, one tick) | `rc.others` = the player's car only, `rc.players` = the human, the perception sees the player (fails when `prepare` does not fill `rc.others`) |
 | g: car 50 m ahead on the AI's racing line (node 229, 50 m/s), braking at 3 m/s² towards a stop where the line crosses the middle (node 316) | before: pass target set beside the car, the car (on the line) moved into it, the AI followed it to 0 m/s, 98 contacts, 1 recovery; now: passed after 4.7 s, AI v min 50.1 m/s (start 50.0), 4 moves, sides at least 0.58 m apart, 0 contacts |
@@ -1500,7 +1541,8 @@ in the 60 s. The other cases (`verify/ai_racecraft.gd`): a ... m unchanged in ou
 | `PASS_REPLAN` | 2 m | pass path rebuilt when the meeting place or the return point moved this far; fade-ins shorter than this: the rejoin |
 | `LAT_JUMP` | 1 m | perception: a lateral change per tick at least this (a reset, a crash) falls back to the velocity across |
 | `SIDE_MARGIN` / `SIDE_EXTRA` | 0.6 / 0.3 m | alongside: gap kept at least; added when the rule moves the target |
-| `SIDE_LONG` / `SIDE_SOON` | 3 m / 1 s | alongside: bumper gap; a car ahead in a lane beside that is alongside within this (a car behind: only on overlap) |
+| `SIDE_LONG` / `SIDE_SOON` | 3 m / 1 s | alongside: bumper gap; a car ahead in a lane beside that is alongside within this (a car behind: only once its front reaches the AI's centre, rule 1) |
+| `OWN_HYST` | 0.5 m | rule 1: a car the alongside rule keeps clear of stays alongside until its front is this far behind the AI's centre |
 | `MOVE_ACCEL` / `SIDE_ACCEL` | 3 / 6 m/s² | lateral budget of the merges racecraft starts (a pass: at least) / of moves away from a car alongside |
 | `MOVE_GRIP` | 0.9 | a pass merge up to this share of the grip the line's curve leaves (strength × lateral limit − curve) |
 | `HURRY` | 0.9 | a running pass merge is made harder when that shortens it below this share of the rest |
@@ -1540,7 +1582,7 @@ in the 60 s. The other cases (`verify/ai_racecraft.gd`): a ... m unchanged in ou
 | `SQUEEZE_BRAKE` / `SQUEEZE_BRAKE_TICKS` | 0.2 / 6 | squeezed, AI behind, strong (or the lift did not clear it): the brake impulse's pedal (of 1; `BRAKE_MAX` 0.78) and its ticks per squeeze |
 | `SQUEEZE_LOSS` / `SQUEEZE_RESET` | 3 m/s / 30 | one squeeze costs at most this below the AI's speed at its start; squeezed ticks further apart than this start a new one |
 | `DEFEND_DEFAULT` | true | defending on |
-| `DEF_RANGE` / `DEF_NEAR` | 60 / 2 m | attacker: the nearest car behind within this bumper gap / not closer (beside) |
+| `DEF_RANGE` | 60 m | attacker: the nearest car behind within this bumper gap, or overlapping the AI's rear with its front behind the AI's centre (`DEF_NEAR` 2 m, "not closer", removed 2026-12-09) |
 | `DEF_CLOSE` | 5 m | trigger 1's reach for a follower not closing (bumper gap, about a car length); closing: `_def_reach`, up to `DEF_RANGE` |
 | `DEF_EARLY` | 0.2 s | of the follower's closing added to trigger 1's reach (margin: the nose rule holds when it fires) |
 | `DEF_PULL` / `DEF_PULL_MIN` / `DEF_VLAT` | 0.8 / 0.3 m / 1 m/s | pulled out of the AI's track this far, or this far and moving out at this rate |
@@ -1552,12 +1594,15 @@ in the 60 s. The other cases (`verify/ai_racecraft.gd`): a ... m unchanged in ou
 | `DEF_AHEAD` | 50 m | on the straight the door is closed over this stretch ahead |
 | `DEF_SHUT` / `DEF_MIN` | 0.5 / 0.25 m | the door leaves the attacker its width + `PASS_MARGIN` − this; a smaller door than `DEF_MIN` is no move |
 | `DEF_DROP` | 10 m | the attack is over when the car is this far back (bumper gap) and not closing |
+| `DEF_ROOM` | 0.25 m | rule 2: room between the sides left to a car overlapping the AI's rear or whose nose would be there before the move is done (a partial move as far as that allows) |
+| `DEF_LOSS` / `DEF_STEP` | 1 m/s / 0.25 m | in / into a corner the defence's tighter line may cost at most this of the target speed; its target moved back towards the line in these steps |
 | `HORN_CHECK` / `HORN_V_PER_NODE` / `HORN_LEN` / `HORN_RAND` | 4 ticks / 20 m/s / 5 / 15 ticks | the game's horn |
 
 Tuning: passes too timid → lower `PASS_MARGIN` / `CORRIDOR_MARGIN` or raise `PASS_TRIGGER_T`; too close behind →
 raise `FOLLOW_GAP` / `FOLLOW_REACT`; lane changes too abrupt → lower `MOVE_ACCEL`; defending a follower too eagerly → raise `DEF_PULL` /
 `DEF_VLAT` or lower `DEF_CLOSE` / `DEF_EARLY`; a fast attacker defended too rarely → lower `DEF_FAST_LEN` or `DEF_FAST_DV` (from far), raise `DEF_EARLY` (one that pulls out, see the table under "Safety and limits"); the door
-closed too late / too early before a corner → `DEF_SLACK` / `DEF_LATE`; the move too wide or too narrow → `DEF_SHUT`.
+closed too late / too early before a corner → `DEF_SLACK` / `DEF_LATE`; the move too wide or too narrow → `DEF_SHUT`;
+the defender too close to / too far from a car at its rear → `DEF_ROOM`; a corner defence too slow / too timid → `DEF_LOSS`.
 
 ## Recovery
 

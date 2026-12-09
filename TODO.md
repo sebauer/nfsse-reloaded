@@ -222,23 +222,35 @@ static reading, not checked by emulation or in the game.
   default on). Check `verify/ai_racecraft.gd` (in run_all.sh). Driving alone unchanged. Contacts: main.gd passes each
   of `CarCollision.last_events` to `AiDriver.contact()`: the reference follows the push for a few ticks and merges back
   (rejoin), the yaw trim pauses; a light contact (`CONTACT_LIGHT_J`) leaves the reference on its track.
+- [ ] To check in the game first (owner's rules 2026-12-09: 1 the car ahead owns its line, the AI is ahead while your
+  front is behind its centre; 2 defending = closing the door, also into / in a corner towards the inside, a partial
+  move instead of none, room taken from a car overlapping its rear with `DEF_ROOM` 0.25 m left, never into it;
+  3 really alongside: room left; docs/AI_DRIVER.md "Defending"; `--ailines`: path red while defending, yellow alongside,
+  the label under the toggle names the plan and its reason):
+  (A) follow the AI a bit faster into AL1 604 and move to the inside: it must not go to the outside (before: 6 m,
+  case oa); with defend on it closes the inside as far as leaves you 0.25 m, at its speed; (B) the AL1 start, your car
+  close behind it to the right, slightly overlapping: it must not go further left (before: 1.2 m, case ob); then
+  (C) pull out late behind it closing fast (3 m/s from about 8 m): a small partial move, not none; (D) sit beside its
+  rear (your front behind its centre): it may move towards you but never into you; (E) get really alongside (your
+  front past its centre): it leaves room as before; (F) dive to the inside of a corner (AL1 1055): the door closes,
+  its speed as alone; (G) the corner defence's cost: `DEF_LOSS` 1 m/s of the target speed at most.
 - [ ] To check in the game (owner): racecraft against the player: passes (`PASS_MARGIN` 0.5 m since 2026-12-08, the pass a
   shifted racing line, `MOVE_ACCEL` 3 m/s²,
   `PASS_TRIGGER_T` 3 s), tight following (`FOLLOW_GAP` 1 m, `FOLLOW_REACT` 0.2 s; 2026-12-08: no fixed gap, brakes only
   when a collision threatens; the horn then honks in series behind the player), the alongside rule (`SIDE_MARGIN` 0.6 m), the
   defend's feel (since 2026-12-08 a short door-closing move against a real attack: one lane change at `MOVE_ACCEL`
   3 m/s² towards the attack's side, only as far as closes the door (`DEF_SHUT` 0.5 m, `DEF_MIN` 0.25 m), then held;
-  attacker = nearest car `DEF_NEAR` 2 ... `DEF_RANGE` 60 m behind; trigger 1: a follower within reach (`DEF_CLOSE` 5 m;
+  attacker = nearest car within `DEF_RANGE` 60 m behind, since 2026-12-09 also one overlapping its rear (`DEF_NEAR` removed); trigger 1: a follower within reach (`DEF_CLOSE` 5 m;
   since 2026-12-09 growing with its closing speed: far enough back that the move is done with its nose `DEF_NOSE` behind,
   `_def_reach`) that pulled out of the AI's track (`DEF_PULL` 0.8 m, or `DEF_PULL_MIN` 0.3 m moving out at `DEF_VLAT` 1 m/s); trigger 2:
   before a corner (within `DEF_LOOK` 500 m) a car closing by `DEF_FAST_DV` 2 m/s or more that would be alongside at the
   turn-in, still `DEF_FAST_LEN` 3 car lengths behind when the move is done; before a corner done at the braking point
   (`DEF_SLACK` / `DEF_LATE` 10 m), on the straight over `DEF_AHEAD` 50 m held until the attack is over (`DEF_DROP`
-  10 m); never in a corner; one move per attack; nose rule: an attacker `DEF_SIDE` 0.5 m to that side must still be
-  `DEF_NOSE` 3 m behind when the move is done (also one heading there), and since 2026-12-09 that alone decides for
-  trigger 1). To try: (1) pull out behind the AI on a straight and before a corner, at about its speed and with a
+  10 m); in a corner only towards its inside (since 2026-12-09; before: never); one move per attack; nose rule: an
+  attacker `DEF_SIDE` 0.5 m to that side whose nose would be within `DEF_NOSE` 3 m when the move is done (also one
+  heading there) gets `DEF_ROOM` 0.25 m: a partial move (until 2026-12-09: none, "nose")). To try: (1) pull out behind the AI on a straight and before a corner, at about its speed and with a
   surplus (since 2026-12-09 the AI moves early enough against a pull-out it sees in time: 5.3 m lane change from 6.4 /
-  9.8 / 13.2 / 20.3 / 30.3 m against +1 / 2 / 3 / 5 / 8 m/s; a pull-out inside that reach gets no move: docs/AI_DRIVER.md
+  9.8 / 13.2 / 20.3 / 30.3 m against +1 / 2 / 3 / 5 / 8 m/s; a pull-out inside that reach gets a partial move: docs/AI_DRIVER.md
   "Defending" → Safety and limits; check that it does not feel like blocking too early); (2) park
   across the road / block it: see "Blocked road" below (since 2026-12-09 it no longer waits); (3) crash the AI near the
   player's car: the recovery must not put it onto that car; (4) fall off the road with an opponent racing: only the

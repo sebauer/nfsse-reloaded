@@ -128,7 +128,9 @@
 ##   else the speed profile stays the racing line's (no lifting on the straights).
 ## - Defending (`defend`, DEFEND_DEFAULT; main.gd --nodefend, race setup checkbox; owner's decision 2026-12-08: a
 ##   short door-closing move against a real attack, replacing the racing line shifted over the whole approach). Checked
-##   every tick while no plan runs, against the nearest car behind (bumper gap DEF_NEAR ... DEF_RANGE). Its place is
+##   every tick while no plan runs, against the nearest car behind within DEF_RANGE (bumper gap), also one overlapping
+##   the AI's rear while its front is behind the AI's centre (owner's rule 2, 2026-12-09, "beside the rear"; a car whose
+##   front is at the centre or ahead is alongside: rule 3, the alongside rule leaves it room). Its place is
 ##   measured against the AI's own track (where the AI drove there: track_at, _track; `rel`, and its rate `relv`).
 ##   Triggers: (1) a follower within reach that pulled out of the AI's track to a side (DEF_PULL) or heads there
 ##   (DEF_PULL_MIN and DEF_VLAT); the reach (_def_reach, owner 2026-12-09) grows with its closing speed: DEF_CLOSE (about
@@ -144,15 +146,18 @@
 ##   at all if it would end more than DEF_LATE into the braking zone; held to the braking point, then the racing line
 ##   with the usual merge back. On the straight (trigger 1, not in the braking zone): to the side it pulled out to,
 ##   held until the attack is over (the car DEF_DROP back and not closing, past or gone) or the next corner needs the
-##   line (its braking point; to its outside the merge back done by then, and only with time for that). Never in a
-##   corner (|curvature| >= CORNER_K / 2 at the car), never in front of a nose on that side (an attacker DEF_SIDE or more
-##   to that side, or heading there (trigger 1's side), in the strip the move covers must still be DEF_NOSE behind when
-##   it is done, at its closing speed now; that alone decides for trigger 1, however fast the follower closes: owner
-##   2026-12-09), trigger 2's fast one
-##   still DEF_FAST_LEN car lengths behind then, never outside the alongside limits. One move per attack: no re-target,
-##   and no new defence against that car (_def_lock) until it dropped back, got past, or the AI is past the corner.
-##   Speed has priority (owner 2026-12-08): no speed cap from a defence (_path_cap skips DEFEND), no extra grip budget:
-##   the move is a normal MOVE_ACCEL merge within the driver's own limits.
+##   line (its braking point; to its outside the merge back done by then, and only with time for that). Owner's rule 2
+##   (2026-12-09): in a corner (|curvature| >= CORNER_K / 2 at the car) a move only towards its inside ("in corner",
+##   held to its end), and one too late for the braking point is started anyway and held through the corner ("late");
+##   never towards a corner's outside. Never into a car: an attacker on that side whose nose would be closer than
+##   DEF_NOSE when the move is done (DEF_SIDE or more to that side, or heading there), and every car overlapping the AI's
+##   rear on that side, get DEF_ROOM between the sides at their place now: the move goes only that far (a partial move,
+##   "partial"; until 2026-12-09 no move, "nose"); on a straight it is then held at its target also where the line goes
+##   further towards them (_def_cap) while that car stays within DEF_NOSE. Trigger 2's fast one still DEF_FAST_LEN car
+##   lengths behind then, never outside the alongside limits. One move per attack: no re-target, and no new defence
+##   against that car (_def_lock) until it dropped back, got past, or the AI is past the corner. Speed has priority
+##   (owner 2026-12-08): no pedal for a defence; on a straight no speed cap (_path_cap); in / into a corner its tighter
+##   line is chosen to cost at most DEF_LOSS of the target speed (_def_grip) and _path_cap holds it to its curve limits.
 ## - Rubber band (2026-12-09): racecraft plans with what the driver really uses at this moment. "The AI's profile" (its
 ##   own speed: pass trigger, held up, a pass ending, the meeting place, the gain check) is AiDriver.target_at: the
 ##   profile under the rubber band's ahead cap (rb_cap, as inputs() caps its target). "Strength x the calibrated lateral
@@ -736,8 +741,8 @@ func _side_bounds(ai: AiDriver, long := SIDE_LONG, pass_car: CarModel = null, ow
 	var lo := -INF; var hi := INF; var lo_car = null; var hi_car = null; var lo_c := 0.0; var hi_c := 0.0
 	var v := ai.car.v_long
 	for o: Dictionary in obs:
-		# a car behind: alongside only once its front reaches the AI's rear (bumpers overlap); while behind, the one coming
-		# from behind keeps clear and the AI keeps its line (owner 2026-12-08). Before, a follower a little to the side
+		# a car behind: not alongside while the bumpers do not overlap (owner 2026-12-08; since rule 1 below, 2026-12-09:
+		# not before its front reaches the AI's centre); the one coming from behind keeps clear. Before 2026-12-08, a follower a little to the side
 		# counted from SIDE_LONG back (or SIDE_SOON of closing) and its place became a static limit over the next 20 ...
 		# 60 m: where the line swept towards its side the AI held a constant lateral away from it (AL1 604: up to 7 m off
 		# the line, onto the outside of the corner; case u)
