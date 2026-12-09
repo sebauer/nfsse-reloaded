@@ -412,9 +412,13 @@ static reading, not checked by emulation or in the game.
   corners"): full throttle off the brake at a crest apex, the weight transfer and the crest halved the front axle's
   limit, the front slid. Throttle friction circle (`THR_U0` / `THR_U1`): 0.7 ... 1.0 m for all 8 cars; check in
   `verify/ai_drive.gd` (crest apex, <= 1.4 m).
-- [ ] AL2 nodes 355-365 with the pass's `PASS_MARGIN` 0.5 m: a pass alongside a car in the middle there ended in
-  contacts (car appearing at node 300: 15), measured before the driver fix above: to be measured again.
-  Also AL2 230: a car in the middle is passed only after 17-20 s (several pass plans, path cap) (docs/AI_DRIVER.md
+- [x] AL2 with the pass's `PASS_MARGIN` 0.5 m: contacts alongside a car in the middle (case q, 8 from node 320). Margin
+  rule (2026-12-08, docs/AI_DRIVER.md "Racecraft" → "Margin rule"): the AI's expected tracking error (`ERR_GRIP` 0.3 m ×
+  the line's grip share alongside the car) added to the pass / corridor margins; case q back at node 300: 0 contacts,
+  side gap 0.78 m. Sweep 280 ... 340: 25 → 4 contacts (node 320, the S-bend 384 ... 393 on the pass path).
+- [ ] AL2 230: a car in the middle is passed only after 20.4 s (4 pass plans, path cap 14 ticks, 27 shoulder ticks;
+  re-measured 2026-12-08 with the margin rule, before it 20.3 s); 1 m off-centre 11.0 s. And the pass path through the
+  AL2 S-bend 384 ... 393 (case q from node 320): the driver's error on it grows with the push (docs/AI_DRIVER.md
   "Known limits").
 - [x] Racecraft case n slower (a slower car cutting in just ahead): the AI followed it to the end of the case. Now held
   up behind a car the AI looks for a gap every tick without `PASS_DV`, checks the gap against racers only until it is

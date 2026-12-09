@@ -68,6 +68,11 @@
 ##   longer slower (by 0.5 PASS_DV; a pass started held up: HELD_DV), pulls away (faster than the AI by PULL_DV, not
 ##   alongside) or the room ahead runs out before alongside (then REPLAN_TICKS before the next pass: no start / end
 ##   flip-flop).
+## - Margin rule (owner 2026-12-08): PASS_MARGIN / CORRIDOR_MARGIN are the nominal clearance; the AI's expected tracking
+##   error is added (_xtra: ERR_GRIP x the line's grip share over the stretch alongside the car, 0 on the straights) to
+##   the pass target, the gap check against every car, the corridor (_hits, _repass: its PASS_TOL hysteresis stays on
+##   top), the running pass's alongside bound and _pass_beside; a new pass's usable range shrinks by it too (towards the
+##   verge). A running pass squeezing a gap at the edge keeps the nominal CORRIDOR_MARGIN and range.
 ## - Following (as tight as possible, owner 2026-12-08: no fixed distance or time gap): the car in the way caps the
 ##   target speed at its speed + the closing speed that can still be stopped within the bumper gap less FOLLOW_GAP,
 ##   after FOLLOW_REACT s of reaction, with FOLLOW_BRAKE of the calibrated braking deceleration x strength. The AI
@@ -116,7 +121,8 @@ const LOOK_AHEAD := 200.0          # m along the line ahead (centre to centre) i
 const LOOK_BEHIND := 80.0          # m behind (defending, blind spot, alongside)
 # --- lateral clearances: m between the cars' sides across the road (beyond both half widths)
 const CORRIDOR_MARGIN := 0.5       # a car ahead closer than this to the planned path is in the way (follow / pass)
-const PASS_MARGIN := 0.5           # kept to every car in the pass window (the car being passed: also by the alongside rule)
+const PASS_MARGIN := 0.5           # kept to every car in the pass window (the car being passed: also by the alongside rule);
+                                   # + the expected tracking error (ERR_GRIP)
 const SIDE_MARGIN := 0.6           # at least this to a car alongside (alongside rule)
 const SIDE_EXTRA := 0.3            # m added when the alongside rule moves the target (no new move for every centimetre)
 const SIDE_LONG := 3.0             # m bumper gap below which a car counts as alongside
@@ -166,6 +172,9 @@ const HURRY := 0.9                 # a running pass merge is made harder when th
 const PASS_SOFT := 0.5             # m: the pass path blends from the line onto the held lateral over +- this (a smooth max)
 const PASS_TOL := 0.2              # m: a running pass re-plans for its car (in the way, alongside) only when it comes this much
                                    # closer than PASS_MARGIN / CORRIDOR_MARGIN (a new path keeps PASS_MARGIN again)
+const ERR_GRIP := 0.3              # m added to PASS_MARGIN / CORRIDOR_MARGIN where the line uses the whole grip (x its share,
+                                   # at most 1) over the stretch alongside the car (the driver's expected tracking error) ...
+const ERR_LOOK := 1.5              # ... for a car beside: over the next this many s of travel
 const PASS_REPLAN := 2.0           # m: the pass path's window follows the estimate when it moved more than this
 # --- evading (a pass that the MOVE_GRIP merge cannot make in time, e.g. the car moved into the pass lane late)
 const EVADE_GRIP := 1.0            # the move may use this share of the grip the line's curve leaves ...
@@ -497,7 +506,8 @@ func _side_bounds(ai: AiDriver, long := SIDE_LONG, pass_car: CarModel = null) ->
 	var lo := -INF; var hi := INF; var lo_car = null; var hi_car = null
 	var v := ai.car.v_long
 	for o: Dictionary in obs:
-		var clear: float = _hw + o.hw + (PASS_MARGIN - PASS_TOL if o.car == pass_car else SIDE_MARGIN)
+		var sd := 1.0 if _my_lat >= o.lat else -1.0
+		var clear: float = _hw + o.hw + (PASS_MARGIN - PASS_TOL + _xtra(ai, o, sd) if o.car == pass_car else SIDE_MARGIN)
 		var beside: bool = absf(_my_lat - o.lat) >= _hw + o.hw
 		var closing: float = maxf((v - o.v) if o.d > 0.0 else (o.v - v), 0.0)
 		var soon: float = o.gap - 1.25 * closing * SIDE_SOON if beside else o.gap
@@ -592,7 +602,7 @@ func _keep_clear(ai: AiDriver, b: Dictionary) -> void:
 ## path keeps b over the next stretch. Set as a PASS (SIDE_ACCEL for the move at the car); false: not possible.
 func _pass_beside(ai: AiDriver, o: Dictionary, b: Dictionary, room: Vector2) -> bool:
 	var s := 1.0 if _my_lat >= o.lat else -1.0
-	var t: float = (o.hi if s > 0.0 else o.lo) + s * (_hw + o.hw + PASS_MARGIN)
+	var t: float = (o.hi if s > 0.0 else o.lo) + s * (_hw + o.hw + PASS_MARGIN + _xtra(ai, o, s))
 	if t < room.x or t > room.y: return false
 	if plan == Plan.PASS and plan_car == o.car and not _pp.is_empty() and absf(t - plan_t) < 0.05: return false
 	var v := ai.car.v_long
@@ -697,7 +707,8 @@ func _blocker(ai: AiDriver, skip: CarModel = null) -> Dictionary:
 ## Does the planned path come within the corridor of car o from the place the AI reaches it on, alongside it?
 func _hits(ai: AiDriver, o: Dictionary) -> bool:
 	var lo: float = o.lo; var hi: float = o.hi
-	var lim: float = _hw + o.hw + _corridor(o.car)
+	var lim := {-1.0: _hw + o.hw + _corridor(ai, o, -1.0), 1.0: _hw + o.hw + _corridor(ai, o, 1.0)}
+	var close := false
 	var v := maxf(ai.car.v_long, 0.0)
 	# close ahead (bumper gap within SIDE_LONG), the AI not closing on it (following at its speed: no meeting ahead to
 	# predict for) and it not moving across towards the AI faster than BESIDE_VLAT: its place now, PASS_TOL between the
@@ -706,22 +717,57 @@ func _hits(ai: AiDriver, o: Dictionary) -> bool:
 	# car's speed by the car's slow drift towards it and never got alongside (case n)
 	if o.gap <= SIDE_LONG and v - o.v < CLOSE_MIN:
 		var sd := 1.0 if o.lat > _my_lat else -1.0
-		if -sd * o.vlat <= BESIDE_VLAT: lo = o.lat; hi = o.lat; lim = _hw + o.hw + PASS_TOL
+		if -sd * o.vlat <= BESIDE_VLAT: lo = o.lat; hi = o.lat; close = true
 	var m := minf(_meet(ai, o), PASS_WINDOW_MAX)
 	var span: float = minf(2.0 * (_hl + o.hl) * v / maxf(v - o.v, CLOSE_MIN), OVERLAP_MAX)
 	var k := 0.0
 	while true:
 		var x := _plan_lat(ai, _f_ahead(ai, _f, m + k))
-		if maxf(maxf(lo - x, x - hi), 0.0) < lim: return true
+		var l: float = _hw + o.hw + PASS_TOL if close else lim[-1.0 if x < (lo + hi) * 0.5 else 1.0]
+		if maxf(maxf(lo - x, x - hi), 0.0) < l: return true
 		if k >= span: return false
 		k = minf(k + 6.0, span)
 	return false
 
-## The corridor margin against car c: CORRIDOR_MARGIN, less PASS_TOL for the car a running pass is passing (its path
-## keeps PASS_MARGIN, as much as CORRIDOR_MARGIN: without the tolerance every drift of the car's predicted place re-planned
-## the pass and the follow cap braked for a path exactly at the margin).
-func _corridor(c: CarModel) -> float:
-	return CORRIDOR_MARGIN - PASS_TOL if plan == Plan.PASS and c == plan_car else CORRIDOR_MARGIN
+## The corridor margin against car o for a path on `side` of it (+1: right): CORRIDOR_MARGIN + the AI's tracking error
+## towards it (_xtra), less PASS_TOL for the car a running pass is passing (its path keeps PASS_MARGIN + that error, as
+## much as the corridor: without the tolerance every drift of the car's predicted place re-planned the pass and the
+## follow cap braked for a path exactly at the margin).
+func _corridor(ai: AiDriver, o: Dictionary, side: float) -> float:
+	var m := CORRIDOR_MARGIN + _xtra(ai, o, side)
+	return m - PASS_TOL if plan == Plan.PASS and o.car == plan_car else m
+
+## Margin added to PASS_MARGIN / CORRIDOR_MARGIN for a path beside car o (owner 2026-12-08: the margins are the nominal
+## clearance; the AI's own tracking inaccuracy comes on top): the error expected from the line's grip use over the stretch
+## the AI is alongside it (_err_exp; cached per tick in the perception entry). Straights: about 0, corners at the grip:
+## ERR_GRIP. Not the measured error (AiDriver.dbg.err, tried 2026-12-08 as a 1 s peak per side): it lags (on AL2 386 ...
+## 390 it grows from 0 to 0.9 m within 0.3 s, as the AI comes alongside), and the jumps of the reference at plan changes
+## (a pass ending: 1 m for 0.5 s on a straight) made the straights wide (case n: no pass, case r: 6 moves). `side`: the
+## side of the car the path is on (+1: right; the expected error has no side).
+func _xtra(ai: AiDriver, o: Dictionary, side: float) -> float:
+	if not o.has("ex"):
+		var x0 := 0.0; var x1 := clampf(1.25 * absf(ai.car.v_long) * ERR_LOOK, 20.0, 60.0)
+		if o.d > 0.0 and o.gap > 0.0:
+			var xs := _pass_xs(ai, o)
+			x0 = xs.x; x1 = maxf(xs.y, x0 + 6.0)
+		o.ex = _err_exp(ai, x0, x1)
+	return o.ex
+
+## The tracking error expected over line metres x0 ... x1 ahead: ERR_GRIP x the largest share of the grip the line uses
+## there at the profile's speed (|curvature| v^2 / (strength x the calibrated lateral limit), at most 1). Driving alone
+## (CZR1 AL2, Viper AL1) the error's 99th percentile is 0.35 ... 0.65 m on the straights and 0.75 ... 1.1 m in corners at
+## the grip.
+func _err_exp(ai: AiDriver, x0: float, x1: float) -> float:
+	var r := ai.road
+	var f := _f_ahead(ai, _f, x0)
+	var i := int(floorf(f)); var x := x0; var u := 0.0
+	while x <= x1:
+		var n := r.node(i)
+		var vp := ai.profile_at(float(i))
+		u = maxf(u, absf(ai.curv[n]) * vp * vp / maxf(ai.strength * ai.lat_limit(vp), 1.0))
+		if not r.closed and i >= r.count - 1: break
+		x += ai.slen[n]; i += 1
+	return ERR_GRIP * minf(u, 1.0)
 
 ## Lateral distance (m) of x from the stretch car o sweeps until the AI reaches it ([lo, hi]; 0 inside).
 static func _off(o: Dictionary, x: float) -> float:
@@ -786,7 +832,7 @@ func _repass(ai: AiDriver, b: Dictionary) -> void:
 	if o.is_empty() or o.d <= 0.0 or o.gap <= 0.0: return
 	var bl := _blocker(ai)
 	if bl.is_empty() or not _near(ai, bl): return
-	if bl.car != plan_car or _off(bl, plan_t) < _hw + bl.hw + _corridor(bl.car):
+	if bl.car != plan_car or _off(bl, plan_t) < _hw + bl.hw + _corridor(ai, bl, _side(bl, plan_t)):
 		_try_pass(ai, b, true)
 
 ## Held up behind car o (owner 2026-12-08: then a gap is looked for every tick and taken regardless of PASS_DV): its
@@ -910,6 +956,10 @@ func _try_pass(ai: AiDriver, b: Dictionary, again := false) -> void:
 	var t_chk: float = (maxf(bl.gap, 0.0) + 2.0 * bl.hl) / (1.25 * plan_close) + PASS_DEPTH_T
 	var s_chk: float = s_end if bl.kind == Kind.TRAFFIC else minf(1.25 * vp * t_chk, s_end)
 	var room := _room(ai, _f, s_chk)
+	# the expected tracking error (_xtra) applies towards the verge too: the usable range less it
+	var xe := _xtra(ai, bl, 1.0)
+	var room_t := room                      # (a running pass's squeeze at the edge: the nominal range and margin)
+	if not again and room.y - room.x > 2.0 * xe: room_t = Vector2(room.x + xe, room.y - xe)
 	# the side the next corner after the car prefers: its inside (left turn: left = smaller lateral), the outside if long
 	var pref := 0.0
 	var cn := _next_corner(ai, bl.f, CORNER_LOOK)
@@ -929,12 +979,13 @@ func _try_pass(ai: AiDriver, b: Dictionary, again := false) -> void:
 	for o: Dictionary in obs:
 		if o.d < -(_hl + o.hl) - 2.0 or o.d > s_end: continue
 		for side in [-1.0, 1.0]:
-			var t: float = (o.hi if side > 0.0 else o.lo) + side * (_hw + o.hw + PASS_MARGIN)
+			# PASS_MARGIN + the AI's tracking error towards that car (_xtra)
+			var t: float = (o.hi if side > 0.0 else o.lo) + side * (_hw + o.hw + PASS_MARGIN + _xtra(ai, o, side))
 			# a running pass may squeeze a gap to CORRIDOR_MARGIN at the edge of the room (a car moving over late)
 			var margin := PASS_MARGIN
 			if again: t = clampf(t, room.x, room.y); margin = CORRIDOR_MARGIN
-			if t < room.x or t > room.y or t < b.lo or t > b.hi: continue
-			if not _clear_of_all(t, v, s_end, margin, vp, t_chk): continue
+			if t < room_t.x or t > room_t.y or t < b.lo or t > b.hi: continue
+			if not _clear_of_all(ai, t, v, s_end, margin, vp, t_chk, not again): continue
 			# the pass path: the line, pushed towards that side just as far as t needs while near / alongside the car,
 			# faded in before the meeting (gently when there is the distance, else from the car on, harder)
 			var pp := _pass_new(ai, t, _side(bl, t), xs, v, now)
@@ -959,7 +1010,7 @@ func _try_pass(ai: AiDriver, b: Dictionary, again := false) -> void:
 		# started and ended passes in turn: scenario e); a running pass looks again next tick, and when the car moves
 		# into its target it holds where the AI is (it does not steer into the car's way)
 		if not again: _nogap = REPLAN_TICKS
-		elif _off(bl, plan_t) < _hw + bl.hw + CORRIDOR_MARGIN:
+		elif _off(bl, plan_t) < _hw + bl.hw + CORRIDOR_MARGIN + _xtra(ai, bl, _side(bl, plan_t)):
 			var hold := clampf(_my_lat, room.x, room.y)
 			if absf(hold - plan_t) > 0.3: _set_plan(ai, Plan.PASS, hold, bl.car, SIDE_ACCEL)
 		why = "no room to pass"
@@ -975,12 +1026,14 @@ func _try_pass(ai: AiDriver, b: Dictionary, again := false) -> void:
 	if best_a > amax: _evade_capture(ai, best_a)
 	if not again: passes += 1; _held_pass = up
 
-## Lateral t keeps PASS_MARGIN to every car in the pass window and no faster car comes from behind there. The window:
-## a TRAFFIC car up to s_end (line m); a RACER only when the AI (at vp) is alongside it within t_chk s (the depth of the
-## gap against racers: until the AI is level with the car it passes + PASS_DEPTH_T), or it is beside / close already.
-func _clear_of_all(t: float, v: float, s_end: float, margin := PASS_MARGIN, vp := 0.0, t_chk := INF) -> bool:
+## Lateral t keeps PASS_MARGIN (+ the AI's tracking error towards each car, _xtra) to every car in the pass window and
+## no faster car comes from behind there. The window: a TRAFFIC car up to s_end (line m); a RACER only when the AI (at
+## vp) is alongside it within t_chk s (the depth of the gap against racers: until the AI is level with the car it passes
+## + PASS_DEPTH_T), or it is beside / close already.
+func _clear_of_all(ai: AiDriver, t: float, v: float, s_end: float, margin := PASS_MARGIN, vp := 0.0, t_chk := INF,
+		err := true) -> bool:
 	for o: Dictionary in obs:
-		var near: bool = _off(o, t) < _hw + o.hw + margin - 0.01
+		var near: bool = _off(o, t) < _hw + o.hw + margin + (_xtra(ai, o, _side(o, t)) if err else 0.0) - 0.01
 		if not near: continue
 		if o.d >= -(_hl + o.hl) - 2.0 and o.d <= s_end:
 			if o.kind == Kind.TRAFFIC or o.d <= 0.0 or o.gap <= 1.25 * maxf(vp - o.v, 0.0) * t_chk + SIDE_LONG: return false

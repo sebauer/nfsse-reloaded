@@ -937,6 +937,35 @@ line would add nothing there). AL2 (CZR1, a car in the middle 3 m/s below the AI
 s on one side, 0 side changes, no path cap below the car's speed (before 12.1 s, 2 changes; off-centre 11.0 s vs 13.6
 s and 9 contacts).
 
+**Margin rule** (2026-12-08, owner: `PASS_MARGIN` 0.5 m stays the nominal clearance, the AI's own tracking inaccuracy
+comes on top; straights tight, corners a bit more room). Since the throttle friction circle (e03b5bb) the AI no longer
+slid at AL2 355 ... 360, so case q's first pass plan held and passed on the right through the S-bend at nodes 384 ...
+393; there the driver's error to the pass path was 0.8 ... 0.9 m towards the car (alone 0.56 m), more than the margin:
+8 contacts, side gap −0.04 m. Now `_xtra` adds the **expected** tracking error: `ERR_GRIP` 0.3 m × the largest share
+of the grip the racing line uses over the stretch the AI is alongside the car (|curvature| × v² / (strength × the
+calibrated lateral limit) at the profile's speed, at most 1; from the meeting to the pass window's end, `_pass_xs`; a
+car beside: the next `ERR_LOOK` 1.5 s of travel). About 0 on the straights, 0.3 m at the grip. Driving alone (CZR1 /
+Viper on AL1 / AL2) the error's 99th percentile is 0.35 ... 0.65 m on the straights and 0.75 ... 1.1 m in corners at
+the grip; its mean rises less (0.05 → 0.25 m). Added consistently: the pass target (`PASS_MARGIN` + it), the gap check
+against every car in the window (`_clear_of_all`), the corridor (`_hits`, `_repass`: `CORRIDOR_MARGIN` + it, less
+`PASS_TOL` for the running pass's car, so the hysteresis against re-plan flip-flop is unchanged: case a 5 moves), the
+running pass's alongside bound and `_pass_beside`, and the "no gap: hold" test. A new pass's usable range shrinks by
+it towards the verges too (a wider pass otherwise ran onto the shoulder more often). A running pass squeezing a gap at
+the edge of the room keeps the nominal `CORRIDOR_MARGIN` and range (with the error added there, case i lost its gap,
+held, and the reference ran onto the shoulder, 21 ticks).
+Not taken: the **measured** error (`AiDriver.dbg.err`, a 1 s peak per side towards the car). It lags: at AL2 386 ... 390
+it grows from 0 to 0.9 m within 0.3 s, as the AI comes alongside. And the reference jumps at plan changes (a pass
+ending: 1 m for 0.5 s on a straight), so the straights got wide: case n faster no longer passed, case r 6 moves, case j
+0.6 s braked 49.8 → 46.4 m/s; on the q sweep below it had more contacts than without it. Nor `ERR_GRIP` 0.4 ... 0.6: in
+the S-bend the error grows with the push (at node 320 with 0.6: target +3.3 m instead of +2.7, error 1.3 m), so a larger
+margin did not clear it there but put more passes onto the shoulder.
+Sweep (case q from nodes 280 ... 340 every 5, both laterals, 26 runs): before 25 contacts in 4 runs and 22 shoulder ticks;
+now 4 contacts (node 320, the S-bend, side gap −0.02 m) and 17 shoulder ticks (315: 3, 325: 14). Case q from node 300
+(the owner's scenario; at 320 since e03b5bb because of the old driver slide): middle 11.5 s, side gap 0.78 m (before
+0.21 m), off-centre 12.0 s, 0 contacts. Other cases: b side gap 0.24 → 0.43 m, h 0.41 → 0.57 m, k 3.30 / 3.48 / 3.50 →
+3.35 / 3.48 / 3.60 m, r 1.07 → 0.97 m (pass started 4.50 s, 0.03 s after the gap opened); i passed after 8.4 s (7.4),
+v min 32.7 m/s (83 % of 39.2; 39.1), 3 light contacts (0; light ones allowed in i); the others unchanged.
+
 **Speed.** The profile stays the racing line's; caps only where needed (`rc.cap` / `rc.cap_dec` in `inputs()`: the
 target speed and the brake's feed-forward deceleration):
 - following the car in the way (`_blocker` above: only when the planned path really runs into it), as tight as
@@ -1170,6 +1199,8 @@ in the 60 s. The other cases (`verify/ai_racecraft.gd`): a ... m unchanged in ou
 | `PASS_MARGIN` | 0.5 m | gap kept to the cars in a pass (1.0 until 2026-12-08) |
 | `PASS_SOFT` | 0.5 m | pass path: the push off the line is a smooth max(0, ·) over this |
 | `PASS_TOL` | 0.2 m | pass hysteresis: its own car is in the way / out of its alongside bound only this far inside the margins |
+| `ERR_GRIP` | 0.3 m | margin rule: the expected tracking error added to `PASS_MARGIN` / `CORRIDOR_MARGIN`, × the line's grip share alongside the car |
+| `ERR_LOOK` | 1.5 s | ... for a car beside: the stretch of the next this many s of travel |
 | `PASS_REPLAN` | 2 m | pass path rebuilt when the meeting place or the return point moved this far; fade-ins shorter than this: the rejoin |
 | `LAT_JUMP` | 1 m | perception: a lateral change per tick at least this (a reset, a crash) falls back to the velocity across |
 | `SIDE_MARGIN` / `SIDE_EXTRA` | 0.6 / 0.3 m | alongside: gap kept at least; added when the rule moves the target |
@@ -1272,11 +1303,12 @@ below 20 m/s (9.3 at 15 m/s, really 15 ... 17). `strength` 0.85 costs 8 % corner
   steering; the gravel exit only starts once the push lets go. An `offset` beyond the edges is clamped, not merged.
 - Racecraft ("Racecraft") predicts a car ahead's lateral move from its lateral speed only (capped, the stretch from
   where it could stop to there; no lateral acceleration, so a lane change ending is seen late), takes a constant
-  target lateral per alongside plan (a pass is a shifted racing line since 2026-12-08), and knows no slipstream. With
-  `PASS_MARGIN` 0.5 m the driver's own tracking errors matter: at AL2 nodes 355 ... 365 the driver alone runs up to
-  2.4 m off its line (cutting early); a pass alongside a car in the middle of the road there (car appearing at node
-  300) had 15 contacts (before, with 1 m: 0, but 2 side changes and 12.6 s), case q starts at 320 for that reason. A
-  car at AL2 230 is passed only after 17 ... 20 s (several pass plans, the path cap below the car's speed for 7 ... 15
-  ticks). In the air (and crashed) it drops its plan, so a cut just before a crest can still end in a contact.
+  target lateral per alongside plan (a pass is a shifted racing line since 2026-12-08), and knows no slipstream. The
+  margin rule adds only the *expected* tracking error (`ERR_GRIP`); on a pass path through an S-bend at the grip the
+  driver's error can be larger and grows with the push: a car in the middle of AL2 appearing at node 320 is still
+  touched in the S-bend 384 ... 393 (4 contacts, side gap −0.02 m), and from 325 the pass runs onto the shoulder
+  after the car (14 ticks) (see "Margin rule"). A car in the middle at AL2 230 is passed only after 20.4 s (4 pass
+  plans, the path cap below the car's speed for 14 ticks, 27 shoulder ticks; before the margin rule the same, 20.3 s);
+  1 m off-centre now 11.0 s (before 19.0 s). In the air (and crashed) it drops its plan, so a cut just before a crest can still end in a contact.
   A contact itself is handled by the rejoin (the reference follows the push and merges back).
 - The opponent's model ignores the tunnel look (`set_daylight`) and live changes of the car material settings.

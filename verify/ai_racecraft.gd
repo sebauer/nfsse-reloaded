@@ -84,7 +84,10 @@ extends SceneTree
 #                 AI stayed behind him in the middle of AL2 although it could squeeze by; the pass target was a constant
 #                 lateral, its path cap dropped the AI to the car's speed in the corners and it switched sides 3 times).
 #                 Expect: passed within Q_PASS_T s of the car's appearance, at most Q_SWITCH side changes, no racecraft path
-#                 cap below the car's speed + Q_CAP_DV while near it, 0 contacts, no shoulder / wall / recovery
+#                 cap below the car's speed + Q_CAP_DV while near it, 0 contacts, no shoulder / wall / recovery. From node
+#                 300 again since the margin rule adds the AI's expected tracking error (AiRacecraft.ERR_GRIP, 2026-12-08);
+#                 at 320 the pass through the S-bend 384 ... 393 still touches the car (known limit). --qnode= / --qlat=:
+#                 another start node / only this lateral (exploration)
 #   r  gap opens  two cars abreast (as c: no room beside them) R_GAP m ahead on the AL1 10 m road (from node R_NODE),
 #                 at the AI's start speed R_V (not PASS_DV slower than the AI: only being held up behind them triggers
 #                 the pass); after R_T0 s they drift R_SHIFT m across together within R_DRIFT s, which opens a tight gap
@@ -147,12 +150,14 @@ const P_ATT_NODE := 990            # p: fast attacker: the AI's start ...
 const P_ATT_GAP := 28.0            # ... the attacker this many m behind (bumper gap) ...
 const P_ATT_DV := 4.0              # ... and this many m/s faster
 const P_ATT_END := 1075
-const Q_NODE := 320                # q: AL2, the car appears here (the AI Q_BEHIND nodes behind it) ...
+const Q_NODE := 300                # q: AL2, the car appears here (the AI Q_BEHIND nodes behind it; the owner's scenario;
+                                   # 320 from e03b5bb until the margin rule's ERR_GRIP, 2026-12-08) ...
 const Q_BEHIND := 12               # (driven from the grid alone, about 30 m behind the car when it appears) ...
 const Q_LAT := 0.0                 # ... at this lateral from the middle of the 10 m road ...
 const Q_LAT_OFF := 1.0             # ... (variant: slightly off-centre)
 const Q_DV := 3.0                  # ... this many m/s below the AI's speed profile at its place (at most the AI's speed - this)
-const Q_PASS_T := 12.0             # s: passed (10 m behind the AI) within this from the car's appearance (2026-12-08: 11.3 / 11.0 s; before the pass path 12.1 / 13.6 s)
+const Q_PASS_T := 12.5             # s: passed (10 m behind the AI) within this from the car's appearance (from node 300 with
+                                   # ERR_GRIP, 2026-12-08: 11.5 / 12.0 s; from 320: before the pass path 12.1 / 13.6 s, then 11.3 / 11.0)
 const Q_SWITCH := 1                # at most this many changes of the pass's side
 const Q_CAP_DV := 1.0              # a racecraft path cap below the car's speed + this while near it: capped down to its speed
 const R_NODE := 380                # r: the AI's start (AL1 10 m road; at R_V0, settled alone) ...
@@ -174,6 +179,8 @@ var cut_t := CUT_T                 # --cutt=: j / k with this move time instead
 var cut_at := 0.0                  # --at=: j / k with the car starting here instead
 var cut_accel := CUT_ACCEL         # --cuta=: j / k with this lateral acceleration limit of the car's move instead
 var cut_beside := CUT_BESIDE       # --beside=: j / k with the car this far beside the AI's line (0: on it)
+var q_node := Q_NODE               # --qnode=: q with the car appearing at this node instead (exploration)
+var q_lats: Array = [Q_LAT, Q_LAT_OFF]   # --qlat=: q with only this lateral from the middle
 
 ## A scripted car: kinematic along the road.
 class Puppet:
@@ -222,6 +229,8 @@ func _init() -> void:
 		if a.begins_with("--at="): cut_at = float(a.substr(5))
 		if a.begins_with("--beside="): cut_beside = float(a.substr(9))
 		if a.begins_with("--cuta="): cut_accel = float(a.substr(7))
+		if a.begins_with("--qnode="): q_node = int(a.substr(8))
+		if a.begins_with("--qlat="): q_lats = [float(a.substr(7))]
 	if not ok: print("ai_racecraft: tracks/AL1 missing")
 	else:
 		if only in ["", "a"]: ok = _straight() and ok
@@ -248,8 +257,8 @@ func _init() -> void:
 		if only in ["", "o"]: ok = _pull_away() and ok
 		if only in ["", "p"]: ok = _crest_follow() and ok
 		if only in ["", "p"]: ok = _crest_attack() and ok
-		if only in ["", "q"]: ok = _al2_mid(Q_LAT) and ok
-		if only in ["", "q"]: ok = _al2_mid(Q_LAT_OFF) and ok
+		for ql in q_lats:
+			if only in ["", "q"]: ok = _al2_mid(ql) and ok
 		if only in ["", "r"]: ok = _gap_opens() and ok
 	if args.has("--check"):
 		print("ai_racecraft: %s (expect a: pass on the straight, b: pass or wait before a corner, c: follow two cars abreast tight, no stop, d: no steering into a car alongside, e: honk behind the player only, lengths 5..19 ticks, one at a time, series <= 2.5 s at least 6 s apart, quiet once they pull away, f: defend once to the inside, no weaving, off = on the line, w: Opponent.prepare gives the AI the player's car, g / h / i: around a braking / standing car, speed kept above 60 %%, j / k: a car moving into the pass lane 1.0 / 0.6 / 0.3 s before: another gap, speed kept above 90 %% (1.0 / 0.6 s), i: light contacts allowed, no squeeze lift / brake while ahead, l: squeezed slowly against the verge, level (ahead): holds the edge on the throttle, light contacts only, speed kept, m: a fast cut-in beside, the AI behind: lift and at most the minimal impulse, speed lost <= SQUEEZE_LOSS; ahead: throttle held, n: a car cutting in just ahead: faster: no braking, slower: passed, o: behind a car pulling away: no pass, on its path, p: a follower gets a defence that costs nothing (at least one move, speed as alone, no racecraft braking, at most one move per corner), a fast attacker is defended within the grip budget; no racecraft cap while defending, brake as alone, q: a car in the middle of AL2 passed within Q_PASS_T s, at most one side change, no path cap below its speed, r: held behind two cars abreast, a gap opens: the pass starts within R_REACT s, past without contact; 0 contacts (i / l / m: light ones allowed, no crash), never on the shoulder, no NaN, no walls, no recovery)" % ("PASS" if ok else "FAIL"))
@@ -330,8 +339,8 @@ func _tick(ai: AiDriver, pups: Array, col: CarCollision, run: Run) -> void:
 	if trace and (run.ticks % 5 == 0 or c.brake_pos > 0):
 		var ps := ""
 		for p: Puppet in pups: ps += " | d %5.1f lat %5.2f v %4.1f" % [AiRacecraft._dist(ai, ai.car_f(), ai.node_f(p.car)), road.lateral(p.car.segment, p.car.pos), p.v]
-		print("    t %5.1f seg %4d v %5.1f brk %3d lat %5.2f line %5.2f c %d%s  %s" % [run.ticks / 30.0, c.segment, c.v_long, c.brake_pos, my,
-			AiRacecraft._line_at(ai, ai.car_f()), run.contacts, ps, ai.rc.text()])
+		print("    t %5.1f seg %4d v %5.1f brk %3d lat %5.2f line %5.2f err %+5.2f kff %+.4f c %d%s  %s" % [run.ticks / 30.0, c.segment, c.v_long, c.brake_pos, my,
+			AiRacecraft._line_at(ai, ai.car_f()), float(ai.dbg.get("err", 0.0)), float(ai.dbg.get("kff", 0.0)), run.contacts, ps, ai.rc.text()])
 
 func _common(ai: AiDriver, run: Run) -> bool:
 	return run.contacts == 0 and _common_light(ai, run)
@@ -884,8 +893,8 @@ func _al2_mid(lat: float) -> bool:
 	var czr: Dictionary = JSON.parse_string(FileAccess.get_file_as_string("res://cars/CZR1.json"))
 	var ai := _ai(0, 0.0, true, czr, AiDriver.STRENGTH_DEFAULT)
 	Opponent.grid(ai.car, road, 0.5); ai.restart()         # from the grid, alone, to Q_BEHIND nodes before the car
-	while ai.car.segment < Q_NODE - Q_BEHIND: ai.tick()
-	var p := Puppet.new(pbs, road, float(Q_NODE), _mid(float(Q_NODE)) + lat, maxf(ai.car.v_long - Q_DV, 10.0))
+	while ai.car.segment < q_node - Q_BEHIND: ai.tick()
+	var p := Puppet.new(pbs, road, float(q_node), _mid(float(q_node)) + lat, maxf(ai.car.v_long - Q_DV, 10.0))
 	_start(ai, [p])
 	var col := CarCollision.new(); var run := Run.new()
 	var t_pass := -1.0; var d0 := _d(ai, p); var side := 0.0; var switches := 0; var capped := 0; var vmin := INF
@@ -910,7 +919,7 @@ func _al2_mid(lat: float) -> bool:
 	road = al1
 	var ok := _common(ai, run) and t_pass > 0.0 and t_pass <= Q_PASS_T and switches <= Q_SWITCH and capped == 0
 	print("q AL2 mid (CZR1, a car %+.1f m from the middle of the road %.0f m ahead from node %d, %.0f m/s below the AI's profile): passed after %.1f s (<= %.1f), pass plans %d, side changes %d (<= %d), path cap below the car's speed + %.0f m/s %d ticks, AI speed - the car's speed while near min %+.1f m/s, side gap min %.2f m, AI v min %.1f m/s, %s: %s" % [
-		lat, d0, Q_NODE, Q_DV, t_pass, Q_PASS_T, plans, switches, Q_SWITCH, Q_CAP_DV, capped, vmin, run.side_gap, run.vmin,
+		lat, d0, q_node, Q_DV, t_pass, Q_PASS_T, plans, switches, Q_SWITCH, Q_CAP_DV, capped, vmin, run.side_gap, run.vmin,
 		_flags(ai, run), "ok" if ok else "FAIL"])
 	return ok
 
