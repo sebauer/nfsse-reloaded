@@ -776,7 +776,23 @@ curvature is the one of the path at that lateral, `k_lat`). Every change (start,
 the reference at the car to the rejoin (`AiDriver.rc_jump`, the quintic merge of "Rejoin") with the lateral budget
 `MOVE_ACCEL` (3 m/s²; `SIDE_ACCEL` 6 for moves away from a car alongside; a pass as hard as it must be, below). Why not `offset`: `offset` is relative
 to the racing line, and the line swings over the whole road on the straights (AL1 nodes 470 ... 560: +3.3 to −3.7
-m), so a constant offset does not hold a place beside a car; `offset` is still added under no plan. Kinds:
+m), so a constant offset does not hold a place beside a car; `offset` is still added under no plan.
+**In the air, crashed, at the start** (`hold`, launching) racecraft does nothing: no perception, no moves, no cap.
+A plan running then (since 2026-12-09):
+- over a **hop** of fewer than `REJOIN_AIR_TICKS` 4 ticks in the air it **stays**, frozen: the reference keeps the
+  plan's path, and on the ground the plan goes on. The driver captures nothing after such a hop ("Rejoin"), so the
+  plan must not go either;
+- in a **real flight** (from the 4th tick), a crash, or at the start it **ends like every plan** (`_set_plan`): the
+  reference merges on from where it was to the line, a defence sets its lock (`_def_lock`: one move per attack), the
+  lazy line may keep the side. The driver's rejoin then takes the car back from where it comes down, as before (after a
+  flight what the flight moved it, after a crash all of it, beyond `REJOIN_TRIGGER`).
+
+Before, any tick in the air dropped the plan directly (`plan = NONE`, no merge): a 1 ... 3 tick hop during a pass
+snapped the reference to the racing line (case x: 1.5 m in one tick), and since no capture follows a hop the next pass
+plan merged from the line instead of from the car, i.e. first towards the car being passed; a defence dropped that way
+skipped its lock. `verify/ai_racecraft.gd` x (the pass of case a, the AI forced into the air for 2 / 6 ticks with the
+pass path 1.5 m off the line): the plan stays / ends, the reference at the car moves at most 0.27 / 0.12 m in a tick
+(the path's own slope; before 1.51 / 1.78 m). Kinds:
 - **pass**: the racing line, pushed beside the car ahead only as far as the margin needs, until `RETURN_GAP` 4 m +
   `RETURN_T` 0.3 s × v past it, then back to the line (see "Pass path" below; on a
   full-throttle stretch it keeps the pass lane until the window before the next corner, see "Lazy line");
@@ -1429,7 +1445,7 @@ below 20 m/s (9.3 at 15 m/s, really 15 ... 17). `strength` 0.85 costs 8 % corner
   touched in the S-bend 384 ... 393 (4 contacts, side gap −0.02 m), and from 325 the pass runs onto the shoulder
   after the car (14 ticks) (see "Margin rule"). A car in the middle at AL2 230 is passed only after 20.4 s (4 pass
   plans, the path cap below the car's speed for 14 ticks, 27 shoulder ticks; before the margin rule the same, 20.3 s);
-  1 m off-centre now 11.0 s (before 19.0 s). In the air (and crashed) it drops its plan, so a cut just before a crest can still end in a contact.
+  1 m off-centre now 11.0 s (before 19.0 s). In a flight of 4 ticks or more (and crashed) it ends its plan and reacts to nothing while in the air, so a cut just before a crest can still end in a contact (a shorter hop keeps the plan, frozen: see "Plans").
   A contact itself is handled by the rejoin (the reference follows the push and merges back).
 - Rubber band neutral while the AI is behind: when it goes neutral (the player crashed, slower than `RB_PLAYER_STAND`
   2 m/s, or finished) the behind grip boost (`CarModel.grip_scale`) decays with `rb_tau` 0.5 s, so within about 1 s,

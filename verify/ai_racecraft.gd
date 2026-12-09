@@ -6,6 +6,12 @@ extends SceneTree
 # AI's contact() for its contacts). The AI first drives SETTLE_TICKS alone from its place on the line, then the
 # scripted cars appear relative to it.
 #   a  straight   a car on the AI's line at 30 m/s ahead on the straight (nodes 230 ...): the AI passes, 0 contacts
+#   x  hop        as a; once the pass path is X_SHIFT m off the line the AI is in the air for 2 / 6 ticks (X_AIR;
+#                 CarModel.on_ground forced false before those ticks: a hop cannot be placed with the kinematic cars and
+#                 the track data): 2 (a hop, below AiDriver.REJOIN_AIR_TICKS): the plan stays (the same pass, no plan
+#                 change); 6 (a flight): it ends; either way the steering reference at the car moves at most X_JUMP m in
+#                 one tick until X_WATCH ticks after (before 2026-12-09 the plan was dropped without a merge on the first
+#                 tick in the air: 1.5 / 1.8 m), passed, 0 contacts
 #   b  corner     a car on the AI's line at 30 m/s just before the right-hander at node 1055: passes or waits, 0 contacts
 #   c  narrow     two cars side by side at 25 m/s on the 10 m road (nodes 390 ...), no room beside them: the AI follows
 #                 tight (bumper gap at the end FOLLOW_GAP_MIN ... FOLLOW_GAP_MAX m; before 2026-12-08 it kept 4 m + 0.5 s
@@ -136,7 +142,7 @@ extends SceneTree
 #   on it (it cuts into the AI's line), --cutt= / --cuta= move time / lateral acceleration limit.
 # Scripted cars head along their own path (a lateral move shows in their velocity, as a driven car's would).
 # Everywhere: no NaN, no wall ticks, no recovery, never on the shoulder; 0 contacts except i / l / m (light ones). --check: PASS / FAIL with the values.
-#   Godot --headless --path . -s res://verify/ai_racecraft.gd -- [--check] [--trace] [--case=a|b|c|d|v|e|f|w|g|h|i|j|k|l|m|n|o|p|q|r|s|t|u]
+#   Godot --headless --path . -s res://verify/ai_racecraft.gd -- [--check] [--trace] [--case=a|x|b|c|d|v|e|f|w|g|h|i|j|k|l|m|n|o|p|q|r|s|t|u]
 const SETTLE_TICKS := 60
 const FOLLOW_GAP_MIN := 0.2
 const FOLLOW_GAP_MAX := 3.0
@@ -202,6 +208,10 @@ const P_F_GAP := 4.8               # p f: ... held this far behind (bumper gap):
 const P_F_NEAR := 3.5              # ... and this far: not ("nose")
 const P_G_GAP := 14.0              # p g: it starts this far behind (bumper gap) ...
 const P_G_OUT := 3.0               # ... and pulls out this far to the left (clear of the AI when it goes past)
+const X_AIR := [2, 6]              # x: ticks in the air: a hop (below AiDriver.REJOIN_AIR_TICKS), a flight
+const X_SHIFT := 1.5               # x: ... from where the pass path is this far off the racing line (m)
+const X_JUMP := 0.5                # x: the reference at the car moves at most this much in one tick (m) ...
+const X_WATCH := 15                # ... until this many ticks after the air ticks
 const V_AHEAD := 150.0             # v: the two standing cars this far ahead of the AI (40 m/s) ...
 const V_SECONDS := 22.0            # ... the run's length ...
 const V_WAIT := 10.0               # ... of which the AI must stand behind them at least this long, without a recovery
@@ -323,6 +333,8 @@ func _init() -> void:
 	if not ok: print("ai_racecraft: tracks/AL1 missing")
 	else:
 		if only in ["", "a"]: ok = _straight() and ok
+		for xa: int in X_AIR:
+			if only in ["", "x"]: ok = _hop(xa) and ok
 		if only in ["", "b"]: ok = _corner() and ok
 		if only in ["", "c"]: ok = _narrow() and ok
 		if only in ["", "d"]: ok = _alongside() and ok
@@ -358,7 +370,7 @@ func _init() -> void:
 		for us: float in [1.0, -1.0]:
 			if only in ["", "u", "ub"]: ok = _alongside_line(us) and ok
 	if args.has("--check"):
-		print("ai_racecraft: %s (expect a: pass on the straight, b: pass or wait before a corner, c: follow two cars abreast tight, no stop, d: no steering into a car alongside, v: behind two standing cars that block the road it waits (no recovery, no contact), recover() goes ahead of them, e: honk behind the player only, lengths 5..19 ticks, one at a time, series <= 2.5 s at least 6 s apart, quiet once they pull away, f: at most one defend, no weaving, off = on the line, w: Opponent.prepare gives the AI the player's car, g / h / i: around a braking / standing car, speed kept above 60 %%, j / k: a car moving into the pass lane 1.0 / 0.6 / 0.3 s before: another gap, speed kept above 90 %% (1.0 / 0.6 s), i: light contacts allowed, no squeeze lift / brake while ahead, l: squeezed slowly against the verge, level (ahead): holds the edge on the throttle, light contacts only, speed kept, m: a fast cut-in beside, the AI behind: lift and at most the minimal impulse, speed lost <= SQUEEZE_LOSS; ahead: throttle held, n: a car cutting in just ahead: faster: no braking, slower: passed, o: behind a car pulling away: no pass, on its path, p: the door-closing defence: none against a follower in the track, one to the inside against a follower heading there or a fast attacker detected early (done by the braking point), none against a fast attacker at the rear, one on the straight against a pull-out (no second move), a close attacker closing at 3 m/s: defended only while its nose stays 3 m behind when the move is done, q: a car in the middle of AL2 passed within Q_PASS_T s, at most one side change, no path cap below its speed, r: held behind two cars abreast, a gap opens: the pass starts within R_REACT s, past without contact, s: a car on the inside of a corner, the AI a bit faster: no outside pass that loses speed there, no path cap, passed on the exit, t: a whole lap of AL1 / AL2 with a close follower in the track: no defend, the path as alone, u: a close follower beside the AI's track (AL1 520 ... 700, AL2 lap, defend off): not alongside, no side move, the path as alone; 0 contacts (i / l / m: light ones allowed, no crash), never on the shoulder, no NaN, no walls, no recovery)" % ("PASS" if ok else "FAIL"))
+		print("ai_racecraft: %s (expect a: pass on the straight, x: a hop during the pass keeps the plan, a flight ends it, the reference never jumps, b: pass or wait before a corner, c: follow two cars abreast tight, no stop, d: no steering into a car alongside, v: behind two standing cars that block the road it waits (no recovery, no contact), recover() goes ahead of them, e: honk behind the player only, lengths 5..19 ticks, one at a time, series <= 2.5 s at least 6 s apart, quiet once they pull away, f: at most one defend, no weaving, off = on the line, w: Opponent.prepare gives the AI the player's car, g / h / i: around a braking / standing car, speed kept above 60 %%, j / k: a car moving into the pass lane 1.0 / 0.6 / 0.3 s before: another gap, speed kept above 90 %% (1.0 / 0.6 s), i: light contacts allowed, no squeeze lift / brake while ahead, l: squeezed slowly against the verge, level (ahead): holds the edge on the throttle, light contacts only, speed kept, m: a fast cut-in beside, the AI behind: lift and at most the minimal impulse, speed lost <= SQUEEZE_LOSS; ahead: throttle held, n: a car cutting in just ahead: faster: no braking, slower: passed, o: behind a car pulling away: no pass, on its path, p: the door-closing defence: none against a follower in the track, one to the inside against a follower heading there or a fast attacker detected early (done by the braking point), none against a fast attacker at the rear, one on the straight against a pull-out (no second move), a close attacker closing at 3 m/s: defended only while its nose stays 3 m behind when the move is done, q: a car in the middle of AL2 passed within Q_PASS_T s, at most one side change, no path cap below its speed, r: held behind two cars abreast, a gap opens: the pass starts within R_REACT s, past without contact, s: a car on the inside of a corner, the AI a bit faster: no outside pass that loses speed there, no path cap, passed on the exit, t: a whole lap of AL1 / AL2 with a close follower in the track: no defend, the path as alone, u: a close follower beside the AI's track (AL1 520 ... 700, AL2 lap, defend off): not alongside, no side move, the path as alone; 0 contacts (i / l / m: light ones allowed, no crash), never on the shoulder, no NaN, no walls, no recovery)" % ("PASS" if ok else "FAIL"))
 		quit(0 if ok else 1)
 		return
 	quit()
@@ -476,6 +488,40 @@ func _straight() -> bool:
 	var ok := t_pass > 0.0 and _common(ai, run)
 	print("a straight AL1 (car 60 m ahead at 30 m/s on the AI's line): passed after %.1f s, side gap min %.2f m, AI v min %.1f m/s, off the line max %.1f m, passes %d, moves %d, %s: %s" % [
 		t_pass, run.side_gap, run.vmin, lat_max, ai.rc.passes, ai.rc.moves, _flags(ai, run), "ok" if ok else "FAIL"])
+	return ok
+
+## x: as a; once the pass path is X_SHIFT off the line the AI is in the air for `air` ticks (CarModel.on_ground forced
+## false before each of those ticks: the axles deliver no force, racecraft and the driver see a car in the air; the
+## kinematic cars and the track data give no hop at a chosen place). Fewer than AiDriver.REJOIN_AIR_TICKS: the plan
+## stays; more: it ends. Either way the steering reference at the car must not jump.
+func _hop(air: int) -> bool:
+	var ai := _ai(220, 45.0)
+	var f0 := ai.car_f() + 60.0 / 6.0
+	var p := Puppet.new(pbs, road, f0, AiRacecraft._line_at(ai, f0), 30.0)
+	_start(ai, [p])
+	var col := CarCollision.new(); var run := Run.new()
+	var t_pass := -1.0; var left := -1; var watch := 0; var jump := 0.0; var shift0 := 0.0; var plan_after := -1; var moves0 := 0
+	var rc := ai.rc
+	while run.ticks < 30 * 25:
+		p.lat = AiRacecraft._line_at(ai, p.f)
+		if left < 0 and rc.plan == AiRacecraft.Plan.PASS and absf(rc.shift_at(ai, ai.car_f()).x) > X_SHIFT and ai.car.on_ground:
+			left = air; watch = air + X_WATCH; shift0 = rc.shift_at(ai, ai.car_f()).x; moves0 = rc.moves
+		if left > 0: ai.car.on_ground = false
+		var ref0 := ai.ref_lateral_at(ai.car_f())
+		_tick(ai, [p], col, run)
+		if watch > 0:
+			watch -= 1
+			jump = maxf(jump, absf(ai.ref_lateral_at(ai.car_f()) - ref0))
+		if left > 0:
+			left -= 1
+			if left == 0: plan_after = rc.plan if rc.moves == moves0 or air >= AiDriver.REJOIN_AIR_TICKS else -2
+		if t_pass < 0.0 and _d(ai, p) < -10.0: t_pass = run.ticks / 30.0
+		if t_pass > 0.0 and run.ticks / 30.0 > t_pass + 4.0: break
+	var want := AiRacecraft.Plan.PASS if air < AiDriver.REJOIN_AIR_TICKS else AiRacecraft.Plan.NONE
+	var ok := t_pass > 0.0 and _common(ai, run) and plan_after == want and jump <= X_JUMP
+	print("x hop AL1 (as a; %d ticks in the air with the pass path %+.1f m off the line): plan after them %s (want %s), the reference at the car moved at most %.2f m in a tick (<= %.1f) until %d ticks after, passed after %.1f s, side gap min %.2f m, %s: %s" % [
+		air, shift0, AiRacecraft.PLAN_NAMES[plan_after] if plan_after >= 0 else "changed", AiRacecraft.PLAN_NAMES[want], jump, X_JUMP,
+		X_WATCH, t_pass, run.side_gap, _flags(ai, run), "ok" if ok else "FAIL"])
 	return ok
 
 ## b: a slower car on the AI's line just before the right-hander at node 1055 (10 m road).

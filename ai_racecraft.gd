@@ -11,6 +11,8 @@
 ##   last tick; the velocity across the node line spiked at node crossings) for the time to the meeting, at most
 ##   PREDICT_T and PREDICT_MAX m; a car on the racing line swings across the road) and the stretch it can be in then
 ##   (lo ... hi: from where it stops if it ends its move now, as hard as LAT_STOP, to lp). Gaps are beside that stretch.
+## - Not at the start (hold, launching), crashed or in the air: no perception, no moves, no cap. A plan running then ends
+##   (_set_plan), except over a hop of fewer than AiDriver.REJOIN_AIR_TICKS ticks: it stays, frozen (update()).
 ## - A plan is a lateral target `plan_t` in road coordinates (m right of the node line, constant over the plan; a
 ##   pass: see Passing): while it runs the driver's reference is that lateral instead of the racing line
 ##   (shift_at(): the shift from the line to it, with its slope and the curvature difference for the pursuit and the
@@ -309,6 +311,7 @@ var why := ""                      # what the cap / plan is for (debug text)
 var obs: Array = []                # this tick's perception: {car, f, d, lat, v, hw, hl, gap}
 var rng := RandomNumberGenerator.new()
 var _ticks := 0
+var _air := 0                      # ticks in the air in a row (update: a hop keeps the plan)
 var _replan := 0                   # ticks to wait before the next pass attempt after a pass ended
 var _nogap := 0                    # ... after no gap was found (skipped while held up: a gap is looked for every tick)
 var _held_pass := false            # the running pass was started held up behind its car (no PASS_DV needed)
@@ -356,7 +359,7 @@ func reset() -> void:
 	_burst0 = -1; _burst_last = 0; _horn_cool = 0
 	moves = 0; passes = 0; defends = 0; honks = 0; squeezed = 0; nogain = 0; why = ""; obs.clear(); cap_brake = INF
 	sq_holds = 0; sq_lifts = 0; sq_brakes = 0; _sq_lift = 0; _sq_brk = 0; _sq_free = SQUEEZE_RESET
-	_ticks = 0; _replan = 0; _def_s = 0.0; _def_cend = NAN; _def_lock = null; _def_lock_f = NAN; def_d = 0.0; def_why = ""; _fl_car = null; _fl_tick = -10; _held_car = null; _held_tick = -10
+	_ticks = 0; _air = 0; _replan = 0; _def_s = 0.0; _def_cend = NAN; _def_lock = null; _def_lock_f = NAN; def_d = 0.0; def_why = ""; _fl_car = null; _fl_tick = -10; _held_car = null; _held_tick = -10
 	_nogap = 0; _held_pass = false; _hu_car = null; _hu_tick = -10
 	def_corners.clear(); _pp = {}; _lat_seen.clear(); _acc_seen.clear(); _rel_seen.clear(); _track.clear(); _trk_last = Vector2(-100.0, 0.0)
 
@@ -429,9 +432,15 @@ func update(ai: AiDriver) -> void:
 	_sq_cars.clear()
 	_f = ai.car_f()
 	_track_add(ai, ai.road.lateral(car.segment, car.pos))              # also in the air (track_at)
+	_air = 0 if car.on_ground else _air + 1
 	if ai.hold or car.crashed or not car.on_ground or ai.launching:
-		# no moves at the start, in the air, crashed: the rejoin takes the car back on its own
-		plan = Plan.NONE; plan_car = null
+		# no moves at the start, in the air, crashed. A hop shorter than AiDriver.REJOIN_AIR_TICKS keeps its plan, frozen
+		# (no perception, no cap): the driver captures nothing after it, so a plan dropped there snapped the reference to
+		# the racing line and the next plan merged from the line instead of from the car, towards the car being passed.
+		# Else (a real flight, a crash) the plan ends as every plan does (_set_plan: the reference merges on from where
+		# it was, a defence's lock is set), and the driver's rejoin takes the car back from where it comes down
+		var hop := not car.on_ground and _air < AiDriver.REJOIN_AIR_TICKS and not (ai.hold or car.crashed or ai.launching)
+		if plan != Plan.NONE and not hop: _set_plan(ai, Plan.NONE, 0.0, null, MOVE_ACCEL)
 		return
 	_perceive(ai)
 	var v := car.v_long
