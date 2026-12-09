@@ -20,8 +20,8 @@ extends SceneTree
 # m/s) and no recovery; on open roads the run-in check: over the last RUNIN_NODES nodes (300 m) before the finish
 # line the brake pedal stays 0 and the speed drops by at most RUNIN_DROP_MAX, unless the profile there is below the
 # speed the car enters with (then the braking is genuine, reported as such); AL1 with the Viper stands within
-# STOP_DIST_MAX past the finish line (path travelled; dive and heading off the road there are only printed); and both
-# crest checks pass.
+# STOP_DIST_MAX past the finish line (path travelled; dive and heading off the road there are only printed); and the
+# three crest checks pass (crest, crest corner, crest apex).
 # Crest check (default tracks only): ZR1 on AL1 up to node 360. Stage 1 braked from 68 to 56 m/s between nodes 320
 # and 350 (its lane line ended just past the crest, so the flight check capped the profile there). PASS if the profile
 # stays >= CREST_PROFILE_MIN over nodes 320 ... 355 and the car loses at most CREST_DROP_MAX m/s there.
@@ -29,10 +29,15 @@ extends SceneTree
 # a left-hander over a crest. The profile counted the crest's whole grip loss and braked there for nothing (48.4 ->
 # 45.6 m/s, brake pedal 34; AiDriver.CREST_LOSS_FREE, 2026-12-08). PASS if the brake pedal stays <= CREST2_BRAKE_MAX
 # and the car stays off the shoulder and the walls there.
+# Crest apex check (default tracks only): Viper and Supra on AL2 at the default strength from the grid through nodes
+# 355 ... 365, a left-hander whose apex lies on a crest. The driver came off the brake to full throttle there, the weight
+# transfer and the crest halved the front axle's limit, the front slid and the car ran 3.0 / 3.5 m wide of its line
+# (AiDriver.THR_U0, 2026-12-08: 1.0 / 0.9 m). PASS if the car stays within APEX_LINE_MAX of its line there.
 const WALL_MAX := 5
 const REVERSALS_MAX := 150         # 2026-12-07, direct input + interpolated line direction: AL1 45, TR1 18 (before: 1095 / 408)
 const CREST_PROFILE_MIN := 70.0
 const CREST_DROP_MAX := 3.0
+const APEX_LINE_MAX := 1.4         # m from the line at most over AL2 nodes 355 ... 365 (crest apex check)
 const CREST2_BRAKE_MAX := 10       # brake pedal (0 ... 255) at most over AL1 nodes 640 ... 690 (crest corner check)
 const RUNIN_NODES := 50            # 300 m before the finish line
 const RUNIN_DROP_MAX := 0.5        # m/s
@@ -66,6 +71,7 @@ func _init() -> void:
 	if tracks.size() > 1:
 		ok = _crest() and ok
 		ok = _crest_corner(strength) and ok
+		ok = _crest_apex(strength) and ok
 	if args.has("--check"):
 		print("ai_drive: %s (expect each run to reach its end, no NaN, wall ticks <= %d, steering reversals <= %d, no recovery; crest checks)" % ["PASS" if ok else "FAIL", WALL_MAX, REVERSALS_MAX])
 		quit(0 if ok else 1)
@@ -141,6 +147,31 @@ func _crest_corner(strength: float) -> bool:
 	var ok := v_in > 0.0 and brk <= CREST2_BRAKE_MAX and sh == 0 and walls == 0
 	print("crest corner AL1 CZR1 nodes 640-690: speed %.1f in, min %.1f, %.1f out, brake pedal max %d (<= %d), shoulder ticks %d, wall ticks %d: %s" % [
 		v_in, v_min, car.v_long, brk, CREST2_BRAKE_MAX, sh, walls, "ok" if ok else "FAIL"])
+	return ok
+
+func _crest_apex(strength: float) -> bool:
+	var road := TrackRoad.load_json("res://tracks/AL2/AL2_road.json")
+	if road == null: return true
+	var ok := true
+	for cid in ["DVIPER", "TSUPRA"]:
+		if not FileAccess.file_exists("res://cars/%s.json" % cid): continue
+		var pbs: Dictionary = JSON.parse_string(FileAccess.get_file_as_string("res://cars/%s.json" % cid))
+		var car := CarModel.new()
+		car.load_pbs(pbs); car.set_track(road); Opponent.grid(car, road, 0.5)
+		var ai := AiDriver.new()
+		ai.setup(car, road, strength); ai.start_here()
+		var dmax := 0.0; var at := 0; var sh := 0; var walls := 0; var t := 0
+		while car.segment <= 365 and t < 30 * 120:
+			ai.tick(); t += 1
+			if car.segment >= 355 and car.segment <= 365:
+				var d := absf(road.lateral(car.segment, car.pos) - ai.line_off[road.node(car.segment)])
+				if d > dmax: dmax = d; at = car.segment
+				if car.surface != 0: sh += 1
+				if car.wall_side != 0: walls += 1
+		var good := car.segment > 365 and dmax <= APEX_LINE_MAX and sh == 0 and walls == 0
+		print("crest apex AL2 %s nodes 355-365: max distance from the line %.2f m at node %d (<= %.1f), %.1f s to node 365, shoulder ticks %d, wall ticks %d: %s" % [
+			cid, dmax, at, APEX_LINE_MAX, t / 30.0, sh, walls, "ok" if good else "FAIL"])
+		ok = ok and good
 	return ok
 
 func _run(track: String, pbs: Dictionary, strength: float, laps: int, trace: bool) -> bool:

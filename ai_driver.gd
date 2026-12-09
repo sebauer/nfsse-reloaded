@@ -124,6 +124,10 @@ const CREST_LOSS_FREE := 0.05      # per m/s: this much of a crest's grip loss (
                                    # game's slope step of 2 units, 0.049: AL1 nodes 650 ... 668) ...
 const CREST_LOSS_SHARE := 1.0      # ... and this share of the rest they count (0: a take-off crest like TR7 node 956 went
                                    # 42 instead of 34 m/s, the car landed in the next corner and spun; see docs)
+# throttle friction circle (docs/AI_DRIVER.md "Throttle in corners"): the throttle's weight transfer takes grip off the
+# front axle (0x40f80); near the lateral limit the car lifts instead of accelerating
+const THR_U0 := 0.95               # the steering asks for more than this share of the lateral grip there now: less throttle ...
+const THR_U1 := 1.1                # ... none at all from this share on (a lift: the load moves to the front)
 # rejoin (docs/AI_DRIVER.md "Rejoin"): the merge back onto the line
 const REJOIN_ACCEL := 2.0          # m/s^2: lateral acceleration budget of the merge (at the planned speed)
 const REJOIN_K := 5.77             # max |d2/dt2| of the quintic's value basis (1 - 10 t^3 + 15 t^4 - 6 t^5)
@@ -638,6 +642,18 @@ func grip_c(i: int) -> float:
 	var bank := absf(asin(clampf(road.right[i].y, -1.0, 1.0)))
 	return c + bank / CarModel.ANGLE_UNIT / 64.0 * 0.5
 
+## The road's grip bonus (m/s^2) the car gets at speed v (CarModel._track_bonus, 0x4071c) on its node and the next, the
+## lower of the two (the physics uses the previous tick's: one tick late for a crest's step): vertical part per node
+## as the game quantises it, plus the roll part with the car's roll now.
+func _bonus_ahead(v: float) -> float:
+	var b := INF
+	for d in 2:
+		var q := floorf(roundf(road.slope_step(road.node(car.segment + d)) * 16384.0 / TAU) / 16.0)
+		var x := sin(q * TAU / 1024.0) * absf(v) * 4.0
+		if x > 0.0: x *= 1.5
+		b = minf(b, x)
+	return b + absf(car.roll) / CarModel.ANGLE_UNIT * absf(v) / 64.0
+
 func _slope_med(i: int) -> float:
 	var x := road.slope[road.node(i - 1)]; var y := road.slope[road.node(i)]; var z := road.slope[road.node(i + 1)]
 	return maxf(minf(x, y), minf(maxf(x, y), z))
@@ -964,6 +980,16 @@ func inputs() -> Array:
 	if brk > 0.0:
 		var ul := absf(kyaw) * v * v / maxf(lat_limit(absf(v)) * car.grip_scale * sg, 1.0)
 		brk = minf(brk, BRAKE_MAX * sqrt(maxf(1.0 - ul * ul, 0.0)))
+	# the throttle's friction circle: accelerating moves load off the front axle (0x40f80: Viper at 39 m/s, full throttle
+	# halves its limit, 13.5 -> 6.4 m/s^2), and a crest takes grip away on top (0x4071c). The calibrated lateral limit
+	# was measured holding the speed, so where the steering asks for more than THR_U0 of it (less the road's grip loss
+	# at the car's node and the next) the throttle comes down, to a lift at THR_U1 (AL2 nodes 349 ... 352: brake off,
+	# full throttle over a crest at the apex, the front slid and the car ran 3 m wide). From EFF_CAP_V0 on (blended in
+	# up to EFF_CAP_V1; below, the calibrated limit is a slip criterion, not the grip: hairpins)
+	if thr > 0.0 and car.on_ground and not launch_run and not _past_line():
+		var lav := lat_limit(absf(v)) * car.grip_scale + _bonus_ahead(v)
+		var ul_t := absf(kyaw) * v * v / maxf(lav, 1.0) * smoothstep(EFF_CAP_V0, EFF_CAP_V1, absf(v))
+		thr = minf(thr, 1.0 - smoothstep(THR_U0, THR_U1, ul_t))
 	# on the shoulder (gravel exit): the throttle only as far as the lateral grip there leaves room for it; full while
 	# the steering asks for less than EXIT_U_LIFT of it (the shoulder's drag costs speed enough)
 	if car.surface != 0 and thr > 0.0:
