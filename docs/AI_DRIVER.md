@@ -631,7 +631,8 @@ stayed at strength 0.85 (8 % under the calibrated limit), and ahead its straight
 12 % at 250 m. In the game (the author, same car) the AI raced away on straights or stayed level and was
 disproportionately slow in corners. Now behind it gains in corners as well as on straights (grip and power, with the owner's knobs about evenly: TR1 at 0.95 +3.1 % / +3.3 %), ahead it loses on straights too, and
 the base strength is `STRENGTH_DEFAULT` 0.95 (0.88 when this was tuned, 0.98 for a while). As in the original, both act on corners and straights, but physically: grip, engine power
-and the planned speeds, never a speed write.
+and the planned speeds, never a speed write. Racecraft plans with the same speeds and limits (`target_at`, `lat_eff`,
+`brake_eff`, `v_curv_eff`; see "Racecraft" → Under the rubber band).
 
 - Gap = (the AI's progress − the player's) × 6 m per node, + = the AI ahead. The player's place comes from
   `Opponent.prepare` every drawn frame (`AiDriver.set_player`: fractional node, speed, crashed / finished), unwrapped
@@ -983,7 +984,7 @@ corner was longer than `LONG_CORNER`, so the outside was even the preferred side
 the AI can gain on its path (`_gains`, run for a candidate that would win the score, so for at most a few per tick):
 - The AI and the car are simulated along the line in `GAIN_DT` 0.1 s steps from now. The AI on the candidate's path
   (`_pass_new`'s, its push held from the meeting place on until the AI is past, as `_pass_refresh` moves the window's
-  end with the car): at most its profile and the path's curve limit (`v_for_curv` of the line's curvature + the path's
+  end with the car): at most its profile and the path's curve limit (`v_curv_eff` of the line's curvature + the path's
   own, `_shift_dk`, as `_path_cap`) with the braking run-up (0.8 × strength × the braking deceleration), speeding up from
   its speed now at full throttle (the calibrated acceleration a0 (1 − v²/vtop²), as `AiDriver._lazy_need`). The car:
   at its predicted lateral place `lp` (as the pass path assumes), at most the AI's profile + its deficit to it now (a car
@@ -1076,10 +1077,32 @@ target speed and the brake's feed-forward deceleration):
   (`verify/ai_racecraft.gd` z). A pass around such a car is planned as for any slow car; no rule makes room for it. Before (until 2026-12-08) it kept `FOLLOW_MIN` 4 m + `FOLLOW_T` 0.5 s × v with a gain `FOLLOW_K` 0.6 /s,
   so a faster player cutting in 10 m ahead at 70 m/s capped it about 60 km/h under the player's speed: it braked
   although the gap grew (owner's report, CY1);
-- a plan's path: the curve limit of the path at the target lateral (`v_for_curv` of `k_lat`, with the grip change)
+- a plan's path: the curve limit of the path at the target lateral (`v_curv_eff` of `k_lat`, with the grip change)
   where it is tighter than the line, with a braking run-up (0.8 × strength × the braking deceleration); not for a
   defence (owner's rule: speed has priority; it is a short `MOVE_ACCEL` lane change on the approach, below);
 - squeezed: above.
+
+**Under the rubber band** (2026-12-09; review finding): racecraft plans with what the driver really uses at this
+moment, through helpers on `AiDriver` that the driver's own code uses too:
+- the AI's own speed ("its profile": the pass trigger and `PASS_DV`, held up / `_own`, a pass ending as "no longer
+  slower", the meeting place's `MEET_ACCEL`, the gain check's AI and car) is `target_at(f)` = `profile_at(f)` (the
+  rubber band's blend) under the ahead cap `rb_cap()` = `speed_factor()` × `cap_ref()`, the cap `inputs()` puts on its
+  target (it calls `rb_cap()` too);
+- "strength × the calibrated lateral limit / braking deceleration" (the pass and evasion budgets `_grip_accel`, the
+  evasion's braking, the expected tracking error `_err_exp`, following's `FOLLOW_BRAKE`, the braking run-ups of
+  `_path_cap`, `_gains` and the defence's braking point `_brake_dist`) is `lat_eff(v)` / `brake_eff(v)`, and a path's
+  curve limit (`_path_cap`, `_gains`) `v_curv_eff(k, i)`: the limits blended by |`rb_k`| the way `profile_at` blends
+  the profiles: ahead towards `strength_lo` (= `strength_eff()`), behind towards strength × the limits measured with
+  `grip_hi` (`cal_grip`) and the top speed `vtop_hi` (as `_build_alt` builds the behind profile).
+
+With the rubber band off or neutral (`rb_k` 0) every value is the one before (all other cases identical). Before, racecraft
+used the base profile and `strength`: an AI capped ahead counted as held up behind a car it could not pass at its cap and
+planned a pass it could not complete (case rb: a car 0.5 m/s below the cap of 63.2 m/s, the uncapped profile 71.8:
+before 1 pass, 55 ticks on the pass path; now none); a boosted AI behind on a pass / side path tighter than the line was
+capped to the unboosted curve limit (AL1 / TR1 at full effect up to 5.0 m/s below its own profile) and braked; an AI
+ahead planned its budgets with up to 19 % more grip than its profile uses. Near the player the factor is small (`rb_k`
+about 0.12 at 70 m): the curve limit moves by at most +0.6 m/s behind / −0.9 ... −1.1 m/s ahead, the budgets by 1.6 /
+2.3 %, the ahead cap is 1 m/s below the top speed (less than `PASS_DV`).
 
 **Defending** (`rc.defend`, default `DEFEND_DEFAULT` = on; main.gd `--nodefend`, Configure Race "Opponent defends",
 `Opponent.defend`). **Owner's decision 2026-12-08**: the defence is a short door-closing move against a real attack,
@@ -1108,7 +1131,7 @@ Merely following in the AI's track triggers nothing, however close and however m
 only when it would really get alongside there).
 
 **The move**: one lane change towards the attack's side, the rejoin's quintic merge at `MOVE_ACCEL` 3 m/s² (the same as
-any racecraft move; no extra grip budget, the driver's own limits: `strength_eff`), only as far as closes the door: the
+any racecraft move; no extra grip budget, the driver's own limits), only as far as closes the door: the
 attacker must find no room for its width + `PASS_MARGIN` − `DEF_SHUT` (0.5 − 0.5 m: the width alone) beside the AI within
 the usable range (`lat_lo` / `lat_hi`), at the widest place of the stretch that matters (`_def_target`); a door smaller
 than `DEF_MIN` 0.25 m beyond where the AI would drive anyway (`_plan_lat`: the line, a lazy side, a running merge): no
@@ -1236,6 +1259,7 @@ along the road, ticked like main.gd's lockstep with the collisions):
 | n: a car beside the AI's line, rear 2 m ahead of the AI's front, cuts across in 1 s until it overlaps the AI's lane by 0.4 m (AL1 straight from node 220), 3 m/s faster / slower (2026-12-08) | faster: brake 0, the follow cap never below the AI's speed until the AI first reaches the car's speed, v 46.1 → min 46.2 m/s, 0 contacts (then catches it, the car being slower than its profile, follows it tight and passes it; with the lazy line, 2026-12-08: the car settles beside the AI's held side, the AI goes by without a plan, 27 m ahead at the end); slower: brakes for the cut (pedal 200, 46.1 → 41.8 m/s), follows 0.3 ... 1.1 m behind, then passes it on the left (lazy line: one pass started, 1.0 m behind at the end), 0 contacts. Held up (2026-12-08): faster: 2 passes (the first ends when the car pulls away again while the AI moves across), past, 12.1 m ahead at the end (before 27.3 m, no plan), bumper gap min 1.1 m, brake 0, follow cap never below the AI's speed, 0 contacts; slower: **passes** (expected since then), 46.6 m ahead at the end, v min 41.4 m/s, follow cap below the AI's speed 24 ticks (31), 1 pass, 0 contacts |
 | r: two cars abreast 1.8 m either side of the middle of the 10 m road (AL1 from node 380, no room beside them), 10 m ahead at 40 m/s (the AI's start speed: not `PASS_DV` slower); after 4 s they drift 1.25 m to the right within 1 s, opening a tight gap on the left, beside the left car, on the far side from the AI's line (2026-12-08) | the AI follows 1.0 m behind, no pass before the drift; gap open at 4.47 s, pass started at 4.43 s (the car's predicted lateral move sees it a tick early; at most 0.5 s allowed), past the left car at 6.77 s, brake 0, side gap min 1.07 m, 0 contacts, no shoulder / wall / recovery. Before: no pass at all (the left car beside within `SIDE_LONG` + `SIDE_PASS` kept the AI on its side). Variants (drift +1.25 / −1.25 / +1.5 m, from 3 or 5 s): pass started 0.03 s before ... 0.00 s after the gap opened, 0 contacts |
 | o: a car on the AI's line 15 m ahead (AL1 straight from node 220), always at least 2 m/s faster than the AI, speeding up at 1 m/s² (2026-12-08) | before: 2 passes (294 ticks of pass plan), up to 3.8 m off the line; now: no pass, at most 0.08 m off the line (with the lazy line: 0.20 m off its path, the line or its held side), brake 0, 0 contacts |
+| rb: the rubber band at full effect (all other cases run with it off). Ahead (rb_k −1, AL1 straight from 400) at its capped speed behind a car on its line 0.5 m/s below the cap; behind (rb_k +1): racecraft's curve limit at the line's curvature in AL1's corners up to the finish | ahead: cap 63.2 m/s (profile 71.8), no pass, follows to 1.0 m, 0 contacts (before: 1 pass, 55 ticks); behind: `v_curv_eff` − the boosted profile min −0.000 m/s over 191 corner nodes (the unboosted `v_for_curv`: −5.02 m/s) |
 | s: a car 12 m ahead on the inside line (the AI's line 1 m to the left, at most to the usable range's edge) before the 145 m left-hander at AL1 655 ... 679 (15 m road; longer than `LONG_CORNER`: the outside preferred), 2 m/s below the AI's profile, out of the corner at most 0.5 m/s² faster, holding its lateral from the corner's end (2026-12-08) | before: 2 of 3 pass plans around the outside losing speed in the corner, path cap 7 ticks below the AI's speed there (up to 2.7 m/s), passed at node 717; now: no outside plan in the corner (31 candidates rejected by the gain check), no path cap, one pass from node 681 (the exit), past at node 724 after 8.0 s (bound: node 740), side gap min 0.97 m, 0 contacts |
 
 The scripted cars head along their own path since the pass rework (a lateral move shows in their velocity, as a

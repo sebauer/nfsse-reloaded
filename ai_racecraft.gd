@@ -93,7 +93,7 @@
 ##   drops below (FOLLOW_IN); for a car cutting in (beside, faster across than CUT_VLAT, or squeezing) at about the AI's
 ##   speed that is only a lift.
 ## - Speed on a plan's path: a target lateral off the racing line takes the corners on another radius: the target speed
-##   is capped by the curve limit of that path (AiDriver.v_for_curv) with a braking run-up (not for a defence: below);
+##   is capped by the curve limit of that path (AiDriver.v_curv_eff) with a braking run-up (not for a defence: below);
 ##   else the speed profile stays the racing line's (no lifting on the straights).
 ## - Defending (`defend`, DEFEND_DEFAULT; main.gd --nodefend, race setup checkbox; owner's decision 2026-12-08: a
 ##   short door-closing move against a real attack, replacing the racing line shifted over the whole approach). Checked
@@ -118,8 +118,16 @@
 ##   still DEF_FAST_LEN car lengths behind then, never outside the alongside limits. One move per attack: no re-target,
 ##   and no new defence against that car (_def_lock) until it dropped back, got past, or the AI is past the corner.
 ##   Speed has priority (owner 2026-12-08): no speed cap from a defence (_path_cap skips DEFEND), no extra grip budget:
-##   the move is a normal MOVE_ACCEL merge within the driver's own limits (the racecraft budgets use ai.strength, not
-##   the rubber band's strength_eff).
+##   the move is a normal MOVE_ACCEL merge within the driver's own limits.
+## - Rubber band (2026-12-09): racecraft plans with what the driver really uses at this moment. "The AI's profile" (its
+##   own speed: pass trigger, held up, a pass ending, the meeting place, the gain check) is AiDriver.target_at: the
+##   profile under the rubber band's ahead cap (rb_cap, as inputs() caps its target). "Strength x the calibrated lateral
+##   limit / braking deceleration" (pass and evasion budgets, the expected tracking error, following, the braking run-ups
+##   of _path_cap / _gains / _brake_dist) is AiDriver.lat_eff / brake_eff, and a path's curve limit AiDriver.v_curv_eff:
+##   the limits blended by |rb_k| as profile_at blends the profiles (ahead strength_lo = strength_eff(), behind the
+##   grip_hi limits). Before, these used the base profile and strength: a capped AI ahead planned passes it could not
+##   finish, a boosted AI behind was capped to the unboosted curve limit on a pass path and braked. Rubber band off: the
+##   same values as before.
 ## - Horn (as the game's 0x79d0a, checked every HORN_CHECK ticks with the planner): behind a player's car by whole
 ##   nodes g >= 1, in the same lane (the cars' widths overlap across the road), and |speed| > HORN_V_PER_NODE x g
 ##   m/s (gap below 0.3 s at 6 m per node). One honk at a time, HORN_LEN + random(HORN_RAND) ticks (0x80a60); the next
@@ -835,7 +843,7 @@ func _maintain(ai: AiDriver, b: Dictionary) -> void:
 			else:
 				var past: bool = o.d < 0.0 and o.gap > RETURN_GAP + RETURN_T * absf(v)
 				# (a pass started held up: the car only has to be slower than the profile by HELD_DV)
-				var slower: bool = o.v < ai.profile_at(o.f) - (HELD_DV if _held_pass else 0.5 * PASS_DV)
+				var slower: bool = o.v < ai.target_at(o.f) - (HELD_DV if _held_pass else 0.5 * PASS_DV)
 				# pulling away (faster than the AI) and not alongside: nothing to pass, back to the line (2026-12-08: an
 				# accelerating car on a full-throttle stretch looked slower than the profile, vtop, and a 45 s pass ran)
 				var away: bool = o.v > v + PULL_DV
@@ -937,8 +945,8 @@ func _err_exp(ai: AiDriver, x0: float, x1: float) -> float:
 	var i := int(floorf(f)); var x := x0; var u := 0.0
 	while x <= x1:
 		var n := r.node(i)
-		var vp := ai.profile_at(float(i))
-		u = maxf(u, absf(ai.curv[n]) * vp * vp / maxf(ai.strength * ai.lat_limit(vp), 1.0))
+		var vp := ai.target_at(float(i))
+		u = maxf(u, absf(ai.curv[n]) * vp * vp / maxf(ai.lat_eff(vp), 1.0))
 		if not r.closed and i >= r.count - 1: break
 		x += ai.slen[n]; i += 1
 	return ERR_GRIP * minf(u, 1.0)
@@ -962,7 +970,7 @@ func _meet(ai: AiDriver, o: Dictionary, extra := 0.0) -> float:
 	# `extra`: m of relative travel further (the pass window's end: past the car)
 	var gap := maxf(o.gap + extra - HIT_GAP - CarModel.POS_SCALE * v / CarModel.TICK, 0.0)
 	var c := maxf(v - o.v, CLOSE_MIN)
-	var a := MEET_ACCEL if ai.profile_at(o.f) > v + 1.0 else 0.0
+	var a := MEET_ACCEL if ai.target_at(o.f) > v + 1.0 else 0.0
 	if a <= 0.0 or gap <= 0.0: return gap * v / c
 	var t := (-c + sqrt(c * c + 2.0 * a * gap / CarModel.POS_SCALE)) / a     # 1.25 (c t + a t^2 / 2) = gap
 	return CarModel.POS_SCALE * (v * t + 0.5 * a * t * t)
@@ -991,7 +999,7 @@ func _grip_accel(ai: AiDriver, v: float, len: float, share := MOVE_GRIP) -> floa
 		km = maxf(km, absf(ai.curv[n]))
 		if not r.closed and i >= r.count - 1: break
 		s += ai.slen[n]; i += 1
-	return maxf(share * (ai.strength * ai.lat_limit(absf(v)) - km * v * v), MOVE_ACCEL)
+	return maxf(share * (ai.lat_eff(absf(v)) - km * v * v), MOVE_ACCEL)
 
 ## Lateral budget a merge by `amp` m needs to be done within `len` m at speed v (the rejoin's length formula solved
 ## for the budget): REJOIN_K x |amp| x max(v, REJOIN_V_MIN)^2 / len^2.
@@ -1015,12 +1023,13 @@ func _repass(ai: AiDriver, b: Dictionary) -> void:
 func _held_up(ai: AiDriver, o: Dictionary) -> bool:
 	return _hu_car == o.car and _ticks - _hu_tick <= 2 and _near(ai, o)
 
-## The AI's own target speed (as AiDriver.inputs: the lowest profile speed over the pedal lead ahead).
+## The AI's own target speed (as AiDriver.inputs: the lowest profile speed over the pedal lead ahead, under the rubber
+## band's ahead cap: target_at).
 func _own(ai: AiDriver, v: float) -> float:
 	var lead := 1.25 * maxf(v, 0.0) * AiDriver.PEDAL_LEAD + 2.0
 	var vt := INF; var k := 0.0
 	while true:
-		vt = minf(vt, ai.profile_at(_f + minf(k, lead) / 6.0))
+		vt = minf(vt, ai.target_at(_f + minf(k, lead) / 6.0))
 		if k >= lead: break
 		k += 3.0
 	return vt
@@ -1077,7 +1086,7 @@ func _evade(ai: AiDriver, o: Dictionary, t: float, v: float, m: float) -> Vector
 	if vc <= CLOSE_MIN: return Vector3(-1.0, 0.0, 0.0)
 	var u := 1.25 * side * _my_vlat                                      # m/s across towards the gap (+) now
 	var g := _grip_accel(ai, v, m, EVADE_GRIP)
-	var bfull := ai.strength * ai.brake_decel(maxf(v, 1.0))
+	var bfull := ai.brake_eff(maxf(v, 1.0))
 	var gap: float = maxf(o.gap, 0.0)
 	for k in EVADE_STEPS + 1:
 		var ab := EVADE_BRAKE * bfull * float(k) / float(EVADE_STEPS)
@@ -1108,7 +1117,7 @@ func _try_pass(ai: AiDriver, b: Dictionary, again := false) -> void:
 	var bl := _blocker(ai)
 	if bl.is_empty(): return
 	var v := ai.car.v_long
-	var prof: float = ai.profile_at(bl.f)
+	var prof: float = ai.target_at(bl.f)
 	# held up behind it (owner 2026-12-08: always look for a gap then, and react at once): no PASS_DV, every tick
 	var up := _held_up(ai, bl)
 	if wait and not up: return                                          # ... look again after REPLAN_TICKS
@@ -1212,7 +1221,7 @@ func _try_pass(ai: AiDriver, b: Dictionary, again := false) -> void:
 ## The gain check of a pass candidate (owner 2026-12-08: a pass is only taken where the AI can really gain on its path):
 ## the AI and car o simulated along the line in GAIN_DT steps from now. The AI on the candidate's path `pp` (_pass_new;
 ## its push held from the meeting on until it is past, as _pass_refresh moves the window's end with the car): at most its
-## profile and the path's curve limit (v_for_curv of the line's curvature + the path's own, as _path_cap) with the braking
+## profile and the path's curve limit (v_curv_eff of the line's curvature + the path's own, as _path_cap) with the braking
 ## run-up (0.8 x strength x the braking deceleration), speeding up from its speed now at full throttle (the calibrated
 ## acceleration a0 (1 - v^2 / vtop^2)). The car: at its lateral place `lp` (as the pass path assumes), at most the AI's profile +
 ## its deficit to it now (a car slower than the line keeps that), speeding up from its speed now as the AI could (the
@@ -1242,17 +1251,17 @@ func _gains(ai: AiDriver, o: Dictionary, pp: Dictionary, v: float, tol: float) -
 	var shift := func(j: int) -> float: return sh[clampi(j - i0, 0, nn - 1)]
 	var dk := _shift_dk(ai, i0 - cs - 1, ii[nn - 1] + cs + 2, shift)
 	# the AI's limit per node (profile, the path's curve limit) with the braking run-up; the car's (profile + deficit)
-	var ab := maxf(0.8 * ai.strength * ai.brake_decel(maxf(v, 1.0)), 2.0)
+	var ab := maxf(0.8 * ai.brake_eff(maxf(v, 1.0)), 2.0)
 	var va := PackedFloat32Array(); va.resize(nn)
 	var vo := PackedFloat32Array(); vo.resize(nn)
 	var fa := PackedFloat32Array(); fa.resize(nn)
 	var fo := PackedFloat32Array(); fo.resize(nn)
-	var dv0: float = o.v - ai.profile_at(o.f)
+	var dv0: float = o.v - ai.target_at(o.f)
 	for m in nn:
 		var n := r.node(ii[m])
-		var p := ai.profile_at(float(ii[m]))
+		var p := ai.target_at(float(ii[m]))
 		var kt: float = ai.curv[n] + float(dk.get(n, 0.0))
-		va[m] = minf(p, ai.v_for_curv(kt, n)) if absf(kt) > absf(ai.curv[n]) + 2e-4 else p
+		va[m] = minf(p, ai.v_curv_eff(kt, n)) if absf(kt) > absf(ai.curv[n]) + 2e-4 else p
 		vo[m] = maxf(p + dv0, 0.0)
 		var line := ai.line_off[n] + ai.offset
 		fa[m] = clampf(1.0 + ai.curv[n] * sh[m], 1.0 - GAIN_FAC, 1.0 + GAIN_FAC)
@@ -1568,7 +1577,7 @@ func _def_move(ai: AiDriver, s: float, t: float, x_end: float, v: float) -> Vect
 
 ## Line metres the AI needs from speed v to brake to vmin (as the profile, with 0.9 x strength of the braking).
 static func _brake_dist(ai: AiDriver, v: float, vmin: float) -> float:
-	var a := maxf(ai.strength * ai.brake_decel(v) * 0.9, 2.0)
+	var a := maxf(ai.brake_eff(v) * 0.9, 2.0)
 	return CarModel.POS_SCALE * maxf(v * v - vmin * vmin, 0.0) / (2.0 * a)
 
 ## The defence's target lateral towards side s: the attacker (half width att.hw) finds no room for itself + PASS_MARGIN
@@ -1665,7 +1674,7 @@ func _follow(ai: AiDriver, v: float) -> void:
 	_fl_car = bl.car; _fl_gap = bl.gap; _fl_tick = _ticks; _fl_v = bl.v
 	# (vo < 0: a car coming the other way or reversing; its approach is part of the closing the cap and the braking
 	# plan for. Until 2026-12-09 it counted as standing at the gap now: the AI was still driving when it arrived)
-	var a := maxf(FOLLOW_BRAKE * ai.strength * ai.brake_decel(maxf(v, 1.0)), 1.0)
+	var a := maxf(FOLLOW_BRAKE * ai.brake_eff(maxf(v, 1.0)), 1.0)
 	var dl := minf(_fl_dl, a - 1.0)                                    # the leader's braking the AI's planned one must beat
 	# the gap was seen before the AI's own move of this tick (1.25 x v / TICK; the cars ahead have already moved)
 	var gap: float = bl.gap - CarModel.POS_SCALE * maxf(v, 0.0) / CarModel.TICK
@@ -1702,7 +1711,7 @@ func _follow(ai: AiDriver, v: float) -> void:
 func _path_cap(ai: AiDriver, v: float) -> void:
 	# a defence never costs speed by the pedals (owner 2026-12-08): a short lane change at MOVE_ACCEL on the approach
 	if plan == Plan.NONE or plan == Plan.DEFEND: return
-	var a := maxf(0.8 * ai.strength * ai.brake_decel(maxf(v, 1.0)), 2.0)
+	var a := maxf(0.8 * ai.brake_eff(maxf(v, 1.0)), 2.0)
 	var horizon := minf(CarModel.POS_SCALE * v * v / (2.0 * a) + 20.0, 300.0)
 	var i := int(floorf(_f)) + 1
 	var d := ai._line_dist(float(i)) - ai._line_dist(_f)
@@ -1715,7 +1724,7 @@ func _path_cap(ai: AiDriver, v: float) -> void:
 		# lateral's
 		var kt: float = ai.curv[n] + float(_pp.dk.get(n, 0.0)) if (plan == Plan.PASS or plan == Plan.SIDE) and not _pp.is_empty() else k_lat(ai, i, plan_t)
 		if absf(kt) > absf(ai.curv[n]) + 2e-4:
-			var vc := ai.v_for_curv(kt, n)
+			var vc := ai.v_curv_eff(kt, n)
 			var allow := sqrt(vc * vc + 2.0 * a * d / CarModel.POS_SCALE)
 			if allow < best:
 				best = allow

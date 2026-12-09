@@ -823,6 +823,61 @@ func profile_at(f: float) -> float:
 	var alt := vmax_hi if rb_k > 0.0 else vmax_lo
 	return lerpf(v, lerpf(alt[a], alt[b], f - floorf(f)), absf(rb_k))
 
+## The rubber band's ahead cap on the target speed (speed_factor x cap_ref; inputs()); INF behind, neutral or off.
+func rb_cap() -> float:
+	return speed_factor() * cap_ref() if rb_k < 0.0 else INF
+
+## The speed the driver really drives unhindered at fractional node f: the profile (profile_at, the rubber band's
+## blend) under the rubber band's ahead cap (rb_cap), as inputs() targets it. Racecraft's own speed (held up, pass
+## trigger, meeting place, gain check).
+func target_at(f: float) -> float:
+	return minf(profile_at(f), rb_cap())
+
+## Racecraft's limits: what the profile the driver follows uses at this moment. profile_at blends the base profile
+## towards the ahead one (strength_lo, i.e. strength_eff()) or the behind one (strength x the limits measured with
+## grip_hi, cal_grip) by |rb_k|; these blend the same limits the same way. Without the rubber band acting (rb_k 0):
+## strength x the calibrated limit, exactly as before. Lateral limit (m/s^2) at speed v:
+func lat_eff(v: float) -> float:
+	var l := strength * lat_limit(v)
+	if rb_k == 0.0 or vmax_hi.size() != vmax.size(): return l
+	if rb_k < 0.0: return lerpf(l, strength_lo * lat_limit(v), -rb_k)
+	return lerpf(l, strength * _interp(cal_grip(car.pbs, grip_hi).lat, v), rb_k)
+
+## ... the braking deceleration (m/s^2) at speed v, the same way.
+func brake_eff(v: float) -> float:
+	var l := strength * brake_decel(v)
+	if rb_k == 0.0 or vmax_hi.size() != vmax.size(): return l
+	if rb_k < 0.0: return lerpf(l, strength_lo * brake_decel(v), -rb_k)
+	return lerpf(l, strength * _interp(cal_grip(car.pbs, grip_hi).brake, v), rb_k)
+
+## ... and the curve limit (v_for_curv) the same way: the base one blended by |rb_k| with the one at the ahead profile's
+## strength or the behind profile's grip_hi limits and top speed (as _build_alt builds them).
+func v_curv_eff(k: float, i := -1) -> float:
+	var v := v_for_curv(k, i)
+	if rb_k == 0.0 or vmax_hi.size() != vmax.size(): return v
+	var hi := rb_k > 0.0
+	var lim: Dictionary = cal_grip(car.pbs, grip_hi) if hi else cal
+	var va := _curv_speed(absf(k), i, strength if hi else strength_lo, lim, vtop_hi if hi else float(cal.vtop),
+			_kcap_hi if hi else _kcap_lo)
+	return lerpf(v, va, absf(rb_k))
+
+var _kcap_lo := {}                 # v_curv_eff's tables for the ahead / behind limits (as _kcap)
+var _kcap_hi := {}
+
+## v_for_curv's search with explicit strength s, limits lim and top speed vt (table cached in `cache`).
+func _curv_speed(k: float, i: int, s: float, lim: Dictionary, vt: float, cache: Dictionary) -> float:
+	if k < 1e-5: return vt
+	if cache.get("s", -1.0) != s or cache.get("vt", -1.0) != vt or not is_same(cache.get("lim"), lim):
+		var t := PackedFloat32Array(); var v := vt
+		while v > 3.0:
+			t.append(s * _interp(lim.lat, v) / (v * v)); v -= 0.5
+		cache.s = s; cache.vt = vt; cache.lim = lim; cache.t = t
+	var tab: PackedFloat32Array = cache.t
+	var c := s * grip_c(i) if i >= 0 else 0.0
+	for m in tab.size():
+		if tab[m] + c / (vt - 0.5 * m) >= k: return vt - 0.5 * m
+	return 3.0
+
 # --- driving ---
 
 ## Fractional node of the car on the line: segment + distance along / segment length.
@@ -852,10 +907,9 @@ func inputs() -> Array:
 	var fa := f + lead / 6.0
 	var ds := slen[road.node(int(floorf(fa)))] / CarModel.POS_SCALE
 	var v1 := profile_at(fa + 1.0)
-	# rubber band ahead: the target capped below the top speed (straights)
-	if rb_k < 0.0:
-		var vcap := speed_factor() * cap_ref()
-		if vt > vcap: vt = vcap; v1 = minf(v1, vcap)
+	# rubber band ahead: the target capped below the top speed (straights; racecraft plans with it too: target_at)
+	var vcap := rb_cap()
+	if vt > vcap: vt = vcap; v1 = minf(v1, vcap)
 	# racecraft (other cars): following, squeezed, or a plan's path off the line: the target capped, with the
 	# deceleration it needs as the brake's feed-forward (rc.cap is INF without other cars)
 	var rc_dec := 0.0

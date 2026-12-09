@@ -85,6 +85,13 @@ extends SceneTree
 #                 m/s faster than the AI, its speed rising by PULL_A m/s^2 (the AI's profile there is its top speed, so the
 #                 car is "slower than the profile" all the time): the AI plans no pass (2026-12-08: a pass needs closing),
 #                 stays within PULL_LAT m of its path (the line, or the side the lazy line holds), never brakes, 0 contacts
+#   rb rubber     racecraft under the rubber band at full effect (all other cases run with it off): ahead (AL1
+#      band       straight from node 400, a player RB_X_BEHIND m behind fed in) at its capped speed (AiDriver.rb_cap)
+#                 behind a car on its line RB_X_DV below that cap (far below the uncapped profile): no pass plan, 0
+#                 contacts (before 2026-12-09 racecraft compared with the uncapped profile: held up, it planned a pass it
+#                 could not complete); behind: racecraft's curve limit (AiDriver.v_curv_eff, _path_cap / _gains) at the
+#                 line's own curvature not below the boosted profile anywhere in AL1's corners up to the finish (before: the unboosted
+#                 v_for_curv, up to several m/s below it: a pass / side path braked below the profile)
 #   p  defend     the door-closing defence (owner's decision 2026-12-08, replacing the racing line shifted over the
 #                 whole approach). CZR1 (default strength) at its profile speed, alone for P_SETTLE ticks, then one scripted
 #                 car behind it, placed against the AI's own track (AiRacecraft.track_at) and its speed. Each sub-case:
@@ -152,7 +159,7 @@ extends SceneTree
 #   on it (it cuts into the AI's line), --cutt= / --cuta= move time / lateral acceleration limit.
 # Scripted cars head along their own path (a lateral move shows in their velocity, as a driven car's would).
 # Everywhere: no NaN, no wall ticks, no recovery, never on the shoulder; 0 contacts except i / l / m (light ones). --check: PASS / FAIL with the values.
-#   Godot --headless --path . -s res://verify/ai_racecraft.gd -- [--check] [--trace] [--case=a|x|b|y|c|d|v|z|e|f|w|g|h|i|j|k|l|m|n|o|p|q|r|s|t|u]
+#   Godot --headless --path . -s res://verify/ai_racecraft.gd -- [--check] [--trace] [--case=a|x|b|y|c|d|v|z|e|f|w|g|h|i|j|k|l|m|n|o|rb|p|q|r|s|t|u]
 const SETTLE_TICKS := 60
 const FOLLOW_GAP_MIN := 0.2
 const FOLLOW_GAP_MAX := 3.0
@@ -286,6 +293,11 @@ const R_SHIFT := 1.25              # ... this many m across (+ = right: the gap 
 const R_DRIFT := 1.0               # ... over this many s (smoothstep), opening a tight gap on the other side
 const R_REACT := 0.5               # s: the pass must start at most this long after the gap is open
 const R_PAST := 8.0                # s: past the near car (its centre behind the AI's) within this after the gap is open
+const RB_X_BEHIND := 600.0         # rb: the rubber band's player this far behind the AI (full effect ahead) ...
+const RB_X_GAP := 10.0             # ... a car this far ahead (bumper gap) on the AI's line ...
+const RB_X_DV := 0.5               # ... this many m/s below the AI's capped speed (AiDriver.rb_cap) ...
+const RB_X_SECONDS := 12.0         # ... for this long (or to node 590, before the corner at 618)
+const RB_X_TOL := 0.01             # rb behind: m/s racecraft's curve limit may be below the boosted profile (rounding)
 
 var pbs: Dictionary
 var road: TrackRoad
@@ -376,6 +388,7 @@ func _init() -> void:
 		if only in ["", "n"]: ok = _cut_front(N_DV) and ok
 		if only in ["", "n"]: ok = _cut_front(-N_DV) and ok
 		if only in ["", "o"]: ok = _pull_away() and ok
+		if only in ["", "rb"]: ok = _rubber_limits() and ok
 		if only in ["", "p"]: ok = _p_defend() and ok
 		for ql in q_lats:
 			if only in ["", "q"]: ok = _al2_mid(ql) and ok
@@ -389,7 +402,7 @@ func _init() -> void:
 		for us: float in [1.0, -1.0]:
 			if only in ["", "u", "ub"]: ok = _alongside_line(us) and ok
 	if args.has("--check"):
-		print("ai_racecraft: %s (expect a: pass on the straight, x: a hop during the pass keeps the plan, a flight ends it, the reference never jumps, y: a squeeze's lift / impulse never takes away braking the profile asks for, b: pass or wait before a corner, c: follow two cars abreast tight, no stop, d: no steering into a car alongside, v: behind two standing cars that block the road it waits (no recovery, no contact), recover() goes ahead of them, z: standing before two oncoming cars abreast reach it, e: honk behind the player only, lengths 5..19 ticks, one at a time, series <= 2.5 s at least 6 s apart, quiet once they pull away, f: at most one defend, no weaving, off = on the line, w: Opponent.prepare gives the AI the player's car, g / h / i: around a braking / standing car, speed kept above 60 %%, j / k: a car moving into the pass lane 1.0 / 0.6 / 0.3 s before: another gap, speed kept above 90 %% (1.0 / 0.6 s), i: light contacts allowed, no squeeze lift / brake while ahead, l: squeezed slowly against the verge, level (ahead): holds the edge on the throttle, light contacts only, speed kept, m: a fast cut-in beside, the AI behind: lift and at most the minimal impulse, speed lost <= SQUEEZE_LOSS; ahead: throttle held, n: a car cutting in just ahead: faster: no braking, slower: passed, o: behind a car pulling away: no pass, on its path, p: the door-closing defence: none against a follower in the track, one to the inside against a follower heading there or a fast attacker detected early (done by the braking point), none against a fast attacker at the rear, one on the straight against a pull-out (no second move), a close attacker closing at 3 m/s: defended only while its nose stays 3 m behind when the move is done, q: a car in the middle of AL2 passed within Q_PASS_T s, at most one side change, no path cap below its speed, r: held behind two cars abreast, a gap opens: the pass starts within R_REACT s, past without contact, s: a car on the inside of a corner, the AI a bit faster: no outside pass that loses speed there, no path cap, passed on the exit, t: a whole lap of AL1 / AL2 with a close follower in the track: no defend, the path as alone, u: a close follower beside the AI's track (AL1 520 ... 700, AL2 lap, defend off): not alongside, no side move, the path as alone; 0 contacts (i / l / m: light ones allowed, no crash), never on the shoulder, no NaN, no walls, no recovery)" % ("PASS" if ok else "FAIL"))
+		print("ai_racecraft: %s (expect a: pass on the straight, x: a hop during the pass keeps the plan, a flight ends it, the reference never jumps, y: a squeeze's lift / impulse never takes away braking the profile asks for, b: pass or wait before a corner, c: follow two cars abreast tight, no stop, d: no steering into a car alongside, v: behind two standing cars that block the road it waits (no recovery, no contact), recover() goes ahead of them, z: standing before two oncoming cars abreast reach it, e: honk behind the player only, lengths 5..19 ticks, one at a time, series <= 2.5 s at least 6 s apart, quiet once they pull away, f: at most one defend, no weaving, off = on the line, w: Opponent.prepare gives the AI the player's car, g / h / i: around a braking / standing car, speed kept above 60 %%, j / k: a car moving into the pass lane 1.0 / 0.6 / 0.3 s before: another gap, speed kept above 90 %% (1.0 / 0.6 s), i: light contacts allowed, no squeeze lift / brake while ahead, l: squeezed slowly against the verge, level (ahead): holds the edge on the throttle, light contacts only, speed kept, m: a fast cut-in beside, the AI behind: lift and at most the minimal impulse, speed lost <= SQUEEZE_LOSS; ahead: throttle held, n: a car cutting in just ahead: faster: no braking, slower: passed, o: behind a car pulling away: no pass, on its path, rb: rubber band full ahead: no pass of a car it could not get by at its capped speed; full behind: racecraft's curve limit not below the boosted profile, p: the door-closing defence: none against a follower in the track, one to the inside against a follower heading there or a fast attacker detected early (done by the braking point), none against a fast attacker at the rear, one on the straight against a pull-out (no second move), a close attacker closing at 3 m/s: defended only while its nose stays 3 m behind when the move is done, q: a car in the middle of AL2 passed within Q_PASS_T s, at most one side change, no path cap below its speed, r: held behind two cars abreast, a gap opens: the pass starts within R_REACT s, past without contact, s: a car on the inside of a corner, the AI a bit faster: no outside pass that loses speed there, no path cap, passed on the exit, t: a whole lap of AL1 / AL2 with a close follower in the track: no defend, the path as alone, u: a close follower beside the AI's track (AL1 520 ... 700, AL2 lap, defend off): not alongside, no side move, the path as alone; 0 contacts (i / l / m: light ones allowed, no crash), never on the shoulder, no NaN, no walls, no recovery)" % ("PASS" if ok else "FAIL"))
 		quit(0 if ok else 1)
 		return
 	quit()
@@ -1042,6 +1055,54 @@ func _pull_away() -> bool:
 		PULL_GAP, PULL_DV0, PULL_A, ai.rc.passes, pass_ticks, off_max, PULL_LAT, run.brk_max, run.vmin, c.v_long, gap_end,
 		_flags(ai, run), "ok" if ok else "FAIL"])
 	return ok
+
+## rb: racecraft plans with the speed and limits the driver really uses under the rubber band (2026-12-09). (1) The AI
+## ahead at full effect (rb_k -1: a player RB_X_BEHIND m behind fed in every tick) on the AL1 straight from node 400 at its
+## capped speed (AiDriver.rb_cap), a car on its line RB_X_GAP m ahead (bumper gap) RB_X_DV slower than that cap, far
+## below the uncapped profile: no pass (it could not get by at the cap; before, the profile counted: held up behind it, a
+## gain on the profile's path, a pass planned), it follows, 0 contacts. (2) Behind at full effect (rb_k +1): racecraft's
+## curve limit (AiDriver.v_curv_eff, _path_cap / _gains) at the line's own curvature is nowhere in AL1's corners below
+## the boosted profile (RB_X_TOL; before: AiDriver.v_for_curv, the unboosted limit, printed for comparison).
+func _rubber_limits() -> bool:
+	var ai := _ai(400, 45.0)
+	ai.rubber = true
+	ai.rebuild_profiles(); ai.set_player_car(pbs)
+	ai.rb_k = -1.0
+	var cap := ai.rb_cap()
+	var prof0 := ai.profile_at(ai.car_f())
+	ai.car.set_speed(cap)
+	var c := ai.car
+	var f0 := ai.car_f() + (2.0 * c.crash.half.z + RB_X_GAP) / 6.0
+	var p := Puppet.new(pbs, road, f0, AiRacecraft._line_at(ai, f0), cap - RB_X_DV)
+	_start(ai, [p])
+	var col := CarCollision.new(); var run := Run.new()
+	var pass_ticks := 0; var k_max := -1.0; var v_max := 0.0
+	while run.ticks < int(30 * RB_X_SECONDS) and c.segment < 590:
+		ai.set_player(ai.car_f() - RB_X_BEHIND / AiDriver.RB_NODE_LEN, c.v_long)
+		p.lat = AiRacecraft._line_at(ai, p.f)
+		_tick(ai, [p], col, run)
+		if ai.rc.plan == AiRacecraft.Plan.PASS: pass_ticks += 1
+		k_max = maxf(k_max, ai.rb_k); v_max = maxf(v_max, c.v_long)
+	var gap_end := _d(ai, p) - c.crash.half.z - p.car.crash.half.z
+	var ok1 := _common(ai, run) and ai.rc.passes == 0 and pass_ticks == 0 and prof0 - cap > AiRacecraft.PASS_DV
+	print("rb ahead AL1 400 (rubber band full ahead, rb_k max %+.2f: cap %.1f m/s, profile %.1f m/s; a car %.0f m ahead on the line %.1f m/s below the cap): passes %d, pass ticks %d, AI v max %.1f m/s, bumper gap at the end %.1f m, %s: %s" % [
+		k_max, cap, prof0, RB_X_GAP, RB_X_DV, ai.rc.passes, pass_ticks, v_max, gap_end, _flags(ai, run), "ok" if ok1 else "FAIL"])
+	# (2) behind, full effect: the curve limit racecraft uses against the profile the driver follows
+	ai.rb_k = 1.0
+	var worst := INF; var worst_n := -1; var old := INF; var corners := 0
+	for n in road.count - 1:
+		if ai.stop_node >= 0 and n >= ai.stop_node: break               # past the finish line the profile ignores curves
+		if absf(ai.curv[n]) < AiRacecraft.CORNER_K: continue
+		corners += 1
+		var pv := ai.profile_at(float(n))
+		var d := ai.v_curv_eff(ai.curv[n], n) - pv
+		if d < worst: worst = d; worst_n = n
+		old = minf(old, ai.v_for_curv(ai.curv[n], n) - pv)
+	ai.rb_k = 0.0
+	var ok2 := corners > 0 and worst >= -RB_X_TOL
+	print("rb behind AL1 (rubber band full behind, %d corner nodes): racecraft's curve limit at the line's curvature - the boosted profile min %+.3f m/s at node %d (>= -%.2f; the unboosted v_for_curv: min %+.2f m/s): %s" % [
+		corners, worst, worst_n, RB_X_TOL, old, "ok" if ok2 else "FAIL"])
+	return ok1 and ok2
 
 ## p: the defence (owner's decision 2026-12-08: a short door-closing move against a real attack). CZR1 (default
 ## strength) at its profile speed from `node` on `track` until `end` (node); one scripted car behind it: `script`
