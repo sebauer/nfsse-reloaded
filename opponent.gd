@@ -90,12 +90,12 @@ func prepare() -> void:
 		ai.set_player(ai.node_f(player), player.v_long, player.crashed or RaceEnd.status(road, player.segment) == 2)
 
 ## Once per drawn frame after the ticks: the drawn body.
-func place(dt: float, cam: Camera3D) -> void:
+func place(dt: float) -> void:
 	if road == null: return
 	var rp := car.render_pos(); var rh := car.render_heading()
 	position = Vector3(rp.x, car.render_height(), rp.y)
 	basis = car.render_basis(rh)
-	if mesh != null: mesh.update(car, dt, cam)
+	if mesh != null: mesh.update(car, dt)
 
 ## The sun of the coat's glint changed (SceneLight.coat_sun_changed).
 func apply_sky() -> void:

@@ -1733,7 +1733,7 @@ func _skid_wheels() -> Array:
 
 func _process(dt: float) -> void:
 	_simulate(dt)
-	if opponent != null: opponent.place(dt, cam)        # ticked in _simulate (lockstep); without a road nothing
+	if opponent != null: opponent.place(dt)       # ticked in _simulate (lockstep); without a road nothing
 	ai_lines.update(_opponents())
 	var rp := car.render_pos(); var rh := car.render_heading()
 	body.position = Vector3(rp.x, car.render_height(), rp.y)
