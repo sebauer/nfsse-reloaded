@@ -593,6 +593,8 @@ planned around (it may hit a wall there, accepted by the owner). `finished` = pa
 stuck / crashed / turned round there (the timers that trigger a recovery before the line just end the run past
 it: no recovery loop after the finish), or off the end of the road data (`RaceEnd.left_road`; until 2026-12-09 that
 one still recovered: back onto the road two nodes past the furthest point, i.e. to the end again).
+An AI that ends up beside the road past the finish line is not reset either (owner's decision 2026-12-09: ignored; the
+finish grip keeps it on the road in practice).
 `verify/ai_drive.gd` counts wall ticks after the line separately (reported, not part of `WALL_MAX`) and checks the
 run-in: over the last 50 nodes (300 m) before the line the brake pedal stays 0 and the speed drops by at most
 0.5 m/s, unless the profile there is below the entry speed (genuine braking, reported). It also prints the stop
@@ -1445,7 +1447,8 @@ standing, when: no 2 m of progress for 4 s (not while holding or after the finis
 it points more than 100° off the road for 2.5 s, or it leaves the road data (`RaceEnd.left_road`). Past the finish
 line of an open road none of them recovers: they end the run there (`finished`, see "Finish"; since 2026-12-09 also
 leaving the road data, which still recovered and contradicted the rule). This is the only direct write to the car's
-position. Knocked-over props stay knocked over.
+position. Knocked-over props stay knocked over; also on the player's reset after leaving the road data (below), which
+does not stand them up again (owner's decision 2026-12-09: intended).
 
 The **player's** reset after leaving the road data (race_end.gd, main.gd `_reset(true)`) does not touch the opponent
 (owner's decision 2026-12-09; before, it went back to the grid with the player): it drives on, the race clock runs on;

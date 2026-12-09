@@ -241,6 +241,9 @@ static reading, not checked by emulation or in the game.
   player goes back to the grid, opponent and race clock run on; (5) pass / defend over small crests: no twitch towards
   the car being passed; (6) drive at the AI the wrong way: it stops), the horn's loudness and Doppler; all
   constants in docs/AI_DRIVER.md "Racecraft". Open: racecraft between AIs only gets used with more opponents.
+  Owner's decisions 2026-12-09 (no work): an AI that ends up beside the road past the finish line is not reset
+  (ignored, the finish grip keeps it on the road in practice); on a reset of the player alone (left the road data)
+  knocked-over props stay down (intended).
 - [x] Racecraft: the AI braked behind a slowing player down to a standstill instead of passing (owner, 2026-12-07; fixed
   the same day, docs/AI_DRIVER.md "Racecraft"): cause a running pass was never re-targeted when the car moved into the
   target lane (a player on the racing line), and the path was checked at the other car's place now. Now: the path is
