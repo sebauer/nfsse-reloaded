@@ -16,6 +16,7 @@ var body: Node3D
 var car_mesh: CarMesh     # the game's 3D model of the car (null: box placeholder)
 var cam: Camera3D
 var hud: Label
+var debug_overlay: DebugOverlay   # top left (F3): `hud` is its text, its log_label the drive log's line
 var debug_map: DebugMap     # Reloaded's debug track map (debug_map.gd, F4; --nodebugmap hides it at startup)
 var status: Label
 var sliders := {}            # param -> HSlider
@@ -89,10 +90,16 @@ var rubber_band := true                # the opponent's rubber band (AiDriver.ru
 var defend := AiRacecraft.DEFEND_DEFAULT   # the opponent closes the door against an attack (ai_racecraft.gd; --nodefend, race setup)
 var race_setup: RaceSetup              # "Configure Race…" popup (race_setup.gd)
 var render_scale := 1.0                # game panel "Render scale" (--renderscale=<f>, 0.5 ... 1): 3D resolution × f
-# Reloaded: drive log (telemetry), one CSV line per physics tick (--drivelog[=<path>], physics panel "Drive log").
+# Reloaded: drive log (telemetry), one CSV line per physics tick (--drivelog[=<path>], physics panel "Drive log", key W).
+# Armed (those three are one state, owner 2026-12-09) it records only races: a new file from each race start (the race
+# fresh, nothing ticked yet: _drivelog_race_fresh) to the race's end (finish, R, race off, a new track or car) or W.
+var drivelog_armed := false            # W / checkbox / --drivelog: record every race from its start
+var drivelog_target := ""              # --drivelog=<path>: the first file; later ones <name>_2.<ext>, _3 ... ("" = user://)
+var drivelog_files := 0                # files started for drivelog_target in this session
 # No effect on the physics: it only reads the car after each tick (car.ticked) and the inputs of the frame.
 const DRIVELOG_FLUSH := 900            # buffered lines (30 s of ticks) before they are written
-var drivelog_file: FileAccess = null   # open while logging
+var drivelog_file: FileAccess = null   # open while recording to a file
+var drivelog_on := false               # logging: into drivelog_buf, to drivelog_file once it is open (pre-roll: not yet)
 var drivelog_path := ""                # absolute path of the file being written
 var drivelog_buf := PackedStringArray()
 var drivelog_tick := 0                 # ticks since the log was started
@@ -348,8 +355,8 @@ func _ready() -> void:
 	if "--racesetup" in OS.get_cmdline_user_args(): race_setup.open()   # the "Configure Race…" popup open (screenshots)
 	if shot_seg >= 0: _start_at(shot_seg)
 	for a in OS.get_cmdline_user_args():
-		if a == "--drivelog": start_drivelog("")                          # default file in user://
-		elif a.begins_with("--drivelog="): start_drivelog(a.substr(11))   # this file
+		if a == "--drivelog": set_drivelog_armed(true)                    # armed, default files in user://
+		elif a.begins_with("--drivelog="): drivelog_target = a.substr(11); set_drivelog_armed(true)   # armed, this file first
 	cam_select.select(cam_mode)
 	crash_cam.reset(car, mini(cam_mode, CAM_COCKPIT_FALLBACK))
 
@@ -407,14 +414,15 @@ func _start_at(seg: int) -> void:
 
 func _setup_input() -> void:
 	var map := {
-		"throttle": [KEY_UP, KEY_W], "brake": [KEY_DOWN, KEY_S],
-		"left": [KEY_LEFT], "right": [KEY_RIGHT, KEY_D], "reset": [KEY_R], "horn": [KEY_H], "view": [KEY_C], "panel": [KEY_F1],
+		"throttle": [KEY_UP], "brake": [KEY_DOWN],    # W / S / D are no driving keys (owner 2026-12-09)
+		"left": [KEY_LEFT], "right": [KEY_RIGHT], "reset": [KEY_R], "horn": [KEY_H], "view": [KEY_C], "panel": [KEY_F1],
 		"look_back": [KEY_B],          # Reloaded: look back while held (LOOK_BACK_TIME)
 		"physics_panel": [KEY_F2],     # F3 (debug overlay) and F8 (game HUD) are handled in hud.gd; P is kept for the pause
 		# the game's shift keys A / Z (0x48714); T switches automatic / manual (Reloaded)
 		"shift_up": [KEY_A], "shift_down": [KEY_Z], "gearbox": [KEY_T],
 		"handbrake": [KEY_SPACE],      # the game's handbrake (control word bit 0x8000); gamepad: A / south button
 		"mark": [KEY_Q],               # Reloaded: a marker in the drive log ('#mark', with a snapshot of the AI)
+		"drivelog": [KEY_W],           # Reloaded: the drive log armed on / off (set_drivelog_armed)
 	}
 	for action in map:
 		if not InputMap.has_action(action): InputMap.add_action(action)
@@ -592,6 +600,7 @@ func _on_variant_selected(i: int) -> void:
 	_on_track_selected(track_select.selected)     # reload the track with the variant's textures, horizon and light
 
 func _on_track_selected(i: int) -> void:
+	_drivelog_end("track")      # a new road: the race starts anew (an armed log: a new file from it)
 	if track_root: track_root.queue_free(); track_root = null
 	track_overlaps.load_track(null, null, "")
 	road_lines = null
@@ -638,7 +647,7 @@ func _on_track_selected(i: int) -> void:
 		env.sky = sky_flat
 	race_end.reset(car)
 	car.set_track(road)
-	if drivelog_file != null: _drivelog_car_line()
+	if drivelog_on: _drivelog_car_line()
 	race_start.reset(car)
 	track_lights.load_track(road, variant)
 	scene_light.apply()
@@ -1042,7 +1051,7 @@ func _build_cockpit() -> void:
 func _build_ui() -> void:
 	_build_cockpit()
 	var layer := CanvasLayer.new(); add_child(layer)
-	var dbg := DebugOverlay.new(); hud = dbg.label; dbg.fps.car = car   # debug text + FPS line / graph (F3 cycles), top left
+	var dbg := DebugOverlay.new(); hud = dbg.label; dbg.fps.car = car; debug_overlay = dbg   # debug text + FPS line / graph (F3 cycles), top left
 	layer.add_child(dbg)
 	game_hud.debug_label = dbg   # F3 cycles it, hud.gd keeps it below the bar
 	if "--nodebug" in OS.get_cmdline_user_args(): dbg.mode = 0   # debug overlay off at startup (screenshots)
@@ -1270,15 +1279,14 @@ func _build_ui() -> void:
 		btn.pressed.connect(b[1]); row.add_child(btn)
 	status = Label.new(); status.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
 	status.add_theme_font_size_override("font_size", 12); pbox.add_child(status)
-	# Reloaded: drive log (telemetry CSV, one line per physics tick; --drivelog[=<path>])
-	drivelog_check = CheckBox.new(); drivelog_check.text = "Drive log (CSV per physics tick, path in the F3 overlay)"
+	# Reloaded: drive log (telemetry CSV, one line per physics tick; --drivelog[=<path>], W): armed, it records each race
+	drivelog_check = CheckBox.new(); drivelog_check.text = "Drive log (W; records each race from its start, path in the F3 overlay)"
 	drivelog_check.focus_mode = Control.FOCUS_NONE
 	drivelog_check.add_theme_font_size_override("font_size", 13)
 	for k in ["font_color", "font_pressed_color", "font_hover_color", "font_hover_pressed_color"]:
 		drivelog_check.add_theme_color_override(k, Color(1, 0.85, 0.3))
-	drivelog_check.toggled.connect(func(on: bool) -> void:
-		if on: start_drivelog("")
-		else: stop_drivelog())
+	drivelog_check.button_pressed = drivelog_armed
+	drivelog_check.toggled.connect(set_drivelog_armed)
 	pbox.add_child(drivelog_check)
 	_style_panel(box); _style_panel(pbox)
 
@@ -1531,7 +1539,7 @@ func _on_car_selected(i: int) -> void:
 	crash_cam.eye_y = float(car.pbs.get("menu_36c", 0.9))   # modes 0 and 10 (0x147be / 0x147c4)
 	_sync_sliders()
 	_update_aid_checks()
-	if drivelog_file != null: _drivelog_car_line()
+	_drivelog_end("car")        # another car: the race's log ends (an armed log: a new file from the next race start)
 	status.text = "%s loaded" % car.car_name
 	var no_sound := snd.load_car(car.car_name)       # reloads the sound banks for this car
 	if no_sound != "": status.text += "\n" + no_sound
@@ -1620,6 +1628,16 @@ var tc_check: CheckBox
 ## Simulation runs in the car's own fixed 30 Hz ticks; stepped here per rendered frame.
 func _simulate(dt: float) -> void:
 	if Input.is_action_just_pressed("reset"): _reset()
+	if Input.is_action_just_pressed("drivelog"): set_drivelog_armed(not drivelog_armed)
+	# every race start (the race start, R, a new track, Configure Race) begins the log in memory: the pre-roll keeps
+	# the countdown (dropped at the green light unless armed); armed, the file opens at once with what is buffered, so
+	# a log armed during the countdown still holds the race start (replayable). After green W only arms.
+	if not drivelog_on and _drivelog_race_fresh(): _drivelog_begin()
+	if drivelog_armed and drivelog_on and drivelog_file == null:
+		if race_start.clock > 0:
+			drivelog_buf.append("#ev %d armed countdown=1 to_go=%d" % [drivelog_tick,
+				roundi(float(RaceStart.GO - race_start.clock) / RaceStart.CLOCK_PER_TICK)])
+		_drivelog_open(_drivelog_next_path())
 	# nitro (0x3ed8e): with the NITRO cheat checkbox on, N + Shift starts a boost (the game's N + B alternative and
 	# its B + R + W combination with the automatic are not wired in Reloaded: B is the look-back key)
 	car.nitro_keys = Input.is_physical_key_pressed(KEY_N) and Input.is_physical_key_pressed(KEY_SHIFT)
@@ -1647,7 +1665,7 @@ func _simulate(dt: float) -> void:
 			race_end.tick_one(car, i[0], i[1], i[2], shift)
 			opponent.ai.tick()
 			_collide()
-			if drivelog_file != null: _drivelog_finish()
+			if drivelog_on: _drivelog_finish()
 			# the opponent's horn (ai_racecraft.gd decides, the game's 0x80974 plays it per tick)
 			snd.ai_horn(opponent.ai.rc.honking, Vector3(opponent.car.pos.x, opponent.car.height + 0.5, opponent.car.pos.y))
 		opponent.car._acc = car._acc
@@ -1655,8 +1673,12 @@ func _simulate(dt: float) -> void:
 		race_end.step(car, dt, i[0], i[1], i[2], shift)     # = car.step, unless the game takes the car over
 	# the car left the road: the rest of the reset (camera, HUD); with an opponent only the player is put back
 	if race_end.void_resets != resets:
-		if drivelog_file != null: drivelog_buf.append("#ev %d reset player left_road=1" % drivelog_tick)
+		if drivelog_on: drivelog_buf.append("#ev %d reset player left_road=1" % drivelog_tick)
 		_reset(not _opponents().is_empty())
+	# the race's end: the player past the finish of an open road (race_end.gd status 2; circuits have no laps yet)
+	if drivelog_on and race_end.enabled and road != null and RaceEnd.status(road, car.segment) == 2:
+		_drivelog_end("finish")
+	if drivelog_on and drivelog_file == null and not race_start.counting(): stop_drivelog()   # green: pre-roll dropped
 
 ## Car-to-car collisions of this tick (car_collision.gd) and their sounds (the player's sound object hears every
 ## contact, by its distance to the camera).
@@ -1688,6 +1710,7 @@ func _set_race_sim(on: bool) -> void:
 
 ## Starts (on: back to the start with the countdown) or ends the race simulation; keeps "Cancel Race" in sync.
 func set_race(on: bool) -> void:
+	_drivelog_end("race_on" if on else "race_off")   # on: a new race (_reset), off: free driving, nothing recorded
 	race_on = on; _set_race_sim(on)
 	if cancel_race_btn != null: cancel_race_btn.disabled = not on
 
@@ -1698,11 +1721,12 @@ func set_race(on: bool) -> void:
 ## the HUD's time run on (no countdown, no start camera: the shift keys work at once), the collision counters stay.
 ## The opponent's rubber band and racecraft see the player at the start from the next tick on.
 func _reset(player_only := false) -> void:
-	if drivelog_file != null:
+	if drivelog_on:
 		drivelog_buf.append("# reset")
 		drivelog_buf.append("#ev %d reset player only=%d" % [drivelog_tick, int(player_only)])
 		drivelog_race.fin = false
 		_drivelog_flush()
+		if not player_only: _drivelog_end("reset")   # the race starts anew: a new file from it (_simulate)
 	race_end.reset(car); car.reset(); skid_live.clear(); cam_heading = car.heading; cam_seg = car.segment; cam_shake = 0.0   # 0x2f23e
 	crash_cam.reset(car, mini(cam_mode, CAM_COCKPIT_FALLBACK))   # 0x635c8: timer 0
 	if car_mesh != null: car_mesh.reset_suspension()
@@ -1805,7 +1829,7 @@ func _process(dt: float) -> void:
 	_car_lights(dt)
 	var d := car.dbg
 	var gname := "%s (%s; A/Z shift, T)" % [car.gear_name(), "auto" if car.auto_shift else "manual"]
-	hud.text = "%s   %3d km/h   Gear %s   %5d rpm%s\nSlip angle F %5.1f°  R %5.1f°   Grip usage F %3d%%  R %3d%%\nGrip limit F %4.1f  R %4.1f m/s²   Long. %5.1f  Lat. %5.1f m/s²   Yaw %5.1f°/s\nSteering %s %5.1f  effective %5.1f (1/256 circle)%s%s\n%s\nArrows/WASD · R = reset · H = horn · C = view · B = look back · F1 = settings · F2 = physics · F3 = this text / FPS graph · F4 = track map · F8 = HUD · M = map · Q = log marker · gamepad" % [
+	hud.text = "%s   %3d km/h   Gear %s   %5d rpm%s\nSlip angle F %5.1f°  R %5.1f°   Grip usage F %3d%%  R %3d%%\nGrip limit F %4.1f  R %4.1f m/s²   Long. %5.1f  Lat. %5.1f m/s²   Yaw %5.1f°/s\nSteering %s %5.1f  effective %5.1f (1/256 circle)%s%s\n%s\nArrows · R = reset · H = horn · C = view · B = look back · F1 = settings · F2 = physics · F3 = this text / FPS graph · F4 = track map · F8 = HUD · M = map · W = drive log · Q = log marker · gamepad" % [
 		car.car_name, int(car.v_long * 3.6), gname, int(car.rpm), "  [Rally]" if car.mode_m else "",
 		d.get("slip_f", 0.0), d.get("slip_r", 0.0), int(d.get("sat_f", 0.0) * 100), int(d.get("sat_r", 0.0) * 100),
 		d.get("lim_f", 0.0), d.get("lim_r", 0.0), d.get("ax", 0.0), d.get("ay", 0.0), rad_to_deg(car.yaw_rate),
@@ -1816,7 +1840,7 @@ func _process(dt: float) -> void:
 		debug_map.road = road
 		debug_map.entries = [{"car": car, "kind": "player"}]
 		if opponent != null: debug_map.entries.append({"car": opponent.car, "kind": "opponent", "info": opponent.ai.rubber_short()})
-	if drivelog_file != null: hud.text += "\nDrive log: " + drivelog_path
+	_drivelog_overlay()
 	if mark_hide > 0.0:
 		mark_hide -= dt
 		if mark_hide <= 0.0: mark_label.visible = false
@@ -2111,15 +2135,28 @@ func _track_hud() -> String:
 ## lines, '#path' snapshots of the planned path and the markers (key Q, '#mark' + '#snap'). Read only: no effect on the race.
 func start_drivelog(path: String) -> void:
 	stop_drivelog()
-	var trk := road.track_name if road != null else "flat"
+	_drivelog_begin()
+	_drivelog_open(path)
+
+## Opens the file `path` ("" = user://drivelog_<car>_<track>_<time>.csv) for the log begun in memory (_drivelog_begin)
+## and writes what is buffered so far (the countdown's ticks when armed during the countdown).
+func _drivelog_open(path: String) -> void:
 	if path == "":
-		path = "user://drivelog_%s_%s_%s.csv" % [car.car_name, trk,
+		path = "user://drivelog_%s_%s_%s.csv" % [car.car_name, road.track_name if road != null else "flat",
 			Time.get_datetime_string_from_system().replace(":", "").replace("-", "").replace("T", "_")]
 	drivelog_file = FileAccess.open(path, FileAccess.WRITE)
 	if drivelog_file == null:
-		push_error("Drive log: cannot write %s (%s)" % [path, error_string(FileAccess.get_open_error())]); return
+		push_error("Drive log: cannot write %s (%s)" % [path, error_string(FileAccess.get_open_error())])
+		drivelog_on = false; drivelog_buf.clear(); return
 	drivelog_path = ProjectSettings.globalize_path(path) if path.begins_with("res://") or path.begins_with("user://") \
 			else path
+	_drivelog_flush()
+	print("Drive log: writing %s" % drivelog_path)
+
+## Starts the log in memory (header, columns, the '#ev start' lines; no file yet, _drivelog_open adds it): the race
+## start's pre-roll (_simulate) keeps the countdown so that a log armed during it still holds its race start.
+func _drivelog_begin() -> void:
+	drivelog_on = true
 	drivelog_tick = 0
 	drivelog_buf.clear()
 	drivelog_buf.append("# NFSSE Reloaded drive log, %s" % Time.get_datetime_string_from_system())
@@ -2140,15 +2177,71 @@ func start_drivelog(path: String) -> void:
 		# fresh: nothing has ticked since the opponent was put on the grid (the replay can start here)
 		drivelog_buf.append(_drivelog_state_ev("start", k, o) + " fresh=%d" % int(o.ai.ticks == 0 and car.race_tick == 0))
 		_drivelog_prev_set(k, o)
-	print("Drive log: writing %s" % drivelog_path)
-	if drivelog_check != null: drivelog_check.set_pressed_no_signal(true)
 
 func stop_drivelog() -> void:
-	if drivelog_file == null: return
+	if not drivelog_on: return
+	drivelog_on = false
+	if drivelog_file == null:          # a pre-roll nobody armed: dropped
+		drivelog_buf.clear(); return
 	_drivelog_flush()
 	drivelog_file.close(); drivelog_file = null
 	print("Drive log: %d ticks written to %s" % [drivelog_tick, drivelog_path])
-	if drivelog_check != null: drivelog_check.set_pressed_no_signal(false)
+
+## W, the physics panel's checkbox and --drivelog: the drive log armed (`on`) or not; the three stay in sync (the
+## checkbox without its signal). Armed during a race's countdown the file starts at once with the race start (the
+## pre-roll, _simulate); after the green light arming only arms: the file starts with the next race start. Disarming
+## ends a running file (re-arming waits for the next race start).
+func set_drivelog_armed(on: bool) -> void:
+	drivelog_armed = on
+	if drivelog_check != null: drivelog_check.set_pressed_no_signal(on)
+	if not on: _drivelog_end("off")
+
+## A race that has not ticked since its start: the race simulation on a track (--race, "Configure Race…": a time trial or
+## a duel), the race clock 0 and no car ticked since the start (the player after its reset, every opponent after its
+## restart). Only then a new file can start: every file holds its race start (verify/replay_log.gd needs it).
+func _drivelog_race_fresh() -> bool:
+	if not race_on or road == null or car.race_tick != 0 or race_start.clock != 0: return false
+	for o: Opponent in _opponents():
+		if o.ai.ticks != 0: return false
+	return true
+
+## The path of the next file: --drivelog=<path> first that path, then <name>_2.<ext>, _3 ... (no file of this session
+## overwritten); without a path "" (start_drivelog's user://drivelog_<car>_<track>_<time>.csv, _2 ... if it exists).
+func _drivelog_next_path() -> String:
+	drivelog_files += 1
+	if drivelog_target == "":
+		var trk := road.track_name if road != null else "flat"
+		var base := "user://drivelog_%s_%s_%s" % [car.car_name, trk,
+			Time.get_datetime_string_from_system().replace(":", "").replace("-", "").replace("T", "_")]
+		var p := base + ".csv"; var n := 1
+		while FileAccess.file_exists(p):
+			n += 1; p = "%s_%d.csv" % [base, n]
+		return p
+	if drivelog_files == 1: return drivelog_target
+	var ext := drivelog_target.get_extension()
+	var stem := drivelog_target.get_basename() if ext != "" else drivelog_target
+	return "%s_%d%s" % [stem, drivelog_files, "." + ext if ext != "" else ""]
+
+## Ends a running file at the race's end or when disarmed: '#ev <tick> end reason=<reason>' (finish, reset, race_on /
+## race_off, track, car, off), then closed. Armed it stays armed.
+func _drivelog_end(reason: String) -> void:
+	if not drivelog_on: return
+	if drivelog_file != null: drivelog_buf.append("#ev %d end reason=%s" % [drivelog_tick, reason])
+	stop_drivelog()
+
+## The overlay's drive log line (DebugOverlay.log_label): red while recording, normal while armed, hidden when off.
+func _drivelog_overlay() -> void:
+	var l := debug_overlay.log_label
+	var t := ""
+	if drivelog_file != null:
+		t = "● REC drive log: " + drivelog_path
+		l.add_theme_color_override("font_color", Color(1.0, 0.25, 0.2))
+	elif drivelog_armed:
+		t = "Drive log armed: starts with the next race" + ("" if race_on and road != null else
+			" (free driving: nothing is recorded)")
+		l.remove_theme_color_override("font_color")
+	if l.text != t: l.text = t
+	l.visible = t != ""
 
 func _drivelog_car_line() -> void:
 	drivelog_buf.append("# car %s  track %s  top_speed %.3f m/s (%.1f mph)  redline %d  gearbox %s  rally %s" % [
@@ -2179,7 +2272,7 @@ func _drivelog_flush() -> void:
 ## One line after each physics tick (car.ticked). In lockstep with opponents only the player's part: the line is
 ## finished after the opponents' ticks and the collisions (_drivelog_finish).
 func _drivelog_line() -> void:
-	if drivelog_file == null: return
+	if not drivelog_on: return
 	drivelog_tick += 1
 	var line := _drivelog_player()
 	if lockstep:
@@ -2311,7 +2404,7 @@ func _drivelog_state_ev(kind: String, k: int, o: Opponent) -> String:
 
 ## Opponent.restarted (the race start, R, a new road or strength): the start state for the replay.
 func _drivelog_restart(o: Opponent) -> void:
-	if drivelog_file == null: return
+	if not drivelog_on: return
 	var k := _opponents().find(o)
 	if k < 0: return
 	drivelog_buf.append(_drivelog_state_ev("restart", k, o))
@@ -2333,7 +2426,7 @@ func _drivelog_path(k: int, o: Opponent) -> void:
 ## band text; '#path'), written at once; a short confirmation on the screen.
 func drivelog_mark() -> void:
 	if drivelog_file == null:
-		_mark_toast("Marker: the drive log is off (F2 panel \"Drive log\" or --drivelog)"); return
+		_mark_toast("Marker: no drive log running"); return
 	drivelog_marks += 1
 	drivelog_buf.append("#mark %d n=%d race_clock=%d" % [drivelog_tick, drivelog_marks, race_start.clock])
 	var ops := _opponents()

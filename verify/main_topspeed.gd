@@ -5,24 +5,36 @@ extends SceneTree
 #   Godot --headless --fixed-fps 60 --path . -s res://verify/main_topspeed.gd -- --track=CY1 --car=F512TR [--auto] [--secs=60]
 # A test drive log against the AI (docs/AI_DRIVER.md "Drive log"): add --opponent=<CAR> --race --drivelog=<csv>
 # --markat=<s> (a marker, main.gd drivelog_mark, at that second); with the race simulation A is pressed afresh until D.
+# --armat=<s> presses W (the drive log armed on / off) at that second (instead of --drivelog, which arms at the start;
+# --logpath=<csv>: its file, main.gd drivelog_target), --resetat=<s> presses R at that second.
 var main: Node
 var f := 0
 var secs := 60
 var vmax := 0.0
 var shift_hold := 0
 var mark_at := -1
+var arm_at := -1
+var reset_at := -1
 func _initialize() -> void:
 	for a in OS.get_cmdline_user_args():
 		if a.begins_with("--secs="): secs = int(a.substr(7))
 		if a.begins_with("--markat="): mark_at = roundi(float(a.substr(9)) * 60.0)
+		if a.begins_with("--armat="): arm_at = roundi(float(a.substr(8)) * 60.0)
+		if a.begins_with("--resetat="): reset_at = roundi(float(a.substr(10)) * 60.0)
 	var sc: PackedScene = load(ProjectSettings.get_setting("application/run/main_scene"))
 	main = sc.instantiate()
 	root.add_child(main)
+	for a in OS.get_cmdline_user_args():
+		if a.begins_with("--logpath="): main.set("drivelog_target", a.substr(10))
 func _process(_d: float) -> bool:
 	f += 1
 	var car: CarModel = main.get("car")
 	var road: TrackRoad = main.get("road")
 	Input.action_press("throttle")
+	# W / R as keys: pressed on that frame, released on the next (main.gd reads is_action_just_pressed)
+	for k in [["drivelog", arm_at], ["reset", reset_at]]:
+		if f == k[1]: Input.action_press(k[0])
+		elif f == k[1] + 1: Input.action_release(k[0])
 	# lane controller on the keys: aim 2 m right of the centre line
 	Input.action_release("left"); Input.action_release("right")
 	if road != null:

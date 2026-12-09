@@ -1,5 +1,6 @@
 ## Reloaded's debug overlay (top left, F3 cycles it via hud.gd: off -> text + FPS line -> text + FPS line + graph):
-## the debug text main.gd writes into `label` and below it the frame-time line and graph (fps_graph.gd), on a semi-transparent dark
+## the debug text main.gd writes into `label`, the drive log's line (`log_label`) and below them the frame-time line
+## and graph (fps_graph.gd), on a semi-transparent dark
 ## panel. The font size follows the window height so the text stays readable from 720p to 1440p; the panel and
 ## the graph scale with it. Shown at startup (text + FPS line); hud.gd moves it below the game HUD's top bar (`top`).
 class_name DebugOverlay
@@ -11,6 +12,9 @@ const MIN_FONT := 9
 const BG := Color(0, 0, 0, 0.6)
 
 var label := Label.new()         # main.gd sets its text every frame
+## The drive log's state right under the text (main.gd _drivelog_overlay): red "● REC" while recording, normal while
+## armed; hidden while empty. Inside the panel, so it follows F3 and the font size.
+var log_label := Label.new()
 var fps := FpsGraph.new()
 var _box := VBoxContainer.new()
 var _sb := StyleBoxFlat.new()
@@ -37,7 +41,9 @@ func _ready() -> void:
 	add_child(box)
 	label.add_theme_color_override("font_shadow_color", Color.BLACK)
 	label.add_theme_constant_override("line_spacing", 0)
-	box.add_child(label); box.add_child(fps)
+	log_label.add_theme_color_override("font_shadow_color", Color.BLACK)
+	log_label.visible = false
+	box.add_child(label); box.add_child(log_label); box.add_child(fps)
 	minimum_size_changed.connect(reset_size)          # shrink back when the text gets shorter or the graph goes
 	get_viewport().size_changed.connect(_scale_font)
 	_scale_font()
@@ -45,6 +51,7 @@ func _ready() -> void:
 func _scale_font() -> void:
 	var fs := maxi(MIN_FONT, roundi(get_viewport_rect().size.y / PX_PER_FONT))
 	label.add_theme_font_size_override("font_size", fs)
+	log_label.add_theme_font_size_override("font_size", fs)
 	fps.font_size = fs
 	_box.add_theme_constant_override("separation", roundi(fs * 0.3))
 	_sb.set_corner_radius_all(roundi(fs * 0.35)); _sb.set_content_margin_all(roundf(fs * 0.5))

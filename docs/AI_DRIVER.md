@@ -1680,9 +1680,14 @@ below 20 m/s (9.3 at 15 m/s, really 15 ... 17). `strength` 0.85 costs 8 % corner
 
 ## Drive log (2026-12-09)
 
-To see what the AI did and why, the player's drive log (README "Drive log", `--drivelog[=<path>]` or the physics panel's
-checkbox; files in `user://`, macOS `~/Library/Application Support/Godot/app_userdata/NFSSE Reloaded/`) carries the
-opponents too. Start it before the race (or press `R` while logging): the replay needs a race start in the log.
+To see what the AI did and why, the player's drive log (README "Drive log", `W`, `--drivelog[=<path>]` or the physics
+panel's checkbox; files in `user://`, macOS `~/Library/Application Support/Godot/app_userdata/NFSSE Reloaded/`) carries
+the opponents too. Since 2026-12-09 (owner) it records whole races only, so every file holds its race start and replays:
+armed, each race start (the race start, `R`, a new track, "Configure Race…") opens a new file; it ends at the finish,
+`R`, "Cancel Race", a new track or car, or `W` (`#ev <tick> end reason=finish|reset|race_off|race_on|track|car|off`).
+Every race start is logged in memory through the countdown (the pre-roll, dropped at the green light unless armed), so a
+log armed during the countdown still starts at the race start (`#ev <tick> armed countdown=1 to_go=<ticks>` marks
+when); armed after green it waits for the next race start.
 Read only: the race is bit for bit the same with and without it. About 1.4 MB per minute.
 
 - **Columns** (appended; the player's old columns stay first): `clock` (race clock before the tick's advance), `x z
@@ -1698,12 +1703,12 @@ Read only: the race is bit for bit the same with and without it. About 1.4 MB pe
   front behind the AI's centre: the AI owns its line) / `alongside` / `ahead`), `state` (exact, for the replay).
   Missing values are empty.
 - **Events** `#ev <tick> <kind> key=value ...` (after the data line of that tick; `grep '^#ev'`): `start` (log start,
-  `fresh=1` when nothing has ticked yet) and `restart` (race start, `R`, a new road or strength) with the opponent's
+  `fresh=1` when nothing has ticked yet) and `restart` (a new opponent or strength during the race) with the opponent's
   exact grid place, random states and settings; `green`, `go o0` (the AI released), `plan` (every plan change: from ->
   to, target, car, why, block; followed by a `#path` line), `defend` (every new decision of `def_corners`, the declined
   ones too: nose / late / closed / alongside), `contact` (impulse, crash), `recover o0`, `reset player` (R or left the
   road), `finish`, `settings` (strength / rubber band / defend / knobs changed during the race).
-- **Marker**: key `Q` writes `#mark <tick>` (after that tick), a `#snap` line (plan, racecraft and rubber band text) and
+- **Marker**: key `Q` (only while recording; else "no drive log running") writes `#mark <tick>` (after that tick), a `#snap` line (plan, racecraft and rubber band text) and
   a `#path` line, flushes the file and shows "Marker n set" at the top of the screen.
 - **Path** `#path <tick> o0 kind=... pts=f:ref:line:v;...`: the path the AI steers to (`AiLines.path_samples`, 150 m in
   3 m steps): fractional node, its reference lateral, the racing line's lateral there, `target_at` there.
