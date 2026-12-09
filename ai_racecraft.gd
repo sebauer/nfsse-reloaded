@@ -26,7 +26,7 @@
 ##   Kinds: PASS (the racing line pushed beside the car ahead only as far as PASS_MARGIN needs, faded in by the meeting
 ##   place and out after RETURN_GAP + RETURN_T x v past it: not a constant lateral, see _pass_new), SIDE (keep clear of
 ##   a car alongside; a car being passed gets a pass path instead, _pass_beside), DEFEND (the racing line, but never
-##   further from the defended side than plan_t: see Defending). PASS gives shift_at the shift, its slope and the
+##   further from the defended side than plan_t: see Defending), PUSH (a blocked road's stage 3: see Blocked road). PASS gives shift_at the shift, its slope and the
 ##   curvature difference from the shifted points (_shift_dk); _path_cap uses that curvature.
 ## - Alongside (any car beside us whose bumpers overlap ours within SIDE_LONG; a car in the same lane is followed or
 ##   passed, not alongside; a car behind only once its front reaches our rear): the reference ahead must keep SIDE_MARGIN to it on
@@ -93,6 +93,32 @@
 ##   negative speed counts, the AI stops in time). Inside the margin with overlapping bumpers it
 ##   drops below (FOLLOW_IN); for a car cutting in (beside, faster across than CUT_VLAT, or squeezing) at about the AI's
 ##   speed that is only a lift.
+## - Blocked road (owner's decision 2026-12-09: when the road is blocked, speed has priority again; a complete
+##   standstill is never an option; the reset only when a long, absolute standstill threatens). An escalation that
+##   applies only there; every other rule (the margins, the tarmac's edge, following a car that is merely slower) stays.
+##   Blocked (_block_update): the follow cap has held the AI for BLOCK_TIME behind a car slower than BLOCK_V (standing,
+##   crawling) within the pass trigger's reach, i.e. the normal pass found no way by; counted while it brakes for it
+##   too, so a standing obstacle seen in time is taken at speed. Not at the start (hold, launching: the grid), not past
+##   the finish line, not crashed or in the air. Free again (BLOCK_CLEAR without such a car ahead in reach and without a
+##   blocked-road plan; a car counts until it is BLOCK_V_OFF fast): the normal rules. Stages, each only when the one
+##   before finds nothing (_block_plan, every tick while no stage 1 / 2 path runs):
+##   1. a tight gap on the tarmac: the pass search with the margins BLOCK_MARGINS in turn (down to BLOCK_OVERLAP of
+##      overlap with a car's side: contact accepted) instead of PASS_MARGIN + the tracking error, the tarmac to its
+##      edge as the room; past the cars at BLOCK_PASS_V at most;
+##   2. the gravel: the same with the shoulders up to the walls as the room (BLOCK_WALL inside their limits; the
+##      driver's reference may leave the tarmac only for this path, AiDriver._edges), the curve limits with the
+##      shoulder's grip where the path is off the tarmac (_path_cap), BLOCK_GRAVEL_V past the cars; never into a wall;
+##   3. push: wall to wall no path: Plan.PUSH, a constant lateral at the widest gap (_push_target), driven into at
+##      BLOCK_PUSH_V and held against the car with the throttle (a push, not a crash); stages 1 and 2 are tried again
+##      every tick (a car shoved aside opens a gap);
+##   4. recovery: no 2 m of progress for AiDriver.STUCK_BLOCKED (instead of STUCK_TIME; held_back()): the driver's
+##      recover(), onto the first free place beyond the cars.
+##   The standing cars of a blocked road never get the follow cap (it would stop the AI) and no alongside limit: the
+##   caps of _block_caps instead (BLOCK_PUSH_V where the AI's lane or path runs into a car, else the stage's pass speed,
+##   each with a braking run-up). A blocked-road plan's merge is as short as the steering allows at walking pace
+##   (_block_merge: BLOCK_STEER_K, BLOCK_MERGE_MIN). Standing nose to tail behind the car (it stopped in front of the
+##   AI) no path can be steered onto: the AI backs up first (`backing`: AiDriver.tick puts it in R, straight, to
+##   BLOCK_BACK_GAP from the car), then plans from there. The crash and wrong-way timers of the driver run as always.
 ## - Speed on a plan's path: a target lateral off the racing line takes the corners on another radius: the target speed
 ##   is capped by the curve limit of that path (AiDriver.v_curv_eff) with a braking run-up (not for a defence: below);
 ##   else the speed profile stays the racing line's (no lifting on the straights).
@@ -276,6 +302,34 @@ const DEF_AHEAD := 50.0            # m: on the straight the door is closed over 
 const DEF_SHUT := 0.5              # m: the door leaves the attacker its width + PASS_MARGIN - this (closed, not just barely)
 const DEF_MIN := 0.25              # m: a smaller door is not worth a move (the line already there)
 const DEF_DROP := 10.0             # m bumper gap: an attacker this far back and not closing: the attack is over
+# --- blocked road (owner's decision 2026-12-09; see the class description "Blocked road"): only behind a standing or
+# crawling car that holds the AI and that no normal pass gets by. Speed has priority again: a tight gap, the gravel, a
+# push; a complete standstill is never an option. Everything else (margins, the tarmac's edge) stays as it is.
+const BLOCK_V := 5.0               # m/s: a car slower than this (|speed| along the road) that holds the AI can block it ...
+const BLOCK_V_OFF := 7.0           # ... and counts as blocking until it is this fast again (hysteresis: back to the normal rules)
+const BLOCK_TIME := 1.5            # s the follow cap must have held the AI behind such a car (within the pass trigger's
+                                   # reach, so the normal pass had its chance) before the escalation starts
+const BLOCK_CLEAR := 0.5           # s without such a car ahead in reach (and no blocked-road plan running) before the
+                                   # count / the escalation is dropped
+const BLOCK_OVERLAP := 0.3         # m: stage 1 / 2 take a gap down to this much overlap with a car's side (contact accepted)
+const BLOCK_MARGINS := [PASS_MARGIN, 0.25, 0.0, -BLOCK_OVERLAP]   # m between the sides tried in turn (the first: the
+                                   # normal pass's, here without the tracking error and in the stage's wider room)
+const BLOCK_PASS_V := 8.0          # m/s: the AI's speed past the obstacle on a stage 1 path (from the bumpers meeting on) ...
+const BLOCK_GRAVEL_V := 6.0        # ... on a stage 2 path over the shoulder
+const BLOCK_WALL := 0.5            # m between the car's side and the wall's limit (TrackRoad.barrier_l / _r) on a stage 2 path
+const BLOCK_PUSH_V := 2.5          # m/s: stage 3 (and any path that runs into the obstacle): the speed it arrives at the
+                                   # car with and pushes at (the throttle against it); a push, not a crash (impulse about
+                                   # 1.4 of CarCollision.CRASH_IMPULSE 20 against an equal car)
+const BLOCK_STEER_K := 0.12        # 1/m: path curvature a blocked-road move may ask for at walking pace (its merge's
+const BLOCK_MERGE_MIN := 5.0       # length from it, at least this many m; the rejoin's own minimum is 30 m)
+const BLOCK_RETARGET := 0.5        # m: the push's target follows the widest gap when that moved more than this
+const BLOCK_BACK_GAP := 7.0        # m: standing nose to tail behind the obstacle with a stage 1 / 2 path beside it that it
+                                   # cannot steer onto from there, the AI backs up (R) until its bumper is this far from it ...
+const BLOCK_BACK_NEAR := 3.5       # ... when it stands (below BLOCK_BACK_STAND) closer than this to the car its path runs into
+const BLOCK_BACK_STAND := 0.5      # m/s
+const BLOCK_BACK_V := 3.0          # m/s: backing speed (AiDriver.BACK_PEDAL until it is reached)
+const BLOCK_BACK_T := 4.0          # s: a back-up lasts at most this long ...
+const BLOCK_BACK_REAR := 3.0       # ... and ends when a car behind in its lane is closer than this (bumper gap, m)
 # --- horn (0x79d0a, 0x80a60)
 const HORN_CHECK := 4              # ticks between checks (the planner 0x7a040 runs every 4 ticks)
 const HORN_V_PER_NODE := 20.0      # m/s per node of gap (|speed| > 20 x gap: < 0.3 s at 6 m per node)
@@ -285,11 +339,12 @@ const HORN_BURST := 2.5            # s: Reloaded: a series of honks lasts at mos
 const HORN_END := 1.0              # s: ... and ends this long after its last honk started (no longer close) ...
 const HORN_COOLDOWN := 6.0         # s: ... then no honk for this long
 
-enum Plan { NONE, PASS, SIDE, DEFEND }
+enum Plan { NONE, PASS, SIDE, DEFEND, PUSH }
 ## What another car is, for how deep a pass checks its gap against it: RACER (the player, the opponents: until the AI
 ## is alongside + PASS_DEPTH_T), TRAFFIC (later: traffic, oncoming lanes; the whole pass window up to PASS_WINDOW_MAX).
 enum Kind { RACER, TRAFFIC }
-const PLAN_NAMES := ["line", "pass", "side", "defend"]
+const PLAN_NAMES := ["line", "pass", "side", "defend", "push"]
+const BLOCK_NAMES := ["", "tight gap", "gravel", "push"]
 
 var others: Array = []             # CarModel: every other car on the road (the AI's own car is skipped)
 var players: Array = []            # CarModel: the cars the horn reacts to (humans)
@@ -325,6 +380,23 @@ var _sq_v0 := 0.0                  # the AI's speed when this squeeze started (S
 var _sq_free := SQUEEZE_RESET      # ticks since the last squeezed tick
 var _sq_cars: Array = []           # CarModel: the cars squeezing the AI against the verge this tick (_follow)
 var why := ""                      # what the cap / plan is for (debug text)
+# blocked road (see the class description): the escalation's stage, 0 = the normal rules
+var block := 0                     # 1: a tight gap on the tarmac, 2: a path over the gravel, 3: pushing
+var pushing := false               # this tick the AI drives into a standing car at BLOCK_PUSH_V (any stage)
+var backing := false               # the AI backs up from the obstacle (AiDriver.tick: R, straight, BACK_PEDAL)
+var backs := 0                     # statistics: back-ups
+var _back_ticks := 0
+var blocks := 0                    # statistics: escalations started, plans per stage, ticks pushing
+var blk_tight := 0
+var blk_gravel := 0
+var blk_push := 0
+var push_ticks := 0
+var _blk_ticks := 0                # ticks the follow cap held the AI behind a standing / crawling car (BLOCK_TIME)
+var _blk_free := 0                 # ticks since the last such tick / without such a car ahead (BLOCK_CLEAR)
+var _blk_pass := false             # the running PASS is a blocked-road one (stage `block`, margin _blk_m)
+var _blk_m := PASS_MARGIN          # ... its margin to the standing cars (m between the sides, < 0: overlap)
+var _bk := 0                       # _try_pass searches for stage 1 / 2 with margin _bk_m (0: the normal pass)
+var _bk_m := PASS_MARGIN
 
 var obs: Array = []                # this tick's perception: {car, f, d, lat, v, hw, hl, gap}
 var rng := RandomNumberGenerator.new()
@@ -379,15 +451,31 @@ func reset() -> void:
 	sq_holds = 0; sq_lifts = 0; sq_brakes = 0; _sq_lift = 0; _sq_brk = 0; _sq_free = SQUEEZE_RESET
 	_ticks = 0; _air = 0; _replan = 0; _def_s = 0.0; _def_cend = NAN; _def_lock = null; _def_lock_f = NAN; def_d = 0.0; def_why = ""; _fl_car = null; _fl_tick = -10; _held_car = null; _held_tick = -10
 	_nogap = 0; _held_pass = false; _hu_car = null; _hu_tick = -10
+	_block_reset(); blocks = 0; blk_tight = 0; blk_gravel = 0; blk_push = 0; push_ticks = 0; backs = 0
 	def_corners.clear(); _pp = {}; _lat_seen.clear(); _acc_seen.clear(); _rel_seen.clear(); _track.clear(); _trk_last = Vector2(-100.0, 0.0)
 
 var active: bool:
 	get: return plan != Plan.NONE
 
-## The follow cap holds the AI behind a car this tick (_follow: the cap within HELD_DV of its speed): it waits there
-## (AiDriver._watch: the stuck timer does not run).
+## The follow cap holds the AI behind a car this tick (_follow: the cap within HELD_DV of its speed): it waits there.
 func waiting() -> bool:
 	return _held_car != null and _held_tick == _ticks
+
+## Held behind a car (the follow cap within the last BLOCK_CLEAR s) or in the blocked-road escalation: no progress is
+## not "stuck" yet (AiDriver._watch: the long limit STUCK_BLOCKED instead of STUCK_TIME; owner 2026-12-09: the reset
+## only when a long, absolute standstill threatens, after the push).
+func held_back() -> bool:
+	return block > 0 or (_held_car != null and _ticks - _held_tick <= roundi(BLOCK_CLEAR * CarModel.TICK))
+
+## A blocked-road gravel path runs (stage 2) or is being planned: the driver's reference may leave the tarmac, up to
+## the walls (AiDriver._edges).
+func off_road() -> bool:
+	return plan == Plan.PASS and (_bk == 2 or (_blk_pass and block == 2))
+
+## The blocked-road state without the statistics (the start, a recovery, past the finish line, a crash).
+func _block_reset() -> void:
+	block = 0; pushing = false; _blk_ticks = 0; _blk_free = 0; _blk_pass = false; _blk_m = PASS_MARGIN; _bk = 0
+	backing = false
 
 ## The driver put the car somewhere else (AiDriver.recover): what belongs to the place and the situation before is
 ## dropped. The plan and its path without a merge (the driver captures at the new place), the defence's lock (that
@@ -400,6 +488,7 @@ func placed() -> void:
 	_replan = 0; _nogap = 0; _held_pass = false
 	_fl_car = null; _fl_tick = -10; _held_car = null; _held_tick = -10; _hu_car = null; _hu_tick = -10
 	_sq_lift = 0; _sq_brk = 0; _sq_free = SQUEEZE_RESET
+	_block_reset()
 	_track.clear(); _trk_last = Vector2(-100.0, 0.0); _rel_seen.clear()
 
 ## The reference shift from the racing line (+ AiDriver.offset) to the plan's lateral at fractional node f:
@@ -459,19 +548,29 @@ func update(ai: AiDriver) -> void:
 		# it was, a defence's lock is set), and the driver's rejoin takes the car back from where it comes down
 		var hop := not car.on_ground and _air < AiDriver.REJOIN_AIR_TICKS and not (ai.hold or car.crashed or ai.launching)
 		if plan != Plan.NONE and not hop: _set_plan(ai, Plan.NONE, 0.0, null, MOVE_ACCEL)
+		# the cars standing in front on the grid before the lights / the launch never count as a blocked road
+		if not hop: _block_reset()
 		return
 	_perceive(ai)
 	var v := car.v_long
+	pushing = false
+	_block_update(ai)
+	if backing:
+		_back_up(ai)
+		if backing: _horn(v); return                                       # no plans, no caps: the driver backs up
 	var bounds := _side_bounds(ai, SIDE_LONG, plan_car if plan == Plan.PASS else null)
 	_keep_clear(ai, bounds)
 	_maintain(ai, bounds)
 	if plan == Plan.PASS: _repass(ai, bounds)
-	if plan == Plan.NONE: _try_pass(ai, bounds)
+	if block > 0 and (plan == Plan.NONE or plan == Plan.PUSH): _block_plan(ai, bounds)
+	elif plan == Plan.NONE: _try_pass(ai, bounds)
 	_ev = Vector3(-1.0, 0.0, 0.0)
 	if plan == Plan.PASS: _pass_refresh(ai)
-	if plan == Plan.PASS: _hurry(ai)
-	if plan == Plan.NONE and not ai.crossed: _try_defend(ai, bounds)   # past the finish line: nothing to defend
+	if plan == Plan.PASS and not _blk_pass: _hurry(ai)
+	if block > 0 and (plan == Plan.PUSH or (plan == Plan.PASS and _blk_pass)): _block_merge(ai)
+	if plan == Plan.NONE and not ai.crossed and block == 0: _try_defend(ai, bounds)   # past the finish line: nothing to defend
 	_follow(ai, v)
+	if block > 0: _block_caps(ai, v)
 	_path_cap(ai, v)
 	_horn(v)
 
@@ -614,6 +713,8 @@ func _side_bounds(ai: AiDriver, long := SIDE_LONG, pass_car: CarModel = null) ->
 		# 60 m: where the line swept towards its side the AI held a constant lateral away from it (AL1 604: up to 7 m off
 		# the line, onto the outside of the corner; case u)
 		if o.d < 0.0 and o.gap > 0.0: continue
+		# a blocked road: no alongside limit from its standing cars (the path keeps the stage's margin, contact accepted)
+		if _slow(o): continue
 		var sd := 1.0 if _my_lat >= o.lat else -1.0
 		var clear: float = _hw + o.hw + (PASS_MARGIN - PASS_TOL + _xtra(ai, o, sd) if o.car == pass_car else SIDE_MARGIN)
 		var beside: bool = absf(_my_lat - o.lat) >= _hw + o.hw
@@ -859,8 +960,9 @@ func _maintain(ai: AiDriver, b: Dictionary) -> void:
 				var slower: bool = o.v < ai.target_at(o.f) - (HELD_DV if _held_pass else 0.5 * PASS_DV)
 				# pulling away (faster than the AI) and not alongside: nothing to pass, back to the line (2026-12-08: an
 				# accelerating car on a full-throttle stretch looked slower than the profile, vtop, and a 45 s pass ran)
-				var away: bool = o.v > v + PULL_DV
-				var room := _room(ai, _f, minf(maxf(o.d, 0.0) + 50.0, PASS_WINDOW_MAX))
+				# (not a blocked-road pass: its car stands, and the AI itself may roll backwards after a back-up)
+				var away: bool = o.v > v + PULL_DV and not _blk_pass
+				var room := _stage_room(ai, block if _blk_pass else 0, minf(maxf(o.d, 0.0) + 50.0, PASS_WINDOW_MAX))
 				var fits := plan_t >= room.x - 0.05 and plan_t <= room.y + 0.05
 				end = past or (o.gap > SIDE_LONG and o.d > 0.0 and (not slower or away or not fits))
 		Plan.SIDE:
@@ -871,6 +973,8 @@ func _maintain(ai: AiDriver, b: Dictionary) -> void:
 			var room := _room(ai, _f, 30.0)
 			end = o.is_empty() or (o.gap > DEF_DROP and o.v <= v) or (o.d > 0.0 and o.gap > 0.0) \
 				or (not is_nan(plan_end) and _dist(ai, _f, plan_end) <= 0.0) or plan_t < room.x - 0.05 or plan_t > room.y + 0.05
+		Plan.PUSH:
+			end = block == 0               # (ended by _block_update; here only if the state was dropped elsewhere)
 	if end and not _violates_line(ai, b):
 		_set_plan(ai, Plan.NONE, 0.0, null, MOVE_ACCEL)
 		if plan == Plan.NONE: _replan = REPLAN_TICKS
@@ -890,11 +994,12 @@ func _obs_of(c: CarModel) -> Dictionary:
 ## The nearest car ahead that the planned path (the running merge included) runs into, or {}: the path where the AI
 ## will be when it reaches that car (_meet) and while it is alongside, against the car's lateral place (it keeps it),
 ## closer than both half widths + CORRIDOR_MARGIN. A running pass merge that is done by then is a way out, not a block.
-## `skip`: a car left out (the one being evaded).
-func _blocker(ai: AiDriver, skip: CarModel = null) -> Dictionary:
+## `skip`: a car left out (the one being evaded). `no_slow`: without a blocked road's standing cars (the follow cap:
+## _block_caps has them).
+func _blocker(ai: AiDriver, skip: CarModel = null, no_slow := false) -> Dictionary:
 	var best := {}
 	for o: Dictionary in obs:
-		if o.d <= 0.0 or o.gap < -0.5 or o.car == skip: continue
+		if o.d <= 0.0 or o.gap < -0.5 or o.car == skip or (no_slow and _slow(o)): continue
 		if not _hits(ai, o): continue
 		# cars level within LEVEL_TIE: the running plan's car (two cars abreast are level to rounding with along_f;
 		# the order flipped with it and re-planned the pass 4 times in case r)
@@ -912,7 +1017,7 @@ func _hits(ai: AiDriver, o: Dictionary) -> bool:
 	# sides (a rear-end threat only where the path runs into it; beside it the alongside rule keeps the lateral margin,
 	# _keep_clear). 2026-12-08: a pass from tight following, its target beside the car's predicted place, was held at the
 	# car's speed by the car's slow drift towards it and never got alongside (case n)
-	if o.gap <= SIDE_LONG and v - o.v < CLOSE_MIN:
+	if o.gap <= SIDE_LONG and v - o.v < CLOSE_MIN and not _slow(o):
 		var sd := 1.0 if o.lat > _my_lat else -1.0
 		if -sd * o.vlat <= BESIDE_VLAT: lo = o.lat; hi = o.lat; close = true
 	var m := minf(_meet(ai, o), PASS_WINDOW_MAX)
@@ -931,6 +1036,8 @@ func _hits(ai: AiDriver, o: Dictionary) -> bool:
 ## much as the corridor: without the tolerance every drift of the car's predicted place re-planned the pass and the
 ## follow cap braked for a path exactly at the margin).
 func _corridor(ai: AiDriver, o: Dictionary, side: float) -> float:
+	# a blocked road's standing car: the running stage 1 / 2 path's own margin (its tolerance on top); pushing: nominal
+	if _slow(o): return _blk_m - PASS_TOL if _blk_pass and plan == Plan.PASS else CORRIDOR_MARGIN
 	var m := CORRIDOR_MARGIN + _xtra(ai, o, side)
 	return m - PASS_TOL if plan == Plan.PASS and o.car == plan_car else m
 
@@ -1125,16 +1232,21 @@ func _evade_capture(ai: AiDriver, acc: float) -> void:
 
 ## Plans a pass of the car ahead in the way (see the class description).
 ## `again`: a running pass gets a new target (_repass): no trigger distance, a change of side costs SWITCH_COST.
+## Blocked road (_block_plan: _bk 1 / 2, or a blocked-road pass re-planned): no waits, no trigger; the margin to every
+## car _bk_m / _blk_m instead of PASS_MARGIN + the tracking error; the room the tarmac to its edge (stage 1) or the
+## shoulders to the walls (stage 2); no gap: the plan is dropped (the next tick searches every stage anew).
 func _try_pass(ai: AiDriver, b: Dictionary, again := false) -> void:
-	if not again and _replan > 0: _replan -= 1; return                # a pass just ended: no start / end flip-flop
+	var st := _bk if _bk > 0 else (block if again and _blk_pass else 0)
+	var bm := _bk_m if _bk > 0 else _blk_m
+	if not again and _replan > 0 and st == 0: _replan -= 1; return    # a pass just ended: no start / end flip-flop
 	var wait := false
-	if not again and _nogap > 0: _nogap -= 1; wait = true              # no gap a moment ago ...
+	if not again and _nogap > 0 and st == 0: _nogap -= 1; wait = true  # no gap a moment ago ...
 	var bl := _blocker(ai)
 	if bl.is_empty(): return
 	var v := ai.car.v_long
 	var prof: float = ai.target_at(bl.f)
 	# held up behind it (owner 2026-12-08: always look for a gap then, and react at once): no PASS_DV, every tick
-	var up := _held_up(ai, bl)
+	var up := _held_up(ai, bl) or st > 0
 	if wait and not up: return                                          # ... look again after REPLAN_TICKS
 	if not up and not (again and _held_pass and bl.car == plan_car):
 		if bl.v >= prof - PASS_DV: return                               # not slower than the AI wants to be: follow
@@ -1144,7 +1256,7 @@ func _try_pass(ai: AiDriver, b: Dictionary, again := false) -> void:
 		var held: bool = _held_car == bl.car and _ticks - _held_tick <= 2
 		if not again and not held and bl.v >= v - PASS_DV: return
 	var closing := maxf(v - bl.v, 0.1)
-	if not again and bl.gap > PASS_TRIGGER_GAP + PASS_TRIGGER_GT * v and bl.gap / (1.25 * closing) > PASS_TRIGGER_T: return
+	if not again and st == 0 and bl.gap > PASS_TRIGGER_GAP + PASS_TRIGGER_GT * v and bl.gap / (1.25 * closing) > PASS_TRIGGER_T: return
 	var plan_close := maxf(maxf(v, prof) - bl.v, PASS_DV)
 	var t_clear: float = (maxf(bl.gap, 0.0) + 2.0 * (_hl + bl.hl) + RETURN_GAP) / (1.25 * plan_close)
 	var s_end: float = minf(bl.d + 1.25 * bl.v * t_clear + bl.hl + RETURN_GAP, PASS_WINDOW_MAX)
@@ -1153,9 +1265,9 @@ func _try_pass(ai: AiDriver, b: Dictionary, again := false) -> void:
 	var vp: float = bl.v + plan_close
 	var t_chk: float = (maxf(bl.gap, 0.0) + 2.0 * bl.hl) / (1.25 * plan_close) + PASS_DEPTH_T
 	var s_chk: float = s_end if bl.kind == Kind.TRAFFIC else minf(1.25 * vp * t_chk, s_end)
-	var room := _room(ai, _f, s_chk)
+	var room := _stage_room(ai, st, s_chk)
 	# the expected tracking error (_xtra) applies towards the verge too: the usable range less it
-	var xe := _xtra(ai, bl, 1.0)
+	var xe := _xtra(ai, bl, 1.0) if st == 0 else 0.0
 	var room_t := room                      # (a running pass's squeeze at the edge: the nominal range and margin)
 	if not again and room.y - room.x > 2.0 * xe: room_t = Vector2(room.x + xe, room.y - xe)
 	# the side the next corner after the car prefers: its inside (left turn: left = smaller lateral), the outside if long
@@ -1180,12 +1292,12 @@ func _try_pass(ai: AiDriver, b: Dictionary, again := false) -> void:
 		if o.d < -(_hl + o.hl) - 2.0 or o.d > s_end: continue
 		for side in [-1.0, 1.0]:
 			# PASS_MARGIN + the AI's tracking error towards that car (_xtra)
-			var t: float = (o.hi if side > 0.0 else o.lo) + side * (_hw + o.hw + PASS_MARGIN + _xtra(ai, o, side))
+			var t: float = (o.hi if side > 0.0 else o.lo) + side * (_hw + o.hw + (PASS_MARGIN + _xtra(ai, o, side) if st == 0 else bm))
 			# a running pass may squeeze a gap to CORRIDOR_MARGIN at the edge of the room (a car moving over late)
-			var margin := PASS_MARGIN
-			if again: t = clampf(t, room.x, room.y); margin = CORRIDOR_MARGIN
+			var margin := PASS_MARGIN if st == 0 else bm
+			if again and st == 0: t = clampf(t, room.x, room.y); margin = CORRIDOR_MARGIN
 			if t < room_t.x or t > room_t.y or t < b.lo or t > b.hi: continue
-			if not _clear_of_all(ai, t, v, s_end, margin, vp, t_chk, not again): continue
+			if not _clear_of_all(ai, t, v, s_end, margin, vp, t_chk, not again and st == 0): continue
 			# the pass path: the line, pushed towards that side just as far as t needs while near / alongside the car,
 			# faded in before the meeting (gently when there is the distance, else from the car on, harder)
 			var pp := _pass_new(ai, t, _side(bl, t), xs, v, now)
@@ -1216,6 +1328,10 @@ func _try_pass(ai: AiDriver, b: Dictionary, again := false) -> void:
 		# no gap: follow; without a plan look again after REPLAN_TICKS (a gap that opens and closes every other tick
 		# started and ended passes in turn: scenario e); a running pass looks again next tick, and when the car moves
 		# into its target it holds where the AI is (it does not steer into the car's way)
+		if st > 0:
+			# a blocked road: the running path no longer fits (the car moved into it): dropped, every stage anew next tick
+			if again: _blk_pass = false; _set_plan(ai, Plan.NONE, 0.0, null, MOVE_ACCEL)
+			return
 		if not again: _nogap = REPLAN_TICKS
 		elif _off(bl, plan_t) < _hw + bl.hw + CORRIDOR_MARGIN + _xtra(ai, bl, _side(bl, plan_t)):
 			var hold := clampf(_my_lat, room.x, room.y)
@@ -1687,15 +1803,198 @@ static func _q5(t: float) -> Vector3:
 	var t2 := t * t
 	return Vector3(t2 * t * (10.0 - 15.0 * t + 6.0 * t2), 30.0 * t2 * (1.0 - t) * (1.0 - t), 60.0 * t * (1.0 - t) * (1.0 - 2.0 * t))
 
+# --- blocked road (see the class description) ---
+
+## Car o is a standing / crawling car of the blocked road the escalation runs for (only then: else the normal rules).
+func _slow(o: Dictionary) -> bool:
+	return block > 0 and absf(o.v) < BLOCK_V_OFF
+
+## The room for the AI's centre over the line from the car for `len` m by stage: 0 the usable range (_room), 1 the
+## tarmac to its edge (_edge_room), 2 the shoulders up to the walls (_wall_room).
+func _stage_room(ai: AiDriver, st: int, len: float) -> Vector2:
+	if st == 1: return _edge_room(ai, _f, len)
+	if st == 2: return _wall_room(ai, _f, len)
+	return _room(ai, _f, len)
+
+## Between the walls: the car's centre at least its half width + BLOCK_WALL inside the walls' limits (TrackRoad
+## barrier_l / _r; CarModel._road_edges puts a car back that comes closer than its half extent), the narrowest place
+## over the line from `f` for `len` m.
+func _wall_room(ai: AiDriver, f: float, len: float) -> Vector2:
+	var lo := -INF; var hi := INF
+	var i := int(floorf(f)); var s := 0.0
+	while s <= len:
+		var e := wall_edges(ai.road, float(i), _hw)
+		lo = maxf(lo, e.x); hi = minf(hi, e.y)
+		if not ai.road.closed and i >= ai.road.count - 1: break
+		s += ai.slen[ai.road.node(i)]; i += 1
+	return Vector2(lo, hi)
+
+## [lo, hi] for a car's centre at fractional node f (half width hw): BLOCK_WALL between its side and the walls' limits.
+static func wall_edges(r: TrackRoad, f: float, hw: float) -> Vector2:
+	var i := int(floorf(f)); var u := f - floorf(f)
+	var a := r.node(i); var b := r.node(i + 1)
+	var lo := -lerpf(r.barrier_l[a], r.barrier_l[b], u) + hw + BLOCK_WALL
+	var hi := lerpf(r.barrier_r[a], r.barrier_r[b], u) - hw - BLOCK_WALL
+	if lo > hi: lo = (lo + hi) * 0.5; hi = lo
+	return Vector2(lo, hi)
+
+## Per tick, after the perception: is the road blocked, is it free again.
+## Blocked: the follow cap of the last tick held the AI (_held_car) behind a car slower than BLOCK_V (|speed| along the
+## road: standing, crawling, creeping backwards) within the pass trigger's reach (_near: from there the normal pass looks
+## for a gap, every tick while held up), for BLOCK_TIME s (ticks counted; BLOCK_CLEAR s without such a tick drop the
+## count; once counting the car may be up to BLOCK_V_OFF fast). Behind a car that is merely slower nothing changes. Not
+## past the finish line (the AI stops there itself), not at the start, crashed or in the air (update()).
+## Free again: no car slower than BLOCK_V_OFF ahead in reach and no blocked-road plan running for BLOCK_CLEAR s (the car
+## drives again, the AI is past, or it was shoved away): the normal rules; a running push ends. A blocked-road pass
+## whose car drives again is a normal pass from then on (its margin too: the corridor, the alongside rule).
+func _block_update(ai: AiDriver) -> void:
+	if ai._past_line():
+		if block > 0 and plan == Plan.PUSH: _set_plan(ai, Plan.NONE, 0.0, null, MOVE_ACCEL)
+		_block_reset(); return
+	var clear := roundi(BLOCK_CLEAR * CarModel.TICK)
+	if block == 0:
+		var o := _obs_of(_held_car) if _held_tick == _ticks - 1 else {}
+		if not o.is_empty() and o.d > 0.0 and absf(o.v) < (BLOCK_V_OFF if _blk_ticks > 0 else BLOCK_V) and _near(ai, o):
+			_blk_ticks += 1; _blk_free = 0
+		else:
+			_blk_free += 1
+			if _blk_free > clear: _blk_ticks = 0
+		if _blk_ticks >= roundi(BLOCK_TIME * CarModel.TICK):
+			block = 3; blocks += 1; _blk_free = 0; _blk_pass = false       # the stage: _block_plan, this tick
+			# a normal pass that runs and does not get the AI by (it stands behind the car, its path's merge not done):
+			# a blocked-road pass from here, with its own margin (the caps instead of the follow cap, the back-up)
+			if plan == Plan.PASS: block = 1; _blk_pass = true; _blk_m = PASS_MARGIN
+		return
+	if _blk_pass and plan != Plan.PASS: _blk_pass = false
+	if _blk_pass:
+		var po := _obs_of(plan_car)
+		if po.is_empty() or not _slow(po): _blk_pass = false               # it drives again: a normal pass from here
+	var near := _blk_pass
+	for o: Dictionary in obs:
+		if _slow(o) and o.d > 0.0 and o.gap > -0.5 and _near(ai, o): near = true
+	_blk_free = 0 if near else _blk_free + 1
+	if _blk_free > clear:
+		if plan == Plan.PUSH: _set_plan(ai, Plan.NONE, 0.0, null, MOVE_ACCEL)
+		_block_reset()
+
+## The blocked road's plan (per tick while no stage 1 / 2 path runs), each stage only when the one before finds nothing:
+## 1. a tight gap on the tarmac: the normal pass search (_try_pass) with the margins BLOCK_MARGINS in turn (the last one
+##    an overlap of BLOCK_OVERLAP: contact accepted) and the tarmac to its edge (_edge_room) as the room;
+## 2. over the gravel: the same with the shoulders up to the walls as the room (_wall_room: BLOCK_WALL from the wall's
+##    limit; the driver's reference may leave the tarmac while it runs, AiDriver._edges);
+## 3. push: no path wall to wall: Plan.PUSH, a constant lateral at the widest gap of the barrier (_push_target), driven
+##    into at BLOCK_PUSH_V (_block_caps).
+## While pushing, stages 1 and 2 are tried again every tick (a car shoved aside opens a gap). A path the planned
+## reference does not run into (no car in the way): nothing to do.
+func _block_plan(ai: AiDriver, b: Dictionary) -> void:
+	var bl := _blocker(ai)
+	if bl.is_empty(): return
+	if not _slow(bl):
+		if plan == Plan.NONE: _try_pass(ai, b)                             # a driving car in the way: the normal rules
+		return
+	for st: int in [1, 2]:
+		for m: float in BLOCK_MARGINS:
+			_bk = st; _bk_m = m
+			_try_pass(ai, b)
+			_bk = 0
+			if plan != Plan.PASS: continue
+			block = st; _blk_m = m; _blk_pass = true
+			if st == 1: blk_tight += 1
+			else: blk_gravel += 1
+			return
+	var t := _push_target(ai, bl)
+	if plan == Plan.PUSH and absf(t - plan_t) <= BLOCK_RETARGET: return
+	if plan != Plan.PUSH: blk_push += 1
+	block = 3
+	_set_plan(ai, Plan.PUSH, t, bl.car, SIDE_ACCEL)
+
+## Where the push aims (m right of the node line): the middle of the widest gap of the barrier car `bl` belongs to (the
+## standing cars overlapping it along the road; between them and to the walls' limits), kept between the walls
+## (_wall_room: a gap at a wall narrower than the car: along the wall). The most room is where the least has to be
+## shoved aside; which end of a car is the lighter one is not looked at.
+func _push_target(ai: AiDriver, bl: Dictionary) -> float:
+	var room := _wall_room(ai, _f, maxf(bl.d + bl.hl, 0.0))
+	var iv: Array = []
+	for o: Dictionary in obs:
+		if _slow(o) and absf(o.d - bl.d) < o.hl + bl.hl: iv.append(Vector2(o.lat - o.hw, o.lat + o.hw))
+	iv.sort_custom(func(p: Vector2, q: Vector2) -> bool: return p.x < q.x)
+	var edge := room.x - _hw; var best := -INF; var t := _my_lat
+	iv.append(Vector2(room.y + _hw, INF))
+	for g: Vector2 in iv:
+		# among equal gaps the one nearer to the AI
+		var w := g.x - edge; var c := (edge + g.x) * 0.5
+		if w > best + 0.05 or (w > best - 0.05 and absf(c - _my_lat) < absf(t - _my_lat)): best = maxf(w, best); t = c
+		edge = maxf(edge, g.y)
+	return clampf(t, room.x, room.y)
+
+## Per tick while a blocked-road plan runs: its merge at the car shortened. The rejoin plans a merge for at least
+## REJOIN_V_MIN and REJOIN_LEN_MIN m; behind a standing car the AI is at walking pace with a few metres to go, where the
+## steering's curvature is the limit (BLOCK_STEER_K), not the lateral grip: the rest of the merge done by the meeting,
+## at least the length that curvature and the lateral budget at the speed now need, and BLOCK_MERGE_MIN.
+func _block_merge(ai: AiDriver) -> void:
+	if ai.rj_len <= 0.0 or ai.rj_exit: return
+	var v := absf(ai.car.v_long)
+	var amp := absf(ai._rejoin_at(_f).x)
+	var lmin := maxf(sqrt(AiDriver.REJOIN_K * amp / BLOCK_STEER_K), v * sqrt(AiDriver.REJOIN_K * amp / _grip_accel(ai, v, 20.0)))
+	var o := _obs_of(plan_car)
+	var m := _meet(ai, o) if not o.is_empty() and o.d > 0.0 and o.gap > 0.0 else 0.0
+	var want := maxf(maxf(m, lmin), BLOCK_MERGE_MIN)
+	if ai.rj_len - ai._rj_dist(_f) > want * 1.1: ai.rc_merge(_f, want)
+
+## The speed caps of a blocked road (instead of the follow cap, which would stop the AI behind its standing cars): for
+## every such car ahead or alongside the speed the AI may have when their bumpers meet, with the braking run-up to it
+## (as the follow cap's: FOLLOW_BRAKE of the braking). Driving into it (its lane overlaps the car's by more than
+## BLOCK_OVERLAP at the car, or the planned path runs into it: stage 3, a stage 1 / 2 merge not done in time):
+## BLOCK_PUSH_V, a push and no crash, held against it (the pedals' own control: the throttle rises while the car is
+## slower). Else past it: BLOCK_PASS_V on the tarmac, BLOCK_GRAVEL_V on a gravel path, until its bumpers are behind.
+func _block_caps(ai: AiDriver, v: float) -> void:
+	var a := maxf(FOLLOW_BRAKE * ai.brake_eff(maxf(v, 1.0)), 1.0)
+	for o: Dictionary in obs:
+		if not _slow(o) or o.d <= -(_hl + o.hl): continue
+		var push := false
+		if o.d > 0.0:
+			if o.gap <= HIT_GAP: push = absf(_my_lat - o.lat) < _hw + o.hw - BLOCK_OVERLAP - 0.1
+			else: push = _hits(ai, o)
+		var vp := BLOCK_PUSH_V if push else (BLOCK_GRAVEL_V if off_road() else BLOCK_PASS_V)
+		var room: float = maxf(o.gap - CarModel.POS_SCALE * maxf(v, 0.0) / CarModel.TICK, 0.0)
+		var allow := sqrt(vp * vp + 2.0 * a * room / CarModel.POS_SCALE)
+		var dec := 0.0
+		if v > vp and v >= allow - 0.5: dec = minf(CarModel.POS_SCALE * (v * v - vp * vp) / (2.0 * maxf(room, 0.5)), 12.0)
+		_set_cap(allow, dec, "blocked: push" if push else "blocked: pass")
+		if push and o.gap <= HIT_GAP: pushing = true
+		# standing right behind it with a stage 1 / 2 path beside it that cannot be steered onto from here: back up
+		if push and _blk_pass and plan == Plan.PASS and absf(v) < BLOCK_BACK_STAND and o.gap < BLOCK_BACK_NEAR and not backing:
+			backing = true; _back_ticks = 0; backs += 1
+	if pushing: push_ticks += 1
+
+## Per tick while the AI backs up (AiDriver.tick drives: R, the wheel straight): until its front bumper is
+## BLOCK_BACK_GAP from the nearest standing car in its lane, at most BLOCK_BACK_T s, not into a car behind
+## (BLOCK_BACK_REAR), not off the tarmac; ended also when the road is free again. Then the plan is dropped: _block_plan
+## plans from the new place (its merge with that room, _block_merge).
+func _back_up(ai: AiDriver) -> void:
+	_back_ticks += 1
+	why = "blocked: backing up"
+	var gap := INF; var rear := INF
+	for o: Dictionary in obs:
+		if absf(_my_lat - o.lat) >= _hw + o.hw: continue
+		if o.d > 0.0 and _slow(o): gap = minf(gap, o.gap)
+		if o.d < 0.0: rear = minf(rear, o.gap)
+	if block > 0 and gap < BLOCK_BACK_GAP and rear > BLOCK_BACK_REAR and ai.car.surface == 0 \
+			and _back_ticks <= roundi(BLOCK_BACK_T * CarModel.TICK): return
+	backing = false
+	_blk_pass = false
+	if plan != Plan.NONE: _set_plan(ai, Plan.NONE, 0.0, null, MOVE_ACCEL)
+
 ## Following: the nearest car ahead in the planned corridor caps the speed (see the class description).
 func _follow(ai: AiDriver, v: float) -> void:
-	var bl := _blocker(ai)
+	# (a blocked road's standing cars: never the follow cap, which would stop the AI; _block_caps)
+	var bl := _blocker(ai, null, block > 0)
 	if bl.is_empty(): return
 	if plan == Plan.PASS and bl.car == plan_car and _ev.x > 0.0:
 		# evading it (_hurry): only the braking the move needs, not following; another car in the way is still followed
 		# (2026-12-08: crossing behind the player's neighbour while evading the player, the AI hit it; case e as it was)
 		if _ev.y > 0.0: _set_cap(v - _ev.z, _ev.y, "evade")
-		bl = _blocker(ai, plan_car)
+		bl = _blocker(ai, plan_car, block > 0)
 		if bl.is_empty(): return
 	# the leader's speed as the gap sees it: v less the closing measured from the gap's change since the last tick
 	# (filtered, FOLLOW_VF); along the road it differs from its own speed in a corner (another radius) and by the
@@ -1755,14 +2054,21 @@ func _path_cap(ai: AiDriver, v: float) -> void:
 	var d := ai._line_dist(float(i)) - ai._line_dist(_f)
 	if ai.road.closed: d = fposmod(d, ai.cum[ai.road.count - 1] + ai.slen[ai.road.count - 1])
 	var best := INF; var bdec := 0.0
+	var gravel := off_road()
 	while d <= horizon:
 		if not ai.road.closed and i >= ai.road.count - 1: break
 		var n := ai.road.node(i)
 		# a pass path: the line's curvature + the path's own against it (none where it follows the line); else the constant
 		# lateral's
 		var kt: float = ai.curv[n] + float(_pp.dk.get(n, 0.0)) if (plan == Plan.PASS or plan == Plan.SIDE) and not _pp.is_empty() else k_lat(ai, i, plan_t)
-		if absf(kt) > absf(ai.curv[n]) + 2e-4:
-			var vc := ai.v_curv_eff(kt, n)
+		# a blocked road's gravel path: where it is off the tarmac the curve limit with the shoulder's grip (v^2 ~ grip),
+		# also where the path only follows the line's own curve
+		var sg := 1.0
+		if gravel:
+			var x := _plan_lat(ai, float(i), false)
+			if x - _hw < -ai.road.verge_l[n] or x + _hw > ai.road.verge_r[n]: sg = sqrt(minf(float(ai.car.surf_shoulder.grip), 1.0))
+		if absf(kt) > absf(ai.curv[n]) + 2e-4 or sg < 1.0:
+			var vc := ai.v_curv_eff(kt, n) * sg
 			var allow := sqrt(vc * vc + 2.0 * a * d / CarModel.POS_SCALE)
 			if allow < best:
 				best = allow
@@ -1813,8 +2119,8 @@ func _set_plan(ai: AiDriver, kind: Plan, t: float, c: CarModel, accel: float, pa
 
 ## One line for main.gd's debug text (F3).
 func text() -> String:
-	return "Opponent racecraft: %s%s   cap %s%s   defend %s   passes %d  defends %d  moves %d  honks %d%s" % [
+	return "Opponent racecraft: %s%s%s   cap %s%s   defend %s   passes %d  defends %d  moves %d  honks %d%s" % [
 		PLAN_NAMES[plan], ((" %+.1f m" % plan_t) + ((" (%s, door %.2f m)" % [def_why, def_d]) if plan == Plan.DEFEND else "")) \
-			if plan != Plan.NONE else "",
+			if plan != Plan.NONE else "", (" [blocked: %s]" % BLOCK_NAMES[block]) if block > 0 else "",
 		("%.0f m/s" % cap) if cap < INF else "-", (" (%s)" % why) if why != "" else "",
 		"on" if defend else "off", passes, defends, moves, honks, "   HONK" if honking else ""]

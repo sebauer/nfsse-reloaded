@@ -24,9 +24,10 @@
 ##   the line flat out if the road before it allows; past the line it brakes to a stop wherever it comes to rest
 ##   (_past_line), still following the line, with much more grip (CarModel.grip_scale = FINISH_GRIP, a Reloaded
 ##   addition: AL1 Viper stops in about 215 m); no recovery there.
-## - Recovery (recover(), _watch): the timed reset onto the road when stuck (not while waiting behind a car: racecraft's
-##   follow cap holds it), crashed for long, turned round or off the road data; never onto another car; past the finish
-##   line none (finished).
+## - Recovery (recover(), _watch): the timed reset onto the road when stuck (STUCK_TIME without progress; held behind
+##   a car by racecraft or on a blocked road, where it squeezes by, takes the gravel or pushes: only after
+##   STUCK_BLOCKED), crashed for long, turned round or off the road data; never onto another car; past the finish
+##   line none (finished). The one time it reverses: racecraft's back-up from a blocked road (tick(): rc.backing).
 ## - Rejoin (Reloaded's own): the steering follows a reference = line + offset + a lateral shift that starts at the
 ##   car's place and heading and merges smoothly back to 0 (quintic, length from the speed and a lateral acceleration
 ##   budget REJOIN_ACCEL). Captured only on real disturbances: the start and a recovery, during and after car-to-car
@@ -95,9 +96,12 @@ const COURSE_V := 5.0              # m/s: above this the pursuit takes the car's
 const LOOK_TIME := 0.5            # s of travel: look-ahead of the pursuit of the error to the line (+ 5 m, 8 ... 55 m)
 const BRAKE_GAIN := 0.4            # brake pedal per m/s of speed error (- = the car is slower than the profile)
 const STEER_LEAD := 0.15           # s of travel ahead at which the steering takes the line's curvature
-const STUCK_TIME := 4.0            # s without 2 m of progress (not holding, not finished, not waiting behind a car): recover
+const STUCK_TIME := 4.0            # s without 2 m of progress (not holding, not finished): recover ...
+const STUCK_BLOCKED := 10.0        # ... this long while racecraft holds it behind a car or works on a blocked road (waiting,
+                                   # a tight gap, the gravel, pushing: AiRacecraft.held_back; about 8.5 ... 10 s of pushing)
 const RECOVER_GAP := 4.0           # m bumper gap to every other car (AiRacecraft.SIDE_MARGIN beside one) at the recovery's place ...
 const RECOVER_SCAN := 100          # ... looked for over this many nodes ahead
+const BACK_PEDAL := 150            # throttle pedal (0 ... 255) in R while racecraft backs the car up from a blocked road
 const CRASH_TIME := 8.0            # s in the crash mode: recover
 const WRONG_WAY_TIME := 2.5        # s pointing more than 100 degrees off the road: recover
 const LAUNCH_V := 27.78            # m/s (100 km/h): the launch calibration's target
@@ -247,6 +251,7 @@ var stuck_t := 0.0
 var crash_t := 0.0
 var wrong_t := 0.0
 var recoveries := 0
+var _back_roll := false            # still rolling backwards after racecraft's back-up (tick: the brake first)
 var laps := 0
 var lap_ticks := PackedInt32Array()
 var _lap_start := 0
@@ -1164,6 +1169,14 @@ func rc_jump(f: float, da: float, dm: float, accel: float) -> void:
 	var rj := _rejoin_at(f)
 	_capture(f, rj.x + da, rj.y + dm, car.v_long, false, accel)
 
+## Racecraft's blocked-road moves (AiRacecraft._block_merge): the rest of the running merge at fractional node f done
+## within `len` m instead (taken over where it is: the shift and its slope at f; no jump of the reference).
+func rc_merge(f: float, len: float) -> void:
+	var rj := _rejoin_at(f)
+	if rj_len <= 0.0 or rj_exit or absf(rj.x) < REJOIN_MIN: return
+	var mmax := (2.0 if rj.y * rj.x < 0.0 else 0.5) * absf(rj.x) / len
+	rj_amp = rj.x; rj_slope = clampf(rj.y, -mmax, mmax); rj_f0 = f; rj_len = len; rj_end = 0.0
+
 ## A car-to-car contact this tick (main.gd after CarCollision.step, `j` = its normal impulse, the event's j): the
 ## reference follows the car for a few ticks. A light one (j below CONTACT_LIGHT_J: a brush at the side, a touch) does
 ## not move the reference: the car holds its track (racecraft's "hold the edge": a light contact before the gravel).
@@ -1283,6 +1296,11 @@ func _edges(f: float) -> Vector2:
 	var lo := -lerpf(road.verge_l[a], road.verge_l[b], u) + EDGE_MARGIN
 	var hi := lerpf(road.verge_r[a], road.verge_r[b], u) - EDGE_MARGIN
 	if lo > hi: lo = (lo + hi) * 0.5; hi = lo
+	# a blocked road's gravel path (racecraft, stage 2) is the one reference that may leave the tarmac: up to the walls
+	# (the car's side AiRacecraft.BLOCK_WALL inside their limits), where that is wider
+	if rc.off_road():
+		var w := AiRacecraft.wall_edges(road, f, car.crash.half.x)
+		lo = minf(lo, w.x); hi = maxf(hi, w.y)
 	return Vector2(lo, hi)
 
 ## Is shift r at node f off the road (outside _edges, 2 cm tolerance)? -1 left, +1 right, 0 no.
@@ -1608,7 +1626,10 @@ func tick() -> void:
 		else:
 			rev = p
 	# gearbox: the automatic, the selector set to D directly once the car may start
-	if not hold and not launching and car.selector != 3: car.set_selector(3)
+	# (racecraft's back-up from a blocked road, AiRacecraft.backing: R instead)
+	var back := not rc.others.is_empty() and rc.backing
+	var sel := 1 if back else 3
+	if not hold and not launching and car.selector != sel: car.set_selector(sel)
 	if launch_run and (car.gear != 0 or car.v_long > LAUNCH_END_V or absf(steer_corner) > LAUNCH_STEER_MAX):
 		launch_run = false
 	if rubber: _rubber()
@@ -1616,6 +1637,11 @@ func tick() -> void:
 	if racing: rc.update(self)            # the other cars: plan, speed cap, horn (ai_racecraft.gd)
 	var i := inputs()
 	if rev >= 0: i[1] = rev; i[2] = 0
+	# backing up: straight back, the throttle up to AiRacecraft.BLOCK_BACK_V; after it (rolling backwards in D): the
+	# brake first, then inputs() drives on
+	if back: i = [0.0, BACK_PEDAL if car.v_long > -AiRacecraft.BLOCK_BACK_V else 0, 0]; _back_roll = true
+	elif _back_roll and car.v_long < -0.5 and not car.crashed: i[1] = 0; i[2] = _pedal(BRAKE_MAX)
+	else: _back_roll = false
 	car.drive_tick(i[0], i[1], i[2])
 	if racing or rc.honk_ticks > 0: rc.after_tick()
 	ticks += 1
@@ -1639,16 +1665,18 @@ func _watch() -> void:
 		progress = f
 	if progress > best_progress + 2.0 / 6.0:
 		best_progress = progress; stuck_t = 0.0
-	elif not hold and not finished and not (not rc.others.is_empty() and rc.waiting()):
-		# (held behind a car by racecraft's follow cap it waits: the timer stands; owner 2026-12-09, the recovery put it
-		# through a car that blocked the road)
+	elif not hold and not finished:
 		stuck_t += dt
+	# held behind a car by racecraft's follow cap, or on a blocked road (owner 2026-12-09: a tight gap, the gravel, then
+	# pushing; the reset only when a long, absolute standstill threatens): the long limit. (The same morning's rule let
+	# the timer stand while it waited: behind a standing car it then waited for ever.)
+	var stuck_max := STUCK_BLOCKED if not rc.others.is_empty() and rc.held_back() else STUCK_TIME
 	crossed = crossed or _past_line()
 	if crossed and absf(car.v_long) < 0.5: finished = true
 	crash_t = crash_t + dt if car.crashed else 0.0
 	var off := absf(wrapf(road.heading[road.node(car.segment)] - car.heading, -PI, PI))
 	wrong_t = wrong_t + dt if (off > deg_to_rad(100.0) and not car.crashed) else 0.0
-	if RaceEnd.left_road(car) or stuck_t > STUCK_TIME or crash_t > CRASH_TIME or wrong_t > WRONG_WAY_TIME:
+	if RaceEnd.left_road(car) or stuck_t > stuck_max or crash_t > CRASH_TIME or wrong_t > WRONG_WAY_TIME:
 		# past the finish line no recovery: stuck, crashed or turned round there (a run-off wall), or off the end of
 		# the road data, it is simply finished
 		if crossed: finished = true
@@ -1765,7 +1793,7 @@ func recover() -> void:
 	# understeer response and the holding pedal as at a start
 	_touch = 0; _rj_contact = 0; _rj_was_off = false; _rj_air = 0; _rj_crash = false; _rj_pre = 0.0
 	us_level = 0.0; _us_out_prev = 0.0; thr_hold = 0.6
-	rc.placed()
+	rc.placed(); _back_roll = false
 	car.grip_scale = 1.0                 # car.reset() did it too; past the line inputs() sets it again
 	recoveries += 1
 

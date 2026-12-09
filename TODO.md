@@ -236,7 +236,7 @@ static reading, not checked by emulation or in the game.
   surplus (since 2026-12-09 the AI moves early enough against a pull-out it sees in time: 5.3 m lane change from 6.4 /
   9.8 / 13.2 / 20.3 / 30.3 m against +1 / 2 / 3 / 5 / 8 m/s; a pull-out inside that reach gets no move: docs/AI_DRIVER.md
   "Defending" → Safety and limits; check that it does not feel like blocking too early); (2) park
-  across the road / block it: the AI stops close behind and waits, no teleport, no creep; (3) crash the AI near the
+  across the road / block it: see "Blocked road" below (since 2026-12-09 it no longer waits); (3) crash the AI near the
   player's car: the recovery must not put it onto that car; (4) fall off the road with an opponent racing: only the
   player goes back to the grid, opponent and race clock run on; (5) pass / defend over small crests: no twitch towards
   the car being passed; (6) drive at the AI the wrong way: it stops), the horn's loudness and Doppler; all
@@ -244,6 +244,31 @@ static reading, not checked by emulation or in the game.
   Owner's decisions 2026-12-09 (no work): an AI that ends up beside the road past the finish line is not reset
   (ignored, the finish grip keeps it on the road in practice); on a reset of the player alone (left the road data)
   knocked-over props stay down (intended).
+- [x] Blocked road (owner's decision 2026-12-09, docs/AI_DRIVER.md "Racecraft" → Blocked road): behind a standing or
+  crawling car (below `BLOCK_V` 5 m/s) that has held the AI for `BLOCK_TIME` 1.5 s and that no normal pass gets by,
+  speed has priority again; a complete standstill is never an option. Escalation in `ai_racecraft.gd` on the existing
+  plan machinery: (1) a tight gap on the tarmac (the pass search with margins down to 0.3 m of overlap, the tarmac to
+  its edge, 8 m/s past the cars), (2) over the gravel up to 0.5 m from the walls' limits (shoulder grip in the path
+  cap, 6 m/s), (3) `Plan.PUSH`: into the widest gap at 2.5 m/s, throttle against it, (4) `recover()` beyond the cars
+  after `AiDriver.STUCK_BLOCKED` 10 s without 2 m of progress (replaces "waiting is not stuck": the timer no longer
+  stands). Standing nose to tail behind the car it backs up 7 m first (the AI's only use of R). Not on the grid before
+  the launch, not past the finish line; a car driving again (7 m/s): the normal rules. `verify/ai_racecraft.gd` v
+  (tight / gravel / wall / stop / grid; c: no escalation behind slower cars).
+- [ ] Blocked road, to check in the game (owner): (1) park along the road so that a bit less than a car's width + 0.5 m
+  is left to the verge: the AI should come through the gap without stopping, at about 30 km/h, without leaving the
+  tarmac; (2) park across the middle of a 10 m road: the same; on a wide road it should pass normally at speed; (3)
+  block the tarmac completely where there is a shoulder (across the road at a narrow place, nose at one verge): it
+  should go round over the gravel at about 20 km/h, never touch the wall, and come back onto the road right after
+  you; (4) wall to wall (not possible with one car: AL1's narrowest place is 13.5 m between the walls; for later, with
+  more cars): it should drive into the cars at walking pace and push (does a car standing along the road get shoved?
+  not checked headless; across the road it does not move), and only after about 10 s of that appear beyond them; (5) brake to a stop directly in front of it on a narrow road,
+  staying in its way: it should stop behind you, after about 1.5 s reverse a few metres and drive round; (6) stop in
+  front of it, wait until it starts to squeeze by, then drive off: it should simply race on (no odd swerve, not onto
+  the gravel after you left); (7) at the start, stay standing in front of it (staggered grid later; today: move in
+  front of it during the countdown if possible): no move before the green light, then round you; (8) stand on the
+  road just before the finish line: it should get past and finish; (9) does the push feel too timid or too rough
+  (`BLOCK_PUSH_V`), the squeeze too fast (`BLOCK_PASS_V`), the wait before it too long (`BLOCK_TIME`)? Does the horn
+  fit while it pushes?
 - [x] Racecraft: the AI braked behind a slowing player down to a standstill instead of passing (owner, 2026-12-07; fixed
   the same day, docs/AI_DRIVER.md "Racecraft"): cause a running pass was never re-targeted when the car moved into the
   target lane (a player on the racing line), and the path was checked at the other car's place now. Now: the path is
