@@ -26,7 +26,7 @@
 ##   further from the defended side than plan_t: see Defending). PASS gives shift_at the shift, its slope and the
 ##   curvature difference from the shifted points (_shift_dk); _path_cap uses that curvature.
 ## - Alongside (any car beside us whose bumpers overlap ours within SIDE_LONG; a car in the same lane is followed or
-##   passed, not alongside): the reference ahead must keep SIDE_MARGIN to it on
+##   passed, not alongside; a car behind only once its front reaches our rear): the reference ahead must keep SIDE_MARGIN to it on
 ##   the side we are on; if the plan (or the line) would come closer, the target is set to the nearest lateral that
 ##   keeps it (only ever away from that car). With no room left (squeezed against the verge) the owner's rules
 ##   (2026-12-08): hold the edge of the tarmac, never the gravel. The AI ahead (its front bumper ahead of the other
@@ -137,7 +137,7 @@ const SIDE_MARGIN := 0.6           # at least this to a car alongside (alongside
 const SIDE_EXTRA := 0.3            # m added when the alongside rule moves the target (no new move for every centimetre)
 const SIDE_LONG := 3.0             # m bumper gap below which a car counts as alongside
 const SIDE_PASS := 2.0             # m: a pass target keeps the alongside limits of cars within SIDE_LONG + this (no flip-flop)
-const SIDE_SOON := 1.0             # s: a car in a lane beside that will be alongside within this counts already
+const SIDE_SOON := 1.0             # s: a car ahead in a lane beside that will be alongside within this counts already
 # --- moves
 const MOVE_ACCEL := 3.0            # m/s^2: lateral acceleration budget of the merges racecraft starts (rejoin: 2) ...
 const MOVE_GRIP := 0.9             # ... a pass up to this share of the grip left (strength x lateral limit - the line's curve)
@@ -189,6 +189,9 @@ const LAT_JUMP := 1.0              # m: a car's lateral place changing more than
                                    # move: its lateral speed then from its velocity
 const HURRY := 0.9                 # a running pass merge is made harder when that shortens it below this share
 const PASS_SOFT := 0.5             # m: the pass path blends from the line onto the held lateral over +- this (a smooth max)
+const SIDE_SOFT := 1.5             # m: the same for the alongside rule's side path (_side_path): where the line sweeps
+                                   # across onto the held lateral (AL1 632: 0.12 m per m) +- 0.5 m was a kink the driver
+                                   # could not follow (2.2 m off its reference); costs up to this / 4 more distance there
 const PASS_TOL := 0.2              # m: a running pass re-plans for its car (in the way, alongside) only when it comes this much
                                    # closer than PASS_MARGIN / CORRIDOR_MARGIN (a new path keeps PASS_MARGIN again)
 const ERR_GRIP := 0.3              # m added to PASS_MARGIN / CORRIDOR_MARGIN where the line uses the whole grip (x its share,
@@ -233,7 +236,8 @@ const DEFEND_DEFAULT := true       # defending on by default (main.gd --nodefend
 # the defence is a short door-closing move (owner's decision 2026-12-08, replacing the racing line shifted over the
 # whole approach): one lane change towards the side of a real attack, only as far as closes it, then held (see Defending)
 const DEF_RANGE := 60.0            # m bumper gap behind within which an attacker counts
-const DEF_NEAR := 2.0              # m: an attacker closer than this (bumper gap) is beside, not behind: no defence
+const DEF_NEAR := 2.0              # m: an attacker closer than this (bumper gap) is at the AI's rear: no defence (alongside only once
+                                   # the bumpers overlap, _side_bounds)
 const DEF_SIDE := 0.5              # m: an attacker this far to the side of the AI is in the way of a move to that side ...
 const DEF_NOSE := 3.0              # ... which must be done while its nose is still this far behind (bumper gap)
 const DEF_CLOSE := 5.0             # m bumper gap: a follower this close (about a car length) is right behind (slipstream)
@@ -361,7 +365,7 @@ var active: bool:
 func shift_at(ai: AiDriver, f: float) -> Vector3:
 	if plan == Plan.NONE: return Vector3.ZERO
 	if plan == Plan.DEFEND and _def_s * (plan_t - _line_at(ai, f) - ai.offset) <= 0.0: return Vector3.ZERO
-	if plan == Plan.PASS and not _pp.is_empty(): return _pass_shift(ai, _pp, f)
+	if (plan == Plan.PASS or plan == Plan.SIDE) and not _pp.is_empty(): return _pass_shift(ai, _pp, f)
 	var i := int(floorf(f)); var u := f - floorf(f)
 	var line := lerpf(ai.line_off[ai.road.node(i)], ai.line_off[ai.road.node(i + 1)], u)
 	var d1 := lerpf(_line_slope(ai, i), _line_slope(ai, i + 1), u)
@@ -545,19 +549,25 @@ static func _room(ai: AiDriver, f: float, len: float) -> Vector2:
 	return Vector2(lo, hi)
 
 ## Lateral limits [lo, hi] for the AI's centre from the cars alongside (bumpers within SIDE_LONG, or in a lane beside
-## and alongside within SIDE_SOON): SIDE_MARGIN on the side the AI is on now; to `pass_car` (the running pass's car: its
+## and alongside within SIDE_SOON; a car behind only once its bumpers overlap the AI's): SIDE_MARGIN on the side the AI is on now; to `pass_car` (the running pass's car: its
 ## path keeps PASS_MARGIN) PASS_MARGIN - PASS_TOL. Also the car closest to squeezing it.
 func _side_bounds(ai: AiDriver, long := SIDE_LONG, pass_car: CarModel = null) -> Dictionary:
-	var lo := -INF; var hi := INF; var lo_car = null; var hi_car = null
+	var lo := -INF; var hi := INF; var lo_car = null; var hi_car = null; var lo_c := 0.0; var hi_c := 0.0
 	var v := ai.car.v_long
 	for o: Dictionary in obs:
+		# a car behind: alongside only once its front reaches the AI's rear (bumpers overlap); while behind, the one coming
+		# from behind keeps clear and the AI keeps its line (owner 2026-12-08). Before, a follower a little to the side
+		# counted from SIDE_LONG back (or SIDE_SOON of closing) and its place became a static limit over the next 20 ...
+		# 60 m: where the line swept towards its side the AI held a constant lateral away from it (AL1 604: up to 7 m off
+		# the line, onto the outside of the corner; case u)
+		if o.d < 0.0 and o.gap > 0.0: continue
 		var sd := 1.0 if _my_lat >= o.lat else -1.0
 		var clear: float = _hw + o.hw + (PASS_MARGIN - PASS_TOL + _xtra(ai, o, sd) if o.car == pass_car else SIDE_MARGIN)
 		var beside: bool = absf(_my_lat - o.lat) >= _hw + o.hw
-		var closing: float = maxf((v - o.v) if o.d > 0.0 else (o.v - v), 0.0)
+		var closing: float = maxf(v - o.v, 0.0) if o.d > 0.0 else 0.0    # behind: only overlapping cars are left
 		var soon: float = o.gap - 1.25 * closing * SIDE_SOON if beside else o.gap
 		if soon > long: continue
-		if not beside and o.gap > 0.0: continue      # in the same lane ahead or behind: following / passing, not alongside
+		if not beside and o.gap > 0.0: continue      # in the same lane ahead: following / passing, not alongside
 		# ahead with no overlap along the road (rear BEHIND_GAP ahead of the AI's front), the AI not closing on it and it not
 		# moving across towards the AI faster than LIGHT_VLAT (a cut-in): followed (the follow cap keeps the bumper gap),
 		# not alongside; the AI may cross behind it (2026-12-08: held up behind two cars abreast, the AI could not take a
@@ -570,9 +580,49 @@ func _side_bounds(ai: AiDriver, long := SIDE_LONG, pass_car: CarModel = null) ->
 		# on the outside at the path cap, then following)
 		if o.d > 0.0 and o.gap > long and closing >= CLOSE_MIN: continue
 		if _my_lat >= o.lat:
-			if o.lat + clear > lo: lo = o.lat + clear; lo_car = o
-		elif o.lat - clear < hi: hi = o.lat - clear; hi_car = o
-	return {lo = lo, hi = hi, lo_car = lo_car, hi_car = hi_car}
+			if o.lat + clear > lo: lo = o.lat + clear; lo_car = o; lo_c = clear
+		elif o.lat - clear < hi: hi = o.lat - clear; hi_car = o; hi_c = clear
+	return {lo = lo, hi = hi, lo_car = lo_car, hi_car = hi_car, lo_c = lo_c, hi_c = hi_c,
+		lo_x = _along_x(ai, lo_car) if lo_car != null else 0.0, hi_x = _along_x(ai, hi_car) if hi_car != null else 0.0}
+
+## Line metres ahead over which car o (beside the AI) stays alongside at the speeds now: until its centre is the
+## alongside distance (both half lengths + SIDE_LONG) ahead or behind the AI's, at least 6 m, at most the alongside
+## rule's look-ahead (1.5 s of travel, 20 ... 60 m; as fast as the AI: all of it).
+func _along_x(ai: AiDriver, o: Dictionary) -> float:
+	var v := maxf(ai.car.v_long, 0.0)
+	var len := clampf(1.25 * v * 1.5, 20.0, 60.0)
+	var dv: float = o.v - ai.car.v_long
+	if absf(dv) < 0.1: return len
+	var lim: float = _hl + o.hl + SIDE_LONG
+	var rel: float = (lim - o.d) if dv > 0.0 else (o.d + lim)
+	return clampf(v * maxf(rel, 0.0) / absf(dv), 6.0, len)
+
+## Where car o will be across the road `k` line metres ahead of the AI (at fractional node f, the AI at _f), on the
+## side towards the AI (s = +1: the AI right of it) the nearer of two guesses: it keeps its lateral speed across the road
+## (a car holding its lateral: 0), or it follows the racing line's sweep at its offset from it + its lateral speed
+## against that sweep (a racing car beside); each for at most PREDICT_T of travel and PREDICT_MAX across, kept on the
+## road (not further out than it is now). The alongside limit there: + s x `c`.
+func _bound(ai: AiDriver, o: Dictionary, c: float, s: float, k: float, f: float) -> float:
+	return _pred_lat(ai, _pred_of(ai, o), s, k, f) + s * c
+
+## The prediction's data for car o seen now: {lat, f0 (the AI's place), l0 (the line there), vr (its lateral speed per m
+## along the road), ov (the same against the line's sweep), xm (PREDICT_T of travel), hw}.
+func _pred_of(ai: AiDriver, o: Dictionary) -> Dictionary:
+	var v := maxf(ai.car.v_long, 5.0)
+	var i := int(floorf(_f))
+	var d1 := lerpf(_line_slope(ai, i), _line_slope(ai, i + 1), _f - floorf(_f))
+	return {lat = o.lat, f0 = _f, l0 = _line_at(ai, _f), vr = o.vlat / v, ov = o.vlat / v - d1, xm = 1.25 * v * PREDICT_T,
+		hw = o.hw}
+
+static func _pred_lat(ai: AiDriver, pr: Dictionary, s: float, x: float, f: float) -> float:
+	var xc := clampf(x, 0.0, pr.xm)
+	var a := clampf(pr.vr * xc, -PREDICT_MAX, PREDICT_MAX)
+	var fc := _f_ahead(ai, pr.f0, xc) if x > xc else f
+	var b := clampf(_line_at(ai, fc) - pr.l0 + pr.ov * xc, -PREDICT_MAX, PREDICT_MAX)
+	var n := ai.road.node(int(floorf(f)))
+	var lat: float = pr.lat
+	var lo := minf(lat, -ai.road.verge_l[n] + pr.hw); var hi := maxf(lat, ai.road.verge_r[n] - pr.hw)
+	return clampf(lat + (maxf(a, b) if s > 0.0 else minf(a, b)), lo, hi)
 
 ## Does the planned reference over the next stretch leave the alongside limits? The place it merges to counts (the
 ## plan's target or the line): a merge runs from the car's place to it without overshoot.
@@ -581,8 +631,13 @@ func _violates(ai: AiDriver, b: Dictionary) -> bool:
 	var len := clampf(1.25 * absf(ai.car.v_long) * 1.5, 20.0, 60.0)
 	var k := 0.0
 	while k <= len:
-		var p := _plan_lat(ai, _f + k / 6.0, false)
-		if p < b.lo - 0.05 or p > b.hi + 0.05: return true
+		var f := _f + k / 6.0
+		var p := _plan_lat(ai, f, false)
+		# a limit beyond the tarmac further on (the car predicted to come over that far): the tarmac's edge, the most there
+		# is (at the car: as it is, a squeeze now)
+		var e := ai._edges(f) if k > 0.0 else Vector2(INF, -INF)
+		if b.lo_car != null and k <= b.lo_x and p < minf(_bound(ai, b.lo_car, b.lo_c, 1.0, k, f), e.y - 0.05) - 0.05: return true
+		if b.hi_car != null and k <= b.hi_x and p > maxf(_bound(ai, b.hi_car, b.hi_c, -1.0, k, f), e.x + 0.05) + 0.05: return true
 		k += 6.0
 	return false
 
@@ -593,11 +648,16 @@ func _violates(ai: AiDriver, b: Dictionary) -> bool:
 ## gravel. Ahead of every car squeezing it (its front bumper ahead of their centres): full speed, the contact is
 ## accepted. Behind one: lift; a minimal brake impulse only if needed (_squeeze); SQUEEZE_LOSS at most per squeeze.
 func _keep_clear(ai: AiDriver, b: Dictionary) -> void:
-	if not _violates(ai, b): _sq_lift = 0; return
+	if plan == Plan.SIDE and not _pp.is_empty(): _side_refresh(ai)
+	var viol := _violates(ai, b)
+	# a constant lateral (squeezed before, or a car on each side) with one car beside left and room again: the side path
+	var upgrade: bool = not viol and plan == Plan.SIDE and _pp.is_empty() and (b.lo == -INF) != (b.hi == INF)
+	if not viol and not upgrade: _sq_lift = 0; return
 	var room := _room(ai, _f, 60.0)
 	var want: float = clampf(_plan_lat(ai, _f, false), b.lo + SIDE_EXTRA, b.hi - SIDE_EXTRA)
 	if b.lo + SIDE_EXTRA > b.hi - SIDE_EXTRA: want = (b.lo + b.hi) * 0.5
 	var squeeze: bool = want < room.x or want > room.y or b.lo > b.hi
+	if upgrade and squeeze: _sq_lift = 0; return
 	if squeeze: room = _edge_room(ai, _f, 60.0)
 	want = clampf(want, room.x, room.y)
 	var kind := plan if plan == Plan.PASS else Plan.SIDE
@@ -608,6 +668,11 @@ func _keep_clear(ai: AiDriver, b: Dictionary) -> void:
 	# lateral held the inside through the corner's exit, the AI understeered 2.4 m off it and dropped below the car's speed)
 	if not squeeze and (b.lo == -INF or b.hi == INF) and other.v < ai.car.v_long - CLOSE_MIN and _pass_beside(ai, other, b, room):
 		_sq_lift = 0; return
+	# a car alongside on one side, room left (owner 2026-12-08): the racing line pushed away from it just as far as the
+	# margin needs, only over the stretch it stays alongside, against where it will be (_side_path); before: a constant
+	# lateral over the whole look-ahead, which held the AI up to 11 m off its line where the line swept away (case u)
+	if not squeeze and (b.lo == -INF or b.hi == INF) and plan != Plan.PASS:
+		_side_path(ai, other, b); _sq_lift = 0; return
 	# a defence (the line held at a lateral: fine at the car, it may run into the car further on) always becomes the
 	# alongside plan: a constant lateral, the nearest place that keeps the margin
 	if plan == Plan.DEFEND or absf(want - (plan_t if plan != Plan.NONE else INF)) > 0.05:
@@ -665,6 +730,34 @@ func _pass_beside(ai: AiDriver, o: Dictionary, b: Dictionary, room: Vector2) -> 
 	_set_plan(ai, Plan.PASS, t, o.car, SIDE_ACCEL, pp)
 	if fresh: passes += 1
 	return true
+
+## The alongside rule's side path beside car o (the only side limit b): the racing line (+ offset) pushed away from o just
+## as far as its alongside limit + SIDE_EXTRA needs (a pass path's smooth max, _pn), the limit where o will be (_bound's
+## prediction), from the car on over the stretch o stays alongside (_along_x), then back to the line (the fade-out); at
+## most to the tarmac's edge (_pn; a squeeze now is the constant lateral's, below). Set as Plan.SIDE with SIDE_ACCEL for
+## the jump at the car.
+func _side_path(ai: AiDriver, o: Dictionary, b: Dictionary) -> void:
+	var s := 1.0 if b.hi == INF else -1.0
+	var pp := _side_build(ai, o, s, (b.lo_c if s > 0.0 else b.hi_c) + SIDE_EXTRA, b.lo_x if s > 0.0 else b.hi_x)
+	_set_plan(ai, Plan.SIDE, pp.t, o.car, SIDE_ACCEL, pp)
+
+## A side path beside car o on side s (+1: the AI right of it), clearance c (both half widths + the margin + SIDE_EXTRA),
+## held over x line m from the car on.
+func _side_build(ai: AiDriver, o: Dictionary, s: float, c: float, x: float) -> Dictionary:
+	var v := ai.car.v_long
+	var pp := {s = s, t = o.lat + s * c, fa = _f, fb = _f_ahead(ai, _f, x), lin = 0.0, lout = 0.0, dk = {},
+		pr = _pred_of(ai, o), oc = c, h = SIDE_SOFT}
+	return _pass_build(ai, pp, v)
+
+## Per tick while a side path runs: built again from the car's place and lateral speed now (it follows the car: as
+## close to the line as the margin allows, also where the car moves away), over the stretch it stays alongside. Its
+## window starts at the car, so the reference there only moves with the other car's own move (no rejoin: one started
+## every tick lagged behind, 1.7 m in the AL1 sweep 633 ... 651). Not a new move (moves).
+func _side_refresh(ai: AiDriver) -> void:
+	var o := _obs_of(plan_car)
+	if o.is_empty(): return
+	_pp = _side_build(ai, o, _pp.s, _hw + o.hw + SIDE_MARGIN + SIDE_EXTRA, _along_x(ai, o))
+	plan_t = _pp.t
 
 ## Whether a car beside (`o`, alongside, the AI behind it) squeezing the AI against the verge needs it to give way, with
 ## the AI's target at `want` (its edge): 0 = no (it leaves the AI's place there, also SQUEEZE_T later at its lateral
@@ -1235,14 +1328,30 @@ func _pass_shift(ai: AiDriver, pp: Dictionary, f: float) -> Vector3:
 ## dn / d line length]: towards side s just as far as the held lateral t needs, u = s (t - line) when positive (a smooth
 ## max over PASS_SOFT where the line meets t: the path follows the line where that is far enough to the side already).
 func _pn(ai: AiDriver, pp: Dictionary, f: float) -> Vector2:
-	var u: float = pp.s * (pp.t - _line_at(ai, f) - ai.offset)
-	var h := PASS_SOFT
+	var tt := Vector2(pp.t, 0.0)
+	if pp.has("pr"): tt = _side_t(ai, pp, f)
+	var u: float = pp.s * (tt.x - _line_at(ai, f) - ai.offset)
+	var h: float = pp.get("h", PASS_SOFT)
 	if u <= -h: return Vector2.ZERO
 	var i := int(floorf(f)); var a := f - floorf(f)
 	var d1 := lerpf(_line_slope(ai, i), _line_slope(ai, i + 1), a)
 	var g := u; var g1 := 1.0
 	if u < h: g = (u + h) * (u + h) / (4.0 * h); g1 = (u + h) / (2.0 * h)
-	return Vector2(pp.s * g, -g1 * d1)
+	if pp.has("pr"):
+		# a side path stays on the tarmac (AiDriver._edges, 5 cm inside: the driver treats a reference beyond as a
+		# gravel exit and kept its offset when the path moved on, AL1 636 ... 645: 1.7 m); the line itself may lie there
+		var e := ai._edges(f)
+		var room: float = maxf((e.y - 0.05 if pp.s > 0.0 else -(e.x + 0.05)) - pp.s * (_line_at(ai, f) + ai.offset), 0.0)
+		if g > room: g = room; g1 = 0.0
+	return Vector2(pp.s * g, g1 * (tt.y - d1))
+
+## A side path's held lateral at fractional node f and its slope (per line m): the other car's predicted place
+## (_pred_lat, from the plan's start) + s x (its limit's clearance + SIDE_EXTRA).
+func _side_t(ai: AiDriver, pp: Dictionary, f: float) -> Vector2:
+	var x := _dist(ai, pp.pr.f0, f)
+	var l := _pred_lat(ai, pp.pr, pp.s, x, f)
+	var l1 := _pred_lat(ai, pp.pr, pp.s, x + 1.0, _f_ahead(ai, f, 1.0))
+	return Vector2(l + pp.s * pp.oc, l1 - l)
 
 ## The pass path's window at fractional node f: [w, dw/dx, d2w/dx2] (x line metres): the quintic fade-in over the lin m
 ## before fa (lin 0: 1 from the car on), 1 to fb, the quintic fade-out over lout m after it.
@@ -1565,7 +1674,7 @@ func _path_cap(ai: AiDriver, v: float) -> void:
 		var n := ai.road.node(i)
 		# a pass path: the line's curvature + the path's own against it (none where it follows the line); else the constant
 		# lateral's
-		var kt: float = ai.curv[n] + float(_pp.dk.get(n, 0.0)) if plan == Plan.PASS and not _pp.is_empty() else k_lat(ai, i, plan_t)
+		var kt: float = ai.curv[n] + float(_pp.dk.get(n, 0.0)) if (plan == Plan.PASS or plan == Plan.SIDE) and not _pp.is_empty() else k_lat(ai, i, plan_t)
 		if absf(kt) > absf(ai.curv[n]) + 2e-4:
 			var vc := ai.v_for_curv(kt, n)
 			var allow := sqrt(vc * vc + 2.0 * a * d / CarModel.POS_SCALE)
@@ -1608,7 +1717,7 @@ func _set_plan(ai: AiDriver, kind: Plan, t: float, c: CarModel, accel: float, pa
 	# a defence that ends (or becomes the alongside plan): that attack had its one move
 	if plan == Plan.DEFEND and kind != Plan.DEFEND: _def_lock = plan_car; _def_lock_f = _def_cend
 	plan = kind; plan_t = t; plan_car = c
-	_pp = path if kind == Plan.PASS else {}
+	_pp = path if kind == Plan.PASS or kind == Plan.SIDE else {}
 	# the lazy line (AiDriver "Lazy line") gives way to a plan; a plan that ends keeps its side where the stretch allows
 	if kind != Plan.NONE: ai.lz_on = false
 	elif not is_nan(was): ai.lazy_resume(_f, was)

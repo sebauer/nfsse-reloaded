@@ -104,11 +104,26 @@ extends SceneTree
 #                 following there in the AI's own track (T_TRACK; owner 2026-12-08: merely following triggers nothing):
 #                 at most T_DEFENDS defends, the AI's lateral at every node within T_LAT m of its run alone. With the
 #                 shifted-line defence (e48beea; the follower on the racing line): AL1 8 / AL2 24 defends, 6.3 / 7.2 m
+#   u  follower   a follower U_GAP m behind (bumper gap), U_DV m/s faster while further back, then as fast, in the AI's
+#                 own track but U_OFFS m beside it (both sides; owner 2026-12-08, AL1 ~604: a follower a little to the side
+#                 counted as alongside from SIDE_LONG back and its place held the AI up to 7 m off its line, onto the
+#                 outside of the corner; a car behind is alongside only once its front reaches the AI's rear), on AL1
+#                 U_NODE ... U_END and a whole lap of AL2, defend off (a follower out of the AI's track towards a corner's
+#                 inside is an attack, case p b): no side move, the AI's lateral at every node within U_LAT m of its run
+#                 alone, 0 contacts, walls / shoulder no more than alone. Before the fix 6 of 8 failed: side moves AL1
+#                 +2.5 / -2.5: 51 / 6 (13.2 / 3.4 m off its run alone; +-1.2 passed), AL2 +1.2 / -1.2 / +2.5 / -2.5: 17 / 25
+#                 / 273 / 263 (0.8 / 2.8 / 13.9 / 11.6 m)
+#      beside     (--case=ub; uf: the follower part only) a car coming up from U_B_BACK m behind to overlap the AI
+#                 (U_B_D m centre to centre, as fast) on its own path U_B_W m beside the AI's racing line, inside / outside,
+#                 AL1 U_B_FROM ... U_B_END (owner 2026-12-08: alongside, the AI stays as close to its line as the
+#                 clearance allows): the reference at most U_B_REF m and the AI U_B_EXCESS m further from the line than
+#                 the clearance needs, at most 1 side move, 0 contacts. Before (constant lateral): 10.6 / 11.1 m beyond the
+#                 need, 22 / 3 side moves, 81 / 0 contacts
 #   Options for j / k (exploration): --vp= car speed, --at= its start (node), --beside= m beside the AI's line instead of
 #   on it (it cuts into the AI's line), --cutt= / --cuta= move time / lateral acceleration limit.
 # Scripted cars head along their own path (a lateral move shows in their velocity, as a driven car's would).
 # Everywhere: no NaN, no wall ticks, no recovery, never on the shoulder; 0 contacts except i / l / m (light ones). --check: PASS / FAIL with the values.
-#   Godot --headless --path . -s res://verify/ai_racecraft.gd -- [--check] [--trace] [--case=a|b|c|d|e|f|w|g|h|i|j|k|l|m|n|o|p|q|r|s|t]
+#   Godot --headless --path . -s res://verify/ai_racecraft.gd -- [--check] [--trace] [--case=a|b|c|d|e|f|w|g|h|i|j|k|l|m|n|o|p|q|r|s|t|u]
 const SETTLE_TICKS := 60
 const FOLLOW_GAP_MIN := 0.2
 const FOLLOW_GAP_MAX := 3.0
@@ -196,6 +211,23 @@ const T_DV := 1.5                  # ... this many m/s faster while further back
 const T_TRACK := true             # t: the follower in the AI's own track (AiRacecraft.track_at; false: on its racing line)
 const T_DEFENDS := 0               # t: defences at most (merely following: none)
 const T_LAT := 0.5                 # t: m: the AI's lateral at a node at most this far from its run alone
+const U_NODE := 520                # u: AL1: the AI's start (at its profile speed, settled alone) ...
+const U_END := 700                 # ... until it reaches this node (the corners 604 ... 679); AL2: a whole lap from T_NODE
+const U_GAP := 5.0                 # u: the follower this many m behind (bumper gap) ...
+const U_DV := 1.5                  # ... this many m/s faster while further back, then as fast as the AI ...
+const U_OFFS := [1.2, -1.2, 2.5, -2.5]   # ... this many m beside the AI's own track (AiRacecraft.track_at; + = right)
+const U_LAT := 0.5                 # u: m: the AI's lateral at a node at most this far from its run alone
+const U_B_FROM := 578               # u beside: the AI's start on AL1 (at its profile speed, settled alone; then about 600) ...
+const U_B_END := 680               # ... until it reaches this node (the right-hander 604 ... 634, the left-hander 650 ... 668)
+const U_B_BACK := 5.0              # ... a car appears this far behind (centre to centre: just overlapping) ...
+const U_B_DV := 4.0                # ... at most this many m/s faster (slower) than the AI ...
+const U_B_K := 2.0                 # ... (1/s, its speed against the AI's from the distance error) ...
+const U_B_D := -1.0                # ... to this far behind (centre to centre: overlapping), then as fast as the AI ...
+const U_B_W := 2.7                 # ... on its own path: the AI's line this far to the side, kept on the road (verge - half width)
+const U_B_REF := 0.9                # u beside: m the reference may be further from the line than the clearance needs
+                                   # (SIDE_EXTRA 0.3 + the smooth max SIDE_SOFT / 4 0.375 + the car's move in a tick)
+const U_B_EXCESS := 3.0            # u beside: m the AI itself may be (the driver's tracking where the line sweeps across off
+                                   # the held lateral, AL1 633 / 669 at 0.1 m per m: about 2.3 / 2.6 m; before: 10.6 / 11.1)
 const R_NODE := 380                # r: the AI's start (AL1 10 m road; at R_V0, settled alone) ...
 const R_V0 := 40.0
 const R_GAP := 10.0                # ... two cars abreast this far ahead (bumper gap) ...
@@ -298,8 +330,13 @@ func _init() -> void:
 		if only in ["", "s"]: ok = _inside_corner() and ok
 		for tr in ["AL1", "AL2"]:
 			if only in ["", "t"]: ok = _follow_lap(tr) and ok
+		for tr in ["AL1", "AL2"]:
+			for uo: float in U_OFFS:
+				if only in ["", "u", "uf"]: ok = _follower_beside(tr, uo) and ok
+		for us: float in [1.0, -1.0]:
+			if only in ["", "u", "ub"]: ok = _alongside_line(us) and ok
 	if args.has("--check"):
-		print("ai_racecraft: %s (expect a: pass on the straight, b: pass or wait before a corner, c: follow two cars abreast tight, no stop, d: no steering into a car alongside, e: honk behind the player only, lengths 5..19 ticks, one at a time, series <= 2.5 s at least 6 s apart, quiet once they pull away, f: at most one defend, no weaving, off = on the line, w: Opponent.prepare gives the AI the player's car, g / h / i: around a braking / standing car, speed kept above 60 %%, j / k: a car moving into the pass lane 1.0 / 0.6 / 0.3 s before: another gap, speed kept above 90 %% (1.0 / 0.6 s), i: light contacts allowed, no squeeze lift / brake while ahead, l: squeezed slowly against the verge, level (ahead): holds the edge on the throttle, light contacts only, speed kept, m: a fast cut-in beside, the AI behind: lift and at most the minimal impulse, speed lost <= SQUEEZE_LOSS; ahead: throttle held, n: a car cutting in just ahead: faster: no braking, slower: passed, o: behind a car pulling away: no pass, on its path, p: the door-closing defence: none against a follower in the track, one to the inside against a follower heading there or a fast attacker detected early (done by the braking point), none against a fast attacker at the rear, one on the straight against a pull-out (no second move), q: a car in the middle of AL2 passed within Q_PASS_T s, at most one side change, no path cap below its speed, r: held behind two cars abreast, a gap opens: the pass starts within R_REACT s, past without contact, s: a car on the inside of a corner, the AI a bit faster: no outside pass that loses speed there, no path cap, passed on the exit, t: a whole lap of AL1 / AL2 with a close follower in the track: no defend, the path as alone; 0 contacts (i / l / m: light ones allowed, no crash), never on the shoulder, no NaN, no walls, no recovery)" % ("PASS" if ok else "FAIL"))
+		print("ai_racecraft: %s (expect a: pass on the straight, b: pass or wait before a corner, c: follow two cars abreast tight, no stop, d: no steering into a car alongside, e: honk behind the player only, lengths 5..19 ticks, one at a time, series <= 2.5 s at least 6 s apart, quiet once they pull away, f: at most one defend, no weaving, off = on the line, w: Opponent.prepare gives the AI the player's car, g / h / i: around a braking / standing car, speed kept above 60 %%, j / k: a car moving into the pass lane 1.0 / 0.6 / 0.3 s before: another gap, speed kept above 90 %% (1.0 / 0.6 s), i: light contacts allowed, no squeeze lift / brake while ahead, l: squeezed slowly against the verge, level (ahead): holds the edge on the throttle, light contacts only, speed kept, m: a fast cut-in beside, the AI behind: lift and at most the minimal impulse, speed lost <= SQUEEZE_LOSS; ahead: throttle held, n: a car cutting in just ahead: faster: no braking, slower: passed, o: behind a car pulling away: no pass, on its path, p: the door-closing defence: none against a follower in the track, one to the inside against a follower heading there or a fast attacker detected early (done by the braking point), none against a fast attacker at the rear, one on the straight against a pull-out (no second move), q: a car in the middle of AL2 passed within Q_PASS_T s, at most one side change, no path cap below its speed, r: held behind two cars abreast, a gap opens: the pass starts within R_REACT s, past without contact, s: a car on the inside of a corner, the AI a bit faster: no outside pass that loses speed there, no path cap, passed on the exit, t: a whole lap of AL1 / AL2 with a close follower in the track: no defend, the path as alone, u: a close follower beside the AI's track (AL1 520 ... 700, AL2 lap, defend off): not alongside, no side move, the path as alone; 0 contacts (i / l / m: light ones allowed, no crash), never on the shoulder, no NaN, no walls, no recovery)" % ("PASS" if ok else "FAIL"))
 		quit(0 if ok else 1)
 		return
 	quit()
@@ -1110,3 +1147,112 @@ func _lap_run(czr: Dictionary, other: bool) -> Dictionary:
 		var n := road.node(ai.car.segment)
 		if not lat.has(n): lat[n] = road.lateral(ai.car.segment, ai.car.pos)
 	return {ai = ai, run = run, lat = lat, dist = dist, gmin = gmin}
+
+## u: a follower U_GAP m behind (bumper gap), `off` m beside the AI's own track, U_DV faster while further back, then as
+## fast: behind it is not alongside (owner 2026-12-08: alongside only once its front reaches the AI's rear), so no side
+## move, the AI's path as alone (defend off: only the alongside rule). AL1: U_NODE ... U_END; AL2: a whole lap from T_NODE.
+func _follower_beside(track: String, off: float) -> bool:
+	var al1 := road
+	road = TrackRoad.load_json("res://tracks/%s/%s_road.json" % [track, track])
+	var czr: Dictionary = JSON.parse_string(FileAccess.get_file_as_string("res://cars/CZR1.json"))
+	var node := U_NODE if track == "AL1" else T_NODE
+	var end := U_END if track == "AL1" else -1
+	var r := _u_run(czr, node, end, off, true)
+	var alone := _u_run(czr, node, end, off, false)
+	var dmax := 0.0; var at := -1
+	for n: int in r.lat:
+		if alone.lat.has(n) and absf(float(r.lat[n]) - float(alone.lat[n])) > dmax:
+			dmax = absf(float(r.lat[n]) - float(alone.lat[n])); at = n
+	road = al1
+	var ai: AiDriver = r.ai
+	# walls / shoulder no more than alone (CZR1 alone brushes the verge at some AL1 corners)
+	var ok: bool = r.side == 0 and ai.rc.defends == 0 and dmax <= U_LAT and r.run.contacts == 0 and not r.run.nan \
+		and ai.recoveries == 0 and r.run.walls <= alone.run.walls and r.run.shoulder <= alone.run.shoulder
+	print("u follower beside %s %s (CZR1, a car %.0f m behind, %+.1f m beside the AI's track, %.0f m driven): side moves %d, defends %d, moves %d, lateral difference from the run alone max %.2f m at node %d (<= %.1f), bumper gap min %.1f m, %s (alone: wall ticks %d, shoulder ticks %d): %s" % [
+		track, "%d ... %d" % [node, end] if end >= 0 else "lap", U_GAP, off, r.dist, r.side, ai.rc.defends, ai.rc.moves, dmax, at,
+		U_LAT, r.gmin, _flags(ai, r.run), alone.run.walls, alone.run.shoulder, "ok" if ok else "FAIL"])
+	return ok
+
+func _u_run(czr: Dictionary, node: int, end: int, off: float, other: bool) -> Dictionary:
+	var ai := _ai(node, 0.0, false, czr, AiDriver.STRENGTH_DEFAULT)      # defend off: only the alongside rule
+	ai.car.set_speed(ai.profile_at(ai.car_f()))
+	var hl := ai.car.crash.half.z
+	var f0 := ai.car_f() - (2.0 * hl + U_GAP + 5.0) / 6.0             # it closes up to U_GAP first
+	var p := Puppet.new(pbs, road, f0, _u_lat(ai, f0, off), ai.car.v_long)
+	var pups: Array = [p] if other else []
+	_start(ai, pups)
+	var col := CarCollision.new(); var run := Run.new()
+	var lat := {}; var dist := 0.0; var last := ai.car_f(); var gmin := INF; var side := 0; var mv := ai.rc.moves
+	var total: float = ai.cum[road.count - 1] + ai.slen[road.count - 1]
+	while run.ticks < 30 * 400 and dist < total - 60.0 and (road.closed or ai.car.segment < road.count - 20) \
+			and (end < 0 or ai.car.segment < end):
+		p.lat = _u_lat(ai, p.f, off)
+		var gap := -_d(ai, p) - hl - p.car.crash.half.z
+		p.v = ai.car.v_long + U_DV if gap > U_GAP else ai.car.v_long
+		_tick(ai, pups, col, run)
+		if ai.rc.moves > mv and ai.rc.plan == AiRacecraft.Plan.SIDE: side += 1
+		mv = ai.rc.moves
+		if other: gmin = minf(gmin, gap)
+		var f := ai.car_f()
+		dist += AiRacecraft._dist(ai, last, f); last = f
+		var n := road.node(ai.car.segment)
+		if not lat.has(n): lat[n] = road.lateral(ai.car.segment, ai.car.pos)
+	return {ai = ai, run = run, lat = lat, dist = dist, gmin = gmin, side = side}
+
+## u: the follower's lateral at fractional node f: `off` m beside the AI's own track there, kept on the road.
+func _u_lat(ai: AiDriver, f: float, off: float) -> float:
+	var n := road.node(int(floorf(f)))
+	var hx := 0.96
+	return clampf(ai.rc.track_at(ai, f) + off, -road.verge_l[n] + hx, road.verge_r[n] - hx)
+
+## u beside: a car overlapping the AI (U_B_D centre to centre, as fast) on its own path U_B_W beside the AI's racing line
+## on side `side` (+1: right, the inside of the right-hander 604 ... 634; -1: left, its outside and the inside of the
+## left-hander 650 ... 668), kept on the road: the AI keeps as close to its line as the clearance allows (owner 2026-12-08:
+## the line pushed away from the car only as far as SIDE_MARGIN needs, only where it is alongside; before: a constant
+## lateral). Measured while overlapping: the AI's largest distance from its line against the shift the clearance needs
+## there (both half widths + SIDE_MARGIN), the largest excess, racecraft path cap ticks, 0 contacts.
+func _alongside_line(side: float) -> bool:
+	var czr: Dictionary = JSON.parse_string(FileAccess.get_file_as_string("res://cars/CZR1.json"))
+	var ai := _ai(U_B_FROM, 0.0, false, czr, AiDriver.STRENGTH_DEFAULT)
+	ai.car.set_speed(ai.profile_at(ai.car_f()))
+	for _t in P_SETTLE: ai.tick()
+	var c := ai.car
+	var hx := 0.96
+	var f0 := ai.car_f() - U_B_BACK / AiDriver.RB_NODE_LEN          # it comes up from behind on its path
+	var p := Puppet.new(pbs, road, f0, _ub_lat(ai, f0, side, hx), c.v_long)
+	var pups: Array = [p]
+	_start(ai, pups)
+	var col := CarCollision.new(); var run := Run.new()
+	var dev := 0.0; var need := 0.0; var excess := -INF; var at := -1; var caps := 0; var side_mv := 0; var mv := ai.rc.moves
+	var rex := -INF; var rat := -1
+	var w := c.crash.half.x + p.car.crash.half.x + AiRacecraft.SIDE_MARGIN
+	while run.ticks < 30 * 30 and c.segment < U_B_END:
+		p.v = c.v_long + clampf(U_B_K * (U_B_D - _d(ai, p)), -U_B_DV, U_B_DV)
+		p.lat = _ub_lat(ai, p.f, side, hx)
+		_tick(ai, pups, col, run)
+		if ai.rc.moves > mv and ai.rc.plan == AiRacecraft.Plan.SIDE: side_mv += 1
+		mv = ai.rc.moves
+		if ai.rc.why == "path": caps += 1
+		var f := ai.car_f()
+		var my := road.lateral(c.segment, c.pos)
+		var line := AiRacecraft._line_at(ai, f) + ai.offset
+		var pl := road.lateral(p.car.segment, p.car.pos)
+		var d := _d(ai, p)
+		if absf(d) >= c.crash.half.z + p.car.crash.half.z: continue
+		var nd := maxf(side * (line - pl) + w, 0.0)
+		var dv := absf(my - line)
+		dev = maxf(dev, dv); need = maxf(need, nd)
+		if dv - nd > excess: excess = dv - nd; at = c.segment
+		# the reference the driver follows (the plan's path + the rejoin): what racecraft chose
+		var rf := absf(ai._ref_base(f) + ai._rejoin_at(f).x - line)
+		if rf - nd > rex: rex = rf - nd; rat = c.segment
+	var ok: bool = rex <= U_B_REF and excess <= U_B_EXCESS and side_mv <= 1 and _common(ai, run)
+	print("u beside AL1 %d ... %d (CZR1, a car coming up to %.0f m behind centre to centre, as fast, %s, %.1f m beside the AI's line): the clearance needs max %.2f m off the line; the reference beyond that max %.2f m at node %d (<= %.1f), the AI off its line max %.2f m, beyond the need max %.2f m at node %d (<= %.1f), side moves %d, path cap ticks %d, v min %.1f m/s, %s: %s" % [
+		U_B_FROM, U_B_END, -U_B_D, "right" if side > 0.0 else "left", U_B_W, need, rex, rat, U_B_REF, dev, excess, at, U_B_EXCESS,
+		side_mv, caps, run.vmin, _flags(ai, run), "ok" if ok else "FAIL"])
+	return ok
+
+## u beside: the car's lateral at fractional node f: U_B_W to `side` of the AI's racing line, on the road.
+func _ub_lat(ai: AiDriver, f: float, side: float, hx: float) -> float:
+	var n := road.node(int(floorf(f)))
+	return clampf(AiRacecraft._line_at(ai, f) + ai.offset + side * U_B_W, -road.verge_l[n] + hx, road.verge_r[n] - hx)
