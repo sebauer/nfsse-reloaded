@@ -86,20 +86,27 @@ func update(opps: Array) -> void:
 		var ai := o.ai
 		if ai.road == null or ai.pts.size() != ai.road.count: continue
 		var col: Color = KIND_COLORS[kind(ai)]
-		var f := ai.car_f()
 		var prev := []
-		var d := 0.0
-		while d <= PATH_LEN:
-			var lat := ai.ref_lateral_at(f)
-			var pair := _pair(ai.road, f, lat, PATH_W)
+		for smp: Array in path_samples(ai):
+			var pair := _pair(ai.road, smp[0], smp[1], PATH_W)
 			if not prev.is_empty():
 				if not started: _imm.surface_begin(Mesh.PRIMITIVE_TRIANGLES); started = true
 				_quad(prev[0], prev[1], pair[0], pair[1], col)
 			prev = pair
-			if not ai.road.closed and f >= ai.road.count - 2: break
-			f = AiRacecraft._f_ahead(ai, f, PATH_STEP)
-			d += PATH_STEP
 	if started: _imm.surface_end()
+
+## The anticipated path of driver `ai` as drawn: [fractional node, reference lateral (m right of the node line)] from the
+## car every PATH_STEP m of line up to PATH_LEN m (read only; also main.gd's drive log, "#path" lines).
+static func path_samples(ai: AiDriver) -> Array:
+	var r: Array = []
+	var f := ai.car_f()
+	var d := 0.0
+	while d <= PATH_LEN:
+		r.append([f, ai.ref_lateral_at(f)])
+		if not ai.road.closed and f >= ai.road.count - 2: break
+		f = AiRacecraft._f_ahead(ai, f, PATH_STEP)
+		d += PATH_STEP
+	return r
 
 ## What driver `ai` does (index into KIND_NAMES / KIND_COLORS): a blocked road (any stage, or the push plan) first,
 ## then the plan (pass, alongside = SIDE, defend), else a merge back, else the line.

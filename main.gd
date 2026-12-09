@@ -98,6 +98,17 @@ var drivelog_buf := PackedStringArray()
 var drivelog_tick := 0                 # ticks since the log was started
 var drivelog_in := [0.0, 0.0, 0.0, 0]  # throttle, brake, steer input and shift key of the frame (_simulate)
 var drivelog_check: CheckBox
+# with opponents also their state, racecraft's plan and the player against it per tick, '#ev' event lines, '#path' snapshots
+# of the planned path, and markers (key Q: '#mark'); verify/replay_log.gd rebuilds the race from it (docs/AI_DRIVER.md
+# "Drive log")
+const DRIVELOG_OPP := 1                # opponent column groups o0_ ... (more opponents: more groups)
+var drivelog_pend := ""                # lockstep: the player's part of this tick's line (car.ticked), finished after the collisions
+var drivelog_frame := 0                # drawn frames with a lockstep (the opponents' prepare(): column frame)
+var drivelog_prev: Array = []          # per opponent: last tick's values the events compare against (_drivelog_events)
+var drivelog_race := {}                # race clock, player finish: the same for the race events
+var drivelog_marks := 0
+var mark_label := Label.new()          # short confirmation of the marker key (top centre)
+var mark_hide := 0.0                   # s left to show it
 
 ## How the game maps its horizon picture (toolkit/docs/EXE.md "Horizon"; read from the code, not compared in game).
 ## Horizontally the picture is a cylinder panorama: image x = heading × 1280 px / full turn (EXE 0x4a8f0,
@@ -352,6 +363,7 @@ func _add_opponent(id: String, strength := RaceSetup.STRENGTH_DEFAULT) -> void:
 	opponent.car_id = id; opponent.strength = strength
 	opponent.race_start = race_start
 	opponent.player = car; opponent.rubber = rubber_band; opponent.defend = defend
+	opponent.restarted.connect(_drivelog_restart.bind(opponent))   # drive log: the start state (no-op unless logging)
 	scene_light.coat_sun_changed.connect(opponent.apply_sky)
 	var note := opponent.load_car(data)
 	if note != "": status.text += "\n" + note
@@ -402,6 +414,7 @@ func _setup_input() -> void:
 		# the game's shift keys A / Z (0x48714); T switches automatic / manual (Reloaded)
 		"shift_up": [KEY_A], "shift_down": [KEY_Z], "gearbox": [KEY_T],
 		"handbrake": [KEY_SPACE],      # the game's handbrake (control word bit 0x8000); gamepad: A / south button
+		"mark": [KEY_Q],               # Reloaded: a marker in the drive log ('#mark', with a snapshot of the AI)
 	}
 	for action in map:
 		if not InputMap.has_action(action): InputMap.add_action(action)
@@ -1129,6 +1142,13 @@ func _build_ui() -> void:
 	var ail_layer := CanvasLayer.new(); add_child(ail_layer)
 	ai_legend = AiLines.legend(); ai_legend.visible = ai_lines.visible; ail_layer.add_child(ai_legend)
 	sec_hud.add_child(ai_plan_label)
+	# the drive log's marker key Q: a short confirmation at the top centre (drivelog_mark)
+	mark_label.visible = false; mark_label.add_theme_font_size_override("font_size", 20)
+	mark_label.add_theme_color_override("font_color", Color(1, 0.85, 0.3))
+	mark_label.add_theme_color_override("font_outline_color", Color.BLACK); mark_label.add_theme_constant_override("outline_size", 5)
+	mark_label.set_anchors_and_offsets_preset(Control.PRESET_CENTER_TOP, Control.PRESET_MODE_MINSIZE, 60)
+	mark_label.grow_horizontal = Control.GROW_DIRECTION_BOTH; mark_label.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	ail_layer.add_child(mark_label)
 	# the game's animated roadside sprites (_collect_prop_anim); off = every prop its first frame (--staticprops)
 	var anim := CheckBox.new(); anim.text = "Animated props"; anim.focus_mode = Control.FOCUS_NONE
 	animated_props = not "--staticprops" in OS.get_cmdline_user_args()
@@ -1611,6 +1631,7 @@ func _simulate(dt: float) -> void:
 	# shift key held (the car acts on a new press, 0x48714): 1 = down (Z), 2 = up (A)
 	var shift := 2 if Input.is_action_pressed("shift_up") else (1 if Input.is_action_pressed("shift_down") else 0)
 	var resets := race_end.void_resets
+	if Input.is_action_just_pressed("mark"): drivelog_mark()
 	drivelog_in = [i[0], i[1], i[2], shift]
 	lockstep = opponent != null and road != null and opponent.road != null
 	if lockstep:
@@ -1619,19 +1640,23 @@ func _simulate(dt: float) -> void:
 		var cars := _race_cars()
 		for o: Opponent in _opponents(): o.race_cars = cars; o.humans = [car]
 		opponent.prepare()
+		drivelog_frame += 1
 		car._acc += dt
 		while car._acc >= 1.0 / CarModel.TICK:
 			car._acc -= 1.0 / CarModel.TICK
 			race_end.tick_one(car, i[0], i[1], i[2], shift)
 			opponent.ai.tick()
 			_collide()
+			if drivelog_file != null: _drivelog_finish()
 			# the opponent's horn (ai_racecraft.gd decides, the game's 0x80974 plays it per tick)
 			snd.ai_horn(opponent.ai.rc.honking, Vector3(opponent.car.pos.x, opponent.car.height + 0.5, opponent.car.pos.y))
 		opponent.car._acc = car._acc
 	else:
 		race_end.step(car, dt, i[0], i[1], i[2], shift)     # = car.step, unless the game takes the car over
 	# the car left the road: the rest of the reset (camera, HUD); with an opponent only the player is put back
-	if race_end.void_resets != resets: _reset(not _opponents().is_empty())
+	if race_end.void_resets != resets:
+		if drivelog_file != null: drivelog_buf.append("#ev %d reset player left_road=1" % drivelog_tick)
+		_reset(not _opponents().is_empty())
 
 ## Car-to-car collisions of this tick (car_collision.gd) and their sounds (the player's sound object hears every
 ## contact, by its distance to the camera).
@@ -1673,7 +1698,11 @@ func set_race(on: bool) -> void:
 ## the HUD's time run on (no countdown, no start camera: the shift keys work at once), the collision counters stay.
 ## The opponent's rubber band and racecraft see the player at the start from the next tick on.
 func _reset(player_only := false) -> void:
-	if drivelog_file != null: drivelog_buf.append("# reset"); _drivelog_flush()
+	if drivelog_file != null:
+		drivelog_buf.append("# reset")
+		drivelog_buf.append("#ev %d reset player only=%d" % [drivelog_tick, int(player_only)])
+		drivelog_race.fin = false
+		_drivelog_flush()
 	race_end.reset(car); car.reset(); skid_live.clear(); cam_heading = car.heading; cam_seg = car.segment; cam_shake = 0.0   # 0x2f23e
 	crash_cam.reset(car, mini(cam_mode, CAM_COCKPIT_FALLBACK))   # 0x635c8: timer 0
 	if car_mesh != null: car_mesh.reset_suspension()
@@ -1776,7 +1805,7 @@ func _process(dt: float) -> void:
 	_car_lights(dt)
 	var d := car.dbg
 	var gname := "%s (%s; A/Z shift, T)" % [car.gear_name(), "auto" if car.auto_shift else "manual"]
-	hud.text = "%s   %3d km/h   Gear %s   %5d rpm%s\nSlip angle F %5.1f°  R %5.1f°   Grip usage F %3d%%  R %3d%%\nGrip limit F %4.1f  R %4.1f m/s²   Long. %5.1f  Lat. %5.1f m/s²   Yaw %5.1f°/s\nSteering %s %5.1f  effective %5.1f (1/256 circle)%s%s\n%s\nArrows/WASD · R = reset · H = horn · C = view · B = look back · F1 = settings · F2 = physics · F3 = this text / FPS graph · F4 = track map · F8 = HUD · M = map · gamepad" % [
+	hud.text = "%s   %3d km/h   Gear %s   %5d rpm%s\nSlip angle F %5.1f°  R %5.1f°   Grip usage F %3d%%  R %3d%%\nGrip limit F %4.1f  R %4.1f m/s²   Long. %5.1f  Lat. %5.1f m/s²   Yaw %5.1f°/s\nSteering %s %5.1f  effective %5.1f (1/256 circle)%s%s\n%s\nArrows/WASD · R = reset · H = horn · C = view · B = look back · F1 = settings · F2 = physics · F3 = this text / FPS graph · F4 = track map · F8 = HUD · M = map · Q = log marker · gamepad" % [
 		car.car_name, int(car.v_long * 3.6), gname, int(car.rpm), "  [Rally]" if car.mode_m else "",
 		d.get("slip_f", 0.0), d.get("slip_r", 0.0), int(d.get("sat_f", 0.0) * 100), int(d.get("sat_r", 0.0) * 100),
 		d.get("lim_f", 0.0), d.get("lim_r", 0.0), d.get("ax", 0.0), d.get("ay", 0.0), rad_to_deg(car.yaw_rate),
@@ -1788,6 +1817,9 @@ func _process(dt: float) -> void:
 		debug_map.entries = [{"car": car, "kind": "player"}]
 		if opponent != null: debug_map.entries.append({"car": opponent.car, "kind": "opponent", "info": opponent.ai.rubber_short()})
 	if drivelog_file != null: hud.text += "\nDrive log: " + drivelog_path
+	if mark_hide > 0.0:
+		mark_hide -= dt
+		if mark_hide <= 0.0: mark_label.visible = false
 	if shot_frames >= 0:
 		shot_frames += 1
 		if shot_frames > 60: fps_acc += Vector2(dt, 1.0)      # --print-fps: mean frame time from frame 60 on
@@ -2065,13 +2097,18 @@ func _track_hud() -> String:
 
 ## Drive log (Reloaded, telemetry): starts writing one CSV line per physics tick to `path` (absolute, res:// or
 ## user://; "" = user://drivelog_<car>_<track>_<time>.csv). Header lines start with '#'. Buffered; written on stop,
-## reset, exit and every DRIVELOG_FLUSH lines; a car or track change adds a '#' line. Units: speeds m/s (mph
+## reset, exit, a marker and every DRIVELOG_FLUSH lines; a car or track change adds a '#' line. Units: speeds m/s (mph
 ## also), lat_m = metres right of the centre line, steer / steer_eff 1/256 circle (positive = left), drive = the
 ## engine force in car_model.gd's tyre force unit (dbg.drive), ax = the axles' longitudinal force sum in m/s²
 ## (accel_long), res_long_est = rolling + air resistance m/s² recomputed from this tick's v_long and surface (the
 ## tick uses the previous tick's speed and the top_speed clamp), slope_acc m/s²: v_long grows by about
 ## (ax - res_long_est + slope_acc) / 30 per tick. pedal_pos = +0x3b1 after the tick,
 ## pedal_tick = the pedal the tick used (0 during a gear change).
+## Added at the end (2026-12-09; docs/AI_DRIVER.md "Drive log"): the player's place for an exact replay (clock = race
+## clock before this tick's advance, x z heading vx vz yaw height crashed, p_state = drivelog_pstate base64), the
+## frame (lockstep frames: the opponents' prepare() came before the first tick of a new number), and per opponent
+## (DRIVELOG_O_COLS, prefix o<k>_) its state, racecraft and the player against it. With an opponent also '#ev' event
+## lines, '#path' snapshots of the planned path and the markers (key Q, '#mark' + '#snap'). Read only: no effect on the race.
 func start_drivelog(path: String) -> void:
 	stop_drivelog()
 	var trk := road.track_name if road != null else "flat"
@@ -2087,9 +2124,22 @@ func start_drivelog(path: String) -> void:
 	drivelog_buf.clear()
 	drivelog_buf.append("# NFSSE Reloaded drive log, %s" % Time.get_datetime_string_from_system())
 	_drivelog_car_line()
-	drivelog_buf.append("tick,race_tick,track,segment,lat_m,surface,on_ground,v_long,mph,v_lat,gear,rpm,rpm_road,"
-		+ "pedal_pos,pedal_tick,brake_pos,thr_in,brake_in,steer_in,shift_key,steer,steer_eff,auto_shift,clutch,"
-		+ "clutch_ticks,shifting,handbrake,drive,ax,res_long_est,slope_acc")
+	drivelog_buf.append(_drivelog_setup())
+	var cols := "tick,race_tick,track,segment,lat_m,surface,on_ground,v_long,mph,v_lat,gear,rpm,rpm_road," \
+		+ "pedal_pos,pedal_tick,brake_pos,thr_in,brake_in,steer_in,shift_key,steer,steer_eff,auto_shift,clutch," \
+		+ "clutch_ticks,shifting,handbrake,drive,ax,res_long_est,slope_acc,clock,x,z,heading,vx,vz,yaw,height,crashed,p_state,frame"
+	for k in DRIVELOG_OPP:
+		for n: String in DRIVELOG_O_COLS: cols += ",o%d_%s" % [k, n]
+	drivelog_buf.append(cols)
+	drivelog_frame = 0; drivelog_marks = 0; drivelog_pend = ""; drivelog_prev.clear()
+	drivelog_race = {"clock": race_start.clock, "fin": road != null and RaceEnd.status(road, car.segment) == 2}
+	var ops := _opponents()
+	if ops.is_empty(): drivelog_buf.append("#ev 0 start o0=none")
+	for k in ops.size():
+		var o: Opponent = ops[k]
+		# fresh: nothing has ticked since the opponent was put on the grid (the replay can start here)
+		drivelog_buf.append(_drivelog_state_ev("start", k, o) + " fresh=%d" % int(o.ai.ticks == 0 and car.race_tick == 0))
+		_drivelog_prev_set(k, o)
 	print("Drive log: writing %s" % drivelog_path)
 	if drivelog_check != null: drivelog_check.set_pressed_no_signal(true)
 
@@ -2106,28 +2156,254 @@ func _drivelog_car_line() -> void:
 		float(car.p.get("top_speed", 0.0)) * 2.23694, int(car.p.get("redline", 0)),
 		"auto" if car.auto_shift else "manual", car.mode_m])
 
+## '# setup' header line: what restarts the same race (the opponents' own values: the start / restart events).
+func _drivelog_setup() -> String:
+	var commit := ""
+	var out := []
+	if OS.execute("git", ["-C", ProjectSettings.globalize_path("res://"), "rev-parse", "--short", "HEAD"], out) == 0 \
+			and not out.is_empty():
+		commit = str(out[0]).strip_edges()
+	var pc := car_files[car_select.selected].get_basename() if car_select != null and car_select.selected >= 0 \
+			and car_select.selected < car_files.size() else car.car_name
+	return "# setup track=%s variant=%s player_car=%s auto=%d abs=%d tc=%d race_sim=%d opponents=%d tick_hz=%d commit=%s" % [
+		road.track_name if road != null else "flat", variant if variant != "" else "-", pc, int(car.auto_shift),
+		int(car.abs_option), int(car.tc_option), int(race_start.enabled), _opponents().size(), CarModel.TICK,
+		commit if commit != "" else "-"]
+
 func _drivelog_flush() -> void:
 	if drivelog_file == null or drivelog_buf.is_empty(): return
 	drivelog_file.store_string("\n".join(drivelog_buf) + "\n")
 	drivelog_file.flush()
 	drivelog_buf.clear()
 
-## One line after each physics tick (car.ticked).
+## One line after each physics tick (car.ticked). In lockstep with opponents only the player's part: the line is
+## finished after the opponents' ticks and the collisions (_drivelog_finish).
 func _drivelog_line() -> void:
 	if drivelog_file == null: return
 	drivelog_tick += 1
+	var line := _drivelog_player()
+	if lockstep:
+		drivelog_pend = line
+		return
+	drivelog_buf.append(line + ",".repeat(1 + DRIVELOG_OPP * DRIVELOG_O_COLS.size()))   # frame and opponents empty
+	if drivelog_buf.size() >= DRIVELOG_FLUSH: _drivelog_flush()
+
+## The player's columns of this tick (after its tick, before the collisions).
+func _drivelog_player() -> String:
 	var c := car
 	var s: Dictionary = c._surface()
 	var vi := floorf(c.v_long)
 	var res: float = roundf(c.p.drag * floorf(65536.0 / c.p.mass)) / 65536.0 * s.drag * vi * vi + s.roll
 	var trk := road.track_name if road != null else "flat"
-	drivelog_buf.append("%d,%d,%s,%d,%.3f,%d,%d,%.4f,%.2f,%.4f,%s,%d,%d,%d,%d,%d,%.3f,%.3f,%.3f,%d,%.3f,%.3f,%d,%d,%d,%d,%d,%.4f,%.4f,%.4f,%.4f" % [
+	return "%d,%d,%s,%d,%.3f,%d,%d,%.4f,%.2f,%.4f,%s,%d,%d,%d,%d,%d,%.3f,%.3f,%.3f,%d,%.3f,%.3f,%d,%d,%d,%d,%d,%.4f,%.4f,%.4f,%.4f" % [
 		drivelog_tick, c.race_tick, trk, c.segment, road.lateral(c.segment, c.pos) if road != null else c.pos.x,
 		c.surface, int(c.on_ground), c.v_long, c.v_long * 2.23694, c.v_lat, c.gear_name(), c.rpm, c.rpm_road,
 		c.pedal_pos, c.sound_pedal, c.brake_pos, drivelog_in[0], drivelog_in[1], drivelog_in[2], drivelog_in[3],
 		c.steer, c.steer_eff, int(c.auto_shift), int(c.clutch), c.clutch_ticks, int(c.shifting), int(c.handbrake_on),
-		float(c.dbg.get("drive", 0.0)), c.accel_long, res, c.slope_acc])
+		float(c.dbg.get("drive", 0.0)), c.accel_long, res, c.slope_acc] \
+		+ ",%d,%.4f,%.4f,%.6f,%.4f,%.4f,%.3f,%.3f,%d,%s" % [race_start.clock, c.pos.x, c.pos.y, c.heading, c.vel.x, c.vel.y,
+		c.yaw, c.height, int(c.crashed), _b64(drivelog_pstate(c))]
+
+## Lockstep, after the opponents' ticks and the collisions: the frame, the opponents' columns, the events.
+func _drivelog_finish() -> void:
+	if drivelog_pend == "":
+		drivelog_tick += 1; drivelog_pend = _drivelog_player()
+	var ops := _opponents()
+	var t := drivelog_pend + ",%d" % drivelog_frame
+	for k in DRIVELOG_OPP:
+		t += "," + (_drivelog_opp(ops[k]) if k < ops.size() else ",".repeat(DRIVELOG_O_COLS.size() - 1))
+	drivelog_buf.append(t)
+	drivelog_pend = ""
+	_drivelog_events(ops)
 	if drivelog_buf.size() >= DRIVELOG_FLUSH: _drivelog_flush()
+
+## Columns of an opponent group (prefix o<k>_), in this order. off_line = lat - line, ref = the reference the driver
+## steers to at the car (AiDriver.ref_lateral_at), kind = AiLines.kind (as the AI lines show it), why = racecraft's cap
+## / plan reason, def_why the running defence's, cap = the lowest cap (follow_cap, path_cap: AiRacecraft), target =
+## AiDriver.target_at (profile with the rubber band's blend and cap), rb_k / rb_gap / strength (effective) / grip /
+## power / speed_f = the rubber band's, gap (bumper, m) / dlat (player - AI, m) / closing (m/s, + = the gap shrinks) /
+## rel = the player against the AI (drivelog_relation), state = exact AI state (drivelog_ostate, base64).
+const DRIVELOG_O_COLS := ["x", "z", "heading", "v", "vlat", "seg", "f", "lat", "line", "off_line", "ref", "thr", "brk",
+	"steer", "gear", "hold", "kind", "plan_t", "plan_car", "why", "def_why", "block", "cap", "follow_cap", "path_cap",
+	"target", "rb_k", "rb_gap", "strength", "grip", "power", "speed_f", "gap", "dlat", "closing", "rel", "state"]
+
+func _drivelog_opp(o: Opponent) -> String:
+	var ai := o.ai; var c := o.car; var rc := ai.rc; var r := ai.road
+	var f := ai.car_f()
+	var lat := r.lateral(c.segment, c.pos)
+	var line := AiRacecraft._line_at(ai, f)
+	var rel := drivelog_relation(ai, car)
+	var planned := rc.plan != AiRacecraft.Plan.NONE
+	return "%.4f,%.4f,%.6f,%.4f,%.4f,%d,%.4f,%.3f,%.3f,%.3f,%.3f,%d,%d,%.3f,%s,%d,%s,%s,%s,%s,%s,%s,%s,%s,%s,%.3f,%.4f,%.1f,%.4f,%.4f,%.4f,%.4f,%.3f,%.3f,%.3f,%s,%s" % [
+		c.pos.x, c.pos.y, c.heading, c.v_long, c.v_lat, c.segment, f, lat, line, lat - line, ai.ref_lateral_at(f),
+		c.pedal_pos, c.brake_pos, c.steer, c.gear_name(), int(ai.hold), AiLines.KIND_NAMES[AiLines.kind(ai)],
+		_dl(rc.plan_t) if planned else "", _drivelog_name(rc.plan_car), rc.why.replace(",", ";"),
+		rc.def_why.replace(",", ";") if rc.plan == AiRacecraft.Plan.DEFEND else "", AiRacecraft.BLOCK_NAMES[rc.block],
+		_dl(rc.cap, "%.2f"), _dl(rc.follow_cap, "%.2f"), _dl(rc.path_cap, "%.2f"), ai.target_at(f), ai.rb_k, ai.rb_gap,
+		ai.strength_eff(), c.grip_scale, c.power_scale, ai.speed_factor(), rel[0], rel[1], rel[2], rel[3],
+		_b64(drivelog_ostate(c))]
+
+## Event lines of this tick ('#ev <tick> <kind> key=value ...', values without spaces): contacts, the green light, the
+## player's finish; per opponent plan changes (+ a '#path' snapshot), defence decisions (AiRacecraft.def_corners, the
+## declined ones too), recoveries, its finish, its start (hold off), changed settings.
+func _drivelog_events(ops: Array) -> void:
+	var t := drivelog_tick
+	for e: Dictionary in collision.last_events:
+		drivelog_buf.append("#ev %d contact a=%s b=%s j=%.3f crash=%d sound=%d x=%.2f z=%.2f" % [t, _drivelog_name(e.a),
+			_drivelog_name(e.b), e.j, int(e.crash), int(e.sound), e.pos.x, e.pos.z])
+	if race_start.enabled and int(drivelog_race.get("clock", 0)) < RaceStart.GO and race_start.clock >= RaceStart.GO:
+		drivelog_buf.append("#ev %d green clock=%d" % [t, race_start.clock])
+	drivelog_race.clock = race_start.clock
+	var fin := road != null and RaceEnd.status(road, car.segment) == 2
+	if fin and not drivelog_race.get("fin", false): drivelog_buf.append("#ev %d finish player seg=%d" % [t, car.segment])
+	drivelog_race.fin = fin
+	for k in ops.size():
+		var o: Opponent = ops[k]
+		if k >= drivelog_prev.size(): _drivelog_prev_set(k, o)
+		var ai := o.ai; var rc := ai.rc; var pv: Dictionary = drivelog_prev[k]
+		var kind := AiLines.kind(ai)
+		if rc.moves != pv.moves or kind != pv.kind or rc.block != pv.block:
+			drivelog_buf.append("#ev %d plan o%d from=%s to=%s target=%s car=%s why=%s def_why=%s block=%s moves=%d" % [
+				t, k, _ev_s(AiLines.KIND_NAMES[pv.kind]), _ev_s(AiLines.KIND_NAMES[kind]),
+				_dl(rc.plan_t) if rc.plan != AiRacecraft.Plan.NONE else "-", _ev_s(_drivelog_name(rc.plan_car)),
+				_ev_s(rc.why), _ev_s(rc.def_why) if rc.plan == AiRacecraft.Plan.DEFEND else "-",
+				_ev_s(AiRacecraft.BLOCK_NAMES[rc.block]), rc.moves])
+			_drivelog_path(k, o)
+		var dc: Dictionary = pv.defc
+		var changed := false
+		for key in rc.def_corners:
+			if dc.get(key, "") != rc.def_corners[key]:
+				drivelog_buf.append("#ev %d defend o%d at=%d decision=%s" % [t, k, key, _ev_s(rc.def_corners[key])])
+				changed = true
+		if changed: pv.defc = rc.def_corners.duplicate()
+		if ai.recoveries != pv.rec: drivelog_buf.append("#ev %d recover o%d seg=%d n=%d" % [t, k, o.car.segment, ai.recoveries])
+		if ai.crossed and not pv.crossed: drivelog_buf.append("#ev %d finish o%d seg=%d" % [t, k, o.car.segment])
+		if pv.hold and not ai.hold: drivelog_buf.append("#ev %d go o%d" % [t, k])
+		var sg := _drivelog_sig(o)
+		if sg != pv.sig: drivelog_buf.append("#ev %d settings o%d%s" % [t, k, _drivelog_settings(o)])
+		pv.moves = rc.moves; pv.kind = kind; pv.block = rc.block; pv.rec = ai.recoveries; pv.crossed = ai.crossed
+		pv.hold = ai.hold; pv.sig = sg
+
+## What the events of opponent k compare against, from its state now.
+func _drivelog_prev_set(k: int, o: Opponent) -> void:
+	while drivelog_prev.size() <= k: drivelog_prev.append({})
+	drivelog_prev[k] = {"moves": o.ai.rc.moves, "kind": AiLines.kind(o.ai), "block": o.ai.rc.block,
+		"defc": o.ai.rc.def_corners.duplicate(), "rec": o.ai.recoveries, "crossed": o.ai.crossed, "hold": o.ai.hold,
+		"sig": _drivelog_sig(o)}
+
+## The values that change the AI's behaviour and can change during a race (race setup, panel sliders).
+func _drivelog_sig(o: Opponent) -> Array:
+	return [o.ai.strength, o.ai.rubber, o.defend, AiDriver.lazy_default, AiDriver.rb_dead, AiDriver.rb_full, AiDriver.rb_tau,
+		AiDriver.rb_strength_ahead, AiDriver.rb_speed_ahead, AiDriver.rb_grip_behind, AiDriver.rb_power_behind]
+
+func _drivelog_settings(o: Opponent) -> String:
+	return " car=%s strength=%.4f rubber=%d defend=%d lazy=%d rb_dead=%.4f rb_full=%.4f rb_tau=%.4f rb_strength_ahead=%.4f rb_speed_ahead=%.4f rb_grip_behind=%.4f rb_power_behind=%.4f" % [
+		o.car_id, o.ai.strength, int(o.ai.rubber), int(o.defend), int(o.ai.lazy), AiDriver.rb_dead, AiDriver.rb_full,
+		AiDriver.rb_tau, AiDriver.rb_strength_ahead, AiDriver.rb_speed_ahead, AiDriver.rb_grip_behind, AiDriver.rb_power_behind]
+
+## '#ev <tick> start|restart o<k> ...': opponent k on its grid place (exact: grid = base64 of x, z, heading), its
+## racecraft's and the collisions' random states and its settings: the replay's start (verify/replay_log.gd).
+func _drivelog_state_ev(kind: String, k: int, o: Opponent) -> String:
+	var c := o.car
+	return "#ev %d %s o%d x=%.4f z=%.4f heading=%.6f grid=%s rng=%d col_rng=%d%s" % [drivelog_tick, kind, k, c.pos.x,
+		c.pos.y, c.heading, _b64([c.pos.x, c.pos.y, c.heading]), o.ai.rc.rng.state, collision.rng.state,
+		_drivelog_settings(o)]
+
+## Opponent.restarted (the race start, R, a new road or strength): the start state for the replay.
+func _drivelog_restart(o: Opponent) -> void:
+	if drivelog_file == null: return
+	var k := _opponents().find(o)
+	if k < 0: return
+	drivelog_buf.append(_drivelog_state_ev("restart", k, o))
+	_drivelog_prev_set(k, o)
+
+## '#path <tick> o<k> kind=... pts=f:ref:line:v;...': the path the AI steers to now (AiLines.path_samples: fractional
+## node, the reference's lateral, the racing line's there, AiDriver.target_at there), every AiLines.PATH_STEP m.
+func _drivelog_path(k: int, o: Opponent) -> void:
+	var ai := o.ai
+	if ai.road == null or ai.pts.size() != ai.road.count: return
+	var pts := PackedStringArray()
+	for smp: Array in AiLines.path_samples(ai):
+		var f: float = smp[0]
+		pts.append("%.4f:%.3f:%.3f:%.2f" % [f, smp[1], AiRacecraft._line_at(ai, f), ai.target_at(f)])
+	drivelog_buf.append("#path %d o%d kind=%s n=%d step=%.0f pts=%s" % [drivelog_tick, k, _ev_s(AiLines.KIND_NAMES[AiLines.kind(ai)]),
+		pts.size(), AiLines.PATH_STEP, ";".join(pts)])
+
+## Marker key Q: '#mark <tick>' (after that tick) with a snapshot of every opponent ('#snap': plan, racecraft and rubber
+## band text; '#path'), written at once; a short confirmation on the screen.
+func drivelog_mark() -> void:
+	if drivelog_file == null:
+		_mark_toast("Marker: the drive log is off (F2 panel \"Drive log\" or --drivelog)"); return
+	drivelog_marks += 1
+	drivelog_buf.append("#mark %d n=%d race_clock=%d" % [drivelog_tick, drivelog_marks, race_start.clock])
+	var ops := _opponents()
+	for k in ops.size():
+		var o: Opponent = ops[k]
+		drivelog_buf.append("#snap %d o%d %s | %s | %s" % [drivelog_tick, k, AiLines.kind_text(o.ai), o.ai.rc.text(),
+			o.ai.rubber_text()])
+		_drivelog_path(k, o)
+	_drivelog_flush()
+	_mark_toast("Marker %d set (drive log tick %d)" % [drivelog_marks, drivelog_tick])
+
+func _mark_toast(t: String) -> void:
+	mark_label.text = t; mark_label.visible = true; mark_hide = 2.0
+
+## "player", "o<k>" or "" for a car of the race.
+func _drivelog_name(c: CarModel) -> String:
+	if c == null: return ""
+	if c == car: return "player"
+	var ops := _opponents()
+	for k in ops.size():
+		if (ops[k] as Opponent).car == c: return "o%d" % k
+	return "?"
+
+## The player's car `p` against the AI `ai` after the tick: [bumper gap along the road (m, < 0: overlapping), lateral
+## p - AI (m), closing speed along the road (m/s, + = the gap shrinks), relation]. Relation under the ownership rule
+## (docs/AI_DRIVER.md, owner's rule 1; centres along the road, TrackRoad.along_f, without racecraft's own-move term):
+## "behind" (gap > 0), "rear" (overlapping the AI's rear, its front behind the AI's centre: the AI owns its line),
+## "alongside" (its front at the AI's centre or further, the AI's front at its centre or further), "ahead" (in front,
+## or the AI's front behind its centre).
+static func drivelog_relation(ai: AiDriver, p: CarModel) -> Array:
+	var r := ai.road; var c := ai.car
+	var pc := CarCollision._pos(c); var pp := CarCollision._pos(p)
+	var d := AiRacecraft._dist(ai, r.along_f(c.segment, pc), r.along_f(p.segment, pp))   # + = the player ahead
+	var hm := AiRacecraft._half(c, r); var ho := AiRacecraft._half(p, r)
+	var gap := absf(d) - hm.y - ho.y
+	var hn := r.heading[r.node(c.segment)]; var fwd := Vector2(sin(hn), cos(hn))
+	var dv := CarCollision._vel(p).dot(fwd) - CarCollision._vel(c).dot(fwd)
+	var rel := "ahead"
+	if d < 0.0: rel = "behind" if gap > 0.0 else ("rear" if d + ho.y < 0.0 else "alongside")
+	elif gap <= 0.0 and -d + hm.y >= 0.0: rel = "alongside"
+	return [gap, r.lateral(p.segment, pp) - r.lateral(c.segment, pc), -dv if d >= 0.0 else dv, rel]
+
+## The player's state the replay puts on its puppet (verify/replay_log.gd), exact (base64 of float64 in this order).
+static func drivelog_pstate(c: CarModel) -> Array:
+	return [c.pos.x, c.pos.y, c.heading, c.vel.x, c.vel.y, c.v_long, c.v_lat, c.yaw, c.height, c.pitch, c.roll, c.vy,
+		c.prev_pos.x, c.prev_pos.y, c.prev_heading, c.prev_height, c.prev_pitch, c.prev_roll, c.road_height, c.segment,
+		int(c.crashed), int(c.on_ground), c.steer, c.steer_eff, c.surface]
+
+static func drivelog_set_pstate(c: CarModel, a: PackedFloat64Array) -> void:
+	c.pos = Vector2(a[0], a[1]); c.heading = a[2]; c.vel = Vector2(a[3], a[4]); c.v_long = a[5]; c.v_lat = a[6]
+	c.yaw = a[7]; c.height = a[8]; c.pitch = a[9]; c.roll = a[10]; c.vy = a[11]; c.prev_pos = Vector2(a[12], a[13])
+	c.prev_heading = a[14]; c.prev_height = a[15]; c.prev_pitch = a[16]; c.prev_roll = a[17]; c.road_height = a[18]
+	c.segment = int(a[19]); c.crashed = a[20] != 0.0; c.on_ground = a[21] != 0.0; c.steer = a[22]; c.steer_eff = a[23]
+	c.surface = int(a[24])
+
+## An opponent's exact state (o<k>_state; the replay compares it).
+static func drivelog_ostate(c: CarModel) -> Array:
+	return [c.pos.x, c.pos.y, c.heading, c.vel.x, c.vel.y, c.v_long, c.yaw, c.steer]
+
+static func _b64(vals: Array) -> String:
+	return Marshalls.raw_to_base64(PackedFloat64Array(vals).to_byte_array())
+
+static func drivelog_unb64(s: String) -> PackedFloat64Array:
+	return Marshalls.base64_to_raw(s).to_float64_array()
+
+static func _dl(v: float, fmt := "%.3f") -> String:
+	return fmt % v if is_finite(v) else ""
+
+static func _ev_s(s: String) -> String:
+	return s.replace(" ", "_") if s != "" else "-"
 
 func _exit_tree() -> void:
 	stop_drivelog()

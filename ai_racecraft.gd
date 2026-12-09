@@ -400,6 +400,8 @@ var _sq_v0 := 0.0                  # the AI's speed when this squeeze started (S
 var _sq_free := SQUEEZE_RESET      # ticks since the last squeezed tick
 var _sq_cars: Array = []           # CarModel: the cars squeezing the AI against the verge this tick (_follow)
 var why := ""                      # what the cap / plan is for (debug text)
+var follow_cap := INF              # debug (main.gd drive log): this tick's follow cap (_follow) and path cap (_path_cap)
+var path_cap := INF                # before the minimum of all caps went to `cap`; INF = none
 # blocked road (see the class description): the escalation's stage, 0 = the normal rules
 var block := 0                     # 1: a tight gap on the tarmac, 2: a path over the gravel, 3: pushing
 var pushing := false               # this tick the AI drives into a standing car at BLOCK_PUSH_V (any stage)
@@ -566,7 +568,7 @@ static func _lat_pt(r: TrackRoad, j: int, t: float) -> Vector2:
 
 ## Before the driver's inputs: perception, plan, speed cap, horn check.
 func update(ai: AiDriver) -> void:
-	cap = INF; cap_dec = 0.0; why = ""; cap_brake = INF
+	cap = INF; cap_dec = 0.0; why = ""; cap_brake = INF; follow_cap = INF; path_cap = INF
 	var car := ai.car
 	_ticks += 1
 	_sq_free += 1
@@ -2208,6 +2210,7 @@ func _follow(ai: AiDriver, v: float) -> void:
 	if v > vo and v >= c - 0.5:
 		dec = minf(CarModel.POS_SCALE * (v - vo) * (v - vo) / (2.0 * maxf(room, 0.5)), 12.0)
 	var sq_brk := cap_brake if cap_brake < INF else 0.0               # the squeeze's lift / impulse set before
+	follow_cap = c
 	_set_cap(c, dec, "follow %.1f m" % gap)
 	# a car cutting in (beside the AI, moving across towards it faster than CUT_VLAT, or squeezing it against the verge)
 	# with no closing to stop (by less than CLOSE_MIN; the cap below its speed only by FOLLOW_IN): opening the margin
@@ -2252,6 +2255,7 @@ func _path_cap(ai: AiDriver, v: float) -> void:
 				best = allow
 				bdec = CarModel.POS_SCALE * maxf(v * v - vc * vc, 0.0) / (2.0 * maxf(d, 1.0)) if v >= allow - 0.5 else 0.0
 		d += ai.slen[n]; i += 1
+	path_cap = best
 	if best < INF: _set_cap(best, bdec, "path")
 
 func _set_cap(c: float, dec: float, what: String) -> void:

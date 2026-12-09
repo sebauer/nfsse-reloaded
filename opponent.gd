@@ -25,6 +25,8 @@ var race_cars: Array = []          # CarModel: every car of the race, this one i
 var humans: Array = []             # CarModel: the human drivers' cars (the horn reacts to these only)
 var defend := AiRacecraft.DEFEND_DEFAULT   # racecraft: defend the inside before corners (race setup, --nodefend)
 
+signal restarted                   ## after restart(): back on the grid (main.gd's drive log records the start state)
+
 ## Loads the car (PBS JSON). Returns "" or a note for the status line.
 func load_car(pbs: Dictionary) -> String:
 	car.load_pbs(pbs)
@@ -64,14 +66,16 @@ func set_road(r: TrackRoad) -> void:
 	ai.setup(car, r, strength)
 	restart()
 
-## Back to the grid (main.gd _reset, the race start).
-func restart() -> void:
+## Back to the grid (main.gd _reset, the race start). `ahead`: grid()'s random 0 ... 1 m (< 0: random; the drive log's
+## replay, verify/replay_log.gd, gives the logged one).
+func restart(ahead := -1.0) -> void:
 	if road == null: return
 	var knocked := road.knocked.duplicate()
-	grid(car, road)
+	grid(car, road, ahead)
 	road.knocked = knocked               # the player's reset already cleared them; nothing else to keep
 	ai.start_here()
 	if mesh != null: mesh.reset_suspension()
+	restarted.emit()
 
 ## Per drawn frame main.gd calls prepare(), ticks ai.tick() in lockstep with the player's ticks (car-to-car
 ## collisions, main.gd _simulate) and then place() (main.gd _process).

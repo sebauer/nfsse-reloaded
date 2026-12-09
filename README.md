@@ -117,7 +117,7 @@ godot --path .
 `godot` stands for your Godot 4.7 executable (Windows: the `..._console.exe` shows the log).
 
 Controls in short: arrows (or WASD) to drive, `A` / `Z` to shift, `C` for the next view, `B` (held) to look back, `R` to reset, `F1` game
-settings, `F2` physics sliders, `F3` debug overlay, `F4` debug track map, `M` the game's map. `-- --track=AL1 --opponent=CZR1` adds one AI opponent beside you
+settings, `F2` physics sliders, `F3` debug overlay, `F4` debug track map, `M` the game's map, `Q` a marker in the drive log. `-- --track=AL1 --opponent=CZR1` adds one AI opponent beside you
 on the grid (names as `--car`; with `--race` it waits for the green light); or use "Configure Race…" in the `F1` panel (Time trial
 or Duel, track, cars, opponent strength; "Cancel Race" beside it ends the race). Everything else in the `F1` panel sits
 in collapsible sections (folded at startup), the opponent's strength and rubber band live in "Opponent / rubber band". Full list of controls, options and command line:
@@ -127,7 +127,9 @@ Drive log (telemetry): the checkbox "Drive log" in the physics panel (`F2`) or `
 line per physics tick (speed, gear, rpm, pedals, inputs, steering, gearbox state, drive force, resistance, slope)
 until it is switched off or the program ends; without a path it goes to
 `user://drivelog_<car>_<track>_<time>.csv` (macOS: `~/Library/Application Support/Godot/app_userdata/NFSSE Reloaded/`).
-The F3 overlay shows the file's full path while logging.
+The F3 overlay shows the file's full path while logging. With an opponent it also logs the AI (state, plan and why,
+the player against it, events, its planned path); `Q` sets a marker; `verify/replay_log.gd` replays the race from the
+log headless (docs/AI_DRIVER.md "Drive log").
 
 ## Documentation
 

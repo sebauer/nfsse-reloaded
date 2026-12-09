@@ -3,14 +3,18 @@ extends SceneTree
 # the left / right actions from a simple lane controller, manual shifting by the shift_up action at shift_rpm
 # (or --auto). Prints speed / gear / rpm every second and the top speed per segment range. Run:
 #   Godot --headless --fixed-fps 60 --path . -s res://verify/main_topspeed.gd -- --track=CY1 --car=F512TR [--auto] [--secs=60]
+# A test drive log against the AI (docs/AI_DRIVER.md "Drive log"): add --opponent=<CAR> --race --drivelog=<csv>
+# --markat=<s> (a marker, main.gd drivelog_mark, at that second); with the race simulation A is pressed afresh until D.
 var main: Node
 var f := 0
 var secs := 60
 var vmax := 0.0
 var shift_hold := 0
+var mark_at := -1
 func _initialize() -> void:
 	for a in OS.get_cmdline_user_args():
 		if a.begins_with("--secs="): secs = int(a.substr(7))
+		if a.begins_with("--markat="): mark_at = roundi(float(a.substr(9)) * 60.0)
 	var sc: PackedScene = load(ProjectSettings.get_setting("application/run/main_scene"))
 	main = sc.instantiate()
 	root.add_child(main)
@@ -33,6 +37,13 @@ func _process(_d: float) -> bool:
 	if car.auto_shift:
 		if f == 2: Input.action_press("shift_up")
 		if f == 6: Input.action_release("shift_up")
+		# race simulation: the shift keys count from the green light on; a fresh press every 8 frames until D
+		var rs: RaceStart = main.get("race_start")
+		if rs.enabled and f > 6 and car.selector != 3:
+			if f % 8 == 0: Input.action_press("shift_up")
+			elif f % 8 == 4: Input.action_release("shift_up")
+		elif f > 6: Input.action_release("shift_up")
+	if f == mark_at: main.call("drivelog_mark")
 	else:
 		if shift_hold > 0: shift_hold -= 1
 		if shift_hold == 0: Input.action_release("shift_up")
