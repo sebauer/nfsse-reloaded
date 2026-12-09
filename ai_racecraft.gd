@@ -29,7 +29,9 @@
 ##   further from the defended side than plan_t: see Defending), PUSH (a blocked road's stage 3: see Blocked road). PASS gives shift_at the shift, its slope and the
 ##   curvature difference from the shifted points (_shift_dk); _path_cap uses that curvature.
 ## - Alongside (any car beside us whose bumpers overlap ours within SIDE_LONG; a car in the same lane is followed or
-##   passed, not alongside; a car behind only once its front reaches our rear): the reference ahead must keep SIDE_MARGIN to it on
+##   passed, not alongside; a car behind only once its front reaches our CENTRE: owner's rule 1, 2026-12-09, the car
+##   ahead owns its line, _owns; before that car the AI keeps its line, no limit, no prediction of its move, a contact
+##   is the other car's business): the reference ahead must keep SIDE_MARGIN to it on
 ##   the side we are on; if the plan (or the line) would come closer, the target is set to the nearest lateral that
 ##   keeps it (only ever away from that car). With no room left (squeezed against the verge) the owner's rules
 ##   (2026-12-08): hold the edge of the tarmac, never the gravel. The AI ahead (its front bumper ahead of the other
@@ -184,6 +186,8 @@ const SIDE_EXTRA := 0.3            # m added when the alongside rule moves the t
 const SIDE_LONG := 3.0             # m bumper gap below which a car counts as alongside
 const SIDE_PASS := 2.0             # m: a pass target keeps the alongside limits of cars within SIDE_LONG + this (no flip-flop)
 const SIDE_SOON := 1.0             # s: a car ahead in a lane beside that will be alongside within this counts already
+const OWN_HYST := 0.5              # m: owner's rule 1 (the car ahead owns its line, _owns): a car the alongside rule keeps
+                                   # clear of stays alongside until its front is this far behind the AI's centre
 # --- moves
 const MOVE_ACCEL := 3.0            # m/s^2: lateral acceleration budget of the merges racecraft starts (rejoin: 2) ...
 const MOVE_GRIP := 0.9             # ... a pass up to this share of the grip left (strength x lateral limit - the line's curve)
@@ -719,7 +723,7 @@ static func _room(ai: AiDriver, f: float, len: float) -> Vector2:
 ## Lateral limits [lo, hi] for the AI's centre from the cars alongside (bumpers within SIDE_LONG, or in a lane beside
 ## and alongside within SIDE_SOON; a car behind only once its bumpers overlap the AI's): SIDE_MARGIN on the side the AI is on now; to `pass_car` (the running pass's car: its
 ## path keeps PASS_MARGIN) PASS_MARGIN - PASS_TOL. Also the car closest to squeezing it.
-func _side_bounds(ai: AiDriver, long := SIDE_LONG, pass_car: CarModel = null) -> Dictionary:
+func _side_bounds(ai: AiDriver, long := SIDE_LONG, pass_car: CarModel = null, owned := true) -> Dictionary:
 	var lo := -INF; var hi := INF; var lo_car = null; var hi_car = null; var lo_c := 0.0; var hi_c := 0.0
 	var v := ai.car.v_long
 	for o: Dictionary in obs:
@@ -729,6 +733,13 @@ func _side_bounds(ai: AiDriver, long := SIDE_LONG, pass_car: CarModel = null) ->
 		# 60 m: where the line swept towards its side the AI held a constant lateral away from it (AL1 604: up to 7 m off
 		# the line, onto the outside of the corner; case u)
 		if o.d < 0.0 and o.gap > 0.0: continue
+		# owner's rule 1 (2026-12-09): the car ahead owns its line. While the other car's front is behind the AI's centre
+		# the AI is ahead: no alongside limit from it at all (no move away, no prediction of its move; at the start too),
+		# a contact is the other car's business. `owned` false (a pass target, the defence): such a car still limits
+		# where the AI may move to (it never steers into a car). Before, it counted from the bumpers overlapping (case oa:
+		# an attacker 1 m over the AI's rear on the inside of AL1 604 held the AI 14 m to the outside; case ob: at the AL1
+		# start a car behind to the right moved it 1.2 m to the left)
+		if owned and _owns(ai, o): continue
 		# a blocked road: no alongside limit from its standing cars (the path keeps the stage's margin, contact accepted)
 		if _slow(o): continue
 		var sd := 1.0 if _my_lat >= o.lat else -1.0
@@ -754,6 +765,14 @@ func _side_bounds(ai: AiDriver, long := SIDE_LONG, pass_car: CarModel = null) ->
 		elif o.lat - clear < hi: hi = o.lat - clear; hi_car = o; hi_c = clear
 	return {lo = lo, hi = hi, lo_car = lo_car, hi_car = hi_car, lo_c = lo_c, hi_c = hi_c,
 		lo_x = _along_x(ai, lo_car) if lo_car != null else 0.0, hi_x = _along_x(ai, hi_car) if hi_car != null else 0.0}
+
+## Owner's rule 1 (2026-12-09): the AI is ahead of car o and owns its line against it while o's front bumper is behind
+## the AI's centre along the road (the centre distance after the AI's own move of this tick: the other cars are seen
+## before it). A car the alongside rule already keeps clear of counts as alongside until its front is OWN_HYST behind.
+func _owns(ai: AiDriver, o: Dictionary) -> bool:
+	if o.d >= 0.0: return false
+	var front: float = o.d - CarModel.POS_SCALE * maxf(ai.car.v_long, 0.0) / CarModel.TICK + o.hl
+	return front < (-OWN_HYST if plan == Plan.SIDE and plan_car == o.car else 0.0)
 
 ## Line metres ahead over which car o (beside the AI) stays alongside at the speeds now: until its centre is the
 ## alongside distance (both half lengths + SIDE_LONG) ahead or behind the AI's, at least 6 m, at most the alongside
@@ -886,7 +905,7 @@ func _pass_beside(ai: AiDriver, o: Dictionary, b: Dictionary, room: Vector2) -> 
 	if t < room.x or t > room.y: return false
 	if plan == Plan.PASS and plan_car == o.car and not _pp.is_empty() and absf(t - plan_t) < 0.05: return false
 	var v := ai.car.v_long
-	b = _side_bounds(ai, SIDE_LONG, o.car)        # with the pass's own clearance to that car
+	b = _side_bounds(ai, SIDE_LONG, o.car, false) # with the pass's own clearance to that car (and the cars it is ahead of)
 	var pp := _pass_new(ai, t, s, Vector2(0.0, _pass_xs(ai, o).y), v, _plan_lat(ai, _f))
 	pp = _pass_build(ai, pp, v)
 	var len := clampf(1.25 * absf(v) * 1.5, 20.0, 60.0)
@@ -1303,7 +1322,7 @@ func _try_pass(ai: AiDriver, b: Dictionary, again := false) -> void:
 	var now := _plan_lat(ai, _f)
 	var xs := _pass_xs(ai, bl)
 	var best := INF; var best_t := 0.0; var best_a := MOVE_ACCEL; var best_p := {}
-	b = _side_bounds(ai, SIDE_LONG + SIDE_PASS, bl.car)
+	b = _side_bounds(ai, SIDE_LONG + SIDE_PASS, bl.car, false)   # (a car the AI is ahead of too: never a pass into it)
 	for o: Dictionary in obs:
 		if o.d < -(_hl + o.hl) - 2.0 or o.d > s_end: continue
 		for side in [-1.0, 1.0]:
