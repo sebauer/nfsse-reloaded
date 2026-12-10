@@ -48,6 +48,7 @@ class Racer:
 	func hit(j: float) -> void:
 		d.contact(j)
 
+const CURV_INSIDE := 1.0             # (pit: the sign of AiDriver.curv that means a right-hander: +1; checked with the corner's side)
 const STEER_SIGN := 1.0           # (push: the sign that turns the pusher towards smaller laterals)
 
 func _init() -> void:
@@ -75,6 +76,13 @@ func _init() -> void:
 	road = TrackRoad.load_json("res://tracks/AL1/AL1_road.json")
 	if only in ["", "outcome"]: _outcome_all()
 	if only == "outcome1": _outcome(OUTCOME[0], 5.0)
+	if only == "pit":
+		print("pit: a car (A, plain driver, no racecraft) moves across by `move` m towards a real car (B, its own driver, holding A's speed) whose nose is `overlap` m ahead of A's rear bumper, 0.5 m beside; A's heading against its run without B")
+		for cfg: Array in [["straight 30 m/s", 225, 30.0, 0.0], ["straight 50 m/s", 225, 50.0, 0.0], ["straight 75 m/s", 225, 75.0, 0.0],
+				["corner R67 31 m/s, B inside", 1196, 0.0, 1.0], ["corner R67 31 m/s, B outside", 1196, 0.0, -1.0],
+				["corner R217 54 m/s, B inside", 1322, 0.0, 1.0], ["corner R217 54 m/s, B outside", 1322, 0.0, -1.0],
+				["corner R186 72 m/s, B inside", 1925, 0.0, 1.0], ["corner R186 72 m/s, B outside", 1925, 0.0, -1.0]]:
+			_pit(cfg)
 	if only == "corners":             # (exploration: the corners of AL1 by the driver's line curvature, radius below 400 m)
 		var a0 := _ai(0, 0.0)
 		var i := 0; var out := ""
@@ -799,3 +807,67 @@ func _outcome(c: Array, dv: float) -> Array:
 	case_med.append(loss[loss.size() / 2])
 	print(out + "  own against the best forced: median %+.2f s, worst %+.2f s; the best forced was %s" % [loss[loss.size() / 2], loss[loss.size() - 1], str(best_is)])
 	return loss
+
+## pit: when does a contact at the rear quarter turn the car round? cfg: [name, node, speed (0: the profile's), side of
+## B against the corner's inside (+1 inside, -1 outside, 0: towards the middle of the road)].
+func _pit(cfg: Array) -> void:
+	var out := "pit %s:" % cfg[0]
+	for ov: float in [0.2, 1.2, 2.2]:
+		for mv: float in [1.0, 2.0, 3.5]:
+			var res: Array = []
+			for with_b: bool in [false, true]:
+				var a := Racer.new()
+				a.d = _ai(int(cfg[1]) - 12, float(cfg[2])); a.car = a.d.car
+				a.d.set_rc(false); a.d.lazy = false
+				a.pace = Paced.new(); a.d.rc = a.pace
+				var n := a.car.segment
+				var kc := a.d.curv[road.node(n + 12)]
+				var side := 1.0
+				if float(cfg[3]) != 0.0: side = float(cfg[3]) * (-1.0 if kc < 0.0 else 1.0) * CURV_INSIDE
+				else: side = 1.0 if road.verge_r[n] - road.lateral(n, a.car.pos) > road.lateral(n, a.car.pos) + road.verge_l[n] else -1.0
+				var v0: float = a.car.v_long
+				a.pace.lim = v0 if float(cfg[2]) > 0.0 else INF
+				var b: Racer = null
+				var cars: Array = [a.car]
+				if with_b:
+					var fb := AiRacecraft._f_ahead(a.d, a.d.car_f(), -(4.5 - ov))
+					b = _racer_at(a.d, fb, side * 2.4, v0)
+					b.pace.others = [a.car]; a.pace.others = [b.car]
+					# (exactly: its nose `ov` ahead of A's rear bumper, 0.5 m between the sides)
+					var hh := a.car.heading
+					b.car.pos = a.car.pos - Vector2(sin(hh), cos(hh)) * (a.car.crash.half.z + b.car.crash.half.z - ov) * CarModel.POS_SCALE / CarModel.POS_SCALE + Vector2(-cos(hh), sin(hh)) * side * (a.car.crash.half.x + b.car.crash.half.x + 0.5)
+					b.car.heading = hh; b.car.segment = road.nearest_segment(b.car.pos); b.car.place_on_road()
+					b.car.prev_pos = b.car.pos; b.car.prev_heading = hh; b.car.set_speed(v0)
+					b.d.offset = road.lateral(b.car.segment, b.car.pos) - _line(a.d, b.d.car_f())
+					b.d.restart()
+					cars.append(b.car)
+				else: a.pace.others = [a.car]
+				var col := CarCollision.new()
+				var hs: Array = []; var vl := 0.0; var contacts := 0; var jmax := 0.0; var l_prev := road.lateral(a.car.segment, a.car.pos)
+				var first := -1
+				for t in 30 * 5:
+					if t == 15: a.d.offset += side * mv
+					if b != null:
+						b.pace.lim = a.car.v_long
+						# (B holds its place beside A's rear until the contact: its nose `ov` ahead of A's rear bumper)
+						b.step()
+					a.step()
+					col.step(cars)
+					for e: Dictionary in col.last_events:
+						a.hit(e.j); b.hit(e.j); contacts += 1; jmax = maxf(jmax, e.j)
+						if first < 0: first = t
+					if b != null and real_trace and t % 15 == 0: print("      t %d: A lat %+.2f off %+.1f v %.1f | B d %+.1f lat %+.2f v %.1f" % [t, road.lateral(a.car.segment, a.car.pos), a.d.offset, a.car.v_long, _d(a.d, b), road.lateral(b.car.segment, b.car.pos), b.car.v_long])
+					var l := road.lateral(a.car.segment, a.car.pos)
+					if first < 0: vl = maxf(vl, (l - l_prev) * side * 30.0)
+					l_prev = l
+					hs.append(wrapf(a.car.heading - road.heading[road.node(a.car.segment)], -PI, PI))
+				res.append([hs, contacts, jmax, vl, a.d.spins + a.d.recoveries, a.car.v_long, first, a.shoulder])
+			var dy := 0.0
+			var h0: Array = res[0][0]; var h1: Array = res[1][0]
+			for i in h1.size(): dy = maxf(dy, absf(float(h1[i]) - float(h0[i])))
+			var r: Array = res[1]
+			var what := "nothing" if dy < 0.03 else ("twitch" if dy < 0.3 and int(r[4]) == 0 else "SPIN")
+			if int(r[1]) == 0: what = "no contact"
+			out += "\n     overlap %.1f m, move %.1f m (%.1f m/s across at the contact): %s, heading off by %.2f rad, contacts %d, impulse %.2f, speed %+.1f m/s, shoulder ticks %d" % [
+				ov, mv, r[3], what, dy, r[1], r[2], float(r[5]) - float(res[0][5]), r[7]]
+	print(out)

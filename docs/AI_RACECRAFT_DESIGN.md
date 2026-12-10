@@ -197,6 +197,39 @@ This section overrides 4.2 ... 4.3 where they differ.
   contacts against 901) and not adopted. Predicting a braking car's speed below its pace (by its measured
   acceleration; by its braking beyond the profile's) was measured in i and changed nothing there: the profile falls
   at the same place, so the braking cannot be told from braking for the corner.
+- **A new path starts where the running one is (fixed 2026-12-10).** The claim was not true: the path's first point
+  belongs to the frame's first node (behind the car) but got the running path's lateral and slope at the car, so
+  every decision shifted the path along the road by a part of a node; where the reference sweeps across it jumped
+  by up to 0.45 m every 3 ticks. Now taken at that node. real, 105 runs: reference jumps (second difference above
+  0.05 m per tick) 11224 -> 4150, reversals of the reference beside the line (swings of 0.5 m) 798 -> 424, side
+  changes 751 -> 607, time 2159 -> 2017 s, hard hits 8 -> 5; contact ticks 901 -> 1851 (a few long side-by-side
+  runs in k; medians 0), runs without contact 58 -> 50.
+- **Dithering, "no side before the path has to leave its track".** Measured and not adopted: a side whose path is
+  still the path without sides until the next decision was not taken yet. Side changes 607 -> 345, but they were
+  labels only: the path construction already leaves its track as late as its bend budget allows, so reversals
+  (424 -> 454), time and contacts did not change. Of the side changes two thirds happen within 15 m behind the car
+  (the AI held up behind a car of nearly its pace looks left and right as the line sweeps), not far away.
+- **Look-ahead (C) and the outcome check (B).** `verify/ai_tactics.gd --case=outcome`: a slower real car on the
+  inside line into three AL1 corners (2 and 5 m/s below the profile), the AI's own choice against the forced
+  outside, inside and wait, five starts each, measured after the following two corners (or the end of the next
+  long straight). The outside is the best forced choice in most rows (22 of 30 starts), so the old check s (no
+  outside pass) is out of the old check list. Own choice against the best forced: median +0.07 s, upper quartile
+  +0.20 s, highest tenth +0.63 s, worst +1.07 s with the 5 s horizon; 8 s: +0.03 / +0.17 / +0.50 / +0.63 s at 43 %
+  more CPU; 12 s: +0.03 / +0.27 / +0.63 / +1.83 s at 56 % more. The longer horizon is not clearly better: 5 s plus
+  the end speed stays. The loss that remains (s left, car 5 m/s slower: +0.57 s in the median at every horizon)
+  comes from the first choice (inside, then outside): the candidates' scores swing by 40 m within 0.3 s as the
+  model's follow / tie comes and goes with the predicted clearance. Proposed limit, from the spread of one forced
+  choice between the starts (0.37 s): a case's median loss within it, a single run within three times it; today
+  one case of six is over. Reported by the case, not counted into PASS / FAIL until the owner sets it.
+- **Rear quarter (A), measured** (`--case=pit`: a plain driver moves across towards a real car beside its rear).
+  On a straight at 30, 50 and 75 m/s: with the other car's nose 0.2 m ahead of the rear bumper nothing touches;
+  with 1.2 or 2.2 m overlap a move that ends up to 1.5 m inside the other car (1.1 ... 1.9 m/s across) leans on it
+  for seconds and does nothing (heading off by 0.02 rad at most); a move that keeps going 3 m into it spins the car
+  at 30 and 50 m/s and twitches or spins it at 75. It is the insisting, not the touch. In corners at the limit the
+  touch alone gives a twitch (0.04 ... 0.2 rad) and with 1.2 m overlap or more several spins; those rows are rough
+  (the cars' places in the corner are not controlled well). The path beside a car is held at touching at most
+  already (the wall), so on a straight the AI cannot turn itself round; nothing was changed. Open: the wall stands
+  as long as the nose is there, so a nose parked at the rear quarter keeps the AI off its line.
 - **Score jumps.** Compared and not adopted: counting what depends on the other car's predicted place less the
   later it happens (spread 1.5 m/s from the logs). The player's lateral is off by 1.0 ... 1.6 m after 1 s, 2.0 ...
   2.9 m after 2 s, 3.2 ... 4.8 m after 5 s in the owner's logs, with any of three predictors. Side changes stay
