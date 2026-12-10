@@ -159,9 +159,21 @@ This section overrides 4.2 ... 4.3 where they differ.
   CAL_SPEEDS, from the acceleration run) x the power factor. The two-point model before was up to 45 % too high at
   40 ... 60 m/s (F512TR 3.73 against 2.58 m/s^2 at 40) and 10 ... 20 % at 80.
 - **Contact (2026-12-10).** There is no contact price (`COST_CONTACT` was deleted). A path inside a car beside the AI costs what the contact does:
-  its friction ties the AI to that car's speed, fully from `TIE_OVERLAP` (0.6 m) on. Measured with two real cars
-  (`verify/ai_tactics.gd --case=tie`): touching costs nothing, a reference 0.3 m inside the other car half of the
-  speed surplus, 1.0 m all of it.
+  its friction ties the AI to that car's speed, fully from `TIE_OVERLAP` (3.5 m) on. Measured with two real cars
+  (`verify/ai_tactics.gd --case=tie`) at `CarCollision.FRICTION` 0.1 (since 2026-12-10, was 0.4): touching costs
+  nothing, a reference 0.3 m inside the other car 8 % of the speed surplus, 1.0 m 28 % (at 0.4: half and all of
+  it, `TIE_OVERLAP` was 0.6 m). Without any tie the 105 real runs took 8 % longer with more reversals, so it stays.
+- **A car is not driven through (2026-12-10).** In the model run a candidate that comes up behind a car while its
+  path lies in that car stays behind it, at its speed; its nose gets past the car's rear only where the path is
+  clear of it. A car the AI is beside already is handled as before (hold, tie). Before, the step that put the nose
+  a hand's width past the rear made the car "beside" and the path through it merely tied: with the bumpers
+  0.2 ... 0.5 m apart the same path was free at one decision and following at the next, 5 ... 9 m of score apart,
+  the choice alternated L / R and the follow speed cut the throttle in between (owner's log, CY1 1443 ... 1461).
+  105 real runs: runs without contact 51 -> 59, contact ticks 1353 -> 1312, time 1956 -> 2042 s (AL2 `pass40`
+  median 16.7 -> 21.6 s: behind a car at its own corner speed it now waits for room instead of planning through
+  its rear corner). Tried and not adopted: the live follow cap on the taken candidate's own clearance (more
+  contacts and lifts), and a closing time from the real accelerations in the live cap (contacts 1312 -> 1038 but
+  lift ticks 3763 -> 4771).
   A candidate "clear" (take CLEAR_SIDE from a car beside that keeps its place) was measured and not adopted: beside
   a real slower car the AI runs past without contact already (`--case=glue`: side gap 0.14 ... 0.27 m, with "clear"
   0.32 ... 0.42 m), and it added side changes and contacts elsewhere (that last part was measured with scripted
@@ -283,7 +295,7 @@ belong to a situation (no `PASS_`, `DEF_`, `TUCK_`, `BLOCK_` families).
 | `FOLLOW_REACT` | 0.2 s | touches it when it brakes suddenly |
 | `FOLLOW_BRAKE` | 0.6 | brakes too early (not tight) or too late |
 | `YIELD_DV` | 1 m/s | two cars at equal speed never get out of an overlap |
-| `TIE_OVERLAP` | 0.6 m | (replaces `COST_CONTACT`, measured with two real cars) a path in a car beside the AI costs nothing, or any touch counts as stuck |
+| `TIE_OVERLAP` | 3.5 m | (replaces `COST_CONTACT`, measured with two real cars) a path in a car beside the AI costs nothing, or any touch counts as stuck |
 | `TIGHT_V` | 8 m/s | passes a car with no clearance at full speed |
 | `PUSH_V` | 2.5 m/s | a push is a crash |
 | `COST_GRAVEL` | 15 m per s | takes the shoulder casually, or never when the road is blocked |
