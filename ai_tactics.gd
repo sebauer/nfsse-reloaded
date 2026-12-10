@@ -3,7 +3,8 @@
 ## path, and one path through each gap beside the cars it would reach), drives each ahead for HORIZON_T in a simple
 ## model with the other cars predicted, and takes the one that gets furthest along the road; it changes only for
 ## SWITCH_GAIN. Every tick, outside the comparison: the follow speed (never run into the car ahead) and the right of
-## way (owner's rule 1: a car whose front is behind the other's centre has no claim).
+## way (owner's rule 1: a car whose front is behind the other's centre has no claim). The follow speed is the only
+## cap the tactics put on the driver.
 ##
 ## It extends AiRacecraft only as scaffolding while both exist (AiDriver.rc_new, --rc=new|old): the driver-facing
 ## interface (others, cap, cap_dec, active through `plan`, shift_at, the horn, the log's fields), the geometry helpers
@@ -28,7 +29,7 @@ const TIE_OVERLAP := 3.5           # m a path lies inside a car beside it at whi
 const PRED_LAT_T := 1.0            # s over which another car's lateral speed fades out in the prediction
 const PRED_FILTER := 0.1           # per tick: filter of another car's measured acceleration
 const MAX_SIDES := 3               # cars a candidate chooses a side of (the nearest; CPU only)
-const PATH_BRAKE := 0.8            # share of the braking a path's curve limit is braked down to with (as AiRacecraft._path_cap's)
+const PATH_BRAKE := 0.8            # share of the braking a path's curve limit is braked down to with (in the model, _cand)
 # inherited and used: FOLLOW_GAP, FOLLOW_REACT, FOLLOW_BRAKE (the follow speed), MOVE_GRIP (lateral budget of a move),
 # LOOK_BEHIND, LAT_JUMP (a reset is no lateral speed)
 const STEPS := 25                  # HORIZON_T / STEP_T
@@ -112,7 +113,7 @@ func placed() -> void:
 	_drop(); known.clear()
 
 func _drop() -> void:
-	p_d = PackedFloat32Array(); p_k = PackedFloat32Array(); run_sides.clear(); _pp = {}
+	p_d = PackedFloat32Array(); p_k = PackedFloat32Array(); run_sides.clear()
 
 # --- per tick ---
 
@@ -145,7 +146,6 @@ func update(ai: AiDriver) -> void:
 			("%.1f" % cap) if cap < INF else "-", why]
 		for o: Dictionary in obs: t += " [d %+.1f lat %+.2f v %.1f]" % [o.d, o.lat, o.v]
 		print(t + " | " + cand_line())
-	_path_cap(ai, v)                                       # the path's own curve limits (inherited: from _pp.dk; a merge's)
 	_horn(v)
 
 var _last_way: CarModel = null
@@ -498,11 +498,6 @@ func _adopt(ai: AiDriver, c: Dictionary, active: bool, walled: bool) -> void:
 	var was_sides := run_sides
 	run_sides = sides.duplicate()
 	p_i0 = int(c.i0); p_d = c.d; p_k = c.k
-	var dk := {}
-	for k in p_d.size():
-		var n := ai.road.node(p_i0 + k)
-		if absf(p_k[k] - ai.curv[n]) > 1e-6: dk[n] = p_k[k] - ai.curv[n]
-	_pp = {"dk": dk}
 	var kind := Plan.PASS if not sides.is_empty() else Plan.SIDE
 	if not active or kind != plan or was_sides != run_sides:
 		moves += 1
@@ -796,8 +791,12 @@ func _cand(ai: AiDriver, id: String, sides: Dictionary, cons: Array, walls: Arra
 		for j in range(maxi(k - AiDriver.CURV_SMOOTH, 1), mini(k + AiDriver.CURV_SMOOTH + 1, n - 1)):
 			sum += raw[j]; cnt += 1.0
 		kp[k] = sum / cnt if cnt > 0.0 else ai.curv[nn]
-	# its speed limit: the driver's target, the path's own curve limit where it is tighter than the line's, the braking
-	# run-up (as AiRacecraft._path_cap)
+	# its speed limit in the model: the driver's target, the path's own curve limit where it is tighter than the line's,
+	# the braking run-up. It prices the candidate only (a path that bends in a corner gets less far): nothing caps the
+	# real car for the path's curve. Until 2026-12-10 the old racecraft's _path_cap did, every tick, with the same
+	# limit: it protected nothing that was measured (shoulder, understeer, spins, contacts the same without it) and
+	# braked the car behind and beside the one it was passing. The path is built to be driven at the free run's speed
+	# (the bend budget above), and the driver's own understeer response is there when it is not.
 	var ab := maxf(PATH_BRAKE * ai.brake_eff(maxf(g_v, 1.0)), 2.0)
 	var inv := 0.0; var paid := 0.0
 	for k in range(n - 1, -1, -1):
@@ -973,4 +972,4 @@ func rebase(ai: AiDriver, lat: float) -> void:
 		return
 	p_i0 = int(floorf(_f)); p_d.resize(PATH_MIN); p_k.resize(PATH_MIN)
 	for k in PATH_MIN: p_d[k] = lat; p_k[k] = ai.curv[ai.road.node(p_i0 + k)]
-	_pp = {"dk": {}}; run_sides.clear(); plan = Plan.SIDE; ai.lz_on = false
+	run_sides.clear(); plan = Plan.SIDE; ai.lz_on = false
