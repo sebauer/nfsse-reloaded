@@ -72,6 +72,18 @@ func _init() -> void:
 			for n: int in [40, 300]:
 				if pass_only == "" or pass_only == "%s%d" % [trk, n]: ok = _pass(trk, n) and ok
 	road = TrackRoad.load_json("res://tracks/AL1/AL1_road.json")
+	if only == "outcome": _outcome_all()
+	if only == "corners":             # (exploration: the corners of AL1 by the driver's line curvature, radius below 400 m)
+		var a0 := _ai(0, 0.0)
+		var i := 0; var out := ""
+		while i < road.count:
+			if absf(a0.curv[i]) > 0.0025:
+				var j := i; var km := 0.0; var vm := INF
+				while j < road.count and absf(a0.curv[j]) > 0.0015: km = maxf(km, absf(a0.curv[j])); vm = minf(vm, a0.profile_at(float(j))); j += 1
+				if j - i >= 6: out += "  %d-%d %s R%.0f %.0f m/s" % [i, j, "L" if a0.curv[i] < 0.0 else "R", 1.0 / km, vm]
+				i = j
+			else: i += 1
+		print("corners AL1:" + out)
 	if only == "accel": _accel_model()
 	if only in ["", "lean"]: ok = _lean() and ok
 	if only in ["", "glue"]:
@@ -705,3 +717,66 @@ func _real(kind: String, trk: String, kdt := 0.6) -> void:
 
 func _num(x: float) -> String:
 	return "not past" if x == INF else ("%.0f" % x if x == floorf(x) else "%.2f" % x)
+
+## outcome (replaces the old check s, owner 2026-12-09): a slower real car on the inside line into a corner; the AI's
+## own choice against the forced outside, inside and wait (the line behind the car until the corner's end), measured
+## at a node after the FOLLOWING corners: the AI's time there and who is ahead. Per corner and deficit REAL_STARTS.
+## [name, AI from node, the car appears when the AI is here, the corner's end, the end node after the following
+## corners, the corner's inside (-1 left / +1 right)]
+const OUTCOME := [["s left 651-682 (then 744-773, 790-819)", 590, 639, 682, 830, -1.0], ["tight 1196-1233 (then 1242-1272, 1317-1370)", 1140, 1183, 1233, 1385, 1.0],
+	["long 1317-1370 (then 1417-1427, the straight to 1631)", 1275, 1309, 1370, 1620, -1.0]]
+
+func _outcome_all() -> Dictionary:
+	var loss: Array = []; var res := {}
+	for c: Array in OUTCOME:
+		for dv: float in [2.0, 5.0]:
+			for x: float in _outcome(c, dv): loss.append(x)
+	loss.sort()
+	var n := loss.size()
+	print("outcome: the AI's own choice against the best forced choice at the end node, %d runs: loss median %+.2f s, upper quartile %+.2f s, highest tenth %+.2f s, worst %+.2f s" % [n, loss[n / 2], loss[n * 3 / 4], loss[n * 9 / 10], loss[n - 1]])
+	res.loss = loss
+	return res
+
+func _outcome(c: Array, dv: float) -> Array:
+	var inside: float = c[5]
+	var out_id := "R" if inside < 0.0 else "L"; var in_id := "L" if inside < 0.0 else "R"
+	var modes := [["own", ""], ["outside", out_id], ["inside", in_id], ["wait", "base"]]
+	var tm := {}; var ah := {}; var ct := {}; var hard := {}
+	for m: Array in modes: tm[m[0]] = []; ah[m[0]] = 0; ct[m[0]] = 0; hard[m[0]] = 0
+	var loss: Array = []; var best_is := {}
+	var starts: Array = REAL_STARTS
+	for si in starts.size():
+		if real_start >= 0 and si != real_start: continue
+		var sv: Array = starts[si]
+		var row := {}
+		for m: Array in modes:
+			var ai := _ai(c[1], 0.0)
+			while ai.car.segment < int(c[2]): ai.tick()
+			var r := _racer(ai, 12.0 + float(sv[0]) * 0.5, inside * 1.0 + float(sv[2]) * inside * -1.0, 0.0)
+			var v0 := minf(ai.car.v_long, r.d.profile_at(r.d.car_f()) - dv) - float(sv[1])
+			r.car.set_speed(v0); r.pace.lim = v0
+			var tac := ai.rc as AiTactics
+			tac.force = m[1]
+			var scr := func(_t: int, a: AiDriver, pups: Array) -> void:
+				var q: Racer = pups[0]
+				q.pace.lim = q.d.profile_at(q.d.car_f()) - dv - float(sv[1])
+				if m[1] == "base" and a.car.segment >= int(c[3]): tac.force = ""
+				if m[1] != "base" and m[1] != "" and a.car.segment >= int(c[3]): tac.force = ""
+			var st := _run(ai, [r], scr, func(a: AiDriver, _p: Array) -> bool: return a.car.segment >= int(c[4]), 90 * 30)
+			var t: float = st.ticks / 30.0
+			row[m[0]] = t
+			tm[m[0]].append(t)
+			if _d(ai, r) < 0.0: ah[m[0]] += 1
+			ct[m[0]] += st.contacts
+			if st.jmax > 1.5 or ai.spins + st.recoveries > 0: hard[m[0]] += 1
+		var best := minf(float(row.outside), minf(float(row.inside), float(row.wait)))
+		loss.append(float(row.own) - best)
+		for k: String in ["outside", "inside", "wait"]:
+			if float(row[k]) == best: best_is[k] = int(best_is.get(k, 0)) + 1
+	var out := "outcome %s, the car %.0f m/s below the profile, at node %d:" % [c[0], dv, c[4]]
+	for m: Array in modes:
+		var a: Array = tm[m[0]]; a.sort()
+		out += "  %s %.2f / %.2f s, ahead %d of %d, contacts %d, hard %d;" % [m[0], a[a.size() / 2], a[a.size() - 1], ah[m[0]], a.size(), ct[m[0]], hard[m[0]]]
+	loss.sort()
+	print(out + "  own against the best forced: median %+.2f s, worst %+.2f s; the best forced was %s" % [loss[loss.size() / 2], loss[loss.size() - 1], str(best_is)])
+	return loss
