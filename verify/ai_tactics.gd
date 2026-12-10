@@ -22,6 +22,7 @@ var road: TrackRoad
 var usec := 0; var usec_max := 0; var decs := 0
 var pass_only := ""
 var real_trace := false
+var spreads: Array = []; var case_med: Array = []   # (outcome)
 var contact_hook := Callable()     # (real: called at every contact of the AI's car)
 var real_why := false
 var real_many := false
@@ -72,7 +73,8 @@ func _init() -> void:
 			for n: int in [40, 300]:
 				if pass_only == "" or pass_only == "%s%d" % [trk, n]: ok = _pass(trk, n) and ok
 	road = TrackRoad.load_json("res://tracks/AL1/AL1_road.json")
-	if only == "outcome": _outcome_all()
+	if only in ["", "outcome"]: _outcome_all()
+	if only == "outcome1": _outcome(OUTCOME[0], 5.0)
 	if only == "corners":             # (exploration: the corners of AL1 by the driver's line curvature, radius below 400 m)
 		var a0 := _ai(0, 0.0)
 		var i := 0; var out := ""
@@ -734,6 +736,17 @@ func _outcome_all() -> Dictionary:
 	loss.sort()
 	var n := loss.size()
 	print("outcome: the AI's own choice against the best forced choice at the end node, %d runs: loss median %+.2f s, upper quartile %+.2f s, highest tenth %+.2f s, worst %+.2f s" % [n, loss[n / 2], loss[n * 3 / 4], loss[n * 9 / 10], loss[n - 1]])
+	# proposed limit (not counted into PASS / FAIL until the owner sets it): from the spread of ONE forced choice
+	# between the starts (worst - median of its time, median over the forced rows), not from the own choice's result:
+	# a case's median loss within that spread, a single run within three times it
+	spreads.sort()
+	var lim: float = spreads[spreads.size() / 2]
+	var over := 0
+	for x: float in case_med:
+		if x > lim: over += 1
+	print("outcome: spread of one forced choice between the starts %.2f s (median of %d rows); proposed: a case's median loss <= that, a single run <= %.2f s: cases over %d of %d, worst run %s" % [
+		lim, spreads.size(), 3.0 * lim, over, case_med.size(), "within" if loss[n - 1] <= 3.0 * lim else "OVER"])
+	spreads.clear(); case_med.clear()
 	res.loss = loss
 	return res
 
@@ -760,6 +773,10 @@ func _outcome(c: Array, dv: float) -> Array:
 			var scr := func(_t: int, a: AiDriver, pups: Array) -> void:
 				var q: Racer = pups[0]
 				q.pace.lim = q.d.profile_at(q.d.car_f()) - dv - float(sv[1])
+				if real_trace and _t % real_every == 0 and a.car.segment < int(c[3]) + 20:
+					var ln := "    %s t %.1f node %d d %.1f AI %.1f m/s lat %+.2f car %.1f m/s lat %+.2f | run %s cap %.1f %s |" % [m[0], _t / 30.0, a.car.segment, _d(a, q), a.car.v_long, road.lateral(a.car.segment, a.car.pos), q.car.v_long, road.lateral(q.car.segment, q.car.pos), tac.cand_run, minf(a.rc.cap, 99.0), a.rc.why]
+					for cd: Dictionary in tac.cands: ln += "  %s %s" % [cd.id, "x(%s)" % cd.get("note", "") if cd.bad else "%.1f (prog %.1f late %.1f %s)" % [cd.score, cd.prog, cd.late, cd.way]]
+					print(ln)
 				if m[1] == "base" and a.car.segment >= int(c[3]): tac.force = ""
 				if m[1] != "base" and m[1] != "" and a.car.segment >= int(c[3]): tac.force = ""
 			var st := _run(ai, [r], scr, func(a: AiDriver, _p: Array) -> bool: return a.car.segment >= int(c[4]), 90 * 30)
@@ -776,7 +793,9 @@ func _outcome(c: Array, dv: float) -> Array:
 	var out := "outcome %s, the car %.0f m/s below the profile, at node %d:" % [c[0], dv, c[4]]
 	for m: Array in modes:
 		var a: Array = tm[m[0]]; a.sort()
+		if m[0] != "own": spreads.append(float(a[a.size() - 1]) - float(a[a.size() / 2]))
 		out += "  %s %.2f / %.2f s, ahead %d of %d, contacts %d, hard %d;" % [m[0], a[a.size() / 2], a[a.size() - 1], ah[m[0]], a.size(), ct[m[0]], hard[m[0]]]
 	loss.sort()
+	case_med.append(loss[loss.size() / 2])
 	print(out + "  own against the best forced: median %+.2f s, worst %+.2f s; the best forced was %s" % [loss[loss.size() / 2], loss[loss.size() - 1], str(best_is)])
 	return loss

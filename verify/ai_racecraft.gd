@@ -701,7 +701,10 @@ func _init() -> void:
 		for ql in q_lats:
 			if only in ["", "q"]: ok = _al2_mid(ql) and ok
 		if only in ["", "r"]: ok = _gap_opens() and ok
-		if only in ["", "s"]: ok = _inside_corner() and ok
+		# s (no outside pass at the corner) is out of the check list (owner 2026-12-09): the outside pass is not wrong in
+		# itself; what counts is the outcome after the following corners (verify/ai_tactics.gd, case outcome). The case
+		# stays for exploration: --case=s
+		if only == "s": ok = _inside_corner() and ok
 		if only in ["", "m1"]: ok = _just_passed() and ok
 		if only in ["", "m2"]: ok = _pass_then_follow() and ok
 		for tr in ["AL1", "AL2"]:
