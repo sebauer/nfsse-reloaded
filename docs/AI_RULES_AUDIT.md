@@ -203,3 +203,14 @@ the build that can make the AI slow down, move away or drop a candidate, with wh
 Not exploitable by design: clearance below `CLEAR_SIDE` (free), the prediction (expected, not worst case), a car
 behind the AI's centre (it is expected to yield, the AI takes its line once that car can have dropped back).
 
+## 6. Owner's decisions of 2026-12-09, evening
+
+- **Yield deleted** (rule and `YIELD_DV`). The table in section 5 changes: the rows "yield" and "wall, the other
+  owns" are gone; beside a car there is one rule, the wall "not closer than now, touching at most". Remaining
+  back-off rules: the follow speed (a car really ahead) and the contact price (a path into a car loses).
+  Consequence to decide: a car over the AI's rear quarter keeps it off its line (old scenarios oa / ob).
+- **No braking from a push.** Not an exception for contact: the path construction no longer makes kinks, so a moving
+  wall or a displaced car cannot create a curve limit.
+- **End speed in the score**, derived from the car's own acceleration (design 4.6). No constant.
+- **Outside pass:** no rule; numbers in the report; one general discount proposed, not built.
+

@@ -39,6 +39,13 @@ func _init() -> void:
 				if pass_only == "" or pass_only == "%s%d" % [trk, n]: ok = _pass(trk, n) and ok
 	road = TrackRoad.load_json("res://tracks/AL1/AL1_road.json")
 	if only in ["", "lean"]: ok = _lean() and ok
+	if only in ["", "lean2"]:
+		for into: float in [1.0, 2.5]: _lean_real(into)
+	if only == "corner":
+		# [name, AI from node, car appears at node, corner end, common end node, inside side (-1 left / +1 right)]
+		for c: Array in [["s left R167 50 m/s (15 m road)", 590, 642, 679, 720, -1.0], ["tight right R67 31 m/s (10 m road)", 1140, 1186, 1232, 1265, 1.0],
+				["long left R217 54 m/s (10 m road)", 1275, 1312, 1359, 1395, -1.0]]:
+			for dv: float in [2.0, 5.0]: _corner(c, dv)
 	if only in ["", "weave"]: ok = _weave() and ok
 	if only in ["", "beside"]:
 		for s: float in [-1.0, 1.0]: ok = _beside(s) and ok
@@ -93,7 +100,8 @@ func _run(ai: AiDriver, pups: Array, script: Callable, until: Callable, max_t: i
 		var lat := road.lateral(c.segment, c.pos)
 		st.lat_min = minf(st.lat_min, lat); st.lat_max = maxf(st.lat_max, lat)
 		if tac != null:
-			if tac.plan != AiRacecraft.Plan.NONE and tac.cand_run != last: st.changes += 1; last = tac.cand_run
+			if tac.plan != AiRacecraft.Plan.NONE and tac.cand_run != last:
+				st.changes += 1; last = tac.cand_run; st.ran = str(st.get("ran", "")) + " " + last
 			if tac.yielding: st.yield_ticks += 1
 			elif tac.in_way != null and tac.cap < c.v_long + 0.3: st.follow_ticks += 1
 		if until.is_valid() and until.call(ai, pups): st.done = true; break
@@ -123,15 +131,40 @@ func _pass(trk: String, node: int) -> bool:
 	var ai := _ai(node, 0.0)
 	var f0 := AiRacecraft._f_ahead(ai, ai.car_f(), 40.0)
 	var p = RC.Puppet.new(pbs, road, f0, _line(ai, f0), PACE * float(vs.get(road.node(int(f0)), ai.car.v_long)))
+	var side := {n = 0, real = 0.0, plan = 0.0, err = 0.0, errmax = 0.0, tight = 0, dv = 0.0}
+	var near := {n = 0, fit = 0, clear = 0, path = 0, dv = 0.0, slow = 0}
 	var scr := func(_t: int, a: AiDriver, pups: Array) -> void:
 		var q = pups[0]
 		q.v = move_toward(q.v, PACE * float(vs.get(road.node(int(q.f)), q.v)), 8.0 / CarModel.TICK)
 		q.lat = _line(a, q.f)
+		# the room: while the AI is within 15 m behind, is there a gap of the AI's width beside the car on the tarmac?
+		var dd := _d(a, q)
+		if absf(dd) < 4.5:
+			var al := road.lateral(a.car.segment, a.car.pos); var ww := AiRacecraft._half(q.car, road).x + AiRacecraft._half(a.car, road).x
+			var rf := a.ref_lateral_at(a.car_f())
+			side.n += 1; side.real += absf(al - q.lat) - ww; side.plan += absf(rf - q.lat) - ww; side.err += absf(al - rf)
+			side.errmax = maxf(side.errmax, absf(al - rf))
+			if absf(rf - q.lat) - ww < 0.25: side.tight += 1
+			side.dv += a.car.v_long - q.v
+		if dd > 0.0 and dd < 15.0 + 4.5:
+			var n := road.node(int(q.f))
+			var hw := AiRacecraft._half(q.car, road).x
+			var room := maxf(q.lat - hw + road.verge_l[n], road.verge_r[n] - q.lat - hw) - 2.0 * AiRacecraft._half(a.car, road).x
+			near.n += 1
+			if room >= 0.0: near.fit += 1
+			if room >= 0.5: near.clear += 1
+			if a.rc.why == "path": near.path += 1
+			near.dv += float(vs.get(a.car.segment, a.car.v_long)) - q.v
+			if a.car.v_long < float(vs.get(a.car.segment, 0.0)) - 1.0: near.slow += 1
 	var st := _run(ai, [p], scr, func(a: AiDriver, pups: Array) -> bool: return _d(a, pups[0]) < -15.0, 90 * 30)
 	var ok: bool = st.done and not _bad(st)
 	print("pass %s from node %d (a car 40 m ahead on the AI's line at %.0f %% of the speed the AI drives there alone; alone: shoulder ticks %d): %s after %.1f s, %s: %s" % [
 		trk, node, PACE * 100.0, s_st.shoulder, "15 m ahead" if st.done else "NOT past (%.1f m behind its centre)" % _d(ai, p), st.ticks / 30.0, _tail(st),
 		"ok" if ok else "FAIL"])
+	if near.n > 0: print("     within 15 m behind: %.1f s; a gap of the AI's width beside the car on the tarmac %d %% of it (with 0.5 m to spare %d %%); the AI's solo speed there above the car's by %.1f m/s on average; the AI more than 1 m/s below its solo speed %d %%; the path's own curve cap %d %%" % [
+		near.n / 30.0, 100 * near.fit / near.n, 100 * near.clear / near.n, near.dv / near.n, 100 * near.slow / near.n, 100 * near.path / near.n])
+	if side.n > 0: print("     bumpers overlapping: %.1f s; between the sides planned %.2f m, real %.2f m on average (planned below 0.25 m %d %%); the car off its reference %.2f m on average, max %.2f m; the AI faster than the car by %.1f m/s on average" % [
+		side.n / 30.0, side.plan / side.n, side.real / side.n, 100 * side.tight / side.n, side.err / side.n, side.errmax, side.dv / side.n])
 	return ok
 
 ## The AI alone from `node` to `end`: ticks.
@@ -196,3 +229,89 @@ func _brake() -> bool:
 			var q = pups[0]
 			if t >= 30 and t < 60: q.v = maxf(q.v - 8.0 / CarModel.TICK, 0.0)
 			q.lat = _line(a, q.f))
+
+## corner: case s of verify/ai_racecraft.gd generalised (a car on the inside line, 1 m inside the AI's line, `dv` below
+## the AI's profile, 12 m ahead as the AI arrives), with the AI's choice forced: outside, inside, wait behind until the
+## corner's end, or its own. Per run the time to a common node after the corner, where the car is then, the AI's
+## lowest speed, contacts; and the model's scores at the first decision that had both sides.
+func _corner(c: Array, dv: float) -> void:
+	var inside: float = c[5]
+	var out_id := "R" if inside < 0.0 else "L"; var in_id := "L" if inside < 0.0 else "R"
+	print("corner %s, the car %.0f m/s below the AI's profile:" % [c[0], dv])
+	var alone := _ai(c[1], 0.0)
+	var al := _run(alone, [], Callable(), func(a: AiDriver, _p: Array) -> bool: return a.car.segment >= int(c[4]), 60 * 30)
+	print("    alone: %.2f s" % (al.ticks / 30.0))
+	for mode: Array in [["own choice", ""], ["outside", out_id], ["inside", in_id], ["wait", "base"]]:
+		var ai := _ai(c[1], 0.0)
+		while ai.car.segment < int(c[2]) - 3: ai.tick()
+		var t0 := 0
+		var f0 := ai.car_f() + 12.0 / 6.0
+		var lat_of := func(f: float) -> float:
+			var n := road.node(int(f))
+			return clampf(_line(ai, f) + inside * 1.0, ai.lat_lo[n], ai.lat_hi[n])
+		var p = RC.Puppet.new(pbs, road, f0, lat_of.call(f0), minf(ai.car.v_long, ai.profile_at(f0) - dv))
+		var tac := ai.rc as AiTactics
+		tac.force = mode[1]
+		var model := [""]
+		var scr := func(_t: int, a: AiDriver, pups: Array) -> void:
+			var q = pups[0]
+			q.v = minf(a.profile_at(q.f) - dv, q.v + 0.5 / 30.0)
+			if q.f < float(c[3]): q.lat = lat_of.call(q.f)
+			if mode[1] == "base" and a.car.segment >= int(c[3]): tac.force = ""
+			if model[0] == "" and tac.cands.size() >= 3:
+				var m := "at node %d, %.1f m behind:" % [a.car.segment, _d(a, q) - 4.5]
+				for cd: Dictionary in tac.cands:
+					var nm := "outside" if str(cd.id) == out_id else ("inside" if str(cd.id) == in_id else "line")
+					m += "  %s %s" % [nm, "impossible" if cd.bad else "%.1f m (progress %.1f, end speed %.1f m/s, overlap %.2f m)" % [cd.score, cd.prog, cd.v_end, cd.touch]]
+				model[0] = m
+		var st := _run(ai, [p], scr, func(a: AiDriver, _p: Array) -> bool: return a.car.segment >= int(c[4]), 60 * 30)
+		var d := _d(ai, p)
+		if mode[1] == "": print("    model %s" % model[0])
+		print("    %-10s %.2f s (%+.2f s on alone), the car %s by %.1f m, v min %.1f m/s, contacts %d (impulse max %.2f), shoulder ticks %d, candidate changes %d, ran: %s" % [
+			mode[0], st.ticks / 30.0, (st.ticks - al.ticks) / 30.0, "AHEAD" if d > 0.0 else "behind", absf(d), st.vmin, st.contacts, st.jmax, st.shoulder, st.changes, st.get("ran", "")])
+
+## lean2: the lean with a real second car (a CarModel driven by an AiDriver that knows no other car; collisions between
+## the two as in the game): from 1 s to 6 s its reference is `into` m inside the AI's side (it steers into the AI and
+## keeps pushing), then it returns to its own line. Both from AL1 220 at 45 m/s, level, 2.6 m apart. Who loses how much.
+func _lean_real(into: float) -> void:
+	var alone := _alone(220, 45.0, 420)
+	var ai := _ai(220, 45.0)
+	var pu := _ai(220, 45.0)
+	pu.set_rc(false)                                      # the pusher: a plain driver, no racecraft, sees nobody
+	var lat0 := road.lateral(ai.car.segment, ai.car.pos)
+	pu.lazy = false; pu.offset = 2.6; pu.restart()
+	var s0 := road.start(ai.car.segment, lat0 + 2.6)
+	pu.car.pos = s0.pos; pu.car.heading = ai.car.heading; pu.car.segment = s0.segment; pu.car.place_on_road()
+	pu.car.prev_pos = pu.car.pos; pu.car.set_speed(ai.car.v_long)
+	ai.rc.others = [pu.car]
+	var col := CarCollision.new()
+	var st := {a = {t = -1, sh = 0, vmin = INF, lo = INF, hi = -INF}, p = {t = -1, sh = 0, vmin = INF, lo = INF, hi = -INF}}
+	var contacts := 0; var jmax := 0.0; var lifts := 0; var brakes := 0; var capped := 0
+	for t in 60 * 30:
+		if t >= 30 and t < 180:
+			var want := road.lateral(ai.car.segment, ai.car.pos) + 1.92 - into
+			pu.offset = want - AiRacecraft._line_at(pu, pu.car_f())
+		elif t >= 180: pu.offset = move_toward(pu.offset, 0.0, 1.0 / 30.0)      # then back to its own line
+		pu.tick(); ai.tick()
+		col.step([ai.car, pu.car])
+		for e: Dictionary in col.last_events:
+			ai.contact(e.j); pu.contact(e.j); contacts += 1; jmax = maxf(jmax, e.j)
+		if t >= 30 and t < 180:
+			if ai.car.pedal_pos < 255: lifts += 1
+			if ai.car.brake_pos > 20: brakes += 1
+			if ai.rc.cap < ai.car.v_long: capped += 1
+		for pr: Array in [[st.a, ai], [st.p, pu]]:
+			var d: Dictionary = pr[0]; var c: CarModel = pr[1].car
+			if int(d.t) >= 0: continue
+			if c.surface != 0: d.sh += 1
+			d.vmin = minf(d.vmin, c.v_long)
+			var l := road.lateral(c.segment, c.pos); d.lo = minf(d.lo, l); d.hi = maxf(d.hi, l)
+			if c.segment >= 420: d.t = t + 1
+		if int(st.a.t) >= 0 and int(st.p.t) >= 0: break
+	var fmt := func(d: Dictionary) -> String:
+		return "%s (%s on alone), v min %.1f m/s, lateral %.2f ... %.2f m, shoulder ticks %d" % [("%.2f s" % (d.t / 30.0)) if int(d.t) >= 0 else "not there in 60 s",
+			("%+.2f s" % ((d.t - alone) / 30.0)) if int(d.t) >= 0 else "-", d.vmin, d.lo, d.hi, d.sh]
+	print("lean, real car (AL1 220 to node 420, alone %.2f s; the other car steers %.1f m into the AI's side from 1 s to 6 s): contacts %d (impulse max %.2f); while pushed the AI: throttle below full %d ticks, brake %d ticks, cap below its speed %d ticks" % [
+		alone / 30.0, into, contacts, jmax, lifts, brakes, capped])
+	print("    the AI:     %s" % fmt.call(st.a))
+	print("    the pusher: %s" % fmt.call(st.p))

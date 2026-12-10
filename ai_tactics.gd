@@ -23,7 +23,6 @@ const SWITCH_GAIN := 2.0           # m: another candidate must get this much fur
 const COST_OFFLINE := 0.1          # m of score per m moved across the road (a tie-break: equal progress, smaller move)
 const CLEAR_SIDE := 0.5            # m between the sides a path keeps beside a car where there is room
 const COST_CONTACT := 40.0          # m of score per m a path overlaps a car beside it (a path that needs a real hit loses)
-const YIELD_DV := 1.0              # m/s below the other's speed while the AI must drop back from beside it
 const PRED_LAT_T := 1.0            # s over which another car's lateral speed fades out in the prediction
 const PRED_FILTER := 0.1           # per tick: filter of another car's measured acceleration
 const MAX_SIDES := 3               # cars a candidate chooses a side of (the nearest; CPU only)
@@ -45,7 +44,7 @@ var cand_best := ""                # id of the best-scoring one
 var cand_margin := 0.0             # m: best other candidate's score - the running one's (before the decision)
 var cand_serial := 0               # counts decisions (main.gd logs a '#cand' line per new one)
 var in_way: CarModel = null        # the car of this tick's follow speed (null: none)
-var yielding := false              # this tick the AI drops back from beside a car that owns the road
+var yielding := false              # always false (the yield is deleted, owner 2026-12-09); kept for the log's column
 var decide_usec := 0               # time of the last decision (CPU check)
 var decide_max_usec := 0
 var decisions := 0
@@ -72,7 +71,6 @@ var g_acc := Vector2.ZERO          # full-throttle model [a0, vtop]
 var g_brk := 6.0                   # braking the model drives with
 var _xf := PackedFloat32Array()    # the AI's free schedule (x per step, no cars)
 var _vf := PackedFloat32Array()    # its speed
-var _back := PackedFloat32Array()  # per seen car: m it has dropped back in a candidate's model (a car the AI owns the road against)
 var _lo := PackedFloat32Array()
 var _hi := PackedFloat32Array()
 var _tg := PackedFloat32Array()
@@ -125,6 +123,9 @@ func update(ai: AiDriver) -> void:
 	_horn(v)
 
 var _last_way: CarModel = null
+var force := ""                    # test hook (verify/ai_tactics.gd): the candidate with this id is taken whenever it exists
+static var no_end := OS.get_cmdline_user_args().has("--tac-noend")  # comparison runs: the score without the end speed's value
+static var kdbg := false
 static var trace := OS.get_cmdline_user_args().has("--tac-trace")   # a line every 3 ticks (verify runs)
 
 ## Perception: every other car in reach, as the old racecraft measured it (places from TrackRoad.along_f, the lateral
@@ -158,18 +159,25 @@ func _see(ai: AiDriver) -> void:
 		var acc := sa.z
 		if int(sa.x) == _ticks - 1: acc = lerpf(sa.z, (vo - sa.y) * CarModel.TICK, PRED_FILTER)
 		_acc_seen[c] = Vector3(_ticks, vo, acc)
+		# its lateral speed against the racing line's own sweep there (the prediction: it keeps its place beside the line)
+		var fo := ai.node_f(c)
+		var l0 := _line_at(ai, fo)
+		var slope := (_line_at(ai, fo + 0.5) - l0) / maxf(0.5 * ai.slen[road.node(int(floorf(fo)))], 0.1)
 		var df := fa - fme
 		if road.closed: df = wrapf(df, -road.count * 0.5, road.count * 0.5)
-		obs.append({car = c, f = ai.node_f(c), df = df, d = d, lat = lat, v = vo, vlat = vlat, acc = acc, hw = ho.x, hl = ho.y,
+		obs.append({car = c, f = fo, df = df, d = d, lat = lat, v = vo, vlat = vlat, vrel = vlat - slope * vo, line0 = l0, acc = acc, hw = ho.x, hl = ho.y,
 			gap = absf(d) - _hl - ho.y, kind = kinds.get(c, Kind.RACER)})
 	_fme = fme
 
 var _fme := 0.0
 
-## Another car's lateral place t seconds from now: its place, its lateral speed fading out within PRED_LAT_T.
-static func lat_pred(o: Dictionary, t: float) -> float:
+## Another car's lateral place t seconds from now, where the racing line (+ offset) is at `line`: it keeps its place
+## beside the racing line (a car that races follows the line across the road; measured on AL2: with "keeps its road
+## lateral" the paths beside a car lay 0.34 m inside it on average), and its lateral speed against the line fades
+## out within PRED_LAT_T.
+static func lat_pred(o: Dictionary, t: float, line: float) -> float:
 	var tt := minf(t, PRED_LAT_T)
-	return float(o.lat) + CarModel.POS_SCALE * float(o.vlat) * (tt - tt * tt / (2.0 * PRED_LAT_T))
+	return float(o.lat) + line - float(o.line0) + CarModel.POS_SCALE * float(o.vrel) * (tt - tt * tt / (2.0 * PRED_LAT_T))
 
 ## The follow speed (docs: every tick, and in the model): the closing speed that can still be braked away within the
 ## bumper gap less FOLLOW_GAP after FOLLOW_REACT with braking `a`, on top of the leader's speed `vo`; the leader's own
@@ -180,10 +188,10 @@ static func follow_speed(vo: float, gap: float, a: float, dl := 0.0) -> float:
 	return vo + sqrt(ar * (tr * tr * (dl + ar) + 2.0 * room / CarModel.POS_SCALE)) - tr * (dl + ar) \
 		- FOLLOW_IN * maxf(FOLLOW_GAP - gap, 0.0)          # closer than FOLLOW_GAP: below the leader's speed, back out
 
-## Every tick, on the real places: the car in the AI's way on the reference it steers to (ahead of it, the sides
-## overlapping where the two meet) caps the speed at the follow speed; a car that owns the road beside the AI (the AI's
-## front behind its centre) and is about to touch it makes it drop back (yield): as late as the drop-back still works.
-## Returns the car in the way.
+## Every tick, on the real places: the car in the AI's way on the reference it steers to (ahead of it: its rear ahead
+## of the AI's front; the sides overlapping where the two meet) caps the speed at the follow speed. Nothing else slows
+## the AI: beside a car (bumpers overlapping) it holds, whoever is ahead (owner 2026-12-09: no lift, no brake, no
+## giving way for a car that moves over). Returns the car in the way.
 func _live(ai: AiDriver, v: float) -> CarModel:
 	var a := maxf(FOLLOW_BRAKE * ai.brake_eff(maxf(v, 1.0)), 1.0)
 	var step := CarModel.POS_SCALE * maxf(v, 0.0) / CarModel.TICK      # the others have moved this tick, the AI not yet
@@ -197,7 +205,7 @@ func _live(ai: AiDriver, v: float) -> CarModel:
 			var fq := _f_ahead(ai, _f, maxf(gap + CarModel.POS_SCALE * maxf(o.v, 0.0) * tm, 0.0))
 			# the AI's place there: where it is now plus the move its reference makes until then
 			var mine := _my_lat + ai.ref_lateral_at(fq) - ai.ref_lateral_at(_f)
-			var c: float = absf(lat_pred(o, tm) - mine) - _hw - float(o.hw)
+			var c: float = absf(lat_pred(o, tm, _line_at(ai, _f_ahead(ai, fq, l))) - mine) - _hw - float(o.hw)
 			if c >= 0.0: continue
 			var dl := clampf(-o.acc, 0.0, a - 1.0)
 			var fs := follow_speed(o.v, gap, a, dl)
@@ -208,15 +216,6 @@ func _live(ai: AiDriver, v: float) -> CarModel:
 					dec = minf(CarModel.POS_SCALE * (v - o.v) * (v - o.v) / (2.0 * maxf(gap - FOLLOW_GAP, 0.5)), 12.0)
 				if fs < cap: cap = fs; cap_dec = dec; why = "follow %.1f m" % gap; way = o.car
 				if fs < v + HELD_DV: _held_car = o.car; _held_tick = _ticks
-		elif rel > -l and rel > _hl:
-			# bumpers overlap and the AI's front is behind its centre: it owns the road
-			var dlat: float = o.lat - _my_lat
-			var side_gap: float = absf(dlat) - _hw - float(o.hw)
-			var closing: float = -signf(dlat) * (float(o.vlat) - _my_vlat) * CarModel.POS_SCALE
-			var need := sqrt(2.0 * (l - rel) / (a * CarModel.POS_SCALE)) + FOLLOW_REACT
-			if side_gap <= 0.0 or (closing > 0.0 and side_gap / closing < need):
-				var c: float = float(o.v) - YIELD_DV
-				if c < cap: cap = c; cap_dec = a; why = "yield"; way = o.car; yielding = true
 	in_way = way
 	return way
 
@@ -242,18 +241,12 @@ func _decide(ai: AiDriver) -> void:
 		o.enc = false
 		if rel0 <= -l: continue                              # behind: not the AI's business in this stage
 		if rel0 < l:
-			# its front behind the AI's centre: the AI owns the road, the car is expected to drop back (at YIELD_DV at
-			# least); until it can have done so it is beside the AI like any other
-			var mine: bool = px[0] + o.hl < g_xm
-			var pv0: PackedFloat32Array = o.pv
-			var kb := STEPS; var drop := 0.0
+			var kb := STEPS
 			for k in range(1, STEPS + 1):
-				if mine: drop += CarModel.POS_SCALE * maxf(pv0[k] - _vf[k] + YIELD_DV, 0.0) * STEP_T
-				if absf(px[k] - drop - _xf[k]) >= l: kb = k; break
+				if absf(px[k] - _xf[k]) >= l: kb = k; break
 			var s := 1.0 if _my_lat >= o.lat else -1.0
-			var his := g_xm + _hl < px[0]                     # the AI's front behind its centre: its road
 			var lim := _extreme(pd, 0, kb, s)
-			walls.append({o = o, s = s, his = his, xa = g_xm, xb = (g_cs[g_n - 1] if kb == STEPS else maxf(_xf[kb], px[kb] + l)), lim = lim})
+			walls.append({o = o, s = s, xa = g_xm, xb = (g_cs[g_n - 1] if kb == STEPS else maxf(_xf[kb], px[kb] + l)), lim = lim})
 			continue
 		var ka := -1
 		for k in range(0, STEPS + 1):
@@ -299,6 +292,9 @@ func _decide(ai: AiDriver) -> void:
 		take = list[0]                                        # nothing possible (cannot happen: base is never bad)
 	elif cont.is_empty() or float(best.score) > float(cont.score) + SWITCH_GAIN:
 		take = best
+	if force != "":
+		for c: Dictionary in list:
+			if not c.bad and (str(c.id) == force or (force == "base" and str(c.id) == "solo")): take = c; break
 	var other := -INF
 	for c: Dictionary in list:
 		if not c.bad and not is_same(c, cont): other = maxf(other, float(c.score))
@@ -436,8 +432,8 @@ func _k_of(x: float) -> int:
 
 ## The prediction of every seen car over the horizon (o.px, o.pd, o.pv per step): its speed now plus its measured
 ## acceleration, between what the road ahead asks of a car at its pace (the AI's own target there x the pace it shows
-## now: it brakes for a corner, it does not out-accelerate the road) ; across the road its place, the lateral speed
-## fading out (lat_pred). An oncoming or reversing car keeps its speed.
+## now: it brakes for a corner, it does not out-accelerate the road) ; across the road its place beside the racing
+## line (lat_pred). An oncoming or reversing car keeps its speed.
 func _predict(_ai: AiDriver) -> void:
 	for o: Dictionary in obs:
 		var px := PackedFloat32Array(); var pd := PackedFloat32Array(); var pv := PackedFloat32Array()
@@ -453,7 +449,7 @@ func _predict(_ai: AiDriver) -> void:
 			x += CarModel.POS_SCALE * v * STEP_T
 			px[k] = x; pv[k] = v
 			var kk := _k_of(x)
-			pd[k] = clampf(lat_pred(o, k * STEP_T), g_lo[kk] - 1.0, g_hi[kk] + 1.0)
+			pd[k] = clampf(lat_pred(o, k * STEP_T, g_line[kk]), g_lo[kk] - 1.0, g_hi[kk] + 1.0)
 		o.px = px; o.pd = pd; o.pv = pv
 
 ## From which node the path must be the racing line: the lazy line's rule (AiDriver._lazy_need: the first node whose
@@ -495,10 +491,9 @@ func _cand_solo(ai: AiDriver, walls: Array) -> Dictionary:
 func _wall_bound(w: Dictionary, p0: float) -> float:
 	var o: Dictionary = w.o
 	var b: float = float(w.lim) + float(w.s) * (_hw + float(o.hw) + CLEAR_SIDE)
-	if not w.his:
-		# ... but never into the car: touching at most
-		var zero: float = float(w.lim) + float(w.s) * (_hw + float(o.hw))
-		b = maxf(minf(b, p0), zero) if float(w.s) > 0.0 else minf(maxf(b, p0), zero)
+	# never into the car: touching at most
+	var zero: float = float(w.lim) + float(w.s) * (_hw + float(o.hw))
+	b = maxf(minf(b, p0), zero) if float(w.s) > 0.0 else minf(maxf(b, p0), zero)
 	return b
 
 ## A candidate: the base (hold where the line is not needed, the line from the need node on) pushed beside the walls and
@@ -525,18 +520,29 @@ func _cand(ai: AiDriver, id: String, sides: Dictionary, cons: Array, walls: Arra
 	for k in n:
 		if _lo[k] > _hi[k]: var mid := (_lo[k] + _hi[k]) * 0.5; _lo[k] = mid; _hi[k] = mid
 		t = clampf(t, _lo[k], _hi[k]); _tg[k] = t
+	# the path follows the target within the lateral budget: its slope against the smooth shape it rides on (the road
+	# where it holds its lateral, the racing line from the need node on) is bounded by the stopping parabola, its bend
+	# by the budget. A step of the target (a car's bound appearing, ending or pushed across) is never followed by a
+	# kink: the path stays drivable at the current speed, it arrives later instead (a kink's curve limit braked the car
+	# on full-throttle stretches when a car leaned on it, owner's log 22:14)
 	var x := p0; var m := m0
 	d[0] = p0
-	var tm_prev := (_tg[1] - _tg[0]) / g_seg[0] if n > 1 else 0.0
+	var rs_prev := 0.0
+	var inside := p0 >= g_lo[0] and p0 <= g_hi[0]
 	for k in range(1, n):
 		var dx := g_seg[k - 1]
-		var tm := (_tg[k] - _tg[k - 1]) / dx
-		var e := _tg[k - 1] - x
-		var want := tm + signf(e) * minf(absf(e) / dx, sqrt(0.5 * g_a * absf(e)) / g_vp)
-		var beta := maxf(g_a * dx / (g_vp * g_vp), absf(tm - tm_prev))
+		var rs := (g_line[k] - g_line[k - 1]) / dx if k > g_need else 0.0
+		if k == 1: rs_prev = rs
+		var e := _tg[k] - x - rs * dx
+		var want := rs + signf(e) * minf(absf(e) / dx, sqrt(g_a * absf(e)) / g_vp)
+		var beta := g_a * dx / (g_vp * g_vp) + absf(rs - rs_prev)
 		m = clampf(want, m - beta, m + beta)
-		x = clampf(x + m * dx, g_lo[k], g_hi[k])
-		d[k] = x; tm_prev = tm
+		x += m * dx
+		# the tarmac's edge holds the path once it is inside (a path that starts outside, a car pushed off its place,
+		# comes back within the budget: a clamp there would be a kink and its curve limit a brake)
+		if x >= g_lo[k] and x <= g_hi[k]: inside = true
+		elif inside: x = clampf(x, g_lo[k], g_hi[k])
+		d[k] = x; rs_prev = rs
 	# its curvature (as AiRacecraft.k_lat: three points, averaged) where it is off the line, else the line's own
 	var kp := PackedFloat32Array(); kp.resize(n)
 	var r := ai.road
@@ -554,6 +560,14 @@ func _cand(ai: AiDriver, id: String, sides: Dictionary, cons: Array, walls: Arra
 		for j in range(maxi(k - AiDriver.CURV_SMOOTH, 1), mini(k + AiDriver.CURV_SMOOTH + 1, n - 1)):
 			sum += raw[j]; cnt += 1.0
 		kp[k] = sum / cnt if cnt > 0.0 else ai.curv[nn]
+	if kdbg:
+		var km := 0; var kmv := 0.0
+		for k in n:
+			var dd := absf(kp[k] - ai.curv[r.node(p_i0_new + k)])
+			if dd > kmv: kmv = dd; km = k
+		var ks := "KDBG %d %s kmax at %d dk %.5f need %d a %.1f vp %.1f p0 %.2f m0 %.4f |" % [_ticks, id, km, kmv, g_need, g_a, g_vp, p0, m0]
+		for k in range(maxi(km - 4, 0), mini(km + 5, n)): ks += " [%d d %.2f lo %.2f hi %.2f line %.2f]" % [k, d[k], g_lo[k], g_hi[k], g_line[k]]
+		print(ks)
 	# its speed limit: the driver's target, the path's own curve limit where it is tighter than the line's, the braking
 	# run-up (as AiRacecraft._path_cap)
 	var ab := maxf(0.8 * ai.brake_eff(maxf(g_v, 1.0)), 2.0)
@@ -578,12 +592,12 @@ func _push(ka: int, kb: int, b: float, s: float, early: bool) -> void:
 	if early and ka > 0: _spread(ka, _lo[ka] if s > 0.0 else _hi[ka], s, false)
 
 ## Backwards from node ka: the bound `b` less the lateral way a move within the budget covers in the distance
-## (a / 4 x t^2: arriving without lateral speed), until it no longer binds. `both`: only where the path is free (the
+## (a / 8 x t^2: out at the budget, arriving without lateral speed at half of it, as the path's tracking does), until it no longer binds. `both`: only where the path is free (the
 ## line's region reaching back).
 func _spread(ka: int, b: float, s: float, _both: bool) -> void:
 	for j in range(ka - 1, -1, -1):
 		var t := (g_cs[ka] - g_cs[j]) / g_vp
-		var val := b - s * 0.25 * g_a * t * t
+		var val := b - s * 0.125 * g_a * t * t
 		if s > 0.0:
 			if val <= _lo[j]: break
 			_lo[j] = minf(val, g_hi[j]); _hi[j] = maxf(_hi[j], _lo[j])
@@ -600,7 +614,6 @@ func _roll(c: Dictionary) -> void:
 	var move := 0.0; var way := ""; var touch := 0.0
 	var a := maxf(FOLLOW_BRAKE * g_brk, 1.0)
 	var dprev := d[0]
-	_back.resize(obs.size()); _back.fill(0.0)
 	for st in range(1, STEPS + 1):
 		while k < g_n - 2 and g_cs[k + 1] <= x: k += 1
 		var u := clampf((x - g_cs[k]) / g_seg[k], 0.0, 1.0)
@@ -611,16 +624,10 @@ func _roll(c: Dictionary) -> void:
 			var o: Dictionary = obs[oi]
 			var px: PackedFloat32Array = o.px
 			var pv: PackedFloat32Array = o.pv
-			var rel := px[st - 1] - _back[oi] - x
+			var rel := px[st - 1] - x
 			var l: float = _hl + o.hl
 			if rel <= -l: continue                               # behind
 			var pd: PackedFloat32Array = o.pd
-			if rel + o.hl < 0.0:
-				# the AI owns the road: the car drops back (as the AI would: below its speed by YIELD_DV); while it is still
-				# beside, a path across it is a hit
-				_back[oi] += CarModel.POS_SCALE * maxf(pv[st - 1] - v + YIELD_DV, 0.0) * STEP_T
-				touch = maxf(touch, _hw + float(o.hw) - absf(pd[st - 1] - dm))
-				continue
 			if rel >= l:
 				var kq := _k_of(x + rel - l)
 				if absf(pd[st - 1] - d[kq] - g_rj[kq]) - _hw - o.hw >= 0.0: continue
@@ -631,15 +638,18 @@ func _roll(c: Dictionary) -> void:
 			else:
 				var over: float = _hw + float(o.hw) - absf(pd[st - 1] - dm)
 				if over <= 0.0: continue
-				if _hl < rel:
-					vmax = minf(vmax, pv[st - 1] - YIELD_DV)       # its road: drop back
-					if way == "": way = "yield"
-				else: touch = maxf(touch, over)                    # side by side: hold; the overlap is the path's price
+				touch = maxf(touch, over)                          # beside: hold; a path into the car is priced by the overlap
 		v = minf(v + _accel(v) * STEP_T, vmax) if vmax >= v else maxf(maxf(vmax, v - g_brk * STEP_T), 0.0)
 		x += CarModel.POS_SCALE * v * STEP_T / (1.0 + g_kr[k] * dm)
 		move += absf(dm - dprev); dprev = dm
-	c.prog = x - g_xm; c.move = move; c.way = way; c.touch = touch; c.v_end = v
-	c.score = float(c.prog) - COST_OFFLINE * move - COST_CONTACT * touch
+	# the value of the speed at the horizon's end: what is missing against the speed the AI would have there alone
+	# costs the metres it takes to win it back at the car's own acceleration there (dv^2 / 2a, positions x POS_SCALE),
+	# at most as if it took another horizon (near the top speed the acceleration goes to 0)
+	var dv := maxf(_vf[STEPS] - v, 0.0)
+	var late := CarModel.POS_SCALE * dv * dv / (2.0 * maxf(_accel(v), maxf(dv / HORIZON_T, 0.01)))
+	if no_end: late = 0.0
+	c.prog = x - g_xm; c.move = move; c.way = way; c.touch = touch; c.v_end = v; c.late = late
+	c.score = float(c.prog) - COST_OFFLINE * move - COST_CONTACT * touch - late
 
 # --- the driver's side ---
 
@@ -677,7 +687,7 @@ func text() -> String:
 		moves, passes, honks, "   HONK" if honking else ""]
 	for c: Dictionary in cands:
 		s += "\n   %s %-5s %s" % [">" if str(c.id) == cand_run else " ", str(c.id),
-			("impossible (%s)" % c.note) if c.bad else "%6.1f m  (progress %.1f, across %.1f%s)" % [c.score, c.prog, c.move,
+			("impossible (%s)" % c.note) if c.bad else "%6.1f m  (progress %.1f, end speed -%.1f, across %.1f%s)" % [c.score, c.prog, c.late, c.move,
 			(", " + str(c.way)) if str(c.way) != "" else ""]]
 	return s
 
@@ -686,8 +696,8 @@ func cand_line() -> String:
 	var s := "run=%s best=%s margin=%.2f" % [cand_run, cand_best, cand_margin]
 	for c: Dictionary in cands:
 		s += " | %s " % str(c.id)
-		s += ("impossible=%s" % c.note) if c.bad else "score=%.2f progress=%.2f across=%.2f v_end=%.1f%s%s" % [c.score, c.prog,
-			c.move, c.v_end, (" way=" + str(c.way)) if str(c.way) != "" else "", (" overlap=%.2f" % c.touch) if float(c.touch) > 0.0 else ""]
+		s += ("impossible=%s" % c.note) if c.bad else "score=%.2f progress=%.2f across=%.2f v_end=%.1f end=-%.2f%s%s" % [c.score, c.prog,
+			c.move, c.v_end, c.late, (" way=" + str(c.way)) if str(c.way) != "" else "", (" overlap=%.2f" % c.touch) if float(c.touch) > 0.0 else ""]
 	return s
 
 ## Test hook (verify/tactics_log.gd, open loop): the car was put somewhere; the path continues from road lateral `lat`

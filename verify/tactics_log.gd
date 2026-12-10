@@ -70,6 +70,8 @@ func _run(file: String, ta: int, tb: int, step: int, free: bool) -> int:
 	var n := 0; var n_bind := 0; var n_lift := 0; var n_pass := 0; var n_act := 0; var sum_m := 0.0; var n_m := 0
 	var contacts := 0; var first_ahead := -1; var changes := 0; var last_run := ""
 	var best_gain := -INF; var worst_gain := INF
+	var n_side_cap := 0; var n_side_path := 0; var side_cap_max := 0.0
+	var behind: Array = []         # the gain on the ticks directly behind (bumper gap below 2 m)
 	for t in range(start + 1, tb + 1):
 		var row: PackedStringArray = rows[t - 1]
 		if row[cols.o0_state] == "": continue
@@ -80,6 +82,7 @@ func _run(file: String, ta: int, tb: int, step: int, free: bool) -> int:
 			o.prepare(); prev_frame = fr
 		Main.drivelog_set_pstate(player, Main.drivelog_unb64(row[cols.p_state]))
 		var v0 := o.car.v_long
+		AiTactics.kdbg = OS.get_cmdline_user_args().has("--tac-kdbg") and t >= ta
 		o.ai.tick()
 		var rel := Main.drivelog_relation(o.ai, player)
 		if t >= ta:
@@ -88,13 +91,21 @@ func _run(file: String, ta: int, tb: int, step: int, free: bool) -> int:
 			if o.car.pedal_pos < 255 and not o.ai.hold: n_lift += 1
 			if tac.plan != AiRacecraft.Plan.NONE: n_act += 1
 			if tac.plan == AiRacecraft.Plan.PASS: n_pass += 1
-			if tac.cand_run != last_run: changes += 1; last_run = tac.cand_run
+			if tac.cand_run != last_run:
+				changes += 1; last_run = tac.cand_run
+				if OS.get_cmdline_user_args().has("--switches"): print("  switch %d gap %.1f dlat %+.2f: %s" % [t, rel[0], rel[1], tac.cand_line()])
+			# braking by the tactics' cap beside the player on a full-throttle stretch
+			if tac.cap < v0 - 0.5 and float(rel[0]) < 0.0 and o.ai.target_at(o.ai.car_f()) > v0 + 3.0:
+				n_side_cap += 1; side_cap_max = maxf(side_cap_max, v0 - tac.cap)
+				if tac.why == "path": n_side_path += 1
 			# the gain of the best pass candidate over following (base or solo)
 			var fol := NAN; var pas := -INF
 			for c: Dictionary in tac.cands:
 				if c.bad: continue
 				if (c.sides as Dictionary).is_empty(): fol = float(c.score)
 				else: pas = maxf(pas, float(c.score))
+			if not is_nan(fol) and pas > -INF and rel[3] == "ahead" and float(rel[0]) < 2.0:
+				behind.append(pas - fol)
 			if not is_nan(fol) and pas > -INF:
 				sum_m += pas - fol; n_m += 1; best_gain = maxf(best_gain, pas - fol); worst_gain = minf(worst_gain, pas - fol)
 			if rel[3] == "behind" and first_ahead < 0: first_ahead = t
@@ -120,6 +131,11 @@ func _run(file: String, ta: int, tb: int, step: int, free: bool) -> int:
 	print("    cap binding (cap <= speed) on %d ticks, throttle below full on %d ticks" % [n_bind, n_lift])
 	if n_m > 0: print("    best pass candidate against following: mean %+.1f m, min %+.1f m, max %+.1f m over %d decisions-ticks (switch threshold %.1f m)" % [sum_m / n_m, worst_gain, best_gain, n_m, AiTactics.SWITCH_GAIN])
 	else: print("    no tick with both a follow and a pass candidate")
+	print("    cap below the speed with the bumpers overlapping where the profile wants more: %d ticks (%d by the path's curve limit), at most %.1f m/s below" % [n_side_cap, n_side_path, side_cap_max])
+	if not behind.is_empty():
+		behind.sort()
+		print("    directly behind (bumper gap < 2 m, %d ticks): median %+.1f m, lower quartile %+.1f m, upper quartile %+.1f m; above the threshold on %d %%" % [behind.size(),
+			behind[behind.size() / 2], behind[behind.size() / 4], behind[behind.size() * 3 / 4], 100 * behind.filter(func(x: float) -> bool: return x > AiTactics.SWITCH_GAIN).size() / behind.size()])
 	if free: print("    contacts %d, AI first ahead of the player (bumper clear) at tick %s" % [contacts, str(first_ahead) if first_ahead >= 0 else "never"])
 	print("    CPU per decision: mean %.0f us, max %d us (%d decisions)" % [float(tac.decide_sum_usec) / maxf(tac.decisions, 1), tac.decide_max_usec, tac.decisions])
 	return 0
