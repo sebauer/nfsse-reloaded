@@ -87,6 +87,8 @@ var _hi := PackedFloat32Array()
 var _tg := PackedFloat32Array()
 var _vc := PackedFloat32Array()
 var _ob := PackedFloat32Array()
+var _plo := PackedFloat32Array()   # per candidate: the path's bounds without the cars (beside the line), made reachable
+var _phi := PackedFloat32Array()
 var _clo := PackedFloat32Array()   # per candidate: the cars' bounds at node k, from the left (the path stays right of it) ...
 var _chi := PackedFloat32Array()   # ... and from the right
 var g_kcap := PackedFloat32Array() # the curvature the car holds at the free run's speed at node k (1/m)
@@ -699,6 +701,7 @@ func _cand(ai: AiDriver, id: String, sides: Dictionary, cons: Array, walls: Arra
 	# the cars' bounds: the tightest from each side; where two cars leave less than the AI's place between them, the
 	# middle of what they leave (before, the car pushed last won and the path lay in the other by all that is missing)
 	_clo.resize(n); _chi.resize(n); _clo.fill(-INF); _chi.fill(INF)
+	_plo.resize(n); _phi.resize(n)
 	for w: Dictionary in walls:
 		_push(_k_of(w.xa), _k_of(w.xb), _wall_bound(w, _p_now), w.s)
 	for c: Dictionary in cons:
@@ -710,8 +713,9 @@ func _cand(ai: AiDriver, id: String, sides: Dictionary, cons: Array, walls: Arra
 		var cl := _clo[k]; var ch := _chi[k]
 		if cl > ch: cl = (cl + ch) * 0.5; ch = cl
 		# a car's bound wins over the line's; the tarmac's edge at most
-		if cl > -INF: _lo[k] = maxf(_lo[k], minf(cl, g_hi[k])); _hi[k] = maxf(_hi[k], _lo[k])
-		if ch < INF: _hi[k] = minf(_hi[k], maxf(ch, g_lo[k])); _lo[k] = minf(_lo[k], _hi[k])
+		_plo[k] = _lo[k] - g_line[k]; _phi[k] = _hi[k] - g_line[k]   # (the bounds without the cars, see below)
+		if cl > -INF: _lo[k] = maxf(_lo[k], minf(cl, g_hi[k]))
+		if ch < INF: _hi[k] = minf(_hi[k], maxf(ch, g_lo[k]))
 	# The path is built beside the racing line (u = its lateral less the line's): the line is the smooth shape of this
 	# road at speed (a held road lateral repeats every kink of the node line, CY1's banked corners). The target: hold
 	# u, pushed by the bounds (the tarmac, the line where it is needed, the cars). The path follows it from (p0, m0)
@@ -736,6 +740,18 @@ func _cand(ai: AiDriver, id: String, sides: Dictionary, cons: Array, walls: Arra
 	var off0 := maxf(maxf(p0 - g_hi[0], g_lo[0] - p0), 0.0)   # the path starts this far outside the tarmac (pushed there)
 	for k in n: _xlo[k] = _elo[k] - off0; _xhi[k] = _ehi[k] + off0
 	_envelope(_lo, 1.0, _bh); _envelope(_hi, -1.0, _bh)
+	# A car's bound wins over the line's, with the run-in it needs. Where the path must be the line (_lo = _hi = the
+	# line) a car's bound from one side, made reachable, crosses the line's from the other: the car's wins there (the
+	# bound that the cars moved is the one that differs from the bounds without the cars, _plo / _phi). Before, the
+	# line's won on the way in and out and the middle of the two was taken: the path came to a car half as far across
+	# as it had to and lay in it (a standing car on the line, AL1 1588: 1.1 m inside it, so no path past it ever ran;
+	# any car: the path reached its place beside it late). Both bounds moved by cars: the middle, below, as before.
+	_envelope(_plo, 1.0, _bh); _envelope(_phi, -1.0, _bh)
+	for k in n:
+		if _lo[k] <= _hi[k]: continue
+		var by_lo := _lo[k] > _plo[k] + 1e-4; var by_hi := _hi[k] < _phi[k] - 1e-4
+		if by_lo and not by_hi: _hi[k] = _lo[k]
+		elif by_hi and not by_lo: _lo[k] = _hi[k]
 	_envelope(_elo, 1.0, _bh); _envelope(_ehi, -1.0, _bh)    # the tarmac's edges alone: they come first
 	_envelope(_xlo, 1.0, g_hard); _envelope(_xhi, -1.0, g_hard)  # ... and what keeping to them takes at most (braking)
 	var t := p0 - g_line[0]
