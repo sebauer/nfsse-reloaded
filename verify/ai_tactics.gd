@@ -24,6 +24,7 @@ var pass_only := ""
 var real_trace := false
 var contact_hook := Callable()     # (real: called at every contact of the AI's car)
 var real_why := false
+var real_many := false
 var real_every := 15; var real_from := 0
 var real_start := -1
 
@@ -57,6 +58,7 @@ func _init() -> void:
 		if a.begins_with("--pass="): pass_only = a.substr(7)
 		if a == "--real-trace": real_trace = true
 		if a == "--real-why": real_why = true
+		if a == "--real-many": real_many = true
 		if a.begins_with("--every="): real_every = int(a.substr(8))
 		if a.begins_with("--from="): real_from = int(a.substr(7))
 		if a.begins_with("--start="): real_start = int(a.substr(8))
@@ -544,9 +546,16 @@ func _real(kind: String, trk: String, kdt := 0.6) -> void:
 	if kind.begins_with("pass"):
 		var solo := _ai(int(kind.substr(4)), 0.0)
 		_run(solo, [], func(_t: int, a: AiDriver, _p: Array) -> void: vs[a.car.segment] = a.car.v_long, Callable(), 100 * 30)
-	for si in REAL_STARTS.size():
+	var starts: Array = REAL_STARTS
+	if real_many:                     # (--real-many: 15 starts, to tell a change from the run-to-run spread)
+		starts = []
+		for g: float in [0.0, 7.0, -7.0]:
+			for v: float in [0.0, 1.5]:
+				for l: float in [0.0, 0.6]: starts.append([g, v, l])
+			starts.append([g, 0.7, -0.6])
+	for si in starts.size():
 		if real_start >= 0 and si != real_start: continue
-		var sv: Array = REAL_STARTS[si]
+		var sv: Array = starts[si]
 		var ai: AiDriver; var r: Racer; var scr: Callable
 		var dg: float = sv[0]; var dv: float = sv[1]; var dl: float = sv[2]
 		match kind:
