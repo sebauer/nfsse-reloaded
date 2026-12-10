@@ -71,8 +71,8 @@ const LIGHT_SCENE := {
 	# (in over 1000-1075) to the end, denser around the lighthouse (stone wall 1300-1449, lighthouse at 1382)
 	"CL3": {"fog_zones": [
 			{"from": 428, "to": 635, "haze": 0.004, "fade_in": 60, "fade_out": 50, "color": Color(0.46, 0.46, 0.39)},   # light mist in the redwood forest
-			{"from": 1075, "to": 1839, "haze": 0.003, "fade_in": 75},
-			{"from": 1300, "to": 1450, "haze": 0.005, "fade": 40},
+			{"from": 1075, "to": 1839, "haze": 0.004, "fade_in": 75},
+			{"from": 1300, "to": 1450, "haze": 0.009, "fade": 40},
 		],
 		# the forest a bit darker: in over 390-430 (the roof starts), full to 610, back to 1 by 630 (the exit is
 		# in view from about 610, open country at 640)
@@ -121,8 +121,8 @@ const LIGHT_SCENE := {
 	"CL3/T": {"preset": "evening", "dark": true, "head": 0.5, "sun_rot": Vector3(-6, 0, 0), "haze_color": Color(0.55, 0.4, 0.28),
 		"fog_zones": [   # CL3's zones, denser in the evening
 			{"from": 428, "to": 635, "haze": 0.0055, "fade_in": 60, "fade_out": 50, "color": Color(0.33, 0.24, 0.17)},
-			{"from": 1075, "to": 1839, "haze": 0.004, "fade_in": 75},
-			{"from": 1300, "to": 1450, "haze": 0.007, "fade": 40},
+			{"from": 1075, "to": 1839, "haze": 0.0056, "fade_in": 75},
+			{"from": 1300, "to": 1450, "haze": 0.0126, "fade": 40},
 		],
 		"zone_light": {"from": 430, "to": 610, "fade_in": 40, "fade_out": 20, "light": 0.92}},   # the evening is dark already
 	"CY1/T": {"preset": "evening", "dark": true, "head": 0.5, "sun_rot": Vector3(-20, -153, 0), "sun_color": Color(1.0, 0.99, 0.73)},
