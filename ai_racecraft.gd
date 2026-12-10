@@ -94,9 +94,10 @@
 ##   by PULL_DV, not alongside), the room ahead runs out before alongside, or the AI, out to its side, gained less than
 ##   HELD_DV over PASS_GAIN_T and is not faster by HELD_DV now; then REPLAN_TICKS before the next pass, PASS_COOL_T
 ##   before the next pass of that car, and after that only a really closing one while it stays near (_strict, also for a
-##   car that has just passed the AI; _pass_mode); not for a car whose pass was aborted once the AI has a reserve against
-##   it (_reserve: held behind it PASS_RESERVE_T, its own target PASS_RESERVE_DV above the car's speed, the car not
-##   speeding up by PASS_RESERVE_A). A running pass changes sides at most PASS_SWITCH_MAX times and never across the car
+##   car that has just passed the AI; _pass_mode); not once the AI has a reserve against it (_reserve: kept below its own
+##   target by the follow cap behind it PASS_RESERVE_T, its own target PASS_RESERVE_DV above the car's speed, the car not speeding up by PASS_RESERVE_A; a
+##   car that passed the AI only from PASS_BACK_T after it got past, its speeding up measured from PASS_RESERVE_T before
+##   then). A running pass changes sides at most PASS_SWITCH_MAX times and never across the car
 ##   while out beside it; re-targeted outwards on its own side it goes PASS_CHASE_STEP beyond the need, and after
 ##   PASS_CHASE_N such moves (each >= PASS_TOL) the next gives it up as a chase (2026-12-09, logs A / B). A new pass that is not forced (not held up, not a slow car, not a
 ##   blocked road) is not started on a path that needs an evasion to be merged to in time. At the car the pass becomes
@@ -239,11 +240,17 @@ const PASS_COOL_T := 3.0           # s: after an aborted pass (no gain, the car 
                                    # room) no new pass of that car, held up or not (the log: pass, end, pass again 15 ticks
                                    # later, held up)
 const PASS_RESERVE_T := 1.0        # s: a car the stricter trigger holds back (_strict) is passed by the normal rules again
-const PASS_RESERVE_DV := 5.0       # when the AI has a reserve: held by its follow cap this long without a break, its own
+const PASS_RESERVE_DV := 5.0       # when the AI has a reserve: kept below its own target by the follow cap (not only a
+                                   # binding cap, see _follow) this long without a break, its own
 const PASS_RESERVE_A := 0.5        # target this much above the car's speed, and the car speeding up by less than this (m/s^2,
                                    # its mean over the hold: a car accelerating as the AI could is no reserve, case m1); the
                                    # gain check still decides (owner 2026-12-09: a faster AI held behind a slower car on a
                                    # long straight never tried again)
+const PASS_BACK_T := 5.0           # s: a car that passed the AI (_strict "passed") is passed by the reserve rule too, at the
+                                   # earliest this long after it got past, its speeding up (PASS_RESERVE_A) measured from
+                                   # PASS_RESERVE_T before then (it hardly accelerates any more; owner 2026-12-09: a stronger
+                                   # AI followed a weaker car that had passed it for ever; right after the pass its top-speed
+                                   # target is no reserve: case m1)
 const PASS_CHASE_STEP := 0.5       # m: a running pass re-targeted outwards on its own side (the car moved into its target)
                                    # goes this much further than the car needs now: it plans against where the car will be,
                                    # not a new target every 2 ticks ...
@@ -533,6 +540,7 @@ var _cool_until := -1
 var _gone_car: CarModel = null     # SIDE_REARM_T: the car of the last alongside plan that ended with it pulling away ahead,
 var _gone_until := -1              # and the tick until which it is not a cut-in again (_side_bounds)
 var _d_seen := {}                  # CarModel -> Vector2(tick last seen, 1: behind the AI since): when it got ahead (_strict)
+var _passed_at := {}               # CarModel -> the tick it got past the AI (_strict "passed"; PASS_BACK_T)
 var _strict := {}                  # CarModel -> "passed": it passed the AI (got ahead from behind, its rear past the AI's
                                    # front), "abort": its pass was aborted; while it stays within the pass trigger's reach
                                    # (_near) and ahead: only a really closing pass of it (PASS_CLOSE_DV), not a held-up one
@@ -543,8 +551,10 @@ var chases := 0
 var _pass_sw := 0                  # the running pass: its side changes (PASS_SWITCH_MAX)
 var _pass_s := 0.0                 # the running pass's side of its car (-1 left, +1 right; a hold behind the car keeps it)
 var _pass_rp := 0                  # the running pass's outward re-targets on its own side (PASS_CHASE_N)
-var _held_since := -10             # the tick since which the follow cap holds the AI behind _held_car without a break, and
-var _held_v0 := 0.0                # that car's speed then (_reserve)
+var _rs_car: CarModel = null       # the reserve's hold (_reserve): the car whose follow cap keeps the AI below its own
+var _rs_tick := -10                # target, the last tick it did, the tick since which it has without a break, and that
+var _rs_since := -10               # car's speed per tick from then on
+var _rs_vs := PackedFloat32Array()
 var aborts := 0                    # statistics: passes aborted (PASS_GAIN_T, no longer slower, pulling away, room)
 var _move_accel := 0.0             # lateral budget of the running pass merge (m/s^2)
 var _ev := Vector3(-1.0, 0.0, 0.0) # this tick's evasion of the passed car: [lateral budget, braking, speed loss]; x < 0: none
@@ -605,8 +615,8 @@ func reset() -> void:
 	moves = 0; passes = 0; defends = 0; honks = 0; squeezed = 0; nogain = 0; why = ""; obs.clear(); cap_brake = INF
 	sq_holds = 0; sq_lifts = 0; sq_brakes = 0; _sq_lift = 0; _sq_brk = 0; _sq_free = SQUEEZE_RESET
 	_ticks = 0; _air = 0; _replan = 0; _def_s = 0.0; _def_cend = NAN; _def_grip_on = false; _def_cap = false; _def_lock = null; _def_lock_f = NAN; def_d = 0.0; def_why = ""; def_end = ""; def_backs = 0; _def_last = null; _def_on = 0; _def_line_min = INF; _fl_car = null; _fl_tick = -10; _held_car = null; _held_tick = -10
-	_nogap = 0; _held_pass = false; _hu_car = null; _hu_tick = -10; _held_since = -10; replans = 0; switches = 0; chases = 0
-	_pa_d.clear(); _cool_car = null; _cool_until = -1; _gone_car = null; _gone_until = -1; _d_seen.clear(); _strict.clear(); aborts = 0; _pass_out = false
+	_nogap = 0; _held_pass = false; _hu_car = null; _hu_tick = -10; _rs_car = null; _rs_tick = -10; _rs_since = -10; replans = 0; switches = 0; chases = 0
+	_pa_d.clear(); _cool_car = null; _cool_until = -1; _gone_car = null; _gone_until = -1; _d_seen.clear(); _strict.clear(); _passed_at.clear(); aborts = 0; _pass_out = false
 	_block_reset(); blocks = 0; blk_tight = 0; blk_gravel = 0; blk_push = 0; push_ticks = 0; backs = 0
 	def_corners.clear(); _pp = {}; _lat_seen.clear(); _acc_seen.clear(); _rel_seen.clear(); _track.clear(); _trk_last = Vector2(-100.0, 0.0)
 	cap_add = 0.0; tucks = 0; tucked = 0; tk_why = ""; _tk_car = null; _tk_last = null
@@ -648,8 +658,8 @@ func placed() -> void:
 	_def_s = 0.0; _def_cend = NAN; _def_grip_on = false; _def_cap = false; _def_lock = null; _def_lock_f = NAN
 	_def_last = null; _def_on = 0; _def_line_min = INF
 	_replan = 0; _nogap = 0; _held_pass = false; _pass_out = false; _pa_d.clear(); _cool_car = null; _cool_until = -1; _gone_car = null; _gone_until = -1
-	_d_seen.clear(); _strict.clear()
-	_fl_car = null; _fl_tick = -10; _held_car = null; _held_tick = -10; _hu_car = null; _hu_tick = -10; _held_since = -10
+	_d_seen.clear(); _strict.clear(); _passed_at.clear()
+	_fl_car = null; _fl_tick = -10; _held_car = null; _held_tick = -10; _hu_car = null; _hu_tick = -10; _rs_car = null; _rs_tick = -10; _rs_since = -10
 	_sq_lift = 0; _sq_brk = 0; _sq_free = SQUEEZE_RESET
 	_tk_car = null; _tk_last = null
 	_block_reset()
@@ -722,7 +732,7 @@ func update(ai: AiDriver) -> void:
 	# _strict ends once the car is out of the pass trigger's reach, behind the AI or gone
 	for c: CarModel in _strict.keys():
 		var so := _obs_of(c)
-		if so.is_empty() or (so.d < 0.0 and so.gap > 0.0) or not _near(ai, so): _strict.erase(c)
+		if so.is_empty() or (so.d < 0.0 and so.gap > 0.0) or not _near(ai, so): _strict.erase(c); _passed_at.erase(c)
 	var v := car.v_long
 	pushing = false
 	_block_update(ai)
@@ -783,7 +793,7 @@ func _perceive(ai: AiDriver) -> void:
 		var ds: Vector2 = _d_seen.get(c, Vector2(-10.0, 0.0))
 		var was_behind: bool = ds.y > 0.5 and int(ds.x) >= _ticks - CarModel.TICK
 		if d < 0.0: was_behind = true
-		elif gap > 0.0 and was_behind: _strict[c] = "passed"; was_behind = false
+		elif gap > 0.0 and was_behind: _strict[c] = "passed"; _passed_at[c] = _ticks; was_behind = false
 		_d_seen[c] = Vector2(_ticks, 1.0 if was_behind else 0.0)
 		# m/s across the road (+ = right): from the change of its lateral place since the last tick (each place in its own
 		# segment's frame), else from its velocity against the node's heading. The node headings are piecewise constant, so
@@ -1590,23 +1600,30 @@ func _repass(ai: AiDriver, b: Dictionary) -> void:
 ## AI started passes at 1.5 m/s more and, held up, at 0.8 and -0.7 m/s, and never got by); 2 = the normal rules. A car
 ## slower than SLOW_SHARE of the AI's profile (around it wherever there is room): 2. A car whose pass was aborted, once
 ## PASS_COOL_T is over and the AI has a reserve against it (_reserve: held behind it for PASS_RESERVE_T, its own target
-## PASS_RESERVE_DV above the car's speed, the car not speeding up): 2 again (owner 2026-12-09: no permanent block). Not a
-## car that got past the AI (case m1, the owner's marker 1: it showed it is faster; held behind it, the AI's profile on
-## a full-throttle stretch is the top speed, a reserve it does not have against that car).
+## PASS_RESERVE_DV above the car's speed, the car not speeding up): 2 again (owner 2026-12-09: no permanent block). A
+## car that got past the AI likewise (owner 2026-12-09), but only from PASS_BACK_T after it got past and with its
+## speeding up measured from PASS_RESERVE_T before then: right after the pass it showed it is faster, and on a
+## full-throttle stretch the AI's profile is the top speed, no reserve against it (case m1, the owner's marker 1); a car
+## that keeps accelerating is no reserve either (case pb2).
 func _pass_mode(ai: AiDriver, o: Dictionary) -> int:
 	if o.v < SLOW_SHARE * ai.target_at(o.f): return 2
 	if o.car == _cool_car and _ticks < _cool_until: return 0
 	if not _strict.has(o.car): return 2
-	return 2 if _strict[o.car] == "abort" and _reserve(ai, o) else 1
+	if _strict[o.car] == "abort": return 2 if _reserve(ai, o) else 1
+	var t0: int = _passed_at.get(o.car, _ticks)
+	return 2 if _reserve(ai, o, t0 + roundi((PASS_BACK_T - PASS_RESERVE_T) * CarModel.TICK)) else 1
 
-## A reserve against car o (owner 2026-12-09): the follow cap has held the AI behind it for PASS_RESERVE_T without a
-## break, the AI's own target (_own) is PASS_RESERVE_DV above the car's speed and the car sped up by less than
+## A reserve against car o (owner 2026-12-09): the follow cap has kept the AI below its own target by HELD_DV behind it
+## for PASS_RESERVE_T without a break (_rs_since; a binding cap, c < v + HELD_DV, flickered behind a car at a steady
+## speed, case pb1), the AI's own target (_own) is PASS_RESERVE_DV above the car's speed and the car sped up by less than
 ## PASS_RESERVE_A over the hold: the stricter trigger (_strict) is off, the normal rules (held up: a gap every tick) and
-## the gain check (_gains, full throttle up to vtop_eff) decide.
-func _reserve(ai: AiDriver, o: Dictionary) -> bool:
-	var n := _ticks - _held_since
-	if _held_car != o.car or _ticks - _held_tick > 2 or n < roundi(PASS_RESERVE_T * CarModel.TICK): return false
-	if float(o.v) - _held_v0 > PASS_RESERVE_A * float(n) / CarModel.TICK: return false
+## the gain check (_gains, full throttle up to vtop_eff) decide. `from`: the hold counts only from this tick on (a car
+## that passed the AI: PASS_BACK_T).
+func _reserve(ai: AiDriver, o: Dictionary, from := -1) -> bool:
+	var t0 := maxi(_rs_since, from)
+	var n := _ticks - t0
+	if _rs_car != o.car or _ticks - _rs_tick > 2 or n < roundi(PASS_RESERVE_T * CarModel.TICK): return false
+	if float(o.v) - _rs_vs[mini(t0 - _rs_since, _rs_vs.size() - 1)] > PASS_RESERVE_A * float(n) / CarModel.TICK: return false
 	return _own(ai, ai.car.v_long) - float(o.v) >= PASS_RESERVE_DV
 
 ## Held up behind car o (owner 2026-12-08: then a gap is looked for every tick and taken regardless of PASS_DV): its
@@ -2765,10 +2782,16 @@ func _follow(ai: AiDriver, v: float) -> void:
 	# the leader's, got 0 as the cap now and then, the pedals' holding throttle with it, and crept into the car within
 	# 10 s; seen 2026-12-09 once it waits there instead of being recovered after 4 s)
 	if vo >= v and vo > HELD_DV and gap > 0.0: c = maxf(c, v)
+	var own := _own(ai, v)
 	if c < v + HELD_DV:
-		if _held_car != bl.car or _ticks - _held_tick > 2: _held_since = _ticks; _held_v0 = bl.v
 		_held_car = bl.car; _held_tick = _ticks
-		if c < _own(ai, v) - HELD_DV: _hu_car = bl.car; _hu_tick = _ticks     # held up below its own target (_held_up)
+		if c < own - HELD_DV: _hu_car = bl.car; _hu_tick = _ticks           # held up below its own target (_held_up)
+	# the reserve's hold (_reserve): the cap keeps the AI below its own target, binding or not (behind a car at a steady
+	# speed the AI's pedals settle a few tenths below the cap: c < v + HELD_DV flickered, pb1 at 48 m/s)
+	if c < own - HELD_DV:
+		if _rs_car != bl.car or _ticks - _rs_tick > 2: _rs_since = _ticks; _rs_vs.clear()
+		while _rs_vs.size() <= _ticks - _rs_since: _rs_vs.append(bl.v)       # a tick or two without the cap: this speed
+		_rs_car = bl.car; _rs_tick = _ticks
 	var dec := 0.0
 	if v > vo and v >= c - 0.5:
 		dec = minf(CarModel.POS_SCALE * (v - vo) * (v - vo) / (2.0 * maxf(room, 0.5)), 12.0)
