@@ -458,7 +458,7 @@ picture -1.4 % instead of -15 %, a light wall in front of the darkened forest). 
 ambient (`set_tunnel_dark` uses the scaled `ambient_track`), the mirror (same world lights; its environments get the
 ambient in `apply_light_energy`), the cockpit probe (reads sun and ambient live), the car coat's sun glint
 (`car_sun`), the volumetric fog's ambient inject. Not scaled: the horizon picture (unlit), the pool lights (street
-lamps; so the bells stand out a little more), the car's lights. A variant's `"zone_light"` replaces the track's as a
+lamps; so the bells stand out more: lamp_energy lowered with it, see "Volumetric fog"), the car's lights. A variant's `"zone_light"` replaces the track's as a
 whole. Without `"zone_light"` (every track but TR3) or before the first place is known: factor 1, nothing changes
 (`verify/fog_zones.gd` section 5).
 
@@ -476,10 +476,10 @@ camera, so the street lamps stand in glowing bells of mist. LIGHT_SCENE `"vol_fo
                          the same ramps; zone -1 = everywhere) × "Volumetric fog" (volfog_k, 0 ... 3, --volfog=<k>)
     volumetric_fog_enabled = density > 0
 
-TR3: `{zone 1 (the valley), density 0.004, anisotropy 0.3, length 200 m, ambient_inject 0.2, lamp_energy 4}`, so it
+TR3: `{zone 1 (the valley), density 0.004, anisotropy 0.3, length 200 m, ambient_inject 0.2, lamp_energy 2}`, so it
 comes in with the valley mist from 770 (weight 0.08 at the hairpin's start 794) and is full from the forest edge
 (860) to the start (10), 0 on the heights. TR3 T has its own entry (a variant's `vol_fog` replaces the track's as a
-whole) with `lamp_energy` 1.5 (the dark scene made the bells a bright yellow wall at 8: +47 % picture luma).
+whole) with `lamp_energy` 0.8 (the dark scene made the bells a bright yellow wall at 8: +47 % picture luma).
 Fixed: albedo white, no emission, `gi_inject` 0, `sky_affect` 0 (the horizon picture stays clean), temporal
 reprojection 0.9, detail spread 2.
 
@@ -508,11 +508,19 @@ not needed: the slices get deeper, at 30 m about 2.4 instead of 1.5 m, but the n
 at 29 m with length 180 and lamp_energy 8 against 0.155 before). The longer volume also absorbs
 a little more (the volumetric part is not attenuated by the haze in Godot's blend), hence the lower `lamp_energy`.
 
+Lamp energy history (2026-12-10): TR3 8 -> 4 with the 200 m length, -> 2 with the zone light (the author: bells a
+bit less intense). The zone light darkens the mist around the bells but not the pool lights, so at the same energy
+the bells stood out more: at lamp_energy 3 the same lamp gave the same absolute glow as 4 before (0.0071 at 130 m)
+on a darker background, picture +3.0 % at segment 900; 2.5 was about the old relative strength. At 2 (single lamp,
+glow / background): 130 m 0.0048 / 0.337 (1.4 %, was 1.8 %), 99 m 0.011, 64 m 0.025, 29 m 0.058, still growing
+steadily (× 1.4 ... 1.6 per step), the far bells faint but there. TR3 T 3 -> 1.5 -> 0.8 likewise (1.1 kept +10 %).
+
 With the exponential haze: Godot adds both (the volumetric part only within `length`). The density is kept low
 (0.004 next to the haze's 0.010) and the lamps' scattering carries the look; the haze is unchanged. Picture luma at
-TR3 segment 900 (chase view, standing, below the HUD bar): 0.298 without, 0.303 with (+1.8 %; road +3.2 %);
-segment 930 +0.6 %. Before (length 72, lamp_energy 8): +6.4 %. TR3 T (lamp_energy 1.5): segment 900 0.132 -> 0.145
-(+10 %, was +19 % at 3 with length 72), 930 +7 %; most of it is the warm glow around the lamps in the dark scene.
+TR3 segment 900 (chase view, standing, below the HUD bar, with the zone light): 0.246 without, 0.249 with (+1.3 %;
+road +2.5 %); segment 930 +0.4 %. Before: +6.4 % (length 72, lamp_energy 8), +1.8 % (length 200, lamp_energy 4, no
+zone light). TR3 T (lamp_energy 0.8): segment 900 +7.5 %, 930 +5.5 % (was +19 % at 3 with length 72); most of it is the
+warm glow around the lamps in the dark scene.
 
 Mirror: never shows it (`mirror_open_env`, a copy of the environment without volumetric fog that `main.gd
 _update_mirror` uses outside tunnels while a `vol_fog` scene is loaded; the tunnel copy `mirror_env` has it off
@@ -974,7 +982,7 @@ Values per track: section 3.3.
 | Volumetric fog | `LIGHT_SCENE.vol_fog`, `VOL_FOG_DEFAULTS`, `vol_density`, `apply_vol_settings` | off (only TR3, TR3 T; R inherits TR3's) | fields below | froxel fog near the camera, lamps glow in it (1.6 "Volumetric fog") | on top of the haze; mirror never | table | `verify/fog_zones.gd` section 4, screenshot `--volfog=0` vs 1 |
 | Vol. zone / density | `vol_fog.zone`, `.density` | -1, 0 (TR3: 1, 0.004) | zone index or -1; density ≥ 0 per m | density × that zone's weight | × "Volumetric fog" | table | label shows the density |
 | Vol. look | `vol_fog.albedo`, `.emission`, `.emission_energy`, `.anisotropy`, `.length`, `.detail_spread`, `.ambient_inject`, `.temporal` | white, black, 0, 0.2, 64 m, 2, 0, 0.9 (TR3: anisotropy 0.3, length 200, ambient_inject 0.2) | Godot's ranges | colour of the mist, forward scattering, reach, froxel spread, ambient lighting of the mist, temporal smoothing | length: beyond it only the haze, bells clipped there (see the bell fade); same froxel count over a longer length: coarser far slices; temporal: smoother, can ghost | table | screenshot |
-| Lamp scattering | `vol_fog.lamp_energy` (`TrackLights.vol_gain`) × class `"vol"` | 1 × 1 (TR3 4, TR3 T 1.5) | ≥ 0 | how bright the lamps' bells are | high on a dark scene: a bright wall | table | picture luma `--volfog=0` vs 1 (TR3 900: +1.8 %) |
+| Lamp scattering | `vol_fog.lamp_energy` (`TrackLights.vol_gain`) × class `"vol"` | 1 × 1 (TR3 2, TR3 T 0.8) | ≥ 0 | how bright the lamps' bells are | high on a dark scene: a bright wall; the zone light makes them stand out more | table | picture luma `--volfog=0` vs 1 (TR3 900: +1.3 %) |
 | Bell fade | `vol_fog.lamp_near`, `.lamp_far` (`TrackLights.vol_near` / `vol_far`), `VOL_LAMP_MARGIN`, `VOL_LAMP_NEAR` | -1 = from length: far = length - 25 m, near = 0.7 × far (TR3 175 / 122.5 m) | m, near < far ≤ length - range | a lamp's bell grows from 0 at lamp_far to full at lamp_near (smoothstep of the camera distance) | × the pool's own distance fade (150 ... 250 m); far > length - 22 m: bells clipped again (pop-in) | table | single-lamp series (1.6 "Bell fade and length") |
 | Car lamp scattering | `CarLights.HEAD_VOL_FOG`, `REAR_VOL_FOG` | 0.15, 0.3 | ≥ 0 | low beam / rear light cones in the mist | at 1.0 the beams drown the lamps | constant | screenshot |
 | "Volumetric fog" slider | `volfog_k`, `VOL_FOG_K_MAX`, `add_post_controls` | 1.0 | 0 ... 3 (step 0.05) | × density; 0 = off | - | panel, `--volfog=<k>` | label shows the density |

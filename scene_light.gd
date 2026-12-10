@@ -84,9 +84,10 @@ const LIGHT_SCENE := {
 		],
 		# volumetric fog (VOL_FOG_DEFAULTS) in the valley only: × the valley zone's weight (zone 1, the same ramps).
 		# length 200 m (was 72: a lamp's bell appeared abruptly at ~80 m, farther lamps had none); the bells fade in
-		# from lamp_far 175 m to full at lamp_near 122.5 m (the defaults from length). lamp_energy 4 (was 8): picture
-		# at segment 900 +1.8 % over no volumetric fog (was +6.4 %), docs/LIGHTING.md 1.6
-		"vol_fog": {"zone": 1, "density": 0.004, "anisotropy": 0.3, "length": 200.0, "ambient_inject": 0.2, "lamp_energy": 4.0, "sun_energy": 4.0},
+		# from lamp_far 175 m to full at lamp_near 122.5 m (the defaults from length). lamp_energy 2 (8 at first, then 4;
+		# 2 since the zone light darkened the forest, which made the bells stand out more): picture at segment 900
+		# +1.3 % over no volumetric fog (was +6.4 %), docs/LIGHTING.md 1.6
+		"vol_fog": {"zone": 1, "density": 0.004, "anisotropy": 0.3, "length": 200.0, "ambient_inject": 0.2, "lamp_energy": 2.0, "sun_energy": 4.0},
 		"zone_light": {"zone": 1, "light": 0.8}},
 	"TR5": {"sun_rot": Vector3(-35, 0, 0)},  # the sun disc at x = 0 (mirrored: whole at heading 0, drawn at 22°); 35° = compromise between the drawn sun and brightness
 	"TR4": {"ambient": 0.6, "sun": 1.0, "haze": 0.0025, "haze_color": Color(0.11, 0.12, 0.15), "dark": true, "cockpit": 0.3},   # light guess, untuned; night city haze
@@ -128,9 +129,9 @@ const LIGHT_SCENE := {
 	"TR3/T": {"preset": "overcast", "dark": true, "head": 0.5, "sun_rot": Vector3(-6, -104, 0), "haze_color": Color(0.22, 0.21, 0.23),
 		"sun_color": Color(1.036, 0.776, 0.948), "ambient_color": Color(0.951, 0.835, 1.023),
 		# volumetric fog: the track's, with weaker lamp scattering (the dark scene made the lamps' bells a bright
-		# yellow wall at lamp_energy 8: picture +47 % brighter; 3 until the 200 m length, now 1.5: +10 % at segment
-		# 900); a variant's vol_fog replaces the track's as a whole
-		"vol_fog": {"zone": 1, "density": 0.004, "anisotropy": 0.3, "length": 200.0, "ambient_inject": 0.2, "lamp_energy": 1.5, "sun_energy": 4.0},
+		# yellow wall at lamp_energy 8: picture +47 % brighter; 3 until the 200 m length, then 1.5, now 0.8 with the
+		# zone light: +7.5 % at segment 900); a variant's vol_fog replaces the track's as a whole
+		"vol_fog": {"zone": 1, "density": 0.004, "anisotropy": 0.3, "length": 200.0, "ambient_inject": 0.2, "lamp_energy": 0.8, "sun_energy": 4.0},
 		"zone_light": {"zone": 1, "light": 0.85}},
 	"TR7/T": {"preset": "overcast", "dark": true, "head": 0.5, "sun_rot": Vector3(-18, -133, 0), "shadow_min": 0.0},  # keeps the flat overcast look (the author)
 }
