@@ -23,15 +23,16 @@ extends Node3D
 
 ## --- tuning ---
 ## Inverse distance attenuation: level = UNIT_SIZE / distance (0 dB at UNIT_SIZE m, -6 dB per doubling), at most
-## MAX_DB: 5 m about as loud as the player's own engine, 150 m about -25 dB (faint), nothing beyond MAX_DISTANCE.
-const UNIT_SIZE := 8.0
-const MAX_DB := 3.0
-const MAX_DISTANCE := 300.0
+## MAX_DB (flat up to about 14 m): 50 m about -10 dB, 100 m about -16 dB, 300 m about -25 dB, nothing beyond MAX_DISTANCE.
+## (Was 8 / 3 / 300: 50 m -16 dB, too quiet for a full-throttle sports car.)
+const UNIT_SIZE := 16.0
+const MAX_DB := 1.0
+const MAX_DISTANCE := 400.0
 ## Added to every voice (dB): the opponent's level against the player's 2D sounds.
 const VOLUME_DB := -3.0
 ## Air absorption: frequencies above the cutoff fall by up to FILTER_DB with the distance (Godot's defaults).
 const FILTER_CUTOFF_HZ := 5000.0
-const FILTER_DB := -24.0
+const FILTER_DB := -12.0
 ## Godot's Doppler (speed of sound 343 m/s, from the relative velocity of the body and the camera, both tracked per
 ## drawn frame: they move in _process). False = no pitch shift.
 const DOPPLER := true
