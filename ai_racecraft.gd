@@ -38,6 +38,9 @@
 ##   car's centre): on the throttle, no cap, the contact is accepted. Behind: lift (SQUEEZE_LIFT_DV, no brake); a
 ##   minimal brake impulse (SQUEEZE_BRAKE, SQUEEZE_BRAKE_TICKS) only for a strong squeeze (LIGHT_VLAT, LIGHT_DV,
 ##   CONTACT_LIGHT_J) or when the lift has not cleared it (SQUEEZE_LIFT_TICKS); one squeeze costs at most SQUEEZE_LOSS.
+##   An alongside plan that ended with its car ahead (no overlap) and pulling away: that car is not alongside again for
+##   SIDE_REARM_T while it stays ahead and faster (its lateral speed towards the AI crossing LIGHT_VLAT back and forth
+##   flipped the plan every few ticks, owner's log 2026-12-09); a car whose bumpers overlap again is alongside (rule 3).
 ## - Tuck-in (owner 2026-12-09, speed has priority; _tuck_check / _tuck_step): really alongside one car (rule 3) whose
 ##   place the AI's line needs, where the side path would go more than TUCK_OFF off the line in a corner and the AI does
 ##   not win the place by rule 1 before that: lift (at most TUCK_BRAKE on top) and drop in TUCK_GAP behind it, then follow
@@ -205,6 +208,9 @@ const SIDE_PASS := 2.0             # m: a pass target keeps the alongside limits
 const SIDE_SOON := 1.0             # s: a car ahead in a lane beside that will be alongside within this counts already
 const OWN_HYST := 0.5              # m: owner's rule 1 (the car ahead owns its line, _owns): a car the alongside rule keeps
                                    # clear of stays alongside until its front is this far behind the AI's centre
+const SIDE_REARM_T := 1.0          # s: an alongside plan that ended with its car ahead (no overlap) and faster than the AI:
+                                   # that car is not alongside as a cut-in again for this long while it stays so (no flip
+                                   # back from the merge back; overlapping bumpers again: alongside, rule 3)
 # --- moves
 const MOVE_ACCEL := 3.0            # m/s^2: lateral acceleration budget of the merges racecraft starts (rejoin: 2) ...
 const MOVE_GRIP := 0.9             # ... a pass up to this share of the grip left (strength x lateral limit - the line's curve)
@@ -484,6 +490,8 @@ var _pass_out := false             # the running PASS is over (ahead by owner's 
 var _pa_d := PackedFloat32Array()  # the running pass: its car's centre distance per tick (PASS_GAIN_T: the abort)
 var _cool_car: CarModel = null     # PASS_COOL_T: the car of the last aborted pass and the tick until it may be passed again
 var _cool_until := -1
+var _gone_car: CarModel = null     # SIDE_REARM_T: the car of the last alongside plan that ended with it pulling away ahead,
+var _gone_until := -1              # and the tick until which it is not a cut-in again (_side_bounds)
 var _d_seen := {}                  # CarModel -> Vector2(tick last seen, 1: behind the AI since): when it got ahead (_strict)
 var _strict := {}                  # CarModel -> true: it passed the AI (got ahead from behind, its rear past the AI's front)
                                    # or its pass was aborted; while it stays within the pass trigger's reach (_near) and
@@ -539,7 +547,7 @@ func reset() -> void:
 	sq_holds = 0; sq_lifts = 0; sq_brakes = 0; _sq_lift = 0; _sq_brk = 0; _sq_free = SQUEEZE_RESET
 	_ticks = 0; _air = 0; _replan = 0; _def_s = 0.0; _def_cend = NAN; _def_grip_on = false; _def_cap = false; _def_lock = null; _def_lock_f = NAN; def_d = 0.0; def_why = ""; _fl_car = null; _fl_tick = -10; _held_car = null; _held_tick = -10
 	_nogap = 0; _held_pass = false; _hu_car = null; _hu_tick = -10
-	_pa_d.clear(); _cool_car = null; _cool_until = -1; _d_seen.clear(); _strict.clear(); aborts = 0; _pass_out = false
+	_pa_d.clear(); _cool_car = null; _cool_until = -1; _gone_car = null; _gone_until = -1; _d_seen.clear(); _strict.clear(); aborts = 0; _pass_out = false
 	_block_reset(); blocks = 0; blk_tight = 0; blk_gravel = 0; blk_push = 0; push_ticks = 0; backs = 0
 	def_corners.clear(); _pp = {}; _lat_seen.clear(); _acc_seen.clear(); _rel_seen.clear(); _track.clear(); _trk_last = Vector2(-100.0, 0.0)
 	cap_add = 0.0; tucks = 0; tucked = 0; tk_why = ""; _tk_car = null; _tk_last = null
@@ -579,7 +587,7 @@ func _block_reset() -> void:
 func placed() -> void:
 	plan = Plan.NONE; plan_car = null; _pp = {}; plan_end = 0.0; _move_accel = 0.0
 	_def_s = 0.0; _def_cend = NAN; _def_grip_on = false; _def_cap = false; _def_lock = null; _def_lock_f = NAN
-	_replan = 0; _nogap = 0; _held_pass = false; _pass_out = false; _pa_d.clear(); _cool_car = null; _cool_until = -1
+	_replan = 0; _nogap = 0; _held_pass = false; _pass_out = false; _pa_d.clear(); _cool_car = null; _cool_until = -1; _gone_car = null; _gone_until = -1
 	_d_seen.clear(); _strict.clear()
 	_fl_car = null; _fl_tick = -10; _held_car = null; _held_tick = -10; _hu_car = null; _hu_tick = -10
 	_sq_lift = 0; _sq_brk = 0; _sq_free = SQUEEZE_RESET
@@ -846,6 +854,10 @@ func _side_bounds(ai: AiDriver, long := SIDE_LONG, pass_car: CarModel = null, ow
 		# gap that opened on the far side of the other car, case r)
 		if o.d > 0.0 and o.gap > BEHIND_GAP and closing < CLOSE_MIN \
 				and -(1.0 if o.lat > _my_lat else -1.0) * o.vlat <= LIGHT_VLAT: continue
+		# the car of an alongside plan that just ended with it ahead and pulling away (SIDE_REARM_T): not a cut-in again
+		# while it stays ahead without overlap and faster (2026-12-09, owner's log AL2 1389 ... 1402: its lateral speed
+		# towards the AI crossed LIGHT_VLAT back and forth, the plan flipped alongside / merge back 6 times in 13 ticks)
+		if o.car == _gone_car and _ticks < _gone_until and o.d > 0.0 and o.gap > 0.0 and o.v > v: continue
 		# a car ahead the AI is catching (closing by CLOSE_MIN), alongside only within SIDE_SOON by its closing (its bumper gap
 		# still above `long`): following / passing too. The path from the meeting on is kept clear of it by _blocker (follow
 		# cap, pass); the static limit over the next 1.5 s forbade the line to cross its lane behind it (AL2, 2026-12-08: held
@@ -1323,6 +1335,9 @@ func _maintain(ai: AiDriver, b: Dictionary) -> void:
 		return
 	if end and not _violates_line(ai, b):
 		var passed := plan_car if plan == Plan.PASS else null
+		# an alongside plan whose car is ahead now and pulling away: no flip back to it as a cut-in (SIDE_REARM_T)
+		if plan == Plan.SIDE and not o.is_empty() and o.d > 0.0 and o.gap > 0.0 and o.v > v:
+			_gone_car = plan_car; _gone_until = _ticks + roundi(SIDE_REARM_T * CarModel.TICK)
 		_set_plan(ai, Plan.NONE, 0.0, null, MOVE_ACCEL)
 		if plan == Plan.NONE: _replan = REPLAN_TICKS
 		# the car just passed is no attack yet: no defence against it until it dropped back (DEF_DROP) or got past
@@ -2553,9 +2568,10 @@ func _follow(ai: AiDriver, v: float) -> void:
 
 ## A plan's path off the racing line: its curve limits with a braking run-up (see the class description).
 func _path_cap(ai: AiDriver, v: float) -> void:
+	if plan == Plan.NONE: _merge_cap(ai, v); return
 	# a defence never costs speed by the pedals (owner 2026-12-08): a short lane change at MOVE_ACCEL on the approach;
 	# in / into a corner (owner's rule 2, 2026-12-09) its tighter line's curve limits apply, chosen within DEF_LOSS
-	if plan == Plan.NONE or (plan == Plan.DEFEND and not _def_grip_on): return
+	if plan == Plan.DEFEND and not _def_grip_on: return
 	var a := maxf(0.8 * ai.brake_eff(maxf(v, 1.0)), 2.0)
 	var horizon := minf(CarModel.POS_SCALE * v * v / (2.0 * a) + 20.0, 300.0)
 	var i := int(floorf(_f)) + 1
@@ -2588,6 +2604,34 @@ func _path_cap(ai: AiDriver, v: float) -> void:
 		d += ai.slen[n]; i += 1
 	path_cap = best
 	if best < INF: _set_cap(best, bdec, "path")
+
+## The merge back's path cap (2026-12-09): where a merge back holds its lateral (AiDriver.merge_held: the base swept away
+## from the car's side, the merge keeps the lateral it started at or the tarmac's edge), the curve of that lateral limits
+## the speed as a plan's path does (_path_cap; the braking run-up the same). Elsewhere a merge never costs speed (the
+## line's profile: the quintic's own curve is within REJOIN_ACCEL / MOVE_ACCEL).
+func _merge_cap(ai: AiDriver, v: float) -> void:
+	if ai.rj_len <= 0.0 or is_nan(ai.rj_x0): return
+	var a := maxf(0.8 * ai.brake_eff(maxf(v, 1.0)), 2.0)
+	var horizon := minf(CarModel.POS_SCALE * v * v / (2.0 * a) + 20.0, 300.0)
+	var i := int(floorf(_f)) + 1
+	var d := ai._line_dist(float(i)) - ai._line_dist(_f)
+	if ai.road.closed: d = fposmod(d, ai.cum[ai.road.count - 1] + ai.slen[ai.road.count - 1])
+	var best := INF; var bdec := 0.0
+	while d <= horizon:
+		if not ai.road.closed and i >= ai.road.count - 1: break
+		var n := ai.road.node(i)
+		var t := ai.merge_held(float(i))
+		if not is_nan(t):
+			var kt := k_lat(ai, i, t)
+			if absf(kt) > absf(ai.curv[n]) + 2e-4:
+				var vc := ai.v_curv_eff(kt, n)
+				var allow := sqrt(vc * vc + 2.0 * a * d / CarModel.POS_SCALE)
+				if allow < best:
+					best = allow
+					bdec = CarModel.POS_SCALE * maxf(v * v - vc * vc, 0.0) / (2.0 * maxf(d, 1.0)) if v >= allow - 0.5 else 0.0
+		d += ai.slen[n]; i += 1
+	path_cap = best
+	if best < INF: _set_cap(best, bdec, "merge")
 
 func _set_cap(c: float, dec: float, what: String) -> void:
 	if c < cap:
@@ -2630,7 +2674,7 @@ func _set_plan(ai: AiDriver, kind: Plan, t: float, c: CarModel, accel: float, pa
 	if kind != Plan.NONE: ai.lz_on = false
 	elif not is_nan(was): ai.lazy_resume(_f, was)
 	var nw := ai.base_shift(_f)
-	ai.rc_jump(_f, old.x - nw.x, old.y - nw.y, accel)
+	ai.rc_jump(_f, old.x - nw.x, old.y - nw.y, accel, kind == Plan.NONE)
 	moves += 1
 
 ## One line for main.gd's debug text (F3).

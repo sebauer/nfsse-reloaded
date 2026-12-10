@@ -404,6 +404,10 @@ brakes or lifts, and it neither ends the launch nor caps the throttle (`steer_co
     crash, when it put the car more than `REJOIN_TRIGGER` 1 m off: after a flight only what the flight moved the car is
     taken over (its error to the reference at the take-off stays to be pulled back), after a crash all of it;
   - a change of `offset` (and racecraft's plans, `rc_jump`): the reference stays where it is and merges to the new one.
+    Racecraft's merges are bounded (2026-12-09, owner's log AL2 381 ... 392, see "Racecraft", "Merge back"): they never
+    leave the tarmac (`_edges`) unless they start off it, and a plan's end (the merge back) never goes further from the
+    line than the lateral it starts at (`rj_x0`): where the line sweeps away from the car's side the reference holds
+    that lateral until the line arrives (`_rejoin_at` / `_merge_bounds`; the merge's own quintic otherwise unchanged).
   - Never the car's own drift (since 2026-12-07): the far-off capture (`REJOIN_FAR`, more than 3 m off at any time)
     is gone, and so is a landing capture of the error the car had before the take-off. Following the drift (understeer,
     a bank's pull) as the new reference took the car to the wall (TR4, AL3, CL3); now it keeps pulling back to the line
@@ -505,8 +509,9 @@ shoulder back to the line with the gentle `REJOIN_ACCEL` 2 m/s² over up to 400 
 ran off the road; the shoulder (`CarModel.shoulder_surface`: AL1 and most tracks grip 0.8 and 15 × the drag, TR1 20 ×
 the drag, AL3 grip 0.3, tracks from 4 on grip 1.2) costs up to 17 m/s at 220 km/h.
 
-- Every capture (`_capture`: start, recovery, contact, landing, crash, `offset`, racecraft's `rc_jump`) checks its merge
-  every 3 m (`_path_off_road`) against the road: the reference's centre at least `EDGE_MARGIN` 1.0 m inside the verges
+- Every capture of the driver's own (`_capture`: start, recovery, contact, landing, crash, `offset`) checks its merge
+  every 3 m (`_path_off_road`) against the road (racecraft's `rc_jump` since 2026-12-09 only the car's own place: a
+  racecraft merge that starts on the tarmac is kept on it instead, see "Racecraft", "Merge back"): the reference's centre at least `EDGE_MARGIN` 1.0 m inside the verges
   (`_edges`; the car's side at the verge line; the physics puts the car on the shoulder when its centre passes the
   verge). If it leaves the road (in practice: it starts off it), the merge becomes a **gravel exit** (`_exit`): a first
   stage, the same quintic, from the car's place and heading to the near edge of the usable range (`lat_lo` / `lat_hi`,
@@ -790,6 +795,35 @@ the reference at the car to the rejoin (`AiDriver.rc_jump`, the quintic merge of
 `MOVE_ACCEL` (3 m/s²; `SIDE_ACCEL` 6 for moves away from a car alongside; a pass as hard as it must be, below). Why not `offset`: `offset` is relative
 to the racing line, and the line swings over the whole road on the straights (AL1 nodes 470 ... 560: +3.3 to −3.7
 m), so a constant offset does not hold a place beside a car; `offset` is still added under no plan.
+**Merge back** (owner's log 2026-12-09, AL2 381 ... 392: the player passed on the right, the AI alongside left of its
+line at the right edge; at the alongside plan's end the line swept to the left edge while the merge's shift (≈ −5 m)
+decayed slowly, so line + shift ran 7.5 m left; `_capture` saw a merge path off the road and made it a gravel exit,
+which is never clamped: the AI went off the tarmac at 35 m/s into the barrier, 35 → 25 m/s). Since then:
+- `rc_jump` hands the jump against the old base (`_rejoin_at(f, da, dm)`: the running merge's bounded shift) and
+  `_capture(..., racecraft = true)` makes a gravel exit only when the car's own place is off the road (`_off_road`);
+- every racecraft merge is bounded by the tarmac (`_edges`, `EDGE_MARGIN` inside the verges) where it would leave it;
+- a plan's end (`_set_plan` to no plan: pass, alongside, defend, tuck-in, push) is a **merge back**: it never goes
+  further from the line than the lateral it starts at (`rj_x0`, the quintic's own overshoot included): where the line
+  sweeps away from the car's side the reference holds that lateral (along the road, its curve `k_lat`) until the line
+  arrives, then follows the merge / the line. Never towards the gravel; the gravel stays only for blocked-road stage 2
+  and a car already off the tarmac (gravel exit, unchanged);
+- the speed plans along the held path: `_merge_cap` (`AiDriver.merge_held`) limits it by the held lateral's curve as a
+  plan's path cap does (`why` "merge");
+- `SIDE_REARM_T` 1 s: an alongside plan that ended with the car ahead and pulling away (faster than the AI) does not
+  start again against the same car for this long while it stays ahead and faster (the log flipped alongside / merge
+  back 6 times in 13 ticks: its lateral speed towards the AI crossed `LIGHT_VLAT` back and forth). Overlapping bumpers
+  again (`BEHIND_GAP`) are alongside at once (rule 3 unchanged).
+- Found (plan paths): the side / beside paths (`_pn` "pr") are clamped to `_edges` (tarmac − 1 m), pass candidates to
+  `lat_lo` / `lat_hi` (verge − `LINE_MARGIN`), the constant-lateral side and squeeze lanes to `_room` / `_edge_room`
+  (tarmac), defend to `_room`; only blocked-road stage 2 uses the walls (`wall_edges`). "Clamped to the road" meant the
+  tarmac there; the merges between plans were the unclamped part.
+- Replay of the owner's log after the fix (`verify/replay_log.gd`, marker 1, ±4 s): no flip back (plan changes in the
+  window 3), the AI at most 3.3 m left (tarmac edge 4 m, verge 5 m), no shoulder, no wall; its speed still drops to
+  24.6 m/s (log 25.0): after evading the player's cut across its nose it moves out at about 6 m/s across, the held
+  reference turns it with the road at the outside of the right-hander's exit, and the throttle's friction circle
+  (`THR_U0` / `THR_U1`) lifts for about 0.6 s with the front sliding. Open (owner): start the hold where the car's
+  outward motion can be stopped (lateral speed aware) instead of at its lateral.
+
 **In the air, crashed, at the start** (`hold`, launching) racecraft does nothing: no perception, no moves, no cap.
 A plan running then (since 2026-12-09):
 - over a **hop** of fewer than `REJOIN_AIR_TICKS` 4 ticks in the air it **stays**, frozen: the reference keeps the
@@ -1610,6 +1644,7 @@ in the 60 s. The other cases (`verify/ai_racecraft.gd`): a ... m unchanged in ou
 | `SIDE_MARGIN` / `SIDE_EXTRA` | 0.6 / 0.3 m | alongside: gap kept at least; added when the rule moves the target |
 | `SIDE_LONG` / `SIDE_SOON` | 3 m / 1 s | alongside: bumper gap; a car ahead in a lane beside that is alongside within this (a car behind: only once its front reaches the AI's centre, rule 1) |
 | `OWN_HYST` | 0.5 m | rule 1: a car the alongside rule keeps clear of stays alongside until its front is this far behind the AI's centre |
+| `SIDE_REARM_T` | 1 s | an alongside plan ended with the car ahead and pulling away: not alongside again against it for this long while it stays ahead and faster (overlapping bumpers: at once, rule 3) |
 | `MOVE_ACCEL` / `SIDE_ACCEL` | 3 / 6 m/s² | lateral budget of the merges racecraft starts (a pass: at least) / of moves away from a car alongside |
 | `MOVE_GRIP` | 0.9 | a pass merge up to this share of the grip the line's curve leaves (strength × lateral limit − curve) |
 | `HURRY` | 0.9 | a running pass merge is made harder when that shortens it below this share of the rest |

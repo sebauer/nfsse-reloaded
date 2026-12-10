@@ -242,6 +242,12 @@ static reading, not checked by emulation or in the game.
   `TUCK_BRAKE`, `TUCK_PROG_T` / `TUCK_PROG` (a car that slows with it: it gives up after 0.5 s). Confirmed to stay
   (owner 2026-12-09): a passed car still overlapping the AI's rear keeps `DEF_ROOM`; an aborted pass beside a car hands
   over to the alongside rule.
+  (I) merge back (owner's log 2026-12-09, AL2 381 ... 392; docs/AI_DRIVER.md "Merge back", case mb): pass the AI on
+  the right on AL2 after node 375 (its line at the right edge) so it stays alongside on your left, then pull ahead and
+  cut left across its nose where the line sweeps to the left edge (384 ...): it must not run to the left gravel /
+  barrier (before: 7.5 m left, 35 -> 25 m/s), it holds its lateral until the line arrives, and the plan must not flip
+  alongside / merge back (`SIDE_REARM_T` 1 s). Watch its speed there: in the replay it still lifted for about 0.6 s
+  (friction circle) after evading your cut (24.6 m/s at the lowest); say whether that is acceptable.
 - [ ] To check in the game (owner): racecraft against the player: passes (`PASS_MARGIN` 0.5 m since 2026-12-08, the pass a
   shifted racing line, `MOVE_ACCEL` 3 m/s²,
   `PASS_TRIGGER_T` 3 s), tight following (`FOLLOW_GAP` 1 m, `FOLLOW_REACT` 0.2 s; 2026-12-08: no fixed gap, brakes only

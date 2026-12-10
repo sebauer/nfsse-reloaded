@@ -34,14 +34,18 @@
 ##   contacts (contact()), after a flight (what the flight moved the car) or a crash more than REJOIN_TRIGGER off, and
 ##   when `offset` changes (racecraft too). The car's own drift is never captured. Speed before the exact line: the
 ##   profile stays the line's, merging never brakes or lifts. A light car-to-car contact (CONTACT_LIGHT_J) captures
-##   nothing: the car holds its track.
+##   nothing: the car holds its track. Racecraft's merges (rc_jump, 2026-12-09) are bounded (_rejoin_at): they never
+##   leave the tarmac (_edges) unless they start off it, and a plan's end (merge back) is monotone towards the line in
+##   road lateral: never beyond the lateral it started at (+ the quintic's own small overshoot); where the line sweeps
+##   away it holds that lateral until the line comes back. The driver's own captures are unchanged.
 ## - Lazy line (Reloaded's own, `lazy`, 2026-12-08): where the profile leaves the car at full throttle the reference's base
 ##   is the side the car is on (the grid place, a pass's lane, the line where it runs along the road), not the line; a
 ##   window before the first node that needs the line (a corner or its braking at the speed the car will have there, a
 ##   flight, the road's curve at that side, the usable range) blends it onto the line with the rejoin's quintic and
 ##   budget, ending at that node. The profile stays the line's.
-## - Gravel exit (Reloaded's own): a merge that would run off the road (EDGE_MARGIN inside the verges; e.g. from a car
-##   pushed onto the shoulder) is planned in two stages: off the shoulder to the edge of the usable range with a large
+## - Gravel exit (Reloaded's own): a merge that starts off the road (EDGE_MARGIN inside the verges; e.g. from a car
+##   pushed onto the shoulder; the driver's own captures also when their path runs off it further on) is planned in
+##   two stages: off the shoulder to the edge of the usable range with a large
 ##   share of the grip there (EXIT_GRIP of the shoulder's), then the soft merge to the line. The reference is clamped
 ##   to the road every tick except during that first stage; on the shoulder the throttle is lifted only as far as the
 ##   lateral grip needs it (EXIT_U_LIFT).
@@ -268,6 +272,10 @@ var rj_len := 0.0                  # merge length (m); 0 = no merge running
 var rj_end := 0.0                  # shift at the end of the merge (m; 0 = the line; else a gravel exit's first stage
                                    # ends here at the usable range's edge, then the soft merge from there)
 var rj_exit := false               # a gravel exit's first stage runs (starts off the road: not clamped to the edges)
+var rj_rc := false                 # a racecraft merge (rc_jump): kept on the tarmac (_rejoin_at) unless it starts off it
+var rj_x0 := NAN                   # a merge back (a plan's end): the road lateral (m right of the node line) it never goes
+                                   # beyond, away from its base: where it started + the quintic's own overshoot (NAN: none)
+var rj_side := 0.0                 # the side of the base it started on (-1 left, +1 right)
 var _ref_clamped := false          # the reference stood at an edge this tick (EDGE_MARGIN)
 var _touch := 0                    # ticks left after any car-to-car contact (contact()): the yaw trim does not integrate
 var rejoins := 0                   # captures since restart (the start, pushes off the line, offset changes)
@@ -1176,9 +1184,11 @@ func _eff_for_curv(k: float, v: float) -> float:
 
 ## Racecraft (ai_racecraft.gd) changed its plan: the reference at fractional node f jumped by -da (m) and its slope by
 ## -dm; the rejoin takes the car from where the reference was onto the new one, within the lateral budget `accel`.
-func rc_jump(f: float, da: float, dm: float, accel: float) -> void:
-	var rj := _rejoin_at(f)
-	_capture(f, rj.x + da, rj.y + dm, car.v_long, false, accel)
+## `back`: a plan's end (the merge back to the line or the lazy side): it also holds the lateral it starts at where its
+## base sweeps away (_rejoin_at).
+func rc_jump(f: float, da: float, dm: float, accel: float, back := false) -> void:
+	var rj := _rejoin_at(f, da, dm)               # the running merge's shift against the old base (its bound)
+	_capture(f, rj.x + da, rj.y + dm, car.v_long, false, accel, true, back)
 
 ## Racecraft's blocked-road moves (AiRacecraft._block_merge): the rest of the running merge at fractional node f done
 ## within `len` m instead (taken over where it is: the shift and its slope at f; no jump of the reference).
@@ -1241,15 +1251,36 @@ func _rejoin_update(f: float, err0: float, psi0: float, v: float) -> Vector3:
 ## past the capture place). No merge below REJOIN_MIN.
 ## If that merge would run off the road (the reference closer than EDGE_MARGIN to a verge or beyond it, e.g. a car put
 ## onto the shoulder by a contact, a landing, a crash), it is a gravel exit instead (_exit).
-func _capture(f: float, a: float, m: float, v: float, count := true, accel := REJOIN_ACCEL) -> void:
-	rj_end = 0.0; rj_exit = false
+func _capture(f: float, a: float, m: float, v: float, count := true, accel := REJOIN_ACCEL, racecraft := false,
+		back := false) -> void:
+	rj_end = 0.0; rj_exit = false; rj_rc = false; rj_x0 = NAN; rj_side = 0.0
 	if absf(a) < REJOIN_MIN and _off_road(f, a) == 0: rj_len = 0.0; return
 	var len := clampf(maxf(absf(v), REJOIN_V_MIN) * sqrt(REJOIN_K * absf(a) / accel), REJOIN_LEN_MIN, REJOIN_LEN_MAX)
 	var mmax := (2.0 if m * a < 0.0 else 0.5) * absf(a) / len
 	rj_amp = a; rj_slope = clampf(m, -mmax, mmax); rj_f0 = f; rj_len = len
 	if count: rejoins += 1
-	var side := _path_off_road(f)
-	if side != 0: _exit(f, a, m, v, side)
+	# the driver's own captures (start, recovery, contact, landing, crash, `offset`): a gravel exit when the merge runs off
+	# the road anywhere (in practice: it starts off it), else the plain quintic (the inputs clamp it to the road)
+	if not racecraft:
+		var off := _path_off_road(f)
+		if off != 0: _exit(f, a, m, v, off)
+		return
+	# racecraft's plan changes (rc_jump; owner 2026-12-09: never the gravel, also for a merge back): a gravel exit only
+	# when the reference starts off the road (a car already on the shoulder); a merge that starts on the tarmac stays on
+	# it (_rejoin_at). Before, its path leaving the road further on made it an exit, whose first stage is not clamped:
+	# AL2 389, a merge back from 3.6 m left of the line while the line swept 6.6 m to the left ran to 7.5 m left, 2.5 m
+	# onto the gravel (owner's log)
+	var side := _off_road(f, a)
+	if side != 0: _exit(f, a, m, v, side); return
+	rj_rc = true
+	# a merge back (`back`) never moves away from its base beyond where it started (+ the quintic's own overshoot, a
+	# slope away from the base: at most about 4 % of |a|)
+	if not back: return
+	rj_side = signf(a)
+	var over := 0.0
+	for k in range(1, 17):
+		over = maxf(over, rj_side * _quintic(len * k / 16.0).x - absf(a))
+	rj_x0 = _ref_base(f) + a + rj_side * over
 
 ## The gravel exit (docs/AI_DRIVER.md "Gravel exit"): from shift `a` (slope `m`) at node f to the near edge of the
 ## usable range (lat_lo / lat_hi: the verges less LINE_MARGIN; `side` -1 = off on the left, +1 right) with the exit
@@ -1270,7 +1301,8 @@ func _exit(f: float, a: float, m: float, v: float, side: int) -> void:
 	if absf(end) < REJOIN_MIN: end = 0.0
 	var amp := a - end
 	var mmax := (2.0 if m * amp < 0.0 else 0.5) * absf(amp) / len
-	rj_amp = a; rj_end = end; rj_slope = clampf(m, -mmax, mmax); rj_f0 = f; rj_len = len; rj_exit = true
+	rj_amp = a; rj_end = end; rj_slope = clampf(m, -mmax, mmax); rj_f0 = f; rj_len = len; rj_exit = true; rj_x0 = NAN
+	rj_rc = false
 
 ## Lateral budget of a gravel exit at speed v (m/s^2): EXIT_GRIP x (strength x the calibrated lateral limit x the grip
 ## of the surface the car is on x CarModel.grip_scale - the line's largest curve over the next EXIT_CURVE_T x v^2), at least
@@ -1359,11 +1391,65 @@ func _edge_shift(f: float, t: float) -> Vector3:
 	var r0 := t - _ref_base(f); var r1 := t1 - _ref_base(f1)
 	return Vector3(r0, (r1 - r0) / 3.0, 0.0)
 
-## [r, dr/dd, d2r/dd2] of the running merge at fractional node f (zero when none runs or it is done).
-func _rejoin_at(f: float) -> Vector3:
+## [r, dr/dd, d2r/dd2] of the running merge at fractional node f (zero when none runs or it is done), bounded
+## (owner 2026-12-09, a merge back after a plan ran the AI onto the gravel: the merge's shift decays slowly while the
+## base sweeps away from the car's side, so line + shift went further out than the car was). Racecraft's merges only
+## (rj_rc; the driver's own captures: the plain quintic, a path off the road is a gravel exit as before):
+## - a merge back (rj_x0 set, a plan's end) monotone towards the base in road lateral: never beyond rj_x0 (where it started + the quintic's own overshoot)
+##   on its side; where the base itself comes over to that side and further, the base (the line arrives);
+## - on the tarmac: within _edges, unless the base itself lies beyond (an `offset`; the inputs' clamp handles that),
+##   except a gravel exit's first stage (starts off the road).
+## Where a bound holds, the shift puts the reference at that road lateral (its slope from 3 m ahead) and its curvature
+## term makes the feed-forward the curve of a path at that lateral (AiRacecraft.k_lat), as the edge clamp in inputs().
+## `db` / `dm`: the base the bound is taken against is the current one + db (+ dm per m of line ahead): rc_jump's old
+## base (racecraft changes the plan before it hands over the jump).
+func _rejoin_at(f: float, db := 0.0, dm := 0.0) -> Vector3:
 	if rj_len <= 0.0: return Vector3.ZERO
 	var d := _rj_dist(f)
 	if d >= rj_len: return Vector3(rj_end, 0.0, 0.0)
+	var q := _quintic(d)
+	if rj_exit or not rj_rc: return q
+	var base := _ref_base(f) + db
+	var lh := _merge_bounds(f, base)
+	var x := base + q.x
+	var side := 0.0
+	if x < lh.x: side = -1.0
+	elif x > lh.y: side = 1.0
+	else: return q
+	var t := lh.x if side < 0.0 else lh.y
+	if t == base: return Vector3.ZERO                          # the base came over to the merge's side: on it
+	var f1 := AiRacecraft._f_ahead(self, f, 3.0)
+	var b1 := _ref_base(f1) + db + 3.0 * dm
+	var lh1 := _merge_bounds(f1, b1)
+	var r0 := t - base
+	var r1 := (lh1.x if side < 0.0 else lh1.y) - b1
+	return Vector3(r0, (r1 - r0) / 3.0, _curv_at(f) - base_shift(f).z - rc.k_lat(self, road.node(int(floorf(f))), t))
+
+## Read-only (racecraft's path cap): where a merge back (rj_x0) is held by its bound at fractional node f, the road
+## lateral it holds (the lateral it started at, or the tarmac's edge); NAN where it runs free or follows its base.
+func merge_held(f: float) -> float:
+	if rj_len <= 0.0 or not rj_rc or is_nan(rj_x0) or rj_exit: return NAN
+	var d := _rj_dist(f)
+	if d < 0.0 or d >= rj_len: return NAN
+	var base := _ref_base(f)
+	var lh := _merge_bounds(f, base)
+	var x := base + _quintic(d).x
+	var t := lh.x if x < lh.x else (lh.y if x > lh.y else NAN)
+	return NAN if t == base else t
+
+## The bounded merge's range [lo, hi] (road lateral, m right of the node line) at fractional node f with the base
+## `base` there: the tarmac (_edges, or the base where that lies beyond them) and the merge's own bound (rj_x0 on the
+## side it started on, or the base where that is further over).
+func _merge_bounds(f: float, base: float) -> Vector2:
+	var e := _edges(f)
+	var lo := minf(e.x, base); var hi := maxf(e.y, base)
+	if not is_nan(rj_x0):
+		if rj_side < 0.0: lo = maxf(lo, minf(rj_x0, base))
+		elif rj_side > 0.0: hi = minf(hi, maxf(rj_x0, base))
+	return Vector2(lo, hi)
+
+## The merge's quintic itself at line distance d from the capture place: [r, dr/dd, d2r/dd2].
+func _quintic(d: float) -> Vector3:
 	var l := rj_len
 	var t := clampf(d / l, 0.0, 1.0)
 	var t2 := t * t; var t3 := t2 * t; var t4 := t3 * t; var t5 := t4 * t
