@@ -3,7 +3,7 @@
 ## SkidMarks, the player's condition and look; kept on a player-only reset). Car lights as the player's
 ## (`lights`, car_lights.gd: beams, tail / brake glow, lens glow, red road light; the same "Headlights" settings, its own
 ## Auto tunnel switch from its own segment; beam shadows only near the camera, CarLights.shadow_lod; main.gd
-## _car_lights calls step_lights). Engine, wind and tyre sounds in 3D (opponent_sound.gd, `sound`, after load_sound; its
+## _car_lights calls step_lights). Engine, wind, tyre and crash sounds in 3D (opponent_sound.gd, `sound`, after load_sound; its
 ## horn: main.gd, CarSound.ai_horn); car-to-car collisions with the player (car_collision.gd; main.gd ticks both cars in lockstep). With the
 ## race simulation on it waits for the start (race clock 310, as the game's opponents, 0x7d0a7: just past the green
 ## light at 300).
@@ -31,7 +31,7 @@ var humans: Array = []             # CarModel: the human drivers' cars (the horn
 var defend := AiRacecraft.DEFEND_DEFAULT   # racecraft: defend the inside before corners (race setup, --nodefend)
 var skids: SkidMarks               # main.gd's skid marks (shared by every car); null: none
 var skid_key := "opp%d" % get_instance_id()   # this car's live strips in `skids` (never the player's key)
-var sound: OpponentSound           # engine, wind and tyres in 3D (load_sound); null = none
+var sound: OpponentSound           # engine, wind, tyres and crashes in 3D (load_sound); null = none
 
 signal restarted                   ## after restart(): back on the grid (main.gd's drive log records the start state)
 
@@ -53,7 +53,7 @@ func load_car(pbs: Dictionary) -> String:
 	box.mesh = bm; box.position.y = 0.6; add_child(box)
 	return "Opponent %s: no 3D model, box placeholder" % car.car_name
 
-## Loads the engine, wind and tyre sounds of the car (opponent_sound.gd; after load_car). Returns "" or why they stay
+## Loads the engine, wind, tyre and crash sounds of the car (opponent_sound.gd; after load_car). Returns "" or why they stay
 ## silent (no sound export, no bank for the car).
 func load_sound() -> String:
 	if sound == null:

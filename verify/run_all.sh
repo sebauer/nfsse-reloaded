@@ -37,7 +37,8 @@
 #   the wrong way: facing the road again within 15 s, on the tarmac, no walls, no contact, no recovery),
 #   race setup popup (race_setup.gd, on the test ground and on AL1: Duel creates the opponent, strength / rubber band
 #   changes keep it, Time trial removes it, Cancel Race ends the race simulation),
-#   opponent sound (opponent_sound.gd: every racer's bank loads, engine crossfade, squeal; on AL1 the opponent's 3D
+#   opponent sound (opponent_sound.gd: every racer's bank loads, engine crossfade, squeal; the crash
+#   sounds' slots from hand-set flags, the squeal's SQUEAL_DB; on AL1 the opponent's 3D
 #   voices run and main.gd's camera is the listener with Doppler tracking).
 #   ai_drive / ai_start / ai_line FAIL (with a "SKIP ... (missing ...)" line) when a track or car they need is not exported.
 #   --emu (or automatically when the venv verify/emu/out/venv exists and NFS.EXE is found):

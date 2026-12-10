@@ -1,8 +1,9 @@
 extends SceneTree
-# The opponent's 3D engine / wind / tyre sounds (opponent_sound.gd), headless (no mixer: values only, nothing heard).
+# The opponent's 3D engine / wind / tyre / crash sounds (opponent_sound.gd), headless (no mixer: values only, nothing heard).
 # 1. Every racer car (CarSound.AI_HORN_BANK) loads its bank and the collision bank (engine slots 1 / 2, wind 41, tyres
 #    38 / 40 / 42 / 43) and, driven on AL1 (full throttle, lift, hard steering at 60 game units), plays both engine loops with the
 #    crossfade (on louder on throttle, off louder lifted) and squeals at least once.
+#    Then the crash sounds and the squeal level (_crash, 3. below).
 # 2. With main.gd args (`-- --track=AL1 --opponent=DVIPER [--cam=0]`): after 90 drawn frames the opponent's engine
 #    voices run (without a track: silent, the opponent stands hidden), and the root viewport's listener is main.gd's camera with Doppler tracking (the mirror's SubViewport
 #    is no listener).
@@ -14,12 +15,67 @@ var ok := true
 func _initialize() -> void:
 	for id: String in CarSound.AI_HORN_BANK:
 		ok = _car(id) and ok
+	ok = _crash() and ok
 	if "--opponent=" in " ".join(OS.get_cmdline_user_args()):
 		var sc: PackedScene = load(ProjectSettings.get_setting("application/run/main_scene"))
 		main = sc.instantiate()
 		root.add_child(main)
 	else:
 		_end()
+
+## 3. Crash sounds and squeal level (DVIPER on AL1, the flags set by hand on a standing car, no car tick): each flag
+##    starts its slot once (wall 35, prop 33, landing 37, crash mode type 2 with impact 5 -> 36, type 4 -> 37), none
+##    with the flags clear; four hits at once fill the 4 voices, a fifth cuts the oldest; a front squeal is SQUEAL_DB below
+##    the same level without it.
+func _crash() -> bool:
+	var car := CarModel.new()
+	car.load_pbs(JSON.parse_string(FileAccess.get_file_as_string("res://cars/DVIPER.json")))
+	car.set_track(TrackRoad.load_json("res://tracks/AL1/AL1_road.json"))
+	var s := OpponentSound.new(); root.add_child(s); s.car = car
+	var err := s.load_car("DVIPER")
+	var res := []
+	var clear := func() -> void:
+		car.wall_crash = 0.0; car.prop_hit = -1; car.landed = false; car.landing = 0.0
+		car.crash_sound = 0; car.crash_impact = 0.0
+	var cases := [["wall", 35], ["prop", 33], ["land", 37], ["crash2", 36], ["crash4", 37]]
+	var good := err == ""
+	for c: Array in cases:
+		clear.call()
+		match c[0]:
+			"wall": car.wall_crash = 10.0; car.wall_crash_side = 1
+			"prop": car.prop_hit = 3
+			"land": car.landed = true; car.landing = 5.0
+			"crash2": car.crash_sound = 2; car.crash_impact = 5.0
+			"crash4": car.crash_sound = 4; car.crash_impact = 5.0
+		s.tick(127)
+		var got := s.last_crash.duplicate()
+		clear.call(); s.tick(127)
+		var after := s.last_crash.duplicate()
+		res.append("%s %s/%s" % [c[0], got, after])
+		good = good and got == [c[1]] and after.is_empty()
+	# four hits at once fill the 4 voices, the next one cuts the oldest (the first wall hit)
+	s.reset()
+	car.wall_crash = 10.0; car.prop_hit = 3; car.landed = true; car.crash_sound = 2; car.crash_impact = 5.0
+	s.tick(127)
+	car.prop_hit = -1; car.landed = false; car.crash_sound = 0
+	s.tick(127)
+	var st: Dictionary = s.state()
+	var pool: Array = st.get("crash", [])
+	var slots_now := pool.map(func(d: Dictionary) -> int: return d.slot)
+	var pool_ok := s.last_crash == [35] and slots_now == [35, 33, 37, 36] and s.crash[0].started > s.crash[3].started
+	clear.call()
+	# squeal level: front slide 1.0 with and without SQUEAL_DB on the same voice
+	s.reset(); car.slide_f = 1.0; car.slide_r = 0.0
+	s.tick(127)
+	var db_sq: float = s.front.player.volume_db
+	s._play(s.front, s.front.slot, s.front.vol, s.front.pitch)
+	var db_plain: float = s.front.player.volume_db
+	var sq_ok := s.front.slot > 0 and absf(db_plain - db_sq + OpponentSound.SQUEAL_DB) < 0.01
+	good = good and pool_ok and sq_ok
+	print("%s crash sounds: load '%s', %s, pool %s %s, squeal %.1f dB vs %.1f dB" % ["PASS" if good else "FAIL", err,
+		", ".join(res), slots_now, pool_ok, db_sq, db_plain])
+	s.queue_free()
+	return good
 
 func _car(id: String) -> bool:
 	var car := CarModel.new(); car.start_in_gear = true; car.steer_input = false
