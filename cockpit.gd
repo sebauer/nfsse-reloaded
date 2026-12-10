@@ -53,13 +53,19 @@ var _gear_from := 0            # car +0x41d: the gear before the last change (0x
 ## The needles are backlit: they dim only COCKPIT_INSTR_DIM of the way and keep no tint. The mirror is not touched.
 ## Without a measurement (--headless / dummy renderer, the first frames after the probe was switched on) the light
 ## falls back to probe_ref of the current scene light: the same quad without shadows and lamps.
-## Panel "Cockpit light" (strength, 0 = exactly the old picture, probe off) and "Cockpit lamp light" (× the lamps' share).
+## The measured light f (per channel, 0 ... 1) is compressed before it reaches the art: dash = 1 - range × (1 - f)
+## (lerp(1, f, range)), so the swing shrinks to `range` of the measured one and the tint with it: range 0.45 keeps a
+## tunnel (f ~0.3) at ~0.69 and total darkness at 0.55, open sun stays exactly 1 (the painted art). The full measured
+## swing (range 1) looked far too wide in the game (Sebastian, CY1 / CY2, 2026-12-10).
+## Panel "Cockpit light" (strength, 0 = exactly the old picture, probe off), "Cockpit light range" (range_k, the
+## compression above) and "Cockpit lamp light" (× the lamps' share).
 ## All values are Reloaded guesses (untuned), none from the EXE.
 ## Default factor of a dark scene (LIGHT_SCENE "dark": every T variant, TR3, TR4, TR7) on the sun / ambient part of the
 ## light; a LIGHT_SCENE "cockpit" field replaces it (TR3, TR4, TR7: their night scenes are lit by a day sun). The lamps
 ## are not scaled by it. A scene mood knob, not light transport: the measurement cannot know that TR4's sun is "night".
 const COCKPIT_DARK := 0.75
-## Share of the light colour's hue kept (0 = grey light, 1 = the full sun / ambient / lamp colour).
+## Share of the light colour's hue kept (0 = grey light, 1 = the full sun / ambient / lamp colour). The range
+## compression scales the remaining tint by range_k again (0.6 × 0.45: ~27 % of the hue at the default).
 const COCKPIT_TINT := 0.6
 ## The backlit needles dim this part of the way the dashboard dims (0 = never, 1 = like the dashboard).
 const COCKPIT_INSTR_DIM := 0.15
@@ -88,10 +94,15 @@ const PROBE_TAU := 0.0
 
 static var light_strength := 1.0   # "Cockpit light" (--cockpitlight=<k>, 0 ... 1; 0 = the unlit picture of before)
 static var lamp_k := 1.0           # "Cockpit lamp light" (--cockpitlamps=<k>, 0 ... COCKPIT_LAMP_MAX)
+## "Cockpit light range" (--cockpitrange=<k>, 0 ... 1): share of the measured swing the dashboard follows
+## (0 = always the original art, 1 = the full measured light)
+const COCKPIT_RANGE := 0.45
+static var range_k := COCKPIT_RANGE
 static var light_label: Label      # "Cockpit light" label: shows the current factor
 var dash_mod := Color.WHITE        # modulate of the dashboard, wheel, gauge faces, digits, radar, gear lever (update_light)
 var instr_mod := Color.WHITE       # modulate of the needles only (backlit)
-var light_now := Color.WHITE       # the full light colour before the strength (label, verify)
+var light_now := Color.WHITE       # the full light colour before the range and the strength (label, verify)
+var light_dash := Color.WHITE      # light_now compressed by range_k (= dash_mod at "Cockpit light" 1; label, verify)
 var probe_sun := Color.BLACK       # last measurement / ref: the "sun" quad (sun + ambient) (verify)
 var probe_lamps := Color.BLACK     # last measurement / ref: "all" - "sun" (pool and car lights) (verify)
 var probe_read_us := 0            # time the last get_image of the probe took (µs, verify; Compatibility only)
@@ -501,14 +512,17 @@ func update_light(dt: float, sl: SceneLight, cam: Camera3D) -> void:
 	c.a = 1.0
 	light_now = c if snap or PROBE_TAU <= 0.0 else light_now.lerp(c, 1.0 - exp(-dt / PROBE_TAU))
 	light_now.a = 1.0
+	# range compression: 1 - range × (1 - f) per channel (brightness and tint alike; sun 1 stays 1)
+	light_dash = Color.WHITE.lerp(light_now, clampf(range_k, 0.0, 1.0)); light_dash.a = 1.0
 	if light_strength > 0.0:
 		var s := clampf(light_strength, 0.0, 1.0)
-		dash_mod = Color.WHITE.lerp(light_now, s)
-		var iy := 1.0 - (1.0 - _lum(light_now)) * COCKPIT_INSTR_DIM * s
+		dash_mod = Color.WHITE.lerp(light_dash, s)
+		var iy := 1.0 - (1.0 - _lum(light_dash)) * COCKPIT_INSTR_DIM * s
 		instr_mod = Color(iy, iy, iy)
-	if light_label != null and absf(_lum(light_now) - _label_lum) > 0.005:
-		_label_lum = _lum(light_now)
-		light_label.text = "Cockpit light × %.2f (now %.2f%s)" % [light_strength, _label_lum, "" if probe_ok else ", no probe"]
+	if light_label != null and absf(_lum(light_dash) - _label_lum) > 0.005:
+		_label_lum = _lum(light_dash)
+		light_label.text = "Cockpit light × %.2f (light %.2f, dash %.2f%s)" % [light_strength, _lum(light_now), _label_lum,
+				"" if probe_ok else ", no probe"]
 	if not on: return
 	# the probe for this frame: PROBE_POS in the camera's frame, normal = up tilted PROBE_TILT_DEG back to the driver
 	var b := cam.global_transform.basis.orthonormalized()
@@ -525,12 +539,14 @@ func update_light(dt: float, sl: SceneLight, cam: Camera3D) -> void:
 	if _probe_due: _probe_frames += 1
 
 ## Game panel, section "Lights, glow & post" (Reloaded only): "Cockpit light" (light_strength 0 ... 1, default 1,
-## --cockpitlight=<k>; 0 = the dashboard exactly as the game draws it) and "Cockpit lamp light" (lamp_k 0 ...
+## --cockpitlight=<k>; 0 = the dashboard exactly as the game draws it), "Cockpit light range" (range_k 0 ... 1,
+## default COCKPIT_RANGE, --cockpitrange=<k>: share of the measured swing) and "Cockpit lamp light" (lamp_k 0 ...
 ## COCKPIT_LAMP_MAX, default 1, --cockpitlamps=<k>: × the measured lamp light). --cockpitprobe=<n>: the probe renders
 ## every n-th frame (default 1; 0 = probe off, the unshadowed fallback).
 static func add_controls(box: VBoxContainer) -> void:
 	for a in OS.get_cmdline_user_args():
 		if a.begins_with("--cockpitlight="): Cockpit.light_strength = clampf(float(a.substr(15)), 0.0, 1.0)
+		if a.begins_with("--cockpitrange="): Cockpit.range_k = clampf(float(a.substr(15)), 0.0, 1.0)
 		if a.begins_with("--cockpitlamps="): Cockpit.lamp_k = clampf(float(a.substr(15)), 0.0, COCKPIT_LAMP_MAX)
 		if a.begins_with("--cockpitprobe="): Cockpit.probe_every = maxi(int(a.substr(15)), 0)
 	var yellow := Color(1, 0.85, 0.3)
@@ -549,9 +565,17 @@ static func add_controls(box: VBoxContainer) -> void:
 		+ "sun and shadows (trees, buildings, bridges, tunnels), ambient, evening / night scenes and the\n"
 		+ "street / tunnel lamps; never brighter than the painted picture.\n"
 		+ "The needles are backlit and dim only a little; the mirror is not changed.\n"
-		+ "0 = off (the game's picture), 1 = full (default). 'now' = the current light (1 = unchanged)",
+		+ "0 = off (the game's picture), 1 = full (default). 'light' = the measured light, 'dash' = what the\n"
+		+ "dashboard gets after 'Cockpit light range' (1 = unchanged)",
 		func(v: float, l: Label) -> void:
 			Cockpit.light_strength = v; Cockpit._label_lum = -1.0; l.text = "Cockpit light × %.2f" % v)
+	mk.call(0.0, 1.0, Cockpit.range_k,
+		"Cockpit view: how much of the measured light swing the dashboard follows (brightness and colour):\n"
+		+ "dash = 1 - range × (1 - light). Open sun always stays the painted picture.\n"
+		+ "0 = the dashboard always like the original, 0.45 = default (tunnel ~0.7, never below 0.55),\n"
+		+ "1 = the full measured light (tunnel ~0.3)",
+		func(v: float, l: Label) -> void:
+			Cockpit.range_k = v; Cockpit._label_lum = -1.0; l.text = "Cockpit light range × %.2f" % v)
 	mk.call(0.0, COCKPIT_LAMP_MAX, Cockpit.lamp_k,
 		"Cockpit view: × the light the street, tunnel and other track lamps (and car lights) give\n"
 		+ "the dashboard, as measured by the light probe (0 = no lamp light, 1 = as measured, default)",

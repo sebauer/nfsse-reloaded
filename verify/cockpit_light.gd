@@ -4,7 +4,8 @@ extends SceneTree
 #   Godot --path <abs> -s res://verify/cockpit_light.gd -- --track=AL1 --cam=0 [--seg=<n>] [--v=<m/s>] [--time=<s>]
 #         [--png=<file>] [--perf] [--check-sun] [--quiet]
 # Per frame: time, segment, whether the probe measured ("M") or the fallback ran ("-"), the probe's sun / ambient part
-# and lamp part (both / the daylight reference), the full light (luminance, before "Cockpit light") and "open": the
+# and lamp part (both / the daylight reference), the full light (luminance, before "Cockpit light range" and "Cockpit
+# light"), "dash": the luminance of dash_mod (what the dashboard art is multiplied with) and "open": the
 # luminance the unshadowed probe would get in the current scene light (probe_light / ref; = sun in open sun).
 # --seg puts the car on segment n (default: the start) at v m/s (default 0: standing), --time (default 1 s) then quits;
 # --stop-below=<f>: the car stops where the sun part first drops below f (a shadow) and the run ends 1 s later.
@@ -83,8 +84,8 @@ func _process(dt: float) -> bool:
 					* maxf(n.dot(to.normalized()), 0.0) * Cockpit._lum(l.light_color.srgb_to_linear())
 		pool /= ref
 	if not quiet:
-		print("t %.3f seg %d %s sun %.3f lamps %.3f light %.3f open %.3f pool %.3f" % [t, car.segment, "M" if ck.probe_ok else "-",
-			Cockpit._lum(ck.probe_sun), Cockpit._lum(ck.probe_lamps), Cockpit._lum(ck.light_now), open, pool])
+		print("t %.3f seg %d %s sun %.3f lamps %.3f light %.3f dash %.3f open %.3f pool %.3f" % [t, car.segment, "M" if ck.probe_ok else "-",
+			Cockpit._lum(ck.probe_sun), Cockpit._lum(ck.probe_lamps), Cockpit._lum(ck.light_now), Cockpit._lum(ck.dash_mod), open, pool])
 	if perf and t > 0.5 and ck.probe_vp != null:
 		_add("n", 1.0); _add("dt", dt); _add("read", ck.probe_read_us)
 		_add("pg", RenderingServer.viewport_get_measured_render_time_gpu(ck.probe_vp.get_viewport_rid()))

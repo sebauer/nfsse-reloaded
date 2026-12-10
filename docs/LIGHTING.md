@@ -61,7 +61,8 @@ panel rows) is `scene_light.gd` (`SceneLight`, main.gd `scene_light`), the track
    ▼
  cockpit         cockpit.gd (section 1.9): the 2D dashboard of camera mode 0 × the light measured by a probe in the
                  scene above (two white quads before the driver's eye in a 32 x 16 SubViewport: sun with shadows,
-                 ambient, pool and car lights), normalised to the track's standard daylight, at most 1
+                 ambient, pool and car lights), normalised to the track's standard daylight, at most 1,
+                 compressed to 1 - range × (1 - light) ("Cockpit light range", default 0.45)
 ```
 
 Per frame (`main.gd` `_tunnel_light`): tunnel darkness of the camera (`TrackModes.tunnel_dark` ->
@@ -651,10 +652,12 @@ scene  = "sun" quad / ref, / max(1, its largest channel) × scene_factor        
 scene_factor = LIGHT_SCENE "cockpit" of track / variant, else COCKPIT_DARK 0.75 in a "dark" scene, else 1
 lamps  = ("all" - "sun") / ref × "Cockpit lamp light"
 c      = scene + lamps;  c = lerp(grey of its luminance, c, COCKPIT_TINT 0.6);  c /= max(1, largest channel)
-c      = low-pass with PROBE_TAU (default 0: off)
+c      = low-pass with PROBE_TAU (default 0: off)                                       (Cockpit.light_now)
+d      = lerp(white, c, "Cockpit light range") = 1 - range × (1 - c) per channel           (Cockpit.light_dash)
+         default range COCKPIT_RANGE 0.45: brightness and tint swing both shrink to 45 %
 dashboard, steering wheel frames, wheel parts over the gauges, gauge faces, speedometer digits, radar lights, gear
-lever:  × lerp(white, c, "Cockpit light")
-needles only (backlit):  × grey 1 - (1 - lum(c)) × COCKPIT_INSTR_DIM (0.15) × "Cockpit light"
+lever:  × lerp(white, d, "Cockpit light")                                                (Cockpit.dash_mod)
+needles only (backlit):  × grey 1 - (1 - lum(d)) × COCKPIT_INSTR_DIM (0.15) × "Cockpit light"
 mirror (real 3D render), the border strips, the map / HUD:  unchanged
 ```
 
@@ -667,15 +670,26 @@ day sun (the probe measures daylight there), and on the T variants the low sun f
 the tilted probe (AL1 T measures 1.22 × the reference: capped at 1, then COCKPIT_DARK). The lamp part is not scaled
 by it; the lamps' measured light matches Godot's omni formula at the probe (`verify/cockpit_light.gd` column "pool").
 
+**Range compression** (2026-12-10): with the measured light used 1:1 (range 1) the dashboard swung from the full
+bitmap in the sun to 0.3 ... 0.5 in shadows and tunnels; in the game (Sebastian, CY1 / CY2) that span was far too
+wide. The light is therefore mapped linearly onto [1 - range, 1]: open sun stays exactly 1 (never brighter than the
+art), total darkness ends at 1 - range (0.55 at the default), and the tint left after COCKPIT_TINT shrinks by the
+same factor (warm lamps / evening sun keep 0.6 × 0.45 ≈ 27 % of their hue), so a sodium lamp only warms the art
+slightly. Linear rather than floor + gamma: it keeps the relations between shadow, tunnel and lamps, and range 1
+gives exactly the previous picture. Because dash_mod and instr_mod both derive from `d`, gauges, digits and the
+needles stay consistent (no lit rectangles). "Cockpit light" then fades d towards white on top.
+
 "Cockpit light" 0 = every modulate exactly white (`Color.WHITE.lerp(c, 0)`): the picture of before, pixel for pixel;
 the probe viewport is off then. Without a measurement (`--headless`: the dummy renderer has no textures, no probe is
 built; the 2 frames after the probe was switched on; `--cockpitprobe=0`) the "sun" part falls back to `probe_light`
 of the current scene light (the quad unshadowed, no lamps).
 
-Values (DVIPER, 1600x900, 2026-12-10, `verify/cockpit_light.gd` through bg_godot): AL1 start day 1.00 (sun 0.999);
-CY1 bridge seg 498 in its shadow 0.49, seg 497 in the sun 1.00; CY2 seg 589 (before the big tunnel) 1.00, seg 639 in
-the tunnel sun part 0.22 + lamps 0.23 = 0.45; TR4 seg 1008 (start line, globe lamps) 0.3 × 1.00 + lamps 0.36 = 0.66;
-AL1 T start 0.65 (warm). Driving into CY2's tunnel at 40 m/s the sun part drops 1.00 -> 0.485 from one probe frame
+Measured light c (luminance, before the range; dash at the default range 0.45 in brackets) (DVIPER, 1600x900,
+2026-12-10, `verify/cockpit_light.gd` through bg_godot, column "dash"): AL1 start day 1.00 (dash 1.00) (sun 0.999);
+CY1 bridge seg 498 in its shadow 0.49 (dash 0.77), seg 497 in the sun 1.00 (1.00); CY2 seg 589 (before the big
+tunnel) 1.00, seg 638/639 in the tunnel sun part 0.22 + lamps 0.24 = 0.45 (dash 0.75); TR4 seg 1008 (start line,
+globe lamps) 0.3 × 1.00 + lamps 0.36 = 0.66 (dash about 0.85, computed); TR4 without lamps (headless fallback, scene
+factor 0.3) 0.30 (dash 0.69); AL1 T start 0.65 (warm; dash about 0.84, computed). Driving into CY2's tunnel at 40 m/s the sun part drops 1.00 -> 0.485 from one probe frame
 to the next and the dashboard follows 2 frames later (the async read); TR4's tunnel lamps every ~9 m give a ripple of
 about ±0.05 at 40 m/s, no strobing.
 
@@ -862,12 +876,13 @@ Values per track: section 3.3.
 
 | Knob | Where | Default | Range | Effect | Interactions | Change | Check |
 |---|---|---|---|---|---|---|---|
-| "Cockpit light" | `Cockpit.light_strength`, `Cockpit.add_controls` | 1.0 | 0 ... 1 (step 0.05) | × how far the dashboard follows the measured light (1.9); 0 = the unlit art exactly, probe off | the label shows the current full light ("now", ", no probe" on the fallback) | panel, `--cockpitlight=<k>` | screenshot `--cam=0` |
+| "Cockpit light" | `Cockpit.light_strength`, `Cockpit.add_controls` | 1.0 | 0 ... 1 (step 0.05) | × how far the dashboard follows the (range-compressed) light (1.9); 0 = the unlit art exactly, probe off | the label shows the measured light ("light") and what the dashboard gets ("dash"; ", no probe" on the fallback) | panel, `--cockpitlight=<k>` | screenshot `--cam=0` |
+| "Cockpit light range" | `Cockpit.range_k`, `COCKPIT_RANGE` | 0.45 | 0 ... 1 (step 0.05) | share of the measured swing (brightness and tint) the dashboard follows: dash = 1 - range × (1 - light); 0 = always the original art, 1 = the full measured light (before 2026-12-10). At 0.45: shadow 0.49 -> 0.77, CY2 tunnel 0.45 -> 0.75, TR4 night 0.30 -> 0.69, never below 0.55 | sun 1 stays 1; multiplies with "Cockpit light"; scales the tint left by `COCKPIT_TINT` | panel, `--cockpitrange=<k>` | `verify/cockpit_light.gd`, column "dash" |
 | "Cockpit lamp light" | `Cockpit.lamp_k` | 1.0 | 0 ... 2 (step 0.05) | × the measured lamp part ("all" - "sun" quad: pool and car lights); 1 = as measured | "Track lights" off or "Light strength" 0: no lamp part | panel, `--cockpitlamps=<k>` | drive past lamps (TR4, CY2 tunnel), column "lamps" |
 | Probe rate | `Cockpit.probe_every` | 1 | 0, 1, 2, ... | the probe renders every n-th frame; 0 = no probe (fallback: the unshadowed scene light) | n > 1: the light updates less often | `--cockpitprobe=<n>` | `verify/cockpit_light.gd --perf` |
 | Dark scene factor | `COCKPIT_DARK` | 0.75 | 0 ... 1 | × the sun / ambient part in a `"dark"` scene without its own `"cockpit"` (every T variant) | not the lamps | constant | screenshot of a T variant |
 | Scene factor per track | `LIGHT_SCENE` field `"cockpit"` (scene_light.gd) | TR3 0.6, TR4 0.3, TR7 0.65 (variants inherit) | 0 ... 1 | replaces `COCKPIT_DARK` / 1 for that scene | TR4's night is lit like a day (sun 50°), so it needs a low value | edit the table | screenshot |
-| Tint | `COCKPIT_TINT` | 0.6 | 0 ... 1 | share of the light's hue (evening sun, sodium lamps) | 0 = grey dimming only | constant | screenshot T variant |
+| Tint | `COCKPIT_TINT` | 0.6 | 0 ... 1 | share of the light's hue (evening sun, sodium lamps) | 0 = grey dimming only; "Cockpit light range" scales what is left (0.6 × 0.45 at the defaults) | constant | screenshot T variant |
 | Probe place | `PROBE_POS`, `PROBE_TILT_DEG` | (0, -0.25, 0.45) m, 20° | - | where the probe sits in the camera's frame (x right, y up, z forward) and how far its normal leans back from the camera's up towards the driver; more tilt: the sun from behind counts more, from ahead less (normalised away in daylight) | the reference uses the same normal | constant | `verify/cockpit_light.gd --check-sun` on AL1 |
 | Probe size | `PROBE_QUAD`, `PROBE_PX`, `PROBE_SAMPLES` | 0.1 m, 32 x 16, 4 | PROBE_PX not below 32 x 16 | quad edge, viewport size (one quad per half), sample grid per quad | smaller viewports lose pool lights (1.9 limits) | constant | column "lamps" against "pool" |
 | Low-pass | `PROBE_TAU` | 0 (off) | 0 ... 0.03 s | time constant on the final light; only against frame-to-frame flicker | adds lag on top of the 2-frame read | constant | drive log |
@@ -876,7 +891,7 @@ Values per track: section 3.3.
 Check (needs a renderer, so through the workspace's bg_godot.sh, not `--headless`; not in `verify/run_all.sh`):
 `Godot --path <abs> -s res://verify/cockpit_light.gd -- --track=AL1 --cam=0 --check-sun` (PASS: the probe measures
 and its sun part equals the unshadowed formula); `--seg=<n> --v=<m/s> --time=<s>` logs a drive per frame (sun part,
-lamp part, light, the unshadowed "open" value and the omni formula's "pool"); `--stop-below=<f>` stops in the first
+lamp part, light, "dash" = lum(dash_mod), the unshadowed "open" value and the omni formula's "pool"); `--stop-below=<f>` stops in the first
 shadow; `--perf` prints the probe's render time; `--png=<file>` a screenshot.
 
 ## 3. Per-track values
