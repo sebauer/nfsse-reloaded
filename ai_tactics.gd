@@ -229,8 +229,11 @@ func _live(ai: AiDriver, v: float) -> CarModel:
 			var tm := minf(gap / (CarModel.POS_SCALE * maxf(v - o.v, 1.0)), HORIZON_T)
 			var fq := _f_ahead(ai, _f, maxf(gap + CarModel.POS_SCALE * maxf(o.v, 0.0) * tm, 0.0))
 			# the AI's place there: where it is now plus the move its reference makes until then
-			var mine := _my_lat + ai.ref_lateral_at(fq) - ai.ref_lateral_at(_f)
-			var c: float = absf(lat_pred(o, tm, _line_at(ai, _f_ahead(ai, fq, l))) - mine) - _hw - float(o.hw)
+			# (the two corners that meet: the AI's front and the car's rear, both at the car's rear then, each car along
+			# its own way: the AI's front where its reference is there, the car's rear beside the line there)
+			var fr := _f_ahead(ai, fq, _hl)
+			var mine := _my_lat + ai.ref_lateral_at(fr) - ai.ref_lateral_at(_f)
+			var c: float = absf(lat_pred(o, tm, _line_at(ai, fr)) - mine) - _hw - float(o.hw)
 			if c >= CLEAR_SIDE: continue
 			var dl := clampf(-o.acc, 0.0, a - 1.0)
 			var fs := follow_speed(o.v, gap, a, dl)
@@ -742,7 +745,10 @@ func _roll(c: Dictionary) -> void:
 			var pd: PackedFloat32Array = o.pd
 			if rel >= l:
 				var kq := _k_of(x + rel - l)
-				var cl: float = absf(pd[st - 1] - d[kq] - g_rj[kq]) - _hw - o.hw
+				# the corners that meet: the AI's front and the car's rear, both where the car's rear is (its rear beside
+				# the line as its middle is: it follows the line across the road)
+				kq = _k_of(x + rel - float(o.hl))
+				var cl: float = absf(pd[st - 1] + g_line[kq] - g_line[_k_of(x + rel)] - d[kq] - g_rj[kq]) - _hw - o.hw
 				if cl >= CLEAR_SIDE: continue
 				var fs := follow_speed(pv[st - 1], rel - l, a)
 				if cl > 0.0: fs = lerpf(fs, maxf(fs, vmax), cl / CLEAR_SIDE)
