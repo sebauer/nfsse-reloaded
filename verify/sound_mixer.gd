@@ -5,12 +5,18 @@ extends SceneTree
 # 2. A group at 0 % is muted (silent), 50 / 100 / 200 % = -6 / 0 / +6 dB; the effects volume 0 mutes SFX, 127 = 0 dB.
 # 3. The cabin low-pass on the opponent groups follows the player's cockpit view; the tunnel reverb is on with the full
 #    wet level after REVERB_FADE in AL1's tunnel and off again on the open road.
+# 3b. Output stage calibration (docs/SOUND.md section 3, "Output stage"): the voices use CarSound's distance law, not
+#    Godot's (ATTENUATION_DISABLED, max_db 0); a voice within REF_DISTANCE of the camera plays at exactly the logic's
+#    level (the cockpit voices: no near boost, no clamp) and next to no distance shelf, one at 2 x REF_DISTANCE at -6.02 dB
+#    with Godot's shelf at (1 - distance gain) x FILTER_DB; SFX carries the +3.01 dB pan-law amplifier; seat_x moves
+#    the voice set sideways.
 # 4. main.gd's Sound section: one slider per group drives its bus live, "Reset mixer" puts them back to 100 %, and the
 #    command line default (run with -- --vol-ambient=50) is applied.
 #   Godot --headless --path . -s res://verify/sound_mixer.gd -- --vol-ambient=50
 var main: Node
 var f := 0
 var ok := true
+var _me: CarSound
 
 func _check(name: String, good: bool, info := "") -> void:
 	print("%s %s%s" % ["PASS" if good else "FAIL", name, "  " + info if info != "" else ""])
@@ -68,13 +74,42 @@ func _initialize() -> void:
 	_check("cabin / reverb", cab_in and not cab_out and dry == 0.0 and is_equal_approx(wet, SoundBuses.REVERB_WET) and after == 0.0,
 			"cabin low-pass cockpit %s outside %s; reverb wet before the AL1 tunnel (seg %d) %.2f, %d ticks in %.2f, back out %.2f" % [
 			cab_in, cab_out, tunnel, dry, n, wet, after])
-	me.queue_free(); opp.queue_free()
+	opp.queue_free()
+	_me = me      # 3b runs in the first frame: the nodes are only inside the tree there
+
+## 3b. Output stage (first frame), then main.gd for 4.
+func _output_stage() -> void:
+	var me := _me
+	var cam := Camera3D.new(); root.add_child(cam); cam.current = true
+	var v := me.engine_on
+	v.player.position = Vector3(0.0, -0.5, 1.4)        # about the cockpit engine (1.47 m)
+	me._level(v, 100, 64)
+	var near_db := v.player.volume_db - v.logic_db
+	var near_shelf := (1.0 - db_to_linear(v.player.volume_db) * (1.0 - v.dist / CarSound.MAX_DISTANCE)) * v.player.attenuation_filter_db
+	v.player.position = Vector3(0.0, 0.0, 2.0 * CarSound.REF_DISTANCE)
+	me._level(v, 100, 64)
+	var far_db := v.player.volume_db - v.logic_db
+	var gd := CarSound.distance_gain(v.dist)
+	var m := db_to_linear(v.player.volume_db) * (1.0 - v.dist / CarSound.MAX_DISTANCE)
+	var shelf := (1.0 - m) * v.player.attenuation_filter_db      # what Godot applies
+	var sfx := AudioServer.get_bus_index(SoundBuses.SFX)
+	var amp := AudioServer.get_bus_effect(sfx, 1) as AudioEffectAmplify
+	me.seat_x = 0.4; var seat := me.position.x; me.seat_x = 0.0
+	var out_ok := v.player.attenuation_model == AudioStreamPlayer3D.ATTENUATION_DISABLED and v.player.max_db == 0.0 \
+			and absf(near_db) < 0.001 and absf(near_shelf) < 0.2 and absf(far_db + 6.0206) < 0.001 \
+			and absf(shelf - (1.0 - gd) * CarSound.FILTER_DB) < 0.01 and amp != null \
+			and AudioServer.is_bus_effect_enabled(sfx, 1) and absf(amp.volume_db - 3.0103) < 0.001 and absf(seat - 0.4) < 0.001
+	_check("output stage", out_ok, "near %+.2f dB shelf %.1f, 12 m %+.2f dB shelf %.1f dB, pan law %+.2f dB, seat_x %.1f" % [
+			near_db, near_shelf, far_db, shelf, amp.volume_db if amp != null else 0.0, seat])
+	cam.queue_free(); me.queue_free()
 	var sc: PackedScene = load(ProjectSettings.get_setting("application/run/main_scene"))
 	main = sc.instantiate()
 	root.add_child(main)
 
 func _process(_d: float) -> bool:
-	if main == null: return false
+	if main == null:
+		_output_stage()
+		return false
 	f += 1
 	if f < 10: return false
 	var sliders := {}

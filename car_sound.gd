@@ -22,12 +22,18 @@ class_name CarSound
 extends Node3D
 
 ## --- tuning (by ear; docs/SOUND.md section 6) ---
-## Inverse distance attenuation: level = UNIT_SIZE / distance, at most MAX_DB: the cockpit (voices within a metre or
-## two) and a close chase camera at full level, 12 m -6 dB, 150 m about -28 dB, nothing beyond MAX_DISTANCE.
-const UNIT_SIZE := 6.0
+## Distance law (docs/SOUND.md section 3, "Output stage"): gain = min(1, REF_DISTANCE / d) x (1 - d / MAX_DISTANCE),
+## d = voice to camera: full level within REF_DISTANCE (the game's cockpit mix, distance 1, and its close chase views),
+## then inverse distance (12 m -6 dB, 150 m about -28 dB), nothing beyond MAX_DISTANCE. Computed here and put into
+## volume_db (Godot's own model is off: ATTENUATION_DISABLED): Godot's inverse model boosts a voice nearer than its
+## unit_size (+13 dB at 1.3 m for 6 m) and clamps logic dB + boost at max_db, which flattened the cockpit mix and made
+## the player's engine 7..10 dB louder than the game's (measured 2026-12-09).
+const REF_DISTANCE := 6.0
 const MAX_DB := 0.0
 const MAX_DISTANCE := 300.0
-## Distance low-pass (air absorption): highs above the cutoff damped by up to FILTER_DB, more the further the source.
+## Distance high-shelf (air absorption): highs above the cutoff damped by up to FILTER_DB, by (1 - distance gain), i.e.
+## none within REF_DISTANCE. Godot scales its shelf by the voice's whole gain (logic volume included); _out() corrects
+## attenuation_filter_db so the shelf follows the distance only.
 const FILTER_CUTOFF_HZ := 5000.0
 const FILTER_DB := -24.0
 ## Godot's Doppler (speed of sound 343 m/s) from the velocities of the voices and the camera (both tracked per frame).
@@ -67,6 +73,8 @@ class Voice:
 	var vol := 0                 # 0..127 (logic)
 	var pitch := 64
 	var db := 0.0                # added level (dB)
+	var logic_db := -80.0        # level from the logic (h / 127 x v / 127, + db), before the distance law
+	var dist := 0.0              # metres to the camera at the last output update
 	var ticks_left := 0.0        # one-shots: physics ticks until the sample has run out
 	var started := 0             # one-shots: start order, the oldest is cut first
 
@@ -84,6 +92,12 @@ var slots: Dictionary:
 	get: return logic.slots
 var hint: String:
 	get: return logic.hint
+## The listener's lateral place in the car (m, + = left; main.gd: the cockpit eye's x in the views from the seat,
+## else 0). The whole voice set moves with it, so the sounds the game mixes centred in the cockpit (engine, wind, rear
+## squeal, horn) are straight ahead / above / behind the driver, not 0.4 m to his right (measured: wind panned
+## L -21 / R -15 dB with the voices on the car's centre line).
+var seat_x := 0.0:
+	set(x): seat_x = x; position.x = x
 var last_shots: Array = []   # [slot, kind] of the one-shots started in the last tick (logs, tests)
 var reverb_mix := 0.0        # the player's tunnel reverb ramp (0..1)
 
@@ -122,8 +136,8 @@ func _voice(n: String, pos: Vector3, bus: StringName) -> Voice:
 	var v := Voice.new()
 	var p := AudioStreamPlayer3D.new()
 	p.name = n; p.position = pos; p.bus = bus
-	p.attenuation_model = AudioStreamPlayer3D.ATTENUATION_INVERSE_DISTANCE
-	p.unit_size = UNIT_SIZE; p.max_db = MAX_DB; p.max_distance = MAX_DISTANCE
+	p.attenuation_model = AudioStreamPlayer3D.ATTENUATION_DISABLED     # the distance law is _out()'s
+	p.max_db = MAX_DB; p.max_distance = MAX_DISTANCE
 	p.attenuation_filter_cutoff_hz = FILTER_CUTOFF_HZ; p.attenuation_filter_db = FILTER_DB
 	p.doppler_tracking = AudioStreamPlayer3D.DOPPLER_TRACKING_IDLE_STEP if DOPPLER else AudioStreamPlayer3D.DOPPLER_TRACKING_DISABLED
 	add_child(p)
@@ -196,7 +210,31 @@ func _level(v: Voice, vol: int, pitch: int, db := 0.0) -> void:
 	if pitch >= 0 and pitch <= 127: v.pitch = pitch      # the game's library ignores other values (0x817de)
 	v.player.pitch_scale = SoundLogic.pitch_scale(v.pitch, int(v.meta.get("pitch_range", 0)), v.cents)
 	var a := float(v.meta.get("volume", 127)) / 127.0 * float(v.vol) / 127.0
-	v.player.volume_db = linear_to_db(a) + db if a > 0.0 else -80.0
+	v.logic_db = linear_to_db(a) + db if a > 0.0 else -80.0
+	_out(v)
+
+## Distance gain (linear) at `d` metres from the camera, Godot's max_distance fade included (see REF_DISTANCE).
+static func distance_gain(d: float) -> float:
+	return minf(1.0, REF_DISTANCE / d if d > 0.0 else 1.0) * maxf(0.0, 1.0 - d / MAX_DISTANCE)
+
+## The output level of a voice: logic level + distance law -> volume_db, and the distance-only high shelf.
+## Godot (ATTENUATION_DISABLED) applies x (1 - d / MAX_DISTANCE) itself, so volume_db gets the min(1, REF / d) part.
+func _out(v: Voice) -> void:
+	var p := v.player
+	var cam := p.get_viewport().get_camera_3d() if p.is_inside_tree() else null
+	v.dist = p.global_position.distance_to(cam.global_position) if cam != null else 0.0
+	var near := minf(1.0, REF_DISTANCE / v.dist) if v.dist > 0.0 else 1.0
+	p.volume_db = maxf(v.logic_db + linear_to_db(near), -80.0) if v.logic_db > -80.0 else -80.0
+	# Godot's shelf: (1 - min(1, m)) x attenuation_filter_db, m = db_to_linear(volume_db) x (1 - d / MAX_DISTANCE);
+	# wanted: (1 - g) x FILTER_DB with g the distance gain alone
+	var g := distance_gain(v.dist)
+	var m := minf(1.0, db_to_linear(p.volume_db) * maxf(0.0, 1.0 - v.dist / MAX_DISTANCE))
+	p.attenuation_filter_db = clampf(FILTER_DB * (1.0 - g) / (1.0 - m), -80.0, 0.0) if m < 0.9999 else 0.0
+
+## The camera moves every frame: the playing voices follow it.
+func _process(_dt: float) -> void:
+	for v: Voice in _voices():
+		if v.slot >= 0: _out(v)
 
 ## A one-shot on the pool (a free voice, else the oldest), at `pos` (local, or world with `world`).
 func _one_shot(slot: int, vol: int, pos: Vector3, world := false, kind := "") -> void:
@@ -294,5 +332,5 @@ func state() -> Dictionary:
 	for v: Voice in _voices():
 		if v.slot >= 0:
 			out[v.name] = {"slot": v.slot, "vol": v.vol, "pitch": v.pitch, "rate": snappedf(v.player.pitch_scale, 0.001),
-				"db": snappedf(v.player.volume_db, 0.1)}
+				"db": snappedf(v.player.volume_db, 0.1), "logic_db": snappedf(v.logic_db, 0.1), "dist": snappedf(v.dist, 0.01)}
 	return out

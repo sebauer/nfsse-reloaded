@@ -1882,6 +1882,7 @@ func _update_camera(dt: float, rh: float) -> void:
 	cockpit.visible = mode == CAM_COCKPIT and not bumper
 	mirror_vp.render_target_update_mode = SubViewport.UPDATE_ALWAYS if cockpit.visible else SubViewport.UPDATE_DISABLED
 	snd.in_car = inside if sound_view == 0 else sound_view == 1
+	snd.seat_x = GAME_CAMS[mode][1].x if inside and not bumper else 0.0   # the voices centred on the driver's ear
 	if mode == GAME_CAMS.size():
 		# old Reloaded camera: follows only the smoothed heading, fixed distance and height
 		cam.projection = Camera3D.PROJECTION_PERSPECTIVE; cam.fov = OLD_CAM_FOV
@@ -1996,6 +1997,7 @@ func _start_camera() -> void:
 	body.visible = true; cockpit.visible = false
 	mirror_vp.render_target_update_mode = SubViewport.UPDATE_DISABLED
 	snd.in_car = false if sound_view == 0 else sound_view == 1
+	snd.seat_x = 0.0
 	_game_projection(RaceStart.INTRO_FOV_MODE)
 	cam.transform = race_start.intro_transform(car, body.position, car._acc * CarModel.TICK)
 	cam_heading = car.heading; cam_seg = car.segment

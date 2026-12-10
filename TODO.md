@@ -555,8 +555,13 @@ static reading, not checked by emulation or in the game.
   buses Player / Opponent Engine, Tyres, FX, Ambient with panel sliders and `--vol-<group>=`, tunnel reverb, cabin
   low-pass, distance low-pass, Doppler, one-shot pool (docs/SOUND.md). The mixer-channel EXE comparisons of
   `verify/emu/sound.py` were retired with it. Open: **tune by ear** (docs/SOUND.md section 6: levels of the groups,
-  `UNIT_SIZE` / `MAX_DB`, the reverb, the cabin cutoff, voice positions, `OPPONENT_SQUEAL_DB`); nothing of it is
+  `REF_DISTANCE`, the reverb, the cabin cutoff, voice positions, `OPPONENT_SQUEAL_DB`); nothing of it is
   heard headless.
+- [x] Cockpit hum (the owner, 2026-12-09: a permanent engine tone ~121 Hz, ~4 dB louder overall than the old build):
+  Godot's inverse distance model boosted the near cockpit voices (+12 dB at 1.47 m for `unit_size` 6) up to `max_db`,
+  and its equal-power pan put a centred voice at -3 dB. Fixed in the output stage (own distance law, +3.01 dB pan law
+  on SFX, voices centred on the driver's ear); measured with the movie writer against main e97f5aa: cockpit
+  -17.2 / -17.4 dB mean, chase far -22.0 / -21.5 dB (docs/SOUND.md section 3 "Output stage"). Open: **by ear**.
 - [x] Tyre squeal pan: the EXE negates `+0x411` (`0x7fd21`), `SKID_PAN_SIGN` = -1; the old `verify/emu/sound.py` agreed.
   Reloaded: the cockpit front squeal voice moves to that side (`FRONT_SIDE_M`).
 - [x] Landing sound (the author, 2026-12-03: no crash sound after a big landing). The game has a single cue: slot 37

@@ -1,6 +1,6 @@
 ## The audio buses of NFSSE Reloaded (docs/SOUND.md section 2), created once at runtime on the AudioServer:
-##   Master <- SFX ("Sound effects volume", the tunnel reverb) <- Player Engine, Opponent Engine, Player Tyres,
-##   Opponent Tyres, Player FX, Opponent FX, Ambient (the group sliders, 0..200 %).
+##   Master <- SFX ("Sound effects volume", the tunnel reverb, the 3D pan-law amplifier PAN_LAW_DB) <- Player Engine,
+##   Opponent Engine, Player Tyres, Opponent Tyres, Player FX, Opponent FX, Ambient (the group sliders, 0..200 %).
 ## The opponent groups carry a low-pass that is on while the player listens from inside the cabin (cockpit views).
 ## Static: one mixer for the whole program; car_sound.gd puts its voices on these buses, main.gd's Sound section
 ## drives the sliders.
@@ -36,6 +36,12 @@ const REVERB_SPREAD := 1.0
 const REVERB_HIPASS := 0.15        # keeps the engine's rumble out of the tail
 const REVERB_PREDELAY_MS := 35.0   # first reflection: walls a few metres away
 const REVERB_PREDELAY_FEEDBACK := 0.25
+## --- calibration: 3D output stage (docs/SOUND.md section 3, "Output stage") ---
+## Godot pans a 3D voice by equal power: a centred one reaches each stereo channel at sqrt(1/2) (-3.01 dB, measured
+## with the movie writer 2026-12-09), where the old 2D players + AudioEffectPanner (pan 64) gave both channels unity.
+## An AudioEffectAmplify of +3.01 dB on SFX (every voice there is an AudioStreamPlayer3D) puts a centred voice back at
+## the game's level; a voice fully to one side then gets +2 dB / -4 dB (the old panner: 0 dB / silent).
+const PAN_LAW_DB := 3.0103
 ## --- tuning: cabin (cockpit views): the world outside the car through its body ---
 const CABIN_CUTOFF_HZ := 2500.0
 
@@ -56,6 +62,9 @@ static func ensure() -> void:
 	rev.dry = 1.0; rev.wet = 0.0
 	AudioServer.add_bus_effect(sfx, rev, 0)
 	AudioServer.set_bus_effect_enabled(sfx, 0, false)
+	var amp := AudioEffectAmplify.new()
+	amp.volume_db = PAN_LAW_DB
+	AudioServer.add_bus_effect(sfx, amp, 1)
 	for g: Array in GROUPS:
 		var i := _add(g[0], SFX)
 		percent[g[0]] = 100.0

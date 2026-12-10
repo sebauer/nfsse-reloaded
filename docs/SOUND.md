@@ -26,7 +26,7 @@ and every opponent), `sound_buses.gd` (`SoundBuses`: bus layout, sliders, tunnel
 
 ```
 Master
- └ SFX             "Sound effects volume" 0..127 (the game's option, linear, default 100), tunnel reverb
+ └ SFX             "Sound effects volume" 0..127 (the game's option, linear, default 100), tunnel reverb, +3.01 dB pan law
     ├ Player Engine     engine on / off loops of the player's car
     ├ Opponent Engine   the opponents' engine loops                      (+ cabin low-pass in the cockpit views: CABIN_CUTOFF_HZ)
     ├ Player Tyres      the player's squeal, front and rear axle
@@ -74,14 +74,75 @@ angle 0), and the game's remaining view rules stay in the logic or map onto the 
 A centred 2D voice would have needed the old distance / pan maths again for the outside views and Doppler only
 for the opponents.
 
+### Output stage: levels as the game's (calibrated 2026-12-09)
+
+Goal: with every slider at 100 %, a voice the game plays centred in the cockpit (distance 1) comes out at exactly the
+logic's level `20 log10(h / 127 x v / 127)` on both channels, as the old 2D players with `AudioEffectPanner` at pan 64
+did; the outside views and the opponents follow by distance from there.
+
+What was wrong (the owner heard a permanent engine hum in the cockpit; the old build was 4 dB quieter overall, the
+121 Hz engine peak 9 dB): measured with the movie writer (a 500 Hz test tone through one `AudioStreamPlayer3D`, 1 s
+per setting, against a 2D reference), Godot's 3D stage did three things to the near voices:
+- **near boost + clamp**: the inverse distance model gives `20 log10(unit_size / d)` dB, so with `unit_size` 6 m a
+  voice 1.47 m away (the cockpit engine) got +12.2 dB; Godot adds `volume_db` and only then clamps the sum at `max_db`
+  (0 dB). The logic's levels were pushed up towards 0 dB (the engine at -14 dB came out at -2 dB), quiet voices most;
+  "full level within 6 m" was what was meant, not what Godot does;
+- **pan law**: a centred 3D voice reaches each stereo channel at sqrt(1/2) = -3.01 dB (equal power; with any
+  `panning_strength`), where the old panner gave unity;
+- **off-centre ear**: the cockpit eye sits 0.4 m left of the car's centre line, so the wind voice (0.55 m above the
+  centre) was panned hard right (L -21 / R -15 dB in the recording).
+Godot's attenuation filter also took the logic volume into its shelf (a quiet voice was damped more than a loud one at
+the same distance).
+
+The calibration:
+- `CarSound` computes the distance law itself, `ATTENUATION_DISABLED`, `max_db` 0: `volume_db = logic dB +
+  min(0, 20 log10(REF_DISTANCE / d))`, d = voice to camera, `REF_DISTANCE` 6 m; Godot adds its `max_distance` fade
+  (`1 - d / MAX_DISTANCE`). Updated per tick (`_level`) and per frame (`_process`, the camera moves). The distance
+  high-shelf is corrected (`attenuation_filter_db`) so Godot applies `(1 - distance gain) x FILTER_DB`: none within
+  6 m, -12.5 dB at 12 m.
+- `SoundBuses.PAN_LAW_DB` = +3.0103 dB: an `AudioEffectAmplify` on SFX (effect 1, after the reverb). Every voice on
+  SFX is 3D, so a centred one is back at unity. A voice fully to one side now gets +1.9 / -3.7 dB (measured) where the
+  old panner gave 0 dB / silent: side sounds (wall hit, roadside loop, a hard-panned front squeal) are up to 2 dB
+  louder on the near ear than in the old build.
+- `CarSound.seat_x`: main.gd moves the player's whole voice set by the eye's lateral offset in the views from the seat
+  (cockpit 0.4 m, in-car centre 0), 0 elsewhere: the engine, wind, rear squeal and horn are straight ahead / above /
+  behind the driver, as the game centres them.
+
+Measured after the fix (movie writer, `--track=AL1 --seg=60 --speed=140`, DVIPER; old = main e97f5aa):
+
+| view | old build | new before | new after |
+|---|---|---|---|
+| cockpit, mean / max | -17.4 / -5.0 dB | -13.3 dB (the owner) | -17.2 / -4.4 dB |
+| cockpit, 121 Hz peak (FFT magnitude at 3 s) | 1954 | about +9 dB | 2033 (+0.35 dB) |
+| cockpit, L / R per 0.5 s | -18 / -17 | | -18 / -17 (before the seat fix: -21 / -15) |
+| chase far (mode 3), mean / max | -21.5 / -9.2 dB | (computed: about -3 dB) | -22.0 / -10.1 dB |
+| cockpit wall crash (`--speed=180 --crashangle=20`), mean / max | -20.0 / -3.2 dB | | -19.9 / -1.8 dB (side pan law) |
+
+Per group in the cockpit: every player voice is within `REF_DISTANCE` of the eye, so its level is the logic's
+(output stage test tone: -20.0 dB in, -20.04 / -20.02 / -20.07 dB out at 1.49 / 0.55 / 2.5 m): Player Engine and
+Ambient wind centred = the old build exactly; Player Tyres (rear centred, front panned by the lateral acceleration) and
+Player FX (shift a little right, wall crash from its side, crash centred) equal at the centre, up to +2 dB on the near
+ear when panned (above). Outside views: the chase near camera (engine 5.5 m) is within 6 m (0 dB; the game had
+about -1.2 dB there by its 32 m linear law), the far one (7.9 m) -2.4 dB (game -2.1 dB).
+
+Opponents use the same law (one `CarSound` class): versus the build before the fix they are 3 dB louder beyond 6 m
+(the pan law) and no longer boosted / clamped within 6 m; versus the player's own engine they are about 12 dB louder
+than before the fix (the player lost the near boost). Against the old build's `OpponentSound` (inverse distance,
+`unit_size` 8 m, -3 dB, `max_db` +3, uncompensated pan law: `20 log10(8 / d) - 6` dB beyond 8 m) they are 3.5 dB
+louder at any distance beyond 8 m (5 m: 0 dB against -1.9 dB). Not retuned by ear (an opponent at the cockpit engine's
+distance now sounds as loud as the own engine at the same logic level, as designed); `OPPONENT_SQUEAL_DB` unchanged.
+
+`verify/sound_mixer.gd` "output stage" guards the calibration (no near boost, -6.02 dB at 12 m, the corrected shelf,
+the +3.01 dB amplifier, `seat_x`).
+
 ## 4. Modern effects (Reloaded only)
 
 - Tunnel reverb: `AudioEffectReverb` on the SFX bus, its wet level faded in and out (`REVERB_FADE`) with the
   player car's tunnel flag (node modes 4, 7, 9, 12, 13); disabled while dry. On SFX because everything heard in a
   tunnel is in it (engine, tyres, wind, the opponent behind). The game's own tunnel logic stays: wind +20 / pitch
   94, TR6's random one-shot, and Reloaded's "Smooth tunnel sound" crossfade of those (`smooth_tunnel`).
-- Distance low-pass: each voice's `attenuation_filter_cutoff_hz` / `attenuation_filter_db` (Godot damps the
-  highs by more the further the source).
+- Distance high-shelf: each voice's `attenuation_filter_cutoff_hz` / `attenuation_filter_db` (the highs damped by
+  more the further the source; by the distance alone, see "Output stage").
 - Doppler: Godot's, every voice (`doppler_tracking`, the camera tracks its velocity).
 
 ## 5. Regression check
@@ -99,7 +160,7 @@ takes the player's bridge rule (pitch swing, no 6 / 10 on bridges; it had x 6 / 
 crossfade (`smooth_tunnel`; it switched hard). A logic change that is meant: `-- --write`, and say so in the commit.
 
 Other checks: `verify/sound_mixer.gd` (bus layout, 0 % = muted, dB per percent, cabin filter, the reverb in AL1's
-tunnel, the panel's sliders and Reset, `--vol-ambient=`), `verify/tunnel_fade.gd` (the smooth tunnel crossfade and
+tunnel, the output stage calibration, the panel's sliders and Reset, `--vol-ambient=`), `verify/tunnel_fade.gd` (the smooth tunnel crossfade and
 the reverb's wet ramp), `verify/opponent_sound.gd` (banks, crossfade, squeal, pool, horn, the voices under main.gd's
 bodies, the listener), `verify/sound_smoke.gd`. All headless: values only, **nothing is heard**; the levels, the
 reverb, the filters and the 3D placement are tuned by ear.
@@ -119,8 +180,10 @@ their result is what the reference above froze.
 | `sound_buses.gd` | `REVERB_ROOM_SIZE`, `REVERB_DAMPING`, `REVERB_SPREAD`, `REVERB_HIPASS`, `REVERB_PREDELAY_MS`, `REVERB_PREDELAY_FEEDBACK` | 0.6, 0.6, 1.0, 0.15, 35 ms, 0.25 | character of the tunnel reverb |
 | `sound_buses.gd` | `CABIN_CUTOFF_HZ` | 2500 Hz | low-pass on the opponent groups in the cockpit views |
 | `car_sound.gd` | `REVERB_FADE` | 0.4 s | how fast the reverb follows the tunnel flag |
-| `car_sound.gd` | `UNIT_SIZE`, `MAX_DB`, `MAX_DISTANCE` | 6 m, 0 dB, 300 m | 3D attenuation (inverse distance): full level within 6 m, -6 dB at 12 m, -28 dB at 150 m |
-| `car_sound.gd` | `FILTER_CUTOFF_HZ`, `FILTER_DB` | 5000 Hz, -24 dB | distance low-pass (Godot's attenuation filter: the further, the more damping) |
+| `car_sound.gd` | `REF_DISTANCE`, `MAX_DISTANCE` | 6 m, 300 m | distance law (`CarSound._out`, not Godot's): full level within 6 m, -6 dB at 12 m, -28 dB at 150 m |
+| `sound_buses.gd` | `PAN_LAW_DB` | +3.0103 dB | calibration, not a taste knob: Godot's centre pan loss, undone on SFX |
+| `main.gd` | `snd.seat_x` | cockpit eye x (0.4 m) | the player's voices centred on the driver's ear in the views from the seat |
+| `car_sound.gd` | `FILTER_CUTOFF_HZ`, `FILTER_DB` | 5000 Hz, -24 dB | distance high-shelf (Godot's attenuation filter, corrected to follow the distance only) |
 | `car_sound.gd` | `DOPPLER` | true | Godot's Doppler on every voice |
 | `car_sound.gd` | `OPPONENT_SQUEAL_DB` | -6 dB | the opponent's squeal below the player's |
 | `car_sound.gd` | `OPPONENT_WIND` | true | the opponents' wind / road noise |
