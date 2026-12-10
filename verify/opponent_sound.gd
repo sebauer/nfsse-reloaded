@@ -1,19 +1,21 @@
 extends SceneTree
-# The opponent's 3D engine / wind / tyre / crash sounds (opponent_sound.gd), headless (no mixer: values only, nothing heard).
-# 1. Every racer car (CarSound.AI_HORN_BANK) loads its bank and the collision bank (engine slots 1 / 2, wind 41, tyres
+# The opponent's 3D engine / wind / tyre / crash / horn sounds (car_sound.gd as an opponent), headless (no mixer: values only,
+# nothing heard).
+# 1. Every racer car (SoundLogic.AI_HORN_BANK) loads its bank and the collision bank (engine slots 1 / 2, wind 41, tyres
 #    38 / 40 / 42 / 43) and, driven on AL1 (full throttle, lift, hard steering at 60 game units), plays both engine loops with the
 #    crossfade (on louder on throttle, off louder lifted) and squeals at least once.
-#    Then the crash sounds and the squeal level (_crash, 3. below).
+#    Then the crash sounds, the pool, the squeal level and the horn (_crash, 3. below).
 # 2. With main.gd args (`-- --track=AL1 --opponent=DVIPER [--cam=0]`): after 90 drawn frames the opponent's engine
-#    voices run (without a track: silent, the opponent stands hidden), and the root viewport's listener is main.gd's camera with Doppler tracking (the mirror's SubViewport
-#    is no listener).
+#    voices run on the Opponent buses, the player's on the Player buses under the car body (without a track: the
+#    opponent silent, it stands hidden), and the root viewport's listener is main.gd's camera with Doppler tracking
+#    (the mirror's SubViewport is no listener).
 #   Godot --headless --path . -s res://verify/opponent_sound.gd -- --track=AL1 --opponent=DVIPER --cam=0
 var main: Node
 var f := 0
 var ok := true
 
 func _initialize() -> void:
-	for id: String in CarSound.AI_HORN_BANK:
+	for id: String in SoundLogic.AI_HORN_BANK:
 		ok = _car(id) and ok
 	ok = _crash() and ok
 	if "--opponent=" in " ".join(OS.get_cmdline_user_args()):
@@ -25,13 +27,13 @@ func _initialize() -> void:
 
 ## 3. Crash sounds and squeal level (DVIPER on AL1, the flags set by hand on a standing car, no car tick): each flag
 ##    starts its slot once (wall 35, prop 33, landing 37, crash mode type 2 with impact 5 -> 36, type 4 -> 37), none
-##    with the flags clear; four hits at once fill the 4 voices, a fifth cuts the oldest; a front squeal is SQUEAL_DB below
-##    the same level without it.
+##    with the flags clear; two ticks of four hits fill the pool (ONE_SHOT_VOICES) and cut the oldest; a front squeal is
+##    OPPONENT_SQUEAL_DB below the same level without it; the horn (AI honking) plays slot 65 of its O<car>MB bank.
 func _crash() -> bool:
 	var car := CarModel.new()
 	car.load_pbs(JSON.parse_string(FileAccess.get_file_as_string("res://cars/DVIPER.json")))
 	car.set_track(TrackRoad.load_json("res://tracks/AL1/AL1_road.json"))
-	var s := OpponentSound.new(); root.add_child(s); s.car = car
+	var s := CarSound.new(false); root.add_child(s); s.car = car
 	var err := s.load_car("DVIPER")
 	var res := []
 	var clear := func() -> void:
@@ -47,33 +49,47 @@ func _crash() -> bool:
 			"land": car.landed = true; car.landing = 5.0
 			"crash2": car.crash_sound = 2; car.crash_impact = 5.0
 			"crash4": car.crash_sound = 4; car.crash_impact = 5.0
-		s.tick(127)
-		var got := s.last_crash.duplicate()
-		clear.call(); s.tick(127)
-		var after := s.last_crash.duplicate()
+		s.tick()
+		var got := s.last_shots.map(func(x: Array) -> int: return x[0])
+		clear.call(); s.tick()
+		var after := s.last_shots.map(func(x: Array) -> int: return x[0])
 		res.append("%s %s/%s" % [c[0], got, after])
 		good = good and got == [c[1]] and after.is_empty()
-	# four hits at once fill the 4 voices, the next one cuts the oldest (the first wall hit)
+	# two ticks of four hits: the pool's free voices first, then the oldest are cut (the first tick's wall and prop)
 	s.reset()
-	car.wall_crash = 10.0; car.prop_hit = 3; car.landed = true; car.crash_sound = 2; car.crash_impact = 5.0
-	s.tick(127)
-	car.prop_hit = -1; car.landed = false; car.crash_sound = 0
-	s.tick(127)
-	var st: Dictionary = s.state()
-	var pool: Array = st.get("crash", [])
-	var slots_now := pool.map(func(d: Dictionary) -> int: return d.slot)
-	var pool_ok := s.last_crash == [35] and slots_now == [35, 33, 37, 36] and s.crash[0].started > s.crash[3].started
+	for k in 2:
+		car.wall_crash = 10.0; car.prop_hit = 3; car.landed = true; car.crash_sound = 2; car.crash_impact = 5.0
+		s.tick()
+	var slots_now := s.pool.map(func(v: CarSound.Voice) -> int: return v.slot)
+	var n := CarSound.ONE_SHOT_VOICES
+	var expect: Array = []; var age: Array = []; var c := 0      # free voices first, then the oldest
+	for k in 2:
+		for sl: int in [35, 33, 37, 36]:
+			c += 1
+			if expect.size() < n:
+				expect.append(sl); age.append(c)
+			else:
+				var o := age.find(age.min()); expect[o] = sl; age[o] = c
+	var pool_ok := s.last_shots.size() == 4 and slots_now == expect
 	clear.call()
 	# squeal level: front slide 1.0 with and without SQUEAL_DB on the same voice
 	s.reset(); car.slide_f = 1.0; car.slide_r = 0.0
-	s.tick(127)
+	s.tick()
 	var db_sq: float = s.front.player.volume_db
-	s._play(s.front, s.front.slot, s.front.vol, s.front.pitch)
+	s._loop(s.front, s.front.slot, s.front.vol, s.front.pitch)
 	var db_plain: float = s.front.player.volume_db
-	var sq_ok := s.front.slot > 0 and absf(db_plain - db_sq + OpponentSound.SQUEAL_DB) < 0.01
-	good = good and pool_ok and sq_ok
-	print("%s crash sounds: load '%s', %s, pool %s %s, squeal %.1f dB vs %.1f dB" % ["PASS" if good else "FAIL", err,
-		", ".join(res), slots_now, pool_ok, db_sq, db_plain])
+	var sq_ok := s.front.slot > 0 and absf(db_plain - db_sq + CarSound.OPPONENT_SQUEAL_DB) < 0.01 \
+			and s.front.player.bus == SoundBuses.OPPONENT_TYRES
+	# the horn: slot 65 of ODIAMB... here OVIPMB while honking, stopped after
+	car.slide_f = 0.0
+	s.horn = true; s.tick()
+	var horn_on: Dictionary = s.state().get("horn", {})
+	s.horn = false; s.tick()
+	var horn_ok: bool = horn_on.get("slot", -1) == SoundLogic.SLOT_AI_HORN and not s.state().has("horn") \
+			and s.horn_voice.player.bus == SoundBuses.OPPONENT_FX
+	good = good and pool_ok and sq_ok and horn_ok
+	print("%s crash sounds: load '%s', %s, pool %s %s, squeal %.1f dB vs %.1f dB, horn %s" % ["PASS" if good else "FAIL", err,
+		", ".join(res), slots_now, pool_ok, db_sq, db_plain, horn_on])
 	s.queue_free()
 	return good
 
@@ -82,7 +98,7 @@ func _car(id: String) -> bool:
 	car.load_pbs(JSON.parse_string(FileAccess.get_file_as_string("res://cars/%s.json" % id)))
 	var road := TrackRoad.load_json("res://tracks/AL1/AL1_road.json")
 	car.set_track(road)
-	var s := OpponentSound.new(); root.add_child(s); s.car = car
+	var s := CarSound.new(false); root.add_child(s); s.car = car
 	var err := s.load_car(id)
 	var miss := []
 	for k in [1, 2, 38, 40, 41, 42, 43]:
@@ -100,7 +116,7 @@ func _car(id: String) -> bool:
 			steer = -clampf(he - (road.lateral(car.segment, car.pos) - 2.0) * 1.5, -27.0, 27.0)
 		car.steer = steer
 		car._tick(thr, 0.0, 0.0)
-		s.tick(127)
+		s.tick()
 		pmax = maxi(pmax, s.engine_on.pitch)
 		if t == 290: on_thr = s.engine_on.vol > s.engine_off.vol and s.engine_on.slot == 1 and s.engine_off.slot == 2
 		if t == 350: off_lift = s.engine_off.vol > s.engine_on.vol
@@ -121,12 +137,16 @@ func _process(_d: float) -> bool:
 	var st := op.sound.state() if op != null and op.sound != null else {}
 	# on the test ground (no --track) the opponent is hidden and stands: silent
 	var sounding: bool = st.has("engine_on") and st.has("engine_off") if op != null and op.road != null else st.is_empty()
-	var good: bool = op != null and sounding \
+	var snd: CarSound = main.get("snd")
+	var body: Node3D = main.get("body")
+	var own_ok: bool = snd.get_parent() == body and snd.state().has("engine_on") \
+			and snd.engine_on.player.bus == SoundBuses.PLAYER_ENGINE and op.sound.engine_on.player.bus == SoundBuses.OPPONENT_ENGINE
+	var good: bool = op != null and sounding and own_ok \
 			and root.get_camera_3d() == cam and cam.doppler_tracking == Camera3D.DOPPLER_TRACKING_IDLE_STEP \
 			and not mvp.audio_listener_enable_3d and root.is_audio_listener_3d()
-	print("%s main: road %s, cam mode %d, opponent sound %s, listener = cam %s, doppler %d, mirror listener %s" % [
-		"PASS" if good else "FAIL", op != null and op.road != null, main.get("cam_mode"), st, root.get_camera_3d() == cam, cam.doppler_tracking,
-		mvp.audio_listener_enable_3d])
+	print("%s main: road %s, cam mode %d, opponent sound %s, own sound under the body on its buses %s, listener = cam %s, doppler %d, mirror listener %s" % [
+		"PASS" if good else "FAIL", op != null and op.road != null, main.get("cam_mode"), st, own_ok, root.get_camera_3d() == cam,
+		cam.doppler_tracking, mvp.audio_listener_enable_3d])
 	ok = good and ok
 	_end()
 	return true
