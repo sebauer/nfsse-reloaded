@@ -1134,9 +1134,11 @@ Zones (in this order): `{from 90, to 860, haze 0.0018, fade 40}`, `{from 860, to
 fade_out 40}`. The heights zone reaches to 860 and comes first, so the valley zone's ramp from the sign lays 0.010
 over the clear value: the descent only thickens (clear -> misty, `verify/fog_zones.gd` checks 760-870), with no
 step at 0.004 between. The track's 0.004 is left only on the climb 10-90 (0.004 at segment 50). T (overcast) and R inherit them. TR3 T: the same zones; its horizon has a dark
-painted treeline at the skyline, and with 0.010 the grey-fogged far hills stand lighter in front of it (a visible
-edge, screenshot 2026-12-10 segment 990): a darker `haze_color` for TR3 T (about the treeline's colour) or a zone
-`color` would remove it (not set yet, the author's decision). TR3 by day: no edge at 0.010 (segments 990, 1010:
+painted treeline at the skyline, and with 0.010 the grey-fogged far hills (auto colour 0.42) stood lighter in front
+of it (a visible edge, screenshot 2026-12-10 segment 990). Since 2026-12-10 TR3 T has its own `haze_color`
+(0.22, 0.21, 0.23), the treeline's grey as shown on screen (0.20 ... 0.22): the far hills merge into the treeline;
+the price is a darker mist overall (it reads more as dusk than as white fog). Not compared with the game; TR3 by day
+keeps the sampled colour. TR3 by day: no edge at 0.010 (segments 990, 1010:
 the far scenery fades into the grey under the lighter clouds).
 
 ### 3.6 Texture variants (T) per track
@@ -1162,7 +1164,7 @@ full beams killed the dusk / overcast mood); the night standards TR3, TR4, TR7 k
 | CY3 | evening | (-20, -3): 3°, 20° (24.3) | top left corner (the grey sky has no clear spot: weakest estimate) | preset | auto (0.34, 0.32, 0.26) |
 | TR1 | overcast + own light (below) | (-12, 0): 0°, 12° | the sun disc at the skyline, half at x = 0: mirrored, whole at heading 0 (was 1°) | preset | set (0.45, 0.38, 0.32); auto (0.41, 0.24, 0.10) = red rock |
 | TR2 | overcast + own light (below) | (-12, 0): 0°, 12° | the sun disc at the hills, half at x = 0: mirrored, whole at heading 0 (was 1°) | preset | (haze 0) |
-| TR3 | overcast | (-6, -104): 104°, 6° (5.6) | bright mist in the lake gap | preset | auto (0.42, 0.42, 0.43) (haze 0.004) |
+| TR3 | overcast | (-6, -104): 104°, 6° (5.6) | bright mist in the lake gap | preset | (0.22, 0.21, 0.23) set: the dark painted treeline at the skyline (auto was (0.42, 0.42, 0.43)); haze 0.004 + the track's zones |
 | TR6 | evening | (-6, -126): 126°, 6° (5.8) | orange glow beside the butte (horizon mirrored since 2026-12-05, `HORIZON_MIRROR`: the glow is mid-picture, so 126° stays; second half at 234°) | est. (1.0, 0.84, 0.54) | set (0.5, 0.36, 0.3); auto (0.23, 0.13, 0.10) = dark rock |
 | TR7 | overcast | (-18, -133): 133°, 18° | lighter clouds over the city, right | preset | auto (0.28, 0.29, 0.30) |
 
@@ -1217,8 +1219,8 @@ and AL2 / AL22 T (the glow is centred near 93°). The other standard pictures sh
   (the light itself is 1 ... 2 px); a bigger far halo would need more weight on levels 5 ... 7 (also widens the near
   halos) or a size-independent bloom. Checked on one screenshot pair only (TR4 segment 300).
   The probe does not bloom; whether it is fogged is not checked. No volumetric fog (lamp cones), no height fog.
-  Zone fog only on TR3 (first guess, 2026-12-10); TR3 T shows an edge at the dark skyline treeline in the valley
-  (section 3.5).
+  Zone fog only on TR3 (first guess, 2026-12-10); TR3 T's haze colour is set dark to hide the edge at its skyline
+  treeline (section 3.5), to be judged in the game.
   Haze colour is one colour per track (the horizon's mean at the skyline): a picture whose skyline changes a lot
   along its width (TR4 dark mountains / grey clouds) can show a slight edge in places.
 - **Pool light shadows are car-only:** lamps light through walls within their range (the track casts no lamp
