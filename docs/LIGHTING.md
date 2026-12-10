@@ -441,7 +441,7 @@ about 60 m would leave the upper forest clear, one at 100 m would fog the platea
 the fogged point, not the camera's, so it would add a different look (mist lying in the valley seen from the
 heights, mountain tops clear above it from below); possible later as a complement, not as a replacement.
 
-**Zone light** (2026-12-10, TR3 only): the scene light can follow a fog zone too, so the misty forest is a bit darker
+**Zone light** (2026-12-10, TR3; CL3 since 2026-12-11, section 3.5 "CL3 zone fog"): the scene light can follow a fog zone too, so the misty forest is a bit darker
 than the heights. LIGHT_SCENE `"zone_light": {"from", "to", "fade", "fade_in", "fade_out", "light": <factor>}`: its
 own stretch of road with the same fields and ramps as a fog zone (or the short form `{"zone": <index in fog_zones>,
 "light"}`, which takes that fog zone's range); per frame in `apply_haze` (same camera place as the fog):
@@ -986,7 +986,7 @@ Values per track: section 3.3.
 | Zone from / to | `fog_zones[i].from`, `.to` | - | segment 0 ... count-1; from > to wraps on a closed track | full zone density from ... to (inclusive) | - | table | - |
 | Zone density | `fog_zones[i].haze` | - (missing = the track's haze) | ≥ 0 per m | density inside the zone | × "Haze" | table | "Haze" label ("zone") |
 | Zone fade | `fog_zones[i].fade`, `.fade_in`, `.fade_out`, `FOG_ZONE_FADE_DEFAULT` | 30 segments (in / out = fade) | ≥ 0 (0 = hard step) | smoothstep blend before `from` (in) and after `to` (out) | about 6 m per segment on TR3 | table | `verify/fog_zones.gd` (continuity) |
-| Zone light | `LIGHT_SCENE.zone_light` {`from`, `to`, `fade_in`, `fade_out` (or `zone`), `light`}, `zone_light_factor`, `apply_light_energy` | none (factor 1) (TR3 860-928, fade_in 90, fade_out 22, × 0.8; TR3 T × 0.85) | factor > 0 (< 1 darker) | sun + ambient energy and the haze colour × lerp(1, light, zone weight) | after Brightness / contrast (ratio kept); lamps, cars, horizon not scaled | table | `verify/fog_zones.gd` section 5, picture luma |
+| Zone light | `LIGHT_SCENE.zone_light` {`from`, `to`, `fade_in`, `fade_out` (or `zone`), `light`}, `zone_light_factor`, `apply_light_energy` | none (factor 1) (TR3 860-928, fade_in 90, fade_out 22, × 0.8; TR3 T × 0.85; CL3 430-610, fade_in 40, fade_out 20, × 0.85, CL3 T × 0.92) | factor > 0 (< 1 darker) | sun + ambient energy and the haze colour × lerp(1, light, zone weight) | after Brightness / contrast (ratio kept); lamps, cars, horizon not scaled | table | `verify/fog_zones.gd` section 5, picture luma |
 | Zone colour | `fog_zones[i].color` | none (keeps the track's colour) | Color (sRGB) | fog colour inside the zone, blended like the density | must suit the horizon at the skyline | table | screenshot towards the horizon |
 | Fog settings | `build` | exponential, `fog_sky_affect` 0, sun scatter 0, aerial perspective 0, height density 0, light energy 1; sun `light_volumetric_fog_energy` 0 | - | horizon picture never fogged | - | code | - |
 | Volumetric fog | `LIGHT_SCENE.vol_fog`, `VOL_FOG_DEFAULTS`, `vol_density`, `apply_vol_settings` | off (only TR3, TR3 T; R inherits TR3's) | fields below | froxel fog near the camera, lamps glow in it (1.6 "Volumetric fog") | on top of the haze; mirror never | table | `verify/fog_zones.gd` section 4, screenshot `--volfog=0` vs 1 |
@@ -1223,7 +1223,7 @@ Bloom: `GLOW_INTENSITY` 0.8 on every track (no `bloom` entry yet). Haze density 
 | AL1, AL2, AL22, AL3 | 0 | - | (#174715, #17293b, #17293b, #3a4b6e) | skyline = dark forest / lake band: haze would only darken the distance |
 | CY1, TR2 | 0 | - | (#4e5724, #374a17) | dark green ground band |
 | CL1, CL2 | 0.0006 | 6 % / 26 % | #8999ae, #8a8478 | default |
-| CL3 | 0.0006 + zones: coast 0.003, lighthouse 0.005 | coast 26 % / 78 %, lighthouse 39 % / 92 % | #beab80 (sampled) | sea mist on the coast; zone fog below |
+| CL3 | 0.0006 + zones: forest 0.004, coast 0.003, lighthouse 0.005 | forest 33 % / 86 %, coast 26 % / 78 %, lighthouse 39 % / 92 % | #beab80 (sampled); forest zone (0.46, 0.46, 0.39) | redwood mist, sea mist on the coast; zone fog below |
 | CY2, CY3 | 0.0006 | 6 % / 26 % | #707478, #77706e | default |
 | TR1, TR5 | 0.0006 | 6 % / 26 % | #df781f, #dd9457 (desert) | default, dusty |
 | TR6, TR7 | 0.0006 | 6 % / 26 % | #9a8580, #484b4e | default |
@@ -1273,14 +1273,27 @@ CL3 zone fog (2026-12-11, from the exploration and screenshots; 1840 nodes, open
 | Segments | What | Fog |
 |---|---|---|
 | 0-250 | descent on the rock road | 0.0006 (track default) |
-| 428-635 | redwood forest with a roof (from about 350 / 470 on both sides, ends about 650-700) | 0.0006 |
+| 380-430 | the redwoods begin (open at 380, under the roof at 430) | forest zone fades in 368-428; zone light 390-430 |
+| 428-635 | redwood forest with a roof (from about 350 / 470 on both sides); the exit in view from about 610, open at 640 | forest zone 0.004, colour (0.46, 0.46, 0.39); zone light × 0.85 430-610, back to 1 by 630 |
+| 635-685 | open country after the forest | forest zone fades out (to the track's 0.0006) |
 | 700-1050 | long descent, beach and the painted sea on the right from 800 | 0.0006; coast zone fades in 1000-1075 |
 | 1050-1250 | town on the coast; the lighthouse (prop at node 1382) almost straight ahead, but hidden behind the hill crest (1250: not visible) | coast 0.003 |
 | 1300-1450 | stone wall on the left; the lighthouse comes out of the mist from about 1300 (a faint silhouette at 400 m), clear but misty at 1350 (110 m), passed at about 1375 | core 0.005 (fades 1260-1300 and 1450-1490) |
 | 1450-1839 | coast, town 1350-1450, finish 1661, sea on both sides from 1650 | coast 0.003 |
 
-Zones (in this order): `{from 1075, to 1839, haze 0.003, fade_in 75}`, `{from 1300, to 1450, haze 0.005, fade 40}`.
-CL3 T (evening) has its own list, the same ranges denser: 0.004 / 0.007, with its `haze_color` (0.55, 0.4, 0.28).
+Zones (in this order): `{from 428, to 635, haze 0.004, fade_in 60, fade_out 50, color (0.46, 0.46, 0.39)}`,
+`{from 1075, to 1839, haze 0.003, fade_in 75}`, `{from 1300, to 1450, haze 0.005, fade 40}`; zone light `{from 430,
+to 610, fade_in 40, fade_out 20, light 0.85}`. CL3 T (evening) has its own list, the same ranges denser: forest 0.0055
+with colour (0.33, 0.24, 0.17), coast 0.004, core 0.007, its `haze_color` (0.55, 0.4, 0.28) on the coast, zone light
+0.92 (the evening is dark already).
+Forest: the sampled sand yellow made the mist under the dark roof a bright wall (picture +45 % at 500, CL3 T +53 %
+with its brown); a darker grey (0.30, 0.31, 0.27) hid the mist entirely (-10 %); (0.46, 0.46, 0.39) (T: 0.6 × its
+brown) shows a soft mist in depth while the near road gets a little darker. Light 0.85 and 0.9 compared at 500 (0.9:
++52 %, 0.85: +45 % with the sand colour, hardly different); 0.85 kept with the forest colour. The forest's roof shadow
+is already dark, so the mist lightens the distance (the canopy, the trunks far ahead) more than the light factor
+darkens: picture against the look before (standing): 380 +1.9 %, 430 +9.3 % (road -3.0 %), 500 +10.7 % (road -1.5 %),
+620 +15.8 % (the exit, road +3.3 %), 640 +3.6 %, 660 +2.2 %; CL3 T 500 +17 % (road +1 %). Coast: 1050 +4.7 %, 1250
++3.4 %, 1350 +12.6 % (core).
 Colour: the sampled sand yellow #beab80 of the sea line kept (the sea mist reads as warm, dusty coastal haze with
 the yellow band of the horizon picture; no grey zone colour needed). The fogged 3D sea (right from 800, both sides
 from 1650) against the unfogged painted sea of the horizon: no disturbing edge at 0.003 (1050) and in the core
