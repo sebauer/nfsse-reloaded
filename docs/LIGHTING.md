@@ -1223,7 +1223,7 @@ Bloom: `GLOW_INTENSITY` 0.8 on every track (no `bloom` entry yet). Haze density 
 | AL1, AL2, AL22, AL3 | 0 | - | (#174715, #17293b, #17293b, #3a4b6e) | skyline = dark forest / lake band: haze would only darken the distance |
 | CY1, TR2 | 0 | - | (#4e5724, #374a17) | dark green ground band |
 | CL1, CL2 | 0.0006 | 6 % / 26 % | #8999ae, #8a8478 | default |
-| CL3 | 0.0006 + zones: forest 0.004, coast 0.004, lighthouse 0.009 | forest 33 % / 86 %, coast 33 % / 86 %, lighthouse 59 % / 99 % | #beab80 (sampled); forest zone (0.46, 0.46, 0.39) | redwood mist, sea mist on the coast; zone fog below |
+| CL3 | 0.0006 + zones: forest 0.0035, coast 0.004, lighthouse 0.009 | forest 30 % / 83 %, coast 33 % / 86 %, lighthouse 59 % / 99 % | #beab80 (sampled); forest zone (0.34, 0.35, 0.30) | redwood mist, sea mist on the coast; zone fog below |
 | CY2, CY3 | 0.0006 | 6 % / 26 % | #707478, #77706e | default |
 | TR1, TR5 | 0.0006 | 6 % / 26 % | #df781f, #dd9457 (desert) | default, dusty |
 | TR6, TR7 | 0.0006 | 6 % / 26 % | #9a8580, #484b4e | default |
@@ -1274,25 +1274,31 @@ CL3 zone fog (2026-12-11, from the exploration and screenshots; 1840 nodes, open
 |---|---|---|
 | 0-250 | descent on the rock road | 0.0006 (track default) |
 | 380-430 | the redwoods begin (open at 380, under the roof at 430) | forest zone fades in 368-428; zone light 390-430 |
-| 428-635 | redwood forest with a roof (from about 350 / 470 on both sides); the exit in view from about 610, open at 640 | forest zone 0.004, colour (0.46, 0.46, 0.39); zone light × 0.85 430-610, back to 1 by 630 |
+| 428-635 | redwood forest with a roof (from about 350 / 470 on both sides); the exit in view from about 610, open at 640 | forest zone 0.0035, colour (0.34, 0.35, 0.30); zone light × 0.75 430-610, back to 1 by 630 |
 | 635-685 | open country after the forest | forest zone fades out (to the track's 0.0006) |
 | 700-1050 | long descent, beach and the painted sea on the right from 800 | 0.0006; coast zone fades in 1000-1075 |
 | 1050-1250 | town on the coast; the lighthouse (prop at node 1382) almost straight ahead, but hidden behind the hill crest (1250: not visible) | coast 0.004 |
 | 1300-1450 | stone wall on the left; the lighthouse comes out of the mist: hardly there at 1300 (400 m), a pale silhouette at 1320, recognisable but deep in the mist at 1350 (110 m), passed at about 1375 | core 0.009 (fades 1260-1300 and 1450-1490) |
 | 1450-1839 | coast, town 1350-1450, finish 1661, sea on both sides from 1650 | coast 0.004 |
 
-Zones (in this order): `{from 428, to 635, haze 0.004, fade_in 60, fade_out 50, color (0.46, 0.46, 0.39)}`,
+Zones (in this order): `{from 428, to 635, haze 0.0035, fade_in 60, fade_out 50, color (0.34, 0.35, 0.30)}`,
 `{from 1075, to 1839, haze 0.004, fade_in 75}`, `{from 1300, to 1450, haze 0.009, fade 40}`; zone light `{from 430,
-to 610, fade_in 40, fade_out 20, light 0.85}`. CL3 T (evening) has its own list, the same ranges denser: forest 0.0055
-with colour (0.33, 0.24, 0.17), coast 0.0056, core 0.0126 (× 1.4), its `haze_color` (0.55, 0.4, 0.28) on the coast, zone light
-0.92 (the evening is dark already).
+to 610, fade_in 40, fade_out 20, light 0.75}`. CL3 T (evening) has its own list, the same ranges denser: forest 0.0055
+with colour (0.25, 0.18, 0.13), coast 0.0056, core 0.0126 (× 1.4), its `haze_color` (0.55, 0.4, 0.28) on the coast, zone light
+0.85 (the evening is dark already).
 Forest: the sampled sand yellow made the mist under the dark roof a bright wall (picture +45 % at 500, CL3 T +53 %
 with its brown); a darker grey (0.30, 0.31, 0.27) hid the mist entirely (-10 %); (0.46, 0.46, 0.39) (T: 0.6 × its
 brown) shows a soft mist in depth while the near road gets a little darker. Light 0.85 and 0.9 compared at 500 (0.9:
 +52 %, 0.85: +45 % with the sand colour, hardly different); 0.85 kept with the forest colour. The forest's roof shadow
 is already dark, so the mist lightens the distance (the canopy, the trunks far ahead) more than the light factor
 darkens: picture against the look before (standing): 380 +1.9 %, 430 +9.3 % (road -3.0 %), 500 +10.7 % (road -1.5 %),
-620 +15.8 % (the exit, road +3.3 %), 640 +3.6 %, 660 +2.2 %; CL3 T 500 +17 % (road +1 %). Coast: 1050 +4.7 %, 1250
+620 +15.8 % (the exit, road +3.3 %), 640 +3.6 %, 660 +2.2 %; CL3 T 500 +17 % (road +1 %). That was the first
+version (colour (0.46, 0.46, 0.39), 0.004, light 0.85; T (0.33, 0.24, 0.17), 0.92); the author: "the forest can be
+darker still". Now (2026-12-11) a darker colour, a little less density and a lower light, so the forest is darker
+than without its mist and the mist still shows as depth: tried A (0.38, 0.38, 0.32), 0.004, light 0.8 (T (0.28,
+0.20, 0.14), 0.88): 500 -5.2 %, 620 +1.8 %, T 500 +3.2 %, not enough; B (kept) (0.34, 0.35, 0.30), 0.0035, light 0.75
+(T (0.25, 0.18, 0.13), 0.0055, 0.85): against no forest mist 380 +1.4 %, 430 -15.8 %, 500 -15.6 % (road -13.5 %),
+620 -6.9 % (the exit), 640 -0.7 %, 660 +0.9 %; T 500 -4.2 % (road -7.5 %). Coast: 1050 +4.7 %, 1250
 +3.4 %, 1350 +12.6 % (core) with the first coast values 0.003 / 0.005.
 Coast denser (2026-12-11, the author: "the lighthouse can be mistier"): coast 0.003 -> 0.004, core 0.005 -> 0.009
 (T 0.004 / 0.007 -> 0.0056 / 0.0126). Tried coast 0.0045: the same look, a little more of the flat fogged backdrop

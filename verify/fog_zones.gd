@@ -93,7 +93,7 @@ func _initialize() -> void:
 	for v in ["", "T"]:
 		var ls := SceneLight.light_scene("CL3", v)
 		var z: Array = ls.fog_zones; var cc := Color.WHITE
-		var coast := 0.004 if v == "" else 0.0056; var core := 0.009 if v == "" else 0.0126; var forest := 0.004 if v == "" else 0.0055
+		var coast := 0.004 if v == "" else 0.0056; var core := 0.009 if v == "" else 0.0126; var forest := 0.0035 if v == "" else 0.0055
 		for p in [[0.0, SceneLight.HAZE_DEFAULT], [250.0, SceneLight.HAZE_DEFAULT], [900.0, SceneLight.HAZE_DEFAULT],
 				[999.0, SceneLight.HAZE_DEFAULT], [1075.0, coast], [1200.0, coast], [1382.0, core], [1300.0, core],
 				[1600.0, coast], [1839.0, coast], [428.0, forest], [500.0, forest], [635.0, forest], [368.0, SceneLight.HAZE_DEFAULT],
