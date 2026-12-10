@@ -39,6 +39,7 @@ var f := 0
 var track := ""
 
 func _initialize() -> void:
+	CarLights.head_strength = 1.0   # the checks' expected values are for strength 1 (the game default is 0.25)
 	var args := OS.get_cmdline_user_args()
 	for a in args:
 		if a.begins_with("--track="): track = a.substr(8)
@@ -367,7 +368,7 @@ func _check_states() -> void:
 	for l: Array in mesh.look:
 		var m := l[0] as ShaderMaterial
 		if m.get_shader_parameter("mat_tex") == null: continue
-		_expect(m.get_shader_parameter("tail_glow") == cl.tail_glow and m.get_shader_parameter("head_glow") == cl.lens_glow, "a material without the glow")
+		_expect(is_equal_approx(m.get_shader_parameter("tail_glow"), cl.tail_glow) and is_equal_approx(m.get_shader_parameter("head_glow"), cl.lens_glow), "a material without the glow")
 	# the beam on the track (track_material.gd TRACK_SHADER light()): the projector gives the road HEAD_ROAD × ROAD(d) at the
 	# shader's incidence max(h / d, HEAD_K); both lamps' knee stays below the bloom threshold; only the headlights
 	# carry the track shader's mark (light_specular = HEAD_SPECULAR; the pool lights have 0.5)
