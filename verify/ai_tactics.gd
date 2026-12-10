@@ -640,7 +640,7 @@ func _real(kind: String, trk: String, kdt := 0.6) -> void:
 					a.car.v_long, a.car.brake_pos, road.lateral(a.car.segment, a.car.pos), a.ref_lateral_at(a.car_f()), _line(a, a.car_f()), minf(a.rc.cap, 99.9), a.rc.why, (a.rc as AiTactics).cand_run, q.car.v_long, minf(q.pace.lim, 99.9), road.lateral(q.car.segment, q.car.pos), q.d.offset])
 		# every contact episode (a contact after a second without): how the two met
 		var ep := {last = -1000, hist = []}
-		var dz := {side = "", sides = 0, rev = 0, dir = 0.0, ext = 0.0, n = 0, r1 = 0.0, r2 = 0.0, jumps = 0, jmax = 0.0}
+		var dz := {side = "", sides = 0, rev = 0, dir = 0.0, ext = 0.0, n = 0, r1 = 0.0, r2 = 0.0, jumps = 0, jmax = 0.0, lift = 0, lost = 0.0}
 		var scr3 := func(t: int, a: AiDriver, pups: Array) -> void:
 			scr2.call(t, a, pups)
 			var q: Racer = pups[0]
@@ -652,6 +652,9 @@ func _real(kind: String, trk: String, kdt := 0.6) -> void:
 			var dq := _d(a, q)
 			if dq > -4.5 and dq < 60.0:
 				var cr := str((a.rc as AiTactics).cand_run)
+				# throttle lost behind the car while a side is open: the follow speed caps the AI while a pass path runs
+				if (cr == "L" or cr == "R") and str(a.rc.why).begins_with("follow") and a.car.pedal_pos < 255 and a.car.brake_pos == 0:
+					dz.lift += 1; dz.lost += (255.0 - a.car.pedal_pos) / 255.0 / 30.0
 				if cr == "L" or cr == "R":
 					if dz.side != "" and dz.side != cr:
 						dz.sides += 1
@@ -700,8 +703,8 @@ func _real(kind: String, trk: String, kdt := 0.6) -> void:
 				capped, n + 1, cands])
 		var st := _run(ai, [r], scr3, func(a: AiDriver, pups: Array) -> bool: return _d(a, pups[0]) < -15.0, 60 * 30)
 		contact_hook = Callable()
-		rows.append([st.ticks / 30.0 if st.done else INF, st.contacts, st.jmax, st.shoulder, r.shoulder, ai.spins + st.recoveries + st.crashes, st.changes, dz.sides, dz.rev, dz.jumps, dz.jmax])
-	var names := ["time to 15 m ahead (s)", "contacts", "impulse max", "AI shoulder ticks", "other car's shoulder ticks", "AI spins + recoveries + crashes", "candidate changes", "side changes", "reversals", "reference jumps", "largest jump (m)"]
+		rows.append([st.ticks / 30.0 if st.done else INF, st.contacts, st.jmax, st.shoulder, r.shoulder, ai.spins + st.recoveries + st.crashes, st.changes, dz.sides, dz.rev, dz.jumps, dz.jmax, dz.lift, dz.lost])
+	var names := ["time to 15 m ahead (s)", "contacts", "impulse max", "AI shoulder ticks", "other car's shoulder ticks", "AI spins + recoveries + crashes", "candidate changes", "side changes", "reversals", "reference jumps", "largest jump (m)", "lift ticks behind the car on a pass path", "throttle lost there (s of full throttle)"]
 	var out := "real %s %s%s (%d starts):" % [trk, kind, " cut %.1f s" % kdt if kind == "k" else "", rows.size()]
 	for m in names.size():
 		var col: Array = []
@@ -721,8 +724,8 @@ func _real(kind: String, trk: String, kdt := 0.6) -> void:
 		print("     bumpers overlapping %.1f s: side gap planned (reference to the car) median %.2f m, lowest tenth %.2f m; real median %.2f m, lowest tenth %.2f m; the AI off its reference towards the car median %+.2f m, highest tenth %+.2f m; with 0.5 m more room on the AI's side %d %% of it, planned below 0.25 m there on %d %%" % [
 			nn / 30.0, pl[nn / 2], pl[nn / 10], re[nn / 2], re[nn / 10], er[nn / 2], er[nn * 9 / 10], 100 * roomy / nn, 100 * tight_roomy / maxi(roomy, 1)])
 	print("     side changes by the distance to the car (centres): beyond 30 m %d, 15 ... 30 m %d, 6.5 ... 15 m %d, closer %d; with the AI capped behind it %d" % [side_at[0], side_at[1], side_at[2], side_at[3], side_capped])
-	var det := "     per start (time / contacts / impulse / side changes / reversals / jumps):"
-	for row: Array in rows: det += "  %s / %d / %.2f / %d / %d / %d" % [_num(row[0]), row[1], row[2], row[7], row[8], row[9]]
+	var det := "     per start (time / contacts / impulse / side changes / reversals / jumps / lift ticks):"
+	for row: Array in rows: det += "  %s / %d / %.2f / %d / %d / %d / %d" % [_num(row[0]), row[1], row[2], row[7], row[8], row[9], row[11]]
 	print(det)
 
 func _num(x: float) -> String:

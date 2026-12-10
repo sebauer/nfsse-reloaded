@@ -153,6 +153,7 @@ static var inv_paid := 0           # decisions whose taken candidate bends in a 
 static var inv_paid_max := 0.0
 static var inv_off := 0            # decisions whose taken path leaves the tarmac by more than 0.1 m (beyond where it starts)
 static var inv_off_max := 0.0
+static var dbg_live := OS.get_cmdline_user_args().has("--dbg-live")   # a line per car ahead every tick (verify runs)
 static var trace := OS.get_cmdline_user_args().has("--tac-trace")   # a line every 3 ticks (verify runs)
 
 ## Perception: every other car in reach, as the old racecraft measured it (places from TrackRoad.along_f, the lateral
@@ -237,6 +238,7 @@ func _live(ai: AiDriver, v: float) -> CarModel:
 			var fr := _f_ahead(ai, fq, _hl)
 			var mine := _my_lat + ai.ref_lateral_at(fr) - ai.ref_lateral_at(_f)
 			var c: float = absf(lat_pred(o, tm, _line_at(ai, fr)) - mine) - _hw - float(o.hw)
+			if dbg_live: print("      live: gap %.2f tm %.2f, at node %.1f: car there %+.2f (now %+.2f, vrel %+.2f), mine %+.2f (now %+.2f, reference %+.2f -> %+.2f), c %+.2f, run %s" % [gap, tm, fr, lat_pred(o, tm, _line_at(ai, fr)), o.lat, o.vrel, mine, _my_lat, ai.ref_lateral_at(_f), ai.ref_lateral_at(fr), c, cand_run])
 			if c >= CLEAR_SIDE: continue
 			var dl := clampf(-o.acc, 0.0, a - 1.0)
 			var fs := follow_speed(o.v, gap, a, dl)
