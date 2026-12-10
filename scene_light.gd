@@ -82,8 +82,11 @@ const LIGHT_SCENE := {
 			{"from": 90, "to": 860, "haze": 0.0018, "fade": 40},
 			{"from": 860, "to": 10, "haze": 0.010, "fade_in": 90, "fade_out": 40},
 		],
-		# volumetric fog (VOL_FOG_DEFAULTS) in the valley only: × the valley zone's weight (zone 1, the same ramps)
-		"vol_fog": {"zone": 1, "density": 0.004, "anisotropy": 0.3, "length": 72.0, "ambient_inject": 0.2, "lamp_energy": 8.0, "sun_energy": 4.0}},
+		# volumetric fog (VOL_FOG_DEFAULTS) in the valley only: × the valley zone's weight (zone 1, the same ramps).
+		# length 200 m (was 72: a lamp's bell appeared abruptly at ~80 m, farther lamps had none); the bells fade in
+		# from lamp_far 175 m to full at lamp_near 122.5 m (the defaults from length). lamp_energy 4 (was 8): picture
+		# at segment 900 +1.8 % over no volumetric fog (was +6.4 %), docs/LIGHTING.md 1.6
+		"vol_fog": {"zone": 1, "density": 0.004, "anisotropy": 0.3, "length": 200.0, "ambient_inject": 0.2, "lamp_energy": 4.0, "sun_energy": 4.0}},
 	"TR5": {"sun_rot": Vector3(-35, 0, 0)},  # the sun disc at x = 0 (mirrored: whole at heading 0, drawn at 22°); 35° = compromise between the drawn sun and brightness
 	"TR4": {"ambient": 0.6, "sun": 1.0, "haze": 0.0025, "haze_color": Color(0.11, 0.12, 0.15), "dark": true, "cockpit": 0.3},   # light guess, untuned; night city haze
 	"TR7": {"dark": true, "cockpit": 0.65},
@@ -124,8 +127,9 @@ const LIGHT_SCENE := {
 	"TR3/T": {"preset": "overcast", "dark": true, "head": 0.5, "sun_rot": Vector3(-6, -104, 0), "haze_color": Color(0.22, 0.21, 0.23),
 		"sun_color": Color(1.036, 0.776, 0.948), "ambient_color": Color(0.951, 0.835, 1.023),
 		# volumetric fog: the track's, with weaker lamp scattering (the dark scene made the lamps' bells a bright
-		# yellow wall at lamp_energy 8: picture +47 % brighter); a variant's vol_fog replaces the track's as a whole
-		"vol_fog": {"zone": 1, "density": 0.004, "anisotropy": 0.3, "length": 72.0, "ambient_inject": 0.2, "lamp_energy": 3.0, "sun_energy": 4.0}},
+		# yellow wall at lamp_energy 8: picture +47 % brighter; 3 until the 200 m length, now 1.5: +10 % at segment
+		# 900); a variant's vol_fog replaces the track's as a whole
+		"vol_fog": {"zone": 1, "density": 0.004, "anisotropy": 0.3, "length": 200.0, "ambient_inject": 0.2, "lamp_energy": 1.5, "sun_energy": 4.0}},
 	"TR7/T": {"preset": "overcast", "dark": true, "head": 0.5, "sun_rot": Vector3(-18, -133, 0), "shadow_min": 0.0},  # keeps the flat overcast look (the author)
 }
 ## Shared presets of the variant entries (Reloaded, untuned). evening (sunsets: AL, CL, CY, TR6): a low warm sun,
@@ -182,7 +186,10 @@ const FOG_ZONE_FADE_DEFAULT := 30.0
 ## "density" (per m, at zone weight 1), "albedo", "emission" (Color) and "emission_energy", "anisotropy" (-1 ... 1,
 ## > 0 = forward scattering: brighter looking towards a lamp), "length" (m around the camera; beyond it only the
 ## exponential haze), "detail_spread", "ambient_inject" (how much the ambient light lights the mist itself),
-## "temporal" (reprojection amount, 0 = off), "lamp_energy" (× the pool lights' class "vol", TrackLights.vol_gain).
+## "temporal" (reprojection amount, 0 = off), "lamp_energy" (× the pool lights' class "vol", TrackLights.vol_gain),
+## "lamp_near" / "lamp_far" (m: a pool light's bell fades from full at lamp_near to none at lamp_far, so a bell never
+## meets the hard end of the froxel volume at "length"; -1 = lamp_far length - VOL_LAMP_MARGIN, lamp_near
+## VOL_LAMP_NEAR × lamp_far; TrackLights.vol_near / vol_far).
 ## Density = "density" × zone weight × the panel's "Volumetric fog" slider (volfog_k, --volfog=<k>, 0 = off).
 ## The sun does not light it (sun light_volumetric_fog_energy 0); the rear-view mirror never shows it (main.gd
 ## _update_mirror: mirror_open_env / mirror_env with volumetric_fog_enabled false); the cockpit probe has its own
@@ -190,8 +197,10 @@ const FOG_ZONE_FADE_DEFAULT := 30.0
 ## lamps' scattering energy carries the look.
 const VOL_FOG_DEFAULTS := {"zone": -1, "density": 0.0, "albedo": Color(1, 1, 1), "emission": Color(0, 0, 0),
 	"emission_energy": 0.0, "anisotropy": 0.2, "length": 64.0, "detail_spread": 2.0, "ambient_inject": 0.0,
-	"temporal": 0.9, "lamp_energy": 1.0, "sun_energy": 0.0}
+	"temporal": 0.9, "lamp_energy": 1.0, "lamp_near": -1.0, "lamp_far": -1.0, "sun_energy": 0.0}
 const VOL_FOG_K_MAX := 3.0
+const VOL_LAMP_MARGIN := 25.0   # m: default "lamp_far" = length - this (the class "vol" lamps' omni_range 22 m + 3)
+const VOL_LAMP_NEAR := 0.7      # default "lamp_near" = this × lamp_far
 ## Sun shafts (2026-12-10): the sun's light_volumetric_fog_energy = vol_fog "sun_energy" × the panel's "Sun shafts"
 ## (sunshaft_k, --sunshafts=<k>, 0 ... SUN_SHAFT_K_MAX) where a scene has volumetric fog, else 0. The sun's shadow
 ## map (trees: alpha-cut sun-facing copies of the bitmap props, main.gd _add_sun_facing_shadow; rock and terrain:
@@ -492,6 +501,7 @@ func apply_vol_settings(ls: Dictionary) -> void:
 	if not ls.has("vol_fog") or track_name == "":
 		if env.volumetric_fog_enabled: env.volumetric_fog_enabled = false
 		mirror_open_env = null; TrackLights.vol_gain = 1.0
+		TrackLights.vol_near = TrackLights.VOL_NEAR_NONE; TrackLights.vol_far = TrackLights.VOL_FAR_NONE
 		if sun != null: sun.light_volumetric_fog_energy = 0.0
 		if sunshaft_label != null: sunshaft_label.text = "Sun shafts × %.2f (not on this track)" % sunshaft_k
 		return
@@ -504,6 +514,9 @@ func apply_vol_settings(ls: Dictionary) -> void:
 	env.volumetric_fog_temporal_reprojection_enabled = float(vf.temporal) > 0.0
 	env.volumetric_fog_temporal_reprojection_amount = clampf(float(vf.temporal), 0.5, 0.99)
 	TrackLights.vol_gain = float(vf.lamp_energy)
+	var vl := float(vf.length)
+	TrackLights.vol_far = float(vf.lamp_far) if float(vf.lamp_far) >= 0.0 else maxf(vl - VOL_LAMP_MARGIN, 0.0)
+	TrackLights.vol_near = float(vf.lamp_near) if float(vf.lamp_near) >= 0.0 else VOL_LAMP_NEAR * TrackLights.vol_far
 	if sun != null: sun.light_volumetric_fog_energy = float(vf.sun_energy) * sunshaft_k
 	if sunshaft_label != null:
 		sunshaft_label.text = "Sun shafts × %.2f (sun in the mist %.2f)" % [sunshaft_k, float(vf.sun_energy) * sunshaft_k]

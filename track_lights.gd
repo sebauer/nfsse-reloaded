@@ -177,6 +177,11 @@ static var shadow_opacity := 0.8  # "Light shadow opacity" (--lightshadowopacity
 static var vol_gain := 1.0        # SceneLight LIGHT_SCENE vol_fog "lamp_energy": × each class's "vol" = the pool light's
 								  # light_volumetric_fog_energy (only seen where the scene has volumetric fog)
 
+static var vol_near := VOL_NEAR_NONE  # SceneLight vol_fog "lamp_near" / "lamp_far": the bell (light_volumetric_fog_energy)
+static var vol_far := VOL_FAR_NONE    # of a lamp fades out from vol_near to vol_far m, so it never meets the fog's length
+const VOL_NEAR_NONE := 1.0e6
+const VOL_FAR_NONE := 2.0e6
+
 static func fade_near() -> float: return FADE_NEAR * distance
 static func fade_far() -> float: return FADE_FAR * distance
 
@@ -447,6 +452,7 @@ func update(cam: Camera3D, seg: int, tunnel: float, dt: float) -> void:
 			e = float(cls.energy) * gain * lamp_gain[li] * pool_w[p] * fade * _flicker(cls, li) * anim_gain(li)
 			if lamp_anim[li] >= 0: l.light_color = anim_color(li)     # a frame table with colours: the frame's
 			var ve := float(cls.get("vol", 1.0)) * vol_gain           # scattering in the volumetric fog (SceneLight vol_fog)
+			ve *= 1.0 - smoothstep(vol_near, vol_far, cp.distance_to(lamp_pos[li]))   # the bell fades before the fog's end
 			if pool_vol[p] != ve:
 				pool_vol[p] = ve; l.light_volumetric_fog_energy = pool_vol[p]
 		if not is_finite(e): e = 0.0
