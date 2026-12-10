@@ -24,10 +24,18 @@
 ##   the line flat out if the road before it allows; past the line it brakes to a stop wherever it comes to rest
 ##   (_past_line), still following the line, with much more grip (CarModel.grip_scale = FINISH_GRIP, a Reloaded
 ##   addition: AL1 Viper stops in about 215 m); no recovery there.
-## - Recovery (recover(), _watch): the timed reset onto the road when stuck (STUCK_TIME without progress; held behind
-##   a car by racecraft or on a blocked road, where it squeezes by, takes the gravel or pushes: only after
-##   STUCK_BLOCKED; a push that moves nothing: after AiRacecraft.BLOCK_PUSH_DEAD), crashed for long, turned round or
-##   off the road data; never onto another car; past the finish line none (finished). The one time it reverses: racecraft's back-up from a blocked road (tick(): rc.backing).
+## - Recovery (recover(), _watch): reset onto the road only as the player is (owner 2026-12-09): off the road data
+##   (RaceEnd.left_road); a crash ends in CarModel as the player's does (drives on, or put back on the road when its
+##   countdown runs out); never because it spun or points the wrong way. The stuck timer stays the last resort
+##   (STUCK_TIME without progress; held behind a car by racecraft or on a blocked road: STUCK_BLOCKED; a push that moves
+##   nothing: AiRacecraft.BLOCK_PUSH_DEAD; spun, turning round or just after a slide: TURN_STUCK); never onto another
+##   car; past the finish line none (finished).
+## - Spin and turn-around (Reloaded's own, 2026-12-09): a slide is caught (counter-steering towards the velocity above
+##   CATCH_SLIP_LO, off the pedals); spun or driving the wrong way (more than SPIN_DEG off the road while moving): wheels
+##   straight, brake to a stop; standing more than TURN_DEG off it: the turn-around at full lock and TURN_SPEED, forward
+##   and reverse legs on the tarmac (a three-point turn), waiting for a car arriving from behind; within TURN_DONE_DEG
+##   normal driving, merging onto the line. Racecraft plans nothing meanwhile. It reverses there and in racecraft's
+##   back-up from a blocked road (tick(): rc.backing).
 ## - Rejoin (Reloaded's own): the steering follows a reference = line + offset + a lateral shift that starts at the
 ##   car's place and heading and merges smoothly back to 0 (quintic, length from the speed and a lateral acceleration
 ##   budget REJOIN_ACCEL). Captured only on real disturbances: the start and a recovery, during and after car-to-car
@@ -107,8 +115,27 @@ const STUCK_BLOCKED := 10.0        # ... this long while racecraft holds it behi
 const RECOVER_GAP := 4.0           # m bumper gap to every other car (AiRacecraft.SIDE_MARGIN beside one) at the recovery's place ...
 const RECOVER_SCAN := 100          # ... looked for over this many nodes ahead
 const BACK_PEDAL := 150            # throttle pedal (0 ... 255) in R while racecraft backs the car up from a blocked road
-const CRASH_TIME := 8.0            # s in the crash mode: recover
-const WRONG_WAY_TIME := 2.5        # s pointing more than 100 degrees off the road: recover
+# spin and turn-around (Reloaded's own, owner 2026-12-09: the AI is reset only as the player is, never because it spun or
+# points the wrong way; it catches a slide, and turns round by itself; docs/AI_DRIVER.md "Spin and turn-around")
+const CATCH_SLIP_LO := 10.0        # deg body slip (course against heading) from which the driver counter-steers (the front
+                                   # wheels towards the velocity) ...
+const CATCH_SLIP_HI := 25.0        # ... fully from here (normal driving at the limit: up to about CAL_SLIP_DEG 6)
+const CATCH_V := 8.0               # m/s: only above this speed (walking pace: the geometric steering)
+const SPIN_DEG := 100.0            # deg heading off the road while moving: spun (or driving the wrong way): wheels straight,
+                                   # off the throttle, brake to a stop, then the turn-around
+const TURN_DEG := 60.0             # deg heading off the road while standing (below TURN_V): the turn-around
+const TURN_V := 1.0                # m/s: standing for the turn-around
+const TURN_DONE_DEG := 25.0        # deg: the turn-around ends here (normal driving, merging back onto the line)
+const TURN_SPEED := 2.5            # m/s: creep speed of the turn-around's legs (forward and reverse at full lock)
+const TURN_THR := 0.3              # throttle pedal (0 ... 1) that holds about TURN_SPEED ...
+const TURN_THR_GAIN := 0.15        # ... + this per m/s below it
+const TURN_EDGE := 0.5             # m: the bumper's corners kept this far inside the verges (the car on the tarmac) ...
+const TURN_WALL := 0.5             # ... or inside the walls' limits when the car stands off the tarmac
+const TURN_LOOK := 1.0             # m: a leg ends this far (+ the stopping distance) before that limit
+const TURN_YIELD_T := 3.0          # s: a car arriving from behind within this time: wait (stand) instead of turning across it
+const TURN_YIELD_V := 3.0          # m/s: ... a car slower than this along the road does not count
+const TURN_STUCK := 20.0           # s: stuck limit while spun or turning round (and SLIP_HOLD after a slide): the turn first
+const SLIP_HOLD := 3.0             # s after the last tick with a slide (body slip above CATCH_SLIP_LO) or the turn-around
 const LAUNCH_V := 27.78            # m/s (100 km/h): the launch calibration's target
 const LAUNCH_PEDALS := [0, 96, 112, 128, 144, 160, 176, 192, 208, 224, 240, 255]   # revving pedals tried
 const LAUNCH_RPM_TOL := 50         # rpm under the revving limit that counts as reached
@@ -253,9 +280,17 @@ var _us_out_prev := 0.0
 var progress := 0.0                # nodes driven (unwrapped on circuits)
 var best_progress := 0.0
 var stuck_t := 0.0
-var crash_t := 0.0
-var wrong_t := 0.0
 var recoveries := 0
+enum Spin { NONE, STOP, TURN }
+var spin := Spin.NONE              # spun / pointing the wrong way: STOP (brake to a stop), TURN (the turn-around's legs)
+var turn_dir := 0.0                # the turn-around rotates the car: +1 left, -1 right (fixed for the manoeuvre)
+var turn_leg := 1                  # +1 forward (D, lock towards turn_dir), -1 reverse (R, the opposite lock)
+var turn_wait := false             # this tick: waiting for a car arriving from behind
+var turn_legs := 0                 # legs of the running turn-around (statistics)
+var spins := 0                     # statistics: spins (STOP / TURN entered) and turn-arounds finished since restart
+var turns := 0
+var catch_w := 0.0                 # this tick: share of the counter-steering (catching a slide, 0 ... 1)
+var _slip_t := 0.0                 # s since the last slide or the turn-around (stuck limit TURN_STUCK while < SLIP_HOLD)
 var _back_roll := false            # still rolling backwards after racecraft's back-up (tick: the brake first)
 var laps := 0
 var lap_ticks := PackedInt32Array()
@@ -492,7 +527,8 @@ static func top_speed(pbs: Dictionary, ps: float) -> float:
 var build_ms := 0.0                # time the cached line + profile took (ms; 0 = this driver did not build them)
 
 func restart() -> void:
-	steer_trim = 0.0; grip_f = 1.0; us_level = 0.0; _us_out_prev = 0.0; stuck_t = 0.0; crash_t = 0.0; wrong_t = 0.0; thr_hold = 0.6
+	steer_trim = 0.0; grip_f = 1.0; us_level = 0.0; _us_out_prev = 0.0; stuck_t = 0.0; thr_hold = 0.6
+	spin = Spin.NONE; turn_wait = false; turn_legs = 0; spins = 0; turns = 0; catch_w = 0.0; _slip_t = SLIP_HOLD
 	progress = float(car.segment); best_progress = progress
 	laps = 0; lap_ticks = PackedInt32Array(); _lap_start = 0; ticks = 0; finished = false; crossed = false
 	car.grip_scale = 1.0
@@ -1070,6 +1106,20 @@ func inputs() -> Array:
 		if absf(eff) > cap:
 			if steer_trim * eff > 0.0: steer_trim -= signf(steer_trim) * minf(absf(eff) - cap, absf(steer_trim))
 			eff = signf(eff) * cap; _eff_capped = true
+	# catching a slide (2026-12-09): with the body slipping more than CATCH_SLIP_LO (a hit, a spin starting) the front wheels
+	# turn towards the velocity (counter-steering: eff = the slip angle, at most the lock), fully from CATCH_SLIP_HI, and
+	# the pedals come off. The pursuit takes the car's course, so it never saw the nose swinging round and steered with the
+	# rotation (the owner's AL2 log: +16 units into a yaw of 125 deg/s). Sliding backwards (slip beyond 90 deg): straight.
+	catch_w = 0.0
+	var beta := 0.0
+	if car.on_ground and not car.crashed and car.vel.length() > CATCH_V:
+		beta = wrapf(atan2(car.vel.x, car.vel.y) - car.heading, -PI, PI)
+		catch_w = smoothstep(deg_to_rad(CATCH_SLIP_LO), deg_to_rad(CATCH_SLIP_HI), absf(beta))
+		if catch_w > 0.0:
+			var aim := clampf(beta, -EFF_LOCK, EFF_LOCK) if absf(beta) < PI * 0.5 else 0.0
+			eff = lerpf(eff, aim, catch_w)
+			steer_trim *= 1.0 - catch_w
+			thr *= 1.0 - catch_w; brk *= 1.0 - catch_w
 	if not car.on_ground: eff = curv[road.node(car.segment)] / g     # in the air: hold the road's curve, no wind-up
 	# the tyres share their grip (friction circle, as in the backward pass): the brake pedal at most what the lateral
 	# acceleration the steering asks for leaves (the direct brake on a hop's landing slid a Viper on AL3 into the wall)
@@ -1107,7 +1157,7 @@ func inputs() -> Array:
 	if hold: thr = 0.0; brk = 0.0
 	dbg = {"vt": vt, "e": e, "dec": dec, "alpha": alpha, "err": err_r, "psi": psi, "kff": kff, "kd": kd, "units": units,
 		"trim": steer_trim, "f": f, "eff": eff, "rejoin": rj.x, "corner": steer_corner, "rc": rcs.x, "us": us_level,
-		"exit": rj_exit, "edge": _ref_clamped, "lazy": lz_on}
+		"exit": rj_exit, "edge": _ref_clamped, "lazy": lz_on, "catch": catch_w, "beta": beta}
 	return [units, _pedal(thr), _pedal(brk)]
 
 ## Understeer this tick (0 ... 1): the car turns clearly less than the steering asks for (yaw rate / v below US_RATIO
@@ -1722,10 +1772,12 @@ func tick() -> void:
 			launching = false; launch_run = true
 		else:
 			rev = p
+	# spun or pointing the wrong way: brake to a stop, then the turn-around (_spin_update; its inputs replace the driver's)
+	_spin_update()
 	# gearbox: the automatic, the selector set to D directly once the car may start
-	# (racecraft's back-up from a blocked road, AiRacecraft.backing: R instead)
-	var back := not rc.others.is_empty() and rc.backing
-	var sel := 1 if back else 3
+	# (racecraft's back-up from a blocked road, AiRacecraft.backing, and the turn-around's reverse legs: R instead)
+	var back := not rc.others.is_empty() and rc.backing and spin == Spin.NONE
+	var sel := 1 if back or (spin == Spin.TURN and turn_leg < 0) else 3
 	if not hold and not launching and car.selector != sel: car.set_selector(sel)
 	if launch_run and (car.gear != 0 or car.v_long > LAUNCH_END_V or absf(steer_corner) > LAUNCH_STEER_MAX):
 		launch_run = false
@@ -1733,11 +1785,12 @@ func tick() -> void:
 	var racing := not rc.others.is_empty()
 	if racing: rc.update(self)            # the other cars: plan, speed cap, horn (ai_racecraft.gd)
 	var i := inputs()
+	if spin != Spin.NONE: i = _spin_inputs()
 	if rev >= 0: i[1] = rev; i[2] = 0
 	# backing up: straight back, the throttle up to AiRacecraft.BLOCK_BACK_V; after it (rolling backwards in D): the
 	# brake first, then inputs() drives on
 	if back: i = [0.0, BACK_PEDAL if car.v_long > -AiRacecraft.BLOCK_BACK_V else 0, 0]; _back_roll = true
-	elif _back_roll and car.v_long < -0.5 and not car.crashed: i[1] = 0; i[2] = _pedal(BRAKE_MAX)
+	elif _back_roll and spin == Spin.NONE and car.v_long < -0.5 and not car.crashed: i[1] = 0; i[2] = _pedal(BRAKE_MAX)
 	else: _back_roll = false
 	car.drive_tick(i[0], i[1], i[2])
 	if racing or rc.honk_ticks > 0: rc.after_tick()
@@ -1762,25 +1815,143 @@ func _watch() -> void:
 		progress = f
 	if progress > best_progress + 2.0 / 6.0:
 		best_progress = progress; stuck_t = 0.0
-	elif not hold and not finished:
+	elif not hold and not finished and not car.crashed:
+		# not while crashed: the crash mode ends as the player's does (CarModel: drives on, or is put back on the road when
+		# its countdown runs out)
 		stuck_t += dt
 	# held behind a car by racecraft's follow cap, or on a blocked road (owner 2026-12-09: a tight gap, the gravel, then
 	# pushing; the reset only when a long, absolute standstill threatens): the long limit. (The same morning's rule let
 	# the timer stand while it waited: behind a standing car it then waited for ever.)
 	var stuck_max := STUCK_BLOCKED if not rc.others.is_empty() and rc.held_back() else STUCK_TIME
+	# spun, turning round, or just after a slide: the turn-around gets its time first (TURN_STUCK)
+	if spin != Spin.NONE or _slip_t < SLIP_HOLD: stuck_max = maxf(stuck_max, TURN_STUCK)
+	_slip_t = 0.0 if spin != Spin.NONE or catch_w > 0.0 else _slip_t + dt
+	if car.crash_end != 0: stuck_t = 0.0; best_progress = progress     # a crash ended: a new start from where it is
 	crossed = crossed or _past_line()
 	if crossed and absf(car.v_long) < 0.5: finished = true
-	crash_t = crash_t + dt if car.crashed else 0.0
-	var off := absf(wrapf(road.heading[road.node(car.segment)] - car.heading, -PI, PI))
-	wrong_t = wrong_t + dt if (off > deg_to_rad(100.0) and not car.crashed) else 0.0
 	# pushing on a blocked road that moves nothing (racecraft, AiRacecraft.BLOCK_PUSH_DEAD: neither the AI nor the car
 	# it pushes gets anywhere): recover now, not after STUCK_BLOCKED (owner 2026-12-09)
 	var dead := not rc.others.is_empty() and rc.push_dead()
-	if RaceEnd.left_road(car) or stuck_t > stuck_max or dead or crash_t > CRASH_TIME or wrong_t > WRONG_WAY_TIME:
-		# past the finish line no recovery: stuck, crashed or turned round there (a run-off wall), or off the end of
-		# the road data, it is simply finished
+	# the recovery as the player's reset (owner 2026-12-09): off the road data (RaceEnd.left_road, as the player); the
+	# crash mode ends in CarModel as the player's does (no timer here). Never because it spun or points the wrong way
+	# (_spin_update turns it round). The stuck timer stays the last resort (and racecraft's dead push).
+	if RaceEnd.left_road(car) or stuck_t > stuck_max or dead:
+		# past the finish line no recovery: stuck or turned round there (a run-off wall), or off the end of the road
+		# data, it is simply finished
 		if crossed: finished = true
 		else: recover()
+
+# --- spin and turn-around (Reloaded's own, owner 2026-12-09; docs/AI_DRIVER.md "Spin and turn-around") ---
+
+## The car's heading off the road direction at its node (rad, + = the road points left of the car).
+func _road_err() -> float:
+	return wrapf(road.heading[road.node(car.segment)] - car.heading, -PI, PI)
+
+## Per tick before the inputs: enter / leave the spun states. Moving and pointing more than SPIN_DEG off the road (spun,
+## or driving the wrong way): STOP. Standing (below TURN_V) more than TURN_DEG off it: TURN, the turn-around. It ends
+## within TURN_DONE_DEG: normal driving from where the car stands (a new capture: it merges onto the line), the stuck
+## timer from there. Not at the start, crashed (the crash mode ends as the player's), past the finish line.
+func _spin_update() -> void:
+	turn_wait = false
+	if hold or launching or car.crashed or _past_line() or finished:
+		if spin != Spin.NONE: _spin_end(false)
+		return
+	var off := absf(_road_err())
+	var v := car.vel.length()
+	if spin == Spin.NONE:
+		if not car.on_ground: return
+		if (v >= TURN_V and off > deg_to_rad(SPIN_DEG)) or (v < TURN_V and off > deg_to_rad(TURN_DEG)):
+			spin = Spin.STOP; spins += 1; turn_legs = 0     # racecraft: no plans while spun (AiRacecraft.update)
+	if spin != Spin.NONE and off < deg_to_rad(TURN_DONE_DEG):
+		_spin_end(true); return
+	if spin == Spin.STOP and v < TURN_V:
+		spin = Spin.TURN
+		turn_dir = _turn_choose()
+		turn_leg = 1 if _leg_ok(1, true) or not _leg_ok(-1, true) else -1
+
+## The turn-around (or the spin) is over: normal driving from here. `done`: it ended facing the road.
+func _spin_end(done: bool) -> void:
+	spin = Spin.NONE; turn_wait = false
+	if not done: return
+	turns += 1
+	stuck_t = 0.0; best_progress = progress
+	steer_trim = 0.0; us_level = 0.0; _us_out_prev = 0.0; thr_hold = 0.6
+	rj_len = 0.0; rj_end = 0.0; rj_exit = false; _rj_pending = true       # merge onto the line from where it stands
+	lz_on = false; lz_fixed = false
+
+## Which way to turn round: the shorter rotation, or (more than 150 deg off) the side with more room for the forward
+## leg (a forward leg with the lock to the car's left sweeps it to its left).
+func _turn_choose() -> float:
+	var e := _road_err()
+	if absf(e) < deg_to_rad(150.0): return signf(e) if e != 0.0 else 1.0
+	var lft := Vector2(cos(car.heading), -sin(car.heading))
+	var lat := road.lateral(car.segment, car.pos)
+	var n := road.node(car.segment)
+	var h := road.heading[n]
+	var rgt := Vector2(-cos(h), sin(h))
+	var room_r := road.verge_r[n] - lat; var room_l := road.verge_l[n] + lat
+	return 1.0 if (room_r if lft.dot(rgt) > 0.0 else room_l) >= (room_l if lft.dot(rgt) > 0.0 else room_r) else -1.0
+
+## Can a leg (`dir` +1 forward, -1 reverse) go on: the two corners of the bumper in that direction, TURN_LOOK + the
+## stopping distance further on, inside the tarmac less TURN_EDGE (the walls' limits less TURN_WALL when the car's
+## centre is off the tarmac). `start`: from a standstill (no stopping distance).
+func _leg_ok(dir: int, start := false) -> bool:
+	var h := car.heading
+	var fwd := Vector2(sin(h), cos(h)); var lft := Vector2(cos(h), -sin(h))
+	var half := car.crash.half
+	var v := 0.0 if start else car.vel.length()
+	var look := TURN_LOOK + v * v / 6.0
+	var n0 := road.node(car.segment)
+	var lat0 := road.lateral(car.segment, car.pos)
+	var wide := lat0 < -road.verge_l[n0] or lat0 > road.verge_r[n0]
+	for side: float in [-1.0, 1.0]:
+		var p := car.pos + fwd * float(dir) * (half.z + look) + lft * side * half.x
+		var sg := road.track_segment(car.segment, p)
+		var n := road.node(sg)
+		var lat := road.lateral(sg, p)
+		if wide:
+			if lat < -road.barrier_l[n] + TURN_WALL or lat > road.barrier_r[n] - TURN_WALL: return false
+		elif lat < -road.verge_l[n] + TURN_EDGE or lat > road.verge_r[n] - TURN_EDGE: return false
+	return true
+
+## A car arriving from behind (racecraft's cars on this road) that would be here within TURN_YIELD_T: wait.
+func _turn_yield() -> bool:
+	var f := car_f()
+	var h := road.heading[road.node(car.segment)]
+	var fw := Vector2(sin(h), cos(h))
+	for c: CarModel in rc.others:
+		if c == null or c == car or c.track != road: continue
+		var d := AiRacecraft._dist(self, f, node_f(c))              # + = the other car ahead
+		if d >= 0.0: continue
+		var vc := CarCollision._vel(c).dot(fw)
+		if vc < TURN_YIELD_V: continue
+		var gap := -d - car.crash.half.z - c.crash.half.z
+		if gap / vc < TURN_YIELD_T: return true
+	return false
+
+## The inputs while spun: STOP: wheels straight, brake (BRAKE_MAX) to a stop. TURN: legs at full lock and TURN_SPEED,
+## forward (D) with the lock towards turn_dir, reverse (R) with the opposite lock, each until its end of the car comes
+## within TURN_LOOK of the tarmac's edge (_leg_ok), then a stop and the other leg (a three-point turn; on a wide road
+## one forward leg). A car arriving from behind (_turn_yield): stand and wait.
+func _spin_inputs() -> Array:
+	var v := car.v_long
+	if spin == Spin.STOP:
+		return [0.0, 0, _pedal(BRAKE_MAX)]
+	turn_wait = _turn_yield()
+	var steer := 30.0 * turn_dir * float(turn_leg)
+	if turn_wait:
+		return [steer, 0, _pedal(BRAKE_MAX)]
+	# moving against the leg's direction (the last leg's roll, or the gear not yet engaged): brake first
+	if v * float(turn_leg) < -0.3:
+		return [steer, 0, _pedal(BRAKE_MAX)]
+	if not _leg_ok(turn_leg):
+		if absf(v) > 0.3: return [steer, 0, _pedal(BRAKE_MAX)]
+		turn_leg = -turn_leg; turn_legs += 1
+		return [30.0 * turn_dir * float(turn_leg), 0, _pedal(BRAKE_MAX)]
+	var sp := absf(v)
+	var thr := clampf(TURN_THR + TURN_THR_GAIN * (TURN_SPEED - sp), 0.0, 1.0)
+	if sp > TURN_SPEED + 1.0: return [steer, 0, _pedal(0.3)]
+	return [steer, _pedal(thr), 0]
 
 ## The player's place for the rubber band (once per drawn frame is enough): fractional node `f` (node_f), speed `v`
 ## (m/s), `neutral` = crashed or finished (standing below RB_PLAYER_STAND counts too).
@@ -1886,7 +2057,8 @@ func recover() -> void:
 	car.place_on_road()
 	car.prev_pos = car.pos; car.prev_heading = car.heading; car.prev_height = car.height
 	car.prev_pitch = car.pitch; car.prev_roll = car.roll
-	stuck_t = 0.0; crash_t = 0.0; wrong_t = 0.0; steer_trim = 0.0
+	stuck_t = 0.0; steer_trim = 0.0
+	spin = Spin.NONE; turn_wait = false; turn_legs = 0; catch_w = 0.0; _slip_t = SLIP_HOLD
 	rj_len = 0.0; rj_end = 0.0; rj_exit = false; _rj_pending = true      # on the line: no merge unless an offset is set
 	lz_on = false; lz_fixed = false                                      # (or on its side again: _lazy_update)
 	# nothing of the contact, flight or crash before reaches the new place (the capture above is the only one), no

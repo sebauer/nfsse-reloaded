@@ -220,6 +220,16 @@ static reading, not checked by emulation or in the game.
   the AI (rebuilt: 26 deg extra rotation with the AI driving, before 86; the log itself about 340); a hit from behind
   at 15 m/s more or harder still spins; does the hitter now feel too stable (a 12 m/s off-centre hit on the flat turns
   it 16 deg, before 151)? Knobs: `YAW_GAIN_END` 0.1 (was 0.25), `END_V_LO` / `END_V_HI` 7.5 / 15 m/s (was 3 / 10).
+- [ ] AI spin and turn-around, to check in the game (owner 2026-12-09, docs/AI_DRIVER.md "Spin and turn-around"):
+  the AI is reset only as the player is (off the road data; a crash ends in CarModel's crash mode; the stuck timer as
+  the last resort), never because it spun (the wrong-way timer 2.5 s and the crash timer 8 s are gone). To try: (1) bump
+  it from behind into a slide: it should counter-steer and catch it (no steering into the spin); (2) spin it at speed:
+  it brakes to a stop with the wheels straight, never accelerates the wrong way; (3) leave it standing across the road:
+  it turns round by itself on the tarmac (three-point turn on a 10 m road, about 6 s), never into a wall; (4) arrive
+  from behind while it turns: it waits, does not pull out across you; (5) roll it onto its roof: put back on the road
+  as you would be; (6) does the turn-around look natural, is it too slow? Knobs: `CATCH_SLIP_LO` / `CATCH_SLIP_HI`
+  10 / 25 deg, `SPIN_DEG` 100, `TURN_DEG` 60, `TURN_DONE_DEG` 25, `TURN_SPEED` 2.5 m/s, `TURN_EDGE` 0.5 m,
+  `TURN_YIELD_T` 3 s, `TURN_STUCK` 20 s.
 - [x] AI racecraft (2026-12-07, `ai_racecraft.gd`, docs/AI_DRIVER.md "Racecraft"): avoid, pass on the side with room
   (the next corner's side preferred), follow (tight since 2026-12-08) when there is none, never steer into a car alongside,
   the game's horn (`0x79d0a`, slot 65 of `O<car>MB`, own channel), defend (since 2026-12-08 a short door-closing move

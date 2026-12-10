@@ -705,8 +705,9 @@ func update(ai: AiDriver) -> void:
 	_f = ai.car_f()
 	_track_add(ai, ai.road.lateral(car.segment, car.pos))              # also in the air (track_at)
 	_air = 0 if car.on_ground else _air + 1
-	if ai.hold or car.crashed or not car.on_ground or ai.launching:
-		# no moves at the start, in the air, crashed. A hop shorter than AiDriver.REJOIN_AIR_TICKS keeps its plan, frozen
+	if ai.hold or car.crashed or not car.on_ground or ai.launching or ai.spin != AiDriver.Spin.NONE:
+		# no moves at the start, in the air, crashed, spun or turning round (AiDriver._spin_update: the others see it as a
+		# car on the road, it plans nothing against them). A hop shorter than AiDriver.REJOIN_AIR_TICKS keeps its plan, frozen
 		# (no perception, no cap): the driver captures nothing after it, so a plan dropped there snapped the reference to
 		# the racing line and the next plan merged from the line instead of from the car, towards the car being passed.
 		# Else (a real flight, a crash) the plan ends as every plan does (_set_plan: the reference merges on from where

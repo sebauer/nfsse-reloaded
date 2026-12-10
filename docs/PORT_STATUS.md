@@ -216,7 +216,8 @@ Centred on the straight 0 everywhere; Viper into Viper the same picture (straigh
 driving), its yaw peak 211 → 57°/s; the hitter 15 → 3°. Unchanged: the scripted push on the rear quarter, the PIT of
 check c (the AI turns 178°), side by side (check b, same impulses). Large AI-driving values with small held ones (corner
 centred 10 m/s before, Viper corner 0.6 m off 10 m/s: 8 / 120) are the AI's own reaction (it did not counter-steer a
-slide), docs/AI_DRIVER.md "Spin and recovery".
+slide; since the same day it does: 25.5 → 11.2° for the logged hit, the PIT of check c 178 → 43°), docs/AI_DRIVER.md
+"Spin and turn-around".
 
 Measured (`verify/car_collision.gd`, 2026-12-08), two Vipers coasting in N: rear hit at 12 m/s closing speed 1.4 m
 off centre: the hit car turns 57°, the hitter 151° (a hard hit: full gain; before the yaw gain 43° / 60°; since

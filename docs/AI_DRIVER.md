@@ -25,8 +25,9 @@ opponent starts at race clock 310 like the game's, 0x7d0a7). Without `--opponent
 ## Rules
 
 - Only the driver's control quantities while driving: no teleporting, no writes to position, speed or heading, with
-  one exception: the recovery (below, "Recovery": stuck, crashed, turned the wrong way or off the road data) places
-  the car back on the road.
+  one exception: the recovery (below, "Recovery": off the road data as the player, or stuck as the last resort) places
+  the car back on the road. A crash ends as the player's does (CarModel's crash mode); a spin never resets it (it
+  turns round by itself, "Spin and turn-around").
 - The driver is decoupled from every player input path (keys and their ramps, the gamepad's direct analog input, the
   stick table `analog_target`, the shift keys). It uses CarModel's **driver interface** (Reloaded's own, for a
   non-human driver):
@@ -1521,10 +1522,11 @@ the rest of a blocked-road plan's merge is done by the meeting, at least over th
 path can be steered onto; measured before the back-up existed: 1 cm sideways per 0.2 s, held by the contact's
 friction), the AI backs up until its bumper is `BLOCK_BACK_GAP` 7 m from the nearest standing car in its lane; at most
 `BLOCK_BACK_T` 4 s, not into a car behind (`BLOCK_BACK_REAR` 3 m), not off the tarmac. Then the plan is dropped and
-planned from there. It is the only time the AI reverses. Not in stage 3 (no path to back up for).
+planned from there. It and the turn-around ("Spin and turn-around") are the only times the AI reverses. Not in stage 3 (no path to back up for).
 
-The driver's crash timer (`CRASH_TIME`) and wrong-way timer (`WRONG_WAY_TIME`) run as always: a push at 2.5 m/s is no
-crash (largest impulse measured 0.8), and an AI turned round by a contact cannot push.
+A push at 2.5 m/s is no crash (largest impulse measured 0.8); an AI turned round by a contact brakes to a stop and turns
+round ("Spin and turn-around"; until 2026-12-09 the crash timer `CRASH_TIME` 8 s and the wrong-way timer
+`WRONG_WAY_TIME` 2.5 s recovered it).
 
 | knob | value | what it does |
 |---|---|---|
@@ -1786,9 +1788,17 @@ slow / too timid → `DEF_LOSS`; a defence held too long after the attacker cros
 ## Recovery
 
 `AiDriver.recover()` puts the car back on the line two nodes past the furthest point reached, along the road, in D,
-standing, when: no 2 m of progress for 4 s (`STUCK_TIME`; 10 s, `STUCK_BLOCKED`, while racecraft holds it behind a
-car or works on a blocked road; not while holding or after the finish), the crash mode lasts 8 s,
-it points more than 100° off the road for 2.5 s, or it leaves the road data (`RaceEnd.left_road`). Past the finish
+standing, when: it leaves the road data (`RaceEnd.left_road`, the player's reset too), or, the last resort, no 2 m of
+progress for 4 s (`STUCK_TIME`; 10 s, `STUCK_BLOCKED`, while racecraft holds it behind a car or works on a blocked road;
+20 s, `TURN_STUCK`, while spun, turning round or within `SLIP_HOLD` 3 s of a slide; not while holding, crashed or after
+the finish). Since 2026-12-09 (owner: "the AI is reset only as the player is") it is never recovered because it spun or
+points the wrong way, nor because a crash lasts: the crash timer (`CRASH_TIME` 8 s) and the wrong-way timer
+(`WRONG_WAY_TIME`: more than 100° off the road for 2.5 s) are gone. The crash mode is CarModel's, the same for the
+player and the AI (the game's 0x1d87e): the countdown (`CrashBody.TIMER` 300 ticks, faster while slow or lying on a
+side) ends in driving on (slow, upright, facing along the road: `crash_end` 1) or in the reset onto the lane right of
+the middle, standing along the road (`crash_end` 2); the player's car has nothing else (main.gd resets it only on `R`
+and on leaving the road data). After a crash's end the stuck timer starts afresh, and the rejoin captures the car
+where it stands ("Rejoin"). Past the finish
 line of an open road none of them recovers: they end the run there (`finished`, see "Finish"; since 2026-12-09 also
 leaving the road data, which still recovered and contradicted the rule). This is the only direct write to the car's
 position. Knocked-over props stay knocked over; also on the player's reset after leaving the road data (below), which
@@ -1808,7 +1818,7 @@ stuck and was put two nodes ahead after 4 s: into or through the blocker):
   `AiRacecraft.BLOCK_PUSH_DEAD` 3 s of it (owner 2026-12-09), one that moves something only after 10 s without 2 m of
   progress. (The morning's rule the same day let the timer stand while it waited:
   behind a standing car without a gap it waited for ever; replaced by the owner's decision "a complete standstill is
-  never an option".) The crash and wrong-way timers run as before.
+  never an option".)
 - **Never onto a car.** The place must be free of every car racecraft knows (`rc.others` on this road,
   `_place_free`): `RECOVER_GAP` 4 m between the bumpers or `SIDE_MARGIN` 0.6 m between the sides, the AI standing
   along the road on the line; else the next node ahead, up to `RECOVER_SCAN` 100 nodes (a car arriving from behind at
@@ -1830,6 +1840,74 @@ cars abreast on the 10 m road: it stood 0.6 m behind them from 7.3 s on and wait
 called there took node 423 instead of 422.) Standing there it also showed a creep: its own speed 0 against the standing leader's 0 counted as "pulling
 away" every 1.3 s (the cap 0 instead of below 0, the pedals' holding throttle with it): 3 cm each time, into the cars
 within 10 s. A leader below `HELD_DV` is no longer "pulling away" (`_follow`).
+
+## Spin and turn-around (2026-12-09)
+
+Owner's rules (2026-12-09, after the AL2 drive log: a light hit from behind spun the F512TR, the wrong-way timer reset it
+2.5 s later): no reset because it spun; it catches a slide or brakes to a stop, turns round by itself on the tarmac and
+drives on; no heroics while still sliding.
+
+**Catching a slide** (`inputs()`, every tick on the ground, not crashed, above `CATCH_V` 8 m/s). The body slip β (the
+velocity's direction against the heading) above `CATCH_SLIP_LO` 10° blends the steering (smoothstep, fully from
+`CATCH_SLIP_HI` 25°) to an effective front axle angle = β (counter-steering: the front wheels towards the velocity, at
+most the lock), the pedals off and the yaw trim faded in the same share (`catch_w`, `dbg.catch`). Sliding backwards
+(β beyond 90°): wheels straight. Why: the pursuit steers by the car's course (the velocity once above `COURSE_V`), so it
+never saw the nose swinging round, and with the tyres at their limit the yaw rate stayed (the owner's log: +16 units
+into a yaw of 125°/s, held for 15 ticks). Normal driving stays below about 6° of slip (`CAL_SLIP_DEG`): AL1 / TR1 times
+unchanged (161.2 s / 47.3 s); CZR1's shoulder slides in racecraft's p b / u cases touch it (1 m less over 1040 m).
+
+**Spun** (`_spin_update`, `spin`: `Spin.STOP`). Moving and more than `SPIN_DEG` 100° off the road at its node (spun
+round, or driving the wrong way), or standing (below `TURN_V` 1 m/s) more than `TURN_DEG` 60° off it: wheels straight,
+off the throttle, `BRAKE_MAX` to a stop. Not at the start, crashed, in the air, past the finish line. Back within
+`TURN_DONE_DEG` 25° (a full spin that comes round): normal driving at once.
+
+**Turn-around** (`Spin.TURN`, `_spin_inputs`). Standing: legs at full lock (±30 units) and `TURN_SPEED` 2.5 m/s
+(throttle `TURN_THR` 0.3 + `TURN_THR_GAIN` 0.15 per m/s below it, the brake lightly above it + 1 m/s): forward in D with
+the lock towards the road's direction, reverse in R with the opposite lock (both rotate the car the same way). The
+direction: the shorter rotation; more than 150° off, the side with more room for the forward leg. A leg ends when its
+end of the car (both bumper corners), `TURN_LOOK` 1 m + the stopping distance further on, would leave the tarmac less
+`TURN_EDGE` 0.5 m (the walls' limits less `TURN_WALL` 0.5 m when the car stands off the tarmac): brake, stop, the other
+leg (a three-point turn on a 10 m road; more legs where it is narrower). The first leg is the forward one unless only
+the reverse one has room. **Giving way**: a car on this road (racecraft's `rc.others`) behind it, faster than
+`TURN_YIELD_V` 3 m/s along the road, that would reach it within `TURN_YIELD_T` 3 s: stand on the brake and wait
+(`turn_wait`), never pull out across it. Within `TURN_DONE_DEG`: normal driving from where it stands (the stuck timer
+from there, the rejoin captures the car: it merges onto the line within its lateral budget; yaw trim, understeer level
+and lazy line reset).
+
+**Racecraft** while spun or turning (`AiRacecraft.update`): no plans, no perception (as crashed / in the air); the
+other AIs see the car through `rc.others` as a car on the road (pass it, follow it, stop for it).
+
+**Stuck timer.** It stays the last resort but gives the turn-around its time: `TURN_STUCK` 20 s while spun or turning,
+and for `SLIP_HOLD` 3 s after the last tick of a slide (so a spin does not count as stuck early).
+
+| knob | value | what it does |
+|---|---|---|
+| `CATCH_SLIP_LO` / `CATCH_SLIP_HI` | 10° / 25° | body slip where counter-steering starts / is full; a slide caught too late → lower; normal cornering disturbed → raise `CATCH_SLIP_LO` |
+| `CATCH_V` | 8 m/s | no catching below (walking pace: the geometric steering) |
+| `SPIN_DEG` | 100° | moving this far off the road: spun, brake to a stop |
+| `TURN_DEG` / `TURN_V` | 60° / 1 m/s | standing (below `TURN_V`) this far off the road: the turn-around |
+| `TURN_DONE_DEG` | 25° | the turn-around (or a spin that came round) ends: normal driving |
+| `TURN_SPEED`, `TURN_THR`, `TURN_THR_GAIN` | 2.5 m/s, 0.3, 0.15 | the legs' creep speed and its throttle |
+| `TURN_EDGE` / `TURN_WALL` / `TURN_LOOK` | 0.5 m / 0.5 m / 1 m | a leg's room: inside the verges (off the tarmac: the walls' limits), this far ahead of the bumper + the stopping distance |
+| `TURN_YIELD_T` / `TURN_YIELD_V` | 3 s / 3 m/s | wait for a car from behind arriving within this time (faster than this) |
+| `TURN_STUCK` / `SLIP_HOLD` | 20 s / 3 s | the stuck limit while spun / turning / within `SLIP_HOLD` of a slide |
+
+`verify/ai_spin.gd` (in `run_all.sh`; Viper, `STRENGTH_DEFAULT`, AL1), measured 2026-12-09:
+
+| case | result |
+|---|---|
+| a: standing, turned 180°, straight (node 400, the middle of the 10 m road) | facing the road after 6.0 s, 3 legs, 0 shoulder / wall ticks, no recovery |
+| a: standing, turned 200°, narrow (node 1040, 1.6 m from the left verge, before the right-hander) | 5.9 s, 3 legs, 0 shoulder / wall ticks, no recovery |
+| a: as the first, another AI arriving from 120 m behind at 25 m/s | waits 2.2 s, 8.7 s, no contact, no recovery |
+| b: yaw kick 211°/s at 20 m/s | caught (80° off the road at most, no spin), driving on above 10 m/s after 2.0 s |
+| b: yaw kick 211°/s at 35 m/s | spun (120°), braked, turned round: driving on after 7.5 s, no recovery |
+| c: a crash at 30 m/s rolled onto its roof | the crash mode resets it onto the road after 5.1 s (as the player's), driving on 2.1 s later, no recovery |
+| d: turned round at 20 m/s, driving the wrong way | wrong-way driving 2.8 s (braking), facing the road after 8.2 s, no recovery |
+
+The owner's logged AL2 hit, rebuilt (`verify/car_collision.gd`, the F512TR driven by the AI): extra rotation 11.2° (with
+the catching; 25.5° without it, 86° before the softer face contacts, "Collisions" in docs/PORT_STATUS.md). The side push
+on the rear quarter (car_collision c) still turns it 43° (before the catching 178°: the PIT unsettles it hard, it no
+longer spins round).
 
 ## Measured (headless, `verify/ai_drive.gd`, strength 0.85, 2026-12-07; at 0.88 see "Speed profile")
 
@@ -1940,3 +2018,8 @@ on the puppet) or a settings change is reported as the point after which it is n
   the grip left and run wide. A potential glitch, not observed in the game yet; deliberately left as is (owner
   2026-12-09).
 - The opponent's model ignores the tunnel look (`set_daylight`) and live changes of the car material settings.
+- Spin and turn-around ("Spin and turn-around"): the turn-around looks at the tarmac's edges and the cars arriving from
+  behind on this road only (not at props, nor at a car standing beside it); the stuck timer (`TURN_STUCK` 20 s) is the
+  fallback where both legs have no room (it would alternate between them). Cars arriving from ahead (driving the wrong
+  way at it) are not yielded to. Only checked on AL1 (10 m roads; the wider TR roads are not checked: there a single
+  forward leg may do).

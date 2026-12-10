@@ -31,6 +31,9 @@
 #   0 contacts except the light squeeze, never on the shoulder, no NaN),
 #   AI gravel exit (ai_gravel.gd: the AI put onto the AL1 shoulder at 80 / 150 / 220 km/h on a straight and before a
 #   corner: back on the road within 1 s, no spin, no walls, no recovery),
+#   AI spin and turn-around (ai_spin.gd: standing turned round on the AL1 straight, in a narrow place, with a car
+#   arriving (waits); a yaw kick at 20 / 35 m/s; a crash onto its roof (the crash mode ends it as the player's); driving
+#   the wrong way: facing the road again within 15 s, on the tarmac, no walls, no contact, no recovery),
 #   race setup popup (race_setup.gd, on the test ground and on AL1: Duel creates the opponent, strength / rubber band
 #   changes keep it, Time trial removes it, Cancel Race ends the race simulation).
 #   ai_drive / ai_start / ai_line FAIL (with a "SKIP ... (missing ...)" line) when a track or car they need is not exported.
@@ -78,6 +81,7 @@ run rubber_band.gd --check
 run car_collision.gd --check
 run ai_racecraft.gd --check
 run ai_gravel.gd --check
+run ai_spin.gd --check
 run race_setup.gd
 run race_setup.gd --track=AL1
 if [ "$1" = "--emu" ] || { [ -x "$PYTHON" ] && [ -e "$NFSSE_GAME/NFS.EXE" ]; }; then
