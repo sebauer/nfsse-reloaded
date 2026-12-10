@@ -186,7 +186,7 @@ func _run(ai: AiDriver, pups: Array, script: Callable, until: Callable, max_t: i
 	for p in pups: cars.append(p.car)
 	ai.rc.others = cars.slice(1)
 	var st := {ticks = 0, contacts = 0, jmax = 0.0, crashes = 0, nan = false, changes = 0, vmin = INF, done = false,
-		follow_ticks = 0, shoulder = 0, lat_min = INF, lat_max = -INF}
+		follow_ticks = 0, shoulder = 0, lat_min = INF, lat_max = -INF, path_ticks = 0, merge_ticks = 0, wide = 0.0, plan_ticks = 0, off_ticks = 0, us_ticks = 0, wide_ticks = 0}
 	var tac := ai.rc as AiTactics
 	var last := ""
 	for t in max_t:
@@ -213,6 +213,15 @@ func _run(ai: AiDriver, pups: Array, script: Callable, until: Callable, max_t: i
 			if tac.plan != AiRacecraft.Plan.NONE and tac.cand_run != last:
 				st.changes += 1; last = tac.cand_run; st.ran = str(st.get("ran", "")) + " " + last
 			if tac.in_way != null and tac.cap < c.v_long + 0.3: st.follow_ticks += 1
+			if tac.why == "path" and tac.cap < c.v_long + 0.3: st.path_ticks += 1
+			if tac.why == "merge" and tac.cap < c.v_long + 0.3: st.merge_ticks += 1
+			if tac.plan != AiRacecraft.Plan.NONE:
+				st.plan_ticks += 1
+				st.wide = maxf(st.wide, absf(lat - ai.ref_lateral_at(ai.car_f())))
+				if absf(lat - ai.ref_lateral_at(ai.car_f())) > 1.0: st.wide_ticks += 1
+			if ai.us_level > 0.2: st.us_ticks += 1
+		var hwc := AiRacecraft._half(c, road).x
+		if lat - hwc < -road.verge_l[road.node(c.segment)] or lat + hwc > road.verge_r[road.node(c.segment)]: st.off_ticks += 1
 		if until.is_valid() and until.call(ai, pups): st.done = true; break
 	if tac != null:
 		usec += tac.decide_sum_usec; usec_max = maxi(usec_max, tac.decide_max_usec); decs += tac.decisions
@@ -378,8 +387,8 @@ func _corner(c: Array, dv: float) -> void:
 		var st := _run(ai, [p], scr, func(a: AiDriver, _p: Array) -> bool: return a.car.segment >= int(c[4]), 60 * 30)
 		var d := _d(ai, p)
 		if mode[1] == "": print("    model %s" % model[0])
-		print("    %-10s %.2f s (%+.2f s on alone), the car %s by %.1f m, v min %.1f m/s, contacts %d (impulse max %.2f), shoulder ticks %d, candidate changes %d, ran: %s" % [
-			mode[0], st.ticks / 30.0, (st.ticks - al.ticks) / 30.0, "AHEAD" if d > 0.0 else "behind", absf(d), st.vmin, st.contacts, st.jmax, st.shoulder, st.changes, st.get("ran", "")])
+		print("    %-10s %.2f s (%+.2f s on alone), the car %s by %.1f m, v min %.1f m/s, contacts %d (impulse max %.2f), shoulder ticks %d, understeer ticks %d, more than 1 m off its reference %d ticks, path-cap ticks %d, candidate changes %d, ran: %s" % [
+			mode[0], st.ticks / 30.0, (st.ticks - al.ticks) / 30.0, "AHEAD" if d > 0.0 else "behind", absf(d), st.vmin, st.contacts, st.jmax, st.shoulder, st.us_ticks, st.wide_ticks, st.path_ticks, st.changes, st.get("ran", "")])
 
 ## lean2: the lean with a real second car (a CarModel driven by an AiDriver that knows no other car; collisions between
 ## the two as in the game): from 1 s to 6 s its reference is `into` m inside the AI's side (it steers into the AI and
@@ -759,6 +768,7 @@ func _real(kind: String, trk: String, kdt := 0.6) -> void:
 			scr2 = func(t: int, a: AiDriver, pups: Array) -> void:
 				scr.call(t, a, pups)
 				var q: Racer = pups[0]
+				if a.car.surface != 0 and t % 3 == 0: print("    SHOULDER t %5.2f node %4d d %5.1f AI v %.1f lat %+.2f ref %+.2f line %+.2f edges %+.2f %+.2f | car lat %+.2f | %s %s" % [t / 30.0, a.car.segment, _d(a, q), a.car.v_long, road.lateral(a.car.segment, a.car.pos), a.ref_lateral_at(a.car_f()), _line(a, a.car_f()), -road.verge_l[a.car.segment], road.verge_r[a.car.segment], road.lateral(q.car.segment, q.car.pos), a.rc.why, (a.rc as AiTactics).cand_run])
 				if t % real_every == 0 and t >= real_from: print("    t %5.2f node %4d d %6.1f | AI v %5.1f brk %3d lat %+5.2f ref %+5.2f (line %+5.2f) cap %5.1f %s %s | car v %5.1f lim %5.1f lat %+5.2f off %+4.1f" % [t / 30.0, a.car.segment, _d(a, q),
 					a.car.v_long, a.car.brake_pos, road.lateral(a.car.segment, a.car.pos), a.ref_lateral_at(a.car_f()), _line(a, a.car_f()), minf(a.rc.cap, 99.9), a.rc.why, (a.rc as AiTactics).cand_run, q.car.v_long, minf(q.pace.lim, 99.9), road.lateral(q.car.segment, q.car.pos), q.d.offset])
 		# every contact episode (a contact after a second without): how the two met
@@ -826,7 +836,8 @@ func _real(kind: String, trk: String, kdt := 0.6) -> void:
 				capped, n + 1, cands])
 		var st := _run(ai, [r], scr3, func(a: AiDriver, pups: Array) -> bool: return _d(a, pups[0]) < -15.0, 60 * 30)
 		contact_hook = Callable()
-		rows.append([st.ticks / 30.0 if st.done else INF, st.contacts, st.jmax, st.shoulder, r.shoulder, ai.spins + st.recoveries + st.crashes, st.changes, dz.sides, dz.rev, dz.jumps, dz.jmax, dz.lift, dz.lost])
+		rows.append([st.ticks / 30.0 if st.done else INF, st.contacts, st.jmax, st.shoulder, r.shoulder, ai.spins + st.recoveries + st.crashes, st.changes, dz.sides, dz.rev, dz.jumps, dz.jmax, dz.lift, dz.lost,
+			st.ticks, st.path_ticks, st.merge_ticks, st.plan_ticks, st.wide, st.off_ticks, st.us_ticks, st.wide_ticks])
 	var names := ["time to 15 m ahead (s)", "contacts", "impulse max", "AI shoulder ticks", "other car's shoulder ticks", "AI spins + recoveries + crashes", "candidate changes", "side changes", "reversals", "reference jumps", "largest jump (m)", "lift ticks behind the car on a pass path", "throttle lost there (s of full throttle)"]
 	var out := "real %s %s%s (%d starts):" % [trk, kind, " cut %.1f s" % kdt if kind == "k" else "", rows.size()]
 	for m in names.size():
@@ -835,6 +846,18 @@ func _real(kind: String, trk: String, kdt := 0.6) -> void:
 		col.sort()
 		out += "  %s median %s worst %s;" % [names[m], _num(col[col.size() / 2]), _num(col[col.size() - 1])]
 	print(out)
+	# sums over the starts (to add up over the cases): a run not past counts with its full time
+	var tot := [0.0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0.0, 0, 0, 0, 0]
+	for row: Array in rows:
+		tot[0] += float(row[13]) / 30.0; tot[1] += int(row[1])
+		if int(row[1]) == 0: tot[2] += 1
+		if float(row[2]) > 1.5: tot[3] += 1
+		tot[4] += int(row[3]); tot[5] += int(row[5]); tot[6] += int(row[13]); tot[7] += int(row[14]); tot[8] += int(row[15]); tot[9] += int(row[16])
+		tot[10] = maxf(tot[10], float(row[17])); tot[11] += int(row[18])
+		if row[0] == INF: tot[12] += 1
+		tot[13] += int(row[19]); tot[14] += int(row[20])
+	print("     totals: runs %d time %.1f contacts %d clean %d hard %d shoulder %d spins %d ticks %d pathcap %d mergecap %d planticks %d wide %.2f offtarmac %d notpast %d understeer %d wideticks %d shoulder-per-start %s" % [
+		rows.size(), tot[0], tot[1], tot[2], tot[3], tot[4], tot[5], tot[6], tot[7], tot[8], tot[9], tot[10], tot[11], tot[12], tot[13], tot[14], str(rows.map(func(rw: Array) -> int: return int(rw[3])))])
 	if not besides.is_empty():
 		var pl: Array = []; var re: Array = []; var er: Array = []; var roomy := 0; var tight_roomy := 0
 		for b: Array in besides:
