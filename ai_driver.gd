@@ -2107,13 +2107,24 @@ static func calibrate(pbs: Dictionary) -> Dictionary:
 	var c := _test_car(pbs)
 	# acceleration run to the top speed (time to PERF_V: the rubber band's performance comparison), then the brake run
 	var vtop := 0.0; var same := 0; var t_acc := -1.0
+	var vs := PackedFloat32Array()
 	for t in 30 * 90:
 		c.drive_tick(0.0, 255, 0)
+		vs.append(c.v_long)
 		if t_acc < 0.0 and c.v_long >= PERF_V: t_acc = (t + 1) / TICK
 		if c.v_long > vtop + 0.02: vtop = c.v_long; same = 0
 		else: same += 1
 		if same > 60: break
 	if t_acc < 0.0: t_acc = 60.0
+	# the full-throttle acceleration at each speed (m/s^2, over the second around it: the gear changes averaged; 0
+	# where the car does not get there), for models that drive the car ahead (AiTactics)
+	var acc: Array = []
+	for v0: float in CAL_SPEEDS:
+		var ti := 0
+		while ti < vs.size() and vs[ti] < v0: ti += 1
+		if ti >= vs.size(): acc.append(0.0); continue
+		var ta := maxi(ti - 15, 0); var tb := mini(ti + 15, vs.size() - 1)
+		acc.append(maxf((vs[tb] - vs[ta]) * TICK / maxf(tb - ta, 1), 0.0))
 	var brake := _brake_run(c)
 	# lateral: per speed, hold the speed and ramp the steering until the car slides
 	var lat: Array = []; var eff_lat: Array = []
@@ -2143,7 +2154,7 @@ static func calibrate(pbs: Dictionary) -> Dictionary:
 			row.append(gn[i] if gs == 1.0 else _gain_test(pbs, minf(CAL_SPEEDS[i], vtop - 1.0), gs))
 		gg.append(row)
 	var r := {"lat": lat, "brake": brake, "vtop": vtop, "gain": gn, "gain_g": gg, "eff_lat": eff_lat,
-		"eff_peak": ep[ep.size() / 2] if not ep.is_empty() else EFF_LOCK, "t_acc": t_acc,
+		"eff_peak": ep[ep.size() / 2] if not ep.is_empty() else EFF_LOCK, "t_acc": t_acc, "acc": acc,
 		"gain_lo": _gain_test(pbs, GAIN_LO_V)}
 	_launch_cal(pbs, r)
 	_cal_cache[key] = r

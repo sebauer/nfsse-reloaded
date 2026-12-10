@@ -39,6 +39,7 @@ func _init() -> void:
 			for n: int in [40, 300]:
 				if pass_only == "" or pass_only == "%s%d" % [trk, n]: ok = _pass(trk, n) and ok
 	road = TrackRoad.load_json("res://tracks/AL1/AL1_road.json")
+	if only == "accel": _accel_model()
 	if only in ["", "lean"]: ok = _lean() and ok
 	if only in ["", "lean2"]:
 		for into: float in [1.0, 2.5]: _lean_real(into)
@@ -317,3 +318,31 @@ func _lean_real(into: float) -> void:
 		alone / 30.0, into, contacts, jmax, lifts, brakes, capped])
 	print("    the AI:     %s" % fmt.call(st.a))
 	print("    the pusher: %s" % fmt.call(st.p))
+
+## accel: the rollout's full-throttle model against the real car, at 3 speeds for 3 cars (flat, no road): the car set
+## to 6 m/s below the speed at full throttle, its acceleration over the 0.4 s around the speed.
+func _accel_model() -> void:
+	for name: String in ["F512TR", "LDIABL", "CZR1"]:
+		var p: Dictionary = JSON.parse_string(FileAccess.get_file_as_string("res://cars/%s.json" % name))
+		p["_name"] = name
+		var cal := AiDriver.calibrate(p)
+		var vt := float(cal.vtop)
+		var x := minf(AiDriver.PERF_V / vt, 0.99)
+		var a0 := vt * 0.5 * log((1.0 + x) / (1.0 - x)) / maxf(float(cal.t_acc), 1.0)
+		var line := "accel %s (top %.1f m/s):" % [name, vt]
+		for v0: float in [40.0, 60.0, 80.0]:
+			var vq := minf(v0, vt - 4.0)
+			var c := AiDriver._test_car(p)
+			c.set_speed(vq - 6.0)
+			var vs := PackedFloat32Array()
+			for t in 30 * 40:
+				c.drive_tick(0.0, 255, 0); vs.append(c.v_long)
+				if c.v_long > vq + 1.5: break
+			var ti := 0
+			while ti < vs.size() - 1 and vs[ti] < vq: ti += 1
+			var ta := maxi(ti - 6, 0); var tb := mini(ti + 6, vs.size() - 1)
+			var real := (vs[tb] - vs[ta]) * 30.0 / maxf(tb - ta, 1)
+			var old := a0 * maxf(1.0 - vq * vq / (vt * vt), 0.0)
+			var new := AiDriver._interp(cal.acc, vq) if cal.has("acc") else NAN
+			line += "  at %.0f m/s real %.2f, model before %.2f, now %.2f m/s^2;" % [vq, real, old, new]
+		print(line)

@@ -67,7 +67,8 @@ var g_v := 0.0
 var g_a := 2.0                     # lateral budget of a move (m/s^2)
 var g_vp := 25.0                   # m of road per s the lateral moves are planned for
 var g_need := 0                    # node index from which the path must be the line (the lazy line's need node)
-var g_acc := Vector2.ZERO          # full-throttle model [a0, vtop]
+var g_acc := Vector2.ZERO          # full-throttle model: [the car's power factor, its top speed now]
+var g_cal_acc: Array = []
 var g_brk := 6.0                   # braking the model drives with
 var _xf := PackedFloat32Array()    # the AI's free schedule (x per step, no cars)
 var _vf := PackedFloat32Array()    # its speed
@@ -423,7 +424,7 @@ func _frame(ai: AiDriver) -> void:
 		g_right[k] = Vector2(-cos(h), sin(h))
 	# the others have moved this tick, the AI not yet (lockstep): its place after its own step, to compare like with like
 	g_xm = (_fme - float(i0)) * g_seg[0] + CarModel.POS_SCALE * v / CarModel.TICK
-	g_acc = _full_acc(ai)
+	g_acc = Vector2(ai.car.power_scale, ai.vtop_eff()); g_cal_acc = ai.cal.acc
 	g_brk = maxf(ai.brake_eff(maxf(v, 1.0)), 2.0)
 	g_vp = CarModel.POS_SCALE * maxf(v, AiDriver.REJOIN_V_MIN)
 	# lateral budget of a move: MOVE_GRIP of the grip the line's curve leaves over the next 2 s, at least the rejoin's
@@ -478,8 +479,11 @@ func _frame(ai: AiDriver) -> void:
 
 var p_i0_new := 0
 
+## The car's full-throttle acceleration at speed v: the calibration's measured table (AiDriver.calibrate, cal.acc) x
+## the car's power factor; nothing from the top speed on (rubber band included).
 func _accel(v: float) -> float:
-	return g_acc.x * maxf(1.0 - v * v / maxf(g_acc.y * g_acc.y, 1.0), 0.0)
+	if v >= g_acc.y: return 0.0
+	return AiDriver._interp(g_cal_acc, v) * g_acc.x
 
 ## x (m from node i0) of a place `df` fractional nodes from the AI's.
 func _x_of(df: float) -> float:
