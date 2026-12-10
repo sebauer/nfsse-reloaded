@@ -60,11 +60,14 @@ float port of the original car physics, and draws them with modern lighting, sha
   adjustable HUD scale.
 - **More precise steering:** a bug in the original's steering at high speed is fixed, and analog input (gamepad
   stick and triggers) acts directly, without the original's ramps (the keyboard keeps them).
-- **Sound:** the original's sound behaviour is reproduced, with smoother transitions than the original engine
-  produced (e.g. when entering and leaving tunnels).
+- **Sound:** the original's sound logic (which sample plays when, how loud, at which pitch) on a modern output:
+  every car in 3D with distance, direction and Doppler (your own car too, also in the cockpit), a tunnel reverb,
+  a mixer with sliders per group (engines, tyres, effects, ambient; yours and the opponents' apart) and smoother
+  transitions than the original (e.g. when entering and leaving tunnels).
 
 Details on what is original behaviour and what is added: [docs/GRAPHICS.md](docs/GRAPHICS.md),
-[docs/PORT_STATUS.md](docs/PORT_STATUS.md); all lighting knobs: [docs/LIGHTING.md](docs/LIGHTING.md).
+[docs/PORT_STATUS.md](docs/PORT_STATUS.md); all lighting knobs: [docs/LIGHTING.md](docs/LIGHTING.md); the sound and its knobs:
+[docs/SOUND.md](docs/SOUND.md).
 
 ## Known issues
 
@@ -143,6 +146,7 @@ log headless (docs/AI_DRIVER.md "Drive log").
 | [docs/PORT_STATUS.md](docs/PORT_STATUS.md) | What is ported from the game: physics, race logic, sound, steering, tracks, cockpit, HUD |
 | [docs/GRAPHICS.md](docs/GRAPHICS.md) | Light and shadows, cameras, car model, materials |
 | [docs/LIGHTING.md](docs/LIGHTING.md) | Lighting tuning guide: every light knob, where it lives, how to change and check it |
+| [docs/SOUND.md](docs/SOUND.md) | Sound: the game's logic vs Reloaded's output stage, buses and sliders, voices, every sound knob |
 | [docs/AI_DRIVER.md](docs/AI_DRIVER.md) | The AI driver (stage 1): calibration, line, speed profile, control, recovery |
 | [TODO.md](TODO.md) | Open points |
 | [toolkit/docs/EXE.md](https://github.com/sebauer/nfsse-toolkit/blob/main/docs/EXE.md), [FORMATS.md](https://github.com/sebauer/nfsse-toolkit/blob/main/docs/FORMATS.md) | Reverse-engineering notes and file formats |

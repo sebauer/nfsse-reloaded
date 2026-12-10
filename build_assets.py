@@ -43,7 +43,7 @@ TOOLS = os.path.join(TOOLKIT, 'nfsse')
 MANIFEST = 'build_manifest.json'
 MANIFEST_FORMAT = 'nfsse-reloaded-build-manifest/1'
 
-# player car -> its sound bank (car_sound.gd CAR_BANK) and the collision banks of a race (COLL_BANK, COLL_BANK_TR7)
+# player car -> its sound bank (sound_logic.gd CAR_BANK) and the collision banks of a race (COLL_BANK, COLL_BANK_TR7)
 CAR_BANK = {'TSUPRA': 'SUPRA_SW', 'LDIABL': 'DIABLOSW', 'P911': '911_SW', 'CZR1': 'ZR1_SW', 'F512TR': 'TR512_SW',
             'DVIPER': 'VIPERSW', 'ANSX': 'NSX_SW', 'MRX7': 'RX7_SW', 'TRAFFC': 'TRAFFC'}
 COLL_BANKS = ('COLLSWWT', 'COLLSWMT')
@@ -306,7 +306,7 @@ STEPS = [
     ('pbs', True, 'auto', units_pbs, 'pbs.py export', 'CD: SIMDATA/CARSPECS/<CAR>.PBS',
      'cars/<CAR>.json', 'main.gd (car list, physics), every verify script'),
     ('bnk', True, 'auto', units_bnk, 'bnk.py export', 'SIMDATA/SOUNDBNK/<BANK>.BNK',
-     'cars/sounds/<BANK>/', 'car_sound.gd, verify/emu/sound.py, sound_smoke.gd, tunnel_fade.gd'),
+     'cars/sounds/<BANK>/', 'sound_logic.gd, car_sound.gd, verify/sound_logic.gd, sound_smoke.gd, tunnel_fade.gd'),
     ('dash', True, 'auto', units_dash, 'dash.py export', 'SIMDATA/DASH/<CAR>DH.FSH',
      'cars/dash/<CAR>/', 'cockpit.gd'),
     ('cfm', True, 'auto', units_cfm, 'cfm.py export --no-low', 'SIMDATA/CARFAMS/<CAR>.CFM',

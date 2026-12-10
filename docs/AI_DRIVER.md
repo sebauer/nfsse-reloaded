@@ -9,7 +9,7 @@ through the corners.
   `TrackRoad`, output = the arguments of the car's tick (throttle, brake, steering, shift key), decided per tick.
 - `opponent.gd` (`Opponent`): one opponent in main.gd: its own `CarModel` + `AiDriver` + the car's 3D model
   (`CarMesh`: wheels, steering, suspension, brake lights), its skid marks (`SkidMarks`, as the player's) and its engine,
-  wind, tyre and crash sounds in 3D (`opponent_sound.gd`, docs/PORT_STATUS.md "Sound"; the horn: `CarSound.ai_horn`).
+  wind, tyre, crash and horn sounds in 3D (`car_sound.gd` as an opponent, docs/PORT_STATUS.md "Sound", docs/SOUND.md).
 - `car_collision.gd` (`CarCollision`): car-to-car collisions, opponent and player alike (docs/PORT_STATUS.md
   "Car-to-car collisions"); main.gd ticks both cars in lockstep for it.
 - `ai_racecraft.gd` (`AiRacecraft`, `AiDriver.rc`): the other cars: avoiding, passing, following, keeping clear
@@ -1595,8 +1595,8 @@ random(`HORN_RAND` 15) ticks (`0x80a60`: [0xdf48], [0xdf4c]); the next only afte
 of short honks with gaps of 0 ... 3 ticks, as in the game. Reloaded limit (owner, 2026-12-08: the game honks without
 end while the AI follows tight): a series lasts at most `HORN_BURST` 2.5 s from its first honk (the running honk is
 cut there) and ends `HORN_END` 1 s after its last honk started; then `HORN_COOLDOWN` 6 s without a honk, whatever
-happens (check e: two series of 2.4 and 1.8 s, 6.2 s apart). `rc.honking` per tick; main.gd plays it after the
-opponent's tick (`CarSound.ai_horn`, docs/PORT_STATUS.md "Sound"). Not taken: the game's second trigger (passing a
+happens (check e: two series of 2.4 and 1.8 s, 6.2 s apart). `rc.honking` per tick; the opponent's CarSound plays it after
+its tick (`Opponent.sound_tick`, docs/PORT_STATUS.md "Sound"). Not taken: the game's second trigger (passing a
 human stopped by the police) and its open-road flag `[0x5bb80]` (meaning not known); one honk at a time per AI (the
 game: in the whole race; one opponent here).
 

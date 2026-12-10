@@ -28,7 +28,7 @@ and every opponent), `sound_buses.gd` (`SoundBuses`: bus layout, sliders, tunnel
 Master
  └ SFX             "Sound effects volume" 0..127 (the game's option, linear, default 100), tunnel reverb
     ├ Player Engine     engine on / off loops of the player's car
-    ├ Opponent Engine   the opponents' engine loops                      (+ cabin low-pass in the cockpit views)
+    ├ Opponent Engine   the opponents' engine loops                      (+ cabin low-pass in the cockpit views: CABIN_CUTOFF_HZ)
     ├ Player Tyres      the player's squeal, front and rear axle
     ├ Opponent Tyres    the opponents' squeal                            (+ cabin low-pass)
     ├ Player FX         shift, horn, wall / prop / landing / crash-mode one-shots, car-to-car hits
@@ -86,12 +86,50 @@ for the opponents.
 
 ## 5. Regression check
 
-`verify/sound_logic.gd` drives a fixed AL1 run (Viper, 3000 ticks: full throttle, a lift, brake, hard steering
-for squeal, horn, the cockpit view and then an outside view) plus segment sweeps through the TR6 tunnel / bridge
-and the TR7 roadside stretch, and an opponent, and compares the per-tick logic targets (engine on / off volume and
-pitch, wind volume / pitch, squeal slot / volume / pitch per axle, roadside loop, horn, one-shot slots and
-volumes) with `verify/sound_logic_ref.txt`, recorded from the old channel mixer before it was removed.
+`verify/sound_logic.gd` (in `run_all.sh`) drives a fixed AL1 run (Viper, 3000 ticks: full throttle, a lift, full
+brake, hard steering for squeal, horn; the cockpit view, from tick 2400 an outside view), segment sweeps through the
+TR6 and TR7 tunnels / bridges / roadside stretches (rand() from a fixed seed) and an LDIABL opponent on AL1, and
+compares the per-tick logic targets (engine on / off volume and pitch, wind volume / pitch, squeal slot / volume /
+pitch per axle, roadside loop, horn, the TR6 tunnel shot's faded volume, one-shot slots; on the sweeps also their
+volumes) with `verify/sound_logic_ref.txt` (5287 lines), recorded from the old channel mixer port before it was
+removed (commit 6d46f22): all equal. Not in the comparison, because they were camera distance in the old port: the
+engine / squeal / horn levels of the outside view and the one-shot volumes of the drive (now always the cockpit's
+126, the 3D distance does the rest). Known logic differences, outside the reference's cases: an opponent's wind now
+takes the player's bridge rule (pitch swing, no 6 / 10 on bridges; it had x 6 / 10 and no swing) and the tunnel
+crossfade (`smooth_tunnel`; it switched hard). A logic change that is meant: `-- --write`, and say so in the commit.
+
+Other checks: `verify/sound_mixer.gd` (bus layout, 0 % = muted, dB per percent, cabin filter, the reverb in AL1's
+tunnel, the panel's sliders and Reset, `--vol-ambient=`), `verify/tunnel_fade.gd` (the smooth tunnel crossfade and
+the reverb's wet ramp), `verify/opponent_sound.gd` (banks, crossfade, squeal, pool, horn, the voices under main.gd's
+bodies, the listener), `verify/sound_smoke.gd`. All headless: values only, **nothing is heard**; the levels, the
+reverb, the filters and the 3D placement are tuned by ear.
+
+Retired with the mixer (2026-12-09): `verify/sound_cmp.gd` and the channel comparisons of `verify/emu/sound.py`
+(default scenarios, `oneshots`, `ambient`; `landing` stays), which compared the old port's 16 channels with the EXE;
+their result is what the reference above froze.
 
 ## 6. Constants to tune by ear
 
-(Filled in with the implementation.)
+| where | knob | default | what it does |
+|---|---|---|---|
+| panel | Sound effects volume | 100 / 127 | the game's option: SFX bus, master of every group (linear) |
+| panel / `--vol-<key>=` | group sliders (`SoundBuses.GROUPS`) | 100 % | per bus, 0..200 % of linear amplitude |
+| panel | Tunnel reverb, wet | on, 0.30 | `SoundBuses.reverb_on` / `reverb_wet` (default `REVERB_WET`) |
+| panel | Smooth tunnel sound, fade | on, 0.25 s | `SoundLogic.smooth_tunnel` / `tunnel_fade`: the wind / TR6 shot crossfade at portals |
+| `sound_buses.gd` | `REVERB_ROOM_SIZE`, `REVERB_DAMPING`, `REVERB_SPREAD`, `REVERB_HIPASS`, `REVERB_PREDELAY_MS`, `REVERB_PREDELAY_FEEDBACK` | 0.6, 0.6, 1.0, 0.15, 35 ms, 0.25 | character of the tunnel reverb |
+| `sound_buses.gd` | `CABIN_CUTOFF_HZ` | 2500 Hz | low-pass on the opponent groups in the cockpit views |
+| `car_sound.gd` | `REVERB_FADE` | 0.4 s | how fast the reverb follows the tunnel flag |
+| `car_sound.gd` | `UNIT_SIZE`, `MAX_DB`, `MAX_DISTANCE` | 6 m, 0 dB, 300 m | 3D attenuation (inverse distance): full level within 6 m, -6 dB at 12 m, -28 dB at 150 m |
+| `car_sound.gd` | `FILTER_CUTOFF_HZ`, `FILTER_DB` | 5000 Hz, -24 dB | distance low-pass (Godot's attenuation filter: the further, the more damping) |
+| `car_sound.gd` | `DOPPLER` | true | Godot's Doppler on every voice |
+| `car_sound.gd` | `OPPONENT_SQUEAL_DB` | -6 dB | the opponent's squeal below the player's |
+| `car_sound.gd` | `OPPONENT_WIND` | true | the opponents' wind / road noise |
+| `car_sound.gd` | `ONE_SHOT_VOICES` | 6 | one-shot pool per car (the oldest is cut) |
+| `car_sound.gd` | `ENGINE_Z` / `ENGINE_Z_DEFAULT`, `ENGINE_Y` | 1.3 m (front), Diablo / 512 TR -1.0, NSX -0.9, 911 -1.7; 0.5 m | engine voice position |
+| `car_sound.gd` | `WIND_POS`, `FRONT_POS`, `REAR_POS`, `FRONT_SIDE_M`, `HORN_POS`, `SHIFT_POS`, `WALL_SIDE_M`, `PROP_POS`, `CRASH_POS` | see the file | where the voices sit on the car |
+| `car_sound.gd` | `ROADSIDE_SIDE_M`, `TUNNEL_SHOT_SIDE_M`, `BRIDGE_POS` | 6 m, 4 m | the player's track sounds beside / under the car |
+| `sound_logic.gd` | `SHIFT_SOUND_IN_ANY_VIEW` | false | true = shift sound also in the outside views (not the game) |
+
+Known side effects to listen for: a camera cut (view switch, reset) moves the listener by metres in one frame and
+Godot's Doppler (clamped to 1/8 ... 8) can blip the pitch of the car's own voices for that frame; the TR6 bridge
+rattle restarts a voice every tick as the game did (unconfirmed by ear in the game).
