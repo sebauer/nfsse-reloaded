@@ -742,6 +742,7 @@ func _roll(c: Dictionary) -> void:
 	var move := 0.0; var way := ""; var touch := 0.0
 	var a := maxf(FOLLOW_BRAKE * g_brk, 1.0)
 	var dprev := d[0]
+	var beside := PackedByteArray(); beside.resize(obs.size())   # per car: the AI's nose is past its rear
 	for st in range(1, STEPS + 1):
 		while k < g_n - 2 and g_cs[k + 1] <= x: k += 1
 		var u := clampf((x - g_cs[k]) / g_seg[k], 0.0, 1.0)
@@ -758,6 +759,7 @@ func _roll(c: Dictionary) -> void:
 			if rel <= -l: continue                               # behind
 			var pd: PackedFloat32Array = o.pd
 			if rel >= l:
+				beside[oi] = 0
 				var kq := _k_of(x + rel - l)
 				# the corners that meet: the AI's front and the car's rear, both where the car's rear is (its rear beside
 				# the line as its middle is: it follows the line across the road)
@@ -771,6 +773,17 @@ func _roll(c: Dictionary) -> void:
 					if way == "": way = "follow"
 			else:
 				var over: float = _hw + float(o.hw) - absf(pd[st - 1] - dm)
+				if st > 1 and beside[oi] == 0 and over > 0.0:
+					# it came up behind that car and the path lies in it here: its nose does not get past the car's rear
+					# (a car is not driven through). It stays behind it, at that car's speed. Before, the step that put
+					# the nose a hand's width past the rear made the car "beside" and the path through it merely tied:
+					# with the bumpers 0.2 ... 0.5 m apart the same path was free at one decision and following at the
+					# next, 5 ... 9 m of score apart (owner's log, CY1 1443 ... 1461)
+					x = minf(x, px[st - 1] - l)
+					v = minf(v, pv[st - 1]); vmax = minf(vmax, follow_speed(pv[st - 1], 0.0, a))
+					if way == "": way = "follow"
+					continue
+				beside[oi] = 1
 				if over <= 0.0: continue
 				# beside: hold. A path into the car costs what the contact costs: its friction ties the AI to that car's
 				# speed, the more the deeper the path lies in it; as long as the path stays there the AI does not get by
