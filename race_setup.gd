@@ -19,6 +19,7 @@ var opp_select: OptionButton       # main.car_files
 var strength_slider: HSlider
 var strength_label: Label
 var rubber_check: CheckBox         # the opponent's rubber band (default on)
+var tactics_check: CheckBox        # the rebuilt tactics (ai_tactics.gd) instead of the old racecraft (AiDriver.rc_new, --rc=new|old)
 var defend_check: CheckBox         # the opponent closes the door against an attack (AiRacecraft.defend, default on)
 
 func _init(main_: Node) -> void:
@@ -55,6 +56,10 @@ func _init(main_: Node) -> void:
 	defend_check.button_pressed = AiRacecraft.DEFEND_DEFAULT
 	defend_check.tooltip_text = "When a car behind attacks (pulls out from behind it, or closes fast before a corner) the opponent closes that door once (AiRacecraft.defend)"
 	box.add_child(defend_check)
+	tactics_check = CheckBox.new(); tactics_check.text = "New AI tactics (rebuild)"; tactics_check.focus_mode = Control.FOCUS_NONE
+	tactics_check.button_pressed = AiDriver.rc_new
+	tactics_check.tooltip_text = "On: the rebuilt tactics (ai_tactics.gd: follow, right of way, passing; no defending yet). Off: the old racecraft (ai_racecraft.gd). Command line: --rc=new|old"
+	box.add_child(tactics_check)
 	var note := Label.new(); note.add_theme_font_size_override("font_size", 12)
 	note.text = "Start race: race simulation on, back to the start with the countdown"
 	note.modulate.a = 0.7; box.add_child(note)
@@ -95,6 +100,7 @@ func open() -> void:
 	strength_slider.value_changed.emit(strength_slider.value)
 	rubber_check.button_pressed = opp.rubber if opp != null else main.rubber_band
 	defend_check.button_pressed = opp.defend if opp != null else main.defend
+	tactics_check.button_pressed = AiDriver.rc_new
 	_update_enabled()
 	size = Vector2i.ZERO; popup_centered()      # the contents' size, centred
 
@@ -111,14 +117,15 @@ func _fill_variants(track_i: int, current: String) -> void:
 func _update_enabled() -> void:
 	var duel := mode_select.selected == 1
 	opp_select.disabled = not duel; strength_slider.editable = duel; rubber_check.disabled = not duel
-	defend_check.disabled = not duel
+	defend_check.disabled = not duel; tactics_check.disabled = not duel
 	strength_label.modulate.a = 1.0 if duel else 0.5
 
 func _selection() -> Dictionary:
 	var oi := opp_select.selected
 	return {"track": track_select.selected, "variant": variant_codes[maxi(variant_select.selected, 0)],
 		"car": car_select.selected, "opponent": main.car_files[oi].get_basename() if mode_select.selected == 1 and oi >= 0 else "",
-		"strength": strength_slider.value, "rubber": rubber_check.button_pressed, "defend": defend_check.button_pressed}
+		"strength": strength_slider.value, "rubber": rubber_check.button_pressed, "defend": defend_check.button_pressed,
+		"rc_new": tactics_check.button_pressed}
 
 ## Starts a race: `sel` = {track: index into main's track list (0 = test ground), variant: "" | "T" | "R", car: index
 ## into main.car_files, opponent: car id ("" = time trial), strength: AiDriver.strength, rubber: rubber band on (default
@@ -136,6 +143,8 @@ func apply(sel: Dictionary) -> void:
 		main.car_select.select(ci); main._on_car_selected(ci)
 	main.set_opponent(sel.get("opponent", ""), sel.get("strength", STRENGTH_DEFAULT), sel.get("rubber", true),
 		sel.get("defend", AiRacecraft.DEFEND_DEFAULT))
+	AiDriver.rc_new = sel.get("rc_new", AiDriver.rc_new)      # new opponents; the existing one switched here
+	if main.opponent != null: main.opponent.ai.set_rc(AiDriver.rc_new)
 	main.set_race(true)                                       # race simulation on: back to the start, countdown
 
 ## Back to free driving: race simulation off, no opponent.

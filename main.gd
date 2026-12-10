@@ -2318,7 +2318,8 @@ func _drivelog_finish() -> void:
 ## rel = the player against the AI (drivelog_relation), state = exact AI state (drivelog_ostate, base64).
 const DRIVELOG_O_COLS := ["x", "z", "heading", "v", "vlat", "seg", "f", "lat", "line", "off_line", "ref", "thr", "brk",
 	"steer", "gear", "hold", "kind", "plan_t", "plan_car", "why", "def_why", "block", "cap", "follow_cap", "path_cap",
-	"target", "rb_k", "rb_gap", "strength", "grip", "power", "speed_f", "gap", "dlat", "closing", "rel", "state"]
+	"target", "rb_k", "rb_gap", "strength", "grip", "power", "speed_f", "gap", "dlat", "closing", "rel", "state",
+	"choice", "score_margin", "in_way", "yield"]      # the rebuilt tactics' (ai_tactics.gd; empty with the old racecraft)
 
 func _drivelog_opp(o: Opponent) -> String:
 	var ai := o.ai; var c := o.car; var rc := ai.rc; var r := ai.road
@@ -2327,6 +2328,9 @@ func _drivelog_opp(o: Opponent) -> String:
 	var line := AiRacecraft._line_at(ai, f)
 	var rel := drivelog_relation(ai, car)
 	var planned := rc.plan != AiRacecraft.Plan.NONE
+	var tac := rc as AiTactics
+	var tcols := ",,,," if tac == null else ",%s,%.2f,%s,%d" % [tac.cand_run if tac.plan != AiRacecraft.Plan.NONE else "",
+		tac.cand_margin, _drivelog_name(tac.in_way) if tac.in_way != null else "", int(tac.yielding)]
 	return "%.4f,%.4f,%.6f,%.4f,%.4f,%d,%.4f,%.3f,%.3f,%.3f,%.3f,%d,%d,%.3f,%s,%d,%s,%s,%s,%s,%s,%s,%s,%s,%s,%.3f,%.4f,%.1f,%.4f,%.4f,%.4f,%.4f,%.3f,%.3f,%.3f,%s,%s" % [
 		c.pos.x, c.pos.y, c.heading, c.v_long, c.v_lat, c.segment, f, lat, line, lat - line, ai.ref_lateral_at(f),
 		c.pedal_pos, c.brake_pos, c.steer, c.gear_name(), int(ai.hold), AiLines.KIND_NAMES[AiLines.kind(ai)],
@@ -2334,7 +2338,7 @@ func _drivelog_opp(o: Opponent) -> String:
 		rc.def_why.replace(",", ";") if rc.plan == AiRacecraft.Plan.DEFEND else "", AiRacecraft.BLOCK_NAMES[rc.block],
 		_dl(rc.cap, "%.2f"), _dl(rc.follow_cap, "%.2f"), _dl(rc.path_cap, "%.2f"), ai.target_at(f), ai.rb_k, ai.rb_gap,
 		ai.strength_eff(), c.grip_scale, c.power_scale, ai.speed_factor(), rel[0], rel[1], rel[2], rel[3],
-		_b64(drivelog_ostate(c))]
+		_b64(drivelog_ostate(c))] + tcols
 
 ## Event lines of this tick ('#ev <tick> <kind> key=value ...', values without spaces): contacts, the green light, the
 ## player's finish; per opponent plan changes (+ a '#path' snapshot), defence decisions (AiRacecraft.def_corners, the
@@ -2355,6 +2359,11 @@ func _drivelog_events(ops: Array) -> void:
 		if k >= drivelog_prev.size(): _drivelog_prev_set(k, o)
 		var ai := o.ai; var rc := ai.rc; var pv: Dictionary = drivelog_prev[k]
 		var kind := AiLines.kind(ai)
+		# the rebuilt tactics: every decision that had a choice (more than the driver's own way), with the candidates
+		var tac := rc as AiTactics
+		if tac != null and tac.cand_serial != int(pv.get("cand", -1)):
+			pv.cand = tac.cand_serial
+			if tac.cands.size() > 1: drivelog_buf.append("#cand %d o%d %s" % [t, k, tac.cand_line()])
 		if rc.moves != pv.moves or kind != pv.kind or rc.block != pv.block:
 			drivelog_buf.append("#ev %d plan o%d from=%s to=%s target=%s car=%s why=%s def_why=%s block=%s moves=%d" % [
 				t, k, _ev_s(AiLines.KIND_NAMES[pv.kind]), _ev_s(AiLines.KIND_NAMES[kind]),
@@ -2386,11 +2395,11 @@ func _drivelog_prev_set(k: int, o: Opponent) -> void:
 
 ## The values that change the AI's behaviour and can change during a race (race setup, panel sliders).
 func _drivelog_sig(o: Opponent) -> Array:
-	return [o.ai.strength, o.ai.rubber, o.defend, AiDriver.lazy_default, AiDriver.rb_dead, AiDriver.rb_full, AiDriver.rb_tau,
+	return [o.ai.rc is AiTactics, o.ai.strength, o.ai.rubber, o.defend, AiDriver.lazy_default, AiDriver.rb_dead, AiDriver.rb_full, AiDriver.rb_tau,
 		AiDriver.rb_strength_ahead, AiDriver.rb_speed_ahead, AiDriver.rb_grip_behind, AiDriver.rb_power_behind]
 
 func _drivelog_settings(o: Opponent) -> String:
-	return " car=%s strength=%.4f rubber=%d defend=%d lazy=%d rb_dead=%.4f rb_full=%.4f rb_tau=%.4f rb_strength_ahead=%.4f rb_speed_ahead=%.4f rb_grip_behind=%.4f rb_power_behind=%.4f" % [
+	return " rc=%s" % ("new" if o.ai.rc is AiTactics else "old") + " car=%s strength=%.4f rubber=%d defend=%d lazy=%d rb_dead=%.4f rb_full=%.4f rb_tau=%.4f rb_strength_ahead=%.4f rb_speed_ahead=%.4f rb_grip_behind=%.4f rb_power_behind=%.4f" % [
 		o.car_id, o.ai.strength, int(o.ai.rubber), int(o.defend), int(o.ai.lazy), AiDriver.rb_dead, AiDriver.rb_full,
 		AiDriver.rb_tau, AiDriver.rb_strength_ahead, AiDriver.rb_speed_ahead, AiDriver.rb_grip_behind, AiDriver.rb_power_behind]
 
@@ -2432,7 +2441,7 @@ func drivelog_mark() -> void:
 	var ops := _opponents()
 	for k in ops.size():
 		var o: Opponent = ops[k]
-		drivelog_buf.append("#snap %d o%d %s | %s | %s" % [drivelog_tick, k, AiLines.kind_text(o.ai), o.ai.rc.text(),
+		drivelog_buf.append("#snap %d o%d %s | %s | %s" % [drivelog_tick, k, AiLines.kind_text(o.ai), o.ai.rc.text().replace("\n", " /"),
 			o.ai.rubber_text()])
 		_drivelog_path(k, o)
 	_drivelog_flush()

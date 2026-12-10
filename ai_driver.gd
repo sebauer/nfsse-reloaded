@@ -320,6 +320,14 @@ var rejoins := 0                   # captures since restart (the start, pushes o
 static var rc_new := _rc_arg()
 var rc: AiRacecraft = AiTactics.new() if rc_new else AiRacecraft.new()
 
+## Switches this driver's racecraft (Configure Race): a fresh one of the other kind, the cars it knows kept.
+func set_rc(new_tactics: bool) -> void:
+	if (rc is AiTactics) == new_tactics: return
+	var was := rc
+	if was.plan != AiRacecraft.Plan.NONE: was._set_plan(self, AiRacecraft.Plan.NONE, 0.0, null, AiRacecraft.MOVE_ACCEL)
+	rc = AiTactics.new() if new_tactics else AiRacecraft.new()
+	rc.others = was.others; rc.players = was.players; rc.kinds = was.kinds; rc.defend = was.defend
+
 static func _rc_arg() -> bool:
 	for a in OS.get_cmdline_user_args():
 		if a == "--rc=old": return false

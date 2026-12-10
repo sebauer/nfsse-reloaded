@@ -80,7 +80,11 @@ run ai_start.gd --check
 run ai_line.gd --check
 run rubber_band.gd --check
 run car_collision.gd --check
-run ai_racecraft.gd --check
+# the old racecraft's own checks run on the old racecraft (--rc=old); the rebuilt tactics (the default, ai_tactics.gd)
+# have their own file: closed-loop passes on CY1 / AL1 / AL2 (must get by, no crash, no recovery, no NaN), the exploit
+# scenarios' numbers (reported, not judged) and the CPU per decision
+run ai_racecraft.gd --check --rc=old
+run ai_tactics.gd --check
 run ai_gravel.gd --check
 run ai_spin.gd --check
 run race_setup.gd
