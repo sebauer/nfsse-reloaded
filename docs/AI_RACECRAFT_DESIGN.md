@@ -270,13 +270,14 @@ also plans as a held-back AI). A persona is at most four factors on existing con
 `SWITCH_GAIN` (how quickly it goes for a gap), `RIVAL` (how much it defends, 0 = never; this is the "defend" option)
 and `FOLLOW_BRAKE` (how late it trusts its brakes). No persona-only rules.
 
-## 7. Constants: hard budget 24, used 21 in the concept, 24 named values in the build (2026-12-10)
+## 7. Constants: hard budget 24, used 21 in the concept, 23 named values in the build (2026-12-10)
 
-Count of 2026-12-10 in `ai_tactics.gd`: 12 own tuning values (`HORIZON_T`, `STEP_T`, `DECIDE_TICKS`, `SWITCH_GAIN`,
+Count of 2026-12-10 in `ai_tactics.gd`: 11 own tuning values (`HORIZON_T`, `STEP_T`, `DECIDE_TICKS`, `SWITCH_GAIN`,
 `COST_OFFLINE`, `CLEAR_SIDE`, `TIE_OVERLAP`, `PRED_LAT_T`, `PRED_FILTER`, `MAX_SIDES`, `PATH_BRAKE` (0.8, the braking
-share of a path's curve limit, a number before), `SIGHT_MEMORY` (1.5 s, new)), 3 derived sizes (`STEPS`, `PATH_MIN`,
-`PATH_MAX`) and 9 inherited ones in use (`FOLLOW_GAP`, `FOLLOW_REACT`, `FOLLOW_BRAKE`, `FOLLOW_IN`, `MOVE_GRIP`,
-`LOOK_BEHIND`, `LAT_JUMP`, `HELD_DV`, `MOVE_ACCEL`): 21 without the derived sizes, 24 with them. The budget is used up.
+share of a path's curve limit, a number before)), 3 derived sizes (`STEPS`, `PATH_MIN`, `PATH_MAX`) and 9 inherited
+ones in use (`FOLLOW_GAP`, `FOLLOW_REACT`, `FOLLOW_BRAKE`, `FOLLOW_IN`, `MOVE_GRIP`, `LOOK_BEHIND`, `LAT_JUMP`,
+`HELD_DV`, `MOVE_ACCEL`): 20 without the derived sizes, 23 with them. `SIGHT_MEMORY` (1.5 s) was removed the same day:
+the sight memory ends by what the AI sees, not by a timer. One value left in the budget.
 
 The first build (`ai_tactics.gd`) uses 15: `HORIZON_T`, `STEP_T`, `DECIDE_TICKS`, `SWITCH_GAIN`, `COST_OFFLINE` (0.1 m per m),
 `CLEAR_SIDE`, `TIE_OVERLAP` (replaces `COST_CONTACT`), `PRED_LAT_T`, `PRED_FILTER`, `MAX_SIDES` (3, CPU only), and inherited from the old file
@@ -390,15 +391,29 @@ past); no defending.
   surface there (crests, dips; the bank included) it is blocked, and beyond the road's edge it is blocked by a hard
   wall (rock, tunnel side, concrete: node wall type 0); fences and guard rails are seen through, scenery beside
   the road is not modelled. The same test in every direction, so mirrors and side windows are taken as given: a
-  car beside or right behind has nothing between. A car that goes out of sight stays known for `SIGHT_MEMORY` (1.5
-  s: the time after which the prediction of a human driver's place across the road is off by a car's width in the
-  owner's logs), where its last seen state would have taken it by the prediction's own rules; then it is forgotten
-  until it is seen again. Everything after the perception (candidates, rollout, follow speed, right of way) works
+  car beside or right behind has nothing between. A car that goes out of sight stays known where its last seen
+  state would have taken it by the prediction's own rules (a standing car stays where it stood). It is forgotten
+  only (owner, 2026-12-10, no timer) when the AI sees that place and the car is not there: the same sight test,
+  aimed at the top of a car's body at the remembered place, is clear while the real car is not in sight. A
+  remembered place that never comes into sight (a car predicted round a corner far ahead, or left behind out of
+  sight) is forgotten when it leaves the planning's reach (ahead beyond the reach of a decision, `HORIZON_T` at the
+  AI's top speed plus 30 m; behind beyond `LOOK_BEHIND`): nothing beyond that reach affects a decision, so no
+  ghost lasts and no car long gone is braked for. A car seen again anywhere replaces its memory at once. Measured
+  2026-12-10: the replays of the owner's 27 logged races (81692 ticks, open loop) have the player out of sight on
+  2126 ticks; memory covers 1807 (1540 with the 1.5 s timer); a remembered place came into sight with the car
+  elsewhere 12 times (forgotten there; with the timer such a ghost was kept for 6 ticks); the remembered car was
+  held more than 10 m from the real one on 380 ticks, all at 60 ... 150 m (a hidden car slowing down while its
+  memory drives on, or one far behind); the running candidate never differs from the timer's, the throttle on 12
+  ticks and a binding follow speed on 13 (a lift for a hidden car really 110 m ahead). The 105 real runs: the same
+  outcomes. Everything after the perception (candidates, rollout, follow speed, right of way) works
   on that list only; the turn-around's wait for a car from behind uses the same sight (without memory). Not
   touched: the rubber band and the placing after a reset (game mechanics, no decisions). Cost: 4 ... 9 us per car
   and tick, against about 800 us per decision. `verify/ai_tactics.gd --case=crest` (reported, `--tac-seeall` for
   the comparison): a standing car on the line behind AL1's crest at node 357 is seen at 31 ... 44 m at 56 m/s and
   hit at 24 ... 29 m/s; with every car seen it is passed. The same car on an open rise is seen from 300 m as before.
+  At node 1588 the standing car is in sight from 111 ... 126 m on without a break (it is never lost behind the crest,
+  so the memory plays no part there): at 56 m/s that is less than the braking distance and no path past it runs, so
+  it is hit at 20 ... 21 m/s, with the timer and without it.
 - *Blocked road: deferred* (owner, 2026-12-10). No ramming floor, no minimum speed through standing cars, no
   blocked-road checks for the new tactics; stage 3 below and the prices `COST_GRAVEL`, `TIGHT_V`, `PUSH_V`,
   `BACK_GAP` are not planned for now. The old "v blocked" checks stay and run on `--rc=old`.

@@ -26,7 +26,7 @@ var settle := 30                    # ticks the AI drives alone before a case st
 var pbs: Dictionary
 var road: TrackRoad
 var usec := 0; var usec_max := 0; var decs := 0
-var sight := [0, 0, 0, 0]          # sight checks (cars x ticks), of them not in sight, of those known from memory, usec of the checks
+var sight := [0, 0, 0, 0, 0, 0]    # sight checks (cars x ticks), of them not in sight, of those known from memory, usec of the checks, remembered places in sight, ticks a remembered car is held > 10 m off
 var pass_only := ""
 var real_trace := false
 var spreads: Array = []; var case_med: Array = []   # (outcome)
@@ -156,7 +156,7 @@ func _init() -> void:
 		for s: float in [-1.0, 1.0]: ok = _beside(s) and ok
 	if only in ["", "brake"]: ok = _brake() and ok
 	print("invariant (a path's own bend never limits the speed below the free run's where the line leaves grip): %d decisions, broken by the taken candidate on %d (at most %.1f m/s below), by any candidate on %d; a bend paid for in a corner without grip left: %d (at most %.1f m/s); the taken path leaves the tarmac on %d (at most %.2f m)" % [AiTactics.inv_dec, AiTactics.inv_run, AiTactics.inv_max, AiTactics.inv_any, AiTactics.inv_paid, AiTactics.inv_paid_max, AiTactics.inv_off, AiTactics.inv_off_max])
-	print("sight: %d checks (cars x ticks), the car not in sight on %d (%.1f %%), of those still known from memory %d; %.1f us per check" % [sight[0], sight[1], 100.0 * sight[1] / maxf(sight[0], 1), sight[2], float(sight[3]) / maxf(sight[0], 1)])
+	print("sight: %d checks (cars x ticks), the car not in sight on %d (%.1f %%), of those still known from memory %d; a remembered place in sight (forgotten there) %d times; a remembered car held more than 10 m from the real one on %d ticks; %.1f us per check" % [sight[0], sight[1], 100.0 * sight[1] / maxf(sight[0], 1), sight[2], sight[4], sight[5], float(sight[3]) / maxf(sight[0], 1)])
 	print("CPU per decision: mean %.0f us, max %d us (%d decisions)" % [float(usec) / maxf(decs, 1), usec_max, decs])
 	if args.has("--check"): print("ai_tactics: %s" % ("PASS" if ok else "FAIL")); quit(0 if ok else 1)
 	else: quit()
@@ -216,7 +216,7 @@ func _run(ai: AiDriver, pups: Array, script: Callable, until: Callable, max_t: i
 		if until.is_valid() and until.call(ai, pups): st.done = true; break
 	if tac != null:
 		usec += tac.decide_sum_usec; usec_max = maxi(usec_max, tac.decide_max_usec); decs += tac.decisions
-		sight[0] += tac.sight_checks; sight[1] += tac.sight_hidden; sight[2] += tac.sight_recalled; sight[3] += tac.sight_usec
+		sight[0] += tac.sight_checks; sight[1] += tac.sight_hidden; sight[2] += tac.sight_recalled; sight[3] += tac.sight_usec; sight[4] += tac.sight_dropped; sight[5] += tac.sight_off
 	st.recoveries = ai.recoveries
 	return st
 

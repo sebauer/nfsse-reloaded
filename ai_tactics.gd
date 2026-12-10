@@ -8,7 +8,7 @@
 ## It extends AiRacecraft only as scaffolding while both exist (AiDriver.rc_new, --rc=new|old): the driver-facing
 ## interface (others, cap, cap_dec, active through `plan`, shift_at, the horn, the log's fields), the geometry helpers
 ## and the follow constants are inherited; none of the old rules run (update() is replaced). It reacts only to cars
-## it can see (_see, sees, SIGHT_MEMORY). Deferred by the owner: blocked road (the AI follows a standing car down and
+## it can see (_see, sees, _recall). Deferred by the owner: blocked road (the AI follows a standing car down and
 ## waits; the driver's stuck timer resets it). Not yet in: defending, published plans between AIs, traffic kinds.
 ##
 ## Coordinates of a decision: x = metres along the road's node line from node i0 (the node behind the car), d = metres
@@ -28,9 +28,6 @@ const TIE_OVERLAP := 3.5           # m a path lies inside a car beside it at whi
 const PRED_LAT_T := 1.0            # s over which another car's lateral speed fades out in the prediction
 const PRED_FILTER := 0.1           # per tick: filter of another car's measured acceleration
 const MAX_SIDES := 3               # cars a candidate chooses a side of (the nearest; CPU only)
-const SIGHT_MEMORY := 1.5          # s a car that went out of sight stays known, at its last seen state driven on (the time after
-                                   # which the prediction of a human driver's place across the road is off by a car's width:
-                                   # owner's logs 1.0 ... 1.6 m after 1 s, 2.0 ... 2.9 m after 2 s)
 const PATH_BRAKE := 0.8            # share of the braking a path's curve limit is braked down to with (as AiRacecraft._path_cap's)
 # inherited and used: FOLLOW_GAP, FOLLOW_REACT, FOLLOW_BRAKE (the follow speed), MOVE_GRIP (lateral budget of a move),
 # LOOK_BEHIND, LAT_JUMP (a reset is no lateral speed)
@@ -57,6 +54,8 @@ var decide_sum_usec := 0
 var known := {}                    # CarModel -> its obs entry when last in sight (driven on while it is out of sight, _recall)
 var sight_hidden := 0              # ticks x cars in reach but not in sight (checks) ...
 var sight_recalled := 0            # ... of them still known from memory
+var sight_dropped := 0             # remembered cars forgotten because the place they should be at came into sight (checks)
+var sight_off := 0                 # ticks a remembered car is held more than 10 m from the real one (checks only: the AI never reads it)
 var sight_checks := 0              # sight checks (cars x ticks)
 var sight_usec := 0                # ... and their time (with `stats`)
 
@@ -167,8 +166,8 @@ static var trace := OS.get_cmdline_user_args().has("--tac-trace")   # a line eve
 
 ## Perception: every other car in reach that the AI can see (sees: a clear line from its eye to that car; owner
 ## 2026-12-10 "no magic sight"), as the old racecraft measured it (places from TrackRoad.along_f, the lateral speed
-## from the change of the lateral place, the acceleration filtered). A car that went out of sight stays known for
-## SIGHT_MEMORY where it would be by now (_recall), then it is forgotten. Everything else here works on `obs` only.
+## from the change of the lateral place, the acceleration filtered). A car that went out of sight stays known where it
+## would be by now (_recall) until that place is in sight or out of reach. Everything else here works on `obs` only.
 func _see(ai: AiDriver) -> void:
 	obs.clear()
 	var car := ai.car; var road := ai.road
@@ -184,14 +183,17 @@ func _see(ai: AiDriver) -> void:
 		var p := CarCollision._pos(c)
 		var fa := road.along_f(c.segment, p)
 		var d := _dist(ai, fme, fa)
-		if d > reach or d < -LOOK_BEHIND: known.erase(c); continue
-		var t0 := Time.get_ticks_usec() if stats else 0
-		var in_sight := see_all or sees(ai, c)
-		if stats: sight_usec += Time.get_ticks_usec() - t0
-		sight_checks += 1
+		var in_reach := d <= reach and d >= -LOOK_BEHIND
+		var in_sight := false
+		if in_reach:
+			var t0 := Time.get_ticks_usec() if stats else 0
+			in_sight = see_all or sees(ai, c)
+			if stats: sight_usec += Time.get_ticks_usec() - t0
+			sight_checks += 1
 		if not in_sight:
-			sight_hidden += 1
-			_recall(ai, c, fme)
+			if in_reach: sight_hidden += 1
+			if see_all: known.erase(c)
+			else: _recall(ai, c, fme, reach, in_reach)
 			continue
 		var h := road.heading[road.node(c.segment)]
 		var vel := CarCollision._vel(c)
@@ -223,22 +225,40 @@ func _see(ai: AiDriver) -> void:
 ## either side, clear of the road and of the hard walls beside it (TrackRoad.sight_clear). The same in every direction
 ## (mirrors); a car beside the AI has nothing between.
 static func sees(ai: AiDriver, c: CarModel) -> bool:
-	var r := ai.road; var me := ai.car                      # (CarModel.height: the car's own height, on the road's plane when it drives)
-	var pm := CarCollision._pos(me); var pc := CarCollision._pos(c)
-	var eye := Vector3(pm.x, (me.crash_pos.y if me.crashed else me.height) + float(me.pbs.get("menu_36c", 0.9)), pm.y)
+	var pc := CarCollision._pos(c)                          # (CarModel.height: the car's own height, on the road's plane when it drives)
 	var top := Vector3(pc.x, (c.crash_pos.y if c.crashed else c.height) + 2.0 * c.crash.half.y, pc.y)
-	if r.sight_clear(me.segment, eye, c.segment, top): return true
-	var side := Vector3(-cos(c.heading), 0.0, sin(c.heading)) * c.crash.half.x
-	return r.sight_clear(me.segment, eye, c.segment, top + side) or r.sight_clear(me.segment, eye, c.segment, top - side)
+	return _sees_at(ai, c.segment, top, Vector3(-cos(c.heading), 0.0, sin(c.heading)) * c.crash.half.x)
 
-## A car out of sight: known for SIGHT_MEMORY from when it was last seen, where it would be by now: its entry of then
-## driven on a tick as the prediction drives a car (pred_speed along the road; beside the racing line, its lateral speed
-## against the line fading within PRED_LAT_T). The AI's own memory of what it saw, nothing about what the car did.
-func _recall(ai: AiDriver, c: CarModel, fme: float) -> void:
+## The same test aimed at a place: the top of a car's body at `top` (near segment `seg`), its middle or either side.
+static func _sees_at(ai: AiDriver, seg: int, top: Vector3, side: Vector3) -> bool:
+	var r := ai.road; var me := ai.car
+	var pm := CarCollision._pos(me)
+	var eye := Vector3(pm.x, (me.crash_pos.y if me.crashed else me.height) + float(me.pbs.get("menu_36c", 0.9)), pm.y)
+	return r.sight_clear(me.segment, eye, seg, top) or r.sight_clear(me.segment, eye, seg, top + side) \
+		or r.sight_clear(me.segment, eye, seg, top - side)
+
+## Would the AI see a car at a remembered entry's place now (the road at its fractional node `fa`, `lat` m right of the
+## node line, the car's own body height above the road there, `c`'s size)?
+static func _sees_place(ai: AiDriver, c: CarModel, fa: float, lat: float) -> bool:
+	var r := ai.road
+	var i := int(floorf(fa)); var u := fa - floorf(fa)
+	var n0 := r.node(i); var n1 := r.node(i + 1)
+	var p := r.pos[n0].lerp(r.pos[n1], u)
+	var rt := Vector2(-cos(r.heading[n0]), sin(r.heading[n0])).lerp(Vector2(-cos(r.heading[n1]), sin(r.heading[n1])), u).normalized()
+	var q := Vector2(p.x, p.z) + rt * lat
+	var top := Vector3(q.x, r.height(n0, q) + 2.0 * c.crash.half.y, q.y)
+	return _sees_at(ai, n0, top, Vector3(rt.x, 0.0, rt.y) * c.crash.half.x)
+
+## A car out of sight (or out of reach): known where it would be by now: its entry of when it was last seen driven on a
+## tick as the prediction drives a car (pred_speed along the road; beside the racing line, its lateral speed against
+## the line fading within PRED_LAT_T). The AI's own memory of what it saw, nothing about what the car did. Forgotten
+## (owner 2026-12-10) when the AI sees that place and the car is not there (the place in sight by the same test as a
+## car, while the car itself is not), or when the place leaves the reach of the planning (ahead beyond `reach`, behind
+## beyond LOOK_BEHIND): a remembered car that went on faster, or one the AI has left behind out of sight, drops out by
+## itself; no timer. Seen again anywhere, the car is the seen one (_see) and this entry is replaced.
+func _recall(ai: AiDriver, c: CarModel, fme: float, reach: float, counted: bool) -> void:
 	if not known.has(c): return
 	var o: Dictionary = known[c]
-	if _ticks - int(o.seen) > roundi(SIGHT_MEMORY * CarModel.TICK): known.erase(c); return
-	sight_recalled += 1
 	var road := ai.road
 	var v: float = o.v
 	if v >= 0.0: v = pred_speed(v, o.acc, 1.0 / CarModel.TICK, o.v0, o.pace, ai.target_at(o.f))
@@ -251,6 +271,13 @@ func _recall(ai: AiDriver, c: CarModel, fme: float) -> void:
 	if road.closed: df = wrapf(df, -road.count * 0.5, road.count * 0.5)
 	o.v = v; o.fa = fa; o.f = fa; o.df = df; o.d = _dist(ai, fme, fa); o.gap = absf(float(o.d)) - _hl - float(o.hl)
 	o.vrel = move_toward(o.vrel, 0.0, o.fade); o.line0 = l0; o.lat = l0 + u; o.vlat = float(o.vrel) + slope * v
+	if float(o.d) > reach or float(o.d) < -LOOK_BEHIND: known.erase(c); return
+	var t0 := Time.get_ticks_usec() if stats else 0
+	var gone := _sees_place(ai, c, fa, float(o.lat))
+	if stats: sight_usec += Time.get_ticks_usec() - t0
+	if gone: known.erase(c); sight_dropped += 1; return
+	if counted: sight_recalled += 1
+	if stats and absf(_dist(ai, road.along_f(c.segment, CarCollision._pos(c)), fa)) > 10.0: sight_off += 1
 	obs.append(o)
 
 ## A predicted car's speed a time dt on: its speed plus its measured acceleration, between what the road asks of a car
