@@ -69,6 +69,7 @@ var front: Voice
 var rear: Voice
 var crash: Array[Voice] = []     # the one-shot voices (CRASH_VOICES)
 var last_crash: Array[int] = []  # slots started this tick, for logs and tests
+var logic := {}                  # logic targets of the last tick (as CarSound.logic; verify/sound_logic.gd)
 var _shots := 0
 var throttle_smooth := 0         # as CarSound [0xe368]
 var engine_pitch := 0            # as CarSound [0xe364]
@@ -198,7 +199,9 @@ func tick(fx: int) -> void:
 	if slots.is_empty(): return
 	if fx <= 0:
 		silence(); return
+	logic = {"shots": []}
 	_events(fx)
+	for k in last_crash: logic.shots.append([k, mini(CarSound.distance_volume(1), 127)])
 	# engine (CarSound._engine_and_wind at distance 1, angle 0)
 	engine_pitch = mini(car.rpm * 127 / (int(car.p.redline) + 2000), 127)
 	var pedal := car.sound_pedal
@@ -209,6 +212,7 @@ func tick(fx: int) -> void:
 	var master := mini(((engine_pitch + 0x14) * (CarSound.distance_volume(1) + 1)) >> 7, 127)
 	var on := (CarSound.VOLUME_CURVE[i] * master) >> 7
 	var off := (CarSound.VOLUME_CURVE[0x80 - i] * master) >> 7
+	logic.eng = [on, off, engine_pitch]
 	_play(engine_on, CarSound.SLOT_ENGINE_ON, on * fx / 127, engine_pitch)
 	_play(engine_off, CarSound.SLOT_ENGINE_OFF, off * fx / 127, engine_pitch)
 	# wind / road noise: volume 2 x speed, tunnels + 20 at pitch 94, the shoulder louder at pitch 24; outside the
@@ -223,6 +227,7 @@ func tick(fx: int) -> void:
 			wv += wv / 4; wp = 0x18
 		wv = mini(wv, 127)
 		if not tunnel: wv = wv * 6 / 10
+		logic.wind = [wv, wp]
 		_play(wind, CarSound.SLOT_WIND, wv * fx / 127, wp)
 	# tyres (CarSound._skids at distance 0): front pitch = slide amount, rear pitch fixed at the start of the squeal
 	var dirt: bool = car._surface().spin
@@ -232,12 +237,18 @@ func tick(fx: int) -> void:
 	if raw_f > 0:
 		_play(front, CarSound.SLOT_SKID_FRONT_DIRT if dirt else CarSound.SLOT_SKID_FRONT,
 				mini((raw_f * dv) >> 7, 127) * fx / 127, mini(raw_f >> 16, 127), SQUEAL_DB)
-	elif front.slot >= 0: _stop(front)
+		logic.front = [CarSound.SLOT_SKID_FRONT_DIRT if dirt else CarSound.SLOT_SKID_FRONT, mini((raw_f * dv) >> 7, 127), mini(raw_f >> 16, 127)]
+	else:
+		logic.front = []
+		if front.slot >= 0: _stop(front)
 	var slot_r := CarSound.SLOT_SKID_REAR_DIRT if dirt else CarSound.SLOT_SKID_REAR
 	if raw_r > 0:
 		if rear.slot != slot_r: rear_pitch = mini(raw_r >> 16, 127)
 		_play(rear, slot_r, dv * fx / 127, rear_pitch, SQUEAL_DB)
-	elif rear.slot >= 0: _stop(rear)
+		logic.rear = [slot_r, dv, rear_pitch]
+	else:
+		logic.rear = []
+		if rear.slot >= 0: _stop(rear)
 
 func _mode() -> int:
 	if car.track == null or car.track.mode.is_empty(): return 0

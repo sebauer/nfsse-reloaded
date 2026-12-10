@@ -113,6 +113,10 @@ var listener_yaw := 0.0      # camera heading in game units (1/256 circle, TRI a
 var source_pos := Vector3.ZERO
 var horn := false            # car +0x4ba (horn key)
 var last_events: Array[String] = []   # one-shots started in the last tick (for logs)
+## The logic targets of the last sound pass (verify/sound_logic.gd): eng [on, off, pitch], wind [vol, pitch], front /
+## rear [slot, vol, pitch] ([] = none), road [slot, vol, pitch, pan] (roadside loop, absent = untouched), horn vol
+## (-1 = off), shots [[slot, vol], ...] one-shots asked for, tshot = volume of the TR6 tunnel one-shot (-1 = none).
+var logic := {}
 
 # state of the EXE's sound code
 var throttle_smooth := 0     # [0xe368]
@@ -399,6 +403,7 @@ func _on_tick() -> void:
 func sound_pass(geo: Vector2i) -> void:
 	for c: Channel in channels.values():
 		if not c.loop and c.ticks_left > 0.0: c.ticks_left -= 1.0
+	logic = {"shots": []}
 	if fx_volume <= 0:
 		# the game's sound pass returns at once (0x53366) and leaves the channels as they are;
 		# Reloaded turns them down so that the slider's 0 is silence
@@ -410,6 +415,10 @@ func sound_pass(geo: Vector2i) -> void:
 	_engine_and_wind(1 if in_car else geo.x, 0 if in_car else geo.y)
 	_skids(0 if in_car else geo.x, geo.y)
 	_horn(0 if in_car else geo.x, geo.y)
+	var ts := -1
+	for c: Channel in channels.values():
+		if c.slot == SLOT_TUNNEL_TR6 and c.active(): ts = c.vol
+	logic.tshot = ts
 
 ## One-shots the physics tick asks for: shift sound (0x40c93), wall crash (0x404f0), roadside object (0x1ef94),
 ## landing (0x38b44) and the impacts of the crash mode (0x1e1e7). All go through 0x52d2c with voice -1:
@@ -453,6 +462,7 @@ func _crash_one_shot(typ: int, kind: int, force: int, dist: int, angle: int) -> 
 	if slot > 0: _one_shot(slot, distance_volume(dist), angle_pan(angle))
 
 func _one_shot(slot: int, vol: int, pan: int) -> Channel:
+	if logic.has("shots"): logic.shots.append([slot, mini(vol, 127)])
 	var c := _start(slot, pan, _scaled(mini(vol, 127)), 64)
 	if c != null: last_events.append("slot %d ch %d vol %d pan %d" % [slot, c.index, c.vol, pan])
 	else: last_events.append("slot %d not played (channel busy)" % slot)
@@ -474,11 +484,14 @@ func _engine_and_wind(dist: int, angle: int) -> void:
 		if roadside_vol < 0x7a: roadside_vol += 5
 		if side < 0 and track_no == TRACK_TR7:
 			_loop_on(CH_ROADSIDE, SLOT_ROADSIDE_TR7, 0, roadside_vol, roadside_pan)
+			logic.road = [SLOT_ROADSIDE_TR7, roadside_vol, 0, roadside_pan]
 		else:
 			_loop_on(CH_ROADSIDE, SLOT_ROADSIDE, 64, roadside_vol, roadside_pan)
+			logic.road = [SLOT_ROADSIDE, roadside_vol, 64, roadside_pan]
 	elif roadside_vol >= 5:
 		roadside_vol -= 5
 		_loop_on(CH_ROADSIDE, SLOT_ROADSIDE, 64, roadside_vol, roadside_pan)
+		logic.road = [SLOT_ROADSIDE, roadside_vol, 64, roadside_pan]
 
 	# wind / road noise (slot 41, channel 5): volume 2 x speed, pitch by what the car drives on (0x53434)
 	var speed := int(car.speed_est)                # car +0x70, whole m/s
@@ -517,6 +530,7 @@ func _engine_and_wind(dist: int, angle: int) -> void:
 	if dist > 2 and not tunnel and not bridge: wv = wv * 6 / 10     # outside views
 	_tunnel_shot_fade()                                             # Reloaded only (smooth_tunnel)
 	var wind_out := _wind_fade(Vector2i(wv, wind_pitch), tunnel, speed, dist)   # Reloaded only (smooth_tunnel)
+	logic.wind = [wind_out.x, wind_out.y]
 	var wind := _channel(CH_WIND)
 	if wind.slot == SLOT_WIND: _update(wind, _scaled(wind_out.x), wind_out.y, wind.pan)
 
@@ -530,6 +544,7 @@ func _engine_and_wind(dist: int, angle: int) -> void:
 	var master := mini(((engine_pitch + 0x14) * (distance_volume(dist) + 1)) >> 7, 127)
 	var on := (VOLUME_CURVE[i] * master) >> 7
 	var off := (VOLUME_CURVE[0x80 - i] * master) >> 7
+	logic.eng = [on, off, engine_pitch]
 	var pan := angle_pan(angle)                                     # 0x537b3
 	var e_on := _channel(CH_ENGINE_ON)
 	if e_on.slot != SLOT_ENGINE_ON: e_on = _start(SLOT_ENGINE_ON, pan, _scaled(on), engine_pitch)   # 0x53856
@@ -606,21 +621,26 @@ func _skids(dist: int, angle: int) -> void:
 			pan = angle_pan(((int(car.accel_lat * SKID_PAN_SIGN * 65536.0) * 6) & 0xffffff) >> 16)
 		_loop_on(CH_FRONT, SLOT_SKID_FRONT_DIRT if dirt else SLOT_SKID_FRONT, raw_f >> 16,
 				mini((raw_f * dv) >> 7, 127), pan)
-	elif front.slot >= 0x26 and front.slot <= 0x2e:
-		_stop(front)
+		logic.front = [SLOT_SKID_FRONT_DIRT if dirt else SLOT_SKID_FRONT, mini((raw_f * dv) >> 7, 127), mini(raw_f >> 16, 127)]
+	else:
+		logic.front = []
+		if front.slot >= 0x26 and front.slot <= 0x2e: _stop(front)
 	# rear (channel 12): the pitch is the slide amount at the moment the squeal starts
 	var rear := _channel(CH_REAR)
 	var slot_r := SLOT_SKID_REAR_DIRT if dirt else SLOT_SKID_REAR
 	if raw_r > 0:
 		if rear.slot != slot_r: rear_pitch = raw_r >> 16
 		_loop_on(CH_REAR, slot_r, rear_pitch, dv, 64 if in_car else angle_pan(angle))   # 0x7fd3a: angle 0x80
-	elif rear.slot >= 0x26 and rear.slot <= 0x2e:
-		_stop(rear)
+		logic.rear = [slot_r, dv, mini(rear_pitch, 127)]
+	else:
+		logic.rear = []
+		if rear.slot >= 0x26 and rear.slot <= 0x2e: _stop(rear)
 
 ## Horn (0x7fe3d -> 0x5316c): slot 3 on channel 14 while the key is down, volume by distance; centred below
 ## distance 2 (the cockpit views), else panned by the camera angle.
 func _horn(dist: int, angle: int) -> void:
 	var c := _channel(CH_HORN)
+	logic.horn = distance_volume(dist) if horn else -1
 	if horn: _loop_on(CH_HORN, SLOT_HORN, 64, distance_volume(dist), 64 if dist < 2 else angle_pan(angle))
 	elif c.slot >= 0: _stop(c)
 
