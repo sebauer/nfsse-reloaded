@@ -22,6 +22,9 @@ var road: TrackRoad
 var usec := 0; var usec_max := 0; var decs := 0
 var pass_only := ""
 var real_trace := false
+var contact_hook := Callable()     # (real: called at every contact of the AI's car)
+var real_why := false
+var real_every := 15; var real_from := 0
 var real_start := -1
 
 ## A real second car for the tests: a CarModel with its own plain driver (the racing line + `offset`, its speed
@@ -53,6 +56,9 @@ func _init() -> void:
 		if a.begins_with("--case="): only = a.substr(7)
 		if a.begins_with("--pass="): pass_only = a.substr(7)
 		if a == "--real-trace": real_trace = true
+		if a == "--real-why": real_why = true
+		if a.begins_with("--every="): real_every = int(a.substr(8))
+		if a.begins_with("--from="): real_from = int(a.substr(7))
 		if a.begins_with("--start="): real_start = int(a.substr(8))
 	if not AiDriver.rc_new: print("ai_tactics: needs the new tactics (no --rc=old)"); quit(2); return
 	pbs = JSON.parse_string(FileAccess.get_file_as_string("res://cars/DVIPER.json"))
@@ -132,6 +138,7 @@ func _run(ai: AiDriver, pups: Array, script: Callable, until: Callable, max_t: i
 		for e: Dictionary in col.last_events:
 			if e.a == ai.car or e.b == ai.car:
 				ai.contact(e.j); st.contacts += 1; st.jmax = maxf(st.jmax, e.j)
+				if contact_hook.is_valid(): contact_hook.call(t, ai, pups, e)
 				if e.crash: st.crashes += 1
 			for p in pups:
 				if (e.a == p.car or e.b == p.car) and p.has_method("hit"): p.hit(e.j)
@@ -533,6 +540,7 @@ func _real(kind: String, trk: String, kdt := 0.6) -> void:
 	road = TrackRoad.load_json("res://tracks/%s/%s_road.json" % [trk, trk])
 	var rows: Array = []
 	var vs := {}
+	var besides: Array = []          # per tick with the bumpers overlapping: [planned side gap, real side gap, AI off its reference towards the car, room to the tarmac's edge beyond the AI's place at CLEAR_SIDE]
 	if kind.begins_with("pass"):
 		var solo := _ai(int(kind.substr(4)), 0.0)
 		_run(solo, [], func(_t: int, a: AiDriver, _p: Array) -> void: vs[a.car.segment] = a.car.v_long, Callable(), 100 * 30)
@@ -589,9 +597,42 @@ func _real(kind: String, trk: String, kdt := 0.6) -> void:
 			scr2 = func(t: int, a: AiDriver, pups: Array) -> void:
 				scr.call(t, a, pups)
 				var q: Racer = pups[0]
-				if t % 15 == 0: print("    t %5.1f node %4d d %6.1f | AI v %5.1f lat %+5.2f (line %+5.2f) cap %5.1f %s %s | car v %5.1f lim %5.1f lat %+5.2f off %+4.1f" % [t / 30.0, a.car.segment, _d(a, q),
-					a.car.v_long, road.lateral(a.car.segment, a.car.pos), _line(a, a.car_f()), minf(a.rc.cap, 99.9), a.rc.why, (a.rc as AiTactics).cand_run, q.car.v_long, minf(q.pace.lim, 99.9), road.lateral(q.car.segment, q.car.pos), q.d.offset])
-		var st := _run(ai, [r], scr2, func(a: AiDriver, pups: Array) -> bool: return _d(a, pups[0]) < -15.0, 60 * 30)
+				if t % real_every == 0 and t >= real_from: print("    t %5.2f node %4d d %6.1f | AI v %5.1f brk %3d lat %+5.2f ref %+5.2f (line %+5.2f) cap %5.1f %s %s | car v %5.1f lim %5.1f lat %+5.2f off %+4.1f" % [t / 30.0, a.car.segment, _d(a, q),
+					a.car.v_long, a.car.brake_pos, road.lateral(a.car.segment, a.car.pos), a.ref_lateral_at(a.car_f()), _line(a, a.car_f()), minf(a.rc.cap, 99.9), a.rc.why, (a.rc as AiTactics).cand_run, q.car.v_long, minf(q.pace.lim, 99.9), road.lateral(q.car.segment, q.car.pos), q.d.offset])
+		# every contact episode (a contact after a second without): how the two met
+		var ep := {last = -1000, hist = []}
+		var scr3 := func(t: int, a: AiDriver, pups: Array) -> void:
+			scr2.call(t, a, pups)
+			var q: Racer = pups[0]
+			ep.hist.append([road.lateral(a.car.segment, a.car.pos), road.lateral(q.car.segment, q.car.pos), a.ref_lateral_at(a.car_f()), a.rc.why, (a.rc as AiTactics).cand_run, a.rc.cap < a.car.v_long - 0.3])
+			if ep.hist.size() > 46: ep.hist.pop_front()
+			if absf(_d(a, q)) < 4.4:
+				var h: Array = ep.hist[ep.hist.size() - 1]
+				var w2 := AiRacecraft._half(q.car, road).x + AiRacecraft._half(a.car, road).x
+				var sg := signf(float(h[1]) - float(h[0]))
+				var room := (road.verge_r[a.car.segment] - float(h[1]) - w2 - AiRacecraft._half(a.car, road).x) if sg < 0.0 else (float(h[1]) + road.verge_l[a.car.segment] - w2 - AiRacecraft._half(a.car, road).x)
+				besides.append([absf(float(h[1]) - float(h[2])) - w2, absf(float(h[1]) - float(h[0])) - w2, (float(h[0]) - float(h[2])) * sg, room])
+		contact_hook = func(t: int, a: AiDriver, pups: Array, e: Dictionary) -> void:
+			var first: bool = t - int(ep.last) > 30
+			ep.last = t
+			if not first or not real_why or ep.hist.size() < 2: return
+			var q: Racer = pups[0]
+			var dd := _d(a, q)
+			var al := road.lateral(a.car.segment, a.car.pos); var ql := road.lateral(q.car.segment, q.car.pos)
+			var sd := signf(ql - al)
+			var ww := AiRacecraft._half(q.car, road).x + AiRacecraft._half(a.car, road).x
+			var h0: Array = ep.hist[0]; var h1: Array = ep.hist[ep.hist.size() - 1]
+			var n: int = ep.hist.size() - 1
+			var capped := 0; var cands := ""
+			for h: Array in ep.hist:
+				if h[5]: capped += 1
+				if not cands.ends_with(str(h[4])): cands += " " + str(h[4])
+			print("     contact start %d t %.2f node %d: %s, d %+.1f m, AI %.1f m/s, car %.1f m/s, impulse %.2f; sides %.2f m apart (the reference %.2f m); AI off its reference %+.2f m towards the car; in the %.1f s before: AI moved %+.2f m towards the car, the car %+.2f m towards the AI, the reference %+.2f m towards the car; capped below its speed on %d of %d ticks; candidates%s" % [
+				si, t / 30.0, a.car.segment, "AI behind" if dd > 3.5 else ("AI ahead" if dd < -3.5 else "side by side"), dd, a.car.v_long, q.car.v_long, e.j,
+				absf(ql - al) - ww, absf(ql - float(h1[2])) - ww, (al - float(h1[2])) * sd, n / 30.0, (float(h1[0]) - float(h0[0])) * sd, -(float(h1[1]) - float(h0[1])) * sd, (float(h1[2]) - float(h0[2])) * sd,
+				capped, n + 1, cands])
+		var st := _run(ai, [r], scr3, func(a: AiDriver, pups: Array) -> bool: return _d(a, pups[0]) < -15.0, 60 * 30)
+		contact_hook = Callable()
 		rows.append([st.ticks / 30.0 if st.done else INF, st.contacts, st.jmax, st.shoulder, r.shoulder, ai.spins + st.recoveries + st.crashes, st.changes])
 	var names := ["time to 15 m ahead (s)", "contacts", "impulse max", "AI shoulder ticks", "other car's shoulder ticks", "AI spins + recoveries + crashes", "candidate changes"]
 	var out := "real %s %s%s (%d starts):" % [trk, kind, " cut %.1f s" % kdt if kind == "k" else "", rows.size()]
@@ -601,6 +642,17 @@ func _real(kind: String, trk: String, kdt := 0.6) -> void:
 		col.sort()
 		out += "  %s median %s worst %s;" % [names[m], _num(col[col.size() / 2]), _num(col[col.size() - 1])]
 	print(out)
+	if not besides.is_empty():
+		var pl: Array = []; var re: Array = []; var er: Array = []; var roomy := 0; var tight_roomy := 0
+		for b: Array in besides:
+			pl.append(b[0]); re.append(b[1]); er.append(b[2])
+			if float(b[3]) >= 0.5:
+				roomy += 1
+				if float(b[0]) < 0.25: tight_roomy += 1
+		pl.sort(); re.sort(); er.sort()
+		var nn := pl.size()
+		print("     bumpers overlapping %.1f s: side gap planned (reference to the car) median %.2f m, lowest tenth %.2f m; real median %.2f m, lowest tenth %.2f m; the AI off its reference towards the car median %+.2f m, highest tenth %+.2f m; with 0.5 m more room on the AI's side %d %% of it, planned below 0.25 m there on %d %%" % [
+			nn / 30.0, pl[nn / 2], pl[nn / 10], re[nn / 2], re[nn / 10], er[nn / 2], er[nn * 9 / 10], 100 * roomy / nn, 100 * tight_roomy / maxi(roomy, 1)])
 	var det := "     per start (time / contacts / impulse):"
 	for row: Array in rows: det += "  %s / %d / %.2f" % [_num(row[0]), row[1], row[2]]
 	print(det)
