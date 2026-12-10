@@ -462,6 +462,7 @@ func _build_world() -> void:
 	skids = SkidMarks.new(); add_child(skids)
 
 	cam = Camera3D.new(); cam.fov = OLD_CAM_FOV; cam.far = 3000; add_child(cam)
+	cam.cull_mask &= ~Cockpit.PROBE_LAYERS        # the cockpit light probe is seen by its own camera only
 	# the listener of the opponents' 3D sounds (opponent_sound.gd): its velocity for their Doppler shift, per drawn
 	# frame as it moves in _process (the player's own sounds are 2D and unaffected)
 	cam.doppler_tracking = Camera3D.DOPPLER_TRACKING_IDLE_STEP
@@ -1036,6 +1037,7 @@ func _build_cockpit() -> void:
 	add_child(mirror_vp)
 	mirror_cam = Camera3D.new(); mirror_cam.keep_aspect = Camera3D.KEEP_WIDTH
 	mirror_cam.fov = MIRROR_FOV_DEG; mirror_cam.far = 3000; mirror_vp.add_child(mirror_cam)
+	mirror_cam.cull_mask &= ~Cockpit.PROBE_LAYERS
 	cockpit.mirror_texture = mirror_vp.get_texture()
 
 func _build_ui() -> void:
@@ -2024,8 +2026,8 @@ func _tunnel_light(dt: float) -> void:
 	# lights of animated sprites (TR4's fire barrels) follow the frame the sprite shows (_animate_props)
 	track_lights.race_clock = race_start.clock; track_lights.anim_on = animated_props
 	track_lights.update(cam, seg, t, dt)
-	# Reloaded: the dashboard of the cockpit view follows the scene's light and the lamps near the eye (cockpit.gd)
-	if cockpit.loaded(): cockpit.update_light(dt, scene_light, track_lights, cam, road, seg)
+	# Reloaded: the dashboard of the cockpit view takes the light measured by its probe (cockpit.gd)
+	if cockpit.loaded(): cockpit.update_light(dt, scene_light, cam)
 	if car_mesh != null:
 		car_mesh.set_daylight(1.0 - t)
 		# the track lights the car reflects: the pool lights with energy nearest to it (after their fades)

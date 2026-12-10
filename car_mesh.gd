@@ -1185,7 +1185,7 @@ func _set_probe(on: bool) -> void:
 	probe.update_mode = ReflectionProbe.UPDATE_ONCE; probe_wait = 0.0
 	probe.max_distance = PROBE_MAX_DISTANCE
 	probe.ambient_mode = ReflectionProbe.AMBIENT_DISABLED
-	probe.cull_mask = 0xFFFFF & ~CAR_LAYER
+	probe.cull_mask = 0xFFFFF & ~CAR_LAYER & ~Cockpit.PROBE_LAYERS
 	probe.reflection_mask = CAR_LAYER
 	probe.blend_distance = 0.0
 	add_child(probe)

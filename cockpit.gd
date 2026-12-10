@@ -39,62 +39,78 @@ var _gear_now := 0             # car +0x3ed as last seen
 var _gear_from := 0            # car +0x41d: the gear before the last change (0x40c55)
 
 ## ---- Cockpit light (Reloaded only, docs/LIGHTING.md 1.9; the game draws the dashboard at full brightness always) ----
-## The dashboard art is painted in daylight. Reloaded multiplies it per frame with a light colour taken from the
-## scene (update_light): sun (energy, colour, elevation; a little brighter when it shines from ahead), ambient (with
-## the tunnel darkness), the roof over the camera's node (tunnel / forest: no sun), the LIGHT_SCENE "dark" flag and
-## the pool lights of track_lights.gd near the driver's eye. Normalised to the track's daylight reference
-## (daylight_ref: the standard variant's level sunlit surface L at default sliders), capped at 1: never brighter
-## than the painted bitmap. The needles are backlit: they
-## dim only COCKPIT_INSTR_DIM of the way and keep no tint. The mirror (a real 3D render) is not touched.
-## Panel "Cockpit light" (strength, 0 = exactly the old picture) and "Cockpit lamp light" (share of the lamps).
+## The dashboard art is painted in daylight. Reloaded MEASURES the light the dashboard gets and multiplies the art with
+## it per frame (update_light): a light probe in the 3D scene, two small matte white quads just in front of and below
+## the driver's eye, tilted like a dashboard (PROBE_*), rendered every frame by a tiny SubViewport (probe_vp, own
+## Camera3D that sees only the probe layers, own neutral Environment: the scene's ambient, no tonemapping / glow / fog,
+## HDR linear output). What the quads show is real Godot lighting at that spot: the sun with its shadow map (trees,
+## buildings, bridges, tunnel roofs, other cars; not the own car, whose body is hidden in the cockpit view), the
+## ambient (with the tunnel darkness), the pool lights of track_lights.gd and the car lights.
+## Quad "all" (PROBE_ALL_LAYER) takes every light; quad "sun" (PROBE_SUN_LAYER) is excluded from the pool and car
+## lights' light_cull_mask (track_lights.gd, car_lights.gd), so it takes the sun and the ambient only: lamps = all - sun.
+## Normalised to the daylight reference (probe_ref: the same quad, unshadowed, under the track's STANDARD variant light
+## at default sliders, for the current probe normal), capped at 1: never brighter than the painted bitmap.
+## The needles are backlit: they dim only COCKPIT_INSTR_DIM of the way and keep no tint. The mirror is not touched.
+## Without a measurement (--headless / dummy renderer, the first frames after the probe was switched on) the light
+## falls back to probe_ref of the current scene light: the same quad without shadows and lamps.
+## Panel "Cockpit light" (strength, 0 = exactly the old picture, probe off) and "Cockpit lamp light" (× the lamps' share).
 ## All values are Reloaded guesses (untuned), none from the EXE.
-## Default factor of a dark scene (LIGHT_SCENE "dark": every T variant, TR3, TR4, TR7) on the scene part of the light;
-## a LIGHT_SCENE "cockpit" field replaces it (TR3, TR4, TR7). The lamps are not scaled by it.
+## Default factor of a dark scene (LIGHT_SCENE "dark": every T variant, TR3, TR4, TR7) on the sun / ambient part of the
+## light; a LIGHT_SCENE "cockpit" field replaces it (TR3, TR4, TR7: their night scenes are lit by a day sun). The lamps
+## are not scaled by it. A scene mood knob, not light transport: the measurement cannot know that TR4's sun is "night".
 const COCKPIT_DARK := 0.75
-## Sun from ahead: the sun's part × (1 + this × dot(view direction (level), direction to the sun)); the dot is
-## cos(elevation) × cos(heading difference), so a low sun ahead counts most. Capped at 1 overall: by day the picture
-## stays the painted one with the sun ahead or to the side and dims a little with the sun behind.
-const COCKPIT_SUN_FRONT := 0.25
-## Share of the scene colour's hue kept (0 = grey light, 1 = the full sun / ambient / lamp colour).
+## Share of the light colour's hue kept (0 = grey light, 1 = the full sun / ambient / lamp colour).
 const COCKPIT_TINT := 0.6
-## Roof over the camera (node mode tunnel 4, 7, 9, 12, 13: 1; CL3's forest roof 8: COCKPIT_FOREST_SHADE): the sun's
-## part × (1 - shade), smoothed over COCKPIT_SHADE_TAU (an underpass at speed is a short dip, no step).
-const COCKPIT_FOREST_SHADE := 0.6
-const COCKPIT_SHADE_TAU := 0.25
-## Lamps: Σ over the pool lights (TrackLights.pool, with their current energy: strength, fades, flicker, frames)
-## of light_energy × reach(d) × side(dir) × light colour × COCKPIT_LAMP_GAIN × "Cockpit lamp light" / ref, then a soft
-## cap at COCKPIT_LAMP_CAP, then the asymmetric low-pass below.
-## reach(d) = 1 / (1 + (d / COCKPIT_LAMP_NEAR)^4) (d = lamp to eye, m): about full within the near distance (a lamp
-## beside the car, on a barrier or a post), half at it, almost nothing at twice it; bounded overhead (no spike);
-## faded to 0 at the light's own omni_range (no pop when a pool light is handed over).
-## side(dir) = smoothstep(COCKPIT_LAMP_BACK, 0, dot(view direction (level), direction to the lamp)): a lamp ahead,
-## beside or above lights the dashboard (through the windscreen / side window), one behind the driver does not:
-## the light builds while the lamp comes near and drops right after it passed (a sweep, not a slow swell).
-## COCKPIT_LAMP_CAP: the summed lamps (share of the daylight reference) saturate softly towards it
-## (cap × (1 - exp(-x / cap))): many lamps together light the dashboard to a level, never to daylight.
-const COCKPIT_LAMP_GAIN := 0.15
-const COCKPIT_LAMP_NEAR := 7.0
-const COCKPIT_LAMP_BACK := -0.5
-const COCKPIT_LAMP_CAP := 0.5
-## Asymmetric low-pass of the lamp light (time constants, s): a lamp coming close lights the dashboard fast
-## (ATTACK), a passed one lets go fast too (RELEASE): a short, clear sweep per lamp; the shape of the sweep comes from
-## reach and side above, the low-pass only takes the edge off. Lamps closer together than about COCKPIT_LAMP_NEAR
-## overlap in reach and add up to a level with a small ripple instead of strobing.
-const COCKPIT_LAMP_ATTACK := 0.04
-const COCKPIT_LAMP_RELEASE := 0.10
 ## The backlit needles dim this part of the way the dashboard dims (0 = never, 1 = like the dashboard).
 const COCKPIT_INSTR_DIM := 0.15
 const COCKPIT_LAMP_MAX := 2.0   # "Cockpit lamp light" slider maximum
+## Probe: render layers (20 and 19 are CarMesh.CAR_LAYER and CarLights.HEAD_SHADOW_LAYER). Every other camera
+## (main view, mirror, the car's reflection probe) leaves PROBE_LAYERS out of its cull mask.
+const PROBE_ALL_LAYER := 1 << 17    # render layer 18: lit by every light
+const PROBE_SUN_LAYER := 1 << 16    # render layer 17: lit by the sun (and the ambient) only
+const PROBE_LAYERS := PROBE_ALL_LAYER | PROBE_SUN_LAYER
+## Probe place in the camera's frame (m; x right, y up, z forward): ahead of and below the eye, about where the top of
+## the dashboard is. Its normal is the camera's up tilted PROBE_TILT_DEG back towards the driver (a dashboard faces the
+## driver and the sky): a sun behind the car lights it more, one ahead less (normalised away in daylight, probe_ref).
+const PROBE_POS := Vector3(0.0, -0.25, 0.45)
+const PROBE_TILT_DEG := 20.0
+const PROBE_QUAD := 0.1             # edge of each quad (m); side by side: "all" on the left, "sun" on the right
+## Probe viewport (each quad 16 x 16 pixels). Not smaller: at 16 x 8 Godot's clustered light assignment (Forward+)
+## lost single pool lights in some frames (dropouts of up to 60 % of the lamp light, 2026-12-10); from 32 x 16 on the
+## lamp part matches the omni formula (verify/cockpit_light.gd "pool") within the 2-frame read lag.
+const PROBE_PX := Vector2i(32, 16)
+const PROBE_SAMPLES := 4            # per quad a grid of 4 x 4 pixels is averaged (inside its border)
+## Low-pass of the measured light (time constant, s; 0 = off, the default): the measurement is clean (sun part within
+## ±0.5 % frame to frame in open sun, the lamp part follows Godot's omni formula), so a shadow edge or a tunnel portal
+## reaches the dashboard 2 frames (probe_lag: the async read) after the probe saw it, at once. Raise it (e.g. 0.02) only if something
+## flickers frame by frame.
+const PROBE_TAU := 0.0
 
 static var light_strength := 1.0   # "Cockpit light" (--cockpitlight=<k>, 0 ... 1; 0 = the unlit picture of before)
 static var lamp_k := 1.0           # "Cockpit lamp light" (--cockpitlamps=<k>, 0 ... COCKPIT_LAMP_MAX)
 static var light_label: Label      # "Cockpit light" label: shows the current factor
-var dash_mod := Color.WHITE        # modulate of the dashboard, wheel and gear lever (update_light)
-var instr_mod := Color.WHITE       # modulate of the needles only (all bitmaps are rectangles with dash around them: dash_mod)
+var dash_mod := Color.WHITE        # modulate of the dashboard, wheel, gauge faces, digits, radar, gear lever (update_light)
+var instr_mod := Color.WHITE       # modulate of the needles only (backlit)
 var light_now := Color.WHITE       # the full light colour before the strength (label, verify)
-var _shade := 0.0                  # roof over the camera, smoothed
-var _lamp := Color.BLACK           # lamp light at the eye, smoothed
-var lamp_raw := Color.BLACK        # lamp light at the eye before the smoothing (verify)
+var probe_sun := Color.BLACK       # last measurement / ref: the "sun" quad (sun + ambient) (verify)
+var probe_lamps := Color.BLACK     # last measurement / ref: "all" - "sun" (pool and car lights) (verify)
+var probe_read_us := 0            # time the last get_image of the probe took (µs, verify; Compatibility only)
+var probe_ok := false              # the last update_light used a measurement (false: fallback probe_ref)
+var probe_vp: SubViewport          # the probe's viewport (build_probe)
+var probe_cam: Camera3D
+var probe_root: Node3D             # the two quads; its +z is the probe normal
+var probe_env: Environment         # the probe camera's environment (ambient copied from the scene's every frame)
+static var probe_every := 1        # render the probe every n-th frame (--cockpitprobe=<n>; 0 = probe off: fallback)
+var _probe_frames := 0             # frames the probe viewport has rendered since it was switched on
+var _probe_n := 0
+var _probe_due := false            # the probe renders this frame: the next update_light reads it
+var _rd: RenderingDevice            # the main RenderingDevice (null: Compatibility renderer, get_image instead)
+var _probe_gen := 0                # bumped when the probe is switched off: older async results are dropped
+var _probe_pending := 0            # async reads on their way
+var probe_lag := 0                 # frames from the probe's render to its data (verify)
+var _meas_ok := false              # _meas_sun / _meas_lamp hold a measurement
+var _meas_sun := Color.BLACK       # last measured "sun" quad (linear, unnormalised)
+var _meas_lamp := Color.BLACK      # last measured "all" - "sun"
 var _light_snap := true            # next update_light takes the values at once (car / track loaded)
 static var _label_lum := -1.0   # the label's last shown light (static: the label is)
 
@@ -102,6 +118,8 @@ func _ready() -> void:
 	set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
 	mouse_filter = Control.MOUSE_FILTER_IGNORE
 	texture_filter = ART_FILTER
+	# no probe without a renderer (--headless: the dummy renderer has no textures to read): fallback only
+	if DisplayServer.get_name() != "headless": _build_probe()
 
 ## Loads the cockpit of a car (PBS name, e.g. DVIPER). Returns "" or the reason why there is none.
 func load_car(c: CarModel, name: String) -> String:
@@ -293,105 +311,228 @@ func _lights() -> void:
 
 ## ---- Cockpit light (Reloaded only, see the constants at the top and docs/LIGHTING.md 1.9) ----
 
-## Daylight reference of track `track`: L = (ambient + sun × sin(elevation)) × brightness of its standard variant's
-## LIGHT_SCENE entry at default sliders (SceneLight.scene_light / scene_brightness; the shadow floor and the shadow
-## contrast keep L). The light a level sunlit surface gets there, which the dashboard art is taken to be painted for.
-static func daylight_ref(track: String) -> float:
-	var base := SceneLight.scene_light(track, 1.0)
-	var rot: Vector3 = SceneLight.light_scene(track).get("sun_rot", SceneLight.SUN_ROTATION_DEG)
-	var l := (base.x + base.y * maxf(sin(deg_to_rad(-rot.x)), 0.0)) * SceneLight.scene_brightness(track, 1.0)
-	return maxf(l, 0.05)
+## The light probe: a SubViewport (PROBE_PX, HDR: the texture keeps linear values above 1) in the main world with its
+## own orthographic camera (cull mask PROBE_LAYERS) looking straight at two matte white quads side by side. Off until
+## update_light switches it on (cockpit view only, like the mirror).
+func _build_probe() -> void:
+	_rd = RenderingServer.get_rendering_device()
+	RenderingServer.frame_post_draw.connect(_probe_request)
+	probe_vp = SubViewport.new(); probe_vp.name = "light_probe"
+	probe_vp.size = PROBE_PX; probe_vp.use_hdr_2d = true; probe_vp.transparent_bg = false
+	probe_vp.positional_shadow_atlas_size = 0    # no omni / spot shadows here (they only cast the cars: not needed)
+	probe_vp.render_target_update_mode = SubViewport.UPDATE_DISABLED
+	add_child(probe_vp)
+	probe_env = Environment.new()
+	probe_env.background_mode = Environment.BG_COLOR; probe_env.background_color = Color.BLACK
+	probe_env.ambient_light_source = Environment.AMBIENT_SOURCE_COLOR
+	probe_env.reflected_light_source = Environment.REFLECTION_SOURCE_DISABLED
+	probe_env.tonemap_mode = Environment.TONE_MAPPER_LINEAR; probe_env.tonemap_exposure = 1.0
+	probe_root = Node3D.new(); probe_root.name = "probe"; probe_vp.add_child(probe_root)
+	var mat := StandardMaterial3D.new()
+	mat.albedo_color = Color.WHITE; mat.roughness = 1.0; mat.metallic = 0.0; mat.metallic_specular = 0.0
+	mat.specular_mode = BaseMaterial3D.SPECULAR_DISABLED; mat.diffuse_mode = BaseMaterial3D.DIFFUSE_LAMBERT
+	mat.disable_fog = true
+	var qm := QuadMesh.new(); qm.size = Vector2(PROBE_QUAD, PROBE_QUAD)   # faces +z
+	for i in 2:
+		var q := MeshInstance3D.new(); q.name = "probe_all" if i == 0 else "probe_sun"
+		q.mesh = qm; q.material_override = mat
+		q.layers = PROBE_ALL_LAYER if i == 0 else PROBE_SUN_LAYER
+		q.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+		q.position = Vector3((i - 0.5) * PROBE_QUAD, 0.0, 0.0)
+		probe_root.add_child(q)
+	probe_cam = Camera3D.new(); probe_cam.name = "probe_cam"
+	probe_cam.projection = Camera3D.PROJECTION_ORTHOGONAL; probe_cam.keep_aspect = Camera3D.KEEP_HEIGHT
+	probe_cam.size = PROBE_QUAD * 0.8      # 0.16 x 0.08 m: inside both quads, no background pixel
+	probe_cam.near = 0.05; probe_cam.far = 0.6; probe_cam.position = Vector3(0, 0, 0.3)
+	# + layer 1: Godot drops every light whose own `layers` (default 1: the sun, pool and car lights) are not in the
+	# camera's cull mask (found 2026-12-10: with PROBE_LAYERS alone only the ambient reached the quads). The track and
+	# props are on layer 1 too, but nothing of them lies in this 0.55 m deep box inside the car (the quads are opaque
+	# and fill the picture, anything behind them is hidden).
+	probe_cam.cull_mask = PROBE_LAYERS | 1; probe_cam.environment = probe_env
+	probe_root.add_child(probe_cam); probe_cam.current = true
 
-## Factor of a scene on the scene part of the cockpit light: LIGHT_SCENE "cockpit" of track and variant, else
+## The probe normal for camera `cam`: the camera's up tilted PROBE_TILT_DEG back towards the driver (also without a
+## probe, headless).
+static func probe_normal(cam: Camera3D) -> Vector3:
+	var b := cam.global_transform.basis.orthonormalized()
+	var t := deg_to_rad(PROBE_TILT_DEG)
+	return (b.y * cos(t) + b.z * sin(t)).normalized()
+
+## RenderingServer.frame_post_draw: the probe rendered this frame; ask the GPU for its picture without waiting
+## (RenderingDevice.texture_get_data_async: the data arrives in _probe_data 2 frames later, probe_lag).
+## get_image would stall the CPU until the GPU finished the whole frame (measured 4.8 ms of an 8.9 ms frame).
+func _probe_request() -> void:
+	if _rd == null or not _probe_due or _probe_frames < 1 or _probe_pending > 4: return
+	var tex := RenderingServer.texture_get_rd_texture(probe_vp.get_texture().get_rid())
+	if not tex.is_valid(): return
+	_probe_pending += 1
+	_rd.texture_get_data_async(tex, 0, _probe_data.bind(_probe_gen, Engine.get_frames_drawn()))
+
+## The probe's picture from the GPU (half or full floats, RGBA or RGB): the means of both quads into _meas_*.
+func _probe_data(data: PackedByteArray, gen: int, frame: int) -> void:
+	_probe_pending -= 1
+	if gen != _probe_gen: return           # requested before the probe was switched off: stale
+	probe_lag = Engine.get_frames_drawn() - frame
+	var w := PROBE_PX.x; var h := PROBE_PX.y
+	@warning_ignore("integer_division")
+	var bpp := data.size() / (w * h)
+	if not (bpp in [6, 8, 12, 16]): return
+	var half := bpp == 8 or bpp == 6
+	var sz := 2 if half else 4
+	var q := [Color(0, 0, 0), Color(0, 0, 0)]
+	for side in 2:
+		for g in PROBE_SAMPLES * PROBE_SAMPLES:
+			var px := _sample_xy(side, g)
+			var o := (px.y * w + px.x) * bpp
+			for i in 3:
+				q[side][i] += data.decode_half(o + i * sz) if half else data.decode_float(o + i * sz)
+	_probe_set(q[0] / float(PROBE_SAMPLES * PROBE_SAMPLES), q[1] / float(PROBE_SAMPLES * PROBE_SAMPLES))
+
+## Pixel g (0 ... PROBE_SAMPLES² - 1) of the sample grid of quad `side` (0 = "all" on the left, 1 = "sun"): evenly
+## spread inside the quad's half of the picture, 2 pixels off its edges.
+static func _sample_xy(side: int, g: int) -> Vector2i:
+	@warning_ignore("integer_division")
+	var hw := PROBE_PX.x / 2
+	var gx := g % PROBE_SAMPLES
+	@warning_ignore("integer_division")
+	var gy := g / PROBE_SAMPLES
+	var fx := 2.0 + (float(hw) - 5.0) * float(gx) / float(PROBE_SAMPLES - 1)
+	var fy := 2.0 + (float(PROBE_PX.y) - 5.0) * float(gy) / float(PROBE_SAMPLES - 1)
+	return Vector2i(side * hw + roundi(fx), roundi(fy))
+
+## A measurement: the "all" quad `all` and the "sun" quad `sun_only` (linear colours) into _meas_sun / _meas_lamp.
+func _probe_set(all: Color, sun_only: Color) -> void:
+	_meas_sun = Color(sun_only.r, sun_only.g, sun_only.b)
+	_meas_lamp = Color(maxf(all.r - sun_only.r, 0.0), maxf(all.g - sun_only.g, 0.0), maxf(all.b - sun_only.b, 0.0))
+	_meas_ok = true
+
+## The same from a probe picture read with get_image (Compatibility renderer).
+func _probe_store(img: Image) -> void:
+	var q := [Color(0, 0, 0), Color(0, 0, 0)]
+	for side in 2:
+		for g in PROBE_SAMPLES * PROBE_SAMPLES:
+			var px := _sample_xy(side, g)
+			var c := img.get_pixel(px.x, px.y)
+			q[side] += Color(c.r, c.g, c.b)
+	_probe_set(q[0] / float(PROBE_SAMPLES * PROBE_SAMPLES), q[1] / float(PROBE_SAMPLES * PROBE_SAMPLES))
+
+## Light (linear colour) the unshadowed probe quad with normal `n` gets from ambient `amb` (colour × energy) and a
+## sun of colour × energy `sun` in direction `to_sun` (unit, towards the sun): amb + sun × max(n · to_sun, 0)
+## (Godot, albedo 1, Lambert: a directional light gives energy × N·L, the colour ambient its energy).
+static func probe_light(n: Vector3, amb: Color, sun: Color, to_sun: Vector3) -> Color:
+	var c := amb + sun * maxf(n.dot(to_sun), 0.0); c.a = 1.0
+	return c
+
+## Daylight reference of track `track` for the probe normal `n`: probe_light under the track's STANDARD LIGHT_SCENE
+## entry at default sliders (ambient, sun, colours, sun_rot; brightness, low-sun floor and shadow contrast as
+## SceneLight.apply does them). The light the dashboard art is taken to be painted for: the measurement divided by it is
+## 1 in open sun on the standard variant whatever the car's heading, below 1 in shadow, tunnels, evening and night.
+## Its luminance, at least 0.05.
+static func probe_ref(track: String, n: Vector3) -> float:
+	var ls := SceneLight.light_scene(track)
+	var rot: Vector3 = ls.get("sun_rot", SceneLight.SUN_ROTATION_DEG)
+	var to_sun := Basis.from_euler(rot * (PI / 180.0)).z.normalized()
+	var sin_el := to_sun.y
+	var l := SceneLight.scene_light(track, 1.0) * SceneLight.scene_brightness(track, 1.0)
+	l = SceneLight.shadow_floor(l, sin_el, SceneLight.SHADOW_MIN_DEFAULT * float(ls.get("shadow_min", 1.0)))
+	l = SceneLight.contrast_light(l, sin_el, SceneLight.scene_contrast(track, 0.0))
+	var amb: Color = ls.get("ambient_color", SceneLight.AMBIENT_COLOR)
+	var sc: Color = ls.get("sun_color", Color.WHITE)
+	return maxf(_lum(probe_light(n, amb * l.x, sc * l.y, to_sun)), 0.05)
+
+## Factor of a scene on the sun / ambient part of the cockpit light: LIGHT_SCENE "cockpit" of track and variant, else
 ## COCKPIT_DARK in a dark scene ("dark"), else 1.
 static func scene_factor(track: String, v: String) -> float:
 	var ls := SceneLight.light_scene(track, v)
 	return float(ls.get("cockpit", COCKPIT_DARK if bool(ls.get("dark", false)) else 1.0))
 
-## One step of the lamp light's asymmetric low-pass, per channel: towards a brighter `target` with
-## COCKPIT_LAMP_ATTACK, towards a darker one with COCKPIT_LAMP_RELEASE (`dt` s).
-static func lamp_smooth(prev: Color, target: Color, dt: float) -> Color:
-	var o := prev
-	for i in 3:
-		var tau := COCKPIT_LAMP_ATTACK if target[i] > prev[i] else COCKPIT_LAMP_RELEASE
-		o[i] = lerpf(prev[i], target[i], 1.0 - exp(-dt / tau))
-	o.a = 1.0
-	return o
-
 ## Luminance (Rec. 709 weights) of a light colour.
 static func _lum(c: Color) -> float:
 	return 0.2126 * c.r + 0.7152 * c.g + 0.0722 * c.b
 
-## The next update_light takes the light at once, without smoothing (track or variant change).
+## The next update_light takes the light at once, without the low-pass (track or variant change).
 func reset_light() -> void:
 	_light_snap = true
 
-## Per frame (main.gd _tunnel_light, after TrackLights.update): the light colour of the dashboard from the scene `sl`
-## (environment ambient incl. tunnel darkness, sun energy / colour / direction), the camera `cam` (view direction and
-## eye), the roof over the camera's node `seg` of `road` and the pool lights of `tl`. Sets dash_mod and instr_mod.
-func update_light(dt: float, sl: SceneLight, tl: TrackLights, cam: Camera3D, road: TrackRoad, seg: int) -> void:
+## Per frame (main.gd _tunnel_light, after TrackLights.update): takes the probe's latest measurement (_probe_data, from
+## the render 2 frames ago) or the fallback, works out dash_mod and instr_mod, then puts the probe in front of camera
+## `cam` for this frame's render and switches its viewport on or off (cockpit view shown, "Cockpit light" > 0,
+## probe_every > 0; off, it costs nothing).
+func update_light(dt: float, sl: SceneLight, cam: Camera3D) -> void:
 	if sl == null or cam == null: return
+	var on := visible and light_strength > 0.0 and probe_every > 0 and probe_vp != null
+	if not on:
+		if probe_vp != null: probe_vp.render_target_update_mode = SubViewport.UPDATE_DISABLED
+		if _probe_frames > 0: _probe_gen += 1      # results still on their way are stale
+		_probe_frames = 0; _probe_due = false
+		if light_strength <= 0.0: dash_mod = Color.WHITE; instr_mod = Color.WHITE
+		if not visible: return
 	var snap := _light_snap or dt <= 0.0 or dt > 0.5
 	_light_snap = false
-	# roof over the camera: no sun under it (smoothed)
-	var m := TrackModes.mode_at(road, seg) if road != null else 3
-	var roof := 1.0 if TrackModes.is_tunnel(m) else (COCKPIT_FOREST_SHADE if m in TrackModes.COVERED_EXTRA else 0.0)
-	_shade = roof if snap else lerpf(_shade, roof, 1.0 - exp(-dt / COCKPIT_SHADE_TAU))
-	# scene: ambient (its colour) + sun × sin(elevation) × (1 + COCKPIT_SUN_FRONT × front) × (1 - shade) (its colour)
-	var to_sun := sl.sun.global_transform.basis.z.normalized() if sl.sun.is_inside_tree() else sl.sun.basis.z.normalized()
-	var fwd := -cam.global_transform.basis.z; fwd.y = 0.0
-	var front := fwd.normalized().dot(to_sun) if fwd.length_squared() > 1e-6 else 0.0
-	var sun_part := sl.sun.light_energy * maxf(to_sun.y, 0.0) * maxf(1.0 + COCKPIT_SUN_FRONT * front, 0.0) * (1.0 - _shade)
-	var scene := sl.env.ambient_light_color * sl.env.ambient_light_energy + sl.sun.light_color * sun_part
-	var ref := daylight_ref(sl.track_name)
-	scene = scene / ref
+	var n := probe_root.global_transform.basis.z.normalized() if probe_root != null else probe_normal(cam)
+	var ref := probe_ref(sl.track_name, n)
+	if not on: _meas_ok = false
+	elif _rd == null and _probe_due and _probe_frames >= 2:
+		# no RenderingDevice (Compatibility renderer): read the picture at once (stalls until the GPU is done)
+		var t0 := Time.get_ticks_usec()
+		var img := probe_vp.get_texture().get_image()
+		probe_read_us = Time.get_ticks_usec() - t0
+		if img != null and not img.is_empty(): _probe_store(img)
+	probe_ok = _meas_ok
+	var sun_c := _meas_sun; var lamp_c := _meas_lamp
+	if not probe_ok:
+		lamp_c = Color.BLACK
+		# fallback: the same quad unshadowed in the current scene light (no shadows, no lamps)
+		var to_sun := sl.sun.global_transform.basis.z.normalized() if sl.sun.is_inside_tree() else sl.sun.basis.z.normalized()
+		sun_c = probe_light(n, sl.env.ambient_light_color * sl.env.ambient_light_energy,
+				sl.sun.light_color * sl.sun.light_energy, to_sun)
+	var scene := sun_c / ref
 	var smx := maxf(scene.r, maxf(scene.g, scene.b))
-	if smx > 1.0: scene = scene / smx                   # at most the daylight reference (sun ahead, "Brightness" > 1)
+	if smx > 1.0: scene = scene / smx                   # at most the daylight reference ("Brightness" > 1)
 	scene = scene * scene_factor(sl.track_name, sl.variant)
-	# lamps near the eye (the pool lights with their current energy and colour)
-	var lamp := Color.BLACK
-	if tl != null and TrackLights.enabled and lamp_k > 0.0:
-		var eye := cam.global_position
-		var lfwd := fwd.normalized() if fwd.length_squared() > 1e-6 else Vector3.ZERO
-		for p in TrackLights.POOL_SIZE:
-			var l := tl.pool[p]
-			if tl.pool_lamp[p] < 0 or not l.visible or l.light_energy <= 0.0: continue
-			var to := l.global_position - eye
-			var d := to.length()
-			if d >= l.omni_range: continue
-			var w := 1.0 - pow(d / l.omni_range, 4.0)
-			var e := l.light_energy * w * w / (1.0 + pow(d / COCKPIT_LAMP_NEAR, 4.0))
-			if d > 1e-3: e *= smoothstep(COCKPIT_LAMP_BACK, 0.0, lfwd.dot(to / d))
-			lamp += l.light_color * e
-		lamp = lamp * (COCKPIT_LAMP_GAIN * lamp_k / ref)
-		var ly := _lum(lamp)                                # soft cap of the sum (COCKPIT_LAMP_CAP)
-		if ly > 1e-6: lamp = lamp * (COCKPIT_LAMP_CAP * (1.0 - exp(-ly / COCKPIT_LAMP_CAP)) / ly)
-	lamp.a = 1.0
-	lamp_raw = lamp
-	_lamp = lamp if snap else lamp_smooth(_lamp, lamp, dt)
-	var c := Color(scene.r + _lamp.r, scene.g + _lamp.g, scene.b + _lamp.b)
+	var lamps := lamp_c * (lamp_k / ref)
+	probe_sun = sun_c / ref; probe_lamps = lamp_c / ref
+	var c := Color(scene.r + lamps.r, scene.g + lamps.g, scene.b + lamps.b)
 	# keep COCKPIT_TINT of the hue, never brighter than the painted art (largest channel at most 1)
 	var y := _lum(c)
 	c = Color(y, y, y).lerp(c, COCKPIT_TINT)
 	var mx := maxf(c.r, maxf(c.g, c.b))
 	if mx > 1.0: c = Color(c.r / mx, c.g / mx, c.b / mx)
 	c.a = 1.0
-	light_now = c
-	var s := clampf(light_strength, 0.0, 1.0)
-	dash_mod = Color.WHITE.lerp(c, s)
-	var iy := 1.0 - (1.0 - _lum(c)) * COCKPIT_INSTR_DIM * s
-	instr_mod = Color(iy, iy, iy)
-	if light_label != null and absf(_lum(c) - _label_lum) > 0.005:
-		_label_lum = _lum(c)
-		light_label.text = "Cockpit light × %.2f (now %.2f)" % [light_strength, _label_lum]
+	light_now = c if snap or PROBE_TAU <= 0.0 else light_now.lerp(c, 1.0 - exp(-dt / PROBE_TAU))
+	light_now.a = 1.0
+	if light_strength > 0.0:
+		var s := clampf(light_strength, 0.0, 1.0)
+		dash_mod = Color.WHITE.lerp(light_now, s)
+		var iy := 1.0 - (1.0 - _lum(light_now)) * COCKPIT_INSTR_DIM * s
+		instr_mod = Color(iy, iy, iy)
+	if light_label != null and absf(_lum(light_now) - _label_lum) > 0.005:
+		_label_lum = _lum(light_now)
+		light_label.text = "Cockpit light × %.2f (now %.2f%s)" % [light_strength, _label_lum, "" if probe_ok else ", no probe"]
+	if not on: return
+	# the probe for this frame: PROBE_POS in the camera's frame, normal = up tilted PROBE_TILT_DEG back to the driver
+	var b := cam.global_transform.basis.orthonormalized()
+	var z := probe_normal(cam)
+	var x := b.x                                       # z is in the camera's y-z plane: x ⟂ z
+	probe_root.global_transform = Transform3D(Basis(x, z.cross(x), z),
+			cam.global_position + b.x * PROBE_POS.x + b.y * PROBE_POS.y - b.z * PROBE_POS.z)
+	probe_env.ambient_light_color = sl.env.ambient_light_color
+	probe_env.ambient_light_energy = sl.env.ambient_light_energy
+	_probe_n += 1
+	_probe_due = probe_every <= 1 or _probe_n % probe_every == 0
+	if probe_every <= 1: probe_vp.render_target_update_mode = SubViewport.UPDATE_ALWAYS
+	elif _probe_due: probe_vp.render_target_update_mode = SubViewport.UPDATE_ONCE
+	if _probe_due: _probe_frames += 1
 
 ## Game panel, section "Lights, glow & post" (Reloaded only): "Cockpit light" (light_strength 0 ... 1, default 1,
 ## --cockpitlight=<k>; 0 = the dashboard exactly as the game draws it) and "Cockpit lamp light" (lamp_k 0 ...
-## COCKPIT_LAMP_MAX, default 1, --cockpitlamps=<k>: the pool lights' share).
+## COCKPIT_LAMP_MAX, default 1, --cockpitlamps=<k>: × the measured lamp light). --cockpitprobe=<n>: the probe renders
+## every n-th frame (default 1; 0 = probe off, the unshadowed fallback).
 static func add_controls(box: VBoxContainer) -> void:
 	for a in OS.get_cmdline_user_args():
 		if a.begins_with("--cockpitlight="): Cockpit.light_strength = clampf(float(a.substr(15)), 0.0, 1.0)
 		if a.begins_with("--cockpitlamps="): Cockpit.lamp_k = clampf(float(a.substr(15)), 0.0, COCKPIT_LAMP_MAX)
+		if a.begins_with("--cockpitprobe="): Cockpit.probe_every = maxi(int(a.substr(15)), 0)
 	var yellow := Color(1, 0.85, 0.3)
 	var mk := func(lo: float, hi: float, v: float, tip: String, on_change: Callable) -> Label:
 		var l := Label.new(); l.add_theme_font_size_override("font_size", 13)
@@ -404,14 +545,15 @@ static func add_controls(box: VBoxContainer) -> void:
 		var row := HBoxContainer.new(); box.add_child(row); row.add_child(l); row.add_child(s)
 		return l
 	Cockpit.light_label = mk.call(0.0, 1.0, Cockpit.light_strength,
-		"Cockpit view: the dashboard (painted in daylight) follows the scene's light: sun, ambient, tunnels,\n"
-		+ "evening / night scenes and the street / tunnel lamps; never brighter than the painted picture.\n"
+		"Cockpit view: the dashboard (painted in daylight) takes the light measured at the driver's place:\n"
+		+ "sun and shadows (trees, buildings, bridges, tunnels), ambient, evening / night scenes and the\n"
+		+ "street / tunnel lamps; never brighter than the painted picture.\n"
 		+ "The needles are backlit and dim only a little; the mirror is not changed.\n"
 		+ "0 = off (the game's picture), 1 = full (default). 'now' = the current light (1 = unchanged)",
 		func(v: float, l: Label) -> void:
 			Cockpit.light_strength = v; Cockpit._label_lum = -1.0; l.text = "Cockpit light × %.2f" % v)
 	mk.call(0.0, COCKPIT_LAMP_MAX, Cockpit.lamp_k,
-		"Cockpit view: how much the street, tunnel and other track lamps brighten the dashboard\n"
-		+ "when the car passes them (× the lamps' energy at the driver's eye; 0 = no lamp light, default 1)",
+		"Cockpit view: × the light the street, tunnel and other track lamps (and car lights) give\n"
+		+ "the dashboard, as measured by the light probe (0 = no lamp light, 1 = as measured, default)",
 		func(v: float, l: Label) -> void:
 			Cockpit.lamp_k = v; l.text = "Cockpit lamp light × %.2f" % v)
