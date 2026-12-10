@@ -195,6 +195,7 @@ func _see(ai: AiDriver) -> void:
 	_fme = fme
 
 var _fme := 0.0
+var _p_now := 0.0                 # the running reference at the car (a wall never pushes the path away from it)
 
 ## Another car's lateral place t seconds from now, where the racing line (+ offset) is at `line`: it keeps its place
 ## beside the racing line (a car that races follows the line across the road; measured on AL2: with "keeps its road
@@ -263,6 +264,15 @@ func _decide(ai: AiDriver) -> void:
 	else:
 		p0 = ai._ref_base(_f); m0 = (ai._ref_base(_f + 0.5) - p0) / maxf(0.5 * g_seg[0], 0.1)
 	_need(ai, active, p0)
+	# a path's first point is the frame's first node, behind the car: the running path (or the driver's reference)
+	# THERE, not at the car (the same lateral a part of a node further back shifted every new path along the road:
+	# where the reference sweeps across, it jumped by slope x that part at every decision, up to 0.45 m)
+	_p_now = p0
+	var fi := float(p_i0_new)
+	if active:
+		p0 = _path_lat(fi); m0 = (_path_lat(fi + 0.5) - p0) / maxf(0.5 * g_seg[0], 0.1)
+	else:
+		p0 = ai._ref_base(fi); m0 = (ai._ref_base(fi + 0.5) - p0) / maxf(0.5 * g_seg[0], 0.1)
 	# the cars: alongside (walls or nothing, by the right of way) and ahead within the free schedule's reach (a side each)
 	var walls: Array = []; var ahead: Array = []
 	for o: Dictionary in obs:
@@ -584,7 +594,7 @@ func _cand(ai: AiDriver, id: String, sides: Dictionary, cons: Array, walls: Arra
 		else:
 			_lo[k] = g_lo[k]; _hi[k] = g_hi[k]
 	for w: Dictionary in walls:
-		_push(_k_of(w.xa), _k_of(w.xb), _wall_bound(w, p0), w.s, false)
+		_push(_k_of(w.xa), _k_of(w.xb), _wall_bound(w, _p_now), w.s, false)
 	for c: Dictionary in cons:
 		var o: Dictionary = c.o
 		var s: float = c.s
