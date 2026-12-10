@@ -48,7 +48,7 @@ const AMBIENT_ENERGY := 0.4
 ## with the "Ambient" slider, then bake them in here. TR1 is right as it is.
 ## Optional fields for bloom and haze (see GLOW_* and HAZE_* below): "bloom" (× GLOW_INTENSITY, default
 ## BLOOM_TRACK_DEFAULT), "haze" (fog density per m, default HAZE_DEFAULT), "haze_color" (Color, default: sampled
-## from the horizon picture).
+## from the horizon picture), "fog_zones" (haze that changes along the track, see FOG_ZONE_FADE_DEFAULT).
 ## "dark": true (Reloaded, car_lights.gd): a dark scene, the car's headlights and tail lights are on in "Headlights"
 ## Auto. Set on the night / dusk / stormy tracks TR3, TR4, TR7 and on every T variant (evening / overcast); elsewhere
 ## they come on in tunnels only (CarLights.auto_step: after HEAD_AUTO_ON_S on tunnel nodes). A variant entry inherits
@@ -69,7 +69,15 @@ const LIGHT_SCENE := {
 	"CY1": {"haze": 0.0}, "TR2": {"haze": 0.0},
 	"CY2": {"tunnel_ambient": 0.5},          # first guess, untuned: the big tunnel (592-767) darker, its lamps carry it
 	"TR3": {"ambient": 0.75, "sun": 1.0, "haze": 0.004, "dark": true, "cockpit": 0.6,      # light guess, untuned; misty ("enchanted")
-		"sun_rot": Vector3(-50, -180, 0)},   # sun rays at the picture's right edge (mirrored: heading 180)
+		"sun_rot": Vector3(-50, -180, 0),    # sun rays at the picture's right edge (mirrored: heading 180)
+		# zone fog (2026-12-10, first guess from screenshots): misty down in the valley (forest 859-955 descending from
+		# 85 to 10 m, village 955-1023 and the start at the lowest point, -6 ... 3 m), clearer on the heights (plateau
+		# 80-250 at 102 m, up to the summit 305 m at 660); 0.004 (the track's haze) stays on the slopes in between.
+		# T and R inherit the zones (same valley; docs/LIGHTING.md 3.5).
+		"fog_zones": [
+			{"from": 860, "to": 10, "haze": 0.010, "fade": 40},
+			{"from": 90, "to": 760, "haze": 0.0018, "fade": 40},
+		]},
 	"TR5": {"sun_rot": Vector3(-35, 0, 0)},  # the sun disc at x = 0 (mirrored: whole at heading 0, drawn at 22°); 35° = compromise between the drawn sun and brightness
 	"TR4": {"ambient": 0.6, "sun": 1.0, "haze": 0.0025, "haze_color": Color(0.11, 0.12, 0.15), "dark": true, "cockpit": 0.3},   # light guess, untuned; night city haze
 	"TR7": {"dark": true, "cockpit": 0.65},
@@ -139,6 +147,16 @@ const HAZE_DEFAULT := 0.0006
 const HAZE_K_MAX := 3.0
 const HAZE_SAMPLE_ABOVE := 6       # horizon picture rows above the skyline row averaged for the haze colour
 const HAZE_SAMPLE_BELOW := 2       # and below it
+## Zone fog (Reloaded, docs/LIGHTING.md "Haze", 2026-12-10): LIGHT_SCENE "fog_zones" = an Array of zones along the
+## track, each {"from": <segment>, "to": <segment>, "haze": <density per m>, optional "fade": <segments>
+## (FOG_ZONE_FADE_DEFAULT), optional "color": Color}. Inside from ... to (inclusive, wraps over the end of a closed
+## track when from > to) the zone's density holds; over `fade` segments outside each end it blends back
+## (smoothstep of the distance in segments). The zones are laid over the track's "haze" / "haze_color" in list order
+## (lerp by each zone's weight), so the density is continuous along the road; the "Haze" slider multiplies the
+## result. Position = the camera's fractional segment (main.gd _tunnel_light -> set_fog_pos), so the mirror (same
+## camera place) gets the same value. No "fog_zones": exactly the track's haze as before. The zone value is the base
+## of the depth fog; a volumetric fog (TODO.md) would come on top of it.
+const FOG_ZONE_FADE_DEFAULT := 30.0
 ## Brightness (Reloaded, game panel "Brightness", --brightness=<k>, default 1): track brightness × k scales sun and
 ## ambient together, so the shadow contrast (their ratio) stays and a level sunlit surface L scales by the factor.
 const BRIGHTNESS_K_MIN := 0.3
@@ -285,6 +303,11 @@ var bloom_label: Label
 var haze_k := 1.0                      # game panel "Haze" (--haze=<k>, 0 ... HAZE_K_MAX): × the track's haze density
 var haze_label: Label
 var haze_auto_color := Color(0.7, 0.75, 0.8)   # mean colour of the horizon picture at its skyline (main.gd _set_horizon)
+var fog_s := NAN                       # the camera's fractional segment for the fog zones (set_fog_pos; NAN = none yet)
+var fog_count := 0                     # node count and closed flag of the loaded road (set_fog_pos)
+var fog_closed := false
+var haze_now := -1.0                   # the density and colour apply_haze last set (skips unchanged frames)
+var haze_col_now := Color()
 var ambient_track := AMBIENT_ENERGY   # the ambient apply() worked out (before the tunnel darkness)
 var tunnel_dark := 0.0                 # TrackModes.tunnel_dark of the camera (set_tunnel_dark)
 var tunnel_amb_min := TUNNEL_AMBIENT_MIN   # LIGHT_SCENE "tunnel_ambient" of the track and variant (apply)
@@ -315,6 +338,7 @@ func build(e: Environment) -> void:
 ## shadows are turned to it). apply() follows once the track is loaded.
 func start_track(t: String, v: String) -> void:
 	track_name = t; variant = v
+	fog_s = NAN                                  # the old track's place means nothing here (set_fog_pos sets it again)
 	reset_sun()
 	apply_sun_dir()
 	sun_shadow_rot = sun.rotation_degrees
@@ -359,17 +383,67 @@ func apply_post() -> void:
 	var tb := float(ls.get("bloom", BLOOM_TRACK_DEFAULT))
 	var gi := GLOW_INTENSITY * tb * bloom_k
 	env.glow_enabled = gi > 0.0; env.glow_intensity = gi
-	var th := float(ls.get("haze", HAZE_DEFAULT)) if track_name != "" else 0.0
-	var dens := th * haze_k
-	var col: Color = ls.get("haze_color", haze_auto_color)
-	env.fog_enabled = dens > 0.0; env.fog_density = dens; env.fog_light_color = col
 	if mirror_env != null:
-		for p in ["glow_enabled", "glow_intensity", "fog_enabled", "fog_density", "fog_light_color"]:
-			mirror_env.set(p, env.get(p))
+		for p in ["glow_enabled", "glow_intensity"]: mirror_env.set(p, env.get(p))
 	if bloom_label != null:
 		bloom_label.text = "Bloom × %.2f (%sintensity %.2f)" % [bloom_k, "track × %.2f, " % tb if tb != 1.0 else "", gi]
+	apply_haze(true)
+
+## Haze of the selected track at the camera's place (fog_s) into the environment and the mirror's tunnel copy: the
+## track's haze / haze_color with its fog_zones laid over (zone_haze), density × haze_k (fog off at 0; always off on
+## the test ground). apply_post (force: always, label included) and set_fog_pos (only when the value changed) call it.
+func apply_haze(force := false) -> void:
+	var ls := light_scene(track_name, variant)
+	var th := float(ls.get("haze", HAZE_DEFAULT)) if track_name != "" else 0.0
+	var col: Color = ls.get("haze_color", haze_auto_color)
+	var zones: Array = ls.get("fog_zones", []) if track_name != "" else []
+	if not zones.is_empty() and not is_nan(fog_s) and fog_count > 0:
+		var z := zone_haze(zones, th, col, fog_s, fog_count, fog_closed)
+		th = z[0]; col = z[1]
+	var dens := th * haze_k
+	if not force and dens == haze_now and col == haze_col_now: return
+	haze_now = dens; haze_col_now = col
+	env.fog_enabled = dens > 0.0; env.fog_density = dens; env.fog_light_color = col
+	if mirror_env != null:
+		for p in ["fog_enabled", "fog_density", "fog_light_color"]: mirror_env.set(p, env.get(p))
 	if haze_label != null:
-		haze_label.text = "Haze × %.2f (%sdensity %.4f/m)" % [haze_k, "track %.4f, " % th if track_name != "" else "", dens]
+		haze_label.text = "Haze × %.2f (%sdensity %.4f/m)" % [haze_k, ("%s %.4f, " % ["zone" if not zones.is_empty() else "track", th]) if track_name != "" else "", dens]
+
+## The camera's place on the road for the fog zones (main.gd _tunnel_light, every frame): fractional segment `s`
+## (TrackRoad.along_f), the road's node count and closed flag. Only tracks with "fog_zones" change anything.
+func set_fog_pos(s: float, count: int, closed: bool) -> void:
+	fog_s = s; fog_count = count; fog_closed = closed
+	apply_haze()
+
+## Weight 0 ... 1 of a fog zone {"from", "to", "fade"} at fractional segment s: 1 inside from ... to (inclusive; on a
+## closed track of `count` nodes the zone wraps over the end when from > to and the distance is measured both ways
+## round), smoothstep down to 0 over `fade` segments outside each end.
+static func fog_zone_weight(zone: Dictionary, s: float, count: int, closed: bool) -> float:
+	var a := float(zone.get("from", 0)); var b := float(zone.get("to", 0))
+	var f := maxf(float(zone.get("fade", FOG_ZONE_FADE_DEFAULT)), 0.0)
+	var d := 0.0
+	if closed and count > 0:
+		s = fposmod(s, float(count))
+		var inside := (s >= a and s <= b) if a <= b else (s >= a or s <= b)
+		if not inside: d = minf(fposmod(a - s, float(count)), fposmod(s - b, float(count)))
+	else:
+		d = maxf(maxf(a - s, s - b), 0.0)
+	if d <= 0.0: return 1.0
+	if f <= 0.0: return 0.0
+	return 1.0 - smoothstep(0.0, f, d)
+
+## Haze density and colour at fractional segment s: start from the track's `base` density and `base_col`, then lay
+## each zone over it in list order, lerp(value, zone value, weight); a zone without "color" keeps the colour.
+## Returns [density, colour]. Continuous in s (smoothstep weights); far from every zone exactly the base.
+static func zone_haze(zones: Array, base: float, base_col: Color, s: float, count: int, closed: bool) -> Array:
+	var dens := base; var col := base_col
+	for zv in zones:
+		var zone: Dictionary = zv
+		var w := fog_zone_weight(zone, s, count, closed)
+		if w <= 0.0: continue
+		dens = lerpf(dens, float(zone.get("haze", base)), w)
+		if zone.has("color"): col = col.lerp(zone["color"], w)
+	return [dens, col]
 
 ## The sun of the car's clear coat glint (CarMesh.sky, COAT_SUN_GLINT in car_mesh.gd).
 func car_sun() -> void:

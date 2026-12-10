@@ -54,6 +54,9 @@ float port of the original car physics, and draws them with modern lighting, sha
 - **Glowing painted lights:** the lamps and light strips the original paints into its track textures (TR4's
   barrier light tubes and obelisks, the tunnel lamps) and TR4's neon and flasher sprites glow; the car's paint and
   glass reflect the painted ones ("Light glow" slider, `--glow=<k>`).
+- **Haze and bloom:** distance haze that blends the scenery into each track's horizon picture, and a soft bloom
+  around bright lights. The haze can change along the track: on TR3 the forest and the village down in the valley lie
+  in thick mist, while the view clears on the heights.
 - **Car model details:** real 3D tyres that roll and steer, wheel arches, a visual suspension (pitch, roll, heave
   and landing rebound).
 - **Cameras and screen:** free orbit of the chase camera, any window size with the HUD spread over the width,

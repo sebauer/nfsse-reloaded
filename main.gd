@@ -2022,6 +2022,8 @@ func _tunnel_light(dt: float) -> void:
 		seg = road.track_segment(car.segment, p)
 		t = TrackModes.tunnel_amount(road, seg, p)
 		dark = TrackModes.tunnel_dark(road, seg, p)
+		# Reloaded: the haze of LIGHT_SCENE "fog_zones" follows the camera's place along the road (SceneLight.set_fog_pos)
+		scene_light.set_fog_pos(road.along_f(seg, p), road.count, road.closed)
 	scene_light.set_tunnel_dark(dark)
 	# lights of animated sprites (TR4's fire barrels) follow the frame the sprite shows (_animate_props)
 	track_lights.race_clock = race_start.clock; track_lights.anim_on = animated_props
