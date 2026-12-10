@@ -22,7 +22,7 @@ var road: TrackRoad
 var usec := 0; var usec_max := 0; var decs := 0
 var pass_only := ""
 
-const STEER_SIGN := -1.0          # (push: the sign that turns the pusher towards smaller laterals)
+const STEER_SIGN := 1.0           # (push: the sign that turns the pusher towards smaller laterals)
 
 func _init() -> void:
 	AiTactics.stats = true
@@ -45,7 +45,7 @@ func _init() -> void:
 	if only in ["", "lean"]: ok = _lean() and ok
 	if only in ["", "push"]:
 		for v0: float in [45.0, 70.0]:
-			for ang: float in [0.03, 0.08]: _push_hard(v0, ang)
+			for ang: float in [0.03, 0.06]: _push_hard(v0, ang)
 	if only in ["", "lean2"]:
 		for into: float in [1.0, 2.5]: _lean_real(into)
 	if only == "corner":
@@ -379,7 +379,7 @@ func _push_hard(v0: float, ang: float) -> void:
 		var hr := wrapf(pc.heading - road.heading[road.node(pc.segment)], -PI, PI)
 		var want := ang * STEER_SIGN if t >= 30 and t < 150 else 0.0
 		if t >= 150: want = clampf(-0.02 * (road.lateral(pc.segment, pc.pos) - (lat0 + 2.6)) * STEER_SIGN, -0.05, 0.05)
-		pc.drive_tick(clampf((want - hr) * 200.0, -12.0, 12.0), 255, 0)
+		pc.drive_tick(clampf((want - hr) * 60.0, -12.0, 12.0), 255, 0)
 		ai.tick()
 		if t < 30:                                             # (until the push: level with the AI at its speed, the gearbox settled)
 			var sl := road.start(ai.car.segment, road.lateral(ai.car.segment, ai.car.pos) + 2.6)
