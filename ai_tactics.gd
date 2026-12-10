@@ -81,6 +81,8 @@ var _hi := PackedFloat32Array()
 var _tg := PackedFloat32Array()
 var _vc := PackedFloat32Array()
 var _ob := PackedFloat32Array()
+var _clo := PackedFloat32Array()   # per candidate: the cars' bounds at node k, from the left (the path stays right of it) ...
+var _chi := PackedFloat32Array()   # ... and from the right
 var g_kcap := PackedFloat32Array() # the curvature the car holds at the free run's speed at node k (1/m)
 var g_hard := PackedFloat32Array() # the bend a path can have there if the car brakes for it (1/m)
 var g_left := PackedFloat32Array() # the curvature the line leaves there (1/m; see _frame)
@@ -301,7 +303,17 @@ func _decide(ai: AiDriver) -> void:
 		for k in range(ka + 1, STEPS + 1):
 			if _xf[k] - px[k] > l: kb2 = k; break
 		o.enc = true; o.ka = ka; o.kb = kb2
-		o.xa = _xf[ka]; o.xb = g_cs[g_n - 1] if kb2 == STEPS else maxf(_xf[kb2], px[kb2] + l)
+		# From where the path must be beside the car: where the AI is at the first step with its nose within FOLLOW_GAP
+		# of the car's rear. That step is late by up to STEP_T of closing. Closing by FOLLOW_GAP per step or less, the nose
+		# is still behind the rear there: nothing to do. Closing faster (above FOLLOW_GAP / (POS_SCALE x STEP_T) = 4 m/s:
+		# a clearly slower car) it can be past it, 12 m at 48 m/s: the path was beside a much slower car only after its
+		# rear. Then the place between the two steps where the nose is FOLLOW_GAP behind the rear.
+		o.xa = _xf[ka]
+		if ka > 0:
+			var g0 := px[ka - 1] - _xf[ka - 1] - l - FOLLOW_GAP
+			var g1 := px[ka] - _xf[ka] - l - FOLLOW_GAP
+			if g0 - g1 > FOLLOW_GAP: o.xa = lerpf(_xf[ka - 1], _xf[ka], g0 / (g0 - g1))
+		o.xb = g_cs[g_n - 1] if kb2 == STEPS else maxf(_xf[kb2], px[kb2] + l)
 		o.dmin = _extreme(pd, ka, kb2, -1.0); o.dmax = _extreme(pd, ka, kb2, 1.0)
 		ahead.append(o)
 	ahead.sort_custom(func(x: Dictionary, y: Dictionary) -> bool: return int(x.ka) < int(y.ka))
@@ -597,6 +609,9 @@ func _cand(ai: AiDriver, id: String, sides: Dictionary, cons: Array, walls: Arra
 			var l := clampf(g_line[k], g_lo[k], g_hi[k]); _lo[k] = l; _hi[k] = l
 		else:
 			_lo[k] = g_lo[k]; _hi[k] = g_hi[k]
+	# the cars' bounds: the tightest from each side; where two cars leave less than the AI's place between them, the
+	# middle of what they leave (before, the car pushed last won and the path lay in the other by all that is missing)
+	_clo.resize(n); _chi.resize(n); _clo.fill(-INF); _chi.fill(INF)
 	for w: Dictionary in walls:
 		_push(_k_of(w.xa), _k_of(w.xb), _wall_bound(w, _p_now), w.s, false)
 	for c: Dictionary in cons:
@@ -604,6 +619,12 @@ func _cand(ai: AiDriver, id: String, sides: Dictionary, cons: Array, walls: Arra
 		var s: float = c.s
 		var b: float = (float(o.dmax) if s > 0.0 else float(o.dmin)) + s * (_hw + float(o.hw) + CLEAR_SIDE)
 		_push(_k_of(o.xa), _k_of(o.xb), b, s, true)
+	for k in n:
+		var cl := _clo[k]; var ch := _chi[k]
+		if cl > ch: cl = (cl + ch) * 0.5; ch = cl
+		# a car's bound wins over the line's; the tarmac's edge at most
+		if cl > -INF: _lo[k] = maxf(_lo[k], minf(cl, g_hi[k])); _hi[k] = maxf(_hi[k], _lo[k])
+		if ch < INF: _hi[k] = minf(_hi[k], maxf(ch, g_lo[k])); _lo[k] = minf(_lo[k], _hi[k])
 	# The path is built beside the racing line (u = its lateral less the line's): the line is the smooth shape of this
 	# road at speed (a held road lateral repeats every kink of the node line, CY1's banked corners). The target: hold
 	# u, pushed by the bounds (the tarmac, the line where it is needed, the cars). The path follows it from (p0, m0)
@@ -724,14 +745,12 @@ func _envelope(b: PackedFloat32Array, sg: float, bud: PackedFloat32Array) -> voi
 		f -= sg * s2 * dx; sl = s2
 		b[j] = f
 
-## Raises (s > 0) or lowers the bounds to `b` over nodes ka ... kb, the tarmac's edge at most, and lets the move start
-## early enough (the parabola backwards). A car's bound wins over the line's.
+## A car's bound `b` over nodes ka ... kb: the path stays above it (s > 0) or below it. Collected per side (_clo, _chi);
+## _cand puts them on the path's bounds.
 func _push(ka: int, kb: int, b: float, s: float, _early: bool) -> void:
 	for k in range(ka, kb + 1):
-		if s > 0.0:
-			_lo[k] = maxf(_lo[k], minf(b, g_hi[k])); _hi[k] = maxf(_hi[k], _lo[k])
-		else:
-			_hi[k] = minf(_hi[k], maxf(b, g_lo[k])); _lo[k] = minf(_lo[k], _hi[k])
+		if s > 0.0: _clo[k] = maxf(_clo[k], b)
+		else: _chi[k] = minf(_chi[k], b)
 
 ## Drives candidate c ahead: the AI a point on its path (c.d) under the speed limit _vc, the follow speed behind a car
 ## in its way and the yield beside one that owns the road; the others as predicted. Sets prog, move, score, way.

@@ -8,6 +8,10 @@ extends SceneTree
 #     lean: a car alongside moves into the AI and keeps pressing for 5 s; weave: a slower car ahead moves across to
 #     wherever the AI goes; beside: a car sits beside the AI at its speed into a corner (AL1 1055), on the outside and
 #     on the inside; brake: a car 8 m ahead brakes hard for 1 s.
+#   slow (--case=slow, reported): real, pushable cars much slower than the AI or standing ahead of it (one on its line;
+#     two side by side with room beside them; two with a gap too narrow between them): does it go round early and clean?
+#   --settle=<n>: the ticks the AI drives alone before a case (30): the same cases in another phase of the decisions
+#     (real --real-many at 28 / 30 / 32 gives 315 runs and the run-to-run spread).
 # The other car's pace: the AI's own speed at each node from a run alone, x PACE.
 # --check: PASS when every pass gets by, and nowhere a NaN, a recovery or a crash; the exploit numbers are reported,
 # not judged. Needs the new tactics (not --rc=old). CPU per decision at the end.
@@ -15,7 +19,7 @@ extends SceneTree
 
 const RC := preload("res://verify/ai_racecraft.gd")
 const PACE := 0.92
-const SETTLE := 30
+var settle := 30                    # ticks the AI drives alone before a case starts (--settle=<n>: the same cases in another phase of the decisions)
 
 var pbs: Dictionary
 var road: TrackRoad
@@ -48,6 +52,15 @@ class Racer:
 	func hit(j: float) -> void:
 		d.contact(j)
 
+## A standing car (brake held, nobody steers): a real CarModel, so it can be hit and pushed.
+class Parked:
+	var car: CarModel
+	var shoulder := 0
+	func step() -> void:
+		car.drive_tick(0.0, 0, 255)
+	func hit(_j: float) -> void:
+		pass
+
 const CURV_INSIDE := 1.0             # (pit: the sign of AiDriver.curv that means a right-hander: +1; checked with the corner's side)
 const STEER_SIGN := 1.0           # (push: the sign that turns the pusher towards smaller laterals)
 
@@ -64,6 +77,7 @@ func _init() -> void:
 		if a.begins_with("--every="): real_every = int(a.substr(8))
 		if a.begins_with("--from="): real_from = int(a.substr(7))
 		if a.begins_with("--start="): real_start = int(a.substr(8))
+		if a.begins_with("--settle="): settle = int(a.substr(9))
 	if not AiDriver.rc_new: print("ai_tactics: needs the new tactics (no --rc=old)"); quit(2); return
 	pbs = JSON.parse_string(FileAccess.get_file_as_string("res://cars/DVIPER.json"))
 	var ok := true
@@ -117,6 +131,14 @@ func _init() -> void:
 	if only in ["real", "real-pass"]:
 		for n: int in [40, 300]: _real("pass%d" % n, "AL2")
 		road = TrackRoad.load_json("res://tracks/AL1/AL1_road.json")
+	if only == "slow":
+		# [what, AI from node, its speed, cars: [m ahead (centres), m right of the racing line, speed (0: standing, brake held)]]
+		_slow("AL1 220 at 45 m/s, a car at 20 m/s on the AI's line", 220, 45.0, [[150.0, 0.0, 20.0]])
+		_slow("AL1 220 at 45 m/s, a car at 3 m/s on the AI's line", 220, 45.0, [[150.0, 0.0, 3.0]])
+		_slow("AL1 220 at 45 m/s, a standing car on the AI's line", 220, 45.0, [[150.0, 0.0, 0.0]])
+		_slow("AL1 380 at 40 m/s, two standing cars side by side, 4 m of road free on their left", 380, 40.0, [[150.0, -2.6, 0.0], [150.0, -0.2, 0.0]])
+		_slow("AL1 380 at 40 m/s, two cars at 15 m/s side by side, 4 m of road free on their left", 380, 40.0, [[150.0, -2.6, 15.0], [150.0, -0.2, 15.0]])
+		_slow("AL1 380 at 40 m/s, two standing cars with a gap 0.5 m too narrow between them, room on their left", 380, 40.0, [[150.0, -1.9, 0.0], [150.0, 1.4, 0.0]])
 	if only in ["", "weave"]: ok = _weave() and ok
 	if only in ["", "beside"]:
 		for s: float in [-1.0, 1.0]: ok = _beside(s) and ok
@@ -140,7 +162,7 @@ func _ai(node: int, v0: float) -> AiDriver:
 	car.prev_pos = car.pos; car.prev_heading = car.heading; car.prev_height = car.height
 	car.set_speed(v0 if v0 > 0.0 else ai.target_at(float(node)) * 0.75)
 	ai.restart()
-	for _t in SETTLE: ai.tick()
+	for _t in settle: ai.tick()
 	return ai
 
 ## One run: `script` (Callable(t, ai, pups)) sets the scripted cars before they move; until `until` (Callable(ai, pups)
@@ -561,6 +583,92 @@ func _racer_at(ai: AiDriver, f0: float, off: float, v: float) -> Racer:
 	r.pace = Paced.new(); r.d.rc = r.pace
 	r.pace.others = [ai.car]                                # (the driver asks its racecraft only when there are other cars)
 	return r
+
+func _parked(ai: AiDriver, f0: float, off: float) -> Parked:
+	var p := Parked.new()
+	var c := CarModel.new()
+	c.load_pbs(pbs); c.set_track(road); c.driver = true
+	c.start_in_gear = true; c.reset(); c.start_in_gear = false
+	var n := road.node(int(f0))
+	var s := road.start(n, ai.line_off[n] + ai.offset + off)
+	c.pos = s.pos; c.heading = s.heading; c.segment = s.segment; c.place_on_road()
+	c.prev_pos = c.pos; c.prev_heading = c.heading; c.set_speed(0.0)
+	p.car = c
+	return p
+
+const SLOW_STARTS := [0.0, 3.0, 6.0, 9.0, -4.0]       # m more distance at the start (the model's 0.2 s steps fall elsewhere)
+
+## slow (owner 2026-12-10: "something clearly slower ahead: quickly find the best evasive path"): real, pushable cars
+## ahead of the AI, much slower or standing. Per start: when it is 15 m past them, contacts, its lowest speed, the bumper
+## gap at which a path past them first ran, the room between the sides when its nose reached the first rear and at
+## least while alongside, and the largest jump of the running candidate's score between two decisions on the way there.
+func _slow(what: String, node: int, v0: float, specs: Array) -> void:
+	var rows: Array = []
+	print("slow %s:" % what)
+	for dg: float in SLOW_STARTS:
+		if real_start >= 0 and SLOW_STARTS.find(dg) != real_start: continue
+		var ai := _ai(node, v0)
+		var pups: Array = []
+		for sp: Array in specs:
+			var f0 := AiRacecraft._f_ahead(ai, ai.car_f(), float(sp[0]) + dg)
+			if float(sp[2]) > 0.0:
+				var r := _racer_at(ai, f0, float(sp[1]), float(sp[2]))
+				r.pace.lim = float(sp[2])
+				pups.append(r)
+			else: pups.append(_parked(ai, f0, float(sp[1])))
+			# (the cars are placed on a node: the rest of the way along the road)
+			var qc: CarModel = pups[pups.size() - 1].car
+			var hq := road.heading[road.node(int(f0))]
+			qc.pos += Vector2(sin(hq), cos(hq)) * (f0 - floorf(f0)) * ai.slen[road.node(int(f0))]
+			qc.segment = road.track_segment(qc.segment, qc.pos); qc.place_on_road(); qc.prev_pos = qc.pos
+		var tac := ai.rc as AiTactics
+		var m := {first = INF, at_rear = INF, side_min = INF, jump = 0.0, last = NAN, serial = -1, brake = 0, cap_min = INF, v_hit = 0.0}
+		var scr := func(t: int, a: AiDriver, ps: Array) -> void:
+			var gap := INF; var side := INF
+			var al := road.lateral(a.car.segment, a.car.pos)
+			for q in ps:
+				var dd := _d(a, q)
+				var l := AiRacecraft._half(a.car, road).y + AiRacecraft._half(q.car, road).y
+				var sg := absf(road.lateral(q.car.segment, q.car.pos) - al) - AiRacecraft._half(a.car, road).x - AiRacecraft._half(q.car, road).x
+				if dd >= l: gap = minf(gap, dd - l)
+				elif dd > -l: side = minf(side, sg); gap = minf(gap, 0.0)
+			if gap > 0.0 and gap < 80.0 and ps.size() == 2 and not m.has("mid") and ps[0] is Parked and ps[1] is Parked:
+				# the path through the gap between the two cars (candidate RL), where the cars are: how far in each car
+				for c: Dictionary in tac.cands:
+					if str(c.id) != "RL": continue
+					var la := road.lateral(ps[0].car.segment, ps[0].car.pos); var lb := road.lateral(ps[1].car.segment, ps[1].car.pos)
+					var k := clampi(ps[0].car.segment - int(c.i0), 0, (c.d as PackedFloat32Array).size() - 1)
+					var ww := AiRacecraft._half(a.car, road).x + AiRacecraft._half(ps[0].car, road).x
+					var pd := float(c.d[k])
+					m.mid = [ww - absf(pd - minf(la, lb)), ww - absf(maxf(la, lb) - pd), 2.0 * ww - absf(la - lb)]
+			if gap > 0.0 and gap < INF:
+				if tac.plan == AiRacecraft.Plan.PASS and m.first == INF: m.first = gap
+				if tac.cand_serial != m.serial:
+					m.serial = tac.cand_serial
+					var sc := NAN
+					for c: Dictionary in tac.cands:
+						if str(c.id) == tac.cand_run and not c.bad: sc = float(c.score)
+					if not is_nan(sc) and not is_nan(m.last): m.jump = maxf(m.jump, absf(sc - float(m.last)))
+					m.last = sc
+				if a.car.brake_pos > 0 and str(a.rc.why).begins_with("follow"): m.brake += 1
+			if side < INF:
+				if m.at_rear == INF: m.at_rear = side
+				m.side_min = minf(m.side_min, side)
+			if real_trace and t % real_every == 0:
+				print("    t %5.2f node %4d gap %6.1f | AI v %5.1f brk %3d lat %+5.2f ref %+5.2f cap %5.1f %s | %s" % [t / 30.0, a.car.segment, gap, a.car.v_long, a.car.brake_pos, al, a.ref_lateral_at(a.car_f()), minf(a.rc.cap, 99.9), a.rc.why, tac.cand_line()])
+		contact_hook = func(_t: int, a: AiDriver, _ps: Array, e: Dictionary) -> void:
+			if float(e.j) >= float(m.get("j", 0.0)): m.j = e.j; m.v_hit = a.car.v_long
+		var st := _run(ai, pups, scr, func(a: AiDriver, ps: Array) -> bool:
+			for q in ps:
+				if _d(a, q) > -15.0: return false
+			return true, 40 * 30)
+		contact_hook = Callable()
+		if m.has("mid") and rows.is_empty(): print("     the path through the gap between the two cars (candidate RL; the gap is %.2f m narrower than the AI): %.2f m inside the left car, %.2f m inside the right one" % [m.mid[2], m.mid[0], m.mid[1]])
+		rows.append([st.ticks / 30.0 if st.done else INF, st.contacts, st.jmax, m.v_hit, st.vmin, m.first, m.at_rear, m.side_min, m.jump, m.brake, st.shoulder, ai.spins + st.recoveries + st.crashes, st.changes])
+	print("     per start: time to 15 m past / contacts / impulse max (AI speed then) / AI v min / bumper gap when a path past first ran / side gap at the first rear / side gap min alongside / largest score jump on the way / brake ticks behind / shoulder ticks / spins + recoveries + crashes / candidate changes")
+	for row: Array in rows:
+		print("       %s / %d / %.2f (%.1f m/s) / %.1f m/s / %s / %s / %s / %.1f m / %d / %d / %d / %d" % [("%.2f s" % row[0]) if row[0] < INF else "NOT past", row[1], row[2], row[3], row[4],
+			("%.1f m" % row[5]) if row[5] < INF else "never", ("%.2f m" % row[6]) if row[6] < INF else "-", ("%.2f m" % row[7]) if row[7] < INF else "-", row[8], row[9], row[10], row[11], row[12]])
 
 const REAL_STARTS := [[0.0, 0.0, 0.0], [7.0, 0.0, 0.0], [-7.0, 0.0, 0.0], [0.0, 1.5, 0.0], [0.0, 0.0, 0.6]]   # gap + m, the car slower by m/s, the car's lateral + m
 
