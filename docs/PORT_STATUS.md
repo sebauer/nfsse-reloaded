@@ -172,8 +172,8 @@ after all car ticks, as the game does. Without an opponent (or on the test groun
 | `YAW_GAIN` | 1.5 | × the yaw rate change of a driving car from a contact on its side behind the centre (a push on the rear quarter: PIT-like, the AI turns round in check c) and from a hard hit on a face; 1.0 = plain physics, where a corner hit at 12 m/s turns the hit car only ~15° (the tyre model kills the yaw); 1.5: ~45 … 60°, 2.0: a full spin |
 | `YAW_GAIN_FRONT` | 0.5 | … from a contact on its side ahead of the centre (the nose of a car coming alongside, the hitter's front corner) |
 | `SIDE_Z` | 0.5 m | blend between the two along the car (± this from the centre) |
-| `YAW_GAIN_END` | 0.1 (until 2026-12-09: 0.25) | … from a contact on its front or rear face (a bump from behind) up to `END_V_LO` closing speed; higher: a bump turns the cars more (owner: small yaw, no spin; "Softer face contacts" below) |
-| `END_V_LO` / `END_V_HI` | 7.5 / 15 m/s (until 2026-12-09: 3 / 10) | closing speed from which a face contact's gain rises to `YAW_GAIN` (a hard hit from behind may spin the car); lower: medium hits spin sooner |
+| `YAW_GAIN_END` | 0.15 (until 2026-12-09: 0.25; 0.1 for a few hours that day: too soft, owner) | … from a contact on its front or rear face (a bump from behind) up to `END_V_LO` closing speed; higher: a bump turns the cars more (owner: small yaw, no spin; "Softer face contacts" below) |
+| `END_V_LO` / `END_V_HI` | 6 / 13 m/s (until 2026-12-09: 3 / 10; 7.5 / 15 for a few hours that day: too soft, owner) | closing speed from which a face contact's gain rises to `YAW_GAIN` (a hard hit from behind may spin the car); lower: medium hits spin sooner |
 | `END_COS_LO` / `END_COS_HI` | 0.6 / 0.85 | \|cos\| of the normal's angle to the car's axis: side below, face above, blended between |
 | `REST_V_LO` / `REST_V_HI` | 0.5 / 2.0 m/s | closing speed below which a contact is resting (× `REST_SHARE`), full gain from the upper value |
 | `REST_SHARE` | 0.2 | share of the yaw gain of a resting contact; 1.0: two cars leaning on each other side by side in a corner build up (one turned by 26 … 51°) |
@@ -210,6 +210,8 @@ at 33 m/s and the AL2 left-hander at node 1383 at 0.85 × the AI's profile (29.7
 | 10 m/s | 6 / 5 → 1 / 1 | 38 / 18 → 4 / 2 | 3 / 128 → 2 / 16 | 33 / 33 → 7 / 22 | 82 / 77 → 16 / 16 |
 | 15 m/s | 17 / 12 → 17 / 12 | 279 / 134 → 214 / 164 (spins) | 4 / 188 → 4 / 175 | 78 / 98 → 79 / 95 | 141 / 131 → 145 / 134 (spins) |
 | 20 m/s | 104 / 29 → 113 / 29 | 294 / 343 → 309 / 335 (spins) | 4 / 119 → 4 / 32 | 109 / 130 → 111 / 137 | 171 / 158 → 179 / 162 (spins) |
+
+**Retuned the same day (owner, after driving it: rear bumps weakened a bit too much):** 0.15 and 6 / 13 m/s; the table above is the first setting (0.1, 7.5 / 15). The logged hit with the retuned values: 25° controls held, 19° AI driving (first setting 15 / 11°, before 128 / 86°); 0.17 with 5 / 12 m/s already gave 54 / 37°, so the range is narrow.
 
 Centred on the straight 0 everywhere; Viper into Viper the same picture (straight 1.2 m off at 10 m/s: 219 / 23 → 4 /
 2; 15 m/s: spins as before). The logged hit rebuilt: the AI's extra rotation 128 → 15° (controls held), 86 → 26° (AI

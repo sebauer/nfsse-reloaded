@@ -22,10 +22,10 @@ const BOUNCE_MIN_V := 1.0          # m/s closing speed below which there is no b
 const YAW_GAIN := 1.5              # x the yaw rate change a driving car (not a crash body) gets from an impulse on its side
 const YAW_GAIN_FRONT := 0.5        # ... on its side ahead of the centre (blended over +-SIDE_Z m along the car)
 const SIDE_Z := 0.5                # m
-const YAW_GAIN_END := 0.1          # ... on its front / rear face (a bump from behind) at a closing speed up to END_V_LO
+const YAW_GAIN_END := 0.15         # ... on its front / rear face (a bump from behind) at a closing speed up to END_V_LO
                                    # (was 0.25 until 2026-12-09, see yaw_gain "Softer face contacts")
-const END_V_LO := 7.5              # m/s closing speed up to which a face contact turns the car by YAW_GAIN_END only ... (was 3.0)
-const END_V_HI := 15.0             # ... rising to YAW_GAIN here (a hard hit from behind may spin the car) (was 10.0)
+const END_V_LO := 6.0              # m/s closing speed up to which a face contact turns the car by YAW_GAIN_END only ... (was 3.0)
+const END_V_HI := 13.0             # ... rising to YAW_GAIN here (a hard hit from behind may spin the car) (was 10.0)
 const REST_V_LO := 0.5             # m/s closing speed below which a contact is resting: REST_SHARE of the yaw gain ...
 const REST_V_HI := 2.0             # ... rising to the full gain here (a real hit)
 const REST_SHARE := 0.2             # (see yaw_gain)
