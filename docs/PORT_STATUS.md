@@ -133,7 +133,7 @@ after all car ticks, as the game does. Without an opponent (or on the test groun
 - **Yaw gain** (2026-12-08, owner's target: a light bump on the back only unsettles, a push on the side of the rear
   may turn the car round, light side contacts stay light, the hitter does not spin from a light bump), per car from
   where the contact is on it: on its **side** (normal across the car) behind the centre `YAW_GAIN`, ahead of it
-  `YAW_GAIN_FRONT` (blended over ±`SIDE_Z`); on its **front or rear face** (normal along the car) `YAW_GAIN_END`,
+  `YAW_GAIN_FRONT` (blended over ±`SIDE_Z`); on its **front or rear face** (normal along the car) `YAW_GAIN_END` (the front face since 2026-12-10 its own values, "The hitter pays"),
   rising to `YAW_GAIN` from `END_V_LO` to `END_V_HI` closing speed (a hard hit from behind may still spin the car);
   side and face blended by the normal's angle to the car's axis (|cos| `END_COS_LO` … `END_COS_HI`). Every gain ×
   `REST_SHARE` for a resting contact (closing speed below `REST_V_LO`, all of it from `REST_V_HI`): its push still
@@ -209,6 +209,8 @@ after all car ticks, as the game does. Without an opponent (or on the test groun
 | `KICK_UP` | 5.7 m/s | upward speed at the kick (`[0xa5c4]`) |
 | `SOUND_GATE` / `SOUND_GATE_ADD` / `SOUND_GATE_TICKS` | 0.4 / 0.5 / 10 | sound gate (`[0xa5d4]`, `[0xa5d0]`) |
 | `SHAKE_MAX` / `SHAKE_TICKS` | 10 / 0x1c | body shake amplitude and counters |
+
+(Since 2026-12-10 the values of the next paragraph hold for the rear face, the car that is hit; the front face has its own, see "The hitter pays".)
 
 **Softer face contacts (2026-12-09, owner: such bumps happen quickly; a collision like the one in his drive log should
 not spin a car so easily, even if it is physically right; with a light touch, no bumper cars).** The log (AL2 node
