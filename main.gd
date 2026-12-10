@@ -1313,7 +1313,7 @@ func _add_mixer_controls(box: VBoxContainer) -> void:
 		var sl := HSlider.new(); sl.min_value = 0; sl.max_value = SoundBuses.PERCENT_MAX; sl.step = 5
 		sl.focus_mode = Control.FOCUS_NONE; sl.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 		sl.size_flags_vertical = Control.SIZE_SHRINK_CENTER
-		sl.tooltip_text = "%s\n0 ... 200 %% of the level (100 %% = as designed, 200 %% = +6 dB, 0 = off); bus \"%s\"" % [g[2], bus]
+		sl.tooltip_text = "%s\n0 ... 200 %% of the level (100 %% = as designed, 200 %% = +6 dB, 0 = off; default %d %%); bus \"%s\"" % [g[2], int(g[3]), bus]
 		sl.value_changed.connect(func(v: float) -> void:
 			SoundBuses.set_group(bus, v)
 			label.text = "%s: %d %%%s" % [bus, int(v), "  (off)" if v <= 0.0 else "  (%+.1f dB)" % linear_to_db(v / 100.0)])
@@ -1322,10 +1322,10 @@ func _add_mixer_controls(box: VBoxContainer) -> void:
 		var row := HBoxContainer.new(); box.add_child(row)
 		row.add_child(label); row.add_child(sl)
 		sliders.append(sl)
-	var reset := Button.new(); reset.text = "Reset mixer (all groups 100 %)"; reset.focus_mode = Control.FOCUS_NONE
-	reset.tooltip_text = "Every group slider back to 100 % (the effects volume and the reverb stay)"
+	var reset := Button.new(); reset.text = "Reset mixer (defaults: 100 %, Road Noise 70 %)"; reset.focus_mode = Control.FOCUS_NONE
+	reset.tooltip_text = "Every group slider back to its default: 100 %, Road Noise 70 % (the effects volume and the reverb stay)"
 	reset.pressed.connect(func() -> void:
-		for sl: HSlider in sliders: sl.value = 100.0)
+		for k in sliders.size(): sliders[k].value = SoundBuses.GROUPS[k][3])
 	box.add_child(reset)
 
 func _section(box: VBoxContainer, title: String) -> VBoxContainer:

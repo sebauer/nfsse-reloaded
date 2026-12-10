@@ -2,7 +2,7 @@
 ## SoundLogic: which sample, target volume and pitch per physics tick) played on Godot voices: one
 ## AudioStreamPlayer3D per sound on the car's drawn body (this node is a child of it: +x = left, +z = forward), the
 ## listener is the main camera, so distance, direction and Doppler are Godot's in every view, also for the player's
-## own car. The voices sit on the buses of sound_buses.gd (Player / Opponent Engine, Tyres, FX; Ambient).
+## own car. The voices sit on the buses of sound_buses.gd (Player / Opponent Engine, Tyres, FX; Ambient; Road Noise = the wind voice).
 ##   engine on / off   slots 1 / 2 of the car's bank, at the engine (front, mid or rear: ENGINE_Z)
 ##   wind              slot 41, wind / road noise, above the cabin
 ##   front / rear      tyre squeal per axle (42 / 43, gravel 38 / 40); the cockpit front squeal on the side the game
@@ -123,7 +123,7 @@ func _init(player := true) -> void:
 	var fx := SoundBuses.PLAYER_FX if player else SoundBuses.OPPONENT_FX
 	var engine_pos := Vector3(0.0, ENGINE_Y, ENGINE_Z_DEFAULT)
 	engine_on = _voice("engine_on", engine_pos, eng); engine_off = _voice("engine_off", engine_pos, eng)
-	wind = _voice("wind", WIND_POS, SoundBuses.AMBIENT)
+	wind = _voice("wind", WIND_POS, SoundBuses.ROAD_NOISE)
 	front = _voice("front", FRONT_POS, tyres); rear = _voice("rear", REAR_POS, tyres)
 	horn_voice = _voice("horn", HORN_POS, fx)
 	for k in ONE_SHOT_VOICES: pool.append(_voice("shot%d" % k, CRASH_POS, fx))

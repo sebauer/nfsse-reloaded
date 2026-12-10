@@ -552,7 +552,7 @@ static reading, not checked by emulation or in the game.
 
 - [x] New sound system (the owner, 2026-12-09: "Altkram rauswerfen"): the game's logic kept (`sound_logic.gd`, frozen by
   `verify/sound_logic.gd`), the 16-channel mixer replaced by Godot: every car's voices in 3D (the player's too),
-  buses Player / Opponent Engine, Tyres, FX, Ambient with panel sliders and `--vol-<group>=`, tunnel reverb, cabin
+  buses Player / Opponent Engine, Tyres, FX, Ambient, Road Noise (default 70 %, 2026-12-09) with panel sliders and `--vol-<group>=`, tunnel reverb, cabin
   low-pass, distance low-pass, Doppler, one-shot pool (docs/SOUND.md). The mixer-channel EXE comparisons of
   `verify/emu/sound.py` were retired with it. Open: **tune by ear** (docs/SOUND.md section 6: levels of the groups,
   `REF_DISTANCE`, the reverb, the cabin cutoff, voice positions, `OPPONENT_SQUEAL_DB`); nothing of it is

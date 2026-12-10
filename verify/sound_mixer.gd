@@ -1,7 +1,8 @@
 extends SceneTree
 # The buses and mixer sliders (sound_buses.gd, docs/SOUND.md section 2), headless: values only, nothing is heard.
-# 1. Layout: SFX sends to Master, every group to SFX; the voices of the player's and an opponent's CarSound sit on
-#    their groups' buses.
+# 1. Layout: SFX sends to Master, every group (8, Road Noise next to Ambient) to SFX; the voices of the player's and an
+#    opponent's CarSound sit on their groups' buses (wind on Road Noise, roadside on Ambient). Defaults: every group
+#    100 % = 0 dB except Road Noise 70 % = -3.10 dB; --vol-road-noise=<percent> is parsed (apply_cmdline).
 # 2. A group at 0 % is muted (silent), 50 / 100 / 200 % = -6 / 0 / +6 dB; the effects volume 0 mutes SFX, 127 = 0 dB.
 # 3. The cabin low-pass on the opponent groups follows the player's cockpit view; the tunnel reverb is on with the full
 #    wet level after REVERB_FADE in AL1's tunnel and off again on the open road.
@@ -10,7 +11,8 @@ extends SceneTree
 #    level (the cockpit voices: no near boost, no clamp) and next to no distance shelf, one at 2 x REF_DISTANCE at -6.02 dB
 #    with Godot's shelf at (1 - distance gain) x FILTER_DB; SFX carries the +3.01 dB pan-law amplifier; seat_x moves
 #    the voice set sideways.
-# 4. main.gd's Sound section: one slider per group drives its bus live, "Reset mixer" puts them back to 100 %, and the
+# 4. main.gd's Sound section: one slider per group drives its bus live, "Reset mixer" puts them back to their defaults
+#    (100 %, Road Noise 70 %), and the
 #    command line default (run with -- --vol-ambient=50) is applied.
 #   Godot --headless --path . -s res://verify/sound_mixer.gd -- --vol-ambient=50
 var main: Node
@@ -30,9 +32,22 @@ func _muted(b: StringName) -> bool:
 
 func _initialize() -> void:
 	SoundBuses.ensure()
-	var layout := AudioServer.get_bus_send(AudioServer.get_bus_index(SoundBuses.SFX)) == &"Master"
+	var layout := AudioServer.get_bus_send(AudioServer.get_bus_index(SoundBuses.SFX)) == &"Master" \
+			and SoundBuses.GROUPS.size() == 8 and SoundBuses.GROUPS[6][0] == SoundBuses.AMBIENT \
+			and SoundBuses.GROUPS[7][0] == SoundBuses.ROAD_NOISE
+	var defaults := true
 	for g: Array in SoundBuses.GROUPS:
 		layout = layout and AudioServer.get_bus_send(AudioServer.get_bus_index(g[0])) == SoundBuses.SFX
+		var want := 70.0 if g[0] == SoundBuses.ROAD_NOISE else 100.0
+		defaults = defaults and SoundBuses.group(g[0]) == want and absf(_db(g[0]) - linear_to_db(want / 100.0)) < 0.001 \
+				and not _muted(g[0])
+	var road_db := _db(SoundBuses.ROAD_NOISE)
+	SoundBuses.apply_cmdline(PackedStringArray(["--vol-road-noise=40"]))
+	var road_cli := is_equal_approx(SoundBuses.group(SoundBuses.ROAD_NOISE), 40.0)
+	SoundBuses.reset_groups()
+	defaults = defaults and absf(road_db + 3.098) < 0.01 and road_cli and SoundBuses.group(SoundBuses.ROAD_NOISE) == 70.0
+	_check("defaults", defaults, "Road Noise default %.2f dB (70 %%), others 0 dB; --vol-road-noise=40 parsed %s, reset to 70 %%" % [
+			road_db, road_cli])
 	var car := CarModel.new(); car.start_in_gear = true
 	car.load_pbs(JSON.parse_string(FileAccess.get_file_as_string("res://cars/DVIPER.json")))
 	var road := TrackRoad.load_json("res://tracks/AL1/AL1_road.json")
@@ -40,10 +55,10 @@ func _initialize() -> void:
 	var me := CarSound.new(); root.add_child(me); me.car = car; me.load_car("DVIPER")
 	var opp := CarSound.new(false); root.add_child(opp); opp.car = car; opp.load_car("DVIPER")
 	var buses_ok := me.engine_on.player.bus == SoundBuses.PLAYER_ENGINE and me.front.player.bus == SoundBuses.PLAYER_TYRES \
-			and me.pool[0].player.bus == SoundBuses.PLAYER_FX and me.wind.player.bus == SoundBuses.AMBIENT \
+			and me.pool[0].player.bus == SoundBuses.PLAYER_FX and me.wind.player.bus == SoundBuses.ROAD_NOISE \
 			and me.roadside.player.bus == SoundBuses.AMBIENT and opp.engine_off.player.bus == SoundBuses.OPPONENT_ENGINE \
 			and opp.rear.player.bus == SoundBuses.OPPONENT_TYRES and opp.pool[0].player.bus == SoundBuses.OPPONENT_FX \
-			and opp.wind.player.bus == SoundBuses.AMBIENT
+			and opp.wind.player.bus == SoundBuses.ROAD_NOISE
 	_check("layout", layout and buses_ok, "%d buses" % AudioServer.bus_count)
 	# 2. levels
 	var g := SoundBuses.PLAYER_TYRES
@@ -51,7 +66,8 @@ func _initialize() -> void:
 	SoundBuses.set_group(g, 50.0); var half := _db(g)
 	SoundBuses.set_group(g, 200.0); var dbl := _db(g)
 	SoundBuses.reset_groups()
-	var levels := zero and absf(half + 6.02) < 0.01 and absf(dbl - 6.02) < 0.01 and _db(g) == 0.0 and not _muted(g)
+	var levels := zero and absf(half + 6.02) < 0.01 and absf(dbl - 6.02) < 0.01 and _db(g) == 0.0 and not _muted(g) \
+			and absf(_db(SoundBuses.ROAD_NOISE) - linear_to_db(0.7)) < 0.001
 	SoundBuses.set_master(0); var m0 := _muted(SoundBuses.SFX)
 	SoundBuses.set_master(127); var m127 := _db(SoundBuses.SFX)
 	_check("levels", levels and m0 and absf(m127) < 0.001,
@@ -130,7 +146,8 @@ func _process(_d: float) -> bool:
 			follow = follow and _muted(g[0])
 		reset.pressed.emit()
 		for g: Array in SoundBuses.GROUPS:
-			follow = follow and _db(g[0]) == 0.0 and not _muted(g[0]) and (sliders[g[0]] as HSlider).value == 100.0
+			follow = follow and absf(_db(g[0]) - linear_to_db(g[3] / 100.0)) < 0.001 and not _muted(g[0]) \
+					and (sliders[g[0]] as HSlider).value == g[3]
 	_check("panel", follow and cli, "%d group sliders, reset button %s, --vol-ambient=50 applied %s" % [sliders.size(), reset != null, cli])
 	print("sound_mixer: PASS" if ok else "sound_mixer: FAIL")
 	quit(0 if ok else 1)

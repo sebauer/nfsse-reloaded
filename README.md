@@ -62,7 +62,7 @@ float port of the original car physics, and draws them with modern lighting, sha
   stick and triggers) acts directly, without the original's ramps (the keyboard keeps them).
 - **Sound:** the original's sound logic (which sample plays when, how loud, at which pitch) on a modern output:
   every car in 3D with distance, direction and Doppler (your own car too, also in the cockpit), a tunnel reverb,
-  a mixer with sliders per group (engines, tyres, effects, ambient; yours and the opponents' apart) and smoother
+  a mixer with sliders per group (engines, tyres, effects, ambient, road noise; yours and the opponents' apart) and smoother
   transitions than the original (e.g. when entering and leaving tunnels).
 
 Details on what is original behaviour and what is added: [docs/GRAPHICS.md](docs/GRAPHICS.md),

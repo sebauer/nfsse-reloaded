@@ -33,13 +33,20 @@ Master
     ├ Opponent Tyres    the opponents' squeal                            (+ cabin low-pass)
     ├ Player FX         shift, horn, wall / prop / landing / crash-mode one-shots, car-to-car hits
     ├ Opponent FX       the opponents' one-shots and horn                (+ cabin low-pass)
-    └ Ambient           wind / road noise (every car), roadside loop, TR6 tunnel / bridge sounds
+    ├ Ambient           roadside loop, TR6 tunnel / bridge sounds
+    └ Road Noise        wind / road noise (slot 41, the `wind` voice of every car: player and opponents), default 70 %
 ```
 
 Group sliders: 0..200 % of linear amplitude (100 % = 0 dB = the mix as designed, 200 % = +6 dB, 50 % = -6 dB,
 0 % = muted), default 100 %, live, a Reset button, the dB shown in the label. Command line defaults:
 `--vol-player-engine=`, `--vol-opponent-engine=`, `--vol-player-tyres=`, `--vol-opponent-tyres=`,
-`--vol-player-fx=`, `--vol-opponent-fx=`, `--vol-ambient=` (percent).
+`--vol-player-fx=`, `--vol-opponent-fx=`, `--vol-ambient=`, `--vol-road-noise=` (percent).
+
+**Road Noise: the one default that is not 100 %.** Its default is 70 % (-3.1 dB; the fourth field of
+`SoundBuses.GROUPS`, also what "Reset mixer" returns to): the owner found the wind / road noise too loud against the
+rest at 100 % (2026-12-09, by ear) and wanted it at 60..75 % with the rest of the Ambient group unchanged, so the
+`wind` voice got its own bus. Only the bus level changes: the logic (slot 41 volume / pitch, the tunnel crossfade and
+wind fade) is untouched, the tunnel reverb still sits on SFX behind it.
 
 **Tyres: one slider per side (Player Tyres / Opponent Tyres), not one shared.** Consumer racing games usually
 offer only Master / Music / Effects (sometimes Engine); sims split by category (engine, tyres, wind, surfaces)
@@ -120,7 +127,7 @@ Measured after the fix (movie writer, `--track=AL1 --seg=60 --speed=140`, DVIPER
 
 Per group in the cockpit: every player voice is within `REF_DISTANCE` of the eye, so its level is the logic's
 (output stage test tone: -20.0 dB in, -20.04 / -20.02 / -20.07 dB out at 1.49 / 0.55 / 2.5 m): Player Engine and
-Ambient wind centred = the old build exactly; Player Tyres (rear centred, front panned by the lateral acceleration) and
+Road Noise wind centred = the old build exactly (at 100 %; its default 70 % is -3.1 dB below); Player Tyres (rear centred, front panned by the lateral acceleration) and
 Player FX (shift a little right, wall crash from its side, crash centred) equal at the centre, up to +2 dB on the near
 ear when panned (above). Outside views: the chase near camera (engine 5.5 m) is within 6 m (0 dB; the game had
 about -1.2 dB there by its 32 m linear law), the far one (7.9 m) -2.4 dB (game -2.1 dB).
@@ -160,7 +167,7 @@ takes the player's bridge rule (pitch swing, no 6 / 10 on bridges; it had x 6 / 
 crossfade (`smooth_tunnel`; it switched hard). A logic change that is meant: `-- --write`, and say so in the commit.
 
 Other checks: `verify/sound_mixer.gd` (bus layout, 0 % = muted, dB per percent, cabin filter, the reverb in AL1's
-tunnel, the output stage calibration, the panel's sliders and Reset, `--vol-ambient=`), `verify/tunnel_fade.gd` (the smooth tunnel crossfade and
+tunnel, the output stage calibration, the panel's sliders and Reset, the Road Noise default 70 %, `--vol-ambient=`, `--vol-road-noise=`), `verify/tunnel_fade.gd` (the smooth tunnel crossfade and
 the reverb's wet ramp), `verify/opponent_sound.gd` (banks, crossfade, squeal, pool, horn, the voices under main.gd's
 bodies, the listener), `verify/sound_smoke.gd`. All headless: values only, **nothing is heard**; the levels, the
 reverb, the filters and the 3D placement are tuned by ear.
@@ -174,7 +181,7 @@ their result is what the reference above froze.
 | where | knob | default | what it does |
 |---|---|---|---|
 | panel | Sound effects volume | 100 / 127 | the game's option: SFX bus, master of every group (linear) |
-| panel / `--vol-<key>=` | group sliders (`SoundBuses.GROUPS`) | 100 % | per bus, 0..200 % of linear amplitude |
+| panel / `--vol-<key>=` | group sliders (`SoundBuses.GROUPS`) | 100 %, Road Noise 70 % | per bus, 0..200 % of linear amplitude |
 | panel | Tunnel reverb, wet | on, 0.30 | `SoundBuses.reverb_on` / `reverb_wet` (default `REVERB_WET`) |
 | panel | Smooth tunnel sound, fade | on, 0.25 s | `SoundLogic.smooth_tunnel` / `tunnel_fade`: the wind / TR6 shot crossfade at portals |
 | `sound_buses.gd` | `REVERB_ROOM_SIZE`, `REVERB_DAMPING`, `REVERB_SPREAD`, `REVERB_HIPASS`, `REVERB_PREDELAY_MS`, `REVERB_PREDELAY_FEEDBACK` | 0.6, 0.6, 1.0, 0.15, 35 ms, 0.25 | character of the tunnel reverb |

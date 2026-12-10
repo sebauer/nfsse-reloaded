@@ -1,6 +1,7 @@
 ## The audio buses of NFSSE Reloaded (docs/SOUND.md section 2), created once at runtime on the AudioServer:
 ##   Master <- SFX ("Sound effects volume", the tunnel reverb, the 3D pan-law amplifier PAN_LAW_DB) <- Player Engine,
-##   Opponent Engine, Player Tyres, Opponent Tyres, Player FX, Opponent FX, Ambient (the group sliders, 0..200 %).
+##   Opponent Engine, Player Tyres, Opponent Tyres, Player FX, Opponent FX, Ambient, Road Noise (the group sliders,
+##   0..200 %; default 100 %, Road Noise 70 %: see GROUPS).
 ## The opponent groups carry a low-pass that is on while the player listens from inside the cabin (cockpit views).
 ## Static: one mixer for the whole program; car_sound.gd puts its voices on these buses, main.gd's Sound section
 ## drives the sliders.
@@ -15,15 +16,19 @@ const OPPONENT_TYRES := &"Opponent Tyres"
 const PLAYER_FX := &"Player FX"
 const OPPONENT_FX := &"Opponent FX"
 const AMBIENT := &"Ambient"
-## The groups in panel order: bus, command line key (--vol-<key>=<percent>), tooltip.
+const ROAD_NOISE := &"Road Noise"
+## The groups in panel order: bus, command line key (--vol-<key>=<percent>), tooltip, default (%).
+## Every default is 100 % (the mix as designed) except Road Noise: 70 % (-3.1 dB), the owner's choice by ear
+## (2026-12-09: the wind / road noise was too loud against the rest at 100 %).
 const GROUPS: Array = [
-	[PLAYER_ENGINE, "player-engine", "Your car's engine (on- and off-throttle loops)"],
-	[OPPONENT_ENGINE, "opponent-engine", "The opponents' engines"],
-	[PLAYER_TYRES, "player-tyres", "Your car's tyre squeal (front and rear axle, gravel)"],
-	[OPPONENT_TYRES, "opponent-tyres", "The opponents' tyre squeal (already 6 dB below yours at 100 %: CarSound.OPPONENT_SQUEAL_DB)"],
-	[PLAYER_FX, "player-fx", "Your car's one-shots: shift, horn, wall / roadside object / landing / crash, car-to-car hits"],
-	[OPPONENT_FX, "opponent-fx", "The opponents' crashes, landings and horn"],
-	[AMBIENT, "ambient", "Wind / road noise (every car), roadside loops, the TR6 tunnel and bridge sounds"],
+	[PLAYER_ENGINE, "player-engine", "Your car's engine (on- and off-throttle loops)", 100.0],
+	[OPPONENT_ENGINE, "opponent-engine", "The opponents' engines", 100.0],
+	[PLAYER_TYRES, "player-tyres", "Your car's tyre squeal (front and rear axle, gravel)", 100.0],
+	[OPPONENT_TYRES, "opponent-tyres", "The opponents' tyre squeal (already 6 dB below yours at 100 %: CarSound.OPPONENT_SQUEAL_DB)", 100.0],
+	[PLAYER_FX, "player-fx", "Your car's one-shots: shift, horn, wall / roadside object / landing / crash, car-to-car hits", 100.0],
+	[OPPONENT_FX, "opponent-fx", "The opponents' crashes, landings and horn", 100.0],
+	[AMBIENT, "ambient", "Roadside loops, the TR6 tunnel and bridge sounds", 100.0],
+	[ROAD_NOISE, "road-noise", "Wind / road noise of every car (yours and the opponents'). Default 70 % (-3.1 dB), the only group not at 100 %: at 100 % it was too loud against the rest", 70.0],
 ]
 const OUTSIDE_GROUPS: Array = [OPPONENT_ENGINE, OPPONENT_TYRES, OPPONENT_FX]   # muffled inside the cabin
 const PERCENT_MAX := 200.0
@@ -67,7 +72,8 @@ static func ensure() -> void:
 	AudioServer.add_bus_effect(sfx, amp, 1)
 	for g: Array in GROUPS:
 		var i := _add(g[0], SFX)
-		percent[g[0]] = 100.0
+		percent[g[0]] = g[3]
+		AudioServer.set_bus_volume_db(i, linear_to_db(g[3] / 100.0))
 		if g[0] in OUTSIDE_GROUPS:
 			var lp := AudioEffectLowPassFilter.new()
 			lp.cutoff_hz = CABIN_CUTOFF_HZ
@@ -99,11 +105,17 @@ static func set_group(name: StringName, pct: float) -> void:
 
 static func group(name: StringName) -> float:
 	ensure()
-	return float(percent.get(name, 100.0))
+	return float(percent.get(name, default_percent(name)))
 
-## Every group back to 100 %.
+## A group's default (GROUPS: 100 %, Road Noise 70 %).
+static func default_percent(name: StringName) -> float:
+	for g: Array in GROUPS:
+		if g[0] == name: return g[3]
+	return 100.0
+
+## Every group back to its default.
 static func reset_groups() -> void:
-	for g: Array in GROUPS: set_group(g[0], 100.0)
+	for g: Array in GROUPS: set_group(g[0], g[3])
 
 ## The game's effects volume (0..127, linear as the game scaled its 0..127 volumes): the SFX bus. 0 = silent.
 static func set_master(fx: int) -> void:
