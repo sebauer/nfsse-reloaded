@@ -422,8 +422,16 @@ func _setup_input() -> void:
 		for k in map[action]:
 			var e := InputEventKey.new(); e.physical_keycode = k
 			InputMap.action_add_event(action, e)
-	var hb := InputEventJoypadButton.new(); hb.button_index = JOY_BUTTON_A
-	InputMap.action_add_event("handbrake", hb)
+	# gamepad (Xbox layout; stick and triggers are read directly in _input_axis): A handbrake, B shift up, X shift down,
+	# Y view, right stick down = look back (held), R3 = horn
+	var pad_buttons := {"handbrake": JOY_BUTTON_A, "shift_up": JOY_BUTTON_B, "shift_down": JOY_BUTTON_X,
+		"view": JOY_BUTTON_Y, "horn": JOY_BUTTON_RIGHT_STICK}
+	for action in pad_buttons:
+		var pe := InputEventJoypadButton.new(); pe.button_index = pad_buttons[action]
+		InputMap.action_add_event(action, pe)
+	var lb := InputEventJoypadMotion.new(); lb.axis = JOY_AXIS_RIGHT_Y; lb.axis_value = 1.0   # stick down = positive
+	InputMap.action_add_event("look_back", lb)
+	InputMap.action_set_deadzone("look_back", 0.5)
 
 func _build_world() -> void:
 	var we := WorldEnvironment.new()

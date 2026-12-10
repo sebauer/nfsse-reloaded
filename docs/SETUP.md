@@ -67,7 +67,7 @@ line -> debug text + FPS line + frame-time graph, text + FPS line at startup), `
 the tachometer, open roads as a tall strip, circuits as a compact square, start / finish marked; every car a small dot in
 the game's map colour of its race slot (player red, opponent yellow; hud.gd MAP_SLOT_COLOURS), the player with a
 white ring; the nearest opponent ahead and behind gets its gap along the road in m and its speed in km/h), `F8` = the game's HUD (the game's HUD
-key), `M` = the game's map on / off (every view, as the game's map key), `W` = drive log armed on / off (README "Drive log"), `Q` = a marker in the drive log (only while recording; docs/AI_DRIVER.md "Drive log"), gamepad (left stick, triggers, A = handbrake). `P` is kept free for the game's pause (not ported yet).
+key), `M` = the game's map on / off (every view, as the game's map key), `W` = drive log armed on / off (README "Drive log"), `Q` = a marker in the drive log (only while recording; docs/AI_DRIVER.md "Drive log"), gamepad (left stick = steering, RT / LT = throttle / brake, A = handbrake, B / X = shift up / down, Y = view, right stick down = look back, R3 = horn). `P` is kept free for the game's pause (not ported yet).
 The graph shows the frame times of the last 5 s (green up to 60 FPS, yellow up to 30 FPS, red above, scale
 40 ... 100 ms, clipped spikes with a red cap); the FPS line averages over the last second and adds the worst frame
 and the physics ticks (30 Hz) per drawn frame.
