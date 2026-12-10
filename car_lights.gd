@@ -236,6 +236,7 @@ func setup(m: CarMesh, with_spots := true, prop_shadows := true) -> void:
 			s.position = Vector3(fp.x * sx, fp.y, maxf(fp.z, bb.end.z) + HEAD_AHEAD)
 			s.basis = Basis.looking_at(Vector3(0, 0, 1))            # -z of the light along the car's +z
 			s.light_color = HEAD_COLOR; s.light_specular = HEAD_SPECULAR   # also the track shader's headlight mark
+			s.light_cull_mask = ~Cockpit.PROBE_SUN_LAYER   # not on the cockpit probe's "sun" quad (cockpit.gd)
 			s.spot_angle = HEAD_ANGLE; s.spot_angle_attenuation = HEAD_ANGLE_ATT; s.spot_attenuation = HEAD_DECAY
 			s.light_projector = profile
 			s.shadow_enabled = true; s.shadow_caster_mask = CarMesh.CAR_LAYER | HEAD_SHADOW_LAYER
@@ -250,6 +251,7 @@ func setup(m: CarMesh, with_spots := true, prop_shadows := true) -> void:
 	rear.position = Vector3(0, tp.y, minf(tp.z, bb.position.z) - REAR_AHEAD)
 	rear.basis = Basis.looking_at(Vector3(0, -sin(deg_to_rad(REAR_PITCH_DEG)), -cos(deg_to_rad(REAR_PITCH_DEG))))
 	rear.light_color = REAR_COLOR; rear.light_specular = 0.2
+	rear.light_cull_mask = ~Cockpit.PROBE_SUN_LAYER
 	rear.spot_range = REAR_RANGE; rear.spot_angle = REAR_ANGLE; rear.spot_angle_attenuation = 1.0
 	rear.shadow_enabled = false; rear.visible = false
 	add_child(rear)

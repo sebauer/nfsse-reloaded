@@ -221,6 +221,7 @@ func _ready() -> void:
 		l.shadow_enabled = false; l.visible = false; l.light_energy = 0.0
 		l.light_specular = 0.5
 		l.shadow_caster_mask = CarMesh.CAR_LAYER       # only the car casts (car_shadows)
+		l.light_cull_mask = ~Cockpit.PROBE_SUN_LAYER   # the cockpit probe's "sun" quad: lamps = "all" - "sun" (cockpit.gd)
 		l.shadow_bias = SHADOW_BIAS; l.shadow_normal_bias = SHADOW_NORMAL_BIAS; l.shadow_blur = SHADOW_BLUR
 		l.shadow_opacity = 0.0
 		add_child(l); pool.append(l)

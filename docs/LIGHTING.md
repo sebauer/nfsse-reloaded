@@ -58,11 +58,17 @@ panel rows) is `scene_light.gd` (`SceneLight`, main.gd `scene_light`), the track
  post            SceneLight.apply_post(): haze = exponential depth fog (density LS.haze × "Haze", colour = horizon skyline
                  or LS.haze_color, sky not fogged); bloom = glow of everything above GLOW_HDR_THRESHOLD
                  (intensity GLOW_INTENSITY × LS.bloom × "Bloom"), then the linear tonemapper (exposure 1)
+   ▼
+ cockpit         cockpit.gd (section 1.9): the 2D dashboard of camera mode 0 × the light measured by a probe in the
+                 scene above (two white quads before the driver's eye in a 32 x 16 SubViewport: sun with shadows,
+                 ambient, pool and car lights), normalised to the track's standard daylight, at most 1,
+                 compressed to 1 - range × (1 - light) ("Cockpit light range", default 0.45)
 ```
 
 Per frame (`main.gd` `_tunnel_light`): tunnel darkness of the camera (`TrackModes.tunnel_dark` ->
 `scene_light.set_tunnel_dark`, 1.1.1), tunnel amount of the camera (`TrackModes.tunnel_amount`) ->
-`track_lights.update` (pool assignment, fades, energies) -> `car_mesh.set_daylight(1 - tunnel)` ->
+`track_lights.update` (pool assignment, fades, energies) -> `cockpit.update_light` (the dashboard's light, 1.9;
+only with a dashboard export loaded) -> `car_mesh.set_daylight(1 - tunnel)` ->
 `track_lights.car_lights(car position)` -> `car_mesh.set_lights` (reflection uniforms) ->
 `track_lights.car_shadows(car position + 0.7 m up)` (which pool lights cast the car's shadow).
 On a track change (main.gd `_on_track_selected`): `scene_light.start_track` (sun sliders reset, sun turned before the
@@ -593,6 +599,113 @@ texture chosen by hand where the "light" texels are not the headlamps (pop-up ca
 reason in `note`; tail = the brake-lights mask's texels. Table: GRAPHICS.md "Car lights". `--write` regenerates the
 file, without it the verify compares (1 cm) and checks symmetry, front / rear quarter and bounds.
 
+### 1.9 Cockpit light (cockpit.gd, 2026-12-09; measured since 2026-12-10)
+
+Reloaded only: the game draws the cockpit view's dashboard (`cockpit.gd`, 2D art from the DASH archives, painted in
+daylight) at full brightness on every track, in tunnels and at night. Reloaded multiplies it with the light **measured**
+at the driver's place (`Cockpit.update_light`, per frame from main.gd `_tunnel_light` right after
+`track_lights.update`; the art is drawn with `draw_texture(..., modulate)`). Until 2026-12-10 the light was a
+heuristic (scene formula, a roof by the camera node's mode with a 0.25 s low-pass, a sum over the pool lights with
+its own falloff and attack / release); in the game it reacted too slowly and knew no bridge, building or tree shadow.
+
+**Light probe** (`Cockpit._build_probe`):
+
+```
+quads    two matte white quads (StandardMaterial3D: albedo 1, Lambert, roughness 1, no specular, no fog, cast_shadow
+         off), PROBE_QUAD 0.1 m each, side by side; placed every frame at PROBE_POS (0, -0.25, 0.45) m in the
+         camera's frame (below and ahead of the eye: the top of the dashboard); normal = camera up tilted
+         PROBE_TILT_DEG 20° back towards the driver
+layers   "all" quad: PROBE_ALL_LAYER (render layer 18), lit by every light
+         "sun" quad: PROBE_SUN_LAYER (render layer 17), left out of the light_cull_mask of the pool lights
+         (track_lights.gd) and the car lights (car_lights.gd: headlights and rear light, every car): sun + ambient only
+         lamps = "all" - "sun" (per channel, at least 0)
+         the main camera, the mirror camera and the car's reflection probe leave both layers out of their cull mask
+viewport probe_vp: SubViewport PROBE_PX 32 x 16 (one quad per half), the main World3D, use_hdr_2d (linear values,
+         also above 1), positional shadow atlas 0 (pool / car light shadows only cast the cars; not needed here);
+         render_target_update_mode ALWAYS only while the cockpit view is shown and "Cockpit light" > 0, else
+         DISABLED (like the mirror)
+camera   orthographic, 0.16 x 0.08 m (inside both quads: no background pixel), 0.3 m in front of the quads along
+         their normal, near 0.05, far 0.6; cull mask PROBE_LAYERS | layer 1 (see the limits: Godot drops every
+         light whose own layer is not in the camera's mask; the lights are on layer 1)
+env      own Environment: black background, ambient source colour (colour and energy copied from the scene's
+         environment every frame, so the tunnel darkness 1.1.1 and the sliders count), linear tonemapper exposure 1,
+         no glow, no fog, no reflections: the pixel value is the light the quad gets
+read     RenderingServer.frame_post_draw -> RenderingDevice.texture_get_data_async of the probe texture (half
+         floats); the data arrives 2 frames later (Cockpit.probe_lag); per quad the mean of a 4 x 4 pixel grid
+         (PROBE_SAMPLES). get_image instead stalled the CPU until the GPU finished the frame (4.8 ms of an 8.9 ms
+         frame on an M4 Pro); it is used only without a RenderingDevice (Compatibility renderer)
+```
+
+What the quads show is Godot's own lighting at that spot: the sun with its shadow map (tunnel roofs, bridges,
+buildings, trees, other cars), the ambient, the pool lights (track lamps, tunnel lamps, fire barrels) and the car
+lights of every car. The own car does not shade it: its body is hidden in the cockpit view and casts no shadow (a
+roof of the own car is left out on purpose: only the surroundings count; the cabriolets would need their own rule).
+
+**Normalisation** (`Cockpit.probe_ref`): the measurement is divided by the luminance the unshadowed "sun" quad gets
+under the track's **standard** LIGHT_SCENE entry at default sliders, for the probe's current normal:
+
+```
+ref    = lum(ambient colour × ambient + sun colour × sun × max(n · to_sun, 0))        (Cockpit.probe_light)
+         ambient, sun = SceneLight.scene_light × scene_brightness, low-sun floor and shadow contrast as apply() does
+         them (standard entry, default sliders), to_sun from its sun_rot, n = the probe normal
+scene  = "sun" quad / ref, / max(1, its largest channel) × scene_factor                (never above the reference)
+scene_factor = LIGHT_SCENE "cockpit" of track / variant, else COCKPIT_DARK 0.75 in a "dark" scene, else 1
+lamps  = ("all" - "sun") / ref × "Cockpit lamp light"
+c      = scene + lamps;  c = lerp(grey of its luminance, c, COCKPIT_TINT 0.6);  c /= max(1, largest channel)
+c      = low-pass with PROBE_TAU (default 0: off)                                       (Cockpit.light_now)
+d      = lerp(white, c, "Cockpit light range") = 1 - range × (1 - c) per channel           (Cockpit.light_dash)
+         default range COCKPIT_RANGE 0.45: brightness and tint swing both shrink to 45 %
+dashboard, steering wheel frames, wheel parts over the gauges, gauge faces, speedometer digits, radar lights, gear
+lever:  × lerp(white, d, "Cockpit light")                                                (Cockpit.dash_mod)
+needles only (backlit):  × grey 1 - (1 - lum(d)) × COCKPIT_INSTR_DIM (0.15) × "Cockpit light"
+mirror (real 3D render), the border strips, the map / HUD:  unchanged
+```
+
+Why this reference: Godot's Lambert gives exactly `probe_light` (albedo 1: a directional light gives energy × N·L,
+the colour ambient its energy; measured on AL1 day: 0.8247 against 0.825, `verify/cockpit_light.gd --check-sun`), so
+on the standard variant in open sun the factor is 1 whatever the car's heading, and only what really takes light away
+lowers it: a shadow (sun part gone, the ambient stays), a tunnel (roof shadow plus the tunnel darkness), a variant
+with less light. The scene_factor stays as a mood knob the measurement cannot replace: TR4's night is lit by a 50°
+day sun (the probe measures daylight there), and on the T variants the low sun from behind falls almost square on
+the tilted probe (AL1 T measures 1.22 × the reference: capped at 1, then COCKPIT_DARK). The lamp part is not scaled
+by it; the lamps' measured light matches Godot's omni formula at the probe (`verify/cockpit_light.gd` column "pool").
+
+**Range compression** (2026-12-10): with the measured light used 1:1 (range 1) the dashboard swung from the full
+bitmap in the sun to 0.3 ... 0.5 in shadows and tunnels; in the game (Sebastian, CY1 / CY2) that span was far too
+wide. The light is therefore mapped linearly onto [1 - range, 1]: open sun stays exactly 1 (never brighter than the
+art), total darkness ends at 1 - range (0.55 at the default), and the tint left after COCKPIT_TINT shrinks by the
+same factor (warm lamps / evening sun keep 0.6 × 0.45 ≈ 27 % of their hue), so a sodium lamp only warms the art
+slightly. Linear rather than floor + gamma: it keeps the relations between shadow, tunnel and lamps, and range 1
+gives exactly the previous picture. Because dash_mod and instr_mod both derive from `d`, gauges, digits and the
+needles stay consistent (no lit rectangles). "Cockpit light" then fades d towards white on top.
+
+"Cockpit light" 0 = every modulate exactly white (`Color.WHITE.lerp(c, 0)`): the picture of before, pixel for pixel;
+the probe viewport is off then. Without a measurement (`--headless`: the dummy renderer has no textures, no probe is
+built; the 2 frames after the probe was switched on; `--cockpitprobe=0`) the "sun" part falls back to `probe_light`
+of the current scene light (the quad unshadowed, no lamps).
+
+Measured light c (luminance, before the range; dash at the default range 0.45 in brackets) (DVIPER, 1600x900,
+2026-12-10, `verify/cockpit_light.gd` through bg_godot, column "dash"): AL1 start day 1.00 (dash 1.00) (sun 0.999);
+CY1 bridge seg 498 in its shadow 0.49 (dash 0.77), seg 497 in the sun 1.00 (1.00); CY2 seg 589 (before the big
+tunnel) 1.00, seg 638/639 in the tunnel sun part 0.22 + lamps 0.24 = 0.45 (dash 0.75); TR4 seg 1008 (start line,
+globe lamps) 0.3 × 1.00 + lamps 0.36 = 0.66 (dash about 0.85, computed); TR4 without lamps (headless fallback, scene
+factor 0.3) 0.30 (dash 0.69); AL1 T start 0.65 (warm; dash about 0.84, computed). Driving into CY2's tunnel at 40 m/s the sun part drops 1.00 -> 0.485 from one probe frame
+to the next and the dashboard follows 2 frames later (the async read); TR4's tunnel lamps every ~9 m give a ripple of
+about ±0.05 at 40 m/s, no strobing.
+
+Cost: the probe viewport renders 2 quads at 32 x 16 pixels plus the sun's shadow map for its tiny frustum (few
+casters). Its CPU render time is 0.15 ... 0.20 ms per frame (RenderingServer.viewport_get_measured_render_time_cpu);
+the frame time stayed at the 120 Hz vsync cap with and without it (8.4 ... 8.5 ms, AL1); Metal reports no GPU time, so
+the GPU share is not measured (expected small). `--cockpitprobe=<n>` renders it every n-th frame (0 = off: fallback).
+
+Known limits: one light value for the whole dashboard (no hot spot of a lamp on the left); the probe sits at one
+point (a shadow edge crossing the dashboard switches it as a whole); the 2-frame read lag; probe viewports smaller
+than 32 x 16 lose pool lights in Godot's clustered light assignment (found at 16 x 8: dropouts of up to 60 % of the
+lamp light); the probe camera has to see layer 1 because Godot culls lights by the camera's cull mask against the
+light's own layers (with the probe layers alone only the ambient arrived), so track geometry inside the 0.55 m deep
+probe box would be drawn (only possible with the car inside a wall); the `"cockpit"` values and COCKPIT_DARK are
+untuned guesses.
+
 ## 2. Every knob
 
 Columns: where (file, identifier, line), default, range, effect, interactions, how to change, how to check.
@@ -758,6 +871,28 @@ Values per track: section 3.3.
 | Fade | `FADE_TIME` | 0.12 s | > 0 | on / off and brake fades | - | constant | `verify/car_lights.gd` section 3 |
 | Third brake lights | `lights/cars.json` `"brake_only"` (per car: texture, texel rect) | DVIPER, ANSX, MRX7, TSUPRA | - | 254 components inside a rect glow only when braking (1.8) | `car_mesh.gd` `brake_mask`, `LAMP_GLSL` tail_only | edit the file by hand (`--write` keeps it) | `verify/car_lights.gd` section 3b |
 | Lamp positions | `lights/cars.json` | measured (1.8) | - | where beams, lens glow and the rear light sit | overrides with a note per car | `verify/car_lights.gd -- --write` | `verify/car_lights.gd` section 1 |
+
+### 2.7 Cockpit light (cockpit.gd, scene_light.gd)
+
+| Knob | Where | Default | Range | Effect | Interactions | Change | Check |
+|---|---|---|---|---|---|---|---|
+| "Cockpit light" | `Cockpit.light_strength`, `Cockpit.add_controls` | 1.0 | 0 ... 1 (step 0.05) | × how far the dashboard follows the (range-compressed) light (1.9); 0 = the unlit art exactly, probe off | the label shows the measured light ("light") and what the dashboard gets ("dash"; ", no probe" on the fallback) | panel, `--cockpitlight=<k>` | screenshot `--cam=0` |
+| "Cockpit light range" | `Cockpit.range_k`, `COCKPIT_RANGE` | 0.45 | 0 ... 1 (step 0.05) | share of the measured swing (brightness and tint) the dashboard follows: dash = 1 - range × (1 - light); 0 = always the original art, 1 = the full measured light (before 2026-12-10). At 0.45: shadow 0.49 -> 0.77, CY2 tunnel 0.45 -> 0.75, TR4 night 0.30 -> 0.69, never below 0.55 | sun 1 stays 1; multiplies with "Cockpit light"; scales the tint left by `COCKPIT_TINT` | panel, `--cockpitrange=<k>` | `verify/cockpit_light.gd`, column "dash" |
+| "Cockpit lamp light" | `Cockpit.lamp_k` | 1.0 | 0 ... 2 (step 0.05) | × the measured lamp part ("all" - "sun" quad: pool and car lights); 1 = as measured | "Track lights" off or "Light strength" 0: no lamp part | panel, `--cockpitlamps=<k>` | drive past lamps (TR4, CY2 tunnel), column "lamps" |
+| Probe rate | `Cockpit.probe_every` | 1 | 0, 1, 2, ... | the probe renders every n-th frame; 0 = no probe (fallback: the unshadowed scene light) | n > 1: the light updates less often | `--cockpitprobe=<n>` | `verify/cockpit_light.gd --perf` |
+| Dark scene factor | `COCKPIT_DARK` | 0.75 | 0 ... 1 | × the sun / ambient part in a `"dark"` scene without its own `"cockpit"` (every T variant) | not the lamps | constant | screenshot of a T variant |
+| Scene factor per track | `LIGHT_SCENE` field `"cockpit"` (scene_light.gd) | TR3 0.6, TR4 0.3, TR7 0.65 (variants inherit) | 0 ... 1 | replaces `COCKPIT_DARK` / 1 for that scene | TR4's night is lit like a day (sun 50°), so it needs a low value | edit the table | screenshot |
+| Tint | `COCKPIT_TINT` | 0.6 | 0 ... 1 | share of the light's hue (evening sun, sodium lamps) | 0 = grey dimming only; "Cockpit light range" scales what is left (0.6 × 0.45 at the defaults) | constant | screenshot T variant |
+| Probe place | `PROBE_POS`, `PROBE_TILT_DEG` | (0, -0.25, 0.45) m, 20° | - | where the probe sits in the camera's frame (x right, y up, z forward) and how far its normal leans back from the camera's up towards the driver; more tilt: the sun from behind counts more, from ahead less (normalised away in daylight) | the reference uses the same normal | constant | `verify/cockpit_light.gd --check-sun` on AL1 |
+| Probe size | `PROBE_QUAD`, `PROBE_PX`, `PROBE_SAMPLES` | 0.1 m, 32 x 16, 4 | PROBE_PX not below 32 x 16 | quad edge, viewport size (one quad per half), sample grid per quad | smaller viewports lose pool lights (1.9 limits) | constant | column "lamps" against "pool" |
+| Low-pass | `PROBE_TAU` | 0 (off) | 0 ... 0.03 s | time constant on the final light; only against frame-to-frame flicker | adds lag on top of the 2-frame read | constant | drive log |
+| Instruments | `COCKPIT_INSTR_DIM` | 0.15 | 0 ... 1 | backlit needles dim this part of the dashboard's dimming, untinted | the steering wheel parts over the gauges dim like the dashboard | constant | screenshot at night |
+
+Check (needs a renderer, so through the workspace's bg_godot.sh, not `--headless`; not in `verify/run_all.sh`):
+`Godot --path <abs> -s res://verify/cockpit_light.gd -- --track=AL1 --cam=0 --check-sun` (PASS: the probe measures
+and its sun part equals the unshadowed formula); `--seg=<n> --v=<m/s> --time=<s>` logs a drive per frame (sun part,
+lamp part, light, "dash" = lum(dash_mod), the unshadowed "open" value and the omni formula's "pool"); `--stop-below=<f>` stops in the first
+shadow; `--perf` prints the probe's render time; `--png=<file>` a screenshot.
 
 ## 3. Per-track values
 

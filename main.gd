@@ -462,6 +462,7 @@ func _build_world() -> void:
 	skids = SkidMarks.new(); add_child(skids)
 
 	cam = Camera3D.new(); cam.fov = OLD_CAM_FOV; cam.far = 3000; add_child(cam)
+	cam.cull_mask &= ~Cockpit.PROBE_LAYERS        # the cockpit light probe is seen by its own camera only
 	# the listener of the opponents' 3D sounds (opponent_sound.gd): its velocity for their Doppler shift, per drawn
 	# frame as it moves in _process (the player's own sounds are 2D and unaffected)
 	cam.doppler_tracking = Camera3D.DOPPLER_TRACKING_IDLE_STEP
@@ -604,6 +605,7 @@ func _on_track_selected(i: int) -> void:
 	# the sun sliders back to the scene's values (or --sunelev / --sunheading), the sun turned to the scene's direction
 	# before the props: their sun-facing shadows are turned to it
 	scene_light.start_track(road.track_name if road != null else "", variant)
+	if cockpit != null: cockpit.reset_light()           # the cockpit light takes the new scene at once
 	var vdir := "%s/%s/var/%s" % [TRACK_DIR, road.track_name, variant] if road != null and variant != "" else ""
 	flat_root.visible = road == null
 	skids.clear()
@@ -1035,6 +1037,7 @@ func _build_cockpit() -> void:
 	add_child(mirror_vp)
 	mirror_cam = Camera3D.new(); mirror_cam.keep_aspect = Camera3D.KEEP_WIDTH
 	mirror_cam.fov = MIRROR_FOV_DEG; mirror_cam.far = 3000; mirror_vp.add_child(mirror_cam)
+	mirror_cam.cull_mask &= ~Cockpit.PROBE_LAYERS
 	cockpit.mirror_texture = mirror_vp.get_texture()
 
 func _build_ui() -> void:
@@ -1232,7 +1235,7 @@ func _build_ui() -> void:
 	for w: Control in [tun, fade_label, fade]: tun_row.add_child(w)
 	# the light groups (Reloaded only), in this order: section "Sun, shadows & exposure": sun shadow, sun, ambient,
 	# brightness, shadow contrast and low-sun shadow (scene_light.gd); section "Lights, glow & post": track lights
-	# (track_lights.gd), car lights (car_lights.gd), light glow and far glow
+	# (track_lights.gd), car lights (car_lights.gd), cockpit light (cockpit.gd), light glow and far glow
 	# (track_material.gd), bloom and haze (scene_light.gd)
 	scene_light.add_shadow_controls(sec_light)
 	scene_light.add_sun_controls(sec_light)
@@ -1241,6 +1244,7 @@ func _build_ui() -> void:
 	scene_light.add_shadow_contrast_control(sec_light)
 	TrackLights.add_controls(sec_lamps)
 	CarLights.add_controls(sec_lamps)
+	Cockpit.add_controls(sec_lamps)
 	track_mat.add_glow_control(sec_lamps)
 	scene_light.add_post_controls(sec_lamps)
 	_add_horizon_mirror_control(sec_scene)
@@ -2022,6 +2026,8 @@ func _tunnel_light(dt: float) -> void:
 	# lights of animated sprites (TR4's fire barrels) follow the frame the sprite shows (_animate_props)
 	track_lights.race_clock = race_start.clock; track_lights.anim_on = animated_props
 	track_lights.update(cam, seg, t, dt)
+	# Reloaded: the dashboard of the cockpit view takes the light measured by its probe (cockpit.gd)
+	if cockpit.loaded(): cockpit.update_light(dt, scene_light, cam)
 	if car_mesh != null:
 		car_mesh.set_daylight(1.0 - t)
 		# the track lights the car reflects: the pool lights with energy nearest to it (after their fades)
