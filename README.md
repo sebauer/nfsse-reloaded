@@ -25,18 +25,6 @@ float port of the original car physics, and draws them with modern lighting, sha
 - **A test bench.** Live sliders for every PBS value of a car, with export back to a PBS file, to tune and modernise driving.
 - **The reverse-engineering behind it** lives in [nfsse-toolkit](https://github.com/sebauer/nfsse-toolkit) (docs and Python tools).
 
-## Current state
-
-| Area | State |
-|---|---|
-| Car physics | Ported from the original |
-| Tracks | All open roads and circuits drive; road, walls, props and horizon follow the game |
-| Cars | 9 cars with 3D models, cockpit dashboards, engine and tyre sound |
-| Race logic | Start countdown, start camera, ends of the open roads (optional "race simulation") |
-| Views and HUD | The game's four views and its crash camera, race HUD, rear-view mirror |
-| Opponents | Stage 1: one AI opponent (`--opponent=<CAR>`) drives with the same physics, through the driver inputs only ([docs/AI_DRIVER.md](docs/AI_DRIVER.md)) |
-| Missing | More opponents, traffic, police, pause, results and other race modes (a minimal "Configure Race…" popup exists) |
-
 ## Improvements over the original
 
 - **Improved track appearance:** actual trackside lighting effects (street lamps, tunnel lights, burning oil barrels, neon lights, etc.) matching ambient lighting, fog, etc. to push for a much more atmospheric vibe and ambiance.
@@ -56,9 +44,25 @@ float port of the original car physics, and draws them with modern lighting, sha
 Details on what is original behaviour and what is added: [docs/GRAPHICS.md](docs/GRAPHICS.md),
 [docs/PORT_STATUS.md](docs/PORT_STATUS.md); all lighting knobs: [docs/LIGHTING.md](docs/LIGHTING.md).
 
+## Current state
+
+| Area | State |
+|---|---|
+| Car physics | modernized and ported to Godot, might need minimal fine tuning here and there |
+| Tracks | All tracks and variants imported and enhanced (see "Improvements" above). Adjustments to track geometry or other visibility reducing "tricks" are required due to the much higher visibility in Reloaded vs NFSSE classic. |
+| Cars | All cars completely ported, smaller adjustments to material maps still required. |
+| Race logic | Time attack and duell implemented with race countdown and start/finish. |
+| Views and HUD | All four views, crash camera and HUD are ported. HUD information and HUD modes (F8) still incomplete until all race modes are implemented. |
+| Opponents | One AI opponent with fully rewritten, modern AI implemented. ([docs/AI_DRIVER.md](docs/AI_DRIVER.md)) |
+| Missing | More opponents, traffic, police, pause, results, menu screens and other race modes (a minimal "Configure Race…" popup exists) |
+
 ## Known issues
 
-See [TODO.md](TODO.md) for the full list of known issues.
+The full list is in [TODO.md](TODO.md).
+
+## Further goals
+
+- Improved / upscaled car models, interior and textures
 
 ## Setup
 
