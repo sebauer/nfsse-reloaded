@@ -119,7 +119,7 @@ const LIGHT_SCENE := {
 	# light, the shadows) cool violet (0.93, 0.80, 1.0), each scaled to the preset's luminance (sun 0.917, ambient 0.949),
 	# so the brightness is unchanged. Channels above 1 are fine (light colour × energy).
 	"TR3/T": {"preset": "overcast", "dark": true, "head": 0.5, "sun_rot": Vector3(-6, -104, 0), "haze_color": Color(0.22, 0.21, 0.23),
-		"sun_color": Color(1.157, 0.833, 1.041), "ambient_color": Color(1.048, 0.902, 1.127)},
+		"sun_color": Color(1.036, 0.776, 0.948), "ambient_color": Color(0.951, 0.835, 1.023)},
 	"TR7/T": {"preset": "overcast", "dark": true, "head": 0.5, "sun_rot": Vector3(-18, -133, 0), "shadow_min": 0.0},  # keeps the flat overcast look (the author)
 }
 ## Shared presets of the variant entries (Reloaded, untuned). evening (sunsets: AL, CL, CY, TR6): a low warm sun,
