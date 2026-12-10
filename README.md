@@ -18,8 +18,8 @@ float port of the original car physics, and draws them with modern lighting, sha
 ## What it is
 
 - **The game's driving, re-implemented.** The car physics (tyre grip curves, friction circle, weight transfer, engine,
-  gearbox, ABS, traction control, handbrake, nitro, steering input) are ported in a way that makes Reloaded feel as
-  authentic as the original, while still adding a slightly more modern feel.
+  gearbox, ABS, traction control, handbrake, steering input) are ported to Godot physics in a way that makes Reloaded feel as
+  authentic as the original, while still adding a more modern feel.
 - **The game's tracks and cars.** All open roads and circuits load from your own game files, including road data,
   walls, shoulders, jumps, roadside props, animated props, tunnels and the horizon pictures.
 - **A test bench.** Live sliders for every PBS value of a car, with export back to a PBS file, to tune and modernise driving.
@@ -39,49 +39,26 @@ float port of the original car physics, and draws them with modern lighting, sha
 
 ## Improvements over the original
 
-- **Lighting and shadows:** a sun with soft shadows (the original draws everything unlit), tuned so that textures
-  keep their own colours; shadows for roadside props and the car; an ambient light per track with a live
-  "Ambient" slider (`--ambient=<k>`), a "Brightness" slider (`--brightness=<k>`: sun and ambient together) and a
-  "Shadow contrast" slider (`--shadowcontrast=<c>`, -1 ... 1: darker or weaker shadows, sunlit ground as bright as
-  before) and a "Low-sun shadow" floor (`--shadowmin=<d>`: low evening suns still cast visible shadows).
-- **Lit, glossy cars:** paint with clear coat, glass, chrome and rubber as separate materials, reflections of the
-  track's sky and scenery, a tunnel look, and every track light (tunnel and street lamps, fires, neon) mirrored in paint and glass.
-- **Tunnel lights and street lamps:** real lights at the lamps the original paints into its tunnel textures (CY1,
-  CY2, CY3, TR3, TR4, TR6), in each tunnel's own colour, and under every street lamp sprite (CL1, CY1-3, TR2, TR3,
-  TR4, TR7; subtle by day, strong at night), in TR4's burning oil barrels (flickering with the flames), along TR4's
-  barrier light tubes, in its blinking barrier flashers, neon signs (colour per frame) and magenta obelisks;
-  tunnels without painted lamps stay dark (switch "Track lights", `--nolights`).
-- **Glowing painted lights:** the lamps and light strips the original paints into its track textures (TR4's
-  barrier light tubes and obelisks, the tunnel lamps) and TR4's neon and flasher sprites glow; the car's paint and
-  glass reflect the painted ones ("Light glow" slider, `--glow=<k>`).
-- **Car model details:** real 3D tyres that roll and steer, wheel arches, a visual suspension (pitch, roll, heave
+- **Improved track appearance:** actual trackside lighting effects (street lamps, tunnel lights, burning oil barrels, neon lights, etc.) matching ambient lighting, fog, etc. to push for a much more atmospheric vibe and ambiance.
+- **Realistic shadows:** scenery around the track throws shadows, car shadows are realistically drawn based on all lighting sources.
+- **Car headlights:** cars now have actual headlights, which are always on on darker tracks or while driving in the evening or morning. Additionally, the headlights are light-sensing and turn on automatically when driving through tunnels.
+- **Cockpit lighting effects:** the car dashboard is no longer statically lit but reacts to the environment light.
+- **Reflective car paint:** material maps for each car differentiate between paint, trim and windows with different reflective properties, to show authentic reflections and lighting effects on the cars.
+- **Car model details:** actual 3D tires that roll and steer, including a visual suspension (pitch, roll, heave
   and landing rebound).
-- **Cameras and screen:** free orbit of the chase camera, any window size with the HUD spread over the width,
-  adjustable HUD scale.
-- **More precise steering:** a bug in the original's steering at high speed is fixed, and analog input (gamepad
-  stick and triggers) acts directly, without the original's ramps (the keyboard keeps them).
-- **Sound:** the original's sound behaviour is reproduced, with smoother transitions than the original engine
-  produced (e.g. when entering and leaving tunnels).
+- **Natively rendered, adjustable HUD:** instead of static graphics, the new HUD is rendered natively for a much smoother track map, sharper font, widescreen compatibility and an overall better and more modern look.
+- **More precise steering:** higher-resolution steering input instead of just a couple of steering steps.
+- **Sound:** actual 3D-calculated sound environment including reverb effects, Doppler, etc. Opponent cars now play actual engine sounds matching their RPM instead of the previous static sample.
+- **Modern racing AI:** modern AI to allow for more competitive racing against the opponents.
+- **Modernized physics:** modernized physics based on Godot's physics engine. While keeping the overall feel of NFSSE, the modern physics allow for more realistic behavior in car-to-car contacts and close racing.
+- **Look behind:** players can now look behind in cockpit and follow cam.
 
 Details on what is original behaviour and what is added: [docs/GRAPHICS.md](docs/GRAPHICS.md),
 [docs/PORT_STATUS.md](docs/PORT_STATUS.md); all lighting knobs: [docs/LIGHTING.md](docs/LIGHTING.md).
 
 ## Known issues
 
-The full list is [TODO.md](TODO.md). The most visible ones:
-
-- No opponents, traffic or police, no car-to-car collisions.
-- Lights (Reloaded's own, the game has none) are first values, not tuned in the game yet: the player car's
-  headlights come on in dark scenes and, with Auto, in tunnels; street lamps burn only in the dark scenes (TR3, TR4,
-  TR7, the T variants); tunnels without painted lamps (AL1, AL3, CL2, TR7, ...) are lit only by the headlights.
-- Some track glitches: vertical jitter over hill crests.
-- Double shadows at tunnel portals, depending on the sun's position: the game paints the roof's shadow into the
-  textures, and Reloaded's real sun shadow falls beside it (e.g. CY1). Removed under bridges and arches (CY1, CY2,
-  TR1, TR5); long tunnels keep their painted textures (toolkit `nfsse/painted_shadows.json`, docs/LIGHTING.md 1.1.1).
-- No particle effects (dust, tyre smoke, sparks); the engine sound of the bonus car TRAFC is off.
-- Developed on macOS (Apple silicon), also runs on Windows 11; Godot 4.7.
-- Retina Macs render at the logical window size (hi-DPI off, scaled up by macOS, slightly soft); on a slow GPU
-  lower "Render scale" in the game panel (`--renderscale=<f>`). Details: [docs/SETUP.md](docs/SETUP.md).
+See [TODO.md](TODO.md) for the full list of known issues.
 
 ## Setup
 
