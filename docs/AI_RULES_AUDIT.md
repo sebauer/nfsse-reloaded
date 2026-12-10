@@ -113,9 +113,9 @@ Every wish is covered: W-1 by P1 + P4; W-2 by P1 + P4; W-3 by P2 + P1; W-4 by P5
 the prices of P1; W-6 by the settings. Nothing is dropped silently; what changes meaning is listed here:
 
 Decisions for the owner:
-1. **W-3 reworded.** "Never lifts for a car alongside on a straight" becomes "slows only for a car in its way that has
-   the right of way, or when slowing gets it further". On a plain straight the result is the same; before a corner it
-   allows the tuck-in. Recommended.
+1. **W-3 stands** (owner, 2026-12-09): never lifts for a car alongside on a straight. Directly before a corner it may
+   drop in behind when that gets it further. In the build a lift beside a car comes from the yield only (the other
+   owns the road and the sides are about to touch); a tuck-in before a corner is not built as a move of its own.
 2. **Defending into a corner.** Either the door is held up to the braking point and that corner is entered tighter
    (its cost counted; recommended, it is what "dive inside at corner entry" needs), or defending happens on
    straights only.
@@ -184,3 +184,22 @@ When the owner reports "it did X, it should have done Y":
 4. Never: a timer that forbids a decision for some time, a flag that remembers what another car did, an exception
    for one track or one speed. These three shapes are what C1, C2 and C7 were made of.
 5. Every fix adds or changes one outcome check; a fix that needs a check of an internal value is a rule in disguise.
+
+## 5. Principle 3 changed (owner, 2026-12-09): aggression, and the exploit test
+
+P3 is now "avoid hits when possible, never by giving way first" (design document, section 2 and 4.6). Every rule of
+the build that can make the AI slow down, move away or drop a candidate, with what a player can do against it:
+
+| Rule | Backs off when | Player's lever | Verdict |
+|---|---|---|---|
+| follow speed | a car ahead overlaps the path's place where they meet | brake in front, weave in front | needed (never runs into a rear); costs 1.3 s / 2.3 s in the checks, the AI gets by |
+| yield | the other owns the road, bumpers overlap, sides touching or about to | stay half a car ahead and swerve at it | by rule 1; repeatable; the owner may want a limit ("only once per car") but that would be a flag of the kind the guard forbids |
+| wall, side by side | never moves away; never moves closer than now | lean on it | holds; moved by physics only |
+| wall, the other owns | makes `CLEAR_SIDE` room | half a car ahead, squeeze | by rule 1 |
+| contact price | a path with real overlap loses 40 m per m | sit where its path wants to go | prices, never forbids; with one car beside there is often only one candidate |
+| impossible candidate | the driver's own way runs into a wall | none | not a retreat: the base candidate replaces it |
+| hysteresis | another candidate must win by 2 m | weave slowly so the sides stay equal | the AI follows meanwhile; costs time, not a place |
+
+Not exploitable by design: clearance below `CLEAR_SIDE` (free), the prediction (expected, not worst case), a car
+behind the AI's centre (it is expected to yield, the AI takes its line once that car can have dropped back).
+

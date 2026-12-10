@@ -21,8 +21,13 @@ model, so the plan and the safety layer cannot ask for opposite things.
 - **P2 Right of way by position.** A car whose front is behind the other's centre has no claim: the car ahead may use
   the road. From there on the two are side by side and each keeps its side. Who has no right of way yields: with the
   path first, with a lift second, with the brake last.
-- **P3 Never cause a hit.** No move into a place a car occupies or cannot avoid reaching. A brush between cars at
-  about the same speed is accepted, never used.
+- **P3 Avoid hits when possible, never by giving way first** (owner, 2026-12-09; replaces "never cause a hit"). This
+  is racing, not road traffic. The AI does not give up a gap, a place or speed because contact is possible. It
+  yields only to a car that clearly has the place (rule 1: the AI's front behind that car's centre) and only where a
+  real hit would follow, as late and as little as possible. Side by side it holds. It takes a gap that needs the
+  other car to leave it normal racing room. Not meant: ramming as a goal, or running into the back of a car it
+  could have avoided (the follow speed stays absolute). Section 4.6 says where this sits in the design and what a
+  player can still exploit.
 - **P4 Calm.** One decision is kept until another is clearly better; where the lateral place costs no time it is left
   alone.
 - **P5 Rival.** One move may take the room of a car that would otherwise get past, if P2 and P3 allow it and it costs
@@ -104,11 +109,41 @@ from the old code). A cut-in is seen on the tick it happens; the next decision i
 ### 4.3 Every tick: right of way (one predicate)
 
 `owns(a, b)`: b's front is behind a's centre. It decides three things and nothing else does:
-- **Walls.** A car alongside that the AI does not own is a wall for the path on its side: the AI never moves into it.
-  A car the AI owns is no wall: the AI takes its line.
-- **Yield.** The paths of two cars overlap across and the other owns the AI: it is the car in the way, with a target
-  of `YIELD_DV` below its speed until the AI is behind it (first a lift: the cap is just below the own speed).
+- **Walls.** A car whose bumpers overlap the AI's is a wall for the path on its side, for as long as the two overlap.
+  Side by side the wall is "not closer than now, touching at most": the path never moves into the car and never
+  moves away because of it (leaning on the AI moves it by physics only). A car that owns the AI gets room
+  (`CLEAR_SIDE`). A car the AI owns is expected to drop back at `YIELD_DV`: it is a wall only until it can have
+  done so, then the AI takes its line (as built; the first version treated it as no wall and turned in across a car
+  still overlapping its rear).
+- **Yield.** The other owns the AI, the bumpers overlap, and the sides touch or will before the AI could have dropped
+  back (overlap length, `FOLLOW_BRAKE` of the braking, `FOLLOW_REACT`): the cap is `YIELD_DV` below the other's
+  speed. No yield before that moment, none once the AI is slower than that anyway.
 - **Hold.** Side by side, or the AI owns the other: no cap. Contact is accepted.
+
+### 4.6 Aggression (P3) in the design, and the exploit test
+
+Where timidity could enter, and what the build does there:
+- **`CLEAR_SIDE`** is a wish, not a condition: a path keeps 0.5 m where the road has it and is clamped to the tarmac
+  where it has not. A gap is a candidate whenever one exists in the order of the cars; clearance between 0 and
+  `CLEAR_SIDE` costs nothing.
+- **Contact price** (`COST_CONTACT`): only for real predicted overlap of the sides while alongside, by its depth. It
+  never forbids, it prices.
+- **Yield**: see 4.3; relative to the other's speed, at the last moment.
+- **Walls**: side by side "not closer than now" in both directions, so the AI is not herded.
+- **Prediction** is the expected move (speed + measured acceleration under the road's limits, lateral speed fading
+  within `PRED_LAT_T`), not the worst case. A car the AI owns is predicted to yield.
+- **Follow speed**: absolute, but only for a car whose sides overlap the place the AI's path has where the two meet.
+
+What a player can do on purpose (measured in `verify/ai_tactics.gd`, AL1, scripted kinematic cars, so the leaning
+numbers are an upper bound: a real car is pushed back):
+| Move | What the AI does | Cost for the AI | Exploitable? |
+|---|---|---|---|
+| brake in front of it (8 m/s^2 for 1 s, 8 m ahead) | follow speed, then goes round | +1.3 s, 1 contact (impulse 3.0), passes | once per pass; yes while there is no room beside |
+| weave in front to wherever it goes (2 m/s across) | follows, changes side twice, passes | +2.3 s, 0 contacts | a faster weave than 2 m/s is not tested |
+| sit beside it into a corner, outside | holds, both through | +1.2 s, 16 light contacts, stays level | no place lost |
+| sit beside it into a corner, inside | holds its side, hit at the apex | +2.2 s, 19 contacts (one of impulse 15), 23 shoulder ticks, stays level | yes: weak spot, see the report |
+| lean on it (0.3 m into its side for 5 s) | holds, is pushed across the road | +4.5 s, pushed 8.5 m, 161 shoulder ticks (immovable scripted car) | physically only; needs a real second car to judge |
+| half a car ahead, swerve towards it | yields `YIELD_DV` below the player's speed until its nose is clear | about 1 s per swerve (20:49 log, tick 1400) | yes, by rule 1; repeatable while the player stays half a car ahead |
 
 ### 4.4 Defending
 
@@ -152,7 +187,14 @@ also plans as a held-back AI). A persona is at most four factors on existing con
 `SWITCH_GAIN` (how quickly it goes for a gap), `RIVAL` (how much it defends, 0 = never; this is the "defend" option)
 and `FOLLOW_BRAKE` (how late it trusts its brakes). No persona-only rules.
 
-## 7. Constants: hard budget 24, used 21
+## 7. Constants: hard budget 24, used 21 in the concept, 16 by the build of stages 1 + 2
+
+The build (`ai_tactics.gd`) uses: `HORIZON_T`, `STEP_T`, `DECIDE_TICKS`, `SWITCH_GAIN`, `COST_OFFLINE` (0.1 m per m),
+`CLEAR_SIDE`, `COST_CONTACT`, `YIELD_DV`, `PRED_LAT_T`, `PRED_FILTER`, `MAX_SIDES` (3, CPU only, new), and inherited
+from the old file `MOVE_GRIP`, `FOLLOW_GAP`, `FOLLOW_REACT`, `FOLLOW_BRAKE`, `FOLLOW_IN` (2 /s: closer than
+`FOLLOW_GAP` the cap goes below the leader's speed; without it the car creeps into a standing one, measured), plus
+`LOOK_BEHIND` (old value 80 m) and `LAT_JUMP` for the perception. All at the start values. Not built yet:
+`TIGHT_V`, `PUSH_V`, `COST_GRAVEL`, `BACK_GAP` (blocked road), `RIVAL`, `SAFE_DECEL` (defending).
 
 Rule: a new constant needs the owner's yes and a line in this table saying what fails without it. No constant may
 belong to a situation (no `PASS_`, `DEF_`, `TUCK_`, `BLOCK_` families).
@@ -220,6 +262,15 @@ The horn's constants (a port of the game's) are not counted; it moves unchanged 
 | weaving, flip-flop | one hysteresis on one score; the cover once per rival | noise in the prediction of the player can still move scores by more than 2 m |
 
 ## 11. Build plan and tests
+
+**State 2026-12-09: stages 1 + 2 built** (`ai_tactics.gd`, `AiTactics extends AiRacecraft` as scaffolding for the
+driver's interface, the horn and the helpers; none of the old rules run). `--rc=new|old` (default new), Configure
+Race "New AI tactics". Log: `#cand` lines, columns `choice`, `score_margin`, `in_way`, `yield`. Screen: F3 text with
+the candidates and their metres. Checks: `verify/ai_tactics.gd` (closed loop, exploits, CPU), `verify/tactics_log.gd`
+(a drive log, open loop or free). Differences from the concept as written: the score has no terminal value, so a
+pass from directly behind a car that still accelerates almost as fast is worth only 1 ... 2 m in 5 s (see the
+report); a blocked road is not handled (the AI stops `FOLLOW_GAP` behind and the driver's stuck recovery takes it
+past); no defending.
 
 Switch from the first stage on: `--rc=new|old` and a race setup entry; both classes exist until the owner says the
 new one wins, then the old file, its tests and its doc section are deleted in one commit.
