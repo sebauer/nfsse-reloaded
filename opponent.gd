@@ -1,7 +1,9 @@
 ## One AI opponent in main.gd (`--opponent=<CAR>`): its own CarModel driven by an AiDriver (ai_driver.gd), drawn with
 ## the car's 3D model (wheels, steering, suspension and brake lights through CarMesh.update) and its skid marks (main.gd's
-## SkidMarks, the player's condition and look; kept on a player-only reset). No headlights or engine sound (its horn:
-## main.gd, CarSound.ai_horn); car-to-car collisions with the player (car_collision.gd; main.gd ticks both cars in lockstep). With the
+## SkidMarks, the player's condition and look; kept on a player-only reset). Car lights as the player's
+## (`lights`, car_lights.gd: beams, tail / brake glow, lens glow, red road light; the same "Headlights" settings, its own
+## Auto tunnel switch from its own segment; beam shadows only near the camera, CarLights.shadow_lod; main.gd
+## _car_lights calls step_lights). No engine sound (its horn: main.gd, CarSound.ai_horn); car-to-car collisions with the player (car_collision.gd; main.gd ticks both cars in lockstep). With the
 ## race simulation on it waits for the start (race clock 310, as the game's opponents, 0x7d0a7: just past the green
 ## light at 300).
 ## Rubber band (AiDriver.rubber, `rubber`; race setup checkbox, `--norubber`): needs the player's car (`player`), whose
@@ -16,6 +18,7 @@ const START_CLOCK := 310           # the game's opponents start at race clock 31
 var car := CarModel.new()
 var ai := AiDriver.new()
 var mesh: CarMesh                  # null: no exported model, a plain box
+var lights: CarLights              # its car lights (rebuilt with the car; setup(null) for the box)
 var road: TrackRoad
 var race_start: RaceStart
 var strength := AiDriver.STRENGTH_DEFAULT   # AiDriver.strength: share of the car's measured limits used (--strength=, race setup)
@@ -36,10 +39,13 @@ func load_car(pbs: Dictionary) -> String:
 	if skids != null: skids.end(skid_key)
 	for c in get_children(): remove_child(c); c.queue_free()
 	mesh = CarMesh.create(car.car_name)
+	lights = CarLights.new(); lights.name = "lights"
 	if mesh != null:
 		mesh._set_probe(false)           # no second "Reflect scenery" probe (the sky reflection stays)
 		add_child(mesh)
+		add_child(lights); lights.setup(mesh, true, false)   # beams, no lamp-facing prop copies (the player's only)
 		return ""
+	add_child(lights); lights.setup(null)
 	var box := MeshInstance3D.new(); var bm := BoxMesh.new(); bm.size = Vector3(1.9, 1.2, 4.4)
 	box.mesh = bm; box.position.y = 0.6; add_child(box)
 	return "Opponent %s: no 3D model, box placeholder" % car.car_name
@@ -80,6 +86,7 @@ func restart(ahead := -1.0) -> void:
 	ai.start_here()
 	if mesh != null: mesh.reset_suspension()
 	if skids != null: skids.end(skid_key)   # the marks stay (a new road clears them all, main.gd)
+	if lights != null: lights.auto_reset()   # headlights Auto: from the grid node at once
 	restarted.emit()
 
 ## Per drawn frame main.gd calls prepare(), ticks ai.tick() in lockstep with the player's ticks (car-to-car
@@ -109,6 +116,16 @@ func place(dt: float) -> void:
 
 func _exit_tree() -> void:
 	if skids != null: skids.end(skid_key)   # removed (race setup): its live strips go, its marks stay
+
+## Its car lights, once per drawn frame after place() (main.gd _car_lights): Auto's tunnel switch from its own segment
+## and physics ticks, the target as the player's (`dark`: the scene's "dark" flag on a track), `scene_head` = the
+## scene's headlight factor (SceneLight.apply sets the player's), beam shadows by the distance to `view` (the camera).
+func step_lights(dt: float, dark: bool, scene_head: float, view: Vector3) -> void:
+	if lights == null or mesh == null or road == null: return
+	lights.scene_head = scene_head
+	var auto := lights.auto_update(road, car.segment, car.timer_ticks)
+	lights.step(dt, CarLights.target(dark, auto))
+	lights.shadow_lod(view)
 
 ## The sun of the coat's glint changed (SceneLight.coat_sun_changed).
 func apply_sky() -> void:
