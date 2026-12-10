@@ -694,7 +694,7 @@ and the planned speeds, never a speed write. Racecraft plans with the same speed
 | `rb_dead` (`RB_DEAD`) | 20 m (was 30, 50) | dead zone either side of the player: no effect |
 | `rb_full` (`RB_FULL`) | 250 m (owner's tuning 2026-12-08, was 180, 150, 250, 300) | full effect from this gap on (smoothstep between) |
 | `rb_tau` (`RB_TAU`) | 0.5 s (owner's tuning 2026-12-08, was 1, 2) | filter time constant: larger = calmer, slower reaction |
-| `rb_strength_ahead` (`RB_STRENGTH_AHEAD`) | 0.18 (owner's tuning 2026-12-08, was 0.15, 0.12) | ahead: strength lowered by up to this (0.95 → 0.77; at least 0.3): corners and braking |
+| `rb_strength_ahead` (`RB_STRENGTH_AHEAD`) | 0.19 (owner's tuning 2026-12-09, was 0.18, 0.15, 0.12) | ahead: strength lowered by up to this (0.95 → 0.76; at least 0.3): corners and braking |
 | `rb_speed_ahead` (`RB_SPEED_AHEAD`) | 0.12 (owner's tuning 2026-12-08, was 0.18, 0.20, 0.18, 0.12, 0.10) | ahead, equal cars: target speed capped at up to 12 % under the top speed (straights) |
 | `RB_SPEED_STRONG` | 0.08 | ahead, s = 1: the cap this much stronger (was the absolute 0.20 against 0.12) |
 | `RB_FAR`, `RB_SPEED_FAR` | 800 m, 0.15 | ahead: from `rb_full` to `RB_FAR` the cap drops by up to 0.15 × s more |

@@ -193,6 +193,10 @@ static reading, not checked by emulation or in the game.
   means less steering gain there; the planned speed is what would be wrong.) `AiDriver._bonus_ahead` (the grip
   bonus at the car's speed on its node and the next, for the steering's lateral budget) is a second copy of the same
   formula and must move into the shared function too.
+- [ ] Fine-tuning of bumps from behind may still be needed (owner, 2026-12-09): the face-contact yaw gains were softened
+  (`YAW_GAIN_END` 0.25 -> 0.1, `END_V_LO` / `END_V_HI` 3 / 10 -> 7.5 / 15 m/s), that was a bit too soft, now 0.15 and
+  6 / 13 m/s. The range is narrow (0.17 with 5 / 12 m/s spins the logged AL2 hit again); for the AI the new
+  counter-steering (`CATCH_SLIP_*`, docs/AI_DRIVER.md) is the other knob. docs/PORT_STATUS.md "Softer face contacts".
 - [ ] Car-to-car collisions to check in the game (owner): feel of rear / side / head-on hits, the yaw gains (see the
   item below; 1.5 on the side / for hard hits: a corner hit at 12 m/s turns the hit car ~45 ... 60°), `FRICTION` (0.4), `CRASH_IMPULSE` (20), the sound slots (33 / 34 /
   36) and the body shake; all constants in docs/PORT_STATUS.md "Car-to-car collisions".
