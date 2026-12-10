@@ -88,9 +88,10 @@ const LIGHT_SCENE := {
 		# 2 since the zone light darkened the forest, which made the bells stand out more): picture at segment 900
 		# +1.3 % over no volumetric fog (was +6.4 %), docs/LIGHTING.md 1.6
 		"vol_fog": {"zone": 1, "density": 0.004, "anisotropy": 0.3, "length": 200.0, "ambient_inject": 0.2, "lamp_energy": 2.0, "sun_energy": 4.0},
-		# darker forest (zone light): from the hairpin like the valley mist (770-860), full to the forest's end (945, last
-		# lamps about 950), back to 1 over 35 segments so the village is at full light from 980 (the mist stays)
-		"zone_light": {"from": 860, "to": 945, "fade_in": 90, "fade_out": 35, "light": 0.8}},
+		# darker forest (zone light): from the hairpin like the valley mist (770-860), full to 928 (the first houses and
+		# open sky come into view about 930-935), back to 1 over 22 segments so the village is at full light from 950
+		# (the last lamps stand about 945-950; the mist stays)
+		"zone_light": {"from": 860, "to": 928, "fade_in": 90, "fade_out": 22, "light": 0.8}},
 	"TR5": {"sun_rot": Vector3(-35, 0, 0)},  # the sun disc at x = 0 (mirrored: whole at heading 0, drawn at 22°); 35° = compromise between the drawn sun and brightness
 	"TR4": {"ambient": 0.6, "sun": 1.0, "haze": 0.0025, "haze_color": Color(0.11, 0.12, 0.15), "dark": true, "cockpit": 0.3},   # light guess, untuned; night city haze
 	"TR7": {"dark": true, "cockpit": 0.65},
@@ -134,7 +135,7 @@ const LIGHT_SCENE := {
 		# yellow wall at lamp_energy 8: picture +47 % brighter; 3 until the 200 m length, then 1.5, now 0.8 with the
 		# zone light: +7.5 % at segment 900); a variant's vol_fog replaces the track's as a whole
 		"vol_fog": {"zone": 1, "density": 0.004, "anisotropy": 0.3, "length": 200.0, "ambient_inject": 0.2, "lamp_energy": 0.8, "sun_energy": 4.0},
-		"zone_light": {"from": 860, "to": 945, "fade_in": 90, "fade_out": 35, "light": 0.85}},
+		"zone_light": {"from": 860, "to": 928, "fade_in": 90, "fade_out": 22, "light": 0.85}},
 	"TR7/T": {"preset": "overcast", "dark": true, "head": 0.5, "sun_rot": Vector3(-18, -133, 0), "shadow_min": 0.0},  # keeps the flat overcast look (the author)
 }
 ## Shared presets of the variant entries (Reloaded, untuned). evening (sunsets: AL, CL, CY, TR6): a low warm sun,
