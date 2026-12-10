@@ -75,7 +75,7 @@ strengths are the constants at the top of rumble.gd. Only the first connected pa
 rumbles depends on the OS and on how it connects. macOS only offers haptics to pads its Game Controller framework
 knows (Xbox, DualSense, Switch Pro); the 8BitDo Ultimate 2 shows up there as a generic "HID" pad (Bluetooth, which always
 connects in Switch mode, and the dongle in Switch mode) or, in Xbox (XInput) mode on the dongle, not at all, and gets no
-rumble (tested 2026-12-10).
+rumble (tested 2026-12-10). The 8BitDo FAQ says it too: rumble and motion are not supported for Apple devices.
 
 The graph shows the frame times of the last 5 s (green up to 60 FPS, yellow up to 30 FPS, red above, scale
 40 ... 100 ms, clipped spikes with a red cap); the FPS line averages over the last second and adds the worst frame

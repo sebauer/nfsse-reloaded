@@ -721,7 +721,7 @@ static reading, not checked by emulation or in the game.
   600 rpm below the redline vibrate the weak motor rising with the rpm. Panel checkbox, `--norumble`. Open: the strengths
   are constants in rumble.gd, to tune at the pad; macOS: the 8BitDo Ultimate 2 shows up as a generic "HID" pad
   (vendor 1452, Bluetooth and dongle in Switch mode; the dongle in Xbox mode is not seen at all) and gets no rumble from
-  `Input.start_joy_vibration` (2026-12-10); needs a pad macOS knows or an SDL haptic bridge, see Wheel force feedback; a rumble for landings after jumps, tyre squeal, ABS / traction control.
+  `Input.start_joy_vibration` (2026-12-10); the maker's FAQ: no rumble on Apple devices, so only a pad macOS knows (Xbox, DualSense, Pro) or Windows; a rumble for landings after jumps, tyre squeal, ABS / traction control.
 - [ ] Wheel force feedback (steering wheels, the owner's wish 2026-12-10): torque on the wheel from the physics, not
   just rumble. Needs: an FFB-capable device path (Godot's Input only has the two-motor rumble: a native extension or
   an SDL haptic / DirectInput bridge, Windows / macOS / Linux differ), a steering input mapping for wheels (absolute
