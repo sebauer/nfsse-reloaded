@@ -7,7 +7,8 @@ extends SceneTree
 #     2. every track with "fog_zones": the density along the whole road in steps of 0.01 segment never jumps (at most
 #        the smoothstep's steepest slope allows, plus a margin), also over the wrap of a closed road; it stays within
 #        the track's haze and the zones' values; "Haze" 0 turns the fog off everywhere.
-#     3. TR3 (the tuned zones): the values in the cores of the valley and the heights zones and on the slope between.
+#     3. TR3 (the tuned zones): the values in the cores of the valley and the heights zones and on the climb between;
+#        the descent 760-870 (town sign 837, forest 859) only thickens.
 # Prints PASS / FAIL, exits 1 on a FAIL.
 var fails := 0
 var checks := 0
@@ -48,7 +49,8 @@ func _initialize() -> void:
 			var z: Dictionary = zv
 			lo = minf(lo, float(z.haze)); hi = maxf(hi, float(z.haze))
 			var f := float(z.get("fade", SceneLight.FOG_ZONE_FADE_DEFAULT))
-			max_slope += 1.5 / maxf(f, 1e-3)              # smoothstep's steepest slope per segment, per zone
+			var fmin := minf(float(z.get("fade_in", f)), float(z.get("fade_out", f)))
+			max_slope += 1.5 / maxf(fmin, 1e-3)           # smoothstep's steepest slope per segment, per zone
 		var step := 0.01; var bound := (hi - lo) * max_slope * step * 1.05 + 1e-9
 		var prev := NAN; var worst := 0.0; var out_of_range := 0
 		var n := int(count / step)
@@ -73,9 +75,17 @@ func _initialize() -> void:
 	# TR3's zones (count 1024, closed): cores and the slope between
 	var tr3: Array = SceneLight.light_scene("TR3").fog_zones
 	var c := Color.WHITE
-	for p in [[900.0, 0.010], [1010.0, 0.010], [5.0, 0.010], [150.0, 0.0018], [660.0, 0.0018], [805.0, 0.004]]:
+	for p in [[900.0, 0.010], [1010.0, 0.010], [5.0, 0.010], [150.0, 0.0018], [660.0, 0.0018], [800.0, 0.0018],
+			[835.0, 0.0018], [860.0, 0.010], [50.0, 0.004]]:
 		var d: float = SceneLight.zone_haze(tr3, 0.004, c, p[0], 1024, true)[0]
 		_expect(absf(d - p[1]) < 1e-9, "TR3 at segment %.0f: density %f, want %f" % [p[0], d, p[1]])
+	# the descent from the heights into the forest only thickens (no clear -> medium -> dense steps back)
+	var last := 0.0; var down := 0
+	for i in range(76000, 87001):
+		var d: float = SceneLight.zone_haze(tr3, 0.004, c, i * 0.01, 1024, true)[0]
+		if d < last - 1e-12: down += 1
+		last = d
+	_expect(down == 0, "TR3 760-870: the density falls %d times on the way down" % down)
 	sl.free()
 	print("%s fog_zones: %d checks, %d failed" % ["PASS" if fails == 0 else "FAIL", checks, fails])
 	quit(1 if fails > 0 else 0)

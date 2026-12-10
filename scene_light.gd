@@ -72,11 +72,13 @@ const LIGHT_SCENE := {
 		"sun_rot": Vector3(-50, -180, 0),    # sun rays at the picture's right edge (mirrored: heading 180)
 		# zone fog (2026-12-10, first guess from screenshots): misty down in the valley (forest 859-955 descending from
 		# 85 to 10 m, village 955-1023 and the start at the lowest point, -6 ... 3 m), clearer on the heights (plateau
-		# 80-250 at 102 m, up to the summit 305 m at 660); 0.004 (the track's haze) stays on the slopes in between.
-		# T and R inherit the zones (same valley; docs/LIGHTING.md 3.5).
+		# 80-250 at 102 m, up to the summit 305 m at 660, and the descent down to the "Hidden Point" town sign at 837);
+		# from the sign the mist thickens to its full density where the forest begins (835-860: driving down into it).
+		# The heights zone is listed first and reaches to 860, so the valley zone's ramp starts from its clear value;
+		# 0.004 (the track's haze) is left only on the climb 10-90. T and R inherit the zones (docs/LIGHTING.md 3.5).
 		"fog_zones": [
-			{"from": 860, "to": 10, "haze": 0.010, "fade": 40},
-			{"from": 90, "to": 760, "haze": 0.0018, "fade": 40},
+			{"from": 90, "to": 860, "haze": 0.0018, "fade": 40},
+			{"from": 860, "to": 10, "haze": 0.010, "fade_in": 25, "fade_out": 40},
 		]},
 	"TR5": {"sun_rot": Vector3(-35, 0, 0)},  # the sun disc at x = 0 (mirrored: whole at heading 0, drawn at 22°); 35° = compromise between the drawn sun and brightness
 	"TR4": {"ambient": 0.6, "sun": 1.0, "haze": 0.0025, "haze_color": Color(0.11, 0.12, 0.15), "dark": true, "cockpit": 0.3},   # light guess, untuned; night city haze
@@ -149,7 +151,8 @@ const HAZE_SAMPLE_ABOVE := 6       # horizon picture rows above the skyline row 
 const HAZE_SAMPLE_BELOW := 2       # and below it
 ## Zone fog (Reloaded, docs/LIGHTING.md "Haze", 2026-12-10): LIGHT_SCENE "fog_zones" = an Array of zones along the
 ## track, each {"from": <segment>, "to": <segment>, "haze": <density per m>, optional "fade": <segments>
-## (FOG_ZONE_FADE_DEFAULT), optional "color": Color}. Inside from ... to (inclusive, wraps over the end of a closed
+## (FOG_ZONE_FADE_DEFAULT), optional "fade_in" / "fade_out" (before from / after to, default "fade"), optional
+## "color": Color}. Inside from ... to (inclusive, wraps over the end of a closed
 ## track when from > to) the zone's density holds; over `fade` segments outside each end it blends back
 ## (smoothstep of the distance in segments). The zones are laid over the track's "haze" / "haze_color" in list order
 ## (lerp by each zone's weight), so the density is continuous along the road; the "Haze" slider multiplies the
@@ -415,22 +418,26 @@ func set_fog_pos(s: float, count: int, closed: bool) -> void:
 	fog_s = s; fog_count = count; fog_closed = closed
 	apply_haze()
 
-## Weight 0 ... 1 of a fog zone {"from", "to", "fade"} at fractional segment s: 1 inside from ... to (inclusive; on a
-## closed track of `count` nodes the zone wraps over the end when from > to and the distance is measured both ways
-## round), smoothstep down to 0 over `fade` segments outside each end.
+## Weight 0 ... 1 of a fog zone {"from", "to", "fade", "fade_in", "fade_out"} at fractional segment s: 1 inside
+## from ... to (inclusive; on a closed track of `count` nodes the zone wraps over the end when from > to), smoothstep
+## down to 0 over "fade_in" segments before `from` and "fade_out" segments after `to` (both default to "fade", which
+## defaults to FOG_ZONE_FADE_DEFAULT); on a closed track the larger of the two sides' weights (distances both ways round).
 static func fog_zone_weight(zone: Dictionary, s: float, count: int, closed: bool) -> float:
 	var a := float(zone.get("from", 0)); var b := float(zone.get("to", 0))
-	var f := maxf(float(zone.get("fade", FOG_ZONE_FADE_DEFAULT)), 0.0)
-	var d := 0.0
+	var f := float(zone.get("fade", FOG_ZONE_FADE_DEFAULT))
+	var fi := maxf(float(zone.get("fade_in", f)), 0.0); var fo := maxf(float(zone.get("fade_out", f)), 0.0)
+	var d_in := 0.0; var d_out := 0.0      # distance before `from`, after `to` (0 = inside)
 	if closed and count > 0:
 		s = fposmod(s, float(count))
 		var inside := (s >= a and s <= b) if a <= b else (s >= a or s <= b)
-		if not inside: d = minf(fposmod(a - s, float(count)), fposmod(s - b, float(count)))
+		if inside: return 1.0
+		d_in = fposmod(a - s, float(count)); d_out = fposmod(s - b, float(count))
 	else:
-		d = maxf(maxf(a - s, s - b), 0.0)
-	if d <= 0.0: return 1.0
-	if f <= 0.0: return 0.0
-	return 1.0 - smoothstep(0.0, f, d)
+		if s >= a and s <= b: return 1.0
+		d_in = a - s if s < a else INF; d_out = s - b if s > b else INF
+	var w_in := 1.0 - smoothstep(0.0, fi, d_in) if fi > 0.0 and d_in < fi else 0.0
+	var w_out := 1.0 - smoothstep(0.0, fo, d_out) if fo > 0.0 and d_out < fo else 0.0
+	return maxf(w_in, w_out)
 
 ## Haze density and colour at fractional segment s: start from the track's `base` density and `base_col`, then lay
 ## each zone over it in list order, lerp(value, zone value, weight); a zone without "color" keeps the colour.

@@ -409,13 +409,14 @@ probe: not checked whether Godot fogs its pass, the scenery it sees is close (�
 
 **Zone fog** (2026-12-10): the density (and optionally the colour) can change along the track. LIGHT_SCENE
 `"fog_zones"` is a list of zones `{"from": <segment>, "to": <segment>, "haze": <density>, "fade": <segments>,
-"color": <Color>}` (`fade` default `FOG_ZONE_FADE_DEFAULT` 30, `color` optional). Per frame `main.gd _tunnel_light`
+"fade_in": <segments>, "fade_out": <segments>, "color": <Color>}` (`fade` default `FOG_ZONE_FADE_DEFAULT` 30;
+`fade_in` before `from` and `fade_out` after `to` default to `fade`; `color` optional). Per frame `main.gd _tunnel_light`
 hands the camera's fractional segment (`TrackRoad.along_f` from the camera's tracked segment) to
 `SceneLight.set_fog_pos`; `apply_haze` works out
 
     w(s)     = 1 inside from ... to (inclusive; from > to wraps over the end of a closed track),
-               1 - smoothstep(0, fade, distance in segments outside the zone) beyond it (distance both ways round
-               on a closed track)
+               else the larger of 1 - smoothstep(0, fade_in, segments before from) and
+               1 - smoothstep(0, fade_out, segments after to) (distances both ways round on a closed track)
     haze(s)  = track haze, then for each zone in list order: lerp(haze, zone.haze, w(s))   (colour likewise, only
                for zones with "color")
     density  = haze(s) × "Haze"
@@ -875,7 +876,7 @@ Values per track: section 3.3.
 | Fog zones | `LIGHT_SCENE.fog_zones` | none (only TR3, and so TR3 T / R) | list of `{from, to, haze, fade, color}` | density (colour) along the track, see 1.6 "Zone fog" | laid over `haze` / `haze_color` in list order; × "Haze" | table | `verify/fog_zones.gd`, screenshots in and between the zones |
 | Zone from / to | `fog_zones[i].from`, `.to` | - | segment 0 ... count-1; from > to wraps on a closed track | full zone density from ... to (inclusive) | - | table | - |
 | Zone density | `fog_zones[i].haze` | - (missing = the track's haze) | ≥ 0 per m | density inside the zone | × "Haze" | table | "Haze" label ("zone") |
-| Zone fade | `fog_zones[i].fade`, `FOG_ZONE_FADE_DEFAULT` | 30 segments | ≥ 0 (0 = hard step) | smoothstep blend outside each end | about 6 m per segment on TR3 | table | `verify/fog_zones.gd` (continuity) |
+| Zone fade | `fog_zones[i].fade`, `.fade_in`, `.fade_out`, `FOG_ZONE_FADE_DEFAULT` | 30 segments (in / out = fade) | ≥ 0 (0 = hard step) | smoothstep blend before `from` (in) and after `to` (out) | about 6 m per segment on TR3 | table | `verify/fog_zones.gd` (continuity) |
 | Zone colour | `fog_zones[i].color` | none (keeps the track's colour) | Color (sRGB) | fog colour inside the zone, blended like the density | must suit the horizon at the skyline | table | screenshot towards the horizon |
 | Fog settings | `build` | exponential, `fog_sky_affect` 0, sun scatter 0, aerial perspective 0, height density 0, light energy 1 | - | horizon picture never fogged | - | code | - |
 
@@ -1112,7 +1113,8 @@ Bloom: `GLOW_INTENSITY` 0.8 on every track (no `bloom` entry yet). Haze density 
 
 None of these is tuned in the game yet (one screenshot each of TR3 and TR4, 2026-12-05).
 
-TR3 zone fog (2026-12-10, first guess from 5 screenshots; road heights from `tracks/TR3/TR3_road.json`, 1024 nodes,
+TR3 zone fog (2026-12-10, first guess from screenshots; the start of the mist moved up to the town sign after the
+author's test; road heights from `tracks/TR3/TR3_road.json`, 1024 nodes,
 closed, about 6 m per segment):
 
 | Segments | Height (m) | What | Fog |
@@ -1121,13 +1123,17 @@ closed, about 6 m per segment):
 | 20-80 | 12 ... 100 | climb along the cliff, gallery 76-107 | fades: 0.010 -> 0.004 (50) -> 0.0018 (90) |
 | 80-250 | 100 ... 102 | plateau above the lake (gallery 76-107) | heights zone 0.0018 |
 | 250-640 | 102 ... 300 | climb: gallery 328-351, crest 380 (165 m), barn 492-519 (146 m), waterfalls 535-593 | heights zone 0.0018 |
-| 640-700 | 300 ... 305 ... 250 | summit (church about 655) | heights zone (to 760), fade 760-800 |
-| 700-860 | 250 ... 78 | long descent | 0.004 at 800-820, fade into the valley zone 820-860 |
+| 640-700 | 300 ... 305 ... 250 | summit (church about 655) | heights zone 0.0018 |
+| 700-835 | 250 ... 104 | long descent | heights zone 0.0018 (to 860) |
+| 837 | 103 | town sign "Hidden Point, pop. 150" (7 x 4 m board on two posts, left of the road; the only big sign 760-870) | the mist starts: valley zone fade_in 835-860 |
+| 835-860 | 104 ... 85 | from the sign down to the forest edge | 0.0018 -> 0.010 (smoothstep; about 0.006 at 850) |
 | 859-955 | 85 ... 10 | forest (lantern posts 859-955) | valley zone 0.010 |
 | 955-1023 | 10 ... -6 | village (houses), finish banner | valley zone 0.010 |
 
-Zones: `{from 860, to 10, haze 0.010, fade 40}`, `{from 90, to 760, haze 0.0018, fade 40}`; the track's 0.004 is
-what is left on the slopes between. T (overcast) and R inherit them. TR3 T: the same zones; its horizon has a dark
+Zones (in this order): `{from 90, to 860, haze 0.0018, fade 40}`, `{from 860, to 10, haze 0.010, fade_in 25,
+fade_out 40}`. The heights zone reaches to 860 and comes first, so the valley zone's ramp from the sign lays 0.010
+over the clear value: the descent only thickens (clear -> misty, `verify/fog_zones.gd` checks 760-870), with no
+step at 0.004 between. The track's 0.004 is left only on the climb 10-90 (0.004 at segment 50). T (overcast) and R inherit them. TR3 T: the same zones; its horizon has a dark
 painted treeline at the skyline, and with 0.010 the grey-fogged far hills stand lighter in front of it (a visible
 edge, screenshot 2026-12-10 segment 990): a darker `haze_color` for TR3 T (about the treeline's colour) or a zone
 `color` would remove it (not set yet, the author's decision). TR3 by day: no edge at 0.010 (segments 990, 1010:
