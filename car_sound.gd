@@ -191,6 +191,11 @@ func _reset_state() -> void:
 	tunnel_mix = 0.0; _tunnel_shot = null
 
 func _load_bank(bank: String) -> String:
+	return read_bank(bank, slots)
+
+## Reads the samples of sound bank `bank` (cars/sounds/<bank>) into `out`: slot number -> {"stream", "meta"}.
+## Returns "" or what is missing. Shared with the opponents' engine and tyre sounds (opponent_sound.gd).
+static func read_bank(bank: String, out: Dictionary) -> String:
 	var dir := "%s/%s" % [SOUND_DIR, bank]
 	var path := "%s/%s.json" % [dir, bank]
 	if not FileAccess.file_exists(path): return "%s missing" % ProjectSettings.globalize_path(path)
@@ -202,11 +207,11 @@ func _load_bank(bank: String) -> String:
 		var m: Dictionary = list[key]
 		var stream := _load_wav("%s/%s" % [dir, str(m.get("file", ""))], m)
 		if stream == null: return "cannot read %s/%s" % [bank, str(m.get("file", ""))]
-		slots[int(str(key))] = {"stream": stream, "meta": m}
+		out[int(str(key))] = {"stream": stream, "meta": m}
 	return ""
 
 ## Reads a PCM WAV written by bnk.py without the editor's import; the loop comes from the JSON.
-func _load_wav(path: String, m: Dictionary) -> AudioStreamWAV:
+static func _load_wav(path: String, m: Dictionary) -> AudioStreamWAV:
 	if not FileAccess.file_exists(path): return null
 	var b := FileAccess.get_file_as_bytes(path)
 	if b.size() < 44 or b.slice(0, 4).get_string_from_ascii() != "RIFF": return null

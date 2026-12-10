@@ -1,6 +1,7 @@
 ## One AI opponent in main.gd (`--opponent=<CAR>`): its own CarModel driven by an AiDriver (ai_driver.gd), drawn with
-## the car's 3D model (wheels, steering, suspension and brake lights through CarMesh.update). No headlights, engine sound
-## or skid marks (its horn: main.gd, CarSound.ai_horn); car-to-car collisions with the player (car_collision.gd; main.gd ticks both cars in lockstep). With the
+## the car's 3D model (wheels, steering, suspension and brake lights through CarMesh.update). Engine, wind and tyre
+## sounds in 3D (opponent_sound.gd, `sound`, after load_sound; its horn: main.gd, CarSound.ai_horn). No headlights or
+## skid marks; car-to-car collisions with the player (car_collision.gd; main.gd ticks both cars in lockstep). With the
 ## race simulation on it waits for the start (race clock 310, as the game's opponents, 0x7d0a7: just past the green
 ## light at 300).
 ## Rubber band (AiDriver.rubber, `rubber`; race setup checkbox, `--norubber`): needs the player's car (`player`), whose
@@ -24,13 +25,15 @@ var player: CarModel               # the player's car (main.gd); null = no rubbe
 var race_cars: Array = []          # CarModel: every car of the race, this one included (main.gd, per frame)
 var humans: Array = []             # CarModel: the human drivers' cars (the horn reacts to these only)
 var defend := AiRacecraft.DEFEND_DEFAULT   # racecraft: defend the inside before corners (race setup, --nodefend)
+var sound: OpponentSound           # engine, wind and tyres in 3D (load_sound); null = none
 
 signal restarted                   ## after restart(): back on the grid (main.gd's drive log records the start state)
 
 ## Loads the car (PBS JSON). Returns "" or a note for the status line.
 func load_car(pbs: Dictionary) -> String:
 	car.load_pbs(pbs)
-	for c in get_children(): remove_child(c); c.queue_free()
+	for c in get_children():
+		if c != sound: remove_child(c); c.queue_free()
 	mesh = CarMesh.create(car.car_name)
 	if mesh != null:
 		mesh._set_probe(false)           # no second "Reflect scenery" probe (the sky reflection stays)
@@ -39,6 +42,18 @@ func load_car(pbs: Dictionary) -> String:
 	var box := MeshInstance3D.new(); var bm := BoxMesh.new(); bm.size = Vector3(1.9, 1.2, 4.4)
 	box.mesh = bm; box.position.y = 0.6; add_child(box)
 	return "Opponent %s: no 3D model, box placeholder" % car.car_name
+
+## Loads the engine, wind and tyre sounds of the car (opponent_sound.gd; after load_car). Returns "" or why they stay
+## silent (no sound export, no bank for the car).
+func load_sound() -> String:
+	if sound == null:
+		sound = OpponentSound.new(); sound.name = "sound"; add_child(sound)
+	sound.car = car
+	return sound.load_car(car.car_name)
+
+## One sound pass after the opponent's physics tick (main.gd lockstep); fx = the effects volume (CarSound.fx_volume).
+func sound_tick(fx: int) -> void:
+	if sound != null and road != null: sound.tick(fx)
 
 ## Puts `c` on the opponent's grid place (Head To Head slot 6, the racer placement 0x7c7e8 / 0x7c294; toolkit
 ## docs/EXE.md "Start grid"): node 20 beside the player (CarModel.reset, slot 7), lateral TrackRoad.grid_lateral
@@ -59,7 +74,9 @@ static func grid(c: CarModel, r: TrackRoad, ahead := -1.0) -> void:
 func set_road(r: TrackRoad) -> void:
 	road = r
 	visible = r != null
-	if r == null: return
+	if r == null:
+		if sound != null: sound.silence()
+		return
 	car.set_track(r)
 	ai.rubber = rubber and player != null
 	if not ai.rubber: car.power_scale = 1.0
@@ -75,6 +92,7 @@ func restart(ahead := -1.0) -> void:
 	road.knocked = knocked               # the player's reset already cleared them; nothing else to keep
 	ai.start_here()
 	if mesh != null: mesh.reset_suspension()
+	if sound != null: sound.reset()
 	restarted.emit()
 
 ## Per drawn frame main.gd calls prepare(), ticks ai.tick() in lockstep with the player's ticks (car-to-car
