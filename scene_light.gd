@@ -115,9 +115,10 @@ const LIGHT_SCENE := {
 	# TR3 T: haze in the dark grey of the painted treeline at the skyline (measured in the picture as shown, 0.20 ... 0.22),
 	# not the auto sample (0.42): with the valley's 0.010 the grey-fogged far hills stood lighter in front of it (2026-12-10).
 	# Sun and ambient tinted after the picture's mauve clouds (mean of the sky rows 0-95, normalised (1.0, 0.896, 0.95)),
-	# strengthened so the violet shows clearly (the author, 2026-12-10): sun warm mauve (1.0, 0.72, 0.90), ambient (sky
-	# light, the shadows) cool violet (0.93, 0.80, 1.0), each scaled to the preset's luminance (sun 0.917, ambient 0.949),
-	# so the brightness is unchanged. Channels above 1 are fine (light colour × energy).
+	# strengthened so the violet shows clearly (the author, 2026-12-10): sun warm mauve, ambient (sky light, the shadows)
+	# cool violet: 88 % of the way from the preset's colours to (1.0, 0.72, 0.90) / (0.93, 0.80, 1.0), at 92 % of the
+	# preset's luminance (sun 0.844 instead of 0.917, ambient 0.873 instead of 0.949): at equal luminance the saturated
+	# light looked brighter than the untinted scene. Channels above 1 are fine (light colour × energy).
 	"TR3/T": {"preset": "overcast", "dark": true, "head": 0.5, "sun_rot": Vector3(-6, -104, 0), "haze_color": Color(0.22, 0.21, 0.23),
 		"sun_color": Color(1.036, 0.776, 0.948), "ambient_color": Color(0.951, 0.835, 1.023)},
 	"TR7/T": {"preset": "overcast", "dark": true, "head": 0.5, "sun_rot": Vector3(-18, -133, 0), "shadow_min": 0.0},  # keeps the flat overcast look (the author)
