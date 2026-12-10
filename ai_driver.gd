@@ -315,7 +315,15 @@ var _ref_clamped := false          # the reference stood at an edge this tick (E
 var _touch := 0                    # ticks left after any car-to-car contact (contact()): the yaw trim does not integrate
 var rejoins := 0                   # captures since restart (the start, pushes off the line, offset changes)
 # racecraft (ai_racecraft.gd, Reloaded's own): the other cars. Nothing of it runs while rc.others is empty.
-var rc := AiRacecraft.new()
+## Which racecraft a new driver gets: the rebuilt tactics (ai_tactics.gd) or the old racecraft (ai_racecraft.gd).
+## '--rc=old|new' on the command line (main.gd and every verify script), Configure Race; default new.
+static var rc_new := _rc_arg()
+var rc: AiRacecraft = AiTactics.new() if rc_new else AiRacecraft.new()
+
+static func _rc_arg() -> bool:
+	for a in OS.get_cmdline_user_args():
+		if a == "--rc=old": return false
+	return true
 static var lazy_default := true    # main.gd --nolazy: new drivers without the lazy line (comparison in the game)
 var lazy := lazy_default           # lazy line on (off: the reference is the line on straights too, as before 2026-12-08)
 var lz_on := false                 # the lazy base runs: the reference holds road lateral lz_t, then the window to the line
