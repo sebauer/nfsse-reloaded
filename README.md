@@ -54,6 +54,7 @@ Details on what is original behaviour and what is added: [docs/GRAPHICS.md](docs
 | Race logic | Time attack and duell implemented with race countdown and start/finish. |
 | Views and HUD | All four views, crash camera and HUD are ported. HUD information and HUD modes (F8) still incomplete until all race modes are implemented. |
 | Opponents | One AI opponent with fully rewritten, modern AI implemented. ([docs/AI_DRIVER.md](docs/AI_DRIVER.md)) |
+| Controls | Keyboard and controller support (currently only tested with gamepads) including rumble effects; no force feedback yet |
 | Missing | More opponents, traffic, police, pause, results, menu screens and other race modes (a minimal "Configure Race…" popup exists) |
 
 ## Known issues
@@ -63,6 +64,7 @@ The full list is in [TODO.md](TODO.md).
 ## Further goals
 
 - Improved / upscaled car models, interior and textures
+- Wheel support including force feedback effects
 
 ## Setup
 
