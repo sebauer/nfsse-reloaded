@@ -22,6 +22,8 @@ var road: TrackRoad
 var usec := 0; var usec_max := 0; var decs := 0
 var pass_only := ""
 
+const STEER_SIGN := -1.0          # (push: the sign that turns the pusher towards smaller laterals)
+
 func _init() -> void:
 	AiTactics.stats = true
 	var args := OS.get_cmdline_user_args()
@@ -41,6 +43,9 @@ func _init() -> void:
 	road = TrackRoad.load_json("res://tracks/AL1/AL1_road.json")
 	if only == "accel": _accel_model()
 	if only in ["", "lean"]: ok = _lean() and ok
+	if only in ["", "push"]:
+		for v0: float in [45.0, 70.0]:
+			for ang: float in [0.03, 0.08]: _push_hard(v0, ang)
 	if only in ["", "lean2"]:
 		for into: float in [1.0, 2.5]: _lean_real(into)
 	if only == "corner":
@@ -346,3 +351,59 @@ func _accel_model() -> void:
 			var new := AiDriver._interp(cal.acc, vq) if cal.has("acc") else NAN
 			line += "  at %.0f m/s real %.2f, model before %.2f, now %.2f m/s^2;" % [vq, real, old, new]
 		print(line)
+
+## push: a hard push by a real car (a CarModel steered directly, full throttle, collisions as in the game): from 1 s to
+## 5 s it holds its nose `ang` rad towards the AI (a P controller on its heading against the road, steering up to 12
+## units), whatever is in the way; then it steers straight along the road. AL1 220, both level, 2.6 m apart.
+func _push_hard(v0: float, ang: float) -> void:
+	var alone_ai := _ai(220, v0)
+	var lat_alone := {}
+	var alone := 0
+	for t in 60 * 30:
+		alone_ai.tick(); lat_alone[alone_ai.car.segment] = road.lateral(alone_ai.car.segment, alone_ai.car.pos)
+		if alone_ai.car.segment >= 420: alone = t + 1; break
+	var ai := _ai(220, v0)
+	var pc := CarModel.new()
+	pc.load_pbs(pbs); pc.set_track(road); pc.driver = true
+	pc.start_in_gear = true; pc.reset(); pc.start_in_gear = false
+	var lat0 := road.lateral(ai.car.segment, ai.car.pos)
+	var s0 := road.start(ai.car.segment, lat0 + 2.6)
+	pc.pos = s0.pos; pc.heading = ai.car.heading; pc.segment = s0.segment; pc.place_on_road()
+	pc.prev_pos = pc.pos; pc.prev_heading = pc.heading; pc.set_speed(ai.car.v_long); pc.set_selector(3)
+	ai.rc.others = [pc]
+	var col := CarCollision.new()
+	var contacts := 0; var jmax := 0.0; var lifts := 0; var brakes := 0; var capped := 0
+	var dmax := 0.0; var sh := 0; var vmin := INF; var done := -1; var yaw := 0.0; var psh := 0; var pvmin := INF
+	var v_in := 0.0; var v_out := 0.0; var pv_in := 0.0; var pv_out := 0.0
+	for t in 60 * 30:
+		var hr := wrapf(pc.heading - road.heading[road.node(pc.segment)], -PI, PI)
+		var want := ang * STEER_SIGN if t >= 30 and t < 150 else 0.0
+		if t >= 150: want = clampf(-0.02 * (road.lateral(pc.segment, pc.pos) - (lat0 + 2.6)) * STEER_SIGN, -0.05, 0.05)
+		pc.drive_tick(clampf((want - hr) * 200.0, -12.0, 12.0), 255, 0)
+		ai.tick()
+		if t < 30:                                             # (until the push: level with the AI at its speed, the gearbox settled)
+			var sl := road.start(ai.car.segment, road.lateral(ai.car.segment, ai.car.pos) + 2.6)
+			pc.pos = sl.pos + (ai.car.pos - road.start(ai.car.segment, road.lateral(ai.car.segment, ai.car.pos)).pos)
+			pc.segment = sl.segment; pc.heading = ai.car.heading; pc.place_on_road(); pc.prev_pos = pc.pos; pc.prev_heading = pc.heading
+			pc.set_speed(ai.car.v_long)
+		if t == 30: v_in = ai.car.v_long; pv_in = pc.v_long
+		if t == 150: v_out = ai.car.v_long; pv_out = pc.v_long
+		col.step([ai.car, pc])
+		for e: Dictionary in col.last_events:
+			ai.contact(e.j); contacts += 1; jmax = maxf(jmax, e.j)
+		if t >= 30 and t < 150:
+			if ai.car.pedal_pos < 255: lifts += 1
+			if ai.car.brake_pos > 20: brakes += 1
+			if ai.rc.cap < ai.car.v_long: capped += 1
+		if done < 0:
+			var l := road.lateral(ai.car.segment, ai.car.pos)
+			if lat_alone.has(ai.car.segment): dmax = maxf(dmax, absf(l - float(lat_alone[ai.car.segment])))
+			if ai.car.surface != 0: sh += 1
+			if pc.surface != 0: psh += 1
+			vmin = minf(vmin, ai.car.v_long); pvmin = minf(pvmin, pc.v_long)
+			yaw = maxf(yaw, absf(wrapf(ai.car.heading - road.heading[road.node(ai.car.segment)], -PI, PI)))
+			if ai.car.segment >= 420: done = t + 1
+		if done >= 0 and t >= 180: break
+	print("push, real car (AL1 220 at %.0f m/s, nose %.2f rad into the AI for 4 s): contacts %d (impulse max %.2f); the AI pushed off its run alone by %.2f m at most, heading against the road max %.2f rad, shoulder ticks %d, spins %d; while pushed: throttle below full %d ticks, brake %d ticks, cap below its speed %d ticks, speed %.1f -> %.1f m/s (the pusher %.1f -> %.1f); to node 420 %s (alone %.2f s), v min %.1f; the pusher: shoulder ticks %d, v min %.1f" % [
+		v0, ang, contacts, jmax, dmax, yaw, sh, ai.spins, lifts, brakes, capped, v_in, v_out, pv_in, pv_out,
+		("%.2f s" % (done / 30.0)) if done >= 0 else "not there", alone / 30.0, vmin, psh, pvmin])
