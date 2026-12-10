@@ -14,6 +14,9 @@ extends SceneTree
 #        volumetric_fog_enabled false and no mirror copy (mirror_open_env null); with it the density follows the named
 #        zone's weight continuously (0.01-segment steps), is 0 on TR3's heights and full in the forest, the mirror
 #        copy has no volumetric fog, and "Volumetric fog" 0 turns it off.
+#     5. zone light (LIGHT_SCENE "zone_light", zone_light_factor): every entry without it keeps factor 1 and the unscaled
+#        haze colour; with it the factor follows the named zone continuously within light ... 1, TR3's forest / village
+#        / start are darker (< 1), its heights and climb exactly 1, and ambient energy and haze colour follow it live.
 # Prints PASS / FAIL, exits 1 on a FAIL.
 var fails := 0
 var checks := 0
@@ -123,6 +126,45 @@ func _initialize() -> void:
 		_expect(not sl.env.volumetric_fog_enabled, "%s: Volumetric fog 0 leaves it on" % key)
 		sl.volfog_k = 1.0
 		print("%s: volumetric fog, density %.4f, largest step %.7f per 0.01 segment" % [key, vd, worst])
+	# zone light (LIGHT_SCENE "zone_light", zone_light_factor, apply_haze -> apply_light_energy)
+	for key in keys:
+		var t: String = key.get_slice("/", 0); var v: String = key.get_slice("/", 1) if key.contains("/") else ""
+		sl.track_name = t; sl.variant = v; sl.fog_s = NAN; sl.haze_k = 1.0; sl.apply_post()
+		var ls := SceneLight.light_scene(t, v)
+		var th := float(ls.get("haze", SceneLight.HAZE_DEFAULT)) if t != "" else 0.0
+		var col: Color = ls.get("haze_color", sl.haze_auto_color)
+		var zones: Array = ls.get("fog_zones", []) if t != "" else []
+		sl.ambient_base = 0.5; sl.tunnel_dark = 0.0; sl.light_zone_now = 1.0
+		if not ls.has("zone_light") or t == "":
+			for s: float in [0.0, 150.0, 830.0, 900.0, 1023.9]:
+				sl.set_fog_pos(s, 1024, t.begins_with("TR"))
+				var want_col: Color = col if zones.is_empty() else SceneLight.zone_haze(zones, th, col, s, 1024, true)[1]
+				_expect(SceneLight.zone_light_factor(ls, s, 1024, true) == 1.0 and sl.light_zone_now == 1.0
+					and sl.env.fog_light_color == want_col, "%s: no zone_light, but factor %f / colour %s at s %.0f" % [key, sl.light_zone_now, sl.env.fog_light_color, s])
+			continue
+		var f := float(ls.zone_light.light)
+		var prev := NAN; var worst := 0.0; var out := 0
+		for i in 102401:
+			var z := SceneLight.zone_light_factor(ls, i * 0.01, 1024, true)
+			if z < minf(f, 1.0) - 1e-9 or z > maxf(f, 1.0) + 1e-9: out += 1
+			if not is_nan(prev): worst = maxf(worst, absf(z - prev))
+			prev = z
+		_expect(worst <= absf(1.0 - f) * 1.5 / 25.0 * 0.01 * 1.05, "%s: zone light jumps by %f per 0.01 segment" % [key, worst])
+		_expect(out == 0, "%s: zone light outside %f ... 1 at %d samples" % [key, f, out])
+		if t == "TR3":
+			_expect(f < 1.0, "%s: zone light %f does not darken the forest" % [key, f])
+			for s: float in [900.0, 930.0, 990.0, 5.0]:
+				_expect(absf(SceneLight.zone_light_factor(ls, s, 1024, true) - f) < 1e-9, "%s: zone light not full at %.0f" % [key, s])
+			for s: float in [60.0, 150.0, 400.0, 660.0, 760.0]:
+				_expect(SceneLight.zone_light_factor(ls, s, 1024, true) == 1.0, "%s: zone light not 1 on the heights / climb at %.0f" % [key, s])
+		sl.set_fog_pos(900.0, 1024, true)
+		var zc: Color = SceneLight.zone_haze(zones, th, col, 900.0, 1024, true)[1]
+		_expect(absf(sl.env.ambient_light_energy - 0.5 * f) < 1e-6 and sl.env.fog_light_color.is_equal_approx(Color(zc.r * f, zc.g * f, zc.b * f, zc.a)),
+			"%s: forest: ambient %f (want %f), fog colour %s" % [key, sl.env.ambient_light_energy, 0.5 * f, sl.env.fog_light_color])
+		sl.set_fog_pos(400.0, 1024, true)
+		_expect(sl.env.ambient_light_energy == 0.5 and sl.env.fog_light_color == SceneLight.zone_haze(zones, th, col, 400.0, 1024, true)[1],
+			"%s: heights: ambient %f / fog colour not back to the unscaled values" % [key, sl.env.ambient_light_energy])
+		print("%s: zone light %.2f, largest step %.7f per 0.01 segment" % [key, f, worst])
 	sl.free()
 	print("%s fog_zones: %d checks, %d failed" % ["PASS" if fails == 0 else "FAIL", checks, fails])
 	quit(1 if fails > 0 else 0)

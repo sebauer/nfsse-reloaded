@@ -56,7 +56,8 @@ float port of the original car physics, and draws them with modern lighting, sha
   glass reflect the painted ones ("Light glow" slider, `--glow=<k>`).
 - **Haze and bloom:** distance haze that blends the scenery into each track's horizon picture, and a soft bloom
   around bright lights. The haze can change along the track: on TR3 the forest and the village down in the valley lie
-  in thick mist, where the street lamps glow in bells of volumetric fog, while the view clears on the heights.
+  in thick, slightly darker mist, where the street lamps glow in bells of volumetric fog, while the view clears on
+  the heights.
 - **Car model details:** real 3D tyres that roll and steer, wheel arches, a visual suspension (pitch, roll, heave
   and landing rebound).
 - **Cameras and screen:** free orbit of the chase camera, any window size with the HUD spread over the width,
