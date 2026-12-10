@@ -168,7 +168,7 @@ after all car ticks, as the game does. Without an opponent (or on the test groun
 | `PAIR_NODES` | 2 | partners within this many road nodes (game) |
 | `RESTITUTION` | 0.1 | bounce of the normal impulse (game: × 0.55 = (1 + 0.1) / 2) |
 | `BOUNCE_MIN_V` | 1.0 m/s | no bounce below this closing speed (resting contact) |
-| `FRICTION` | 0.4 | Coulomb µ: rubbing side by side drags the other car (Viper 28 vs 25 m/s pressed together: about 1 m/s per 1.5 s) |
+| `FRICTION` | 0.1 | Coulomb µ: rubbing side by side drags the other car a little. Was 0.4 until 2026-12-10 (owner: "friction is not a collision"). Two real Vipers, the faster one's reference 1.0 m inside the other's side for 5 s: of its 13.8 m lead it lost 12.1 m at 0.4, 3.9 m at 0.1, nothing at 0 (0.3 m inside: 6.3 / 1.1 / 0 m). The logged AL2 rear-corner hit with the AI driving: extra rotation 18.8 / 12.3 / 11.3 deg. 0.1 and not 0 (the game's value): rubbing still costs the car that presses something |
 | `YAW_GAIN` | 1.5 | × the yaw rate change of a driving car from a contact on its side behind the centre (a push on the rear quarter: PIT-like, the AI turns round in check c) and from a hard hit on a face; 1.0 = plain physics, where a corner hit at 12 m/s turns the hit car only ~15° (the tyre model kills the yaw); 1.5: ~45 … 60°, 2.0: a full spin |
 | `YAW_GAIN_FRONT` | 0.5 | … from a contact on its side ahead of the centre (the nose of a car coming alongside, the hitter's front corner) |
 | `SIDE_Z` | 0.5 m | blend between the two along the car (± this from the centre) |

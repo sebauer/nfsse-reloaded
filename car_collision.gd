@@ -31,7 +31,9 @@ const REST_V_HI := 2.0             # ... rising to the full gain here (a real hi
 const REST_SHARE := 0.2             # (see yaw_gain)
 const END_COS_LO := 0.6            # |cos| of the normal's angle to the car's axis: below this a side contact ...
 const END_COS_HI := 0.85           # ... above this a face contact (blended between)
-const FRICTION := 0.4              # Coulomb mu in the contact: tangential impulse <= FRICTION x normal impulse
+const FRICTION := 0.1              # Coulomb mu in the contact: tangential impulse <= FRICTION x normal impulse. Was 0.4
+                                   # (owner 2026-12-10, "friction is not a collision": at 0.4 a car pressed 1 m into another's
+                                   # side lost 12 of its 14 m lead in 5 s; at 0.1 4 m; the game's 0x2afb8 has none)
 const SLOP := 0.02                 # m of penetration left alone (no correction below it: no jitter)
 const CORRECT := 0.4               # share of the penetration above SLOP removed per tick, split by inverse mass
 const CORRECT_MAX := 0.3           # m per tick at most (a deep head-on overlap is not pushed apart at once)
