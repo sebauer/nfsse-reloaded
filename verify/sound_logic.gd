@@ -41,28 +41,25 @@ func _initialize() -> void:
 	quit(0 if bad == 0 else 1)
 
 # --- the sound object under test (the only place that knows its API) ---
-func _player(car: CarModel) -> Node:
+func _player(car: CarModel) -> CarSound:
 	var snd := CarSound.new(); root.add_child(snd); snd.car = car
 	var err := snd.load_car(car.car_name)
 	if err != "": print("ERROR: ", err); quit(1)
 	for k: int in snd.slots: snd.slots[k].meta["detune_random"] = 0
-	snd.fx_volume = 127
 	return snd
 
-func _pass(snd: Node) -> void:
-	# the old mixer's outside view took distance / angle from the camera: put one 6 m behind, 2 m up
-	snd.listener_pos = Vector3.ZERO if snd.in_car else Vector3(0.0, 2.0, -6.0)
-	snd._on_tick()
+func _pass(snd: CarSound) -> void:
+	snd.tick()
 
-func _opp(car: CarModel) -> Node:
-	var s := OpponentSound.new(); root.add_child(s); s.car = car
+func _opp(car: CarModel) -> CarSound:
+	var s := CarSound.new(false); root.add_child(s); s.car = car
 	var err := s.load_car(car.car_name)
 	if err != "": print("ERROR: ", err); quit(1)
 	for k: int in s.slots: s.slots[k].meta["detune_random"] = 0
 	return s
 
-func _opp_pass(s: Node) -> void:
-	s.tick(127)
+func _opp_pass(s: CarSound) -> void:
+	s.tick()
 
 # --- formatting ---
 func _f(d: Dictionary, k: String) -> String:
@@ -105,7 +102,7 @@ func _drive() -> void:
 		snd.in_car = inside
 		snd.horn = t >= 400 and t <= 460
 		_pass(snd)
-		var d: Dictionary = snd.logic
+		var d: Dictionary = snd.logic.logic
 		if inside: out.append(_line("drive %d" % t, d, ["eng", "wind", "front", "rear", "road", "horn", "tshot"], false))
 		else: out.append(_line("drive %d out" % t, d, ["wind", "road", "tshot"], false))
 	snd.queue_free()
@@ -123,9 +120,9 @@ func _sweep(track: String) -> void:
 	for s in road.count:
 		if not near.has(s): continue
 		car.segment = s; car.speed_est = 30.0; car.surface = 1 if s % 50 == 0 else 0
-		snd.rand_feed = [rng.randi() & 0xffff, rng.randi() & 0xffff, rng.randi() & 0xffff]
+		snd.logic.rand_feed = [rng.randi() & 0xffff, rng.randi() & 0xffff, rng.randi() & 0xffff]
 		_pass(snd)
-		out.append(_line("%s %d" % [track, s], snd.logic, ["wind", "road", "tshot"], true))
+		out.append(_line("%s %d" % [track, s], snd.logic.logic, ["wind", "road", "tshot"], true))
 	snd.queue_free()
 
 func _opponent() -> void:
@@ -136,5 +133,5 @@ func _opponent() -> void:
 		car.steer = 27.0 if t >= 900 and t <= 908 else _driver(car, road)
 		car._tick(0.0 if t >= 600 and t < 660 else 1.0, 0.0, 0.0)
 		_opp_pass(s)
-		out.append(_line("opp %d" % t, s.logic, ["eng", "wind", "front", "rear"], true))
+		out.append(_line("opp %d" % t, s.logic.logic, ["eng", "wind", "front", "rear"], true))
 	s.queue_free()

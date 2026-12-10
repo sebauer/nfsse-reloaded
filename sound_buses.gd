@@ -1,0 +1,134 @@
+## The audio buses of NFSSE Reloaded (docs/SOUND.md section 2), created once at runtime on the AudioServer:
+##   Master <- SFX ("Sound effects volume", the tunnel reverb) <- Player Engine, Opponent Engine, Player Tyres,
+##   Opponent Tyres, Player FX, Opponent FX, Ambient (the group sliders, 0..200 %).
+## The opponent groups carry a low-pass that is on while the player listens from inside the cabin (cockpit views).
+## Static: one mixer for the whole program; car_sound.gd puts its voices on these buses, main.gd's Sound section
+## drives the sliders.
+class_name SoundBuses
+extends RefCounted
+
+const SFX := &"SFX"
+const PLAYER_ENGINE := &"Player Engine"
+const OPPONENT_ENGINE := &"Opponent Engine"
+const PLAYER_TYRES := &"Player Tyres"
+const OPPONENT_TYRES := &"Opponent Tyres"
+const PLAYER_FX := &"Player FX"
+const OPPONENT_FX := &"Opponent FX"
+const AMBIENT := &"Ambient"
+## The groups in panel order: bus, command line key (--vol-<key>=<percent>), tooltip.
+const GROUPS: Array = [
+	[PLAYER_ENGINE, "player-engine", "Your car's engine (on- and off-throttle loops)"],
+	[OPPONENT_ENGINE, "opponent-engine", "The opponents' engines"],
+	[PLAYER_TYRES, "player-tyres", "Your car's tyre squeal (front and rear axle, gravel)"],
+	[OPPONENT_TYRES, "opponent-tyres", "The opponents' tyre squeal (already 6 dB below yours at 100 %: CarSound.OPPONENT_SQUEAL_DB)"],
+	[PLAYER_FX, "player-fx", "Your car's one-shots: shift, horn, wall / roadside object / landing / crash, car-to-car hits"],
+	[OPPONENT_FX, "opponent-fx", "The opponents' crashes, landings and horn"],
+	[AMBIENT, "ambient", "Wind / road noise (every car), roadside loops, the TR6 tunnel and bridge sounds"],
+]
+const OUTSIDE_GROUPS: Array = [OPPONENT_ENGINE, OPPONENT_TYRES, OPPONENT_FX]   # muffled inside the cabin
+const PERCENT_MAX := 200.0
+
+## --- tuning: tunnel reverb (AudioEffectReverb on SFX, faded in with the player car's tunnel flag) ---
+const REVERB_WET := 0.3            # wet level deep in a tunnel (panel "Tunnel reverb" slider); 0 = off
+const REVERB_ROOM_SIZE := 0.6
+const REVERB_DAMPING := 0.6        # high-frequency damping of the tail
+const REVERB_SPREAD := 1.0
+const REVERB_HIPASS := 0.15        # keeps the engine's rumble out of the tail
+const REVERB_PREDELAY_MS := 35.0   # first reflection: walls a few metres away
+const REVERB_PREDELAY_FEEDBACK := 0.25
+## --- tuning: cabin (cockpit views): the world outside the car through its body ---
+const CABIN_CUTOFF_HZ := 2500.0
+
+static var reverb_on := true       # panel "Tunnel reverb"
+static var reverb_wet := REVERB_WET
+static var reverb_mix := 0.0       # 0 = open road, 1 = deep in a tunnel (CarSound of the player)
+static var cabin := false
+static var percent := {}           # bus name -> slider value (%)
+static var master_fx := 127        # "Sound effects volume" 0..127
+
+## Creates the buses (once; later calls do nothing).
+static func ensure() -> void:
+	if AudioServer.get_bus_index(SFX) >= 0: return
+	var sfx := _add(SFX, &"Master")
+	var rev := AudioEffectReverb.new()
+	rev.room_size = REVERB_ROOM_SIZE; rev.damping = REVERB_DAMPING; rev.spread = REVERB_SPREAD
+	rev.hipass = REVERB_HIPASS; rev.predelay_msec = REVERB_PREDELAY_MS; rev.predelay_feedback = REVERB_PREDELAY_FEEDBACK
+	rev.dry = 1.0; rev.wet = 0.0
+	AudioServer.add_bus_effect(sfx, rev, 0)
+	AudioServer.set_bus_effect_enabled(sfx, 0, false)
+	for g: Array in GROUPS:
+		var i := _add(g[0], SFX)
+		percent[g[0]] = 100.0
+		if g[0] in OUTSIDE_GROUPS:
+			var lp := AudioEffectLowPassFilter.new()
+			lp.cutoff_hz = CABIN_CUTOFF_HZ
+			AudioServer.add_bus_effect(i, lp, 0)
+			AudioServer.set_bus_effect_enabled(i, 0, false)
+	set_master(master_fx)
+	apply_reverb()
+	set_cabin(cabin)
+
+static func _add(name: StringName, send: StringName) -> int:
+	AudioServer.add_bus()
+	var i := AudioServer.bus_count - 1
+	AudioServer.set_bus_name(i, name)
+	AudioServer.set_bus_send(i, send)
+	return i
+
+static func bus(name: StringName) -> int:
+	ensure()
+	return AudioServer.get_bus_index(name)
+
+## A group's volume in percent of linear amplitude (100 = 0 dB, 200 = +6 dB, 0 = muted).
+static func set_group(name: StringName, pct: float) -> void:
+	var i := bus(name)
+	if i < 0: return
+	pct = clampf(pct, 0.0, PERCENT_MAX)
+	percent[name] = pct
+	AudioServer.set_bus_mute(i, pct <= 0.0)
+	AudioServer.set_bus_volume_db(i, linear_to_db(pct / 100.0) if pct > 0.0 else -80.0)
+
+static func group(name: StringName) -> float:
+	ensure()
+	return float(percent.get(name, 100.0))
+
+## Every group back to 100 %.
+static func reset_groups() -> void:
+	for g: Array in GROUPS: set_group(g[0], 100.0)
+
+## The game's effects volume (0..127, linear as the game scaled its 0..127 volumes): the SFX bus. 0 = silent.
+static func set_master(fx: int) -> void:
+	master_fx = clampi(fx, 0, 127)
+	var i := bus(SFX)
+	AudioServer.set_bus_mute(i, master_fx <= 0)
+	AudioServer.set_bus_volume_db(i, linear_to_db(master_fx / 127.0) if master_fx > 0 else -80.0)
+
+## The tunnel reverb at `mix` (0..1) of reverb_wet; disabled while dry.
+static func set_reverb_mix(mix: float) -> void:
+	reverb_mix = clampf(mix, 0.0, 1.0)
+	apply_reverb()
+
+static func apply_reverb() -> void:
+	var i := bus(SFX)
+	var wet := reverb_wet * reverb_mix if reverb_on else 0.0
+	(AudioServer.get_bus_effect(i, 0) as AudioEffectReverb).wet = wet
+	AudioServer.set_bus_effect_enabled(i, 0, wet > 0.0)
+
+static func reverb_wet_now() -> float:
+	var i := bus(SFX)
+	if not AudioServer.is_bus_effect_enabled(i, 0): return 0.0
+	return (AudioServer.get_bus_effect(i, 0) as AudioEffectReverb).wet
+
+## Cabin filter on the opponent groups: on while the player listens from inside the car.
+static func set_cabin(on: bool) -> void:
+	cabin = on
+	for name: StringName in OUTSIDE_GROUPS:
+		var i := bus(name)
+		if i >= 0: AudioServer.set_bus_effect_enabled(i, 0, on)
+
+## Group defaults from the command line: --vol-<key>=<percent> (keys in GROUPS).
+static func apply_cmdline(args: PackedStringArray) -> void:
+	for a in args:
+		for g: Array in GROUPS:
+			var pre := "--vol-%s=" % g[1]
+			if a.begins_with(pre): set_group(g[0], float(a.substr(pre.length())))

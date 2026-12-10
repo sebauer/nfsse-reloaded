@@ -3,8 +3,7 @@
 ## SkidMarks, the player's condition and look; kept on a player-only reset). Car lights as the player's
 ## (`lights`, car_lights.gd: beams, tail / brake glow, lens glow, red road light; the same "Headlights" settings, its own
 ## Auto tunnel switch from its own segment; beam shadows only near the camera, CarLights.shadow_lod; main.gd
-## _car_lights calls step_lights). Engine, wind, tyre and crash sounds in 3D (opponent_sound.gd, `sound`, after load_sound; its
-## horn: main.gd, CarSound.ai_horn); car-to-car collisions with the player (car_collision.gd; main.gd ticks both cars in lockstep). With the
+## _car_lights calls step_lights). Engine, wind, tyre, crash and horn sounds in 3D (car_sound.gd, `sound`, after load_sound); car-to-car collisions with the player (car_collision.gd; main.gd ticks both cars in lockstep). With the
 ## race simulation on it waits for the start (race clock 310, as the game's opponents, 0x7d0a7: just past the green
 ## light at 300).
 ## Rubber band (AiDriver.rubber, `rubber`; race setup checkbox, `--norubber`): needs the player's car (`player`), whose
@@ -31,7 +30,7 @@ var humans: Array = []             # CarModel: the human drivers' cars (the horn
 var defend := AiRacecraft.DEFEND_DEFAULT   # racecraft: defend the inside before corners (race setup, --nodefend)
 var skids: SkidMarks               # main.gd's skid marks (shared by every car); null: none
 var skid_key := "opp%d" % get_instance_id()   # this car's live strips in `skids` (never the player's key)
-var sound: OpponentSound           # engine, wind, tyres and crashes in 3D (load_sound); null = none
+var sound: CarSound                # engine, wind, tyres, crashes and horn in 3D (load_sound); null = none
 
 signal restarted                   ## after restart(): back on the grid (main.gd's drive log records the start state)
 
@@ -53,17 +52,20 @@ func load_car(pbs: Dictionary) -> String:
 	box.mesh = bm; box.position.y = 0.6; add_child(box)
 	return "Opponent %s: no 3D model, box placeholder" % car.car_name
 
-## Loads the engine, wind, tyre and crash sounds of the car (opponent_sound.gd; after load_car). Returns "" or why they stay
-## silent (no sound export, no bank for the car).
+## Loads the engine, wind, tyre, crash and horn sounds of the car (car_sound.gd as an opponent; after load_car). Returns ""
+## or why they stay silent (no sound export, no bank for the car).
 func load_sound() -> String:
 	if sound == null:
-		sound = OpponentSound.new(); sound.name = "sound"; add_child(sound)
+		sound = CarSound.new(false); sound.name = "sound"; add_child(sound)
 	sound.car = car
 	return sound.load_car(car.car_name)
 
-## One sound pass after the opponent's physics tick (main.gd lockstep); fx = the effects volume (CarSound.fx_volume).
-func sound_tick(fx: int) -> void:
-	if sound != null and road != null: sound.tick(fx)
+## One sound pass after the opponent's physics tick (main.gd lockstep); the horn while the racecraft honks
+## (ai_racecraft.gd decides, the game's 0x80974 plays it per tick).
+func sound_tick() -> void:
+	if sound == null or road == null: return
+	sound.horn = ai.rc.honking
+	sound.tick()
 
 ## Puts `c` on the opponent's grid place (Head To Head slot 6, the racer placement 0x7c7e8 / 0x7c294; toolkit
 ## docs/EXE.md "Start grid"): node 20 beside the player (CarModel.reset, slot 7), lateral TrackRoad.grid_lateral

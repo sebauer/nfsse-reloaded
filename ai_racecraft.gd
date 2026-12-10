@@ -204,7 +204,7 @@
 ##   Reloaded limit (the owner's, 2026-12-08; the game honks without end behind a slow player): a series lasts at most
 ##   HORN_BURST s (the running honk is cut there) and ends HORN_END s after its last honk started; then HORN_COOLDOWN s
 ##   without a honk, whatever happens.
-##   `honking` per tick; the sound is main.gd's (CarSound.ai_horn: the opponent bank's slot 65, 0x80974).
+##   `honking` per tick; the sound is the opponent's CarSound (Opponent.sound_tick: the opponent bank's slot 65, 0x80974).
 class_name AiRacecraft
 extends RefCounted
 

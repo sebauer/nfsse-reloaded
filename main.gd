@@ -58,7 +58,7 @@ var body_up := Vector3.UP    # smoothed road normal under the car
 var env: Environment
 var sky_flat: Sky            # procedural sky of the test ground
 var sky_horizon: Sky         # the game's horizon as a panorama (HORIZON_SHADER), built on first use
-var snd: CarSound            # the car's sounds from the game's sound banks (silent without the export)
+var snd: CarSound            # the car's sounds (car_sound.gd, 3D voices under `body`; silent without the export)
 var cockpit: Cockpit         # the dashboard overlay of the cockpit view (camera mode 0)
 var game_hud: GameHud        # the game's race HUD (bar, tachometer, map) over the 3D view and the dashboard
 var mirror_vp: SubViewport   # rear-view mirror of the cockpit view
@@ -298,7 +298,8 @@ const PARAMS := [
 func _ready() -> void:
 	_setup_input()
 	_build_world()
-	snd = CarSound.new(); add_child(snd); snd.attach(car)
+	snd = CarSound.new(); snd.name = "sound"; body.add_child(snd); snd.attach(car)   # stays when the body is rebuilt
+	SoundBuses.apply_cmdline(OS.get_cmdline_user_args())   # --vol-<group>=<percent>
 	ai_lines.visible = "--ailines" in OS.get_cmdline_user_args(); add_child(ai_lines)
 	_build_ui()
 	race_end.start = race_start; game_hud.start = race_start
@@ -365,8 +366,7 @@ func _add_opponent(id: String, strength := RaceSetup.STRENGTH_DEFAULT) -> void:
 	scene_light.coat_sun_changed.connect(opponent.apply_sky)
 	var note := opponent.load_car(data)
 	if note != "": status.text += "\n" + note
-	snd.load_ai_horn(opponent.car.car_name)          # its horn (silent without the sound export)
-	var no_sound := opponent.load_sound()            # engine, wind and tyres in 3D (opponent_sound.gd)
+	var no_sound := opponent.load_sound()            # engine, wind, tyres, crashes and horn in 3D (car_sound.gd)
 	if no_sound != "": status.text += "\n" + no_sound
 	opponent.set_road(road)
 	_sync_rubber_panel()
@@ -377,7 +377,6 @@ func _add_opponent(id: String, strength := RaceSetup.STRENGTH_DEFAULT) -> void:
 func set_opponent(id: String, strength: float, rubber := true, defend_ := AiRacecraft.DEFEND_DEFAULT) -> void:
 	if opponent != null and (id == "" or id != opponent.car_id):
 		opponent.queue_free(); opponent = null
-		snd.ai_horn(false, Vector3.ZERO)
 	if id == "": _sync_rubber_panel(); return
 	rubber_band = rubber; defend = defend_
 	if opponent == null: _add_opponent(id, strength)
@@ -462,15 +461,16 @@ func _build_world() -> void:
 	skids = SkidMarks.new(); add_child(skids)
 
 	cam = Camera3D.new(); cam.fov = OLD_CAM_FOV; cam.far = 3000; add_child(cam)
-	# the listener of the opponents' 3D sounds (opponent_sound.gd): its velocity for their Doppler shift, per drawn
-	# frame as it moves in _process (the player's own sounds are 2D and unaffected)
+	# the listener of every car's 3D sounds (car_sound.gd): its velocity for their Doppler shift, per drawn frame as it
+	# moves in _process
 	cam.doppler_tracking = Camera3D.DOPPLER_TRACKING_IDLE_STEP
 	scene_light.cam = cam; scene_light.body = body    # sun_softness: the cascade holding the car
 
 ## The car body: the game's 3D model if it has been exported (CarMesh, `python3 toolkit/nfsse/cfm.py export`), else
 ## the box placeholder. Returns a note for the status line ("" if the model was found).
 func _load_body(car_id: String) -> String:
-	for c in body.get_children(): body.remove_child(c); c.queue_free()
+	for c in body.get_children():
+		if c != snd: body.remove_child(c); c.queue_free()     # the car's sound voices stay
 	car_mesh = CarMesh.create(car_id); skids.end(SKID_KEY)
 	if car_mesh != null:
 		body.add_child(car_mesh); car_lights.setup(car_mesh, true); return ""
@@ -1183,14 +1183,15 @@ func _build_ui() -> void:
 	# the game's cheats change the car's driving too: last in this section
 	sec_drive.add_child(mode); sec_drive.add_child(nitro)
 
-	# sound: the game's effects volume (0..127) and which view the sound code assumes
+	# sound: the game's effects volume (0..127, the SFX bus: master of every group below) and which view the sound
+	# logic assumes
 	var vol_label := Label.new(); vol_label.add_theme_font_size_override("font_size", 13)
 	vol_label.add_theme_color_override("font_color", Color(1, 0.85, 0.3))
 	sec_snd.add_child(vol_label)
 	var vol := HSlider.new(); vol.min_value = 0; vol.max_value = 127; vol.step = 1
 	vol.focus_mode = Control.FOCUS_NONE
 	vol.value_changed.connect(func(v: float):
-		snd.fx_volume = int(v)
+		SoundBuses.set_master(int(v))
 		vol_label.text = "Sound effects volume: %d / 127%s" % [int(v), "  (off)" if int(v) == 0 else ""])
 	sec_snd.add_child(vol); vol.value = 100
 	var incar := OptionButton.new(); incar.focus_mode = Control.FOCUS_NONE
@@ -1212,24 +1213,25 @@ func _build_ui() -> void:
 	sec_hud.add_child(hud_scale_slider); hud_scale_slider.value = GameHud.ELEMENT_SCALE_DEFAULT
 	sec_hud.move_child(lines, -1)       # below the HUD scale
 
-	# Reloaded only: fade the tunnel-dependent sounds in and out (car_sound.gd smooth_tunnel; off = the game)
+	# Reloaded only: fade the tunnel-dependent sounds in and out (sound_logic.gd smooth_tunnel; off = the game)
 	var tun := CheckBox.new(); tun.text = "Smooth tunnel sound"; tun.focus_mode = Control.FOCUS_NONE
-	tun.button_pressed = snd.smooth_tunnel; tun.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	tun.button_pressed = snd.logic.smooth_tunnel; tun.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	tun.size_flags_stretch_ratio = 3.0
 	for k in ["font_color", "font_pressed_color", "font_hover_color", "font_hover_pressed_color"]:
 		tun.add_theme_color_override(k, Color(1, 0.85, 0.3))
-	tun.toggled.connect(func(on: bool) -> void: snd.smooth_tunnel = on)
+	tun.toggled.connect(func(on: bool) -> void: snd.logic.smooth_tunnel = on)
 	var fade_label := Label.new(); fade_label.add_theme_font_size_override("font_size", 13)
 	fade_label.add_theme_color_override("font_color", Color(1, 0.85, 0.3))
 	var fade := HSlider.new(); fade.min_value = 0.05; fade.max_value = 1.0; fade.step = 0.05
 	fade.focus_mode = Control.FOCUS_NONE; fade.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	fade.size_flags_vertical = Control.SIZE_SHRINK_CENTER; fade.tooltip_text = "Tunnel sound fade time"
-	fade.value = snd.tunnel_fade; fade_label.text = "%.2f s" % fade.value
+	fade.value = snd.logic.tunnel_fade; fade_label.text = "%.2f s" % fade.value
 	fade.value_changed.connect(func(v: float) -> void:
-		snd.tunnel_fade = v
+		snd.logic.tunnel_fade = v
 		fade_label.text = "%.2f s" % v)
 	var tun_row := HBoxContainer.new(); sec_snd.add_child(tun_row)
 	for w: Control in [tun, fade_label, fade]: tun_row.add_child(w)
+	_add_mixer_controls(sec_snd)
 	# the light groups (Reloaded only), in this order: section "Sun, shadows & exposure": sun shadow, sun, ambient,
 	# brightness, shadow contrast and low-sun shadow (scene_light.gd); section "Lights, glow & post": track lights
 	# (track_lights.gd), car lights (car_lights.gd), light glow and far glow
@@ -1280,6 +1282,52 @@ func _build_ui() -> void:
 	_style_panel(box); _style_panel(pbox)
 
 ## A collapsible section of the game panel (FoldableContainer, folded at startup) titled `title`; returns its box.
+## The Sound section's mixer (docs/SOUND.md section 2): the tunnel reverb (on / off, wet level) and one slider per bus
+## group (sound_buses.gd: 0..200 % of linear amplitude, 100 % = 0 dB), a Reset button for the groups; all live.
+func _add_mixer_controls(box: VBoxContainer) -> void:
+	var gold := Color(1, 0.85, 0.3)
+	var rev := CheckBox.new(); rev.text = "Tunnel reverb"; rev.focus_mode = Control.FOCUS_NONE
+	rev.button_pressed = SoundBuses.reverb_on; rev.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	rev.size_flags_stretch_ratio = 3.0
+	rev.tooltip_text = "Reloaded only: a reverb on every sound while your car is in a tunnel (faded in and out)"
+	for k in ["font_color", "font_pressed_color", "font_hover_color", "font_hover_pressed_color"]:
+		rev.add_theme_color_override(k, gold)
+	rev.toggled.connect(func(on: bool) -> void:
+		SoundBuses.reverb_on = on; SoundBuses.apply_reverb())
+	var wet_label := Label.new(); wet_label.add_theme_font_size_override("font_size", 13)
+	wet_label.add_theme_color_override("font_color", gold)
+	var wet := HSlider.new(); wet.min_value = 0.0; wet.max_value = 1.0; wet.step = 0.05
+	wet.focus_mode = Control.FOCUS_NONE; wet.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	wet.size_flags_vertical = Control.SIZE_SHRINK_CENTER; wet.tooltip_text = "Tunnel reverb: wet level deep in a tunnel"
+	wet.value = SoundBuses.reverb_wet; wet_label.text = "wet %.2f" % wet.value
+	wet.value_changed.connect(func(v: float) -> void:
+		SoundBuses.reverb_wet = v; SoundBuses.apply_reverb(); wet_label.text = "wet %.2f" % v)
+	var rev_row := HBoxContainer.new(); box.add_child(rev_row)
+	for w: Control in [rev, wet_label, wet]: rev_row.add_child(w)
+	var sliders: Array[HSlider] = []
+	for g: Array in SoundBuses.GROUPS:
+		var bus: StringName = g[0]
+		var label := Label.new(); label.add_theme_font_size_override("font_size", 13)
+		label.add_theme_color_override("font_color", gold); label.custom_minimum_size.x = 230
+		label.tooltip_text = g[2]; label.mouse_filter = Control.MOUSE_FILTER_PASS
+		var sl := HSlider.new(); sl.min_value = 0; sl.max_value = SoundBuses.PERCENT_MAX; sl.step = 5
+		sl.focus_mode = Control.FOCUS_NONE; sl.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+		sl.size_flags_vertical = Control.SIZE_SHRINK_CENTER
+		sl.tooltip_text = "%s\n0 ... 200 %% of the level (100 %% = as designed, 200 %% = +6 dB, 0 = off); bus \"%s\"" % [g[2], bus]
+		sl.value_changed.connect(func(v: float) -> void:
+			SoundBuses.set_group(bus, v)
+			label.text = "%s: %d %%%s" % [bus, int(v), "  (off)" if v <= 0.0 else "  (%+.1f dB)" % linear_to_db(v / 100.0)])
+		sl.value = SoundBuses.group(bus)
+		sl.value_changed.emit(sl.value)          # the label, also at 100 % (no change signal then)
+		var row := HBoxContainer.new(); box.add_child(row)
+		row.add_child(label); row.add_child(sl)
+		sliders.append(sl)
+	var reset := Button.new(); reset.text = "Reset mixer (all groups 100 %)"; reset.focus_mode = Control.FOCUS_NONE
+	reset.tooltip_text = "Every group slider back to 100 % (the effects volume and the reverb stay)"
+	reset.pressed.connect(func() -> void:
+		for sl: HSlider in sliders: sl.value = 100.0)
+	box.add_child(reset)
+
 func _section(box: VBoxContainer, title: String) -> VBoxContainer:
 	var fc := FoldableContainer.new(); fc.title = title; fc.folded = true; fc.focus_mode = Control.FOCUS_NONE
 	box.add_child(fc)
@@ -1634,7 +1682,6 @@ func _simulate(dt: float) -> void:
 	car.handbrake = Input.is_action_pressed("handbrake")     # the race take-over (race_end.gd) overrides it per tick
 	var i := _input_axis()
 	snd.horn = Input.is_action_pressed("horn")
-	snd.set_listener(cam.transform, body.position)      # camera distance / angle for the sound (0x7fb58)
 	# shift key held (the car acts on a new press, 0x48714): 1 = down (Z), 2 = up (A)
 	var shift := 2 if Input.is_action_pressed("shift_up") else (1 if Input.is_action_pressed("shift_down") else 0)
 	var resets := race_end.void_resets
@@ -1655,9 +1702,7 @@ func _simulate(dt: float) -> void:
 			opponent.ai.tick()
 			_collide()
 			if drivelog_on: _drivelog_finish()
-			# the opponent's horn (ai_racecraft.gd decides, the game's 0x80974 plays it per tick)
-			snd.ai_horn(opponent.ai.rc.honking, Vector3(opponent.car.pos.x, opponent.car.height + 0.5, opponent.car.pos.y))
-			opponent.sound_tick(snd.fx_volume)       # its engine, wind, tyres and crashes (3D, opponent_sound.gd)
+			opponent.sound_tick()       # its engine, wind, tyres, crashes and horn (3D, car_sound.gd)
 		opponent.car._acc = car._acc
 	else:
 		race_end.step(car, dt, i[0], i[1], i[2], shift)     # = car.step, unless the game takes the car over
@@ -1670,8 +1715,8 @@ func _simulate(dt: float) -> void:
 		_drivelog_end("finish")
 	if drivelog_on and drivelog_file == null and not race_start.counting(): stop_drivelog()   # green: pre-roll dropped
 
-## Car-to-car collisions of this tick (car_collision.gd) and their sounds (the player's sound object hears every
-## contact, by its distance to the camera).
+## Car-to-car collisions of this tick (car_collision.gd) and their sounds (the player's sound object plays every
+## contact once, at the contact point).
 func _collide() -> void:
 	collision.step(_race_cars())
 	for e: Dictionary in collision.last_events:
