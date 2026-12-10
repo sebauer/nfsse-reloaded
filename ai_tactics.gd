@@ -22,7 +22,9 @@ const DECIDE_TICKS := 3            # ticks between decisions (CPU only)
 const SWITCH_GAIN := 2.0           # m: another candidate must get this much further than the running one
 const COST_OFFLINE := 0.1          # m of score per m moved across the road (a tie-break: equal progress, smaller move)
 const CLEAR_SIDE := 0.5            # m between the sides a path keeps beside a car where there is room
-const COST_CONTACT := 40.0          # m of score per m a path overlaps a car beside it (a path that needs a real hit loses)
+const TIE_OVERLAP := 0.6           # m a path lies inside a car beside it at which the contact ties the AI to that car's speed
+                                   # (two real cars, verify/ai_tactics.gd --case=tie: touching costs nothing, 0.3 m half of
+                                   # the speed surplus, 1.0 m all of it; a car that does not give way, the same)
 const PRED_LAT_T := 1.0            # s over which another car's lateral speed fades out in the prediction
 const PRED_FILTER := 0.1           # per tick: filter of another car's measured acceleration
 const MAX_SIDES := 3               # cars a candidate chooses a side of (the nearest; CPU only)
@@ -726,6 +728,7 @@ func _roll(c: Dictionary) -> void:
 		var k1 := mini(k + 1, g_n - 1)
 		var dm := lerpf(d[k] + g_rj[k], d[k1] + g_rj[k1], u)
 		var vmax := lerpf(_vc[k], _vc[mini(k + 1, g_n - 1)], u)
+		var tie := 0.0; var tie_v := INF
 		for oi in obs.size():
 			var o: Dictionary = obs[oi]
 			var px: PackedFloat32Array = o.px
@@ -744,8 +747,14 @@ func _roll(c: Dictionary) -> void:
 			else:
 				var over: float = _hw + float(o.hw) - absf(pd[st - 1] - dm)
 				if over <= 0.0: continue
-				touch = maxf(touch, over)                          # beside: hold; a path into the car is priced by the overlap
+				# beside: hold. A path into the car costs what the contact costs: its friction ties the AI to that car's
+				# speed, the more the deeper the path lies in it; as long as the path stays there the AI does not get by
+				touch = maxf(touch, over)
+				tie = maxf(tie, minf(over / TIE_OVERLAP, 1.0)); tie_v = minf(tie_v, pv[st - 1])
 		v = minf(v + _accel(v) * STEP_T, vmax) if vmax >= v else maxf(maxf(vmax, v - g_brk * STEP_T), 0.0)
+		if tie > 0.0 and v > tie_v:
+			v = lerpf(v, tie_v, tie)
+			if way == "": way = "tied"
 		x += CarModel.POS_SCALE * v * STEP_T / (1.0 + g_kr[k] * dm)
 		move += absf(dm - dprev); dprev = dm
 	# the value of the speed at the horizon's end: what is missing against the speed the AI would have there alone
@@ -755,7 +764,7 @@ func _roll(c: Dictionary) -> void:
 	var late := CarModel.POS_SCALE * dv * dv / (2.0 * maxf(_accel(v), maxf(dv / HORIZON_T, 0.01)))
 	if no_end: late = 0.0
 	c.prog = x - g_xm; c.move = move; c.way = way; c.touch = touch; c.v_end = v; c.late = late
-	c.score = float(c.prog) - COST_OFFLINE * move - COST_CONTACT * touch - late
+	c.score = float(c.prog) - COST_OFFLINE * move - late
 
 # --- the driver's side ---
 
