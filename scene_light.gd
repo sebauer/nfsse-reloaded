@@ -58,6 +58,9 @@ const AMBIENT_ENERGY := 0.4
 ## "head" (Reloaded, car_lights.gd, default 1.0): × the headlight beams and lens glow in this scene (with "Headlight
 ## strength"), not the tail / brake glow. 0.5 on every T variant (dusk / overcast: full beams killed the mood; the
 ## author, 2026-12-06); the night tracks TR3, TR4, TR7 keep 1.
+## "cockpit" (Reloaded, cockpit.gd, default Cockpit.COCKPIT_DARK 0.75 in a "dark" scene, else 1.0): × the scene part of
+## the cockpit view's dashboard light (sun and ambient, not the lamps). Untuned guesses: TR3 0.6, TR4 0.3 (its night scene is lit
+## like a day by the 50° sun; the lamps carry it), TR7 0.65; a variant inherits the track's (TR3 T, TR7 T).
 ## Haze 0 where the horizon picture's skyline is a dark ground band (forest, lake, dark hills: the haze would only
 ## darken the distance): AL1, AL2, AL22, AL3, CY1, TR2. TR4: the skyline is the black mountain silhouette, the haze
 ## gets a dark blue-grey of its own (the night clouds) instead.
@@ -65,11 +68,11 @@ const LIGHT_SCENE := {
 	"AL1": {"haze": 0.0}, "AL2": {"haze": 0.0}, "AL22": {"haze": 0.0}, "AL3": {"haze": 0.0},
 	"CY1": {"haze": 0.0}, "TR2": {"haze": 0.0},
 	"CY2": {"tunnel_ambient": 0.5},          # first guess, untuned: the big tunnel (592-767) darker, its lamps carry it
-	"TR3": {"ambient": 0.75, "sun": 1.0, "haze": 0.004, "dark": true,      # light guess, untuned; misty ("enchanted")
+	"TR3": {"ambient": 0.75, "sun": 1.0, "haze": 0.004, "dark": true, "cockpit": 0.6,      # light guess, untuned; misty ("enchanted")
 		"sun_rot": Vector3(-50, -180, 0)},   # sun rays at the picture's right edge (mirrored: heading 180)
 	"TR5": {"sun_rot": Vector3(-35, 0, 0)},  # the sun disc at x = 0 (mirrored: whole at heading 0, drawn at 22°); 35° = compromise between the drawn sun and brightness
-	"TR4": {"ambient": 0.6, "sun": 1.0, "haze": 0.0025, "haze_color": Color(0.11, 0.12, 0.15), "dark": true},   # light guess, untuned; night city haze
-	"TR7": {"dark": true},
+	"TR4": {"ambient": 0.6, "sun": 1.0, "haze": 0.0025, "haze_color": Color(0.11, 0.12, 0.15), "dark": true, "cockpit": 0.3},   # light guess, untuned; night city haze
+	"TR7": {"dark": true, "cockpit": 0.65},
 	# T variants (docs/LIGHTING.md "Variants"): sun_rot from the brightest / warmest spot of the variant's horizon
 	# picture (heading = its x, elevation = its height above the skyline, clamped to 6 ... 20°), sun_color from that
 	# spot where it is clearly coloured (else the preset's); haze_color set where the skyline sample is off (dark

@@ -58,13 +58,17 @@ panel rows) is `scene_light.gd` (`SceneLight`, main.gd `scene_light`), the track
  post            SceneLight.apply_post(): haze = exponential depth fog (density LS.haze × "Haze", colour = horizon skyline
                  or LS.haze_color, sky not fogged); bloom = glow of everything above GLOW_HDR_THRESHOLD
                  (intensity GLOW_INTENSITY × LS.bloom × "Bloom"), then the linear tonemapper (exposure 1)
+   ▼
+ cockpit         cockpit.gd (section 1.9): the 2D dashboard of camera mode 0 × a light colour from the scene above
+                 (ambient, sun, roof, "dark", pool lights at the eye), normalised to the track's daylight, at most 1
 ```
 
 Per frame (`main.gd` `_tunnel_light`): tunnel darkness of the camera (`TrackModes.tunnel_dark` ->
 `scene_light.set_tunnel_dark`, 1.1.1), tunnel amount of the camera (`TrackModes.tunnel_amount`) ->
 `track_lights.update` (pool assignment, fades, energies) -> `car_mesh.set_daylight(1 - tunnel)` ->
 `track_lights.car_lights(car position)` -> `car_mesh.set_lights` (reflection uniforms) ->
-`track_lights.car_shadows(car position + 0.7 m up)` (which pool lights cast the car's shadow).
+`track_lights.car_shadows(car position + 0.7 m up)` (which pool lights cast the car's shadow) ->
+`cockpit.update_light` (the dashboard's light, 1.9; only with a dashboard export loaded).
 On a track change (main.gd `_on_track_selected`): `scene_light.start_track` (sun sliders reset, sun turned before the
 props load), `track_mat.apply_to` (emissive materials, `set_glow`), `track_lights.load_track`, `scene_light.apply()`.
 
@@ -593,6 +597,49 @@ texture chosen by hand where the "light" texels are not the headlamps (pop-up ca
 reason in `note`; tail = the brake-lights mask's texels. Table: GRAPHICS.md "Car lights". `--write` regenerates the
 file, without it the verify compares (1 cm) and checks symmetry, front / rear quarter and bounds.
 
+### 1.9 Cockpit light (cockpit.gd, 2026-12-09)
+
+Reloaded only: the game draws the cockpit view's dashboard (`cockpit.gd`, 2D art from the DASH archives, painted in
+daylight) at full brightness on every track, in tunnels and at night. Reloaded multiplies it with a light colour
+(`Cockpit.update_light`, per frame from main.gd `_tunnel_light` after `track_lights.update`; the art is drawn with
+`draw_texture(..., modulate)`):
+
+```
+roof   = 1 on a tunnel node (TrackModes.TUNNEL), COCKPIT_FOREST_SHADE 0.6 on CL3's forest roof (mode 8), else 0
+         (the camera's node `seg`), low-passed with COCKPIT_SHADE_TAU 0.25 s: an underpass at speed is a short dip
+front  = dot(view direction (level, unit), direction to the sun) = cos(elevation) × cos(heading difference)
+sun    = sun.light_energy × sin(elevation) × max(1 + COCKPIT_SUN_FRONT × front, 0) × (1 - roof)       (0.25)
+scene  = (env ambient colour × env ambient energy + sun colour × sun) / ref
+         (the env ambient already holds the tunnel darkness 1.1.1, the "Ambient" / "Brightness" / contrast sliders)
+ref    = daylight_ref(track) = (ambient + sun × sin(elevation)) × brightness of the track's STANDARD LIGHT_SCENE entry
+         at default sliders (L of a level sunlit surface; the shadow floor and contrast keep L)
+scene  = scene / max(1, its largest channel) × scene_factor           (never above the daylight reference)
+scene_factor = LIGHT_SCENE "cockpit" of track / variant, else COCKPIT_DARK 0.75 in a "dark" scene, else 1
+lamps  = Σ over the visible pool lights (TrackLights.pool: current energy incl. strength, outside gain, pool and
+         distance fade, flicker, animation frame) light_energy × omni_falloff(max(d, COCKPIT_LAMP_MIN_D 4 m)) × light
+         colour, × COCKPIT_LAMP_GAIN 0.5 × "Cockpit lamp light" / ref; low-passed with COCKPIT_LAMP_TAU 0.15 s
+c      = scene + lamps;  c = lerp(grey of its luminance, c, COCKPIT_TINT 0.6);  c /= max(1, largest channel)
+dashboard, steering wheel frames, wheel parts over the gauges, gear lever:  × lerp(white, c, "Cockpit light")
+gauge faces, needles, digital digits, radar lights (backlit):  × grey 1 - (1 - lum(c)) × COCKPIT_INSTR_DIM (0.15) × "Cockpit light"
+mirror (real 3D render), the border strips, the map / HUD:  unchanged
+```
+
+So on a day track with default sliders the factor is exactly 1 (the painted picture) with the sun ahead or to the
+side; with the sun behind the car it dims by up to COCKPIT_SUN_FRONT × the sun's share (AL1 standard at 50°: ≈ 0.9).
+"Cockpit light" 0 = every modulate exactly white (`Color.WHITE.lerp(c, 0)`): the picture of before, pixel for pixel.
+The lamps are not scaled by `scene_factor`: at night the street / tunnel lamps the car passes brighten the
+dashboard in a warm pulse (TR4's edge tubes every 24 m, CY2's tunnel lamps); the low-pass keeps it smooth at any
+speed, the 4 m distance floor keeps a lamp right overhead from spiking.
+
+Values (headless / screenshot, DVIPER, 2026-12-09): AL1 seg 100 day 1.00; AL1 T seg 100 (sun behind) ≈ (0.53, 0.50,
+0.45), warm; CY2 seg 700 (big tunnel, tunnel ambient 0.5, roof) scene 0.20 + lamps 0.26 ≈ 0.45; TR4 seg 1008 (start
+line, under the globe lamps) scene 0.30 + lamps 0.39 ≈ 0.69.
+
+Known limits: the roof is the camera node's mode, not a ray to the sun (a building's or bridge's shadow outside tunnel
+nodes does not dim it); the car's own headlights and opponents' lamps do not count; the dashboard has no lighting
+direction (one colour for the whole art: no hot spot of a lamp passing on the left). All constants and the
+`"cockpit"` values are untuned guesses.
+
 ## 2. Every knob
 
 Columns: where (file, identifier, line), default, range, effect, interactions, how to change, how to check.
@@ -758,6 +805,20 @@ Values per track: section 3.3.
 | Fade | `FADE_TIME` | 0.12 s | > 0 | on / off and brake fades | - | constant | `verify/car_lights.gd` section 3 |
 | Third brake lights | `lights/cars.json` `"brake_only"` (per car: texture, texel rect) | DVIPER, ANSX, MRX7, TSUPRA | - | 254 components inside a rect glow only when braking (1.8) | `car_mesh.gd` `brake_mask`, `LAMP_GLSL` tail_only | edit the file by hand (`--write` keeps it) | `verify/car_lights.gd` section 3b |
 | Lamp positions | `lights/cars.json` | measured (1.8) | - | where beams, lens glow and the rear light sit | overrides with a note per car | `verify/car_lights.gd -- --write` | `verify/car_lights.gd` section 1 |
+
+### 2.7 Cockpit light (cockpit.gd, scene_light.gd)
+
+| Knob | Where | Default | Range | Effect | Interactions | Change | Check |
+|---|---|---|---|---|---|---|---|
+| "Cockpit light" | `Cockpit.light_strength`, `Cockpit.add_controls` | 1.0 | 0 ... 1 (step 0.05) | × how far the dashboard follows the scene light (1.9); 0 = the unlit art exactly | the label shows the current full light ("now") | panel, `--cockpitlight=<k>` | screenshot `--cam=0` |
+| "Cockpit lamp light" | `Cockpit.lamp_k` | 1.0 | 0 ... 2 (step 0.05) | × the pool lights' share at the driver's eye | "Track lights" off or "Light strength" 0: no lamp share | panel, `--cockpitlamps=<k>` | drive past lamps (TR4, CY2 tunnel) |
+| Dark scene factor | `COCKPIT_DARK` | 0.75 | 0 ... 1 | × the scene part in a `"dark"` scene without its own `"cockpit"` (every T variant) | not the lamps | constant | screenshot of a T variant |
+| Scene factor per track | `LIGHT_SCENE` field `"cockpit"` (scene_light.gd) | TR3 0.6, TR4 0.3, TR7 0.65 (variants inherit) | 0 ... 1 | replaces `COCKPIT_DARK` / 1 for that scene | TR4's night is lit like a day (sun 50°), so it needs a low value | edit the table | screenshot |
+| Sun from ahead | `COCKPIT_SUN_FRONT` | 0.25 | 0 ... 1 | the sun's part × (1 + k × front) before the cap at the daylight reference | sun behind: dimmer by k × the sun's share | constant | screenshot heading towards / away from the sun |
+| Tint | `COCKPIT_TINT` | 0.6 | 0 ... 1 | share of the light's hue (evening sun, sodium lamps) | 0 = grey dimming only | constant | screenshot T variant |
+| Roof | `COCKPIT_FOREST_SHADE`, `COCKPIT_SHADE_TAU` | 0.6 (mode 8), 0.25 s | - | the sun's part × (1 - roof) on tunnel nodes (1) and CL3's forest; smoothing | tunnel darkness (1.1.1) works through the ambient on top | constant | screenshot in / out of a tunnel |
+| Lamp share | `COCKPIT_LAMP_GAIN`, `COCKPIT_LAMP_MIN_D`, `COCKPIT_LAMP_TAU` | 0.5, 4 m, 0.15 s | - | lamp light at the eye: gain, distance floor (no spike overhead), low-pass | × "Cockpit lamp light" | constant | drive TR4 / CY2 |
+| Instruments | `COCKPIT_INSTR_DIM` | 0.15 | 0 ... 1 | backlit gauges, needles, digits, radar lights dim this part of the dashboard's dimming, untinted | the steering wheel parts over the gauges dim like the dashboard | constant | screenshot at night |
 
 ## 3. Per-track values
 
