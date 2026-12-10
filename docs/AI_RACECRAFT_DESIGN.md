@@ -156,6 +156,13 @@ This section overrides 4.2 ... 4.3 where they differ.
 - **Acceleration.** The rollout's full-throttle acceleration is the calibration's measured table (`cal.acc`, per
   CAL_SPEEDS, from the acceleration run) x the power factor. The two-point model before was up to 45 % too high at
   40 ... 60 m/s (F512TR 3.73 against 2.58 m/s^2 at 40) and 10 ... 20 % at 80.
+- **Contact (2026-12-10).** `COST_CONTACT` is gone. A path inside a car beside the AI costs what the contact does:
+  its friction ties the AI to that car's speed, fully from `TIE_OVERLAP` (0.6 m) on. Measured with two real cars
+  (`verify/ai_tactics.gd --case=tie`): touching costs nothing, a reference 0.3 m inside the other car half of the
+  speed surplus, 1.0 m all of it. Wherever this document says `COST_CONTACT` x overlap, read this.
+  A candidate "clear" (take CLEAR_SIDE from a car beside that keeps its place) was measured and not adopted: beside
+  a real slower car the AI runs past without contact already (`--case=glue`: side gap 0.14 ... 0.27 m, with "clear"
+  0.32 ... 0.42 m), and it added side changes and contacts elsewhere.
 - **Score jumps.** Compared and not adopted: counting what depends on the other car's predicted place less the
   later it happens (spread 1.5 m/s from the logs). The player's lateral is off by 1.0 ... 1.6 m after 1 s, 2.0 ...
   2.9 m after 2 s, 3.2 ... 4.8 m after 5 s in the owner's logs, with any of three predictors. Side changes stay
@@ -188,7 +195,7 @@ and `FOLLOW_BRAKE` (how late it trusts its brakes). No persona-only rules.
 ## 7. Constants: hard budget 24, used 21 in the concept, 15 by the build of stages 1 + 2
 
 The build (`ai_tactics.gd`) uses 15: `HORIZON_T`, `STEP_T`, `DECIDE_TICKS`, `SWITCH_GAIN`, `COST_OFFLINE` (0.1 m per m),
-`CLEAR_SIDE`, `COST_CONTACT`, `PRED_LAT_T`, `PRED_FILTER`, `MAX_SIDES` (3, CPU only), and inherited from the old file
+`CLEAR_SIDE`, `TIE_OVERLAP` (replaces `COST_CONTACT`), `PRED_LAT_T`, `PRED_FILTER`, `MAX_SIDES` (3, CPU only), and inherited from the old file
 `MOVE_GRIP`, `FOLLOW_GAP`, `FOLLOW_REACT`, `FOLLOW_BRAKE`, `FOLLOW_IN`; plus `LOOK_BEHIND` (80 m) and `LAT_JUMP` for
 the perception. `YIELD_DV` is deleted. All at the start values. Not built yet:
 `TIGHT_V`, `PUSH_V`, `COST_GRAVEL`, `BACK_GAP` (blocked road), `RIVAL`, `SAFE_DECEL` (defending).

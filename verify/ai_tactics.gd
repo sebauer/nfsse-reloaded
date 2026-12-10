@@ -43,6 +43,8 @@ func _init() -> void:
 	road = TrackRoad.load_json("res://tracks/AL1/AL1_road.json")
 	if only == "accel": _accel_model()
 	if only in ["", "lean"]: ok = _lean() and ok
+	if only in ["", "glue"]:
+		for off: float in [0.0, 2.0]: _glue(off)
 	if only == "tie":
 		for press: float in [-0.5, 0.0, 0.3, 1.0]: _tie(press)
 	if only in ["", "push"]:
@@ -434,3 +436,41 @@ func _tie(press: float) -> void:
 		res.append([a.car.v_long, b.car.v_long, contacts, AiRacecraft._dist(a, a.car_f(), a.node_f(b.car))])
 	print("tie (A's reference %.1f m inside B's side): after 5 s A %.1f m/s, B %.1f m/s, A ahead by %.1f m, contacts %d; without contact A %.1f, B %.1f, A ahead by %.1f m" % [
 		press, res[1][0], res[1][1], -float(res[1][3]), res[1][2], res[0][0], res[0][1], -float(res[0][3])])
+
+## glue: the AI level beside a real, slower car that keeps its place ON THE AI'S LINE (a plain driver with 70 % power;
+## collisions as in the game; `off` m right of the line), the AI 2.4 m to its right, same speed, AL1 220 at 45 m/s. Its
+## own line leads through or past that car. Wanted: it runs past with room and takes its line when it is through, without leaning on
+## the car. Two cars without contact: 13.8 m ahead after 5 s (--case=tie).
+func _glue(off: float) -> void:
+	var side := 1.0
+	var b := _ai(220, 45.0); b.set_rc(false); b.lazy = false
+	b.car.power_scale = 0.7
+	if off != 0.0:
+		b.offset = off; b.restart()
+		var sb := road.start(b.car.segment, road.lateral(b.car.segment, b.car.pos) + off)
+		b.car.pos = sb.pos; b.car.segment = sb.segment; b.car.place_on_road(); b.car.prev_pos = b.car.pos
+	var ai := _ai(220, 45.0)
+	var lb := road.lateral(b.car.segment, b.car.pos)
+	var sa := road.start(b.car.segment, lb + 2.4 * side)
+	ai.car.pos = sa.pos; ai.car.heading = b.car.heading; ai.car.segment = sa.segment; ai.car.place_on_road()
+	ai.car.prev_pos = ai.car.pos; ai.car.set_speed(b.car.v_long)
+	ai.rc.placed()
+	ai.rc.others = [b.car]
+	var col := CarCollision.new(); var contacts := 0; var jmax := 0.0
+	var ahead5 := 0.0; var past := -1; var gap_min := INF; var runs := {}; var lifts := 0; var sh := 0
+	var wd: float = ai.car.crash.half.x + b.car.crash.half.x
+	for t in 30 * 30:
+		ai.tick(); b.tick()
+		col.step([ai.car, b.car])
+		for e: Dictionary in col.last_events: ai.contact(e.j); b.contact(e.j); contacts += 1; jmax = maxf(jmax, e.j)
+		var dd := -AiRacecraft._dist(ai, ai.car_f(), ai.node_f(b.car))
+		var tac := ai.rc as AiTactics
+		runs[tac.cand_run] = int(runs.get(tac.cand_run, 0)) + 1
+		if absf(dd) < 4.5: gap_min = minf(gap_min, absf(road.lateral(ai.car.segment, ai.car.pos) - road.lateral(b.car.segment, b.car.pos)) - wd)
+		if t < 150 and ai.car.pedal_pos < 255: lifts += 1
+		if ai.car.surface != 0: sh += 1
+		if t == 149: ahead5 = dd
+		if past < 0 and dd > 15.0: past = t + 1
+		if past >= 0 and t >= 150: break
+	print("glue (AI right of a slower car %.1f m right of its line): after 5 s ahead by %.1f m (13.8 without contact), 15 m ahead after %s, contacts %d (impulse max %.2f), side gap min while alongside %.2f m, ticks below full throttle in 5 s %d, shoulder ticks %d, candidates run %s" % [
+		off, ahead5, ("%.1f s" % (past / 30.0)) if past >= 0 else "never (30 s)", contacts, jmax, gap_min, lifts, sh, str(runs)])
