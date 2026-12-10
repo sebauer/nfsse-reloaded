@@ -89,7 +89,8 @@ s along the road (`TrackRoad.along_f`), d metres right of the node line.
    the rubber band's limits included), under the follow speed (4.2) behind any car in its way, and under the yield
    rule (4.3). Progress counts along the road, so the outside of a corner is longer.
 6. **Score** in metres: road progress at the end of the horizon, less the prices: `COST_OFFLINE` (a tie-break: equal
-   progress goes to the smaller move), `COST_CONTACT` per metre of missing clearance, `COST_GRAVEL` per second on a
+   progress goes to the smaller move), the tie of a path that lies in a car beside the AI (the AI's speed drawn to
+   that car's, fully from `TIE_OVERLAP` on; 4.6), `COST_GRAVEL` per second on a
    shoulder, and `RIVAL` x the progress the car behind makes (4.4).
 7. **Choose**: the best; the running candidate is kept unless another is better by `SWITCH_GAIN`. A candidate is
    discarded only when it is impossible: no room between walls, into a car that has the right of way, into a hard
@@ -134,7 +135,8 @@ This section overrides 4.2 ... 4.3 where they differ.
 - **Prediction across the road:** a car keeps its place beside the racing line (not its road lateral), its lateral
   speed against the line fading within `PRED_LAT_T`. With "keeps its road lateral" the paths beside a car on AL2 lay
   0.34 m inside it on average.
-- **End speed.** score = progress - `COST_OFFLINE` x across - `COST_CONTACT` x overlap - late, with
+- **End speed.** score = progress - `COST_OFFLINE` x across - late (a path in a car beside the AI loses progress
+  through the tie, see Contact), with
   late = POS_SCALE x dv^2 / (2 a): dv the speed missing at the horizon's end against the AI's own speed there without
   cars, a its acceleration at that speed (at least dv / `HORIZON_T`). No weight, no new constant.
 - **Paths (state 2026-12-10).** A path is built beside the racing line (u = lateral less the line's): the line is
@@ -156,13 +158,45 @@ This section overrides 4.2 ... 4.3 where they differ.
 - **Acceleration.** The rollout's full-throttle acceleration is the calibration's measured table (`cal.acc`, per
   CAL_SPEEDS, from the acceleration run) x the power factor. The two-point model before was up to 45 % too high at
   40 ... 60 m/s (F512TR 3.73 against 2.58 m/s^2 at 40) and 10 ... 20 % at 80.
-- **Contact (2026-12-10).** `COST_CONTACT` is gone. A path inside a car beside the AI costs what the contact does:
+- **Contact (2026-12-10).** There is no contact price (`COST_CONTACT` was deleted). A path inside a car beside the AI costs what the contact does:
   its friction ties the AI to that car's speed, fully from `TIE_OVERLAP` (0.6 m) on. Measured with two real cars
   (`verify/ai_tactics.gd --case=tie`): touching costs nothing, a reference 0.3 m inside the other car half of the
-  speed surplus, 1.0 m all of it. Wherever this document says `COST_CONTACT` x overlap, read this.
+  speed surplus, 1.0 m all of it.
   A candidate "clear" (take CLEAR_SIDE from a car beside that keeps its place) was measured and not adopted: beside
   a real slower car the AI runs past without contact already (`--case=glue`: side gap 0.14 ... 0.27 m, with "clear"
-  0.32 ... 0.42 m), and it added side changes and contacts elsewhere.
+  0.32 ... 0.42 m), and it added side changes and contacts elsewhere (that last part was measured with scripted
+  cars and no longer counts; not repeated with real ones).
+- **Real cars in the contact tests (2026-12-10, owner).** Scripted cars cannot be pushed, so nothing with contact
+  is judged on them any more. `verify/ai_tactics.gd --case=real`: i (a car braking to a stop on the line into
+  AL1's esses), k (a slower car that turns into the AI's side when the AI comes; 1.0 / 0.6 / 0.3 s), s (a slower
+  car on the inside line of a corner), the AL2 passes at 92 % pace; the other car is a CarModel with its own plain
+  driver on the racing line, pace-capped, collisions as in the game. Five starts each (gap, speed, lateral), median
+  and worst; `--real-many` 15 starts (single runs swing: a change is judged on the 105 runs), `--real-why` how each
+  contact came about, `--real-trace`. The old checks are unchanged.
+  Result, 105 runs (contacts / runs without contact / runs with an impulse above 1.5 / not past / time of the rest):
+  d7433eb 2073 / 47 / 15 / 3 / 2211 s; 984f9df = 6211488 (tie instead of the contact price) 1511 / 52 / 13 / 0 /
+  2082 s: the tie is better; with the two changes below 901 / 58 / 8 / 0 / 2159 s.
+- **Reaching a car from behind (2026-12-10).** Two model errors, both every tick and in the model: (1) the follow
+  speed was on or off on the predicted clearance where the AI reaches the car (>= 0: free). In `real i` that
+  clearance hovered around 0, the AI alternated between full throttle and full braking and hit the car from behind.
+  Now the cap goes from the follow speed (touching) to none (`CLEAR_SIDE` clear). (2) The clearance compared the two
+  cars' middles, each at its own place along the road; where both sweep across with the line the car's rear is not
+  where its middle is (0.45 m in AL1's esses). Now the corners that meet: the AI's front on its path and the car's
+  rear beside the line, both at the car's rear.
+- **Contacts left with real cars** (49 episodes in 105 runs, `--real-why`): 22 side by side where the other car
+  moved over more than the AI (its plain driver follows the line and does not see the AI; the AI holds its place:
+  impulse median 0.6, mostly AL2); 11 side by side with the reference itself touching the car (median 0.5); 6 hits
+  from behind while the AI was already braking for the car (median 2.1, max 3.6: the heavy ones, mostly i: a car
+  that brakes below its pace is predicted to keep its pace, so the pass past its side is given up too late); 5 the
+  car's nose at the AI's rear, 3 the AI's nose at its rear corner, 2 the AI off a clear reference.
+  While the bumpers overlap the reference keeps 0.5 m in the median, but the AI is off it towards the car by up to
+  0.8 ... 2.6 m (highest tenth; under braking in a sweep the car runs wide of the path).
+  `glue` (0.14 ... 0.27 m beside a car with room): the reference is at `CLEAR_SIDE` from the car's predicted
+  extreme until the bumpers are predicted clear, then closes at once; it was 0.24 ... 0.36 m from the car when the
+  gap was smallest and the car lags it by another 0.1 m. Ending the wall `FOLLOW_GAP` later was measured (1751
+  contacts against 901) and not adopted. Predicting a braking car's speed below its pace (by its measured
+  acceleration; by its braking beyond the profile's) was measured in i and changed nothing there: the profile falls
+  at the same place, so the braking cannot be told from braking for the corner.
 - **Score jumps.** Compared and not adopted: counting what depends on the other car's predicted place less the
   later it happens (spread 1.5 m/s from the logs). The player's lateral is off by 1.0 ... 1.6 m after 1 s, 2.0 ...
   2.9 m after 2 s, 3.2 ... 4.8 m after 5 s in the owner's logs, with any of three predictors. Side changes stay
@@ -210,13 +244,13 @@ belong to a situation (no `PASS_`, `DEF_`, `TUCK_`, `BLOCK_` families).
 | `DECIDE_TICKS` | 3 | CPU only; 1 works |
 | `SWITCH_GAIN` | 2 m | two nearly equal candidates alternate (weaving) |
 | `COST_OFFLINE` | small | left / right of a car on a straight is a coin toss per decision |
-| `CLEAR_SIDE` | 0.5 m | paths touch the cars |
+| `CLEAR_SIDE` | 0.5 m | paths touch the cars; also the clearance from which reaching a car past its side is free |
 | `MOVE_GRIP` | 0.9 | paths the car cannot steer (floor: the driver's `REJOIN_ACCEL`) |
 | `FOLLOW_GAP` | 1 m | touches the car ahead when both stand |
 | `FOLLOW_REACT` | 0.2 s | touches it when it brakes suddenly |
 | `FOLLOW_BRAKE` | 0.6 | brakes too early (not tight) or too late |
 | `YIELD_DV` | 1 m/s | two cars at equal speed never get out of an overlap |
-| `COST_CONTACT` | 40 m per m | either never squeezes through a blocked road or squeezes at racing speed |
+| `TIE_OVERLAP` | 0.6 m | (replaces `COST_CONTACT`, measured with two real cars) a path in a car beside the AI costs nothing, or any touch counts as stuck |
 | `TIGHT_V` | 8 m/s | passes a car with no clearance at full speed |
 | `PUSH_V` | 2.5 m/s | a push is a crash |
 | `COST_GRAVEL` | 15 m per s | takes the shoulder casually, or never when the road is blocked |
