@@ -62,11 +62,26 @@ const COCKPIT_TINT := 0.6
 const COCKPIT_FOREST_SHADE := 0.6
 const COCKPIT_SHADE_TAU := 0.25
 ## Lamps: Σ over the pool lights (TrackLights.pool, with their current energy: strength, fades, flicker, frames)
-## of light_energy × Godot's omni falloff at the eye (distance at least COCKPIT_LAMP_MIN_D, no spike when passing
-## right under a lamp) × light colour × COCKPIT_LAMP_GAIN × "Cockpit lamp light"; low-passed with COCKPIT_LAMP_TAU.
-const COCKPIT_LAMP_GAIN := 0.5
-const COCKPIT_LAMP_MIN_D := 4.0
-const COCKPIT_LAMP_TAU := 0.15
+## of light_energy × reach(d) × side(dir) × light colour × COCKPIT_LAMP_GAIN × "Cockpit lamp light" / ref, then a soft
+## cap at COCKPIT_LAMP_CAP, then the asymmetric low-pass below.
+## reach(d) = 1 / (1 + (d / COCKPIT_LAMP_NEAR)^4) (d = lamp to eye, m): about full within the near distance (a lamp
+## beside the car, on a barrier or a post), half at it, almost nothing at twice it; bounded overhead (no spike);
+## faded to 0 at the light's own omni_range (no pop when a pool light is handed over).
+## side(dir) = smoothstep(COCKPIT_LAMP_BACK, 0, dot(view direction (level), direction to the lamp)): a lamp ahead,
+## beside or above lights the dashboard (through the windscreen / side window), one behind the driver does not:
+## the light builds while the lamp comes near and drops right after it passed (a sweep, not a slow swell).
+## COCKPIT_LAMP_CAP: the summed lamps (share of the daylight reference) saturate softly towards it
+## (cap × (1 - exp(-x / cap))): many lamps together light the dashboard to a level, never to daylight.
+const COCKPIT_LAMP_GAIN := 0.15
+const COCKPIT_LAMP_NEAR := 7.0
+const COCKPIT_LAMP_BACK := -0.5
+const COCKPIT_LAMP_CAP := 0.5
+## Asymmetric low-pass of the lamp light (time constants, s): a lamp coming close lights the dashboard fast
+## (ATTACK), a passed one lets go fast too (RELEASE): a short, clear sweep per lamp; the shape of the sweep comes from
+## reach and side above, the low-pass only takes the edge off. Lamps closer together than about COCKPIT_LAMP_NEAR
+## overlap in reach and add up to a level with a small ripple instead of strobing.
+const COCKPIT_LAMP_ATTACK := 0.04
+const COCKPIT_LAMP_RELEASE := 0.10
 ## The backlit needles dim this part of the way the dashboard dims (0 = never, 1 = like the dashboard).
 const COCKPIT_INSTR_DIM := 0.15
 const COCKPIT_LAMP_MAX := 2.0   # "Cockpit lamp light" slider maximum
@@ -79,6 +94,7 @@ var instr_mod := Color.WHITE       # modulate of the needles only (all bitmaps a
 var light_now := Color.WHITE       # the full light colour before the strength (label, verify)
 var _shade := 0.0                  # roof over the camera, smoothed
 var _lamp := Color.BLACK           # lamp light at the eye, smoothed
+var lamp_raw := Color.BLACK        # lamp light at the eye before the smoothing (verify)
 var _light_snap := true            # next update_light takes the values at once (car / track loaded)
 static var _label_lum := -1.0   # the label's last shown light (static: the label is)
 
@@ -292,6 +308,16 @@ static func scene_factor(track: String, v: String) -> float:
 	var ls := SceneLight.light_scene(track, v)
 	return float(ls.get("cockpit", COCKPIT_DARK if bool(ls.get("dark", false)) else 1.0))
 
+## One step of the lamp light's asymmetric low-pass, per channel: towards a brighter `target` with
+## COCKPIT_LAMP_ATTACK, towards a darker one with COCKPIT_LAMP_RELEASE (`dt` s).
+static func lamp_smooth(prev: Color, target: Color, dt: float) -> Color:
+	var o := prev
+	for i in 3:
+		var tau := COCKPIT_LAMP_ATTACK if target[i] > prev[i] else COCKPIT_LAMP_RELEASE
+		o[i] = lerpf(prev[i], target[i], 1.0 - exp(-dt / tau))
+	o.a = 1.0
+	return o
+
 ## Luminance (Rec. 709 weights) of a light colour.
 static func _lum(c: Color) -> float:
 	return 0.2126 * c.r + 0.7152 * c.g + 0.0722 * c.b
@@ -326,15 +352,23 @@ func update_light(dt: float, sl: SceneLight, tl: TrackLights, cam: Camera3D, roa
 	var lamp := Color.BLACK
 	if tl != null and TrackLights.enabled and lamp_k > 0.0:
 		var eye := cam.global_position
+		var lfwd := fwd.normalized() if fwd.length_squared() > 1e-6 else Vector3.ZERO
 		for p in TrackLights.POOL_SIZE:
 			var l := tl.pool[p]
 			if tl.pool_lamp[p] < 0 or not l.visible or l.light_energy <= 0.0: continue
-			var d := maxf(l.global_position.distance_to(eye), COCKPIT_LAMP_MIN_D)
-			var e := l.light_energy * TrackLights.omni_falloff(d, l.omni_range, l.omni_attenuation)
+			var to := l.global_position - eye
+			var d := to.length()
+			if d >= l.omni_range: continue
+			var w := 1.0 - pow(d / l.omni_range, 4.0)
+			var e := l.light_energy * w * w / (1.0 + pow(d / COCKPIT_LAMP_NEAR, 4.0))
+			if d > 1e-3: e *= smoothstep(COCKPIT_LAMP_BACK, 0.0, lfwd.dot(to / d))
 			lamp += l.light_color * e
 		lamp = lamp * (COCKPIT_LAMP_GAIN * lamp_k / ref)
+		var ly := _lum(lamp)                                # soft cap of the sum (COCKPIT_LAMP_CAP)
+		if ly > 1e-6: lamp = lamp * (COCKPIT_LAMP_CAP * (1.0 - exp(-ly / COCKPIT_LAMP_CAP)) / ly)
 	lamp.a = 1.0
-	_lamp = lamp if snap else _lamp.lerp(lamp, 1.0 - exp(-dt / COCKPIT_LAMP_TAU))
+	lamp_raw = lamp
+	_lamp = lamp if snap else lamp_smooth(_lamp, lamp, dt)
 	var c := Color(scene.r + _lamp.r, scene.g + _lamp.g, scene.b + _lamp.b)
 	# keep COCKPIT_TINT of the hue, never brighter than the painted art (largest channel at most 1)
 	var y := _lum(c)

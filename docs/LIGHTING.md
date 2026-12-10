@@ -616,8 +616,15 @@ ref    = daylight_ref(track) = (ambient + sun × sin(elevation)) × brightness o
 scene  = scene / max(1, its largest channel) × scene_factor           (never above the daylight reference)
 scene_factor = LIGHT_SCENE "cockpit" of track / variant, else COCKPIT_DARK 0.75 in a "dark" scene, else 1
 lamps  = Σ over the visible pool lights (TrackLights.pool: current energy incl. strength, outside gain, pool and
-         distance fade, flicker, animation frame) light_energy × omni_falloff(max(d, COCKPIT_LAMP_MIN_D 4 m)) × light
-         colour, × COCKPIT_LAMP_GAIN 0.5 × "Cockpit lamp light" / ref; low-passed with COCKPIT_LAMP_TAU 0.15 s
+         distance fade, flicker, animation frame) light_energy × reach(d) × side × light colour
+         × COCKPIT_LAMP_GAIN 0.15 × "Cockpit lamp light" / ref          (d = lamp to the eye)
+reach  = (1 - (d / omni_range)^4)^2 / (1 + (d / COCKPIT_LAMP_NEAR 7 m)^4): about full beside the car, half at 7 m,
+         ~6 % at 14 m, 0 at the light's range (bounded overhead: no spike, no pop at a pool hand-over)
+side   = smoothstep(COCKPIT_LAMP_BACK -0.5, 0, dot(view direction (level), direction to the lamp)): ahead, beside
+         or above = 1 (through the windscreen / side window), behind the driver (more than 30° past abeam) = 0
+lamps  = lamps × COCKPIT_LAMP_CAP × (1 - exp(-lum / COCKPIT_LAMP_CAP)) / lum    (soft cap 0.5 of the sum)
+lamps  = asymmetric low-pass per channel (Cockpit.lamp_smooth): rising with COCKPIT_LAMP_ATTACK 0.04 s,
+         falling with COCKPIT_LAMP_RELEASE 0.10 s
 c      = scene + lamps;  c = lerp(grey of its luminance, c, COCKPIT_TINT 0.6);  c /= max(1, largest channel)
 dashboard, steering wheel frames, wheel parts over the gauges, gear lever:  × lerp(white, c, "Cockpit light")
 needles only (backlit; the gauge faces, digits and radar lights are rectangular bitmaps with dash around them and take dash_mod):  × grey 1 - (1 - lum(c)) × COCKPIT_INSTR_DIM (0.15) × "Cockpit light"
@@ -627,13 +634,19 @@ mirror (real 3D render), the border strips, the map / HUD:  unchanged
 So on a day track with default sliders the factor is exactly 1 (the painted picture) with the sun ahead or to the
 side; with the sun behind the car it dims by up to COCKPIT_SUN_FRONT × the sun's share (AL1 standard at 50°: ≈ 0.9).
 "Cockpit light" 0 = every modulate exactly white (`Color.WHITE.lerp(c, 0)`): the picture of before, pixel for pixel.
-The lamps are not scaled by `scene_factor`: at night the street / tunnel lamps the car passes brighten the
-dashboard in a warm pulse (TR4's edge tubes every 24 m, CY2's tunnel lamps); the low-pass keeps it smooth at any
-speed, the 4 m distance floor keeps a lamp right overhead from spiking.
+The lamps are not scaled by `scene_factor`: at night each lamp the car passes gives the dashboard a short, clear
+sweep ("kurz und knackig", Sebastian 2026-12-09): the light builds while the lamp comes near (reach), drops right
+after it passed the driver (side) and the low-pass only takes the edge off (fast attack, fast release). Lamps closer
+together than about the near distance (TR4's / CY2's tunnel lamps every ~9 m) overlap and add up to a level with a
+small ripple; the soft cap keeps many lamps from lighting the dashboard like day. TR4 at 40 m/s (headless,
+`verify/cockpit_light.gd --drive`): edge tubes every 24 m sweep the light 0.35 -> 0.55 and back within ~0.25 s;
+the tunnel over the start 0.27 ... 0.32; the globe lamps at the start line up to 0.49 (before: 0.87 with the old
+symmetric 0.15 s low-pass and Godot's omni falloff with a 4 m floor, a slow swell).
 
 Values (headless / screenshot, DVIPER, 2026-12-09): AL1 seg 100 day 1.00; AL1 T seg 100 (sun behind) ≈ (0.53, 0.50,
 0.45), warm; CY2 seg 700 (big tunnel, tunnel ambient 0.5, roof) scene 0.20 + lamps 0.26 ≈ 0.45; TR4 seg 1008 (start
-line, under the globe lamps) scene 0.30 + lamps 0.39 ≈ 0.69.
+line, under the globe lamps) scene 0.30 + lamps 0.39 ≈ 0.69. (The lamp values are from before the sweep rework, see
+above for the current TR4 values.)
 
 Known limits: the roof is the camera node's mode, not a ray to the sun (a building's or bridge's shadow outside tunnel
 nodes does not dim it); the car's own headlights and opponents' lamps do not count; the dashboard has no lighting
@@ -817,7 +830,11 @@ Values per track: section 3.3.
 | Sun from ahead | `COCKPIT_SUN_FRONT` | 0.25 | 0 ... 1 | the sun's part × (1 + k × front) before the cap at the daylight reference | sun behind: dimmer by k × the sun's share | constant | screenshot heading towards / away from the sun |
 | Tint | `COCKPIT_TINT` | 0.6 | 0 ... 1 | share of the light's hue (evening sun, sodium lamps) | 0 = grey dimming only | constant | screenshot T variant |
 | Roof | `COCKPIT_FOREST_SHADE`, `COCKPIT_SHADE_TAU` | 0.6 (mode 8), 0.25 s | - | the sun's part × (1 - roof) on tunnel nodes (1) and CL3's forest; smoothing | tunnel darkness (1.1.1) works through the ambient on top | constant | screenshot in / out of a tunnel |
-| Lamp share | `COCKPIT_LAMP_GAIN`, `COCKPIT_LAMP_MIN_D`, `COCKPIT_LAMP_TAU` | 0.5, 4 m, 0.15 s | - | lamp light at the eye: gain, distance floor (no spike overhead), low-pass | × "Cockpit lamp light" | constant | drive TR4 / CY2 |
+| Lamp share | `COCKPIT_LAMP_GAIN` | 0.15 | - | × each lamp's light at the eye (before the cap) | × "Cockpit lamp light" | constant | `verify/cockpit_light.gd --drive` on TR4, drive TR4 / CY2 |
+| Lamp reach | `COCKPIT_LAMP_NEAR` | 7 m | - | lamp distance at which its light is half (1 / (1 + (d / near)^4)); larger: the sweep starts earlier and close lamps merge into a level, smaller: shorter, more separate sweeps | faded to 0 at the light's omni_range | constant | as above |
+| Lamp side | `COCKPIT_LAMP_BACK` | -0.5 | -1 ... 0 | dot(view, direction to the lamp) below which a lamp behind the driver counts nothing (full from 0 = abeam); -1 = lamps behind count too (symmetric, slower swell) | | constant | as above |
+| Lamp cap | `COCKPIT_LAMP_CAP` | 0.5 | > 0 | soft cap of the summed lamps (share of the daylight reference): many lamps never light the dashboard like day | the scene part comes on top | constant | TR4 start (globe lamps), tunnels |
+| Lamp sweep | `COCKPIT_LAMP_ATTACK`, `COCKPIT_LAMP_RELEASE` | 0.04 s, 0.10 s | - | asymmetric low-pass of the lamp light (`Cockpit.lamp_smooth`): rise / fall time constants; longer release: lamps in a row blur into a level | the scene part has no low-pass (only the roof: `COCKPIT_SHADE_TAU`) | constant | `verify/cockpit_light.gd` (step response) |
 | Instruments | `COCKPIT_INSTR_DIM` | 0.15 | 0 ... 1 | backlit needles dim this part of the dashboard's dimming, untinted | the steering wheel parts over the gauges dim like the dashboard | constant | screenshot at night |
 
 ## 3. Per-track values

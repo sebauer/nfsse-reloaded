@@ -88,6 +88,7 @@ Run as `Godot --headless --path . -s res://verify/<script> [-- args]`. Most of t
 | `crash_camera.gd` | crash camera logic (crash_camera.gd) without a scene, see the table above. `--check`; `--in= --out=` for `emu/crash_cam.py` |
 | `camera_log.gd` | cockpit camera lean / shake (main.gd formula, copied) over 2 minutes of AL1, statistics per situation |
 | `camera_landing.gd` | cockpit camera offsets around the big AL1 jump landing |
+| `cockpit_light.gd [-- --track=TR4 --cam=0 --drive [--seg=<n>] [--v=<m/s>]]` | cockpit light (cockpit.gd, docs/LIGHTING.md 1.9; not in run_all.sh): without arguments the step response of the lamp light's asymmetric low-pass (`Cockpit.lamp_smooth`, attack / release time constants within a frame at 60 fps, PASS / FAIL); with `--drive` the car put on segment n (default 1008) at v m/s (default 40), per frame the raw and smoothed lamp light and the full light (luminance) for tuning |
 | `gearbox.gd` | NFSSE Reloaded side of `emu/gearbox.py` (`--in= --out=`) |
 | `nitro.gd` | NFSSE Reloaded side of `emu/nitro.py` (`--in= --out=`) |
 | `aids.gd` | NFSSE Reloaded side of `emu/aids.py` (`--in= --out=`) |
