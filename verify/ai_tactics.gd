@@ -549,6 +549,7 @@ func _real(kind: String, trk: String, kdt := 0.6) -> void:
 	road = TrackRoad.load_json("res://tracks/%s/%s_road.json" % [trk, trk])
 	var rows: Array = []
 	var vs := {}
+	var side_at := [0, 0, 0, 0]; var side_capped := 0
 	var besides: Array = []          # per tick with the bumpers overlapping: [planned side gap, real side gap, AI off its reference towards the car, room to the tarmac's edge beyond the AI's place at CLEAR_SIDE]
 	if kind.begins_with("pass"):
 		var solo := _ai(int(kind.substr(4)), 0.0)
@@ -630,7 +631,11 @@ func _real(kind: String, trk: String, kdt := 0.6) -> void:
 			if dq > -4.5 and dq < 60.0:
 				var cr := str((a.rc as AiTactics).cand_run)
 				if cr == "L" or cr == "R":
-					if dz.side != "" and dz.side != cr: dz.sides += 1
+					if dz.side != "" and dz.side != cr:
+						dz.sides += 1
+						var bi := 0 if dq > 30.0 else (1 if dq > 15.0 else (2 if dq > 6.5 else 3))
+						side_at[bi] += 1
+						if a.rc.cap < a.car.v_long + 0.3: side_capped += 1
 					dz.side = cr
 				var rf := a.ref_lateral_at(a.car_f())
 				var uu := rf - _line(a, a.car_f())
@@ -693,6 +698,7 @@ func _real(kind: String, trk: String, kdt := 0.6) -> void:
 		var nn := pl.size()
 		print("     bumpers overlapping %.1f s: side gap planned (reference to the car) median %.2f m, lowest tenth %.2f m; real median %.2f m, lowest tenth %.2f m; the AI off its reference towards the car median %+.2f m, highest tenth %+.2f m; with 0.5 m more room on the AI's side %d %% of it, planned below 0.25 m there on %d %%" % [
 			nn / 30.0, pl[nn / 2], pl[nn / 10], re[nn / 2], re[nn / 10], er[nn / 2], er[nn * 9 / 10], 100 * roomy / nn, 100 * tight_roomy / maxi(roomy, 1)])
+	print("     side changes by the distance to the car (centres): beyond 30 m %d, 15 ... 30 m %d, 6.5 ... 15 m %d, closer %d; with the AI capped behind it %d" % [side_at[0], side_at[1], side_at[2], side_at[3], side_capped])
 	var det := "     per start (time / contacts / impulse / side changes / reversals / jumps):"
 	for row: Array in rows: det += "  %s / %d / %.2f / %d / %d / %d" % [_num(row[0]), row[1], row[2], row[7], row[8], row[9]]
 	print(det)
