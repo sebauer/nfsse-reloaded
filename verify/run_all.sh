@@ -67,6 +67,7 @@ run() {
 	[ $code -eq 0 ] && printf '%s' "$out" | grep -q ': PASS' || fail=1
 }
 run accel.gd --check
+run pedals.gd --check
 run full_drive.gd --check
 run pose.gd --check
 run race_end.gd --check

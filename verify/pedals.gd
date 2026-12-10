@@ -1,0 +1,32 @@
+extends SceneTree
+# Throttle and brake at once (Reloaded deviation: the game lets one pedal override the other). --check: PASS / FAIL.
+# Keys (ramps, inputs 0 / 1): both pressed -> both pedals rise; one pressed -> the other stays 0 (as before).
+# Analog (pedal_analog, direct): 0.5 / 0.5 -> both 128; brake only -> throttle 0; throttle only -> brake 0.
+func _car(analog: bool) -> CarModel:
+	var car := CarModel.new()
+	car.load_pbs(JSON.parse_string(FileAccess.get_file_as_string("res://cars/DVIPER.json")))
+	car.ramp_pedals = true; car.pedal_analog = analog
+	return car
+
+func _init() -> void:
+	var ok := true
+	var k := _car(false)
+	for i in 12: k._tick(1.0, 1.0, 0.0, 0)
+	var keys_both: bool = k.pedal_pos > 0 and k.brake_pos > 0
+	k = _car(false)
+	for i in 12: k._tick(1.0, 0.0, 0.0, 0)
+	var keys_thr: bool = k.pedal_pos > 0 and k.brake_pos == 0
+	k = _car(false)
+	for i in 12: k._tick(0.0, 1.0, 0.0, 0)
+	var keys_brk: bool = k.pedal_pos == 0 and k.brake_pos > 0
+	var a := _car(true)
+	a._tick(0.5, 0.5, 0.0, 0)
+	var pad_both: bool = a.pedal_pos == 128 and a.brake_pos == 128
+	a._tick(0.0, 0.6, 0.0, 0)
+	var pad_brk: bool = a.pedal_pos == 0 and a.brake_pos == 153
+	a._tick(0.6, 0.0, 0.0, 0)
+	var pad_thr: bool = a.pedal_pos == 153 and a.brake_pos == 0
+	ok = keys_both and keys_thr and keys_brk and pad_both and pad_brk and pad_thr
+	print("pedals: %s (keys both %s, throttle only %s, brake only %s; pad both %s, brake only %s, throttle only %s)" % [
+		"PASS" if ok else "FAIL", keys_both, keys_thr, keys_brk, pad_both, pad_brk, pad_thr])
+	quit(0 if ok else 1)

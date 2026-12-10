@@ -35,7 +35,7 @@ float port of the original car physics, and draws them with modern lighting, sha
 - **Car model details:** actual 3D tires that roll and steer, including a visual suspension (pitch, roll, heave
   and landing rebound).
 - **Natively rendered, adjustable HUD:** instead of static graphics, the new HUD is rendered natively for a much smoother track map, sharper font, widescreen compatibility and an overall better and more modern look.
-- **More precise steering:** higher-resolution steering input instead of just a couple of steering steps, with full gamepad support (analog stick and triggers, buttons for shifting, camera, look behind and horn).
+- **More precise steering:** higher-resolution steering input instead of just a couple of steering steps, with full gamepad support (analog stick and triggers, buttons for shifting, camera, look behind and horn). Throttle and brake can be pressed at the same time (left-foot braking, burnouts).
 - **Sound:** actual 3D-calculated sound environment including reverb effects, Doppler, etc. Opponent cars now play actual engine sounds matching their RPM instead of the previous static sample.
 - **Modern racing AI:** modern AI to allow for more competitive racing against the opponents.
 - **Modernized physics:** modernized physics based on Godot's physics engine. While keeping the overall feel of NFSSE, the modern physics allow for more realistic behavior in car-to-car contacts and close racing.

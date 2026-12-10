@@ -822,7 +822,9 @@ func _pedals(th: float, br: float) -> void:
 	if not digital and not exe_analog_pedals:
 		_pedals_direct(th, br)
 	elif digital:
-		if th >= 1.0:
+		if th >= 1.0 and br >= 1.0:       # Reloaded: both pedals at once (the game: the throttle wins and releases the brake)
+			_ramp_throttle(255); _ramp_brake(255)
+		elif th >= 1.0:
 			brake_pos = 0; _ramp_throttle(255)
 		elif br >= 1.0:
 			_ramp_brake(255); _ramp_throttle(0)
@@ -839,13 +841,11 @@ func _pedals(th: float, br: float) -> void:
 		pedal_pos = _toward(pedal_pos, int(round(th * 255.0)), 76, 51 if clutch else 12)
 
 ## Direct analog pedals (Reloaded deviation, pedal_analog): the pedals take the input at once, 0..1 -> 0..255
-## (1.0 included), no ramp, no rate limit. As on the game's analog axis (0x48a80) a pressed brake zeroes the throttle.
+## (1.0 included), no ramp, no rate limit. Reloaded deviation: throttle and brake are independent (the game's analog axis
+## 0x48a80 zeroes the throttle while the brake is pressed).
 func _pedals_direct(th: float, br: float) -> void:
-	var b := int(round(clampf(br, 0.0, 1.0) * 255.0))
-	if b > 0:
-		pedal_pos = 0; brake_pos = b
-	else:
-		brake_pos = 0; pedal_pos = int(round(clampf(th, 0.0, 1.0) * 255.0))
+	brake_pos = int(round(clampf(br, 0.0, 1.0) * 255.0))
+	pedal_pos = int(round(clampf(th, 0.0, 1.0) * 255.0))
 
 # --- steering input (0x10400 calls 0x483e4 for keys or 0x4853c for the joystick, once per tick; Reloaded: keys only,
 # analog devices set the angle directly, see analog_target) ---
