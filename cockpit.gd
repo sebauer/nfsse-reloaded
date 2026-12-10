@@ -44,7 +44,7 @@ var _gear_from := 0            # car +0x41d: the gear before the last change (0x
 ## the tunnel darkness), the roof over the camera's node (tunnel / forest: no sun), the LIGHT_SCENE "dark" flag and
 ## the pool lights of track_lights.gd near the driver's eye. Normalised to the track's daylight reference
 ## (daylight_ref: the standard variant's level sunlit surface L at default sliders), capped at 1: never brighter
-## than the painted bitmap. The instruments (gauge faces, needles, digital digits, radar lights) are backlit: they
+## than the painted bitmap. The needles are backlit: they
 ## dim only COCKPIT_INSTR_DIM of the way and keep no tint. The mirror (a real 3D render) is not touched.
 ## Panel "Cockpit light" (strength, 0 = exactly the old picture) and "Cockpit lamp light" (share of the lamps).
 ## All values are Reloaded guesses (untuned), none from the EXE.
@@ -67,7 +67,7 @@ const COCKPIT_SHADE_TAU := 0.25
 const COCKPIT_LAMP_GAIN := 0.5
 const COCKPIT_LAMP_MIN_D := 4.0
 const COCKPIT_LAMP_TAU := 0.15
-## The backlit instruments dim this part of the way the dashboard dims (0 = never, 1 = like the dashboard).
+## The backlit needles dim this part of the way the dashboard dims (0 = never, 1 = like the dashboard).
 const COCKPIT_INSTR_DIM := 0.15
 const COCKPIT_LAMP_MAX := 2.0   # "Cockpit lamp light" slider maximum
 
@@ -75,7 +75,7 @@ static var light_strength := 1.0   # "Cockpit light" (--cockpitlight=<k>, 0 ... 
 static var lamp_k := 1.0           # "Cockpit lamp light" (--cockpitlamps=<k>, 0 ... COCKPIT_LAMP_MAX)
 static var light_label: Label      # "Cockpit light" label: shows the current factor
 var dash_mod := Color.WHITE        # modulate of the dashboard, wheel and gear lever (update_light)
-var instr_mod := Color.WHITE       # modulate of the gauge faces, needles, digits and radar lights
+var instr_mod := Color.WHITE       # modulate of the needles only (all bitmaps are rectangles with dash around them: dash_mod)
 var light_now := Color.WHITE       # the full light colour before the strength (label, verify)
 var _shade := 0.0                  # roof over the camera, smoothed
 var _lamp := Color.BLACK           # lamp light at the eye, smoothed
@@ -158,7 +158,7 @@ func _draw() -> void:
 		draw_set_transform(a.position + Vector2(mr.end.x, mr.position.y) * k, 0.0, Vector2(-k, k))
 		draw_texture_rect(mirror_texture, Rect2(Vector2.ZERO, mr.size), false)
 		draw_set_transform(a.position, 0.0, Vector2(k, k))
-	# Reloaded: dashboard, wheel and gear lever × dash_mod, the backlit instruments × instr_mod (cockpit light, both
+	# Reloaded: dashboard, wheel and gear lever × dash_mod, the needles × instr_mod (cockpit light, both
 	# WHITE with "Cockpit light" 0: the picture of before)
 	_shape_at("dash", Vector2.ZERO, dash_mod)
 	# steering wheel frame by |steering| (car +0x18, 0x31789), side by its sign; the game's negative = left,
@@ -170,7 +170,7 @@ func _draw() -> void:
 	var side: Dictionary = wheel["left" if car.steer > 0.0 else "right"]
 	_shape(str((side["wheel"] as Array)[f]), dash_mod)
 	# gauge faces over the wheel, then the needles, then the parts of the wheel that cover the gauges (0x31a0b)
-	_shape("tach", instr_mod); _shape("sped", instr_mod)
+	_shape("tach", dash_mod); _shape("sped", dash_mod)   # rectangular bitmaps with dash around the dial: lit like the dash
 	_tach(); _speedo()
 	_shape(str((side["tach"] as Array)[f]), dash_mod); _shape(str((side["speedo"] as Array)[f]), dash_mod)
 	_gear_lever()
@@ -237,7 +237,7 @@ func _speedo() -> void:
 		var dv := (v / int(pow(10, 2 - k))) % 10
 		var n := str(dg["blank"]) if dv == 0 and k < 2 and lead else str(digits[dv])
 		if n != str(dg["blank"]): lead = false
-		_shape_at(n, Vector2(x, int(dg["y"])), instr_mod)
+		_shape_at(n, Vector2(x, int(dg["y"])), dash_mod)
 		x += int(dg["step"])
 
 ## Gear lever (0x2e4f0): only while the counter car +0x421 runs (16 at a gear change); else the dashboard
@@ -270,10 +270,10 @@ func _gear_lever() -> void:
 ## Radar detector (0x30214): big light at p2, five small ones at p3..p7; lit up to the level.
 func _lights() -> void:
 	var l: Dictionary = info["lights"]
-	_shape_at(str(l["big_on"] if RADAR_LEVEL > 0 else l["big_off"]), _pt(l["big"]), instr_mod)
+	_shape_at(str(l["big_on"] if RADAR_LEVEL > 0 else l["big_off"]), _pt(l["big"]), dash_mod)
 	var small: Array = l["small"]
 	for i in small.size():
-		_shape_at(str(l["small_on"] if i < RADAR_LEVEL else l["small_off"]), _pt(small[i]), instr_mod)
+		_shape_at(str(l["small_on"] if i < RADAR_LEVEL else l["small_off"]), _pt(small[i]), dash_mod)
 
 ## ---- Cockpit light (Reloaded only, see the constants at the top and docs/LIGHTING.md 1.9) ----
 
@@ -372,7 +372,7 @@ static func add_controls(box: VBoxContainer) -> void:
 	Cockpit.light_label = mk.call(0.0, 1.0, Cockpit.light_strength,
 		"Cockpit view: the dashboard (painted in daylight) follows the scene's light: sun, ambient, tunnels,\n"
 		+ "evening / night scenes and the street / tunnel lamps; never brighter than the painted picture.\n"
-		+ "The instruments are backlit and dim only a little; the mirror is not changed.\n"
+		+ "The needles are backlit and dim only a little; the mirror is not changed.\n"
 		+ "0 = off (the game's picture), 1 = full (default). 'now' = the current light (1 = unchanged)",
 		func(v: float, l: Label) -> void:
 			Cockpit.light_strength = v; Cockpit._label_lum = -1.0; l.text = "Cockpit light × %.2f" % v)

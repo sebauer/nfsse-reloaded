@@ -620,7 +620,7 @@ lamps  = Σ over the visible pool lights (TrackLights.pool: current energy incl.
          colour, × COCKPIT_LAMP_GAIN 0.5 × "Cockpit lamp light" / ref; low-passed with COCKPIT_LAMP_TAU 0.15 s
 c      = scene + lamps;  c = lerp(grey of its luminance, c, COCKPIT_TINT 0.6);  c /= max(1, largest channel)
 dashboard, steering wheel frames, wheel parts over the gauges, gear lever:  × lerp(white, c, "Cockpit light")
-gauge faces, needles, digital digits, radar lights (backlit):  × grey 1 - (1 - lum(c)) × COCKPIT_INSTR_DIM (0.15) × "Cockpit light"
+needles only (backlit; the gauge faces, digits and radar lights are rectangular bitmaps with dash around them and take dash_mod):  × grey 1 - (1 - lum(c)) × COCKPIT_INSTR_DIM (0.15) × "Cockpit light"
 mirror (real 3D render), the border strips, the map / HUD:  unchanged
 ```
 
@@ -818,7 +818,7 @@ Values per track: section 3.3.
 | Tint | `COCKPIT_TINT` | 0.6 | 0 ... 1 | share of the light's hue (evening sun, sodium lamps) | 0 = grey dimming only | constant | screenshot T variant |
 | Roof | `COCKPIT_FOREST_SHADE`, `COCKPIT_SHADE_TAU` | 0.6 (mode 8), 0.25 s | - | the sun's part × (1 - roof) on tunnel nodes (1) and CL3's forest; smoothing | tunnel darkness (1.1.1) works through the ambient on top | constant | screenshot in / out of a tunnel |
 | Lamp share | `COCKPIT_LAMP_GAIN`, `COCKPIT_LAMP_MIN_D`, `COCKPIT_LAMP_TAU` | 0.5, 4 m, 0.15 s | - | lamp light at the eye: gain, distance floor (no spike overhead), low-pass | × "Cockpit lamp light" | constant | drive TR4 / CY2 |
-| Instruments | `COCKPIT_INSTR_DIM` | 0.15 | 0 ... 1 | backlit gauges, needles, digits, radar lights dim this part of the dashboard's dimming, untinted | the steering wheel parts over the gauges dim like the dashboard | constant | screenshot at night |
+| Instruments | `COCKPIT_INSTR_DIM` | 0.15 | 0 ... 1 | backlit needles dim this part of the dashboard's dimming, untinted | the steering wheel parts over the gauges dim like the dashboard | constant | screenshot at night |
 
 ## 3. Per-track values
 
