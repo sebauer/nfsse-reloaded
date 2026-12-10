@@ -83,7 +83,7 @@ const LIGHT_SCENE := {
 			{"from": 860, "to": 10, "haze": 0.010, "fade_in": 90, "fade_out": 40},
 		],
 		# volumetric fog (VOL_FOG_DEFAULTS) in the valley only: × the valley zone's weight (zone 1, the same ramps)
-		"vol_fog": {"zone": 1, "density": 0.004, "anisotropy": 0.3, "length": 72.0, "ambient_inject": 0.2, "lamp_energy": 8.0}},
+		"vol_fog": {"zone": 1, "density": 0.004, "anisotropy": 0.3, "length": 72.0, "ambient_inject": 0.2, "lamp_energy": 8.0, "sun_energy": 4.0}},
 	"TR5": {"sun_rot": Vector3(-35, 0, 0)},  # the sun disc at x = 0 (mirrored: whole at heading 0, drawn at 22°); 35° = compromise between the drawn sun and brightness
 	"TR4": {"ambient": 0.6, "sun": 1.0, "haze": 0.0025, "haze_color": Color(0.11, 0.12, 0.15), "dark": true, "cockpit": 0.3},   # light guess, untuned; night city haze
 	"TR7": {"dark": true, "cockpit": 0.65},
@@ -125,7 +125,7 @@ const LIGHT_SCENE := {
 		"sun_color": Color(1.036, 0.776, 0.948), "ambient_color": Color(0.951, 0.835, 1.023),
 		# volumetric fog: the track's, with weaker lamp scattering (the dark scene made the lamps' bells a bright
 		# yellow wall at lamp_energy 8: picture +47 % brighter); a variant's vol_fog replaces the track's as a whole
-		"vol_fog": {"zone": 1, "density": 0.004, "anisotropy": 0.3, "length": 72.0, "ambient_inject": 0.2, "lamp_energy": 3.0}},
+		"vol_fog": {"zone": 1, "density": 0.004, "anisotropy": 0.3, "length": 72.0, "ambient_inject": 0.2, "lamp_energy": 3.0, "sun_energy": 4.0}},
 	"TR7/T": {"preset": "overcast", "dark": true, "head": 0.5, "sun_rot": Vector3(-18, -133, 0), "shadow_min": 0.0},  # keeps the flat overcast look (the author)
 }
 ## Shared presets of the variant entries (Reloaded, untuned). evening (sunsets: AL, CL, CY, TR6): a low warm sun,
@@ -190,8 +190,14 @@ const FOG_ZONE_FADE_DEFAULT := 30.0
 ## lamps' scattering energy carries the look.
 const VOL_FOG_DEFAULTS := {"zone": -1, "density": 0.0, "albedo": Color(1, 1, 1), "emission": Color(0, 0, 0),
 	"emission_energy": 0.0, "anisotropy": 0.2, "length": 64.0, "detail_spread": 2.0, "ambient_inject": 0.0,
-	"temporal": 0.9, "lamp_energy": 1.0}
+	"temporal": 0.9, "lamp_energy": 1.0, "sun_energy": 0.0}
 const VOL_FOG_K_MAX := 3.0
+## Sun shafts (2026-12-10): the sun's light_volumetric_fog_energy = vol_fog "sun_energy" × the panel's "Sun shafts"
+## (sunshaft_k, --sunshafts=<k>, 0 ... SUN_SHAFT_K_MAX) where a scene has volumetric fog, else 0. The sun's shadow
+## map (trees: alpha-cut sun-facing copies of the bitmap props, main.gd _add_sun_facing_shadow; rock and terrain:
+## the track model) cuts the lit mist into shafts.
+const SUN_SHAFT_K_MAX := 3.0
+const SUN_SHAFT_K_DEFAULT := 0.0
 ## Brightness (Reloaded, game panel "Brightness", --brightness=<k>, default 1): track brightness × k scales sun and
 ## ambient together, so the shadow contrast (their ratio) stays and a level sunlit surface L scales by the factor.
 const BRIGHTNESS_K_MIN := 0.3
@@ -343,6 +349,8 @@ var fog_count := 0                     # node count and closed flag of the loade
 var fog_closed := false
 var volfog_k := 1.0                    # game panel "Volumetric fog" (--volfog=<k>, 0 ... VOL_FOG_K_MAX): × vol_fog density
 var volfog_label: Label
+var sunshaft_k := SUN_SHAFT_K_DEFAULT  # game panel "Sun shafts" (--sunshafts=<k>): × vol_fog sun_energy
+var sunshaft_label: Label
 var vol_now := -1.0                    # the volumetric density apply_haze last set
 var mirror_open_env: Environment       # the mirror's environment outside tunnels while a vol_fog scene is loaded (a copy
 									   # of env without volumetric fog; null = the mirror uses the world's environment)
@@ -484,6 +492,8 @@ func apply_vol_settings(ls: Dictionary) -> void:
 	if not ls.has("vol_fog") or track_name == "":
 		if env.volumetric_fog_enabled: env.volumetric_fog_enabled = false
 		mirror_open_env = null; TrackLights.vol_gain = 1.0
+		if sun != null: sun.light_volumetric_fog_energy = 0.0
+		if sunshaft_label != null: sunshaft_label.text = "Sun shafts × %.2f (not on this track)" % sunshaft_k
 		return
 	var vf: Dictionary = VOL_FOG_DEFAULTS.duplicate(); vf.merge(ls.vol_fog, true)
 	env.volumetric_fog_albedo = vf.albedo; env.volumetric_fog_emission = vf.emission
@@ -494,6 +504,9 @@ func apply_vol_settings(ls: Dictionary) -> void:
 	env.volumetric_fog_temporal_reprojection_enabled = float(vf.temporal) > 0.0
 	env.volumetric_fog_temporal_reprojection_amount = clampf(float(vf.temporal), 0.5, 0.99)
 	TrackLights.vol_gain = float(vf.lamp_energy)
+	if sun != null: sun.light_volumetric_fog_energy = float(vf.sun_energy) * sunshaft_k
+	if sunshaft_label != null:
+		sunshaft_label.text = "Sun shafts × %.2f (sun in the mist %.2f)" % [sunshaft_k, float(vf.sun_energy) * sunshaft_k]
 	mirror_open_env = env.duplicate(); mirror_open_env.volumetric_fog_enabled = false
 	if mirror_env != null: mirror_env.volumetric_fog_enabled = false
 
@@ -889,6 +902,7 @@ func add_post_controls(box: VBoxContainer) -> void:
 		if a.begins_with("--bloom="): bloom_k = clampf(float(a.substr(8)), 0.0, BLOOM_K_MAX)
 		if a.begins_with("--haze="): haze_k = clampf(float(a.substr(7)), 0.0, HAZE_K_MAX)
 		if a.begins_with("--volfog="): volfog_k = clampf(float(a.substr(9)), 0.0, VOL_FOG_K_MAX)
+		if a.begins_with("--sunshafts="): sunshaft_k = clampf(float(a.substr(12)), 0.0, SUN_SHAFT_K_MAX)
 	var mk := func(lo: float, hi: float, v: float, tip: String, on_change: Callable) -> Label:
 		var l := Label.new(); l.add_theme_font_size_override("font_size", 13)
 		l.add_theme_color_override("font_color", Color(1, 0.85, 0.3))
@@ -908,4 +922,7 @@ func add_post_controls(box: VBoxContainer) -> void:
 	volfog_label = mk.call(0.0, VOL_FOG_K_MAX, volfog_k,
 		"Volumetric fog near the camera (glowing mist around the lamps) × the track's density;\n0 = off. Only on tracks with a vol_fog entry (TR3); not in the rear-view mirror",
 		func(v: float) -> void: volfog_k = v; apply_post())
+	sunshaft_label = mk.call(0.0, SUN_SHAFT_K_MAX, sunshaft_k,
+		"Sun light in the volumetric fog (shafts through the trees) × the track's value; 0 = off.\nOnly with volumetric fog (TR3)",
+		func(v: float) -> void: sunshaft_k = v; apply_post())
 	apply_post()

@@ -474,6 +474,14 @@ too; both get the haze / ambient updates). Cockpit probe: own environment, unaff
 Cost (1600 × 900, vsync off, `--print-fps`, standing, M4 Pro, noisy): TR3 segment 900 3.2 ms without, 3.4 ... 4.1 ms
 with (two runs); segment 930 2.9 / 3.1 ms; TR3 T 900 3.0 / 3.2 ms. At 120 Hz no visible drop.
 
+Sun shafts (panel "Sun shafts", `--sunshafts=<k>`, default 0 = off): the sun's `light_volumetric_fog_energy` =
+`vol_fog.sun_energy` (TR3, TR3 T: 4) × k. The sun's shadow map has the forest in it (track model incl. its alpha-cut
+tree textures; bitmap props through their sun-facing copies, `main.gd _add_sun_facing_shadow`), so the lit mist is
+shadowed. First test (2026-12-10, segment 900, k 1 and 2): no visible shafts, the mist only turns into a bright
+white (TR3) or pink (TR3 T) wall above the road; the low overcast sun and the dense canopy give no gaps for beams
+at this froxel resolution. Cost about +0 ... 1.5 ms (noisy). Kept off; would need a scene with a clear sun through
+gaps (a clearing, a higher sun), maybe a finer froxel grid (project setting).
+
 ### 1.7 Texture variants (T, R) and their light
 
 The game has up to three more texture sets per track (toolkit docs/FORMATS.md "Track texture families"): `T01`, the
@@ -918,6 +926,7 @@ Values per track: section 3.3.
 | Lamp scattering | `vol_fog.lamp_energy` (`TrackLights.vol_gain`) × class `"vol"` | 1 × 1 (TR3 8, TR3 T 3) | ≥ 0 | how bright the lamps' bells are | high on a dark scene: a bright wall | table | screenshot |
 | Car lamp scattering | `CarLights.HEAD_VOL_FOG`, `REAR_VOL_FOG` | 0.15, 0.3 | ≥ 0 | low beam / rear light cones in the mist | at 1.0 the beams drown the lamps | constant | screenshot |
 | "Volumetric fog" slider | `volfog_k`, `VOL_FOG_K_MAX`, `add_post_controls` | 1.0 | 0 ... 3 (step 0.05) | × density; 0 = off | - | panel, `--volfog=<k>` | label shows the density |
+| "Sun shafts" slider | `sunshaft_k`, `SUN_SHAFT_K_DEFAULT`, `vol_fog.sun_energy` | 0 (sun_energy TR3 4) | 0 ... 3 | sun light in the volumetric fog, shadowed by the forest | only with vol_fog; bright wall rather than shafts on TR3 | panel, `--sunshafts=<k>` | screenshot |
 
 ### 2.6 Car lights (car_lights.gd, main.gd)
 
