@@ -13,18 +13,22 @@
 ## the lens glow radius and class. The lights hang in a rig that follows the body's sprung part (pitch and roll of
 ## the suspension), not under the body node: that is hidden in the views from the driver's seat, the beams must stay.
 ##
-## Front: two SpotLight3D (player car only, `spots`), warm white, with a projector texture that shapes a low beam
+## Front: two SpotLight3D (`spots`: the player's car and the AI opponent, opponent.gd), warm white, with a projector texture that shapes a low beam
 ## (beam_profile: a horizontal cut-off just below the lamp's horizon, the hot spot under it, a dimmer foreground and a
 ## wide spread). They sit HEAD_AHEAD in front of the body's front-most vertex, so the own car is behind them: it can
-## neither shadow nor catch its own beams. Shadows: casters are the CAR_LAYER (other cars, once there are any) and
+## neither shadow nor catch its own beams. Shadows: casters are the CAR_LAYER (the other cars) and
 ## HEAD_SHADOW_LAYER: the 3D roadside models and the two-sided bitmaps (main.gd _collect_props adds the layer) and,
 ## for the one-plane bitmaps, up to PROP_SHADOWS shadow-only copies turned to face the lamps (update_prop_shadows:
-## the sun-facing copies of the sun shadow are edge-on to a light from ahead). The track itself does not cast (no
+## the sun-facing copies of the sun shadow are edge-on to a light from ahead; the player's car only: `prop_shadows`).
+## The track itself does not cast (no
 ## acne on the road at grazing angles; walls do not shadow the beams). The sun ignores HEAD_SHADOW_LAYER.
 ## Lens glow: the lamp's texels (class `cls` within `r` of the lamp, CarMesh head_ps) glow LENS_GLOW (bloom).
 ## Rear: the tail mask texels (palette index 254) glow TAIL_GLOW with the lights on and BRAKE_GLOW while braking
 ## (bloom above GLOW_HDR_THRESHOLD 1.3), plus one red SpotLight3D behind the car pointing back and down (no shadow),
 ## REAR_TAIL / REAR_BRAKE. All states fade over FADE_TIME.
+## Other cars (the AI opponent: opponent.gd owns its own CarLights, same statics, its own Auto state): their beams cast
+## shadows only while the lamps are near the camera (shadow_lod: OTHER_SHADOW_DIST, faded over OTHER_SHADOW_FADE), and
+## they get no lamp-facing prop copies (the player's copies, turned to the player's lamps, cast into theirs too).
 class_name CarLights
 extends Node3D
 
@@ -90,6 +94,12 @@ const REAR_AHEAD := 0.05                # m behind the rear-most vertex
 const FADE_TIME := 0.12                 # s, on / off and brake fades
 const PROP_SHADOWS := 48                # one-plane bitmaps with a lamp-facing shadow copy at once
 const PROP_SHADOW_NODES := 20           # road nodes ahead searched for them (node spacing 4.5 ... 7.8 m)
+## Other cars' beams (shadow_lod, not the player's): a spot shadow costs a shadow map render per frame and an atlas
+## cell, so they cast only while their lamps are within OTHER_SHADOW_DIST m of the camera (the player's car in the
+## beams of an opponent behind it, an opponent passing close by), faded out over the last OTHER_SHADOW_FADE m
+## (shadow_opacity, no pop). Farther the beams still light, without shadows. 0 = never.
+const OTHER_SHADOW_DIST := 60.0
+const OTHER_SHADOW_FADE := 15.0
 ## Auto in a day scene (auto_step): like a real car's light sensor, by the car's own segment (car +0x48: its node's
 ## mode, TrackModes.TUNNEL or the forest roof TrackModes.COVERED_EXTRA: car_in_tunnel) and game time (physics ticks), not the camera. On once the car has been on tunnel nodes
 ## for more than head_on_delay without a break, off once it has been on open nodes for more than head_off_delay
@@ -202,8 +212,9 @@ static func track_light_consts() -> String:
 	return "const float HEAD_MARK = %.6f;\nconst float HEAD_K = %.6f;\nconst float HEAD_CAP = %.6f;\nconst vec2 HEAD_ONSET = vec2(%.6f, %.6f);\nconst float HEAD_WHITE = %.6f;" % [
 		2.0 * HEAD_SPECULAR, HEAD_K, HEAD_CAP, HEAD_ONSET.x, HEAD_ONSET.y, HEAD_WHITE]
 
-## Builds the lights for car mesh `m` (null: none); `with_spots`: the headlight beams too.
-func setup(m: CarMesh, with_spots := true) -> void:
+## Builds the lights for car mesh `m` (null: none); `with_spots`: the headlight beams too; `prop_shadows`: with the
+## lamp-facing prop copies (update_prop_shadows; the player's car only).
+func setup(m: CarMesh, with_spots := true, prop_shadows := true) -> void:
 	for c in get_children(): remove_child(c); c.queue_free()
 	head.clear(); rear = null; prop_pool.clear(); prop_cache.clear(); prop_used = 0
 	mesh = m; spots = with_spots; amount = 0.0; brake = 0.0
@@ -231,7 +242,7 @@ func setup(m: CarMesh, with_spots := true) -> void:
 			s.shadow_bias = HEAD_SHADOW_BIAS; s.shadow_normal_bias = HEAD_SHADOW_NORMAL_BIAS; s.shadow_blur = HEAD_SHADOW_BLUR
 			s.visible = false
 			add_child(s); head.append(s)
-		for i in PROP_SHADOWS:
+		for i in (PROP_SHADOWS if prop_shadows else 0):
 			var c := MeshInstance3D.new(); c.name = "head_shadow_%d" % i; c.top_level = true; c.visible = false
 			c.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_SHADOWS_ONLY; c.layers = HEAD_SHADOW_LAYER
 			add_child(c); prop_pool.append(c)
@@ -263,6 +274,17 @@ func step(dt: float, tgt: float) -> void:
 	tail_only = TAIL_GLOW * tail_strength * amount * (1.0 - brake)
 	tail_glow = tail_only + BRAKE_GLOW * brake_strength * brake
 	mesh.set_glow(lens_glow, tail_glow, tail_only)   # third brake lights (brake_only) glow with the brake part only
+
+## Other cars' beams (not the player's): shadows only within OTHER_SHADOW_DIST of `view` (the camera), the last
+## OTHER_SHADOW_FADE m faded by shadow_opacity. After step.
+func shadow_lod(view: Vector3) -> void:
+	if head.is_empty(): return
+	var d := global_position.distance_to(view)
+	var k := 1.0 - smoothstep(OTHER_SHADOW_DIST - OTHER_SHADOW_FADE, OTHER_SHADOW_DIST, d) if OTHER_SHADOW_DIST > 0.0 else 0.0
+	for s in head:
+		var on := k > 0.0
+		if s.shadow_enabled != on: s.shadow_enabled = on
+		s.shadow_opacity = k
 
 ## Lamp-facing shadow copies of the one-plane bitmaps ahead (type 4; see the header): the props of the road nodes
 ## seg - 1 ... seg + PROP_SHADOW_NODES within the beams' range in front of the lamps, nearest first, at most

@@ -936,7 +936,7 @@ roof (mode 8), whatever the stretch's length, off 0.5 s after leaving, by the ca
 docs/LIGHTING.md 1.8), panel "Headlights"
 Auto / On / Off. Brake lights glow strongly on every track.
 
-- **Beams:** two SpotLight3D (player car) with a procedural low-beam projector: an even road stretch from 4 m,
+- **Beams:** two SpotLight3D (player car and the AI opponent, its beam shadows only near the camera, docs/LIGHTING.md 1.8) with a procedural low-beam projector: an even road stretch from 4 m,
   falling to 35 % at 40 m and out by the range (60 m), a sharp cut-off just below the horizon rising on the kerb side,
   a wide soft spread. The projector compensates the spot's distance falloff and the track shader's incidence (held at
   0.1 or above, not the true grazing angle), so "Headlight strength" 1 means a road irradiance of 6 per lamp, even

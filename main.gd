@@ -2092,11 +2092,14 @@ func _tunnel_light(dt: float) -> void:
 
 ## The car's lights (car_lights.gd): headlights by "Headlights" (Auto: the scene's "dark" flag, else the tunnel switch
 ## of the car's own segment, CarLights.auto_update in _car_lights), brake lights by the pedal; then the lamp-facing
-## shadow copies of the props ahead.
+## shadow copies of the props ahead. Every opponent's lights too (Opponent.step_lights: the same settings and scene,
+## its own segment's tunnel switch, beam shadows only near the camera; no prop copies).
 func car_light_target() -> float:
 	return CarLights.target(scene_light.dark and road != null, car_lights.auto_amount if road != null else 0.0)
 
 func _car_lights(dt: float) -> void:
+	for o: Opponent in _opponents():
+		o.step_lights(dt, scene_light.dark and road != null, car_lights.scene_head, cam.global_position)
 	if car_mesh == null: return
 	car_lights.auto_update(road, car.segment, car.timer_ticks)     # game time: the car's physics ticks
 	car_lights.step(dt, car_light_target())

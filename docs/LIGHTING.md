@@ -469,7 +469,21 @@ on top. Check: `verify/head_auto.gd`.
 set by `SceneLight.apply`, × "Headlight strength"); every T variant has 0.5 (dusk / overcast: the full beams
 killed the mood), the night tracks TR3, TR4, TR7 keep 1. Tail and brake glow and the red road light are not scaled.
 
-**Headlights** (player car only, `setup(mesh, true)`): two `SpotLight3D` at the left lamp of `lights/cars.json`
+**Other cars** (2026-12-09): the AI opponent (`opponent.gd`) owns its own `CarLights` (child `lights`, rebuilt in
+`load_car` with the car, `setup(mesh, true, false)`; the box placeholder `setup(null)`; freed with the opponent). Same
+statics ("Headlights", strengths, range, delays), same scene (`scene_light.dark`; `scene_head` copied from the player's
+instance every frame), its own Auto switch from its own segment and physics ticks (`auto_update(road, opponent
+car.segment, car.timer_ticks)`; `Opponent.restart` calls `auto_reset`, so the grid / race start takes the node at
+once; the player-only reset leaves it alone). `main._car_lights` calls `Opponent.step_lights` for every opponent
+(after `place`, so the rig follows the drawn body). Tail / brake glow use the opponent's own `CarMesh.brake_lit`.
+Differences to the player: no lamp-facing prop copies (`prop_shadows` false: the player's copies, turned to the
+player's lamps, also cast into the opponent's beams; the 3D and two-sided props cast as they are), and the beam
+shadows by distance (`shadow_lod`, performance): on only while the opponent's lamps are within `OTHER_SHADOW_DIST`
+(60 m) of the camera, faded out by `shadow_opacity` over the last `OTHER_SHADOW_FADE` (15 m); farther the beams still
+light, unshadowed. So the player's car does shadow the beams of an opponent behind it. Godot culls the spots (and
+their shadow maps) outside the view anyway.
+
+**Headlights** (the player's car and the opponent, `setup(mesh, true)`): two `SpotLight3D` at the left lamp of `lights/cars.json`
 mirrored (±x), moved forward to `HEAD_AHEAD` (5 cm) in front of the body's front-most vertex (`CarMesh.body_box`), so
 the own body never stands in its beams; aimed straight ahead (level with the body). Colour `HEAD_COLOR` warm white,
 `spot_range` = "Headlight range" (60 m), `spot_angle` `HEAD_ANGLE` 40° (flat `HEAD_ANGLE_ATT` 4: the shape comes from
@@ -537,7 +551,7 @@ within 60 m of road anyway).
 
 **Shadow atlas:** each spot shadow takes one cell of the positional atlas (section 1.5: 40 cells, 4 + 4 of 2048 px, 16 + 16
 of 1024 px); the omni car shadows of the pool lights take two each. Worst case: 16 omni ("Car shadows from lights"
-max) = 32 cells + 2 spots = 34 of 40; the default 8 omni = 16 + 2 = 18. The mirror's SubViewport has its own
+max) = 32 cells + 2 spots + 2 opponent spots (near the camera only) = 36 of 40; the default 8 omni = 16 + 4 = 20. The mirror's SubViewport has its own
 atlas. The rear light casts no shadow.
 
 **Lamp glow** (`car_mesh.gd` `LAMP_GLSL`, in both body shaders, as emission in the lit one and added to the albedo in
@@ -736,7 +750,8 @@ Values per track: section 3.3.
 | Beam pattern | `CUT_DEG`, `CUT_SOFT_DEG`, `CUT_RISE_DEG`, `CUT_RISE_W_DEG`, `SPILL`, `NEAR_0`, `NEAR`, `FAR`, `FAR_K`, `SPREAD_DEG`, `SPREAD_WIDE`, `PROFILE_W` / `_H` | 0.1° (was 0.35°), 0.25°, 1°, 12°, 0.03 (was 0.006), 1 m (was 2), 4 m (was 7), 40 m, 0.35, 28°, 0.45, 128 × 512 | - | low-beam projector (1.8) | built per lamp height at `setup` | constant | screenshot |
 | Spot | `HEAD_COLOR`, `HEAD_ANGLE`, `HEAD_ANGLE_ATT`, `HEAD_DECAY`, `HEAD_AHEAD`, `HEAD_SPECULAR` | (1, 0.92, 0.8), 40°, 4, 1, 0.05 m, 0.45 | - | colour, cone, falloff, position in front of the body; `HEAD_SPECULAR` is also the track shader's mark of a headlight (unique: pool lights 0.5, rear 0.2) | the pattern compensates `HEAD_DECAY` | constant | `verify/car_lights.gd` section 3 |
 | Beam shadows | `HEAD_SHADOW_BIAS`, `_NORMAL_BIAS`, `_BLUR`, `HEAD_SHADOW_LAYER` (1 << 18) | 0.03, 1.0, 1.0 | - | shadows of cars and props in the beams | the sun's caster mask excludes the layer; atlas budget 1.8 | constant | `verify/car_lights.gd -- --track=TR4` (section 4) |
-| Prop shadow copies | `PROP_SHADOWS`, `PROP_SHADOW_NODES` | 48, 20 | - | lamp-facing copies of one-plane bitmaps | cost: one more draw per copy in the two spot shadow maps | constant | `verify/car_lights.gd -- --track=<T>` |
+| Prop shadow copies | `PROP_SHADOWS`, `PROP_SHADOW_NODES` | 48, 20 | - | lamp-facing copies of one-plane bitmaps (the player's car only, `setup(..., prop_shadows)`) | cost: one more draw per copy in the two spot shadow maps | constant | `verify/car_lights.gd -- --track=<T>` |
+| Other cars' beam shadows | `OTHER_SHADOW_DIST`, `OTHER_SHADOW_FADE` (`CarLights.shadow_lod`, called by `Opponent.step_lights`) | 60 m, 15 m | 0 = never | an opponent's beams cast shadows only while its lamps are within this of the camera, faded out (`shadow_opacity`) over the last 15 m | performance: two spot shadow maps per near opponent; atlas budget 1.8 | constant | screenshot (opponent behind the player, TR4) |
 | Lens glow | `LENS_COLOR`, `LENS_GLOW` | (1, 0.95, 0.85), 4.0 | > 1.3 blooms | lit headlight lenses | × "Headlight strength" | constant | `verify/car_lights.gd` section 3 |
 | Tail / brake glow | `TAIL_GLOW`, `BRAKE_GLOW` | 1.8, 3.5 (was 4.5) | tail 1.3 ... brake | lamp emission (bloom threshold 1.3) | × the sliders | constant | `verify/car_lights.gd` section 3 |
 | Red road light | `REAR_COLOR`, `REAR_TAIL`, `REAR_BRAKE`, `REAR_RANGE`, `REAR_ANGLE`, `REAR_PITCH_DEG` | (1, 0.06, 0.03), 0.5, 2.5, 7 m, 65°, 30° | - | red light on the road behind the car | no shadow | constant | `verify/car_lights.gd` section 3 |
