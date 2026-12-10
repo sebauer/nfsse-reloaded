@@ -226,6 +226,7 @@ var shift_anim := 0                 # +0x421, countdown of the gear lever animat
 var shift_sound := false            # this tick the countdown reached 11: the game plays the shift sound (0x40c93)
 var wall_crash := 0.0               # this tick: speed into a hard wall (fence type 0) in m/s, 0 = none (0x404f0)
 var wall_crash_side := 0
+var wall_hit_peak := 0.0           # Reloaded: strongest hard wall hit since the last read (rumble.gd takes and clears it)
 
 # --- crash mode (car mode 4, 0x1cfe0): a rigid body instead of the car physics, see _crash_start ---
 const CRASH_SND_LEVEL := 0x6666 / 65536.0   # [0xa5d4] after its countdown [0xa5d0] ran out (0x1c896)
@@ -1221,7 +1222,7 @@ func _wall(side: int, pen: float, fence: int, h: float) -> void:
 	var dir := Vector2(sin(h), cos(h)); var lft := Vector2(cos(h), -sin(h))
 	var al := vel.dot(dir); var ac := vel.dot(lft)
 	var m: float = abs(ac)
-	if fence == 0 and m > 6.0: wall_crash = m; wall_crash_side = side
+	if fence == 0 and m > 6.0: wall_crash = m; wall_crash_side = side; wall_hit_peak = maxf(wall_hit_peak, m)
 	# body shake (0x4065e): min(|across| / 4, 10) units; at the right wall roll +, pitch -
 	var amp: float = min(_trunc(m / 4.0), 10.0)
 	shake_roll_amp = amp * side; shake_pitch_amp = -amp * side

@@ -716,6 +716,11 @@ static reading, not checked by emulation or in the game.
   contact. Driven by the ported state (surface, slide amounts `+0x405/+0x409`, wall hits), so they match the
   physics.
 
+- [x] Gamepad rumble (rumble.gd, `verify/rumble.gd`, docs/SETUP.md "Gamepad rumble"): hard wall hits and car-to-car
+  impulses kick the strong motor (decays over 0.35 s), gravel / shoulder rattles the weak motor with the speed, the last
+  600 rpm below the redline vibrate the weak motor rising with the rpm. Panel checkbox, `--norumble`. Open: the strengths
+  are constants in rumble.gd, to tune at the pad; whether macOS passes rumble through for every pad / mode (tested: 8BitDo
+  Ultimate 2 only); a rumble for landings after jumps, tyre squeal, ABS / traction control.
 - [x] Rotating wheels: the standing tyre picture turns by v / r with r = the drawn tyre's radius (Viper 0.35 m;
   the physics keeps PBS `0x60`, 0.28 m), driven axle at the engine's road speed `+0x6c`, stopped while the axle
   locks; fades into the game's blur picture `tire4` from 20° to 40° per drawn frame (docs/GRAPHICS.md "Car model"). Open:

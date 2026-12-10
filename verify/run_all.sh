@@ -68,6 +68,7 @@ run() {
 }
 run accel.gd --check
 run pedals.gd --check
+run rumble.gd --check
 run full_drive.gd --check
 run pose.gd --check
 run race_end.gd --check
