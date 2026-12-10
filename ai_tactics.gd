@@ -561,8 +561,11 @@ func _cand_solo(ai: AiDriver, walls: Array) -> Dictionary:
 func _wall_bound(w: Dictionary, p0: float) -> float:
 	var o: Dictionary = w.o
 	var b: float = float(w.lim) + float(w.s) * (_hw + float(o.hw) + CLEAR_SIDE)
-	# never into the car: touching at most
-	var zero: float = float(w.lim) + float(w.s) * (_hw + float(o.hw))
+	# Never further than the path is now, and never into the car where it is now (touching at most). Where the car is
+	# predicted to go is no bound: while the bound followed the prediction, a real second car steering 0.03 rad into
+	# the AI moved it 6 ... 9 m across the road with a single contact (verify/ai_tactics.gd --case=push). Now the AI
+	# holds until the other car is there; what happens then is the contact's physics.
+	var zero: float = float(o.lat) + float(w.s) * (_hw + float(o.hw))
 	b = maxf(minf(b, p0), zero) if float(w.s) > 0.0 else minf(maxf(b, p0), zero)
 	return b
 
