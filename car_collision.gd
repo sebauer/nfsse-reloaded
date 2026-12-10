@@ -32,6 +32,8 @@ const END_V_LO_FRONT := 4.5        # m/s closing speed from which the front face
 const END_V_HI_FRONT := 11.5       # ... to YAW_GAIN here
 const HIT_LOSS := 0.5              # the hitter's extra speed loss per m/s of closing speed above HIT_V (higher: hitting costs more)
 const HIT_V := 4.0                 # m/s closing speed up to which a hit costs the hitter nothing extra (lower: lighter bumps cost too)
+const HIT_SLOW_LO := 5.0           # m/s the hit car's speed along the hitter's axis below which the hitter pays nothing (the crash punishes)
+const HIT_SLOW_HI := 12.0          # ... from which it pays all (extra loss and front-face yaw gain); lower: slower hit cars cost too
 const REST_V_LO := 0.5             # m/s closing speed below which a contact is resting: REST_SHARE of the yaw gain ...
 const REST_V_HI := 2.0             # ... rising to the full gain here (a real hit)
 const REST_SHARE := 0.2             # (see yaw_gain)
@@ -149,7 +151,8 @@ static func _perp(r: Vector2) -> Vector2:
 ## centre, through its friction and a small side offset, gave both cars +-70 deg/s at once (x 1.5), which the tyre model
 ## and the driver's counter-steering turned into a spin (AL1 node 1200, measured 2026-12-08).
 ## The values of this paragraph hold for the REAR face (the car that is hit) since 2026-12-10; the FRONT face (the
-## hitter) has its own, half way back: YAW_GAIN_END_FRONT 0.2, END_V_LO_FRONT / END_V_HI_FRONT 4.5 / 11.5 (see hitter).
+## hitter) has its own, half way back: YAW_GAIN_END_FRONT 0.2, END_V_LO_FRONT / END_V_HI_FRONT 4.5 / 11.5 (see hitter),
+## scaled by `pay` (hit_scale: 0 = the rear-face values on the front face too, as before 2026-12-10).
 ## Softer face contacts (owner 2026-12-09: such bumps happen quickly, a collision like this should not spin a car so
 ## easily, even if it is physically right): the owner's drive log (AL2 node 1386, TSUPRA into the F512TR's rear corner,
 ## 6.75 m/s closing, 1.2 m off its axis, in a corner at about 97 % of the AI's profile, j = 3) spun the AI about 340 deg.
@@ -158,7 +161,7 @@ static func _perp(r: Vector2) -> Vector2:
 ## from the log's states: the AI's extra rotation within 3 s 128 -> 15 deg (controls held) and 86 -> 26 deg (AI driving).
 ## From 15 m/s closing on the gain is the full one as before (hard hits from behind spin as they did); side contacts
 ## (rubbing, a push on the rear quarter) are untouched. The tables before / after: docs/PORT_STATUS.md.
-static func yaw_gain(c: CarModel, n: Vector2, r: Vector2, closing: float) -> float:
+static func yaw_gain(c: CarModel, n: Vector2, r: Vector2, closing: float, pay := 1.0) -> float:
 	var fwd := Vector2(sin(c.heading), cos(c.heading))
 	var end := smoothstep(END_COS_LO, END_COS_HI, absf(n.dot(fwd)))
 	var z := r.dot(fwd)
@@ -166,6 +169,7 @@ static func yaw_gain(c: CarModel, n: Vector2, r: Vector2, closing: float) -> flo
 	var g_side := lerpf(YAW_GAIN, YAW_GAIN_FRONT, smoothstep(-SIDE_Z, SIDE_Z, z)) * rest
 	var g_rear := lerpf(YAW_GAIN_END, YAW_GAIN, smoothstep(END_V_LO, END_V_HI, closing))
 	var g_front := lerpf(YAW_GAIN_END_FRONT, YAW_GAIN, smoothstep(END_V_LO_FRONT, END_V_HI_FRONT, closing))
+	if pay < 1.0: g_front = lerpf(g_rear, g_front, pay)
 	var g_end := lerpf(g_rear, g_front, smoothstep(-SIDE_Z, SIDE_Z, z)) * rest
 	return lerpf(g_side, g_end, end)
 
@@ -184,6 +188,15 @@ static func hitter(c: CarModel, n: Vector2, r: Vector2, own: float, closing: flo
 	var fwd := Vector2(sin(c.heading), cos(c.heading))
 	var face := smoothstep(END_COS_LO, END_COS_HI, absf(n.dot(fwd))) * smoothstep(-SIDE_Z, SIDE_Z, r.dot(fwd))
 	return face * clampf(own / closing, 0.0, 1.0)
+
+## How much of the hitter's penalty (extra loss, front-face yaw gain) car `c` pays against `other`, 0 ... 1: by the
+## other car's speed along c's own axis, nothing below HIT_SLOW_LO, all from HIT_SLOW_HI (owner 2026-12-10: fast action
+## racing; running at full speed into a standing car gives a crash, and that is legitimate: there the crash physics
+## punishes, not the penalty; the penalty is only against using a moving car as a brake). Head-on there is no car that
+## is hit: the other car's speed along c's axis is negative (it comes towards c), so c pays nothing either.
+static func hit_scale(c: CarModel, other: CarModel) -> float:
+	var fwd := Vector2(sin(c.heading), cos(c.heading))
+	return smoothstep(HIT_SLOW_LO, HIT_SLOW_HI, _vel(other).dot(fwd))
 
 ## The hitter's extra speed loss (m/s, along its own axis): HIT_LOSS x (closing - HIT_V) x its hitter share, at most
 ## the forward speed it has left (its speed is never turned round). Only this car pays: the other car gets the
@@ -311,8 +324,9 @@ func _pair(a: CarModel, b: CarModel) -> void:
 	# each driving car turns by its yaw gain x the rigid yaw change (yaw_gain): the impulse is computed with that
 	# response (inverse yaw inertia x gain), so it stops the closing exactly instead of leaving a rest that comes back
 	# as a new impulse next tick (a crash body: its own inertia)
-	var ga := 1.0 if a.crashed else yaw_gain(a, n, ra, -vn)
-	var gb := 1.0 if b.crashed else yaw_gain(b, n, rb, -vn)
+	var pay_a := hit_scale(a, b); var pay_b := hit_scale(b, a)
+	var ga := 1.0 if a.crashed else yaw_gain(a, n, ra, -vn, pay_a)
+	var gb := 1.0 if b.crashed else yaw_gain(b, n, rb, -vn, pay_b)
 	var iia := a.crash.inv_i * ga; var iib := b.crash.inv_i * gb
 	var j := 0.0; var jt := 0.0; var loss_a := 0.0; var loss_b := 0.0
 	var ya0 := a.yaw; var yb0 := b.yaw
@@ -331,8 +345,8 @@ func _pair(a: CarModel, b: CarModel) -> void:
 			jt = minf(vtl / kt, FRICTION * j)
 		# B gets p = j n - jt t, A gets -p
 		# who runs into whom, from the speeds before the impulse
-		var ha := hitter(a, n, ra, (_vel(a) + _perp(ra) * _omega(a)).dot(n), -vn)
-		var hb := hitter(b, n, rb, -(_vel(b) + _perp(rb) * _omega(b)).dot(n), -vn)
+		var ha := hitter(a, n, ra, (_vel(a) + _perp(ra) * _omega(a)).dot(n), -vn) * pay_a
+		var hb := hitter(b, n, rb, -(_vel(b) + _perp(rb) * _omega(b)).dot(n), -vn) * pay_b
 		var pv := n * j - t * jt
 		_apply(a, -pv * ima, -_perp(ra).dot(pv) * iia)
 		_apply(b, pv * imb, _perp(rb).dot(pv) * iib)
