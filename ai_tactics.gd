@@ -22,7 +22,9 @@ const DECIDE_TICKS := 3            # ticks between decisions (CPU only)
 const SWITCH_GAIN := 2.0           # m: another candidate must get this much further than the running one
 const COST_OFFLINE := 0.1          # m of score per m moved across the road (a tie-break: equal progress, smaller move)
 const CLEAR_SIDE := 0.5            # m between the sides a path keeps beside a car where there is room
-const TIE_OVERLAP := 0.6           # m a path lies inside a car beside it at which the contact ties the AI to that car's speed
+const TIE_OVERLAP := 3.5           # m a path lies inside a car beside it at which the contact would tie the AI to that car's speed
+                                   # fully (measured with two real cars at FRICTION 0.1: 0.3 m inside costs 8 % of the speed
+                                   # surplus, 1.0 m 28 %; it was 0.6 m at FRICTION 0.4)
                                    # (two real cars, verify/ai_tactics.gd --case=tie: touching costs nothing, 0.3 m half of
                                    # the speed surplus, 1.0 m all of it; a car that does not give way, the same)
 const PRED_LAT_T := 1.0            # s over which another car's lateral speed fades out in the prediction
