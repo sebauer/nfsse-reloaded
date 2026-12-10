@@ -15,8 +15,9 @@ extends SceneTree
 #        zone's weight continuously (0.01-segment steps), is 0 on TR3's heights and full in the forest, the mirror
 #        copy has no volumetric fog, and "Volumetric fog" 0 turns it off.
 #     5. zone light (LIGHT_SCENE "zone_light", zone_light_factor): every entry without it keeps factor 1 and the unscaled
-#        haze colour; with it the factor follows the named zone continuously within light ... 1, TR3's forest / village
-#        / start are darker (< 1), its heights and climb exactly 1, and ambient energy and haze colour follow it live.
+#        haze colour; with it the factor follows its range continuously within light ... 1, TR3's forest (860-945) is
+#        darker (< 1), the ramp 945-980 lies between, its village, start, climb and heights are exactly 1 (the
+#        village's mist stays 0.010), and ambient energy and haze colour follow it live; the short form {"zone": i}.
 # Prints PASS / FAIL, exits 1 on a FAIL.
 var fails := 0
 var checks := 0
@@ -153,10 +154,13 @@ func _initialize() -> void:
 		_expect(out == 0, "%s: zone light outside %f ... 1 at %d samples" % [key, f, out])
 		if t == "TR3":
 			_expect(f < 1.0, "%s: zone light %f does not darken the forest" % [key, f])
-			for s: float in [900.0, 930.0, 990.0, 5.0]:
-				_expect(absf(SceneLight.zone_light_factor(ls, s, 1024, true) - f) < 1e-9, "%s: zone light not full at %.0f" % [key, s])
-			for s: float in [60.0, 150.0, 400.0, 660.0, 760.0]:
-				_expect(SceneLight.zone_light_factor(ls, s, 1024, true) == 1.0, "%s: zone light not 1 on the heights / climb at %.0f" % [key, s])
+			for s: float in [860.0, 900.0, 930.0, 945.0]:
+				_expect(absf(SceneLight.zone_light_factor(ls, s, 1024, true) - f) < 1e-9, "%s: zone light not full in the forest at %.0f" % [key, s])
+			for s: float in [980.0, 990.0, 1010.0, 5.0, 60.0, 150.0, 400.0, 660.0, 760.0]:
+				_expect(SceneLight.zone_light_factor(ls, s, 1024, true) == 1.0, "%s: zone light not 1 in the village / on the heights at %.0f" % [key, s])
+			var z960 := SceneLight.zone_light_factor(ls, 960.0, 1024, true)
+			_expect(z960 > f and z960 < 1.0, "%s: zone light at 960 %f, want between %f and 1 (ramp forest -> village)" % [key, z960, f])
+			_expect(absf(SceneLight.zone_haze(zones, th, col, 990.0, 1024, true)[0] - 0.010) < 1e-9, "%s: the village's mist changed" % key)
 		sl.set_fog_pos(900.0, 1024, true)
 		var zc: Color = SceneLight.zone_haze(zones, th, col, 900.0, 1024, true)[1]
 		_expect(absf(sl.env.ambient_light_energy - 0.5 * f) < 1e-6 and sl.env.fog_light_color.is_equal_approx(Color(zc.r * f, zc.g * f, zc.b * f, zc.a)),
@@ -164,7 +168,15 @@ func _initialize() -> void:
 		sl.set_fog_pos(400.0, 1024, true)
 		_expect(sl.env.ambient_light_energy == 0.5 and sl.env.fog_light_color == SceneLight.zone_haze(zones, th, col, 400.0, 1024, true)[1],
 			"%s: heights: ambient %f / fog colour not back to the unscaled values" % [key, sl.env.ambient_light_energy])
+		sl.set_fog_pos(990.0, 1024, true)
+		_expect(sl.env.ambient_light_energy == 0.5 and sl.env.fog_light_color == SceneLight.zone_haze(zones, th, col, 990.0, 1024, true)[1],
+			"%s: village: ambient %f / fog colour not back to the unscaled values" % [key, sl.env.ambient_light_energy])
 		print("%s: zone light %.2f, largest step %.7f per 0.01 segment" % [key, f, worst])
+	# the short form {"zone": i, "light": f} takes the range of fog_zones[i]
+	var ref := {"fog_zones": SceneLight.light_scene("TR3").fog_zones, "zone_light": {"zone": 1, "light": 0.5}}
+	_expect(SceneLight.zone_light_factor(ref, 990.0, 1024, true) == 0.5 and SceneLight.zone_light_factor(ref, 400.0, 1024, true) == 1.0
+		and SceneLight.zone_light_factor({"zone_light": {"zone": 3, "light": 0.5}}, 990.0, 1024, true) == 1.0,
+		"zone_light {zone: i}: range of the fog zone not used / bad index not ignored")
 	sl.free()
 	print("%s fog_zones: %d checks, %d failed" % ["PASS" if fails == 0 else "FAIL", checks, fails])
 	quit(1 if fails > 0 else 0)

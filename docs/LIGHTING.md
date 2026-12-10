@@ -442,10 +442,11 @@ the fogged point, not the camera's, so it would add a different look (mist lying
 heights, mountain tops clear above it from below); possible later as a complement, not as a replacement.
 
 **Zone light** (2026-12-10, TR3 only): the scene light can follow a fog zone too, so the misty forest is a bit darker
-than the heights. LIGHT_SCENE `"zone_light": {"zone": <index in fog_zones>, "light": <factor>}`; per frame in
-`apply_haze` (same camera place and ramps as the fog):
+than the heights. LIGHT_SCENE `"zone_light": {"from", "to", "fade", "fade_in", "fade_out", "light": <factor>}`: its
+own stretch of road with the same fields and ramps as a fog zone (or the short form `{"zone": <index in fog_zones>,
+"light"}`, which takes that fog zone's range); per frame in `apply_haze` (same camera place as the fog):
 
-    factor(s) = lerp(1, zone_light.light, w(s) of fog_zones[zone_light.zone])      (zone_light_factor)
+    factor(s) = lerp(1, zone_light.light, w(s) of the zone_light's range)      (zone_light_factor)
     sun energy, ambient energy = (after Brightness, Shadow contrast, Low-sun shadow) × factor   (apply_light_energy)
     haze colour                = zone colour × factor
 
@@ -462,10 +463,15 @@ lamps; so the bells stand out more: lamp_energy lowered with it, see "Volumetric
 whole. Without `"zone_light"` (every track but TR3) or before the first place is known: factor 1, nothing changes
 (`verify/fog_zones.gd` section 5).
 
-TR3: `{zone 1 (the valley), light 0.8}`, TR3 T `{zone 1, light 0.85}` (already dark). Picture luma against the look
-without it (chase view, standing): TR3 800 -2 %, 830 -7 %, 860 -15 %, 900 -15 %, 930 -16 %, village 990 -9 % (the bright
-sky is in the picture), climb 50 ±0; TR3 T 900 -8 %, 930 -9 %. Rejected: 0.75 (-19 % at 900) and 0.65 (-26 %, gloomy);
-the author asked for "a bit darker, not gloomy".
+TR3: `{from 860, to 945, fade_in 90, fade_out 35, light 0.8}`, TR3 T the same with 0.85 (already dark): it comes in
+with the valley mist (770-860, over the hairpin), is full in the forest to its end (last lamps and trees about
+945-950) and goes back to 1 over 945-980, so the village (houses from about 955) is at full light; the village's
+mist (valley fog zone, 0.010 to segment 10) stays as it was, only no longer darkened. Picture luma against the look
+without it (chase view, standing): TR3 800 -2 %, 830 -7 %, 860 -15 %, 900 -15 %, 930 -16 %, climb 50 ±0; TR3 T 900 -8 %,
+930 -9 %. Against f1f9f0a (before zone light and the weaker bells): 930 -17.5 %, 960 -5.4 % (ramp), 975 -0.6 %,
+990 ±0, 1010 ±0, TR3 T 990 ±0. The first version (2026-12-10, `{"zone": 1}`, the whole valley zone to segment 10)
+made the village 8 ... 10 % darker too, which the author found too dark. Rejected factors: 0.75 (-19 % at 900) and
+0.65 (-26 %, gloomy); the author asked for "a bit darker, not gloomy".
 
 **Volumetric fog** (2026-12-10, TR3 only): Godot's froxel fog (`Environment.volumetric_fog_*`, Forward+) around the
 camera, so the street lamps stand in glowing bells of mist. LIGHT_SCENE `"vol_fog"` (fields and defaults:
@@ -976,7 +982,7 @@ Values per track: section 3.3.
 | Zone from / to | `fog_zones[i].from`, `.to` | - | segment 0 ... count-1; from > to wraps on a closed track | full zone density from ... to (inclusive) | - | table | - |
 | Zone density | `fog_zones[i].haze` | - (missing = the track's haze) | ≥ 0 per m | density inside the zone | × "Haze" | table | "Haze" label ("zone") |
 | Zone fade | `fog_zones[i].fade`, `.fade_in`, `.fade_out`, `FOG_ZONE_FADE_DEFAULT` | 30 segments (in / out = fade) | ≥ 0 (0 = hard step) | smoothstep blend before `from` (in) and after `to` (out) | about 6 m per segment on TR3 | table | `verify/fog_zones.gd` (continuity) |
-| Zone light | `LIGHT_SCENE.zone_light` {`zone`, `light`}, `zone_light_factor`, `apply_light_energy` | none (factor 1) (TR3 zone 1 × 0.8, TR3 T × 0.85) | factor > 0 (< 1 darker) | sun + ambient energy and the haze colour × lerp(1, light, zone weight) | after Brightness / contrast (ratio kept); lamps, cars, horizon not scaled | table | `verify/fog_zones.gd` section 5, picture luma |
+| Zone light | `LIGHT_SCENE.zone_light` {`from`, `to`, `fade_in`, `fade_out` (or `zone`), `light`}, `zone_light_factor`, `apply_light_energy` | none (factor 1) (TR3 860-945, fade_in 90, fade_out 35, × 0.8; TR3 T × 0.85) | factor > 0 (< 1 darker) | sun + ambient energy and the haze colour × lerp(1, light, zone weight) | after Brightness / contrast (ratio kept); lamps, cars, horizon not scaled | table | `verify/fog_zones.gd` section 5, picture luma |
 | Zone colour | `fog_zones[i].color` | none (keeps the track's colour) | Color (sRGB) | fog colour inside the zone, blended like the density | must suit the horizon at the skyline | table | screenshot towards the horizon |
 | Fog settings | `build` | exponential, `fog_sky_affect` 0, sun scatter 0, aerial perspective 0, height density 0, light energy 1; sun `light_volumetric_fog_energy` 0 | - | horizon picture never fogged | - | code | - |
 | Volumetric fog | `LIGHT_SCENE.vol_fog`, `VOL_FOG_DEFAULTS`, `vol_density`, `apply_vol_settings` | off (only TR3, TR3 T; R inherits TR3's) | fields below | froxel fog near the camera, lamps glow in it (1.6 "Volumetric fog") | on top of the haze; mirror never | table | `verify/fog_zones.gd` section 4, screenshot `--volfog=0` vs 1 |
@@ -1236,12 +1242,13 @@ closed, about 6 m per segment):
 | 794-856 | 134 ... 90 | the left-hand hairpin that leads down into the forest (182°, the only left-hand bend of the descent) | valley zone fade_in 770-860: 0.0032 at 794, 0.0052 at 810 |
 | 837 | 103 | town sign "Hidden Point, pop. 150" (7 x 4 m board on two posts; the only big sign 760-870), in the hairpin | 0.0087 |
 | 860 | 86 | forest edge | 0.010 |
-| 859-955 | 85 ... 10 | forest (lantern posts 859-955) | valley zone 0.010 |
+| 859-955 | 85 ... 10 | forest (lantern posts 859-955; trees end about 950) | valley zone 0.010; zone light × 0.8 to 945, back to 1 by 980 |
 | 955-1023 | 10 ... -6 | village (houses), finish banner | valley zone 0.010 |
 
 Zones (in this order): `{from 90, to 860, haze 0.0018, fade 40}`, `{from 860, to 10, haze 0.010, fade_in 90,
-fade_out 40}`; the zone light (× 0.8, TR3 T × 0.85, section 1.6 "Zone light") follows the valley zone, so the
-forest, village and start are darker and the light comes back on the climb 10-50. The heights zone reaches to 860 and comes first, so the valley zone's ramp lays 0.010 over the clear
+fade_out 40}`; the zone light (× 0.8, TR3 T × 0.85, section 1.6 "Zone light") has its own range: the hairpin
+770-860 (like the mist), full in the forest 860-945, back to 1 over 945-980, so only the forest is darker; the
+village keeps its mist at full light. The heights zone reaches to 860 and comes first, so the valley zone's ramp lays 0.010 over the clear
 value: the descent only thickens (clear -> misty, `verify/fog_zones.gd` checks 760-870 and 0.003 ... 0.004 at the
 hairpin's start), with no step at 0.004 between. History: first the ramp ran 820-860, then (after the author's
 test) from the town sign 835-860, which he could not notice in the game; since 2026-12-10 it runs over the whole
