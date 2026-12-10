@@ -137,11 +137,29 @@ This section overrides 4.2 ... 4.3 where they differ.
 - **End speed.** score = progress - `COST_OFFLINE` x across - `COST_CONTACT` x overlap - late, with
   late = POS_SCALE x dv^2 / (2 a): dv the speed missing at the horizon's end against the AI's own speed there without
   cars, a its acceleration at that speed (at least dv / `HORIZON_T`). No weight, no new constant.
-- **Drivable paths.** A path follows its target (hold, the line from the need node, the cars' bounds) with a bounded
-  slope (stopping parabola) and a bounded bend (the lateral budget) against the smooth shape it rides on. A step of
-  the target is never a kink. The tarmac's edge clamps the path only once it is inside it. Before, a pushed car or a
-  moving wall bent the path sharply and the bend's curve limit braked on full-throttle stretches (owner's log 22:14:
-  57 ticks of braking beside the player).
+- **Paths (state 2026-12-10).** A path is built beside the racing line (u = lateral less the line's): the line is
+  the smooth shape of the road at speed; a held road lateral repeats every kink of the node line (CY1's banked
+  corners: road curvature 0.0025 against the line's 0.0010) and its curve limit braked. The target is "hold u",
+  pushed by the bounds (tarmac, the line where it is needed, cars). The bend a path may add at a node is MOVE_GRIP of
+  the curvature the line leaves there at the speed of the free run (v_for_curv's limit less the line's curvature,
+  the least over the nodes the curvature is averaged over); half of it is for the shape of the bounds (`_envelope`:
+  every bound made reachable from the far end backwards), half for moving to them. No clamp anywhere: a push or a
+  moving wall makes the path longer, not sharper. Where a corner takes the grip the bend is at least the driver's
+  merge (REJOIN_ACCEL), and only the tarmac's edge may ask for more: up to what the car can bend when it brakes for
+  it (`g_hard`). Those bends cost speed through the path's curve limit and so in the score.
+  The invariant, counted per decision in the verify runs (`AiTactics.stats`): the path's own bend never puts its
+  speed limit below the free run's where the line leaves grip. Owner's log 22:14, ticks 1400 ... 1947: 0 of 671
+  decisions (before: 45 ... 113 ticks of path-cap braking beside the player); the suite: 2 of 2053, at most
+  0.7 m/s (the limit's 0.5 m/s steps). Open: taken paths still leave the tarmac by up to 0.65 m on 63 of 2053
+  decisions (corners, low budget), and beside a slower car in a corner the path cannot always keep clear of it
+  (old cases i / k: side gap -0.9 m, 30 contacts; AL2 passes 15 / 65 contacts).
+- **Acceleration.** The rollout's full-throttle acceleration is the calibration's measured table (`cal.acc`, per
+  CAL_SPEEDS, from the acceleration run) x the power factor. The two-point model before was up to 45 % too high at
+  40 ... 60 m/s (F512TR 3.73 against 2.58 m/s^2 at 40) and 10 ... 20 % at 80.
+- **Score jumps.** Compared and not adopted: counting what depends on the other car's predicted place less the
+  later it happens (spread 1.5 m/s from the logs). The player's lateral is off by 1.0 ... 1.6 m after 1 s, 2.0 ...
+  2.9 m after 2 s, 3.2 ... 4.8 m after 5 s in the owner's logs, with any of three predictors. Side changes stay
+  open.
 - **Precedence:** 1 follow speed (per tick), 2 walls and impossible candidates, 3 score, 4 hysteresis.
 - **Exploits** (`verify/ai_tactics.gd`): see the report of this step; the lean is measured with a real second car
   (`lean2`).

@@ -214,3 +214,14 @@ behind the AI's centre (it is expected to yield, the AI takes its line once that
 - **End speed in the score**, derived from the car's own acceleration (design 4.6). No constant.
 - **Outside pass:** no rule; numbers in the report; one general discount proposed, not built.
 
+## 7. State 2026-12-10
+
+- Path construction replaced (design 4.6): beside the racing line, bend budget from the grip the line leaves,
+  reachable bounds, no clamp. The per-decision invariant is counted in the verify runs.
+- The rollout's acceleration comes from the calibration (`cal.acc`).
+- Still open, in this order: contacts when passing in corners (i, k, AL2); side changes on the approach (no model
+  clearly better yet); a car leaning on the AI carries it across the road (collision physics, owner's decision);
+  the car at the AI's rear quarter (oa / ob) and the look-ahead over the following corners (owner's decisions of
+  2026-12-09, not started).
+- Constants used: 15, unchanged.
+
