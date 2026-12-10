@@ -508,7 +508,7 @@ static reading, not checked by emulation or in the game.
 - [ ] Stage 3: more opponents and the staggered grid of more racers (lane changes, overtaking and awareness of the
   other cars: done 2026-12-07, "AI racecraft" above; `rc.others` takes a list, so feed it every racer)
   (`TrackRoad.grid_node(slot, racers)`, the slot order per race type in toolkit docs/EXE.md "Start grid").
-- [ ] Car-to-car collisions (see Physics), opponent sound (engine, tyres; the horn is done 2026-12-07), skid marks, headlights for the
+- [ ] Car-to-car collisions (see Physics), opponent sound (engine, tyres; the horn is done 2026-12-07; its skid marks 2026-12-09), headlights for the
   nearest opponents (see the car lights follow-ups), race positions (the HUD map's opponent dot / arrows are done
   2026-12-07; its ahead / behind is road progress until race positions exist).
 - [ ] Driver quality: flights predicted from node data only (stage 1: TR7 595 ... 605 landed off the line; the TR4

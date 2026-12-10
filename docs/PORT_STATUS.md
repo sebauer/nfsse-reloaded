@@ -351,7 +351,9 @@ flag 1 or 2. On a flat road that is mainly locked-wheel braking (brake pedal > 2
 at the grip limit and full-throttle starts leave none. Drawing (NFSSE Reloaded): per wheel a continuous strip in the
 tyre's width under the centre of the drawn tyre's contact patch (wheel centre of the car model, half a tyre
 width inboard; without a model the old box's axles), laid on the drawn (interpolated) body, so it ends under
-the tyre, never ahead of it; the steered front wheels' offset is ignored. Constants `SKID_*` in `main.gd`.
+the tyre, never ahead of it; the steered front wheels' offset is ignored. `skid_marks.gd` (`SkidMarks`): one ring
+buffer for every car, live strips per car and wheel; the opponents draw theirs the same way (their own `skid_f` /
+`skid_r`, their CarMesh wheels), kept on a player-only reset, ended on their restart, cleared with a new road.
 "Squeal" in the HUD is the squeal condition of
 `0x41709` (no sound attached).
 

@@ -1,6 +1,7 @@
 ## One AI opponent in main.gd (`--opponent=<CAR>`): its own CarModel driven by an AiDriver (ai_driver.gd), drawn with
-## the car's 3D model (wheels, steering, suspension and brake lights through CarMesh.update). No headlights, engine sound
-## or skid marks (its horn: main.gd, CarSound.ai_horn); car-to-car collisions with the player (car_collision.gd; main.gd ticks both cars in lockstep). With the
+## the car's 3D model (wheels, steering, suspension and brake lights through CarMesh.update) and its skid marks (main.gd's
+## SkidMarks, the player's condition and look; kept on a player-only reset). No headlights or engine sound (its horn:
+## main.gd, CarSound.ai_horn); car-to-car collisions with the player (car_collision.gd; main.gd ticks both cars in lockstep). With the
 ## race simulation on it waits for the start (race clock 310, as the game's opponents, 0x7d0a7: just past the green
 ## light at 300).
 ## Rubber band (AiDriver.rubber, `rubber`; race setup checkbox, `--norubber`): needs the player's car (`player`), whose
@@ -24,12 +25,15 @@ var player: CarModel               # the player's car (main.gd); null = no rubbe
 var race_cars: Array = []          # CarModel: every car of the race, this one included (main.gd, per frame)
 var humans: Array = []             # CarModel: the human drivers' cars (the horn reacts to these only)
 var defend := AiRacecraft.DEFEND_DEFAULT   # racecraft: defend the inside before corners (race setup, --nodefend)
+var skids: SkidMarks               # main.gd's skid marks (shared by every car); null: none
+var skid_key := "opp%d" % get_instance_id()   # this car's live strips in `skids` (never the player's key)
 
 signal restarted                   ## after restart(): back on the grid (main.gd's drive log records the start state)
 
 ## Loads the car (PBS JSON). Returns "" or a note for the status line.
 func load_car(pbs: Dictionary) -> String:
 	car.load_pbs(pbs)
+	if skids != null: skids.end(skid_key)
 	for c in get_children(): remove_child(c); c.queue_free()
 	mesh = CarMesh.create(car.car_name)
 	if mesh != null:
@@ -75,6 +79,7 @@ func restart(ahead := -1.0) -> void:
 	road.knocked = knocked               # the player's reset already cleared them; nothing else to keep
 	ai.start_here()
 	if mesh != null: mesh.reset_suspension()
+	if skids != null: skids.end(skid_key)   # the marks stay (a new road clears them all, main.gd)
 	restarted.emit()
 
 ## Per drawn frame main.gd calls prepare(), ticks ai.tick() in lockstep with the player's ticks (car-to-car
@@ -93,13 +98,17 @@ func prepare() -> void:
 		if ai.player_car != str(player.pbs.get("_name", "car")): ai.set_player_car(player.pbs)
 		ai.set_player(ai.node_f(player), player.v_long, player.crashed or RaceEnd.status(road, player.segment) == 2)
 
-## Once per drawn frame after the ticks: the drawn body.
+## Once per drawn frame after the ticks: the drawn body and its skid marks.
 func place(dt: float) -> void:
 	if road == null: return
 	var rp := car.render_pos(); var rh := car.render_heading()
 	position = Vector3(rp.x, car.render_height(), rp.y)
 	basis = car.render_basis(rh)
 	if mesh != null: mesh.update(car, dt)
+	if skids != null: skids.draw(skid_key, transform, mesh, car.skid_f, car.skid_r)
+
+func _exit_tree() -> void:
+	if skids != null: skids.end(skid_key)   # removed (race setup): its live strips go, its marks stay
 
 ## The sun of the coat's glint changed (SceneLight.coat_sun_changed).
 func apply_sky() -> void:

@@ -21,9 +21,7 @@ var debug_map: DebugMap     # Reloaded's debug track map (debug_map.gd, F4; --no
 var status: Label
 var sliders := {}            # param -> HSlider
 var car_select: OptionButton
-var skid_mm: MultiMeshInstance3D
-var skid_i := 0
-var skid_live := {}          # wheel key -> [instance index, start point]: the strip that follows the drawn tyre
+var skids: SkidMarks         # skid marks of every car (skid_marks.gd; the player's live strips: SKID_KEY)
 var accum := 0.0
 var shot_frames := -1        # --shot=<path>: save a screenshot after a few seconds of driving
 var shot_seg := -1           # --seg=<n>: start on segment n of the track (with --shot: short straight run)
@@ -155,16 +153,9 @@ const HORIZON_MIRROR := {"CL3/T": true, "TR1/T": true, "TR2/T": true, "TR6/T": t
 const HORIZON_MIRROR_MODES := ["auto", "on", "off"]
 
 
-## Skid marks (Reloaded drawing; the condition is the game's, 0x671dc): strip pieces of SKID_PIECE_LEN m in a
-## ring buffer of SKID_PIECES (4 wheels skidding at 50 m/s: 40 s of marks), SKID_LIFT m above the road against
-## z-fighting. A wheel moving more than SKID_PIECE_MAX in one frame (reset, teleport) starts a new strip.
-## Without a car model: the old box's axles.
-const SKID_PIECE_LEN := 0.4
-const SKID_PIECE_MAX := 5.0
-const SKID_PIECES := 20000
-const SKID_LIFT := 0.02
-const SKID_BOX_X := 0.95
-const SKID_BOX_Z := 1.3
+## Skid marks (Reloaded drawing; the condition is the game's, 0x671dc): skid_marks.gd (SkidMarks), one ring buffer
+## for every car; the player's live strips under this key (the opponents': Opponent.skid_key).
+const SKID_KEY := "player"
 
 ## Camera: the game's views (toolkit/docs/EXE.md "Camera" and "Cockpit view"; static reading of the EXE, not compared
 ## in game). Mode table at data 0xe80f0, 0x58 bytes per mode: +0 view object (fov), +4 offset x/y/z in
@@ -368,7 +359,7 @@ func _add_opponent(id: String, strength := RaceSetup.STRENGTH_DEFAULT) -> void:
 		status.text += "\nOpponent: no car %s in cars/" % id; return
 	opponent = Opponent.new(); opponent.name = "opponent"; add_child(opponent)
 	opponent.car_id = id; opponent.strength = strength
-	opponent.race_start = race_start
+	opponent.race_start = race_start; opponent.skids = skids
 	opponent.player = car; opponent.rubber = rubber_band; opponent.defend = defend
 	opponent.restarted.connect(_drivelog_restart.bind(opponent))   # drive log: the start state (no-op unless logging)
 	scene_light.coat_sun_changed.connect(opponent.apply_sky)
@@ -465,15 +456,8 @@ func _build_world() -> void:
 
 	body = Node3D.new(); add_child(body); _build_box()     # replaced by the car's model in _load_body
 
-	# skid marks: a ring buffer of strip pieces (unit quads, stretched per instance, see _skid_marks)
-	skid_mm = MultiMeshInstance3D.new()
-	var mm := MultiMesh.new(); mm.transform_format = MultiMesh.TRANSFORM_3D
-	var q := QuadMesh.new(); q.size = Vector2(1, 1); q.orientation = PlaneMesh.FACE_Y
-	mm.mesh = q; mm.instance_count = SKID_PIECES; mm.visible_instance_count = 0
-	skid_mm.multimesh = mm
-	var sm := StandardMaterial3D.new(); sm.albedo_color = Color(0.05, 0.05, 0.05, 0.7)
-	sm.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA; sm.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
-	skid_mm.material_override = sm; add_child(skid_mm)
+	# skid marks: a ring buffer of strip pieces for every car (skid_marks.gd)
+	skids = SkidMarks.new(); add_child(skids)
 
 	cam = Camera3D.new(); cam.fov = OLD_CAM_FOV; cam.far = 3000; add_child(cam)
 	scene_light.cam = cam; scene_light.body = body    # sun_softness: the cascade holding the car
@@ -482,7 +466,7 @@ func _build_world() -> void:
 ## the box placeholder. Returns a note for the status line ("" if the model was found).
 func _load_body(car_id: String) -> String:
 	for c in body.get_children(): body.remove_child(c); c.queue_free()
-	car_mesh = CarMesh.create(car_id); skid_live.clear()
+	car_mesh = CarMesh.create(car_id); skids.end(SKID_KEY)
 	if car_mesh != null:
 		body.add_child(car_mesh); car_lights.setup(car_mesh, true); return ""
 	car_lights.setup(null)
@@ -617,7 +601,7 @@ func _on_track_selected(i: int) -> void:
 	scene_light.start_track(road.track_name if road != null else "", variant)
 	var vdir := "%s/%s/var/%s" % [TRACK_DIR, road.track_name, variant] if road != null and variant != "" else ""
 	flat_root.visible = road == null
-	skid_mm.multimesh.visible_instance_count = 0; skid_i = 0; skid_live.clear()
+	skids.clear()
 	if road != null:
 		track_root = Node3D.new(); add_child(track_root)
 		var model := _load_glb("%s/%s/%s.glb" % [TRACK_DIR, road.track_name, road.track_name])
@@ -1727,7 +1711,7 @@ func _reset(player_only := false) -> void:
 		drivelog_race.fin = false
 		_drivelog_flush()
 		if not player_only: _drivelog_end("reset")   # the race starts anew: a new file from it (_simulate)
-	race_end.reset(car); car.reset(); skid_live.clear(); cam_heading = car.heading; cam_seg = car.segment; cam_shake = 0.0   # 0x2f23e
+	race_end.reset(car); car.reset(); skids.end(SKID_KEY); cam_heading = car.heading; cam_seg = car.segment; cam_shake = 0.0   # 0x2f23e
 	crash_cam.reset(car, mini(cam_mode, CAM_COCKPIT_FALLBACK))   # 0x635c8: timer 0
 	if car_mesh != null: car_mesh.reset_suspension()
 	if not player_only:
@@ -1742,56 +1726,6 @@ func _body_basis(h: float, up: Vector3) -> Basis:
 	var fwd := Vector3(sin(h), 0, cos(h))
 	fwd = (fwd - up * fwd.dot(up)).normalized()
 	return Basis(up.cross(fwd), up, fwd)
-
-## Skid marks under the condition of 0x671dc (car_model.gd: skid_f / skid_r per axle), drawn under the drawn
-## tyres: per wheel a strip from the contact patch's centre (wheel centre x, z of the car model, moved inboard
-## by half the tyre width; without a model the old box's axles) on the drawn (interpolated) body, so the mark
-## ends exactly under the tyre and never ahead of it. The live piece of each wheel stretches from its start to
-## the tyre every frame and is closed after SKID_PIECE_LEN (the next starts there): a continuous strip. The
-## steered front wheels keep the contact at the wheel centre (the patch does not move with the steer). Called after the body is placed.
-func _skid_marks() -> void:
-	var mm := skid_mm.multimesh
-	var t := body.transform
-	var n := t.basis.y.normalized()
-	for w in _skid_wheels():
-		var key: String = w[0]
-		if not (car.skid_f if w[1] else car.skid_r):
-			skid_live.erase(key); continue
-		var p: Vector3 = t * (w[2] as Vector3) + n * SKID_LIFT
-		var live: Array = skid_live.get(key, [])
-		if live.is_empty() or (live[1] as Vector3).distance_to(p) > SKID_PIECE_MAX:   # new strip (or a jump)
-			live = _skid_piece(key, p)
-		var a: Vector3 = live[1]
-		var d := p - a; d -= n * d.dot(n)
-		var l := d.length()
-		var dir := d / l if l > 1e-4 else t.basis.z.normalized()
-		mm.set_instance_transform(live[0], Transform3D(Basis(n.cross(dir).normalized() * float(w[3]), n, dir * l),
-				(a + p) * 0.5))
-		if l >= SKID_PIECE_LEN: _skid_piece(key, p)       # closed; the next piece starts at the tyre
-
-## Starts a new live piece of wheel `key` at `p` (zero length until the next frame stretches it).
-func _skid_piece(key: String, p: Vector3) -> Array:
-	var mm := skid_mm.multimesh
-	var live := [skid_i, p]; skid_live[key] = live
-	mm.set_instance_transform(skid_i, Transform3D(Basis.from_scale(Vector3.ZERO), p))
-	skid_i = (skid_i + 1) % mm.instance_count
-	mm.visible_instance_count = mm.instance_count if skid_i == 0 else maxi(mm.visible_instance_count, skid_i)
-	return live
-
-## The wheels for the skid marks: [key, front, contact point in the body frame (on the road), tyre width].
-func _skid_wheels() -> Array:
-	var r := []
-	if car_mesh != null and not car_mesh.wheels.is_empty():
-		for k in car_mesh.wheels:
-			var w: Dictionary = car_mesh.wheels[k]
-			var c: Vector3 = w.centre; var wd := float(w.width)
-			var sx := signf(c.x) if c.x != 0.0 else 1.0
-			r.append([k, bool(w.front), Vector3(c.x - sx * wd / 2.0, 0, c.z), wd])
-		return r
-	for k in ["fl", "fr", "rl", "rr"]:
-		r.append([k, k[0] == "f", Vector3(SKID_BOX_X * (1.0 if k[1] == "l" else -1.0), 0,
-				SKID_BOX_Z * (1.0 if k[0] == "f" else -1.0)), CarMesh.TYRE_WIDTH_DEFAULT])
-	return r
 
 func _process(dt: float) -> void:
 	_simulate(dt)
@@ -1811,7 +1745,7 @@ func _process(dt: float) -> void:
 	body.position = Vector3(rp.x, car.render_height(), rp.y)
 	if road != null: body.basis = car.render_basis(rh)     # height, pitch and roll of the car (0x38808)
 	else: body.basis = _body_basis(rh, Vector3.UP)
-	_skid_marks()
+	skids.draw(SKID_KEY, body.transform, car_mesh, car.skid_f, car.skid_r)   # after the body is placed
 	if road != null and road.knocked != prop_drawn: _draw_props()
 	_animate_props()
 	_update_camera(dt, rh)
