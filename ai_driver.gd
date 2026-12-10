@@ -960,6 +960,16 @@ func inputs() -> Array:
 			brk_p = minf(brk_p, BRAKE_MAX) if brk_p > 0.02 else 0.0
 		brk = maxf(rc_brk, brk_p)
 		if brk > 0.0: thr = 0.0
+	# racecraft tucking in behind a car alongside (AiRacecraft "tuck-in", owner 2026-12-09): the cap's pedal limited to
+	# rc.cap_add (a minimal brake), never below what the profile itself asks for there (its own target, as the squeeze)
+	if rc.cap_add > 0.0 and rc.cap < vt_p:
+		var dec_q := maxf((vt_p * vt_p - v1_p * v1_p) / (2.0 * ds), 0.0) if v1_p < vt_p else 0.0
+		var e_q := vt_p - v
+		var ff_q := BRAKE_MAX * maxf(dec_q - 1.0, 0.0) / maxf(brake_decel(v) * _grip_now(), 1.0)
+		var brk_q := 0.0
+		if dec_q > 1.2 or e_q < -1.0: brk_q = clampf(ff_q - BRAKE_GAIN * e_q, 0.0, BRAKE_MAX)
+		brk = minf(brk, maxf(brk_q, rc.cap_add))
+		if brk > 0.0: thr = 0.0
 	# open roads past the finish line: much more grip (CarModel.grip_scale, a Reloaded addition: axle limits, lateral
 	# and braking caps) and brake to a stop (eased while the front slides and within the boosted friction circle,
 	# below); standing: hold it with half the pedal. The steering keeps following the line.

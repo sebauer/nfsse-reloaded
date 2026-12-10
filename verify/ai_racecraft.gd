@@ -231,13 +231,18 @@ extends SceneTree
 #   ob own line   owner's situation B: the AL1 start (CZR1 from the grid, the countdown hold, the real launch), a car OB_OVER m
 #                 over its rear, OB_SIDE m to the right, as fast: the AI no more than OB_OUT further left than alone. Before:
 #                 the alongside plan all the way, 1.17 m to the left
+#   tk tuck in   owner's decision 2026-12-09 (rest of marker 2): AL1 before the left-hander 1305 ... 1345, the AI on its
+#                 line at the right edge, a car alongside on its left (centre TK_BACK ahead, TK_LAT), where the AI's line
+#                 sweeps across: the AI lifts and tucks in behind it (bumper gap TK_GAP when done), off its line <= TK_OFF,
+#                 v min within TK_VLOSS of alone, no brake beyond alone's and the impulse, 0 contacts. Before: the side path
+#                 around the outside, 7.85 m off the line, v min 30.6 instead of 47.7 m/s, 62 m behind the car at the end
 #   (p: a scripted attacker at the AI's rear lifts where the AI's place or its planned path leaves it less than P_CLR
 #   beside the AI (_no_room): a human sees the line of the car ahead coming; since rule 1 the AI no longer makes room)
 #   Options for j / k (exploration): --vp= car speed, --at= its start (node), --beside= m beside the AI's line instead of
 #   on it (it cuts into the AI's line), --cutt= / --cuta= move time / lateral acceleration limit.
 # Scripted cars head along their own path (a lateral move shows in their velocity, as a driven car's would).
 # Everywhere: no NaN, no wall ticks, no recovery, never on the shoulder; 0 contacts except i / l / m (light ones). --check: PASS / FAIL with the values.
-#   Godot --headless --path . -s res://verify/ai_racecraft.gd -- [--check] [--trace] [--case=cf|a|x|b|y|c|d|v|z|e|f|w|g|h|i|j|k|l|m|n|o|rb|p|q|r|s|t|u|own|oa|ob]
+#   Godot --headless --path . -s res://verify/ai_racecraft.gd -- [--check] [--trace] [--case=cf|a|x|b|y|c|d|v|z|e|f|w|g|h|i|j|k|l|m|n|o|rb|p|q|r|s|t|u|own|oa|ob|tk]
 const SETTLE_TICKS := 60
 const FOLLOW_GAP_MIN := 0.2
 const FOLLOW_GAP_MAX := 3.0
@@ -468,6 +473,17 @@ const OB_OVER := 0.5               # ob: AL1 start: a car this far overlapping t
 const OB_SIDE := 2.4               # ... this far to the right of the AI's grid place (0.5 m between the sides), its lateral held
 const OB_SECONDS := 15.0           # ... for this long after the green light
 const OB_OUT := 0.3                # ob: m the AI may be further to the left than in its start alone
+const TK_NODE := 1255              # tk: AL1: the AI's start (CZR1 at TK_V0, then SETTLE_TICKS alone: about node 1275, on its
+const TK_V0 := 50.0                # line at the right edge on the straight before the left-hander 1305 ... 1345) ...
+const TK_BACK := -1.0              # ... a car alongside to its left, its centre this far behind the AI's (- : ahead; really
+                                   # alongside, owner's rule 3) ...
+const TK_LAT := -1.0               # ... at this lateral (m right of the node line), where the AI's line sweeps across ...
+const TK_FREE := 1280              # ... held there (the AI's speed) until the AI reaches this node, then on its own at the
+                                   # AI's speed alone at its node, until the AI reaches ...
+const TK_END := 1350
+const TK_OFF := 2.5                # tk: m the AI may be off its line at most (before: 7.85 m, the side path around the outside)
+const TK_VLOSS := 3.0              # tk: m/s its speed minimum may be below its run alone's (before: 30.6 against 47.7)
+const TK_GAP := [0.5, 2.0]         # tk: m bumper gap behind the car when the tuck-in is done (AiRacecraft.TUCK_GAP = 1.0)
 
 var pbs: Dictionary
 var road: TrackRoad
@@ -589,8 +605,9 @@ func _init() -> void:
 		for od: bool in [false, true]:
 			if only in ["", "own", "oa"]: ok = _own_corner(od) and ok
 		if only in ["", "own", "ob"]: ok = _own_start() and ok
+		if only in ["", "tk"]: ok = _tuck_in() and ok
 	if args.has("--check"):
-		print("ai_racecraft: %s (expect cf: the gaps' along-track coordinate jumps < 0.05 m per tick beside the centre line, a: pass on the straight, x: a hop during the pass keeps the plan, a flight ends it, the reference never jumps, y: a squeeze's lift / impulse never takes away braking the profile asks for, b: pass or wait before a corner, c: follow two cars abreast tight, no stop, d: no steering into a car alongside, v: a road blocked by standing cars: through a tight gap on the tarmac (0.3 m of overlap in total, not per car), else over the gravel (no wall), else it pushes and is recovered beyond them 3 s after the push stalled (behind cars that yield slowly it keeps pushing), standing nose to tail behind cars that stopped it backs up and takes the gap (c: behind cars that merely drive slower no escalation), z: standing before two oncoming cars abreast reach it, e: honk behind the player only, lengths 5..19 ticks, one at a time, series <= 2.5 s at least 6 s apart, quiet once they pull away, f: at most one defend, no weaving, off = on the line, w: Opponent.prepare gives the AI the player's car, g / h / i: around a braking / standing car, speed kept above 60 %%, j / k: a car moving into the pass lane 1.0 / 0.6 / 0.3 s before: another gap, speed kept above 90 %% (1.0 / 0.6 s), i: light contacts allowed, no squeeze lift / brake while ahead, l: squeezed slowly against the verge, level (ahead): holds the edge on the throttle, light contacts only, speed kept, m: a fast cut-in beside, the AI behind: lift and at most the minimal impulse, speed lost <= SQUEEZE_LOSS; ahead: throttle held, n: a car cutting in just ahead: faster: no braking, slower: passed, o: behind a car pulling away: no pass, on its path, rb: rubber band full ahead: no pass of a car it could not get by at its capped speed; full behind: racecraft's curve limit not below the boosted profile, p: the door-closing defence: none against a follower in the track, one to the inside against a follower heading there or a fast attacker detected early (done by the braking point), none against a fast attacker at the rear, one on the straight against a pull-out (no second move), a close attacker closing at 3 m/s (also from 8 m): at least a partial door (DEF_ROOM to its side), a car over the AI's rear behind its centre: the room taken down to DEF_ROOM, really alongside: room left, a corner inside dive: the door closes, no room for it, speed kept within 1.5 m/s, h: a car pulled out closing at 1 ... 8 m/s: the move starts early enough to be done with its nose 3 m behind, q: a car in the middle of AL2 passed within Q_PASS_T s, at most one side change, no path cap below its speed, r: held behind two cars abreast, a gap opens: the pass starts within R_REACT s, past without contact, s: a car on the inside of a corner, the AI a bit faster: no outside pass that loses speed there, no path cap, passed on the exit, m1: a car that just passed the AI, then 1.6 m/s slower, then as fast: no pass of it (or aborted at once), the AI on its run alone's lateral, m2: passed in a corner, the car following close behind on its line: the pass over at once, the AI on its run alone's lateral, speed within M2_LOSS of alone, t: a whole lap of AL1 / AL2 with a close follower in the track: no defend, the path as alone, u: a close follower beside the AI's track (AL1 520 ... 700, AL2 lap, defend off): not alongside, no side move, the path as alone, oa / ob: a car at the AI's rear, its front behind the AI's centre (the corner's inside of AL1 604, the AL1 start): the AI keeps its line (defend on: closes the inside, never to the outside); 0 contacts (i / l / m: light ones allowed, no crash), never on the shoulder, no NaN, no walls, no recovery)" % ("PASS" if ok else "FAIL"))
+		print("ai_racecraft: %s (expect cf: the gaps' along-track coordinate jumps < 0.05 m per tick beside the centre line, a: pass on the straight, x: a hop during the pass keeps the plan, a flight ends it, the reference never jumps, y: a squeeze's lift / impulse never takes away braking the profile asks for, b: pass or wait before a corner, c: follow two cars abreast tight, no stop, d: no steering into a car alongside, v: a road blocked by standing cars: through a tight gap on the tarmac (0.3 m of overlap in total, not per car), else over the gravel (no wall), else it pushes and is recovered beyond them 3 s after the push stalled (behind cars that yield slowly it keeps pushing), standing nose to tail behind cars that stopped it backs up and takes the gap (c: behind cars that merely drive slower no escalation), z: standing before two oncoming cars abreast reach it, e: honk behind the player only, lengths 5..19 ticks, one at a time, series <= 2.5 s at least 6 s apart, quiet once they pull away, f: at most one defend, no weaving, off = on the line, w: Opponent.prepare gives the AI the player's car, g / h / i: around a braking / standing car, speed kept above 60 %%, j / k: a car moving into the pass lane 1.0 / 0.6 / 0.3 s before: another gap, speed kept above 90 %% (1.0 / 0.6 s), i: light contacts allowed, no squeeze lift / brake while ahead, l: squeezed slowly against the verge, level (ahead): holds the edge on the throttle, light contacts only, speed kept, m: a fast cut-in beside, the AI behind: lift and at most the minimal impulse, speed lost <= SQUEEZE_LOSS; ahead: throttle held, n: a car cutting in just ahead: faster: no braking, slower: passed, o: behind a car pulling away: no pass, on its path, rb: rubber band full ahead: no pass of a car it could not get by at its capped speed; full behind: racecraft's curve limit not below the boosted profile, p: the door-closing defence: none against a follower in the track, one to the inside against a follower heading there or a fast attacker detected early (done by the braking point), none against a fast attacker at the rear, one on the straight against a pull-out (no second move), a close attacker closing at 3 m/s (also from 8 m): at least a partial door (DEF_ROOM to its side), a car over the AI's rear behind its centre: the room taken down to DEF_ROOM, really alongside: room left, a corner inside dive: the door closes, no room for it, speed kept within 1.5 m/s, h: a car pulled out closing at 1 ... 8 m/s: the move starts early enough to be done with its nose 3 m behind, q: a car in the middle of AL2 passed within Q_PASS_T s, at most one side change, no path cap below its speed, r: held behind two cars abreast, a gap opens: the pass starts within R_REACT s, past without contact, s: a car on the inside of a corner, the AI a bit faster: no outside pass that loses speed there, no path cap, passed on the exit, m1: a car that just passed the AI, then 1.6 m/s slower, then as fast: no pass of it (or aborted at once), the AI on its run alone's lateral, m2: passed in a corner, the car following close behind on its line: the pass over at once, the AI on its run alone's lateral, speed within M2_LOSS of alone, t: a whole lap of AL1 / AL2 with a close follower in the track: no defend, the path as alone, u: a close follower beside the AI's track (AL1 520 ... 700, AL2 lap, defend off): not alongside, no side move, the path as alone, oa / ob: a car at the AI's rear, its front behind the AI's centre (the corner's inside of AL1 604, the AL1 start): the AI keeps its line (defend on: closes the inside, never to the outside); tk: really alongside a car on the side its line sweeps across to before a corner: it lifts and tucks in behind it (gap 0.5 ... 2 m), off its line <= 2.5 m, speed within 3 m/s of alone, no brake beyond the impulse; 0 contacts (i / l / m: light ones allowed, no crash), never on the shoulder, no NaN, no walls, no recovery)" % ("PASS" if ok else "FAIL"))
 		quit(0 if ok else 1)
 		return
 	quit()
@@ -2293,6 +2310,64 @@ func _ob_run(czr: Dictionary, other: bool) -> Dictionary:
 			print("    t %4.1f seg %4d v %4.1f lat %+5.2f line %+5.2f | p d %+5.2f lat %+5.2f | %s" % [(t - hold) / 30.0, car.segment, car.v_long,
 				road.lateral(car.segment, car.pos), AiRacecraft._line_at(ai, ai.car_f()), _d(ai, p), road.lateral(p.car.segment, p.car.pos), rc.text()])
 	return {ai = ai, run = run, lats = lats, plans = plans, side_own = side_own}
+
+## tk (owner's decision 2026-12-09, the rest of marker 2): really alongside a car on the side the AI's line sweeps
+## across to, before a corner: lift and tuck in behind it instead of the side path far off the line.
+func _tuck_in() -> bool:
+	var czr: Dictionary = JSON.parse_string(FileAccess.get_file_as_string("res://cars/CZR1.json"))
+	var alone := _tk_run(czr, false, {})
+	var r := _tk_run(czr, true, alone.at)
+	var ai: AiDriver = r.ai
+	var g_ok: bool = r.g_tuck >= TK_GAP[0] and r.g_tuck <= TK_GAP[1]
+	var ok: bool = r.off <= TK_OFF and r.run.vmin >= alone.run.vmin - TK_VLOSS and ai.rc.tucks == 1 and ai.rc.tucked == 1 \
+		and g_ok and r.brk_over == 0 and r.run.contacts == 0 and not r.run.nan and ai.recoveries == 0 and r.run.walls == 0 \
+		and r.run.shoulder == 0
+	print("tk tuck in AL1 %d ... %d (CZR1, a car alongside on the left, centre %.1f m ahead, lateral %+.1f, held until %d, then at the AI's speed alone): the AI off its line max %.2f m at node %d (<= %.1f; alone %.2f), v min %.1f m/s (alone %.1f, >= alone - %.1f), tuck-ins %d / done %d (1 / 1), bumper gap behind the car when done %.2f m (%.1f ... %.1f), at the end %.2f m, brake ticks beyond alone's and the impulse %d (0), plans %s, %s: %s" % [
+		TK_NODE, TK_END, -TK_BACK, TK_LAT, TK_FREE, r.off, r.off_at, TK_OFF, alone.off, r.run.vmin, alone.run.vmin, TK_VLOSS,
+		ai.rc.tucks, ai.rc.tucked, r.g_tuck, TK_GAP[0], TK_GAP[1], r.g_end, r.brk_over, r.plans, _flags(ai, r.run),
+		"ok" if ok else "FAIL"])
+	return ok
+
+func _tk_run(czr: Dictionary, other: bool, al: Dictionary) -> Dictionary:
+	var ai := _ai(TK_NODE, TK_V0, true, czr, AiDriver.STRENGTH_DEFAULT)
+	var c := ai.car
+	var hl := c.crash.half.z
+	var p := Puppet.new(pbs, road, ai.car_f() - TK_BACK / AiDriver.RB_NODE_LEN, TK_LAT, c.v_long)
+	var hlp := p.car.crash.half.z
+	var pups: Array = [p] if other else []
+	_start(ai, pups)
+	var col := CarCollision.new(); var run := Run.new()
+	var at := {}; var off := 0.0; var off_at := -1; var plans := {}; var g_tuck := NAN; var g_end := NAN; var brk_over := 0
+	while run.ticks < 30 * 20 and c.segment < TK_END:
+		var n := road.node(int(floorf(p.f)))
+		# held alongside (TK_BACK behind centre to centre, as fast as the AI) until the AI reaches TK_FREE, then on its own:
+		# the AI's speed alone at its node
+		if other and c.segment < TK_FREE:
+			p.v = c.v_long
+			_place_behind(ai, p, TK_BACK)
+		elif other: p.v = float(al[n][0]) if al.has(n) else c.v_long
+		p.lat = TK_LAT
+		var tr := trace; trace = false
+		_tick(ai, pups, col, run)
+		trace = tr
+		var rc := ai.rc
+		var my := road.lateral(c.segment, c.pos)
+		var o := absf(my - AiRacecraft._line_at(ai, ai.car_f()) - ai.offset)
+		if o > off: off = o; off_at = c.segment
+		if not at.has(c.segment): at[c.segment] = [c.v_long, c.brake_pos]
+		var nm: String = AiRacecraft.PLAN_NAMES[rc.plan]
+		plans[nm] = int(plans.get(nm, 0)) + 1
+		if other:
+			# the bumper gap as racecraft measures it (+ = the car's rear ahead of the AI's front)
+			var ob := rc._obs_of(p.car)
+			var gp: float = float(ob.d) - rc._hl - float(ob.hl) if not ob.is_empty() else NAN
+			if rc.why.begins_with("tuck") and al.has(c.segment) and c.brake_pos > maxi(int(al[c.segment][1]), roundi(AiRacecraft.SQUEEZE_BRAKE * 255.0) + 1): brk_over += 1
+			g_end = gp
+			if is_nan(g_tuck) and rc.tucked > 0: g_tuck = gp
+		if trace and other:
+			print("    t %4.2f seg %4d v %4.1f thr %3d brk %3d lat %+5.2f line %+5.2f ref %+5.2f surf %d | p d %+5.2f v %4.1f lat %+5.2f | %s why %s cb %.2f tk %s" % [run.ticks / 30.0, c.segment, c.v_long, c.pedal_pos, c.brake_pos, my,
+				AiRacecraft._line_at(ai, ai.car_f()), ai._ref_base(ai.car_f()) + ai._rejoin_at(ai.car_f()).x, c.surface, _d(ai, p), p.v, road.lateral(p.car.segment, p.car.pos), rc.text().substr(20, 40), rc.why, rc.cap_brake, rc.tk_why])
+	return {ai = ai, run = run, at = at, off = off, off_at = off_at, plans = plans, g_tuck = g_tuck, g_end = g_end, brk_over = brk_over}
 
 ## cf: racecraft's along-track coordinate (TrackRoad.along_f) is continuous across node crossings for a car beside the
 ## centre line in corners. A point stepped along the road at a constant lateral (CF_OFFS m, as a scripted car is placed:

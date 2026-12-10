@@ -38,6 +38,10 @@
 ##   car's centre): on the throttle, no cap, the contact is accepted. Behind: lift (SQUEEZE_LIFT_DV, no brake); a
 ##   minimal brake impulse (SQUEEZE_BRAKE, SQUEEZE_BRAKE_TICKS) only for a strong squeeze (LIGHT_VLAT, LIGHT_DV,
 ##   CONTACT_LIGHT_J) or when the lift has not cleared it (SQUEEZE_LIFT_TICKS); one squeeze costs at most SQUEEZE_LOSS.
+## - Tuck-in (owner 2026-12-09, speed has priority; _tuck_check / _tuck_step): really alongside one car (rule 3) whose
+##   place the AI's line needs, where the side path would go more than TUCK_OFF off the line in a corner and the AI does
+##   not win the place by rule 1 before that: lift (at most TUCK_BRAKE on top) and drop in TUCK_GAP behind it, then follow
+##   on the line; not when that needs more braking (the side path then). One decision per alongside episode.
 ## - In the way (_blocker): the nearest car ahead that the planned path runs into: the path (the running merge
 ##   included) where the AI will be when it reaches that car at the speeds now (bumper gap x v / closing speed, closing
 ##   at least CLOSE_MIN; from HIT_GAP bumper gap on, the AI speeding up by MEET_ACCEL while below its profile) and while
@@ -303,6 +307,21 @@ const SQUEEZE_BRAKE := 0.2         # brake pedal (0..1, BRAKE_MAX 0.78) of the i
 const SQUEEZE_BRAKE_TICKS := 6     # ... for at most this many ticks (0.2 s) per squeeze
 const SQUEEZE_LOSS := 3.0          # m/s: one squeeze (lift + impulse) costs at most this below the AI's speed at its start
 const SQUEEZE_RESET := 30          # ticks without a squeeze before the next one counts as new (its own loss and impulse)
+# tuck-in (owner's decision 2026-12-09, speed has priority; _tuck_check / _tuck_step): really alongside a car whose place
+# the AI's line needs, the room-keeping path costing speed: lift and drop in behind it instead
+const TUCK_OFF := 2.5              # m: the room-keeping path beside the car this far off the AI's line (+ offset) ...
+const TUCK_DK := 2e-4              # ... at a node where it bends more than the line by this (1/m: a corner, not a lane) ...
+const TUCK_LOOK_T := 4.0           # ... within this many s of travel ahead (at most TUCK_LOOK_MAX m; the path the side
+const TUCK_LOOK_MAX := 400.0       # path would be if the car stayed alongside that long)
+const TUCK_GAP := 1.0              # m: dropped back until the car's rear is this far ahead of the AI's front (bumper gap)
+const TUCK_BRAKE := SQUEEZE_BRAKE  # brake pedal added to the profile's own when the lift alone does not drop back in time
+const TUCK_LEAVE := 0.5            # m: the path leaves the line where it goes this far off it: behind the car by then
+const TUCK_EARLY := 0.75           # behind by this share of the way to the costly stretch (margin of the estimates)
+const TUCK_LIFT_A := 1.0           # m/s^2 the lift alone drops back (coasting; AiDriver.inputs: about 1 m/s^2)
+const TUCK_PROG_T := 0.5           # s: every this long of a tuck-in the car's lead must have grown by ...
+const TUCK_PROG := 0.25            # ... this many m, or it must be pulling away by TUCK_PROG_DV m/s, else the tuck-in ends
+const TUCK_PROG_DV := 0.5          # (the car slows with the AI: it stays alongside, the lift would only cost speed)
+const TUCK_MAX_T := 4.0            # s: a tuck-in that has not got behind the car by then ends (the alongside rule as before)
 # --- defending
 const DEFEND_DEFAULT := true       # defending on by default (main.gd --nodefend, race setup checkbox "Opponent defends")
 # the defence is a short door-closing move (owner's decision 2026-12-08, replacing the racing line shifted over the
@@ -395,6 +414,18 @@ var plan_end := 0.0                # DEFEND: where the plan ends (fractional nod
 var cap := INF                     # target speed cap this tick (m/s; INF = none), AiDriver.inputs
 var cap_dec := 0.0                 # deceleration that goes with it (m/s^2, feed-forward of the brake pedal)
 var cap_brake := INF               # brake pedal limit of the cap (0..1; INF: none, 0: a lift, the throttle off only)
+var cap_add := 0.0                 # brake pedal added to the profile's own (the tuck-in's minimal braking; 0: none)
+var tucks := 0                     # statistics: tuck-ins started / completed (behind the car by TUCK_GAP)
+var tucked := 0
+var tk_why := ""                   # debug: the last tuck-in decision (checks)
+var _tk_car: CarModel = null       # the running tuck-in: its car, the fractional node by which it should be behind, the
+var _tk_f := 0.0                   # tick it started
+var _tk_t0 := 0
+var _tk_d0 := 0.0                  # the car's lead (centre to centre, m) at the last progress check, and that tick
+var _tk_tc := 0
+var _tk_last: CarModel = null      # one decision per alongside episode: a tuck-in that ended without getting behind this
+                                   # car (it stayed alongside, the AI ahead after all, TUCK_MAX_T): none again until it is
+                                   # no longer alongside (rule 3)
 var honk_ticks := 0                # ticks left of the running honk (0x17778)
 var honking := false               # the horn sounds this tick (after_tick)
 var _burst0 := -1                  # tick the running series of honks started (-1: none)
@@ -511,6 +542,7 @@ func reset() -> void:
 	_pa_d.clear(); _cool_car = null; _cool_until = -1; _d_seen.clear(); _strict.clear(); aborts = 0; _pass_out = false
 	_block_reset(); blocks = 0; blk_tight = 0; blk_gravel = 0; blk_push = 0; push_ticks = 0; backs = 0
 	def_corners.clear(); _pp = {}; _lat_seen.clear(); _acc_seen.clear(); _rel_seen.clear(); _track.clear(); _trk_last = Vector2(-100.0, 0.0)
+	cap_add = 0.0; tucks = 0; tucked = 0; tk_why = ""; _tk_car = null; _tk_last = null
 
 var active: bool:
 	get: return plan != Plan.NONE
@@ -551,6 +583,7 @@ func placed() -> void:
 	_d_seen.clear(); _strict.clear()
 	_fl_car = null; _fl_tick = -10; _held_car = null; _held_tick = -10; _hu_car = null; _hu_tick = -10
 	_sq_lift = 0; _sq_brk = 0; _sq_free = SQUEEZE_RESET
+	_tk_car = null; _tk_last = null
 	_block_reset()
 	_track.clear(); _trk_last = Vector2(-100.0, 0.0); _rel_seen.clear()
 
@@ -596,7 +629,7 @@ static func _lat_pt(r: TrackRoad, j: int, t: float) -> Vector2:
 
 ## Before the driver's inputs: perception, plan, speed cap, horn check.
 func update(ai: AiDriver) -> void:
-	cap = INF; cap_dec = 0.0; why = ""; cap_brake = INF; follow_cap = INF; path_cap = INF
+	cap = INF; cap_dec = 0.0; why = ""; cap_brake = INF; follow_cap = INF; path_cap = INF; cap_add = 0.0
 	var car := ai.car
 	_ticks += 1
 	_sq_free += 1
@@ -612,6 +645,7 @@ func update(ai: AiDriver) -> void:
 		# it was, a defence's lock is set), and the driver's rejoin takes the car back from where it comes down
 		var hop := not car.on_ground and _air < AiDriver.REJOIN_AIR_TICKS and not (ai.hold or car.crashed or ai.launching)
 		if plan != Plan.NONE and not hop: _set_plan(ai, Plan.NONE, 0.0, null, MOVE_ACCEL)
+		if not hop: _tk_car = null
 		# the cars standing in front on the grid before the lights / the launch never count as a blocked road
 		if not hop: _block_reset()
 		return
@@ -629,6 +663,7 @@ func update(ai: AiDriver) -> void:
 	var bounds := _side_bounds(ai, SIDE_LONG, plan_car if plan == Plan.PASS else null)
 	_keep_clear(ai, bounds)
 	_maintain(ai, bounds)
+	_tuck_check(ai, bounds)
 	if plan == Plan.PASS: _repass(ai, bounds)
 	if block > 0 and (plan == Plan.NONE or plan == Plan.PUSH): _block_plan(ai, bounds)
 	elif plan == Plan.NONE: _try_pass(ai, bounds)
@@ -637,6 +672,7 @@ func update(ai: AiDriver) -> void:
 	if plan == Plan.PASS and not _blk_pass and not _pp.has("pr") and not _pass_out: _hurry(ai)
 	if block > 0 and (plan == Plan.PUSH or (plan == Plan.PASS and _blk_pass)): _block_merge(ai)
 	if plan == Plan.NONE and not ai.crossed and block == 0: _try_defend(ai, bounds)   # past the finish line: nothing to defend
+	_tuck_step(ai, v)
 	_follow(ai, v)
 	if block > 0: _block_caps(ai, v)
 	_path_cap(ai, v)
@@ -1087,6 +1123,134 @@ static func _edge_room(ai: AiDriver, f: float, len: float) -> Vector2:
 		if not ai.road.closed and i >= ai.road.count - 1: break
 		s += ai.slen[ai.road.node(i)]; i += 1
 	return Vector2(lo, hi)
+
+## Tuck-in (owner's decision 2026-12-09, the rest of the owner's log marker 2; speed has priority): really alongside a
+## car (owner's rule 3: its front at the AI's centre or ahead, the bumpers overlapping; one car beside only, not squeezed,
+## not a blocked road) whose place the AI's own line needs, the AI lifts and drops in behind it instead of running beside
+## it far off its line. Checked every tick until it decides (one decision per alongside episode: no flip-flop with the
+## side path). The room-keeping path the alongside rule would hold if the car stayed alongside for the next TUCK_LOOK_T
+## s (_side_build over that stretch, the side path's prediction of the car) must go more than TUCK_OFF off the line at
+## a node where it bends more than the line by TUCK_DK (x_dead; on a straight a sweep of the line costs nothing, side
+## by side stays). Not when the AI wins the place anyway: at the speeds now its centre passes the car's front by
+## OWN_HYST (owner's rule 1) before x_dead. Not when dropping back TUCK_GAP behind the car before the path leaves the
+## line (_tuck_need) needs more than the lift and the minimal brake (TUCK_BRAKE): then the side path as before. A
+## running pass (also one beside the car) is aborted for it (as an abort: _strict) and becomes the side path.
+func _tuck_check(ai: AiDriver, b: Dictionary) -> void:
+	if _tk_last != null:
+		var ol := _obs_of(_tk_last)
+		if ol.is_empty() or ol.gap > 0.0 or _front(ai, ol) < 0.0: _tk_last = null      # that alongside episode is over
+	if _tk_car != null or block > 0 or ai.crossed: return
+	if plan != Plan.NONE and plan != Plan.SIDE and not (plan == Plan.PASS and not _pass_out and not _blk_pass): return
+	if plan == Plan.SIDE and _pp.is_empty(): return                 # squeezed / cars on both sides: a constant lateral
+	if (b.lo_car == null) == (b.hi_car == null): return            # nobody beside, or one on each side
+	var o: Dictionary = b.lo_car if b.lo_car != null else b.hi_car
+	if plan != Plan.NONE and plan_car != o.car: return
+	if o.car == _tk_last: return
+	if o.gap > 0.0 or _front(ai, o) < 0.0: return                   # not really alongside (rule 3)
+	var v := maxf(ai.car.v_long, 1.0)
+	var s := 1.0 if b.lo_car != null else -1.0                     # the AI's side of the car (+1: right of it)
+	var look := minf(TUCK_LOOK_T * 1.25 * v, TUCK_LOOK_MAX)
+	var pp := _side_build(ai, o, s, _hw + o.hw + SIDE_MARGIN + SIDE_EXTRA, look)
+	# along the path: how far off the line, the first costly node (x_dead) and the last one before it still on the line
+	var off := 0.0; var x_dead := -1.0; var x_leave := 0.0
+	var i := int(floorf(_f)) + 1
+	var x := _dist(ai, _f, float(i))
+	while x <= look:
+		if not ai.road.closed and i >= ai.road.count - 1: break
+		var n := ai.road.node(i)
+		var sh := absf(_pass_shift(ai, pp, float(i)).x)
+		off = maxf(off, sh)
+		# costly: that far off the line where the path bends more than the line (a corner taken wide or tight, not a
+		# parallel lane on a straight)
+		var kt: float = ai.curv[n] + float(pp.dk.get(n, 0.0))
+		if x_dead < 0.0 and sh > TUCK_OFF and absf(kt) > absf(ai.curv[n]) + TUCK_DK: x_dead = x
+		if x_dead < 0.0 and sh < TUCK_LEAVE: x_leave = x                 # (the path still on the line here)
+		x += ai.slen[n]; i += 1
+	if x_dead < 0.0: tk_why = "cheap %.1f" % off; return
+	# the AI wins the place anyway (rule 1 before the costly stretch, at the speeds now)
+	var dv: float = ai.car.v_long - o.v
+	var ahead: float = _front(ai, o) + OWN_HYST
+	if dv > 0.0 and ahead * v <= dv * x_dead: tk_why = "winning"; return
+	# dropping back: the car's rear TUCK_GAP ahead of the AI's front before the path leaves the line (x_leave), with
+	# the lift and at most TUCK_BRAKE on top
+	# (a path already off the line here, a pass or the side path: by the costly stretch)
+	var x_end := x_leave if x_leave > 0.0 else x_dead
+	var nd := _tuck_need(ai, o, x_end)
+	var avail := TUCK_LIFT_A + TUCK_BRAKE / AiDriver.BRAKE_MAX * ai.brake_eff(v)
+	if nd.x > avail: tk_why = "heavy %.1f" % nd.x; return
+	tk_why = "tuck %.1f" % nd.x
+	_tk_car = o.car; _tk_f = _f_ahead(ai, _f, x_end); _tk_t0 = _ticks; _tk_tc = _ticks; _tk_d0 = o.d; tucks += 1
+	_cool_car = o.car; _cool_until = _ticks + roundi((TUCK_MAX_T + PASS_COOL_T) * CarModel.TICK)
+	if plan == Plan.PASS:
+		aborts += 1; _strict[o.car] = true
+		var b2 := _side_bounds(ai)
+		if (b2.lo_car == null) != (b2.hi_car == null): _side_path(ai, b2.lo_car if b2.lo_car != null else b2.hi_car, b2)
+		else: _set_plan(ai, Plan.NONE, 0.0, null, MOVE_ACCEL)
+
+## The running tuck-in: off the throttle (the cap SQUEEZE_LIFT_DV below the AI's speed, no brake from it); when the lift
+## alone (TUCK_LIFT_A) would not get the car's rear TUCK_GAP ahead of the AI's front by the costly stretch (_tk_f), or
+## the profile brakes there anyway (the car beside brakes too), TUCK_BRAKE on top of the profile's own pedal
+## (AiDriver.inputs). Done once behind by TUCK_GAP: the alongside rule has let go (BEHIND_GAP), the AI merges onto its
+## line behind the car and follows it (the follow cap); no pass of it for PASS_COOL_T. Ends also when the AI is ahead
+## by rule 1 after all, the car is gone, the car does not drop back (TUCK_PROG_T / TUCK_PROG / TUCK_PROG_DV: it slows
+## with the AI), or after TUCK_MAX_T; then none against that car until the alongside episode is over (_tk_last).
+func _tuck_step(ai: AiDriver, v: float) -> void:
+	if _tk_car == null: return
+	var o := _obs_of(_tk_car)
+	var done: bool = not o.is_empty() and o.d > 0.0 and o.gap >= TUCK_GAP
+	if done: tucked += 1
+	# progress: every TUCK_PROG_T the car's lead must have grown by TUCK_PROG or the car must be pulling away (a car
+	# that slows with the AI stays alongside: the lift only costs speed)
+	var stuck := false
+	if not o.is_empty() and _ticks - _tk_tc >= roundi(TUCK_PROG_T * CarModel.TICK):
+		stuck = o.d - _tk_d0 < TUCK_PROG and o.v - v < TUCK_PROG_DV
+		_tk_tc = _ticks; _tk_d0 = o.d
+	var ahead: bool = not o.is_empty() and o.d < 0.0 and _front(ai, o) < -OWN_HYST
+	var late := _ticks - _tk_t0 > roundi(TUCK_MAX_T * CarModel.TICK)
+	if done or o.is_empty() or block > 0 or ahead or stuck or late:
+		_cool_car = _tk_car; _cool_until = _ticks + roundi(PASS_COOL_T * CarModel.TICK)
+		if not done: _tk_last = _tk_car
+		_tk_car = null
+		tk_why = "behind" if done else "gone" if o.is_empty() or block > 0 else "ahead" if ahead else "stays alongside" \
+			if stuck else "timeout"
+		return
+	var nd := _tuck_need(ai, o, _dist(ai, _f, _tk_f))
+	var need := nd.x
+	# dropping back by itself already, by twice what it takes (the path's prediction of where it leaves the line is
+	# rough): no cap
+	if nd.z >= 2.0 * (TUCK_GAP + o.hl + _hl - o.d): return
+	# in a braking zone (the profile itself slows the AI by more than the lift) the lift drops back nothing against a car
+	# braking there too
+	var brk_zone := _own(ai, v) < v - SQUEEZE_LIFT_DV
+	if need > TUCK_LIFT_A and not brk_zone:
+		# the cap 2 x SQUEEZE_LIFT_DV below: the pedal's speed term asks for more than TUCK_BRAKE, AiDriver.inputs limits it
+		_set_cap(v - 2.0 * SQUEEZE_LIFT_DV, 0.0, "tuck-in: brake")
+		if why == "tuck-in: brake": cap_add = TUCK_BRAKE
+	else:
+		_set_cap(v - SQUEEZE_LIFT_DV, 0.0, "tuck-in: lift")
+		if why == "tuck-in: lift": cap_brake = 0.0
+
+## The deceleration (m/s^2, x) the AI needs on top of its own speed to have car `o`'s rear TUCK_GAP ahead of its front
+## after TUCK_EARLY of the next `x_to` m, the time for that (y, s) and the drop-back without it (z, m). Both cars
+## modelled at their speed now, neither above the AI's own target at a node (a braking zone: both brake for the corner,
+## so no drop-back there from braking alone; the car beside slower than the AI's target: it drops back by itself).
+func _tuck_need(ai: AiDriver, o: Dictionary, x_to: float) -> Vector3:
+	var dd: float = TUCK_GAP + o.hl + _hl - o.d
+	var va := maxf(ai.car.v_long, 1.0); var vc: float = maxf(o.v, 0.0)
+	var xe := TUCK_EARLY * x_to
+	var t := 0.0; var gain := 0.0; var xp := 0.0
+	var i := int(floorf(_f))
+	var x := _dist(ai, _f, float(i + 1))
+	while xp < xe:
+		var vt := ai.target_at(float(i))
+		var a := maxf(minf(va, vt), 1.0); var c := minf(vc, vt)
+		var dt := (minf(x, xe) - xp) / (CarModel.POS_SCALE * a)
+		t += dt; gain += CarModel.POS_SCALE * (c - a) * dt
+		xp = minf(x, xe); i += 1; x += ai.slen[ai.road.node(i)]
+		if not ai.road.closed and i >= ai.road.count - 1: break
+	t = maxf(t, 0.1)
+	var need := 2.0 * maxf(dd - gain, 0.0) / CarModel.POS_SCALE / (t * t)
+	return Vector3(need, t, gain)
 
 ## Ends plans that are done: a pass past the car (or no longer worth it, or out of room before alongside), the
 ## alongside plan when nothing is beside any more, defending at the apex. The line must not lead into a car beside.
@@ -2427,7 +2591,7 @@ func _path_cap(ai: AiDriver, v: float) -> void:
 
 func _set_cap(c: float, dec: float, what: String) -> void:
 	if c < cap:
-		cap = c; cap_dec = dec; why = what; cap_brake = INF
+		cap = c; cap_dec = dec; why = what; cap_brake = INF; cap_add = 0.0
 
 ## Horn check (0x79d0a), every HORN_CHECK ticks: see the class description.
 func _horn(v: float) -> void:

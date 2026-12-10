@@ -838,6 +838,32 @@ pass path 1.5 m off the line): the plan stays / ends, the reference at the car m
   constant lateral that keeps the margins (+ `SIDE_EXTRA`), only ever away from the car; it ends when nothing is beside. The check uses the place the reference merges to (the plan's target or the line;
   a merge has no overshoot), so a running merge does not trigger new moves; the "soon" test counts only a closing
   car ahead (slower than the AI). A plan only ends (back to the line) when the line keeps the margin.
+- **tuck-in** (owner's decision 2026-12-09, the rest of the owner's log marker 2; speed has priority): **really
+  alongside** one car (rule 3: its front at the AI's centre or further, bumpers overlapping; not squeezed, not a blocked
+  road) whose place the AI's own line needs, the AI lifts and drops in **behind** it instead of holding a side path far
+  off its line. `_tuck_check`, every tick while no tuck-in runs, for no plan, the side path, or a running pass (not a
+  blocked-road pass, not once past): the side path the alongside rule would hold if the car stayed alongside for the
+  next `TUCK_LOOK_T` 4 s (at most `TUCK_LOOK_MAX` 400 m; `_side_build` over that stretch, its prediction of the car)
+  must go more than `TUCK_OFF` 2.5 m off the line at a node where it bends more than the line by `TUCK_DK` 2e-4 1/m
+  (`x_dead`: a corner taken wide or tight; a parallel lane on a straight costs nothing, side by side stays). Not when
+  the AI **wins the place** anyway: faster than the car, its centre passes the car's front by `OWN_HYST` (rule 1)
+  before `x_dead` at the speeds now. Not when **dropping back** would take more than the lift (`TUCK_LIFT_A` 1 m/s²)
+  plus the minimal brake (`TUCK_BRAKE` = `SQUEEZE_BRAKE` 0.2 of the pedal × the strength's braking): the car's rear
+  `TUCK_GAP` 1 m ahead of the AI's front by `TUCK_EARLY` 0.75 of the way to where the path leaves the line (`x_leave`,
+  the last node before `x_dead` under `TUCK_LEAVE` 0.5 m off; a path already off the line: `x_dead`), both cars at
+  their speeds now, neither above the AI's own target at a node (`_tuck_need`: in a braking zone both brake for the
+  corner, so braking alone drops back nothing; a slower car drops back by itself). Then the side path as before.
+  Started (`tucks`): a running pass is aborted for it (an abort: `_strict`, then the side path); `_tuck_step` each tick:
+  off the throttle (the cap `SQUEEZE_LIFT_DV` below the AI's speed, no brake from it), and where the lift alone is not
+  enough and the profile does not brake there anyway, the cap 2 × `SQUEEZE_LIFT_DV` below with the pedal limited to
+  `TUCK_BRAKE` (`rc.cap_add`, `AiDriver.inputs`; never less than what the profile itself asks for); no cap while the car
+  drops back by itself by twice the need. Done (`tucked`) once the car's rear is `TUCK_GAP` ahead of the AI's front: the
+  alongside rule lets go (`BEHIND_GAP`), the AI merges onto its line and follows (the follow cap), no pass of that car
+  for `PASS_COOL_T` 3 s. It ends without getting behind when the car is gone or the road blocked, the AI is ahead by
+  rule 1 after all, the car's lead grew less than `TUCK_PROG` 0.25 m in a `TUCK_PROG_T` 0.5 s and it is not pulling away
+  by `TUCK_PROG_DV` 0.5 m/s (a car that slows with the AI stays alongside: the lift would only cost speed), or after
+  `TUCK_MAX_T` 4 s; then no new tuck-in against that car until it is no longer really alongside (**one decision per
+  alongside episode**, no flip-flop with the side path). `tk_why` says why it did not start / how it ended. Case tk.
   **Squeezed** with no room left (against the verge; owner's rules 2026-12-08, second version): the target is the edge
   of the tarmac (`_edge_room`: `EDGE_MARGIN` 1 m from the verge over the next 60 m, a little more than the usable
   range), never the gravel; the AI keeps its line as long as it can and moves aside only as above. Then per car beside:
@@ -924,7 +950,8 @@ speed without gaining a place. Causes and rules since then (`ai_racecraft.gd` he
   started: the AI follows and looks again after `REPLAN_TICKS` (marker 2: a pass 26 m behind a car 7 m/s slower took
   the far side of a sweeping line, 7.5 m off it).
 - Re-plans per pass in the replay (`#ev plan` / the replay's own plan changes): marker 1 before 3 + 3 (two passes),
-  now no pass of that car; marker 2 before 59 events in the window, 55 of them in 2 s, now one pass with 2 re-targets (start, 2 re-targets, end; then the alongside rule's side path once, see Known limits).
+  now no pass of that car; marker 2 before 59 events in the window, 55 of them in 2 s, now one pass with 2 re-targets (start, 2 re-targets, end; then the alongside rule's side path once; since the tuck-in
+  rule the replay differs from tick 1923 on, see "tuck-in" and the check table, tk).
 
 **Held up: always look for a gap** (owner, 2026-12-08: "always look for a gap when held up, react very short-term to
 gaps that open"; the long room check makes sense for traffic and oncoming lanes later, not against racers):
@@ -1182,6 +1209,10 @@ follower 10 m behind, +1.5 m/s: 8 defences per lap, e.g. nodes 1015 ... 1061 1.7
    (`DEF_LOSS` 1 m/s of the target speed at most). One move per attack (no weaving).
 3. **Really alongside** (its nose at the AI's centre or further): room is left as before (alongside and squeeze rules
    unchanged).
+4. (Later the same day, the rest of marker 2.) Really alongside on the side the AI's line sweeps across to, the AI not
+   winning the place: it **lifts and tucks in behind** the car rather than running far off its line beside it (speed
+   has priority; "tuck-in" above). Also confirmed to stay as they are: a passed car still overlapping the AI's rear keeps
+   `DEF_ROOM` (rule 2), and an aborted pass beside a car hands over to the alongside rule.
 
 **Attacker**: the nearest car behind within `DEF_RANGE` 60 m (bumper gap), also one overlapping the AI's rear while its
 front is behind the AI's centre (rule 2; it is on the side it overlaps: "beside the rear"). Until 2026-12-09 a car closer
@@ -1477,6 +1508,7 @@ along the road, ticked like main.gd's lockstep with the collisions):
 | f: car 15 m behind, 3 m/s faster, before the right-hander at 1055 | since the door-closing defence (2026-12-08): defend on: no defence (the AI's line is on the inside at the braking point, about node 1011: the door is closed; the car follows in its track), v min 41.3 m/s, 0 contacts; off: no move, the path identical to the run without the other car. Before: committed at node 1005, the line shifted to the inside up to 4.7 m |
 | p: the door-closing defence (2026-12-08), CZR1 (default strength), one scripted car behind placed against the AI's track | a: a close follower 4 m behind in the track (AL2 700 ... 900, AL1 990 ... 1100): 0 defences, the path as alone; b: it heads 1.5 m inside: AL2 858 (the AI on its lazy side on the inside: held there, door 5.2 m, 0.03 m from its target at the braking point), AL2 1280 (a 3.4 m move to the inside, 0.13 m beyond its target at the braking point); c: a car 75 m behind closing at 8 m/s: 1 defence, "fast attacker"; d: a car 10 m behind closing at 4 m/s heading inside: 1 defence, "pulled out", a 2.2 m door (until 2026-12-09, reach `DEF_CLOSE`: 0, "nose" / "late"); h: the reach table above; e: AL1 straight, a pull-out left then right: one 5.25 m move left, no second; owner's rule 2 (2026-12-09): f 3.5 m and g (until then "nose", no move) and i (from 8 m): partial moves; j (beside the rear): the room taken to 0.23 ... 0.30 m; k (really alongside): room left; l (corner inside dive, AL1 1055): the door closes, no room for the attacker, speed as alone; 0 contacts everywhere |
 | oa / ob: owner's situations A and B (rule 1, 2026-12-09), CZR1 | oa: AL1 545 ... 640, an attacker from 8 m behind closing at 2.5 m/s moves 2.4 m to the inside of 604, up to 1 m over the AI's rear, dropping back when the AI's line leaves it no room: defend off: the path as alone, v min 47.0 as alone, 0 contacts (before: 6.1 m to the outside at 628, v min 40); defend on: "in corner partial", door 0.30 m, 0.27 m to the outside / 0.40 m to the inside of the run alone, v min as alone. ob: the AL1 start, a car 0.5 m over the AI's rear 2.4 m to its right: never further left than alone (before: 1.17 m, the alongside plan for 15 s), 0 contacts |
+| tk: tuck-in (owner 2026-12-09, the rest of marker 2), CZR1, AL1 from 1255 (about 1275 after settling, on its line at the right edge before the left-hander 1305 ... 1345); a car alongside on its left, centre 1 m ahead at lateral −1.0 (where the AI's line sweeps across), held as fast as the AI until node 1280, then at the AI's speed alone | before: the side path around the outside, 7.85 m off the line at 1325, v min 30.6 m/s (alone 47.7), 62.5 m behind the car at the end; now: one tuck-in (lift only, no brake), done 1.02 m behind the car (bound 0.5 ... 2), then on its line following, off it at most 0.55 m (bound `TK_OFF` 2.5; alone 0.65), v min 46.7 (bound alone − 3), 0 contacts. Moved by the rule: d (the run ends at node 69 instead of 73: one 0.5 s lift against the car held beside, ended by the progress check), p k (room at the end 0.85 → 0.75 m), u beside right (v min 39.2 → 38.5 m/s), u beside left (off its line 3.34 → 3.35 m): the same 0.5 s try against a car held alongside. Replay of marker 2: from tick 1923 on different (a tuck-in at an earlier alongside episode, 0.6 s lift); at the marker the AI now wins the place (`winning`), at most 4.06 m off its line (pass path; before 7.15), v min 47.5 m/s (before 40.2), at +6 s ahead of the player (before 33 m behind) |
 | t: a whole lap of AL1 / AL2 (CZR1 from node 20), a car closing at +1.5 m/s to 5 m behind and following in the AI's track | 0 / 0 defences, the path identical to the run alone (the shifted-line defence with the follower on the racing line: 8 / 24 defences, up to 6.3 / 7.2 m off) |
 | u beside: a car alongside the AI (1 m behind centre to centre, as fast; until 2026-12-09 it came up from 5 m behind, now the AI's own line by rule 1) on its own path 2.7 m beside the AI's racing line, inside / outside, AL1 578 ... 680, CZR1 (2026-12-08) | the side path: the clearance needs up to 2.16 m off the line; the reference at most 0.77 / 0.82 m beyond that, the AI itself 2.50 / 1.93 m (the driver's tracking where the line sweeps across, AL1 674 / 668), 1 side move, 0 contacts. Before (constant lateral): 10.6 / 11.1 m beyond the need, 22 / 3 side moves, 81 / 0 contacts |
 | u: a follower 5 m behind (bumper gap; +1.5 m/s while further back, then as fast) in the AI's track but ±1.2 / ±2.5 m beside it, AL1 520 ... 700 and a whole lap of AL2, CZR1, defend off (2026-12-08, the owner's AL1 604) | since the overlap rule: 0 side moves, the path identical to the run alone, 0 contacts. Before: 6 of 8 failed, side moves AL1 +2.5 / −2.5: 51 / 6 (up to 13.2 / 3.4 m off the run alone; ±1.2 none), AL2 +1.2 / −1.2 / +2.5 / −2.5: 17 / 25 / 273 / 263 (0.8 / 2.8 / 13.9 / 11.6 m) |
@@ -1619,6 +1651,13 @@ in the 60 s. The other cases (`verify/ai_racecraft.gd`): a ... m unchanged in ou
 | `SQUEEZE_LIFT_DV` / `SQUEEZE_LIFT_TICKS` | 1 m/s / 15 | squeezed, AI behind: lift = the cap this far below its speed, throttle off, no brake; the impulse after this many ticks of lifting |
 | `SQUEEZE_BRAKE` / `SQUEEZE_BRAKE_TICKS` | 0.2 / 6 | squeezed, AI behind, strong (or the lift did not clear it): the brake impulse's pedal (of 1; `BRAKE_MAX` 0.78) and its ticks per squeeze |
 | `SQUEEZE_LOSS` / `SQUEEZE_RESET` | 3 m/s / 30 | one squeeze costs at most this below the AI's speed at its start; squeezed ticks further apart than this start a new one |
+| `TUCK_OFF` / `TUCK_DK` | 2.5 m / 2e-4 1/m | tuck-in: the side path this far off the line where it bends more than the line by this |
+| `TUCK_LOOK_T` / `TUCK_LOOK_MAX` | 4 s / 400 m | tuck-in: the side path looked at over this much travel (at most this) |
+| `TUCK_GAP` | 1 m | tuck-in: done when the car's rear is this far ahead of the AI's front (bumper gap) |
+| `TUCK_LEAVE` / `TUCK_EARLY` | 0.5 m / 0.75 | tuck-in: behind by this share of the way to where the path goes this far off the line |
+| `TUCK_LIFT_A` / `TUCK_BRAKE` | 1 m/s² / `SQUEEZE_BRAKE` | tuck-in: the lift's drop-back; the brake pedal at most on top (not more needed, else no tuck-in) |
+| `TUCK_PROG_T` / `TUCK_PROG` / `TUCK_PROG_DV` | 0.5 s / 0.25 m / 0.5 m/s | tuck-in: per this time the car's lead grows by this, or it pulls away by this, else it ends |
+| `TUCK_MAX_T` | 4 s | tuck-in: ends after this |
 | `DEFEND_DEFAULT` | true | defending on |
 | `DEF_RANGE` | 60 m | attacker: the nearest car behind within this bumper gap, or overlapping the AI's rear with its front behind the AI's centre (`DEF_NEAR` 2 m, "not closer", removed 2026-12-09) |
 | `DEF_CLOSE` | 5 m | trigger 1's reach for a follower not closing (bumper gap, about a car length); closing: `_def_reach`, up to `DEF_RANGE` |
@@ -1764,12 +1803,6 @@ on the puppet) or a settings change is reported as the point after which it is n
 
 ## Known limits
 
-- Drive log marker 2 replayed with the 2026-12-09 pass rules: the pass now ends at rule 1 (tick 3716), but the AI,
-  faster up to there than in the log, arrives alongside the player on the outside of the sweep at AL1 ~1060 and the
-  line crosses the player's place: the alongside rule's side path keeps it up to 7.2 m off the line and at 41 m/s
-  (the log: 7.7 m, 46 m/s at that moment). The gain check lets the pass run (it gains on the car until it is past);
-  whether the AI ahead by rule 1 should take that line even across a car still overlapping its rear is the owner's
-  call (today `DEF_ROOM` / the alongside rule keep room to it).
 - The steering's speed term wraps in 32 bits (0x40e05, `fix_steer_overflow` off as for the player): some effective
   angles are unreachable at speed (gaps of 2 units); the driver holds one side of a gap until the pursuit asks for
   the other, so the front axle angle still jumps by 2 units now and then (47 times on Viper AL1).

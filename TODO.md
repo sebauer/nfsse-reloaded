@@ -233,7 +233,15 @@ static reading, not checked by emulation or in the game.
   (C) pull out late behind it closing fast (3 m/s from about 8 m): a small partial move, not none; (D) sit beside its
   rear (your front behind its centre): it may move towards you but never into you; (E) get really alongside (your
   front past its centre): it leaves room as before; (F) dive to the inside of a corner (AL1 1055): the door closes,
-  its speed as alone; (G) the corner defence's cost: `DEF_LOSS` 1 m/s of the target speed at most.
+  its speed as alone; (G) the corner defence's cost: `DEF_LOSS` 1 m/s of the target speed at most; (H) tuck-in
+  (owner's decision 2026-12-09, the rest of marker 2; docs/AI_DRIVER.md "tuck-in", case tk): be really alongside the AI
+  on the side its line sweeps across to before a corner (e.g. AL1 ~1300: you on the left, it at the right edge before
+  the left-hander) and not let it get ahead: it should lift and drop in behind you (about 1 m), then follow on its line,
+  instead of running around the outside far off its line (before: 7 m off, 48 → 40 m/s); a faster AI that gets ahead
+  before the corner keeps its pass. Knobs: `TUCK_OFF` 2.5 m, `TUCK_LOOK_T` 4 s, `TUCK_GAP` 1 m, `TUCK_LIFT_A` /
+  `TUCK_BRAKE`, `TUCK_PROG_T` / `TUCK_PROG` (a car that slows with it: it gives up after 0.5 s). Confirmed to stay
+  (owner 2026-12-09): a passed car still overlapping the AI's rear keeps `DEF_ROOM`; an aborted pass beside a car hands
+  over to the alongside rule.
 - [ ] To check in the game (owner): racecraft against the player: passes (`PASS_MARGIN` 0.5 m since 2026-12-08, the pass a
   shifted racing line, `MOVE_ACCEL` 3 m/s²,
   `PASS_TRIGGER_T` 3 s), tight following (`FOLLOW_GAP` 1 m, `FOLLOW_REACT` 0.2 s; 2026-12-08: no fixed gap, brakes only
