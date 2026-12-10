@@ -299,19 +299,24 @@ Reloaded only (not in the game):
   over). Engine, tyres and everything else are unchanged, and so are the random values. Off = exactly the game's
   values (`smooth_tunnel` in `car_sound.gd`; `verify/tunnel_fade.gd`; the emulator comparisons run with it off).
   The police siren's tunnel variant is not ported, so it has no fade.
-- The opponent's engine, wind and tyre sounds (`opponent_sound.gd`, 2026-12-09). The game plays an opponent as one
+- The opponent's engine, wind, tyre and crash sounds (`opponent_sound.gd`, 2026-12-09). The game plays an opponent as one
   continuous sound of its `O<car>MB` bank; Reloaded renders it like the player's car instead: the real samples of the
   opponent car's own bank (slot 1 on throttle, slot 2 off throttle, crossfaded by the smoothed throttle through the
   game's volume curve, pitch from the rpm as the player's), the wind / road noise (41, at the 60 % of the outside
   views; tunnels and the shoulder as the player's, no pitch swing on bridges) and the tyre squeal per axle (42 / 43,
-  38 / 40 on the spin surfaces) from the slide amounts, all with the player's values at distance 1 / angle 0. Each
+  38 / 40 on the spin surfaces) from the slide amounts, `SQUEAL_DB` (-6 dB) quieter than the player's, and the crash
+  one-shots of the collision bank from the opponent car's own tick flags with the player's slot choice
+  (`CarSound.crash_slot`, same type / kind / force as `CarSound._events`): wall crash 35, roadside object 33 (no
+  9-segment camera rule: the 3D distance decides), landing 37, crash-mode impacts 33 ... 37; on a pool of 4 one-shot
+  voices (`CRASH_VOICES`, the oldest is cut), no shift sound, the car-to-car contact stays the pair's single
+  `CarSound.car_hit`. All with the player's values at distance 1 / angle 0. Each
   is an `AudioStreamPlayer3D` on the opponent's drawn body: Godot does the distance attenuation (inverse distance,
   0 dB at 8 m, about -25 dB at 150 m, nothing beyond 300 m, high frequencies damped with the distance), the
   direction (also in the cockpit views: the listener is the main camera) and the Doppler shift (speed of sound
   343 m/s; the camera tracks its velocity for it). Tuning: the constant block at the top of `opponent_sound.gd`
-  (`UNIT_SIZE`, `MAX_DB`, `MAX_DISTANCE`, `VOLUME_DB`, the filter, `DOPPLER`, `WIND`). Silent without the sound export
-  or a bank for the car (a status line), on the test ground and with the effects volume at 0; the opponent's crash
-  sounds are still missing. `verify/opponent_sound.gd` checks the values, not the sound (not heard headless).
+  (`UNIT_SIZE`, `MAX_DB`, `MAX_DISTANCE`, `VOLUME_DB`, the filter, `DOPPLER`, `WIND`, `SQUEAL_DB`, `CRASH_VOICES`).
+  Silent without the sound export or a bank for the car (a status line), on the test ground and with the effects
+  volume at 0. `verify/opponent_sound.gd` checks the values, not the sound (not heard headless).
 
 Approximated or missing:
 

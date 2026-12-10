@@ -9,7 +9,7 @@ through the corners.
   `TrackRoad`, output = the arguments of the car's tick (throttle, brake, steering, shift key), decided per tick.
 - `opponent.gd` (`Opponent`): one opponent in main.gd: its own `CarModel` + `AiDriver` + the car's 3D model
   (`CarMesh`: wheels, steering, suspension, brake lights), its skid marks (`SkidMarks`, as the player's) and its engine,
-  wind and tyre sounds in 3D (`opponent_sound.gd`, docs/PORT_STATUS.md "Sound"; the horn: `CarSound.ai_horn`).
+  wind, tyre and crash sounds in 3D (`opponent_sound.gd`, docs/PORT_STATUS.md "Sound"; the horn: `CarSound.ai_horn`).
 - `car_collision.gd` (`CarCollision`): car-to-car collisions, opponent and player alike (docs/PORT_STATUS.md
   "Car-to-car collisions"); main.gd ticks both cars in lockstep for it.
 - `ai_racecraft.gd` (`AiRacecraft`, `AiDriver.rc`): the other cars: avoiding, passing, following, keeping clear

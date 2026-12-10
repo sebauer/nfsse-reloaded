@@ -571,9 +571,10 @@ static reading, not checked by emulation or in the game.
   is in a tunnel, `0x80533`), `0x530b0` (slot 97) **missing** with the police.
 - [ ] Opponent and traffic voices, car-to-car crash sounds (`0x1c769`) **missing**. The opponent's engine, wind and
   tyres are done Reloaded-style (2026-12-09, `opponent_sound.gd`: the car's own bank as the player's, 3D with
-  Doppler; docs/PORT_STATUS.md "Sound"). Open: tune by ear in the game (constant block at the top: `UNIT_SIZE` /
-  `MAX_DB` / `VOLUME_DB` for 5 m loud, 150 m faint, the Doppler strength, the wind on / off); the opponent's own crash
-  sounds; traffic.
+  Doppler; docs/PORT_STATUS.md "Sound"), its crash sounds too (2026-12-09: wall, roadside object, landing, crash-mode
+  impacts from its own tick flags, the player's slots; a pool of 4 one-shot voices). Open: tune by ear in the game
+  (constant block at the top: `UNIT_SIZE` / `MAX_DB` / `VOLUME_DB` for 5 m loud, 150 m faint, the Doppler strength,
+  the wind on / off, `SQUEAL_DB` (-6 dB, the squeal was too loud), `CRASH_VOICES`); traffic.
 - [ ] Sound of the bonus car TRAFC is rendered very oddly (the author, 2026-12-04; the bonus car, NOT the traffic vehicles): check how its engine sound is played (BNK/bank, pitch, volume, rpm mapping, slots/voices) against the EXE and the other cars, and fix.
 - [x] AL3: the sound for driving through the snow at the roadside is missing (the author, 2026-12-07). Cause: the AL3
   branch of `0x3f364` never writes the traction flag of surface entry 2 (all snow nodes use it); the table is BSS, so
