@@ -43,6 +43,8 @@ func _init() -> void:
 	road = TrackRoad.load_json("res://tracks/AL1/AL1_road.json")
 	if only == "accel": _accel_model()
 	if only in ["", "lean"]: ok = _lean() and ok
+	if only == "tie":
+		for press: float in [-0.5, 0.0, 0.3, 1.0]: _tie(press)
 	if only in ["", "push"]:
 		for v0: float in [45.0, 70.0]:
 			for ang: float in [0.03, 0.06]: _push_hard(v0, ang)
@@ -407,3 +409,28 @@ func _push_hard(v0: float, ang: float) -> void:
 	print("push, real car (AL1 220 at %.0f m/s, nose %.2f rad into the AI for 4 s): contacts %d (impulse max %.2f); the AI pushed off its run alone by %.2f m at most, heading against the road max %.2f rad, shoulder ticks %d, spins %d; while pushed: throttle below full %d ticks, brake %d ticks, cap below its speed %d ticks, speed %.1f -> %.1f m/s (the pusher %.1f -> %.1f); to node 420 %s (alone %.2f s), v min %.1f; the pusher: shoulder ticks %d, v min %.1f" % [
 		v0, ang, contacts, jmax, dmax, yaw, sh, ai.spins, lifts, brakes, capped, v_in, v_out, pv_in, pv_out,
 		("%.2f s" % (done / 30.0)) if done >= 0 else "not there", alone / 30.0, vmin, psh, pvmin])
+
+## tie: what touching a car's side costs, two real cars with collisions (AL1 220, 45 m/s, level): car A (a plain
+## driver at full power) keeps its reference `press` m inside the side of car B (a plain driver with 70 % power, on
+## its line + 2.6 m; press < 0: clear of it). How much faster than B is A after 4 s, against the same without B?
+func _tie(press: float) -> void:
+	var res := []
+	for with_b: bool in [false, true]:
+		var a := _ai(220, 45.0); a.set_rc(false); a.lazy = false
+		var b := _ai(220, 45.0); b.set_rc(false); b.lazy = false
+		b.offset = 2.6; b.restart()
+		var la := road.lateral(a.car.segment, a.car.pos)
+		var sb := road.start(a.car.segment, la + 2.6)
+		b.car.pos = sb.pos; b.car.heading = a.car.heading; b.car.segment = sb.segment; b.car.place_on_road()
+		b.car.prev_pos = b.car.pos; b.car.set_speed(a.car.v_long); b.car.power_scale = 0.7
+		var wd: float = a.car.crash.half.x + b.car.crash.half.x
+		a.offset = 2.6 - wd + press; a.restart()
+		var col := CarCollision.new(); var contacts := 0
+		for t in 150:
+			a.tick(); b.tick()
+			if with_b:
+				col.step([a.car, b.car])
+				for e: Dictionary in col.last_events: a.contact(e.j); b.contact(e.j); contacts += 1
+		res.append([a.car.v_long, b.car.v_long, contacts, AiRacecraft._dist(a, a.car_f(), a.node_f(b.car))])
+	print("tie (A's reference %.1f m inside B's side): after 5 s A %.1f m/s, B %.1f m/s, A ahead by %.1f m, contacts %d; without contact A %.1f, B %.1f, A ahead by %.1f m" % [
+		press, res[1][0], res[1][1], -float(res[1][3]), res[1][2], res[0][0], res[0][1], -float(res[0][3])])
