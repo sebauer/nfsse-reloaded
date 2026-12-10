@@ -721,6 +721,14 @@ static reading, not checked by emulation or in the game.
   600 rpm below the redline vibrate the weak motor rising with the rpm. Panel checkbox, `--norumble`. Open: the strengths
   are constants in rumble.gd, to tune at the pad; whether macOS passes rumble through for every pad / mode (tested: 8BitDo
   Ultimate 2 only); a rumble for landings after jumps, tyre squeal, ABS / traction control.
+- [ ] Wheel force feedback (steering wheels, the owner's wish 2026-12-10): torque on the wheel from the physics, not
+  just rumble. Needs: an FFB-capable device path (Godot's Input only has the two-motor rumble: a native extension or
+  an SDL haptic / DirectInput bridge, Windows / macOS / Linux differ), a steering input mapping for wheels (absolute
+  angle, lock-to-lock, pedals as separate axes, the mapping config of the controller debug window), and a force model:
+  self-aligning torque from the front slip angle and grip (the car model has them), understeer lightening at the
+  grip limit, kerb / gravel / bump texture, collision impulses, damping and a centre spring at standstill. Decide first
+  which wheels to support (Logitech G29 / G920, Thrustmaster, Fanatec: protocols and SDK licences differ).
+
 - [x] Rotating wheels: the standing tyre picture turns by v / r with r = the drawn tyre's radius (Viper 0.35 m;
   the physics keeps PBS `0x60`, 0.28 m), driven axle at the engine's road speed `+0x6c`, stopped while the axle
   locks; fades into the game's blur picture `tire4` from 20° to 40° per drawn frame (docs/GRAPHICS.md "Car model"). Open:
