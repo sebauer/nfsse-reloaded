@@ -27,7 +27,8 @@
 #   escalation behind cars that merely drive slower or on the grid before the green light, a hop during a pass keeps
 #   the plan, the squeeze's lift keeps the profile's braking, standing before oncoming cars arrive, under the rubber
 #   band no pass it could not complete at its capped speed and a curve limit not below the boosted profile, the gaps'
-#   along-track coordinate continuous across node crossings beside the centre line (AL2 / TR1 laps, cf);
+#   along-track coordinate continuous across node crossings beside the centre line (AL2 / TR1 laps, cf),
+#   tucking in behind a car alongside only just before a corner (tk), never at a start (CY1) or on a straight (ts);
 #   0 contacts except the light squeeze, never on the shoulder, no NaN),
 #   AI gravel exit (ai_gravel.gd: the AI put onto the AL1 shoulder at 80 / 150 / 220 km/h on a straight and before a
 #   corner: back on the road within 1 s, no spin, no walls, no recovery),

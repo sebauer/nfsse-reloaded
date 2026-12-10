@@ -255,10 +255,12 @@ static reading, not checked by emulation or in the game.
   its speed as alone; (G) the corner defence's cost: `DEF_LOSS` 1 m/s of the target speed at most; (H) tuck-in
   (owner's decision 2026-12-09, the rest of marker 2; docs/AI_DRIVER.md "tuck-in", case tk): be really alongside the AI
   on the side its line sweeps across to before a corner (e.g. AL1 ~1300: you on the left, it at the right edge before
-  the left-hander) and not let it get ahead: it should lift and drop in behind you (about 1 m), then follow on its line,
-  instead of running around the outside far off its line (before: 7 m off, 48 → 40 m/s); a faster AI that gets ahead
-  before the corner keeps its pass. Knobs: `TUCK_OFF` 2.5 m, `TUCK_LOOK_T` 4 s, `TUCK_GAP` 1 m, `TUCK_LIFT_A` /
-  `TUCK_BRAKE`, `TUCK_PROG_T` / `TUCK_PROG` (a car that slows with it: it gives up after 0.5 s). Confirmed to stay
+  the left-hander) and not let it get ahead: it should stay flat out beside you and only just before the turn-in brake
+  lightly and drop in behind you (about 1 m), then follow on its line, instead of running around the outside far off its
+  line (before: 7 m off, 48 → 40 m/s); a faster AI that gets ahead before the corner keeps its pass. Never on a straight:
+  start on CY1 beside the AI (no lift, its launch as alone); drive beside it on a straight and into a corner. Knobs:
+  `TUCK_OFF` 2.5 m, `TUCK_DV` 3 m/s, `TUCK_LATE` 0.7 (higher: later), `TUCK_GAP` 1 m, `TUCK_BRAKE`, `TUCK_PROG_T` /
+  `TUCK_PROG` (a car that slows with it: it gives up after 0.5 s). Confirmed to stay
   (owner 2026-12-09): a passed car still overlapping the AI's rear keeps `DEF_ROOM`; an aborted pass beside a car hands
   over to the alongside rule.
   (I) merge back (owner's log 2026-12-09, AL2 381 ... 392; docs/AI_DRIVER.md "Merge back", case mb): pass the AI on
