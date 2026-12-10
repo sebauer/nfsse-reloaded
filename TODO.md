@@ -279,7 +279,11 @@ static reading, not checked by emulation or in the game.
   leave its side or the corner is over ("side" / "line", `DEF_OFF_SIDE` / `DEF_LINE_OFF` 0.5 m), no defence to the other
   side before it was 0.5 s back on its line (`DEF_REARM_T`), no braking for a defence (`DEF_LOSS` for the whole
   defence); put your nose over its rear on the inside while it defends: it keeps `DEF_ROOM` 0.25 m to you (backs off
-  to 0.35 m, `DEF_BACK`), no contact, the horn's loudness and Doppler; all
+  to 0.35 m, `DEF_BACK`), no contact; (9) since 2026-12-09 (drive logs A / B): let the AI's pass fail (block it
+  until it aborts), then drive on slower on a long straight: it should try again once `PASS_COOL_T` 3 s are over and
+  it has been held behind you for 1 s while it could go 5 m/s faster (`PASS_RESERVE_*`); weave in front of a pass: it
+  should change sides at most once, never cross behind you while it is out beside you, and give up after 8 outward
+  re-targets (`PASS_CHASE_N`) instead of following you to the verge, the horn's loudness and Doppler; all
   constants in docs/AI_DRIVER.md "Racecraft". Open: racecraft between AIs only gets used with more opponents.
   Owner's decisions 2026-12-09 (no work): an AI that ends up beside the road past the finish line is not reset
   (ignored, the finish grip keeps it on the road in practice); on a reset of the player alone (left the road data)

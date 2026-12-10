@@ -983,6 +983,27 @@ speed without gaining a place. Causes and rules since then (`ai_racecraft.gd` he
   profile, not a blocked road) whose best path needs more than the grip to merge before the meeting (an evasion) is not
   started: the AI follows and looks again after `REPLAN_TICKS` (marker 2: a pass 26 m behind a car 7 m/s slower took
   the far side of a sweeping line, 7.5 m off it).
+- **A pass with a reserve, chases and side changes** (owner 2026-12-09, drive logs A `…_180526` and B `…_181923`).
+  The stricter trigger blocked a car whose pass was aborted for good: a faster AI held behind a slower car on a long
+  straight never tried again (it wants a closing of `PASS_CLOSE_DV`, which a car held at the follower's speed never
+  has). Now a car marked `_strict` by an **aborted pass** is passed by the normal rules again (held up: a gap every
+  tick) once `PASS_COOL_T` is over and the AI has a **reserve** (`_reserve`): the follow cap has held it behind that car
+  for `PASS_RESERVE_T` 1 s without a break, its own target is `PASS_RESERVE_DV` 5 m/s above the car's speed and the car
+  sped up by less than `PASS_RESERVE_A` 0.5 m/s² over the hold; `_gains` still decides. A car that **got past** the AI
+  stays strict (case m1: on a full-throttle stretch the AI's own target is the top speed, a "reserve" against any car;
+  that car has shown it is faster). Log A 6271 ... 6475: one pass re-targeted 35 times, the target creeping outwards
+  behind a car moving into it, 7.8 m off the line. Now an outward re-target on the pass's own side (the car moved into
+  the target, the AI still more than two half lengths behind it) goes `PASS_CHASE_STEP` 0.5 m beyond what the car needs
+  now (within the room), and after `PASS_CHASE_N` 8 such moves of at least `PASS_TOL` the next one gives the pass up as a
+  chase (an aborted pass: `PASS_COOL_T`, `chases`). Log B 1415 ... 1491: the pass changed sides 3 times; the switch at
+  1458 crossed behind the car while the AI was out beside it, the reference jumped and the driver's understeer
+  response braked (pedal 51 → 3, throttle 145 → 242). Now the pass keeps its side in `_pass_s` (a hold behind the car
+  a little across its middle no longer turns it, 1431), changes it at most `PASS_SWITCH_MAX` 1 time, and never towards
+  the far side of the car while the AI's centre is out beside it (`_off` ≥ the car's half width); the beside path
+  (`_pass_beside`) keeps the pass's side too. Replay of log B (it reproduces to 1.9 m until 1490): one side change at
+  1436 (the AI still behind the car), none back; the AI gets alongside and ends the pass at 1549 (log: merge back 3.8 m
+  behind at 1491). Log A no longer reproduces at 6271 (the replay diverges at tick 254 through the defence changes and
+  is 140 m behind there), so the chase is covered by case p2 only.
 - Re-plans per pass in the replay (`#ev plan` / the replay's own plan changes): marker 1 before 3 + 3 (two passes),
   now no pass of that car; marker 2 before 59 events in the window, 55 of them in 2 s, now one pass with 2 re-targets (start, 2 re-targets, end; then the alongside rule's side path once; since the tuck-in
   rule the replay differs from tick 1923 on, see "tuck-in" and the check table, tk).
@@ -1582,7 +1603,7 @@ along the road, ticked like main.gd's lockstep with the collisions):
 | g: car 50 m ahead on the AI's racing line (node 229, 50 m/s), braking at 3 m/s² towards a stop where the line crosses the middle (node 316) | before: pass target set beside the car, the car (on the line) moved into it, the AI followed it to 0 m/s, 98 contacts, 1 recovery; now: passed after 4.7 s, AI v min 50.1 m/s (start 50.0), 4 moves, sides at least 0.58 m apart, 0 contacts |
 | h: car standing in the middle of the road (node 512), 275 m ahead of the AI at 63 m/s | before and now: passed after 3.5 s on the right, no braking (v min 62.9 m/s), 0 contacts |
 | i: as g from node 1029, just before the corners 1055 ... 1090 | before: followed it to 0.9 m/s, passed after 23.7 s; then: passed after 7.5 s, v min 38.7 m/s (the AI alone brakes to 39.1 there), 0 contacts; since the cut-in fix 7.5 s, v min 39.1 m/s, 0 contacts |
-| j: the AI passes a car at 36 m/s on its line (AL1 straight, AI from node 220 at 45 m/s); the car moves into the AI's pass target (smoothstep, at most 15 m/s² across, ≥ 1 s) and is there 1.0 / 0.6 / 0.3 s before the AI reaches it | before the fix: 1.0 / 0.6 s passed, no braking, 0 contacts; 0.3 s: braked down to 23.4 m/s (47 % of 50.1), 8 contacts, passed after 12.9 s. Now: all three take the other gap without braking (min 100 % of the speed at the cut), 0 contacts, passed after 2.5 / 2.2 / 2.0 s |
+| j: the AI passes a car at 36 m/s on its line (AL1 straight, AI from node 220 at 45 m/s); the car moves into the AI's pass target (smoothstep, at most 15 m/s² across, ≥ 1 s) and is there 1.0 / 0.6 / 0.3 s before the AI reaches it | before the fix: 1.0 / 0.6 s passed, no braking, 0 contacts; 0.3 s: braked down to 23.4 m/s (47 % of 50.1), 8 contacts, passed after 12.9 s. Now: all three take the other gap without braking (min 100 % of the speed at the cut), 0 contacts, passed after 2.5 / 2.2 / 2.0 s. Since `PASS_CHASE_STEP` (2026-12-09): 11 / 11 / 10 moves (were 16 / 17 / 18); 0.6 s passes on the right now, brake max 0 (was 51), sides at least 2.17 m apart (0.26) |
 | k: the same before the right-hander at 1055 (car at 42 m/s from node 1020, at most 0.9 of the AI's profile) | before and now: passed (4.4 ... 3.8 s / 4.6 ... 4.3 s), 0 contacts, v min 40.4 m/s = the AI's own corner minimum |
 | l: a car beside on the right (0.9 m between the sides, AL1 straight from node 214, the AI's line 1.3 m from the left verge) moves across at 0.5 m/s until it takes 0.2 m of the AI's place at the tarmac's edge, level with the AI (its speed the AI's, at least the start speed) (2026-12-08) | before: dropped back with the brake (v 45.9 → 41.0 m/s, brake 200, 26 light contacts, ended 8 m behind it); now: holds the edge (lateral min −4.14 m, verge −5), v min 46.0 m/s, no brake, 85 light contacts (impulse at most 0.13), never on the shoulder, no crash |
 | m: a car beside on the right, 4 m ahead, cuts across in 0.8 s (about 4 m/s) until it takes 1 m of the AI's place at the edge (2026-12-08) | before and now: brakes (pedal 200, 45.9 → 41.2 m/s; with the tight following 43.8 m/s), lets it in, 0 contacts, never on the shoulder |
@@ -1595,6 +1616,8 @@ along the road, ticked like main.gd's lockstep with the collisions):
 | m2: as b (a car at 30 m/s on the AI's line from node 1030, passed in the braking zone of 1055); once the AI is ahead (rule 1) the car follows on its line as fast as the AI, 1.4 ... 5.3 m behind (marker 2; 2026-12-09) | before: the pass never ended (18 m ahead needed), the AI 4.3 m off its run alone, 2.7 m/s slower; now: the pass over 0.03 s after (bound 0.5 s), from 1.5 s on at most 0.53 m off its run alone (bound 0.75), 1.46 m/s slower (bound `M2_LOSS` 2: the pass in the braking zone itself), 0 contacts |
 | s1: a defence in an S-bend (owner's log A 2026-12-09), F512TR from the AL2 grid to 345; a car 16 m behind at −4.8 m (the inside of the left-hander 355) closes at 7 m/s to 3 m, from node 357 crosses at 6 m/s to 1 m right of the AI's line (the inside of the right-hander 380) | defences at 353 (−1) and 385 (+1), the first ends "side" at 358.8 as the attacker crosses, no defend → defend within 0.5 s, held towards the side it had left 2 ticks (≤ 6), off its line max 0.83 m (alone 0.85), no brake beyond alone's, v min as alone, 0 contacts. Before: held 23 ticks towards the left, 3.91 m off its line |
 | s2: a car over the AI's rear in a corner defence (owner's log C), F512TR from the AL2 grid to 343; a car 8 m behind on the inside of 355, 0.0 m beside the AI's line there, closes at 3 m/s to 1 m over its rear, its lateral held | "in corner" defence, backed off to "room" once the car is over its rear: where the defence holds the AI towards it the gap between the sides at least 0.36 m (≥ `DEF_ROOM` − 0.1), ends "line" past the apex, 0 contacts. Before: held at the line −3.70, 0.10 m, 1 contact |
+| p1: a pass with a reserve (2026-12-09), Viper on the AL1 straight from 400 at 42 m/s, a car 4 m ahead on its line at 40 m/s, its pass just aborted (`_strict` "abort", `PASS_COOL_T` running) | a new pass at 3.0 s (bound `PASS_COOL_T` + 2 = 5 s), by at 5.7 s, 0 aborts, 0 contacts. Before: no pass at all, the AI followed it to the end of the stretch |
+| p2: a pass chase (owner's log A 6271 ... 6475), Viper on the AL1 straight from 400 at 48 m/s, a car 30 m ahead on its line at 44 m/s that drifts towards the AI's lateral at 1 m/s once the pass runs (while ahead) | 6 new targets (≥ `PASS_TOL`) in the pass (bound 8), the AI at most 3.79 m beyond the first target (bound 4.5), passed, 0 contacts. Before: 12 new targets |
 
 The scripted cars head along their own path since the pass rework (a lateral move shows in their velocity, as a
 driven car's would; `lp` needs it); b ... f gave the same values as before. The cut-in fix changed only f on (v min
@@ -1697,9 +1720,13 @@ in the 60 s. The other cases (`verify/ai_racecraft.gd`): a ... m unchanged in ou
 | `GAIN_LOOK` / `GAIN_DT` | 400 m / 0.1 s | gain check: the AI must be past within this much of its travel; the simulation's time step |
 | `GAIN_AF` / `GAIN_FAC` | 0.1 per tick / 0.15 | filter of a car's measured acceleration; the path length factors within 1 ± this |
 | `PASS_DV` | 1.5 m/s | the car ahead this much slower than the AI's profile: pass; not needed when held up |
-| `PASS_CLOSE_DV` | 2 m/s | a new pass that is not held up needs the AI this much faster than the car (2026-12-09; was `PASS_DV`: the owner's log started passes at 1.51 / 1.54 m/s that never got by); against a `_strict` car (it just passed the AI, or its pass was aborted, and stays near) always, no held-up pass of it |
+| `PASS_CLOSE_DV` | 2 m/s | a new pass that is not held up needs the AI this much faster than the car (2026-12-09; was `PASS_DV`: the owner's log started passes at 1.51 / 1.54 m/s that never got by); against a `_strict` car (it just passed the AI, or its pass was aborted, and stays near) always, no held-up pass of it (an aborted one: until the AI has a reserve, `PASS_RESERVE_*`, 2026-12-09) |
 | `PASS_GAIN_T` | 1 s | a running pass is aborted when, out to the side of the car, the AI gained less than `HELD_DV` on it over this and is not `HELD_DV` faster now |
 | `PASS_COOL_T` | 3 s | no new pass of a car for this long after its pass was aborted |
+| `PASS_RESERVE_T` / `PASS_RESERVE_DV` / `PASS_RESERVE_A` | 1 s / 5 m/s / 0.5 m/s² | a reserve against a car whose pass was aborted (after `PASS_COOL_T`): held by the follow cap this long without a break, the AI's own target this much above the car's speed, the car speeding up by less than this over the hold; then the normal pass rules again (not for a car that got past the AI, case m1). Shorter / smaller: more retries behind a slower car; too small a `_DV` lets the top-speed target count as a reserve behind any car |
+| `PASS_CHASE_STEP` | 0.5 m | an outward re-target on the pass's own side goes this much beyond the car's need (fewer new targets behind a car moving into the pass; moved a / g / i / j / x, see the check table) |
+| `PASS_CHASE_N` | 8 | outward re-targets (each ≥ `PASS_TOL`, the AI more than two half lengths behind) a pass may make; the next gives it up as a chase. Smaller: gives up sooner behind a weaving car |
+| `PASS_SWITCH_MAX` | 1 | side changes per pass; never towards the car's far side while the AI's centre is out beside it |
 | `HELD_DV` | 0.3 m/s | the follow cap within this of the AI's speed: held back behind that car (then the profile alone counts for a pass); and this far below the AI's own target too: held up (no `PASS_DV`, a gap looked for every tick) |
 | `PULL_DV` | 0.75 m/s | a running pass ends when the car is this much faster than the AI (pulling away) and not alongside |
 | `PASS_TRIGGER_T` / `PASS_TRIGGER_GAP` / `PASS_TRIGGER_GT` | 3 s / 29 m / 0.5 s | plan the pass when the gap closes within this, or is below this + this × v |
