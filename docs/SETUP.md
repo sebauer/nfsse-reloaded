@@ -72,7 +72,10 @@ Gamepad rumble (Reloaded only, rumble.gd; panel "Driving & input" checkbox, `--n
 car-to-car impulse kicks the strong motor (decays in 0.35 s; resting contacts stay quiet), gravel / shoulder rattles
 the weak motor with the speed, and the last 600 rpm below the redline vibrate the weak motor, rising with the rpm. The
 strengths are the constants at the top of rumble.gd. Only the first connected pad is driven; whether the pad
-rumbles depends on the OS and the pad's mode (XInput on Windows, an XInput / Switch mode of the 8BitDo on macOS).
+rumbles depends on the OS and on how it connects. macOS only offers haptics to pads its Game Controller framework
+knows (Xbox, DualSense, Switch Pro); the 8BitDo Ultimate 2 shows up there as a generic "HID" pad (Bluetooth, which always
+connects in Switch mode, and the dongle in Switch mode) or, in Xbox (XInput) mode on the dongle, not at all, and gets no
+rumble (tested 2026-12-10).
 
 The graph shows the frame times of the last 5 s (green up to 60 FPS, yellow up to 30 FPS, red above, scale
 40 ... 100 ms, clipped spikes with a red cap); the FPS line averages over the last second and adds the worst frame
