@@ -10,6 +10,10 @@ extends SceneTree
 #                speed swings by at most VLAT_PP m/s peak to peak over the last 3 s
 #   head_on      AL1 straight (node 208), 30 m/s each against each other: both cars go into the crash mode
 #   airborne     A 3 m above B, same place and speed: no contact (control: the same on the ground touches)
+#   hitter       the car that runs into another with its front pays (owner 2026-12-10): centred from behind at 8 m/s
+#                closing the hitter loses HIT_LOSS x (closing - HIT_V) more than the hit car gains, at 3 m/s nothing
+#                extra; the hit car gets the impulse only (j / m) in both; a car rolling backwards into a standing
+#                car's front: no extra loss for either
 # Steering drivers on AL1 (owner's target 2026-12-08): the AI (AiDriver, strength 0.85, racecraft off: it holds its
 # line, lazy line off) and a player-like car P (an AiDriver at 0.93 steering, its pedals holding a target speed, at
 # most its own profile). Each run is compared with the same run without collisions ("control"): the change of each
@@ -101,6 +105,7 @@ func _init() -> void:
 	ok = _side() and ok
 	ok = _head_on() and ok
 	ok = _airborne() and ok
+	ok = _hitter() and ok
 	if road == null:
 		print("steering drivers: tracks/AL1 missing: FAIL")
 		ok = false
@@ -208,6 +213,36 @@ func _head_on() -> bool:
 	var good := a.crashed and b.crashed and col.crashes == 1
 	print("head-on AL1 node 208, 30 m/s each: impulse %.1f (crash above %.0f) at tick %d, A crashed %s, B crashed %s: %s" % [
 		jmax, CarCollision.CRASH_IMPULSE, t_hit, a.crashed, b.crashed, "ok" if good else "FAIL"])
+	return good
+
+## The hitter's extra speed loss (CarCollision.hitter): see the header.
+func _hitter() -> bool:
+	var good := true
+	for dv: float in [8.0, 3.0, -8.0]:
+		var col := CarCollision.new()
+		var back := dv < 0.0                       # B rolls backwards into the standing A's front
+		var b := _car(0.0, 0.0, 0.0, dv if back else 20.0)
+		var a := _car(0.0, -6.0, 0.0, 0.0 if back else 20.0 + dv)
+		var fwd := Vector2(0.0, 1.0)
+		var g := false; var txt := "no contact"
+		for i in int(2.0 / TICK):
+			a._tick(0.0, 0.0, 0.0); b._tick(0.0, 0.0, 0.0)
+			var va := a.vel.dot(fwd); var vb := b.vel.dot(fwd)
+			col.step([a, b])
+			if col.last_events.is_empty(): continue
+			var e: Dictionary = col.last_events[0]
+			var loss := va - a.vel.dot(fwd); var gain := b.vel.dot(fwd) - vb
+			var closing: float = -e.vn
+			var extra := CarCollision.HIT_LOSS * maxf(closing - CarCollision.HIT_V, 0.0)
+			var imp: float = e.j * b.crash.inv_m
+			if back: extra = 0.0
+			g = absf(loss - gain - extra) < 0.05 + 0.05 * extra and absf(gain - imp) < 0.03 * imp + 0.01 \
+				and (extra > 0.5) == (dv == 8.0) and float(e.loss_b) == 0.0 and absf(float(e.loss_a) - extra) < 0.05 + 0.05 * extra
+			txt = "closing %.2f m/s, the %s car's speed change %.2f, the other's %.2f (impulse / mass %.2f), extra loss %.2f (expected %.2f)" % [
+				closing, "standing" if back else "hitting", loss, gain, imp, float(e.loss_a), extra]
+			break
+		good = good and g
+		print("hitter %s: %s: %s" % ["a car rolling backwards into a standing car's front" if back else "from behind, %.0f m/s faster" % dv, txt, "ok" if g else "FAIL"])
 	return good
 
 ## A 3 m above B over the same spot: no contact; the control on the ground touches.
