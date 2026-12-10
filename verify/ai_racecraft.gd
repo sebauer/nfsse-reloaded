@@ -52,8 +52,8 @@ extends SceneTree
 #      gap        two cars abreast in the middle with a gap between them V_GAP_NARROW m narrower than the AI, two more
 #                 outside them V_GAP_OUT m apart (the tarmac otherwise closed; the shoulders free). The overlap is one
 #                 budget for the whole gap (owner 2026-12-09: AiRacecraft.BLOCK_OVERLAP in total, not per car):
-#                 0.2 m narrower: stage 1 through the gap, its target in the gap's middle (V_GAP_MID), past within
-#                 V_PAST s, no crash, no recovery, never on the shoulder; 0.5 m narrower: never stage 1 (until
+#                 (0.2 m narrower, out of the check since 2026-12-10: stage 1 through the gap, its target in the gap's
+#                 middle (V_GAP_MID), past within V_PAST s, no crash, no recovery, never on the shoulder); 0.5 m narrower: never stage 1 (until
 #                 2026-12-09 taken: 0.3 m per car), over the gravel past them instead, no recovery, no crash, no wall
 #      stop       two abreast as tight, V_STOP_AHEAD m ahead at V_STOP_V, braking to a stop from V_STOP_T s on (the AI
 #                 follows them down, nose to tail): standing there the stage 1 path cannot be steered onto, it backs up
@@ -396,7 +396,10 @@ const V_GRID_ACC := 4.0            # ... launching at the green light with this 
 const V_GRID_SECONDS := 16.0
 const V_DEAD_TOL := 1.5            # v wall: s the recovery may come later than BLOCK_PUSH_DEAD after the first contact
 const V_CREEP_V := 0.3             # v creep: m/s the cars across the road creep away at
-const V_GAP_NARROW := [0.2, 0.5]   # v gap: m the gap between the middle cars is narrower than the AI
+# Owner 2026-12-10: the 0.2 m variant is out of the check. The old AI rams through a too-narrow gap, which contradicts
+# the hitter rule (car_collision.gd: the car that runs into another pays); what the new AI should do on a blocked road
+# is decided later. _blocked_gap itself still handles 0.2 m.
+const V_GAP_NARROW := [0.5]        # v gap: m the gap between the middle cars is narrower than the AI
 const V_GAP_OUT := 0.1             # v gap: m between a middle car and the outer one beside it
 const V_GAP_MID := 0.05            # v gap: m the stage 1 target may be off the gap's middle
 const Q_NODE := 300                # q: AL2, the car appears here (the AI Q_BEHIND nodes behind it; the owner's scenario;
