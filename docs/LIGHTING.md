@@ -1124,16 +1124,21 @@ closed, about 6 m per segment):
 | 80-250 | 100 ... 102 | plateau above the lake (gallery 76-107) | heights zone 0.0018 |
 | 250-640 | 102 ... 300 | climb: gallery 328-351, crest 380 (165 m), barn 492-519 (146 m), waterfalls 535-593 | heights zone 0.0018 |
 | 640-700 | 300 ... 305 ... 250 | summit (church about 655) | heights zone 0.0018 |
-| 700-835 | 250 ... 104 | long descent | heights zone 0.0018 (to 860) |
-| 837 | 103 | town sign "Hidden Point, pop. 150" (7 x 4 m board on two posts, left of the road; the only big sign 760-870) | the mist starts: valley zone fade_in 835-860 |
-| 835-860 | 104 ... 85 | from the sign down to the forest edge | 0.0018 -> 0.010 (smoothstep; about 0.006 at 850) |
+| 700-793 | 250 ... 135 | long descent, right-hand bends (about 110° in all) | heights zone 0.0018 up to 770 |
+| 794-856 | 134 ... 90 | the left-hand hairpin that leads down into the forest (182°, the only left-hand bend of the descent) | valley zone fade_in 770-860: 0.0032 at 794, 0.0052 at 810 |
+| 837 | 103 | town sign "Hidden Point, pop. 150" (7 x 4 m board on two posts; the only big sign 760-870), in the hairpin | 0.0087 |
+| 860 | 86 | forest edge | 0.010 |
 | 859-955 | 85 ... 10 | forest (lantern posts 859-955) | valley zone 0.010 |
 | 955-1023 | 10 ... -6 | village (houses), finish banner | valley zone 0.010 |
 
-Zones (in this order): `{from 90, to 860, haze 0.0018, fade 40}`, `{from 860, to 10, haze 0.010, fade_in 25,
-fade_out 40}`. The heights zone reaches to 860 and comes first, so the valley zone's ramp from the sign lays 0.010
-over the clear value: the descent only thickens (clear -> misty, `verify/fog_zones.gd` checks 760-870), with no
-step at 0.004 between. The track's 0.004 is left only on the climb 10-90 (0.004 at segment 50). T (overcast) and R inherit them. TR3 T: the same zones; its horizon has a dark
+Zones (in this order): `{from 90, to 860, haze 0.0018, fade 40}`, `{from 860, to 10, haze 0.010, fade_in 90,
+fade_out 40}`. The heights zone reaches to 860 and comes first, so the valley zone's ramp lays 0.010 over the clear
+value: the descent only thickens (clear -> misty, `verify/fog_zones.gd` checks 760-870 and 0.003 ... 0.004 at the
+hairpin's start), with no step at 0.004 between. History: first the ramp ran 820-860, then (after the author's
+test) from the town sign 835-860, which he could not notice in the game; since 2026-12-10 it runs over the whole
+hairpin, 770-860 (about 530 m). Measured live (main.gd headless, `--track=TR3`, "Haze" 1): 0.0031 at the car on 794,
+0.0038 on 800, 0.0089 on 840, 0.0100 on 869. Settings are not saved between runs (no settings file), so "Haze"
+starts at 1 unless `--haze=` is given. The track's 0.004 is left only on the climb 10-90 (0.004 at segment 50). T (overcast) and R inherit them. TR3 T: the same zones; its horizon has a dark
 painted treeline at the skyline, and with 0.010 the grey-fogged far hills (auto colour 0.42) stood lighter in front
 of it (a visible edge, screenshot 2026-12-10 segment 990). Since 2026-12-10 TR3 T has its own `haze_color`
 (0.22, 0.21, 0.23), the treeline's grey as shown on screen (0.20 ... 0.22): the far hills merge into the treeline;

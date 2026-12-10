@@ -72,13 +72,15 @@ const LIGHT_SCENE := {
 		"sun_rot": Vector3(-50, -180, 0),    # sun rays at the picture's right edge (mirrored: heading 180)
 		# zone fog (2026-12-10, first guess from screenshots): misty down in the valley (forest 859-955 descending from
 		# 85 to 10 m, village 955-1023 and the start at the lowest point, -6 ... 3 m), clearer on the heights (plateau
-		# 80-250 at 102 m, up to the summit 305 m at 660, and the descent down to the "Hidden Point" town sign at 837);
-		# from the sign the mist thickens to its full density where the forest begins (835-860: driving down into it).
-		# The heights zone is listed first and reaches to 860, so the valley zone's ramp starts from its clear value;
-		# 0.004 (the track's haze) is left only on the climb 10-90. T and R inherit the zones (docs/LIGHTING.md 3.5).
+		# 80-250 at 102 m, up to the summit 305 m at 660, and the descent's right-hand bends down to about 770); the
+		# mist thickens from 770 over the whole left-hand hairpin (794-856, 182°, past the "Hidden Point" town sign at
+		# 837) to its full density where the forest begins (860): about 0.0032 at the bend's start, 0.0052 at 810, 0.0087
+		# at the sign. The heights zone is listed first and reaches to 860, so the valley zone's ramp starts from its
+		# clear value; 0.004 (the track's haze) is left only on the climb 10-90. T and R inherit the zones
+		# (docs/LIGHTING.md 3.5).
 		"fog_zones": [
 			{"from": 90, "to": 860, "haze": 0.0018, "fade": 40},
-			{"from": 860, "to": 10, "haze": 0.010, "fade_in": 25, "fade_out": 40},
+			{"from": 860, "to": 10, "haze": 0.010, "fade_in": 90, "fade_out": 40},
 		]},
 	"TR5": {"sun_rot": Vector3(-35, 0, 0)},  # the sun disc at x = 0 (mirrored: whole at heading 0, drawn at 22°); 35° = compromise between the drawn sun and brightness
 	"TR4": {"ambient": 0.6, "sun": 1.0, "haze": 0.0025, "haze_color": Color(0.11, 0.12, 0.15), "dark": true, "cockpit": 0.3},   # light guess, untuned; night city haze

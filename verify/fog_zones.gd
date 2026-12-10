@@ -8,7 +8,8 @@ extends SceneTree
 #        the smoothstep's steepest slope allows, plus a margin), also over the wrap of a closed road; it stays within
 #        the track's haze and the zones' values; "Haze" 0 turns the fog off everywhere.
 #     3. TR3 (the tuned zones): the values in the cores of the valley and the heights zones and on the climb between;
-#        the descent 760-870 (town sign 837, forest 859) only thickens.
+#        the descent 760-870 (left-hand hairpin from 794, town sign 837, forest 859) only thickens, 0.003 ... 0.004
+#        at the hairpin's start.
 # Prints PASS / FAIL, exits 1 on a FAIL.
 var fails := 0
 var checks := 0
@@ -75,8 +76,8 @@ func _initialize() -> void:
 	# TR3's zones (count 1024, closed): cores and the slope between
 	var tr3: Array = SceneLight.light_scene("TR3").fog_zones
 	var c := Color.WHITE
-	for p in [[900.0, 0.010], [1010.0, 0.010], [5.0, 0.010], [150.0, 0.0018], [660.0, 0.0018], [800.0, 0.0018],
-			[835.0, 0.0018], [860.0, 0.010], [50.0, 0.004]]:
+	for p in [[900.0, 0.010], [1010.0, 0.010], [5.0, 0.010], [150.0, 0.0018], [660.0, 0.0018], [770.0, 0.0018],
+			[860.0, 0.010], [50.0, 0.004]]:
 		var d: float = SceneLight.zone_haze(tr3, 0.004, c, p[0], 1024, true)[0]
 		_expect(absf(d - p[1]) < 1e-9, "TR3 at segment %.0f: density %f, want %f" % [p[0], d, p[1]])
 	# the descent from the heights into the forest only thickens (no clear -> medium -> dense steps back)
@@ -86,6 +87,11 @@ func _initialize() -> void:
 		if d < last - 1e-12: down += 1
 		last = d
 	_expect(down == 0, "TR3 760-870: the density falls %d times on the way down" % down)
+	# the mist is already noticeable where the left-hand hairpin starts (794) and grows over the whole bend
+	var d794: float = SceneLight.zone_haze(tr3, 0.004, c, 794.0, 1024, true)[0]
+	var d837: float = SceneLight.zone_haze(tr3, 0.004, c, 837.0, 1024, true)[0]
+	_expect(d794 >= 0.003 and d794 <= 0.004, "TR3 at the hairpin's start 794: density %f, want 0.003 ... 0.004" % d794)
+	_expect(d837 > d794 + 0.004, "TR3 at the town sign 837: density %f, not much above the bend's start %f" % [d837, d794])
 	sl.free()
 	print("%s fog_zones: %d checks, %d failed" % ["PASS" if fails == 0 else "FAIL", checks, fails])
 	quit(1 if fails > 0 else 0)
