@@ -14,7 +14,8 @@
 #   its lazy line (ai_line.gd: the Viper from the grid on AL1 / CY1 holds its lane until the window before the first node that needs the line, on the line there, no time lost against the start without it),
 #   its rubber band (rubber_band.gd: a scripted player 300 m ahead / behind / standing on AL1 and TR1: gap shrinks, neutral; AI Diablo vs RX-7 both ways on AL1),
 #   car-to-car collisions (car_collision.gd: a hard off-centre rear hit spins, centred not, side by side smooth, head-on crashes, airborne no contact;
-#   steering drivers on AL1: a light rear bump only unsettles both cars, side by side leaning on each other stays calm, a push on the rear quarter turns the AI round),
+#   steering drivers on AL1: a light rear bump only unsettles both cars, side by side leaning on each other stays calm, a push on the rear quarter turns the AI round;
+#   the owner's logged AL2 hit (7 m/s into the AI's rear corner in a corner, rebuilt from the states) only unsettles the AI, held or driving),
 #   AI racecraft (ai_racecraft.gd: scripted cars on AL1: pass on a straight and into a corner, follow two cars abreast,
 #   no steering into a car alongside, the horn behind the player only, defend on / off, around a car braking to a stop
 #   or standing, another gap when a car moves into the pass lane late (straight, before a corner), Opponent.prepare's

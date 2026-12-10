@@ -172,8 +172,8 @@ after all car ticks, as the game does. Without an opponent (or on the test groun
 | `YAW_GAIN` | 1.5 | × the yaw rate change of a driving car from a contact on its side behind the centre (a push on the rear quarter: PIT-like, the AI turns round in check c) and from a hard hit on a face; 1.0 = plain physics, where a corner hit at 12 m/s turns the hit car only ~15° (the tyre model kills the yaw); 1.5: ~45 … 60°, 2.0: a full spin |
 | `YAW_GAIN_FRONT` | 0.5 | … from a contact on its side ahead of the centre (the nose of a car coming alongside, the hitter's front corner) |
 | `SIDE_Z` | 0.5 m | blend between the two along the car (± this from the centre) |
-| `YAW_GAIN_END` | 0.25 | … from a contact on its front or rear face (a bump from behind) up to `END_V_LO` closing speed; higher: the light bump turns the cars more (owner: small yaw, no spin) |
-| `END_V_LO` / `END_V_HI` | 3 / 10 m/s | closing speed from which a face contact's gain rises to `YAW_GAIN` (a hard hit from behind may spin the car) |
+| `YAW_GAIN_END` | 0.1 (until 2026-12-09: 0.25) | … from a contact on its front or rear face (a bump from behind) up to `END_V_LO` closing speed; higher: a bump turns the cars more (owner: small yaw, no spin; "Softer face contacts" below) |
+| `END_V_LO` / `END_V_HI` | 7.5 / 15 m/s (until 2026-12-09: 3 / 10) | closing speed from which a face contact's gain rises to `YAW_GAIN` (a hard hit from behind may spin the car); lower: medium hits spin sooner |
 | `END_COS_LO` / `END_COS_HI` | 0.6 / 0.85 | \|cos\| of the normal's angle to the car's axis: side below, face above, blended between |
 | `REST_V_LO` / `REST_V_HI` | 0.5 / 2.0 m/s | closing speed below which a contact is resting (× `REST_SHARE`), full gain from the upper value |
 | `REST_SHARE` | 0.2 | share of the yaw gain of a resting contact; 1.0: two cars leaning on each other side by side in a corner build up (one turned by 26 … 51°) |
@@ -187,8 +187,40 @@ after all car ticks, as the game does. Without an opponent (or on the test groun
 | `SOUND_GATE` / `SOUND_GATE_ADD` / `SOUND_GATE_TICKS` | 0.4 / 0.5 / 10 | sound gate (`[0xa5d4]`, `[0xa5d0]`) |
 | `SHAKE_MAX` / `SHAKE_TICKS` | 10 / 0x1c | body shake amplitude and counters |
 
+**Softer face contacts (2026-12-09, owner: such bumps happen quickly; a collision like the one in his drive log should
+not spin a car so easily, even if it is physically right; with a light touch, no bumper cars).** The log (AL2 node
+1386): his TSUPRA ran into the AI F512TR's rear corner at 6.75 m/s closing, 1.2 m off its axis, in a left-hander with
+the AI at about 97 % of its profile (impulse 3); the AI spun about 340°. Rebuilt from both cars' logged states one tick
+before the hit (`verify/car_collision.gd` "logged"): the hit gave the AI +32 units of yaw (×0.95 face gain), its tyres
+at the limit held that yaw rate unchanged for half a second (no damping until counter-steered) and it over-rotated.
+Only a smaller kick helps, so the face gain: `YAW_GAIN_END` 0.25 → 0.1, ramp `END_V_LO` / `END_V_HI` 3 / 10 → 7.5 /
+15 m/s (from 15 m/s on the full gain, as before). Side contacts (rubbing, the push on the rear quarter) unchanged.
+Measured with a scratch tool (two cars placed 0.3 m apart, the hitter `closing` m/s faster; after the first contact the
+hitter's steering held and its pedals backing off, the hit car either with its controls held (no correction; in the
+corner only the first second counts, after that held steering leaves the corner) or driven by the AI; rotation = the
+largest heading difference to the same run without collisions within 3 s), TSUPRA into F512TR, AL1 straight node 225
+at 33 m/s and the AL2 left-hander at node 1383 at 0.85 × the AI's profile (29.7 m/s), rotation of the hit car in °
+(held / AI driving), before → after:
+
+| closing | straight 0.6 m off | straight 1.2 m off | corner centred | corner 0.6 m off | corner 1.2 m off |
+|---|---|---|---|---|---|
+| 3 m/s | 0 / 0 → 0 / 0 | 0 / 0 → 0 / 0 | 2 / 9 → 1 / 8 | 0 / 5 → 0 / 5 | 1 / 2 → 0 / 3 |
+| 5 m/s | 1 / 0 → 0 / 0 | 1 / 1 → 0 / 0 | 2 / 20 → 1 / 15 | 3 / 4 → 1 / 6 | 8 / 11 → 2 / 4 |
+| 7.5 m/s | 4 / 2 → 0 / 0 | 7 / 6 → 0 / 0 | 2 / 25 → 2 / 19 | 15 / 17 → 3 / 11 | 36 / 37 → 4 / 9 |
+| 10 m/s | 6 / 5 → 1 / 1 | 38 / 18 → 4 / 2 | 3 / 128 → 2 / 16 | 33 / 33 → 7 / 22 | 82 / 77 → 16 / 16 |
+| 15 m/s | 17 / 12 → 17 / 12 | 279 / 134 → 214 / 164 (spins) | 4 / 188 → 4 / 175 | 78 / 98 → 79 / 95 | 141 / 131 → 145 / 134 (spins) |
+| 20 m/s | 104 / 29 → 113 / 29 | 294 / 343 → 309 / 335 (spins) | 4 / 119 → 4 / 32 | 109 / 130 → 111 / 137 | 171 / 158 → 179 / 162 (spins) |
+
+Centred on the straight 0 everywhere; Viper into Viper the same picture (straight 1.2 m off at 10 m/s: 219 / 23 → 4 /
+2; 15 m/s: spins as before). The logged hit rebuilt: the AI's extra rotation 128 → 15° (controls held), 86 → 26° (AI
+driving), its yaw peak 211 → 57°/s; the hitter 15 → 3°. Unchanged: the scripted push on the rear quarter, the PIT of
+check c (the AI turns 178°), side by side (check b, same impulses). Large AI-driving values with small held ones (corner
+centred 10 m/s before, Viper corner 0.6 m off 10 m/s: 8 / 120) are the AI's own reaction (it did not counter-steer a
+slide), docs/AI_DRIVER.md "Spin and recovery".
+
 Measured (`verify/car_collision.gd`, 2026-12-08), two Vipers coasting in N: rear hit at 12 m/s closing speed 1.4 m
-off centre: the hit car turns 57°, the hitter 151° (a hard hit: full gain; before the yaw gain 43° / 60°); centred:
+off centre: the hit car turns 57°, the hitter 151° (a hard hit: full gain; before the yaw gain 43° / 60°; since
+2026-12-09 the 12 m/s hit turns it 17°, the check takes 15 m/s: 165°); centred:
 0°; head-on at 30 m/s each (AL1): impulse 33.0, both crash. Steering drivers on AL1 (against the same run without
 collisions): a rear bump 1 … 3 m/s faster in the corner at node 1192, centred and 0.5 / 1.0 m off: both cars within
 3.6 … 5.9° of their heading without the bump, slip ≤ 1°, one contact episode (before: up to 185°, both spinning);

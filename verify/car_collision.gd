@@ -1,9 +1,10 @@
 extends SceneTree
 # Car-to-car collisions (car_collision.gd): two Vipers, CarCollision.step after both ticks as main.gd does it.
 # Scripted cases (driver inputs, N, no throttle; flat ground unless noted):
-#   rear_offset  A hits B's rear at 12 m/s closing speed (both coasting), 1.4 m to the side: a hard hit may still spin
-#                B (more than SPIN_MIN degrees; the face contact's yaw gain rises to the full one at END_V_HI)
-#   rear_centre  the same hit centred: B turns by less than CENTRE_MAX degrees
+#   rear_offset  A hits B's rear at REAR_HARD m/s closing speed (both coasting), 1.4 m to the side: a hard hit still
+#                spins B (more than SPIN_MIN degrees; the face contact's yaw gain is the full one from END_V_HI on).
+#                Until 2026-12-09 12 m/s (END_V_HI was 10; with 7.5 ... 15 the 12 m/s hit turns B 17 deg, by design)
+#   rear_centre  a hit at 12 m/s centred: B turns by less than CENTRE_MAX degrees
 #   side         side by side at 25 m/s, both steering into the other for SIDE_TIME s: in contact, the penetration
 #                stays below PEN_MAX and does not grow (last second <= first full second + PEN_GROW), the lateral
 #                speed swings by at most VLAT_PP m/s peak to peak over the last 3 s
@@ -24,11 +25,32 @@ extends SceneTree
 #                 centre, PIT_GAP m between the sides), its reference PIT_IN m into the AI and PIT_STEER units more
 #                 steering into the AI's rear quarter for PIT_TICKS ticks: the AI turns by more than PIT_MIN deg against the control (a push on the side of the
 #                 rear may turn the car round)
+#   logged       the owner's drive log 2026-12-09 (AL2 node 1386): both cars rebuilt from their logged states one tick
+#                before the hit (TSUPRA into the F512TR's rear corner, 6.75 m/s closing, 1.2 m off its axis, in a corner);
+#                the player's inputs held as logged then, the F512TR with its controls held (no correction) and with the
+#                AI driving: its extra rotation against the same run without collisions stays below LOGGED_MAX deg within
+#                3 s (before 2026-12-09: 128 / 86 deg, the log itself about 340)
 # Light hits (rear cases, side) must not crash a car; no NaN anywhere. --check: PASS / FAIL with the values;
 # --trace: per tick of every steering run with collisions (impulse, normal, contact point, yaw rates, steering, the
 # AI's contact / trim / rejoin state).
 const SPIN_MIN := 30.0
+const REAR_HARD := 15.0
 const CENTRE_MAX := 5.0
+const LOGGED_MAX := 30.0
+const Main := preload("res://main.gd")
+# the drive log's states at tick 4414 (main.gd drivelog_pstate of the player's TSUPRA, drivelog_ostate of the F512TR)
+const LOG_P := [-1768.1767578125, 5709.16650390625, -0.8597546592005545, -31.219709396362305, 27.222135543823242,
+	41.41383071328203, 0.7807215627034505, 12.505897028101211, 84.36248319399573, -0.1165746752317146,
+	-0.002088251189758383, -5.215551984667739, -1766.875732421875, 5708.02783203125, -0.8725438630514768,
+	84.57894897460938, -0.11657242818954483, 0.001305906007655574, 84.34379577636719, 1386.0, 0.0, 1.0, 27.0,
+	26.199951171875, 0.0]
+const LOG_P_GEAR := 3                # manual gearbox, 4th
+const LOG_P_RPM := 5477
+const LOG_P_IN := [0.0, 0.0, 1.0]    # throttle, brake, steering key (left) as logged at the hit
+const LOG_O := [-1770.494873046875, 5713.57763671875, 5.527548049200568, -22.87616729736328, 25.017845153808594,
+	33.88007077665379, 18.95727093145686, 12.80322253704071]
+const LOG_O_VLAT := 1.163
+const LOG_O_GEAR := 1                # D2
 const SIDE_TIME := 5.0
 const PEN_MAX := 0.1
 const PEN_GROW := 0.02
@@ -74,8 +96,8 @@ func _init() -> void:
 	road = TrackRoad.load_json("res://tracks/AL1/AL1_road.json")
 	trace = OS.get_cmdline_user_args().has("--trace")
 	var ok := true
-	ok = _rear(1.4, true) and ok
-	ok = _rear(0.0, false) and ok
+	ok = _rear(1.4, true, REAR_HARD) and ok
+	ok = _rear(0.0, false, 12.0) and ok
 	ok = _side() and ok
 	ok = _head_on() and ok
 	ok = _airborne() and ok
@@ -89,11 +111,12 @@ func _init() -> void:
 		for side: float in [-1.0, 1.0]:
 			ok = _drive_case("b", 0.0, side) and ok
 		ok = _drive_case("c", 0.0, 1.0) and ok
+	ok = _logged() and ok
 	ok = ok and not nan
 	if nan: print("NaN in a car state")
 	if OS.get_cmdline_user_args().has("--check"):
-		print("car_collision: %s (expect hard off-centre rear hit (12 m/s) spins > %.0f deg, centred < %.0f deg, side by side smooth (pen < %.2f m, not growing, v_lat p-p < %.1f m/s), head-on crashes, airborne no contact; steering drivers on AL1: a rear bump 1 ... 3 m/s faster, centred and off-centre: psi < %.0f deg off the control, slip < %.0f deg, <= %d contact episodes; b alongside, both steering into each other: psi < %.0f, slip < %.0f, impulses not growing; c side push on the rear quarter: the AI turns > %.0f deg; light hits no crash, no NaN)" % [
-			"PASS" if ok else "FAIL", SPIN_MIN, CENTRE_MAX, PEN_MAX, VLAT_PP, PSI_MAX, SLIP_MAX, EPISODES_MAX, PSI_MAX, SLIP_MAX, PIT_MIN])
+		print("car_collision: %s (expect hard off-centre rear hit (%.0f m/s) spins > %.0f deg, centred (12 m/s) < %.0f deg, side by side smooth (pen < %.2f m, not growing, v_lat p-p < %.1f m/s), head-on crashes, airborne no contact; steering drivers on AL1: a rear bump 1 ... 3 m/s faster, centred and off-centre: psi < %.0f deg off the control, slip < %.0f deg, <= %d contact episodes; b alongside, both steering into each other: psi < %.0f, slip < %.0f, impulses not growing; c side push on the rear quarter: the AI turns > %.0f deg; the logged AL2 hit: the F512TR's extra rotation < %.0f deg held and with the AI driving; light hits no crash, no NaN)" % [
+			"PASS" if ok else "FAIL", REAR_HARD, SPIN_MIN, CENTRE_MAX, PEN_MAX, VLAT_PP, PSI_MAX, SLIP_MAX, EPISODES_MAX, PSI_MAX, SLIP_MAX, PIT_MIN, LOGGED_MAX])
 		quit(0 if ok else 1)
 		return
 	quit()
@@ -117,11 +140,11 @@ func _tick(col: CarCollision, a: CarModel, b: CarModel) -> void:
 		for f: float in s:
 			if not is_finite(f): nan = true
 
-## A behind B on the flat, both heading +z, A 12 m/s faster, `off` m to the side.
-func _rear(off: float, spin: bool) -> bool:
+## A behind B on the flat, both heading +z, A `dv` m/s faster, `off` m to the side.
+func _rear(off: float, spin: bool, dv: float) -> bool:
 	var col := CarCollision.new()
 	var b := _car(0.0, 0.0, 0.0, 20.0)
-	var a := _car(off, -6.0, 0.0, 32.0)
+	var a := _car(off, -6.0, 0.0, 20.0 + dv)
 	var h0 := b.heading; var turn := 0.0; var jmax := 0.0
 	for i in int(3.0 / TICK):
 		_tick(col, a, b)
@@ -129,8 +152,8 @@ func _rear(off: float, spin: bool) -> bool:
 		for e in col.last_events: jmax = maxf(jmax, e.j)
 	var crash := a.crash_count + b.crash_count
 	var good := (turn > SPIN_MIN if spin else turn < CENTRE_MAX) and crash == 0 and col.hits > 0
-	print("rear hit %.1f m off centre, 12 m/s closing: B turned %.1f deg (%s), A %.1f deg, max impulse %.2f, contact ticks %d, crashes %d: %s" % [
-		off, turn, ("> %.0f" % SPIN_MIN) if spin else ("< %.0f" % CENTRE_MAX), absf(rad_to_deg(a.heading)), jmax, col.contacts, crash,
+	print("rear hit %.1f m off centre, %.0f m/s closing: B turned %.1f deg (%s), A %.1f deg, max impulse %.2f, contact ticks %d, crashes %d: %s" % [
+		off, dv, turn, ("> %.0f" % SPIN_MIN) if spin else ("< %.0f" % CENTRE_MAX), absf(rad_to_deg(a.heading)), jmax, col.contacts, crash,
 		"ok" if good else "FAIL"])
 	return good
 
@@ -331,3 +354,73 @@ func _drive_case(kind: String, dv: float, off: float) -> bool:
 	print("%s: first contact tick %d, impulses %d (max %.2f), episodes %d, psi vs control P %.1f AI %.1f deg, slip P %.1f AI %.1f deg, crashes %d: %s" % [
 		what, r.first, r.hits, r.jmax, r.episodes, dp, da, r.slip_p, r.slip_ai, r.crashes, "ok" if good else "FAIL"])
 	return good
+
+# --- the logged hit (owner's drive log, AL2, 2026-12-09) ---
+
+## Both modes of the F512TR (controls held, AI driving), each against its run without collisions.
+func _logged() -> bool:
+	var road2 := TrackRoad.load_json("res://tracks/AL2/AL2_road.json")
+	var miss := road2 == null or not FileAccess.file_exists("res://cars/TSUPRA.json") or not FileAccess.file_exists("res://cars/F512TR.json")
+	if miss:
+		print("logged AL2 hit: tracks/AL2 or cars TSUPRA / F512TR missing: FAIL")
+		return false
+	var good := true
+	for ai_mode: bool in [false, true]:
+		var w := _log_run(road2, ai_mode, true)
+		var c := _log_run(road2, ai_mode, false)
+		var rot := 0.0; var rot_p := 0.0
+		for t in mini(w.ho.size(), c.ho.size()):
+			rot = maxf(rot, absf(rad_to_deg(w.ho[t] - c.ho[t]))); rot_p = maxf(rot_p, absf(rad_to_deg(w.hp[t] - c.hp[t])))
+		var g: bool = w.hits > 0 and rot < LOGGED_MAX and w.crashes == 0
+		good = good and g
+		print("logged AL2 hit (TSUPRA into the F512TR's rear corner, rebuilt from tick 4414), F512TR %s: closing %.2f m/s, impulse %.2f, its yaw rate peak %.0f deg/s, extra rotation within 3 s %.1f deg (< %.0f), the TSUPRA's %.1f deg, F512TR v_long min %.1f m/s, recoveries %d: %s" % [
+			"AI driving" if ai_mode else "controls held", -w.vn, w.j, w.yaw, rot, LOGGED_MAX, rot_p, w.vmin, w.rec, "ok" if g else "FAIL"])
+	return good
+
+## One run from the logged states: the player's car with its logged inputs held, the F512TR held or driven by the AI.
+## Returns the unwrapped headings per tick (ho: the F512TR, hp: the TSUPRA) and the statistics.
+func _log_run(road2: TrackRoad, ai_mode: bool, collide: bool) -> Dictionary:
+	var p := CarModel.new()
+	p.load_pbs(JSON.parse_string(FileAccess.get_file_as_string("res://cars/TSUPRA.json"))); p.set_track(road2)
+	p.driver = true; p.reset(); p.set_automatic(false); p.abs_on = true
+	Main.drivelog_set_pstate(p, PackedFloat64Array(LOG_P))
+	p.gear = LOG_P_GEAR; p.rpm = LOG_P_RPM; p.clutch = true
+	p.prev_pos = p.pos; p.prev_heading = p.heading
+	var o := AiDriver.new()
+	var oc := CarModel.new()
+	oc.load_pbs(JSON.parse_string(FileAccess.get_file_as_string("res://cars/F512TR.json"))); oc.set_track(road2)
+	Opponent.grid(oc, road2, 0.5)
+	o.setup(oc, road2, AiDriver.STRENGTH_DEFAULT); o.lazy = false; o.start_here()
+	oc.start_in_gear = true; oc.reset(); oc.start_in_gear = false
+	oc.pos = Vector2(LOG_O[0], LOG_O[1]); oc.heading = LOG_O[2]; oc.vel = Vector2(LOG_O[3], LOG_O[4])
+	oc.v_long = LOG_O[5]; oc.v_lat = LOG_O_VLAT; oc.yaw = LOG_O[6]; oc.steer = LOG_O[7]
+	oc.segment = road2.nearest_segment(oc.pos); oc.place_on_road()
+	oc.prev_pos = oc.pos; oc.prev_heading = oc.heading; oc.prev_height = oc.height
+	oc.gear = LOG_O_GEAR; oc.selector = 3; oc.clutch = true
+	o.restart(); o.launching = false
+	var col := CarCollision.new()
+	var r := {ho = PackedFloat32Array(), hp = PackedFloat32Array(), hits = 0, crashes = 0, vn = 0.0, j = 0.0, yaw = 0.0,
+		vmin = INF, rec = 0}
+	var uo := 0.0; var up := 0.0; var po := oc.heading; var pp := p.heading
+	var held := []
+	for k in 90:
+		p._tick(LOG_P_IN[0], LOG_P_IN[1], LOG_P_IN[2], 0)
+		# held: the AI's own inputs of the first tick, then kept (no correction)
+		if ai_mode or held.is_empty():
+			o.tick()
+			if held.is_empty(): held = [oc.steer, oc.pedal_pos]
+		else: oc.drive_tick(held[0], held[1], 0)
+		if collide:
+			col.step([p, oc])
+			for e: Dictionary in col.last_events:
+				if r.hits == 0: r.vn = e.vn; r.j = e.j
+				r.hits += 1
+				if e.crash: r.crashes += 1
+				if ai_mode: o.contact(e.j)
+		uo += wrapf(oc.heading - po, -PI, PI); up += wrapf(p.heading - pp, -PI, PI); po = oc.heading; pp = p.heading
+		r.ho.append(uo); r.hp.append(up)
+		r.yaw = maxf(r.yaw, absf(oc.yaw) * CarModel.YAW_UNIT); r.vmin = minf(r.vmin, oc.v_long)
+		for f: float in [p.pos.x, p.pos.y, oc.pos.x, oc.pos.y, oc.yaw, p.yaw]:
+			if not is_finite(f): nan = true
+	r.rec = o.recoveries
+	return r

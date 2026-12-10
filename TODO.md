@@ -215,6 +215,11 @@ static reading, not checked by emulation or in the game.
   either car: the hitter of a 12 m/s off-centre hit on the flat turns 151 deg now, before 60 deg). Knobs:
   `YAW_GAIN_END` (bump from behind), `REST_SHARE` (leaning on each other), `YAW_GAIN` / `YAW_GAIN_FRONT` (PIT and the
   pusher's nose), `END_V_LO` / `END_V_HI` (from which speed difference a hit from behind spins).
+- [ ] Car-to-car collisions, to check in the game (owner, after the 2026-12-09 softening, docs/PORT_STATUS.md "Softer
+  face contacts"): the hit of his AL2 log (into the AI's rear corner at about 7 m/s more, in a corner) only unsettles
+  the AI (rebuilt: 26 deg extra rotation with the AI driving, before 86; the log itself about 340); a hit from behind
+  at 15 m/s more or harder still spins; does the hitter now feel too stable (a 12 m/s off-centre hit on the flat turns
+  it 16 deg, before 151)? Knobs: `YAW_GAIN_END` 0.1 (was 0.25), `END_V_LO` / `END_V_HI` 7.5 / 15 m/s (was 3 / 10).
 - [x] AI racecraft (2026-12-07, `ai_racecraft.gd`, docs/AI_DRIVER.md "Racecraft"): avoid, pass on the side with room
   (the next corner's side preferred), follow (tight since 2026-12-08) when there is none, never steer into a car alongside,
   the game's horn (`0x79d0a`, slot 65 of `O<car>MB`, own channel), defend (since 2026-12-08 a short door-closing move

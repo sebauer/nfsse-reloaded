@@ -22,9 +22,10 @@ const BOUNCE_MIN_V := 1.0          # m/s closing speed below which there is no b
 const YAW_GAIN := 1.5              # x the yaw rate change a driving car (not a crash body) gets from an impulse on its side
 const YAW_GAIN_FRONT := 0.5        # ... on its side ahead of the centre (blended over +-SIDE_Z m along the car)
 const SIDE_Z := 0.5                # m
-const YAW_GAIN_END := 0.25         # ... on its front / rear face (a bump from behind) at a closing speed up to END_V_LO
-const END_V_LO := 3.0              # m/s closing speed up to which a face contact turns the car by YAW_GAIN_END only ...
-const END_V_HI := 10.0             # ... rising to YAW_GAIN here (a hard hit from behind may spin the car)
+const YAW_GAIN_END := 0.1          # ... on its front / rear face (a bump from behind) at a closing speed up to END_V_LO
+                                   # (was 0.25 until 2026-12-09, see yaw_gain "Softer face contacts")
+const END_V_LO := 7.5              # m/s closing speed up to which a face contact turns the car by YAW_GAIN_END only ... (was 3.0)
+const END_V_HI := 15.0             # ... rising to YAW_GAIN here (a hard hit from behind may spin the car) (was 10.0)
 const REST_V_LO := 0.5             # m/s closing speed below which a contact is resting: REST_SHARE of the yaw gain ...
 const REST_V_HI := 2.0             # ... rising to the full gain here (a real hit)
 const REST_SHARE := 0.2             # (see yaw_gain)
@@ -138,6 +139,14 @@ static func _perp(r: Vector2) -> Vector2:
 ## Why: the impulse is rigid, the tyres have no say during it; a light bump (1 ... 3 m/s) on a bumper 2 m from the
 ## centre, through its friction and a small side offset, gave both cars +-70 deg/s at once (x 1.5), which the tyre model
 ## and the driver's counter-steering turned into a spin (AL1 node 1200, measured 2026-12-08).
+## Softer face contacts (owner 2026-12-09: such bumps happen quickly, a collision like this should not spin a car so
+## easily, even if it is physically right): the owner's drive log (AL2 node 1386, TSUPRA into the F512TR's rear corner,
+## 6.75 m/s closing, 1.2 m off its axis, in a corner at about 97 % of the AI's profile, j = 3) spun the AI about 340 deg.
+## The tyres there were at their limit and held the yaw the hit gave (no damping until counter-steered), so only a
+## smaller kick helps: YAW_GAIN_END 0.25 -> 0.1 and the ramp END_V_LO / END_V_HI 3 ... 10 -> 7.5 ... 15 m/s. Rebuilt
+## from the log's states: the AI's extra rotation within 3 s 128 -> 15 deg (controls held) and 86 -> 26 deg (AI driving).
+## From 15 m/s closing on the gain is the full one as before (hard hits from behind spin as they did); side contacts
+## (rubbing, a push on the rear quarter) are untouched. The tables before / after: docs/PORT_STATUS.md.
 static func yaw_gain(c: CarModel, n: Vector2, r: Vector2, closing: float) -> float:
 	var fwd := Vector2(sin(c.heading), cos(c.heading))
 	var end := smoothstep(END_COS_LO, END_COS_HI, absf(n.dot(fwd)))
