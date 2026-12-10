@@ -348,7 +348,7 @@ triggers; later wheels and pedals) are applied in the tick they arrive, without 
 (`CarModel.steer_analog` / `pedal_analog`): steering angle +0x18 = `analog_target(x)`, a smooth symmetric curve
 through the game's angle table (0 inside the dead zone |x| < 3/35, then linear through 0 and the table values up to
 the game's largest joystick angle 28.5 units at full stick; unlike the game 0 at the centre, where the game's step 0
-is 0.2 units right); pedals = trigger × 255 (1.0 = 255), a pressed brake zeroes the throttle as on the game's axis.
+is 0.2 units right); pedals = trigger × 255 (1.0 = 255; a falling throttle keeps the game's analog fall rate, 51 per tick, 12 with the clutch open, so the free-revving rpm does not snap down when a trigger is let go), throttle and brake are independent (the game's axis zeroes the throttle while the brake is pressed; `verify/pedals.gd`). Keys: both pressed at once also run both ramps (the game lets the throttle win).
 Everything after the input (the `0x40e05` speed term, the halving above brake pedal 200, the physics) is unchanged.
 Per input (steering, pedals) whichever device was used last acts. The HUD shows the steering device, the steering
 angle and the angle the front axle uses. The game's joystick rate limit is not ported any more (only the EXE
