@@ -2003,9 +2003,10 @@ func _update_mirror() -> void:
 	# 0x5adbc: in tunnels the game fills the mirror with one colour instead of drawing the horizon
 	var fill: Variant = TrackModes.mirror_fill(road, cam_seg) if road != null else null
 	if fill == null:
-		mirror_cam.environment = null
+		mirror_cam.environment = scene_light.mirror_open_env   # null (the world's) unless volumetric fog is on (SceneLight)
 	else:
-		if scene_light.mirror_env == null: scene_light.mirror_env = env.duplicate()
+		if scene_light.mirror_env == null:
+			scene_light.mirror_env = env.duplicate(); scene_light.mirror_env.volumetric_fog_enabled = false
 		var me := scene_light.mirror_env
 		me.background_mode = Environment.BG_COLOR; me.background_color = fill
 		me.ambient_light_energy = env.ambient_light_energy

@@ -81,7 +81,9 @@ const LIGHT_SCENE := {
 		"fog_zones": [
 			{"from": 90, "to": 860, "haze": 0.0018, "fade": 40},
 			{"from": 860, "to": 10, "haze": 0.010, "fade_in": 90, "fade_out": 40},
-		]},
+		],
+		# volumetric fog (VOL_FOG_DEFAULTS) in the valley only: × the valley zone's weight (zone 1, the same ramps)
+		"vol_fog": {"zone": 1, "density": 0.004, "anisotropy": 0.3, "length": 72.0, "ambient_inject": 0.2, "lamp_energy": 8.0}},
 	"TR5": {"sun_rot": Vector3(-35, 0, 0)},  # the sun disc at x = 0 (mirrored: whole at heading 0, drawn at 22°); 35° = compromise between the drawn sun and brightness
 	"TR4": {"ambient": 0.6, "sun": 1.0, "haze": 0.0025, "haze_color": Color(0.11, 0.12, 0.15), "dark": true, "cockpit": 0.3},   # light guess, untuned; night city haze
 	"TR7": {"dark": true, "cockpit": 0.65},
@@ -120,7 +122,10 @@ const LIGHT_SCENE := {
 	# preset's luminance (sun 0.844 instead of 0.917, ambient 0.873 instead of 0.949): at equal luminance the saturated
 	# light looked brighter than the untinted scene. Channels above 1 are fine (light colour × energy).
 	"TR3/T": {"preset": "overcast", "dark": true, "head": 0.5, "sun_rot": Vector3(-6, -104, 0), "haze_color": Color(0.22, 0.21, 0.23),
-		"sun_color": Color(1.036, 0.776, 0.948), "ambient_color": Color(0.951, 0.835, 1.023)},
+		"sun_color": Color(1.036, 0.776, 0.948), "ambient_color": Color(0.951, 0.835, 1.023),
+		# volumetric fog: the track's, with weaker lamp scattering (the dark scene made the lamps' bells a bright
+		# yellow wall at lamp_energy 8: picture +47 % brighter); a variant's vol_fog replaces the track's as a whole
+		"vol_fog": {"zone": 1, "density": 0.004, "anisotropy": 0.3, "length": 72.0, "ambient_inject": 0.2, "lamp_energy": 3.0}},
 	"TR7/T": {"preset": "overcast", "dark": true, "head": 0.5, "sun_rot": Vector3(-18, -133, 0), "shadow_min": 0.0},  # keeps the flat overcast look (the author)
 }
 ## Shared presets of the variant entries (Reloaded, untuned). evening (sunsets: AL, CL, CY, TR6): a low warm sun,
@@ -170,6 +175,23 @@ const HAZE_SAMPLE_BELOW := 2       # and below it
 ## camera place) gets the same value. No "fog_zones": exactly the track's haze as before. The zone value is the base
 ## of the depth fog; a volumetric fog (TODO.md) would come on top of it.
 const FOG_ZONE_FADE_DEFAULT := 30.0
+## Volumetric fog (Reloaded, docs/LIGHTING.md "Volumetric fog", 2026-12-10): Godot's froxel fog around the camera,
+## so the lamps stand in glowing bells of mist. Only where LIGHT_SCENE "vol_fog" is set (TR3; its T and R inherit),
+## else volumetric_fog_enabled stays false and nothing changes. Fields (VOL_FOG_DEFAULTS): "zone" = the index in
+## "fog_zones" whose weight (fog_zone_weight, the same smooth ramps) scales the density (-1 = everywhere),
+## "density" (per m, at zone weight 1), "albedo", "emission" (Color) and "emission_energy", "anisotropy" (-1 ... 1,
+## > 0 = forward scattering: brighter looking towards a lamp), "length" (m around the camera; beyond it only the
+## exponential haze), "detail_spread", "ambient_inject" (how much the ambient light lights the mist itself),
+## "temporal" (reprojection amount, 0 = off), "lamp_energy" (× the pool lights' class "vol", TrackLights.vol_gain).
+## Density = "density" × zone weight × the panel's "Volumetric fog" slider (volfog_k, --volfog=<k>, 0 = off).
+## The sun does not light it (sun light_volumetric_fog_energy 0); the rear-view mirror never shows it (main.gd
+## _update_mirror: mirror_open_env / mirror_env with volumetric_fog_enabled false); the cockpit probe has its own
+## environment. It comes on top of the exponential haze (Godot adds both), so the density is kept low and the
+## lamps' scattering energy carries the look.
+const VOL_FOG_DEFAULTS := {"zone": -1, "density": 0.0, "albedo": Color(1, 1, 1), "emission": Color(0, 0, 0),
+	"emission_energy": 0.0, "anisotropy": 0.2, "length": 64.0, "detail_spread": 2.0, "ambient_inject": 0.0,
+	"temporal": 0.9, "lamp_energy": 1.0}
+const VOL_FOG_K_MAX := 3.0
 ## Brightness (Reloaded, game panel "Brightness", --brightness=<k>, default 1): track brightness × k scales sun and
 ## ambient together, so the shadow contrast (their ratio) stays and a level sunlit surface L scales by the factor.
 const BRIGHTNESS_K_MIN := 0.3
@@ -319,6 +341,11 @@ var haze_auto_color := Color(0.7, 0.75, 0.8)   # mean colour of the horizon pict
 var fog_s := NAN                       # the camera's fractional segment for the fog zones (set_fog_pos; NAN = none yet)
 var fog_count := 0                     # node count and closed flag of the loaded road (set_fog_pos)
 var fog_closed := false
+var volfog_k := 1.0                    # game panel "Volumetric fog" (--volfog=<k>, 0 ... VOL_FOG_K_MAX): × vol_fog density
+var volfog_label: Label
+var vol_now := -1.0                    # the volumetric density apply_haze last set
+var mirror_open_env: Environment       # the mirror's environment outside tunnels while a vol_fog scene is loaded (a copy
+									   # of env without volumetric fog; null = the mirror uses the world's environment)
 var haze_now := -1.0                   # the density and colour apply_haze last set (skips unchanged frames)
 var haze_col_now := Color()
 var ambient_track := AMBIENT_ENERGY   # the ambient apply() worked out (before the tunnel darkness)
@@ -340,6 +367,7 @@ func build(e: Environment) -> void:
 	e.fog_sky_affect = 0.0; e.fog_aerial_perspective = 0.0; e.fog_height_density = 0.0
 	sun = DirectionalLight3D.new(); sun.name = "sun"; sun.rotation_degrees = SUN_ROTATION_DEG
 	sun.light_energy = SUN_ENERGY
+	sun.light_volumetric_fog_energy = 0.0   # the sun does not light the volumetric fog (VOL_FOG_DEFAULTS)
 	sun.shadow_enabled = true; sun.shadow_bias = SUN_SHADOW_BIAS; sun.shadow_normal_bias = SUN_SHADOW_NORMAL_BIAS
 	sun.shadow_blur = SUN_SHADOW_BLUR; sun.directional_shadow_blend_splits = true
 	sun.shadow_caster_mask = 0xFFFFF & ~CarLights.HEAD_SHADOW_LAYER   # the lamp-facing prop copies cast into the headlights only
@@ -398,6 +426,7 @@ func apply_post() -> void:
 	env.glow_enabled = gi > 0.0; env.glow_intensity = gi
 	if mirror_env != null:
 		for p in ["glow_enabled", "glow_intensity"]: mirror_env.set(p, env.get(p))
+	apply_vol_settings(ls)
 	if bloom_label != null:
 		bloom_label.text = "Bloom × %.2f (%sintensity %.2f)" % [bloom_k, "track × %.2f, " % tb if tb != 1.0 else "", gi]
 	apply_haze(true)
@@ -414,11 +443,17 @@ func apply_haze(force := false) -> void:
 		var z := zone_haze(zones, th, col, fog_s, fog_count, fog_closed)
 		th = z[0]; col = z[1]
 	var dens := th * haze_k
-	if not force and dens == haze_now and col == haze_col_now: return
-	haze_now = dens; haze_col_now = col
+	var vol := vol_density(ls, fog_s, fog_count, fog_closed) * volfog_k if track_name != "" else 0.0
+	if not force and dens == haze_now and col == haze_col_now and vol == vol_now: return
+	haze_now = dens; haze_col_now = col; vol_now = vol
 	env.fog_enabled = dens > 0.0; env.fog_density = dens; env.fog_light_color = col
-	if mirror_env != null:
-		for p in ["fog_enabled", "fog_density", "fog_light_color"]: mirror_env.set(p, env.get(p))
+	if ls.has("vol_fog") or env.volumetric_fog_enabled:
+		env.volumetric_fog_enabled = vol > 0.0; env.volumetric_fog_density = vol
+	for me: Environment in [mirror_env, mirror_open_env]:
+		if me != null:
+			for p in ["fog_enabled", "fog_density", "fog_light_color"]: me.set(p, env.get(p))
+	if volfog_label != null:
+		volfog_label.text = "Volumetric fog × %.2f (%s)" % [volfog_k, "density %.4f/m" % vol if ls.has("vol_fog") else "not on this track"]
 	if haze_label != null:
 		haze_label.text = "Haze × %.2f (%sdensity %.4f/m)" % [haze_k, ("%s %.4f, " % ["zone" if not zones.is_empty() else "track", th]) if track_name != "" else "", dens]
 
@@ -427,6 +462,40 @@ func apply_haze(force := false) -> void:
 func set_fog_pos(s: float, count: int, closed: bool) -> void:
 	fog_s = s; fog_count = count; fog_closed = closed
 	apply_haze()
+
+## Volumetric fog density per m of LIGHT_SCENE entry `ls` at fractional segment s, before "Volumetric fog": "density"
+## × the weight of its "zone" (fog_zone_weight; -1 = 1 everywhere); 0 without "vol_fog" or before the first place
+## is known (s NAN) when a zone is named.
+static func vol_density(ls: Dictionary, s: float, count: int, closed: bool) -> float:
+	if not ls.has("vol_fog"): return 0.0
+	var vf: Dictionary = ls.vol_fog
+	var d := float(vf.get("density", VOL_FOG_DEFAULTS.density))
+	var zi := int(vf.get("zone", VOL_FOG_DEFAULTS.zone))
+	if zi < 0: return d
+	var zones: Array = ls.get("fog_zones", [])
+	if zi >= zones.size() or is_nan(s) or count <= 0: return 0.0
+	return d * fog_zone_weight(zones[zi], s, count, closed)
+
+## The fixed volumetric fog settings of LIGHT_SCENE entry `ls` (VOL_FOG_DEFAULTS; apply_post): albedo, emission,
+## anisotropy, length, detail spread, ambient inject, temporal reprojection, the pool lights' scattering gain
+## (TrackLights.vol_gain); the mirror's open-road copy without volumetric fog (mirror_open_env) while "vol_fog" is
+## set, else none (and the environment's volumetric fog off). The density follows the place (apply_haze).
+func apply_vol_settings(ls: Dictionary) -> void:
+	if not ls.has("vol_fog") or track_name == "":
+		if env.volumetric_fog_enabled: env.volumetric_fog_enabled = false
+		mirror_open_env = null; TrackLights.vol_gain = 1.0
+		return
+	var vf: Dictionary = VOL_FOG_DEFAULTS.duplicate(); vf.merge(ls.vol_fog, true)
+	env.volumetric_fog_albedo = vf.albedo; env.volumetric_fog_emission = vf.emission
+	env.volumetric_fog_emission_energy = float(vf.emission_energy); env.volumetric_fog_anisotropy = float(vf.anisotropy)
+	env.volumetric_fog_length = float(vf.length); env.volumetric_fog_detail_spread = float(vf.detail_spread)
+	env.volumetric_fog_ambient_inject = float(vf.ambient_inject); env.volumetric_fog_gi_inject = 0.0
+	env.volumetric_fog_sky_affect = 0.0
+	env.volumetric_fog_temporal_reprojection_enabled = float(vf.temporal) > 0.0
+	env.volumetric_fog_temporal_reprojection_amount = clampf(float(vf.temporal), 0.5, 0.99)
+	TrackLights.vol_gain = float(vf.lamp_energy)
+	mirror_open_env = env.duplicate(); mirror_open_env.volumetric_fog_enabled = false
+	if mirror_env != null: mirror_env.volumetric_fog_enabled = false
 
 ## Weight 0 ... 1 of a fog zone {"from", "to", "fade", "fade_in", "fade_out"} at fractional segment s: 1 inside
 ## from ... to (inclusive; on a closed track of `count` nodes the zone wraps over the end when from > to), smoothstep
@@ -568,8 +637,8 @@ func apply() -> void:
 	env.ambient_light_color = ls.get("ambient_color", AMBIENT_COLOR)
 	sun.light_energy = fin.y
 	sun.light_color = ls.get("sun_color", Color.WHITE)
-	if mirror_env != null:
-		mirror_env.ambient_light_energy = env.ambient_light_energy; mirror_env.ambient_light_color = env.ambient_light_color
+	for me: Environment in [mirror_env, mirror_open_env]:
+		if me != null: me.ambient_light_energy = env.ambient_light_energy; me.ambient_light_color = env.ambient_light_color
 	car_sun()
 	apply_post()
 	if ambient_label != null:
@@ -604,6 +673,7 @@ func set_tunnel_dark(dark: float) -> void:
 	tunnel_dark = dark
 	env.ambient_light_energy = tunnel_ambient(ambient_track, dark, tunnel_amb_min)
 	if mirror_env != null: mirror_env.ambient_light_energy = env.ambient_light_energy
+	if mirror_open_env != null: mirror_open_env.ambient_light_energy = env.ambient_light_energy
 
 ## Sun shadow: soft (SUN_SOFT_* blur × softness, sun angle in degrees) or the old hard values (SUN_SHADOW_*, angle 0).
 func set_soft_shadows(on: bool, softness: float, angle: float) -> void:
@@ -812,11 +882,13 @@ func add_shadow_min_control(box: VBoxContainer) -> void:
 
 ## Game panel, light group below "Light glow" (Reloaded only): "Bloom" slider 0 ... BLOOM_K_MAX (default 1, --bloom=<k>)
 ## × the track's bloom (glow intensity, 0 = glow off) and "Haze" slider 0 ... HAZE_K_MAX (default 1, --haze=<k>)
-## × the track's haze density (0 = fog off); applied at once (apply_post).
+## × the track's haze density (0 = fog off) and "Volumetric fog" 0 ... VOL_FOG_K_MAX (default 1, --volfog=<k>) × the
+## LIGHT_SCENE vol_fog density (0 = off; tracks without vol_fog: none); applied at once (apply_post).
 func add_post_controls(box: VBoxContainer) -> void:
 	for a in OS.get_cmdline_user_args():
 		if a.begins_with("--bloom="): bloom_k = clampf(float(a.substr(8)), 0.0, BLOOM_K_MAX)
 		if a.begins_with("--haze="): haze_k = clampf(float(a.substr(7)), 0.0, HAZE_K_MAX)
+		if a.begins_with("--volfog="): volfog_k = clampf(float(a.substr(9)), 0.0, VOL_FOG_K_MAX)
 	var mk := func(lo: float, hi: float, v: float, tip: String, on_change: Callable) -> Label:
 		var l := Label.new(); l.add_theme_font_size_override("font_size", 13)
 		l.add_theme_color_override("font_color", Color(1, 0.85, 0.3))
@@ -833,4 +905,7 @@ func add_post_controls(box: VBoxContainer) -> void:
 	haze_label = mk.call(0.0, HAZE_K_MAX, haze_k,
 		"Distance haze (depth fog) × the track's density, in the colour of the horizon at the skyline;\n0 = off. The horizon picture itself is not fogged",
 		func(v: float) -> void: haze_k = v; apply_post())
+	volfog_label = mk.call(0.0, VOL_FOG_K_MAX, volfog_k,
+		"Volumetric fog near the camera (glowing mist around the lamps) × the track's density;\n0 = off. Only on tracks with a vol_fog entry (TR3); not in the rear-view mirror",
+		func(v: float) -> void: volfog_k = v; apply_post())
 	apply_post()

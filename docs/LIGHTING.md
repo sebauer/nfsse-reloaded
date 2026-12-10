@@ -441,6 +441,39 @@ about 60 m would leave the upper forest clear, one at 100 m would fog the platea
 the fogged point, not the camera's, so it would add a different look (mist lying in the valley seen from the
 heights, mountain tops clear above it from below); possible later as a complement, not as a replacement.
 
+**Volumetric fog** (2026-12-10, TR3 only): Godot's froxel fog (`Environment.volumetric_fog_*`, Forward+) around the
+camera, so the street lamps stand in glowing bells of mist. LIGHT_SCENE `"vol_fog"` (fields and defaults:
+`VOL_FOG_DEFAULTS`); without it `volumetric_fog_enabled` stays false (checked for every entry by
+`verify/fog_zones.gd`). Per frame in `apply_haze`:
+
+    volumetric density = vol_fog.density × weight of fog_zones[vol_fog.zone] at the camera (fog_zone_weight,
+                         the same ramps; zone -1 = everywhere) × "Volumetric fog" (volfog_k, 0 ... 3, --volfog=<k>)
+    volumetric_fog_enabled = density > 0
+
+TR3: `{zone 1 (the valley), density 0.004, anisotropy 0.3, length 72 m, ambient_inject 0.2, lamp_energy 8}`, so it
+comes in with the valley mist from 770 (weight 0.08 at the hairpin's start 794) and is full from the forest edge
+(860) to the start (10), 0 on the heights. TR3 T has its own entry (a variant's `vol_fog` replaces the track's as a
+whole) with `lamp_energy` 3: the dark scene made the bells a bright yellow wall at 8 (+47 % picture luma).
+Fixed: albedo white, no emission, `gi_inject` 0, `sky_affect` 0 (the horizon picture stays clean), temporal
+reprojection 0.9, detail spread 2.
+
+Lights in it (`light_volumetric_fog_energy`): pool lights = class `"vol"` (default 1.0) × `TrackLights.vol_gain` (=
+`lamp_energy`); the car's low beams `CarLights.HEAD_VOL_FOG` 0.15 and the rear light `REAR_VOL_FOG` 0.3 (at Godot's
+1.0 the beams made a bright wall in front of the car that drowned the lamps); the sun 0 (`build`). The pool's fades
+(FADE_TIME, distance fade) also fade the bells, so nothing pops at the pool's edge.
+
+With the exponential haze: Godot adds both (the volumetric part only within `length`). The density is kept low
+(0.004 next to the haze's 0.010) and the lamps' scattering carries the look; the haze is unchanged. Picture luma at
+TR3 segment 900 (chase view, standing): 0.297 without, 0.317 with (+7 %; rock +11 %, road +3 %): a little brighter
+near the lamps, not denser. TR3 T: 0.128 -> 0.154 (+21 %, warm glow around the lamps).
+
+Mirror: never shows it (`mirror_open_env`, a copy of the environment without volumetric fog that `main.gd
+_update_mirror` uses outside tunnels while a `vol_fog` scene is loaded; the tunnel copy `mirror_env` has it off
+too; both get the haze / ambient updates). Cockpit probe: own environment, unaffected.
+
+Cost (1600 × 900, vsync off, `--print-fps`, standing, M4 Pro, noisy): TR3 segment 900 3.2 ms without, 3.4 ... 4.1 ms
+with (two runs); segment 930 2.9 / 3.1 ms; TR3 T 900 3.0 / 3.2 ms. At 120 Hz no visible drop.
+
 ### 1.7 Texture variants (T, R) and their light
 
 The game has up to three more texture sets per track (toolkit docs/FORMATS.md "Track texture families"): `T01`, the
@@ -878,7 +911,13 @@ Values per track: section 3.3.
 | Zone density | `fog_zones[i].haze` | - (missing = the track's haze) | ≥ 0 per m | density inside the zone | × "Haze" | table | "Haze" label ("zone") |
 | Zone fade | `fog_zones[i].fade`, `.fade_in`, `.fade_out`, `FOG_ZONE_FADE_DEFAULT` | 30 segments (in / out = fade) | ≥ 0 (0 = hard step) | smoothstep blend before `from` (in) and after `to` (out) | about 6 m per segment on TR3 | table | `verify/fog_zones.gd` (continuity) |
 | Zone colour | `fog_zones[i].color` | none (keeps the track's colour) | Color (sRGB) | fog colour inside the zone, blended like the density | must suit the horizon at the skyline | table | screenshot towards the horizon |
-| Fog settings | `build` | exponential, `fog_sky_affect` 0, sun scatter 0, aerial perspective 0, height density 0, light energy 1 | - | horizon picture never fogged | - | code | - |
+| Fog settings | `build` | exponential, `fog_sky_affect` 0, sun scatter 0, aerial perspective 0, height density 0, light energy 1; sun `light_volumetric_fog_energy` 0 | - | horizon picture never fogged | - | code | - |
+| Volumetric fog | `LIGHT_SCENE.vol_fog`, `VOL_FOG_DEFAULTS`, `vol_density`, `apply_vol_settings` | off (only TR3, TR3 T; R inherits TR3's) | fields below | froxel fog near the camera, lamps glow in it (1.6 "Volumetric fog") | on top of the haze; mirror never | table | `verify/fog_zones.gd` section 4, screenshot `--volfog=0` vs 1 |
+| Vol. zone / density | `vol_fog.zone`, `.density` | -1, 0 (TR3: 1, 0.004) | zone index or -1; density ≥ 0 per m | density × that zone's weight | × "Volumetric fog" | table | label shows the density |
+| Vol. look | `vol_fog.albedo`, `.emission`, `.emission_energy`, `.anisotropy`, `.length`, `.detail_spread`, `.ambient_inject`, `.temporal` | white, black, 0, 0.2, 64 m, 2, 0, 0.9 (TR3: anisotropy 0.3, length 72, ambient_inject 0.2) | Godot's ranges | colour of the mist, forward scattering, reach, froxel spread, ambient lighting of the mist, temporal smoothing | length: beyond it only the haze; temporal: smoother, can ghost | table | screenshot |
+| Lamp scattering | `vol_fog.lamp_energy` (`TrackLights.vol_gain`) × class `"vol"` | 1 × 1 (TR3 8, TR3 T 3) | ≥ 0 | how bright the lamps' bells are | high on a dark scene: a bright wall | table | screenshot |
+| Car lamp scattering | `CarLights.HEAD_VOL_FOG`, `REAR_VOL_FOG` | 0.15, 0.3 | ≥ 0 | low beam / rear light cones in the mist | at 1.0 the beams drown the lamps | constant | screenshot |
+| "Volumetric fog" slider | `volfog_k`, `VOL_FOG_K_MAX`, `add_post_controls` | 1.0 | 0 ... 3 (step 0.05) | × density; 0 = off | - | panel, `--volfog=<k>` | label shows the density |
 
 ### 2.6 Car lights (car_lights.gd, main.gd)
 
@@ -1224,6 +1263,10 @@ and AL2 / AL22 T (the glow is centred near 93°). The other standard pictures sh
   (the light itself is 1 ... 2 px); a bigger far halo would need more weight on levels 5 ... 7 (also widens the near
   halos) or a size-independent bloom. Checked on one screenshot pair only (TR4 segment 300).
   The probe does not bloom; whether it is fogged is not checked. No volumetric fog (lamp cones), no height fog.
+  Volumetric fog only on TR3 (first values, 2026-12-10): not checked for flicker or ghosting while driving
+  (temporal reprojection 0.9); the bells are wide (they follow the pool lights' 22 m range and attenuation 1, so
+  near lamps merge into one glow); the car's pool-light shadow does not show as a streak in the mist in the
+  screenshots (shadows only from the nearest lamps; the volumetric fog uses Godot's light shadows where enabled).
   Zone fog only on TR3 (first guess, 2026-12-10); TR3 T's haze colour is set dark to hide the edge at its skyline
   treeline (section 3.5), to be judged in the game.
   Haze colour is one colour per track (the horizon's mean at the skyline): a picture whose skyline changes a lot
