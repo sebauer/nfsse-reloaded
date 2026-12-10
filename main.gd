@@ -2023,9 +2023,10 @@ func _update_mirror() -> void:
 	# 0x5adbc: in tunnels the game fills the mirror with one colour instead of drawing the horizon
 	var fill: Variant = TrackModes.mirror_fill(road, cam_seg) if road != null else null
 	if fill == null:
-		mirror_cam.environment = null
+		mirror_cam.environment = scene_light.mirror_open_env   # null (the world's) unless volumetric fog is on (SceneLight)
 	else:
-		if scene_light.mirror_env == null: scene_light.mirror_env = env.duplicate()
+		if scene_light.mirror_env == null:
+			scene_light.mirror_env = env.duplicate(); scene_light.mirror_env.volumetric_fog_enabled = false
 		var me := scene_light.mirror_env
 		me.background_mode = Environment.BG_COLOR; me.background_color = fill
 		me.ambient_light_energy = env.ambient_light_energy
@@ -2042,6 +2043,8 @@ func _tunnel_light(dt: float) -> void:
 		seg = road.track_segment(car.segment, p)
 		t = TrackModes.tunnel_amount(road, seg, p)
 		dark = TrackModes.tunnel_dark(road, seg, p)
+		# Reloaded: the haze of LIGHT_SCENE "fog_zones" follows the camera's place along the road (SceneLight.set_fog_pos)
+		scene_light.set_fog_pos(road.along_f(seg, p), road.count, road.closed)
 	scene_light.set_tunnel_dark(dark)
 	# lights of animated sprites (TR4's fire barrels) follow the frame the sprite shows (_animate_props)
 	track_lights.race_clock = race_start.clock; track_lights.anim_on = animated_props

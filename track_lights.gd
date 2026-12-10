@@ -174,6 +174,13 @@ static var distance := 1.0        # "Light distance" (--lightdistance=<k or m>):
 static var shadow_count := 8      # "Car shadows from lights" (--lightshadows=<n>, 0 ... SHADOW_MAX, 0 = off)
 static var shadow_min := SHADOW_MIN_SCORE   # "Light shadow threshold" (--lightshadowmin=<f>, 0 ... SHADOW_MIN_MAX)
 static var shadow_opacity := 0.8  # "Light shadow opacity" (--lightshadowopacity=<f>, 0 ... 1)
+static var vol_gain := 1.0        # SceneLight LIGHT_SCENE vol_fog "lamp_energy": × each class's "vol" = the pool light's
+								  # light_volumetric_fog_energy (only seen where the scene has volumetric fog)
+
+static var vol_near := VOL_NEAR_NONE  # SceneLight vol_fog "lamp_near" / "lamp_far": the bell (light_volumetric_fog_energy)
+static var vol_far := VOL_FAR_NONE    # of a lamp fades out from vol_near to vol_far m, so it never meets the fog's length
+const VOL_NEAR_NONE := 1.0e6
+const VOL_FAR_NONE := 2.0e6
 
 static func fade_near() -> float: return FADE_NEAR * distance
 static func fade_far() -> float: return FADE_FAR * distance
@@ -212,6 +219,7 @@ var shadow_w := PackedFloat32Array()   # car shadow fade weight of each pool lig
 var shadow_lamp := PackedInt32Array()  # the lamp the pool light's shadow belongs to (-1 = none)
 var shadow_on := {}                    # pool index -> true: holds a car shadow (fading in or full)
 var shadow_score := PackedFloat32Array()   # car_shadows: contribution at the car per pool light (verify)
+var pool_vol := PackedFloat32Array()   # light_volumetric_fog_energy set on each pool light (set only when it changes)
 var shadows := 0                       # pool lights with shadow_enabled after the last car_shadows
 var max_shadows := 0
 
@@ -228,6 +236,7 @@ func _ready() -> void:
 	pool_lamp.resize(POOL_SIZE); pool_lamp.fill(-1)
 	pool_w.resize(POOL_SIZE)
 	shadow_w.resize(POOL_SIZE); shadow_lamp.resize(POOL_SIZE); shadow_lamp.fill(-1); shadow_score.resize(POOL_SIZE)
+	pool_vol.resize(POOL_SIZE); pool_vol.fill(1.0)        # Godot's default light_volumetric_fog_energy
 
 ## Loads the lamps of `r`'s track (none for the test ground or a track without lights/ files). `v`: the texture
 ## variant (main.gd variant: "", "T", "R"); a group's "variant_rgb" {"<V>": [r, g, b]} replaces its "rgb" there (TR6 T:
@@ -442,6 +451,10 @@ func update(cam: Camera3D, seg: int, tunnel: float, dt: float) -> void:
 			var gain := strength * lerpf(float(cls.get("outside", OUTSIDE_GAIN)), 1.0, inside)
 			e = float(cls.energy) * gain * lamp_gain[li] * pool_w[p] * fade * _flicker(cls, li) * anim_gain(li)
 			if lamp_anim[li] >= 0: l.light_color = anim_color(li)     # a frame table with colours: the frame's
+			var ve := float(cls.get("vol", 1.0)) * vol_gain           # scattering in the volumetric fog (SceneLight vol_fog)
+			ve *= 1.0 - smoothstep(vol_near, vol_far, cp.distance_to(lamp_pos[li]))   # the bell fades before the fog's end
+			if pool_vol[p] != ve:
+				pool_vol[p] = ve; l.light_volumetric_fog_energy = pool_vol[p]
 		if not is_finite(e): e = 0.0
 		l.light_energy = e
 		l.visible = e > 0.0005
