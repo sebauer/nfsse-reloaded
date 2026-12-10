@@ -10,6 +10,8 @@ extends SceneTree
 #     on the inside; brake: a car 8 m ahead brakes hard for 1 s.
 #   slow (--case=slow, reported): real, pushable cars much slower than the AI or standing ahead of it (one on its line;
 #     two side by side with room beside them; two with a gap too narrow between them): does it go round early and clean?
+#   crest (--case=crest, reported): no magic sight. A real standing or slow car on the AI's line just behind a crest and
+#     on an open rise: from where the AI sees it, and what happens then. --tac-seeall: as before the sight check.
 #   --settle=<n>: the ticks the AI drives alone before a case (30): the same cases in another phase of the decisions
 #     (real --real-many at 28 / 30 / 32 gives 315 runs and the run-to-run spread).
 # The other car's pace: the AI's own speed at each node from a run alone, x PACE.
@@ -24,6 +26,7 @@ var settle := 30                    # ticks the AI drives alone before a case st
 var pbs: Dictionary
 var road: TrackRoad
 var usec := 0; var usec_max := 0; var decs := 0
+var sight := [0, 0, 0, 0]          # sight checks (cars x ticks), of them not in sight, of those known from memory, usec of the checks
 var pass_only := ""
 var real_trace := false
 var spreads: Array = []; var case_med: Array = []   # (outcome)
@@ -139,11 +142,21 @@ func _init() -> void:
 		_slow("AL1 380 at 40 m/s, two standing cars side by side, 4 m of road free on their left", 380, 40.0, [[150.0, -2.6, 0.0], [150.0, -0.2, 0.0]])
 		_slow("AL1 380 at 40 m/s, two cars at 15 m/s side by side, 4 m of road free on their left", 380, 40.0, [[150.0, -2.6, 15.0], [150.0, -0.2, 15.0]])
 		_slow("AL1 380 at 40 m/s, two standing cars with a gap 0.5 m too narrow between them, room on their left", 380, 40.0, [[150.0, -1.9, 0.0], [150.0, 1.4, 0.0]])
+	if only == "crest":
+		# no magic sight (owner 2026-12-10): a car on the AI's line just behind a crest, the AI from 300 m before it at
+		# its own pace; and the same car where the road shows it from afar. [track, the car's node, what]
+		for c: Array in [["AL1", 357, "behind a crest on a straight (a standing car there is in sight from 48 m)"], ["AL1", 1588, "behind a crest on a straight (48 m)"],
+				["AL2", 688, "behind a crest on a straight (54 m)"], ["AL1", 405, "on an open rise (in sight from more than 300 m)"]]:
+			road = TrackRoad.load_json("res://tracks/%s/%s_road.json" % [c[0], c[0]])
+			for vc: float in [0.0, 15.0]:
+				_slow("%s, %s car at node %d %s" % [c[0], "a standing" if vc == 0.0 else "a 15 m/s", c[1], c[2]], int(c[1]) - 50, 0.0, [[300.0, 0.0, vc]])
+		road = TrackRoad.load_json("res://tracks/AL1/AL1_road.json")
 	if only in ["", "weave"]: ok = _weave() and ok
 	if only in ["", "beside"]:
 		for s: float in [-1.0, 1.0]: ok = _beside(s) and ok
 	if only in ["", "brake"]: ok = _brake() and ok
 	print("invariant (a path's own bend never limits the speed below the free run's where the line leaves grip): %d decisions, broken by the taken candidate on %d (at most %.1f m/s below), by any candidate on %d; a bend paid for in a corner without grip left: %d (at most %.1f m/s); the taken path leaves the tarmac on %d (at most %.2f m)" % [AiTactics.inv_dec, AiTactics.inv_run, AiTactics.inv_max, AiTactics.inv_any, AiTactics.inv_paid, AiTactics.inv_paid_max, AiTactics.inv_off, AiTactics.inv_off_max])
+	print("sight: %d checks (cars x ticks), the car not in sight on %d (%.1f %%), of those still known from memory %d; %.1f us per check" % [sight[0], sight[1], 100.0 * sight[1] / maxf(sight[0], 1), sight[2], float(sight[3]) / maxf(sight[0], 1)])
 	print("CPU per decision: mean %.0f us, max %d us (%d decisions)" % [float(usec) / maxf(decs, 1), usec_max, decs])
 	if args.has("--check"): print("ai_tactics: %s" % ("PASS" if ok else "FAIL")); quit(0 if ok else 1)
 	else: quit()
@@ -201,7 +214,9 @@ func _run(ai: AiDriver, pups: Array, script: Callable, until: Callable, max_t: i
 				st.changes += 1; last = tac.cand_run; st.ran = str(st.get("ran", "")) + " " + last
 			if tac.in_way != null and tac.cap < c.v_long + 0.3: st.follow_ticks += 1
 		if until.is_valid() and until.call(ai, pups): st.done = true; break
-	if tac != null: usec += tac.decide_sum_usec; usec_max = maxi(usec_max, tac.decide_max_usec); decs += tac.decisions
+	if tac != null:
+		usec += tac.decide_sum_usec; usec_max = maxi(usec_max, tac.decide_max_usec); decs += tac.decisions
+		sight[0] += tac.sight_checks; sight[1] += tac.sight_hidden; sight[2] += tac.sight_recalled; sight[3] += tac.sight_usec
 	st.recoveries = ai.recoveries
 	return st
 
@@ -621,7 +636,7 @@ func _slow(what: String, node: int, v0: float, specs: Array) -> void:
 			qc.pos += Vector2(sin(hq), cos(hq)) * (f0 - floorf(f0)) * ai.slen[road.node(int(f0))]
 			qc.segment = road.track_segment(qc.segment, qc.pos); qc.place_on_road(); qc.prev_pos = qc.pos
 		var tac := ai.rc as AiTactics
-		var m := {first = INF, at_rear = INF, side_min = INF, jump = 0.0, last = NAN, serial = -1, brake = 0, cap_min = INF, v_hit = 0.0}
+		var m := {first = INF, at_rear = INF, side_min = INF, jump = 0.0, last = NAN, serial = -1, brake = 0, cap_min = INF, v_hit = 0.0, seen = INF, v_seen = 0.0}
 		var scr := func(t: int, a: AiDriver, ps: Array) -> void:
 			var gap := INF; var side := INF
 			var al := road.lateral(a.car.segment, a.car.pos)
@@ -640,6 +655,7 @@ func _slow(what: String, node: int, v0: float, specs: Array) -> void:
 					var ww := AiRacecraft._half(a.car, road).x + AiRacecraft._half(ps[0].car, road).x
 					var pd := float(c.d[k])
 					m.mid = [ww - absf(pd - minf(la, lb)), ww - absf(maxf(la, lb) - pd), 2.0 * ww - absf(la - lb)]
+			if m.seen == INF and not tac.obs.is_empty() and gap < INF: m.seen = gap; m.v_seen = a.car.v_long
 			if gap > 0.0 and gap < INF:
 				if tac.plan == AiRacecraft.Plan.PASS and m.first == INF: m.first = gap
 				if tac.cand_serial != m.serial:
@@ -663,10 +679,10 @@ func _slow(what: String, node: int, v0: float, specs: Array) -> void:
 			return true, 40 * 30)
 		contact_hook = Callable()
 		if m.has("mid") and rows.is_empty(): print("     the path through the gap between the two cars (candidate RL; the gap is %.2f m narrower than the AI): %.2f m inside the left car, %.2f m inside the right one" % [m.mid[2], m.mid[0], m.mid[1]])
-		rows.append([st.ticks / 30.0 if st.done else INF, st.contacts, st.jmax, m.v_hit, st.vmin, m.first, m.at_rear, m.side_min, m.jump, m.brake, st.shoulder, ai.spins + st.recoveries + st.crashes, st.changes])
-	print("     per start: time to 15 m past / contacts / impulse max (AI speed then) / AI v min / bumper gap when a path past first ran / side gap at the first rear / side gap min alongside / largest score jump on the way / brake ticks behind / shoulder ticks / spins + recoveries + crashes / candidate changes")
+		rows.append([st.ticks / 30.0 if st.done else INF, st.contacts, st.jmax, m.v_hit, st.vmin, m.first, m.at_rear, m.side_min, m.jump, m.brake, st.shoulder, ai.spins + st.recoveries + st.crashes, st.changes, m.seen, m.v_seen])
+	print("     per start: first seen at a bumper gap of (AI speed then) / time to 15 m past / contacts / impulse max (AI speed then) / AI v min / bumper gap when a path past first ran / side gap at the first rear / side gap min alongside / largest score jump on the way / brake ticks behind / shoulder ticks / spins + recoveries + crashes / candidate changes")
 	for row: Array in rows:
-		print("       %s / %d / %.2f (%.1f m/s) / %.1f m/s / %s / %s / %s / %.1f m / %d / %d / %d / %d" % [("%.2f s" % row[0]) if row[0] < INF else "NOT past", row[1], row[2], row[3], row[4],
+		print("       %s / %s / %d / %.2f (%.1f m/s) / %.1f m/s / %s / %s / %s / %.1f m / %d / %d / %d / %d" % [("%.1f m (%.1f m/s)" % [row[13], row[14]]) if row[13] < INF else "never", ("%.2f s" % row[0]) if row[0] < INF else "NOT past", row[1], row[2], row[3], row[4],
 			("%.1f m" % row[5]) if row[5] < INF else "never", ("%.2f m" % row[6]) if row[6] < INF else "-", ("%.2f m" % row[7]) if row[7] < INF else "-", row[8], row[9], row[10], row[11], row[12]])
 
 const REAL_STARTS := [[0.0, 0.0, 0.0], [7.0, 0.0, 0.0], [-7.0, 0.0, 0.0], [0.0, 1.5, 0.0], [0.0, 0.0, 0.6]]   # gap + m, the car slower by m/s, the car's lateral + m

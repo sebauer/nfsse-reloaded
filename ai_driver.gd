@@ -1930,7 +1930,8 @@ func _leg_ok(dir: int, start := false) -> bool:
 		elif lat < -road.verge_l[n] + TURN_EDGE or lat > road.verge_r[n] - TURN_EDGE: return false
 	return true
 
-## A car arriving from behind (racecraft's cars on this road) that would be here within TURN_YIELD_T: wait.
+## A car arriving from behind (racecraft's cars on this road) that would be here within TURN_YIELD_T: wait. With the
+## rebuilt tactics only a car the AI can see (AiTactics.sees: no magic sight).
 func _turn_yield() -> bool:
 	var f := car_f()
 	var h := road.heading[road.node(car.segment)]
@@ -1941,6 +1942,7 @@ func _turn_yield() -> bool:
 		if d >= 0.0: continue
 		var vc := CarCollision._vel(c).dot(fw)
 		if vc < TURN_YIELD_V: continue
+		if rc is AiTactics and not AiTactics.sees(self, c): continue
 		var gap := -d - car.crash.half.z - c.crash.half.z
 		if gap / vc < TURN_YIELD_T: return true
 	return false

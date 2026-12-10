@@ -28,6 +28,9 @@ const TIE_OVERLAP := 3.5           # m a path lies inside a car beside it at whi
 const PRED_LAT_T := 1.0            # s over which another car's lateral speed fades out in the prediction
 const PRED_FILTER := 0.1           # per tick: filter of another car's measured acceleration
 const MAX_SIDES := 3               # cars a candidate chooses a side of (the nearest; CPU only)
+const SIGHT_MEMORY := 1.5          # s a car that went out of sight stays known, at its last seen state driven on (the time after
+                                   # which the prediction of a human driver's place across the road is off by a car's width:
+                                   # owner's logs 1.0 ... 1.6 m after 1 s, 2.0 ... 2.9 m after 2 s)
 const PATH_BRAKE := 0.8            # share of the braking a path's curve limit is braked down to with (as AiRacecraft._path_cap's)
 # inherited and used: FOLLOW_GAP, FOLLOW_REACT, FOLLOW_BRAKE (the follow speed), MOVE_GRIP (lateral budget of a move),
 # LOOK_BEHIND, LAT_JUMP (a reset is no lateral speed)
@@ -51,6 +54,11 @@ var decide_usec := 0               # time of the last decision (CPU check)
 var decide_max_usec := 0
 var decisions := 0
 var decide_sum_usec := 0
+var known := {}                    # CarModel -> its obs entry when last in sight (driven on while it is out of sight, _recall)
+var sight_hidden := 0              # ticks x cars in reach but not in sight (checks) ...
+var sight_recalled := 0            # ... of them still known from memory
+var sight_checks := 0              # sight checks (cars x ticks)
+var sight_usec := 0                # ... and their time (with `stats`)
 
 # --- the frame of a decision ---
 var g_n := 0
@@ -97,12 +105,12 @@ var g_vfree := PackedFloat32Array() # the speed of the AI's free run at node k (
 
 func reset() -> void:
 	super.reset()
-	_drop()
+	_drop(); known.clear()
 	cands.clear(); cand_run = ""; cand_best = ""; cand_margin = 0.0; in_way = null
 
 func placed() -> void:
 	super.placed()
-	_drop()
+	_drop(); known.clear()
 
 func _drop() -> void:
 	p_d = PackedFloat32Array(); p_k = PackedFloat32Array(); run_sides.clear(); _pp = {}
@@ -143,6 +151,7 @@ func update(ai: AiDriver) -> void:
 
 var _last_way: CarModel = null
 var force := ""                    # test hook (verify/ai_tactics.gd): the candidate with this id is taken whenever it exists
+static var see_all := OS.get_cmdline_user_args().has("--tac-seeall")  # comparison runs: every car in reach is seen (as before the sight check)
 static var no_end := OS.get_cmdline_user_args().has("--tac-noend")  # comparison runs: the score without the end speed's value
 static var stats := false          # verify runs: count the decisions whose path breaks the invariant (see _cand)
 static var inv_dec := 0            # decisions counted
@@ -156,8 +165,10 @@ static var inv_off_max := 0.0
 static var dbg_live := OS.get_cmdline_user_args().has("--dbg-live")   # a line per car ahead every tick (verify runs)
 static var trace := OS.get_cmdline_user_args().has("--tac-trace")   # a line every 3 ticks (verify runs)
 
-## Perception: every other car in reach, as the old racecraft measured it (places from TrackRoad.along_f, the lateral
-## speed from the change of the lateral place, the acceleration filtered).
+## Perception: every other car in reach that the AI can see (sees: a clear line from its eye to that car; owner
+## 2026-12-10 "no magic sight"), as the old racecraft measured it (places from TrackRoad.along_f, the lateral speed
+## from the change of the lateral place, the acceleration filtered). A car that went out of sight stays known for
+## SIGHT_MEMORY where it would be by now (_recall), then it is forgotten. Everything else here works on `obs` only.
 func _see(ai: AiDriver) -> void:
 	obs.clear()
 	var car := ai.car; var road := ai.road
@@ -173,7 +184,15 @@ func _see(ai: AiDriver) -> void:
 		var p := CarCollision._pos(c)
 		var fa := road.along_f(c.segment, p)
 		var d := _dist(ai, fme, fa)
-		if d > reach or d < -LOOK_BEHIND: continue
+		if d > reach or d < -LOOK_BEHIND: known.erase(c); continue
+		var t0 := Time.get_ticks_usec() if stats else 0
+		var in_sight := see_all or sees(ai, c)
+		if stats: sight_usec += Time.get_ticks_usec() - t0
+		sight_checks += 1
+		if not in_sight:
+			sight_hidden += 1
+			_recall(ai, c, fme)
+			continue
 		var h := road.heading[road.node(c.segment)]
 		var vel := CarCollision._vel(c)
 		var vo := vel.dot(Vector2(sin(h), cos(h)))
@@ -193,9 +212,52 @@ func _see(ai: AiDriver) -> void:
 		var slope := (_line_at(ai, fo + 0.5) - l0) / maxf(0.5 * ai.slen[road.node(int(floorf(fo)))], 0.1)
 		var df := fa - fme
 		if road.closed: df = wrapf(df, -road.count * 0.5, road.count * 0.5)
-		obs.append({car = c, f = fo, df = df, d = d, lat = lat, v = vo, vlat = vlat, vrel = vlat - slope * vo, line0 = l0, acc = acc, hw = ho.x, hl = ho.y,
-			gap = absf(d) - _hl - ho.y, kind = kinds.get(c, Kind.RACER)})
+		var o := {car = c, f = fo, df = df, d = d, lat = lat, v = vo, vlat = vlat, vrel = vlat - slope * vo, line0 = l0, acc = acc, hw = ho.x, hl = ho.y,
+			gap = absf(d) - _hl - ho.y, kind = kinds.get(c, Kind.RACER),
+			seen = _ticks, fa = fa, v0 = vo, pace = vo / maxf(ai.target_at(fo), 1.0), fade = absf(vlat - slope * vo) / (PRED_LAT_T * CarModel.TICK)}
+		known[c] = o
+		obs.append(o)
 	_fme = fme
+
+## Line of sight: from the AI's eye (its car's eye height, PBS 0x36c) to the top of the other car's body, its middle or
+## either side, clear of the road and of the hard walls beside it (TrackRoad.sight_clear). The same in every direction
+## (mirrors); a car beside the AI has nothing between.
+static func sees(ai: AiDriver, c: CarModel) -> bool:
+	var r := ai.road; var me := ai.car                      # (CarModel.height: the car's own height, on the road's plane when it drives)
+	var pm := CarCollision._pos(me); var pc := CarCollision._pos(c)
+	var eye := Vector3(pm.x, (me.crash_pos.y if me.crashed else me.height) + float(me.pbs.get("menu_36c", 0.9)), pm.y)
+	var top := Vector3(pc.x, (c.crash_pos.y if c.crashed else c.height) + 2.0 * c.crash.half.y, pc.y)
+	if r.sight_clear(me.segment, eye, c.segment, top): return true
+	var side := Vector3(-cos(c.heading), 0.0, sin(c.heading)) * c.crash.half.x
+	return r.sight_clear(me.segment, eye, c.segment, top + side) or r.sight_clear(me.segment, eye, c.segment, top - side)
+
+## A car out of sight: known for SIGHT_MEMORY from when it was last seen, where it would be by now: its entry of then
+## driven on a tick as the prediction drives a car (pred_speed along the road; beside the racing line, its lateral speed
+## against the line fading within PRED_LAT_T). The AI's own memory of what it saw, nothing about what the car did.
+func _recall(ai: AiDriver, c: CarModel, fme: float) -> void:
+	if not known.has(c): return
+	var o: Dictionary = known[c]
+	if _ticks - int(o.seen) > roundi(SIGHT_MEMORY * CarModel.TICK): known.erase(c); return
+	sight_recalled += 1
+	var road := ai.road
+	var v: float = o.v
+	if v >= 0.0: v = pred_speed(v, o.acc, 1.0 / CarModel.TICK, o.v0, o.pace, ai.target_at(o.f))
+	var m := CarModel.POS_SCALE * v / CarModel.TICK
+	var fa: float = _f_ahead(ai, o.fa, m) if m >= 0.0 else float(o.fa) + m / maxf(ai.slen[road.node(int(floorf(o.fa)))], 0.1)
+	var u: float = float(o.lat) - float(o.line0) + CarModel.POS_SCALE * float(o.vrel) / CarModel.TICK
+	var l0 := _line_at(ai, fa)
+	var slope := (_line_at(ai, fa + 0.5) - l0) / maxf(0.5 * ai.slen[road.node(int(floorf(fa)))], 0.1)
+	var df := fa - fme
+	if road.closed: df = wrapf(df, -road.count * 0.5, road.count * 0.5)
+	o.v = v; o.fa = fa; o.f = fa; o.df = df; o.d = _dist(ai, fme, fa); o.gap = absf(float(o.d)) - _hl - float(o.hl)
+	o.vrel = move_toward(o.vrel, 0.0, o.fade); o.line0 = l0; o.lat = l0 + u; o.vlat = float(o.vrel) + slope * v
+	obs.append(o)
+
+## A predicted car's speed a time dt on: its speed plus its measured acceleration, between what the road asks of a car
+## at its pace (`prof`: the AI's own target there; `pace`: that car's speed against it when seen, v0): it brakes for a
+## corner, it does not out-accelerate the road.
+static func pred_speed(v: float, acc: float, dt: float, v0: float, pace: float, prof: float) -> float:
+	return clampf(v + acc * dt, minf(v0, minf(pace, 1.0) * prof), maxf(pace, 1.0) * prof)
 
 var _fme := 0.0
 var _p_now := 0.0                 # the running reference at the car (a wall never pushes the path away from it)
@@ -552,7 +614,7 @@ func _predict(_ai: AiDriver) -> void:
 		for k in range(1, STEPS + 1):
 			if v >= 0.0:
 				var p := g_prof[_k_of(x)]
-				v = clampf(v + float(o.acc) * STEP_T, minf(float(o.v), minf(pace, 1.0) * p), maxf(pace, 1.0) * p)
+				v = pred_speed(v, o.acc, STEP_T, o.v, pace, p)
 			x += CarModel.POS_SCALE * v * STEP_T
 			px[k] = x; pv[k] = v
 			var kk := _k_of(x)

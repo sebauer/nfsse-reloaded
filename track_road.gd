@@ -170,6 +170,36 @@ func height(seg: int, p: Vector2) -> float:
 	var pl := plane(seg)
 	return (pl.d - pl.normal.x * p.x - pl.normal.z * p.y) / pl.normal.y
 
+## Is the straight line from a to b (Reloaded axes, y up; a near segment sa, b near sb) clear of the road and of the
+## solid things beside it? Checked where the line passes each node between the two (no ray cast: about 6 m apart):
+## not under the road surface there (a crest, a dip; beyond the invisible wall the ground is taken as level with the
+## road at the wall), and not beyond the invisible wall on a side whose wall is hard (node +5 wall type 0: rock, a
+## tunnel's side, concrete). A fence or guard rail (the other wall types) and open ground do not hide anything.
+func sight_clear(sa: int, a: Vector3, sb: int, b: Vector3) -> bool:
+	var dn := sb - sa
+	@warning_ignore("integer_division")
+	if closed: dn = posmod(dn + count / 2, count) - count / 2
+	if dn < 0: return sight_clear(sb, b, sa, a)
+	var ab := b - a
+	for k in range(1, dn + 1):
+		var n := node(sa + k)
+		var p0 := pos[n]; var h := heading[n]
+		var sh := sin(h); var ch := cos(h)
+		var den := ab.x * sh + ab.z * ch                    # the line's advance along the road here
+		if den < 1e-3: continue
+		var t := ((p0.x - a.x) * sh + (p0.z - a.z) * ch) / den
+		if t <= 0.0 or t >= 1.0: continue
+		var lat := (a.x + ab.x * t - p0.x) * -ch + (a.z + ab.z * t - p0.z) * sh
+		if lat < -barrier_l[n]:
+			if fence_l[n] == 0: return false
+			lat = -barrier_l[n]
+		elif lat > barrier_r[n]:
+			if fence_r[n] == 0: return false
+			lat = barrier_r[n]
+		var r := right[n]
+		if a.y + ab.y * t < p0.y + lat * r.y / maxf(sqrt(r.x * r.x + r.z * r.z), 0.1): return false
+	return true
+
 ## Heading difference between this node and the next, radians, wrapped.
 func heading_step(seg: int) -> float:
 	return wrapf(heading[node(seg + 1)] - heading[node(seg)], -PI, PI)
