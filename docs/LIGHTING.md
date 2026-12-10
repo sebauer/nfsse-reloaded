@@ -1222,7 +1222,8 @@ Bloom: `GLOW_INTENSITY` 0.8 on every track (no `bloom` entry yet). Haze density 
 |---|---|---|---|---|
 | AL1, AL2, AL22, AL3 | 0 | - | (#174715, #17293b, #17293b, #3a4b6e) | skyline = dark forest / lake band: haze would only darken the distance |
 | CY1, TR2 | 0 | - | (#4e5724, #374a17) | dark green ground band |
-| CL1, CL2, CL3 | 0.0006 | 6 % / 26 % | #8999ae, #8a8478, #beab80 | default |
+| CL1, CL2 | 0.0006 | 6 % / 26 % | #8999ae, #8a8478 | default |
+| CL3 | 0.0006 + zones: coast 0.003, lighthouse 0.005 | coast 26 % / 78 %, lighthouse 39 % / 92 % | #beab80 (sampled) | sea mist on the coast; zone fog below |
 | CY2, CY3 | 0.0006 | 6 % / 26 % | #707478, #77706e | default |
 | TR1, TR5 | 0.0006 | 6 % / 26 % | #df781f, #dd9457 (desert) | default, dusty |
 | TR6, TR7 | 0.0006 | 6 % / 26 % | #9a8580, #484b4e | default |
@@ -1265,6 +1266,27 @@ of it (a visible edge, screenshot 2026-12-10 segment 990). Since 2026-12-10 TR3 
 the price is a darker mist overall (it reads more as dusk than as white fog). Not compared with the game; TR3 by day
 keeps the sampled colour. TR3 by day: no edge at 0.010 (segments 990, 1010:
 the far scenery fades into the grey under the lighter clouds).
+
+CL3 zone fog (2026-12-11, from the exploration and screenshots; 1840 nodes, open, about 6 m per segment, finish at
+1661):
+
+| Segments | What | Fog |
+|---|---|---|
+| 0-250 | descent on the rock road | 0.0006 (track default) |
+| 428-635 | redwood forest with a roof (from about 350 / 470 on both sides, ends about 650-700) | 0.0006 |
+| 700-1050 | long descent, beach and the painted sea on the right from 800 | 0.0006; coast zone fades in 1000-1075 |
+| 1050-1250 | town on the coast; the lighthouse (prop at node 1382) almost straight ahead, but hidden behind the hill crest (1250: not visible) | coast 0.003 |
+| 1300-1450 | stone wall on the left; the lighthouse comes out of the mist from about 1300 (a faint silhouette at 400 m), clear but misty at 1350 (110 m), passed at about 1375 | core 0.005 (fades 1260-1300 and 1450-1490) |
+| 1450-1839 | coast, town 1350-1450, finish 1661, sea on both sides from 1650 | coast 0.003 |
+
+Zones (in this order): `{from 1075, to 1839, haze 0.003, fade_in 75}`, `{from 1300, to 1450, haze 0.005, fade 40}`.
+CL3 T (evening) has its own list, the same ranges denser: 0.004 / 0.007, with its `haze_color` (0.55, 0.4, 0.28).
+Colour: the sampled sand yellow #beab80 of the sea line kept (the sea mist reads as warm, dusty coastal haze with
+the yellow band of the horizon picture; no grey zone colour needed). The fogged 3D sea (right from 800, both sides
+from 1650) against the unfogged painted sea of the horizon: no disturbing edge at 0.003 (1050) and in the core
+(1350, 1400). Visibility of the lighthouse: terrain hides it until about 1290 whatever the density (1050: 1.9 km,
+1250: behind the crest); so the density before 1300 only sets the coast's mood, and the core is low enough that the
+tower stands as a misty silhouette from 1300 on and clearly at 1350. Not compared with the game.
 
 ### 3.6 Texture variants (T) per track
 

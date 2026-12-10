@@ -67,6 +67,12 @@ const AMBIENT_ENERGY := 0.4
 const LIGHT_SCENE := {
 	"AL1": {"haze": 0.0}, "AL2": {"haze": 0.0}, "AL22": {"haze": 0.0}, "AL3": {"haze": 0.0},
 	"CY1": {"haze": 0.0}, "TR2": {"haze": 0.0},
+	# CL3 zone fog (docs/LIGHTING.md 3.5 "CL3 zone fog"): sea mist on the coast from the end of the long descent
+	# (in over 1000-1075) to the end, denser around the lighthouse (stone wall 1300-1449, lighthouse at 1382)
+	"CL3": {"fog_zones": [
+			{"from": 1075, "to": 1839, "haze": 0.003, "fade_in": 75},
+			{"from": 1300, "to": 1450, "haze": 0.005, "fade": 40},
+		]},
 	"CY2": {"tunnel_ambient": 0.5},          # first guess, untuned: the big tunnel (592-767) darker, its lamps carry it
 	"TR3": {"ambient": 0.75, "sun": 1.0, "haze": 0.004, "dark": true, "cockpit": 0.6,      # light guess, untuned; misty ("enchanted")
 		"sun_rot": Vector3(-50, -180, 0),    # sun rays at the picture's right edge (mirrored: heading 180)
@@ -108,7 +114,11 @@ const LIGHT_SCENE := {
 	"CL1/T": {"preset": "evening", "dark": true, "head": 0.5, "sun_rot": Vector3(-18, -65, 0), "sun_color": Color(1.0, 0.99, 0.6),
 		"haze_color": Color(0.62, 0.42, 0.38)},
 	"CL2/T": {"preset": "evening", "dark": true, "head": 0.5, "sun_rot": Vector3(-6, -44, 0), "haze_color": Color(0.6, 0.48, 0.38)},
-	"CL3/T": {"preset": "evening", "dark": true, "head": 0.5, "sun_rot": Vector3(-6, 0, 0), "haze_color": Color(0.55, 0.4, 0.28)},
+	"CL3/T": {"preset": "evening", "dark": true, "head": 0.5, "sun_rot": Vector3(-6, 0, 0), "haze_color": Color(0.55, 0.4, 0.28),
+		"fog_zones": [   # CL3's zones, denser in the evening
+			{"from": 1075, "to": 1839, "haze": 0.004, "fade_in": 75},
+			{"from": 1300, "to": 1450, "haze": 0.007, "fade": 40},
+		]},
 	"CY1/T": {"preset": "evening", "dark": true, "head": 0.5, "sun_rot": Vector3(-20, -153, 0), "sun_color": Color(1.0, 0.99, 0.73)},
 	"CY2/T": {"preset": "evening", "dark": true, "head": 0.5, "sun_rot": Vector3(-20, -179, 0), "haze_color": Color(0.42, 0.36, 0.34)},
 	"CY3/T": {"preset": "evening", "dark": true, "head": 0.5, "sun_rot": Vector3(-20, -3, 0)},

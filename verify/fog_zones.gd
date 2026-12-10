@@ -10,6 +10,7 @@ extends SceneTree
 #     3. TR3 (the tuned zones): the values in the cores of the valley and the heights zones and on the climb between;
 #        the descent 760-870 (left-hand hairpin from 794, town sign 837, forest 859) only thickens, 0.003 ... 0.004
 #        at the hairpin's start.
+#     3b. CL3 / CL3 T: the haze default before the coast, the sea mist from 1075 and the denser core at the lighthouse.
 #     4. volumetric fog (LIGHT_SCENE "vol_fog", vol_density, apply_vol_settings): every entry without it leaves
 #        volumetric_fog_enabled false and no mirror copy (mirror_open_env null); with it the density follows the named
 #        zone's weight continuously (0.01-segment steps), is 0 on TR3's heights and full in the forest, the mirror
@@ -27,6 +28,12 @@ func _expect(ok: bool, msg: String) -> void:
 	if not ok:
 		fails += 1; print("FAIL ", msg)
 
+## Node count and closed flag of track `t`'s road for the checks: CL3 1840 nodes, open; else 1024, closed on TR*
+## (the other tracks' real counts do not matter where they have no zones).
+func _road(t: String) -> Array:
+	if t == "CL3": return [1840, false]
+	return [1024, t.begins_with("TR")]
+
 func _initialize() -> void:
 	var sl := SceneLight.new()
 	sl.env = Environment.new()
@@ -39,7 +46,7 @@ func _initialize() -> void:
 		var zones: Array = ls.get("fog_zones", []) if t != "" else []
 		var th := float(ls.get("haze", SceneLight.HAZE_DEFAULT)) if t != "" else 0.0
 		var col: Color = ls.get("haze_color", sl.haze_auto_color)
-		var count := 1024; var closed := t.begins_with("TR")
+		var road := _road(t); var count: int = road[0]; var closed: bool = road[1]
 		if zones.is_empty():
 			for k: float in [1.0, 0.5, 0.0]:
 				sl.haze_k = k; sl.apply_post()
@@ -81,6 +88,16 @@ func _initialize() -> void:
 			_expect(not sl.env.fog_enabled and sl.env.fog_density == 0.0, "%s: Haze 0 at s %.0f leaves fog on" % [key, s])
 		sl.haze_k = 1.0
 		print("%s: zones, density %.4f ... %.4f, largest step %.7f per 0.01 segment" % [key, lo, hi, worst])
+	# CL3's zones (1840 nodes, open): clear before the coast, sea mist from the descent's end, denser at the lighthouse
+	for v in ["", "T"]:
+		var ls := SceneLight.light_scene("CL3", v)
+		var z: Array = ls.fog_zones; var cc := Color.WHITE
+		var coast := 0.003 if v == "" else 0.004; var core := 0.005 if v == "" else 0.007
+		for p in [[0.0, SceneLight.HAZE_DEFAULT], [250.0, SceneLight.HAZE_DEFAULT], [900.0, SceneLight.HAZE_DEFAULT],
+				[999.0, SceneLight.HAZE_DEFAULT], [1075.0, coast], [1200.0, coast], [1382.0, core], [1300.0, core],
+				[1600.0, coast], [1839.0, coast]]:
+			var d: float = SceneLight.zone_haze(z, SceneLight.HAZE_DEFAULT, cc, p[0], 1840, false)[0]
+			_expect(absf(d - p[1]) < 1e-9, "CL3%s at segment %.0f: density %f, want %f" % ["/" + v if v != "" else "", p[0], d, p[1]])
 	# TR3's zones (count 1024, closed): cores and the slope between
 	var tr3: Array = SceneLight.light_scene("TR3").fog_zones
 	var c := Color.WHITE
