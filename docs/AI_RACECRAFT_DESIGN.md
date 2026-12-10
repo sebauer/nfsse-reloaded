@@ -86,15 +86,14 @@ s along the road (`TrackRoad.along_f`), d metres right of the node line.
    forwards. "Only as far as needed" is the construction, not a tuning.
 5. **Roll out** in steps of `STEP_T`: the AI as a point on that path, at full throttle from its speed now, under
    the speed limit of that path (the profile, the curve limit of the path's own curvature, a backward braking pass;
-   the rubber band's limits included), under the follow speed (4.2) behind any car in its way, and under the yield
-   rule (4.3). Progress counts along the road, so the outside of a corner is longer.
+   the rubber band's limits included), under the follow speed (4.2) behind any car in its way. Progress counts along the road, so the outside of a corner is longer.
 6. **Score** in metres: road progress at the end of the horizon, less the prices: `COST_OFFLINE` (a tie-break: equal
    progress goes to the smaller move), the tie of a path that lies in a car beside the AI (the AI's speed drawn to
    that car's, fully from `TIE_OVERLAP` on; 4.6), `COST_GRAVEL` per second on a
    shoulder, and `RIVAL` x the progress the car behind makes (4.4).
-7. **Choose**: the best; the running candidate is kept unless another is better by `SWITCH_GAIN`. A candidate is
-   discarded only when it is impossible: no room between walls, into a car that has the right of way, into a hard
-   obstacle (an oncoming car).
+7. **Choose**: the best; the running candidate is kept unless another is better by `SWITCH_GAIN`. The build discards
+   no candidate: where two cars' bounds conflict the path takes the middle of the gap and the rollout prices what
+   it then lies in (the notes "room" and "hard" of the concept do not exist).
 
 The chosen path becomes the driver's reference through `shift_at`. A new path always starts at the old path's place
 and slope at the car, so there is no jump and nothing to hand to the rejoin.
@@ -271,13 +270,20 @@ also plans as a held-back AI). A persona is at most four factors on existing con
 `SWITCH_GAIN` (how quickly it goes for a gap), `RIVAL` (how much it defends, 0 = never; this is the "defend" option)
 and `FOLLOW_BRAKE` (how late it trusts its brakes). No persona-only rules.
 
-## 7. Constants: hard budget 24, used 21 in the concept, 15 by the build of stages 1 + 2
+## 7. Constants: hard budget 24, used 21 in the concept, 24 named values in the build (2026-12-10)
 
-The build (`ai_tactics.gd`) uses 15: `HORIZON_T`, `STEP_T`, `DECIDE_TICKS`, `SWITCH_GAIN`, `COST_OFFLINE` (0.1 m per m),
+Count of 2026-12-10 in `ai_tactics.gd`: 12 own tuning values (`HORIZON_T`, `STEP_T`, `DECIDE_TICKS`, `SWITCH_GAIN`,
+`COST_OFFLINE`, `CLEAR_SIDE`, `TIE_OVERLAP`, `PRED_LAT_T`, `PRED_FILTER`, `MAX_SIDES`, `PATH_BRAKE` (0.8, the braking
+share of a path's curve limit, a number before), `SIGHT_MEMORY` (1.5 s, new)), 3 derived sizes (`STEPS`, `PATH_MIN`,
+`PATH_MAX`) and 9 inherited ones in use (`FOLLOW_GAP`, `FOLLOW_REACT`, `FOLLOW_BRAKE`, `FOLLOW_IN`, `MOVE_GRIP`,
+`LOOK_BEHIND`, `LAT_JUMP`, `HELD_DV`, `MOVE_ACCEL`): 21 without the derived sizes, 24 with them. The budget is used up.
+
+The first build (`ai_tactics.gd`) uses 15: `HORIZON_T`, `STEP_T`, `DECIDE_TICKS`, `SWITCH_GAIN`, `COST_OFFLINE` (0.1 m per m),
 `CLEAR_SIDE`, `TIE_OVERLAP` (replaces `COST_CONTACT`), `PRED_LAT_T`, `PRED_FILTER`, `MAX_SIDES` (3, CPU only), and inherited from the old file
 `MOVE_GRIP`, `FOLLOW_GAP`, `FOLLOW_REACT`, `FOLLOW_BRAKE`, `FOLLOW_IN`; plus `LOOK_BEHIND` (80 m) and `LAT_JUMP` for
 the perception. `YIELD_DV` is deleted. All at the start values. Not built yet:
-`TIGHT_V`, `PUSH_V`, `COST_GRAVEL`, `BACK_GAP` (blocked road), `RIVAL`, `SAFE_DECEL` (defending).
+`TIGHT_V`, `PUSH_V`, `COST_GRAVEL`, `BACK_GAP` (blocked road: deferred by the owner, 2026-12-10), `RIVAL`,
+`SAFE_DECEL` (defending).
 
 Rule: a new constant needs the owner's yes and a line in this table saying what fails without it. No constant may
 belong to a situation (no `PASS_`, `DEF_`, `TUCK_`, `BLOCK_` families).
@@ -324,8 +330,9 @@ The horn's constants (a port of the game's) are not counted; it moves unchanged 
 ## 9. Seeing why
 
 - **Log.** A line per decision: `#cand <tick> o0 run=<id> best=<id> margin=<m>` and per candidate
-  `id sides=<L/R per car> progress price_contact price_gravel rival score` or `impossible=<wall|room|hard>`. Per tick
-  the columns `choice`, `score_margin`, `in_way` (the car of the follow speed), `yield`. A plan change is always
+  `id sides=<L/R per car> progress price_contact price_gravel rival score`. Per tick
+  the columns `choice`, `score_margin`, `in_way` (the car of the follow speed); the column `yield` is gone since
+  2026-12-10 (it was always 0). A plan change is always
   explained by two numbers in the same line.
 - **Screen** (AI lines): all candidate paths, coloured by score, the chosen one thick; ghost boxes of the predicted
   cars at 1 s steps; a small table of the candidates in the HUD. A key freezes the picture.
@@ -348,12 +355,53 @@ The horn's constants (a port of the game's) are not counted; it moves unchanged 
 
 **State 2026-12-09: stages 1 + 2 built** (`ai_tactics.gd`, `AiTactics extends AiRacecraft` as scaffolding for the
 driver's interface, the horn and the helpers; none of the old rules run). `--rc=new|old` (default new), Configure
-Race "New AI tactics". Log: `#cand` lines, columns `choice`, `score_margin`, `in_way`, `yield`. Screen: F3 text with
+Race "New AI tactics". Log: `#cand` lines, columns `choice`, `score_margin`, `in_way`. Screen: F3 text with
 the candidates and their metres. Checks: `verify/ai_tactics.gd` (closed loop, exploits, CPU), `verify/tactics_log.gd`
 (a drive log, open loop or free). Differences from the concept as written: the score has no terminal value, so a
 pass from directly behind a car that still accelerates almost as fast is worth only 1 ... 2 m in 5 s (see the
 report); a blocked road is not handled (the AI stops `FOLLOW_GAP` behind and the driver's stuck recovery takes it
 past); no defending.
+
+**State 2026-12-10: two path bugs, a cleanup, no magic sight.**
+
+- *A car's bound started late.* The bound a car puts on a path began at the model step (0.2 s, up to 11 m at 45
+  m/s) at which the AI's nose was past that car's rear, so the path could still be inside a much slower car when the
+  real nose arrived. It now starts where the nose reaches the rear less `FOLLOW_GAP`, found between the two steps.
+  Only where the AI closes by more than `FOLLOW_GAP` per step (4 m/s at `STEP_T` 0.2 s): below that the nose is
+  still behind the rear at the step itself. Measured with real, pushable cars (`verify/ai_tactics.gd --case=slow`:
+  one car at 20 m/s, at 3 m/s and standing on the line of an AI at 45 m/s, two side by side with room beside): 6 of
+  30 starts with heavy hits before (impulse 10 ... 16), none after; the side gap at the rear about -0.2 ... +0.1 m
+  before, 0.0 ... 0.4 m after (planned 0.5 m). What is left: every new decision relaxes the path a little, so the
+  car still arrives closer than planned and brakes 3 ... 8 ticks just before it passes.
+- *The last car won.* Where the bounds of two cars crossed, the later one overwrote the other and the path ran
+  through one car (1.1 m inside one, 0.5 m clear of the other). The bounds of all cars are collected first; where
+  they cross, the path takes the middle of the gap (0.28 / 0.30 m inside each). A car's bound still wins over the
+  line's, the tarmac edge at most. A road closed across its width: the AI may stop, as before.
+- *Cleanup* (no change of behaviour: the 105 real runs and the replays of the owner's logs are identical before and
+  after): `yielding` and the log column `yield`, the unused `_early` of `_push`, a dead assignment in the rollout,
+  the yield wording; the clearance-to-speed rule is one function (`reach_speed`, used live and in the rollout);
+  `PATH_BRAKE` names the 0.8. Kept from the old file, each measured over the 105 runs: `_path_cap` (the speed limit
+  of the path's own curve between decisions; it is the cap on a third of the ticks and binding on 1.2 %; without it
+  the runs take 9 % less time with the same contacts: the owner decides), `_merge_cap` inside it (binding on 46 of
+  61879 ticks, no measurable effect), the horn (the game's), `held_back` (part of the stuck recovery).
+- *No magic sight.* A car exists for the tactics only while the AI can see it: a straight line from the AI's eye
+  (its car's eye height, PBS `0x36c`) to the top of that car's body, at its middle or either side, must be clear
+  (`TrackRoad.sight_clear`). The line is tested once per road node between the two cars (6 m apart): below the road
+  surface there (crests, dips; the bank included) it is blocked, and beyond the road's edge it is blocked by a hard
+  wall (rock, tunnel side, concrete: node wall type 0); fences and guard rails are seen through, scenery beside
+  the road is not modelled. The same test in every direction, so mirrors and side windows are taken as given: a
+  car beside or right behind has nothing between. A car that goes out of sight stays known for `SIGHT_MEMORY` (1.5
+  s: the time after which the prediction of a human driver's place across the road is off by a car's width in the
+  owner's logs), where its last seen state would have taken it by the prediction's own rules; then it is forgotten
+  until it is seen again. Everything after the perception (candidates, rollout, follow speed, right of way) works
+  on that list only; the turn-around's wait for a car from behind uses the same sight (without memory). Not
+  touched: the rubber band and the placing after a reset (game mechanics, no decisions). Cost: 4 ... 9 us per car
+  and tick, against about 800 us per decision. `verify/ai_tactics.gd --case=crest` (reported, `--tac-seeall` for
+  the comparison): a standing car on the line behind AL1's crest at node 357 is seen at 31 ... 44 m at 56 m/s and
+  hit at 24 ... 29 m/s; with every car seen it is passed. The same car on an open rise is seen from 300 m as before.
+- *Blocked road: deferred* (owner, 2026-12-10). No ramming floor, no minimum speed through standing cars, no
+  blocked-road checks for the new tactics; stage 3 below and the prices `COST_GRAVEL`, `TIGHT_V`, `PUSH_V`,
+  `BACK_GAP` are not planned for now. The old "v blocked" checks stay and run on `--rc=old`.
 
 Switch from the first stage on: `--rc=new|old` and a race setup entry; both classes exist until the owner says the
 new one wins, then the old file, its tests and its doc section are deleted in one commit.
@@ -362,7 +410,7 @@ new one wins, then the old file, its tests and its doc section are deleted in on
    lines and the screen display. Drivable: the AI follows tight, holds beside the player, never passes.
 2. **Passing.** Prediction, gap candidates, path, rollout, score, hysteresis. Drivable: the CY1 and AL races of the
    logs. This is the stage that decides whether the concept holds.
-3. **Blocked road.** The prices for contact and gravel, push, back-up.
+3. **Blocked road.** The prices for contact and gravel, push, back-up. *Deferred (owner, 2026-12-10).*
 4. **Defending.** Rival and cover.
 5. **Eight cars.** Published plans, staggered decisions, the CPU budget measured in a real race. Then the deletion.
 6. **Traffic and oncoming cars** (hard kind, `keep_lane`). Police after that.

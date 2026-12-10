@@ -7,9 +7,9 @@
 ##
 ## It extends AiRacecraft only as scaffolding while both exist (AiDriver.rc_new, --rc=new|old): the driver-facing
 ## interface (others, cap, cap_dec, active through `plan`, shift_at, the horn, the log's fields), the geometry helpers
-## and the follow constants are inherited; none of the old rules run (update() is replaced). Not yet in: blocked road
-## (the AI follows a standing car down and waits; the driver's stuck timer resets it), defending, published plans
-## between AIs, traffic kinds.
+## and the follow constants are inherited; none of the old rules run (update() is replaced). It reacts only to cars
+## it can see (_see, sees, SIGHT_MEMORY). Deferred by the owner: blocked road (the AI follows a standing car down and
+## waits; the driver's stuck timer resets it). Not yet in: defending, published plans between AIs, traffic kinds.
 ##
 ## Coordinates of a decision: x = metres along the road's node line from node i0 (the node behind the car), d = metres
 ## right of the node line. Speeds are the car's (m/s); places advance CarModel.POS_SCALE x speed.
