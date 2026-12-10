@@ -51,7 +51,7 @@ func _init() -> void:
 	if only in ["", "beside"]:
 		for s: float in [-1.0, 1.0]: ok = _beside(s) and ok
 	if only in ["", "brake"]: ok = _brake() and ok
-	print("invariant (a path's own bend never limits the speed below the free run's): %d decisions, broken by the taken candidate on %d (at most %.1f m/s below), by any candidate on %d" % [AiTactics.inv_dec, AiTactics.inv_run, AiTactics.inv_max, AiTactics.inv_any])
+	print("invariant (a path's own bend never limits the speed below the free run's where the line leaves grip): %d decisions, broken by the taken candidate on %d (at most %.1f m/s below), by any candidate on %d; a bend paid for in a corner without grip left: %d (at most %.1f m/s); the taken path leaves the tarmac on %d (at most %.2f m)" % [AiTactics.inv_dec, AiTactics.inv_run, AiTactics.inv_max, AiTactics.inv_any, AiTactics.inv_paid, AiTactics.inv_paid_max, AiTactics.inv_off, AiTactics.inv_off_max])
 	print("CPU per decision: mean %.0f us, max %d us (%d decisions)" % [float(usec) / maxf(decs, 1), usec_max, decs])
 	if args.has("--check"): print("ai_tactics: %s" % ("PASS" if ok else "FAIL")); quit(0 if ok else 1)
 	else: quit()

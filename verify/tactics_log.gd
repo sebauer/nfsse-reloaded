@@ -137,7 +137,7 @@ func _run(file: String, ta: int, tb: int, step: int, free: bool) -> int:
 		print("    directly behind (bumper gap < 2 m, %d ticks): median %+.1f m, lower quartile %+.1f m, upper quartile %+.1f m; above the threshold on %d %%" % [behind.size(),
 			behind[behind.size() / 2], behind[behind.size() / 4], behind[behind.size() * 3 / 4], 100 * behind.filter(func(x: float) -> bool: return x > AiTactics.SWITCH_GAIN).size() / behind.size()])
 	if free: print("    contacts %d, AI first ahead of the player (bumper clear) at tick %s" % [contacts, str(first_ahead) if first_ahead >= 0 else "never"])
-	print("    invariant (a path's own bend never limits the speed below the free run's): %d decisions, broken by the taken candidate on %d (at most %.1f m/s below), by any candidate on %d" % [AiTactics.inv_dec, AiTactics.inv_run, AiTactics.inv_max, AiTactics.inv_any])
+	print("    invariant (a path's own bend never limits the speed below the free run's where the line leaves grip): %d decisions, broken by the taken candidate on %d (at most %.1f m/s below), by any candidate on %d; a bend paid for in a corner without grip left: %d (at most %.1f m/s); the taken path leaves the tarmac on %d (at most %.2f m)" % [AiTactics.inv_dec, AiTactics.inv_run, AiTactics.inv_max, AiTactics.inv_any, AiTactics.inv_paid, AiTactics.inv_paid_max, AiTactics.inv_off, AiTactics.inv_off_max])
 	print("    CPU per decision: mean %.0f us, max %d us (%d decisions)" % [float(tac.decide_sum_usec) / maxf(tac.decisions, 1), tac.decide_max_usec, tac.decisions])
 	return 0
 

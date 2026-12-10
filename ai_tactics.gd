@@ -76,6 +76,18 @@ var _hi := PackedFloat32Array()
 var _tg := PackedFloat32Array()
 var _vc := PackedFloat32Array()
 var _ob := PackedFloat32Array()
+var g_kcap := PackedFloat32Array() # the curvature the car holds at the free run's speed at node k (1/m)
+var g_hard := PackedFloat32Array() # the bend a path can have there if the car brakes for it (1/m)
+var g_left := PackedFloat32Array() # the curvature the line leaves there (1/m; see _frame)
+var g_least := PackedFloat32Array() # the least bend of a move there
+var g_ksm := PackedFloat32Array()  # |the road's curvature| there, smoothed
+var g_lcv := PackedFloat32Array()  # |the racing line's curvature| there
+var _elo := PackedFloat32Array()
+var _xlo := PackedFloat32Array()
+var _xhi := PackedFloat32Array()
+var _ehi := PackedFloat32Array()
+var _bh := PackedFloat32Array()     # per candidate: half the bend budget per node (1/m)
+var _fr := PackedByteArray()       # per candidate: 1 where its bend budget is the grip left (no corner takes it)
 var g_vfree := PackedFloat32Array() # the speed of the AI's free run at node k (beyond its reach: the profile)
 
 func reset() -> void:
@@ -132,6 +144,10 @@ static var inv_dec := 0            # decisions counted
 static var inv_run := 0            # ... whose taken candidate's own bend limits the speed below the free run's
 static var inv_any := 0            # ... with any candidate doing so
 static var inv_max := 0.0          # m/s below, at most (taken candidates)
+static var inv_paid := 0           # decisions whose taken candidate bends in a corner that leaves no grip (it pays in its score)
+static var inv_paid_max := 0.0
+static var inv_off := 0            # decisions whose taken path leaves the tarmac by more than 0.1 m (beyond where it starts)
+static var inv_off_max := 0.0
 static var trace := OS.get_cmdline_user_args().has("--tac-trace")   # a line every 3 ticks (verify runs)
 
 ## Perception: every other car in reach, as the old racecraft measured it (places from TrackRoad.along_f, the lateral
@@ -309,6 +325,10 @@ func _decide(ai: AiDriver) -> void:
 		inv_dec += 1
 		var ti := float(take.get("inv", 0.0))
 		if ti > 0.0: inv_run += 1; inv_max = maxf(inv_max, ti)
+		var tp := float(take.get("paid", 0.0))
+		if tp > 0.0: inv_paid += 1; inv_paid_max = maxf(inv_paid_max, tp)
+		var to := float(take.get("off", 0.0))
+		if to > 0.1: inv_off += 1; inv_off_max = maxf(inv_off_max, to)
 		for c: Dictionary in list:
 			if float(c.get("inv", 0.0)) > 0.0: inv_any += 1; break
 	cands = list; cand_run = str(take.id); cand_best = str(best.get("id", "")); cand_serial += 1
@@ -426,6 +446,35 @@ func _frame(ai: AiDriver) -> void:
 	for k2 in n:
 		while sk < STEPS and _xf[sk + 1] <= g_cs[k2]: sk += 1
 		g_vfree[k2] = _vf[sk] if sk < STEPS else minf(g_prof[k2], maxf(_vf[STEPS], g_prof[k2]))
+	# what a path's bend is measured against (see _cand): the curvature the speed profile lets the car hold at the
+	# speed of the free run there (AiDriver.v_for_curv's limit), the least bend a move always has (the driver's own
+	# merge, REJOIN_ACCEL), and the road's own curvature (what a held lateral asks for), smoothed as the line's
+	g_kcap.resize(n); g_least.resize(n); g_ksm.resize(n); g_lcv.resize(n)
+	for k2 in n:
+		var vk := maxf(g_vfree[k2], AiDriver.REJOIN_V_MIN)
+		var nk := r.node(i0 + k2)
+		g_kcap[k2] = ai.lat_eff(vk) / (vk * vk) + ai.strength * ai.grip_c(nk) / vk
+		var vpk := CarModel.POS_SCALE * vk
+		g_least[k2] = AiDriver.REJOIN_ACCEL / (vpk * vpk)
+		g_lcv[k2] = absf(ai.curv[nk])
+		var sm := 0.0; var cnt := 0.0
+		for j2 in range(maxi(k2 - AiDriver.CURV_SMOOTH, 0), mini(k2 + AiDriver.CURV_SMOOTH + 1, n)): sm += g_kr[j2]; cnt += 1.0
+		g_ksm[k2] = absf(sm / cnt)
+	# the curvature the line leaves at node k: the least of the nodes the path's curvature there is averaged over
+	g_left.resize(n)
+	var wn := AiDriver.CURV_SMOOTH + 1
+	for k2 in n:
+		var lf := INF
+		for j2 in range(maxi(k2 - wn, 0), mini(k2 + wn + 1, n)): lf = minf(lf, g_kcap[j2] - g_lcv[j2])
+		g_left[k2] = lf
+	# ... and the most a path can bend there if the car brakes for it from now on: the same at the speed a full
+	# braking reaches by that node. Only the tarmac's edge may ask for that (see _cand).
+	g_hard.resize(n)
+	for k2 in n:
+		var vb := sqrt(maxf(v * v - 2.0 * 0.8 * g_brk * g_cs[k2] / CarModel.POS_SCALE, 0.0))
+		vb = maxf(minf(vb, g_vfree[k2]), AiDriver.REJOIN_V_MIN)
+		var nk := r.node(i0 + k2)
+		g_hard[k2] = maxf(MOVE_GRIP * (ai.lat_eff(vb) / (vb * vb) + ai.strength * ai.grip_c(nk) / vb - g_lcv[k2]), 2.0 * g_least[k2])
 
 var p_i0_new := 0
 
@@ -522,8 +571,6 @@ func _cand(ai: AiDriver, id: String, sides: Dictionary, cons: Array, walls: Arra
 			var l := clampf(g_line[k], g_lo[k], g_hi[k]); _lo[k] = l; _hi[k] = l
 		else:
 			_lo[k] = g_lo[k]; _hi[k] = g_hi[k]
-	# the line region reaches back into the free one by the move's parabola
-	if g_need > 0 and g_need < n: _spread(g_need, _lo[g_need], 1.0, true); _spread(g_need, _hi[g_need], -1.0, true)
 	for w: Dictionary in walls:
 		_push(_k_of(w.xa), _k_of(w.xb), _wall_bound(w, p0), w.s, false)
 	for c: Dictionary in cons:
@@ -531,35 +578,68 @@ func _cand(ai: AiDriver, id: String, sides: Dictionary, cons: Array, walls: Arra
 		var s: float = c.s
 		var b: float = (float(o.dmax) if s > 0.0 else float(o.dmin)) + s * (_hw + float(o.hw) + CLEAR_SIDE)
 		_push(_k_of(o.xa), _k_of(o.xb), b, s, true)
-	# the target: hold, pushed by the bounds; then the path follows it within the lateral budget
+	# The path is built beside the racing line (u = its lateral less the line's): the line is the smooth shape of this
+	# road at speed (a held road lateral repeats every kink of the node line, CY1's banked corners). The target: hold
+	# u, pushed by the bounds (the tarmac, the line where it is needed, the cars). The path follows it from (p0, m0)
+	# with a bounded slope (the stopping parabola) and a bounded bend: MOVE_GRIP of the curvature the line leaves at the
+	# speed of the free run there. So a path's own bend cannot ask for less speed than the free run has (the
+	# invariant): a step of the target (a car's bound appearing, ending or pushed across, the car itself pushed off its
+	# place) is never followed by a kink, the path arrives later instead. Where a corner takes the grip the bend is at
+	# least the driver's own merge (REJOIN_ACCEL): there a move costs speed, and the candidate pays in its score.
+	# The bounds move against the line (it crosses the road in a corner; a car's bound begins): half of the budget is
+	# for the shape of the bounds, half for moving to them. _envelope makes each bound reachable (from the far end
+	# backwards: where a bound closes in, the path is asked for it early enough), so the target bends by half the
+	# budget at most, except where the tarmac's edge itself bends more (the edge comes first; the path's curve limit
+	# says what that costs).
 	var d := PackedFloat32Array(); d.resize(n)
-	var t := p0
+	_bh.resize(n); _fr.resize(n); _fr[0] = 1; _elo.resize(n); _ehi.resize(n); _xlo.resize(n); _xhi.resize(n)
 	for k in n:
+		var left := MOVE_GRIP * g_left[k]
+		_bh[k] = 0.5 * maxf(left, g_least[k])
+		_fr[k] = 1 if left >= g_least[k] else 0
+		_lo[k] -= g_line[k]; _hi[k] -= g_line[k]
+		_elo[k] = g_lo[k] - g_line[k]; _ehi[k] = g_hi[k] - g_line[k]
+	var off0 := maxf(maxf(p0 - g_hi[0], g_lo[0] - p0), 0.0)   # the path starts this far outside the tarmac (pushed there)
+	for k in n: _xlo[k] = _elo[k] - off0; _xhi[k] = _ehi[k] + off0
+	_envelope(_lo, 1.0, _bh); _envelope(_hi, -1.0, _bh)
+	_envelope(_elo, 1.0, _bh); _envelope(_ehi, -1.0, _bh)    # the tarmac's edges alone: they come first
+	_envelope(_xlo, 1.0, g_hard); _envelope(_xhi, -1.0, g_hard)  # ... and what keeping to them takes at most (braking)
+	var t := p0 - g_line[0]
+	for k in n:
+		if _elo[k] > _ehi[k]: var em := (_elo[k] + _ehi[k]) * 0.5; _elo[k] = em; _ehi[k] = em
+		_lo[k] = clampf(_lo[k], _elo[k], _ehi[k]); _hi[k] = clampf(_hi[k], _elo[k], _ehi[k])
 		if _lo[k] > _hi[k]: var mid := (_lo[k] + _hi[k]) * 0.5; _lo[k] = mid; _hi[k] = mid
 		t = clampf(t, _lo[k], _hi[k]); _tg[k] = t
-	# the path follows the target within the lateral budget: its slope against the smooth shape it rides on (the road
-	# where it holds its lateral, the racing line from the need node on) is bounded by the stopping parabola, its bend
-	# by the budget. A step of the target (a car's bound appearing, ending or pushed across) is never followed by a
-	# kink: the path stays drivable at the current speed, it arrives later instead (a kink's curve limit braked the car
-	# on full-throttle stretches when a car leaned on it, owner's log 22:14)
-	var x := p0; var m := m0
+	var u := p0 - g_line[0]
+	var m := m0 - (g_line[1] - g_line[0]) / g_seg[0]
 	d[0] = p0
-	var rs_prev := 0.0
-	var mp := m0
 	_ob.resize(n); _ob[0] = 0.0
+	var off := 0.0                                            # (stats: how far the path leaves the tarmac, beyond where it starts)
+	var ff := 0.0
 	for k in range(1, n):
 		var dx := g_seg[k - 1]
-		var rs := (g_line[k] - g_line[k - 1]) / dx if k > g_need else 0.0
-		if k == 1: rs_prev = rs
-		var e := _tg[k] - x - rs * dx
-		var want := rs + signf(e) * minf(absf(e) / dx, sqrt(g_a * absf(e)) / g_vp)
-		var beta := g_a * dx / (g_vp * g_vp) + absf(rs - rs_prev)
-		if k == 1: mp = m0
-		m = clampf(want, m - beta, m + beta)
-		_ob[k] = absf(m - mp - (rs - rs_prev)) / dx          # the path's own bend there (1/m), for the invariant
-		mp = m
-		x += m * dx
-		d[k] = x; rs_prev = rs
+		var bh := _bh[k]
+		# the target's own slope is fed forward (it is reachable), as far as it changes within its half of the budget
+		# (a step of the target, two bounds in conflict, is not a slope)
+		var ffn := clampf((_tg[k] - _tg[k - 1]) / dx, ff - bh * dx, ff + bh * dx)
+		var e := _tg[k - 1] - u
+		var want := ffn + signf(e) * minf(absf(e) / dx, sqrt(bh * absf(e)))
+		var room := bh * dx + absf(ffn - ff)
+		var mn := clampf(want, m - room, m + room)
+		# the tarmac's edge comes first: a path running out of it (further than it starts) bends as much as the car
+		# can when it brakes for it, and its curve limit says what that costs. On a stretch that leaves grip the
+		# budget above has kept it inside already.
+		var hd := g_hard[k]
+		var m_lo := (_xlo[k] - _xlo[k - 1]) / dx - sqrt(hd * maxf(u - _xlo[k - 1], 0.0))
+		var m_hi := (_xhi[k] - _xhi[k - 1]) / dx + sqrt(hd * maxf(_xhi[k - 1] - u, 0.0))
+		if mn < m_lo: mn = minf(m_lo, m + maxf(hd * dx, room)); _fr[k] = 0
+		elif mn > m_hi: mn = maxf(m_hi, m - maxf(hd * dx, room)); _fr[k] = 0
+		_ob[k] = absf(mn - m) / dx
+		m = mn; ff = ffn
+		u += m * dx
+		d[k] = g_line[k] + u
+		var ok := maxf(d[k] - g_hi[k], g_lo[k] - d[k]) - off0
+		off = maxf(off, ok)
 	# its curvature (as AiRacecraft.k_lat: three points, averaged) where it is off the line, else the line's own
 	var kp := PackedFloat32Array(); kp.resize(n)
 	var r := ai.road
@@ -580,7 +660,7 @@ func _cand(ai: AiDriver, id: String, sides: Dictionary, cons: Array, walls: Arra
 	# its speed limit: the driver's target, the path's own curve limit where it is tighter than the line's, the braking
 	# run-up (as AiRacecraft._path_cap)
 	var ab := maxf(0.8 * ai.brake_eff(maxf(g_v, 1.0)), 2.0)
-	var inv := 0.0
+	var inv := 0.0; var paid := 0.0
 	for k in range(n - 1, -1, -1):
 		var nn := r.node(p_i0_new + k)
 		var vl := g_prof[k]
@@ -590,39 +670,42 @@ func _cand(ai: AiDriver, id: String, sides: Dictionary, cons: Array, walls: Arra
 			# the invariant (checked per decision): a bend the path adds itself (not the corner's own geometry on another
 			# lateral) never puts the limit below the speed of the AI's free run there
 			if stats and vk < g_vfree[k] - 0.5:
-				var own := false
+				var own := false; var free := true
 				for j in range(maxi(k - AiDriver.CURV_SMOOTH - 1, 1), mini(k + AiDriver.CURV_SMOOTH + 2, n)):
-					if _ob[j] > 1e-5: own = true; break
-				if own: inv = maxf(inv, g_vfree[k] - vk)
+					if _ob[j] > 1e-5: own = true
+					if _fr[j] == 0: free = false
+				if own:
+					if free: inv = maxf(inv, g_vfree[k] - vk)
+					else: paid = maxf(paid, g_vfree[k] - vk)
 		if k < n - 1: vl = minf(vl, sqrt(_vc[k + 1] * _vc[k + 1] + 2.0 * ab * g_seg[k] / CarModel.POS_SCALE))
 		_vc[k] = vl
-	var c := {id = id, sides = sides, d = d, k = kp, i0 = p_i0_new, bad = false, note = "", inv = inv}
+	var c := {id = id, sides = sides, d = d, k = kp, i0 = p_i0_new, bad = false, note = "", inv = inv, paid = paid, off = off}
 	_roll(c)
 	return c
 
+## Makes bound `b` (u per node; sg > 0: a lower bound, the path stays above; sg < 0: an upper one) reachable: from the
+## far end backwards, the least curve on the bound's free side that comes down to the bound with the bend budget
+## `bud` and lands on it without a kink. Where the bound itself rises towards the AI (it opens ahead) nothing is asked.
+func _envelope(b: PackedFloat32Array, sg: float, bud: PackedFloat32Array) -> void:
+	var n := g_n
+	var f := b[n - 1]; var sl := 0.0                          # sl: how fast the envelope comes off the bound, forwards
+	for j in range(n - 2, -1, -1):
+		var dx := g_seg[j]
+		var e := (f - b[j]) * sg                               # the envelope ahead is this far on the free side of the bound here
+		if e <= 0.0:
+			f = b[j]; sl = 0.0; continue
+		var s2 := minf(minf(sl + bud[j] * dx, sqrt(bud[j] * e)), e / dx)
+		f -= sg * s2 * dx; sl = s2
+		b[j] = f
+
 ## Raises (s > 0) or lowers the bounds to `b` over nodes ka ... kb, the tarmac's edge at most, and lets the move start
 ## early enough (the parabola backwards). A car's bound wins over the line's.
-func _push(ka: int, kb: int, b: float, s: float, early: bool) -> void:
+func _push(ka: int, kb: int, b: float, s: float, _early: bool) -> void:
 	for k in range(ka, kb + 1):
 		if s > 0.0:
 			_lo[k] = maxf(_lo[k], minf(b, g_hi[k])); _hi[k] = maxf(_hi[k], _lo[k])
 		else:
 			_hi[k] = minf(_hi[k], maxf(b, g_lo[k])); _lo[k] = minf(_lo[k], _hi[k])
-	if early and ka > 0: _spread(ka, _lo[ka] if s > 0.0 else _hi[ka], s, false)
-
-## Backwards from node ka: the bound `b` less the lateral way a move within the budget covers in the distance
-## (a / 8 x t^2: out at the budget, arriving without lateral speed at half of it, as the path's tracking does), until it no longer binds. `both`: only where the path is free (the
-## line's region reaching back).
-func _spread(ka: int, b: float, s: float, _both: bool) -> void:
-	for j in range(ka - 1, -1, -1):
-		var t := (g_cs[ka] - g_cs[j]) / g_vp
-		var val := b - s * 0.125 * g_a * t * t
-		if s > 0.0:
-			if val <= _lo[j]: break
-			_lo[j] = minf(val, g_hi[j]); _hi[j] = maxf(_hi[j], _lo[j])
-		else:
-			if val >= _hi[j]: break
-			_hi[j] = maxf(val, g_lo[j]); _lo[j] = minf(_lo[j], _hi[j])
 
 ## Drives candidate c ahead: the AI a point on its path (c.d) under the speed limit _vc, the follow speed behind a car
 ## in its way and the yield beside one that owns the road; the others as predicted. Sets prog, move, score, way.
