@@ -500,6 +500,7 @@ func _glue(off: float) -> void:
 	var col := CarCollision.new(); var contacts := 0; var jmax := 0.0
 	var ahead5 := 0.0; var past := -1; var gap_min := INF; var runs := {}; var lifts := 0; var sh := 0
 	var wd: float = ai.car.crash.half.x + b.car.crash.half.x
+	var gap_plan := 0.0; var gap_car := 0.0; var plan_min := INF
 	for t in 30 * 30:
 		ai.tick(); b.tick()
 		col.step([ai.car, b.car])
@@ -507,14 +508,20 @@ func _glue(off: float) -> void:
 		var dd := -AiRacecraft._dist(ai, ai.car_f(), ai.node_f(b.car))
 		var tac := ai.rc as AiTactics
 		runs[tac.cand_run] = int(runs.get(tac.cand_run, 0)) + 1
-		if absf(dd) < 4.5: gap_min = minf(gap_min, absf(road.lateral(ai.car.segment, ai.car.pos) - road.lateral(b.car.segment, b.car.pos)) - wd)
+		if absf(dd) < 4.5:
+			var gp := absf(road.lateral(ai.car.segment, ai.car.pos) - road.lateral(b.car.segment, b.car.pos)) - wd
+			if gp < gap_min:
+				gap_min = gp
+				gap_plan = absf(ai.ref_lateral_at(ai.car_f()) - road.lateral(b.car.segment, b.car.pos)) - wd
+				gap_car = (road.lateral(b.car.segment, b.car.pos) - AiRacecraft._line_at(ai, ai.node_f(b.car)) - off) * side
+			plan_min = minf(plan_min, absf(ai.ref_lateral_at(ai.car_f()) - road.lateral(b.car.segment, b.car.pos)) - wd)
 		if t < 150 and ai.car.pedal_pos < 255: lifts += 1
 		if ai.car.surface != 0: sh += 1
 		if t == 149: ahead5 = dd
 		if past < 0 and dd > 15.0: past = t + 1
 		if past >= 0 and t >= 150: break
-	print("glue (AI right of a slower car %.1f m right of its line): after 5 s ahead by %.1f m (13.8 without contact), 15 m ahead after %s, contacts %d (impulse max %.2f), side gap min while alongside %.2f m, ticks below full throttle in 5 s %d, shoulder ticks %d, candidates run %s" % [
-		off, ahead5, ("%.1f s" % (past / 30.0)) if past >= 0 else "never (30 s)", contacts, jmax, gap_min, lifts, sh, str(runs)])
+	print("glue (AI right of a slower car %.1f m right of its line): after 5 s ahead by %.1f m (13.8 without contact), 15 m ahead after %s, contacts %d (impulse max %.2f), side gap min while alongside %.2f m (the reference then %.2f m from the car, the car %+.2f m off its own line towards the AI; the reference at least %.2f m from it), ticks below full throttle in 5 s %d, shoulder ticks %d, candidates run %s" % [
+		off, ahead5, ("%.1f s" % (past / 30.0)) if past >= 0 else "never (30 s)", contacts, jmax, gap_min, gap_plan, gap_car, plan_min, lifts, sh, str(runs)])
 
 ## A real car `ahead` m ahead of the AI (bumper to bumper about ahead - 4.5), `off` m right of the racing line, at v.
 func _racer(ai: AiDriver, ahead: float, off: float, v: float) -> Racer:
