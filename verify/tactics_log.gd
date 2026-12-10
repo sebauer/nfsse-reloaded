@@ -21,6 +21,8 @@ func _init() -> void:
 	if not AiDriver.rc_new: print("tactics_log: needs the new tactics (no --rc=old)"); quit(2); return
 	quit(_run(file, ta, tb, step, free))
 
+const PE_T := [1.0, 2.0, 3.0, 5.0]
+
 func _run(file: String, ta: int, tb: int, step: int, free: bool) -> int:
 	var cols := {}; var rows: Array = []; var setup := {}; var st := {}
 	var f := FileAccess.open(file, FileAccess.READ)
@@ -72,6 +74,8 @@ func _run(file: String, ta: int, tb: int, step: int, free: bool) -> int:
 	var contacts := 0; var first_ahead := -1; var changes := 0; var last_run := ""
 	var best_gain := -INF; var worst_gain := INF
 	var n_side_cap := 0; var n_side_path := 0; var side_cap_max := 0.0
+	var prederr := OS.get_cmdline_user_args().has("--prederr"); var pe_serial := -1
+	var pe_sum := PackedFloat64Array(); pe_sum.resize(12); var pe_n := PackedInt32Array(); pe_n.resize(4)
 	var behind: Array = []         # the gain on the ticks directly behind (bumper gap below 2 m)
 	for t in range(start + 1, tb + 1):
 		var row: PackedStringArray = rows[t - 1]
@@ -109,6 +113,20 @@ func _run(file: String, ta: int, tb: int, step: int, free: bool) -> int:
 			if not is_nan(fol) and pas > -INF:
 				sum_m += pas - fol; n_m += 1; best_gain = maxf(best_gain, pas - fol); worst_gain = minf(worst_gain, pas - fol)
 			if rel[3] == "behind" and first_ahead < 0: first_ahead = t
+			# --prederr: how far the prediction of the player's place across the road is off after 1 / 2 / 3 / 5 s
+			if prederr and tac.cand_serial != pe_serial and not tac.obs.is_empty() and absf(float(rel[0])) < 60.0:
+				pe_serial = tac.cand_serial
+				var ob: Dictionary = tac.obs[0]
+				for hi in PE_T.size():
+					var tt := t + int(PE_T[hi] * 30.0)
+					if tt > rows.size(): continue
+					var rw: PackedStringArray = rows[tt - 1]
+					var seg := road.node(int(rw[cols.segment]))
+					var line: float = o.ai.line_off[seg] + o.ai.offset
+					var real := float(rw[cols.lat_m])
+					var preds := [AiTactics.lat_pred(ob, PE_T[hi], line), float(ob.lat), float(ob.lat) + line - float(ob.line0)]
+					for m in 3: pe_sum[hi * 3 + m] += (preds[m] - real) * (preds[m] - real)
+					pe_n[hi] += 1
 			if (t - ta) % step == 0:
 				if OS.get_cmdline_user_args().has("--dbg") and not tac.obs.is_empty() and tac.obs[0].has("pv"):
 					var ob: Dictionary = tac.obs[0]
@@ -131,6 +149,10 @@ func _run(file: String, ta: int, tb: int, step: int, free: bool) -> int:
 	print("    cap binding (cap <= speed) on %d ticks, throttle below full on %d ticks" % [n_bind, n_lift])
 	if n_m > 0: print("    best pass candidate against following: mean %+.1f m, min %+.1f m, max %+.1f m over %d decisions-ticks (switch threshold %.1f m)" % [sum_m / n_m, worst_gain, best_gain, n_m, AiTactics.SWITCH_GAIN])
 	else: print("    no tick with both a follow and a pass candidate")
+	if prederr:
+		for hi in PE_T.size():
+			if pe_n[hi] > 0: print("    prediction of the player's lateral after %.0f s (within 60 m, %d decisions): rms error %.2f m as now (beside the line, lateral speed fading), %.2f m keeping the road lateral, %.2f m beside the line without lateral speed" % [
+				PE_T[hi], pe_n[hi], sqrt(pe_sum[hi * 3] / pe_n[hi]), sqrt(pe_sum[hi * 3 + 1] / pe_n[hi]), sqrt(pe_sum[hi * 3 + 2] / pe_n[hi])])
 	print("    cap below the speed with the bumpers overlapping where the profile wants more: %d ticks (%d by the path's curve limit), at most %.1f m/s below" % [n_side_cap, n_side_path, side_cap_max])
 	if not behind.is_empty():
 		behind.sort()
