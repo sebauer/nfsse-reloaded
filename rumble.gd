@@ -6,7 +6,7 @@ extends RefCounted
 ##              gives a kick on the strong motor that decays over KICK_TIME
 ##   gravel:    a wheel on a shoulder with the gravel flag (CarModel.surface / _surface().spin): steady rattle on the weak
 ##              motor, growing with the speed
-##   limiter:   the last LIMITER_BAND rpm below the redline: a fine vibration on the weak motor, rising with the rpm
+##   limiter:   the last LIMITER_BAND rpm below the redline: a soft vibration on the weak motor, easing in with the rpm
 ## All strengths are constants here; docs/SETUP.md "Gamepad rumble".
 
 const KICK_WALL_V := 15.0        # m/s into a wall for a full kick
@@ -17,9 +17,9 @@ const KICK_TIME := 0.35          # s, decay of a kick (linear)
 const GRAVEL_MIN := 0.15         # weak motor on gravel at a standstill-ish speed ...
 const GRAVEL_MAX := 0.55         # ... and at GRAVEL_V_FULL
 const GRAVEL_V_FULL := 35.0      # m/s
-const LIMITER_BAND := 600.0      # rpm below the redline where the vibration starts
-const LIMITER_MIN := 0.10
-const LIMITER_MAX := 0.45
+const LIMITER_BAND := 300.0      # rpm below the redline where the vibration starts (late: only just before the cut)
+const LIMITER_MIN := 0.05
+const LIMITER_MAX := 0.30
 
 var enabled := true
 var kick := 0.0                  # current kick strength (strong motor), 0 ... 1
@@ -50,7 +50,7 @@ func compute(car: CarModel, dt: float) -> Vector2:
 		w = lerpf(GRAVEL_MIN, GRAVEL_MAX, clampf(absf(car.v_long) / GRAVEL_V_FULL, 0.0, 1.0)) if absf(car.v_long) > 1.0 else 0.0
 	var red := float(car.p.redline)
 	var x := clampf((float(car.rpm) - (red - LIMITER_BAND)) / LIMITER_BAND, 0.0, 1.0)
-	if x > 0.0: w = maxf(w, lerpf(LIMITER_MIN, LIMITER_MAX, x))
+	if x > 0.0: w = maxf(w, lerpf(LIMITER_MIN, LIMITER_MAX, x * x))   # x^2: eases in, no sudden buzz
 	if car.crashed: w = 0.0
 	weak = w; strong = s
 	return Vector2(w, s)
