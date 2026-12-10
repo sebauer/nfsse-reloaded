@@ -231,9 +231,12 @@ func _live(ai: AiDriver, v: float) -> CarModel:
 			# the AI's place there: where it is now plus the move its reference makes until then
 			var mine := _my_lat + ai.ref_lateral_at(fq) - ai.ref_lateral_at(_f)
 			var c: float = absf(lat_pred(o, tm, _line_at(ai, _f_ahead(ai, fq, l))) - mine) - _hw - float(o.hw)
-			if c >= 0.0: continue
+			if c >= CLEAR_SIDE: continue
 			var dl := clampf(-o.acc, 0.0, a - 1.0)
 			var fs := follow_speed(o.v, gap, a, dl)
+			# past its side with less than CLEAR_SIDE: the closer to touching, the more of the follow speed (no on / off
+			# on a clearance that is a prediction)
+			if c > 0.0: fs = lerpf(fs, maxf(fs, ai.target_at(_f)), c / CLEAR_SIDE)
 			if fs < follow_cap:
 				follow_cap = fs
 				var dec := 0.0
@@ -739,8 +742,10 @@ func _roll(c: Dictionary) -> void:
 			var pd: PackedFloat32Array = o.pd
 			if rel >= l:
 				var kq := _k_of(x + rel - l)
-				if absf(pd[st - 1] - d[kq] - g_rj[kq]) - _hw - o.hw >= 0.0: continue
+				var cl: float = absf(pd[st - 1] - d[kq] - g_rj[kq]) - _hw - o.hw
+				if cl >= CLEAR_SIDE: continue
 				var fs := follow_speed(pv[st - 1], rel - l, a)
+				if cl > 0.0: fs = lerpf(fs, maxf(fs, vmax), cl / CLEAR_SIDE)
 				if fs < vmax:
 					vmax = fs
 					if way == "": way = "follow"
