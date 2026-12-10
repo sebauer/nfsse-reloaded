@@ -617,11 +617,35 @@ func _real(kind: String, trk: String, kdt := 0.6) -> void:
 					a.car.v_long, a.car.brake_pos, road.lateral(a.car.segment, a.car.pos), a.ref_lateral_at(a.car_f()), _line(a, a.car_f()), minf(a.rc.cap, 99.9), a.rc.why, (a.rc as AiTactics).cand_run, q.car.v_long, minf(q.pace.lim, 99.9), road.lateral(q.car.segment, q.car.pos), q.d.offset])
 		# every contact episode (a contact after a second without): how the two met
 		var ep := {last = -1000, hist = []}
+		var dz := {side = "", sides = 0, rev = 0, dir = 0.0, ext = 0.0, n = 0, r1 = 0.0, r2 = 0.0, jumps = 0, jmax = 0.0}
 		var scr3 := func(t: int, a: AiDriver, pups: Array) -> void:
 			scr2.call(t, a, pups)
 			var q: Racer = pups[0]
 			ep.hist.append([road.lateral(a.car.segment, a.car.pos), road.lateral(q.car.segment, q.car.pos), a.ref_lateral_at(a.car_f()), a.rc.why, (a.rc as AiTactics).cand_run, a.rc.cap < a.car.v_long - 0.3])
 			if ep.hist.size() > 46: ep.hist.pop_front()
+			# dithering: side changes (the running candidate's side of the car, L <-> R), reversals of the reference's
+			# place beside the line (a swing of 0.5 m or more against the last one), jumps of the reference at the car
+			# (its second difference per tick above 0.05 m: a path that does not start where the last one was)
+			var dq := _d(a, q)
+			if dq > -4.5 and dq < 60.0:
+				var cr := str((a.rc as AiTactics).cand_run)
+				if cr == "L" or cr == "R":
+					if dz.side != "" and dz.side != cr: dz.sides += 1
+					dz.side = cr
+				var rf := a.ref_lateral_at(a.car_f())
+				var uu := rf - _line(a, a.car_f())
+				if dz.n == 0: dz.ext = uu
+				if dz.dir == 0.0:
+					if absf(uu - dz.ext) >= 0.5: dz.dir = signf(uu - dz.ext); dz.ext = uu
+				elif (uu - dz.ext) * dz.dir > 0.0: dz.ext = uu
+				elif absf(uu - dz.ext) >= 0.5: dz.dir = -dz.dir; dz.ext = uu; dz.rev += 1
+				if dz.n >= 2:
+					var dd2 := absf(rf - 2.0 * dz.r1 + dz.r2)
+					if dd2 > 0.05: dz.jumps += 1
+					if real_trace and dd2 > 0.15: print("    jump t %.2f node %d d %.1f: reference %+.2f -> %+.2f -> %+.2f (second difference %.2f m), candidate %s (plan %d, decisions %d), rejoin %+.2f, base %+.2f, why %s" % [t / 30.0, a.car.segment, dq, dz.r2, dz.r1, rf, dd2, cr, a.rc.plan, (a.rc as AiTactics).decisions, a._rejoin_at(a.car_f()).x, a._ref_base(a.car_f()), a.rc.why])
+					dz.jmax = maxf(dz.jmax, dd2)
+				dz.r2 = dz.r1; dz.r1 = rf; dz.n += 1
+			else: dz.n = 0
 			if absf(_d(a, q)) < 4.4:
 				var h: Array = ep.hist[ep.hist.size() - 1]
 				var w2 := AiRacecraft._half(q.car, road).x + AiRacecraft._half(a.car, road).x
@@ -649,8 +673,8 @@ func _real(kind: String, trk: String, kdt := 0.6) -> void:
 				capped, n + 1, cands])
 		var st := _run(ai, [r], scr3, func(a: AiDriver, pups: Array) -> bool: return _d(a, pups[0]) < -15.0, 60 * 30)
 		contact_hook = Callable()
-		rows.append([st.ticks / 30.0 if st.done else INF, st.contacts, st.jmax, st.shoulder, r.shoulder, ai.spins + st.recoveries + st.crashes, st.changes])
-	var names := ["time to 15 m ahead (s)", "contacts", "impulse max", "AI shoulder ticks", "other car's shoulder ticks", "AI spins + recoveries + crashes", "candidate changes"]
+		rows.append([st.ticks / 30.0 if st.done else INF, st.contacts, st.jmax, st.shoulder, r.shoulder, ai.spins + st.recoveries + st.crashes, st.changes, dz.sides, dz.rev, dz.jumps, dz.jmax])
+	var names := ["time to 15 m ahead (s)", "contacts", "impulse max", "AI shoulder ticks", "other car's shoulder ticks", "AI spins + recoveries + crashes", "candidate changes", "side changes", "reversals", "reference jumps", "largest jump (m)"]
 	var out := "real %s %s%s (%d starts):" % [trk, kind, " cut %.1f s" % kdt if kind == "k" else "", rows.size()]
 	for m in names.size():
 		var col: Array = []
@@ -669,8 +693,8 @@ func _real(kind: String, trk: String, kdt := 0.6) -> void:
 		var nn := pl.size()
 		print("     bumpers overlapping %.1f s: side gap planned (reference to the car) median %.2f m, lowest tenth %.2f m; real median %.2f m, lowest tenth %.2f m; the AI off its reference towards the car median %+.2f m, highest tenth %+.2f m; with 0.5 m more room on the AI's side %d %% of it, planned below 0.25 m there on %d %%" % [
 			nn / 30.0, pl[nn / 2], pl[nn / 10], re[nn / 2], re[nn / 10], er[nn / 2], er[nn * 9 / 10], 100 * roomy / nn, 100 * tight_roomy / maxi(roomy, 1)])
-	var det := "     per start (time / contacts / impulse):"
-	for row: Array in rows: det += "  %s / %d / %.2f" % [_num(row[0]), row[1], row[2]]
+	var det := "     per start (time / contacts / impulse / side changes / reversals / jumps):"
+	for row: Array in rows: det += "  %s / %d / %.2f / %d / %d / %d" % [_num(row[0]), row[1], row[2], row[7], row[8], row[9]]
 	print(det)
 
 func _num(x: float) -> String:
