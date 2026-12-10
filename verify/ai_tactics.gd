@@ -21,6 +21,27 @@ var pbs: Dictionary
 var road: TrackRoad
 var usec := 0; var usec_max := 0; var decs := 0
 var pass_only := ""
+var real_trace := false
+var real_start := -1
+
+## A real second car for the tests: a CarModel with its own plain driver (the racing line + `offset`, its speed
+## profile, capped at `lim`), collisions as in the game. It drives like a racer: it keeps its line and does not give
+## way on purpose, but it can be pushed and obeys the physics.
+class Paced extends AiRacecraft:
+	var lim := INF; var dec := 0.0
+	func update(_ai: AiDriver) -> void:
+		cap = lim; cap_dec = dec; cap_brake = INF; why = "pace"; follow_cap = INF; path_cap = INF; cap_add = 0.0
+
+class Racer:
+	var d: AiDriver
+	var car: CarModel
+	var pace: Paced
+	var shoulder := 0
+	func step() -> void:
+		d.tick()
+		if car.surface != 0: shoulder += 1
+	func hit(j: float) -> void:
+		d.contact(j)
 
 const STEER_SIGN := 1.0           # (push: the sign that turns the pusher towards smaller laterals)
 
@@ -31,6 +52,8 @@ func _init() -> void:
 	for a in args:
 		if a.begins_with("--case="): only = a.substr(7)
 		if a.begins_with("--pass="): pass_only = a.substr(7)
+		if a == "--real-trace": real_trace = true
+		if a.begins_with("--start="): real_start = int(a.substr(8))
 	if not AiDriver.rc_new: print("ai_tactics: needs the new tactics (no --rc=old)"); quit(2); return
 	pbs = JSON.parse_string(FileAccess.get_file_as_string("res://cars/DVIPER.json"))
 	var ok := true
@@ -57,6 +80,13 @@ func _init() -> void:
 		for c: Array in [["s left R167 50 m/s (15 m road)", 590, 642, 679, 720, -1.0], ["tight right R67 31 m/s (10 m road)", 1140, 1186, 1232, 1265, 1.0],
 				["long left R217 54 m/s (10 m road)", 1275, 1312, 1359, 1395, -1.0]]:
 			for dv: float in [2.0, 5.0]: _corner(c, dv)
+	if only in ["real", "real-i"]: _real("i", "AL1")
+	if only in ["real", "real-k"]:
+		for dt: float in [1.0, 0.6, 0.3]: _real("k", "AL1", dt)
+	if only in ["real", "real-s"]: _real("s", "AL1")
+	if only in ["real", "real-pass"]:
+		for n: int in [40, 300]: _real("pass%d" % n, "AL2")
+		road = TrackRoad.load_json("res://tracks/AL1/AL1_road.json")
 	if only in ["", "weave"]: ok = _weave() and ok
 	if only in ["", "beside"]:
 		for s: float in [-1.0, 1.0]: ok = _beside(s) and ok
@@ -103,6 +133,8 @@ func _run(ai: AiDriver, pups: Array, script: Callable, until: Callable, max_t: i
 			if e.a == ai.car or e.b == ai.car:
 				ai.contact(e.j); st.contacts += 1; st.jmax = maxf(st.jmax, e.j)
 				if e.crash: st.crashes += 1
+			for p in pups:
+				if (e.a == p.car or e.b == p.car) and p.has_method("hit"): p.hit(e.j)
 		st.ticks += 1
 		var c := ai.car
 		for x: float in [c.pos.x, c.pos.y, c.v_long, c.heading]:
@@ -474,3 +506,104 @@ func _glue(off: float) -> void:
 		if past >= 0 and t >= 150: break
 	print("glue (AI right of a slower car %.1f m right of its line): after 5 s ahead by %.1f m (13.8 without contact), 15 m ahead after %s, contacts %d (impulse max %.2f), side gap min while alongside %.2f m, ticks below full throttle in 5 s %d, shoulder ticks %d, candidates run %s" % [
 		off, ahead5, ("%.1f s" % (past / 30.0)) if past >= 0 else "never (30 s)", contacts, jmax, gap_min, lifts, sh, str(runs)])
+
+## A real car `ahead` m ahead of the AI (bumper to bumper about ahead - 4.5), `off` m right of the racing line, at v.
+func _racer(ai: AiDriver, ahead: float, off: float, v: float) -> Racer:
+	return _racer_at(ai, AiRacecraft._f_ahead(ai, ai.car_f(), ahead), off, v)
+
+func _racer_at(ai: AiDriver, f0: float, off: float, v: float) -> Racer:
+	var r := Racer.new()
+	r.d = _ai(road.node(int(f0)), v)
+	r.car = r.d.car
+	r.d.lazy = false; r.d.offset = off
+	var s := road.start(road.node(int(f0)), r.d.line_off[road.node(int(f0))] + off)
+	r.car.heading = s.heading; r.car.segment = s.segment; r.car.pos = s.pos; r.car.place_on_road()
+	r.car.prev_pos = r.car.pos; r.car.prev_heading = r.car.heading; r.car.set_speed(v)
+	r.d.restart()
+	r.pace = Paced.new(); r.d.rc = r.pace
+	r.pace.others = [ai.car]                                # (the driver asks its racecraft only when there are other cars)
+	return r
+
+const REAL_STARTS := [[0.0, 0.0, 0.0], [7.0, 0.0, 0.0], [-7.0, 0.0, 0.0], [0.0, 1.5, 0.0], [0.0, 0.0, 0.6]]   # gap + m, the car slower by m/s, the car's lateral + m
+
+## real: the old contact cases with a real second car (i: a car braking on the line into a corner; k: a car cutting
+## in when the AI comes; s: a slower car on the inside line of a corner; pass40 / pass300: a car at 92 % pace on the
+## line, AL2), each from REAL_STARTS. Median and worst.
+func _real(kind: String, trk: String, kdt := 0.6) -> void:
+	road = TrackRoad.load_json("res://tracks/%s/%s_road.json" % [trk, trk])
+	var rows: Array = []
+	var vs := {}
+	if kind.begins_with("pass"):
+		var solo := _ai(int(kind.substr(4)), 0.0)
+		_run(solo, [], func(_t: int, a: AiDriver, _p: Array) -> void: vs[a.car.segment] = a.car.v_long, Callable(), 100 * 30)
+	for si in REAL_STARTS.size():
+		if real_start >= 0 and si != real_start: continue
+		var sv: Array = REAL_STARTS[si]
+		var ai: AiDriver; var r: Racer; var scr: Callable
+		var dg: float = sv[0]; var dv: float = sv[1]; var dl: float = sv[2]
+		match kind:
+			"i":
+				# (old i: AL1 node 1000 at 50 m/s, the car 50 m ahead bumper to bumper on the line, braking to a stop at 3 m/s^2)
+				ai = _ai(1000, 50.0)
+				r = _racer(ai, 50.0 + 4.5 + dg, dl, ai.car.v_long - dv)
+				r.pace.lim = r.car.v_long; r.pace.dec = 3.0
+				scr = func(_t: int, _a: AiDriver, pups: Array) -> void:
+					pups[0].pace.lim = maxf(pups[0].pace.lim - 3.0 / 30.0, 0.0)
+			"k":
+				# (old k: AL1 node 985 at 65 m/s, the car at node 1020 at 42 m/s and at most 90 % of the profile; it is in the
+				# AI's path `kdt` s before the AI reaches it: here it turns its wheel for the AI's planned place then)
+				ai = _ai(985, 65.0)
+				r = _racer_at(ai, AiRacecraft._f_ahead(ai, 1020.0, dg), dl, 42.0 - dv)
+				var state := {cut = false}
+				scr = func(_t: int, a: AiDriver, pups: Array) -> void:
+					var q: Racer = pups[0]
+					q.pace.lim = minf(42.0 - dv, 0.9 * q.d.profile_at(q.d.car_f()))
+					var gap := _d(a, q) - 4.5
+					if not state.cut and gap > 0.0 and gap / (1.25 * maxf(a.car.v_long - q.car.v_long, 0.1)) <= kdt + 1.0:
+						state.cut = true
+						var fq := q.d.car_f()
+						var to := a.ref_lateral_at(fq) - _line(a, fq)
+						if absf(to - q.d.offset) < 1.0:      # (the AI has not left its line yet: into the side with more room)
+							var n := road.node(int(fq)); var l := _line(a, fq)
+							to = q.d.offset + (2.5 if road.verge_r[n] - l > l + road.verge_l[n] else -2.5)
+						q.d.offset = to
+			"s":
+				# (old s: AL1 from 590 at 55 m/s; at node 639 a car 12 m ahead, 1 m inside the line, 2 m/s below the profile,
+				# gaining at most 0.5 m/s^2)
+				ai = _ai(590, 55.0)
+				while ai.car.segment < 639: ai.tick()
+				r = _racer(ai, 12.0 + dg, -1.0 + dl, 0.0)
+				var v0 := minf(ai.car.v_long, r.d.profile_at(r.d.car_f()) - 2.0) - dv
+				r.car.set_speed(v0); r.pace.lim = v0
+				scr = func(_t: int, _a: AiDriver, pups: Array) -> void:
+					var q: Racer = pups[0]
+					q.pace.lim = minf(q.d.profile_at(q.d.car_f()) - 2.0 - dv, q.pace.lim + 0.5 / 30.0)
+			_:
+				ai = _ai(int(kind.substr(4)), 0.0)
+				r = _racer(ai, 40.0 + dg, dl, PACE * ai.car.v_long - dv)
+				scr = func(_t: int, _a: AiDriver, pups: Array) -> void:
+					var q: Racer = pups[0]
+					q.pace.lim = PACE * float(vs.get(q.car.segment, q.car.v_long)) - dv
+		var scr2 := scr
+		if real_trace:
+			scr2 = func(t: int, a: AiDriver, pups: Array) -> void:
+				scr.call(t, a, pups)
+				var q: Racer = pups[0]
+				if t % 15 == 0: print("    t %5.1f node %4d d %6.1f | AI v %5.1f lat %+5.2f (line %+5.2f) cap %5.1f %s %s | car v %5.1f lim %5.1f lat %+5.2f off %+4.1f" % [t / 30.0, a.car.segment, _d(a, q),
+					a.car.v_long, road.lateral(a.car.segment, a.car.pos), _line(a, a.car_f()), minf(a.rc.cap, 99.9), a.rc.why, (a.rc as AiTactics).cand_run, q.car.v_long, minf(q.pace.lim, 99.9), road.lateral(q.car.segment, q.car.pos), q.d.offset])
+		var st := _run(ai, [r], scr2, func(a: AiDriver, pups: Array) -> bool: return _d(a, pups[0]) < -15.0, 60 * 30)
+		rows.append([st.ticks / 30.0 if st.done else INF, st.contacts, st.jmax, st.shoulder, r.shoulder, ai.spins + st.recoveries + st.crashes, st.changes])
+	var names := ["time to 15 m ahead (s)", "contacts", "impulse max", "AI shoulder ticks", "other car's shoulder ticks", "AI spins + recoveries + crashes", "candidate changes"]
+	var out := "real %s %s%s (%d starts):" % [trk, kind, " cut %.1f s" % kdt if kind == "k" else "", rows.size()]
+	for m in names.size():
+		var col: Array = []
+		for row: Array in rows: col.append(float(row[m]))
+		col.sort()
+		out += "  %s median %s worst %s;" % [names[m], _num(col[col.size() / 2]), _num(col[col.size() - 1])]
+	print(out)
+	var det := "     per start (time / contacts / impulse):"
+	for row: Array in rows: det += "  %s / %d / %.2f" % [_num(row[0]), row[1], row[2]]
+	print(det)
+
+func _num(x: float) -> String:
+	return "not past" if x == INF else ("%.0f" % x if x == floorf(x) else "%.2f" % x)
