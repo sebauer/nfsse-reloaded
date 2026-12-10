@@ -75,6 +75,8 @@ var _lo := PackedFloat32Array()
 var _hi := PackedFloat32Array()
 var _tg := PackedFloat32Array()
 var _vc := PackedFloat32Array()
+var _ob := PackedFloat32Array()
+var g_vfree := PackedFloat32Array() # the speed of the AI's free run at node k (beyond its reach: the profile)
 
 func reset() -> void:
 	super.reset()
@@ -125,7 +127,11 @@ func update(ai: AiDriver) -> void:
 var _last_way: CarModel = null
 var force := ""                    # test hook (verify/ai_tactics.gd): the candidate with this id is taken whenever it exists
 static var no_end := OS.get_cmdline_user_args().has("--tac-noend")  # comparison runs: the score without the end speed's value
-static var kdbg := false
+static var stats := false          # verify runs: count the decisions whose path breaks the invariant (see _cand)
+static var inv_dec := 0            # decisions counted
+static var inv_run := 0            # ... whose taken candidate's own bend limits the speed below the free run's
+static var inv_any := 0            # ... with any candidate doing so
+static var inv_max := 0.0          # m/s below, at most (taken candidates)
 static var trace := OS.get_cmdline_user_args().has("--tac-trace")   # a line every 3 ticks (verify runs)
 
 ## Perception: every other car in reach, as the old racecraft measured it (places from TrackRoad.along_f, the lateral
@@ -299,6 +305,12 @@ func _decide(ai: AiDriver) -> void:
 	for c: Dictionary in list:
 		if not c.bad and not is_same(c, cont): other = maxf(other, float(c.score))
 	cand_margin = other - float(cont.score) if not cont.is_empty() and other > -INF else 0.0
+	if stats:
+		inv_dec += 1
+		var ti := float(take.get("inv", 0.0))
+		if ti > 0.0: inv_run += 1; inv_max = maxf(inv_max, ti)
+		for c: Dictionary in list:
+			if float(c.get("inv", 0.0)) > 0.0: inv_any += 1; break
 	cands = list; cand_run = str(take.id); cand_best = str(best.get("id", "")); cand_serial += 1
 	_adopt(ai, take, active, not walls.is_empty())
 
@@ -409,6 +421,11 @@ func _frame(ai: AiDriver) -> void:
 		vv = minf(vv + _accel(vv) * STEP_T, vmax) if vmax >= vv else maxf(vmax, vv - g_brk * STEP_T)
 		x += CarModel.POS_SCALE * vv * STEP_T
 		_xf[k] = x; _vf[k] = vv
+	g_vfree.resize(n)
+	var sk := 0
+	for k2 in n:
+		while sk < STEPS and _xf[sk + 1] <= g_cs[k2]: sk += 1
+		g_vfree[k2] = _vf[sk] if sk < STEPS else minf(g_prof[k2], maxf(_vf[STEPS], g_prof[k2]))
 
 var p_i0_new := 0
 
@@ -528,7 +545,8 @@ func _cand(ai: AiDriver, id: String, sides: Dictionary, cons: Array, walls: Arra
 	var x := p0; var m := m0
 	d[0] = p0
 	var rs_prev := 0.0
-	var inside := p0 >= g_lo[0] and p0 <= g_hi[0]
+	var mp := m0
+	_ob.resize(n); _ob[0] = 0.0
 	for k in range(1, n):
 		var dx := g_seg[k - 1]
 		var rs := (g_line[k] - g_line[k - 1]) / dx if k > g_need else 0.0
@@ -536,12 +554,11 @@ func _cand(ai: AiDriver, id: String, sides: Dictionary, cons: Array, walls: Arra
 		var e := _tg[k] - x - rs * dx
 		var want := rs + signf(e) * minf(absf(e) / dx, sqrt(g_a * absf(e)) / g_vp)
 		var beta := g_a * dx / (g_vp * g_vp) + absf(rs - rs_prev)
+		if k == 1: mp = m0
 		m = clampf(want, m - beta, m + beta)
+		_ob[k] = absf(m - mp - (rs - rs_prev)) / dx          # the path's own bend there (1/m), for the invariant
+		mp = m
 		x += m * dx
-		# the tarmac's edge holds the path once it is inside (a path that starts outside, a car pushed off its place,
-		# comes back within the budget: a clamp there would be a kink and its curve limit a brake)
-		if x >= g_lo[k] and x <= g_hi[k]: inside = true
-		elif inside: x = clampf(x, g_lo[k], g_hi[k])
 		d[k] = x; rs_prev = rs
 	# its curvature (as AiRacecraft.k_lat: three points, averaged) where it is off the line, else the line's own
 	var kp := PackedFloat32Array(); kp.resize(n)
@@ -560,24 +577,26 @@ func _cand(ai: AiDriver, id: String, sides: Dictionary, cons: Array, walls: Arra
 		for j in range(maxi(k - AiDriver.CURV_SMOOTH, 1), mini(k + AiDriver.CURV_SMOOTH + 1, n - 1)):
 			sum += raw[j]; cnt += 1.0
 		kp[k] = sum / cnt if cnt > 0.0 else ai.curv[nn]
-	if kdbg:
-		var km := 0; var kmv := 0.0
-		for k in n:
-			var dd := absf(kp[k] - ai.curv[r.node(p_i0_new + k)])
-			if dd > kmv: kmv = dd; km = k
-		var ks := "KDBG %d %s kmax at %d dk %.5f need %d a %.1f vp %.1f p0 %.2f m0 %.4f |" % [_ticks, id, km, kmv, g_need, g_a, g_vp, p0, m0]
-		for k in range(maxi(km - 4, 0), mini(km + 5, n)): ks += " [%d d %.2f lo %.2f hi %.2f line %.2f]" % [k, d[k], g_lo[k], g_hi[k], g_line[k]]
-		print(ks)
 	# its speed limit: the driver's target, the path's own curve limit where it is tighter than the line's, the braking
 	# run-up (as AiRacecraft._path_cap)
 	var ab := maxf(0.8 * ai.brake_eff(maxf(g_v, 1.0)), 2.0)
+	var inv := 0.0
 	for k in range(n - 1, -1, -1):
 		var nn := r.node(p_i0_new + k)
 		var vl := g_prof[k]
-		if absf(kp[k]) > absf(ai.curv[nn]) + 2e-4: vl = minf(vl, ai.v_curv_eff(kp[k], nn))
+		if absf(kp[k]) > absf(ai.curv[nn]) + 2e-4:
+			var vk := ai.v_curv_eff(kp[k], nn)
+			vl = minf(vl, vk)
+			# the invariant (checked per decision): a bend the path adds itself (not the corner's own geometry on another
+			# lateral) never puts the limit below the speed of the AI's free run there
+			if stats and vk < g_vfree[k] - 0.5:
+				var own := false
+				for j in range(maxi(k - AiDriver.CURV_SMOOTH - 1, 1), mini(k + AiDriver.CURV_SMOOTH + 2, n)):
+					if _ob[j] > 1e-5: own = true; break
+				if own: inv = maxf(inv, g_vfree[k] - vk)
 		if k < n - 1: vl = minf(vl, sqrt(_vc[k + 1] * _vc[k + 1] + 2.0 * ab * g_seg[k] / CarModel.POS_SCALE))
 		_vc[k] = vl
-	var c := {id = id, sides = sides, d = d, k = kp, i0 = p_i0_new, bad = false, note = ""}
+	var c := {id = id, sides = sides, d = d, k = kp, i0 = p_i0_new, bad = false, note = "", inv = inv}
 	_roll(c)
 	return c
 

@@ -23,6 +23,7 @@ var usec := 0; var usec_max := 0; var decs := 0
 var pass_only := ""
 
 func _init() -> void:
+	AiTactics.stats = true
 	var args := OS.get_cmdline_user_args()
 	var only := ""
 	for a in args:
@@ -50,6 +51,7 @@ func _init() -> void:
 	if only in ["", "beside"]:
 		for s: float in [-1.0, 1.0]: ok = _beside(s) and ok
 	if only in ["", "brake"]: ok = _brake() and ok
+	print("invariant (a path's own bend never limits the speed below the free run's): %d decisions, broken by the taken candidate on %d (at most %.1f m/s below), by any candidate on %d" % [AiTactics.inv_dec, AiTactics.inv_run, AiTactics.inv_max, AiTactics.inv_any])
 	print("CPU per decision: mean %.0f us, max %d us (%d decisions)" % [float(usec) / maxf(decs, 1), usec_max, decs])
 	if args.has("--check"): print("ai_tactics: %s" % ("PASS" if ok else "FAIL")); quit(0 if ok else 1)
 	else: quit()

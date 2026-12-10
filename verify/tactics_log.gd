@@ -10,6 +10,7 @@ extends SceneTree
 const Main := preload("res://main.gd")
 
 func _init() -> void:
+	AiTactics.stats = true
 	var file := ""; var ta := 1; var tb := 1 << 30; var step := 30; var free := false
 	for a in OS.get_cmdline_user_args():
 		if a.begins_with("--ticks="):
@@ -82,7 +83,6 @@ func _run(file: String, ta: int, tb: int, step: int, free: bool) -> int:
 			o.prepare(); prev_frame = fr
 		Main.drivelog_set_pstate(player, Main.drivelog_unb64(row[cols.p_state]))
 		var v0 := o.car.v_long
-		AiTactics.kdbg = OS.get_cmdline_user_args().has("--tac-kdbg") and t >= ta
 		o.ai.tick()
 		var rel := Main.drivelog_relation(o.ai, player)
 		if t >= ta:
@@ -137,6 +137,7 @@ func _run(file: String, ta: int, tb: int, step: int, free: bool) -> int:
 		print("    directly behind (bumper gap < 2 m, %d ticks): median %+.1f m, lower quartile %+.1f m, upper quartile %+.1f m; above the threshold on %d %%" % [behind.size(),
 			behind[behind.size() / 2], behind[behind.size() / 4], behind[behind.size() * 3 / 4], 100 * behind.filter(func(x: float) -> bool: return x > AiTactics.SWITCH_GAIN).size() / behind.size()])
 	if free: print("    contacts %d, AI first ahead of the player (bumper clear) at tick %s" % [contacts, str(first_ahead) if first_ahead >= 0 else "never"])
+	print("    invariant (a path's own bend never limits the speed below the free run's): %d decisions, broken by the taken candidate on %d (at most %.1f m/s below), by any candidate on %d" % [AiTactics.inv_dec, AiTactics.inv_run, AiTactics.inv_max, AiTactics.inv_any])
 	print("    CPU per decision: mean %.0f us, max %d us (%d decisions)" % [float(tac.decide_sum_usec) / maxf(tac.decisions, 1), tac.decide_max_usec, tac.decisions])
 	return 0
 
