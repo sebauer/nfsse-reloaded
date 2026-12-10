@@ -274,7 +274,12 @@ static reading, not checked by emulation or in the game.
   it should not try to pass back unless really closing (`PASS_CLOSE_DV` 2 m/s, no held-up pass of you while you stay
   near), an attempt that gains nothing for `PASS_GAIN_T` 1 s is aborted (`PASS_COOL_T` 3 s before the next); let it
   pass you in a corner and follow it closely: it should take its line back as soon as it is ahead (your front behind
-  its centre), not stay on the pass path), the horn's loudness and Doppler; all
+  its centre), not stay on the pass path); (8) since 2026-12-09 (drive logs A / C, AL2's S-bend 345 ... 390): attack
+  the AI on the inside of one corner of an S-bend, then cross to the inside of the next: its defence should end as you
+  leave its side or the corner is over ("side" / "line", `DEF_OFF_SIDE` / `DEF_LINE_OFF` 0.5 m), no defence to the other
+  side before it was 0.5 s back on its line (`DEF_REARM_T`), no braking for a defence (`DEF_LOSS` for the whole
+  defence); put your nose over its rear on the inside while it defends: it keeps `DEF_ROOM` 0.25 m to you (backs off
+  to 0.35 m, `DEF_BACK`), no contact, the horn's loudness and Doppler; all
   constants in docs/AI_DRIVER.md "Racecraft". Open: racecraft between AIs only gets used with more opponents.
   Owner's decisions 2026-12-09 (no work): an AI that ends up beside the road past the finish line is not reset
   (ignored, the finish grip keeps it on the road in practice); on a reset of the player alone (left the road data)

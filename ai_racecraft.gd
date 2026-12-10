@@ -173,6 +173,14 @@
 ##   against that car (_def_lock) until it dropped back, got past, or the AI is past the corner. Speed has priority
 ##   (owner 2026-12-08): no pedal for a defence; on a straight no speed cap (_path_cap); in / into a corner its tighter
 ##   line is chosen to cost at most DEF_LOSS of the target speed (_def_grip) and _path_cap holds it to its curve limits.
+##   A running defence (owner 2026-12-09, AL2's S-bends; _def_end, checked every tick) ends with the usual merge back
+##   once its attacker is DEF_OFF_SIDE on the other side ("side"), can no longer reach the AI before the corner's end
+##   ("reach"), the AI's own line past the corner's apex moves DEF_LINE_OFF away from the held lateral towards the other
+##   side ("line"), or holding it costs more than DEF_LOSS: its path cap that far below the AI's speed, or that much
+##   speed lost to the driver's understeer response ("cost"). After it, no new defence against that car before the AI
+##   has been DEF_REARM_T back on its line (DEF_ONLINE): no defend -> defend to the other side. Every tick it keeps
+##   DEF_ROOM to a car overlapping its rear where it holds the AI towards that car: it backs off to DEF_ROOM + DEF_BACK
+##   (_def_back, "room"; only ever away from the car).
 ## - Rubber band (2026-12-09): racecraft plans with what the driver really uses at this moment. "The AI's profile" (its
 ##   own speed: pass trigger, held up, a pass ending, the meeting place, the gain check) is AiDriver.target_at: the
 ##   profile under the rubber band's ahead cap (rb_cap, as inputs() caps its target). "Strength x the calibrated lateral
@@ -357,7 +365,20 @@ const DEF_ROOM := 0.25             # m between the sides a defence leaves to a c
                                    # into the car; a partial move as far as that allows)
 const DEF_LOSS := 1.0              # m/s: in or into a corner the defence's tighter line may cost at most this of the speed the
                                    # AI targets there (its curve limit, _def_grip; _path_cap holds it to that) ...
-const DEF_STEP := 0.25             # ... its target moved back towards the line in steps of this (m)
+const DEF_STEP := 0.25             # ... its target moved back towards the line in steps of this (m); the limit holds for
+                                   # the whole defence: a running one that costs more is given up (_def_end, 2026-12-09)
+# a running defence (owner 2026-12-09, AL2's S-bends: held on the inside of one corner while its line and the attacker had
+# gone to the other side, then straight into a defence to that side; _def_end, _def_back)
+const DEF_OFF_SIDE := 0.5          # m: it ends once its attacker is this far on the other side of where the AI was when it
+                                   # started and of the AI's track (the door is no longer what it goes for) ...
+const DEF_LINE_OFF := 0.5          # ... or once, past the corner's apex, the AI's own line moves away from the held lateral by
+                                   # this (m) from where it came closest to it since the apex (the corner is over for this)
+const DEF_REARM_T := 0.5           # s: after a defence no new one against the same car before the AI has been back on its
+const DEF_ONLINE := 0.5            # line (within this many m of it) this long (one move per attack: no defend -> defend)
+const DEF_BACK_TOL := 0.05         # m: a car overlapping the AI's rear (rule 2) that the running defence's reference comes
+                                   # closer to than DEF_ROOM by more than this ...
+const DEF_BACK := 0.1              # ... makes it back off to DEF_ROOM + this between the sides (re-checked every tick, only
+                                   # ever away from it: no re-target for every centimetre)
 # --- blocked road (owner's decision 2026-12-09; see the class description "Blocked road"): only behind a standing or
 # crawling car that holds the AI and that no normal pass gets by. Speed has priority again: a tight gap, the gravel, a
 # push; a complete standstill is never an option. Everything else (margins, the tarmac's edge) stays as it is.
@@ -510,6 +531,16 @@ var _def_lock: CarModel = null     # one move per attack: no new defence against
 var _def_lock_f := NAN             # dropped back (DEF_DROP), got past, or the AI is past this node (that corner's end)
 var def_d := 0.0                   # the running / last defence's door (m) and why (debug, checks)
 var def_why := ""
+var def_end := ""                  # debug: why the last defence ended (over / side / reach / line / cost / ...)
+var def_backs := 0                 # statistics: back-offs of a running defence from a car at the AI's rear (_def_back)
+var _def_x0 := 0.0                 # the AI's lateral when the running defence started (_def_end: the attacker's side)
+var _def_apex := NAN               # the running defence's corner apex (NAN: none, a straight; _def_end "line")
+var _def_line_min := INF           # the running defence: closest the AI's line came to its held lateral (m, + = beyond it
+                                   # towards the other side; _def_end "line")
+var _def_last: CarModel = null     # the car of the last defence, and the ticks the AI has been back on its line since
+var _def_on := 0                   # (DEF_REARM_T, DEF_ONLINE)
+var _def_loss := 0.0               # the running defence: speed lost (m/s) on ticks with the driver's understeer response,
+var _def_v := 0.0                  # and the AI's speed last tick (_def_end: "cost")
 var def_corners := {}              # debug: corner apex (straight: -node) -> the last defence decision there
 # the pass path (_pass_new, _pass_build, shift_at; {} while a PASS holds a constant lateral, the alongside rule's): the
 # line + offset pushed towards side s (+1: right) just as far as the held lateral t (plan_t) needs, weighted by the
@@ -545,7 +576,7 @@ func reset() -> void:
 	_burst0 = -1; _burst_last = 0; _horn_cool = 0
 	moves = 0; passes = 0; defends = 0; honks = 0; squeezed = 0; nogain = 0; why = ""; obs.clear(); cap_brake = INF
 	sq_holds = 0; sq_lifts = 0; sq_brakes = 0; _sq_lift = 0; _sq_brk = 0; _sq_free = SQUEEZE_RESET
-	_ticks = 0; _air = 0; _replan = 0; _def_s = 0.0; _def_cend = NAN; _def_grip_on = false; _def_cap = false; _def_lock = null; _def_lock_f = NAN; def_d = 0.0; def_why = ""; _fl_car = null; _fl_tick = -10; _held_car = null; _held_tick = -10
+	_ticks = 0; _air = 0; _replan = 0; _def_s = 0.0; _def_cend = NAN; _def_grip_on = false; _def_cap = false; _def_lock = null; _def_lock_f = NAN; def_d = 0.0; def_why = ""; def_end = ""; def_backs = 0; _def_last = null; _def_on = 0; _def_line_min = INF; _fl_car = null; _fl_tick = -10; _held_car = null; _held_tick = -10
 	_nogap = 0; _held_pass = false; _hu_car = null; _hu_tick = -10
 	_pa_d.clear(); _cool_car = null; _cool_until = -1; _gone_car = null; _gone_until = -1; _d_seen.clear(); _strict.clear(); aborts = 0; _pass_out = false
 	_block_reset(); blocks = 0; blk_tight = 0; blk_gravel = 0; blk_push = 0; push_ticks = 0; backs = 0
@@ -587,6 +618,7 @@ func _block_reset() -> void:
 func placed() -> void:
 	plan = Plan.NONE; plan_car = null; _pp = {}; plan_end = 0.0; _move_accel = 0.0
 	_def_s = 0.0; _def_cend = NAN; _def_grip_on = false; _def_cap = false; _def_lock = null; _def_lock_f = NAN
+	_def_last = null; _def_on = 0; _def_line_min = INF
 	_replan = 0; _nogap = 0; _held_pass = false; _pass_out = false; _pa_d.clear(); _cool_car = null; _cool_until = -1; _gone_car = null; _gone_until = -1
 	_d_seen.clear(); _strict.clear()
 	_fl_car = null; _fl_tick = -10; _held_car = null; _held_tick = -10; _hu_car = null; _hu_tick = -10
@@ -679,6 +711,8 @@ func update(ai: AiDriver) -> void:
 	if plan == Plan.PASS: _pass_refresh(ai)
 	if plan == Plan.PASS and not _blk_pass and not _pp.has("pr") and not _pass_out: _hurry(ai)
 	if block > 0 and (plan == Plan.PUSH or (plan == Plan.PASS and _blk_pass)): _block_merge(ai)
+	# DEF_REARM_T: the ticks the AI has been back on its line (no plan, within DEF_ONLINE of where it merges to) in a row
+	_def_on = _def_on + 1 if plan == Plan.NONE and absf(_my_lat - _plan_lat(ai, _f, false)) <= DEF_ONLINE else 0
 	if plan == Plan.NONE and not ai.crossed and block == 0: _try_defend(ai, bounds)   # past the finish line: nothing to defend
 	_tuck_step(ai, v)
 	_follow(ai, v)
@@ -1324,6 +1358,12 @@ func _maintain(ai: AiDriver, b: Dictionary) -> void:
 			var room := _room(ai, _f, 30.0)
 			end = o.is_empty() or (o.gap > DEF_DROP and o.v <= v) or (o.d > 0.0 and o.gap > 0.0) \
 				or (not is_nan(plan_end) and _dist(ai, _f, plan_end) <= 0.0) or plan_t < room.x - 0.05 or plan_t > room.y + 0.05
+			if end: def_end = "over"
+			else:
+				# owner's rule 2 for a car at the AI's rear, every tick (2026-12-09): DEF_ROOM to it, never into it
+				_def_back(ai)
+				var de := _def_end(ai, o, v)
+				if de != "": end = true; def_end = de
 		Plan.PUSH:
 			end = block == 0               # (ended by _block_update; here only if the state was dropped elsewhere)
 	# an aborted pass ends also beside a car (the next tick's alongside rule keeps the margin with a side path) and that
@@ -2007,7 +2047,10 @@ func _next_corner(ai: AiDriver, f: float, look: float) -> Dictionary:
 
 ## Defending (see the class description): checked every tick while no plan runs. One move per attack: no new defence
 ## against the car of the last one (`_def_lock`) until it dropped back (DEF_DROP), got past, or the AI is past the
-## corner that defence was for.
+## corner that defence was for. And no defence -> defence against the same car without the line in between: the AI back
+## on its line (DEF_ONLINE) for DEF_REARM_T since the last one ended (2026-12-09; the lock alone was released at that
+## corner's end, the same tick the defence ended there: log A went from the inside of one corner straight into a
+## defence to the inside of the next).
 func _try_defend(ai: AiDriver, b: Dictionary) -> void:
 	if not defend: return
 	var v := ai.car.v_long
@@ -2022,6 +2065,7 @@ func _try_defend(ai: AiDriver, b: Dictionary) -> void:
 	for o: Dictionary in obs:
 		if o.d >= 0.0 or o.gap > DEF_RANGE or o.car == _def_lock: continue
 		if o.gap <= 0.0 and not _owns(ai, o): continue
+		if o.car == _def_last and _def_on < roundi(DEF_REARM_T * CarModel.TICK): continue
 		if att.is_empty() or o.gap < att.gap: att = o
 	if att.is_empty(): return
 	var over: bool = att.gap <= 0.0                                     # overlapping the AI's rear
@@ -2130,6 +2174,8 @@ func _try_defend(ai: AiDriver, b: Dictionary) -> void:
 	if why.begins_with("fast attacker") and gap_end < DEF_FAST_LEN * 2.0 * _hl: def_corners[key] = "late"; return
 	if t < b.lo or t > b.hi: def_corners[key] = "alongside"; return
 	_def_s = s; _def_cend = NAN; _def_grip_on = grip; _def_cap = part and not grip
+	_def_apex = float(cur.apex) if not cur.is_empty() else (float(cn.apex) if corner else NAN)
+	_def_x0 = _my_lat; _def_line_min = INF; def_end = ""; _def_loss = 0.0; _def_v = v
 	_set_plan(ai, Plan.DEFEND, t, att.car, MOVE_ACCEL)
 	if grip:
 		plan_end = f_hold; _def_cend = f_hold
@@ -2175,6 +2221,94 @@ func _def_grip(ai: AiDriver, s: float, t: float, f_end: float) -> float:
 		if ok: return t
 		t -= s * DEF_STEP
 	return t
+
+## Why a running defence ends now ("" = it goes on; owner 2026-12-09, AL2's S-bends: held 4 m off its line on the
+## inside of a corner the attacker had left, then straight into a defence to the other side, braking):
+## - "side": its attacker o is DEF_OFF_SIDE on the other side of both where the AI was when the defence started and the
+##   AI's own track where the attacker is (`rel`; either alone flipped where the door move or the line took the AI across
+##   in front of an attacker that stayed: the door closed, not the attack gone);
+## - "reach": it can no longer reach the AI before the defence's corner ends (or its hold, without a corner): its bumper
+##   gap less its closing until then above DEF_DROP;
+## - "line": past the apex of the defence's corner, the AI's own line moves away from the held lateral towards the other
+##   side, DEF_LINE_OFF further than where it came closest to it since the apex (`_def_line_min`) and at least
+##   DEF_LINE_OFF from it (the line takes the AI away from that side anyway: the corner is over for this purpose; before
+##   the apex the line swinging out for the turn-in is what the door closes against; a straight has no apex: a lane
+##   change there is not ended by this);
+## - "cost": holding it costs more than DEF_LOSS (rule 2's speed limit for the whole defence, not only at its start):
+##   in / into a corner (the path's curve limits cap the speed, _path_cap) that cap below the AI's speed (its target
+##   alone if lower) by more than DEF_LOSS (_def_costly), or the speed lost while the driver's understeer response lifts
+##   and brakes (AiDriver.us_level: the path asks more than the car follows) summed over the defence above DEF_LOSS (log
+##   A: braking at pedal 45-50, 37.6 -> 34.2 m/s). A straight defence has no path cap (speed has priority, owner
+##   2026-12-08): its curve limits are not looked at there, only the understeer response's loss.
+func _def_end(ai: AiDriver, o: Dictionary, v: float) -> String:
+	var s := _def_s
+	if s * (o.lat - _def_x0) < -DEF_OFF_SIDE and s * float(o.rel) < -DEF_OFF_SIDE: return "side"
+	var fe := _def_cend if not is_nan(_def_cend) else plan_end
+	if not is_nan(fe) and o.gap > DEF_DROP:
+		var t_left := maxf(_dist(ai, _f, fe), 0.0) / (CarModel.POS_SCALE * maxf(v, 5.0))
+		if o.gap - CarModel.POS_SCALE * maxf(o.v - v, 0.0) * t_left > DEF_DROP: return "reach"
+	var ln := _line_at(ai, _f) + ai.offset
+	if not is_nan(_def_apex) and _dist(ai, _def_apex, _f) >= 0.0:
+		var lo := s * (plan_t - ln)
+		_def_line_min = minf(_def_line_min, lo)
+		if lo - _def_line_min > DEF_LINE_OFF and lo > DEF_LINE_OFF: return "line"
+	# (the speed lost while the driver's understeer response lifts / brakes, summed over the defence)
+	if ai.us_level > 0.0: _def_loss += maxf(_def_v - v, 0.0)
+	_def_v = v
+	if _def_loss > DEF_LOSS or (_def_grip_on and _def_costly(ai, v)): return "cost"
+	return ""
+
+## The running defence's path cap (as _path_cap: the curve limits, AiDriver.v_curv_eff, of its path within the braking
+## horizon before its end, each with the braking run-up to it) is below the AI's speed (or the speed it targets here
+## alone, AiDriver.target_at, if lower) by more than DEF_LOSS: it would brake for the defence's path. The start's limit
+## (_def_grip) for the whole defence (owner 2026-12-09).
+func _def_costly(ai: AiDriver, v: float) -> bool:
+	var a := maxf(0.8 * ai.brake_eff(maxf(v, 1.0)), 2.0)
+	var horizon := minf(CarModel.POS_SCALE * v * v / (2.0 * a) + 20.0, 300.0)
+	var lim := minf(ai.target_at(_f), v) - DEF_LOSS
+	var i := int(floorf(_f)) + 1
+	var d := _dist(ai, _f, float(i))
+	while d <= horizon:
+		if not ai.road.closed and i >= ai.road.count - 1: break
+		if not is_nan(plan_end) and _dist(ai, float(i), plan_end) < 0.0: break
+		var n := ai.road.node(i)
+		if _def_cap or _def_s * (plan_t - ai.line_off[n] - ai.offset) > 0.0:
+			var kt := k_lat(ai, i, plan_t)
+			if absf(kt) > absf(ai.curv[n]) + 2e-4:
+				var vc := ai.v_curv_eff(kt, n)
+				if sqrt(vc * vc + 2.0 * a * d / CarModel.POS_SCALE) < lim: return true
+		d += ai.slen[n]; i += 1
+	return false
+
+## Owner's rule 2 for a running defence (2026-12-09; log C, AL2 355 ... 364: an "in corner" defence held its lane under a
+## car whose front had come over the AI's rear and steered into it for about 50 ticks): every car on the defended side
+## whose front is at the AI's rear or over it (its front behind the AI's centre) gets DEF_ROOM between the sides where the
+## defence holds the AI towards it (plan_t beyond the line, or a partial move's plan_t everywhere; where the line itself
+## goes further over, that is the AI's own line, rule 1, not the defence): that hold closer than DEF_ROOM by more than
+## DEF_BACK_TOL backs plan_t off to DEF_ROOM + DEF_BACK from it, held there (`_def_cap`: also where the line goes
+## further towards it), the jump merged at SIDE_ACCEL (a move away from a car).
+## Only ever away from the car, and only when it needs more than the last back-off left (no flutter). A car whose nose is
+## still behind the AI's rear is the start's matter (the nose rule, DEF_NOSE): the door move goes on in front of it.
+func _def_back(ai: AiDriver) -> void:
+	var s := _def_s
+	var ln := _line_at(ai, _f) + ai.offset
+	# (where the line itself is further towards that side the defence holds nothing: the line is the AI's own, rule 1)
+	if not _def_cap and s * (plan_t - ln) <= 0.0: return
+	var t := plan_t; var need := false
+	for o: Dictionary in obs:
+		if o.d >= 0.0 or not _owns(ai, o) or s * (o.lat - _my_lat) <= 0.0: continue
+		if o.gap > 0.0: continue
+		var lim: float = o.lat - s * (o.hw + _hw + DEF_ROOM)
+		if s * (plan_t - lim) > DEF_BACK_TOL:
+			need = true
+			if s * (t - (lim - s * DEF_BACK)) > 0.0: t = lim - s * DEF_BACK
+	if not need or (_def_cap and absf(t - plan_t) <= 0.01): return
+	var was := shift_at(ai, _f)
+	plan_t = t; _def_cap = true
+	var now := shift_at(ai, _f)
+	ai.rc_jump(_f, was.x - now.x, was.y - now.y, SIDE_ACCEL)
+	moves += 1; def_backs += 1
+	if not def_why.ends_with(" room"): def_why += " room"
 
 ## When a defence towards side s with target t must start, the door wanted up to `x_end` m ahead: [the move's length
 ## (the merge at MOVE_ACCEL for the lane change at the car; 0: the AI's path is on the door side of t at the car already,
@@ -2664,7 +2798,7 @@ func _set_plan(ai: AiDriver, kind: Plan, t: float, c: CarModel, accel: float, pa
 	var old := ai.base_shift(_f)
 	var was := ai._ref_base(_f) if plan != Plan.NONE else NAN      # the plan's lateral at the car
 	# a defence that ends (or becomes the alongside plan): that attack had its one move
-	if plan == Plan.DEFEND and kind != Plan.DEFEND: _def_lock = plan_car; _def_lock_f = _def_cend
+	if plan == Plan.DEFEND and kind != Plan.DEFEND: _def_lock = plan_car; _def_lock_f = _def_cend; _def_last = plan_car; _def_on = 0
 	if kind == Plan.PASS and (plan != Plan.PASS or plan_car != c): _pa_d.clear()     # a new pass: its own gain window
 	_pass_out = false
 	plan = kind; plan_t = t; plan_car = c
