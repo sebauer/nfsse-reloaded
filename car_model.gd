@@ -845,7 +845,11 @@ func _pedals(th: float, br: float) -> void:
 ## 0x48a80 zeroes the throttle while the brake is pressed).
 func _pedals_direct(th: float, br: float) -> void:
 	brake_pos = int(round(clampf(br, 0.0, 1.0) * 255.0))
-	pedal_pos = int(round(clampf(th, 0.0, 1.0) * 255.0))
+	var target := int(round(clampf(th, 0.0, 1.0) * 255.0))
+	# a falling throttle keeps the game's analog fall rate (0x48a80: 51 per tick, 12 with the clutch open): the free-revving
+	# rpm is clamped to redline x pedal / 256, a trigger let go in a few ticks would otherwise snap the rpm down at once
+	if target < pedal_pos: pedal_pos = maxi(target, pedal_pos - (51 if clutch else 12))
+	else: pedal_pos = target
 
 # --- steering input (0x10400 calls 0x483e4 for keys or 0x4853c for the joystick, once per tick; Reloaded: keys only,
 # analog devices set the angle directly, see analog_target) ---
