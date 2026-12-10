@@ -173,7 +173,7 @@ func _run(ai: AiDriver, pups: Array, script: Callable, until: Callable, max_t: i
 	for p in pups: cars.append(p.car)
 	ai.rc.others = cars.slice(1)
 	var st := {ticks = 0, contacts = 0, jmax = 0.0, crashes = 0, nan = false, changes = 0, vmin = INF, done = false,
-		yield_ticks = 0, follow_ticks = 0, shoulder = 0, lat_min = INF, lat_max = -INF}
+		follow_ticks = 0, shoulder = 0, lat_min = INF, lat_max = -INF}
 	var tac := ai.rc as AiTactics
 	var last := ""
 	for t in max_t:
@@ -199,8 +199,7 @@ func _run(ai: AiDriver, pups: Array, script: Callable, until: Callable, max_t: i
 		if tac != null:
 			if tac.plan != AiRacecraft.Plan.NONE and tac.cand_run != last:
 				st.changes += 1; last = tac.cand_run; st.ran = str(st.get("ran", "")) + " " + last
-			if tac.yielding: st.yield_ticks += 1
-			elif tac.in_way != null and tac.cap < c.v_long + 0.3: st.follow_ticks += 1
+			if tac.in_way != null and tac.cap < c.v_long + 0.3: st.follow_ticks += 1
 		if until.is_valid() and until.call(ai, pups): st.done = true; break
 	if tac != null: usec += tac.decide_sum_usec; usec_max = maxi(usec_max, tac.decide_max_usec); decs += tac.decisions
 	st.recoveries = ai.recoveries
@@ -216,8 +215,8 @@ func _bad(st: Dictionary) -> bool:
 	return st.nan or st.recoveries > 0 or st.crashes > 0
 
 func _tail(st: Dictionary) -> String:
-	return "contacts %d (impulse max %.2f), crashes %d, shoulder ticks %d, recoveries %d, NaN %s, candidate changes %d, follow-capped ticks %d, yield ticks %d" % [
-		st.contacts, st.jmax, st.crashes, st.shoulder, st.recoveries, st.nan, st.changes, st.follow_ticks, st.yield_ticks]
+	return "contacts %d (impulse max %.2f), crashes %d, shoulder ticks %d, recoveries %d, NaN %s, candidate changes %d, follow-capped ticks %d" % [
+		st.contacts, st.jmax, st.crashes, st.shoulder, st.recoveries, st.nan, st.changes, st.follow_ticks]
 
 ## pass: a car 40 m ahead on the AI's line at PACE x the AI's target speed there (speed changes at most 6 m/s^2).
 func _pass(trk: String, node: int) -> bool:

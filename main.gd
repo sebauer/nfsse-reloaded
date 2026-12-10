@@ -2319,7 +2319,7 @@ func _drivelog_finish() -> void:
 const DRIVELOG_O_COLS := ["x", "z", "heading", "v", "vlat", "seg", "f", "lat", "line", "off_line", "ref", "thr", "brk",
 	"steer", "gear", "hold", "kind", "plan_t", "plan_car", "why", "def_why", "block", "cap", "follow_cap", "path_cap",
 	"target", "rb_k", "rb_gap", "strength", "grip", "power", "speed_f", "gap", "dlat", "closing", "rel", "state",
-	"choice", "score_margin", "in_way", "yield"]      # the rebuilt tactics' (ai_tactics.gd; empty with the old racecraft)
+	"choice", "score_margin", "in_way"]               # the rebuilt tactics' (ai_tactics.gd; empty with the old racecraft)
 
 func _drivelog_opp(o: Opponent) -> String:
 	var ai := o.ai; var c := o.car; var rc := ai.rc; var r := ai.road
@@ -2329,8 +2329,8 @@ func _drivelog_opp(o: Opponent) -> String:
 	var rel := drivelog_relation(ai, car)
 	var planned := rc.plan != AiRacecraft.Plan.NONE
 	var tac := rc as AiTactics
-	var tcols := ",,,," if tac == null else ",%s,%.2f,%s,%d" % [tac.cand_run if tac.plan != AiRacecraft.Plan.NONE else "",
-		tac.cand_margin, _drivelog_name(tac.in_way) if tac.in_way != null else "", int(tac.yielding)]
+	var tcols := ",,," if tac == null else ",%s,%.2f,%s" % [tac.cand_run if tac.plan != AiRacecraft.Plan.NONE else "",
+		tac.cand_margin, _drivelog_name(tac.in_way) if tac.in_way != null else ""]
 	return "%.4f,%.4f,%.6f,%.4f,%.4f,%d,%.4f,%.3f,%.3f,%.3f,%.3f,%d,%d,%.3f,%s,%d,%s,%s,%s,%s,%s,%s,%s,%s,%s,%.3f,%.4f,%.1f,%.4f,%.4f,%.4f,%.4f,%.3f,%.3f,%.3f,%s,%s" % [
 		c.pos.x, c.pos.y, c.heading, c.v_long, c.v_lat, c.segment, f, lat, line, lat - line, ai.ref_lateral_at(f),
 		c.pedal_pos, c.brake_pos, c.steer, c.gear_name(), int(ai.hold), AiLines.KIND_NAMES[AiLines.kind(ai)],

@@ -23,13 +23,12 @@ const SWITCH_GAIN := 2.0           # m: another candidate must get this much fur
 const COST_OFFLINE := 0.1          # m of score per m moved across the road (a tie-break: equal progress, smaller move)
 const CLEAR_SIDE := 0.5            # m between the sides a path keeps beside a car where there is room
 const TIE_OVERLAP := 3.5           # m a path lies inside a car beside it at which the contact would tie the AI to that car's speed
-                                   # fully (measured with two real cars at FRICTION 0.1: 0.3 m inside costs 8 % of the speed
-                                   # surplus, 1.0 m 28 %; it was 0.6 m at FRICTION 0.4)
-                                   # (two real cars, verify/ai_tactics.gd --case=tie: touching costs nothing, 0.3 m half of
-                                   # the speed surplus, 1.0 m all of it; a car that does not give way, the same)
+                                   # fully (two real cars at CarCollision.FRICTION 0.1, verify/ai_tactics.gd --case=tie:
+                                   # touching costs nothing, 0.3 m inside 8 % of the speed surplus, 1.0 m 28 %)
 const PRED_LAT_T := 1.0            # s over which another car's lateral speed fades out in the prediction
 const PRED_FILTER := 0.1           # per tick: filter of another car's measured acceleration
 const MAX_SIDES := 3               # cars a candidate chooses a side of (the nearest; CPU only)
+const PATH_BRAKE := 0.8            # share of the braking a path's curve limit is braked down to with (as AiRacecraft._path_cap's)
 # inherited and used: FOLLOW_GAP, FOLLOW_REACT, FOLLOW_BRAKE (the follow speed), MOVE_GRIP (lateral budget of a move),
 # LOOK_BEHIND, LAT_JUMP (a reset is no lateral speed)
 const STEPS := 25                  # HORIZON_T / STEP_T
@@ -48,7 +47,6 @@ var cand_best := ""                # id of the best-scoring one
 var cand_margin := 0.0             # m: best other candidate's score - the running one's (before the decision)
 var cand_serial := 0               # counts decisions (main.gd logs a '#cand' line per new one)
 var in_way: CarModel = null        # the car of this tick's follow speed (null: none)
-var yielding := false              # always false (the yield is deleted, owner 2026-12-09); kept for the log's column
 var decide_usec := 0               # time of the last decision (CPU check)
 var decide_max_usec := 0
 var decisions := 0
@@ -100,7 +98,7 @@ var g_vfree := PackedFloat32Array() # the speed of the AI's free run at node k (
 func reset() -> void:
 	super.reset()
 	_drop()
-	cands.clear(); cand_run = ""; cand_best = ""; cand_margin = 0.0; in_way = null; yielding = false
+	cands.clear(); cand_run = ""; cand_best = ""; cand_margin = 0.0; in_way = null
 
 func placed() -> void:
 	super.placed()
@@ -113,7 +111,7 @@ func _drop() -> void:
 
 func update(ai: AiDriver) -> void:
 	cap = INF; cap_dec = 0.0; why = ""; cap_brake = INF; follow_cap = INF; path_cap = INF; cap_add = 0.0
-	in_way = null; yielding = false
+	in_way = null
 	var car := ai.car
 	_ticks += 1
 	_f = ai.car_f()
@@ -125,14 +123,14 @@ func update(ai: AiDriver) -> void:
 	if not car.on_ground: return                           # in the air: no decision, no cap; the path stays as it is
 	_see(ai)
 	var v := car.v_long
-	var w := _live(ai, v)                                  # the follow speed and the yield on the real places
+	var w := _live(ai, v)                                  # the follow speed on the real places
 	if _ticks % DECIDE_TICKS == 0 or (w != null and w != _last_way) or cands.is_empty():
 		var t0 := Time.get_ticks_usec()
 		_decide(ai)
 		decide_usec = Time.get_ticks_usec() - t0
 		decide_max_usec = maxi(decide_max_usec, decide_usec); decide_sum_usec += decide_usec; decisions += 1
 		# the path may have changed: the live check again on the new one
-		cap = INF; cap_dec = 0.0; why = ""; follow_cap = INF; in_way = null; yielding = false
+		cap = INF; cap_dec = 0.0; why = ""; follow_cap = INF; in_way = null
 		w = _live(ai, v)
 	_last_way = w
 	if trace and _ticks % 3 == 0:
@@ -219,6 +217,15 @@ static func follow_speed(vo: float, gap: float, a: float, dl := 0.0) -> float:
 	return vo + sqrt(ar * (tr * tr * (dl + ar) + 2.0 * room / CarModel.POS_SCALE)) - tr * (dl + ar) \
 		- FOLLOW_IN * maxf(FOLLOW_GAP - gap, 0.0)          # closer than FOLLOW_GAP: below the leader's speed, back out
 
+## Reaching a car from behind, every tick on the real places and in the model: the speed with `c` m between the sides
+## where the AI's front meets the car's rear (both taken at the car's rear). Touching or inside: the follow speed
+## (follow_speed's arguments). From CLEAR_SIDE clear on: no limit. Between them the closer to touching, the more of the
+## follow speed, up from the speed `free` the AI would have otherwise (no on / off on a clearance that is a prediction).
+static func reach_speed(c: float, vo: float, gap: float, a: float, dl: float, free: float) -> float:
+	if c >= CLEAR_SIDE: return INF
+	var fs := follow_speed(vo, gap, a, dl)
+	return lerpf(fs, maxf(fs, free), c / CLEAR_SIDE) if c > 0.0 else fs
+
 ## Every tick, on the real places: the car in the AI's way on the reference it steers to (ahead of it: its rear ahead
 ## of the AI's front; the sides overlapping where the two meet) caps the speed at the follow speed. Nothing else slows
 ## the AI: beside a car (bumpers overlapping) it holds, whoever is ahead (owner 2026-12-09: no lift, no brake, no
@@ -239,14 +246,10 @@ func _live(ai: AiDriver, v: float) -> CarModel:
 			# its own way: the AI's front where its reference is there, the car's rear beside the line there)
 			var fr := _f_ahead(ai, fq, _hl)
 			var mine := _my_lat + ai.ref_lateral_at(fr) - ai.ref_lateral_at(_f)
-			var c: float = absf(lat_pred(o, tm, _line_at(ai, fr)) - mine) - _hw - float(o.hw)
-			if dbg_live: print("      live: gap %.2f tm %.2f, at node %.1f: car there %+.2f (now %+.2f, vrel %+.2f), mine %+.2f (now %+.2f, reference %+.2f -> %+.2f), c %+.2f, run %s" % [gap, tm, fr, lat_pred(o, tm, _line_at(ai, fr)), o.lat, o.vrel, mine, _my_lat, ai.ref_lateral_at(_f), ai.ref_lateral_at(fr), c, cand_run])
-			if c >= CLEAR_SIDE: continue
-			var dl := clampf(-o.acc, 0.0, a - 1.0)
-			var fs := follow_speed(o.v, gap, a, dl)
-			# past its side with less than CLEAR_SIDE: the closer to touching, the more of the follow speed (no on / off
-			# on a clearance that is a prediction)
-			if c > 0.0: fs = lerpf(fs, maxf(fs, ai.target_at(_f)), c / CLEAR_SIDE)
+			var his := lat_pred(o, tm, _line_at(ai, fr))
+			var c: float = absf(his - mine) - _hw - float(o.hw)
+			if dbg_live: print("      live: gap %.2f tm %.2f, at node %.1f: car there %+.2f (now %+.2f, vrel %+.2f), mine %+.2f (now %+.2f, reference %+.2f -> %+.2f), c %+.2f, run %s" % [gap, tm, fr, his, o.lat, o.vrel, mine, _my_lat, ai.ref_lateral_at(_f), ai.ref_lateral_at(fr), c, cand_run])
+			var fs := reach_speed(c, o.v, gap, a, clampf(-o.acc, 0.0, a - 1.0), ai.target_at(_f))
 			if fs < follow_cap:
 				follow_cap = fs
 				var dec := 0.0
@@ -506,7 +509,7 @@ func _frame(ai: AiDriver) -> void:
 	# braking reaches by that node. Only the tarmac's edge may ask for that (see _cand).
 	g_hard.resize(n)
 	for k2 in n:
-		var vb := sqrt(maxf(v * v - 2.0 * 0.8 * g_brk * g_cs[k2] / CarModel.POS_SCALE, 0.0))
+		var vb := sqrt(maxf(v * v - 2.0 * PATH_BRAKE * g_brk * g_cs[k2] / CarModel.POS_SCALE, 0.0))
 		vb = maxf(minf(vb, g_vfree[k2]), AiDriver.REJOIN_V_MIN)
 		var nk := r.node(i0 + k2)
 		g_hard[k2] = maxf(MOVE_GRIP * (ai.lat_eff(vb) / (vb * vb) + ai.strength * ai.grip_c(nk) / vb - g_lcv[k2]), 2.0 * g_least[k2])
@@ -613,12 +616,12 @@ func _cand(ai: AiDriver, id: String, sides: Dictionary, cons: Array, walls: Arra
 	# middle of what they leave (before, the car pushed last won and the path lay in the other by all that is missing)
 	_clo.resize(n); _chi.resize(n); _clo.fill(-INF); _chi.fill(INF)
 	for w: Dictionary in walls:
-		_push(_k_of(w.xa), _k_of(w.xb), _wall_bound(w, _p_now), w.s, false)
+		_push(_k_of(w.xa), _k_of(w.xb), _wall_bound(w, _p_now), w.s)
 	for c: Dictionary in cons:
 		var o: Dictionary = c.o
 		var s: float = c.s
 		var b: float = (float(o.dmax) if s > 0.0 else float(o.dmin)) + s * (_hw + float(o.hw) + CLEAR_SIDE)
-		_push(_k_of(o.xa), _k_of(o.xb), b, s, true)
+		_push(_k_of(o.xa), _k_of(o.xb), b, s)
 	for k in n:
 		var cl := _clo[k]; var ch := _chi[k]
 		if cl > ch: cl = (cl + ch) * 0.5; ch = cl
@@ -706,7 +709,7 @@ func _cand(ai: AiDriver, id: String, sides: Dictionary, cons: Array, walls: Arra
 		kp[k] = sum / cnt if cnt > 0.0 else ai.curv[nn]
 	# its speed limit: the driver's target, the path's own curve limit where it is tighter than the line's, the braking
 	# run-up (as AiRacecraft._path_cap)
-	var ab := maxf(0.8 * ai.brake_eff(maxf(g_v, 1.0)), 2.0)
+	var ab := maxf(PATH_BRAKE * ai.brake_eff(maxf(g_v, 1.0)), 2.0)
 	var inv := 0.0; var paid := 0.0
 	for k in range(n - 1, -1, -1):
 		var nn := r.node(p_i0_new + k)
@@ -747,13 +750,14 @@ func _envelope(b: PackedFloat32Array, sg: float, bud: PackedFloat32Array) -> voi
 
 ## A car's bound `b` over nodes ka ... kb: the path stays above it (s > 0) or below it. Collected per side (_clo, _chi);
 ## _cand puts them on the path's bounds.
-func _push(ka: int, kb: int, b: float, s: float, _early: bool) -> void:
+func _push(ka: int, kb: int, b: float, s: float) -> void:
 	for k in range(ka, kb + 1):
 		if s > 0.0: _clo[k] = maxf(_clo[k], b)
 		else: _chi[k] = minf(_chi[k], b)
 
-## Drives candidate c ahead: the AI a point on its path (c.d) under the speed limit _vc, the follow speed behind a car
-## in its way and the yield beside one that owns the road; the others as predicted. Sets prog, move, score, way.
+## Drives candidate c ahead: the AI a point on its path (c.d) under the speed limit _vc and the follow speed behind a
+## car in its way; beside a car it holds (a path lying in that car is tied to its speed); the others as predicted.
+## Sets prog, move, score, way.
 func _roll(c: Dictionary) -> void:
 	var d: PackedFloat32Array = c.d
 	var x := g_xm; var v := g_v
@@ -779,14 +783,11 @@ func _roll(c: Dictionary) -> void:
 			var pd: PackedFloat32Array = o.pd
 			if rel >= l:
 				beside[oi] = 0
-				var kq := _k_of(x + rel - l)
 				# the corners that meet: the AI's front and the car's rear, both where the car's rear is (its rear beside
 				# the line as its middle is: it follows the line across the road)
-				kq = _k_of(x + rel - float(o.hl))
+				var kq := _k_of(x + rel - float(o.hl))
 				var cl: float = absf(pd[st - 1] + g_line[kq] - g_line[_k_of(x + rel)] - d[kq] - g_rj[kq]) - _hw - o.hw
-				if cl >= CLEAR_SIDE: continue
-				var fs := follow_speed(pv[st - 1], rel - l, a)
-				if cl > 0.0: fs = lerpf(fs, maxf(fs, vmax), cl / CLEAR_SIDE)
+				var fs := reach_speed(cl, pv[st - 1], rel - l, a, 0.0, vmax)
 				if fs < vmax:
 					vmax = fs
 					if way == "": way = "follow"
