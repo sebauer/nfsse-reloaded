@@ -36,7 +36,9 @@
 #   arriving (waits); a yaw kick at 20 / 35 m/s; a crash onto its roof (the crash mode ends it as the player's); driving
 #   the wrong way: facing the road again within 15 s, on the tarmac, no walls, no contact, no recovery),
 #   race setup popup (race_setup.gd, on the test ground and on AL1: Duel creates the opponent, strength / rubber band
-#   changes keep it, Time trial removes it, Cancel Race ends the race simulation).
+#   changes keep it, Time trial removes it, Cancel Race ends the race simulation),
+#   opponent sound (opponent_sound.gd: every racer's bank loads, engine crossfade, squeal; on AL1 the opponent's 3D
+#   voices run and main.gd's camera is the listener with Doppler tracking).
 #   ai_drive / ai_start / ai_line FAIL (with a "SKIP ... (missing ...)" line) when a track or car they need is not exported.
 #   --emu (or automatically when the venv verify/emu/out/venv exists and NFS.EXE is found):
 #   the EXE comparisons scen.py, jumps.py --cases, drive_keys.py, gearbox.py, nitro.py, aids.py, crash.py and sound.py oneshots ambient,
@@ -85,6 +87,7 @@ run ai_gravel.gd --check
 run ai_spin.gd --check
 run race_setup.gd
 run race_setup.gd --track=AL1
+run opponent_sound.gd --track=AL1 --opponent=DVIPER --cam=0
 if [ "$1" = "--emu" ] || { [ -x "$PYTHON" ] && [ -e "$NFSSE_GAME/NFS.EXE" ]; }; then
 	echo "--- EXE comparisons (largest differences; read, no PASS / FAIL)"
 	cd "$HERE/emu" || exit 2

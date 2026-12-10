@@ -508,7 +508,8 @@ static reading, not checked by emulation or in the game.
 - [ ] Stage 3: more opponents and the staggered grid of more racers (lane changes, overtaking and awareness of the
   other cars: done 2026-12-07, "AI racecraft" above; `rc.others` takes a list, so feed it every racer)
   (`TrackRoad.grid_node(slot, racers)`, the slot order per race type in toolkit docs/EXE.md "Start grid").
-- [ ] Car-to-car collisions (see Physics), opponent sound (engine, tyres; the horn is done 2026-12-07; its skid marks 2026-12-09), headlights for more
+- [ ] Car-to-car collisions (see Physics), opponent sound (the horn is done 2026-12-07, engine / wind / tyres in 3D
+  2026-12-09: `opponent_sound.gd`, tuning by ear open, see "Sound"; its skid marks 2026-12-09), headlights for more
   opponents (the one opponent has them since 2026-12-09; see the car lights follow-ups), race positions (the HUD map's opponent dot / arrows are done
   2026-12-07; its ahead / behind is road progress until race positions exist).
 - [ ] Driver quality: flights predicted from node data only (stage 1: TR7 595 ... 605 landed off the line; the TR4
@@ -568,7 +569,11 @@ static reading, not checked by emulation or in the game.
   bridge, slot 61 never fading on TR7, the start value 1 of the swing direction `[0xe36c]` (data, not reset per race).
 - [ ] Police siren (slot 98 on voice 9) and its tunnel variant (slot 100 on voice 11 every 4 ticks while the view car
   is in a tunnel, `0x80533`), `0x530b0` (slot 97) **missing** with the police.
-- [ ] Opponent and traffic voices, car-to-car crash sounds (`0x1c769`) **missing**.
+- [ ] Opponent and traffic voices, car-to-car crash sounds (`0x1c769`) **missing**. The opponent's engine, wind and
+  tyres are done Reloaded-style (2026-12-09, `opponent_sound.gd`: the car's own bank as the player's, 3D with
+  Doppler; docs/PORT_STATUS.md "Sound"). Open: tune by ear in the game (constant block at the top: `UNIT_SIZE` /
+  `MAX_DB` / `VOLUME_DB` for 5 m loud, 150 m faint, the Doppler strength, the wind on / off); the opponent's own crash
+  sounds; traffic.
 - [ ] Sound of the bonus car TRAFC is rendered very oddly (the author, 2026-12-04; the bonus car, NOT the traffic vehicles): check how its engine sound is played (BNK/bank, pitch, volume, rpm mapping, slots/voices) against the EXE and the other cars, and fix.
 - [x] AL3: the sound for driving through the snow at the roadside is missing (the author, 2026-12-07). Cause: the AL3
   branch of `0x3f364` never writes the traction flag of surface entry 2 (all snow nodes use it); the table is BSS, so

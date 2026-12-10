@@ -299,6 +299,19 @@ Reloaded only (not in the game):
   over). Engine, tyres and everything else are unchanged, and so are the random values. Off = exactly the game's
   values (`smooth_tunnel` in `car_sound.gd`; `verify/tunnel_fade.gd`; the emulator comparisons run with it off).
   The police siren's tunnel variant is not ported, so it has no fade.
+- The opponent's engine, wind and tyre sounds (`opponent_sound.gd`, 2026-12-09). The game plays an opponent as one
+  continuous sound of its `O<car>MB` bank; Reloaded renders it like the player's car instead: the real samples of the
+  opponent car's own bank (slot 1 on throttle, slot 2 off throttle, crossfaded by the smoothed throttle through the
+  game's volume curve, pitch from the rpm as the player's), the wind / road noise (41, at the 60 % of the outside
+  views; tunnels and the shoulder as the player's, no pitch swing on bridges) and the tyre squeal per axle (42 / 43,
+  38 / 40 on the spin surfaces) from the slide amounts, all with the player's values at distance 1 / angle 0. Each
+  is an `AudioStreamPlayer3D` on the opponent's drawn body: Godot does the distance attenuation (inverse distance,
+  0 dB at 8 m, about -25 dB at 150 m, nothing beyond 300 m, high frequencies damped with the distance), the
+  direction (also in the cockpit views: the listener is the main camera) and the Doppler shift (speed of sound
+  343 m/s; the camera tracks its velocity for it). Tuning: the constant block at the top of `opponent_sound.gd`
+  (`UNIT_SIZE`, `MAX_DB`, `MAX_DISTANCE`, `VOLUME_DB`, the filter, `DOPPLER`, `WIND`). Silent without the sound export
+  or a bank for the car (a status line), on the test ground and with the effects volume at 0; the opponent's crash
+  sounds are still missing. `verify/opponent_sound.gd` checks the values, not the sound (not heard headless).
 
 Approximated or missing:
 
@@ -312,7 +325,7 @@ Approximated or missing:
   from the change of the distance to the camera (silent in a tick where it jumps by `0x96000` or more), volume by
   the distance curve, pan by the direction (`CarSound.ai_horn`). Differences: its own mixer channel (16) instead
   of the game's voice 4, so it never cuts another sound; one honk at a time per opponent (the game: one in the
-  race); read from the code, not emulated. No other opponent sound yet (engine, tyres, crashes of the opponent).
+  race); read from the code, not emulated. The opponent's engine, wind and tyres: see "Reloaded only" above.
 - No traffic or police; car-to-car crash sounds see "Car-to-car collisions". ABS silences the tyres of a braking axle on every 4th tick (slide amount 0), as in the game.
   With the police the siren is missing too, and its tunnel variant (slots 98 / 100 of `NFS_FMmb`, `0x800a0`).
 

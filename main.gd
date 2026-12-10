@@ -366,6 +366,8 @@ func _add_opponent(id: String, strength := RaceSetup.STRENGTH_DEFAULT) -> void:
 	var note := opponent.load_car(data)
 	if note != "": status.text += "\n" + note
 	snd.load_ai_horn(opponent.car.car_name)          # its horn (silent without the sound export)
+	var no_sound := opponent.load_sound()            # engine, wind and tyres in 3D (opponent_sound.gd)
+	if no_sound != "": status.text += "\n" + no_sound
 	opponent.set_road(road)
 	_sync_rubber_panel()
 
@@ -460,6 +462,9 @@ func _build_world() -> void:
 	skids = SkidMarks.new(); add_child(skids)
 
 	cam = Camera3D.new(); cam.fov = OLD_CAM_FOV; cam.far = 3000; add_child(cam)
+	# the listener of the opponents' 3D sounds (opponent_sound.gd): its velocity for their Doppler shift, per drawn
+	# frame as it moves in _process (the player's own sounds are 2D and unaffected)
+	cam.doppler_tracking = Camera3D.DOPPLER_TRACKING_IDLE_STEP
 	scene_light.cam = cam; scene_light.body = body    # sun_softness: the cascade holding the car
 
 ## The car body: the game's 3D model if it has been exported (CarMesh, `python3 toolkit/nfsse/cfm.py export`), else
@@ -1652,6 +1657,7 @@ func _simulate(dt: float) -> void:
 			if drivelog_on: _drivelog_finish()
 			# the opponent's horn (ai_racecraft.gd decides, the game's 0x80974 plays it per tick)
 			snd.ai_horn(opponent.ai.rc.honking, Vector3(opponent.car.pos.x, opponent.car.height + 0.5, opponent.car.pos.y))
+			opponent.sound_tick(snd.fx_volume)       # its engine, wind and tyres (3D, opponent_sound.gd)
 		opponent.car._acc = car._acc
 	else:
 		race_end.step(car, dt, i[0], i[1], i[2], shift)     # = car.step, unless the game takes the car over
