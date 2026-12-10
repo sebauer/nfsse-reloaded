@@ -2,7 +2,7 @@ class_name Rumble
 extends RefCounted
 ## Gamepad rumble (Reloaded only, not in NFS SE): from the player's car state a strength for the pad's two motors
 ## (strong = low frequency, weak = high frequency), re-issued every frame with Input.start_joy_vibration.
-##   collision: a hard wall hit (CarModel.wall_hit_peak, m/s into the wall) or a car-to-car impulse (CarCollision event j)
+##   collision: a roadside object hit (CarModel.prop_hits), a hard wall hit (CarModel.wall_hit_peak, m/s into the wall) or a car-to-car impulse (CarCollision event j)
 ##              gives a kick on the strong motor that decays over KICK_TIME
 ##   gravel:    a wheel on a shoulder with the gravel flag (CarModel.surface / _surface().spin): steady rattle on the weak
 ##              motor, growing with the speed
@@ -10,6 +10,7 @@ extends RefCounted
 ## All strengths are constants here; docs/SETUP.md "Gamepad rumble".
 
 const KICK_WALL_V := 15.0        # m/s into a wall for a full kick
+const KICK_PROP_V := 25.0        # m/s into a roadside object for a full (0.8) thump
 const KICK_CAR_J := 6.0          # car-to-car impulse for a full kick (CarCollision CRASH_IMPULSE is the crash limit)
 const KICK_MIN := 0.35           # a kick starts at least this strong (a light hit is still felt)
 const KICK_TIME := 0.35          # s, decay of a kick (linear)
@@ -32,6 +33,10 @@ func hit(strength: float) -> void:
 
 func hit_wall(v: float) -> void:
 	if v > 0.0: hit(v / KICK_WALL_V)
+
+## A roadside object (sign, lamp ...) at v m/s: a softer thump than a wall.
+func hit_prop(v: float) -> void:
+	if v > 2.0: hit(minf(v / KICK_PROP_V, 1.0) * 0.8)
 
 func hit_cars(j: float) -> void:
 	if j > 0.0: hit(j / KICK_CAR_J)

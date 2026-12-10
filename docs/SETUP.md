@@ -68,7 +68,7 @@ the tachometer, open roads as a tall strip, circuits as a compact square, start 
 the game's map colour of its race slot (player red, opponent yellow; hud.gd MAP_SLOT_COLOURS), the player with a
 white ring; the nearest opponent ahead and behind gets its gap along the road in m and its speed in km/h), `F8` = the game's HUD (the game's HUD
 key), `M` = the game's map on / off (every view, as the game's map key), `W` = drive log armed on / off (README "Drive log"), `Q` = a marker in the drive log (only while recording; docs/AI_DRIVER.md "Drive log"), gamepad (left stick = steering, RT / LT = throttle / brake, A = handbrake, B / X = shift up / down, Y = view, right stick down = look back, R3 = horn). `P` is kept free for the game's pause (not ported yet).
-Gamepad rumble (Reloaded only, rumble.gd; panel "Driving & input" checkbox, `--norumble` = off): a hard wall hit or a
+Gamepad rumble (Reloaded only, rumble.gd; panel "Driving & input" checkbox, `--norumble` = off): a hard wall hit, a roadside object (sign, lamp ...) or a
 car-to-car impulse kicks the strong motor (decays in 0.35 s; resting contacts stay quiet), gravel / shoulder rattles
 the weak motor with the speed, and the last 600 rpm below the redline vibrate the weak motor, rising with the rpm. The
 strengths are the constants at the top of rumble.gd. Only the first connected pad is driven; whether the pad

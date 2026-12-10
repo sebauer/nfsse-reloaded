@@ -1622,6 +1622,7 @@ var cam_pan := 0.0           # Reloaded: chase views orbit the car by this angle
 							 # seen from above, the camera swings out to the car's right)
 var pan_slider: HSlider
 var rumble := Rumble.new()    # gamepad rumble (rumble.gd)
+var rumble_prop_hits := 0     # CarModel.prop_hits at the last frame (a rise = a new roadside object hit)
 var look_back_on := true     # Reloaded: B looks back (LOOK_BACK_TIME); panel checkbox, --nolookback = off
 var look_back_t := 0.0       # chase views' turn, 0 = forward ... 1 = backwards (linear; eased in _update_camera)
 var look_back_hold := false  # --lookback: look back as if B were held (screenshots)
@@ -1688,6 +1689,8 @@ func _simulate(dt: float) -> void:
 		_drivelog_end("finish")
 	if drivelog_on and drivelog_file == null and not race_start.counting(): stop_drivelog()   # green: pre-roll dropped
 	if car.wall_hit_peak > 0.0: rumble.hit_wall(car.wall_hit_peak); car.wall_hit_peak = 0.0
+	if car.prop_hits > rumble_prop_hits: rumble.hit_prop(absf(car.v_long))     # a sign, lamp, tree ...: a thump by the speed
+	rumble_prop_hits = car.prop_hits
 	rumble.update(car, dt)
 
 ## Car-to-car collisions of this tick (car_collision.gd) and their sounds (the player's sound object hears every

@@ -36,7 +36,13 @@ func _init() -> void:
 	r.hit_cars(0.5)
 	var light := r.compute(car, 0.0).y
 	var soft: bool = light >= Rumble.KICK_MIN and light < 0.6
-	var ok := calm and below and limiter and gravel and kick and soft
-	print("rumble: %s (calm %s, below band %s, limiter %s %.2f -> %.2f, gravel %s %.2f / %.2f, kick %s %.2f -> %.2f, light hit %s %.2f)" % [
-		"PASS" if ok else "FAIL", calm, below, limiter, mid, top, gravel, gravel_fast, gravel_slow, kick, k0, k1, soft, light])
+	r.kick = 0.0
+	r.hit_prop(25.0)
+	var prop: bool = absf(r.compute(car, 0.0).y - lerpf(Rumble.KICK_MIN, 1.0, 0.8)) < 1e-6
+	r.kick = 0.0
+	r.hit_prop(1.0)
+	prop = prop and r.compute(car, 0.0).y == 0.0
+	var ok := prop and calm and below and limiter and gravel and kick and soft
+	print("rumble: %s (calm %s, below band %s, limiter %s %.2f -> %.2f, gravel %s %.2f / %.2f, kick %s %.2f -> %.2f, light hit %s %.2f, prop %s)" % [
+		"PASS" if ok else "FAIL", calm, below, limiter, mid, top, gravel, gravel_fast, gravel_slow, kick, k0, k1, soft, light, prop])
 	quit(0 if ok else 1)
