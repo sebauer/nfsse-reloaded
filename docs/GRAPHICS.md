@@ -655,7 +655,8 @@ Reloaded only, both on by default; every knob and the per-track values: [LIGHTIN
   clamped-LOD sample aliases (thin lines flicker); the peak chain needs no per-texture tuning and works for the
   StandardMaterial3D sprites too (composed into their emission texture). Details: LIGHTING.md 1.2.
 - Haze = Godot's exponential depth fog (`fog_enabled`, not volumetric): opacity 1 - exp(-density × distance).
-  `fog_sky_affect` 0, so the horizon picture is never fogged; the colour is the mean of the picture's rows 6 above to
+  `fog_sky_affect` 0, so Godot's fog never touches the horizon picture (in fog zones the sky shader mixes it towards
+  the haze colour itself, LIGHTING.md 1.6 "Horizon fog"); the colour is the mean of the picture's rows 6 above to
   2 below the skyline row (the row the sky shader puts at elevation 0), so the fogged far scenery runs into the picture
   without an edge. Sampled colours (sRGB): AL1 #174715 (forest), AL2 / AL22 #17293b, AL3 #3a4b6e, CL1 #8999ae,
   CL2 #8a8478, CL3 #beab80, CY1 #4e5724, CY2 #707478, CY3 #77706e, TR1 #df781f, TR2 #374a17, TR3 #93989e, TR4
