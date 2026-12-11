@@ -21,9 +21,7 @@ var debug_map: DebugMap     # Reloaded's debug track map (debug_map.gd, F4; --no
 var status: Label
 var sliders := {}            # param -> HSlider
 var car_select: OptionButton
-var skid_mm: MultiMeshInstance3D
-var skid_i := 0
-var skid_live := {}          # wheel key -> [instance index, start point]: the strip that follows the drawn tyre
+var skids: SkidMarks         # skid marks of every car (skid_marks.gd; the player's live strips: SKID_KEY)
 var accum := 0.0
 var shot_frames := -1        # --shot=<path>: save a screenshot after a few seconds of driving
 var shot_seg := -1           # --seg=<n>: start on segment n of the track (with --shot: short straight run)
@@ -155,16 +153,9 @@ const HORIZON_MIRROR := {"CL3/T": true, "TR1/T": true, "TR2/T": true, "TR6/T": t
 const HORIZON_MIRROR_MODES := ["auto", "on", "off"]
 
 
-## Skid marks (Reloaded drawing; the condition is the game's, 0x671dc): strip pieces of SKID_PIECE_LEN m in a
-## ring buffer of SKID_PIECES (4 wheels skidding at 50 m/s: 40 s of marks), SKID_LIFT m above the road against
-## z-fighting. A wheel moving more than SKID_PIECE_MAX in one frame (reset, teleport) starts a new strip.
-## Without a car model: the old box's axles.
-const SKID_PIECE_LEN := 0.4
-const SKID_PIECE_MAX := 5.0
-const SKID_PIECES := 20000
-const SKID_LIFT := 0.02
-const SKID_BOX_X := 0.95
-const SKID_BOX_Z := 1.3
+## Skid marks (Reloaded drawing; the condition is the game's, 0x671dc): skid_marks.gd (SkidMarks), one ring buffer
+## for every car; the player's live strips under this key (the opponents': Opponent.skid_key).
+const SKID_KEY := "player"
 
 ## Camera: the game's views (toolkit/docs/EXE.md "Camera" and "Cockpit view"; static reading of the EXE, not compared
 ## in game). Mode table at data 0xe80f0, 0x58 bytes per mode: +0 view object (fov), +4 offset x/y/z in
@@ -368,13 +359,15 @@ func _add_opponent(id: String, strength := RaceSetup.STRENGTH_DEFAULT) -> void:
 		status.text += "\nOpponent: no car %s in cars/" % id; return
 	opponent = Opponent.new(); opponent.name = "opponent"; add_child(opponent)
 	opponent.car_id = id; opponent.strength = strength
-	opponent.race_start = race_start
+	opponent.race_start = race_start; opponent.skids = skids
 	opponent.player = car; opponent.rubber = rubber_band; opponent.defend = defend
 	opponent.restarted.connect(_drivelog_restart.bind(opponent))   # drive log: the start state (no-op unless logging)
 	scene_light.coat_sun_changed.connect(opponent.apply_sky)
 	var note := opponent.load_car(data)
 	if note != "": status.text += "\n" + note
 	snd.load_ai_horn(opponent.car.car_name)          # its horn (silent without the sound export)
+	var no_sound := opponent.load_sound()            # engine, wind and tyres in 3D (opponent_sound.gd)
+	if no_sound != "": status.text += "\n" + no_sound
 	opponent.set_road(road)
 	_sync_rubber_panel()
 
@@ -429,8 +422,16 @@ func _setup_input() -> void:
 		for k in map[action]:
 			var e := InputEventKey.new(); e.physical_keycode = k
 			InputMap.action_add_event(action, e)
-	var hb := InputEventJoypadButton.new(); hb.button_index = JOY_BUTTON_A
-	InputMap.action_add_event("handbrake", hb)
+	# gamepad (Xbox layout; stick and triggers are read directly in _input_axis): A handbrake, B shift up, X shift down,
+	# Y view, right stick down = look back (held), R3 = horn
+	var pad_buttons := {"handbrake": JOY_BUTTON_A, "shift_up": JOY_BUTTON_B, "shift_down": JOY_BUTTON_X,
+		"view": JOY_BUTTON_Y, "horn": JOY_BUTTON_RIGHT_STICK}
+	for action in pad_buttons:
+		var pe := InputEventJoypadButton.new(); pe.button_index = pad_buttons[action]
+		InputMap.action_add_event(action, pe)
+	var lb := InputEventJoypadMotion.new(); lb.axis = JOY_AXIS_RIGHT_Y; lb.axis_value = 1.0   # stick down = positive
+	InputMap.action_add_event("look_back", lb)
+	InputMap.action_set_deadzone("look_back", 0.5)
 
 func _build_world() -> void:
 	var we := WorldEnvironment.new()
@@ -465,24 +466,21 @@ func _build_world() -> void:
 
 	body = Node3D.new(); add_child(body); _build_box()     # replaced by the car's model in _load_body
 
-	# skid marks: a ring buffer of strip pieces (unit quads, stretched per instance, see _skid_marks)
-	skid_mm = MultiMeshInstance3D.new()
-	var mm := MultiMesh.new(); mm.transform_format = MultiMesh.TRANSFORM_3D
-	var q := QuadMesh.new(); q.size = Vector2(1, 1); q.orientation = PlaneMesh.FACE_Y
-	mm.mesh = q; mm.instance_count = SKID_PIECES; mm.visible_instance_count = 0
-	skid_mm.multimesh = mm
-	var sm := StandardMaterial3D.new(); sm.albedo_color = Color(0.05, 0.05, 0.05, 0.7)
-	sm.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA; sm.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
-	skid_mm.material_override = sm; add_child(skid_mm)
+	# skid marks: a ring buffer of strip pieces for every car (skid_marks.gd)
+	skids = SkidMarks.new(); add_child(skids)
 
 	cam = Camera3D.new(); cam.fov = OLD_CAM_FOV; cam.far = 3000; add_child(cam)
+	cam.cull_mask &= ~Cockpit.PROBE_LAYERS        # the cockpit light probe is seen by its own camera only
+	# the listener of the opponents' 3D sounds (opponent_sound.gd): its velocity for their Doppler shift, per drawn
+	# frame as it moves in _process (the player's own sounds are 2D and unaffected)
+	cam.doppler_tracking = Camera3D.DOPPLER_TRACKING_IDLE_STEP
 	scene_light.cam = cam; scene_light.body = body    # sun_softness: the cascade holding the car
 
 ## The car body: the game's 3D model if it has been exported (CarMesh, `python3 toolkit/nfsse/cfm.py export`), else
 ## the box placeholder. Returns a note for the status line ("" if the model was found).
 func _load_body(car_id: String) -> String:
 	for c in body.get_children(): body.remove_child(c); c.queue_free()
-	car_mesh = CarMesh.create(car_id); skid_live.clear()
+	car_mesh = CarMesh.create(car_id); skids.end(SKID_KEY)
 	if car_mesh != null:
 		body.add_child(car_mesh); car_lights.setup(car_mesh, true); return ""
 	car_lights.setup(null)
@@ -615,9 +613,10 @@ func _on_track_selected(i: int) -> void:
 	# the sun sliders back to the scene's values (or --sunelev / --sunheading), the sun turned to the scene's direction
 	# before the props: their sun-facing shadows are turned to it
 	scene_light.start_track(road.track_name if road != null else "", variant)
+	if cockpit != null: cockpit.reset_light()           # the cockpit light takes the new scene at once
 	var vdir := "%s/%s/var/%s" % [TRACK_DIR, road.track_name, variant] if road != null and variant != "" else ""
 	flat_root.visible = road == null
-	skid_mm.multimesh.visible_instance_count = 0; skid_i = 0; skid_live.clear()
+	skids.clear()
 	if road != null:
 		track_root = Node3D.new(); add_child(track_root)
 		var model := _load_glb("%s/%s/%s.glb" % [TRACK_DIR, road.track_name, road.track_name])
@@ -1046,6 +1045,7 @@ func _build_cockpit() -> void:
 	add_child(mirror_vp)
 	mirror_cam = Camera3D.new(); mirror_cam.keep_aspect = Camera3D.KEEP_WIDTH
 	mirror_cam.fov = MIRROR_FOV_DEG; mirror_cam.far = 3000; mirror_vp.add_child(mirror_cam)
+	mirror_cam.cull_mask &= ~Cockpit.PROBE_LAYERS
 	cockpit.mirror_texture = mirror_vp.get_texture()
 
 func _build_ui() -> void:
@@ -1116,6 +1116,11 @@ func _build_ui() -> void:
 		pan_label.text = "Camera pan: %+d° (chase views; 0 = game camera)" % int(v))
 	sec_cam.add_child(pan_slider); pan_label.text = "Camera pan: +0° (chase views; 0 = game camera)"
 	# Reloaded only: look back while B is held (LOOK_BACK_TIME; --nolookback = off)
+	# Reloaded only: gamepad rumble (rumble.gd; --norumble = off)
+	var rum := CheckBox.new(); rum.text = "Gamepad rumble (collisions, gravel, rev limiter)"; rum.focus_mode = Control.FOCUS_NONE
+	rumble.enabled = not "--norumble" in OS.get_cmdline_user_args(); rum.button_pressed = rumble.enabled
+	rum.toggled.connect(func(on: bool) -> void: rumble.enabled = on)
+	sec_drive.add_child(rum)
 	var look := CheckBox.new(); look.text = "Look back with B (chase: turn; cockpit/in-car: rear bumper cam)"
 	look.focus_mode = Control.FOCUS_NONE
 	look_back_on = not "--nolookback" in OS.get_cmdline_user_args(); look.button_pressed = look_back_on
@@ -1243,7 +1248,7 @@ func _build_ui() -> void:
 	for w: Control in [tun, fade_label, fade]: tun_row.add_child(w)
 	# the light groups (Reloaded only), in this order: section "Sun, shadows & exposure": sun shadow, sun, ambient,
 	# brightness, shadow contrast and low-sun shadow (scene_light.gd); section "Lights, glow & post": track lights
-	# (track_lights.gd), car lights (car_lights.gd), light glow and far glow
+	# (track_lights.gd), car lights (car_lights.gd), cockpit light (cockpit.gd), light glow and far glow
 	# (track_material.gd), bloom and haze (scene_light.gd)
 	scene_light.add_shadow_controls(sec_light)
 	scene_light.add_sun_controls(sec_light)
@@ -1252,6 +1257,7 @@ func _build_ui() -> void:
 	scene_light.add_shadow_contrast_control(sec_light)
 	TrackLights.add_controls(sec_lamps)
 	CarLights.add_controls(sec_lamps)
+	Cockpit.add_controls(sec_lamps)
 	track_mat.add_glow_control(sec_lamps)
 	scene_light.add_post_controls(sec_lamps)
 	_add_horizon_mirror_control(sec_scene)
@@ -1615,6 +1621,8 @@ var cam_select: OptionButton
 var cam_pan := 0.0           # Reloaded: chase views orbit the car by this angle (radians; positive = counter-clockwise
 							 # seen from above, the camera swings out to the car's right)
 var pan_slider: HSlider
+var rumble := Rumble.new()    # gamepad rumble (rumble.gd)
+var rumble_prop_hits := 0     # CarModel.prop_hits at the last frame (a rise = a new roadside object hit)
 var look_back_on := true     # Reloaded: B looks back (LOOK_BACK_TIME); panel checkbox, --nolookback = off
 var look_back_t := 0.0       # chase views' turn, 0 = forward ... 1 = backwards (linear; eased in _update_camera)
 var look_back_hold := false  # --lookback: look back as if B were held (screenshots)
@@ -1668,6 +1676,7 @@ func _simulate(dt: float) -> void:
 			if drivelog_on: _drivelog_finish()
 			# the opponent's horn (ai_racecraft.gd decides, the game's 0x80974 plays it per tick)
 			snd.ai_horn(opponent.ai.rc.honking, Vector3(opponent.car.pos.x, opponent.car.height + 0.5, opponent.car.pos.y))
+			opponent.sound_tick(snd.fx_volume)       # its engine, wind, tyres and crashes (3D, opponent_sound.gd)
 		opponent.car._acc = car._acc
 	else:
 		race_end.step(car, dt, i[0], i[1], i[2], shift)     # = car.step, unless the game takes the car over
@@ -1679,6 +1688,10 @@ func _simulate(dt: float) -> void:
 	if drivelog_on and race_end.enabled and road != null and RaceEnd.status(road, car.segment) == 2:
 		_drivelog_end("finish")
 	if drivelog_on and drivelog_file == null and not race_start.counting(): stop_drivelog()   # green: pre-roll dropped
+	if car.wall_hit_peak > 0.0: rumble.hit_wall(car.wall_hit_peak); car.wall_hit_peak = 0.0
+	if car.prop_hits > rumble_prop_hits: rumble.hit_prop(absf(car.v_long))     # a sign, lamp, tree ...: a thump by the speed
+	rumble_prop_hits = car.prop_hits
+	rumble.update(car, dt)
 
 ## Car-to-car collisions of this tick (car_collision.gd) and their sounds (the player's sound object hears every
 ## contact, by its distance to the camera).
@@ -1686,6 +1699,7 @@ func _collide() -> void:
 	collision.step(_race_cars())
 	for e: Dictionary in collision.last_events:
 		if e.sound: snd.car_hit(e.j, e.pos)
+		if (e.a == car or e.b == car) and e.j >= CarCollision.SOUND_GATE: rumble.hit_cars(e.j)   # resting contacts stay quiet
 		for o: Opponent in _opponents():
 			if e.a == o.car or e.b == o.car: o.ai.contact(e.j)   # the AI merges back from where it was put (a light one: holds its track)
 
@@ -1727,7 +1741,7 @@ func _reset(player_only := false) -> void:
 		drivelog_race.fin = false
 		_drivelog_flush()
 		if not player_only: _drivelog_end("reset")   # the race starts anew: a new file from it (_simulate)
-	race_end.reset(car); car.reset(); skid_live.clear(); cam_heading = car.heading; cam_seg = car.segment; cam_shake = 0.0   # 0x2f23e
+	race_end.reset(car); car.reset(); skids.end(SKID_KEY); cam_heading = car.heading; cam_seg = car.segment; cam_shake = 0.0   # 0x2f23e
 	crash_cam.reset(car, mini(cam_mode, CAM_COCKPIT_FALLBACK))   # 0x635c8: timer 0
 	if car_mesh != null: car_mesh.reset_suspension()
 	if not player_only:
@@ -1742,56 +1756,6 @@ func _body_basis(h: float, up: Vector3) -> Basis:
 	var fwd := Vector3(sin(h), 0, cos(h))
 	fwd = (fwd - up * fwd.dot(up)).normalized()
 	return Basis(up.cross(fwd), up, fwd)
-
-## Skid marks under the condition of 0x671dc (car_model.gd: skid_f / skid_r per axle), drawn under the drawn
-## tyres: per wheel a strip from the contact patch's centre (wheel centre x, z of the car model, moved inboard
-## by half the tyre width; without a model the old box's axles) on the drawn (interpolated) body, so the mark
-## ends exactly under the tyre and never ahead of it. The live piece of each wheel stretches from its start to
-## the tyre every frame and is closed after SKID_PIECE_LEN (the next starts there): a continuous strip. The
-## steered front wheels keep the contact at the wheel centre (the patch does not move with the steer). Called after the body is placed.
-func _skid_marks() -> void:
-	var mm := skid_mm.multimesh
-	var t := body.transform
-	var n := t.basis.y.normalized()
-	for w in _skid_wheels():
-		var key: String = w[0]
-		if not (car.skid_f if w[1] else car.skid_r):
-			skid_live.erase(key); continue
-		var p: Vector3 = t * (w[2] as Vector3) + n * SKID_LIFT
-		var live: Array = skid_live.get(key, [])
-		if live.is_empty() or (live[1] as Vector3).distance_to(p) > SKID_PIECE_MAX:   # new strip (or a jump)
-			live = _skid_piece(key, p)
-		var a: Vector3 = live[1]
-		var d := p - a; d -= n * d.dot(n)
-		var l := d.length()
-		var dir := d / l if l > 1e-4 else t.basis.z.normalized()
-		mm.set_instance_transform(live[0], Transform3D(Basis(n.cross(dir).normalized() * float(w[3]), n, dir * l),
-				(a + p) * 0.5))
-		if l >= SKID_PIECE_LEN: _skid_piece(key, p)       # closed; the next piece starts at the tyre
-
-## Starts a new live piece of wheel `key` at `p` (zero length until the next frame stretches it).
-func _skid_piece(key: String, p: Vector3) -> Array:
-	var mm := skid_mm.multimesh
-	var live := [skid_i, p]; skid_live[key] = live
-	mm.set_instance_transform(skid_i, Transform3D(Basis.from_scale(Vector3.ZERO), p))
-	skid_i = (skid_i + 1) % mm.instance_count
-	mm.visible_instance_count = mm.instance_count if skid_i == 0 else maxi(mm.visible_instance_count, skid_i)
-	return live
-
-## The wheels for the skid marks: [key, front, contact point in the body frame (on the road), tyre width].
-func _skid_wheels() -> Array:
-	var r := []
-	if car_mesh != null and not car_mesh.wheels.is_empty():
-		for k in car_mesh.wheels:
-			var w: Dictionary = car_mesh.wheels[k]
-			var c: Vector3 = w.centre; var wd := float(w.width)
-			var sx := signf(c.x) if c.x != 0.0 else 1.0
-			r.append([k, bool(w.front), Vector3(c.x - sx * wd / 2.0, 0, c.z), wd])
-		return r
-	for k in ["fl", "fr", "rl", "rr"]:
-		r.append([k, k[0] == "f", Vector3(SKID_BOX_X * (1.0 if k[1] == "l" else -1.0), 0,
-				SKID_BOX_Z * (1.0 if k[0] == "f" else -1.0)), CarMesh.TYRE_WIDTH_DEFAULT])
-	return r
 
 func _process(dt: float) -> void:
 	_simulate(dt)
@@ -1811,7 +1775,7 @@ func _process(dt: float) -> void:
 	body.position = Vector3(rp.x, car.render_height(), rp.y)
 	if road != null: body.basis = car.render_basis(rh)     # height, pitch and roll of the car (0x38808)
 	else: body.basis = _body_basis(rh, Vector3.UP)
-	_skid_marks()
+	skids.draw(SKID_KEY, body.transform, car_mesh, car.skid_f, car.skid_r)   # after the body is placed
 	if road != null and road.knocked != prop_drawn: _draw_props()
 	_animate_props()
 	_update_camera(dt, rh)
@@ -2059,9 +2023,10 @@ func _update_mirror() -> void:
 	# 0x5adbc: in tunnels the game fills the mirror with one colour instead of drawing the horizon
 	var fill: Variant = TrackModes.mirror_fill(road, cam_seg) if road != null else null
 	if fill == null:
-		mirror_cam.environment = null
+		mirror_cam.environment = scene_light.mirror_open_env   # null (the world's) unless volumetric fog is on (SceneLight)
 	else:
-		if scene_light.mirror_env == null: scene_light.mirror_env = env.duplicate()
+		if scene_light.mirror_env == null:
+			scene_light.mirror_env = env.duplicate(); scene_light.mirror_env.volumetric_fog_enabled = false
 		var me := scene_light.mirror_env
 		me.background_mode = Environment.BG_COLOR; me.background_color = fill
 		me.ambient_light_energy = env.ambient_light_energy
@@ -2078,10 +2043,14 @@ func _tunnel_light(dt: float) -> void:
 		seg = road.track_segment(car.segment, p)
 		t = TrackModes.tunnel_amount(road, seg, p)
 		dark = TrackModes.tunnel_dark(road, seg, p)
+		# Reloaded: the haze of LIGHT_SCENE "fog_zones" follows the camera's place along the road (SceneLight.set_fog_pos)
+		scene_light.set_fog_pos(road.along_f(seg, p), road.count, road.closed)
 	scene_light.set_tunnel_dark(dark)
 	# lights of animated sprites (TR4's fire barrels) follow the frame the sprite shows (_animate_props)
 	track_lights.race_clock = race_start.clock; track_lights.anim_on = animated_props
 	track_lights.update(cam, seg, t, dt)
+	# Reloaded: the dashboard of the cockpit view takes the light measured by its probe (cockpit.gd)
+	if cockpit.loaded(): cockpit.update_light(dt, scene_light, cam)
 	if car_mesh != null:
 		car_mesh.set_daylight(1.0 - t)
 		# the track lights the car reflects: the pool lights with energy nearest to it (after their fades)
@@ -2092,11 +2061,14 @@ func _tunnel_light(dt: float) -> void:
 
 ## The car's lights (car_lights.gd): headlights by "Headlights" (Auto: the scene's "dark" flag, else the tunnel switch
 ## of the car's own segment, CarLights.auto_update in _car_lights), brake lights by the pedal; then the lamp-facing
-## shadow copies of the props ahead.
+## shadow copies of the props ahead. Every opponent's lights too (Opponent.step_lights: the same settings and scene,
+## its own segment's tunnel switch, beam shadows only near the camera; no prop copies).
 func car_light_target() -> float:
 	return CarLights.target(scene_light.dark and road != null, car_lights.auto_amount if road != null else 0.0)
 
 func _car_lights(dt: float) -> void:
+	for o: Opponent in _opponents():
+		o.step_lights(dt, scene_light.dark and road != null, car_lights.scene_head, cam.global_position)
 	if car_mesh == null: return
 	car_lights.auto_update(road, car.segment, car.timer_ticks)     # game time: the car's physics ticks
 	car_lights.step(dt, car_light_target())
@@ -2508,7 +2480,7 @@ static func _ev_s(s: String) -> String:
 	return s.replace(" ", "_") if s != "" else "-"
 
 func _exit_tree() -> void:
-	stop_drivelog()
+	stop_drivelog(); rumble.stop()
 
 func _notification(what: int) -> void:
 	if what == NOTIFICATION_WM_CLOSE_REQUEST: stop_drivelog()

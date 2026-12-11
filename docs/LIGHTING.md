@@ -55,14 +55,21 @@ panel rows) is `scene_light.gd` (`SceneLight`, main.gd `scene_light`), the track
                  "Light shadow threshold" 0.05) cast the car's shadow only
                  (shadow_caster_mask = car layer; TrackLights.car_shadows, fades over SHADOW_FADE_TIME)
    ▼
- post            SceneLight.apply_post(): haze = exponential depth fog (density LS.haze × "Haze", colour = horizon skyline
-                 or LS.haze_color, sky not fogged); bloom = glow of everything above GLOW_HDR_THRESHOLD
-                 (intensity GLOW_INTENSITY × LS.bloom × "Bloom"), then the linear tonemapper (exposure 1)
+ post            SceneLight.apply_post(): haze = exponential depth fog (density LS.haze, or LS.fog_zones at the
+                 camera's segment, × "Haze"; colour = horizon skyline or LS.haze_color, sky not fogged); bloom =
+                 glow of everything above GLOW_HDR_THRESHOLD (intensity GLOW_INTENSITY × LS.bloom × "Bloom"),
+                 then the linear tonemapper (exposure 1)
+   ▼
+ cockpit         cockpit.gd (section 1.9): the 2D dashboard of camera mode 0 × the light measured by a probe in the
+                 scene above (two white quads before the driver's eye in a 32 x 16 SubViewport: sun with shadows,
+                 ambient, pool and car lights), normalised to the track's standard daylight, at most 1,
+                 compressed to 1 - range × (1 - light) ("Cockpit light range", default 0.45)
 ```
 
 Per frame (`main.gd` `_tunnel_light`): tunnel darkness of the camera (`TrackModes.tunnel_dark` ->
 `scene_light.set_tunnel_dark`, 1.1.1), tunnel amount of the camera (`TrackModes.tunnel_amount`) ->
-`track_lights.update` (pool assignment, fades, energies) -> `car_mesh.set_daylight(1 - tunnel)` ->
+`track_lights.update` (pool assignment, fades, energies) -> `cockpit.update_light` (the dashboard's light, 1.9;
+only with a dashboard export loaded) -> `car_mesh.set_daylight(1 - tunnel)` ->
 `track_lights.car_lights(car position)` -> `car_mesh.set_lights` (reflection uniforms) ->
 `track_lights.car_shadows(car position + 0.7 m up)` (which pool lights cast the car's shadow).
 On a track change (main.gd `_on_track_selected`): `scene_light.start_track` (sun sliders reset, sun turned before the
@@ -400,6 +407,149 @@ into the haze too) and the car (a few per cent at chase distance). Interactions:
 colour is unlit, like the horizon picture: "Brightness" does not change it); the mirror is fogged the same way; the
 probe: not checked whether Godot fogs its pass, the scenery it sees is close (≤ 4 % on TR3 at 10 m).
 
+**Zone fog** (2026-12-10): the density (and optionally the colour) can change along the track. LIGHT_SCENE
+`"fog_zones"` is a list of zones `{"from": <segment>, "to": <segment>, "haze": <density>, "fade": <segments>,
+"fade_in": <segments>, "fade_out": <segments>, "color": <Color>}` (`fade` default `FOG_ZONE_FADE_DEFAULT` 30;
+`fade_in` before `from` and `fade_out` after `to` default to `fade`; `color` optional). Per frame `main.gd _tunnel_light`
+hands the camera's fractional segment (`TrackRoad.along_f` from the camera's tracked segment) to
+`SceneLight.set_fog_pos`; `apply_haze` works out
+
+    w(s)     = 1 inside from ... to (inclusive; from > to wraps over the end of a closed track),
+               else the larger of 1 - smoothstep(0, fade_in, segments before from) and
+               1 - smoothstep(0, fade_out, segments after to) (distances both ways round on a closed track)
+    haze(s)  = track haze, then for each zone in list order: lerp(haze, zone.haze, w(s))   (colour likewise, only
+               for zones with "color")
+    density  = haze(s) × "Haze"
+
+so the fog changes smoothly (no jump; `verify/fog_zones.gd` steps the whole road in 0.01 segments) and is exactly
+the track's haze far from every zone. Without `fog_zones` nothing changes (same density and colour as before, checked
+bit-exactly for every LIGHT_SCENE entry by `verify/fog_zones.gd`). The environment is only written when the value
+changes; the label shows "zone <density>" instead of "track". A segment is about 6 m on TR3 (6029 m / 1024 nodes), so
+a fade of 40 segments blends over about 240 m (about 6 s at 150 km/h). Variants inherit the track's zones
+(`light_scene` merges field by field); a variant entry with its own `"fog_zones"` replaces them (`[]` = none).
+
+Where it applies: the main view; the rear-view mirror (its SubViewport shares the world, so outside tunnels it uses
+the same environment, and its camera sits at the main camera's place; the tunnel copy `mirror_env` gets the fog
+values from `apply_haze` too); the cockpit light probe has its own environment without fog (cockpit.gd) and is not
+affected. Later (TODO.md "Volumetric fog"): a volumetric fog for the lamp bells would come on top of this; the zone
+value stays the base of the depth fog (the volumetric density could follow the same zone weights).
+
+Not used: Godot's height fog (`fog_height`, `fog_height_density`, 0 here). On TR3 a single level does not separate
+"misty below, clear above" cleanly: the valley floor (village, start) lies at -6 ... 3 m and the forest descends
+from 90 to 10 m, but the clear plateau (segments 80-250) is at 102 m, only just above the forest's top; a plane at
+about 60 m would leave the upper forest clear, one at 100 m would fog the plateau. Height fog works on the height of
+the fogged point, not the camera's, so it would add a different look (mist lying in the valley seen from the
+heights, mountain tops clear above it from below); possible later as a complement, not as a replacement.
+
+**Zone light** (2026-12-10, TR3 only): the scene light can follow a fog zone too, so the misty forest is a bit darker
+than the heights. LIGHT_SCENE `"zone_light": {"from", "to", "fade", "fade_in", "fade_out", "light": <factor>}`: its
+own stretch of road with the same fields and ramps as a fog zone (or the short form `{"zone": <index in fog_zones>,
+"light"}`, which takes that fog zone's range); per frame in `apply_haze` (same camera place as the fog):
+
+    factor(s) = lerp(1, zone_light.light, w(s) of the zone_light's range)      (zone_light_factor)
+    sun energy, ambient energy = (after Brightness, Shadow contrast, Low-sun shadow) × factor   (apply_light_energy)
+    haze colour                = zone colour × factor
+
+Applied only when the factor changes (`light_zone_now`); `apply()` keeps the values before the factor
+(`ambient_base`, `sun_base`), so the sliders and the factor never act twice or get lost. Brightness, contrast and the
+low-sun floor all scale linearly with the light, so the factor at the end equals a lower "Brightness" there: the
+sun / ambient ratio (the shadow contrast) stays. The haze colour must darken with it: the fog is unlit (Godot's
+`fog_light_color`), and with the colour unscaled the bright mist covered most of the effect (TR3 segment 900:
+picture -1.4 % instead of -15 %, a light wall in front of the darkened forest). Follows automatically: the tunnel
+ambient (`set_tunnel_dark` uses the scaled `ambient_track`), the mirror (same world lights; its environments get the
+ambient in `apply_light_energy`), the cockpit probe (reads sun and ambient live), the car coat's sun glint
+(`car_sun`), the volumetric fog's ambient inject. Not scaled: the horizon picture (unlit), the pool lights (street
+lamps; so the bells stand out more: lamp_energy lowered with it, see "Volumetric fog"), the car's lights. A variant's `"zone_light"` replaces the track's as a
+whole. Without `"zone_light"` (every track but TR3) or before the first place is known: factor 1, nothing changes
+(`verify/fog_zones.gd` section 5).
+
+TR3: `{from 860, to 928, fade_in 90, fade_out 22, light 0.8}`, TR3 T the same with 0.85 (already dark): it comes in
+with the valley mist (770-860, over the hairpin), is full in the forest to 928 and goes back to 1 over 928-950, so
+the village is at full light where it starts. From the driver's view (chase camera, screenshots 925 / 935 / 945 /
+955): 925 still deep forest; at 935 the first houses and open sky show on the right (the camera sees them 30 ... 60 m
+ahead); 945 the village fills the view behind the last lamp; 955 open village. The village's mist (valley fog zone,
+0.010 to segment 10) stays as it was, only no longer darkened. Picture luma against the look without it (chase view,
+standing): TR3 800 -2 %, 830 -7 %, 860 -15 %, 900 -15 %, 930 -16 %, climb 50 ±0; TR3 T 900 -8 %, 930 -9 %. Against
+f1f9f0a (before zone light and the weaker bells): 915 -16.9 %, 925 -17.4 %, 930 -17.4 %, 935 -15.6 %, 940 -9.0 %,
+945 -5.7 %, 950 ±0, 955 -0.1 %, 960 ±0, 975 ±0, 990 ±0. The ramp keeps the smoothstep shape of the fog zones; it
+was not too flat in itself, only too late and too long. History (2026-12-10): first `{"zone": 1}` (the whole valley
+zone to segment 10: the village 8 ... 10 % darker, too dark for the author), then 860-945 with fade_out 35 (full
+light only from 980: "half through the village before it gets lighter"), now 860-928 / 22. Rejected factors: 0.75 (-19 % at 900) and
+0.65 (-26 %, gloomy); the author asked for "a bit darker, not gloomy".
+
+**Volumetric fog** (2026-12-10, TR3 only): Godot's froxel fog (`Environment.volumetric_fog_*`, Forward+) around the
+camera, so the street lamps stand in glowing bells of mist. LIGHT_SCENE `"vol_fog"` (fields and defaults:
+`VOL_FOG_DEFAULTS`); without it `volumetric_fog_enabled` stays false (checked for every entry by
+`verify/fog_zones.gd`). Per frame in `apply_haze`:
+
+    volumetric density = vol_fog.density × weight of fog_zones[vol_fog.zone] at the camera (fog_zone_weight,
+                         the same ramps; zone -1 = everywhere) × "Volumetric fog" (volfog_k, 0 ... 3, --volfog=<k>)
+    volumetric_fog_enabled = density > 0
+
+TR3: `{zone 1 (the valley), density 0.004, anisotropy 0.3, length 200 m, ambient_inject 0.2, lamp_energy 2}`, so it
+comes in with the valley mist from 770 (weight 0.08 at the hairpin's start 794) and is full from the forest edge
+(860) to the start (10), 0 on the heights. TR3 T has its own entry (a variant's `vol_fog` replaces the track's as a
+whole) with `lamp_energy` 0.8 (the dark scene made the bells a bright yellow wall at 8: +47 % picture luma).
+Fixed: albedo white, no emission, `gi_inject` 0, `sky_affect` 0 (the horizon picture stays clean), temporal
+reprojection 0.9, detail spread 2.
+
+Lights in it (`light_volumetric_fog_energy`): pool lights = class `"vol"` (default 1.0) × `TrackLights.vol_gain` (=
+`lamp_energy`) × the bell fade below; the car's low beams `CarLights.HEAD_VOL_FOG` 0.15 and the rear light `REAR_VOL_FOG` 0.3 (at Godot's
+1.0 the beams made a bright wall in front of the car that drowned the lamps); the sun 0 (`build`). The pool's fades
+(FADE_TIME, distance fade) also fade the bells, so nothing pops at the pool's edge.
+
+Bell fade and length (2026-12-10): Godot computes the volumetric fog only up to `length` (view depth) in a froxel grid
+of 64 × 64 × 64 (project defaults, `rendering/environment/volumetric_fog/volume_size` / `volume_depth`), the slices
+spread by `detail_spread` 2 (finer near the camera). With the first `length` 72 m a lamp (range 22 m) had no bell at
+all beyond about 95 m, and its bell came in abruptly once the lamp itself was inside the volume: measured on one TR3
+lamp alone in the fog (all other pool lights' `light_volumetric_fog_energy` 0, mean luma in a 96 px box around the
+lamp minus the same picture without its scattering, segments 868 ... 895, standing):
+
+    distance m      170    145    130    115     99     82     64     46     29
+    length 72       0      0      0      0      0      0.013  0.073  0.107  0.155   (jump × 5.5 at 82 -> 64 m)
+    length 200      0      0.003  0.007  0.012  0.017  0.025  0.039  0.058  0.087   (× 1.4 ... 1.6 per step)
+
+Now `length` 200 m and each pool light's bell (`light_volumetric_fog_energy`) × `1 - smoothstep(lamp_near, lamp_far,
+distance to the camera)` (`TrackLights.vol_near` / `vol_far`; defaults from `length`: `lamp_far` = length -
+`VOL_LAMP_MARGIN` 25 m = 175 m, `lamp_near` = `VOL_LAMP_NEAR` 0.7 × that = 122.5 m), so a bell never reaches the
+hard end of the volume and grows steadily from 175 m on. Beyond 175 m a lamp shows only its emissive sprite and
+bloom (section 1.2). Same froxel count, so the cost is unchanged (a 96 × 96 grid would cost about +0.35 ms and was
+not needed: the slices get deeper, at 30 m about 2.4 instead of 1.5 m, but the near bells measured the same: 0.154
+at 29 m with length 180 and lamp_energy 8 against 0.155 before). The longer volume also absorbs
+a little more (the volumetric part is not attenuated by the haze in Godot's blend), hence the lower `lamp_energy`.
+
+Lamp energy history (2026-12-10): TR3 8 -> 4 with the 200 m length, -> 2 with the zone light (the author: bells a
+bit less intense). The zone light darkens the mist around the bells but not the pool lights, so at the same energy
+the bells stood out more: at lamp_energy 3 the same lamp gave the same absolute glow as 4 before (0.0071 at 130 m)
+on a darker background, picture +3.0 % at segment 900; 2.5 was about the old relative strength. At 2 (single lamp,
+glow / background): 130 m 0.0048 / 0.337 (1.4 %, was 1.8 %), 99 m 0.011, 64 m 0.025, 29 m 0.058, still growing
+steadily (× 1.4 ... 1.6 per step), the far bells faint but there. TR3 T 3 -> 1.5 -> 0.8 likewise (1.1 kept +10 %).
+
+With the exponential haze: Godot adds both (the volumetric part only within `length`). The density is kept low
+(0.004 next to the haze's 0.010) and the lamps' scattering carries the look; the haze is unchanged. Picture luma at
+TR3 segment 900 (chase view, standing, below the HUD bar, with the zone light): 0.246 without, 0.249 with (+1.3 %;
+road +2.5 %); segment 930 +0.4 %. Before: +6.4 % (length 72, lamp_energy 8), +1.8 % (length 200, lamp_energy 4, no
+zone light). TR3 T (lamp_energy 0.8): segment 900 +7.5 %, 930 +5.5 % (was +19 % at 3 with length 72); most of it is the
+warm glow around the lamps in the dark scene.
+
+Mirror: never shows it (`mirror_open_env`, a copy of the environment without volumetric fog that `main.gd
+_update_mirror` uses outside tunnels while a `vol_fog` scene is loaded; the tunnel copy `mirror_env` has it off
+too; both get the haze / ambient updates). Cockpit probe: own environment, unaffected.
+
+Cost (1600 × 900, vsync off, `--print-fps`, standing, M4 Pro, noisy): TR3 segment 900 3.2 ms without, 3.4 ... 4.1 ms
+with (two runs); segment 930 2.9 / 3.1 ms; TR3 T 900 3.0 / 3.2 ms. At 120 Hz no visible drop. Length 200 (second
+session, frame times higher overall, two runs each, without / length 72 / length 200): segment 900 5.76 and 6.92
+(outlier) / 5.54, 5.08 / 5.69, 5.18 ms; 930 5.42, 4.65 / 5.37, 4.77 / 5.36, 4.81 ms; TR3 T 900 5.03, 5.02 / - /
+5.15, 5.12 ms: the longer volume costs nothing measurable, volumetric fog itself about +0.1 ... 0.2 ms.
+
+Sun shafts (panel "Sun shafts", `--sunshafts=<k>`, default 0 = off): the sun's `light_volumetric_fog_energy` =
+`vol_fog.sun_energy` (TR3, TR3 T: 4) × k. The sun's shadow map has the forest in it (track model incl. its alpha-cut
+tree textures; bitmap props through their sun-facing copies, `main.gd _add_sun_facing_shadow`), so the lit mist is
+shadowed. First test (2026-12-10, segment 900, k 1 and 2): no visible shafts, the mist only turns into a bright
+white (TR3) or pink (TR3 T) wall above the road; the low overcast sun and the dense canopy give no gaps for beams
+at this froxel resolution. Cost about +0 ... 1.5 ms (noisy). Kept off; would need a scene with a clear sun through
+gaps (a clearing, a higher sun), maybe a finer froxel grid (project setting).
+
 ### 1.7 Texture variants (T, R) and their light
 
 The game has up to three more texture sets per track (toolkit docs/FORMATS.md "Track texture families"): `T01`, the
@@ -427,7 +577,7 @@ for the light:
   towards it from white) where it is clearly coloured, else the preset's. Table in section 3.6.
 - **Haze:** the automatic colour (`horizon_haze_color`) is sampled from the picture that is shown, so it follows the
   variant's horizon; where that skyline sample is off (dark rock, a bright glare line) the variant entry sets
-  `haze_color` (guessed, section 3.6). Haze density is the track's.
+  `haze_color` (guessed, section 3.6). Haze density is the track's, fog zones included (1.6 "Zone fog").
 - **Lamps:** `track_lights.load_track(road, variant)`: a group's `variant_rgb` {"<V>": [r, g, b]} replaces its `rgb`
   in that variant (TR6 T: the mine lamps are painted pale white instead of cyan). Emissive painted lights need nothing:
   the emission is the texel colour, so it follows the variant's texture.
@@ -469,7 +619,21 @@ on top. Check: `verify/head_auto.gd`.
 set by `SceneLight.apply`, × "Headlight strength"); every T variant has 0.5 (dusk / overcast: the full beams
 killed the mood), the night tracks TR3, TR4, TR7 keep 1. Tail and brake glow and the red road light are not scaled.
 
-**Headlights** (player car only, `setup(mesh, true)`): two `SpotLight3D` at the left lamp of `lights/cars.json`
+**Other cars** (2026-12-09): the AI opponent (`opponent.gd`) owns its own `CarLights` (child `lights`, rebuilt in
+`load_car` with the car, `setup(mesh, true, false)`; the box placeholder `setup(null)`; freed with the opponent). Same
+statics ("Headlights", strengths, range, delays), same scene (`scene_light.dark`; `scene_head` copied from the player's
+instance every frame), its own Auto switch from its own segment and physics ticks (`auto_update(road, opponent
+car.segment, car.timer_ticks)`; `Opponent.restart` calls `auto_reset`, so the grid / race start takes the node at
+once; the player-only reset leaves it alone). `main._car_lights` calls `Opponent.step_lights` for every opponent
+(after `place`, so the rig follows the drawn body). Tail / brake glow use the opponent's own `CarMesh.brake_lit`.
+Differences to the player: no lamp-facing prop copies (`prop_shadows` false: the player's copies, turned to the
+player's lamps, also cast into the opponent's beams; the 3D and two-sided props cast as they are), and the beam
+shadows by distance (`shadow_lod`, performance): on only while the opponent's lamps are within `OTHER_SHADOW_DIST`
+(60 m) of the camera, faded out by `shadow_opacity` over the last `OTHER_SHADOW_FADE` (15 m); farther the beams still
+light, unshadowed. So the player's car does shadow the beams of an opponent behind it. Godot culls the spots (and
+their shadow maps) outside the view anyway.
+
+**Headlights** (the player's car and the opponent, `setup(mesh, true)`): two `SpotLight3D` at the left lamp of `lights/cars.json`
 mirrored (±x), moved forward to `HEAD_AHEAD` (5 cm) in front of the body's front-most vertex (`CarMesh.body_box`), so
 the own body never stands in its beams; aimed straight ahead (level with the body). Colour `HEAD_COLOR` warm white,
 `spot_range` = "Headlight range" (60 m), `spot_angle` `HEAD_ANGLE` 40° (flat `HEAD_ANGLE_ATT` 4: the shape comes from
@@ -537,7 +701,7 @@ within 60 m of road anyway).
 
 **Shadow atlas:** each spot shadow takes one cell of the positional atlas (section 1.5: 40 cells, 4 + 4 of 2048 px, 16 + 16
 of 1024 px); the omni car shadows of the pool lights take two each. Worst case: 16 omni ("Car shadows from lights"
-max) = 32 cells + 2 spots = 34 of 40; the default 8 omni = 16 + 2 = 18. The mirror's SubViewport has its own
+max) = 32 cells + 2 spots + 2 opponent spots (near the camera only) = 36 of 40; the default 8 omni = 16 + 4 = 20. The mirror's SubViewport has its own
 atlas. The rear light casts no shadow.
 
 **Lamp glow** (`car_mesh.gd` `LAMP_GLSL`, in both body shaders, as emission in the lit one and added to the albedo in
@@ -579,6 +743,113 @@ texture chosen by hand where the "light" texels are not the headlamps (pop-up ca
 reason in `note`; tail = the brake-lights mask's texels. Table: GRAPHICS.md "Car lights". `--write` regenerates the
 file, without it the verify compares (1 cm) and checks symmetry, front / rear quarter and bounds.
 
+### 1.9 Cockpit light (cockpit.gd, 2026-12-09; measured since 2026-12-10)
+
+Reloaded only: the game draws the cockpit view's dashboard (`cockpit.gd`, 2D art from the DASH archives, painted in
+daylight) at full brightness on every track, in tunnels and at night. Reloaded multiplies it with the light **measured**
+at the driver's place (`Cockpit.update_light`, per frame from main.gd `_tunnel_light` right after
+`track_lights.update`; the art is drawn with `draw_texture(..., modulate)`). Until 2026-12-10 the light was a
+heuristic (scene formula, a roof by the camera node's mode with a 0.25 s low-pass, a sum over the pool lights with
+its own falloff and attack / release); in the game it reacted too slowly and knew no bridge, building or tree shadow.
+
+**Light probe** (`Cockpit._build_probe`):
+
+```
+quads    two matte white quads (StandardMaterial3D: albedo 1, Lambert, roughness 1, no specular, no fog, cast_shadow
+         off), PROBE_QUAD 0.1 m each, side by side; placed every frame at PROBE_POS (0, -0.25, 0.45) m in the
+         camera's frame (below and ahead of the eye: the top of the dashboard); normal = camera up tilted
+         PROBE_TILT_DEG 20° back towards the driver
+layers   "all" quad: PROBE_ALL_LAYER (render layer 18), lit by every light
+         "sun" quad: PROBE_SUN_LAYER (render layer 17), left out of the light_cull_mask of the pool lights
+         (track_lights.gd) and the car lights (car_lights.gd: headlights and rear light, every car): sun + ambient only
+         lamps = "all" - "sun" (per channel, at least 0)
+         the main camera, the mirror camera and the car's reflection probe leave both layers out of their cull mask
+viewport probe_vp: SubViewport PROBE_PX 32 x 16 (one quad per half), the main World3D, use_hdr_2d (linear values,
+         also above 1), positional shadow atlas 0 (pool / car light shadows only cast the cars; not needed here);
+         render_target_update_mode ALWAYS only while the cockpit view is shown and "Cockpit light" > 0, else
+         DISABLED (like the mirror)
+camera   orthographic, 0.16 x 0.08 m (inside both quads: no background pixel), 0.3 m in front of the quads along
+         their normal, near 0.05, far 0.6; cull mask PROBE_LAYERS | layer 1 (see the limits: Godot drops every
+         light whose own layer is not in the camera's mask; the lights are on layer 1)
+env      own Environment: black background, ambient source colour (colour and energy copied from the scene's
+         environment every frame, so the tunnel darkness 1.1.1 and the sliders count), linear tonemapper exposure 1,
+         no glow, no fog, no reflections: the pixel value is the light the quad gets
+read     RenderingServer.frame_post_draw -> RenderingDevice.texture_get_data_async of the probe texture (half
+         floats); the data arrives 2 frames later (Cockpit.probe_lag); per quad the mean of a 4 x 4 pixel grid
+         (PROBE_SAMPLES). get_image instead stalled the CPU until the GPU finished the frame (4.8 ms of an 8.9 ms
+         frame on an M4 Pro); it is used only without a RenderingDevice (Compatibility renderer)
+```
+
+What the quads show is Godot's own lighting at that spot: the sun with its shadow map (tunnel roofs, bridges,
+buildings, trees, other cars), the ambient, the pool lights (track lamps, tunnel lamps, fire barrels) and the car
+lights of every car. The own car does not shade it: its body is hidden in the cockpit view and casts no shadow (a
+roof of the own car is left out on purpose: only the surroundings count; the cabriolets would need their own rule).
+
+**Normalisation** (`Cockpit.probe_ref`): the measurement is divided by the luminance the unshadowed "sun" quad gets
+under the track's **standard** LIGHT_SCENE entry at default sliders, for the probe's current normal:
+
+```
+ref    = lum(ambient colour × ambient + sun colour × sun × max(n · to_sun, 0))        (Cockpit.probe_light)
+         ambient, sun = SceneLight.scene_light × scene_brightness, low-sun floor and shadow contrast as apply() does
+         them (standard entry, default sliders), to_sun from its sun_rot, n = the probe normal
+scene  = "sun" quad / ref, / max(1, its largest channel) × scene_factor                (never above the reference)
+scene_factor = LIGHT_SCENE "cockpit" of track / variant, else COCKPIT_DARK 0.75 in a "dark" scene, else 1
+lamps  = ("all" - "sun") / ref × "Cockpit lamp light"
+c      = scene + lamps;  c = lerp(grey of its luminance, c, COCKPIT_TINT 0.6);  c /= max(1, largest channel)
+c      = low-pass with PROBE_TAU (default 0: off)                                       (Cockpit.light_now)
+d      = lerp(white, c, "Cockpit light range") = 1 - range × (1 - c) per channel           (Cockpit.light_dash)
+         default range COCKPIT_RANGE 0.45: brightness and tint swing both shrink to 45 %
+dashboard, steering wheel frames, wheel parts over the gauges, gauge faces, speedometer digits, radar lights, gear
+lever:  × lerp(white, d, "Cockpit light")                                                (Cockpit.dash_mod)
+needles only (backlit):  × grey 1 - (1 - lum(d)) × COCKPIT_INSTR_DIM (0.15) × "Cockpit light"
+mirror (real 3D render), the border strips, the map / HUD:  unchanged
+```
+
+Why this reference: Godot's Lambert gives exactly `probe_light` (albedo 1: a directional light gives energy × N·L,
+the colour ambient its energy; measured on AL1 day: 0.8247 against 0.825, `verify/cockpit_light.gd --check-sun`), so
+on the standard variant in open sun the factor is 1 whatever the car's heading, and only what really takes light away
+lowers it: a shadow (sun part gone, the ambient stays), a tunnel (roof shadow plus the tunnel darkness), a variant
+with less light. The scene_factor stays as a mood knob the measurement cannot replace: TR4's night is lit by a 50°
+day sun (the probe measures daylight there), and on the T variants the low sun from behind falls almost square on
+the tilted probe (AL1 T measures 1.22 × the reference: capped at 1, then COCKPIT_DARK). The lamp part is not scaled
+by it; the lamps' measured light matches Godot's omni formula at the probe (`verify/cockpit_light.gd` column "pool").
+
+**Range compression** (2026-12-10): with the measured light used 1:1 (range 1) the dashboard swung from the full
+bitmap in the sun to 0.3 ... 0.5 in shadows and tunnels; in the game (Sebastian, CY1 / CY2) that span was far too
+wide. The light is therefore mapped linearly onto [1 - range, 1]: open sun stays exactly 1 (never brighter than the
+art), total darkness ends at 1 - range (0.55 at the default), and the tint left after COCKPIT_TINT shrinks by the
+same factor (warm lamps / evening sun keep 0.6 × 0.45 ≈ 27 % of their hue), so a sodium lamp only warms the art
+slightly. Linear rather than floor + gamma: it keeps the relations between shadow, tunnel and lamps, and range 1
+gives exactly the previous picture. Because dash_mod and instr_mod both derive from `d`, gauges, digits and the
+needles stay consistent (no lit rectangles). "Cockpit light" then fades d towards white on top.
+
+"Cockpit light" 0 = every modulate exactly white (`Color.WHITE.lerp(c, 0)`): the picture of before, pixel for pixel;
+the probe viewport is off then. Without a measurement (`--headless`: the dummy renderer has no textures, no probe is
+built; the 2 frames after the probe was switched on; `--cockpitprobe=0`) the "sun" part falls back to `probe_light`
+of the current scene light (the quad unshadowed, no lamps).
+
+Measured light c (luminance, before the range; dash at the default range 0.45 in brackets) (DVIPER, 1600x900,
+2026-12-10, `verify/cockpit_light.gd` through bg_godot, column "dash"): AL1 start day 1.00 (dash 1.00) (sun 0.999);
+CY1 bridge seg 498 in its shadow 0.49 (dash 0.77), seg 497 in the sun 1.00 (1.00); CY2 seg 589 (before the big
+tunnel) 1.00, seg 638/639 in the tunnel sun part 0.22 + lamps 0.24 = 0.45 (dash 0.75); TR4 seg 1008 (start line,
+globe lamps) 0.3 × 1.00 + lamps 0.36 = 0.66 (dash about 0.85, computed); TR4 without lamps (headless fallback, scene
+factor 0.3) 0.30 (dash 0.69); AL1 T start 0.65 (warm; dash about 0.84, computed). Driving into CY2's tunnel at 40 m/s the sun part drops 1.00 -> 0.485 from one probe frame
+to the next and the dashboard follows 2 frames later (the async read); TR4's tunnel lamps every ~9 m give a ripple of
+about ±0.05 at 40 m/s, no strobing.
+
+Cost: the probe viewport renders 2 quads at 32 x 16 pixels plus the sun's shadow map for its tiny frustum (few
+casters). Its CPU render time is 0.15 ... 0.20 ms per frame (RenderingServer.viewport_get_measured_render_time_cpu);
+the frame time stayed at the 120 Hz vsync cap with and without it (8.4 ... 8.5 ms, AL1); Metal reports no GPU time, so
+the GPU share is not measured (expected small). `--cockpitprobe=<n>` renders it every n-th frame (0 = off: fallback).
+
+Known limits: one light value for the whole dashboard (no hot spot of a lamp on the left); the probe sits at one
+point (a shadow edge crossing the dashboard switches it as a whole); the 2-frame read lag; probe viewports smaller
+than 32 x 16 lose pool lights in Godot's clustered light assignment (found at 16 x 8: dropouts of up to 60 % of the
+lamp light); the probe camera has to see layer 1 because Godot culls lights by the camera's cull mask against the
+light's own layers (with the probe layers alone only the ambient arrived), so track geometry inside the 0.55 m deep
+probe box would be drawn (only possible with the car inside a wall); the `"cockpit"` values and COCKPIT_DARK are
+untuned guesses.
+
 ## 2. Every knob
 
 Columns: where (file, identifier, line), default, range, effect, interactions, how to change, how to check.
@@ -601,7 +872,7 @@ game into the constants or data files.
 | Tunnel ambient | `TUNNEL_AMBIENT_MIN` | 1.0 (off; 0.5 tried, 1.1.1) | 0 ... 1 | ambient × this at full tunnel darkness (× the track's value from `apply`) | only the ambient; sun, pool lights, emissive lights, car lamps unchanged; the car darkens with it | constant | `verify/shadow_contrast.gd` (outside tunnels unchanged); screenshots |
 | Tunnel ambient per track | `LIGHT_SCENE` field `"tunnel_ambient"` (`SceneLight.tunnel_amb_min`, set by `apply`) | missing = `TUNNEL_AMBIENT_MIN`; **CY2 0.5** (first guess 2026-12-07, also CY2 T / R) | 0 ... 1 | replaces `TUNNEL_AMBIENT_MIN` for that track (a variant entry may override it) | darkness ramp `TUNNEL_DARK_*` unchanged: CY2's short tunnels (48 ... 73 m) get at most 0.27 of it, the 1058 m tunnel the full value from about 75 m in | edit the table | screenshot CY2 seg 717 |
 | Ambient colour | `AMBIENT_COLOR`, per scene `LIGHT_SCENE.ambient_color` | white | colour | tint of shadows | not the sky (a horizon picture does not tint the track); the variant presets set a warm / grey one | constant / table | - |
-| Track light scene | `LIGHT_SCENE` | TR3 {ambient 0.75, sun 1.0, haze 0.004, sun_rot (-50, -180, 0)}, TR5 {sun_rot (-35, 0, 0)}, TR4 {ambient 0.6, sun 1.0, haze 0.0025, haze_color}, haze 0 on AL1/AL2/AL22/AL3/CY1/TR2; others 1.0; variant entries "<T>/T" (3.6) | fields `ambient`, `sun`, `brightness` (1.0), `contrast` (0.0), `bloom`, `haze`, `haze_color` (2.5), `sun_rot`, `sun_color`, `ambient_color`, `shadow_min` (× the "Low-sun shadow" d, 1.0; TR7 T 0); variant entries also `preset` | per-track factors, see 1.1; variants 1.7 | sliders multiply / add on top | edit the table | `verify/shadow_contrast.gd` (iterates every listed track and variant) |
+| Track light scene | `LIGHT_SCENE` | TR3 {ambient 0.75, sun 1.0, haze 0.004, sun_rot (-50, -180, 0)}, TR5 {sun_rot (-35, 0, 0)}, TR4 {ambient 0.6, sun 1.0, haze 0.0025, haze_color}, haze 0 on AL1/AL2/AL22/AL3/CY1/TR2; others 1.0; variant entries "<T>/T" (3.6) | fields `ambient`, `sun`, `brightness` (1.0), `contrast` (0.0), `bloom`, `haze`, `haze_color`, `fog_zones` (2.5), `sun_rot`, `sun_color`, `ambient_color`, `shadow_min` (× the "Low-sun shadow" d, 1.0; TR7 T 0); variant entries also `preset` | per-track factors, see 1.1; variants 1.7 | sliders multiply / add on top | edit the table | `verify/shadow_contrast.gd` (iterates every listed track and variant) |
 | Variant presets | `LIGHT_PRESETS` | evening, overcast (1.7) | fields as `LIGHT_SCENE` | shared base of the T entries | the variant entry's own fields win | edit the table | `verify/shadow_contrast.gd` |
 | Texture variant | main.gd `variant`, "Variant" selector (`_scan_variants`), `_apply_variant` | Standard | Standard, Evening (T), Rally (R): what `tracks/<T>/var/` holds | textures, horizon, animated frames, light scene, lamp colours | the track is reloaded | panel, `--variant=T\|R` | `verify/variants.gd -- --track=<T>` |
 | "Ambient" slider | `ambient_k`, `AMBIENT_K_MAX`, `add_ambient_control` | 1.0 | 0 ... 1.5 (step 0.05) | ambient × k | before brightness and contrast; also darkens L | panel, `--ambient=<k>` | label |
@@ -710,8 +981,22 @@ Values per track: section 3.3.
 | "Bloom" slider | `bloom_k`, `BLOOM_K_MAX`, `add_post_controls` | 1.0 | 0 ... 3 (step 0.05) | × intensity; 0 = glow off | - | panel, `--bloom=<k>` | label shows the intensity |
 | Haze density | `LIGHT_SCENE.haze`, `HAZE_DEFAULT` | 0.0006 per m (test ground 0) | ≥ 0 | depth fog `1 - exp(-density × d)` | - | table | "Haze" label |
 | Haze colour | `LIGHT_SCENE.haze_color`, else `horizon_haze_color` (`HAZE_SAMPLE_ABOVE` 6 / `_BELOW` 2 rows) | the horizon's skyline colour | Color (sRGB) | what the distance fades to | must match the picture at the skyline or an edge shows | table | screenshot towards the horizon |
-| "Haze" slider | `haze_k`, `HAZE_K_MAX`, `add_post_controls` | 1.0 | 0 ... 3 (step 0.05) | × density; 0 = fog off | - | panel, `--haze=<k>` | label shows the density |
-| Fog settings | `build` | exponential, `fog_sky_affect` 0, sun scatter 0, aerial perspective 0, height density 0, light energy 1 | - | horizon picture never fogged | - | code | - |
+| "Haze" slider | `haze_k`, `HAZE_K_MAX`, `add_post_controls` | 1.0 | 0 ... 3 (step 0.05) | × density (zone value included); 0 = fog off | - | panel, `--haze=<k>` | label shows the density |
+| Fog zones | `LIGHT_SCENE.fog_zones` | none (only TR3, and so TR3 T / R) | list of `{from, to, haze, fade, color}` | density (colour) along the track, see 1.6 "Zone fog" | laid over `haze` / `haze_color` in list order; × "Haze" | table | `verify/fog_zones.gd`, screenshots in and between the zones |
+| Zone from / to | `fog_zones[i].from`, `.to` | - | segment 0 ... count-1; from > to wraps on a closed track | full zone density from ... to (inclusive) | - | table | - |
+| Zone density | `fog_zones[i].haze` | - (missing = the track's haze) | ≥ 0 per m | density inside the zone | × "Haze" | table | "Haze" label ("zone") |
+| Zone fade | `fog_zones[i].fade`, `.fade_in`, `.fade_out`, `FOG_ZONE_FADE_DEFAULT` | 30 segments (in / out = fade) | ≥ 0 (0 = hard step) | smoothstep blend before `from` (in) and after `to` (out) | about 6 m per segment on TR3 | table | `verify/fog_zones.gd` (continuity) |
+| Zone light | `LIGHT_SCENE.zone_light` {`from`, `to`, `fade_in`, `fade_out` (or `zone`), `light`}, `zone_light_factor`, `apply_light_energy` | none (factor 1) (TR3 860-928, fade_in 90, fade_out 22, × 0.8; TR3 T × 0.85) | factor > 0 (< 1 darker) | sun + ambient energy and the haze colour × lerp(1, light, zone weight) | after Brightness / contrast (ratio kept); lamps, cars, horizon not scaled | table | `verify/fog_zones.gd` section 5, picture luma |
+| Zone colour | `fog_zones[i].color` | none (keeps the track's colour) | Color (sRGB) | fog colour inside the zone, blended like the density | must suit the horizon at the skyline | table | screenshot towards the horizon |
+| Fog settings | `build` | exponential, `fog_sky_affect` 0, sun scatter 0, aerial perspective 0, height density 0, light energy 1; sun `light_volumetric_fog_energy` 0 | - | horizon picture never fogged | - | code | - |
+| Volumetric fog | `LIGHT_SCENE.vol_fog`, `VOL_FOG_DEFAULTS`, `vol_density`, `apply_vol_settings` | off (only TR3, TR3 T; R inherits TR3's) | fields below | froxel fog near the camera, lamps glow in it (1.6 "Volumetric fog") | on top of the haze; mirror never | table | `verify/fog_zones.gd` section 4, screenshot `--volfog=0` vs 1 |
+| Vol. zone / density | `vol_fog.zone`, `.density` | -1, 0 (TR3: 1, 0.004) | zone index or -1; density ≥ 0 per m | density × that zone's weight | × "Volumetric fog" | table | label shows the density |
+| Vol. look | `vol_fog.albedo`, `.emission`, `.emission_energy`, `.anisotropy`, `.length`, `.detail_spread`, `.ambient_inject`, `.temporal` | white, black, 0, 0.2, 64 m, 2, 0, 0.9 (TR3: anisotropy 0.3, length 200, ambient_inject 0.2) | Godot's ranges | colour of the mist, forward scattering, reach, froxel spread, ambient lighting of the mist, temporal smoothing | length: beyond it only the haze, bells clipped there (see the bell fade); same froxel count over a longer length: coarser far slices; temporal: smoother, can ghost | table | screenshot |
+| Lamp scattering | `vol_fog.lamp_energy` (`TrackLights.vol_gain`) × class `"vol"` | 1 × 1 (TR3 2, TR3 T 0.8) | ≥ 0 | how bright the lamps' bells are | high on a dark scene: a bright wall; the zone light makes them stand out more | table | picture luma `--volfog=0` vs 1 (TR3 900: +1.3 %) |
+| Bell fade | `vol_fog.lamp_near`, `.lamp_far` (`TrackLights.vol_near` / `vol_far`), `VOL_LAMP_MARGIN`, `VOL_LAMP_NEAR` | -1 = from length: far = length - 25 m, near = 0.7 × far (TR3 175 / 122.5 m) | m, near < far ≤ length - range | a lamp's bell grows from 0 at lamp_far to full at lamp_near (smoothstep of the camera distance) | × the pool's own distance fade (150 ... 250 m); far > length - 22 m: bells clipped again (pop-in) | table | single-lamp series (1.6 "Bell fade and length") |
+| Car lamp scattering | `CarLights.HEAD_VOL_FOG`, `REAR_VOL_FOG` | 0.15, 0.3 | ≥ 0 | low beam / rear light cones in the mist | at 1.0 the beams drown the lamps | constant | screenshot |
+| "Volumetric fog" slider | `volfog_k`, `VOL_FOG_K_MAX`, `add_post_controls` | 1.0 | 0 ... 3 (step 0.05) | × density; 0 = off | - | panel, `--volfog=<k>` | label shows the density |
+| "Sun shafts" slider | `sunshaft_k`, `SUN_SHAFT_K_DEFAULT`, `vol_fog.sun_energy` | 0 (sun_energy TR3 4) | 0 ... 3 | sun light in the volumetric fog, shadowed by the forest | only with vol_fog; bright wall rather than shafts on TR3 | panel, `--sunshafts=<k>` | screenshot |
 
 ### 2.6 Car lights (car_lights.gd, main.gd)
 
@@ -724,10 +1009,10 @@ Values per track: section 3.3.
 | Auto teleport jump | `HEAD_AUTO_JUMP` | 8 nodes | - | a larger jump of the car's node between two frames resets Auto (taken from the node at once) | track load, reset and `_start_at` reset it anyway | constant | `verify/head_auto.gd` (teleport) |
 | Dark scene | `LIGHT_SCENE` field `"dark"` | TR3, TR4, TR7, every `"<T>/T"` | bool | Auto switches the lights on for the whole track | - | edit the table | `verify/car_lights.gd` section 2 (all tracks and variants) |
 | Scene headlight factor | `LIGHT_SCENE` field `"head"` -> `CarLights.scene_head` (`SceneLight.apply`) | 1.0; 0.5 on every `"<T>/T"` | ≥ 0 | × the beams' energy and the lens glow in this scene; not the tail / brake glow or the red road light | stacks with "Headlight strength" | edit the table | `verify/car_lights.gd` sections 2 (T 0.5, standard 1), 3 (halves beam and lens only), 4 (live value) |
-| "Headlight strength" | `CarLights.head_strength` | 1.0 | 0 ... 2 | × beam energy and lens glow | - | panel, `--headlightstrength=<k>` | label |
+| "Headlight strength" | `CarLights.head_strength` | 0.25 (was 1.0 until 2026-12-09) | 0 ... 2 | × beam energy and lens glow | - | panel, `--headlightstrength=<k>` | label |
 | "Headlight range" | `CarLights.head_range`, `HEAD_RANGE` / `_MIN` / `_MAX` | 60 m | 30 ... 120 m (step 5) | `spot_range` (the pattern's falloff end) and the reach of the prop shadow copies | prop copies only within 20 nodes (90 ... 156 m) | panel, `--headlightrange=<m>` | label |
-| "Tail light glow" | `CarLights.tail_strength` | 1.0 | 0 ... 2 | × `TAIL_GLOW` and `REAR_TAIL` | only while the lights are on | panel, `--tailglow=<k>` | `verify/car_lights.gd` section 3 |
-| "Brake light glow" | `CarLights.brake_strength` | 1.0 | 0 ... 2 | × `BRAKE_GLOW` and `REAR_BRAKE` | every track, day too | panel, `--brakeglow=<k>` | `verify/car_lights.gd` section 3 |
+| "Tail light glow" | `CarLights.tail_strength` | 2.0 (was 1.0 until 2026-12-09) | 0 ... 2 | × `TAIL_GLOW` and `REAR_TAIL` | only while the lights are on | panel, `--tailglow=<k>` | `verify/car_lights.gd` section 3 |
+| "Brake light glow" | `CarLights.brake_strength` | 1.35 (was 1.0 until 2026-12-09) | 0 ... 2 | × `BRAKE_GLOW` and `REAR_BRAKE` | every track, day too | panel, `--brakeglow=<k>` | `verify/car_lights.gd` section 3 |
 | Road irradiance | `HEAD_ROAD` | 6 per lamp (2026-12-06: 2.2 with Burley's extra and the grazing compensation, then 2.4: too weak at dusk) | ≥ 0 | road brightness of the evenly lit stretch (4 ... 40 m, then down to `FAR_K`) | track faces at most `HEAD_CAP` × brighter, props and cars about 1 / `HEAD_K`; the knee `HEAD_WHITE` limits bright paint | constant | `verify/car_lights.gd` section 3 (road at 10, 15, 25 m), screenshot |
 | Incidence floor | `HEAD_K` | 0.1 | 0.05 ... 0.2 | headlights on the track: incidence cos held at ≥ K; the pattern compensates only to K (1.8) | smaller: more even to the eye but steps return on gentle tilts; larger: props and cars (physical) dimmer relative to the road (1 / K) | constant (pattern and shader together) | screenshot over a crest |
 | Turned-away onset | `HEAD_ONSET` | (-0.035, 0.005) | cos | headlights fade out on track faces turned away from the lamps over about 2° | wider: softer edge behind crests | constant | screenshot |
@@ -736,13 +1021,36 @@ Values per track: section 3.3.
 | Beam pattern | `CUT_DEG`, `CUT_SOFT_DEG`, `CUT_RISE_DEG`, `CUT_RISE_W_DEG`, `SPILL`, `NEAR_0`, `NEAR`, `FAR`, `FAR_K`, `SPREAD_DEG`, `SPREAD_WIDE`, `PROFILE_W` / `_H` | 0.1° (was 0.35°), 0.25°, 1°, 12°, 0.03 (was 0.006), 1 m (was 2), 4 m (was 7), 40 m, 0.35, 28°, 0.45, 128 × 512 | - | low-beam projector (1.8) | built per lamp height at `setup` | constant | screenshot |
 | Spot | `HEAD_COLOR`, `HEAD_ANGLE`, `HEAD_ANGLE_ATT`, `HEAD_DECAY`, `HEAD_AHEAD`, `HEAD_SPECULAR` | (1, 0.92, 0.8), 40°, 4, 1, 0.05 m, 0.45 | - | colour, cone, falloff, position in front of the body; `HEAD_SPECULAR` is also the track shader's mark of a headlight (unique: pool lights 0.5, rear 0.2) | the pattern compensates `HEAD_DECAY` | constant | `verify/car_lights.gd` section 3 |
 | Beam shadows | `HEAD_SHADOW_BIAS`, `_NORMAL_BIAS`, `_BLUR`, `HEAD_SHADOW_LAYER` (1 << 18) | 0.03, 1.0, 1.0 | - | shadows of cars and props in the beams | the sun's caster mask excludes the layer; atlas budget 1.8 | constant | `verify/car_lights.gd -- --track=TR4` (section 4) |
-| Prop shadow copies | `PROP_SHADOWS`, `PROP_SHADOW_NODES` | 48, 20 | - | lamp-facing copies of one-plane bitmaps | cost: one more draw per copy in the two spot shadow maps | constant | `verify/car_lights.gd -- --track=<T>` |
+| Prop shadow copies | `PROP_SHADOWS`, `PROP_SHADOW_NODES` | 48, 20 | - | lamp-facing copies of one-plane bitmaps (the player's car only, `setup(..., prop_shadows)`) | cost: one more draw per copy in the two spot shadow maps | constant | `verify/car_lights.gd -- --track=<T>` |
+| Other cars' beam shadows | `OTHER_SHADOW_DIST`, `OTHER_SHADOW_FADE` (`CarLights.shadow_lod`, called by `Opponent.step_lights`) | 60 m, 15 m | 0 = never | an opponent's beams cast shadows only while its lamps are within this of the camera, faded out (`shadow_opacity`) over the last 15 m | performance: two spot shadow maps per near opponent; atlas budget 1.8 | constant | screenshot (opponent behind the player, TR4) |
 | Lens glow | `LENS_COLOR`, `LENS_GLOW` | (1, 0.95, 0.85), 4.0 | > 1.3 blooms | lit headlight lenses | × "Headlight strength" | constant | `verify/car_lights.gd` section 3 |
 | Tail / brake glow | `TAIL_GLOW`, `BRAKE_GLOW` | 1.8, 3.5 (was 4.5) | tail 1.3 ... brake | lamp emission (bloom threshold 1.3) | × the sliders | constant | `verify/car_lights.gd` section 3 |
 | Red road light | `REAR_COLOR`, `REAR_TAIL`, `REAR_BRAKE`, `REAR_RANGE`, `REAR_ANGLE`, `REAR_PITCH_DEG` | (1, 0.06, 0.03), 0.5, 2.5, 7 m, 65°, 30° | - | red light on the road behind the car | no shadow | constant | `verify/car_lights.gd` section 3 |
 | Fade | `FADE_TIME` | 0.12 s | > 0 | on / off and brake fades | - | constant | `verify/car_lights.gd` section 3 |
 | Third brake lights | `lights/cars.json` `"brake_only"` (per car: texture, texel rect) | DVIPER, ANSX, MRX7, TSUPRA | - | 254 components inside a rect glow only when braking (1.8) | `car_mesh.gd` `brake_mask`, `LAMP_GLSL` tail_only | edit the file by hand (`--write` keeps it) | `verify/car_lights.gd` section 3b |
 | Lamp positions | `lights/cars.json` | measured (1.8) | - | where beams, lens glow and the rear light sit | overrides with a note per car | `verify/car_lights.gd -- --write` | `verify/car_lights.gd` section 1 |
+
+### 2.7 Cockpit light (cockpit.gd, scene_light.gd)
+
+| Knob | Where | Default | Range | Effect | Interactions | Change | Check |
+|---|---|---|---|---|---|---|---|
+| "Cockpit light" | `Cockpit.light_strength`, `Cockpit.add_controls` | 1.0 | 0 ... 1 (step 0.05) | × how far the dashboard follows the (range-compressed) light (1.9); 0 = the unlit art exactly, probe off | the label shows the measured light ("light") and what the dashboard gets ("dash"; ", no probe" on the fallback) | panel, `--cockpitlight=<k>` | screenshot `--cam=0` |
+| "Cockpit light range" | `Cockpit.range_k`, `COCKPIT_RANGE` | 0.45 | 0 ... 1 (step 0.05) | share of the measured swing (brightness and tint) the dashboard follows: dash = 1 - range × (1 - light); 0 = always the original art, 1 = the full measured light (before 2026-12-10). At 0.45: shadow 0.49 -> 0.77, CY2 tunnel 0.45 -> 0.75, TR4 night 0.30 -> 0.69, never below 0.55 | sun 1 stays 1; multiplies with "Cockpit light"; scales the tint left by `COCKPIT_TINT` | panel, `--cockpitrange=<k>` | `verify/cockpit_light.gd`, column "dash" |
+| "Cockpit lamp light" | `Cockpit.lamp_k` | 1.0 | 0 ... 2 (step 0.05) | × the measured lamp part ("all" - "sun" quad: pool and car lights); 1 = as measured | "Track lights" off or "Light strength" 0: no lamp part | panel, `--cockpitlamps=<k>` | drive past lamps (TR4, CY2 tunnel), column "lamps" |
+| Probe rate | `Cockpit.probe_every` | 1 | 0, 1, 2, ... | the probe renders every n-th frame; 0 = no probe (fallback: the unshadowed scene light) | n > 1: the light updates less often | `--cockpitprobe=<n>` | `verify/cockpit_light.gd --perf` |
+| Dark scene factor | `COCKPIT_DARK` | 0.75 | 0 ... 1 | × the sun / ambient part in a `"dark"` scene without its own `"cockpit"` (every T variant) | not the lamps | constant | screenshot of a T variant |
+| Scene factor per track | `LIGHT_SCENE` field `"cockpit"` (scene_light.gd) | TR3 0.6, TR4 0.3, TR7 0.65 (variants inherit) | 0 ... 1 | replaces `COCKPIT_DARK` / 1 for that scene | TR4's night is lit like a day (sun 50°), so it needs a low value | edit the table | screenshot |
+| Tint | `COCKPIT_TINT` | 0.6 | 0 ... 1 | share of the light's hue (evening sun, sodium lamps) | 0 = grey dimming only; "Cockpit light range" scales what is left (0.6 × 0.45 at the defaults) | constant | screenshot T variant |
+| Probe place | `PROBE_POS`, `PROBE_TILT_DEG` | (0, -0.25, 0.45) m, 20° | - | where the probe sits in the camera's frame (x right, y up, z forward) and how far its normal leans back from the camera's up towards the driver; more tilt: the sun from behind counts more, from ahead less (normalised away in daylight) | the reference uses the same normal | constant | `verify/cockpit_light.gd --check-sun` on AL1 |
+| Probe size | `PROBE_QUAD`, `PROBE_PX`, `PROBE_SAMPLES` | 0.1 m, 32 x 16, 4 | PROBE_PX not below 32 x 16 | quad edge, viewport size (one quad per half), sample grid per quad | smaller viewports lose pool lights (1.9 limits) | constant | column "lamps" against "pool" |
+| Low-pass | `PROBE_TAU` | 0 (off) | 0 ... 0.03 s | time constant on the final light; only against frame-to-frame flicker | adds lag on top of the 2-frame read | constant | drive log |
+| Instruments | `COCKPIT_INSTR_DIM` | 0.15 | 0 ... 1 | backlit needles dim this part of the dashboard's dimming, untinted | the steering wheel parts over the gauges dim like the dashboard | constant | screenshot at night |
+
+Check (needs a renderer, so through the workspace's bg_godot.sh, not `--headless`; not in `verify/run_all.sh`):
+`Godot --path <abs> -s res://verify/cockpit_light.gd -- --track=AL1 --cam=0 --check-sun` (PASS: the probe measures
+and its sun part equals the unshadowed formula); `--seg=<n> --v=<m/s> --time=<s>` logs a drive per frame (sun part,
+lamp part, light, "dash" = lum(dash_mod), the unshadowed "open" value and the omni formula's "pool"); `--stop-below=<f>` stops in the first
+shadow; `--perf` prints the probe's render time; `--png=<file>` a screenshot.
 
 ## 3. Per-track values
 
@@ -918,10 +1226,45 @@ Bloom: `GLOW_INTENSITY` 0.8 on every track (no `bloom` entry yet). Haze density 
 | CY2, CY3 | 0.0006 | 6 % / 26 % | #707478, #77706e | default |
 | TR1, TR5 | 0.0006 | 6 % / 26 % | #df781f, #dd9457 (desert) | default, dusty |
 | TR6, TR7 | 0.0006 | 6 % / 26 % | #9a8580, #484b4e | default |
-| TR3 | 0.004 | 33 % / 86 % | #93989e (sampled) | misty, "enchanted" (first step of TODO "Misty mood, TR3") |
+| TR3 | 0.004 + zones: 0.010 / 0.0018 | 33 % / 86 %; valley 63 % / 99 %; heights 16 % / 59 % | #93989e (sampled) | misty, "enchanted" (TODO "Misty mood, TR3"); zone fog below |
 | TR4 | 0.0025 | 22 % / 71 % | (0.11, 0.12, 0.15) set (sampled #000000 = the mountain silhouette) | night city haze; a black haze would only darken |
 
 None of these is tuned in the game yet (one screenshot each of TR3 and TR4, 2026-12-05).
+
+TR3 zone fog (2026-12-10, first guess from screenshots; the start of the mist moved up to the town sign after the
+author's test; road heights from `tracks/TR3/TR3_road.json`, 1024 nodes,
+closed, about 6 m per segment):
+
+| Segments | Height (m) | What | Fog |
+|---|---|---|---|
+| 0-20 | -3 ... 12 | start / finish in the village, the climb begins | valley zone (to 10), fade 10-50 |
+| 20-80 | 12 ... 100 | climb along the cliff, gallery 76-107 | fades: 0.010 -> 0.004 (50) -> 0.0018 (90) |
+| 80-250 | 100 ... 102 | plateau above the lake (gallery 76-107) | heights zone 0.0018 |
+| 250-640 | 102 ... 300 | climb: gallery 328-351, crest 380 (165 m), barn 492-519 (146 m), waterfalls 535-593 | heights zone 0.0018 |
+| 640-700 | 300 ... 305 ... 250 | summit (church about 655) | heights zone 0.0018 |
+| 700-793 | 250 ... 135 | long descent, right-hand bends (about 110° in all) | heights zone 0.0018 up to 770 |
+| 794-856 | 134 ... 90 | the left-hand hairpin that leads down into the forest (182°, the only left-hand bend of the descent) | valley zone fade_in 770-860: 0.0032 at 794, 0.0052 at 810 |
+| 837 | 103 | town sign "Hidden Point, pop. 150" (7 x 4 m board on two posts; the only big sign 760-870), in the hairpin | 0.0087 |
+| 860 | 86 | forest edge | 0.010 |
+| 859-955 | 85 ... 10 | forest (lantern posts 859-955; trees end about 950) | valley zone 0.010; zone light × 0.8 to 928, back to 1 by 950 |
+| 955-1023 | 10 ... -6 | village (houses), finish banner | valley zone 0.010 |
+
+Zones (in this order): `{from 90, to 860, haze 0.0018, fade 40}`, `{from 860, to 10, haze 0.010, fade_in 90,
+fade_out 40}`; the zone light (× 0.8, TR3 T × 0.85, section 1.6 "Zone light") has its own range: the hairpin
+770-860 (like the mist), full in the forest 860-928, back to 1 over 928-950 (the village comes into view from about
+935), so only the forest is darker; the village keeps its mist at full light. The heights zone reaches to 860 and comes first, so the valley zone's ramp lays 0.010 over the clear
+value: the descent only thickens (clear -> misty, `verify/fog_zones.gd` checks 760-870 and 0.003 ... 0.004 at the
+hairpin's start), with no step at 0.004 between. History: first the ramp ran 820-860, then (after the author's
+test) from the town sign 835-860, which he could not notice in the game; since 2026-12-10 it runs over the whole
+hairpin, 770-860 (about 530 m). Measured live (main.gd headless, `--track=TR3`, "Haze" 1): 0.0031 at the car on 794,
+0.0038 on 800, 0.0089 on 840, 0.0100 on 869. Settings are not saved between runs (no settings file), so "Haze"
+starts at 1 unless `--haze=` is given. The track's 0.004 is left only on the climb 10-90 (0.004 at segment 50). T (overcast) and R inherit them. TR3 T: the same zones; its horizon has a dark
+painted treeline at the skyline, and with 0.010 the grey-fogged far hills (auto colour 0.42) stood lighter in front
+of it (a visible edge, screenshot 2026-12-10 segment 990). Since 2026-12-10 TR3 T has its own `haze_color`
+(0.22, 0.21, 0.23), the treeline's grey as shown on screen (0.20 ... 0.22): the far hills merge into the treeline;
+the price is a darker mist overall (it reads more as dusk than as white fog). Not compared with the game; TR3 by day
+keeps the sampled colour. TR3 by day: no edge at 0.010 (segments 990, 1010:
+the far scenery fades into the grey under the lighter clouds).
 
 ### 3.6 Texture variants (T) per track
 
@@ -946,7 +1289,7 @@ full beams killed the dusk / overcast mood); the night standards TR3, TR4, TR7 k
 | CY3 | evening | (-20, -3): 3°, 20° (24.3) | top left corner (the grey sky has no clear spot: weakest estimate) | preset | auto (0.34, 0.32, 0.26) |
 | TR1 | overcast + own light (below) | (-12, 0): 0°, 12° | the sun disc at the skyline, half at x = 0: mirrored, whole at heading 0 (was 1°) | preset | set (0.45, 0.38, 0.32); auto (0.41, 0.24, 0.10) = red rock |
 | TR2 | overcast + own light (below) | (-12, 0): 0°, 12° | the sun disc at the hills, half at x = 0: mirrored, whole at heading 0 (was 1°) | preset | (haze 0) |
-| TR3 | overcast | (-6, -104): 104°, 6° (5.6) | bright mist in the lake gap | preset | auto (0.42, 0.42, 0.43) (haze 0.004) |
+| TR3 | overcast | (-6, -104): 104°, 6° (5.6) | bright mist in the lake gap | (1.036, 0.776, 0.948) set, ambient colour (0.951, 0.835, 1.023): after the mauve of the clouds (mean of sky rows 0-95, normalised (1.0, 0.896, 0.95); the brightest spots are peach), strengthened at the author's request so the violet shows clearly: 88 % of the way from the preset's colours to a warm mauve sun (1.0, 0.72, 0.90) and a cool violet ambient (0.93, 0.80, 1.0), at 92 % of the preset's luminance (sun 0.844, ambient 0.873; at 100 % the saturated light looked brighter than the untinted scene). Was the preset's (0.9, 0.92, 0.95) / (0.93, 0.95, 1.0). On screen (segment 990, sRGB, luma Rec. 709) untinted -> now: rock (0.283, 0.294, 0.289) L 0.291 -> (0.290, 0.256, 0.296) L 0.266, road (0.165, 0.160, 0.183) L 0.163 -> (0.169, 0.139, 0.187) L 0.149, whole picture L 0.284 -> 0.270. Bloom: none from the sun light at segments 990 / 850 (bloom on / off differs only around the car's tail lights); in principle a white texel facing the 6° sun head-on reaches about 2.9 (2.7 untinted), above `GLOW_HDR_THRESHOLD`. Tried: the full-luminance versions (sun (1.157, 0.833, 1.041), ambient (1.048, 0.902, 1.127): looked brighter), the plain cloud hue (sun (0.995, 0.891, 0.945), ambient (1.004, 0.929, 0.984): hardly visible), and sun (1.076, 0.861, 1.001) / ambient (1.014, 0.918, 1.067) (visible on the rock only) | (0.22, 0.21, 0.23) set: the dark painted treeline at the skyline (auto was (0.42, 0.42, 0.43)); haze 0.004 + the track's zones |
 | TR6 | evening | (-6, -126): 126°, 6° (5.8) | orange glow beside the butte (horizon mirrored since 2026-12-05, `HORIZON_MIRROR`: the glow is mid-picture, so 126° stays; second half at 234°) | est. (1.0, 0.84, 0.54) | set (0.5, 0.36, 0.3); auto (0.23, 0.13, 0.10) = dark rock |
 | TR7 | overcast | (-18, -133): 133°, 18° | lighter clouds over the city, right | preset | auto (0.28, 0.29, 0.30) |
 
@@ -1001,6 +1344,15 @@ and AL2 / AL22 T (the glow is centred near 93°). The other standard pictures sh
   (the light itself is 1 ... 2 px); a bigger far halo would need more weight on levels 5 ... 7 (also widens the near
   halos) or a size-independent bloom. Checked on one screenshot pair only (TR4 segment 300).
   The probe does not bloom; whether it is fogged is not checked. No volumetric fog (lamp cones), no height fog.
+  Volumetric fog only on TR3 (first values, 2026-12-10): flicker only checked on two frames at 110 km/h (segment
+  885: the boxes around three lamps change by < 0.001 luma between the frames, the same with and without volumetric
+  fog), not in the game; ghosting not checked (temporal reprojection 0.9). Lamps beyond 175 m have no bell (only
+  sprite and bloom); the far froxel slices near 200 m are about 6 m deep and 25 px wide (a far bell is soft and
+  slightly blocky); the bells are wide (they follow the pool lights' 22 m range and attenuation 1, so
+  near lamps merge into one glow); the car's pool-light shadow does not show as a streak in the mist in the
+  screenshots (shadows only from the nearest lamps; the volumetric fog uses Godot's light shadows where enabled).
+  Zone fog only on TR3 (first guess, 2026-12-10); TR3 T's haze colour is set dark to hide the edge at its skyline
+  treeline (section 3.5), to be judged in the game.
   Haze colour is one colour per track (the horizon's mean at the skyline): a picture whose skyline changes a lot
   along its width (TR4 dark mountains / grey clouds) can show a slight edge in places.
 - **Pool light shadows are car-only:** lamps light through walls within their range (the track casts no lamp
@@ -1119,6 +1471,10 @@ pixel difference bloom 1 vs 0 on a day track). A lamp that should bloom more wit
 opacity at d = 1 - exp(-haze × d)). An edge between the fogged scenery and the horizon picture: set `"haze_color"`
 to the picture's colour where the scenery meets it (the sampled colours are in section 3.5), or change
 `HAZE_SAMPLE_ABOVE` / `_BELOW`. Misty TR3: haze plus "Brightness" < 1 and "Shadow contrast" < 0.
+Fog that changes along the track (a misty valley, a clear summit): `"fog_zones"` in the track's `LIGHT_SCENE` entry
+(section 1.6 "Zone fog"): find the segments with the debug text (F3, "Segment n/count") or the road heights in
+`tracks/<T>/<T>_road.json`, give each zone a `haze` and a `fade` long enough not to notice (30 ... 40 segments), run
+`verify/fog_zones.gd`, screenshot inside each zone and on a fade.
 
 **Headlights brighter / farther / softer:** "Headlight strength" / "Headlight range" (`--headlightstrength=1.5`,
 `--headlightrange=90`); bake it: `HEAD_ROAD`, `HEAD_RANGE` (white lines are held by the knee `HEAD_WHITE`; banks and
@@ -1146,4 +1502,4 @@ bake it: `HEAD_AUTO_ON_S` / `HEAD_AUTO_OFF_S`.
       scene light changes, `verify/variants.gd -- --track=<T>` for variant / material changes, `verify/horizon.gd`
       for horizon changes, `verify/car_materials.gd` for car shader changes, `verify/tunnel_light.gd` for tunnel
       amount changes, `verify/car_lights.gd` (and `-- --track=TR4`) for car light changes; `--glowview` for emissive entries; bloom / haze changes: screenshot pair with `--bloom=0` /
-      `--haze=0` and the pixel difference on a day track.
+      `--haze=0` and the pixel difference on a day track; `verify/fog_zones.gd` for haze / fog zone changes.

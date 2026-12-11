@@ -332,6 +332,24 @@ Reloaded only (not in the game):
   over). Engine, tyres and everything else are unchanged, and so are the random values. Off = exactly the game's
   values (`smooth_tunnel` in `car_sound.gd`; `verify/tunnel_fade.gd`; the emulator comparisons run with it off).
   The police siren's tunnel variant is not ported, so it has no fade.
+- The opponent's engine, wind, tyre and crash sounds (`opponent_sound.gd`, 2026-12-09). The game plays an opponent as one
+  continuous sound of its `O<car>MB` bank; Reloaded renders it like the player's car instead: the real samples of the
+  opponent car's own bank (slot 1 on throttle, slot 2 off throttle, crossfaded by the smoothed throttle through the
+  game's volume curve, pitch from the rpm as the player's), the wind / road noise (41, at the 60 % of the outside
+  views; tunnels and the shoulder as the player's, no pitch swing on bridges) and the tyre squeal per axle (42 / 43,
+  38 / 40 on the spin surfaces) from the slide amounts, `SQUEAL_DB` (-6 dB) quieter than the player's, and the crash
+  one-shots of the collision bank from the opponent car's own tick flags with the player's slot choice
+  (`CarSound.crash_slot`, same type / kind / force as `CarSound._events`): wall crash 35, roadside object 33 (no
+  9-segment camera rule: the 3D distance decides), landing 37, crash-mode impacts 33 ... 37; on a pool of 4 one-shot
+  voices (`CRASH_VOICES`, the oldest is cut), no shift sound, the car-to-car contact stays the pair's single
+  `CarSound.car_hit`. All with the player's values at distance 1 / angle 0. Each
+  is an `AudioStreamPlayer3D` on the opponent's drawn body: Godot does the distance attenuation (inverse distance,
+  0 dB at 8 m, about -25 dB at 150 m, nothing beyond 300 m, high frequencies damped with the distance), the
+  direction (also in the cockpit views: the listener is the main camera) and the Doppler shift (speed of sound
+  343 m/s; the camera tracks its velocity for it). Tuning: the constant block at the top of `opponent_sound.gd`
+  (`UNIT_SIZE`, `MAX_DB`, `MAX_DISTANCE`, `VOLUME_DB`, the filter, `DOPPLER`, `WIND`, `SQUEAL_DB`, `CRASH_VOICES`).
+  Silent without the sound export or a bank for the car (a status line), on the test ground and with the effects
+  volume at 0. `verify/opponent_sound.gd` checks the values, not the sound (not heard headless).
 
 Approximated or missing:
 
@@ -345,7 +363,7 @@ Approximated or missing:
   from the change of the distance to the camera (silent in a tick where it jumps by `0x96000` or more), volume by
   the distance curve, pan by the direction (`CarSound.ai_horn`). Differences: its own mixer channel (16) instead
   of the game's voice 4, so it never cuts another sound; one honk at a time per opponent (the game: one in the
-  race); read from the code, not emulated. No other opponent sound yet (engine, tyres, crashes of the opponent).
+  race); read from the code, not emulated. The opponent's engine, wind and tyres: see "Reloaded only" above.
 - No traffic or police; car-to-car crash sounds see "Car-to-car collisions". ABS silences the tyres of a braking axle on every 4th tick (slide amount 0), as in the game.
   With the police the siren is missing too, and its tunnel variant (slots 98 / 100 of `NFS_FMmb`, `0x800a0`).
 
@@ -363,7 +381,7 @@ triggers; later wheels and pedals) are applied in the tick they arrive, without 
 (`CarModel.steer_analog` / `pedal_analog`): steering angle +0x18 = `analog_target(x)`, a smooth symmetric curve
 through the game's angle table (0 inside the dead zone |x| < 3/35, then linear through 0 and the table values up to
 the game's largest joystick angle 28.5 units at full stick; unlike the game 0 at the centre, where the game's step 0
-is 0.2 units right); pedals = trigger × 255 (1.0 = 255), a pressed brake zeroes the throttle as on the game's axis.
+is 0.2 units right); pedals = trigger × 255 (1.0 = 255; a falling throttle keeps the game's analog fall rate, 51 per tick, 12 with the clutch open, so the free-revving rpm does not snap down when a trigger is let go), throttle and brake are independent (the game's axis zeroes the throttle while the brake is pressed; `verify/pedals.gd`). Keys: both pressed at once also run both ramps (the game lets the throttle win).
 Everything after the input (the `0x40e05` speed term, the halving above brake pedal 200, the physics) is unchanged.
 Per input (steering, pedals) whichever device was used last acts. The HUD shows the steering device, the steering
 angle and the angle the front axle uses. The game's joystick rate limit is not ported any more (only the EXE
@@ -384,7 +402,9 @@ flag 1 or 2. On a flat road that is mainly locked-wheel braking (brake pedal > 2
 at the grip limit and full-throttle starts leave none. Drawing (NFSSE Reloaded): per wheel a continuous strip in the
 tyre's width under the centre of the drawn tyre's contact patch (wheel centre of the car model, half a tyre
 width inboard; without a model the old box's axles), laid on the drawn (interpolated) body, so it ends under
-the tyre, never ahead of it; the steered front wheels' offset is ignored. Constants `SKID_*` in `main.gd`.
+the tyre, never ahead of it; the steered front wheels' offset is ignored. `skid_marks.gd` (`SkidMarks`): one ring
+buffer for every car, live strips per car and wheel; the opponents draw theirs the same way (their own `skid_f` /
+`skid_r`, their CarMesh wheels), kept on a player-only reset, ended on their restart, cleared with a new road.
 "Squeal" in the HUD is the squeal condition of
 `0x41709` (no sound attached).
 

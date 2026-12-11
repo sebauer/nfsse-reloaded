@@ -226,6 +226,7 @@ var shift_anim := 0                 # +0x421, countdown of the gear lever animat
 var shift_sound := false            # this tick the countdown reached 11: the game plays the shift sound (0x40c93)
 var wall_crash := 0.0               # this tick: speed into a hard wall (fence type 0) in m/s, 0 = none (0x404f0)
 var wall_crash_side := 0
+var wall_hit_peak := 0.0           # Reloaded: strongest hard wall hit since the last read (rumble.gd takes and clears it)
 
 # --- crash mode (car mode 4, 0x1cfe0): a rigid body instead of the car physics, see _crash_start ---
 const CRASH_SND_LEVEL := 0x6666 / 65536.0   # [0xa5d4] after its countdown [0xa5d0] ran out (0x1c896)
@@ -822,7 +823,9 @@ func _pedals(th: float, br: float) -> void:
 	if not digital and not exe_analog_pedals:
 		_pedals_direct(th, br)
 	elif digital:
-		if th >= 1.0:
+		if th >= 1.0 and br >= 1.0:       # Reloaded: both pedals at once (the game: the throttle wins and releases the brake)
+			_ramp_throttle(255); _ramp_brake(255)
+		elif th >= 1.0:
 			brake_pos = 0; _ramp_throttle(255)
 		elif br >= 1.0:
 			_ramp_brake(255); _ramp_throttle(0)
@@ -839,13 +842,15 @@ func _pedals(th: float, br: float) -> void:
 		pedal_pos = _toward(pedal_pos, int(round(th * 255.0)), 76, 51 if clutch else 12)
 
 ## Direct analog pedals (Reloaded deviation, pedal_analog): the pedals take the input at once, 0..1 -> 0..255
-## (1.0 included), no ramp, no rate limit. As on the game's analog axis (0x48a80) a pressed brake zeroes the throttle.
+## (1.0 included), no ramp, no rate limit. Reloaded deviation: throttle and brake are independent (the game's analog axis
+## 0x48a80 zeroes the throttle while the brake is pressed).
 func _pedals_direct(th: float, br: float) -> void:
-	var b := int(round(clampf(br, 0.0, 1.0) * 255.0))
-	if b > 0:
-		pedal_pos = 0; brake_pos = b
-	else:
-		brake_pos = 0; pedal_pos = int(round(clampf(th, 0.0, 1.0) * 255.0))
+	brake_pos = int(round(clampf(br, 0.0, 1.0) * 255.0))
+	var target := int(round(clampf(th, 0.0, 1.0) * 255.0))
+	# a falling throttle keeps the game's analog fall rate (0x48a80: 51 per tick, 12 with the clutch open): the free-revving
+	# rpm is clamped to redline x pedal / 256, a trigger let go in a few ticks would otherwise snap the rpm down at once
+	if target < pedal_pos: pedal_pos = maxi(target, pedal_pos - (51 if clutch else 12))
+	else: pedal_pos = target
 
 # --- steering input (0x10400 calls 0x483e4 for keys or 0x4853c for the joystick, once per tick; Reloaded: keys only,
 # analog devices set the angle directly, see analog_target) ---
@@ -1217,7 +1222,7 @@ func _wall(side: int, pen: float, fence: int, h: float) -> void:
 	var dir := Vector2(sin(h), cos(h)); var lft := Vector2(cos(h), -sin(h))
 	var al := vel.dot(dir); var ac := vel.dot(lft)
 	var m: float = abs(ac)
-	if fence == 0 and m > 6.0: wall_crash = m; wall_crash_side = side
+	if fence == 0 and m > 6.0: wall_crash = m; wall_crash_side = side; wall_hit_peak = maxf(wall_hit_peak, m)
 	# body shake (0x4065e): min(|across| / 4, 10) units; at the right wall roll +, pitch -
 	var amp: float = min(_trunc(m / 4.0), 10.0)
 	shake_roll_amp = amp * side; shake_pitch_amp = -amp * side
