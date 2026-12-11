@@ -381,10 +381,8 @@ past); no defending.
 - *Cleanup* (no change of behaviour: the 105 real runs and the replays of the owner's logs are identical before and
   after): `yielding` and the log column `yield`, the unused `_early` of `_push`, a dead assignment in the rollout,
   the yield wording; the clearance-to-speed rule is one function (`reach_speed`, used live and in the rollout);
-  `PATH_BRAKE` names the 0.8. Kept from the old file, each measured over the 105 runs: `_path_cap` (the speed limit
-  of the path's own curve between decisions; it is the cap on a third of the ticks and binding on 1.2 %; without it
-  the runs take 9 % less time with the same contacts: the owner decides), `_merge_cap` inside it (binding on 46 of
-  61879 ticks, no measurable effect), the horn (the game's), `held_back` (part of the stuck recovery).
+  `PATH_BRAKE` names the 0.8. Kept from the old file: the horn (the game's), `held_back` (part of the stuck
+  recovery). `_path_cap` and `_merge_cap` were kept here and are gone since (next entry).
 - *No magic sight.* A car exists for the tactics only while the AI can see it: a straight line from the AI's eye
   (its car's eye height, PBS `0x36c`) to the top of that car's body, at its middle or either side, must be clear
   (`TrackRoad.sight_clear`). The line is tested once per road node between the two cars (6 m apart): below the road
@@ -412,11 +410,70 @@ past); no defending.
   the comparison): a standing car on the line behind AL1's crest at node 357 is seen at 31 ... 44 m at 56 m/s and
   hit at 24 ... 29 m/s; with every car seen it is passed. The same car on an open rise is seen from 300 m as before.
   At node 1588 the standing car is in sight from 111 ... 126 m on without a break (it is never lost behind the crest,
-  so the memory plays no part there): at 56 m/s that is less than the braking distance and no path past it runs, so
-  it is hit at 20 ... 21 m/s, with the timer and without it.
+  so the memory plays no part there): at 56 m/s that is less than the braking distance. No path past it ran and it
+  was hit head on; why, and what is left, in the entry "the line's bound" below. (The speeds in the check's
+  "impulse max (AI speed then)" column are the AI's speed in the tick after the hit, 20 ... 30 m/s; it arrives at
+  47 ... 52 m/s.)
 - *Blocked road: deferred* (owner, 2026-12-10). No ramming floor, no minimum speed through standing cars, no
   blocked-road checks for the new tactics; stage 3 below and the prices `COST_GRAVEL`, `TIGHT_V`, `PUSH_V`,
   `BACK_GAP` are not planned for now. The old "v blocked" checks stay and run on `--rc=old`.
+
+**State 2026-12-10, later: the old path speed cap is gone; a car's bound wins over the line's all the way.**
+
+- *The old path speed cap no longer runs.* Through the inheritance the tactics still called the old racecraft's
+  `_path_cap` every tick. What it did there: it capped the real car at the curve limits of the running path up to
+  300 m ahead, with a braking run-up at 0.8 of the braking. The path was the new one (`_adopt` wrote a copy of its
+  curvature for it at every decision), not stale data; its tuck-in, defence and gravel branches never ran. It is the
+  same limit, by the same formula, as the one the candidates are priced with in the model (`_cand`, `PATH_BRAKE`).
+  The two are not the same thing though: the model's limit only makes a candidate get less far in its score; it
+  never reaches the pedals. So with the call removed **nothing caps the real car for the path's own curve.** What
+  holds the car on a path off the line: the path is built to be driven at the free run's speed (the bend budget),
+  the line's own speed profile, and the driver's understeer response (lift, light brake) when it does run wide.
+  Measured before the removal, 315 real runs (`--case=real --real-many` at `--settle=28|30|32`), with -> without:
+  time to pass 6063 -> 5657 s (-7 %; almost all of it in the cut-in cases k through AL1's corners, -10 %), contacts
+  3850 -> 3958, clean runs 151 -> 144, hard hits (impulse above 1.5) 18 -> 18, shoulder ticks 314 -> 359, ticks with
+  the understeer response 1482 -> 1523, ticks more than 1 m off the reference 5.2 -> 5.6 % of the ticks on a path,
+  spins 0 -> 0. The three settles differ among themselves by more than that in contacts and shoulder ticks (contacts
+  1122 ... 1396, shoulder 69 ... 123 with the cap), so none of these is a change. The cap was binding on 1 % of the
+  ticks, mostly as a brake stab (half pedal) right behind or beside the car being passed. `--case=corner` (inside,
+  outside and own choice in three corners): times within 0.03 s, no shoulder tick more, no understeer tick in
+  either. The open-loop replays of the owner's logs (49 files, 151853 ticks): the cap at or below the speed on 2493
+  -> 1051 ticks, the throttle below full on 63789 -> 63598. The lone runs are identical (no path, no cap). The
+  merge-back limit inside it (`_merge_cap`: the curve of the lateral a bounded merge back holds) was binding on
+  about 30 of 60000 ticks with no effect on any number: gone with it. The copy of the path's curvature for the old
+  function (`_pp.dk`) is no longer written; the log column `path_cap` stays empty.
+- *The line's bound.* Where the path must be the racing line (the lazy line's need node on: both bounds are the
+  line), a car's bound was put on the nodes of the car only. On the way to it and back, the car's bound made
+  reachable (`_envelope`) crossed the line's, and for crossing bounds the middle is taken: the path came to the car
+  half as far across as it had to and lay in it. A car's bound wins over the line's (it always should have): the
+  bound that a car moved wins over the one that is only the line's, on the whole way in and out; two cars' bounds in
+  conflict still meet in the middle. This was the cause at AL1 node 1588 (`--case=crest`): the line is needed over
+  that crest (the flight), the standing car's bound is three nodes long, the candidates L and R lay 1.1 m inside it
+  and were followers like the line itself (scores -84.1 / -84.1 / -84.2 m at the first decision, 113 m away), so no
+  path past it ever ran. At node 405 the lazy line was holding a side: no pin, the path past the car ran from 290 m.
+  After the fix R scores 375 m against -85 m at that decision and runs from first sight on. Measured, 315 real runs,
+  before -> after: contacts 3958 -> 1935, clean runs 144 -> 195, hard hits 18 -> 16, time to pass 5657 -> 5383 s,
+  spins 0 -> 0, shoulder ticks 359 -> 386. By case the shoulder ticks moved: AL1 k 297 -> 97, AL2 pass300 37 -> 259
+  (23 of the 315 runs have any, the worst 38 ticks): there the AI now goes alongside on the outside where the line
+  sweeps out to a corner's entry, the other car follows the line across and both run wide (the limit "far outside
+  line with a car alongside" of section 10; before, the half-way path made it a follower there). `--check` PASS
+  (AL2 pass 40 / 300: 19 / 21 contacts -> 0 / 0), `--case=slow` unchanged, the replays: a pass candidate running on
+  9656 -> 9934 ticks.
+- *Node 1588, what is left (not built: the owner decides).* With the path past the car running from 111 ... 126 m
+  the AI still hits it: the sides overlap by 0.6 ... 0.9 m at the car (before 1.9 m, head on), at about 52 m/s. The
+  cause is when the move is made. `_envelope` asks for a bound as late as the bend budget allows: the 2.4 m across
+  are planned over the last 75 m before the car. The AI is in the air from about 77 to 45 m before the car (0.4 s,
+  no decision, no steering), so the move's first half is not driven and 45 m (0.6 s) are left for 2 m. The 35 m
+  (0.45 s) on the ground between first sight and the take-off are not used. It is not the road's width (the path's
+  place beside the car is 5 m inside the right edge), not the bend budget (15 ... 20 m/s^2 across, the crest takes a fifth of the grip), not the
+  follow cap (it only brakes once the path no longer clears the car), not the score. A clean pass is possible from
+  there: with the car's bound starting 60 m earlier (an experiment, not in the code) all five starts pass it without
+  contact, 0.8 ... 1.1 m beside it, at full speed. Two ways, both a design decision: (a) *move at once*: a car's
+  bound holds from the AI's place on. Tried with the same experiment on the 315 runs: time 5383 -> 5491 s, contacts
+  1935 -> 2274, clean 195 -> 189, shoulder 386 -> 373; with a 60 m lead 5584 s, 2981, 181, 740. No gain in normal
+  racing. (b) *no bend where the car flies*: the bend budget is zero on the nodes the car will be in the air (the
+  driver's line already knows its flights), so `_envelope` puts the move before the take-off by itself. Not
+  tried. At node 357 (seen from 31 ... 44 m, 0.5 s) nothing can be done either way.
 
 Switch from the first stage on: `--rc=new|old` and a race setup entry; both classes exist until the owner says the
 new one wins, then the old file, its tests and its doc section are deleted in one commit.
