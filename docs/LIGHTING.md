@@ -889,9 +889,10 @@ tower's vertical axis:
   36 m at 1350.
 - **Rotation:** heading = 360° × time / `period` (game clock from the track load; 0 = +z, growing towards -x like the
   horizon's heading); `--beamangle=<deg>` holds it at a heading (screenshots, checks).
-- **Visible beam:** one mesh of two cones (+x and -x, radius 1.2 m at the lantern to `radius` at `length`),
-  `BEAM_SHADER`: unshaded, additive, both faces, no depth write, depth test on, `fog_disabled`. Brightness = colour ×
-  `energy` × rim² (|N·V|: soft edge, nothing at the silhouette) × (1 - along)² (fades to the tip) × exp(-haze density ×
+- **Visible beam:** one mesh of two cones (+x and -x, radius `BEAM_R0` 1.8 m at the lantern to `radius` at `length`),
+  `BEAM_SHADER`: unshaded, additive, both faces (half each), no depth write, depth test on, `fog_disabled`. Brightness =
+  colour × `energy` × radial (1 - q², q = the view ray's closest distance to the beam axis / the cone's radius there:
+  ∝ the chord through the cone, soft to 0 at its rim, also seen end-on) × (1 - along)² (fades to the tip) × exp(-haze density ×
   `fog_fade` × distance to the camera) × a soft fade into the depth buffer over 8 m (no hard line where it meets hills)
   × a near fade 3 ... 25 m (the camera inside the beam). Godot's fog is off for it on purpose: on an additive material
   it would add the fog colour; the own exp() keeps the beam visible in the mist and lets it fade with distance.
@@ -905,12 +906,17 @@ tower's vertical axis:
   car's scenery probe it shows like any scenery.
 
 Values (`LIGHT_SCENE` "lighthouse", the rest from `Lighthouse.DEFAULTS`: period 8 s, colour (1.0, 0.95, 0.8), length
-600 m, radius 18 m, flash_deg 15, fog_fade 0.35, spot_range 150 m, spot_angle 12°, spot_tilt 22°, flash_size 14 m):
+600 m, radius 30 m, flash_deg 15, fog_fade 0.35, spot_range 150 m, spot_angle 12°, spot_tilt 22°, flash_size 14 m):
 
 | | energy | spot_energy | flash |
 | --- | --- | --- | --- |
-| CL3 (day: subtle) | 0.35 | 15 | 2 |
-| CL3 T (evening: clear) | 0.6 | 40 | 4 |
+| CL3 (day: subtle) | 0.5 | 15 | 2 |
+| CL3 T (evening: clear) | 0.85 | 40 | 4 |
+
+Wider cone (2026-12-11, the author after driving it: "the cone could be a bit wider"): radius 18 -> 30 m at the end,
+1.2 -> 1.8 m at the lantern. The first version's rim term (|N·V|², per face) made the wider cone fade out where it is
+seen at a grazing angle (CL3 1350, beam 200°: almost gone), so the profile became the radial chord above; energy
+0.35 / 0.6 -> 0.5 / 0.85 keeps the core about as bright as before (CL3 T 1330: column peak 141 vs 155 of 255, 1400: 147 vs 145).
 
 The spot energies look large because Godot's spot falls off as 1 / d (attenuation 1) inside its window: at about
 100 m it adds a few per cent to the road (CL3 T 1350, beam towards the camera: road luma +3 %).
@@ -1061,7 +1067,7 @@ Values per track: section 3.3.
 | Zone colour | `fog_zones[i].color` | none (keeps the track's colour) | Color (sRGB) | fog colour inside the zone, blended like the density | must suit the horizon at the skyline | table | screenshot towards the horizon |
 | Fog settings | `build` | exponential, `fog_sky_affect` 0, sun scatter 0, aerial perspective 0, height density 0, light energy 1; sun `light_volumetric_fog_energy` 0 | - | Godot's fog never touches the horizon picture (see Horizon fog) | - | code | - |
 | Horizon fog | `LIGHT_SCENE.horizon_fog` {`dist`, `max`, `fall`}, `horizon_fog_amount`, `apply_horizon_fog`, main.gd `HORIZON_SHADER` | off (TR3, CL3 and their variants: 350 m, 0.6, 15°) | dist > 0 m, max 0 ... 1, fall > 0° | the horizon picture mixed towards the haze colour in the fog zones, below and just above the skyline | only the zones' extra density counts; also in coat reflections, cockpit probe, mirror | table | `verify/fog_zones.gd` section 6, screenshot towards the horizon |
-| Lighthouse beam | `LIGHT_SCENE.lighthouse` {`period`, `color`, `length`, `radius`, `energy`, `spot_energy`, `flash`, `flash_deg`, `fog_fade`, `spot_range`, `spot_angle`, `spot_tilt`, `flash_size`, `material`, `window`}, `Lighthouse.DEFAULTS`, panel "Lighthouse beam", `--nobeam`, `--beamangle=<deg>` | off (CL3 0.35 / 15 / 2, CL3 T 0.6 / 40 / 4) | energy ≥ 0, period > 0 s | two rotating beams, the lantern flash, two spots on the ground (1.10) | its own fog fade (Godot's fog off on it); a variant entry replaces the track's whole entry | table | `verify/lighthouse.gd`, screenshot `--beamangle` |
+| Lighthouse beam | `LIGHT_SCENE.lighthouse` {`period`, `color`, `length`, `radius`, `energy`, `spot_energy`, `flash`, `flash_deg`, `fog_fade`, `spot_range`, `spot_angle`, `spot_tilt`, `flash_size`, `material`, `window`}, `Lighthouse.DEFAULTS`, panel "Lighthouse beam", `--nobeam`, `--beamangle=<deg>` | off (CL3 0.5 / 15 / 2, CL3 T 0.85 / 40 / 4) | energy ≥ 0, period > 0 s | two rotating beams, the lantern flash, two spots on the ground (1.10) | its own fog fade (Godot's fog off on it); a variant entry replaces the track's whole entry | table | `verify/lighthouse.gd`, screenshot `--beamangle` |
 | Volumetric fog | `LIGHT_SCENE.vol_fog`, `VOL_FOG_DEFAULTS`, `vol_density`, `apply_vol_settings` | off (only TR3, TR3 T; R inherits TR3's) | fields below | froxel fog near the camera, lamps glow in it (1.6 "Volumetric fog") | on top of the haze; mirror never | table | `verify/fog_zones.gd` section 4, screenshot `--volfog=0` vs 1 |
 | Vol. zone / density | `vol_fog.zone`, `.density` | -1, 0 (TR3: 1, 0.004) | zone index or -1; density ≥ 0 per m | density × that zone's weight | × "Volumetric fog" | table | label shows the density |
 | Vol. look | `vol_fog.albedo`, `.emission`, `.emission_energy`, `.anisotropy`, `.length`, `.detail_spread`, `.ambient_inject`, `.temporal` | white, black, 0, 0.2, 64 m, 2, 0, 0.9 (TR3: anisotropy 0.3, length 200, ambient_inject 0.2) | Godot's ranges | colour of the mist, forward scattering, reach, froxel spread, ambient lighting of the mist, temporal smoothing | length: beyond it only the haze, bells clipped there (see the bell fade); same froxel count over a longer length: coarser far slices; temporal: smoother, can ghost | table | screenshot |

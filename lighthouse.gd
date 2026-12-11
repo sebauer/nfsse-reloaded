@@ -14,14 +14,14 @@ extends Node3D
 ## material (the prop's glb material), window (lantern windows, UV box u0 v0 u1 v1), spot_range m, spot_angle deg,
 ## spot_tilt deg (down from the horizontal), flash_size m.
 const DEFAULTS := {
-	"period": 8.0, "color": Color(1.0, 0.95, 0.8), "length": 600.0, "radius": 18.0, "energy": 0.3,
+	"period": 8.0, "color": Color(1.0, 0.95, 0.8), "length": 600.0, "radius": 30.0, "energy": 0.3,
 	"spot_energy": 2.0, "flash": 3.0, "flash_deg": 15.0, "fog_fade": 0.35,
 	"material": "props/0/0/assets/fron", "window": [0.27, 0.09, 0.68, 0.19],
 	"spot_range": 150.0, "spot_angle": 12.0, "spot_tilt": 22.0, "flash_size": 14.0,
 }
 const BEAM_SEGMENTS := 24    # around the cone
 const BEAM_RINGS := 12       # along it (the falloff is per vertex-interpolated UV, rings keep it smooth)
-const BEAM_R0 := 1.2         # radius at the lantern, m
+const BEAM_R0 := 1.8         # radius at the lantern, m
 
 const BEAM_SHADER := """
 shader_type spatial;
@@ -29,19 +29,34 @@ render_mode unshaded, blend_add, cull_disabled, depth_draw_never, shadows_disabl
 uniform vec3 color : source_color;
 uniform float energy = 0.3;
 uniform float fog_k = 0.0;          // haze density × fog_fade: exp(-fog_k × distance to the camera)
+uniform vec3 axis_o;                // the lantern (world)
+uniform vec3 axis_d = vec3(1.0, 0.0, 0.0);   // the beams' axis (world, unit)
+uniform float beam_len = 600.0;
+uniform float r0 = 1.8;
+uniform float r1 = 30.0;
 uniform sampler2D depth_tex : hint_depth_texture, filter_nearest;
-varying float along;
-void vertex() { along = UV.x; }
 void fragment() {
-	float edge = abs(dot(normalize(NORMAL), normalize(VIEW)));          // soft rim: 0 at the cone's silhouette
+	// radial profile from the view ray's closest approach to the axis, as a fraction of the cone's radius there: the
+	// same on the front and the back face of a ray (each adds half), soft to the edge from any side or end-on
+	vec3 ro = INV_VIEW_MATRIX[3].xyz;
+	vec3 rd = normalize((INV_VIEW_MATRIX * vec4(VERTEX, 1.0)).xyz - ro);
+	vec3 w0 = ro - axis_o;
+	float b = dot(rd, axis_d); float dd = dot(rd, w0); float e = dot(axis_d, w0);
+	float den = max(1.0 - b * b, 1e-5);
+	float tr = max((b * e - dd) / den, 0.0);
+	float sa = e + b * tr;              // axial place of the ray's closest point (clamped to in front of the camera)
+	float along = clamp(abs(sa) / beam_len, 0.0, 1.0);
+	float dist_ax = length(ro + rd * tr - (axis_o + axis_d * sa));
+	float q = dist_ax / mix(r0, r1, along);
+	float radial = max(1.0 - q * q, 0.0);                               // ∝ the chord through the cone, 0 at its rim
 	float lon = (1.0 - along) * (1.0 - along) * smoothstep(0.0, 0.03, along);
 	float dist = length(VERTEX);
 	float d = texture(depth_tex, SCREEN_UV).r;
 	vec4 v = INV_PROJECTION_MATRIX * vec4(SCREEN_UV * 2.0 - 1.0, d, 1.0);
-	float scene = -v.z / v.w;
+	float scene = d <= 1e-7 ? 1e6 : -v.z / v.w;                         // reversed z: 0 = the sky
 	float soft = clamp((scene + VERTEX.z) / 8.0, 0.0, 1.0);             // fades into the ground and hills
 	float near = smoothstep(3.0, 25.0, dist);                           // camera inside the beam: no blown-out wall
-	ALBEDO = color * energy * edge * edge * lon * exp(-fog_k * dist) * soft * near;
+	ALBEDO = color * energy * 0.5 * radial * lon * exp(-fog_k * dist) * soft * near;
 }
 """
 
@@ -156,6 +171,8 @@ func setup(p: Dictionary, pos: Vector3) -> void:
 	var col: Color = p.color
 	beam_mat = ShaderMaterial.new(); beam_mat.shader = Shader.new(); beam_mat.shader.code = BEAM_SHADER
 	beam_mat.set_shader_parameter("color", col); beam_mat.set_shader_parameter("energy", float(p.energy))
+	beam_mat.set_shader_parameter("axis_o", pos); beam_mat.set_shader_parameter("beam_len", float(p.length))
+	beam_mat.set_shader_parameter("r0", BEAM_R0 * 0.999); beam_mat.set_shader_parameter("r1", float(p.radius) * 0.999)
 	beam = MeshInstance3D.new(); beam.name = "beam"; beam.mesh = _beam_mesh(float(p.length), float(p.radius))
 	beam.material_override = beam_mat; beam.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 	beam.position = pos; add_child(beam)
@@ -203,6 +220,7 @@ func update(dt: float, haze: float) -> void:
 	var d := heading_dir(angle)
 	# the cone mesh runs along local +x: turn +x onto d
 	if beam != null: beam.basis = Basis(Vector3.UP, atan2(-d.z, d.x))
+	if beam_mat != null: beam_mat.set_shader_parameter("axis_d", d)
 	if flash_mat != null:
 		flash_mat.set_shader_parameter("beam_dir", Vector2(d.x, d.z))
 	var fk := haze * float(params.get("fog_fade", 0.5))
