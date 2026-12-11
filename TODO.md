@@ -186,6 +186,15 @@ static reading, not checked by emulation or in the game.
 
 ## AI opponents
 
+- [ ] Deferred (owner, 2026-12-10): **blocked road** (standing cars across the road, e.g. after accidents). Built only
+  once traffic and accidents produce such situations; until then the AI just takes the best evasive path past a much
+  slower car and may stop at a fully closed road. The independent analysis (gap speed below the crash threshold, old
+  "v blocked" checks to replace by real-car ones) is summarised in docs/AI_RACECRAFT_DESIGN.md.
+- [ ] Deferred (owner, 2026-12-10): **evading before a jump**. At AL1 node 1588 the AI sees a standing car behind the
+  crest and swerves, but plans the move so late that half of it falls into the flight and it still clips the car
+  (about 52 m/s, 0.6 - 0.9 m overlap). Idea: no bend budget on nodes where the car will be airborne. Not urgent: the AI
+  is already a real challenge.
+
 - [ ] `AiDriver.grip_c` repeats the formula of `CarModel._track_bonus` (vertical curvature and bank) for the speed
   profile instead of calling a shared function: a change of the bank bonus in car_model.gd would leave the AI's
   corner speeds planned for the old grip. Move the formula into one static function both use. (The steering already
