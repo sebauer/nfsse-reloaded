@@ -66,14 +66,16 @@ const AMBIENT_ENERGY := 0.4
 ## gets a dark blue-grey of its own (the night clouds) instead.
 ## AL2 / AL22 (the same road, 2312 nodes, open): lake mist (docs/LIGHTING.md 3.5 "AL2 / AL22 zone fog"). The road
 ## leaves the forest towards the lake at about 640 (lake texture on the left 650-1100, bridge 724-811) and climbs
-## away from it from 1100; the mist fades in on the forest road from about 600 and out on the climb to about 1140.
+## away from it from 1100. The zone starts on the crest before the lake (590, 33 m): from there the bridge (about
+## 790 m away) and the lake are in view, so the mist must be there already (the zone follows the camera); it fades in
+## over 90 segments from the forest hollow (500) up the climb, and out on the climb after the lake to about 1140.
 ## Own colour: the auto colour is the dark forest band of the skyline (dark blue-green: a dark fog).
 const AL2_FOG_ZONES := [
-	{"from": 640, "to": 1100, "haze": 0.0025, "fade": 40, "color": Color(0.45, 0.53, 0.64)},
+	{"from": 590, "to": 1100, "haze": 0.0015, "fade_in": 90, "fade_out": 40, "color": Color(0.45, 0.53, 0.64)},
 ]
-## AL2 T / AL22 T (evening): the same range denser (× 1.4), in the dark colour of the T picture's treeline.
+## AL2 T / AL22 T (evening): the same range denser, in the dark colour of the T picture's treeline.
 const AL2_T_FOG_ZONES := [
-	{"from": 640, "to": 1100, "haze": 0.0035, "fade": 40, "color": Color(0.2, 0.19, 0.17)},
+	{"from": 590, "to": 1100, "haze": 0.0035, "fade_in": 90, "fade_out": 40, "color": Color(0.2, 0.19, 0.17)},
 ]
 const AL2_HORIZON_FOG := {"dist": 350.0, "max": 0.6, "fall": 25.0}
 const LIGHT_SCENE := {

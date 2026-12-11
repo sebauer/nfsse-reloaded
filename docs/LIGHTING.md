@@ -495,7 +495,7 @@ track's entry. Values: TR3 and CL3 `dist` 350, `max` 0.6, `fall` 15. Uncapped am
 over the track's 0.004 → 0.88, the heights (0.0018, below the track's haze) → 0; CL3 over the default 0.0006: coast
 0.004 → 0.70, lighthouse 0.009 → 0.95, forest 0.0035 → 0.64; so `max` 0.6 holds inside all zones, and the amount
 ramps with the zones' fades. AL2 / AL22: `fall` 25 (the fogged tree wall reaches higher into the sky than 15°),
-amount over the track's haze 0: day 0.0025 → 0.58 (below `max`), T 0.0035 → 0.6.
+amount over the track's haze 0: day 0.0015 → 0.41 (below `max`), T 0.0035 → 0.6.
 Side effects: the sky is the environment's radiance (`reflected_light_source` background), so the car coat's
 reflection and the cockpit probe's sky see the fogged picture too, and the mirror environments (duplicates sharing the
 same Sky) show it as well. The ambient is a fixed colour (`AMBIENT_SOURCE_COLOR`), so it does not change; picture luma
@@ -1301,7 +1301,7 @@ Bloom: `GLOW_INTENSITY` 0.8 on every track (no `bloom` entry yet). Haze density 
 | Track | haze | at 100 / 500 m | colour | Why |
 |---|---|---|---|---|
 | AL1, AL3 | 0 | - | (#174715, #3a4b6e) | skyline = dark forest / lake band: haze would only darken the distance |
-| AL2, AL22 | 0 + zone: lake 0.0025 | lake 22 % / 71 % | (#17293b sampled, unused); lake zone (0.45, 0.53, 0.64) | clear, mist over the lake and the bridge; zone fog below |
+| AL2, AL22 | 0 + zone: lake 0.0015 (crest 590 to 1100) | lake 14 % / 53 % | (#17293b sampled, unused); lake zone (0.45, 0.53, 0.64) | clear, mist over the lake and the bridge; zone fog below |
 | CY1, TR2 | 0 | - | (#4e5724, #374a17) | dark green ground band |
 | CL1, CL2 | 0.0006 | 6 % / 26 % | #8999ae, #8a8478 | default |
 | CL3 | 0.0006 + zones: forest 0.0035, coast 0.004, lighthouse 0.009 | forest 30 % / 83 %, coast 33 % / 86 %, lighthouse 59 % / 99 % | #beab80 (sampled); forest zone (0.34, 0.35, 0.30) | redwood mist, sea mist on the coast; zone fog below |
@@ -1402,30 +1402,44 @@ and blue; so one zone over the lake only.
 | Segments | Height (m) | What | Fog |
 |---|---|---|---|
 | 0-450 | -19 ... 70 | deep forest, then forest and rock | none (haze 0) |
-| 450-550 | -24 ... 9 | forest hollow | none (candidate for a second, light zone; not built) |
-| 550-640 | 9 ... 33 | forest road down to the lake; the bridge in view from about 600 | lake zone fades in 600-640 (0.0021 at 629) |
-| 640-1100 | -26 ... 6 (lowest 1020) | lake on the left (lake texture 650-1100), forest on the right; bridge 724-811 (mode 5) | lake zone 0.0025, colour (0.45, 0.53, 0.64) |
+| 450-550 | -24 ... 9 | forest hollow (lowest about 500) | none up to 500, then the lake zone's long fade-in begins (about 0.0002 at 520) |
+| 500-590 | -24 ... 33 | climb out of the hollow to the crest before the lake | lake zone fades in (0.0009 at 550) |
+| 590 | 33 | crest: the bridge (about 790 m away), the lake and the road beyond come into view | lake zone full 0.0015 |
+| 590-640 | 33 ... 15 | forest road down to the lake | lake zone 0.0015 |
+| 640-1100 | -26 ... 6 (lowest 1020) | lake on the left (lake texture 650-1100), forest on the right; bridge 724-811 (mode 5) | lake zone 0.0015, colour (0.45, 0.53, 0.64) |
 | 1100-1550 | -2 ... 92 | climb away from the lake | fades out 1100-1140 |
 | 1550-2311 | 76 ... 238 | heights, snow from 1800, descent from 2050 | none |
 
-Zone: `{from 640, to 1100, haze 0.0025, fade 40, color (0.45, 0.53, 0.64)}`; horizon fog `{dist 350, max 0.6, fall 25}`
-(`AL2_HORIZON_FOG`). AL2 T / AL22 T: the same range, 0.0035 (× 1.4), colour (0.2, 0.19, 0.17). No zone light (the
-lake is open; the mist lightens it a little, nothing looked too bright). The fades lie on the open forest road and the
-climb, not on the bridge.
-Density: 0.005 (the exploration's start) and 0.003 made the forest across the road a pale wall against the blue sky
-(segment 900, picture +52 % / +37 %); 0.0025 keeps it a soft veil. Colour: the auto colour is the dark forest band of
-the skyline (#17293b), which gives a dark fog; a silvery (0.6, 0.66, 0.72) and (0.52, 0.6, 0.7) stood lighter than
-the blue sky behind the fogged tree tops (a hard silhouette); the bluer, darker (0.45, 0.53, 0.64) is near the sky
-at the skyline as shown (0.30 ... 0.51, 0.37 ... 0.58, 0.49 ... 0.70) and reads as blue lake mist. `fall` 25 instead
-of 15: the fogged trees rise 15 ... 20° above the skyline, so the sky behind them is mixed a little higher.
+Zone: `{from 590, to 1100, haze 0.0015, fade_in 90, fade_out 40, color (0.45, 0.53, 0.64)}`; horizon fog `{dist 350,
+max 0.6, fall 25}` (`AL2_HORIZON_FOG`; amount 0.41 at 0.0015, T 0.6). AL2 T / AL22 T: the same range, 0.0035,
+colour (0.2, 0.19, 0.17). No zone light (the lake is open; the mist lightens it a little, nothing looked too bright).
+The fades lie on the forest road and the climbs, not on the bridge.
+
+Why the zone starts on the crest (2026-12-10, after the author's test): the zone follows the camera, and in the first
+version (640-1100, fade 600-640) the bridge and the road beyond stood clear in the view from the crest (590, 33 m, the
+highest point before the lake), then everything was in mist once down at the lake: illogical, the scenery seen from
+above lies in the same mist. Now the mist is full on the crest, so the view down to the bridge (about 790 m: 69 % fog)
+and the lake is already hazy; it fades in over 90 segments (about 540 m) from the forest hollow (500) up the climb,
+so it grows gently while approaching. From the hollow the bridge is hidden by the terrain; a single zone with one
+density (no thinner crest part) looked right: at 0.0015 the near trees on the crest get only a light veil (14 % at
+100 m). The fade-out on the climb after the lake (1100-1140) is unchanged: the camera looks uphill into the forest
+there, the lake lies behind (mirror only), and the drop from 0.0015 over 240 m shows no jump.
+Density by day: 0.0025 (the first version) was too strong for the author; 0.0015 gives the forest and the lake a light
+veil. The evening (T, 0.0035) was right and is unchanged. Earlier tries: 0.005 and 0.003 made the forest across the
+road a pale wall against the blue sky. Colour: the auto colour is the dark forest band of the skyline (#17293b), which
+gives a dark fog; a silvery (0.6, 0.66, 0.72) and (0.52, 0.6, 0.7) stood lighter than the blue sky behind the fogged
+tree tops (a hard silhouette); the bluer, darker (0.45, 0.53, 0.64) is near the sky at the skyline as shown (0.30 ...
+0.51, 0.37 ... 0.58, 0.49 ... 0.70) and reads as blue lake mist. `fall` 25 instead of 15: the fogged trees rise 15 ...
+20° above the skyline, so the sky behind them is mixed a little higher.
 T colour: measured on screen at segment 900 (`--haze=0`): the painted treeline at the skyline (0.16, 0.16, 0.13), the
 mountain / cloud band above it (0.21 ... 0.27); (0.2, 0.19, 0.17) lies between, so the far forest merges with the
-skyline (like TR3 T). Picture luma (chase view, standing, above the HUD bar) without -> with: 629 0.260 -> 0.291,
-725 (bridge) 0.231 -> 0.281, 900 0.238 -> 0.307, 900 looking left over the lake (`--pan=70`) 0.282 -> 0.340, 1120
-0.228 -> 0.250; T 900 0.184 -> 0.195; AL22 900 = AL2 900 (0.307). Edges: the fogged 3D lake and far shore against the
-painted horizon (looking over the lake): a soft, flat pale band in front of the picture's forest band, the horizon
-fog takes most of the difference; no hard edge. From the bridge the lake on both sides becomes a flat blue-grey
-surface (mist over water). Not compared with the game.
+skyline (like TR3 T).
+Picture luma (chase view, standing, above the HUD bar), no fog -> now (first version 0.0025 from 640 in brackets):
+crest 590 0.253 -> 0.299 (0.253), 550 0.246 -> 0.256 (0.246), bridge 725 0.231 -> 0.269 (0.281), 900 0.238 -> 0.290
+(0.307); T crest 590 0.231 -> 0.242. Edges: from the crest the fogged far forest and the bridge lie as a soft blue band
+in front of the painted horizon (horizon fog 0.41), no hard edge at the treeline; looking over the lake (first
+version) the fogged 3D lake and far shore made a soft, flat pale band in front of the picture's forest band. From the
+bridge the lake on both sides becomes a blue-grey surface (mist over water). Not compared with the game.
 
 ### 3.6 Texture variants (T) per track
 
