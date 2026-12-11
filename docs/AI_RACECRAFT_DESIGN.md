@@ -1,9 +1,8 @@
 # AI racecraft: design for the rebuild
 
-Status: concept for the owner's decision (2026-12-09); stages 1 + 2 built since (section 11, `ai_tactics.gd`), and the
-old racecraft deleted on 2026-12-10. It replaces `ai_racecraft.gd`
-(2944 lines, 160 constants, 116 functions) and the racecraft-specific branches in `ai_driver.gd`. The audit of the
-existing rules, of the owner's wish list and of this design's own rules is in [AI_RULES_AUDIT.md](AI_RULES_AUDIT.md).
+Status: concept for the owner's decision (2026-12-09); stages 1 + 2 built since (section 11, `ai_tactics.gd`). It
+replaced an earlier rule-based design (one rule, threshold and constant per situation) that had grown too large to
+tune.
 
 ## 1. In one paragraph
 
@@ -15,7 +14,7 @@ wins. Two things stay outside the comparison because they must hold on every tic
 the car ahead) and the right of way between two cars side by side. The decision uses the same two functions in its
 model, so the plan and the safety layer cannot ask for opposite things.
 
-## 2. Principles (the short set, see the audit for how the owner's list maps onto it)
+## 2. Principles
 
 - **P1 Progress.** Take what gets furthest in the next seconds, compared with the alternatives that exist now (not
   with the empty road). Contact, gravel and standing still are prices in the same unit (metres), not prohibitions.
@@ -39,7 +38,7 @@ model, so the plan and the safety layer cannot ask for opposite things.
 | | A: cleaned-up rules (state machine with utilities) | B: lateral danger / interest map (context steering) | C: sampled paths + rollout (recommended) |
 |---|---|---|---|
 | Idea | follow / pass / defend / recover states, each with trigger and exit; brake filter and side offset as in the TORCS robots | slots across the road; cars write danger, the line writes interest; take the best free slot | a few candidate paths in road coordinates, each simulated ahead with predicted cars, one score |
-| Known from | Game AI Pro ch. 38, TORCS tutorial robot | F1 2011 (Fray): 4000 lines less than their rule system | Frenet planners (Werling), Predictive Spliner, the TUM graph planner; in miniature the old `_gains` |
+| Known from | Game AI Pro ch. 38, TORCS tutorial robot | F1 2011 (Fray): 4000 lines less than their rule system | Frenet planners (Werling), Predictive Spliner, the TUM graph planner |
 | Sees time ("will I gain?", "is the gap still there when I arrive?", oncoming cars) | only through extra rules: this is what grew into 160 constants | no: a purely spatial planner passes too early (reported for Spliner and the Frenet planner in the Predictive Spliner paper) | yes, it is the method |
 | Simplicity | simple to start, every new observation adds a rule | very simple | one mechanism; prediction is the part that needs care |
 | CPU, 8 cars | negligible | negligible | measured 0.05 ms per candidate (below) |
@@ -60,11 +59,11 @@ thresholds on the present. C answers it directly, and the answer can be printed.
 arithmetic of section 4: path of 80 nodes, 25 steps): 0.11 ms per decision with 4 candidates and 1 other car, 0.27 ms
 with 6 candidates and 6 other cars, 0.44 ms with 10 candidates. **Estimated** for the real code (real limit lookups,
 debug records): up to three times that. Seven AI cars deciding every third tick, staggered: about 2 ms per tick worst
-case of the 33 ms. The old racecraft's cost was not measured.
+case of the 33 ms.
 
 ## 4. The design
 
-New file `ai_tactics.gd` (class `AiTactics`, one per driver), with the driver-facing interface the old class has:
+New file `ai_tactics.gd` (class `AiTactics`, one per driver), with this driver-facing interface:
 `others`, `update(ai)`, `active`, `shift_at(ai, f)`, `cap`, `cap_dec`, the horn. All places are road coordinates:
 s along the road (`TrackRoad.along_f`), d metres right of the node line.
 
@@ -224,8 +223,8 @@ This section overrides 4.2 ... 4.3 where they differ.
 - **Look-ahead (C) and the outcome check (B).** `verify/ai_tactics.gd --case=outcome`: a slower real car on the
   inside line into three AL1 corners (2 and 5 m/s below the profile), the AI's own choice against the forced
   outside, inside and wait, five starts each, measured after the following two corners (or the end of the next
-  long straight). The outside is the best forced choice in most rows (22 of 30 starts), so the old check s (no
-  outside pass) is out of the old check list. Own choice against the best forced: median +0.07 s, upper quartile
+  long straight). The outside is the best forced choice in most rows (22 of 30 starts), so "no outside pass" is
+  not a test goal. Own choice against the best forced: median +0.07 s, upper quartile
   +0.20 s, highest tenth +0.63 s, worst +1.07 s with the 5 s horizon; 8 s: +0.03 / +0.17 / +0.50 / +0.63 s at 43 %
   more CPU; 12 s: +0.03 / +0.27 / +0.63 / +1.83 s at 56 % more. The longer horizon is not clearly better: 5 s plus
   the end speed stays. The loss that remains (s left, car 5 m/s slower: +0.57 s in the median at every horizon)
@@ -275,13 +274,13 @@ and `FOLLOW_BRAKE` (how late it trusts its brakes). No persona-only rules.
 
 Count of 2026-12-10 in `ai_tactics.gd`: 11 own tuning values (`HORIZON_T`, `STEP_T`, `DECIDE_TICKS`, `SWITCH_GAIN`,
 `COST_OFFLINE`, `CLEAR_SIDE`, `TIE_OVERLAP`, `PRED_LAT_T`, `PRED_FILTER`, `MAX_SIDES`, `PATH_BRAKE` (0.8, the braking
-share of a path's curve limit, a number before)), 3 derived sizes (`STEPS`, `PATH_MIN`, `PATH_MAX`) and 9 inherited
+share of a path's curve limit, a number before)), 3 derived sizes (`STEPS`, `PATH_MIN`, `PATH_MAX`) and 9 carried-over
 ones in use (`FOLLOW_GAP`, `FOLLOW_REACT`, `FOLLOW_BRAKE`, `FOLLOW_IN`, `MOVE_GRIP`, `LOOK_BEHIND`, `LAT_JUMP`,
 `HELD_DV`, `MOVE_ACCEL`): 20 without the derived sizes, 23 with them. `SIGHT_MEMORY` (1.5 s) was removed the same day:
 the sight memory ends by what the AI sees, not by a timer. One value left in the budget.
 
 The first build (`ai_tactics.gd`) uses 15: `HORIZON_T`, `STEP_T`, `DECIDE_TICKS`, `SWITCH_GAIN`, `COST_OFFLINE` (0.1 m per m),
-`CLEAR_SIDE`, `TIE_OVERLAP` (replaces `COST_CONTACT`), `PRED_LAT_T`, `PRED_FILTER`, `MAX_SIDES` (3, CPU only), and inherited from the old file
+`CLEAR_SIDE`, `TIE_OVERLAP` (replaces `COST_CONTACT`), `PRED_LAT_T`, `PRED_FILTER`, `MAX_SIDES` (3, CPU only), and carried over
 `MOVE_GRIP`, `FOLLOW_GAP`, `FOLLOW_REACT`, `FOLLOW_BRAKE`, `FOLLOW_IN`; plus `LOOK_BEHIND` (80 m) and `LAT_JUMP` for
 the perception. `YIELD_DV` is deleted. All at the start values. Not built yet:
 `TIGHT_V`, `PUSH_V`, `COST_GRAVEL`, `BACK_GAP` (blocked road: deferred by the owner, 2026-12-10), `RIVAL`,
@@ -316,18 +315,15 @@ belong to a situation (no `PASS_`, `DEF_`, `TUCK_`, `BLOCK_` families).
 
 The horn's constants (a port of the game's) are not counted; it moves unchanged into its own small file.
 
-## 8. Deleted, kept, moved
+## 8. Driver and tactics
 
-| What | Today | After |
-|---|---|---|
-| `ai_racecraft.gd` | 2944 lines, 160 constants | deleted once the new one wins; `ai_tactics.gd` about 700 lines, 21 constants |
-| kept from it | | perception with `along_f`, the follow formula, `owns`, `k_lat`, the horn (about 300 lines, moved) |
-| `ai_driver.gd` racecraft branches: `rc_jump`, `rc_merge`, bounded merges (`rj_rc`, `rj_x0`, `merge_held`, `_merge_bounds`), the squeeze and tuck pedal blocks (`cap_brake`, `cap_add`), `STUCK_BLOCKED` | about 150 lines | deleted: one cap with its deceleration; the path is continuous by construction |
-| line, profile, calibration, steering, pedals, launch, understeer, slide catch, spin, rejoin, gravel exit, rubber band | | untouched |
-| lazy line | in the driver | stays there; the planner reads it as its base path (`solo_lat(f)`) and hands the lateral back with `lazy_resume` when it lets go. It is the same idea as P4 and could later become the planner's base rule; not now, it is verified alone |
-| back-up from a blocked road | racecraft + driver | driver, beside the turn-around |
-| `verify/ai_racecraft.gd` | 2966 lines | about 1200 (section 11) |
-| `docs/AI_DRIVER.md` "Racecraft" | 1054 lines | this document plus a short reference of the constants |
+| What | Where |
+|---|---|
+| line, profile, calibration, steering, pedals, launch, understeer, slide catch, spin, rejoin, gravel exit, rubber band | the driver (`ai_driver.gd`, docs/AI_DRIVER.md), untouched by the tactics |
+| lazy line | in the driver; the planner reads it as its base path (`solo_lat(f)`) and hands the lateral back with `lazy_resume` when it lets go. It is the same idea as P4 and could later become the planner's base rule; not now, it is verified alone |
+| path changes | the driver's `rc_jump` with the bounded merge back (`rj_rc`, `rj_x0`, `_merge_bounds`) |
+| held behind a car | `held_back()`: the driver's stuck limit `STUCK_BLOCKED` |
+| perception with `along_f`, the follow formula, `owns`, `k_lat`, the horn | `ai_tactics.gd` |
 
 ## 9. Seeing why
 
@@ -344,7 +340,7 @@ The horn's constants (a port of the game's) are not counted; it moves unchanged 
 
 | Failure | Why it cannot happen the same way | Honest limit |
 |---|---|---|
-| CY1 20:49: 26 s at 1 m behind, never passes. Cause in the code: the "just passed me" lock (`_pass_mode`, `ai_racecraft.gd` 1619) asks for 2 m/s closing, which the follow cap makes impossible, and its release (`_reserve`) asks for 5.0 m/s of reserve where the log has 90.5 - 85.7 = 4.8 | no lock, no trigger, no cooldown exists. At that tick: following makes the player's 428 m in 5 s; the path beside him at full throttle (the AI did 0.7 m/s² at 80 m/s) about 5 m more. 5 > `SWITCH_GAIN` 2: it pulls out, on every decision anew | the gain is small at top speed; a player who weaves makes the prediction wrong and the pass stalls alongside (costs nothing on a straight) |
+| CY1 20:49: 26 s at 1 m behind, never passes. Cause in the old rules: a "just passed me" lock asked for 2 m/s closing, which the follow cap made impossible, and its release asked for 5.0 m/s of reserve where the log has 90.5 - 85.7 = 4.8 | no lock, no trigger, no cooldown exists. At that tick: following makes the player's 428 m in 5 s; the path beside him at full throttle (the AI did 0.7 m/s² at 80 m/s) about 5 m more. 5 > `SWITCH_GAIN` 2: it pulls out, on every decision anew | the gain is small at top speed; a player who weaves makes the prediction wrong and the pass stalls alongside (costs nothing on a straight) |
 | same log, tick 177: DEFEND 0.7 s after the launch (trigger "beside the rear" has no test whether the car attacks) | the cover only scores when the rival would get past otherwise; the player was at 3.6 m/s against 7.2 | none known |
 | CY1 20:46: lift at the start, throttle 255 / 0 alternating for 25 ticks, reason "tuck-in: lift" | a cap exists only for a car in the way or for a yield; a car 5 m to the side is neither | none known |
 | pass around the outside of a corner against a car on the inside | the outside path is longer and slower in the rollout and the inside car is predicted at its speed: no 2 m gained, so it follows | depends on the predicted speed of the other car through the corner |
@@ -355,9 +351,7 @@ The horn's constants (a port of the game's) are not counted; it moves unchanged 
 
 ## 11. Build plan and tests
 
-**State 2026-12-09: stages 1 + 2 built** (`ai_tactics.gd`, `AiTactics extends AiRacecraft` as scaffolding for the
-driver's interface, the horn and the helpers; none of the old rules run). `--rc=new|old` (default new), Configure
-Race "New AI tactics". Log: `#cand` lines, columns `choice`, `score_margin`, `in_way`. Screen: F3 text with
+**State 2026-12-09: stages 1 + 2 built** (`ai_tactics.gd`). Log: `#cand` lines, columns `choice`, `score_margin`, `in_way`. Screen: F3 text with
 the candidates and their metres. Checks: `verify/ai_tactics.gd` (closed loop, exploits, CPU), `verify/tactics_log.gd`
 (a drive log, open loop or free). Differences from the concept as written: the score has no terminal value, so a
 pass from directly behind a car that still accelerates almost as fast is worth only 1 ... 2 m in 5 s (see the
@@ -417,15 +411,14 @@ past); no defending.
   47 ... 52 m/s.)
 - *Blocked road: deferred* (owner, 2026-12-10). No ramming floor, no minimum speed through standing cars, no
   blocked-road checks for the new tactics; stage 3 below and the prices `COST_GRAVEL`, `TIGHT_V`, `PUSH_V`,
-  `BACK_GAP` are not planned for now. The old "v blocked" checks ran on `--rc=old` until the old racecraft was
-  deleted (2026-12-10).
+  `BACK_GAP` are not planned for now.
 
 **State 2026-12-10, later: the old path speed cap is gone; a car's bound wins over the line's all the way.**
 
-- *The old path speed cap no longer runs.* Through the inheritance the tactics still called the old racecraft's
-  `_path_cap` every tick. What it did there: it capped the real car at the curve limits of the running path up to
-  300 m ahead, with a braking run-up at 0.8 of the braking. The path was the new one (`_adopt` wrote a copy of its
-  curvature for it at every decision), not stale data; its tuck-in, defence and gravel branches never ran. It is the
+- *The old path speed cap no longer runs.* The tactics still called an inherited `_path_cap` every tick. What it
+  did there: it capped the real car at the curve limits of the running path up to 300 m ahead, with a braking run-up
+  at 0.8 of the braking. The path was the new one (`_adopt` wrote a copy of its curvature for it at every decision),
+  not stale data. It is the
   same limit, by the same formula, as the one the candidates are priced with in the model (`_cand`, `PATH_BRAKE`).
   The two are not the same thing though: the model's limit only makes a candidate get less far in its score; it
   never reaches the pedals. So with the call removed **nothing caps the real car for the path's own curve.** What
@@ -477,24 +470,12 @@ past); no defending.
   driver's line already knows its flights), so `_envelope` puts the move before the take-off by itself. Not
   tried. At node 357 (seen from 31 ... 44 m, 0.5 s) nothing can be done either way.
 
-**State 2026-12-10, evening: the old racecraft deleted** (owner). `ai_racecraft.gd` and `verify/ai_racecraft.gd` are
-gone, with `--rc=new|old`, `AiDriver.rc_new` / `set_rc` and Configure Race "New AI tactics". `AiTactics` extends
-`RefCounted` and holds what it used of the old class under the same names: the driver's interface (`others`,
-`players`, `kinds`, `defend` (stored, not used yet), `plan` (enum `Plan` NONE / PASS / SIDE, same values), `plan_t`,
+**State 2026-12-10, evening: standalone.** `AiTactics` extends `RefCounted` and holds the driver's interface
+(`others`, `players`, `kinds`, `defend` (stored, not used yet), `plan` (enum `Plan` NONE / PASS / SIDE), `plan_t`,
 `plan_car`, `cap`, `cap_dec`, `follow_cap`, `why`, `active`, `held_back()`, `placed()`, `after_tick()`, `k_lat`,
 `_line_slope`), the horn (`HORN_*`, `rng`), the statistics (`moves`, `passes`, `honks`), the follow constants and the
-geometry helpers (`_dist`, `_f_ahead`, `_half`, `_line_at`, `_k3`). Gone from the driver: the back-up (`BACK_PEDAL`),
-the squeeze and tuck-in pedal blocks (`cap_brake`, `cap_add`), `rc_merge`, `merge_held`, the gravel path's wall edges
-(`off_road`) and the dead push (`push_dead`): none of them could act with the tactics. The drive log lost the columns
-`def_why`, `block`, `path_cap`, the `defend` events and `rc=` in the settings (always empty or constant with the
-tactics). Kept: `rj_rc` and the bounded merge back (the tactics' `_let_go` ends a path through `rc_jump`), and
-`STUCK_BLOCKED` (`held_back()`). Behaviour unchanged: `run_all.sh`, `verify/ai_tactics.gd --check` and `--case=real
---real-many`, `crest`, `slow`, `corner`, `pass`, and the open-loop replays (`verify/tactics_log.gd`, step 3) of ten of
-the owner's logs on AL1, AL2, CY1, CL1, CL2 gave the same output line for line before and after, CPU timings aside.
-The "survive" cases below that are not in `verify/ai_tactics.gd` went with the old file.
-
-Switch from the first stage on: `--rc=new|old` and a race setup entry; both classes exist until the owner says the
-new one wins, then the old file, its tests and its doc section are deleted in one commit. (Done 2026-12-10, above.)
+geometry helpers (`_dist`, `_f_ahead`, `_half`, `_line_at`, `_k3`). The driver keeps `rj_rc` and the bounded merge
+back (the tactics' `_let_go` ends a path through `rc_jump`) and `STUCK_BLOCKED` (`held_back()`).
 
 1. **Frame and follow.** `AiTactics` with perception, `owns`, walls, follow speed, yield; base path only; the log
    lines and the screen display. Drivable: the AI follows tight, holds beside the player, never passes.
@@ -502,21 +483,16 @@ new one wins, then the old file, its tests and its doc section are deleted in on
    logs. This is the stage that decides whether the concept holds.
 3. **Blocked road.** The prices for contact and gravel, push, back-up. *Deferred (owner, 2026-12-10).*
 4. **Defending.** Rival and cover.
-5. **Eight cars.** Published plans, staggered decisions, the CPU budget measured in a real race. Then the deletion.
+5. **Eight cars.** Published plans, staggered decisions, the CPU budget measured in a real race.
 6. **Traffic and oncoming cars** (hard kind, `keep_lane`). Police after that.
 
 **Tests.** Checks assert outcomes only (passed within x s, contacts, shoulder ticks, time lost against the same run
 alone, number of plan changes), never internal state or a constant.
-- Survive from `verify/ai_racecraft.gd` (cases by letter): a, b straight and corner pass; c follow two abreast;
-  g, h, i braking and standing car; j, k, m, n cut-ins; l squeeze; d alongside; o pulls away (no pass); r gap opens;
-  s inside (no outside pass); v blocked road (tight, gravel, wall, creep, gap, stop); z oncoming; t, u follower
-  (nothing happens, lap time as alone); oa, ob own line; ts no lift at the start; mb merge back without gravel;
-  f, p defence reduced to four outcomes (door closed once against a real attack, nothing for a follower, nothing at
-  the start, no contact); w wiring; cf `along_f`; e horn; rb one smoke run.
-- Go (they test the old mechanism or its thresholds): x hop bookkeeping, y squeeze pedal, m1 just passed, m2 as far
-  as it tests the pass end, p1 reserve, p2 chase limits, tk tuck-in thresholds (replaced by one outcome: before the
-  corner it is behind or ahead, not beside on the outside), s2, and the sub-cases of p that test `DEF_*` reach, nose
-  and late limits.
+- Scenarios worth an outcome check (those not yet in `verify/ai_tactics.gd` are open): straight and corner pass;
+  follow two abreast; a braking and a standing car; cut-ins; alongside; a car pulling away (no pass); a gap opening;
+  oncoming cars; a follower (nothing happens, lap time as alone); no lift at the start; defence reduced to four
+  outcomes (door closed once against a real attack, nothing for a follower, nothing at the start, no contact); the
+  horn.
 - **The owner's logs.** A recorded player does not react, so a closed-loop replay is only valid until the new AI does
   something the player would have answered. Two uses: (1) **open loop**: feed both cars' logged states into the
   decision tick by tick without driving and assert the choice at marked ticks (20:49 log: tick 177 no cover, ticks
@@ -529,8 +505,8 @@ alone, number of plan changes), never internal state or a constant.
 
 - The prediction of the human is the weak part. Everything else is arithmetic; this is a guess, and every wrong
   decision will trace back to it. It must stay one small function with its inputs in the log.
-- The rollout is a point on a path. The real car tracks with an error at the grip limit (S-bends); the old margin
-  rule for it is dropped. Light contacts there are likely to remain.
+- The rollout is a point on a path. The real car tracks with an error at the grip limit (S-bends); there is no margin
+  rule for it. Light contacts there are likely to remain.
 - Defending is the least emergent part (rival term, one-move rule, safety limit) and its quality depends on the
   prediction most.
 - The order clean gap, tight gap, gravel, push rests on the sizes of two prices; they need the blocked-road

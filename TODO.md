@@ -186,16 +186,10 @@ static reading, not checked by emulation or in the game.
 
 ## AI opponents
 
-- [x] Old rule-based racecraft deleted (2026-12-10): `ai_racecraft.gd`, `verify/ai_racecraft.gd`, `--rc=new|old` and
-  Configure Race "New AI tactics" are gone; the opponents always use the rebuilt tactics (`ai_tactics.gd`,
-  docs/AI_RACECRAFT_DESIGN.md), unchanged in behaviour (same checks, same open-loop decisions on the owner's logs).
-  Done items below that name `ai_racecraft.gd` / `verify/ai_racecraft.gd` are history. The open "to check in the game"
-  items below about its own rules (defending, the squeeze, cut-ins, the blocked road, pulling away, `PASS_MARGIN`)
-  were written for the old racecraft: re-check them against the tactics or drop them (owner).
 - [ ] Deferred (owner, 2026-12-10): **blocked road** (standing cars across the road, e.g. after accidents). Built only
   once traffic and accidents produce such situations; until then the AI just takes the best evasive path past a much
-  slower car and may stop at a fully closed road. The independent analysis (gap speed below the crash threshold, old
-  "v blocked" checks to replace by real-car ones) is summarised in docs/AI_RACECRAFT_DESIGN.md.
+  slower car and may stop at a fully closed road. The independent analysis (gap speed below the crash threshold, checks
+  with real cars) is summarised in docs/AI_RACECRAFT_DESIGN.md.
 - [ ] Deferred (owner, 2026-12-10): **evading before a jump**. At AL1 node 1588 the AI sees a standing car behind the
   crest and swerves, but plans the move so late that half of it falls into the flight and it still clips the car
   (about 52 m/s, 0.6 - 0.9 m overlap). Idea: no bend budget on nodes where the car will be airborne. Not urgent: the AI
@@ -249,166 +243,31 @@ static reading, not checked by emulation or in the game.
   as you would be; (6) does the turn-around look natural, is it too slow? Knobs: `CATCH_SLIP_LO` / `CATCH_SLIP_HI`
   10 / 25 deg, `SPIN_DEG` 100, `TURN_DEG` 60, `TURN_DONE_DEG` 25, `TURN_SPEED` 2.5 m/s, `TURN_EDGE` 0.5 m,
   `TURN_YIELD_T` 3 s, `TURN_STUCK` 20 s.
-- [x] AI racecraft (2026-12-07, `ai_racecraft.gd`, docs/AI_DRIVER.md "Racecraft"): avoid, pass on the side with room
-  (the next corner's side preferred), follow (tight since 2026-12-08) when there is none, never steer into a car alongside,
-  the game's horn (`0x79d0a`, slot 65 of `O<car>MB`, own channel), defend (since 2026-12-08 a short door-closing move
-  against a real attack, before a corner and on straights; switchable: `--nodefend`, Configure Race "Opponent defends",
-  default on). Check `verify/ai_racecraft.gd` (in run_all.sh). Driving alone unchanged. Contacts: main.gd passes each
-  of `CarCollision.last_events` to `AiDriver.contact()`: the reference follows the push for a few ticks and merges back
-  (rejoin), the yaw trim pauses; a light contact (`CONTACT_LIGHT_J`) leaves the reference on its track.
-- [ ] To check in the game first (owner's rules 2026-12-09: 1 the car ahead owns its line, the AI is ahead while your
-  front is behind its centre; 2 defending = closing the door, also into / in a corner towards the inside, a partial
-  move instead of none, room taken from a car overlapping its rear with `DEF_ROOM` 0.25 m left, never into it;
-  3 really alongside: room left; docs/AI_DRIVER.md "Defending"; `--ailines`: path red while defending, yellow alongside,
-  the label under the toggle names the plan and its reason):
-  (A) follow the AI a bit faster into AL1 604 and move to the inside: it must not go to the outside (before: 6 m,
-  case oa); with defend on it closes the inside as far as leaves you 0.25 m, at its speed; (B) the AL1 start, your car
-  close behind it to the right, slightly overlapping: it must not go further left (before: 1.2 m, case ob); then
-  (C) pull out late behind it closing fast (3 m/s from about 8 m): a small partial move, not none; (D) sit beside its
-  rear (your front behind its centre): it may move towards you but never into you; (E) get really alongside (your
-  front past its centre): it leaves room as before; (F) dive to the inside of a corner (AL1 1055): the door closes,
-  its speed as alone; (G) the corner defence's cost: `DEF_LOSS` 1 m/s of the target speed at most; (H) tuck-in
-  (owner's decision 2026-12-09, the rest of marker 2; docs/AI_DRIVER.md "tuck-in", case tk): be really alongside the AI
-  on the side its line sweeps across to before a corner (e.g. AL1 ~1300: you on the left, it at the right edge before
-  the left-hander) and not let it get ahead: it should stay flat out beside you and only just before the turn-in brake
-  lightly and drop in behind you (about 1 m), then follow on its line, instead of running around the outside far off its
-  line (before: 7 m off, 48 → 40 m/s); a faster AI that gets ahead before the corner keeps its pass. Never on a straight:
-  start on CY1 beside the AI (no lift, its launch as alone); drive beside it on a straight and into a corner. Knobs:
-  `TUCK_OFF` 2.5 m, `TUCK_DV` 3 m/s, `TUCK_LATE` 0.7 (higher: later), `TUCK_GAP` 1 m, `TUCK_BRAKE`, `TUCK_PROG_T` /
-  `TUCK_PROG` (a car that slows with it: it gives up after 0.5 s). Confirmed to stay
-  (owner 2026-12-09): a passed car still overlapping the AI's rear keeps `DEF_ROOM`; an aborted pass beside a car hands
-  over to the alongside rule.
-  (I) merge back (owner's log 2026-12-09, AL2 381 ... 392; docs/AI_DRIVER.md "Merge back", case mb): pass the AI on
-  the right on AL2 after node 375 (its line at the right edge) so it stays alongside on your left, then pull ahead and
-  cut left across its nose where the line sweeps to the left edge (384 ...): it must not run to the left gravel /
-  barrier (before: 7.5 m left, 35 -> 25 m/s), it holds its lateral until the line arrives, and the plan must not flip
-  alongside / merge back (`SIDE_REARM_T` 1 s). Watch its speed there: in the replay it still lifted for about 0.6 s
-  (friction circle) after evading your cut (24.6 m/s at the lowest); say whether that is acceptable.
-- [ ] To check in the game (owner): racecraft against the player: passes (`PASS_MARGIN` 0.5 m since 2026-12-08, the pass a
-  shifted racing line, `MOVE_ACCEL` 3 m/s²,
-  `PASS_TRIGGER_T` 3 s), tight following (`FOLLOW_GAP` 1 m, `FOLLOW_REACT` 0.2 s; 2026-12-08: no fixed gap, brakes only
-  when a collision threatens; the horn then honks in series behind the player), the alongside rule (`SIDE_MARGIN` 0.6 m), the
-  defend's feel (since 2026-12-08 a short door-closing move against a real attack: one lane change at `MOVE_ACCEL`
-  3 m/s² towards the attack's side, only as far as closes the door (`DEF_SHUT` 0.5 m, `DEF_MIN` 0.25 m), then held;
-  attacker = nearest car within `DEF_RANGE` 60 m behind, since 2026-12-09 also one overlapping its rear (`DEF_NEAR` removed); trigger 1: a follower within reach (`DEF_CLOSE` 5 m;
-  since 2026-12-09 growing with its closing speed: far enough back that the move is done with its nose `DEF_NOSE` behind,
-  `_def_reach`) that pulled out of the AI's track (`DEF_PULL` 0.8 m, or `DEF_PULL_MIN` 0.3 m moving out at `DEF_VLAT` 1 m/s); trigger 2:
-  before a corner (within `DEF_LOOK` 500 m) a car closing by `DEF_FAST_DV` 2 m/s or more that would be alongside at the
-  turn-in, still `DEF_FAST_LEN` 3 car lengths behind when the move is done; before a corner done at the braking point
-  (`DEF_SLACK` / `DEF_LATE` 10 m), on the straight over `DEF_AHEAD` 50 m held until the attack is over (`DEF_DROP`
-  10 m); in a corner only towards its inside (since 2026-12-09; before: never); one move per attack; nose rule: an
-  attacker `DEF_SIDE` 0.5 m to that side whose nose would be within `DEF_NOSE` 3 m when the move is done (also one
-  heading there) gets `DEF_ROOM` 0.25 m: a partial move (until 2026-12-09: none, "nose")). To try: (1) pull out behind the AI on a straight and before a corner, at about its speed and with a
-  surplus (since 2026-12-09 the AI moves early enough against a pull-out it sees in time: 5.3 m lane change from 6.4 /
-  9.8 / 13.2 / 20.3 / 30.3 m against +1 / 2 / 3 / 5 / 8 m/s; a pull-out inside that reach gets a partial move: docs/AI_DRIVER.md
-  "Defending" → Safety and limits; check that it does not feel like blocking too early); (2) park
-  across the road / block it: see "Blocked road" below (since 2026-12-09 it no longer waits); (3) crash the AI near the
-  player's car: the recovery must not put it onto that car; (4) fall off the road with an opponent racing: only the
-  player goes back to the grid, opponent and race clock run on; (5) pass / defend over small crests: no twitch towards
-  the car being passed; (6) drive at the AI the wrong way: it stops; (7) since 2026-12-09 (the drive log's markers 1 / 2,
-  docs/AI_DRIVER.md "Start, end and abort of a pass"): pass the AI and stay a bit slower in front of it, then as fast:
-  it should not try to pass back unless really closing (`PASS_CLOSE_DV` 2 m/s, no held-up pass of you while you stay
-  near), an attempt that gains nothing for `PASS_GAIN_T` 1 s is aborted (`PASS_COOL_T` 3 s before the next); let it
-  pass you in a corner and follow it closely: it should take its line back as soon as it is ahead (your front behind
-  its centre), not stay on the pass path); (8) since 2026-12-09 (drive logs A / C, AL2's S-bend 345 ... 390): attack
-  the AI on the inside of one corner of an S-bend, then cross to the inside of the next: its defence should end as you
-  leave its side or the corner is over ("side" / "line", `DEF_OFF_SIDE` / `DEF_LINE_OFF` 0.5 m), no defence to the other
-  side before it was 0.5 s back on its line (`DEF_REARM_T`), no braking for a defence (`DEF_LOSS` for the whole
-  defence); put your nose over its rear on the inside while it defends: it keeps `DEF_ROOM` 0.25 m to you (backs off
-  to 0.35 m, `DEF_BACK`), no contact; (9) since 2026-12-09 (drive logs A / B): let the AI's pass fail (block it
-  until it aborts), then drive on slower on a long straight: it should try again once `PASS_COOL_T` 3 s are over and
-  it has been held behind you for 1 s while it could go 5 m/s faster (`PASS_RESERVE_*`); pass the AI with a weaker
-  car on a long straight and stay right ahead at a steady speed: no attack back in the first 5 s (`PASS_BACK_T`), then
-  it should try (since 2026-12-09); keep accelerating instead: it should stay behind while you do; weave in front of a pass: it
-  should change sides at most once, never cross behind you while it is out beside you, and give up after 8 outward
-  re-targets (`PASS_CHASE_N`) instead of following you to the verge, the horn's loudness and Doppler; all
-  constants in docs/AI_DRIVER.md "Racecraft". Open: racecraft between AIs only gets used with more opponents.
-  Owner's decisions 2026-12-09 (no work): an AI that ends up beside the road past the finish line is not reset
-  (ignored, the finish grip keeps it on the road in practice); on a reset of the player alone (left the road data)
-  knocked-over props stay down (intended).
-- [x] Blocked road (owner's decision 2026-12-09, docs/AI_DRIVER.md "Racecraft" → Blocked road): behind a standing or
-  crawling car (below `BLOCK_V` 5 m/s) that has held the AI for `BLOCK_TIME` 1.5 s and that no normal pass gets by,
-  speed has priority again; a complete standstill is never an option. Escalation in `ai_racecraft.gd` on the existing
-  plan machinery: (1) a tight gap on the tarmac (the pass search with margins down to 0.3 m of overlap, the tarmac to
-  its edge, 8 m/s past the cars), (2) over the gravel up to 0.5 m from the walls' limits (shoulder grip in the path
-  cap, 6 m/s), (3) `Plan.PUSH`: into the widest gap at 2.5 m/s, throttle against it, (4) `recover()` beyond the cars
-  after `AiDriver.STUCK_BLOCKED` 10 s without 2 m of progress (replaces "waiting is not stuck": the timer no longer
-  stands). Standing nose to tail behind the car it backs up 7 m first (the AI's only use of R). Not on the grid before
-  the launch, not past the finish line; a car driving again (7 m/s): the normal rules. `verify/ai_racecraft.gd` v
-  (tight / gravel / wall / stop / grid; c: no escalation behind slower cars).
-- [x] Blocked road, owner's follow-ups 2026-12-09: (a) the tight gap's overlap is 0.3 m in total, not per car
-  (`_block_gap`: between two cars the target in the gap's middle; a car beside the edge as before); (b) a push that
-  moves nothing (neither the AI 0.5 m along the road nor a pushed car 0.5 m) recovers after `BLOCK_PUSH_DEAD` 3 s of
-  pushing instead of `STUCK_BLOCKED` 10 s; a car that yields slowly is pushed on. `verify/ai_racecraft.gd` v: wall
-  (recovery 3.1 s after the first contact), creep (0.3 m/s: no recovery), gap (0.2 m narrower: stage 1 in the middle;
-  0.5 m: the gravel).
-- [ ] Blocked road, to check in the game (owner): (1) park along the road so that a bit less than a car's width + 0.5 m
-  is left to the verge: the AI should come through the gap without stopping, at about 30 km/h, without leaving the
-  tarmac; (2) park across the middle of a 10 m road: the same; on a wide road it should pass normally at speed; (3)
-  block the tarmac completely where there is a shoulder (across the road at a narrow place, nose at one verge): it
-  should go round over the gravel at about 20 km/h, never touch the wall, and come back onto the road right after
-  you; (4) wall to wall (not possible with one car: AL1's narrowest place is 13.5 m between the walls; for later, with
-  more cars): it should drive into the cars at walking pace and push (does a car standing along the road get shoved?
-  not checked headless; across the road it does not move), and after about 3 s of a push that moves nothing appear
-  beyond them (a car that yields: it keeps pushing); (5) brake to a stop directly in front of it on a narrow road,
-  staying in its way: it should stop behind you, after about 1.5 s reverse a few metres and drive round; (6) stop in
-  front of it, wait until it starts to squeeze by, then drive off: it should simply race on (no odd swerve, not onto
-  the gravel after you left); (7) at the start, stay standing in front of it (staggered grid later; today: move in
-  front of it during the countdown if possible): no move before the green light, then round you; (8) stand on the
-  road just before the finish line: it should get past and finish; (9) does the push feel too timid or too rough
-  (`BLOCK_PUSH_V`), the squeeze too fast (`BLOCK_PASS_V`), the wait before it too long (`BLOCK_TIME`)? Does the horn
-  fit while it pushes?
-- [x] Racecraft: the AI braked behind a slowing player down to a standstill instead of passing (owner, 2026-12-07; fixed
-  the same day, docs/AI_DRIVER.md "Racecraft"): cause a running pass was never re-targeted when the car moved into the
-  target lane (a player on the racing line), and the path was checked at the other car's place now. Now: the path is
-  checked where the AI will reach the car (a merge done by then is a way out), the car's lateral speed is predicted,
-  a running pass gets a new target, the merge is as hard as needed up to the grip (`MOVE_GRIP` 0.9) to be done before
-  the car, a slow / standing car is passed wherever there is room (corner side only a tie-break). Checks g / h / i / w
-  in `verify/ai_racecraft.gd`.
-- [x] Racecraft case i (`verify/ai_racecraft.gd`, a car braking to a stop on the AI's line from AL1 node 1029) failed
-  since the crest dead band (2026-12-08, docs/AI_DRIVER.md "Crest corners"): the AI arrived 2 m/s faster, passed on
-  the left, the car moved left into it and the squeeze braked the AI although its nose was already past the car's
-  middle (1 contact). Fixed by the owner's squeeze rules (docs/AI_DRIVER.md "Racecraft" → Squeezed: AI ahead = front
-  bumper ahead of the other car's centre: throttle, no cap; behind: lift, at most a minimal impulse, `SQUEEZE_LOSS`):
-  0 contacts; i allows light contacts now. Mirrored case m (cut-in while the AI is ahead) added.
+- [x] AI contacts and horn (2026-12-07): main.gd passes each of `CarCollision.last_events` to `AiDriver.contact()`:
+  the reference follows the push for a few ticks and merges back (rejoin), the yaw trim pauses; a light contact
+  (`CONTACT_LIGHT_J`) leaves the reference on its track. The game's horn (`0x79d0a`, slot 65 of `O<car>MB`, own
+  channel).
+- [ ] To check in the game (owner): tight following (`FOLLOW_GAP` 1 m, `FOLLOW_REACT` 0.2 s: no fixed gap, brakes only
+  when a collision threatens; the horn then honks in series behind the player); crash the AI near the player's car:
+  the recovery must not put it onto that car; fall off the road with an opponent racing: only the player goes back to
+  the grid, opponent and race clock run on; the horn's loudness and Doppler. Owner's decisions 2026-12-09 (no work):
+  an AI that ends up beside the road past the finish line is not reset (ignored, the finish grip keeps it on the road
+  in practice); on a reset of the player alone (left the road data) knocked-over props stay down (intended).
 - [x] AI brakes over the AL1 crest corner 650 ... 668 (owner, 2026-12-08): the profile ignores the first 0.05 per m/s
   of a crest's grip loss (`CREST_LOSS_FREE`); the understeer response's yaw-ratio rule acts only near the outside verge
   (`_us_danger`). docs/AI_DRIVER.md "Understeer", "Crest corners"; crest corner check in `verify/ai_drive.gd`.
 - [ ] To check in the game (owner): brake in front of the AI from 50 m to a stop, on the line and off it: it should go
   around without braking much; lateral moves are now harder when the gap is short (up to 90 % of the grip left): too
   abrupt? `MOVE_GRIP`. Known limit: a car swerving across the AI's side while it is alongside can still be hit.
-- [x] Racecraft: a late cut into the pass lane made the AI brake instead of taking the other gap (owner, 2026-12-07;
-  fixed the same day, docs/AI_DRIVER.md "Racecraft", "Late cut-in"). Causes: the car's lateral speed predicted for
-  1.5 s overshot a lane change (the AI chased the side the car moved to, then switched late and crossed its path),
-  a running pass that found no gap waited 0.5 s (`REPLAN_TICKS`) before it looked again, a gap the gentle merge could
-  not make counted only as a last resort (+100) and the follow cap braked. Now: the car's place is a stretch (where it
-  stops if it ends its move now ... `lp`, at most `PREDICT_MAX` 3 m across), gaps are scored by the speed they cost
-  (an evasion up to the full grip with only the braking it needs, friction circle), re-chosen in the same tick, no
-  switch to an unreachable gap. Checks j / k in `verify/ai_racecraft.gd`.
-- [ ] To check in the game (owner): pass the AI's car, then move into its pass lane 1 s / 0.5 s before it reaches you:
-  it should swerve to the other side without (much) braking; too nervous (`EVADE_COST`, `SWITCH_COST`) or too abrupt
-  (`EVADE_GRIP` 1.0, `EVADE_EFF` 0.6)? Known limits: a cut harder than a car's grip (2 g) or just before a crest (the
-  plan is dropped in the air) can still end in a contact.
-- [x] Gravel exit + squeeze order (owner, 2026-12-08, docs/AI_DRIVER.md "Gravel exit", "Racecraft"): an AI put onto the
+- [x] Gravel exit (owner, 2026-12-08, docs/AI_DRIVER.md "Gravel exit"): an AI put onto the
   shoulder merged back with the gentle rejoin budget (2 m/s² over up to 400 m) and treated the shoulder as its path.
   Now a merge that would run off the road is a two-stage exit (off the shoulder with `EXIT_GRIP` 0.85 of the grip
   there, then the soft merge), the reference stays on the road (`EDGE_MARGIN` 1 m), light contacts (`CONTACT_LIGHT_J`)
-  keep the reference, no contact winds up the yaw trim; squeezed against the verge: hold the edge with a light contact,
-  then lift, then brake, never the gravel. AL1 shoulder 1.2 ... 1.8 s → 0.57 ... 0.73 s, speed loss up to 16.7 → 8.8 m/s.
-  Checks `verify/ai_gravel.gd`, l / m in `verify/ai_racecraft.gd`.
+  keep the reference, no contact winds up the yaw trim. AL1 shoulder 1.2 ... 1.8 s → 0.57 ... 0.73 s, speed loss up to
+  16.7 → 8.8 m/s. Check `verify/ai_gravel.gd`.
 - [ ] To check in the game (owner): push the AI onto the shoulder (side, at speed): it should leave it at once, without
-  a visible twitch (`EXIT_GRIP` 0.85: the first steering tick can be a step of about 10 units); squeeze it slowly
-  against the verge: it should hold the edge and lean on you lightly, not brake; cut in fast: it should brake. Tracks
+  a visible twitch (`EXIT_GRIP` 0.85: the first steering tick can be a step of about 10 units). Tracks
   with other shoulders: TR1 (grip 1, drag 20 ×), AL3 (snow, grip 0.3), tracks from 4 on (grip 1.2).
-- [x] Racecraft: pass only when closing (owner, 2026-12-08, docs/AI_DRIVER.md "Racecraft", "Pass only when closing"): on
-  a full-throttle stretch the profile is the top speed, so a player accelerating away counted as slower; a 45 s pass ran
-  behind him on CY1 and its target flipped in a kink (lift and brake 84 → 79 m/s). Now a pass needs closing (or the
-  follow cap holding the AI back), ends when the car pulls away, re-plans only for a near encounter; the path is checked
-  from 1 m bumper gap with the AI's speeding up, and crossing close behind a car at its speed is held by the follow cap.
-  Check o in `verify/ai_racecraft.gd`.
-- [ ] To check in the game (owner): pull away from the AI after the start / on a straight: it should stay on its path
-  at full throttle (no side change behind you); follow it tight and let it pass: does it still pull out (it passes
-  only when it is faster or held back behind you)?
 - [x] Lazy line (owner, 2026-12-08, docs/AI_DRIVER.md "Lazy line"): on full-throttle stretches the AI keeps its side
   (the grid lane, a pass's lane, the line where it runs along the road) and moves to the line only in a window before
   the first node that needs it (a corner or its braking at the speed the car will have, a flight, the road's curve at
@@ -416,8 +275,7 @@ static reading, not checked by emulation or in the game.
   800 / 2800 m, +0.03 / +0.07 s; AL1 161.9 s, TR1 47.2 s unchanged. Check `verify/ai_line.gd`; `--nolazy` for a comparison.
 - [ ] To check in the game (owner): start beside the AI and drive away / stay beside it: it should hold its grid lane
   until the first corner's window (no crossing over in front of you), then merge smoothly; after a pass it should stay
-  in its pass lane on the straight. Too lazy / too late (`LAZY_DV`, `LAZY_U`, `REJOIN_ACCEL` for the window)? Two cars
-  abreast into a kink: the inside one lifts (CY1 520 ... 545).
+  in its pass lane on the straight. Too lazy / too late (`LAZY_DV`, `LAZY_U`, `REJOIN_ACCEL` for the window)?
 - [ ] Optional later: cap the player's yaw change from hits (the hitter spins as much as the hit car: equal lever
   arms in a corner-to-corner hit), AI push resistance (heavier / steadier AI under contact), damage.
 - [ ] Not done from the game's contact code: a crashing human crashes any car it touches; the AI car's crash through
@@ -491,8 +349,8 @@ static reading, not checked by emulation or in the game.
   flight moved the car), an understeer response (lift, light brake), the steering gain follows the tyres' grip (banks:
   TR4), the pursuit takes the course, the steering stops at the front's peak angle, the 911's lateral calibration spike
   cut. 128 runs: 0 wall ticks from 0.88 to 1.0 (before 3 ... 29 from 0.90 on), with the rubber band's behind boost 0
-  up to 0.98. `STRENGTH_DEFAULT` 0.88 → 0.98. To be confirmed by the owner in the game (racecraft at 0.98 untested
-  beyond `verify/ai_racecraft.gd`; lower it in the panel if the AI is too strong).
+  up to 0.98. `STRENGTH_DEFAULT` 0.88 → 0.98. To be confirmed by the owner in the game (lower it in the panel if the
+  AI is too strong).
 - [x] Rubber band defaults = the owner's slider values (2026-12-07): `RB_TAU` 2 → 1 s, `RB_GRIP_BEHIND` 0.08 → 0.12,
   `RB_POWER_BEHIND` 0.08 → 0.12, `RB_SPEED_AHEAD` 0.18 → 0.20 (strength ahead 0.12, dead zone 20 m, full 150 m kept).
 - [ ] CL2 Supra with the rubber band's behind boost at strength 0.99 / 1.0: 1 wall tick (`ai_drive.gd --all --behind`);
@@ -520,8 +378,8 @@ static reading, not checked by emulation or in the game.
 - [ ] To check in the game (owner): the start with `--race` on AL/CL (opponent in the left lane), CY (inner lane,
   its line merges towards the player's lane: contacts likely if the player starts slowly), TR3 (outer left lane);
   the merge after a contact (`REJOIN_*` in ai_driver.gd: budget 2 m/s², 3 ticks following the car after contact).
-- [ ] Stage 3: more opponents and the staggered grid of more racers (lane changes, overtaking and awareness of the
-  other cars: done 2026-12-07, "AI racecraft" above; `rc.others` takes a list, so feed it every racer)
+- [ ] Stage 3: more opponents and the staggered grid of more racers (awareness of the other cars: the tactics,
+  docs/AI_RACECRAFT_DESIGN.md; `rc.others` takes a list, so feed it every racer)
   (`TrackRoad.grid_node(slot, racers)`, the slot order per race type in toolkit docs/EXE.md "Start grid").
 - [ ] Car-to-car collisions (see Physics), opponent sound (the horn is done 2026-12-07, engine / wind / tyres in 3D
   2026-12-09: `opponent_sound.gd`, tuning by ear open, see "Sound"; its skid marks 2026-12-09), headlights for more
@@ -548,20 +406,6 @@ static reading, not checked by emulation or in the game.
   corners"): full throttle off the brake at a crest apex, the weight transfer and the crest halved the front axle's
   limit, the front slid. Throttle friction circle (`THR_U0` / `THR_U1`): 0.7 ... 1.0 m for all 8 cars; check in
   `verify/ai_drive.gd` (crest apex, <= 1.4 m).
-- [x] AL2 with the pass's `PASS_MARGIN` 0.5 m: contacts alongside a car in the middle (case q, 8 from node 320). Margin
-  rule (2026-12-08, docs/AI_DRIVER.md "Racecraft" → "Margin rule"): the AI's expected tracking error (`ERR_GRIP` 0.3 m ×
-  the line's grip share alongside the car) added to the pass / corridor margins; case q back at node 300: 0 contacts,
-  side gap 0.78 m. Sweep 280 ... 340: 25 → 4 contacts (node 320, the S-bend 384 ... 393 on the pass path).
-- [ ] AL2 230: a car in the middle is passed only after 20.4 s (4 pass plans, path cap 14 ticks, 27 shoulder ticks;
-  re-measured 2026-12-08 with the margin rule, before it 20.3 s); 1 m off-centre 11.0 s. And the pass path through the
-  AL2 S-bend 384 ... 393 (case q from node 320): the driver's error on it grows with the push (docs/AI_DRIVER.md
-  "Known limits").
-- [x] Racecraft case n slower (a slower car cutting in just ahead): the AI followed it to the end of the case. Now held
-  up behind a car the AI looks for a gap every tick without `PASS_DV`, checks the gap against racers only until it is
-  alongside + 1 s (`PASS_DEPTH_T`; traffic later: the long window), and a close car it is not closing on counts with
-  its place now for the follow cap: passed, 46.6 m ahead at the end; new case r (a gap opening beside two cars
-  abreast: pass started within the tick). docs/AI_DRIVER.md "Racecraft" → "Held up".
-
 ## Sound
 
 - [x] Tyre squeal pan: the EXE negates `+0x411` (`0x7fd21`), `SKID_PAN_SIGN` = -1; `verify/emu/sound.py` agrees.

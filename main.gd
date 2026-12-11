@@ -2459,7 +2459,7 @@ func _drivelog_name(c: CarModel) -> String:
 
 ## The player's car `p` against the AI `ai` after the tick: [bumper gap along the road (m, < 0: overlapping), lateral
 ## p - AI (m), closing speed along the road (m/s, + = the gap shrinks), relation]. Relation under the ownership rule
-## (docs/AI_DRIVER.md, owner's rule 1; centres along the road, TrackRoad.along_f, without racecraft's own-move term):
+## (docs/AI_RACECRAFT_DESIGN.md P2, owner's rule 1; centres along the road, TrackRoad.along_f, without racecraft's own-move term):
 ## "behind" (gap > 0), "rear" (overlapping the AI's rear, its front behind the AI's centre: the AI owns its line),
 ## "alongside" (its front at the AI's centre or further, the AI's front at its centre or further), "ahead" (in front,
 ## or the AI's front behind its centre).

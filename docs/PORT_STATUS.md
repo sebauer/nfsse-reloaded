@@ -357,7 +357,7 @@ Approximated or missing:
   linear amplitude. Pan 0 is the left: that follows from the game's own geometry (a car left of the camera
   gets pan 0), not from the mixer itself (`PAN_ZERO_IS_LEFT` at the top of `car_sound.gd`).
 - Godot resamples with its own filter; the game's mixer ran at the sound card's rate, so the tone differs.
-- The opponent's horn (2026-12-07): the game's trigger and timing (docs/AI_DRIVER.md "Racecraft", horn
+- The opponent's horn (2026-12-07): the game's trigger and timing (`ai_tactics.gd`, horn
   `0x79d0a`, `0x80a60`) and its playback `0x80974`: slot 65 of the opponent's own bank `O<car>MB` (table `0x7fa80`
   by car index), pitch 64 (table `0x7faa8`) times the game's Doppler factor `0x1bcccc00 / (Δd + 0x1bcccc) >> 8`
   from the change of the distance to the camera (silent in a tick where it jumps by `0x96000` or more), volume by

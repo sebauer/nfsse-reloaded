@@ -7,7 +7,7 @@
 ## cap the tactics put on the driver.
 ##
 ## One per driver (AiDriver.rc); nothing of it runs while `others` is empty, so an AI driving alone is untouched. The
-## old rule-based racecraft (ai_racecraft.gd) it replaced was deleted on 2026-12-10 (docs/AI_RULES_AUDIT.md); the
+## old rule-based racecraft (ai_racecraft.gd) it replaced was deleted on 2026-12-10; the
 ## driver-facing interface, the horn, the geometry helpers and the follow constants came over from it unchanged. It
 ## reacts only to cars it can see (_see, sees, _recall). Deferred by the owner: blocked road (the AI follows a standing
 ## car down and waits; the driver's stuck timer resets it). Not yet in: defending (`defend` is stored, not used yet),
