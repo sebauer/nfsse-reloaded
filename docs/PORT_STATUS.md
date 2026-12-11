@@ -185,9 +185,9 @@ after all car ticks, as the game does. Without an opponent (or on the test groun
 - **Differences from the EXE**: no point-in-box test / 32-round separation / rewind; friction (the game has none);
   the yaw change × the yaw gain above (the game: half the body's yaw rate); the lateral part also reaches the AI car
   (the game's kinematic AI loses it); the crash threshold higher and the kick from the hit; no force feedback, no
-  replay event codes. The AI does not react to a contact itself, but avoids them: docs/AI_DRIVER.md "Racecraft"
-  (`ai_racecraft.gd`, Reloaded's own: passing, following, the alongside rule, defending; the game's lane-bin
-  opponent logic is not ported).
+  replay event codes. The AI does not react to a contact itself, but avoids them: docs/AI_RACECRAFT_DESIGN.md
+  (`ai_tactics.gd`, Reloaded's own: following, the right of way, passing; the game's lane-bin opponent logic is not
+  ported).
 
 | Constant | Value | Meaning |
 |---|---|---|

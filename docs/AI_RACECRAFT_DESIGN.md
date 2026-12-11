@@ -1,6 +1,7 @@
 # AI racecraft: design for the rebuild
 
-Status: concept for the owner's decision (2026-12-09). Nothing of it is built. It replaces `ai_racecraft.gd`
+Status: concept for the owner's decision (2026-12-09); stages 1 + 2 built since (section 11, `ai_tactics.gd`), and the
+old racecraft deleted on 2026-12-10. It replaces `ai_racecraft.gd`
 (2944 lines, 160 constants, 116 functions) and the racecraft-specific branches in `ai_driver.gd`. The audit of the
 existing rules, of the owner's wish list and of this design's own rules is in [AI_RULES_AUDIT.md](AI_RULES_AUDIT.md).
 
@@ -416,7 +417,8 @@ past); no defending.
   47 ... 52 m/s.)
 - *Blocked road: deferred* (owner, 2026-12-10). No ramming floor, no minimum speed through standing cars, no
   blocked-road checks for the new tactics; stage 3 below and the prices `COST_GRAVEL`, `TIGHT_V`, `PUSH_V`,
-  `BACK_GAP` are not planned for now. The old "v blocked" checks stay and run on `--rc=old`.
+  `BACK_GAP` are not planned for now. The old "v blocked" checks ran on `--rc=old` until the old racecraft was
+  deleted (2026-12-10).
 
 **State 2026-12-10, later: the old path speed cap is gone; a car's bound wins over the line's all the way.**
 
@@ -475,8 +477,24 @@ past); no defending.
   driver's line already knows its flights), so `_envelope` puts the move before the take-off by itself. Not
   tried. At node 357 (seen from 31 ... 44 m, 0.5 s) nothing can be done either way.
 
+**State 2026-12-10, evening: the old racecraft deleted** (owner). `ai_racecraft.gd` and `verify/ai_racecraft.gd` are
+gone, with `--rc=new|old`, `AiDriver.rc_new` / `set_rc` and Configure Race "New AI tactics". `AiTactics` extends
+`RefCounted` and holds what it used of the old class under the same names: the driver's interface (`others`,
+`players`, `kinds`, `defend` (stored, not used yet), `plan` (enum `Plan` NONE / PASS / SIDE, same values), `plan_t`,
+`plan_car`, `cap`, `cap_dec`, `follow_cap`, `why`, `active`, `held_back()`, `placed()`, `after_tick()`, `k_lat`,
+`_line_slope`), the horn (`HORN_*`, `rng`), the statistics (`moves`, `passes`, `honks`), the follow constants and the
+geometry helpers (`_dist`, `_f_ahead`, `_half`, `_line_at`, `_k3`). Gone from the driver: the back-up (`BACK_PEDAL`),
+the squeeze and tuck-in pedal blocks (`cap_brake`, `cap_add`), `rc_merge`, `merge_held`, the gravel path's wall edges
+(`off_road`) and the dead push (`push_dead`): none of them could act with the tactics. The drive log lost the columns
+`def_why`, `block`, `path_cap`, the `defend` events and `rc=` in the settings (always empty or constant with the
+tactics). Kept: `rj_rc` and the bounded merge back (the tactics' `_let_go` ends a path through `rc_jump`), and
+`STUCK_BLOCKED` (`held_back()`). Behaviour unchanged: `run_all.sh`, `verify/ai_tactics.gd --check` and `--case=real
+--real-many`, `crest`, `slow`, `corner`, `pass`, and the open-loop replays (`verify/tactics_log.gd`, step 3) of ten of
+the owner's logs on AL1, AL2, CY1, CL1, CL2 gave the same output line for line before and after, CPU timings aside.
+The "survive" cases below that are not in `verify/ai_tactics.gd` went with the old file.
+
 Switch from the first stage on: `--rc=new|old` and a race setup entry; both classes exist until the owner says the
-new one wins, then the old file, its tests and its doc section are deleted in one commit.
+new one wins, then the old file, its tests and its doc section are deleted in one commit. (Done 2026-12-10, above.)
 
 1. **Frame and follow.** `AiTactics` with perception, `owns`, walls, follow speed, yield; base path only; the log
    lines and the screen display. Drivable: the AI follows tight, holds beside the player, never passes.

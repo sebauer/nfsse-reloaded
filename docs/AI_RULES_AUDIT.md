@@ -1,5 +1,7 @@
 # AI rules audit (2026-12-09)
 
+The old rule-based racecraft audited here (`ai_racecraft.gd`) was deleted on 2026-12-10; this audit stays as history.
+
 Companion to [AI_RACECRAFT_DESIGN.md](AI_RACECRAFT_DESIGN.md). Four parts: the existing rules, the owner's wish list,
 the new design's own rules, and a guard against regrowth.
 
