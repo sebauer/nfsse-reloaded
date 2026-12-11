@@ -495,7 +495,7 @@ track's entry. Values: TR3 and CL3 `dist` 350, `max` 0.6, `fall` 15. Uncapped am
 over the track's 0.004 → 0.88, the heights (0.0018, below the track's haze) → 0; CL3 over the default 0.0006: coast
 0.004 → 0.70, lighthouse 0.009 → 0.95, forest 0.0035 → 0.64; so `max` 0.6 holds inside all zones, and the amount
 ramps with the zones' fades. AL2 / AL22: `dist` 1100, `max` 0.85, `fall` 25 (the fogged tree wall reaches higher into the sky than 15°;
-why the longer distance: section 3.5 "AL2 / AL22 zone fog"), amount over the track's haze 0: day 0.0015 → 0.81
+why the longer distance: section 3.5 "AL2 / AL22 zone fog"), amount over the track's haze 0: day 0.0009 → 0.63
 (below `max`), T 0.0035 → 0.85 (capped).
 Side effects: the sky is the environment's radiance (`reflected_light_source` background), so the car coat's
 reflection and the cockpit probe's sky see the fogged picture too, and the mirror environments (duplicates sharing the
@@ -1302,7 +1302,7 @@ Bloom: `GLOW_INTENSITY` 0.8 on every track (no `bloom` entry yet). Haze density 
 | Track | haze | at 100 / 500 m | colour | Why |
 |---|---|---|---|---|
 | AL1, AL3 | 0 | - | (#174715, #3a4b6e) | skyline = dark forest / lake band: haze would only darken the distance |
-| AL2, AL22 | 0 + zone: lake 0.0015 (crest 590 to 1100) | lake 14 % / 53 % | (#17293b sampled, unused); lake zone (0.45, 0.53, 0.64) | clear, mist over the lake and the bridge; zone fog below |
+| AL2, AL22 | 0 + zone: lake 0.0009 (crest 590 to 1100) | lake 9 % / 36 % | (#17293b sampled, unused); lake zone (0.45, 0.53, 0.64) | clear, mist over the lake and the bridge; zone fog below |
 | CY1, TR2 | 0 | - | (#4e5724, #374a17) | dark green ground band |
 | CL1, CL2 | 0.0006 | 6 % / 26 % | #8999ae, #8a8478 | default |
 | CL3 | 0.0006 + zones: forest 0.0035, coast 0.004, lighthouse 0.009 | forest 30 % / 83 %, coast 33 % / 86 %, lighthouse 59 % / 99 % | #beab80 (sampled); forest zone (0.34, 0.35, 0.30) | redwood mist, sea mist on the coast; zone fog below |
@@ -1405,28 +1405,28 @@ and blue; so one zone over the lake only.
 | 0-450 | -19 ... 70 | deep forest, then forest and rock | none (haze 0) |
 | 450-550 | -24 ... 9 | forest hollow (lowest about 500) | none up to 500, then the lake zone's long fade-in begins (about 0.0002 at 520) |
 | 500-590 | -24 ... 33 | climb out of the hollow to the crest before the lake | lake zone fades in (0.0009 at 550) |
-| 590 | 33 | crest: the bridge (about 790 m away), the lake and the road beyond come into view | lake zone full 0.0015 |
-| 590-640 | 33 ... 15 | forest road down to the lake | lake zone 0.0015 |
-| 640-1100 | -26 ... 6 (lowest 1020) | lake on the left (lake texture 650-1100), forest on the right; bridge 724-811 (mode 5) | lake zone 0.0015, colour (0.45, 0.53, 0.64) |
+| 590 | 33 | crest: the bridge (about 790 m away), the lake and the road beyond come into view | lake zone full 0.0009 |
+| 590-640 | 33 ... 15 | forest road down to the lake | lake zone 0.0009 |
+| 640-1100 | -26 ... 6 (lowest 1020) | lake on the left (lake texture 650-1100), forest on the right; bridge 724-811 (mode 5) | lake zone 0.0009, colour (0.45, 0.53, 0.64) |
 | 1100-1550 | -2 ... 92 | climb away from the lake | fades out 1100-1140 |
 | 1550-2311 | 76 ... 238 | heights, snow from 1800, descent from 2050 | none |
 
-Zone: `{from 590, to 1100, haze 0.0015, fade_in 90, fade_out 40, color (0.45, 0.53, 0.64)}`; horizon fog `{dist 1100,
-max 0.85, fall 25}` (`AL2_HORIZON_FOG`; amount 0.81 at 0.0015, T 0.85; was 350 / 0.6: 0.41, T 0.6, see below). AL2 T / AL22 T: the same range, 0.0035,
+Zone: `{from 590, to 1100, haze 0.0009, fade_in 90, fade_out 40, color (0.45, 0.53, 0.64)}`; horizon fog `{dist 1100,
+max 0.85, fall 25}` (`AL2_HORIZON_FOG`; amount 0.63 at 0.0009, T 0.85; was 350 / 0.6: 0.41, T 0.6, see below). AL2 T / AL22 T: the same range, 0.0035,
 colour (0.2, 0.19, 0.17). No zone light (the lake is open; the mist lightens it a little, nothing looked too bright).
 The fades lie on the forest road and the climbs, not on the bridge.
 
 Why the zone starts on the crest (2026-12-10, after the author's test): the zone follows the camera, and in the first
 version (640-1100, fade 600-640) the bridge and the road beyond stood clear in the view from the crest (590, 33 m, the
 highest point before the lake), then everything was in mist once down at the lake: illogical, the scenery seen from
-above lies in the same mist. Now the mist is full on the crest, so the view down to the bridge (about 790 m: 69 % fog)
+above lies in the same mist. Now the mist is full on the crest, so the view down to the bridge (about 790 m: 51 % fog, 69 % at the earlier 0.0015)
 and the lake is already hazy; it fades in over 90 segments (about 540 m) from the forest hollow (500) up the climb,
 so it grows gently while approaching. From the hollow the bridge is hidden by the terrain; a single zone with one
-density (no thinner crest part) looked right: at 0.0015 the near trees on the crest get only a light veil (14 % at
+density (no thinner crest part) looked right: at 0.0009 the near trees on the crest get only a light veil (9 % at
 100 m). The fade-out on the climb after the lake (1100-1140) is unchanged: the camera looks uphill into the forest
-there, the lake lies behind (mirror only), and the drop from 0.0015 over 240 m shows no jump.
-Density by day: 0.0025 (the first version) was too strong for the author; 0.0015 gives the forest and the lake a light
-veil. The evening (T, 0.0035) was right and is unchanged. Earlier tries: 0.005 and 0.003 made the forest across the
+there, the lake lies behind (mirror only), and the drop from 0.0009 over 240 m shows no jump.
+Density by day: 0.0025 (the first version) was too strong for the author; 0.0015 (the second) was still too much mist by day
+after the horizon fog was raised (the author's drive, 2026-12-10); 0.0009 gives the forest and the lake a light veil. The evening (T, 0.0035) was right and is unchanged. Earlier tries: 0.005 and 0.003 made the forest across the
 road a pale wall against the blue sky. Colour: the auto colour is the dark forest band of the skyline (#17293b), which
 gives a dark fog; a silvery (0.6, 0.66, 0.72) and (0.52, 0.6, 0.7) stood lighter than the blue sky behind the fogged
 tree tops (a hard silhouette); the bluer, darker (0.45, 0.53, 0.64) is near the sky at the skyline as shown (0.30 ...
@@ -1435,7 +1435,7 @@ tree tops (a hard silhouette); the bluer, darker (0.45, 0.53, 0.64) is near the 
 T colour: measured on screen at segment 900 (`--haze=0`): the painted treeline at the skyline (0.16, 0.16, 0.13), the
 mountain / cloud band above it (0.21 ... 0.27); (0.2, 0.19, 0.17) lies between, so the far forest merges with the
 skyline (like TR3 T).
-Picture luma (chase view, standing, above the HUD bar), no fog -> now (first version 0.0025 from 640 in brackets):
+Picture luma (chase view, standing, above the HUD bar), no fog -> 0.0015 (first version 0.0025 from 640 in brackets):
 crest 590 0.253 -> 0.299 (0.253), 550 0.246 -> 0.256 (0.246), bridge 725 0.231 -> 0.269 (0.281), 900 0.238 -> 0.290
 (0.307); T crest 590 0.231 -> 0.242. Edges: from the crest the fogged far forest and the bridge lie as a soft blue band
 in front of the painted horizon (then horizon fog 0.41), no hard edge at the treeline; looking over the lake (first
@@ -1450,6 +1450,12 @@ of the road, luma): std 0.061 → 0.012, mean 0.44 → 0.48; T 650 std 0.028 →
 same as before (550: luma within 0.01). A height-dependent amount (by elevation) was not needed. Tested and dropped:
 volumetric fog (FogVolume / environment volumetric fog over the lake): its range is about 200 m, it darkens the
 distance and does nothing at the horizon. Single fog banks at the bridge remain a possible, purely cosmetic extra.
+Day density 0.0015 → 0.0009 (2026-12-10, after the author's drive: the horizon matched the scenery, but too much mist
+by day overall; T unchanged). The horizon amount follows the density (1100 m: 0.81 → 0.63), and the far 3D scenery
+gets less too (0.8 ... 3 km: 51 ... 93 %), so `dist` stays: no new step at the skyline. Skyline strip at 650 (luma,
+350 m / 0.0015 → 1100 m / 0.0015 → 1100 m / 0.0009): std 0.061 → 0.012 → 0.020, largest row step 0.022 → 0.002 →
+0.005; at 0.001 (tried) std 0.018. Picture luma (wide crop, 1100 m / 0.0015 → 0.0009): 590 0.313 → 0.300, 650
+0.338 → 0.323, 725 0.294 → 0.283, 900 0.305 → 0.290.
 
 ### 3.6 Texture variants (T) per track
 

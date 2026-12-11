@@ -71,14 +71,14 @@ const AMBIENT_ENERGY := 0.4
 ## over 90 segments from the forest hollow (500) up the climb, and out on the climb after the lake to about 1140.
 ## Own colour: the auto colour is the dark forest band of the skyline (dark blue-green: a dark fog).
 const AL2_FOG_ZONES := [
-	{"from": 590, "to": 1100, "haze": 0.0015, "fade_in": 90, "fade_out": 40, "color": Color(0.45, 0.53, 0.64)},
+	{"from": 590, "to": 1100, "haze": 0.0009, "fade_in": 90, "fade_out": 40, "color": Color(0.45, 0.53, 0.64)},
 ]
 ## AL2 T / AL22 T (evening): the same range denser, in the dark colour of the T picture's treeline.
 const AL2_T_FOG_ZONES := [
 	{"from": 590, "to": 1100, "haze": 0.0035, "fade_in": 90, "fade_out": 40, "color": Color(0.2, 0.19, 0.17)},
 ]
 ## Horizon fog 1100 m / 0.85 (was 350 / 0.6): the 3D distance seen over the lake (far shore, hills, bridge, 0.8-3 km)
-## gets 70-99 % fog, the painted horizon got only 0.41, a visible step at the skyline; now day 0.81, T 0.85.
+## gets 70-99 % fog, the painted horizon got only 0.41, a visible step at the skyline; now day 0.63 (zone 0.0009), T 0.85.
 const AL2_HORIZON_FOG := {"dist": 1100.0, "max": 0.85, "fall": 25.0}
 const LIGHT_SCENE := {
 	"AL1": {"haze": 0.0}, "AL3": {"haze": 0.0},

@@ -115,7 +115,7 @@ func _initialize() -> void:
 		var za: Array = la.get("fog_zones", []); var zb: Array = lb.get("fog_zones", [])
 		_expect(za.size() == 1 and float(la.get("haze", -1.0)) == 0.0 and float(lb.get("haze", -1.0)) == 0.0, "%s: want one zone over haze 0" % nm)
 		if za.is_empty(): continue
-		var want := 0.0015 if v == "" else 0.0035
+		var want := 0.0009 if v == "" else 0.0035
 		var zc: Color = (za[0] as Dictionary).color; var cc := Color.WHITE
 		for p in [[0.0, 0.0], [300.0, 0.0], [450.0, 0.0], [500.0, 0.0], [1140.0, 0.0], [1500.0, 0.0], [2132.0, 0.0], [2311.0, 0.0],
 				[590.0, want], [600.0, want], [640.0, want], [724.0, want], [811.0, want], [900.0, want], [1020.0, want], [1100.0, want]]:
@@ -278,13 +278,13 @@ func _initialize() -> void:
 		for p: Array in pts.get(t, []):
 			sl.set_fog_pos(p[0], cnt, cl)
 			var fa := float(hm.get_shader_parameter("fog_amount"))
-			# full amount in the dense zones: the max, or below it where the zone is thin (AL2 0.0015 over haze 0 at 1100 m: 0.81; T 0.85)
+			# full amount in the dense zones: the max, or below it where the zone is thin (AL2 0.0009 over haze 0 at 1100 m: 0.63; T 0.85)
 			var dz: float = SceneLight.zone_haze(zones, th, Color.WHITE, p[0], cnt, cl)[0]
 			var full := minf(mx, 1.0 - exp(-(dz - th) * float(hf.dist)))
 			if p[1]: _expect(absf(fa - full) < 1e-6 and fa > 0.3, "%s: horizon fog %f at %.0f, want %f (max %f)" % [key, fa, p[0], full, mx])
 			else: _expect(fa == 0.0, "%s: horizon fog %f at %.0f, want 0 (no zone mist)" % [key, fa, p[0]])
-			if p[1] and t.begins_with("AL2"):   # the tuned values: day 0.81, T 0.85 (the max)
-				_expect(absf(fa - (0.85 if v == "T" else 0.808)) < 0.005, "%s: horizon fog %f at %.0f, want 0.81 / T 0.85" % [key, fa, p[0]])
+			if p[1] and t.begins_with("AL2"):   # the tuned values: day 0.63, T 0.85 (the max)
+				_expect(absf(fa - (0.85 if v == "T" else 0.628)) < 0.005, "%s: horizon fog %f at %.0f, want 0.63 / T 0.85" % [key, fa, p[0]])
 		sl.set_fog_pos(pts[t][0][0], cnt, cl)
 		var hc: Color = hm.get_shader_parameter("fog_color")
 		_expect(absf(hc.r - sl.env.fog_light_color.r) < 0.003 and absf(hc.b - sl.env.fog_light_color.b) < 0.003,
