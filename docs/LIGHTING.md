@@ -56,7 +56,7 @@ panel rows) is `scene_light.gd` (`SceneLight`, main.gd `scene_light`), the track
                  (shadow_caster_mask = car layer; TrackLights.car_shadows, fades over SHADOW_FADE_TIME)
    ▼
  post            SceneLight.apply_post(): haze = exponential depth fog (density LS.haze, or LS.fog_zones at the
-                 camera's segment, × "Haze"; colour = horizon skyline or LS.haze_color, sky not fogged); bloom =
+                 camera's segment, × "Haze"; colour = horizon skyline or LS.haze_color; the sky only by LS.horizon_fog); bloom =
                  glow of everything above GLOW_HDR_THRESHOLD (intensity GLOW_INTENSITY × LS.bloom × "Bloom"),
                  then the linear tonemapper (exposure 1)
    ▼
@@ -398,7 +398,8 @@ post-processing in probes).
     density    = LIGHT_SCENE.haze (HAZE_DEFAULT 0.0006; 0 on the test ground) × "Haze" (haze_k, 0 ... 3)
     colour     = LIGHT_SCENE.haze_color, else the horizon picture's skyline colour (horizon_haze_color: mean of the
                  rows HAZE_SAMPLE_ABOVE (6) above to HAZE_SAMPLE_BELOW (2) below the row at elevation 0, whole width)
-    fog_sky_affect 0 (the horizon picture is never fogged), fog_light_energy 1, no sun scatter, no aerial
+    fog_sky_affect 0 (Godot's fog never touches the horizon picture; only "Horizon fog" below mixes it, in the
+    sky shader), fog_light_energy 1, no sun scatter, no aerial
     perspective, no height fog
 
 Opacity at 0.0006 (day default): 6 % at 100 m, 26 % at 500 m; TR3 0.004: 33 % at 100 m, 70 % at 300 m; TR4 0.0025:
@@ -441,7 +442,7 @@ about 60 m would leave the upper forest clear, one at 100 m would fog the platea
 the fogged point, not the camera's, so it would add a different look (mist lying in the valley seen from the
 heights, mountain tops clear above it from below); possible later as a complement, not as a replacement.
 
-**Zone light** (2026-12-10, TR3 only): the scene light can follow a fog zone too, so the misty forest is a bit darker
+**Zone light** (2026-12-10, TR3; CL3 since 2026-12-11, section 3.5 "CL3 zone fog"): the scene light can follow a fog zone too, so the misty forest is a bit darker
 than the heights. LIGHT_SCENE `"zone_light": {"from", "to", "fade", "fade_in", "fade_out", "light": <factor>}`: its
 own stretch of road with the same fields and ramps as a fog zone (or the short form `{"zone": <index in fog_zones>,
 "light"}`, which takes that fog zone's range); per frame in `apply_haze` (same camera place as the fog):
@@ -476,6 +477,30 @@ was not too flat in itself, only too late and too long. History (2026-12-10): fi
 zone to segment 10: the village 8 ... 10 % darker, too dark for the author), then 860-945 with fade_out 35 (full
 light only from 980: "half through the village before it gets lighter"), now 860-928 / 22. Rejected factors: 0.75 (-19 % at 900) and
 0.65 (-26 %, gloomy); the author asked for "a bit darker, not gloomy".
+
+**Horizon fog** (2026-12-11, TR3 and CL3 with their variants): the painted horizon is a sky shader (main.gd
+`HORIZON_SHADER`), and `fog_sky_affect` 0 keeps it out of Godot's fog, so in a dense fog zone the fogged scenery ended
+against a clear, sharp picture. LIGHT_SCENE `"horizon_fog"` {`dist`, `max`, `fall`} mixes the picture towards the
+current haze colour (zone colour and zone light included, the colour the 3D fog has):
+
+    amount = min(max, 1 - exp(-(density - track haze) × dist))   density at the camera (fog zones, × "Haze")
+    sky    = mix(picture, haze colour, amount × (1 - smoothstep(0°, fall, elevation)))
+
+Only the zones' extra mist counts (density minus the entry's own `haze`), so the thin default haze outside the zones
+leaves the horizon as before; "Haze" 0 turns it off. Full amount at and below eye level (the skyline and the bottom
+fill), fading out over `fall` degrees above it. `SceneLight.apply_horizon_fog` (from `apply_haze`, i.e. per frame via
+`set_fog_pos`) sets the shader's `fog_amount`, `fog_color`, `fog_fall` when they change; at `fog_amount` 0 the shader
+skips the mix (bit-exact with the plain picture), so tracks without the entry are unchanged. A variant inherits the
+track's entry. Values: TR3 and CL3 `dist` 350, `max` 0.6, `fall` 15. Uncapped amounts: TR3 valley 0.010
+over the track's 0.004 → 0.88, the heights (0.0018, below the track's haze) → 0; CL3 over the default 0.0006: coast
+0.004 → 0.70, lighthouse 0.009 → 0.95, forest 0.0035 → 0.64; so `max` 0.6 holds inside all zones, and the amount
+ramps with the zones' fades.
+Side effects: the sky is the environment's radiance (`reflected_light_source` background), so the car coat's
+reflection and the cockpit probe's sky see the fogged picture too, and the mirror environments (duplicates sharing the
+same Sky) show it as well. The ambient is a fixed colour (`AMBIENT_SOURCE_COLOR`), so it does not change; picture luma
+at the test spots: road unchanged (≤ 0.1 %), the sky part CL3 T 1430 +7.7 %, CL3 1250 +0.6 %, TR3 900 -1.0 %, TR3 990
+-0.3 %, TR3 T 990 -3.4 %. Cost: no measurable FPS change (TR3 and CL3, standing and driving, within ±1 %; the sky's
+radiance cubemap is re-rendered only when a uniform changes). Check: `verify/fog_zones.gd` section 6.
 
 **Volumetric fog** (2026-12-10, TR3 only): Godot's froxel fog (`Environment.volumetric_fog_*`, Forward+) around the
 camera, so the street lamps stand in glowing bells of mist. LIGHT_SCENE `"vol_fog"` (fields and defaults:
@@ -850,6 +875,58 @@ light's own layers (with the probe layers alone only the ambient arrived), so tr
 probe box would be drawn (only possible with the car inside a wall); the `"cockpit"` values and COCKPIT_DARK are
 untuned guesses.
 
+### 1.10 Lighthouse beam (lighthouse.gd, 2026-12-11, CL3 and CL3 T)
+
+Reloaded only: the game's lighthouse (CL3 prop 762 at node 1382, model 0 'fron', 30 vertices, one material) is static,
+without a beam, its lantern panes painted with the sky. `Lighthouse` (built by main.gd `_build_lighthouse` only when
+`SceneLight.light_scene` has `"lighthouse"`; no node at all on other tracks) turns two beams back to back about the
+tower's vertical axis:
+
+- **Lantern position from the model:** `Lighthouse.find_lantern` takes the prop's triangles whose UV covers the centre of
+  the lantern windows' UV box (`window`, the box of lights/emissive_CL3.json: u 0.27 ... 0.68, v 0.09 ... 0.19) and
+  interpolates the painted point (height); x / z = the mean of the lantern faces' vertices (the axis). CL3: Reloaded
+  (-304.6, -303.0, 6489.4), 38.3 m above the prop's base (prop height 42.6 m), about 28 m above the road at 1300 and
+  36 m at 1350.
+- **Rotation:** heading = 360° × time / `period` (game clock from the track load; 0 = +z, growing towards -x like the
+  horizon's heading); `--beamangle=<deg>` holds it at a heading (screenshots, checks).
+- **Visible beam:** one mesh of two cones (+x and -x, radius `BEAM_R0` 1.8 m at the lantern to `radius` at `length`),
+  `BEAM_SHADER`: unshaded, additive, both faces (half each), no depth write, depth test on, `fog_disabled`. Brightness =
+  colour × `energy` × radial (1 - q², q = the view ray's closest distance to the beam axis / the cone's radius there:
+  ∝ the chord through the cone, soft to 0 at its rim, also seen end-on) × (1 - along)² (fades to the tip) × exp(-haze density ×
+  `fog_fade` × distance to the camera) × a soft fade into the depth buffer over 8 m (no hard line where it meets hills)
+  × a near fade 3 ... 25 m (the camera inside the beam). Godot's fog is off for it on purpose: on an additive material
+  it would add the fog colour; the own exp() keeps the beam visible in the mist and lets it fade with distance.
+- **Flash:** a camera-facing glow (`FLASH_SHADER`, 4 m in front of the lantern, `flash_size` across, depth test on)
+  of brightness `flash` × smoothstep(cos `flash_deg`, 1, |beam · direction to the camera|) (horizontal), × the same
+  fog fade; per view, so the mirror sees its own. The faint lantern glow of lights/emissive_CL3.json (0.8) stays as the base.
+- **Light on the ground:** one SpotLight3D per beam, no shadow, no specular, no volumetric fog energy, `spot_range`,
+  `spot_angle`, aimed `spot_tilt` below the beam (the cone's centre meets flat ground about 90 m out); own nodes, the
+  pool lights are untouched.
+- **Switch:** panel "Lighthouse beam" (Scenery & rendering, at once, no reload), `--nobeam`. In the mirror and the
+  car's scenery probe it shows like any scenery.
+
+Values (`LIGHT_SCENE` "lighthouse", the rest from `Lighthouse.DEFAULTS`: period 8 s, colour (1.0, 0.95, 0.8), length
+600 m, radius 30 m, flash_deg 15, fog_fade 0.35, spot_range 150 m, spot_angle 12°, spot_tilt 22°, flash_size 14 m):
+
+| | energy | spot_energy | flash |
+| --- | --- | --- | --- |
+| CL3 (day: subtle) | 0.5 | 15 | 2 |
+| CL3 T (evening: clear) | 0.85 | 40 | 4 |
+
+Wider cone (2026-12-11, the author after driving it: "the cone could be a bit wider"): radius 18 -> 30 m at the end,
+1.2 -> 1.8 m at the lantern. The first version's rim term (|N·V|², per face) made the wider cone fade out where it is
+seen at a grazing angle (CL3 1350, beam 200°: almost gone), so the profile became the radial chord above; energy
+0.35 / 0.6 -> 0.5 / 0.85 keeps the core about as bright as before (CL3 T 1330: column peak 141 vs 155 of 255, 1400: 147 vs 145).
+
+The spot energies look large because Godot's spot falls off as 1 / d (attenuation 1) inside its window: at about
+100 m it adds a few per cent to the road (CL3 T 1350, beam towards the camera: road luma +3 %).
+What shows where (screenshots 2026-12-11): from the road the tower is hidden by the crest until about 1290 and so is
+the beam (1250, 706 m: nothing, not even a glow above the crest; the beam's 600 m end does not reach); at 1300 (400 m)
+by day a faint pale band in the mist; at 1350 (110 m) the flash at the lantern is clear when a beam faces the
+camera; at CL3 T 1350 / 1400 the beams cross the sky as soft warm bands. At 1450 the tower is behind the camera.
+Cost: not measurable here (with and without the beam both at the 120 fps cap of the test runs, 8.33 ms).
+Check: `verify/lighthouse.gd`.
+
 ## 2. Every knob
 
 Columns: where (file, identifier, line), default, range, effect, interactions, how to change, how to check.
@@ -986,9 +1063,11 @@ Values per track: section 3.3.
 | Zone from / to | `fog_zones[i].from`, `.to` | - | segment 0 ... count-1; from > to wraps on a closed track | full zone density from ... to (inclusive) | - | table | - |
 | Zone density | `fog_zones[i].haze` | - (missing = the track's haze) | ≥ 0 per m | density inside the zone | × "Haze" | table | "Haze" label ("zone") |
 | Zone fade | `fog_zones[i].fade`, `.fade_in`, `.fade_out`, `FOG_ZONE_FADE_DEFAULT` | 30 segments (in / out = fade) | ≥ 0 (0 = hard step) | smoothstep blend before `from` (in) and after `to` (out) | about 6 m per segment on TR3 | table | `verify/fog_zones.gd` (continuity) |
-| Zone light | `LIGHT_SCENE.zone_light` {`from`, `to`, `fade_in`, `fade_out` (or `zone`), `light`}, `zone_light_factor`, `apply_light_energy` | none (factor 1) (TR3 860-928, fade_in 90, fade_out 22, × 0.8; TR3 T × 0.85) | factor > 0 (< 1 darker) | sun + ambient energy and the haze colour × lerp(1, light, zone weight) | after Brightness / contrast (ratio kept); lamps, cars, horizon not scaled | table | `verify/fog_zones.gd` section 5, picture luma |
+| Zone light | `LIGHT_SCENE.zone_light` {`from`, `to`, `fade_in`, `fade_out` (or `zone`), `light`}, `zone_light_factor`, `apply_light_energy` | none (factor 1) (TR3 860-928, fade_in 90, fade_out 22, × 0.8; TR3 T × 0.85; CL3 430-610, fade_in 40, fade_out 20, × 0.85, CL3 T × 0.92) | factor > 0 (< 1 darker) | sun + ambient energy and the haze colour × lerp(1, light, zone weight) | after Brightness / contrast (ratio kept); lamps, cars, horizon not scaled | table | `verify/fog_zones.gd` section 5, picture luma |
 | Zone colour | `fog_zones[i].color` | none (keeps the track's colour) | Color (sRGB) | fog colour inside the zone, blended like the density | must suit the horizon at the skyline | table | screenshot towards the horizon |
-| Fog settings | `build` | exponential, `fog_sky_affect` 0, sun scatter 0, aerial perspective 0, height density 0, light energy 1; sun `light_volumetric_fog_energy` 0 | - | horizon picture never fogged | - | code | - |
+| Fog settings | `build` | exponential, `fog_sky_affect` 0, sun scatter 0, aerial perspective 0, height density 0, light energy 1; sun `light_volumetric_fog_energy` 0 | - | Godot's fog never touches the horizon picture (see Horizon fog) | - | code | - |
+| Horizon fog | `LIGHT_SCENE.horizon_fog` {`dist`, `max`, `fall`}, `horizon_fog_amount`, `apply_horizon_fog`, main.gd `HORIZON_SHADER` | off (TR3, CL3 and their variants: 350 m, 0.6, 15°) | dist > 0 m, max 0 ... 1, fall > 0° | the horizon picture mixed towards the haze colour in the fog zones, below and just above the skyline | only the zones' extra density counts; also in coat reflections, cockpit probe, mirror | table | `verify/fog_zones.gd` section 6, screenshot towards the horizon |
+| Lighthouse beam | `LIGHT_SCENE.lighthouse` {`period`, `color`, `length`, `radius`, `energy`, `spot_energy`, `flash`, `flash_deg`, `fog_fade`, `spot_range`, `spot_angle`, `spot_tilt`, `flash_size`, `material`, `window`}, `Lighthouse.DEFAULTS`, panel "Lighthouse beam", `--nobeam`, `--beamangle=<deg>` | off (CL3 0.5 / 15 / 2, CL3 T 0.85 / 40 / 4) | energy ≥ 0, period > 0 s | two rotating beams, the lantern flash, two spots on the ground (1.10) | its own fog fade (Godot's fog off on it); a variant entry replaces the track's whole entry | table | `verify/lighthouse.gd`, screenshot `--beamangle` |
 | Volumetric fog | `LIGHT_SCENE.vol_fog`, `VOL_FOG_DEFAULTS`, `vol_density`, `apply_vol_settings` | off (only TR3, TR3 T; R inherits TR3's) | fields below | froxel fog near the camera, lamps glow in it (1.6 "Volumetric fog") | on top of the haze; mirror never | table | `verify/fog_zones.gd` section 4, screenshot `--volfog=0` vs 1 |
 | Vol. zone / density | `vol_fog.zone`, `.density` | -1, 0 (TR3: 1, 0.004) | zone index or -1; density ≥ 0 per m | density × that zone's weight | × "Volumetric fog" | table | label shows the density |
 | Vol. look | `vol_fog.albedo`, `.emission`, `.emission_energy`, `.anisotropy`, `.length`, `.detail_spread`, `.ambient_inject`, `.temporal` | white, black, 0, 0.2, 64 m, 2, 0, 0.9 (TR3: anisotropy 0.3, length 200, ambient_inject 0.2) | Godot's ranges | colour of the mist, forward scattering, reach, froxel spread, ambient lighting of the mist, temporal smoothing | length: beyond it only the haze, bells clipped there (see the bell fade); same froxel count over a longer length: coarser far slices; temporal: smoother, can ghost | table | screenshot |
@@ -1222,7 +1301,8 @@ Bloom: `GLOW_INTENSITY` 0.8 on every track (no `bloom` entry yet). Haze density 
 |---|---|---|---|---|
 | AL1, AL2, AL22, AL3 | 0 | - | (#174715, #17293b, #17293b, #3a4b6e) | skyline = dark forest / lake band: haze would only darken the distance |
 | CY1, TR2 | 0 | - | (#4e5724, #374a17) | dark green ground band |
-| CL1, CL2, CL3 | 0.0006 | 6 % / 26 % | #8999ae, #8a8478, #beab80 | default |
+| CL1, CL2 | 0.0006 | 6 % / 26 % | #8999ae, #8a8478 | default |
+| CL3 | 0.0006 + zones: forest 0.0035, coast 0.004, lighthouse 0.009 | forest 30 % / 83 %, coast 33 % / 86 %, lighthouse 59 % / 99 % | #beab80 (sampled); forest zone (0.34, 0.35, 0.30) | redwood mist, sea mist on the coast; zone fog below |
 | CY2, CY3 | 0.0006 | 6 % / 26 % | #707478, #77706e | default |
 | TR1, TR5 | 0.0006 | 6 % / 26 % | #df781f, #dd9457 (desert) | default, dusty |
 | TR6, TR7 | 0.0006 | 6 % / 26 % | #9a8580, #484b4e | default |
@@ -1265,6 +1345,52 @@ of it (a visible edge, screenshot 2026-12-10 segment 990). Since 2026-12-10 TR3 
 the price is a darker mist overall (it reads more as dusk than as white fog). Not compared with the game; TR3 by day
 keeps the sampled colour. TR3 by day: no edge at 0.010 (segments 990, 1010:
 the far scenery fades into the grey under the lighter clouds).
+
+CL3 zone fog (2026-12-11, from the exploration and screenshots; 1840 nodes, open, about 6 m per segment, finish at
+1661):
+
+| Segments | What | Fog |
+|---|---|---|
+| 0-250 | descent on the rock road | 0.0006 (track default) |
+| 380-430 | the redwoods begin (open at 380, under the roof at 430) | forest zone fades in 368-428; zone light 390-430 |
+| 428-635 | redwood forest with a roof (from about 350 / 470 on both sides); the exit in view from about 610, open at 640 | forest zone 0.0035, colour (0.34, 0.35, 0.30); zone light × 0.75 430-610, back to 1 by 630 |
+| 635-685 | open country after the forest | forest zone fades out (to the track's 0.0006) |
+| 700-1050 | long descent, beach and the painted sea on the right from 800 | 0.0006; coast zone fades in 1000-1075 |
+| 1050-1250 | town on the coast; the lighthouse (prop at node 1382) almost straight ahead, but hidden behind the hill crest (1250: not visible) | coast 0.004 |
+| 1300-1450 | stone wall on the left; the lighthouse comes out of the mist: hardly there at 1300 (400 m), a pale silhouette at 1320, recognisable but deep in the mist at 1350 (110 m), passed at about 1375 | core 0.009 (fades 1260-1300 and 1450-1490) |
+| 1450-1839 | coast, town 1350-1450, finish 1661, sea on both sides from 1650 | coast 0.004 |
+
+Zones (in this order): `{from 428, to 635, haze 0.0035, fade_in 60, fade_out 50, color (0.34, 0.35, 0.30)}`,
+`{from 1075, to 1839, haze 0.004, fade_in 75}`, `{from 1300, to 1450, haze 0.009, fade 40}`; zone light `{from 430,
+to 610, fade_in 40, fade_out 20, light 0.75}`. CL3 T (evening) has its own list, the same ranges denser: forest 0.0055
+with colour (0.25, 0.18, 0.13), coast 0.0056, core 0.0126 (× 1.4), its `haze_color` (0.55, 0.4, 0.28) on the coast, zone light
+0.85 (the evening is dark already).
+Forest: the sampled sand yellow made the mist under the dark roof a bright wall (picture +45 % at 500, CL3 T +53 %
+with its brown); a darker grey (0.30, 0.31, 0.27) hid the mist entirely (-10 %); (0.46, 0.46, 0.39) (T: 0.6 × its
+brown) shows a soft mist in depth while the near road gets a little darker. Light 0.85 and 0.9 compared at 500 (0.9:
++52 %, 0.85: +45 % with the sand colour, hardly different); 0.85 kept with the forest colour. The forest's roof shadow
+is already dark, so the mist lightens the distance (the canopy, the trunks far ahead) more than the light factor
+darkens: picture against the look before (standing): 380 +1.9 %, 430 +9.3 % (road -3.0 %), 500 +10.7 % (road -1.5 %),
+620 +15.8 % (the exit, road +3.3 %), 640 +3.6 %, 660 +2.2 %; CL3 T 500 +17 % (road +1 %). That was the first
+version (colour (0.46, 0.46, 0.39), 0.004, light 0.85; T (0.33, 0.24, 0.17), 0.92); the author: "the forest can be
+darker still". Now (2026-12-11) a darker colour, a little less density and a lower light, so the forest is darker
+than without its mist and the mist still shows as depth: tried A (0.38, 0.38, 0.32), 0.004, light 0.8 (T (0.28,
+0.20, 0.14), 0.88): 500 -5.2 %, 620 +1.8 %, T 500 +3.2 %, not enough; B (kept) (0.34, 0.35, 0.30), 0.0035, light 0.75
+(T (0.25, 0.18, 0.13), 0.0055, 0.85): against no forest mist 380 +1.4 %, 430 -15.8 %, 500 -15.6 % (road -13.5 %),
+620 -6.9 % (the exit), 640 -0.7 %, 660 +0.9 %; T 500 -4.2 % (road -7.5 %). Coast: 1050 +4.7 %, 1250
++3.4 %, 1350 +12.6 % (core) with the first coast values 0.003 / 0.005.
+Coast denser (2026-12-11, the author: "the lighthouse can be mistier"): coast 0.003 -> 0.004, core 0.005 -> 0.009
+(T 0.004 / 0.007 -> 0.0056 / 0.0126). Tried coast 0.0045: the same look, a little more of the flat fogged backdrop
+at 1700, so 0.004. Picture against the first values: 1050 +1.5 %, 1250 +1.1 %, 1350 +6.4 %, 1400 +4.8 %, 1700
++1.2 %, CL3 T 1350 +7.7 %. Edges: the fogged 3D backdrop left of the road at 1700 (a flat sand-coloured mesa against
+the painted sky) was already there at 0.003 and is only a little stronger; the fogged 3D sea against the painted
+sea (1050, 1400) shows no disturbing edge. The sand colour is kept: the denser mist reads as warm coastal haze.
+Colour: the sampled sand yellow #beab80 of the sea line kept (the sea mist reads as warm, dusty coastal haze with
+the yellow band of the horizon picture; no grey zone colour needed). The fogged 3D sea (right from 800, both sides
+from 1650) against the unfogged painted sea of the horizon: no disturbing edge at 0.003 (1050) and in the core
+(1350, 1400). Visibility of the lighthouse: terrain hides it until about 1290 whatever the density (1050: 1.9 km,
+1250: behind the crest); so the density before 1300 only sets the coast's mood, and the core (0.009: about 63 % fog
+at 110 m) still lets the tower read as a misty silhouette at 1350. Not compared with the game.
 
 ### 3.6 Texture variants (T) per track
 
@@ -1318,6 +1444,14 @@ and AL2 / AL22 T (the glow is centred near 93°). The other standard pictures sh
 (`HORIZON_RING_LO`), the open roads with the picture's centre row (CL3 T: 0, the standard row 64 is used).
 
 ## 4. Known limits and open points
+- **Lighthouse beam (2026-12-11):** a cone mesh, not volumetric: it has no shadow of the tower or the hills inside it
+  (the depth fade only softens where it meets them), it looks the same from every side, and seen end-on it shrinks to a
+  disc around the flash. It is hidden from the road until about 1290 like the tower. The spots light the ground only
+  faintly. Values not checked in the game yet.
+- **Horizon fog is per camera, not per direction (2026-12-11):** the amount follows the density at the camera, the
+  same all round; looking from the clear heights down into a misty valley the horizon stays clear, from inside the
+  mist it is fogged in every direction. The mix is a flat colour blend, so a sun or bright clouds painted low in the
+  picture (CL3 T evening) lose contrast below `fall` (15°) too. Values not checked in the game yet.
 - **CY2 big tunnel untuned (2026-12-07):** `"tunnel_ambient"` 0.5 and the lamps' gain 2.5 (class `tunnel_wall`) are
   first guesses; at seg 717 the difference to before is modest (darker walls, brighter lamp pools; the road stays
   fairly bright, the car shadows from the lamps are faint). Knobs: `LIGHT_SCENE["CY2"]["tunnel_ambient"]`, `gain` in
@@ -1389,7 +1523,8 @@ and AL2 / AL22 T (the glow is centred near 93°). The other standard pictures sh
 - **Missing light sources:** AL1's locomotive headlight (steam, skipped; TODO.md "Light sources at street lamps").
   TR4's Pawn Brokers shops have no pool light (behind the embankment, 30 ... 41 m from the road: glow only); the
   furnace, ladle, antenna, TR1's fuel pumps and CL3's lighthouse only glow (GRAPHICS.md "Foundry, chevrons, LED sign
-  and other glowing props"). CL3's lighthouse is static and unlit in the game (no beam): only a faint lantern glow.
+  and other glowing props"). CL3's lighthouse is static and unlit in the game (no beam); Reloaded keeps a faint lantern glow and adds a rotating
+  beam of its own (1.10 "Lighthouse beam").
 - **Untuned:** `LIGHT_SCENE` TR3 / TR4 are guesses; class energies, gains, emissive strengths, `size` / `radiance`,
   `LIGHT_MIN_ALPHA`, `TUNNEL_LOOK`, `COAT_*` wait for in-game tuning (TODO.md).
 - **Sun direction** is per scene (`sun_rot`); the standard tracks use the default (-50, 30, 0) except TR3 and TR5

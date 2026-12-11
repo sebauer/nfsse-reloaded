@@ -67,6 +67,19 @@ const AMBIENT_ENERGY := 0.4
 const LIGHT_SCENE := {
 	"AL1": {"haze": 0.0}, "AL2": {"haze": 0.0}, "AL22": {"haze": 0.0}, "AL3": {"haze": 0.0},
 	"CY1": {"haze": 0.0}, "TR2": {"haze": 0.0},
+	# CL3 zone fog (docs/LIGHTING.md 3.5 "CL3 zone fog"): sea mist on the coast from the end of the long descent
+	# (in over 1000-1075) to the end, denser around the lighthouse (stone wall 1300-1449, lighthouse at 1382)
+	"CL3": {"fog_zones": [
+			{"from": 428, "to": 635, "haze": 0.0035, "fade_in": 60, "fade_out": 50, "color": Color(0.34, 0.35, 0.3)},   # light mist in the redwood forest
+			{"from": 1075, "to": 1839, "haze": 0.004, "fade_in": 75},
+			{"from": 1300, "to": 1450, "haze": 0.009, "fade": 40},
+		],
+		# the forest darker (with the forest mist's dark colour: picture -16 % at 500 against no forest mist): in over
+		# 390-430 (the roof starts), full to 610, back to 1 by 630 (the exit is in view from about 610, open at 640)
+		"zone_light": {"from": 430, "to": 610, "fade_in": 40, "fade_out": 20, "light": 0.75},
+		"horizon_fog": {"dist": 350.0, "max": 0.6, "fall": 15.0},   # the painted horizon in the sea mist; T inherits it
+		# Reloaded: the lighthouse (prop 762, node 1382) turns two beams (Lighthouse, docs/LIGHTING.md 1.10); subtle by day
+		"lighthouse": {"energy": 0.5, "spot_energy": 15.0, "flash": 2.0}},
 	"CY2": {"tunnel_ambient": 0.5},          # first guess, untuned: the big tunnel (592-767) darker, its lamps carry it
 	"TR3": {"ambient": 0.75, "sun": 1.0, "haze": 0.004, "dark": true, "cockpit": 0.6,      # light guess, untuned; misty ("enchanted")
 		"sun_rot": Vector3(-50, -180, 0),    # sun rays at the picture's right edge (mirrored: heading 180)
@@ -91,7 +104,9 @@ const LIGHT_SCENE := {
 		# darker forest (zone light): from the hairpin like the valley mist (770-860), full to 928 (the first houses and
 		# open sky come into view about 930-935), back to 1 over 22 segments so the village is at full light from 950
 		# (the last lamps stand about 945-950; the mist stays)
-		"zone_light": {"from": 860, "to": 928, "fade_in": 90, "fade_out": 22, "light": 0.8}},
+		"zone_light": {"from": 860, "to": 928, "fade_in": 90, "fade_out": 22, "light": 0.8},
+		# the painted horizon in the mist too (horizon_fog_amount); T and R inherit it
+		"horizon_fog": {"dist": 350.0, "max": 0.6, "fall": 15.0}},
 	"TR5": {"sun_rot": Vector3(-35, 0, 0)},  # the sun disc at x = 0 (mirrored: whole at heading 0, drawn at 22°); 35° = compromise between the drawn sun and brightness
 	"TR4": {"ambient": 0.6, "sun": 1.0, "haze": 0.0025, "haze_color": Color(0.11, 0.12, 0.15), "dark": true, "cockpit": 0.3},   # light guess, untuned; night city haze
 	"TR7": {"dark": true, "cockpit": 0.65},
@@ -108,7 +123,14 @@ const LIGHT_SCENE := {
 	"CL1/T": {"preset": "evening", "dark": true, "head": 0.5, "sun_rot": Vector3(-18, -65, 0), "sun_color": Color(1.0, 0.99, 0.6),
 		"haze_color": Color(0.62, 0.42, 0.38)},
 	"CL2/T": {"preset": "evening", "dark": true, "head": 0.5, "sun_rot": Vector3(-6, -44, 0), "haze_color": Color(0.6, 0.48, 0.38)},
-	"CL3/T": {"preset": "evening", "dark": true, "head": 0.5, "sun_rot": Vector3(-6, 0, 0), "haze_color": Color(0.55, 0.4, 0.28)},
+	"CL3/T": {"preset": "evening", "dark": true, "head": 0.5, "sun_rot": Vector3(-6, 0, 0), "haze_color": Color(0.55, 0.4, 0.28),
+		"fog_zones": [   # CL3's zones, denser in the evening
+			{"from": 428, "to": 635, "haze": 0.0055, "fade_in": 60, "fade_out": 50, "color": Color(0.25, 0.18, 0.13)},
+			{"from": 1075, "to": 1839, "haze": 0.0056, "fade_in": 75},
+			{"from": 1300, "to": 1450, "haze": 0.0126, "fade": 40},
+		],
+		"zone_light": {"from": 430, "to": 610, "fade_in": 40, "fade_out": 20, "light": 0.85},   # the evening is dark already
+		"lighthouse": {"energy": 0.85, "spot_energy": 40.0, "flash": 4.0}},   # clear in the evening (replaces CL3's)
 	"CY1/T": {"preset": "evening", "dark": true, "head": 0.5, "sun_rot": Vector3(-20, -153, 0), "sun_color": Color(1.0, 0.99, 0.73)},
 	"CY2/T": {"preset": "evening", "dark": true, "head": 0.5, "sun_rot": Vector3(-20, -179, 0), "haze_color": Color(0.42, 0.36, 0.34)},
 	"CY3/T": {"preset": "evening", "dark": true, "head": 0.5, "sun_rot": Vector3(-20, -3, 0)},
@@ -205,6 +227,12 @@ const VOL_FOG_DEFAULTS := {"zone": -1, "density": 0.0, "albedo": Color(1, 1, 1),
 	"emission_energy": 0.0, "anisotropy": 0.2, "length": 64.0, "detail_spread": 2.0, "ambient_inject": 0.0,
 	"temporal": 0.9, "lamp_energy": 1.0, "lamp_near": -1.0, "lamp_far": -1.0, "sun_energy": 0.0}
 const VOL_FOG_K_MAX := 3.0
+## Horizon fog (Reloaded, docs/LIGHTING.md "Horizon fog", 2026-12-11): the painted horizon (a sky shader, so
+## fog_sky_affect 0 keeps it out of Godot's fog) is mixed towards the haze colour in dense fog. LIGHT_SCENE
+## "horizon_fog" {"dist": m, "max": 0 ... 1, "fall": degrees}: amount = min(max, 1 - exp(-(density - track haze) ×
+## dist)) with the density at the camera (zones, × "Haze"; only the zones' extra mist counts, so the thin default
+## haze leaves the horizon clear), full at and below eye level, fading out over "fall" degrees above it.
+## Without the entry: 0, the shader's mix is skipped (bit-exact). A variant inherits the track's entry.
 ## Zone light (Reloaded, docs/LIGHTING.md "Zone light", 2026-12-10): LIGHT_SCENE "zone_light" {"from", "to", "fade",
 ## "fade_in", "fade_out" (segments, as a fog zone), "light": f} darkens (f < 1) or brightens the scene in its own
 ## stretch of road (or {"zone": i, "light": f}: the range of fog_zones[i]): factor = lerp(1, f, fog_zone_weight of
@@ -370,6 +398,10 @@ var haze_auto_color := Color(0.7, 0.75, 0.8)   # mean colour of the horizon pict
 var fog_s := NAN                       # the camera's fractional segment for the fog zones (set_fog_pos; NAN = none yet)
 var fog_count := 0                     # node count and closed flag of the loaded road (set_fog_pos)
 var fog_closed := false
+var horizon_mat: ShaderMaterial        # the sky material apply_horizon_fog last set, and what it set
+var horizon_amount_now := -1.0
+var horizon_col_now := Color()
+var horizon_fall_now := 0.0
 var light_zone_now := 1.0              # zone light factor in use (zone_light_factor; sun, ambient and haze colour × it)
 var ambient_base := 0.0                # ambient and sun energy from apply() before the zone light
 var sun_base := 0.0
@@ -471,6 +503,7 @@ func apply_post() -> void:
 func apply_haze(force := false) -> void:
 	var ls := light_scene(track_name, variant)
 	var th := float(ls.get("haze", HAZE_DEFAULT)) if track_name != "" else 0.0
+	var th_base := th
 	var col: Color = ls.get("haze_color", haze_auto_color)
 	var zones: Array = ls.get("fog_zones", []) if track_name != "" else []
 	if not zones.is_empty() and not is_nan(fog_s) and fog_count > 0:
@@ -482,6 +515,7 @@ func apply_haze(force := false) -> void:
 	if zl != 1.0: col = Color(col.r * zl, col.g * zl, col.b * zl, col.a)
 	var dens := th * haze_k
 	var vol := vol_density(ls, fog_s, fog_count, fog_closed) * volfog_k if track_name != "" else 0.0
+	apply_horizon_fog(ls, dens, th_base * haze_k, col)
 	if not force and dens == haze_now and col == haze_col_now and vol == vol_now: return
 	haze_now = dens; haze_col_now = col; vol_now = vol
 	env.fog_enabled = dens > 0.0; env.fog_density = dens; env.fog_light_color = col
@@ -494,6 +528,31 @@ func apply_haze(force := false) -> void:
 		volfog_label.text = "Volumetric fog × %.2f (%s)" % [volfog_k, "density %.4f/m" % vol if ls.has("vol_fog") else "not on this track"]
 	if haze_label != null:
 		haze_label.text = "Haze × %.2f (%sdensity %.4f/m)" % [haze_k, ("%s %.4f, " % ["zone" if not zones.is_empty() else "track", th]) if track_name != "" else "", dens]
+
+## Horizon fog amount 0 ... "max" of LIGHT_SCENE entry `ls` for the haze density `dens` above the track's own haze
+## `base` (both per m, × "Haze" already; so only the fog zones' extra mist counts): 1 - exp(-(dens - base) × "dist"),
+## capped at "max"; 0 without "horizon_fog" or where the zones add nothing.
+static func horizon_fog_amount(ls: Dictionary, dens: float, base: float) -> float:
+	if not ls.has("horizon_fog") or dens <= base: return 0.0
+	var hf: Dictionary = ls.horizon_fog
+	var a := 1.0 - exp(-(dens - base) * float(hf.get("dist", 350.0)))
+	return minf(float(hf.get("max", 0.6)), a)
+
+## The horizon fog uniforms of the sky's shader (main.gd HORIZON_SHADER: fog_amount, fog_color, fog_fall), set only
+## when they change: amount from horizon_fog_amount, colour = the haze colour `col` as the 3D fog gets it (zones,
+## zone light).
+## Skies without the uniforms (the flat test-ground sky) are left alone.
+func apply_horizon_fog(ls: Dictionary, dens: float, base: float, col: Color) -> void:
+	if env == null or env.sky == null or not (env.sky.sky_material is ShaderMaterial): return
+	var m := env.sky.sky_material as ShaderMaterial
+	if m.shader == null or not m.shader.code.contains("fog_amount"): return
+	var a := horizon_fog_amount(ls, dens, base) if track_name != "" else 0.0
+	var q := Color(col.r, col.g, col.b)
+	var fall := float((ls.get("horizon_fog", {}) as Dictionary).get("fall", 15.0))
+	if m == horizon_mat and a == horizon_amount_now and (a == 0.0 or (q == horizon_col_now and fall == horizon_fall_now)): return
+	horizon_mat = m; horizon_amount_now = a; horizon_col_now = q; horizon_fall_now = fall
+	m.set_shader_parameter("fog_amount", a)
+	if a > 0.0: m.set_shader_parameter("fog_color", q); m.set_shader_parameter("fog_fall", fall)
 
 ## The camera's place on the road for the fog zones (main.gd _tunnel_light, every frame): fractional segment `s`
 ## (TrackRoad.along_f), the road's node count and closed flag. Only tracks with "fog_zones" change anything.
