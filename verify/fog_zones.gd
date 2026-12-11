@@ -16,6 +16,8 @@ extends SceneTree
 #        the zone's density and colour from the crest before the lake over the lake and the bridge (590-1100), rising
 #        all the way up from the forest hollow (500-590), AL22 the same as AL2 at every 0.01
 #        segment; AL1, AL3, CY1, TR2 and their T keep haze 0 without zones.
+#     3d. CL1 / CL1 T (1920 nodes, open): exactly the haze default 0.0006 before 125 and after 615, the promenade's
+#        sea mist 225-565 (day 0.0012, T 0.004), rising all the way over the beach road 125-225; CL1 T in its haze_color.
 #     4. volumetric fog (LIGHT_SCENE "vol_fog", vol_density, apply_vol_settings): every entry without it leaves
 #        volumetric_fog_enabled false and no mirror copy (mirror_open_env null); with it the density follows the named
 #        zone's weight continuously (0.01-segment steps), is 0 on TR3's heights and full in the forest, the mirror
@@ -41,6 +43,7 @@ func _expect(ok: bool, msg: String) -> void:
 func _road(t: String) -> Array:
 	if t == "CL3": return [1840, false]
 	if t == "AL2" or t == "AL22": return [2312, false]
+	if t == "CL1": return [1920, false]
 	return [1024, t.begins_with("TR")]
 
 func _initialize() -> void:
@@ -138,6 +141,29 @@ func _initialize() -> void:
 			if ra[0] == rb[0] and ra[1] == rb[1]: same += 1
 		_expect(same == 231201, "%s: AL22 differs from AL2 at %d samples" % [nm, 231201 - same])
 		_expect(la.get("horizon_fog") == lb.get("horizon_fog"), "%s: AL22's horizon fog differs" % nm)
+	# CL1 (1920 nodes, open): sea mist over the promenade 225-565 (fades 125-225, 565-615), the default haze elsewhere
+	for v in ["", "T"]:
+		var ls := SceneLight.light_scene("CL1", v)
+		var nm: String = "CL1" + ("/" + v if v != "" else "")
+		var z: Array = ls.get("fog_zones", [])
+		_expect(z.size() == 1 and not ls.has("haze"), "%s: want one zone over the default haze" % nm)
+		if z.is_empty(): continue
+		var want := 0.0012 if v == "" else 0.004
+		var th := SceneLight.HAZE_DEFAULT; var cc: Color = ls.get("haze_color", Color.WHITE)
+		for p in [[0.0, th], [60.0, th], [125.0, th], [615.0, th], [700.0, th], [1200.0, th], [1919.0, th],
+				[225.0, want], [237.0, want], [320.0, want], [400.0, want], [480.0, want], [562.0, want], [565.0, want]]:
+			var r: Array = SceneLight.zone_haze(z, th, cc, p[0], 1920, false)
+			_expect(absf(float(r[0]) - p[1]) < 1e-12, "%s at segment %.0f: density %f, want %f" % [nm, p[0], r[0], p[1]])
+			_expect((r[1] as Color).is_equal_approx(cc), "%s at segment %.0f: colour %s, want %s" % [nm, p[0], r[1], cc])
+		var d200: float = SceneLight.zone_haze(z, th, cc, 200.0, 1920, false)[0]
+		_expect(d200 > th + 0.75 * (want - th) and d200 < want, "%s: at 200 (the hotels in view) %f, want most of %f" % [nm, d200, want])
+		var lastd := 0.0; var falls := 0
+		for i in range(12500, 22501):
+			var d: float = SceneLight.zone_haze(z, th, cc, i * 0.01, 1920, false)[0]
+			if d < lastd - 1e-12: falls += 1
+			lastd = d
+		_expect(falls == 0, "%s: the density falls %d times on the beach road 125-225" % [nm, falls])
+	_expect(SceneLight.light_scene("CL1", "T").haze_color == Color(0.62, 0.42, 0.38), "CL1/T: haze_color changed")
 	for t in ["AL1", "AL3", "CY1", "TR2"]:
 		for v in ["", "T"]:
 			var ls := SceneLight.light_scene(t, v)
@@ -274,7 +300,8 @@ func _initialize() -> void:
 		var pts: Dictionary = {"TR3": [[900.0, true], [990.0, true], [50.0, false], [400.0, false]],
 			"CL3": [[1350.0, true], [1200.0, true], [200.0, false], [900.0, false]],
 			"AL2": [[900.0, true], [724.0, true], [300.0, false], [1500.0, false]],
-			"AL22": [[900.0, true], [724.0, true], [300.0, false], [1500.0, false]]}
+			"AL22": [[900.0, true], [724.0, true], [300.0, false], [1500.0, false]],
+			"CL1": [[400.0, true], [250.0, true], [60.0, false], [700.0, false]]}
 		for p: Array in pts.get(t, []):
 			sl.set_fog_pos(p[0], cnt, cl)
 			var fa := float(hm.get_shader_parameter("fog_amount"))
@@ -285,6 +312,8 @@ func _initialize() -> void:
 			else: _expect(fa == 0.0, "%s: horizon fog %f at %.0f, want 0 (no zone mist)" % [key, fa, p[0]])
 			if p[1] and t.begins_with("AL2"):   # the tuned values: day 0.63, T 0.85 (the max)
 				_expect(absf(fa - (0.85 if v == "T" else 0.628)) < 0.005, "%s: horizon fog %f at %.0f, want 0.63 / T 0.85" % [key, fa, p[0]])
+			if p[1] and t == "CL1":   # day 0.59 (0.0012 over the haze 0.0006 at 1500 m), T 0.85 (the max)
+				_expect(absf(fa - (0.85 if v == "T" else 0.593)) < 0.005, "%s: horizon fog %f at %.0f, want 0.59 / T 0.85" % [key, fa, p[0]])
 		sl.set_fog_pos(pts[t][0][0], cnt, cl)
 		var hc: Color = hm.get_shader_parameter("fog_color")
 		_expect(absf(hc.r - sl.env.fog_light_color.r) < 0.003 and absf(hc.b - sl.env.fog_light_color.b) < 0.003,
