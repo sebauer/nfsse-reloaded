@@ -571,7 +571,78 @@ static func create(car: String) -> CarMesh:
 	var m := CarMesh.new()
 	m.name = "car_mesh"
 	m._build(js, "%s/%s" % [MODEL_DIR, car])
+	if car == GLB_CAR and _glb_arg() != "": m._use_glb(_glb_arg())
 	return m
+
+## Test of an own glTF model (experiment, not a feature): `--carglb=<absolute path to a .glb>` draws every DVIPER
+## (player and opponents) with that model instead of the game's ORIP. glTF frame as Reloaded's: +y up, +z = nose,
+## +x = the car's left, metres, origin on the ground (y = 0 = the road) at the centre line; separate nodes wheel_fl /
+## _fr / _rl / _rr with their origin at the wheel centre, every other node is body. Placement: the GLB's axle
+## midpoint on the ORIP's (Viper: ORIP wheel centres z +1.414 / -1.066 m, wheelbase 2.48 m, the GLB's 2.444 m:
+## shift +0.174 m, each axle 1.8 cm inside the ORIP's), no axis flip. The ORIP's meshes (body, well liners, 3D
+## tyres) stay built (lamp glow, brake textures and travel rays still run on them) but are hidden. The body nodes
+## hang under `sprung` (pitch, roll, heave; minus RIDE_LIFT, so at rest the GLB sits as modelled), the wheel nodes
+## under the wheels' spin nodes (steering, rolling, droop); wheels[k] takes the GLB wheel's outer face (centre),
+## radius and width (rolling speed, skid marks). Not ported: the coat shader (sun glint, coat gain), lamp and brake
+## glow, tunnel look and light reflections (the GLB's own StandardMaterial3Ds, as imported).
+const GLB_CAR := "DVIPER"
+static var _glb_path: Variant = null    # --carglb's path ("" = off), read once
+static var _glb_state: GLTFState        # the parsed GLB (a scene generated from it per car)
+
+static func _glb_arg() -> String:
+	if _glb_path == null:
+		_glb_path = ""
+		for a in OS.get_cmdline_user_args():
+			if a.begins_with("--carglb="): _glb_path = a.substr(9)
+	return _glb_path
+
+## Puts the GLB at `path` in place of the ORIP (see GLB_CAR). Leaves the ORIP drawn if it cannot be loaded.
+func _use_glb(path: String) -> void:
+	if _glb_state == null:
+		var st := GLTFState.new()
+		var err := GLTFDocument.new().append_from_file(path, st)
+		if err != OK: push_error("--carglb: cannot load %s (error %d)" % [path, err]); _glb_path = ""; return
+		_glb_state = st
+	var scene := GLTFDocument.new().generate_scene(_glb_state) as Node3D
+	for nd in scene.find_children("*", "", true, false): nd.owner = null     # moved below into this car's nodes
+	# generate_scene gives ImporterMeshInstance3D nodes (not drawn): replaced by MeshInstance3D with the same mesh
+	for im in scene.find_children("*", "ImporterMeshInstance3D", true, false):
+		var mi := MeshInstance3D.new(); mi.transform = (im as Node3D).transform
+		mi.mesh = ((im as ImporterMeshInstance3D).mesh as ImporterMesh).get_mesh(); mi.layers = CAR_LAYER
+		var p := im.get_parent(); var at := im.get_index(); var nm := im.name
+		p.remove_child(im); im.free()
+		mi.name = nm; p.add_child(mi); p.move_child(mi, at)
+	# the GLB's wheel centres and the axle shift (ORIP axle midpoint - GLB axle midpoint)
+	var glb_w := {}
+	var z_orip := Vector2(INF, -INF); var z_glb := Vector2(INF, -INF)
+	for k in wheels:
+		var n := scene.find_child("wheel_" + k, true, false) as MeshInstance3D
+		if n == null: push_error("--carglb: no node wheel_%s in %s" % [k, path]); scene.free(); return
+		glb_w[k] = n
+		var zo: float = (wheels[k].centre as Vector3).z
+		z_orip = Vector2(minf(z_orip.x, zo), maxf(z_orip.y, zo))
+		z_glb = Vector2(minf(z_glb.x, n.position.z), maxf(z_glb.y, n.position.z))
+	var dz := (z_orip.x + z_orip.y - z_glb.x - z_glb.y) * 0.5
+	for mi in high.find_children("*", "MeshInstance3D", true, false): (mi as MeshInstance3D).visible = false
+	var body_root := Node3D.new(); body_root.name = "glb_body"
+	body_root.position = Vector3(0, -RIDE_LIFT if sprung != null else 0.0, dz)
+	(sprung if sprung != null else high).add_child(body_root)
+	for k in glb_w:
+		var n: Node3D = glb_w[k]
+		var w: Dictionary = wheels[k]
+		var bb := (n as MeshInstance3D).get_aabb()
+		var c := n.position + Vector3(0, 0, dz)
+		var sx := signf(c.x) if c.x != 0.0 else 1.0
+		w.radius = bb.size.y * 0.5; w.width = bb.size.x
+		w.centre = c + Vector3(sx * bb.size.x * 0.5, 0, 0)
+		var pivot := w.pivot as Node3D
+		pivot.position = w.centre - Vector3(sx * (STEER_PIVOT * bb.size.x if w.front else 0.0), 0, 0)
+		n.get_parent().remove_child(n); (w.spin as Node3D).add_child(n)
+		n.transform = Transform3D(n.basis, c - pivot.position)
+	for ch in scene.get_children():
+		scene.remove_child(ch); body_root.add_child(ch)
+	scene.free()
+	print("--carglb: %s on %s, axle shift z %+.3f m" % [path.get_file(), car_name, dz])
 
 ## The game's model box of `car` in metres (x width, y height, z length; EXE 0x65160 -> +0x64e, +0x652,
 ## +0x64a), Vector3.ZERO if the model has not been exported.
