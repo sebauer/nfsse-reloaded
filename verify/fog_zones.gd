@@ -278,11 +278,13 @@ func _initialize() -> void:
 		for p: Array in pts.get(t, []):
 			sl.set_fog_pos(p[0], cnt, cl)
 			var fa := float(hm.get_shader_parameter("fog_amount"))
-			# full amount in the dense zones: the max, or below it where the zone is thin (AL2 0.0015 over haze 0: 0.41)
+			# full amount in the dense zones: the max, or below it where the zone is thin (AL2 0.0015 over haze 0 at 1100 m: 0.81; T 0.85)
 			var dz: float = SceneLight.zone_haze(zones, th, Color.WHITE, p[0], cnt, cl)[0]
 			var full := minf(mx, 1.0 - exp(-(dz - th) * float(hf.dist)))
 			if p[1]: _expect(absf(fa - full) < 1e-6 and fa > 0.3, "%s: horizon fog %f at %.0f, want %f (max %f)" % [key, fa, p[0], full, mx])
 			else: _expect(fa == 0.0, "%s: horizon fog %f at %.0f, want 0 (no zone mist)" % [key, fa, p[0]])
+			if p[1] and t.begins_with("AL2"):   # the tuned values: day 0.81, T 0.85 (the max)
+				_expect(absf(fa - (0.85 if v == "T" else 0.808)) < 0.005, "%s: horizon fog %f at %.0f, want 0.81 / T 0.85" % [key, fa, p[0]])
 		sl.set_fog_pos(pts[t][0][0], cnt, cl)
 		var hc: Color = hm.get_shader_parameter("fog_color")
 		_expect(absf(hc.r - sl.env.fog_light_color.r) < 0.003 and absf(hc.b - sl.env.fog_light_color.b) < 0.003,

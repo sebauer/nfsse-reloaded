@@ -77,7 +77,9 @@ const AL2_FOG_ZONES := [
 const AL2_T_FOG_ZONES := [
 	{"from": 590, "to": 1100, "haze": 0.0035, "fade_in": 90, "fade_out": 40, "color": Color(0.2, 0.19, 0.17)},
 ]
-const AL2_HORIZON_FOG := {"dist": 350.0, "max": 0.6, "fall": 25.0}
+## Horizon fog 1100 m / 0.85 (was 350 / 0.6): the 3D distance seen over the lake (far shore, hills, bridge, 0.8-3 km)
+## gets 70-99 % fog, the painted horizon got only 0.41, a visible step at the skyline; now day 0.81, T 0.85.
+const AL2_HORIZON_FOG := {"dist": 1100.0, "max": 0.85, "fall": 25.0}
 const LIGHT_SCENE := {
 	"AL1": {"haze": 0.0}, "AL3": {"haze": 0.0},
 	# AL2 / AL22 zone fog (docs/LIGHTING.md 3.5 "AL2 / AL22 zone fog"): no haze elsewhere (dark forest skyline), mist
