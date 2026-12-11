@@ -64,8 +64,28 @@ const AMBIENT_ENERGY := 0.4
 ## Haze 0 where the horizon picture's skyline is a dark ground band (forest, lake, dark hills: the haze would only
 ## darken the distance): AL1, AL2, AL22, AL3, CY1, TR2. TR4: the skyline is the black mountain silhouette, the haze
 ## gets a dark blue-grey of its own (the night clouds) instead.
+## AL2 / AL22 (the same road, 2312 nodes, open): lake mist (docs/LIGHTING.md 3.5 "AL2 / AL22 zone fog"). The road
+## leaves the forest towards the lake at about 640 (lake texture on the left 650-1100, bridge 724-811) and climbs
+## away from it from 1100. The zone starts on the crest before the lake (590, 33 m): from there the bridge (about
+## 790 m away) and the lake are in view, so the mist must be there already (the zone follows the camera); it fades in
+## over 90 segments from the forest hollow (500) up the climb, and out on the climb after the lake to about 1140.
+## Own colour: the auto colour is the dark forest band of the skyline (dark blue-green: a dark fog).
+const AL2_FOG_ZONES := [
+	{"from": 590, "to": 1100, "haze": 0.0009, "fade_in": 90, "fade_out": 40, "color": Color(0.45, 0.53, 0.64)},
+]
+## AL2 T / AL22 T (evening): the same range denser, in the dark colour of the T picture's treeline.
+const AL2_T_FOG_ZONES := [
+	{"from": 590, "to": 1100, "haze": 0.0035, "fade_in": 90, "fade_out": 40, "color": Color(0.2, 0.19, 0.17)},
+]
+## Horizon fog 1100 m / 0.85 (was 350 / 0.6): the 3D distance seen over the lake (far shore, hills, bridge, 0.8-3 km)
+## gets 70-99 % fog, the painted horizon got only 0.41, a visible step at the skyline; now day 0.63 (zone 0.0009), T 0.85.
+const AL2_HORIZON_FOG := {"dist": 1100.0, "max": 0.85, "fall": 25.0}
 const LIGHT_SCENE := {
-	"AL1": {"haze": 0.0}, "AL2": {"haze": 0.0}, "AL22": {"haze": 0.0}, "AL3": {"haze": 0.0},
+	"AL1": {"haze": 0.0}, "AL3": {"haze": 0.0},
+	# AL2 / AL22 zone fog (docs/LIGHTING.md 3.5 "AL2 / AL22 zone fog"): no haze elsewhere (dark forest skyline), mist
+	# over the lake (AL22 = the same road and scenery)
+	"AL2": {"haze": 0.0, "fog_zones": AL2_FOG_ZONES, "horizon_fog": AL2_HORIZON_FOG},
+	"AL22": {"haze": 0.0, "fog_zones": AL2_FOG_ZONES, "horizon_fog": AL2_HORIZON_FOG},
 	"CY1": {"haze": 0.0}, "TR2": {"haze": 0.0},
 	# CL3 zone fog (docs/LIGHTING.md 3.5 "CL3 zone fog"): sea mist on the coast from the end of the long descent
 	# (in over 1000-1075) to the end, denser around the lighthouse (stone wall 1300-1449, lighthouse at 1382)
@@ -117,8 +137,10 @@ const LIGHT_SCENE := {
 	# half sun at x = 0 becomes one whole sun at heading 0 with the mirror (HORIZON_MIRROR), so heading 0 exactly;
 	# CL2: the centre of the glow at the sea line (x 90 ... 210), not its left end (was 27°).
 	"AL1/T": {"preset": "evening", "dark": true, "head": 0.5, "sun_rot": Vector3(-20, -169, 0), "sun_color": Color(1.0, 0.97, 0.77)},
-	"AL2/T": {"preset": "evening", "dark": true, "head": 0.5, "sun_rot": Vector3(-20, -93, 0), "sun_color": Color(1.0, 0.98, 0.6)},
-	"AL22/T": {"preset": "evening", "dark": true, "head": 0.5, "sun_rot": Vector3(-20, -93, 0), "sun_color": Color(1.0, 0.98, 0.6)},
+	"AL2/T": {"preset": "evening", "dark": true, "head": 0.5, "sun_rot": Vector3(-20, -93, 0), "sun_color": Color(1.0, 0.98, 0.6),
+		"fog_zones": AL2_T_FOG_ZONES},
+	"AL22/T": {"preset": "evening", "dark": true, "head": 0.5, "sun_rot": Vector3(-20, -93, 0), "sun_color": Color(1.0, 0.98, 0.6),
+		"fog_zones": AL2_T_FOG_ZONES},
 	"AL3/T": {"preset": "evening", "dark": true, "head": 0.5, "sun_rot": Vector3(-13, -100, 0), "sun_color": Color(1.0, 0.67, 0.48)},
 	"CL1/T": {"preset": "evening", "dark": true, "head": 0.5, "sun_rot": Vector3(-18, -65, 0), "sun_color": Color(1.0, 0.99, 0.6),
 		"haze_color": Color(0.62, 0.42, 0.38)},
