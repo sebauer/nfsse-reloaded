@@ -9,7 +9,7 @@ func _init() -> void:
 	var calm: bool = r.compute(car, 0.033) == Vector2.ZERO
 	car.rpm = int(red) - 700
 	var below: bool = r.compute(car, 0.033) == Vector2.ZERO
-	car.rpm = int(red) - 300
+	car.rpm = int(red) - 150
 	var mid := r.compute(car, 0.033).x
 	car.rpm = int(red)
 	var top := r.compute(car, 0.033).x
