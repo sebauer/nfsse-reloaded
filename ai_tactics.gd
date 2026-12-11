@@ -6,16 +6,90 @@
 ## way (owner's rule 1: a car whose front is behind the other's centre has no claim). The follow speed is the only
 ## cap the tactics put on the driver.
 ##
-## It extends AiRacecraft only as scaffolding while both exist (AiDriver.rc_new, --rc=new|old): the driver-facing
-## interface (others, cap, cap_dec, active through `plan`, shift_at, the horn, the log's fields), the geometry helpers
-## and the follow constants are inherited; none of the old rules run (update() is replaced). It reacts only to cars
-## it can see (_see, sees, _recall). Deferred by the owner: blocked road (the AI follows a standing car down and
-## waits; the driver's stuck timer resets it). Not yet in: defending, published plans between AIs, traffic kinds.
+## One per driver (AiDriver.rc); nothing of it runs while `others` is empty, so an AI driving alone is untouched. The
+## old rule-based racecraft (ai_racecraft.gd) it replaced was deleted on 2026-12-10 (docs/AI_RULES_AUDIT.md); the
+## driver-facing interface, the horn, the geometry helpers and the follow constants came over from it unchanged. It
+## reacts only to cars it can see (_see, sees, _recall). Deferred by the owner: blocked road (the AI follows a standing
+## car down and waits; the driver's stuck timer resets it). Not yet in: defending (`defend` is stored, not used yet),
+## published plans between AIs, traffic kinds (`kinds`).
+##
+## Horn (as the game's 0x79d0a, checked every HORN_CHECK ticks with the planner): behind a player's car by whole nodes
+## g >= 1, in the same lane (the cars' widths overlap across the road), and |speed| > HORN_V_PER_NODE x g m/s (gap
+## below 0.3 s at 6 m per node). One honk at a time, HORN_LEN + random(HORN_RAND) ticks (0x80a60); the next one only
+## after it ended (while blocked: a series of short honks with gaps of 0 ... 3 ticks, as in the game). Reloaded limit
+## (the owner's, 2026-12-08; the game honks without end behind a slow player): a series lasts at most HORN_BURST s (the
+## running honk is cut there) and ends HORN_END s after its last honk started; then HORN_COOLDOWN s without a honk,
+## whatever happens. `honking` per tick; the sound is main.gd's (CarSound.ai_horn: the opponent bank's slot 65, 0x80974).
 ##
 ## Coordinates of a decision: x = metres along the road's node line from node i0 (the node behind the car), d = metres
 ## right of the node line. Speeds are the car's (m/s); places advance CarModel.POS_SCALE x speed.
 class_name AiTactics
-extends AiRacecraft
+extends RefCounted
+
+# --- the driver-facing interface and the shared pieces (from the old racecraft, unchanged) ---
+const LOOK_BEHIND := 80.0          # m behind the AI (centre to centre) in which other cars count
+const MOVE_ACCEL := 3.0            # m/s^2: lateral acceleration budget of the merge back when a path ends (rejoin: 2) ...
+const MOVE_GRIP := 0.9             # ... a move up to this share of the grip left (strength x lateral limit - the line's curve)
+const HELD_DV := 0.3               # m/s: the follow cap within this of the AI's speed holds it back behind that car
+const HELD_CLEAR := 0.5            # s: held back (held_back(): the driver's long stuck limit) until this long after the last such tick
+const LAT_JUMP := 1.0              # m: a car's lateral place changing more than this in one tick (a reset, a recovery) is no
+                                   # move: its lateral speed then from its velocity
+const FOLLOW_GAP := 1.0            # m: bumper margin the closing must be stopped short of (following: no other gap kept)
+const FOLLOW_REACT := 0.2          # s: reaction time before the planned braking acts (closing x this on top)
+const FOLLOW_BRAKE := 0.6          # share of the calibrated braking deceleration x strength the closing is planned with
+const FOLLOW_IN := 2.0             # 1/s: closer than FOLLOW_GAP the cap drops below the leader's speed by this x the metres inside
+const DEFEND_DEFAULT := true       # defending on by default (main.gd --nodefend, race setup "Opponent defends"; not used yet)
+const HORN_CHECK := 4              # ticks between checks (the planner 0x7a040 runs every 4 ticks)
+const HORN_V_PER_NODE := 20.0      # m/s per node of gap (|speed| > 20 x gap: < 0.3 s at 6 m per node)
+const HORN_LEN := 5                # ticks of a honk ...
+const HORN_RAND := 15              # ... + random(15) ([0xdf48], [0xdf4c])
+const HORN_BURST := 2.5            # s: Reloaded: a series of honks lasts at most this (from its first honk) ...
+const HORN_END := 1.0              # s: ... and ends this long after its last honk started (no longer close) ...
+const HORN_COOLDOWN := 6.0         # s: ... then no honk for this long
+
+## What the driver does: its own reference (NONE), a path beside cars (PASS) or one that only keeps room (SIDE).
+enum Plan { NONE, PASS, SIDE }
+## What another car is (for later stages: traffic); a car not in `kinds` is a RACER (every car today).
+enum Kind { RACER, TRAFFIC }
+
+var others: Array = []             # CarModel: every other car on the road (the AI's own car is skipped)
+var players: Array = []            # CarModel: the cars the horn reacts to (humans)
+var kinds := {}                    # CarModel -> Kind; a car not in it is a RACER (every car today)
+var defend := DEFEND_DEFAULT       # (race setup; not used yet)
+var plan := Plan.NONE
+var plan_t := 0.0                  # the path's lateral at the car (m right of the node line; log and display)
+var plan_car: CarModel = null      # the car the path passes (log and display)
+var cap := INF                     # target speed cap this tick (m/s; INF = none), AiDriver.inputs
+var cap_dec := 0.0                 # deceleration that goes with it (m/s^2, feed-forward of the brake pedal)
+var follow_cap := INF              # debug (main.gd drive log): this tick's follow cap (_live)
+var why := ""                      # what the cap is for (debug text)
+var honk_ticks := 0                # ticks left of the running honk (0x17778)
+var honking := false               # the horn sounds this tick (after_tick)
+var _burst0 := -1                  # tick the running series of honks started (-1: none)
+var _burst_last := 0               # tick its last honk started
+var _horn_cool := 0                # no honk before this tick (HORN_COOLDOWN after a series)
+var moves := 0                     # statistics: path changes (start, other sides, end), passes, honks
+var passes := 0
+var honks := 0
+var obs: Array = []                # this tick's perception (_see)
+var rng := RandomNumberGenerator.new()   # the horn's (its state is in the drive log's start event: verify/replay_log.gd)
+var _ticks := 0
+var _hw := 0.96                    # own half width across / half length along the road (this tick)
+var _hl := 2.26
+var _my_lat := 0.0                 # own lateral (m right of the node line)
+var _my_vlat := 0.0                # own speed across the road (+ = right; positions advance 1.25 x this)
+var _f := 0.0                      # own fractional node
+var _held_car: CarModel = null     # the car whose follow cap held the AI back (cap < v + HELD_DV), and the tick
+var _held_tick := -10
+var _lat_seen := {}                # CarModel -> Vector2(tick, its lateral place then): its lateral speed from the change
+var _acc_seen := {}                # CarModel -> Vector3(tick, its speed then, its acceleration filtered (PRED_FILTER))
+
+var active: bool:
+	get: return plan != Plan.NONE
+
+func _init() -> void:
+	rng.seed = 0x79d0a
+
 
 const HORIZON_T := 5.0             # s the candidates are driven ahead
 const STEP_T := 0.2                # s: step of that model (numerical)
@@ -30,8 +104,6 @@ const PRED_LAT_T := 1.0            # s over which another car's lateral speed fa
 const PRED_FILTER := 0.1           # per tick: filter of another car's measured acceleration
 const MAX_SIDES := 3               # cars a candidate chooses a side of (the nearest; CPU only)
 const PATH_BRAKE := 0.8            # share of the braking a path's curve limit is braked down to with (in the model, _cand)
-# inherited and used: FOLLOW_GAP, FOLLOW_REACT, FOLLOW_BRAKE (the follow speed), MOVE_GRIP (lateral budget of a move),
-# LOOK_BEHIND, LAT_JUMP (a reset is no lateral speed)
 const STEPS := 25                  # HORIZON_T / STEP_T
 const PATH_MIN := 40               # nodes of a path at least (AiLines draws 150 m)
 const PATH_MAX := 110
@@ -106,13 +178,31 @@ var _fr := PackedByteArray()       # per candidate: 1 where its bend budget is t
 var g_vfree := PackedFloat32Array() # the speed of the AI's free run at node k (beyond its reach: the profile)
 
 func reset() -> void:
-	super.reset()
+	plan = Plan.NONE; plan_car = null; cap = INF; cap_dec = 0.0; honk_ticks = 0; honking = false
+	_burst0 = -1; _burst_last = 0; _horn_cool = 0
+	moves = 0; passes = 0; honks = 0; why = ""; obs.clear()
+	_ticks = 0; _held_car = null; _held_tick = -10
+	_lat_seen.clear(); _acc_seen.clear()
 	_drop(); known.clear()
 	cands.clear(); cand_run = ""; cand_best = ""; cand_margin = 0.0; in_way = null
 
+## The driver put the car somewhere else (AiDriver.recover): the path and the car that held it are dropped, and what
+## the AI remembers of cars out of sight. What was measured about the other cars (_lat_seen, _acc_seen), the horn and
+## the statistics stay.
 func placed() -> void:
-	super.placed()
+	plan = Plan.NONE; plan_car = null; _held_car = null; _held_tick = -10
 	_drop(); known.clear()
+
+## Held behind a car (the follow cap within the last HELD_CLEAR s): no progress is not "stuck" yet (AiDriver._watch:
+## the long limit STUCK_BLOCKED instead of STUCK_TIME; owner 2026-12-09: the reset only when a long, absolute
+## standstill threatens).
+func held_back() -> bool:
+	return _held_car != null and _ticks - _held_tick <= roundi(HELD_CLEAR * CarModel.TICK)
+
+## After the car's tick: the honk timer (0x80974: plays while it runs, counted down per tick).
+func after_tick() -> void:
+	honking = honk_ticks > 0
+	if honking: honk_ticks -= 1
 
 func _drop() -> void:
 	p_d = PackedFloat32Array(); p_k = PackedFloat32Array(); run_sides.clear()
@@ -120,7 +210,7 @@ func _drop() -> void:
 # --- per tick ---
 
 func update(ai: AiDriver) -> void:
-	cap = INF; cap_dec = 0.0; why = ""; cap_brake = INF; follow_cap = INF; path_cap = INF; cap_add = 0.0
+	cap = INF; cap_dec = 0.0; why = ""; follow_cap = INF
 	in_way = null
 	var car := ai.car
 	_ticks += 1
@@ -513,7 +603,13 @@ func _adopt(ai: AiDriver, c: Dictionary, active: bool, walled: bool) -> void:
 ## Ends the path: the driver's own reference again (the lazy line keeps the side where the stretch allows it, else
 ## the rejoin merges to the line), exactly as the old racecraft ended a plan.
 func _let_go(ai: AiDriver) -> void:
-	_set_plan(ai, Plan.NONE, 0.0, null, MOVE_ACCEL)
+	var old := ai.base_shift(_f)
+	var was := ai._ref_base(_f) if plan != Plan.NONE else NAN      # the path's lateral at the car
+	plan = Plan.NONE; plan_t = 0.0; plan_car = null
+	if not is_nan(was): ai.lazy_resume(_f, was)           # the lazy line keeps that side where the stretch allows it
+	var nw := ai.base_shift(_f)
+	ai.rc_jump(_f, old.x - nw.x, old.y - nw.y, MOVE_ACCEL, true)
+	moves += 1
 	_drop()
 
 # --- the frame ---
@@ -790,7 +886,7 @@ func _cand(ai: AiDriver, id: String, sides: Dictionary, cons: Array, walls: Arra
 		d[k] = g_line[k] + u
 		var ok := maxf(d[k] - g_hi[k], g_lo[k] - d[k]) - off0
 		off = maxf(off, ok)
-	# its curvature (as AiRacecraft.k_lat: three points, averaged) where it is off the line, else the line's own
+	# its curvature (as k_lat: three points, averaged) where it is off the line, else the line's own
 	var kp := PackedFloat32Array(); kp.resize(n)
 	var r := ai.road
 	var raw := _tg                                             # reuse as scratch
@@ -944,7 +1040,7 @@ func _rel(f: float) -> float:
 var _road_count := 0               # nodes of a closed road (0: open), for the path's index
 
 ## The reference shift from the racing line (+ offset) to the path at fractional node f: [m right, slope per m of line,
-## curvature difference line - path], as AiRacecraft.shift_at.
+## curvature difference line - path].
 func shift_at(ai: AiDriver, f: float) -> Vector3:
 	if plan == Plan.NONE or p_d.size() < 2: return Vector3.ZERO
 	_road_count = ai.road.count if ai.road.closed else 0
@@ -989,3 +1085,88 @@ func rebase(ai: AiDriver, lat: float) -> void:
 	p_i0 = int(floorf(_f)); p_d.resize(PATH_MIN); p_k.resize(PATH_MIN)
 	for k in PATH_MIN: p_d[k] = lat; p_k[k] = ai.curv[ai.road.node(p_i0 + k)]
 	run_sides.clear(); plan = Plan.SIDE; ai.lz_on = false
+
+
+# --- the horn and the geometry helpers (from the old racecraft, unchanged; also the driver's, main.gd's and the checks') ---
+
+## Horn check (0x79d0a), every HORN_CHECK ticks: see the class description.
+func _horn(v: float) -> void:
+	if _burst0 >= 0 and (_ticks - _burst0 >= roundi(HORN_BURST * CarModel.TICK) \
+			or _ticks - _burst_last >= roundi(HORN_END * CarModel.TICK)):
+		honk_ticks = 0; _burst0 = -1                     # the series is over: cut the honk, cool down
+		_horn_cool = _ticks + roundi(HORN_COOLDOWN * CarModel.TICK)
+	if _ticks < _horn_cool or _ticks % HORN_CHECK != 0 or honk_ticks > 0: return
+	for o: Dictionary in obs:
+		if not players.has(o.car): continue
+		var g := int(floorf(o.f)) - int(floorf(_f))
+		var tr: TrackRoad = o.car.track
+		@warning_ignore("integer_division")
+		if tr.closed and absi(g) > tr.count / 2: g -= signi(g) * tr.count
+		if g < 1 or absf(o.lat - _my_lat) >= _hw + o.hw: continue
+		if absf(v) > HORN_V_PER_NODE * g:
+			honk_ticks = HORN_LEN + rng.randi_range(0, HORN_RAND - 1)
+			honks += 1
+			if _burst0 < 0: _burst0 = _ticks
+			_burst_last = _ticks
+			return
+
+## d line_off / d line length at node i (central difference).
+func _line_slope(ai: AiDriver, i: int) -> float:
+	var r := ai.road
+	if not r.closed and (i <= 0 or i >= r.count - 1): return 0.0
+	var a := r.node(i - 1); var b := r.node(i + 1)
+	return (ai.line_off[b] - ai.line_off[a]) / maxf(ai.slen[a] + ai.slen[r.node(i)], 0.1)
+
+## Curvature (1/m, + = left) at node i of the path at a constant lateral `t` (m right of the node line), computed like
+## AiDriver._set_line does for the racing line (three points, averaged over +- CURV_SMOOTH nodes).
+func k_lat(ai: AiDriver, i: int, t: float) -> float:
+	var r := ai.road
+	var s := 0.0; var w := 0.0
+	for k in range(-AiDriver.CURV_SMOOTH, AiDriver.CURV_SMOOTH + 1):
+		var j := i + k
+		if not r.closed and (j < 1 or j >= r.count - 1): continue
+		var a := _lat_pt(r, j - 1, t); var p := _lat_pt(r, j, t); var b := _lat_pt(r, j + 1, t)
+		var da := wrapf(atan2(b.x - p.x, b.y - p.y) - atan2(p.x - a.x, p.y - a.y), -PI, PI)
+		s += da / maxf(((p - a).length() + (b - p).length()) * 0.5, 0.1); w += 1.0
+	return s / w if w > 0.0 else 0.0
+
+static func _lat_pt(r: TrackRoad, j: int, t: float) -> Vector2:
+	var n := r.node(j); var h := r.heading[n]
+	return Vector2(r.pos[n].x, r.pos[n].z) + Vector2(-cos(h), sin(h)) * t
+
+## Half width across and half length along the road of a car's crash box, turned by its heading against the road.
+static func _half(c: CarModel, road: TrackRoad) -> Vector2:
+	var a := wrapf(c.heading - road.heading[road.node(c.segment)], -PI, PI)
+	var hx := c.crash.half.x; var hz := c.crash.half.z
+	return Vector2(absf(hx * cos(a)) + absf(hz * sin(a)), absf(hz * cos(a)) + absf(hx * sin(a)))
+
+## Line length from fractional node a to b (m, + = b ahead; circuits wrapped to +- half a lap).
+static func _dist(ai: AiDriver, a: float, b: float) -> float:
+	var d := ai._line_dist(b) - ai._line_dist(a)
+	if ai.road.closed:
+		var total := ai.cum[ai.road.count - 1] + ai.slen[ai.road.count - 1]
+		d = wrapf(d, -total * 0.5, total * 0.5)
+	return d
+
+static func _line_at(ai: AiDriver, f: float) -> float:
+	var i := int(floorf(f))
+	return lerpf(ai.line_off[ai.road.node(i)], ai.line_off[ai.road.node(i + 1)], f - floorf(f))
+
+## The fractional node `m` metres of line ahead of fractional node f.
+static func _f_ahead(ai: AiDriver, f: float, m: float) -> float:
+	var r := ai.road
+	var i := int(floorf(f)); var u := f - floorf(f)
+	var s: float = maxf(ai.slen[r.node(i)], 0.1)
+	if m <= (1.0 - u) * s: return f + m / s
+	m -= (1.0 - u) * s; i += 1
+	while true:
+		if not r.closed and i >= r.count - 1: return float(i)
+		s = maxf(ai.slen[r.node(i)], 0.1)
+		if m <= s: return float(i) + m / s
+		m -= s; i += 1
+	return f
+
+## Curvature (1/m, + = left) through three points (as AiDriver._set_line's raw curvature).
+static func _k3(a: Vector2, p: Vector2, b: Vector2) -> float:
+	var da := wrapf(atan2(b.x - p.x, b.y - p.y) - atan2(p.x - a.x, p.y - a.y), -PI, PI)
+	return da / maxf(((p - a).length() + (b - p).length()) * 0.5, 0.1)

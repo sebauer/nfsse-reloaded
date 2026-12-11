@@ -5,7 +5,7 @@ extends SceneTree
 # random states of its racecraft and of the collisions. Then it runs from that race start (the AI has memory: plan,
 # defence lock, filters, timers; never from the middle) with the player's car as a kinematic puppet put every tick on
 # its logged state (main.gd drivelog_set_pstate: the state after the player's tick, before the collisions; a CarModel
-# that does not tick itself, as the scripted cars of verify/ai_racecraft.gd), and the real AI (Opponent + AiDriver)
+# that does not tick itself, as the scripted cars of verify/ai_tactics.gd), and the real AI (Opponent + AiDriver)
 # driving freely against it in main.gd's lockstep order: per frame of the log (column frame) Opponent.prepare() with
 # the logged race clock, per tick the puppet, the AI's tick, CarCollision.step and the AI's contact().
 # Compares per tick the AI's state with the logged one (position, speed, heading exactly; lateral, plan kind) and the
@@ -174,11 +174,11 @@ func _run(file: String, mark_n: int, wb: float, wa: float) -> int:
 			if hold_bad: wx.hold += 1
 		var rc := o.ai.rc
 		var rel := Main.drivelog_relation(o.ai, player)
-		dev[t] = [dpos, dv, kind, lat - AiRacecraft._line_at(o.ai, o.ai.car_f()), o.car.v_long, rel[0], rel[1],
-			rc.def_why if rc.plan == AiRacecraft.Plan.DEFEND else rc.why, rel[3]]
+		dev[t] = [dpos, dv, kind, lat - AiTactics._line_at(o.ai, o.ai.car_f()), o.car.v_long, rel[0], rel[1],
+			rc.why, rel[3]]
 		if (rc.moves != pv_moves or kind != pv_kind) and t >= w0 - 1 and t <= w1:
 			rep_ev.append([t, "#rep %d plan from=%s to=%s target=%s why=%s moves=%d" % [t, pv_kind, kind,
-				("%.3f" % rc.plan_t) if rc.plan != AiRacecraft.Plan.NONE else "-", rc.why.replace(" ", "_"), rc.moves]])
+				("%.3f" % rc.plan_t) if rc.plan != AiTactics.Plan.NONE else "-", rc.why.replace(" ", "_"), rc.moves]])
 		pv_moves = rc.moves; pv_kind = kind
 		# the planned path at the snapshots of this tick
 		for pts: String in paths.get(t, []):
@@ -222,8 +222,6 @@ func _run(file: String, mark_n: int, wb: float, wa: float) -> int:
 		var row: PackedStringArray = rows[t - 1]
 		if row[cols.o0_state] == "": continue
 		var why := row[cols.o0_why]
-		if row[cols.o0_def_why] != "": why = row[cols.o0_def_why]
-		if row[cols.o0_block] != "": why += " [%s]" % row[cols.o0_block]
 		var plan := row[ki] + (" (%s)" % why if why != "" else "")
 		var d: Array = dev.get(t, [NAN, NAN, "", NAN, NAN, NAN, NAN, "", ""])
 		var rp: String = str(d[2]) + (" (%s)" % d[7] if d[7] != "" else "")

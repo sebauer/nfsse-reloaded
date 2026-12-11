@@ -137,7 +137,7 @@ func _case_a(name: String, node: int, lat: float, deg: float, arriving: bool) ->
 	_put(ai, deg, lat if not is_nan(lat) else 0.0, 0.0)
 	var other: AiDriver = null
 	if arriving:
-		var f0 := AiRacecraft._f_ahead(ai, float(node), -A_GAP)
+		var f0 := AiTactics._f_ahead(ai, float(node), -A_GAP)
 		other = _ai(int(floorf(f0)), A_GAP_V)
 		ai.rc.others = [other.car]; other.rc.others = [ai.car]
 	var r := _run(ai, other)

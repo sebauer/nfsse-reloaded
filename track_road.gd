@@ -133,7 +133,7 @@ func along(seg: int, p: Vector2) -> float:
 ## lerp(node i, node i + 1, u) passes through p. Why: along() / AiDriver.node_f measure against the node's own heading,
 ## which is piecewise constant, so a car beside the centre line jumps at every node crossing in a corner (lateral x the
 ## heading step: AL2 up to 0.38 m at 3 m, 0.49 m at 6 m; TR1 0.21 m); here both sides of a node agree. Only racecraft's
-## along-track distances between cars use it (AiRacecraft._perceive); node_f stays for everything else (steering,
+## along-track distances between cars use it (AiTactics._see); node_f stays for everything else (steering,
 ## profile, rubber band). Unwrapped around seg (seg - 1 ... seg + 2 at most); open roads clamped to -0.5 ... 1.5 at the ends.
 func along_f(seg: int, p: Vector2) -> float:
 	var i := seg; var u := 0.0; var last := 0

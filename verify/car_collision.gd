@@ -333,7 +333,7 @@ func _drive(kind: String, dv: float, off: float, collide: bool) -> Dictionary:
 			var want := rel
 			if t >= settle and kind == "b": want = off * (w - SIDE_PUSH)
 			if t >= settle and kind == "c": want = off * (w - PIT_IN)
-			var cur := road.lateral(ai.car.segment, ai.car.pos) + want - AiRacecraft._line_at(p, p.car_f())
+			var cur := road.lateral(ai.car.segment, ai.car.pos) + want - AiTactics._line_at(p, p.car_f())
 			p.offset = snappedf(cur, 0.05)
 		p.vt = ai.car.v_long + (dv if t >= settle else 0.0)
 		if kind == "a" and first >= 0 and t > first + 15: p.vt = ai.car.v_long - 1.0

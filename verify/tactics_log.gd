@@ -2,7 +2,7 @@ extends SceneTree
 # The rebuilt tactics (ai_tactics.gd) against a drive log (docs/AI_RACECRAFT_DESIGN.md "Tests").
 # Rebuilds the race of the log as verify/replay_log.gd does (the player a puppet on its logged states) and runs the AI
 #   open loop (default): after every tick the AI's car is put back on its logged state, so the tactics decide every
-#     tick in exactly the situation the old racecraft was in: what would they have done there?
+#     tick in exactly the situation the logged AI was in: what would they do there now?
 #   --free: the AI drives on its own from the race start against the logged player (who does not react to it).
 # Prints the window --ticks=<a>,<b> every --step ticks (the decision's candidates) and its summary.
 # Run: Godot --headless --path . -s res://verify/tactics_log.gd -- <log.csv> --ticks=1441,2200 [--step=30] [--free]
@@ -18,7 +18,6 @@ func _init() -> void:
 		elif a.begins_with("--step="): step = int(a.substr(7))
 		elif a == "--free": free = true
 		elif not a.begins_with("--"): file = a
-	if not AiDriver.rc_new: print("tactics_log: needs the new tactics (no --rc=old)"); quit(2); return
 	quit(_run(file, ta, tb, step, free))
 
 const PE_T := [1.0, 2.0, 3.0, 5.0]
@@ -93,8 +92,8 @@ func _run(file: String, ta: int, tb: int, step: int, free: bool) -> int:
 			n += 1
 			if tac.cap < v0 + 0.05: n_bind += 1
 			if o.car.pedal_pos < 255 and not o.ai.hold: n_lift += 1
-			if tac.plan != AiRacecraft.Plan.NONE: n_act += 1
-			if tac.plan == AiRacecraft.Plan.PASS: n_pass += 1
+			if tac.plan != AiTactics.Plan.NONE: n_act += 1
+			if tac.plan == AiTactics.Plan.PASS: n_pass += 1
 			if tac.cand_run != last_run:
 				changes += 1; last_run = tac.cand_run
 				if OS.get_cmdline_user_args().has("--switches"): print("  switch %d gap %.1f dlat %+.2f: %s" % [t, rel[0], rel[1], tac.cand_line()])

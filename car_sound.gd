@@ -624,7 +624,7 @@ func _horn(dist: int, angle: int) -> void:
 	if horn: _loop_on(CH_HORN, SLOT_HORN, 64, distance_volume(dist), 64 if dist < 2 else angle_pan(angle))
 	elif c.slot >= 0: _stop(c)
 
-## --- The opponent's horn (the game's 0x80974 / 0x80a60; ai_racecraft.gd decides when, AiRacecraft.honking) ---
+## --- The opponent's horn (the game's 0x80974 / 0x80a60; ai_tactics.gd decides when, AiTactics.honking) ---
 ## The game honks on voice 4 with the slot of table 0x6fa80 by car index (65 for car 1, the Head To Head opponent; 63,
 ## the collision bank's horn, for cars 2 ... 9) and the pitch of table 0x6faa8 (64 for a racer's own honk) x the Doppler
 ## factor of 0x7ff88: 27.8 / (27.8 + the change of the camera distance since the last tick, 16.16 m), no sound in a tick

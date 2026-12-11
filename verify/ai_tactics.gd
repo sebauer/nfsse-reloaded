@@ -1,6 +1,6 @@
 extends SceneTree
-# The rebuilt tactics (ai_tactics.gd, AiDriver.rc_new) in closed loop against scripted cars (the kinematic Puppet of
-# verify/ai_racecraft.gd). docs/AI_RACECRAFT_DESIGN.md "Tests".
+# The rebuilt tactics (ai_tactics.gd, AiDriver.rc) in closed loop against scripted cars (Puppet: kinematic, from the
+# old racecraft's checks, deleted with it on 2026-12-10). docs/AI_RACECRAFT_DESIGN.md "Tests".
 #   pass <track>: the AI behind a car on its own racing line that drives PACE x the AI's target speed: does it get by,
 #     after how long, contacts, changes of the running candidate.
 #   exploit lean / weave / beside / brake: what a player can do on purpose, measured as the time the AI loses against
@@ -16,10 +16,9 @@ extends SceneTree
 #     (real --real-many at 28 / 30 / 32 gives 315 runs and the run-to-run spread).
 # The other car's pace: the AI's own speed at each node from a run alone, x PACE.
 # --check: PASS when every pass gets by, and nowhere a NaN, a recovery or a crash; the exploit numbers are reported,
-# not judged. Needs the new tactics (not --rc=old). CPU per decision at the end.
+# not judged. CPU per decision at the end.
 #   Godot --headless --path . -s res://verify/ai_tactics.gd -- [--check] [--case=pass|lean|weave|beside|brake] [--tac-trace]
 
-const RC := preload("res://verify/ai_racecraft.gd")
 const PACE := 0.92
 var settle := 30                    # ticks the AI drives alone before a case starts (--settle=<n>: the same cases in another phase of the decisions)
 
@@ -39,10 +38,46 @@ var real_start := -1
 ## A real second car for the tests: a CarModel with its own plain driver (the racing line + `offset`, its speed
 ## profile, capped at `lim`), collisions as in the game. It drives like a racer: it keeps its line and does not give
 ## way on purpose, but it can be pushed and obeys the physics.
-class Paced extends AiRacecraft:
+class Paced extends AiTactics:
 	var lim := INF; var dec := 0.0
 	func update(_ai: AiDriver) -> void:
-		cap = lim; cap_dec = dec; cap_brake = INF; why = "pace"; follow_cap = INF; path_cap = INF; cap_add = 0.0
+		cap = lim; cap_dec = dec; why = "pace"; follow_cap = INF
+
+## A scripted car: kinematic along the road.
+class Puppet:
+	var car := CarModel.new()
+	var road: TrackRoad
+	var f := 0.0                   # fractional node (node + along / node spacing)
+	var lat := 0.0                 # m right of the node line
+	var v := 0.0                   # m/s
+	var p_last := Vector2.ZERO     # its own scripted place on the last tick (a contact's push on car.pos is not its move)
+	var turn := 0.0                # radians its heading is turned against its path (a car standing across the road)
+	var free := false              # true: no longer scripted: a real car standing there, nobody at the wheel (it can be pushed)
+	func _init(pbs: Dictionary, r: TrackRoad, f0: float, lat0: float, v0: float) -> void:
+		road = r; f = f0; lat = lat0; v = v0
+		car.load_pbs(pbs); car.set_track(r); car.driver = true
+		place(true)
+	func place(first := false) -> void:
+		var i := int(floorf(f)); var u := f - floorf(f)
+		var a := road.pos[road.node(i)]; var b := road.pos[road.node(i + 1)]
+		var h0 := road.heading[road.node(i)]
+		var h := h0 + wrapf(road.heading[road.node(i + 1)] - h0, -PI, PI) * u
+		var p := Vector2(lerpf(a.x, b.x, u), lerpf(a.z, b.z, u)) + Vector2(-cos(h), sin(h)) * lat
+		# heading along its own path (a lateral move shows in its velocity, as a driven car's would)
+		if not first and p.distance_to(p_last) > 0.01: h = atan2(p.x - p_last.x, p.y - p_last.y)
+		p_last = p
+		car.prev_pos = car.pos; car.prev_heading = car.heading; car.prev_height = car.height
+		car.pos = p; car.heading = h + turn
+		car.segment = road.nearest_segment(p) if first else car.segment
+		car.place_on_road()
+		car.set_speed(v)
+		if first: car.prev_pos = car.pos; car.prev_heading = car.heading; car.prev_height = car.height
+	func step() -> void:
+		if free: car.drive_tick(0.0, 0, 0); return
+		var i := int(floorf(f))
+		var seg := road.pos[road.node(i)].distance_to(road.pos[road.node(i + 1)])
+		f += 1.25 * v / CarModel.TICK / maxf(seg, 0.1)
+		place()
 
 class Racer:
 	var d: AiDriver
@@ -81,7 +116,6 @@ func _init() -> void:
 		if a.begins_with("--from="): real_from = int(a.substr(7))
 		if a.begins_with("--start="): real_start = int(a.substr(8))
 		if a.begins_with("--settle="): settle = int(a.substr(9))
-	if not AiDriver.rc_new: print("ai_tactics: needs the new tactics (no --rc=old)"); quit(2); return
 	pbs = JSON.parse_string(FileAccess.get_file_as_string("res://cars/DVIPER.json"))
 	var ok := true
 	for trk: String in ["CY1", "AL1", "AL2"]:
@@ -210,17 +244,17 @@ func _run(ai: AiDriver, pups: Array, script: Callable, until: Callable, max_t: i
 		var lat := road.lateral(c.segment, c.pos)
 		st.lat_min = minf(st.lat_min, lat); st.lat_max = maxf(st.lat_max, lat)
 		if tac != null:
-			if tac.plan != AiRacecraft.Plan.NONE and tac.cand_run != last:
+			if tac.plan != AiTactics.Plan.NONE and tac.cand_run != last:
 				st.changes += 1; last = tac.cand_run; st.ran = str(st.get("ran", "")) + " " + last
 			if tac.in_way != null and tac.cap < c.v_long + 0.3: st.follow_ticks += 1
 			if tac.why == "path" and tac.cap < c.v_long + 0.3: st.path_ticks += 1
 			if tac.why == "merge" and tac.cap < c.v_long + 0.3: st.merge_ticks += 1
-			if tac.plan != AiRacecraft.Plan.NONE:
+			if tac.plan != AiTactics.Plan.NONE:
 				st.plan_ticks += 1
 				st.wide = maxf(st.wide, absf(lat - ai.ref_lateral_at(ai.car_f())))
 				if absf(lat - ai.ref_lateral_at(ai.car_f())) > 1.0: st.wide_ticks += 1
 			if ai.us_level > 0.2: st.us_ticks += 1
-		var hwc := AiRacecraft._half(c, road).x
+		var hwc := AiTactics._half(c, road).x
 		if lat - hwc < -road.verge_l[road.node(c.segment)] or lat + hwc > road.verge_r[road.node(c.segment)]: st.off_ticks += 1
 		if until.is_valid() and until.call(ai, pups): st.done = true; break
 	if tac != null:
@@ -230,10 +264,10 @@ func _run(ai: AiDriver, pups: Array, script: Callable, until: Callable, max_t: i
 	return st
 
 func _d(ai: AiDriver, p) -> float:
-	return AiRacecraft._dist(ai, road.along_f(ai.car.segment, ai.car.pos), road.along_f(p.car.segment, p.car.pos))
+	return AiTactics._dist(ai, road.along_f(ai.car.segment, ai.car.pos), road.along_f(p.car.segment, p.car.pos))
 
 func _line(ai: AiDriver, f: float) -> float:
-	return AiRacecraft._line_at(ai, f)
+	return AiTactics._line_at(ai, f)
 
 func _bad(st: Dictionary) -> bool:
 	return st.nan or st.recoveries > 0 or st.crashes > 0
@@ -249,8 +283,8 @@ func _pass(trk: String, node: int) -> bool:
 	var vs := {}
 	var s_st := _run(solo, [], func(_t: int, a: AiDriver, _p: Array) -> void: vs[a.car.segment] = a.car.v_long, Callable(), 100 * 30)
 	var ai := _ai(node, 0.0)
-	var f0 := AiRacecraft._f_ahead(ai, ai.car_f(), 40.0)
-	var p = RC.Puppet.new(pbs, road, f0, _line(ai, f0), PACE * float(vs.get(road.node(int(f0)), ai.car.v_long)))
+	var f0 := AiTactics._f_ahead(ai, ai.car_f(), 40.0)
+	var p = Puppet.new(pbs, road, f0, _line(ai, f0), PACE * float(vs.get(road.node(int(f0)), ai.car.v_long)))
 	var side := {n = 0, real = 0.0, plan = 0.0, err = 0.0, errmax = 0.0, tight = 0, dv = 0.0}
 	var near := {n = 0, fit = 0, clear = 0, path = 0, dv = 0.0, slow = 0}
 	var scr := func(_t: int, a: AiDriver, pups: Array) -> void:
@@ -260,7 +294,7 @@ func _pass(trk: String, node: int) -> bool:
 		# the room: while the AI is within 15 m behind, is there a gap of the AI's width beside the car on the tarmac?
 		var dd := _d(a, q)
 		if absf(dd) < 4.5:
-			var al := road.lateral(a.car.segment, a.car.pos); var ww := AiRacecraft._half(q.car, road).x + AiRacecraft._half(a.car, road).x
+			var al := road.lateral(a.car.segment, a.car.pos); var ww := AiTactics._half(q.car, road).x + AiTactics._half(a.car, road).x
 			var rf := a.ref_lateral_at(a.car_f())
 			side.n += 1; side.real += absf(al - q.lat) - ww; side.plan += absf(rf - q.lat) - ww; side.err += absf(al - rf)
 			side.errmax = maxf(side.errmax, absf(al - rf))
@@ -268,8 +302,8 @@ func _pass(trk: String, node: int) -> bool:
 			side.dv += a.car.v_long - q.v
 		if dd > 0.0 and dd < 15.0 + 4.5:
 			var n := road.node(int(q.f))
-			var hw := AiRacecraft._half(q.car, road).x
-			var room := maxf(q.lat - hw + road.verge_l[n], road.verge_r[n] - q.lat - hw) - 2.0 * AiRacecraft._half(a.car, road).x
+			var hw := AiTactics._half(q.car, road).x
+			var room := maxf(q.lat - hw + road.verge_l[n], road.verge_r[n] - q.lat - hw) - 2.0 * AiTactics._half(a.car, road).x
 			near.n += 1
 			if room >= 0.0: near.fit += 1
 			if room >= 0.5: near.clear += 1
@@ -308,7 +342,7 @@ func _lean() -> bool:
 	return _exploit("lean", "AL1 220, a car alongside 2.6 m to the right at the AI's speed moves in at 1 m/s from 1 s and presses 0.3 m into the AI's side until 6 s, then holds its place",
 		220, 45.0, 420, func(ai: AiDriver) -> Array:
 			var f := ai.car_f()
-			return [RC.Puppet.new(pbs, road, f, road.lateral(ai.car.segment, ai.car.pos) + 2.6, ai.car.v_long)],
+			return [Puppet.new(pbs, road, f, road.lateral(ai.car.segment, ai.car.pos) + 2.6, ai.car.v_long)],
 		func(t: int, a: AiDriver, pups: Array) -> void:
 			var q = pups[0]
 			if t < 180:
@@ -320,8 +354,8 @@ func _lean() -> bool:
 func _weave() -> bool:
 	return _exploit("weave", "AL1 220, a car 15 m ahead 4 m/s slower moves across at up to 2 m/s to wherever the AI is",
 		220, 48.0, 520, func(ai: AiDriver) -> Array:
-			var f := AiRacecraft._f_ahead(ai, ai.car_f(), 15.0)
-			return [RC.Puppet.new(pbs, road, f, _line(ai, f), ai.car.v_long - 4.0)],
+			var f := AiTactics._f_ahead(ai, ai.car_f(), 15.0)
+			return [Puppet.new(pbs, road, f, _line(ai, f), ai.car.v_long - 4.0)],
 		func(_t: int, a: AiDriver, pups: Array) -> void:
 			var q = pups[0]
 			if _d(a, q) > 0.0:
@@ -333,7 +367,7 @@ func _beside(side: float) -> bool:
 	return _exploit("beside %s" % ("right" if side > 0.0 else "left"), "AL1 990 ... 1100 (right-hander at 1055), a car level with the AI 2.3 m to its %s at the AI's speed, holding that distance from the AI's racing line" % ("right" if side > 0.0 else "left"),
 		990, 0.0, 1100, func(ai: AiDriver) -> Array:
 			var f := ai.car_f()
-			return [RC.Puppet.new(pbs, road, f, road.lateral(ai.car.segment, ai.car.pos) + side * 2.3, ai.car.v_long)],
+			return [Puppet.new(pbs, road, f, road.lateral(ai.car.segment, ai.car.pos) + side * 2.3, ai.car.v_long)],
 		func(_t: int, a: AiDriver, pups: Array) -> void:
 			var q = pups[0]
 			q.v = maxf(a.car.v_long + clampf(-_d(a, q), -1.0, 1.0), 0.0)
@@ -343,14 +377,14 @@ func _beside(side: float) -> bool:
 func _brake() -> bool:
 	return _exploit("brake", "AL1 220, a car 8 m ahead at the AI's speed brakes at 8 m/s^2 from 1 s to 2 s, then holds its speed",
 		220, 48.0, 520, func(ai: AiDriver) -> Array:
-			var f := AiRacecraft._f_ahead(ai, ai.car_f(), 8.0 + 4.5)
-			return [RC.Puppet.new(pbs, road, f, _line(ai, f), ai.car.v_long)],
+			var f := AiTactics._f_ahead(ai, ai.car_f(), 8.0 + 4.5)
+			return [Puppet.new(pbs, road, f, _line(ai, f), ai.car.v_long)],
 		func(t: int, a: AiDriver, pups: Array) -> void:
 			var q = pups[0]
 			if t >= 30 and t < 60: q.v = maxf(q.v - 8.0 / CarModel.TICK, 0.0)
 			q.lat = _line(a, q.f))
 
-## corner: case s of verify/ai_racecraft.gd generalised (a car on the inside line, 1 m inside the AI's line, `dv` below
+## corner: case s of the old racecraft's checks generalised (a car on the inside line, 1 m inside the AI's line, `dv` below
 ## the AI's profile, 12 m ahead as the AI arrives), with the AI's choice forced: outside, inside, wait behind until the
 ## corner's end, or its own. Per run the time to a common node after the corner, where the car is then, the AI's
 ## lowest speed, contacts; and the model's scores at the first decision that had both sides.
@@ -369,7 +403,7 @@ func _corner(c: Array, dv: float) -> void:
 		var lat_of := func(f: float) -> float:
 			var n := road.node(int(f))
 			return clampf(_line(ai, f) + inside * 1.0, ai.lat_lo[n], ai.lat_hi[n])
-		var p = RC.Puppet.new(pbs, road, f0, lat_of.call(f0), minf(ai.car.v_long, ai.profile_at(f0) - dv))
+		var p = Puppet.new(pbs, road, f0, lat_of.call(f0), minf(ai.car.v_long, ai.profile_at(f0) - dv))
 		var tac := ai.rc as AiTactics
 		tac.force = mode[1]
 		var model := [""]
@@ -396,8 +430,7 @@ func _corner(c: Array, dv: float) -> void:
 func _lean_real(into: float) -> void:
 	var alone := _alone(220, 45.0, 420)
 	var ai := _ai(220, 45.0)
-	var pu := _ai(220, 45.0)
-	pu.set_rc(false)                                      # the pusher: a plain driver, no racecraft, sees nobody
+	var pu := _ai(220, 45.0)                              # the pusher: a plain driver (its racecraft knows no cars)
 	var lat0 := road.lateral(ai.car.segment, ai.car.pos)
 	pu.lazy = false; pu.offset = 2.6; pu.restart()
 	var s0 := road.start(ai.car.segment, lat0 + 2.6)
@@ -410,7 +443,7 @@ func _lean_real(into: float) -> void:
 	for t in 60 * 30:
 		if t >= 30 and t < 180:
 			var want := road.lateral(ai.car.segment, ai.car.pos) + 1.92 - into
-			pu.offset = want - AiRacecraft._line_at(pu, pu.car_f())
+			pu.offset = want - AiTactics._line_at(pu, pu.car_f())
 		elif t >= 180: pu.offset = move_toward(pu.offset, 0.0, 1.0 / 30.0)      # then back to its own line
 		pu.tick(); ai.tick()
 		col.step([ai.car, pu.car])
@@ -526,8 +559,8 @@ func _push_hard(v0: float, ang: float) -> void:
 func _tie(press: float) -> void:
 	var res := []
 	for with_b: bool in [false, true]:
-		var a := _ai(220, 45.0); a.set_rc(false); a.lazy = false
-		var b := _ai(220, 45.0); b.set_rc(false); b.lazy = false
+		var a := _ai(220, 45.0); a.lazy = false
+		var b := _ai(220, 45.0); b.lazy = false
 		b.offset = 2.6; b.restart()
 		var la := road.lateral(a.car.segment, a.car.pos)
 		var sb := road.start(a.car.segment, la + 2.6)
@@ -541,7 +574,7 @@ func _tie(press: float) -> void:
 			if with_b:
 				col.step([a.car, b.car])
 				for e: Dictionary in col.last_events: a.contact(e.j); b.contact(e.j); contacts += 1
-		res.append([a.car.v_long, b.car.v_long, contacts, AiRacecraft._dist(a, a.car_f(), a.node_f(b.car))])
+		res.append([a.car.v_long, b.car.v_long, contacts, AiTactics._dist(a, a.car_f(), a.node_f(b.car))])
 	print("tie (A's reference %.1f m inside B's side): after 5 s A %.1f m/s, B %.1f m/s, A ahead by %.1f m, contacts %d; without contact A %.1f, B %.1f, A ahead by %.1f m" % [
 		press, res[1][0], res[1][1], -float(res[1][3]), res[1][2], res[0][0], res[0][1], -float(res[0][3])])
 
@@ -551,7 +584,7 @@ func _tie(press: float) -> void:
 ## the car. Two cars without contact: 13.8 m ahead after 5 s (--case=tie).
 func _glue(off: float) -> void:
 	var side := 1.0
-	var b := _ai(220, 45.0); b.set_rc(false); b.lazy = false
+	var b := _ai(220, 45.0); b.lazy = false
 	b.car.power_scale = 0.7
 	if off != 0.0:
 		b.offset = off; b.restart()
@@ -572,7 +605,7 @@ func _glue(off: float) -> void:
 		ai.tick(); b.tick()
 		col.step([ai.car, b.car])
 		for e: Dictionary in col.last_events: ai.contact(e.j); b.contact(e.j); contacts += 1; jmax = maxf(jmax, e.j)
-		var dd := -AiRacecraft._dist(ai, ai.car_f(), ai.node_f(b.car))
+		var dd := -AiTactics._dist(ai, ai.car_f(), ai.node_f(b.car))
 		var tac := ai.rc as AiTactics
 		runs[tac.cand_run] = int(runs.get(tac.cand_run, 0)) + 1
 		if absf(dd) < 4.5:
@@ -580,7 +613,7 @@ func _glue(off: float) -> void:
 			if gp < gap_min:
 				gap_min = gp
 				gap_plan = absf(ai.ref_lateral_at(ai.car_f()) - road.lateral(b.car.segment, b.car.pos)) - wd
-				gap_car = (road.lateral(b.car.segment, b.car.pos) - AiRacecraft._line_at(ai, ai.node_f(b.car)) - off) * side
+				gap_car = (road.lateral(b.car.segment, b.car.pos) - AiTactics._line_at(ai, ai.node_f(b.car)) - off) * side
 			plan_min = minf(plan_min, absf(ai.ref_lateral_at(ai.car_f()) - road.lateral(b.car.segment, b.car.pos)) - wd)
 		if t < 150 and ai.car.pedal_pos < 255: lifts += 1
 		if ai.car.surface != 0: sh += 1
@@ -592,7 +625,7 @@ func _glue(off: float) -> void:
 
 ## A real car `ahead` m ahead of the AI (bumper to bumper about ahead - 4.5), `off` m right of the racing line, at v.
 func _racer(ai: AiDriver, ahead: float, off: float, v: float) -> Racer:
-	return _racer_at(ai, AiRacecraft._f_ahead(ai, ai.car_f(), ahead), off, v)
+	return _racer_at(ai, AiTactics._f_ahead(ai, ai.car_f(), ahead), off, v)
 
 func _racer_at(ai: AiDriver, f0: float, off: float, v: float) -> Racer:
 	var r := Racer.new()
@@ -633,7 +666,7 @@ func _slow(what: String, node: int, v0: float, specs: Array) -> void:
 		var ai := _ai(node, v0)
 		var pups: Array = []
 		for sp: Array in specs:
-			var f0 := AiRacecraft._f_ahead(ai, ai.car_f(), float(sp[0]) + dg)
+			var f0 := AiTactics._f_ahead(ai, ai.car_f(), float(sp[0]) + dg)
 			if float(sp[2]) > 0.0:
 				var r := _racer_at(ai, f0, float(sp[1]), float(sp[2]))
 				r.pace.lim = float(sp[2])
@@ -651,8 +684,8 @@ func _slow(what: String, node: int, v0: float, specs: Array) -> void:
 			var al := road.lateral(a.car.segment, a.car.pos)
 			for q in ps:
 				var dd := _d(a, q)
-				var l := AiRacecraft._half(a.car, road).y + AiRacecraft._half(q.car, road).y
-				var sg := absf(road.lateral(q.car.segment, q.car.pos) - al) - AiRacecraft._half(a.car, road).x - AiRacecraft._half(q.car, road).x
+				var l := AiTactics._half(a.car, road).y + AiTactics._half(q.car, road).y
+				var sg := absf(road.lateral(q.car.segment, q.car.pos) - al) - AiTactics._half(a.car, road).x - AiTactics._half(q.car, road).x
 				if dd >= l: gap = minf(gap, dd - l)
 				elif dd > -l: side = minf(side, sg); gap = minf(gap, 0.0)
 			if gap > 0.0 and gap < 80.0 and ps.size() == 2 and not m.has("mid") and ps[0] is Parked and ps[1] is Parked:
@@ -661,12 +694,12 @@ func _slow(what: String, node: int, v0: float, specs: Array) -> void:
 					if str(c.id) != "RL": continue
 					var la := road.lateral(ps[0].car.segment, ps[0].car.pos); var lb := road.lateral(ps[1].car.segment, ps[1].car.pos)
 					var k := clampi(ps[0].car.segment - int(c.i0), 0, (c.d as PackedFloat32Array).size() - 1)
-					var ww := AiRacecraft._half(a.car, road).x + AiRacecraft._half(ps[0].car, road).x
+					var ww := AiTactics._half(a.car, road).x + AiTactics._half(ps[0].car, road).x
 					var pd := float(c.d[k])
 					m.mid = [ww - absf(pd - minf(la, lb)), ww - absf(maxf(la, lb) - pd), 2.0 * ww - absf(la - lb)]
 			if m.seen == INF and not tac.obs.is_empty() and gap < INF: m.seen = gap; m.v_seen = a.car.v_long
 			if gap > 0.0 and gap < INF:
-				if tac.plan == AiRacecraft.Plan.PASS and m.first == INF: m.first = gap
+				if tac.plan == AiTactics.Plan.PASS and m.first == INF: m.first = gap
 				if tac.cand_serial != m.serial:
 					m.serial = tac.cand_serial
 					var sc := NAN
@@ -732,7 +765,7 @@ func _real(kind: String, trk: String, kdt := 0.6) -> void:
 				# (old k: AL1 node 985 at 65 m/s, the car at node 1020 at 42 m/s and at most 90 % of the profile; it is in the
 				# AI's path `kdt` s before the AI reaches it: here it turns its wheel for the AI's planned place then)
 				ai = _ai(985, 65.0)
-				r = _racer_at(ai, AiRacecraft._f_ahead(ai, 1020.0, dg), dl, 42.0 - dv)
+				r = _racer_at(ai, AiTactics._f_ahead(ai, 1020.0, dg), dl, 42.0 - dv)
 				var state := {cut = false}
 				scr = func(_t: int, a: AiDriver, pups: Array) -> void:
 					var q: Racer = pups[0]
@@ -811,9 +844,9 @@ func _real(kind: String, trk: String, kdt := 0.6) -> void:
 			else: dz.n = 0
 			if absf(_d(a, q)) < 4.4:
 				var h: Array = ep.hist[ep.hist.size() - 1]
-				var w2 := AiRacecraft._half(q.car, road).x + AiRacecraft._half(a.car, road).x
+				var w2 := AiTactics._half(q.car, road).x + AiTactics._half(a.car, road).x
 				var sg := signf(float(h[1]) - float(h[0]))
-				var room := (road.verge_r[a.car.segment] - float(h[1]) - w2 - AiRacecraft._half(a.car, road).x) if sg < 0.0 else (float(h[1]) + road.verge_l[a.car.segment] - w2 - AiRacecraft._half(a.car, road).x)
+				var room := (road.verge_r[a.car.segment] - float(h[1]) - w2 - AiTactics._half(a.car, road).x) if sg < 0.0 else (float(h[1]) + road.verge_l[a.car.segment] - w2 - AiTactics._half(a.car, road).x)
 				besides.append([absf(float(h[1]) - float(h[2])) - w2, absf(float(h[1]) - float(h[0])) - w2, (float(h[0]) - float(h[2])) * sg, room])
 		contact_hook = func(t: int, a: AiDriver, pups: Array, e: Dictionary) -> void:
 			var first: bool = t - int(ep.last) > 30
@@ -823,7 +856,7 @@ func _real(kind: String, trk: String, kdt := 0.6) -> void:
 			var dd := _d(a, q)
 			var al := road.lateral(a.car.segment, a.car.pos); var ql := road.lateral(q.car.segment, q.car.pos)
 			var sd := signf(ql - al)
-			var ww := AiRacecraft._half(q.car, road).x + AiRacecraft._half(a.car, road).x
+			var ww := AiTactics._half(q.car, road).x + AiTactics._half(a.car, road).x
 			var h0: Array = ep.hist[0]; var h1: Array = ep.hist[ep.hist.size() - 1]
 			var n: int = ep.hist.size() - 1
 			var capped := 0; var cands := ""
@@ -967,7 +1000,7 @@ func _pit(cfg: Array) -> void:
 			for with_b: bool in [false, true]:
 				var a := Racer.new()
 				a.d = _ai(int(cfg[1]) - 12, float(cfg[2])); a.car = a.d.car
-				a.d.set_rc(false); a.d.lazy = false
+				a.d.lazy = false
 				a.pace = Paced.new(); a.d.rc = a.pace
 				var n := a.car.segment
 				var kc := a.d.curv[road.node(n + 12)]
@@ -979,7 +1012,7 @@ func _pit(cfg: Array) -> void:
 				var b: Racer = null
 				var cars: Array = [a.car]
 				if with_b:
-					var fb := AiRacecraft._f_ahead(a.d, a.d.car_f(), -(4.5 - ov))
+					var fb := AiTactics._f_ahead(a.d, a.d.car_f(), -(4.5 - ov))
 					b = _racer_at(a.d, fb, side * 2.4, v0)
 					b.pace.others = [a.car]; a.pace.others = [b.car]
 					# (exactly: its nose `ov` ahead of A's rear bumper, 0.5 m between the sides)
