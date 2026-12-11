@@ -80,6 +80,19 @@ const AL2_T_FOG_ZONES := [
 ## Horizon fog 1100 m / 0.85 (was 350 / 0.6): the 3D distance seen over the lake (far shore, hills, bridge, 0.8-3 km)
 ## gets 70-99 % fog, the painted horizon got only 0.41, a visible step at the skyline; now day 0.63 (zone 0.0009), T 0.85.
 const AL2_HORIZON_FOG := {"dist": 1100.0, "max": 0.85, "fall": 25.0}
+## CL1 (1920 nodes, open, 6 m per segment): sea mist over the promenade (mode 1, fence / wall on the left, sea, palms,
+## parasols, hotels and 42 street lamps, 237-562). The beach road before it (125-225) looks across the bay at the
+## promenade's hotels (600-1800 m ahead from about 180), so the mist fades in over 100 segments from the end of the
+## descent (125) and is almost full there (zone follows the camera); out over 50 segments after the promenade's end
+## (rock and beach from 600). Colour: the auto colour (#8999ae, the sea line); T: the variant's haze_color.
+const CL1_FOG_ZONES := [
+	{"from": 225, "to": 565, "haze": 0.0012, "fade_in": 100, "fade_out": 50},
+]
+const CL1_T_FOG_ZONES := [
+	{"from": 225, "to": 565, "haze": 0.004, "fade_in": 100, "fade_out": 50},
+]
+## The painted sea and sky in the mist too: day 0.59 (zone 0.0012 over the haze 0.0006), T 0.85 (the max).
+const CL1_HORIZON_FOG := {"dist": 1500.0, "max": 0.85, "fall": 15.0}
 const LIGHT_SCENE := {
 	"AL1": {"haze": 0.0}, "AL3": {"haze": 0.0},
 	# AL2 / AL22 zone fog (docs/LIGHTING.md 3.5 "AL2 / AL22 zone fog"): no haze elsewhere (dark forest skyline), mist
@@ -87,6 +100,9 @@ const LIGHT_SCENE := {
 	"AL2": {"haze": 0.0, "fog_zones": AL2_FOG_ZONES, "horizon_fog": AL2_HORIZON_FOG},
 	"AL22": {"haze": 0.0, "fog_zones": AL2_FOG_ZONES, "horizon_fog": AL2_HORIZON_FOG},
 	"CY1": {"haze": 0.0}, "TR2": {"haze": 0.0},
+	# CL1 zone fog (docs/LIGHTING.md 3.5 "CL1 zone fog"): sea mist over the promenade (fence / wall on the left, sea
+	# on the right, 237-562); T has its own, denser list
+	"CL1": {"fog_zones": CL1_FOG_ZONES, "horizon_fog": CL1_HORIZON_FOG},
 	# CL3 zone fog (docs/LIGHTING.md 3.5 "CL3 zone fog"): sea mist on the coast from the end of the long descent
 	# (in over 1000-1075) to the end, denser around the lighthouse (stone wall 1300-1449, lighthouse at 1382)
 	"CL3": {"fog_zones": [
@@ -143,7 +159,7 @@ const LIGHT_SCENE := {
 		"fog_zones": AL2_T_FOG_ZONES},
 	"AL3/T": {"preset": "evening", "dark": true, "head": 0.5, "sun_rot": Vector3(-13, -100, 0), "sun_color": Color(1.0, 0.67, 0.48)},
 	"CL1/T": {"preset": "evening", "dark": true, "head": 0.5, "sun_rot": Vector3(-18, -65, 0), "sun_color": Color(1.0, 0.99, 0.6),
-		"haze_color": Color(0.62, 0.42, 0.38)},
+		"haze_color": Color(0.62, 0.42, 0.38), "fog_zones": CL1_T_FOG_ZONES},
 	"CL2/T": {"preset": "evening", "dark": true, "head": 0.5, "sun_rot": Vector3(-6, -44, 0), "haze_color": Color(0.6, 0.48, 0.38)},
 	"CL3/T": {"preset": "evening", "dark": true, "head": 0.5, "sun_rot": Vector3(-6, 0, 0), "haze_color": Color(0.55, 0.4, 0.28),
 		"fog_zones": [   # CL3's zones, denser in the evening

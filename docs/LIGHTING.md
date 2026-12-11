@@ -478,7 +478,7 @@ zone to segment 10: the village 8 ... 10 % darker, too dark for the author), the
 light only from 980: "half through the village before it gets lighter"), now 860-928 / 22. Rejected factors: 0.75 (-19 % at 900) and
 0.65 (-26 %, gloomy); the author asked for "a bit darker, not gloomy".
 
-**Horizon fog** (2026-12-11, TR3 and CL3 with their variants; AL2 / AL22 since 2026-12-10, section 3.5 "AL2 / AL22 zone fog"): the painted horizon is a sky shader (main.gd
+**Horizon fog** (2026-12-11, TR3 and CL3 with their variants; AL2 / AL22 since 2026-12-10, section 3.5 "AL2 / AL22 zone fog"; CL1 and CL1 T, section 3.5 "CL1 zone fog"): the painted horizon is a sky shader (main.gd
 `HORIZON_SHADER`), and `fog_sky_affect` 0 keeps it out of Godot's fog, so in a dense fog zone the fogged scenery ended
 against a clear, sharp picture. LIGHT_SCENE `"horizon_fog"` {`dist`, `max`, `fall`} mixes the picture towards the
 current haze colour (zone colour and zone light included, the colour the 3D fog has):
@@ -496,7 +496,8 @@ over the track's 0.004 → 0.88, the heights (0.0018, below the track's haze) �
 0.004 → 0.70, lighthouse 0.009 → 0.95, forest 0.0035 → 0.64; so `max` 0.6 holds inside all zones, and the amount
 ramps with the zones' fades. AL2 / AL22: `dist` 1100, `max` 0.85, `fall` 25 (the fogged tree wall reaches higher into the sky than 15°;
 why the longer distance: section 3.5 "AL2 / AL22 zone fog"), amount over the track's haze 0: day 0.0009 → 0.63
-(below `max`), T 0.0035 → 0.85 (capped).
+(below `max`), T 0.0035 → 0.85 (capped). CL1 (`CL1_HORIZON_FOG`): `dist` 1500, `max` 0.85, `fall` 15, over the default
+0.0006: day 0.0012 → 0.59, T 0.004 → 0.99 → 0.85 (capped).
 Side effects: the sky is the environment's radiance (`reflected_light_source` background), so the car coat's
 reflection and the cockpit probe's sky see the fogged picture too, and the mirror environments (duplicates sharing the
 same Sky) show it as well. The ambient is a fixed colour (`AMBIENT_SOURCE_COLOR`), so it does not change; picture luma
@@ -1061,14 +1062,14 @@ Values per track: section 3.3.
 | Haze density | `LIGHT_SCENE.haze`, `HAZE_DEFAULT` | 0.0006 per m (test ground 0) | ≥ 0 | depth fog `1 - exp(-density × d)` | - | table | "Haze" label |
 | Haze colour | `LIGHT_SCENE.haze_color`, else `horizon_haze_color` (`HAZE_SAMPLE_ABOVE` 6 / `_BELOW` 2 rows) | the horizon's skyline colour | Color (sRGB) | what the distance fades to | must match the picture at the skyline or an edge shows | table | screenshot towards the horizon |
 | "Haze" slider | `haze_k`, `HAZE_K_MAX`, `add_post_controls` | 1.0 | 0 ... 3 (step 0.05) | × density (zone value included); 0 = fog off | - | panel, `--haze=<k>` | label shows the density |
-| Fog zones | `LIGHT_SCENE.fog_zones` | none (TR3 and TR3 T / R; CL3, CL3 T; AL2, AL22 (`AL2_FOG_ZONES`) and their T (`AL2_T_FOG_ZONES`)) | list of `{from, to, haze, fade, color}` | density (colour) along the track, see 1.6 "Zone fog" | laid over `haze` / `haze_color` in list order; × "Haze" | table | `verify/fog_zones.gd`, screenshots in and between the zones |
+| Fog zones | `LIGHT_SCENE.fog_zones` | none (TR3 and TR3 T / R; CL3, CL3 T; AL2, AL22 (`AL2_FOG_ZONES`) and their T (`AL2_T_FOG_ZONES`); CL1 (`CL1_FOG_ZONES`, R inherits) and CL1 T (`CL1_T_FOG_ZONES`)) | list of `{from, to, haze, fade, color}` | density (colour) along the track, see 1.6 "Zone fog" | laid over `haze` / `haze_color` in list order; × "Haze" | table | `verify/fog_zones.gd`, screenshots in and between the zones |
 | Zone from / to | `fog_zones[i].from`, `.to` | - | segment 0 ... count-1; from > to wraps on a closed track | full zone density from ... to (inclusive) | - | table | - |
 | Zone density | `fog_zones[i].haze` | - (missing = the track's haze) | ≥ 0 per m | density inside the zone | × "Haze" | table | "Haze" label ("zone") |
 | Zone fade | `fog_zones[i].fade`, `.fade_in`, `.fade_out`, `FOG_ZONE_FADE_DEFAULT` | 30 segments (in / out = fade) | ≥ 0 (0 = hard step) | smoothstep blend before `from` (in) and after `to` (out) | about 6 m per segment on TR3 | table | `verify/fog_zones.gd` (continuity) |
 | Zone light | `LIGHT_SCENE.zone_light` {`from`, `to`, `fade_in`, `fade_out` (or `zone`), `light`}, `zone_light_factor`, `apply_light_energy` | none (factor 1) (TR3 860-928, fade_in 90, fade_out 22, × 0.8; TR3 T × 0.85; CL3 430-610, fade_in 40, fade_out 20, × 0.85, CL3 T × 0.92) | factor > 0 (< 1 darker) | sun + ambient energy and the haze colour × lerp(1, light, zone weight) | after Brightness / contrast (ratio kept); lamps, cars, horizon not scaled | table | `verify/fog_zones.gd` section 5, picture luma |
 | Zone colour | `fog_zones[i].color` | none (keeps the track's colour) | Color (sRGB) | fog colour inside the zone, blended like the density | must suit the horizon at the skyline | table | screenshot towards the horizon |
 | Fog settings | `build` | exponential, `fog_sky_affect` 0, sun scatter 0, aerial perspective 0, height density 0, light energy 1; sun `light_volumetric_fog_energy` 0 | - | Godot's fog never touches the horizon picture (see Horizon fog) | - | code | - |
-| Horizon fog | `LIGHT_SCENE.horizon_fog` {`dist`, `max`, `fall`}, `horizon_fog_amount`, `apply_horizon_fog`, main.gd `HORIZON_SHADER` | off (TR3, CL3 and their variants: 350 m, 0.6, 15°; AL2, AL22 and their T: `AL2_HORIZON_FOG` 1100 m, 0.85, 25°) | dist > 0 m, max 0 ... 1, fall > 0° | the horizon picture mixed towards the haze colour in the fog zones, below and just above the skyline | only the zones' extra density counts; also in coat reflections, cockpit probe, mirror | table | `verify/fog_zones.gd` section 6, screenshot towards the horizon |
+| Horizon fog | `LIGHT_SCENE.horizon_fog` {`dist`, `max`, `fall`}, `horizon_fog_amount`, `apply_horizon_fog`, main.gd `HORIZON_SHADER` | off (TR3, CL3 and their variants: 350 m, 0.6, 15°; AL2, AL22 and their T: `AL2_HORIZON_FOG` 1100 m, 0.85, 25°; CL1 and its variants: `CL1_HORIZON_FOG` 1500 m, 0.85, 15°) | dist > 0 m, max 0 ... 1, fall > 0° | the horizon picture mixed towards the haze colour in the fog zones, below and just above the skyline | only the zones' extra density counts; also in coat reflections, cockpit probe, mirror | table | `verify/fog_zones.gd` section 6, screenshot towards the horizon |
 | Lighthouse beam | `LIGHT_SCENE.lighthouse` {`period`, `color`, `length`, `radius`, `energy`, `spot_energy`, `flash`, `flash_deg`, `fog_fade`, `spot_range`, `spot_angle`, `spot_tilt`, `flash_size`, `material`, `window`}, `Lighthouse.DEFAULTS`, panel "Lighthouse beam", `--nobeam`, `--beamangle=<deg>` | off (CL3 0.5 / 15 / 2, CL3 T 0.85 / 40 / 4) | energy ≥ 0, period > 0 s | two rotating beams, the lantern flash, two spots on the ground (1.10) | its own fog fade (Godot's fog off on it); a variant entry replaces the track's whole entry | table | `verify/lighthouse.gd`, screenshot `--beamangle` |
 | Volumetric fog | `LIGHT_SCENE.vol_fog`, `VOL_FOG_DEFAULTS`, `vol_density`, `apply_vol_settings` | off (only TR3, TR3 T; R inherits TR3's) | fields below | froxel fog near the camera, lamps glow in it (1.6 "Volumetric fog") | on top of the haze; mirror never | table | `verify/fog_zones.gd` section 4, screenshot `--volfog=0` vs 1 |
 | Vol. zone / density | `vol_fog.zone`, `.density` | -1, 0 (TR3: 1, 0.004) | zone index or -1; density ≥ 0 per m | density × that zone's weight | × "Volumetric fog" | table | label shows the density |
@@ -1304,7 +1305,8 @@ Bloom: `GLOW_INTENSITY` 0.8 on every track (no `bloom` entry yet). Haze density 
 | AL1, AL3 | 0 | - | (#174715, #3a4b6e) | skyline = dark forest / lake band: haze would only darken the distance |
 | AL2, AL22 | 0 + zone: lake 0.0009 (crest 590 to 1100) | lake 9 % / 36 % | (#17293b sampled, unused); lake zone (0.45, 0.53, 0.64) | clear, mist over the lake and the bridge; zone fog below |
 | CY1, TR2 | 0 | - | (#4e5724, #374a17) | dark green ground band |
-| CL1, CL2 | 0.0006 | 6 % / 26 % | #8999ae, #8a8478 | default |
+| CL1 | 0.0006 + zone: promenade 0.0012 (T 0.004) | promenade 11 % / 45 % (T 33 % / 86 %) | #8999ae (T: set (0.62, 0.42, 0.38)) | default; sea mist over the promenade, zone fog below |
+| CL2 | 0.0006 | 6 % / 26 % | #8a8478 | default |
 | CL3 | 0.0006 + zones: forest 0.0035, coast 0.004, lighthouse 0.009 | forest 30 % / 83 %, coast 33 % / 86 %, lighthouse 59 % / 99 % | #beab80 (sampled); forest zone (0.34, 0.35, 0.30) | redwood mist, sea mist on the coast; zone fog below |
 | CY2, CY3 | 0.0006 | 6 % / 26 % | #707478, #77706e | default |
 | TR1, TR5 | 0.0006 | 6 % / 26 % | #df781f, #dd9457 (desert) | default, dusty |
@@ -1457,6 +1459,50 @@ gets less too (0.8 ... 3 km: 51 ... 93 %), so `dist` stays: no new step at the s
 0.005; at 0.001 (tried) std 0.018. Picture luma (wide crop, 1100 m / 0.0015 → 0.0009): 590 0.313 → 0.300, 650
 0.338 → 0.323, 725 0.294 → 0.283, 900 0.305 → 0.290.
 
+CL1 zone fog (2026-12-10, from the exploration and screenshots; 1920 nodes, open, 6 m per segment). The author's
+wish: a light sea mist over the promenade, denser in the evening (T), where the 42 street lamps burn.
+
+| Segments | Height (m) | What | Fog |
+|---|---|---|---|
+| 0-50 | 0 | start, forest on the left, sea on the right | 0.0006 (track default) |
+| 50-125 | 0 ... -36 | descent to the beach; the promenade's hotels lie 1.3 ... 2.6 km ahead across the bay, 30 ... 45° left, in the default haze (about 55 ... 80 %) | 0.0006 |
+| 125-225 | -36 ... -30 | beach road along the bay (palms, rock); from about 180 the hotels stand straight ahead, 0.7 ... 1.8 km | promenade zone fades in (0.0011 at 200) |
+| 225-237 | -34 | lamps begin (about 210), fence / wall on the left | 0.0012 |
+| 237-562 | -35 ... -23 | promenade (mode 1): fence / wall left, sea right, palms, parasols, hotels, 84 lamp props (42 lamps) | 0.0012, T 0.004 |
+| 565-615 | -31 | end of the wall, sand, rock and forest | fades out |
+| 615-1919 | -37 ... 105 | beach, rock, sea; climb to the finish from 1600 | 0.0006 |
+
+Zone: `{from 225, to 565, haze 0.0012, fade_in 100, fade_out 50}` (`CL1_FOG_ZONES`, no colour: the auto colour
+#8999ae, the sea line's blue grey); CL1 T `{the same range, haze 0.004}` (`CL1_T_FOG_ZONES`) in the variant's
+`haze_color` (0.62, 0.42, 0.38); horizon fog `{dist 1500, max 0.85, fall 15}` (`CL1_HORIZON_FOG`, day 0.59, T 0.85).
+CL1 R inherits the day zone. No zone light: the open promenade in the mist does not look too bright (picture +2.8 %
+by day, +4 % T).
+Why the zone starts so early: the zone follows the camera, and from the beach road (about 180 on) the promenade's
+hotels stand straight ahead across the bay (0.7 ... 1.8 km). With the mist only from the promenade's start (237) the
+hotels would be seen clear and then be in mist once there (the AL2 lesson). So the mist fades in over 100 segments
+(600 m) from the end of the descent (125) and is at 0.0011 by 200; the fade-in lies on the open beach road (no
+building, no tunnel). From the start straight (0-100) the hotels lie 1.3 ... 2.6 km away and are hazy in the default
+haze already, so no change there. The fade-out (565-615) lies after the end of the wall, looking away along the beach.
+Density: 0.0012 (light, "at least slightly"; the AL2 lesson: 0.0015 there was too strong by day) adds 0.0006 to the
+default: 11 % fog at 100 m, 45 % at 500 m (default 6 % / 26 %); the far end of the promenade and the hotels get a
+soft blue veil, the near road hardly changes. T 0.004 (33 % / 86 %): a warm salmon mist over the promenade, the far
+lamps and hotels fade into the sunset.
+Colour: day the auto colour (#8999ae; the sea line in the picture as shown 0.42 ... 0.50, 0.54 ... 0.61, 0.67 ...
+0.73, a little bluer); T the variant's set `haze_color` (0.62, 0.42, 0.38), measured against the T picture's sea line
+as shown at 320 / 480 (0.63 ... 0.70, 0.38 ... 0.48, 0.33 ... 0.42): the fogged distance merges with it.
+Horizon fog: the painted sea fills the picture below the skyline and meets the 3D sea; `dist` 1500 m (the 3D sea and
+the hotels seen across the bay lie 0.5 ... 2 km away) gives the picture 0.59 by day, about the zone's own fog at
+1.5 km, T 0.85 (the cap; the far 3D scenery gets 86 ... 99 %).
+Measured (chase view, standing, picture luma above the HUD bar; before = no zone): 160 +0.8 %, 200 +1.8 %, 320
++2.7 %, 480 +2.8 % (road +1.1 %), 580 +2.0 %; T 320 +4.0 % (road +5.2 %), T 480 +4.0 %. Skyline strip (right of the
+road at 480, painted sea over the 3D sea, x 1400-1590, rows 440-512): std 0.063 → 0.054, largest 6-row step 0.134 →
+0.124 (the bright 3D shore line), mean 0.49 → 0.54; T 480 std 0.051 → 0.028, step 0.057 → 0.034; T 320 std 0.126 →
+0.108, step 0.100 → 0.053. Not compared with the game.
+Volumetric fog for the street lamps on CL1 T (TR3's `vol_fog` over the promenade zone, density 0.004, length 200 m)
+tested and not built: the evening scene is bright (sunset sky, sun 18°), so at `lamp_energy` 2 no bell shows at all
+(picture -0.5 %, the salmon mist only turns a little browner); at 8 the far lamps merge into a yellow wall down the
+promenade (+1.8 %) while the near lamps still show no bell. The lamps stay plain pool lights in the haze.
+
 ### 3.6 Texture variants (T) per track
 
 Light of the T variants (`LIGHT_SCENE["<T>/T"]`, section 1.7); R variants and the standard keep the track's light.
@@ -1550,7 +1596,7 @@ and AL2 / AL22 T (the glow is centred near 93°). The other standard pictures sh
   slightly blocky); the bells are wide (they follow the pool lights' 22 m range and attenuation 1, so
   near lamps merge into one glow); the car's pool-light shadow does not show as a streak in the mist in the
   screenshots (shadows only from the nearest lamps; the volumetric fog uses Godot's light shadows where enabled).
-  Zone fog on TR3, CL3 and AL2 / AL22 (first guesses from screenshots, 2026-12-10 / 11); TR3 T's haze colour is set dark to hide the edge at its skyline
+  Zone fog on TR3, CL3, AL2 / AL22 and CL1 (first guesses from screenshots, 2026-12-10 / 11); TR3 T's haze colour is set dark to hide the edge at its skyline
   treeline (section 3.5), to be judged in the game.
   Haze colour is one colour per track (the horizon's mean at the skyline): a picture whose skyline changes a lot
   along its width (TR4 dark mountains / grey clouds) can show a slight edge in places.
