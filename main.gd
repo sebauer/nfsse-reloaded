@@ -88,7 +88,7 @@ var opponent: Opponent = null          # --opponent=<CAR>: one AI car (opponent.
 var collision := CarCollision.new()     # car-to-car collisions (car_collision.gd), only with an opponent on a road
 var lockstep := false                  # this frame: player and opponent ticked together with the collisions (_simulate)
 var rubber_band := true                # the opponent's rubber band (AiDriver.rubber; --norubber, race setup checkbox)
-var defend := AiRacecraft.DEFEND_DEFAULT   # the opponent closes the door against an attack (ai_racecraft.gd; --nodefend, race setup)
+var defend := AiTactics.DEFEND_DEFAULT   # the opponent closes the door against an attack (not in the tactics yet; --nodefend, race setup)
 var race_setup: RaceSetup              # "Configure Race…" popup (race_setup.gd)
 var render_scale := 1.0                # game panel "Render scale" (--renderscale=<f>, 0.5 ... 1): 3D resolution × f
 # Reloaded: drive log (telemetry), one CSV line per physics tick (--drivelog[=<path>], physics panel "Drive log", key W).
@@ -386,7 +386,7 @@ func _add_opponent(id: String, strength := RaceSetup.STRENGTH_DEFAULT) -> void:
 ## The opponent for the race setup (race_setup.gd): car `id` ("" = none) with `strength`, the rubber band on / off
 ## (`rubber`) and defending on / off (`defend_`); an existing one is kept (new strength / rubber band) if the car is the
 ## same, else replaced.
-func set_opponent(id: String, strength: float, rubber := true, defend_ := AiRacecraft.DEFEND_DEFAULT) -> void:
+func set_opponent(id: String, strength: float, rubber := true, defend_ := AiTactics.DEFEND_DEFAULT) -> void:
 	if opponent != null and (id == "" or id != opponent.car_id):
 		opponent.queue_free(); opponent = null
 		snd.ai_horn(false, Vector3.ZERO)
@@ -1175,7 +1175,7 @@ func _build_ui() -> void:
 	# the opponents' racing line (green) and the path the driver steers to (ai_lines.gd; --ailines)
 	var ail := CheckBox.new(); ail.text = "Show AI lines (racing line, planned path)"
 	ail.focus_mode = Control.FOCUS_NONE; ail.button_pressed = ai_lines.visible
-	ail.tooltip_text = "Green: the racing line. Path ahead: cyan on the line, orange passing, yellow alongside (leaving room),\nred defending, violet a blocked road (tight gap / gravel / push), magenta merging back"
+	ail.tooltip_text = "Green: the racing line. Path ahead: cyan on the line, orange passing, yellow alongside (leaving room),\nmagenta merging back"
 	ail.toggled.connect(func(on: bool) -> void:
 		ai_lines.visible = on; ai_plan_label.visible = on; ai_legend.visible = on)
 	sec_hud.add_child(ail)
@@ -1711,7 +1711,7 @@ func _simulate(dt: float) -> void:
 			opponent.ai.tick()
 			_collide()
 			if drivelog_on: _drivelog_finish()
-			# the opponent's horn (ai_racecraft.gd decides, the game's 0x80974 plays it per tick)
+			# the opponent's horn (ai_tactics.gd decides, the game's 0x80974 plays it per tick)
 			snd.ai_horn(opponent.ai.rc.honking, Vector3(opponent.car.pos.x, opponent.car.height + 0.5, opponent.car.pos.y))
 			opponent.sound_tick(snd.fx_volume)       # its engine, wind, tyres and crashes (3D, opponent_sound.gd)
 		opponent.car._acc = car._acc
@@ -2322,33 +2322,35 @@ func _drivelog_finish() -> void:
 
 ## Columns of an opponent group (prefix o<k>_), in this order. off_line = lat - line, ref = the reference the driver
 ## steers to at the car (AiDriver.ref_lateral_at), kind = AiLines.kind (as the AI lines show it), why = racecraft's cap
-## / plan reason, def_why the running defence's, cap = the lowest cap (follow_cap, path_cap: AiRacecraft), target =
+## reason, cap = racecraft's cap (follow_cap: AiTactics._live; INF = none), target =
 ## AiDriver.target_at (profile with the rubber band's blend and cap), rb_k / rb_gap / strength (effective) / grip /
 ## power / speed_f = the rubber band's, gap (bumper, m) / dlat (player - AI, m) / closing (m/s, + = the gap shrinks) /
 ## rel = the player against the AI (drivelog_relation), state = exact AI state (drivelog_ostate, base64).
 const DRIVELOG_O_COLS := ["x", "z", "heading", "v", "vlat", "seg", "f", "lat", "line", "off_line", "ref", "thr", "brk",
-	"steer", "gear", "hold", "kind", "plan_t", "plan_car", "why", "def_why", "block", "cap", "follow_cap", "path_cap",
-	"target", "rb_k", "rb_gap", "strength", "grip", "power", "speed_f", "gap", "dlat", "closing", "rel", "state"]
+	"steer", "gear", "hold", "kind", "plan_t", "plan_car", "why", "cap", "follow_cap",
+	"target", "rb_k", "rb_gap", "strength", "grip", "power", "speed_f", "gap", "dlat", "closing", "rel", "state",
+	"choice", "score_margin", "in_way"]               # the tactics' choice (ai_tactics.gd)
 
 func _drivelog_opp(o: Opponent) -> String:
 	var ai := o.ai; var c := o.car; var rc := ai.rc; var r := ai.road
 	var f := ai.car_f()
 	var lat := r.lateral(c.segment, c.pos)
-	var line := AiRacecraft._line_at(ai, f)
+	var line := AiTactics._line_at(ai, f)
 	var rel := drivelog_relation(ai, car)
-	var planned := rc.plan != AiRacecraft.Plan.NONE
-	return "%.4f,%.4f,%.6f,%.4f,%.4f,%d,%.4f,%.3f,%.3f,%.3f,%.3f,%d,%d,%.3f,%s,%d,%s,%s,%s,%s,%s,%s,%s,%s,%s,%.3f,%.4f,%.1f,%.4f,%.4f,%.4f,%.4f,%.3f,%.3f,%.3f,%s,%s" % [
+	var planned := rc.plan != AiTactics.Plan.NONE
+	var tcols := ",%s,%.2f,%s" % [rc.cand_run if planned else "", rc.cand_margin,
+		_drivelog_name(rc.in_way) if rc.in_way != null else ""]
+	return "%.4f,%.4f,%.6f,%.4f,%.4f,%d,%.4f,%.3f,%.3f,%.3f,%.3f,%d,%d,%.3f,%s,%d,%s,%s,%s,%s,%s,%s,%.3f,%.4f,%.1f,%.4f,%.4f,%.4f,%.4f,%.3f,%.3f,%.3f,%s,%s" % [
 		c.pos.x, c.pos.y, c.heading, c.v_long, c.v_lat, c.segment, f, lat, line, lat - line, ai.ref_lateral_at(f),
 		c.pedal_pos, c.brake_pos, c.steer, c.gear_name(), int(ai.hold), AiLines.KIND_NAMES[AiLines.kind(ai)],
 		_dl(rc.plan_t) if planned else "", _drivelog_name(rc.plan_car), rc.why.replace(",", ";"),
-		rc.def_why.replace(",", ";") if rc.plan == AiRacecraft.Plan.DEFEND else "", AiRacecraft.BLOCK_NAMES[rc.block],
-		_dl(rc.cap, "%.2f"), _dl(rc.follow_cap, "%.2f"), _dl(rc.path_cap, "%.2f"), ai.target_at(f), ai.rb_k, ai.rb_gap,
+		_dl(rc.cap, "%.2f"), _dl(rc.follow_cap, "%.2f"), ai.target_at(f), ai.rb_k, ai.rb_gap,
 		ai.strength_eff(), c.grip_scale, c.power_scale, ai.speed_factor(), rel[0], rel[1], rel[2], rel[3],
-		_b64(drivelog_ostate(c))]
+		_b64(drivelog_ostate(c))] + tcols
 
 ## Event lines of this tick ('#ev <tick> <kind> key=value ...', values without spaces): contacts, the green light, the
-## player's finish; per opponent plan changes (+ a '#path' snapshot), defence decisions (AiRacecraft.def_corners, the
-## declined ones too), recoveries, its finish, its start (hold off), changed settings.
+## player's finish; per opponent the tactics' decisions with a choice ('#cand'), plan changes (+ a '#path' snapshot),
+## recoveries, its finish, its start (hold off), changed settings.
 func _drivelog_events(ops: Array) -> void:
 	var t := drivelog_tick
 	for e: Dictionary in collision.last_events:
@@ -2365,34 +2367,29 @@ func _drivelog_events(ops: Array) -> void:
 		if k >= drivelog_prev.size(): _drivelog_prev_set(k, o)
 		var ai := o.ai; var rc := ai.rc; var pv: Dictionary = drivelog_prev[k]
 		var kind := AiLines.kind(ai)
-		if rc.moves != pv.moves or kind != pv.kind or rc.block != pv.block:
-			drivelog_buf.append("#ev %d plan o%d from=%s to=%s target=%s car=%s why=%s def_why=%s block=%s moves=%d" % [
+		# the tactics: every decision that had a choice (more than the driver's own way), with the candidates
+		if rc.cand_serial != int(pv.get("cand", -1)):
+			pv.cand = rc.cand_serial
+			if rc.cands.size() > 1: drivelog_buf.append("#cand %d o%d %s" % [t, k, rc.cand_line()])
+		if rc.moves != pv.moves or kind != pv.kind:
+			drivelog_buf.append("#ev %d plan o%d from=%s to=%s target=%s car=%s why=%s moves=%d" % [
 				t, k, _ev_s(AiLines.KIND_NAMES[pv.kind]), _ev_s(AiLines.KIND_NAMES[kind]),
-				_dl(rc.plan_t) if rc.plan != AiRacecraft.Plan.NONE else "-", _ev_s(_drivelog_name(rc.plan_car)),
-				_ev_s(rc.why), _ev_s(rc.def_why) if rc.plan == AiRacecraft.Plan.DEFEND else "-",
-				_ev_s(AiRacecraft.BLOCK_NAMES[rc.block]), rc.moves])
+				_dl(rc.plan_t) if rc.plan != AiTactics.Plan.NONE else "-", _ev_s(_drivelog_name(rc.plan_car)),
+				_ev_s(rc.why), rc.moves])
 			_drivelog_path(k, o)
-		var dc: Dictionary = pv.defc
-		var changed := false
-		for key in rc.def_corners:
-			if dc.get(key, "") != rc.def_corners[key]:
-				drivelog_buf.append("#ev %d defend o%d at=%d decision=%s" % [t, k, key, _ev_s(rc.def_corners[key])])
-				changed = true
-		if changed: pv.defc = rc.def_corners.duplicate()
 		if ai.recoveries != pv.rec: drivelog_buf.append("#ev %d recover o%d seg=%d n=%d" % [t, k, o.car.segment, ai.recoveries])
 		if ai.crossed and not pv.crossed: drivelog_buf.append("#ev %d finish o%d seg=%d" % [t, k, o.car.segment])
 		if pv.hold and not ai.hold: drivelog_buf.append("#ev %d go o%d" % [t, k])
 		var sg := _drivelog_sig(o)
 		if sg != pv.sig: drivelog_buf.append("#ev %d settings o%d%s" % [t, k, _drivelog_settings(o)])
-		pv.moves = rc.moves; pv.kind = kind; pv.block = rc.block; pv.rec = ai.recoveries; pv.crossed = ai.crossed
+		pv.moves = rc.moves; pv.kind = kind; pv.rec = ai.recoveries; pv.crossed = ai.crossed
 		pv.hold = ai.hold; pv.sig = sg
 
 ## What the events of opponent k compare against, from its state now.
 func _drivelog_prev_set(k: int, o: Opponent) -> void:
 	while drivelog_prev.size() <= k: drivelog_prev.append({})
-	drivelog_prev[k] = {"moves": o.ai.rc.moves, "kind": AiLines.kind(o.ai), "block": o.ai.rc.block,
-		"defc": o.ai.rc.def_corners.duplicate(), "rec": o.ai.recoveries, "crossed": o.ai.crossed, "hold": o.ai.hold,
-		"sig": _drivelog_sig(o)}
+	drivelog_prev[k] = {"moves": o.ai.rc.moves, "kind": AiLines.kind(o.ai), "rec": o.ai.recoveries,
+		"crossed": o.ai.crossed, "hold": o.ai.hold, "sig": _drivelog_sig(o)}
 
 ## The values that change the AI's behaviour and can change during a race (race setup, panel sliders).
 func _drivelog_sig(o: Opponent) -> Array:
@@ -2428,7 +2425,7 @@ func _drivelog_path(k: int, o: Opponent) -> void:
 	var pts := PackedStringArray()
 	for smp: Array in AiLines.path_samples(ai):
 		var f: float = smp[0]
-		pts.append("%.4f:%.3f:%.3f:%.2f" % [f, smp[1], AiRacecraft._line_at(ai, f), ai.target_at(f)])
+		pts.append("%.4f:%.3f:%.3f:%.2f" % [f, smp[1], AiTactics._line_at(ai, f), ai.target_at(f)])
 	drivelog_buf.append("#path %d o%d kind=%s n=%d step=%.0f pts=%s" % [drivelog_tick, k, _ev_s(AiLines.KIND_NAMES[AiLines.kind(ai)]),
 		pts.size(), AiLines.PATH_STEP, ";".join(pts)])
 
@@ -2442,7 +2439,7 @@ func drivelog_mark() -> void:
 	var ops := _opponents()
 	for k in ops.size():
 		var o: Opponent = ops[k]
-		drivelog_buf.append("#snap %d o%d %s | %s | %s" % [drivelog_tick, k, AiLines.kind_text(o.ai), o.ai.rc.text(),
+		drivelog_buf.append("#snap %d o%d %s | %s | %s" % [drivelog_tick, k, AiLines.kind_text(o.ai), o.ai.rc.text().replace("\n", " /"),
 			o.ai.rubber_text()])
 		_drivelog_path(k, o)
 	_drivelog_flush()
@@ -2469,8 +2466,8 @@ func _drivelog_name(c: CarModel) -> String:
 static func drivelog_relation(ai: AiDriver, p: CarModel) -> Array:
 	var r := ai.road; var c := ai.car
 	var pc := CarCollision._pos(c); var pp := CarCollision._pos(p)
-	var d := AiRacecraft._dist(ai, r.along_f(c.segment, pc), r.along_f(p.segment, pp))   # + = the player ahead
-	var hm := AiRacecraft._half(c, r); var ho := AiRacecraft._half(p, r)
+	var d := AiTactics._dist(ai, r.along_f(c.segment, pc), r.along_f(p.segment, pp))   # + = the player ahead
+	var hm := AiTactics._half(c, r); var ho := AiTactics._half(p, r)
 	var gap := absf(d) - hm.y - ho.y
 	var hn := r.heading[r.node(c.segment)]; var fwd := Vector2(sin(hn), cos(hn))
 	var dv := CarCollision._vel(p).dot(fwd) - CarCollision._vel(c).dot(fwd)

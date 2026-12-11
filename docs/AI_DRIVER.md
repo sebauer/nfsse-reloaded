@@ -12,12 +12,13 @@ through the corners.
   wind, tyre and crash sounds in 3D (`opponent_sound.gd`, docs/PORT_STATUS.md "Sound"; the horn: `CarSound.ai_horn`).
 - `car_collision.gd` (`CarCollision`): car-to-car collisions, opponent and player alike (docs/PORT_STATUS.md
   "Car-to-car collisions"); main.gd ticks both cars in lockstep for it.
-- `ai_racecraft.gd` (`AiRacecraft`, `AiDriver.rc`): the other cars: avoiding, passing, following, keeping clear
-  alongside, defending, the horn (see "Racecraft"). Idle while its car list is empty (driving alone is unchanged).
+- `ai_tactics.gd` (`AiTactics`, `AiDriver.rc`): the other cars: following, the right of way, passing, the horn
+  (docs/AI_RACECRAFT_DESIGN.md). Idle while its car list is empty (driving alone is unchanged). It replaced the
+  rule-based racecraft (`ai_racecraft.gd`, section "Racecraft" below), deleted on 2026-12-10.
 - `verify/ai_drive.gd`: the headless check (in `verify/run_all.sh`; `--all` the 128 runs, `--behind` with the rubber
   band's behind boost forced on); `verify/rubber_band.gd`: the rubber band's;
   `verify/ai_start.gd`: the start grid and the start with the countdown; `verify/ai_line.gd`: the lazy line from the
-  grid (see "Lazy line"); `verify/ai_racecraft.gd`: racecraft with scripted cars; `verify/ai_gravel.gd`: the gravel
+  grid (see "Lazy line"); `verify/ai_tactics.gd`: the tactics with scripted and real cars; `verify/ai_gravel.gd`: the gravel
   exit (see "Gravel exit").
 
 Try it: `godot --path . -- --track=AL1 --opponent=CZR1` (names as `--car`; add `--race` for the countdown: the
@@ -252,7 +253,7 @@ corner is higher.) `verify/ai_drive.gd` checks it (crest corner check: ZR1, brak
 128 runs (`ai_drive.gd --all`, 0.93), before → after (crest dead band + understeer gating): 17430.8 → 17303.1 s
 (−0.7 %), wall ticks 0 → 0, recoveries 0 → 0, shoulder ticks 19 → 16, steering reversals max 96 → 103 (mean 56 → 57),
 max error to the reference 4.14 → 5.32 m (TR5 F512TR). Run-in (reported only): CL2 911 loses 0.5 m/s without braking
-in the last 300 m (65.4 → 64.9, was 63.3 → 63.3). Racecraft case i (`verify/ai_racecraft.gd`: a car braking to a stop
+in the last 300 m (65.4 → 64.9, was 63.3 → 63.3). Racecraft case i (`verify/ai_racecraft.gd`, deleted 2026-12-10: a car braking to a stop
 on the AI's line from node 1029) now ends with 1 contact: the AI arrives 2 m/s faster (the crest at node 1060 no longer
 caps the profile at 42.8 but 45.8 m/s), passes on the left, and the car, following its line through the S, moves left
 into it (the known limit "a car swerving across the AI's side while it is alongside can still be hit"). Fixed the same day
@@ -466,7 +467,7 @@ each only when the window starts at least `LAZY_HOLD_T` 2 s of travel (at least 
 flights, gravel exits: the rejoin works on top of the lazy base as on the line. Past the finish line the base is the
 line again.
 
-**Held up** (2026-12-08, the rules above; `verify/ai_racecraft.gd` against the same driver): n passes the slower car
+**Held up** (2026-12-08, the rules above; `verify/ai_racecraft.gd` (deleted 2026-12-10) against the same driver): n passes the slower car
 (before: followed it to the end), n faster passes later (12.1 m ahead at the end instead of 27.3 m: it plans a pass as
 soon as it is held behind the car, the first ends while the car pulls away again), r new, e's two cars moved to the
 middle (the old setup left room, which the AI now takes; the numbers are the same as before), m (the AI behind the car
@@ -754,6 +755,12 @@ to end closer than without the rubber band. No wall ticks, no recovery; with the
 identical to the one without.
 
 ## Racecraft (2026-12-07)
+
+**History.** This section describes the rule-based racecraft (`ai_racecraft.gd`, class `AiRacecraft`, checks
+`verify/ai_racecraft.gd`). The rebuilt tactics (`ai_tactics.gd`, docs/AI_RACECRAFT_DESIGN.md) replaced it, and it was
+deleted on 2026-12-10 (its rules: docs/AI_RULES_AUDIT.md). The section stays as the record of what was tried and
+measured; its code names no longer exist. What carried over unchanged: `rc.others` / `rc.players`, the follow speed's
+constants (`FOLLOW_*`), the horn, `held_back()` (the follow cap part) and the geometry helpers.
 
 Reloaded's own (`ai_racecraft.gd`, class `AiRacecraft`, one per driver: `AiDriver.rc`). Owner: "Die KI soll
 natuerlich ihre Linie anpassen und Kollisionen vermeiden"; speed has priority over the exact line. The game's
@@ -1811,7 +1818,7 @@ slow / too timid → `DEF_LOSS`; a defence held too long after the attacker cros
 
 `AiDriver.recover()` puts the car back on the line two nodes past the furthest point reached, along the road, in D,
 standing, when: it leaves the road data (`RaceEnd.left_road`, the player's reset too), or, the last resort, no 2 m of
-progress for 4 s (`STUCK_TIME`; 10 s, `STUCK_BLOCKED`, while racecraft holds it behind a car or works on a blocked road;
+progress for 4 s (`STUCK_TIME`; 10 s, `STUCK_BLOCKED`, while the tactics hold it behind a car;
 20 s, `TURN_STUCK`, while spun, turning round or within `SLIP_HOLD` 3 s of a slide; not while holding, crashed or after
 the finish). Since 2026-12-09 (owner: "the AI is reset only as the player is") it is never recovered because it spun or
 points the wrong way, nor because a crash lasts: the crash timer (`CRASH_TIME` 8 s) and the wrong-way timer
@@ -1833,29 +1840,24 @@ stands, then holding the AI back by the gap). `R` and a new race restart both (`
 
 With other cars (owner's decisions 2026-12-09; before, an AI held up behind a car that blocked the road counted as
 stuck and was put two nodes ahead after 4 s: into or through the blocker):
-- **Held back is not stuck yet.** While racecraft's follow cap holds the AI behind a car (`_held_car` within the last
-  `BLOCK_CLEAR` 0.5 s) or the blocked-road escalation runs (`AiRacecraft.held_back()`), the stuck limit is
-  `STUCK_BLOCKED` 10 s instead of `STUCK_TIME` 4 s. Behind a standing or crawling car the escalation starts after
-  1.5 s (a tight gap, the gravel, a push: "Racecraft" → Blocked road); a push that moves nothing recovers after
-  `AiRacecraft.BLOCK_PUSH_DEAD` 3 s of it (owner 2026-12-09), one that moves something only after 10 s without 2 m of
-  progress. (The morning's rule the same day let the timer stand while it waited:
-  behind a standing car without a gap it waited for ever; replaced by the owner's decision "a complete standstill is
-  never an option".)
+- **Held back is not stuck yet.** While the tactics' follow cap holds the AI behind a car (`AiTactics.held_back()`:
+  `_held_car` within the last `HELD_CLEAR` 0.5 s), the stuck limit is `STUCK_BLOCKED` 10 s instead of `STUCK_TIME`
+  4 s. (The morning's rule the same day let the timer stand while it waited: behind a standing car without a gap it
+  waited for ever; replaced by the owner's decision "a complete standstill is never an option". The old racecraft's
+  blocked-road escalation, a tight gap, the gravel, a push and its own recovery after 3 s of a dead push, went with
+  it on 2026-12-10; the owner deferred a blocked road for the tactics: the AI follows a standing car down and waits.)
 - **Never onto a car.** The place must be free of every car racecraft knows (`rc.others` on this road,
-  `_place_free`): `RECOVER_GAP` 4 m between the bumpers or `SIDE_MARGIN` 0.6 m between the sides, the AI standing
+  `_place_free`): `RECOVER_GAP` 4 m between the bumpers or `RECOVER_SIDE` 0.6 m between the sides, the AI standing
   along the road on the line; else the next node ahead, up to `RECOVER_SCAN` 100 nodes (a car arriving from behind at
   speed is not looked at).
 - **A new start.** What belonged to the situation before is dropped. Driver: the contact follow-up (`_touch`,
   `_rj_contact`), the flight / crash flags of the rejoin (the recovery's own capture is the only one), the understeer
-  response (`us_level`), the holding pedal (`thr_hold` 0.6 as at a start). Racecraft (`placed()`): the plan and its
-  path without a merge, the defence's lock (`_def_lock`: that attack is over), the pass waits (`_replan`, `_nogap`),
-  the car followed and its filters (`_fl_*`: across the jump the gap's change read as a leader pulling away at up to
-  some hundred m/s, filtered into the cap for about a second), the cars that held it (`_held_*`, `_hu_*`), the
-  squeeze's counters and the AI's own track (`_track`: `_track_add` interpolated it across the jump, and no car was
-  behind it there; `track_at` falls back to its place + the line's swing). Kept: what was measured about the other
-  cars themselves (`_lat_seen`, `_acc_seen`), the horn's series and the statistics.
+  response (`us_level`), the holding pedal (`thr_hold` 0.6 as at a start). Racecraft (`AiTactics.placed()`): the path
+  (no merge: the driver captures at the new place), the car that held it (`_held_*`) and the cars remembered out of
+  sight (`known`). Kept: what was measured about the other cars themselves (`_lat_seen`, `_acc_seen`), the horn's
+  series and the statistics.
 
-`verify/ai_racecraft.gd` v wall: three cars standing across the AL1 road wall to wall, 150 m ahead of the AI at
+(History, the old racecraft:) `verify/ai_racecraft.gd` v wall: three cars standing across the AL1 road wall to wall, 150 m ahead of the AI at
 40 m/s: it pushes, is recovered 10.0 s after its last 2 m of progress onto node 447 (the cars at 446; 5.5 m ahead of
 them), racecraft's state dropped, and drives on without a contact. (Until the blocked-road escalation the case was two
 cars abreast on the 10 m road: it stood 0.6 m behind them from 7.3 s on and waited the remaining 14.7 s; `recover()`
@@ -1896,7 +1898,7 @@ the reverse one has room. **Giving way**: a car on this road (racecraft's `rc.ot
 from there, the rejoin captures the car: it merges onto the line within its lateral budget; yaw trim, understeer level
 and lazy line reset).
 
-**Racecraft** while spun or turning (`AiRacecraft.update`): no plans, no perception (as crashed / in the air); the
+**Racecraft** while spun or turning (`AiTactics.update`): no path (a running one ends), no perception (as crashed / in the air); the
 other AIs see the car through `rc.others` as a car on the road (pass it, follow it, stop for it).
 
 **Stuck timer.** It stays the last resort but gives the turn-around its time: `TURN_STUCK` 20 s while spun or turning,
@@ -1974,19 +1976,22 @@ Read only: the race is bit for bit the same with and without it. About 1.4 MB pe
   the replay: base64 of float64, main.gd `drivelog_pstate`), `frame` (drawn frame of the lockstep; a new number = the
   opponents' `prepare()` ran before this tick). Per opponent, prefix `o0_`: `x z heading v vlat seg f lat line off_line
   ref` (place, speed, fractional node, lateral, the racing line there, the reference it steers to), `thr brk steer gear
-  hold`, `kind` (as the AI lines show it: line / pass / alongside / defend / blocked road / merge back), `plan_t
-  plan_car why def_why block` (target lateral, the car, racecraft's cap / plan reason, the defence's reason, the blocked
-  stage), `cap follow_cap path_cap target` (lowest cap, the two caps, `target_at` = profile with the rubber band),
+  hold`, `kind` (as the AI lines show it: line / pass / alongside / merge back), `plan_t plan_car why` (the path's
+  lateral at the car, the car it passes, racecraft's cap reason), `cap follow_cap target` (racecraft's cap, the follow
+  cap, `target_at` = profile with the rubber band),
   `rb_k rb_gap strength grip power speed_f` (rubber band), `gap dlat closing rel` (the player against it: bumper gap
   along the road, < 0 overlapping; lateral player − AI; closing speed, + = the gap shrinks; `behind` / `rear` (its
-  front behind the AI's centre: the AI owns its line) / `alongside` / `ahead`), `state` (exact, for the replay).
-  Missing values are empty.
+  front behind the AI's centre: the AI owns its line) / `alongside` / `ahead`), `state` (exact, for the replay),
+  `choice score_margin in_way` (the tactics' running candidate, the best other one's score against it, the car of the
+  follow speed). Missing values are empty. Until 2026-12-10 also `def_why block path_cap` (the old racecraft's; logs
+  from before have them).
 - **Events** `#ev <tick> <kind> key=value ...` (after the data line of that tick; `grep '^#ev'`): `start` (log start,
   `fresh=1` when nothing has ticked yet) and `restart` (a new opponent or strength during the race) with the opponent's
   exact grid place, random states and settings; `green`, `go o0` (the AI released), `plan` (every plan change: from ->
-  to, target, car, why, block; followed by a `#path` line), `defend` (every new decision of `def_corners`, the declined
-  ones too: nose / late / closed / alongside), `contact` (impulse, crash), `recover o0`, `reset player` (R or left the
-  road), `finish`, `settings` (strength / rubber band / defend / knobs changed during the race).
+  to, target, car, why; followed by a `#path` line), `contact` (impulse, crash), `recover o0`, `reset player` (R or left the
+  road), `finish`, `settings` (strength / rubber band / defend / knobs changed during the race). `#cand <tick> o0 ...`:
+  every decision of the tactics that had a choice, with its candidates (`AiTactics.cand_line`). Until 2026-12-10 also
+  `defend` events, `def_why=` / `block=` in `plan` and `rc=new|old` in the settings (the old racecraft's).
 - **Marker**: key `Q` (only while recording; else "no drive log running") writes `#mark <tick>` (after that tick), a `#snap` line (plan, racecraft and rubber band text) and
   a `#path` line, flushes the file and shows "Marker n set" at the top of the screen.
 - **Path** `#path <tick> o0 kind=... pts=f:ref:line:v;...`: the path the AI steers to (`AiLines.path_samples`, 150 m in

@@ -133,7 +133,7 @@ after all car ticks, as the game does. Without an opponent (or on the test groun
 - **Yaw gain** (2026-12-08, owner's target: a light bump on the back only unsettles, a push on the side of the rear
   may turn the car round, light side contacts stay light, the hitter does not spin from a light bump), per car from
   where the contact is on it: on its **side** (normal across the car) behind the centre `YAW_GAIN`, ahead of it
-  `YAW_GAIN_FRONT` (blended over ±`SIDE_Z`); on its **front or rear face** (normal along the car) `YAW_GAIN_END`,
+  `YAW_GAIN_FRONT` (blended over ±`SIDE_Z`); on its **front or rear face** (normal along the car) `YAW_GAIN_END` (the front face since 2026-12-10 its own values, "The hitter pays"),
   rising to `YAW_GAIN` from `END_V_LO` to `END_V_HI` closing speed (a hard hit from behind may still spin the car);
   side and face blended by the normal's angle to the car's axis (|cos| `END_COS_LO` … `END_COS_HI`). Every gain ×
   `REST_SHARE` for a resting contact (closing speed below `REST_V_LO`, all of it from `REST_V_HI`): its push still
@@ -142,6 +142,32 @@ after all car ticks, as the game does. Without an opponent (or on the test groun
   once (friction on the bumper 2 m from the centre plus a small side offset, × 1.5), and the tyre model with the
   driver's counter-steering turned that into a spin of one or both (2 m/s faster, 0.5 m off: hitter 120°, hit car
   93°); side by side, leaning on each other: the impulses grew 0.15 → 0.66.
+- **The hitter pays** (owner 2026-12-10: other cars must not pay as a brake; the risk of running into a car belongs
+  to the one that does it; light bumps stay harmless). A car is the hitter of a contact by the product of two
+  shares (`CarCollision.hitter`, 0 … 1): the contact is on its **front face** (the normal along the car, blended
+  as the yaw gain blends side and face, and the contact point ahead of its centre), and **it closes** (the share
+  of the closing speed that is its own contact point moving towards the other car). From behind the hitter closes
+  all of it; a car hit by one reversing or sliding backwards into its front closes nothing and pays nothing;
+  head-on the share would split (equal speeds: half each), but see the scale below: head-on nobody pays; a front corner
+  against a side sits between (no jump); a crash body never pays, a car driving into a wreck or a wall-pinned car
+  does. The hitter loses `HIT_LOSS` × (closing speed − `HIT_V`) × its share along its own axis, at most the forward
+  speed it has (never turned round); the other car gets the impulse and nothing else. A resting contact closes far
+  below `HIT_V`, so the loss is taken on the hit only. The front face also has its own yaw gain
+  (`YAW_GAIN_END_FRONT`, `END_V_LO_FRONT` / `END_V_HI_FRONT`): the hitter is unsettled sooner than the car it hits;
+  the rear face keeps `YAW_GAIN_END`, `END_V_LO` / `END_V_HI`. The owner's three hits from behind (AL2 log
+  2026-12-10, rebuilt, his keys as logged): at 6 m/s closing nearly neutral (hitter 0.4 … 0.9 m/s slower after
+  1 s), at 10.8 m/s the hitter after 1 s 25.3 instead of 31.1 m/s and turned 61° instead of 15° (the car it hit
+  still spins off: its rear-face values are unchanged). Bumps at 2 and 3 m/s (AL1 corner node 1192 and straight
+  node 225, centred and 0.6 m off): impulses and angles as before (hitter's psi within 0.1°, the hit car's within
+  0.2°). The 105 real AI runs: unchanged (the AI's own hits stay below `HIT_V`). Check: `verify/car_collision.gd`
+  "hitter".
+  **Not into a standing car** (owner 2026-12-10: this is fast action racing; running at full speed into a standing
+  or very slow car gives a crash, rollover and so on, and that is legitimate: there the crash physics punishes, not
+  the penalty). Both parts (extra loss and front-face yaw gain) scale with the other car's speed along the hitter's
+  own axis (`CarCollision.hit_scale`): nothing below `HIT_SLOW_LO`, all from `HIT_SLOW_HI`, smoothstep between.
+  Without the penalty the front face takes the rear-face values (the yaw gain as before the hitter rule). Head-on
+  there is no car that is hit; the other car's speed along the hitter's axis is then negative, so nobody pays (both
+  crash anyway). The owner's three AL2 hits (hit car at 34 … 47 m/s) are above `HIT_SLOW_HI`: the scale is 1 there.
 - **Penetration**: positional correction only, split by inverse mass: `CORRECT` × (penetration − `SLOP`) per tick,
   at most `CORRECT_MAX`. No velocity shove, so side by side contact is smooth (check: 5 s pressed together, 0.03 m
   penetration, lateral speed steady).
@@ -159,21 +185,26 @@ after all car ticks, as the game does. Without an opponent (or on the test groun
 - **Differences from the EXE**: no point-in-box test / 32-round separation / rewind; friction (the game has none);
   the yaw change × the yaw gain above (the game: half the body's yaw rate); the lateral part also reaches the AI car
   (the game's kinematic AI loses it); the crash threshold higher and the kick from the hit; no force feedback, no
-  replay event codes. The AI does not react to a contact itself, but avoids them: docs/AI_DRIVER.md "Racecraft"
-  (`ai_racecraft.gd`, Reloaded's own: passing, following, the alongside rule, defending; the game's lane-bin
-  opponent logic is not ported).
+  replay event codes. The AI does not react to a contact itself, but avoids them: docs/AI_RACECRAFT_DESIGN.md
+  (`ai_tactics.gd`, Reloaded's own: following, the right of way, passing; the game's lane-bin opponent logic is not
+  ported).
 
 | Constant | Value | Meaning |
 |---|---|---|
 | `PAIR_NODES` | 2 | partners within this many road nodes (game) |
 | `RESTITUTION` | 0.1 | bounce of the normal impulse (game: × 0.55 = (1 + 0.1) / 2) |
 | `BOUNCE_MIN_V` | 1.0 m/s | no bounce below this closing speed (resting contact) |
-| `FRICTION` | 0.4 | Coulomb µ: rubbing side by side drags the other car (Viper 28 vs 25 m/s pressed together: about 1 m/s per 1.5 s) |
+| `FRICTION` | 0.1 | Coulomb µ: rubbing side by side drags the other car a little. Was 0.4 until 2026-12-10 (owner: "friction is not a collision"). Two real Vipers, the faster one's reference 1.0 m inside the other's side for 5 s: of its 13.8 m lead it lost 12.1 m at 0.4, 3.9 m at 0.1, nothing at 0 (0.3 m inside: 6.3 / 1.1 / 0 m). The logged AL2 rear-corner hit with the AI driving: extra rotation 18.8 / 12.3 / 11.3 deg. 0.1 and not 0 (the game's value): rubbing still costs the car that presses something |
 | `YAW_GAIN` | 1.5 | × the yaw rate change of a driving car from a contact on its side behind the centre (a push on the rear quarter: PIT-like, the AI turns round in check c) and from a hard hit on a face; 1.0 = plain physics, where a corner hit at 12 m/s turns the hit car only ~15° (the tyre model kills the yaw); 1.5: ~45 … 60°, 2.0: a full spin |
 | `YAW_GAIN_FRONT` | 0.5 | … from a contact on its side ahead of the centre (the nose of a car coming alongside, the hitter's front corner) |
 | `SIDE_Z` | 0.5 m | blend between the two along the car (± this from the centre) |
-| `YAW_GAIN_END` | 0.15 (until 2026-12-09: 0.25; 0.1 for a few hours that day: too soft, owner) | … from a contact on its front or rear face (a bump from behind) up to `END_V_LO` closing speed; higher: a bump turns the cars more (owner: small yaw, no spin; "Softer face contacts" below) |
+| `YAW_GAIN_END` | 0.15 (until 2026-12-09: 0.25; 0.1 for a few hours that day: too soft, owner) | … from a contact on its front or rear face (a bump from behind) up to `END_V_LO` closing speed; higher: a bump turns the cars more (owner: small yaw, no spin; "Softer face contacts" below; since 2026-12-10 the rear face only) |
 | `END_V_LO` / `END_V_HI` | 6 / 13 m/s (until 2026-12-09: 3 / 10; 7.5 / 15 for a few hours that day: too soft, owner) | closing speed from which a face contact's gain rises to `YAW_GAIN` (a hard hit from behind may spin the car); lower: medium hits spin sooner |
+| `YAW_GAIN_END_FRONT` | 0.2 | the same on the **front** face (the hitter); the three rows above hold for the rear face since 2026-12-10. Higher: the hitter turns more from a bump |
+| `END_V_LO_FRONT` / `END_V_HI_FRONT` | 4.5 / 11.5 m/s | closing speed from which the front face's gain rises to `YAW_GAIN`; lower: medium hits unsettle the hitter sooner |
+| `HIT_LOSS` | 0.5 | the hitter's extra speed loss per m/s of closing speed above `HIT_V`; higher: hitting costs more (1.0: at 6 m/s closing the hitter fell far behind in the rebuilt hits) |
+| `HIT_V` | 4.0 m/s | closing speed up to which a hit costs the hitter nothing extra; lower: lighter bumps cost too |
+| `HIT_SLOW_LO` / `HIT_SLOW_HI` | 5 / 12 m/s | the other car's speed along the hitter's axis from which the hitter penalty starts / is full (smoothstep); lower: the hitter pays against slower cars too. Owner 2026-12-10: into a standing or very slow car the crash physics punishes, not the penalty |
 | `END_COS_LO` / `END_COS_HI` | 0.6 / 0.85 | \|cos\| of the normal's angle to the car's axis: side below, face above, blended between |
 | `REST_V_LO` / `REST_V_HI` | 0.5 / 2.0 m/s | closing speed below which a contact is resting (× `REST_SHARE`), full gain from the upper value |
 | `REST_SHARE` | 0.2 | share of the yaw gain of a resting contact; 1.0: two cars leaning on each other side by side in a corner build up (one turned by 26 … 51°) |
@@ -186,6 +217,8 @@ after all car ticks, as the game does. Without an opponent (or on the test groun
 | `KICK_UP` | 5.7 m/s | upward speed at the kick (`[0xa5c4]`) |
 | `SOUND_GATE` / `SOUND_GATE_ADD` / `SOUND_GATE_TICKS` | 0.4 / 0.5 / 10 | sound gate (`[0xa5d4]`, `[0xa5d0]`) |
 | `SHAKE_MAX` / `SHAKE_TICKS` | 10 / 0x1c | body shake amplitude and counters |
+
+(Since 2026-12-10 the values of the next paragraph hold for the rear face, the car that is hit; the front face has its own, see "The hitter pays".)
 
 **Softer face contacts (2026-12-09, owner: such bumps happen quickly; a collision like the one in his drive log should
 not spin a car so easily, even if it is physically right; with a light touch, no bumper cars).** The log (AL2 node

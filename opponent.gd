@@ -9,8 +9,9 @@
 ## light at 300).
 ## Rubber band (AiDriver.rubber, `rubber`; race setup checkbox, `--norubber`): needs the player's car (`player`), whose
 ## place, speed and crash / finish state go to the driver every frame.
-## Racecraft (ai_racecraft.gd, AiDriver.rc): the player's car is the other car the driver avoids, passes, follows,
-## honks at and (`defend`; race setup checkbox, `--nodefend`) defends against; main.gd plays the horn.
+## Racecraft (ai_tactics.gd, AiDriver.rc): the player's car is the other car the driver avoids, passes, follows,
+## honks at (`defend`, race setup checkbox / `--nodefend`, is passed on but not used by the tactics yet); main.gd
+## plays the horn.
 class_name Opponent
 extends Node3D
 
@@ -28,7 +29,7 @@ var rubber := true                 # rubber band (AiDriver.rubber) when there is
 var player: CarModel               # the player's car (main.gd); null = no rubber band
 var race_cars: Array = []          # CarModel: every car of the race, this one included (main.gd, per frame)
 var humans: Array = []             # CarModel: the human drivers' cars (the horn reacts to these only)
-var defend := AiRacecraft.DEFEND_DEFAULT   # racecraft: defend the inside before corners (race setup, --nodefend)
+var defend := AiTactics.DEFEND_DEFAULT   # racecraft: defend the inside before corners (race setup, --nodefend; not in the tactics yet)
 var skids: SkidMarks               # main.gd's skid marks (shared by every car); null: none
 var skid_key := "opp%d" % get_instance_id()   # this car's live strips in `skids` (never the player's key)
 var sound: OpponentSound           # engine, wind, tyres and crashes in 3D (load_sound); null = none
@@ -112,8 +113,8 @@ func restart(ahead := -1.0) -> void:
 ## Once per drawn frame before the ticks: the start hold and the rubber band's view of the player.
 func prepare() -> void:
 	ai.hold = race_start != null and race_start.enabled and race_start.clock < START_CLOCK
-	# racecraft (ai_racecraft.gd): every other car of the race (main.gd `race_cars`: the player, other opponents, later
-	# traffic and police) is avoided, passed, followed, defended against; the horn reacts to the humans only
+	# racecraft (ai_tactics.gd): every other car of the race (main.gd `race_cars`: the player, other opponents, later
+	# traffic and police) is avoided, passed, followed; the horn reacts to the humans only
 	var others: Array = []
 	for c in race_cars:
 		if c != null and c != car: others.append(c)

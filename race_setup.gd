@@ -1,6 +1,6 @@
 ## "Configure Race…" popup (game panel button, `--racesetup` opens it at startup): a shortcut to start a test race.
 ## Mode Time trial (no opponent) or Duel (one AI opponent, opponent.gd), track and variant, player car, opponent car
-## and strength (AiDriver.strength), rubber band on / off (AiDriver.rubber), defending on / off (AiRacecraft.defend). "Start race" applies it through main.gd's own handlers (the panel stays in sync),
+## and strength (AiDriver.strength), rubber band on / off (AiDriver.rubber), defending on / off (AiTactics.defend; not in the tactics yet). "Start race" applies it through main.gd's own handlers (the panel stays in sync),
 ## turns the race simulation on and restarts at the start with the countdown; the panel's "Cancel Race" (end_race)
 ## switches the race simulation off and removes the opponent (free driving). Nothing else: no results, laps or positions.
 ## Every control has focus_mode NONE like the panel's, so no key stays captured after the popup closes.
@@ -19,7 +19,7 @@ var opp_select: OptionButton       # main.car_files
 var strength_slider: HSlider
 var strength_label: Label
 var rubber_check: CheckBox         # the opponent's rubber band (default on)
-var defend_check: CheckBox         # the opponent closes the door against an attack (AiRacecraft.defend, default on)
+var defend_check: CheckBox         # the opponent closes the door against an attack (AiTactics.defend, default on; not used yet)
 
 func _init(main_: Node) -> void:
 	main = main_
@@ -52,8 +52,8 @@ func _init(main_: Node) -> void:
 	rubber_check.tooltip_text = "The opponent holds back when far ahead and catches up when far behind (AiDriver rubber band)"
 	box.add_child(rubber_check)
 	defend_check = CheckBox.new(); defend_check.text = "Opponent defends"; defend_check.focus_mode = Control.FOCUS_NONE
-	defend_check.button_pressed = AiRacecraft.DEFEND_DEFAULT
-	defend_check.tooltip_text = "When a car behind attacks (pulls out from behind it, or closes fast before a corner) the opponent closes that door once (AiRacecraft.defend)"
+	defend_check.button_pressed = AiTactics.DEFEND_DEFAULT
+	defend_check.tooltip_text = "When a car behind attacks (pulls out from behind it, or closes fast before a corner) the opponent closes that door once (AiTactics.defend). Not in the rebuilt tactics yet: no effect for now"
 	box.add_child(defend_check)
 	var note := Label.new(); note.add_theme_font_size_override("font_size", 12)
 	note.text = "Start race: race simulation on, back to the start with the countdown"
@@ -122,7 +122,7 @@ func _selection() -> Dictionary:
 
 ## Starts a race: `sel` = {track: index into main's track list (0 = test ground), variant: "" | "T" | "R", car: index
 ## into main.car_files, opponent: car id ("" = time trial), strength: AiDriver.strength, rubber: rubber band on (default
-## true), defend: the opponent defends (default AiRacecraft.DEFEND_DEFAULT)}. Through main's handlers.
+## true), defend: the opponent defends (default AiTactics.DEFEND_DEFAULT)}. Through main's handlers.
 func apply(sel: Dictionary) -> void:
 	var opp: Opponent = main.opponent
 	if opp != null and opp.car_id != sel.get("opponent", ""): main.set_opponent("", 0.0)   # not reloaded with the track
@@ -135,7 +135,7 @@ func apply(sel: Dictionary) -> void:
 	if ci >= 0 and ci != main.car_select.selected:
 		main.car_select.select(ci); main._on_car_selected(ci)
 	main.set_opponent(sel.get("opponent", ""), sel.get("strength", STRENGTH_DEFAULT), sel.get("rubber", true),
-		sel.get("defend", AiRacecraft.DEFEND_DEFAULT))
+		sel.get("defend", AiTactics.DEFEND_DEFAULT))
 	main.set_race(true)                                       # race simulation on: back to the start, countdown
 
 ## Back to free driving: race simulation off, no opponent.
