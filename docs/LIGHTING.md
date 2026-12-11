@@ -875,6 +875,52 @@ light's own layers (with the probe layers alone only the ambient arrived), so tr
 probe box would be drawn (only possible with the car inside a wall); the `"cockpit"` values and COCKPIT_DARK are
 untuned guesses.
 
+### 1.10 Lighthouse beam (lighthouse.gd, 2026-12-11, CL3 and CL3 T)
+
+Reloaded only: the game's lighthouse (CL3 prop 762 at node 1382, model 0 'fron', 30 vertices, one material) is static,
+without a beam, its lantern panes painted with the sky. `Lighthouse` (built by main.gd `_build_lighthouse` only when
+`SceneLight.light_scene` has `"lighthouse"`; no node at all on other tracks) turns two beams back to back about the
+tower's vertical axis:
+
+- **Lantern position from the model:** `Lighthouse.find_lantern` takes the prop's triangles whose UV covers the centre of
+  the lantern windows' UV box (`window`, the box of lights/emissive_CL3.json: u 0.27 ... 0.68, v 0.09 ... 0.19) and
+  interpolates the painted point (height); x / z = the mean of the lantern faces' vertices (the axis). CL3: Reloaded
+  (-304.6, -303.0, 6489.4), 38.3 m above the prop's base (prop height 42.6 m), about 28 m above the road at 1300 and
+  36 m at 1350.
+- **Rotation:** heading = 360° × time / `period` (game clock from the track load; 0 = +z, growing towards -x like the
+  horizon's heading); `--beamangle=<deg>` holds it at a heading (screenshots, checks).
+- **Visible beam:** one mesh of two cones (+x and -x, radius 1.2 m at the lantern to `radius` at `length`),
+  `BEAM_SHADER`: unshaded, additive, both faces, no depth write, depth test on, `fog_disabled`. Brightness = colour ×
+  `energy` × rim² (|N·V|: soft edge, nothing at the silhouette) × (1 - along)² (fades to the tip) × exp(-haze density ×
+  `fog_fade` × distance to the camera) × a soft fade into the depth buffer over 8 m (no hard line where it meets hills)
+  × a near fade 3 ... 25 m (the camera inside the beam). Godot's fog is off for it on purpose: on an additive material
+  it would add the fog colour; the own exp() keeps the beam visible in the mist and lets it fade with distance.
+- **Flash:** a camera-facing glow (`FLASH_SHADER`, 4 m in front of the lantern, `flash_size` across, depth test on)
+  of brightness `flash` × smoothstep(cos `flash_deg`, 1, |beam · direction to the camera|) (horizontal), × the same
+  fog fade; per view, so the mirror sees its own. The faint lantern glow of lights/emissive_CL3.json (0.8) stays as the base.
+- **Light on the ground:** one SpotLight3D per beam, no shadow, no specular, no volumetric fog energy, `spot_range`,
+  `spot_angle`, aimed `spot_tilt` below the beam (the cone's centre meets flat ground about 90 m out); own nodes, the
+  pool lights are untouched.
+- **Switch:** panel "Lighthouse beam" (Scenery & rendering, at once, no reload), `--nobeam`. In the mirror and the
+  car's scenery probe it shows like any scenery.
+
+Values (`LIGHT_SCENE` "lighthouse", the rest from `Lighthouse.DEFAULTS`: period 8 s, colour (1.0, 0.95, 0.8), length
+600 m, radius 18 m, flash_deg 15, fog_fade 0.35, spot_range 150 m, spot_angle 12°, spot_tilt 22°, flash_size 14 m):
+
+| | energy | spot_energy | flash |
+| --- | --- | --- | --- |
+| CL3 (day: subtle) | 0.35 | 15 | 2 |
+| CL3 T (evening: clear) | 0.6 | 40 | 4 |
+
+The spot energies look large because Godot's spot falls off as 1 / d (attenuation 1) inside its window: at about
+100 m it adds a few per cent to the road (CL3 T 1350, beam towards the camera: road luma +3 %).
+What shows where (screenshots 2026-12-11): from the road the tower is hidden by the crest until about 1290 and so is
+the beam (1250, 706 m: nothing, not even a glow above the crest; the beam's 600 m end does not reach); at 1300 (400 m)
+by day a faint pale band in the mist; at 1350 (110 m) the flash at the lantern is clear when a beam faces the
+camera; at CL3 T 1350 / 1400 the beams cross the sky as soft warm bands. At 1450 the tower is behind the camera.
+Cost: not measurable here (with and without the beam both at the 120 fps cap of the test runs, 8.33 ms).
+Check: `verify/lighthouse.gd`.
+
 ## 2. Every knob
 
 Columns: where (file, identifier, line), default, range, effect, interactions, how to change, how to check.
@@ -1015,6 +1061,7 @@ Values per track: section 3.3.
 | Zone colour | `fog_zones[i].color` | none (keeps the track's colour) | Color (sRGB) | fog colour inside the zone, blended like the density | must suit the horizon at the skyline | table | screenshot towards the horizon |
 | Fog settings | `build` | exponential, `fog_sky_affect` 0, sun scatter 0, aerial perspective 0, height density 0, light energy 1; sun `light_volumetric_fog_energy` 0 | - | Godot's fog never touches the horizon picture (see Horizon fog) | - | code | - |
 | Horizon fog | `LIGHT_SCENE.horizon_fog` {`dist`, `max`, `fall`}, `horizon_fog_amount`, `apply_horizon_fog`, main.gd `HORIZON_SHADER` | off (TR3, CL3 and their variants: 350 m, 0.6, 15°) | dist > 0 m, max 0 ... 1, fall > 0° | the horizon picture mixed towards the haze colour in the fog zones, below and just above the skyline | only the zones' extra density counts; also in coat reflections, cockpit probe, mirror | table | `verify/fog_zones.gd` section 6, screenshot towards the horizon |
+| Lighthouse beam | `LIGHT_SCENE.lighthouse` {`period`, `color`, `length`, `radius`, `energy`, `spot_energy`, `flash`, `flash_deg`, `fog_fade`, `spot_range`, `spot_angle`, `spot_tilt`, `flash_size`, `material`, `window`}, `Lighthouse.DEFAULTS`, panel "Lighthouse beam", `--nobeam`, `--beamangle=<deg>` | off (CL3 0.35 / 15 / 2, CL3 T 0.6 / 40 / 4) | energy ≥ 0, period > 0 s | two rotating beams, the lantern flash, two spots on the ground (1.10) | its own fog fade (Godot's fog off on it); a variant entry replaces the track's whole entry | table | `verify/lighthouse.gd`, screenshot `--beamangle` |
 | Volumetric fog | `LIGHT_SCENE.vol_fog`, `VOL_FOG_DEFAULTS`, `vol_density`, `apply_vol_settings` | off (only TR3, TR3 T; R inherits TR3's) | fields below | froxel fog near the camera, lamps glow in it (1.6 "Volumetric fog") | on top of the haze; mirror never | table | `verify/fog_zones.gd` section 4, screenshot `--volfog=0` vs 1 |
 | Vol. zone / density | `vol_fog.zone`, `.density` | -1, 0 (TR3: 1, 0.004) | zone index or -1; density ≥ 0 per m | density × that zone's weight | × "Volumetric fog" | table | label shows the density |
 | Vol. look | `vol_fog.albedo`, `.emission`, `.emission_energy`, `.anisotropy`, `.length`, `.detail_spread`, `.ambient_inject`, `.temporal` | white, black, 0, 0.2, 64 m, 2, 0, 0.9 (TR3: anisotropy 0.3, length 200, ambient_inject 0.2) | Godot's ranges | colour of the mist, forward scattering, reach, froxel spread, ambient lighting of the mist, temporal smoothing | length: beyond it only the haze, bells clipped there (see the bell fade); same froxel count over a longer length: coarser far slices; temporal: smoother, can ghost | table | screenshot |
@@ -1391,6 +1438,10 @@ and AL2 / AL22 T (the glow is centred near 93°). The other standard pictures sh
 (`HORIZON_RING_LO`), the open roads with the picture's centre row (CL3 T: 0, the standard row 64 is used).
 
 ## 4. Known limits and open points
+- **Lighthouse beam (2026-12-11):** a cone mesh, not volumetric: it has no shadow of the tower or the hills inside it
+  (the depth fade only softens where it meets them), it looks the same from every side, and seen end-on it shrinks to a
+  disc around the flash. It is hidden from the road until about 1290 like the tower. The spots light the ground only
+  faintly. Values not checked in the game yet.
 - **Horizon fog is per camera, not per direction (2026-12-11):** the amount follows the density at the camera, the
   same all round; looking from the clear heights down into a misty valley the horizon stays clear, from inside the
   mist it is fogged in every direction. The mix is a flat colour blend, so a sun or bright clouds painted low in the
@@ -1466,7 +1517,8 @@ and AL2 / AL22 T (the glow is centred near 93°). The other standard pictures sh
 - **Missing light sources:** AL1's locomotive headlight (steam, skipped; TODO.md "Light sources at street lamps").
   TR4's Pawn Brokers shops have no pool light (behind the embankment, 30 ... 41 m from the road: glow only); the
   furnace, ladle, antenna, TR1's fuel pumps and CL3's lighthouse only glow (GRAPHICS.md "Foundry, chevrons, LED sign
-  and other glowing props"). CL3's lighthouse is static and unlit in the game (no beam): only a faint lantern glow.
+  and other glowing props"). CL3's lighthouse is static and unlit in the game (no beam); Reloaded keeps a faint lantern glow and adds a rotating
+  beam of its own (1.10 "Lighthouse beam").
 - **Untuned:** `LIGHT_SCENE` TR3 / TR4 are guesses; class energies, gains, emissive strengths, `size` / `radiance`,
   `LIGHT_MIN_ALPHA`, `TUNNEL_LOOK`, `COAT_*` wait for in-game tuning (TODO.md).
 - **Sun direction** is per scene (`sun_rot`); the standard tracks use the default (-50, 30, 0) except TR3 and TR5

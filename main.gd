@@ -39,6 +39,9 @@ var flat_root: Node3D        # the flat test ground and its layout
 var track_root: Node3D       # the loaded track: glb model and debug lines (null on the test ground)
 var road_lines: MeshInstance3D
 var road: TrackRoad          # null = test ground
+var lighthouse: Lighthouse = null   # the rotating beam of a track with LIGHT_SCENE "lighthouse" (CL3), else null
+var beam_on := true                   # panel "Lighthouse beam" / --nobeam
+var beam_angle_fixed := NAN           # --beamangle=<deg>: the beam stands at that heading (screenshots, checks)
 var prop_meshes := {}        # prop index -> Array of the glb's prop_<i> / prop_<i>_2 nodes (bitmaps only)
 var prop_rest := {}          # such a node -> its standing global transform
 var prop_drawn := PackedByteArray()   # road.knocked as last drawn
@@ -614,6 +617,7 @@ func _on_track_selected(i: int) -> void:
 	road = null
 	if car_lights != null: car_lights.auto_reset()
 	prop_meshes.clear(); prop_rest.clear(); prop_anim.clear()
+	lighthouse = null                 # freed with track_root
 	if i > 0:
 		var t := track_names[i - 1]
 		road = TrackRoad.load_json("%s/%s/%s_road.json" % [TRACK_DIR, t, t])
@@ -642,6 +646,7 @@ func _on_track_selected(i: int) -> void:
 			var anim := "%s/%s_anim.json" % [vdir, road.track_name]
 			if vdir == "" or not FileAccess.file_exists(anim): anim = "%s/%s/%s_anim.json" % [TRACK_DIR, road.track_name, road.track_name]
 			_collect_prop_anim(anim)
+			_build_lighthouse(model)
 			status.text = "%s loaded (%d nodes)" % [road.track_name, road.count]
 		else:
 			status.text = "%s: no %s.glb found, virtual road only" % [road.track_name, road.track_name]
@@ -662,6 +667,21 @@ func _on_track_selected(i: int) -> void:
 	cam_heading = car.heading; cam_seg = car.segment; body_up = Vector3.UP
 	game_hud.reset()
 	if opponent != null: opponent.set_road(road)
+
+## The lighthouse beam (Lighthouse) when the track's LIGHT_SCENE has "lighthouse" and its prop is in the model;
+## nothing at all otherwise.
+func _build_lighthouse(model: Node3D) -> void:
+	var p := Lighthouse.settings(SceneLight.light_scene(road.track_name, variant))
+	if p.is_empty(): return
+	var f := Lighthouse.find_lantern(model, str(p.material), p.window)
+	if not f[0]: push_warning("lighthouse: prop material %s not found" % p.material); return
+	lighthouse = Lighthouse.new(); lighthouse.fixed_angle = beam_angle_fixed
+	track_root.add_child(lighthouse)
+	lighthouse.setup(p, f[1]); lighthouse.set_enabled(beam_on)
+
+func set_beam(on: bool) -> void:
+	beam_on = on
+	if lighthouse != null: lighthouse.set_enabled(on)
 
 ## Finds the converter's prop meshes (prop_<i>, prop_<i>_2 of two-sided bitmaps) for the knocked-over
 ## drawing. 3D-model props are hit as well, but the game draws them unchanged.
@@ -1178,6 +1198,14 @@ func _build_ui() -> void:
 	anim.button_pressed = animated_props
 	anim.toggled.connect(set_animated_props)
 	sec_scene.add_child(anim)
+	# Reloaded: CL3's lighthouse turns two beams (Lighthouse, LIGHT_SCENE "lighthouse"); --nobeam, --beamangle=<deg>
+	var lhb := CheckBox.new(); lhb.text = "Lighthouse beam"; lhb.focus_mode = Control.FOCUS_NONE
+	for a in OS.get_cmdline_user_args():
+		if a == "--nobeam": beam_on = false
+		if a.begins_with("--beamangle="): beam_angle_fixed = float(a.substr(12))
+	lhb.button_pressed = beam_on
+	lhb.toggled.connect(set_beam)
+	sec_scene.add_child(lhb)
 
 	var mode := CheckBox.new(); mode.text = "Rally mode (cheat, flag [0x4dd2c])"
 	mode.focus_mode = Control.FOCUS_NONE
@@ -1795,6 +1823,7 @@ func _process(dt: float) -> void:
 	game_hud.step(dt, car, road, not cockpit.visible)       # tachometer outside the cockpit view; map board / dashboard
 	_place_panels()                                         # below the HUD's bar (start lights, F8)
 	_tunnel_light(dt)
+	if lighthouse != null: lighthouse.update(dt, scene_light.haze_now)   # after the fog's place (_tunnel_light)
 	if car_mesh != null: car_mesh.update(car, dt)      # lean, suspension, wheels, brake lights
 	else:
 		for w in body.get_children():
