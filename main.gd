@@ -245,6 +245,11 @@ uniform float rows_per_tan = 174.6;
 uniform float horizon_row = 105.0;
 uniform float height = 130.0;
 uniform float top_fade_rows = 0.0;
+// Reloaded horizon fog (SceneLight.apply_horizon_fog, LIGHT_SCENE "horizon_fog"): the picture mixed towards the
+// haze colour, fog_amount at and below eye level, fading out over fog_fall degrees of elevation. 0 = off (unchanged)
+uniform vec3 fog_color : source_color;
+uniform float fog_amount = 0.0;
+uniform float fog_fall = 15.0;
 
 void sky() {
 	// Reloaded frame = TRI (-x, y, z): game heading 0 looks along +z and grows towards TRI +x = Reloaded -x
@@ -267,6 +272,10 @@ void sky() {
 		vec3 col = mix(top_color, c.rgb, c.a);   // index 255 of the few keyed pictures shows the fill colour
 		// Reloaded only: the top rows fade into the fill colour (HORIZON_TOP_FADE_DEG in main.gd)
 		COLOR = row < top_fade_rows ? mix(top_color, col, smoothstep(0.5, top_fade_rows, row)) : col;
+	}
+	if (fog_amount > 0.0) {
+		float el = degrees(atan(EYEDIR.y, max(length(EYEDIR.xz), 1e-5)));
+		COLOR = mix(COLOR, fog_color, fog_amount * (1.0 - smoothstep(0.0, fog_fall, el)));
 	}
 }
 """

@@ -16,6 +16,9 @@ extends SceneTree
 #        volumetric_fog_enabled false and no mirror copy (mirror_open_env null); with it the density follows the named
 #        zone's weight continuously (0.01-segment steps), is 0 on TR3's heights and full in the forest, the mirror
 #        copy has no volumetric fog, and "Volumetric fog" 0 turns it off.
+#     6. horizon fog (LIGHT_SCENE "horizon_fog"): entries without it never set the sky's fog_amount above 0 (the shader
+#        skips the mix: bit-exact); with it the amount is continuous along the road, at its max in the dense zones,
+#        0 where the zones add no mist and with "Haze" 0, and the sky's fog colour is the 3D fog's.
 #     5. zone light (LIGHT_SCENE "zone_light", zone_light_factor): every entry without it keeps factor 1 and the unscaled
 #        haze colour; with it the factor follows its range continuously within light ... 1, TR3's forest (860-928) is
 #        darker (< 1), the ramp 928-950 lies between, its village, start, climb and heights are exactly 1 (the
@@ -204,6 +207,45 @@ func _initialize() -> void:
 	_expect(SceneLight.zone_light_factor(ref, 990.0, 1024, true) == 0.5 and SceneLight.zone_light_factor(ref, 400.0, 1024, true) == 1.0
 		and SceneLight.zone_light_factor({"zone_light": {"zone": 3, "light": 0.5}}, 990.0, 1024, true) == 1.0,
 		"zone_light {zone: i}: range of the fog zone not used / bad index not ignored")
+	# horizon fog (LIGHT_SCENE "horizon_fog", horizon_fog_amount, apply_horizon_fog -> the sky shader's uniforms)
+	var sky := Sky.new(); var hm := ShaderMaterial.new(); hm.shader = Shader.new()
+	hm.shader.code = load("res://main.gd").HORIZON_SHADER; sky.sky_material = hm; sl.env.sky = sky
+	for key in keys:
+		var t: String = key.get_slice("/", 0); var v: String = key.get_slice("/", 1) if key.contains("/") else ""
+		sl.track_name = t; sl.variant = v; sl.fog_s = NAN; sl.haze_k = 1.0; sl.apply_post()
+		var ls := SceneLight.light_scene(t, v)
+		var road := _road(t); var cnt: int = road[0]; var cl: bool = road[1]
+		var th := float(ls.get("haze", SceneLight.HAZE_DEFAULT)) if t != "" else 0.0
+		var zones: Array = ls.get("fog_zones", []) if t != "" else []
+		if not ls.has("horizon_fog") or t == "":
+			for s: float in [0.0, 150.0, 500.0, 900.0, 1350.0]:
+				sl.set_fog_pos(s, cnt, cl)
+				var fa: Variant = hm.get_shader_parameter("fog_amount")
+				_expect(fa == null or float(fa) == 0.0, "%s: no horizon_fog, but the sky's fog_amount is %s at s %.0f" % [key, fa, s])
+			continue
+		var hf: Dictionary = ls.horizon_fog; var mx := float(hf.max)
+		var prev := NAN; var worst := 0.0
+		for i in cnt * 100 + 1:
+			var d: float = th if zones.is_empty() else SceneLight.zone_haze(zones, th, Color.WHITE, i * 0.01, cnt, cl)[0]
+			var a := SceneLight.horizon_fog_amount(ls, d, th)
+			if not is_nan(prev): worst = maxf(worst, absf(a - prev))
+			prev = a
+		_expect(worst <= 0.01, "%s: horizon fog amount jumps by %f per 0.01 segment" % [key, worst])
+		var pts: Dictionary = {"TR3": [[900.0, true], [990.0, true], [50.0, false], [400.0, false]],
+			"CL3": [[1350.0, true], [1200.0, true], [200.0, false], [900.0, false]]}
+		for p: Array in pts.get(t, []):
+			sl.set_fog_pos(p[0], cnt, cl)
+			var fa := float(hm.get_shader_parameter("fog_amount"))
+			if p[1]: _expect(absf(fa - mx) < 1e-6, "%s: horizon fog %f at %.0f, want the max %f" % [key, fa, p[0], mx])
+			else: _expect(fa == 0.0, "%s: horizon fog %f at %.0f, want 0 (no zone mist)" % [key, fa, p[0]])
+		sl.set_fog_pos(pts[t][0][0], cnt, cl)
+		var hc: Color = hm.get_shader_parameter("fog_color")
+		_expect(absf(hc.r - sl.env.fog_light_color.r) < 0.003 and absf(hc.b - sl.env.fog_light_color.b) < 0.003,
+			"%s: horizon fog colour %s, the 3D fog's %s" % [key, hc, sl.env.fog_light_color])
+		sl.haze_k = 0.0; sl.apply_post()
+		_expect(float(hm.get_shader_parameter("fog_amount")) == 0.0, "%s: Haze 0 leaves horizon fog" % key)
+		sl.haze_k = 1.0; sl.apply_post()
+		print("%s: horizon fog max %.2f, largest step %.4f per 0.01 segment" % [key, mx, worst])
 	sl.free()
 	print("%s fog_zones: %d checks, %d failed" % ["PASS" if fails == 0 else "FAIL", checks, fails])
 	quit(1 if fails > 0 else 0)

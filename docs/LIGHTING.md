@@ -56,7 +56,7 @@ panel rows) is `scene_light.gd` (`SceneLight`, main.gd `scene_light`), the track
                  (shadow_caster_mask = car layer; TrackLights.car_shadows, fades over SHADOW_FADE_TIME)
    ▼
  post            SceneLight.apply_post(): haze = exponential depth fog (density LS.haze, or LS.fog_zones at the
-                 camera's segment, × "Haze"; colour = horizon skyline or LS.haze_color, sky not fogged); bloom =
+                 camera's segment, × "Haze"; colour = horizon skyline or LS.haze_color; the sky only by LS.horizon_fog); bloom =
                  glow of everything above GLOW_HDR_THRESHOLD (intensity GLOW_INTENSITY × LS.bloom × "Bloom"),
                  then the linear tonemapper (exposure 1)
    ▼
@@ -398,7 +398,8 @@ post-processing in probes).
     density    = LIGHT_SCENE.haze (HAZE_DEFAULT 0.0006; 0 on the test ground) × "Haze" (haze_k, 0 ... 3)
     colour     = LIGHT_SCENE.haze_color, else the horizon picture's skyline colour (horizon_haze_color: mean of the
                  rows HAZE_SAMPLE_ABOVE (6) above to HAZE_SAMPLE_BELOW (2) below the row at elevation 0, whole width)
-    fog_sky_affect 0 (the horizon picture is never fogged), fog_light_energy 1, no sun scatter, no aerial
+    fog_sky_affect 0 (Godot's fog never touches the horizon picture; only "Horizon fog" below mixes it, in the
+    sky shader), fog_light_energy 1, no sun scatter, no aerial
     perspective, no height fog
 
 Opacity at 0.0006 (day default): 6 % at 100 m, 26 % at 500 m; TR3 0.004: 33 % at 100 m, 70 % at 300 m; TR4 0.0025:
@@ -476,6 +477,30 @@ was not too flat in itself, only too late and too long. History (2026-12-10): fi
 zone to segment 10: the village 8 ... 10 % darker, too dark for the author), then 860-945 with fade_out 35 (full
 light only from 980: "half through the village before it gets lighter"), now 860-928 / 22. Rejected factors: 0.75 (-19 % at 900) and
 0.65 (-26 %, gloomy); the author asked for "a bit darker, not gloomy".
+
+**Horizon fog** (2026-12-11, TR3 and CL3 with their variants): the painted horizon is a sky shader (main.gd
+`HORIZON_SHADER`), and `fog_sky_affect` 0 keeps it out of Godot's fog, so in a dense fog zone the fogged scenery ended
+against a clear, sharp picture. LIGHT_SCENE `"horizon_fog"` {`dist`, `max`, `fall`} mixes the picture towards the
+current haze colour (zone colour and zone light included, the colour the 3D fog has):
+
+    amount = min(max, 1 - exp(-(density - track haze) × dist))   density at the camera (fog zones, × "Haze")
+    sky    = mix(picture, haze colour, amount × (1 - smoothstep(0°, fall, elevation)))
+
+Only the zones' extra mist counts (density minus the entry's own `haze`), so the thin default haze outside the zones
+leaves the horizon as before; "Haze" 0 turns it off. Full amount at and below eye level (the skyline and the bottom
+fill), fading out over `fall` degrees above it. `SceneLight.apply_horizon_fog` (from `apply_haze`, i.e. per frame via
+`set_fog_pos`) sets the shader's `fog_amount`, `fog_color`, `fog_fall` when they change; at `fog_amount` 0 the shader
+skips the mix (bit-exact with the plain picture), so tracks without the entry are unchanged. A variant inherits the
+track's entry. Values: TR3 and CL3 `dist` 350, `max` 0.6, `fall` 15. Uncapped amounts: TR3 valley 0.010
+over the track's 0.004 → 0.88, the heights (0.0018, below the track's haze) → 0; CL3 over the default 0.0006: coast
+0.004 → 0.70, lighthouse 0.009 → 0.95, forest 0.0035 → 0.64; so `max` 0.6 holds inside all zones, and the amount
+ramps with the zones' fades.
+Side effects: the sky is the environment's radiance (`reflected_light_source` background), so the car coat's
+reflection and the cockpit probe's sky see the fogged picture too, and the mirror environments (duplicates sharing the
+same Sky) show it as well. The ambient is a fixed colour (`AMBIENT_SOURCE_COLOR`), so it does not change; picture luma
+at the test spots: road unchanged (≤ 0.1 %), the sky part CL3 T 1430 +7.7 %, CL3 1250 +0.6 %, TR3 900 -1.0 %, TR3 990
+-0.3 %, TR3 T 990 -3.4 %. Cost: no measurable FPS change (TR3 and CL3, standing and driving, within ±1 %; the sky's
+radiance cubemap is re-rendered only when a uniform changes). Check: `verify/fog_zones.gd` section 6.
 
 **Volumetric fog** (2026-12-10, TR3 only): Godot's froxel fog (`Environment.volumetric_fog_*`, Forward+) around the
 camera, so the street lamps stand in glowing bells of mist. LIGHT_SCENE `"vol_fog"` (fields and defaults:
@@ -988,7 +1013,8 @@ Values per track: section 3.3.
 | Zone fade | `fog_zones[i].fade`, `.fade_in`, `.fade_out`, `FOG_ZONE_FADE_DEFAULT` | 30 segments (in / out = fade) | ≥ 0 (0 = hard step) | smoothstep blend before `from` (in) and after `to` (out) | about 6 m per segment on TR3 | table | `verify/fog_zones.gd` (continuity) |
 | Zone light | `LIGHT_SCENE.zone_light` {`from`, `to`, `fade_in`, `fade_out` (or `zone`), `light`}, `zone_light_factor`, `apply_light_energy` | none (factor 1) (TR3 860-928, fade_in 90, fade_out 22, × 0.8; TR3 T × 0.85; CL3 430-610, fade_in 40, fade_out 20, × 0.85, CL3 T × 0.92) | factor > 0 (< 1 darker) | sun + ambient energy and the haze colour × lerp(1, light, zone weight) | after Brightness / contrast (ratio kept); lamps, cars, horizon not scaled | table | `verify/fog_zones.gd` section 5, picture luma |
 | Zone colour | `fog_zones[i].color` | none (keeps the track's colour) | Color (sRGB) | fog colour inside the zone, blended like the density | must suit the horizon at the skyline | table | screenshot towards the horizon |
-| Fog settings | `build` | exponential, `fog_sky_affect` 0, sun scatter 0, aerial perspective 0, height density 0, light energy 1; sun `light_volumetric_fog_energy` 0 | - | horizon picture never fogged | - | code | - |
+| Fog settings | `build` | exponential, `fog_sky_affect` 0, sun scatter 0, aerial perspective 0, height density 0, light energy 1; sun `light_volumetric_fog_energy` 0 | - | Godot's fog never touches the horizon picture (see Horizon fog) | - | code | - |
+| Horizon fog | `LIGHT_SCENE.horizon_fog` {`dist`, `max`, `fall`}, `horizon_fog_amount`, `apply_horizon_fog`, main.gd `HORIZON_SHADER` | off (TR3, CL3 and their variants: 350 m, 0.6, 15°) | dist > 0 m, max 0 ... 1, fall > 0° | the horizon picture mixed towards the haze colour in the fog zones, below and just above the skyline | only the zones' extra density counts; also in coat reflections, cockpit probe, mirror | table | `verify/fog_zones.gd` section 6, screenshot towards the horizon |
 | Volumetric fog | `LIGHT_SCENE.vol_fog`, `VOL_FOG_DEFAULTS`, `vol_density`, `apply_vol_settings` | off (only TR3, TR3 T; R inherits TR3's) | fields below | froxel fog near the camera, lamps glow in it (1.6 "Volumetric fog") | on top of the haze; mirror never | table | `verify/fog_zones.gd` section 4, screenshot `--volfog=0` vs 1 |
 | Vol. zone / density | `vol_fog.zone`, `.density` | -1, 0 (TR3: 1, 0.004) | zone index or -1; density ≥ 0 per m | density × that zone's weight | × "Volumetric fog" | table | label shows the density |
 | Vol. look | `vol_fog.albedo`, `.emission`, `.emission_energy`, `.anisotropy`, `.length`, `.detail_spread`, `.ambient_inject`, `.temporal` | white, black, 0, 0.2, 64 m, 2, 0, 0.9 (TR3: anisotropy 0.3, length 200, ambient_inject 0.2) | Godot's ranges | colour of the mist, forward scattering, reach, froxel spread, ambient lighting of the mist, temporal smoothing | length: beyond it only the haze, bells clipped there (see the bell fade); same froxel count over a longer length: coarser far slices; temporal: smoother, can ghost | table | screenshot |
@@ -1365,6 +1391,10 @@ and AL2 / AL22 T (the glow is centred near 93°). The other standard pictures sh
 (`HORIZON_RING_LO`), the open roads with the picture's centre row (CL3 T: 0, the standard row 64 is used).
 
 ## 4. Known limits and open points
+- **Horizon fog is per camera, not per direction (2026-12-11):** the amount follows the density at the camera, the
+  same all round; looking from the clear heights down into a misty valley the horizon stays clear, from inside the
+  mist it is fogged in every direction. The mix is a flat colour blend, so a sun or bright clouds painted low in the
+  picture (CL3 T evening) lose contrast below `fall` (15°) too. Values not checked in the game yet.
 - **CY2 big tunnel untuned (2026-12-07):** `"tunnel_ambient"` 0.5 and the lamps' gain 2.5 (class `tunnel_wall`) are
   first guesses; at seg 717 the difference to before is modest (darker walls, brighter lamp pools; the road stays
   fairly bright, the car shadows from the lamps are faint). Knobs: `LIGHT_SCENE["CY2"]["tunnel_ambient"]`, `gain` in
