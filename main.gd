@@ -102,6 +102,10 @@ var lockstep := false                  # this frame: player and opponents ticked
 var rubber_band := true                # the opponent's rubber band (AiDriver.rubber; --norubber, race setup checkbox)
 var defend := AiTactics.DEFEND_DEFAULT   # the opponent closes the door against an attack (not in the tactics yet; --nodefend, race setup)
 var race_setup: RaceSetup              # "Configure Race…" popup (race_setup.gd)
+var loading: Loading                   # the loading overlay and the steps of a load (loading.gd, run_load)
+var load_stepped := DisplayServer.get_name() != "headless"   # loads yield between their steps (--loadsteps forces it headless)
+var load_ms := 0                       # time of the last load (run_load, ms)
+signal load_finished                   ## a load (run_load) is done, before the first tick after it
 var render_scale := 1.0                # game panel "Render scale" (--renderscale=<f>, 0.5 ... 1): 3D resolution × f
 # Reloaded: drive log (telemetry), one CSV line per physics tick (--drivelog[=<path>], physics panel "Drive log", key W).
 # Armed (those three are one state, owner 2026-12-09) it records only races: a new file from each race start (the race
@@ -326,13 +330,31 @@ func _ready() -> void:
 	snd = CarSound.new(); add_child(snd); snd.attach(car)
 	ai_lines.visible = "--ailines" in OS.get_cmdline_user_args(); add_child(ai_lines)
 	_build_ui()
+	loading = Loading.new(); loading.name = "loading"; add_child(loading)
 	race_end.start = race_start; game_hud.start = race_start
 	race_end.race = race; game_hud.race = race; debug_map.race = race; results.race = race
 	car.ticked.connect(_on_car_tick)       # the game's world step after the car: crash camera (0x6324c, 0x136b0)
 	car.ticked.connect(_drivelog_line)     # drive log (no-op unless logging)
 	_scan_cars()
+	# a track or opponents: one load (run_load: in steps with the loading overlay in a window, in one go headless)
+	var loads := false
 	for a in OS.get_cmdline_user_args():
 		if a.begins_with("--variant="): variant = a.substr(10).to_upper()   # texture variant T / R (with --track)
+		if a == "--loadsteps": load_stepped = true                       # stepped loads also headless (checks)
+		if a.begins_with("--shotload="): loading.shot_step = int(a.substr(11))   # with --shot=: the overlay at this step
+		if a.begins_with("--shot="): loading.shot_path = a.substr(7)
+		for o in ["--track=", "--opponent=", "--opponents=", "--field"]: loads = loads or a.begins_with(o)
+	if loads:
+		_load_begin()
+		var pcar := ""; var has_track := false; var ids: Array = []
+		for a in OS.get_cmdline_user_args():
+			if a.begins_with("--car="): pcar = a.substr(6).to_upper()
+			if a.begins_with("--track="): has_track = a.substr(8) in track_names
+		for a in OS.get_cmdline_user_args():
+			if a.begins_with("--opponent="): ids.append(a.substr(11).to_upper())
+			if a == "--field": ids = field_cars(pcar)
+			if a.begins_with("--opponents="): ids = Array(a.substr(12).to_upper().split(",", false)).slice(0, 7)
+		load_plan(has_track, false, ids, RaceSetup.STRENGTH_DEFAULT, not "--norubber" in OS.get_cmdline_user_args())
 	for a in OS.get_cmdline_user_args():
 		if a.begins_with("--shot="): shot_frames = 0; car.start_in_gear = true; car.reset()   # scripted runs start in D
 		if a == "--manual": gearbox_check.button_pressed = false                            # manual gearbox
@@ -361,7 +383,7 @@ func _ready() -> void:
 		if a.begins_with("--crashangle="): shot_crash = deg_to_rad(float(a.substr(13)))   # with --seg: towards the right wall
 		if a.begins_with("--track="):      # start on a track, e.g. -- --track=AL1
 			var i := track_names.find(a.substr(8))
-			if i >= 0: track_select.select(i + 1); _on_track_selected(i + 1)
+			if i >= 0: track_select.select(i + 1); await track_load(i + 1)
 	var strength := RaceSetup.STRENGTH_DEFAULT
 	for a in OS.get_cmdline_user_args():
 		if a.begins_with("--strength="): strength = clampf(float(a.substr(11)), 0.3, 1.0)   # the opponent's AiDriver.strength
@@ -370,10 +392,12 @@ func _ready() -> void:
 		if a == "--nolazy": AiDriver.lazy_default = false                                    # the opponent always on its line (no lazy line)
 	next_strength = strength; _sync_rubber_panel()          # the panel's strength slider (also without an opponent)
 	for a in OS.get_cmdline_user_args():
-		if a.begins_with("--opponent="): _add_opponent(a.substr(11).to_upper(), strength)
+		if a.begins_with("--opponent="):
+			await _warm_car(a.substr(11).to_upper(), strength, rubber_band, 0, 1)   # stepped load: its AI parts first
+			_add_opponent(a.substr(11).to_upper(), strength)
 		# a single race: the 7 cars other than the player's (FIELD_CARS) or the listed ones, on the staggered grid
-		if a == "--field": set_field(field_cars(), strength, rubber_band, defend)
-		if a.begins_with("--opponents="): set_field(Array(a.substr(12).to_upper().split(",", false)), strength, rubber_band, defend)
+		if a == "--field": await set_field(field_cars(), strength, rubber_band, defend)
+		if a.begins_with("--opponents="): await set_field(Array(a.substr(12).to_upper().split(",", false)), strength, rubber_band, defend)
 	if "--racesetup" in OS.get_cmdline_user_args(): race_setup.open()   # the "Configure Race…" popup open (screenshots)
 	if shot_seg >= 0: _start_at(shot_seg)
 	for a in OS.get_cmdline_user_args():
@@ -381,6 +405,93 @@ func _ready() -> void:
 		elif a.begins_with("--drivelog="): drivelog_target = a.substr(11); set_drivelog_armed(true)   # armed, this file first
 	cam_select.select(cam_mode)
 	crash_cam.reset(car, mini(cam_mode, CAM_COCKPIT_FALLBACK))
+	if loads: await _load_end()
+
+# --- loads in steps (loading.gd) ---
+
+## The loading overlay's weights of the main parts (s when not cached, about; AiDriver.WARM_COST the AI's).
+const LOAD_TRACK := 1.0
+const LOAD_CAR := 0.3
+const LOAD_MODEL := 0.2
+
+## Runs `job` (a function of main.gd / race_setup.gd that loads through track_load, set_field, set_opponent, ...) as
+## one load: in a window in steps with the loading overlay (load_stepped; the scene tree paused meanwhile: no physics
+## tick, no input on the car or the panels, the race countdown starts after it), headless in one go as before. A
+## request while a load runs is ignored (returns false). Await it for its end.
+func run_load(job: Callable) -> bool:
+	if not _load_begin(): return false
+	await job.call()
+	await _load_end()
+	return true
+
+## Begins a load (false: one runs already). Stepped: the tree paused until _load_end.
+func _load_begin() -> bool:
+	if loading.active: return false
+	loading.begin(load_stepped)
+	if load_stepped: get_tree().paused = true
+	return true
+
+## Ends the load: stepped, one more frame (a short one, so the first tick after it does not see the last step's
+## time) and the tree runs again. --shotload: quits once the overlay has been saved.
+func _load_end() -> void:
+	if loading.stepping:
+		await get_tree().process_frame
+		get_tree().paused = false
+	load_ms = loading.end()
+	load_finished.emit()
+	if loading.stepping and loading.steps > 0:
+		print("Loading: %d ms, %d steps, %d frames drawn" % [load_ms, loading.steps, loading.yields])
+	if loading.shot_taken: get_tree().quit()
+
+## A car's PBS JSON from cars/ ({} if there is none).
+func car_pbs(id: String) -> Dictionary:
+	var path := "%s/%s.json" % [CAR_DIR, id]
+	var data: Variant = JSON.parse_string(FileAccess.get_file_as_string(path)) if FileAccess.file_exists(path) else null
+	return data if typeof(data) == TYPE_DICTIONARY else {}
+
+## The work of a stepped load for the overlay's bar (Loading.plan), before it starts: a track (`track`; `ground`: the
+## test ground, no AI on it), the player's car (`car_`), the opponents `ids` (with their model and sound: `models`)
+## for `strength` / `rubber` (their AI parts: on the current road what is not cached; on a new track the line and
+## profiles, the calibration unless cached). Nothing when not stepping.
+func load_plan(track: bool, car_: bool, ids: Array, strength: float, rubber: bool, models := true, ground := false) -> void:
+	if not (loading.active and loading.stepping): return
+	var wt := (LOAD_TRACK if track else 0.0) + (LOAD_CAR if car_ else 0.0)
+	var ai := not ids.is_empty() and not ground and (track or road != null)
+	for id: String in ids:
+		var pbs := car_pbs(id)
+		if pbs.is_empty(): continue
+		if models: wt += LOAD_MODEL
+		if not ai: continue
+		if not track:
+			var w := AiDriver.warmer(pbs, road, strength, rubber)
+			for part in w.warm_count(): wt += 0.01 if w.warm_cached(part) else float(AiDriver.WARM_COST[part])
+		else:
+			wt += (0.01 if AiDriver.calibrated(pbs) else float(AiDriver.WARM_COST[0])) + float(AiDriver.WARM_COST[1])
+			if rubber: wt += float(AiDriver.WARM_COST[2]) + float(AiDriver.WARM_COST[3])
+	if ai and rubber and not AiDriver.calibrated(car.pbs): wt += float(AiDriver.WARM_COST[0])
+	loading.plan(wt)
+
+## Stepped load: the AI parts of opponent car `id` (k of n) for `strength` / `rubber` on the current road built
+## ahead (_warm_pbs). Nothing when not stepping: the sync path builds them in Opponent.set_road.
+func _warm_car(id: String, strength: float, rubber: bool, k: int, n: int) -> void:
+	if not (loading.active and loading.stepping) or road == null: return
+	var pbs := car_pbs(id)
+	if not pbs.is_empty(): await _warm_pbs(pbs, k, n, strength, rubber)
+
+## Stepped load: the AI parts of the car `pbs` (opponent k of n) built by a scratch driver (AiDriver.warmer), one step
+## each, so the opponent's setup / start_here / rebuild_profiles then finds them in the caches (the same values); after
+## the last opponent with the rubber band the player's car's calibration (Opponent.prepare: set_player_car).
+func _warm_pbs(pbs: Dictionary, k: int, n: int, strength: float, rubber: bool) -> void:
+	if not (loading.active and loading.stepping) or road == null: return
+	var w := AiDriver.warmer(pbs, road, strength, rubber)
+	var title := "Opponent %d/%d %s" % [k + 1, n, RaceOrder.car_title(str(pbs.get("_name", "car")))]
+	for part in w.warm_count():
+		var cached := w.warm_cached(part)
+		await loading.step("%s: %s…" % [title, AiDriver.WARM_PARTS[part]], 0.01 if cached else AiDriver.WARM_COST[part], not cached)
+		w.warm(part)
+	if rubber and k == n - 1 and not AiDriver.calibrated(car.pbs):
+		await loading.step("Your car %s: calibration…" % RaceOrder.car_title(car.car_name), AiDriver.WARM_COST[0])
+		AiDriver.calibrate(car.pbs)
 
 ## One more AI opponent (opponent.gd) with the car `id` (the names of --car): the first beside the player on the grid
 ## (Head To Head); with more (`racers` > 2) the staggered grid of a single race (Opponent.FIELD_SLOTS, set_field).
@@ -414,9 +525,11 @@ func _clear_opponents() -> void:
 		snd.ai_horn(false, Vector3.ZERO, k)
 	opponents.clear()
 
-## The cars of a single race against the player's car: FIELD_CARS without it (7 cars, the game's order).
-func field_cars() -> Array:
-	var pc := car_files[car_select.selected].get_basename() if car_select != null and car_select.selected >= 0 \
+## The cars of a single race against the player's car (`pc`, "" = the selected one): FIELD_CARS without it (7 cars, the
+## game's order).
+func field_cars(pc := "") -> Array:
+	if pc == "":
+		pc = car_files[car_select.selected].get_basename() if car_select != null and car_select.selected >= 0 \
 			and car_select.selected < car_files.size() else car.car_name
 	var out: Array = []
 	for id: String in FIELD_CARS:
@@ -430,14 +543,18 @@ func field_cars() -> Array:
 func set_field(ids: Array, strength: float, rubber := true, defend_ := AiTactics.DEFEND_DEFAULT) -> void:
 	if ids.size() > 7: ids = ids.slice(0, 7)
 	if ids.size() <= 1:
-		set_opponent(ids[0] if ids.size() == 1 else "", strength, rubber, defend_); return
+		await set_opponent(ids[0] if ids.size() == 1 else "", strength, rubber, defend_); return
 	var same := ids.size() == opponents.size()
 	for k in opponents.size():
 		if same and (opponents[k] as Opponent).car_id != ids[k]: same = false
 	rubber_band = rubber; defend = defend_
+	# a stepped load (run_load): every car's AI parts first, a frame drawn between them (nothing when not stepping)
+	for k in ids.size(): await _warm_car(ids[k], strength, rubber, k, ids.size())
 	if not same:
 		_clear_opponents()
-		for id: String in ids: _add_opponent(id, strength, false)
+		for k in ids.size():
+			await loading.step("Opponent %d/%d %s: model and sound…" % [k + 1, ids.size(), RaceOrder.car_title(ids[k])], LOAD_MODEL)
+			_add_opponent(ids[k], strength, false)
 	var racers := 1 + opponents.size()
 	for k in opponents.size():
 		var o: Opponent = opponents[k]
@@ -461,6 +578,7 @@ func _player_grid() -> void:
 ## (`rubber`) and defending on / off (`defend_`); an existing one is kept (new strength / rubber band) if the car is the
 ## same, else replaced.
 func set_opponent(id: String, strength: float, rubber := true, defend_ := AiTactics.DEFEND_DEFAULT) -> void:
+	if id != "": await _warm_car(id, strength, rubber, 0, 1)   # a stepped load (run_load): its AI parts first
 	if opponents.size() > 1 or (opponent != null and (id == "" or id != opponent.car_id)):
 		var field := opponents.size() > 1
 		_clear_opponents()
@@ -686,6 +804,28 @@ func _on_variant_selected(i: int) -> void:
 	_on_track_selected(track_select.selected)     # reload the track with the variant's textures, horizon and light
 
 func _on_track_selected(i: int) -> void:
+	_load_track(i)
+	for o: Opponent in opponents: o.set_road(road)
+
+## The track selector's and the variant selector's load (run_load): track list entry `i`, planned for the overlay.
+func _track_job(i: int) -> void:
+	var ids: Array = []
+	for o: Opponent in opponents: ids.append(o.car_id)
+	load_plan(true, false, ids, opponent.strength if opponent != null else next_strength, rubber_band, false, i == 0)
+	await track_load(i)
+
+## The track list's entry `i` (0 = test ground) in steps (run_load): the track, then every opponent's AI parts for
+## it; as _on_track_selected when not stepping.
+func track_load(i: int) -> void:
+	await loading.step("Track %s…" % (track_names[i - 1] if i > 0 else FLAT_NAME), LOAD_TRACK)
+	_load_track(i)
+	for k in opponents.size():
+		var o: Opponent = opponents[k]
+		await _warm_pbs(o.car.pbs, k, opponents.size(), o.strength, o.rubber and o.player != null)
+	for o: Opponent in opponents: o.set_road(road)
+
+## The track list's entry `i` (0 = test ground) without handing it to the opponents (_on_track_selected, track_load).
+func _load_track(i: int) -> void:
 	_drivelog_end("track")      # a new road: the race starts anew (an armed log: a new file from it)
 	if track_root: track_root.queue_free(); track_root = null
 	track_overlaps.load_track(null, null, "")
@@ -743,7 +883,6 @@ func _on_track_selected(i: int) -> void:
 	scene_light.apply()
 	cam_heading = car.heading; cam_seg = car.segment; body_up = Vector3.UP
 	game_hud.reset()
-	for o: Opponent in opponents: o.set_road(road)
 
 ## The lighthouse beam (Lighthouse) when the track's LIGHT_SCENE has "lighthouse" and its prop is in the model;
 ## nothing at all otherwise.
@@ -1173,11 +1312,12 @@ func _build_ui() -> void:
 	car_select = OptionButton.new(); car_select.item_selected.connect(_on_car_selected)
 	car_select.focus_mode = Control.FOCUS_NONE
 	box.add_child(car_select)
-	track_select = OptionButton.new(); track_select.item_selected.connect(_on_track_selected)
+	track_select = OptionButton.new(); track_select.item_selected.connect(func(i: int) -> void: run_load(_track_job.bind(i)))
 	track_select.focus_mode = Control.FOCUS_NONE
 	track_select.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	# texture variant of the track (_scan_variants, --variant=T|R) beside the track selector
-	variant_select = OptionButton.new(); variant_select.item_selected.connect(_on_variant_selected)
+	variant_select = OptionButton.new(); variant_select.item_selected.connect(func(i: int) -> void:
+		variant = variant_codes[i]; run_load(_track_job.bind(track_select.selected)))   # = _on_variant_selected, stepped
 	variant_select.focus_mode = Control.FOCUS_NONE
 	variant_select.tooltip_text = "Variant: the game's other texture sets of this track (tracks/<T>/var/; build_assets.py)"
 	var track_row := HBoxContainer.new(); track_row.add_child(track_select); track_row.add_child(variant_select)
@@ -1513,11 +1653,25 @@ func _rb_status(extra: String) -> void:
 		"%d opponents (strength for all), rubber band %s" % [opponents.size(), "on" if opponent.ai.rubber else "off (race setup)"])
 	rb_status.text = t + ("\n" + extra if extra != "" else "") + "\nLive effect: F3 debug text, line \"Opponent rubber band\""
 
-## The profiles again for the changed knobs (every opponent; the car drives on).
+## The profiles again for the changed knobs (every opponent; the car drives on), as a load (run_load: in steps with the
+## overlay; a rebuild while a load runs waits for the next change).
 func _rb_rebuild() -> void:
 	rb_dirty = false
+	run_load(_rb_rebuild_steps)
+
+func _rb_rebuild_steps() -> void:
 	var ms := 0.0
-	for o in _opponents(): ms += (o as Opponent).ai.rebuild_profiles()
+	var t0 := Time.get_ticks_usec()
+	var ops := _opponents()
+	if not ops.is_empty():
+		var ids: Array = []
+		for o: Opponent in ops: ids.append(o.car_id)
+		load_plan(false, false, ids, (ops[0] as Opponent).ai.strength, (ops[0] as Opponent).ai.rubber, false)
+	for k in ops.size():
+		var o: Opponent = ops[k]
+		await _warm_pbs(o.car.pbs, k, ops.size(), o.ai.strength, o.ai.rubber)   # stepped: line and profiles first
+	for o in ops: ms += (o as Opponent).ai.rebuild_profiles()
+	if loading.yields > 0: ms = (Time.get_ticks_usec() - t0) / 1000.0     # stepped: built in the steps
 	if opponent != null: _rb_status("Profiles rebuilt in %.0f ms" % ms if ms >= 1.0 else "Profiles from the cache")
 
 ## Game panel, light group below "Haze" (Reloaded only): "Horizon mirror" Auto / On / Off (--horizonmirror=auto|on|off,

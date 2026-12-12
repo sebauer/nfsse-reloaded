@@ -6,9 +6,23 @@ extends SceneTree
 # Single race creates 7 opponents (the 7 cars other than the player's, one strength) and the popup shows it, a Duel
 # after it leaves one opponent; Laps 5 reach main and the race's standings (race_order.gd) and the popup shows them; Time
 # trial removes the opponent; end_race (the panel's "Cancel Race") switches the race simulation off.
+# Stepped load (loading.gd, main.gd run_load; forced headless with main.load_stepped): "Start race" of a Single race
+# yields between its steps; while it runs the tree is paused, no car ticks and the race clock stands, a second load
+# request is ignored (run_load returns false; still 7 opponents after it); when it is done (main.load_finished) all 7
+# opponents are there, the race simulation is on with the clock at 0, and the race runs (clock > 0) after it.
 #   Godot --headless --path . -s res://verify/race_setup.gd -- --track=AL1
 var main: Node
 var f := 0
+var phase := 0                     # 0 = the direct apply checks, 1 = the stepped load runs, 2 = after it
+var ok := true
+var load_frames := 0               # frames drawn while the stepped load ran
+var ticks := 0                     # player ticks (CarModel.ticked)
+var ticks_in_load := 0
+var clock0 := 0
+var paused_ok := true
+var second := true                 # the second request was ignored
+var at_end := {}
+var after := 0
 func _initialize() -> void:
 	var sc: PackedScene = load(ProjectSettings.get_setting("application/run/main_scene"))
 	main = sc.instantiate()
@@ -16,9 +30,23 @@ func _initialize() -> void:
 func _process(_d: float) -> bool:
 	f += 1
 	if f < 3: return false
+	if phase == 1: return _stepped_frame()
+	if phase == 2:
+		after += 1
+		if after < 20: return false
+		var rs0: RaceStart = main.get("race_start")
+		var runs: bool = rs0.clock > 0 and ticks > 0
+		var stepped: bool = load_frames > 0 and ticks_in_load == 0 and paused_ok and second and at_end.get("ops", 0) == 7 \
+			and at_end.get("race", false) and at_end.get("clock", -1) == 0 and runs
+		print("stepped load: %d frames drawn, %d steps, paused %s, ticks during it %d, clock standing at %d; second request ignored %s; at the end %d opponents, race %s, clock %d; after it clock %d" % [
+			load_frames, (main.get("loading") as Loading).steps, paused_ok, ticks_in_load, clock0,
+			second, at_end.get("ops", 0), at_end.get("race", false), at_end.get("clock", -1), rs0.clock])
+		ok = ok and stepped
+		print("race_setup: %s" % ("PASS" if ok else "FAIL"))
+		quit(0 if ok else 1)
+		return true
 	var rs: RaceSetup = main.get("race_setup")
 	var files: Array = main.get("car_files")
-	var ok := true
 	var eff := func(o: Opponent) -> float: return o.ai.strength if main.get("road") != null else o.strength   # test ground: no AI setup
 	rs.open()
 	ok = ok and rs.visible and rs.mode_select.selected == 0 and rs.opp_select.disabled
@@ -74,6 +102,26 @@ func _process(_d: float) -> bool:
 	rs.end_race()
 	var ended: bool = not main.get("race_on") and main.get("cancel_race_btn").disabled
 	ok = ok and duel and kept and tt and ended
-	print("race_setup: %s" % ("PASS" if ok else "FAIL"))
-	quit(0 if ok else 1)
-	return true
+	# the stepped load of a Single race ("Start race": run_load)
+	main.set("load_stepped", true)
+	(main.get("car") as CarModel).ticked.connect(func() -> void:
+		ticks += 1
+		if (main.get("loading") as Loading).active: ticks_in_load += 1)
+	main.connect("load_finished", func() -> void:
+		at_end = {"ops": (main.get("opponents") as Array).size(), "race": main.get("race_on"),
+			"clock": (main.get("race_start") as RaceStart).clock}
+		phase = 2)
+	clock0 = (main.get("race_start") as RaceStart).clock
+	main.call("run_load", rs.apply.bind({"field": true, "strength": 0.8}))
+	if phase == 0: phase = 1
+	return false
+
+## One frame while the stepped load runs: the tree paused, no tick, the clock standing; a second request ignored.
+func _stepped_frame() -> bool:
+	if not (main.get("loading") as Loading).active: return false
+	load_frames += 1
+	paused_ok = paused_ok and paused and (main.get("race_start") as RaceStart).clock == clock0
+	if load_frames == 2:
+		var r: Variant = main.call("run_load", (main.get("race_setup") as RaceSetup).apply.bind({"opponent": "CZR1"}))
+		second = typeof(r) == TYPE_BOOL and r == false
+	return false

@@ -25,7 +25,7 @@
 #   arriving (waits); a yaw kick at 20 / 35 m/s; a crash onto its roof (the crash mode ends it as the player's); driving
 #   the wrong way: facing the road again within 15 s, on the tarmac, no walls, no contact, no recovery),
 #   race setup popup (race_setup.gd, on the test ground and on AL1: Duel creates the opponent, strength / rubber band
-#   changes keep it, Time trial removes it, Cancel Race ends the race simulation),
+#   changes keep it, Time trial removes it, Cancel Race ends the race simulation; a stepped Single race load: nothing ticks before all 7 are loaded),
 #   opponent sound (opponent_sound.gd: every racer's bank loads, engine crossfade, squeal; the crash
 #   sounds' slots from hand-set flags, the squeal's SQUEAL_DB; on AL1 the opponent's 3D
 #   voices run and main.gd's camera is the listener with Doppler tracking).
