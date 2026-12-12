@@ -22,6 +22,7 @@ var status: Label
 var sliders := {}            # param -> HSlider
 var car_select: OptionButton
 var skids: SkidMarks         # skid marks of every car (skid_marks.gd; the player's live strips: SKID_KEY)
+var fx: CarParticles         # tyre smoke, dust, stones, snow of every car (particles.gd; the player's: SKID_KEY; --noparticles)
 var accum := 0.0
 var shot_frames := -1        # --shot=<path>: save a screenshot after a few seconds of driving
 var shot_seg := -1           # --seg=<n>: start on segment n of the track (with --shot: short straight run)
@@ -514,7 +515,7 @@ func _add_opponent(id: String, strength := RaceSetup.STRENGTH_DEFAULT, on_road :
 	var o := Opponent.new(); o.name = "opponent" if k == 0 else "opponent%d" % k; add_child(o)
 	opponents.append(o)
 	o.car_id = id; o.strength = strength
-	o.race_start = race_start; o.skids = skids
+	o.race_start = race_start; o.skids = skids; o.fx = fx
 	o.player = car; o.rubber = rubber_band; o.defend = defend
 	o.restarted.connect(_drivelog_restart.bind(o))   # drive log: the start state (no-op unless logging)
 	scene_light.coat_sun_changed.connect(o.apply_sky)
@@ -682,6 +683,9 @@ func _build_world() -> void:
 
 	# skid marks: a ring buffer of strip pieces for every car (skid_marks.gd)
 	skids = SkidMarks.new(); add_child(skids)
+	# particle effects of every car (particles.gd; panel "Particle effects", --noparticles = off)
+	fx = CarParticles.new(); fx.name = "particles"; add_child(fx)
+	fx.set_enabled(not "--noparticles" in OS.get_cmdline_user_args())
 
 	cam = Camera3D.new(); cam.fov = OLD_CAM_FOV; cam.far = 3000; add_child(cam)
 	cam.cull_mask &= ~Cockpit.PROBE_LAYERS        # the cockpit light probe is seen by its own camera only
@@ -857,6 +861,7 @@ func _load_track(i: int) -> void:
 	var vdir := "%s/%s/var/%s" % [TRACK_DIR, road.track_name, variant] if road != null and variant != "" else ""
 	flat_root.visible = road == null
 	skids.clear()
+	fx.load_track(null, null)
 	if road != null:
 		track_root = Node3D.new(); add_child(track_root)
 		var model := _load_glb("%s/%s/%s.glb" % [TRACK_DIR, road.track_name, road.track_name])
@@ -869,6 +874,7 @@ func _load_track(i: int) -> void:
 			track_mat.apply_to(model, road.track_name, variant)
 			track_root.add_child(model)
 			_collect_props(model)
+			fx.load_track(road, model)          # dust colour, snow shoulders (the glb's terrain strips)
 			track_overlaps.load_track(model, road, "%s/%s/%s_overlaps.json" % [TRACK_DIR, road.track_name, road.track_name])
 			var anim := "%s/%s_anim.json" % [vdir, road.track_name]
 			if vdir == "" or not FileAccess.file_exists(anim): anim = "%s/%s/%s_anim.json" % [TRACK_DIR, road.track_name, road.track_name]
@@ -1427,6 +1433,11 @@ func _build_ui() -> void:
 	anim.button_pressed = animated_props
 	anim.toggled.connect(set_animated_props)
 	sec_scene.add_child(anim)
+	# Reloaded: tyre smoke, dust / stones on the shoulder, snow spray (particles.gd); --noparticles = off
+	var pfx := CheckBox.new(); pfx.text = "Particle effects (tyre smoke, dust, snow)"; pfx.focus_mode = Control.FOCUS_NONE
+	pfx.button_pressed = fx.enabled
+	pfx.toggled.connect(fx.set_enabled)
+	sec_scene.add_child(pfx)
 	# Reloaded: CL3's lighthouse turns two beams (Lighthouse, LIGHT_SCENE "lighthouse"); --nobeam, --beamangle=<deg>
 	var lhb := CheckBox.new(); lhb.text = "Lighthouse beam"; lhb.focus_mode = Control.FOCUS_NONE
 	for a in OS.get_cmdline_user_args():
@@ -2163,6 +2174,7 @@ func _process(dt: float) -> void:
 	if road != null: body.basis = car.render_basis(rh)     # height, pitch and roll of the car (0x38808)
 	else: body.basis = _body_basis(rh, Vector3.UP)
 	skids.draw(SKID_KEY, body.transform, car_mesh, car.skid_f, car.skid_r)   # after the body is placed
+	fx.draw(SKID_KEY, body.transform, car_mesh, car, road)
 	if road != null and road.knocked != prop_drawn: _draw_props()
 	_animate_props()
 	_update_camera(dt, rh)

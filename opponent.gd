@@ -33,6 +33,7 @@ var humans: Array = []             # CarModel: the human drivers' cars (the horn
 var defend := AiTactics.DEFEND_DEFAULT   # racecraft: defend the inside before corners (race setup, --nodefend; not in the tactics yet)
 var skids: SkidMarks               # main.gd's skid marks (shared by every car); null: none
 var skid_key := "opp%d" % get_instance_id()   # this car's live strips in `skids` (never the player's key)
+var fx: CarParticles               # main.gd's particle effects (shared by every car, key skid_key); null: none
 var sound: CarSound                # engine, wind, tyres, crashes and horn in 3D (load_sound); null = none
 var slot := TrackRoad.GRID_OPPONENT_SLOT   # grid slot (toolkit docs/EXE.md "Start grid"; FIELD_SLOTS for a single race)
 var racers := 2                    # racers on the grid (> 2: the staggered grid)
@@ -157,7 +158,7 @@ static func link_field(ops: Array, player_car: CarModel) -> void:
 		o.race_cars = cars; o.humans = [player_car] if player_car != null else []; o.field = ops
 		o.ai.rc.phase = k % AiTactics.DECIDE_TICKS
 
-## Once per drawn frame after the ticks: the drawn body and its skid marks.
+## Once per drawn frame after the ticks: the drawn body, its skid marks and particle effects.
 func place(dt: float) -> void:
 	if road == null: return
 	var rp := car.render_pos(); var rh := car.render_heading()
@@ -165,9 +166,11 @@ func place(dt: float) -> void:
 	basis = car.render_basis(rh)
 	if mesh != null: mesh.update(car, dt)
 	if skids != null: skids.draw(skid_key, transform, mesh, car.skid_f, car.skid_r)
+	if fx != null: fx.draw(skid_key, transform, mesh, car, road)
 
 func _exit_tree() -> void:
 	if skids != null: skids.end(skid_key)   # removed (race setup): its live strips go, its marks stay
+	if fx != null: fx.end(skid_key)         # its emitters go
 	ai.rc.peers = {}                     # the tactics refer to each other through their peers: no cycle left behind
 	ai.race = null                       # the race's standings refer to the driver
 	field = []
