@@ -988,3 +988,83 @@ Auto / On / Off. Brake lights glow strongly on every track.
 
 Traffic and cop models in `cars/model` are not drawn yet (no opponents / traffic, no material maps). Every knob,
 the beam pattern and the budget: docs/LIGHTING.md 1.8 and 2.6; check: `verify/car_lights.gd` (and `-- --track=TR4`).
+
+## Skid marks
+
+Reloaded drawing (`skid_marks.gd`, `SkidMarks`, one node in main.gd shared by the player and every opponent). Only
+the **condition** is the game's: a wheel pair marks while `CarModel.skid_f` / `skid_r` hold (`0x671dc`: slide amount
+`+0x405` / `+0x409` ≥ 60 with axle flag 1 or 2). Everything else is ours; nothing is taken from the game files (no EA
+texture, the rubber pattern is procedural).
+
+- **Strips:** per car and wheel (`main.gd SKID_KEY`, `Opponent.skid_key` + wheel key) one continuous strip from the
+  contact patch (wheel centre moved inboard by half the tyre width, on the drawn, interpolated body), so it ends
+  exactly under the drawn tyre. The strip's head follows the tyre every frame; a point is committed after `SEG_LEN`
+  (at most one per drawn frame: 0.8 m at 48 m/s), on every node row where the road bends by more than `BEND_DEG`
+  (crests, dips, banks) and where the surface changes. Neighbouring points share their vertices (indexed triangles),
+  so there are no overlaps and no seams (the old 0.4 m quads overlapped and showed darker seams on crests).
+- **On the road:** points lie on the road surface as the track model builds it: straight from node row to node row
+  (node + right × lateral, `SkidMarks.surface_at`, a bilinear patch per segment inverted by Newton). The virtual
+  road planes (`TrackRoad.plane`) would not do: they part by up to ~4 cm at the node rows on crests (AL1 1427).
+  The drawn road strips match these rows within 1.4 cm for 90 % of the lane vertices (AL1; 3 cm for 99 %; CL1
+  < 1 cm). No fixed lift any more (was 2 cm): the shader lifts the mark by `NORMAL_LIFT` and pulls it towards the
+  camera along the view ray by `PULL_BASE + PULL_PER_M × distance` (same screen position, nearer depth: no
+  z-fighting, no visible floating). A contact point more than `AIR_GAP` above the surface marks nothing (in the air).
+- **Breaks:** a wheel moving more than `PIECE_MAX` in one frame (reset, teleport) starts a new strip; `end(car)` (a
+  car's reset, restart, new body, removal) ends that car's strips and keeps the marks; `set_road()` (a new track)
+  clears everything. A strip tapers in over its first and out over its last segment.
+- **Intensity and width:** from the slide amount, `k = (slide − SLIDE_MIN) / (SLIDE_FULL − SLIDE_MIN)` clamped to
+  0 ... 1, smoothed per strip over `INTENSITY_SMOOTH_S`; opacity × `lerp(INTENSITY_MIN, 1, k)`, width = tyre width ×
+  `lerp(WIDTH_MIN, 1, k)`.
+- **Look:** a lit, alpha-blended shader (not unshaded): soft edges across the strip (`EDGE_SOFT`), lengthwise rubber
+  streaks (value noise, `STREAKS`, `STREAK_LEN`, `STREAK_DEPTH`) and `TREAD_GROOVES` lighter groove lines. Its
+  `light()` is the road's (`TrackMaterial.TRACK_SHADER`, Burley for the sun and lamps, the headlight branch of
+  docs/LIGHTING.md 1.8), so a mark is lit exactly like the asphalt under it, at night and in the headlight beams.
+  Transparent objects receive the sun's shadows in Godot's Forward+, so the car's shadow should fall on the marks;
+  they cast none. `render_priority` −10: drawn first among the transparent things (they lie under everything else).
+- **Surfaces** (per vertex, from `CarModel.surface`, the game's whole-car surface: the car's centre beyond the verge):
+  road = dark rubber (`RUBBER_COLOR`, `RUBBER_ALPHA`); shoulder = lighter brownish ruts (`GRAVEL_COLOR`,
+  `GRAVEL_ALPHA`), the normal tilted at the rut walls (`RUT_TILT`) so the groove is lit on one side and shaded on the
+  other; on a track in `SNOW_TRACKS` (AL3: every snow node uses surface entry 2, toolkit docs/EXE.md "Surface table")
+  the shoulder gives pressed grey-bluish tracks (`SNOW_COLOR`, `SNOW_ALPHA`, the same rut shading, a faint tread
+  imprint across the track every `SNOW_IMPRINT` m, `SNOW_IMPRINT_DEPTH`). AL3's lanes (TRI slots A: `1/A`, `2/A`,
+  `3/A`) are plain asphalt, the snow (`1/B`) starts at the verge, so no road stretch needs a snow look. Where the
+  surface changes mid-strip the strip goes on from the same point with the new look.
+- **Fade:** per-vertex birth time against the marks' own clock (`now`): the opacity falls to `FADE_FLOOR` over
+  `FADE_TIME` (smoothstep); old marks stay faintly.
+- **Storage:** a ring of `PAGES` pages (one MeshInstance3D + ArrayMesh each, `PAGE_SEGS` segments, `PAGE_VERTS`
+  vertices); new points go into the current page, only pages changed in a frame are rebuilt (deferred, once per
+  frame). Capacity 40 × 512 = 20480 segments of up to 0.5 m (old: 20000 pieces of 0.4 m). When a page is started,
+  the page `WRAP_AHEAD` places ahead starts fading out over `WRAP_FADE_S` (instance uniform `kill_t0`), so the oldest
+  marks fade instead of vanishing. Cost (`verify/skid_marks.gd`, 8 cars × 4 wheels marking): about 0.3 ms per frame
+  for draw + rebuild.
+
+| knob | default | what |
+|---|---|---|
+| `SEG_LEN` | 0.5 m | longest segment of a strip |
+| `SEG_MIN` | 0.05 m | shortest segment committed on a bend |
+| `BEND_DEG` | 0.25° | extra point on a node row where the surface bends more than this |
+| `PIECE_MAX` | 5 m | move per frame that starts a new strip |
+| `AIR_GAP` | 0.25 m | contact point above the surface: in the air, no mark |
+| `SLIDE_MIN` / `SLIDE_FULL` | 60 / 150 | slide amount of the faintest / darkest mark |
+| `INTENSITY_MIN` | 0.6 | opacity factor at `SLIDE_MIN` |
+| `WIDTH_MIN` | 0.75 | width factor (× tyre width) at `SLIDE_MIN` |
+| `INTENSITY_SMOOTH_S` | 0.08 s | smoothing of intensity and width per strip |
+| `PAGES` / `PAGE_SEGS` / `PAGE_VERTS` | 40 / 512 / 1280 | ring size |
+| `WRAP_AHEAD` / `WRAP_FADE_S` | 2 / 2 s | fade-out of the pages next in line for reuse |
+| `PULL_BASE` / `PULL_PER_M` | 0.012 m / 0.0015 | depth pull towards the camera |
+| `NORMAL_LIFT` | 0.008 m | lift along the road normal |
+| `EDGE_SOFT` | 0.22 | share of the width over which the sides fade |
+| `STREAKS` / `STREAK_LEN` / `STREAK_DEPTH` | 14 / 0.35 1/m / 0.25 | rubber streaks |
+| `TREAD_GROOVES` / `TREAD_WIDTH` / `TREAD_DEPTH` | 3 / 0.035 / 0.25 | lighter groove lines |
+| `RUBBER_COLOR` / `RUBBER_ALPHA` | sRGB 0.03 / 1.0 | asphalt |
+| `GRAVEL_COLOR` / `GRAVEL_ALPHA` | sRGB (0.50, 0.41, 0.30) / 0.6 | gravel / dirt shoulder |
+| `SNOW_COLOR` / `SNOW_ALPHA` | sRGB (0.52, 0.57, 0.68) / 0.75 | snow shoulder |
+| `RUT_TILT` | 0.9 | normal tilt at the rut walls (gravel, snow) |
+| `SNOW_IMPRINT` / `SNOW_IMPRINT_DEPTH` | 0.07 m / 0.25 | tread imprint in snow |
+| `FADE_TIME` / `FADE_FLOOR` | 240 s / 0.45 | slow fade |
+| `SNOW_TRACKS` | `["AL3"]` | tracks whose shoulder is snow |
+
+Check: `verify/skid_marks.gd --check` (crest, gravel, snow, breaks, ring wrap; see verify/README.md). Open: tuning by
+eye in a race, at night and with the full field; the look of gravel marks was not checked on screen (assertions only);
+a skid condition that drops for a single tick splits a strip (a short tapered gap); the car's shadow on the marks
+was not looked at.

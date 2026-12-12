@@ -680,7 +680,7 @@ func _build_world() -> void:
 
 	body = Node3D.new(); add_child(body); _build_box()     # replaced by the car's model in _load_body
 
-	# skid marks: a ring buffer of strip pieces for every car (skid_marks.gd)
+	# skid marks: a ring of continuous strips for every car (skid_marks.gd)
 	skids = SkidMarks.new(); add_child(skids)
 
 	cam = Camera3D.new(); cam.fov = OLD_CAM_FOV; cam.far = 3000; add_child(cam)
@@ -856,7 +856,7 @@ func _load_track(i: int) -> void:
 	if cockpit != null: cockpit.reset_light()           # the cockpit light takes the new scene at once
 	var vdir := "%s/%s/var/%s" % [TRACK_DIR, road.track_name, variant] if road != null and variant != "" else ""
 	flat_root.visible = road == null
-	skids.clear()
+	skids.set_road(road)                     # every mark gone; the marks lie on this road's planes
 	if road != null:
 		track_root = Node3D.new(); add_child(track_root)
 		var model := _load_glb("%s/%s/%s.glb" % [TRACK_DIR, road.track_name, road.track_name])
@@ -2192,7 +2192,8 @@ func _process(dt: float) -> void:
 	body.position = Vector3(rp.x, car.render_height(), rp.y)
 	if road != null: body.basis = car.render_basis(rh)     # height, pitch and roll of the car (0x38808)
 	else: body.basis = _body_basis(rh, Vector3.UP)
-	skids.draw(SKID_KEY, body.transform, car_mesh, car.skid_f, car.skid_r)   # after the body is placed
+	skids.draw(SKID_KEY, body.transform, car_mesh, car.skid_f, car.skid_r, car.slide_f, car.slide_r, car.surface,
+			car.segment if road != null else -1)   # after the body is placed
 	if road != null and road.knocked != prop_drawn: _draw_props()
 	_animate_props()
 	_update_camera(dt, rh)
