@@ -790,6 +790,21 @@ sun shadows of the track and of the car itself, ambient, tunnel light) and gives
   proposal, not checked by hand; MRX7 too, except glass regions for the rear window and windscreen
   (the heuristic read their dark middles as trim, which split the rear window into three parts). A car without a map
   is drawn as paint everywhere (lit, with the paint values).
+- Material map editor (a tool, `tools/material_editor.tscn`, started with
+  `godot --path . res://tools/material_editor.tscn -- --car=DVIPER`): paints the classes by hand on the texture (brush,
+  rectangle, flood fill, eyedropper; keys 1 ... 6 for the classes, undo / redo) next to the car drawn with the same
+  `CarMesh` materials, lit by the game's `SceneLight` sun and ambient under a plain sky; every stroke re-uploads that
+  texture's class texture (`CarMesh.mat_keys`), and Shift+click on the car paints at the hit texel. "Highlight
+  texture" (H, `--highlight`) hatches the car's surfaces that use the shown texture in green (a `next_pass` on
+  those materials only; display only, combinable with the class tint T). Two sliders turn the editor's sun (azimuth
+  0 ... 360°, elevation 5 ... 90°, `--sunaz=` / `--sunel=`; "Reset sun" = the default `SUN_ROTATION_DEG`) to check
+  shading and shadows from other angles; this is the preview only. The 2D view shows
+  exactly what `class_image` rasterises. Saving (Ctrl+S) bakes every edited texture into one full-resolution `grid` at
+  the texture's size (its `regions` are dropped, `default` = its most frequent class); untouched textures and the
+  top-level keys stay byte for byte, `source` gets " + editor" once, the result is checked against the editor's
+  classes before it is written, and the old file goes to `materials/<CAR>.json.bak` (git-ignored) before the first
+  save of a session. Code: `tools/material_editor.gd` (UI), `tools/material_map_edit.gd` (load, bake, save; the
+  only change in `car_mesh.gd` is the key -> material table `mat_keys`). `--selftest` runs scripted edits headless.
 - Shaders: `BODY_LIT_SHADER` / `TYRE_LIT_SHADER` use Godot's standard lighting (sun, its shadows with the
   soft-shadow and shadow-distance settings, ambient, environment radiance), so a level, sunlit surface shows the
   texture's own colour (sun × sin(elevation) + ambient ≈ 1, as on the track) and faces turned away from the sun
@@ -860,7 +875,9 @@ sun shadows of the track and of the car itself, ambient, tunnel light) and gives
   +0.10 ... 0.15 ms (5.23 ... 5.32 -> 5.38 ... 5.40 ms; every frame: 5.32 ... 5.37 -> 5.52 ... 5.61 ms).
 - Check: `verify/car_materials.gd` (in `run_all.sh`): every exported car has a valid, complete map, each body
   material gets its class texture, the switch restores the unlit shaders, `set_daylight` switches the tunnel look,
-  `set_lights` switches the light reflections on and off.
+  `set_lights` switches the light reflections on and off. `verify/material_editor.gd` (in `run_all.sh`): every map
+  loaded into the editor and saved with every texture baked to a temp file rasterises exactly as before, an unedited
+  map saves byte for byte, a one-texel edit rewrites only that texture's entry.
 
 ### Light reflections on the car
 

@@ -52,7 +52,7 @@ Details on what is original behaviour and what is added: [docs/GRAPHICS.md](docs
 |---|---|
 | Car physics | modernized and ported to Godot, might need minimal fine tuning here and there |
 | Tracks | All tracks and variants imported and enhanced (see "Improvements" above). Adjustments to track geometry or other visibility reducing "tricks" are required due to the much higher visibility in Reloaded vs NFSSE classic. |
-| Cars | All cars completely ported, smaller adjustments to material maps still required. |
+| Cars | All cars completely ported, smaller adjustments to material maps still required (hand editor: `tools/material_editor.tscn`). |
 | Race logic | Time attack, duel and single race (the full field of 8 on the game's staggered grid) implemented with race countdown, start/finish, laps on the circuits, race positions and a results table after the finish. |
 | Views and HUD | All four views, crash camera and HUD are ported. HUD information and HUD modes (F8) still incomplete until all race modes are implemented. |
 | Opponents | Up to seven AI opponents (duel: one; single race: the other seven cars) with fully rewritten, modern AI implemented. ([docs/AI_DRIVER.md](docs/AI_DRIVER.md)) |
@@ -108,6 +108,9 @@ seven other cars, you start last); or use "Configure Race…" in the `F1` panel 
 cars, opponent strength; "Cancel Race" beside it ends the race). Everything else in the `F1` panel sits
 in collapsible sections (folded at startup), the opponent's strength and rubber band live in "Opponent / rubber band". Full list of controls, options and command line:
 [docs/SETUP.md](docs/SETUP.md); every exported asset: [ASSETS.md](ASSETS.md).
+
+Material map editor (a tool for `materials/<CAR>.json`, which texel of a car is paint, glass, trim, chrome, rubber or
+light): `godot --path . res://tools/material_editor.tscn -- --car=DVIPER`, see docs/GRAPHICS.md "Car materials".
 
 Drive log (telemetry): `W`, the checkbox "Drive log" in the physics panel (`F2`) or `--drivelog[=<path>]` (one and
 the same switch) arm it; armed, it records every race (race simulation on a track: time trial or duel) into its own

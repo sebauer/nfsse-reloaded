@@ -68,6 +68,7 @@ run race_end.gd --check
 run race_start.gd --check
 run horizon.gd --check
 run car_materials.gd --check
+run material_editor.gd --check
 run camera_jitter.gd --check
 run crash_camera.gd --check
 [ -e "$ROOT/tracks/TR1/TR1_road.json" ] && run tunnel_light.gd --track=TR1 --check

@@ -556,6 +556,7 @@ var wheel_drop := 0.0                   # as drawn: the wheels below their rest 
 var land_speed := 0.0                   # the descent speed of the last landing (m/s; verify/suspension.gd)
 var mat_map := {}                       # texture key -> entry of materials/<CAR>.json ({} = no map: all paint)
 var mat_source := ""                    # the map's 'source' ("" = no map)
+var mat_keys := {}                      # material-map key -> its body ShaderMaterials (tools/material_editor.gd: live update)
 var look := []                          # [ShaderMaterial, lit shader, unlit shader] of every body and tyre material
 var daylight := 1.0                     # 0 in tunnels (set_daylight)
 var lr_n := 0                           # reflected track lights (set_lights); 0 = none
@@ -773,6 +774,7 @@ func _build_model(mdl: Dictionary, dir: String, off: Color, on: Color, root: Nod
 			if texs.has(t) and texs[t].mask != null: bm.set_shader_parameter("tail_tex", texs[t].mask)
 			if texs.has(t) and texs[t].on != null: tail.append([bm, texs[t].tex, texs[t].on])
 			mats[t] = bm
+			(mat_keys.get_or_add(key, []) as Array).append(bm)
 		# the JSON's order has the right-handed normal (game axes) on the visible side; negating x mirrors it, so in
 		# the Reloaded frame the visible side sees the triangle clockwise, Godot's front face. One vertex per corner
 		# (the lit shader needs a normal per corner, smooth_normals); the unlit look is the same as indexed.

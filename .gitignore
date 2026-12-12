@@ -34,3 +34,5 @@ __pycache__/
 analysis/
 # build_assets.py: manifest of the local build (hashes of EA files, local paths)
 build_manifest.json
+# material map editor (tools/material_editor.gd): the old map before the first save of a session
+materials/*.bak
