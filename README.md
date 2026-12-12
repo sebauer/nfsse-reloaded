@@ -38,7 +38,7 @@ float port of the original car physics, and draws them with modern lighting, sha
 - **Natively rendered, adjustable HUD:** instead of static graphics, the new HUD is rendered natively for a much smoother track map, sharper font, widescreen compatibility and an overall better and more modern look.
 - **More precise steering:** higher-resolution steering input instead of just a couple of steering steps, with full gamepad support (analog stick and triggers, buttons for shifting, camera, look behind and horn; rumble for hits, gravel and the rev limiter). Throttle and brake can be pressed at the same time (left-foot braking, burnouts).
 - **Sound:** actual 3D-calculated sound environment including reverb effects, Doppler, etc. Opponent cars now play actual engine sounds matching their RPM instead of the previous static sample.
-- **Modern racing AI:** modern AI to allow for more competitive racing against the opponents.
+- **Modern racing AI:** modern AI to allow for more competitive racing against the opponents; in a single race all seven opponents read each other's plans, pass, follow and hold their line against each other as well as against you.
 - **Modernized physics:** modernized physics based on Godot's physics engine. While keeping the overall feel of NFSSE, the modern physics allow for more realistic behavior in car-to-car contacts and close racing.
 - **Look behind:** players can now look behind in cockpit and follow cam.
 
@@ -52,11 +52,11 @@ Details on what is original behaviour and what is added: [docs/GRAPHICS.md](docs
 | Car physics | modernized and ported to Godot, might need minimal fine tuning here and there |
 | Tracks | All tracks and variants imported and enhanced (see "Improvements" above). Adjustments to track geometry or other visibility reducing "tricks" are required due to the much higher visibility in Reloaded vs NFSSE classic. |
 | Cars | All cars completely ported, smaller adjustments to material maps still required. |
-| Race logic | Time attack and duell implemented with race countdown and start/finish. |
+| Race logic | Time attack, duel and single race (the full field of 8 on the game's staggered grid) implemented with race countdown and start/finish; no race positions or results yet. |
 | Views and HUD | All four views, crash camera and HUD are ported. HUD information and HUD modes (F8) still incomplete until all race modes are implemented. |
-| Opponents | One AI opponent with fully rewritten, modern AI implemented. ([docs/AI_DRIVER.md](docs/AI_DRIVER.md)) |
+| Opponents | Up to seven AI opponents (duel: one; single race: the other seven cars) with fully rewritten, modern AI implemented. ([docs/AI_DRIVER.md](docs/AI_DRIVER.md)) |
 | Controls | Keyboard and controller support (currently only tested with gamepads) including rumble effects; no force feedback yet |
-| Missing | More opponents, traffic, police, pause, results, menu screens and other race modes (a minimal "Configure Race…" popup exists) |
+| Missing | Race positions and results, traffic, police, pause, menu screens and the tournament (a minimal "Configure Race…" popup exists) |
 
 ## Known issues
 
@@ -102,8 +102,9 @@ godot --path .
 
 Controls in short: arrows to drive, `A` / `Z` to shift, `C` for the next view, `B` (held) to look back, `R` to reset, `F1` game
 settings, `F2` physics sliders, `F3` debug overlay, `F4` debug track map, `M` the game's map, `W` the drive log on / off, `Q` a marker in the drive log. `-- --track=AL1 --opponent=CZR1` adds one AI opponent beside you
-on the grid (names as `--car`; with `--race` it waits for the green light); or use "Configure Race…" in the `F1` panel (Time trial
-or Duel, track, cars, opponent strength; "Cancel Race" beside it ends the race). Everything else in the `F1` panel sits
+on the grid (names as `--car`; with `--race` it waits for the green light), `--field` the full field of a single race (the
+seven other cars, you start last); or use "Configure Race…" in the `F1` panel (Time trial, Duel or Single race, track,
+cars, opponent strength; "Cancel Race" beside it ends the race). Everything else in the `F1` panel sits
 in collapsible sections (folded at startup), the opponent's strength and rubber band live in "Opponent / rubber band". Full list of controls, options and command line:
 [docs/SETUP.md](docs/SETUP.md); every exported asset: [ASSETS.md](ASSETS.md).
 

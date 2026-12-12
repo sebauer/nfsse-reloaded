@@ -7,12 +7,12 @@
 ## with the largest scale, in TURN_STEP steps, with the start / finish below the centre. Drawn once into a child canvas item; only
 ## the dots and labels are redrawn per frame, and nothing runs while the map is hidden.
 ## Cars: main.gd passes a list of entries, one per CarModel: {car: CarModel, kind: "player" / "opponent" /
-## "traffic" / "police", colour: Color (optional)}. The nearest opponent ahead and behind the player (along the
+## "traffic" / "police", colour: Color (optional), slot: int (an opponent's race slot, car k of the race; default 1)}. The nearest opponent ahead and behind the player (along the
 ## road; circuits: the shorter way round) get a label with the gap in metres, the speed in km/h and (in brackets) its difference to the player's,
 ## and below it the entry's optional `info` (String; main.gd: the opponent's AiDriver.rubber_short()).
 ##
 ## Colours: the game's map colours by race slot (GameHud.MAP_SLOT_COLOURS; hud.gd has the facts and the one
-## assumption): player = slot 0 (red), opponent = slot 1 (yellow), police = slot 2, blinking as on the game's map
+## assumption): player = slot 0 (red), opponent = its race slot (`slot`: car 1 ... 7 of a single race, default 1, yellow), police = slot 2, blinking as on the game's map
 ## between the slot-0 colour and palette index 252 (5 of 11 map draws in the slot-0 colour), traffic (never on
 ## the game's map) cycles slots 3 .. 7. An entry's own `colour` wins. Dots: slightly wider than the road line,
 ## with a dark rim; the player has a white ring instead of part of the rim (about the same size).
@@ -213,7 +213,7 @@ func _colour(e: Dictionary) -> Color:
 	var sc: Array = GameHud.MAP_SLOT_COLOURS
 	match e.get("kind", ""):
 		"player": return sc[0]
-		"opponent": return sc[1]
+		"opponent": return sc[int(e.get("slot", 1)) % sc.size()]
 		"police": return sc[0] if _blink > 5 else GameHud.MAP_INDEX_252
 		"traffic": return sc[int(e.get("_slot", 3))]
 	return Color.WHITE

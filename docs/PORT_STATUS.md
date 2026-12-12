@@ -548,8 +548,12 @@ Simplified or missing:
   `Opponent.grid(…, ahead)`, fixed in the checks). AL/CL +2.5 / −2.5 m, CY +7.5 / +2.5, TR1 ±4.5, TR2 ±4, TR3
   +2.5 / −7.5, TR4 ±3.5, TR5 ±7, TR6/TR7 ±3. Approximations: the EXE's human on open roads takes world x = the
   lateral offset and ignores the node's own x (up to 0.66 m at node 20; Reloaded measures from the node line); the
-  driver record's lane offset (`+0x33c`, 0 for Head To Head's record H) and the staggered grid of more racers are not
-  used. Checked by `verify/ai_start.gd`. Before: node 18 + 3 m in the right lane (from the converter's notes), the
+  driver record's lane offset (`+0x33c`, 0 for Head To Head's record H) is not used. The staggered grid of a single
+  race (2026-12-11, `--field`, race setup "Single race"): car 0 ... 7 → slot 7, 6, 2, 3, 4, 5, 1, 0
+  (`Opponent.FIELD_SLOTS`), node 32 − 2 × slot, the same laterals by slot parity, the player (slot 7) on node 18
+  without random (`Opponent.put`, main.gd `_player_grid`); docs/AI_DRIVER.md "Full field". The doc names node 20
+  for TR3's "2 left lanes, 1 right lane" test, the code tests the slot's own node: the same on TR3 (2 / 1 on every
+  grid node 18 ... 32), so no difference. Checked by `verify/ai_start.gd` (Head To Head) and `verify/full_field.gd`. Before: node 18 + 3 m in the right lane (from the converter's notes), the
   opponent 3.5 m left of the player.
 
 ### Collision data in Blender

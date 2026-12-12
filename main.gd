@@ -84,9 +84,15 @@ var car_lights: CarLights      # Reloaded: the car's headlights, tail and brake 
 var horizon_mirror_mode := "auto"      # game panel "Horizon mirror" (--horizonmirror=auto|on|off, HORIZON_MIRROR)
 var horizon_key := ""                  # "<T>" or "<T>/<V>" of the horizon shown (_set_horizon)
 var horizon_json_mirror := false       # its <T>_horizon.json "mirror" flag
-var opponent: Opponent = null          # --opponent=<CAR>: one AI car (opponent.gd, ai_driver.gd); null = none
-var collision := CarCollision.new()     # car-to-car collisions (car_collision.gd), only with an opponent on a road
-var lockstep := false                  # this frame: player and opponent ticked together with the collisions (_simulate)
+var opponents: Array = []              # Opponent: the AI cars (opponent.gd, ai_driver.gd): --opponent=<CAR> one (a duel),
+                                       # --field / --opponents= / race setup "Single race" up to 7; in race order (car 1 ... 7)
+var opponent: Opponent:                # the first opponent (the duel's; the panel, the F3 text, the AI lines label)
+	get: return opponents[0] if not opponents.is_empty() else null
+## A single race's field (--field, race setup "Single race"): the 8 racers in the game's car order; the 7 other than the
+## player's car are the opponents.
+const FIELD_CARS := ["TSUPRA", "LDIABL", "P911", "CZR1", "F512TR", "DVIPER", "ANSX", "MRX7"]
+var collision := CarCollision.new()     # car-to-car collisions (car_collision.gd), every pair, only with opponents on a road
+var lockstep := false                  # this frame: player and opponents ticked together with the collisions (_simulate)
 var rubber_band := true                # the opponent's rubber band (AiDriver.rubber; --norubber, race setup checkbox)
 var defend := AiTactics.DEFEND_DEFAULT   # the opponent closes the door against an attack (not in the tactics yet; --nodefend, race setup)
 var race_setup: RaceSetup              # "Configure Race…" popup (race_setup.gd)
@@ -109,7 +115,8 @@ var drivelog_check: CheckBox
 # with opponents also their state, racecraft's plan and the player against it per tick, '#ev' event lines, '#path' snapshots
 # of the planned path, and markers (key Q: '#mark'); verify/replay_log.gd rebuilds the race from it (docs/AI_DRIVER.md
 # "Drive log")
-const DRIVELOG_OPP := 1                # opponent column groups o0_ ... (more opponents: more groups)
+const DRIVELOG_OPP := 1                # opponent column groups o0_ ... at least (more opponents: one group each)
+var drivelog_groups := DRIVELOG_OPP    # groups of the running log (from its begin)
 var drivelog_pend := ""                # lockstep: the player's part of this tick's line (car.ticked), finished after the collisions
 var drivelog_frame := 0                # drawn frames with a lockstep (the opponents' prepare(): column frame)
 var drivelog_prev: Array = []          # per opponent: last tick's values the events compare against (_drivelog_events)
@@ -355,6 +362,9 @@ func _ready() -> void:
 	next_strength = strength; _sync_rubber_panel()          # the panel's strength slider (also without an opponent)
 	for a in OS.get_cmdline_user_args():
 		if a.begins_with("--opponent="): _add_opponent(a.substr(11).to_upper(), strength)
+		# a single race: the 7 cars other than the player's (FIELD_CARS) or the listed ones, on the staggered grid
+		if a == "--field": set_field(field_cars(), strength, rubber_band, defend)
+		if a.begins_with("--opponents="): set_field(Array(a.substr(12).to_upper().split(",", false)), strength, rubber_band, defend)
 	if "--racesetup" in OS.get_cmdline_user_args(): race_setup.open()   # the "Configure Race…" popup open (screenshots)
 	if shot_seg >= 0: _start_at(shot_seg)
 	for a in OS.get_cmdline_user_args():
@@ -363,33 +373,89 @@ func _ready() -> void:
 	cam_select.select(cam_mode)
 	crash_cam.reset(car, mini(cam_mode, CAM_COCKPIT_FALLBACK))
 
-## One AI opponent (opponent.gd) with the car `id` (the names of --car), beside the player on the grid.
-func _add_opponent(id: String, strength := RaceSetup.STRENGTH_DEFAULT) -> void:
+## One more AI opponent (opponent.gd) with the car `id` (the names of --car): the first beside the player on the grid
+## (Head To Head); with more (`racers` > 2) the staggered grid of a single race (Opponent.FIELD_SLOTS, set_field).
+## `on_road` false: not put on the road yet (set_field does it once all are there). Returns it (null: no such car).
+func _add_opponent(id: String, strength := RaceSetup.STRENGTH_DEFAULT, on_road := true) -> Opponent:
 	var path := "%s/%s.json" % [CAR_DIR, id]
 	var data: Variant = JSON.parse_string(FileAccess.get_file_as_string(path)) if FileAccess.file_exists(path) else null
 	if typeof(data) != TYPE_DICTIONARY:
-		status.text += "\nOpponent: no car %s in cars/" % id; return
-	opponent = Opponent.new(); opponent.name = "opponent"; add_child(opponent)
-	opponent.car_id = id; opponent.strength = strength
-	opponent.race_start = race_start; opponent.skids = skids
-	opponent.player = car; opponent.rubber = rubber_band; opponent.defend = defend
-	opponent.restarted.connect(_drivelog_restart.bind(opponent))   # drive log: the start state (no-op unless logging)
-	scene_light.coat_sun_changed.connect(opponent.apply_sky)
-	var note := opponent.load_car(data)
+		status.text += "\nOpponent: no car %s in cars/" % id; return null
+	var k := opponents.size()
+	var o := Opponent.new(); o.name = "opponent" if k == 0 else "opponent%d" % k; add_child(o)
+	opponents.append(o)
+	o.car_id = id; o.strength = strength
+	o.race_start = race_start; o.skids = skids
+	o.player = car; o.rubber = rubber_band; o.defend = defend
+	o.restarted.connect(_drivelog_restart.bind(o))   # drive log: the start state (no-op unless logging)
+	scene_light.coat_sun_changed.connect(o.apply_sky)
+	var note := o.load_car(data)
 	if note != "": status.text += "\n" + note
-	snd.load_ai_horn(opponent.car.car_name)          # its horn (silent without the sound export)
-	var no_sound := opponent.load_sound()            # engine, wind and tyres in 3D (opponent_sound.gd)
+	snd.load_ai_horn(o.car.car_name, k)              # its horn (silent without the sound export)
+	var no_sound := o.load_sound()                   # engine, wind and tyres in 3D (opponent_sound.gd)
 	if no_sound != "": status.text += "\n" + no_sound
-	opponent.set_road(road)
+	if on_road: o.set_road(road)
 	_sync_rubber_panel()
+	return o
+
+## Every opponent removed (their horns stopped).
+func _clear_opponents() -> void:
+	for k in opponents.size():
+		(opponents[k] as Opponent).queue_free()
+		snd.ai_horn(false, Vector3.ZERO, k)
+	opponents.clear()
+
+## The cars of a single race against the player's car: FIELD_CARS without it (7 cars, the game's order).
+func field_cars() -> Array:
+	var pc := car_files[car_select.selected].get_basename() if car_select != null and car_select.selected >= 0 \
+			and car_select.selected < car_files.size() else car.car_name
+	var out: Array = []
+	for id: String in FIELD_CARS:
+		if id != pc.trim_suffix("_tuned") and out.size() < 7: out.append(id)
+	return out
+
+## A single race (race setup "Single race", --field, --opponents=): the opponents `ids` (car 1 ... 7 of the race, at
+## most 7) with one strength, rubber band and defending for all, on the staggered grid of the EXE (Opponent.FIELD_SLOTS:
+## car k on slot FIELD_SLOTS[k], node 32 - 2 x slot; the player on slot 7, node 18). An existing field with the same
+## cars in the same order is kept (new strength / rubber band as set_opponent). 0 or 1 id: as set_opponent.
+func set_field(ids: Array, strength: float, rubber := true, defend_ := AiTactics.DEFEND_DEFAULT) -> void:
+	if ids.size() > 7: ids = ids.slice(0, 7)
+	if ids.size() <= 1:
+		set_opponent(ids[0] if ids.size() == 1 else "", strength, rubber, defend_); return
+	var same := ids.size() == opponents.size()
+	for k in opponents.size():
+		if same and (opponents[k] as Opponent).car_id != ids[k]: same = false
+	rubber_band = rubber; defend = defend_
+	if not same:
+		_clear_opponents()
+		for id: String in ids: _add_opponent(id, strength, false)
+	var racers := 1 + opponents.size()
+	for k in opponents.size():
+		var o: Opponent = opponents[k]
+		o.slot = Opponent.FIELD_SLOTS[k + 1]; o.racers = racers
+		if not same or o.strength != strength or o.rubber != rubber or o.road != road:
+			o.strength = strength; o.rubber = rubber; o.defend = defend; o.set_road(road)
+		else:
+			o.defend = defend; o.ai.rc.defend = defend; o.restart()
+	_player_grid(); cam_heading = car.heading; cam_seg = car.segment
+	crash_cam.reset(car, mini(cam_mode, CAM_COCKPIT_FALLBACK))
+	_sync_rubber_panel()
+
+## A single race (more than 2 racers): the player from CarModel.reset's Head To Head place to its own, slot 7 of the
+## staggered grid (node 18; Opponent.put, toolkit docs/EXE.md "Start grid", the human 0x7c938: no random). Head To
+## Head and time trial: nothing (CarModel.reset's place).
+func _player_grid() -> void:
+	if road == null or opponents.size() < 2: return
+	Opponent.put(car, road, TrackRoad.GRID_PLAYER_SLOT, 1 + opponents.size())
 
 ## The opponent for the race setup (race_setup.gd): car `id` ("" = none) with `strength`, the rubber band on / off
 ## (`rubber`) and defending on / off (`defend_`); an existing one is kept (new strength / rubber band) if the car is the
 ## same, else replaced.
 func set_opponent(id: String, strength: float, rubber := true, defend_ := AiTactics.DEFEND_DEFAULT) -> void:
-	if opponent != null and (id == "" or id != opponent.car_id):
-		opponent.queue_free(); opponent = null
-		snd.ai_horn(false, Vector3.ZERO)
+	if opponents.size() > 1 or (opponent != null and (id == "" or id != opponent.car_id)):
+		var field := opponents.size() > 1
+		_clear_opponents()
+		if field: car.reset(); cam_heading = car.heading; cam_seg = car.segment   # off the staggered grid
 	if id == "": _sync_rubber_panel(); return
 	rubber_band = rubber; defend = defend_
 	if opponent == null: _add_opponent(id, strength)
@@ -660,13 +726,14 @@ func _on_track_selected(i: int) -> void:
 		env.sky = sky_flat
 	race_end.reset(car)
 	car.set_track(road)
+	_player_grid()                    # a single race: the player's slot of the staggered grid
 	if drivelog_on: _drivelog_car_line()
 	race_start.reset(car)
 	track_lights.load_track(road, variant)
 	scene_light.apply()
 	cam_heading = car.heading; cam_seg = car.segment; body_up = Vector3.UP
 	game_hud.reset()
-	if opponent != null: opponent.set_road(road)
+	for o: Opponent in opponents: o.set_road(road)
 
 ## The lighthouse beam (Lighthouse) when the track's LIGHT_SCENE has "lighthouse" and its prop is in the model;
 ## nothing at all otherwise.
@@ -1400,7 +1467,7 @@ func _rb_set(knob: String, v: float) -> void:
 	match knob:
 		"strength":
 			next_strength = v
-			if opponent != null: opponent.strength = v; opponent.ai.strength = clampf(v, 0.3, 1.0)
+			for o: Opponent in opponents: o.strength = v; o.ai.strength = clampf(v, 0.3, 1.0)
 		"rb_dead": AiDriver.rb_dead = v
 		"rb_full": AiDriver.rb_full = v
 		"rb_tau": AiDriver.rb_tau = v
@@ -1431,7 +1498,8 @@ func _sync_rubber_panel() -> void:
 
 func _rb_status(extra: String) -> void:
 	var t := "No opponent (Configure Race…): the values apply to the next one" if opponent == null else (
-		"Opponent %s, rubber band %s" % [opponent.car.car_name, "on" if opponent.ai.rubber else "off (race setup)"])
+		"Opponent %s, rubber band %s" % [opponent.car.car_name, "on" if opponent.ai.rubber else "off (race setup)"]) if opponents.size() < 2 else (
+		"%d opponents (strength for all), rubber band %s" % [opponents.size(), "on" if opponent.ai.rubber else "off (race setup)"])
 	rb_status.text = t + ("\n" + extra if extra != "" else "") + "\nLive effect: F3 debug text, line \"Opponent rubber band\""
 
 ## The profiles again for the changed knobs (every opponent; the car drives on).
@@ -1696,25 +1764,32 @@ func _simulate(dt: float) -> void:
 	var resets := race_end.void_resets
 	if Input.is_action_just_pressed("mark"): drivelog_mark()
 	drivelog_in = [i[0], i[1], i[2], shift]
-	lockstep = opponent != null and road != null and opponent.road != null
+	var ops := _opponents()
+	lockstep = road != null and not ops.is_empty()
 	if lockstep:
-		# with other cars: every car's tick, then the car-to-car collisions, once per physics tick (the game's
-		# 0x1c878 after all car ticks); the opponent's own accumulator follows the player's for the drawing
-		var cars := _race_cars()
-		for o: Opponent in _opponents(): o.race_cars = cars; o.humans = [car]
-		opponent.prepare()
+		# with other cars: every car's tick (the player, then the opponents in race order), then the car-to-car
+		# collisions of every pair, once per physics tick (the game's 0x1c878 after all car ticks); the opponents' own
+		# accumulators follow the player's for the drawing
+		Opponent.link_field(ops, car)
+		for o: Opponent in ops: o.prepare()
 		drivelog_frame += 1
 		car._acc += dt
+		var t0 := Time.get_ticks_usec()
+		var nt := 0
 		while car._acc >= 1.0 / CarModel.TICK:
 			car._acc -= 1.0 / CarModel.TICK
 			race_end.tick_one(car, i[0], i[1], i[2], shift)
-			opponent.ai.tick()
+			for o: Opponent in ops: o.ai.tick()
 			_collide()
 			if drivelog_on: _drivelog_finish()
-			# the opponent's horn (ai_tactics.gd decides, the game's 0x80974 plays it per tick)
-			snd.ai_horn(opponent.ai.rc.honking, Vector3(opponent.car.pos.x, opponent.car.height + 0.5, opponent.car.pos.y))
-			opponent.sound_tick(snd.fx_volume)       # its engine, wind, tyres and crashes (3D, opponent_sound.gd)
-		opponent.car._acc = car._acc
+			for k in ops.size():
+				var o: Opponent = ops[k]
+				# its horn (ai_tactics.gd decides, the game's 0x80974 plays it per tick)
+				snd.ai_horn(o.ai.rc.honking, Vector3(o.car.pos.x, o.car.height + 0.5, o.car.pos.y), k)
+				o.sound_tick(snd.fx_volume)          # its engine, wind, tyres and crashes (3D, opponent_sound.gd)
+			nt += 1
+		if nt > 0: tick_usec = lerpf(tick_usec, float(Time.get_ticks_usec() - t0) / nt, 0.1) if tick_usec > 0.0 else float(Time.get_ticks_usec() - t0) / nt
+		for o: Opponent in ops: o.car._acc = car._acc
 	else:
 		race_end.step(car, dt, i[0], i[1], i[2], shift)     # = car.step, unless the game takes the car over
 	# the car left the road: the rest of the reset (camera, HUD); with an opponent only the player is put back
@@ -1740,9 +1815,14 @@ func _collide() -> void:
 		for o: Opponent in _opponents():
 			if e.a == o.car or e.b == o.car: o.ai.contact(e.j)   # the AI merges back from where it was put (a light one: holds its track)
 
-## Every AI opponent of the race (today at most one: `opponent`; more opponents, traffic and police join here).
+var tick_usec := 0.0                   # lockstep: physics + AI + collisions per tick (us, smoothed; the F3 text)
+
+## Every AI opponent of the race on a road (traffic and police join here later).
 func _opponents() -> Array:
-	return [opponent] if opponent != null and opponent.road != null else []
+	var r: Array = []
+	for o: Opponent in opponents:
+		if o.road != null: r.append(o)
+	return r
 
 ## Every car of the race: the player's and every opponent's. Collisions and every AI's racecraft use this list.
 func _race_cars() -> Array:
@@ -1778,13 +1858,13 @@ func _reset(player_only := false) -> void:
 		drivelog_race.fin = false
 		_drivelog_flush()
 		if not player_only: _drivelog_end("reset")   # the race starts anew: a new file from it (_simulate)
-	race_end.reset(car); car.reset(); skids.end(SKID_KEY); cam_heading = car.heading; cam_seg = car.segment; cam_shake = 0.0   # 0x2f23e
+	race_end.reset(car); car.reset(); _player_grid(); skids.end(SKID_KEY); cam_heading = car.heading; cam_seg = car.segment; cam_shake = 0.0   # 0x2f23e
 	crash_cam.reset(car, mini(cam_mode, CAM_COCKPIT_FALLBACK))   # 0x635c8: timer 0
 	if car_mesh != null: car_mesh.reset_suspension()
 	if not player_only:
 		game_hud.reset()
 		race_start.reset(car)          # race clock 0; with the race simulation the countdown and the start camera
-		if opponent != null: opponent.restart()
+		for o: Opponent in opponents: o.restart()
 		collision.reset()
 	if car_lights != null: car_lights.auto_reset()   # headlights Auto: from the start node at once
 
@@ -1796,7 +1876,7 @@ func _body_basis(h: float, up: Vector3) -> Basis:
 
 func _process(dt: float) -> void:
 	_simulate(dt)
-	if opponent != null: opponent.place(dt)       # ticked in _simulate (lockstep); without a road nothing
+	for o: Opponent in opponents: o.place(dt)    # ticked in _simulate (lockstep); without a road nothing
 	ai_lines.update(_opponents())
 	if ai_legend.visible:      # right of the tachometer (about 310 px wide at HUD scale 1 on 900 px of height)
 		ai_legend.offset_left = 16.0 + 310.0 * game_hud.element_scale * get_viewport().get_visible_rect().size.y / 900.0
@@ -1819,7 +1899,8 @@ func _process(dt: float) -> void:
 	track_overlaps.update(cam_seg)                        # after the camera: main view, mirror, look back
 	scene_light.sun_softness()                              # after the camera (SceneLight.SUN_SOFT_REF_M)
 	game_hud.map_cars = [{"car": car, "slot": 0}]           # the map's cars by race slot (hud.gd)
-	if opponent != null: game_hud.map_cars.append({"car": opponent.car, "slot": 1})
+	for k in opponents.size():                              # car k + 1 of the race: map slot k + 1
+		if (opponents[k] as Opponent).road != null: game_hud.map_cars.append({"car": opponents[k].car, "slot": k + 1})
 	game_hud.step(dt, car, road, not cockpit.visible)       # tachometer outside the cockpit view; map board / dashboard
 	_place_panels()                                         # below the HUD's bar (start lights, F8)
 	_tunnel_light(dt)
@@ -1838,10 +1919,14 @@ func _process(dt: float) -> void:
 		"pad" if car.steer_analog else "keys", car.steer, car.steer_eff,
 		"   Squeal" if car.squeal else "", "   Skid marks" if car.skid_f or car.skid_r else "", _track_hud()]
 	if opponent != null and road != null: hud.text += "\n" + opponent.ai.rubber_text() + "\n" + opponent.ai.rc.text()
+	if opponents.size() > 1 and road != null:
+		hud.text += "\n%d opponents: physics + AI + collisions %.2f ms per tick (first opponent above)" % [opponents.size(), tick_usec / 1000.0]
 	if debug_map.visible:                                   # the map's cars: one entry per CarModel
 		debug_map.road = road
 		debug_map.entries = [{"car": car, "kind": "player"}]
-		if opponent != null: debug_map.entries.append({"car": opponent.car, "kind": "opponent", "info": opponent.ai.rubber_short()})
+		for k in opponents.size():
+			var o: Opponent = opponents[k]
+			if o.road != null: debug_map.entries.append({"car": o.car, "kind": "opponent", "slot": k + 1, "info": o.ai.rubber_short()})
 	_drivelog_overlay()
 	if mark_hide > 0.0:
 		mark_hide -= dt
@@ -2175,7 +2260,8 @@ func _drivelog_begin() -> void:
 	var cols := "tick,race_tick,track,segment,lat_m,surface,on_ground,v_long,mph,v_lat,gear,rpm,rpm_road," \
 		+ "pedal_pos,pedal_tick,brake_pos,thr_in,brake_in,steer_in,shift_key,steer,steer_eff,auto_shift,clutch," \
 		+ "clutch_ticks,shifting,handbrake,drive,ax,res_long_est,slope_acc,clock,x,z,heading,vx,vz,yaw,height,crashed,p_state,frame"
-	for k in DRIVELOG_OPP:
+	drivelog_groups = maxi(DRIVELOG_OPP, _opponents().size())
+	for k in drivelog_groups:
 		for n: String in DRIVELOG_O_COLS: cols += ",o%d_%s" % [k, n]
 	drivelog_buf.append(cols)
 	drivelog_frame = 0; drivelog_marks = 0; drivelog_pend = ""; drivelog_prev.clear()
@@ -2288,7 +2374,7 @@ func _drivelog_line() -> void:
 	if lockstep:
 		drivelog_pend = line
 		return
-	drivelog_buf.append(line + ",".repeat(1 + DRIVELOG_OPP * DRIVELOG_O_COLS.size()))   # frame and opponents empty
+	drivelog_buf.append(line + ",".repeat(1 + drivelog_groups * DRIVELOG_O_COLS.size()))   # frame and opponents empty
 	if drivelog_buf.size() >= DRIVELOG_FLUSH: _drivelog_flush()
 
 ## The player's columns of this tick (after its tick, before the collisions).
@@ -2313,7 +2399,7 @@ func _drivelog_finish() -> void:
 		drivelog_tick += 1; drivelog_pend = _drivelog_player()
 	var ops := _opponents()
 	var t := drivelog_pend + ",%d" % drivelog_frame
-	for k in DRIVELOG_OPP:
+	for k in drivelog_groups:
 		t += "," + (_drivelog_opp(ops[k]) if k < ops.size() else ",".repeat(DRIVELOG_O_COLS.size() - 1))
 	drivelog_buf.append(t)
 	drivelog_pend = ""

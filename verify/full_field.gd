@@ -1,0 +1,178 @@
+extends SceneTree
+# Headless check of a single race with the full field (8 racers: the player's car and the 7 other cars as AI opponents,
+# opponent.gd / ai_driver.gd / ai_tactics.gd / car_collision.gd, in main.gd's lockstep order: every car's tick, then
+# the collisions of every pair, each AI's contact() from its events).
+# 1. Grid: on AL1, CY1, TR1, TR3 (those exported) every car's place against the EXE's single race table (toolkit
+#    docs/EXE.md "Start grid": car 0 ... 7 -> slot 7, 6, 2, 3, 4, 5, 1, 0; node 32 - 2 x slot; lateral per slot parity,
+#    EXP below, within GRID_TOL; heading along the road; the racers JITTER m further in world z, the player none).
+# 2. Race: AL1 to the finish and one lap of TR1 (or --track=): the player's car (DVIPER) is driven by an AiDriver
+#    without rubber band (it sees the field like an AI), the 7 opponents with rubber band against it, strength
+#    AiDriver.STRENGTH_DEFAULT. The opponents hold until race clock 310 (155 ticks), the player until the green light
+#    (150). PASS: every car finishes (open road: crossed the finish line; circuit: one lap) within the time limit, no
+#    NaN, at most RECOVER_MAX recoveries per car. Printed: finish times, wall ticks, car-car contact ticks and hits per
+#    car and in all, crashes, recoveries, the physics + AI + collision time per tick (mean, worst second), the load
+#    time of the field (calibration, line, profiles; the caches are cold for the first track).
+#   Godot --headless --path . -s res://verify/full_field.gd -- [--check] [--track=<T>]
+# A missing track or car prints "SKIP ... (missing ...)" and counts as a FAIL (the grid part lists missing tracks only).
+const JITTER := 0.5                # m: the racers' random forward place, fixed for the check
+const GRID_TOL := 0.05             # m
+const RECOVER_MAX := 2             # recoveries (AiDriver.recover) per car at most
+const PLAYER := "DVIPER"
+const HOLD_PLAYER := 150           # ticks: the green light (race clock 300)
+# EXE.md "Start grid", single race: lateral of [even, odd] slots from the node line (m, + = right): w = lane width;
+# even -w/2, odd +w/2; TR3 (2 left lanes, 1 right) even slots -w more; CY (node 0 without left lanes) +w
+const EXP := {"AL1": [-2.5, 2.5], "CY1": [2.5, 7.5], "TR1": [-4.5, 4.5], "TR3": [-7.5, 2.5]}
+
+func _init() -> void:
+	var args := OS.get_cmdline_user_args()
+	var tracks: Array = ["AL1", "TR1"]
+	for a in args:
+		if a.begins_with("--track="): tracks = [a.substr(8)]
+	var t_all := Time.get_ticks_msec()
+	var ok := _grid()
+	for t in tracks: ok = _race(t) and ok
+	print("runtime %.1f s" % ((Time.get_ticks_msec() - t_all) / 1000.0))
+	if args.has("--check"):
+		print("full_field: %s (expect the EXE's single race grid within %.2f m; every car finishes, no NaN, <= %d recoveries per car)" % [
+			"PASS" if ok else "FAIL", GRID_TOL, RECOVER_MAX])
+		quit(0 if ok else 1)
+		return
+	quit()
+
+static func _pbs(id: String) -> Dictionary:
+	var p := "res://cars/%s.json" % id
+	if not FileAccess.file_exists(p): return {}
+	return JSON.parse_string(FileAccess.get_file_as_string(p))
+
+static func _field_ids() -> Array:
+	var out: Array = []
+	for id: String in ["TSUPRA", "LDIABL", "P911", "CZR1", "F512TR", "DVIPER", "ANSX", "MRX7"]:   # main.gd FIELD_CARS
+		if id != PLAYER: out.append(id)
+	return out
+
+## Every car's grid place on the exported tracks of EXP.
+func _grid() -> bool:
+	var pbs := _pbs(PLAYER)
+	if pbs.is_empty():
+		print("SKIP grid (missing cars/%s.json)" % PLAYER); return false
+	var ok := true; var missing := []; var n_rows := 0
+	for t: String in EXP:
+		var road := TrackRoad.load_json("res://tracks/%s/%s_road.json" % [t, t])
+		if road == null: missing.append(t); continue
+		var cells := []
+		var good_t := true
+		for k in 8:
+			var g: int = Opponent.FIELD_SLOTS[k]
+			var c := CarModel.new(); c.load_pbs(pbs); c.set_track(road)
+			var jit := 0.0
+			if k == 0: Opponent.put(c, road, g, 8)                       # the player (main.gd _player_grid)
+			else: Opponent.grid(c, road, JITTER, g, 8); jit = JITTER
+			var n := 32 - 2 * g
+			var want_lat: float = EXP[t][g % 2]
+			var want: Vector2 = road.start(n, want_lat).pos + Vector2(0.0, jit)
+			var lat := road.lateral(n, c.pos - Vector2(0.0, jit))
+			var good := absi(c.segment - n) <= 1 and c.pos.distance_to(want) <= GRID_TOL \
+				and absf(wrapf(c.heading - road.heading[road.node(n)], -PI, PI)) < 1e-4
+			good_t = good_t and good
+			cells.append("%d:s%d n%d %+.2f%s" % [k, g, n, lat, "" if good else "(FAIL, EXE %+.1f, %.2f m off)" % [want_lat, c.pos.distance_to(want)]])
+		# the -w rule for even slots reads node 20 in the doc, node n in the code: the lanes over the grid's nodes
+		var lanes := {}
+		for n in range(18, 33, 2): lanes["%d/%d" % [road.lanes_l[road.node(n)], road.lanes_r[road.node(n)]]] = true
+		print("grid %s (car:slot node lateral; lanes l/r on nodes 18..32: %s): %s" % [t, ", ".join(lanes.keys()), "  ".join(cells)])
+		ok = ok and good_t; n_rows += 1
+	if not missing.is_empty(): print("SKIP grid %s (missing tracks/<T>/<T>_road.json)" % ", ".join(missing))
+	return ok and n_rows > 0
+
+func _race(t: String) -> bool:
+	var road := TrackRoad.load_json("res://tracks/%s/%s_road.json" % [t, t])
+	if road == null:
+		print("SKIP race %s (missing tracks/%s/%s_road.json)" % [t, t, t]); return false
+	var ppbs := _pbs(PLAYER)
+	if ppbs.is_empty():
+		print("SKIP race %s (missing cars/%s.json)" % [t, PLAYER]); return false
+	var t_load := Time.get_ticks_usec()
+	var player := CarModel.new(); player.load_pbs(ppbs); player.set_track(road)
+	Opponent.put(player, road, TrackRoad.GRID_PLAYER_SLOT, 8)
+	var pai := AiDriver.new(); pai.rubber = false
+	pai.setup(player, road, AiDriver.STRENGTH_DEFAULT); pai.start_here()
+	var ops: Array = []
+	var ids := _field_ids()
+	for k in ids.size():
+		var pbs := _pbs(ids[k])
+		if pbs.is_empty():
+			print("SKIP race %s (missing cars/%s.json)" % [t, ids[k]]); return false
+		var o := Opponent.new()
+		o.car_id = ids[k]; o.player = player; o.rubber = true; o.strength = AiDriver.STRENGTH_DEFAULT
+		o.slot = Opponent.FIELD_SLOTS[k + 1]; o.racers = 8
+		o.car.load_pbs(pbs)
+		o.set_road(road)                                        # calibration, line, profiles; on the grid
+		Opponent.grid(o.car, road, JITTER, o.slot, o.racers)   # the fixed jitter (set_road drew a random one)
+		ops.append(o)
+	var load_ms := (Time.get_ticks_usec() - t_load) / 1000.0
+	Opponent.link_field(ops, player)
+	# the player's car races like an AI: it sees the field and the opponents' plans
+	var cars: Array = [player]
+	for o: Opponent in ops: cars.append(o.car)
+	pai.rc.others = cars.slice(1); pai.rc.players = []
+	for o: Opponent in ops: pai.rc.peers[o.car] = o.ai.rc
+	var col := CarCollision.new()
+	var all_ai: Array = [pai]
+	for o: Opponent in ops: all_ai.append(o.ai)
+	var n := 8
+	var walls := PackedInt32Array(); walls.resize(n)
+	var hits := PackedInt32Array(); hits.resize(n)
+	var fin := PackedFloat32Array(); fin.resize(n); fin.fill(-1.0)
+	var hold_op: int = Opponent.START_CLOCK / RaceStart.CLOCK_PER_TICK
+	var limit := 30 * (300 if not road.closed else 150)
+	var nan := false; var nan_car := -1
+	var tick_sum := 0; var sec_usec := 0; var sec_max := 0; var ticks := 0
+	var contact_ticks := 0
+	while ticks < limit:
+		for o: Opponent in ops: o.prepare()
+		for o: Opponent in ops: o.ai.hold = ticks < hold_op
+		pai.hold = ticks < HOLD_PLAYER
+		var t0 := Time.get_ticks_usec()
+		pai.tick()
+		for o: Opponent in ops: o.ai.tick()
+		col.step(cars)
+		for e: Dictionary in col.last_events:
+			for i in n:
+				if e.a == cars[i] or e.b == cars[i]:
+					(all_ai[i] as AiDriver).contact(e.j); hits[i] += 1
+		var dt := Time.get_ticks_usec() - t0
+		tick_sum += dt; sec_usec += dt
+		ticks += 1
+		if ticks % 30 == 0: sec_max = maxi(sec_max, sec_usec); sec_usec = 0
+		if not col.last_events.is_empty(): contact_ticks += 1
+		var done := true
+		for i in n:
+			var c: CarModel = cars[i]; var ai: AiDriver = all_ai[i]
+			if c.wall_side != 0: walls[i] += 1
+			if is_nan(c.pos.x) or is_nan(c.v_long) or is_nan(c.heading): nan = true; nan_car = i
+			var hold := HOLD_PLAYER if i == 0 else hold_op
+			if fin[i] < 0.0 and ((road.closed and ai.laps >= 1) or (not road.closed and ai.crossed)):
+				fin[i] = float(ticks - hold) / 30.0
+			if fin[i] < 0.0: done = false
+		if nan or done: break
+	var ok := not nan
+	var dec_usec := 0; var decs := 0
+	for ai: AiDriver in all_ai: dec_usec += ai.rc.decide_sum_usec; decs += ai.rc.decisions
+	print("  of it the tactics' decisions: %.3f ms per tick (%d decisions, %.2f per tick, %.0f us each)" % [
+		dec_usec / 1000.0 / maxi(ticks, 1), decs, float(decs) / maxi(ticks, 1), float(dec_usec) / maxi(decs, 1)])
+	var rows := []
+	for i in n:
+		var ai: AiDriver = all_ai[i]; var c: CarModel = cars[i]
+		var good := fin[i] > 0.0 and ai.recoveries <= RECOVER_MAX
+		ok = ok and good
+		rows.append("  %-7s slot %d  %s  walls %4d  contact hits %3d  recoveries %d  passes %d%s" % [
+			c.car_name, Opponent.FIELD_SLOTS[i], ("finish %6.1f s" % fin[i]) if fin[i] > 0.0 else "no finish     ",
+			walls[i], hits[i], ai.recoveries, ai.rc.passes, "" if good else "  FAIL"])
+	print("race %s: %d ticks, load %.0f ms, physics + AI + collisions %.3f ms per tick (worst second %.3f ms per tick), contact ticks %d, hits %d, crashes %d, max impulse %.1f%s" % [
+		t, ticks, load_ms, tick_sum / 1000.0 / maxi(ticks, 1), sec_max / 1000.0 / 30.0, contact_ticks, col.hits, col.crashes,
+		col.max_impulse, ("  NaN (car %d)" % nan_car) if nan else ""])
+	for r in rows: print(r)
+	for o: Opponent in ops:
+		o.ai.rc.peers = {}; o.field = []
+		o.free()
+	pai.rc.peers = {}
+	return ok

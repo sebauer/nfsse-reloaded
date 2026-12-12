@@ -11,7 +11,15 @@
 ## driver-facing interface, the horn, the geometry helpers and the follow constants came over from it unchanged. It
 ## reacts only to cars it can see (_see, sees, _recall). Deferred by the owner: blocked road (the AI follows a standing
 ## car down and waits; the driver's stuck timer resets it). Not yet in: defending (`defend` is stored, not used yet),
-## published plans between AIs, traffic kinds (`kinds`).
+## traffic kinds (`kinds`).
+##
+## Several AIs (docs/AI_RACECRAFT_DESIGN.md 5, the full field since 2026-12-11): each decides on its own tick phase
+## (`phase`: main.gd gives the k-th opponent k mod DECIDE_TICKS, so 7 AIs split 3 / 2 / 2 over the ticks) and publishes
+## the path and speeds of the candidate it took (`pub_*`, _publish). Another AI in sight is then predicted by that plan
+## (`peers`, _predict: its published places and speeds, shifted to where it is seen now, the difference across the road
+## fading out within PRED_LAT_T) instead of "speed plus acceleration beside the racing line"; a plan older than
+## PUB_MAX_AGE, a crashed or spinning AI, or a car out of sight: the usual prediction. With one AI nothing changes
+## (no peers, phase 0).
 ##
 ## Horn (as the game's 0x79d0a, checked every HORN_CHECK ticks with the planner): behind a player's car by whole nodes
 ## g >= 1, in the same lane (the cars' widths overlap across the road), and |speed| > HORN_V_PER_NODE x g m/s (gap
@@ -55,6 +63,13 @@ enum Kind { RACER, TRAFFIC }
 var others: Array = []             # CarModel: every other car on the road (the AI's own car is skipped)
 var players: Array = []            # CarModel: the cars the horn reacts to (humans)
 var kinds := {}                    # CarModel -> Kind; a car not in it is a RACER (every car today)
+var peers := {}                    # CarModel -> AiTactics: the other AIs of the race, whose published plans are read (main.gd)
+var phase := 0                     # decision tick offset (0 ... DECIDE_TICKS - 1; main.gd: the opponent's index)
+# --- the published plan (the candidate taken at the last decision; read by the other AIs' _predict) ---
+var pub_f := PackedFloat32Array()  # per model step: fractional node (unwrapped, from the frame's node i0)
+var pub_d := PackedFloat32Array()  # ... the car centre's lateral (m right of the node line)
+var pub_v := PackedFloat32Array()  # ... its speed (m/s)
+var pub_tick := -1                 # its car's timer_ticks when published (-1: none valid)
 var defend := DEFEND_DEFAULT       # (race setup; not used yet)
 var plan := Plan.NONE
 var plan_t := 0.0                  # the path's lateral at the car (m right of the node line; log and display)
@@ -94,6 +109,7 @@ func _init() -> void:
 const HORIZON_T := 5.0             # s the candidates are driven ahead
 const STEP_T := 0.2                # s: step of that model (numerical)
 const DECIDE_TICKS := 3            # ticks between decisions (CPU only)
+const PUB_MAX_AGE := 15            # ticks (0.5 s): an older published plan is not used (the usual prediction instead)
 const SWITCH_GAIN := 2.0           # m: another candidate must get this much further than the running one
 const COST_OFFLINE := 0.1          # m of score per m moved across the road (a tie-break: equal progress, smaller move)
 const CLEAR_SIDE := 0.5            # m between the sides a path keeps beside a car where there is room
@@ -185,6 +201,7 @@ func reset() -> void:
 	_lat_seen.clear(); _acc_seen.clear()
 	_drop(); known.clear()
 	cands.clear(); cand_run = ""; cand_best = ""; cand_margin = 0.0; in_way = null
+	pub_tick = -1
 
 ## The driver put the car somewhere else (AiDriver.recover): the path and the car that held it are dropped, and what
 ## the AI remembers of cars out of sight. What was measured about the other cars (_lat_seen, _acc_seen), the horn and
@@ -192,6 +209,7 @@ func reset() -> void:
 func placed() -> void:
 	plan = Plan.NONE; plan_car = null; _held_car = null; _held_tick = -10
 	_drop(); known.clear()
+	pub_tick = -1
 
 ## Held behind a car (the follow cap within the last HELD_CLEAR s): no progress is not "stuck" yet (AiDriver._watch:
 ## the long limit STUCK_BLOCKED instead of STUCK_TIME; owner 2026-12-09: the reset only when a long, absolute
@@ -215,16 +233,17 @@ func update(ai: AiDriver) -> void:
 	var car := ai.car
 	_ticks += 1
 	_f = ai.car_f()
-	if ai.hold: return                                     # the countdown: nothing
+	if ai.hold: pub_tick = -1; return                      # the countdown: nothing
 	if car.crashed or ai.spin != AiDriver.Spin.NONE:
 		# the car is wherever the crash or the spin leaves it: the path ends, the driver's rejoin takes over from there
+		pub_tick = -1
 		if plan != Plan.NONE: _let_go(ai)
 		return
 	if not car.on_ground: return                           # in the air: no decision, no cap; the path stays as it is
 	_see(ai)
 	var v := car.v_long
 	var w := _live(ai, v)                                  # the follow speed on the real places
-	if _ticks % DECIDE_TICKS == 0 or (w != null and w != _last_way) or cands.is_empty():
+	if (_ticks + phase) % DECIDE_TICKS == 0 or (w != null and w != _last_way) or cands.is_empty():
 		var t0 := Time.get_ticks_usec()
 		_decide(ai)
 		decide_usec = Time.get_ticks_usec() - t0
@@ -552,6 +571,20 @@ func _decide(ai: AiDriver) -> void:
 			if float(c.get("inv", 0.0)) > 0.0: inv_any += 1; break
 	cands = list; cand_run = str(take.id); cand_best = str(best.get("id", "")); cand_serial += 1
 	_adopt(ai, take, active, not walls.is_empty())
+	_publish(ai, take)
+
+## The plan the other AIs read (docs/AI_RACECRAFT_DESIGN.md 4.1 step 2, 5): candidate c's model steps (_roll: place,
+## lateral, speed) as fractional nodes, stamped with the car's tick counter.
+func _publish(ai: AiDriver, c: Dictionary) -> void:
+	var xs: PackedFloat32Array = c.get("xs", PackedFloat32Array())
+	if xs.size() != STEPS + 1: pub_tick = -1; return
+	pub_f.resize(STEPS + 1)
+	for k in STEPS + 1:
+		var x := xs[k]
+		var kk := _k_of(x)
+		pub_f[k] = float(p_i0_new + kk) + (x - g_cs[kk]) / g_seg[kk]
+	pub_d = c.ds; pub_v = c.vs
+	pub_tick = ai.car.timer_ticks
 
 ## The largest (s > 0) or smallest lateral of a predicted car over steps ka ... kb.
 static func _extreme(pd: PackedFloat32Array, ka: int, kb: int, s: float) -> float:
@@ -723,10 +756,13 @@ func _k_of(x: float) -> int:
 ## acceleration, between what the road ahead asks of a car at its pace (the AI's own target there x the pace it shows
 ## now: it brakes for a corner, it does not out-accelerate the road) ; across the road its place beside the racing
 ## line (lat_pred). An oncoming or reversing car keeps its speed.
-func _predict(_ai: AiDriver) -> void:
+func _predict(ai: AiDriver) -> void:
 	for o: Dictionary in obs:
 		var px := PackedFloat32Array(); var pd := PackedFloat32Array(); var pv := PackedFloat32Array()
 		px.resize(STEPS + 1); pd.resize(STEPS + 1); pv.resize(STEPS + 1)
+		if not peers.is_empty() and int(o.seen) == _ticks and _from_plan(ai, o, px, pd, pv):
+			o.px = px; o.pd = pd; o.pv = pv
+			continue
 		var x := _x_of(o.df)
 		var v: float = o.v
 		var pace := v / maxf(g_prof[_k_of(x)], 1.0)
@@ -740,6 +776,35 @@ func _predict(_ai: AiDriver) -> void:
 			var kk := _k_of(x)
 			pd[k] = clampf(lat_pred(o, k * STEP_T, g_line[kk]), g_lo[kk] - 1.0, g_hi[kk] + 1.0)
 		o.px = px; o.pd = pd; o.pv = pv
+
+## Another AI's prediction from its published plan (peers): its plan's places and speeds from the plan's age on, the
+## places moved by the difference between where the plan has it now and where it is seen (along the road: kept; across:
+## fading out within PRED_LAT_T). False (the usual prediction) without a valid plan younger than PUB_MAX_AGE ticks.
+func _from_plan(ai: AiDriver, o: Dictionary, px: PackedFloat32Array, pd: PackedFloat32Array, pv: PackedFloat32Array) -> bool:
+	var p: AiTactics = peers.get(o.car)
+	if p == null or p.pub_tick < 0 or p.pub_f.size() != STEPS + 1: return false
+	var age: int = (o.car as CarModel).timer_ticks - p.pub_tick
+	if age < 0 or age > PUB_MAX_AGE: return false
+	var cnt := float(ai.road.count)
+	var x0 := 0.0; var d0 := 0.0
+	for k in STEPS + 1:
+		var u := (float(k) * STEP_T + float(age) / CarModel.TICK) / STEP_T
+		var j := mini(int(floorf(u)), STEPS - 1); var w := u - float(j)
+		var v := lerpf(p.pub_v[j], p.pub_v[j + 1], minf(w, 1.0))
+		var f := lerpf(p.pub_f[j], p.pub_f[j + 1], minf(w, 1.0))
+		var d := lerpf(p.pub_d[j], p.pub_d[j + 1], minf(w, 1.0))
+		if w > 1.0:                                           # past the plan's end: on at its last speed
+			v = p.pub_v[STEPS]
+			f = p.pub_f[STEPS] + (w - 1.0) * (p.pub_f[STEPS] - p.pub_f[STEPS - 1])
+		var df := f - _fme
+		if ai.road.closed: df = wrapf(df, -cnt * 0.5, cnt * 0.5)
+		var x := _x_of(df)
+		if k == 0:
+			x0 = _x_of(float(o.df)) - x; d0 = float(o.lat) - d
+		var kk := _k_of(x + x0)
+		px[k] = x + x0; pv[k] = v
+		pd[k] = clampf(d + d0 * maxf(1.0 - float(k) * STEP_T / PRED_LAT_T, 0.0), g_lo[kk] - 1.0, g_hi[kk] + 1.0)
+	return true
 
 ## From which node the path must be the racing line: the lazy line's rule (AiDriver._lazy_need: the first node whose
 ## speed, flight or range needs the line for the lateral held now). Lazy line off: everywhere.
@@ -966,11 +1031,15 @@ func _roll(c: Dictionary) -> void:
 	var a := maxf(FOLLOW_BRAKE * g_brk, 1.0)
 	var dprev := d[0]
 	var beside := PackedByteArray(); beside.resize(obs.size())   # per car: the AI's nose is past its rear
+	var xs := PackedFloat32Array(); var ds := PackedFloat32Array(); var vs := PackedFloat32Array()   # the plan (_publish)
+	xs.resize(STEPS + 1); ds.resize(STEPS + 1); vs.resize(STEPS + 1)
+	xs[0] = x; vs[0] = v
 	for st in range(1, STEPS + 1):
 		while k < g_n - 2 and g_cs[k + 1] <= x: k += 1
 		var u := clampf((x - g_cs[k]) / g_seg[k], 0.0, 1.0)
 		var k1 := mini(k + 1, g_n - 1)
 		var dm := lerpf(d[k] + g_rj[k], d[k1] + g_rj[k1], u)
+		ds[st - 1] = dm
 		var vmax := lerpf(_vc[k], _vc[mini(k + 1, g_n - 1)], u)
 		var tie := 0.0; var tie_v := INF
 		for oi in obs.size():
@@ -1015,6 +1084,7 @@ func _roll(c: Dictionary) -> void:
 			if way == "": way = "tied"
 		x += CarModel.POS_SCALE * v * STEP_T / (1.0 + g_kr[k] * dm)
 		move += absf(dm - dprev); dprev = dm
+		xs[st] = x; vs[st] = v
 	# the value of the speed at the horizon's end: what is missing against the speed the AI would have there alone
 	# costs the metres it takes to win it back at the car's own acceleration there (dv^2 / 2a, positions x POS_SCALE),
 	# at most as if it took another horizon (near the top speed the acceleration goes to 0)
@@ -1022,6 +1092,8 @@ func _roll(c: Dictionary) -> void:
 	var late := CarModel.POS_SCALE * dv * dv / (2.0 * maxf(_accel(v), maxf(dv / HORIZON_T, 0.01)))
 	if no_end: late = 0.0
 	c.prog = x - g_xm; c.move = move; c.way = way; c.touch = touch; c.v_end = v; c.late = late
+	ds[STEPS] = ds[STEPS - 1]
+	c.xs = xs; c.ds = ds; c.vs = vs
 	c.score = float(c.prog) - COST_OFFLINE * move - late
 
 # --- the driver's side ---

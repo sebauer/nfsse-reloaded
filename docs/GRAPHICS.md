@@ -924,7 +924,7 @@ probe) is drawn into their shadow maps: the track and props cast nothing (cheap,
 change to how lamps light through walls). A light holding a shadow ranks 1.5 × stronger (hysteresis), shadows fade in
 and out over 0.3 s through `shadow_opacity` (× "Light shadow opacity", default 0.8), and a newcomer waits until a
 leaving shadow has faded out, so never more than the set number render. Omni (cube) shadows in the positional atlas
-(8192, quadrants 2 / 2 / 3 / 3: an omni shadow takes two cells, 20 fit: 4 at 2048 px, 16 at 1024 px per hemisphere;
+(8192, quadrants 2 / 2 / 3 / 4 since 2026-12-11 for the full field's headlight spots: an omni shadow takes two cells, 44 fit: 4 at 2048 px, 8 at 1024 px, 32 at 512 px per hemisphere;
 128 MB), bias 0.05 / normal bias 0.6 / blur 1.5 (also fine for TR4's low barrier tubes: long sideways shadows). The sun's shadows are unchanged. Every knob and the
 algorithm: docs/LIGHTING.md 1.5 and 2.3; check: `verify/track_lights.gd` section 9.
 

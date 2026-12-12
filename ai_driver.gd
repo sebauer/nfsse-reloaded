@@ -243,6 +243,8 @@ static func rb_reset() -> void:
 
 static var _cal_cache := {}        # car name -> calibration
 static var _base_cache := {}       # track|car|nodes|strength|keep_lane -> racing line and profile
+static var _relax_cache := {}      # track|nodes|keep_lane -> the minimum curvature line before the flights (no car in it:
+                                   # every car of a field shares it; about 150 ms on AL1)
 
 var car: CarModel
 var road: TrackRoad
@@ -384,8 +386,12 @@ func _load_profiles() -> void:
 	_bounds()
 	if not _base_cache.has(key):
 		var t0 := Time.get_ticks_usec()
-		var o := _initial_line()
-		_relax(o, PackedFloat32Array(), LINE_LEVELS)
+		var rk := "%s|%d|%s" % [road.track_name, road.count, keep_lane]
+		if not _relax_cache.has(rk):
+			var o0 := _initial_line()
+			_relax(o0, PackedFloat32Array(), LINE_LEVELS)
+			_relax_cache[rk] = o0
+		var o: PackedFloat32Array = (_relax_cache[rk] as PackedFloat32Array).duplicate()
 		_set_line(o)
 		_profile()
 		# hold the line straight over the flights at the profile speed and just after them, then the profile again

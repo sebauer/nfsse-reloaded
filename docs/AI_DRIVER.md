@@ -7,18 +7,19 @@ through the corners.
 
 - `ai_driver.gd` (`AiDriver`): the driver. Independent of main.gd's UI, usable headless: input = a `CarModel` on a
   `TrackRoad`, output = the arguments of the car's tick (throttle, brake, steering, shift key), decided per tick.
-- `opponent.gd` (`Opponent`): one opponent in main.gd: its own `CarModel` + `AiDriver` + the car's 3D model
+- `opponent.gd` (`Opponent`): an opponent in main.gd (`main.opponents`: one for a duel, up to 7 for a single race;
+  see "Full field"): its own `CarModel` + `AiDriver` + the car's 3D model
   (`CarMesh`: wheels, steering, suspension, brake lights), its skid marks (`SkidMarks`, as the player's) and its engine,
   wind, tyre and crash sounds in 3D (`opponent_sound.gd`, docs/PORT_STATUS.md "Sound"; the horn: `CarSound.ai_horn`).
-- `car_collision.gd` (`CarCollision`): car-to-car collisions, opponent and player alike (docs/PORT_STATUS.md
-  "Car-to-car collisions"); main.gd ticks both cars in lockstep for it.
+- `car_collision.gd` (`CarCollision`): car-to-car collisions of every pair of cars, opponents and player alike
+  (docs/PORT_STATUS.md "Car-to-car collisions"); main.gd ticks all cars in lockstep for it.
 - `ai_tactics.gd` (`AiTactics`, `AiDriver.rc`): the other cars: following, the right of way, passing, the horn
   (docs/AI_RACECRAFT_DESIGN.md). Idle while its car list is empty (driving alone is unchanged).
 - `verify/ai_drive.gd`: the headless check (in `verify/run_all.sh`; `--all` the 128 runs, `--behind` with the rubber
   band's behind boost forced on); `verify/rubber_band.gd`: the rubber band's;
   `verify/ai_start.gd`: the start grid and the start with the countdown; `verify/ai_line.gd`: the lazy line from the
   grid (see "Lazy line"); `verify/ai_tactics.gd`: the tactics with scripted and real cars; `verify/ai_gravel.gd`: the gravel
-  exit (see "Gravel exit").
+  exit (see "Gravel exit"); `verify/full_field.gd`: the full field (see "Full field").
 
 Try it: `godot --path . -- --track=AL1 --opponent=CZR1` (names as `--car`; add `--race` for the countdown: the
 opponent starts at race clock 310 like the game's, 0x7d0a7). Without `--opponent` nothing changes.
@@ -918,6 +919,44 @@ simulation, a scripted player alongside, 23 ticks of light contact; a run with
 `R` mid-race and free frame timing): the AI's state bit for bit equal on every tick, contacts included (the collision
 gets the same states, so the same impulse). It stays exact as long as the AI's state is; a player crash (no crash body
 on the puppet) or a settings change is reported as the point after which it is not guaranteed.
+
+## Full field (2026-12-11)
+
+A single race as the game's (race type 2): the player and the 7 other cars (`main.FIELD_CARS` without the player's car,
+in the game's car order TSUPRA, LDIABL, P911, CZR1, F512TR, DVIPER, ANSX, MRX7), started by `--field`,
+`--opponents=A,B,...` (2 ... 7 cars; one is a duel as `--opponent=`) or "Configure Race…" → "Single race" (one
+strength, rubber band and defend setting for all). `main.set_field` builds it; with 0 or 1 opponent everything is the
+duel / time trial as before (checked: a duel drive log recorded with the code before this change replays bit for bit,
+`verify/replay_log.gd` "EXACT").
+
+- Grid (toolkit docs/EXE.md "Start grid", single race): car k of the race (0 = the player) on slot
+  `Opponent.FIELD_SLOTS[k]` = 7, 6, 2, 3, 4, 5, 1, 0, node 32 − 2 × slot (one car every 2 nodes: the player last on
+  node 18, slot 0 on node 32), lateral `TrackRoad.grid_lateral` as for Head To Head (even slots −w/2, odd +w/2; CY +w;
+  TR3 even slots −w more); the racers 0 ... 1 m further in world z (random), the player not (`Opponent.put`; main.gd
+  `_player_grid` moves the player there after every `CarModel.reset`, whose own place is Head To Head's node 20). The
+  driver record's lane offset (`+0x33c`, the records by slot A ... H) is not used, as in the duel. AL1 / CY1 / TR1 /
+  TR3: every place within 0.01 m of the doc's table (`verify/full_field.gd`).
+- Lockstep (main.gd `_simulate`): per drawn frame every opponent's `prepare()`, then per physics tick the player's
+  tick, each opponent's `ai.tick()` in race order, the collisions of every pair (`CarCollision.step`: pairs within
+  `PAIR_NODES` road nodes first, 28 pairs at most) and each AI's `contact()` for its events; then the horns and sounds.
+- Awareness (`Opponent.link_field`): each AI's tactics see every other racer (`rc.others`: the player and the other
+  opponents), read the other AIs' published plans (`rc.peers`, docs/AI_RACECRAFT_DESIGN.md 5) and decide on their own
+  tick phase (`rc.phase` = index mod `DECIDE_TICKS`). The horn still reacts to the player only. Rubber band: each
+  opponent against the player, as in the duel.
+- Sound and lights: no budget (owner 2026-12-11): every opponent has its engine / wind / tyre / crash voices in 3D
+  (9 `AudioStreamPlayer3D` each, 63 for the field) and real headlight beams with beam shadows within
+  `CarLights.OTHER_SHADOW_DIST` of the camera; its own horn on channel `CarSound.AI_HORN_CH` + k. The positional
+  shadow atlas got a finer last quadrant for it (docs/LIGHTING.md 1.5). Maps: the HUD map and the F4 debug map draw
+  every car in its race slot's colour (car k = map slot k).
+- Cost (headless, `verify/full_field.gd`, 8 cars, 2026-12-11, Windows Ryzen 9850X3D): physics + AI + collisions 6.2 ms
+  per tick on AL1 and 6.5 ms on TR1 (worst second 9.2 / 8.6 ms per tick), of it the tactics' decisions 3.5 ms (about
+  2.5 decisions per tick at 1.4 ms each); at 60 FPS that is about 13 ms per drawn frame (2 ticks). Load: the 7 drivers'
+  calibration, line and profiles about 26 s on AL1 the first time (per car 0.4 s calibration, 1.1 ... 1.5 s line +
+  profile, 1.5 ... 2 s the two rubber band profiles; cached per track, car and strength afterwards; the minimum
+  curvature line before the flights, the only car-independent part, is now shared: `_relax_cache`, 150 ms per car
+  saved). GPU cost (7 more cars with beams and beam shadows) not measured.
+- Not yet: race positions, results and standings (next step); a drive log of a field has a group `o0_` ... `o6_` per
+  opponent, but `verify/replay_log.gd` replays only `o0` (the others are not rebuilt).
 
 ## Known limits
 

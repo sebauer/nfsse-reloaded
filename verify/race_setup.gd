@@ -3,7 +3,9 @@ extends SceneTree
 # chosen car and strength and turns the race simulation on (rubber band on by default: checkbox checked, driver on
 # with the player as reference); a second Duel with another strength keeps the car; the "Rubber band" checkbox off
 # (selection rubber = false) keeps the car and switches the driver's rubber band off, the popup shows it unchecked;
-# Time trial removes the opponent; end_race (the panel's "Cancel Race") switches the race simulation off.
+# Single race creates 7 opponents (the 7 cars other than the player's, one strength) and the popup shows it, a Duel
+# after it leaves one opponent; Time trial removes the opponent; end_race (the panel's "Cancel Race") switches the race
+# simulation off.
 #   Godot --headless --path . -s res://verify/race_setup.gd -- --track=AL1
 var main: Node
 var f := 0
@@ -43,6 +45,20 @@ func _process(_d: float) -> bool:
 	rs.hide()
 	print("rubber band off: kept %s opponent %s driver %s, checkbox %s" % [o3 == o, o3.rubber, o3.ai.rubber, rs.rubber_check.button_pressed])
 	ok = ok and off
+	rs.apply({"field": true, "strength": 0.8})
+	var ops: Array = main.get("opponents")
+	var ids := []
+	for op: Opponent in ops: ids.append(op.car_id)
+	var single: bool = ops.size() == 7 and not "DVIPER" in ids and main.get("race_on")
+	for op: Opponent in ops: single = single and is_equal_approx(eff.call(op), 0.8)
+	rs.open()
+	single = single and rs.mode_select.selected == 2 and rs.opp_select.disabled and rs.strength_slider.editable
+	rs.hide()
+	print("single race: %d opponents %s race %s" % [ops.size(), ",".join(ids), main.get("race_on")])
+	rs.apply({"opponent": "CZR1", "strength": 0.9})
+	var back: bool = (main.get("opponents") as Array).size() == 1 and (main.get("opponent") as Opponent).car_id == "CZR1"
+	print("duel after the single race: %d opponent(s)" % (main.get("opponents") as Array).size())
+	ok = ok and single and back
 	rs.apply({"opponent": ""})
 	var tt: bool = main.get("opponent") == null and main.get("race_on")
 	print("time trial: opponent %s race %s" % [main.get("opponent"), main.get("race_on")])

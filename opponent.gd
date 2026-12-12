@@ -1,4 +1,4 @@
-## One AI opponent in main.gd (`--opponent=<CAR>`): its own CarModel driven by an AiDriver (ai_driver.gd), drawn with
+## An AI opponent in main.gd (`--opponent=<CAR>` one, `--field` / `--opponents=` / race setup "Single race" up to 7): its own CarModel driven by an AiDriver (ai_driver.gd), drawn with
 ## the car's 3D model (wheels, steering, suspension and brake lights through CarMesh.update) and its skid marks (main.gd's
 ## SkidMarks, the player's condition and look; kept on a player-only reset). Car lights as the player's
 ## (`lights`, car_lights.gd: beams, tail / brake glow, lens glow, red road light; the same "Headlights" settings, its own
@@ -11,7 +11,9 @@
 ## place, speed and crash / finish state go to the driver every frame.
 ## Racecraft (ai_tactics.gd, AiDriver.rc): the player's car is the other car the driver avoids, passes, follows,
 ## honks at (`defend`, race setup checkbox / `--nodefend`, is passed on but not used by the tactics yet); main.gd
-## plays the horn.
+## plays the horn. Several opponents (link_field): every other car of the race is in its racecraft, the other
+## opponents' tactics are its peers (their published plans), and its decisions run on its own tick phase.
+## Grid place: `slot` and `racers` (TrackRoad.grid_node / grid_lateral; Head To Head: slot 6 of 2 racers).
 class_name Opponent
 extends Node3D
 
@@ -33,6 +35,12 @@ var defend := AiTactics.DEFEND_DEFAULT   # racecraft: defend the inside before c
 var skids: SkidMarks               # main.gd's skid marks (shared by every car); null: none
 var skid_key := "opp%d" % get_instance_id()   # this car's live strips in `skids` (never the player's key)
 var sound: OpponentSound           # engine, wind, tyres and crashes in 3D (load_sound); null = none
+var slot := TrackRoad.GRID_OPPONENT_SLOT   # grid slot (toolkit docs/EXE.md "Start grid"; FIELD_SLOTS for a single race)
+var racers := 2                    # racers on the grid (> 2: the staggered grid)
+var field: Array = []              # Opponent: every opponent of the race, this one included (link_field)
+
+## Grid slot of car k of a single race (0x370c0, type 2: car 0 = the player .. 7): slot 7, 6, 2, 3, 4, 5, 1, 0.
+const FIELD_SLOTS := [7, 6, 2, 3, 4, 5, 1, 0]
 
 signal restarted                   ## after restart(): back on the grid (main.gd's drive log records the start state)
 
@@ -71,12 +79,20 @@ func sound_tick(fx: int) -> void:
 ## (AL / CL the left lane, CY the inner lane, TR3 the outer left lane, circuits w / 2 left of the node line), heading
 ## along the road, plus `ahead` m in world z as the EXE's random 0 ... 1 m (`ahead` < 0: random; the checks fix it).
 ## The driver record's lane offset (+0x33c) is 0 for Head To Head (record H) and not applied.
-static func grid(c: CarModel, r: TrackRoad, ahead := -1.0) -> void:
+## With more than 2 racers (`racers`, a single race): slot `slot`, node 32 - 2 x slot (put).
+static func grid(c: CarModel, r: TrackRoad, ahead := -1.0, slot_ := TrackRoad.GRID_OPPONENT_SLOT, racers_ := 2) -> void:
 	c.reset()                            # state as at the race start (and the player's place)
-	var n := CarModel.START_NODE
-	var s := r.start(n, r.grid_lateral(TrackRoad.GRID_OPPONENT_SLOT, n))
+	put(c, r, slot_, racers_, ahead if ahead >= 0.0 else randf())
+
+## Puts `c` (after its reset) on grid slot `slot_` of `racers_` (toolkit docs/EXE.md "Start grid"): node
+## TrackRoad.grid_node, lateral TrackRoad.grid_lateral, heading along the road, `ahead` m further in world z (the
+## racers' random 0 ... 1 m; the human 0: 0x7c938 has no random). main.gd puts the player of a single race here
+## (slot 7, node 18; CarModel.reset has the Head To Head place, node 20).
+static func put(c: CarModel, r: TrackRoad, slot_: int, racers_: int, ahead := 0.0) -> void:
+	var n := TrackRoad.grid_node(slot_, racers_)
+	var s := r.start(n, r.grid_lateral(slot_, n))
 	c.heading = s.heading; c.segment = s.segment
-	c.pos = s.pos + Vector2(0.0, ahead if ahead >= 0.0 else randf())
+	c.pos = s.pos + Vector2(0.0, ahead)
 	c.place_on_road()
 	c.prev_pos = c.pos; c.prev_heading = c.heading; c.prev_height = c.height; c.prev_road_height = c.road_height
 	c.prev_pitch = c.pitch; c.prev_roll = c.roll
@@ -99,7 +115,7 @@ func set_road(r: TrackRoad) -> void:
 func restart(ahead := -1.0) -> void:
 	if road == null: return
 	var knocked := road.knocked.duplicate()
-	grid(car, road, ahead)
+	grid(car, road, ahead, slot, racers)
 	road.knocked = knocked               # the player's reset already cleared them; nothing else to keep
 	ai.start_here()
 	if mesh != null: mesh.reset_suspension()
@@ -119,10 +135,24 @@ func prepare() -> void:
 	for c in race_cars:
 		if c != null and c != car: others.append(c)
 	ai.rc.others = others; ai.rc.players = humans; ai.rc.defend = defend
+	var peers := {}
+	for o: Opponent in field:
+		if o != self and o.road != null: peers[o.car] = o.ai.rc
+	ai.rc.peers = peers
 	if ai.rubber:
 		# the player's car for the performance comparison (calibrated once per car; again after a car change)
 		if ai.player_car != str(player.pbs.get("_name", "car")): ai.set_player_car(player.pbs)
 		ai.set_player(ai.node_f(player), player.v_long, player.crashed or RaceEnd.status(road, player.segment) == 2)
+
+## The opponents `ops` of one race with the player's car `player_car`: every car in each one's racecraft, the others'
+## tactics as its peers, decision phase k mod AiTactics.DECIDE_TICKS (main.gd per frame; the checks once).
+static func link_field(ops: Array, player_car: CarModel) -> void:
+	var cars: Array = [player_car] if player_car != null else []
+	for o: Opponent in ops: cars.append(o.car)
+	for k in ops.size():
+		var o: Opponent = ops[k]
+		o.race_cars = cars; o.humans = [player_car] if player_car != null else []; o.field = ops
+		o.ai.rc.phase = k % AiTactics.DECIDE_TICKS
 
 ## Once per drawn frame after the ticks: the drawn body and its skid marks.
 func place(dt: float) -> void:
@@ -135,6 +165,8 @@ func place(dt: float) -> void:
 
 func _exit_tree() -> void:
 	if skids != null: skids.end(skid_key)   # removed (race setup): its live strips go, its marks stay
+	ai.rc.peers = {}                     # the tactics refer to each other through their peers: no cycle left behind
+	field = []
 
 ## Its car lights, once per drawn frame after place() (main.gd _car_lights): Auto's tunnel switch from its own segment
 ## and physics ticks, the target as the player's (`dark`: the scene's "dark" flag on a track), `scene_head` = the
