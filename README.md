@@ -37,13 +37,14 @@ float port of the original car physics, and draws them with modern lighting, sha
   and landing rebound).
 - **Natively rendered, adjustable HUD:** instead of static graphics, the new HUD is rendered natively for a much smoother track map, sharper font, widescreen compatibility and an overall better and more modern look.
 - **More precise steering:** higher-resolution steering input instead of just a couple of steering steps, with full gamepad support (analog stick and triggers, buttons for shifting, camera, look behind and horn; rumble for hits, gravel and the rev limiter). Throttle and brake can be pressed at the same time (left-foot braking, burnouts).
-- **Sound:** actual 3D-calculated sound environment including reverb effects, Doppler, etc. Opponent cars now play actual engine sounds matching their RPM instead of the previous static sample.
+- **Sound:** the original's sound logic on an actual 3D-calculated sound environment for every car, your own included, with distance, direction, Doppler and tunnel reverb, a mixer with sliders per group (engines, tyres, effects, ambient, road noise; yours and the opponents' apart) and smoother transitions, e.g. at tunnel portals. Opponent cars now play actual engine, tyre and wind sounds matching their RPM instead of the previous static sample.
 - **Modern racing AI:** modern AI to allow for more competitive racing against the opponents; in a single race all seven opponents read each other's plans, pass, follow and hold their line against each other as well as against you.
 - **Modernized physics:** modernized physics based on Godot's physics engine. While keeping the overall feel of NFSSE, the modern physics allow for more realistic behavior in car-to-car contacts and close racing.
 - **Look behind:** players can now look behind in cockpit and follow cam.
 
 Details on what is original behaviour and what is added: [docs/GRAPHICS.md](docs/GRAPHICS.md),
-[docs/PORT_STATUS.md](docs/PORT_STATUS.md); all lighting knobs: [docs/LIGHTING.md](docs/LIGHTING.md).
+[docs/PORT_STATUS.md](docs/PORT_STATUS.md); all lighting knobs: [docs/LIGHTING.md](docs/LIGHTING.md); the sound and its knobs:
+[docs/SOUND.md](docs/SOUND.md).
 
 ## Current state
 
@@ -128,6 +129,7 @@ log headless (docs/AI_DRIVER.md "Drive log").
 | [docs/PORT_STATUS.md](docs/PORT_STATUS.md) | What is ported from the game: physics, race logic, sound, steering, tracks, cockpit, HUD |
 | [docs/GRAPHICS.md](docs/GRAPHICS.md) | Light and shadows, cameras, car model, materials |
 | [docs/LIGHTING.md](docs/LIGHTING.md) | Lighting tuning guide: every light knob, where it lives, how to change and check it |
+| [docs/SOUND.md](docs/SOUND.md) | Sound: the game's logic vs Reloaded's output stage, buses and sliders, voices, every sound knob |
 | [docs/AI_DRIVER.md](docs/AI_DRIVER.md) | The AI driver (stage 1): calibration, line, speed profile, control, recovery |
 | [TODO.md](TODO.md) | Open points |
 | [toolkit/docs/EXE.md](https://github.com/sebauer/nfsse-toolkit/blob/main/docs/EXE.md), [FORMATS.md](https://github.com/sebauer/nfsse-toolkit/blob/main/docs/FORMATS.md) | Reverse-engineering notes and file formats |

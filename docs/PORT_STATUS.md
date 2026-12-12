@@ -266,12 +266,17 @@ the rear quarter on the straight (node 225): the AI turns round (177°; before: 
 
 ## Sound
 
-`car_sound.gd` plays the samples of the car's bank (`VIPERSW` for `DVIPER`, …) and of the collision bank
-`COLLSWWT` (`COLLSWMT` on TR7) the way the EXE does (toolkit/docs/EXE.md "Car sound"), one pass per physics
-tick, with the game's own 0..127 values for volume, pitch and pan. "Sound effects volume" is the game's effects
-volume (0 = off).
+The game's sound **logic** is ported, its output stage is not (2026-12-09, the owner's decision; design, buses,
+voices and tuning: [SOUND.md](SOUND.md)). `sound_logic.gd` computes per physics tick what the EXE's sound code
+computes (toolkit/docs/EXE.md "Car sound"): which sample of the car's bank (`VIPERSW` for `DVIPER`, …) and of the
+collision bank `COLLSWWT` (`COLLSWMT` on TR7) plays, with the game's 0..127 target volume and pitch. `car_sound.gd`
+plays that on Godot `AudioStreamPlayer3D` voices on the car (listener = the camera: distance, direction and
+Doppler are Godot's) and on mixer buses with sliders; the game's 16-channel mixer (channel allocation, priorities,
+camera distance / angle / pan) is gone. "Sound effects volume" is the game's effects volume (0 = off), the master
+of the mixer groups.
 
-As in the EXE (compared tick by tick with the game's sound code in an emulator, except where noted):
+As in the EXE (the logic was compared tick by tick with the game's sound code in an emulator, except where noted;
+since the mixer's removal `verify/sound_logic.gd` holds the logic to those values):
 
 - Engine: two loops that always run together, one recorded under load and one off the throttle, crossfaded
   by the smoothed throttle (up fast, down slowly), both pitched by the rpm and louder with the revs. Every
@@ -280,15 +285,16 @@ As in the EXE (compared tick by tick with the game's sound code in an emulator, 
 - Track sections (node type of the car's segment, track number of the loaded track):
   - Tunnels and galleries (types 4, 7, 9, 12, 13): the wind is louder (+20) and higher (pitch 94, about 5.6
     semitones up) and is not turned down in the outside views. That is all: the engine and the tyres sound the
-    same as outside, the game has no echo or reverb.
+    same as outside, the game has no echo or reverb (Reloaded adds one, below).
   - Bridges (types 5, 18): the wind pitch swings between 64 and 94 by the speed.
-  - Roadside loop (slot 62, channel 11; types 14 / 17 on the left, 15 / 18 on the right, e.g. the TR2 and TR3
-    stretches, the TR6 waterfall): fades in by 5 per tick up to 125 and out again after, panned fully to its side.
-  - TR6 (track number 5): in its long tunnel a random one-shot (slot 80, channel 15) about once a second, with a
-    random volume and pan and a random detune of up to 6 semitones. On its bridge (type 18) the wind keeps its
-    pitch and the crash sample 33 is restarted on channel 4 every tick, centred, its volume by the speed (25 at
+  - Roadside loop (slot 62; types 14 / 17 on the left, 15 / 18 on the right, e.g. the TR2 and TR3
+    stretches, the TR6 waterfall): fades in by 5 per tick up to 125 and out again after, panned fully to its side (Reloaded: a voice 6 m beside the car).
+  - TR6 (track number 5): in its long tunnel a random one-shot (slot 80) about once a second, with a
+    random volume and side and a random detune of up to 6 semitones. On its bridge (type 18) the wind keeps its
+    pitch and the crash sample 33 is restarted every tick, centred, its volume by the speed (25 at
     10 m/s, 30 / 40 / 50 / 65 / 75 up to 44 m/s, then 2 x speed): only the first 1/30 s of the sample is heard,
-    over and over (not confirmed by ear in the game). The front squeal shares channel 4 and stays silent there.
+    over and over (not confirmed by ear in the game). In the game the front squeal shares its channel 4 and stays
+    silent there; Reloaded plays the rattle on a voice of its own.
   - TR7 (track number 7) uses the collision bank `COLLSWMT`: its roadside stretch at the start (type 17) plays
     slot 61 an octave down (pitch 0). That bank has no slot 62, so the game's fade-out (which asks for 62)
     fails (the library refuses a slot that no loaded bank has, `0x95a95`) and slot 61 keeps playing at its last
@@ -299,12 +305,13 @@ As in the EXE (compared tick by tick with the game's sound code in an emulator, 
   shoulder the gravel sample plays instead. In the cockpit the front squeal is panned by the lateral
   acceleration, the rear one is centred.
 - Shift sound four ticks after a gear change. The game plays it in the cockpit view only, and not while
-  the front tyres squeal (same mixer channel, lower priority).
+  the front tyres squeal (same mixer channel, lower priority); Reloaded plays it also then (no channels).
 - Crash one-shots, all samples of the collision bank (33..37), each with a random detune of its own, at
-  pitch 64; the force only picks the sample, the volume comes from the distance to the camera alone:
+  pitch 64; the force only picks the sample, the volume comes from the distance to the camera alone (in Reloaded
+  the 3D voice's distance; they no longer cut each other or the front squeal: a pool of voices):
   - Wall crash (35): only at walls of type 0, hit with more than 6 m/s across the road. Most walls of AL1
-    are of the other type and silent in the game too; there is no scraping sound in the game. In the cockpit
-    it comes from the side of the wall.
+    are of the other type and silent in the game too; there is no scraping sound in the game. It comes from the
+    side of the wall.
   - Roadside object knocked over (33).
   - Landing (37) after more than 10 ticks in the air, at full volume and centred in every view. It is the
     only landing cue in the game (no separate thump, no threshold on the vertical speed, no louder sound for
@@ -316,54 +323,50 @@ As in the EXE (compared tick by tick with the game's sound code in an emulator, 
   from the code, not emulated; the same goes for the horn. The track-section sounds are compared tick by tick
   (`sound.py ambient`: TR6, TR7 and an Alpine track, random values fed to both sides).
 - The sound selector: "Sound by view" (default) uses the cockpit sound in the two views inside the car
-  and the outside sound in the chase views; the other two entries force one of them. The cockpit sound is
-  what the game does in its cockpit view. The outside sound: everything fades with the distance to the
-  camera (silent from 32 m; the game's estimate of the distance) and is panned by the direction from the
-  camera to the car, the wind is at 60 % and there is no shift sound. Roadside objects and crash-mode
-  impacts take distance and direction from the camera in every view (as in the game; with the cockpit sound
-  forced in a chase view that is the chase camera).
+  and the outside sound in the chase views; the other two entries force one of them. What remains of the game's
+  two mixes in Reloaded (the rest is the 3D listener at the camera): outside, the wind is at 60 % and there is no
+  shift sound; in the cockpit the front squeal sits on the side of the lateral acceleration, and (Reloaded) the
+  opponents are muffled by the cabin low-pass. The game's own outside sound faded everything to silence at 32 m
+  from the camera and panned by its direction; that is Godot's 3D attenuation and panning now.
 
 Reloaded only (not in the game):
 
+- The output stage (2026-12-09, [SOUND.md](SOUND.md)): every car's sounds are 3D voices (the player's too: engine
+  at the engine bay, squeal at the axles, wind above the cabin, one-shots at the wall / nose / contact point),
+  Godot's distance attenuation with a distance low-pass and Doppler; buses Player / Opponent Engine, Tyres, FX and
+  Ambient with sliders (0 ... 200 %) under the effects volume; a tunnel reverb faded in with the player car's
+  tunnel flag; a cabin low-pass on the opponents in the cockpit views.
 - "Smooth tunnel sound" (game panel, default on) with its fade time (default 0.25 s): the game switches what
   depends on the tunnel flag on and off from one tick to the next at a portal. Here the wind's volume and pitch
   crossfade between the open-road and the tunnel values over the fade time, and TR6's tunnel one-shot (slot 80)
   fades in with the same ramp and fades out after the exit instead of playing on (stopped when the fade is
   over). Engine, tyres and everything else are unchanged, and so are the random values. Off = exactly the game's
-  values (`smooth_tunnel` in `car_sound.gd`; `verify/tunnel_fade.gd`; the emulator comparisons run with it off).
+  values (`smooth_tunnel` in `sound_logic.gd`; `verify/tunnel_fade.gd`; the emulator comparisons ran with it off).
   The police siren's tunnel variant is not ported, so it has no fade.
-- The opponent's engine, wind, tyre and crash sounds (`opponent_sound.gd`, 2026-12-09). The game plays an opponent as one
-  continuous sound of its `O<car>MB` bank; Reloaded renders it like the player's car instead: the real samples of the
-  opponent car's own bank (slot 1 on throttle, slot 2 off throttle, crossfaded by the smoothed throttle through the
-  game's volume curve, pitch from the rpm as the player's), the wind / road noise (41, at the 60 % of the outside
-  views; tunnels and the shoulder as the player's, no pitch swing on bridges) and the tyre squeal per axle (42 / 43,
-  38 / 40 on the spin surfaces) from the slide amounts, `SQUEAL_DB` (-6 dB) quieter than the player's, and the crash
-  one-shots of the collision bank from the opponent car's own tick flags with the player's slot choice
-  (`CarSound.crash_slot`, same type / kind / force as `CarSound._events`): wall crash 35, roadside object 33 (no
-  9-segment camera rule: the 3D distance decides), landing 37, crash-mode impacts 33 ... 37; on a pool of 4 one-shot
-  voices (`CRASH_VOICES`, the oldest is cut), no shift sound, the car-to-car contact stays the pair's single
-  `CarSound.car_hit`. All with the player's values at distance 1 / angle 0. Each
-  is an `AudioStreamPlayer3D` on the opponent's drawn body: Godot does the distance attenuation (inverse distance,
-  0 dB at 8 m, about -25 dB at 150 m, nothing beyond 300 m, high frequencies damped with the distance), the
-  direction (also in the cockpit views: the listener is the main camera) and the Doppler shift (speed of sound
-  343 m/s; the camera tracks its velocity for it). Tuning: the constant block at the top of `opponent_sound.gd`
-  (`UNIT_SIZE`, `MAX_DB`, `MAX_DISTANCE`, `VOLUME_DB`, the filter, `DOPPLER`, `WIND`, `SQUEAL_DB`, `CRASH_VOICES`).
-  Silent without the sound export or a bank for the car (a status line), on the test ground and with the effects
-  volume at 0. `verify/opponent_sound.gd` checks the values, not the sound (not heard headless).
+- The opponents' engine, wind, tyre, crash and horn sounds (2026-12-09; since the mixer's removal the same
+  `CarSound` / `SoundLogic` as the player's car, `car_sound.gd` as an opponent; every opponent of a full field
+  has its own, all audible at once, no voice budget). The game plays an opponent as one
+  continuous sound of its `O<car>MB` bank; Reloaded renders it like the player's car instead: the real samples of
+  the opponent car's own bank (slot 1 on throttle, slot 2 off throttle, crossfaded by the smoothed throttle through
+  the game's volume curve, pitch from the rpm as the player's), the wind / road noise (41, as the player's outside
+  view: 60 % except in tunnels and on bridges, the tunnel fade and the bridge pitch swing included), the tyre squeal
+  per axle (42 / 43, 38 / 40 on the spin surfaces) `OPPONENT_SQUEAL_DB` (-6 dB) quieter than the player's, the
+  crash one-shots of the collision bank from the opponent car's own tick flags with the player's slot choice (wall
+  35, roadside object 33: no 9-segment camera rule, the 3D distance decides; landing 37, crash-mode impacts
+  33 ... 37) on its own pool of one-shot voices, no shift sound, no track sounds (roadside loop, TR6: the player's);
+  the car-to-car contact stays the pair's single `CarSound.car_hit` at the contact point. Its horn: slot 65 of its
+  `O<car>MB` bank while the tactics honk (`ai_tactics.gd`: the game's trigger and timing, `0x79d0a`, `0x80a60`),
+  pitch 64, Godot's Doppler and distance instead of the game's own Doppler factor and distance curve (`0x80974`);
+  every opponent its own car's sample (the game: slot 63 of the collision bank for cars 2 ... 9), one honk at a time
+  per opponent (the game: one in the race), never cutting another sound. Silent without the sound export or a bank
+  for the car (a status line) and on the test ground. `verify/opponent_sound.gd` checks the values, not the sound.
 
 Approximated or missing:
 
-- How the game's mixer turns the 0..127 volume into loudness is not confirmed; NFSSE Reloaded takes it as
-  linear amplitude. Pan 0 is the left: that follows from the game's own geometry (a car left of the camera
-  gets pan 0), not from the mixer itself (`PAN_ZERO_IS_LEFT` at the top of `car_sound.gd`).
+- The output stage is Reloaded's own (above), not the game's mixer: a logic volume v is played at
+  20 log10(h / 127 × v / 127) dB (h = the slot header's volume), i.e. as linear amplitude like the old port assumed;
+  how loud the game's mixer really made it is not confirmed.
 - Godot resamples with its own filter; the game's mixer ran at the sound card's rate, so the tone differs.
-- The opponent's horn (2026-12-07): the game's trigger and timing (`ai_tactics.gd`, horn
-  `0x79d0a`, `0x80a60`) and its playback `0x80974`: slot 65 of the opponent's own bank `O<car>MB` (table `0x7fa80`
-  by car index), pitch 64 (table `0x7faa8`) times the game's Doppler factor `0x1bcccc00 / (Δd + 0x1bcccc) >> 8`
-  from the change of the distance to the camera (silent in a tick where it jumps by `0x96000` or more), volume by
-  the distance curve, pan by the direction (`CarSound.ai_horn`). Differences: its own mixer channel (16) instead
-  of the game's voice 4, so it never cuts another sound; one honk at a time per opponent (the game: one in the
-  race); read from the code, not emulated. The opponent's engine, wind and tyres: see "Reloaded only" above.
 - No traffic or police; car-to-car crash sounds see "Car-to-car collisions". ABS silences the tyres of a braking axle on every 4th tick (slide amount 0), as in the game.
   With the police the siren is missing too, and its tunnel variant (slots 98 / 100 of `NFS_FMmb`, `0x800a0`).
 

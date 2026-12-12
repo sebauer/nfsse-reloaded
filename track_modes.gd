@@ -3,7 +3,7 @@
 ##
 ## | Reader | What the mode does there |
 ## |---|---|
-## | `0x4008c` (car tick, `0x416b2`) | car flags: `+0x4aa` tunnel = 4, 7, 9, 12, 13; `+0x4ae` = tunnel or 8 (never read); `+0x4c6` = 5, 18; `+0x4ca` = 14, 17; `+0x4ce` = 15, 18. Only the sound reads them (car_sound.gd) |
+## | `0x4008c` (car tick, `0x416b2`) | car flags: `+0x4aa` tunnel = 4, 7, 9, 12, 13; `+0x4ae` = tunnel or 8 (never read); `+0x4c6` = 5, 18; `+0x4ca` = 14, 17; `+0x4ce` = 15, 18. Only the sound reads them (sound_logic.gd) |
 ## | `0x4f736`, `0x4f841`, `0x4ff37` (track drawing) | row of the detail table (data `0xd284`, 20 rows × 32, one per mode) and of table data `0xdc84`: which vertex structure a block is drawn with (tunnel roofs, galleries, grandstands). The converter's glb already holds that geometry |
 ## | `0x5adbc` (rear-view mirror background) | camera segment − 3 in mode 4, 7, 9: the mirror is filled grey (palette entry nearest to 6-bit RGB 32,32,32, `[0x5d5d4]`) instead of the horizon; mode 8: dark green (0,32,0, `[0x5d5b0]`) |
 ## | `0x1d173`, `0x1d293`, `0x1d364` (crash mode, not ported) | the crash walls stand 1 m beyond the barrier with a fence or in mode 5 (`[0xa5c8]`), else 3.25 m (`[0xa5cc]`); mode 4 adds a third plane 7 units along the road normal (a ceiling, assumed) |

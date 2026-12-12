@@ -27,7 +27,8 @@
 ## after it ended (while blocked: a series of short honks with gaps of 0 ... 3 ticks, as in the game). Reloaded limit
 ## (the owner's, 2026-12-08; the game honks without end behind a slow player): a series lasts at most HORN_BURST s (the
 ## running honk is cut there) and ends HORN_END s after its last honk started; then HORN_COOLDOWN s without a honk,
-## whatever happens. `honking` per tick; the sound is main.gd's (CarSound.ai_horn: the opponent bank's slot 65, 0x80974).
+## whatever happens. `honking` per tick; the sound is the opponent's CarSound (Opponent.sound_tick: the opponent
+## bank's slot 65, 0x80974).
 ##
 ## Coordinates of a decision: x = metres along the road's node line from node i0 (the node behind the car), d = metres
 ## right of the node line. Speeds are the car's (m/s); places advance CarModel.POS_SCALE x speed.

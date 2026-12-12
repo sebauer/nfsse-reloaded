@@ -1,5 +1,5 @@
 extends SceneTree
-# CarSound loads the Viper bank (empty string = ok) and a prop hit triggers the one-shot slot 33 on channel 4.
+# CarSound loads the Viper banks (empty string = ok) and a prop hit starts the one-shot slot 33 on the pool.
 func _initialize() -> void:
 	var car := CarModel.new()
 	car.start_in_gear = true
@@ -9,7 +9,6 @@ func _initialize() -> void:
 	snd.car = car
 	print("load: '", snd.load_car("DVIPER"), "'")
 	car.prop_hit = 5
-	snd.last_events.clear()
-	snd._on_tick()
-	print(snd.last_events)
+	snd.tick()
+	print(snd.last_shots, " ", snd.state().keys())
 	quit()

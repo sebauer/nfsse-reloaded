@@ -10,7 +10,7 @@ through the corners.
 - `opponent.gd` (`Opponent`): an opponent in main.gd (`main.opponents`: one for a duel, up to 7 for a single race;
   see "Full field"): its own `CarModel` + `AiDriver` + the car's 3D model
   (`CarMesh`: wheels, steering, suspension, brake lights), its skid marks (`SkidMarks`, as the player's) and its engine,
-  wind, tyre and crash sounds in 3D (`opponent_sound.gd`, docs/PORT_STATUS.md "Sound"; the horn: `CarSound.ai_horn`).
+  wind, tyre, crash and horn sounds in 3D (`car_sound.gd` as an opponent, docs/PORT_STATUS.md "Sound", docs/SOUND.md).
 - `car_collision.gd` (`CarCollision`): car-to-car collisions of every pair of cars, opponents and player alike
   (docs/PORT_STATUS.md "Car-to-car collisions"); main.gd ticks all cars in lockstep for it.
 - `ai_tactics.gd` (`AiTactics`, `AiDriver.rc`): the other cars: following, the right of way, passing, the horn
@@ -1001,9 +1001,10 @@ duel / time trial as before (checked: a duel drive log recorded with the code be
   opponents), read the other AIs' published plans (`rc.peers`, docs/AI_RACECRAFT_DESIGN.md 5) and decide on their own
   tick phase (`rc.phase` = index mod `DECIDE_TICKS`). The horn still reacts to the player only. Rubber band: each
   opponent against the player, as in the duel.
-- Sound and lights: no budget (owner 2026-12-11): every opponent has its engine / wind / tyre / crash voices in 3D
-  (9 `AudioStreamPlayer3D` each, 63 for the field) and real headlight beams with beam shadows within
-  `CarLights.OTHER_SHADOW_DIST` of the camera; its own horn on channel `CarSound.AI_HORN_CH` + k. The positional
+- Sound and lights: no budget (owner 2026-12-11): every opponent has its own `CarSound` (docs/SOUND.md) with its
+  engine / wind / tyre / horn voices and a one-shot pool in 3D (12 `AudioStreamPlayer3D` each, 84 for the field; its
+  horn is its own car's sample) and real headlight beams with beam shadows within
+  `CarLights.OTHER_SHADOW_DIST` of the camera. The positional
   shadow atlas got a finer last quadrant for it (docs/LIGHTING.md 1.5). Maps: the HUD map and the F4 debug map draw
   every car in its race slot's colour (car k = map slot k).
 - Cost (headless, `verify/full_field.gd`, 8 cars, 2026-12-11, Windows Ryzen 9850X3D): physics + AI + collisions 6.2 ms

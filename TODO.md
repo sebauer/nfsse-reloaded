@@ -43,8 +43,9 @@ static reading, not checked by emulation or in the game.
     list (panel) sets the next mode and switches only once the timer is 0, the old Reloaded camera has no crash
     camera; the view key's other columns (`+0x1c` other car, `+0x20` not racing: road cameras 4 ... 7, 9, 12)
     **missing**.
-  - Impact sound (`0x52e40` type 4 = slot 37 / type 2 = slot by impulse × 20, `0x52c38`) is played by car_sound.gd
-    (emulated: `verify/emu/crash.py` impact ticks / impulses, `sound.py oneshots` slot / volume / pan). Left:
+  - Impact sound (`0x52e40` type 4 = slot 37 / type 2 = slot by impulse × 20, `0x52c38`) is played by sound_logic.gd /
+    car_sound.gd (emulated: `verify/emu/crash.py` impact ticks / impulses, the retired `sound.py oneshots` slot / volume /
+    pan). Left:
     slide sound in the crash **approx**.
   - **unconfirmed** in the game: the look of a crash (only emulated).
 - [ ] Slip angle quantisation: very small steering angles (< 1 unit) turn 15-30 % more than in the game.
@@ -420,10 +421,10 @@ static reading, not checked by emulation or in the game.
   full pace, the parked cars on both sides, nobody running into them; the duel's AI pulling over.
 - [ ] Full field: `verify/replay_log.gd` replays only `o0` of a field's drive log (the groups `o1_` ... are logged).
 - [ ] Full field, to check in the game (owner): the start (7 cars launching on the staggered grid, contacts in the
-  first corner), AIs blocking each other, the sound of 7 engines (63 3D voices), the TR1 screenshot at 20 s (the
+  first corner), AIs blocking each other, the sound of 7 opponents (84 3D voices, 12 per opponent, plus the player's 15), the TR1 screenshot at 20 s (the
   check's windowed shot missed the field: frame counting without `--fixed-fps`).
 - [ ] Car-to-car collisions (see Physics), opponent sound (the horn is done 2026-12-07, engine / wind / tyres in 3D
-  2026-12-09: `opponent_sound.gd`, tuning by ear open, see "Sound"; its skid marks 2026-12-09), headlights for more
+  2026-12-09: `car_sound.gd` as an opponent, tuning by ear open, see "Sound"; its skid marks 2026-12-09), headlights for more
   opponents (every opponent since 2026-12-11, the full field), race positions (done 2026-12-11, Stage B: the HUD map's
   arrows and the debug map use the race order).
 - [ ] Driver quality: flights predicted from node data only (stage 1: TR7 595 ... 605 landed off the line; the TR4
@@ -449,7 +450,20 @@ static reading, not checked by emulation or in the game.
   `verify/ai_drive.gd` (crest apex, <= 1.4 m).
 ## Sound
 
-- [x] Tyre squeal pan: the EXE negates `+0x411` (`0x7fd21`), `SKID_PAN_SIGN` = -1; `verify/emu/sound.py` agrees.
+- [x] New sound system (the owner, 2026-12-09: "Altkram rauswerfen"): the game's logic kept (`sound_logic.gd`, frozen by
+  `verify/sound_logic.gd`), the 16-channel mixer replaced by Godot: every car's voices in 3D (the player's too),
+  buses Player / Opponent Engine, Tyres, FX, Ambient, Road Noise (default 70 %, 2026-12-09) with panel sliders and `--vol-<group>=`, tunnel reverb, cabin
+  low-pass, distance low-pass, Doppler, one-shot pool (docs/SOUND.md). The mixer-channel EXE comparisons of
+  `verify/emu/sound.py` were retired with it. Open: **tune by ear** (docs/SOUND.md section 6: levels of the groups,
+  `REF_DISTANCE`, the reverb, the cabin cutoff, voice positions, `OPPONENT_SQUEAL_DB`); nothing of it is
+  heard headless.
+- [x] Cockpit hum (the owner, 2026-12-09: a permanent engine tone ~121 Hz, ~4 dB louder overall than the old build):
+  Godot's inverse distance model boosted the near cockpit voices (+12 dB at 1.47 m for `unit_size` 6) up to `max_db`,
+  and its equal-power pan put a centred voice at -3 dB. Fixed in the output stage (own distance law, +3.01 dB pan law
+  on SFX, voices centred on the driver's ear); measured with the movie writer against main e97f5aa: cockpit
+  -17.2 / -17.4 dB mean, chase far -22.0 / -21.5 dB (docs/SOUND.md section 3 "Output stage"). Open: **by ear**.
+- [x] Tyre squeal pan: the EXE negates `+0x411` (`0x7fd21`), `SKID_PAN_SIGN` = -1; the old `verify/emu/sound.py` agreed.
+  Reloaded: the cockpit front squeal voice moves to that side (`FRONT_SIDE_M`).
 - [x] Landing sound (the author, 2026-12-03: no crash sound after a big landing). The game has a single cue: slot 37
   (one of the crash samples) through `0x52ea8(-1, 4, 1)` from `0x38b44` on the landing tick after more than 10 ticks
   in the air (`+0x401` = -1 after the landing), view car only, distance 1 / angle 0 in every view: full volume,
@@ -458,6 +472,7 @@ static reading, not checked by emulation or in the game.
   **unconfirmed** in the running game (is 37 the "crash sound" the author remembers?).
 - [x] Outside views: distance and angle from the camera (`0x7fb58`, the game's distance estimate) for engine, tyres,
   horn, wall crash; roadside objects and crash impacts use them in every view. Emulated (`sound.py oneshots`).
+  Replaced 2026-12-09 by Godot's 3D listener at the camera (docs/SOUND.md).
 - [x] Sign hit, wall crash, landing, crash-mode impact: slot, volume and pan as `0x52d2c` / `0x52c38` (`sound.py oneshots`).
 - [x] Track-section sounds, the whole of `0x53338` (node mode -> car flags `0x4008c`): tunnels wind +20 / pitch 94,
   no outside-view damping; bridges swinging wind pitch; roadside loop slot 62 on channel 11 (left 14 / 17, right
@@ -470,17 +485,19 @@ static reading, not checked by emulation or in the game.
 - [ ] Police siren (slot 98 on voice 9) and its tunnel variant (slot 100 on voice 11 every 4 ticks while the view car
   is in a tunnel, `0x80533`), `0x530b0` (slot 97) **missing** with the police.
 - [ ] Opponent and traffic voices, car-to-car crash sounds (`0x1c769`) **missing**. The opponent's engine, wind and
-  tyres are done Reloaded-style (2026-12-09, `opponent_sound.gd`: the car's own bank as the player's, 3D with
-  Doppler; docs/PORT_STATUS.md "Sound"), its crash sounds too (2026-12-09: wall, roadside object, landing, crash-mode
-  impacts from its own tick flags, the player's slots; a pool of 4 one-shot voices). Open: tune by ear in the game
-  (constant block at the top: `UNIT_SIZE` / `MAX_DB` / `VOLUME_DB` for 5 m loud, 150 m faint, the Doppler strength,
-  the wind on / off, `SQUEAL_DB` (-6 dB, the squeal was too loud), `CRASH_VOICES`); traffic.
+  tyres are done Reloaded-style (2026-12-09, `car_sound.gd` as an opponent: the car's own bank as the player's, 3D
+  with Doppler; docs/PORT_STATUS.md "Sound"), its crash sounds and horn too (wall, roadside object, landing,
+  crash-mode impacts from its own tick flags, the player's slots; a one-shot pool); every opponent of the full field
+  has its own set (2026-12-11). Open: tune by ear in the game (docs/SOUND.md section 6, the Opponent sliders; main's
+  5e7c3de "carry further with distance", made for the old `opponent_sound.gd` before the merge, was not carried over:
+  the new distance law is shared with the player's car; whether far opponents need to carry further is part of the
+  tuning); traffic.
 - [ ] Sound of the bonus car TRAFC is rendered very oddly (the author, 2026-12-04; the bonus car, NOT the traffic vehicles): check how its engine sound is played (BNK/bank, pitch, volume, rpm mapping, slots/voices) against the EXE and the other cars, and fix.
 - [x] AL3: the sound for driving through the snow at the roadside is missing (the author, 2026-12-07). Cause: the AL3
   branch of `0x3f364` never writes the traction flag of surface entry 2 (all snow nodes use it); the table is BSS, so
   the flag is 0 only in the first race after the start and 1 after a race on any other track. The port took 0; now 1
   (`car_model.gd` `shoulder_surface`): gravel tyre slots 38 / 40 and cockpit shake in the snow, grip unchanged.
-- [ ] Mixer: linear amplitude vs volume **approx**; pan 0 = left follows from the game's geometry, not from the mixer.
+- [ ] Loudness of a logic volume: played as linear amplitude **approx** (the game's mixer curve is not confirmed).
 
 ## Views and graphics
 
@@ -746,7 +763,7 @@ static reading, not checked by emulation or in the game.
 - [ ] Car lights follow-ups: (1) DONE 2026-12-11 for the full field (owner: no budget): every opponent has real headlight spots (`Opponent.lights`, beam shadows within `OTHER_SHADOW_DIST` of the camera; atlas quadrant 3 back to 64 cells, docs/LIGHTING.md 1.5); open for traffic: a budget there (`setup(mesh, false)`: glow and rear light only); (2) coronas (billboard halos) for far headlights / tail lights, bloom alone gives a few pixels at 200 m; (3) traffic / cop models need lamp positions in `lights/cars.json` (no material maps: overrides by UV or position); (4) tune in the game: `HEAD_ROAD` (short tunnels: Auto by time since 2026-12-07); the segment steps over crests, glaring banks / barriers and the hot spot on white lines are fixed 2026-12-06 (track shader `light()` for the headlights: incidence floor `HEAD_K`, cap `HEAD_CAP`, knee `HEAD_WHITE`, docs/LIGHTING.md 1.8): to be checked in the game.
 - [x] Headlights Auto like a real car, CY2 big tunnel darker with brighter lamps (the author, 2026-12-07; DONE 2026-12-07, to be checked by the author in the game; docs/LIGHTING.md 1.1.1, 1.8, 2.6, 3.3): Auto switches on after `HEAD_AUTO_ON_S` 0.5 s on tunnel nodes (any length), off after `HEAD_AUTO_OFF_S` 0.5 s in the open (both 1 s / 2 s at first, shortened by the author the same day), fade `HEAD_AUTO_FADE_S` 0.2 s, by the car's segment and game time, a start in a tunnel on at once (`verify/head_auto.gd`); CY2 `LIGHT_SCENE` `"tunnel_ambient"` 0.5 (new per-track field) and the wall lamps of the 1058 m tunnel class `tunnel_wall` with file gain 2.5 (`lights/tunnels_CY2.json`): first guesses, tune in the game (drive CY2 330-380, the underpasses 1244 / 1340, the big tunnel 592-767; at seg 717 the change is modest); `verify/track_lights.gd` expects car shadows only where a light reaches the threshold. Both delays are live panel sliders since 2026-12-08: "Headlights on delay" / "Headlights off delay" (`CarLights.head_on_delay` / `head_off_delay`, 0 ... 3 s, `--headlightondelay=<s>` / `--headlightoffdelay=<s>`).
 - [x] Headlights Auto also in CL3's forest (DONE 2026-12-07, to be checked by the author in the game: drive CL3 428-635): `CarLights.car_in_tunnel` also counts node mode 8 (forest roof, `TrackModes.COVERED_EXTRA`; only CL3 has it, nodes 428-635, 1241 m), same delays; only Auto's switch, the car's tunnel look, tunnel amount / weights / depths, pool lights and mirror stay on the tunnel modes (docs/LIGHTING.md 1.8; `verify/head_auto.gd` section 3).
-- [ ] Forest ambient sounds (the author, 2026-12-04): when driving through forests, fade in fitting ambient sounds (birds, wind in the trees, rustling). Reloaded-only extension (the game has none), switchable and part of the sound optimisation below. Trigger: node mode 8 (forest roof, the redwoods of CL3, see `track_modes.gd`) and, where the glb/props show dense trees, maybe other stretches; fade in/out like the tunnel sounds (`smooth_tunnel` logic in `car_sound.gd`). Needs own sound material (no EA files in the repo, so own or freely licensed samples under the project licence); maybe different beds per track (redwoods vs. palms).
+- [ ] Forest ambient sounds (the author, 2026-12-04): when driving through forests, fade in fitting ambient sounds (birds, wind in the trees, rustling). Reloaded-only extension (the game has none), switchable and part of the sound optimisation below. Trigger: node mode 8 (forest roof, the redwoods of CL3, see `track_modes.gd`) and, where the glb/props show dense trees, maybe other stretches; fade in/out like the tunnel sounds (`smooth_tunnel` logic in `sound_logic.gd`; a voice on the Ambient bus, docs/SOUND.md). Needs own sound material (no EA files in the repo, so own or freely licensed samples under the project licence); maybe different beds per track (redwoods vs. palms).
 - [x] HUD drawn cleanly (2026-12-09, `hud.gd`, `hud_map_board.gdshader`, docs/PORT_STATUS.md "Game HUD"; to be checked by the
   author in the game): map with smooth scrolling and turning, a round antialiased road through every node, own dots, arrows
   and board; top bar with own lines and text (Copperplate CC Bold, OFL 1.1), only the icons are still the game's
@@ -803,10 +820,15 @@ static reading, not checked by emulation or in the game.
   vs outside), smoother loops (crossfades, no clicks at sample ends), resampling/pitch quality (Godot's filter vs
   the game's mixer), and a loudness balance between engine, tyres, wind and crash sounds. Needs the tunnel/bridge
   wind port first (see the wind sound item) and the node modes (`track_modes.gd`). Keep the game-faithful values
-  available as a switch ("original sound") so verify/emu/sound.py stays meaningful.
+  available as a switch ("original sound") so verify/emu/sound.py stays meaningful. Superseded in part 2026-12-09
+  (docs/SOUND.md): no "original sound" switch any more (the owner's decision: the game's mixer is gone, its logic is
+  kept and frozen by `verify/sound_logic.gd`); done: tunnel reverb (one reverb on the SFX bus, faded by the tunnel
+  flag; not yet per tunnel type / length), distance low-pass, Doppler for every car, 3D panning, cabin low-pass,
+  group sliders for the loudness balance. Open: reverb by node mode / tunnel length and under bridges, occlusion,
+  a better volume curve, smoother loops.
   - [x] Tunnel fades (2026-12-03): "Smooth tunnel sound" (game panel, default on, fade time slider, default
     0.25 s): wind volume / pitch crossfade at the portals, TR6 slot 80 faded in / out; off = the game's values
-    (`car_sound.gd` `smooth_tunnel`, `verify/tunnel_fade.gd`). Not heard in the running sandbox yet. Police
+    (`sound_logic.gd` `smooth_tunnel`, `verify/tunnel_fade.gd`). Not heard in the running sandbox yet. Police
     siren tunnel variant: not ported, no fade.
 
 - [ ] Nicer cockpit needles: today flat tapered quads like the game (`0x2fc40`, colour/width table `0xea710`).

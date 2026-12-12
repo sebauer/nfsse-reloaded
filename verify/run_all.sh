@@ -7,7 +7,7 @@
 #   car material maps (materials/<CAR>.json valid and complete for every exported car, "Car materials" switch),
 #   chase camera between ticks (no 30 Hz jitter, look back rigid in the car frame),
 #   crash camera (crash: mode 13 and back through 10, view key refused meanwhile; a clean AL1 drive never switches),
-#   tunnel sound fade (Reloaded only, needs tracks AL3 and TR6: off = the game's hard switch, on = ramps),
+#   tunnel sound fade (Reloaded only, needs tracks AL3 and TR6: off = the game's hard switch, on = ramps; the tunnel reverb's wet level),
 #   animated props (every track with <T>_anim.json from toolkit/nfsse/fam.py anim: frames loaded, frame by the clock),
 #   AI driver (ai_drive.gd: AL1 to the stop past the finish and one lap of TR1, crest checks on AL1 / AL2; no NaN, few wall ticks, no recovery),
 #   start grid and AI start (ai_start.gd: grid places against the EXE's table; 8 cars on AL1 / CY1 / TR1 / TR3 with the countdown: wheel straight at green, few reversals, launch time, no walls),
@@ -27,11 +27,15 @@
 #   race setup popup (race_setup.gd, on the test ground and on AL1: Duel creates the opponent, strength / rubber band
 #   changes keep it, Time trial removes it, Cancel Race ends the race simulation; a stepped Single race load: nothing ticks before all 7 are loaded),
 #   opponent sound (opponent_sound.gd: every racer's bank loads, engine crossfade, squeal; the crash
-#   sounds' slots from hand-set flags, the squeal's SQUEAL_DB; on AL1 the opponent's 3D
-#   voices run and main.gd's camera is the listener with Doppler tracking).
+#   sounds' slots from hand-set flags, the one-shot pool, OPPONENT_SQUEAL_DB, the horn; on AL1 the opponent's and the
+#   player's 3D voices run on their buses and main.gd's camera is the listener with Doppler tracking),
+#   sound logic (sound_logic.gd: the per-tick targets of the game's sound logic on an AL1 drive, TR6 / TR7 sweeps and an
+#   opponent against verify/sound_logic_ref.txt, recorded from the old mixer port),
+#   sound mixer (sound_mixer.gd: bus layout, a group at 0 % muted, 50 / 200 % = -6 / +6 dB, cabin low-pass, tunnel reverb
+#   on AL1, the panel's group sliders and Reset, --vol-ambient=50).
 #   ai_drive / ai_start / ai_line FAIL (with a "SKIP ... (missing ...)" line) when a track or car they need is not exported.
 #   --emu (or automatically when the venv verify/emu/out/venv exists and NFS.EXE is found):
-#   the EXE comparisons scen.py, jumps.py --cases, drive_keys.py, gearbox.py, nitro.py, aids.py, crash.py and sound.py oneshots ambient,
+#   the EXE comparisons scen.py, jumps.py --cases, drive_keys.py, gearbox.py, nitro.py, aids.py and crash.py,
 #   printed for reading (no PASS / FAIL),
 #   and start_lights.py (start lights, shift keys and clock format of the EXE against race_start.gd's values; prints PASS / FAIL),
 #   prop_anim.py (frame choice of the animated props in the EXE against the rule main.gd uses; prints PASS / FAIL),
@@ -80,6 +84,8 @@ run ai_spin.gd --check
 run race_setup.gd
 run race_setup.gd --track=AL1
 run opponent_sound.gd --track=AL1 --opponent=DVIPER --cam=0
+[ -e "$ROOT/tracks/TR6/TR6_road.json" ] && [ -e "$ROOT/tracks/TR7/TR7_road.json" ] && run sound_logic.gd
+run sound_mixer.gd --vol-ambient=50
 if [ "$1" = "--emu" ] || { [ -x "$PYTHON" ] && [ -e "$NFSSE_GAME/NFS.EXE" ]; }; then
 	echo "--- EXE comparisons (largest differences; read, no PASS / FAIL)"
 	cd "$HERE/emu" || exit 2
@@ -90,7 +96,6 @@ if [ "$1" = "--emu" ] || { [ -x "$PYTHON" ] && [ -e "$NFSSE_GAME/NFS.EXE" ]; }; 
 	"$PYTHON" nitro.py
 	"$PYTHON" aids.py
 	"$PYTHON" crash.py
-	"$PYTHON" sound.py oneshots ambient
 	"$PYTHON" start_lights.py | tail -1
 	"$PYTHON" prop_anim.py | tail -1
 	"$PYTHON" crash_cam.py | tail -1

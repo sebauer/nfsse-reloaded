@@ -1,11 +1,13 @@
 extends SceneTree
-# Tunnel sound fade (Reloaded only, car_sound.gd smooth_tunnel). The car is moved one segment per tick through the
+# Tunnel sound fade (Reloaded only, sound_logic.gd smooth_tunnel) and the tunnel reverb (sound_buses.gd). The car is moved one segment per tick through the
 # first tunnel of a track at a fixed speed, one sound pass per tick, with the fade off (the game) and on.
-# 1. Wind (channel 5) on --track (default AL3): off = the game's hard switch in one tick at each portal; on = volume
+# 1. Wind (slot 41) on --track (default AL3): off = the game's hard switch in one tick at each portal; on = volume
 #    and pitch ramp over the fade time, equal to the game's values outside the ramps.
 # 2. TR6 tunnel one-shot (slot 80, rand() fed so that it starts on the first and on the last tunnel tick): off = full
 #    volume at once, the late one plays on after the exit; on = the first ramps up with the fade, the late one fades
 #    out after the exit and is stopped when the fade is over.
+# 3. The tunnel reverb on the SFX bus (headless: the effect's values): dry (disabled) on the open road before the
+#    tunnel, rising at the entrance, the full wet level REVERB_WET from REVERB_FADE into the tunnel on, falling after the exit.
 # --track=AL3 --speed=30 (m/s, car +0x70) --fade=0.25 --check (expects tunnels longer than the fade, as AL3's first
 # one, 24 segments, and TR6's)
 func _initialize() -> void:
@@ -57,7 +59,16 @@ func _wind(track: String, speed: float, fade: float, fade_ticks: int, pad: int) 
 	print(line.strip_edges())
 	print("off: %d hard steps; on: %d ticks fading in, %d fading out (expected %d each), largest step %d" %
 			[jumps_off, ramp_in, ramp_out, fade_ticks, max_step_on])
-	return jumps_off == 2 and ramp_in == fade_ticks and ramp_out == fade_ticks and max_step_on < 10
+	# the reverb: index of the first tunnel tick, of the first tick after it
+	var t0 := segs.find(tn[0]); var t1 := segs.find(tn[1] + 1)
+	var full := ceili(CarSound.REVERB_FADE * CarModel.TICK)
+	var rev_ok: bool = on[0][2] == 0.0 and t1 - t0 > full
+	for i in range(t0, t0 + full): rev_ok = rev_ok and on[i][2] > 0.0 and on[i][2] <= on[i + 1][2]
+	for i in range(t0 + full, t1): rev_ok = rev_ok and is_equal_approx(on[i][2], SoundBuses.REVERB_WET)
+	for i in range(t1, segs.size()): rev_ok = rev_ok and on[i][2] < on[i - 1][2]
+	print("reverb wet: open road %.2f, entrance tick %.3f, deep %.2f (REVERB_WET %.2f), exit +1 tick %.3f, last %.3f: %s" % [
+		on[0][2], on[t0][2], on[t0 + full][2], SoundBuses.REVERB_WET, on[t1][2], on[segs.size() - 1][2], "ok" if rev_ok else "NO"])
+	return jumps_off == 2 and ramp_in == fade_ticks and ramp_out == fade_ticks and max_step_on < 10 and rev_ok
 
 func _tr6_shot(speed: float, fade: float, fade_ticks: int, pad: int) -> bool:
 	var road := TrackRoad.load_json("res://tracks/TR6/TR6_road.json")
@@ -92,7 +103,7 @@ func _tr6_shot(speed: float, fade: float, fade_ticks: int, pad: int) -> bool:
 			[full, "yes" if ok else "NO"])
 	return ok
 
-## Per tick [wind [volume, pitch], slot 80 volume or -1], the car on segment segs[i] in tick i. shots: segments on
+## Per tick [wind [volume, pitch], slot 80 volume or -1, reverb wet], the car on segment segs[i] in tick i. shots: segments on
 ## which rand() is fed so that the TR6 tunnel one-shot starts (volume 126, centred), else so that it does not.
 func _run(road: TrackRoad, segs: Array, speed: float, smooth: bool, fade: float, shots: Array) -> Array:
 	var car := CarModel.new()
@@ -104,18 +115,14 @@ func _run(road: TrackRoad, segs: Array, speed: float, smooth: bool, fade: float,
 	var err := snd.load_car("DVIPER")
 	if err != "": print("ERROR: ", err); quit(1)
 	for k: int in snd.slots: snd.slots[k].meta["detune_random"] = 0      # fixed one-shot length
-	snd.in_car = true; snd.fx_volume = 127
-	snd.smooth_tunnel = smooth; snd.tunnel_fade = fade
+	snd.in_car = true
+	snd.logic.smooth_tunnel = smooth; snd.logic.tunnel_fade = fade
 	var out := []
 	for s: int in segs:
 		car.segment = s; car.speed_est = speed; car.surface = 0
-		snd.rand_feed = [0xffff, 0x8000, 0 if s in shots else 0xffff]
-		snd._on_tick()
-		var c: CarSound.Channel = snd.channels[CarSound.CH_WIND]
-		var shot := -1
-		for k: int in snd.channels:
-			var ch: CarSound.Channel = snd.channels[k]
-			if ch.slot == CarSound.SLOT_TUNNEL_TR6 and ch.active(): shot = ch.vol
-		out.append([Vector2i(c.vol, c.pitch), shot])
+		snd.logic.rand_feed = [0xffff, 0x8000, 0 if s in shots else 0xffff]
+		snd.tick()
+		var shot := snd.tunnel_shot.vol if snd.tunnel_shot.slot == SoundLogic.SLOT_TUNNEL_TR6 else -1
+		out.append([Vector2i(snd.wind.vol, snd.wind.pitch), shot, SoundBuses.reverb_wet_now()])
 	snd.queue_free()
 	return out
