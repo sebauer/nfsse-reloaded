@@ -483,7 +483,15 @@ back (the tactics' `_let_go` ends a path through `rc_jump`) and `STUCK_BLOCKED` 
    logs. This is the stage that decides whether the concept holds.
 3. **Blocked road.** The prices for contact and gravel, push, back-up. *Deferred (owner, 2026-12-10).*
 4. **Defending.** Rival and cover.
-5. **Eight cars.** Published plans, staggered decisions, the CPU budget measured in a real race.
+5. **Eight cars.** Published plans, staggered decisions, the CPU budget measured in a real race. *Built 2026-12-11*
+   (the full field, docs/AI_DRIVER.md "Full field"): `phase` (k mod `DECIDE_TICKS` per opponent), `peers` and the
+   published plan (`pub_f` / `pub_d` / `pub_v`: the taken candidate's model steps; `_from_plan` predicts a seen AI by
+   it, shifted to where it is seen, up to `PUB_MAX_AGE` 15 ticks old). Measured (`verify/full_field.gd`, 8 cars, every
+   car an AI): AL1 to the finish all 8 finish within 7.3 s of each other, 0 ... 1 wall ticks, 5 contact ticks, no
+   crash, no recovery; TR1 one lap within 3.2 s, 39 resting contact ticks (impulse <= 0.4) between two cars; the
+   decisions 1.4 ms each (more cars in reach than with one), 2.5 per tick, 3.5 ms per tick for all, 6.2 ... 6.5 ms per
+   tick with physics and collisions. Not judged yet: whether the plans make a difference in the outcomes (no A/B run
+   against the prediction alone), and the CPU budget (13 ms per drawn frame at 60 FPS is too much; see TODO.md).
 6. **Traffic and oncoming cars** (hard kind, `keep_lane`). Police after that.
 
 **Tests.** Checks assert outcomes only (passed within x s, contacts, shoulder ticks, time lost against the same run

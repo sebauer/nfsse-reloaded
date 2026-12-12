@@ -1,5 +1,6 @@
 ## "Configure Race…" popup (game panel button, `--racesetup` opens it at startup): a shortcut to start a test race.
-## Mode Time trial (no opponent) or Duel (one AI opponent, opponent.gd), track and variant, player car, opponent car
+## Mode Time trial (no opponent), Duel (one AI opponent, opponent.gd) or Single race (7 AI opponents: the other 7 cars,
+## main.gd set_field, on the game's staggered grid), track and variant, player car, opponent car (Duel)
 ## and strength (AiDriver.strength), rubber band on / off (AiDriver.rubber), defending on / off (AiTactics.defend; not in the tactics yet). "Start race" applies it through main.gd's own handlers (the panel stays in sync),
 ## turns the race simulation on and restarts at the start with the countdown; the panel's "Cancel Race" (end_race)
 ## switches the race simulation off and removes the opponent (free driving). Nothing else: no results, laps or positions.
@@ -10,7 +11,7 @@ extends PopupPanel
 const STRENGTH_DEFAULT := AiDriver.STRENGTH_DEFAULT
 
 var main: Node                     # main.gd
-var mode_select: OptionButton      # 0 = Time trial, 1 = Duel
+var mode_select: OptionButton      # 0 = Time trial, 1 = Duel, 2 = Single race
 var track_select: OptionButton     # main's list: test ground, then main.track_names
 var variant_select: OptionButton
 var variant_codes: Array[String] = []
@@ -33,6 +34,7 @@ func _init(main_: Node) -> void:
 	box.add_child(head)
 	mode_select = _option(box, "Mode")
 	mode_select.add_item("Time trial (no opponent)"); mode_select.add_item("Duel (one opponent)")
+	mode_select.add_item("Single race (7 opponents)")
 	mode_select.item_selected.connect(func(_i: int) -> void: _update_enabled())
 	track_select = _option(box, "Track")
 	track_select.item_selected.connect(func(i: int) -> void: _fill_variants(i, ""))
@@ -49,7 +51,7 @@ func _init(main_: Node) -> void:
 	box.add_child(strength_slider)
 	rubber_check = CheckBox.new(); rubber_check.text = "Rubber band"; rubber_check.focus_mode = Control.FOCUS_NONE
 	rubber_check.button_pressed = true
-	rubber_check.tooltip_text = "The opponent holds back when far ahead and catches up when far behind (AiDriver rubber band)"
+	rubber_check.tooltip_text = "The opponents hold back when far ahead and catch up when far behind (AiDriver rubber band, each against you)"
 	box.add_child(rubber_check)
 	defend_check = CheckBox.new(); defend_check.text = "Opponent defends"; defend_check.focus_mode = Control.FOCUS_NONE
 	defend_check.button_pressed = AiTactics.DEFEND_DEFAULT
@@ -88,7 +90,7 @@ func open() -> void:
 		car_select.add_item(f.get_basename()); opp_select.add_item(f.get_basename())
 	car_select.select(main.car_select.selected)
 	var opp: Opponent = main.opponent
-	mode_select.select(1 if opp != null else 0)
+	mode_select.select(0 if opp == null else (2 if main.opponents.size() > 1 else 1))
 	var oi: int = main.car_files.find(opp.car_id + ".json") if opp != null else -1
 	opp_select.select(oi if oi >= 0 else main.car_select.selected)
 	strength_slider.value = opp.strength if opp != null else main.next_strength   # the panel's (default STRENGTH_DEFAULT)
@@ -110,22 +112,27 @@ func _fill_variants(track_i: int, current: String) -> void:
 
 func _update_enabled() -> void:
 	var duel := mode_select.selected == 1
-	opp_select.disabled = not duel; strength_slider.editable = duel; rubber_check.disabled = not duel
-	defend_check.disabled = not duel
-	strength_label.modulate.a = 1.0 if duel else 0.5
+	var ai := mode_select.selected != 0                      # Duel or Single race: strength, rubber band, defend
+	opp_select.disabled = not duel; strength_slider.editable = ai; rubber_check.disabled = not ai
+	defend_check.disabled = not ai
+	strength_label.modulate.a = 1.0 if ai else 0.5
 
 func _selection() -> Dictionary:
 	var oi := opp_select.selected
 	return {"track": track_select.selected, "variant": variant_codes[maxi(variant_select.selected, 0)],
 		"car": car_select.selected, "opponent": main.car_files[oi].get_basename() if mode_select.selected == 1 and oi >= 0 else "",
+		"field": mode_select.selected == 2,
 		"strength": strength_slider.value, "rubber": rubber_check.button_pressed, "defend": defend_check.button_pressed}
 
 ## Starts a race: `sel` = {track: index into main's track list (0 = test ground), variant: "" | "T" | "R", car: index
-## into main.car_files, opponent: car id ("" = time trial), strength: AiDriver.strength, rubber: rubber band on (default
-## true), defend: the opponent defends (default AiTactics.DEFEND_DEFAULT)}. Through main's handlers.
+## into main.car_files, opponent: car id ("" = time trial), field: a single race (true: the 7 cars other than the
+## player's, main.field_cars; `opponent` ignored), strength: AiDriver.strength (every opponent), rubber: rubber band on
+## (default true), defend: the opponents defend (default AiTactics.DEFEND_DEFAULT)}. Through main's handlers.
 func apply(sel: Dictionary) -> void:
 	var opp: Opponent = main.opponent
-	if opp != null and opp.car_id != sel.get("opponent", ""): main.set_opponent("", 0.0)   # not reloaded with the track
+	var field: bool = sel.get("field", false)
+	if opp != null and (field != (main.opponents.size() > 1) or (not field and opp.car_id != sel.get("opponent", ""))):
+		main.set_opponent("", 0.0)                            # not reloaded with the track
 	var ti: int = sel.get("track", main.track_select.selected)
 	var v: String = sel.get("variant", main.variant)
 	if ti != main.track_select.selected or v != main.variant:
@@ -134,11 +141,15 @@ func apply(sel: Dictionary) -> void:
 	var ci: int = sel.get("car", main.car_select.selected)
 	if ci >= 0 and ci != main.car_select.selected:
 		main.car_select.select(ci); main._on_car_selected(ci)
-	main.set_opponent(sel.get("opponent", ""), sel.get("strength", STRENGTH_DEFAULT), sel.get("rubber", true),
-		sel.get("defend", AiTactics.DEFEND_DEFAULT))
+	if field:
+		main.set_field(main.field_cars(), sel.get("strength", STRENGTH_DEFAULT), sel.get("rubber", true),
+			sel.get("defend", AiTactics.DEFEND_DEFAULT))
+	else:
+		main.set_opponent(sel.get("opponent", ""), sel.get("strength", STRENGTH_DEFAULT), sel.get("rubber", true),
+			sel.get("defend", AiTactics.DEFEND_DEFAULT))
 	main.set_race(true)                                       # race simulation on: back to the start, countdown
 
-## Back to free driving: race simulation off, no opponent.
+## Back to free driving: race simulation off, no opponents.
 func end_race() -> void:
 	main.set_opponent("", 0.0)
 	main.set_race(false)

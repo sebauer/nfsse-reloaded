@@ -378,12 +378,33 @@ static reading, not checked by emulation or in the game.
 - [ ] To check in the game (owner): the start with `--race` on AL/CL (opponent in the left lane), CY (inner lane,
   its line merges towards the player's lane: contacts likely if the player starts slowly), TR3 (outer left lane);
   the merge after a contact (`REJOIN_*` in ai_driver.gd: budget 2 m/s², 3 ticks following the car after contact).
-- [ ] Stage 3: more opponents and the staggered grid of more racers (awareness of the other cars: the tactics,
-  docs/AI_RACECRAFT_DESIGN.md; `rc.others` takes a list, so feed it every racer)
-  (`TrackRoad.grid_node(slot, racers)`, the slot order per race type in toolkit docs/EXE.md "Start grid").
+- [ ] Stage 3: more opponents and the staggered grid of more racers. Step A (full field) DONE 2026-12-11
+  (docs/AI_DRIVER.md "Full field"): `main.opponents` (up to 7; `--field`, `--opponents=`, race setup "Single race"),
+  the EXE's single race grid (slots 7, 6, 2, 3, 4, 5, 1, 0, node 32 − 2 × slot), collisions of every pair, every AI
+  sees every racer and reads the other AIs' published plans on staggered decision ticks, every opponent with full
+  sound, horn and headlights, every car on the HUD and debug maps; `verify/full_field.gd` (not in run_all.sh, about
+  70 s). 0 / 1 opponent unchanged (a duel log replays EXACT). Left: race positions, results and standings (step B),
+  the tournament's grid (by points) and the driver records by slot (A ... H, `+0x33c` lane offsets).
+- [ ] Full field: CPU. 8 cars cost 6.2 ... 6.5 ms per physics tick headless (tactics decisions 3.5 ms of it: 2.5 per tick
+  at 1.4 ms), about 13 ms per drawn frame at 60 FPS: frame drops likely. Ideas: decisions of far cars less often
+  (`DECIDE_TICKS` by distance to the camera or the player), the perception's sight checks, threads. GPU cost of 16
+  headlight spots with beam shadows not measured (in the game: FPS at the start of a night race, TR3 / CL1 T).
+- [ ] Full field: load time. The first single race on a track costs about 26 s (AL1; per car calibration 0.4 s, line
+  + profile 1.1 ... 1.5 s, rubber band profiles 1.5 ... 2 s; cached afterwards). Ideas: build the 7 drivers on worker
+  threads, a progress note, cache the profiles on disk.
+- [x] Full field: finish (owner 2026-12-11, the field stood still before CL1's line behind the finished cars): cars past
+  the line are no obstacle for an AI before its own line; past the line each AI pulls over to the side with fewer
+  finished cars and parks 255 m past the line less 10 m per car on that side (docs/AI_DRIVER.md "Finish (open roads)";
+  `verify/full_field.gd` CL1). The duel changes past the AI's line (it parks at 255 m).
+- [ ] To check in the game (owner): the finish of a single race on an open road (CL1): the field through the line at
+  full pace, the parked cars on both sides, nobody running into them; the duel's AI pulling over.
+- [ ] Full field: `verify/replay_log.gd` replays only `o0` of a field's drive log (the groups `o1_` ... are logged).
+- [ ] Full field, to check in the game (owner): the start (7 cars launching on the staggered grid, contacts in the
+  first corner), AIs blocking each other, the sound of 7 engines (63 3D voices), the TR1 screenshot at 20 s (the
+  check's windowed shot missed the field: frame counting without `--fixed-fps`).
 - [ ] Car-to-car collisions (see Physics), opponent sound (the horn is done 2026-12-07, engine / wind / tyres in 3D
   2026-12-09: `opponent_sound.gd`, tuning by ear open, see "Sound"; its skid marks 2026-12-09), headlights for more
-  opponents (the one opponent has them since 2026-12-09; see the car lights follow-ups), race positions (the HUD map's opponent dot / arrows are done
+  opponents (every opponent since 2026-12-11, the full field), race positions (the HUD map's opponent dot / arrows are done
   2026-12-07; its ahead / behind is road progress until race positions exist).
 - [ ] Driver quality: flights predicted from node data only (stage 1: TR7 595 ... 605 landed off the line; the TR4
   node 436 slope glitch caps one node at 55 m/s). Minimum curvature is not minimum time (no late apex). Low-speed lateral limit underestimated
@@ -702,7 +723,7 @@ static reading, not checked by emulation or in the game.
   texture brightness; first find which materials / descriptions are affected (screenshots at night: TR3, other
   birch / aspen / white-trunk props), check that real reflectors and lit signs keep their look, and note it in
   docs/LIGHTING.md.
-- [ ] Car lights follow-ups: (1) real headlight spots for the nearest 2-3 AI cars once more opponents / traffic exist (the one opponent has them since 2026-12-09: `Opponent.lights`, beam shadows only within `OTHER_SHADOW_DIST` of the camera; atlas has room: 2 cells per car), all other cars `setup(mesh, false)` (glow and rear light only, no shadows); (2) coronas (billboard halos) for far headlights / tail lights, bloom alone gives a few pixels at 200 m; (3) traffic / cop models need lamp positions in `lights/cars.json` (no material maps: overrides by UV or position); (4) tune in the game: `HEAD_ROAD` (short tunnels: Auto by time since 2026-12-07); the segment steps over crests, glaring banks / barriers and the hot spot on white lines are fixed 2026-12-06 (track shader `light()` for the headlights: incidence floor `HEAD_K`, cap `HEAD_CAP`, knee `HEAD_WHITE`, docs/LIGHTING.md 1.8): to be checked in the game.
+- [ ] Car lights follow-ups: (1) DONE 2026-12-11 for the full field (owner: no budget): every opponent has real headlight spots (`Opponent.lights`, beam shadows within `OTHER_SHADOW_DIST` of the camera; atlas quadrant 3 back to 64 cells, docs/LIGHTING.md 1.5); open for traffic: a budget there (`setup(mesh, false)`: glow and rear light only); (2) coronas (billboard halos) for far headlights / tail lights, bloom alone gives a few pixels at 200 m; (3) traffic / cop models need lamp positions in `lights/cars.json` (no material maps: overrides by UV or position); (4) tune in the game: `HEAD_ROAD` (short tunnels: Auto by time since 2026-12-07); the segment steps over crests, glaring banks / barriers and the hot spot on white lines are fixed 2026-12-06 (track shader `light()` for the headlights: incidence floor `HEAD_K`, cap `HEAD_CAP`, knee `HEAD_WHITE`, docs/LIGHTING.md 1.8): to be checked in the game.
 - [x] Headlights Auto like a real car, CY2 big tunnel darker with brighter lamps (the author, 2026-12-07; DONE 2026-12-07, to be checked by the author in the game; docs/LIGHTING.md 1.1.1, 1.8, 2.6, 3.3): Auto switches on after `HEAD_AUTO_ON_S` 0.5 s on tunnel nodes (any length), off after `HEAD_AUTO_OFF_S` 0.5 s in the open (both 1 s / 2 s at first, shortened by the author the same day), fade `HEAD_AUTO_FADE_S` 0.2 s, by the car's segment and game time, a start in a tunnel on at once (`verify/head_auto.gd`); CY2 `LIGHT_SCENE` `"tunnel_ambient"` 0.5 (new per-track field) and the wall lamps of the 1058 m tunnel class `tunnel_wall` with file gain 2.5 (`lights/tunnels_CY2.json`): first guesses, tune in the game (drive CY2 330-380, the underpasses 1244 / 1340, the big tunnel 592-767; at seg 717 the change is modest); `verify/track_lights.gd` expects car shadows only where a light reaches the threshold. Both delays are live panel sliders since 2026-12-08: "Headlights on delay" / "Headlights off delay" (`CarLights.head_on_delay` / `head_off_delay`, 0 ... 3 s, `--headlightondelay=<s>` / `--headlightoffdelay=<s>`).
 - [x] Headlights Auto also in CL3's forest (DONE 2026-12-07, to be checked by the author in the game: drive CL3 428-635): `CarLights.car_in_tunnel` also counts node mode 8 (forest roof, `TrackModes.COVERED_EXTRA`; only CL3 has it, nodes 428-635, 1241 m), same delays; only Auto's switch, the car's tunnel look, tunnel amount / weights / depths, pool lights and mirror stay on the tunnel modes (docs/LIGHTING.md 1.8; `verify/head_auto.gd` section 3).
 - [ ] Forest ambient sounds (the author, 2026-12-04): when driving through forests, fade in fitting ambient sounds (birds, wind in the trees, rustling). Reloaded-only extension (the game has none), switchable and part of the sound optimisation below. Trigger: node mode 8 (forest roof, the redwoods of CL3, see `track_modes.gd`) and, where the glb/props show dense trees, maybe other stretches; fade in/out like the tunnel sounds (`smooth_tunnel` logic in `car_sound.gd`). Needs own sound material (no EA files in the repo, so own or freely licensed samples under the project licence); maybe different beds per track (redwoods vs. palms).

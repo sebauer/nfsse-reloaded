@@ -631,18 +631,20 @@ func _horn(dist: int, angle: int) -> void:
 ## where that change is 9.375 m or more; volume = the distance volume (0x7fb2c: 127 at 0 m, 0 from 32 m) through the
 ## curve at data 0xdf50 (VOLUME_CURVE), pan by the camera angle (0x52ac8); stopped when the honk ends. Slot 65 lives in the
 ## opponent car's bank O<car>MB (the car's own horn sample). Reloaded plays it on a channel of its own (AI_HORN_CH,
-## beyond the game's 16) so it never takes or is taken by another sound.
+## beyond the game's 16) so it never takes or is taken by another sound; with several opponents (a single race) each
+## opponent k has its own horn on channel AI_HORN_CH + k (Reloaded: its own car's sample, where the game would play
+## slot 63 of the collision bank for cars 2 ... 9; no voice limit, 7 at most).
 const AI_HORN_BANK := {"TSUPRA": "OSUPMB", "LDIABL": "ODIAMB", "P911": "O911MB", "CZR1": "OZR1MB", "F512TR": "O512MB",
 		"DVIPER": "OVIPMB", "ANSX": "ONSXMB", "MRX7": "ORX7MB"}
 const SLOT_AI_HORN := 65
 const AI_HORN_CH := 16
 const AI_HORN_PITCH := 64          # table 0x6faa8 [0]: a racer's own honk
-var ai_horn_snd := {}              # {"stream", "meta"} of the opponent bank's slot 65; {} = none (no export, no bank)
-var _ai_horn_d := -1               # camera distance of the honking car in the last tick (16.16 m), -1 = none
+var ai_horn_snd := {}              # opponent k -> {"stream", "meta"} of its bank's slot 65; missing = none (no export, no bank)
+var _ai_horn_d := {}               # opponent k -> camera distance of the honking car in the last tick (16.16 m); missing = none
 
-## Loads the horn of the opponent's car (PBS name). Returns "" or why it stays silent.
-func load_ai_horn(car_name: String) -> String:
-	ai_horn_snd = {}
+## Loads the horn of opponent k's car (PBS name). Returns "" or why it stays silent.
+func load_ai_horn(car_name: String, k := 0) -> String:
+	ai_horn_snd.erase(k)
 	var bank: String = AI_HORN_BANK.get(car_name.trim_suffix("_tuned"), "")
 	if bank == "": return "No opponent horn: no bank known for %s" % car_name
 	var dir := "%s/%s" % [SOUND_DIR, bank]
@@ -654,31 +656,34 @@ func load_ai_horn(car_name: String) -> String:
 	if typeof(m) != TYPE_DICTIONARY: return "No opponent horn: %s has no slot %d" % [bank, SLOT_AI_HORN]
 	var stream := _load_wav("%s/%s" % [dir, str(m.get("file", ""))], m)
 	if stream == null: return "No opponent horn: cannot read %s/%s" % [bank, str(m.get("file", ""))]
-	ai_horn_snd = {"stream": stream, "meta": m}
+	ai_horn_snd[k] = {"stream": stream, "meta": m}
 	return ""
 
-## Per physics tick: the opponent's horn on / off, its car at `src` (Reloaded position, camera geometry 0x7fb58).
-func ai_horn(on: bool, src: Vector3) -> void:
-	if not on or ai_horn_snd.is_empty() or fx_volume <= 0:
-		if channels.has(AI_HORN_CH) and channels[AI_HORN_CH].slot >= 0: _stop(channels[AI_HORN_CH])
-		_ai_horn_d = -1
+## Per physics tick: opponent k's horn on / off, its car at `src` (Reloaded position, camera geometry 0x7fb58).
+func ai_horn(on: bool, src: Vector3, k := 0) -> void:
+	var ch := AI_HORN_CH + k
+	if not on or not ai_horn_snd.has(k) or fx_volume <= 0:
+		if channels.has(ch) and channels[ch].slot >= 0: _stop(channels[ch])
+		_ai_horn_d.erase(k)
 		return
 	var geo := camera_geometry(src, listener_pos, listener_yaw)
-	var dd := geo.x - _ai_horn_d if _ai_horn_d >= 0 else 0
-	_ai_horn_d = geo.x
+	var last: int = _ai_horn_d.get(k, -1)
+	var dd := geo.x - last if last >= 0 else 0
+	_ai_horn_d[k] = geo.x
 	if absi(dd) >= 0x96000: return                         # 0x7ff88 gives 0: no sound this tick
 	@warning_ignore("integer_division")
 	var pitch := (AI_HORN_PITCH * (0x1bcccc00 / (dd + 0x1bcccc))) >> 8
 	var vol := _scaled(VOLUME_CURVE[mini(distance_volume(geo.x), 127)])
 	var pan := angle_pan(geo.y)
-	var c := _channel(AI_HORN_CH)
+	var c := _channel(ch)
 	if c.slot == SLOT_AI_HORN and c.active():
 		_update(c, vol, pitch, pan)
 		return
-	var m: Dictionary = ai_horn_snd.meta
+	var h: Dictionary = ai_horn_snd[k]
+	var m: Dictionary = h.meta
 	c.slot = SLOT_AI_HORN; c.meta = m; c.priority = int(m.get("priority", 0)); c.loop = true
 	c.cents = float(m.get("detune", 0)); c.vol = vol; c.pitch = clampi(pitch, 0, 127); c.pan = pan
-	c.player.stream = ai_horn_snd.stream
+	c.player.stream = h.stream
 	_apply(c)
 	if c.player.is_inside_tree() and DisplayServer.get_name() != "headless": c.player.play()
 

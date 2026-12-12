@@ -288,12 +288,15 @@ TR4 in the right lane (verify drive, nodes 30 ... 1000): the right tubes are 7 .
 holders per frame on average (0.8 of them tubes), up to 7 near the barrels and obelisks.
 
 The shadow maps live in the positional shadow atlas (project.godot `rendering/lights_and_shadows/positional_shadow/`):
-`atlas_size` 8192, quadrant subdivisions 2 / 2 / 3 / 3 (`atlas_quadrant_3_subdiv` = 3; Godot's default is 2 / 2 / 3 / 4)
-= 4 / 4 / 16 / 16 cells of 2048 / 2048 / 1024 / 1024 px. Godot 4 stores an omni shadow in two neighbouring cells of
-one quadrant (dual-paraboloid layout: one hemisphere per cell; cube mode renders the 6 faces into a temporary cubemap
-and copies them in), so the atlas holds 2 + 2 + 8 + 8 = 20 omni shadows: the 4 lights covering most of the screen get
-2 × 2048² (one hemisphere 2048 px across), up to 16 more 2 × 1024². With Godot's default quadrant 3 (64 cells of 512)
-lights 13 ... 16 of 16 would get 512-px cells. Memory unchanged: 8192² × 16 bit (`atlas_16_bits`, default) = 128 MB.
+`atlas_size` 8192, quadrant subdivisions 2 / 2 / 3 / 4 (`atlas_quadrant_3_subdiv` = 4, Godot's default, since
+2026-12-11; 3 before) = 4 / 4 / 16 / 64 cells of 2048 / 2048 / 1024 / 512 px. Godot 4 stores an omni shadow in two
+neighbouring cells of one quadrant (dual-paraboloid layout: one hemisphere per cell; cube mode renders the 6 faces into
+a temporary cubemap and copies them in), so the atlas holds 2 + 2 + 8 + 32 = 44 omni shadows: the 4 lights covering
+most of the screen get 2 × 2048² (one hemisphere 2048 px across), 8 more 2 × 1024², the rest 2 × 512². Why 4 again:
+the full field (8 cars, 16 headlight spots with beam shadows near the camera, 1 cell each, docs/AI_DRIVER.md "Full
+field") plus 16 omni shadows ("Car shadows from lights" max) need 48 cells, more than the 40 of 2 / 2 / 3 / 3; the
+price: with more than 12 shadow-casting lights on screen the smallest ones get 512-px cells instead of 1024 (with the
+default 8 omni shadows nothing changes unless many beams are near). Memory unchanged: 8192² × 16 bit (`atlas_16_bits`, default) = 128 MB.
 (The two-cell layout is from Godot's source, light_storage.cpp `_shadow_atlas_find_omni_shadows`; not measured here.)
 Cost: one shadow map per light with only the car in it (a few thousand triangles, cube mode = 6 faces), so 16 shadows
 mean 96 small car passes per frame.
@@ -727,9 +730,10 @@ The sun's caster mask is `0xFFFFF & ~HEAD_SHADOW_LAYER` (the copies are invisibl
 no shadow into the beams (no acne on the road; walls do not cut the beams; a lamp beam through a wall is not possible
 within 60 m of road anyway).
 
-**Shadow atlas:** each spot shadow takes one cell of the positional atlas (section 1.5: 40 cells, 4 + 4 of 2048 px, 16 + 16
-of 1024 px); the omni car shadows of the pool lights take two each. Worst case: 16 omni ("Car shadows from lights"
-max) = 32 cells + 2 spots + 2 opponent spots (near the camera only) = 36 of 40; the default 8 omni = 16 + 4 = 20. The mirror's SubViewport has its own
+**Shadow atlas:** each spot shadow takes one cell of the positional atlas (section 1.5: 88 cells, 4 + 4 of 2048 px, 16
+of 1024 px, 64 of 512 px); the omni car shadows of the pool lights take two each. Worst case: 16 omni ("Car shadows
+from lights" max) = 32 cells + 2 spots + 7 × 2 opponent spots (a full field, all near the camera) = 48 of 88; the
+default 8 omni = 16 + 16 = 32. The mirror's SubViewport has its own
 atlas. The rear light casts no shadow.
 
 **Lamp glow** (`car_mesh.gd` `LAMP_GLSL`, in both body shaders, as emission in the lit one and added to the albedo in
@@ -1030,7 +1034,7 @@ Values per track: section 3.3.
 | Shadow hysteresis | `SHADOW_HYST` | 1.5 | ≥ 1 | a light holding a shadow ranks this many times stronger | higher = fewer swaps, a weaker light may keep it longer | constant | `verify/track_lights.gd` (holder's score × hyst ≥ n-th best) |
 | Shadow caster mask | `_ready`: `shadow_caster_mask = CarMesh.CAR_LAYER` | car layer (1 << 19) | layer bits | only the car casts pool shadows | every car mesh must be on `CAR_LAYER` (body, wells, tyres) | code | `verify/track_lights.gd` |
 | Shadow bias | `SHADOW_BIAS`, `SHADOW_NORMAL_BIAS`, `SHADOW_BLUR` | 0.05, 0.6, 1.5 | small | acne on the car vs. a gap at the tyres; softness | soft filter quality: project default (Low) | constant | screenshot `--stand` under a lamp |
-| Positional shadow atlas | project.godot `rendering/lights_and_shadows/positional_shadow/atlas_size`, `atlas_quadrant_3_subdiv` | 8192, quadrants 2 / 2 / 3 / 3 = 4 / 4 / 16 / 16 cells of 2048 / 2048 / 1024 / 1024 px | power of 2; subdiv 1 = 1, 2 = 4, 3 = 16, 4 = 64 cells | an omni shadow takes 2 cells of one quadrant: 20 omni shadows (4 at 2048, 16 at 1024 px per hemisphere), 1.5 | memory 128 MB (16 bit); the mirror's SubViewport keeps its own (Godot default 2048, quadrants 2 / 2 / 3 / 4) atlas | project.godot | screenshot |
+| Positional shadow atlas | project.godot `rendering/lights_and_shadows/positional_shadow/atlas_size`, `atlas_quadrant_3_subdiv` | 8192, quadrants 2 / 2 / 3 / 4 = 4 / 4 / 16 / 64 cells of 2048 / 2048 / 1024 / 512 px (2 / 2 / 3 / 3 until 2026-12-11) | power of 2; subdiv 1 = 1, 2 = 4, 3 = 16, 4 = 64 cells | an omni shadow takes 2 cells of one quadrant: 44 omni shadows (4 at 2048, 8 at 1024, 32 at 512 px per hemisphere); a spot 1 cell (the full field: 16), 1.5 | memory 128 MB (16 bit); the mirror's SubViewport keeps its own (Godot default 2048, quadrants 2 / 2 / 3 / 4) atlas | project.godot | screenshot |
 | Tunnel weighting | `track_modes.gd` `TUNNEL_SHORT_M` l.53, `TUNNEL_LONG_M` l.54 | 60 m, 150 m | - | tunnel amount 0 up to 60 m runs, full from 150 m | drives `OUTSIDE_GAIN` and the car's tunnel look | constant | `verify/tunnel_light.gd --track=TR1 --check` (run_all.sh) |
 
 ### 2.4 Car (car_mesh.gd)

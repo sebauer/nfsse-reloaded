@@ -21,9 +21,10 @@
 ##   calibrated braking deceleration (x strength, less what the curve takes of the grip, less the downhill slope
 ##   force, none in the air) so every curve is reached slow enough. Open roads: the profile ends at the finish line
 ##   (nothing past it limits the speed before it: no stop, no curve, crest or flight caps there), so the car crosses
-##   the line flat out if the road before it allows; past the line it brakes to a stop wherever it comes to rest
-##   (_past_line), still following the line, with much more grip (CarModel.grip_scale = FINISH_GRIP, a Reloaded
-##   addition: AL1 Viper stops in about 215 m); no recovery there.
+##   the line flat out if the road before it allows (cars already past the line are no obstacle, AiTactics._see); past
+##   the line (_past_line) it pulls over to one side (_finish_side) and brakes to a stop, with much more grip
+##   (CarModel.grip_scale = FINISH_GRIP, a Reloaded addition: AL1 Viper stops in about 215 m), with other cars at its
+##   parking place (fin_stop); no recovery there.
 ## - Recovery (recover(), _watch): reset onto the road only as the player is (owner 2026-12-09): off the road data
 ##   (RaceEnd.left_road); a crash ends in CarModel as the player's does (drives on, or put back on the road when its
 ##   countdown runs out); never because it spun or points the wrong way. The stuck timer stays the last resort
@@ -201,6 +202,15 @@ const CONTACT_LIGHT_J := 4.0       # normal impulse (car_collision.gd, ~ m/s x m
                                    # reference does not follow the car (it holds its track); CRASH_IMPULSE is 20
 const PERF_V := 44.44              # m/s (160 km/h): acceleration time of the performance comparison (calibrate)
 const FINISH_GRIP := 2.0          # open roads past the finish line: CarModel.grip_scale (owner: 2.0; AL1 Viper stops in ~215 m, not 440)
+const FINISH_SIDE_IN := 0.5        # m: past the line the reference runs this far inside _edges on its side (the car's
+                                   # centre EDGE_MARGIN + this from the verge: its side about 0.5 m from it)
+const FINISH_PARK_FIRST := 255.0   # m past the line (along the node line): the first car on a side stops here (with other cars) ...
+const FINISH_PARK_GAP := 10.0      # ... every later car on that side this much shorter (4 per side: 255 ... 225 m; the
+                                   # longest stop at full braking is about 215 m, AL1 Viper), so it stops behind, never passes
+const FINISH_PARK_ROOM := 40.0     # m kept before the end of the road data
+const FINISH_PARK_DEC := 6.0       # m/s^2 the speed to the parking place is planned with (full braking: about 12)
+const FINISH_PARK_GAIN := 0.1      # brake pedal (0 ... 1) per m/s above that speed
+const FINISH_PARK_CREEP := 4.0     # m/s: below this (and the planned speed) it creeps on with a little throttle
 
 # --- rubber band (Reloaded's own; docs/AI_DRIVER.md "Rubber band"). Gap = opponent's distance along the road ahead of
 # the player (m, + = opponent ahead). The effect k (-1 ... +1, + = catch up) is 0 within RB_DEAD, rises smoothly
@@ -243,6 +253,8 @@ static func rb_reset() -> void:
 
 static var _cal_cache := {}        # car name -> calibration
 static var _base_cache := {}       # track|car|nodes|strength|keep_lane -> racing line and profile
+static var _relax_cache := {}      # track|nodes|keep_lane -> the minimum curvature line before the flights (no car in it:
+                                   # every car of a field shares it; about 150 ms on AL1)
 
 var car: CarModel
 var road: TrackRoad
@@ -332,6 +344,8 @@ var _offset_prev := 0.0
 var _held := false                 # a countdown (hold) came before the launch: rev with launch_hold, else launch_free
 var finished := false              # circuits: never; open roads: past the finish line and standing (or stuck there)
 var crossed := false               # open roads: the car has been past the finish line (stays set)
+var fin_side := 0                  # past the line: the side it pulls over to (+1 right, -1 left; 0 = not yet, _finish_side)
+var fin_stop := -1.0               # past the line with other cars: the fractional node it stops at (-1: full braking, alone)
 var dbg := {}
 # rubber band state
 var player_prog := NAN             # the player's place in nodes (unwrapped like progress on circuits); NAN = none
@@ -384,8 +398,12 @@ func _load_profiles() -> void:
 	_bounds()
 	if not _base_cache.has(key):
 		var t0 := Time.get_ticks_usec()
-		var o := _initial_line()
-		_relax(o, PackedFloat32Array(), LINE_LEVELS)
+		var rk := "%s|%d|%s" % [road.track_name, road.count, keep_lane]
+		if not _relax_cache.has(rk):
+			var o0 := _initial_line()
+			_relax(o0, PackedFloat32Array(), LINE_LEVELS)
+			_relax_cache[rk] = o0
+		var o: PackedFloat32Array = (_relax_cache[rk] as PackedFloat32Array).duplicate()
 		_set_line(o)
 		_profile()
 		# hold the line straight over the flights at the profile speed and just after them, then the profile again
@@ -525,7 +543,8 @@ func restart() -> void:
 	steer_trim = 0.0; grip_f = 1.0; us_level = 0.0; _us_out_prev = 0.0; stuck_t = 0.0; thr_hold = 0.6
 	spin = Spin.NONE; turn_wait = false; turn_legs = 0; spins = 0; turns = 0; catch_w = 0.0; _slip_t = SLIP_HOLD
 	progress = float(car.segment); best_progress = progress
-	laps = 0; lap_ticks = PackedInt32Array(); _lap_start = 0; ticks = 0; finished = false; crossed = false
+	laps = 0; lap_ticks = PackedInt32Array(); _lap_start = 0; ticks = 0; finished = false; crossed = false; fin_side = 0
+	fin_stop = -1.0
 	car.grip_scale = 1.0
 	launching = car.selector != 3 and absf(car.v_long) < 0.5; launch_run = false; _held = false; steer_corner = 0.0
 	rj_len = 0.0; rj_end = 0.0; rj_exit = false; _touch = 0; rejoins = 0; _rj_pending = true; _offset_prev = offset; _rj_contact = 0; _rj_was_off = false; _rj_air = 0; _rj_crash = false; _rj_pre = 0.0
@@ -984,10 +1003,24 @@ func inputs() -> Array:
 		thr = clampf(thr_hold + 0.3 * e, 0.0, 1.0)
 	# open roads past the finish line: much more grip (CarModel.grip_scale, a Reloaded addition: axle limits, lateral
 	# and braking caps) and brake to a stop (eased while the front slides and within the boosted friction circle,
-	# below); standing: hold it with half the pedal. The steering keeps following the line.
+	# below); standing: hold it with half the pedal. The steering follows the finish side (_finish_side).
 	if _past_line():
 		car.grip_scale = FINISH_GRIP
 		thr = 0.0; brk = BRAKE_MAX if absf(v) >= 3.0 else 0.5
+		# with other cars: to its parking place (_finish_side): under the speed that stops it there at FINISH_PARK_DEC
+		# (positions advance POS_SCALE x speed): the deceleration that needs as the profile's brake pedal plus the speed
+		# error; slower than that it rolls, below FINISH_PARK_CREEP it creeps on; at the place (or past it) it holds
+		if fin_stop >= 0.0:
+			var dist := AiTactics._dist(self, f, fin_stop)
+			if dist > 0.5:
+				var vp := sqrt(2.0 * FINISH_PARK_DEC * dist / CarModel.POS_SCALE)
+				var need := CarModel.POS_SCALE * v * v / (2.0 * dist)
+				brk = 0.0
+				if v > vp - 1.0:
+					brk = clampf(BRAKE_MAX * (need - 1.0) / maxf(brake_decel(maxf(v, 1.0)) * _grip_now(), 1.0)
+						+ FINISH_PARK_GAIN * (v - vp), 0.0, BRAKE_MAX)
+				elif v < minf(vp, FINISH_PARK_CREEP): thr = 0.15
+			elif absf(v) >= 3.0: brk = BRAKE_MAX
 	# rubber band behind: more grip (CarModel.grip_scale; the behind profile is built for it: faster corners, later
 	# braking) and a little more engine power on straights (CarModel.power_scale); untouched with the rubber band off.
 	# Past the finish line rb_k is 0 and FINISH_GRIP above stays.
@@ -1019,7 +1052,7 @@ func inputs() -> Array:
 	# (_lazy_update), else the line; the rejoin works on top
 	_lazy_update(f, err0, v)
 	var rcs := base_shift(f)
-	if rc.active or lz_on:
+	if rc.active or lz_on or fin_side != 0:
 		err0 -= rcs.x; psi0 = wrapf(psi0 + atan(rcs.y), -PI, PI)
 	var rj := _rejoin_update(f, err0, psi0, v)
 	# the reference never lies off the road (EDGE_MARGIN inside the verges), except a gravel exit's first stage, which
@@ -1031,7 +1064,7 @@ func inputs() -> Array:
 	var psi := psi0 + atan(rj.y)                                   # car heading left of the reference's direction
 	var kline := _curv_at(f_ff)                                    # the line's own curvature (its corners)
 	var kff := kline - _rejoin_at(f_ff).z
-	if rc.active or lz_on: kff -= base_shift(f_ff).z
+	if rc.active or lz_on or fin_side != 0: kff -= base_shift(f_ff).z
 	if _ref_clamped: kff = rc.k_lat(self, road.node(int(floorf(f_ff))), edge)   # along the edge: its own curve
 	# wanted curvature, + = left; during the countdown only the reference's own curve (no pursuit: the wheel stands
 	# still, a pursuit at a standstill only turned it)
@@ -1336,6 +1369,7 @@ func _surface_grip() -> float:
 ## The reference's base at fractional node f (m right of the node line): racecraft's plan path (rc.shift_at: a pass /
 ## alongside plan's constant lateral, a defence's shifted line), else the line + `offset`. The rejoin shift is added.
 func _ref_base(f: float) -> float:
+	if fin_side != 0: return _fin_lat(f)
 	var i := int(floorf(f))
 	var line := lerpf(line_off[road.node(i)], line_off[road.node(i + 1)], f - floorf(f)) + offset
 	if rc.active: return line + rc.shift_at(self, f).x
@@ -1482,6 +1516,7 @@ func _line_dist(f: float) -> float:
 ## The reference's base shift from the line + offset at fractional node f: [r (m, + = right), dr / d line length,
 ## curvature difference line - base path (1/m)]: racecraft's plan, the lazy line, else zero.
 func base_shift(f: float) -> Vector3:
+	if fin_side != 0: return _fin_shift(f)
 	if rc.active: return rc.shift_at(self, f)
 	if lz_on: return _lazy_shift(f)
 	return Vector3.ZERO
@@ -1633,6 +1668,73 @@ func _lazy_end(f: float, v: float) -> void:
 	var rj := _rejoin_at(f)
 	_capture(f, rj.x + old.x, rj.y + old.y, v, false)
 
+# --- past the finish line: pull over (owner 2026-12-11, as the EXE's opponents: "pulls to one side and stops a few
+# segments after the line", toolkit docs/EXE.md "Opponent AI"; docs/AI_DRIVER.md "Finish (open roads)") ---
+
+## Once, on the first tick past the line: the side to stop on and, with other cars, where. Side: the one with fewer
+## cars of the race already past the line (rc.others, the player counted; an AI's side from its tactics' fin_side,
+## another car's from its lateral), a tie: by their number, even -> right, odd -> left (1st right, 2nd left ...): the
+## middle stays free. Place (with other cars only; alone: full braking from the line, as before): FINISH_PARK_FIRST
+## m past the line less FINISH_PARK_GAP per car already on that side, so a later car stops behind the earlier ones
+## (all cars stop within about 215 m at full braking: the earlier ones roll further), at least FINISH_PARK_ROOM before
+## the road data ends. A running plan and the lazy line end without their own merges; the reference merges from where it
+## is onto the side's lateral (_fin_lat) within REJOIN_ACCEL at the stop's mean speed, as a plan change does (rc_jump).
+func _finish_side() -> void:
+	var f := car_f()
+	var old := _ref_base(f)
+	var old1 := _ref_base(AiTactics._f_ahead(self, f, 3.0))
+	var right := 0; var left := 0
+	for c: CarModel in rc.others:
+		if c == null or c == car or c.track != road or c.segment < stop_node: continue
+		var p: AiTactics = rc.peers.get(c)
+		var sd := p.fin_side if p != null else 0
+		if sd == 0:
+			var n := road.node(c.segment)
+			sd = 1 if road.lateral(c.segment, c.pos) >= (road.verge_r[n] - road.verge_l[n]) * 0.5 else -1
+		if sd > 0: right += 1
+		else: left += 1
+	rc.finish()
+	lz_on = false
+	fin_side = (1 if (right + left) % 2 == 0 else -1) if right == left else (1 if right < left else -1)
+	rc.fin_side = fin_side
+	fin_stop = -1.0
+	if not rc.others.is_empty():
+		var want := FINISH_PARK_FIRST - FINISH_PARK_GAP * float(right if fin_side > 0 else left)
+		var i := stop_node - 1; var d := 0.0
+		while d < want and i < road.count - 2 and d + slen[road.node(i)] < _road_left(stop_node - 1) - FINISH_PARK_ROOM:
+			d += slen[road.node(i)]; i += 1
+		fin_stop = float(i)
+	var nw := _fin_lat(f)
+	var nw1 := _fin_lat(AiTactics._f_ahead(self, f, 3.0))
+	# as rc_jump, but planned for the mean speed of the stop (half the speed now): planned for the speed now the merge
+	# (REJOIN_ACCEL) is longer than the stop (AL1 at 70 m/s: 280 m against about 200 m) and the car stood half way over
+	var da := old - nw; var dm := ((old1 - old) - (nw1 - nw)) / 3.0
+	var rj := _rejoin_at(f, da, dm)
+	_capture(f, rj.x + da, rj.y + dm, 0.5 * car.v_long, false, REJOIN_ACCEL, true)
+
+## m of road (node line) from node i to the end of the road data.
+func _road_left(i: int) -> float:
+	var d := 0.0
+	for k in range(i, road.count - 1): d += slen[road.node(k)]
+	return d
+
+## The finish side's road lateral at fractional node f: FINISH_SIDE_IN inside the reference's range (_edges).
+func _fin_lat(f: float) -> float:
+	var e := _edges(f)
+	var t := e.y - FINISH_SIDE_IN if fin_side > 0 else e.x + FINISH_SIDE_IN
+	return clampf(t, e.x, e.y)
+
+## The finish side against the line + offset at f, as rc.shift_at: [m right, slope per m, curvature line - path].
+func _fin_shift(f: float) -> Vector3:
+	var i := int(floorf(f))
+	var line := lerpf(line_off[road.node(i)], line_off[road.node(i + 1)], f - floorf(f)) + offset
+	var f1 := AiTactics._f_ahead(self, f, 3.0)
+	var i1 := int(floorf(f1))
+	var line1 := lerpf(line_off[road.node(i1)], line_off[road.node(i1 + 1)], f1 - floorf(f1)) + offset
+	var t := _fin_lat(f)
+	var r0 := t - line; var r1 := _fin_lat(f1) - line1
+	return Vector3(r0, (r1 - r0) / 3.0, _curv_at(f) - rc.k_lat(self, road.node(i), t))
+
 ## Path curvature (1/m, + = left) the roll pull of CarModel._roll_pull adds this tick: heading -= sin(roll) x v x
 ## (next node's heading - this one's) / 128 per tick, over the 1.25 x v / TICK metres of the tick.
 func _roll_pull_curv() -> float:
@@ -1724,6 +1826,7 @@ func tick() -> void:
 	if launch_run and (car.gear != 0 or car.v_long > LAUNCH_END_V or absf(steer_corner) > LAUNCH_STEER_MAX):
 		launch_run = false
 	if rubber: _rubber()
+	if fin_side == 0 and _past_line() and not road.closed: _finish_side()
 	var racing := not rc.others.is_empty()
 	if racing: rc.update(self)            # the other cars: path, speed cap, horn (ai_tactics.gd)
 	var i := inputs()

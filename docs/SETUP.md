@@ -87,9 +87,12 @@ NFSSE Reloaded camera), `--pan=<deg>` (camera pan), `--nolookback` (look back wi
 `--shotframe=<n>` (with `--seg`: shoot at drawn frame n instead of 120), `--release=<n>` (with `--brake`: release
 the brake below 50 km/h and shoot n frames later), `--manual` / `--auto` (gearbox; manual is the default), `--race` (race simulation on), `--drivelog[=<path>]` (drive log armed, as `W` / the physics panel's "Drive log": one CSV file per race, one line per physics tick; the given path first, then `<name>_2.csv` ...; default files `user://drivelog_<car>_<track>_<time>.csv`; only races are recorded; see README),
 `--opponent=<CAR>` (one AI opponent beside the player on the grid, car names as `--car`; with `--race` it starts at race
-clock 310; docs/AI_DRIVER.md), `--ailines` (debug: the opponents' racing line in green and the path the driver steers to over the next 150 m: cyan on the line, orange passing, yellow alongside (leaving room), red defending, violet on a blocked road (tight gap / gravel / push), magenta while merging back; ai_lines.gd; panel "HUD & debug" → "Show AI lines", with a label under it naming what the opponent does), `--strength=<s>` (the opponent's driving strength, AiDriver.strength, 0.3 ... 1, default
+clock 310; docs/AI_DRIVER.md), `--field` (a single race: the 7 cars other than the player's as AI opponents, in the
+game's car order TSUPRA, LDIABL, P911, CZR1, F512TR, DVIPER, ANSX, MRX7, on the game's staggered grid, the player last;
+docs/AI_DRIVER.md "Full field"), `--opponents=<CAR>,<CAR>,...` (the same with these 2 ... 7 cars in this order; one car
+= `--opponent=`), `--strength=`, `--norubber` and `--nodefend` apply to every opponent, `--ailines` (debug: the opponents' racing line in green and the path the driver steers to over the next 150 m: cyan on the line, orange passing, yellow alongside (leaving room), red defending, violet on a blocked road (tight gap / gravel / push), magenta while merging back; ai_lines.gd; panel "HUD & debug" → "Show AI lines", with a label under it naming what the opponent does), `--strength=<s>` (the opponent's driving strength, AiDriver.strength, 0.3 ... 1, default
 0.88), `--norubber` (the opponent's rubber band off; default on, also the race setup's "Rubber band" checkbox; the F3
-debug text shows its gap, strength, grip, speed and power factors), `--racesetup` (the "Configure Race…" popup open at startup, for screenshots),
+debug text shows its gap, strength, grip, speed and power factors), `--racesetup` (the "Configure Race…" popup open at startup, for screenshots; modes Time trial, Duel, Single race),
 `--hardshadows` (soft shadows off), `--softness=<k>` (shadow blur × k, 0 ... 2, default 1.5), `--sunangle=<deg>` (sun angle for
 the soft shadows, 0 ... 1°, default 0, was 0.39 until 2026-12-05), `--shadowdist=<m>`
 (sun shadow range, 80 ... 500 m, default 500), `--staticprops` (animated props off), `--nocarmat` (car materials off: the game's unlit car), `--noscenery`
