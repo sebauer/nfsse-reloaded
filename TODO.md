@@ -649,6 +649,8 @@ static reading, not checked by emulation or in the game.
   every car of the race. To check in the game: look and amounts, fog / tunnels / cockpit view.
 - [ ] Sparks on wall contact (and car-to-car scrapes): particles.gd has the emitters; driven by the wall hits
   (`wall_hit_peak`, `wall_side`) and CarCollision events.
+- [ ] The game's crash smoke (not ported): a crashed view car smokes from the CFM point `smok` once it is below 8 m/s
+  (toolkit docs/EXE.md "Crash mode", static reading); could become a CarParticles effect.
 
 - [x] Gamepad rumble (rumble.gd, `verify/rumble.gd`, docs/SETUP.md "Gamepad rumble"): hard wall hits and car-to-car
   impulses kick the strong motor (decays over 0.35 s), gravel / shoulder rattles the weak motor with the speed, the last

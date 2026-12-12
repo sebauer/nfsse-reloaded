@@ -991,7 +991,7 @@ the beam pattern and the budget: docs/LIGHTING.md 1.8 and 2.6; check: `verify/ca
 
 ## Particle effects
 
-Reloaded only (the game draws no smoke, dust or spray; 2026-12-12, to be checked by the author in the game):
+Reloaded only (the game draws no tyre smoke, dust or spray, only smoke after a crash; 2026-12-12, to be checked by the author in the game):
 `particles.gd` (`CarParticles`), one node in main.gd (`fx`) for every car of the race, called after the body is placed
 like the skid marks (player key `"player"`, opponents `Opponent.skid_key`). Panel "Scenery & rendering": "Particle
 effects"; `--noparticles` starts with them off. Check: `verify/particles.gd --check`.
@@ -1055,7 +1055,8 @@ smoke, 48 dust, 20 stones, 72 snow (scaled by the rate), so 8 cars stay well und
 | `BACKLIGHT` | 0.6 | light through a puff from behind |
 | `JUMP` | 5 m | a car moving further in one frame emits nothing that frame |
 
-Not done: sparks on wall contact (TODO.md), engine smoke (the game has none; toolkit docs/EXE.md "smok"), smoke
+Not done: sparks on wall contact (TODO.md); the game's own crash smoke (a crashed view car smokes from its CFM point
+`smok` once it has slowed below 8 m/s, toolkit docs/EXE.md "Crash mode"; no engine smoke while driving); smoke
 from wheelspin without a skid (burnouts: the skid condition is the game's), a wet / water spray. Looked at in three
 screenshots (slide on AL1, dust on the AL1 shoulder, snow on AL3); fog, tunnels and the cockpit view only by design
 (lit and fogged material, near fade), not looked at.
