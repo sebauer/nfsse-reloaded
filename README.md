@@ -36,7 +36,7 @@ float port of the original car physics, and draws them with modern lighting, sha
 - **Car model details:** actual 3D tires that roll and steer, including a visual suspension (pitch, roll, heave
   and landing rebound).
 - **Natively rendered, adjustable HUD:** instead of static graphics, the new HUD is rendered natively for a much smoother track map, sharper font, widescreen compatibility and an overall better and more modern look.
-- **More precise steering:** higher-resolution steering input instead of just a couple of steering steps, with full gamepad support (analog stick and triggers, buttons for shifting, camera, look behind and horn; rumble for hits, gravel and the rev limiter). Throttle and brake can be pressed at the same time (left-foot braking, burnouts).
+- **More precise steering:** higher-resolution steering input instead of just a couple of steering steps, with full gamepad support (analog stick and triggers, buttons for shifting, camera, look behind and horn; adjustable rumble for hits, landings, crashes, gear shifts, tire slip, gravel and the rev limiter). Throttle and brake can be pressed at the same time (left-foot braking, burnouts).
 - **Sound:** the original's sound logic on an actual 3D-calculated sound environment for every car, your own included, with distance, direction, Doppler and tunnel reverb, heard from your car's position in every view (a car right behind you is no longer louder than your own in the chase view), a mixer with sliders per group (engines, tyres, effects, ambient, road noise; yours and the opponents' apart), smoother transitions, e.g. at tunnel portals, and a compressor and limiter that keep a full field from clipping. Opponent cars now play actual engine, tyre and wind sounds matching their RPM instead of the previous static sample.
 - **Modern racing AI:** modern AI to allow for more competitive racing against the opponents; in a single race all seven opponents read each other's plans, pass, follow and hold their line against each other as well as against you.
 - **Modernized physics:** modernized physics based on Godot's physics engine. While keeping the overall feel of NFSSE, the modern physics allow for more realistic behavior in car-to-car contacts and close racing.
@@ -56,7 +56,7 @@ Details on what is original behaviour and what is added: [docs/GRAPHICS.md](docs
 | Race logic | Time attack, duel and single race (the full field of 8 on the game's staggered grid) implemented with race countdown, start/finish, laps on the circuits, race positions and a results table after the finish. |
 | Views and HUD | All four views, crash camera and HUD are ported. HUD information and HUD modes (F8) still incomplete until all race modes are implemented. |
 | Opponents | Up to seven AI opponents (duel: one; single race: the other seven cars) with fully rewritten, modern AI implemented. ([docs/AI_DRIVER.md](docs/AI_DRIVER.md)) |
-| Controls | Keyboard and controller support (currently only tested with gamepads) including rumble effects; no force feedback yet |
+| Controls | Keyboard and controller support (currently only tested with gamepads) including adjustable rumble (hits, landings, crashes, shifts, tire slip, gravel); no force feedback yet |
 | Missing | Traffic, police, pause, menu screens (results and records screens included) and the tournament (a minimal "Configure Race…" popup exists) |
 
 ## Known issues

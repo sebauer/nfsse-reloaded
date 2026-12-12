@@ -1374,11 +1374,23 @@ func _build_ui() -> void:
 		pan_label.text = "Camera pan: %+d° (chase views; 0 = game camera)" % int(v))
 	sec_cam.add_child(pan_slider); pan_label.text = "Camera pan: +0° (chase views; 0 = game camera)"
 	# Reloaded only: look back while B is held (LOOK_BACK_TIME; --nolookback = off)
-	# Reloaded only: gamepad rumble (rumble.gd; --norumble = off)
-	var rum := CheckBox.new(); rum.text = "Gamepad rumble (collisions, gravel, rev limiter)"; rum.focus_mode = Control.FOCUS_NONE
-	rumble.enabled = not "--norumble" in OS.get_cmdline_user_args(); rum.button_pressed = rumble.enabled
-	rum.toggled.connect(func(on: bool) -> void: rumble.enabled = on)
+	# Reloaded only: gamepad rumble strength (rumble.gd strength; --rumble=<k>, --norumble = 0 = off)
+	var rum_label := Label.new(); rum_label.add_theme_font_size_override("font_size", 13)
+	rum_label.add_theme_color_override("font_color", Color(1, 0.85, 0.3))
+	sec_drive.add_child(rum_label)
+	var rum := HSlider.new(); rum.min_value = 0.0; rum.max_value = 1.5; rum.step = 0.05
+	rum.focus_mode = Control.FOCUS_NONE
+	rum.value_changed.connect(func(v: float) -> void:
+		rumble.strength = v
+		if v <= 0.0: rumble.stop()
+		rum_label.text = "Gamepad rumble: %.2f (0 = off, 1 = default)" % v if v > 0.0 else "Gamepad rumble: off")
 	sec_drive.add_child(rum)
+	var rum_k := 1.0
+	for a in OS.get_cmdline_user_args():
+		if a.begins_with("--rumble="): rum_k = clampf(float(a.substr(9)), 0.0, 1.5)
+		if a == "--norumble": rum_k = 0.0
+	rum.value = rum_k; rumble.strength = rum_k
+	rum.value_changed.emit(rum_k)   # the label also when the value stays at the slider's start
 	var look := CheckBox.new(); look.text = "Look back with B (chase: turn; cockpit/in-car: rear bumper cam)"
 	look.focus_mode = Control.FOCUS_NONE
 	look_back_on = not "--nolookback" in OS.get_cmdline_user_args(); look.button_pressed = look_back_on
@@ -1963,6 +1975,9 @@ var cam_pan := 0.0           # Reloaded: chase views orbit the car by this angle
 var pan_slider: HSlider
 var rumble := Rumble.new()    # gamepad rumble (rumble.gd)
 var rumble_prop_hits := 0     # CarModel.prop_hits at the last frame (a rise = a new roadside object hit)
+var rumble_landed := false    # _rumble_tick: a landing in a tick since the last frame ...
+var rumble_landing := 0.0     # ... the hardest one's speed (m/s)
+var rumble_shift := -1.0      # _rumble_tick: the shift sound since the last frame, throttle 0 ... 1 (< 0 = none)
 var look_back_on := true     # Reloaded: B looks back (LOOK_BACK_TIME); panel checkbox, --nolookback = off
 var look_back_t := 0.0       # chase views' turn, 0 = forward ... 1 = backwards (linear; eased in _update_camera)
 var look_back_hold := false  # --lookback: look back as if B were held (screenshots)
@@ -2014,6 +2029,7 @@ func _simulate(dt: float) -> void:
 		while car._acc >= 1.0 / CarModel.TICK:
 			car._acc -= 1.0 / CarModel.TICK
 			race_end.tick_one(car, i[0], i[1], i[2], shift)
+			_rumble_tick()
 			for o: Opponent in ops: o.ai.tick()
 			_collide()
 			_race_tick()
@@ -2028,6 +2044,7 @@ func _simulate(dt: float) -> void:
 		while car._acc >= 1.0 / CarModel.TICK:
 			car._acc -= 1.0 / CarModel.TICK
 			race_end.tick_one(car, i[0], i[1], i[2], shift)
+			_rumble_tick()
 			_race_tick()
 	# the car left the road: the rest of the reset (camera, HUD); with an opponent only the player is put back
 	if race_end.void_resets != resets:
@@ -2040,7 +2057,16 @@ func _simulate(dt: float) -> void:
 	if car.wall_hit_peak > 0.0: rumble.hit_wall(car.wall_hit_peak); car.wall_hit_peak = 0.0
 	if car.prop_hits > rumble_prop_hits: rumble.hit_prop(absf(car.v_long))     # a sign, lamp, tree ...: a thump by the speed
 	rumble_prop_hits = car.prop_hits
+	if rumble_landed: rumble.land(rumble_landing)
+	if rumble_shift >= 0.0: rumble.shift(rumble_shift)
+	rumble_landed = false; rumble_landing = 0.0; rumble_shift = -1.0
 	rumble.update(car, dt)
+
+## Rumble events of the player's car that hold for one physics tick only, kept until the next drawn frame takes them
+## (several ticks per frame: the hardest landing, a shift).
+func _rumble_tick() -> void:
+	if car.landed: rumble_landed = true; rumble_landing = maxf(rumble_landing, car.landing)
+	if car.shift_sound: rumble_shift = maxf(rumble_shift, maxi(car.pedal_pos, car.pedal_saved) / 255.0)
 
 ## Car-to-car collisions of this tick (car_collision.gd) and their sounds (the player's sound object plays every
 ## contact once, at the contact point).
