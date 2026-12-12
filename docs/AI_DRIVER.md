@@ -118,7 +118,7 @@ partly). `build_ms` holds it; `verify/ai_drive.gd` prints it.
    backward pass again. Speeds below a bound from the slope range of the next 16 nodes are skipped (no take-off
    possible there; identical results on all tracks).
 
-`strength` (default `AiDriver.STRENGTH_DEFAULT` 0.95 since 2026-12-08 (evening), the owner's tuning with the rubber band below (0.93 and briefly 0.92 earlier that day); 0.95 from 2026-12-07; briefly 0.98, was 0.88, 0.85; 0.3 ... 1) scales lateral and
+`strength` (default `AiDriver.STRENGTH_DEFAULT` 0.92 since 2026-12-11 (the owner, with the full field); 0.95 from 2026-12-08 (evening), the owner's tuning with the rubber band below (0.93 and briefly 0.92 earlier that day); 0.95 from 2026-12-07; briefly 0.98, was 0.88, 0.85; 0.3 ... 1) scales lateral and
 braking limits (`Opponent.strength`: race setup, `--strength=`, the game panel's live slider, section "Opponent /
 rubber band"). 0.98 (not the default: 0.95 leaves margin) is the highest value with 0 wall ticks and 0 recoveries in all 128 runs (8 cars × 16 tracks,
 `verify/ai_drive.gd --all`) both plain and with the rubber band's behind boost (`--all --behind`: a scripted player
@@ -705,10 +705,10 @@ and the planned speeds, never a speed write. The tactics plan with the same spee
 
 | knob (constant = default) | default | meaning |
 |---|---|---|
-| `rb_dead` (`RB_DEAD`) | 20 m (was 30, 50) | dead zone either side of the player: no effect |
+| `rb_dead` (`RB_DEAD`) | 15 m (owner's tuning 2026-12-11, was 20, 30, 50) | dead zone either side of the player: no effect |
 | `rb_full` (`RB_FULL`) | 250 m (owner's tuning 2026-12-08, was 180, 150, 250, 300) | full effect from this gap on (smoothstep between) |
 | `rb_tau` (`RB_TAU`) | 0.5 s (owner's tuning 2026-12-08, was 1, 2) | filter time constant: larger = calmer, slower reaction |
-| `rb_strength_ahead` (`RB_STRENGTH_AHEAD`) | 0.19 (owner's tuning 2026-12-09, was 0.18, 0.15, 0.12) | ahead: strength lowered by up to this (0.95 → 0.76; at least 0.3): corners and braking |
+| `rb_strength_ahead` (`RB_STRENGTH_AHEAD`) | 0.20 (owner's tuning 2026-12-11, was 0.19, 0.18, 0.15, 0.12) | ahead: strength lowered by up to this (0.92 → 0.72; at least 0.3): corners and braking |
 | `rb_speed_ahead` (`RB_SPEED_AHEAD`) | 0.12 (owner's tuning 2026-12-08, was 0.18, 0.20, 0.18, 0.12, 0.10) | ahead, equal cars: target speed capped at up to 12 % under the top speed (straights) |
 | `RB_SPEED_STRONG` | 0.08 | ahead, s = 1: the cap this much stronger (was the absolute 0.20 against 0.12) |
 | `RB_FAR`, `RB_SPEED_FAR` | 800 m, 0.15 | ahead: from `rb_full` to `RB_FAR` the cap drops by up to 0.15 × s more |
@@ -719,7 +719,7 @@ and the planned speeds, never a speed write. The tactics plan with the same spee
 | `RB_PLAYER_STAND` | 2 m/s | the player slower than this: neutral |
 
 The defaults are the owner's slider values (2026-12-07 tuned live at strength 0.88; retuned 2026-12-08 with the
-default strength `STRENGTH_DEFAULT` 0.95: `rb_full`, `rb_tau`, `rb_strength_ahead`, `rb_speed_ahead`, `rb_grip_behind`). Tuning (try it live in the panel section, then bake the values into the constants): the AI never comes back from
+default strength `STRENGTH_DEFAULT` 0.95 (0.92 and `rb_dead` 15 m, `rb_strength_ahead` 0.20 since 2026-12-11): `rb_full`, `rb_tau`, `rb_strength_ahead`, `rb_speed_ahead`, `rb_grip_behind`). Tuning (try it live in the panel section, then bake the values into the constants): the AI never comes back from
 behind → raise `rb_grip_behind` (corners; from about 0.12 on the boosted corner speeds start to look too fast: the default
 0.13 is the owner's accepted choice of 2026-12-08, go higher only with care) or `rb_power_behind`
 (straights) or lower `rb_full`; too visible a catch-up → the other way round. The AI too slow in front → lower
