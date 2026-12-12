@@ -24,7 +24,8 @@
 ##   the line flat out if the road before it allows (cars already past the line are no obstacle, AiTactics._see); past
 ##   the line (_past_line) it pulls over to one side (_finish_side) and brakes to a stop, with much more grip
 ##   (CarModel.grip_scale = FINISH_GRIP, a Reloaded addition: AL1 Viper stops in about 215 m), with other cars at its
-##   parking place (fin_stop); no recovery there.
+##   parking place (fin_stop); no recovery there. Circuits: the same once its last lap is done (`race`, RaceOrder: the
+##   race's laps; race_done); the profile there keeps the lap's corners.
 ## - Recovery (recover(), _watch): reset onto the road only as the player is (owner 2026-12-09): off the road data
 ##   (RaceEnd.left_road); a crash ends in CarModel as the player's does (drives on, or put back on the road when its
 ##   countdown runs out); never because it spun or points the wrong way. The stuck timer stays the last resort
@@ -211,6 +212,8 @@ const FINISH_PARK_ROOM := 40.0     # m kept before the end of the road data
 const FINISH_PARK_DEC := 6.0       # m/s^2 the speed to the parking place is planned with (full braking: about 12)
 const FINISH_PARK_GAIN := 0.1      # brake pedal (0 ... 1) per m/s above that speed
 const FINISH_PARK_CREEP := 4.0     # m/s: below this (and the planned speed) it creeps on with a little throttle
+const FINISH_LINE_CLEAR := 3.5     # circuits: m a parking side keeps from the racing line (car centres: about 1.5 m between
+                                   # the bodies); a side closer than that is not used while the other one is clearer
 
 # --- rubber band (Reloaded's own; docs/AI_DRIVER.md "Rubber band"). Gap = opponent's distance along the road ahead of
 # the player (m, + = opponent ahead). The effect k (-1 ... +1, + = catch up) is 0 within RB_DEAD, rises smoothly
@@ -342,8 +345,10 @@ var _rj_crash := false             # a crash before this ground tick (the captur
 var _rj_pre := 0.0                 # the car's error to the reference on the last ground tick (m right)
 var _offset_prev := 0.0
 var _held := false                 # a countdown (hold) came before the launch: rev with launch_hold, else launch_free
-var finished := false              # circuits: never; open roads: past the finish line and standing (or stuck there)
-var crossed := false               # open roads: the car has been past the finish line (stays set)
+var finished := false              # past the finish line and standing (or stuck there); circuits only with `race` (laps)
+var crossed := false               # the car has been past the finish line (stays set)
+var race: RaceOrder = null         # the race's standings (main.gd, verify scripts): circuits finish after race.laps laps
+var race_done := false             # circuits: RaceOrder.update found this car finished (its last lap done); open roads unused
 var fin_side := 0                  # past the line: the side it pulls over to (+1 right, -1 left; 0 = not yet, _finish_side)
 var fin_stop := -1.0               # past the line with other cars: the fractional node it stops at (-1: full braking, alone)
 var dbg := {}
@@ -544,7 +549,7 @@ func restart() -> void:
 	spin = Spin.NONE; turn_wait = false; turn_legs = 0; spins = 0; turns = 0; catch_w = 0.0; _slip_t = SLIP_HOLD
 	progress = float(car.segment); best_progress = progress
 	laps = 0; lap_ticks = PackedInt32Array(); _lap_start = 0; ticks = 0; finished = false; crossed = false; fin_side = 0
-	fin_stop = -1.0
+	fin_stop = -1.0; race_done = false
 	car.grip_scale = 1.0
 	launching = car.selector != 3 and absf(car.v_long) < 0.5; launch_run = false; _held = false; steer_corner = 0.0
 	rj_len = 0.0; rj_end = 0.0; rj_exit = false; _touch = 0; rejoins = 0; _rj_pending = true; _offset_prev = offset; _rj_contact = 0; _rj_was_off = false; _rj_air = 0; _rj_crash = false; _rj_pre = 0.0
@@ -1679,14 +1684,19 @@ func _lazy_end(f: float, v: float) -> void:
 ## (all cars stop within about 215 m at full braking: the earlier ones roll further), at least FINISH_PARK_ROOM before
 ## the road data ends. A running plan and the lazy line end without their own merges; the reference merges from where it
 ## is onto the side's lateral (_fin_lat) within REJOIN_ACCEL at the stop's mean speed, as a plan change does (rc_jump).
+## Circuits (after the race's last lap, race_done; owner 2026-12-11: as on open roads): the same from the line at node
+## 0, "past the line" = the cars that finished (an AI's fin_side, RaceOrder.finished); the lap has no end of data.
 func _finish_side() -> void:
 	var f := car_f()
 	var old := _ref_base(f)
 	var old1 := _ref_base(AiTactics._f_ahead(self, f, 3.0))
 	var right := 0; var left := 0
 	for c: CarModel in rc.others:
-		if c == null or c == car or c.track != road or c.segment < stop_node: continue
+		if c == null or c == car or c.track != road: continue
 		var p: AiTactics = rc.peers.get(c)
+		# past the line: open roads by the segment; circuits the cars that finished (an AI's finish side, the race)
+		if not road.closed and c.segment < stop_node: continue
+		if road.closed and not ((p != null and p.fin_side != 0) or (race != null and race.finished(c))): continue
 		var sd := p.fin_side if p != null else 0
 		if sd == 0:
 			var n := road.node(c.segment)
@@ -1696,14 +1706,26 @@ func _finish_side() -> void:
 	rc.finish()
 	lz_on = false
 	fin_side = (1 if (right + left) % 2 == 0 else -1) if right == left else (1 if right < left else -1)
+	if road.closed and not rc.others.is_empty():
+		# circuits: the cars still racing come by the parking places every lap. A side whose places the racing line comes
+		# within FINISH_LINE_CLEAR of is not used while the other side is clearer: all park on that one
+		var cr := _park_clear(1); var cl := _park_clear(-1)
+		if cr < FINISH_LINE_CLEAR or cl < FINISH_LINE_CLEAR: fin_side = 1 if cr >= cl else -1
 	rc.fin_side = fin_side
 	fin_stop = -1.0
 	if not rc.others.is_empty():
 		var want := FINISH_PARK_FIRST - FINISH_PARK_GAP * float(right if fin_side > 0 else left)
-		var i := stop_node - 1; var d := 0.0
-		while d < want and i < road.count - 2 and d + slen[road.node(i)] < _road_left(stop_node - 1) - FINISH_PARK_ROOM:
-			d += slen[road.node(i)]; i += 1
-		fin_stop = float(i)
+		if road.closed:
+			# circuits: from the line (node 0) along the lap; no end of the road data
+			var j := 0; var dc := 0.0
+			while dc < want and j < road.count - 1:
+				dc += slen[road.node(j)]; j += 1
+			fin_stop = float(j)
+		else:
+			var i := stop_node - 1; var d := 0.0
+			while d < want and i < road.count - 2 and d + slen[road.node(i)] < _road_left(stop_node - 1) - FINISH_PARK_ROOM:
+				d += slen[road.node(i)]; i += 1
+			fin_stop = float(i)
 	var nw := _fin_lat(f)
 	var nw1 := _fin_lat(AiTactics._f_ahead(self, f, 3.0))
 	# as rc_jump, but planned for the mean speed of the stop (half the speed now): planned for the speed now the merge
@@ -1720,9 +1742,23 @@ func _road_left(i: int) -> float:
 
 ## The finish side's road lateral at fractional node f: FINISH_SIDE_IN inside the reference's range (_edges).
 func _fin_lat(f: float) -> float:
+	return _side_lat(f, fin_side)
+
+func _side_lat(f: float, side: int) -> float:
 	var e := _edges(f)
-	var t := e.y - FINISH_SIDE_IN if fin_side > 0 else e.x + FINISH_SIDE_IN
+	var t := e.y - FINISH_SIDE_IN if side > 0 else e.x + FINISH_SIDE_IN
 	return clampf(t, e.x, e.y)
+
+## Circuits: the least distance (m) between side `side`'s parking lateral and the racing line over the stretch the
+## parking places can take (FINISH_PARK_FIRST less the gaps of the other 7 cars of a full field, minus 10 m, to
+## FINISH_PARK_FIRST + 10 m past the line at node 0).
+func _park_clear(side: int) -> float:
+	var lo := FINISH_PARK_FIRST - FINISH_PARK_GAP * 8.0; var hi := FINISH_PARK_FIRST + 10.0
+	var d := 0.0; var best := INF; var i := 0
+	while d <= hi and i < road.count:
+		if d >= lo: best = minf(best, absf(_side_lat(float(i), side) - line_off[road.node(i)]))
+		d += slen[road.node(i)]; i += 1
+	return best
 
 ## The finish side against the line + offset at f, as rc.shift_at: [m right, slope per m, curvature line - path].
 func _fin_shift(f: float) -> Vector3:
@@ -1826,7 +1862,7 @@ func tick() -> void:
 	if launch_run and (car.gear != 0 or car.v_long > LAUNCH_END_V or absf(steer_corner) > LAUNCH_STEER_MAX):
 		launch_run = false
 	if rubber: _rubber()
-	if fin_side == 0 and _past_line() and not road.closed: _finish_side()
+	if fin_side == 0 and _past_line() and (not road.closed or race_done): _finish_side()
 	var racing := not rc.others.is_empty()
 	if racing: rc.update(self)            # the other cars: path, speed cap, horn (ai_tactics.gd)
 	var i := inputs()
@@ -2072,9 +2108,10 @@ func rubber_text() -> String:
 		speed_factor(), speed_factor() * cap_ref() if rb_k < 0.0 else INF, car.power_scale, perf_adv * 100.0, player_car,
 		rb_strong]
 
-## Open roads: the car is past the finish line (or has been: crossed).
+## The car is past the finish line (or has been: crossed). Open roads: from stop_node on; circuits: once the race's
+## standings found it finished (race_done, after race.laps laps; without a race the circuits never end).
 func _past_line() -> bool:
-	return crossed or (stop_node >= 0 and not road.closed and car.segment >= stop_node)
+	return crossed or (stop_node >= 0 and not road.closed and car.segment >= stop_node) or (race_done and road.closed)
 
 ## Recovery (the only place that moves the car directly): stand on the line two nodes ahead of the furthest point
 ## reached, heading along the road, in D, speed 0; if another car (rc.others) is there, at the first free place ahead

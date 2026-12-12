@@ -75,7 +75,7 @@ static reading, not checked by emulation or in the game.
   the open roads (finish line 181 nodes before the end, the game's take-over `0x10180`, start-area hold) and
   Reloaded's tunnel light are in. Left: the take-over is **unconfirmed** (not emulated, no game comparison; with
   the handbrake ported it turns the car across the road: AL1 at 237 km/h stops after 8.1 s, no crash); mode 8 (CL3
-  redwoods) mirror colour; circuits have no laps, so they never finish. The crash-mode walls per mode (`0x1d173`,
+  redwoods) mirror colour; circuits finish after the race's laps since 2026-12-11 (Stage B). The crash-mode walls per mode (`0x1d173`,
   ceiling in mode 4 `0x1d364`) are in with the crash mode.
 - [x] Race simulation option (panel "Configure Race…" / "Cancel Race", `--race`, default off; the checkbox was removed 2026-12-07): the race-end logic of `race_end.gd` (finish
   take-over, start-area hold, HUD FINISHED / NOT RACING) runs only with it on (`RaceEnd.enabled`). Always on: a
@@ -169,7 +169,8 @@ static reading, not checked by emulation or in the game.
     cockpit; the game skips it when `[0x63e14]` holds a mode 1 ... 13 (not traced: maybe the view kept from the
     previous race). Look-at point and road direction as read from `0x13968 ... 0x13af4`, not emulated.
   - Engine sound during the countdown: no reader of the clock in the sound code (static), so it runs as usual.
-  - Circuits: the game's lap times are clock − 300 (`0x505c4`); Reloaded's lap count is its own (see Game HUD).
+  - Circuits: the game's lap times are clock − 300 (`0x505c4`); Reloaded counts them the same way since 2026-12-11
+    (`race_order.gd`).
 - [ ] Diablo (LDIABL): in almost every corner at full steering lock the front wheels leave tyre marks (the author,
   2026-12-08). Check whether the game does the same or it is a port / PBS issue: compare the front slide and flags
   (`skid_f` in `car_model.gd`, condition of `0x671dc`) tick by tick with `verify/emu`, and against the other cars.
@@ -314,7 +315,7 @@ static reading, not checked by emulation or in the game.
 - [x] Race setup popup (2026-12-07, `race_setup.gd`): "Configure Race…" in the game panel, a shortcut for test races:
   Time trial or Duel (one opponent), track, variant, player car, opponent car, opponent strength 0.6 ... 1 (also
   `--strength=`); "Start race" applies through main.gd's handlers, race simulation on, countdown; the panel's "Cancel Race"
-  (beside it, enabled only during a race) = free driving. No results, positions or laps. Check `verify/race_setup.gd` (not in run_all.sh). Steering keys still act
+  (beside it, enabled only during a race) = free driving. Laps (circuits), positions and results since 2026-12-11 (Stage B). Check `verify/race_setup.gd` (not in run_all.sh). Steering keys still act
   on the car while the popup is open (no pause).
 - [x] Rubber band (2026-12-07, docs/AI_DRIVER.md "Rubber band"): gap along the road to the player, dead zone ±50 m,
   full at 300 m, filtered; ahead: profile towards strength − 0.10 and target speed capped up to −10 %; behind: profile
@@ -383,8 +384,23 @@ static reading, not checked by emulation or in the game.
   the EXE's single race grid (slots 7, 6, 2, 3, 4, 5, 1, 0, node 32 − 2 × slot), collisions of every pair, every AI
   sees every racer and reads the other AIs' published plans on staggered decision ticks, every opponent with full
   sound, horn and headlights, every car on the HUD and debug maps; `verify/full_field.gd` (not in run_all.sh, about
-  70 s). 0 / 1 opponent unchanged (a duel log replays EXACT). Left: race positions, results and standings (step B),
+  70 s). 0 / 1 opponent unchanged (a duel log replays EXACT). Left: standings over several races (tournament points),
   the tournament's grid (by points) and the driver records by slot (A ... H, `+0x33c` lane offsets).
+- [x] Stage B: race positions and results (2026-12-11; `race_order.gd`, `results.gd`, toolkit docs/EXE.md "Race positions
+  and results", docs/PORT_STATUS.md "Laps and the finish on circuits" / "Race order and results", docs/AI_DRIVER.md
+  "Finish on circuits"): the game's lap counter at node 0 and race status for every racer, race order (finished cars by
+  finish time, then progress = (lap − 1) × nodes + fractional node), HUD position "n/N" and "LAP x/y" (race setup "Laps",
+  `--laps`, default 2), the map's and the debug map's ahead / behind from the race order; circuits end (player: the
+  take-over; AIs park past the line as on open roads, on the side away from the racing line); a results table after the
+  player's finish. Checks: `verify/full_field.gd` (race order, TR1 2 laps, a car a lap down past the parked ones),
+  `verify/race_end.gd` (circuits finish after the laps), `verify/race_setup.gd` (laps). The duel on AL1 replays EXACT.
+- [ ] Stage B, to check in the game (owner): the HUD position and LAP x/y, the results table (look, font, closing with
+  Enter / Escape), a circuit race's end (the player's car stops across the road just past the line, as the game's
+  take-over does: the AIs still racing must get round it), the parked cars on TR1 (all on the right).
+- [ ] Stage B open points: the game's menu choices for the laps (default 4; Reloaded offers 1 ... 16, default 2); the
+  game's results / records screens (menus, separate topic); time trial shows 1/1 (the game: 1/2 or 2/2 against the
+  record split `[0x6ea6c]`); the best-lap / final-lap messages (`0x2c9c` ... `0x2cbc`) and the four-second hold of the
+  last lap time are not shown.
 - [ ] Full field: CPU. 8 cars cost 6.2 ... 6.5 ms per physics tick headless (tactics decisions 3.5 ms of it: 2.5 per tick
   at 1.4 ms), about 13 ms per drawn frame at 60 FPS: frame drops likely. Ideas: decisions of far cars less often
   (`DECIDE_TICKS` by distance to the camera or the player), the perception's sight checks, threads. GPU cost of 16
@@ -404,8 +420,8 @@ static reading, not checked by emulation or in the game.
   check's windowed shot missed the field: frame counting without `--fixed-fps`).
 - [ ] Car-to-car collisions (see Physics), opponent sound (the horn is done 2026-12-07, engine / wind / tyres in 3D
   2026-12-09: `opponent_sound.gd`, tuning by ear open, see "Sound"; its skid marks 2026-12-09), headlights for more
-  opponents (every opponent since 2026-12-11, the full field), race positions (the HUD map's opponent dot / arrows are done
-  2026-12-07; its ahead / behind is road progress until race positions exist).
+  opponents (every opponent since 2026-12-11, the full field), race positions (done 2026-12-11, Stage B: the HUD map's
+  arrows and the debug map use the race order).
 - [ ] Driver quality: flights predicted from node data only (stage 1: TR7 595 ... 605 landed off the line; the TR4
   node 436 slope glitch caps one node at 55 m/s). Minimum curvature is not minimum time (no late apex). Low-speed lateral limit underestimated
   (6° slip criterion): hairpins slow. The 32-bit wrap of 0x40e05 leaves gaps of unreachable front axle angles (the
@@ -422,7 +438,7 @@ static reading, not checked by emulation or in the game.
   the AL1 line, out of the player's sight. Past the line the AI car gets `CarModel.grip_scale` = 2.0 (set by the owner; 2.8 gave 154 m) (Reloaded
   addition: axle limits, lateral and braking caps; 1.0 = the game, bit-identical): AL1 215 m; with 2.8 the other open roads
   41 ... 142 m, 0 wall ticks after the line. `verify/ai_drive.gd --check`: AL1 Viper stands within 250 m.
-- [ ] Open-road finish: nothing compares finish times yet (race positions, results).
+- [x] Open-road finish: finish times, race order and results (Stage B, 2026-12-11).
 - [x] AL2 nodes 355-365, the driver alone up to 3.5 m off its line (2026-12-08, docs/AI_DRIVER.md "Throttle in
   corners"): full throttle off the brake at a crest apex, the weight transfer and the crest halved the front axle's
   limit, the front slid. Throttle friction circle (`THR_U0` / `THR_U1`): 0.7 ... 1.0 m for all 8 cars; check in
@@ -468,8 +484,8 @@ static reading, not checked by emulation or in the game.
   or laps, position), the R&T tachometer outside the cockpit view and the map in every view, from the game's `MASKHI.FSH`
   (`toolkit/nfsse/maskhi.py`); debug text behind `F2`. Approximated: race clock without countdown unless the race
   simulation is on, no record times
-  (grey clock blank on open roads, best lap of the run on circuits), total laps fixed at 2, finish = last node,
-  position always 1/2, no split time, mph only. Map (2026-12-07): racers by slot
+  (grey clock blank on open roads, best lap of the run on circuits), total laps and the race position from the race's
+  standings since 2026-12-11 (Stage B), no split time, mph only. Map (2026-12-07): racers by slot
   colour, off-map arrows, police dot (no police car yet), open roads end 60 nodes past the finish (table 0xaab4).
   Map in the cockpit view and the `M` key (2026-12-07, static reading, EXE.md "Game HUD"): buffer at (518, 304) in
   every view, the darkened dashboard under it in the cockpit, grey frame, gear lever not animated while it is on.

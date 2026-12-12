@@ -4,6 +4,9 @@ extends SceneTree
 # the start area it is taken over and held at z >= 18 m. With it off (the default): full throttle past the last
 # node and rolling back past node 0 must put the car back at the start (Reloaded's reset after leaving the road),
 # with no take-over and no race status.
+# Circuits (race simulation on, the race's standings race_order.gd with 2 laps): driven over the line at node 0 twice
+# (put back before it in between): the first crossing starts lap 2 without a take-over, the second finishes the race
+# (lap 3 > 2: status 2, a finish time), the take-over follows within a few segments past the line and stops the car.
 # Per open road: takeover segment, ticks to standstill, stopping segment, angle to the road, resets, NaN.
 # --track=AL1 (default: every track in res://tracks with an open road) --from=<segments before the finish, 60>
 # --back=<m/s, 30>
@@ -23,7 +26,10 @@ func _init() -> void:
 	var ok := true
 	for t in tracks:
 		var road := TrackRoad.load_json("res://tracks/%s/%s_road.json" % [t, t])
-		if road == null or road.closed: continue
+		if road == null: continue
+		if road.closed:
+			ok = _circuit(road, 2) and ok
+			continue
 		ok = _finish(road, from) and ok
 		ok = _back(road, back) and ok
 		ok = _last(road) and ok
@@ -139,3 +145,33 @@ func _first(road: TrackRoad) -> bool:
 	print("%s node 0: reset after %.1f s, furthest %.2f m behind it before, back at the start %s, take-over %s, NaN %s, min height-road %.3f: %s" % [
 		road.track_name, r.t / 30.0, r.over, r.at_start, r.taken, r.nan, r.below, "ok" if r.good else "BAD"])
 	return r.good
+
+## Circuits: the player's car over the line `laps` times, put back 30 nodes before it each time (race lap counter kept).
+## Expect no take-over before the last crossing, then status 2 (finished, a finish time), the take-over within
+## TAKE_MAX segments past the line and a stop.
+const TAKE_MAX := 4
+func _circuit(road: TrackRoad, laps: int) -> bool:
+	var car := _car(road); var re := RaceEnd.new(); re.enabled = true
+	var race := RaceOrder.new(); race.laps = laps; race.setup(road, [car]); re.race = race
+	var t := 0; var early := false; var taken := -1; var stop := -1; var nan := false; var lap_after := []
+	for k in laps:
+		_place(car, road, road.count - 30, 50.0); race.racer(car).prev_seg = car.segment
+		var t0 := t
+		while t - t0 < 30 * 30:
+			if re.state == 0: _drive(car, road)
+			re.tick(car, 1.0, 0.0, 0.0)
+			t += 1
+			race.update(float(t) / 30.0)
+			if is_nan(car.pos.x) or is_nan(car.heading): nan = true; break
+			if re.state != 0:
+				if k < laps - 1: early = true
+				elif taken < 0: taken = car.segment
+			if k < laps - 1 and car.segment > 40 and car.segment < road.count / 2: break     # well past the line
+			if k == laps - 1 and taken >= 0 and not car.crashed and car.vel.length() < 0.3: stop = t; break
+		lap_after.append(race.lap_of(car))
+	var e := race.racer(car)
+	var good := not early and not nan and taken >= 0 and taken <= TAKE_MAX and stop > 0 and e.finished() \
+		and lap_after == range(2, laps + 2) and re.car_status(car) == 2
+	print("%s circuit, %d laps: lap counter after each crossing %s, take-over before the last %s, finished %s (race time %.1f s), taken over on segment %d, stopped %s, NaN %s: %s" % [
+		road.track_name, laps, str(lap_after), early, e.finished(), e.finish, taken, stop > 0, nan, "ok" if good else "BAD"])
+	return good

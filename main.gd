@@ -35,6 +35,7 @@ var fps_acc := Vector2.ZERO   # --print-fps (with --shot; vsync off): frame time
 var shot_at := -1            # --shotframe=<n>: with --seg and --shot, shoot at drawn frame n (default 120)
 var shot_release := -1       # --release=<n>: with --brake, release the brake below 50 km/h and shoot n frames later
 var shot_released := -1      # the frame of that release
+var shot_go := 0             # --shotgo=<n>: with --seg and --shot, brake until drawn frame n, then full throttle straight on (race screenshots)
 var flat_root: Node3D        # the flat test ground and its layout
 var track_root: Node3D       # the loaded track: glb model and debug lines (null on the test ground)
 var road_lines: MeshInstance3D
@@ -74,6 +75,11 @@ var race_end := RaceEnd.new()  # the game's take-over before the start area / pa
 var race_on := false           # race simulation running (--race, "Configure Race…", set_race): the game's race logic
 var cancel_race_btn: Button    # "Cancel Race" beside "Configure Race…": enabled only while a race runs
 var race_start := RaceStart.new()  # race clock, start countdown and lights, start camera (race simulation only)
+var race := RaceOrder.new()    # the race's standings: laps, race order, finish and lap times of every racer (race_order.gd)
+var race_laps := RaceOrder.LAPS_DEFAULT   # circuits: laps of a race (race setup "Laps", --laps=<n>; free driving: no limit)
+var race_ticks := 0            # physics ticks since the race's start (its time without the race simulation)
+var results: RaceResults       # the results table after the player's finish (results.gd)
+var results_shown := false     # opened once per race
 var crash_cam := CrashCamera.new()  # the game's camera mode logic around a crash: modes 13, 10 / 11 (crash_camera.gd)
 var scene_light: SceneLight   # Reloaded: sun, ambient, bloom, haze per track and their panel rows (scene_light.gd)
 var sun: DirectionalLight3D  # = scene_light.sun
@@ -321,6 +327,7 @@ func _ready() -> void:
 	ai_lines.visible = "--ailines" in OS.get_cmdline_user_args(); add_child(ai_lines)
 	_build_ui()
 	race_end.start = race_start; game_hud.start = race_start
+	race_end.race = race; game_hud.race = race; debug_map.race = race; results.race = race
 	car.ticked.connect(_on_car_tick)       # the game's world step after the car: crash camera (0x6324c, 0x136b0)
 	car.ticked.connect(_drivelog_line)     # drive log (no-op unless logging)
 	_scan_cars()
@@ -333,6 +340,7 @@ func _ready() -> void:
 		if a.begins_with("--seg="): shot_seg = int(a.substr(6))
 		if a == "--nopanel": ui_panel.visible = false; phys_panel.visible = false
 		if a == "--physics": phys_panel.visible = true                                     # open the physics panel
+		if a.begins_with("--laps="): set_laps(int(a.substr(7)))                            # circuits: laps of a race
 		if a == "--race": set_race(true)                                                   # race simulation on
 		if a == "--stand": shot_stand = true
 		if a == "--print-fps": DisplayServer.window_set_vsync_mode(DisplayServer.VSYNC_DISABLED)
@@ -342,6 +350,7 @@ func _ready() -> void:
 		if a.begins_with("--steer="): shot_steer = float(a.substr(8))
 		if a.begins_with("--shotframe="): shot_at = int(a.substr(12))
 		if a.begins_with("--release="): shot_release = int(a.substr(10))
+		if a.begins_with("--shotgo="): shot_go = int(a.substr(9))
 		if a.begins_with("--pan="): pan_slider.value = float(a.substr(6))   # camera pan in degrees
 		if a == "--lookback": look_back_hold = true; look_back_t = 1.0       # look back as if B were held
 		if a.begins_with("--hudscale="): hud_scale_slider.value = float(a.substr(11))   # tachometer + map size
@@ -478,6 +487,7 @@ func _start_at(seg: int) -> void:
 	car.prev_pos = car.pos; car.prev_heading = car.heading; car.prev_height = car.height
 	car.prev_pitch = car.pitch; car.prev_roll = car.roll
 	race_end.reset(car); race_start.reset(car)
+	race.start_mid(car)          # a start mid-lap: no time for its first lap
 	cam_heading = car.heading; cam_seg = car.segment
 	crash_cam.reset(car, mini(cam_mode, CAM_COCKPIT_FALLBACK))
 	game_hud.reset()
@@ -1153,6 +1163,7 @@ func _build_ui() -> void:
 	if "--nodebug" in OS.get_cmdline_user_args(): dbg.mode = 0   # debug overlay off at startup (screenshots)
 	debug_map = DebugMap.new(); debug_map.debug_box = dbg; debug_map.hud = game_hud; layer.add_child(debug_map)
 	if "--nodebugmap" in OS.get_cmdline_user_args(): debug_map.visible = false
+	results = RaceResults.new(); layer.add_child(results)     # after the player's finish (results.gd)
 
 	# two panels at the right edge: game settings (F1, open) and, beside it on its left, the physics panel (F2, closed)
 	var box := _ui_panel_box(layer); ui_panel = box.get_parent().get_parent() as PanelContainer
@@ -1711,7 +1722,9 @@ func _input_axis() -> Array:
 	else:
 		steer_pad = false; pedal_pad = false
 	if shot_frames >= 0 and shot_seg >= 0:   # screenshot on a track segment: short run, straight on
-		thr = 1.0 if shot_frames < 60 and not shot_stand and not shot_brake else 0.0; st = shot_steer; steer_pad = false; pedal_pad = false
+		var go := shot_frames - shot_go
+		thr = 1.0 if go >= 0 and (go < 60 or shot_go > 0) and not shot_stand and not shot_brake else 0.0; st = shot_steer; steer_pad = false; pedal_pad = false
+		if go < 0: brk = 1.0
 		if shot_brake and shot_released < 0: brk = 1.0
 	elif shot_frames >= 0:   # scripted run for the screenshot: accelerate, then turn
 		thr = 1.0; st = 0.6 if shot_frames > 240 else 0.0; steer_pad = false; pedal_pad = false
@@ -1742,6 +1755,7 @@ var tc_check: CheckBox
 func _simulate(dt: float) -> void:
 	if Input.is_action_just_pressed("reset"): _reset()
 	if Input.is_action_just_pressed("drivelog"): set_drivelog_armed(not drivelog_armed)
+	_race_sync()
 	# every race start (the race start, R, a new track, Configure Race) begins the log in memory: the pre-roll keeps
 	# the countdown (dropped at the green light unless armed); armed, the file opens at once with what is buffered, so
 	# a log armed during the countdown still holds the race start (replayable). After green W only arms.
@@ -1781,6 +1795,7 @@ func _simulate(dt: float) -> void:
 			race_end.tick_one(car, i[0], i[1], i[2], shift)
 			for o: Opponent in ops: o.ai.tick()
 			_collide()
+			_race_tick()
 			if drivelog_on: _drivelog_finish()
 			for k in ops.size():
 				var o: Opponent = ops[k]
@@ -1791,13 +1806,18 @@ func _simulate(dt: float) -> void:
 		if nt > 0: tick_usec = lerpf(tick_usec, float(Time.get_ticks_usec() - t0) / nt, 0.1) if tick_usec > 0.0 else float(Time.get_ticks_usec() - t0) / nt
 		for o: Opponent in ops: o.car._acc = car._acc
 	else:
-		race_end.step(car, dt, i[0], i[1], i[2], shift)     # = car.step, unless the game takes the car over
+		# = car.step, unless the game takes the car over (race_end.step, with the standings after each tick)
+		car._acc += dt
+		while car._acc >= 1.0 / CarModel.TICK:
+			car._acc -= 1.0 / CarModel.TICK
+			race_end.tick_one(car, i[0], i[1], i[2], shift)
+			_race_tick()
 	# the car left the road: the rest of the reset (camera, HUD); with an opponent only the player is put back
 	if race_end.void_resets != resets:
 		if drivelog_on: drivelog_buf.append("#ev %d reset player left_road=1" % drivelog_tick)
 		_reset(not _opponents().is_empty())
-	# the race's end: the player past the finish of an open road (race_end.gd status 2; circuits have no laps yet)
-	if drivelog_on and race_end.enabled and road != null and RaceEnd.status(road, car.segment) == 2:
+	# the race's end: the player past the finish (race_end.gd status 2: open roads the finish segment, circuits the laps)
+	if drivelog_on and race_end.enabled and road != null and race_end.car_status(car) == 2:
 		_drivelog_end("finish")
 	if drivelog_on and drivelog_file == null and not race_start.counting(): stop_drivelog()   # green: pre-roll dropped
 	if car.wall_hit_peak > 0.0: rumble.hit_wall(car.wall_hit_peak); car.wall_hit_peak = 0.0
@@ -1816,6 +1836,34 @@ func _collide() -> void:
 			if e.a == o.car or e.b == o.car: o.ai.contact(e.j)   # the AI merges back from where it was put (a light one: holds its track)
 
 var tick_usec := 0.0                   # lockstep: physics + AI + collisions per tick (us, smoothed; the F3 text)
+
+## The race's standings follow the racers (race_order.gd): another set of cars or another road starts them anew, as
+## does `force` (the race's start: _reset). The laps count only in a race (free driving: no finish on a circuit).
+func _race_sync(force := false) -> void:
+	race.laps = race_laps if race_on else 0
+	var cars := _race_cars()
+	var same := not force and race.road == road and race.racers.size() == cars.size()
+	if same:
+		for k in cars.size():
+			if race.racers[k].car != cars[k]: same = false; break
+	if same: return
+	var ais: Array = [null]
+	for o: Opponent in _opponents(): ais.append(o.ai)
+	race.setup(road, cars, ais)
+	race_ticks = 0
+	results_shown = false
+	if results != null: results.close()
+
+## After every physics tick (all cars and the collisions): the standings with the race time (the race clock with the
+## race simulation, else the ticks since the start).
+func _race_tick() -> void:
+	race_ticks += 1
+	race.update(race_start.race_time() if race_start.enabled else float(race_ticks) / CarModel.TICK)
+
+## Circuits: laps of a race (race setup, --laps), from the next race start.
+func set_laps(n: int) -> void:
+	race_laps = clampi(n, 1, RaceOrder.LAPS_MAX)
+	race.laps = race_laps if race_on else 0
 
 ## Every AI opponent of the race on a road (traffic and police join here later).
 func _opponents() -> Array:
@@ -1843,6 +1891,8 @@ func _set_race_sim(on: bool) -> void:
 func set_race(on: bool) -> void:
 	_drivelog_end("race_on" if on else "race_off")   # on: a new race (_reset), off: free driving, nothing recorded
 	race_on = on; _set_race_sim(on)
+	if not on and results != null: results.close()
+	race.laps = race_laps if race_on else 0
 	if cancel_race_btn != null: cancel_race_btn.disabled = not on
 
 ## Back to the start: the origin of the test ground or the start of the track.
@@ -1866,6 +1916,9 @@ func _reset(player_only := false) -> void:
 		race_start.reset(car)          # race clock 0; with the race simulation the countdown and the start camera
 		for o: Opponent in opponents: o.restart()
 		collision.reset()
+		_race_sync(true)               # the standings start anew (laps, times, order)
+	else:
+		race.reset_car(car)            # his lap count starts again (finished stays finished)
 	if car_lights != null: car_lights.auto_reset()   # headlights Auto: from the start node at once
 
 ## Orientation of the car body: heading, tilted onto the road plane (`up`).
@@ -1902,6 +1955,9 @@ func _process(dt: float) -> void:
 	for k in opponents.size():                              # car k + 1 of the race: map slot k + 1
 		if (opponents[k] as Opponent).road != null: game_hud.map_cars.append({"car": opponents[k].car, "slot": k + 1})
 	game_hud.step(dt, car, road, not cockpit.visible)       # tachometer outside the cockpit view; map board / dashboard
+	if race_on and not results_shown and race.finished(car):  # the player's finish: the results table (results.gd)
+		results.track_title = road.track_name if road != null else ""
+		results.open(); results_shown = true
 	_place_panels()                                         # below the HUD's bar (start lights, F8)
 	_tunnel_light(dt)
 	if lighthouse != null: lighthouse.update(dt, scene_light.haze_now)   # after the fog's place (_tunnel_light)
@@ -2209,7 +2265,7 @@ func _track_hud() -> String:
 		+ ("   Signs %d" % car.prop_hits if car.prop_hits > 0 else "")
 		+ ("   CRASH (game) %d" % car.wall_spins if car.wall_spins > 0 else "")
 		+ ("   TUNNEL" if TrackModes.is_tunnel(TrackModes.mode_at(road, car.segment)) else "")
-		+ (["", "   NOT RACING (start area)", "   FINISHED"][RaceEnd.status(road, car.segment)] if race_end.enabled else "")
+		+ (["", "   NOT RACING (start area)", "   FINISHED"][race_end.car_status(car)] if race_end.enabled else "")
 		+ ("   COUNTDOWN %.1f s" % race_start.to_go() if race_start.counting() else "")
 		+ "   Cam %d %s%s" % [crash_cam.mode, "classic" if crash_cam.classic else "modern",
 			" (hold %d)" % crash_cam.timer if crash_cam.timer > 0 else ""]]
@@ -2265,7 +2321,7 @@ func _drivelog_begin() -> void:
 		for n: String in DRIVELOG_O_COLS: cols += ",o%d_%s" % [k, n]
 	drivelog_buf.append(cols)
 	drivelog_frame = 0; drivelog_marks = 0; drivelog_pend = ""; drivelog_prev.clear()
-	drivelog_race = {"clock": race_start.clock, "fin": road != null and RaceEnd.status(road, car.segment) == 2}
+	drivelog_race = {"clock": race_start.clock, "fin": road != null and race_end.car_status(car) == 2}
 	var ops := _opponents()
 	if ops.is_empty(): drivelog_buf.append("#ev 0 start o0=none")
 	for k in ops.size():
@@ -2354,10 +2410,10 @@ func _drivelog_setup() -> String:
 		commit = str(out[0]).strip_edges()
 	var pc := car_files[car_select.selected].get_basename() if car_select != null and car_select.selected >= 0 \
 			and car_select.selected < car_files.size() else car.car_name
-	return "# setup track=%s variant=%s player_car=%s auto=%d abs=%d tc=%d race_sim=%d opponents=%d tick_hz=%d commit=%s" % [
+	return "# setup track=%s variant=%s player_car=%s auto=%d abs=%d tc=%d race_sim=%d opponents=%d tick_hz=%d laps=%d commit=%s" % [
 		road.track_name if road != null else "flat", variant if variant != "" else "-", pc, int(car.auto_shift),
 		int(car.abs_option), int(car.tc_option), int(race_start.enabled), _opponents().size(), CarModel.TICK,
-		commit if commit != "" else "-"]
+		race.laps, commit if commit != "" else "-"]
 
 func _drivelog_flush() -> void:
 	if drivelog_file == null or drivelog_buf.is_empty(): return
@@ -2445,7 +2501,7 @@ func _drivelog_events(ops: Array) -> void:
 	if race_start.enabled and int(drivelog_race.get("clock", 0)) < RaceStart.GO and race_start.clock >= RaceStart.GO:
 		drivelog_buf.append("#ev %d green clock=%d" % [t, race_start.clock])
 	drivelog_race.clock = race_start.clock
-	var fin := road != null and RaceEnd.status(road, car.segment) == 2
+	var fin := road != null and race_end.car_status(car) == 2
 	if fin and not drivelog_race.get("fin", false): drivelog_buf.append("#ev %d finish player seg=%d" % [t, car.segment])
 	drivelog_race.fin = fin
 	for k in ops.size():

@@ -142,7 +142,8 @@ func prepare() -> void:
 	if ai.rubber:
 		# the player's car for the performance comparison (calibrated once per car; again after a car change)
 		if ai.player_car != str(player.pbs.get("_name", "car")): ai.set_player_car(player.pbs)
-		ai.set_player(ai.node_f(player), player.v_long, player.crashed or RaceEnd.status(road, player.segment) == 2)
+		ai.set_player(ai.node_f(player), player.v_long, player.crashed or RaceEnd.status(road, player.segment) == 2
+			or (road.closed and ai.race != null and ai.race.finished(player)))      # circuits: after his last lap
 
 ## The opponents `ops` of one race with the player's car `player_car`: every car in each one's racecraft, the others'
 ## tactics as its peers, decision phase k mod AiTactics.DECIDE_TICKS (main.gd per frame; the checks once).
@@ -166,6 +167,7 @@ func place(dt: float) -> void:
 func _exit_tree() -> void:
 	if skids != null: skids.end(skid_key)   # removed (race setup): its live strips go, its marks stay
 	ai.rc.peers = {}                     # the tactics refer to each other through their peers: no cycle left behind
+	ai.race = null                       # the race's standings refer to the driver
 	field = []
 
 ## Its car lights, once per drawn frame after place() (main.gd _car_lights): Auto's tunnel switch from its own segment

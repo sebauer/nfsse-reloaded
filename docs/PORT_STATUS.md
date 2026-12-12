@@ -538,8 +538,22 @@ Simplified or missing:
   car still leave the road data (race simulation off, or the turn fails), NFSSE Reloaded puts it back at the start
   once it is 2 m past the last node or behind node 0 along the road, or 10 m below the road (the game has no road
   there: its block loader waits for a key past the end of the data). Circuits have no ends.
-- Not ported: downforce, traffic, car-to-car crashes (documented in toolkit/docs/EXE.md), laps on the circuits
-  (they never finish).
+- Laps and the finish on circuits (2026-12-11, `race_order.gd`, `race_end.gd`; toolkit docs/EXE.md "Race positions
+  and results"): every racer's lap counter starts at 1 and goes up when its segment wraps from the last node to below
+  2 (the line is node 0; the grid, nodes 18 ... 32, lies past it, so the first lap is shorter), down again on the way
+  back. With the race simulation the status is the game's: lap above the race's laps = finished (the take-over as on
+  an open road, so the player's car stops across the road just past the line), lap below 1 = status 1. Laps: race
+  setup "Laps" / `--laps=<n>` (default 2; the game's menu default is 4). Free driving (race simulation off) has no lap
+  limit: circuits never end there, laps are counted on.
+- Race order and results (2026-12-11, `race_order.gd`, `results.gd`): per physics tick after every car's tick and the
+  collisions, every racer's progress = (lap − 1) × nodes + its fractional node (the game: segment, tie by the distance
+  past the node); finished cars first, by finish time (the race time of the first tick past the line / above the
+  laps), then the running ones by progress; equal values keep their order. Lap times from the line crossings (the
+  first lap from the green light; none after a `--seg` start), best lap. After the player's finish a results table
+  (Reloaded's own: place, car, total time, gap to the winner, best lap on circuits; cars still racing as running, filled
+  in when they finish; Enter / Escape close it, so do Cancel Race and R). The game's results screens and records
+  (menus) are not ported.
+- Not ported: downforce, traffic, car-to-car crashes (documented in toolkit/docs/EXE.md).
 - Start grid from the EXE (2026-12-07, toolkit docs/EXE.md "Start grid", Head To Head; `TrackRoad.grid_node` /
   `grid_lateral`): player (slot 7, `CarModel.reset`, `START_NODE` 20) and opponent (slot 6, `Opponent.grid`) side by
   side at node 20, lane width w = whole metres of node 10's right verge / its right lanes; player +w/2, opponent
@@ -619,7 +633,8 @@ the game:
 - The bar (`stat`, 32 rows) at the top in every view, with the label `segt` over its left half and `mile`
   (open roads) or `lap#` (circuits) and `head` ("/2") on the right. Values at the game's positions: grey reference time, yellow race time mm:ss.t (circuits: the current lap), speed in mph
   (three red digits, leading zeros blank), gear (R, N, 1 ...), remaining distance in tenths of a mile (open
-  roads: segments × 48 / 1600, rounded up) or lap / total laps, race position.
+  roads: segments × 48 / 1600, rounded up) or lap / total laps, race position "n/N" (the race order of
+  `race_order.gd`; N = the racers: duel 2, single race 8, time trial 1).
 - Outside the cockpit view (modes 1 ... 3 and the old camera): the R&T tachometer bottom left, its red needle at
   425 + 600 × rpm / redline (1/1024 circle) from the tip to a quarter of the way to the centre.
 - The map in every view (the game blits one 116×142 buffer at (518, 304) in the cockpit and outside it), `M` =
@@ -648,12 +663,14 @@ Approximated or missing:
 - Without the race simulation the race clock starts at the reset and runs with the simulated time, and the bar
   is drawn from the start. With it, the game's race clock, start lights and bar timing (see "Race start").
 - Grey reference time: open roads show none (the game: the record of the track section from its records
-  table); circuits show the best lap of this run (assumed meaning of `[0x5c20c]`), not after a `--seg` start.
-- Laps are counted here when the segment wraps; total laps fixed at 2 (the race setup is not ported); the game's
-  four-second hold of the last lap time is left out.
+  table); circuits show the best lap of this run (`[0x5c20c]`, read 2026-12-11), not for a lap begun by a `--seg` start.
+- Laps from the race's standings (`race_order.gd`), total laps from the race setup (`--laps`); the game's
+  four-second hold of the last lap time is left out; in a race the clock stops at the player's finish (circuits: the
+  last lap's time).
 - Distance: the finish segment (`[0x5c164]`) is taken as the last node of the road.
-- Race position always 1 of 2 (`head`). No split time (`splt`), no time trial / other race modes (`[0x4b8cc]`,
-  `[0x4da20]`), mph only. Map: behind / ahead for the arrows is by road progress (the game: race positions); the
+- Race position: the game draws the art `head` ("/2"); Reloaded draws N itself. Time trial shows 1/1 (the game: 1/2 or
+  2/2 against the track record's split `[0x6ea6c]`; no records in Reloaded). No split time (`splt`), no other race
+  modes (`[0x4b8cc]`), mph only. Map: behind / ahead for the arrows from the race positions as in the game; the
   police dot is wired but Reloaded has no police car yet; the finish line's length is approximated.
 - Map: the nearest-palette rounding of the game's 0.6 shade is ignored; `--nomap` starts with it off. Reloaded keeps
   the map state over resets (the game turns it on at every race start).

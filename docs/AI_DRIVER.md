@@ -592,7 +592,7 @@ the finished cars):
 - *Cars past the line are no obstacle.* Before its own line an AI does not see a car (AI or player) that is past the
   finish line (`AiTactics._see`: not perceived, not remembered; so not in the candidates, the follow speed or the
   right of way): it holds its line at full pace through the line. From its own line on it sees every car again.
-  Circuits: no change (the AI never finishes there; laps are only counted).
+  Circuits: see "Finish on circuits" below.
 - *Pull over* (as the EXE's opponents, toolkit docs/EXE.md "Opponent AI": "pulls to one side and stops a few segments
   after the line"): on its first tick past the line (`_finish_side`) the AI picks a side, the one with fewer cars of
   the race already past the line (an AI's side from its tactics' `fin_side`, the player's from his lateral), a tie by
@@ -639,6 +639,35 @@ Speed at the line, Viper, strength 0.85 (2026-12-07): AL1 34.6 → 71.8 m/s (the
 
 Side effects (numbers only, not looked at): the body dive (`lean_pitch`, the cockpit camera and the body) reaches
 4.5° while braking past the line (1.6° without the boost); the heading stays within 6° of the road (no spin).
+
+## Finish on circuits (2026-12-11)
+
+Owner's decision: as on open roads and as in the original. The race's standings (`race_order.gd`, main.gd and the
+verify scripts update them after every tick; toolkit docs/EXE.md "Race positions and results") count every racer's
+laps at node 0 and give each driver `race` (RaceOrder) and `race_done` (set when its lap counter passes the race's
+laps). Without `race` (`verify/ai_drive.gd`, free driving: no laps) a circuit never ends, as before.
+- *Past the line* (`_past_line`) on a circuit = `race_done`: from there everything of "Finish (open roads)" applies:
+  the finish grip, the stop, no recovery, rubber band neutral, the pull-over (`_finish_side`) with its parking place
+  `FINISH_PARK_FIRST` m past node 0 less `FINISH_PARK_GAP` per car on that side ("past the line" = the cars that
+  finished: an AI's `fin_side`, `RaceOrder.finished`; no end of the road data on a lap). The profile keeps the lap's
+  corners (unlike an open road's run-in, nothing is cut at the line).
+- *Side* (circuits only): the cars still racing come by the parking places every lap. A side whose parking lateral the
+  racing line comes within `FINISH_LINE_CLEAR` (3.5 m between the car centres) of, over the stretch the 8 places can
+  take (175 ... 265 m past the line), is not used while the other side is clearer: then every car parks on the clearer
+  side, one behind the other (255, 245, ... 185 m). TR1: the line runs at the left edge there, so all park on the right,
+  16.7 m from the line.
+- *Who is no obstacle* (`AiTactics._see`): on its last lap an AI ignores the cars that finished and stand beyond its own
+  line (nodes ahead at least the nodes to node 0); on an earlier lap it sees them all and drives round them (it laps
+  them). Open roads unchanged.
+- The player's car: the take-over as on an open road (race_end.gd status 2 above the laps): it stops across the road
+  just past the line, a car the others see and pass. The opponents' rubber band goes neutral after his finish.
+- Measured (`verify/full_field.gd`, 8 cars, TR1, 2 laps): every car finishes (86.3 ... 90.6 s), 0 contacts between a
+  car still racing and a finished one, all 8 park on the right at nodes 30 ... 42; with the player's car 50 s late (a
+  lap down, opponents without rubber band) it drives its last lap past the 7 parked cars without contact and parks
+  behind them (node 30).
+- Open roads and the duel are unchanged: a duel drive log on AL1 recorded with the code before (cd2ea12, a scripted
+  player, the AI past its line at tick 5162, the player at 15299) replays bit for bit on every tick 1 ... 15299
+  (`verify/replay_log.gd` "EXACT", which now keeps the race's standings as main.gd does).
 
 ## Rubber band (2026-12-07; reworked the same day)
 
@@ -986,8 +1015,9 @@ duel / time trial as before (checked: a duel drive log recorded with the code be
   saved). GPU cost (7 more cars with beams and beam shadows) not measured.
 - Finish: cars past the line are no obstacle for those still racing, finished cars pull over and park side by side
   (see "Finish (open roads)").
-- Not yet: race positions, results and standings (next step); a drive log of a field has a group `o0_` ... `o6_` per
-  opponent, but `verify/replay_log.gd` replays only `o0` (the others are not rebuilt).
+- Race positions, laps and results (2026-12-11): `race_order.gd`, see docs/PORT_STATUS.md "Race order and results" and
+  "Finish on circuits" above. A drive log of a field has a group `o0_` ... `o6_` per opponent, but
+  `verify/replay_log.gd` replays only `o0` (the others are not rebuilt).
 
 ## Known limits
 
