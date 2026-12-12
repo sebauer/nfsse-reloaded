@@ -48,7 +48,7 @@ const AMBIENT_ENERGY := 0.4
 ## with the "Ambient" slider, then bake them in here. TR1 is right as it is.
 ## Optional fields for bloom and haze (see GLOW_* and HAZE_* below): "bloom" (× GLOW_INTENSITY, default
 ## BLOOM_TRACK_DEFAULT), "haze" (fog density per m, default HAZE_DEFAULT), "haze_color" (Color, default: sampled
-## from the horizon picture).
+## from the horizon picture), "fog_zones" (haze that changes along the track, see FOG_ZONE_FADE_DEFAULT).
 ## "dark": true (Reloaded, car_lights.gd): a dark scene, the car's headlights and tail lights are on in "Headlights"
 ## Auto. Set on the night / dusk / stormy tracks TR3, TR4, TR7 and on every T variant (evening / overcast); elsewhere
 ## they come on in tunnels only (CarLights.auto_step: after HEAD_AUTO_ON_S on tunnel nodes). A variant entry inherits
@@ -58,18 +58,94 @@ const AMBIENT_ENERGY := 0.4
 ## "head" (Reloaded, car_lights.gd, default 1.0): × the headlight beams and lens glow in this scene (with "Headlight
 ## strength"), not the tail / brake glow. 0.5 on every T variant (dusk / overcast: full beams killed the mood; the
 ## author, 2026-12-06); the night tracks TR3, TR4, TR7 keep 1.
+## "cockpit" (Reloaded, cockpit.gd, default Cockpit.COCKPIT_DARK 0.75 in a "dark" scene, else 1.0): × the sun / ambient
+## part of the cockpit view's measured dashboard light (not the lamps). Untuned guesses: TR3 0.6, TR4 0.3 (its night scene is lit
+## like a day by the 50° sun; the lamps carry it), TR7 0.65; a variant inherits the track's (TR3 T, TR7 T).
 ## Haze 0 where the horizon picture's skyline is a dark ground band (forest, lake, dark hills: the haze would only
 ## darken the distance): AL1, AL2, AL22, AL3, CY1, TR2. TR4: the skyline is the black mountain silhouette, the haze
 ## gets a dark blue-grey of its own (the night clouds) instead.
+## AL2 / AL22 (the same road, 2312 nodes, open): lake mist (docs/LIGHTING.md 3.5 "AL2 / AL22 zone fog"). The road
+## leaves the forest towards the lake at about 640 (lake texture on the left 650-1100, bridge 724-811) and climbs
+## away from it from 1100. The zone starts on the crest before the lake (590, 33 m): from there the bridge (about
+## 790 m away) and the lake are in view, so the mist must be there already (the zone follows the camera); it fades in
+## over 90 segments from the forest hollow (500) up the climb, and out on the climb after the lake to about 1140.
+## Own colour: the auto colour is the dark forest band of the skyline (dark blue-green: a dark fog).
+const AL2_FOG_ZONES := [
+	{"from": 590, "to": 1100, "haze": 0.0009, "fade_in": 90, "fade_out": 40, "color": Color(0.45, 0.53, 0.64)},
+]
+## AL2 T / AL22 T (evening): the same range denser, in the dark colour of the T picture's treeline.
+const AL2_T_FOG_ZONES := [
+	{"from": 590, "to": 1100, "haze": 0.0035, "fade_in": 90, "fade_out": 40, "color": Color(0.2, 0.19, 0.17)},
+]
+## Horizon fog 1100 m / 0.85 (was 350 / 0.6): the 3D distance seen over the lake (far shore, hills, bridge, 0.8-3 km)
+## gets 70-99 % fog, the painted horizon got only 0.41, a visible step at the skyline; now day 0.63 (zone 0.0009), T 0.85.
+const AL2_HORIZON_FOG := {"dist": 1100.0, "max": 0.85, "fall": 25.0}
+## CL1 (1920 nodes, open, 6 m per segment): sea mist over the promenade (mode 1, fence / wall on the left, sea, palms,
+## parasols, hotels and 42 street lamps, 237-562). The beach road before it (125-225) looks across the bay at the
+## promenade's hotels (600-1800 m ahead from about 180), so the mist fades in over 100 segments from the end of the
+## descent (125) and is almost full there (zone follows the camera); out over 50 segments after the promenade's end
+## (rock and beach from 600). Colour: the auto colour (#8999ae, the sea line); T: the variant's haze_color.
+const CL1_FOG_ZONES := [
+	{"from": 225, "to": 565, "haze": 0.0012, "fade_in": 100, "fade_out": 50},
+]
+const CL1_T_FOG_ZONES := [
+	{"from": 225, "to": 565, "haze": 0.004, "fade_in": 100, "fade_out": 50},
+]
+## The painted sea and sky in the mist too: day 0.59 (zone 0.0012 over the haze 0.0006), T 0.85 (the max).
+const CL1_HORIZON_FOG := {"dist": 1500.0, "max": 0.85, "fall": 15.0}
 const LIGHT_SCENE := {
-	"AL1": {"haze": 0.0}, "AL2": {"haze": 0.0}, "AL22": {"haze": 0.0}, "AL3": {"haze": 0.0},
+	"AL1": {"haze": 0.0}, "AL3": {"haze": 0.0},
+	# AL2 / AL22 zone fog (docs/LIGHTING.md 3.5 "AL2 / AL22 zone fog"): no haze elsewhere (dark forest skyline), mist
+	# over the lake (AL22 = the same road and scenery)
+	"AL2": {"haze": 0.0, "fog_zones": AL2_FOG_ZONES, "horizon_fog": AL2_HORIZON_FOG},
+	"AL22": {"haze": 0.0, "fog_zones": AL2_FOG_ZONES, "horizon_fog": AL2_HORIZON_FOG},
 	"CY1": {"haze": 0.0}, "TR2": {"haze": 0.0},
+	# CL1 zone fog (docs/LIGHTING.md 3.5 "CL1 zone fog"): sea mist over the promenade (fence / wall on the left, sea
+	# on the right, 237-562); T has its own, denser list
+	"CL1": {"fog_zones": CL1_FOG_ZONES, "horizon_fog": CL1_HORIZON_FOG},
+	# CL3 zone fog (docs/LIGHTING.md 3.5 "CL3 zone fog"): sea mist on the coast from the end of the long descent
+	# (in over 1000-1075) to the end, denser around the lighthouse (stone wall 1300-1449, lighthouse at 1382)
+	"CL3": {"fog_zones": [
+			{"from": 428, "to": 635, "haze": 0.0035, "fade_in": 60, "fade_out": 50, "color": Color(0.34, 0.35, 0.3)},   # light mist in the redwood forest
+			{"from": 1075, "to": 1839, "haze": 0.004, "fade_in": 75},
+			{"from": 1300, "to": 1450, "haze": 0.009, "fade": 40},
+		],
+		# the forest darker (with the forest mist's dark colour: picture -16 % at 500 against no forest mist): in over
+		# 390-430 (the roof starts), full to 610, back to 1 by 630 (the exit is in view from about 610, open at 640)
+		"zone_light": {"from": 430, "to": 610, "fade_in": 40, "fade_out": 20, "light": 0.75},
+		"horizon_fog": {"dist": 350.0, "max": 0.6, "fall": 15.0},   # the painted horizon in the sea mist; T inherits it
+		# Reloaded: the lighthouse (prop 762, node 1382) turns two beams (Lighthouse, docs/LIGHTING.md 1.10); subtle by day
+		"lighthouse": {"energy": 0.5, "spot_energy": 15.0, "flash": 2.0}},
 	"CY2": {"tunnel_ambient": 0.5},          # first guess, untuned: the big tunnel (592-767) darker, its lamps carry it
-	"TR3": {"ambient": 0.75, "sun": 1.0, "haze": 0.004, "dark": true,      # light guess, untuned; misty ("enchanted")
-		"sun_rot": Vector3(-50, -180, 0)},   # sun rays at the picture's right edge (mirrored: heading 180)
+	"TR3": {"ambient": 0.75, "sun": 1.0, "haze": 0.004, "dark": true, "cockpit": 0.6,      # light guess, untuned; misty ("enchanted")
+		"sun_rot": Vector3(-50, -180, 0),    # sun rays at the picture's right edge (mirrored: heading 180)
+		# zone fog (2026-12-10, first guess from screenshots): misty down in the valley (forest 859-955 descending from
+		# 85 to 10 m, village 955-1023 and the start at the lowest point, -6 ... 3 m), clearer on the heights (plateau
+		# 80-250 at 102 m, up to the summit 305 m at 660, and the descent's right-hand bends down to about 770); the
+		# mist thickens from 770 over the whole left-hand hairpin (794-856, 182°, past the "Hidden Point" town sign at
+		# 837) to its full density where the forest begins (860): about 0.0032 at the bend's start, 0.0052 at 810, 0.0087
+		# at the sign. The heights zone is listed first and reaches to 860, so the valley zone's ramp starts from its
+		# clear value; 0.004 (the track's haze) is left only on the climb 10-90. T and R inherit the zones
+		# (docs/LIGHTING.md 3.5).
+		"fog_zones": [
+			{"from": 90, "to": 860, "haze": 0.0018, "fade": 40},
+			{"from": 860, "to": 10, "haze": 0.010, "fade_in": 90, "fade_out": 40},
+		],
+		# volumetric fog (VOL_FOG_DEFAULTS) in the valley only: × the valley zone's weight (zone 1, the same ramps).
+		# length 200 m (was 72: a lamp's bell appeared abruptly at ~80 m, farther lamps had none); the bells fade in
+		# from lamp_far 175 m to full at lamp_near 122.5 m (the defaults from length). lamp_energy 2 (8 at first, then 4;
+		# 2 since the zone light darkened the forest, which made the bells stand out more): picture at segment 900
+		# +1.3 % over no volumetric fog (was +6.4 %), docs/LIGHTING.md 1.6
+		"vol_fog": {"zone": 1, "density": 0.004, "anisotropy": 0.3, "length": 200.0, "ambient_inject": 0.2, "lamp_energy": 2.0, "sun_energy": 4.0},
+		# darker forest (zone light): from the hairpin like the valley mist (770-860), full to 928 (the first houses and
+		# open sky come into view about 930-935), back to 1 over 22 segments so the village is at full light from 950
+		# (the last lamps stand about 945-950; the mist stays)
+		"zone_light": {"from": 860, "to": 928, "fade_in": 90, "fade_out": 22, "light": 0.8},
+		# the painted horizon in the mist too (horizon_fog_amount); T and R inherit it
+		"horizon_fog": {"dist": 350.0, "max": 0.6, "fall": 15.0}},
 	"TR5": {"sun_rot": Vector3(-35, 0, 0)},  # the sun disc at x = 0 (mirrored: whole at heading 0, drawn at 22°); 35° = compromise between the drawn sun and brightness
-	"TR4": {"ambient": 0.6, "sun": 1.0, "haze": 0.0025, "haze_color": Color(0.11, 0.12, 0.15), "dark": true},   # light guess, untuned; night city haze
-	"TR7": {"dark": true},
+	"TR4": {"ambient": 0.6, "sun": 1.0, "haze": 0.0025, "haze_color": Color(0.11, 0.12, 0.15), "dark": true, "cockpit": 0.3},   # light guess, untuned; night city haze
+	"TR7": {"dark": true, "cockpit": 0.65},
 	# T variants (docs/LIGHTING.md "Variants"): sun_rot from the brightest / warmest spot of the variant's horizon
 	# picture (heading = its x, elevation = its height above the skyline, clamped to 6 ... 20°), sun_color from that
 	# spot where it is clearly coloured (else the preset's); haze_color set where the skyline sample is off (dark
@@ -77,13 +153,22 @@ const LIGHT_SCENE := {
 	# half sun at x = 0 becomes one whole sun at heading 0 with the mirror (HORIZON_MIRROR), so heading 0 exactly;
 	# CL2: the centre of the glow at the sea line (x 90 ... 210), not its left end (was 27°).
 	"AL1/T": {"preset": "evening", "dark": true, "head": 0.5, "sun_rot": Vector3(-20, -169, 0), "sun_color": Color(1.0, 0.97, 0.77)},
-	"AL2/T": {"preset": "evening", "dark": true, "head": 0.5, "sun_rot": Vector3(-20, -93, 0), "sun_color": Color(1.0, 0.98, 0.6)},
-	"AL22/T": {"preset": "evening", "dark": true, "head": 0.5, "sun_rot": Vector3(-20, -93, 0), "sun_color": Color(1.0, 0.98, 0.6)},
+	"AL2/T": {"preset": "evening", "dark": true, "head": 0.5, "sun_rot": Vector3(-20, -93, 0), "sun_color": Color(1.0, 0.98, 0.6),
+		"fog_zones": AL2_T_FOG_ZONES},
+	"AL22/T": {"preset": "evening", "dark": true, "head": 0.5, "sun_rot": Vector3(-20, -93, 0), "sun_color": Color(1.0, 0.98, 0.6),
+		"fog_zones": AL2_T_FOG_ZONES},
 	"AL3/T": {"preset": "evening", "dark": true, "head": 0.5, "sun_rot": Vector3(-13, -100, 0), "sun_color": Color(1.0, 0.67, 0.48)},
 	"CL1/T": {"preset": "evening", "dark": true, "head": 0.5, "sun_rot": Vector3(-18, -65, 0), "sun_color": Color(1.0, 0.99, 0.6),
-		"haze_color": Color(0.62, 0.42, 0.38)},
+		"haze_color": Color(0.62, 0.42, 0.38), "fog_zones": CL1_T_FOG_ZONES},
 	"CL2/T": {"preset": "evening", "dark": true, "head": 0.5, "sun_rot": Vector3(-6, -44, 0), "haze_color": Color(0.6, 0.48, 0.38)},
-	"CL3/T": {"preset": "evening", "dark": true, "head": 0.5, "sun_rot": Vector3(-6, 0, 0), "haze_color": Color(0.55, 0.4, 0.28)},
+	"CL3/T": {"preset": "evening", "dark": true, "head": 0.5, "sun_rot": Vector3(-6, 0, 0), "haze_color": Color(0.55, 0.4, 0.28),
+		"fog_zones": [   # CL3's zones, denser in the evening
+			{"from": 428, "to": 635, "haze": 0.0055, "fade_in": 60, "fade_out": 50, "color": Color(0.25, 0.18, 0.13)},
+			{"from": 1075, "to": 1839, "haze": 0.0056, "fade_in": 75},
+			{"from": 1300, "to": 1450, "haze": 0.0126, "fade": 40},
+		],
+		"zone_light": {"from": 430, "to": 610, "fade_in": 40, "fade_out": 20, "light": 0.85},   # the evening is dark already
+		"lighthouse": {"energy": 0.85, "spot_energy": 40.0, "flash": 4.0}},   # clear in the evening (replaces CL3's)
 	"CY1/T": {"preset": "evening", "dark": true, "head": 0.5, "sun_rot": Vector3(-20, -153, 0), "sun_color": Color(1.0, 0.99, 0.73)},
 	"CY2/T": {"preset": "evening", "dark": true, "head": 0.5, "sun_rot": Vector3(-20, -179, 0), "haze_color": Color(0.42, 0.36, 0.34)},
 	"CY3/T": {"preset": "evening", "dark": true, "head": 0.5, "sun_rot": Vector3(-20, -3, 0)},
@@ -97,7 +182,20 @@ const LIGHT_SCENE := {
 	"TR1/T": {"preset": "overcast", "dark": true, "head": 0.5, "sun_rot": Vector3(-12, 0, 0), "haze_color": Color(0.45, 0.38, 0.32),
 		"ambient": 1.42, "sun": 1.1, "contrast": -0.1},
 	"TR2/T": {"preset": "overcast", "dark": true, "head": 0.5, "sun_rot": Vector3(-12, 0, 0), "ambient": 1.42, "sun": 1.1, "contrast": -0.1},
-	"TR3/T": {"preset": "overcast", "dark": true, "head": 0.5, "sun_rot": Vector3(-6, -104, 0)},
+	# TR3 T: haze in the dark grey of the painted treeline at the skyline (measured in the picture as shown, 0.20 ... 0.22),
+	# not the auto sample (0.42): with the valley's 0.010 the grey-fogged far hills stood lighter in front of it (2026-12-10).
+	# Sun and ambient tinted after the picture's mauve clouds (mean of the sky rows 0-95, normalised (1.0, 0.896, 0.95)),
+	# strengthened so the violet shows clearly (the author, 2026-12-10): sun warm mauve, ambient (sky light, the shadows)
+	# cool violet: 88 % of the way from the preset's colours to (1.0, 0.72, 0.90) / (0.93, 0.80, 1.0), at 92 % of the
+	# preset's luminance (sun 0.844 instead of 0.917, ambient 0.873 instead of 0.949): at equal luminance the saturated
+	# light looked brighter than the untinted scene. Channels above 1 are fine (light colour × energy).
+	"TR3/T": {"preset": "overcast", "dark": true, "head": 0.5, "sun_rot": Vector3(-6, -104, 0), "haze_color": Color(0.22, 0.21, 0.23),
+		"sun_color": Color(1.036, 0.776, 0.948), "ambient_color": Color(0.951, 0.835, 1.023),
+		# volumetric fog: the track's, with weaker lamp scattering (the dark scene made the lamps' bells a bright
+		# yellow wall at lamp_energy 8: picture +47 % brighter; 3 until the 200 m length, then 1.5, now 0.8 with the
+		# zone light: +7.5 % at segment 900); a variant's vol_fog replaces the track's as a whole
+		"vol_fog": {"zone": 1, "density": 0.004, "anisotropy": 0.3, "length": 200.0, "ambient_inject": 0.2, "lamp_energy": 0.8, "sun_energy": 4.0},
+		"zone_light": {"from": 860, "to": 928, "fade_in": 90, "fade_out": 22, "light": 0.85}},
 	"TR7/T": {"preset": "overcast", "dark": true, "head": 0.5, "sun_rot": Vector3(-18, -133, 0), "shadow_min": 0.0},  # keeps the flat overcast look (the author)
 }
 ## Shared presets of the variant entries (Reloaded, untuned). evening (sunsets: AL, CL, CY, TR6): a low warm sun,
@@ -136,6 +234,59 @@ const HAZE_DEFAULT := 0.0006
 const HAZE_K_MAX := 3.0
 const HAZE_SAMPLE_ABOVE := 6       # horizon picture rows above the skyline row averaged for the haze colour
 const HAZE_SAMPLE_BELOW := 2       # and below it
+## Zone fog (Reloaded, docs/LIGHTING.md "Haze", 2026-12-10): LIGHT_SCENE "fog_zones" = an Array of zones along the
+## track, each {"from": <segment>, "to": <segment>, "haze": <density per m>, optional "fade": <segments>
+## (FOG_ZONE_FADE_DEFAULT), optional "fade_in" / "fade_out" (before from / after to, default "fade"), optional
+## "color": Color}. Inside from ... to (inclusive, wraps over the end of a closed
+## track when from > to) the zone's density holds; over `fade` segments outside each end it blends back
+## (smoothstep of the distance in segments). The zones are laid over the track's "haze" / "haze_color" in list order
+## (lerp by each zone's weight), so the density is continuous along the road; the "Haze" slider multiplies the
+## result. Position = the camera's fractional segment (main.gd _tunnel_light -> set_fog_pos), so the mirror (same
+## camera place) gets the same value. No "fog_zones": exactly the track's haze as before. The zone value is the base
+## of the depth fog; a volumetric fog (TODO.md) would come on top of it.
+const FOG_ZONE_FADE_DEFAULT := 30.0
+## Volumetric fog (Reloaded, docs/LIGHTING.md "Volumetric fog", 2026-12-10): Godot's froxel fog around the camera,
+## so the lamps stand in glowing bells of mist. Only where LIGHT_SCENE "vol_fog" is set (TR3; its T and R inherit),
+## else volumetric_fog_enabled stays false and nothing changes. Fields (VOL_FOG_DEFAULTS): "zone" = the index in
+## "fog_zones" whose weight (fog_zone_weight, the same smooth ramps) scales the density (-1 = everywhere),
+## "density" (per m, at zone weight 1), "albedo", "emission" (Color) and "emission_energy", "anisotropy" (-1 ... 1,
+## > 0 = forward scattering: brighter looking towards a lamp), "length" (m around the camera; beyond it only the
+## exponential haze), "detail_spread", "ambient_inject" (how much the ambient light lights the mist itself),
+## "temporal" (reprojection amount, 0 = off), "lamp_energy" (× the pool lights' class "vol", TrackLights.vol_gain),
+## "lamp_near" / "lamp_far" (m: a pool light's bell fades from full at lamp_near to none at lamp_far, so a bell never
+## meets the hard end of the froxel volume at "length"; -1 = lamp_far length - VOL_LAMP_MARGIN, lamp_near
+## VOL_LAMP_NEAR × lamp_far; TrackLights.vol_near / vol_far).
+## Density = "density" × zone weight × the panel's "Volumetric fog" slider (volfog_k, --volfog=<k>, 0 = off).
+## The sun does not light it (sun light_volumetric_fog_energy 0); the rear-view mirror never shows it (main.gd
+## _update_mirror: mirror_open_env / mirror_env with volumetric_fog_enabled false); the cockpit probe has its own
+## environment. It comes on top of the exponential haze (Godot adds both), so the density is kept low and the
+## lamps' scattering energy carries the look.
+const VOL_FOG_DEFAULTS := {"zone": -1, "density": 0.0, "albedo": Color(1, 1, 1), "emission": Color(0, 0, 0),
+	"emission_energy": 0.0, "anisotropy": 0.2, "length": 64.0, "detail_spread": 2.0, "ambient_inject": 0.0,
+	"temporal": 0.9, "lamp_energy": 1.0, "lamp_near": -1.0, "lamp_far": -1.0, "sun_energy": 0.0}
+const VOL_FOG_K_MAX := 3.0
+## Horizon fog (Reloaded, docs/LIGHTING.md "Horizon fog", 2026-12-11): the painted horizon (a sky shader, so
+## fog_sky_affect 0 keeps it out of Godot's fog) is mixed towards the haze colour in dense fog. LIGHT_SCENE
+## "horizon_fog" {"dist": m, "max": 0 ... 1, "fall": degrees}: amount = min(max, 1 - exp(-(density - track haze) ×
+## dist)) with the density at the camera (zones, × "Haze"; only the zones' extra mist counts, so the thin default
+## haze leaves the horizon clear), full at and below eye level, fading out over "fall" degrees above it.
+## Without the entry: 0, the shader's mix is skipped (bit-exact). A variant inherits the track's entry.
+## Zone light (Reloaded, docs/LIGHTING.md "Zone light", 2026-12-10): LIGHT_SCENE "zone_light" {"from", "to", "fade",
+## "fade_in", "fade_out" (segments, as a fog zone), "light": f} darkens (f < 1) or brightens the scene in its own
+## stretch of road (or {"zone": i, "light": f}: the range of fog_zones[i]): factor = lerp(1, f, fog_zone_weight of
+## that range at the camera) × sun AND ambient energy (after Brightness, Shadow contrast and the
+## low-sun floor, which all scale with the light, so the sun / ambient ratio stays) and × the haze colour (the fog is
+## unlit: else a light mist would stand in front of the darkened forest). The horizon picture, the pool lights
+## (street lamps) and the car's lights are not scaled. Without "zone_light", or before the first place is known
+## (fog_s NAN): 1.0, nothing changes. Like "vol_fog", a variant's entry replaces the track's as a whole.
+const VOL_LAMP_MARGIN := 25.0   # m: default "lamp_far" = length - this (the class "vol" lamps' omni_range 22 m + 3)
+const VOL_LAMP_NEAR := 0.7      # default "lamp_near" = this × lamp_far
+## Sun shafts (2026-12-10): the sun's light_volumetric_fog_energy = vol_fog "sun_energy" × the panel's "Sun shafts"
+## (sunshaft_k, --sunshafts=<k>, 0 ... SUN_SHAFT_K_MAX) where a scene has volumetric fog, else 0. The sun's shadow
+## map (trees: alpha-cut sun-facing copies of the bitmap props, main.gd _add_sun_facing_shadow; rock and terrain:
+## the track model) cuts the lit mist into shafts.
+const SUN_SHAFT_K_MAX := 3.0
+const SUN_SHAFT_K_DEFAULT := 0.0
 ## Brightness (Reloaded, game panel "Brightness", --brightness=<k>, default 1): track brightness × k scales sun and
 ## ambient together, so the shadow contrast (their ratio) stays and a level sunlit surface L scales by the factor.
 const BRIGHTNESS_K_MIN := 0.3
@@ -282,6 +433,25 @@ var bloom_label: Label
 var haze_k := 1.0                      # game panel "Haze" (--haze=<k>, 0 ... HAZE_K_MAX): × the track's haze density
 var haze_label: Label
 var haze_auto_color := Color(0.7, 0.75, 0.8)   # mean colour of the horizon picture at its skyline (main.gd _set_horizon)
+var fog_s := NAN                       # the camera's fractional segment for the fog zones (set_fog_pos; NAN = none yet)
+var fog_count := 0                     # node count and closed flag of the loaded road (set_fog_pos)
+var fog_closed := false
+var horizon_mat: ShaderMaterial        # the sky material apply_horizon_fog last set, and what it set
+var horizon_amount_now := -1.0
+var horizon_col_now := Color()
+var horizon_fall_now := 0.0
+var light_zone_now := 1.0              # zone light factor in use (zone_light_factor; sun, ambient and haze colour × it)
+var ambient_base := 0.0                # ambient and sun energy from apply() before the zone light
+var sun_base := 0.0
+var volfog_k := 1.0                    # game panel "Volumetric fog" (--volfog=<k>, 0 ... VOL_FOG_K_MAX): × vol_fog density
+var volfog_label: Label
+var sunshaft_k := SUN_SHAFT_K_DEFAULT  # game panel "Sun shafts" (--sunshafts=<k>): × vol_fog sun_energy
+var sunshaft_label: Label
+var vol_now := -1.0                    # the volumetric density apply_haze last set
+var mirror_open_env: Environment       # the mirror's environment outside tunnels while a vol_fog scene is loaded (a copy
+									   # of env without volumetric fog; null = the mirror uses the world's environment)
+var haze_now := -1.0                   # the density and colour apply_haze last set (skips unchanged frames)
+var haze_col_now := Color()
 var ambient_track := AMBIENT_ENERGY   # the ambient apply() worked out (before the tunnel darkness)
 var tunnel_dark := 0.0                 # TrackModes.tunnel_dark of the camera (set_tunnel_dark)
 var tunnel_amb_min := TUNNEL_AMBIENT_MIN   # LIGHT_SCENE "tunnel_ambient" of the track and variant (apply)
@@ -301,6 +471,7 @@ func build(e: Environment) -> void:
 	e.fog_sky_affect = 0.0; e.fog_aerial_perspective = 0.0; e.fog_height_density = 0.0
 	sun = DirectionalLight3D.new(); sun.name = "sun"; sun.rotation_degrees = SUN_ROTATION_DEG
 	sun.light_energy = SUN_ENERGY
+	sun.light_volumetric_fog_energy = 0.0   # the sun does not light the volumetric fog (VOL_FOG_DEFAULTS)
 	sun.shadow_enabled = true; sun.shadow_bias = SUN_SHADOW_BIAS; sun.shadow_normal_bias = SUN_SHADOW_NORMAL_BIAS
 	sun.shadow_blur = SUN_SHADOW_BLUR; sun.directional_shadow_blend_splits = true
 	sun.shadow_caster_mask = 0xFFFFF & ~CarLights.HEAD_SHADOW_LAYER   # the lamp-facing prop copies cast into the headlights only
@@ -312,6 +483,7 @@ func build(e: Environment) -> void:
 ## shadows are turned to it). apply() follows once the track is loaded.
 func start_track(t: String, v: String) -> void:
 	track_name = t; variant = v
+	fog_s = NAN                                  # the old track's place means nothing here (set_fog_pos sets it again)
 	reset_sun()
 	apply_sun_dir()
 	sun_shadow_rot = sun.rotation_degrees
@@ -356,17 +528,152 @@ func apply_post() -> void:
 	var tb := float(ls.get("bloom", BLOOM_TRACK_DEFAULT))
 	var gi := GLOW_INTENSITY * tb * bloom_k
 	env.glow_enabled = gi > 0.0; env.glow_intensity = gi
-	var th := float(ls.get("haze", HAZE_DEFAULT)) if track_name != "" else 0.0
-	var dens := th * haze_k
-	var col: Color = ls.get("haze_color", haze_auto_color)
-	env.fog_enabled = dens > 0.0; env.fog_density = dens; env.fog_light_color = col
 	if mirror_env != null:
-		for p in ["glow_enabled", "glow_intensity", "fog_enabled", "fog_density", "fog_light_color"]:
-			mirror_env.set(p, env.get(p))
+		for p in ["glow_enabled", "glow_intensity"]: mirror_env.set(p, env.get(p))
+	apply_vol_settings(ls)
 	if bloom_label != null:
 		bloom_label.text = "Bloom × %.2f (%sintensity %.2f)" % [bloom_k, "track × %.2f, " % tb if tb != 1.0 else "", gi]
+	apply_haze(true)
+
+## Haze of the selected track at the camera's place (fog_s) into the environment and the mirror's tunnel copy: the
+## track's haze / haze_color with its fog_zones laid over (zone_haze), density × haze_k (fog off at 0; always off on
+## the test ground). apply_post (force: always, label included) and set_fog_pos (only when the value changed) call it.
+func apply_haze(force := false) -> void:
+	var ls := light_scene(track_name, variant)
+	var th := float(ls.get("haze", HAZE_DEFAULT)) if track_name != "" else 0.0
+	var th_base := th
+	var col: Color = ls.get("haze_color", haze_auto_color)
+	var zones: Array = ls.get("fog_zones", []) if track_name != "" else []
+	if not zones.is_empty() and not is_nan(fog_s) and fog_count > 0:
+		var z := zone_haze(zones, th, col, fog_s, fog_count, fog_closed)
+		th = z[0]; col = z[1]
+	var zl := zone_light_factor(ls, fog_s, fog_count, fog_closed) if track_name != "" else 1.0
+	if zl != light_zone_now:
+		light_zone_now = zl; apply_light_energy()
+	if zl != 1.0: col = Color(col.r * zl, col.g * zl, col.b * zl, col.a)
+	var dens := th * haze_k
+	var vol := vol_density(ls, fog_s, fog_count, fog_closed) * volfog_k if track_name != "" else 0.0
+	apply_horizon_fog(ls, dens, th_base * haze_k, col)
+	if not force and dens == haze_now and col == haze_col_now and vol == vol_now: return
+	haze_now = dens; haze_col_now = col; vol_now = vol
+	env.fog_enabled = dens > 0.0; env.fog_density = dens; env.fog_light_color = col
+	if ls.has("vol_fog") or env.volumetric_fog_enabled:
+		env.volumetric_fog_enabled = vol > 0.0; env.volumetric_fog_density = vol
+	for me: Environment in [mirror_env, mirror_open_env]:
+		if me != null:
+			for p in ["fog_enabled", "fog_density", "fog_light_color"]: me.set(p, env.get(p))
+	if volfog_label != null:
+		volfog_label.text = "Volumetric fog × %.2f (%s)" % [volfog_k, "density %.4f/m" % vol if ls.has("vol_fog") else "not on this track"]
 	if haze_label != null:
-		haze_label.text = "Haze × %.2f (%sdensity %.4f/m)" % [haze_k, "track %.4f, " % th if track_name != "" else "", dens]
+		haze_label.text = "Haze × %.2f (%sdensity %.4f/m)" % [haze_k, ("%s %.4f, " % ["zone" if not zones.is_empty() else "track", th]) if track_name != "" else "", dens]
+
+## Horizon fog amount 0 ... "max" of LIGHT_SCENE entry `ls` for the haze density `dens` above the track's own haze
+## `base` (both per m, × "Haze" already; so only the fog zones' extra mist counts): 1 - exp(-(dens - base) × "dist"),
+## capped at "max"; 0 without "horizon_fog" or where the zones add nothing.
+static func horizon_fog_amount(ls: Dictionary, dens: float, base: float) -> float:
+	if not ls.has("horizon_fog") or dens <= base: return 0.0
+	var hf: Dictionary = ls.horizon_fog
+	var a := 1.0 - exp(-(dens - base) * float(hf.get("dist", 350.0)))
+	return minf(float(hf.get("max", 0.6)), a)
+
+## The horizon fog uniforms of the sky's shader (main.gd HORIZON_SHADER: fog_amount, fog_color, fog_fall), set only
+## when they change: amount from horizon_fog_amount, colour = the haze colour `col` as the 3D fog gets it (zones,
+## zone light).
+## Skies without the uniforms (the flat test-ground sky) are left alone.
+func apply_horizon_fog(ls: Dictionary, dens: float, base: float, col: Color) -> void:
+	if env == null or env.sky == null or not (env.sky.sky_material is ShaderMaterial): return
+	var m := env.sky.sky_material as ShaderMaterial
+	if m.shader == null or not m.shader.code.contains("fog_amount"): return
+	var a := horizon_fog_amount(ls, dens, base) if track_name != "" else 0.0
+	var q := Color(col.r, col.g, col.b)
+	var fall := float((ls.get("horizon_fog", {}) as Dictionary).get("fall", 15.0))
+	if m == horizon_mat and a == horizon_amount_now and (a == 0.0 or (q == horizon_col_now and fall == horizon_fall_now)): return
+	horizon_mat = m; horizon_amount_now = a; horizon_col_now = q; horizon_fall_now = fall
+	m.set_shader_parameter("fog_amount", a)
+	if a > 0.0: m.set_shader_parameter("fog_color", q); m.set_shader_parameter("fog_fall", fall)
+
+## The camera's place on the road for the fog zones (main.gd _tunnel_light, every frame): fractional segment `s`
+## (TrackRoad.along_f), the road's node count and closed flag. Only tracks with "fog_zones" change anything.
+func set_fog_pos(s: float, count: int, closed: bool) -> void:
+	fog_s = s; fog_count = count; fog_closed = closed
+	apply_haze()
+
+## Volumetric fog density per m of LIGHT_SCENE entry `ls` at fractional segment s, before "Volumetric fog": "density"
+## × the weight of its "zone" (fog_zone_weight; -1 = 1 everywhere); 0 without "vol_fog" or before the first place
+## is known (s NAN) when a zone is named.
+static func vol_density(ls: Dictionary, s: float, count: int, closed: bool) -> float:
+	if not ls.has("vol_fog"): return 0.0
+	var vf: Dictionary = ls.vol_fog
+	var d := float(vf.get("density", VOL_FOG_DEFAULTS.density))
+	var zi := int(vf.get("zone", VOL_FOG_DEFAULTS.zone))
+	if zi < 0: return d
+	var zones: Array = ls.get("fog_zones", [])
+	if zi >= zones.size() or is_nan(s) or count <= 0: return 0.0
+	return d * fog_zone_weight(zones[zi], s, count, closed)
+
+## The fixed volumetric fog settings of LIGHT_SCENE entry `ls` (VOL_FOG_DEFAULTS; apply_post): albedo, emission,
+## anisotropy, length, detail spread, ambient inject, temporal reprojection, the pool lights' scattering gain
+## (TrackLights.vol_gain); the mirror's open-road copy without volumetric fog (mirror_open_env) while "vol_fog" is
+## set, else none (and the environment's volumetric fog off). The density follows the place (apply_haze).
+func apply_vol_settings(ls: Dictionary) -> void:
+	if not ls.has("vol_fog") or track_name == "":
+		if env.volumetric_fog_enabled: env.volumetric_fog_enabled = false
+		mirror_open_env = null; TrackLights.vol_gain = 1.0
+		TrackLights.vol_near = TrackLights.VOL_NEAR_NONE; TrackLights.vol_far = TrackLights.VOL_FAR_NONE
+		if sun != null: sun.light_volumetric_fog_energy = 0.0
+		if sunshaft_label != null: sunshaft_label.text = "Sun shafts × %.2f (not on this track)" % sunshaft_k
+		return
+	var vf: Dictionary = VOL_FOG_DEFAULTS.duplicate(); vf.merge(ls.vol_fog, true)
+	env.volumetric_fog_albedo = vf.albedo; env.volumetric_fog_emission = vf.emission
+	env.volumetric_fog_emission_energy = float(vf.emission_energy); env.volumetric_fog_anisotropy = float(vf.anisotropy)
+	env.volumetric_fog_length = float(vf.length); env.volumetric_fog_detail_spread = float(vf.detail_spread)
+	env.volumetric_fog_ambient_inject = float(vf.ambient_inject); env.volumetric_fog_gi_inject = 0.0
+	env.volumetric_fog_sky_affect = 0.0
+	env.volumetric_fog_temporal_reprojection_enabled = float(vf.temporal) > 0.0
+	env.volumetric_fog_temporal_reprojection_amount = clampf(float(vf.temporal), 0.5, 0.99)
+	TrackLights.vol_gain = float(vf.lamp_energy)
+	var vl := float(vf.length)
+	TrackLights.vol_far = float(vf.lamp_far) if float(vf.lamp_far) >= 0.0 else maxf(vl - VOL_LAMP_MARGIN, 0.0)
+	TrackLights.vol_near = float(vf.lamp_near) if float(vf.lamp_near) >= 0.0 else VOL_LAMP_NEAR * TrackLights.vol_far
+	if sun != null: sun.light_volumetric_fog_energy = float(vf.sun_energy) * sunshaft_k
+	if sunshaft_label != null:
+		sunshaft_label.text = "Sun shafts × %.2f (sun in the mist %.2f)" % [sunshaft_k, float(vf.sun_energy) * sunshaft_k]
+	mirror_open_env = env.duplicate(); mirror_open_env.volumetric_fog_enabled = false
+	if mirror_env != null: mirror_env.volumetric_fog_enabled = false
+
+## Weight 0 ... 1 of a fog zone {"from", "to", "fade", "fade_in", "fade_out"} at fractional segment s: 1 inside
+## from ... to (inclusive; on a closed track of `count` nodes the zone wraps over the end when from > to), smoothstep
+## down to 0 over "fade_in" segments before `from` and "fade_out" segments after `to` (both default to "fade", which
+## defaults to FOG_ZONE_FADE_DEFAULT); on a closed track the larger of the two sides' weights (distances both ways round).
+static func fog_zone_weight(zone: Dictionary, s: float, count: int, closed: bool) -> float:
+	var a := float(zone.get("from", 0)); var b := float(zone.get("to", 0))
+	var f := float(zone.get("fade", FOG_ZONE_FADE_DEFAULT))
+	var fi := maxf(float(zone.get("fade_in", f)), 0.0); var fo := maxf(float(zone.get("fade_out", f)), 0.0)
+	var d_in := 0.0; var d_out := 0.0      # distance before `from`, after `to` (0 = inside)
+	if closed and count > 0:
+		s = fposmod(s, float(count))
+		var inside := (s >= a and s <= b) if a <= b else (s >= a or s <= b)
+		if inside: return 1.0
+		d_in = fposmod(a - s, float(count)); d_out = fposmod(s - b, float(count))
+	else:
+		if s >= a and s <= b: return 1.0
+		d_in = a - s if s < a else INF; d_out = s - b if s > b else INF
+	var w_in := 1.0 - smoothstep(0.0, fi, d_in) if fi > 0.0 and d_in < fi else 0.0
+	var w_out := 1.0 - smoothstep(0.0, fo, d_out) if fo > 0.0 and d_out < fo else 0.0
+	return maxf(w_in, w_out)
+
+## Haze density and colour at fractional segment s: start from the track's `base` density and `base_col`, then lay
+## each zone over it in list order, lerp(value, zone value, weight); a zone without "color" keeps the colour.
+## Returns [density, colour]. Continuous in s (smoothstep weights); far from every zone exactly the base.
+static func zone_haze(zones: Array, base: float, base_col: Color, s: float, count: int, closed: bool) -> Array:
+	var dens := base; var col := base_col
+	for zv in zones:
+		var zone: Dictionary = zv
+		var w := fog_zone_weight(zone, s, count, closed)
+		if w <= 0.0: continue
+		dens = lerpf(dens, float(zone.get("haze", base)), w)
+		if zone.has("color"): col = col.lerp(zone["color"], w)
+	return [dens, col]
 
 ## The sun of the car's clear coat glint (CarMesh.sky, COAT_SUN_GLINT in car_mesh.gd).
 func car_sun() -> void:
@@ -469,14 +776,11 @@ func apply() -> void:
 	var ce := scene_contrast(track_name, shadow_contrast, variant)
 	var floored := shadow_floor(bright, sun_sin_elevation(), shadow_min * float(ls.get("shadow_min", 1.0)))
 	var fin := contrast_light(floored, sun_sin_elevation(), ce)
-	ambient_track = fin.x
-	env.ambient_light_energy = tunnel_ambient(fin.x, tunnel_dark, tunnel_amb_min)
 	env.ambient_light_color = ls.get("ambient_color", AMBIENT_COLOR)
-	sun.light_energy = fin.y
 	sun.light_color = ls.get("sun_color", Color.WHITE)
-	if mirror_env != null:
-		mirror_env.ambient_light_energy = env.ambient_light_energy; mirror_env.ambient_light_color = env.ambient_light_color
-	car_sun()
+	ambient_base = fin.x; sun_base = fin.y
+	light_zone_now = zone_light_factor(ls, fog_s, fog_count, fog_closed) if track_name != "" else 1.0
+	apply_light_energy()
 	apply_post()
 	if ambient_label != null:
 		var ka := float(ls.get("ambient", 1.0))
@@ -498,6 +802,31 @@ func apply() -> void:
 		sun_heading_label.text = "Sun heading %.0f° (track %.0f°)" % [eh.y, se.y]
 		sun_elev_slider.set_value_no_signal(eh.x); sun_heading_slider.set_value_no_signal(eh.y)
 
+## Sun and ambient energy (apply's ambient_base / sun_base × the zone light light_zone_now; the ambient also through
+## tunnel_ambient) into the environment, the mirror's environments and the coat's sun glint.
+func apply_light_energy() -> void:
+	ambient_track = ambient_base * light_zone_now
+	env.ambient_light_energy = tunnel_ambient(ambient_track, tunnel_dark, tunnel_amb_min)
+	for me: Environment in [mirror_env, mirror_open_env]:
+		if me != null: me.ambient_light_energy = env.ambient_light_energy; me.ambient_light_color = env.ambient_light_color
+	if sun == null: return                 # (verify scripts without a sun)
+	sun.light_energy = sun_base * light_zone_now
+	car_sun()
+
+## Zone light factor of LIGHT_SCENE entry `ls` at fractional segment s: lerp(1, zone_light.light, weight of its range:
+## its own from / to / fades, or the fog zone zone_light.zone); 1.0 without "zone_light", without a valid range or
+## before the first place is known (s NAN).
+static func zone_light_factor(ls: Dictionary, s: float, count: int, closed: bool) -> float:
+	if not ls.has("zone_light") or is_nan(s) or count <= 0: return 1.0
+	var zl: Dictionary = ls.zone_light
+	var range_zone := zl
+	if not zl.has("from"):
+		var zones: Array = ls.get("fog_zones", [])
+		var i := int(zl.get("zone", -1))
+		if i < 0 or i >= zones.size(): return 1.0
+		range_zone = zones[i]
+	return lerpf(1.0, float(zl.get("light", 1.0)), fog_zone_weight(range_zone, s, count, closed))
+
 ## Ambient `a` at tunnel darkness `dark` (0 ... 1): a × lerp(1, mn, dark); mn = the scene's LIGHT_SCENE
 ## "tunnel_ambient" (tunnel_amb_min), default TUNNEL_AMBIENT_MIN.
 static func tunnel_ambient(a: float, dark: float, mn := TUNNEL_AMBIENT_MIN) -> float:
@@ -510,6 +839,7 @@ func set_tunnel_dark(dark: float) -> void:
 	tunnel_dark = dark
 	env.ambient_light_energy = tunnel_ambient(ambient_track, dark, tunnel_amb_min)
 	if mirror_env != null: mirror_env.ambient_light_energy = env.ambient_light_energy
+	if mirror_open_env != null: mirror_open_env.ambient_light_energy = env.ambient_light_energy
 
 ## Sun shadow: soft (SUN_SOFT_* blur × softness, sun angle in degrees) or the old hard values (SUN_SHADOW_*, angle 0).
 func set_soft_shadows(on: bool, softness: float, angle: float) -> void:
@@ -718,11 +1048,14 @@ func add_shadow_min_control(box: VBoxContainer) -> void:
 
 ## Game panel, light group below "Light glow" (Reloaded only): "Bloom" slider 0 ... BLOOM_K_MAX (default 1, --bloom=<k>)
 ## × the track's bloom (glow intensity, 0 = glow off) and "Haze" slider 0 ... HAZE_K_MAX (default 1, --haze=<k>)
-## × the track's haze density (0 = fog off); applied at once (apply_post).
+## × the track's haze density (0 = fog off) and "Volumetric fog" 0 ... VOL_FOG_K_MAX (default 1, --volfog=<k>) × the
+## LIGHT_SCENE vol_fog density (0 = off; tracks without vol_fog: none); applied at once (apply_post).
 func add_post_controls(box: VBoxContainer) -> void:
 	for a in OS.get_cmdline_user_args():
 		if a.begins_with("--bloom="): bloom_k = clampf(float(a.substr(8)), 0.0, BLOOM_K_MAX)
 		if a.begins_with("--haze="): haze_k = clampf(float(a.substr(7)), 0.0, HAZE_K_MAX)
+		if a.begins_with("--volfog="): volfog_k = clampf(float(a.substr(9)), 0.0, VOL_FOG_K_MAX)
+		if a.begins_with("--sunshafts="): sunshaft_k = clampf(float(a.substr(12)), 0.0, SUN_SHAFT_K_MAX)
 	var mk := func(lo: float, hi: float, v: float, tip: String, on_change: Callable) -> Label:
 		var l := Label.new(); l.add_theme_font_size_override("font_size", 13)
 		l.add_theme_color_override("font_color", Color(1, 0.85, 0.3))
@@ -739,4 +1072,10 @@ func add_post_controls(box: VBoxContainer) -> void:
 	haze_label = mk.call(0.0, HAZE_K_MAX, haze_k,
 		"Distance haze (depth fog) × the track's density, in the colour of the horizon at the skyline;\n0 = off. The horizon picture itself is not fogged",
 		func(v: float) -> void: haze_k = v; apply_post())
+	volfog_label = mk.call(0.0, VOL_FOG_K_MAX, volfog_k,
+		"Volumetric fog near the camera (glowing mist around the lamps) × the track's density;\n0 = off. Only on tracks with a vol_fog entry (TR3); not in the rear-view mirror",
+		func(v: float) -> void: volfog_k = v; apply_post())
+	sunshaft_label = mk.call(0.0, SUN_SHAFT_K_MAX, sunshaft_k,
+		"Sun light in the volumetric fog (shafts through the trees) × the track's value; 0 = off.\nOnly with volumetric fog (TR3)",
+		func(v: float) -> void: sunshaft_k = v; apply_post())
 	apply_post()

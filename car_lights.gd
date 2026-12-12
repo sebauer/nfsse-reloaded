@@ -36,13 +36,18 @@ const DATA := "res://lights/cars.json"
 const HEAD_SHADOW_LAYER := 1 << 18      # render layer 19: what casts into the beams (see above), ignored by the sun
 const HEAD_COLOR := Color(1.0, 0.92, 0.8)       # warm white (halogen)
 const HEAD_ROAD := 6.0                  # irradiance on the evenly lit road stretch (NEAR ... ) per lamp at "Headlight strength" 1
-const HEAD_RANGE := 60.0                # m, default of "Headlight range" (spot_range; the pattern reaches out to it)
+const HEAD_RANGE := 65.0                # m, default of "Headlight range" (the owner, 2026-12-11, was 60) (spot_range; the pattern reaches out to it)
 const HEAD_RANGE_MIN := 30.0
 const HEAD_RANGE_MAX := 120.0
 const HEAD_ANGLE := 40.0                # half angle (spot_angle): the pattern's spread, a low beam is wide
 const HEAD_ANGLE_ATT := 4.0             # spot_angle_attenuation: flat, the projector shapes the cone
 const HEAD_DECAY := 1.0                 # spot_attenuation (distance exponent); the pattern compensates the road's
 const HEAD_AHEAD := 0.05                # m in front of the body's front-most vertex (the own car never in the beam)
+## Scattering of the car's lamps in the volumetric fog (light_volumetric_fog_energy; only where a scene has one,
+## SceneLight vol_fog): Godot's default 1.0 made the high-energy low beams a bright wall of mist in front of the car
+## that drowned the street lamps' bells (TR3 forest, 2026-12-10), so the beams only hint at their cone.
+const HEAD_VOL_FOG := 0.15
+const REAR_VOL_FOG := 0.3
 const HEAD_SPECULAR := 0.45            # light_specular: props and cars; also the track shader's mark of a headlight
 										# (track_material.gd TRACK_SHADER light(), HEAD_MARK): no other light may use this value
 ## Headlights on the track (track_material.gd TRACK_SHADER light(); the props and cars keep their own physical materials):
@@ -116,11 +121,11 @@ const HEAD_AUTO_JUMP := 8               # nodes between two updates: a teleport 
 
 enum {AUTO, ON, OFF}
 static var mode := AUTO                 # "Headlights" (--headlights=auto|on|off)
-static var head_strength := 0.25        # "Headlight strength" (--headlightstrength=<k>, 0 ... 2): beams and lens glow
+static var head_strength := 0.15        # (the owner, 2026-12-11, was 0.25) "Headlight strength" (--headlightstrength=<k>, 0 ... 2): beams and lens glow
 static var head_range := HEAD_RANGE     # "Headlight range" (--headlightrange=<m>)
 static var head_on_delay := HEAD_AUTO_ON_S    # "Headlights on delay" (--headlightondelay=<s>, 0 ... 3): Auto only
 static var head_off_delay := HEAD_AUTO_OFF_S  # "Headlights off delay" (--headlightoffdelay=<s>, 0 ... 3): Auto only
-static var tail_strength := 2.0         # "Tail light glow" (--tailglow=<k>, 0 ... 2): tail glow and the red road light
+static var tail_strength := 1.7         # (the owner, 2026-12-11, was 2.0) "Tail light glow" (--tailglow=<k>, 0 ... 2): tail glow and the red road light
 static var brake_strength := 1.35       # "Brake light glow" (--brakeglow=<k>, 0 ... 2): brake glow and its road light
 static var _data := {}
 
@@ -236,6 +241,8 @@ func setup(m: CarMesh, with_spots := true, prop_shadows := true) -> void:
 			s.position = Vector3(fp.x * sx, fp.y, maxf(fp.z, bb.end.z) + HEAD_AHEAD)
 			s.basis = Basis.looking_at(Vector3(0, 0, 1))            # -z of the light along the car's +z
 			s.light_color = HEAD_COLOR; s.light_specular = HEAD_SPECULAR   # also the track shader's headlight mark
+			s.light_volumetric_fog_energy = HEAD_VOL_FOG
+			s.light_cull_mask = ~Cockpit.PROBE_SUN_LAYER   # not on the cockpit probe's "sun" quad (cockpit.gd)
 			s.spot_angle = HEAD_ANGLE; s.spot_angle_attenuation = HEAD_ANGLE_ATT; s.spot_attenuation = HEAD_DECAY
 			s.light_projector = profile
 			s.shadow_enabled = true; s.shadow_caster_mask = CarMesh.CAR_LAYER | HEAD_SHADOW_LAYER
@@ -249,7 +256,8 @@ func setup(m: CarMesh, with_spots := true, prop_shadows := true) -> void:
 	rear = SpotLight3D.new(); rear.name = "rear_light"
 	rear.position = Vector3(0, tp.y, minf(tp.z, bb.position.z) - REAR_AHEAD)
 	rear.basis = Basis.looking_at(Vector3(0, -sin(deg_to_rad(REAR_PITCH_DEG)), -cos(deg_to_rad(REAR_PITCH_DEG))))
-	rear.light_color = REAR_COLOR; rear.light_specular = 0.2
+	rear.light_color = REAR_COLOR; rear.light_specular = 0.2; rear.light_volumetric_fog_energy = REAR_VOL_FOG
+	rear.light_cull_mask = ~Cockpit.PROBE_SUN_LAYER
 	rear.spot_range = REAR_RANGE; rear.spot_angle = REAR_ANGLE; rear.spot_angle_attenuation = 1.0
 	rear.shadow_enabled = false; rear.visible = false
 	add_child(rear)
@@ -442,7 +450,7 @@ static func add_controls(box: VBoxContainer) -> void:
 	mk.call(CarLights.HEAD_RANGE_MIN, CarLights.HEAD_RANGE_MAX, 5.0, CarLights.head_range,
 		"Where the headlight beams end (spot range, %.0f m = default)" % CarLights.HEAD_RANGE,
 		func(x: float) -> String: CarLights.head_range = x; return "Headlight range %.0f m" % x)
-	mk.call(0.0, 2.0, 0.05, CarLights.tail_strength, "Tail light glow with the lights on and its red light on the road (2 = default)",
+	mk.call(0.0, 2.0, 0.05, CarLights.tail_strength, "Tail light glow with the lights on and its red light on the road (1.7 = default)",
 		func(x: float) -> String: CarLights.tail_strength = x; return "Tail light glow × %.2f" % x)
 	mk.call(0.0, 2.0, 0.05, CarLights.brake_strength, "Brake light glow and its red light on the road, every track (1.35 = default)",
 		func(x: float) -> String: CarLights.brake_strength = x; return "Brake light glow × %.2f" % x)

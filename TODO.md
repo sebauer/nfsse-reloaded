@@ -76,7 +76,7 @@ static reading, not checked by emulation or in the game.
   the open roads (finish line 181 nodes before the end, the game's take-over `0x10180`, start-area hold) and
   Reloaded's tunnel light are in. Left: the take-over is **unconfirmed** (not emulated, no game comparison; with
   the handbrake ported it turns the car across the road: AL1 at 237 km/h stops after 8.1 s, no crash); mode 8 (CL3
-  redwoods) mirror colour; circuits have no laps, so they never finish. The crash-mode walls per mode (`0x1d173`,
+  redwoods) mirror colour; circuits finish after the race's laps since 2026-12-11 (Stage B). The crash-mode walls per mode (`0x1d173`,
   ceiling in mode 4 `0x1d364`) are in with the crash mode.
 - [x] Race simulation option (panel "Configure Race…" / "Cancel Race", `--race`, default off; the checkbox was removed 2026-12-07): the race-end logic of `race_end.gd` (finish
   take-over, start-area hold, HUD FINISHED / NOT RACING) runs only with it on (`RaceEnd.enabled`). Always on: a
@@ -170,7 +170,8 @@ static reading, not checked by emulation or in the game.
     cockpit; the game skips it when `[0x63e14]` holds a mode 1 ... 13 (not traced: maybe the view kept from the
     previous race). Look-at point and road direction as read from `0x13968 ... 0x13af4`, not emulated.
   - Engine sound during the countdown: no reader of the clock in the sound code (static), so it runs as usual.
-  - Circuits: the game's lap times are clock − 300 (`0x505c4`); Reloaded's lap count is its own (see Game HUD).
+  - Circuits: the game's lap times are clock − 300 (`0x505c4`); Reloaded counts them the same way since 2026-12-11
+    (`race_order.gd`).
 - [ ] Diablo (LDIABL): in almost every corner at full steering lock the front wheels leave tyre marks (the author,
   2026-12-08). Check whether the game does the same or it is a port / PBS issue: compare the front slide and flags
   (`skid_f` in `car_model.gd`, condition of `0x671dc`) tick by tick with `verify/emu`, and against the other cars.
@@ -186,6 +187,15 @@ static reading, not checked by emulation or in the game.
   player's input / rpm really run at 15 Hz in the game (found while porting the countdown, not followed).
 
 ## AI opponents
+
+- [ ] Deferred (owner, 2026-12-10): **blocked road** (standing cars across the road, e.g. after accidents). Built only
+  once traffic and accidents produce such situations; until then the AI just takes the best evasive path past a much
+  slower car and may stop at a fully closed road. The independent analysis (gap speed below the crash threshold, checks
+  with real cars) is summarised in docs/AI_RACECRAFT_DESIGN.md.
+- [ ] Deferred (owner, 2026-12-10): **evading before a jump**. At AL1 node 1588 the AI sees a standing car behind the
+  crest and swerves, but plans the move so late that half of it falls into the flight and it still clips the car
+  (about 52 m/s, 0.6 - 0.9 m overlap). Idea: no bend budget on nodes where the car will be airborne. Not urgent: the AI
+  is already a real challenge.
 
 - [ ] `AiDriver.grip_c` repeats the formula of `CarModel._track_bonus` (vertical curvature and bank) for the speed
   profile instead of calling a shared function: a change of the bank bonus in car_model.gd would leave the AI's
@@ -235,166 +245,31 @@ static reading, not checked by emulation or in the game.
   as you would be; (6) does the turn-around look natural, is it too slow? Knobs: `CATCH_SLIP_LO` / `CATCH_SLIP_HI`
   10 / 25 deg, `SPIN_DEG` 100, `TURN_DEG` 60, `TURN_DONE_DEG` 25, `TURN_SPEED` 2.5 m/s, `TURN_EDGE` 0.5 m,
   `TURN_YIELD_T` 3 s, `TURN_STUCK` 20 s.
-- [x] AI racecraft (2026-12-07, `ai_racecraft.gd`, docs/AI_DRIVER.md "Racecraft"): avoid, pass on the side with room
-  (the next corner's side preferred), follow (tight since 2026-12-08) when there is none, never steer into a car alongside,
-  the game's horn (`0x79d0a`, slot 65 of `O<car>MB`, own channel), defend (since 2026-12-08 a short door-closing move
-  against a real attack, before a corner and on straights; switchable: `--nodefend`, Configure Race "Opponent defends",
-  default on). Check `verify/ai_racecraft.gd` (in run_all.sh). Driving alone unchanged. Contacts: main.gd passes each
-  of `CarCollision.last_events` to `AiDriver.contact()`: the reference follows the push for a few ticks and merges back
-  (rejoin), the yaw trim pauses; a light contact (`CONTACT_LIGHT_J`) leaves the reference on its track.
-- [ ] To check in the game first (owner's rules 2026-12-09: 1 the car ahead owns its line, the AI is ahead while your
-  front is behind its centre; 2 defending = closing the door, also into / in a corner towards the inside, a partial
-  move instead of none, room taken from a car overlapping its rear with `DEF_ROOM` 0.25 m left, never into it;
-  3 really alongside: room left; docs/AI_DRIVER.md "Defending"; `--ailines`: path red while defending, yellow alongside,
-  the label under the toggle names the plan and its reason):
-  (A) follow the AI a bit faster into AL1 604 and move to the inside: it must not go to the outside (before: 6 m,
-  case oa); with defend on it closes the inside as far as leaves you 0.25 m, at its speed; (B) the AL1 start, your car
-  close behind it to the right, slightly overlapping: it must not go further left (before: 1.2 m, case ob); then
-  (C) pull out late behind it closing fast (3 m/s from about 8 m): a small partial move, not none; (D) sit beside its
-  rear (your front behind its centre): it may move towards you but never into you; (E) get really alongside (your
-  front past its centre): it leaves room as before; (F) dive to the inside of a corner (AL1 1055): the door closes,
-  its speed as alone; (G) the corner defence's cost: `DEF_LOSS` 1 m/s of the target speed at most; (H) tuck-in
-  (owner's decision 2026-12-09, the rest of marker 2; docs/AI_DRIVER.md "tuck-in", case tk): be really alongside the AI
-  on the side its line sweeps across to before a corner (e.g. AL1 ~1300: you on the left, it at the right edge before
-  the left-hander) and not let it get ahead: it should stay flat out beside you and only just before the turn-in brake
-  lightly and drop in behind you (about 1 m), then follow on its line, instead of running around the outside far off its
-  line (before: 7 m off, 48 → 40 m/s); a faster AI that gets ahead before the corner keeps its pass. Never on a straight:
-  start on CY1 beside the AI (no lift, its launch as alone); drive beside it on a straight and into a corner. Knobs:
-  `TUCK_OFF` 2.5 m, `TUCK_DV` 3 m/s, `TUCK_LATE` 0.7 (higher: later), `TUCK_GAP` 1 m, `TUCK_BRAKE`, `TUCK_PROG_T` /
-  `TUCK_PROG` (a car that slows with it: it gives up after 0.5 s). Confirmed to stay
-  (owner 2026-12-09): a passed car still overlapping the AI's rear keeps `DEF_ROOM`; an aborted pass beside a car hands
-  over to the alongside rule.
-  (I) merge back (owner's log 2026-12-09, AL2 381 ... 392; docs/AI_DRIVER.md "Merge back", case mb): pass the AI on
-  the right on AL2 after node 375 (its line at the right edge) so it stays alongside on your left, then pull ahead and
-  cut left across its nose where the line sweeps to the left edge (384 ...): it must not run to the left gravel /
-  barrier (before: 7.5 m left, 35 -> 25 m/s), it holds its lateral until the line arrives, and the plan must not flip
-  alongside / merge back (`SIDE_REARM_T` 1 s). Watch its speed there: in the replay it still lifted for about 0.6 s
-  (friction circle) after evading your cut (24.6 m/s at the lowest); say whether that is acceptable.
-- [ ] To check in the game (owner): racecraft against the player: passes (`PASS_MARGIN` 0.5 m since 2026-12-08, the pass a
-  shifted racing line, `MOVE_ACCEL` 3 m/s²,
-  `PASS_TRIGGER_T` 3 s), tight following (`FOLLOW_GAP` 1 m, `FOLLOW_REACT` 0.2 s; 2026-12-08: no fixed gap, brakes only
-  when a collision threatens; the horn then honks in series behind the player), the alongside rule (`SIDE_MARGIN` 0.6 m), the
-  defend's feel (since 2026-12-08 a short door-closing move against a real attack: one lane change at `MOVE_ACCEL`
-  3 m/s² towards the attack's side, only as far as closes the door (`DEF_SHUT` 0.5 m, `DEF_MIN` 0.25 m), then held;
-  attacker = nearest car within `DEF_RANGE` 60 m behind, since 2026-12-09 also one overlapping its rear (`DEF_NEAR` removed); trigger 1: a follower within reach (`DEF_CLOSE` 5 m;
-  since 2026-12-09 growing with its closing speed: far enough back that the move is done with its nose `DEF_NOSE` behind,
-  `_def_reach`) that pulled out of the AI's track (`DEF_PULL` 0.8 m, or `DEF_PULL_MIN` 0.3 m moving out at `DEF_VLAT` 1 m/s); trigger 2:
-  before a corner (within `DEF_LOOK` 500 m) a car closing by `DEF_FAST_DV` 2 m/s or more that would be alongside at the
-  turn-in, still `DEF_FAST_LEN` 3 car lengths behind when the move is done; before a corner done at the braking point
-  (`DEF_SLACK` / `DEF_LATE` 10 m), on the straight over `DEF_AHEAD` 50 m held until the attack is over (`DEF_DROP`
-  10 m); in a corner only towards its inside (since 2026-12-09; before: never); one move per attack; nose rule: an
-  attacker `DEF_SIDE` 0.5 m to that side whose nose would be within `DEF_NOSE` 3 m when the move is done (also one
-  heading there) gets `DEF_ROOM` 0.25 m: a partial move (until 2026-12-09: none, "nose")). To try: (1) pull out behind the AI on a straight and before a corner, at about its speed and with a
-  surplus (since 2026-12-09 the AI moves early enough against a pull-out it sees in time: 5.3 m lane change from 6.4 /
-  9.8 / 13.2 / 20.3 / 30.3 m against +1 / 2 / 3 / 5 / 8 m/s; a pull-out inside that reach gets a partial move: docs/AI_DRIVER.md
-  "Defending" → Safety and limits; check that it does not feel like blocking too early); (2) park
-  across the road / block it: see "Blocked road" below (since 2026-12-09 it no longer waits); (3) crash the AI near the
-  player's car: the recovery must not put it onto that car; (4) fall off the road with an opponent racing: only the
-  player goes back to the grid, opponent and race clock run on; (5) pass / defend over small crests: no twitch towards
-  the car being passed; (6) drive at the AI the wrong way: it stops; (7) since 2026-12-09 (the drive log's markers 1 / 2,
-  docs/AI_DRIVER.md "Start, end and abort of a pass"): pass the AI and stay a bit slower in front of it, then as fast:
-  it should not try to pass back unless really closing (`PASS_CLOSE_DV` 2 m/s, no held-up pass of you while you stay
-  near), an attempt that gains nothing for `PASS_GAIN_T` 1 s is aborted (`PASS_COOL_T` 3 s before the next); let it
-  pass you in a corner and follow it closely: it should take its line back as soon as it is ahead (your front behind
-  its centre), not stay on the pass path); (8) since 2026-12-09 (drive logs A / C, AL2's S-bend 345 ... 390): attack
-  the AI on the inside of one corner of an S-bend, then cross to the inside of the next: its defence should end as you
-  leave its side or the corner is over ("side" / "line", `DEF_OFF_SIDE` / `DEF_LINE_OFF` 0.5 m), no defence to the other
-  side before it was 0.5 s back on its line (`DEF_REARM_T`), no braking for a defence (`DEF_LOSS` for the whole
-  defence); put your nose over its rear on the inside while it defends: it keeps `DEF_ROOM` 0.25 m to you (backs off
-  to 0.35 m, `DEF_BACK`), no contact; (9) since 2026-12-09 (drive logs A / B): let the AI's pass fail (block it
-  until it aborts), then drive on slower on a long straight: it should try again once `PASS_COOL_T` 3 s are over and
-  it has been held behind you for 1 s while it could go 5 m/s faster (`PASS_RESERVE_*`); pass the AI with a weaker
-  car on a long straight and stay right ahead at a steady speed: no attack back in the first 5 s (`PASS_BACK_T`), then
-  it should try (since 2026-12-09); keep accelerating instead: it should stay behind while you do; weave in front of a pass: it
-  should change sides at most once, never cross behind you while it is out beside you, and give up after 8 outward
-  re-targets (`PASS_CHASE_N`) instead of following you to the verge, the horn's loudness and Doppler; all
-  constants in docs/AI_DRIVER.md "Racecraft". Open: racecraft between AIs only gets used with more opponents.
-  Owner's decisions 2026-12-09 (no work): an AI that ends up beside the road past the finish line is not reset
-  (ignored, the finish grip keeps it on the road in practice); on a reset of the player alone (left the road data)
-  knocked-over props stay down (intended).
-- [x] Blocked road (owner's decision 2026-12-09, docs/AI_DRIVER.md "Racecraft" → Blocked road): behind a standing or
-  crawling car (below `BLOCK_V` 5 m/s) that has held the AI for `BLOCK_TIME` 1.5 s and that no normal pass gets by,
-  speed has priority again; a complete standstill is never an option. Escalation in `ai_racecraft.gd` on the existing
-  plan machinery: (1) a tight gap on the tarmac (the pass search with margins down to 0.3 m of overlap, the tarmac to
-  its edge, 8 m/s past the cars), (2) over the gravel up to 0.5 m from the walls' limits (shoulder grip in the path
-  cap, 6 m/s), (3) `Plan.PUSH`: into the widest gap at 2.5 m/s, throttle against it, (4) `recover()` beyond the cars
-  after `AiDriver.STUCK_BLOCKED` 10 s without 2 m of progress (replaces "waiting is not stuck": the timer no longer
-  stands). Standing nose to tail behind the car it backs up 7 m first (the AI's only use of R). Not on the grid before
-  the launch, not past the finish line; a car driving again (7 m/s): the normal rules. `verify/ai_racecraft.gd` v
-  (tight / gravel / wall / stop / grid; c: no escalation behind slower cars).
-- [x] Blocked road, owner's follow-ups 2026-12-09: (a) the tight gap's overlap is 0.3 m in total, not per car
-  (`_block_gap`: between two cars the target in the gap's middle; a car beside the edge as before); (b) a push that
-  moves nothing (neither the AI 0.5 m along the road nor a pushed car 0.5 m) recovers after `BLOCK_PUSH_DEAD` 3 s of
-  pushing instead of `STUCK_BLOCKED` 10 s; a car that yields slowly is pushed on. `verify/ai_racecraft.gd` v: wall
-  (recovery 3.1 s after the first contact), creep (0.3 m/s: no recovery), gap (0.2 m narrower: stage 1 in the middle;
-  0.5 m: the gravel).
-- [ ] Blocked road, to check in the game (owner): (1) park along the road so that a bit less than a car's width + 0.5 m
-  is left to the verge: the AI should come through the gap without stopping, at about 30 km/h, without leaving the
-  tarmac; (2) park across the middle of a 10 m road: the same; on a wide road it should pass normally at speed; (3)
-  block the tarmac completely where there is a shoulder (across the road at a narrow place, nose at one verge): it
-  should go round over the gravel at about 20 km/h, never touch the wall, and come back onto the road right after
-  you; (4) wall to wall (not possible with one car: AL1's narrowest place is 13.5 m between the walls; for later, with
-  more cars): it should drive into the cars at walking pace and push (does a car standing along the road get shoved?
-  not checked headless; across the road it does not move), and after about 3 s of a push that moves nothing appear
-  beyond them (a car that yields: it keeps pushing); (5) brake to a stop directly in front of it on a narrow road,
-  staying in its way: it should stop behind you, after about 1.5 s reverse a few metres and drive round; (6) stop in
-  front of it, wait until it starts to squeeze by, then drive off: it should simply race on (no odd swerve, not onto
-  the gravel after you left); (7) at the start, stay standing in front of it (staggered grid later; today: move in
-  front of it during the countdown if possible): no move before the green light, then round you; (8) stand on the
-  road just before the finish line: it should get past and finish; (9) does the push feel too timid or too rough
-  (`BLOCK_PUSH_V`), the squeeze too fast (`BLOCK_PASS_V`), the wait before it too long (`BLOCK_TIME`)? Does the horn
-  fit while it pushes?
-- [x] Racecraft: the AI braked behind a slowing player down to a standstill instead of passing (owner, 2026-12-07; fixed
-  the same day, docs/AI_DRIVER.md "Racecraft"): cause a running pass was never re-targeted when the car moved into the
-  target lane (a player on the racing line), and the path was checked at the other car's place now. Now: the path is
-  checked where the AI will reach the car (a merge done by then is a way out), the car's lateral speed is predicted,
-  a running pass gets a new target, the merge is as hard as needed up to the grip (`MOVE_GRIP` 0.9) to be done before
-  the car, a slow / standing car is passed wherever there is room (corner side only a tie-break). Checks g / h / i / w
-  in `verify/ai_racecraft.gd`.
-- [x] Racecraft case i (`verify/ai_racecraft.gd`, a car braking to a stop on the AI's line from AL1 node 1029) failed
-  since the crest dead band (2026-12-08, docs/AI_DRIVER.md "Crest corners"): the AI arrived 2 m/s faster, passed on
-  the left, the car moved left into it and the squeeze braked the AI although its nose was already past the car's
-  middle (1 contact). Fixed by the owner's squeeze rules (docs/AI_DRIVER.md "Racecraft" → Squeezed: AI ahead = front
-  bumper ahead of the other car's centre: throttle, no cap; behind: lift, at most a minimal impulse, `SQUEEZE_LOSS`):
-  0 contacts; i allows light contacts now. Mirrored case m (cut-in while the AI is ahead) added.
+- [x] AI contacts and horn (2026-12-07): main.gd passes each of `CarCollision.last_events` to `AiDriver.contact()`:
+  the reference follows the push for a few ticks and merges back (rejoin), the yaw trim pauses; a light contact
+  (`CONTACT_LIGHT_J`) leaves the reference on its track. The game's horn (`0x79d0a`, slot 65 of `O<car>MB`, own
+  channel).
+- [ ] To check in the game (owner): tight following (`FOLLOW_GAP` 1 m, `FOLLOW_REACT` 0.2 s: no fixed gap, brakes only
+  when a collision threatens; the horn then honks in series behind the player); crash the AI near the player's car:
+  the recovery must not put it onto that car; fall off the road with an opponent racing: only the player goes back to
+  the grid, opponent and race clock run on; the horn's loudness and Doppler. Owner's decisions 2026-12-09 (no work):
+  an AI that ends up beside the road past the finish line is not reset (ignored, the finish grip keeps it on the road
+  in practice); on a reset of the player alone (left the road data) knocked-over props stay down (intended).
 - [x] AI brakes over the AL1 crest corner 650 ... 668 (owner, 2026-12-08): the profile ignores the first 0.05 per m/s
   of a crest's grip loss (`CREST_LOSS_FREE`); the understeer response's yaw-ratio rule acts only near the outside verge
   (`_us_danger`). docs/AI_DRIVER.md "Understeer", "Crest corners"; crest corner check in `verify/ai_drive.gd`.
 - [ ] To check in the game (owner): brake in front of the AI from 50 m to a stop, on the line and off it: it should go
   around without braking much; lateral moves are now harder when the gap is short (up to 90 % of the grip left): too
   abrupt? `MOVE_GRIP`. Known limit: a car swerving across the AI's side while it is alongside can still be hit.
-- [x] Racecraft: a late cut into the pass lane made the AI brake instead of taking the other gap (owner, 2026-12-07;
-  fixed the same day, docs/AI_DRIVER.md "Racecraft", "Late cut-in"). Causes: the car's lateral speed predicted for
-  1.5 s overshot a lane change (the AI chased the side the car moved to, then switched late and crossed its path),
-  a running pass that found no gap waited 0.5 s (`REPLAN_TICKS`) before it looked again, a gap the gentle merge could
-  not make counted only as a last resort (+100) and the follow cap braked. Now: the car's place is a stretch (where it
-  stops if it ends its move now ... `lp`, at most `PREDICT_MAX` 3 m across), gaps are scored by the speed they cost
-  (an evasion up to the full grip with only the braking it needs, friction circle), re-chosen in the same tick, no
-  switch to an unreachable gap. Checks j / k in `verify/ai_racecraft.gd`.
-- [ ] To check in the game (owner): pass the AI's car, then move into its pass lane 1 s / 0.5 s before it reaches you:
-  it should swerve to the other side without (much) braking; too nervous (`EVADE_COST`, `SWITCH_COST`) or too abrupt
-  (`EVADE_GRIP` 1.0, `EVADE_EFF` 0.6)? Known limits: a cut harder than a car's grip (2 g) or just before a crest (the
-  plan is dropped in the air) can still end in a contact.
-- [x] Gravel exit + squeeze order (owner, 2026-12-08, docs/AI_DRIVER.md "Gravel exit", "Racecraft"): an AI put onto the
+- [x] Gravel exit (owner, 2026-12-08, docs/AI_DRIVER.md "Gravel exit"): an AI put onto the
   shoulder merged back with the gentle rejoin budget (2 m/s² over up to 400 m) and treated the shoulder as its path.
   Now a merge that would run off the road is a two-stage exit (off the shoulder with `EXIT_GRIP` 0.85 of the grip
   there, then the soft merge), the reference stays on the road (`EDGE_MARGIN` 1 m), light contacts (`CONTACT_LIGHT_J`)
-  keep the reference, no contact winds up the yaw trim; squeezed against the verge: hold the edge with a light contact,
-  then lift, then brake, never the gravel. AL1 shoulder 1.2 ... 1.8 s → 0.57 ... 0.73 s, speed loss up to 16.7 → 8.8 m/s.
-  Checks `verify/ai_gravel.gd`, l / m in `verify/ai_racecraft.gd`.
+  keep the reference, no contact winds up the yaw trim. AL1 shoulder 1.2 ... 1.8 s → 0.57 ... 0.73 s, speed loss up to
+  16.7 → 8.8 m/s. Check `verify/ai_gravel.gd`.
 - [ ] To check in the game (owner): push the AI onto the shoulder (side, at speed): it should leave it at once, without
-  a visible twitch (`EXIT_GRIP` 0.85: the first steering tick can be a step of about 10 units); squeeze it slowly
-  against the verge: it should hold the edge and lean on you lightly, not brake; cut in fast: it should brake. Tracks
+  a visible twitch (`EXIT_GRIP` 0.85: the first steering tick can be a step of about 10 units). Tracks
   with other shoulders: TR1 (grip 1, drag 20 ×), AL3 (snow, grip 0.3), tracks from 4 on (grip 1.2).
-- [x] Racecraft: pass only when closing (owner, 2026-12-08, docs/AI_DRIVER.md "Racecraft", "Pass only when closing"): on
-  a full-throttle stretch the profile is the top speed, so a player accelerating away counted as slower; a 45 s pass ran
-  behind him on CY1 and its target flipped in a kink (lift and brake 84 → 79 m/s). Now a pass needs closing (or the
-  follow cap holding the AI back), ends when the car pulls away, re-plans only for a near encounter; the path is checked
-  from 1 m bumper gap with the AI's speeding up, and crossing close behind a car at its speed is held by the follow cap.
-  Check o in `verify/ai_racecraft.gd`.
-- [ ] To check in the game (owner): pull away from the AI after the start / on a straight: it should stay on its path
-  at full throttle (no side change behind you); follow it tight and let it pass: does it still pull out (it passes
-  only when it is faster or held back behind you)?
 - [x] Lazy line (owner, 2026-12-08, docs/AI_DRIVER.md "Lazy line"): on full-throttle stretches the AI keeps its side
   (the grid lane, a pass's lane, the line where it runs along the road) and moves to the line only in a window before
   the first node that needs it (a corner or its braking at the speed the car will have, a flight, the road's curve at
@@ -402,8 +277,7 @@ static reading, not checked by emulation or in the game.
   800 / 2800 m, +0.03 / +0.07 s; AL1 161.9 s, TR1 47.2 s unchanged. Check `verify/ai_line.gd`; `--nolazy` for a comparison.
 - [ ] To check in the game (owner): start beside the AI and drive away / stay beside it: it should hold its grid lane
   until the first corner's window (no crossing over in front of you), then merge smoothly; after a pass it should stay
-  in its pass lane on the straight. Too lazy / too late (`LAZY_DV`, `LAZY_U`, `REJOIN_ACCEL` for the window)? Two cars
-  abreast into a kink: the inside one lifts (CY1 520 ... 545).
+  in its pass lane on the straight. Too lazy / too late (`LAZY_DV`, `LAZY_U`, `REJOIN_ACCEL` for the window)?
 - [ ] Optional later: cap the player's yaw change from hits (the hitter spins as much as the hit car: equal lever
   arms in a corner-to-corner hit), AI push resistance (heavier / steadier AI under contact), damage.
 - [ ] Not done from the game's contact code: a crashing human crashes any car it touches; the AI car's crash through
@@ -442,7 +316,7 @@ static reading, not checked by emulation or in the game.
 - [x] Race setup popup (2026-12-07, `race_setup.gd`): "Configure Race…" in the game panel, a shortcut for test races:
   Time trial or Duel (one opponent), track, variant, player car, opponent car, opponent strength 0.6 ... 1 (also
   `--strength=`); "Start race" applies through main.gd's handlers, race simulation on, countdown; the panel's "Cancel Race"
-  (beside it, enabled only during a race) = free driving. No results, positions or laps. Check `verify/race_setup.gd` (not in run_all.sh). Steering keys still act
+  (beside it, enabled only during a race) = free driving. Laps (circuits), positions and results since 2026-12-11 (Stage B). Check `verify/race_setup.gd` (not in run_all.sh). Steering keys still act
   on the car while the popup is open (no pause).
 - [x] Rubber band (2026-12-07, docs/AI_DRIVER.md "Rubber band"): gap along the road to the player, dead zone ±50 m,
   full at 300 m, filtered; ahead: profile towards strength − 0.10 and target speed capped up to −10 %; behind: profile
@@ -477,8 +351,8 @@ static reading, not checked by emulation or in the game.
   flight moved the car), an understeer response (lift, light brake), the steering gain follows the tyres' grip (banks:
   TR4), the pursuit takes the course, the steering stops at the front's peak angle, the 911's lateral calibration spike
   cut. 128 runs: 0 wall ticks from 0.88 to 1.0 (before 3 ... 29 from 0.90 on), with the rubber band's behind boost 0
-  up to 0.98. `STRENGTH_DEFAULT` 0.88 → 0.98. To be confirmed by the owner in the game (racecraft at 0.98 untested
-  beyond `verify/ai_racecraft.gd`; lower it in the panel if the AI is too strong).
+  up to 0.98. `STRENGTH_DEFAULT` 0.88 → 0.98. To be confirmed by the owner in the game (lower it in the panel if the
+  AI is too strong).
 - [x] Rubber band defaults = the owner's slider values (2026-12-07): `RB_TAU` 2 → 1 s, `RB_GRIP_BEHIND` 0.08 → 0.12,
   `RB_POWER_BEHIND` 0.08 → 0.12, `RB_SPEED_AHEAD` 0.18 → 0.20 (strength ahead 0.12, dead zone 20 m, full 150 m kept).
 - [ ] CL2 Supra with the rubber band's behind boost at strength 0.99 / 1.0: 1 wall tick (`ai_drive.gd --all --behind`);
@@ -506,13 +380,53 @@ static reading, not checked by emulation or in the game.
 - [ ] To check in the game (owner): the start with `--race` on AL/CL (opponent in the left lane), CY (inner lane,
   its line merges towards the player's lane: contacts likely if the player starts slowly), TR3 (outer left lane);
   the merge after a contact (`REJOIN_*` in ai_driver.gd: budget 2 m/s², 3 ticks following the car after contact).
-- [ ] Stage 3: more opponents and the staggered grid of more racers (lane changes, overtaking and awareness of the
-  other cars: done 2026-12-07, "AI racecraft" above; `rc.others` takes a list, so feed it every racer)
-  (`TrackRoad.grid_node(slot, racers)`, the slot order per race type in toolkit docs/EXE.md "Start grid").
+- [ ] Stage 3: more opponents and the staggered grid of more racers. Step A (full field) DONE 2026-12-11
+  (docs/AI_DRIVER.md "Full field"): `main.opponents` (up to 7; `--field`, `--opponents=`, race setup "Single race"),
+  the EXE's single race grid (slots 7, 6, 2, 3, 4, 5, 1, 0, node 32 − 2 × slot), collisions of every pair, every AI
+  sees every racer and reads the other AIs' published plans on staggered decision ticks, every opponent with full
+  sound, horn and headlights, every car on the HUD and debug maps; `verify/full_field.gd` (not in run_all.sh, about
+  70 s). 0 / 1 opponent unchanged (a duel log replays EXACT). Left: standings over several races (tournament points),
+  the tournament's grid (by points) and the driver records by slot (A ... H, `+0x33c` lane offsets).
+- [x] Stage B: race positions and results (2026-12-11; `race_order.gd`, `results.gd`, toolkit docs/EXE.md "Race positions
+  and results", docs/PORT_STATUS.md "Laps and the finish on circuits" / "Race order and results", docs/AI_DRIVER.md
+  "Finish on circuits"): the game's lap counter at node 0 and race status for every racer, race order (finished cars by
+  finish time, then progress = (lap − 1) × nodes + fractional node), HUD position "n/N" and "LAP x/y" (race setup "Laps",
+  `--laps`, default 2), the map's and the debug map's ahead / behind from the race order; circuits end (player: the
+  take-over; AIs park past the line as on open roads, on the side away from the racing line); a results table after the
+  player's finish. Checks: `verify/full_field.gd` (race order, TR1 2 laps, a car a lap down past the parked ones),
+  `verify/race_end.gd` (circuits finish after the laps), `verify/race_setup.gd` (laps). The duel on AL1 replays EXACT.
+  Reloaded deviation (owner): a lap that has begun runs through (a reverse over the line takes no lap off, the highest
+  lap reached counts; docs/PORT_STATUS.md).
+- [ ] Stage B, to check in the game (owner): the HUD position and LAP x/y, the results table (look, font, closing with
+  Enter / Escape), a circuit race's end (the player's car stops across the road just past the line, as the game's
+  take-over does: the AIs still racing must get round it), the parked cars on TR1 (all on the right).
+- [ ] Stage B open points: the game's menu choices for the laps (default 4; Reloaded offers 1 ... 16, default 2); the
+  game's results / records screens (menus, separate topic); time trial shows 1/1 (the game: 1/2 or 2/2 against the
+  record split `[0x6ea6c]`); the best-lap / final-lap messages (`0x2c9c` ... `0x2cbc`) and the four-second hold of the
+  last lap time are not shown.
+- [ ] Full field: CPU. 8 cars cost 6.2 ... 6.5 ms per physics tick headless (tactics decisions 3.5 ms of it: 2.5 per tick
+  at 1.4 ms), about 13 ms per drawn frame at 60 FPS: frame drops likely. Ideas: decisions of far cars less often
+  (`DECIDE_TICKS` by distance to the camera or the player), the perception's sight checks, threads. GPU cost of 16
+  headlight spots with beam shadows not measured (in the game: FPS at the start of a night race, TR3 / CL1 T).
+- [ ] Full field: load time. The first single race on a track costs about 26 s (AL1; per car calibration 0.4 s, line
+  + profile 1.1 ... 1.5 s, rubber band profiles 1.5 ... 2 s; cached afterwards). Owner's plan (2026-12-11): first a
+  loading indicator (progress overlay, loading in steps that let the window draw; after stage B; **done** 2026-12-11:
+  loading.gd, main.gd run_load, docs/SETUP.md "Loading"), then as its own step **parallel loading**: the 7 drivers' calibration and profiles are independent, build them on worker threads
+  (WorkerThreadPool) to cut the wait itself. Also possible: cache the profiles on disk.
+- [x] Full field: finish (owner 2026-12-11, the field stood still before CL1's line behind the finished cars): cars past
+  the line are no obstacle for an AI before its own line; past the line each AI pulls over to the side with fewer
+  finished cars and parks 255 m past the line less 10 m per car on that side (docs/AI_DRIVER.md "Finish (open roads)";
+  `verify/full_field.gd` CL1). The duel changes past the AI's line (it parks at 255 m).
+- [ ] To check in the game (owner): the finish of a single race on an open road (CL1): the field through the line at
+  full pace, the parked cars on both sides, nobody running into them; the duel's AI pulling over.
+- [ ] Full field: `verify/replay_log.gd` replays only `o0` of a field's drive log (the groups `o1_` ... are logged).
+- [ ] Full field, to check in the game (owner): the start (7 cars launching on the staggered grid, contacts in the
+  first corner), AIs blocking each other, the sound of 7 opponents (84 3D voices, 12 per opponent, plus the player's 15), the TR1 screenshot at 20 s (the
+  check's windowed shot missed the field: frame counting without `--fixed-fps`).
 - [ ] Car-to-car collisions (see Physics), opponent sound (the horn is done 2026-12-07, engine / wind / tyres in 3D
   2026-12-09: `car_sound.gd` as an opponent, tuning by ear open, see "Sound"; its skid marks 2026-12-09), headlights for more
-  opponents (the one opponent has them since 2026-12-09; see the car lights follow-ups), race positions (the HUD map's opponent dot / arrows are done
-  2026-12-07; its ahead / behind is road progress until race positions exist).
+  opponents (every opponent since 2026-12-11, the full field), race positions (done 2026-12-11, Stage B: the HUD map's
+  arrows and the debug map use the race order).
 - [ ] Driver quality: flights predicted from node data only (stage 1: TR7 595 ... 605 landed off the line; the TR4
   node 436 slope glitch caps one node at 55 m/s). Minimum curvature is not minimum time (no late apex). Low-speed lateral limit underestimated
   (6° slip criterion): hairpins slow. The 32-bit wrap of 0x40e05 leaves gaps of unreachable front axle angles (the
@@ -529,25 +443,11 @@ static reading, not checked by emulation or in the game.
   the AL1 line, out of the player's sight. Past the line the AI car gets `CarModel.grip_scale` = 2.0 (set by the owner; 2.8 gave 154 m) (Reloaded
   addition: axle limits, lateral and braking caps; 1.0 = the game, bit-identical): AL1 215 m; with 2.8 the other open roads
   41 ... 142 m, 0 wall ticks after the line. `verify/ai_drive.gd --check`: AL1 Viper stands within 250 m.
-- [ ] Open-road finish: nothing compares finish times yet (race positions, results).
+- [x] Open-road finish: finish times, race order and results (Stage B, 2026-12-11).
 - [x] AL2 nodes 355-365, the driver alone up to 3.5 m off its line (2026-12-08, docs/AI_DRIVER.md "Throttle in
   corners"): full throttle off the brake at a crest apex, the weight transfer and the crest halved the front axle's
   limit, the front slid. Throttle friction circle (`THR_U0` / `THR_U1`): 0.7 ... 1.0 m for all 8 cars; check in
   `verify/ai_drive.gd` (crest apex, <= 1.4 m).
-- [x] AL2 with the pass's `PASS_MARGIN` 0.5 m: contacts alongside a car in the middle (case q, 8 from node 320). Margin
-  rule (2026-12-08, docs/AI_DRIVER.md "Racecraft" → "Margin rule"): the AI's expected tracking error (`ERR_GRIP` 0.3 m ×
-  the line's grip share alongside the car) added to the pass / corridor margins; case q back at node 300: 0 contacts,
-  side gap 0.78 m. Sweep 280 ... 340: 25 → 4 contacts (node 320, the S-bend 384 ... 393 on the pass path).
-- [ ] AL2 230: a car in the middle is passed only after 20.4 s (4 pass plans, path cap 14 ticks, 27 shoulder ticks;
-  re-measured 2026-12-08 with the margin rule, before it 20.3 s); 1 m off-centre 11.0 s. And the pass path through the
-  AL2 S-bend 384 ... 393 (case q from node 320): the driver's error on it grows with the push (docs/AI_DRIVER.md
-  "Known limits").
-- [x] Racecraft case n slower (a slower car cutting in just ahead): the AI followed it to the end of the case. Now held
-  up behind a car the AI looks for a gap every tick without `PASS_DV`, checks the gap against racers only until it is
-  alongside + 1 s (`PASS_DEPTH_T`; traffic later: the long window), and a close car it is not closing on counts with
-  its place now for the follow cap: passed, 46.6 m ahead at the end; new case r (a gap opening beside two cars
-  abreast: pass started within the tick). docs/AI_DRIVER.md "Racecraft" → "Held up".
-
 ## Sound
 
 - [x] New sound system (the owner, 2026-12-09: "Altkram rauswerfen"): the game's logic kept (`sound_logic.gd`, frozen by
@@ -587,8 +487,11 @@ static reading, not checked by emulation or in the game.
 - [ ] Opponent and traffic voices, car-to-car crash sounds (`0x1c769`) **missing**. The opponent's engine, wind and
   tyres are done Reloaded-style (2026-12-09, `car_sound.gd` as an opponent: the car's own bank as the player's, 3D
   with Doppler; docs/PORT_STATUS.md "Sound"), its crash sounds and horn too (wall, roadside object, landing,
-  crash-mode impacts from its own tick flags, the player's slots; a one-shot pool). Open: tune by ear in the game
-  (docs/SOUND.md section 6, the Opponent sliders); traffic.
+  crash-mode impacts from its own tick flags, the player's slots; a one-shot pool); every opponent of the full field
+  has its own set (2026-12-11). Open: tune by ear in the game (docs/SOUND.md section 6, the Opponent sliders; main's
+  5e7c3de "carry further with distance", made for the old `opponent_sound.gd` before the merge, was not carried over:
+  the new distance law is shared with the player's car; whether far opponents need to carry further is part of the
+  tuning); traffic.
 - [ ] Sound of the bonus car TRAFC is rendered very oddly (the author, 2026-12-04; the bonus car, NOT the traffic vehicles): check how its engine sound is played (BNK/bank, pitch, volume, rpm mapping, slots/voices) against the EXE and the other cars, and fix.
 - [x] AL3: the sound for driving through the snow at the roadside is missing (the author, 2026-12-07). Cause: the AL3
   branch of `0x3f364` never writes the traction flag of surface entry 2 (all snow nodes use it); the table is BSS, so
@@ -602,8 +505,8 @@ static reading, not checked by emulation or in the game.
   or laps, position), the R&T tachometer outside the cockpit view and the map in every view, from the game's `MASKHI.FSH`
   (`toolkit/nfsse/maskhi.py`); debug text behind `F2`. Approximated: race clock without countdown unless the race
   simulation is on, no record times
-  (grey clock blank on open roads, best lap of the run on circuits), total laps fixed at 2, finish = last node,
-  position always 1/2, no split time, mph only. Map (2026-12-07): racers by slot
+  (grey clock blank on open roads, best lap of the run on circuits), total laps and the race position from the race's
+  standings since 2026-12-11 (Stage B), no split time, mph only. Map (2026-12-07): racers by slot
   colour, off-map arrows, police dot (no police car yet), open roads end 60 nodes past the finish (table 0xaab4).
   Map in the cockpit view and the `M` key (2026-12-07, static reading, EXE.md "Game HUD"): buffer at (518, 304) in
   every view, the darkened dashboard under it in the cockpit, grey frame, gear lever not animated while it is on.
@@ -730,6 +633,20 @@ static reading, not checked by emulation or in the game.
   contact. Driven by the ported state (surface, slide amounts `+0x405/+0x409`, wall hits), so they match the
   physics.
 
+- [x] Gamepad rumble (rumble.gd, `verify/rumble.gd`, docs/SETUP.md "Gamepad rumble"): hard wall hits and car-to-car
+  impulses kick the strong motor (decays over 0.35 s), gravel / shoulder rattles the weak motor with the speed, the last
+  600 rpm below the redline vibrate the weak motor rising with the rpm. Panel checkbox, `--norumble`. Open: the strengths
+  are constants in rumble.gd, to tune at the pad; macOS: the 8BitDo Ultimate 2 shows up as a generic "HID" pad
+  (vendor 1452, Bluetooth and dongle in Switch mode; the dongle in Xbox mode is not seen at all) and gets no rumble from
+  `Input.start_joy_vibration` (2026-12-10); the maker's FAQ: no rumble on Apple devices, so only a pad macOS knows (Xbox, DualSense, Pro) or Windows; a rumble for landings after jumps, tyre squeal, ABS / traction control.
+- [ ] Wheel force feedback (steering wheels, the owner's wish 2026-12-10): torque on the wheel from the physics, not
+  just rumble. Needs: an FFB-capable device path (Godot's Input only has the two-motor rumble: a native extension or
+  an SDL haptic / DirectInput bridge, Windows / macOS / Linux differ), a steering input mapping for wheels (absolute
+  angle, lock-to-lock, pedals as separate axes, the mapping config of the controller debug window), and a force model:
+  self-aligning torque from the front slip angle and grip (the car model has them), understeer lightening at the
+  grip limit, kerb / gravel / bump texture, collision impulses, damping and a centre spring at standstill. Decide first
+  which wheels to support (Logitech G29 / G920, Thrustmaster, Fanatec: protocols and SDK licences differ).
+
 - [x] Rotating wheels: the standing tyre picture turns by v / r with r = the drawn tyre's radius (Viper 0.35 m;
   the physics keeps PBS `0x60`, 0.28 m), driven axle at the engine's road speed `+0x6c`, stopped while the axle
   locks; fades into the game's blur picture `tire4` from 20° to 40° per drawn frame (docs/GRAPHICS.md "Car model"). Open:
@@ -821,22 +738,29 @@ static reading, not checked by emulation or in the game.
   4. [x] DONE 2026-12-05: TR4 barrier light tubes as a pool light class (cold white-blue, every ~4 nodes along `barrier_l` / `barrier_r`; `lights/edge_TR4.json`, class `edge_tube`, 455 lamps, `POOL_SIZE` 48, docs/GRAPHICS.md "Barrier light tubes (TR4)"; the tube reflection as a segment is still open, see the end of this item), [x] DONE 2026-12-05: TR3 street lamps (all 19 lantern posts, slot 33, nodes 132-955 including the forest group 859-955), street lamps everywhere (see the item below; `lights/street_<T>.json`, classes `street_*`, lamp gain per track, docs/GRAPHICS.md "Street lamps"; to be checked by the author in the game: look, gains, FPS), [x] DONE 2026-12-05: TR4 burning barrels (slots 29-33, flicker; `lights/fire_TR4.json`, class `fire_barrel`, energy per sprite frame + flicker, docs/GRAPHICS.md "Fire barrels (TR4)"), [x] DONE 2026-12-05: TR4 flashers / neon / Cash Cabaret / fairy-light trees (`lights/signs_TR4.json`, classes `flasher`, `neon_sign`, `neon_strip`, `fairy_tree`; frame tables with on / off and a colour per frame; the neon and flasher sprites glow via the `"sprites"` of `lights/emissive_TR4.json`; blinkers, cowgirl, wheel, arch, cyan strips and the facade too far or behind the scenery: glow only or nothing, docs/GRAPHICS.md "Signs and flashers (TR4)") and the magenta towers (not 3D models: the obelisks of terrain texture 0/12C0, 14 m outside the road edge; emissive entry + `lights/towers_TR4.json`, class `tower_neon`, docs/GRAPHICS.md "Magenta obelisks (TR4)"; to be checked by the author in the game: look, energies, FPS with the pool full at 48), [x] DONE 2026-12-05: TR7 foundry (`lights/foundry_TR7.json`, kind `foundry`: 9 pour streams `molten_pour`, 13 spark bursts `sparks` with the sprite's frame table, 18 lights over the molten channel 0/03B0 `molten_channel`; glow: ladle, furnace, streams, sparks, channel, the far wall's heat glow 0/03C0), TR7 curve chevrons (`lights/signs_TR7.json`, class `chevron`, 2 × 25 lamps alternating with the frames) and antenna (glow only), CY1 LED sign (`lights/signs_CY1.json`, class `led_sign`, 2), glow only: TR4 shops (Pawn Brokers, Bondsman, Late Nite Hotel; no pool light: behind the embankment), TR4 backdrop (facade model 3, portal model 1, slot 36, d40, d42, d43, house fronts 07B0-08C0, night city 10B0 / 10C0, casino 06B0), TR1 fuel pump globes, CL3 lighthouse lantern (static and unlit in the game: no beam); static props glow through `"material"` entries of `lights/emissive_<T>.json` (`main.gd` `_static_sprite_emission`); docs/GRAPHICS.md "Foundry, chevrons, LED sign and other glowing props"; to be checked by the author in the game: look, energies, FPS. All of them reflect in the car (item 2) as soon as they are pool lights; give each class a `size` and `radiance`. TR4's tubes: a class with `length` > 0 is carried to the shader (`lr_cl.w`) but still drawn as a sphere; implement the tube (axis array + Karis' representative point on the segment, see docs/GRAPHICS.md "Light reflections on the car") together with this item.
   5. [x] DONE 2026-12-05 (T and R; to be checked by the author in the game: look of the evening light, sun directions, haze colours; FPS not measured) Variant selection: T = evening / weather (the track menu's switch), R = rally (road without lines); M stays open (item "Mirror tracks" below). Toolkit `fam.py textures` exports every texture under the glb's material name (the `001` export is pixel-identical to the glb's textures except TR2 `ga00`: `verify/textures_001.py`); `build_assets.py` step `variants` writes `tracks/<T>/var/<V>/` (textures, map.json, horizon, anim frames); horizon and anim of the standard now from `001` (AL2 / AL22 horizon 22 rows lower, see ASSETS.md); panel "Variant" beside the track selector, `--variant=T|R` (`main.gd` `_apply_variant`, before the alpha / emissive setup; switching back restores the 001 textures exactly: `verify/variants.gd`). Light per variant: `LIGHT_SCENE["<T>/<V>"]` over `"<T>"`, presets evening / overcast, `sun_rot` / `sun_color` / `ambient_color` per scene, the T suns estimated from the T horizons, haze colours where the sample is off, TR6 T lamp colour (`variant_rgb`); docs/LIGHTING.md 1.7 / 3.6. Lamp colours of the other tracks' T textures not checked one by one (the T textures change little apart from TR6's mine lamp).
   6. DONE 2026-12-06, to be checked by the author in the game: car headlights, tail and brake lights (car_lights.gd; docs/LIGHTING.md 1.8, docs/GRAPHICS.md "Car lights").
-  7. [x] DONE 2026-12-05 (to be checked by the author in the game: look, values, FPS) Both on by default (the author's choice): Environment glow (threshold 1.3, additive, intensity 0.8; day tracks change by < 0.002 / 255 on average) and exponential depth fog (colour sampled from the horizon at the skyline, horizon not fogged; haze 0.0006 by default, TR3 0.004, TR4 0.0025 with its own colour, 0 on AL1/AL2/AL22/AL3/CY1/TR2); per track `bloom` / `haze` / `haze_color` in `LIGHT_SCENE`, panel "Bloom" / "Haze", `--bloom` / `--haze`; docs/LIGHTING.md 1.6, 2.5, 3.5. Not done: volumetric fog (lamp cones), FPS on TR4, in-game tuning of the values. Original item: Bloom and haze as options (the author, 2026-12-05; a later step, after the sprite lights): `Environment.glow_enabled` (threshold `glow_hdr_threshold` high enough that sky and sunlit asphalt do not bloom; intensity, strength, blend mode) so the HDR emissive lights (TR4 tubes, tunnel lamps, later neon, flashers, TR7 foundry) shine; plus depth fog (`fog_enabled`, density and colour per track in `LIGHT_SCENE`, TR3 / TR4 first; volumetric fog would show the pool light cones but costs a lot: check separately). Both as sliders with default 0 = today's look (pixel comparison), per-track values in `LIGHT_SCENE`. Needs: the linear tonemapper stays; neon sprites must first become emissive (queue 4 remainder); FPS on TR4 with 48 lights; document in docs/LIGHTING.md. Includes the parked "Misty mood, TR3".
+  7. [x] DONE 2026-12-05 (to be checked by the author in the game: look, values, FPS) Both on by default (the author's choice): Environment glow (threshold 1.3, additive, intensity 0.8; day tracks change by < 0.002 / 255 on average) and exponential depth fog (colour sampled from the horizon at the skyline, horizon not fogged; haze 0.0006 by default, TR3 0.004, TR4 0.0025 with its own colour, 0 on AL1/AL2/AL22/AL3/CY1/TR2); per track `bloom` / `haze` / `haze_color` in `LIGHT_SCENE`, panel "Bloom" / "Haze", `--bloom` / `--haze`; docs/LIGHTING.md 1.6, 2.5, 3.5. 2026-12-10: zone fog, the haze density (and optionally colour) changes along the track (`LIGHT_SCENE` `"fog_zones"`, smooth blends, × "Haze"; TR3 first, docs/LIGHTING.md 1.6 "Zone fog", `verify/fog_zones.gd`). Not done: volumetric fog (lamp cones), FPS on TR4, in-game tuning of the values. Original item: Bloom and haze as options (the author, 2026-12-05; a later step, after the sprite lights): `Environment.glow_enabled` (threshold `glow_hdr_threshold` high enough that sky and sunlit asphalt do not bloom; intensity, strength, blend mode) so the HDR emissive lights (TR4 tubes, tunnel lamps, later neon, flashers, TR7 foundry) shine; plus depth fog (`fog_enabled`, density and colour per track in `LIGHT_SCENE`, TR3 / TR4 first; volumetric fog would show the pool light cones but costs a lot: check separately). Both as sliders with default 0 = today's look (pixel comparison), per-track values in `LIGHT_SCENE`. Needs: the linear tonemapper stays; neon sprites must first become emissive (queue 4 remainder); FPS on TR4 with 48 lights; document in docs/LIGHTING.md. Includes the parked "Misty mood, TR3".
 - [ ] Mirror tracks, the M01 variant (the author, 2026-12-05; after the T / R variant selection): in the original the mirror cheat SKCART ([0x4dd28]) mirrors the whole track and loads <trk>_M01.FAM (signs and texts mirrored, otherwise = 001; it also swaps the steering wheel side, EXE.md). Reloaded: mirror geometry, TRI virtual road, physics side conventions, props, lights data and the camera consistently; the signs should read the right way round (use the 001 textures on the mirrored track instead of M01, or unmirror the M texture UVs). Research first: how the EXE mirrors (TRI x negated? which tables), what the physics port needs.
 - [ ] Light coronas (the author, 2026-12-05; high priority among the light items): bloom only shows within ~20 m and pops up while driving. Cause: the near halos come from the pool lights burning out the tube right next to them (lights sit 0.006 m from TR4's barrier tubes); those spots and the thin emissive lines shrink to a few pixels with distance, and Godot's screen-space glow makes almost no halo from them (Bloom / Far glow sliders do not help: far glow only keeps far lines bright). Scaling emission with distance was rejected as fiddling (surfaces get white-hot, fights haze / far glow, depends on resolution). Clean fix: a corona per light source: a small soft camera-facing billboard with near-constant screen size, depth-tested (hidden behind walls), colour and animation (frame tables, knocked props) from the existing lights/*.json; size / strength per light class, one panel slider, CLI option. Check with TR4 barrier tubes at the barrels (seg ~450-600) and the obelisks. Document in docs/LIGHTING.md.
 - [ ] Sun and light analysis for all standard tracks (the author, 2026-12-05; as done for the T variants, LIGHTING.md 3.6 "Sun check"): per standard track (no variant) read the sun / glow position and height from the horizon picture (x -> heading, mirror flag and HORIZON_MIRROR included), set LIGHT_SCENE sun_rot (heading and elevation) to match, pick the sun / ambient colours and strength from the sky (midday, haze, clouds), check the low-sun shadow floor and the shadows in the game. Today only TR3 and TR5 have their own sun direction; all others use the default (-50, 30, 0). Use the panel's "Sun elevation" / "Sun heading" sliders to try values; the author checks the look in the game. Update docs/LIGHTING.md.
-- [ ] Volumetric fog (the author, 2026-12-05; after the light coronas): the look of a misty road at night, where the fog around each lamp glows (a light bell several metres wide) and the sun falls in visible shafts through the trees. Coronas only give the bright core and halo; the glowing fog needs Godot's volumetric fog (Environment volumetric_fog, per-light volumetric_fog_energy, sun shafts from its shadow). Limits: only within a set distance of the camera (default 64 m), coarse froxel grid, noticeable GPU cost, more lights = more cost. Plan: a switchable "Volumetric fog" option, per track in LIGHT_SCENE (density, albedo, length), tried first on TR3 (constant mist, at most 32 lights at once); TR4 / TR7 (many lights) only if the author finds the FPS acceptable. Must fit together with the exponential haze (fog_density) and the coronas. Document in docs/LIGHTING.md.
-- [ ] CL3 lighthouse: rotating light cone (the author, 2026-12-05; our own addition, the original is static: model 0 'fron' at node 1382, lat -72, 1 material, 30 vertices, no beam geometry, lantern panes show sky; today only a weak lantern glow, lights/emissive_CL3.json). Build a rotating beam: a SpotLight3D (or two, back to back) turning at a lighthouse pace, plus a visible beam (additive cone mesh or volumetric fog later, see queue 7) and a brighter lantern glow while the beam faces the camera. Decide the rotation speed, colour and whether the beam lights the road (it is 72 m away) with the author. Document the knobs in docs/LIGHTING.md.
+- [ ] Zone fog for more tracks (2026-12-10; the mechanism exists, LIGHT_SCENE `"fog_zones"`, docs/LIGHTING.md 1.6 "Zone fog"; values only with the author's decision): DONE 2026-12-11 (to be checked by the author in the game): TR3; CL3 sea mist on the coast 1075-1839 (0.004, denser 0.009 at the lighthouse 1300-1450; T 0.0056 / 0.0126) and a light mist in the redwood forest 428-635 (0.0035 in a dark grey, zone light × 0.75, T 0.0055 / × 0.85; the forest about 16 % darker), docs/LIGHTING.md 3.5 "CL3 zone fog"; horizon fog (2026-12-11, to be checked in the game): in the zones the painted horizon is mixed towards the haze colour (`"horizon_fog"`, TR3 / CL3 350 m, max 0.6, 15°; docs/LIGHTING.md 1.6 "Horizon fog"); the lighthouse beam is the separate item "CL3 lighthouse". AL2 / AL22 DONE 2026-12-10 (to be checked by the author in the game): lake mist from the crest before the lake (590, 33 m: bridge and lake in view from there) to 1100 (bridge 724-811 inside), fades 500-590 / 1100-1140, 0.0009 in a blue grey (0.45, 0.53, 0.64) (was 0.0025 from 640, then 0.0015: too strong by day, and clear from the crest but misty below, the author's test), T 0.0035 in the dark treeline colour (0.2, 0.19, 0.17), horizon fog with fall 25° (since 2026-12-10 1100 m / max 0.85: the painted horizon as fogged as the far 3D shore, no step at the skyline; volumetric fog and fog banks for AL2 tested, not needed); the forest hollow 450-550 as a second light zone not built (docs/LIGHTING.md 3.5 "AL2 / AL22 zone fog"). CL1 DONE 2026-12-10 (to be checked by the author in the game): sea mist over the promenade 225-565 (0.0012 in the auto colour, T 0.004 in its haze_color), fading in over the beach road 125-225 (the hotels are in view across the bay from about 180), out 565-615; horizon fog 1500 m / 0.85 (day 0.59, T 0.85) (docs/LIGHTING.md 3.5 "CL1 zone fog"). Open: the remaining candidates: AL3, CL2 (forest stretches, light mist), AL1 (only in its low passages; the rest blue sky); AL2's forest hollow 450-550; the T variants (evening / weather) with denser fog than their track. Each: segments from the road heights / debug text, screenshot in each zone and on a fade, check the skyline against the horizon picture (`haze_color` / zone `color`).
+- [ ] Volumetric fog (the author, 2026-12-05; after the light coronas): STEP 1 DONE 2026-12-10 (to be checked by the author in the game): TR3 / TR3 T, the street lamps glow in bells of mist in the valley (LIGHT_SCENE `"vol_fog"` coupled to the valley zone's weight, panel "Volumetric fog", `--volfog=<k>`, not in the mirror; docs/LIGHTING.md 1.6 "Volumetric fog"); cost about 0.2 ... 0.9 ms at 1600 × 900. 2026-12-10 fix after the author's test (bells popped in at about 80 m, far lamps had none, too bright): length 72 -> 200 m with a per-lamp bell fade 175 -> 122.5 m (`lamp_near` / `lamp_far`), so a bell grows steadily; lamp_energy TR3 8 -> 4 (picture +1.8 % at segment 900, was +6.4 %), TR3 T 3 -> 1.5; then with the zone light (darker forest) and the author's wish for less intense bells TR3 2, TR3 T 0.8 (+1.3 % / +7.5 % at 900); cost unchanged (LIGHTING.md 1.6 "Bell fade and length"). Open: flicker / ghosting while driving (two frames at speed looked stable), the bells' size (pool range), sun shafts (step 2 built as panel "Sun shafts", default off: no visible shafts on TR3, only a bright wall; LIGHTING.md 1.6), other tracks (TR4 / TR7: many lights, FPS). Original item: the look of a misty road at night, where the fog around each lamp glows (a light bell several metres wide) and the sun falls in visible shafts through the trees. Coronas only give the bright core and halo; the glowing fog needs Godot's volumetric fog (Environment volumetric_fog, per-light volumetric_fog_energy, sun shafts from its shadow). Limits: only within a set distance of the camera (default 64 m), coarse froxel grid, noticeable GPU cost, more lights = more cost. Plan: a switchable "Volumetric fog" option, per track in LIGHT_SCENE (density, albedo, length), tried first on TR3 (constant mist, at most 32 lights at once); TR4 / TR7 (many lights) only if the author finds the FPS acceptable. Must fit together with the exponential haze (fog_density) and the coronas. Document in docs/LIGHTING.md.
+- [x] CL3 lighthouse: rotating light cone: DONE 2026-12-11 (to be checked by the author in the game: look, speed, brightness day / evening): two beams back to back, 8 s per turn, warm white, additive cones 600 m long with their own fog fade, a flash at the lantern when a beam faces the camera, a weak SpotLight3D per beam on the ground; lantern position from the model's window UVs; LIGHT_SCENE `"lighthouse"` (CL3 and CL3 T), panel "Lighthouse beam", `--nobeam`, `--beamangle=<deg>`; docs/LIGHTING.md 1.10, `verify/lighthouse.gd`. Open: in-game tuning; a volumetric beam later only if wanted (no vol_fog on CL3). Original item (the author, 2026-12-05; our own addition, the original is static: model 0 'fron' at node 1382, lat -72, 1 material, 30 vertices, no beam geometry, lantern panes show sky; today only a weak lantern glow, lights/emissive_CL3.json). Build a rotating beam: a SpotLight3D (or two, back to back) turning at a lighthouse pace, plus a visible beam (additive cone mesh or volumetric fog later, see queue 7) and a brighter lantern glow while the beam faces the camera. Decide the rotation speed, colour and whether the beam lights the road (it is 72 m away) with the author. Document the knobs in docs/LIGHTING.md.
 - [ ] Sprite animation speeds (the author, 2026-12-05; compare with the original in DOSBox first): TR4 Cash Cabaret (descr 20, 3 frames, delay 2) cycles in 0.1 s here and looks far too fast; its pool light now jumps colour at the same 30 Hz. The data is EXE-faithful (frame = (clock / delay) % frames, clock [0x65c94] 60 Hz, +2 per tick), but the original drew far fewer frames per second, so it probably looked slower. Other fast ones: TR4 white / red blinkers (delay 2 / 3), TR7 sparks. Options: a global minimum delay ("animation speed cap"), a per-descr override, and/or the frame-driven pool lights use the mean colour of fast animations instead of jumping.
 - [x] Refactor the lighting code out of main.gd (the author, 2026-12-05; after the light sources and docs/LIGHTING.md, before fine tuning): DONE 2026-12-06: `scene_light.gd` (SceneLight: sun, ambient, brightness / contrast, LIGHT_SCENE, bloom / haze, their panel rows), `track_material.gd` (TrackMaterial: TRACK_SHADER, emission, light glow / far glow), pool / car light panel rows in `track_lights.gd` / `car_lights.gd` `add_controls`; main.gd 2885 -> about 1680 lines; screenshots on 4 spots pixel-identical, verify checks PASS. Cleanups done: one constant `CarMesh.LIGHT_MAX` (also the GLSL array size), shadow distance texts say 500 m, panel switch "Tunnel lights" renamed "Track lights". Original note: scene light (LIGHT_SCENE, ambient / brightness / contrast), track material and emission (TRACK_SHADER), and the light sliders move into own scripts; docs/LIGHTING.md gets the new places. Must be pixel-identical: compare screenshots before and after on a few spots, run verify/shadow_contrast.gd, verify/track_lights.gd and a headless start. Related cleanups from the LIGHTING.md review: CAR_LIGHTS / LIGHT_MAX / the 12 in LIGHT_GLSL as one constant; SUN_SHADOW_MAX_DISTANCE (code 500, texts say 110 m); stale tunnel-only wording (checkbox, tooltip, README, GRAPHICS.md).
 - [ ] Shadow concept (the author, 2026-12-05: "the soft shadows are strange", look at them again; decide before fine tuning; start with research and a proposal, no code): per track sun shadow yes / no (night tracks: TR4 has clear sun shadows at night, see "Night mode"), softness and distance per track; one rule for roofs (tunnels, TR7 hall, the Rusty Springs arches count as tunnels: a hard switch would show there), e.g. a penumbra limit by roof height instead of on / off; cost: the PCSS blocker search scales with sun angle x blur x caster distance (TR7 seg 1015, 1600x900, no pool lights: 1.5 / 0.39° 44 FPS, 1.0 / 0.20° 77, angle 0 146-170, seg 8 140), so the sun angle default is 0 since 2026-12-05; shadow distance 500 m spreads the cascades; why the soft shadows look odd (Godot PCSS bug correction SUN_SOFT_REF_M, bias x blur coupling, moire); car shadows from pool lights (queue 3). Document the result in docs/LIGHTING.md.
 - [ ] Night mode per track (the author, 2026-12-04; parked, fine tuning): TR4 is a night track but the sun still casts clear shadows. Per-track night setup in `LIGHT_SCENE`: the sun becomes a moon (weak, bluish, optional other direction), own shadow opacity (almost none at night), ambient lifts the textures' own colour so the track is not black. Which tracks: at least TR4, maybe TR6 / TR7 (decide with the author). Until then: Shadow contrast -1 and a large Sun angle soften the sun's shadows.
-- [ ] Misty mood, TR3 (the author, 2026-12-04; parked, fine tuning): (2026-12-05: first step done, TR3 has a haze of 0.004 in the horizon's grey, light work queue 7; brightness / contrast still to bake in.) TR3 should look "enchanted": dark and foggy with soft light. Brightness scales sun and ambient together (shadow ratio unchanged), so the author needs Shadow contrast about -0.8 ... -1 plus a larger Sun angle; that works but takes three sliders. Ideas, only if wanted later: one "Mood" slider coupling brightness and contrast, a per-track distance fog / haze (colour per track, so the far scenery blends into the mist; check against the horizon picture), and the values baked into `LIGHT_SCENE` for TR3 (brightness about 0.6, contrast about -0.5).
+- [ ] Misty mood, TR3 (the author, 2026-12-04; parked, fine tuning): (2026-12-05: first step done, TR3 has a haze of 0.004 in the horizon's grey, light work queue 7; brightness / contrast still to bake in. 2026-12-10: zone fog DONE (to be checked by the author in the game): misty down in the valley, forest 860-955 + village + start to segment 10 at 0.010, clearer on the heights 90-860 at 0.0018; after the author's tests the mist starts before the left-hand hairpin of the descent (794-856, town sign "Hidden Point" at 837 in it) and thickens over the whole hairpin from 770 to 0.010 at the forest edge (860, `fade_in` 90; 0.0032 at 794, 0.0087 at the sign: driving down into it); 0.004 only on the climb 10-90, blends over 40 segments (about 240 m) there; T and R inherit the zones; docs/LIGHTING.md 1.6 "Zone fog" and 3.5 (segment / height table). Open: tune the values and zone ends in the game; TR3 T: the edge where the grey far hills stood in front of its dark painted treeline is gone with its own dark `haze_color` (0.22, 0.21, 0.23; the mist is darker overall: the author judges it in the game); optional height fog as a complement (mist lying in the valley seen from above; a single level does not separate valley and plateau cleanly, LIGHTING.md 1.6); the volumetric fog item below builds on the zone value.; 2026-12-10: zone light, the forest is darker, sun and ambient and the haze colour × 0.8 (TR3 T × 0.85), LIGHT_SCENE `"zone_light"` with its own range (860-928, ramps 770-860 in and 928-950 out; the first version over the whole valley zone made the village too dark, the second (out 945-980) brightened too late, the author), the village keeps its mist at full light; docs/LIGHTING.md 1.6 "Zone light"; to be checked by the author in the game.) TR3 should look "enchanted": dark and foggy with soft light. Brightness scales sun and ambient together (shadow ratio unchanged), so the author needs Shadow contrast about -0.8 ... -1 plus a larger Sun angle; that works but takes three sliders. Ideas, only if wanted later: one "Mood" slider coupling brightness and contrast, a per-track distance fog / haze (colour per track, so the far scenery blends into the mist; check against the horizon picture), and the values baked into `LIGHT_SCENE` for TR3 (brightness about 0.6, contrast about -0.5).
 - [ ] Light sources at street lamps (the author, 2026-12-04; street lamps DONE 2026-12-05, see docs/GRAPHICS.md "Street lamps": every lamp sprite of CL1, CY1-3, TR2, TR3, TR4 (globes), TR7 has a pool light at its lens, knocked over = off, lamp gain per track 0.5 by day / 1.0 at night; TR4's fire barrels and barrier light tubes DONE 2026-12-05 (docs/GRAPHICS.md "Fire barrels (TR4)", "Barrier light tubes (TR4)"); TR4's flashers, neon signs and magenta obelisks DONE 2026-12-05 (docs/GRAPHICS.md "Signs and flashers (TR4)", "Magenta obelisks (TR4)"); TR7 foundry, chevrons, CY1 LED sign and the remaining glowing props DONE 2026-12-05 (docs/GRAPHICS.md "Foundry, chevrons, LED sign and other glowing props"); open: AL1's locomotive headlight (skipped, steam)): wherever street lamps stand as props, add a real light source (Godot OmniLight3D/SpotLight3D, soft warm cone onto the road), especially on the darker tracks (e.g. TR7 and other night/dusk tracks). Reloaded-only extension, switchable (default on) with a strength slider maybe. Needs: which prop types/textures are lamps (find them via the TRI prop table / glb prop names, per track), where the lamp head is (height, arm direction), and a limit on the number of active lights (only the nearest N lamps ahead of the camera, e.g. 8-16, since Forward+/Mobile have light limits per object; fade lights in/out with distance, no popping). Also: lit road/prop textures must stay close to the game's look (the game draws unlit), so keep the effect subtle by day and stronger where the ambient/sun is low. Check FPS, tunnel lights (lamps inside tunnels?), and interaction with the sun shadow settings. Research done 2026-12-04 (toolkit/docs/EXE.md "Lights in the tracks", tables of every lamp, fire and flashing sprite; data in `lights/props_<T>.json`, compact copy of the research output: per prop description label, slot, sprite width / height, head position, head colour and every placed prop [TRI node, offset x, y, z, rotation]): curved street lamps on CL1 (slot 10), CY1 (10), CY2 / CY3 (7), TR7 (28) with the head towards the road (head = foot + (u_head - 0.5) × width across the road, rotation 0 = left side, 128 = right), TR2 floodlight masts (5), TR3 lantern posts (33) and the barn's hanging bulbs (34, nodes 494-516, inside the tunnel 492-519; already lit as tunnel lights, `lights/tunnels_TR3.json` group `"prop": 34`: skip slot 34 of TR3 here); TR7's steel truss lamps (22) are lit too (`lights/tunnels_TR7.json` group `"prop": 22`: skip slot 22 of TR7 here), TR4 globe lamp posts (19) at the start; fire: TR4's burning oil barrels (slots 29-33, 98 placed, nodes 440-832, animated 5 × 16, flicker), TR4 flashers (26-27) and blinking lights (6-7 white, 9-10 red), neon signs; TR7 foundry: sparks (0-3), pouring molten metal (29-31), the ladle with glowing metal (32), the furnace glow (39), chevron running lights (40-41); AL1's locomotive headlight (19-21, in the second tunnel). Caution: the `head_*` fields of `lights/props_<T>.json` come from an automated pass and disagree with the hand-checked EXE.md table for some street lamps (CY1 / CY2 / TR7 head height 0.3 m in the file, 8.4 / 12.1 m in EXE.md): take the EXE.md values. The road JSON exports no prop description index (only the type): match props by node and offset, or add `prop_descr` to `tri.py road_json`. Lights via `track_lights.gd` (a new class per kind; `flicker` for fire, the animation frame for flashers); knocked props must switch their light off. Owner's request (2026-12-04): on TR4 the animated flashing sprites must become light sources in step 2 together with the fire barrels (slots 29-33): the barrier flashers (slots 26-27, alternating left / right at about 3 Hz), the white and red blinking lights (slots 6-7 and 9-10) and the neon signs (slots 1 / 12 / 17 / 20 / 23 / 44); their on / off phase follows `prop_anim_frame` (the shown animation frame), so the light blinks in step with the sprite.
 - [ ] Tune per-track light scene values (knobs: docs/LIGHTING.md; TR3, TR4 guessed; the owner finds values with the Ambient slider, then bake them into the table): `scene_light.gd` `LIGHT_SCENE` (ambient and sun factor per track, default 1.0), game panel "Ambient" (`--ambient=<k>`), docs/GRAPHICS.md "Light and camera".
 - [ ] Tune brightness / contrast per track; TR3 wanted misty: about brightness 0.6, contrast -0.5, large sun angle: the owner's findings go into LIGHT_SCENE (`"brightness"`, `"contrast"` fields, default 1.0 / 0.0): `scene_light.gd` `brightness_k`, `shadow_contrast` (sliders, default 1 / 0), `SHADOW_CONTRAST_MAX_REDUCTION` (0.8), `SHADOW_FLATTEN_MAX` (0.8), game panel "Brightness" (`--brightness=<k>`) and "Shadow contrast" (`--shadowcontrast=<c>`, -1 ... 1), docs/GRAPHICS.md "Light and camera"; check whether the coat's sun glint or the "Reflect scenery" probe look too hot at high sun energy (c = 1: sun 1.22 instead of 0.8).
 - [x] Car headlights (DONE 2026-12-06, to be checked by the author in the game; docs/LIGHTING.md 1.8 / 2.6, docs/GRAPHICS.md "Car lights", `verify/car_lights.gd`): two SpotLight3D with a low-beam projector at the measured lamp positions (`lights/cars.json`), shadows of cars and props in the beams, lens / tail / brake glow with bloom, a red light on the road behind; on in dark scenes (`LIGHT_SCENE` `"dark"`) and tunnels, panel "Headlights" Auto / On / Off plus strength / range / tail / brake sliders.
-- [ ] Car lights follow-ups: (1) real headlight spots for the nearest 2-3 AI cars once more opponents / traffic exist (the one opponent has them since 2026-12-09: `Opponent.lights`, beam shadows only within `OTHER_SHADOW_DIST` of the camera; atlas has room: 2 cells per car), all other cars `setup(mesh, false)` (glow and rear light only, no shadows); (2) coronas (billboard halos) for far headlights / tail lights, bloom alone gives a few pixels at 200 m; (3) traffic / cop models need lamp positions in `lights/cars.json` (no material maps: overrides by UV or position); (4) tune in the game: `HEAD_ROAD` (short tunnels: Auto by time since 2026-12-07); the segment steps over crests, glaring banks / barriers and the hot spot on white lines are fixed 2026-12-06 (track shader `light()` for the headlights: incidence floor `HEAD_K`, cap `HEAD_CAP`, knee `HEAD_WHITE`, docs/LIGHTING.md 1.8): to be checked in the game.
+- [ ] Bright tree trunks reflect headlights like road reflectors (the author, 2026-12-10; e.g. the aspens on TR3):
+  light-coloured trunks light up sharply in the beam of the cars' headlights. Give such materials a definition that
+  reduces this (matt: high roughness, low or no specular, so they only scatter diffusely), per prop description or by
+  texture brightness; first find which materials / descriptions are affected (screenshots at night: TR3, other
+  birch / aspen / white-trunk props), check that real reflectors and lit signs keep their look, and note it in
+  docs/LIGHTING.md.
+- [ ] Car lights follow-ups: (1) DONE 2026-12-11 for the full field (owner: no budget): every opponent has real headlight spots (`Opponent.lights`, beam shadows within `OTHER_SHADOW_DIST` of the camera; atlas quadrant 3 back to 64 cells, docs/LIGHTING.md 1.5); open for traffic: a budget there (`setup(mesh, false)`: glow and rear light only); (2) coronas (billboard halos) for far headlights / tail lights, bloom alone gives a few pixels at 200 m; (3) traffic / cop models need lamp positions in `lights/cars.json` (no material maps: overrides by UV or position); (4) tune in the game: `HEAD_ROAD` (short tunnels: Auto by time since 2026-12-07); the segment steps over crests, glaring banks / barriers and the hot spot on white lines are fixed 2026-12-06 (track shader `light()` for the headlights: incidence floor `HEAD_K`, cap `HEAD_CAP`, knee `HEAD_WHITE`, docs/LIGHTING.md 1.8): to be checked in the game.
 - [x] Headlights Auto like a real car, CY2 big tunnel darker with brighter lamps (the author, 2026-12-07; DONE 2026-12-07, to be checked by the author in the game; docs/LIGHTING.md 1.1.1, 1.8, 2.6, 3.3): Auto switches on after `HEAD_AUTO_ON_S` 0.5 s on tunnel nodes (any length), off after `HEAD_AUTO_OFF_S` 0.5 s in the open (both 1 s / 2 s at first, shortened by the author the same day), fade `HEAD_AUTO_FADE_S` 0.2 s, by the car's segment and game time, a start in a tunnel on at once (`verify/head_auto.gd`); CY2 `LIGHT_SCENE` `"tunnel_ambient"` 0.5 (new per-track field) and the wall lamps of the 1058 m tunnel class `tunnel_wall` with file gain 2.5 (`lights/tunnels_CY2.json`): first guesses, tune in the game (drive CY2 330-380, the underpasses 1244 / 1340, the big tunnel 592-767; at seg 717 the change is modest); `verify/track_lights.gd` expects car shadows only where a light reaches the threshold. Both delays are live panel sliders since 2026-12-08: "Headlights on delay" / "Headlights off delay" (`CarLights.head_on_delay` / `head_off_delay`, 0 ... 3 s, `--headlightondelay=<s>` / `--headlightoffdelay=<s>`).
 - [x] Headlights Auto also in CL3's forest (DONE 2026-12-07, to be checked by the author in the game: drive CL3 428-635): `CarLights.car_in_tunnel` also counts node mode 8 (forest roof, `TrackModes.COVERED_EXTRA`; only CL3 has it, nodes 428-635, 1241 m), same delays; only Auto's switch, the car's tunnel look, tunnel amount / weights / depths, pool lights and mirror stay on the tunnel modes (docs/LIGHTING.md 1.8; `verify/head_auto.gd` section 3).
 - [ ] Forest ambient sounds (the author, 2026-12-04): when driving through forests, fade in fitting ambient sounds (birds, wind in the trees, rustling). Reloaded-only extension (the game has none), switchable and part of the sound optimisation below. Trigger: node mode 8 (forest roof, the redwoods of CL3, see `track_modes.gd`) and, where the glb/props show dense trees, maybe other stretches; fade in/out like the tunnel sounds (`smooth_tunnel` logic in `sound_logic.gd`; a voice on the Ambient bus, docs/SOUND.md). Needs own sound material (no EA files in the repo, so own or freely licensed samples under the project licence); maybe different beds per track (redwoods vs. palms).
@@ -878,6 +802,14 @@ static reading, not checked by emulation or in the game.
   collect the places per track with screenshots, then weigh e.g. closing or dressing the open backs, hiding or
   fading far road parts per camera position, or fog / a distance limit (see the fog item under "Views and graphics"). The
   overlap rule above only handles terrain that overlaps, not terrain that is merely visible from behind.
+  (2026-12-10: the end of CL3 is another such place, parts that were never modelled or textured from behind.)
+- [ ] Too little scenery beside the road, the horizon picture shows through (the author, 2026-12-10): the same cause
+  as the item above, the other way round: with the long view distance the horizon picture is seen where the game never
+  drew it. Example AL2 at the bridge: to the left there is a lake. Where the horizon picture's water shows, it matches
+  the modelled shore line; in Reloaded it does not, and below the shore line the horizon's mountains show through.
+  Collect the places per track (screenshots) and decide together with the item above: fill the gaps (a ground / water
+  plane under the horizon, an extended skirt at the far edge of the modelled terrain), or match the horizon to the
+  model; keep the long view distance. The fog item under "Views and graphics" is related.
 - [x] DONE 2026-12-04 (B + R + W and N + B removed from the keys, N + Shift kept: it only acts with the panel's NITRO cheat checkbox; R resets also with B held; `_nitro` / `nitro_combo` unchanged in `car_model.gd` for `verify/emu/nitro.py`; to be confirmed by the author in the game) Remove the NITRO cheat key combination (the author, 2026-12-04): B+R+W (and N+Shift/B if it counts as the cheat) no longer triggers nitro in Reloaded; this frees key B for "Look back with key B" below. Keep the nitro block itself (`0x3ed8e..0x3eea8`, ×4 torque path, `_nitro`) so `verify/nitro` and the emulation comparison still work: only decouple it from the key input in `main.gd` (~line 1006); activation stays available via the game panel's NITRO checkbox. Update README/controls and the docs that mention the key combo (EXE.md keeps documenting the original cheat, marked "not in Reloaded"). Physics unchanged with nitro off.
 - [x] DONE 2026-12-04 (panel checkbox "Look back with B", default on, `--nolookback`; chase views and the old camera turn 180° about the car in 0.18 s with smoothstep, reversible mid-turn; cockpit and in-car cut to a rear bumper camera without dashboard and mirror; see docs/GRAPHICS.md; to be confirmed by the author in the game) Look back with key B (the author, 2026-12-04): hold B to look backwards (the camera turns 180 degrees, back to the normal view on release), as in the later NFS games (not in NFS SE). Reloaded-only extension, switchable. Check: B is already read in `main.gd` (~line 1006) for the NITRO cheat combination (B+R+W, `_nitro`): the look-back key must not trigger or disturb it (or pick the cheat's keys apart, e.g. look back only while no other cheat key is held). Works in chase and cockpit view (cockpit: dashboard and mirror stay, outside view turns; maybe hide the cockpit overlay while looking back); the rear-view mirror (see below) and the horizon/sky rows must follow the turned camera (`_set_horizon_fov`); sound view (cockpit/outside sound) unchanged.
 - [ ] Sound optimisation (the author, 2026-12-03): improve the sound beyond the original's mixer, as a modern layer

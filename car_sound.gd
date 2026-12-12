@@ -7,7 +7,7 @@
 ##   wind              slot 41, wind / road noise, above the cabin
 ##   front / rear      tyre squeal per axle (42 / 43, gravel 38 / 40); the cockpit front squeal on the side the game
 ##                     pans it to (lateral acceleration)
-##   horn              slot 3 (the player, key) / 65 of the O<car>MB bank (an opponent, AiRacecraft.honking)
+##   horn              slot 3 (the player, key) / 65 of the O<car>MB bank (an opponent, AiTactics.honking)
 ##   one-shots         a pool of ONE_SHOT_VOICES (a new one cuts the oldest when all are busy): shift, wall, roadside
 ##                     object, landing, crash mode, car-to-car hits (at the contact point)
 ##   player only       roadside loop (beside the car on the game's side), TR6 tunnel one-shot (random side, faded by

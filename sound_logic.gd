@@ -77,7 +77,7 @@ const SHIFT_SOUND_IN_ANY_VIEW := false
 var car: CarModel
 var player := true           # the player's car: track sounds (roadside loop, TR6), shift sound; false = an opponent
 var in_car := true           # cockpit views (the player's; an opponent is always heard from outside)
-var horn := false            # car +0x4ba (horn key); an opponent: AiRacecraft.honking
+var horn := false            # car +0x4ba (horn key); an opponent: AiTactics.honking
 var slots := {}              # slot number -> {"stream": AudioStreamWAV, "meta": Dictionary}
 var hint := ""               # why there is no sound (status line), "" = fine
 ## The targets of the last tick:

@@ -16,27 +16,16 @@
 #   car-to-car collisions (car_collision.gd: a hard off-centre rear hit spins, centred not, side by side smooth, head-on crashes, airborne no contact;
 #   steering drivers on AL1: a light rear bump only unsettles both cars, side by side leaning on each other stays calm, a push on the rear quarter turns the AI round;
 #   the owner's logged AL2 hit (7 m/s into the AI's rear corner in a corner, rebuilt from the states) only unsettles the AI, held or driving),
-#   AI racecraft (ai_racecraft.gd: scripted cars on AL1: pass on a straight and into a corner, follow two cars abreast,
-#   no steering into a car alongside, the horn behind the player only, defend on / off, around a car braking to a stop
-#   or standing, another gap when a car moves into the pass lane late (straight, before a corner), Opponent.prepare's
-#   wiring of the player's car into rc.others, squeezed slowly against the verge: holds the edge with light contacts,
-#   a fast cut-in beside: lifts / brakes; a close attacker closing fast: defended only while its nose stays behind,
-#   a pulled-out attacker closing at 1 ... 8 m/s: the move starts early enough (the trigger's reach grows with it),
-#   a road blocked by standing cars (v): through a tight gap on the tarmac (0.3 m of overlap in total), else over the
-#   gravel, else pushing and recovered beyond them 3 s after the push stalled (on behind cars that yield), backing up when it stands nose to tail behind them, no
-#   escalation behind cars that merely drive slower or on the grid before the green light, a hop during a pass keeps
-#   the plan, the squeeze's lift keeps the profile's braking, standing before oncoming cars arrive, under the rubber
-#   band no pass it could not complete at its capped speed and a curve limit not below the boosted profile, the gaps'
-#   along-track coordinate continuous across node crossings beside the centre line (AL2 / TR1 laps, cf),
-#   tucking in behind a car alongside only just before a corner (tk), never at a start (CY1) or on a straight (ts);
-#   0 contacts except the light squeeze, never on the shoulder, no NaN),
+#   AI tactics (ai_tactics.gd: closed-loop passes on CY1 / AL1 / AL2 against scripted cars: must get by, no crash, no
+#   recovery, no NaN; the exploit scenarios' numbers (lean, weave, beside, brake, glue, push) reported, not judged; the
+#   CPU per decision),
 #   AI gravel exit (ai_gravel.gd: the AI put onto the AL1 shoulder at 80 / 150 / 220 km/h on a straight and before a
 #   corner: back on the road within 1 s, no spin, no walls, no recovery),
 #   AI spin and turn-around (ai_spin.gd: standing turned round on the AL1 straight, in a narrow place, with a car
 #   arriving (waits); a yaw kick at 20 / 35 m/s; a crash onto its roof (the crash mode ends it as the player's); driving
 #   the wrong way: facing the road again within 15 s, on the tarmac, no walls, no contact, no recovery),
 #   race setup popup (race_setup.gd, on the test ground and on AL1: Duel creates the opponent, strength / rubber band
-#   changes keep it, Time trial removes it, Cancel Race ends the race simulation),
+#   changes keep it, Time trial removes it, Cancel Race ends the race simulation; a stepped Single race load: nothing ticks before all 7 are loaded),
 #   opponent sound (opponent_sound.gd: every racer's bank loads, engine crossfade, squeal; the crash
 #   sounds' slots from hand-set flags, the one-shot pool, OPPONENT_SQUEAL_DB, the horn; on AL1 the opponent's and the
 #   player's 3D voices run on their buses and main.gd's camera is the listener with Doppler tracking),
@@ -71,6 +60,8 @@ run() {
 	[ $code -eq 0 ] && printf '%s' "$out" | grep -q ': PASS' || fail=1
 }
 run accel.gd --check
+run pedals.gd --check
+run rumble.gd --check
 run full_drive.gd --check
 run pose.gd --check
 run race_end.gd --check
@@ -87,7 +78,7 @@ run ai_start.gd --check
 run ai_line.gd --check
 run rubber_band.gd --check
 run car_collision.gd --check
-run ai_racecraft.gd --check
+run ai_tactics.gd --check
 run ai_gravel.gd --check
 run ai_spin.gd --check
 run race_setup.gd

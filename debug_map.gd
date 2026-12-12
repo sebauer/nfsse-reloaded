@@ -7,12 +7,13 @@
 ## with the largest scale, in TURN_STEP steps, with the start / finish below the centre. Drawn once into a child canvas item; only
 ## the dots and labels are redrawn per frame, and nothing runs while the map is hidden.
 ## Cars: main.gd passes a list of entries, one per CarModel: {car: CarModel, kind: "player" / "opponent" /
-## "traffic" / "police", colour: Color (optional)}. The nearest opponent ahead and behind the player (along the
-## road; circuits: the shorter way round) get a label with the gap in metres, the speed in km/h and (in brackets) its difference to the player's,
+## "traffic" / "police", colour: Color (optional), slot: int (an opponent's race slot, car k of the race; default 1)}. The opponent just ahead of and
+## just behind the player in the race order (`race`, race_order.gd; without it the nearest along the road, circuits the
+## shorter way round) get a label with the gap in metres (along the road, circuits plus whole laps), the speed in km/h and (in brackets) its difference to the player's,
 ## and below it the entry's optional `info` (String; main.gd: the opponent's AiDriver.rubber_short()).
 ##
 ## Colours: the game's map colours by race slot (GameHud.MAP_SLOT_COLOURS; hud.gd has the facts and the one
-## assumption): player = slot 0 (red), opponent = slot 1 (yellow), police = slot 2, blinking as on the game's map
+## assumption): player = slot 0 (red), opponent = its race slot (`slot`: car 1 ... 7 of a single race, default 1, yellow), police = slot 2, blinking as on the game's map
 ## between the slot-0 colour and palette index 252 (5 of 11 map draws in the slot-0 colour), traffic (never on
 ## the game's map) cycles slots 3 .. 7. An entry's own `colour` wins. Dots: slightly wider than the road line,
 ## with a dark rim; the player has a white ring instead of part of the rim (about the same size).
@@ -38,6 +39,7 @@ var debug_box: Control              # main.gd: the debug overlay (its bottom is 
 var hud: GameHud                    # main.gd: the game HUD (bar bottom, tachometer)
 var road: TrackRoad
 var entries: Array = []             # [{car, kind, colour?}], main.gd per frame while shown
+var race: RaceOrder = null          # main.gd: the race's standings (ahead / behind in the race order)
 
 var _arc := PackedFloat32Array()    # distance along the road from node 0 to node i (m)
 var _length := 0.0                  # circuits: one lap (m); open roads: to the last node
@@ -172,9 +174,22 @@ func _draw() -> void:
 	var player: CarModel = null
 	for e: Dictionary in entries:
 		if e.get("kind", "") == "player": player = e.car
-	# nearest opponent ahead and behind the player along the road
+	# the opponent just ahead of and just behind the player: in the race order (race_order.gd), else along the road
 	var ahead := {}; var behind := {}
-	if player != null:
+	var me: RaceOrder.Racer = race.racer(player) if race != null and player != null else null
+	if me != null:
+		var sp := _s(player)
+		for e: Dictionary in entries:
+			if e.get("kind", "") != "opponent": continue
+			var r: RaceOrder.Racer = race.racer(e.car)
+			if r == null or absi(r.place - me.place) != 1: continue
+			var g := _s(e.car) - sp
+			if road.closed:      # the road gap plus the whole laps between them (race progress)
+				g = wrapf(g, -_length * 0.5, _length * 0.5)
+				g += _length * roundf(((r.progress - me.progress) * _length / road.count - g) / _length)
+			if r.place < me.place: ahead = {"e": e, "gap": g}
+			else: behind = {"e": e, "gap": g}
+	elif player != null:
 		var sp := _s(player)
 		for e: Dictionary in entries:
 			if e.get("kind", "") != "opponent": continue
@@ -213,7 +228,7 @@ func _colour(e: Dictionary) -> Color:
 	var sc: Array = GameHud.MAP_SLOT_COLOURS
 	match e.get("kind", ""):
 		"player": return sc[0]
-		"opponent": return sc[1]
+		"opponent": return sc[int(e.get("slot", 1)) % sc.size()]
 		"police": return sc[0] if _blink > 5 else GameHud.MAP_INDEX_252
 		"traffic": return sc[int(e.get("_slot", 3))]
 	return Color.WHITE

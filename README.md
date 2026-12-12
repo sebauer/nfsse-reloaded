@@ -18,73 +18,55 @@ float port of the original car physics, and draws them with modern lighting, sha
 ## What it is
 
 - **The game's driving, re-implemented.** The car physics (tyre grip curves, friction circle, weight transfer, engine,
-  gearbox, ABS, traction control, handbrake, nitro, steering input) are ported in a way that makes Reloaded feel as
-  authentic as the original, while still adding a slightly more modern feel.
+  gearbox, ABS, traction control, handbrake, steering input) are ported to Godot physics in a way that makes Reloaded feel as
+  authentic as the original, while still adding a more modern feel.
 - **The game's tracks and cars.** All open roads and circuits load from your own game files, including road data,
   walls, shoulders, jumps, roadside props, animated props, tunnels and the horizon pictures.
 - **A test bench.** Live sliders for every PBS value of a car, with export back to a PBS file, to tune and modernise driving.
 - **The reverse-engineering behind it** lives in [nfsse-toolkit](https://github.com/sebauer/nfsse-toolkit) (docs and Python tools).
 
-## Current state
-
-| Area | State |
-|---|---|
-| Car physics | Ported from the original |
-| Tracks | All open roads and circuits drive; road, walls, props and horizon follow the game |
-| Cars | 9 cars with 3D models, cockpit dashboards, engine and tyre sound |
-| Race logic | Start countdown, start camera, ends of the open roads (optional "race simulation") |
-| Views and HUD | The game's four views and its crash camera, race HUD, rear-view mirror |
-| Opponents | Stage 1: one AI opponent (`--opponent=<CAR>`) drives with the same physics, through the driver inputs only ([docs/AI_DRIVER.md](docs/AI_DRIVER.md)) |
-| Missing | More opponents, traffic, police, pause, results and other race modes (a minimal "Configure Race…" popup exists) |
-
 ## Improvements over the original
 
-- **Lighting and shadows:** a sun with soft shadows (the original draws everything unlit), tuned so that textures
-  keep their own colours; shadows for roadside props and the car; an ambient light per track with a live
-  "Ambient" slider (`--ambient=<k>`), a "Brightness" slider (`--brightness=<k>`: sun and ambient together) and a
-  "Shadow contrast" slider (`--shadowcontrast=<c>`, -1 ... 1: darker or weaker shadows, sunlit ground as bright as
-  before) and a "Low-sun shadow" floor (`--shadowmin=<d>`: low evening suns still cast visible shadows).
-- **Lit, glossy cars:** paint with clear coat, glass, chrome and rubber as separate materials, reflections of the
-  track's sky and scenery, a tunnel look, and every track light (tunnel and street lamps, fires, neon) mirrored in paint and glass.
-- **Tunnel lights and street lamps:** real lights at the lamps the original paints into its tunnel textures (CY1,
-  CY2, CY3, TR3, TR4, TR6), in each tunnel's own colour, and under every street lamp sprite (CL1, CY1-3, TR2, TR3,
-  TR4, TR7; subtle by day, strong at night), in TR4's burning oil barrels (flickering with the flames), along TR4's
-  barrier light tubes, in its blinking barrier flashers, neon signs (colour per frame) and magenta obelisks;
-  tunnels without painted lamps stay dark (switch "Track lights", `--nolights`).
-- **Glowing painted lights:** the lamps and light strips the original paints into its track textures (TR4's
-  barrier light tubes and obelisks, the tunnel lamps) and TR4's neon and flasher sprites glow; the car's paint and
-  glass reflect the painted ones ("Light glow" slider, `--glow=<k>`).
-- **Car model details:** real 3D tyres that roll and steer, wheel arches, a visual suspension (pitch, roll, heave
+- **Improved track appearance:** actual trackside lighting effects (street lamps, tunnel lights, burning oil barrels, neon lights, etc.) matching ambient lighting, fog, etc. to push for a much more atmospheric vibe and ambiance.
+- **Fog and haze:** distance haze that blends the scenery into each track's horizon picture, changing along the track: on TR3 the forest and the village down in the valley lie in thick mist, the forest a little darker, with the street lamps glowing in bells of volumetric fog, while the view clears on the heights; on AL2 / AL22 a light mist lies over the mountain lake; a light sea mist hangs over CL1's promenade; on CL3 sea mist lies on the coast, and the lighthouse comes out of it, sweeping two rotating beams through the haze that flash as they pass the driver; inside the mist the painted horizon fades into it too.
+- **Realistic shadows:** scenery around the track throws shadows, car shadows are realistically drawn based on all lighting sources.
+- **Car headlights:** cars now have actual headlights, which are always on on darker tracks or while driving in the evening or morning. Additionally, the headlights are light-sensing and turn on automatically when driving through tunnels.
+- **Cockpit lighting effects:** the car dashboard is no longer statically lit but reacts to the environment light.
+- **Reflective car paint:** material maps for each car differentiate between paint, trim and windows with different reflective properties, to show authentic reflections and lighting effects on the cars.
+- **Car model details:** actual 3D tires that roll and steer, including a visual suspension (pitch, roll, heave
   and landing rebound).
-- **Cameras and screen:** free orbit of the chase camera, any window size with the HUD spread over the width,
-  adjustable HUD scale.
-- **More precise steering:** a bug in the original's steering at high speed is fixed, and analog input (gamepad
-  stick and triggers) acts directly, without the original's ramps (the keyboard keeps them).
-- **Sound:** the original's sound logic (which sample plays when, how loud, at which pitch) on a modern output:
-  every car in 3D with distance, direction and Doppler (your own car too, also in the cockpit), a tunnel reverb,
-  a mixer with sliders per group (engines, tyres, effects, ambient, road noise; yours and the opponents' apart) and smoother
-  transitions than the original (e.g. when entering and leaving tunnels).
+- **Natively rendered, adjustable HUD:** instead of static graphics, the new HUD is rendered natively for a much smoother track map, sharper font, widescreen compatibility and an overall better and more modern look.
+- **More precise steering:** higher-resolution steering input instead of just a couple of steering steps, with full gamepad support (analog stick and triggers, buttons for shifting, camera, look behind and horn; rumble for hits, gravel and the rev limiter). Throttle and brake can be pressed at the same time (left-foot braking, burnouts).
+- **Sound:** the original's sound logic on an actual 3D-calculated sound environment for every car, your own included, with distance, direction, Doppler and tunnel reverb, a mixer with sliders per group (engines, tyres, effects, ambient, road noise; yours and the opponents' apart) and smoother transitions, e.g. at tunnel portals. Opponent cars now play actual engine, tyre and wind sounds matching their RPM instead of the previous static sample.
+- **Modern racing AI:** modern AI to allow for more competitive racing against the opponents; in a single race all seven opponents read each other's plans, pass, follow and hold their line against each other as well as against you.
+- **Modernized physics:** modernized physics based on Godot's physics engine. While keeping the overall feel of NFSSE, the modern physics allow for more realistic behavior in car-to-car contacts and close racing.
+- **Look behind:** players can now look behind in cockpit and follow cam.
 
 Details on what is original behaviour and what is added: [docs/GRAPHICS.md](docs/GRAPHICS.md),
 [docs/PORT_STATUS.md](docs/PORT_STATUS.md); all lighting knobs: [docs/LIGHTING.md](docs/LIGHTING.md); the sound and its knobs:
 [docs/SOUND.md](docs/SOUND.md).
 
+## Current state
+
+| Area | State |
+|---|---|
+| Car physics | modernized and ported to Godot, might need minimal fine tuning here and there |
+| Tracks | All tracks and variants imported and enhanced (see "Improvements" above). Adjustments to track geometry or other visibility reducing "tricks" are required due to the much higher visibility in Reloaded vs NFSSE classic. |
+| Cars | All cars completely ported, smaller adjustments to material maps still required. |
+| Race logic | Time attack, duel and single race (the full field of 8 on the game's staggered grid) implemented with race countdown, start/finish, laps on the circuits, race positions and a results table after the finish. |
+| Views and HUD | All four views, crash camera and HUD are ported. HUD information and HUD modes (F8) still incomplete until all race modes are implemented. |
+| Opponents | Up to seven AI opponents (duel: one; single race: the other seven cars) with fully rewritten, modern AI implemented. ([docs/AI_DRIVER.md](docs/AI_DRIVER.md)) |
+| Controls | Keyboard and controller support (currently only tested with gamepads) including rumble effects; no force feedback yet |
+| Missing | Traffic, police, pause, menu screens (results and records screens included) and the tournament (a minimal "Configure Race…" popup exists) |
+
 ## Known issues
 
-The full list is [TODO.md](TODO.md). The most visible ones:
+The full list is in [TODO.md](TODO.md).
 
-- No opponents, traffic or police, no car-to-car collisions.
-- Lights (Reloaded's own, the game has none) are first values, not tuned in the game yet: the player car's
-  headlights come on in dark scenes and, with Auto, in tunnels; street lamps burn only in the dark scenes (TR3, TR4,
-  TR7, the T variants); tunnels without painted lamps (AL1, AL3, CL2, TR7, ...) are lit only by the headlights.
-- Some track glitches: vertical jitter over hill crests.
-- Double shadows at tunnel portals, depending on the sun's position: the game paints the roof's shadow into the
-  textures, and Reloaded's real sun shadow falls beside it (e.g. CY1). Removed under bridges and arches (CY1, CY2,
-  TR1, TR5); long tunnels keep their painted textures (toolkit `nfsse/painted_shadows.json`, docs/LIGHTING.md 1.1.1).
-- No particle effects (dust, tyre smoke, sparks); the engine sound of the bonus car TRAFC is off.
-- Developed on macOS (Apple silicon), also runs on Windows 11; Godot 4.7.
-- Retina Macs render at the logical window size (hi-DPI off, scaled up by macOS, slightly soft); on a slow GPU
-  lower "Render scale" in the game panel (`--renderscale=<f>`). Details: [docs/SETUP.md](docs/SETUP.md).
+## Further goals
+
+- Improved / upscaled car models, interior and textures
+- Wheel support including force feedback effects
 
 ## Setup
 
@@ -121,8 +103,9 @@ godot --path .
 
 Controls in short: arrows to drive, `A` / `Z` to shift, `C` for the next view, `B` (held) to look back, `R` to reset, `F1` game
 settings, `F2` physics sliders, `F3` debug overlay, `F4` debug track map, `M` the game's map, `W` the drive log on / off, `Q` a marker in the drive log. `-- --track=AL1 --opponent=CZR1` adds one AI opponent beside you
-on the grid (names as `--car`; with `--race` it waits for the green light); or use "Configure Race…" in the `F1` panel (Time trial
-or Duel, track, cars, opponent strength; "Cancel Race" beside it ends the race). Everything else in the `F1` panel sits
+on the grid (names as `--car`; with `--race` it waits for the green light), `--field` the full field of a single race (the
+seven other cars, you start last); or use "Configure Race…" in the `F1` panel (Time trial, Duel or Single race, track,
+cars, opponent strength; "Cancel Race" beside it ends the race). Everything else in the `F1` panel sits
 in collapsible sections (folded at startup), the opponent's strength and rubber band live in "Opponent / rubber band". Full list of controls, options and command line:
 [docs/SETUP.md](docs/SETUP.md); every exported asset: [ASSETS.md](ASSETS.md).
 

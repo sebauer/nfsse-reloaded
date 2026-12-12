@@ -415,7 +415,10 @@ def prepare_carspecs(c):
         if os.path.isdir(c.cd):
             c.carspecs = first(os.path.join(c.cd, 'SIMDATA', 'CARSPECS'))
         elif os.path.isfile(c.cd):
-            bsdtar = shutil.which('bsdtar') or shutil.which('tar')
+            # Windows' own tar is bsdtar and reads ISOs; in Git Bash 'tar' is GNU tar, which does not
+            win_tar = os.path.join(os.environ.get('SystemRoot', r'C:\Windows'), 'System32', 'tar.exe')
+            bsdtar = (shutil.which('bsdtar') or (win_tar if os.name == 'nt' and os.path.isfile(win_tar) else None)
+                      or shutil.which('tar'))
             dst = os.path.join(c.tmp, 'cd')
             os.makedirs(dst)
             run([bsdtar, '-xf', c.cd, '-C', dst, 'SIMDATA/CARSPECS'])

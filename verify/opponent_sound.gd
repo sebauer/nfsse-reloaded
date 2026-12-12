@@ -9,16 +9,22 @@ extends SceneTree
 #    voices run on the Opponent buses, the player's on the Player buses under the car body (without a track: the
 #    opponent silent, it stands hidden), and the root viewport's listener is main.gd's camera with Doppler tracking
 #    (the mirror's SubViewport is no listener).
+# 4. With `--field` (a single race, 7 opponents; not in run_all.sh, the field's AI load takes long the first time):
+#    every opponent has its own CarSound (a child of it, engine voices running on the Opponent buses, its horn voice its
+#    own), then Cancel Race (main.set_opponent("")) silences them and frees them with the opponents.
 #   Godot --headless --path . -s res://verify/opponent_sound.gd -- --track=AL1 --opponent=DVIPER --cam=0
+#   Godot --headless --path . -s res://verify/opponent_sound.gd -- --track=AL1 --field --cam=0
 var main: Node
 var f := 0
 var ok := true
+var field_sounds: Array = []       # 4.: the field's CarSounds before Cancel Race
 
 func _initialize() -> void:
 	for id: String in SoundLogic.AI_HORN_BANK:
 		ok = _car(id) and ok
 	ok = _crash() and ok
-	if "--opponent=" in " ".join(OS.get_cmdline_user_args()):
+	var args := " ".join(OS.get_cmdline_user_args())
+	if "--opponent=" in args or "--field" in args:
 		var sc: PackedScene = load(ProjectSettings.get_setting("application/run/main_scene"))
 		main = sc.instantiate()
 		root.add_child(main)
@@ -130,7 +136,19 @@ func _car(id: String) -> bool:
 func _process(_d: float) -> bool:
 	if main == null: return false
 	f += 1
+	if not field_sounds.is_empty():
+		if f < 3: return false
+		var freed := field_sounds.all(func(x: Variant) -> bool: return not is_instance_valid(x))
+		var good: bool = freed and (main.get("opponents") as Array).is_empty()
+		print("%s field: after Cancel Race the %d opponents' CarSounds freed %s" % ["PASS" if good else "FAIL", field_sounds.size(), freed])
+		ok = good and ok
+		_end()
+		return true
 	if f < 90: return false
+	var ops: Array = main.get("opponents")
+	if ops.size() > 1:
+		_field(ops)
+		return false
 	var op: Opponent = main.get("opponent")
 	var cam: Camera3D = main.get("cam")
 	var mvp: SubViewport = main.get("mirror_vp")
@@ -150,6 +168,29 @@ func _process(_d: float) -> bool:
 	ok = good and ok
 	_end()
 	return true
+
+## 4. The full field: one CarSound per opponent, then Cancel Race.
+func _field(ops: Array) -> void:
+	var seen := {}
+	var good := ops.size() == 7
+	for o: Opponent in ops:
+		var s := o.sound
+		var st := s.state() if s != null else {}
+		var one: bool = s != null and s.get_parent() == o and not seen.has(s) and not seen.has(s.horn_voice) \
+				and st.has("engine_on") and st.has("engine_off") and s.engine_on.player.bus == SoundBuses.OPPONENT_ENGINE \
+				and s.horn_voice.player.bus == SoundBuses.OPPONENT_FX and not s.is_player
+		if s != null: seen[s] = true; seen[s.horn_voice] = true
+		print("  %s %s: own CarSound %s, voices %s" % ["ok" if one else "BAD", o.car_id, s != null, st.keys()])
+		good = good and one
+	print("%s field: %d opponents, each its own CarSound with its engine running on the Opponent buses" % [
+		"PASS" if good else "FAIL", ops.size()])
+	ok = good and ok
+	for o: Opponent in ops: field_sounds.append(o.sound)
+	main.call("set_opponent", "", 0.0)        # Cancel Race (race_setup.gd end_race)
+	var quiet := field_sounds.all(func(x: Variant) -> bool: return (x as CarSound).state().is_empty())
+	print("%s field: Cancel Race silences every opponent's voices at once %s" % ["PASS" if quiet else "FAIL", quiet])
+	ok = quiet and ok
+	f = 0
 
 func _end() -> void:
 	print("opponent_sound: PASS" if ok else "opponent_sound: FAIL")

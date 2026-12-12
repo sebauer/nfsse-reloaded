@@ -138,6 +138,23 @@ than before the fix (the player lost the near boost). Against the old build's `O
 `unit_size` 8 m, -3 dB, `max_db` +3, uncompensated pan law: `20 log10(8 / d) - 6` dB beyond 8 m) they are 3.5 dB
 louder at any distance beyond 8 m (5 m: 0 dB against -1.9 dB). Not retuned by ear (an opponent at the cockpit engine's
 distance now sounds as loud as the own engine at the same logic level, as designed); `OPPONENT_SQUEAL_DB` unchanged.
+main retuned the old `OpponentSound` meanwhile (5e7c3de, 2026-12-10, "carry further with distance": `unit_size` 16 m,
+`max_db` +1, `max_distance` 400 m, air absorption -12 dB; by ear, a full-throttle car was nearly inaudible at 50 m).
+That class is gone with the merge of main (2026-12-11) and its tuning was not carried over, because the distance law
+is now one for every car: against it the opponents here are about 2 dB louder within 10 m, 2.5 dB quieter at 16 m,
+3 dB at 50 m and 4.5 dB at 150 m, and their highs are damped by up to -24 dB instead of -12 dB. To decide by ear
+(the Opponent sliders, `REF_DISTANCE`, `FILTER_DB`).
+
+**Opponents and the full field.** Every opponent (`main.opponents`: one in a duel, up to 7 in a single race,
+docs/AI_DRIVER.md "Full field") has its own `CarSound` (`Opponent.sound`, a child of the opponent node, made by
+`Opponent.load_sound` when the car is added: in a stepped load the step "Opponent k/n <car>: model and sound…"). No
+voice budget (the owner, 2026-12-11): every opponent is audible at once, each with the opponent voice set (engine on /
+off, wind, front / rear squeal, horn, `ONE_SHOT_VOICES` one-shots: 12 `AudioStreamPlayer3D`, 84 for a field of 7; the
+player's car has 15). main.gd ticks each opponent's sound after the physics tick of all cars (`Opponent.sound_tick`,
+lockstep); its horn sounds while its own tactics honk (`AiTactics.honking`, slot 65 of its own car's `O<car>MB` bank:
+each opponent its own car's horn, where the game plays slot 63 of the collision bank for cars 2 ... 9). Removing the
+opponents (a new field, a duel, Cancel Race: main.gd `_clear_opponents`) silences their voices and frees them with
+the opponent; a field kept for a new race only `reset()`s them.
 
 `verify/sound_mixer.gd` "output stage" guards the calibration (no near boost, -6.02 dB at 12 m, the corrected shelf,
 the +3.01 dB amplifier, `seat_x`).
@@ -169,7 +186,8 @@ crossfade (`smooth_tunnel`; it switched hard). A logic change that is meant: `--
 Other checks: `verify/sound_mixer.gd` (bus layout, 0 % = muted, dB per percent, cabin filter, the reverb in AL1's
 tunnel, the output stage calibration, the panel's sliders and Reset, the Road Noise default 70 %, `--vol-ambient=`, `--vol-road-noise=`), `verify/tunnel_fade.gd` (the smooth tunnel crossfade and
 the reverb's wet ramp), `verify/opponent_sound.gd` (banks, crossfade, squeal, pool, horn, the voices under main.gd's
-bodies, the listener), `verify/sound_smoke.gd`. All headless: values only, **nothing is heard**; the levels, the
+bodies, the listener; with `--field` one `CarSound` per opponent of the full field, silenced and freed by Cancel
+Race), `verify/sound_smoke.gd`, `verify/full_field.gd` (the 7 opponents with sound in a whole race). All headless: values only, **nothing is heard**; the levels, the
 reverb, the filters and the 3D placement are tuned by ear.
 
 Retired with the mixer (2026-12-09): `verify/sound_cmp.gd` and the channel comparisons of `verify/emu/sound.py`

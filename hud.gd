@@ -1,6 +1,7 @@
 ## The game's race HUD drawn over the 3D view: the 32-row bar at the top (all views), the R&T tachometer
 ## (bottom left) in the views outside the cockpit and the map (bottom right, all views, M toggles it). Fed from the
-## ported state (CarModel, TrackRoad) and a race clock of its own.
+## ported state (CarModel, TrackRoad), a race clock of its own and the race's standings (`race`, race_order.gd: laps,
+## lap times, the race position "n/N", ahead / behind on the map; 2026-12-11).
 ## How the EXE does it (static reading, not compared in game; toolkit/docs/EXE.md "Game HUD"):
 ## - bar 'stat' and its labels: full redraw 0x2f2a4; values: 0x30d8c (640x480 branch, [0x4c308] != 0), which
 ##   calls the digit painters 0x2d5dc (clock), 0x2ddc0 (speed), 0x2dee8 (gear), 0x2df78 (miles), 0x2e100 (laps),
@@ -151,8 +152,8 @@ const NEEDLE_COLOR := Color(1, 0, 0)
 ##   whose centre is one row higher (0x45). Otherwise an arrow: a triangle in the slot's colour plus 'aro1' at the
 ##   bottom (y 0x83, pointing down) for a car behind the player, or 'aru1' at the top (y 0, pointing up) for one
 ##   ahead; x 0x5b head-to-head, else 0x60 - 13 × slot. Behind: head-to-head = the player's race position
-##   [0x4b8c8] is 1, else the car's position [0x4bd33 + slot] > the player's. Reloaded's race position is an
-##   assumption: further along the road (circuits: the shorter way round, laps not compared).
+##   [0x4b8c8] is 1, else the car's position [0x4bd33 + slot] > the player's. Reloaded: the race positions of
+##   race_order.gd (`race`; without it: further along the road, circuits the shorter way round).
 ## - Police (0x328ed): only head-to-head with police ([0x4dd08]), slot 2 car flag +0x51a & 4, within 320 nodes
 ##   and |x| < 56, |y| < 68: a dot blinking between the slot-0 colour and index 252 (counter [0x4ba04] 0..10 per
 ##   map draw, > 5 = slot 0's colour); never an arrow. Reloaded counts at a fixed MAP_BLINK_HZ (ASSUMED rate).
@@ -199,11 +200,11 @@ const MAP_ARROW := Vector2(11, 7)      # their size
 const MAP_SLOT_COLOURS := [Color8(220, 0, 0), Color8(252, 204, 0), Color8(0, 188, 0), Color8(252, 128, 4),
 		Color8(252, 252, 252), Color8(144, 4, 196), Color8(4, 4, 252), Color8(0, 252, 252)]
 const MAP_INDEX_252 := Color8(4, 4, 252)
-## Not available in Reloaded, shown as assumed values: total laps of a circuit race (the race setup,
-## [0x5c160]) and the race position (always 1 of 2, label 'head' "/2").
-const TOTAL_LAPS := 2
-const RACE_POSITION := 1
-const RACERS := 2
+## Laps and race position (0x2e100, 0x2e368; toolkit docs/EXE.md "Race positions and results") come from the race's
+## standings `race` (race_order.gd, main.gd): "LAP x/y" with y = the race's laps (race setup, --laps), the position
+## "n/N" with N = the racers (duel n/2, single race n/8, time trial 1/1: the game's 1/2 or 2/2 there compares with the
+## track record, which Reloaded has not). The game's bar art has the fixed label 'head' "/2"; Reloaded draws N.
+## Without `race` (scripts that build the HUD alone): lap counted here, position 1 of 1.
 ## Scale of the tachometer and the map outside the cockpit view (Reloaded, not in the game): 1.0 = the game's size
 ## and layout. In the cockpit view the map keeps the dashboard art's scale.
 const ELEMENT_SCALE_DEFAULT := 0.65
@@ -245,6 +246,7 @@ var _road_for: TrackRoad
 ## Cars on the map (main.gd, per frame): [{car: CarModel, slot: int (race slot, 0 = player), police: bool}].
 ## Racers are the entries without police; empty = the player alone. Traffic never appears (as in the game).
 var map_cars: Array = []
+var race: RaceOrder = null     # the race's standings (main.gd): laps, lap times, positions
 var _police_blink := 0.0       # [0x4ba04], 0 .. 11
 ## Tachometer and map size (main.gd's "HUD scale" slider); the bar and the start lights are not scaled.
 var element_scale := ELEMENT_SCALE_DEFAULT :
@@ -309,7 +311,16 @@ func step(dt: float, c: CarModel, r: TrackRoad, outside: bool) -> void:
 	car = c; road = r; exterior = outside
 	if start != null and start.enabled: clock = start.race_time()
 	else: clock += dt
-	if road != null and road.closed:
+	var me: RaceOrder.Racer = race.racer(car) if race != null else null
+	if me != null:
+		# laps, the lap's start and the best lap from the race's standings; in a race the clock stops at the finish
+		if me.finished() and start != null and start.enabled: clock = me.finish
+		lap = me.lap; lap_start = me.lap_start(); best_lap = me.best_lap()
+		if me.finished() and road != null and road.closed:      # the last lap's time stays
+			var n := me.splits.size()
+			lap_start = me.splits[n - 2] if n >= 2 else 0.0
+		_last_seg = car.segment
+	elif road != null and road.closed:
 		var s := car.segment
 		if _fresh: _lap_valid = s <= CarModel.START_NODE + 1    # reset to the start; --seg starts mid-lap
 		# a lap: the segment wraps from the last quarter of the circuit into the first one
@@ -403,7 +414,7 @@ func _bar(d: float) -> void:
 		for i in 5: _char("MILES"[i], Vector2(MILES_X[i] + dx, MILES_Y), MILES_EM, YELLOW, false)
 		_dot(DOT_MILES, 4, DOT_R_YEL, YELLOW)
 	_char("/", Vector2(SLASH_POS_X + _shift[5], SLASH_Y), SLASH_EM, YELLOW)
-	_digits("yel", RACERS, 1, float(RACERS_AT[0]) + _shift[5], RACERS_AT[1], 0.0)
+	_digits("yel", racers(), 1, float(RACERS_AT[0]) + _shift[5], RACERS_AT[1], 0.0)
 	# reference time (grey): circuits [0x5c20c] (Reloaded: the best lap of this run), open roads the record
 	# of the track section from the records table [0x76ce4] (not in Reloaded: left blank)
 	if circuit and best_lap >= 0.0: _clock("gry", best_lap, CLOCK_GRY)
@@ -415,7 +426,18 @@ func _bar(d: float) -> void:
 	_glyph("yel", 10 if car.gear == -2 else (11 if car.gear == -1 else clampi(car.gear + 1, 0, 9)), gx, GEAR_AT[1])
 	if circuit: _laps()
 	else: _miles()
-	_digits("yel", RACE_POSITION, 1, float(POS_AT[0]) + _shift[POS_AT[2]], POS_AT[1], 0.0)
+	_digits("yel", position(), 1, float(POS_AT[0]) + _shift[POS_AT[2]], POS_AT[1], 0.0)
+
+## The player's race position (0x2e368) and the number of racers.
+func position() -> int:
+	return race.place(car) if race != null and race.racer(car) != null else 1
+
+func racers() -> int:
+	return maxi(race.racers.size(), 1) if race != null else 1
+
+## Circuits: the race's laps (RaceOrder.LAPS_DEFAULT without a race or with none set).
+func total_laps() -> int:
+	return race.laps if race != null and race.laps > 0 else RaceOrder.LAPS_DEFAULT
 
 ## Start lights (0x2dbbc, 640x480 branch): a black strip over the bar's 32 rows (fill [0x5d5c8]), five lamps at
 ## x = 130 i, y = 1. On a window wider than 4:3 the lamps and their step are stretched by the width like the
@@ -528,10 +550,11 @@ func _miles() -> void:
 func _laps() -> void:
 	var dx := _shift[LAPS_AT[4]]; var x := float(LAPS_AT[0]) + dx; var y := float(LAPS_AT[1])
 	var step := float(LAPS_AT[2])
-	var l := mini(lap, TOTAL_LAPS)
+	var tl := total_laps()
+	var l := clampi(lap, 1, tl)
 	if l >= 10: _digits("yel", l, 2, x, y, step)
 	else: _digits("yel", l, 1, x + step, y, step)
-	_digits("yel", TOTAL_LAPS, 2 if TOTAL_LAPS >= 10 else 1, float(LAPS_AT[3]) + dx, y, step)
+	_digits("yel", tl, 2 if tl >= 10 else 1, float(LAPS_AT[3]) + dx, y, step)
 
 # --- tachometer (exterior views) ---
 
@@ -604,8 +627,8 @@ func _draw_map() -> void:
 		var p := xf * _road_at(_road_f(c))
 		var q := (p - mid).abs() / k
 		if absi(d) <= int(st[3]) and q.x < MAP_BOX.x and q.y < MAP_BOX.y: _map_dot(p, col)
-		# off the map: arrow at the bottom (car behind the player) or at the top (ahead)
-		else: _map_arrow(0x5b if mode == 1 else 0x60 - 13 * slot, d < 0, col)
+		# off the map: arrow at the bottom (car behind the player in the race order) or at the top (ahead)
+		else: _map_arrow(0x5b if mode == 1 else 0x60 - 13 * slot, _behind(c, d), col)
 	# police: head-to-head only, a blinking dot, no arrow
 	if mode == 1 and not police.is_empty():
 		var pc: CarModel = police.car
@@ -619,12 +642,18 @@ func _draw_map() -> void:
 	for r: Rect2 in [Rect2(0, 0, z.x, w), Rect2(0, z.y - w, z.x, w), Rect2(0, w, w, z.y - 2.0 * w), Rect2(z.x - w, w, w, z.y - 2.0 * w)]:
 		_map.draw_rect(r, MAP_FRAME_COLOR)
 
+## Car `c` behind the player for the map's arrows: its race position after the player's (race_order.gd); without
+## the race's standings by the node gap `d` along the road.
+func _behind(c: CarModel, d: int) -> bool:
+	if race != null and race.racer(c) != null and race.racer(car) != null: return race.place(c) > race.place(car)
+	return d < 0
+
 ## Open roads: E of the map (EXE table 0xaab4 = finish segment [0x5c164] + 1, see the map notes).
 func finish_node() -> int:
 	return RaceEnd.finish_segment(road) + 1
 
-## Nodes from `b` to `a` along the road; circuits the shorter way round. Positive = `a` ahead (an assumption for
-## the race position, see the map notes).
+## Nodes from `b` to `a` along the road; circuits the shorter way round. Positive = `a` ahead (the map's node range;
+## ahead / behind without the race's standings, see the map notes).
 func _node_gap(a: int, b: int) -> int:
 	var d := a - b
 	@warning_ignore("integer_division")

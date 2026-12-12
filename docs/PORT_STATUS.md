@@ -133,7 +133,7 @@ after all car ticks, as the game does. Without an opponent (or on the test groun
 - **Yaw gain** (2026-12-08, owner's target: a light bump on the back only unsettles, a push on the side of the rear
   may turn the car round, light side contacts stay light, the hitter does not spin from a light bump), per car from
   where the contact is on it: on its **side** (normal across the car) behind the centre `YAW_GAIN`, ahead of it
-  `YAW_GAIN_FRONT` (blended over ±`SIDE_Z`); on its **front or rear face** (normal along the car) `YAW_GAIN_END`,
+  `YAW_GAIN_FRONT` (blended over ±`SIDE_Z`); on its **front or rear face** (normal along the car) `YAW_GAIN_END` (the front face since 2026-12-10 its own values, "The hitter pays"),
   rising to `YAW_GAIN` from `END_V_LO` to `END_V_HI` closing speed (a hard hit from behind may still spin the car);
   side and face blended by the normal's angle to the car's axis (|cos| `END_COS_LO` … `END_COS_HI`). Every gain ×
   `REST_SHARE` for a resting contact (closing speed below `REST_V_LO`, all of it from `REST_V_HI`): its push still
@@ -142,6 +142,32 @@ after all car ticks, as the game does. Without an opponent (or on the test groun
   once (friction on the bumper 2 m from the centre plus a small side offset, × 1.5), and the tyre model with the
   driver's counter-steering turned that into a spin of one or both (2 m/s faster, 0.5 m off: hitter 120°, hit car
   93°); side by side, leaning on each other: the impulses grew 0.15 → 0.66.
+- **The hitter pays** (owner 2026-12-10: other cars must not pay as a brake; the risk of running into a car belongs
+  to the one that does it; light bumps stay harmless). A car is the hitter of a contact by the product of two
+  shares (`CarCollision.hitter`, 0 … 1): the contact is on its **front face** (the normal along the car, blended
+  as the yaw gain blends side and face, and the contact point ahead of its centre), and **it closes** (the share
+  of the closing speed that is its own contact point moving towards the other car). From behind the hitter closes
+  all of it; a car hit by one reversing or sliding backwards into its front closes nothing and pays nothing;
+  head-on the share would split (equal speeds: half each), but see the scale below: head-on nobody pays; a front corner
+  against a side sits between (no jump); a crash body never pays, a car driving into a wreck or a wall-pinned car
+  does. The hitter loses `HIT_LOSS` × (closing speed − `HIT_V`) × its share along its own axis, at most the forward
+  speed it has (never turned round); the other car gets the impulse and nothing else. A resting contact closes far
+  below `HIT_V`, so the loss is taken on the hit only. The front face also has its own yaw gain
+  (`YAW_GAIN_END_FRONT`, `END_V_LO_FRONT` / `END_V_HI_FRONT`): the hitter is unsettled sooner than the car it hits;
+  the rear face keeps `YAW_GAIN_END`, `END_V_LO` / `END_V_HI`. The owner's three hits from behind (AL2 log
+  2026-12-10, rebuilt, his keys as logged): at 6 m/s closing nearly neutral (hitter 0.4 … 0.9 m/s slower after
+  1 s), at 10.8 m/s the hitter after 1 s 25.3 instead of 31.1 m/s and turned 61° instead of 15° (the car it hit
+  still spins off: its rear-face values are unchanged). Bumps at 2 and 3 m/s (AL1 corner node 1192 and straight
+  node 225, centred and 0.6 m off): impulses and angles as before (hitter's psi within 0.1°, the hit car's within
+  0.2°). The 105 real AI runs: unchanged (the AI's own hits stay below `HIT_V`). Check: `verify/car_collision.gd`
+  "hitter".
+  **Not into a standing car** (owner 2026-12-10: this is fast action racing; running at full speed into a standing
+  or very slow car gives a crash, rollover and so on, and that is legitimate: there the crash physics punishes, not
+  the penalty). Both parts (extra loss and front-face yaw gain) scale with the other car's speed along the hitter's
+  own axis (`CarCollision.hit_scale`): nothing below `HIT_SLOW_LO`, all from `HIT_SLOW_HI`, smoothstep between.
+  Without the penalty the front face takes the rear-face values (the yaw gain as before the hitter rule). Head-on
+  there is no car that is hit; the other car's speed along the hitter's axis is then negative, so nobody pays (both
+  crash anyway). The owner's three AL2 hits (hit car at 34 … 47 m/s) are above `HIT_SLOW_HI`: the scale is 1 there.
 - **Penetration**: positional correction only, split by inverse mass: `CORRECT` × (penetration − `SLOP`) per tick,
   at most `CORRECT_MAX`. No velocity shove, so side by side contact is smooth (check: 5 s pressed together, 0.03 m
   penetration, lateral speed steady).
@@ -159,21 +185,26 @@ after all car ticks, as the game does. Without an opponent (or on the test groun
 - **Differences from the EXE**: no point-in-box test / 32-round separation / rewind; friction (the game has none);
   the yaw change × the yaw gain above (the game: half the body's yaw rate); the lateral part also reaches the AI car
   (the game's kinematic AI loses it); the crash threshold higher and the kick from the hit; no force feedback, no
-  replay event codes. The AI does not react to a contact itself, but avoids them: docs/AI_DRIVER.md "Racecraft"
-  (`ai_racecraft.gd`, Reloaded's own: passing, following, the alongside rule, defending; the game's lane-bin
-  opponent logic is not ported).
+  replay event codes. The AI does not react to a contact itself, but avoids them: docs/AI_RACECRAFT_DESIGN.md
+  (`ai_tactics.gd`, Reloaded's own: following, the right of way, passing; the game's lane-bin opponent logic is not
+  ported).
 
 | Constant | Value | Meaning |
 |---|---|---|
 | `PAIR_NODES` | 2 | partners within this many road nodes (game) |
 | `RESTITUTION` | 0.1 | bounce of the normal impulse (game: × 0.55 = (1 + 0.1) / 2) |
 | `BOUNCE_MIN_V` | 1.0 m/s | no bounce below this closing speed (resting contact) |
-| `FRICTION` | 0.4 | Coulomb µ: rubbing side by side drags the other car (Viper 28 vs 25 m/s pressed together: about 1 m/s per 1.5 s) |
+| `FRICTION` | 0.1 | Coulomb µ: rubbing side by side drags the other car a little. Was 0.4 until 2026-12-10 (owner: "friction is not a collision"). Two real Vipers, the faster one's reference 1.0 m inside the other's side for 5 s: of its 13.8 m lead it lost 12.1 m at 0.4, 3.9 m at 0.1, nothing at 0 (0.3 m inside: 6.3 / 1.1 / 0 m). The logged AL2 rear-corner hit with the AI driving: extra rotation 18.8 / 12.3 / 11.3 deg. 0.1 and not 0 (the game's value): rubbing still costs the car that presses something |
 | `YAW_GAIN` | 1.5 | × the yaw rate change of a driving car from a contact on its side behind the centre (a push on the rear quarter: PIT-like, the AI turns round in check c) and from a hard hit on a face; 1.0 = plain physics, where a corner hit at 12 m/s turns the hit car only ~15° (the tyre model kills the yaw); 1.5: ~45 … 60°, 2.0: a full spin |
 | `YAW_GAIN_FRONT` | 0.5 | … from a contact on its side ahead of the centre (the nose of a car coming alongside, the hitter's front corner) |
 | `SIDE_Z` | 0.5 m | blend between the two along the car (± this from the centre) |
-| `YAW_GAIN_END` | 0.15 (until 2026-12-09: 0.25; 0.1 for a few hours that day: too soft, owner) | … from a contact on its front or rear face (a bump from behind) up to `END_V_LO` closing speed; higher: a bump turns the cars more (owner: small yaw, no spin; "Softer face contacts" below) |
+| `YAW_GAIN_END` | 0.15 (until 2026-12-09: 0.25; 0.1 for a few hours that day: too soft, owner) | … from a contact on its front or rear face (a bump from behind) up to `END_V_LO` closing speed; higher: a bump turns the cars more (owner: small yaw, no spin; "Softer face contacts" below; since 2026-12-10 the rear face only) |
 | `END_V_LO` / `END_V_HI` | 6 / 13 m/s (until 2026-12-09: 3 / 10; 7.5 / 15 for a few hours that day: too soft, owner) | closing speed from which a face contact's gain rises to `YAW_GAIN` (a hard hit from behind may spin the car); lower: medium hits spin sooner |
+| `YAW_GAIN_END_FRONT` | 0.2 | the same on the **front** face (the hitter); the three rows above hold for the rear face since 2026-12-10. Higher: the hitter turns more from a bump |
+| `END_V_LO_FRONT` / `END_V_HI_FRONT` | 4.5 / 11.5 m/s | closing speed from which the front face's gain rises to `YAW_GAIN`; lower: medium hits unsettle the hitter sooner |
+| `HIT_LOSS` | 0.5 | the hitter's extra speed loss per m/s of closing speed above `HIT_V`; higher: hitting costs more (1.0: at 6 m/s closing the hitter fell far behind in the rebuilt hits) |
+| `HIT_V` | 4.0 m/s | closing speed up to which a hit costs the hitter nothing extra; lower: lighter bumps cost too |
+| `HIT_SLOW_LO` / `HIT_SLOW_HI` | 5 / 12 m/s | the other car's speed along the hitter's axis from which the hitter penalty starts / is full (smoothstep); lower: the hitter pays against slower cars too. Owner 2026-12-10: into a standing or very slow car the crash physics punishes, not the penalty |
 | `END_COS_LO` / `END_COS_HI` | 0.6 / 0.85 | \|cos\| of the normal's angle to the car's axis: side below, face above, blended between |
 | `REST_V_LO` / `REST_V_HI` | 0.5 / 2.0 m/s | closing speed below which a contact is resting (× `REST_SHARE`), full gain from the upper value |
 | `REST_SHARE` | 0.2 | share of the yaw gain of a resting contact; 1.0: two cars leaning on each other side by side in a corner build up (one turned by 26 … 51°) |
@@ -186,6 +217,8 @@ after all car ticks, as the game does. Without an opponent (or on the test groun
 | `KICK_UP` | 5.7 m/s | upward speed at the kick (`[0xa5c4]`) |
 | `SOUND_GATE` / `SOUND_GATE_ADD` / `SOUND_GATE_TICKS` | 0.4 / 0.5 / 10 | sound gate (`[0xa5d4]`, `[0xa5d0]`) |
 | `SHAKE_MAX` / `SHAKE_TICKS` | 10 / 0x1c | body shake amplitude and counters |
+
+(Since 2026-12-10 the values of the next paragraph hold for the rear face, the car that is hit; the front face has its own, see "The hitter pays".)
 
 **Softer face contacts (2026-12-09, owner: such bumps happen quickly; a collision like the one in his drive log should
 not spin a car so easily, even if it is physically right; with a light touch, no bumper cars).** The log (AL2 node
@@ -310,8 +343,9 @@ Reloaded only (not in the game):
   over). Engine, tyres and everything else are unchanged, and so are the random values. Off = exactly the game's
   values (`smooth_tunnel` in `sound_logic.gd`; `verify/tunnel_fade.gd`; the emulator comparisons ran with it off).
   The police siren's tunnel variant is not ported, so it has no fade.
-- The opponent's engine, wind, tyre, crash and horn sounds (2026-12-09; since the mixer's removal the same
-  `CarSound` / `SoundLogic` as the player's car, `car_sound.gd` as an opponent). The game plays an opponent as one
+- The opponents' engine, wind, tyre, crash and horn sounds (2026-12-09; since the mixer's removal the same
+  `CarSound` / `SoundLogic` as the player's car, `car_sound.gd` as an opponent; every opponent of a full field
+  has its own, all audible at once, no voice budget). The game plays an opponent as one
   continuous sound of its `O<car>MB` bank; Reloaded renders it like the player's car instead: the real samples of
   the opponent car's own bank (slot 1 on throttle, slot 2 off throttle, crossfaded by the smoothed throttle through
   the game's volume curve, pitch from the rpm as the player's), the wind / road noise (41, as the player's outside
@@ -321,8 +355,10 @@ Reloaded only (not in the game):
   35, roadside object 33: no 9-segment camera rule, the 3D distance decides; landing 37, crash-mode impacts
   33 ... 37) on its own pool of one-shot voices, no shift sound, no track sounds (roadside loop, TR6: the player's);
   the car-to-car contact stays the pair's single `CarSound.car_hit` at the contact point. Its horn: slot 65 of its
-  `O<car>MB` bank while the racecraft honks (docs/AI_DRIVER.md "Racecraft"), pitch 64, Godot's Doppler and distance
-  instead of the game's own Doppler factor and distance curve (`0x80974`). Silent without the sound export or a bank
+  `O<car>MB` bank while the tactics honk (`ai_tactics.gd`: the game's trigger and timing, `0x79d0a`, `0x80a60`),
+  pitch 64, Godot's Doppler and distance instead of the game's own Doppler factor and distance curve (`0x80974`);
+  every opponent its own car's sample (the game: slot 63 of the collision bank for cars 2 ... 9), one honk at a time
+  per opponent (the game: one in the race), never cutting another sound. Silent without the sound export or a bank
   for the car (a status line) and on the test ground. `verify/opponent_sound.gd` checks the values, not the sound.
 
 Approximated or missing:
@@ -348,7 +384,7 @@ triggers; later wheels and pedals) are applied in the tick they arrive, without 
 (`CarModel.steer_analog` / `pedal_analog`): steering angle +0x18 = `analog_target(x)`, a smooth symmetric curve
 through the game's angle table (0 inside the dead zone |x| < 3/35, then linear through 0 and the table values up to
 the game's largest joystick angle 28.5 units at full stick; unlike the game 0 at the centre, where the game's step 0
-is 0.2 units right); pedals = trigger × 255 (1.0 = 255), a pressed brake zeroes the throttle as on the game's axis.
+is 0.2 units right); pedals = trigger × 255 (1.0 = 255; a falling throttle keeps the game's analog fall rate, 51 per tick, 12 with the clutch open, so the free-revving rpm does not snap down when a trigger is let go), throttle and brake are independent (the game's axis zeroes the throttle while the brake is pressed; `verify/pedals.gd`). Keys: both pressed at once also run both ramps (the game lets the throttle win).
 Everything after the input (the `0x40e05` speed term, the halving above brake pedal 200, the physics) is unchanged.
 Per input (steering, pedals) whichever device was used last acts. The HUD shows the steering device, the steering
 angle and the angle the front axle uses. The game's joystick rate limit is not ported any more (only the EXE
@@ -505,8 +541,27 @@ Simplified or missing:
   car still leave the road data (race simulation off, or the turn fails), NFSSE Reloaded puts it back at the start
   once it is 2 m past the last node or behind node 0 along the road, or 10 m below the road (the game has no road
   there: its block loader waits for a key past the end of the data). Circuits have no ends.
-- Not ported: downforce, traffic, car-to-car crashes (documented in toolkit/docs/EXE.md), laps on the circuits
-  (they never finish).
+- Laps and the finish on circuits (2026-12-11, `race_order.gd`, `race_end.gd`; toolkit docs/EXE.md "Race positions
+  and results"): every racer's lap counter starts at 1 and goes up when its segment wraps from the last node to below
+  2 (the line is node 0; the grid, nodes 18 ... 32, lies past it, so the first lap is shorter). **Reloaded deviation**
+  (owner 2026-12-11): a lap that has begun runs through. The game takes a lap off when a car drives back over the line
+  and counts it again, with a new lap time, when it crosses forwards again; Reloaded counts the highest lap reached (a
+  high-water mark): only reaching a lap number above every one before records a lap time and starts the next; a reverse
+  over the line and the crossing back change neither the lap, the lap's time nor the finish (the race order's progress
+  follows a signed crossing count, so it stays continuous). With the race simulation the status is the game's on that
+  counter: lap above the race's laps = finished (the take-over as on an open road, so the player's car stops across the
+  road just past the line); the game's status 1 (lap below 1) cannot occur. Laps: race
+  setup "Laps" / `--laps=<n>` (default 2; the game's menu default is 4). Free driving (race simulation off) has no lap
+  limit: circuits never end there, laps are counted on.
+- Race order and results (2026-12-11, `race_order.gd`, `results.gd`): per physics tick after every car's tick and the
+  collisions, every racer's progress = (lap − 1) × nodes + its fractional node (the game: segment, tie by the distance
+  past the node); finished cars first, by finish time (the race time of the first tick past the line / above the
+  laps), then the running ones by progress; equal values keep their order. Lap times from the line crossings (the
+  first lap from the green light; none after a `--seg` start), best lap. After the player's finish a results table
+  (Reloaded's own: place, car, total time, gap to the winner, best lap on circuits; cars still racing as running, filled
+  in when they finish; Enter / Escape close it, so do Cancel Race and R). The game's results screens and records
+  (menus) are not ported.
+- Not ported: downforce, traffic, car-to-car crashes (documented in toolkit/docs/EXE.md).
 - Start grid from the EXE (2026-12-07, toolkit docs/EXE.md "Start grid", Head To Head; `TrackRoad.grid_node` /
   `grid_lateral`): player (slot 7, `CarModel.reset`, `START_NODE` 20) and opponent (slot 6, `Opponent.grid`) side by
   side at node 20, lane width w = whole metres of node 10's right verge / its right lanes; player +w/2, opponent
@@ -515,8 +570,12 @@ Simplified or missing:
   `Opponent.grid(…, ahead)`, fixed in the checks). AL/CL +2.5 / −2.5 m, CY +7.5 / +2.5, TR1 ±4.5, TR2 ±4, TR3
   +2.5 / −7.5, TR4 ±3.5, TR5 ±7, TR6/TR7 ±3. Approximations: the EXE's human on open roads takes world x = the
   lateral offset and ignores the node's own x (up to 0.66 m at node 20; Reloaded measures from the node line); the
-  driver record's lane offset (`+0x33c`, 0 for Head To Head's record H) and the staggered grid of more racers are not
-  used. Checked by `verify/ai_start.gd`. Before: node 18 + 3 m in the right lane (from the converter's notes), the
+  driver record's lane offset (`+0x33c`, 0 for Head To Head's record H) is not used. The staggered grid of a single
+  race (2026-12-11, `--field`, race setup "Single race"): car 0 ... 7 → slot 7, 6, 2, 3, 4, 5, 1, 0
+  (`Opponent.FIELD_SLOTS`), node 32 − 2 × slot, the same laterals by slot parity, the player (slot 7) on node 18
+  without random (`Opponent.put`, main.gd `_player_grid`); docs/AI_DRIVER.md "Full field". The doc names node 20
+  for TR3's "2 left lanes, 1 right lane" test, the code tests the slot's own node: the same on TR3 (2 / 1 on every
+  grid node 18 ... 32), so no difference. Checked by `verify/ai_start.gd` (Head To Head) and `verify/full_field.gd`. Before: node 18 + 3 m in the right lane (from the converter's notes), the
   opponent 3.5 m left of the player.
 
 ### Collision data in Blender
@@ -582,7 +641,8 @@ the game:
 - The bar (`stat`, 32 rows) at the top in every view, with the label `segt` over its left half and `mile`
   (open roads) or `lap#` (circuits) and `head` ("/2") on the right. Values at the game's positions: grey reference time, yellow race time mm:ss.t (circuits: the current lap), speed in mph
   (three red digits, leading zeros blank), gear (R, N, 1 ...), remaining distance in tenths of a mile (open
-  roads: segments × 48 / 1600, rounded up) or lap / total laps, race position.
+  roads: segments × 48 / 1600, rounded up) or lap / total laps, race position "n/N" (the race order of
+  `race_order.gd`; N = the racers: duel 2, single race 8, time trial 1).
 - Outside the cockpit view (modes 1 ... 3 and the old camera): the R&T tachometer bottom left, its red needle at
   425 + 600 × rpm / redline (1/1024 circle) from the tip to a quarter of the way to the centre.
 - The map in every view (the game blits one 116×142 buffer at (518, 304) in the cockpit and outside it), `M` =
@@ -611,12 +671,14 @@ Approximated or missing:
 - Without the race simulation the race clock starts at the reset and runs with the simulated time, and the bar
   is drawn from the start. With it, the game's race clock, start lights and bar timing (see "Race start").
 - Grey reference time: open roads show none (the game: the record of the track section from its records
-  table); circuits show the best lap of this run (assumed meaning of `[0x5c20c]`), not after a `--seg` start.
-- Laps are counted here when the segment wraps; total laps fixed at 2 (the race setup is not ported); the game's
-  four-second hold of the last lap time is left out.
+  table); circuits show the best lap of this run (`[0x5c20c]`, read 2026-12-11), not for a lap begun by a `--seg` start.
+- Laps from the race's standings (`race_order.gd`), total laps from the race setup (`--laps`); the game's
+  four-second hold of the last lap time is left out; in a race the clock stops at the player's finish (circuits: the
+  last lap's time).
 - Distance: the finish segment (`[0x5c164]`) is taken as the last node of the road.
-- Race position always 1 of 2 (`head`). No split time (`splt`), no time trial / other race modes (`[0x4b8cc]`,
-  `[0x4da20]`), mph only. Map: behind / ahead for the arrows is by road progress (the game: race positions); the
+- Race position: the game draws the art `head` ("/2"); Reloaded draws N itself. Time trial shows 1/1 (the game: 1/2 or
+  2/2 against the track record's split `[0x6ea6c]`; no records in Reloaded). No split time (`splt`), no other race
+  modes (`[0x4b8cc]`), mph only. Map: behind / ahead for the arrows from the race positions as in the game; the
   police dot is wired but Reloaded has no police car yet; the finish line's length is approximated.
 - Map: the nearest-palette rounding of the game's 0.6 shade is ignored; `--nomap` starts with it off. Reloaded keeps
   the map state over resets (the game turns it on at every race start).
