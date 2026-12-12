@@ -6,8 +6,12 @@
 ## reading the keys. On an open road ([0x5bb80] = 0, 0x5169a): segment < 12 -> 1 (and the car's z is held at
 ## >= 18 m: the road starts along +z at node 0, so it cannot roll back past node 3), segment > [0x5c164] -> 2
 ## (finished), else 0. [0x5c164] = blocks × 4 - 181 (0x63959), i.e. TRI nodes - 181: the finish line is 45 blocks
-## before the end of the data, so the car never reaches the last node. On a circuit the status comes from the
-## lap count (not in Reloaded: no laps, so circuits never end).
+## before the end of the data, so the car never reaches the last node. On a circuit ([0x5bb80] != 0, 0x51678) the
+## status comes from the lap counter car +0x50: below 1 -> 1, above the race's laps [0x5c160] -> 2 (finished), else 0.
+## Reloaded: the lap counter and the laps are RaceOrder's (`race`, main.gd; race_order.gd), the counter as the highest lap
+## reached (a lap that has begun runs through: a reverse over the line takes none off; a Reloaded deviation), so a car
+## finishes when that exceeds the laps and status 1 never comes on a circuit; without `race`, or with no laps,
+## a circuit never ends (status 0).
 ## Status != 0 -> 0x10180 takes over the car (state car +0x4fe, set back to 0 while racing):
 ## - State 2, or the car stands across the road (heading within 1/32 circle of square to the node orientation):
 ##   brake pedal 250, throttle 0, handbrake off, longitudinal car-frame speed +0x68 = 0, yaw rate -= 1/8; the
@@ -63,11 +67,16 @@ var steer_g := 0.0                  # car +0x502 in the game's sense (positive =
 var _saved := {}                    # the car's input settings while the autopilot drives
 var void_resets := 0                # Reloaded: resets to the start after leaving the road (never cleared)
 var start: RaceStart = null         # the race clock and the start countdown (race_start.gd), null = none
+var race: RaceOrder = null          # the race's standings: the player's lap counter and the laps of a circuit race
 
-## Race status of an open road for a car on segment `seg` (0x5162c): 0 racing, 1 before the start area,
-## 2 finished. Circuits: always 0.
-static func status(road: TrackRoad, seg: int) -> int:
-	if road == null or road.closed: return 0
+## Race status for a car on segment `seg` (0x5162c): 0 racing, 1 before the start area, 2 finished. Open roads by
+## the segment; circuits by the car's lap counter `lap` against the race's `laps` (0 = no laps: always 0).
+static func status(road: TrackRoad, seg: int, lap := 1, laps := 0) -> int:
+	if road == null: return 0
+	if road.closed:
+		if laps <= 0: return 0
+		if lap < 1: return 1
+		return 2 if lap > laps else 0
 	if seg < START_SEGMENTS: return 1
 	if seg > finish_segment(road): return 2
 	return 0
@@ -75,6 +84,12 @@ static func status(road: TrackRoad, seg: int) -> int:
 ## Last segment of the race on an open road ([0x5c164]).
 static func finish_segment(road: TrackRoad) -> int:
 	return road.count - FINISH_BEFORE_END
+
+## Race status of the player's car: status() with its lap counter and the race's laps (circuits, `race`).
+func car_status(car: CarModel) -> int:
+	var road := car.track
+	if road != null and road.closed and race != null: return status(road, car.segment, race.lap_of(car), race.laps)
+	return status(road, car.segment)
 
 func reset(car: CarModel) -> void:
 	_release(car)
@@ -95,8 +110,8 @@ func tick_one(car: CarModel, throttle: float, brake: float, steer_in: float, shi
 
 func tick(car: CarModel, throttle: float, brake: float, steer_in: float, shift := 0) -> void:
 	var road := car.track
-	var st := status(road, car.segment) if enabled else 0
-	if st == 1 and car.pos.y < START_MIN_Z: car.pos.y = START_MIN_Z
+	var st := car_status(car) if enabled else 0
+	if st == 1 and not road.closed and car.pos.y < START_MIN_Z: car.pos.y = START_MIN_Z
 	if st == 0:
 		if state != 0: _release(car)
 		state = 0

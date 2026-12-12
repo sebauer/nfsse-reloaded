@@ -52,11 +52,11 @@ Details on what is original behaviour and what is added: [docs/GRAPHICS.md](docs
 | Car physics | modernized and ported to Godot, might need minimal fine tuning here and there |
 | Tracks | All tracks and variants imported and enhanced (see "Improvements" above). Adjustments to track geometry or other visibility reducing "tricks" are required due to the much higher visibility in Reloaded vs NFSSE classic. |
 | Cars | All cars completely ported, smaller adjustments to material maps still required. |
-| Race logic | Time attack, duel and single race (the full field of 8 on the game's staggered grid) implemented with race countdown and start/finish; no race positions or results yet. |
+| Race logic | Time attack, duel and single race (the full field of 8 on the game's staggered grid) implemented with race countdown, start/finish, laps on the circuits, race positions and a results table after the finish. |
 | Views and HUD | All four views, crash camera and HUD are ported. HUD information and HUD modes (F8) still incomplete until all race modes are implemented. |
 | Opponents | Up to seven AI opponents (duel: one; single race: the other seven cars) with fully rewritten, modern AI implemented. ([docs/AI_DRIVER.md](docs/AI_DRIVER.md)) |
 | Controls | Keyboard and controller support (currently only tested with gamepads) including rumble effects; no force feedback yet |
-| Missing | Race positions and results, traffic, police, pause, menu screens and the tournament (a minimal "Configure Race…" popup exists) |
+| Missing | Traffic, police, pause, menu screens (results and records screens included) and the tournament (a minimal "Configure Race…" popup exists) |
 
 ## Known issues
 
