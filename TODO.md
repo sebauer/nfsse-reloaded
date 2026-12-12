@@ -390,8 +390,10 @@ static reading, not checked by emulation or in the game.
   (`DECIDE_TICKS` by distance to the camera or the player), the perception's sight checks, threads. GPU cost of 16
   headlight spots with beam shadows not measured (in the game: FPS at the start of a night race, TR3 / CL1 T).
 - [ ] Full field: load time. The first single race on a track costs about 26 s (AL1; per car calibration 0.4 s, line
-  + profile 1.1 ... 1.5 s, rubber band profiles 1.5 ... 2 s; cached afterwards). Ideas: build the 7 drivers on worker
-  threads, a progress note, cache the profiles on disk.
+  + profile 1.1 ... 1.5 s, rubber band profiles 1.5 ... 2 s; cached afterwards). Owner's plan (2026-12-11): first a
+  loading indicator (progress overlay, loading in steps that let the window draw; after stage B), then as its own step
+  **parallel loading**: the 7 drivers' calibration and profiles are independent, build them on worker threads
+  (WorkerThreadPool) to cut the wait itself. Also possible: cache the profiles on disk.
 - [x] Full field: finish (owner 2026-12-11, the field stood still before CL1's line behind the finished cars): cars past
   the line are no obstacle for an AI before its own line; past the line each AI pulls over to the side with fewer
   finished cars and parks 255 m past the line less 10 m per car on that side (docs/AI_DRIVER.md "Finish (open roads)";
