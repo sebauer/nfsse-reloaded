@@ -97,6 +97,8 @@ a race, 1 ... 16, default 2; as the race setup's "Laps"; free driving has no lap
 finish on circuits"), `--ailines` (debug: the opponents' racing line in green and the path the driver steers to over the next 150 m: cyan on the line, orange passing, yellow alongside (leaving room), red defending, violet on a blocked road (tight gap / gravel / push), magenta while merging back; ai_lines.gd; panel "HUD & debug" → "Show AI lines", with a label under it naming what the opponent does), `--strength=<s>` (the opponent's driving strength, AiDriver.strength, 0.3 ... 1, default
 0.88), `--norubber` (the opponent's rubber band off; default on, also the race setup's "Rubber band" checkbox; the F3
 debug text shows its gap, strength, grip, speed and power factors), `--racesetup` (the "Configure Race…" popup open at startup, for screenshots; modes Time trial, Duel, Single race),
+`--loadsteps` (loads in steps also headless, as in a window; see "Loading" below), `--shotload=<n>` (with `--shot=<png>`:
+save the loading overlay at step n of the startup load, 1 = the first, then quit when the load is done),
 `--hardshadows` (soft shadows off), `--softness=<k>` (shadow blur × k, 0 ... 2, default 1.5), `--sunangle=<deg>` (sun angle for
 the soft shadows, 0 ... 1°, default 0, was 0.39 until 2026-12-05), `--shadowdist=<m>`
 (sun shadow range, 80 ... 500 m, default 500), `--staticprops` (animated props off), `--nocarmat` (car materials off: the game's unlit car), `--noscenery`
@@ -111,6 +113,21 @@ start). `--stand` keeps it standing, `--speed=<km/h>` starts it at that speed, `
 ticks in the air instead (`-1` = right after a landing; gives up after 600 frames). `--brake` brakes fully
 from the start (no throttle) and shoots once the car is below 50 km/h, e.g. `--speed=150 --brake` for
 locked-wheel skid marks.
+
+## Loading
+
+A load (start with `--track` / `--opponent` / `--field` / `--opponents`, the panel's track or variant selector,
+"Configure Race…" → "Start race", the rubber band panel's profile rebuild) runs in steps with a loading overlay
+(loading.gd, main.gd `run_load`): a bar (work done, weighted by each step's cost) and the step: `Track AL1…`,
+`Your car …`, per opponent `Opponent 3/7 Porsche 911: calibration…`, `…: racing line…` (line and speed profile),
+`…: rubber band profile 1/2…` / `2/2…`, `Your car …: calibration…` (the rubber band's comparison), then
+`Opponent k/7 …: model and sound…`. The AI parts are built ahead by a scratch driver (AiDriver.warmer) into the
+caches the opponent's own setup then reads, so the result is the same as a load in one go. Between the steps the
+window draws a frame; cached steps pass without one, and the overlay only shows for a load longer than 0.2 s or a
+step that is not cached. While it runs the scene tree is paused: no physics tick, no input on the car, the panels and
+keys do nothing (a second load request is ignored), the race countdown starts after it. Headless (the verify scripts)
+a load runs in one go as before (`--loadsteps` forces the steps). The work itself is not faster: the first single race
+on a track still costs about 25 s (parallel loading: TODO.md).
 
 ## Back to a PBS file
 

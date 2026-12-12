@@ -399,39 +399,9 @@ func start_here() -> void:
 ## The line and the profiles (cached, see start_here) without touching the car or the driver's state: start_here, and
 ## rebuild_profiles() after a live change of `strength` or the rubber band's profile knobs.
 func _load_profiles() -> void:
-	var key := "%s|%s|%d|%.3f|%s" % [road.track_name, car.car_name, road.count, strength, keep_lane]
+	var key := _profile_key()
 	_bounds()
-	if not _base_cache.has(key):
-		var t0 := Time.get_ticks_usec()
-		var rk := "%s|%d|%s" % [road.track_name, road.count, keep_lane]
-		if not _relax_cache.has(rk):
-			var o0 := _initial_line()
-			_relax(o0, PackedFloat32Array(), LINE_LEVELS)
-			_relax_cache[rk] = o0
-		var o: PackedFloat32Array = (_relax_cache[rk] as PackedFloat32Array).duplicate()
-		_set_line(o)
-		_profile()
-		# hold the line straight over the flights at the profile speed and just after them, then the profile again
-		if air.count(1) > 0:
-			var w := PackedFloat32Array(); w.resize(road.count); w.fill(1.0)
-			for i in road.count:
-				if air[i] != 0:
-					for k in LAND_NODES + 2: w[road.node(i - 1 + k)] = AIR_STIFF
-			var o0 := o.duplicate()
-			var free := PackedByteArray(); free.resize(road.count)
-			for i in road.count:
-				if w[i] > 1.0:
-					for k in range(-30, 31): free[road.node(i + k)] = 1
-			_relax(o, w, [4, 2, 1], free)
-			# check again only the crests whose flights (up to 40 nodes) cross a part of the line that moved
-			var redo := PackedByteArray(); redo.resize(road.count)
-			for i in road.count:
-				if absf(o[i] - o0[i]) > 0.05:
-					for k in 41: redo[road.node(i - k)] = 1
-			_set_line(o)
-			_profile(redo)
-		_base_cache[key] = {"off": o, "vlim": vlim.duplicate(), "air": air.duplicate(), "stop": stop_node,
-			"ms": (Time.get_ticks_usec() - t0) / 1000.0}
+	_build_base(key)
 	var base: Dictionary = _base_cache[key]
 	base_off = base.off
 	build_ms = base.ms
@@ -442,6 +412,45 @@ func _load_profiles() -> void:
 	vmax.resize(road.count)
 	_backward(vlim, vmax)
 	if rubber: _alt_profiles()
+
+## The key of the line and profile in _base_cache (track, car, nodes, strength, keep_lane).
+func _profile_key() -> String:
+	return "%s|%s|%d|%.3f|%s" % [road.track_name, car.car_name, road.count, strength, keep_lane]
+
+## The racing line and the speed profile into _base_cache[key] unless they are there (after _bounds()): the minimum
+## curvature line (_relax_cache, per track), held straight over the flights, and its profile.
+func _build_base(key: String) -> void:
+	if _base_cache.has(key): return
+	var t0 := Time.get_ticks_usec()
+	var rk := "%s|%d|%s" % [road.track_name, road.count, keep_lane]
+	if not _relax_cache.has(rk):
+		var o0 := _initial_line()
+		_relax(o0, PackedFloat32Array(), LINE_LEVELS)
+		_relax_cache[rk] = o0
+	var o: PackedFloat32Array = (_relax_cache[rk] as PackedFloat32Array).duplicate()
+	_set_line(o)
+	_profile()
+	# hold the line straight over the flights at the profile speed and just after them, then the profile again
+	if air.count(1) > 0:
+		var w := PackedFloat32Array(); w.resize(road.count); w.fill(1.0)
+		for i in road.count:
+			if air[i] != 0:
+				for k in LAND_NODES + 2: w[road.node(i - 1 + k)] = AIR_STIFF
+		var o0 := o.duplicate()
+		var free := PackedByteArray(); free.resize(road.count)
+		for i in road.count:
+			if w[i] > 1.0:
+				for k in range(-30, 31): free[road.node(i + k)] = 1
+		_relax(o, w, [4, 2, 1], free)
+		# check again only the crests whose flights (up to 40 nodes) cross a part of the line that moved
+		var redo := PackedByteArray(); redo.resize(road.count)
+		for i in road.count:
+			if absf(o[i] - o0[i]) > 0.05:
+				for k in 41: redo[road.node(i - k)] = 1
+		_set_line(o)
+		_profile(redo)
+	_base_cache[key] = {"off": o, "vlim": vlim.duplicate(), "air": air.duplicate(), "stop": stop_node,
+		"ms": (Time.get_ticks_usec() - t0) / 1000.0}
 
 ## Live change of `strength` or of rb_strength_ahead / rb_grip_behind / rb_power_behind (main.gd's panel): the profiles
 ## again for the new values (cached per value: the first time costs what a load does, AL1 about 1 ... 2 s), the car
@@ -458,26 +467,89 @@ func rebuild_profiles() -> float:
 ## grip_hi, cal_grip, and the top speed with more engine power); cached like the base (the crest check is most of the
 ## cost). Leaves vlim / vmax / air / stop_node for start_here to set.
 func _build_alt(key: String) -> void:
+	_alt_setup()
+	var line_set := false
+	for hi in [false, true]: line_set = _build_alt_one(key, hi, line_set)
+	rb_build_ms = float(_alt_lo.ms) + float(_alt_hi.ms)
+
+## The rubber band profiles' settings: strength_lo, grip_hi, power_hi and vtop_hi (top_speed: a test drive, cached).
+func _alt_setup() -> void:
 	strength_lo = maxf(strength - rb_strength_ahead, 0.3)
 	grip_hi = 1.0 + rb_grip_behind; power_hi = 1.0 + rb_power_behind
 	vtop_hi = top_speed(car.pbs, power_hi)
-	var line_set := false
-	for hi in [false, true]:
-		var s := strength if hi else strength_lo
-		var vt := vtop_hi if hi else 0.0
-		var g := grip_hi if hi else 1.0
-		var k2 := "%s|rb|%.3f|%.2f|%.3f" % [key, s, vt, g]
-		if not _base_cache.has(k2):
-			if not line_set: _set_line(base_off); line_set = true
-			var t0 := Time.get_ticks_usec()
-			var s0 := strength
-			strength = s; _vtop_ov = vt; _lim = cal_grip(car.pbs, g)
-			_profile()
-			strength = s0; _vtop_ov = 0.0; _lim = cal
-			_base_cache[k2] = {"vlim": vlim.duplicate(), "air": air.duplicate(), "ms": (Time.get_ticks_usec() - t0) / 1000.0}
-		if hi: _alt_hi = _base_cache[k2]
-		else: _alt_lo = _base_cache[k2]
-	rb_build_ms = float(_alt_lo.ms) + float(_alt_hi.ms)
+
+## One of the two rubber band profiles (`hi`: behind, else ahead) into _base_cache and _alt_hi / _alt_lo (after
+## _alt_setup). `line_set`: the racing line is set already (else _set_line(base_off) first); returns it for the next.
+func _build_alt_one(key: String, hi: bool, line_set: bool) -> bool:
+	var s := strength if hi else strength_lo
+	var vt := vtop_hi if hi else 0.0
+	var g := grip_hi if hi else 1.0
+	var k2 := "%s|rb|%.3f|%.2f|%.3f" % [key, s, vt, g]
+	if not _base_cache.has(k2):
+		if not line_set: _set_line(base_off); line_set = true
+		var t0 := Time.get_ticks_usec()
+		var s0 := strength
+		strength = s; _vtop_ov = vt; _lim = cal_grip(car.pbs, g)
+		_profile()
+		strength = s0; _vtop_ov = 0.0; _lim = cal
+		_base_cache[k2] = {"vlim": vlim.duplicate(), "air": air.duplicate(), "ms": (Time.get_ticks_usec() - t0) / 1000.0}
+	if hi: _alt_hi = _base_cache[k2]
+	else: _alt_lo = _base_cache[k2]
+	return line_set
+
+# --- loading in steps (main.gd's loading overlay, loading.gd) ---
+
+## The parts warm() builds, as the overlay names them, and their cost when not cached (s, AL1, about: the bar's weights).
+const WARM_PARTS := ["calibration", "racing line", "rubber band profile 1/2", "rubber band profile 2/2"]
+const WARM_COST := [0.4, 1.3, 0.9, 0.9]
+
+var _warm_line_set := false
+
+## A scratch driver for a stepped load: builds the cached parts of setup() + start_here() of car `pbs` on `r` with
+## `strength_` and the rubber band `rubber_` ahead, one part per warm() call (main.gd draws a frame between them); the
+## real driver's setup / start_here then finds every part in the static caches. The same code on the same inputs in
+## the same order as a cold start_here (nothing random), so the same values (verify/race_setup.gd compares them).
+static func warmer(pbs: Dictionary, r: TrackRoad, strength_: float, rubber_: bool) -> AiDriver:
+	var w := AiDriver.new()
+	var c := CarModel.new(); c.load_pbs(pbs)
+	w.car = c; w.road = r; w.strength = clampf(strength_, 0.3, 1.0); w.rubber = rubber_
+	return w
+
+## The parts of this load: calibration and line, with the rubber band its two profiles.
+func warm_count() -> int:
+	return 4 if rubber else 2
+
+## Part `part` is in the caches already (warm() costs nothing).
+func warm_cached(part: int) -> bool:
+	var nm := str(car.pbs.get("_name", "car"))
+	match part:
+		0: return _cal_cache.has(nm)
+		1: return _base_cache.has(_profile_key())
+		2:
+			var s_lo := maxf(strength - rb_strength_ahead, 0.3)
+			return _cal_cache.has("%s|vtop|%.3f" % [nm, 1.0 + rb_power_behind]) \
+				and _base_cache.has("%s|rb|%.3f|%.2f|%.3f" % [_profile_key(), s_lo, 0.0, 1.0])
+		3:
+			var vk := "%s|vtop|%.3f" % [nm, 1.0 + rb_power_behind]
+			if not _cal_cache.has(vk) or not _cal_cache.has("%s|grip|%.3f" % [nm, 1.0 + rb_grip_behind]): return false
+			return _base_cache.has("%s|rb|%.3f|%.2f|%.3f" % [_profile_key(), strength, float(_cal_cache[vk]), 1.0 + rb_grip_behind])
+	return true
+
+## Builds part `part` (in order 0 ... warm_count() - 1): 0 = setup()'s calibration, 1 = _load_profiles' line and
+## profile, 2 / 3 = _build_alt's ahead / behind profile (with their test drives: top speed, grip).
+func warm(part: int) -> void:
+	match part:
+		0: setup(car, road, strength)
+		1:
+			var key := _profile_key()
+			_bounds(); _build_base(key)
+			base_off = (_base_cache[key] as Dictionary).off
+		2: _alt_setup(); _warm_line_set = _build_alt_one(_profile_key(), false, false)
+		3: _build_alt_one(_profile_key(), true, _warm_line_set)
+
+## The car `pbs` is calibrated (calibrate() costs nothing).
+static func calibrated(pbs: Dictionary) -> bool:
+	return _cal_cache.has(str(pbs.get("_name", "car")))
 
 var rb_build_ms := 0.0             # time the two rubber band profiles took when built (ms, cached afterwards)
 

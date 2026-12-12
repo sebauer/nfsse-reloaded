@@ -68,7 +68,7 @@ func _init(main_: Node) -> void:
 	note.modulate.a = 0.7; box.add_child(note)
 	var row := HBoxContainer.new(); row.alignment = BoxContainer.ALIGNMENT_END; box.add_child(row)
 	_button(row, "Cancel", hide)
-	_button(row, "Start race", func() -> void: apply(_selection()); hide())
+	_button(row, "Start race", func() -> void: hide(); main.run_load(apply.bind(_selection())))   # in steps (loading.gd)
 
 func _on_track(i: int) -> void:
 	_fill_variants(i, ""); _update_enabled()
@@ -140,7 +140,9 @@ func _selection() -> Dictionary:
 ## into main.car_files, opponent: car id ("" = time trial), field: a single race (true: the 7 cars other than the
 ## player's, main.field_cars; `opponent` ignored), strength: AiDriver.strength (every opponent), rubber: rubber band on
 ## (default true), defend: the opponents defend (default AiTactics.DEFEND_DEFAULT), laps: circuits' laps (default:
-## main's current)}. Through main's handlers.
+## main's current)}. Through main's handlers. "Start race" runs it as a load in steps (main.run_load, loading.gd: the
+## overlay draws between the track, the player's car and every opponent's parts); called directly (the checks,
+## headless) it runs in one go.
 func apply(sel: Dictionary) -> void:
 	var opp: Opponent = main.opponent
 	var field: bool = sel.get("field", false)
@@ -148,18 +150,27 @@ func apply(sel: Dictionary) -> void:
 		main.set_opponent("", 0.0)                            # not reloaded with the track
 	var ti: int = sel.get("track", main.track_select.selected)
 	var v: String = sel.get("variant", main.variant)
-	if ti != main.track_select.selected or v != main.variant:
-		main.variant = v
-		main.track_select.select(ti); main._on_track_selected(ti)    # also hands the new road to an existing opponent
+	var new_track: bool = ti != main.track_select.selected or v != main.variant
 	var ci: int = sel.get("car", main.car_select.selected)
-	if ci >= 0 and ci != main.car_select.selected:
+	var new_car: bool = ci >= 0 and ci != main.car_select.selected
+	var strength: float = sel.get("strength", STRENGTH_DEFAULT)
+	var rubber: bool = sel.get("rubber", true)
+	# the overlay's plan (a stepped load only): the opponents' cars, their models unless they are kept
+	var ids: Array = main.field_cars(main.car_files[ci].get_basename() if new_car else "") if field else (
+		[sel.opponent] if str(sel.get("opponent", "")) != "" else [])
+	var kept: Array = []
+	for o: Opponent in main.opponents: kept.append(o.car_id)
+	main.load_plan(new_track, new_car, ids, strength, rubber, kept != ids, ti == 0)
+	if new_track:
+		main.variant = v
+		main.track_select.select(ti); await main.track_load(ti)   # also hands the new road to an existing opponent
+	if new_car:
+		await main.loading.step("Your car %s…" % RaceOrder.car_title(main.car_files[ci].get_basename()), main.LOAD_CAR)
 		main.car_select.select(ci); main._on_car_selected(ci)
 	if field:
-		main.set_field(main.field_cars(), sel.get("strength", STRENGTH_DEFAULT), sel.get("rubber", true),
-			sel.get("defend", AiTactics.DEFEND_DEFAULT))
+		await main.set_field(main.field_cars(), strength, rubber, sel.get("defend", AiTactics.DEFEND_DEFAULT))
 	else:
-		main.set_opponent(sel.get("opponent", ""), sel.get("strength", STRENGTH_DEFAULT), sel.get("rubber", true),
-			sel.get("defend", AiTactics.DEFEND_DEFAULT))
+		await main.set_opponent(sel.get("opponent", ""), strength, rubber, sel.get("defend", AiTactics.DEFEND_DEFAULT))
 	if sel.has("laps"): main.set_laps(int(sel.laps))
 	main.set_race(true)                                       # race simulation on: back to the start, countdown
 
