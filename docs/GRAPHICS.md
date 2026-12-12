@@ -794,7 +794,11 @@ sun shadows of the track and of the car itself, ambient, tunnel light) and gives
   `godot --path . res://tools/material_editor.tscn -- --car=DVIPER`): paints the classes by hand on the texture (brush,
   rectangle, flood fill, eyedropper; keys 1 ... 6 for the classes, undo / redo) next to the car drawn with the same
   `CarMesh` materials, lit by the game's `SceneLight` sun and ambient under a plain sky; every stroke re-uploads that
-  texture's class texture (`CarMesh.mat_keys`), and Shift+click on the car paints at the hit texel. The 2D view shows
+  texture's class texture (`CarMesh.mat_keys`), and Shift+click on the car paints at the hit texel. "Highlight
+  texture" (H, `--highlight`) hatches the car's surfaces that use the shown texture in green (a `next_pass` on
+  those materials only; display only, combinable with the class tint T). Two sliders turn the editor's sun (azimuth
+  0 ... 360°, elevation 5 ... 90°, `--sunaz=` / `--sunel=`; "Reset sun" = the default `SUN_ROTATION_DEG`) to check
+  shading and shadows from other angles; this is the preview only. The 2D view shows
   exactly what `class_image` rasterises. Saving (Ctrl+S) bakes every edited texture into one full-resolution `grid` at
   the texture's size (its `regions` are dropped, `default` = its most frequent class); untouched textures and the
   top-level keys stay byte for byte, `source` gets " + editor" once, the result is checked against the editor's

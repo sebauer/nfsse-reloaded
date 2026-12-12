@@ -4,14 +4,15 @@
 ## undo-free state, save) is tools/material_map_edit.gd; this file is the UI.
 ##   Godot --path . res://tools/material_editor.tscn [-- --car=DVIPER]
 ## Left: car and texture pickers, the six classes (keys 1 ... 6), tools (B brush, R rectangle, F flood fill,
-## I eyedropper; Alt+click picks with any tool), brush size, overlay and its opacity, the 3D class tint, save.
+## I eyedropper; Alt+click picks with any tool), brush size, overlay and its opacity, the 3D class tint, the 3D
+## highlight of the shown texture's surfaces (H), the sun's azimuth / elevation (preview only), save.
 ## Middle: the texture, nearest-filtered, with the classes tinted over it; wheel zooms, middle or right drag pans.
 ## Right: the car; left drag orbits, wheel zooms, Shift+left paints at the clicked texel with the current tool.
 ## Ctrl+Z / Ctrl+Y (Ctrl+Shift+Z) undo / redo (UNDO_MAX steps), Ctrl+S saves. Unsaved changes are asked about when
 ## switching the car or quitting.
 ## Test options: --selftest (headless: scripted edits, undo / redo, the 3D class texture; prints PASS / FAIL, never
 ## saves), --shot=<abs png> (save a frame after load and quit), --teststroke (with --shot: a scripted stroke first,
-## not saved), --texture=<key>.
+## not saved), --texture=<key>, --highlight (highlight on), --sunaz=<deg> / --sunel=<deg> (sun azimuth / elevation).
 extends Control
 
 const UNDO_MAX := 100
@@ -20,6 +21,45 @@ const TOOL_NAMES := ["Brush (B)", "Rectangle (R)", "Flood fill (F)", "Eyedropper
 const TOOL_KEYS := [KEY_B, KEY_R, KEY_F, KEY_I]
 const PANEL_W := 270
 const SHOT_FRAMES := 45
+## Highlight of the surfaces that use the shown texture (H): a hatched overlay in a colour none of the six classes
+## has (CarMesh.MAT_PARAMS preview colours), drawn as next_pass of those body materials only; the same wells and alpha
+## cut-out as BODY_LIT_SHADER, pulled 0.2 % towards the camera so it never fights the body's depth.
+const HL_COLOUR := Color(0.55, 1.0, 0.0)
+const HL_SHADER := """
+shader_type spatial;
+render_mode unshaded, cull_back, blend_mix, depth_draw_never, skip_vertex_transform, shadows_disabled;
+const int N = 24;
+uniform sampler2D albedo_tex : source_color, filter_linear_mipmap_anisotropic, repeat_disable;
+uniform int wells = 0;
+uniform vec4 well_a[4];
+uniform float well_top[96];
+uniform vec3 hl_col = vec3(0.55, 1.0, 0.0);
+varying vec3 mpos;
+void vertex() {
+	mpos = VERTEX;
+	VERTEX = (MODELVIEW_MATRIX * vec4(VERTEX, 1.0)).xyz * 0.998;
+	NORMAL = normalize((MODELVIEW_MATRIX * vec4(NORMAL, 0.0)).xyz);
+}
+void fragment() {
+	for (int i = 0; i < wells; i++) {
+		vec4 a = well_a[i];
+		float dz = mpos.z - a.z;
+		if (mpos.x * a.x > a.y && abs(dz) < a.w) {
+			float t = (dz / a.w * 0.5 + 0.5) * float(N - 1);
+			int k = clamp(int(t), 0, N - 2);
+			if (mpos.y < mix(well_top[i * N + k], well_top[i * N + k + 1], t - float(k))) discard;
+		}
+	}
+	if (texture(albedo_tex, UV).a < 0.5) discard;
+	float stripe = step(0.5, fract((FRAGCOORD.x + FRAGCOORD.y) / 14.0));
+	ALBEDO = hl_col;
+	ALPHA = mix(0.35, 0.75, stripe);
+}
+"""
+## Sun preview (azimuth = SceneLight's heading, 0 ... 360; elevation SUN_EL_MIN ... SUN_EL_MAX), start and reset =
+## SceneLight.SUN_ROTATION_DEG. Turns the editor's SceneLight sun only (with its depth bias and the coat's glint).
+const SUN_EL_MIN := 5.0
+const SUN_EL_MAX := 90.0
 
 var ed: MaterialMapEdit
 var cars := PackedStringArray()
@@ -42,6 +82,9 @@ var cls_img := {}                # key -> the Image last uploaded into it (--sel
 var pic_tex: ImageTexture        # the shown picture
 var ov_img: Image
 var ov_tex: ImageTexture
+var highlight_on := false
+var hl_shader: Shader
+var hl_mats := {}                # body ShaderMaterial -> its highlight material (next_pass while its key is shown)
 
 # UI
 var car_pick: OptionButton
@@ -53,6 +96,10 @@ var brush_slider: HSlider
 var info: Label
 var status: Label
 var view: TexView
+var sun_az_label: Label
+var sun_az_slider: HSlider
+var sun_el_label: Label
+var sun_el_slider: HSlider
 var dialog: ConfirmationDialog
 var dialog_save: Button
 var dialog_then := Callable()
@@ -61,6 +108,7 @@ var dialog_then := Callable()
 var vp: SubViewport
 var vp_box: SubViewportContainer
 var world: Node3D
+var scene_light: SceneLight
 var car_root: Node3D
 var car_mesh: CarMesh
 var cam: Camera3D
@@ -78,11 +126,16 @@ func _ready() -> void:
 	var args := OS.get_cmdline_user_args()
 	var want := "DVIPER"
 	var want_tex := ""
+	var sun0 := SceneLight.sun_elev_heading(SceneLight.SUN_ROTATION_DEG)
+	var sun_el := sun0.x; var sun_az := sun0.y
 	for a in args:
+		if a.begins_with("--sunaz="): sun_az = float(a.substr(8))
+		if a.begins_with("--sunel="): sun_el = float(a.substr(8))
 		if a.begins_with("--car="): want = a.substr(6).to_upper()
 		if a.begins_with("--texture="): want_tex = a.substr(10)
 		if a.begins_with("--shot="): shot_path = a.substr(7)
 	test_stroke = "--teststroke" in args
+	highlight_on = "--highlight" in args
 	get_tree().auto_accept_quit = false
 	set_anchors_preset(Control.PRESET_FULL_RECT)
 	CarMesh.materials_on = true
@@ -90,6 +143,7 @@ func _ready() -> void:
 	CarMesh.matview = false
 	_build_ui()
 	_build_3d()
+	_set_sun(sun_az, sun_el)
 	cars = MaterialMapEdit.list_cars()
 	for c in cars:
 		car_pick.add_item(c + ("  (map)" if FileAccess.file_exists("%s/%s.json" % [CarMesh.MAT_DIR, c]) else ""))
@@ -168,6 +222,19 @@ func _build_ui() -> void:
 	box.add_child(os)
 	var tint := CheckBox.new(); tint.text = "3D: tint by class (T)"; tint.name = "tint"
 	tint.toggled.connect(_set_tint); box.add_child(tint)
+	var hl := CheckBox.new(); hl.text = "3D: highlight texture (H)"; hl.name = "highlight"; hl.button_pressed = highlight_on
+	hl.tooltip_text = "Marks the car's surfaces that use the texture shown (hatched green); display only"
+	hl.toggled.connect(_set_highlight); box.add_child(hl)
+	sun_az_label = _label(box, "")
+	sun_az_slider = HSlider.new(); sun_az_slider.min_value = 0.0; sun_az_slider.max_value = 360.0; sun_az_slider.step = 1.0
+	sun_az_slider.value_changed.connect(func(v: float) -> void: _set_sun(v, sun_el_slider.value)); box.add_child(sun_az_slider)
+	sun_el_label = _label(box, "")
+	sun_el_slider = HSlider.new(); sun_el_slider.min_value = SUN_EL_MIN; sun_el_slider.max_value = SUN_EL_MAX; sun_el_slider.step = 1.0
+	sun_el_slider.value_changed.connect(func(v: float) -> void: _set_sun(sun_az_slider.value, v)); box.add_child(sun_el_slider)
+	var sr := Button.new(); sr.text = "Reset sun"; sr.tooltip_text = "The default sun (SceneLight.SUN_ROTATION_DEG); preview only"
+	sr.pressed.connect(func() -> void:
+		var d := SceneLight.sun_elev_heading(SceneLight.SUN_ROTATION_DEG); _set_sun(d.y, d.x))
+	box.add_child(sr)
 	box.add_child(HSeparator.new())
 	var ur := HBoxContainer.new(); box.add_child(ur)
 	var ub := Button.new(); ub.text = "Undo"; ub.pressed.connect(_undo); ub.size_flags_horizontal = Control.SIZE_EXPAND_FILL; ur.add_child(ub)
@@ -176,7 +243,7 @@ func _build_ui() -> void:
 	box.add_child(HSeparator.new())
 	info = _label(box, ""); info.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
 	status = _label(box, ""); status.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
-	var help := _label(box, "2D: wheel zoom, middle / right drag pan.\n3D: left drag orbit, wheel zoom, Shift+left paint.\nAlt+click picks the class.\nCtrl+Z / Ctrl+Y undo / redo.")
+	var help := _label(box, "2D: wheel zoom, middle / right drag pan.\n3D: left drag orbit, wheel zoom, Shift+left paint.\nAlt+click picks the class.\nCtrl+Z / Ctrl+Y undo / redo.\nT class tint, H highlight the texture (3D).")
 	help.add_theme_color_override("font_color", Color(0.65, 0.65, 0.7)); help.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
 	view = TexView.new(); view.ed_ui = self; view.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	view.size_flags_stretch_ratio = 1.0; view.clip_contents = true; view.texture_filter = CanvasItem.TEXTURE_FILTER_NEAREST
@@ -229,6 +296,39 @@ func _set_tint(on: bool) -> void:
 	if car_mesh != null: car_mesh.apply_look()
 	(find_child("tint", true, false) as CheckBox).set_pressed_no_signal(on)
 
+func _set_highlight(on: bool) -> void:
+	highlight_on = on
+	_update_highlight()
+	(find_child("highlight", true, false) as CheckBox).set_pressed_no_signal(on)
+
+## The highlight (HL_SHADER) as next_pass of the body materials of the shown texture, none on all others.
+func _update_highlight() -> void:
+	if car_mesh == null: return
+	for k in car_mesh.mat_keys:
+		for m: ShaderMaterial in car_mesh.mat_keys[k]:
+			m.next_pass = _hl_mat(m) if highlight_on and k == key else null
+
+func _hl_mat(m: ShaderMaterial) -> ShaderMaterial:
+	if hl_mats.has(m): return hl_mats[m]
+	if hl_shader == null: hl_shader = Shader.new(); hl_shader.code = HL_SHADER
+	var h := ShaderMaterial.new(); h.shader = hl_shader
+	for p in ["albedo_tex", "wells", "well_a", "well_top"]: h.set_shader_parameter(p, m.get_shader_parameter(p))
+	h.set_shader_parameter("hl_col", Vector3(HL_COLOUR.r, HL_COLOUR.g, HL_COLOUR.b))
+	hl_mats[m] = h
+	return h
+
+## Turns the editor's sun to azimuth `az` (SceneLight heading) and elevation `el` in degrees (preview only).
+func _set_sun(az: float, el: float) -> void:
+	az = fposmod(az, 360.0); el = clampf(el, SUN_EL_MIN, SUN_EL_MAX)
+	scene_light.sun.rotation_degrees = SceneLight.sun_rot_with(SceneLight.SUN_ROTATION_DEG, el, az)
+	scene_light.sun_bias()
+	scene_light.car_sun()
+	if car_mesh != null: car_mesh.apply_sky()
+	sun_az_slider.set_value_no_signal(az); sun_el_slider.set_value_no_signal(el)
+	var d := SceneLight.sun_elev_heading(SceneLight.SUN_ROTATION_DEG)
+	sun_az_label.text = "Sun azimuth %.0f° (default %.0f°)" % [az, d.y]
+	sun_el_label.text = "Sun elevation %.0f° (default %.0f°)" % [el, d.x]
+
 func _unhandled_key_input(ev: InputEvent) -> void:
 	var k := ev as InputEventKey
 	if k == null or not k.pressed or (k.echo and not k.ctrl_pressed): return
@@ -246,6 +346,7 @@ func _unhandled_key_input(ev: InputEvent) -> void:
 	elif k.keycode == KEY_O:
 		var o := find_child("overlay", true, false) as CheckBox; o.button_pressed = not o.button_pressed
 	elif k.keycode == KEY_T: _set_tint(not CarMesh.matview)
+	elif k.keycode == KEY_H: _set_highlight(not highlight_on)
 	else: return
 	get_viewport().set_input_as_handled()
 
@@ -274,7 +375,7 @@ func _on_car_picked(i: int) -> void:
 
 func _load_car(c: String) -> void:
 	ed = MaterialMapEdit.open(c)
-	undo.clear(); redo.clear(); stroke_before = PackedByteArray(); cls_tex.clear(); cls_img.clear()
+	undo.clear(); redo.clear(); stroke_before = PackedByteArray(); cls_tex.clear(); cls_img.clear(); hl_mats.clear()
 	car_pick.select(cars.find(c))
 	tex_pick.clear()
 	for k in ed.keys: tex_pick.add_item("%s  %d × %d" % [k, ed.sizes[k].x, ed.sizes[k].y])
@@ -291,6 +392,7 @@ func _show_texture(k: String) -> void:
 	tex_pick.select(ed.keys.find(k))
 	pic_tex = ImageTexture.create_from_image(ed.images[k])
 	_rebuild_overlay()
+	_update_highlight()
 	view.fit()
 	_update_labels()
 
@@ -437,7 +539,7 @@ func _build_3d() -> void:
 	e.background_mode = Environment.BG_SKY
 	var sky := Sky.new(); sky.sky_material = ProceduralSkyMaterial.new(); e.sky = sky    # as main.gd's test ground
 	we.environment = e; world.add_child(we)
-	var sl := SceneLight.new(); sl.name = "scene_light"; world.add_child(sl)
+	var sl := SceneLight.new(); sl.name = "scene_light"; world.add_child(sl); scene_light = sl
 	sl.build(e)                          # the game's light: ambient, tonemapping, the sun and the coat's sun glint
 	var ground := MeshInstance3D.new(); var pm := PlaneMesh.new(); pm.size = Vector2(60, 60); ground.mesh = pm
 	var gm := StandardMaterial3D.new(); gm.albedo_color = Color(0.32, 0.32, 0.34); ground.material_override = gm
