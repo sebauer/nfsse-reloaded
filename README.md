@@ -41,6 +41,7 @@ float port of the original car physics, and draws them with modern lighting, sha
 - **Modern racing AI:** modern AI to allow for more competitive racing against the opponents; in a single race all seven opponents read each other's plans, pass, follow and hold their line against each other as well as against you.
 - **Modernized physics:** modernized physics based on Godot's physics engine. While keeping the overall feel of NFSSE, the modern physics allow for more realistic behavior in car-to-car contacts and close racing.
 - **Look behind:** players can now look behind in cockpit and follow cam.
+- **Particle effects:** sliding tires leave trails of smoke, and every car throws up dust and small stones on gravel shoulders and a white powder spray in the snow, all driven by the original physics state and shown for every car in the race.
 
 Details on what is original behaviour and what is added: [docs/GRAPHICS.md](docs/GRAPHICS.md),
 [docs/PORT_STATUS.md](docs/PORT_STATUS.md); all lighting knobs: [docs/LIGHTING.md](docs/LIGHTING.md); the sound and its knobs:

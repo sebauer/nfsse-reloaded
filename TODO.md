@@ -642,9 +642,15 @@ static reading, not checked by emulation or in the game.
 
 ## Modernisation (beyond the original)
 
-- [ ] Particle effects: dust and stones on gravel/shoulder, tyre smoke when sliding, maybe sparks on wall
-  contact. Driven by the ported state (surface, slide amounts `+0x405/+0x409`, wall hits), so they match the
-  physics.
+- [x] DONE 2026-12-12 (particles.gd, `verify/particles.gd`, docs/GRAPHICS.md "Particle effects"; panel checkbox,
+  `--noparticles`) Particle effects: tyre smoke while an axle skids (the skid mark condition, amount from the slide
+  amount `+0x405/+0x409` and the speed), dust and small stones behind the rear wheels on a shoulder (colour per track),
+  white powder spray on snow (AL3: found by the terrain texture beside the road, the surface table has no snow), for
+  every car of the race. To check in the game: look and amounts, fog / tunnels / cockpit view.
+- [ ] Sparks on wall contact (and car-to-car scrapes): particles.gd has the emitters; driven by the wall hits
+  (`wall_hit_peak`, `wall_side`) and CarCollision events.
+- [ ] The game's crash smoke (not ported): a crashed view car smokes from the CFM point `smok` once it is below 8 m/s
+  (toolkit docs/EXE.md "Crash mode", static reading); could become a CarParticles effect.
 
 - [x] Gamepad rumble (rumble.gd, `verify/rumble.gd`, docs/SETUP.md "Gamepad rumble"): wall, car-to-car and roadside
   object hits kick the strong motor (instant attack, exponential decay, a shape per kind, a rebound pulse on hard hits),

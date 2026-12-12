@@ -988,3 +988,75 @@ Auto / On / Off. Brake lights glow strongly on every track.
 
 Traffic and cop models in `cars/model` are not drawn yet (no opponents / traffic, no material maps). Every knob,
 the beam pattern and the budget: docs/LIGHTING.md 1.8 and 2.6; check: `verify/car_lights.gd` (and `-- --track=TR4`).
+
+## Particle effects
+
+Reloaded only (the game draws no tyre smoke, dust or spray, only smoke after a crash; 2026-12-12, to be checked by the author in the game):
+`particles.gd` (`CarParticles`), one node in main.gd (`fx`) for every car of the race, called after the body is placed
+like the skid marks (player key `"player"`, opponents `Opponent.skid_key`). Panel "Scenery & rendering": "Particle
+effects"; `--noparticles` starts with them off. Check: `verify/particles.gd --check`.
+
+**What drives them** (read only; car_model.gd is unchanged):
+- **Tyre smoke:** per wheel of an axle with the skid mark condition (`skid_f` / `skid_r`, `0x671dc`: slide amount
+  `+0x405` / `+0x409` ≥ 60 with axle flag 1 or 2), on the tarmac only. Rate = lerp(`SMOKE_BASE`, 1, slide share) ×
+  speed share, slide share = (slide − 60) / (`SMOKE_SLIDE_FULL` − 60), speed share from `SMOKE_V_MIN` to `SMOKE_V_FULL`.
+- **Dust and stones:** per rear wheel whose contact point lies beyond the verge of the car's node on a side with a
+  shoulder surface (`surface_l` / `surface_r` ≠ 0; the same test as `CarModel._road_edges`, but per wheel, so one wheel
+  on the gravel already throws dust). Dust rate = speed share (`DUST_V_MIN` ... `DUST_V_FULL`) + `DUST_SLIDE_BOOST` ×
+  slide share; stones from `GRIT_V_MIN` to `GRIT_V_FULL`. A wheel on the shoulder never smokes.
+- **Snow spray:** instead of dust and stones where that shoulder is snow. The surface table has no snow entry (AL3's
+  shoulder entries are a low-grip gravel, toolkit docs/EXE.md "Surface table"; every AL track's shoulder uses
+  entry 2), so snow is read from the drawn ground: the terrain strip right beside the road (glb mesh
+  `terrain_chunk_<chunk>_3_<material>` left, `_6_` right, toolkit `track_glb.py`) carries one of the track's
+  `SNOW_TEXTURES`. Found by measuring those strips' textures on all 17 tracks (share of bright, unsaturated texels):
+  only AL3's `background/1/B000` (snow on grass, 958 of AL3's shoulder strips, 479 chunks) is snow; AL2's snow from
+  segment 1800 lies further out (its shoulder strip is grass), the other bright strips are walls, kerbs and concrete
+  (CL1 `10/B000`, TR6 `01B0`). Rate as dust with `SNOW_V_MIN` / `SNOW_V_FULL`.
+- Nothing in the air (`on_ground` false) or in a crash; a car that moved more than `JUMP` m in one frame (reset,
+  restart) emits nothing that frame.
+
+**How they are drawn:** per car and wheel up to four GPUParticles3D (smoke, dust, stones, snow), built on first use, in
+world space (`local_coords` off), simulated every drawn frame (`fixed_fps` 0), placed at the skid marks' contact
+points (`SkidMarks.wheels`) plus `LIFT` (smoke 0.12 m; loose ground 0.35 m, because the drawn terrain beside the road
+lies up to 0.3 m off the physics' road plane) and `BACK` m behind the tyre for the loose ground. A puff starts with a
+share of the car's velocity (`SMOKE_INHERIT`, `DUST_INHERIT`; stones 0.8) and loses `SMOKE_DRAG` / `DUST_DRAG` m/s
+per second, so it trails the car and falls back instead of vanishing behind the chase camera at once. Emitters are
+moved every frame, also while idle (the inherited velocity comes from the emitter's motion). Billboard quads with own
+procedural textures (a 64 px noise puff, a 16 px stone), lit (dark in tunnels and at night), fogged, `BACKLIGHT` for
+light from behind, Lambert wrap, a soft edge against the ground (`SOFT_EDGE`, proximity fade) and faded out near the
+camera (`NEAR_FADE`: so in the cockpit view a puff never sits on the windscreen). Particles at most: per wheel 56
+smoke, 48 dust, 20 stones, 72 snow (scaled by the rate), so 8 cars stay well under 2000 live particles.
+
+| Knob (particles.gd) | Default | Effect |
+|---|---|---|
+| `SMOKE_SLIDE_FULL` | 150 | slide amount for full smoke (skids start at `CarModel.SKID_MIN` 60) |
+| `SMOKE_BASE` | 0.35 | smoke share at the skid threshold |
+| `SMOKE_V_MIN` / `SMOKE_V_FULL` | 3 / 25 m/s | no smoke below, full smoke from |
+| `SMOKE_AMOUNT`, `SMOKE_LIFE` | 56, 2.2 s | particles per wheel alive at full rate, life |
+| `SMOKE_SIZE`, `SMOKE_GROW` | 2.2 m, 2 | quad size at the end of the life, spawned at size / grow |
+| `SMOKE_INHERIT`, `SMOKE_DRAG` | 0.7, 8 m/s² | share of the car's velocity at the start, slowing |
+| `SMOKE_ALPHA`, `SMOKE_COLOR` | 0.7, 0.95 grey | peak opacity (fade in over 3 % of the life, out from 40 %), colour |
+| `DUST_V_MIN` / `DUST_V_FULL` | 2 / 35 m/s | dust from, full at |
+| `DUST_SLIDE_BOOST` | 0.5 | added at the full slide amount (sliding over gravel throws more) |
+| `DUST_AMOUNT`, `DUST_LIFE`, `DUST_SIZE`, `DUST_GROW`, `DUST_ALPHA` | 48, 1.8 s, 2 m, 2.2, 0.6 | as smoke |
+| `DUST_SPEED` | 2 ... 5 m/s | thrown backwards and up from the tyre (35° spread) |
+| `DUST_INHERIT`, `DUST_DRAG` | 0.6, 7 m/s² | dust and snow |
+| `GRIT_V_MIN` / `GRIT_V_FULL` | 6 / 40 m/s | stones from, full at |
+| `GRIT_AMOUNT`, `GRIT_LIFE`, `GRIT_SIZE`, `GRIT_SPEED` | 20, 0.9 s, 7 cm, 4 ... 9 m/s | stones (gravity 9.8, no drag) |
+| `GRIT_DARK` | 0.45 | stone colour = dust colour × this |
+| `SNOW_V_MIN` / `SNOW_V_FULL` | 2 / 20 m/s | snow spray from, full at |
+| `SNOW_AMOUNT`, `SNOW_LIFE`, `SNOW_SIZE`, `SNOW_GROW`, `SNOW_ALPHA` | 72, 1.5 s, 1.8 m, 2.4, 0.8 | as smoke |
+| `SNOW_SPEED`, `SNOW_COLOR` | 3 ... 7.5 m/s, (0.95, 0.97, 1) | thrown back and up (40° spread), colour |
+| `DUST_DEFAULT`, `DUST_COLORS` | grey (0.74, 0.72, 0.68); TR1 / TR5 rust, TR6 pale sand, CL* dry earth | dust colour per track (full name, then the two-letter prefix) |
+| `SNOW_TEXTURES` | AL3: `background/1/B000` | terrain materials beside the road that are snow |
+| `NEAR_FADE` | 0.4 ... 2.5 m | invisible at, full from this distance to the camera |
+| `SOFT_EDGE` | 0.3 m | proximity fade against the ground |
+| `LIFT`, `BACK` | 0.12 / 0.35 m, 0.3 m | spawn height (smoke / loose ground), behind the tyre |
+| `BACKLIGHT` | 0.6 | light through a puff from behind |
+| `JUMP` | 5 m | a car moving further in one frame emits nothing that frame |
+
+Not done: sparks on wall contact (TODO.md); the game's own crash smoke (a crashed view car smokes from its CFM point
+`smok` once it has slowed below 8 m/s, toolkit docs/EXE.md "Crash mode"; no engine smoke while driving); smoke
+from wheelspin without a skid (burnouts: the skid condition is the game's), a wet / water spray. Looked at in three
+screenshots (slide on AL1, dust on the AL1 shoulder, snow on AL3); fog, tunnels and the cockpit view only by design
+(lit and fogged material, near fade), not looked at.
