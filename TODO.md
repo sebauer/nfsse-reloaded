@@ -469,6 +469,13 @@ static reading, not checked by emulation or in the game.
   and its equal-power pan put a centred voice at -3 dB. Fixed in the output stage (own distance law, +3.01 dB pan law
   on SFX, voices centred on the driver's ear); measured with the movie writer against main e97f5aa: cockpit
   -17.2 / -17.4 dB mean, chase far -22.0 / -21.5 dB (docs/SOUND.md section 3 "Output stage"). Open: **by ear**.
+- [x] Listener on the player's car and headroom (the owner, 2026-12-11: a car right behind was far too loud in the
+  chase views; the audio clipped with many opponents): an `AudioListener3D` at the driver's head with the camera's
+  orientation and the car's Doppler, the player's own voices shifted by listener - camera so they keep the camera's
+  mix exactly; a compressor on a new Opponents bus (the opponents' sum, the player's buses bypass it) and a hard
+  limiter last on Master (docs/SOUND.md "Listener", section 2 "Headroom"; `verify/sound_levels.gd`, levels estimated:
+  headless has no mixer). Open: **by ear** (compressor threshold / ratio, whether the duel's near opponent should sit
+  lower: with main's `OPP_MAX_DB` cap it reaches the limiter at the grid by the estimate).
 - [x] Tyre squeal pan: the EXE negates `+0x411` (`0x7fd21`), `SKID_PAN_SIGN` = -1; the old `verify/emu/sound.py` agreed.
   Reloaded: the cockpit front squeal voice moves to that side (`FRONT_SIDE_M`).
 - [x] Landing sound (the author, 2026-12-03: no crash sound after a big landing). The game has a single cue: slot 37
@@ -495,10 +502,9 @@ static reading, not checked by emulation or in the game.
   tyres are done Reloaded-style (2026-12-09, `car_sound.gd` as an opponent: the car's own bank as the player's, 3D
   with Doppler; docs/PORT_STATUS.md "Sound"), its crash sounds and horn too (wall, roadside object, landing,
   crash-mode impacts from its own tick flags, the player's slots; a one-shot pool); every opponent of the full field
-  has its own set (2026-12-11). Open: tune by ear in the game (docs/SOUND.md section 6, the Opponent sliders; main's
-  5e7c3de "carry further with distance", made for the old `opponent_sound.gd` before the merge, was not carried over:
-  the new distance law is shared with the player's car; whether far opponents need to carry further is part of the
-  tuning); traffic.
+  has its own set (2026-12-11); main's 5e7c3de distance tuning ("carry further with distance", made for the old
+  `opponent_sound.gd`) carried over to the opponents' voices (2026-12-11, docs/SOUND.md "Opponents' distance law").
+  Open: tune by ear in the game (docs/SOUND.md section 6, the Opponent sliders); traffic.
 - [ ] Sound of the bonus car TRAFC is rendered very oddly (the author, 2026-12-04; the bonus car, NOT the traffic vehicles): check how its engine sound is played (BNK/bank, pitch, volume, rpm mapping, slots/voices) against the EXE and the other cars, and fix.
 - [x] AL3: the sound for driving through the snow at the roadside is missing (the author, 2026-12-07). Cause: the AL3
   branch of `0x3f364` never writes the traction flag of surface entry 2 (all snow nodes use it); the table is BSS, so
