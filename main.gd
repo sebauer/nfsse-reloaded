@@ -442,6 +442,8 @@ func _load_end() -> void:
 	load_finished.emit()
 	if loading.stepping and loading.steps > 0:
 		print("Loading: %d ms, %d steps, %d frames drawn" % [load_ms, loading.steps, loading.yields])
+	if AiCache.hits + AiCache.writes + AiCache.bad > 0:
+		print("AI cache: %d entries read, %d written, %d ignored (so far; %s)" % [AiCache.hits, AiCache.writes, AiCache.bad, AiCache.root])
 	if loading.shot_taken: get_tree().quit()
 
 ## A car's PBS JSON from cars/ ({} if there is none).
@@ -1657,6 +1659,15 @@ func _add_rubber_controls(box: VBoxContainer) -> void:
 		AiDriver.rb_reset(); _rb_set("strength", AiDriver.STRENGTH_DEFAULT)
 		_sync_rubber_panel(); _rb_rebuild())
 	row.add_child(reset)
+	# the AI's precomputed data on disk (ai_cache.gd, user://cache/ai): deleted with the in-memory caches; the next
+	# load computes them again (an opponent on the road keeps what it holds)
+	var clear := Button.new(); clear.text = "Clear AI cache"; clear.focus_mode = Control.FOCUS_NONE
+	clear.tooltip_text = "Delete the AI's precomputed calibration, racing lines and profiles (%s)%s" % [
+		AiCache.root, "" if AiCache.enabled else "; disk cache off (--noaicache)"]
+	clear.pressed.connect(func() -> void:
+		var n := AiCache.clear(); AiDriver.clear_caches()
+		_rb_status("AI cache cleared: %d files deleted" % n))
+	row.add_child(clear)
 	rb_status = Label.new(); rb_status.add_theme_font_size_override("font_size", 12)
 	rb_status.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART; box.add_child(rb_status)
 	_sync_rubber_panel()

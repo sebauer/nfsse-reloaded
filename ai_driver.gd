@@ -254,6 +254,7 @@ static func rb_reset() -> void:
 	rb_dead = RB_DEAD; rb_full = RB_FULL; rb_tau = RB_TAU; rb_strength_ahead = RB_STRENGTH_AHEAD
 	rb_speed_ahead = RB_SPEED_AHEAD; rb_grip_behind = RB_GRIP_BEHIND; rb_power_behind = RB_POWER_BEHIND
 
+# The static caches below are also kept on disk (ai_cache.gd: user://cache/ai, read before computing, written after)
 static var _cal_cache := {}        # car name -> calibration
 static var _base_cache := {}       # track|car|nodes|strength|keep_lane -> racing line and profile
 static var _relax_cache := {}      # track|nodes|keep_lane -> the minimum curvature line before the flights (no car in it:
@@ -420,13 +421,21 @@ func _profile_key() -> String:
 ## The racing line and the speed profile into _base_cache[key] unless they are there (after _bounds()): the minimum
 ## curvature line (_relax_cache, per track), held straight over the flights, and its profile.
 func _build_base(key: String) -> void:
-	if _base_cache.has(key): return
+	if _base_has(key): return
 	var t0 := Time.get_ticks_usec()
+	# the profile's first backward pass reads the flights (`air`) left by the last profile built: start from none, as a
+	# fresh driver does, so the entry does not depend on what was built before it (the disk cache keeps it)
+	air = PackedByteArray()
 	var rk := "%s|%d|%s" % [road.track_name, road.count, keep_lane]
 	if not _relax_cache.has(rk):
-		var o0 := _initial_line()
-		_relax(o0, PackedFloat32Array(), LINE_LEVELS)
-		_relax_cache[rk] = o0
+		var rp := [AiCache.road_hash(road), keep_lane] if AiCache.active() else []
+		var od: Variant = AiCache.fetch("relax", rp, TYPE_PACKED_FLOAT32_ARRAY) if not rp.is_empty() else null
+		if od != null: _relax_cache[rk] = od
+		else:
+			var o0 := _initial_line()
+			_relax(o0, PackedFloat32Array(), LINE_LEVELS)
+			_relax_cache[rk] = o0
+			if not rp.is_empty(): AiCache.store("relax", rp, o0)
 	var o: PackedFloat32Array = (_relax_cache[rk] as PackedFloat32Array).duplicate()
 	_set_line(o)
 	_profile()
@@ -451,6 +460,46 @@ func _build_base(key: String) -> void:
 		_profile(redo)
 	_base_cache[key] = {"off": o, "vlim": vlim.duplicate(), "air": air.duplicate(), "stop": stop_node,
 		"ms": (Time.get_ticks_usec() - t0) / 1000.0}
+	if AiCache.active(): AiCache.store("base", _disk_parts(), _base_cache[key])
+
+# --- disk cache (ai_cache.gd): every static cache entry is read from disk before it is computed and written after ---
+
+## The inputs of this driver's line and profile for the disk key: the road data, the car's PBS, strength and keep_lane
+## (exact values; the in-memory keys round them).
+func _disk_parts() -> Array:
+	return [AiCache.road_hash(road), AiCache.pbs_hash(car.pbs), strength, keep_lane]
+
+## The line and profile `key` (_profile_key) is in _base_cache, from disk if it was not.
+func _base_has(key: String) -> bool:
+	if _base_cache.has(key): return true
+	if not AiCache.active(): return false
+	var v: Variant = AiCache.fetch("base", _disk_parts(), TYPE_DICTIONARY)
+	if v == null: return false
+	_base_cache[key] = v
+	return true
+
+## The rubber band profile `k2` (_build_alt_one: strength s, top speed vt, grip g) is in _base_cache, from disk if not.
+func _rb_has(k2: String, s: float, vt: float, g: float) -> bool:
+	if _base_cache.has(k2): return true
+	if not AiCache.active(): return false
+	var v: Variant = AiCache.fetch("rb", _disk_parts() + [s, vt, g], TYPE_DICTIONARY)
+	if v == null: return false
+	_base_cache[k2] = v
+	return true
+
+## _cal_cache[key] (calibration `kind` of the car `pbs` with the values `params`), from disk if it was not there;
+## null if neither has it.
+static func _cal_get(key: String, kind: String, pbs: Dictionary, params: Array, type: int) -> Variant:
+	if _cal_cache.has(key): return _cal_cache[key]
+	if not AiCache.active(): return null
+	var v: Variant = AiCache.fetch(kind, [AiCache.pbs_hash(pbs)] + params, type)
+	if v != null: _cal_cache[key] = v
+	return v
+
+## The in-memory caches emptied (main.gd's "Clear AI cache", with AiCache.clear()): the next load computes or reads
+## again. Running drivers keep what they hold.
+static func clear_caches() -> void:
+	_cal_cache = {}; _base_cache = {}; _relax_cache = {}
 
 ## Live change of `strength` or of rb_strength_ahead / rb_grip_behind / rb_power_behind (main.gd's panel): the profiles
 ## again for the new values (cached per value: the first time costs what a load does, AL1 about 1 ... 2 s), the car
@@ -485,14 +534,18 @@ func _build_alt_one(key: String, hi: bool, line_set: bool) -> bool:
 	var vt := vtop_hi if hi else 0.0
 	var g := grip_hi if hi else 1.0
 	var k2 := "%s|rb|%.3f|%.2f|%.3f" % [key, s, vt, g]
-	if not _base_cache.has(k2):
+	if not _rb_has(k2, s, vt, g):
 		if not line_set: _set_line(base_off); line_set = true
 		var t0 := Time.get_ticks_usec()
 		var s0 := strength
 		strength = s; _vtop_ov = vt; _lim = cal_grip(car.pbs, g)
+		# the flights left by the profile built just before it in a cold load (ahead: the base's, behind: the ahead
+		# one's; _profile's first backward pass reads them), also when that one came from a cache: the same values
+		air = ((_alt_lo if hi else _base_cache[key]) as Dictionary).air.duplicate()
 		_profile()
 		strength = s0; _vtop_ov = 0.0; _lim = cal
 		_base_cache[k2] = {"vlim": vlim.duplicate(), "air": air.duplicate(), "ms": (Time.get_ticks_usec() - t0) / 1000.0}
+		if AiCache.active(): AiCache.store("rb", _disk_parts() + [s, vt, g], _base_cache[k2])
 	if hi: _alt_hi = _base_cache[k2]
 	else: _alt_lo = _base_cache[k2]
 	return line_set
@@ -523,16 +576,18 @@ func warm_count() -> int:
 func warm_cached(part: int) -> bool:
 	var nm := str(car.pbs.get("_name", "car"))
 	match part:
-		0: return _cal_cache.has(nm)
-		1: return _base_cache.has(_profile_key())
+		0: return calibrated(car.pbs)
+		1: return _base_has(_profile_key())
 		2:
 			var s_lo := maxf(strength - rb_strength_ahead, 0.3)
-			return _cal_cache.has("%s|vtop|%.3f" % [nm, 1.0 + rb_power_behind]) \
-				and _base_cache.has("%s|rb|%.3f|%.2f|%.3f" % [_profile_key(), s_lo, 0.0, 1.0])
+			return _vtop_cached(car.pbs, 1.0 + rb_power_behind) \
+				and _rb_has("%s|rb|%.3f|%.2f|%.3f" % [_profile_key(), s_lo, 0.0, 1.0], s_lo, 0.0, 1.0)
 		3:
-			var vk := "%s|vtop|%.3f" % [nm, 1.0 + rb_power_behind]
-			if not _cal_cache.has(vk) or not _cal_cache.has("%s|grip|%.3f" % [nm, 1.0 + rb_grip_behind]): return false
-			return _base_cache.has("%s|rb|%.3f|%.2f|%.3f" % [_profile_key(), strength, float(_cal_cache[vk]), 1.0 + rb_grip_behind])
+			var ps := 1.0 + rb_power_behind; var g := 1.0 + rb_grip_behind
+			var vk := "%s|vtop|%.3f" % [nm, ps]
+			if not _vtop_cached(car.pbs, ps) or not calibrated(car.pbs) or _cal_get("%s|grip|%.3f" % [nm, g], "grip", car.pbs, [g], TYPE_DICTIONARY) == null: return false
+			var vt := float(_cal_cache[vk])
+			return _rb_has("%s|rb|%.3f|%.2f|%.3f" % [_profile_key(), strength, vt, g], strength, vt, g)
 	return true
 
 ## Builds part `part` (in order 0 ... warm_count() - 1): 0 = setup()'s calibration, 1 = _load_profiles' line and
@@ -549,7 +604,11 @@ func warm(part: int) -> void:
 
 ## The car `pbs` is calibrated (calibrate() costs nothing).
 static func calibrated(pbs: Dictionary) -> bool:
-	return _cal_cache.has(str(pbs.get("_name", "car")))
+	return _cal_get(str(pbs.get("_name", "car")), "cal", pbs, [], TYPE_DICTIONARY) != null
+
+## The top speed with power_scale ps is cached (memory or disk).
+static func _vtop_cached(pbs: Dictionary, ps: float) -> bool:
+	return _cal_get("%s|vtop|%.3f" % [str(pbs.get("_name", "car")), ps], "vtop", pbs, [ps], TYPE_FLOAT) != null
 
 var rb_build_ms := 0.0             # time the two rubber band profiles took when built (ms, cached afterwards)
 
@@ -577,7 +636,8 @@ static func cal_grip(pbs: Dictionary, g: float) -> Dictionary:
 	var base := calibrate(pbs)
 	if g == 1.0: return base
 	var key := "%s|grip|%.3f" % [str(pbs.get("_name", "car")), g]
-	if _cal_cache.has(key): return _cal_cache[key]
+	var hit: Variant = _cal_get(key, "grip", pbs, [g], TYPE_DICTIONARY)
+	if hit != null: return hit
 	var c := _test_car(pbs, g)
 	var vtop := 0.0; var same := 0
 	for _t in 30 * 90:
@@ -597,12 +657,14 @@ static func cal_grip(pbs: Dictionary, g: float) -> Dictionary:
 		br.append(float(base.brake[i]) * clampf(rb, lo, hi))
 	var out := {"lat": lat, "brake": br}
 	_cal_cache[key] = out
+	AiCache.store("grip", [AiCache.pbs_hash(pbs), g], out)
 	return out
 
 ## Top speed on the flat with CarModel.power_scale = ps (cached per car).
 static func top_speed(pbs: Dictionary, ps: float) -> float:
 	var key := "%s|vtop|%.3f" % [str(pbs.get("_name", "car")), ps]
-	if _cal_cache.has(key): return _cal_cache[key]
+	var hit: Variant = _cal_get(key, "vtop", pbs, [ps], TYPE_FLOAT)
+	if hit != null: return hit
 	var c := _test_car(pbs)
 	c.power_scale = ps
 	var vtop := 0.0; var same := 0
@@ -612,6 +674,7 @@ static func top_speed(pbs: Dictionary, ps: float) -> float:
 		else: same += 1
 		if same > 60: break
 	_cal_cache[key] = vtop
+	AiCache.store("vtop", [AiCache.pbs_hash(pbs), ps], vtop)
 	return vtop
 
 var build_ms := 0.0                # time the cached line + profile took (ms; 0 = this driver did not build them)
@@ -2235,7 +2298,8 @@ func _place_free(seg: int) -> bool:
 ## brake pedal BRAKE_MAX, vtop = top speed reached on the flat.
 static func calibrate(pbs: Dictionary) -> Dictionary:
 	var key: String = str(pbs.get("_name", "car"))
-	if _cal_cache.has(key): return _cal_cache[key]
+	var hit: Variant = _cal_get(key, "cal", pbs, [], TYPE_DICTIONARY)
+	if hit != null: return hit
 	var c := _test_car(pbs)
 	# acceleration run to the top speed (time to PERF_V: the rubber band's performance comparison), then the brake run
 	var vtop := 0.0; var same := 0; var t_acc := -1.0
@@ -2290,6 +2354,7 @@ static func calibrate(pbs: Dictionary) -> Dictionary:
 		"gain_lo": _gain_test(pbs, GAIN_LO_V)}
 	_launch_cal(pbs, r)
 	_cal_cache[key] = r
+	AiCache.store("cal", [AiCache.pbs_hash(pbs)], r)
 	return r
 
 ## The launch through the driver interface (stand in N with the throttle pedal p, set_selector(3), throttle 255): the

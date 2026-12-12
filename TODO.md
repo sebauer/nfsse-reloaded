@@ -412,7 +412,14 @@ static reading, not checked by emulation or in the game.
   + profile 1.1 ... 1.5 s, rubber band profiles 1.5 ... 2 s; cached afterwards). Owner's plan (2026-12-11): first a
   loading indicator (progress overlay, loading in steps that let the window draw; after stage B; **done** 2026-12-11:
   loading.gd, main.gd run_load, docs/SETUP.md "Loading"), then as its own step **parallel loading**: the 7 drivers' calibration and profiles are independent, build them on worker threads
-  (WorkerThreadPool) to cut the wait itself. Also possible: cache the profiles on disk.
+  (WorkerThreadPool) to cut the wait itself. Disk cache **done** 2026-12-11 (option 1): every calibration, line and
+  profile is kept in `user://cache/ai` (ai_cache.gd, keyed by inputs + code hash; AL1 full field 25.7 s cold, 1.0 s
+  from disk; `verify/ai_cache.gd`; docs/AI_DRIVER.md "Disk cache").
+- [ ] Full field: precompute the AI data in the builder (option 2, owner 2026-12-11; relevant for a release): a headless
+  Godot pass (from build_assets.py) over all tracks × variants × 8 cars at the default settings fills the disk cache
+  (ai_cache.gd), so even the first race loads fast; non-default settings (strength, rubber band knobs) still compute
+  live. Shipped as files the game copies or reads as a second, read-only cache root; the code hash must match the
+  shipped scripts (export: `.gdc`). Belongs with "Precompute cache" (Release section).
 - [x] Full field: finish (owner 2026-12-11, the field stood still before CL1's line behind the finished cars): cars past
   the line are no obstacle for an AI before its own line; past the line each AI pulls over to the side with fewer
   finished cars and parks 255 m past the line less 10 m per car on that side (docs/AI_DRIVER.md "Finish (open roads)";
@@ -914,7 +921,8 @@ makes the assets once from their own CD/install. Plan, smallest steps first:
 - [ ] **Setup screen in the game.** No second app: when the data is missing, Godot shows a setup screen instead
   of the menu (`FileDialog`: ISO or game folder), runs the packaged builder via `OS.execute_with_pipe` with a
   progress display, writes to the data folder, then continues.
-- [ ] **Precompute cache (only if load time or FPS got worse).** After the builder, a "preparing tracks" pass over
+- [ ] **Precompute cache (only if load time or FPS got worse).** (The AI's data: see "Full field: precompute the AI
+  data in the builder".) After the builder, a "preparing tracks" pass over
   all tracks: glb -> `ImporterMesh` -> `generate_lods()`, `create_shadow_mesh()`, compressed `get_mesh()` ->
   `PackedScene.pack()` -> `ResourceSaver.save("user://cache/<T>.scn")`; later loads read only the .scn. Cache the
   raw geometry only (materials, variants, `TrackMaterial.apply_to` stay per load, or code changes would leave
