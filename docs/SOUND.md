@@ -75,7 +75,8 @@ and start, player at full throttle from the green light:
 | full field, chase far | -8.6 / +2.3 dB | 0 dB | -4.7 / +3.7 dBFS |
 | full field, cockpit | -8.7 / +2.2 dB | 0 dB | -2.6 / +4.4 dBFS |
 
-So a near duel opponent at full throttle with the player's own engine already reaches the limiter (its +1 dB cap is
+(Measured before the outside-view attenuation `view_db`, section 3 "Listener"; with it the opponents in the chase far
+rows are 2.5 dB lower, e.g. full field chase far: Master power -5.1 dBFS.) So a near duel opponent at full throttle with the player's own engine already reaches the limiter (its +1 dB cap is
 main's tuning, section 3), the grid of a full field does not (its cars stand 8 m and more apart): the compressor
 works in the race when several cars bunch up around the player.
 
@@ -132,8 +133,17 @@ which sits 4 ... 6 m behind the car: a car behind was nearer to it than the play
   Zero in the views from the seat.
 - `CarSound._out` measures from the viewport's current `AudioListener3D` (`CarSound.ear`), falling back to the camera
   (tests without main.gd).
-Opponents are therefore louder than before in the chase views when they are beside or ahead of the player (nearer to
-the head than to the camera) and quieter when they are right behind it: an engine 5 m behind is now as loud as one
+- **The outside views are quieter for every car** (the owner, 2026-12-11: "for everything, not only the own car"):
+  every opponent voice gets `CarSound.view_db` on top of its distance law, the own engine's level in the current view
+  minus its level in the cockpit, by the player's law (incl. Godot's max_distance fade) at the engine-to-camera vs
+  engine-to-head distance (`CarSound.view_target_db`, set by `main._place_listener`). Measured (verify/sound_levels.gd,
+  equal to the own engine's difference to 0.01 dB): cockpit and in-car 0 dB, chase near -0.12 dB (its engine is 5.4 m
+  from the camera, within `REF_DISTANCE`: only the fade), chase far -2.52 dB (7.8 m: -2.33 dB law, -0.19 dB fade); the
+  start camera much more (38 m behind at first). Only the level: direction and Doppler stay the listener's on the car,
+  so a car behind does not become louder again. Eased at `VIEW_DB_RATE` 12 dB/s (a view switch to chase far ramps in
+  about 0.2 s, no click). The player's road noise / ambient sounds are the own car's and have the camera mix anyway.
+By distance alone, opponents are therefore louder than before in the chase views when they are beside or ahead of
+the player (nearer to the head than to the camera) and quieter when they are right behind it: an engine 5 m behind is now as loud as one
 5 m ahead and not louder than one 5 m beside (the side one gets the pan law's +1.9 dB on the near ear); with the camera
 as the listener the one behind was 2.2 m from it.
 
@@ -287,6 +297,7 @@ their result is what the reference above froze.
 | `sound_buses.gd` | `PAN_LAW_DB` | +3.0103 dB | calibration, not a taste knob: Godot's centre pan loss, undone on SFX |
 | `sound_buses.gd` | `COMP_THRESHOLD_DB`, `COMP_RATIO`, `COMP_ATTACK_US`, `COMP_RELEASE_MS`, `COMP_GAIN_DB` | -1 dB, 3, 10 ms, 250 ms, 0 dB | compressor on the Opponents bus (the opponents' sum) |
 | `sound_buses.gd` | `LIMITER_CEILING_DB`, `LIMITER_RELEASE_S` | -0.3 dBFS, 0.1 s | hard limiter, last on Master (safety net, not a level knob) |
+| `car_sound.gd` | `VIEW_DB_RATE` | 12 dB/s | how fast the opponents' outside-view attenuation (`view_db`) follows a view switch |
 | `main.gd` | `listener_head()` | cockpit eye (0.4, PBS 0x36c, 0) | where the listener sits on the player's car outside the views from the seat |
 | `car_sound.gd` | `OPP_UNIT_SIZE`, `OPP_VOLUME_DB`, `OPP_MAX_DB`, `OPP_MAX_DISTANCE`, `OPP_FILTER_DB` | 16 m, -3 dB, +1 dB, 400 m, -12 dB | the opponents' distance law (main's 5e7c3de tuning) |
 | `main.gd` | `snd.seat_x` | cockpit eye x (0.4 m) | the player's voices centred on the driver's ear in the views from the seat |

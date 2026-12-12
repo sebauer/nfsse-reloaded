@@ -44,6 +44,13 @@ const OPP_MAX_DB := 1.0
 const OPP_VOLUME_DB := -3.0
 const OPP_MAX_DISTANCE := 400.0
 const OPP_FILTER_DB := -12.0
+## The outside views are quieter for every car, not only the own one (the owner, 2026-12-11): main.gd sets view_db per
+## frame to the own engine's level in the current view minus its level in the cockpit (the player's distance law at the
+## engine-to-camera vs engine-to-head distance: about -2.3 dB in the chase far view, 0 in the views from the seat),
+## eased by VIEW_DB_RATE dB/s, and every opponent voice gets it on top of its distance law (direction and Doppler stay
+## the listener's on the car). docs/SOUND.md "Listener".
+const VIEW_DB_RATE := 12.0
+static var view_db := 0.0
 ## Distance high-shelf (air absorption): highs above the cutoff damped by up to FILTER_DB, by (1 - distance gain), i.e.
 ## none within REF_DISTANCE. Godot scales its shelf by the voice's whole gain (logic volume included); _out() corrects
 ## attenuation_filter_db so the shelf follows the distance only.
@@ -113,6 +120,12 @@ var hint: String:
 ## L -21 / R -15 dB with the voices on the car's centre line).
 var seat_x := 0.0:
 	set(x): seat_x = x; _place()
+## The own engine's level in the current view minus its level in the cockpit (dB, <= 0): the player's distance law at
+## `d_view` (engine to camera) and `d_seat` (engine to the driver's head). main.gd eases view_db towards it.
+static func view_target_db(d_view: float, d_seat: float) -> float:
+	var a := distance_gain(d_view); var b := distance_gain(d_seat)
+	return minf(0.0, linear_to_db(maxf(a, 1e-4)) - linear_to_db(maxf(b, 1e-4)))
+
 ## The player's car (main.gd, per frame): listener - camera, world space. The whole voice set is moved by it, so every
 ## own voice is at the same offset from the listener as the real one is from the camera: distance, direction, the
 ## distance law and Doppler (the relative velocity) of the own car stay the camera's while the other cars are heard
@@ -249,7 +262,8 @@ static func distance_gain(d: float) -> float:
 static func opponent_distance_gain(d: float) -> float:
 	return minf(1.0, OPP_UNIT_SIZE / d if d > 0.0 else 1.0) * maxf(0.0, 1.0 - d / OPP_MAX_DISTANCE)
 
-## An opponent voice's volume_db for logic level `logic_db` at `d` metres from the listener (see OPP_UNIT_SIZE).
+## An opponent voice's volume_db for logic level `logic_db` at `d` metres from the listener (see OPP_UNIT_SIZE), before
+## view_db.
 static func opponent_db(logic_db: float, d: float) -> float:
 	if logic_db <= -80.0: return -80.0
 	var att := linear_to_db(OPP_UNIT_SIZE / maxf(d, 0.001))
@@ -277,7 +291,7 @@ func _out(v: Voice) -> void:
 		p.volume_db = maxf(v.logic_db + linear_to_db(near), -80.0) if v.logic_db > -80.0 else -80.0
 		g = distance_gain(v.dist); shelf = FILTER_DB
 	else:
-		p.volume_db = opponent_db(v.logic_db, v.dist)
+		p.volume_db = maxf(opponent_db(v.logic_db, v.dist) + view_db, -80.0) if v.logic_db > -80.0 else -80.0
 		g = opponent_distance_gain(v.dist); shelf = OPP_FILTER_DB
 	# Godot's shelf: (1 - min(1, m)) x attenuation_filter_db, m = db_to_linear(volume_db) x (1 - d / max_distance);
 	# wanted: (1 - g) x the shelf with g the distance gain alone

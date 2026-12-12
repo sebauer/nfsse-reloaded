@@ -2155,7 +2155,7 @@ func _process(dt: float) -> void:
 	if road != null and road.knocked != prop_drawn: _draw_props()
 	_animate_props()
 	_update_camera(dt, rh)
-	_place_listener()
+	_place_listener(dt)
 	track_overlaps.update(cam_seg)                        # after the camera: main view, mirror, look back
 	scene_light.sun_softness()                              # after the camera (SceneLight.SUN_SOFT_REF_M)
 	game_hud.map_cars = [{"car": car, "slot": 0}]           # the map's cars by race slot (hud.gd)
@@ -2366,12 +2366,20 @@ func listener_head() -> Vector3:
 
 ## The listener after the camera (docs/SOUND.md "Listener"): in the views from the seat the camera itself, else the
 ## driver's head on the drawn body with the camera's orientation (left / right as in the picture, also looking back);
-## the player's own voices follow with listener - camera.
-func _place_listener() -> void:
+## the player's own voices follow with listener - camera. The outside views make the other cars quieter by as much as
+## the own engine (CarSound.view_db, eased so a view switch does not click).
+func _place_listener(dt: float) -> void:
 	var c := cam.global_transform
-	var at := c.origin if listen_at_cam else body.global_transform * listener_head()
+	var bt := body.global_transform
+	var head := bt * listener_head()
+	var at := c.origin if listen_at_cam else head
 	listener.global_transform = Transform3D(c.basis.orthonormalized(), at)
 	snd.listen_shift = at - c.origin
+	var target := 0.0
+	if not listen_at_cam:
+		var eng := bt * snd.engine_on.player.position      # the own engine on the drawn car (seat_x is 0 here)
+		target = CarSound.view_target_db(eng.distance_to(c.origin), eng.distance_to(head))
+	CarSound.view_db = move_toward(CarSound.view_db, target, CarSound.VIEW_DB_RATE * dt)
 
 ## Start camera of the race simulation (race_start.gd, the game's camera mode 8): from 38 m behind and 9 m up
 ## towards the driver's eye, then the selected view. Drawn like the chase views (view object fov 96).

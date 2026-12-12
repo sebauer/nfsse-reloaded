@@ -4,9 +4,11 @@ extends SceneTree
 # voices' volume_db, the Godot max_distance fade, the sample peaks, the bus gains and the static curve of the
 # opponents' compressor, per stereo channel (a centred voice at unity after the pan-law amplifier, a voice to the side
 # up to +1.9 dB on the near ear: measured, SOUND.md section 3). Nothing is heard; the mix is tuned by ear.
-# 1. Listener: in the chase view it sits on the player's car (the driver's head, main.LISTENER_HEAD) with the camera's
-#    orientation; the player's own voices are heard exactly as from the camera (engine volume_db = the logic dB plus the
-#    distance law at the camera distance, what main's code before the listener change did).
+# 1. Listener: in the chase view it sits on the player's car (the driver's head, main.listener_head()) with the camera's
+#    orientation (in the views from the seat: the camera); the player's own voices are heard exactly as from the camera
+#    (engine volume_db = the logic dB plus the distance law at the camera distance, what main's code before the listener
+#    change did). 1b: every opponent voice is
+#    quieter by CarSound.view_db = the own engine's level in this view minus in the cockpit (0 in the views from the seat).
 # 2. Behind vs beside: an opponent engine 5 m behind the listener is not louder than the same engine 5 m beside it.
 # 3. Headroom: from the grid through the start (the player at full throttle from the green light, the 7 opponents
 #    around it) the estimated peak at the Master bus, before the limiter (coherent sum = every sample peak in phase, the
@@ -27,6 +29,7 @@ var max_grc := 0.0
 var max_one := -80.0
 var max_opp_pw := -80.0
 var listener_res := ""
+var prev_view_db := 99.0
 const RUN_TICKS := 420        # about 3 s of countdown, then 11 s of race
 
 func _initialize() -> void:
@@ -41,6 +44,9 @@ func _process(_d: float) -> bool:
 	var rs: RaceStart = main.get("race_start")
 	if rs.intro: rs.end_intro()                       # the chase view, not the start camera
 	if f < 40: return false
+	var vd: float = CarSound.view_db
+	if listener_res == "" and absf(vd - prev_view_db) > 1e-5 and f < 600:   # the view attenuation eased in
+		prev_view_db = vd; return false
 	if listener_res == "":
 		_listener_checks()
 		_behind_beside()
@@ -71,15 +77,35 @@ func _listener_checks() -> void:
 	var where := "camera (no AudioListener3D)"
 	if l != null:
 		var head: Vector3 = (main.get("body") as Node3D).global_transform * main.call("listener_head")
+		if main.get("listen_at_cam"): head = cam.global_position     # views from the seat: the camera
 		head_ok = l.global_position.distance_to(head) < 0.01 and l.global_basis.is_equal_approx(cam.global_basis) \
 				and l.doppler_tracking == AudioListener3D.DOPPLER_TRACKING_IDLE_STEP and l.is_current()
-		where = "player's head %s (camera %.1f m away), doppler %d" % [head_ok, l.global_position.distance_to(cam.global_position),
+		where = "%s %s (camera %.1f m away), doppler %d" % ["camera" if main.get("listen_at_cam") else "player's head", head_ok, l.global_position.distance_to(cam.global_position),
 				l.doppler_tracking]
 	listener_res = "cam mode %d, listener at %s; own %s %.2f dB (logic %.2f dB, %.2f m to the camera, the camera law %.2f dB) %s" % [
 		main.get("cam_mode"), where, v.name, v.player.volume_db, v.logic_db, d_cam, want, own_ok]
 	var good := own_ok and head_ok and not (main.get("mirror_vp") as SubViewport).audio_listener_enable_3d
 	print("%s listener: %s" % ["PASS" if good else "FAIL", listener_res])
 	ok = good and ok
+	# 1b. the outside views quieter for every car: the own engine's level here minus in the cockpit (the player's law
+	#     incl. Godot's max_distance fade, at the engine-to-camera vs engine-to-head distance) = the opponents' view_db
+	var hd: Vector3 = (main.get("body") as Node3D).global_transform * main.call("listener_head")
+	var d_seat := real_pos.distance_to(hd)
+	var own_diff := v.player.volume_db + linear_to_db(1.0 - d_cam / CarSound.MAX_DISTANCE) \
+			- (v.logic_db + linear_to_db(minf(1.0, CarSound.REF_DISTANCE / d_seat)) + linear_to_db(1.0 - d_seat / CarSound.MAX_DISTANCE))
+	if main.get("listen_at_cam"): own_diff = 0.0                 # views from the seat: the cockpit's own mix
+	var opp_res := "no opponent voice playing"; var opp_ok := true
+	for o: Opponent in main.get("opponents"):
+		var ov := o.sound.engine_on if o.sound != null else null
+		if ov != null and ov.slot >= 0 and ov.logic_db > -80.0:
+			var att := ov.player.volume_db - CarSound.opponent_db(ov.logic_db, ov.dist)
+			opp_ok = absf(att - own_diff) < 0.1
+			opp_res = "%s engine %+.2f dB below its distance law" % [o.car_id, att]
+			break
+	var view_ok := opp_ok and absf(CarSound.view_db - own_diff) < 0.1
+	print("%s view attenuation: cam mode %d, own engine here vs cockpit %+.2f dB (%.2f m to the camera, %.2f m to the head), view_db %+.2f dB, %s" % [
+		"PASS" if view_ok else "FAIL", main.get("cam_mode"), own_diff, d_cam, d_seat, CarSound.view_db, opp_res])
+	ok = view_ok and ok
 
 ## 2. A DVIPER engine (opponent voice set) at 5 m behind and 5 m beside the listener: volume_db by the distance law,
 ##    plus the stereo side gain on the near ear (+1.9 dB fully to one side, 0 dB centred).
@@ -101,7 +127,7 @@ func _behind_beside() -> void:
 		CarSound.opponent_db(s.engine_on.logic_db, cam_d)])
 	ok = good and ok
 	# 2b. the opponents' distance law (main's 5e7c3de tuning) at 16 / 50 / 150 m ahead, full throttle (logic 127): the
-	#     per-channel level of a centred voice (volume_db + the max_distance fade; the pan-law amplifier undoes Godot's
+	#     per-channel level of a centred voice (volume_db - view_db + the max_distance fade; the pan-law amplifier undoes Godot's
 	#     centre loss) against main before the merge (old OpponentSound: Godot's inverse model, unit_size 16, volume
 	#     -3 dB, max_db +1, max_distance 400, the centre loss uncompensated) and against the shared law it replaces
 	var rows := []; var law_ok := true
@@ -109,7 +135,7 @@ func _behind_beside() -> void:
 		s.global_position = lp - lb.z * d - s.global_basis * s.engine_on.player.position
 		s._loop(s.engine_on, SoundLogic.SLOT_ENGINE_ON, 127, 64)
 		var vd := s.engine_on.dist
-		var now := s.engine_on.player.volume_db + linear_to_db(maxf(1.0 - vd / s.engine_on.player.max_distance, 1e-6))
+		var now := s.engine_on.player.volume_db - CarSound.view_db + linear_to_db(maxf(1.0 - vd / s.engine_on.player.max_distance, 1e-6))
 		var lg := s.engine_on.logic_db
 		var old_main := minf(lg - 3.0 + linear_to_db(16.0 / vd), 1.0) + linear_to_db(1.0 - vd / 400.0) - 3.0103
 		var shared := lg + linear_to_db(minf(1.0, CarSound.REF_DISTANCE / vd)) + linear_to_db(1.0 - vd / CarSound.MAX_DISTANCE)
