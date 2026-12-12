@@ -1,6 +1,7 @@
 extends SceneTree
 # The buses and mixer sliders (sound_buses.gd, docs/SOUND.md section 2), headless: values only, nothing is heard.
-# 1. Layout: SFX sends to Master, every group (8, Road Noise next to Ambient) to SFX; the voices of the player's and an
+# 1. Layout: SFX sends to Master, every group (8, Road Noise next to Ambient) to SFX, except the three opponent groups:
+#    to Opponents (its compressor, COMP_*), which sends to SFX; the hard limiter is the last effect on Master; the voices of the player's and an
 #    opponent's CarSound sit on their groups' buses (wind on Road Noise, roadside on Ambient). Defaults: every group
 #    100 % = 0 dB except Road Noise 70 % = -3.10 dB; --vol-road-noise=<percent> is parsed (apply_cmdline).
 # 2. A group at 0 % is muted (silent), 50 / 100 / 200 % = -6 / 0 / +6 dB; the effects volume 0 mutes SFX, 127 = 0 dB.
@@ -36,8 +37,19 @@ func _initialize() -> void:
 			and SoundBuses.GROUPS.size() == 8 and SoundBuses.GROUPS[6][0] == SoundBuses.AMBIENT \
 			and SoundBuses.GROUPS[7][0] == SoundBuses.ROAD_NOISE
 	var defaults := true
+	# the opponent groups into Opponents (its compressor), that and the rest into SFX; the hard limiter last on Master
+	var opp_i := AudioServer.get_bus_index(SoundBuses.OPPONENTS)
+	var comp := AudioServer.get_bus_effect(opp_i, 0) as AudioEffectCompressor if opp_i >= 0 else null
+	var mi := AudioServer.get_bus_index(&"Master")
+	var lim := AudioServer.get_bus_effect(mi, AudioServer.get_bus_effect_count(mi) - 1) as AudioEffectHardLimiter
+	layout = layout and opp_i >= 0 and AudioServer.get_bus_send(opp_i) == SoundBuses.SFX and comp != null \
+			and AudioServer.is_bus_effect_enabled(opp_i, 0) and is_equal_approx(comp.threshold, SoundBuses.COMP_THRESHOLD_DB) \
+			and is_equal_approx(comp.ratio, SoundBuses.COMP_RATIO) and lim != null \
+			and absf(lim.ceiling_db - SoundBuses.LIMITER_CEILING_DB) < 0.001 \
+			and lim.ceiling_db < 0.0
 	for g: Array in SoundBuses.GROUPS:
-		layout = layout and AudioServer.get_bus_send(AudioServer.get_bus_index(g[0])) == SoundBuses.SFX
+		var to := SoundBuses.OPPONENTS if g[0] in SoundBuses.OUTSIDE_GROUPS else SoundBuses.SFX
+		layout = layout and AudioServer.get_bus_send(AudioServer.get_bus_index(g[0])) == to
 		var want := 70.0 if g[0] == SoundBuses.ROAD_NOISE else 100.0
 		defaults = defaults and SoundBuses.group(g[0]) == want and absf(_db(g[0]) - linear_to_db(want / 100.0)) < 0.001 \
 				and not _muted(g[0])

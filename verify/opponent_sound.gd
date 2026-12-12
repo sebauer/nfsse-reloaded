@@ -7,8 +7,8 @@ extends SceneTree
 #    Then the crash sounds, the pool, the squeal level and the horn (_crash, 3. below).
 # 2. With main.gd args (`-- --track=AL1 --opponent=DVIPER [--cam=0]`): after 90 drawn frames the opponent's engine
 #    voices run on the Opponent buses, the player's on the Player buses under the car body (without a track: the
-#    opponent silent, it stands hidden), and the root viewport's listener is main.gd's camera with Doppler tracking
-#    (the mirror's SubViewport is no listener).
+#    opponent silent, it stands hidden), and the root viewport's listener is main.gd's AudioListener3D with Doppler
+#    tracking (docs/SOUND.md "Listener"; the mirror's SubViewport is no listener).
 # 4. With `--field` (a single race, 7 opponents; not in run_all.sh, the field's AI load takes long the first time):
 #    every opponent has its own CarSound (a child of it, engine voices running on the Opponent buses, its horn voice its
 #    own), then Cancel Race (main.set_opponent("")) silences them and frees them with the opponents.
@@ -34,7 +34,8 @@ func _initialize() -> void:
 ## 3. Crash sounds and squeal level (DVIPER on AL1, the flags set by hand on a standing car, no car tick): each flag
 ##    starts its slot once (wall 35, prop 33, landing 37, crash mode type 2 with impact 5 -> 36, type 4 -> 37), none
 ##    with the flags clear; two ticks of four hits fill the pool (ONE_SHOT_VOICES) and cut the oldest; a front squeal is
-##    OPPONENT_SQUEAL_DB below the same level without it; the horn (AI honking) plays slot 65 of its O<car>MB bank.
+##    OPPONENT_SQUEAL_DB below the same level without it (logic level, before the distance law); the horn (AI honking)
+##    plays slot 65 of its O<car>MB bank.
 func _crash() -> bool:
 	var car := CarModel.new()
 	car.load_pbs(JSON.parse_string(FileAccess.get_file_as_string("res://cars/DVIPER.json")))
@@ -81,9 +82,9 @@ func _crash() -> bool:
 	# squeal level: front slide 1.0 with and without SQUEAL_DB on the same voice
 	s.reset(); car.slide_f = 1.0; car.slide_r = 0.0
 	s.tick()
-	var db_sq: float = s.front.player.volume_db
+	var db_sq: float = s.front.logic_db      # the logic level: the output caps near voices (CarSound.OPP_MAX_DB)
 	s._loop(s.front, s.front.slot, s.front.vol, s.front.pitch)
-	var db_plain: float = s.front.player.volume_db
+	var db_plain: float = s.front.logic_db
 	var sq_ok := s.front.slot > 0 and absf(db_plain - db_sq + CarSound.OPPONENT_SQUEAL_DB) < 0.01 \
 			and s.front.player.bus == SoundBuses.OPPONENT_TYRES
 	# the horn: slot 65 of ODIAMB... here OVIPMB while honking, stopped after
@@ -159,12 +160,14 @@ func _process(_d: float) -> bool:
 	var body: Node3D = main.get("body")
 	var own_ok: bool = snd.get_parent() == body and snd.state().has("engine_on") \
 			and snd.engine_on.player.bus == SoundBuses.PLAYER_ENGINE and op.sound.engine_on.player.bus == SoundBuses.OPPONENT_ENGINE
+	var lis: AudioListener3D = main.get("listener")
 	var good: bool = op != null and sounding and own_ok \
-			and root.get_camera_3d() == cam and cam.doppler_tracking == Camera3D.DOPPLER_TRACKING_IDLE_STEP \
+			and root.get_camera_3d() == cam and root.get_audio_listener_3d() == lis and lis.is_current() \
+			and lis.doppler_tracking == AudioListener3D.DOPPLER_TRACKING_IDLE_STEP \
 			and not mvp.audio_listener_enable_3d and root.is_audio_listener_3d()
-	print("%s main: road %s, cam mode %d, opponent sound %s, own sound under the body on its buses %s, listener = cam %s, doppler %d, mirror listener %s" % [
-		"PASS" if good else "FAIL", op != null and op.road != null, main.get("cam_mode"), st, own_ok, root.get_camera_3d() == cam,
-		cam.doppler_tracking, mvp.audio_listener_enable_3d])
+	print("%s main: road %s, cam mode %d, opponent sound %s, own sound under the body on its buses %s, listener = main's AudioListener3D %s, doppler %d, mirror listener %s" % [
+		"PASS" if good else "FAIL", op != null and op.road != null, main.get("cam_mode"), st, own_ok, root.get_audio_listener_3d() == lis,
+		lis.doppler_tracking, mvp.audio_listener_enable_3d])
 	ok = good and ok
 	_end()
 	return true

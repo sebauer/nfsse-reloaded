@@ -1,7 +1,7 @@
 ## The audio buses of NFSSE Reloaded (docs/SOUND.md section 2), created once at runtime on the AudioServer:
-##   Master <- SFX ("Sound effects volume", the tunnel reverb, the 3D pan-law amplifier PAN_LAW_DB) <- Player Engine,
-##   Opponent Engine, Player Tyres, Opponent Tyres, Player FX, Opponent FX, Ambient, Road Noise (the group sliders,
-##   0..200 %; default 100 %, Road Noise 70 %: see GROUPS).
+##   Master (hard limiter, LIMITER_*) <- SFX ("Sound effects volume", the tunnel reverb, the 3D pan-law amplifier
+##   PAN_LAW_DB) <- Player Engine, Player Tyres, Player FX, Ambient, Road Noise, and Opponents (compressor, COMP_*) <-
+##   Opponent Engine, Opponent Tyres, Opponent FX (the group sliders, 0..200 %; default 100 %, Road Noise 70 %: GROUPS).
 ## The opponent groups carry a low-pass that is on while the player listens from inside the cabin (cockpit views).
 ## Static: one mixer for the whole program; car_sound.gd puts its voices on these buses, main.gd's Sound section
 ## drives the sliders.
@@ -17,6 +17,7 @@ const PLAYER_FX := &"Player FX"
 const OPPONENT_FX := &"Opponent FX"
 const AMBIENT := &"Ambient"
 const ROAD_NOISE := &"Road Noise"
+const OPPONENTS := &"Opponents"     # the opponent groups' sum: the compressor (no slider)
 ## The groups in panel order: bus, command line key (--vol-<key>=<percent>), tooltip, default (%).
 ## Every default is 100 % (the mix as designed) except Road Noise: 70 % (-3.1 dB), the owner's choice by ear
 ## (2026-12-09: the wind / road noise was too loud against the rest at 100 %).
@@ -49,6 +50,22 @@ const REVERB_PREDELAY_FEEDBACK := 0.25
 const PAN_LAW_DB := 3.0103
 ## --- tuning: cabin (cockpit views): the world outside the car through its body ---
 const CABIN_CUTOFF_HZ := 2500.0
+## --- headroom (docs/SOUND.md section 2, "Headroom") ---
+## Opponents: an AudioEffectCompressor on the sum of the three Opponent buses, so a full field (several engines around
+## the player) does not add up to n x one car's level. Threshold on the per-channel peak at that bus (a centred voice is
+## at -3 dB there: the pan-law amplifier comes later on SFX). One opponent stays about at it even right beside the
+## player (CarSound.OPP_MAX_DB caps every near voice; at most about -0.5 dB of gain reduction then, verify/sound_levels.gd),
+## two such cars get about -2.5 dB, four about -4.5 dB. The player's buses do not pass through it: the own car is never
+## ducked (no sidechain).
+const COMP_THRESHOLD_DB := -1.0
+const COMP_RATIO := 3.0
+const COMP_ATTACK_US := 10000.0    # 10 ms: lets the attack of a hit through, catches the engines' sum
+const COMP_RELEASE_MS := 250.0
+const COMP_GAIN_DB := 0.0          # no make-up gain: below the threshold the opponents are as before
+## Master: an AudioEffectHardLimiter as the last effect, the safety net against clipping (whatever sums up: the pan
+## law's +1.9 dB on the near ear, the reverb, the sliders at 200 %). Not a level knob: it should hardly ever act.
+const LIMITER_CEILING_DB := -0.3
+const LIMITER_RELEASE_S := 0.1
 
 static var reverb_on := true       # panel "Tunnel reverb"
 static var reverb_wet := REVERB_WET
@@ -70,8 +87,17 @@ static func ensure() -> void:
 	var amp := AudioEffectAmplify.new()
 	amp.volume_db = PAN_LAW_DB
 	AudioServer.add_bus_effect(sfx, amp, 1)
+	var opp := _add(OPPONENTS, SFX)                  # before its groups: a bus sends only to one before it
+	var comp := AudioEffectCompressor.new()
+	comp.threshold = COMP_THRESHOLD_DB; comp.ratio = COMP_RATIO; comp.attack_us = COMP_ATTACK_US
+	comp.release_ms = COMP_RELEASE_MS; comp.gain = COMP_GAIN_DB
+	AudioServer.add_bus_effect(opp, comp, 0)
+	var lim := AudioEffectHardLimiter.new()
+	lim.ceiling_db = LIMITER_CEILING_DB; lim.release = LIMITER_RELEASE_S
+	var master := AudioServer.get_bus_index(&"Master")
+	AudioServer.add_bus_effect(master, lim, AudioServer.get_bus_effect_count(master))   # last on Master
 	for g: Array in GROUPS:
-		var i := _add(g[0], SFX)
+		var i := _add(g[0], OPPONENTS if g[0] in OUTSIDE_GROUPS else SFX)
 		percent[g[0]] = g[3]
 		AudioServer.set_bus_volume_db(i, linear_to_db(g[3] / 100.0))
 		if g[0] in OUTSIDE_GROUPS:

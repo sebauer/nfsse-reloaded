@@ -1,8 +1,10 @@
 ## The sounds of one car, the player's or an opponent's (docs/SOUND.md): the game's sound logic (sound_logic.gd,
 ## SoundLogic: which sample, target volume and pitch per physics tick) played on Godot voices: one
-## AudioStreamPlayer3D per sound on the car's drawn body (this node is a child of it: +x = left, +z = forward), the
-## listener is the main camera, so distance, direction and Doppler are Godot's in every view, also for the player's
-## own car. The voices sit on the buses of sound_buses.gd (Player / Opponent Engine, Tyres, FX; Ambient; Road Noise = the wind voice).
+## AudioStreamPlayer3D per sound on the car's drawn body (this node is a child of it: +x = left, +z = forward). The
+## listener (docs/SOUND.md "Listener") is main.gd's AudioListener3D on the player's car (the driver's head) with the
+## camera's orientation, so distance, direction and Doppler of the other cars are heard from the player's car in every
+## view; the player's own voices are shifted by listener - camera (listen_shift), so they are heard exactly as from the
+## camera (the game's chase views: quieter by the camera distance). The voices sit on the buses of sound_buses.gd (Player / Opponent Engine, Tyres, FX; Ambient; Road Noise = the wind voice).
 ##   engine on / off   slots 1 / 2 of the car's bank, at the engine (front, mid or rear: ENGINE_Z)
 ##   wind              slot 41, wind / road noise, above the cabin
 ##   front / rear      tyre squeal per axle (42 / 43, gravel 38 / 40); the cockpit front squeal on the side the game
@@ -23,7 +25,7 @@ extends Node3D
 
 ## --- tuning (by ear; docs/SOUND.md section 6) ---
 ## Distance law (docs/SOUND.md section 3, "Output stage"): gain = min(1, REF_DISTANCE / d) x (1 - d / MAX_DISTANCE),
-## d = voice to camera: full level within REF_DISTANCE (the game's cockpit mix, distance 1, and its close chase views),
+## d = voice to listener (for the player's own car: to the camera, see listen_shift): full level within REF_DISTANCE (the game's cockpit mix, distance 1, and its close chase views),
 ## then inverse distance (12 m -6 dB, 150 m about -28 dB), nothing beyond MAX_DISTANCE. Computed here and put into
 ## volume_db (Godot's own model is off: ATTENUATION_DISABLED): Godot's inverse model boosts a voice nearer than its
 ## unit_size (+13 dB at 1.3 m for 6 m) and clamps logic dB + boost at max_db, which flattened the cockpit mix and made
@@ -31,6 +33,17 @@ extends Node3D
 const REF_DISTANCE := 6.0
 const MAX_DB := 0.0
 const MAX_DISTANCE := 300.0
+## Opponents (every voice of a CarSound(false)): main's tuning of the old OpponentSound (5e7c3de, 2026-12-10, "carry
+## further with distance", by ear) carried over, measured from the listener on the player's car (docs/SOUND.md
+## "Opponents' distance law"): Godot's inverse distance model as it played then, level = min(logic dB + OPP_VOLUME_DB +
+## 20 log10(OPP_UNIT_SIZE / d), OPP_MAX_DB) x (1 - d / OPP_MAX_DISTANCE), per stereo channel 3.01 dB below that (the
+## old build's uncompensated pan law; the SFX amplifier is undone in volume_db): about -10 dB at 50 m for a
+## full-throttle car, near cars up to the OPP_MAX_DB cap. Highs damped by up to OPP_FILTER_DB.
+const OPP_UNIT_SIZE := 16.0
+const OPP_MAX_DB := 1.0
+const OPP_VOLUME_DB := -3.0
+const OPP_MAX_DISTANCE := 400.0
+const OPP_FILTER_DB := -12.0
 ## Distance high-shelf (air absorption): highs above the cutoff damped by up to FILTER_DB, by (1 - distance gain), i.e.
 ## none within REF_DISTANCE. Godot scales its shelf by the voice's whole gain (logic volume included); _out() corrects
 ## attenuation_filter_db so the shelf follows the distance only.
@@ -74,7 +87,9 @@ class Voice:
 	var pitch := 64
 	var db := 0.0                # added level (dB)
 	var logic_db := -80.0        # level from the logic (h / 127 x v / 127, + db), before the distance law
-	var dist := 0.0              # metres to the camera at the last output update
+	var dist := 0.0              # metres to the listener at the last output update
+	var world := false           # one-shots: placed in the world (a car-to-car hit) at world_pos
+	var world_pos := Vector3.ZERO
 	var ticks_left := 0.0        # one-shots: physics ticks until the sample has run out
 	var started := 0             # one-shots: start order, the oldest is cut first
 
@@ -97,7 +112,13 @@ var hint: String:
 ## squeal, horn) are straight ahead / above / behind the driver, not 0.4 m to his right (measured: wind panned
 ## L -21 / R -15 dB with the voices on the car's centre line).
 var seat_x := 0.0:
-	set(x): seat_x = x; position.x = x
+	set(x): seat_x = x; _place()
+## The player's car (main.gd, per frame): listener - camera, world space. The whole voice set is moved by it, so every
+## own voice is at the same offset from the listener as the real one is from the camera: distance, direction, the
+## distance law and Doppler (the relative velocity) of the own car stay the camera's while the other cars are heard
+## from the listener on the car. Zero in the views from the seat (the listener is the camera there) and for opponents.
+var listen_shift := Vector3.ZERO:
+	set(s): listen_shift = s; _place()
 var last_shots: Array = []   # [slot, kind] of the one-shots started in the last tick (logs, tests)
 var reverb_mix := 0.0        # the player's tunnel reverb ramp (0..1)
 
@@ -137,12 +158,19 @@ func _voice(n: String, pos: Vector3, bus: StringName) -> Voice:
 	var p := AudioStreamPlayer3D.new()
 	p.name = n; p.position = pos; p.bus = bus
 	p.attenuation_model = AudioStreamPlayer3D.ATTENUATION_DISABLED     # the distance law is _out()'s
-	p.max_db = MAX_DB; p.max_distance = MAX_DISTANCE
-	p.attenuation_filter_cutoff_hz = FILTER_CUTOFF_HZ; p.attenuation_filter_db = FILTER_DB
+	p.max_db = MAX_DB if is_player else OPP_MAX_DB
+	p.max_distance = MAX_DISTANCE if is_player else OPP_MAX_DISTANCE
+	p.attenuation_filter_cutoff_hz = FILTER_CUTOFF_HZ; p.attenuation_filter_db = FILTER_DB if is_player else OPP_FILTER_DB
 	p.doppler_tracking = AudioStreamPlayer3D.DOPPLER_TRACKING_IDLE_STEP if DOPPLER else AudioStreamPlayer3D.DOPPLER_TRACKING_DISABLED
 	add_child(p)
 	v.player = p; v.name = n
 	return v
+
+## This node's place on the body: seat_x across, plus listen_shift turned into the body's frame.
+func _place() -> void:
+	var par := get_parent() as Node3D
+	var b := par.global_basis if par != null and is_inside_tree() else Basis.IDENTITY
+	position = Vector3(seat_x, 0.0, 0.0) + b.inverse() * listen_shift
 
 func _exit_tree() -> void:
 	if is_player: SoundBuses.set_reverb_mix(0.0)
@@ -213,28 +241,55 @@ func _level(v: Voice, vol: int, pitch: int, db := 0.0) -> void:
 	v.logic_db = linear_to_db(a) + db if a > 0.0 else -80.0
 	_out(v)
 
-## Distance gain (linear) at `d` metres from the camera, Godot's max_distance fade included (see REF_DISTANCE).
+## Distance gain (linear) at `d` metres from the listener, Godot's max_distance fade included (see REF_DISTANCE).
 static func distance_gain(d: float) -> float:
 	return minf(1.0, REF_DISTANCE / d if d > 0.0 else 1.0) * maxf(0.0, 1.0 - d / MAX_DISTANCE)
 
+## An opponent's distance gain (linear, without the OPP_MAX_DB cap), for its high shelf.
+static func opponent_distance_gain(d: float) -> float:
+	return minf(1.0, OPP_UNIT_SIZE / d if d > 0.0 else 1.0) * maxf(0.0, 1.0 - d / OPP_MAX_DISTANCE)
+
+## An opponent voice's volume_db for logic level `logic_db` at `d` metres from the listener (see OPP_UNIT_SIZE).
+static func opponent_db(logic_db: float, d: float) -> float:
+	if logic_db <= -80.0: return -80.0
+	var att := linear_to_db(OPP_UNIT_SIZE / maxf(d, 0.001))
+	return maxf(minf(logic_db + OPP_VOLUME_DB + att, OPP_MAX_DB) - SoundBuses.PAN_LAW_DB, -80.0)
+
+## Where the viewport hears from: its current AudioListener3D (main.gd), else its camera; null outside the tree.
+static func ear(n: Node3D) -> Variant:
+	if not n.is_inside_tree(): return null
+	var vp := n.get_viewport()
+	var l := vp.get_audio_listener_3d()
+	if l != null: return l.global_position
+	var cam := vp.get_camera_3d()
+	return cam.global_position if cam != null else null
+
 ## The output level of a voice: logic level + distance law -> volume_db, and the distance-only high shelf.
-## Godot (ATTENUATION_DISABLED) applies x (1 - d / MAX_DISTANCE) itself, so volume_db gets the min(1, REF / d) part.
+## Godot (ATTENUATION_DISABLED) applies x (1 - d / max_distance) itself, so volume_db gets the rest: the player's
+## min(1, REF / d), an opponent's opponent_db().
 func _out(v: Voice) -> void:
 	var p := v.player
-	var cam := p.get_viewport().get_camera_3d() if p.is_inside_tree() else null
-	v.dist = p.global_position.distance_to(cam.global_position) if cam != null else 0.0
-	var near := minf(1.0, REF_DISTANCE / v.dist) if v.dist > 0.0 else 1.0
-	p.volume_db = maxf(v.logic_db + linear_to_db(near), -80.0) if v.logic_db > -80.0 else -80.0
-	# Godot's shelf: (1 - min(1, m)) x attenuation_filter_db, m = db_to_linear(volume_db) x (1 - d / MAX_DISTANCE);
-	# wanted: (1 - g) x FILTER_DB with g the distance gain alone
-	var g := distance_gain(v.dist)
-	var m := minf(1.0, db_to_linear(p.volume_db) * maxf(0.0, 1.0 - v.dist / MAX_DISTANCE))
-	p.attenuation_filter_db = clampf(FILTER_DB * (1.0 - g) / (1.0 - m), -80.0, 0.0) if m < 0.9999 else 0.0
+	var e: Variant = ear(p)
+	v.dist = p.global_position.distance_to(e) if e != null else 0.0
+	var g: float; var shelf: float
+	if is_player:
+		var near := minf(1.0, REF_DISTANCE / v.dist) if v.dist > 0.0 else 1.0
+		p.volume_db = maxf(v.logic_db + linear_to_db(near), -80.0) if v.logic_db > -80.0 else -80.0
+		g = distance_gain(v.dist); shelf = FILTER_DB
+	else:
+		p.volume_db = opponent_db(v.logic_db, v.dist)
+		g = opponent_distance_gain(v.dist); shelf = OPP_FILTER_DB
+	# Godot's shelf: (1 - min(1, m)) x attenuation_filter_db, m = db_to_linear(volume_db) x (1 - d / max_distance);
+	# wanted: (1 - g) x the shelf with g the distance gain alone
+	var m := minf(1.0, db_to_linear(p.volume_db) * maxf(0.0, 1.0 - v.dist / p.max_distance))
+	p.attenuation_filter_db = clampf(shelf * (1.0 - g) / (1.0 - m), -80.0, 0.0) if m < 0.9999 else 0.0
 
-## The camera moves every frame: the playing voices follow it.
+## The listener moves every frame: the playing voices follow it (a world one-shot with the listen_shift).
 func _process(_dt: float) -> void:
 	for v: Voice in _voices():
-		if v.slot >= 0: _out(v)
+		if v.slot < 0: continue
+		if v.world and v.player.is_inside_tree(): v.player.global_position = v.world_pos + listen_shift
+		_out(v)
 
 ## A one-shot on the pool (a free voice, else the oldest), at `pos` (local, or world with `world`).
 func _one_shot(slot: int, vol: int, pos: Vector3, world := false, kind := "") -> void:
@@ -244,7 +299,8 @@ func _one_shot(slot: int, vol: int, pos: Vector3, world := false, kind := "") ->
 		if c.ticks_left <= 0.0: v = c; break
 		if v == null or c.started < v.started: v = c
 	v.player.top_level = world
-	if world and v.player.is_inside_tree(): v.player.global_position = pos
+	v.world = world; v.world_pos = pos
+	if world and v.player.is_inside_tree(): v.player.global_position = pos + listen_shift
 	else: v.player.position = pos
 	_start(v, slot)
 	_level(v, vol, 64)

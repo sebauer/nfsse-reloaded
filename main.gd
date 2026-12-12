@@ -63,6 +63,12 @@ var env: Environment
 var sky_flat: Sky            # procedural sky of the test ground
 var sky_horizon: Sky         # the game's horizon as a panorama (HORIZON_SHADER), built on first use
 var snd: CarSound            # the car's sounds (car_sound.gd, 3D voices under `body`; silent without the export)
+## Where every car's 3D sound is heard from (docs/SOUND.md "Listener"): on the player's car, the driver's head
+## (listener_head()), with the camera's orientation; in the views from the seat the camera itself. The player's own
+## voices are shifted by listener - camera (CarSound.listen_shift), so they keep the camera's distance and direction.
+## Doppler from its own movement (the car's velocity). The mirror's SubViewport is no listener.
+var listener: AudioListener3D
+var listen_at_cam := false   # this frame's view is from the seat (cockpit, in-car): the listener is the camera
 var cockpit: Cockpit         # the dashboard overlay of the cockpit view (camera mode 0)
 var game_hud: GameHud        # the game's race HUD (bar, tachometer, map) over the 3D view and the dashboard
 var mirror_vp: SubViewport   # rear-view mirror of the cockpit view
@@ -677,9 +683,11 @@ func _build_world() -> void:
 
 	cam = Camera3D.new(); cam.fov = OLD_CAM_FOV; cam.far = 3000; add_child(cam)
 	cam.cull_mask &= ~Cockpit.PROBE_LAYERS        # the cockpit light probe is seen by its own camera only
-	# the listener of every car's 3D sounds (car_sound.gd): its velocity for their Doppler shift, per drawn frame as it
-	# moves in _process
-	cam.doppler_tracking = Camera3D.DOPPLER_TRACKING_IDLE_STEP
+	# the listener of every car's 3D sounds (car_sound.gd), placed per drawn frame in _place_listener; its velocity
+	# for their Doppler shift, per drawn frame as it moves
+	listener = AudioListener3D.new(); listener.name = "listener"
+	listener.doppler_tracking = AudioListener3D.DOPPLER_TRACKING_IDLE_STEP
+	add_child(listener); listener.make_current()
 	scene_light.cam = cam; scene_light.body = body    # sun_softness: the cascade holding the car
 
 ## The car body: the game's 3D model if it has been exported (CarMesh, `python3 toolkit/nfsse/cfm.py export`), else
@@ -2147,6 +2155,7 @@ func _process(dt: float) -> void:
 	if road != null and road.knocked != prop_drawn: _draw_props()
 	_animate_props()
 	_update_camera(dt, rh)
+	_place_listener()
 	track_overlaps.update(cam_seg)                        # after the camera: main view, mirror, look back
 	scene_light.sun_softness()                              # after the camera (SceneLight.SUN_SOFT_REF_M)
 	game_hud.map_cars = [{"car": car, "slot": 0}]           # the map's cars by race slot (hud.gd)
@@ -2217,6 +2226,7 @@ func _update_camera(dt: float, rh: float) -> void:
 		elif crash_cam.view_key(car, road): cam_mode = crash_cam.selection()
 		cam_select.select(cam_mode)
 		race_start.end_intro()                           # the game: mode 8 -> view key -> mode 0
+	listen_at_cam = false
 	if race_start.intro:
 		look_back_t = 0.0
 		_start_camera(); return
@@ -2266,6 +2276,7 @@ func _update_camera(dt: float, rh: float) -> void:
 		var o: Vector3 = GAME_CAMS[mode][1]
 		if mode == CAM_COCKPIT: o.y = float(car.pbs.get("menu_36c", o.y))   # eye height PBS 0x36c (0x147b2)
 		cam.position = body.position + cb * o
+		listen_at_cam = true
 		# the view angles get offsets the position does not (camera +0x5c / +0x64, 0x1378c ... 0x137ee):
 		# pitch + lean +0x369 + shake [0x4ba20] - body shake, roll + lean +0x365 / 2 - body shake. Game angles
 		# are the negated Reloaded ones, the body shake (car.shake_*) is already in Reloaded radians.
@@ -2346,6 +2357,21 @@ func _on_car_tick() -> void:
 ## position, heading and segment (the game's +0x1c, +0x78, +0x38).
 func _crash_cam_sync() -> void:
 	crash_cam.pos = cam.position; crash_cam.heading = cam_heading; crash_cam.seg = cam_seg
+
+## The driver's head in the car body's frame (x left, y up, z forward): the cockpit eye (GAME_CAMS mode 0, eye height
+## PBS 0x36c), where the listener sits in the views that are not from the seat.
+func listener_head() -> Vector3:
+	var o: Vector3 = GAME_CAMS[CAM_COCKPIT][1]
+	return Vector3(o.x, float(car.pbs.get("menu_36c", o.y)), o.z)
+
+## The listener after the camera (docs/SOUND.md "Listener"): in the views from the seat the camera itself, else the
+## driver's head on the drawn body with the camera's orientation (left / right as in the picture, also looking back);
+## the player's own voices follow with listener - camera.
+func _place_listener() -> void:
+	var c := cam.global_transform
+	var at := c.origin if listen_at_cam else body.global_transform * listener_head()
+	listener.global_transform = Transform3D(c.basis.orthonormalized(), at)
+	snd.listen_shift = at - c.origin
 
 ## Start camera of the race simulation (race_start.gd, the game's camera mode 8): from 38 m behind and 9 m up
 ## towards the driver's eye, then the selected view. Drawn like the chase views (view object fov 96).
