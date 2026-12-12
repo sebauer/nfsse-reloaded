@@ -74,10 +74,12 @@ with an instant attack and an exponential decay, each kind with its own shape: a
 sharp edge on the weak motor), a car-to-car impulse duller and longer (resting contacts stay quiet), a roadside object
 (sign, lamp ...) a softer thump; a hard hit comes back as a short second rebound pulse. A landing after a jump kicks the
 strong motor by the landing speed; the start of a crash rumbles out heavily on the strong motor over about 1 s, then the
-pad stays quiet while crashed; a gear shift (the game's shift sound) gives a short sharp tick on the weak motor, a
-little stronger at full throttle. Tyres at the limit: squeal and skid marks a fine vibration on the weak motor, locked
-wheels and wheelspin a coarser, stronger one (some on the strong motor too), growing gently with the speed and silent at
-a standstill. Gravel / shoulder rattles irregularly like stones (seeded noise, the pulse rate rising with the speed, a
+pad stays quiet while crashed; a gear shift is a two-stage "klack ... KLOCK": a light short pulse on the weak motor
+when the gear change begins (the lever through the gate), then a firmer one on both motors at the game's shift sound
+(the gear engages), a little stronger at full throttle. Tyres: from the first slide, where the game's tyre squeal sound
+starts, a very light fine vibration on the weak motor that grows with the slide amount up to where skid marks start, so
+the limit can be felt coming; skid marks a step above it, locked wheels and wheelspin a coarser, stronger one (some on
+the strong motor too); all growing gently with the speed and silent at a standstill. Gravel / shoulder rattles irregularly like stones (seeded noise, the pulse rate rising with the speed, a
 small share on the strong motor), and the last 300 rpm below the redline vibrate the weak motor, rising with the rpm. When
 several effects coincide the higher one ducks the lower ones (hits > landing > crash > shift > tyres > gravel > rev
 limiter), so the strongest event stays clear. The strengths are the constants at the top of rumble.gd. Only the first

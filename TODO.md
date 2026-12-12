@@ -648,8 +648,8 @@ static reading, not checked by emulation or in the game.
 
 - [x] Gamepad rumble (rumble.gd, `verify/rumble.gd`, docs/SETUP.md "Gamepad rumble"): wall, car-to-car and roadside
   object hits kick the strong motor (instant attack, exponential decay, a shape per kind, a rebound pulse on hard hits),
-  landings after jumps by the landing speed, a heavy rumble-out at a crash's start, a short tick on gear shifts, tyre
-  squeal / skids / locked wheels / wheelspin by the speed, an irregular stone rattle on gravel, and the last 300 rpm
+  landings after jumps by the landing speed, a heavy rumble-out at a crash's start, a two-stage pulse on gear shifts
+  (gear change begins, shift sound), a tyre ramp from the first slide up to skids, locked wheels / wheelspin, by the speed, an irregular stone rattle on gravel, and the last 300 rpm
   below the redline. Higher layers duck the lower ones (hits > landing > crash > shift > tyres > gravel > limiter).
   Panel slider "Gamepad rumble" 0 ... 1.5, `--rumble=<k>`, `--norumble`. Open: the strengths are constants in rumble.gd,
   to tune at the pad; a rumble for ABS / traction control.

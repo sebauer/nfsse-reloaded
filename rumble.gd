@@ -9,9 +9,14 @@ extends RefCounted
 ##   landing: after a jump (CarModel.landing / landed, latched per tick in main.gd): a kick on the strong motor by the
 ##            landing speed
 ##   crash:   the start of a crash (CarModel.crashed rises): a long heavy rumble-out on the strong motor; silence after
-##   shift:   the game's shift sound (CarModel.shift_sound, latched in main.gd): a short sharp tick on the weak motor
-##   tyres:   squeal / skid marks: a fine vibration on the weak motor; locked wheels / wheelspin: coarser (weak + some
-##            strong); by the speed, silent at a standstill
+##   shift:   two stages, "klack ... KLOCK" (both latched per tick in main.gd): the gear change begins
+##            (CarModel.shift_anim reaches 15, the tick it was set to 16): a light short pulse on the weak motor (the
+##            lever through the gate); the game's shift sound (CarModel.shift_sound, >= 4 ticks later): a firmer pulse on
+##            both motors (the gear engages), a little stronger at full throttle
+##   tyres:   from the first slide (CarModel.slide_f / slide_r > 0, where the game's tyre squeal sound starts) a fine
+##            vibration on the weak motor that ramps up with the slide amount to SKID_MIN (skid marks start); skid
+##            marks: a step above it; locked wheels / wheelspin: coarser (weak + some strong); all by the speed, silent
+##            at a standstill and while crashed (the crash mode reuses slide_f / slide_r for its impact sound)
 ##   gravel:  a wheel on a shoulder with the gravel flag (CarModel.surface / _surface().spin): irregular stones on the
 ##            weak motor (seeded noise), the pulse rate rising with the speed, a small share on the strong motor
 ##   limiter: the last LIMITER_BAND rpm below the redline: a soft vibration on the weak motor, easing in with the rpm
@@ -42,16 +47,21 @@ const LAND_WEAK := 0.25          # weak motor share
 const CRASH_AMP := 1.0           # crash start: strong motor ...
 const CRASH_TAU := 0.30          # ... decaying (exponential, cut at KICK_FLOOR: ~1 s)
 const CRASH_WEAK := 0.35         # weak motor share, decaying twice as fast
-const SHIFT_TIME := 0.07         # s, the shift tick (at least one frame)
-const SHIFT_MIN := 0.35          # weak motor, released throttle ...
+# shift: the pulses last whole frames (the first always); a pad's motors need >= 2 ... 3 frames to spin up
+const SHIFT_GATE := 0.28         # stage 1 (gear change begins): weak motor only, light ...
+const SHIFT_GATE_TIME := 0.06    # ... and short (s)
+const SHIFT_TIME := 0.10         # s, stage 2 (the shift sound: the gear engages)
+const SHIFT_MIN := 0.5           # stage 2 strong motor, released throttle ...
 const SHIFT_MAX := 0.6           # ... full throttle
+const SHIFT_WEAK := 0.5          # stage 2 weak motor: x the strong motor's level
 const TYRE_V_MIN := 1.0          # m/s: below this the tyres are silent
 const TYRE_V_FULL := 30.0        # m/s for the full tyre strengths (TYRE_V_LOW x at TYRE_V_MIN)
 const TYRE_V_LOW := 0.5
-const TYRE_SQUEAL := 0.16        # weak motor while squealing
+const TYRE_SLIDE_MIN := 0.05     # weak motor at the first slide (slide amount > 0: the game's squeal sound starts) ...
+const TYRE_SLIDE_MAX := 0.16     # ... ramping linearly to this at CarModel.SKID_MIN (60) and staying there above it
 const TYRE_SKID := 0.24          # weak motor with skid marks (front or rear)
-const TYRE_LOCK := 0.42          # weak motor with a locked axle or wheelspin ...
-const TYRE_LOCK_STRONG := 0.14   # ... and the strong motor (coarse)
+const TYRE_LOCK := 0.294         # weak motor with a locked axle or wheelspin ...
+const TYRE_LOCK_STRONG := 0.098  # ... and the strong motor (coarse)
 const GRAVEL_MIN := 0.15         # weak motor on gravel at a standstill-ish speed ...
 const GRAVEL_MAX := 0.55         # ... and at GRAVEL_V_FULL (the mean level; the stones vary around it)
 const GRAVEL_V_FULL := 35.0      # m/s
@@ -82,7 +92,8 @@ var _land_t := 0.0
 var _crash_t := -1.0             # time since the crash started, < 0 = none
 var _was_crashed := false
 var _shift_amp := 0.0
-var _shift_left := 0.0
+var _shift_left := 0.0           # stage 2: time left
+var _gate_left := 0.0            # stage 1: time left
 var _rng := RandomNumberGenerator.new()
 var _g_phase := 0.0              # gravel: phase within the current stone (0 ... 1)
 var _g_stone := 0.0              # its hardness 0 ... 1
@@ -92,7 +103,7 @@ func _init() -> void:
 
 ## Everything back to rest (the output too).
 func clear() -> void:
-	_hit_amp = 0.0; _land_amp = 0.0; _crash_t = -1.0; _was_crashed = false; _shift_left = 0.0
+	_hit_amp = 0.0; _land_amp = 0.0; _crash_t = -1.0; _was_crashed = false; _shift_left = 0.0; _gate_left = 0.0
 	_g_phase = 0.0; _g_stone = 0.0; _rng.seed = GRAVEL_SEED
 
 ## The current hit's level (strong motor) at time t since it.
@@ -126,9 +137,18 @@ func land(v: float) -> void:
 	var amp := lerpf(LAND_MIN, 1.0, clampf(v / LAND_V_FULL, 0.0, 1.0))
 	if amp >= _land_amp * exp(-_land_t / LAND_TAU): _land_amp = amp; _land_t = 0.0
 
-## The shift sound played; throttle 0 ... 1.
+## Shift stage 1: the gear change began (the lever goes through the gate).
+func shift_gate() -> void:
+	_gate_left = SHIFT_GATE_TIME
+
+## Shift stage 2: the shift sound played (the gear engages); throttle 0 ... 1.
 func shift(throttle: float) -> void:
 	_shift_amp = lerpf(SHIFT_MIN, SHIFT_MAX, clampf(throttle, 0.0, 1.0)); _shift_left = SHIFT_TIME
+
+## A pulse of `total` s in whole frames: on while time is left (the first frame always, the last when more than half
+## of it is left).
+static func _pulse_on(left: float, total: float, dt: float) -> bool:
+	return left >= total or left > 0.5 * dt
 
 ## Strengths (weak, strong) for the car's state; dt = frame time (advances the envelopes).
 func compute(car: CarModel, dt: float) -> Vector2:
@@ -153,16 +173,20 @@ func compute(car: CarModel, dt: float) -> Vector2:
 		if cs < KICK_FLOOR: _crash_t = -1.0
 		else: c = Vector2(CRASH_WEAK * exp(-2.0 * _crash_t / CRASH_TAU), cs); _crash_t += dt
 	layers.append(c)
-	# shift tick
-	var sh := _shift_amp if _shift_left >= SHIFT_TIME or _shift_left > 0.5 * dt else 0.0   # whole frames, the first always
-	_shift_left -= dt
-	layers.append(Vector2(sh, 0.0))
+	# shift: stage 1 (weak only), stage 2 (both motors), per motor the max
+	var sh := Vector2.ZERO
+	if _gate_left > 0.0 and _pulse_on(_gate_left, SHIFT_GATE_TIME, dt): sh.x = SHIFT_GATE
+	if _shift_left > 0.0 and _pulse_on(_shift_left, SHIFT_TIME, dt):
+		sh = Vector2(maxf(sh.x, _shift_amp * SHIFT_WEAK), _shift_amp)
+	_gate_left -= dt; _shift_left -= dt
+	layers.append(sh)
 	# tyres, gravel, limiter: not while crashed
 	var v := absf(car.v_long)
 	var t := Vector2.ZERO
 	if not car.crashed and v > TYRE_V_MIN:
 		var k := lerpf(TYRE_V_LOW, 1.0, clampf((v - TYRE_V_MIN) / (TYRE_V_FULL - TYRE_V_MIN), 0.0, 1.0))
-		if car.squeal: t.x = TYRE_SQUEAL
+		var sl := maxf(car.slide_f, car.slide_r)
+		if sl > 0.0: t.x = lerpf(TYRE_SLIDE_MIN, TYRE_SLIDE_MAX, minf(sl / CarModel.SKID_MIN, 1.0))
 		if car.skid_f or car.skid_r: t.x = maxf(t.x, TYRE_SKID)
 		if car.locked_f or car.locked_r or car.wheelspin: t = Vector2(maxf(t.x, TYRE_LOCK), TYRE_LOCK_STRONG)
 		t *= k

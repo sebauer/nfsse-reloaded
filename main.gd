@@ -1978,6 +1978,7 @@ var rumble_prop_hits := 0     # CarModel.prop_hits at the last frame (a rise = a
 var rumble_landed := false    # _rumble_tick: a landing in a tick since the last frame ...
 var rumble_landing := 0.0     # ... the hardest one's speed (m/s)
 var rumble_shift := -1.0      # _rumble_tick: the shift sound since the last frame, throttle 0 ... 1 (< 0 = none)
+var rumble_gate := false      # _rumble_tick: a gear change began since the last frame (shift stage 1)
 var look_back_on := true     # Reloaded: B looks back (LOOK_BACK_TIME); panel checkbox, --nolookback = off
 var look_back_t := 0.0       # chase views' turn, 0 = forward ... 1 = backwards (linear; eased in _update_camera)
 var look_back_hold := false  # --lookback: look back as if B were held (screenshots)
@@ -2058,14 +2059,17 @@ func _simulate(dt: float) -> void:
 	if car.prop_hits > rumble_prop_hits: rumble.hit_prop(absf(car.v_long))     # a sign, lamp, tree ...: a thump by the speed
 	rumble_prop_hits = car.prop_hits
 	if rumble_landed: rumble.land(rumble_landing)
+	if rumble_gate: rumble.shift_gate()
 	if rumble_shift >= 0.0: rumble.shift(rumble_shift)
-	rumble_landed = false; rumble_landing = 0.0; rumble_shift = -1.0
+	rumble_landed = false; rumble_landing = 0.0; rumble_shift = -1.0; rumble_gate = false
 	rumble.update(car, dt)
 
 ## Rumble events of the player's car that hold for one physics tick only, kept until the next drawn frame takes them
-## (several ticks per frame: the hardest landing, a shift).
+## (several ticks per frame: the hardest landing, a gear change's start and its shift sound).
 func _rumble_tick() -> void:
 	if car.landed: rumble_landed = true; rumble_landing = maxf(rumble_landing, car.landing)
+	# a gear change sets shift_anim to 16 and the same tick counts it down to 15 (0x40c18): 15 only in that tick
+	if car.shift_anim == 15: rumble_gate = true
 	if car.shift_sound: rumble_shift = maxf(rumble_shift, maxi(car.pedal_pos, car.pedal_saved) / 255.0)
 
 ## Car-to-car collisions of this tick (car_collision.gd) and their sounds (the player's sound object plays every
