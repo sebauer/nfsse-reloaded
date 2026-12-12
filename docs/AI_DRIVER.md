@@ -1012,12 +1012,48 @@ duel / time trial as before (checked: a duel drive log recorded with the code be
   calibration, line and profiles about 26 s on AL1 the first time (per car 0.4 s calibration, 1.1 ... 1.5 s line +
   profile, 1.5 ... 2 s the two rubber band profiles; cached per track, car and strength afterwards; the minimum
   curvature line before the flights, the only car-independent part, is now shared: `_relax_cache`, 150 ms per car
-  saved). GPU cost (7 more cars with beams and beam shadows) not measured.
+  saved); from the second time on about 1 s (the disk cache, see "Disk cache" below). GPU cost (7 more cars with beams
+  and beam shadows) not measured.
 - Finish: cars past the line are no obstacle for those still racing, finished cars pull over and park side by side
   (see "Finish (open roads)").
 - Race positions, laps and results (2026-12-11): `race_order.gd`, see docs/PORT_STATUS.md "Race order and results" and
   "Finish on circuits" above. A drive log of a field has a group `o0_` ... `o6_` per opponent, but
   `verify/replay_log.gd` replays only `o0` (the others are not rebuilt).
+
+## Disk cache (2026-12-11)
+
+`ai_cache.gd` (`AiCache`) keeps the static caches on disk: the calibration per car (`calibrate`, `top_speed`,
+`cal_grip`), the minimum curvature line per track (`_relax_cache`), the racing line + speed profile and the two rubber
+band profiles (`_base_cache`). Before an entry is computed it is read from disk, after it is computed it is written
+(`warm_cached` reads it too, so the loading overlay passes disk hits like memory hits). Files:
+`user://cache/ai/<code hash>/<kind>_<key hash>.bin`, one per entry, the value as `var_to_bytes` (floats bit-exact,
+the float32 arrays as they are in memory), with a magic, an md5 of the payload and the key; a missing, truncated,
+corrupt or wrong-typed file is a miss (computed, written anew), writes go through a temporary file and a rename.
+
+- Key: md5 of the entry's inputs, exact values (the in-memory keys round them): the car's PBS dictionary (sorted JSON,
+  full precision), the road data (`AiCache.road_hash`: positions, headings, slopes, right vectors, verges, barriers,
+  surfaces, fences, modes, lanes), strength, keep_lane and for the rubber band profiles their strength, top speed and
+  grip (from `rb_strength_ahead`, `rb_power_behind`, `rb_grip_behind`).
+- Code hash (the folder): `AiCache.CACHE_VERSION`, the Godot version, OS, CPU architecture and the bytes of
+  `AiCache.SCRIPTS` (ai_driver.gd, car_model.gd, crash_body.gd, car_collision.gd, track_road.gd, race_end.gd,
+  ai_cache.gd): any edit of them starts a new folder (old folders stay until "Clear AI cache"). An exported build
+  hashes the `.gdc` binary tokens when the `.gd` text is not in the pack; if neither is readable the disk cache
+  switches itself off. Raise `CACHE_VERSION` when results change through something not hashed.
+- Same values: a profile's first backward pass reads the flights (`air`) the last built profile left behind, so an
+  entry depended on what was built before it in that driver. Now a line + profile starts from no flights (as a fresh
+  driver did) and a rubber band profile from those of the profile a cold load builds just before it (ahead: the
+  base's, behind: the ahead one's), whether those came from a cache or not. A cold load's values are unchanged
+  (AL1 + TR1, Viper + ZR1, stepped and in one go: all entries bit-identical to the code before); only a rebuild after
+  a live strength change, or a driver moved to another track with the same node count, can differ from before.
+- `--noaicache`: nothing read or written; `--aicache=<dir>`: another root (checks). Panel "Opponent / rubber band" →
+  "Clear AI cache": deletes all files under the root and empties the in-memory caches.
+- Size: AL1 with a full field (7 opponents + the player's calibration) 44 files, 311 KB; about 19 bytes per road node
+  per car (line + profile 9, each rubber band profile 5), the calibration 3 KB per car. All 17 tracks × 8 cars at one
+  setting: about 4.2 MB.
+- AL1 full field (`--field --race --loadsteps`): 25.7 s cold, 1.0 s from disk (the track and the rest of the load).
+- `verify/ai_cache.gd` (not in run_all.sh): AL1, Viper and ZR1 computed, then read back: all parts cached, every
+  entry and a driver's line and profiles bit-identical; another strength is a miss; a corrupt and a truncated file are
+  ignored and rewritten with the same values.
 
 ## Known limits
 
