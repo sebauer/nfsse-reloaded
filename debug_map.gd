@@ -7,8 +7,9 @@
 ## with the largest scale, in TURN_STEP steps, with the start / finish below the centre. Drawn once into a child canvas item; only
 ## the dots and labels are redrawn per frame, and nothing runs while the map is hidden.
 ## Cars: main.gd passes a list of entries, one per CarModel: {car: CarModel, kind: "player" / "opponent" /
-## "traffic" / "police", colour: Color (optional), slot: int (an opponent's race slot, car k of the race; default 1)}. The nearest opponent ahead and behind the player (along the
-## road; circuits: the shorter way round) get a label with the gap in metres, the speed in km/h and (in brackets) its difference to the player's,
+## "traffic" / "police", colour: Color (optional), slot: int (an opponent's race slot, car k of the race; default 1)}. The opponent just ahead of and
+## just behind the player in the race order (`race`, race_order.gd; without it the nearest along the road, circuits the
+## shorter way round) get a label with the gap in metres (along the road, circuits plus whole laps), the speed in km/h and (in brackets) its difference to the player's,
 ## and below it the entry's optional `info` (String; main.gd: the opponent's AiDriver.rubber_short()).
 ##
 ## Colours: the game's map colours by race slot (GameHud.MAP_SLOT_COLOURS; hud.gd has the facts and the one
@@ -38,6 +39,7 @@ var debug_box: Control              # main.gd: the debug overlay (its bottom is 
 var hud: GameHud                    # main.gd: the game HUD (bar bottom, tachometer)
 var road: TrackRoad
 var entries: Array = []             # [{car, kind, colour?}], main.gd per frame while shown
+var race: RaceOrder = null          # main.gd: the race's standings (ahead / behind in the race order)
 
 var _arc := PackedFloat32Array()    # distance along the road from node 0 to node i (m)
 var _length := 0.0                  # circuits: one lap (m); open roads: to the last node
@@ -172,9 +174,22 @@ func _draw() -> void:
 	var player: CarModel = null
 	for e: Dictionary in entries:
 		if e.get("kind", "") == "player": player = e.car
-	# nearest opponent ahead and behind the player along the road
+	# the opponent just ahead of and just behind the player: in the race order (race_order.gd), else along the road
 	var ahead := {}; var behind := {}
-	if player != null:
+	var me: RaceOrder.Racer = race.racer(player) if race != null and player != null else null
+	if me != null:
+		var sp := _s(player)
+		for e: Dictionary in entries:
+			if e.get("kind", "") != "opponent": continue
+			var r: RaceOrder.Racer = race.racer(e.car)
+			if r == null or absi(r.place - me.place) != 1: continue
+			var g := _s(e.car) - sp
+			if road.closed:      # the road gap plus the whole laps between them (race progress)
+				g = wrapf(g, -_length * 0.5, _length * 0.5)
+				g += _length * roundf(((r.progress - me.progress) * _length / road.count - g) / _length)
+			if r.place < me.place: ahead = {"e": e, "gap": g}
+			else: behind = {"e": e, "gap": g}
+	elif player != null:
 		var sp := _s(player)
 		for e: Dictionary in entries:
 			if e.get("kind", "") != "opponent": continue

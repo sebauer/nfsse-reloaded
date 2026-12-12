@@ -7,7 +7,8 @@ extends SceneTree
 # its logged state (main.gd drivelog_set_pstate: the state after the player's tick, before the collisions; a CarModel
 # that does not tick itself, as the scripted cars of verify/ai_tactics.gd), and the real AI (Opponent + AiDriver)
 # driving freely against it in main.gd's lockstep order: per frame of the log (column frame) Opponent.prepare() with
-# the logged race clock, per tick the puppet, the AI's tick, CarCollision.step and the AI's contact().
+# the logged race clock, per tick the puppet, the AI's tick, CarCollision.step, the AI's contact() and the race's
+# standings (race_order.gd).
 # Compares per tick the AI's state with the logged one (position, speed, heading exactly; lateral, plan kind) and the
 # planned path at each '#path' snapshot; reports the first divergence, whether the marker's window is reproduced, a
 # table of the window every ~0.25 s (the log's values and the replay's own: gap, plan, off the line, speed) and its
@@ -112,6 +113,11 @@ func _run(file: String, mark_n: int, wb: float, wa: float) -> int:
 	o.restart(g[1] - gs.pos.y)                       # the logged grid place (Opponent.grid's random 0 ... 1 m)
 	o.ai.rc.rng.state = int(st.kv.rng)
 	var col := CarCollision.new(); col.rng.state = int(st.kv.col_rng)
+	# the race's standings as main.gd keeps them (race_order.gd; circuits: the AI finishes after the laps); logs from
+	# before 2026-12-11 have no laps: the default in a race
+	var race := RaceOrder.new()
+	race.laps = int(setup.get("laps", str(RaceOrder.LAPS_DEFAULT))) if rs.enabled else 0
+	race.setup(road, [player, o.car], [null, o.ai])
 	var grid_ok: bool = o.car.pos.x == g[0] and o.car.pos.y == g[1] and o.car.heading == g[2]
 	print("replay_log: %s, %s (player %s, opponent %s, strength %s, rubber band %s, defend %s, race simulation %s), %s" % [
 		file.get_file(), trk, pcar, ocar, st.kv.get("strength", "?"), st.kv.get("rubber", "?"), st.kv.get("defend", "?"),
@@ -152,6 +158,7 @@ func _run(file: String, mark_n: int, wb: float, wa: float) -> int:
 			if ev.a == o.car or ev.b == o.car:
 				o.ai.contact(ev.j)
 				if c_rep < 0: c_rep = t
+		race.update(rs.race_time())
 		# against the log
 		var want := Main.drivelog_unb64(row[cols.o0_state])
 		var have := PackedFloat64Array(Main.drivelog_ostate(o.car))

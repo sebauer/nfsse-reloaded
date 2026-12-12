@@ -37,13 +37,14 @@ float port of the original car physics, and draws them with modern lighting, sha
   and landing rebound).
 - **Natively rendered, adjustable HUD:** instead of static graphics, the new HUD is rendered natively for a much smoother track map, sharper font, widescreen compatibility and an overall better and more modern look.
 - **More precise steering:** higher-resolution steering input instead of just a couple of steering steps, with full gamepad support (analog stick and triggers, buttons for shifting, camera, look behind and horn; rumble for hits, gravel and the rev limiter). Throttle and brake can be pressed at the same time (left-foot braking, burnouts).
-- **Sound:** actual 3D-calculated sound environment including reverb effects, Doppler, etc. Opponent cars now play actual engine sounds matching their RPM instead of the previous static sample.
+- **Sound:** the original's sound logic on an actual 3D-calculated sound environment for every car, your own included, with distance, direction, Doppler and tunnel reverb, heard from your car's position in every view (a car right behind you is no longer louder than your own in the chase view), a mixer with sliders per group (engines, tyres, effects, ambient, road noise; yours and the opponents' apart), smoother transitions, e.g. at tunnel portals, and a compressor and limiter that keep a full field from clipping. Opponent cars now play actual engine, tyre and wind sounds matching their RPM instead of the previous static sample.
 - **Modern racing AI:** modern AI to allow for more competitive racing against the opponents; in a single race all seven opponents read each other's plans, pass, follow and hold their line against each other as well as against you.
 - **Modernized physics:** modernized physics based on Godot's physics engine. While keeping the overall feel of NFSSE, the modern physics allow for more realistic behavior in car-to-car contacts and close racing.
 - **Look behind:** players can now look behind in cockpit and follow cam.
 
 Details on what is original behaviour and what is added: [docs/GRAPHICS.md](docs/GRAPHICS.md),
-[docs/PORT_STATUS.md](docs/PORT_STATUS.md); all lighting knobs: [docs/LIGHTING.md](docs/LIGHTING.md).
+[docs/PORT_STATUS.md](docs/PORT_STATUS.md); all lighting knobs: [docs/LIGHTING.md](docs/LIGHTING.md); the sound and its knobs:
+[docs/SOUND.md](docs/SOUND.md).
 
 ## Current state
 
@@ -52,11 +53,11 @@ Details on what is original behaviour and what is added: [docs/GRAPHICS.md](docs
 | Car physics | modernized and ported to Godot, might need minimal fine tuning here and there |
 | Tracks | All tracks and variants imported and enhanced (see "Improvements" above). Adjustments to track geometry or other visibility reducing "tricks" are required due to the much higher visibility in Reloaded vs NFSSE classic. |
 | Cars | All cars completely ported, smaller adjustments to material maps still required (hand editor: `tools/material_editor.tscn`). |
-| Race logic | Time attack, duel and single race (the full field of 8 on the game's staggered grid) implemented with race countdown and start/finish; no race positions or results yet. |
+| Race logic | Time attack, duel and single race (the full field of 8 on the game's staggered grid) implemented with race countdown, start/finish, laps on the circuits, race positions and a results table after the finish. |
 | Views and HUD | All four views, crash camera and HUD are ported. HUD information and HUD modes (F8) still incomplete until all race modes are implemented. |
 | Opponents | Up to seven AI opponents (duel: one; single race: the other seven cars) with fully rewritten, modern AI implemented. ([docs/AI_DRIVER.md](docs/AI_DRIVER.md)) |
 | Controls | Keyboard and controller support (currently only tested with gamepads) including rumble effects; no force feedback yet |
-| Missing | Race positions and results, traffic, police, pause, menu screens and the tournament (a minimal "Configure Race…" popup exists) |
+| Missing | Traffic, police, pause, menu screens (results and records screens included) and the tournament (a minimal "Configure Race…" popup exists) |
 
 ## Known issues
 
@@ -131,6 +132,7 @@ log headless (docs/AI_DRIVER.md "Drive log").
 | [docs/PORT_STATUS.md](docs/PORT_STATUS.md) | What is ported from the game: physics, race logic, sound, steering, tracks, cockpit, HUD |
 | [docs/GRAPHICS.md](docs/GRAPHICS.md) | Light and shadows, cameras, car model, materials |
 | [docs/LIGHTING.md](docs/LIGHTING.md) | Lighting tuning guide: every light knob, where it lives, how to change and check it |
+| [docs/SOUND.md](docs/SOUND.md) | Sound: the game's logic vs Reloaded's output stage, buses and sliders, voices, every sound knob |
 | [docs/AI_DRIVER.md](docs/AI_DRIVER.md) | The AI driver (stage 1): calibration, line, speed profile, control, recovery |
 | [TODO.md](TODO.md) | Open points |
 | [toolkit/docs/EXE.md](https://github.com/sebauer/nfsse-toolkit/blob/main/docs/EXE.md), [FORMATS.md](https://github.com/sebauer/nfsse-toolkit/blob/main/docs/FORMATS.md) | Reverse-engineering notes and file formats |

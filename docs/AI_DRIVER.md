@@ -10,7 +10,7 @@ through the corners.
 - `opponent.gd` (`Opponent`): an opponent in main.gd (`main.opponents`: one for a duel, up to 7 for a single race;
   see "Full field"): its own `CarModel` + `AiDriver` + the car's 3D model
   (`CarMesh`: wheels, steering, suspension, brake lights), its skid marks (`SkidMarks`, as the player's) and its engine,
-  wind, tyre and crash sounds in 3D (`opponent_sound.gd`, docs/PORT_STATUS.md "Sound"; the horn: `CarSound.ai_horn`).
+  wind, tyre, crash and horn sounds in 3D (`car_sound.gd` as an opponent, docs/PORT_STATUS.md "Sound", docs/SOUND.md).
 - `car_collision.gd` (`CarCollision`): car-to-car collisions of every pair of cars, opponents and player alike
   (docs/PORT_STATUS.md "Car-to-car collisions"); main.gd ticks all cars in lockstep for it.
 - `ai_tactics.gd` (`AiTactics`, `AiDriver.rc`): the other cars: following, the right of way, passing, the horn
@@ -118,7 +118,7 @@ partly). `build_ms` holds it; `verify/ai_drive.gd` prints it.
    backward pass again. Speeds below a bound from the slope range of the next 16 nodes are skipped (no take-off
    possible there; identical results on all tracks).
 
-`strength` (default `AiDriver.STRENGTH_DEFAULT` 0.95 since 2026-12-08 (evening), the owner's tuning with the rubber band below (0.93 and briefly 0.92 earlier that day); 0.95 from 2026-12-07; briefly 0.98, was 0.88, 0.85; 0.3 ... 1) scales lateral and
+`strength` (default `AiDriver.STRENGTH_DEFAULT` 0.92 since 2026-12-11 (the owner, with the full field); 0.95 from 2026-12-08 (evening), the owner's tuning with the rubber band below (0.93 and briefly 0.92 earlier that day); 0.95 from 2026-12-07; briefly 0.98, was 0.88, 0.85; 0.3 ... 1) scales lateral and
 braking limits (`Opponent.strength`: race setup, `--strength=`, the game panel's live slider, section "Opponent /
 rubber band"). 0.98 (not the default: 0.95 leaves margin) is the highest value with 0 wall ticks and 0 recoveries in all 128 runs (8 cars × 16 tracks,
 `verify/ai_drive.gd --all`) both plain and with the rubber band's behind boost (`--all --behind`: a scripted player
@@ -592,7 +592,7 @@ the finished cars):
 - *Cars past the line are no obstacle.* Before its own line an AI does not see a car (AI or player) that is past the
   finish line (`AiTactics._see`: not perceived, not remembered; so not in the candidates, the follow speed or the
   right of way): it holds its line at full pace through the line. From its own line on it sees every car again.
-  Circuits: no change (the AI never finishes there; laps are only counted).
+  Circuits: see "Finish on circuits" below.
 - *Pull over* (as the EXE's opponents, toolkit docs/EXE.md "Opponent AI": "pulls to one side and stops a few segments
   after the line"): on its first tick past the line (`_finish_side`) the AI picks a side, the one with fewer cars of
   the race already past the line (an AI's side from its tactics' `fin_side`, the player's from his lateral), a tie by
@@ -639,6 +639,35 @@ Speed at the line, Viper, strength 0.85 (2026-12-07): AL1 34.6 → 71.8 m/s (the
 
 Side effects (numbers only, not looked at): the body dive (`lean_pitch`, the cockpit camera and the body) reaches
 4.5° while braking past the line (1.6° without the boost); the heading stays within 6° of the road (no spin).
+
+## Finish on circuits (2026-12-11)
+
+Owner's decision: as on open roads and as in the original. The race's standings (`race_order.gd`, main.gd and the
+verify scripts update them after every tick; toolkit docs/EXE.md "Race positions and results") count every racer's
+laps at node 0 and give each driver `race` (RaceOrder) and `race_done` (set when its lap counter passes the race's
+laps). Without `race` (`verify/ai_drive.gd`, free driving: no laps) a circuit never ends, as before.
+- *Past the line* (`_past_line`) on a circuit = `race_done`: from there everything of "Finish (open roads)" applies:
+  the finish grip, the stop, no recovery, rubber band neutral, the pull-over (`_finish_side`) with its parking place
+  `FINISH_PARK_FIRST` m past node 0 less `FINISH_PARK_GAP` per car on that side ("past the line" = the cars that
+  finished: an AI's `fin_side`, `RaceOrder.finished`; no end of the road data on a lap). The profile keeps the lap's
+  corners (unlike an open road's run-in, nothing is cut at the line).
+- *Side* (circuits only): the cars still racing come by the parking places every lap. A side whose parking lateral the
+  racing line comes within `FINISH_LINE_CLEAR` (3.5 m between the car centres) of, over the stretch the 8 places can
+  take (175 ... 265 m past the line), is not used while the other side is clearer: then every car parks on the clearer
+  side, one behind the other (255, 245, ... 185 m). TR1: the line runs at the left edge there, so all park on the right,
+  16.7 m from the line.
+- *Who is no obstacle* (`AiTactics._see`): on its last lap an AI ignores the cars that finished and stand beyond its own
+  line (nodes ahead at least the nodes to node 0); on an earlier lap it sees them all and drives round them (it laps
+  them). Open roads unchanged.
+- The player's car: the take-over as on an open road (race_end.gd status 2 above the laps): it stops across the road
+  just past the line, a car the others see and pass. The opponents' rubber band goes neutral after his finish.
+- Measured (`verify/full_field.gd`, 8 cars, TR1, 2 laps): every car finishes (86.3 ... 90.6 s), 0 contacts between a
+  car still racing and a finished one, all 8 park on the right at nodes 30 ... 42; with the player's car 50 s late (a
+  lap down, opponents without rubber band) it drives its last lap past the 7 parked cars without contact and parks
+  behind them (node 30).
+- Open roads and the duel are unchanged: a duel drive log on AL1 recorded with the code before (cd2ea12, a scripted
+  player, the AI past its line at tick 5162, the player at 15299) replays bit for bit on every tick 1 ... 15299
+  (`verify/replay_log.gd` "EXACT", which now keeps the race's standings as main.gd does).
 
 ## Rubber band (2026-12-07; reworked the same day)
 
@@ -705,10 +734,10 @@ and the planned speeds, never a speed write. The tactics plan with the same spee
 
 | knob (constant = default) | default | meaning |
 |---|---|---|
-| `rb_dead` (`RB_DEAD`) | 20 m (was 30, 50) | dead zone either side of the player: no effect |
+| `rb_dead` (`RB_DEAD`) | 15 m (owner's tuning 2026-12-11, was 20, 30, 50) | dead zone either side of the player: no effect |
 | `rb_full` (`RB_FULL`) | 250 m (owner's tuning 2026-12-08, was 180, 150, 250, 300) | full effect from this gap on (smoothstep between) |
 | `rb_tau` (`RB_TAU`) | 0.5 s (owner's tuning 2026-12-08, was 1, 2) | filter time constant: larger = calmer, slower reaction |
-| `rb_strength_ahead` (`RB_STRENGTH_AHEAD`) | 0.19 (owner's tuning 2026-12-09, was 0.18, 0.15, 0.12) | ahead: strength lowered by up to this (0.95 → 0.76; at least 0.3): corners and braking |
+| `rb_strength_ahead` (`RB_STRENGTH_AHEAD`) | 0.20 (owner's tuning 2026-12-11, was 0.19, 0.18, 0.15, 0.12) | ahead: strength lowered by up to this (0.92 → 0.72; at least 0.3): corners and braking |
 | `rb_speed_ahead` (`RB_SPEED_AHEAD`) | 0.12 (owner's tuning 2026-12-08, was 0.18, 0.20, 0.18, 0.12, 0.10) | ahead, equal cars: target speed capped at up to 12 % under the top speed (straights) |
 | `RB_SPEED_STRONG` | 0.08 | ahead, s = 1: the cap this much stronger (was the absolute 0.20 against 0.12) |
 | `RB_FAR`, `RB_SPEED_FAR` | 800 m, 0.15 | ahead: from `rb_full` to `RB_FAR` the cap drops by up to 0.15 × s more |
@@ -719,7 +748,7 @@ and the planned speeds, never a speed write. The tactics plan with the same spee
 | `RB_PLAYER_STAND` | 2 m/s | the player slower than this: neutral |
 
 The defaults are the owner's slider values (2026-12-07 tuned live at strength 0.88; retuned 2026-12-08 with the
-default strength `STRENGTH_DEFAULT` 0.95: `rb_full`, `rb_tau`, `rb_strength_ahead`, `rb_speed_ahead`, `rb_grip_behind`). Tuning (try it live in the panel section, then bake the values into the constants): the AI never comes back from
+default strength `STRENGTH_DEFAULT` 0.95 (0.92 and `rb_dead` 15 m, `rb_strength_ahead` 0.20 since 2026-12-11): `rb_full`, `rb_tau`, `rb_strength_ahead`, `rb_speed_ahead`, `rb_grip_behind`). Tuning (try it live in the panel section, then bake the values into the constants): the AI never comes back from
 behind → raise `rb_grip_behind` (corners; from about 0.12 on the boosted corner speeds start to look too fast: the default
 0.13 is the owner's accepted choice of 2026-12-08, go higher only with care) or `rb_power_behind`
 (straights) or lower `rb_full`; too visible a catch-up → the other way round. The AI too slow in front → lower
@@ -972,9 +1001,10 @@ duel / time trial as before (checked: a duel drive log recorded with the code be
   opponents), read the other AIs' published plans (`rc.peers`, docs/AI_RACECRAFT_DESIGN.md 5) and decide on their own
   tick phase (`rc.phase` = index mod `DECIDE_TICKS`). The horn still reacts to the player only. Rubber band: each
   opponent against the player, as in the duel.
-- Sound and lights: no budget (owner 2026-12-11): every opponent has its engine / wind / tyre / crash voices in 3D
-  (9 `AudioStreamPlayer3D` each, 63 for the field) and real headlight beams with beam shadows within
-  `CarLights.OTHER_SHADOW_DIST` of the camera; its own horn on channel `CarSound.AI_HORN_CH` + k. The positional
+- Sound and lights: no budget (owner 2026-12-11): every opponent has its own `CarSound` (docs/SOUND.md) with its
+  engine / wind / tyre / horn voices and a one-shot pool in 3D (12 `AudioStreamPlayer3D` each, 84 for the field; its
+  horn is its own car's sample) and real headlight beams with beam shadows within
+  `CarLights.OTHER_SHADOW_DIST` of the camera. The positional
   shadow atlas got a finer last quadrant for it (docs/LIGHTING.md 1.5). Maps: the HUD map and the F4 debug map draw
   every car in its race slot's colour (car k = map slot k).
 - Cost (headless, `verify/full_field.gd`, 8 cars, 2026-12-11, Windows Ryzen 9850X3D): physics + AI + collisions 6.2 ms
@@ -983,11 +1013,48 @@ duel / time trial as before (checked: a duel drive log recorded with the code be
   calibration, line and profiles about 26 s on AL1 the first time (per car 0.4 s calibration, 1.1 ... 1.5 s line +
   profile, 1.5 ... 2 s the two rubber band profiles; cached per track, car and strength afterwards; the minimum
   curvature line before the flights, the only car-independent part, is now shared: `_relax_cache`, 150 ms per car
-  saved). GPU cost (7 more cars with beams and beam shadows) not measured.
+  saved); from the second time on about 1 s (the disk cache, see "Disk cache" below). GPU cost (7 more cars with beams
+  and beam shadows) not measured.
 - Finish: cars past the line are no obstacle for those still racing, finished cars pull over and park side by side
   (see "Finish (open roads)").
-- Not yet: race positions, results and standings (next step); a drive log of a field has a group `o0_` ... `o6_` per
-  opponent, but `verify/replay_log.gd` replays only `o0` (the others are not rebuilt).
+- Race positions, laps and results (2026-12-11): `race_order.gd`, see docs/PORT_STATUS.md "Race order and results" and
+  "Finish on circuits" above. A drive log of a field has a group `o0_` ... `o6_` per opponent, but
+  `verify/replay_log.gd` replays only `o0` (the others are not rebuilt).
+
+## Disk cache (2026-12-11)
+
+`ai_cache.gd` (`AiCache`) keeps the static caches on disk: the calibration per car (`calibrate`, `top_speed`,
+`cal_grip`), the minimum curvature line per track (`_relax_cache`), the racing line + speed profile and the two rubber
+band profiles (`_base_cache`). Before an entry is computed it is read from disk, after it is computed it is written
+(`warm_cached` reads it too, so the loading overlay passes disk hits like memory hits). Files:
+`user://cache/ai/<code hash>/<kind>_<key hash>.bin`, one per entry, the value as `var_to_bytes` (floats bit-exact,
+the float32 arrays as they are in memory), with a magic, an md5 of the payload and the key; a missing, truncated,
+corrupt or wrong-typed file is a miss (computed, written anew), writes go through a temporary file and a rename.
+
+- Key: md5 of the entry's inputs, exact values (the in-memory keys round them): the car's PBS dictionary (sorted JSON,
+  full precision), the road data (`AiCache.road_hash`: positions, headings, slopes, right vectors, verges, barriers,
+  surfaces, fences, modes, lanes), strength, keep_lane and for the rubber band profiles their strength, top speed and
+  grip (from `rb_strength_ahead`, `rb_power_behind`, `rb_grip_behind`).
+- Code hash (the folder): `AiCache.CACHE_VERSION`, the Godot version, OS, CPU architecture and the bytes of
+  `AiCache.SCRIPTS` (ai_driver.gd, car_model.gd, crash_body.gd, car_collision.gd, track_road.gd, race_end.gd,
+  ai_cache.gd): any edit of them starts a new folder (old folders stay until "Clear AI cache"). An exported build
+  hashes the `.gdc` binary tokens when the `.gd` text is not in the pack; if neither is readable the disk cache
+  switches itself off. Raise `CACHE_VERSION` when results change through something not hashed.
+- Same values: a profile's first backward pass reads the flights (`air`) the last built profile left behind, so an
+  entry depended on what was built before it in that driver. Now a line + profile starts from no flights (as a fresh
+  driver did) and a rubber band profile from those of the profile a cold load builds just before it (ahead: the
+  base's, behind: the ahead one's), whether those came from a cache or not. A cold load's values are unchanged
+  (AL1 + TR1, Viper + ZR1, stepped and in one go: all entries bit-identical to the code before); only a rebuild after
+  a live strength change, or a driver moved to another track with the same node count, can differ from before.
+- `--noaicache`: nothing read or written; `--aicache=<dir>`: another root (checks). Panel "Opponent / rubber band" →
+  "Clear AI cache": deletes all files under the root and empties the in-memory caches.
+- Size: AL1 with a full field (7 opponents + the player's calibration) 44 files, 311 KB; about 19 bytes per road node
+  per car (line + profile 9, each rubber band profile 5), the calibration 3 KB per car. All 17 tracks × 8 cars at one
+  setting: about 4.2 MB.
+- AL1 full field (`--field --race --loadsteps`): 25.7 s cold, 1.0 s from disk (the track and the rest of the load).
+- `verify/ai_cache.gd` (not in run_all.sh): AL1, Viper and ZR1 computed, then read back: all parts cached, every
+  entry and a driver's line and profiles bit-identical; another strength is a miss; a corrupt and a truncated file are
+  ignored and rewritten with the same values.
 
 ## Known limits
 

@@ -667,7 +667,7 @@ their shadow maps) outside the view anyway.
 **Headlights** (the player's car and the opponent, `setup(mesh, true)`): two `SpotLight3D` at the left lamp of `lights/cars.json`
 mirrored (±x), moved forward to `HEAD_AHEAD` (5 cm) in front of the body's front-most vertex (`CarMesh.body_box`), so
 the own body never stands in its beams; aimed straight ahead (level with the body). Colour `HEAD_COLOR` warm white,
-`spot_range` = "Headlight range" (60 m), `spot_angle` `HEAD_ANGLE` 40° (flat `HEAD_ANGLE_ATT` 4: the shape comes from
+`spot_range` = "Headlight range" (65 m), `spot_angle` `HEAD_ANGLE` 40° (flat `HEAD_ANGLE_ATT` 4: the shape comes from
 the projector), `spot_attenuation` `HEAD_DECAY` 1. The low-beam pattern is a `light_projector` texture
 (`beam_profile(h)`, built per lamp height h; Godot maps it perspective with fov = 2 × spot_angle, v = 0 at the top,
 reads it as sRGB, so the values are written with `linear_to_srgb`):
@@ -1095,9 +1095,9 @@ Values per track: section 3.3.
 | Auto teleport jump | `HEAD_AUTO_JUMP` | 8 nodes | - | a larger jump of the car's node between two frames resets Auto (taken from the node at once) | track load, reset and `_start_at` reset it anyway | constant | `verify/head_auto.gd` (teleport) |
 | Dark scene | `LIGHT_SCENE` field `"dark"` | TR3, TR4, TR7, every `"<T>/T"` | bool | Auto switches the lights on for the whole track | - | edit the table | `verify/car_lights.gd` section 2 (all tracks and variants) |
 | Scene headlight factor | `LIGHT_SCENE` field `"head"` -> `CarLights.scene_head` (`SceneLight.apply`) | 1.0; 0.5 on every `"<T>/T"` | ≥ 0 | × the beams' energy and the lens glow in this scene; not the tail / brake glow or the red road light | stacks with "Headlight strength" | edit the table | `verify/car_lights.gd` sections 2 (T 0.5, standard 1), 3 (halves beam and lens only), 4 (live value) |
-| "Headlight strength" | `CarLights.head_strength` | 0.25 (was 1.0 until 2026-12-09) | 0 ... 2 | × beam energy and lens glow | - | panel, `--headlightstrength=<k>` | label |
-| "Headlight range" | `CarLights.head_range`, `HEAD_RANGE` / `_MIN` / `_MAX` | 60 m | 30 ... 120 m (step 5) | `spot_range` (the pattern's falloff end) and the reach of the prop shadow copies | prop copies only within 20 nodes (90 ... 156 m) | panel, `--headlightrange=<m>` | label |
-| "Tail light glow" | `CarLights.tail_strength` | 2.0 (was 1.0 until 2026-12-09) | 0 ... 2 | × `TAIL_GLOW` and `REAR_TAIL` | only while the lights are on | panel, `--tailglow=<k>` | `verify/car_lights.gd` section 3 |
+| "Headlight strength" | `CarLights.head_strength` | 0.15 (the owner, 2026-12-11; 0.25 from 2026-12-09, was 1.0) | 0 ... 2 | × beam energy and lens glow | - | panel, `--headlightstrength=<k>` | label |
+| "Headlight range" | `CarLights.head_range`, `HEAD_RANGE` / `_MIN` / `_MAX` | 65 m (the owner, 2026-12-11, was 60) | 30 ... 120 m (step 5) | `spot_range` (the pattern's falloff end) and the reach of the prop shadow copies | prop copies only within 20 nodes (90 ... 156 m) | panel, `--headlightrange=<m>` | label |
+| "Tail light glow" | `CarLights.tail_strength` | 1.7 (the owner, 2026-12-11; 2.0 from 2026-12-09, was 1.0) | 0 ... 2 | × `TAIL_GLOW` and `REAR_TAIL` | only while the lights are on | panel, `--tailglow=<k>` | `verify/car_lights.gd` section 3 |
 | "Brake light glow" | `CarLights.brake_strength` | 1.35 (was 1.0 until 2026-12-09) | 0 ... 2 | × `BRAKE_GLOW` and `REAR_BRAKE` | every track, day too | panel, `--brakeglow=<k>` | `verify/car_lights.gd` section 3 |
 | Road irradiance | `HEAD_ROAD` | 6 per lamp (2026-12-06: 2.2 with Burley's extra and the grazing compensation, then 2.4: too weak at dusk) | ≥ 0 | road brightness of the evenly lit stretch (4 ... 40 m, then down to `FAR_K`) | track faces at most `HEAD_CAP` × brighter, props and cars about 1 / `HEAD_K`; the knee `HEAD_WHITE` limits bright paint | constant | `verify/car_lights.gd` section 3 (road at 10, 15, 25 m), screenshot |
 | Incidence floor | `HEAD_K` | 0.1 | 0.05 ... 0.2 | headlights on the track: incidence cos held at ≥ K; the pattern compensates only to K (1.8) | smaller: more even to the eye but steps return on gentle tilts; larger: props and cars (physical) dimmer relative to the road (1 / K) | constant (pattern and shader together) | screenshot over a crest |

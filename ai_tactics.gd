@@ -27,7 +27,8 @@
 ## after it ended (while blocked: a series of short honks with gaps of 0 ... 3 ticks, as in the game). Reloaded limit
 ## (the owner's, 2026-12-08; the game honks without end behind a slow player): a series lasts at most HORN_BURST s (the
 ## running honk is cut there) and ends HORN_END s after its last honk started; then HORN_COOLDOWN s without a honk,
-## whatever happens. `honking` per tick; the sound is main.gd's (CarSound.ai_horn: the opponent bank's slot 65, 0x80974).
+## whatever happens. `honking` per tick; the sound is the opponent's CarSound (Opponent.sound_tick: the opponent
+## bank's slot 65, 0x80974).
 ##
 ## Coordinates of a decision: x = metres along the road's node line from node i0 (the node behind the car), d = metres
 ## right of the node line. Speeds are the car's (m/s); places advance CarModel.POS_SCALE x speed.
@@ -294,12 +295,18 @@ func _see(ai: AiDriver) -> void:
 	_my_vlat = CarCollision._vel(car).dot(Vector2(-cos(hm), sin(hm)))
 	var fme := road.along_f(car.segment, car.pos)
 	var reach := CarModel.POS_SCALE * maxf(ai.vtop_eff(), 30.0) * HORIZON_T + 30.0
-	var past := ai.stop_node < 0 or ai.road.closed or ai._past_line()   # circuits: no finish (they never finish)
+	var past := ai.stop_node < 0 or ai.road.closed or ai._past_line()   # circuits: below
+	# circuits with the race's laps (RaceOrder): on its last lap the cars that finished and stand past the line ahead
+	# (nodes ahead >= the nodes to the line at node 0) are no obstacle; on an earlier lap it sees them all (it laps them)
+	var to_line := -1
+	if ai.road.closed and ai.race != null and not ai._past_line() and ai.race.on_last_lap(car): to_line = road.count - car.segment
 	for c: CarModel in others:
 		if c == null or c == car or c.track != road: continue
 		# Finish (owner 2026-12-11): before its own line a car past the finish line is no obstacle (finished cars stand
 		# 100 ... 220 m past it; the field queued up behind them): not seen, not remembered. Past the line all count.
 		if not past and c.segment >= ai.stop_node: known.erase(c); continue
+		if to_line > 0 and ai.race.finished(c) and posmod(c.segment - car.segment, road.count) >= to_line:
+			known.erase(c); continue
 		var p := CarCollision._pos(c)
 		var fa := road.along_f(c.segment, p)
 		var d := _dist(ai, fme, fa)

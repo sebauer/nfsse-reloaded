@@ -36,7 +36,7 @@ const DATA := "res://lights/cars.json"
 const HEAD_SHADOW_LAYER := 1 << 18      # render layer 19: what casts into the beams (see above), ignored by the sun
 const HEAD_COLOR := Color(1.0, 0.92, 0.8)       # warm white (halogen)
 const HEAD_ROAD := 6.0                  # irradiance on the evenly lit road stretch (NEAR ... ) per lamp at "Headlight strength" 1
-const HEAD_RANGE := 60.0                # m, default of "Headlight range" (spot_range; the pattern reaches out to it)
+const HEAD_RANGE := 65.0                # m, default of "Headlight range" (the owner, 2026-12-11, was 60) (spot_range; the pattern reaches out to it)
 const HEAD_RANGE_MIN := 30.0
 const HEAD_RANGE_MAX := 120.0
 const HEAD_ANGLE := 40.0                # half angle (spot_angle): the pattern's spread, a low beam is wide
@@ -121,11 +121,11 @@ const HEAD_AUTO_JUMP := 8               # nodes between two updates: a teleport 
 
 enum {AUTO, ON, OFF}
 static var mode := AUTO                 # "Headlights" (--headlights=auto|on|off)
-static var head_strength := 0.25        # "Headlight strength" (--headlightstrength=<k>, 0 ... 2): beams and lens glow
+static var head_strength := 0.15        # (the owner, 2026-12-11, was 0.25) "Headlight strength" (--headlightstrength=<k>, 0 ... 2): beams and lens glow
 static var head_range := HEAD_RANGE     # "Headlight range" (--headlightrange=<m>)
 static var head_on_delay := HEAD_AUTO_ON_S    # "Headlights on delay" (--headlightondelay=<s>, 0 ... 3): Auto only
 static var head_off_delay := HEAD_AUTO_OFF_S  # "Headlights off delay" (--headlightoffdelay=<s>, 0 ... 3): Auto only
-static var tail_strength := 2.0         # "Tail light glow" (--tailglow=<k>, 0 ... 2): tail glow and the red road light
+static var tail_strength := 1.7         # (the owner, 2026-12-11, was 2.0) "Tail light glow" (--tailglow=<k>, 0 ... 2): tail glow and the red road light
 static var brake_strength := 1.35       # "Brake light glow" (--brakeglow=<k>, 0 ... 2): brake glow and its road light
 static var _data := {}
 
@@ -450,7 +450,7 @@ static func add_controls(box: VBoxContainer) -> void:
 	mk.call(CarLights.HEAD_RANGE_MIN, CarLights.HEAD_RANGE_MAX, 5.0, CarLights.head_range,
 		"Where the headlight beams end (spot range, %.0f m = default)" % CarLights.HEAD_RANGE,
 		func(x: float) -> String: CarLights.head_range = x; return "Headlight range %.0f m" % x)
-	mk.call(0.0, 2.0, 0.05, CarLights.tail_strength, "Tail light glow with the lights on and its red light on the road (2 = default)",
+	mk.call(0.0, 2.0, 0.05, CarLights.tail_strength, "Tail light glow with the lights on and its red light on the road (1.7 = default)",
 		func(x: float) -> String: CarLights.tail_strength = x; return "Tail light glow × %.2f" % x)
 	mk.call(0.0, 2.0, 0.05, CarLights.brake_strength, "Brake light glow and its red light on the road, every track (1.35 = default)",
 		func(x: float) -> String: CarLights.brake_strength = x; return "Brake light glow × %.2f" % x)

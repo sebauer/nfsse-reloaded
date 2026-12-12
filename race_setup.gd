@@ -3,7 +3,9 @@
 ## main.gd set_field, on the game's staggered grid), track and variant, player car, opponent car (Duel)
 ## and strength (AiDriver.strength), rubber band on / off (AiDriver.rubber), defending on / off (AiTactics.defend; not in the tactics yet). "Start race" applies it through main.gd's own handlers (the panel stays in sync),
 ## turns the race simulation on and restarts at the start with the countdown; the panel's "Cancel Race" (end_race)
-## switches the race simulation off and removes the opponent (free driving). Nothing else: no results, laps or positions.
+## switches the race simulation off and removes the opponent (free driving). Laps (circuits only: the TR tracks; the race's
+## standings, race_order.gd; also --laps=<n>): RaceOrder.LAPS_OPTIONS, default RaceOrder.LAPS_DEFAULT. Positions and the
+## results table follow from the race (hud.gd, results.gd).
 ## Every control has focus_mode NONE like the panel's, so no key stays captured after the popup closes.
 class_name RaceSetup
 extends PopupPanel
@@ -15,6 +17,7 @@ var mode_select: OptionButton      # 0 = Time trial, 1 = Duel, 2 = Single race
 var track_select: OptionButton     # main's list: test ground, then main.track_names
 var variant_select: OptionButton
 var variant_codes: Array[String] = []
+var laps_select: OptionButton      # circuits: laps of the race (RaceOrder.LAPS_OPTIONS)
 var car_select: OptionButton       # main.car_files
 var opp_select: OptionButton       # main.car_files
 var strength_slider: HSlider
@@ -37,8 +40,11 @@ func _init(main_: Node) -> void:
 	mode_select.add_item("Single race (7 opponents)")
 	mode_select.item_selected.connect(func(_i: int) -> void: _update_enabled())
 	track_select = _option(box, "Track")
-	track_select.item_selected.connect(func(i: int) -> void: _fill_variants(i, ""))
+	track_select.item_selected.connect(_on_track)
 	variant_select = _option(box, "Variant")
+	laps_select = _option(box, "Laps")
+	for n: int in RaceOrder.LAPS_OPTIONS: laps_select.add_item(str(n))
+	laps_select.tooltip_text = "Circuits: laps of the race (open roads end at the finish line)"
 	car_select = _option(box, "Your car")
 	opp_select = _option(box, "Opponent car")
 	strength_label = _row_label(box, "")
@@ -62,7 +68,10 @@ func _init(main_: Node) -> void:
 	note.modulate.a = 0.7; box.add_child(note)
 	var row := HBoxContainer.new(); row.alignment = BoxContainer.ALIGNMENT_END; box.add_child(row)
 	_button(row, "Cancel", hide)
-	_button(row, "Start race", func() -> void: apply(_selection()); hide())
+	_button(row, "Start race", func() -> void: hide(); main.run_load(apply.bind(_selection())))   # in steps (loading.gd)
+
+func _on_track(i: int) -> void:
+	_fill_variants(i, ""); _update_enabled()
 
 func _row_label(box: VBoxContainer, text: String) -> Label:
 	var l := Label.new(); l.text = text; box.add_child(l)
@@ -85,6 +94,8 @@ func open() -> void:
 	for t in main.track_names: track_select.add_item(t)
 	track_select.select(main.track_select.selected)
 	_fill_variants(main.track_select.selected, main.variant)
+	var li := RaceOrder.LAPS_OPTIONS.find(main.race_laps)
+	laps_select.select(li if li >= 0 else RaceOrder.LAPS_OPTIONS.find(RaceOrder.LAPS_DEFAULT))
 	car_select.clear(); opp_select.clear()
 	for f: String in main.car_files:
 		car_select.add_item(f.get_basename()); opp_select.add_item(f.get_basename())
@@ -115,19 +126,23 @@ func _update_enabled() -> void:
 	var ai := mode_select.selected != 0                      # Duel or Single race: strength, rubber band, defend
 	opp_select.disabled = not duel; strength_slider.editable = ai; rubber_check.disabled = not ai
 	defend_check.disabled = not ai
+	laps_select.disabled = not is_circuit(track_select.selected)
 	strength_label.modulate.a = 1.0 if ai else 0.5
 
 func _selection() -> Dictionary:
 	var oi := opp_select.selected
 	return {"track": track_select.selected, "variant": variant_codes[maxi(variant_select.selected, 0)],
 		"car": car_select.selected, "opponent": main.car_files[oi].get_basename() if mode_select.selected == 1 and oi >= 0 else "",
-		"field": mode_select.selected == 2,
+		"field": mode_select.selected == 2, "laps": RaceOrder.LAPS_OPTIONS[maxi(laps_select.selected, 0)],
 		"strength": strength_slider.value, "rubber": rubber_check.button_pressed, "defend": defend_check.button_pressed}
 
 ## Starts a race: `sel` = {track: index into main's track list (0 = test ground), variant: "" | "T" | "R", car: index
 ## into main.car_files, opponent: car id ("" = time trial), field: a single race (true: the 7 cars other than the
 ## player's, main.field_cars; `opponent` ignored), strength: AiDriver.strength (every opponent), rubber: rubber band on
-## (default true), defend: the opponents defend (default AiTactics.DEFEND_DEFAULT)}. Through main's handlers.
+## (default true), defend: the opponents defend (default AiTactics.DEFEND_DEFAULT), laps: circuits' laps (default:
+## main's current)}. Through main's handlers. "Start race" runs it as a load in steps (main.run_load, loading.gd: the
+## overlay draws between the track, the player's car and every opponent's parts); called directly (the checks,
+## headless) it runs in one go.
 func apply(sel: Dictionary) -> void:
 	var opp: Opponent = main.opponent
 	var field: bool = sel.get("field", false)
@@ -135,19 +150,33 @@ func apply(sel: Dictionary) -> void:
 		main.set_opponent("", 0.0)                            # not reloaded with the track
 	var ti: int = sel.get("track", main.track_select.selected)
 	var v: String = sel.get("variant", main.variant)
-	if ti != main.track_select.selected or v != main.variant:
-		main.variant = v
-		main.track_select.select(ti); main._on_track_selected(ti)    # also hands the new road to an existing opponent
+	var new_track: bool = ti != main.track_select.selected or v != main.variant
 	var ci: int = sel.get("car", main.car_select.selected)
-	if ci >= 0 and ci != main.car_select.selected:
+	var new_car: bool = ci >= 0 and ci != main.car_select.selected
+	var strength: float = sel.get("strength", STRENGTH_DEFAULT)
+	var rubber: bool = sel.get("rubber", true)
+	# the overlay's plan (a stepped load only): the opponents' cars, their models unless they are kept
+	var ids: Array = main.field_cars(main.car_files[ci].get_basename() if new_car else "") if field else (
+		[sel.opponent] if str(sel.get("opponent", "")) != "" else [])
+	var kept: Array = []
+	for o: Opponent in main.opponents: kept.append(o.car_id)
+	main.load_plan(new_track, new_car, ids, strength, rubber, kept != ids, ti == 0)
+	if new_track:
+		main.variant = v
+		main.track_select.select(ti); await main.track_load(ti)   # also hands the new road to an existing opponent
+	if new_car:
+		await main.loading.step("Your car %s…" % RaceOrder.car_title(main.car_files[ci].get_basename()), main.LOAD_CAR)
 		main.car_select.select(ci); main._on_car_selected(ci)
 	if field:
-		main.set_field(main.field_cars(), sel.get("strength", STRENGTH_DEFAULT), sel.get("rubber", true),
-			sel.get("defend", AiTactics.DEFEND_DEFAULT))
+		await main.set_field(main.field_cars(), strength, rubber, sel.get("defend", AiTactics.DEFEND_DEFAULT))
 	else:
-		main.set_opponent(sel.get("opponent", ""), sel.get("strength", STRENGTH_DEFAULT), sel.get("rubber", true),
-			sel.get("defend", AiTactics.DEFEND_DEFAULT))
+		await main.set_opponent(sel.get("opponent", ""), strength, rubber, sel.get("defend", AiTactics.DEFEND_DEFAULT))
+	if sel.has("laps"): main.set_laps(int(sel.laps))
 	main.set_race(true)                                       # race simulation on: back to the start, countdown
+
+## Track list index `i` (0 = test ground) is a circuit (the TR tracks; the road data's closed flag).
+func is_circuit(i: int) -> bool:
+	return i > 0 and i - 1 < main.track_names.size() and str(main.track_names[i - 1]).begins_with("TR")
 
 ## Back to free driving: race simulation off, no opponents.
 func end_race() -> void:

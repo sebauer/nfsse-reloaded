@@ -24,7 +24,8 @@
 ##   the line flat out if the road before it allows (cars already past the line are no obstacle, AiTactics._see); past
 ##   the line (_past_line) it pulls over to one side (_finish_side) and brakes to a stop, with much more grip
 ##   (CarModel.grip_scale = FINISH_GRIP, a Reloaded addition: AL1 Viper stops in about 215 m), with other cars at its
-##   parking place (fin_stop); no recovery there.
+##   parking place (fin_stop); no recovery there. Circuits: the same once its last lap is done (`race`, RaceOrder: the
+##   race's laps; race_done); the profile there keeps the lap's corners.
 ## - Recovery (recover(), _watch): reset onto the road only as the player is (owner 2026-12-09): off the road data
 ##   (RaceEnd.left_road); a crash ends in CarModel as the player's does (drives on, or put back on the road when its
 ##   countdown runs out); never because it spun or points the wrong way. The stuck timer stays the last resort
@@ -211,15 +212,17 @@ const FINISH_PARK_ROOM := 40.0     # m kept before the end of the road data
 const FINISH_PARK_DEC := 6.0       # m/s^2 the speed to the parking place is planned with (full braking: about 12)
 const FINISH_PARK_GAIN := 0.1      # brake pedal (0 ... 1) per m/s above that speed
 const FINISH_PARK_CREEP := 4.0     # m/s: below this (and the planned speed) it creeps on with a little throttle
+const FINISH_LINE_CLEAR := 3.5     # circuits: m a parking side keeps from the racing line (car centres: about 1.5 m between
+                                   # the bodies); a side closer than that is not used while the other one is clearer
 
 # --- rubber band (Reloaded's own; docs/AI_DRIVER.md "Rubber band"). Gap = opponent's distance along the road ahead of
 # the player (m, + = opponent ahead). The effect k (-1 ... +1, + = catch up) is 0 within RB_DEAD, rises smoothly
 # (smoothstep) to full at RB_FULL and follows that target with a first-order lag of RB_TAU seconds.
 # The defaults of the static rb_* variables below (the live knobs; rb_reset() restores these).
-const RB_DEAD := 20.0              # m: dead zone either side, no effect
+const RB_DEAD := 15.0              # m: dead zone either side, no effect (the owner's tuning, 2026-12-11, was 20)
 const RB_FULL := 250.0             # m: full effect from this gap on (the owner's tuning, 2026-12-08, was 180)
 const RB_TAU := 0.5                # s: time constant of the filter on k (no steps, no oscillation; the owner's tuning, 2026-12-08, was 1.0)
-const RB_STRENGTH_AHEAD := 0.19    # ahead (the owner's tuning, 2026-12-09, was 0.18, 0.15, 0.12): strength lowered by up to this (absolute; at least 0.3): corners and braking
+const RB_STRENGTH_AHEAD := 0.20    # ahead (the owner's tuning, 2026-12-11, was 0.19, 0.18, 0.15, 0.12): strength lowered by up to this (absolute; at least 0.3): corners and braking
 const RB_SPEED_AHEAD := 0.12       # ahead (the owner's tuning, 2026-12-08, was 0.18): target speed capped at (1 - this) x cap_ref() at full effect (straights)
 const RB_GRIP_BEHIND := 0.13       # behind (the owner's tuning, 2026-12-08, was 0.12): CarModel.grip_scale up to 1 + this; the behind profile is built for it
 const RB_POWER_BEHIND := 0.12      # behind: engine power + up to this (CarModel.power_scale), on straights
@@ -232,7 +235,7 @@ const RB_SPEED_FAR := 0.15         # ... by up to this x rb_strong (rb_strong 1:
 const RB_PERF_FULL := 0.15         # performance advantage of the opponent's car (fraction) for rb_strong = 1
 # (the cap's reference speed also moves from the opponent's top speed towards the player car's, by rb_strong)
 const RB_NODE_LEN := 6.0           # m per road node (the gap is counted in nodes)
-const STRENGTH_DEFAULT := 0.95     # the opponent's strength (race setup, --strength=): the owner's choice (2026-12-08, was 0.93, 0.92, 0.95), margin under 0.98, the highest with 0 wall ticks in all 128 runs, also with the rubber band's behind boost (docs/AI_DRIVER.md)
+const STRENGTH_DEFAULT := 0.92     # the opponent's strength (race setup, --strength=): the owner's choice (2026-12-11 with the full field, was 0.95; 2026-12-08: 0.93, 0.92, 0.95), margin under 0.98, the highest with 0 wall ticks in all 128 runs, also with the rubber band's behind boost (docs/AI_DRIVER.md)
 
 # The rubber band's live knobs (shared by every driver; main.gd's "Rubber band" section). rb_strength_ahead,
 # rb_grip_behind and rb_power_behind shape the two extra profiles and are taken over only when they are built
@@ -251,6 +254,7 @@ static func rb_reset() -> void:
 	rb_dead = RB_DEAD; rb_full = RB_FULL; rb_tau = RB_TAU; rb_strength_ahead = RB_STRENGTH_AHEAD
 	rb_speed_ahead = RB_SPEED_AHEAD; rb_grip_behind = RB_GRIP_BEHIND; rb_power_behind = RB_POWER_BEHIND
 
+# The static caches below are also kept on disk (ai_cache.gd: user://cache/ai, read before computing, written after)
 static var _cal_cache := {}        # car name -> calibration
 static var _base_cache := {}       # track|car|nodes|strength|keep_lane -> racing line and profile
 static var _relax_cache := {}      # track|nodes|keep_lane -> the minimum curvature line before the flights (no car in it:
@@ -342,8 +346,10 @@ var _rj_crash := false             # a crash before this ground tick (the captur
 var _rj_pre := 0.0                 # the car's error to the reference on the last ground tick (m right)
 var _offset_prev := 0.0
 var _held := false                 # a countdown (hold) came before the launch: rev with launch_hold, else launch_free
-var finished := false              # circuits: never; open roads: past the finish line and standing (or stuck there)
-var crossed := false               # open roads: the car has been past the finish line (stays set)
+var finished := false              # past the finish line and standing (or stuck there); circuits only with `race` (laps)
+var crossed := false               # the car has been past the finish line (stays set)
+var race: RaceOrder = null         # the race's standings (main.gd, verify scripts): circuits finish after race.laps laps
+var race_done := false             # circuits: RaceOrder.update found this car finished (its last lap done); open roads unused
 var fin_side := 0                  # past the line: the side it pulls over to (+1 right, -1 left; 0 = not yet, _finish_side)
 var fin_stop := -1.0               # past the line with other cars: the fractional node it stops at (-1: full braking, alone)
 var dbg := {}
@@ -394,39 +400,9 @@ func start_here() -> void:
 ## The line and the profiles (cached, see start_here) without touching the car or the driver's state: start_here, and
 ## rebuild_profiles() after a live change of `strength` or the rubber band's profile knobs.
 func _load_profiles() -> void:
-	var key := "%s|%s|%d|%.3f|%s" % [road.track_name, car.car_name, road.count, strength, keep_lane]
+	var key := _profile_key()
 	_bounds()
-	if not _base_cache.has(key):
-		var t0 := Time.get_ticks_usec()
-		var rk := "%s|%d|%s" % [road.track_name, road.count, keep_lane]
-		if not _relax_cache.has(rk):
-			var o0 := _initial_line()
-			_relax(o0, PackedFloat32Array(), LINE_LEVELS)
-			_relax_cache[rk] = o0
-		var o: PackedFloat32Array = (_relax_cache[rk] as PackedFloat32Array).duplicate()
-		_set_line(o)
-		_profile()
-		# hold the line straight over the flights at the profile speed and just after them, then the profile again
-		if air.count(1) > 0:
-			var w := PackedFloat32Array(); w.resize(road.count); w.fill(1.0)
-			for i in road.count:
-				if air[i] != 0:
-					for k in LAND_NODES + 2: w[road.node(i - 1 + k)] = AIR_STIFF
-			var o0 := o.duplicate()
-			var free := PackedByteArray(); free.resize(road.count)
-			for i in road.count:
-				if w[i] > 1.0:
-					for k in range(-30, 31): free[road.node(i + k)] = 1
-			_relax(o, w, [4, 2, 1], free)
-			# check again only the crests whose flights (up to 40 nodes) cross a part of the line that moved
-			var redo := PackedByteArray(); redo.resize(road.count)
-			for i in road.count:
-				if absf(o[i] - o0[i]) > 0.05:
-					for k in 41: redo[road.node(i - k)] = 1
-			_set_line(o)
-			_profile(redo)
-		_base_cache[key] = {"off": o, "vlim": vlim.duplicate(), "air": air.duplicate(), "stop": stop_node,
-			"ms": (Time.get_ticks_usec() - t0) / 1000.0}
+	_build_base(key)
 	var base: Dictionary = _base_cache[key]
 	base_off = base.off
 	build_ms = base.ms
@@ -437,6 +413,93 @@ func _load_profiles() -> void:
 	vmax.resize(road.count)
 	_backward(vlim, vmax)
 	if rubber: _alt_profiles()
+
+## The key of the line and profile in _base_cache (track, car, nodes, strength, keep_lane).
+func _profile_key() -> String:
+	return "%s|%s|%d|%.3f|%s" % [road.track_name, car.car_name, road.count, strength, keep_lane]
+
+## The racing line and the speed profile into _base_cache[key] unless they are there (after _bounds()): the minimum
+## curvature line (_relax_cache, per track), held straight over the flights, and its profile.
+func _build_base(key: String) -> void:
+	if _base_has(key): return
+	var t0 := Time.get_ticks_usec()
+	# the profile's first backward pass reads the flights (`air`) left by the last profile built: start from none, as a
+	# fresh driver does, so the entry does not depend on what was built before it (the disk cache keeps it)
+	air = PackedByteArray()
+	var rk := "%s|%d|%s" % [road.track_name, road.count, keep_lane]
+	if not _relax_cache.has(rk):
+		var rp := [AiCache.road_hash(road), keep_lane] if AiCache.active() else []
+		var od: Variant = AiCache.fetch("relax", rp, TYPE_PACKED_FLOAT32_ARRAY) if not rp.is_empty() else null
+		if od != null: _relax_cache[rk] = od
+		else:
+			var o0 := _initial_line()
+			_relax(o0, PackedFloat32Array(), LINE_LEVELS)
+			_relax_cache[rk] = o0
+			if not rp.is_empty(): AiCache.store("relax", rp, o0)
+	var o: PackedFloat32Array = (_relax_cache[rk] as PackedFloat32Array).duplicate()
+	_set_line(o)
+	_profile()
+	# hold the line straight over the flights at the profile speed and just after them, then the profile again
+	if air.count(1) > 0:
+		var w := PackedFloat32Array(); w.resize(road.count); w.fill(1.0)
+		for i in road.count:
+			if air[i] != 0:
+				for k in LAND_NODES + 2: w[road.node(i - 1 + k)] = AIR_STIFF
+		var o0 := o.duplicate()
+		var free := PackedByteArray(); free.resize(road.count)
+		for i in road.count:
+			if w[i] > 1.0:
+				for k in range(-30, 31): free[road.node(i + k)] = 1
+		_relax(o, w, [4, 2, 1], free)
+		# check again only the crests whose flights (up to 40 nodes) cross a part of the line that moved
+		var redo := PackedByteArray(); redo.resize(road.count)
+		for i in road.count:
+			if absf(o[i] - o0[i]) > 0.05:
+				for k in 41: redo[road.node(i - k)] = 1
+		_set_line(o)
+		_profile(redo)
+	_base_cache[key] = {"off": o, "vlim": vlim.duplicate(), "air": air.duplicate(), "stop": stop_node,
+		"ms": (Time.get_ticks_usec() - t0) / 1000.0}
+	if AiCache.active(): AiCache.store("base", _disk_parts(), _base_cache[key])
+
+# --- disk cache (ai_cache.gd): every static cache entry is read from disk before it is computed and written after ---
+
+## The inputs of this driver's line and profile for the disk key: the road data, the car's PBS, strength and keep_lane
+## (exact values; the in-memory keys round them).
+func _disk_parts() -> Array:
+	return [AiCache.road_hash(road), AiCache.pbs_hash(car.pbs), strength, keep_lane]
+
+## The line and profile `key` (_profile_key) is in _base_cache, from disk if it was not.
+func _base_has(key: String) -> bool:
+	if _base_cache.has(key): return true
+	if not AiCache.active(): return false
+	var v: Variant = AiCache.fetch("base", _disk_parts(), TYPE_DICTIONARY)
+	if v == null: return false
+	_base_cache[key] = v
+	return true
+
+## The rubber band profile `k2` (_build_alt_one: strength s, top speed vt, grip g) is in _base_cache, from disk if not.
+func _rb_has(k2: String, s: float, vt: float, g: float) -> bool:
+	if _base_cache.has(k2): return true
+	if not AiCache.active(): return false
+	var v: Variant = AiCache.fetch("rb", _disk_parts() + [s, vt, g], TYPE_DICTIONARY)
+	if v == null: return false
+	_base_cache[k2] = v
+	return true
+
+## _cal_cache[key] (calibration `kind` of the car `pbs` with the values `params`), from disk if it was not there;
+## null if neither has it.
+static func _cal_get(key: String, kind: String, pbs: Dictionary, params: Array, type: int) -> Variant:
+	if _cal_cache.has(key): return _cal_cache[key]
+	if not AiCache.active(): return null
+	var v: Variant = AiCache.fetch(kind, [AiCache.pbs_hash(pbs)] + params, type)
+	if v != null: _cal_cache[key] = v
+	return v
+
+## The in-memory caches emptied (main.gd's "Clear AI cache", with AiCache.clear()): the next load computes or reads
+## again. Running drivers keep what they hold.
+static func clear_caches() -> void:
+	_cal_cache = {}; _base_cache = {}; _relax_cache = {}
 
 ## Live change of `strength` or of rb_strength_ahead / rb_grip_behind / rb_power_behind (main.gd's panel): the profiles
 ## again for the new values (cached per value: the first time costs what a load does, AL1 about 1 ... 2 s), the car
@@ -453,26 +516,99 @@ func rebuild_profiles() -> float:
 ## grip_hi, cal_grip, and the top speed with more engine power); cached like the base (the crest check is most of the
 ## cost). Leaves vlim / vmax / air / stop_node for start_here to set.
 func _build_alt(key: String) -> void:
+	_alt_setup()
+	var line_set := false
+	for hi in [false, true]: line_set = _build_alt_one(key, hi, line_set)
+	rb_build_ms = float(_alt_lo.ms) + float(_alt_hi.ms)
+
+## The rubber band profiles' settings: strength_lo, grip_hi, power_hi and vtop_hi (top_speed: a test drive, cached).
+func _alt_setup() -> void:
 	strength_lo = maxf(strength - rb_strength_ahead, 0.3)
 	grip_hi = 1.0 + rb_grip_behind; power_hi = 1.0 + rb_power_behind
 	vtop_hi = top_speed(car.pbs, power_hi)
-	var line_set := false
-	for hi in [false, true]:
-		var s := strength if hi else strength_lo
-		var vt := vtop_hi if hi else 0.0
-		var g := grip_hi if hi else 1.0
-		var k2 := "%s|rb|%.3f|%.2f|%.3f" % [key, s, vt, g]
-		if not _base_cache.has(k2):
-			if not line_set: _set_line(base_off); line_set = true
-			var t0 := Time.get_ticks_usec()
-			var s0 := strength
-			strength = s; _vtop_ov = vt; _lim = cal_grip(car.pbs, g)
-			_profile()
-			strength = s0; _vtop_ov = 0.0; _lim = cal
-			_base_cache[k2] = {"vlim": vlim.duplicate(), "air": air.duplicate(), "ms": (Time.get_ticks_usec() - t0) / 1000.0}
-		if hi: _alt_hi = _base_cache[k2]
-		else: _alt_lo = _base_cache[k2]
-	rb_build_ms = float(_alt_lo.ms) + float(_alt_hi.ms)
+
+## One of the two rubber band profiles (`hi`: behind, else ahead) into _base_cache and _alt_hi / _alt_lo (after
+## _alt_setup). `line_set`: the racing line is set already (else _set_line(base_off) first); returns it for the next.
+func _build_alt_one(key: String, hi: bool, line_set: bool) -> bool:
+	var s := strength if hi else strength_lo
+	var vt := vtop_hi if hi else 0.0
+	var g := grip_hi if hi else 1.0
+	var k2 := "%s|rb|%.3f|%.2f|%.3f" % [key, s, vt, g]
+	if not _rb_has(k2, s, vt, g):
+		if not line_set: _set_line(base_off); line_set = true
+		var t0 := Time.get_ticks_usec()
+		var s0 := strength
+		strength = s; _vtop_ov = vt; _lim = cal_grip(car.pbs, g)
+		# the flights left by the profile built just before it in a cold load (ahead: the base's, behind: the ahead
+		# one's; _profile's first backward pass reads them), also when that one came from a cache: the same values
+		air = ((_alt_lo if hi else _base_cache[key]) as Dictionary).air.duplicate()
+		_profile()
+		strength = s0; _vtop_ov = 0.0; _lim = cal
+		_base_cache[k2] = {"vlim": vlim.duplicate(), "air": air.duplicate(), "ms": (Time.get_ticks_usec() - t0) / 1000.0}
+		if AiCache.active(): AiCache.store("rb", _disk_parts() + [s, vt, g], _base_cache[k2])
+	if hi: _alt_hi = _base_cache[k2]
+	else: _alt_lo = _base_cache[k2]
+	return line_set
+
+# --- loading in steps (main.gd's loading overlay, loading.gd) ---
+
+## The parts warm() builds, as the overlay names them, and their cost when not cached (s, AL1, about: the bar's weights).
+const WARM_PARTS := ["calibration", "racing line", "rubber band profile 1/2", "rubber band profile 2/2"]
+const WARM_COST := [0.4, 1.3, 0.9, 0.9]
+
+var _warm_line_set := false
+
+## A scratch driver for a stepped load: builds the cached parts of setup() + start_here() of car `pbs` on `r` with
+## `strength_` and the rubber band `rubber_` ahead, one part per warm() call (main.gd draws a frame between them); the
+## real driver's setup / start_here then finds every part in the static caches. The same code on the same inputs in
+## the same order as a cold start_here (nothing random), so the same values (verify/race_setup.gd compares them).
+static func warmer(pbs: Dictionary, r: TrackRoad, strength_: float, rubber_: bool) -> AiDriver:
+	var w := AiDriver.new()
+	var c := CarModel.new(); c.load_pbs(pbs)
+	w.car = c; w.road = r; w.strength = clampf(strength_, 0.3, 1.0); w.rubber = rubber_
+	return w
+
+## The parts of this load: calibration and line, with the rubber band its two profiles.
+func warm_count() -> int:
+	return 4 if rubber else 2
+
+## Part `part` is in the caches already (warm() costs nothing).
+func warm_cached(part: int) -> bool:
+	var nm := str(car.pbs.get("_name", "car"))
+	match part:
+		0: return calibrated(car.pbs)
+		1: return _base_has(_profile_key())
+		2:
+			var s_lo := maxf(strength - rb_strength_ahead, 0.3)
+			return _vtop_cached(car.pbs, 1.0 + rb_power_behind) \
+				and _rb_has("%s|rb|%.3f|%.2f|%.3f" % [_profile_key(), s_lo, 0.0, 1.0], s_lo, 0.0, 1.0)
+		3:
+			var ps := 1.0 + rb_power_behind; var g := 1.0 + rb_grip_behind
+			var vk := "%s|vtop|%.3f" % [nm, ps]
+			if not _vtop_cached(car.pbs, ps) or not calibrated(car.pbs) or _cal_get("%s|grip|%.3f" % [nm, g], "grip", car.pbs, [g], TYPE_DICTIONARY) == null: return false
+			var vt := float(_cal_cache[vk])
+			return _rb_has("%s|rb|%.3f|%.2f|%.3f" % [_profile_key(), strength, vt, g], strength, vt, g)
+	return true
+
+## Builds part `part` (in order 0 ... warm_count() - 1): 0 = setup()'s calibration, 1 = _load_profiles' line and
+## profile, 2 / 3 = _build_alt's ahead / behind profile (with their test drives: top speed, grip).
+func warm(part: int) -> void:
+	match part:
+		0: setup(car, road, strength)
+		1:
+			var key := _profile_key()
+			_bounds(); _build_base(key)
+			base_off = (_base_cache[key] as Dictionary).off
+		2: _alt_setup(); _warm_line_set = _build_alt_one(_profile_key(), false, false)
+		3: _build_alt_one(_profile_key(), true, _warm_line_set)
+
+## The car `pbs` is calibrated (calibrate() costs nothing).
+static func calibrated(pbs: Dictionary) -> bool:
+	return _cal_get(str(pbs.get("_name", "car")), "cal", pbs, [], TYPE_DICTIONARY) != null
+
+## The top speed with power_scale ps is cached (memory or disk).
+static func _vtop_cached(pbs: Dictionary, ps: float) -> bool:
+	return _cal_get("%s|vtop|%.3f" % [str(pbs.get("_name", "car")), ps], "vtop", pbs, [ps], TYPE_FLOAT) != null
 
 var rb_build_ms := 0.0             # time the two rubber band profiles took when built (ms, cached afterwards)
 
@@ -500,7 +636,8 @@ static func cal_grip(pbs: Dictionary, g: float) -> Dictionary:
 	var base := calibrate(pbs)
 	if g == 1.0: return base
 	var key := "%s|grip|%.3f" % [str(pbs.get("_name", "car")), g]
-	if _cal_cache.has(key): return _cal_cache[key]
+	var hit: Variant = _cal_get(key, "grip", pbs, [g], TYPE_DICTIONARY)
+	if hit != null: return hit
 	var c := _test_car(pbs, g)
 	var vtop := 0.0; var same := 0
 	for _t in 30 * 90:
@@ -520,12 +657,14 @@ static func cal_grip(pbs: Dictionary, g: float) -> Dictionary:
 		br.append(float(base.brake[i]) * clampf(rb, lo, hi))
 	var out := {"lat": lat, "brake": br}
 	_cal_cache[key] = out
+	AiCache.store("grip", [AiCache.pbs_hash(pbs), g], out)
 	return out
 
 ## Top speed on the flat with CarModel.power_scale = ps (cached per car).
 static func top_speed(pbs: Dictionary, ps: float) -> float:
 	var key := "%s|vtop|%.3f" % [str(pbs.get("_name", "car")), ps]
-	if _cal_cache.has(key): return _cal_cache[key]
+	var hit: Variant = _cal_get(key, "vtop", pbs, [ps], TYPE_FLOAT)
+	if hit != null: return hit
 	var c := _test_car(pbs)
 	c.power_scale = ps
 	var vtop := 0.0; var same := 0
@@ -535,6 +674,7 @@ static func top_speed(pbs: Dictionary, ps: float) -> float:
 		else: same += 1
 		if same > 60: break
 	_cal_cache[key] = vtop
+	AiCache.store("vtop", [AiCache.pbs_hash(pbs), ps], vtop)
 	return vtop
 
 var build_ms := 0.0                # time the cached line + profile took (ms; 0 = this driver did not build them)
@@ -544,7 +684,7 @@ func restart() -> void:
 	spin = Spin.NONE; turn_wait = false; turn_legs = 0; spins = 0; turns = 0; catch_w = 0.0; _slip_t = SLIP_HOLD
 	progress = float(car.segment); best_progress = progress
 	laps = 0; lap_ticks = PackedInt32Array(); _lap_start = 0; ticks = 0; finished = false; crossed = false; fin_side = 0
-	fin_stop = -1.0
+	fin_stop = -1.0; race_done = false
 	car.grip_scale = 1.0
 	launching = car.selector != 3 and absf(car.v_long) < 0.5; launch_run = false; _held = false; steer_corner = 0.0
 	rj_len = 0.0; rj_end = 0.0; rj_exit = false; _touch = 0; rejoins = 0; _rj_pending = true; _offset_prev = offset; _rj_contact = 0; _rj_was_off = false; _rj_air = 0; _rj_crash = false; _rj_pre = 0.0
@@ -1679,14 +1819,19 @@ func _lazy_end(f: float, v: float) -> void:
 ## (all cars stop within about 215 m at full braking: the earlier ones roll further), at least FINISH_PARK_ROOM before
 ## the road data ends. A running plan and the lazy line end without their own merges; the reference merges from where it
 ## is onto the side's lateral (_fin_lat) within REJOIN_ACCEL at the stop's mean speed, as a plan change does (rc_jump).
+## Circuits (after the race's last lap, race_done; owner 2026-12-11: as on open roads): the same from the line at node
+## 0, "past the line" = the cars that finished (an AI's fin_side, RaceOrder.finished); the lap has no end of data.
 func _finish_side() -> void:
 	var f := car_f()
 	var old := _ref_base(f)
 	var old1 := _ref_base(AiTactics._f_ahead(self, f, 3.0))
 	var right := 0; var left := 0
 	for c: CarModel in rc.others:
-		if c == null or c == car or c.track != road or c.segment < stop_node: continue
+		if c == null or c == car or c.track != road: continue
 		var p: AiTactics = rc.peers.get(c)
+		# past the line: open roads by the segment; circuits the cars that finished (an AI's finish side, the race)
+		if not road.closed and c.segment < stop_node: continue
+		if road.closed and not ((p != null and p.fin_side != 0) or (race != null and race.finished(c))): continue
 		var sd := p.fin_side if p != null else 0
 		if sd == 0:
 			var n := road.node(c.segment)
@@ -1696,14 +1841,26 @@ func _finish_side() -> void:
 	rc.finish()
 	lz_on = false
 	fin_side = (1 if (right + left) % 2 == 0 else -1) if right == left else (1 if right < left else -1)
+	if road.closed and not rc.others.is_empty():
+		# circuits: the cars still racing come by the parking places every lap. A side whose places the racing line comes
+		# within FINISH_LINE_CLEAR of is not used while the other side is clearer: all park on that one
+		var cr := _park_clear(1); var cl := _park_clear(-1)
+		if cr < FINISH_LINE_CLEAR or cl < FINISH_LINE_CLEAR: fin_side = 1 if cr >= cl else -1
 	rc.fin_side = fin_side
 	fin_stop = -1.0
 	if not rc.others.is_empty():
 		var want := FINISH_PARK_FIRST - FINISH_PARK_GAP * float(right if fin_side > 0 else left)
-		var i := stop_node - 1; var d := 0.0
-		while d < want and i < road.count - 2 and d + slen[road.node(i)] < _road_left(stop_node - 1) - FINISH_PARK_ROOM:
-			d += slen[road.node(i)]; i += 1
-		fin_stop = float(i)
+		if road.closed:
+			# circuits: from the line (node 0) along the lap; no end of the road data
+			var j := 0; var dc := 0.0
+			while dc < want and j < road.count - 1:
+				dc += slen[road.node(j)]; j += 1
+			fin_stop = float(j)
+		else:
+			var i := stop_node - 1; var d := 0.0
+			while d < want and i < road.count - 2 and d + slen[road.node(i)] < _road_left(stop_node - 1) - FINISH_PARK_ROOM:
+				d += slen[road.node(i)]; i += 1
+			fin_stop = float(i)
 	var nw := _fin_lat(f)
 	var nw1 := _fin_lat(AiTactics._f_ahead(self, f, 3.0))
 	# as rc_jump, but planned for the mean speed of the stop (half the speed now): planned for the speed now the merge
@@ -1720,9 +1877,23 @@ func _road_left(i: int) -> float:
 
 ## The finish side's road lateral at fractional node f: FINISH_SIDE_IN inside the reference's range (_edges).
 func _fin_lat(f: float) -> float:
+	return _side_lat(f, fin_side)
+
+func _side_lat(f: float, side: int) -> float:
 	var e := _edges(f)
-	var t := e.y - FINISH_SIDE_IN if fin_side > 0 else e.x + FINISH_SIDE_IN
+	var t := e.y - FINISH_SIDE_IN if side > 0 else e.x + FINISH_SIDE_IN
 	return clampf(t, e.x, e.y)
+
+## Circuits: the least distance (m) between side `side`'s parking lateral and the racing line over the stretch the
+## parking places can take (FINISH_PARK_FIRST less the gaps of the other 7 cars of a full field, minus 10 m, to
+## FINISH_PARK_FIRST + 10 m past the line at node 0).
+func _park_clear(side: int) -> float:
+	var lo := FINISH_PARK_FIRST - FINISH_PARK_GAP * 8.0; var hi := FINISH_PARK_FIRST + 10.0
+	var d := 0.0; var best := INF; var i := 0
+	while d <= hi and i < road.count:
+		if d >= lo: best = minf(best, absf(_side_lat(float(i), side) - line_off[road.node(i)]))
+		d += slen[road.node(i)]; i += 1
+	return best
 
 ## The finish side against the line + offset at f, as rc.shift_at: [m right, slope per m, curvature line - path].
 func _fin_shift(f: float) -> Vector3:
@@ -1826,7 +1997,7 @@ func tick() -> void:
 	if launch_run and (car.gear != 0 or car.v_long > LAUNCH_END_V or absf(steer_corner) > LAUNCH_STEER_MAX):
 		launch_run = false
 	if rubber: _rubber()
-	if fin_side == 0 and _past_line() and not road.closed: _finish_side()
+	if fin_side == 0 and _past_line() and (not road.closed or race_done): _finish_side()
 	var racing := not rc.others.is_empty()
 	if racing: rc.update(self)            # the other cars: path, speed cap, horn (ai_tactics.gd)
 	var i := inputs()
@@ -2072,9 +2243,10 @@ func rubber_text() -> String:
 		speed_factor(), speed_factor() * cap_ref() if rb_k < 0.0 else INF, car.power_scale, perf_adv * 100.0, player_car,
 		rb_strong]
 
-## Open roads: the car is past the finish line (or has been: crossed).
+## The car is past the finish line (or has been: crossed). Open roads: from stop_node on; circuits: once the race's
+## standings found it finished (race_done, after race.laps laps; without a race the circuits never end).
 func _past_line() -> bool:
-	return crossed or (stop_node >= 0 and not road.closed and car.segment >= stop_node)
+	return crossed or (stop_node >= 0 and not road.closed and car.segment >= stop_node) or (race_done and road.closed)
 
 ## Recovery (the only place that moves the car directly): stand on the line two nodes ahead of the furthest point
 ## reached, heading along the road, in D, speed 0; if another car (rc.others) is there, at the first free place ahead
@@ -2126,7 +2298,8 @@ func _place_free(seg: int) -> bool:
 ## brake pedal BRAKE_MAX, vtop = top speed reached on the flat.
 static func calibrate(pbs: Dictionary) -> Dictionary:
 	var key: String = str(pbs.get("_name", "car"))
-	if _cal_cache.has(key): return _cal_cache[key]
+	var hit: Variant = _cal_get(key, "cal", pbs, [], TYPE_DICTIONARY)
+	if hit != null: return hit
 	var c := _test_car(pbs)
 	# acceleration run to the top speed (time to PERF_V: the rubber band's performance comparison), then the brake run
 	var vtop := 0.0; var same := 0; var t_acc := -1.0
@@ -2181,6 +2354,7 @@ static func calibrate(pbs: Dictionary) -> Dictionary:
 		"gain_lo": _gain_test(pbs, GAIN_LO_V)}
 	_launch_cal(pbs, r)
 	_cal_cache[key] = r
+	AiCache.store("cal", [AiCache.pbs_hash(pbs)], r)
 	return r
 
 ## The launch through the driver interface (stand in N with the throttle pedal p, set_selector(3), throttle 255): the
