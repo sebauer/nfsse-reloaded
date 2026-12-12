@@ -8,7 +8,9 @@
 ## (finished), else 0. [0x5c164] = blocks × 4 - 181 (0x63959), i.e. TRI nodes - 181: the finish line is 45 blocks
 ## before the end of the data, so the car never reaches the last node. On a circuit ([0x5bb80] != 0, 0x51678) the
 ## status comes from the lap counter car +0x50: below 1 -> 1, above the race's laps [0x5c160] -> 2 (finished), else 0.
-## Reloaded: the lap counter and the laps are RaceOrder's (`race`, main.gd; race_order.gd); without it, or with no laps,
+## Reloaded: the lap counter and the laps are RaceOrder's (`race`, main.gd; race_order.gd), the counter as the highest lap
+## reached (a lap that has begun runs through: a reverse over the line takes none off; a Reloaded deviation), so a car
+## finishes when that exceeds the laps and status 1 never comes on a circuit; without `race`, or with no laps,
 ## a circuit never ends (status 0).
 ## Status != 0 -> 0x10180 takes over the car (state car +0x4fe, set back to 0 while racing):
 ## - State 2, or the car stands across the road (heading within 1/32 circle of square to the node orientation):

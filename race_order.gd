@@ -2,15 +2,21 @@
 ## Reloaded's own bookkeeping after the game's rules (toolkit docs/EXE.md "Race positions and results", static reading):
 ## - Lap counter (car +0x50, segment update 0x5056c): starts at 1; on a circuit the lap goes up when the segment wraps
 ##   from the last one (> nodes - 2) to below 2 (the line is node 0: the grid, nodes 18 ... 32, lies past it, so the
-##   first lap is that much shorter), and down again on the way back. The race time of the crossing is the lap's split
-##   (records 0x6ea80 + 0x1d2 × car, + 4 × lap; clock - 300).
+##   first lap is that much shorter), and down again on the way back (the game; Reloaded deviates, below). The race
+##   time of the crossing is the lap's split (records 0x6ea80 + 0x1d2 × car, + 4 × lap; clock - 300).
 ## - Race status (0x5162c / 0x516d4): circuits 1 below lap 1, 2 (finished) above the total laps [0x5c160] (race setup,
 ##   default 4 in the game, 2 here); open roads by the finish segment (race_end.gd). A car's finish time (record + 0x1bc)
 ##   is the race time of the first tick with status 2 (0x51760).
 ## - Order (list sort 0x518c0, position loop 0x2e40e): every car sorted by its progress +0x4c = (lap - 1) × nodes +
 ##   segment (open roads: the segment), ties by the distance past its node (+0x39d); place = cars - index. The player's
 ##   place once finished (0x2e396): 1 + the racers with a finish time below his own.
-## Reloaded's rule (the same, written as one sort): finished cars first, by finish time; then the running cars by
+## Reloaded deviation (owner 2026-12-11): a lap that has begun runs through. The game takes a lap off when a car drives
+## back over the line and counts it again (and restarts the lap time) when it crosses forwards again; Reloaded keeps a
+## signed count of the crossings (`cross`, for the race order's progress only) and shows, times and finishes by the
+## highest lap reached (`lap`, a high-water mark): only a crossing to a lap number above every one before records a lap
+## time and starts the next one; a reverse and the crossing back change neither. So the circuits' status 1 (lap below 1)
+## never occurs.
+## Reloaded's rule for the order (the game's, written as one sort): finished cars first, by finish time; then the running cars by
 ## progress = (lap - 1) × nodes + the fractional node (TrackRoad.along_f: segment + share of the way to the next node);
 ## equal values keep the last order (the EXE's bubble sort swaps only on "greater"). Updated once per physics tick after
 ## every car's tick and the collisions (main.gd lockstep, verify scripts), the race time from the race clock.
@@ -31,11 +37,12 @@ class Racer:
 	var id := ""                   # car id (its PBS name)
 	var slot := 0                  # car k of the race (0 = the player)
 	var ai: AiDriver = null        # the opponent's driver (null: the player)
-	var lap := 1                   # car +0x50
+	var lap := 1                   # car +0x50 as a high-water mark: the highest lap reached (display, times, finish)
+	var cross := 0                 # signed line crossings since the start (forwards + 1, backwards - 1): the progress
 	var prev_seg := -1
 	var splits := PackedFloat64Array()   # race time at the end of lap 1, 2 ... (circuits)
 	var finish := -1.0             # race time of the finish (-1: running)
-	var progress := 0.0            # (lap - 1) × nodes + fractional node
+	var progress := 0.0            # cross × nodes + fractional node (continuous over a reverse across the line)
 	var place := 0                 # 1 ... N
 	var first_valid := true        # lap 1 began on the grid (else no lap time for it: --seg starts mid-lap)
 	func finished() -> bool: return finish >= 0.0
@@ -81,7 +88,7 @@ func setup(r: TrackRoad, cars: Array, ais: Array = []) -> void:
 func reset() -> void:
 	time = 0.0
 	for e in racers:
-		e.lap = 1; e.splits = PackedFloat64Array(); e.finish = -1.0; e.prev_seg = e.car.segment
+		e.lap = 1; e.cross = 0; e.splits = PackedFloat64Array(); e.finish = -1.0; e.prev_seg = e.car.segment
 		e.first_valid = road == null or not road.closed or e.car.segment <= 40     # the grid: nodes 18 ... 32
 		if e.ai != null: e.ai.race_done = false
 		e.progress = _progress(e)
@@ -93,7 +100,7 @@ func reset_car(c: CarModel) -> void:
 	var e: Racer = _by_car.get(c)
 	if e == null: return
 	e.prev_seg = c.segment
-	if not e.finished(): e.lap = 1; e.splits = PackedFloat64Array(); e.first_valid = true
+	if not e.finished(): e.lap = 1; e.cross = 0; e.splits = PackedFloat64Array(); e.first_valid = true
 
 ## Car `c` put somewhere mid-lap (main.gd --seg): its lap counter from there, no time for that first lap.
 func start_mid(c: CarModel) -> void:
@@ -110,12 +117,13 @@ func update(t: float) -> void:
 		var s := e.car.segment
 		if road.closed and e.prev_seg >= 0:
 			if e.prev_seg > n - 2 and s < 2:                   # over the line forwards (0x505a6)
-				if e.splits.size() < e.lap: e.splits.resize(e.lap)
-				e.splits[e.lap - 1] = t
-				e.lap += 1
-			elif e.prev_seg < 2 and s > n - 2:                 # back over it (0x5069f)
-				e.lap -= 1
-				if e.splits.size() > maxi(e.lap - 1, 0): e.splits.resize(maxi(e.lap - 1, 0))
+				e.cross += 1
+				if e.cross + 1 > e.lap:                        # a lap never reached before: its split, the next lap
+					if e.splits.size() < e.lap: e.splits.resize(e.lap)
+					e.splits[e.lap - 1] = t
+					e.lap = e.cross + 1
+			elif e.prev_seg < 2 and s > n - 2:                 # back over it (the game 0x5069f: lap - 1; Reloaded: the
+				e.cross -= 1                                   # lap runs through, only the progress goes back)
 		e.prev_seg = s
 		if not e.finished() and status(e) == 2:
 			e.finish = t
@@ -123,8 +131,8 @@ func update(t: float) -> void:
 		e.progress = _progress(e)
 	_sort()
 
-## Race status of a racer as 0x5162c: 0 racing, 1 before the start (open road: below segment 12; circuit: lap 0),
-## 2 finished.
+## Race status of a racer as 0x5162c: 0 racing, 1 before the start (open road: below segment 12; circuit: lap 0,
+## never with the high-water lap), 2 finished (circuits: the highest lap reached above the laps).
 func status(e: Racer) -> int:
 	if road == null: return 0
 	if road.closed:
@@ -136,7 +144,7 @@ func status(e: Racer) -> int:
 func _progress(e: Racer) -> float:
 	if road == null: return 0.0
 	var f := road.along_f(e.car.segment, e.car.pos)
-	return float(e.lap - 1) * road.count + f if road.closed else f
+	return float(e.cross) * road.count + f if road.closed else f
 
 func _sort() -> void:
 	var prev := order.duplicate()

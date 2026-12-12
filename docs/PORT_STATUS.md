@@ -540,9 +540,14 @@ Simplified or missing:
   there: its block loader waits for a key past the end of the data). Circuits have no ends.
 - Laps and the finish on circuits (2026-12-11, `race_order.gd`, `race_end.gd`; toolkit docs/EXE.md "Race positions
   and results"): every racer's lap counter starts at 1 and goes up when its segment wraps from the last node to below
-  2 (the line is node 0; the grid, nodes 18 ... 32, lies past it, so the first lap is shorter), down again on the way
-  back. With the race simulation the status is the game's: lap above the race's laps = finished (the take-over as on
-  an open road, so the player's car stops across the road just past the line), lap below 1 = status 1. Laps: race
+  2 (the line is node 0; the grid, nodes 18 ... 32, lies past it, so the first lap is shorter). **Reloaded deviation**
+  (owner 2026-12-11): a lap that has begun runs through. The game takes a lap off when a car drives back over the line
+  and counts it again, with a new lap time, when it crosses forwards again; Reloaded counts the highest lap reached (a
+  high-water mark): only reaching a lap number above every one before records a lap time and starts the next; a reverse
+  over the line and the crossing back change neither the lap, the lap's time nor the finish (the race order's progress
+  follows a signed crossing count, so it stays continuous). With the race simulation the status is the game's on that
+  counter: lap above the race's laps = finished (the take-over as on an open road, so the player's car stops across the
+  road just past the line); the game's status 1 (lap below 1) cannot occur. Laps: race
   setup "Laps" / `--laps=<n>` (default 2; the game's menu default is 4). Free driving (race simulation off) has no lap
   limit: circuits never end there, laps are counted on.
 - Race order and results (2026-12-11, `race_order.gd`, `results.gd`): per physics tick after every car's tick and the

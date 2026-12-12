@@ -394,6 +394,8 @@ static reading, not checked by emulation or in the game.
   take-over; AIs park past the line as on open roads, on the side away from the racing line); a results table after the
   player's finish. Checks: `verify/full_field.gd` (race order, TR1 2 laps, a car a lap down past the parked ones),
   `verify/race_end.gd` (circuits finish after the laps), `verify/race_setup.gd` (laps). The duel on AL1 replays EXACT.
+  Reloaded deviation (owner): a lap that has begun runs through (a reverse over the line takes no lap off, the highest
+  lap reached counts; docs/PORT_STATUS.md).
 - [ ] Stage B, to check in the game (owner): the HUD position and LAP x/y, the results table (look, font, closing with
   Enter / Escape), a circuit race's end (the player's car stops across the road just past the line, as the game's
   take-over does: the AIs still racing must get round it), the parked cars on TR1 (all on the right).
