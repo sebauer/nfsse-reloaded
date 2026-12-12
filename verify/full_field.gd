@@ -5,11 +5,15 @@ extends SceneTree
 # 1. Grid: on AL1, CY1, TR1, TR3 (those exported) every car's place against the EXE's single race table (toolkit
 #    docs/EXE.md "Start grid": car 0 ... 7 -> slot 7, 6, 2, 3, 4, 5, 1, 0; node 32 - 2 x slot; lateral per slot parity,
 #    EXP below, within GRID_TOL; heading along the road; the racers JITTER m further in world z, the player none).
-# 2. Race: AL1 to the finish and one lap of TR1 (or --track=): the player's car (DVIPER) is driven by an AiDriver
+# 2. Race: AL1 and CL1 to the finish and one lap of TR1 (or --track=): the player's car (DVIPER) is driven by an AiDriver
 #    without rubber band (it sees the field like an AI), the 7 opponents with rubber band against it, strength
 #    AiDriver.STRENGTH_DEFAULT. The opponents hold until race clock 310 (155 ticks), the player until the green light
 #    (150). PASS: every car finishes (open road: crossed the finish line; circuit: one lap) within the time limit, no
-#    NaN, at most RECOVER_MAX recoveries per car. Printed: finish times, wall ticks, car-car contact ticks and hits per
+#    NaN, at most RECOVER_MAX recoveries per car. Open roads, the finish (docs/AI_DRIVER.md "Finish (open roads)"):
+#    over the last RUNIN_M m before the line no car below RUNIN_V_MIN (cars past the line are no obstacle), no crash
+#    past the line, every car comes to rest (AiDriver.finished) at least REST_OFF_MIN m off the node line (it pulls
+#    over to its side); printed per car: the minimum speed of the run-in, the lateral at rest, and the contacts past the
+#    line (pairs with a car past it). Printed: finish times, wall ticks, car-car contact ticks and hits per
 #    car and in all, crashes, recoveries, the physics + AI + collision time per tick (mean, worst second), the load
 #    time of the field (calibration, line, profiles; the caches are cold for the first track).
 #   Godot --headless --path . -s res://verify/full_field.gd -- [--check] [--track=<T>]
@@ -19,13 +23,16 @@ const GRID_TOL := 0.05             # m
 const RECOVER_MAX := 2             # recoveries (AiDriver.recover) per car at most
 const PLAYER := "DVIPER"
 const HOLD_PLAYER := 150           # ticks: the green light (race clock 300)
+const RUNIN_M := 300.0             # m before the finish line checked for a held-up car ...
+const RUNIN_V_MIN := 30.0          # ... no car slower than this there (m/s)
+const REST_OFF_MIN := 2.0          # m: a finished car stands at least this far off the node line (the middle)
 # EXE.md "Start grid", single race: lateral of [even, odd] slots from the node line (m, + = right): w = lane width;
 # even -w/2, odd +w/2; TR3 (2 left lanes, 1 right) even slots -w more; CY (node 0 without left lanes) +w
 const EXP := {"AL1": [-2.5, 2.5], "CY1": [2.5, 7.5], "TR1": [-4.5, 4.5], "TR3": [-7.5, 2.5]}
 
 func _init() -> void:
 	var args := OS.get_cmdline_user_args()
-	var tracks: Array = ["AL1", "TR1"]
+	var tracks: Array = ["AL1", "CL1", "TR1"]
 	for a in args:
 		if a.begins_with("--track="): tracks = [a.substr(8)]
 	var t_all := Time.get_ticks_msec()
@@ -127,8 +134,21 @@ func _race(t: String) -> bool:
 	var nan := false; var nan_car := -1
 	var tick_sum := 0; var sec_usec := 0; var sec_max := 0; var ticks := 0
 	var contact_ticks := 0
+	# the run-in: from the node RUNIN_M m before the finish line (finish segment = stop_node - 1) to the line
+	var fseg := pai.stop_node - 1
+	var runin0 := fseg
+	if not road.closed:
+		var dsum := 0.0
+		while runin0 > 1 and dsum < RUNIN_M:
+			var a := road.pos[runin0 - 1]; var b := road.pos[runin0]
+			dsum += Vector2(a.x, a.z).distance_to(Vector2(b.x, b.z)); runin0 -= 1
+	var vmin := PackedFloat32Array(); vmin.resize(n); vmin.fill(INF)
+	var past_contacts := 0; var past_crashes := 0
+	var rest_lat := PackedFloat32Array(); rest_lat.resize(n); rest_lat.fill(NAN)
 	while ticks < limit:
-		for o: Opponent in ops: o.prepare()
+		for o: Opponent in ops:
+			o.prepare()
+			o.ai.rc.peers[player] = pai.rc               # the player's car is an AI here: its finish side as the others'
 		for o: Opponent in ops: o.ai.hold = ticks < hold_op
 		pai.hold = ticks < HOLD_PLAYER
 		var t0 := Time.get_ticks_usec()
@@ -144,6 +164,11 @@ func _race(t: String) -> bool:
 		ticks += 1
 		if ticks % 30 == 0: sec_max = maxi(sec_max, sec_usec); sec_usec = 0
 		if not col.last_events.is_empty(): contact_ticks += 1
+		if not road.closed:
+			for e: Dictionary in col.last_events:
+				if (e.a as CarModel).segment >= pai.stop_node or (e.b as CarModel).segment >= pai.stop_node:
+					past_contacts += 1
+					if e.crash: past_crashes += 1
 		var done := true
 		for i in n:
 			var c: CarModel = cars[i]; var ai: AiDriver = all_ai[i]
@@ -152,6 +177,10 @@ func _race(t: String) -> bool:
 			var hold := HOLD_PLAYER if i == 0 else hold_op
 			if fin[i] < 0.0 and ((road.closed and ai.laps >= 1) or (not road.closed and ai.crossed)):
 				fin[i] = float(ticks - hold) / 30.0
+			if not road.closed:
+				if c.segment >= runin0 and c.segment <= fseg and not ai.crossed: vmin[i] = minf(vmin[i], c.v_long)
+				if ai.finished and is_nan(rest_lat[i]): rest_lat[i] = road.lateral(c.segment, c.pos)
+				if not ai.finished: done = false
 			if fin[i] < 0.0: done = false
 		if nan or done: break
 	var ok := not nan
@@ -163,10 +192,18 @@ func _race(t: String) -> bool:
 	for i in n:
 		var ai: AiDriver = all_ai[i]; var c: CarModel = cars[i]
 		var good := fin[i] > 0.0 and ai.recoveries <= RECOVER_MAX
+		var fin_t := ""
+		if not road.closed:
+			good = good and vmin[i] >= RUNIN_V_MIN and absf(rest_lat[i]) >= REST_OFF_MIN
+			fin_t = "  run-in min %5.1f m/s  at rest %+5.2f m (side %+d)" % [vmin[i], rest_lat[i], ai.fin_side]
 		ok = ok and good
-		rows.append("  %-7s slot %d  %s  walls %4d  contact hits %3d  recoveries %d  passes %d%s" % [
+		rows.append("  %-7s slot %d  %s  walls %4d  contact hits %3d  recoveries %d  passes %d%s%s" % [
 			c.car_name, Opponent.FIELD_SLOTS[i], ("finish %6.1f s" % fin[i]) if fin[i] > 0.0 else "no finish     ",
-			walls[i], hits[i], ai.recoveries, ai.rc.passes, "" if good else "  FAIL"])
+			walls[i], hits[i], ai.recoveries, ai.rc.passes, fin_t, "" if good else "  FAIL"])
+	if not road.closed:
+		ok = ok and past_crashes == 0
+		print("  past the line: contacts %d, crashes %d (run-in from node %d, %.0f m, to the line at %d)%s" % [
+			past_contacts, past_crashes, runin0, RUNIN_M, fseg, "" if past_crashes == 0 else "  FAIL"])
 	print("race %s: %d ticks, load %.0f ms, physics + AI + collisions %.3f ms per tick (worst second %.3f ms per tick), contact ticks %d, hits %d, crashes %d, max impulse %.1f%s" % [
 		t, ticks, load_ms, tick_sum / 1000.0 / maxi(ticks, 1), sec_max / 1000.0 / 30.0, contact_ticks, col.hits, col.crashes,
 		col.max_impulse, ("  NaN (car %d)" % nan_car) if nan else ""])

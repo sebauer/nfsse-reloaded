@@ -579,13 +579,42 @@ everywhere), half the pedal below 3 m/s to stand. There the car gets much more g
 cap `brake_max`, which alone held the Viper at about 7.7 m/s²), and the friction circle of the brake pedal uses the
 calibrated lateral limit × that scale. `restart()`, `recover()` and `CarModel.reset()` put it back to 1.0 (past the
 line `inputs()` sets it again). Goal: the AI stops within about 100 ... 220 m past the line (215 m on AL1 with 2.0)
-instead of about 440 m, so the player still sees it. The steering keeps following the line; the run-off is not
+instead of about 440 m, so the player still sees it. The steering follows the line, since 2026-12-11 shifted to a side (below); the run-off is not
 planned around (it may hit a wall there, accepted by the owner). `finished` = past the line and below 0.5 m/s, or
 stuck / crashed / turned round there (the timers that trigger a recovery before the line just end the run past
 it: no recovery loop after the finish), or off the end of the road data (`RaceEnd.left_road`; until 2026-12-09 that
 one still recovered: back onto the road two nodes past the furthest point, i.e. to the end again).
 An AI that ends up beside the road past the finish line is not reset either (owner's decision 2026-12-09: ignored; the
 finish grip keeps it on the road in practice).
+
+Other cars at the finish (owner 2026-12-11, after the full field queued up and stood still before CL1's line behind
+the finished cars):
+- *Cars past the line are no obstacle.* Before its own line an AI does not see a car (AI or player) that is past the
+  finish line (`AiTactics._see`: not perceived, not remembered; so not in the candidates, the follow speed or the
+  right of way): it holds its line at full pace through the line. From its own line on it sees every car again.
+  Circuits: no change (the AI never finishes there; laps are only counted).
+- *Pull over* (as the EXE's opponents, toolkit docs/EXE.md "Opponent AI": "pulls to one side and stops a few segments
+  after the line"): on its first tick past the line (`_finish_side`) the AI picks a side, the one with fewer cars of
+  the race already past the line (an AI's side from its tactics' `fin_side`, the player's from his lateral), a tie by
+  their number (even right, odd left: 1st right, 2nd left ...). A running plan and the lazy line end; the reference
+  merges onto `FINISH_SIDE_IN` (0.5 m) inside the reference's range on that side (`_fin_lat`: the car's centre 1.5 m
+  from the verge), REJOIN_ACCEL planned for the stop's mean speed (half the speed at the line: planned for the full
+  speed the merge was 280 m, longer than the stop). Alone (`verify/ai_drive.gd`) it then brakes as before (AL1 Viper
+  215 m, unchanged).
+- *Parking place* (with other cars): `FINISH_PARK_FIRST` 255 m past the line (along the racing line) less
+  `FINISH_PARK_GAP` 10 m per car already on that side, at least `FINISH_PARK_ROOM` 40 m before the end of the road data.
+  Full braking stops every car within about 215 m, so the earlier cars roll further and a later one stops behind them
+  (never passes a parked car). The speed is held under the one that stops it there at `FINISH_PARK_DEC` 6 m/s² (the
+  profile's brake pedal for the deceleration needed plus `FINISH_PARK_GAIN` × the speed error; it rolls when slower,
+  creeps on below `FINISH_PARK_CREEP` 4 m/s). Without this (full braking for all, one queue per side) the later cars
+  ran into the parked ones at 3 ... 7 m/s (impulses up to 16, CRASH_IMPULSE 20).
+- Duel: the AI now pulls over and parks at 255 m (before: the line, about 215 m). A duel drive log recorded with the code
+  before replays bit for bit up to the AI's own line (AL1, 5982 ticks: identical through tick 5043, the AI crossed on
+  5041; the player behind, so the first rule did not act there).
+- Measured (`verify/full_field.gd`, 8 cars, 2026-12-11): AL1 / CL1 run-in (300 m before the line) minimum speed 69.1
+  ... 75.8 / 55.3 ... 64.7 m/s (the lowest are the profile's corner speeds, nobody brakes for a car), 0 contacts past
+  the line on both (before the parking place: AL1 52, CL1 46, impulse up to 16), 4 cars per side at rest 3.4 ... 3.8 m
+  off the node line.
 `verify/ai_drive.gd` counts wall ticks after the line separately (reported, not part of `WALL_MAX`) and checks the
 run-in: over the last 50 nodes (300 m) before the line the brake pedal stays 0 and the speed drops by at most
 0.5 m/s, unless the profile there is below the entry speed (genuine braking, reported). It also prints the stop
@@ -955,6 +984,8 @@ duel / time trial as before (checked: a duel drive log recorded with the code be
   profile, 1.5 ... 2 s the two rubber band profiles; cached per track, car and strength afterwards; the minimum
   curvature line before the flights, the only car-independent part, is now shared: `_relax_cache`, 150 ms per car
   saved). GPU cost (7 more cars with beams and beam shadows) not measured.
+- Finish: cars past the line are no obstacle for those still racing, finished cars pull over and park side by side
+  (see "Finish (open roads)").
 - Not yet: race positions, results and standings (next step); a drive log of a field has a group `o0_` ... `o6_` per
   opponent, but `verify/replay_log.gd` replays only `o0` (the others are not rebuilt).
 

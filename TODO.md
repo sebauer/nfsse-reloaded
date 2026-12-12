@@ -392,6 +392,12 @@ static reading, not checked by emulation or in the game.
 - [ ] Full field: load time. The first single race on a track costs about 26 s (AL1; per car calibration 0.4 s, line
   + profile 1.1 ... 1.5 s, rubber band profiles 1.5 ... 2 s; cached afterwards). Ideas: build the 7 drivers on worker
   threads, a progress note, cache the profiles on disk.
+- [x] Full field: finish (owner 2026-12-11, the field stood still before CL1's line behind the finished cars): cars past
+  the line are no obstacle for an AI before its own line; past the line each AI pulls over to the side with fewer
+  finished cars and parks 255 m past the line less 10 m per car on that side (docs/AI_DRIVER.md "Finish (open roads)";
+  `verify/full_field.gd` CL1). The duel changes past the AI's line (it parks at 255 m).
+- [ ] To check in the game (owner): the finish of a single race on an open road (CL1): the field through the line at
+  full pace, the parked cars on both sides, nobody running into them; the duel's AI pulling over.
 - [ ] Full field: `verify/replay_log.gd` replays only `o0` of a field's drive log (the groups `o1_` ... are logged).
 - [ ] Full field, to check in the game (owner): the start (7 cars launching on the staggered grid, contacts in the
   first corner), AIs blocking each other, the sound of 7 engines (63 3D voices), the TR1 screenshot at 20 s (the

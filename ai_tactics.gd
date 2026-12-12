@@ -70,6 +70,7 @@ var pub_f := PackedFloat32Array()  # per model step: fractional node (unwrapped,
 var pub_d := PackedFloat32Array()  # ... the car centre's lateral (m right of the node line)
 var pub_v := PackedFloat32Array()  # ... its speed (m/s)
 var pub_tick := -1                 # its car's timer_ticks when published (-1: none valid)
+var fin_side := 0                  # past the finish line: the side its driver stops on (AiDriver._finish_side; read by the others)
 var defend := DEFEND_DEFAULT       # (race setup; not used yet)
 var plan := Plan.NONE
 var plan_t := 0.0                  # the path's lateral at the car (m right of the node line; log and display)
@@ -201,7 +202,7 @@ func reset() -> void:
 	_lat_seen.clear(); _acc_seen.clear()
 	_drop(); known.clear()
 	cands.clear(); cand_run = ""; cand_best = ""; cand_margin = 0.0; in_way = null
-	pub_tick = -1
+	pub_tick = -1; fin_side = 0
 
 ## The driver put the car somewhere else (AiDriver.recover): the path and the car that held it are dropped, and what
 ## the AI remembers of cars out of sight. What was measured about the other cars (_lat_seen, _acc_seen), the horn and
@@ -241,6 +242,10 @@ func update(ai: AiDriver) -> void:
 		return
 	if not car.on_ground: return                           # in the air: no decision, no cap; the path stays as it is
 	_see(ai)
+	if ai.fin_side != 0:
+		# past the finish line (the driver pulls over, AiDriver._finish_side): no plans, only the follow speed
+		in_way = _live(ai, car.v_long); _last_way = in_way
+		return
 	var v := car.v_long
 	var w := _live(ai, v)                                  # the follow speed on the real places
 	if (_ticks + phase) % DECIDE_TICKS == 0 or (w != null and w != _last_way) or cands.is_empty():
@@ -289,8 +294,12 @@ func _see(ai: AiDriver) -> void:
 	_my_vlat = CarCollision._vel(car).dot(Vector2(-cos(hm), sin(hm)))
 	var fme := road.along_f(car.segment, car.pos)
 	var reach := CarModel.POS_SCALE * maxf(ai.vtop_eff(), 30.0) * HORIZON_T + 30.0
+	var past := ai.stop_node < 0 or ai.road.closed or ai._past_line()   # circuits: no finish (they never finish)
 	for c: CarModel in others:
 		if c == null or c == car or c.track != road: continue
+		# Finish (owner 2026-12-11): before its own line a car past the finish line is no obstacle (finished cars stand
+		# 100 ... 220 m past it; the field queued up behind them): not seen, not remembered. Past the line all count.
+		if not past and c.segment >= ai.stop_node: known.erase(c); continue
 		var p := CarCollision._pos(c)
 		var fa := road.along_f(c.segment, p)
 		var d := _dist(ai, fme, fa)
@@ -632,6 +641,12 @@ func _adopt(ai: AiDriver, c: Dictionary, active: bool, walled: bool) -> void:
 	plan_car = null
 	for car: CarModel in sides: plan_car = car
 	plan_t = _path_lat(_f)
+
+## The driver passed the finish line (AiDriver._finish_side): the plan ends without a merge of its own (the driver
+## merges to its finish side from the reference it had), nothing decided from here on.
+func finish() -> void:
+	plan = Plan.NONE; plan_t = 0.0; plan_car = null; pub_tick = -1
+	_drop()
 
 ## Ends the path: the driver's own reference again (the lazy line keeps the side where the stretch allows it, else
 ## the rejoin merges to the line), exactly as the old racecraft ended a plan.
