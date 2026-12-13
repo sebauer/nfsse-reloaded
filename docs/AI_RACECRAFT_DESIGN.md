@@ -2,7 +2,8 @@
 
 Status: concept for the owner's decision (2026-12-09); stages 1 + 2 built since (section 11, `ai_tactics.gd`). It
 replaced an earlier rule-based design (one rule, threshold and constant per situation) that had grown too large to
-tune.
+tune. **Traffic: the first form (stage 6, 2026-12-13) does not hold; section 14 is the measured revision, proposed
+for the owner's decision, not built.**
 
 ## 1. In one paragraph
 
@@ -261,6 +262,11 @@ This section overrides 4.2 ... 4.3 where they differ.
 - Traffic: a kind per car. A racer is soft (contact has a price), traffic and oncoming cars are hard (a path that
   meets them is impossible). An oncoming car is a prediction with negative speed: a gap that is closed when the AI
   arrives is not a gap. `keep_lane` becomes a bound of the tarmac the path may use.
+  *Revised 2026-12-13 (section 14, proposal):* built as written here, this failed (the full field with 4 cars per km:
+  21 wrecks and 54 % more race time on AL1). What changes: "impossible" becomes a price like every other (P1), the
+  negative speed stays for the prediction but an oncoming car is never followed, every question about another car is
+  asked where and when the two meet (P6), a side without room is a bound and not a candidate, and `keep_lane` is not
+  a rule but one unseen oncoming car at the end of the sight (14.4).
 - Police: later; for this layer a car with a kind. Its own behaviour is another design.
 
 ## 6. Strength and personality
@@ -288,6 +294,15 @@ the perception. `YIELD_DV` is deleted. All at the start values. Not built yet:
 
 Rule: a new constant needs the owner's yes and a line in this table saying what fails without it. No constant may
 belong to a situation (no `PASS_`, `DEF_`, `TUCK_`, `BLOCK_` families).
+
+Traffic revision (section 14, proposal): **no new constant**, the count stays at 20 (23 with the derived sizes), one
+left. It reads three values that exist elsewhere and are not counted here: the driver's `LOOK_TIME` and its merge
+(`REJOIN_ACCEL`, `REJOIN_K`), and the traffic's speed limit of the road (`Traffic.limit`, data). `MAX_SIDES` keeps its
+value and counts fewer cars (only those with a real choice of side). `TIGHT_V` is not needed for a tight gap between
+hard cars (the clearance prices it, 14.4 R3) and stays unbuilt with the blocked road. Outside the tactics' budget, in
+the driver: `FINISH_SIDE_IN` changes its meaning with traffic on the road (the parking place is outside the tarmac,
+14.5), and one cap comes back for paths bound by hard cars only (the taken candidate's speed plan, 14.4 R7; the cap
+removed on 2026-12-10 stays removed between racers).
 
 | Constant | Start value | Without it |
 |---|---|---|
@@ -496,7 +511,9 @@ back (the tactics' `_let_go` ends a path through `rc_jump`) and `STUCK_BLOCKED` 
    (docs/TRAFFIC.md "Racecraft"): `Kind.TRAFFIC` predicted at its road lateral and speed (oncoming: negative speed), a
    path in it beside it or meeting it between two model steps is impossible, the follow speed when the nose touches it;
    no new constant. `keep_lane` (the AI keeping to its own lane) is not built; open: the AIs still hit traffic now and
-   then (late side switches at high closing speed), see TODO.md.
+   then (late side switches at high closing speed), see TODO.md. *Measured 2026-12-13 (section 14): the guess in
+   brackets is not the cause. On AL1 the cars are seen 6 s before a hard hit in the median and the AI brakes for
+   them instead of moving over; section 14 proposes the rework as stage B2 (B2a, B2b).*
 
 **Tests.** Checks assert outcomes only (passed within x s, contacts, shoulder ticks, time lost against the same run
 alone, number of plan changes), never internal state or a constant.
@@ -544,3 +561,322 @@ and Lygeros, "A Non-Cooperative Game Approach to Autonomous Racing" <https://arx
 Treiber, Helbing, MOBIL (summaries; the formula as quoted there); Werling et al., Frenet-frame trajectory sets
 (summaries). From memory, not re-read: Biasillo's three chapters in AI Game Programming Wisdom, the IDM car-following
 model, Wang / Spica / Schwager on game-theoretic racing.
+
+## 14. Traffic: revision 2026-12-13 (proposal for the owner's decision; nothing of it is built)
+
+Measured on branch `traffic-ai` (the first form of stage 6, commit 854f325, with the traffic's fix 21359cb picked:
+traffic sees the racers from the race start on, densities per direction) with `verify/ai_traffic.gd` (new, not in
+`run_all.sh`, FAILS today on purpose: it is the baseline and the proposed acceptance check) and
+`verify/full_field.gd --traffic=4`. All runs headless, deterministic (the same numbers on every run).
+
+### 14.1 In one paragraph
+
+The owner's observation is right, and the cause is not what was guessed ("late side changes at high closing speed
+when the tracking lags"). The AI sees traffic early (on AL1 6.4 s before a hard hit in the median; CL1 2.2 s, with blind bends and
+pile-ups) and its prediction of traffic is good (0.16 / 0.01 m across after 1 s). It then answers with the wrong channel: it brakes, for seconds, for cars
+it could pass with a move of 2 m, and it makes that move in the last 0.2 ... 0.4 s. Three things in the model produce
+this, all from applying to traffic what was built for a racer driving the same way at nearly the same speed: (1) the
+questions "is this car in my way" and "where must my path be beside it" are asked at the car's place *now* or on the
+AI's *free* schedule, not where and when the two meet; (2) an oncoming car goes through the follow speed, a formula
+that brakes until the closing speed is zero, which no brake can do against a car coming at you; (3) a path that meets
+a hard car is "impossible" instead of costly, so a quarter of all candidates near traffic vanish, the scores jump, and
+when all vanish the AI drives its own racing line into the car. The revision keeps the architecture (candidates,
+model run, one score in metres) and removes those three foreign parts from it: one geometry of the meeting for
+planner, model and safety layer; hard cars are steered around and priced, never followed unless the AI catches them
+and has no way past; the certain cars (lane keepers) are passed early, the guessed ones (racers) late as today. No
+new constant. Without traffic nothing changes (bit for bit).
+
+### 14.2 Measured
+
+**The race** (`verify/full_field.gd --check --track=AL1`, 8 AIs, with and without `--traffic=4`; the probes of
+`verify/ai_traffic.gd --field=AL1|CL1 --traffic=4` on the same race):
+
+| | AL1 without | AL1 4 / km | CL1 4 / km |
+|---|---|---|---|
+| finish times | 156.2 ... 163.6 s (mean 159.8) | 226.9 ... 251.1 s (mean 246.3, **+54 %**) | 194.4 ... 250.5 s |
+| wrecks made / crashes (impulse > 20) / recoveries | - / 0 / 0 | **21 / 3 / 5** | 26 / 1 / 14 |
+| racer / traffic contact events, of them past the finish line | - | 1189, 1013 | 1009, 587 |
+| contact episodes (hard: impulse >= 2) | - | 33 (22) | 44 (28) |
+| ... oncoming / from behind / a wreck / past the line / beside | - | 10 / 6 / 7 / 8 / 2 | 12 / 9 / 17 / 1 / 5 |
+| decisions near traffic, candidates, impossible | - | 15531, 65565, 18619 (28 %) | 15837, 63458, 15169 (24 %) |
+| decisions with every candidate impossible (the racing line is driven then) | - | 381 (2.5 %) | 489 (3.1 %) |
+| ticks held by the follow speed behind traffic, of them for an oncoming car | - | 8950 (298 s), **4318** | 9315, **3768** |
+| a path between two traffic cars: offered / possible / taken | - | 9492 / 6584 / 2920 | 7809 / 6000 / 2885 |
+| off the reference within 60 m of traffic: median / 90 % | - | 0.14 / 0.83 m | 0.18 / 0.98 m |
+| side changes within 60 m of traffic | - | 1328 | 1308 |
+| tactics per decision, physics + AI + collisions per tick | 1.4 ms, 6.6 ms | 2.7 ms, 11.9 ms | |
+
+(Before 21359cb was picked the same race gave 18 wrecks and +41 % on AL1, 15 wrecks on CL1: the fix changed the
+traffic, not the picture. Every cause below was found in both states.)
+
+The hard hits (AL1 22, CL1 28), what the probes say about each:
+- *Mostly the car was seen.* AL1: in sight for 6.4 s before the hit in the median, less than 1.5 s in 2 of 22, less
+  than 2.5 s in 5. CL1: 2.2 s in the median, less than 1.5 s in 13 of 28: there a part of the hits are blind bends
+  and pile-ups (a wreck made by one racer, hit by the next ones that see it at 40 ... 75 m: nodes 1085, 1692 ... 1699).
+- *The AI was braking, not steering.* Its speed a second before: median 33.2 / 40.1 m/s where it races at 60 ... 75;
+  in 10 / 20 of them it was on its own racing line (`solo` / `base`), in 8 / 18 every candidate had just been called
+  impossible; the side it was on was 7 / 11 ticks old in the median (a plan change in the last second in 16 of 22
+  / 22 of 28).
+- *The prediction of traffic is not the problem.* The traffic car against "keeps its lane and its speed", a second
+  ahead: across median 0.16 / 0.01 m (max 1.71 / 2.54: a lane change or a move to the edge), along 1.2 / 0.6 m (the
+  large values are traffic braking hard for the racer in its lane).
+- *Not a matter of the horizon either.* 5 s of horizon, first sight at 210 ... 460 m on the straights of the scenes
+  (3 ... 4.5 s before the meeting), a lateral move of 2.5 m needs about 1.4 s at 70 m/s within the bend budget.
+
+**The scenes** (`verify/ai_traffic.gd`: one AI, DVIPER, strength 0.92, on AL1 against scripted traffic, five starts
+each with the traffic moved by 9 m, against the same run alone; the AI drives 90 nodes alone first, so it is settled
+on its reference; the numbers are the same before and after 21359cb):
+
+| scene | today |
+|---|---|
+| `slow`: a car at 30 m/s in the AI's lane, 1 + 1 lanes | passed on the left, 0.00 s lost, no brake |
+| `oncoming`: **one** oncoming car in its own lane, seen at 350 ... 435 m, the AI's line is in that lane | no contact, but **72 ... 89 ticks on the brake**, speed down to 57 ... 68 %, 2.3 ... 3.3 s lost; clear of the car's lane for good only 11 ... 28 m (0.15 ... 0.39 s) before they meet |
+| `slow+onc`: the slow car and an oncoming one at the same place | between them in 5 of 5, 0.0 ... 0.3 s lost (this works) |
+| `wreck`: a wreck standing in the lane of the AI's line, seen at 295 ... 334 m | no contact, 89 ... 91 brake ticks, speed down to 57 %, **3.3 s lost**; clear of it for good 2 ... 14 m before it |
+| `wreck+onc`: a wreck in the AI's lane, an oncoming car at the same place | between them in 5 of 5 but at 36 ... 42 m/s instead of 60 in 4 of them, 2.5 s lost (median) |
+| `blind`: an oncoming car at the apex of the left-hander of node 1166 (the line is 3.7 m left of the middle) | 2 of 5 head-on (impulse 29, seen at 88 m); 3 of 5 seen at 478 m across the bend and braked down to 6 m/s, 6.5 s lost |
+| `pair`: two cars side by side in both lanes of the AI's direction (1 + 2 lanes), oncoming lane free | passed on the left, no loss; the gap between them is possible in 163 of 172 decisions and scores 83 m behind |
+| `pair+onc`: the same with the oncoming lane taken | through the gap, but after 22 ... 49 brake ticks at 81 ... 93 % of the speed, 0.9 s lost |
+| `stagger+onc`: the two cars 30 m apart, oncoming lane taken | no contact, 7 ... 51 brake ticks, 0.2 ... 1.2 s lost |
+| `finish`: the AI parks past the line, traffic of both directions arrives | parks with its side 2.4 m *inside* the tarmac (in the lane); every traffic car of that lane stops behind it |
+
+(The gap: lanes are 5 m, traffic cars 1.4 ... 2.0 m wide, so two cars in neighbouring lanes leave 3.0 ... 3.6 m; a
+racer is 1.8 ... 2.0 m wide. With `CLEAR_SIDE` on both sides the AI needs 2.8 ... 3.0 m: it fits, with 0 ... 0.4 m
+to spare.)
+
+**The road.** The racing line has a part of the car in the oncoming half on 51 % of AL1's nodes (CL1 55 %, CY1 64 %
+with the assumed lanes). From the line the oncoming lane is seen 225 m far in the median (lowest tenth 75 m); on
+24 % of AL1's nodes (CL1 23 %, CY1 4 %) the line is in the oncoming half *and* the sight is shorter than the way
+the two cars cover in 1.5 s.
+
+### 14.3 The causes
+
+Why the candidates were impossible (the model run of each repeated by the probe; AL1, CL1 alike):
+
+| cause | AL1 (of 18619) | CL1 (of 15169) | what it is |
+|---|---|---|---|
+| schedule | 9957 (53 %) | 7656 (50 %) | the car has a side and the path is beside it, but over the wrong stretch: the stretch is laid out where the AI's *free* run meets the car, the candidate's own model run (slowed by a follow speed or a tie) meets it elsewhere. Closing at 100 m/s, a tenth of the speed moves the meeting by 10 m per second of horizon |
+| edge | 3867 (21 %) | 3101 (20 %) | the side asked for does not exist (left of an oncoming car in the outer lane): a candidate that should not be made |
+| own line | 2751 (15 %) | 2707 (18 %) | the driver's own line or the base goes through the car |
+| no side | 780 (4 %) | 779 (5 %) | a car beyond `MAX_SIDES` or outside the encounter set |
+| reach | 1178 (6 %) | 880 (6 %) | the bound is right, the path cannot get there (bend budget, two cars' bounds in conflict): the only real ones |
+
+- **C1 The meeting is asked for at the wrong place.** `_live` and the model run test the clearance to a car ahead
+  "where the car's rear is now" (`_roll`: `d[kq]`; `_live`: `maxf(o.v, 0)`). Right for a standing car and nearly
+  right for one driving the AI's way a little slower; for an oncoming car the two meet after 60 ... 70 % of that
+  distance, for a car at half the AI's speed after twice it. There the path has not moved aside yet (or has moved
+  back already), so a path that clears the car counts as "in its way". Measured: `oncoming`, first tick: "follow
+  409.6 m", cap 26 m/s at 58 m/s; the candidate R (right of the car, the obvious one) is impossible at the first
+  decisions; a possible path between two cars scores 147 m behind the taken one in the median because it is
+  rolled as a follower.
+- **C2 An oncoming car is followed.** The follow speed is "the closing speed that can still be braked away within
+  the gap, on top of the leader's speed". With a leader at -27 m/s it asks for full braking 400 m away and for
+  reversing in the end. Braking does not open that gap; only the path does. Almost half of all follow-capped ticks behind traffic are for oncoming cars (4318 of 8950, 3768 of 9315).
+- **C3 Hard is a veto, not a price.** P1 says contact, gravel and standing still are prices in the same unit. The
+  traffic kind was built as `bad = true`. Then: scores do not exist for a quarter of the candidates, the hysteresis
+  has nothing to hold on to (side changes within a second of a hit), and with all of them gone `list[0]` is driven:
+  the racing line, in the oncoming lane, under a follow speed that is negative (seen in the race before the fix was
+  picked, CZR1 at AL1 node 522: all five candidates impossible from 16 ticks before the hit, cap 0.3 ... -16.8 m/s,
+  reference unchanged at -2.5 ... -2.9 m, head-on at 20.6 + 14.7 m/s).
+- **C4 The move is planned as late as the bend allows, and the brake fills the wait.** `_envelope` asks for a bound
+  as late as possible: right between racers (P4; where a racer is in 2 s is a guess) and wrong for a car whose
+  place is certain. While the path is still in the car's lane, C1 says "in its way" and the follow speed brakes; a
+  slower car has more bend budget, so the move comes later still. `wreck`: seen at 300 m, 89 ticks of braking,
+  clear of it 2 ... 14 m before it. This is the "thinks big instead of quickly taking the gap" of the owner: the
+  speed channel for seconds, the lateral channel in the last tenths.
+- **C5 Three statements of where the AI's car will be.** The planner: on the path. The driver: it steers to the
+  reference `LOOK_TIME` (0.5 s, 41 m at 72 m/s) ahead, so across a sweeping reference the car leads it: 1.0 m off
+  "the reference at the car" on the straight after node 1470 *alone*, 0.01 m where the reference holds a lateral.
+  `_live`: as far off the reference as now, for good (`mine = lateral + the reference's change`). The path keeps
+  `CLEAR_SIDE` 0.5 m; near traffic the car is 0.83 m off it at the 90th percentile and 0.52 m in the median in
+  the second before a hard hit. Between racers that is a touch, against traffic a wreck (`HIT_J` 0.4).
+- **C6 The road the AI plans on is not the road with traffic.** Its line uses the oncoming half on half of the track
+  and a quarter of the track is blind there (14.2). No planner makes that safe except by not being there:
+  `blind`, 2 of 5 head-on with 88 m of sight. `keep_lane` was never built. Share of the hard hits: AL1 2 of 22 with the car in sight for less than 1.5 s, CL1 13 of 28 (there also standing wrecks behind a bend, which R8 does not cover: 14.9).
+- **C7 Past the finish line** there are no plans (only the follow speed), half the field crosses the oncoming lane to
+  park on the left, and the parking place (`FINISH_SIDE_IN` inside the edge margin) is the middle of a lane:
+  1013 of 1189 / 587 of 1009 contact events of the two races happen there.
+
+Not causes: the traffic's prediction, the horizon, the decision rate, the gap candidates as such (they exist: a path
+between two traffic cars is among the candidates in 61 % of the decisions near traffic), the driver's tracking
+where the plan is steady.
+
+### 14.4 The revision
+
+Two principles join section 2:
+
+- **P6 The meeting.** Every question about another car (is it in my way, where must my path be beside it, how close
+  do we pass) is asked where and when the two cars meet, on the schedule of the one who asks: the candidate's own
+  model run in a decision, the real speeds on a tick. One function, used by the path, the model run and `_live`.
+- **P7 Steer for what is certain, brake for what you catch.** A car whose place is certain (it keeps its lane) is
+  passed with the path, early. The speed is the answer only to a car the AI catches and has no way past, and to a
+  hit that no path avoids. A car coming at the AI is never followed.
+
+**Stays:** the architecture of section 4 (candidates across the gaps, paths beside the line with the bend budget, the
+model run, one score in metres, `SWITCH_GAIN`), perception, sight and memory, the prediction of traffic (lane and
+speed held, oncoming as negative speed), the published plans, everything between racers (hold, tie over
+`TIE_OVERLAP`, right of way, late moves, no cap for the path's curve), the driver's steering and pedals.
+
+**Replaced** (R1 ... R7 are stage B2a, R8 is B2b; each names what it replaces):
+
+- **R1 `meet(car, schedule)`** gives the stretch of road and the time in which the AI overlaps a car along the road.
+  It replaces: the stretch of a car's bound from the free run (`_decide`: `ka`, `kb`, `xa`, `xb` from `_xf`), the
+  clearance "at the car's rear now" in `_roll`, and the same in `_live`. For a hard car the bound is laid where the
+  candidate's *own* run meets it: the run on the free schedule first, as today; if it met the car more than a node
+  from the stretch, the bound is laid there and the run repeated, once. Removes the "schedule" half of the
+  impossible candidates. Racers keep today's stretch in B2 (bit-exact without traffic); giving them the same
+  function is a later, separately measured step (it may also calm the 40 m score swings of the outcome check,
+  section 4.6; not claimed).
+- **R2 No follow speed against a car that comes at the AI.** In `_live` and `_roll` the follow speed applies to a
+  car whose speed along the road is the AI's way (or that stands) and whose lane the taken path does not leave. An
+  oncoming car in the path's way is a hit in the model (R3) and a forced decision on the tick it is found.
+- **R3 A hit has a price** (P1 restored; `bad`, "impossible" and the `list[0]` fallback are deleted). Where a
+  candidate's path is closer to a hard car than `CLEAR_SIDE` at their meeting, the model ties the AI to that car's
+  speed along the road, by the share of `CLEAR_SIDE` that is missing: nothing from `CLEAR_SIDE` on, completely when
+  the sides touch (a racer: over `TIE_OVERLAP` 3.5 m of overlap; a hard car has no slide). It is the rule
+  `reach_speed` already has ("no on / off on a clearance that is a prediction"). Tied to a car ahead, the AI stays
+  behind it (as "a car is not driven through"); tied to an oncoming one its run ends there, and the end-speed term
+  adds what getting back to speed costs. So: a clear path costs nothing; a gap that leaves less than `CLEAR_SIDE`
+  per side is taken slower by what is missing (the `TIGHT_V` of the concept without its constant); a hit costs some
+  hundred metres, more than any wait, and among candidates that all hit, the one that hits least and slowest wins.
+  The scores are continuous again, so the hysteresis holds a side.
+- **R4 A side without room is a bound, not a candidate.** A hard car with room on one side only (between it and the
+  tarmac's edge less than the AI's width and `CLEAR_SIDE`) puts its bound on every candidate, the base and the
+  driver's own line included, exactly as a racer alongside puts its wall on them today; it takes none of the
+  `MAX_SIDES`. Sides are chosen only where both exist. Removes "edge" and "own line" (over a third of the impossible
+  candidates) and the decisions spent on them; the base is always a drivable path again. Where a hard car's bound
+  and a racer's wall leave too little, the hard one wins (as a car's bound wins over the line's): the path goes
+  into the racer's side by what is missing and pays the tie for it.
+- **R5 Certain cars early, guessed cars late.** The bound of a car predicted by its lane holds from the AI's place
+  on (from the end of the last car on the path's other side, when there is one), not from as late as the bend
+  allows; and it ends one `AiDriver.LOOK_TIME` of travel after the car (the driver turns back that much before the
+  path does, C5). Racers: as today. This is experiment (a) of node 1588 (section 11), which gained nothing between
+  racers and is right for a wreck; it also puts the move before a flight.
+- **R6 One statement of where the AI's car will be.** For hard cars the model run and `_live` take the car at its
+  real lateral now, brought onto the path over the length the driver's merge needs for that offset (`REJOIN_ACCEL`,
+  `REJOIN_K`: the driver's own formula). Not "on the path" (model) and not "off it as now, for good" (`_live`).
+- **R7 The plan's speed reaches the pedals where the plan is bound by hard cars.** The cap of a tick is the taken
+  candidate's own speed in its model run at the car's place (its limit `_vc`: profile, the path's own curve, the
+  braking run-up; a follow speed behind a hard car it cannot pass; the braking before a hit no path avoids), when
+  that candidate has a hard bound. `_live` stays the every-tick check on the real places with the same `meet`, and
+  forces a decision when it finds what the plan does not know. This deliberately brings back, for hard bounds only,
+  what was removed on 2026-12-10 as `_path_cap`: between racers it protected nothing; a path held in the AI's own
+  lane through a left-hander by an oncoming car is tighter than the line and must be driven slower.
+- **R8 (B2b) The oncoming half is a gap, not the road.** With traffic on the road every decision has one more hard
+  car: the one nobody sees yet, at the first place of the oncoming lane the AI's eye does not reach (the sight test
+  of 2026-12-10 along that lane, in the 25 m steps traffic.gd uses for its own passes), coming at the road's limit.
+  Every candidate, the base included, that is in the oncoming half when it would arrive pays as for a hard car. So
+  the racing line is driven wherever the oncoming lane is seen free for long enough and the AI's own half where it
+  is not; `keep_lane` is not a rule and has no constant. It costs time in blind left-handers (a quarter of AL1 is
+  affected; how much time is not known before it is built) and it needs R7.
+
+What it should do in the scenes: `oncoming` and `wreck`: the path moves over at first sight, no brake. `pair+onc`,
+`wreck+onc`, `stagger+onc`: the gap's path is rolled at its real meeting and scores as what it is; through it at
+speed, slower only by what the gap lacks. `blind`: with R1 ... R7 the car seen at 478 m is passed in the AI's own
+lane; the one seen at 88 m needs R8.
+
+### 14.5 Racers after the finish
+
+- *The planner stays on.* Past its line the AI's base path is its parking side instead of the line; everything else
+  is the same decision (today: no plans, only the follow speed). It then passes traffic in its lane and gets out of
+  an oncoming car's way as before the line.
+- *The parking place is outside the lanes.* With traffic on the road: on the shoulder, the car's inner side
+  0.3 m outside the tarmac's edge where the wall leaves that much (AL1 3 m of shoulder, CL1 3 ... 6 m, CY1 3 m; the
+  other roads are printed by the check), as far out as the wall allows where not. All cars on the right (nobody
+  crosses the oncoming lane to park), so the row is twice as long: the first place moves out by the four cars that
+  used to park left (255 + 4 x 10 m), the last stays at 225 m, beyond the 215 m a car needs to stop.
+- Without traffic (density 0) the finish is as today, bit for bit.
+
+### 14.6 The owner's rule (aggressive, insists, not exploitable)
+
+P3 is about racers and is untouched: beside a racer the AI holds, a contact with a racer is a tie, not a hit. New is
+only the order between the kinds, and it is the one the rule asks for: traffic is a wall that moves, so where a
+truck and a racer leave too little room the AI takes the room from the racer (R4), it does not lift for him. A
+player cannot use traffic to make the AI brake: the AI brakes for traffic only when every path hits (R3) or it
+catches a car with both sides closed (R2). What a player can still do: sit beside the AI so that its only way past
+a slow car is through him; then it leans on him ("touching at most", as today) and follows the slow car while that
+lasts. Checked in B2 by one exploit case (`verify/ai_tactics.gd`: a real car beside the AI, a traffic car ahead in
+its lane): no lift before the follow speed binds, no hit of the traffic car.
+
+### 14.7 Constants
+
+No new one (section 7). Read from elsewhere: `AiDriver.LOOK_TIME`, the driver's merge (`REJOIN_ACCEL`, `REJOIN_K`),
+`Traffic.limit` (the unseen car's speed). Changed in the driver, with traffic only: where `FINISH_SIDE_IN` puts the
+car, the first parking place. If R8's price in lap time is too high for the owner, the one free value of the budget
+is the place to set how bold the AI is about what it cannot see (a factor on the unseen car's speed; it would also
+be a natural persona factor): to be decided on B2b's numbers, not now.
+
+### 14.8 Acceptance of B2
+
+**Scenes**, `verify/ai_traffic.gd --check` (13 s; goes into `run_all.sh` when it passes). In every scene and start:
+no contact with traffic, no crash, no recovery. Further:
+
+| scene | time lost, median / worst | further |
+|---|---|---|
+| `slow`, `oncoming`, `wreck`, `pair` | 0.2 / 0.5 s | no braking (at most 3 brake ticks more than alone) |
+| `slow+onc`, `wreck+onc`, `pair+onc` | 0.5 / 1.0 s | the gap taken in 4 of 5 starts: past both cars within 1 s, between them, at 85 % of the speed alone or more |
+| `stagger+onc` | 0.5 / 1.0 s | |
+| `blind` (counts from B2b on; B2a: the three starts with early sight pass) | 1.0 / 1.5 s | |
+| `finish` | 0.2 / 0.5 s to the line | no contact past the line, no traffic car stopped by the parked car, its side 0.3 m outside the tarmac |
+
+**The race**, `verify/full_field.gd --check --traffic=4` on AL1 and CL1 (and CY1, reported), new PASS criteria on
+top of today's:
+
+| | today (AL1 / CL1) | B2a | B2b |
+|---|---|---|---|
+| crashes with traffic (impulse > 20) | 3 / 1 | 0 | 0 |
+| wrecks made by the eight racers | 21 / 26 | AL1 4 at most; CL1 set after the first numbers (blind bends, pile-ups) | 2 at most |
+| hard hits (impulse >= 2) on a car in sight for 2.5 s or more | 17 / 12 | 0 | 0 |
+| contact events past the finish line, traffic cars stopped by parked racers | 1013 / 587, many | 0, 0 | 0, 0 |
+| mean race time against the same race without traffic | +54 % / not measured | +10 % at most | set after B2b's first numbers |
+| ticks on the brake for an oncoming car the taken path clears | 4318 / 3768 follow-capped | 0 | 0 |
+| every candidate impossible | 381 / 489 decisions | does not exist | |
+| recoveries per car | up to 2 / more | 2 at most (as today's check) | |
+| tactics per decision with traffic | 2.7 ms | 2.7 ms at most | 2.7 ms at most |
+
+The numbers of the B2a and B2b columns are targets from what the scenes show to be possible, not measurements. If the
+build misses one, the rule of 2026-12-12 applies: talk first, no tuning towards the number.
+
+**Nothing changes without traffic:** a duel drive log replays EXACT (`verify/replay_log.gd`), `verify/ai_tactics.gd
+--check` and the 105 real runs give the same outcomes, `verify/full_field.gd` without traffic the same finish times
+(156.2 ... 163.6 s on AL1).
+
+**Test plan.** Per build stage: `verify/ai_traffic.gd` (the scenes, and `--field=AL1|CL1` for the probes),
+`verify/full_field.gd --traffic=4` on AL1 and CL1, the three no-traffic identities above, `verify/traffic.gd`;
+`verify/run_all.sh` once at the end (shared code). New cheap checks: the exploit case of 14.6, the parking place per
+open road. No screenshots (nothing visual). For the owner in the game, three things only he can judge: (1) a race in
+traffic from behind the field: do the opponents flow through it as a good player would; (2) the same from ahead of
+them: do they still press and pass him with traffic around; (3) the finish: the row on the shoulder.
+
+### 14.9 Order, risks, what could regress
+
+1. **B2a**: R1 ... R7 and the finish (14.5). One stage, because the parts depend on each other: R3 without R1 prices
+   artefacts, R5 without R4 moves the base into cars, R2 without R3 leaves nothing that stops the AI before a hit.
+2. **B2b**: R8, after the owner has driven B2a and seen its numbers.
+
+Risks:
+- *The second model run* (R1) costs CPU where the first met a car off its stretch (mostly oncoming cars); R4 makes
+  fewer candidates. Net effect unknown until built; the limit is in 14.8. The tactics are already the largest part
+  of a tick with traffic (TODO.md).
+- *Early moves and the lazy line.* R5 moves the path at first sight (up to 500 m). With several cars in a row the
+  bounds may hold the AI off its line for long stretches; the score decides, but the calm of P4 has to be watched
+  (side changes near traffic should fall, not rise).
+- *R7 is a cap, and caps have a history here* (brake stabs beside the car being passed, 2026-12-10). It is limited to
+  hard bounds and comes from the same model run as the choice; if it stabs, the cause is a model error to be found,
+  not a reason for a second filter.
+- *Hard wins over soft* (R4): the AI will lean on a racer rather than hit a truck. With real cars that is a push on
+  the player in a tight spot. Intended (14.6); the owner should know it before he meets it.
+- *R8 changes the AI's lap time in traffic* in a way nothing here predicts. It is also the only part that changes
+  where the AI drives when no car is in sight.
+- *Traffic that changes lanes or passes* is predicted as keeping its lane (its lateral speed fading within
+  `PRED_LAT_T`). Not in B2. If it shows up afterwards: the prediction may read the indicator a traffic car shows
+  before it moves (visible to any driver), one line in `_see`.
+- *Traffic reacts to the racers too* (it brakes and moves right for a car coming at it in its lane). The AI does not
+  count on it; where both give way the margins add up, they do not cancel.
+- *What cannot be seen in the AI's own lane.* R8 covers the oncoming lane. A wreck standing behind a blind bend or
+  crest in the AI's own lane (seen at 40 ... 75 m at 60 m/s: CL1's pile-ups, AL1 node 357) stays a hit: racers do not
+  slow down for what they cannot see, and this design does not make them. Fewer first wrecks mean fewer of these;
+  whether that is enough is a number of B2a (CL1's wreck limit is left open for it).
+- *The scenes are AL1 with one car.* CL and CY (assumed lanes) are covered by the race only.
+- *What stays out:* the blocked road (both lanes closed by standing cars: the AI stops behind, as deferred on
+  2026-12-10; the shoulder as a way past needs `COST_GRAVEL`), police.
