@@ -466,7 +466,8 @@ func _scene(name: String, what: String, node: int, end: int, place: Callable, op
 	var early_only: bool = opt.get("early", false)           # B2a: only the starts that see the car early are judged
 	var blind_n := 0; var blind_hits := 0; var vgap := PackedFloat32Array()
 	var report: bool = opt.get("report", false)              # a baseline: printed, not judged
-	var contact_only: bool = opt.get("contact_only", false)  # judged by contacts alone (time lost, brake and shoulder ticks reported)
+	var contact_only: bool = opt.get("contact_only", false)  # judged by hard contacts alone (impulse >= HARD_J; light touches,
+	                                                         # time lost, brake and shoulder ticks reported; owner 2026-12-13)
 	var alone := _run(node, end, Callable(), 60.0, finish)
 	var t_alone: float = (alone.line_tick if finish else alone.ticks) / CarModel.TICK
 	var sum := Probe.new()
@@ -517,9 +518,9 @@ func _scene(name: String, what: String, node: int, end: int, place: Callable, op
 		(("; between the two marked cars in %d of %d (the others: another gap)" % [gaps, n]) if want_gap else "") + (("; blind starts %d, with contact %d (B2b)" % [blind_n, blind_hits]) if early_only else "") + ("; contacts reported, not judged" if risk else ""),
 		("; contacts past the line %d, traffic stopped %d times, parked side to the tarmac's edge %.2f m at least" % [past, stops, Probe.med(park, 0.0)]) if finish and not park.is_empty() else "",
 		"  (reported, not judged)" if report else ""])
-	if contact_only: good = hit_starts == 0 and crashes == 0 and rec == 0 and not_done == 0
+	if contact_only: good = jmax < HARD_J and crashes == 0 and rec == 0 and not_done == 0
 	if report: good = true
-	elif not good: print("      FAIL%s" % (" (judged by contacts only)" if contact_only else ""))
+	elif not good: print("      FAIL%s" % (" (judged by hard contacts only)" if contact_only else ""))
 	for r: String in rows: print(r)
 	print("      " + sum.text())
 	return good
@@ -593,7 +594,8 @@ func _scenes() -> bool:
 			return [], {finish = true}) and ok
 	# AL2, the S-bends of nodes 1040 ... 1190 (owner's drive of B2a, 2026-12-13: twice into a wreck on the racing line in a
 	# right-hander): a wreck standing ON the racing line where the line sweeps across the road into the right-hander's
-	# apex (nodes 1075 and 1180). Judged by contacts (design 14.11): the AI stays out of the sweep (one-sided bend budget).
+	# apex (nodes 1075 and 1180). Judged by hard contacts (design 14.11): the AI stays out of the sweep (one-sided bend budget); a light
+	# touch (impulse below HARD_J) is accepted (owner, 2026-12-13: at 1180 the path runs at the touching limit).
 	var al1 := road
 	road = TrackRoad.load_json("res://tracks/AL2/AL2_road.json")
 	if road != null:
