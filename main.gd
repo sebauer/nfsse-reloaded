@@ -36,12 +36,17 @@ var fps_acc := Vector2.ZERO   # --print-fps (with --shot; vsync off): frame time
 var shot_at := -1            # --shotframe=<n>: with --seg and --shot, shoot at drawn frame n (default 120)
 var shot_release := -1       # --release=<n>: with --brake, release the brake below 50 km/h and shoot n frames later
 var shot_released := -1      # the frame of that release
-var shot_launch := -1       # --launch=<n>: with --seg, start in N at full throttle, shift up at physics tick n (a
-                            # burnout from the revs: wheelspin, smoke_source.gd)
+var shot_launch := -1       # --launch=<n>: start in N at full throttle (with --seg there, else on the grid), shift up
+                            # at physics tick n (a burnout from the revs: wheelspin, smoke_source.gd)
 var shot_steer_ticks := -1  # --steerticks=<n>: with --seg and --steer, steer only up to physics tick n, then straight on
 var shot_handbrake := -1    # --handbrake=<n>: with --seg, hold the handbrake up to physics tick n
 var shot_clip := -1         # --clip=<n>: a scripted run as --shot (with --seg ...) that quits at drawn frame n, no picture
                             # unless --shot is given too (video: --write-movie <file>.avi --fixed-fps 60; docs/GRAPHICS.md)
+var bench: Array = []        # --fxbench=<from>,<to> (with --clip; vsync off): per drawn frame from physics tick `from`
+                            # [frame ms, particle step CPU us, puffs, render CPU ms, render GPU ms, smoking cars]; quits
+                            # at tick `to` (the field start: --track=AL1 --field --race --launch=150 --clip=100000
+                            # --fxbench=145,265, docs/GRAPHICS.md "Performance")
+var bench_ticks := Vector2i(-1, -1)
 var shot_go := 0             # --shotgo=<n>: with --seg and --shot, brake until drawn frame n, then full throttle straight on (race screenshots)
 var flat_root: Node3D        # the flat test ground and its layout
 var track_root: Node3D       # the loaded track: glb model and debug lines (null on the test ground)
@@ -417,7 +422,14 @@ func _ready() -> void:
 		if a == "--field": await set_field(field_cars(), strength, rubber_band, defend)
 		if a.begins_with("--opponents="): await set_field(Array(a.substr(12).to_upper().split(",", false)), strength, rubber_band, defend)
 	if "--racesetup" in OS.get_cmdline_user_args(): race_setup.open()   # the "Configure Race…" popup open (screenshots)
-	if shot_launch >= 0: car.start_in_gear = false; car.reset()   # --launch: from N (after --shot / --clip)
+	if shot_launch >= 0: car.start_in_gear = false; car.reset(); _player_grid()   # --launch: from N (after --shot / --clip)
+	for a in OS.get_cmdline_user_args():
+		if a.begins_with("--fxbench="):
+			var bt := a.substr(10).split(",")
+			bench_ticks = Vector2i(int(bt[0]), int(bt[1]))
+	if bench_ticks.y >= 0:
+		DisplayServer.window_set_vsync_mode(DisplayServer.VSYNC_DISABLED)
+		RenderingServer.viewport_set_measure_render_time(get_viewport().get_viewport_rid(), true)
 	if shot_seg >= 0: _start_at(shot_seg)
 	for a in OS.get_cmdline_user_args():
 		if a == "--drivelog": set_drivelog_armed(true)                    # armed, default files in user://
@@ -697,6 +709,7 @@ func _build_world() -> void:
 	# particle effects of every car (particles.gd; panel "Particle effects", --noparticles = off)
 	fx = CarParticles.new(); fx.name = "particles"; add_child(fx)
 	fx.set_enabled(not "--noparticles" in OS.get_cmdline_user_args())
+	fx.sun = sun; fx.env = env                     # the puffs are lit by the scene's sun and ambient (fx/puff.gdshader)
 
 	cam = Camera3D.new(); cam.fov = OLD_CAM_FOV; cam.far = 3000; add_child(cam)
 	cam.cull_mask &= ~Cockpit.PROBE_LAYERS        # the cockpit light probe is seen by its own camera only
@@ -1985,7 +1998,7 @@ func _input_axis() -> Array:
 		if shot_launch >= 0: thr = 1.0; brk = 0.0
 		if shot_steer_ticks >= 0 and car.race_tick > shot_steer_ticks: st = 0.0
 	elif shot_frames >= 0:   # scripted run for the screenshot: accelerate, then turn
-		thr = 1.0; st = 0.6 if shot_frames > 240 else 0.0; steer_pad = false; pedal_pad = false
+		thr = 1.0; st = 0.6 if shot_frames > 240 and shot_launch < 0 else 0.0; steer_pad = false; pedal_pad = false
 	car.steer_analog = steer_pad; car.pedal_analog = pedal_pad
 	return [thr, brk, st]
 
@@ -2273,6 +2286,14 @@ func _process(dt: float) -> void:
 		if shot_air > 0: due = car.air_ticks >= shot_air or shot_frames == 600
 		elif shot_air < 0: due = car.air_ticks < 0 or shot_frames == 600
 		if shot_clip >= 0: due = shot_frames >= shot_clip
+		if bench_ticks.y >= 0:
+			var st_ := fx.stat_take()
+			var vp := get_viewport().get_viewport_rid()
+			due = car.race_tick >= bench_ticks.y
+			if car.race_tick >= bench_ticks.x:
+				bench.append([dt * 1000.0, st_.x, st_.y, RenderingServer.viewport_get_measured_render_time_cpu(vp),
+						RenderingServer.viewport_get_measured_render_time_gpu(vp), fx._smoking])
+			if due: _bench_report()
 		if "--fxlog" in OS.get_cmdline_user_args() and shot_frames % 10 == 0:   # particle sources per 10 frames (debug)
 			var fl: Dictionary = fx.last.get(SKID_KEY, {})
 			var ht: Array = fx.heats[SKID_KEY].axle if fx.heats.has(SKID_KEY) else [0.0, 0.0]
@@ -2288,6 +2309,28 @@ func _process(dt: float) -> void:
 				if a.begins_with("--shot=") and DisplayServer.get_name() != "headless":
 					get_viewport().get_texture().get_image().save_png(a.substr(7))
 			get_tree().quit()
+
+## --fxbench: mean, 99th percentile and worst of the frame time, the particle step's CPU time, the puffs per frame and
+## the viewport's render CPU / GPU time over the recorded frames, plus a series per 30 frames.
+func _bench_report() -> void:
+	if bench.is_empty(): return
+	var names := ["frame ms", "fx cpu us", "puffs", "render cpu ms", "render gpu ms", "smoking cars"]
+	print("FXBENCH %d frames (physics ticks %d ... %d), particles %s" % [bench.size(), bench_ticks.x, bench_ticks.y,
+			"on" if fx.enabled else "off"])
+	for i in names.size():
+		var v: Array = []
+		for b in bench: v.append(float(b[i]))
+		v.sort()
+		var m := 0.0
+		for x in v: m += x
+		print("FXBENCH %-14s mean %8.2f  p50 %8.2f  p99 %8.2f  max %8.2f" % [names[i], m / v.size(), v[v.size() / 2],
+				v[mini(v.size() - 1, int(v.size() * 0.99))], v[-1]])
+	var line := "FXBENCH series (30-frame means: frame ms / puffs / gpu ms):"
+	for k in range(0, bench.size(), 30):
+		var a := Vector3.ZERO; var n := 0
+		for b in bench.slice(k, k + 30): a += Vector3(b[0], b[2], b[4]); n += 1
+		line += " %.1f/%d/%.1f" % [a.x / n, int(a.y / n), a.z / n]
+	print(line)
 
 ## Camera of the selected view: the game's modes 0 ... 3 as read from the EXE (0x136b0; see the consts at the
 ## top and toolkit/docs/EXE.md "Camera" / "Cockpit view"), or the old Reloaded camera. Also what goes with the view:

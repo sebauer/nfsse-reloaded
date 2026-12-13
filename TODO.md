@@ -657,6 +657,11 @@ static reading, not checked by emulation or in the game.
   Fine-tuned 2026-12-13: the tyre smoke strength comes from the axle's friction power (grip limit x slip speed) through
   a threshold and a steep curve, times a tyre heat state (warms with the power, cools over seconds); it sets emission,
   opacity and size of the puffs (light wheelspin: a thin haze or nothing; locked at 25 km/h: none; at 140: heavy).
+  Refined 2026-12-13: finer, slightly lighter tyre smoke, dust half as opaque, smaller and lower; the puffs are
+  unshaded and lit in their own shader (Godot's per-pixel lighting and shadows were 85 % of their GPU cost: the field
+  start went from up to 10.4 ms to 3.1 ms render GPU time at 1600 x 900); a shared puff budget with a LOD by the
+  distance to the camera; benchmark `--fxbench` (docs/GRAPHICS.md "Performance"). Open: the smoke no longer gets the
+  car's or a bridge's shadow (only tunnel / covered nodes darken it), point lights do not light it (night).
 - [ ] Volumetric smoke layer for dense clouds (FogVolume or raymarching) on the same source data (SmokeSource): a
   standing burnout or a long spin builds a cloud that billboards can only approximate.
 - [ ] Sparks on wall contact (and car-to-car scrapes): particles.gd could take them as another effect; driven by the

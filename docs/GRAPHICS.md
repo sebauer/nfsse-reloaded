@@ -1008,8 +1008,9 @@ tunnels, night, cockpit view, crash smoke, AL3 snow.
 - **Renderer** (`particles.gd`, `CarParticles`, one node in main.gd, `fx`): called after each body is placed like the
   skid marks (`draw(key, transform, mesh, car, road)`; player key `"player"`, opponents `Opponent.skid_key`). It turns
   the sources into particles and keeps each car's tyre heat (`SmokeSource.Heat`, `fx.heats`): one shared
-  `GPUParticles3D` per effect (smoke, dust, snow, crash) for all cars, `emitting` off, every puff placed by
-  `emit_particle` (position, velocity, colour, custom; Forward+ / Mobile only).
+  `GPUParticles3D` per effect (smoke, dust, snow, crash) for all cars, each with its own draw material (colour,
+  erosion), `emitting` off, every puff placed by `emit_particle` (position, velocity, colour, custom; Forward+ /
+  Mobile only). main.gd hands it the scene's sun and environment (`fx.sun`, `fx.env`) for the lighting.
   Motion in `fx/puff_process.gdshader`, drawing in `fx/puff.gdshader`. The stones stay as before: per rear wheel a
   time-based `GPUParticles3D` with a `ParticleProcessMaterial` and an own 16 px stone sprite.
 
@@ -1064,7 +1065,8 @@ Per wheel and effect the renderer sums the distance the tyre surface slid over t
 dust and snow: the ground speed × dt) and emits one puff every `spacing` m of it (smoke 0.15 m), carried over between
 frames. Each puff is placed where it was due along the contact point's path of this frame (lerp of last and this
 frame's contact point) and pre-aged by the rest of the frame. So the plume has no gaps at any speed, and a standing
-burnout (contact point still, slip 20 m/s) emits up to 2 × 20 / 0.15 = 267 puffs per second and builds a dense cloud.
+burnout (contact point still, slip 20 m/s) emits up to 2 × 20 / 0.07 = 571 puffs per second and builds a dense cloud
+from many fine puffs.
 **Tyre smoke by strength** s: the spacing is divided by lerp(`SMOKE_RATE` 0.6, 1, s) (not far below 1: fewer puffs
 would show as separate blobs), the opacity × lerp(`SMOKE_ALPHA` 0.15, 1, s), the size (birth and end) × lerp(`SMOKE_SIZE`
 0.8, 1.15, s) (per puff in CUSTOM.w, read by fx/puff_process.gdshader); below `SMOKE_EPS` 0.01 no puffs at all. Crash
@@ -1072,20 +1074,37 @@ smoke is emitted by time (`CRASH_RATE` 22 per s). A puff starts with `inherit` o
 along the slip (`push` × slip, at most `push_max`; dust and snow: thrown backwards by the ground speed), `up` m/s
 upwards and a little random (± 0.1 m/s, `jitter` m in place); then it relaxes towards its drift (the shared `WIND`
 plus its rise) at the rate `drag` (1/s), so the push is gone in about 1 / drag s. No turbulence, no random spread.
-**Budget:** at most `CAR_RATE` 320 puffs per second per car (all wheels and effects; the share of the shared pool
-when several cars smoke); above it the spacing grows and the opacity grows with it (up to `ALPHA_COMP` × 2).
-Pools: smoke 6144, dust 3072, snow 2048, crash 1024 particles (GPU buffers, processed and depth-sorted every frame).
+Pools: smoke 8192, dust 3072, snow 2048, crash 1024 particles (GPU buffers, processed and depth-sorted every frame).
+
+### Budget and LOD
+
+- **Per car:** at most `CAR_RATE` 600 puffs per second (all its wheels and effects) × its **LOD** (`lod()`): 1 up to
+  `LOD_NEAR` 15 m from the camera, then 1 / (1 + (d − 15 m) / `LOD_DIST` 30 m) (45 m: ½, 75 m: ⅓), × `LOD_BEHIND`
+  0.08 for a car more than `LOD_BEHIND_M` 4 m behind the camera's plane.
+- **Shared:** all cars together get `BUDGET_RATE` = the smoke pool over its life (8192 / 4.2 s ≈ 1950 puffs per
+  second). `share_budget()` (in `_process`, after main.gd has drawn every car) hands it out from this frame's demands
+  for the next frame: a share of what is left in proportion to the LOD, what the satisfied cars leave goes to the
+  others (a few passes); every car at most its demand and `CAR_RATE` × LOD. So the cars near the camera keep their
+  full, fine plume when the whole field smokes, the far ones are thinned first.
+- **Thinning** (`thin` = demand / allowance > 1): the spacing × thin, the puffs × min(√thin, `LOD_SIZE_MAX` 1.35) in
+  size and × min(thin / size², `ALPHA_COMP` 2) in opacity: fewer, slightly larger and denser puffs, so a thinned plume
+  keeps about its coverage (a distant car's plume looks coarser, which the distance hides).
+- Check (`verify/particles.gd`, "budget"): 8 cars at LODs 1 ... 0.08 all wanting the most share exactly the budget,
+  none above its LOD cap, the near car gets more than the far one, a car wanting little gets all of it; a burnout cut
+  to ¼ of its rate emits about ¼ of the puffs.
 
 ### Lifetime curves (fx/puff_process.gdshader, fx/puff.gdshader)
 
 - **Size** (quad side): `size.x` at birth to `size.y` at the end along age^`grow_pow` (< 1: fast at first, then slowly),
   × 1 ± `SIZE_VARY` per puff. The flipbook's own puff fills about 45 % of the quad at the first frames used and 85 % at
   the end, so the visible smoke grows from about 0.5 m to 5 m.
-- **Opacity:** 0 at birth, fades in over `FADE.x` 0.06 s, peak `alpha` × lerp(0.6, 1, strength) (tyre smoke:
+- **Opacity:** 0 at birth, fades in over `FADE.x` 0.06 s (per effect: × 1 / its life), peak `alpha` × lerp(0.6, 1,
+  strength) (tyre smoke:
   × lerp(`SMOKE_ALPHA`, strength), see above), eroded over the life,
   faded out over the last `FADE.y` 25 %. Density comes from many overlapping puffs, not from a single one.
 - **Erosion** (the dissolve the owner liked in the second round's variant A): alpha only where flipbook density ×
-  mix(`NOISE_MOD`, noise) is above a threshold rising from `ERODE.x` to `ERODE.y` along age^`ERODE_POW`, with a soft edge
+  mix(`NOISE_MOD`, noise) is above a threshold rising from `erode.x` to `erode.y` (per effect, `FX.<effect>.erode`)
+  along age^`ERODE_POW`, with a soft edge
   `EDGE_SOFT`; the noise (own seamless fbm, `NOISE_SIZE` px, generated at start) scrolls slowly per puff. The thin parts
   go first, the puff tatters into wisps.
 - **Rotation:** random start angle, slow spin (± `SPIN` rad/s). **Life:** × 1 ± 0.2 per puff.
@@ -1118,14 +1137,20 @@ blender --background --factory-startup --python tools/bake_smoke.py -- fx
 `--quick` (32 px, low resolution, about 1.5 min) checks the script; `--px=`, `--res=`, `--samples=` override frame
 size, simulation resolution and samples for tests. Every other value is a constant at the top of the script.
 
-**Shader** (`fx/puff.gdshader`): a camera-facing quad turned by the puff's angle. The sun (directional lights) lights
-it through the six maps facing it: weights = the squared components of the light direction in the quad's frame (x
-right, y up, z towards the camera), so they add up to 1; × `SUN_GAIN`, with shadows (dark in the car's shadow and in
-tunnels). Point and spot lights add only `POINT_GAIN` 0.03 of that, so brake lights do not tint the smoke pink. The
-sky ambient goes through AO: the maps lit from world up give `SKY.y` (1), from below `SKY.x` (0.45). Soft against the
+**Shader** (`fx/puff.gdshader`): a camera-facing quad turned by the puff's angle, **unshaded**: it lights itself from
+uniforms that `CarParticles._light()` sets every frame from the scene (the sun's direction, its colour × energy, the
+environment's ambient colour × energy; all linear), because Godot's per-pixel light loop and shadow lookup were about
+85 % of the smoke's GPU time (see "Performance"). The sun lights a puff through the six maps facing it: weights =
+the squared components of the sun direction in the quad's frame (x right, y up, z towards the camera; computed once
+per quad in vertex()), so they add up to 1; × `SUN_GAIN` × the puff's **sun visibility** (COLOR.r): 0 for puffs
+emitted on a tunnel node or a covered node (TrackModes `TUNNEL`, `COVERED_EXTRA`), 1 elsewhere, per car eased over
+`SUN_VIS_TIME` 0.3 s. There is no shadow map lookup: the car's own shadow and shadows of bridges or trees no longer
+darken the smoke. Point and spot lights are ignored (they added only 3 % before, so brake lights never tinted the
+smoke). The sky ambient: the maps lit from world up give `SKY.y` (1), from below `SKY.x` (0.45). Soft against the
 scene (depth fade over `SOFT_EDGE` 0.4 m), faded near the camera (`NEAR_FADE` 0.4 ... 2.5 m: no puff on the
-windscreen in the cockpit view), fogged by Godot like other transparent objects. Colour per particle: tyre smoke a
-light, slightly bluish grey, dust the track's dust colour, snow white, crash smoke dark grey. The skid marks are drawn
+windscreen in the cockpit view; the quad is parallel to the view plane, so the fade is per quad, and a quad nearer
+than 0.4 m is collapsed in vertex() and costs no pixels), fogged by Godot. Colour per effect (material uniform
+`tint`): tyre smoke a light, slightly bluish grey, dust the track's dust colour, snow white, crash smoke dark grey. The skid marks are drawn
 before every other transparent thing (`render_priority` -1), so smoke lies over them.
 
 ### Knobs
@@ -1144,24 +1169,27 @@ before every other transparent thing (`render_priority` -1), so smoke lies over 
 | `GRIT_V_MIN` / `GRIT_V_FULL`, `SNOW_V_MIN` / `SNOW_V_FULL` | 6 / 40, 2 / 20 m/s | stones, snow strength |
 | `CRASH_V`, `CRASH_UPRIGHT`, `CRASH_FALLBACK` | 8 m/s, 0.7, (0, 0.8, 0.28) | crash smoke condition, smoke point without `smok` |
 | `DUST_DEFAULT`, `DUST_COLORS`, `SNOW_TEXTURES` | grey; TR1/TR5, TR6, CL; AL3 | per track |
-| particles.gd `FX.<effect>.spacing` | smoke 0.15, dust 0.3, snow 0.35 m | slip / ground distance per puff |
-| `FX.<effect>.life` | smoke 4.2, dust 2.6, snow 1.6, crash 4.5 s | life (× 1 ± 0.2) |
-| `FX.<effect>.size`, `grow_pow` | smoke 1.3 → 6.5 m, 0.45; dust 1 → 4.5, 0.55; snow 0.8 → 3.2, 0.5; crash 1.2 → 6, 0.6 | quad size at birth / end, growth curve |
-| `FX.<effect>.drag`, `rise` | smoke 4 /s, 0.15 m/s; dust 3, 0.1; snow 3.5, 0; crash 1.5, 1.3 | air drag, rise (× 1 ± `RISE_VARY` 0.7) |
-| `FX.<effect>.inherit`, `push`, `push_max`, `up` | smoke 0.15, 0.12, 2 m/s, 0.2 m/s; dust 0.2, 0.08, 2.5, 1.2; snow 0.25, 0.1, 3, 1.6; crash 0, 0, 0, 0.8 | start velocity |
-| `FX.<effect>.alpha` | smoke 0.25, dust 0.38, snow 0.4, crash 0.45 | peak opacity of one puff |
-| `FX.<effect>.lift`, `back`, `jitter` | smoke 0.15, 0, 0.12 m; dust / snow 0.35, 0.3, 0.15 / 0.12 m | start offset |
+| particles.gd `FX.<effect>.spacing` | smoke 0.07, dust 0.2, snow 0.35 m | slip / ground distance per puff |
+| `FX.<effect>.life` | smoke 4.2, dust 1.9, snow 1.6, crash 4.5 s | life (× 1 ± 0.2) |
+| `FX.<effect>.size`, `grow_pow` | smoke 1.1 → 5.5 m, 0.5; dust 0.65 → 3, 0.55; snow 0.8 → 3.2, 0.5; crash 1.2 → 6, 0.6 | quad size at birth / end, growth curve |
+| `FX.<effect>.drag`, `rise` | smoke 4 /s, 0.15 m/s; dust 3.5, 0; snow 3.5, 0; crash 1.5, 1.3 | air drag, rise (× 1 ± `RISE_VARY` 0.7) |
+| `FX.<effect>.inherit`, `push`, `push_max`, `up` | smoke 0.15, 0.12, 2 m/s, 0.2 m/s; dust 0.2, 0.08, 2.5, 0.5; snow 0.25, 0.1, 3, 1.6; crash 0, 0, 0, 0.8 | start velocity |
+| `FX.<effect>.alpha` | smoke 0.22, dust 0.19, snow 0.4, crash 0.45 | peak opacity of one puff |
+| `FX.<effect>.lift`, `back`, `jitter` | smoke 0.15, 0, 0.12 m; dust 0.25, 0.3, 0.12 m; snow 0.35, 0.3, 0.12 m | start offset |
+| `FX.<effect>.erode` | smoke 0.08 → 0.66, dust 0.1 → 0.78, snow / crash 0.06 → 0.62 | erosion threshold at birth / end |
 | `FX.<effect>.color` | smoke (0.80, 0.82, 0.86), snow (0.95, 0.97, 1), crash (0.30, 0.29, 0.28) | colour (dust: per track) |
-| `FX.<effect>.pool` | 6144 / 3072 / 2048 / 1024 | particles of the shared emitter |
+| `FX.<effect>.pool` | 8192 / 3072 / 2048 / 1024 | particles of the shared emitter |
 | `CRASH_RATE` | 22 /s | crash smoke puffs per second |
 | `WIND`, `SPIN`, `SIZE_VARY`, `RISE_VARY` | (0.5, 0, 0.25) m/s, 0.3 rad/s, 0.3, 0.7 | shared wind, spin, per-puff variation |
-| `CAR_RATE`, `ALPHA_COMP` | 320 /s, 2 | budget per car, opacity compensation |
+| `CAR_RATE`, `BUDGET_RATE` | 600 /s, 8192 / 4.2 s | puffs per second per car (× LOD), of all cars together |
+| `LOD_NEAR`, `LOD_DIST`, `LOD_BEHIND`, `LOD_BEHIND_M` | 15 m, 30 m, 0.08, 4 m | LOD by the distance to the camera, behind it |
+| `LOD_SIZE_MAX`, `ALPHA_COMP` | 1.35, 2 | a thinned plume's puffs: size, opacity at most × this |
 | `SMOKE_RATE`, `SMOKE_ALPHA`, `SMOKE_SIZE` | 0.6 ... 1, 0.15 ... 1, 0.8 ... 1.15 | tyre smoke emission share, opacity and size by strength |
 | `SMOKE_EPS` | 0.01 | tyre smoke weaker than this emits nothing |
 | `FLIP_FIRST` | 14 ... 22 | first flipbook frame |
 | `FADE` | 0.06 s, 0.25 | fade in (s), fade out (last share of the life) |
-| `ERODE`, `ERODE_POW`, `EDGE_SOFT`, `NOISE_MOD`, `NOISE_SIZE` | 0.06 → 0.62, 1.4, 0.2, 0.55 ... 1.35, 256 px | erosion |
-| `SUN_GAIN`, `POINT_GAIN`, `SKY` | 1, 0.03, 0.45 / 1 | light |
+| `ERODE_POW`, `EDGE_SOFT`, `NOISE_MOD`, `NOISE_SIZE` | 1.4, 0.2, 0.55 ... 1.35, 256 px | erosion |
+| `SUN_GAIN`, `SKY`, `SUN_VIS_TIME` | 1, 0.45 / 1, 0.3 s | light; sun visibility change (tunnel) |
 | `NEAR_FADE`, `SOFT_EDGE` | 0.4 ... 2.5 m, 0.4 m | camera fade, depth fade |
 | `JUMP` | 5 m | a car moving further in one frame emits nothing that frame |
 | `GRIT_AMOUNT`, `GRIT_LIFE`, `GRIT_SIZE`, `GRIT_SPEED`, `GRIT_DARK` | 20, 0.9 s, 7 cm, 4 ... 9 m/s, 0.45 | stones (as before) |
@@ -1176,12 +1204,16 @@ through the workspace's `bg_godot.ps1` (no focus); the window renders off screen
 Godot --write-movie clips/burnout.avi --fixed-fps 60 --path . -- --track=AL1 --nopanel --seg=600 --launch=30 --clip=360
 Godot --write-movie clips/brake.avi   --fixed-fps 60 --path . -- --track=AL1 --nopanel --seg=600 --speed=140 --brake --clip=330
 Godot --write-movie clips/spin.avi    --fixed-fps 60 --path . -- --track=AL1 --nopanel --seg=600 --speed=100 --steer=1 --handbrake=25 --steerticks=45 --clip=330
+Godot --write-movie clips/dust.avi    --fixed-fps 60 --path . -- --track=AL1 --nopanel --nodebug --seg=150 --speed=100 --steer=-0.5 --steerticks=10 --clip=330
+Godot --write-movie clips/field.avi   --fixed-fps 60 --path . -- --track=AL1 --nopanel --nodebug --field --race --launch=150 --clip=650
 ffmpeg -i clips/burnout.avi -an -vf scale=1280:720 -c:v libx264 -pix_fmt yuv420p -crf 23 clips/burnout.mp4
 ```
 
-main.gd options: `--clip=<n>` a scripted run like `--shot` (with `--seg`, `--speed`, `--brake`, `--steer`) that quits
+(`field`: the whole field's race start from the back of the grid, green light at frame 300; cut with
+`ffmpeg -ss 4.6 ... -t 6`.) main.gd options: `--clip=<n>` a scripted run like `--shot` (with `--seg`, `--speed`, `--brake`, `--steer`) that quits
 at drawn frame n without a picture; `--launch=<tick>` starts in N at full throttle and shifts up at that physics tick
-(30 = from about 6000 rpm: 3.3 s of wheelspin with the Viper); `--handbrake=<tick>` holds the handbrake up to that
+(30 = from about 6000 rpm: 3.3 s of wheelspin with the Viper; without `--seg` the player starts on his grid place
+and drives straight on); `--handbrake=<tick>` holds the handbrake up to that
 tick; `--steerticks=<tick>` steers only up to that tick; `--fxlog` prints the player's sources (incl. the friction
 power, tyre heat and grip limits per axle) and emitted puffs every 10 frames (also headless, for numeric checks). The
 movie is written at the window size (1600 × 900 through bg_godot.ps1), so ffmpeg scales it.
@@ -1198,5 +1230,45 @@ burnout starts thin and builds a dense cloud within about a second, the plume th
 speed (none from about 60 km/h); the brake from 50 km/h makes no smoke (the pedal ramp locks the wheels only at about
 5 km/h); from 140 km/h the wheels lock at about 100 km/h and the smoke builds up to a heavy cloud (the car ends up on
 the shoulder, so the last part is dust).
+
+Refined 2026-12-13 (the owner: "now it looks really good and authentic"; wishes: tyre smoke a bit finer and lighter
+with the same feel, dust clearly finer and more transparent, and the FPS drop when the whole field launches):
+tyre smoke from more, finer puffs (spacing 0.15 → 0.07 m, size 1.3 → 6.5 m to 1.1 → 5.5 m, growth 0.45 → 0.5,
+opacity 0.25 → 0.22, erosion end 0.62 → 0.66), a full burnout about as dense as before and slightly lighter; dust
+half as opaque (0.38 → 0.19), smaller (1 → 4.5 m to 0.65 → 3 m), lower (up 1.2 → 0.5 m/s, rise 0.1 → 0, lift
+0.35 → 0.25 m), shorter (2.6 → 1.9 s), more eroded (end 0.78), from more puffs (spacing 0.3 → 0.2 m). The friction
+power × heat model is unchanged. Videos `workspaces/smoke/clips3/` (burnout, dust on the AL1 shoulder, field start).
+
+### Performance
+
+Benchmark (main.gd `--fxbench=<from>,<to>`, physics ticks; vsync off, the viewport's render time measured): the
+race start of the full field (8 cars, AL1, the player on the last grid place in the far chase view, all launching at
+the green light, the player with a burnout), recorded from tick 145 (just before green) to 265 (4 s after). It prints
+mean / p50 / p99 / max of the frame time, the particle step's CPU time (`CarParticles.step`, all cars), puffs per
+frame, render CPU / GPU time (`RenderingServer.viewport_get_measured_render_time_*`) and the smoking cars, plus a
+series of 30-frame means. Windowed only (the GPU time is 0 headless), on the author's PC through bg_godot.ps1:
+
+```
+Godot --path . -- --track=AL1 --field --race --nopanel --nodebug --launch=150 --clip=100000 --fxbench=145,265 [--noparticles]
+```
+
+Measured 2026-12-13 (Radeon RX 9070 XT, 1600 × 900, Forward+; ms, mean / p99 / max):
+
+| run | frame | render GPU | particle CPU |
+|---|---|---|---|
+| `--noparticles` | 4.41 / 7.93 / 34.5 | 0.79 / 1.02 / 1.03 | 0.21 / 0.25 / 0.34 |
+| before (lit shader, shadows) | 5.05 / 11.0 / 33.3 | 2.70 / 8.38 / 10.39 | 0.28 / 0.43 / 0.53 |
+| test: + `shadows_disabled` | 4.87 / 8.33 / 31.8 | 1.85 / 4.83 / 5.61 | |
+| test: `unshaded` (no light at all) | 4.78 / 8.33 / 29.9 | 1.15 / 2.08 / 2.22 | |
+| after (unshaded, own six-way light, finer puffs, budget) | 4.71 / 8.33 / 20.6 | 1.31 / 2.91 / 3.07 | 0.31 / 0.40 / 0.72 |
+
+The cost was the GPU, fill bound: up to 9.4 ms over the scene for about 1000 puffs per second at the start, of which
+Godot's lighting of the transparent puffs (the directional shadow lookup about half, the clustered light loop with
+the cars' head and brake lights most of the rest) took about 85 %; textures, erosion and blending about 1.2 ms. It
+grows with the pixel count (4K: about 4 × 1600 × 900), so the drop was strong also on a fast GPU. After: at most
+about 2.1 ms over the scene, with denser, finer smoke. The CPU side is small: about 17 µs per car and frame for the
+sources and heat, 3.6 µs per puff emitted (a burnout at 571 puffs per second about 35 µs per frame at 60 fps); the
+budget bounds it for a whole smoking field. The frame time's p99 of 8.33 ms in every run is the frame pacing, the
+mean is CPU bound (AI and physics of 8 cars).
 
 Not done: sparks on wall contact (TODO.md), a volumetric layer for dense clouds (TODO.md), wet / water spray.

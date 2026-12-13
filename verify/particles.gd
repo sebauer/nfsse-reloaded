@@ -15,6 +15,9 @@ extends SceneTree
 #   tarmac:    AL1 straight from node 150 at 3 m right, 100 km/h, 3 s after 1 s to settle: no source at all
 #   shoulder:  the same drive steered onto the AL1 shoulder from node 160: dust and stones, no snow; dust puffs emitted
 #   snow:      AL3 (glb loaded): snow shoulders found (the strip textures); a drive onto a snow shoulder sprays snow
+#   budget:    the shared budget (CarParticles.share_budget) for 8 cars wanting 600 puffs/s each at different LODs: the
+#              total stays within BUDGET_RATE, no car above CAR_RATE x its LOD, a near car gets more than a far one,
+#              a car wanting little gets all of it; a burnout thinned to 1/4 of its rate emits about 1/4 of the puffs
 # Prints the sums; --check: PASS / FAIL.
 const SETTLE := 30
 const DT := 1.0 / 60.0
@@ -185,18 +188,48 @@ func _init() -> void:
 	var al1_snow := SmokeSource.snow_chunks(model, "AL1").size()     # the AL3 model under AL1's table: none
 	ok_snow = ok_snow and al1_snow == 0
 	if model != null: model.free()
-	var ok := ok_slide and ok_spin and ok_lock and ok_hard and ok_crash and ok_tar and ok_sh and ok_snow
+	# the shared budget: 8 cars at LODs 1 ... 0.08, all wanting the most but one that wants 20 puffs/s
+	var bfx := CarParticles.new()
+	var lods := [1.0, 1.0, 0.8, 0.6, 0.45, 0.33, 0.2, 0.08]
+	for i in lods.size():
+		bfx.cars["c%d" % i] = {"lod": lods[i], "demand": 20.0 if i == 1 else 2000.0, "allow": 0.0}
+	bfx.share_budget()
+	var b_sum := 0.0
+	var ok_budget := true
+	for i in lods.size():
+		var al: float = bfx.cars["c%d" % i].allow
+		b_sum += minf(al, float(bfx.cars["c%d" % i].demand))
+		if al > CarParticles.CAR_RATE * lods[i] + 0.01: ok_budget = false
+	ok_budget = ok_budget and b_sum <= CarParticles.BUDGET_RATE + 0.5 and b_sum > 0.95 * CarParticles.BUDGET_RATE \
+			and bfx.cars.c1.allow >= 20.0 and bfx.cars.c0.allow > bfx.cars.c5.allow
+	bfx.free()
+	# a standing burnout (as above, hot tyres) with its allowance cut to a quarter of its demand
+	_place(car, al1, 150, 0.0)
+	car.gear = 0; car.rpm = int(20.0 * car._rpm_per_mps(0)); car.wheelspin = true
+	var full := _smoke_run(fx, "bfull", car, al1, 60)
+	var want: float = fx.cars.bfull.demand
+	fx.step("bthin", _xf(car), null, car, al1, DT)      # created, then limited
+	fx.heats.bthin.axle = fx.heats.bfull.axle.duplicate()
+	var n_thin := 0
+	for i in 60:
+		fx.cars.bthin.allow = want / 4.0
+		n_thin += _smoke_run(fx, "bthin", car, al1, 1)[0]
+	car.wheelspin = false
+	ok_budget = ok_budget and absf(float(n_thin) / maxf(full[0], 1) - 0.25) < 0.08
+	var ok := ok_slide and ok_spin and ok_lock and ok_hard and ok_crash and ok_tar and ok_sh and ok_snow and ok_budget
 	print(("particles: %s (slide %s smoke %.2f; wheelspin %s smoke f %.2f r %.2f, 1 s at 20 m/s %d puffs amount %.3f heat %.2f, " +
 		"2 s after %d puffs heat %.2f, 1 s at 5 m/s %d puffs amount %.4f (ratio %.3f); " +
 		"lock %s 140 km/h %d puffs amount %.3f heat f %.2f, 25 km/h %d puffs amount %.4f (ratio %.3f); " +
 		"hard spin %s %.1f deg r %.2f (%.0f W/kg), 20 deg %.2f; crash %s roof %.0f (%d puffs/s) fast %.0f wheels %.0f side %.0f, smok %s; " +
 		"tarmac %s smoke %.1f dust %.1f; shoulder %s %d ticks out, dust %.1f grit %.1f snow %.1f, %d dust puffs; " +
-		"snow %s %d chunks, from node %d %d ticks out, snow %.1f dust %.1f, %d snow puffs)") % [
+		"snow %s %d chunks, from node %d %d ticks out, snow %.1f dust %.1f, %d snow puffs; " +
+		"budget %s 8 cars %.0f of %.0f puffs/s, burnout %d puffs/s, at 1/4 %d)") % [
 		"PASS" if ok else "FAIL", ok_slide, slide.smoke, ok_spin, spin.x, spin.y, burn[0], burn[1], burn[2],
 		cool[0], cool[2], light[0], light[1], light[1] / maxf(burn[1], 1e-6),
 		ok_lock, lk[0][1][0], lk[0][1][1], lk[0][1][3], lk[1][1][0], lk[1][1][1], lk[1][1][1] / maxf(lk[0][1][1], 1e-6),
 		ok_hard, hard_deg, hard.y, hard_p, soft.y, ok_crash, roof, n_crash, roof_fast, wheels, side, sp,
 		ok_tar, tar.smoke, tar.dust, ok_sh, sh.out, sh.dust, sh.grit, sh.snow, sh.n_dust,
-		ok_snow, chunks, seg0, sn.out, sn.snow, sn.dust, sn.n_snow])
+		ok_snow, chunks, seg0, sn.out, sn.snow, sn.dust, sn.n_snow, ok_budget, b_sum, CarParticles.BUDGET_RATE,
+		full[0], n_thin])
 	fx.free()
 	quit(0 if ok or not check else 1)

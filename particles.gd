@@ -5,13 +5,17 @@
 ## Emission by SLIP DISTANCE, not by time: per wheel and effect the distance the tyre surface slid over the road
 ## (|slip| x dt; dust and snow: the ground speed x dt) is summed, and one puff is emitted every SPACING m of it, at
 ## the exact place along the contact point's path of this frame (and pre-aged by the part of the frame it is
-## older), with GPUParticles3D.emit_particle (Forward+ / Mobile). So the plume has no gaps at any speed, and a
-## standing burnout piles up a dense cloud. Crash smoke is emitted by time (CRASH_RATE per s).
+## older), with GPUParticles3D.emit_particle (Forward+ / Mobile). So the plume has no gaps at any speed, and a standing
+## burnout piles up a dense cloud. Crash smoke is emitted by time (CRASH_RATE per s).
 ## A puff starts with a small share of the contact point's velocity (INHERIT) plus a push along the slip (PUSH) and
 ## relaxes to the shared drift (WIND + its rise) within about 1 / drag s (fx/puff_process.gdshader); it is drawn by
-## fx/puff.gdshader (a six-way lit flipbook baked by tools/bake_smoke.py, eroded over the life, lit by the sun and
-## the sky, soft, faded near the camera). One GPUParticles3D per effect for all cars (POOL particles each, sorted by
-## depth); every car has a budget of CAR_RATE puffs per second (the spacing grows above it, the opacity grows with it).
+## fx/puff.gdshader (a six-way lit flipbook baked by tools/bake_smoke.py, eroded over the life, unshaded: lit there
+## by the sun and the sky from uniforms set here every frame, soft, faded near the camera). One GPUParticles3D per
+## effect for all cars (POOL particles each, sorted by depth) with its own draw material (colour, erosion).
+## BUDGET: every car may emit at most CAR_RATE puffs per second x its LOD (by the distance to the camera, almost
+## nothing behind it), and all cars together share BUDGET_RATE (the smoke pool over its life), handed out every frame
+## by the same priority (the near cars first); above its share a car's spacing grows and its puffs get a little
+## larger and more opaque (LOD_SIZE_MAX, ALPHA_COMP), so a thinned plume keeps its look.
 ## Tyre smoke: its strength (SmokeSource: friction power x tyre heat; the heat state per car is kept here, HEATS) sets
 ## the emission (spacing / SMOKE_RATE), the opacity (SMOKE_ALPHA) and the size (SMOKE_SIZE) of every puff.
 ## The stones are thrown by time per wheel from their own GPUParticles3D (ParticleProcessMaterial), as before.
@@ -23,48 +27,54 @@ const EFFECTS := ["smoke", "dust", "snow", "crash"]     # puffs (fx/puff*.gdshad
 # drag (1/s), rise (m/s), inherit (share of the contact point's velocity), push (smoke: share of the slip velocity;
 # dust, snow: share of the ground speed thrown backwards; m/s at most push_max), up (m/s upwards at the start),
 # alpha (peak opacity of one puff), lift (m above the contact point), back (m behind it), jitter (m, random offset of
-# the start), colour, pool (particles of the shared emitter)
+# the start), erode (erosion threshold at birth / at the end), colour, pool (particles of the shared emitter)
 const FX := {
-	"smoke": {"spacing": 0.15, "life": 4.2, "size": Vector2(1.3, 6.5), "grow_pow": 0.45, "drag": 4.0, "rise": 0.15,
-		"inherit": 0.15, "push": 0.12, "push_max": 2.0, "up": 0.2, "alpha": 0.25, "lift": 0.15, "back": 0.0,
-		"jitter": 0.12, "color": Color(0.80, 0.82, 0.86), "pool": 6144},
-	"dust": {"spacing": 0.3, "life": 2.6, "size": Vector2(1.0, 4.5), "grow_pow": 0.55, "drag": 3.0, "rise": 0.1,
-		"inherit": 0.2, "push": 0.08, "push_max": 2.5, "up": 1.2, "alpha": 0.38, "lift": 0.35, "back": 0.3,
-		"jitter": 0.15, "color": Color(0.74, 0.72, 0.68), "pool": 3072},
+	"smoke": {"spacing": 0.07, "life": 4.2, "size": Vector2(1.1, 5.5), "grow_pow": 0.5, "drag": 4.0, "rise": 0.15,
+		"inherit": 0.15, "push": 0.12, "push_max": 2.0, "up": 0.2, "alpha": 0.22, "lift": 0.15, "back": 0.0,
+		"jitter": 0.12, "erode": Vector2(0.08, 0.66), "color": Color(0.80, 0.82, 0.86), "pool": 8192},
+	"dust": {"spacing": 0.2, "life": 1.9, "size": Vector2(0.65, 3.0), "grow_pow": 0.55, "drag": 3.5, "rise": 0.0,
+		"inherit": 0.2, "push": 0.08, "push_max": 2.5, "up": 0.5, "alpha": 0.19, "lift": 0.25, "back": 0.3,
+		"jitter": 0.12, "erode": Vector2(0.1, 0.78), "color": Color(0.74, 0.72, 0.68), "pool": 3072},
 	"snow": {"spacing": 0.35, "life": 1.6, "size": Vector2(0.8, 3.2), "grow_pow": 0.5, "drag": 3.5, "rise": 0.0,
 		"inherit": 0.25, "push": 0.1, "push_max": 3.0, "up": 1.6, "alpha": 0.4, "lift": 0.35, "back": 0.3,
-		"jitter": 0.12, "color": Color(0.95, 0.97, 1.0), "pool": 2048},
+		"jitter": 0.12, "erode": Vector2(0.06, 0.62), "color": Color(0.95, 0.97, 1.0), "pool": 2048},
 	"crash": {"spacing": 0.0, "life": 4.5, "size": Vector2(1.2, 6.0), "grow_pow": 0.6, "drag": 1.5, "rise": 1.3,
 		"inherit": 0.0, "push": 0.0, "push_max": 0.0, "up": 0.8, "alpha": 0.45, "lift": 0.0, "back": 0.0,
-		"jitter": 0.15, "color": Color(0.30, 0.29, 0.28), "pool": 1024},
+		"jitter": 0.15, "erode": Vector2(0.06, 0.62), "color": Color(0.30, 0.29, 0.28), "pool": 1024},
 }
 const CRASH_RATE := 22.0         # crash smoke puffs per second
 const WIND := Vector3(0.5, 0.0, 0.25)   # m/s, the shared gentle wind every puff drifts with
 const SPIN := 0.3                # rad/s at most, the slow turn of a puff
 const SIZE_VARY := 0.3           # size x 1 +- this per puff
 const RISE_VARY := 0.7           # rise x 1 +- this per puff (an uneven top instead of a tube)
-const CAR_RATE := 320.0          # puffs per second per car at most (all its wheels and effects; spacing grows above)
-const ALPHA_COMP := 2.0          # opacity x up to this when the budget thins the puffs out
+# budget and LOD
+const CAR_RATE := 600.0          # puffs per second per car at most (all its wheels and effects; spacing grows above)
+const BUDGET_RATE := 8192.0 / 4.2   # puffs per second of all cars together (the smoke pool over its life)
+const LOD_NEAR := 15.0           # m from the camera: full rate up to here ...
+const LOD_DIST := 30.0           # ... then x 1 / (1 + (d - LOD_NEAR) / this) (45 m: 1/2, 75 m: 1/3)
+const LOD_BEHIND := 0.08         # x this for a car behind the camera (more than LOD_BEHIND_M behind its plane)
+const LOD_BEHIND_M := 4.0
+const LOD_SIZE_MAX := 1.35       # a thinned plume's puffs: size x sqrt(thin), at most this ...
+const ALPHA_COMP := 2.0          # ... opacity x thin / size^2, at most this
 # tyre smoke by its strength s (0 ... 1, SmokeSource.smoke_strength): lerp(x, y, s)
 const SMOKE_RATE := Vector2(0.6, 1.0)    # emission share (the spacing is divided by it; not far below 1: gaps)
 const SMOKE_ALPHA := Vector2(0.15, 1.0)  # x the peak opacity (weak smoke: a thin haze)
 const SMOKE_SIZE := Vector2(0.8, 1.15)   # x the size (birth and end)
 const SMOKE_EPS := 0.01           # tyre smoke weaker than this emits nothing (puffs that would not show)
 const JUMP := 5.0                # m: a car moved further in one frame (reset, teleport) emits nothing that frame
+const SUN_VIS_TIME := 0.3        # s: a car's new puffs go from sunlit to unlit (tunnel, covered node) over this
 # look (fx/puff.gdshader)
 const SIXWAY_A := "res://fx/smoke_sixway_a.png"
 const SIXWAY_B := "res://fx/smoke_sixway_b.png"
 const FLIP_FIRST := Vector2(14.0, 22.0)  # random first flipbook frame (the early frames show the round source of the
                                          # simulation), then played to the last frame over the life
 const FADE := Vector2(0.06, 0.25)   # fade in over x s, fade out over the last y share of the life
-const ERODE := Vector2(0.06, 0.62)  # erosion threshold at birth / at the end ...
-const ERODE_POW := 1.4           # ... along age^this (late)
+const ERODE_POW := 1.4           # erosion threshold (FX erode) along age^this (late)
 const EDGE_SOFT := 0.2           # width of the eroded edge
 const NOISE_MOD := Vector2(0.55, 1.35)   # density x mix(x, y, noise) before the threshold
 const SUN_GAIN := 1.0            # sun light through the six-way maps
-const POINT_GAIN := 0.03         # point / spot lights (brake lights, lamps): only this share
 const SKY := Vector2(0.45, 1.0)  # sky ambient on the side facing down / up
-const NEAR_FADE := Vector2(0.4, 2.5)     # m from the camera: invisible at x, full at y (cockpit)
+const NEAR_FADE := Vector2(0.4, 2.5)     # m from the camera: invisible (not drawn) at x, full at y (cockpit)
 const SOFT_EDGE := 0.4           # m, depth fade where a puff meets the road, the terrain or a car
 const NOISE_SIZE := 256          # px, the erosion noise (R fbm body, G finer detail)
 # stones (per rear wheel on a gravel shoulder; thrown by time, ParticleProcessMaterial)
@@ -75,26 +85,32 @@ const GRIT_SPEED := Vector2(4.0, 9.0)
 const GRIT_DARK := 0.45          # stone colour = dust colour x this
 const GRIT_LIFT := 0.35
 const GRIT_BACK := 0.3
+const _FLAGS := GPUParticles3D.EMIT_FLAG_POSITION | GPUParticles3D.EMIT_FLAG_VELOCITY | GPUParticles3D.EMIT_FLAG_COLOR \
+		| GPUParticles3D.EMIT_FLAG_CUSTOM
 
 var enabled := true
 var dust_color := SmokeSource.DUST_DEFAULT
 var snow := {}                   # chunk (node / 4) -> bit 1 left shoulder is snow, bit 2 right (SmokeSource.snow_chunks)
 var cars := {}                   # car key -> {"node", "grit": {wheel: GPUParticles3D}, "pos", "w": {wheel: {"p", "acc"}},
-                                 #             "crash_acc", "emitted": {effect: n}}
+                                 #             "crash_acc", "emitted": {effect: n}, "vis", "lod", "demand", "allow"}
 var last := {}                   # car key -> {"smoke", "dust", "grit", "snow", "crash"}: summed strengths of the last frame
 var emitters := {}               # effect -> GPUParticles3D (shared by every car)
+var materials := {}              # effect -> its draw ShaderMaterial (fx/puff.gdshader)
 var heats := {}                  # car key -> SmokeSource.Heat (tyre heat; kept also while nothing smokes)
+var sun: DirectionalLight3D      # the scene's sun and environment (main.gd); null: a white sun from above, grey sky
+var env: Environment
+var stat_usec := 0               # benchmark (main.gd --fxbench): CPU time in step() since the last stat_take() ...
+var stat_puffs := 0              # ... and puffs emitted
 
 var _grit_proc: ParticleProcessMaterial
 var _grit_draw: QuadMesh
 var _rng := RandomNumberGenerator.new()
-var _smoking := 0                # cars that emitted puffs in the last frame (the pool is shared) ...
+var _smoking := 0                # cars that emitted puffs in the last frame ...
 var _smoking_now := 0            # ... counted in this one
 
 func _init() -> void:
 	_rng.seed = 1234
-	var draw := _draw_material()
-	var quad := QuadMesh.new(); quad.size = Vector2.ONE; quad.material = draw
+	var noise := _noise_texture()
 	for k in EFFECTS:
 		var e := GPUParticles3D.new(); e.name = k
 		var fx: Dictionary = FX[k]
@@ -107,8 +123,10 @@ func _init() -> void:
 		e.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 		e.visibility_aabb = AABB(Vector3(-20000, -2000, -20000), Vector3(40000, 4000, 40000))   # world space, everywhere
 		e.process_material = _process_material(fx)
+		var draw := _draw_material(fx, noise)
+		var quad := QuadMesh.new(); quad.size = Vector2.ONE; quad.material = draw
 		e.draw_pass_1 = quad
-		emitters[k] = e; add_child(e)
+		emitters[k] = e; materials[k] = draw; add_child(e)
 	_grit_proc = _stone_process()
 	_grit_draw = _stone_quad()
 	_set_dust(SmokeSource.DUST_DEFAULT)
@@ -149,6 +167,27 @@ func draw(car_key: String, t: Transform3D, mesh: CarMesh, car: CarModel, road: T
 
 ## draw() with an explicit frame time (verify).
 func step(car_key: String, t: Transform3D, mesh: CarMesh, car: CarModel, road: TrackRoad, dt: float) -> void:
+	var t0 := Time.get_ticks_usec()
+	_step(car_key, t, mesh, car, road, dt)
+	stat_usec += Time.get_ticks_usec() - t0
+
+## [CPU usec, puffs] since the last call (benchmark).
+func stat_take() -> Vector2i:
+	var r := Vector2i(stat_usec, stat_puffs)
+	stat_usec = 0; stat_puffs = 0
+	return r
+
+## LOD of a car at `p` (0 ... 1, x CAR_RATE): 1 up to LOD_NEAR m from the camera, then falling with the distance;
+## x LOD_BEHIND behind the camera. 1 without a camera (verify).
+func lod(p: Vector3) -> float:
+	var cam := get_viewport().get_camera_3d() if is_inside_tree() else null
+	if cam == null: return 1.0
+	var cp := cam.global_position
+	var k := 1.0 / (1.0 + maxf(p.distance_to(cp) - LOD_NEAR, 0.0) / LOD_DIST)
+	if (p - cp).dot(-cam.global_basis.z) < -LOD_BEHIND_M: k *= LOD_BEHIND
+	return k
+
+func _step(car_key: String, t: Transform3D, mesh: CarMesh, car: CarModel, road: TrackRoad, dt: float) -> void:
 	var heat: SmokeSource.Heat = heats.get(car_key)
 	if heat == null:
 		heat = SmokeSource.Heat.new(); heats[car_key] = heat
@@ -158,17 +197,22 @@ func step(car_key: String, t: Transform3D, mesh: CarMesh, car: CarModel, road: T
 	var crash := SmokeSource.crash_rate(car)
 	var sums := {"smoke": 0.0, "dust": 0.0, "grit": 0.0, "snow": 0.0, "crash": crash}
 	for r in src:
-		for k in ["smoke", "dust", "grit", "snow"]: sums[k] += float(r[k])
+		sums.smoke += float(r.smoke); sums.dust += float(r.dust); sums.grit += float(r.grit); sums.snow += float(r.snow)
 	last[car_key] = sums
 	if not cars.has(car_key):
 		if not enabled or (sums.smoke + sums.dust + sums.grit + sums.snow + crash) <= 0.0: return   # built on first use
 		var node := Node3D.new(); node.name = "fx_" + car_key.validate_node_name(); add_child(node)
 		cars[car_key] = {"node": node, "grit": {}, "pos": t.origin, "w": {}, "crash_acc": 1.0,
-				"emitted": {"smoke": 0, "dust": 0, "snow": 0, "crash": 0}}
+				"emitted": {"smoke": 0, "dust": 0, "snow": 0, "crash": 0}, "vis": -1.0, "lod": 1.0, "demand": 0.0,
+				"allow": CAR_RATE}
 	var c: Dictionary = cars[car_key]
 	var jump: bool = (c.pos as Vector3).distance_to(t.origin) > JUMP or dt <= 0.0
 	c.pos = t.origin
 	var on := enabled and not jump
+	# the sun's visibility of this car's new puffs: none in a tunnel or on a covered node
+	var m := TrackModes.mode_at(road, car.segment) if road != null else 3
+	var vis_to := 0.0 if TrackModes.is_tunnel(m) or m in TrackModes.COVERED_EXTRA else 1.0
+	c.vis = vis_to if float(c.vis) < 0.0 or jump else move_toward(float(c.vis), vis_to, dt / SUN_VIS_TIME)
 	# the distances of this frame, the planned puffs and the budget
 	var plan := []                   # [wheel source, effect, distance, spacing]
 	var n_plan := 0.0
@@ -193,17 +237,21 @@ func step(car_key: String, t: Transform3D, mesh: CarMesh, car: CarModel, road: T
 		crash_n = floorf(c.crash_acc)
 	else:
 		c.crash_acc = 1.0
-	var cap := minf(CAR_RATE, float(FX.smoke.pool) / float(FX.smoke.life) / maxf(_smoking, 1)) * dt
+	c.lod = lod(t.origin)
+	c.demand = (n_plan + crash_n) / dt if dt > 0.0 else 0.0
+	var cap := minf(float(c.allow), CAR_RATE * float(c.lod)) * dt
 	var thin := maxf(1.0, (n_plan + crash_n) / maxf(cap, 1.0))
+	var size_k := minf(sqrt(thin), LOD_SIZE_MAX)
+	var alpha_k := minf(thin / (size_k * size_k), ALPHA_COMP)
 	var emitted := 0
 	for pl in plan:
-		emitted += _emit_path(c, pl[0], pl[1], pl[2], pl[3] * thin, minf(thin, ALPHA_COMP), dt)
+		emitted += _emit_path(c, pl[0], pl[1], pl[2], pl[3] * thin, alpha_k, size_k, dt)
 	if crash_n > 0.0:
 		var p := t * SmokeSource.smoke_point(mesh, car)
 		var n := int(crash_n / thin) if thin > 1.0 else int(crash_n)
 		c.crash_acc = float(c.crash_acc) - crash_n
 		for i in n:
-			_puff("crash", c, p, Vector3.ZERO, Vector3.ZERO, Vector3.UP, minf(thin, ALPHA_COMP), dt * float(i) / maxf(n, 1))
+			_puff("crash", c, p, Vector3.ZERO, Vector3.ZERO, Vector3.UP, alpha_k, dt * float(i) / maxf(n, 1), size_k)
 		emitted += n
 	for r in src: (c.w[r.key] as Dictionary).p = r.pos
 	if emitted > 0: _smoking_now += 1
@@ -221,12 +269,55 @@ func step(car_key: String, t: Transform3D, mesh: CarMesh, car: CarModel, road: T
 		if rate > 0.0: e.amount_ratio = rate
 		if e.emitting != (rate > 0.0): e.emitting = rate > 0.0
 
+## Once per frame after every car's draw (main.gd draws them in its own _process, before its children's): the next
+## frame's budget and the light uniforms from the scene.
 func _process(_dt: float) -> void:
 	_smoking = _smoking_now; _smoking_now = 0
+	share_budget()
+	_light()
+
+## The shared budget (BUDGET_RATE puffs per second) handed out by this frame's demands and LODs: every car gets at most
+## its demand and CAR_RATE x its LOD; first a share of what is left in proportion to the LOD, what the satisfied cars
+## leave goes to the others (a few passes). Sets every car's "allow" (puffs per second) for its next step.
+func share_budget() -> void:
+	var want := {}
+	for k in cars:
+		var c: Dictionary = cars[k]
+		var lim := CAR_RATE * float(c.lod)
+		c.allow = lim
+		if float(c.demand) > 0.0: want[k] = minf(float(c.demand), lim)
+	var left := BUDGET_RATE
+	for _pass in 4:
+		if want.is_empty(): break
+		var wsum := 0.0
+		for k in want: wsum += float(cars[k].lod)
+		var done := []
+		for k in want:
+			var share := left * float(cars[k].lod) / maxf(wsum, 1e-6)
+			if float(want[k]) <= share: done.append(k)
+			else: cars[k].allow = share
+		if done.is_empty(): break
+		for k in done:
+			left -= float(want[k]); cars[k].allow = maxf(float(cars[k].allow), float(want[k])); want.erase(k)
+
+## The light uniforms of every draw material from the scene: the sun's direction and colour x energy, the ambient.
+func _light() -> void:
+	var sd := Vector3(0.3, 0.9, 0.3).normalized(); var sl := Vector3.ONE; var am := Vector3(0.3, 0.3, 0.3)
+	if sun != null:
+		sd = sun.global_basis.z.normalized()
+		var lc := sun.light_color.srgb_to_linear() * (sun.light_energy if sun.is_visible_in_tree() else 0.0)
+		sl = Vector3(lc.r, lc.g, lc.b)
+	if env != null:
+		var ac := env.ambient_light_color.srgb_to_linear() * env.ambient_light_energy
+		am = Vector3(ac.r, ac.g, ac.b)
+	for k in materials:
+		var m: ShaderMaterial = materials[k]
+		m.set_shader_parameter("sun_dir", sd); m.set_shader_parameter("sun_light", sl); m.set_shader_parameter("ambient", am)
 
 ## Emits the puffs of one wheel and effect along the contact point's path of this frame: one every `sp` m of the
 ## distance `d`, carried over between frames. Returns how many.
-func _emit_path(c: Dictionary, r: Dictionary, k: String, d: float, sp: float, alpha_k: float, dt: float) -> int:
+func _emit_path(c: Dictionary, r: Dictionary, k: String, d: float, sp: float, alpha_k: float, size_k: float,
+		dt: float) -> int:
 	var ws: Dictionary = c.w[r.key]
 	var p0: Vector3 = ws.p
 	var p1: Vector3 = r.pos
@@ -235,21 +326,19 @@ func _emit_path(c: Dictionary, r: Dictionary, k: String, d: float, sp: float, al
 	var n := 0
 	var fx: Dictionary = FX[k]
 	var strength: float = r[k]
+	# smoke: pushed along the slip (the tyre surface drags it); dust, snow: thrown backwards by the ground speed
+	var push: Vector3 = (r.slip as Vector3) * float(fx.push) if k == "smoke" \
+			else -(r.fwd as Vector3) * float(r.ground) * float(fx.push)
+	if push.length() > float(fx.push_max): push = push.normalized() * float(fx.push_max)
+	var v0 := vc * float(fx.inherit) + push
+	var ak := alpha_k * (lerpf(SMOKE_ALPHA.x, SMOKE_ALPHA.y, strength) if k == "smoke" else lerpf(0.6, 1.0, strength))
+	var sk := size_k * (lerpf(SMOKE_SIZE.x, SMOKE_SIZE.y, strength) if k == "smoke" else 1.0)
+	var fwd: Vector3 = r.fwd
+	var up: Vector3 = r.up
 	while acc >= sp and n < 64:
 		acc -= sp
 		var f := clampf(1.0 - acc / d, 0.0, 1.0)         # where along this frame's path the puff is due
-		var pos := p0.lerp(p1, f)
-		var age := (1.0 - f) * dt
-		# smoke: pushed along the slip (the tyre surface drags it); dust, snow: thrown backwards by the ground speed
-		var push: Vector3 = (r.slip as Vector3) * float(fx.push) if k == "smoke" \
-				else -(r.fwd as Vector3) * float(r.ground) * float(fx.push)
-		if push.length() > float(fx.push_max): push = push.normalized() * float(fx.push_max)
-		if k == "smoke":
-			_puff(k, c, pos, vc * float(fx.inherit) + push, r.fwd, r.up,
-					alpha_k * lerpf(SMOKE_ALPHA.x, SMOKE_ALPHA.y, strength), age,
-					lerpf(SMOKE_SIZE.x, SMOKE_SIZE.y, strength))
-		else:
-			_puff(k, c, pos, vc * float(fx.inherit) + push, r.fwd, r.up, alpha_k * lerpf(0.6, 1.0, strength), age)
+		_puff(k, c, p0.lerp(p1, f), v0, fwd, up, ak, (1.0 - f) * dt, sk)
 		n += 1
 	ws.acc[k] = acc / sp
 	return n
@@ -259,16 +348,15 @@ func _emit_path(c: Dictionary, r: Dictionary, k: String, d: float, sp: float, al
 func _puff(k: String, c: Dictionary, pos: Vector3, vel: Vector3, fwd: Vector3, up: Vector3, alpha_k: float, age: float,
 		size_k := 1.0) -> void:
 	var fx: Dictionary = FX[k]
-	var j := Vector3(_rng.randf_range(-1, 1), _rng.randf_range(-0.3, 0.3), _rng.randf_range(-1, 1)) * float(fx.jitter)
-	var v := vel + up * float(fx.up) + Vector3(_rng.randf_range(-1, 1), 0, _rng.randf_range(-1, 1)) * 0.1
+	var jit: float = fx.jitter
+	var j := Vector3(_rng.randf_range(-jit, jit), _rng.randf_range(-0.3 * jit, 0.3 * jit), _rng.randf_range(-jit, jit))
+	var v := vel + up * float(fx.up) + Vector3(_rng.randf_range(-0.1, 0.1), 0, _rng.randf_range(-0.1, 0.1))
 	var p := pos + up * float(fx.lift) - fwd * float(fx.back) + j + v * age
-	var col: Color = dust_color if k == "dust" else fx.color
-	col.a = clampf(float(fx.alpha) * alpha_k, 0.0, 1.0)
+	var col := Color(float(c.vis), 0.0, 0.0, clampf(float(fx.alpha) * alpha_k, 0.0, 1.0))
 	var custom := Color(_rng.randf() * TAU, age / float(fx.life), _rng.randf(), size_k)
-	(emitters[k] as GPUParticles3D).emit_particle(Transform3D(Basis(), p), v, col, custom,
-			GPUParticles3D.EMIT_FLAG_POSITION | GPUParticles3D.EMIT_FLAG_VELOCITY | GPUParticles3D.EMIT_FLAG_COLOR
-			| GPUParticles3D.EMIT_FLAG_CUSTOM)
+	(emitters[k] as GPUParticles3D).emit_particle(Transform3D(Basis(), p), v, col, custom, _FLAGS)
 	c.emitted[k] = int(c.emitted[k]) + 1
+	stat_puffs += 1
 
 ## Puffs emitted so far by a car, per effect (verify, debug).
 func emitted(car_key: String) -> Dictionary:
@@ -284,6 +372,7 @@ func grit_emitting(car_key: String) -> int:
 
 func _set_dust(col: Color) -> void:
 	dust_color = col
+	(materials.dust as ShaderMaterial).set_shader_parameter("tint", col)
 	_grit_proc.color = Color(col.r * GRIT_DARK, col.g * GRIT_DARK, col.b * GRIT_DARK)
 
 static func _process_material(fx: Dictionary) -> ShaderMaterial:
@@ -300,21 +389,23 @@ static func _process_material(fx: Dictionary) -> ShaderMaterial:
 	m.set_shader_parameter("rise_vary", RISE_VARY)
 	return m
 
-static func _draw_material() -> ShaderMaterial:
+## The draw material of one effect (fx/puff.gdshader): its colour, erosion and fade in; the light uniforms follow
+## every frame (_light).
+static func _draw_material(fx: Dictionary, noise: Texture2D) -> ShaderMaterial:
 	var m := ShaderMaterial.new()
 	m.shader = load("res://fx/puff.gdshader")
 	m.set_shader_parameter("sixway_a", load(SIXWAY_A))
 	m.set_shader_parameter("sixway_b", load(SIXWAY_B))
-	m.set_shader_parameter("noise_tex", _noise_texture())
+	m.set_shader_parameter("noise_tex", noise)
+	m.set_shader_parameter("tint", fx.color)
 	m.set_shader_parameter("flip_first", FLIP_FIRST)
-	m.set_shader_parameter("fade_in", FADE.x / float(FX.smoke.life))
+	m.set_shader_parameter("fade_in", FADE.x / float(fx.life))
 	m.set_shader_parameter("fade_out", FADE.y)
-	m.set_shader_parameter("erode", ERODE)
+	m.set_shader_parameter("erode", fx.erode)
 	m.set_shader_parameter("erode_pow", ERODE_POW)
 	m.set_shader_parameter("edge_soft", EDGE_SOFT)
 	m.set_shader_parameter("noise_mod", NOISE_MOD)
 	m.set_shader_parameter("sun_gain", SUN_GAIN)
-	m.set_shader_parameter("point_gain", POINT_GAIN)
 	m.set_shader_parameter("sky", SKY)
 	m.set_shader_parameter("near_fade", NEAR_FADE)
 	m.set_shader_parameter("soft_edge", SOFT_EDGE)

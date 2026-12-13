@@ -1,19 +1,25 @@
 // Drawing of particles.gd's puffs: a camera-facing quad (turned by CUSTOM.x) showing a frame-blended flipbook of a
 // baked smoke simulation (tools/bake_smoke.py) with SIX-WAY LIGHTING: sixway_a = light from the right, top, behind +
-// alpha, sixway_b = from the left, bottom, front (the quad's frame; light values gamma 2 encoded). The sun is mixed
-// from the three maps facing it (weights = the squared components of its direction in the quad frame); the sky
-// ambient from the maps facing world up (sky.y) and down (sky.x), through AO. Point and spot lights add only
-// point_gain of that (brake lights must not tint the smoke). On top: the erosion over the life (the noise eats the
-// puff from its thin parts inwards: alpha where density x noise is above a threshold rising with the age), a fade in
-// at birth and out at the end, soft against the scene (depth fade), faded near the camera (cockpit). Fogged by Godot.
-// COLOR: rgb tint, a = peak opacity. CUSTOM: x angle, y age 0 ... 1, z seed. docs/GRAPHICS.md "Particle effects".
+// alpha, sixway_b = from the left, bottom, front (the quad's frame; light values gamma 2 encoded).
+// UNSHADED, lit here (Godot's per-pixel light loop and shadow lookup cost about 85 % of the smoke's GPU time, measured
+// 2026-12-13): the sun (sun_dir, sun_light, set by particles.gd every frame from the scene's DirectionalLight3D) is
+// mixed from the three maps facing it (weights = the squared components of its direction in the quad frame, once per
+// quad in vertex()), times the puff's sun visibility (COLOR.r: 0 in a tunnel, set per car at the emission; no shadow
+// map); the sky ambient (ambient, the environment's colour x energy) from the maps facing world up (sky.y) and down
+// (sky.x). Point and spot lights are ignored (they added only 3 % before). On top: the erosion over the life (the
+// noise eats the puff from its thin parts inwards: alpha where density x noise is above a threshold rising with the
+// age), a fade in at birth and out at the end, soft against the scene (depth fade), faded near the camera (per quad;
+// a quad nearer than near_fade.x is collapsed, no pixels). Fogged by Godot.
+// tint: the effect's colour (per material). COLOR: r sun visibility, a peak opacity. CUSTOM: x angle, y age 0 ... 1,
+// z seed. docs/GRAPHICS.md "Particle effects".
 shader_type spatial;
-render_mode blend_mix, depth_draw_never, cull_disabled, specular_disabled;
+render_mode blend_mix, depth_draw_never, cull_disabled, unshaded;
 
 uniform sampler2D sixway_a : filter_linear_mipmap, repeat_disable;
 uniform sampler2D sixway_b : filter_linear_mipmap, repeat_disable;
 uniform sampler2D noise_tex : filter_linear_mipmap, repeat_enable;
 uniform sampler2D depth_tex : hint_depth_texture, filter_nearest, repeat_disable;
+uniform vec3 tint = vec3(0.8);     // linear albedo of the effect
 uniform vec2 flip_grid = vec2(8.0, 8.0);
 uniform vec2 flip_first = vec2(14.0, 22.0);  // random first frame in this range; then played to the last over the life
 uniform float flip_end = 63.0;
@@ -28,28 +34,39 @@ uniform float swirl = 0.25;        // noise scroll over a life
 uniform float soft_edge = 0.4;
 uniform vec2 near_fade = vec2(0.4, 2.5);
 uniform float sun_gain = 1.0;
-uniform float point_gain = 0.08;
 uniform vec2 sky = vec2(0.45, 1.0);
 uniform float vary = 0.06;
+uniform vec3 sun_dir = vec3(0.0, 1.0, 0.0);   // world, towards the sun
+uniform vec3 sun_light = vec3(1.0);           // linear colour x energy
+uniform vec3 ambient = vec3(0.3);             // linear colour x energy
 
 varying float v_life;
 varying float v_seed;
-varying vec3 v_qx;
-varying vec3 v_qy;
-varying vec3 v_pos;
-varying vec3 v_neg;
+varying float v_near;
+varying vec3 v_sun;      // the sun's direction in the quad frame (x right, y up, z towards the camera)
+varying vec3 v_up;       // world up in the quad frame
 
 void vertex() {
 	mat4 w = mat4(normalize(INV_VIEW_MATRIX[0]), normalize(INV_VIEW_MATRIX[1]), normalize(INV_VIEW_MATRIX[2]), MODEL_MATRIX[3]);
 	float an = INSTANCE_CUSTOM.x;
 	w = w * mat4(vec4(cos(an), -sin(an), 0.0, 0.0), vec4(sin(an), cos(an), 0.0, 0.0), vec4(0.0, 0.0, 1.0, 0.0), vec4(0.0, 0.0, 0.0, 1.0));
 	float sc = length(MODEL_MATRIX[0].xyz);
+	// the quad lies parallel to the view plane: every pixel has the depth of its centre
+	float dist = -(VIEW_MATRIX * vec4(MODEL_MATRIX[3].xyz, 1.0)).z;
+	v_near = smoothstep(near_fade.x, near_fade.y, dist);
+	if (v_near <= 0.0) {
+		sc = 0.0;      // fully faded: no pixels
+	}
 	MODELVIEW_MATRIX = VIEW_MATRIX * w * mat4(vec4(sc, 0.0, 0.0, 0.0), vec4(0.0, sc, 0.0, 0.0), vec4(0.0, 0.0, sc, 0.0), vec4(0.0, 0.0, 0.0, 1.0));
 	MODELVIEW_NORMAL_MATRIX = mat3(MODELVIEW_MATRIX);
 	v_life = clamp(INSTANCE_CUSTOM.y, 0.0, 1.0);
 	v_seed = INSTANCE_CUSTOM.z;
-	v_qx = normalize((MODELVIEW_MATRIX * vec4(1.0, 0.0, 0.0, 0.0)).xyz);
-	v_qy = normalize((MODELVIEW_MATRIX * vec4(0.0, 1.0, 0.0, 0.0)).xyz);
+	vec3 qx = normalize((VIEW_MATRIX * w * vec4(1.0, 0.0, 0.0, 0.0)).xyz);
+	vec3 qy = normalize((VIEW_MATRIX * w * vec4(0.0, 1.0, 0.0, 0.0)).xyz);
+	vec3 l = (VIEW_MATRIX * vec4(sun_dir, 0.0)).xyz;
+	v_sun = vec3(dot(l, qx), dot(l, qy), l.z);
+	vec3 u = (VIEW_MATRIX * vec4(0.0, 1.0, 0.0, 0.0)).xyz;
+	v_up = vec3(dot(u, qx), dot(u, qy), u.z);
 }
 
 vec2 cell_uv(float f, vec2 uv) {
@@ -57,16 +74,15 @@ vec2 cell_uv(float f, vec2 uv) {
 	return (c + clamp(uv, vec2(0.002), vec2(0.998))) / flip_grid;
 }
 
-// light from direction d (quad frame: x right, y up, z towards the camera) through the six maps
-float sixway(vec3 d) {
+// light from direction d (quad frame: x right, y up, z towards the camera) through the six maps (squared: gamma 2)
+float sixway(vec3 d, vec3 pos, vec3 neg) {
 	vec3 q = d * d;
-	return q.x * (d.x > 0.0 ? v_pos.x : v_neg.x) + q.y * (d.y > 0.0 ? v_pos.y : v_neg.y)
-			+ q.z * (d.z > 0.0 ? v_neg.z : v_pos.z);
+	return q.x * (d.x > 0.0 ? pos.x : neg.x) + q.y * (d.y > 0.0 ? pos.y : neg.y)
+			+ q.z * (d.z > 0.0 ? neg.z : pos.z);
 }
 
 void fragment() {
-	// UV.y runs down the quad; the flipbook frames are stored upright
-	vec2 uv = vec2(UV.x, UV.y);
+	vec2 uv = UV;
 	float f0s = floor(mix(flip_first.x, flip_first.y + 0.999, v_seed));
 	float f = f0s + v_life * (flip_end - f0s);
 	float f0 = min(floor(f), flip_end);
@@ -88,24 +104,13 @@ void fragment() {
 	float dz = textureLod(depth_tex, SCREEN_UV, 0.0).r;
 	vec4 vp = INV_PROJECTION_MATRIX * vec4(SCREEN_UV * 2.0 - 1.0, dz, 1.0);
 	vp.xyz /= vp.w;
-	al *= clamp(1.0 - smoothstep(vp.z + soft_edge, vp.z, VERTEX.z), 0.0, 1.0);
-	al *= smoothstep(near_fade.x, near_fade.y, -VERTEX.z);
+	al *= clamp(1.0 - smoothstep(vp.z + soft_edge, vp.z, VERTEX.z), 0.0, 1.0) * v_near;
 	ALPHA = clamp(al * COLOR.a, 0.0, 1.0);
-	v_pos = a.rgb * a.rgb;
-	v_neg = b.rgb * b.rgb;
+	vec3 pos = a.rgb * a.rgb;
+	vec3 neg = b.rgb * b.rgb;
 	float vb = 1.0 + vary * (2.0 * fract(v_seed * 31.7) - 1.0);
-	ALBEDO = clamp(COLOR.rgb * vb, vec3(0.0), vec3(1.0));
-	NORMAL = vec3(0.0, 0.0, 1.0);
-	ROUGHNESS = 1.0;
-	// sky ambient: the maps lit from world up, darker from below
-	vec3 u = (VIEW_MATRIX * vec4(0.0, 1.0, 0.0, 0.0)).xyz;
-	vec3 uq = vec3(dot(u, v_qx), dot(u, v_qy), u.z);
-	AO = clamp(mix(sky.x, sky.y, sixway(uq)), 0.0, 1.0);
-	AO_LIGHT_AFFECT = 0.0;
-}
-
-void light() {
-	vec3 l = vec3(dot(LIGHT, v_qx), dot(LIGHT, v_qy), LIGHT.z);
-	float g = LIGHT_IS_DIRECTIONAL ? sun_gain : point_gain;
-	DIFFUSE_LIGHT += LIGHT_COLOR * ATTENUATION * (sixway(l) * g / PI);
+	vec3 alb = clamp(tint * vb, vec3(0.0), vec3(1.0));
+	vec3 light = sun_light * (sixway(v_sun, pos, neg) * sun_gain * COLOR.r)
+			+ ambient * clamp(mix(sky.x, sky.y, sixway(v_up, pos, neg)), 0.0, 1.0);
+	ALBEDO = alb * light;
 }
