@@ -37,6 +37,13 @@ const HUD_DIR := "res://cars/hud"
 const ART_SIZE := Vector2(640, 480)
 const ART_FILTER := CanvasItem.TEXTURE_FILTER_LINEAR
 const SHAPES := ["tach", "srdd", "srdl", "syld", "syll", "sgrn"]      # drawn whole: tachometer, start lights
+## The pause box (draw_pause): the game's shape 'paus' (200 x 72, "PAUSED / Press 'P' to continue"; German install
+## "PAUSE / 'P' drücken zum fortsetzen"), drawn by 0x2dac4 with one call 0x8129c (at 0x2daef) on the pointer
+## [0x65764] (loaded at 0x5f2bf): at the place of its own shape header, (205, 186) of the 640x480 screen (the Enhanced
+## patch moves it by that header: nfsse/hud.py centres it).
+const PAUSE_SHAPE := "paus"
+const PAUSE_FALLBACK := "PAUSED"          # without the HUD export: this text, centred
+const PAUSE_FALLBACK_EM := 40.0           # its size in 640x480 pixels
 const BAR_ROWS := 32.0           # the bar 'stat' and the start-light strip over it (640x480 rows)
 ## Column groups of the bar (patcher hud.py regroup of 'stat') and their shift at the patch's 1024x768
 ## layout (D = 384 extra columns); Reloaded scales the shifts by D / 384 for any window width.
@@ -213,6 +220,7 @@ const ELEMENT_SCALE_MAX := 1.0
 
 var info := {}                 # shape name -> {x, y, w, h}
 var tex := {}                  # shape name -> ImageTexture (SHAPES)
+var pause_tex: ImageTexture    # PAUSE_SHAPE (null: not exported, draw_pause writes PAUSE_FALLBACK)
 var _icons: Array[ImageTexture] = []     # the pictures of ICONS
 var _font: FontVariation       # FONT_PATH slanted and emboldened
 var _font_digits: FontVariation    # FONT_DIGITS_PATH slanted
@@ -276,7 +284,7 @@ static func _bar_font(path: String, bold: float) -> FontVariation:
 
 ## Loads the exported HUD archive. Returns "" or the reason why there is none.
 func load_art() -> String:
-	info = {}; tex.clear(); _icons.clear()
+	info = {}; tex.clear(); _icons.clear(); pause_tex = null
 	var path := HUD_DIR + "/hud.json"
 	if not FileAccess.file_exists(path):
 		return "No game HUD (%s missing):\npython3 toolkit/nfsse/maskhi.py <game>/SIMDATA/MISC/MASKHI.FSH cars/hud" % \
@@ -296,6 +304,10 @@ func load_art() -> String:
 	for ic: Array in ICONS:          # the picture inside the frame, as its own texture (no neighbours through the filter)
 		var at := Vector2i(int(ic[2]) + 1, ICON_Y + 1) - (ic[1] as Vector2i)
 		_icons.append(ImageTexture.create_from_image((art[ic[0]] as Image).get_region(Rect2i(at, Vector2i.ONE * (ICON_SIZE - 2)))))
+	var pf := str((shapes.get(PAUSE_SHAPE, {}) as Dictionary).get("file", ""))   # optional: no pause box without it
+	var pimg := Image.load_from_file(ProjectSettings.globalize_path("%s/%s" % [HUD_DIR, pf])) if pf != "" else null
+	if pimg != null and not pimg.is_empty():
+		pimg.fix_alpha_edges(); pause_tex = ImageTexture.create_from_image(pimg)
 	info = shapes
 	return ""
 
@@ -394,6 +406,24 @@ func _draw() -> void:
 	if _map.visible:          # whole window pixels: a clean frame
 		var a1 := _map.position.round(); var b1 := (_map.position + _map.size).round()
 		_map.position = a1; _map.size = b1 - a1
+
+## The pause box onto `ci` (main.gd's pause_box, a sibling drawn after this HUD and shown with F8 off too) over the
+## frozen picture; nothing else (the game dims nothing). Scaled with the 640x480 frame like the bar (no "HUD scale");
+## on a window wider than 4:3 it moves with the screen's centre (+D / 2: the bar's middle group, the place the patch's
+## centring gives it). Without the export (PAUSE_SHAPE): PAUSE_FALLBACK centred in the window.
+func draw_pause(ci: CanvasItem) -> void:
+	var f := _frame(); var k: float = f[0]; var o: Vector2 = f[1]; var d: float = f[2]
+	if pause_tex != null and info.has(PAUSE_SHAPE):
+		var s: Dictionary = info[PAUSE_SHAPE]
+		var a := (o + Vector2(float(s["x"]) + d * 0.5, float(s["y"])) * k).round()
+		ci.draw_texture_rect(pause_tex, Rect2(a, Vector2(float(s["w"]), float(s["h"])) * k), false)
+		return
+	var w := get_viewport_rect().size
+	var fs := maxi(roundi(PAUSE_FALLBACK_EM * k), 8)
+	var sz := _font.get_string_size(PAUSE_FALLBACK, HORIZONTAL_ALIGNMENT_LEFT, -1, fs)
+	var p := Vector2((w.x - sz.x) * 0.5, (w.y - sz.y) * 0.5 + _font.get_ascent(fs))
+	ci.draw_string(_font, p + Vector2(2.0, 2.0) * k, PAUSE_FALLBACK, HORIZONTAL_ALIGNMENT_LEFT, -1, fs, Color.BLACK)
+	ci.draw_string(_font, p, PAUSE_FALLBACK, HORIZONTAL_ALIGNMENT_LEFT, -1, fs, YELLOW)
 
 # --- the bar ---
 

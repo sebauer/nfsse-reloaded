@@ -86,6 +86,7 @@ static var cabin := false          # target: the player listens from inside the 
 static var cabin_mix := 0.0        # the fade: 0 = open (filter off) ... 1 = CABIN_CUTOFF_HZ
 static var percent := {}           # bus name -> slider value (%)
 static var master_fx := 127        # "Sound effects volume" 0..127
+static var paused := false         # the game's pause (main.gd set_paused): SFX muted, the reverb's tail too
 
 ## Creates the buses (once; later calls do nothing).
 static func ensure() -> void:
@@ -161,8 +162,14 @@ static func reset_groups() -> void:
 static func set_master(fx: int) -> void:
 	master_fx = clampi(fx, 0, 127)
 	var i := bus(SFX)
-	AudioServer.set_bus_mute(i, master_fx <= 0)
+	AudioServer.set_bus_mute(i, master_fx <= 0 or paused)
 	AudioServer.set_bus_volume_db(i, linear_to_db(master_fx / 127.0) + MIX_TRIM_DB if master_fx > 0 else -80.0)
+
+## The game's pause: the SFX bus (every voice's way to Master) muted while `on`; the voices themselves are held by
+## CarSound.set_paused. The volume slider keeps working meanwhile (set_master keeps the mute).
+static func set_paused(on: bool) -> void:
+	paused = on
+	set_master(master_fx)
 
 ## The tunnel reverb at `mix` (0..1) of reverb_wet; disabled while dry.
 static func set_reverb_mix(mix: float) -> void:
