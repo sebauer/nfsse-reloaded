@@ -25,10 +25,14 @@ extends SceneTree
 #    line (pairs with a car past it). Printed: finish times, wall ticks, car-car contact ticks and hits per
 #    car and in all, crashes, recoveries, the physics + AI + collision time per tick (mean, worst second), the load
 #    time of the field (calibration, line, profiles; the caches are cold for the first track).
-# --traffic=<n>: road traffic (traffic.gd) of n cars per km and direction on the open roads, around the player's car:
-#    in every racer's racecraft (hard cars), in the collisions; printed: the traffic's numbers, contacts racer / traffic.
-#    PASS then also needs: no racer / traffic contact past the finish line (the racers park off the tarmac).
+# --traffic=<n>: road traffic (traffic.gd) of n cars per km and direction on the open roads (--traffic-own= /
+#    --traffic-oncoming=: one direction's), around every racer (its own window, docs/TRAFFIC.md): in every racer's
+#    racecraft (hard cars), in the collisions; printed: the traffic's numbers, contacts racer / traffic (past the finish
+#    line too: printed, not judged, owner 2026-12-13), the cars and windows (mean, max), the traffic's time per tick (mean,
+#    mean while the field is spread over two windows or more, worst tick). Contacts and crashes past the line count only
+#    between racers then.
 #   Godot --headless --path . -s res://verify/full_field.gd -- [--check] [--track=<T>] [--laps=<n>] [--traffic=<n>]
+#   [--traffic-own=<n>] [--traffic-oncoming=<n>]
 # A missing track or car prints "SKIP ... (missing ...)" and counts as a FAIL (the grid part lists missing tracks only).
 const JITTER := 0.5                # m: the racers' random forward place, fixed for the check
 const GRID_TOL := 0.05             # m
@@ -43,6 +47,7 @@ const JUMP_NODES := 2.0            # race order: two running cars swap places on
 const LATE_TICKS := 1500           # circuits, second run: the player's car starts this much later (50 s, more than a lap)
 var laps := LAPS
 var traffic := 0.0
+var traffic_onc := -1.0            # --traffic-oncoming= (< 0: as --traffic)
 var trace_contacts := OS.get_cmdline_user_args().has("--contacts")
 # EXE.md "Start grid", single race: lateral of [even, odd] slots from the node line (m, + = right): w = lane width;
 # even -w/2, odd +w/2; TR3 (2 left lanes, 1 right) even slots -w more; CY (node 0 without left lanes) +w
@@ -55,6 +60,8 @@ func _init() -> void:
 		if a.begins_with("--track="): tracks = [a.substr(8)]
 		if a.begins_with("--laps="): laps = clampi(int(a.substr(7)), 1, RaceOrder.LAPS_MAX)
 		if a.begins_with("--traffic="): traffic = float(a.substr(10))
+		if a.begins_with("--traffic-own="): traffic = float(a.substr(14))
+		if a.begins_with("--traffic-oncoming="): traffic_onc = float(a.substr(19))
 	var t_all := Time.get_ticks_msec()
 	var ok := _grid()
 	for t in tracks:
@@ -146,12 +153,18 @@ func _race(t: String, late := false) -> bool:
 	for o: Opponent in ops: pai.rc.peers[o.car] = o.ai.rc
 	var col := CarCollision.new()
 	var tr: Traffic = null
-	if traffic > 0.0 and not road.closed:
-		tr = Traffic.new(); tr.draw = false; tr.density = traffic
-		tr.set_road(road); tr.reset_window(player)
+	if (traffic > 0.0 or traffic_onc > 0.0) and not road.closed:
+		tr = Traffic.new(); tr.draw = false
+		tr.density_own = traffic; tr.density_onc = traffic_onc if traffic_onc >= 0.0 else traffic
+		tr.set_road(road); tr.reset_window(player, true, cars)
 		for o: Opponent in ops: o.traffic = tr
 		pai.traffic_on = true
 	var traffic_hits := 0; var traffic_crashes := 0; var traffic_past := 0
+	var tr_usec := 0; var tr_max := 0; var tr_spread_usec := 0; var tr_spread_ticks := 0; var tr_cars := 0; var tr_cars_max := 0
+	var tr_win := 0; var tr_win_max := 0
+	var tpast := PackedInt32Array(); tpast.resize(8)          # per racer: contacts with traffic past the finish line
+	var rec_prev := PackedInt32Array(); rec_prev.resize(8)    # per racer: its recoveries before this tick
+	var order_rec := 0                                        # order swaps explained by a recovery (with traffic)
 	var all_ai: Array = [pai]
 	for o: Opponent in ops: all_ai.append(o.ai)
 	var n := 8
@@ -195,13 +208,20 @@ func _race(t: String, late := false) -> bool:
 		pai.tick()
 		for o: Opponent in ops: o.ai.tick()
 		if tr != null:
+			var t1 := Time.get_ticks_usec()
 			tr.tick(player, cars)
+			var du := Time.get_ticks_usec() - t1
+			var nw: int = tr._spans(tr._racers).size()
+			tr_usec += du; tr_max = maxi(tr_max, du); tr_cars += tr.cars.size(); tr_cars_max = maxi(tr_cars_max, tr.cars.size())
+			tr_win += nw; tr_win_max = maxi(tr_win_max, nw)
+			if nw >= 2: tr_spread_usec += du; tr_spread_ticks += 1
 			col.step(cars + tr.collide_cars(cars))
 			tr.after_collisions(col.last_events)
 			for e: Dictionary in col.last_events:
 				if cars.has(e.a) != cars.has(e.b):
 					traffic_hits += 1
-					if ((e.a if cars.has(e.a) else e.b) as CarModel).segment >= pai.stop_node: traffic_past += 1
+					var rcar: CarModel = e.a if cars.has(e.a) else e.b
+					if rcar.segment >= pai.stop_node: traffic_past += 1; tpast[cars.find(rcar)] += 1
 					if e.crash: traffic_crashes += 1
 					if trace_contacts and (traffic_hits <= 60 or (e.j > 2.0 and traffic_hits <= 2000)):
 						var rc: CarModel = e.a if cars.has(e.a) else e.b
@@ -234,6 +254,10 @@ func _race(t: String, late := false) -> bool:
 				order_swaps += 1
 				var real := (not a.finished() and not b.finished() and absf(prev_prog[i] - prev_prog[j]) < JUMP_NODES) \
 					or (a.finished() and prev_fin[i] == 0 and not b.finished())
+				# with traffic: a recovery (put on the line ahead of its furthest point, further when the place is taken)
+				# explains a jump; printed, not judged (crashes in traffic are printed, not judged)
+				if not real and tr != null and ((all_ai[i] as AiDriver).recoveries != rec_prev[i] or (all_ai[j] as AiDriver).recoveries != rec_prev[j]):
+					order_rec += 1; real = true
 				if not real:
 					order_bad += 1
 					if order_bad <= 5: print("  order jump tick %d: %s %d -> %d over %s %d -> %d (progress %.2f / %.2f, finished %s / %s)" % [
@@ -241,6 +265,7 @@ func _race(t: String, late := false) -> bool:
 		for i in n:
 			prev_place[i] = race.racers[i].place; prev_prog[i] = race.racers[i].progress
 			prev_fin[i] = 1 if race.racers[i].finished() else 0
+			rec_prev[i] = (all_ai[i] as AiDriver).recoveries
 		# circuits: contacts between a car still racing and a finished one (it laps the parked cars)
 		if road.closed:
 			for e: Dictionary in col.last_events:
@@ -255,6 +280,7 @@ func _race(t: String, late := false) -> bool:
 		if not col.last_events.is_empty(): contact_ticks += 1
 		if not road.closed:
 			for e: Dictionary in col.last_events:
+				if tr != null and not (cars.has(e.a) and cars.has(e.b)): continue     # (traffic: printed below, not judged)
 				if (e.a as CarModel).segment >= pai.stop_node or (e.b as CarModel).segment >= pai.stop_node:
 					past_contacts += 1
 					if e.crash: past_crashes += 1
@@ -287,8 +313,11 @@ func _race(t: String, late := false) -> bool:
 		var fin_t := ""
 		var re: RaceOrder.Racer = race.racers[i]
 		if not road.closed:
-			good = good and vmin[i] >= RUNIN_V_MIN and absf(rest_lat[i]) >= REST_OFF_MIN
-			fin_t = "  run-in min %5.1f m/s  at rest %+5.2f m (side %+d)" % [vmin[i], rest_lat[i], ai.fin_side]
+			# (with traffic: a car that touched traffic past the line may rest where it was pushed: printed, not judged)
+			var rest_ok := absf(rest_lat[i]) >= REST_OFF_MIN or tpast[i] > 0
+			good = good and vmin[i] >= RUNIN_V_MIN and rest_ok
+			fin_t = "  run-in min %5.1f m/s  at rest %+5.2f m (side %+d)%s" % [vmin[i], rest_lat[i], ai.fin_side,
+				"" if tpast[i] == 0 else " (traffic contacts past the line %d)" % tpast[i]]
 		else:
 			good = good and absf(rest_lat[i]) >= REST_OFF_MIN
 			var lt := []
@@ -317,8 +346,9 @@ func _race(t: String, late := false) -> bool:
 	ok = ok and order_ok
 	var fo := []
 	for e: RaceOrder.Racer in race.order: fo.append("%d %s %s" % [e.place, e.id, RaceOrder.time_text(e.finish)])
-	print("  race order: %d swaps, %d not explained by an overtake or a finish, %d ticks with places not 1 ... %d, finish order by time %s%s" % [
-		order_swaps, order_bad, dup_ticks, n, fin_sorted, "" if order_ok else "  FAIL"])
+	print("  race order: %d swaps, %d not explained by an overtake or a finish, %d ticks with places not 1 ... %d, finish order by time %s%s%s" % [
+		order_swaps, order_bad, dup_ticks, n, fin_sorted, "" if tr == null else " (with traffic: %d explained by a recovery)" % order_rec,
+		"" if order_ok else "  FAIL"])
 	print("  results: " + ", ".join(fo))
 	print("race %s%s: %d ticks, load %.0f ms, physics + AI + collisions %.3f ms per tick (worst second %.3f ms per tick), contact ticks %d, hits %d, crashes %d, max impulse %.1f%s" % [
 		t, " (the player's car %d ticks late, no rubber band)" % LATE_TICKS if late else "", ticks, load_ms, tick_sum / 1000.0 / maxi(ticks, 1), sec_max / 1000.0 / 30.0, contact_ticks, col.hits, col.crashes,
@@ -326,15 +356,18 @@ func _race(t: String, late := false) -> bool:
 	for r in rows: print(r)
 	if tr != null:
 		var s := tr.stats
-		print("  traffic %.1f/km/dir: cars max %d, spawns %d (in view %d), lane changes %d, overtakes %d, passes %d, honks %d, wrecks %d; racer / traffic contacts %d (crashes %d); traffic %.3f ms per tick (max %.2f)" % [
-			traffic, s.max_cars, s.spawns, s.spawn_in_view, s.lane_changes, s.overtakes, s.passes, s.horns, s.wrecks,
-			traffic_hits, traffic_crashes, tr.usec / 1000.0, tr.usec_max / 1000.0])
-		# B2a (docs/AI_RACECRAFT_DESIGN.md 14.8): parked racers stand off the tarmac, no contact with traffic past the line;
-		# the wrecks and crashes on the way are printed, not judged (owner 2026-12-13: a gap is taken flat out)
+		print("  traffic %.1f + %.1f per km: cars max %d, spawns %d (in view %d, window fills %d: %d cars), lane changes %d, overtakes %d, passes %d, honks %d, wrecks %d; racer / traffic contacts %d (crashes %d)" % [
+			tr.density_own, tr.density_onc, s.max_cars, s.spawns, s.spawn_in_view, s.covers, s.cover_fill, s.lane_changes, s.overtakes,
+			s.passes, s.horns, s.wrecks, traffic_hits, traffic_crashes])
+		print("  traffic load: cars %.1f (max %d) in %.2f windows (max %d); its tick %.3f ms (spread over 2+ windows, %.0f %% of the ticks: %.3f ms; worst %.2f ms)" % [
+			float(tr_cars) / maxi(ticks, 1), tr_cars_max, float(tr_win) / maxi(ticks, 1), tr_win_max, tr_usec / 1000.0 / maxi(ticks, 1),
+			100.0 * tr_spread_ticks / maxi(ticks, 1), tr_spread_usec / 1000.0 / maxi(tr_spread_ticks, 1), tr_max / 1000.0])
+		# B2a (docs/AI_RACECRAFT_DESIGN.md 14.8): parked racers stand off the tarmac; contacts with traffic past the line, the
+		# wrecks and crashes on the way are printed, not judged (owner 2026-12-13: a gap is taken flat out; contacts past the
+		# finish line are no concern)
 		var fsum := 0.0
 		for i in n: fsum += fin[i]
-		print("  with traffic: racer / traffic contacts past the finish line %d%s; mean finish %.1f s" % [traffic_past, "" if traffic_past == 0 else "  FAIL", fsum / n])
-		ok = ok and traffic_past == 0
+		print("  with traffic: racer / traffic contacts past the finish line %d (not judged); mean finish %.1f s" % [traffic_past, fsum / n])
 		tr.free()
 	for o: Opponent in ops:
 		o.ai.rc.peers = {}; o.field = []

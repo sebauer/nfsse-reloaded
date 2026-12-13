@@ -65,6 +65,14 @@ var lead: TrafficCar = null        # this tick's leader in its lane (null: none)
 var lead_gap := INF
 # racer proxies
 var stat_t := 0.0                  # s the racer has stood (a standing racer counts as a blocker after Traffic.BLOCK_T)
+# ... and the two ends of its traffic window (Traffic._window): per direction (0: +1, 1: -1) and end (0 ahead, 1 behind)
+var edge_acc := [[0.0, 0.0], [0.0, 0.0]]          # length of the stream flowed in since the last car
+var edge_gap := [[0.0, 0.0], [0.0, 0.0]]          # the gap to the next car
+var edge_bunch := [[false, false], [false, false]]   # whether that car comes bunched (behind / ahead of edge_ref)
+var edge_ref := [[null, null], [null, null]]      # the car that entered last there (TrafficCar or null)
+var edge_ser := [[-1, -1], [-1, -1]]              # its serial (a pooled car that came back is another car)
+var last_x := NAN                  # x of the last tick (a jump: the racer was put back elsewhere)
+var fresh := true                  # not seen by a tick yet (its window is filled where nothing was)
 # wreck
 var wreck_t := 0.0                 # s since the hit
 var frozen := false                # at rest: the body is not integrated until a hit moves it again

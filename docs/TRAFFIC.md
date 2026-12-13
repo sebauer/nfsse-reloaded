@@ -48,10 +48,25 @@ favour of his direction. After the owner's drive the same day halved to 3 + 1.5 
   (`ant_f` / `ant_b`: each direction brakes at `ANT_DECEL` towards a lower limit ahead).
 - World speed = speed units × `CarModel.POS_SCALE` (1.25), as every car moves 1.25 × its speed value.
 
-## The window, spawning, despawning
+## The windows, spawning, despawning
 
-- The window holds `WINDOW_BEHIND` (1100 m) behind to `WINDOW_AHEAD` (1600 m) ahead of the player's car (along the
-  road). Opponents far ahead of or behind the player drive on an empty road (by design: the window follows the player).
+- Every racer (the player and each opponent) has its own window: `WINDOW_BEHIND` (1100 m) behind to `WINDOW_AHEAD`
+  (1600 m) ahead of its car along the road. Windows that overlap are one stretch of traffic; a car lives as long as it
+  is inside a window (any racer's) and leaves once it is outside all of them, out of the player's view. So a leader far
+  ahead or a car far behind meets the same traffic as the player (until 2026-12-13 the one window followed the player,
+  and a leader far ahead had a free road).
+- Each window has two ends (ahead, behind) per direction; an end that lies inside another racer's window is closed
+  (the road there is populated already, nothing enters), an open one lets the stream flow in relative to its racer's
+  speed (below). Every open end is at least 1100 m from every racer, so a car entering there is never near one.
+  Two ends at the same place: the earlier racer's in the list is open.
+- A racer that joins (a tick sees it for the first time) or is put back elsewhere (it moved more than `JUMP`, 300 m,
+  in a tick: the player after leaving the road, a racer reset) has its window filled where no other window was
+  (`_cover`): with the stream's gaps, out of the player's view and not within `CLEAR_AHEAD` (250 m) ahead of or
+  `CLEAR_BEHIND` (60 m) behind any racer (any lane; its direction of travel), the hidden cars outside every window
+  removed first. The same clearance holds for every fill that is not a race start (a new density, a new place for
+  screenshots). Counted: `stats.covers` (fills) and `stats.cover_fill` (cars).
+- Drawn are only the cars inside the player's window (as before: the window ends lie beyond `VIEW_DIST`); the others
+  give their models back to the pool, play no honk, and update cheaply when far from every racer (CPU, below).
 - "In view" = within `VIEW_DIST` (1000 m) of the player and a clear line of sight to the top of a car there
   (`TrackRoad.sight_clear`: the road surface, hard walls) from one of the `EYES`: the driver's (1.1 m up) and the two
   chase cameras' (main.gd `GAME_CAMS` modes 2 / 3, a little higher here: 1.9 m up 4 m back, 3.0 m up 6.2 m back), or
@@ -60,7 +75,7 @@ favour of his direction. After the owner's drive the same day halved to 3 + 1.5 
   and start cameras see into and the driver does not; a car spawned there 67 m ahead of the player (below). Nothing appears or vanishes in view: cars enter at the
   window's ends (beyond `VIEW_DIST`), leave beyond them only where hidden; wrecks are removed after `WRECK_LIFE` (60 s)
   and only out of view (or when they leave the window, out of view).
-- Distribution: per direction a random stream of mixed headways (Cowan M3 style, as in traffic-flow modelling;
+- Distribution (in every window): per direction a random stream of mixed headways (Cowan M3 style, as in traffic-flow modelling;
   `_gap`): a share `BUNCH_SHARE` (0.4) of the cars comes **bunched** behind the car before it in the stream, at a time
   gap uniform in `BUNCH_T_MIN` ... `BUNCH_T_MAX` (1.2 ... 2.5 s, bumper to bumper at the local limit, at least
   `SPAWN_CLEAR`; centre to centre + `CAR_LEN` 4.6 m), in that car's lane and at its speed; the rest comes **free**,
@@ -71,30 +86,30 @@ favour of his direction. After the owner's drive the same day halved to 3 + 1.5 
   A window fill starts the stream `FILL_LEAD` (3000 m) before the window (the stationary phase at its start: a uniform
   part of one gap there put about 20 % too many cars in once the gaps were mixed); measured over 200 fills per track the
   densities hold within the noise. Time headways in the flow check (AL1 / CY1, the share of driving cars within 3 s of
-  the car ahead in their lane, 9 seeds): 8 % / 15 % before, 24 % / 38 % with bunching. At each window end and per
+  the car ahead in their lane, 9 seeds): 8 % / 15 % before, 24 % / 38 % with bunching. At each open window end and per
   direction, the stream flows
-  in at the relative speed of the stream (the local limit) against the window (the player's speed along the road):
-  the player catches up with cars ahead, oncoming cars always enter ahead, cars faster than a slow player enter from
+  in at the relative speed of the stream (the local limit) against the window (its racer's speed along the road):
+  the racer catches up with cars ahead, oncoming cars always enter ahead, cars faster than a slow racer enter from
   behind; a bunched car there follows (or leads) the car that entered last at that end. Lane (free cars): one of the direction's lanes, the rightmost twice as likely as each other one. Model: one of the 12
   traffic models (AXXESS BMW CRX JEEP JETTA LEMANS PICKUP PROBE RODEO SUNBIRD VANDURA WAGON; not COPMUST, not the
   bonus car TRAFFC / WARRIOR / WARIOR). Speed factor uniform in 1 ± `SPEED_SPREAD` (0.9 ... 1.1).
 - A spawn needs `SPAWN_CLEAR` (30 m bumper to bumper) to every car whose side overlaps, racers included, and starts at
   its desired speed (less when the car ahead is closer than its IDM gap).
-- A late spawn at a window end (its place was taken or in view) moves inwards by what the stream has flowed since, at
+- A late spawn at a window end (its racer's) (its place was taken or in view) moves inwards by what the stream has flowed since, at
   most `EDGE_SLIP` (50 m), and not at all where the window's end lies beyond the road's end: there the place is the
   road's end itself. (Before: up to 200 m inwards from the road's end behind the grid, which put a car of the player's
   direction 67 m ahead of him 3 s after the green light on AL1, in view of the chase camera: the "pop-up" at the start.)
-- A race start (and a new road, a new density) fills the whole window at once, the start area included; only what the
-  grid needs stays free (`_fill`, the nodes of an 8-car grid `GRID_NODES` 18 ... 32, the front row's front 3 m past
+- A race start (and a new road, a new density) fills the whole windows at once (main.gd passes every racer:
+  `reset_window(car, true, racers)`), the start area included; only what the grid needs stays free (`_fill`, the nodes of an 8-car grid `GRID_NODES` 18 ... 32, the front row's front 3 m past
   node 32): nothing behind the front row (a car of the player's direction would run into the grid, an oncoming one
   would leave at the road's end in view), the player's direction from `START_AHEAD` (40 m) ahead of the front row on
   (those cars drive away during the countdown and are 200 m and more ahead at the green light: the field catches them
   after some seconds), the oncoming lanes only where a car needs at least `START_ONC_T` (10 s: the 5 s countdown + 5 s
   for the field to get going) at its highest desired speed to the front row (on the 1 + 1 roads the grid stands in
   both lanes: nothing comes at the cars standing in the oncoming lane, and nothing queues in front of them). The
-  window keeps moving with the player: the whole road is never filled (memory, and oncoming cars placed far ahead
-  would have left that part of the road by the time he gets there). When the player is put back elsewhere (left the
-  road), the window is filled where he cannot see.
+  windows keep moving with their racers: the whole road is never filled (memory, and oncoming cars placed far ahead
+  would have left that part of the road by the time he gets there). When a racer is put back elsewhere (the player
+  left the road), its window is filled where no window was (above).
 - The ends of the road data: cars leave `END_MARGIN` (60 m) before them; there they may vanish in view (counted,
   `stats.end_in_view`): oncoming cars at the start area behind the player, cars of his direction near the finish.
 
@@ -182,8 +197,16 @@ Without traffic `kinds` is empty and nothing of this runs.
 ## CPU
 
 Far cars (more than `FAR_DIST` 400 m from every racer) look for their leader every `FAR_EVERY` (3) ticks; their
-moves run every tick. Measured (`verify/traffic.gd`): 3 + 1.5 cars per km, about 10 ... 12 cars in the window
-(max 17): 0.15 ... 0.4 ms per tick; 16 + 16 per km, 51 (max 62): 1.0 ms per tick (max 1.9). The F3 text shows the live numbers.
+moves run every tick; cars outside the player's window are not drawn. Measured (the traffic's tick alone, 2026-12-13):
+
+| Scene | 3 + 1.5 per km | 6 + 3 per km |
+|---|---|---|
+| one racer (`verify/traffic.gd` flow AL1 / CY1) | 12 / 11 cars (max 15 / 18), 0.15 ... 0.3 ms | |
+| full field together (`verify/full_field.gd`, AL1 / CL1: one merged window) | 12 / 13 cars (max 17 / 21), 0.29 / 0.30 ms | 25 / 27 cars (max 35 / 44), 0.52 / 0.55 ms |
+| 8 racers spread over AL1 (`verify/traffic.gd` spread scene, 3 ... 4 windows) | 40 cars (max 47; seeds 0 ... 8: 26 ... 54), 0.76 ms (worst 1.9; seeds 0.5 ... 1.0) | 83 cars (max 92), 1.46 ms (worst 8.1) |
+| load (16 + 16 per km, one racer) | 49 cars (max 69), 1.2 ms | |
+
+The F3 text shows the live numbers (cars, windows, ms per tick).
 
 ## Command line (main.gd)
 
@@ -225,22 +248,39 @@ at the race start.
 6. Braking player: at 25 m/s in its lane, a traffic car behind (at its own following gap; 12 m behind as after a
    cut-in), the player brakes as hard as he can (about 9.5 m/s²) to a stop: the follower stops behind him without
    contact (when physically possible: braking at `B_MAX` one tick later; printed), its least gap printed.
+6b. Spread racers: eight AI-driven racers spread over AL1 in four groups (400, 600, 3900, 4100 = the player, 7500, 10600,
+   10800, 11200 m: four windows), the default densities, 40 s; every racer has traffic in its window from the start,
+   nothing appears / vanishes in the player's view, no new car within 150 m ahead of or 30 m behind a racer (the fills,
+   the window ends), the fifth racer put 1500 m further on after 15 s (its window filled anew), no overlap.
 7. Load: 16 + 16 cars per km, the time per tick.
 
-Numbers (2026-12-13, 3 + 1.5 per km, bunching): flow AL1 12.1 cars (max 17), CY1 9.6 (16); in view from tick 0
-appeared 0, vanished 0 on both; time headways within 3 s AL1 25 %, CY1 41 % (default seed; 8 more seeds 18 ... 30 % /
-19 ... 55 %, all PASS). Pass scene: passed at 12.0 s; overtake scene: 3 of 3 ahead within 23.3 s. Standing player: 0
+Numbers (2026-12-13, 3 + 1.5 per km, bunching): flow AL1 11.9 cars (max 15), CY1 10.7 (18); in view from tick 0
+appeared 0, vanished 0 on both; time headways within 3 s AL1 21 %, CY1 43 % (default seed; seeds 0 ... 8 all PASS,
+overlaps 0). Pass scene: passed at 12.0 s; overtake scene: 3 of 3 ahead within 23.3 s. Standing player: 0
 contacts in all 5 scenes, least gaps 3.2 / 1.2 / 1.4 m (straight / 40 / -35 degrees; on the shoulder the lane stays
 free). Wreck: at rest after 0.5 s, then 0 ticks with a velocity other than 0. Braking: least gap 6.0 m (own gap, 50 m
 at the braking) and 5.1 m (12 m behind), 0 contacts. Wreck between the lanes: 4 of 4 past within 10.4 s, 0 overlaps.
-`--overlaps` prints a line per overlapping pair (each car's state: lane change, pass, wreck, its leader). New cars beyond `VIEW_DIST` in a camera's line: 0 ... 3 per track
-in 120 s (1 to 2 pixels). Load (16 + 16): 47.7 cars (max 60), 1.4 ms per tick.
+Spread racers: every racer with traffic in its window at the start (1 ... 15 cars of its direction), 3.1 ... 3.4
+windows on average, 26 ... 54 cars, appeared / vanished in the player's view 0, no new car near a racer's nose (the
+nearest 250 ... 340 m ahead), the jumped racer's window filled (2 ... 11 cars), 0 overlaps (seeds 0 ... 8 and the
+default). `--overlaps` prints a line per overlapping pair (each car's state: lane change, pass, wreck, its leader).
+New cars beyond `VIEW_DIST` in a camera's line: 0 ... 3 per track in 120 s (1 to 2 pixels). Load (16 + 16): 49.3 cars
+(max 69), 1.2 ms per tick.
 
 A bug this check now guards: the race start's second fill (main._reset after the track's load) dropped the racers'
 proxies from the list the traffic searches for its leader, so traffic did not see the player any more and drove into
 him when he stopped (owner, 2026-12-13); the old scenes filled only once.
 
-`verify/full_field.gd --traffic=<n>`: the full field with traffic around the player (not in run_all).
+`verify/full_field.gd --traffic=<n>` (`--traffic-own=` / `--traffic-oncoming=`): the full field with traffic around every
+racer (not in run_all). Printed: race times, wrecks, contacts, the cars and windows, the traffic's time per tick.
+Contacts with traffic past the finish line are printed, not judged (owner, 2026-12-13: no concern); so is where a car
+that touched traffic there comes to rest, and a race order jump that a recovery explains. Numbers (4 + 4 per km,
+2026-12-13, traffic around every racer; the field stays within one merged window on both roads): AL1 mean finish
+192.0 s against 159.8 s without (+20 %), 14 wrecks, 4 racer / traffic crashes (6 in all); CL1 169.3 s against 146.7 s
+(+15 %), 13 wrecks, 4 crashes; CL1's winner parks against a wreck past the line (612 contacts there, not judged).
+Before (traffic around the player only): AL1 +23 % / 14 / 2, CL1 +9 % / 10 / 2. The race reacts chaotically to the
+traffic: the lane-change fix alone (same window) gave AL1 +17 % / 9 / 2, CL1 +29 % / 16 / 4. Without traffic the
+output is line-identical (but for the times).
 
 `verify/ai_traffic.gd` (in run_all): the racers' AI against scripted traffic, ten scenes on AL1; `--field` / `--flow`
 measure a race or a drive through random traffic (docs/AI_RACECRAFT_DESIGN.md 14.2, 14.8, 14.10).
@@ -249,8 +289,10 @@ measure a race or a drive through random traffic (docs/AI_RACECRAFT_DESIGN.md 14
 
 - Racers vs traffic (docs/AI_RACECRAFT_DESIGN.md 14.10): the AIs no longer brake for traffic and take the gaps, but
   still crash head-on where their line is in the oncoming lane and the sight is short (blind bends, crests), and into
-  the wrecks that follow: the race with 4 cars per km takes them 20 % (AL1) / 10 % (CL1) longer than without (after the one-sided bend budget of
-  14.12; 36 % / 25 % before).
+  the wrecks that follow: the race with 4 cars per km takes them 20 % (AL1) / 15 % (CL1) longer than without (traffic
+  around every racer, 2026-12-13; around the player only: 23 % / 9 %, 36 % / 25 % before the one-sided bend budget of
+  14.12). Seen in full_field CL1 runs: a racer pushing a wreck for 15 s, a winner parked against a wreck past the
+  line, racers held up in the run-in at 6 + 3 per km (the run-in check fails there): racer AI, not traffic.
   Next: the oncoming half as a gap (stage B2b), after the owner's drive.
 - Stage 3 / 4 and police (above).
 - The road's ends: a car that reaches one leaves there even in view (counted, `stats.end_in_view`): oncoming cars at the

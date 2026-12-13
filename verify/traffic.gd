@@ -30,12 +30,17 @@ extends SceneTree
 # 6. Braking player: driving at V_BRAKE in its lane, a traffic car behind (at its own following gap; 12 m behind as
 #    after a cut-in), the player brakes as hard as it can to a stop: the follower stops behind it without contact (if
 #    physically possible: printed), its least gap printed.
+# 6b. Spread racers: 8 AI-driven racers spread over AL1 (SPREAD_AT), every one with its own window: traffic in each
+#    racer's window from the start, nothing appearing / vanishing in the player's view, no new car near a racer's nose
+#    (NOSE_M ahead, NOSE_BEHIND_M behind; the fills and the window ends), one racer put SPREAD_JUMP_M further on at
+#    SPREAD_JUMP_T (its window filled anew), no overlap. Printed: windows, cars, the traffic's time per tick.
 # 7. Load: DENSITY_HIGH cars per km and direction on AL1 for LOAD_SECS s: cars in the window and the time per tick.
-# PASS: no NaN, no overlap, no spawn / despawn in view, nothing in the grid's way in the flow, the pass scene passes on
+# PASS: no NaN, no overlap, no spawn / despawn in view, traffic in every spread racer's window and none put at its nose, nothing in the grid's way in the flow, the pass scene passes on
 # the oncoming lane of a 1 + 1 road, in the overtake scene all three cars get ahead of the slow one (lane changes >= 2,
 # overtakes >= 1: Traffic counts an overtake against the car it was behind when it pulled out, which for the second and
 # third car of a queue is often the first), every blocked car stopped and passed the obstacle without contact, 0 contacts with a standing or braking player, honks > 0.
 #   Godot --headless --path . -s res://verify/traffic.gd -- [--check] [--tracks=AL1,CY1] [--secs=<flow s>] [--density=<both>]
+#   [--density-own=<n>] [--density-oncoming=<n>] (the flow's and the spread scene's densities)
 #   [--seed=<n>] (the traffic's random seed in the flow, default Traffic's) [--contacts] (a line per contact of the player
 #   with traffic) [--overlaps] (a line per overlapping pair of traffic cars: what each was doing)
 # A missing track or car prints "SKIP ... (missing ...)" and counts as a FAIL.
@@ -50,6 +55,17 @@ const OVT_NODE := 610              # AL1: 1 + 2 lanes (two in the player's direc
 const SCENE_SECS := 90.0
 const WRECK_CALM_T := 10.0         # s the wreck scene checks the settled wreck's velocity (exactly 0, no sign flip)
 const V_BRAKE := 25.0              # m/s (world): the braking player's speed
+# spread racers: 8 AI-driven cars spread over AL1 (m along the road, 12.4 km: four groups whose windows do not touch; the
+# player the fourth), SPREAD_SECS s; at SPREAD_JUMP_T the fifth is put SPREAD_JUMP_M further on (as when a racer is put
+# back elsewhere: its window then overlaps the last group's)
+const SPREAD_AT := [400.0, 600.0, 3900.0, 4100.0, 7500.0, 10600.0, 10800.0, 11200.0]
+const SPREAD_PLAYER := 3
+const SPREAD_JUMPER := 4
+const SPREAD_SECS := 40.0
+const SPREAD_JUMP_T := 15.0
+const SPREAD_JUMP_M := 1500.0
+const NOSE_M := 150.0              # m: no new car this close ahead of a racer (any lane), nor NOSE_BEHIND_M behind it
+const NOSE_BEHIND_M := 30.0
 
 var flow_secs := FLOW_SECS
 var own := DENSITY_OWN
@@ -65,6 +81,8 @@ func _init() -> void:
 		if a.begins_with("--tracks="): tracks = Array(a.substr(9).split(",", false))
 		if a.begins_with("--secs="): flow_secs = float(a.substr(7))
 		if a.begins_with("--density="): own = float(a.substr(10)); onc = own
+		if a.begins_with("--density-own="): own = float(a.substr(14))
+		if a.begins_with("--density-oncoming="): onc = float(a.substr(19))
 		if a.begins_with("--seed="): seed = int(a.substr(7))
 	var t0 := Time.get_ticks_msec()
 	var ok := true
@@ -95,6 +113,8 @@ func _init() -> void:
 	for sc in [["braking, the follower at its own gap", 60.0, 15.0], ["braking, the follower 12 m behind", 12.0, 0.1]]:
 		var r: Dictionary = _brake_scene(sc[0], sc[1], sc[2])
 		ok = ok and bool(r.ok)
+	var sp: Dictionary = _spread_scene()
+	ok = ok and bool(sp.ok)
 	var ld: Dictionary = _flow("AL1", DENSITY_HIGH, DENSITY_HIGH, LOAD_SECS, true)
 	ok = ok and bool(ld.ok)
 	print("runtime %.1f s" % ((Time.get_ticks_msec() - t0) / 1000.0))
@@ -365,6 +385,117 @@ func _between_scene() -> Dictionary:
 	var out := {ok = ok}
 	tr.free()
 	return out
+
+## Racers spread far apart along AL1 (SPREAD_AT: four windows), every one driven by an AiDriver (traffic in its racecraft), the default
+## densities, the windows filled at the start as main.gd's race start does (Traffic.reset_window with every racer, not a
+## race start's grid rules: none here). Checked: every racer has traffic in its own window at the start (per direction
+## printed), nothing appears or vanishes in the player's view (Watch), no new car within NOSE_M ahead of a racer or
+## NOSE_BEHIND_M behind it (in any lane; every spawn: the fill, the window ends, the fill of a racer put elsewhere), no
+## overlap, no NaN. At SPREAD_JUMP_T one racer is put SPREAD_JUMP_M further on: its window is filled anew (counted).
+## Printed: the windows (merged), the cars, the traffic's time per tick, racer contacts with traffic.
+func _spread_scene() -> Dictionary:
+	var road := TrackRoad.load_json("res://tracks/AL1/AL1_road.json")
+	var pbs := _pbs(PLAYER)
+	if road == null or pbs.is_empty():
+		print("SKIP spread (missing AL1 or %s)" % PLAYER); return {ok = false}
+	var tr := Traffic.new(); tr.draw = false
+	tr.density_own = own; tr.density_onc = onc
+	if seed >= 0: tr.seed_ = seed
+	tr.set_road(road)
+	var lat := road.grid_lane_width() * 0.5
+	var cars: Array = []; var ais: Array = []
+	for x: float in SPREAD_AT:
+		var c := CarModel.new(); c.load_pbs(pbs); c.set_track(road)
+		_put_at(c, road, tr._seg_of(x), lat)
+		var ai := AiDriver.new(); ai.rubber = false
+		ai.setup(c, road, AiDriver.STRENGTH_DEFAULT); ai.start_here(); ai.traffic_on = true
+		cars.append(c); ais.append(ai)
+	var player: CarModel = cars[SPREAD_PLAYER]
+	var base: Array = []               # per racer: the other racers (ai_view adds the traffic to a copy)
+	for i in cars.size():
+		var others := cars.duplicate(); others.remove_at(i)
+		base.append(others)
+		(ais[i] as AiDriver).rc.others = others; (ais[i] as AiDriver).rc.players = []
+	tr.reset_window(player, false, cars)
+	var px0: float = tr.proxies[player].x
+	# traffic in every racer's window (cars of its window per direction)
+	var per := []; var empty := 0
+	for c: CarModel in cars:
+		var p: TrafficCar = tr.proxies[c]
+		var n_own := 0; var n_onc := 0
+		for t: TrafficCar in tr.cars:
+			if t.x >= p.x - Traffic.WINDOW_BEHIND and t.x <= p.x + Traffic.WINDOW_AHEAD:
+				if t.dir > 0: n_own += 1
+				else: n_onc += 1
+		if n_own + n_onc == 0: empty += 1
+		per.append("%.0f m: %d + %d" % [p.x, n_own, n_onc])
+	var nose := [0, 0]                 # violations: [at the start's fill, later]
+	var nose_min := [INF]              # (an array: the lambda below changes it)
+	var known := {}
+	var check_nose := func(first: bool) -> void:
+		for t: TrafficCar in tr.cars:
+			if known.has(t.serial): continue
+			known[t.serial] = true
+			for c: CarModel in cars:
+				var p: TrafficCar = tr.proxies[c]
+				var a := (t.x - p.x) * float(p.dir)
+				if a > 0.0: nose_min[0] = minf(nose_min[0], a)
+				if a > -NOSE_BEHIND_M and a < NOSE_M: nose[0 if first else 1] += 1
+	check_nose.call(true)
+	var col := CarCollision.new()
+	var w := Watch.new(); w.step(tr, true)
+	var over := 0; var nan := false; var hits := 0; var ticks := 0
+	var usec := 0; var usec_max := 0; var cars_sum := 0; var cars_max := 0; var win_sum := 0; var win_max := 0
+	var covers0: int = tr.stats.covers; var jumped := false
+	while ticks < int(SPREAD_SECS * CarModel.TICK):
+		if not jumped and ticks == int(SPREAD_JUMP_T * CarModel.TICK):
+			var c: CarModel = cars[SPREAD_JUMPER]
+			_put_at(c, road, tr._seg_of(tr.proxies[c].x + SPREAD_JUMP_M), lat)
+			(ais[SPREAD_JUMPER] as AiDriver).start_here()
+			jumped = true
+		for i in cars.size():
+			var ai: AiDriver = ais[i]
+			tr.ai_view(ai.rc, base[i], (cars[i] as CarModel).segment)
+			ai.tick()
+		var t0 := Time.get_ticks_usec()
+		tr.tick(player, cars)
+		var du := Time.get_ticks_usec() - t0
+		usec += du; usec_max = maxi(usec_max, du)
+		col.step(cars + tr.collide_cars(cars))
+		tr.after_collisions(col.last_events)
+		for e: Dictionary in col.last_events:
+			for i in cars.size():
+				if e.a == cars[i] or e.b == cars[i]:
+					(ais[i] as AiDriver).contact(e.j)
+					if cars.has(e.a) != cars.has(e.b): hits += 1
+		ticks += 1
+		check_nose.call(false)
+		w.step(tr, false)
+		over += _overlaps(tr, trace_over, ticks)
+		if _nan(tr): nan = true; break
+		var nw: int = tr._spans(tr._racers).size()
+		cars_sum += tr.cars.size(); cars_max = maxi(cars_max, tr.cars.size()); win_sum += nw; win_max = maxi(win_max, nw)
+	var s := tr.stats
+	var covers: int = int(s.covers) - covers0
+	var ok: bool = not nan and over == 0 and empty == 0 and int(nose[0]) + int(nose[1]) == 0 and w.appear == 0 and w.vanish == 0 \
+		and int(s.spawn_in_view) == 0 and covers >= 1
+	print("spread AL1, %d racers (the player at %.0f m), %.1f + %.1f oncoming per km, %.0f s: traffic in each racer's window at the start (own + oncoming) %s; racers with none %d" % [
+		cars.size(), px0, own, onc, ticks / CarModel.TICK, ", ".join(per), empty])
+	print("  windows %.2f (max %d), cars %.1f (max %d), spawns %d (start fill %d, window fills %d: %d cars), despawns %d; in the player's view appeared %d, vanished %d (manager %d); new cars near a racer's nose (%.0f m ahead / %.0f m behind) %d at the start, %d later (nearest ahead %.0f m); overlaps %d; racer / traffic contacts %d, wrecks %d%s%s" % [
+		float(win_sum) / maxi(ticks, 1), win_max, float(cars_sum) / maxi(ticks, 1), cars_max, s.spawns, s.start_fill, covers, s.cover_fill,
+		s.despawns, w.appear, w.vanish, s.spawn_in_view, NOSE_M, NOSE_BEHIND_M, nose[0], nose[1], nose_min[0], over, hits, s.wrecks,
+		"  NaN" if nan else "", "" if ok else "  FAIL"])
+	print("  the traffic's tick %.3f ms (worst %.2f ms)" % [usec / 1000.0 / maxi(ticks, 1), usec_max / 1000.0])
+	tr.free()
+	return {ok = ok, horns = s.horns}
+
+## A car standing on the road at node n, lateral lat, heading along the road.
+static func _put_at(c: CarModel, road: TrackRoad, n: int, lat: float) -> void:
+	var st := road.start(n, lat)
+	c.pos = st.pos; c.heading = st.heading; c.segment = st.segment; c.place_on_road()
+	c.vel = Vector2.ZERO; c.v_long = 0.0; c.v_lat = 0.0; c.yaw = 0.0
+	c.prev_pos = c.pos; c.prev_heading = c.heading; c.prev_height = c.height; c.prev_road_height = c.road_height
+	c.prev_pitch = c.pitch; c.prev_roll = c.roll
 
 ## A standing player car beside the road (d = +25 m: the window's centre, out of every lane) at node n.
 static func _bystander(road: TrackRoad, n: int, lat: float) -> CarModel:

@@ -643,7 +643,7 @@ func _start_at(seg: int) -> void:
 	crash_cam.reset(car, mini(cam_mode, CAM_COCKPIT_FALLBACK))
 	game_hud.reset()
 	if car_lights != null: car_lights.auto_reset()   # headlights Auto: from the new node at once
-	traffic.reset_window(car, false)                 # the traffic window around the new place (screenshots)
+	traffic.reset_window(car, false, _race_cars())   # the traffic windows around the new place (screenshots)
 
 ## --shotwhen: "pass": a traffic car on the oncoming lane beside the car it passes; "queue": two traffic cars standing.
 func _traffic_shot_due() -> bool:
@@ -1728,7 +1728,7 @@ func set_traffic(own: float, onc: float) -> void:
 		traffic_slider.set_value_no_signal(own); traffic_label.text = traffic_text(own, false)
 	if traffic_onc_slider != null and traffic_onc_slider.value != onc:
 		traffic_onc_slider.set_value_no_signal(onc); traffic_onc_label.text = traffic_text(onc, true)
-	traffic.reset_window(car, false)
+	traffic.reset_window(car, false, _race_cars())   # every racer's window (none put right in front of one)
 
 ## --trafficscene: a staged scene in front of the player's car (screenshots; the traffic's own spawning off):
 ## "pass": a slow car 670 m behind the player in the first lane of his direction and a faster one 40 m behind it,
@@ -2278,7 +2278,7 @@ func _reset(player_only := false) -> void:
 		race_start.reset(car)          # race clock 0; with the race simulation the countdown and the start camera
 		for o: Opponent in opponents: o.restart()
 		collision.reset()
-		traffic.reset_window(car)      # the window filled anew around the start (the grid kept free)
+		traffic.reset_window(car, true, _race_cars())   # the windows filled anew around the start (the grid kept free)
 		_race_sync(true)               # the standings start anew (laps, times, order)
 	else:
 		race.reset_car(car)            # his lap count starts again (finished stays finished)
