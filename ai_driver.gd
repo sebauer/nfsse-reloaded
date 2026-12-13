@@ -1828,6 +1828,7 @@ func _finish_side() -> void:
 	var right := 0; var left := 0
 	for c: CarModel in rc.others:
 		if c == null or c == car or c.track != road: continue
+		if rc.kinds.has(c): continue                      # traffic (traffic.gd) does not park past the line
 		var p: AiTactics = rc.peers.get(c)
 		# past the line: open roads by the segment; circuits the cars that finished (an AI's finish side, the race)
 		if not road.closed and c.segment < stop_node: continue

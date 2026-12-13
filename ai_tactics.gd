@@ -10,8 +10,12 @@
 ## old rule-based racecraft (ai_racecraft.gd) it replaced was deleted on 2026-12-10; the
 ## driver-facing interface, the horn, the geometry helpers and the follow constants came over from it unchanged. It
 ## reacts only to cars it can see (_see, sees, _recall). Deferred by the owner: blocked road (the AI follows a standing
-## car down and waits; the driver's stuck timer resets it). Not yet in: defending (`defend` is stored, not used yet),
-## traffic kinds (`kinds`).
+## car down and waits; the driver's stuck timer resets it). Not yet in: defending (`defend` is stored, not used yet).
+##
+## Traffic (docs/AI_RACECRAFT_DESIGN.md 5, docs/TRAFFIC.md; traffic.gd puts its cars in `others` and marks them in
+## `kinds`): a TRAFFIC car is hard. It keeps its lane (predicted at its road lateral, its lateral speed fading, its speed
+## held; an oncoming car is just a car with negative speed), and a candidate whose path lies in it beside it is
+## impossible (a racer there only ties the AI to its speed). Without traffic `kinds` is empty and nothing changes.
 ##
 ## Several AIs (docs/AI_RACECRAFT_DESIGN.md 5, the full field since 2026-12-11): each decides on its own tick phase
 ## (`phase`: main.gd gives the k-th opponent k mod DECIDE_TICKS, so 7 AIs split 3 / 2 / 2 over the ticks) and publishes
@@ -58,12 +62,12 @@ const HORN_COOLDOWN := 6.0         # s: ... then no honk for this long
 
 ## What the driver does: its own reference (NONE), a path beside cars (PASS) or one that only keeps room (SIDE).
 enum Plan { NONE, PASS, SIDE }
-## What another car is (for later stages: traffic); a car not in `kinds` is a RACER (every car today).
+## What another car is; a car not in `kinds` is a RACER.
 enum Kind { RACER, TRAFFIC }
 
 var others: Array = []             # CarModel: every other car on the road (the AI's own car is skipped)
 var players: Array = []            # CarModel: the cars the horn reacts to (humans)
-var kinds := {}                    # CarModel -> Kind; a car not in it is a RACER (every car today)
+var kinds := {}                    # CarModel -> Kind; a car not in it is a RACER (traffic.gd ai_view marks the traffic)
 var peers := {}                    # CarModel -> AiTactics: the other AIs of the race, whose published plans are read (main.gd)
 var phase := 0                     # decision tick offset (0 ... DECIDE_TICKS - 1; main.gd: the opponent's index)
 # --- the published plan (the candidate taken at the last decision; read by the other AIs' _predict) ---
@@ -304,7 +308,7 @@ func _see(ai: AiDriver) -> void:
 		if c == null or c == car or c.track != road: continue
 		# Finish (owner 2026-12-11): before its own line a car past the finish line is no obstacle (finished cars stand
 		# 100 ... 220 m past it; the field queued up behind them): not seen, not remembered. Past the line all count.
-		if not past and c.segment >= ai.stop_node: known.erase(c); continue
+		if not past and c.segment >= ai.stop_node and not kinds.has(c): known.erase(c); continue   # (traffic is real there)
 		if to_line > 0 and ai.race.finished(c) and posmod(c.segment - car.segment, road.count) >= to_line:
 			known.erase(c); continue
 		var p := CarCollision._pos(c)
@@ -344,6 +348,9 @@ func _see(ai: AiDriver) -> void:
 		var o := {car = c, f = fo, df = df, d = d, lat = lat, v = vo, vlat = vlat, vrel = vlat - slope * vo, line0 = l0, acc = acc, hw = ho.x, hl = ho.y,
 			gap = absf(d) - _hl - ho.y, kind = kinds.get(c, Kind.RACER),
 			seen = _ticks, fa = fa, v0 = vo, pace = vo / maxf(ai.target_at(fo), 1.0), fade = absf(vlat - slope * vo) / (PRED_LAT_T * CarModel.TICK)}
+		if o.kind == Kind.TRAFFIC:
+			# traffic keeps its lane (its road lateral), not a place beside the racing line; its speed is held
+			o.keep = true; o.vrel = vlat; o.acc = 0.0; o.fade = absf(vlat) / (PRED_LAT_T * CarModel.TICK)
 		known[c] = o
 		obs.append(o)
 	_fme = fme
@@ -388,7 +395,8 @@ func _recall(ai: AiDriver, c: CarModel, fme: float, reach: float, counted: bool)
 	var o: Dictionary = known[c]
 	var road := ai.road
 	var v: float = o.v
-	if v >= 0.0: v = pred_speed(v, o.acc, 1.0 / CarModel.TICK, o.v0, o.pace, ai.target_at(o.f))
+	var keep: bool = o.get("keep", false)
+	if v >= 0.0 and not keep: v = pred_speed(v, o.acc, 1.0 / CarModel.TICK, o.v0, o.pace, ai.target_at(o.f))
 	var m := CarModel.POS_SCALE * v / CarModel.TICK
 	var fa: float = _f_ahead(ai, o.fa, m) if m >= 0.0 else float(o.fa) + m / maxf(ai.slen[road.node(int(floorf(o.fa)))], 0.1)
 	var u: float = float(o.lat) - float(o.line0) + CarModel.POS_SCALE * float(o.vrel) / CarModel.TICK
@@ -397,7 +405,11 @@ func _recall(ai: AiDriver, c: CarModel, fme: float, reach: float, counted: bool)
 	var df := fa - fme
 	if road.closed: df = wrapf(df, -road.count * 0.5, road.count * 0.5)
 	o.v = v; o.fa = fa; o.f = fa; o.df = df; o.d = _dist(ai, fme, fa); o.gap = absf(float(o.d)) - _hl - float(o.hl)
-	o.vrel = move_toward(o.vrel, 0.0, o.fade); o.line0 = l0; o.lat = l0 + u; o.vlat = float(o.vrel) + slope * v
+	if keep:
+		o.lat = float(o.lat) + CarModel.POS_SCALE * float(o.vrel) / CarModel.TICK
+		o.vrel = move_toward(o.vrel, 0.0, o.fade); o.line0 = l0; o.vlat = o.vrel
+	else:
+		o.vrel = move_toward(o.vrel, 0.0, o.fade); o.line0 = l0; o.lat = l0 + u; o.vlat = float(o.vrel) + slope * v
 	if float(o.d) > reach or float(o.d) < -LOOK_BEHIND: known.erase(c); return
 	var t0 := Time.get_ticks_usec() if stats else 0
 	var gone := _sees_place(ai, c, fa, float(o.lat))
@@ -422,7 +434,9 @@ var _p_now := 0.0                 # the running reference at the car (a wall nev
 ## out within PRED_LAT_T.
 static func lat_pred(o: Dictionary, t: float, line: float) -> float:
 	var tt := minf(t, PRED_LAT_T)
-	return float(o.lat) + line - float(o.line0) + CarModel.POS_SCALE * float(o.vrel) * (tt - tt * tt / (2.0 * PRED_LAT_T))
+	var move := CarModel.POS_SCALE * float(o.vrel) * (tt - tt * tt / (2.0 * PRED_LAT_T))
+	if o.get("keep", false): return float(o.lat) + move          # traffic: its road lateral (it keeps its lane)
+	return float(o.lat) + line - float(o.line0) + move
 
 ## The follow speed (docs: every tick, and in the model): the closing speed that can still be braked away within the
 ## bumper gap less FOLLOW_GAP after FOLLOW_REACT with braking `a`, on top of the leader's speed `vo`; the leader's own
@@ -473,6 +487,11 @@ func _live(ai: AiDriver, v: float) -> CarModel:
 					dec = minf(CarModel.POS_SCALE * (v - o.v) * (v - o.v) / (2.0 * maxf(gap - FOLLOW_GAP, 0.5)), 12.0)
 				if fs < cap: cap = fs; cap_dec = dec; why = "follow %.1f m" % gap; way = o.car
 				if fs < v + HELD_DV: _held_car = o.car; _held_tick = _ticks
+		elif int(o.kind) == Kind.TRAFFIC and rel > 0.0 and absf(float(o.lat) - _my_lat) < _hw + float(o.hw):
+			# a hard car the AI's nose already touches (it pushes a wreck): the follow speed at that (negative) gap
+			var fs2 := follow_speed(o.v, rel - l, a)
+			if fs2 < follow_cap: follow_cap = fs2
+			if fs2 < cap: cap = fs2; cap_dec = 0.0; why = "touch %.1f m" % (rel - l); way = o.car
 	in_way = way
 	return way
 
@@ -789,8 +808,9 @@ func _predict(ai: AiDriver) -> void:
 		var v: float = o.v
 		var pace := v / maxf(g_prof[_k_of(x)], 1.0)
 		px[0] = x; pd[0] = o.lat; pv[0] = v
+		var keep: bool = o.get("keep", false)
 		for k in range(1, STEPS + 1):
-			if v >= 0.0:
+			if v >= 0.0 and not keep:
 				var p := g_prof[_k_of(x)]
 				v = pred_speed(v, o.acc, STEP_T, o.v, pace, p)
 			x += CarModel.POS_SCALE * v * STEP_T
@@ -1053,6 +1073,7 @@ func _roll(c: Dictionary) -> void:
 	var a := maxf(FOLLOW_BRAKE * g_brk, 1.0)
 	var dprev := d[0]
 	var beside := PackedByteArray(); beside.resize(obs.size())   # per car: the AI's nose is past its rear
+	var relp := PackedFloat32Array(); relp.resize(obs.size()); relp.fill(INF)   # traffic: its place at the last step
 	var xs := PackedFloat32Array(); var ds := PackedFloat32Array(); var vs := PackedFloat32Array()   # the plan (_publish)
 	xs.resize(STEPS + 1); ds.resize(STEPS + 1); vs.resize(STEPS + 1)
 	xs[0] = x; vs[0] = v
@@ -1070,8 +1091,17 @@ func _roll(c: Dictionary) -> void:
 			var pv: PackedFloat32Array = o.pv
 			var rel := px[st - 1] - x
 			var l: float = _hl + o.hl
-			if rel <= -l: continue                               # behind
 			var pd: PackedFloat32Array = o.pd
+			if int(o.kind) == Kind.TRAFFIC:
+				# a hard car met between two steps (an oncoming car closes 16 m and more per step, a much slower one up to
+				# 10 m: from ahead to behind without a step beside it): the path where the two met must clear it
+				var rp := relp[oi]; relp[oi] = rel
+				if rp >= l and rel < l and st > 1:
+					var om: float = _hw + float(o.hw) - absf((pd[st - 1] + pd[st - 2]) * 0.5 - (dm + dprev) * 0.5)
+					if om > 0.0 and (rel <= -l or pv[st - 1] < 0.0):
+						c.bad = true; c.note = "traffic"
+						if way == "": way = "traffic"
+			if rel <= -l: continue                               # behind
 			if rel >= l:
 				beside[oi] = 0
 				# the corners that meet: the AI's front and the car's rear, both where the car's rear is (its rear beside
@@ -1084,6 +1114,10 @@ func _roll(c: Dictionary) -> void:
 					if way == "": way = "follow"
 			else:
 				var over: float = _hw + float(o.hw) - absf(pd[st - 1] - dm)
+				if int(o.kind) == Kind.TRAFFIC and pv[st - 1] < 0.0:
+					beside[oi] = 1
+					if over > 0.0: c.bad = true; c.note = "traffic"     # an oncoming car is never followed: no path through it
+					continue
 				if st > 1 and beside[oi] == 0 and over > 0.0:
 					# it came up behind that car and the path lies in it here: its nose does not get past the car's rear
 					# (a car is not driven through). It stays behind it, at that car's speed. Before, the step that put
@@ -1096,6 +1130,9 @@ func _roll(c: Dictionary) -> void:
 					continue
 				beside[oi] = 1
 				if over <= 0.0: continue
+				if int(o.kind) == Kind.TRAFFIC:
+					c.bad = true; c.note = "traffic"                 # a hard car: no path through it
+					if way == "": way = "traffic"
 				# beside: hold. A path into the car costs what the contact costs: its friction ties the AI to that car's
 				# speed, the more the deeper the path lies in it; as long as the path stays there the AI does not get by
 				touch = maxf(touch, over)

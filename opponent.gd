@@ -38,6 +38,7 @@ var sound: CarSound                # engine, wind, tyres, crashes and horn in 3D
 var slot := TrackRoad.GRID_OPPONENT_SLOT   # grid slot (toolkit docs/EXE.md "Start grid"; FIELD_SLOTS for a single race)
 var racers := 2                    # racers on the grid (> 2: the staggered grid)
 var field: Array = []              # Opponent: every opponent of the race, this one included (link_field)
+var traffic: Traffic = null        # the road traffic (main.gd); its cars near this one are in its racecraft (prepare)
 
 ## Grid slot of car k of a single race (0x370c0, type 2: car 0 = the player .. 7): slot 7, 6, 2, 3, 4, 5, 1, 0.
 const FIELD_SLOTS := [7, 6, 2, 3, 4, 5, 1, 0]
@@ -137,7 +138,10 @@ func prepare() -> void:
 	var others: Array = []
 	for c in race_cars:
 		if c != null and c != car: others.append(c)
-	ai.rc.others = others; ai.rc.players = humans; ai.rc.defend = defend
+	# road traffic (traffic.gd) near the car: hard cars in its racecraft (AiTactics.Kind.TRAFFIC); none: as before
+	if traffic != null and traffic.active: traffic.ai_view(ai.rc, others, car.segment)
+	else: ai.rc.others = others
+	ai.rc.players = humans; ai.rc.defend = defend
 	var peers := {}
 	for o: Opponent in field:
 		if o != self and o.road != null: peers[o.car] = o.ai.rc
