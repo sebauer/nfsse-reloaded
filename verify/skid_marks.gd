@@ -6,12 +6,20 @@ extends SceneTree
 #    off it (a point on each bending node row), a sane point count, the strips end exactly under the last contact
 #    points, no NaN.
 # 2. AL1 gravel: a strip sliding from the road (3 m right) out onto the shoulder (verge + 2.5 m): asphalt then
-#    gravel look, no snow; every point's look is the one under it (TrackSurfaces), so it switches exactly at the edge.
+#    gravel ground, no snow; every point's ground is the one under it (TrackSurfaces; the look blends from there, 3b).
 # 3. AL3 snow: the same on AL3: asphalt then snow.
 # 3a. Per wheel (the look follows each wheel, not the game's whole-car surface): AL1, the car's centre beyond the
 #    verge (CarModel.surface != 0) but its left wheels on the asphalt strip: rubber on the left wheels, gravel on the
 #    right ones; the reverse (centre within the verge, the right wheels already on the shoulder strip); AL3, the car
 #    straddling the edge of the snow: rubber on the left wheels, snow on the right ones.
+# 3b. Transitions (the look blends with the distance after the edge, SkidMarks.PAIR): AL1 asphalt -> dirt, AL3
+#    asphalt -> snow, AL1 dirt -> asphalt, AL3 snow -> asphalt (a car sliding across the edge, 4 wheels): per strip
+#    crossing the edge once, the pure old look before the edge, every look weight monotone after it, the new ground's
+#    pure look (and rut) from the pair's transition length on; asphalt -> snow: ruts within the cross-fade, a grimy
+#    first part; dirt -> asphalt: dirt still carried halfway through the carry distance, pure rubber after it, no
+#    snow; snow -> asphalt: the snow behaviour (a slush trace, never dirt, gone sooner than the dirt carry, no rut).
+# 3c. A wheel oscillating along the AL1 shoulder edge (the right wheels crossing it again and again): no jump of the
+#    look weights or the rut between neighbouring points beyond OSC_STEP.
 # 4. Strip breaks: a jump of more than PIECE_MAX starts a new strip, a wheel in the air (AIR_GAP) marks nothing,
 #    end(car) ends only that car's strips.
 # 5. Ring wrap: 8 cars × 4 wheels marking for 1500 frames at 48 m/s (more than twice the capacity): the ring wraps,
@@ -28,6 +36,7 @@ var ok := true
 var main: Node
 var shot := ""
 var done := false
+const OSC_STEP := 0.3            # largest change of a look weight / the rut between neighbouring points (3c)
 
 func _initialize() -> void:
 	for a in OS.get_cmdline_user_args():
@@ -42,6 +51,11 @@ func _initialize() -> void:
 	_crest(); _shoulder("AL1", SkidMarks.KIND_GRAVEL); _shoulder("AL3", SkidMarks.KIND_SNOW)
 	_per_wheel("AL1", SkidMarks.KIND_GRAVEL, "beyond"); _per_wheel("AL1", SkidMarks.KIND_GRAVEL, "inside")
 	_per_wheel("AL3", SkidMarks.KIND_SNOW, "straddle")
+	_transition("AL1", SkidMarks.KIND_ASPHALT, SkidMarks.KIND_GRAVEL)
+	_transition("AL3", SkidMarks.KIND_ASPHALT, SkidMarks.KIND_SNOW)
+	_transition("AL1", SkidMarks.KIND_GRAVEL, SkidMarks.KIND_ASPHALT)
+	_transition("AL3", SkidMarks.KIND_SNOW, SkidMarks.KIND_ASPHALT)
+	_oscillate()
 	_breaks(); _wrap()
 	if check: print("skid_marks: ", "PASS" if ok else "FAIL")
 	quit()
@@ -81,7 +95,8 @@ static func finite(m: SkidMarks) -> bool:
 			var v: Vector3 = p.pos[i]
 			if not (is_finite(v.x) and is_finite(v.y) and is_finite(v.z)): return false
 			for j in 4:
-				if not is_finite(p.cus[i * 4 + j]) or not is_finite(p.tan[i * 4 + j]): return false
+				if not is_finite(p.cus[i * 4 + j]) or not is_finite(p.tan[i * 4 + j]) or not is_finite(p.look[i * 4 + j]):
+					return false
 	return true
 
 ## The surface looks used by the vertices.
@@ -158,7 +173,7 @@ func _shoulder(track: String, want: int) -> void:
 	_expect(ks.has(SkidMarks.KIND_ASPHALT) and ks.has(want) and ks.size() == 2,
 			"asphalt and %s look (%s)" % [["asphalt", "gravel", "snow"][want], ks.keys()])
 	var bad := off_look(m, 300)
-	_expect(bad == 0, "every point has the look under it, the switch at the edge (%d off)" % bad)
+	_expect(bad == 0, "every point has the ground under it (%d off)" % bad)
 	m.queue_free()
 
 ## The first lateral (m right of the node line, 2 cm steps from `from` to `to`) at fractional node f where the look
@@ -173,8 +188,8 @@ static func edge_lat(m: SkidMarks, road: TrackRoad, f: float, from: float, to: f
 		lat += 0.02
 	return NAN
 
-## Points (vertex pair centres) whose look is not the one under them: none of the point and four probes 3 cm around it
-## has it (3 cm: the switch point lies within EDGE_STEPS' bisection of the edge, on its new side).
+## Points (vertex pair centres) whose ground is not the one under them: none of the point and four probes 3 cm around
+## it has it (a point's ground is probed at the point itself; 3 cm: slack for the probes' own surface fit).
 static func off_look(m: SkidMarks, seg0: int) -> int:
 	var bad := 0
 	var seg := seg0
@@ -236,7 +251,159 @@ func _per_wheel(track: String, want: int, mode: String) -> void:
 	_expect(ks.size() == 2 and ks.has(SkidMarks.KIND_ASPHALT) and ks.has(want), "only asphalt and %s marks (%s)" %
 			[names[want], ks.keys()])
 	var bad := off_look(m, 300)
-	_expect(bad == 0, "every point has the look under it (%d off)" % bad)
+	_expect(bad == 0, "every point has the ground under it (%d off)" % bad)
+	_expect(finite(m), "no NaN")
+	m.queue_free()
+
+## The strips as chains of points (a page change joined): per point {v (m along), w (look weights), r (rut), g (ground)}.
+static func chains(m: SkidMarks) -> Array:
+	var out := []
+	for p in m.pages:
+		var nxt := {}; var has_prev := {}
+		for q in p.ni / 6:
+			nxt[p.idx[q * 6]] = p.idx[q * 6 + 1]; has_prev[p.idx[q * 6 + 1]] = true
+		for a in nxt:
+			if has_prev.has(a): continue
+			var ch := []
+			var i: int = a
+			while true:
+				ch.append({"v": p.uv[i].y, "w": Vector3(p.look[i * 4], p.look[i * 4 + 1], p.look[i * 4 + 2]),
+						"r": p.look[i * 4 + 3], "g": int(p.cus[i * 4 + 1]), "pos": (p.pos[i] + p.pos[i + 1]) * 0.5})
+				if not nxt.has(i): break
+				i = nxt[i]
+			out.append(ch)
+	# a strip going on in the next page starts where it ended (same place, same distance along): join
+	var joined := true
+	while joined:
+		joined = false
+		for x in out:
+			var e: Dictionary = x[x.size() - 1]
+			for y in out:
+				if y == x: continue
+				var b: Dictionary = y[0]
+				if absf(b.v - e.v) < 1e-4 and (b.pos as Vector3).distance_to(e.pos) < 1e-4:
+					x.append_array(y.slice(1)); out.erase(y); joined = true; break
+			if joined: break
+	return out
+
+## The look weight of ground `k` in look weights `w`.
+static func wk(w: Vector3, k: int) -> float:
+	return w[k]
+
+## A car sliding across the edge from ground `from` to `to` (AL1 shoulder: gravel, AL3: snow), 4 wheels: 20 frames on
+## the old ground, 40 frames across, 30 frames on the new ground (0.8 m per frame along the road).
+func _transition(track: String, from: int, to: int) -> void:
+	var names := ["asphalt", "dirt", "snow"]
+	print("%s transition %s -> %s:" % [track, names[from], names[to]])
+	var road := TrackRoad.load_json("res://tracks/%s/%s_road.json" % [track, track])
+	if road == null: _expect(false, "tracks/%s exported" % track); return
+	var m := _marks(road)
+	var seg_len := (road.pos[301] - road.pos[300]).length()
+	var on_road := 3.0; var off: float = road.verge_r[300] + 2.5
+	var a := on_road if from == SkidMarks.KIND_ASPHALT else off
+	var b := off if from == SkidMarks.KIND_ASPHALT else on_road
+	for k in 90:
+		var lat := lerpf(a, b, clampf((k - 20) / 39.0, 0.0, 1.0))
+		var bd := body_at(road, 300.0 + k * 0.8 / seg_len, lat, 0.15)
+		m.clock += 1.0 / 60.0
+		m.draw("x", bd.t, null, true, true, 130.0, 130.0, bd.seg)
+	m.flush()
+	_expect(finite(m), "no NaN")
+	var pr: Vector3 = SkidMarks.PAIR[from][to]
+	var end := maxf(pr.x, pr.z if pr.y > 0.0 else 0.0)
+	var tw: Vector3 = SkidMarks.LOOK_W[to]; var fw: Vector3 = SkidMarks.LOOK_W[from]
+	var tr: float = SkidMarks.LOOK_RUT[to]
+	var clean := 0; var pure_before := true; var mono := true; var settled := true; var short := 0
+	var probes := []                       # per clean strip: [distance after the edge, weights, rut] of every point
+	for ch in chains(m):
+		var e := -1; var changes := 0
+		for i in range(1, ch.size()):
+			if ch[i].g != ch[i - 1].g: changes += 1; e = i
+		if changes != 1 or ch[0].g != from or ch[e].g != to: continue
+		var ve: float = ch[e].v
+		if ch[ch.size() - 1].v - ve < end + 0.5: short += 1; continue
+		clean += 1
+		for i in e: pure_before = pure_before and (ch[i].w as Vector3).distance_to(fw) < 1e-4
+		var pts := []
+		for i in range(e, ch.size()):
+			var dv: float = ch[i].v - ve
+			pts.append([dv, ch[i].w, ch[i].r])
+			if i > e:
+				for c in 3:
+					var dw: float = wk(ch[i].w, c) - wk(ch[i - 1].w, c)
+					if (c == to and dw < -1e-5) or (c != to and dw > 1e-5): mono = false
+				var drr: float = ch[i].r - ch[i - 1].r
+				if (tr > 0.5 and drr < -1e-5) or (tr < 0.5 and drr > 1e-5): mono = false
+			if dv >= end + SkidMarks.BLEND_SEG:
+				settled = settled and (ch[i].w as Vector3).distance_to(tw) < 1e-3 and absf(ch[i].r - tr) < 1e-3
+		probes.append(pts)
+	_expect(clean >= 2, "strips crossing the edge once (%d of 4, %d too short)" % [clean, short])
+	_expect(pure_before, "the pure %s look before the edge" % names[from])
+	_expect(mono, "look weights and rut monotone after the edge")
+	_expect(settled, "the pure %s look from %.2f m after the edge on (pair %s)" % [names[to], end, pr])
+	# the look at distance x after the edge (first point at or beyond it) for every clean strip
+	var at := func(x: float) -> Array:
+		var r := []
+		for pts in probes:
+			for q in pts:
+				if q[0] >= x: r.append(q); break
+		return r
+	if from == SkidMarks.KIND_ASPHALT:
+		var rut_ok := true
+		for q in at.call(pr.x + SkidMarks.BLEND_SEG): rut_ok = rut_ok and q[2] > 0.999
+		_expect(rut_ok, "the rut is cut within the cross-fade (%.2f m)" % pr.x)
+		if to == SkidMarks.KIND_SNOW:
+			var grime := true
+			for q in at.call(pr.x): grime = grime and (q[1] as Vector3).x > 0.25 * pr.y
+			_expect(grime, "the first snow ruts greyed by road grime (rubber share > %.3f at %.2f m)" % [0.25 * pr.y, pr.x])
+	elif from == SkidMarks.KIND_GRAVEL:
+		var carried := true; var no_snow := true
+		for q in at.call(0.5 * pr.z): carried = carried and (q[1] as Vector3).y > 0.05
+		for pts in probes:
+			for q in pts: no_snow = no_snow and (q[1] as Vector3).z < 1e-6
+		_expect(carried, "dirt still carried %.2f m after the edge (half the carry distance)" % (0.5 * pr.z))
+		_expect(no_snow, "no snow in the dirt carry")
+	else:
+		var slush := true; var no_dirt := true; var flat := true
+		for q in at.call(pr.x): slush = slush and (q[1] as Vector3).z > 0.5 * pr.y
+		for pts in probes:
+			for q in pts:
+				no_dirt = no_dirt and (q[1] as Vector3).y < 1e-6
+				if q[0] >= pr.x + SkidMarks.BLEND_SEG: flat = flat and q[2] < 1e-3
+		var dirt_end := SkidMarks.DIRT_TO_ASPHALT.z
+		_expect(slush, "a slush trace after the cross-fade (snow share > %.2f at %.2f m)" % [0.5 * pr.y, pr.x])
+		_expect(no_dirt, "never dirt (not brown)")
+		_expect(flat, "no rut on the asphalt after the cross-fade")
+		_expect(end < dirt_end, "gone sooner than the dirt carry (%.2f < %.2f m)" % [end, dirt_end])
+	m.queue_free()
+
+## The right wheels oscillating across the AL1 shoulder edge (±0.3 m, 160 frames at 0.4 m per frame): the look and the
+## rut change smoothly from point to point.
+func _oscillate() -> void:
+	print("AL1 oscillating along the edge:")
+	var road := TrackRoad.load_json("res://tracks/AL1/AL1_road.json")
+	var m := _marks(road)
+	var seg_len := (road.pos[301] - road.pos[300]).length()
+	var f := 300.0
+	for k in 160:
+		var vr: float = road.verge_r[road.node(floori(f))]
+		var e := edge_lat(m, road, f, 0.0, vr + 4.0, SkidMarks.KIND_GRAVEL)
+		if is_nan(e): e = vr
+		var bd := body_at(road, f, e - SkidMarks.BOX_X + 0.3 * sin(k * 0.7), 0.05 * sin(k * 0.3))
+		m.clock += 1.0 / 60.0
+		m.draw("o", bd.t, null, true, true, 130.0, 130.0, bd.seg)
+		f += 0.4 / seg_len
+	m.flush()
+	var flips := 0; var worst := 0.0; var worst_r := 0.0
+	for ch in chains(m):
+		for i in range(1, ch.size()):
+			if ch[i].g != ch[i - 1].g: flips += 1
+			var dw: Vector3 = (ch[i].w as Vector3) - (ch[i - 1].w as Vector3)
+			worst = maxf(worst, maxf(absf(dw.x), maxf(absf(dw.y), absf(dw.z))))
+			worst_r = maxf(worst_r, absf(ch[i].r - ch[i - 1].r))
+	_expect(flips >= 8, "the wheels crossed the edge again and again (%d ground changes)" % flips)
+	_expect(worst <= OSC_STEP and worst_r <= OSC_STEP, "no jumps between neighbouring points (weights %.3f, rut %.3f <= %.2f)"
+			% [worst, worst_r, OSC_STEP])
 	_expect(finite(m), "no NaN")
 	m.queue_free()
 

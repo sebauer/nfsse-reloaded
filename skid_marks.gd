@@ -6,22 +6,25 @@
 ## car model, moved inboard by half the tyre width; without a model the old box's axles) on the drawn (interpolated)
 ## body, so the mark ends exactly under the drawn tyre and never ahead of it. The strip's last point (its head) follows
 ## the tyre every frame; a point is committed (a new head starts there) after SEG_LEN, on the node row where the road
-## bends (BEND_DEG: crests, dips, banks) and exactly where the wheel crosses into a strip of another look (the strip
-## goes on from that point with the new look). Points lie on the road surface (surface_at:
-## straight from node row to node row, as the track model's road strips), so the strip hugs the road; instead of the
-## old fixed 2 cm lift the shader lifts by NORMAL_LIFT and pulls the mark towards the camera along the view ray
-## (PULL_BASE + PULL_PER_M × distance: no z-fighting, no visible floating, the screen position does not change).
+## bends (BEND_DEG: crests, dips, banks) and every BLEND_SEG while the look is changing. Points lie on the road surface
+## (surface_at: straight from node row to node row, as the track model's road strips), so the strip hugs the road;
+## instead of the old fixed 2 cm lift the shader lifts by NORMAL_LIFT and pulls the mark towards the camera along the
+## view ray (PULL_BASE + PULL_PER_M × distance: no z-fighting, no visible floating, the screen position does not change).
 ##
 ## Storage: a ring of PAGES pages (MeshInstance3D with one ArrayMesh each, indexed triangles; neighbouring points of a
 ## strip share their vertices, so there is no overlap and no seam). New points go into the current page; only the
 ## pages touched in a frame are rebuilt (normally one). When the ring wraps, the pages next in line fade out over
 ## WRAP_FADE_S (instance uniform kill_t0) before they are reused.
-## The look is per wheel, from what is visibly under its contact point: the class of the texture of the TRI terrain
+## The ground is per wheel, from what is visibly under its contact point: the class of the texture of the TRI terrain
 ## strip there (TrackSurfaces: rubber, dirt, snow), not the game's whole-car surface value (CarModel.surface, which the
 ## physics, the tyre sound and the rumble keep). Without a glb, on a transparent strip or beyond the terrain the
 ## wheel's side of the road decides (within the verge rubber, beyond it the node's shoulder surface: 0 rubber, else dirt).
-## Per vertex: intensity (slide amount, smoothed), surface look (asphalt / gravel / snow) and birth time (slow fade
-## over FADE_TIME towards FADE_FLOOR). A wheel moving more than PIECE_MAX in one frame (reset, teleport) or lifting off
+## The look does not switch hard at the ground's edge: per wheel a Carry (what the tyre carries, kept per strip key
+## across strip breaks) blends the look weights (rubber, dirt, snow) and the rut depth over the distance travelled
+## since the last ground change, per from -> to pair (ASPHALT_TO_DIRT ... SNOW_TO_DIRT: a cross-fade, then a share of
+## the old look the tyre drags on, fading over a longer distance; see docs/GRAPHICS.md "Skid marks").
+## Per vertex: intensity (slide amount, smoothed), ground kind, birth time (slow fade over FADE_TIME towards
+## FADE_FLOOR), look weights and rut. A wheel moving more than PIECE_MAX in one frame (reset, teleport) or lifting off
 ## the road (AIR_GAP) starts a new strip; strip ends taper to nothing over their last segment.
 class_name SkidMarks
 extends Node3D
@@ -68,10 +71,31 @@ const SNOW_IMPRINT := 0.07      # m, pitch of the tread imprint across a snow tr
 const SNOW_IMPRINT_DEPTH := 0.25
 const FADE_TIME := 240.0        # s until a mark has faded to FADE_FLOOR (smoothstep)
 const FADE_FLOOR := 0.45        # opacity factor of an old mark
-const EDGE_STEPS := 8           # bisection steps for the point where a wheel crosses into another look (1/256 of its move)
+const DUST_COLOR := Color(0.56, 0.47, 0.36)        # dirt the tyre drags onto asphalt: dusty brown, no rut
+const DUST_ALPHA := 0.5
+const DUST_PATCH := 0.6         # how patchy the dragged dirt is (0 = even)
+const SLUSH_COLOR := Color(0.66, 0.68, 0.70)       # snow the tyre drags onto asphalt / dirt: whitish-grey wet trace
+const SLUSH_ALPHA := 0.35       # low contrast
 const KIND_ASPHALT := 0         # = TrackSurfaces.RUBBER
 const KIND_GRAVEL := 1          # = TrackSurfaces.DIRT
 const KIND_SNOW := 2            # = TrackSurfaces.SNOW
+# --- transitions between grounds (per wheel, over the distance travelled since the wheel reached the new ground) ---
+# Per from -> to pair: Vector3(cross-fade m, carry share, carry m). The look weights go from the old look (the
+# tyre's state at the edge) to the new ground's look: the share (1 - carry share) over the cross-fade length, the
+# carried share over the (longer) carry length (both smoothstep). The rut depth follows the cross-fade (the ground's
+# shape changes with the ground, only the colour is carried). Carry m >= cross-fade m when the share is > 0.
+const ASPHALT_TO_DIRT := Vector3(0.75, 0.0, 0.0)   # rubber does not stick to gravel: a short cross-fade only
+const DIRT_TO_ASPHALT := Vector3(0.5, 0.6, 3.0)    # the tyre drags dirt: dusty brown, fading to pure rubber in 3 m
+const ASPHALT_TO_SNOW := Vector3(0.5, 0.3, 1.0)    # ruts at once; the first metre greyed by road grime
+const SNOW_TO_ASPHALT := Vector3(0.4, 0.7, 1.5)    # packed snow / slush in the tread: a whitish wet trace, dies fast
+const DIRT_TO_SNOW := Vector3(0.6, 0.35, 2.0)      # mud in the tread browns the first snow ruts
+const SNOW_TO_DIRT := Vector3(0.6, 0.25, 1.0)      # snow clumps lighten the first gravel ruts a little
+const PAIR := [[Vector3.ZERO, ASPHALT_TO_DIRT, ASPHALT_TO_SNOW], [DIRT_TO_ASPHALT, Vector3.ZERO, DIRT_TO_SNOW],
+		[SNOW_TO_ASPHALT, SNOW_TO_DIRT, Vector3.ZERO]]
+const LOOK_W := [Vector3(1, 0, 0), Vector3(0, 1, 0), Vector3(0, 0, 1)]   # look weights (rubber, dirt, snow) per ground
+const LOOK_RUT := [0.0, 1.0, 1.0]                  # rut depth per ground
+const BLEND_SEG := 0.1          # m, point spacing (and ground probe step) while a wheel's look is changing
+const BLEND_STEPS_MAX := 64     # most probes per wheel and frame
 
 const SHADER := """
 shader_type spatial;
@@ -85,11 +109,15 @@ uniform vec3 rubber_col : source_color; uniform float rubber_alpha;
 uniform vec3 gravel_col : source_color; uniform float gravel_alpha;
 uniform vec3 snow_col : source_color; uniform float snow_alpha;
 uniform float rut_tilt; uniform float snow_imprint; uniform float snow_imprint_depth;
+uniform vec3 dust_col : source_color; uniform float dust_alpha; uniform float dust_patch;
+uniform vec3 slush_col : source_color; uniform float slush_alpha;
 uniform float fade_time; uniform float fade_floor; uniform float wrap_fade;
-varying vec4 info;            // intensity, kind (0 asphalt, 1 gravel, 2 snow), birth time, -
+varying vec4 info;            // intensity, ground kind (0 asphalt, 1 gravel, 2 snow), birth time, -
+varying vec4 look;            // look weights rubber, dirt, snow (sum 1), rut depth 0 ... 1
 %s
 void vertex() {
 	info = CUSTOM0;
+	look = CUSTOM1;
 	vec3 v = (MODELVIEW_MATRIX * vec4(VERTEX + NORMAL * normal_lift, 1.0)).xyz;
 	float d = max(length(v), 1e-3);
 	VERTEX = v - v / d * (pull_base + pull_per_m * d);    // along the view ray: same screen spot, nearer depth
@@ -104,7 +132,6 @@ float vnoise(vec2 p) {
 }
 void fragment() {
 	float u = UV.x; float s = UV.y;                       // across 0 ... 1, metres along the strip
-	int kind = int(info.y + 0.5);
 	float edge = smoothstep(0.0, edge_soft, u) * smoothstep(0.0, edge_soft, 1.0 - u);
 	float n = 0.65 * vnoise(vec2(u * streaks, s * streak_len))
 		+ 0.35 * vnoise(vec2(u * streaks * 2.3 + 17.0, s * streak_len * 2.9));
@@ -118,20 +145,25 @@ void fragment() {
 	float age = now - info.z;
 	float fade = mix(1.0, fade_floor, smoothstep(0.0, fade_time, age)) * (1.0 - clamp((now - kill_t0) / wrap_fade, 0.0, 1.0));
 	float a = clamp(info.x, 0.0, 1.0) * edge * fade;
-	vec3 col = rubber_col; float alpha = rubber_alpha * streak * tread;
-	if (kind > 0) {
-		// a rut: its walls tilt the normal across the strip (lit from one side, shaded on the other)
-		float w = (u - 0.5) * 2.0;
-		float wall = smoothstep(0.35, 0.95, abs(w)) * sign(w);
-		NORMAL = normalize(NORMAL - TANGENT * wall * rut_tilt);
-		float bottom = 1.0 - 0.25 * (1.0 - abs(w));            // a little darker in the bottom of the rut
-		if (kind == 1) {
-			col = gravel_col * (0.8 + 0.4 * n) * bottom; alpha = gravel_alpha * mix(1.0, streak, 0.6);
-		} else {
-			float imprint = 1.0 - snow_imprint_depth * (0.5 + 0.5 * sin(s * 6.2832 / snow_imprint)) * (1.0 - g);
-			col = snow_col * (0.9 + 0.2 * n) * bottom * imprint; alpha = snow_alpha;
-		}
-	}
+	float rut = clamp(look.w, 0.0, 1.0);
+	// a rut (gravel, snow): its walls tilt the normal across the strip (lit from one side, shaded on the other)
+	float w = (u - 0.5) * 2.0;
+	float wall = smoothstep(0.35, 0.95, abs(w)) * sign(w);
+	NORMAL = normalize(NORMAL - TANGENT * wall * rut_tilt * rut);
+	float bottom = 1.0 - 0.25 * (1.0 - abs(w)) * rut;            // a little darker in the bottom of the rut
+	// rubber (in a rut: road grime pressed into the snow / gravel)
+	vec3 c_r = rubber_col; float a_r = rubber_alpha * streak * tread;
+	// dirt: a rut in the gravel; without a rut the dust the tyre drags onto the asphalt (patchy, lighter)
+	vec3 c_d = mix(dust_col * (0.85 + 0.3 * n), gravel_col * (0.8 + 0.4 * n) * bottom, rut);
+	float a_d = mix(dust_alpha * mix(1.0, n, dust_patch) * streak, gravel_alpha * mix(1.0, streak, 0.6), rut);
+	// snow: a pressed track with a tread imprint; without a rut the wet whitish trace of the slush the tyre drags
+	float imprint = 1.0 - snow_imprint_depth * (0.5 + 0.5 * sin(s * 6.2832 / snow_imprint)) * (1.0 - g);
+	vec3 c_s = mix(slush_col * (0.95 + 0.1 * n), snow_col * (0.9 + 0.2 * n) * bottom * imprint, rut);
+	float a_s = mix(slush_alpha * streak, snow_alpha, rut);
+	// the looks mixed by their weights (premultiplied: a faint look counts less in the colour)
+	float pr = max(look.x, 0.0) * a_r; float pd = max(look.y, 0.0) * a_d; float ps = max(look.z, 0.0) * a_s;
+	float alpha = pr + pd + ps;
+	vec3 col = (c_r * pr + c_d * pd + c_s * ps) / max(alpha, 1e-4);
 	ALBEDO = col;
 	ALPHA = a * alpha;
 	ROUGHNESS = 1.0; SPECULAR = 0.0; METALLIC = 0.0;
@@ -146,7 +178,8 @@ class Page:
 	var nrm := PackedVector3Array()
 	var tan := PackedFloat32Array()      # 4 per vertex: across the strip, w = 1
 	var uv := PackedVector2Array()       # across 0 / 1, metres along the strip
-	var cus := PackedFloat32Array()      # 4 per vertex: intensity, kind, birth time, 0
+	var cus := PackedFloat32Array()      # 4 per vertex: intensity, ground kind, birth time, 0
+	var look := PackedFloat32Array()     # 4 per vertex: look weights rubber, dirt, snow, rut depth
 	var idx := PackedInt32Array()
 	var nv := 0
 	var ni := 0
@@ -161,16 +194,32 @@ class Strip:
 	var last := Vector3.ZERO             # the last committed point
 	var last_n := Vector3.UP             # the road normal there
 	var last_v := 0.0                    # metres along the strip there
-	var kind := 0
+	var kind := 0                        # the ground under the head
+	var c: Carry                         # its wheel's look state
 	var k := 0.0                         # smoothed slide factor 0 ... 1
 	var t := 0.0                         # clock of its last update (smoothing)
 	var head_v := 0.0                    # metres along the strip at the head
 	var head_n := Vector3.UP             # the road normal at the head
 	var seg := -1                        # road segment of the head
 
+## What a wheel's tyre carries: the look weights and the rut depth on its way from one ground to the next. Kept per
+## strip key across strip breaks (a skid that stops, a wheel in the air); end(), clear() and a teleport drop it.
+class Carry:
+	var w := Vector3(1, 0, 0)            # look weights (rubber, dirt, snow) at pos
+	var r := 0.0                         # rut depth at pos
+	var w0 := Vector3(1, 0, 0)           # weights and rut where the wheel reached the current ground
+	var r0 := 0.0
+	var ground := 0                      # the ground under the wheel (KIND_*)
+	var pair := Vector3.ZERO             # the running transition (PAIR[from][to])
+	var d := 1e9                         # m travelled since the wheel reached the current ground
+	var end := 0.0                       # d where the running transition ends (look steady from there on)
+	var roll := 0.0                      # m rolled since the last marked point (ground not probed)
+	var pos := Vector3.ZERO              # where the wheel was last
+
 var pages: Array[Page] = []
 var cur := 0                             # the page new points go into
 var live := {}                           # car key + "/" + wheel key -> Strip
+var carry := {}                          # car key + "/" + wheel key -> Carry
 var road: TrackRoad = null               # set_road: the surface under the points (surface_at)
 var surfaces: TrackSurfaces = null       # set_road: the look under each wheel (null: no glb, the verge decides)
 var clock := 0.0                         # s, the marks' own time (birth times, fades)
@@ -189,12 +238,13 @@ func _init() -> void:
 		"tread_width": TREAD_WIDTH, "tread_depth": TREAD_DEPTH, "rubber_col": RUBBER_COLOR, "rubber_alpha": RUBBER_ALPHA, "gravel_col": GRAVEL_COLOR,
 		"gravel_alpha": GRAVEL_ALPHA, "snow_col": SNOW_COLOR, "snow_alpha": SNOW_ALPHA, "rut_tilt": RUT_TILT,
 		"snow_imprint": SNOW_IMPRINT, "snow_imprint_depth": SNOW_IMPRINT_DEPTH, "fade_time": FADE_TIME,
-		"fade_floor": FADE_FLOOR, "wrap_fade": WRAP_FADE_S}
+		"fade_floor": FADE_FLOOR, "wrap_fade": WRAP_FADE_S, "dust_col": DUST_COLOR, "dust_alpha": DUST_ALPHA,
+		"dust_patch": DUST_PATCH, "slush_col": SLUSH_COLOR, "slush_alpha": SLUSH_ALPHA}
 	for k in u: mat.set_shader_parameter(k, u[k])
 	for i in PAGES:
 		var p := Page.new()
 		p.pos.resize(PAGE_VERTS); p.nrm.resize(PAGE_VERTS); p.tan.resize(PAGE_VERTS * 4); p.uv.resize(PAGE_VERTS)
-		p.cus.resize(PAGE_VERTS * 4); p.idx.resize(PAGE_SEGS * 6 + 6 * 64)
+		p.cus.resize(PAGE_VERTS * 4); p.look.resize(PAGE_VERTS * 4); p.idx.resize(PAGE_SEGS * 6 + 6 * 64)
 		p.mi = MeshInstance3D.new(); p.mi.mesh = p.mesh; p.mi.material_override = mat
 		p.mi.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF; p.mi.visible = false
 		add_child(p.mi)
@@ -207,7 +257,7 @@ func _process(dt: float) -> void:
 ## Every mark gone (a new road).
 func clear() -> void:
 	for p in pages: _reset_page(p)
-	cur = 0; live.clear()
+	cur = 0; live.clear(); carry.clear()
 	flush()
 
 ## A new road (null: flat ground): clears every mark; the points lie on its surface, its terrain strips decide the look
@@ -217,11 +267,13 @@ func set_road(r: TrackRoad) -> void:
 	surfaces = TrackSurfaces.for_road(r)
 	clear()
 
-## Ends the live strips of car `car_key` (its reset or restart, a new body): the marks stay, the next skid starts a
-## new strip.
+## Ends the live strips of car `car_key` (its reset or restart, a new body) and drops what its tyres carry: the marks
+## stay, the next skid starts a new strip with the ground's own look.
 func end(car_key: String) -> void:
 	for k in live.keys():
 		if (k as String).begins_with(car_key + "/"): _finish(live[k]); live.erase(k)
+	for k in carry.keys():
+		if (k as String).begins_with(car_key + "/"): carry.erase(k)
 
 ## The look of a mark at point `p` on the road surface of segment `seg`, `lat` m right of the node line (surface_at):
 ## the class of the terrain strip under it (TrackSurfaces); fallback (no glb, a transparent strip, beyond the
@@ -239,17 +291,20 @@ func kind_at(seg: int, p: Vector3, lat: float) -> int:
 ## The marks of one car this frame: `t` its drawn body's transform, `mesh` its CarMesh (null: the box's axles),
 ## `skid_f` / `skid_r` the axles marking (CarModel, the game's condition), `slide_f` / `slide_r` their slide amounts
 ## (CarModel, 60 ... 150 while marking), `segment` CarModel.segment (-1: unknown; then the body's own plane is used
-## and every mark is rubber). The look is per wheel (kind_at). Called after the body is placed.
+## and the ground is asphalt). The ground is per wheel (kind_at), the look blends from it per wheel (Carry, PAIR).
+## Called after the body is placed.
 func draw(car_key: String, t: Transform3D, mesh: CarMesh, skid_f: bool, skid_r: bool, slide_f := SLIDE_FULL,
 		slide_r := SLIDE_FULL, segment := -1) -> void:
 	var body_n := t.basis.y.normalized()
 	for w in wheels(mesh):
 		var key: String = car_key + "/" + w[0]
 		var s: Strip = live.get(key)
+		var tyre_w := float(w[3])
+		var p: Vector3 = t * (w[2] as Vector3)
 		if not (skid_f if w[1] else skid_r):
 			if s != null: _finish(s); live.erase(key)
+			_roll(key, p)
 			continue
-		var p: Vector3 = t * (w[2] as Vector3)
 		var n := body_n
 		var seg := segment
 		var lat := 0.0
@@ -257,40 +312,112 @@ func draw(car_key: String, t: Transform3D, mesh: CarMesh, skid_f: bool, skid_r: 
 			var sf := surface_at(s.seg if s != null and s.seg >= 0 else segment, p.x, p.z)
 			if p.y - (sf[1] as Vector3).y > AIR_GAP:     # in the air: no mark
 				if s != null: _finish(s); live.erase(key)
+				_roll(key, p)
 				continue
 			seg = sf[0]; p = sf[1]; n = sf[2]; lat = sf[4]
 		var kind := kind_at(seg, p, lat)
 		var target := clampf(((slide_f if w[1] else slide_r) - SLIDE_MIN) / (SLIDE_FULL - SLIDE_MIN), 0.0, 1.0)
+		var fwd := t.basis.z.normalized()
 		if s != null and s.head_pos.distance_to(p) > PIECE_MAX:   # a reset or teleport: a new strip
 			_finish(s); s = null
 		if s == null:
-			s = Strip.new(); s.k = target; s.kind = kind; s.last = p; s.last_n = n; s.head_pos = p
+			s = Strip.new(); s.c = _carry(key, p, kind); s.k = target; s.kind = kind; s.last = p; s.last_n = n
+			s.head_pos = p; s.seg = seg; s.t = clock
 			live[key] = s
-			_open(s, p, n, t.basis.z.normalized(), float(w[3]), false)
-		else:
-			var dt := clampf(clock - s.t, 0.0, 0.1)
-			s.k += (target - s.k) * (1.0 - exp(-dt / INTENSITY_SMOOTH_S))
-			if s.page != cur or pages[s.page].gen != s.gen:   # its page is full (or reused): go on in the current one
-				s.last = s.head_pos; s.last_v = s.head_v
-				_open(s, s.head_pos, s.last_n, t.basis.z.normalized(), float(w[3]), true)
+			_open(s, p, n, fwd, tyre_w, false)
+			continue
+		var dt := clampf(clock - s.t, 0.0, 0.1)
+		s.k += (target - s.k) * (1.0 - exp(-dt / INTENSITY_SMOOTH_S))
+		if s.page != cur or pages[s.page].gen != s.gen:   # its page is full (or reused): go on in the current one
+			s.last = s.head_pos; s.last_v = s.head_v
+			_open(s, s.head_pos, s.last_n, fwd, tyre_w, true)
 		var prev_seg := s.seg
 		s.seg = seg; s.t = clock
-		var fwd := t.basis.z.normalized()
-		if kind != s.kind and road != null and prev_seg >= 0:
-			# the wheel crossed into another look: the old look ends and the new one starts exactly at the edge
-			var e := _edge(s, prev_seg, p, kind)
-			if e[0] != prev_seg: _cross(s, prev_seg, e[0], e[1], e[2], s.kind, fwd, float(w[3]))
-			_step(s, e[1], e[2], kind, fwd, float(w[3]))
-			prev_seg = e[0]
-		if road != null and prev_seg >= 0 and seg != prev_seg:
-			_cross(s, prev_seg, seg, p, n, kind, fwd, float(w[3]))
-		_step(s, p, n, kind, fwd, float(w[3]))
+		var c := s.c
+		if kind == c.ground and c.d >= c.end:
+			# the look is steady: one step to the tyre (and a point on a bending node row on the way); the head's look
+			# is already the ground's
+			if road != null and prev_seg >= 0 and seg != prev_seg: _cross(s, prev_seg, seg, p, n, fwd, tyre_w, false)
+			c.pos = p
+			_step(s, p, n, fwd, tyre_w, false, false)
+			continue
+		if road == null or prev_seg < 0:
+			_carry_to(c, p, kind); s.kind = kind
+			_step(s, p, n, fwd, tyre_w)
+			continue
+		# the look is changing (or the ground under the tyre did): probe the ground every BLEND_SEG along the move and
+		# commit a point at each probe, so the blend is drawn smoothly and starts where the wheel reaches the new ground
+		var from := s.head_pos
+		var steps := clampi(ceili(Vector2(p.x - from.x, p.z - from.z).length() / BLEND_SEG), 1, BLEND_STEPS_MAX)
+		var cs := prev_seg
+		for i in range(1, steps + 1):
+			var q := p; var qn := n; var qs := seg; var qk := kind
+			if i < steps:
+				var x := from.lerp(p, float(i) / steps)
+				var sf := surface_at(cs, x.x, x.z)
+				qs = sf[0]; q = sf[1]; qn = sf[2]; qk = kind_at(qs, q, sf[4])
+			if qs != cs: _cross(s, cs, qs, q, qn, fwd, tyre_w, true)
+			cs = qs
+			_carry_to(c, q, qk); s.kind = qk
+			_step(s, q, qn, fwd, tyre_w, true)
 	_request_flush()
+
+## The Carry of wheel `key` as it starts a strip at `p` on ground `kind`: the kept one, moved on by the distance rolled
+## since its last marked point (unprobed: if the ground changed, it changed where the wheel stopped marking), or a
+## fresh one with the ground's own look (none kept, or a teleport).
+func _carry(key: String, p: Vector3, kind: int) -> Carry:
+	var c: Carry = carry.get(key)
+	if c == null or c.pos.distance_to(p) > PIECE_MAX:
+		c = Carry.new(); c.ground = kind; c.w = LOOK_W[kind]; c.r = LOOK_RUT[kind]; c.w0 = c.w; c.r0 = c.r; c.pos = p
+		carry[key] = c
+		return c
+	var rolled := c.roll + c.pos.distance_to(p)
+	c.roll = 0.0; c.pos = p
+	if kind == c.ground:
+		c.d += rolled
+	else:
+		_ground(c, kind); c.d = rolled
+	_blend(c)
+	return c
+
+## Wheel `key` moves to `p` without marking: its Carry (if any) remembers the distance (a teleport drops it).
+func _roll(key: String, p: Vector3) -> void:
+	var c: Carry = carry.get(key)
+	if c == null: return
+	var l := c.pos.distance_to(p)
+	if l > PIECE_MAX: carry.erase(key); return
+	c.roll += l; c.pos = p
+
+## Carry `c` moves to `q` (marking) on ground `kind`: the distance counts, a new ground starts a transition there.
+func _carry_to(c: Carry, q: Vector3, kind: int) -> void:
+	var was := c.d < c.end
+	c.d += c.pos.distance_to(q); c.pos = q
+	if kind != c.ground:
+		if was: _blend(c)
+		_ground(c, kind)
+		_blend(c)
+	elif was: _blend(c)
+
+## Carry `c` reaches ground `kind`: the transition from its current look (PAIR[old][new]) starts here.
+func _ground(c: Carry, kind: int) -> void:
+	c.w0 = c.w; c.r0 = c.r; c.pair = PAIR[c.ground][kind]; c.ground = kind; c.d = 0.0
+	c.end = maxf(c.pair.x, c.pair.z if c.pair.y > 0.0 else 0.0)
+
+## Carry `c`'s look at its distance d on its ground: from (w0, r0) to the ground's look, the share 1 - carry share
+## over the cross-fade length, the carried share over the carry length (smoothstep each); the rut over the cross-fade.
+func _blend(c: Carry) -> void:
+	var tw: Vector3 = LOOK_W[c.ground]; var tr: float = LOOK_RUT[c.ground]
+	if c.d >= c.end: c.w = tw; c.r = tr; return
+	var pr := c.pair
+	var x := smoothstep(0.0, pr.x, c.d)
+	var f := (1.0 - pr.y) * (1.0 - x)
+	if pr.y > 0.0: f += pr.y * (1.0 - smoothstep(0.0, pr.z, c.d))
+	c.w = tw + (c.w0 - tw) * f; c.r = tr + (c.r0 - tr) * (1.0 - x)
 
 ## The strip's head moved from segment `a` to `b` (neighbours): where the road surface bends there by more than
 ## BEND_DEG, a point is committed on the node row between them (the kink of the road), so no chord cuts through a
 ## crest or hangs over a dip.
-func _cross(s: Strip, a: int, b: int, p: Vector3, n: Vector3, kind: int, fwd: Vector3, tyre_w: float) -> void:
+func _cross(s: Strip, a: int, b: int, p: Vector3, n: Vector3, fwd: Vector3, tyre_w: float, probe: bool) -> void:
 	var nb := b if b == road.node(a + 1) else (a if a == road.node(b + 1) else -1)
 	if nb < 0 or s.head_n.angle_to(n) <= deg_to_rad(BEND_DEG): return
 	var o := road.pos[nb]; var r := road.right[nb]
@@ -301,21 +428,11 @@ func _cross(s: Strip, a: int, b: int, p: Vector3, n: Vector3, kind: int, fwd: Ve
 	var tau := -rv.cross(w) / den
 	if tau <= 0.0 or tau >= 1.0: return
 	var q := s.head_pos.lerp(p, tau)
-	q.y = (surface_at(nb, q.x, q.z)[1] as Vector3).y
-	_step(s, q, (s.head_n + n).normalized(), kind, fwd, tyre_w, true)
-
-## Where strip `s`'s wheel, moving from its head (look s.kind, segment `seg`) to `p`, first stands on look `kind`:
-## [segment, point, normal] on the road surface (bisection over EDGE_STEPS; the point lies on the new look's side).
-func _edge(s: Strip, seg: int, p: Vector3, kind: int) -> Array:
-	var lo := 0.0; var hi := 1.0
-	for _i in EDGE_STEPS:
-		var mid := (lo + hi) * 0.5
-		var q := s.head_pos.lerp(p, mid)
-		var sf := surface_at(seg, q.x, q.z)
-		if kind_at(sf[0], sf[1], sf[4]) == kind: hi = mid
-		else: lo = mid
-	var e := s.head_pos.lerp(p, hi)
-	return surface_at(seg, e.x, e.z)
+	var sf := surface_at(nb, q.x, q.z)
+	q.y = (sf[1] as Vector3).y
+	var kind := kind_at(sf[0], sf[1], sf[4]) if probe else s.kind   # probe: the look is changing, the ground may too
+	_carry_to(s.c, q, kind); s.kind = kind
+	_step(s, q, (s.head_n + n).normalized(), fwd, tyre_w, true)
 
 ## The road surface at (x, z), searched from segment `seg`: [segment, point, normal, u, lateral] (u: 0 ... 1 from the
 ## segment's node row to the next, lateral: m right of the node line along the right vectors). Between two node rows the surface
@@ -344,20 +461,14 @@ func surface_at(seg: int, x: float, z: float) -> Array:
 	if n.y < 0.0: n = -n
 	return [seg, Vector3(x, pt.y, z), n, u, l]
 
-## Moves strip `s`'s head to `p` and commits it when the segment is long enough (or `force`); a surface change
-## ends the old look there and goes on with the new one from the same point.
-func _step(s: Strip, p: Vector3, n: Vector3, kind: int, fwd: Vector3, tyre_w: float, force := false) -> void:
+## Moves strip `s`'s head to `p` (its look: s.kind, s.c) and commits it when the segment is long enough (or `force`).
+## `look` false: the head's ground and look are already s.kind / s.c (steady), only its place changes.
+func _step(s: Strip, p: Vector3, n: Vector3, fwd: Vector3, tyre_w: float, force := false, look := true) -> void:
 	var d := p - s.last; d -= n * d.dot(n)
 	var l := d.length()
 	var dir := d / l if l > 1e-3 else fwd
 	var v := s.last_v + l
-	if kind != s.kind:
-		# the surface changes: the head (old look) ends here, the strip goes on from the same point with the new look
-		_set_pair(s.page, s.head, p, n, dir, tyre_w, s.k, s.kind, v)
-		s.last = p; s.last_n = n; s.last_v = v; s.head_pos = p; s.head_v = v; s.head_n = n; s.kind = kind
-		_open(s, p, n, dir, tyre_w, true)
-		return
-	_set_pair(s.page, s.head, p, n, dir, tyre_w, s.k, s.kind, v)
+	_set_pair(s.page, s.head, p, n, dir, tyre_w, s, v, true, look)
 	s.head_pos = p; s.head_v = v; s.head_n = n
 	if l >= SEG_LEN or (force and l >= SEG_MIN):
 		s.last = p; s.last_n = n; s.last_v = v
@@ -366,7 +477,7 @@ func _step(s: Strip, p: Vector3, n: Vector3, kind: int, fwd: Vector3, tyre_w: fl
 			_next_page(); _open(s, p, n, dir, tyre_w, true)
 			return
 		var h := pg.nv
-		_set_pair(cur, h, p, n, dir, tyre_w, s.k, s.kind, v)
+		_set_pair(cur, h, p, n, dir, tyre_w, s, v)
 		pg.nv += 2
 		_quad(pg, s.head, h)
 		s.head = h
@@ -380,8 +491,8 @@ func _open(s: Strip, p: Vector3, n: Vector3, dir: Vector3, tyre_w: float, cont: 
 	var v := s.last_v if cont else 0.0
 	if not cont: s.last_v = 0.0
 	var a := pg.nv
-	_set_pair(cur, a, p, n, dir, tyre_w, s.k, s.kind, v, cont)
-	_set_pair(cur, a + 2, p, n, dir, tyre_w, s.k, s.kind, v)
+	_set_pair(cur, a, p, n, dir, tyre_w, s, v, cont)
+	_set_pair(cur, a + 2, p, n, dir, tyre_w, s, v)
 	s.head_pos = p; s.head_v = v; s.head_n = n
 	pg.nv += 4
 	_quad(pg, a, a + 2)
@@ -394,20 +505,25 @@ func _quad(pg: Page, a: int, b: int) -> void:
 	pg.idx[i + 3] = a + 1; pg.idx[i + 4] = b; pg.idx[i + 5] = b + 1
 	pg.ni += 6; pg.dirty = true
 
-## The left and right vertex of a strip point (`on` false: intensity 0, a tapered strip end).
-func _set_pair(page: int, i: int, p: Vector3, n: Vector3, dir: Vector3, tyre_w: float, k: float, kind: int, v: float,
-		on := true) -> void:
+## The left and right vertex of a point of strip `s` (its intensity, ground and look now; `on` false: intensity 0, a
+## tapered strip end).
+func _set_pair(page: int, i: int, p: Vector3, n: Vector3, dir: Vector3, tyre_w: float, s: Strip, v: float,
+		on := true, look := true) -> void:
 	var pg := pages[page]
 	var across := n.cross(dir).normalized()
-	var hw := 0.5 * tyre_w * lerpf(WIDTH_MIN, 1.0, k)
-	var inten := lerpf(INTENSITY_MIN, 1.0, k) if on else 0.0
+	var hw := 0.5 * tyre_w * lerpf(WIDTH_MIN, 1.0, s.k)
+	var inten := lerpf(INTENSITY_MIN, 1.0, s.k) if on else 0.0
+	var kind := s.kind; var lw := s.c.w if look else Vector3.ZERO; var lr := s.c.r if look else 0.0
 	for j in 2:
 		var q := i + j
 		pg.pos[q] = p + across * (hw if j == 1 else -hw)
 		pg.nrm[q] = n
 		pg.tan[q * 4] = across.x; pg.tan[q * 4 + 1] = across.y; pg.tan[q * 4 + 2] = across.z; pg.tan[q * 4 + 3] = 1.0
 		pg.uv[q] = Vector2(float(j), v)
-		pg.cus[q * 4] = inten; pg.cus[q * 4 + 1] = float(kind); pg.cus[q * 4 + 2] = clock; pg.cus[q * 4 + 3] = 0.0
+		pg.cus[q * 4] = inten; pg.cus[q * 4 + 2] = clock
+		if look:
+			pg.cus[q * 4 + 1] = float(kind); pg.cus[q * 4 + 3] = 0.0
+			pg.look[q * 4] = lw.x; pg.look[q * 4 + 1] = lw.y; pg.look[q * 4 + 2] = lw.z; pg.look[q * 4 + 3] = lr
 	pg.dirty = true
 
 ## A strip ends: its head tapers to nothing (the mark fades out over its last segment).
@@ -448,9 +564,11 @@ func flush() -> void:
 		a[Mesh.ARRAY_TANGENT] = p.tan.slice(0, p.nv * 4)
 		a[Mesh.ARRAY_TEX_UV] = p.uv.slice(0, p.nv)
 		a[Mesh.ARRAY_CUSTOM0] = p.cus.slice(0, p.nv * 4)
+		a[Mesh.ARRAY_CUSTOM1] = p.look.slice(0, p.nv * 4)
 		a[Mesh.ARRAY_INDEX] = p.idx.slice(0, p.ni)
 		p.mesh.add_surface_from_arrays(Mesh.PRIMITIVE_TRIANGLES, a, [], {},
-				Mesh.ARRAY_CUSTOM_RGBA_FLOAT << Mesh.ARRAY_FORMAT_CUSTOM0_SHIFT)
+				Mesh.ARRAY_CUSTOM_RGBA_FLOAT << Mesh.ARRAY_FORMAT_CUSTOM0_SHIFT |
+				Mesh.ARRAY_CUSTOM_RGBA_FLOAT << Mesh.ARRAY_FORMAT_CUSTOM1_SHIFT)
 
 ## Totals for checks: pages in use, vertices, triangles, live strips.
 func stats() -> Dictionary:
