@@ -666,6 +666,11 @@ static reading, not checked by emulation or in the game.
   terrain texture under it, both from the skid marks' TrackSurfaces lookup (the own snow-texture list and the
   0.25 / 0.35 m lift are gone). Open: no grass / gravel distinction (the lookup's "dirt" covers both; grey dust on
   AL1's green verge), which would need the texture's average colour from the lookup.
+  2026-12-13: snow puffs replaced by snow clumps (3D lumps of packed snow thrown from the rear wheels, crumbling on
+  landing; an optional faint powder veil, off by default); dust reworked into a pale, flat, wide veil close to the
+  ground (half the opacity, lighter, nearly flat light) that scales over-proportionally with the speed. To check in
+  the game: the clumps' landing on AL3's slopes (they land on a plane through the terrain under the wheel), the dust
+  veil from other camera views and on the other tracks' dust colours.
 - [ ] Volumetric smoke layer for dense clouds (FogVolume or raymarching) on the same source data (SmokeSource): a
   standing burnout or a long spin builds a cloud that billboards can only approximate.
 - [ ] Sparks on wall contact (and car-to-car scrapes): particles.gd could take them as another effect; driven by the

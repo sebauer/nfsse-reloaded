@@ -15,9 +15,12 @@ extends SceneTree
 #   tarmac:    AL1 straight from node 150 at 3 m right, 100 km/h, 3 s after 1 s to settle: no source at all
 #   shoulder:  the same drive steered onto the AL1 shoulder from node 160: dust and stones, no snow; dust puffs emitted;
 #              the puffs' base is the drawn terrain under the wheel (TrackSurfaces found a strip for >= 90 % of the
-#              loose-ground wheel frames; the mean |terrain - contact point| is printed)
+#              loose-ground wheel frames; the mean |terrain - contact point| is printed); the same at 30 km/h (held):
+#              dust per shoulder tick under 1/3 of the 100 km/h drive's in puffs and 1/6 in strength (= opacity and
+#              rate of the puffs: dust scales with the speed, almost none when slow)
 #   snow:      AL3: TrackSurfaces finds snow 4.5 m beyond the right verge on > 100 chunks; a drive onto a snow shoulder
-#              sprays snow (no dust), its base on the terrain as above
+#              throws snow clumps (no dust, no stones, no snow puffs: the powder veil is off by default), its base on
+#              the terrain as above
 #   budget:    the shared budget (CarParticles.share_budget) for 8 cars wanting 600 puffs/s each at different LODs: the
 #              total stays within BUDGET_RATE, no car above CAR_RATE x its LOD, a near car gets more than a far one,
 #              a car wanting little gets all of it; a burnout thinned to 1/4 of its rate emits about 1/4 of the puffs
@@ -72,12 +75,15 @@ func _emit(fx: CarParticles, key: String, car: CarModel, road: TrackRoad, frames
 	for i in frames: fx.step(key, _xf(car), null, car, road, DT)
 	return int(fx.emitted(key)[effect]) - n0
 
-func _drive(fx: CarParticles, car: CarModel, road: TrackRoad, seg0: int, sw: int, lat_t: float) -> Dictionary:
+## A drive from node seg0 at v_kmh, steered to lat_t m from the centre line from node sw on; hold: the speed held
+## (throttle by the error), else half throttle.
+func _drive(fx: CarParticles, car: CarModel, road: TrackRoad, seg0: int, sw: int, lat_t: float, v_kmh := 100.0,
+		hold := false) -> Dictionary:
 	car.reset()
 	var s := road.start(seg0, 3.0)
 	var fwd := Vector2(sin(s.heading), cos(s.heading))
 	car.heading = s.heading; car.segment = s.segment; car.pos = s.pos + fwd * 3.0
-	car.place_on_road(); car.vel = fwd * 100.0 / 3.6; car.yaw = 0.0; car.steer = 0.0; car.surface = 0
+	car.place_on_road(); car.vel = fwd * v_kmh / 3.6; car.yaw = 0.0; car.steer = 0.0; car.surface = 0
 	car.prev_pos = car.pos; car.prev_heading = car.heading; car.prev_height = car.height
 	var sums := {"smoke": 0.0, "dust": 0.0, "grit": 0.0, "snow": 0.0, "out": 0, "loose": 0, "found": 0, "dy": 0.0}
 	var key := "drive%d" % seg0
@@ -89,13 +95,13 @@ func _drive(fx: CarParticles, car: CarModel, road: TrackRoad, seg0: int, sw: int
 		var lt := lat_t if car.segment >= sw else 3.0
 		var l := road.lateral(car.segment, car.pos) - lt
 		car.steer = -clampf(he - l * 1.5, -27.0, 27.0)
-		car._tick(0.5, 0.0, 0.0)
+		car._tick(clampf((v_kmh / 3.6 - car.v_long) * 0.5, 0.0, 1.0) if hold else 0.5, 0.0, 0.0)
 		if i < SETTLE: continue                 # the start from the placed state settles first
 		if car.surface != 0: sums.out += 1
 		_rates(fx, car, road, sums)
 		for f in 2: fx.step(key, _xf(car), null, car, road, DT)   # two drawn frames per tick
 	var e1 := fx.emitted(key)
-	for k in ["smoke", "dust", "snow"]: sums["n_" + k] = int(e1[k]) - int(e0.get(k, 0))
+	for k in ["smoke", "dust", "powder", "clumps"]: sums["n_" + k] = int(e1[k]) - int(e0.get(k, 0))
 	fx.end(key)
 	return sums
 
@@ -176,8 +182,14 @@ func _init() -> void:
 	var ok_tar: bool = tar.smoke == 0.0 and tar.dust == 0.0 and tar.grit == 0.0 and tar.snow == 0.0 and tar.n_smoke == 0
 	# AL1 shoulder
 	var sh := _drive(fx, car, al1, 150, 160, 12.5)
-	var ok_sh: bool = sh.out > 0 and sh.dust > 1.0 and sh.grit > 0.5 and sh.snow == 0.0 and sh.n_dust > 20 and sh.n_snow == 0 \
-			and sh.found >= 0.9 * sh.loose and sh.loose > 0
+	var slow := _drive(fx, car, al1, 150, 152, 12.5, 30.0, true)
+	var dust_fast := float(sh.n_dust) / maxf(sh.out, 1)
+	var dust_slow := float(slow.n_dust) / maxf(slow.out, 1)
+	var str_fast := float(sh.dust) / maxf(sh.loose, 1)
+	var str_slow := float(slow.dust) / maxf(slow.loose, 1)
+	var ok_sh: bool = sh.out > 0 and sh.dust > 1.0 and sh.grit > 0.5 and sh.snow == 0.0 and sh.n_dust > 20 \
+			and sh.n_clumps == 0 and sh.n_powder == 0 and sh.found >= 0.9 * sh.loose and sh.loose > 0 \
+			and slow.out > 20 and dust_slow < dust_fast / 3.0 and str_slow < str_fast / 6.0
 	# AL3 snow
 	var al3 := TrackRoad.load_json("res://tracks/AL3/AL3_road.json")
 	fx.load_track(al3)
@@ -198,9 +210,9 @@ func _init() -> void:
 			if not snow_r.has(c + k) or al3.surface_r[(c + k) * 4] == 0: all = false; break
 		if all: seg0 = c * 4; break
 	car.set_track(al3)
-	var sn := _drive(fx, car, al3, seg0, seg0 + 8, al3.verge_r[seg0 + 8] + 4.5) if seg0 >= 0 else {"out": 0, "snow": 0.0, "dust": 0.0, "grit": 0.0, "smoke": 0.0, "n_snow": 0, "loose": 0, "found": 0, "dy": 0.0}
-	var ok_snow: bool = chunks > 100 and sn.out > 0 and sn.snow > 1.0 and sn.dust == 0.0 and sn.grit == 0.0 and sn.n_snow > 20 \
-			and sn.found >= 0.9 * sn.loose and sn.loose > 0
+	var sn := _drive(fx, car, al3, seg0, seg0 + 8, al3.verge_r[seg0 + 8] + 4.5) if seg0 >= 0 else {"out": 0, "snow": 0.0, "dust": 0.0, "grit": 0.0, "smoke": 0.0, "n_dust": 0, "n_powder": 0, "n_clumps": 0, "loose": 0, "found": 0, "dy": 0.0}
+	var ok_snow: bool = chunks > 100 and sn.out > 0 and sn.snow > 1.0 and sn.dust == 0.0 and sn.grit == 0.0 and sn.n_clumps > 20 \
+			and sn.n_powder == 0 and sn.n_dust == 0 and sn.found >= 0.9 * sn.loose and sn.loose > 0
 	# the shared budget: 8 cars at LODs 1 ... 0.08, all wanting the most but one that wants 20 puffs/s
 	var bfx := CarParticles.new()
 	var lods := [1.0, 1.0, 0.8, 0.6, 0.45, 0.33, 0.2, 0.08]
@@ -234,15 +246,17 @@ func _init() -> void:
 		"2 s after %d puffs heat %.2f, 1 s at 5 m/s %d puffs amount %.4f (ratio %.3f); " +
 		"lock %s 140 km/h %d puffs amount %.3f heat f %.2f, 25 km/h %d puffs amount %.4f (ratio %.3f); " +
 		"hard spin %s %.1f deg r %.2f (%.0f W/kg), 20 deg %.2f; crash %s roof %.0f (%d puffs/s) fast %.0f wheels %.0f side %.0f, smok %s; " +
-		"tarmac %s smoke %.1f dust %.1f; shoulder %s %d ticks out, dust %.1f grit %.1f snow %.1f, %d dust puffs, terrain %d of %d (mean dy %.2f m); " +
-		"snow %s %d chunks, from node %d %d ticks out, snow %.1f dust %.1f, %d snow puffs, terrain %d of %d (mean dy %.2f m); " +
+		"tarmac %s smoke %.1f dust %.1f; shoulder %s %d ticks out, dust %.1f grit %.1f snow %.1f, %d dust puffs, terrain %d of %d (mean dy %.2f m), " +
+		"dust per tick out 100 km/h %.2f puffs strength %.2f, 30 km/h %.2f puffs strength %.3f (%d ticks out); " +
+		"snow %s %d chunks, from node %d %d ticks out, snow %.1f dust %.1f, %d clumps, %d powder puffs, terrain %d of %d (mean dy %.2f m); " +
 		"budget %s 8 cars %.0f of %.0f puffs/s, burnout %d puffs/s, at 1/4 %d)") % [
 		"PASS" if ok else "FAIL", ok_slide, slide.smoke, ok_spin, spin.x, spin.y, burn[0], burn[1], burn[2],
 		cool[0], cool[2], light[0], light[1], light[1] / maxf(burn[1], 1e-6),
 		ok_lock, lk[0][1][0], lk[0][1][1], lk[0][1][3], lk[1][1][0], lk[1][1][1], lk[1][1][1] / maxf(lk[0][1][1], 1e-6),
 		ok_hard, hard_deg, hard.y, hard_p, soft.y, ok_crash, roof, n_crash, roof_fast, wheels, side, sp,
 		ok_tar, tar.smoke, tar.dust, ok_sh, sh.out, sh.dust, sh.grit, sh.snow, sh.n_dust, sh.found, sh.loose,
-		sh.dy / maxf(sh.found, 1), ok_snow, chunks, seg0, sn.out, sn.snow, sn.dust, sn.n_snow, sn.found, sn.loose,
+		sh.dy / maxf(sh.found, 1), dust_fast, str_fast, dust_slow, str_slow, slow.out, ok_snow, chunks, seg0, sn.out, sn.snow, sn.dust,
+		sn.n_clumps, sn.n_powder, sn.found, sn.loose,
 		sn.dy / maxf(sn.found, 1), ok_budget, b_sum, CarParticles.BUDGET_RATE,
 		full[0], n_thin])
 	fx.free()

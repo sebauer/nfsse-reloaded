@@ -10,6 +10,10 @@
 // noise eats the puff from its thin parts inwards: alpha where density x noise is above a threshold rising with the
 // age), a fade in at birth and out at the end, soft against the scene (depth fade), faded near the camera (per quad;
 // a quad nearer than near_fade.x is collapsed, no pixels). Fogged by Godot.
+// Per material (particles.gd FX): aspect stretches the quad across / along the screen after its turn (dust: a flat,
+// wide veil; 1, 1 = round), contrast mixes the six-way light with a flat level (flat_light; 1 = as baked, 0 = the same
+// light from every side: fine dust scatters light and has almost no dark side), sky the ambient on the side facing
+// down / up.
 // tint: the effect's colour (per material). COLOR: r sun visibility, a peak opacity. CUSTOM: x angle, y age 0 ... 1,
 // z seed. docs/GRAPHICS.md "Particle effects".
 shader_type spatial;
@@ -35,6 +39,9 @@ uniform float soft_edge = 0.4;
 uniform vec2 near_fade = vec2(0.4, 2.5);
 uniform float sun_gain = 1.0;
 uniform vec2 sky = vec2(0.45, 1.0);
+uniform vec2 aspect = vec2(1.0, 1.0);    // quad width, height x this (after the turn, screen aligned)
+uniform float contrast = 1.0;           // six-way light: 1 as baked, 0 flat_light from every side
+uniform float flat_light = 0.6;         // the flat level (light per unit of coverage, as the maps)
 uniform float vary = 0.06;
 uniform vec3 sun_dir = vec3(0.0, 1.0, 0.0);   // world, towards the sun
 uniform vec3 sun_light = vec3(1.0);           // linear colour x energy
@@ -49,7 +56,8 @@ varying vec3 v_up;       // world up in the quad frame
 void vertex() {
 	mat4 w = mat4(normalize(INV_VIEW_MATRIX[0]), normalize(INV_VIEW_MATRIX[1]), normalize(INV_VIEW_MATRIX[2]), MODEL_MATRIX[3]);
 	float an = INSTANCE_CUSTOM.x;
-	w = w * mat4(vec4(cos(an), -sin(an), 0.0, 0.0), vec4(sin(an), cos(an), 0.0, 0.0), vec4(0.0, 0.0, 1.0, 0.0), vec4(0.0, 0.0, 0.0, 1.0));
+	w = w * mat4(vec4(aspect.x, 0.0, 0.0, 0.0), vec4(0.0, aspect.y, 0.0, 0.0), vec4(0.0, 0.0, 1.0, 0.0), vec4(0.0, 0.0, 0.0, 1.0))
+			* mat4(vec4(cos(an), -sin(an), 0.0, 0.0), vec4(sin(an), cos(an), 0.0, 0.0), vec4(0.0, 0.0, 1.0, 0.0), vec4(0.0, 0.0, 0.0, 1.0));
 	float sc = length(MODEL_MATRIX[0].xyz);
 	// the quad lies parallel to the view plane: every pixel has the depth of its centre
 	float dist = -(VIEW_MATRIX * vec4(MODEL_MATRIX[3].xyz, 1.0)).z;
@@ -110,7 +118,7 @@ void fragment() {
 	vec3 neg = b.rgb * b.rgb;
 	float vb = 1.0 + vary * (2.0 * fract(v_seed * 31.7) - 1.0);
 	vec3 alb = clamp(tint * vb, vec3(0.0), vec3(1.0));
-	vec3 light = sun_light * (sixway(v_sun, pos, neg) * sun_gain * COLOR.r)
-			+ ambient * clamp(mix(sky.x, sky.y, sixway(v_up, pos, neg)), 0.0, 1.0);
+	vec3 light = sun_light * (mix(flat_light, sixway(v_sun, pos, neg), contrast) * sun_gain * COLOR.r)
+			+ ambient * clamp(mix(sky.x, sky.y, mix(flat_light, sixway(v_up, pos, neg), contrast)), 0.0, 1.0);
 	ALBEDO = alb * light;
 }

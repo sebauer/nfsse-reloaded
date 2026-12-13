@@ -1008,11 +1008,12 @@ tunnels, night, cockpit view, crash smoke, AL3 snow.
 - **Renderer** (`particles.gd`, `CarParticles`, one node in main.gd, `fx`): called after each body is placed like the
   skid marks (`draw(key, transform, mesh, car, road)`; player key `"player"`, opponents `Opponent.skid_key`). It turns
   the sources into particles and keeps each car's tyre heat (`SmokeSource.Heat`, `fx.heats`): one shared
-  `GPUParticles3D` per effect (smoke, dust, snow, crash) for all cars, each with its own draw material (colour,
-  erosion), `emitting` off, every puff placed by `emit_particle` (position, velocity, colour, custom; Forward+ /
-  Mobile only). main.gd hands it the scene's sun and environment (`fx.sun`, `fx.env`) for the lighting.
-  Motion in `fx/puff_process.gdshader`, drawing in `fx/puff.gdshader`. The stones stay as before: per rear wheel a
-  time-based `GPUParticles3D` with a `ParticleProcessMaterial` and an own 16 px stone sprite.
+  `GPUParticles3D` per puff effect (smoke, dust, powder, crash) for all cars, each with its own draw material
+  (colour, erosion, shape, light), `emitting` off, every puff placed by `emit_particle` (position, velocity, colour,
+  custom; Forward+ / Mobile only). main.gd hands it the scene's sun and environment (`fx.sun`, `fx.env`) for the
+  lighting. Motion in `fx/puff_process.gdshader`, drawing in `fx/puff.gdshader`. The stones stay as before: per rear
+  wheel a time-based `GPUParticles3D` with a `ParticleProcessMaterial` and an own 16 px stone sprite. The snow clumps
+  (below) have one more shared `GPUParticles3D` of small 3D meshes, moved by `fx/clump_process.gdshader`.
 
 ### What makes smoke (SmokeSource)
 
@@ -1044,21 +1045,24 @@ tunnels, night, cockpit view, crash smoke, AL3 snow.
   brake from 140 km/h heavy smoke building up, from 25 km/h none; a light launch (≈ 9 m/s of slip for 1.5 s) a brief
   thin haze.
 - **Dust and stones:** a rear wheel whose contact point lies beyond the verge of the car's node on a side with a
-  shoulder surface (`surface_l` / `surface_r` ≠ 0, as `CarModel._road_edges`, per wheel). Dust = speed share
-  (`DUST_V_MIN` 2 ... `DUST_V_FULL` 35 m/s) + `DUST_SLIDE_BOOST` 0.5 × slide share; stones from `GRIT_V_MIN` 6 to
+  shoulder surface (`surface_l` / `surface_r` ≠ 0, as `CarModel._road_edges`, per wheel). Dust = (speed share
+  (`DUST_V_MIN` 4 ... `DUST_V_FULL` 30 m/s))^`DUST_POW` 1.5 + `DUST_SLIDE_BOOST` 0.5 × slide share: over-proportional,
+  so almost nothing when slow (30 km/h: 0.03) and a trail when fast (100 km/h: 0.65); stones from `GRIT_V_MIN` 6 to
   `GRIT_V_FULL` 40 m/s. Dust colour per track (`DUST_COLORS`: TR1 / TR5 rust, TR6 pale sand, CL* dry earth, else grey).
-- **Snow spray** instead of dust and stones where the ground under the wheel is snow. The surface table has no snow
+- **Snow clumps** instead of dust and stones where the ground under the wheel is snow. The surface table has no snow
   entry (AL3's shoulder entries are a low-grip gravel, toolkit docs/EXE.md "Surface table"), so snow is read from the
   drawn ground: the skid marks' `TrackSurfaces.lookup` (track_surfaces.gd, see "Skid marks": the TRI terrain strip
   under the rear wheel's contact point and its texture's colour class) says snow. Every other class on a loose
   shoulder (dirt, and also a hard-looking texture such as TR3's grey shoulder: the game's surface value says loose
   ground) gives dust and stones; the lookup has no grass / gravel distinction (both "dirt"), so the dust colour stays
-  per track. Rate as dust with `SNOW_V_MIN` 2 / `SNOW_V_FULL` 20 m/s.
+  per track. Strength linear in the speed (`SNOW_V_MIN` 3 ... `SNOW_V_FULL` 30 m/s) + the slide boost as dust; the
+  renderer emits by ground distance, so the clumps per second grow with the speed squared. Roadside snow is packed:
+  no snow dust (the snow puffs of 2026-12-12 ... 13 are gone, decided by the owner 2026-12-13).
 - **Where the puffs start** (the source's `base`): on a shoulder the DRAWN ground under the rear wheel, the height of
   that terrain strip from the same lookup (the terrain beside the road lies off the physics plane the wheel rides on:
   on the AL1 shoulder about 0.1 m on average, measured by `verify/particles.gd`); no strip found (no glb, a transparent
-  strip, beyond the terrain) the contact point + `NO_TERRAIN_LIFT` 0.25 m. Dust, snow and the stone emitters start
-  `lift` 0.1 m above it (half a start puff lies in the ground and is faded by the depth fade). On the road the contact
+  strip, beyond the terrain) the contact point + `NO_TERRAIN_LIFT` 0.25 m. Dust (0.08 m), the stone emitters (0.1 m)
+  and the snow clumps (0.12 m) start a little above it (half a start puff lies in the ground and is faded by the depth fade). On the road the contact
   point (the drawn road strips are the physics planes; tyre smoke keeps `lift` 0.15 m). Until 2026-12-13 snow came
   from an own list of snow textures on the strip right beside the road and dust / snow were lifted 0.25 / 0.35 m
   above the contact point instead.
@@ -1072,7 +1076,7 @@ tunnels, night, cockpit view, crash smoke, AL3 snow.
 ### Emission by slip distance
 
 Per wheel and effect the renderer sums the distance the tyre surface slid over the road this frame (|slip| × dt;
-dust and snow: the ground speed × dt) and emits one puff every `spacing` m of it (smoke 0.15 m), carried over between
+dust and powder: the ground speed × dt) and emits one puff every `spacing` m of it (smoke 0.07 m), carried over between
 frames. Each puff is placed where it was due along the contact point's path of this frame (lerp of last and this
 frame's contact point) and pre-aged by the rest of the frame. So the plume has no gaps at any speed, and a standing
 burnout (contact point still, slip 20 m/s) emits up to 2 × 20 / 0.07 = 571 puffs per second and builds a dense cloud
@@ -1081,10 +1085,51 @@ from many fine puffs.
 would show as separate blobs), the opacity × lerp(`SMOKE_ALPHA` 0.15, 1, s), the size (birth and end) × lerp(`SMOKE_SIZE`
 0.8, 1.15, s) (per puff in CUSTOM.w, read by fx/puff_process.gdshader); below `SMOKE_EPS` 0.01 no puffs at all. Crash
 smoke is emitted by time (`CRASH_RATE` 22 per s). A puff starts with `inherit` of the contact point's velocity, a push
-along the slip (`push` × slip, at most `push_max`; dust and snow: thrown backwards by the ground speed), `up` m/s
-upwards and a little random (± 0.1 m/s, `jitter` m in place); then it relaxes towards its drift (the shared `WIND`
+along the slip (`push` × slip, at most `push_max`; dust and powder: thrown backwards by the ground speed), `up` m/s
+upwards and a little random (± `spread`, default 0.1 m/s, `jitter` m in place); then it relaxes towards its drift (the shared `WIND`
 plus its rise) at the rate `drag` (1/s), so the push is gone in about 1 / drag s. No turbulence, no random spread.
-Pools: smoke 8192, dust 3072, snow 2048, crash 1024 particles (GPU buffers, processed and depth-sorted every frame).
+**Dust by strength** s: the spacing is divided by lerp(`DUST_RATE` 0.25, 1, s), the opacity × lerp(`DUST_ALPHA` 0.25,
+1, s) (with `DUST_POW` above: at 30 km/h about a quarter of the puffs per shoulder tick of 100 km/h, each at about
+a quarter of the opacity). Pools: smoke 8192, dust 3072, powder 512, crash 1024 particles (GPU buffers, processed and
+depth-sorted every frame).
+
+### Dust veil
+
+Fine dust from a gravel / dirt shoulder is drawn as a pale, low veil, not as smoke (the owner, 2026-12-13: half the
+opacity, lighter, flat and wide, close to the ground, dispersing fast, scaling with the speed):
+- **Pale:** peak opacity `alpha` 0.12 per puff (was 0.19), × the strength factor above; the tint is the track's dust
+  colour lifted towards white by `DUST_LIGHTEN` 0.3.
+- **Light without a dark side:** the dust material flattens the six-way light (`FX.dust.contrast` 0.25: three
+  quarters of the light come from the flat level `flat` 0.9 from every side, a quarter from the baked six-way maps)
+  and lifts the sky ambient underneath (`sky` 0.85 / 1); fine dust scatters light, so it shows no smoke-like shading.
+- **Flat and wide:** the quad is stretched across the screen and squashed in height after its turn (`aspect` 1.5 ×
+  0.55, fx/puff.gdshader `aspect`): an ellipse lying over the ground; start velocity mostly sideways (`spread`
+  1.2 m/s random), `up` 0.15 m/s, no rise, `lift` 0.08 m.
+- **Dispersing fast:** life 1.5 s, strong erosion (0.14 → 0.86), drag 2.5 /s; `inherit` 0.5 of the wheel's velocity
+  (it is dragged a little in the car's wake, so the start of the trail stays in the chase view a moment longer).
+- The stones are unchanged.
+
+### Snow clumps
+
+Packed snow on a snow shoulder (AL3) throws up small lumps instead of powder:
+- **Emission** (`_emit_clumps`): per rear wheel by ground distance, one clump every `CLUMP_SPACING` 0.1 m / strength /
+  LOD (no puff budget: the meshes are cheap), at the base's path of the frame (`CLUMP_LIFT` 0.12 m up,
+  `CLUMP_BACK` 0.35 m back), pre-aged like the puffs. Start velocity: `CLUMP_INHERIT` 0.6 of the contact point's
+  velocity, plus thrown backwards and up at `CLUMP_SPEED` 2.5 ... 6 m/s × lerp(0.6, 1, strength) and `CLUMP_ELEV`
+  15 ... 50° above the ground, ± `CLUMP_SPREAD` 1.5 m/s sideways. Size `CLUMP_SIZE` 5 ... 14 cm × lerp(0.8, 1, strength).
+- **Motion** (`fx/clump_process.gdshader`): gravity, air drag `CLUMP_DRAG` 0.4 /s, tumbling about a random axis
+  (`CLUMP_TUMBLE` 3 ... 12 rad/s). Each clump carries the GROUND PLANE of its emission (through the base, the body's
+  up as its normal: CUSTOM.x the plane's height at x = z = 0, COLOR.rg its slopes); when its lower side reaches it,
+  it **lands**: it stops after a short slide, stops turning and **crumbles** within `CLUMP_CRUMBLE` 0.22 s (squashed
+  flat, spread to 1.6 ×, then gone) instead of lying around. At most `CLUMP_LIFE` 2 s (over a drop). The plane is
+  the drawn terrain under the wheel tilted like the car; where the terrain behind bends away, a clump crumbles a
+  little above it or inside it (both short).
+- **Look:** one mesh for all: an icosphere subdivided once (80 faces) with its vertices pushed in and out by noise,
+  flat normals per face; per clump a random size per axis (± 45 / 50 / 45 %, one axis × 0.75: flattish chunks) and
+  turn. Opaque, lit by the scene (`CLUMP_COLOR` (0.86, 0.88, 0.92), roughness 0.9), no shadow. Pool `CLUMP_POOL` 1024.
+- **Powder veil** (optional, `SNOW_POWDER`, default **off**; `fx.snow_powder` at runtime): a very faint (`alpha`
+  0.06), very short (0.45 s) flat puff at the tyre above `POWDER_V` 25 m/s ground speed, as the dust veil's light.
+- Check (`verify/particles.gd`, "snow"): clumps thrown, no snow puffs, no dust, no stones on AL3's snow shoulder.
 
 ### Budget and LOD
 
@@ -1160,7 +1205,9 @@ smoke). The sky ambient: the maps lit from world up give `SKY.y` (1), from below
 scene (depth fade over `SOFT_EDGE` 0.4 m), faded near the camera (`NEAR_FADE` 0.4 ... 2.5 m: no puff on the
 windscreen in the cockpit view; the quad is parallel to the view plane, so the fade is per quad, and a quad nearer
 than 0.4 m is collapsed in vertex() and costs no pixels), fogged by Godot. Colour per effect (material uniform
-`tint`): tyre smoke a light, slightly bluish grey, dust the track's dust colour, snow white, crash smoke dark grey. The skid marks are drawn
+`tint`): tyre smoke a light, slightly bluish grey, dust the track's dust colour lightened, powder white, crash smoke
+dark grey. Per material also `aspect` (quad width / height after the turn), `contrast` and `flat_light` (six-way
+light against a flat level) and `sky`: all neutral (1, 1; 1; the shared `SKY`) but for dust and powder. The skid marks are drawn
 before every other transparent thing (`render_priority` −10, see "Skid marks"), so smoke lies over them.
 
 ### Knobs
@@ -1175,21 +1222,29 @@ before every other transparent thing (`render_priority` −10, see "Skid marks")
 | `HEAT_COOL` | 3 s | tyre cooling time constant (none during a slip at `HEAT_REF`) |
 | `HEAT_COLD` | 0.3 | smoke factor of a cold tyre (1 hot) |
 | `HEAT_EASE` | 0.5 | a hot tyre smokes from `POWER_MIN` × (1 − this × heat) |
-| `DUST_V_MIN` / `DUST_V_FULL`, `DUST_SLIDE_BOOST`, `DUST_SLIDE_FULL` | 2 / 35 m/s, 0.5, 150 | dust strength |
-| `GRIT_V_MIN` / `GRIT_V_FULL`, `SNOW_V_MIN` / `SNOW_V_FULL` | 6 / 40, 2 / 20 m/s | stones, snow strength |
+| `DUST_V_MIN` / `DUST_V_FULL`, `DUST_POW`, `DUST_SLIDE_BOOST`, `DUST_SLIDE_FULL` | 4 / 30 m/s, 1.5, 0.5, 150 | dust strength (speed share^`DUST_POW` + slide) |
+| `GRIT_V_MIN` / `GRIT_V_FULL`, `SNOW_V_MIN` / `SNOW_V_FULL` | 6 / 40, 3 / 30 m/s | stones, snow clump strength |
 | `CRASH_V`, `CRASH_UPRIGHT`, `CRASH_FALLBACK` | 8 m/s, 0.7, (0, 0.8, 0.28) | crash smoke condition, smoke point without `smok` |
 | `DUST_DEFAULT`, `DUST_COLORS` | grey; TR1/TR5, TR6, CL | dust colour per track |
 | `NO_TERRAIN_LIFT` | 0.25 m | puff base above the contact point on a shoulder without a terrain strip found |
-| particles.gd `FX.<effect>.spacing` | smoke 0.07, dust 0.2, snow 0.35 m | slip / ground distance per puff |
-| `FX.<effect>.life` | smoke 4.2, dust 1.9, snow 1.6, crash 4.5 s | life (× 1 ± 0.2) |
-| `FX.<effect>.size`, `grow_pow` | smoke 1.1 → 5.5 m, 0.5; dust 0.65 → 3, 0.55; snow 0.8 → 3.2, 0.5; crash 1.2 → 6, 0.6 | quad size at birth / end, growth curve |
-| `FX.<effect>.drag`, `rise` | smoke 4 /s, 0.15 m/s; dust 3.5, 0; snow 3.5, 0; crash 1.5, 1.3 | air drag, rise (× 1 ± `RISE_VARY` 0.7) |
-| `FX.<effect>.inherit`, `push`, `push_max`, `up` | smoke 0.15, 0.12, 2 m/s, 0.2 m/s; dust 0.2, 0.08, 2.5, 0.5; snow 0.25, 0.1, 3, 1.6; crash 0, 0, 0, 0.8 | start velocity |
-| `FX.<effect>.alpha` | smoke 0.22, dust 0.19, snow 0.4, crash 0.45 | peak opacity of one puff |
-| `FX.<effect>.lift`, `back`, `jitter` | smoke 0.15, 0, 0.12 m; dust 0.1, 0.3, 0.12 m; snow 0.1, 0.3, 0.12 m | start offset from the base |
-| `FX.<effect>.erode` | smoke 0.08 → 0.66, dust 0.1 → 0.78, snow / crash 0.06 → 0.62 | erosion threshold at birth / end |
-| `FX.<effect>.color` | smoke (0.80, 0.82, 0.86), snow (0.95, 0.97, 1), crash (0.30, 0.29, 0.28) | colour (dust: per track) |
-| `FX.<effect>.pool` | 8192 / 3072 / 2048 / 1024 | particles of the shared emitter |
+| particles.gd `FX.<effect>.spacing` | smoke 0.07, dust 0.2, powder 0.5 m | slip / ground distance per puff |
+| `FX.<effect>.life` | smoke 4.2, dust 1.5, powder 0.45, crash 4.5 s | life (× 1 ± 0.2) |
+| `FX.<effect>.size`, `grow_pow` | smoke 1.1 → 5.5 m, 0.5; dust 0.8 → 3.6, 0.5; powder 0.35 → 1.3, 0.5; crash 1.2 → 6, 0.6 | quad size at birth / end, growth curve |
+| `FX.<effect>.drag`, `rise` | smoke 4 /s, 0.15 m/s; dust 2.5, 0; powder 5, 0; crash 1.5, 1.3 | air drag, rise (× 1 ± `RISE_VARY` 0.7) |
+| `FX.<effect>.inherit`, `push`, `push_max`, `up` | smoke 0.15, 0.12, 2 m/s, 0.2 m/s; dust 0.5, 0.04, 1.5, 0.15; powder 0.3, 0.05, 1.5, 0.3; crash 0, 0, 0, 0.8 | start velocity |
+| `FX.<effect>.spread` | dust 1.2 m/s, else 0.1 | random sideways start speed |
+| `FX.<effect>.alpha` | smoke 0.22, dust 0.12, powder 0.06, crash 0.45 | peak opacity of one puff |
+| `FX.<effect>.lift`, `back`, `jitter` | smoke 0.15, 0, 0.12 m; dust 0.08, 0.3, 0.15 m; powder 0.08, 0.25, 0.08 m | start offset from the base |
+| `FX.<effect>.erode` | smoke 0.08 → 0.66, dust 0.14 → 0.86, powder 0.15 → 0.85, crash 0.06 → 0.62 | erosion threshold at birth / end |
+| `FX.<effect>.aspect`, `contrast`, `flat`, `sky` | dust 1.5 × 0.55, 0.25, 0.9, 0.85 / 1; powder 1.3 × 0.6, 0.25, 0.9, 0.85 / 1; else 1 × 1, 1, -, `SKY` | puff shape (width × height), six-way light against a flat level, ambient |
+| `FX.<effect>.color` | smoke (0.80, 0.82, 0.86), powder (0.95, 0.97, 1), crash (0.30, 0.29, 0.28) | colour (dust: per track) |
+| `FX.<effect>.pool` | 8192 / 3072 / 512 / 1024 | particles of the shared emitter |
+| `DUST_RATE`, `DUST_ALPHA`, `DUST_LIGHTEN` | 0.25 ... 1, 0.25 ... 1, 0.3 | dust emission share and opacity by strength, tint towards white |
+| `SNOW_POWDER`, `POWDER_V` | off, 25 m/s | optional powder veil at the tyre, from this ground speed |
+| `CLUMP_SPACING`, `CLUMP_POOL`, `CLUMP_LIFE`, `CLUMP_CRUMBLE` | 0.1 m, 1024, 2 s, 0.22 s | snow clumps: ground distance per clump at full strength, pool, life, crumbling |
+| `CLUMP_SIZE`, `CLUMP_COLOR` | 5 ... 14 cm, (0.86, 0.88, 0.92) | clump size, colour |
+| `CLUMP_SPEED`, `CLUMP_ELEV`, `CLUMP_SPREAD`, `CLUMP_INHERIT` | 2.5 ... 6 m/s, 15 ... 50°, 1.5 m/s, 0.6 | clump throw |
+| `CLUMP_LIFT`, `CLUMP_BACK`, `CLUMP_DRAG`, `CLUMP_TUMBLE` | 0.12 m, 0.35 m, 0.4 /s, 3 ... 12 rad/s | clump start offset, air drag, tumbling |
 | `CRASH_RATE` | 22 /s | crash smoke puffs per second |
 | `WIND`, `SPIN`, `SIZE_VARY`, `RISE_VARY` | (0.5, 0, 0.25) m/s, 0.3 rad/s, 0.3, 0.7 | shared wind, spin, per-puff variation |
 | `CAR_RATE`, `BUDGET_RATE` | 600 /s, 8192 / 4.2 s | puffs per second per car (× LOD), of all cars together |
@@ -1217,11 +1272,15 @@ Godot --write-movie clips/burnout.avi --fixed-fps 60 --path . -- --track=AL1 --n
 Godot --write-movie clips/brake.avi   --fixed-fps 60 --path . -- --track=AL1 --nopanel --seg=600 --speed=140 --brake --clip=330
 Godot --write-movie clips/spin.avi    --fixed-fps 60 --path . -- --track=AL1 --nopanel --seg=600 --speed=100 --steer=1 --handbrake=25 --steerticks=45 --clip=330
 Godot --write-movie clips/dust.avi    --fixed-fps 60 --path . -- --track=AL1 --nopanel --nodebug --seg=150 --speed=100 --steer=-0.5 --steerticks=10 --clip=330
+Godot --write-movie clips/dustfast.avi --fixed-fps 60 --path . -- --track=AL1 --nopanel --nodebug --seg=150 --speed=130 --shotgo=1 --steer=-0.5 --steerticks=10 --clip=330
+Godot --write-movie clips/snow.avi    --fixed-fps 60 --path . -- --track=AL3 --nopanel --nodebug --seg=36 --speed=100 --steer=-0.5 --steerticks=10 --clip=330
 Godot --write-movie clips/field.avi   --fixed-fps 60 --path . -- --track=AL1 --nopanel --nodebug --field --race --launch=150 --clip=650
-ffmpeg -i clips/burnout.avi -an -vf scale=1280:720 -c:v libx264 -pix_fmt yuv420p -crf 23 clips/burnout.mp4
+ffmpeg -i clips/burnout.avi -an -vf "scale=1280:720:in_range=pc:out_range=tv,format=yuv420p" -c:v libx264 -crf 23 clips/burnout.mp4
 ```
 
-(`field`: the whole field's race start from the back of the grid, green light at frame 300; cut with
+(`dustfast`: `--shotgo=1` keeps full throttle, about 110 km/h onto the shoulder, then 85 km/h on the gravel; without
+it the car coasts after 1 s. The movie writer's AVI is full-range MJPEG: without `in_range=pc:out_range=tv` the
+MP4 comes out as yuvj420p. `field`: the whole field's race start from the back of the grid, green light at frame 300; cut with
 `ffmpeg -ss 4.6 ... -t 6`.) main.gd options: `--clip=<n>` a scripted run like `--shot` (with `--seg`, `--speed`, `--brake`, `--steer`) that quits
 at drawn frame n without a picture; `--launch=<tick>` starts in N at full throttle and shifts up at that physics tick
 (30 = from about 6000 rpm: 3.3 s of wheelspin with the Viper; without `--seg` the player starts on his grid place
@@ -1250,6 +1309,11 @@ opacity 0.25 → 0.22, erosion end 0.62 → 0.66), a full burnout about as dense
 half as opaque (0.38 → 0.19), smaller (1 → 4.5 m to 0.65 → 3 m), lower (up 1.2 → 0.5 m/s, rise 0.1 → 0, lift
 0.35 → 0.25 m), shorter (2.6 → 1.9 s), more eroded (end 0.78), from more puffs (spacing 0.3 → 0.2 m). The friction
 power × heat model is unchanged. Videos `workspaces/smoke/clips3/` (burnout, dust on the AL1 shoulder, field start).
+
+Reworked 2026-12-13 (the owner: roadside snow is packed, no snow dust; dust too smoke-like): AL3 throws irregular
+white clumps from the rear wheels that tumble, fall and crumble on the snow (many at 90 km/h, a few at 40 km/h as the
+car slows on the snow); the AL1 dust is a pale, flat, wide veil low behind the car, visible at 110 km/h, faint at
+85 km/h, almost nothing when slow. Videos `workspaces/smoke/clips5/` (dustfast as `dust.mp4`, snow).
 
 ### Performance
 

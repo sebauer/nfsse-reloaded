@@ -1,6 +1,6 @@
 ## Smoke SOURCES of every car (Reloaded only): where, how strongly and with which slip a car makes tyre smoke, dust,
-## stones, snow spray or crash smoke this frame. Pure functions of the ported state (CarModel is read, never changed),
-## no drawing: the renderer (particles.gd, CarParticles: billboard particles) turns these sources into particles, and
+## stones, snow clumps or crash smoke this frame. Pure functions of the ported state (CarModel is read, never changed),
+## no drawing: the renderer (particles.gd, CarParticles: billboard puffs, stone sprites, snow clump meshes) turns these sources into particles, and
 ## a later volumetric renderer can read the same data. docs/GRAPHICS.md "Particle effects".
 ##
 ## Per wheel (wheel_sources): the contact point on the drawn body (the skid marks' SkidMarks.wheels), the world
@@ -18,7 +18,8 @@
 ##   (TrackRoad verge_l / verge_r, surface_l / surface_r, the same test as CarModel._road_edges, per wheel); snow
 ##   where the drawn terrain strip under the wheel is snow (TrackSurfaces.lookup, the skid marks' search: class of the
 ##   strip's texture), else dust and stones (dirt, and also a hard-looking strip: the game's shoulder surface says
-##   loose ground). By the speed (+ the slide amount for dust and snow). A wheel on the shoulder never smokes.
+##   loose ground). By the speed (+ the slide amount for dust and snow; dust over-proportional, DUST_POW: almost none
+##   when slow). A wheel on the shoulder never smokes.
 ## - base: where its puffs start: on the shoulder the DRAWN ground under the wheel (the terrain strip's height from
 ##   the same lookup; the terrain beside the road lies up to some decimetres off the physics plane the wheel rides
 ##   on), without a terrain strip there the contact point + NO_TERRAIN_LIFT; on the road the contact point (the drawn
@@ -46,14 +47,15 @@ const HEAT_COOL := 3.0           # s: cooling time constant (x 1 - min(P / HEAT_
 const HEAT_COLD := 0.3           # smoke x this on a cold tyre, x 1 on a hot one (lerp by the heat)
 const HEAT_EASE := 0.5           # a hot tyre smokes from POWER_MIN x (1 - this x heat)
 # loose ground (rear wheels on a shoulder)
-const DUST_V_MIN := 2.0          # m/s: none below ...
-const DUST_V_FULL := 35.0        # ... full strength here
+const DUST_V_MIN := 4.0          # m/s: none below ...
+const DUST_V_FULL := 30.0        # ... full strength here ...
+const DUST_POW := 1.5            # ... along (speed share)^this (> 1: almost nothing when slow, a trail when fast)
 const DUST_SLIDE_BOOST := 0.5    # added at the full slide amount (sliding over the gravel throws more)
 const DUST_SLIDE_FULL := 150.0   # slide amount for the full boost (skids from CarModel.SKID_MIN = 60; 150 = the top)
 const GRIT_V_MIN := 6.0          # stones from this speed on ...
 const GRIT_V_FULL := 40.0        # ... full at this one
-const SNOW_V_MIN := 2.0
-const SNOW_V_FULL := 20.0
+const SNOW_V_MIN := 3.0          # snow clumps (packed snow, no dust): none below ...
+const SNOW_V_FULL := 30.0        # ... full strength here (linear; the renderer emits by distance: count per s ~ v^2)
 # crash smoke
 const CRASH_V := 8.0             # m/s: |v.x| + |v.y| + |v.z| of the crash body below this (0x1d7a1, 0x80000)
 const CRASH_UPRIGHT := 0.7       # body up . world up above this = on its wheels: no smoke
@@ -153,7 +155,8 @@ class Heat:
 
 ## The sources of one car's wheels this frame: [{key, front, pos (world contact point), up, fwd (world unit vectors of
 ## the drawn body), slip (world m/s, the tyre surface against the road), power (W/kg, the axle's friction power, 0
-## outside the smoke gate), heat (0 ... 1, the axle's tyre heat), smoke, dust, grit, snow (strengths 0 ... 1), ground
+## outside the smoke gate), heat (0 ... 1, the axle's tyre heat), smoke, dust, grit, snow (strengths 0 ... 1; snow =
+## snow clumps), ground
 ## (m/s, the car's speed over the ground), base (world point the puffs start from: see above), surface (the
 ## TrackSurfaces class under a shoulder wheel, -1 elsewhere or none found)}]. `t` the drawn body, `mesh` its CarMesh
 ## (null: the box's axles), `road` null = the test ground (tyre smoke only), `surf` the track's TrackSurfaces (null:
@@ -203,7 +206,8 @@ static func wheel_sources(car: CarModel, road: TrackRoad, t: Transform3D, mesh: 
 		if k == TrackSurfaces.SNOW:
 			r.snow = clampf((v - SNOW_V_MIN) / (SNOW_V_FULL - SNOW_V_MIN) + DUST_SLIDE_BOOST * slide_k, 0.0, 1.0)
 		else:
-			r.dust = clampf((v - DUST_V_MIN) / (DUST_V_FULL - DUST_V_MIN) + DUST_SLIDE_BOOST * slide_k, 0.0, 1.0)
+			var vk := clampf((v - DUST_V_MIN) / (DUST_V_FULL - DUST_V_MIN), 0.0, 1.0)
+			r.dust = clampf(pow(vk, DUST_POW) + DUST_SLIDE_BOOST * slide_k, 0.0, 1.0)
 			r.grit = clampf((v - GRIT_V_MIN) / (GRIT_V_FULL - GRIT_V_MIN), 0.0, 1.0)
 	return out
 
