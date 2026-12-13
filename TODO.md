@@ -94,7 +94,8 @@ static reading, not checked by emulation or in the game.
   debug call `0x78c30` (only active with `[0x174f8]` = 4, never written) are not ported.
 - [x] Car-to-car collisions (2026-12-07, `car_collision.gd`, docs/PORT_STATUS.md "Car-to-car collisions"): Reloaded's
   own (not the game's `0x1c878` / `0x2afb8`, see toolkit docs/EXE.md "Car-to-car collisions"), player and opponent
-  alike; check `verify/car_collision.gd`. Open points under "AI opponents" below. Traffic, police: **missing**.
+  alike; check `verify/car_collision.gd`. Open points under "AI opponents" below. Traffic: Reloaded's own (below,
+  docs/TRAFFIC.md); police: **missing**.
 - [x] FIXED 2026-12-03 (`_roll_pull` now wraps the node heading step; verify/phantom_drive.gd shows 0 roll-pull ticks, laps faster; to be confirmed by the author in the game; the cause text below is kept for the record). Phantom collision on Rusty Springs (TR1) and TR2-TR4 (the author, 2026-12-03): shortly before the first arch ahead of the
   last right-hand bend, on the inside of the bend, something rams the car. It is not the track walls (barrier
   distance). Suspects: a prop/sign hit box (`prop_hit.gd`, props hit 3 on the AL1 drive; check TR1 separately) or a roadside object
@@ -146,7 +147,24 @@ static reading, not checked by emulation or in the game.
   From the sound port (2026-12-03): a prop/sign hit plays slot 33 and does not move the car, the crash mode plays
   its impact sound, a type-0 wall above 6 m/s across plays slot 35. A silent sideways push is therefore the wall
   branch `0x40461` at a wall with fence type ≠ 0 (or below 6 m/s across), which is silent in the game too.
-- [ ] Own traffic AI (the author, 2026-12-03): road traffic gets its own AI instead of a port of the game's. The
+- [ ] Own traffic AI (the author, 2026-12-03). Stages 1 + 2 DONE 2026-12-13 on branch `traffic` (`traffic.gd`,
+  `traffic_car.gd`, docs/TRAFFIC.md, check `verify/traffic.gd`): window around the player, exponential gaps, both
+  directions, all lanes incl. splits / merges, speed limit array (curvature + the TRI cruise value), IDM following,
+  MOBIL lane changes, passes on the oncoming lane (sight, oncoming gap, abort), going round wrecks and standing cars,
+  horn, reactions to the player's horn and the new flash key (L / LB), wrecks via the crash body, hard cars in the
+  racecraft, drawn with the 12 traffic models. To be checked in the game by the owner. Open:
+  - stage 3: lights (head / tail / brake lights, indicators, hazard lights, headlight flash: the state is kept in
+    `TrafficCar`), 3D wheels (rolling; today CarMesh's static tyres), engine sound (the Supra bank OSUPMB lower-pitched
+    and quieter, owner's choice), material maps for the traffic models;
+  - stage 4: speed limits from the speed-limit sign props (overwrite `Traffic.limit`, `rebuild_limits()`);
+  - police (own design);
+  - the racers still hit traffic now and then (AL1 flow at 3 / km: about 10 contacts in 200 s; full field AL1 / CL1
+    with 4 / km: 15 ... 19 wrecks per race, and past the finish the parked racers in the lanes collide with traffic):
+    late side switches at high closing speed when the AI's tracking lags its path; to be discussed (racecraft);
+  - passes on 1 + 1 roads are rare with dense oncoming traffic (500 ... 900 m of clear road needed), by design;
+  - **assumed**: CY roads (0 left lanes) carry one lane per direction; the TRI byte 1 is the "legal" speed; the
+    traffic cars' masses; the horn kind (TRAFFCO 65 / 67 / 69).
+  Original note: road traffic gets its own AI instead of a port of the game's. The
   original behaves very oddly, but one trait is wanted and must stay: traffic cars overtake each other now and
   then, even on roads with only one lane per direction (including using the oncoming lane when it is free).
   Wanted: cleaner driving (stay in lane, smooth speed and steering, brake for the car ahead, no jerks or
@@ -504,7 +522,8 @@ static reading, not checked by emulation or in the game.
   crash-mode impacts from its own tick flags, the player's slots; a one-shot pool); every opponent of the full field
   has its own set (2026-12-11); main's 5e7c3de distance tuning ("carry further with distance", made for the old
   `opponent_sound.gd`) carried over to the opponents' voices (2026-12-11, docs/SOUND.md "Opponents' distance law").
-  Open: tune by ear in the game (docs/SOUND.md section 6, the Opponent sliders); traffic.
+  Open: tune by ear in the game (docs/SOUND.md section 6, the Opponent sliders); traffic: its horns play since
+  2026-12-13 (TRAFFCO 65 / 67 / 69, docs/TRAFFIC.md), its engines in stage 3 (OSUPMB lower-pitched and quieter).
 - [ ] Sound of the bonus car TRAFC is rendered very oddly (the author, 2026-12-04; the bonus car, NOT the traffic vehicles): check how its engine sound is played (BNK/bank, pitch, volume, rpm mapping, slots/voices) against the EXE and the other cars, and fix.
 - [x] AL3: the sound for driving through the snow at the roadside is missing (the author, 2026-12-07). Cause: the AL3
   branch of `0x3f364` never writes the traction flag of surface entry 2 (all snow nodes use it); the table is BSS, so

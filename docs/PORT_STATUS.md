@@ -367,7 +367,7 @@ Approximated or missing:
   20 log10(h / 127 × v / 127) dB (h = the slot header's volume), i.e. as linear amplitude like the old port assumed;
   how loud the game's mixer really made it is not confirmed.
 - Godot resamples with its own filter; the game's mixer ran at the sound card's rate, so the tone differs.
-- No traffic or police; car-to-car crash sounds see "Car-to-car collisions". ABS silences the tyres of a braking axle on every 4th tick (slide amount 0), as in the game.
+- No police; road traffic is Reloaded's own (docs/TRAFFIC.md), not the game's; car-to-car crash sounds see "Car-to-car collisions". ABS silences the tyres of a braking axle on every 4th tick (slide amount 0), as in the game.
   With the police the siren is missing too, and its tunnel variant (slots 98 / 100 of `NFS_FMmb`, `0x800a0`).
 
 ## Steering
@@ -561,7 +561,7 @@ Simplified or missing:
   (Reloaded's own: place, car, total time, gap to the winner, best lap on circuits; cars still racing as running, filled
   in when they finish; Enter / Escape close it, so do Cancel Race and R). The game's results screens and records
   (menus) are not ported.
-- Not ported: downforce, traffic, car-to-car crashes (documented in toolkit/docs/EXE.md).
+- Not ported: downforce, the game's traffic (Reloaded has its own, docs/TRAFFIC.md), car-to-car crashes (documented in toolkit/docs/EXE.md).
 - Start grid from the EXE (2026-12-07, toolkit docs/EXE.md "Start grid", Head To Head; `TrackRoad.grid_node` /
   `grid_lateral`): player (slot 7, `CarModel.reset`, `START_NODE` 20) and opponent (slot 6, `Opponent.grid`) side by
   side at node 20, lane width w = whole metres of node 10's right verge / its right lanes; player +w/2, opponent

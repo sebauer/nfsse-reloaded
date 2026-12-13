@@ -492,7 +492,11 @@ back (the tactics' `_let_go` ends a path through `rc_jump`) and `STUCK_BLOCKED` 
    decisions 1.4 ms each (more cars in reach than with one), 2.5 per tick, 3.5 ms per tick for all, 6.2 ... 6.5 ms per
    tick with physics and collisions. Not judged yet: whether the plans make a difference in the outcomes (no A/B run
    against the prediction alone), and the CPU budget (13 ms per drawn frame at 60 FPS is too much; see TODO.md).
-6. **Traffic and oncoming cars** (hard kind, `keep_lane`). Police after that.
+6. **Traffic and oncoming cars** (hard kind, `keep_lane`). Police after that. *First form built 2026-12-13*
+   (docs/TRAFFIC.md "Racecraft"): `Kind.TRAFFIC` predicted at its road lateral and speed (oncoming: negative speed), a
+   path in it beside it or meeting it between two model steps is impossible, the follow speed when the nose touches it;
+   no new constant. `keep_lane` (the AI keeping to its own lane) is not built; open: the AIs still hit traffic now and
+   then (late side switches at high closing speed), see TODO.md.
 
 **Tests.** Checks assert outcomes only (passed within x s, contacts, shoulder ticks, time lost against the same run
 alone, number of plan changes), never internal state or a constant.
