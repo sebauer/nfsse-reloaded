@@ -671,6 +671,10 @@ static reading, not checked by emulation or in the game.
   ground (half the opacity, lighter, nearly flat light) that scales over-proportionally with the speed. To check in
   the game: the clumps' landing on AL3's slopes (they land on a plane through the terrain under the wheel), the dust
   veil from other camera views and on the other tracks' dust colours.
+  2026-12-13 (clips7): dust clouds from just behind the rear wheels, thrown outward and up with less of the car's
+  speed (the own car no longer veiled in the chase view), an own soft noise texture instead of the smoke flipbook,
+  half the opacity; snow clumps 4 ... 10 cm, 1.5 x as many. Open: in the far chase view at 90 km/h little dust is
+  seen (it falls behind the camera within about half a second); the cloud shows from behind (`--trailcam`).
 - [ ] Volumetric smoke layer for dense clouds (FogVolume or raymarching) on the same source data (SmokeSource): a
   standing burnout or a long spin builds a cloud that billboards can only approximate.
 - [ ] Sparks on wall contact (and car-to-car scrapes): particles.gd could take them as another effect; driven by the

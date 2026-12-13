@@ -47,6 +47,10 @@ var bench: Array = []        # --fxbench=<from>,<to> (with --clip; vsync off): p
                             # at tick `to` (the field start: --track=AL1 --field --race --launch=150 --clip=100000
                             # --fxbench=145,265, docs/GRAPHICS.md "Performance")
 var bench_ticks := Vector2i(-1, -1)
+var trail_cam := 0.0          # --trailcam=<s>: the camera of a car following the player's path s seconds behind (its far
+                            # chase view: the player's drawn pose of then, GAME_CAMS mode 3 offset; clips of the dust
+                            # cloud seen from behind, as when following an opponent; docs/GRAPHICS.md "Dust clouds")
+var trail_hist: Array = []   # [body transform] per drawn frame for --trailcam
 var shot_go := 0             # --shotgo=<n>: with --seg and --shot, brake until drawn frame n, then full throttle straight on (race screenshots)
 var flat_root: Node3D        # the flat test ground and its layout
 var track_root: Node3D       # the loaded track: glb model and debug lines (null on the test ground)
@@ -392,6 +396,7 @@ func _ready() -> void:
 		if a.begins_with("--shotframe="): shot_at = int(a.substr(12))
 		if a.begins_with("--release="): shot_release = int(a.substr(10))
 		if a.begins_with("--shotgo="): shot_go = int(a.substr(9))
+		if a.begins_with("--trailcam="): trail_cam = float(a.substr(11))
 		if a.begins_with("--clip="): shot_clip = int(a.substr(7)); shot_frames = 0; car.start_in_gear = true; car.reset()
 		if a.begins_with("--steerticks="): shot_steer_ticks = int(a.substr(13))
 		if a.begins_with("--handbrake="): shot_handbrake = int(a.substr(12))
@@ -2237,6 +2242,7 @@ func _process(dt: float) -> void:
 	if road != null and road.knocked != prop_drawn: _draw_props()
 	_animate_props()
 	_update_camera(dt, rh)
+	if trail_cam > 0.0: _trail_camera(dt)
 	_place_listener(dt)
 	track_overlaps.update(cam_seg)                        # after the camera: main view, mirror, look back
 	scene_light.sun_softness()                              # after the camera (SceneLight.SUN_SOFT_REF_M)
@@ -2332,6 +2338,19 @@ func _bench_report() -> void:
 		for b in bench.slice(k, k + 30): a += Vector3(b[0], b[2], b[4]); n += 1
 		line += " %.1f/%d/%.1f" % [a.x / n, int(a.y / n), a.z / n]
 	print(line)
+
+## --trailcam: the camera where a follower's far chase camera would be, driving the player's drawn path trail_cam s
+## later (the player's body pose of then, the mode 3 offset turned by its heading, looking along it). Before the
+## history is long enough: the oldest pose.
+func _trail_camera(dt: float) -> void:
+	trail_hist.append(body.transform)
+	var n := maxi(int(round(trail_cam / maxf(dt, 1e-3))), 1)
+	if trail_hist.size() > n + 1: trail_hist = trail_hist.slice(trail_hist.size() - n - 1)
+	var t: Transform3D = trail_hist[0]
+	var f := t.basis.z; f.y = 0.0; f = f.normalized()
+	var off: Vector3 = GAME_CAMS[3][1]
+	cam.position = t.origin + f * off.z + Vector3(0, off.y, 0)
+	cam.basis = Basis.looking_at(f, Vector3.UP)
 
 ## Camera of the selected view: the game's modes 0 ... 3 as read from the EXE (0x136b0; see the consts at the
 ## top and toolkit/docs/EXE.md "Camera" / "Cockpit view"), or the old Reloaded camera. Also what goes with the view:

@@ -21,8 +21,11 @@
 ## the emission (spacing / SMOKE_RATE), the opacity (SMOKE_ALPHA) and the size (SMOKE_SIZE) of every puff.
 ## Dust by its strength (SmokeSource: over-proportional in the speed, x the track's dryness) sets the emission
 ## (DUST_RATE) and opacity (DUST_ALPHA): almost nothing when slow, a big airy cloud when fast (rally): few large, very
-## transparent puffs that rise in the car's wake to 2 ... 4 m, grow to 6 ... 10 m and hang for about 5 s, with a flat,
-## light six-way light (FX contrast, sky; DUST_LIGHTEN); faded early near the camera (FX near_size).
+## transparent puffs from just behind the rear wheel, with half the car's speed or so (FX inherit), thrown OUTWARD
+## (away from the car's centre line, FX out) and up, growing from 1 m to about 10 m, rising and hanging for about 5 s;
+## young puffs small and faded in (FX fade_in), so the car itself is never veiled; drawn with their own soft noise
+## texture (_dust_texture, FX soft_tex) instead of the smoke flipbook, lit flat (DUST_LIGHTEN); faded early near the
+## camera (FX near_size).
 ## The stones are thrown by time per wheel from their own GPUParticles3D (ParticleProcessMaterial), as before.
 ## Snow clumps: one shared GPUParticles3D of small irregular 3D lumps (own mesh, lit), emitted by ground distance like
 ## the puffs (CLUMP_SPACING / strength: the count per second grows with the speed squared), thrown backwards and up,
@@ -42,16 +45,18 @@ const PUFF_SOURCE := {"smoke": "smoke", "dust": "dust", "powder": "snow"}   # wh
 # shared emitter); optional for the look (fx/puff.gdshader): aspect (quad width, height x this; default 1, 1),
 # contrast (six-way light, 1 = as baked, 0 = flat; default 1), flat (the flat light level), sky (ambient down / up;
 # default SKY), soft (m, depth fade against the scene; default SOFT_EDGE), near_size (the camera fade starts this x the
-# quad side further out: a big puff fades before it wraps the camera; default 0)
+# quad side further out: a big puff fades before it wraps the camera; default 0), fade_in (s; default FADE.x), out (m/s,
+# dust: thrown OUTWARD from the car, away from its centre line, x 0.5 ... 1.5 per puff; default 0) and out_off (m, the
+# start moved outward by this), soft_tex (dust: the own soft noise texture instead of the smoke flipbook; default off)
 const FX := {
 	"smoke": {"spacing": 0.07, "life": 4.2, "size": Vector2(1.1, 5.5), "grow_pow": 0.5, "drag": 4.0, "rise": 0.15,
 		"inherit": 0.15, "push": 0.12, "push_max": 2.0, "up": 0.2, "alpha": 0.22, "lift": 0.15, "back": 0.0,
 		"jitter": 0.12, "erode": Vector2(0.08, 0.66), "color": Color(0.80, 0.82, 0.86), "pool": 8192},
-	"dust": {"spacing": 0.8, "life": 5.0, "size": Vector2(2.5, 10.0), "grow_pow": 0.35, "drag": 0.45, "rise": 0.1,
-		"inherit": 0.9, "push": 0.03, "push_max": 1.0, "up": 2.0, "spread": 2.0, "alpha": 0.1, "lift": 0.3,
-		"back": 0.5, "jitter": 0.4, "erode": Vector2(0.05, 0.6), "color": Color(0.74, 0.72, 0.68), "pool": 2048,
-		"aspect": Vector2(1.2, 0.9), "contrast": 0.15, "flat": 0.95, "sky": Vector2(0.9, 1.0), "soft": 0.8,
-		"near_size": 0.3},
+	"dust": {"spacing": 0.8, "life": 5.0, "size": Vector2(1.0, 10.0), "grow_pow": 0.6, "drag": 0.45, "rise": 0.25,
+		"inherit": 0.65, "push": 0.0, "push_max": 1.0, "up": 3.0, "spread": 0.6, "out": 2.5, "out_off": 0.6,
+		"alpha": 0.05, "lift": 0.3, "back": 0.7, "jitter": 0.3, "erode": Vector2(0.04, 0.5),
+		"color": Color(0.74, 0.72, 0.68), "pool": 2048, "aspect": Vector2(1.2, 0.9), "contrast": 0.0, "flat": 0.95,
+		"sky": Vector2(0.9, 1.0), "soft": 0.8, "near_size": 0.15, "fade_in": 0.15, "soft_tex": true},
 	"powder": {"spacing": 0.5, "life": 0.45, "size": Vector2(0.35, 1.3), "grow_pow": 0.5, "drag": 5.0, "rise": 0.0,
 		"inherit": 0.3, "push": 0.05, "push_max": 1.5, "up": 0.3, "alpha": 0.06, "lift": 0.08, "back": 0.25,
 		"jitter": 0.08, "erode": Vector2(0.15, 0.85), "color": Color(0.95, 0.97, 1.0), "pool": 512,
@@ -87,11 +92,11 @@ const DUST_LIGHTEN := 0.45       # dust tint = the track's dust colour towards w
 # snow: clumps (packed snow); the powder veil only with SNOW_POWDER (default off) above POWDER_V
 const SNOW_POWDER := false       # a very faint, very short powder veil at the tyre at high speed (FX.powder)
 const POWDER_V := 25.0           # m/s ground speed from which the powder veil is emitted (with SNOW_POWDER)
-const CLUMP_SPACING := 0.2       # m of ground distance per clump and rear wheel at full strength (/ strength / LOD)
+const CLUMP_SPACING := 0.13      # m of ground distance per clump and rear wheel at full strength (/ strength / LOD)
 const CLUMP_POOL := 1024
 const CLUMP_LIFE := 2.0          # s at most (in the air); crumbled within CLUMP_CRUMBLE after the landing
 const CLUMP_CRUMBLE := 0.22
-const CLUMP_SIZE := Vector2(0.03, 0.08)  # m, size (diameter) range, x lerp(0.8, 1, strength)
+const CLUMP_SIZE := Vector2(0.04, 0.10)  # m, size (diameter) range, x lerp(0.8, 1, strength)
 const CLUMP_SPEED := Vector2(2.5, 6.0)   # m/s thrown backwards and up (relative to the wheel), x lerp(0.6, 1, strength)
 const CLUMP_ELEV := Vector2(15.0, 50.0)  # deg above the ground, random
 const CLUMP_SPREAD := 1.5        # m/s, random sideways
@@ -119,6 +124,17 @@ const SKY := Vector2(0.45, 1.0)  # sky ambient on the side facing down / up
 const NEAR_FADE := Vector2(0.4, 2.5)     # m from the camera: invisible (not drawn) at x, full at y (cockpit)
 const SOFT_EDGE := 0.4           # m, depth fade where a puff meets the road, the terrain or a car
 const NOISE_SIZE := 256          # px, the erosion noise (R fbm body, G finer detail)
+# dust's own texture (FX soft_tex; fx/puff.gdshader soft_mode): a soft round body x a high-resolution, low-frequency
+# seamless noise (no billows), mipmapped and linearly filtered, so a 10 m quad never looks lumpy or pixelated
+const DUST_TEX_SIZE := 512       # px, seamless
+const DUST_TEX_FREQ := 0.006     # FastNoiseLite frequency (per px: about 3 shapes across the texture) ...
+const DUST_TEX_OCT := 4          # ... fbm octaves, each x DUST_TEX_GAIN in amplitude (low: soft, little grain)
+const DUST_TEX_GAIN := 0.42
+const DUST_SCALE := 0.45         # texture repeats per quad side (< 1: only large, slow shapes on one puff)
+const DUST_MOD := Vector2(0.35, 1.45)    # body x mix(x, y, noise) before the erosion
+const DUST_EDGE := 0.35          # width of the eroded edge (wide: a soft dissolve, no hard rims)
+const DUST_FINE := 0.12          # fine grain from the erosion noise's detail channel (x 1 +- this)
+const DUST_SHADE := 0.12         # top of a puff x 1 + this, bottom x 1 - this (in world up)
 # stones (per rear wheel on a gravel shoulder; thrown by time, ParticleProcessMaterial)
 const GRIT_AMOUNT := 20
 const GRIT_LIFE := 0.9
@@ -390,10 +406,15 @@ func _emit_path(c: Dictionary, r: Dictionary, k: String, d: float, sp: float, al
 	var sk := size_k * (lerpf(SMOKE_SIZE.x, SMOKE_SIZE.y, strength) if k == "smoke" else 1.0)
 	var fwd: Vector3 = r.fwd
 	var up: Vector3 = r.up
+	# outward: across the car, away from its centre line on this wheel's side (dust billows out beside the car)
+	var out := Vector3.ZERO
+	if float(fx.get("out", 0.0)) > 0.0:
+		var side := up.cross(fwd).normalized()
+		out = side if side.dot((r.pos as Vector3) - (c.pos as Vector3)) >= 0.0 else -side
 	while acc >= sp and n < 64:
 		acc -= sp
 		var f := clampf(1.0 - acc / d, 0.0, 1.0)         # where along this frame's path the puff is due
-		_puff(k, c, p0.lerp(p1, f), v0, fwd, up, ak, (1.0 - f) * dt, sk)
+		_puff(k, c, p0.lerp(p1, f), v0, fwd, up, ak, (1.0 - f) * dt, sk, out)
 		n += 1
 	ws.acc[k] = acc / sp
 	return n
@@ -401,13 +422,14 @@ func _emit_path(c: Dictionary, r: Dictionary, k: String, d: float, sp: float, al
 ## One puff of effect `k` at `pos` (a wheel source's base or `smok`) with velocity `vel` (+ the effect's start upwards),
 ## `age` s old already, `size_k` x the effect's size.
 func _puff(k: String, c: Dictionary, pos: Vector3, vel: Vector3, fwd: Vector3, up: Vector3, alpha_k: float, age: float,
-		size_k := 1.0) -> void:
+		size_k := 1.0, out := Vector3.ZERO) -> void:
 	var fx: Dictionary = FX[k]
 	var jit: float = fx.jitter
 	var j := Vector3(_rng.randf_range(-jit, jit), _rng.randf_range(-0.3 * jit, 0.3 * jit), _rng.randf_range(-jit, jit))
 	var sp: float = fx.get("spread", 0.1)
 	var v := vel + up * float(fx.up) + Vector3(_rng.randf_range(-sp, sp), 0, _rng.randf_range(-sp, sp))
-	var p := pos + up * float(fx.lift) - fwd * float(fx.back) + j + v * age
+	if out != Vector3.ZERO: v += out * float(fx.get("out", 0.0)) * _rng.randf_range(0.5, 1.5)
+	var p := pos + up * float(fx.lift) - fwd * float(fx.back) + out * float(fx.get("out_off", 0.0)) + j + v * age
 	var col := Color(float(c.vis), 0.0, 0.0, clampf(float(fx.alpha) * alpha_k, 0.0, 1.0))
 	var custom := Color(_rng.randf() * TAU, age / float(fx.life), _rng.randf(), size_k)
 	(emitters[k] as GPUParticles3D).emit_particle(Transform3D(Basis(), p), v, col, custom, _FLAGS)
@@ -542,7 +564,7 @@ static func _draw_material(fx: Dictionary, noise: Texture2D) -> ShaderMaterial:
 	m.set_shader_parameter("noise_tex", noise)
 	m.set_shader_parameter("tint", fx.color)
 	m.set_shader_parameter("flip_first", FLIP_FIRST)
-	m.set_shader_parameter("fade_in", FADE.x / float(fx.life))
+	m.set_shader_parameter("fade_in", float(fx.get("fade_in", FADE.x)) / float(fx.life))
 	m.set_shader_parameter("fade_out", FADE.y)
 	m.set_shader_parameter("erode", fx.erode)
 	m.set_shader_parameter("erode_pow", ERODE_POW)
@@ -556,7 +578,29 @@ static func _draw_material(fx: Dictionary, noise: Texture2D) -> ShaderMaterial:
 	m.set_shader_parameter("near_fade", NEAR_FADE)
 	m.set_shader_parameter("soft_edge", fx.get("soft", SOFT_EDGE))
 	m.set_shader_parameter("near_size", fx.get("near_size", 0.0))
+	if fx.get("soft_tex", false):
+		m.set_shader_parameter("soft_mode", true)
+		m.set_shader_parameter("soft_tex", _dust_texture())
+		m.set_shader_parameter("soft_scale", DUST_SCALE)
+		m.set_shader_parameter("soft_mod", DUST_MOD)
+		m.set_shader_parameter("soft_edge_w", DUST_EDGE)
+		m.set_shader_parameter("soft_fine", DUST_FINE)
+		m.set_shader_parameter("soft_shade", DUST_SHADE)
 	return m
+
+## Dust's own texture (DUST_TEX_SIZE px, seamless, one channel): a low-frequency fbm simplex noise with few, weak
+## octaves (large soft shapes, a little grain, no billows), normalised to 0 ... 1, mipmapped (linear filtering in the
+## shader). Built once.
+static var _dust_tex: ImageTexture
+static func _dust_texture() -> ImageTexture:
+	if _dust_tex != null: return _dust_tex
+	var n := FastNoiseLite.new(); n.seed = 23; n.noise_type = FastNoiseLite.TYPE_SIMPLEX_SMOOTH
+	n.frequency = DUST_TEX_FREQ; n.fractal_type = FastNoiseLite.FRACTAL_FBM; n.fractal_octaves = DUST_TEX_OCT
+	n.fractal_gain = DUST_TEX_GAIN
+	var img := n.get_seamless_image(DUST_TEX_SIZE, DUST_TEX_SIZE, false, false, 0.1, true)
+	img.generate_mipmaps()
+	_dust_tex = ImageTexture.create_from_image(img)
+	return _dust_tex
 
 ## Own seamless erosion noise (NOISE_SIZE px): R fbm simplex (5 octaves, the body), G finer fbm (detail).
 static func _noise_texture() -> ImageTexture:
