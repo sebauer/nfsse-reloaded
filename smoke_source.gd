@@ -19,7 +19,7 @@
 ##   where the drawn terrain strip under the wheel is snow (TrackSurfaces.lookup, the skid marks' search: class of the
 ##   strip's texture), else dust and stones (dirt, and also a hard-looking strip: the game's shoulder surface says
 ##   loose ground). By the speed (+ the slide amount for dust and snow; dust over-proportional, DUST_POW: almost none
-##   when slow). A wheel on the shoulder never smokes.
+##   when slow; dust x the track's dryness, DUST_TRACKS). A wheel on the shoulder never smokes.
 ## - base: where its puffs start: on the shoulder the DRAWN ground under the wheel (the terrain strip's height from
 ##   the same lookup; the terrain beside the road lies up to some decimetres off the physics plane the wheel rides
 ##   on), without a terrain strip there the contact point + NO_TERRAIN_LIFT; on the road the contact point (the drawn
@@ -61,22 +61,36 @@ const CRASH_V := 8.0             # m/s: |v.x| + |v.y| + |v.z| of the crash body 
 const CRASH_UPRIGHT := 0.7       # body up . world up above this = on its wheels: no smoke
 const CRASH_FALLBACK := Vector3(0.0, 0.8, 0.28)   # without `smok`: x 0, y share of the model height, z share of the
                                                   # length ahead of the centre (the engine bay)
-# per track (full name first, then the two-letter prefix): dust colour; default grey
+# per track (full name first, then the two-letter prefix): [dust colour, DRYNESS]; default DUST_DEFAULT, DRY_DEFAULT.
+# The dryness (0 ... 1) scales the dust strength (so its rate and opacity): a dry desert shoulder throws big clouds, a
+# damp alpine meadow / earth shoulder little (docs/GRAPHICS.md "Dust clouds", dryness table).
 const DUST_DEFAULT := Color(0.74, 0.72, 0.68)
-const DUST_COLORS := {
-	"TR1": Color(0.78, 0.50, 0.30), "TR5": Color(0.78, 0.50, 0.30),    # rusty desert sand
-	"TR6": Color(0.80, 0.70, 0.55),                                     # pale sand
-	"CL": Color(0.66, 0.60, 0.47),                                      # dry grass and earth
+const DRY_DEFAULT := 0.6         # the rest (city, the other circuits): dry gravel and earth, no desert
+const DUST_TRACKS := {
+	"TR1": [Color(0.78, 0.50, 0.30), 1.0], "TR5": [Color(0.78, 0.50, 0.30), 1.0],   # rusty desert sand: full
+	"TR6": [Color(0.80, 0.70, 0.55), 1.0],                                          # pale desert sand: full
+	"CL": [Color(0.66, 0.60, 0.47), 0.6],                                           # dry grass and earth by the sea
+	"AL": [DUST_DEFAULT, 0.45],                     # alpine: damp earth and meadow beside the road, little dust
 }
 const NO_TERRAIN_LIFT := 0.25   # m: base above the contact point on a shoulder without a terrain strip found (no glb,
                                  # a transparent strip, beyond the terrain; the terrain is usually above the plane)
 
-## Dust colour of a track (DUST_COLORS: full name, then the prefix; else DUST_DEFAULT).
-static func dust_for(track: String) -> Color:
+## The DUST_TRACKS entry of a track (full name, then the prefix; else []).
+static func _dust_entry(track: String) -> Array:
 	var t := track.to_upper()
-	if DUST_COLORS.has(t): return DUST_COLORS[t]
-	if t.length() >= 2 and DUST_COLORS.has(t.substr(0, 2)): return DUST_COLORS[t.substr(0, 2)]
-	return DUST_DEFAULT
+	if DUST_TRACKS.has(t): return DUST_TRACKS[t]
+	if t.length() >= 2 and DUST_TRACKS.has(t.substr(0, 2)): return DUST_TRACKS[t.substr(0, 2)]
+	return []
+
+## Dust colour of a track (DUST_TRACKS: full name, then the prefix; else DUST_DEFAULT).
+static func dust_for(track: String) -> Color:
+	var e := _dust_entry(track)
+	return e[0] if not e.is_empty() else DUST_DEFAULT
+
+## Dryness of a track's shoulders, 0 ... 1 (DUST_TRACKS; else DRY_DEFAULT): x the dust strength.
+static func dust_dry(track: String) -> float:
+	var e := _dust_entry(track)
+	return float(e[1]) if not e.is_empty() else DRY_DEFAULT
 
 ## Lateral speed of an axle's contact (m/s, car frame, positive = left): v_lat plus the yaw part at the physics' arm
 ## (wheelbase / 2, as the axle demand 0x40d65), + at the front, - at the rear.
@@ -174,6 +188,7 @@ static func wheel_sources(car: CarModel, road: TrackRoad, t: Transform3D, mesh: 
 	var fwd := Vector3(sin(h), 0.0, cos(h))         # CarModel's frame (vel = fwd * v_long + left * v_lat)
 	var left := Vector3(cos(h), 0.0, -sin(h))
 	var hs: Array = heat.axle if heat != null else [0.0, 0.0]
+	var dry := dust_dry(road.track_name) if road != null else DRY_DEFAULT
 	var pw := [axle_power(car, true), axle_power(car, false)] if ground else [0.0, 0.0]
 	var smoke := [smoke_strength(pw[0], hs[0]), smoke_strength(pw[1], hs[1])]
 	var slip := [Vector3.ZERO, Vector3.ZERO]
@@ -207,7 +222,7 @@ static func wheel_sources(car: CarModel, road: TrackRoad, t: Transform3D, mesh: 
 			r.snow = clampf((v - SNOW_V_MIN) / (SNOW_V_FULL - SNOW_V_MIN) + DUST_SLIDE_BOOST * slide_k, 0.0, 1.0)
 		else:
 			var vk := clampf((v - DUST_V_MIN) / (DUST_V_FULL - DUST_V_MIN), 0.0, 1.0)
-			r.dust = clampf(pow(vk, DUST_POW) + DUST_SLIDE_BOOST * slide_k, 0.0, 1.0)
+			r.dust = clampf(pow(vk, DUST_POW) + DUST_SLIDE_BOOST * slide_k, 0.0, 1.0) * dry
 			r.grit = clampf((v - GRIT_V_MIN) / (GRIT_V_FULL - GRIT_V_MIN), 0.0, 1.0)
 	return out
 

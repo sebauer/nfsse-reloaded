@@ -1,5 +1,5 @@
 ## Particle RENDERER of every car's smoke sources (Reloaded only; NFS SE draws only the view car's crash smoke): tyre
-## smoke and a dust veil from the wheels, crash smoke from the CFM point `smok`, small stones on a gravel shoulder,
+## smoke and dust clouds from the wheels, crash smoke from the CFM point `smok`, small stones on a gravel shoulder,
 ## snow clumps on a snow shoulder (3D lumps that crumble on landing; packed snow makes no dust, an optional faint
 ## powder veil, SNOW_POWDER, is off by default). What smokes, where and how strongly comes from SmokeSource (smoke_source.gd, pure, reads the car); this
 ## node only turns it into particles. docs/GRAPHICS.md "Particle effects".
@@ -19,13 +19,15 @@
 ## larger and more opaque (LOD_SIZE_MAX, ALPHA_COMP), so a thinned plume keeps its look.
 ## Tyre smoke: its strength (SmokeSource: friction power x tyre heat; the heat state per car is kept here, HEATS) sets
 ## the emission (spacing / SMOKE_RATE), the opacity (SMOKE_ALPHA) and the size (SMOKE_SIZE) of every puff.
-## Dust by its strength (SmokeSource: over-proportional in the speed) sets the emission (DUST_RATE) and opacity
-## (DUST_ALPHA): almost nothing when slow, a thin long veil when fast; flat wide puffs (FX aspect) with a flat, light
-## six-way light (FX contrast, sky; DUST_LIGHTEN).
+## Dust by its strength (SmokeSource: over-proportional in the speed, x the track's dryness) sets the emission
+## (DUST_RATE) and opacity (DUST_ALPHA): almost nothing when slow, a big airy cloud when fast (rally): few large, very
+## transparent puffs that rise in the car's wake to 2 ... 4 m, grow to 6 ... 10 m and hang for about 5 s, with a flat,
+## light six-way light (FX contrast, sky; DUST_LIGHTEN); faded early near the camera (FX near_size).
 ## The stones are thrown by time per wheel from their own GPUParticles3D (ParticleProcessMaterial), as before.
 ## Snow clumps: one shared GPUParticles3D of small irregular 3D lumps (own mesh, lit), emitted by ground distance like
 ## the puffs (CLUMP_SPACING / strength: the count per second grows with the speed squared), thrown backwards and up,
-## falling with gravity and crumbling on the ground plane (fx/clump_process.gdshader).
+## falling with gravity and crumbling on the ground (fx/clump_process.gdshader): the drawn terrain at the clump's OWN
+## predicted landing point (_clump_ground: its flight solved on the CPU at the emission, TrackSurfaces.lookup there).
 class_name CarParticles
 extends Node3D
 
@@ -39,15 +41,17 @@ const PUFF_SOURCE := {"smoke": "smoke", "dust": "dust", "powder": "snow"}   # wh
 # (m, random offset of the start), erode (erosion threshold at birth / at the end), colour, pool (particles of the
 # shared emitter); optional for the look (fx/puff.gdshader): aspect (quad width, height x this; default 1, 1),
 # contrast (six-way light, 1 = as baked, 0 = flat; default 1), flat (the flat light level), sky (ambient down / up;
-# default SKY)
+# default SKY), soft (m, depth fade against the scene; default SOFT_EDGE), near_size (the camera fade starts this x the
+# quad side further out: a big puff fades before it wraps the camera; default 0)
 const FX := {
 	"smoke": {"spacing": 0.07, "life": 4.2, "size": Vector2(1.1, 5.5), "grow_pow": 0.5, "drag": 4.0, "rise": 0.15,
 		"inherit": 0.15, "push": 0.12, "push_max": 2.0, "up": 0.2, "alpha": 0.22, "lift": 0.15, "back": 0.0,
 		"jitter": 0.12, "erode": Vector2(0.08, 0.66), "color": Color(0.80, 0.82, 0.86), "pool": 8192},
-	"dust": {"spacing": 0.2, "life": 1.5, "size": Vector2(0.8, 3.6), "grow_pow": 0.5, "drag": 2.5, "rise": 0.0,
-		"inherit": 0.5, "push": 0.04, "push_max": 1.5, "up": 0.15, "spread": 1.2, "alpha": 0.12, "lift": 0.08,
-		"back": 0.3, "jitter": 0.15, "erode": Vector2(0.14, 0.86), "color": Color(0.74, 0.72, 0.68), "pool": 3072,
-		"aspect": Vector2(1.5, 0.55), "contrast": 0.25, "flat": 0.9, "sky": Vector2(0.85, 1.0)},
+	"dust": {"spacing": 0.8, "life": 5.0, "size": Vector2(2.5, 10.0), "grow_pow": 0.35, "drag": 0.45, "rise": 0.1,
+		"inherit": 0.9, "push": 0.03, "push_max": 1.0, "up": 2.0, "spread": 2.0, "alpha": 0.1, "lift": 0.3,
+		"back": 0.5, "jitter": 0.4, "erode": Vector2(0.05, 0.6), "color": Color(0.74, 0.72, 0.68), "pool": 2048,
+		"aspect": Vector2(1.2, 0.9), "contrast": 0.15, "flat": 0.95, "sky": Vector2(0.9, 1.0), "soft": 0.8,
+		"near_size": 0.3},
 	"powder": {"spacing": 0.5, "life": 0.45, "size": Vector2(0.35, 1.3), "grow_pow": 0.5, "drag": 5.0, "rise": 0.0,
 		"inherit": 0.3, "push": 0.05, "push_max": 1.5, "up": 0.3, "alpha": 0.06, "lift": 0.08, "back": 0.25,
 		"jitter": 0.08, "erode": Vector2(0.15, 0.85), "color": Color(0.95, 0.97, 1.0), "pool": 512,
@@ -76,17 +80,18 @@ const SMOKE_ALPHA := Vector2(0.15, 1.0)  # x the peak opacity (weak smoke: a thi
 const SMOKE_SIZE := Vector2(0.8, 1.15)   # x the size (birth and end)
 const SMOKE_EPS := 0.01           # tyre smoke weaker than this emits nothing (puffs that would not show)
 # dust by its strength s (SmokeSource: (speed share)^DUST_POW + slide): lerp(x, y, s)
-const DUST_RATE := Vector2(0.25, 1.0)    # emission share (the spacing is divided by it)
+const DUST_RATE := Vector2(0.15, 1.0)    # emission share (the spacing is divided by it)
+const DUST_EPS := 0.02           # dust weaker than this emits nothing (big puffs that would not show; slow driving)
 const DUST_ALPHA := Vector2(0.25, 1.0)    # x the peak opacity
-const DUST_LIGHTEN := 0.3        # dust tint = the track's dust colour towards white by this (fine dust looks light)
+const DUST_LIGHTEN := 0.45       # dust tint = the track's dust colour towards white by this (fine dust looks light)
 # snow: clumps (packed snow); the powder veil only with SNOW_POWDER (default off) above POWDER_V
 const SNOW_POWDER := false       # a very faint, very short powder veil at the tyre at high speed (FX.powder)
 const POWDER_V := 25.0           # m/s ground speed from which the powder veil is emitted (with SNOW_POWDER)
-const CLUMP_SPACING := 0.1       # m of ground distance per clump and rear wheel at full strength (/ strength / LOD)
+const CLUMP_SPACING := 0.2       # m of ground distance per clump and rear wheel at full strength (/ strength / LOD)
 const CLUMP_POOL := 1024
 const CLUMP_LIFE := 2.0          # s at most (in the air); crumbled within CLUMP_CRUMBLE after the landing
 const CLUMP_CRUMBLE := 0.22
-const CLUMP_SIZE := Vector2(0.05, 0.14)  # m, size (diameter) range, x lerp(0.8, 1, strength)
+const CLUMP_SIZE := Vector2(0.03, 0.08)  # m, size (diameter) range, x lerp(0.8, 1, strength)
 const CLUMP_SPEED := Vector2(2.5, 6.0)   # m/s thrown backwards and up (relative to the wheel), x lerp(0.6, 1, strength)
 const CLUMP_ELEV := Vector2(15.0, 50.0)  # deg above the ground, random
 const CLUMP_SPREAD := 1.5        # m/s, random sideways
@@ -95,7 +100,9 @@ const CLUMP_LIFT := 0.12         # m above the base (the drawn terrain under the
 const CLUMP_BACK := 0.35         # m behind it
 const CLUMP_DRAG := 0.4          # 1/s air drag
 const CLUMP_TUMBLE := Vector2(3.0, 12.0) # rad/s
-const CLUMP_COLOR := Color(0.86, 0.88, 0.92)
+const CLUMP_COLOR := Color(0.86, 0.89, 0.95)  # matte, slightly blue-grey
+const CLUMP_BUMP := 0.22         # the lump's radius x 1 +- this by noise (rounder than a stone)
+const CLUMP_LAND_ITER := 2       # landing point solved this many times against the terrain (_clump_ground)
 const JUMP := 5.0                # m: a car moved further in one frame (reset, teleport) emits nothing that frame
 const SUN_VIS_TIME := 0.3        # s: a car's new puffs go from sunlit to unlit (tunnel, covered node) over this
 # look (fx/puff.gdshader)
@@ -138,6 +145,9 @@ var sun: DirectionalLight3D      # the scene's sun and environment (main.gd); nu
 var env: Environment
 var stat_usec := 0               # benchmark (main.gd --fxbench): CPU time in step() since the last stat_take() ...
 var stat_puffs := 0              # ... and puffs emitted
+var log_clumps := false          # verify: every clump's start and ground plane into clump_log
+var clump_log := []              # [{"p", "v", "size", "plane": [height at x = z = 0, dy/dx, dy/dz], "base": the same of the
+                                 #   plane through the base (before 2026-12-13: what every clump landed on)}]
 
 var _grit_proc: ParticleProcessMaterial
 var _grit_draw: QuadMesh
@@ -261,7 +271,7 @@ func _step(car_key: String, t: Transform3D, mesh: CarMesh, car: CarModel, road: 
 		for k in PUFF_SOURCE:
 			var s: float = r[PUFF_SOURCE[k]]
 			if k == "powder" and (not snow_powder or float(r.ground) < POWDER_V): s = 0.0
-			if s <= (SMOKE_EPS if k == "smoke" else 0.0) or not on:
+			if s <= (SMOKE_EPS if k == "smoke" else DUST_EPS if k == "dust" else 0.0) or not on:
 				ws.acc[k] = 1.0          # the next start emits at once
 				continue
 			var d: float = ((r.slip as Vector3).length() if k == "smoke" else float(r.ground)) * dt
@@ -294,7 +304,7 @@ func _step(car_key: String, t: Transform3D, mesh: CarMesh, car: CarModel, road: 
 			_puff("crash", c, p, Vector3.ZERO, Vector3.ZERO, Vector3.UP, alpha_k, dt * float(i) / maxf(n, 1), size_k)
 		emitted += n
 	for r in src:
-		emitted += _emit_clumps(c, r, dt, on)
+		emitted += _emit_clumps(c, r, dt, on, car.segment)
 	for r in src:
 		(c.w[r.key] as Dictionary).p = r.pos; (c.w[r.key] as Dictionary).b = r.base
 	if emitted > 0: _smoking_now += 1
@@ -411,9 +421,9 @@ func emitted(car_key: String) -> Dictionary:
 
 ## Emits the snow clumps of one wheel along the base's path of this frame: one every CLUMP_SPACING / strength / LOD m
 ## of the ground distance (carried over between frames), thrown backwards and up from the wheel (CLUMP_SPEED, CLUMP_ELEV,
-## CLUMP_SPREAD) plus CLUMP_INHERIT of the contact point's velocity; the ground plane through the base with the body's
-## up as its normal goes with it (fx/clump_process.gdshader lands it there). Returns how many.
-func _emit_clumps(c: Dictionary, r: Dictionary, dt: float, on: bool) -> int:
+## CLUMP_SPREAD) plus CLUMP_INHERIT of the contact point's velocity. Each clump carries its own ground plane
+## (_clump_ground: the drawn terrain where it will land; fx/clump_process.gdshader lands it there). Returns how many.
+func _emit_clumps(c: Dictionary, r: Dictionary, dt: float, on: bool, seg: int) -> int:
 	var ws: Dictionary = c.w[r.key]
 	var s: float = r.snow
 	if s <= 0.0 or not on or dt <= 0.0:
@@ -444,13 +454,56 @@ func _emit_clumps(c: Dictionary, r: Dictionary, dt: float, on: bool) -> int:
 				+ side * _rng.randf_range(-CLUMP_SPREAD, CLUMP_SPREAD)
 		var p := b + up * CLUMP_LIFT - fwd * CLUMP_BACK + side * _rng.randf_range(-0.1, 0.1) + v * age
 		var size := _rng.randf_range(CLUMP_SIZE.x, CLUMP_SIZE.y) * lerpf(0.8, 1.0, s)
-		var col := Color(gx, gz, size, 1.0)
-		var custom := Color(b.y - gx * b.x - gz * b.z, age, _rng.randf(), -1.0)
+		var base := [b.y - gx * b.x - gz * b.z, gx, gz]   # the plane through the base, tilted like the car
+		var pl := _clump_ground(seg, p, v, 0.25 * size, base)
+		var col := Color(pl[1], pl[2], size, 1.0)
+		var custom := Color(pl[0], age, _rng.randf(), -1.0)
 		clumps.emit_particle(Transform3D(Basis(), p), v, col, custom, _FLAGS)
+		if log_clumps: clump_log.append({"p": p, "v": v, "size": size, "plane": pl, "base": base, "seg": seg})
 		n += 1
 	ws.acc["clumps"] = acc / sp
 	c.emitted.clumps = int(c.emitted.clumps) + n
 	return n
+
+## Height at time t (s) of a clump thrown from height y with vertical speed vy, under gravity with the linear air drag
+## CLUMP_DRAG (as fx/clump_process.gdshader), and the share of the horizontal start speed travelled: [y(t), x(t) / vx].
+static func _clump_fly(y: float, vy: float, t: float) -> Vector2:
+	var k := CLUMP_DRAG
+	var g := 9.8
+	var e := (1.0 - exp(-k * t)) / k
+	return Vector2(y + (vy + g / k) * e - g * t / k, e)
+
+## The GROUND PLANE a clump lands on: [height at x = z = 0, dy/dx, dy/dz]. Its flight from `p` with `v` (gravity, drag)
+## is solved for the time it reaches the plane (`rest` m above it; Newton steps on the analytic flight), the drawn
+## terrain looked up where it comes down (TrackSurfaces.lookup: the strip's height and the triangle's normal there),
+## and solved again against that plane (CLUMP_LAND_ITER times). Without a terrain strip there: `fallback` (the plane
+## through the wheel's base). CPU, once per clump at the emission (about two lookups).
+func _clump_ground(seg: int, p: Vector3, v: Vector3, rest: float, fallback: Array) -> Array:
+	var pl := fallback
+	if surfaces == null: return pl
+	for it in CLUMP_LAND_ITER:
+		# time of the landing on pl: the downward root of y(t) = plane(x(t), z(t)) + rest
+		var h0 := p.y - (float(pl[0]) + float(pl[1]) * p.x + float(pl[2]) * p.z + rest)
+		var t := (v.y + sqrt(maxf(v.y * v.y + 2.0 * 9.8 * h0, 0.0))) / 9.8   # without drag and slope: the start
+		for i in 4:
+			var fy := _clump_fly(p.y, v.y, t)
+			var gy: float = float(pl[0]) + float(pl[1]) * (p.x + v.x * fy.y) + float(pl[2]) * (p.z + v.z * fy.y) + rest
+			var h := fy.x - gy
+			var dvy := (v.y + 9.8 / CLUMP_DRAG) * exp(-CLUMP_DRAG * t) - 9.8 / CLUMP_DRAG   # dy/dt
+			var dg := (float(pl[1]) * v.x + float(pl[2]) * v.z) * exp(-CLUMP_DRAG * t)       # d(ground)/dt
+			var dd := dvy - dg
+			if dd > -0.1: dd = -0.1                    # always step towards the later, downward crossing
+			t = clampf(t - h / dd, 0.02, CLUMP_LIFE)
+		var e := _clump_fly(p.y, v.y, t).y
+		var q := Vector3(p.x + v.x * e, 0.0, p.z + v.z * e)
+		q.y = float(pl[0]) + float(pl[1]) * q.x + float(pl[2]) * q.z
+		var k := surfaces.lookup(seg, q)
+		if k < 0 or k == TrackSurfaces.CLEAR: return pl
+		var nn := surfaces.hit_n if surfaces.hit_n.y > 0.2 else Vector3.UP
+		var sx := -nn.x / nn.y
+		var sz := -nn.z / nn.y
+		pl = [surfaces.hit_y - sx * q.x - sz * q.z, sx, sz]
+	return pl
 
 ## Number of stone emitters emitting now (verify, debug).
 func grit_emitting(car_key: String) -> int:
@@ -501,7 +554,8 @@ static func _draw_material(fx: Dictionary, noise: Texture2D) -> ShaderMaterial:
 	m.set_shader_parameter("contrast", fx.get("contrast", 1.0))
 	m.set_shader_parameter("flat_light", fx.get("flat", 0.6))
 	m.set_shader_parameter("near_fade", NEAR_FADE)
-	m.set_shader_parameter("soft_edge", SOFT_EDGE)
+	m.set_shader_parameter("soft_edge", fx.get("soft", SOFT_EDGE))
+	m.set_shader_parameter("near_size", fx.get("near_size", 0.0))
 	return m
 
 ## Own seamless erosion noise (NOISE_SIZE px): R fbm simplex (5 octaves, the body), G finer fbm (detail).
@@ -600,8 +654,10 @@ func _clump_emitter() -> GPUParticles3D:
 	e.draw_pass_1 = _clump_mesh()
 	return e
 
-## An irregular lump of about diameter 1 (an icosphere, subdivided once, its vertices pushed in and out by noise),
-## flat normals per face (a broken, chunky look); white, rough, lit (CLUMP_COLOR).
+## A soft, slightly irregular lump of about diameter 1 (an icosphere, subdivided once, its vertices pushed in and out
+## by noise, CLUMP_BUMP), SMOOTH normals (averaged per vertex: round, soft edges),
+## a matte blue-grey snow colour (CLUMP_COLOR, roughness 1; no vertex colour: the particle COLOR carries the ground
+## plane and would tint it): packed snow, not a stone. Lit by the scene.
 static func _clump_mesh() -> ArrayMesh:
 	var t := (1.0 + sqrt(5.0)) / 2.0
 	var vs: Array[Vector3] = [Vector3(-1, t, 0), Vector3(1, t, 0), Vector3(-1, -t, 0), Vector3(1, -t, 0),
@@ -622,19 +678,22 @@ static func _clump_mesh() -> ArrayMesh:
 			m3.append(mid[key])
 		faces.append([f[0], m3[0], m3[2]]); faces.append([f[1], m3[1], m3[0]])
 		faces.append([f[2], m3[2], m3[1]]); faces.append([m3[0], m3[1], m3[2]])
-	var noise := FastNoiseLite.new(); noise.seed = 11; noise.frequency = 2.4
+	var noise := FastNoiseLite.new(); noise.seed = 11; noise.frequency = 1.6
 	for i in vs.size():
 		var u := vs[i].normalized()
-		vs[i] = u * 0.5 * maxf(1.0 + 0.6 * noise.get_noise_3dv(u), 0.35)
+		var bump := noise.get_noise_3dv(u)
+		vs[i] = u * 0.5 * (1.0 + CLUMP_BUMP * bump)
 	var st := SurfaceTool.new()
 	st.begin(Mesh.PRIMITIVE_TRIANGLES)
+	for i in vs.size():
+		st.add_vertex(vs[i])
 	for f in faces:
-		for i in [0, 2, 1]: st.add_vertex(vs[f[i]])   # counter-clockwise seen from outside (Godot: clockwise front)
-	st.generate_normals()
+		for i in [0, 2, 1]: st.add_index(f[i])     # counter-clockwise seen from outside (Godot: clockwise front)
+	st.generate_normals()                          # indexed: averaged over the shared vertices (smooth)
 	var mesh := st.commit()
 	var sm := StandardMaterial3D.new()
 	sm.albedo_color = CLUMP_COLOR
-	sm.roughness = 0.9
+	sm.roughness = 1.0
 	sm.disable_receive_shadows = true
 	mesh.surface_set_material(0, sm)
 	return mesh

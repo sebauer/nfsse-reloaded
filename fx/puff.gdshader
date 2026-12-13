@@ -9,7 +9,8 @@
 // (sky.x). Point and spot lights are ignored (they added only 3 % before). On top: the erosion over the life (the
 // noise eats the puff from its thin parts inwards: alpha where density x noise is above a threshold rising with the
 // age), a fade in at birth and out at the end, soft against the scene (depth fade), faded near the camera (per quad;
-// a quad nearer than near_fade.x is collapsed, no pixels). Fogged by Godot.
+// a quad nearer than near_fade.x is collapsed, no pixels; near_size moves the fade out by that share of the quad side,
+// so a big puff is gone before it wraps the camera). Fogged by Godot.
 // Per material (particles.gd FX): aspect stretches the quad across / along the screen after its turn (dust: a flat,
 // wide veil; 1, 1 = round), contrast mixes the six-way light with a flat level (flat_light; 1 = as baked, 0 = the same
 // light from every side: fine dust scatters light and has almost no dark side), sky the ambient on the side facing
@@ -37,6 +38,7 @@ uniform float noise_scale = 0.75;
 uniform float swirl = 0.25;        // noise scroll over a life
 uniform float soft_edge = 0.4;
 uniform vec2 near_fade = vec2(0.4, 2.5);
+uniform float near_size = 0.0;     // the camera fade starts this x the quad side further out (big dust puffs)
 uniform float sun_gain = 1.0;
 uniform vec2 sky = vec2(0.45, 1.0);
 uniform vec2 aspect = vec2(1.0, 1.0);    // quad width, height x this (after the turn, screen aligned)
@@ -61,7 +63,7 @@ void vertex() {
 	float sc = length(MODEL_MATRIX[0].xyz);
 	// the quad lies parallel to the view plane: every pixel has the depth of its centre
 	float dist = -(VIEW_MATRIX * vec4(MODEL_MATRIX[3].xyz, 1.0)).z;
-	v_near = smoothstep(near_fade.x, near_fade.y, dist);
+	v_near = smoothstep(near_fade.x, near_fade.y, dist - near_size * sc);
 	if (v_near <= 0.0) {
 		sc = 0.0;      // fully faded: no pixels
 	}
