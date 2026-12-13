@@ -5,7 +5,8 @@
 ## turns the race simulation on and restarts at the start with the countdown; the panel's "Cancel Race" (end_race)
 ## switches the race simulation off and removes the opponent (free driving). Laps (circuits only: the TR tracks; the race's
 ## standings, race_order.gd; also --laps=<n>): RaceOrder.LAPS_OPTIONS, default RaceOrder.LAPS_DEFAULT. Positions and the
-## results table follow from the race (hud.gd, results.gd).
+## results table follow from the race (hud.gd, results.gd). Traffic: cars per km and direction on the open roads
+## (traffic.gd, main.set_traffic; 0 = off), for every mode.
 ## Every control has focus_mode NONE like the panel's, so no key stays captured after the popup closes.
 class_name RaceSetup
 extends PopupPanel
@@ -24,6 +25,8 @@ var strength_slider: HSlider
 var strength_label: Label
 var rubber_check: CheckBox         # the opponent's rubber band (default on)
 var defend_check: CheckBox         # the opponent closes the door against an attack (AiTactics.defend, default on; not used yet)
+var traffic_slider: HSlider        # road traffic, cars per km and direction (main.set_traffic)
+var traffic_label: Label
 
 func _init(main_: Node) -> void:
 	main = main_
@@ -63,6 +66,15 @@ func _init(main_: Node) -> void:
 	defend_check.button_pressed = AiTactics.DEFEND_DEFAULT
 	defend_check.tooltip_text = "When a car behind attacks (pulls out from behind it, or closes fast before a corner) the opponent closes that door once (AiTactics.defend). Not in the rebuilt tactics yet: no effect for now"
 	box.add_child(defend_check)
+	traffic_label = _row_label(box, "")
+	traffic_slider = HSlider.new(); traffic_slider.focus_mode = Control.FOCUS_NONE
+	traffic_slider.min_value = 0.0; traffic_slider.max_value = Traffic.DENSITY_MAX; traffic_slider.step = 0.5
+	traffic_slider.value = Traffic.DENSITY_DEFAULT
+	traffic_slider.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	traffic_slider.tooltip_text = "Road traffic on the open roads (AL, CL, CY): cars per km and direction, 0 = off (default %.0f)" % Traffic.DENSITY_DEFAULT
+	traffic_slider.value_changed.connect(func(v: float) -> void:
+		traffic_label.text = "Traffic: off" if v <= 0.0 else "Traffic %.1f cars per km and direction" % v)
+	box.add_child(traffic_slider)
 	var note := Label.new(); note.add_theme_font_size_override("font_size", 12)
 	note.text = "Start race: race simulation on, back to the start with the countdown"
 	note.modulate.a = 0.7; box.add_child(note)
@@ -108,6 +120,8 @@ func open() -> void:
 	strength_slider.value_changed.emit(strength_slider.value)
 	rubber_check.button_pressed = opp.rubber if opp != null else main.rubber_band
 	defend_check.button_pressed = opp.defend if opp != null else main.defend
+	traffic_slider.value = main.traffic_density
+	traffic_slider.value_changed.emit(traffic_slider.value)
 	_update_enabled()
 	size = Vector2i.ZERO; popup_centered()      # the contents' size, centred
 
@@ -134,13 +148,14 @@ func _selection() -> Dictionary:
 	return {"track": track_select.selected, "variant": variant_codes[maxi(variant_select.selected, 0)],
 		"car": car_select.selected, "opponent": main.car_files[oi].get_basename() if mode_select.selected == 1 and oi >= 0 else "",
 		"field": mode_select.selected == 2, "laps": RaceOrder.LAPS_OPTIONS[maxi(laps_select.selected, 0)],
-		"strength": strength_slider.value, "rubber": rubber_check.button_pressed, "defend": defend_check.button_pressed}
+		"strength": strength_slider.value, "rubber": rubber_check.button_pressed, "defend": defend_check.button_pressed,
+		"traffic": traffic_slider.value}
 
 ## Starts a race: `sel` = {track: index into main's track list (0 = test ground), variant: "" | "T" | "R", car: index
 ## into main.car_files, opponent: car id ("" = time trial), field: a single race (true: the 7 cars other than the
 ## player's, main.field_cars; `opponent` ignored), strength: AiDriver.strength (every opponent), rubber: rubber band on
 ## (default true), defend: the opponents defend (default AiTactics.DEFEND_DEFAULT), laps: circuits' laps (default:
-## main's current)}. Through main's handlers. "Start race" runs it as a load in steps (main.run_load, loading.gd: the
+## main's current), traffic: cars per km and direction (default: main's current)}. Through main's handlers. "Start race" runs it as a load in steps (main.run_load, loading.gd: the
 ## overlay draws between the track, the player's car and every opponent's parts); called directly (the checks,
 ## headless) it runs in one go.
 func apply(sel: Dictionary) -> void:
@@ -172,6 +187,7 @@ func apply(sel: Dictionary) -> void:
 	else:
 		await main.set_opponent(sel.get("opponent", ""), strength, rubber, sel.get("defend", AiTactics.DEFEND_DEFAULT))
 	if sel.has("laps"): main.set_laps(int(sel.laps))
+	if sel.has("traffic"): main.set_traffic(float(sel.traffic))
 	main.set_race(true)                                       # race simulation on: back to the start, countdown
 
 ## Track list index `i` (0 = test ground) is a circuit (the TR tracks; the road data's closed flag).
