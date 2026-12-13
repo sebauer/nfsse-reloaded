@@ -778,16 +778,26 @@ tolerance, walls, other cars and crests hide it, softly at their edges. The dept
 mirror works the same way. Transparent things that write no depth (smoke, skid marks) do not hide it.
 
 **Beam in fog** (2026-12-13, `CONE_SHADER`): one additive cone per head lamp (`cone`, `cone_mesh()`: a 16-sided hull
-along +z, `BEAM_LEN` 16 m, radius `BEAM_R0` 0.12 ... `BEAM_R1` 1.3 m, tilted `BEAM_TILT_DEG` 2° down like a low beam),
-`blend_add`, `depth_draw_never` (with depth test), same layer. The fragment shader works like the lighthouse beam
+along +z from the lens, `BEAM_LEN` 16 m, radius `BEAM_R0` 0.1 ... `BEAM_R1` 2.6 m (half angle about 9°, a low beam's
+spread; 0.12 ... 1.3 m until the owner's check 2026-12-13), tilted `BEAM_TILT_DEG` 5° down like a low beam (was 2°: did
+not read as lowered; the axis meets the road about 7 m ahead), `blend_add`, `depth_draw_never`, `depth_test_disabled`,
+same layer. The fragment shader works like the lighthouse beam
 (1.10): from the view ray's closest approach to the axis (axis from the node's `MODEL_MATRIX`), the radial profile
-(1 - q²)² (q = distance to the axis / the radius there; soft to the rim; front and back face each add half), along
+(1 - q²)² (q = distance to the axis / the radius there; soft to the rim; front and back face each add half, both
+always drawn), along
 the beam (1 - a)² / (1 + `BEAM_FALL` × a) (a = 0 at the lens ... 1 at the end: brightest at the lamp, the light
-spreading over a growing cross-section), a forward-scatter phase mix(`BEAM_BACK`, 1, smoothstep(-0.9, 0.2, cos))
+spreading over a growing cross-section; the start ramps in over 0.4 % = 6 cm), a forward-scatter phase mix(`BEAM_BACK`, 1, smoothstep(-0.9, 0.2, cos))
 (cos between the beam and the direction towards the camera: 1 from the side on and from the front, `BEAM_BACK` 0.08
 looking along the beam from behind, i.e. the chase view), a near fade smoothstep(`BEAM_NEAR`) (2 ... 8 m from the
-camera: the look-back camera stands in the shaft), the soft fade into the ground (`BEAM_SOFT` 0.6 m, depth texture)
-and the haze's own fade exp(-haze × distance). Energy:
+camera: the look-back camera stands in the shaft), the scene cut and the haze's own fade exp(-haze × distance).
+**Scene cut:** the ray crosses the cone over its chord tr ± hc (tr = the ray distance of its closest approach to the
+axis, hc = sqrt((R² - dist²) / (1 - b²)), R the radius there, b = cos(ray, axis)); the scene's depth at the pixel is
+turned into a ray distance t_scene (view depth / cos(ray, view axis)), and the cone counts × clamp((t_scene - (tr -
+hc)) / max(2 hc, `BEAM_SOFT` 0.6 m), 0, 1): the share of the lit chord in front of the scene. So the road, walls and
+cars cut it softly (no hard line where the beam meets the road), and the car's own body just behind the lens leaves
+the start of the shaft alone. Until 2026-12-13 the fade compared the scene with the hull's front face (as the
+lighthouse beam does): at the lamp the own body sits right behind the hull, so the first metre of the shaft faded
+away and the beam began some way in front of the lamp (the owner's check of the first screenshots). Energy:
 
     cone_e   = BEAM_FOG (0.4) × "Beam in fog" × fog_sat(haze) × scene_head × amount × cone_lod
     fog_sat  = 1 - exp(-(haze / BEAM_FOG_REF)^BEAM_FOG_POW)      (REF 0.004, POW 1.5)
@@ -1159,9 +1169,9 @@ Values per track: section 3.3.
 | Glare direction | `GLARE_DEG`, `GLARE_WIDE`, `GLARE_WIDE_DEG` | 30°, 0.1, (55°, 88°) | - | gaussian lobe around the lamp's axis plus a dim wide part, faded out between the two angles (nothing from behind) | - | constant | screenshot (`--pan`) |
 | Glare haze | `GLARE_HAZE`, `GLARE_HAZE_WIDE` | 1.0, 1.0 | - | × exp(-k × haze × distance); halo radius × (1 + wide × fog_sat) | - | constant | screenshot TR3 |
 | Glare occlusion | `GLARE_TAP_PX`, `GLARE_OCC_TOL`, `GLARE_OCC_REL` | 2 px, 0.25 m, 0.005 | - | 5 depth taps at the lens; hidden where the scene is more than TOL + REL × depth nearer, soft over as much again | too small: the own bumper / housing hides the lamp at an angle; too large: thin posts and car edges do not hide it | constant | screenshot (car behind a wall / another car) |
-| Fog cone shape | `BEAM_LEN`, `BEAM_R0`, `BEAM_R1`, `BEAM_TILT_DEG`, `BEAM_FALL`, `BEAM_SEGMENTS` | 16 m, 0.12 m, 1.3 m, 2°, 8, 16 | - | the visible shaft: length, radius at the lens / end, aim down, fall along it | the road pattern (40° spread) is separate | constant | screenshot (`--cam=4 --pan=110`) |
+| Fog cone shape | `BEAM_LEN`, `BEAM_R0`, `BEAM_R1`, `BEAM_TILT_DEG`, `BEAM_FALL`, `BEAM_SEGMENTS` | 16 m, 0.1 m, 2.6 m (was 1.3), 5° (was 2°), 8, 16 | - | the visible shaft: length, radius at the lens / end, aim down, fall along it | the road pattern (40° spread) is separate | constant | screenshot (`--cam=4 --pan=110`) |
 | Fog cone energy | `BEAM_FOG`, `BEAM_FOG_REF`, `BEAM_FOG_POW` | 0.4, 0.004 /m, 1.5 | - | energy at full fog saturation; fog_sat = 1 - exp(-(haze / REF)^POW) | track haze 0.0006: 0.06, TR4 0.39, CL3 forest 0.56, TR3 valley 0.98 | constant | `verify/car_lights.gd` section 3c (grows with haze) |
-| Fog cone view | `BEAM_BACK`, `BEAM_NEAR`, `BEAM_SOFT` | 0.08, (2, 8) m, 0.6 m | - | seen from behind × BACK (chase view: no wall of mist); fade near the camera; soft into the ground | - | constant | screenshot (chase view TR3 valley) |
+| Fog cone view | `BEAM_BACK`, `BEAM_NEAR`, `BEAM_SOFT` | 0.08, (2, 8) m, 0.6 m | - | seen from behind × BACK (chase view: no wall of mist); fade near the camera; the scene cuts the lit chord softly over at least BEAM_SOFT | - | constant | screenshot (chase view TR3 valley) |
 | Other cars' fog cones | `BEAM_LOD` (`CarLights.beam_fog_lod`, called by `Opponent.step_lights`) | (60, 90) m | - | an opponent's cones fade out between these camera distances | the glare has no LOD | constant | - |
 | Glare layer | `GLARE_LAYER` (1 << 15, render layer 16) | - | - | glare and cones; skipped by the cockpit light probe (`PROBE_LAYERS` \| 1) and the car's "Reflect scenery" probe | the main camera and the mirror see it | constant | - |
 | "Headlight range" | `CarLights.head_range`, `HEAD_RANGE` / `_MIN` / `_MAX` | 65 m (the owner, 2026-12-11, was 60) | 30 ... 120 m (step 5) | `spot_range` (the pattern's falloff end) and the reach of the prop shadow copies | prop copies only within 20 nodes (90 ... 156 m) | panel, `--headlightrange=<m>` | label |

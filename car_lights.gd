@@ -29,8 +29,9 @@
 ## when the camera looks into the beam, a dim wide part to about 88°, nothing from behind; hidden softly by whatever
 ## stands in front of the lens (the depth texture at the lens, a few taps; no depth test, so the quad is not clipped by
 ## the own body or the road); faded by the haze, the halo wider in fog. Hidden with the body (the views from the seat).
-## Beam in fog (`cone`, CONE_SHADER): one additive cone per head lamp, BEAM_LEN m, narrow, aimed BEAM_TILT_DEG down; the
-## light a view ray picks up crossing it (analytic, as lighthouse.gd's beam), brightest at the lamp, × a forward-scatter
+## Beam in fog (`cone`, CONE_SHADER): one additive cone per head lamp from the lens, BEAM_LEN m, a low beam's spread,
+## aimed BEAM_TILT_DEG down; the light a view ray picks up crossing it (analytic, as lighthouse.gd's beam), brightest at
+## the lamp, cut by the scene only where it stands in front of the lit chord (the own body behind the lens does not), × a forward-scatter
 ## phase (strong from the side and front, BEAM_BACK seen from behind: no wall of mist in the chase view), × fog_sat of
 ## the haze density (`haze`, main.gd: SceneLight.haze_now; 0 = no cone). Both on GLARE_LAYER (not in the probes).
 ## Rear: the tail mask texels (palette index 254) glow TAIL_GLOW with the lights on and BRAKE_GLOW while braking
@@ -147,12 +148,15 @@ const GLARE_OCC_REL := 0.005
 ## density) × scene_head × amount; fog_sat(d) = 1 - exp(-(d / BEAM_FOG_REF)^BEAM_FOG_POW) (track haze 0.0006: 0.06,
 ## TR4 0.0025: 0.39, CL3 forest 0.0035: 0.56, TR3 valley 0.010: 0.98). Seen from behind (the view ray along the beam)
 ## × BEAM_BACK, rising to 1 from the side on (forward scattering); along it (1 - a)² / (1 + BEAM_FALL × a) (a = 0 at
-## the lens ... 1 at the end: the light spreads over a growing cross-section); near the camera faded over BEAM_NEAR m, into the
-## ground over BEAM_SOFT m; other cars' cones fade out between BEAM_LOD.x and .y m from the camera.
+## the lens ... 1 at the end: the light spreads over a growing cross-section); near the camera faded over BEAM_NEAR m.
+## No depth test: × the share of the ray's lit chord (its stretch inside the cone) that lies in front of the scene's
+## depth, softened over at least BEAM_SOFT m, so the road, walls and cars cut it softly while the car's own body right
+## behind the lens leaves the start alone (a fade by the hull's depth faded the first metre away: a gap at the lamp).
+## Other cars' cones fade out between BEAM_LOD.x and .y m from the camera.
 const BEAM_LEN := 16.0
-const BEAM_R0 := 0.12
-const BEAM_R1 := 1.3
-const BEAM_TILT_DEG := 2.0
+const BEAM_R0 := 0.1
+const BEAM_R1 := 2.6
+const BEAM_TILT_DEG := 5.0
 const BEAM_FOG := 0.4
 const BEAM_FOG_REF := 0.004
 const BEAM_FOG_POW := 1.5
@@ -230,13 +234,13 @@ void fragment() {
 
 const CONE_SHADER := """
 shader_type spatial;
-render_mode unshaded, blend_add, cull_disabled, depth_draw_never, shadows_disabled, fog_disabled;
+render_mode unshaded, blend_add, cull_disabled, depth_draw_never, depth_test_disabled, shadows_disabled, fog_disabled;
 uniform vec3 color : source_color;
 uniform float energy = 0.0;
 uniform float fog_k = 0.0;          // haze density: the light's own fade towards the camera
 uniform float beam_len = 16.0;
-uniform float r0 = 0.08;
-uniform float r1 = 1.3;
+uniform float r0 = 0.1;
+uniform float r1 = 2.6;
 uniform float back = 0.08;
 uniform float fall = 8.0;
 uniform vec2 near_fade = vec2(1.0, 4.0);
@@ -244,7 +248,7 @@ uniform float soft_m = 0.6;
 uniform sampler2D depth_tex : hint_depth_texture, filter_nearest;
 void fragment() {
 	// as lighthouse.gd BEAM_SHADER: the radial profile at the view ray's closest approach to the axis (front and back
-	// face each add half); the axis is the node's +z (its origin = the lens)
+	// face each add half: no depth test, both always drawn); the axis is the node's +z (its origin = the lens)
 	vec3 axis_o = MODEL_MATRIX[3].xyz;
 	vec3 axis_d = normalize(MODEL_MATRIX[2].xyz);
 	vec3 ro = INV_VIEW_MATRIX[3].xyz;
@@ -257,16 +261,22 @@ void fragment() {
 	float along = sa / beam_len;
 	float al = clamp(along, 0.0, 1.0);
 	float dist_ax = length(ro + rd * tr - (axis_o + axis_d * sa));
-	float q = dist_ax / mix(r0, r1, al);
+	float rad = mix(r0, r1, al);
+	float q = dist_ax / rad;
 	float radial = max(1.0 - q * q, 0.0); radial *= radial;            // soft to the rim
 	// along the beam: the light spreads over a growing cross-section (≈ 1 / (1 + fall × along)), and ends at beam_len
-	float lon = (1.0 - al) * (1.0 - al) / (1.0 + fall * al) * smoothstep(0.0, 0.02, along) * step(along, 1.0);
+	float lon = (1.0 - al) * (1.0 - al) / (1.0 + fall * al) * smoothstep(0.0, 0.004, along) * step(along, 1.0);
 	float phase = mix(back, 1.0, smoothstep(-0.9, 0.2, -b));           // -b = cos(beam, towards the camera)
 	float dist = length(VERTEX);
 	float d = texture(depth_tex, SCREEN_UV).r;
 	vec4 v = INV_PROJECTION_MATRIX * vec4(SCREEN_UV * 2.0 - 1.0, d, 1.0);
 	float scene = d <= 1e-7 ? 1e6 : -v.z / v.w;
-	float soft = clamp((scene + VERTEX.z) / soft_m, 0.0, 1.0);
+	// the share of the lit chord (the ray's stretch inside the cone, tr ± hc) in front of the scene: the road, walls
+	// and cars cut it softly; the car's own body right behind the lens does not eat the start of the shaft (a fade by
+	// the hull's depth did: the body is just behind the hull there)
+	float t_scene = scene / max(dot(rd, -INV_VIEW_MATRIX[2].xyz), 1e-3);   // view depth -> distance along the ray
+	float hc = sqrt(max(rad * rad - dist_ax * dist_ax, 0.0) / den);
+	float soft = clamp((t_scene - (tr - hc)) / max(2.0 * hc, soft_m), 0.0, 1.0);
 	float near = smoothstep(near_fade.x, near_fade.y, dist);
 	ALBEDO = color * energy * 0.5 * radial * lon * phase * soft * near * exp(-fog_k * dist);
 }

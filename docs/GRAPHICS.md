@@ -977,7 +977,9 @@ Auto / On / Off. Brake lights glow strongly on every track.
   plus a soft halo) with a smallest size in pixels and a direction lobe (full looking into the beam, nothing from
   behind), computed per view so the mirror sees its own; it has no depth test (it would clip on the own bumper and the
   road) and reads the depth at the lens instead, so walls, cars and crests hide it softly. The visible beam is an
-  additive analytic cone per lamp, like the lighthouse beam, scaled by the haze density at the camera: none without
+  additive analytic cone per lamp from the lens, a low beam's spread aimed 5° down, like the lighthouse beam but cut
+  by the scene only where the scene stands in front of the lit chord (so the own body behind the lens does not cut off
+  its start), scaled by the haze density at the camera: none without
   haze, clear in TR3's valley mist; a forward-scatter phase keeps it faint from behind, because the volumetric fog's
   full scattering had made a wall of mist in front of the car in the chase view (`HEAD_VOL_FOG` stays 0.15).
   Panel "Headlight glare" and "Beam in fog", both apart from "Headlight strength" (the light on the road).
