@@ -16,8 +16,13 @@
 ##   rpm per m/s, at least v_engine) for spinning driven wheels, else v_long.
 ## - dust / grit (stones) / snow: a rear wheel beyond the verge of the car's node on a side with a shoulder surface
 ##   (TrackRoad verge_l / verge_r, surface_l / surface_r, the same test as CarModel._road_edges, per wheel); snow
-##   where that shoulder's drawn terrain strip is snow (snow_chunks), else dust and stones. By the speed (+ the slide
-##   amount for dust and snow). A wheel on the shoulder never smokes.
+##   where the drawn terrain strip under the wheel is snow (TrackSurfaces.lookup, the skid marks' search: class of the
+##   strip's texture), else dust and stones (dirt, and also a hard-looking strip: the game's shoulder surface says
+##   loose ground). By the speed (+ the slide amount for dust and snow). A wheel on the shoulder never smokes.
+## - base: where its puffs start: on the shoulder the DRAWN ground under the wheel (the terrain strip's height from
+##   the same lookup; the terrain beside the road lies up to some decimetres off the physics plane the wheel rides
+##   on), without a terrain strip there the contact point + NO_TERRAIN_LIFT; on the road the contact point (the drawn
+##   road strips are the physics planes).
 ## Per crashed car (crash_rate, smoke_point): the game's crash smoke at the CFM point `smok` while the crash body is
 ## slower than CRASH_V (|v.x| + |v.y| + |v.z|, 0x1d7a1) and not on its wheels (only a car on its roof or side smokes
 ## in the game: one on its wheels drives on, which clears the smoke, 0x1cfa2). Toolkit docs/EXE.md "Crash mode".
@@ -61,8 +66,8 @@ const DUST_COLORS := {
 	"TR6": Color(0.80, 0.70, 0.55),                                     # pale sand
 	"CL": Color(0.66, 0.60, 0.47),                                      # dry grass and earth
 }
-# terrain textures (glb material of the first strip beside the road) that are snow, per track
-const SNOW_TEXTURES := {"AL3": ["background/1/B000"]}
+const NO_TERRAIN_LIFT := 0.25   # m: base above the contact point on a shoulder without a terrain strip found (no glb,
+                                 # a transparent strip, beyond the terrain; the terrain is usually above the plane)
 
 ## Dust colour of a track (DUST_COLORS: full name, then the prefix; else DUST_DEFAULT).
 static func dust_for(track: String) -> Color:
@@ -70,33 +75,6 @@ static func dust_for(track: String) -> Color:
 	if DUST_COLORS.has(t): return DUST_COLORS[t]
 	if t.length() >= 2 and DUST_COLORS.has(t.substr(0, 2)): return DUST_COLORS[t.substr(0, 2)]
 	return DUST_DEFAULT
-
-## The snow shoulders of a track model: chunk -> bit 1 (left) / bit 2 (right), from the material of the terrain strip
-## beside the road (strip 3 = left of the road, 6 = right; toolkit track_glb.py) being one of SNOW_TEXTURES. The import
-## turns the '/' of the material name in the node name into '_', so both are compared with every other character as '_'.
-static func snow_chunks(model: Node, track: String) -> Dictionary:
-	var out := {}
-	var mats: Array = SNOW_TEXTURES.get(track.to_upper(), [])
-	if mats.is_empty() or model == null: return out
-	var want := {}
-	for m in mats: want[_plain(m)] = true
-	var re := RegEx.create_from_string("^terrain_chunk_(\\d+)_([36])_(.+)$")
-	var stack: Array[Node] = [model]
-	while not stack.is_empty():
-		var n: Node = stack.pop_back()
-		stack.append_array(n.get_children())
-		if not n is MeshInstance3D: continue
-		var m := re.search(String(n.name))
-		if m == null or not want.has(_plain(m.get_string(3))): continue
-		var c := int(m.get_string(1))
-		out[c] = int(out.get(c, 0)) | (1 if m.get_string(2) == "3" else 2)
-	return out
-
-static func _plain(s: String) -> String:
-	var r := ""
-	for ch in s:
-		r += ch if (ch >= "a" and ch <= "z") or (ch >= "A" and ch <= "Z") or (ch >= "0" and ch <= "9") else "_"
-	return r
 
 ## Lateral speed of an axle's contact (m/s, car frame, positive = left): v_lat plus the yaw part at the physics' arm
 ## (wheelbase / 2, as the axle demand 0x40d65), + at the front, - at the rear.
@@ -176,9 +154,12 @@ class Heat:
 ## The sources of one car's wheels this frame: [{key, front, pos (world contact point), up, fwd (world unit vectors of
 ## the drawn body), slip (world m/s, the tyre surface against the road), power (W/kg, the axle's friction power, 0
 ## outside the smoke gate), heat (0 ... 1, the axle's tyre heat), smoke, dust, grit, snow (strengths 0 ... 1), ground
-## (m/s, the car's speed over the ground)}]. `t` the drawn body, `mesh` its CarMesh (null: the box's axles), `road`
-## null = the test ground (tyre smoke only), `snow_` from snow_chunks, `heat` the car's Heat (null = cold tyres). Pure.
-static func wheel_sources(car: CarModel, road: TrackRoad, t: Transform3D, mesh: CarMesh, snow_: Dictionary,
+## (m/s, the car's speed over the ground), base (world point the puffs start from: see above), surface (the
+## TrackSurfaces class under a shoulder wheel, -1 elsewhere or none found)}]. `t` the drawn body, `mesh` its CarMesh
+## (null: the box's axles), `road` null = the test ground (tyre smoke only), `surf` the track's TrackSurfaces (null:
+## no glb; then no snow and the base from NO_TERRAIN_LIFT), `heat` the car's Heat (null = cold tyres). Pure (the
+## lookup's hit fields of `surf` aside).
+static func wheel_sources(car: CarModel, road: TrackRoad, t: Transform3D, mesh: CarMesh, surf: TrackSurfaces,
 		heat: Heat = null) -> Array:
 	var out := []
 	var v := car.vel.length()
@@ -200,7 +181,8 @@ static func wheel_sources(car: CarModel, road: TrackRoad, t: Transform3D, mesh: 
 		var front: bool = w[1]
 		var p: Vector3 = t * (w[2] as Vector3)
 		var r := {"key": w[0], "front": front, "pos": p, "up": up, "fwd": fwd, "slip": slip[0 if front else 1],
-				"power": pw[0 if front else 1], "heat": hs[0 if front else 1], "smoke": 0.0, "dust": 0.0, "grit": 0.0, "snow": 0.0, "ground": v}
+				"power": pw[0 if front else 1], "heat": hs[0 if front else 1], "smoke": 0.0, "dust": 0.0, "grit": 0.0, "snow": 0.0, "ground": v,
+				"base": p, "surface": -1}
 		out.append(r)
 		if not ground: continue
 		var slide: float = car.slide_f if front else car.slide_r
@@ -214,7 +196,11 @@ static func wheel_sources(car: CarModel, road: TrackRoad, t: Transform3D, mesh: 
 			r.smoke = smoke[0] if front else smoke[1]
 			continue
 		if front: continue                      # loose ground: thrown by the rear wheels only
-		if int(snow_.get(n >> 2, 0)) & side:
+		var k := surf.lookup(car.segment, p) if surf != null else -1
+		r.surface = k
+		if k >= 0 and k != TrackSurfaces.CLEAR: r.base = Vector3(p.x, surf.hit_y, p.z)
+		else: r.base = p + Vector3.UP * NO_TERRAIN_LIFT
+		if k == TrackSurfaces.SNOW:
 			r.snow = clampf((v - SNOW_V_MIN) / (SNOW_V_FULL - SNOW_V_MIN) + DUST_SLIDE_BOOST * slide_k, 0.0, 1.0)
 		else:
 			r.dust = clampf((v - DUST_V_MIN) / (DUST_V_FULL - DUST_V_MIN) + DUST_SLIDE_BOOST * slide_k, 0.0, 1.0)

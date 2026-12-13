@@ -885,7 +885,7 @@ func _load_track(i: int) -> void:
 	var vdir := "%s/%s/var/%s" % [TRACK_DIR, road.track_name, variant] if road != null and variant != "" else ""
 	flat_root.visible = road == null
 	skids.set_road(road)                     # every mark gone; the marks lie on this road's planes
-	fx.load_track(null, null)
+	fx.load_track(null)
 	if road != null:
 		track_root = Node3D.new(); add_child(track_root)
 		var model := _load_glb("%s/%s/%s.glb" % [TRACK_DIR, road.track_name, road.track_name])
@@ -898,7 +898,7 @@ func _load_track(i: int) -> void:
 			track_mat.apply_to(model, road.track_name, variant)
 			track_root.add_child(model)
 			_collect_props(model)
-			fx.load_track(road, model)          # dust colour, snow shoulders (the glb's terrain strips)
+			fx.load_track(road)                 # dust colour, the drawn terrain (TrackSurfaces: height, snow)
 			track_overlaps.load_track(model, road, "%s/%s/%s_overlaps.json" % [TRACK_DIR, road.track_name, road.track_name])
 			var anim := "%s/%s_anim.json" % [vdir, road.track_name]
 			if vdir == "" or not FileAccess.file_exists(anim): anim = "%s/%s/%s_anim.json" % [TRACK_DIR, road.track_name, road.track_name]

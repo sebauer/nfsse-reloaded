@@ -26,17 +26,18 @@ const EFFECTS := ["smoke", "dust", "snow", "crash"]     # puffs (fx/puff*.gdshad
 # per effect: spacing (m of slip / ground distance per puff), life (s), size (quad side at birth / end, m), grow_pow,
 # drag (1/s), rise (m/s), inherit (share of the contact point's velocity), push (smoke: share of the slip velocity;
 # dust, snow: share of the ground speed thrown backwards; m/s at most push_max), up (m/s upwards at the start),
-# alpha (peak opacity of one puff), lift (m above the contact point), back (m behind it), jitter (m, random offset of
+# alpha (peak opacity of one puff), lift (m above the source's base: the contact point, on a shoulder the drawn
+# terrain under the wheel, SmokeSource), back (m behind it), jitter (m, random offset of
 # the start), erode (erosion threshold at birth / at the end), colour, pool (particles of the shared emitter)
 const FX := {
 	"smoke": {"spacing": 0.07, "life": 4.2, "size": Vector2(1.1, 5.5), "grow_pow": 0.5, "drag": 4.0, "rise": 0.15,
 		"inherit": 0.15, "push": 0.12, "push_max": 2.0, "up": 0.2, "alpha": 0.22, "lift": 0.15, "back": 0.0,
 		"jitter": 0.12, "erode": Vector2(0.08, 0.66), "color": Color(0.80, 0.82, 0.86), "pool": 8192},
 	"dust": {"spacing": 0.2, "life": 1.9, "size": Vector2(0.65, 3.0), "grow_pow": 0.55, "drag": 3.5, "rise": 0.0,
-		"inherit": 0.2, "push": 0.08, "push_max": 2.5, "up": 0.5, "alpha": 0.19, "lift": 0.25, "back": 0.3,
+		"inherit": 0.2, "push": 0.08, "push_max": 2.5, "up": 0.5, "alpha": 0.19, "lift": 0.1, "back": 0.3,
 		"jitter": 0.12, "erode": Vector2(0.1, 0.78), "color": Color(0.74, 0.72, 0.68), "pool": 3072},
 	"snow": {"spacing": 0.35, "life": 1.6, "size": Vector2(0.8, 3.2), "grow_pow": 0.5, "drag": 3.5, "rise": 0.0,
-		"inherit": 0.25, "push": 0.1, "push_max": 3.0, "up": 1.6, "alpha": 0.4, "lift": 0.35, "back": 0.3,
+		"inherit": 0.25, "push": 0.1, "push_max": 3.0, "up": 1.6, "alpha": 0.4, "lift": 0.1, "back": 0.3,
 		"jitter": 0.12, "erode": Vector2(0.06, 0.62), "color": Color(0.95, 0.97, 1.0), "pool": 2048},
 	"crash": {"spacing": 0.0, "life": 4.5, "size": Vector2(1.2, 6.0), "grow_pow": 0.6, "drag": 1.5, "rise": 1.3,
 		"inherit": 0.0, "push": 0.0, "push_max": 0.0, "up": 0.8, "alpha": 0.45, "lift": 0.0, "back": 0.0,
@@ -83,15 +84,15 @@ const GRIT_LIFE := 0.9
 const GRIT_SIZE := 0.07          # m
 const GRIT_SPEED := Vector2(4.0, 9.0)
 const GRIT_DARK := 0.45          # stone colour = dust colour x this
-const GRIT_LIFT := 0.35
+const GRIT_LIFT := 0.1           # m above the base (the drawn terrain under the wheel)
 const GRIT_BACK := 0.3
 const _FLAGS := GPUParticles3D.EMIT_FLAG_POSITION | GPUParticles3D.EMIT_FLAG_VELOCITY | GPUParticles3D.EMIT_FLAG_COLOR \
 		| GPUParticles3D.EMIT_FLAG_CUSTOM
 
 var enabled := true
 var dust_color := SmokeSource.DUST_DEFAULT
-var snow := {}                   # chunk (node / 4) -> bit 1 left shoulder is snow, bit 2 right (SmokeSource.snow_chunks)
-var cars := {}                   # car key -> {"node", "grit": {wheel: GPUParticles3D}, "pos", "w": {wheel: {"p", "acc"}},
+var surfaces: TrackSurfaces = null   # the track's drawn terrain strips (height and class under a wheel; null: no glb)
+var cars := {}                   # car key -> {"node", "grit": {wheel: GPUParticles3D}, "pos", "w": {wheel: {"p", "b", "acc"}},
                                  #             "crash_acc", "emitted": {effect: n}, "vis", "lod", "demand", "allow"}
 var last := {}                   # car key -> {"smoke", "dust", "grit", "snow", "crash"}: summed strengths of the last frame
 var emitters := {}               # effect -> GPUParticles3D (shared by every car)
@@ -131,13 +132,13 @@ func _init() -> void:
 	_grit_draw = _stone_quad()
 	_set_dust(SmokeSource.DUST_DEFAULT)
 
-## A new road: every car's state dropped (puffs in the air fade out), the track's dust colour and snow strips
-## (`model`: the track glb, null = none).
-func load_track(road: TrackRoad, model: Node) -> void:
+## A new road: every car's state dropped (puffs in the air fade out), the track's dust colour and its drawn terrain
+## (TrackSurfaces, shared with the skid marks; cached per track, read from the glb on first use; null road = none).
+func load_track(road: TrackRoad) -> void:
 	clear()
 	var name_ := road.track_name.to_upper() if road != null else ""
 	_set_dust(SmokeSource.dust_for(name_))
-	snow = SmokeSource.snow_chunks(model, name_) if model != null else {}
+	surfaces = TrackSurfaces.for_road(road)
 
 ## Every car's state gone (a new road).
 func clear() -> void:
@@ -193,7 +194,7 @@ func _step(car_key: String, t: Transform3D, mesh: CarMesh, car: CarModel, road: 
 		heat = SmokeSource.Heat.new(); heats[car_key] = heat
 	if cars.has(car_key) and (cars[car_key].pos as Vector3).distance_to(t.origin) > JUMP: heat.reset()
 	heat.step(car, dt)
-	var src := SmokeSource.wheel_sources(car, road, t, mesh, snow, heat)
+	var src := SmokeSource.wheel_sources(car, road, t, mesh, surfaces, heat)
 	var crash := SmokeSource.crash_rate(car)
 	var sums := {"smoke": 0.0, "dust": 0.0, "grit": 0.0, "snow": 0.0, "crash": crash}
 	for r in src:
@@ -219,7 +220,7 @@ func _step(car_key: String, t: Transform3D, mesh: CarMesh, car: CarModel, road: 
 	for r in src:
 		var ws: Dictionary = c.w.get(r.key, {})
 		if ws.is_empty():
-			ws = {"p": r.pos, "acc": {}}; c.w[r.key] = ws
+			ws = {"p": r.pos, "b": r.base, "acc": {}}; c.w[r.key] = ws
 		for k in ["smoke", "dust", "snow"]:
 			var s: float = r[k]
 			if s <= (SMOKE_EPS if k == "smoke" else 0.0) or not on:
@@ -253,7 +254,8 @@ func _step(car_key: String, t: Transform3D, mesh: CarMesh, car: CarModel, road: 
 		for i in n:
 			_puff("crash", c, p, Vector3.ZERO, Vector3.ZERO, Vector3.UP, alpha_k, dt * float(i) / maxf(n, 1), size_k)
 		emitted += n
-	for r in src: (c.w[r.key] as Dictionary).p = r.pos
+	for r in src:
+		(c.w[r.key] as Dictionary).p = r.pos; (c.w[r.key] as Dictionary).b = r.base
 	if emitted > 0: _smoking_now += 1
 	# stones: per rear wheel, by time
 	var b := t.basis.orthonormalized()
@@ -261,7 +263,7 @@ func _step(car_key: String, t: Transform3D, mesh: CarMesh, car: CarModel, road: 
 		var rate: float = r.grit if on else 0.0
 		var e: GPUParticles3D = c.grit.get(r.key)
 		if e == null and rate <= 0.0: continue
-		var xf := Transform3D(b, (r.pos as Vector3) - b.z * GRIT_BACK + b.y * GRIT_LIFT)
+		var xf := Transform3D(b, (r.base as Vector3) - b.z * GRIT_BACK + b.y * GRIT_LIFT)
 		if e == null:
 			e = _grit_emitter(); e.name = "grit_" + str(r.key); e.transform = xf
 			c.grit[r.key] = e; (c.node as Node3D).add_child(e)
@@ -314,14 +316,15 @@ func _light() -> void:
 		var m: ShaderMaterial = materials[k]
 		m.set_shader_parameter("sun_dir", sd); m.set_shader_parameter("sun_light", sl); m.set_shader_parameter("ambient", am)
 
-## Emits the puffs of one wheel and effect along the contact point's path of this frame: one every `sp` m of the
-## distance `d`, carried over between frames. Returns how many.
+## Emits the puffs of one wheel and effect along the base's path of this frame (SmokeSource: the contact point, on a
+## shoulder the drawn ground under it): one every `sp` m of the distance `d`, carried over between frames. Returns how
+## many.
 func _emit_path(c: Dictionary, r: Dictionary, k: String, d: float, sp: float, alpha_k: float, size_k: float,
 		dt: float) -> int:
 	var ws: Dictionary = c.w[r.key]
-	var p0: Vector3 = ws.p
-	var p1: Vector3 = r.pos
-	var vc := (p1 - p0) / dt                          # the contact point's velocity
+	var vc := ((r.pos as Vector3) - (ws.p as Vector3)) / dt   # the contact point's velocity
+	var p0: Vector3 = ws.b                            # the puffs start along the base's path (on the drawn ground)
+	var p1: Vector3 = r.base
 	var acc: float = float(ws.acc.get(k, 1.0)) * sp + d   # distance since the last puff (stored in spacings)
 	var n := 0
 	var fx: Dictionary = FX[k]
@@ -343,7 +346,7 @@ func _emit_path(c: Dictionary, r: Dictionary, k: String, d: float, sp: float, al
 	ws.acc[k] = acc / sp
 	return n
 
-## One puff of effect `k` at `pos` (the contact point or `smok`) with velocity `vel` (+ the effect's start upwards),
+## One puff of effect `k` at `pos` (a wheel source's base or `smok`) with velocity `vel` (+ the effect's start upwards),
 ## `age` s old already, `size_k` x the effect's size.
 func _puff(k: String, c: Dictionary, pos: Vector3, vel: Vector3, fwd: Vector3, up: Vector3, alpha_k: float, age: float,
 		size_k := 1.0) -> void:

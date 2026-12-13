@@ -1047,11 +1047,21 @@ tunnels, night, cockpit view, crash smoke, AL3 snow.
   shoulder surface (`surface_l` / `surface_r` ≠ 0, as `CarModel._road_edges`, per wheel). Dust = speed share
   (`DUST_V_MIN` 2 ... `DUST_V_FULL` 35 m/s) + `DUST_SLIDE_BOOST` 0.5 × slide share; stones from `GRIT_V_MIN` 6 to
   `GRIT_V_FULL` 40 m/s. Dust colour per track (`DUST_COLORS`: TR1 / TR5 rust, TR6 pale sand, CL* dry earth, else grey).
-- **Snow spray** instead of dust and stones where the shoulder is snow. The surface table has no snow entry (AL3's
-  shoulder entries are a low-grip gravel, toolkit docs/EXE.md "Surface table"), so snow is read from the drawn ground:
-  the terrain strip right beside the road (glb mesh `terrain_chunk_<chunk>_3_<material>` left, `_6_` right) carries
-  one of the track's `SNOW_TEXTURES` (measured on all 17 tracks: only AL3's `background/1/B000`, 479 chunks).
-  Rate as dust with `SNOW_V_MIN` 2 / `SNOW_V_FULL` 20 m/s.
+- **Snow spray** instead of dust and stones where the ground under the wheel is snow. The surface table has no snow
+  entry (AL3's shoulder entries are a low-grip gravel, toolkit docs/EXE.md "Surface table"), so snow is read from the
+  drawn ground: the skid marks' `TrackSurfaces.lookup` (track_surfaces.gd, see "Skid marks": the TRI terrain strip
+  under the rear wheel's contact point and its texture's colour class) says snow. Every other class on a loose
+  shoulder (dirt, and also a hard-looking texture such as TR3's grey shoulder: the game's surface value says loose
+  ground) gives dust and stones; the lookup has no grass / gravel distinction (both "dirt"), so the dust colour stays
+  per track. Rate as dust with `SNOW_V_MIN` 2 / `SNOW_V_FULL` 20 m/s.
+- **Where the puffs start** (the source's `base`): on a shoulder the DRAWN ground under the rear wheel, the height of
+  that terrain strip from the same lookup (the terrain beside the road lies off the physics plane the wheel rides on:
+  on the AL1 shoulder about 0.1 m on average, measured by `verify/particles.gd`); no strip found (no glb, a transparent
+  strip, beyond the terrain) the contact point + `NO_TERRAIN_LIFT` 0.25 m. Dust, snow and the stone emitters start
+  `lift` 0.1 m above it (half a start puff lies in the ground and is faded by the depth fade). On the road the contact
+  point (the drawn road strips are the physics planes; tyre smoke keeps `lift` 0.15 m). Until 2026-12-13 snow came
+  from an own list of snow textures on the strip right beside the road and dust / snow were lifted 0.25 / 0.35 m
+  above the contact point instead.
 - **Crash smoke** (the game's, toolkit docs/EXE.md "Crash mode"): crashed, the crash body slower than `CRASH_V` 8 m/s
   (|v.x| + |v.y| + |v.z|, `0x1d7a1`) and not on its wheels (body up · world up ≤ `CRASH_UPRIGHT` 0.7; in the game a
   car resting on its wheels drives on, which clears the smoke). Rises from the CFM effect point `smok` (car_mesh.gd
@@ -1168,14 +1178,15 @@ before every other transparent thing (`render_priority` −10, see "Skid marks")
 | `DUST_V_MIN` / `DUST_V_FULL`, `DUST_SLIDE_BOOST`, `DUST_SLIDE_FULL` | 2 / 35 m/s, 0.5, 150 | dust strength |
 | `GRIT_V_MIN` / `GRIT_V_FULL`, `SNOW_V_MIN` / `SNOW_V_FULL` | 6 / 40, 2 / 20 m/s | stones, snow strength |
 | `CRASH_V`, `CRASH_UPRIGHT`, `CRASH_FALLBACK` | 8 m/s, 0.7, (0, 0.8, 0.28) | crash smoke condition, smoke point without `smok` |
-| `DUST_DEFAULT`, `DUST_COLORS`, `SNOW_TEXTURES` | grey; TR1/TR5, TR6, CL; AL3 | per track |
+| `DUST_DEFAULT`, `DUST_COLORS` | grey; TR1/TR5, TR6, CL | dust colour per track |
+| `NO_TERRAIN_LIFT` | 0.25 m | puff base above the contact point on a shoulder without a terrain strip found |
 | particles.gd `FX.<effect>.spacing` | smoke 0.07, dust 0.2, snow 0.35 m | slip / ground distance per puff |
 | `FX.<effect>.life` | smoke 4.2, dust 1.9, snow 1.6, crash 4.5 s | life (× 1 ± 0.2) |
 | `FX.<effect>.size`, `grow_pow` | smoke 1.1 → 5.5 m, 0.5; dust 0.65 → 3, 0.55; snow 0.8 → 3.2, 0.5; crash 1.2 → 6, 0.6 | quad size at birth / end, growth curve |
 | `FX.<effect>.drag`, `rise` | smoke 4 /s, 0.15 m/s; dust 3.5, 0; snow 3.5, 0; crash 1.5, 1.3 | air drag, rise (× 1 ± `RISE_VARY` 0.7) |
 | `FX.<effect>.inherit`, `push`, `push_max`, `up` | smoke 0.15, 0.12, 2 m/s, 0.2 m/s; dust 0.2, 0.08, 2.5, 0.5; snow 0.25, 0.1, 3, 1.6; crash 0, 0, 0, 0.8 | start velocity |
 | `FX.<effect>.alpha` | smoke 0.22, dust 0.19, snow 0.4, crash 0.45 | peak opacity of one puff |
-| `FX.<effect>.lift`, `back`, `jitter` | smoke 0.15, 0, 0.12 m; dust 0.25, 0.3, 0.12 m; snow 0.35, 0.3, 0.12 m | start offset |
+| `FX.<effect>.lift`, `back`, `jitter` | smoke 0.15, 0, 0.12 m; dust 0.1, 0.3, 0.12 m; snow 0.1, 0.3, 0.12 m | start offset from the base |
 | `FX.<effect>.erode` | smoke 0.08 → 0.66, dust 0.1 → 0.78, snow / crash 0.06 → 0.62 | erosion threshold at birth / end |
 | `FX.<effect>.color` | smoke (0.80, 0.82, 0.86), snow (0.95, 0.97, 1), crash (0.30, 0.29, 0.28) | colour (dust: per track) |
 | `FX.<effect>.pool` | 8192 / 3072 / 2048 / 1024 | particles of the shared emitter |
@@ -1193,6 +1204,7 @@ before every other transparent thing (`render_priority` −10, see "Skid marks")
 | `NEAR_FADE`, `SOFT_EDGE` | 0.4 ... 2.5 m, 0.4 m | camera fade, depth fade |
 | `JUMP` | 5 m | a car moving further in one frame emits nothing that frame |
 | `GRIT_AMOUNT`, `GRIT_LIFE`, `GRIT_SIZE`, `GRIT_SPEED`, `GRIT_DARK` | 20, 0.9 s, 7 cm, 4 ... 9 m/s, 0.45 | stones (as before) |
+| `GRIT_LIFT`, `GRIT_BACK` | 0.1 m, 0.3 m | stone emitter above the base, behind it |
 
 ### Video recording (evaluation)
 

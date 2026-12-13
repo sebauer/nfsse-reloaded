@@ -13,8 +13,11 @@ extends SceneTree
 #   crash:     crashed, the body still: on its roof -> crash smoke (through step(): puffs emitted), on its wheels ->
 #              none, on its roof at 10 m/s -> none, on its side -> yes; the Viper's CFM `smok` point is found
 #   tarmac:    AL1 straight from node 150 at 3 m right, 100 km/h, 3 s after 1 s to settle: no source at all
-#   shoulder:  the same drive steered onto the AL1 shoulder from node 160: dust and stones, no snow; dust puffs emitted
-#   snow:      AL3 (glb loaded): snow shoulders found (the strip textures); a drive onto a snow shoulder sprays snow
+#   shoulder:  the same drive steered onto the AL1 shoulder from node 160: dust and stones, no snow; dust puffs emitted;
+#              the puffs' base is the drawn terrain under the wheel (TrackSurfaces found a strip for >= 90 % of the
+#              loose-ground wheel frames; the mean |terrain - contact point| is printed)
+#   snow:      AL3: TrackSurfaces finds snow 4.5 m beyond the right verge on > 100 chunks; a drive onto a snow shoulder
+#              sprays snow (no dust), its base on the terrain as above
 #   budget:    the shared budget (CarParticles.share_budget) for 8 cars wanting 600 puffs/s each at different LODs: the
 #              total stays within BUDGET_RATE, no car above CAR_RATE x its LOD, a near car gets more than a far one,
 #              a car wanting little gets all of it; a burnout thinned to 1/4 of its rate emits about 1/4 of the puffs
@@ -27,13 +30,17 @@ func _xf(car: CarModel) -> Transform3D:
 			Vector3(car.render_pos().x, car.render_height(), car.render_pos().y))
 
 func _rates(fx: CarParticles, car: CarModel, road: TrackRoad, sums: Dictionary) -> void:
-	for r in SmokeSource.wheel_sources(car, road, _xf(car), null, fx.snow):
+	for r in SmokeSource.wheel_sources(car, road, _xf(car), null, fx.surfaces):
 		for k in ["smoke", "dust", "grit", "snow"]: sums[k] += float(r[k])
+		if sums.has("loose") and float(r.dust) + float(r.snow) > 0.0:
+			sums.loose += 1
+			if int(r.surface) >= 0 and int(r.surface) != TrackSurfaces.CLEAR:
+				sums.found += 1; sums.dy += absf((r.base as Vector3).y - (r.pos as Vector3).y)
 
 ## Smoke per axle: [front sum, rear sum].
 func _smoke(fx: CarParticles, car: CarModel, road: TrackRoad) -> Vector2:
 	var s := Vector2.ZERO
-	for r in SmokeSource.wheel_sources(car, road, _xf(car), null, fx.snow):
+	for r in SmokeSource.wheel_sources(car, road, _xf(car), null, fx.surfaces):
 		if r.front: s.x += float(r.smoke)
 		else: s.y += float(r.smoke)
 	return s
@@ -72,7 +79,7 @@ func _drive(fx: CarParticles, car: CarModel, road: TrackRoad, seg0: int, sw: int
 	car.heading = s.heading; car.segment = s.segment; car.pos = s.pos + fwd * 3.0
 	car.place_on_road(); car.vel = fwd * 100.0 / 3.6; car.yaw = 0.0; car.steer = 0.0; car.surface = 0
 	car.prev_pos = car.pos; car.prev_heading = car.heading; car.prev_height = car.height
-	var sums := {"smoke": 0.0, "dust": 0.0, "grit": 0.0, "snow": 0.0, "out": 0}
+	var sums := {"smoke": 0.0, "dust": 0.0, "grit": 0.0, "snow": 0.0, "out": 0, "loose": 0, "found": 0, "dy": 0.0}
 	var key := "drive%d" % seg0
 	var e0 := fx.emitted(key)
 	for i in SETTLE + 90:
@@ -99,7 +106,7 @@ func _init() -> void:
 	car.steer_input = false; car.ramp_pedals = false; car.start_in_gear = true
 	car.load_pbs(JSON.parse_string(FileAccess.get_file_as_string("res://cars/DVIPER.json")))
 	var al1 := TrackRoad.load_json("res://tracks/AL1/AL1_road.json")
-	car.set_track(al1); fx.load_track(al1, null)
+	car.set_track(al1); fx.load_track(al1)
 	# an ordinary slide on the tarmac: no smoke
 	_place(car, al1, 150, 25.0)
 	car.slide_r = 120.0; car.skid_r = true; car.slide_f = 0.0; car.skid_f = false
@@ -169,25 +176,31 @@ func _init() -> void:
 	var ok_tar: bool = tar.smoke == 0.0 and tar.dust == 0.0 and tar.grit == 0.0 and tar.snow == 0.0 and tar.n_smoke == 0
 	# AL1 shoulder
 	var sh := _drive(fx, car, al1, 150, 160, 12.5)
-	var ok_sh: bool = sh.out > 0 and sh.dust > 1.0 and sh.grit > 0.5 and sh.snow == 0.0 and sh.n_dust > 20 and sh.n_snow == 0
+	var ok_sh: bool = sh.out > 0 and sh.dust > 1.0 and sh.grit > 0.5 and sh.snow == 0.0 and sh.n_dust > 20 and sh.n_snow == 0 \
+			and sh.found >= 0.9 * sh.loose and sh.loose > 0
 	# AL3 snow
 	var al3 := TrackRoad.load_json("res://tracks/AL3/AL3_road.json")
-	var model: Node = (load("res://tracks/AL3/AL3.glb") as PackedScene).instantiate()     # as main.gd _load_glb
-	fx.load_track(al3, model)
-	var chunks := fx.snow.size()
+	fx.load_track(al3)
+	var surf: TrackSurfaces = fx.surfaces
+	var snow_r := {}                  # chunk -> TrackSurfaces finds snow 4.5 m beyond its right verge
+	if surf != null:
+		for c in al3.count / 4:
+			var sg := c * 4 + 2
+			var q: Vector2 = al3.start(sg, al3.verge_r[sg] + 4.5).pos
+			if al3.lateral(sg, q) < 0.0: q = al3.start(sg, -al3.verge_r[sg] - 4.5).pos
+			if surf.lookup(sg, Vector3(q.x, al3.height(sg, q), q.y)) == TrackSurfaces.SNOW: snow_r[c] = true
+	var chunks := snow_r.size()
 	# a stretch whose right shoulder is snow for 12 chunks with a shoulder surface
 	var seg0 := -1
 	for c in range(10, al3.count / 4 - 20):
 		var all := true
 		for k in 12:
-			if not (int(fx.snow.get(c + k, 0)) & 2) or al3.surface_r[(c + k) * 4] == 0: all = false; break
+			if not snow_r.has(c + k) or al3.surface_r[(c + k) * 4] == 0: all = false; break
 		if all: seg0 = c * 4; break
 	car.set_track(al3)
-	var sn := _drive(fx, car, al3, seg0, seg0 + 8, al3.verge_r[seg0 + 8] + 4.5) if seg0 >= 0 else {"out": 0, "snow": 0.0, "dust": 0.0, "grit": 0.0, "smoke": 0.0, "n_snow": 0}
-	var ok_snow: bool = chunks > 100 and sn.out > 0 and sn.snow > 1.0 and sn.dust == 0.0 and sn.grit == 0.0 and sn.n_snow > 20
-	var al1_snow := SmokeSource.snow_chunks(model, "AL1").size()     # the AL3 model under AL1's table: none
-	ok_snow = ok_snow and al1_snow == 0
-	if model != null: model.free()
+	var sn := _drive(fx, car, al3, seg0, seg0 + 8, al3.verge_r[seg0 + 8] + 4.5) if seg0 >= 0 else {"out": 0, "snow": 0.0, "dust": 0.0, "grit": 0.0, "smoke": 0.0, "n_snow": 0, "loose": 0, "found": 0, "dy": 0.0}
+	var ok_snow: bool = chunks > 100 and sn.out > 0 and sn.snow > 1.0 and sn.dust == 0.0 and sn.grit == 0.0 and sn.n_snow > 20 \
+			and sn.found >= 0.9 * sn.loose and sn.loose > 0
 	# the shared budget: 8 cars at LODs 1 ... 0.08, all wanting the most but one that wants 20 puffs/s
 	var bfx := CarParticles.new()
 	var lods := [1.0, 1.0, 0.8, 0.6, 0.45, 0.33, 0.2, 0.08]
@@ -221,15 +234,16 @@ func _init() -> void:
 		"2 s after %d puffs heat %.2f, 1 s at 5 m/s %d puffs amount %.4f (ratio %.3f); " +
 		"lock %s 140 km/h %d puffs amount %.3f heat f %.2f, 25 km/h %d puffs amount %.4f (ratio %.3f); " +
 		"hard spin %s %.1f deg r %.2f (%.0f W/kg), 20 deg %.2f; crash %s roof %.0f (%d puffs/s) fast %.0f wheels %.0f side %.0f, smok %s; " +
-		"tarmac %s smoke %.1f dust %.1f; shoulder %s %d ticks out, dust %.1f grit %.1f snow %.1f, %d dust puffs; " +
-		"snow %s %d chunks, from node %d %d ticks out, snow %.1f dust %.1f, %d snow puffs; " +
+		"tarmac %s smoke %.1f dust %.1f; shoulder %s %d ticks out, dust %.1f grit %.1f snow %.1f, %d dust puffs, terrain %d of %d (mean dy %.2f m); " +
+		"snow %s %d chunks, from node %d %d ticks out, snow %.1f dust %.1f, %d snow puffs, terrain %d of %d (mean dy %.2f m); " +
 		"budget %s 8 cars %.0f of %.0f puffs/s, burnout %d puffs/s, at 1/4 %d)") % [
 		"PASS" if ok else "FAIL", ok_slide, slide.smoke, ok_spin, spin.x, spin.y, burn[0], burn[1], burn[2],
 		cool[0], cool[2], light[0], light[1], light[1] / maxf(burn[1], 1e-6),
 		ok_lock, lk[0][1][0], lk[0][1][1], lk[0][1][3], lk[1][1][0], lk[1][1][1], lk[1][1][1] / maxf(lk[0][1][1], 1e-6),
 		ok_hard, hard_deg, hard.y, hard_p, soft.y, ok_crash, roof, n_crash, roof_fast, wheels, side, sp,
-		ok_tar, tar.smoke, tar.dust, ok_sh, sh.out, sh.dust, sh.grit, sh.snow, sh.n_dust,
-		ok_snow, chunks, seg0, sn.out, sn.snow, sn.dust, sn.n_snow, ok_budget, b_sum, CarParticles.BUDGET_RATE,
+		ok_tar, tar.smoke, tar.dust, ok_sh, sh.out, sh.dust, sh.grit, sh.snow, sh.n_dust, sh.found, sh.loose,
+		sh.dy / maxf(sh.found, 1), ok_snow, chunks, seg0, sn.out, sn.snow, sn.dust, sn.n_snow, sn.found, sn.loose,
+		sn.dy / maxf(sn.found, 1), ok_budget, b_sum, CarParticles.BUDGET_RATE,
 		full[0], n_thin])
 	fx.free()
 	quit(0 if ok or not check else 1)

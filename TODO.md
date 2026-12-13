@@ -662,6 +662,10 @@ static reading, not checked by emulation or in the game.
   start went from up to 10.4 ms to 3.1 ms render GPU time at 1600 x 900); a shared puff budget with a LOD by the
   distance to the camera; benchmark `--fxbench` (docs/GRAPHICS.md "Performance"). Open: the smoke no longer gets the
   car's or a bridge's shadow (only tunnel / covered nodes darken it), point lights do not light it (night).
+  2026-12-13: dust, stones and snow start on the drawn terrain under the rear wheel and snow is decided by the
+  terrain texture under it, both from the skid marks' TrackSurfaces lookup (the own snow-texture list and the
+  0.25 / 0.35 m lift are gone). Open: no grass / gravel distinction (the lookup's "dirt" covers both; grey dust on
+  AL1's green verge), which would need the texture's average colour from the lookup.
 - [ ] Volumetric smoke layer for dense clouds (FogVolume or raymarching) on the same source data (SmokeSource): a
   standing burnout or a long spin builds a cloud that billboards can only approximate.
 - [ ] Sparks on wall contact (and car-to-car scrapes): particles.gd could take them as another effect; driven by the
