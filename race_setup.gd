@@ -74,8 +74,8 @@ func _init(main_: Node) -> void:
 		sl.min_value = 0.0; sl.max_value = Traffic.DENSITY_MAX; sl.step = 0.5
 		sl.value = Traffic.DENSITY_OWN_DEFAULT if k == 0 else Traffic.DENSITY_ONC_DEFAULT
 		sl.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-		sl.tooltip_text = ("Road traffic on the open roads (AL, CL, CY) in your direction: cars per km, 0 = none (default %.0f)" % Traffic.DENSITY_OWN_DEFAULT) \
-			if k == 0 else ("Oncoming road traffic on the open roads (AL, CL, CY): cars per km, 0 = none (default %.0f)" % Traffic.DENSITY_ONC_DEFAULT)
+		sl.tooltip_text = ("Road traffic on the open roads (AL, CL, CY) in your direction: cars per km, 0 = none (default %.1f)" % Traffic.DENSITY_OWN_DEFAULT) \
+			if k == 0 else ("Oncoming road traffic on the open roads (AL, CL, CY): cars per km, 0 = none (default %.1f)" % Traffic.DENSITY_ONC_DEFAULT)
 		var onc := k == 1
 		sl.value_changed.connect(func(v: float) -> void: l.text = _traffic_text(v, onc))
 		box.add_child(sl)
