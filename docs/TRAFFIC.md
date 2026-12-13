@@ -115,7 +115,11 @@ Kinematic along its lane, no `car_model.gd`: speed along the road, a lateral off
   followers' gain / loss + `KEEP_RIGHT` (0.25 m/s², right is preferred, left costs); it changes when the incentive
   beats `LC_THRESH` (0.25 m/s²) and the new follower would brake at most `B_SAFE` (3.5 m/s²; racers: the kinematic
   braking to stay behind, and half a second of their speed as gap). Indicator `SIGNAL_T` (1.2 s) before the move,
-  safety checked again until it starts.
+  safety checked again until it starts. The whole band it sweeps counts, not only the two lanes: a car (a wreck) standing
+  between the lanes, in neither lane's band, is followed in the decision (stopped for at `S0_STATIC`; the change waits
+  until that would not brake it harder than `B_SAFE`) and during the move (its leader is the first car in the band from
+  where it is to where it goes). Before (2026-12-13), a car changed lanes right through a wreck on the lane line: the
+  flow check's 44 overlapping ticks on AL1.
 - **Passing on the oncoming lane** (a car in the lane next to the oncoming lanes): the leader within `PASS_GAP` (70 m)
   is at least `PASS_MIN_DV` slower than it wants to go (not queueing, not itself passing), or stands (going round at
   `GO_V` 9 m/s). The platoon right in front of it (up to 3 cars) is passed as one. Pass speed: its desired speed, at
@@ -213,6 +217,9 @@ at the race start.
 3. Blocked lane: the player's car standing in its lane, three cars behind, oncoming traffic: they stop without contact,
    honk, go round.
 4. Wreck: the same with a traffic wreck; once it is at rest its velocity is exactly 0 with no sign flip for 10 s.
+4b. Wreck between the lanes: a wreck on the line between AL1's two lanes of the player's direction (node 650), a slow
+   car in the left lane beyond it, four cars behind: no overlap, no contact, all past it (before the fix: 2494
+   overlapping ticks, two cars stuck).
 5. Standing player (its physics running, brake held), three cars behind, oncoming traffic: straight in the lane, at 40
    and -35 degrees across it, half on the shoulder, on the shoulder at 30 degrees: 0 contacts with the player.
 6. Braking player: at 25 m/s in its lane, a traffic car behind (at its own following gap; 12 m behind as after a
@@ -225,7 +232,8 @@ appeared 0, vanished 0 on both; time headways within 3 s AL1 25 %, CY1 41 % (def
 19 ... 55 %, all PASS). Pass scene: passed at 12.0 s; overtake scene: 3 of 3 ahead within 23.3 s. Standing player: 0
 contacts in all 5 scenes, least gaps 3.2 / 1.2 / 1.4 m (straight / 40 / -35 degrees; on the shoulder the lane stays
 free). Wreck: at rest after 0.5 s, then 0 ticks with a velocity other than 0. Braking: least gap 6.0 m (own gap, 50 m
-at the braking) and 5.1 m (12 m behind), 0 contacts. New cars beyond `VIEW_DIST` in a camera's line: 0 ... 3 per track
+at the braking) and 5.1 m (12 m behind), 0 contacts. Wreck between the lanes: 4 of 4 past within 10.4 s, 0 overlaps.
+`--overlaps` prints a line per overlapping pair (each car's state: lane change, pass, wreck, its leader). New cars beyond `VIEW_DIST` in a camera's line: 0 ... 3 per track
 in 120 s (1 to 2 pixels). Load (16 + 16): 47.7 cars (max 60), 1.4 ms per tick.
 
 A bug this check now guards: the race start's second fill (main._reset after the track's load) dropped the racers'

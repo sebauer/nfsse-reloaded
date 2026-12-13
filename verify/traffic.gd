@@ -22,6 +22,9 @@ extends SceneTree
 #    in the other lane: they stop without contact, honk, and go round it on the oncoming lane when it is free.
 # 4. Wreck: the same with a traffic wreck instead of the player's car (the player stands beside the road): stop, queue,
 #    go round; once the wreck is at rest (frozen) its velocity is exactly 0 with no sign flip for WRECK_CALM_T s.
+# 4b. Wreck between the lanes: a wreck on the line between AL1's two lanes of the player's direction (in neither lane's
+#    band), a slow car in the left lane beyond it, four cars behind: no lane change sweeps through the wreck, no overlap,
+#    no contact, all past it.
 # 5. Standing player (its physics running, brake held), three cars behind, oncoming traffic: straight in the lane, at
 #    40 and -35 degrees across it, half on the shoulder, on the shoulder at 30 degrees. 0 contacts with the player.
 # 6. Braking player: driving at V_BRAKE in its lane, a traffic car behind (at its own following gap; 12 m behind as
@@ -33,7 +36,8 @@ extends SceneTree
 # overtakes >= 1: Traffic counts an overtake against the car it was behind when it pulled out, which for the second and
 # third car of a queue is often the first), every blocked car stopped and passed the obstacle without contact, 0 contacts with a standing or braking player, honks > 0.
 #   Godot --headless --path . -s res://verify/traffic.gd -- [--check] [--tracks=AL1,CY1] [--secs=<flow s>] [--density=<both>]
-#   [--seed=<n>] (the traffic's random seed in the flow, default Traffic's)
+#   [--seed=<n>] (the traffic's random seed in the flow, default Traffic's) [--contacts] (a line per contact of the player
+#   with traffic) [--overlaps] (a line per overlapping pair of traffic cars: what each was doing)
 # A missing track or car prints "SKIP ... (missing ...)" and counts as a FAIL.
 const PLAYER := "DVIPER"
 const DENSITY_OWN := Traffic.DENSITY_OWN_DEFAULT
@@ -52,6 +56,7 @@ var own := DENSITY_OWN
 var onc := DENSITY_ONC
 var seed := -1                    # --seed=: the flow's traffic seed (-1: Traffic's default)
 var trace := OS.get_cmdline_user_args().has("--contacts")   # a line per contact of the player with traffic (flow)
+var trace_over := OS.get_cmdline_user_args().has("--overlaps")   # a line per overlapping pair of traffic cars (each tick)
 
 func _init() -> void:
 	var args := OS.get_cmdline_user_args()
@@ -78,6 +83,8 @@ func _init() -> void:
 	ok = ok and bool(bl.ok)
 	var wr: Dictionary = _block_scene(true)
 	ok = ok and bool(wr.ok)
+	var wb: Dictionary = _between_scene()
+	ok = ok and bool(wb.ok)
 	var honks: int = int(sum.horns) + int(ps.get("horns", 0)) + int(bl.get("horns", 0)) + int(wr.get("horns", 0))
 	if honks <= 0: ok = false; print("honks: 0  FAIL")
 	var w := road_lane_w()
@@ -107,8 +114,8 @@ static func _pbs(id: String) -> Dictionary:
 	if not FileAccess.file_exists(p): return {}
 	return JSON.parse_string(FileAccess.get_file_as_string(p))
 
-## Overlapping driving traffic cars (crash boxes) this tick.
-static func _overlaps(tr: Traffic) -> int:
+## Overlapping driving traffic cars (crash boxes) this tick. `log` (--overlaps): a line per overlapping pair (tick `tick`).
+static func _overlaps(tr: Traffic, log := false, tick := 0) -> int:
 	var n := 0
 	var list: Array = tr.cars.duplicate()
 	list.sort_custom(func(a: TrafficCar, b: TrafficCar) -> bool: return a.x < b.x)
@@ -118,8 +125,20 @@ static func _overlaps(tr: Traffic) -> int:
 			var b: TrafficCar = list[k]
 			if b.x - a.x > 12.0: break
 			if a.state == TrafficCar.State.WRECK and b.state == TrafficCar.State.WRECK: continue
-			if CarCollision.contact(a.shell, b.shell) != null: n += 1
+			if CarCollision.contact(a.shell, b.shell) != null:
+				n += 1
+				if log: print("    overlap tick %d: %s | %s" % [tick, _desc(tr, a), _desc(tr, b)])
 	return n
+
+## One traffic car for the overlap log: spawn number, model, state, lanes, place, speeds, what it does.
+static func _desc(tr: Traffic, c: TrafficCar) -> String:
+	var near := INF
+	for p: TrafficCar in tr.proxies.values(): near = minf(near, absf(p.x - c.x))
+	var ld := "-"
+	if c.lead != null: ld = "racer" if c.lead.racer else "#%d" % c.lead.serial
+	return "#%d %s dir %+d st %d lane %d->%d x %.1f d %+.2f tgt %+.2f v %.1f vd %+.2f acc %+.1f sig %.1f pass %d/%d back %s abort %s go %s lead %s %.1f crashed %s frozen %s racer %.0f m" % [
+		c.serial, c.model, c.dir, c.state, c.lane, c.lane_to, c.x, c.d, c.tgt_d, c.v, c.vd, c.acc, c.sig_wait,
+		c.pass_lane, c.pass_home, c.pass_back, c.pass_abort, c.go_around, ld, c.lead_gap, c.shell.crashed, c.frozen, near]
 
 static func _nan(tr: Traffic) -> bool:
 	for c: TrafficCar in tr.cars:
@@ -266,7 +285,7 @@ func _flow(t: String, own_: float, onc_: float, secs: float, load := false) -> D
 		if hit: hit_ticks += 1
 		w.cam = cam
 		w.step(tr, false)
-		over += _overlaps(tr)
+		over += _overlaps(tr, trace_over, ticks)
 		if _nan(tr) or is_nan(player.pos.x): nan = true; break
 		cars_sum += tr.cars.size(); cars_max = maxi(cars_max, tr.cars.size())
 		if ticks % int(CarModel.TICK) == 0: _headways(tr, hist)
@@ -300,6 +319,52 @@ static func _headways(tr: Traffic, hist: Array) -> void:
 		var h := INF
 		if c.lead != null and c.lead.vx * c.dir > 0.0: h = c.lead_gap / c.v
 		hist[0 if h < 1.5 else (1 if h < 3.0 else (2 if h < 5.0 else (3 if h < 10.0 else 4)))] += 1
+
+## A wreck standing on the line between the two lanes of the player's direction (AL1 node OVT_NODE + 40), in neither
+## lane's band: cars come up in both lanes, the one in the left lane wants to keep right. A lane change must not sweep
+## through the wreck (the flow's overlap on this branch: a car changed lanes across a wreck between the lanes, which
+## neither lane's leader search saw). No overlap, no contact, every car past it.
+func _between_scene() -> Dictionary:
+	var road := TrackRoad.load_json("res://tracks/AL1/AL1_road.json")
+	if road == null or _pbs(PLAYER).is_empty():
+		print("SKIP between (missing AL1 or %s)" % PLAYER); return {ok = false}
+	var player := _bystander(road, OVT_NODE + 120, 25.0)
+	var tr := _traffic(player, road, true)
+	var col := CarCollision.new()
+	_step(null, player, tr, col)
+	var n0 := OVT_NODE + 40
+	var xb: float = tr.cs[n0]
+	var right: int = tr.nl[n0] - 1
+	var wreck := tr.spawn_at(xb, right, 1, 0.0, "JETTA")
+	if wreck == null: print("between: no wreck  FAIL"); return {ok = false}
+	wreck.d = 0.5 * (tr._lane_d(right - 1, n0, xb) + tr._lane_d(right, n0, xb)); wreck.tgt_d = wreck.d
+	tr._place(wreck, true)
+	tr.make_wreck(wreck)
+	# a slow car in the left lane beyond the wreck: the cars behind it in that lane want the right lane, across the wreck
+	var slow := tr.spawn_at(xb + 60.0, right - 1, 1, 12.0, "VANDURA", 0.45)
+	var cars: Array = []
+	for k in 4:
+		var c := tr.spawn_at(xb - 90.0 - 40.0 * k, right - 1 if k < 3 else right, 1, 24.0, ["BMW", "PICKUP", "WAGON", "CRX"][k], 1.05)
+		if c != null: cars.append(c)
+	var hits := 0; var over := 0; var ticks := 0; var nan := false; var past := {}
+	while ticks < int(SCENE_SECS * CarModel.TICK):
+		var ev := _step(null, player, tr, col)
+		ticks += 1
+		for e: Dictionary in ev:
+			for c: TrafficCar in cars:
+				if e.a == c.shell or e.b == c.shell: hits += 1
+		over += _overlaps(tr, trace_over, ticks)
+		if _nan(tr): nan = true; break
+		for c: TrafficCar in cars:
+			if c.shell.track == road and c.x - c.hl > wreck.x + wreck.hl + 5.0: past[c] = true
+		if past.size() == cars.size() and ticks > 60: break
+	var ok := not nan and hits == 0 and over == 0 and cars.size() == 4 and slow != null and past.size() == cars.size()
+	print("wreck between the lanes AL1 node %d (d %+.2f): %d cars, past it %d within %.1f s, lane changes %d, contacts %d, overlaps %d%s%s" % [
+		n0, wreck.d, cars.size(), past.size(), ticks / CarModel.TICK, tr.stats.lane_changes, hits, over, "  NaN" if nan else "",
+		"" if ok else "  FAIL"])
+	var out := {ok = ok}
+	tr.free()
+	return out
 
 ## A standing player car beside the road (d = +25 m: the window's centre, out of every lane) at node n.
 static func _bystander(road: TrackRoad, n: int, lat: float) -> CarModel:

@@ -587,14 +587,18 @@ func _update_racers(racers: Array) -> void:
 	if focus != null and proxies.has(focus): me = proxies[focus]
 
 ## The first car ahead of c (in its direction) whose side overlaps lateral `y` (c's width + LAT_MARGIN); [car, gap m].
-func _leader_at(c: TrafficCar, y: float, skip: TrafficCar = null, look := LOOK) -> Array:
+## With `y2`: the whole band c sweeps on its way from `y` to `y2` (a lane change: a car standing between the two lanes,
+## in neither lane's band, is in its way all the same).
+func _leader_at(c: TrafficCar, y: float, skip: TrafficCar = null, look := LOOK, y2 := NAN) -> Array:
+	var lo_d := y; var hi_d := y
+	if not is_nan(y2): lo_d = minf(y, y2); hi_d = maxf(y, y2)
 	var k := c.idx + c.dir
 	if c.idx < 0 or c.idx >= objs.size() or objs[c.idx] != c:      # (a new car: not sorted in yet)
 		var best: TrafficCar = null; var bg := INF
 		for o: TrafficCar in objs:
 			if o == c or o == skip: continue
 			var a := (o.x - c.x) * c.dir
-			if a <= 0.0 or absf(o.d - y) >= o.hw + c.hw + LAT_MARGIN: continue
+			if a <= 0.0 or _band_off(o.d, lo_d, hi_d) >= o.hw + c.hw + LAT_MARGIN: continue
 			var g := a - c.hl - o.hl
 			if g < bg: bg = g; best = o
 		return [best, bg]
@@ -606,8 +610,30 @@ func _leader_at(c: TrafficCar, y: float, skip: TrafficCar = null, look := LOOK) 
 		var g := a - c.hl - o.hl
 		if g > look: break
 		if a <= 0.0: continue
-		if absf(o.d - y) < o.hw + c.hw + LAT_MARGIN: return [o, g]
+		if _band_off(o.d, lo_d, hi_d) < o.hw + c.hw + LAT_MARGIN: return [o, g]
 	return [null, INF]
+
+## The first car ahead of c in the band it sweeps from lateral `y` to `y2` that is not in its band at `y` (those it
+## follows already: its own leader); [car, gap m].
+func _leader_between(c: TrafficCar, y: float, y2: float, look := LOOK) -> Array:
+	var lo_d := minf(y, y2); var hi_d := maxf(y, y2)
+	var k := c.idx + c.dir
+	if c.idx < 0 or c.idx >= objs.size() or objs[c.idx] != c: return [null, INF]
+	while k >= 0 and k < objs.size():
+		var o: TrafficCar = objs[k]
+		k += c.dir
+		if o == c: continue
+		var a := (o.x - c.x) * c.dir
+		var g := a - c.hl - o.hl
+		if g > look: break
+		if a <= 0.0: continue
+		var m := o.hw + c.hw + LAT_MARGIN
+		if _band_off(o.d, lo_d, hi_d) < m and absf(o.d - y) >= m: return [o, g]
+	return [null, INF]
+
+## Lateral distance of d from the band lo ... hi (0 inside).
+static func _band_off(d: float, lo_d: float, hi_d: float) -> float:
+	return lo_d - d if d < lo_d else (d - hi_d if d > hi_d else 0.0)
 
 ## The first car behind c (against its direction) whose side overlaps `y`; [car, gap m (its front to c's rear)].
 func _follower_at(c: TrafficCar, y: float, look := LOOK) -> Array:
@@ -640,6 +666,12 @@ func _follow(c: TrafficCar, v0: float, o: TrafficCar, g: float) -> float:
 		if absf(o.d - c.tgt_d) >= o.hw + c.hw + LAT_MARGIN: return idm(c.v, v0, g, vl, GO_S0, GO_T)
 		return idm(c.v, v0, g, vl, S0_STATIC)
 	return idm(c.v, v0, g, vl)
+
+## The IDM acceleration of c behind o at gap g where it cannot go round o on the way (a car between two lanes in the
+## band of a lane change): a standing one is stopped for at S0_STATIC.
+func _follow_strict(c: TrafficCar, v0: float, o: TrafficCar, g: float) -> float:
+	if o.is_static() or (o.racer and o.v < STAND_V): return idm(c.v, v0, g, o.vx * c.dir, S0_STATIC)
+	return idm(c.v, v0, g, o.vx * c.dir)
 
 ## One tick of a driving car: perception and speed (far cars every FAR_EVERY ticks), decisions every DECIDE_T, the
 ## lateral move, the new place.
@@ -705,7 +737,7 @@ func _perceive(c: TrafficCar, dt: float) -> void:
 			if l3[0] != null and ((l3[0] as TrafficCar).vx * c.dir > -0.5 or (l3[0] as TrafficCar).is_static()) and float(l3[1]) < g:
 				o = l3[0]; g = l3[1]
 	if absf(c.tgt_d - c.d) > 0.3 and not (passing and not c.pass_back):
-		var l2 := _leader_at(c, c.tgt_d)
+		var l2 := _leader_at(c, c.d, null, LOOK, c.tgt_d)          # the band it sweeps on the way
 		if l2[0] != null and float(l2[1]) < g: o = l2[0]; g = l2[1]
 	# a car coming at it: braked for only when it is still in its path where they meet (its lateral then, no margin);
 	# one passing beside it in its own lane is only evaded (below), a hard stop there would surprise the racers
@@ -832,6 +864,9 @@ func _mobil(c: TrafficCar) -> int:
 		var gf: float = ld[1]
 		if gf < IDM_S0 + 1.0: continue
 		var a_new := _follow(c, v0, ld[0], gf)
+		# what stands or drives between the two lanes (in neither lane's band, in the band it sweeps): followed as well
+		var lb := _leader_between(c, c.d, dj)
+		if lb[0] != null and lb[0] != ld[0]: a_new = minf(a_new, _follow_strict(c, v0, lb[0], lb[1]))
 		var fl := _follower_at(c, dj)
 		var a_f_old := 0.0; var a_f_new := 0.0
 		if fl[0] != null:
@@ -869,6 +904,11 @@ func _lane_tick(c: TrafficCar) -> void:
 				var vf := f.vx * c.dir
 				var need := maxf(vf - c.v, 0.0) * maxf(vf - c.v, 0.0) / (2.0 * maxf(float(fl[1]) - IDM_S0, 0.5))
 				if need > B_SAFE: c.lane_to = -1; c.indicator = 0; c.ovt_tgt = null
+			# ... and nothing between the lanes that it could not stop for
+			if c.lane_to >= 0:
+				var lb := _leader_between(c, c.d, _lane_d(c.lane_to, i, c.x))
+				if lb[0] != null and _follow_strict(c, _v0(c), lb[0], lb[1]) < -B_SAFE:
+					c.lane_to = -1; c.indicator = 0; c.ovt_tgt = null
 			c.tgt_d = _lane_d(c.lane, i, c.x) + c.offset
 			return
 		if _kind(c.lane_to, i) != c.dir: c.lane_to = -1; c.indicator = 0; c.tgt_d = _lane_d(c.lane, i, c.x); return
