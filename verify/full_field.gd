@@ -25,7 +25,9 @@ extends SceneTree
 #    line (pairs with a car past it). Printed: finish times, wall ticks, car-car contact ticks and hits per
 #    car and in all, crashes, recoveries, the physics + AI + collision time per tick (mean, worst second), the load
 #    time of the field (calibration, line, profiles; the caches are cold for the first track).
-#   Godot --headless --path . -s res://verify/full_field.gd -- [--check] [--track=<T>] [--laps=<n>]
+# --traffic=<n>: road traffic (traffic.gd) of n cars per km and direction on the open roads, around the player's car:
+#    in every racer's racecraft (hard cars), in the collisions; printed: the traffic's numbers, contacts racer / traffic.
+#   Godot --headless --path . -s res://verify/full_field.gd -- [--check] [--track=<T>] [--laps=<n>] [--traffic=<n>]
 # A missing track or car prints "SKIP ... (missing ...)" and counts as a FAIL (the grid part lists missing tracks only).
 const JITTER := 0.5                # m: the racers' random forward place, fixed for the check
 const GRID_TOL := 0.05             # m
@@ -39,6 +41,8 @@ const LAPS := 2                    # circuits: laps of the race (RaceOrder.LAPS_
 const JUMP_NODES := 2.0            # race order: two running cars swap places only within this progress of each other
 const LATE_TICKS := 1500           # circuits, second run: the player's car starts this much later (50 s, more than a lap)
 var laps := LAPS
+var traffic := 0.0
+var trace_contacts := OS.get_cmdline_user_args().has("--contacts")
 # EXE.md "Start grid", single race: lateral of [even, odd] slots from the node line (m, + = right): w = lane width;
 # even -w/2, odd +w/2; TR3 (2 left lanes, 1 right) even slots -w more; CY (node 0 without left lanes) +w
 const EXP := {"AL1": [-2.5, 2.5], "CY1": [2.5, 7.5], "TR1": [-4.5, 4.5], "TR3": [-7.5, 2.5]}
@@ -49,6 +53,7 @@ func _init() -> void:
 	for a in args:
 		if a.begins_with("--track="): tracks = [a.substr(8)]
 		if a.begins_with("--laps="): laps = clampi(int(a.substr(7)), 1, RaceOrder.LAPS_MAX)
+		if a.begins_with("--traffic="): traffic = float(a.substr(10))
 	var t_all := Time.get_ticks_msec()
 	var ok := _grid()
 	for t in tracks:
@@ -139,6 +144,12 @@ func _race(t: String, late := false) -> bool:
 	pai.rc.others = cars.slice(1); pai.rc.players = []
 	for o: Opponent in ops: pai.rc.peers[o.car] = o.ai.rc
 	var col := CarCollision.new()
+	var tr: Traffic = null
+	if traffic > 0.0 and not road.closed:
+		tr = Traffic.new(); tr.draw = false; tr.density = traffic
+		tr.set_road(road); tr.reset_window(player)
+		for o: Opponent in ops: o.traffic = tr
+	var traffic_hits := 0; var traffic_crashes := 0
 	var all_ai: Array = [pai]
 	for o: Opponent in ops: all_ai.append(o.ai)
 	var n := 8
@@ -177,10 +188,29 @@ func _race(t: String, late := false) -> bool:
 			o.ai.rc.peers[player] = pai.rc               # the player's car is an AI here: its finish side as the others'
 		for o: Opponent in ops: o.ai.hold = ticks < hold_op
 		pai.hold = ticks < HOLD_PLAYER + (LATE_TICKS if late else 0)
+		if tr != null: tr.ai_view(pai.rc, cars.slice(1), player.segment)
 		var t0 := Time.get_ticks_usec()
 		pai.tick()
 		for o: Opponent in ops: o.ai.tick()
-		col.step(cars)
+		if tr != null:
+			tr.tick(player, cars)
+			col.step(cars + tr.collide_cars(cars))
+			tr.after_collisions(col.last_events)
+			for e: Dictionary in col.last_events:
+				if cars.has(e.a) != cars.has(e.b):
+					traffic_hits += 1
+					if e.crash: traffic_crashes += 1
+					if trace_contacts and (traffic_hits <= 60 or (e.j > 2.0 and traffic_hits <= 2000)):
+						var rc: CarModel = e.a if cars.has(e.a) else e.b
+						var ts: CarModel = e.b if rc == e.a else e.a
+						var ai2: AiDriver = all_ai[cars.find(rc)]
+						for tc: TrafficCar in tr.cars:
+							if tc.shell == ts:
+								print("    contact tick %d j %.2f %s seg %d v %.1f lat %+.2f fin %d plan %s why %s | traffic %s dir %+d state %d x-seg %d d %+.2f v %.1f stand %.1f" % [
+									ticks, e.j, rc.car_name, rc.segment, rc.v_long, road.lateral(rc.segment, rc.pos), ai2.fin_side,
+									ai2.rc.cand_run, ai2.rc.why, tc.model, tc.dir, tc.state, tc.seg, tc.d, tc.v, tc.stand_t])
+		else:
+			col.step(cars)
 		for e: Dictionary in col.last_events:
 			for i in n:
 				if e.a == cars[i] or e.b == cars[i]:
@@ -291,6 +321,12 @@ func _race(t: String, late := false) -> bool:
 		t, " (the player's car %d ticks late, no rubber band)" % LATE_TICKS if late else "", ticks, load_ms, tick_sum / 1000.0 / maxi(ticks, 1), sec_max / 1000.0 / 30.0, contact_ticks, col.hits, col.crashes,
 		col.max_impulse, ("  NaN (car %d)" % nan_car) if nan else ""])
 	for r in rows: print(r)
+	if tr != null:
+		var s := tr.stats
+		print("  traffic %.1f/km/dir: cars max %d, spawns %d (in view %d), lane changes %d, overtakes %d, passes %d, honks %d, wrecks %d; racer / traffic contacts %d (crashes %d); traffic %.3f ms per tick (max %.2f)" % [
+			traffic, s.max_cars, s.spawns, s.spawn_in_view, s.lane_changes, s.overtakes, s.passes, s.horns, s.wrecks,
+			traffic_hits, traffic_crashes, tr.usec / 1000.0, tr.usec_max / 1000.0])
+		tr.free()
 	for o: Opponent in ops:
 		o.ai.rc.peers = {}; o.field = []
 		o.free()
