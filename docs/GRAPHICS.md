@@ -990,15 +990,15 @@ Auto / On / Off. Brake lights glow strongly on every track.
 
 | Car | Front lamp (m) | Source | Class, r | Tail lamp (m) | Note |
 |---|---|---|---|---|---|
-| ANSX | 0.564, 0.376, 2.191 | auto | light, 0.29 | 0.396, 0.756, -2.037 | pop-ups: bumper lamps stand in |
+| ANSX | 0.557, 0.375, 2.199 | override (light of frnt) | light, 0.27 | 0.396, 0.756, -2.037 | pop-ups: bumper lamps stand in; the side marker on rsid left out |
 | CZR1 | 0.664, 0.505, 2.253 | auto | light, 0.30 | 0.529, 0.753, -2.197 | pop-ups: nose lamps stand in |
-| DVIPER | 0.669, 0.576, 1.993 | override | chrome, 0.27 | 0.685, 0.640, -2.008 | headlamps are chrome on topv; the light texels are corner lamps |
-| F512TR | 0.631, 0.318, 2.053 | auto | light, 0.05 | 0.693, 0.508, -2.047 | pop-ups: bumper lamps stand in |
+| DVIPER | 0.667, 0.580, 1.986 | override (glass of topv) | glass, 0.28 | 0.685, 0.640, -2.008 | the glass covers over the headlamps; the light texels are corner lamps and side markers |
+| F512TR | 0.459, 0.306, 2.115 | override (light of frnt, rect) | light, 0.13 | 0.693, 0.508, -2.047 | pop-ups: the white driving lamp in the nose stands in; the amber indicator beside it left out |
 | LDIABL | 0.574, 0.278, 2.164 | auto | light, 0.24 | 0.654, 0.758, -2.196 | pop-ups: nose lamps stand in |
-| MRX7 | 0.626, 0.417, 1.896 | override (uv of frnt) | glass, 0.08 | 0.468, 0.624, -2.103 | pop-ups, no light texels: the lamp painted beside the intake |
-| P911 | 0.636, 0.608, 1.914 | override | chrome, 0.14 | 0.593, 0.431, -2.025 | round headlamps are chrome; light texels = indicators |
+| MRX7 | 0.626, 0.417, 1.896 | override (uv of frnt) | light, 0.08 | 0.468, 0.624, -2.103 | pop-ups: the lamp beside the intake stands in; the round fog lamps in the intake left out |
+| P911 | 0.635, 0.608, 1.915 | override (light of frnt, rect) | light, 0.15 | 0.593, 0.431, -2.025 | the round headlamps; the indicator / fog strip below them left out |
 | TRAFFC | 0.908, 0.772, 1.763 | override (uv of topp) | glass, 0.12 | 0.761, 1.212, -2.219 | headlight cluster painted on topp; light texels = side markers |
-| TSUPRA | 0.615, 0.660, 1.951 | override | chrome, 0.18 | 0.388, 0.847, -2.212 | no light texels at the front |
+| TSUPRA | 0.560, 0.678, 1.948 | override (light of topv, rect) | light, 0.24 | 0.388, 0.847, -2.212 | the headlamp units; the rect keeps the radius short of the amber bumper indicators |
 
 Traffic and cop models in `cars/model` are not drawn yet (no opponents / traffic, no material maps). Every knob,
 the beam pattern and the budget: docs/LIGHTING.md 1.8 and 2.6; check: `verify/car_lights.gd` (and `-- --track=TR4`).

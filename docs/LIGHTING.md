@@ -835,9 +835,14 @@ headlight spots.
 {pos = left lamp (x > 0) in metres in the car frame (y up, z forward), r = lens radius, cls = the material class the
 lens glows on, rule, how = auto / override} and `tail` {pos, rule tail_mask, how auto}, plus a `note`.
 `verify/car_lights.gd` measures them from the high body model and the material map: auto = the texels of class
-`light` in the front 0.6 m (centroid of the left half, r = their spread); override = a class or a UV rectangle of a
-texture chosen by hand where the "light" texels are not the headlamps (pop-up cars, chrome reflectors), with the
-reason in `note`; tail = the brake-lights mask's texels. Table: GRAPHICS.md "Car lights". `--write` regenerates the
+`light` in the front 0.6 m (centroid of the left half, r = their spread, clamped to 0.05 ... 0.3); override = a rule
+chosen by hand where the plain "light" texels are not the headlamps (pop-up cars, lamps of another class, markers
+and indicators nearby), with the reason in `note`: `{"class": c}` (another class), optionally narrowed by
+`"texture": key` (only the texels of that texture, e.g. "frnt", "topv") and `"rect": [x0, y0, x1, y1]` (a texel box in
+it, inclusive, as in `brake_only`), or `{"uv": [key, u, v], "r": r}` (one texel of a texture, the lamp painted there,
+radius by hand). The runtime knows only pos, r and cls: every texel of class cls within r glows, whatever its texture,
+so a texture / rect also serves to keep r short of other texels of that class (the TSUPRA's bumper indicators); tail =
+the brake-lights mask's texels. Table: GRAPHICS.md "Car lights". `--write` regenerates the
 file, without it the verify compares (1 cm) and checks symmetry, front / rear quarter and bounds.
 
 ### 1.9 Cockpit light (cockpit.gd, 2026-12-09; measured since 2026-12-10)
@@ -1817,7 +1822,8 @@ barriers by `HEAD_CAP`); a longer bright stretch: `FAR` / `FAR_K`; wider: `SPREA
 / `SPREAD_WIDE`; a softer cut-off: `CUT_SOFT_DEG`. Headlights on a track by day: `"dark": true` in its `LIGHT_SCENE`
 entry (or "Headlights" On). Tail / brake lights: "Tail light glow" / "Brake light glow" (`--tailglow`, `--brakeglow`),
 bake `TAIL_GLOW` / `BRAKE_GLOW` (keep tail between 1.3 and the brake value) and `REAR_TAIL` / `REAR_BRAKE`. A car's lamp
-in the wrong place: an override in `verify/car_lights.gd`, then `-- --write`. Auto switching too eagerly / too late in
+in the wrong place: a hand rule in its `front.rule` in `lights/cars.json` (class, texture, rect or uv, 1.8), then
+`verify/car_lights.gd -- --write`. Auto switching too eagerly / too late in
 tunnels: "Headlights on delay" / "Headlights off delay" (`--headlightondelay=1.0`, `--headlightoffdelay=2.0`, 0 ... 3 s);
 bake it: `HEAD_AUTO_ON_S` / `HEAD_AUTO_OFF_S`.
 
