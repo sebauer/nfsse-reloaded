@@ -1,0 +1,1184 @@
+## Road traffic (Reloaded's own, not a port of the game's traffic AI; docs/TRAFFIC.md). Open roads only (AL, CL, CY: the
+## game's [0x4da12] <= 2), never on the circuits.
+##
+## A window of road around the player's car (WINDOW_BEHIND ... WINDOW_AHEAD) holds the traffic of both directions. Cars
+## enter it at its ends (where the stream of a direction flows in relative to the moving window) with random
+## exponential gaps of at least MIN_HEADWAY (density = cars per km per direction), and leave it beyond its ends; both
+## only where the player cannot see the place (beyond VIEW_DIST, or the line of sight blocked: TrackRoad.sight_clear).
+## Lanes from the road data (node +4: lanes left / right of the node line, lane width = whole metres of the right verge
+## / right lanes, the game's table 0x7d15c). Right-hand traffic: the player's direction (higher nodes) in the lanes right
+## of the node line, oncoming in the left ones; a road without left lanes (CY) has its left half (N / 2 lanes) oncoming.
+##
+## A traffic car drives kinematically along its lane (no CarModel physics): speed by IDM (smooth acceleration and
+## braking, time headway, stops for what stands in its lane), desired speed = its factor (1 +- SPEED_SPREAD) x the local
+## limit (`limit`, per node: a cruise value per track, lower in bends for a comfortable LAT_COMFORT; stage 4 overwrites
+## it from the speed signs, rebuild_limits), lane changes by MOBIL (incentive above LC_THRESH, the new follower never
+## braking harder than B_SAFE, keep right), passes on the oncoming lane when the sight and the oncoming gap allow
+## (aborted when it gets tight), goes round standing cars and wrecks, and reacts to the player (his horn / flash from
+## behind: it makes room; driving at it in its lane: it flashes and honks). A hit (car_collision.gd, impulse >= HIT_J)
+## makes it a wreck: its crash body (crash_body.gd) moves it until it rests, then it stands with its hazard lights.
+##
+## Per tick: main.gd (and the checks) call tick() after the racers' ticks, then the collisions with collide_cars() in
+## the list, then after_collisions() with the events. Racers see traffic in their racecraft as hard cars
+## (AiTactics.Kind.TRAFFIC, ai_view). With density 0 nothing of this runs.
+class_name Traffic
+extends Node3D
+
+# --- window and spawning ---
+const DENSITY_DEFAULT := 4.0       # cars per km and direction (race setup, panel, --traffic=<n>; 0 = off)
+const DENSITY_MAX := 20.0
+const WINDOW_AHEAD := 1600.0       # m of road ahead of the player that holds traffic
+const WINDOW_BEHIND := 1100.0      # m behind him
+const VIEW_DIST := 1000.0          # m: closer than this, a place the player has a line of sight to is "in view"
+const MIN_HEADWAY := 40.0          # m: least gap between two spawned cars of a direction (the exponential gaps' floor)
+const SPAWN_CLEAR := 30.0          # m clear (bumper to bumper) to any car in the lane where a car spawns
+const END_MARGIN := 60.0           # m: cars leave at this distance from the ends of the road data
+const START_CLEAR := 400.0         # m past the start grid without traffic at a race start (the grid stays free)
+# --- speeds ---
+const SPEED_SPREAD := 0.1          # desired speed = limit x a random factor in [1 - this, 1 + this] (the spread makes overtakes)
+const LAT_COMFORT := 2.5           # m/s^2: the lateral acceleration of the limit in bends (comfortable, not racing grip)
+const CRUISE_DEFAULT := 27.0       # speed units (m/s on the speedometer): cruise limit if the track has no TRI value
+const LIMIT_MIN := 8.0             # speed units: least limit (hairpins)
+const ANT_DECEL := 1.2             # m/s^2: braking towards a lower limit ahead (anticipation)
+# --- car following (IDM) ---
+const IDM_A := 1.4                 # m/s^2 acceleration
+const IDM_B := 2.0                 # m/s^2 comfortable braking
+const IDM_T := 1.3                 # s time headway
+const IDM_S0 := 2.5                # m standing gap
+const B_MAX := 9.0                 # m/s^2: the hardest braking (emergency)
+const S0_STATIC := 7.0             # m: standing gap in front of a car it will go round (room to pull out)
+const GO_S0 := 0.5                 # m / s: gap and headway to that car while it steers round it
+const GO_T := 0.4
+const LAT_MARGIN := 0.3            # m between the sides for a car to count as being in its way
+const LOOK := 250.0                # m ahead a car looks for its leader
+# --- lateral motion ---
+const LAT_V := 1.6                 # m/s: fastest lateral move (a lane change of 5 m in about 4 s)
+const LAT_ACC := 1.0               # m/s^2: lateral acceleration of a move
+const STEER_TAN := 0.6             # lateral speed at most this x the forward speed (no sideways move while standing)
+const SIGNAL_T := 1.2              # s the indicator shows before a lane change starts (0.6 s before a pass)
+# --- lane changes (MOBIL) ---
+const DECIDE_T := 0.5              # s between a car's decisions (lanes, passes)
+const POLITE := 0.2                # politeness: share of the followers' gain / loss counted
+const LC_THRESH := 0.25            # m/s^2 of advantage a lane change needs
+const KEEP_RIGHT := 0.25           # m/s^2 bias towards the right lane (keep right except to pass)
+const B_SAFE := 3.5                # m/s^2: a lane change never makes the new follower brake harder (racers: kinematic)
+const LANE_END_D := 300.0          # m: a lane ending within this is left (mandatory) and not changed into
+# --- passing on the oncoming lane ---
+const PASS_DV := 9.0               # m/s: pass speed above the passed car's (world) ...
+const PASS_OVER := 1.25            # ... at most this x the local limit
+const PASS_MIN_DV := 2.0           # m/s: it passes only a car this much slower than it wants to go
+const PASS_GAP := 70.0             # m: only a leader closer than this (bumper) is passed
+const RETURN_GAP := 6.0            # m behind the passed car's front it returns (+ 0.2 s at its speed)
+const PASS_SAFE := 40.0            # m spare to an oncoming car when the pass is done (and to the end of the sight)
+const BLIND_TURN := 0.9            # rad: the road turning more than this within the pass is taken as a blind bend
+const GO_V := 9.0                  # m/s (world): speed going round a standing car
+const BLOCK_T := 2.0               # s: a racer standing this long counts as a blocker (gone round)
+# --- reactions, horn and lights ---
+const SIGNAL_RANGE := 150.0        # m: the player's horn / flash from behind reaches the car ahead of him in his lane
+const YIELD_T := 8.0               # s it keeps making room after that
+const YIELD_SLOW := 0.85           # x its desired speed while it makes room on a road without a lane to its right
+const YIELD_SHIFT := 1.0           # m it moves towards the right edge of its lane then (at most the room there)
+const EVADE_TTC := 4.0             # s: a car coming at it in its lane closer than this: it moves right (EVADE_SHIFT)
+const EVADE_SHIFT := 1.5
+const FLASH_RANGE := 400.0         # m: oncoming traffic flashes at the player driving at it in its lane ...
+const HONK_RANGE := 120.0          # ... and honks when he is this close
+const HONK_LEN := 0.7              # s of a honk
+const HONK_COOL := 4.0             # s before the same car honks again
+const HONK_WAIT := 1.5             # s standing behind a standing racer before it honks
+const TAILGATE_GAP := 0.5          # s: the player closer behind than this (time gap) ...
+const TAILGATE_T := 2.0            # ... for this long: it honks
+const NEAR_MISS := 0.5             # m: a racer passing closer than this at NEAR_MISS_DV or more: it honks
+const NEAR_MISS_DV := 10.0
+const CUT_DECEL := 3.0             # m/s^2: a racer cutting in that makes it brake this hard: it honks
+const STAND_V := 0.5               # m/s: standing
+# --- wrecks ---
+const HIT_J := 0.4                 # impulse of a contact (car_collision.gd) that makes a traffic car a wreck
+const WRECK_LIFE := 60.0           # s: a wreck is removed after this, and only out of view (or when it leaves the window)
+# --- CPU ---
+const FAR_DIST := 400.0            # m from every racer: such cars look at their leader every FAR_EVERY ticks
+const FAR_EVERY := 3
+const HORN_VOICES := 4             # honks played at once (the nearest)
+
+## Traffic models (cars/model/<NAME>): the game's 12 (toolkit docs/EXE.md "Car slots": 7 of 12 per race); not the
+## police car COPMUST, not the bonus car TRAFFC / WARRIOR (WARIOR).
+const MODELS := ["AXXESS", "BMW", "CRX", "JEEP", "JETTA", "LEMANS", "PICKUP", "PROBE", "RODEO", "SUNBIRD", "VANDURA", "WAGON"]
+const HORN_BANK := "TRAFFCO"       # slots 65 / 67 / 69: the horns (assumed: the .PDN horn kind picks one)
+const HORN_SLOTS := [65, 67, 69]
+const POS := CarModel.POS_SCALE
+
+var road: TrackRoad = null
+var density := DENSITY_DEFAULT
+var scripted := false              # checks: active without spawning (cars placed by spawn_at)
+var draw := true                   # models and horns (false in the headless checks)
+var rng := RandomNumberGenerator.new()
+var seed_ := 0x7af1c               # --trafficseed=
+var cars: Array = []               # TrafficCar, active
+var limit := PackedFloat32Array()  # per node: speed limit (speed units, as the speedometer); rebuild_limits after a change
+var cruise := CRUISE_DEFAULT       # this track's cruise limit (speed units)
+var focus: CarModel = null         # the player's car: the window's centre and the eye of "in view"
+# road tables
+var cs := PackedFloat64Array()     # m along the node line at node n
+var slen := PackedFloat32Array()   # m from node n to n + 1
+var kr := PackedFloat32Array()     # curvature of the node line (1/m, + = left)
+var nl := PackedInt32Array()       # lanes at node n
+var ll := PackedInt32Array()       # lanes left of the node line
+var lo := PackedInt32Array()       # oncoming lanes (index < lo)
+var lw := PackedFloat32Array()     # lane width
+var ant_f := PackedFloat32Array()  # anticipated limit (world m/s) for the player's direction / oncoming
+var ant_b := PackedFloat32Array()
+var run_f: Array = []              # per lane j: m from node n ahead while j is a lane of the player's direction
+var run_b: Array = []              # ... behind while j is an oncoming lane
+var x_min := 0.0                   # cars live between these (the road's ends less END_MARGIN)
+var x_max := 0.0
+# per tick
+var objs: Array = []               # TrafficCar: the traffic and the racers' proxies, sorted by x
+var proxies := {}                  # CarModel -> TrafficCar (racers)
+var me: TrafficCar = null          # the focus car's proxy
+var _pool: Array = []              # TrafficCar, free
+var _edge_acc := [[0.0, 0.0], [0.0, 0.0]]   # per direction (0: +1, 1: -1), edge (0 ahead, 1 behind): length flowed in
+var _edge_gap := [[0.0, 0.0], [0.0, 0.0]]   # ... the gap to the next car
+var _last_x := NAN
+var _ticks := 0
+var player_horn := false           # main.gd per frame: the player's horn held / flash pressed (one tick)
+var player_flash := false
+# statistics (checks, the F3 text)
+var stats := {}
+var usec := 0.0                    # mean time of tick() (us, smoothed)
+var usec_max := 0
+# drawing
+var _templates := {}               # model -> CarMesh (not in the tree; its `high` duplicated per car)
+var _free_nodes := {}              # model -> Array of Node3D
+var _horn_slots := {}              # slot -> {stream, meta}
+var _voices: Array = []            # AudioStreamPlayer3D
+var _voice_car: Array = []         # TrafficCar per voice
+
+func _init() -> void:
+	reset_stats()
+
+func reset_stats() -> void:
+	stats = {spawns = 0, despawns = 0, spawn_in_view = 0, despawn_in_view = 0, end_removed = 0, end_in_view = 0,
+		lane_changes = 0, overtakes = 0, passes = 0, passes_11 = 0, aborts = 0, go_arounds = 0, horns = 0,
+		flashes = 0, yields = 0, stops = 0, wrecks = 0, wrecks_removed = 0, max_cars = 0,
+		pass_tries = 0, pass_no_lane = 0, pass_no_gap = 0, pass_no_sight = 0}
+
+var active: bool:
+	get: return road != null and not road.closed and (density > 0.0 or scripted)
+
+# --- road ---
+
+## A new road (null: none). Builds the tables and the limits; no cars until reset_window.
+func set_road(r: TrackRoad) -> void:
+	clear()
+	road = r
+	proxies.clear(); me = null
+	if r == null or r.closed: return
+	var n := r.count
+	cs.resize(n); slen.resize(n); kr.resize(n); nl.resize(n); ll.resize(n); lo.resize(n); lw.resize(n)
+	var acc := 0.0
+	for i in n:
+		cs[i] = acc
+		var a := r.pos[i]; var b := r.pos[mini(i + 1, n - 1)]
+		var l := Vector2(b.x - a.x, b.z - a.z).length() if i < n - 1 else 6.0
+		slen[i] = maxf(l, 0.1); acc += slen[i]
+		kr[i] = r.heading_step(i) / slen[i] if i < n - 1 else 0.0
+		var lr := r.lanes_r[i]; var lft := r.lanes_l[i]
+		nl[i] = lr + lft; ll[i] = lft
+		lo[i] = lft if lft > 0 else (lr + lft) / 2
+		lw[i] = floorf(r.verge_r[i]) / lr if lr > 0 else (floorf(r.verge_l[i]) / lft if lft > 0 else 4.0)
+	x_min = END_MARGIN; x_max = cs[n - 1] - END_MARGIN
+	# lane runs: for the player's direction from node n ahead, for the oncoming behind
+	run_f.clear(); run_b.clear()
+	for j in 4:
+		var f := PackedFloat32Array(); f.resize(n); var bk := PackedFloat32Array(); bk.resize(n)
+		f[n - 1] = 1e6 if _kind(j, n - 1) == 1 else 0.0
+		for i in range(n - 2, -1, -1): f[i] = (slen[i] + f[i + 1]) if _kind(j, i) == 1 else 0.0
+		bk[0] = 1e6 if _kind(j, 0) == -1 else 0.0
+		for i in range(1, n): bk[i] = (slen[i - 1] + bk[i - 1]) if _kind(j, i) == -1 else 0.0
+		run_f.append(f); run_b.append(bk)
+	# the limits: the track's cruise value (the TRI AI records' byte 1, assumed "legal speed": AL / CL 27, CY 33 m/s;
+	# toolkit docs/FORMATS.md, unverified), lower in bends
+	cruise = CRUISE_DEFAULT
+	var legal: Variant = _legal_speeds(r.track_name)
+	if legal != null: cruise = float(legal)
+	limit.resize(n)
+	for i in n:
+		var k := 0.0
+		for m in range(-2, 3): k += absf(kr[clampi(i + m, 0, n - 1)])
+		k /= 5.0
+		var vc := sqrt(LAT_COMFORT / k) / POS if k > 1e-6 else INF
+		limit[i] = clampf(minf(cruise, vc), LIMIT_MIN, maxf(cruise, LIMIT_MIN))
+	rebuild_limits()
+
+## The track's cruise limit from its TRI AI records (byte 1 of the 4-node chunks, the export's ai_speed_1): the most
+## common value of at least 15 (the start area has lower ones). Empty Variant: none.
+func _legal_speeds(t: String) -> Variant:
+	var path := "res://tracks/%s/%s_road.json" % [t, t]
+	if not FileAccess.file_exists(path): return null
+	var d: Variant = JSON.parse_string(FileAccess.get_file_as_string(path))
+	if typeof(d) != TYPE_DICTIONARY or not (d as Dictionary).has("ai_speed_1"): return null
+	var count := {}
+	for v in d.ai_speed_1:
+		if int(v) >= 15: count[int(v)] = int(count.get(int(v), 0)) + 1
+	var best := -1; var bn := 0
+	for v in count:
+		if count[v] > bn: bn = count[v]; best = v
+	return float(best) if best > 0 else null
+
+## After `limit` changed (stage 4: speed signs): the anticipation arrays (each direction brakes at ANT_DECEL towards
+## a lower limit ahead).
+func rebuild_limits() -> void:
+	var n := limit.size()
+	ant_f.resize(n); ant_b.resize(n)
+	ant_f[n - 1] = limit[n - 1] * POS
+	for i in range(n - 2, -1, -1): ant_f[i] = minf(limit[i] * POS, sqrt(ant_f[i + 1] * ant_f[i + 1] + 2.0 * ANT_DECEL * slen[i]))
+	ant_b[0] = limit[0] * POS
+	for i in range(1, n): ant_b[i] = minf(limit[i] * POS, sqrt(ant_b[i - 1] * ant_b[i - 1] + 2.0 * ANT_DECEL * slen[i - 1]))
+
+## Lane j at node n: 1 = a lane of the player's direction, -1 = oncoming, 0 = none.
+func _kind(j: int, n: int) -> int:
+	if j < 0 or j >= nl[n]: return 0
+	return -1 if j < lo[n] else 1
+
+## Node of x (cs[i] <= x < cs[i + 1]), searched from `i`.
+func _seg_from(i: int, x: float) -> int:
+	var n := cs.size()
+	i = clampi(i, 0, n - 2)
+	while i < n - 2 and cs[i + 1] <= x: i += 1
+	while i > 0 and cs[i] > x: i -= 1
+	return i
+
+func _seg_of(x: float) -> int:
+	var i := cs.bsearch(x, true) - 1
+	return clampi(i, 0, cs.size() - 2)
+
+## Lateral of lane j's centre at x (node i).
+func _lane_d(j: int, i: int, x: float) -> float:
+	var u := clampf((x - cs[i]) / slen[i], 0.0, 1.0)
+	var a := (float(j - ll[i]) + 0.5) * lw[i]
+	var i1 := mini(i + 1, cs.size() - 1)
+	var b := (float(j - ll[i1]) + 0.5) * lw[i1] if j < nl[i1] else a
+	return lerpf(a, b, u)
+
+## Metres lane j stays a lane of direction `dir` from x on (in that direction).
+func _run(j: int, dir: int, i: int, x: float) -> float:
+	if j < 0 or j > 3: return 0.0
+	if dir > 0:
+		var f: PackedFloat32Array = run_f[j]
+		return f[i] - (x - cs[i]) if f[i] > 0.0 else 0.0
+	var b: PackedFloat32Array = run_b[j]
+	var i1 := mini(i + 1, cs.size() - 1)
+	return b[i1] - (cs[i1] - x) if b[i1] > 0.0 else 0.0
+
+## The desired speed (world) of car c at its place: factor x the anticipated limit of its direction.
+func _v0(c: TrafficCar) -> float:
+	var i := c.seg; var u := clampf((c.x - cs[i]) / slen[i], 0.0, 1.0)
+	var a := ant_f if c.dir > 0 else ant_b
+	return c.factor * lerpf(a[i], a[mini(i + 1, a.size() - 1)], u)
+
+## The limit (world m/s) at x.
+func limit_w(x: float) -> float:
+	var i := _seg_of(x)
+	return limit[i] * POS
+
+## World point (x, z) of road place (x, d).
+func world(x: float, d: float, i := -1) -> Vector2:
+	if i < 0: i = _seg_of(x)
+	var u := clampf((x - cs[i]) / slen[i], 0.0, 1.0)
+	var a := road.pos[i]; var b := road.pos[road.node(i + 1)]
+	var h := lerp_angle(road.heading[i], road.heading[road.node(i + 1)], u)
+	return Vector2(lerpf(a.x, b.x, u), lerpf(a.z, b.z, u)) + Vector2(-cos(h), sin(h)) * d
+
+# --- cars in and out ---
+
+## Every car removed (a new road, density 0).
+func clear() -> void:
+	for c: TrafficCar in cars.duplicate(): _remove(c, false)
+	cars.clear(); objs.clear()
+	_last_x = NAN
+
+## The race start / a new road / a new density: the window around the focus car filled anew (a race start keeps the
+## grid and START_CLEAR m beyond it free).
+func reset_window(f: CarModel, race_start := true) -> void:
+	clear()
+	focus = f
+	rng.seed = seed_ ^ (road.track_name.hash() if road != null else 0)
+	for di in 2:
+		for e in 2: _edge_acc[di][e] = 0.0; _edge_gap[di][e] = _gap()
+	if not active or scripted or f == null: return
+	_update_racers([f])
+	_fill(race_start, false)
+
+## The focus car jumped (left the road and was put back): the hidden cars outside the new window go, the window is filled
+## where the player cannot see.
+func focus_jumped(update := true) -> void:
+	if not active or scripted or focus == null: return
+	if update: _update_racers([focus])
+	for c: TrafficCar in cars.duplicate():
+		if (c.x < me.x - WINDOW_BEHIND or c.x > me.x + WINDOW_AHEAD) and not _in_view(c.x, c.d): _remove(c, true)
+	_fill(false, true)
+
+## A random gap of the stream (m): MIN_HEADWAY + exponential with the mean that gives `density` cars per km.
+func _gap() -> float:
+	var mean := 1000.0 / maxf(density, 0.01)
+	return MIN_HEADWAY + (-log(1.0 - rng.randf() * 0.999)) * maxf(mean - MIN_HEADWAY, 1.0)
+
+## The window filled per direction with the stream's gaps; `start`: not on the grid; `hidden`: only out of view.
+func _fill(start: bool, hidden: bool) -> void:
+	var lo_x := maxf(me.x - WINDOW_BEHIND, x_min); var hi_x := minf(me.x + WINDOW_AHEAD, x_max)
+	var clear_to := cs[mini(TrackRoad.grid_node(0, 8) + 2, cs.size() - 1)] + START_CLEAR
+	for dir in [1, -1]:
+		var x := lo_x + rng.randf() * _gap()
+		while x < hi_x:
+			if not (start and x < clear_to) and not (hidden and _in_view(x, 0.0)):
+				_spawn(x, dir, -1, -1.0, "", true)
+			x += _gap()
+
+## A new car at x in direction dir: lane -1 = a random lane of that direction (right ones more often), speed v < 0 = its
+## desired speed (less when the car ahead is close). Returns null when the place is not free.
+func _spawn(x: float, dir: int, lane: int, v: float, mdl: String, fill := false, clear := SPAWN_CLEAR) -> TrafficCar:
+	if x < x_min or x > x_max: return null
+	var i := _seg_of(x)
+	if lane < 0:
+		var opts: Array = []
+		for j in nl[i]:
+			if _kind(j, i) == dir and _run(j, dir, i, x) > LANE_END_D: opts.append(j)
+		if opts.is_empty(): return null
+		# the rightmost lane (in its direction) twice as likely as each other
+		var right: int = opts.max() if dir > 0 else opts.min()
+		var pick := rng.randi_range(0, opts.size())
+		lane = right if pick >= opts.size() else int(opts[pick])
+	var d := _lane_d(lane, i, x)
+	if mdl == "": mdl = MODELS[rng.randi_range(0, MODELS.size() - 1)]
+	var box := CarMesh.box_size(mdl)
+	if box == Vector3.ZERO: box = Vector3(1.8, 1.4, 4.5)
+	if not _free(x, d, box.x * 0.5, box.z * 0.5, clear): return null
+	var c: TrafficCar = _pool.pop_back() if not _pool.is_empty() else TrafficCar.new()
+	c.reset_state()
+	c.model = mdl; c.dir = dir; c.x = x; c.seg = i; c.lane = lane; c.d = d; c.tgt_d = d
+	c.hw = box.x * 0.5; c.hl = box.z * 0.5
+	c.factor = 1.0 + SPEED_SPREAD * (2.0 * rng.randf() - 1.0)
+	c.horn_slot = HORN_SLOTS[MODELS.find(mdl) % HORN_SLOTS.size()]
+	c.phase = rng.randi_range(0, FAR_EVERY - 1)
+	c.decide_t = rng.randf() * DECIDE_T
+	var s := c.shell
+	s.pbs = {"_name": mdl, "length": box.z, "width": box.x}
+	s.car_name = mdl; s.model_box = box
+	var m := clampf(box.x * box.z / 8.4, 0.8, 1.6)       # PDN mass units (the Viper's box 8.7 m^2: 1.04); assumed
+	s.crash.setup(Vector3(box.x, box.y, box.z) * 0.5, m, m * (box.z * box.z + box.x * box.x) / 12.0)
+	if s.track != road: s.set_track(road)
+	s.segment = i
+	var v0 := _v0(c)
+	c.v = v0 if v < 0.0 else v
+	# not faster than the car ahead allows (no hard braking right after the spawn)
+	var ld := _leader_at(c, c.d)
+	if ld[0] != null:
+		var o: TrafficCar = ld[0]
+		var ss := IDM_S0 + c.v * IDM_T
+		if float(ld[1]) < ss: c.v = minf(c.v, maxf(o.vx * dir, 0.0))
+	c.vx = c.v * dir
+	cars.append(c); objs.append(c)
+	_place(c, true)
+	if draw and is_inside_tree(): _attach_node(c)
+	stats.spawns += 1
+	if not fill and focus != null and _in_view(x, d): stats.spawn_in_view += 1
+	stats.max_cars = maxi(stats.max_cars, cars.size())
+	return c
+
+## Checks and scripted scenes: a car at x, lane, direction, speed (world), model ("" random), speed factor (< 0 random),
+## the clearance to other cars (default SPAWN_CLEAR).
+func spawn_at(x: float, lane: int, dir: int, v: float, mdl := "", fac := -1.0, clear := SPAWN_CLEAR) -> TrafficCar:
+	var c := _spawn(x, dir, lane, v, mdl, true, clear)
+	if c != null and fac > 0.0: c.factor = fac
+	return c
+
+## Is (x, d) free for a car of half width hw / half length hl: SPAWN_CLEAR to every car whose side overlaps.
+func _free(x: float, d: float, hw: float, hl: float, clear := SPAWN_CLEAR) -> bool:
+	for o: TrafficCar in objs:
+		if absf(o.d - d) < o.hw + hw + 1.0 and absf(o.x - x) < o.hl + hl + clear: return false
+	return true
+
+## Can the player see the place (x, d)? Within VIEW_DIST and a clear line from his eye to the top of a car there.
+func _in_view(x: float, d: float) -> bool:
+	if focus == null or me == null: return false
+	if absf(x - me.x) > VIEW_DIST: return false
+	var i := _seg_of(x)
+	var p := world(x, d, i)
+	var top := Vector3(p.x, road.height(i, p) + 1.3, p.y)
+	var fp := CarCollision._pos(focus)
+	var eye := Vector3(fp.x, (focus.crash_pos.y if focus.crashed else focus.height) + 1.1, fp.y)
+	return road.sight_clear(focus.segment, eye, i, top)
+
+func _remove(c: TrafficCar, count := true) -> void:
+	cars.erase(c); objs.erase(c)
+	if c.node != null:
+		c.node.visible = false
+		(_free_nodes.get_or_add(c.model, []) as Array).append(c.node)
+		c.node = null
+	for k in _voice_car.size():
+		if _voice_car[k] == c: _voice_car[k] = null; (_voices[k] as AudioStreamPlayer3D).stop()
+	c.shell.track = null                     # no longer on any road: the AIs and the collisions skip it
+	c.shell.crashed = false
+	c.pass_tgt = null; c.ovt_tgt = null; c.lead = null
+	for o: TrafficCar in cars:
+		if o.pass_tgt == c: o.pass_tgt = null
+		if o.ovt_tgt == c: o.ovt_tgt = null
+		if o.lead == c: o.lead = null
+	_pool.append(c)
+	if count: stats.despawns += 1
+
+# --- per tick ---
+
+## One physics tick, after the racers' ticks: `f` the player's car (the window's centre), `racers` every racer's car.
+func tick(f: CarModel, racers: Array) -> void:
+	if not active: return
+	var t0 := Time.get_ticks_usec()
+	focus = f
+	_ticks += 1
+	var dt := 1.0 / CarModel.TICK
+	_update_racers(racers)
+	if not is_nan(_last_x) and absf(me.x - _last_x) > 300.0: focus_jumped(false)
+	_last_x = me.x
+	objs.sort_custom(func(a: TrafficCar, b: TrafficCar) -> bool: return a.x < b.x)
+	for k in objs.size(): (objs[k] as TrafficCar).idx = k
+	_player_signals()
+	for c: TrafficCar in cars.duplicate():
+		if c.state == TrafficCar.State.WRECK: _wreck_tick(c, dt)
+		else: _drive(c, dt)
+	_window(dt)
+	player_flash = false
+	var us := Time.get_ticks_usec() - t0
+	usec = lerpf(usec, float(us), 0.05) if usec > 0.0 else float(us)
+	usec_max = maxi(usec_max, us)
+
+## The racers' proxies: place, speed, size in road coordinates (their CarModels after their ticks).
+func _update_racers(racers: Array) -> void:
+	var seen := {}
+	for rc: CarModel in racers:
+		if rc == null or rc.track != road: continue
+		var p: TrafficCar = proxies.get(rc)
+		if p == null:
+			p = TrafficCar.new(); p.racer = true; p.shell = rc; proxies[rc] = p
+			objs.append(p)
+		seen[rc] = true
+		var pos := CarCollision._pos(rc)
+		var i := clampi(road.node(rc.segment), 0, cs.size() - 2)
+		p.seg = i
+		p.x = cs[i] + road.along(i, pos); p.d = road.lateral(i, pos)
+		p.seg = _seg_from(i, p.x)
+		var h := road.heading[i]
+		var vel := CarCollision._vel(rc) * POS
+		p.vx = vel.dot(Vector2(sin(h), cos(h))); p.vd = vel.dot(Vector2(-cos(h), sin(h)))
+		p.dir = 1 if p.vx >= -STAND_V else -1
+		p.v = absf(p.vx)
+		var hh := AiTactics._half(rc, road)
+		p.hw = hh.x; p.hl = hh.y
+		p.stat_t = p.stat_t + 1.0 / CarModel.TICK if p.v < STAND_V else 0.0
+		if rc == focus or (me == null and racers.size() > 0 and rc == racers[0]): me = p
+	for rc in proxies.keys():
+		if not seen.has(rc):
+			objs.erase(proxies[rc]); proxies.erase(rc)
+	if focus != null and proxies.has(focus): me = proxies[focus]
+
+## The first car ahead of c (in its direction) whose side overlaps lateral `y` (c's width + LAT_MARGIN); [car, gap m].
+func _leader_at(c: TrafficCar, y: float, skip: TrafficCar = null, look := LOOK) -> Array:
+	var k := c.idx + c.dir
+	if c.idx < 0 or c.idx >= objs.size() or objs[c.idx] != c:      # (a new car: not sorted in yet)
+		var best: TrafficCar = null; var bg := INF
+		for o: TrafficCar in objs:
+			if o == c or o == skip: continue
+			var a := (o.x - c.x) * c.dir
+			if a <= 0.0 or absf(o.d - y) >= o.hw + c.hw + LAT_MARGIN: continue
+			var g := a - c.hl - o.hl
+			if g < bg: bg = g; best = o
+		return [best, bg]
+	while k >= 0 and k < objs.size():
+		var o: TrafficCar = objs[k]
+		k += c.dir
+		if o == c or o == skip: continue
+		var a := (o.x - c.x) * c.dir
+		var g := a - c.hl - o.hl
+		if g > look: break
+		if a <= 0.0: continue
+		if absf(o.d - y) < o.hw + c.hw + LAT_MARGIN: return [o, g]
+	return [null, INF]
+
+## The first car behind c (against its direction) whose side overlaps `y`; [car, gap m (its front to c's rear)].
+func _follower_at(c: TrafficCar, y: float, look := LOOK) -> Array:
+	var k := c.idx - c.dir
+	while k >= 0 and k < objs.size():
+		var o: TrafficCar = objs[k]
+		k -= c.dir
+		if o == c: continue
+		var a := (c.x - o.x) * c.dir
+		var g := a - c.hl - o.hl
+		if g > look: break
+		if a <= 0.0: continue
+		if absf(o.d - y) < o.hw + c.hw + LAT_MARGIN: return [o, g]
+	return [null, INF]
+
+## IDM: acceleration at speed v towards v0 behind a car `gap` m ahead at speed vl (its speed in this car's direction).
+static func idm(v: float, v0: float, gap: float, vl: float, s0 := IDM_S0, t := IDM_T) -> float:
+	var free := 1.0 - pow(v / maxf(v0, 0.1), 4.0)
+	if gap >= INF: return clampf(IDM_A * free, -B_MAX, IDM_A)
+	var ss := s0 + maxf(0.0, v * t + v * (v - vl) / (2.0 * sqrt(IDM_A * IDM_B)))
+	var g := maxf(gap, 0.05)
+	return clampf(IDM_A * (free - (ss / g) * (ss / g)), -B_MAX, IDM_A)
+
+## The IDM acceleration of c behind leader o at gap g (s0 and headway by the kind of leader: a standing car it will go
+## round leaves room to pull out, and while c steers away from it the gap may close).
+func _follow(c: TrafficCar, v0: float, o: TrafficCar, g: float) -> float:
+	if o == null: return idm(c.v, v0, INF, 0.0)
+	var vl := o.vx * c.dir
+	if o.is_static() or (o.racer and o.v < STAND_V):
+		if absf(o.d - c.tgt_d) >= o.hw + c.hw + LAT_MARGIN: return idm(c.v, v0, g, vl, GO_S0, GO_T)
+		return idm(c.v, v0, g, vl, S0_STATIC)
+	return idm(c.v, v0, g, vl)
+
+## One tick of a driving car: perception and speed (far cars every FAR_EVERY ticks), decisions every DECIDE_T, the
+## lateral move, the new place.
+func _drive(c: TrafficCar, dt: float) -> void:
+	var near := false
+	for p: TrafficCar in proxies.values():
+		if absf(p.x - c.x) < FAR_DIST: near = true; break
+	c.flash = false
+	c.horn_t = maxf(c.horn_t - dt, 0.0); c.horn_cool = maxf(c.horn_cool - dt, 0.0)
+	c.yield_t = maxf(c.yield_t - dt, 0.0); c.pass_cool = maxf(c.pass_cool - dt, 0.0)
+	if c.flash_t > 0.0:
+		c.flash_t -= dt
+		c.flash = fmod(c.flash_t, 0.5) > 0.25
+	if near or (_ticks + c.phase) % FAR_EVERY == 0:
+		_perceive(c, dt * (1.0 if near else float(FAR_EVERY)))
+	c.decide_t -= dt
+	if c.decide_t <= 0.0:
+		c.decide_t = DECIDE_T
+		_decide(c)
+	if c.state == TrafficCar.State.PASS: _pass_tick(c)
+	_lane_tick(c)
+	# lateral: towards tgt_d, at most LAT_V and STEER_TAN x the speed, LAT_ACC
+	var err := c.tgt_d - c.d
+	var vmax := minf(LAT_V, c.v * STEER_TAN)
+	var want := signf(err) * minf(vmax, sqrt(2.0 * LAT_ACC * absf(err)))
+	c.vd = clampf(move_toward(c.vd, want, LAT_ACC * dt), -vmax, vmax)
+	c.d += c.vd * dt
+	# longitudinal
+	c.v = maxf(c.v + c.acc * dt, 0.0)
+	c.vx = c.v * c.dir
+	c.x += c.vx * dt / maxf(1.0 + kr[c.seg] * c.d, 0.5)
+	c.seg = _seg_from(c.seg, c.x)
+	c.brake = c.acc < -0.6 or c.v < STAND_V
+	if c.v < STAND_V:
+		if c.stand_t == 0.0 and c.blocked: stats.stops += 1
+		c.stand_t += dt
+	else: c.stand_t = 0.0
+	# hazard lights: stopped by a blocker, or the last car of a standing queue
+	if c.v < 2.0 and (c.blocked or (c.lead != null and c.lead.v < 2.0 and c.lead_gap < 15.0 and _follower_at(c, c.d, 30.0)[0] == null)):
+		c.hazard = true
+	elif c.v > 5.0: c.hazard = false
+	_place(c)
+
+## Leader, speed, the reactions that need it (horn, flash, evading).
+func _perceive(c: TrafficCar, dt: float) -> void:
+	var v0 := _v0(c)
+	if c.yield_t > 0.0 and _right_lane(c) < 0: v0 *= YIELD_SLOW
+	if c.state == TrafficCar.State.PASS and not c.pass_back: v0 = c.pass_v
+	# leaders: in its own band, and in the band it moves to
+	if c.state == TrafficCar.State.PASS and c.pass_abort and c.pass_tgt != null:
+		v0 = minf(v0, maxf(c.pass_tgt.vx * c.dir - 3.0, 0.0))     # aborted: drop back behind the passed car
+	var l1 := _leader_at(c, c.d)
+	var o: TrafficCar = l1[0]; var g: float = l1[1]
+	var passing := c.state == TrafficCar.State.PASS and c.sig_wait <= 0.0 and not c.pass_abort
+	if passing:
+		# on the way out and along: the cars of its own direction in the pass lane only (the passed platoon only when it
+		# comes within 10 m before the car is out); the oncoming ones do not brake it, the pass logic decides (abort or
+		# go on, _pass_tick); while it returns, the oncoming car it leaves the lane to does not either
+		if o != null and (g > 10.0 or o.vx * c.dir < -0.5) and not o.is_static(): o = null; g = INF
+		if not c.pass_back:
+			var l3 := _leader_at(c, c.tgt_d)
+			if l3[0] != null and ((l3[0] as TrafficCar).vx * c.dir > -0.5 or (l3[0] as TrafficCar).is_static()) and float(l3[1]) < g:
+				o = l3[0]; g = l3[1]
+	if absf(c.tgt_d - c.d) > 0.3 and not (passing and not c.pass_back):
+		var l2 := _leader_at(c, c.tgt_d)
+		if l2[0] != null and float(l2[1]) < g: o = l2[0]; g = l2[1]
+	# a car coming at it: braked for only when it is still in its path where they meet (its lateral then, no margin);
+	# one passing beside it in its own lane is only evaded (below), a hard stop there would surprise the racers
+	var head_on := o != null and o.vx * c.dir < -1.0 and not o.is_static()
+	var ttc_h := 0.0
+	if head_on:
+		ttc_h = g / maxf(c.v - o.vx * c.dir, 0.1)
+		var meet := o.d + o.vd * minf(ttc_h, 2.0)
+		if absf(meet - c.d) >= o.hw + c.hw: o = null; g = INF
+	var a := _follow(c, v0, o, g)
+	# a lane that ends ahead: a standing obstacle at its end (it merges before, or stops there)
+	var lane := c.lane if c.lane_to < 0 else c.lane_to
+	var run := _run(lane, c.dir, c.seg, c.x) if c.state != TrafficCar.State.PASS else INF
+	if run < LOOK:
+		var ge := run - c.hl
+		var ae := idm(c.v, v0, maxf(ge, 0.05), 0.0, S0_STATIC)
+		if ae < a: a = ae
+	var was := c.lead
+	c.lead = o; c.lead_gap = g
+	c.blocked = o != null and o.is_static() and g < 40.0
+	# a racer cutting in: it brakes hard -> a honk
+	if o != null and o.racer and o != was and a < -CUT_DECEL: _honk(c)
+	# standing behind a standing racer: a honk
+	if o != null and o.racer and c.v < STAND_V and c.stand_t > HONK_WAIT and g < 25.0: _honk(c)
+	# something comes at it in its lane: it moves right (and brakes if it is in its path, above); oncoming traffic flashes
+	# and honks at the player
+	if head_on:
+		var oh: TrafficCar = l1[0] if l1[0] != null else o
+		if ttc_h < EVADE_TTC: c.offset = _room_right(c, EVADE_SHIFT)
+		if oh == me and g < FLASH_RANGE:
+			if c.flash_t <= 0.0: c.flash_t = 2.0; stats.flashes += 1
+			if g < HONK_RANGE or ttc_h < 4.0: _honk(c)
+	# near miss: a racer passing close and fast
+	for p: TrafficCar in proxies.values():
+		if absf(p.x - c.x) < p.hl + c.hl and absf(p.vx - c.vx) > NEAR_MISS_DV:
+			var cl := absf(p.d - c.d) - p.hw - c.hw
+			if cl > 0.0 and cl < NEAR_MISS: _honk(c)
+	c.acc = a
+
+## The player's horn (held) or a flash from behind: the car ahead of him in his lane makes room (YIELD_T).
+func _player_signals() -> void:
+	if me == null: return
+	# tailgating: the car ahead of the player in his lane, the player closer than TAILGATE_GAP
+	var ahead := _leader_at(me, me.d, null, SIGNAL_RANGE)
+	var o: TrafficCar = ahead[0]
+	if o != null and o.racer: o = null
+	for c: TrafficCar in cars:
+		if c != o: c.tail_t = maxf(c.tail_t - 2.0 / CarModel.TICK, 0.0)
+	if o == null or o.state == TrafficCar.State.WRECK or o.dir != me.dir: return
+	var gap: float = ahead[1]
+	if me.v > 8.0 and gap < TAILGATE_GAP * me.v:
+		o.tail_t += 1.0 / CarModel.TICK
+		if o.tail_t > TAILGATE_T: _honk(o); o.tail_t = 0.0
+	if (player_horn or player_flash) and me.v > 1.0:
+		if o.yield_t <= 0.0: stats.yields += 1
+		o.yield_t = YIELD_T
+
+func _honk(c: TrafficCar) -> void:
+	if c.horn_cool > 0.0 or c.state == TrafficCar.State.WRECK: return
+	c.horn_t = HONK_LEN; c.horn_cool = HONK_COOL
+	stats.horns += 1
+
+## Lateral offset towards c's right (in its direction), at most `want` m and what the road leaves beside its lane.
+func _room_right(c: TrafficCar, want: float) -> float:
+	var i := c.seg
+	var centre := _lane_d(c.lane, i, c.x)
+	if c.dir > 0:
+		return clampf(road.verge_r[i] - c.hw - 0.3 - centre, 0.0, want)
+	return -clampf(centre - (-road.verge_l[i]) - c.hw - 0.3, 0.0, want)
+
+## Its lane on the right (in its direction) if that is a lane of its direction here, else -1.
+func _right_lane(c: TrafficCar) -> int:
+	var j := c.lane + c.dir
+	return j if _kind(j, c.seg) == c.dir else -1
+
+# --- decisions ---
+
+func _decide(c: TrafficCar) -> void:
+	# an overtake after a lane change: it got ahead of the car it was behind
+	if c.ovt_tgt != null:
+		var t := c.ovt_tgt
+		if t.shell.track != road or t.dir != c.dir: c.ovt_tgt = null
+		elif (c.x - t.x) * c.dir > c.hl + t.hl: stats.overtakes += 1; c.ovt_tgt = null
+	if c.yield_t <= 0.0 and c.state == TrafficCar.State.DRIVE and absf(c.offset) > 0.0:
+		var l := c.lead
+		if l == null or not (l.vx * c.dir < -1.0): c.offset = 0.0     # back to the lane centre
+	if c.state != TrafficCar.State.DRIVE or c.lane_to >= 0: return
+	var j := _mobil(c)
+	if j >= 0:
+		c.lane_to = j
+		c.indicator = -1 if (j - c.lane) * c.dir < 0 else 1
+		var mandatory := _run(c.lane, c.dir, c.seg, c.x) < LANE_END_D
+		c.sig_wait = SIGNAL_T * (0.5 if mandatory else 1.0)
+		if c.indicator < 0 and c.lead != null and not c.lead.racer and c.lead.dir == c.dir: c.ovt_tgt = c.lead
+		return
+	if c.yield_t > 0.0 and _right_lane(c) < 0: c.offset = _room_right(c, YIELD_SHIFT)
+	if c.pass_cool <= 0.0: _try_pass(c)
+
+## MOBIL: the best adjacent lane of its direction (or -1). Incentive: its own gain + POLITE x the new and old followers'
+## change + KEEP_RIGHT towards the right (+ the player's request); safety: the new follower brakes at most B_SAFE.
+func _mobil(c: TrafficCar) -> int:
+	var i := c.seg
+	var v0 := _v0(c)
+	var own := _leader_at(c, _lane_d(c.lane, i, c.x))
+	var a_cur := _follow(c, v0, own[0], own[1])
+	var run := _run(c.lane, c.dir, i, c.x)
+	var ending := run < LANE_END_D
+	if run < LOOK: a_cur = minf(a_cur, idm(c.v, v0, maxf(run - c.hl, 0.05), 0.0, S0_STATIC))
+	# the old follower's gain when it leaves
+	var of := _follower_at(c, c.d)
+	var a_of_old := 0.0; var a_of_new := 0.0
+	if of[0] != null and not (of[0] as TrafficCar).racer:
+		var f: TrafficCar = of[0]
+		var fv0 := _v0(f)
+		a_of_old = idm(f.v, fv0, of[1], c.v)
+		a_of_new = idm(f.v, fv0, float(of[1]) + 2.0 * c.hl + float(own[1]), (own[0] as TrafficCar).vx * f.dir if own[0] != null else 0.0) \
+			if own[0] != null else idm(f.v, fv0, INF, 0.0)
+	var best := -1; var best_inc := LC_THRESH
+	for j in [c.lane - 1, c.lane + 1]:
+		if _kind(j, i) != c.dir: continue
+		if _run(j, c.dir, i, c.x) < (LANE_END_D if not ending else 60.0): continue
+		var dj := _lane_d(j, i, c.x)
+		var ld := _leader_at(c, dj)
+		var gf: float = ld[1]
+		if gf < IDM_S0 + 1.0: continue
+		var a_new := _follow(c, v0, ld[0], gf)
+		var fl := _follower_at(c, dj)
+		var a_f_old := 0.0; var a_f_new := 0.0
+		if fl[0] != null:
+			var f: TrafficCar = fl[0]
+			var gb: float = fl[1]
+			var vf := f.vx * c.dir                    # its speed in c's direction
+			if gb < IDM_S0 + 1.0 or vf < -1.0: continue
+			# the follower's braking to stay behind c: kinematic for racers, IDM for traffic
+			var need := maxf(vf - c.v, 0.0) * maxf(vf - c.v, 0.0) / (2.0 * maxf(gb - IDM_S0, 0.5))
+			if need > B_SAFE or gb < IDM_S0 + vf * 0.5: continue
+			if not f.racer:
+				var fv0 := _v0(f)
+				a_f_new = idm(f.v, fv0, gb, c.v)
+				if a_f_new < -B_SAFE: continue
+				a_f_old = idm(f.v, fv0, gb + 2.0 * c.hl + gf, (ld[0] as TrafficCar).vx * c.dir if ld[0] != null else 0.0) \
+					if ld[0] != null else idm(f.v, fv0, INF, 0.0)
+		var right: bool = (j - c.lane) * c.dir > 0
+		var inc := a_new - a_cur + POLITE * (a_f_new - a_f_old + a_of_new - a_of_old) + (KEEP_RIGHT if right else -KEEP_RIGHT)
+		if ending: inc += 2.0
+		if c.yield_t > 0.0 and right: inc += 1.0
+		if inc > best_inc: best_inc = inc; best = j
+	return best
+
+## A lane change in progress: the indicator first, then the move; done when it is in the new lane.
+func _lane_tick(c: TrafficCar) -> void:
+	if c.state == TrafficCar.State.PASS: return
+	var i := c.seg
+	if c.lane_to >= 0:
+		if c.sig_wait > 0.0:
+			c.sig_wait -= 1.0 / CarModel.TICK
+			# still safe? (re-checked before the move starts)
+			var fl := _follower_at(c, _lane_d(c.lane_to, i, c.x))
+			if fl[0] != null:
+				var f: TrafficCar = fl[0]
+				var vf := f.vx * c.dir
+				var need := maxf(vf - c.v, 0.0) * maxf(vf - c.v, 0.0) / (2.0 * maxf(float(fl[1]) - IDM_S0, 0.5))
+				if need > B_SAFE: c.lane_to = -1; c.indicator = 0; c.ovt_tgt = null
+			c.tgt_d = _lane_d(c.lane, i, c.x) + c.offset
+			return
+		if _kind(c.lane_to, i) != c.dir: c.lane_to = -1; c.indicator = 0; c.tgt_d = _lane_d(c.lane, i, c.x); return
+		c.tgt_d = _lane_d(c.lane_to, i, c.x)
+		if absf(c.d - c.tgt_d) < 0.15:
+			c.lane = c.lane_to; c.lane_to = -1; c.indicator = 0
+			stats.lane_changes += 1
+		return
+	c.tgt_d = _lane_d(c.lane, i, c.x) + c.offset
+
+## A pass on the oncoming lane: the car ahead (and the cars right in front of it, up to 3) is slower than this car
+## wants to go, or stands (a wreck, a standing racer: going round it at GO_V). Needs: the lane on its left is an
+## oncoming lane all the way, the sight along it (TrackRoad.sight_clear, no bend of more than BLIND_TURN) and the
+## oncoming car nearest in it far enough for the whole pass + PASS_SAFE, nobody coming up behind in that lane.
+func _try_pass(c: TrafficCar) -> void:
+	var o := c.lead
+	if o == null or c.lead_gap > PASS_GAP or o.dir != c.dir and not o.is_static(): return
+	var i := c.seg
+	var home := c.lane; var pl := c.lane - c.dir
+	if _kind(home, i) != c.dir or _kind(pl, i) != -c.dir: return
+	var stat := o.is_static()
+	var vt := maxf(o.vx * c.dir, 0.0)
+	if not stat and (_v0(c) < vt + PASS_MIN_DV or o.state == TrafficCar.State.PASS or o.lane_to >= 0): return
+	if not stat and c.stand_t > 0.0: return                 # queueing (the car ahead waits too)
+	if stat and (c.v > 3.0 or c.lead_gap > S0_STATIC + 6.0): return   # going round: from standing behind it
+	# the platoon in front of it
+	var tgt := o
+	for _k in 2:
+		var nx := _leader_at(tgt, tgt.d, c)
+		if nx[0] == null or float(nx[1]) > RETURN_GAP + 25.0: break
+		var n2: TrafficCar = nx[0]
+		if n2.dir != c.dir and not n2.is_static(): break
+		tgt = n2
+	var vp := GO_V if stat else minf(maxf(_v0(c), vt + PASS_DV), PASS_OVER * limit_w(c.x))
+	if vp < vt + 1.0: return
+	var rel := (tgt.x - c.x) * c.dir + c.hl + tgt.hl + RETURN_GAP + 0.2 * vt
+	# the time to gain `rel` on the passed car: accelerating at IDM_A from its speed to vp, then at vp; + 2 s for the
+	# lateral moves. It covers the passed car's way plus rel meanwhile.
+	var dv0 := c.v - vt
+	var t_acc := maxf(vp - c.v, 0.0) / IDM_A
+	var gain := dv0 * t_acc + 0.5 * IDM_A * t_acc * t_acc
+	var tp := (-dv0 + sqrt(maxf(dv0 * dv0 + 2.0 * IDM_A * rel, 0.0))) / IDM_A if gain >= rel else t_acc + (rel - gain) / maxf(vp - vt, 1.0)
+	var tt := 2.0 + tp
+	var dist := vt * tt + rel
+	var need := dist + limit_w(c.x) * tt + PASS_SAFE
+	stats.pass_tries += 1
+	if not _pass_lane_ok(c, pl, home, dist): stats.pass_no_lane += 1; return
+	if not _pass_clear(c, pl, dist, tt, need): stats.pass_no_gap += 1; return
+	if not _sight(c, pl, minf(need, 900.0)): stats.pass_no_sight += 1; return
+	c.state = TrafficCar.State.PASS
+	c.pass_tgt = tgt; c.pass_lane = pl; c.pass_home = home; c.pass_v = vp
+	c.pass_back = false; c.pass_abort = false; c.go_around = stat
+	c.pass_11 = nl[i] == 2
+	c.indicator = -1; c.sig_wait = SIGNAL_T * 0.5
+	c.offset = 0.0
+	if stat: stats.go_arounds += 1
+
+## The pass lane is a lane of the other direction and the home lane one of its own for `dist` m (+ 20) ahead of c.
+func _pass_lane_ok(c: TrafficCar, pl: int, home: int, dist: float) -> bool:
+	if _run(home, c.dir, c.seg, c.x) < dist + 20.0: return false
+	var k := c.seg
+	while k >= 0 and k < cs.size() - 1 and absf(cs[k] - c.x) < dist + 20.0:
+		if _kind(pl, k) != -c.dir: return false
+		k += c.dir
+	return k >= 0 and k < cs.size() - 1
+
+## Nothing in the pass lane: no oncoming car within `need` m, no car of its direction ahead within `dist`, nobody behind
+## closing in that lane.
+func _pass_clear(c: TrafficCar, pl: int, dist: float, tt: float, need: float) -> bool:
+	var dp := _lane_d(pl, c.seg, c.x)
+	var k := c.idx + c.dir
+	while k >= 0 and k < objs.size():
+		var o: TrafficCar = objs[k]
+		k += c.dir
+		var a := (o.x - c.x) * c.dir
+		if a > need + 50.0: break
+		if absf(o.d - dp) >= o.hw + c.hw + LAT_MARGIN + 0.5: continue
+		var vo := o.vx * c.dir
+		if vo < -0.5:                                       # oncoming: where it meets the pass's end
+			if a - c.hl - o.hl < dist - vo * tt + PASS_SAFE: return false
+		elif a < dist + 20.0: return false                  # a car of its direction (or standing) in that lane
+	var fl := _follower_at(c, dp, 120.0)
+	if fl[0] != null:
+		var f: TrafficCar = fl[0]
+		if f.vx * c.dir > c.v - 1.0: return false
+	return true
+
+## Can c see `need` m along lane pl? Every SIGHT_STEP m the line from its eye to a car's top there is clear and the
+## road has not turned by more than BLIND_TURN (a blind bend: what comes is not seen in time).
+func _sight(c: TrafficCar, pl: int, need: float) -> bool:
+	var p0 := world(c.x, c.d, c.seg)
+	var eye := Vector3(p0.x, road.height(c.seg, p0) + 1.2, p0.y)
+	var h0 := road.heading[c.seg]
+	var s := 25.0
+	while s <= need:
+		var x := c.x + s * c.dir
+		if x < 0.0 or x > cs[cs.size() - 1]: return false
+		var i := _seg_of(x)
+		if absf(wrapf(road.heading[i] - h0, -PI, PI)) > BLIND_TURN: return false
+		var p := world(x, _lane_d(pl, i, x), i)
+		var top := Vector3(p.x, road.height(i, p) + 1.2, p.y)
+		if not road.sight_clear(c.seg, eye, i, top): return false
+		s += 25.0
+	return true
+
+## A pass in progress: out after the indicator, along, back when the passed car is RETURN_GAP behind; aborted (back
+## behind it) when an oncoming car comes too close while the car is not yet past the middle of the passed one.
+func _pass_tick(c: TrafficCar) -> void:
+	var i := c.seg
+	var t := c.pass_tgt
+	if t == null or t.shell.track != road and not t.racer:
+		c.pass_back = true
+	if _kind(c.pass_home, i) != c.dir:
+		c.pass_back = true
+	if c.sig_wait > 0.0:
+		c.sig_wait -= 1.0 / CarModel.TICK
+		c.tgt_d = _lane_d(c.pass_home, i, c.x)
+		if t != null and t.is_static() == false and t.vx * c.dir > c.v + 2.0: _end_pass(c, false)
+		return
+	if not c.pass_back and t != null:
+		var ahead_of := (c.x - t.x) * c.dir                 # + = c ahead of the passed car's centre
+		var vt := maxf(t.vx * c.dir, 0.0)
+		if ahead_of - c.hl - t.hl >= RETURN_GAP + 0.2 * vt:
+			c.pass_back = true; c.indicator = 1
+		else:
+			# the nearest car coming the other way in the pass lane
+			var dp := _lane_d(c.pass_lane, i, c.x)
+			var rel := -ahead_of + c.hl + t.hl + RETURN_GAP + 0.2 * vt
+			var tt := 1.5 + rel / maxf(c.v - vt, 0.5)
+			var k := c.idx + c.dir
+			while k >= 0 and k < objs.size():
+				var o: TrafficCar = objs[k]
+				k += c.dir
+				var a := (o.x - c.x) * c.dir
+				if a > 900.0: break
+				if absf(o.d - dp) >= o.hw + c.hw + LAT_MARGIN or o.vx * c.dir >= -0.5: continue
+				var g := a - c.hl - o.hl
+				if g < c.v * tt - o.vx * c.dir * tt + PASS_SAFE * 0.3:
+					if ahead_of < 0.0: c.pass_back = true; c.pass_abort = true; c.indicator = 1
+					else: c.pass_v = maxf(c.pass_v, minf(c.v + 3.0, PASS_OVER * 1.2 * limit_w(c.x)))   # complete, faster
+				break
+	if c.pass_back:
+		c.tgt_d = _lane_d(c.pass_home, i, c.x)
+		if c.pass_abort and t != null:
+			# back behind the car: drop back first (the IDM leader is the passed car in its lane)
+			var behind := (t.x - c.x) * c.dir - c.hl - t.hl
+			if behind < 2.0: c.tgt_d = _lane_d(c.pass_lane, i, c.x)
+		if absf(c.d - _lane_d(c.pass_home, i, c.x)) < 0.2: _end_pass(c, not c.pass_abort)
+	else:
+		c.tgt_d = _lane_d(c.pass_lane, i, c.x)
+
+func _end_pass(c: TrafficCar, done: bool) -> void:
+	if done:
+		stats.passes += 1
+		if c.pass_11: stats.passes_11 += 1
+	elif c.sig_wait <= 0.0: stats.aborts += 1
+	c.state = TrafficCar.State.DRIVE
+	c.lane = c.pass_home; c.lane_to = -1; c.indicator = 0; c.sig_wait = 0.0
+	c.pass_tgt = null; c.pass_cool = 3.0 if done else 6.0
+
+# --- the shell ---
+
+## The shell (CarModel) on the car's road place: position, heading (road + the lateral move's angle), height, pitch and
+## roll on the road plane, velocity (speed units: world / POS_SCALE), yaw rate, brake pedal for the brake lights.
+func _place(c: TrafficCar, first := false) -> void:
+	var s := c.shell
+	if not first:
+		s.prev_pos = s.pos; s.prev_heading = s.heading; s.prev_height = s.height; s.prev_road_height = s.road_height
+		s.prev_pitch = s.pitch; s.prev_roll = s.roll
+	var i := c.seg
+	var u := clampf((c.x - cs[i]) / slen[i], 0.0, 1.0)
+	var a := road.pos[i]; var b := road.pos[road.node(i + 1)]
+	var h := lerp_angle(road.heading[i], road.heading[road.node(i + 1)], u)
+	var p := Vector2(lerpf(a.x, b.x, u), lerpf(a.z, b.z, u)) + Vector2(-cos(h), sin(h)) * c.d
+	var vv := maxf(c.v, 0.5)
+	var th := h - atan2(c.vd, vv) if c.dir > 0 else h + PI + atan2(c.vd, vv)
+	if not first: th = s.prev_heading + wrapf(th - s.prev_heading, -PI, PI)
+	s.pos = p; s.heading = th
+	s.place_on_road()
+	var wv := Vector2(sin(h), cos(h)) * c.vx + Vector2(-cos(h), sin(h)) * c.vd
+	s.vel = wv / POS
+	s.v_long = s.vel.dot(Vector2(sin(th), cos(th))); s.v_lat = s.vel.dot(Vector2(cos(th), -sin(th)))
+	s.yaw = 0.0 if first else clampf(rad_to_deg((th - s.prev_heading) * CarModel.TICK / POS) / CarModel.YAW_UNIT, -CarModel.YAW_MAX, CarModel.YAW_MAX)
+	s.brake_pos = 40 if c.brake else 0
+	s.timer_ticks += 1
+	if first:
+		s.prev_pos = s.pos; s.prev_heading = s.heading; s.prev_height = s.height; s.prev_road_height = s.road_height
+		s.prev_pitch = s.pitch; s.prev_roll = s.roll
+
+## Racecraft's view (ai_tactics.gd): `base` (the race's other cars) plus the traffic within `behind` ... `ahead` nodes of
+## node `seg`, the traffic marked as such (hard cars; AiTactics.Kind.TRAFFIC). Without active traffic: `base` alone.
+func ai_view(rc: AiTactics, base: Array, seg: int, behind := 16, ahead := 110) -> void:
+	if not active or cars.is_empty():
+		rc.others = base
+		if not rc.kinds.is_empty(): rc.kinds = {}
+		return
+	var out := base.duplicate()
+	var k := {}
+	for c: TrafficCar in cars:
+		var ds := c.shell.segment - seg
+		if ds >= -behind and ds <= ahead:
+			out.append(c.shell); k[c.shell] = AiTactics.Kind.TRAFFIC
+	rc.others = out; rc.kinds = k
+
+## The traffic shells car_collision.gd checks this tick: those within 4 nodes of a racer (traffic among itself does not
+## touch: it keeps its gaps), every wreck near a racer too.
+func collide_cars(racers: Array) -> Array:
+	var out: Array = []
+	if not active: return out
+	for c: TrafficCar in cars:
+		for p: TrafficCar in proxies.values():
+			if absi(c.shell.segment - p.shell.segment) <= 4: out.append(c.shell); break
+	return out
+
+## After the collisions of a tick: a traffic car hit with an impulse of HIT_J or more becomes a wreck (its crash body:
+## car_collision.gd's crash kick if the hit was that hard, else the body starts from its state after the impulse).
+func after_collisions(events: Array) -> void:
+	if not active or events.is_empty(): return
+	for e: Dictionary in events:
+		if float(e.j) < HIT_J: continue
+		for s: CarModel in [e.a, e.b]:
+			for c: TrafficCar in cars:
+				if c.shell == s and c.state != TrafficCar.State.WRECK: make_wreck(c)
+
+## A traffic car becomes a wreck: from now on its crash body moves it (until it rests); hazard lights on.
+func make_wreck(c: TrafficCar) -> void:
+	var s := c.shell
+	if c.state == TrafficCar.State.PASS: c.pass_tgt = null
+	c.state = TrafficCar.State.WRECK
+	c.hazard = true; c.indicator = 0; c.brake = false; c.horn_t = 0.0; c.lane_to = -1
+	c.wreck_t = 0.0; c.frozen = false; c.rest_ticks = 0
+	if not s.crashed:
+		s._crash_body()
+		s._crash_begin()
+	stats.wrecks += 1
+
+## One tick of a wreck: the crash body on the road plane and the crash walls (as the player's crash mode, car_model.gd
+## _crash_tick, without its end: no driving on, no reset), at rest it is frozen until a hit moves it again.
+func _wreck_tick(c: TrafficCar, dt: float) -> void:
+	var s := c.shell
+	c.wreck_t += dt
+	c.v = 0.0; c.vx = 0.0; c.acc = 0.0
+	s.prev_pos = s.pos; s.prev_heading = s.heading; s.prev_height = s.height; s.prev_pitch = s.pitch; s.prev_roll = s.roll
+	s.prev_crash_basis = s.crash_basis; s.prev_crash_pos = s.crash_pos
+	var cb := s.crash
+	if c.frozen:
+		if cb.vel.length_squared() < 0.04 and cb.w.length_squared() < 0.04:
+			cb.vel = Vector3.ZERO; cb.w = Vector3.ZERO
+			_wreck_road(c); return
+		c.frozen = false; c.rest_ticks = 0
+	s.timer_ticks += 1
+	var sg := road.track_segment(s.segment, s.pos)
+	s.segment = sg; s.crash_seg = sg
+	var f: Dictionary = s._crash_frame()
+	var pt: Vector3 = f.pf; var rt: Vector3 = f.rf; var up: Vector3 = f.uf
+	var ns := road.node(sg)
+	cb.integrate()
+	if (cb.pos - pt).dot(rt) > 0.0:
+		var ex := CrashBody.WALL_EXTRA if road.fence_r[ns] == 0 or road.mode[ns] == 5 else CrashBody.WALL_EXTRA_FENCE
+		cb.plane(-rt, CrashBody.wall_point(f, (roundi(road.barrier_r[ns] * 8.0) << 13) + roundi(ex * 65536.0)))
+	else:
+		var ex := CrashBody.WALL_EXTRA if road.fence_l[ns] == 0 or road.mode[ns] == 5 else CrashBody.WALL_EXTRA_FENCE
+		cb.plane(rt, CrashBody.wall_point(f, -(roundi(road.barrier_l[ns] * 8.0) << 13) - roundi(ex * 65536.0)))
+	if road.mode[ns] == 4: cb.plane(-up, pt + up * CrashBody.CEILING)
+	cb.plane(up, pt)
+	s._crash_angles()
+	if absf(cb.vel.x) < CrashBody.REST_V and absf(cb.vel.y) < CrashBody.REST_V and absf(cb.vel.z) < CrashBody.REST_V \
+			and absf(cb.w.x) < CrashBody.REST_W and absf(cb.w.y) < CrashBody.REST_W and absf(cb.w.z) < CrashBody.REST_W \
+			and cb.dist < 0.2:
+		cb.vel *= 0.5; cb.w *= 0.5
+	var cp := CrashBody.from_body(cb.pos - cb.m1 * cb.half.y)
+	s.pos = Vector2(cp.x, cp.z); s.height = cp.y
+	var cv := CrashBody.from_body(cb.vel)
+	s.vel = Vector2(cv.x, cv.z); s.vy = cv.y
+	if (s.timer_ticks & 3) == 2: cb.orthonormalize()
+	s.crash_basis = cb.reloaded_basis(); s.crash_pos = Vector3(s.pos.x, s.height, s.pos.y)
+	if cb.vel.length() < 0.15 and cb.w.length() < 0.15 and cb.dist < 0.3: c.rest_ticks += 1
+	else: c.rest_ticks = 0
+	if c.rest_ticks > 30: c.frozen = true; cb.vel = Vector3.ZERO; cb.w = Vector3.ZERO
+	_wreck_road(c)
+
+## A wreck's road place and size from its body (other traffic goes round it).
+func _wreck_road(c: TrafficCar) -> void:
+	var s := c.shell
+	var i := clampi(road.node(s.segment), 0, cs.size() - 2)
+	c.x = cs[i] + road.along(i, s.pos); c.d = road.lateral(i, s.pos)
+	c.seg = _seg_from(i, c.x)
+	var hh := AiTactics._half(s, road)
+	c.hw = hh.x; c.hl = hh.y
+
+## The window follows the focus car: cars beyond its ends (or the road's) leave where the player cannot see them,
+## wrecks after WRECK_LIFE out of view; new cars flow in at its ends.
+func _window(dt: float) -> void:
+	if me == null: return
+	var lo_x := me.x - WINDOW_BEHIND; var hi_x := me.x + WINDOW_AHEAD
+	for c: TrafficCar in cars.duplicate():
+		var out := c.x < lo_x or c.x > hi_x
+		var end := c.x < x_min - 1.0 or c.x > x_max + 1.0
+		if end and c.state != TrafficCar.State.WRECK:
+			if _in_view(c.x, c.d): stats.end_in_view += 1
+			stats.end_removed += 1
+			_remove(c)
+		elif (out or (c.state == TrafficCar.State.WRECK and c.wreck_t > WRECK_LIFE)) and not _in_view(c.x, c.d):
+			if c.state == TrafficCar.State.WRECK: stats.wrecks_removed += 1
+			_remove(c)
+	if scripted: return
+	# the streams flowing in: relative to the window moving at the player's speed along the road
+	for di in 2:
+		var dir := 1 if di == 0 else -1
+		for e in 2:
+			var ex := clampf(hi_x if e == 0 else lo_x, x_min, x_max)
+			var vflow := limit_w(ex)
+			var rate := (me.vx - dir * vflow) if e == 0 else (dir * vflow - me.vx)
+			if rate <= 0.0: continue
+			_edge_acc[di][e] += rate * dt
+			if _edge_acc[di][e] >= _edge_gap[di][e]:
+				var x := ex - signf(ex - me.x) * (float(_edge_acc[di][e]) - float(_edge_gap[di][e]))
+				if _in_view(x, 0.0): x = ex
+				var c: TrafficCar = null
+				if not _in_view(x, 0.0): c = _spawn(x, dir, -1, -1.0, "")
+				if c != null or _edge_acc[di][e] > _edge_gap[di][e] + 200.0:
+					_edge_acc[di][e] = 0.0; _edge_gap[di][e] = _gap()
+
+# --- drawing and sound (main.gd per drawn frame) ---
+
+func _template(mdl: String) -> CarMesh:
+	if not _templates.has(mdl): _templates[mdl] = CarMesh.create(mdl)
+	return _templates[mdl]
+
+func _attach_node(c: TrafficCar) -> void:
+	var pool: Array = _free_nodes.get(c.model, [])
+	var n: Node3D = pool.pop_back() if not pool.is_empty() else null
+	if n == null:
+		var t := _template(c.model)
+		n = Node3D.new(); n.name = "traffic_" + c.model
+		if t != null:
+			n.add_child(t.high.duplicate())
+		else:
+			var box := MeshInstance3D.new(); var bm := BoxMesh.new(); bm.size = Vector3(c.hw * 2.0, 1.4, c.hl * 2.0)
+			box.mesh = bm; box.position.y = 0.7; n.add_child(box)
+		add_child(n)
+	n.visible = true
+	c.node = n
+
+## Places every drawn car (interpolated between ticks with `k_acc`, the player's tick accumulator) and plays the honks.
+func place(k_acc: float) -> void:
+	if not active: return
+	for c: TrafficCar in cars:
+		var s := c.shell
+		s._acc = k_acc
+		if c.node == null:
+			if draw: _attach_node(c)
+			else: continue
+		var rp := s.render_pos()
+		c.node.position = Vector3(rp.x, s.render_height(), rp.y)
+		c.node.basis = s.render_basis(s.render_heading())
+	_horns()
+
+func _horns() -> void:
+	if DisplayServer.get_name() == "headless": return
+	if _voices.is_empty():
+		if SoundLogic.read_bank(HORN_BANK, _horn_slots) != "": _horn_slots = {}
+		for k in HORN_VOICES:
+			var p := AudioStreamPlayer3D.new(); p.bus = SoundBuses.OPPONENT_FX
+			p.attenuation_model = AudioStreamPlayer3D.ATTENUATION_DISABLED
+			p.max_distance = CarSound.OPP_MAX_DISTANCE; p.max_db = CarSound.OPP_MAX_DB
+			p.doppler_tracking = AudioStreamPlayer3D.DOPPLER_TRACKING_IDLE_STEP
+			add_child(p); _voices.append(p); _voice_car.append(null)
+	if _horn_slots.is_empty(): return
+	var e: Variant = CarSound.ear(self)
+	if e == null: return
+	var ear: Vector3 = e
+	var want: Array = []
+	for c: TrafficCar in cars:
+		if c.horn_t > 0.0 and c.node != null: want.append(c)
+	want.sort_custom(func(a: TrafficCar, b: TrafficCar) -> bool:
+		return a.node.global_position.distance_squared_to(ear) < b.node.global_position.distance_squared_to(ear))
+	if want.size() > HORN_VOICES: want.resize(HORN_VOICES)
+	for k in _voices.size():
+		var c: TrafficCar = _voice_car[k]
+		if c != null and not want.has(c): (_voices[k] as AudioStreamPlayer3D).stop(); _voice_car[k] = null
+	for c: TrafficCar in want:
+		var k := _voice_car.find(c)
+		if k < 0:
+			k = _voice_car.find(null)
+			if k < 0: continue
+			var sl: Dictionary = _horn_slots.get(c.horn_slot, _horn_slots.values()[0])
+			var p: AudioStreamPlayer3D = _voices[k]
+			p.stream = sl.stream; p.play(); _voice_car[k] = c
+		var pl: AudioStreamPlayer3D = _voices[k]
+		pl.global_position = c.node.global_position + Vector3.UP * 0.8
+		var sl2: Dictionary = _horn_slots.get(c.horn_slot, _horn_slots.values()[0])
+		var ldb := linear_to_db(float(sl2.meta.get("volume", 127)) / 127.0)
+		pl.volume_db = CarSound.opponent_db(ldb, pl.global_position.distance_to(ear))
+
+## Debug map entries (debug_map.gd kind "traffic").
+func map_entries() -> Array:
+	var out: Array = []
+	for c: TrafficCar in cars: out.append({"car": c.shell, "kind": "traffic"})
+	return out
+
+## The F3 text's line.
+func text() -> String:
+	if not active: return "Traffic: off"
+	return "Traffic %.1f/km/dir: %d cars, %.2f ms per tick (max %.2f); lane changes %d, overtakes %d, passes %d (aborted %d), go-arounds %d, honks %d, wrecks %d" % [
+		density, cars.size(), usec / 1000.0, usec_max / 1000.0, stats.lane_changes, stats.overtakes, stats.passes,
+		stats.aborts, stats.go_arounds, stats.horns, stats.wrecks]
+
+## Car materials and the coat's sun (main.gd forwards the scene's changes to the shared templates).
+func apply_sky() -> void:
+	for t: CarMesh in _templates.values():
+		if t != null: t.apply_sky()
+
+func set_daylight(dl: float) -> void:
+	for t: CarMesh in _templates.values():
+		if t != null: t.set_daylight(dl)
+
+func _exit_tree() -> void:
+	for t: CarMesh in _templates.values():
+		if t != null: t.free()                    # the templates are not in the tree
+	_templates.clear()

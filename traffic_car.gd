@@ -1,0 +1,84 @@
+## One road user as the traffic manager (traffic.gd) sees it: a traffic car (its own state, driven kinematically
+## along the lanes) or a proxy of a racer (the player, an opponent: only its place and speed in road coordinates, filled
+## from its CarModel every tick). docs/TRAFFIC.md.
+##
+## Road coordinates: x = metres along the road's node line from node 0 (Traffic.cs), d = metres right of the node
+## line. Speeds are world speeds (m/s of real motion; a car's speed value, CarModel.v_long, moves it POS_SCALE = 1.25
+## times as far, so the speedometer shows world speed / 1.25). A traffic car's `shell` is a CarModel that never runs
+## its physics: Traffic writes its place, heading and velocity every tick, so car_collision.gd, the racers' AI and the
+## drawing see it like any car. A hit turns it into a wreck: the shell's crash body (crash_body.gd) moves it from
+## then on, and it stays where it comes to rest.
+class_name TrafficCar
+extends RefCounted
+
+enum State { DRIVE, PASS, WRECK }
+
+var shell := CarModel.new()        # the car the rest of the game sees (collisions, AI, drawing)
+var racer := false                 # a proxy of a racer (player / opponent): `shell` is that racer's own CarModel
+var model := ""                    # traffic model name (cars/model/<NAME>)
+var horn_slot := 65                # its horn in the TRAFFCO bank (65 / 67 / 69 by model; assumed: the .PDN horn kind)
+var state := State.DRIVE
+var dir := 1                       # +1: drives towards higher nodes (the player's direction), -1: oncoming
+var x := 0.0                       # m along the node line
+var d := 0.0                       # m right of the node line
+var v := 0.0                       # world speed along its direction (>= 0; racers: |speed along the road|)
+var vx := 0.0                      # signed world speed along +x (dir x v for traffic)
+var vd := 0.0                      # lateral speed (m/s, + = right)
+var acc := 0.0                     # longitudinal acceleration of the last update (m/s^2, world)
+var hw := 0.95                     # half width across / half length along the road (m)
+var hl := 2.2
+var seg := 0                       # node index of x (cs[seg] <= x < cs[seg + 1])
+var idx := 0                       # place in the manager's list sorted by x (this tick)
+var factor := 1.0                  # its desired speed = factor x the local limit (Traffic.SPEED_SPREAD)
+var lane := 0                      # home lane (index from the left edge, Traffic._lane_d)
+var lane_to := -1                  # lane it changes to (-1: none)
+var offset := 0.0                  # extra lateral offset within the lane (yielding, evading; m, + = right)
+var tgt_d := 0.0                   # the lateral it steers to (lane centre + offset)
+var sig_wait := 0.0                # s the indicator shows before the lateral move starts
+var decide_t := 0.0                # s to the next lane / pass decision
+var phase := 0                     # far cars: the tick phase of their slow updates
+# pass on the oncoming lane (State.PASS)
+var pass_tgt: TrafficCar = null    # the car (front of the platoon) it passes
+var pass_lane := -1
+var pass_home := -1
+var pass_v := 0.0                  # its speed while passing (world)
+var pass_back := false             # returning (done or aborted)
+var pass_abort := false
+var pass_cool := 0.0               # s before it considers another pass
+var pass_11 := false               # the pass started on a road with one lane per direction
+var go_around := false             # this pass goes round a standing car (slow, GO_V)
+var ovt_tgt: TrafficCar = null     # after a lane change to the left: the car it was behind (an overtake if it gets ahead)
+# what it shows (drawn in stage 3) and what it says
+var indicator := 0                 # -1 left, +1 right (in its own direction), 0 off
+var hazard := false
+var brake := false
+var flash := false                 # headlight flash on this tick
+var flash_t := 0.0                 # s of flashing left
+var horn_t := 0.0                  # s of the running honk
+var horn_cool := 0.0               # s before the next honk
+var yield_t := 0.0                 # s it keeps making room after the player's horn / flash from behind
+var stand_t := 0.0                 # s standing (v < STAND_V)
+var tail_t := 0.0                  # s the player has been tailgating it
+var blocked := false               # standing for a blocker (a wreck, a standing racer) ahead in its lane
+var lead: TrafficCar = null        # this tick's leader in its lane (null: none)
+var lead_gap := INF
+# racer proxies
+var stat_t := 0.0                  # s the racer has stood (a standing racer counts as a blocker after Traffic.BLOCK_T)
+# wreck
+var wreck_t := 0.0                 # s since the hit
+var frozen := false                # at rest: the body is not integrated until a hit moves it again
+var rest_ticks := 0
+var node: Node3D = null            # its drawn model (Traffic: from the model's pool)
+
+## A traffic car standing for good (a wreck), or a racer standing for BLOCK_T: other traffic goes round it.
+func is_static() -> bool:
+	return state == State.WRECK or (racer and stat_t >= Traffic.BLOCK_T)
+
+func reset_state() -> void:
+	state = State.DRIVE; lane_to = -1; offset = 0.0; sig_wait = 0.0; decide_t = 0.0
+	pass_tgt = null; pass_lane = -1; pass_home = -1; pass_back = false; pass_abort = false; pass_cool = 0.0
+	pass_11 = false; go_around = false; ovt_tgt = null
+	indicator = 0; hazard = false; brake = false; flash = false; flash_t = 0.0; horn_t = 0.0; horn_cool = 0.0
+	yield_t = 0.0; stand_t = 0.0; tail_t = 0.0; blocked = false; lead = null; lead_gap = INF
+	wreck_t = 0.0; frozen = false; rest_ticks = 0; vd = 0.0; acc = 0.0
+	shell.crashed = false
