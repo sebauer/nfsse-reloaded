@@ -1,20 +1,53 @@
 extends SceneTree
-# Particle effects (particles.gd, CarParticles): which emitters a car's state drives. Cheap, no renderer needed.
-#   slide:   AL1 node 150 on the tarmac, rear axle forced to skid (slide 120, 25 m/s): rear smoke only, no dust / snow;
-#            through draw(): two smoke emitters emit, none after the slide ends
-#   tarmac:  AL1 straight from node 150 at 3 m right, 100 km/h, 3 s after 1 s to settle: no emitter at all
-#   shoulder: the same drive steered onto the AL1 shoulder from node 210 (as shoulder_drive.gd): dust and stones, no snow
-#   snow:    AL3 (glb loaded): snow shoulders found (the strip textures); a drive onto a snow shoulder sprays snow, no dust
+# Smoke sources (smoke_source.gd) and the slip-distance emission of the renderer (particles.gd). Cheap, no renderer.
+#   slide:     AL1 node 150 on the tarmac, rear axle forced to skid (slide 120, 25 m/s) without lock, wheelspin or
+#              spin: no smoke at all (an ordinary slide does not smoke)
+#   wheelspin: standing in first gear, engine 12 m/s ahead of the road: smoke from the two driven (rear) wheels only;
+#              through step(): a standing burnout emits (1 s of frames: 2 wheels x slip / spacing puffs), half the
+#              slip about half as many; none once the wheelspin ends
+#   lock:      100 km/h on AL1, full brake (Viper: no ABS) for 5 ticks: both axles locked, smoke from all four wheels
+#   hard spin: 15 m/s at 45 deg rear slip angle: smoke from the rear wheels; 20 deg: none
+#   crash:     crashed, the body still: on its roof -> crash smoke (through step(): puffs emitted), on its wheels ->
+#              none, on its roof at 10 m/s -> none, on its side -> yes; the Viper's CFM `smok` point is found
+#   tarmac:    AL1 straight from node 150 at 3 m right, 100 km/h, 3 s after 1 s to settle: no source at all
+#   shoulder:  the same drive steered onto the AL1 shoulder from node 160: dust and stones, no snow; dust puffs emitted
+#   snow:      AL3 (glb loaded): snow shoulders found (the strip textures); a drive onto a snow shoulder sprays snow
 # Prints the sums; --check: PASS / FAIL.
 const SETTLE := 30
+const DT := 1.0 / 60.0
+
+func _xf(car: CarModel) -> Transform3D:
+	return Transform3D(car.render_basis(car.render_heading()),
+			Vector3(car.render_pos().x, car.render_height(), car.render_pos().y))
 
 func _rates(fx: CarParticles, car: CarModel, road: TrackRoad, sums: Dictionary) -> void:
-	var t := Transform3D(car.render_basis(car.render_heading()),
-			Vector3(car.render_pos().x, car.render_height(), car.render_pos().y))
-	for r in CarParticles.wheel_rates(car, road, t, null, fx.snow):
+	for r in SmokeSource.wheel_sources(car, road, _xf(car), null, fx.snow):
 		for k in ["smoke", "dust", "grit", "snow"]: sums[k] += float(r[k])
 
-func _drive(fx: CarParticles, car: CarModel, road: TrackRoad, seg0: int, sw: int, lat_t: float, side_out: bool) -> Dictionary:
+## Smoke per axle: [front sum, rear sum].
+func _smoke(fx: CarParticles, car: CarModel, road: TrackRoad) -> Vector2:
+	var s := Vector2.ZERO
+	for r in SmokeSource.wheel_sources(car, road, _xf(car), null, fx.snow):
+		if r.front: s.x += float(r.smoke)
+		else: s.y += float(r.smoke)
+	return s
+
+func _place(car: CarModel, road: TrackRoad, node: int, v: float) -> void:
+	car.reset()
+	var s := road.start(node, 3.0)
+	car.heading = s.heading; car.segment = s.segment; car.pos = s.pos; car.place_on_road()
+	car.prev_pos = car.pos; car.prev_heading = car.heading; car.prev_height = car.height
+	car.vel = Vector2(sin(s.heading), cos(s.heading)) * v
+	car.v_long = v; car.v_lat = 0.0; car.yaw = 0.0
+	car.locked_f = false; car.locked_r = false; car.wheelspin = false      # reset() leaves the last tick's flags
+
+## Puffs of `effect` emitted by `frames` calls of step() with the car's state as it is.
+func _emit(fx: CarParticles, key: String, car: CarModel, road: TrackRoad, frames: int, effect: String) -> int:
+	var n0: int = fx.emitted(key)[effect]
+	for i in frames: fx.step(key, _xf(car), null, car, road, DT)
+	return int(fx.emitted(key)[effect]) - n0
+
+func _drive(fx: CarParticles, car: CarModel, road: TrackRoad, seg0: int, sw: int, lat_t: float) -> Dictionary:
 	car.reset()
 	var s := road.start(seg0, 3.0)
 	var fwd := Vector2(sin(s.heading), cos(s.heading))
@@ -22,6 +55,8 @@ func _drive(fx: CarParticles, car: CarModel, road: TrackRoad, seg0: int, sw: int
 	car.place_on_road(); car.vel = fwd * 100.0 / 3.6; car.yaw = 0.0; car.steer = 0.0; car.surface = 0
 	car.prev_pos = car.pos; car.prev_heading = car.heading; car.prev_height = car.height
 	var sums := {"smoke": 0.0, "dust": 0.0, "grit": 0.0, "snow": 0.0, "out": 0}
+	var key := "drive%d" % seg0
+	var e0 := fx.emitted(key)
 	for i in SETTLE + 90:
 		var look := 3 + int(car.v_long / 4.0)
 		var ori := -road.heading[road.node(car.segment + look)]
@@ -33,6 +68,10 @@ func _drive(fx: CarParticles, car: CarModel, road: TrackRoad, seg0: int, sw: int
 		if i < SETTLE: continue                 # the start from the placed state settles first
 		if car.surface != 0: sums.out += 1
 		_rates(fx, car, road, sums)
+		for f in 2: fx.step(key, _xf(car), null, car, road, DT)   # two drawn frames per tick
+	var e1 := fx.emitted(key)
+	for k in ["smoke", "dust", "snow"]: sums["n_" + k] = int(e1[k]) - int(e0.get(k, 0))
+	fx.end(key)
 	return sums
 
 func _init() -> void:
@@ -43,35 +82,74 @@ func _init() -> void:
 	car.load_pbs(JSON.parse_string(FileAccess.get_file_as_string("res://cars/DVIPER.json")))
 	var al1 := TrackRoad.load_json("res://tracks/AL1/AL1_road.json")
 	car.set_track(al1); fx.load_track(al1, null)
-	# forced slide on the tarmac
-	car.reset()
-	var s := al1.start(150, 3.0)
-	car.heading = s.heading; car.segment = s.segment; car.pos = s.pos; car.place_on_road()
-	car.prev_pos = car.pos; car.prev_heading = car.heading; car.prev_height = car.height
-	car.vel = Vector2(sin(s.heading), cos(s.heading)) * 25.0
+	# an ordinary slide on the tarmac: no smoke
+	_place(car, al1, 150, 25.0)
 	car.slide_r = 120.0; car.skid_r = true; car.slide_f = 0.0; car.skid_f = false
 	var slide := {"smoke": 0.0, "dust": 0.0, "grit": 0.0, "snow": 0.0}
 	_rates(fx, car, al1, slide)
-	var t := Transform3D(car.render_basis(car.render_heading()),
-			Vector3(car.render_pos().x, car.render_height(), car.render_pos().y))
-	fx.draw("player", t, null, car, al1)
-	var em_slide := fx.emitting_count("player", "smoke")
+	var ok_slide: bool = slide.smoke == 0.0 and slide.dust == 0.0 and slide.snow == 0.0
+	# standing burnout in first gear: the rear (driven) wheels smoke; emission by the slip distance
+	_place(car, al1, 150, 0.0)
 	car.slide_r = 0.0; car.skid_r = false
-	fx.draw("player", t, null, car, al1)
-	var em_after := fx.emitting_count("player")
-	var ok_slide: bool = slide.smoke > 0.5 and slide.dust == 0.0 and slide.snow == 0.0 and em_slide == 2 and em_after == 0
+	car.gear = 0; car.rpm = int(12.0 * car._rpm_per_mps(0)); car.wheelspin = true
+	var spin := _smoke(fx, car, al1)
+	var n12 := _emit(fx, "spin", car, al1, 60, "smoke")
+	car.rpm = int(6.0 * car._rpm_per_mps(0))
+	var n6 := _emit(fx, "spin", car, al1, 60, "smoke")
+	car.wheelspin = false
+	var n0 := _emit(fx, "spin", car, al1, 30, "smoke")
+	# 2 wheels x 12 m/s x 1 s / spacing; 6 m/s: half of it (both under the car budget)
+	var want := 2.0 * 12.0 / float(CarParticles.FX.smoke.spacing)
+	var ok_spin: bool = spin.x == 0.0 and spin.y > 1.0 and absf(n12 - want) <= 3.0 and absf(n6 - want / 2.0) <= 3.0 and n0 == 0
+	# full brake at 100 km/h (Viper: no ABS): locked wheels smoke
+	_place(car, al1, 150, 100.0 / 3.6)
+	car.gear = 0; car.clutch = true
+	for i in 5: car._tick(0.0, 1.0, 0.0)
+	var lock := _smoke(fx, car, al1)
+	var ok_lock: bool = car.locked_f and car.locked_r and lock.x > 1.0 and lock.y > 1.0
+	# a hard spin: 45 deg at the rear axle at 15 m/s smokes, 20 deg does not
+	_place(car, al1, 150, 15.0)
+	car.v_long = 15.0 * cos(deg_to_rad(45.0)); car.v_lat = 15.0 * sin(deg_to_rad(45.0))
+	var hard := _smoke(fx, car, al1)
+	var hard_deg := SmokeSource.rear_slip_deg(car)
+	car.v_long = 15.0 * cos(deg_to_rad(20.0)); car.v_lat = 15.0 * sin(deg_to_rad(20.0))
+	var soft := _smoke(fx, car, al1)
+	var ok_hard: bool = hard.x == 0.0 and hard.y > 0.5 and absf(hard_deg - 45.0) < 0.5 and soft == Vector2.ZERO
+	# crash smoke: on the roof yes, on the wheels no, still moving no
+	_place(car, al1, 150, 0.0)
+	car.crashed = true; car.crash.vel = Vector3.ZERO
+	car.crash.set_reloaded_basis(Basis(Vector3.BACK, PI))                  # on its roof
+	car.crash_basis = car.crash.reloaded_basis(); car.prev_crash_basis = car.crash_basis
+	car.crash_pos = Vector3(car.pos.x, car.height, car.pos.y); car.prev_crash_pos = car.crash_pos
+	var roof := SmokeSource.crash_rate(car)
+	var n_crash := _emit(fx, "crash", car, al1, 60, "crash")
+	car.crash.vel = Vector3(6.0, 2.0, 2.0)
+	var roof_fast := SmokeSource.crash_rate(car)
+	car.crash.vel = Vector3.ZERO
+	car.crash.set_reloaded_basis(Basis())                                  # on its wheels
+	var wheels := SmokeSource.crash_rate(car)
+	car.crash.set_reloaded_basis(Basis(Vector3.BACK, PI / 2.0))           # on its side
+	var side := SmokeSource.crash_rate(car)
+	car.crashed = false
+	var mesh := CarMesh.create("DVIPER")
+	var sp := SmokeSource.smoke_point(mesh, car)
+	var sp_box := SmokeSource.smoke_point(null, car)
+	var has_mesh := mesh != null
+	if has_mesh: mesh.free()
+	var ok_crash: bool = roof == 1.0 and absf(n_crash - CarParticles.CRASH_RATE) <= 2.0 and roof_fast == 0.0 \
+			and wheels == 0.0 and side == 1.0 and has_mesh and absf(sp.y - 106.0 / 128.0) < 0.01 and sp.z > 1.0 and sp_box.y > 0.5
 	# clean tarmac, steady speed
-	var tar := _drive(fx, car, al1, 150, 100000, 3.0, false)
-	var ok_tar: bool = tar.smoke == 0.0 and tar.dust == 0.0 and tar.grit == 0.0 and tar.snow == 0.0
+	var tar := _drive(fx, car, al1, 150, 100000, 3.0)
+	var ok_tar: bool = tar.smoke == 0.0 and tar.dust == 0.0 and tar.grit == 0.0 and tar.snow == 0.0 and tar.n_smoke == 0
 	# AL1 shoulder
-	var sh := _drive(fx, car, al1, 150, 160, 12.5, true)
-	var ok_sh: bool = sh.out > 0 and sh.dust > 1.0 and sh.grit > 0.5 and sh.snow == 0.0
+	var sh := _drive(fx, car, al1, 150, 160, 12.5)
+	var ok_sh: bool = sh.out > 0 and sh.dust > 1.0 and sh.grit > 0.5 and sh.snow == 0.0 and sh.n_dust > 20 and sh.n_snow == 0
 	# AL3 snow
 	var al3 := TrackRoad.load_json("res://tracks/AL3/AL3_road.json")
 	var model: Node = (load("res://tracks/AL3/AL3.glb") as PackedScene).instantiate()     # as main.gd _load_glb
 	fx.load_track(al3, model)
 	var chunks := fx.snow.size()
-	# a stretch whose right shoulder is snow for 40 nodes and gravel / snow with a shoulder surface
+	# a stretch whose right shoulder is snow for 12 chunks with a shoulder surface
 	var seg0 := -1
 	for c in range(10, al3.count / 4 - 20):
 		var all := true
@@ -79,14 +157,19 @@ func _init() -> void:
 			if not (int(fx.snow.get(c + k, 0)) & 2) or al3.surface_r[(c + k) * 4] == 0: all = false; break
 		if all: seg0 = c * 4; break
 	car.set_track(al3)
-	var sn := _drive(fx, car, al3, seg0, seg0 + 8, al3.verge_r[seg0 + 8] + 4.5, true) if seg0 >= 0 else {"out": 0, "snow": 0.0, "dust": 0.0, "grit": 0.0, "smoke": 0.0}
-	var ok_snow: bool = chunks > 100 and sn.out > 0 and sn.snow > 1.0 and sn.dust == 0.0 and sn.grit == 0.0
-	var al1_snow := CarParticles.snow_chunks(model, "AL1").size()     # the AL3 model under AL1's table: none
+	var sn := _drive(fx, car, al3, seg0, seg0 + 8, al3.verge_r[seg0 + 8] + 4.5) if seg0 >= 0 else {"out": 0, "snow": 0.0, "dust": 0.0, "grit": 0.0, "smoke": 0.0, "n_snow": 0}
+	var ok_snow: bool = chunks > 100 and sn.out > 0 and sn.snow > 1.0 and sn.dust == 0.0 and sn.grit == 0.0 and sn.n_snow > 20
+	var al1_snow := SmokeSource.snow_chunks(model, "AL1").size()     # the AL3 model under AL1's table: none
 	ok_snow = ok_snow and al1_snow == 0
 	if model != null: model.free()
-	var ok := ok_slide and ok_tar and ok_sh and ok_snow
-	print("particles: %s (slide %s smoke %.2f dust %.2f, emitters %d -> %d; tarmac %s smoke %.1f dust %.1f; shoulder %s %d ticks out, dust %.1f grit %.1f snow %.1f; snow %s %d chunks, from node %d %d ticks out, snow %.1f dust %.1f)" % [
-		"PASS" if ok else "FAIL", ok_slide, slide.smoke, slide.dust, em_slide, em_after, ok_tar, tar.smoke, tar.dust, ok_sh, sh.out, sh.dust,
-		sh.grit, sh.snow, ok_snow, chunks, seg0, sn.out, sn.snow, sn.dust])
+	var ok := ok_slide and ok_spin and ok_lock and ok_hard and ok_crash and ok_tar and ok_sh and ok_snow
+	print(("particles: %s (slide %s smoke %.2f; wheelspin %s smoke f %.2f r %.2f, puffs 1 s 12 m/s %d (want %.0f) 6 m/s %d after %d; " +
+		"lock %s smoke f %.2f r %.2f; hard spin %s %.1f deg r %.2f, 20 deg %.2f; crash %s roof %.0f (%d puffs/s) fast %.0f wheels %.0f side %.0f, smok %s; " +
+		"tarmac %s smoke %.1f dust %.1f; shoulder %s %d ticks out, dust %.1f grit %.1f snow %.1f, %d dust puffs; " +
+		"snow %s %d chunks, from node %d %d ticks out, snow %.1f dust %.1f, %d snow puffs)") % [
+		"PASS" if ok else "FAIL", ok_slide, slide.smoke, ok_spin, spin.x, spin.y, n12, want, n6, n0,
+		ok_lock, lock.x, lock.y, ok_hard, hard_deg, hard.y, soft.y, ok_crash, roof, n_crash, roof_fast, wheels, side, sp,
+		ok_tar, tar.smoke, tar.dust, ok_sh, sh.out, sh.dust, sh.grit, sh.snow, sh.n_dust,
+		ok_snow, chunks, seg0, sn.out, sn.snow, sn.dust, sn.n_snow])
 	fx.free()
 	quit(0 if ok or not check else 1)

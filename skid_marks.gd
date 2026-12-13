@@ -28,6 +28,7 @@ func _init() -> void:
 	multimesh = mm
 	var sm := StandardMaterial3D.new(); sm.albedo_color = Color(0.05, 0.05, 0.05, 0.7)
 	sm.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA; sm.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
+	sm.render_priority = -1        # on the road: drawn before every other transparent thing (tyre smoke above it)
 	material_override = sm
 
 ## Every mark gone (a new road).

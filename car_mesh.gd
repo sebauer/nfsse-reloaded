@@ -539,6 +539,8 @@ var tail_pedal := 10                    # brake lights on while the brake pedal 
 var brake_lit := false
 var tail_on := Color(0.98, 0.08, 0.08)  # the lit tail colour (the EXE's table, sRGB)
 var body_box := AABB()                  # the high model's body (no wheels) in the model frame, m: front end = end.z
+var smok := Vector3.ZERO                # CFM effect point "smok" (crash smoke, EXE +0x616) in the model frame, m
+var has_smok := false                   # the model has it (traffic models do not; SmokeSource then uses a fallback)
 var glow := Vector2.ZERO                # lamp glow: x the head lamps' lenses, y the tail mask (set_glow)
 var tail_only := 0.0                    # the tail lights' part of glow.y: not on the brake-only texels (set_glow)
 var lamp_ps := Vector4.ZERO             # the left head lamp (model frame) and the lens radius (set_lamps)
@@ -599,6 +601,8 @@ func _build(js: Dictionary, dir: String) -> void:
 	var mdl: Dictionary = js.models.high
 	var sz: Array = mdl.get("bbox", {}).get("size_m", [0, 0, 0])
 	bbox_size = Vector3(sz[0], sz[1], sz[2])
+	var fxp: Dictionary = mdl.get("fx_points", {})
+	if fxp.has("smok"): smok = _mv(fxp.smok.pos); has_smok = true
 	var mm := load_material_map(car_name)
 	mat_map = mm.get("textures", {}); mat_source = str(mm.get("source", ""))
 	high = Node3D.new(); high.name = "high"; add_child(high)

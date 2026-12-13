@@ -646,11 +646,18 @@ static reading, not checked by emulation or in the game.
   `--noparticles`) Particle effects: tyre smoke while an axle skids (the skid mark condition, amount from the slide
   amount `+0x405/+0x409` and the speed), dust and small stones behind the rear wheels on a shoulder (colour per track),
   white powder spray on snow (AL3: found by the terrain texture beside the road, the surface table has no snow), for
-  every car of the race. To check in the game: look and amounts, fog / tunnels / cockpit view.
-- [ ] Sparks on wall contact (and car-to-car scrapes): particles.gd has the emitters; driven by the wall hits
-  (`wall_hit_peak`, `wall_side`) and CarCollision events.
-- [ ] The game's crash smoke (not ported): a crashed view car smokes from the CFM point `smok` once it is below 8 m/s
-  (toolkit docs/EXE.md "Crash mode", static reading); could become a CarParticles effect.
+  every car of the race.
+- [x] REWORKED 2026-12-13 (smoke_source.gd + particles.gd, fx/, tools/bake_smoke.py, `verify/particles.gd`,
+  docs/GRAPHICS.md "Particle effects") Smoke rebuilt from an industry recipe: sources (SmokeSource) apart from the
+  renderer; tyre smoke from wheelspin, locked wheels and hard spins only (no smoke for an ordinary slide); emission by
+  slip distance (continuous plume at any speed, dense cloud in a standing burnout); a six-way lit flipbook baked from a
+  Blender smoke simulation, eroded over the life; dust and snow on the same renderer; the game's crash smoke from the
+  CFM point `smok` for every car. Judged by video (burnout, full brake, spin, shoulder dust on AL1). To check in the
+  game: look and amounts, performance on weaker GPUs, fog / tunnels / night / cockpit view, crash smoke, AL3 snow.
+- [ ] Volumetric smoke layer for dense clouds (FogVolume or raymarching) on the same source data (SmokeSource): a
+  standing burnout or a long spin builds a cloud that billboards can only approximate.
+- [ ] Sparks on wall contact (and car-to-car scrapes): particles.gd could take them as another effect; driven by the
+  wall hits (`wall_hit_peak`, `wall_side`) and CarCollision events.
 
 - [x] Gamepad rumble (rumble.gd, `verify/rumble.gd`, docs/SETUP.md "Gamepad rumble"): wall, car-to-car and roadside
   object hits kick the strong motor (instant attack, exponential decay, a shape per kind, a rebound pulse on hard hits),

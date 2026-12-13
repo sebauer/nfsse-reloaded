@@ -22,7 +22,7 @@ var status: Label
 var sliders := {}            # param -> HSlider
 var car_select: OptionButton
 var skids: SkidMarks         # skid marks of every car (skid_marks.gd; the player's live strips: SKID_KEY)
-var fx: CarParticles         # tyre smoke, dust, stones, snow of every car (particles.gd; the player's: SKID_KEY; --noparticles)
+var fx: CarParticles         # tyre smoke, dust, stones, snow, crash smoke of every car (particles.gd; the player's: SKID_KEY; --noparticles)
 var accum := 0.0
 var shot_frames := -1        # --shot=<path>: save a screenshot after a few seconds of driving
 var shot_seg := -1           # --seg=<n>: start on segment n of the track (with --shot: short straight run)
@@ -36,6 +36,12 @@ var fps_acc := Vector2.ZERO   # --print-fps (with --shot; vsync off): frame time
 var shot_at := -1            # --shotframe=<n>: with --seg and --shot, shoot at drawn frame n (default 120)
 var shot_release := -1       # --release=<n>: with --brake, release the brake below 50 km/h and shoot n frames later
 var shot_released := -1      # the frame of that release
+var shot_launch := -1       # --launch=<n>: with --seg, start in N at full throttle, shift up at physics tick n (a
+                            # burnout from the revs: wheelspin, smoke_source.gd)
+var shot_steer_ticks := -1  # --steerticks=<n>: with --seg and --steer, steer only up to physics tick n, then straight on
+var shot_handbrake := -1    # --handbrake=<n>: with --seg, hold the handbrake up to physics tick n
+var shot_clip := -1         # --clip=<n>: a scripted run as --shot (with --seg ...) that quits at drawn frame n, no picture
+                            # unless --shot is given too (video: --write-movie <file>.avi --fixed-fps 60; docs/GRAPHICS.md)
 var shot_go := 0             # --shotgo=<n>: with --seg and --shot, brake until drawn frame n, then full throttle straight on (race screenshots)
 var flat_root: Node3D        # the flat test ground and its layout
 var track_root: Node3D       # the loaded track: glb model and debug lines (null on the test ground)
@@ -381,6 +387,10 @@ func _ready() -> void:
 		if a.begins_with("--shotframe="): shot_at = int(a.substr(12))
 		if a.begins_with("--release="): shot_release = int(a.substr(10))
 		if a.begins_with("--shotgo="): shot_go = int(a.substr(9))
+		if a.begins_with("--clip="): shot_clip = int(a.substr(7)); shot_frames = 0; car.start_in_gear = true; car.reset()
+		if a.begins_with("--steerticks="): shot_steer_ticks = int(a.substr(13))
+		if a.begins_with("--handbrake="): shot_handbrake = int(a.substr(12))
+		if a.begins_with("--launch="): shot_launch = int(a.substr(9))
 		if a.begins_with("--pan="): pan_slider.value = float(a.substr(6))   # camera pan in degrees
 		if a == "--lookback": look_back_hold = true; look_back_t = 1.0       # look back as if B were held
 		if a.begins_with("--hudscale="): hud_scale_slider.value = float(a.substr(11))   # tachometer + map size
@@ -407,6 +417,7 @@ func _ready() -> void:
 		if a == "--field": await set_field(field_cars(), strength, rubber_band, defend)
 		if a.begins_with("--opponents="): await set_field(Array(a.substr(12).to_upper().split(",", false)), strength, rubber_band, defend)
 	if "--racesetup" in OS.get_cmdline_user_args(): race_setup.open()   # the "Configure Race…" popup open (screenshots)
+	if shot_launch >= 0: car.start_in_gear = false; car.reset()   # --launch: from N (after --shot / --clip)
 	if shot_seg >= 0: _start_at(shot_seg)
 	for a in OS.get_cmdline_user_args():
 		if a == "--drivelog": set_drivelog_armed(true)                    # armed, default files in user://
@@ -1446,7 +1457,7 @@ func _build_ui() -> void:
 	anim.toggled.connect(set_animated_props)
 	sec_scene.add_child(anim)
 	# Reloaded: tyre smoke, dust / stones on the shoulder, snow spray (particles.gd); --noparticles = off
-	var pfx := CheckBox.new(); pfx.text = "Particle effects (tyre smoke, dust, snow)"; pfx.focus_mode = Control.FOCUS_NONE
+	var pfx := CheckBox.new(); pfx.text = "Particle effects (tyre smoke, dust, snow, crash smoke)"; pfx.focus_mode = Control.FOCUS_NONE
 	pfx.button_pressed = fx.enabled
 	pfx.toggled.connect(fx.set_enabled)
 	sec_scene.add_child(pfx)
@@ -1971,6 +1982,8 @@ func _input_axis() -> Array:
 		thr = 1.0 if go >= 0 and (go < 60 or shot_go > 0) and not shot_stand and not shot_brake else 0.0; st = shot_steer; steer_pad = false; pedal_pad = false
 		if go < 0: brk = 1.0
 		if shot_brake and shot_released < 0: brk = 1.0
+		if shot_launch >= 0: thr = 1.0; brk = 0.0
+		if shot_steer_ticks >= 0 and car.race_tick > shot_steer_ticks: st = 0.0
 	elif shot_frames >= 0:   # scripted run for the screenshot: accelerate, then turn
 		thr = 1.0; st = 0.6 if shot_frames > 240 else 0.0; steer_pad = false; pedal_pad = false
 	car.steer_analog = steer_pad; car.pedal_analog = pedal_pad
@@ -2019,10 +2032,12 @@ func _simulate(dt: float) -> void:
 	car.nitro_keys = Input.is_physical_key_pressed(KEY_N) and Input.is_physical_key_pressed(KEY_SHIFT)
 	if Input.is_action_just_pressed("gearbox"): gearbox_check.button_pressed = not car.auto_shift   # calls set_automatic
 	car.handbrake = Input.is_action_pressed("handbrake")     # the race take-over (race_end.gd) overrides it per tick
+	if shot_handbrake >= 0 and shot_frames >= 0: car.handbrake = car.race_tick <= shot_handbrake   # --handbrake
 	var i := _input_axis()
 	snd.horn = Input.is_action_pressed("horn")
 	# shift key held (the car acts on a new press, 0x48714): 1 = down (Z), 2 = up (A)
 	var shift := 2 if Input.is_action_pressed("shift_up") else (1 if Input.is_action_pressed("shift_down") else 0)
+	if shot_launch >= 0 and car.race_tick >= shot_launch and car.race_tick < shot_launch + 4: shift = 2   # --launch
 	var resets := race_end.void_resets
 	if Input.is_action_just_pressed("mark"): drivelog_mark()
 	drivelog_in = [i[0], i[1], i[2], shift]
@@ -2257,11 +2272,18 @@ func _process(dt: float) -> void:
 			due = shot_released >= 0 and shot_frames == shot_released + shot_release
 		if shot_air > 0: due = car.air_ticks >= shot_air or shot_frames == 600
 		elif shot_air < 0: due = car.air_ticks < 0 or shot_frames == 600
+		if shot_clip >= 0: due = shot_frames >= shot_clip
+		if "--fxlog" in OS.get_cmdline_user_args() and shot_frames % 10 == 0:   # particle sources per 10 frames (debug)
+			var fl: Dictionary = fx.last.get(SKID_KEY, {})
+			print("fx f%d t%d %.0f km/h gear %d rpm %d spin %s lock %s%s rear %.0f deg | smoke %.2f dust %.2f snow %.2f crash %.0f | %s" % [
+				shot_frames, car.race_tick, car.vel.length() * 3.6, car.gear, int(car.rpm), car.wheelspin, car.locked_f,
+				car.locked_r, SmokeSource.rear_slip_deg(car), fl.get("smoke", 0.0), fl.get("dust", 0.0), fl.get("snow", 0.0),
+				fl.get("crash", 0.0), fx.emitted(SKID_KEY)])
 		if due:
 			if fps_acc.y > 0.0 and "--print-fps" in OS.get_cmdline_user_args():
 				print("FPS %.1f (%.2f ms, %d frames)" % [fps_acc.y / fps_acc.x, 1000.0 * fps_acc.x / fps_acc.y, int(fps_acc.y)])
 			for a in OS.get_cmdline_user_args():
-				if a.begins_with("--shot="):
+				if a.begins_with("--shot=") and DisplayServer.get_name() != "headless":
 					get_viewport().get_texture().get_image().save_png(a.substr(7))
 			get_tree().quit()
 
