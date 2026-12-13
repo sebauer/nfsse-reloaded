@@ -336,6 +336,7 @@ func _ready() -> void:
 	_build_world()
 	snd = CarSound.new(); snd.name = "sound"; body.add_child(snd); snd.attach(car)   # stays when the body is rebuilt
 	SoundBuses.apply_cmdline(OS.get_cmdline_user_args())   # --vol-<group>=<percent>
+	CarSound.field_db = 0.0                                 # static: no budget left from an earlier instance
 	ai_lines.visible = "--ailines" in OS.get_cmdline_user_args(); add_child(ai_lines)
 	_build_ui()
 	loading = Loading.new(); loading.name = "loading"; add_child(loading)
@@ -533,6 +534,7 @@ func _clear_opponents() -> void:
 		if o.sound != null: o.sound.silence()     # its voices (car_sound.gd) quiet now, freed with it
 		o.queue_free()
 	opponents.clear()
+	CarSound.field_db = 0.0                         # the budget of a field that is gone
 
 ## The cars of a single race against the player's car (`pc`, "" = the selected one): FIELD_CARS without it (7 cars, the
 ## game's order).
@@ -2421,7 +2423,8 @@ func listener_head() -> Vector3:
 ## The listener after the camera (docs/SOUND.md "Listener"): in the views from the seat the camera itself, else the
 ## driver's head on the drawn body with the camera's orientation (left / right as in the picture, also looking back);
 ## the player's own voices follow with listener - camera. The outside views make the other cars quieter by as much as
-## the own engine (CarSound.view_db, eased so a view switch does not click).
+## the own engine (CarSound.view_db, eased so a view switch does not click). Then the opponents' level budget
+## (CarSound.field_db).
 func _place_listener(dt: float) -> void:
 	var c := cam.global_transform
 	var bt := body.global_transform
@@ -2434,6 +2437,12 @@ func _place_listener(dt: float) -> void:
 		var eng := bt * snd.engine_on.player.position      # the own engine on the drawn car (seat_x is 0 here)
 		target = CarSound.view_target_db(eng.distance_to(c.origin), eng.distance_to(head))
 	CarSound.view_db = move_toward(CarSound.view_db, target, CarSound.VIEW_DB_RATE * dt)
+	# the opponents' level budget (docs/SOUND.md "Headroom"): from their voices' levels of the last update (never
+	# including field_db itself), eased down fast and up slower; no opponents (or no sound): back to 0
+	var sounds: Array = []
+	for o: Opponent in opponents:
+		if is_instance_valid(o) and o.sound != null: sounds.append(o.sound)
+	CarSound.ease_field_db(CarSound.field_target_db(sounds), dt)
 
 ## Start camera of the race simulation (race_start.gd, the game's camera mode 8): from 38 m behind and 9 m up
 ## towards the driver's eye, then the selected view. Drawn like the chase views (view object fov 96).

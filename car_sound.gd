@@ -38,12 +38,30 @@ const MAX_DISTANCE := 300.0
 ## "Opponents' distance law"): Godot's inverse distance model as it played then, level = min(logic dB + OPP_VOLUME_DB +
 ## 20 log10(OPP_UNIT_SIZE / d), OPP_MAX_DB) x (1 - d / OPP_MAX_DISTANCE), per stereo channel 3.01 dB below that (the
 ## old build's uncompensated pan law; the SFX amplifier is undone in volume_db): about -10 dB at 50 m for a
-## full-throttle car, near cars up to the OPP_MAX_DB cap. Highs damped by up to OPP_FILTER_DB.
+## full-throttle car. Highs damped by up to OPP_FILTER_DB.
 const OPP_UNIT_SIZE := 16.0
-const OPP_MAX_DB := 1.0
+const OPP_MAX_DB := 1.0              # safety bound on the level (the near boost cap OPP_NEAR_DB acts first)
 const OPP_VOLUME_DB := -3.0
 const OPP_MAX_DISTANCE := 400.0
 const OPP_FILTER_DB := -12.0
+## Near field (2026-12-13, the owner heard a full field beside the camera in heavy limiting): the distance law's boost
+## OPP_VOLUME_DB + 20 log10(OPP_UNIT_SIZE / d) is capped at OPP_NEAR_DB, so a near opponent voice never exceeds its
+## logic level + OPP_NEAR_DB (main's law lifted every voice within about 10 m, also the quiet ones, up to OPP_MAX_DB).
+## With 0 dB the cap acts within 11.3 m; from there outwards the law is main's unchanged.
+const OPP_NEAR_DB := 0.0
+## Level budget for the opponents' sum (docs/SOUND.md section 2, "Headroom"): field_target_db() power-sums the intended
+## gains of every opponent loop voice (engine on / off, squeal, horn; distance law + view_db + the max_distance fade,
+## without field_db and without the sliders); above OPP_BUDGET_DB the excess is taken down at OPP_BUDGET_RATIO : 1, as
+## field_db on every opponent voice. Deterministic (from the voices' levels, not the signal): a pack of cars beside the
+## player is quieter by a known amount, the compressor and the limiter only catch peaks and one-shots. 0 dB is about
+## one full-throttle opponent right beside the player.
+const OPP_BUDGET_DB := 0.0
+const OPP_BUDGET_RATIO := 4.0
+## How fast field_db follows its target (dB/s): down fast (a car pulls alongside), up slower (the pack breaks up).
+const FIELD_DB_ATTACK := 30.0
+const FIELD_DB_RELEASE := 10.0
+## The budget's gain on every opponent voice (dB, <= 0; main.gd eases it per frame towards field_target_db()).
+static var field_db := 0.0
 ## The outside views are quieter for every car, not only the own one (the owner, 2026-12-11): main.gd sets view_db per
 ## frame to the own engine's level in the current view minus its level in the cockpit (the player's distance law at the
 ## engine-to-camera vs engine-to-head distance: about -2.3 dB in the chase far view, 0 in the views from the seat),
@@ -258,16 +276,45 @@ func _level(v: Voice, vol: int, pitch: int, db := 0.0) -> void:
 static func distance_gain(d: float) -> float:
 	return minf(1.0, REF_DISTANCE / d if d > 0.0 else 1.0) * maxf(0.0, 1.0 - d / MAX_DISTANCE)
 
-## An opponent's distance gain (linear, without the OPP_MAX_DB cap), for its high shelf.
+## An opponent's distance gain (linear, without the near cap), for its high shelf (none within OPP_UNIT_SIZE).
 static func opponent_distance_gain(d: float) -> float:
 	return minf(1.0, OPP_UNIT_SIZE / d if d > 0.0 else 1.0) * maxf(0.0, 1.0 - d / OPP_MAX_DISTANCE)
 
 ## An opponent voice's volume_db for logic level `logic_db` at `d` metres from the listener (see OPP_UNIT_SIZE), before
-## view_db.
+## view_db and field_db: the boost by distance capped at OPP_NEAR_DB, the level at OPP_MAX_DB.
 static func opponent_db(logic_db: float, d: float) -> float:
 	if logic_db <= -80.0: return -80.0
-	var att := linear_to_db(OPP_UNIT_SIZE / maxf(d, 0.001))
-	return maxf(minf(logic_db + OPP_VOLUME_DB + att, OPP_MAX_DB) - SoundBuses.PAN_LAW_DB, -80.0)
+	var boost := minf(OPP_VOLUME_DB + linear_to_db(OPP_UNIT_SIZE / maxf(d, 0.001)), OPP_NEAR_DB)
+	return maxf(minf(logic_db + boost, OPP_MAX_DB) - SoundBuses.PAN_LAW_DB, -80.0)
+
+## The budget's target for field_db (dB, <= 0) from the opponents' CarSounds `sounds`: the power sum of their playing
+## loop voices on the Opponent buses (engine on / off, front / rear squeal, horn; not the one-shots, not the wind), each
+## at its intended gain opponent_db + PAN_LAW_DB (the level before the pan-law compensation) + view_db, x Godot's
+## max_distance fade; without field_db itself (no feedback), the sample peaks and the sliders. Above OPP_BUDGET_DB the
+## excess is taken down at OPP_BUDGET_RATIO : 1.
+static func field_target_db(sounds: Array) -> float:
+	return field_target_for(field_sum(sounds))
+
+## The opponents' sum in dB as field_target_db() takes it (-80 = nothing playing).
+static func field_sum(sounds: Array) -> float:
+	var pw := 0.0
+	for s: CarSound in sounds:
+		if s == null or s.is_player: continue
+		for v: Voice in [s.engine_on, s.engine_off, s.front, s.rear, s.horn_voice]:
+			if v.slot < 0 or v.logic_db <= -80.0: continue
+			var a := db_to_linear(opponent_db(v.logic_db, v.dist) + SoundBuses.PAN_LAW_DB + view_db) \
+					* maxf(0.0, 1.0 - v.dist / OPP_MAX_DISTANCE)
+			pw += a * a
+	return 10.0 * log(pw) / log(10.0) if pw > 1e-8 else -80.0
+
+## The budget's gain for an opponents' sum of `sum_db` (dB, <= 0).
+static func field_target_for(sum_db: float) -> float:
+	if sum_db <= OPP_BUDGET_DB: return 0.0
+	return -(sum_db - OPP_BUDGET_DB) * (1.0 - 1.0 / OPP_BUDGET_RATIO)
+
+## field_db one frame (`dt` s) closer to `target`: down at FIELD_DB_ATTACK, up at FIELD_DB_RELEASE dB/s.
+static func ease_field_db(target: float, dt: float) -> void:
+	field_db = move_toward(field_db, target, (FIELD_DB_ATTACK if target < field_db else FIELD_DB_RELEASE) * dt)
 
 ## Where the viewport hears from: its current AudioListener3D (main.gd), else its camera; null outside the tree.
 static func ear(n: Node3D) -> Variant:
@@ -280,7 +327,7 @@ static func ear(n: Node3D) -> Variant:
 
 ## The output level of a voice: logic level + distance law -> volume_db, and the distance-only high shelf.
 ## Godot (ATTENUATION_DISABLED) applies x (1 - d / max_distance) itself, so volume_db gets the rest: the player's
-## min(1, REF / d), an opponent's opponent_db().
+## min(1, REF / d), an opponent's opponent_db() + view_db + field_db (every opponent voice, its wind and one-shots too).
 func _out(v: Voice) -> void:
 	var p := v.player
 	var e: Variant = ear(p)
@@ -291,10 +338,10 @@ func _out(v: Voice) -> void:
 		p.volume_db = maxf(v.logic_db + linear_to_db(near), -80.0) if v.logic_db > -80.0 else -80.0
 		g = distance_gain(v.dist); shelf = FILTER_DB
 	else:
-		p.volume_db = maxf(opponent_db(v.logic_db, v.dist) + view_db, -80.0) if v.logic_db > -80.0 else -80.0
+		p.volume_db = maxf(opponent_db(v.logic_db, v.dist) + view_db + field_db, -80.0) if v.logic_db > -80.0 else -80.0
 		g = opponent_distance_gain(v.dist); shelf = OPP_FILTER_DB
 	# Godot's shelf: (1 - min(1, m)) x attenuation_filter_db, m = db_to_linear(volume_db) x (1 - d / max_distance);
-	# wanted: (1 - g) x the shelf with g the distance gain alone
+	# wanted: (1 - g) x the shelf with g the distance gain alone (whatever volume_db holds: logic, view_db, field_db)
 	var m := minf(1.0, db_to_linear(p.volume_db) * maxf(0.0, 1.0 - v.dist / p.max_distance))
 	p.attenuation_filter_db = clampf(shelf * (1.0 - g) / (1.0 - m), -80.0, 0.0) if m < 0.9999 else 0.0
 

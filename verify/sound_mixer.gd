@@ -1,10 +1,13 @@
 extends SceneTree
 # The buses and mixer sliders (sound_buses.gd, docs/SOUND.md section 2), headless: values only, nothing is heard.
-# 1. Layout: SFX sends to Master, every group (8, Road Noise next to Ambient) to SFX, except the three opponent groups:
-#    to Opponents (its compressor, COMP_*), which sends to SFX; the hard limiter is the last effect on Master; the voices of the player's and an
+# 1. Layout: SFX sends to Master, every group (9: Road Noise next to Ambient, the Opponents master last) to SFX, except
+#    the three opponent groups: to Opponents (its compressor, COMP_*, and the opponents' master slider), which sends to
+#    SFX (created once); the hard limiter is the last effect on Master; the voices of the player's and an
 #    opponent's CarSound sit on their groups' buses (wind on Road Noise, roadside on Ambient). Defaults: every group
-#    100 % = 0 dB except Road Noise 70 % = -3.10 dB; --vol-road-noise=<percent> is parsed (apply_cmdline).
-# 2. A group at 0 % is muted (silent), 50 / 100 / 200 % = -6 / 0 / +6 dB; the effects volume 0 mutes SFX, 127 = 0 dB.
+#    100 % = 0 dB except Road Noise 70 % = -3.10 dB; --vol-road-noise= and --vol-opponents=<percent> are parsed
+#    (apply_cmdline).
+# 2. A group at 0 % is muted (silent), 50 / 100 / 200 % = -6 / 0 / +6 dB; the effects volume 0 mutes SFX, 127 = the
+#    fixed mix trim MIX_TRIM_DB (-6 dB).
 # 3. The cabin low-pass on the opponent groups follows the player's cockpit view; the tunnel reverb is on with the full
 #    wet level after REVERB_FADE in AL1's tunnel and off again on the open road.
 # 3b. Output stage calibration (docs/SOUND.md section 3, "Output stage"): the voices use CarSound's distance law, not
@@ -12,8 +15,8 @@ extends SceneTree
 #    level (the cockpit voices: no near boost, no clamp) and next to no distance shelf, one at 2 x REF_DISTANCE at -6.02 dB
 #    with Godot's shelf at (1 - distance gain) x FILTER_DB; SFX carries the +3.01 dB pan-law amplifier; seat_x moves
 #    the voice set sideways.
-# 4. main.gd's Sound section: one slider per group drives its bus live, "Reset mixer" puts them back to their defaults
-#    (100 %, Road Noise 70 %), and the
+# 4. main.gd's Sound section: one slider per group (the Opponents master included) drives its bus live, "Reset mixer"
+#    puts them back to their defaults (100 %, Road Noise 70 %), and the
 #    command line default (run with -- --vol-ambient=50) is applied.
 #   Godot --headless --path . -s res://verify/sound_mixer.gd -- --vol-ambient=50
 var main: Node
@@ -34,8 +37,8 @@ func _muted(b: StringName) -> bool:
 func _initialize() -> void:
 	SoundBuses.ensure()
 	var layout := AudioServer.get_bus_send(AudioServer.get_bus_index(SoundBuses.SFX)) == &"Master" \
-			and SoundBuses.GROUPS.size() == 8 and SoundBuses.GROUPS[6][0] == SoundBuses.AMBIENT \
-			and SoundBuses.GROUPS[7][0] == SoundBuses.ROAD_NOISE
+			and SoundBuses.GROUPS.size() == 9 and SoundBuses.GROUPS[6][0] == SoundBuses.AMBIENT \
+			and SoundBuses.GROUPS[7][0] == SoundBuses.ROAD_NOISE and SoundBuses.GROUPS[8][0] == SoundBuses.OPPONENTS
 	var defaults := true
 	# the opponent groups into Opponents (its compressor), that and the rest into SFX; the hard limiter last on Master
 	var opp_i := AudioServer.get_bus_index(SoundBuses.OPPONENTS)
@@ -56,10 +59,15 @@ func _initialize() -> void:
 	var road_db := _db(SoundBuses.ROAD_NOISE)
 	SoundBuses.apply_cmdline(PackedStringArray(["--vol-road-noise=40"]))
 	var road_cli := is_equal_approx(SoundBuses.group(SoundBuses.ROAD_NOISE), 40.0)
+	SoundBuses.apply_cmdline(PackedStringArray(["--vol-opponents=50"]))
+	var opp_cli := is_equal_approx(SoundBuses.group(SoundBuses.OPPONENTS), 50.0) and absf(_db(SoundBuses.OPPONENTS) + 6.02) < 0.01
 	SoundBuses.reset_groups()
-	defaults = defaults and absf(road_db + 3.098) < 0.01 and road_cli and SoundBuses.group(SoundBuses.ROAD_NOISE) == 70.0
-	_check("defaults", defaults, "Road Noise default %.2f dB (70 %%), others 0 dB; --vol-road-noise=40 parsed %s, reset to 70 %%" % [
-			road_db, road_cli])
+	var buses_once := 0
+	for k in AudioServer.bus_count: if AudioServer.get_bus_name(k) == SoundBuses.OPPONENTS: buses_once += 1
+	defaults = defaults and absf(road_db + 3.098) < 0.01 and road_cli and SoundBuses.group(SoundBuses.ROAD_NOISE) == 70.0 \
+			and opp_cli and absf(_db(SoundBuses.OPPONENTS)) < 0.001 and buses_once == 1
+	_check("defaults", defaults, "Road Noise default %.2f dB (70 %%), others 0 dB; --vol-road-noise=40 parsed %s, --vol-opponents=50 %s, reset to 70 / 100 %%; Opponents bus %d x" % [
+			road_db, road_cli, opp_cli, buses_once])
 	var car := CarModel.new(); car.start_in_gear = true
 	car.load_pbs(JSON.parse_string(FileAccess.get_file_as_string("res://cars/DVIPER.json")))
 	var road := TrackRoad.load_json("res://tracks/AL1/AL1_road.json")
@@ -82,8 +90,11 @@ func _initialize() -> void:
 			and absf(_db(SoundBuses.ROAD_NOISE) - linear_to_db(0.7)) < 0.001
 	SoundBuses.set_master(0); var m0 := _muted(SoundBuses.SFX)
 	SoundBuses.set_master(127); var m127 := _db(SoundBuses.SFX)
-	_check("levels", levels and m0 and absf(m127) < 0.001,
-			"0 %% muted %s, 50 %% %.2f dB, 200 %% %.2f dB, effects volume 0 muted %s, 127 %.2f dB" % [zero, half, dbl, m0, m127])
+	SoundBuses.set_master(100); var m100 := _db(SoundBuses.SFX); SoundBuses.set_master(127)
+	_check("levels", levels and m0 and absf(m127 - SoundBuses.MIX_TRIM_DB) < 0.001 \
+			and absf(m100 - linear_to_db(100.0 / 127.0) - SoundBuses.MIX_TRIM_DB) < 0.001,
+			"0 %% muted %s, 50 %% %.2f dB, 200 %% %.2f dB, effects volume 0 muted %s, 127 %.2f dB, 100 %.2f dB (trim %.1f dB)" % [
+			zero, half, dbl, m0, m127, m100, SoundBuses.MIX_TRIM_DB])
 	# 3. cabin and reverb
 	var lp := func() -> bool:
 		return AudioServer.is_bus_effect_enabled(AudioServer.get_bus_index(SoundBuses.OPPONENT_ENGINE), 0)

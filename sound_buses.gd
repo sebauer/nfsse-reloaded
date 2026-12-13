@@ -1,7 +1,8 @@
 ## The audio buses of NFSSE Reloaded (docs/SOUND.md section 2), created once at runtime on the AudioServer:
-##   Master (hard limiter, LIMITER_*) <- SFX ("Sound effects volume", the tunnel reverb, the 3D pan-law amplifier
-##   PAN_LAW_DB) <- Player Engine, Player Tyres, Player FX, Ambient, Road Noise, and Opponents (compressor, COMP_*) <-
-##   Opponent Engine, Opponent Tyres, Opponent FX (the group sliders, 0..200 %; default 100 %, Road Noise 70 %: GROUPS).
+##   Master (hard limiter, LIMITER_*) <- SFX ("Sound effects volume" + the fixed MIX_TRIM_DB, the tunnel reverb, the
+##   3D pan-law amplifier PAN_LAW_DB) <- Player Engine, Player Tyres, Player FX, Ambient, Road Noise, and Opponents
+##   (compressor, COMP_*; its slider = the opponents' master) <- Opponent Engine, Opponent Tyres, Opponent FX (the group
+##   sliders, 0..200 %; default 100 %, Road Noise 70 %: GROUPS).
 ## The opponent groups carry a low-pass that is on while the player listens from inside the cabin (cockpit views).
 ## Static: one mixer for the whole program; car_sound.gd puts its voices on these buses, main.gd's Sound section
 ## drives the sliders.
@@ -17,7 +18,7 @@ const PLAYER_FX := &"Player FX"
 const OPPONENT_FX := &"Opponent FX"
 const AMBIENT := &"Ambient"
 const ROAD_NOISE := &"Road Noise"
-const OPPONENTS := &"Opponents"     # the opponent groups' sum: the compressor (no slider)
+const OPPONENTS := &"Opponents"     # the opponent groups' sum: the compressor, then its slider (opponents' master)
 ## The groups in panel order: bus, command line key (--vol-<key>=<percent>), tooltip, default (%).
 ## Every default is 100 % (the mix as designed) except Road Noise: 70 % (-3.1 dB), the owner's choice by ear
 ## (2026-12-09: the wind / road noise was too loud against the rest at 100 %).
@@ -30,6 +31,7 @@ const GROUPS: Array = [
 	[OPPONENT_FX, "opponent-fx", "The opponents' crashes, landings and horn", 100.0],
 	[AMBIENT, "ambient", "Roadside loops, the TR6 tunnel and bridge sounds", 100.0],
 	[ROAD_NOISE, "road-noise", "Wind / road noise of every car (yours and the opponents'). Default 70 % (-3.1 dB), the only group not at 100 %: at 100 % it was too loud against the rest", 70.0],
+	[OPPONENTS, "opponents", "Opponents' master: over the three opponent groups (engines, tyres, FX), after their compressor", 100.0],
 ]
 const OUTSIDE_GROUPS: Array = [OPPONENT_ENGINE, OPPONENT_TYRES, OPPONENT_FX]   # muffled inside the cabin
 const PERCENT_MAX := 200.0
@@ -48,15 +50,19 @@ const REVERB_PREDELAY_FEEDBACK := 0.25
 ## An AudioEffectAmplify of +3.01 dB on SFX (every voice there is an AudioStreamPlayer3D) puts a centred voice back at
 ## the game's level; a voice fully to one side then gets +2 dB / -4 dB (the old panner: 0 dB / silent).
 const PAN_LAW_DB := 3.0103
+## --- headroom: fixed mix trim (docs/SOUND.md section 2, "Headroom"; 2026-12-13) ---
+## On the SFX bus volume, below the "Sound effects volume": the whole mix 6 dB down, so single voices no longer sit at
+## full scale and the sum of the player's car and a pack of opponents stays under the limiter. Separate from PAN_LAW_DB
+## (calibration) and not a slider: every level in docs/SOUND.md is relative to it.
+const MIX_TRIM_DB := -6.0
 ## --- tuning: cabin (cockpit views): the world outside the car through its body ---
 const CABIN_CUTOFF_HZ := 2500.0
 ## --- headroom (docs/SOUND.md section 2, "Headroom") ---
-## Opponents: an AudioEffectCompressor on the sum of the three Opponent buses, so a full field (several engines around
-## the player) does not add up to n x one car's level. Threshold on the per-channel peak at that bus (a centred voice is
-## at -3 dB there: the pan-law amplifier comes later on SFX). One opponent stays about at it even right beside the
-## player (CarSound.OPP_MAX_DB caps every near voice; at most about -0.5 dB of gain reduction then, verify/sound_levels.gd),
-## two such cars get about -2.5 dB, four about -4.5 dB. The player's buses do not pass through it: the own car is never
-## ducked (no sidechain).
+## Opponents: an AudioEffectCompressor on the sum of the three Opponent buses. Since 2026-12-13 the opponents' level
+## budget (CarSound.field_db, OPP_BUDGET_*) takes a pack down first, deterministically; the compressor only catches what
+## is left (peaks, one-shots, sliders above 100 %). Threshold on the per-channel peak at that bus (a centred voice is at
+## -3 dB there: the pan-law amplifier comes later on SFX). The player's buses do not pass through it: the own car is
+## never ducked (no sidechain). The Opponents slider (GROUPS) is this bus's volume, applied after the compressor.
 const COMP_THRESHOLD_DB := -1.0
 const COMP_RATIO := 3.0
 const COMP_ATTACK_US := 10000.0    # 10 ms: lets the attack of a hit through, catches the engines' sum
@@ -97,7 +103,7 @@ static func ensure() -> void:
 	var master := AudioServer.get_bus_index(&"Master")
 	AudioServer.add_bus_effect(master, lim, AudioServer.get_bus_effect_count(master))   # last on Master
 	for g: Array in GROUPS:
-		var i := _add(g[0], OPPONENTS if g[0] in OUTSIDE_GROUPS else SFX)
+		var i := opp if g[0] == OPPONENTS else _add(g[0], OPPONENTS if g[0] in OUTSIDE_GROUPS else SFX)
 		percent[g[0]] = g[3]
 		AudioServer.set_bus_volume_db(i, linear_to_db(g[3] / 100.0))
 		if g[0] in OUTSIDE_GROUPS:
@@ -143,12 +149,13 @@ static func default_percent(name: StringName) -> float:
 static func reset_groups() -> void:
 	for g: Array in GROUPS: set_group(g[0], g[3])
 
-## The game's effects volume (0..127, linear as the game scaled its 0..127 volumes): the SFX bus. 0 = silent.
+## The game's effects volume (0..127, linear as the game scaled its 0..127 volumes) plus MIX_TRIM_DB: the SFX bus.
+## 0 = silent.
 static func set_master(fx: int) -> void:
 	master_fx = clampi(fx, 0, 127)
 	var i := bus(SFX)
 	AudioServer.set_bus_mute(i, master_fx <= 0)
-	AudioServer.set_bus_volume_db(i, linear_to_db(master_fx / 127.0) if master_fx > 0 else -80.0)
+	AudioServer.set_bus_volume_db(i, linear_to_db(master_fx / 127.0) + MIX_TRIM_DB if master_fx > 0 else -80.0)
 
 ## The tunnel reverb at `mix` (0..1) of reverb_wet; disabled while dry.
 static func set_reverb_mix(mix: float) -> void:

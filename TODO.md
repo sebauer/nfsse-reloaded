@@ -476,6 +476,14 @@ static reading, not checked by emulation or in the game.
   limiter last on Master (docs/SOUND.md "Listener", section 2 "Headroom"; `verify/sound_levels.gd`, levels estimated:
   headless has no mixer). Open: **by ear** (compressor threshold / ratio, whether the duel's near opponent should sit
   lower: with main's `OPP_MAX_DB` cap it reaches the limiter at the grid by the estimate).
+- [x] Headroom with a pack of opponents (the owner, 2026-12-13: a full field with 2 ... 3 cars right beside the camera
+  in heavy limiting): the opponents' near boost capped at `OPP_NEAR_DB` (a near voice at most its logic level; the law
+  from 11.3 m on unchanged), a deterministic level budget for the opponents' sum (`CarSound.field_db`: power sum of
+  their loop voices above `OPP_BUDGET_DB` at `OPP_BUDGET_RATIO` : 1, eased by main.gd), a fixed mix trim
+  `MIX_TRIM_DB` -6 dB on SFX, and an Opponents master slider (`--vol-opponents=`) after their compressor
+  (docs/SOUND.md section 2 "Headroom", section 3 "Opponents' distance law"; `verify/sound_levels.gd` pack case: Master
+  power +1.6 -> -7.3 dBFS in the chase far view). Open: **by ear** (`OPP_BUDGET_DB` / `OPP_BUDGET_RATIO`,
+  `OPP_NEAR_DB`, `MIX_TRIM_DB`).
 - [x] Tyre squeal pan: the EXE negates `+0x411` (`0x7fd21`), `SKID_PAN_SIGN` = -1; the old `verify/emu/sound.py` agreed.
   Reloaded: the cockpit front squeal voice moves to that side (`FRONT_SIDE_M`).
 - [x] Landing sound (the author, 2026-12-03: no crash sound after a big landing). The game has a single cue: slot 37

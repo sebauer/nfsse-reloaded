@@ -26,13 +26,14 @@ and every opponent), `sound_buses.gd` (`SoundBuses`: bus layout, sliders, tunnel
 
 ```
 Master             hard limiter (LIMITER_CEILING_DB -0.3 dBFS), the last effect
- └ SFX             "Sound effects volume" 0..127 (the game's option, linear, default 100), tunnel reverb, +3.01 dB pan law
+ └ SFX             "Sound effects volume" 0..127 (the game's option, linear, default 100) + the fixed mix trim
+                   (MIX_TRIM_DB -6 dB), tunnel reverb, +3.01 dB pan law
     ├ Player Engine     engine on / off loops of the player's car
     ├ Player Tyres      the player's squeal, front and rear axle
     ├ Player FX         shift, horn, wall / prop / landing / crash-mode one-shots, car-to-car hits
     ├ Ambient           roadside loop, TR6 tunnel / bridge sounds
     ├ Road Noise        wind / road noise (slot 41, the `wind` voice of every car: player and opponents), default 70 %
-    └ Opponents         compressor (COMP_*) on the opponents' sum; no slider
+    └ Opponents         compressor (COMP_*) on the opponents' sum, then the "Opponents" slider (the opponents' master)
        ├ Opponent Engine   the opponents' engine loops                   (+ cabin low-pass in the cockpit views: CABIN_CUTOFF_HZ)
        ├ Opponent Tyres    the opponents' squeal                         (+ cabin low-pass)
        └ Opponent FX       the opponents' one-shots and horn             (+ cabin low-pass)
@@ -41,7 +42,11 @@ Master             hard limiter (LIMITER_CEILING_DB -0.3 dBFS), the last effect
 Group sliders: 0..200 % of linear amplitude (100 % = 0 dB = the mix as designed, 200 % = +6 dB, 50 % = -6 dB,
 0 % = muted), default 100 %, live, a Reset button, the dB shown in the label. Command line defaults:
 `--vol-player-engine=`, `--vol-opponent-engine=`, `--vol-player-tyres=`, `--vol-opponent-tyres=`,
-`--vol-player-fx=`, `--vol-opponent-fx=`, `--vol-ambient=`, `--vol-road-noise=` (percent).
+`--vol-player-fx=`, `--vol-opponent-fx=`, `--vol-ambient=`, `--vol-road-noise=`, `--vol-opponents=` (percent).
+**Opponents (2026-12-13)**: the last slider is the master over the three opponent groups, the `Opponents` bus's own
+volume, which acts after its compressor (the compressor sees the groups' sum as before; the slider only scales what
+comes out). With it the opponents can be set against the own car in one move, as the sims do with their "opponents"
+master (see "Tyres" below).
 
 **Road Noise: the one default that is not 100 %.** Its default is 70 % (-3.1 dB; the fourth field of
 `SoundBuses.GROUPS`, also what "Reset mixer" returns to): the owner found the wind / road noise too loud against the
@@ -49,14 +54,35 @@ rest at 100 % (2026-12-09, by ear) and wanted it at 60..75 % with the rest of th
 `wind` voice got its own bus. Only the bus level changes: the logic (slot 41 volume / pitch, the tunnel crossfade and
 wind fade) is untouched, the tunnel reverb still sits on SFX behind it.
 
-**Headroom (2026-12-11; the owner heard the audio clip with many opponents around).** Two stages, both in
-`sound_buses.gd`:
+**Headroom (2026-12-13; the owner heard a full field with 2 ... 3 opponents right beside the camera in heavy
+limiting).** Why it happened (by reading the code, then computed with `verify/sound_levels.gd`): single voices sat at
+full scale (a full-throttle engine has logic level 0 dB, the SFX bus only took 2.1 dB off); main's near law lifted every
+opponent voice within about 10 m by up to +15 dB to the +1 dB cap, the quiet ones too (off-throttle loop, squeal), so a
+near opponent was two or three voices at the cap, louder than the own car; the 3:1 compressor could not hold three
+such cars and the limiter worked all the time. The grid check passed because the grid's cars stand 8 m and more apart.
+Four changes, in the order the signal meets them:
+- **Near field** (`car_sound.gd`, section 3 "Opponents' distance law"): the distance boost is capped at `OPP_NEAR_DB`
+  (0 dB): a near voice is never louder than its logic level.
+- **Level budget for the opponents' sum** (`car_sound.gd`, `CarSound.field_db`), the first stage: per drawn frame
+  `main._place_listener` power-sums the intended gains of every opponent loop voice (engine on / off, front / rear
+  squeal, horn; the distance law + `view_db` x Godot's max_distance fade, at the level before the pan-law
+  compensation; not the one-shots, not the wind, not `field_db` itself, not the sample peaks, not the sliders:
+  `CarSound.field_target_db`). Above `OPP_BUDGET_DB` (0 dB, about one full-throttle opponent right beside the player)
+  the excess is taken down at `OPP_BUDGET_RATIO` 4 : 1; `field_db` eases towards that target, down at
+  `FIELD_DB_ATTACK` 30 dB/s, up at `FIELD_DB_RELEASE` 10 dB/s, and is added to every opponent voice (its wind and
+  one-shots too). Deterministic on purpose: it follows the levels the logic and the distance law ask for, not the
+  signal, so it cannot pump with a sample's waveform, does not feed back (the sum never includes `field_db`), works the
+  same headless and is checked by numbers; and a pack is quieter by a known amount, the same every time. The sliders
+  stay outside it, so 100 % means "as designed" and a slider is never fought by the budget. Back to 0 dB without
+  opponents (also at once when the field is removed, `_clear_opponents`, and at main.gd's start).
+- **Mix trim** (`sound_buses.gd`): `MIX_TRIM_DB` -6 dB on the SFX bus volume (`set_master`: 20 log10(effects volume /
+  127) + trim), apart from the pan-law calibration `PAN_LAW_DB`. Every level below the "Sound effects volume" is
+  6 dB lower; the relations inside the mix do not change.
+- The compressor and the limiter stay as they were (constants unchanged); with the budget in front the compressor only
+  catches peaks, one-shots and sliders above 100 %, the limiter is the safety net:
 - `Opponents`: an `AudioEffectCompressor` on the sum of the three Opponent buses (threshold -1 dB, ratio 3:1, attack
   10 ms, release 250 ms, no make-up gain). Its threshold is on the per-channel peak at that bus, where a centred voice
-  is still 3 dB down (the pan-law amplifier comes after it, on SFX). One opponent stays about at the threshold even
-  right beside the player (the opponents' near voices are capped at `OPP_MAX_DB`, section 3): at most about -0.5 dB in
-  the duel at the grid (estimate, below); two cars that close get about -2.5 dB, four about -4.5 dB. Without
-  opponents nothing passes through it. The player's buses bypass it: the own car is never ducked (no sidechain: a
+  is still 3 dB down (the pan-law amplifier comes after it, on SFX). Without opponents nothing passes through it. The player's buses bypass it: the own car is never ducked (no sidechain: a
   sidechain from the player's engine would duck the opponents whenever the player revs, which is not what was asked).
   The opponents' wind is on Road Noise and is not compressed (it is quiet: x 6 / 10 of the outside view).
 - `Master`: an `AudioEffectHardLimiter` as the last effect (ceiling -0.3 dBFS, release 0.1 s): the safety net for
@@ -75,15 +101,36 @@ and start, player at full throttle from the green light:
 | full field, chase far | -8.6 / +2.3 dB | 0 dB | -4.7 / +3.7 dBFS |
 | full field, cockpit | -8.7 / +2.2 dB | 0 dB | -2.6 / +4.4 dBFS |
 
-(Measured before the outside-view attenuation `view_db`, section 3 "Listener"; with it the opponents in the chase far
-rows are 2.5 dB lower, e.g. full field chase far: Master power -5.1 dBFS.) So a near duel opponent at full throttle with the player's own engine already reaches the limiter (its +1 dB cap is
-main's tuning, section 3), the grid of a full field does not (its cars stand 8 m and more apart): the compressor
-works in the race when several cars bunch up around the player.
+(2026-12-11, measured before the outside-view attenuation `view_db`, section 3 "Listener"; with it the opponents in
+the chase far rows are 2.5 dB lower, e.g. full field chase far: Master power -5.1 dBFS.) So a near duel opponent at full
+throttle with the player's own engine already reached the limiter (its +1 dB cap was main's tuning, section 3), the
+grid of a full field did not (its cars stand 8 m and more apart).
+
+Since 2026-12-13 (near cap, budget, trim; `verify/sound_levels.gd`, AL1, full field: TSUPRA, LDIABL, P911 ...). The
+pack: three of the field's cars at 3.5 m left, 3.5 m right and 4 m behind the listener, each at full throttle (engine on
+127) with a front squeal, the player at full throttle (11 s after the green light). "before" = the same voices through
+the law before this change (main's near boost up to +1 dB, no budget, no trim), computed in the script:
+
+| case | opponents' sum (budget's view) | budget `field_db` | Opponents bus in (power / coherent) | compressor (power / coherent) | Master before the limiter (power / coherent) |
+|---|---|---|---|---|---|
+| pack, chase far, before | | | +1.2 / +8.9 dB | -1.4 / -6.6 dB | **+1.6 / +5.9 dBFS** |
+| pack, chase far, now | +2.5 dB | -1.86 dB | -4.2 / +2.8 dB | 0 / -2.5 dB | **-7.3 / -1.5 dBFS** |
+| pack, cockpit, before | | | +3.7 / +11.4 dB | -3.1 / -8.3 dB | **+2.8 / +7.2 dBFS** |
+| pack, cockpit, now | +5.0 dB | -3.75 dB | -3.5 / +3.4 dB | 0 / -3.0 dB | **-5.9 / -0.5 dBFS** |
+| full field grid + start, chase far, now (max over the run) | | 0 dB | -11.2 / -0.3 dB | 0 / -0.5 dB | -11.1 dBFS power (worst frame -3.2 coherent) |
+| full field grid + start, cockpit, now (max over the run) | | 0 dB | -8.7 / +2.3 dB | 0 / -2.2 dB | -8.6 dBFS power (worst frame -1.5 coherent) |
+
+The budget does not act at the grid and the start (cars 8 m and more apart, `field_db` stays 0); in the pack it takes
+1.9 dB (chase far) / 3.8 dB (cockpit) off. Of the about 9 dB the pack lost at Master, the trim gives 6 dB, the near
+cap and the budget the rest (the near cap takes only about 1.5 dB off a full-throttle engine, whose logic level is
+close to 0 dB, but 7 dB and more off its squeal and up to 15 dB off the quiet loops). The coherent bound (every sample peak in phase) stays just under 0 dBFS, so the
+limiter can still touch a pack's peaks now and then: that is its job.
 
 **Tyres: one slider per side (Player Tyres / Opponent Tyres), not one shared.** Consumer racing games usually
 offer only Master / Music / Effects (sometimes Engine); sims split by category (engine, tyres, wind, surfaces)
 for all cars and add one "opponents" master on top (Assetto Corsa, as remembered, not re-checked). Our grouping
-already splits engine and FX by player / opponent and has no opponents master, so a shared Tyres slider would be
+already splits engine and FX by player / opponent and had no opponents master (it has one since 2026-12-13, on top of
+the split groups), so a shared Tyres slider would be
 the one category where the opponent's level cannot be set apart, and that is exactly the known tuning issue (the
 opponent's squeal was too loud: it plays `SQUEAL_DB` = -6 dB below the player's). Split: the same tuning power as
 "category x opponents master" with one layer less; the price is one more slider.
@@ -147,7 +194,7 @@ the player (nearer to the head than to the camera) and quieter when they are rig
 5 m ahead and not louder than one 5 m beside (the side one gets the pan law's +1.9 dB on the near ear); with the camera
 as the listener the one behind was 2.2 m from it.
 
-### Opponents' distance law (main's tuning, carried over 2026-12-11)
+### Opponents' distance law (main's tuning, carried over 2026-12-11; near field capped 2026-12-13)
 
 main tuned the old `OpponentSound` before the merge (5e7c3de, 2026-12-10, by ear: "carry further with distance", a
 full-throttle car was nearly inaudible at 50 m): Godot's inverse distance model with `unit_size` 16 m, volume -3 dB,
@@ -160,9 +207,20 @@ SFX pan-law amplifier for the opponents, so per channel they are exactly where m
 16 m -6.4 dB, 50 m -17.1 dB, 150 m -29.5 dB, equal to main to 0.01 dB; the shared law gave -9.0 / -20.0 / -34.0).
 Two things differ from main: d is measured from the listener on the player's car, not from the camera (in the cockpit
 the same; in the chase views as described above, which was the point); and the shelf follows the distance only (main's
-Godot shelf also took the logic volume in). Within about 16 m every voice is lifted up to the `OPP_MAX_DB` cap, as in
-main: near opponents are evenly loud whatever their logic level (main's character, kept); this is what reaches the
-compressor and the limiter in the duel (section 2, "Headroom").
+Godot shelf also took the logic volume in).
+
+**Near field (2026-12-13).** main's law lifted every voice within about 10 m up to the `OPP_MAX_DB` cap (+1 dB): near
+opponents were evenly loud whatever their logic level, a quiet off-throttle loop or squeal as loud as a full-throttle
+engine (+15 dB at 3 m), and a pack of them drove the mix into the limiter (section 2, "Headroom"). Now the boost is
+capped instead of the level: `volume_db = min(logic dB + min(OPP_VOLUME_DB + 20 log10(OPP_UNIT_SIZE / d), OPP_NEAR_DB),
+OPP_MAX_DB) - 3.01` (+ `view_db` + `field_db`), `OPP_NEAR_DB` 0 dB: a near voice never exceeds its logic level, so
+near opponents keep their logic's dynamics (throttle, lift, squeal below the engine) instead of being evenly loud.
+`OPP_MAX_DB` stays as a safety bound (with `OPP_NEAR_DB` 0 it is never reached). From about 11.3 m outwards (where the
+boost falls below 0 dB) the law is unchanged: 16 / 50 / 150 m still -6.36 / -17.07 / -29.53 dB (verify/sound_levels.gd);
+the owner's far tuning "carry further with distance" is untouched. Example (the check): an engine at logic volume 40
+(-10.0 dB) at 4 m comes out at -10.0 dB (main's law: -1.0 dB). The high shelf is unchanged (by the distance only, none
+within `OPP_UNIT_SIZE`); `_out`'s shelf correction is generic in `volume_db`, so `view_db` and `field_db` do not move
+it.
 
 ### Output stage: levels as the game's (calibrated 2026-12-09)
 
@@ -252,7 +310,7 @@ the +3.01 dB amplifier, `seat_x`).
 - Distance high-shelf: each voice's `attenuation_filter_cutoff_hz` / `attenuation_filter_db` (the highs damped by
   more the further the source; by the distance alone, see "Output stage").
 - Doppler: Godot's, every voice (`doppler_tracking`, the listener `main.listener` tracks its velocity: the player's car).
-- Compressor on the opponents' sum and a hard limiter on Master (section 2, "Headroom").
+- Level budget for the opponents' sum, compressor on it, mix trim and a hard limiter on Master (section 2, "Headroom").
 
 ## 5. Regression check
 
@@ -275,7 +333,11 @@ bodies, the listener; with `--field` one `CarSound` per opponent of the full fie
 Race), `verify/sound_smoke.gd`, `verify/full_field.gd` (the 7 opponents with sound in a whole race), `verify/sound_levels.gd`
 (not in `run_all.sh`; `-- --track=AL1 --field --race --cam=3`, or `--opponent=<car>`, `--cam=0`: the listener on the
 player's head in the chase view, the own engine on the camera law, behind vs beside, the opponents' law against main at
-16 / 50 / 150 m, the estimated headroom and the limiter, section 2). All headless: values only, **nothing is heard**; the levels, the
+16 / 50 / 150 m, the near law (a quiet voice at 4 m at its logic level + `OPP_NEAR_DB`), the estimated headroom and the
+limiter with the budget in it, and the pack: three opponents at full throttle 3.5 ... 4 m beside / behind the listener,
+the budget held and Master power <= -3 dBFS, with the numbers of the law before 2026-12-13 for comparison, section 2).
+`verify/sound_mixer.gd` also checks the mix trim (effects volume 127 = `MIX_TRIM_DB`), the Opponents slider
+(`--vol-opponents=`, the bus created once, its panel slider and Reset). All headless: values only, **nothing is heard**; the levels, the
 reverb, the filters and the 3D placement are tuned by ear.
 
 Retired with the mixer (2026-12-09): `verify/sound_cmp.gd` and the channel comparisons of `verify/emu/sound.py`
@@ -295,11 +357,16 @@ their result is what the reference above froze.
 | `car_sound.gd` | `REVERB_FADE` | 0.4 s | how fast the reverb follows the tunnel flag |
 | `car_sound.gd` | `REF_DISTANCE`, `MAX_DISTANCE` | 6 m, 300 m | the player's distance law (`CarSound._out`, not Godot's): full level within 6 m, -6 dB at 12 m, -28 dB at 150 m |
 | `sound_buses.gd` | `PAN_LAW_DB` | +3.0103 dB | calibration, not a taste knob: Godot's centre pan loss, undone on SFX |
+| `sound_buses.gd` | `MIX_TRIM_DB` | -6 dB | fixed trim on the SFX bus volume: headroom for the whole mix (not a slider) |
+| panel / `--vol-opponents=` | Opponents (`SoundBuses.GROUPS`, last) | 100 % | the opponents' master, after their compressor |
+| `car_sound.gd` | `OPP_BUDGET_DB`, `OPP_BUDGET_RATIO` | 0 dB, 4 | level budget for the opponents' sum (`field_db`): above the budget the excess at ratio : 1 |
+| `car_sound.gd` | `FIELD_DB_ATTACK`, `FIELD_DB_RELEASE` | 30 dB/s, 10 dB/s | how fast `field_db` goes down / up towards its target |
+| `car_sound.gd` | `OPP_NEAR_DB` | 0 dB | cap on the opponents' near boost: a near voice at most its logic level + this |
 | `sound_buses.gd` | `COMP_THRESHOLD_DB`, `COMP_RATIO`, `COMP_ATTACK_US`, `COMP_RELEASE_MS`, `COMP_GAIN_DB` | -1 dB, 3, 10 ms, 250 ms, 0 dB | compressor on the Opponents bus (the opponents' sum) |
 | `sound_buses.gd` | `LIMITER_CEILING_DB`, `LIMITER_RELEASE_S` | -0.3 dBFS, 0.1 s | hard limiter, last on Master (safety net, not a level knob) |
 | `car_sound.gd` | `VIEW_DB_RATE` | 12 dB/s | how fast the opponents' outside-view attenuation (`view_db`) follows a view switch |
 | `main.gd` | `listener_head()` | cockpit eye (0.4, PBS 0x36c, 0) | where the listener sits on the player's car outside the views from the seat |
-| `car_sound.gd` | `OPP_UNIT_SIZE`, `OPP_VOLUME_DB`, `OPP_MAX_DB`, `OPP_MAX_DISTANCE`, `OPP_FILTER_DB` | 16 m, -3 dB, +1 dB, 400 m, -12 dB | the opponents' distance law (main's 5e7c3de tuning) |
+| `car_sound.gd` | `OPP_UNIT_SIZE`, `OPP_VOLUME_DB`, `OPP_MAX_DB`, `OPP_MAX_DISTANCE`, `OPP_FILTER_DB` | 16 m, -3 dB, +1 dB, 400 m, -12 dB | the opponents' distance law (main's 5e7c3de tuning; `OPP_MAX_DB` only a safety bound since the near cap) |
 | `main.gd` | `snd.seat_x` | cockpit eye x (0.4 m) | the player's voices centred on the driver's ear in the views from the seat |
 | `car_sound.gd` | `FILTER_CUTOFF_HZ`, `FILTER_DB` | 5000 Hz, -24 dB | the player's distance high-shelf (Godot's attenuation filter, corrected to follow the distance only) |
 | `car_sound.gd` | `DOPPLER` | true | Godot's Doppler on every voice |
