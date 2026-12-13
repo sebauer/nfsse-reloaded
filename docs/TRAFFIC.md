@@ -12,13 +12,20 @@ stage 4 (speed limits from the speed-limit sign props), police (own design).
 
 ## Where it runs
 
-Open roads only (AL, CL, CY: the game's `[0x4da12] <= 2`; `TrackRoad.closed` false), never on the circuits. Density 0
-switches it off completely: nothing of it runs, and every other system behaves exactly as before (checked: a duel
-drive log recorded before the change replays bit for bit, `verify/replay_log.gd` EXACT).
+Open roads only (AL, CL, CY: the game's `[0x4da12] <= 2`; `TrackRoad.closed` false), never on the circuits. Both
+densities 0 switch it off completely: nothing of it runs, and every other system behaves exactly as before (checked: a
+duel drive log recorded before the change replays bit for bit, `verify/replay_log.gd` EXACT).
 
-Density = cars per km and direction: race setup popup ("Traffic" slider), the F1 panel ("Opponent / rubber band":
-"Traffic"), `--traffic=<n>` (0 ... `DENSITY_MAX` 20; default `DENSITY_DEFAULT` 4). Headless runs (the checks) default
-to 0, so the existing checks keep their references; they pass `--traffic=` when they want traffic.
+Density = cars per km, one per direction: the player's direction (`density_own`, default `DENSITY_OWN_DEFAULT` 6) and
+oncoming (`density_onc`, default `DENSITY_ONC_DEFAULT` 3); 0 ... `DENSITY_MAX` 20 each, 0 = none in that direction.
+Race setup popup and the F1 panel ("Opponent / rubber band"): two sliders "Traffic, your direction" / "Traffic,
+oncoming"; `--traffic=<n>` sets both, `--traffic-own=<n>` / `--traffic-oncoming=<n>` one. Headless runs (the checks)
+default to 0, so the existing checks keep their references; they pass `--traffic*=` when they want traffic.
+
+Why 2:1: the player meets a car coming at him at the sum of the speeds, a car of his direction only at the difference.
+At 55 m/s against traffic at 34 m/s an oncoming car per km is met about 4 times as often as one of his direction, so the
+old equal 4 + 4 per km felt like mostly oncoming traffic (owner, 2026-12-13). 6 + 3: the encounters are about 2:1 in
+favour of his direction and their total about 10 % fewer than with 4 + 4 (9 cars per km of road instead of 8).
 
 ## Road model
 
@@ -45,8 +52,12 @@ to 0, so the existing checks keep their references; they pass `--traffic=` when 
 
 - The window holds `WINDOW_BEHIND` (1100 m) behind to `WINDOW_AHEAD` (1600 m) ahead of the player's car (along the
   road). Opponents far ahead of or behind the player drive on an empty road (by design: the window follows the player).
-- "In view" = within `VIEW_DIST` (1000 m) of the player and a clear line of sight from his eye to the top of a car
-  there (`TrackRoad.sight_clear`: the road surface, hard walls). Nothing appears or vanishes in view: cars enter at the
+- "In view" = within `VIEW_DIST` (1000 m) of the player and a clear line of sight to the top of a car there
+  (`TrackRoad.sight_clear`: the road surface, hard walls) from one of the `EYES`: the driver's (1.1 m up) and the two
+  chase cameras' (main.gd `GAME_CAMS` modes 2 / 3, a little higher here: 1.9 m up 4 m back, 3.0 m up 6.2 m back), or
+  from the drawn camera (`cam_eye`, set by main.gd every frame: the start camera 9 m up and 38 m back, the crash
+  camera ...). The driver's eye alone was not enough: AL1's grid stands on a crest before a 10 m dip, which the chase
+  and start cameras see into and the driver does not; a car spawned there 67 m ahead of the player (below). Nothing appears or vanishes in view: cars enter at the
   window's ends (beyond `VIEW_DIST`), leave beyond them only where hidden; wrecks are removed after `WRECK_LIFE` (60 s)
   and only out of view (or when they leave the window, out of view).
 - Distribution: per direction a random stream with exponential gaps of at least `MIN_HEADWAY` (40 m) and the mean
@@ -58,8 +69,21 @@ to 0, so the existing checks keep their references; they pass `--traffic=` when 
   bonus car TRAFFC / WARRIOR / WARIOR). Speed factor uniform in 1 ± `SPEED_SPREAD` (0.9 ... 1.1).
 - A spawn needs `SPAWN_CLEAR` (30 m bumper to bumper) to every car whose side overlaps, racers included, and starts at
   its desired speed (less when the car ahead is closer than its IDM gap).
-- A race start (and a new road, a new density) fills the whole window at once; the grid and `START_CLEAR` (400 m)
-  beyond it stay free. When the player is put back elsewhere (left the road), the window is filled where he cannot see.
+- A late spawn at a window end (its place was taken or in view) moves inwards by what the stream has flowed since, at
+  most `EDGE_SLIP` (50 m), and not at all where the window's end lies beyond the road's end: there the place is the
+  road's end itself. (Before: up to 200 m inwards from the road's end behind the grid, which put a car of the player's
+  direction 67 m ahead of him 3 s after the green light on AL1, in view of the chase camera: the "pop-up" at the start.)
+- A race start (and a new road, a new density) fills the whole window at once, the start area included; only what the
+  grid needs stays free (`_fill`, the nodes of an 8-car grid `GRID_NODES` 18 ... 32, the front row's front 3 m past
+  node 32): nothing behind the front row (a car of the player's direction would run into the grid, an oncoming one
+  would leave at the road's end in view), the player's direction from `START_AHEAD` (40 m) ahead of the front row on
+  (those cars drive away during the countdown and are 200 m and more ahead at the green light: the field catches them
+  after some seconds), the oncoming lanes only where a car needs at least `START_ONC_T` (10 s: the 5 s countdown + 5 s
+  for the field to get going) at its highest desired speed to the front row (on the 1 + 1 roads the grid stands in
+  both lanes: nothing comes at the cars standing in the oncoming lane, and nothing queues in front of them). The
+  window keeps moving with the player: the whole road is never filled (memory, and oncoming cars placed far ahead
+  would have left that part of the road by the time he gets there). When the player is put back elsewhere (left the
+  road), the window is filled where he cannot see.
 - The ends of the road data: cars leave `END_MARGIN` (60 m) before them; there they may vanish in view (counted,
   `stats.end_in_view`): oncoming cars at the start area behind the player, cars of his direction near the finish.
 
@@ -135,12 +159,13 @@ racer for the finish side. Without traffic `kinds` is empty and nothing of this 
 ## CPU
 
 Far cars (more than `FAR_DIST` 400 m from every racer) look for their leader every `FAR_EVERY` (3) ticks; their
-moves run every tick. Measured (`verify/traffic.gd`): 6 cars per km and direction, 22 ... 25 cars in the window:
-0.4 ms per tick; 16 per km, 44 (max 54): 0.8 ms per tick (max 1.3). The F3 text shows the live numbers.
+moves run every tick. Measured (`verify/traffic.gd`): 6 + 3 cars per km, about 20 cars in the window
+(max 27): 0.35 ... 0.47 ms per tick; 16 + 16 per km, 51 (max 62): 1.0 ms per tick (max 1.9). The F3 text shows the live numbers.
 
 ## Command line (main.gd)
 
-`--traffic=<n>` density, `--trafficseed=<n>` random seed, `--trafficscene=pass|queue` a staged scene (screenshots;
+`--traffic=<n>` both densities, `--traffic-own=<n>` / `--traffic-oncoming=<n>` one direction's, `--trafficseed=<n>` random
+seed, `--trafficscene=pass|queue` a staged scene (screenshots;
 the traffic's own spawning off): `pass` a slow car 670 m behind the player and a faster one behind it, which passes on
 the oncoming lane (AL1 `--seg=1079 --lat=6.8 --stand --lookback`); `queue` a wreck 32 m ahead, two cars queueing,
 oncoming traffic. `--shotwhen=pass|queue` (with `--shot`): shoot when a car is beside the one it passes / when two
@@ -150,16 +175,38 @@ Keys: `L` / gamepad LB = headlight flash (traffic ahead makes room), `H` / R3 = 
 
 ## Checks
 
-`verify/traffic.gd` (in `verify/run_all.sh`):
-1. Flow: AL1 and CY1, the player's car driven by an AiDriver through 6 cars per km and direction for 120 s: no NaN, no
-   overlap of two driving traffic cars, nothing appearing / vanishing in view (an independent check of every new and
-   removed car against the view test at that moment), lane changes and overtakes counted.
+`verify/traffic.gd` (in `verify/run_all.sh`). Every scene fills the window as main.gd does: at the track's load and again
+at the race start.
+1. Flow: AL1 and CY1, a race start: the player's car on its grid place of a single race (slot 7 of 8), held through the
+   countdown (the start camera running, as main.gd's `cam_eye`), then driven by an AiDriver through the default
+   densities (6 + 3 per km) for 120 s. After the start's fill: the cars in the start area and none in the grid's way.
+   From tick 0: no NaN, no overlap of two driving traffic cars, nothing appearing / vanishing in view (its own test,
+   not the manager's: from the driver's eye, both chase cameras and the start camera; every spawn has its own number,
+   so a pooled `TrafficCar` that comes back counts as new), lane changes and overtakes counted. Printed (not a
+   failure): cars leaving at the road's ends in view, new cars beyond `VIEW_DIST` a camera has a line to.
 2. Pass: a slow and a faster car on the 1 + 1 straight of AL1 (node 915), an oncoming car after 2 s: the faster one
    passes on the oncoming lane, no contact.
 3. Blocked lane: the player's car standing in its lane, three cars behind, oncoming traffic: they stop without contact,
    honk, go round.
 4. Wreck: the same with a traffic wreck.
-5. Load: 16 cars per km and direction, the time per tick.
+5. Standing player (its physics running, brake held), three cars behind, oncoming traffic: straight in the lane, at 40
+   and -35 degrees across it, half on the shoulder, on the shoulder at 30 degrees: 0 contacts with the player.
+6. Braking player: at 25 m/s in its lane, a traffic car behind (at its own following gap; 12 m behind as after a
+   cut-in), the player brakes as hard as he can (about 9.5 m/s²) to a stop: the follower stops behind him without
+   contact (when physically possible: braking at `B_MAX` one tick later; printed), its least gap printed.
+7. Load: 16 + 16 cars per km, the time per tick.
+
+Numbers (2026-12-13): flow AL1 20.7 cars (max 27), CY1 20.3 (27); in view from tick 0 appeared 0, vanished 0 on both;
+start area AL1 6 cars of the player's direction within 500 m of the front row (the first 55 m ahead), 1 oncoming (411 m,
+12 s away); CY1 4 (the first 110 m ahead), the first oncoming 817 m away. Standing player: 0 contacts in all 5 scenes,
+least gaps 3.1 / 0.9 / 1.1 m (straight / 40 / -35 degrees; on the shoulder the lane stays free). Braking: least gap
+5.9 m (own gap, 50 m at the braking) and 5.0 m (12 m behind), 0 contacts. New cars beyond `VIEW_DIST` in a camera's line:
+6 per track in 120 s (nearest 1597 m on AL1, 1100 m behind the player on CY1; 1 to 2 pixels). Road ends: in the load
+scene (16 + 16) 1 oncoming car left at the road's start in view.
+
+A bug this check now guards: the race start's second fill (main._reset after the track's load) dropped the racers'
+proxies from the list the traffic searches for its leader, so traffic did not see the player any more and drove into
+him when he stopped (owner, 2026-12-13); the old scenes filled only once.
 
 `verify/full_field.gd --traffic=<n>`: the full field with traffic around the player (not in run_all).
 
@@ -169,3 +216,8 @@ Keys: `L` / gamepad LB = headlight flash (traffic ahead makes room), `H` / R3 = 
   tracking lags the planned path; standing in the oncoming lane after the finish), see TODO.md.
 - Past the finish the parked racers stand in the lanes; traffic queues and goes round them, with contacts.
 - Stage 3 / 4 and police (above).
+- The road's ends: a car that reaches one leaves there even in view (counted, `stats.end_in_view`): oncoming cars at the
+  road's start behind the player (rare now: the start fill puts none behind the front row), cars of his direction past
+  the finish. Not solved; an idea: cars stop at the road's end like at a lane end and leave when out of view.
+- Cars beyond `VIEW_DIST` (1000 m) count as out of view: on long straights a car may enter the window's ends (1600 m
+  ahead, 1100 m behind) in a line of sight, 1 to 2 pixels small.

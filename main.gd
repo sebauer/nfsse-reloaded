@@ -106,11 +106,14 @@ var opponent: Opponent:                # the first opponent (the duel's; the pan
 ## player's car are the opponents.
 const FIELD_CARS := ["TSUPRA", "LDIABL", "P911", "CZR1", "F512TR", "DVIPER", "ANSX", "MRX7"]
 var collision := CarCollision.new()     # car-to-car collisions (car_collision.gd), every pair, only with opponents or traffic on a road
-var traffic := Traffic.new()           # road traffic on the open roads (traffic.gd, docs/TRAFFIC.md); density 0 = off
-var traffic_density := Traffic.DENSITY_DEFAULT   # cars per km and direction (race setup, panel "Traffic", --traffic=<n>);
+var traffic := Traffic.new()           # road traffic on the open roads (traffic.gd, docs/TRAFFIC.md); both densities 0 = off
+var traffic_own := Traffic.DENSITY_OWN_DEFAULT   # cars per km in the player's direction / oncoming (race setup, panel
+var traffic_onc := Traffic.DENSITY_ONC_DEFAULT   # "Traffic", --traffic=<n> both, --traffic-own=, --traffic-oncoming=);
                                        # headless runs (the checks) default to 0 so their references stay as they were
 var traffic_label: Label
-var traffic_slider: HSlider
+var traffic_slider: HSlider            # the player's direction
+var traffic_onc_label: Label
+var traffic_onc_slider: HSlider        # oncoming
 var traffic_scene := ""                # --trafficscene=pass|queue: a staged scene in front of the player (screenshots)
 var shot_when := ""                    # --shotwhen=pass|queue: with --shot, shoot when a traffic car passes beside the one it
                                        # passes on the oncoming lane / when two traffic cars stand in a queue
@@ -347,13 +350,15 @@ func _ready() -> void:
 	SoundBuses.apply_cmdline(OS.get_cmdline_user_args())   # --vol-<group>=<percent>
 	ai_lines.visible = "--ailines" in OS.get_cmdline_user_args(); add_child(ai_lines)
 	traffic.name = "traffic"; add_child(traffic)
-	if DisplayServer.get_name() == "headless": traffic_density = 0.0
+	if DisplayServer.get_name() == "headless": traffic_own = 0.0; traffic_onc = 0.0
 	for a in OS.get_cmdline_user_args():
-		if a.begins_with("--traffic="): traffic_density = clampf(float(a.substr(10)), 0.0, Traffic.DENSITY_MAX)
+		if a.begins_with("--traffic="): traffic_own = clampf(float(a.substr(10)), 0.0, Traffic.DENSITY_MAX); traffic_onc = traffic_own
+		if a.begins_with("--traffic-own="): traffic_own = clampf(float(a.substr(14)), 0.0, Traffic.DENSITY_MAX)
+		if a.begins_with("--traffic-oncoming="): traffic_onc = clampf(float(a.substr(19)), 0.0, Traffic.DENSITY_MAX)
 		if a.begins_with("--trafficseed="): traffic.seed_ = int(a.substr(14))
 		if a.begins_with("--trafficscene="): traffic_scene = a.substr(15)
 		if a.begins_with("--shotwhen="): shot_when = a.substr(11)
-	traffic.density = traffic_density
+	traffic.density_own = traffic_own; traffic.density_onc = traffic_onc
 	_build_ui()
 	loading = Loading.new(); loading.name = "loading"; add_child(loading)
 	race_end.start = race_start; game_hud.start = race_start
@@ -1686,30 +1691,43 @@ var rb_timer: Timer
 var rb_dirty := false              # a profile knob changed since the last rebuild
 var next_strength := AiDriver.STRENGTH_DEFAULT   # the panel's strength while there is no opponent (race setup default)
 
-## The road traffic's density (traffic.gd): cars per km and direction, 0 = off (open roads only).
+## The road traffic's densities (traffic.gd): cars per km in the player's direction and oncoming, both 0 = off (open
+## roads only).
 func _add_traffic_controls(box: VBoxContainer) -> void:
-	traffic_label = Label.new(); traffic_label.add_theme_font_size_override("font_size", 13)
-	traffic_label.add_theme_color_override("font_color", Color(1, 0.85, 0.3))
-	traffic_slider = HSlider.new(); traffic_slider.min_value = 0.0; traffic_slider.max_value = Traffic.DENSITY_MAX
-	traffic_slider.step = 0.5; traffic_slider.focus_mode = Control.FOCUS_NONE
-	traffic_slider.tooltip_text = "Road traffic on the open roads: cars per km and direction (0 = off; default %.0f)" % Traffic.DENSITY_DEFAULT
-	traffic_label.tooltip_text = traffic_slider.tooltip_text; traffic_label.mouse_filter = Control.MOUSE_FILTER_PASS
-	box.add_child(traffic_label); box.add_child(traffic_slider)
-	traffic_slider.value = traffic_density
-	traffic_label.text = _traffic_text(traffic_density)
-	traffic_slider.value_changed.connect(func(v: float) -> void:
-		traffic_label.text = _traffic_text(v)
-		set_traffic(v))
+	var tips := ["Road traffic on the open roads, your direction: cars per km (0 = none; default %.0f)" % Traffic.DENSITY_OWN_DEFAULT,
+		"Road traffic on the open roads, oncoming: cars per km (0 = none; default %.0f)" % Traffic.DENSITY_ONC_DEFAULT]
+	for k in 2:
+		var l := Label.new(); l.add_theme_font_size_override("font_size", 13)
+		l.add_theme_color_override("font_color", Color(1, 0.85, 0.3))
+		var sl := HSlider.new(); sl.min_value = 0.0; sl.max_value = Traffic.DENSITY_MAX
+		sl.step = 0.5; sl.focus_mode = Control.FOCUS_NONE
+		sl.tooltip_text = tips[k]; l.tooltip_text = tips[k]; l.mouse_filter = Control.MOUSE_FILTER_PASS
+		box.add_child(l); box.add_child(sl)
+		sl.value = traffic_own if k == 0 else traffic_onc
+		l.text = traffic_text(sl.value, k == 1)
+		var onc := k == 1
+		sl.value_changed.connect(func(v: float) -> void:
+			l.text = traffic_text(v, onc)
+			if onc: set_traffic(traffic_own, v)
+			else: set_traffic(v, traffic_onc))
+		if k == 0: traffic_label = l; traffic_slider = sl
+		else: traffic_onc_label = l; traffic_onc_slider = sl
 
-func _traffic_text(v: float) -> String:
-	return "Traffic: off" if v <= 0.0 else "Traffic %.1f cars per km and direction" % v
+## A traffic slider's label (the panel's and the race setup's).
+static func traffic_text(v: float, oncoming: bool) -> String:
+	var w := "oncoming" if oncoming else "your direction"
+	return "Traffic, %s: none" % w if v <= 0.0 else "Traffic, %s: %.1f cars per km" % [w, v]
 
-## The traffic density (race setup, panel, --traffic): a new value fills the window anew (0 removes every car).
-func set_traffic(v: float) -> void:
-	v = clampf(v, 0.0, Traffic.DENSITY_MAX)
-	if v == traffic_density and traffic.density == v: return
-	traffic_density = v; traffic.density = v
-	if traffic_slider != null and traffic_slider.value != v: traffic_slider.set_value_no_signal(v); traffic_label.text = _traffic_text(v)
+## The traffic densities (race setup, panel, --traffic*): cars per km in the player's direction and oncoming; a new value
+## fills the window anew (both 0 removes every car).
+func set_traffic(own: float, onc: float) -> void:
+	own = clampf(own, 0.0, Traffic.DENSITY_MAX); onc = clampf(onc, 0.0, Traffic.DENSITY_MAX)
+	if own == traffic_own and onc == traffic_onc and traffic.density_own == own and traffic.density_onc == onc: return
+	traffic_own = own; traffic_onc = onc; traffic.density_own = own; traffic.density_onc = onc
+	if traffic_slider != null and traffic_slider.value != own:
+		traffic_slider.set_value_no_signal(own); traffic_label.text = traffic_text(own, false)
+	if traffic_onc_slider != null and traffic_onc_slider.value != onc:
+		traffic_onc_slider.set_value_no_signal(onc); traffic_onc_label.text = traffic_text(onc, true)
 	traffic.reset_window(car, false)
 
 ## --trafficscene: a staged scene in front of the player's car (screenshots; the traffic's own spawning off):
@@ -1718,7 +1736,7 @@ func set_traffic(v: float) -> void:
 ## --lookback); "queue": a wreck 32 m ahead in the player's lane, two cars queueing behind it, oncoming traffic.
 func _stage_traffic(scene: String) -> void:
 	if road == null or road.closed: return
-	traffic.density = maxf(traffic.density, 1.0); traffic.scripted = true
+	traffic.density_own = maxf(traffic.density_own, 1.0); traffic.scripted = true
 	traffic.reset_window(car, false)
 	traffic.tick(car, _race_cars())                  # the player's proxy
 	var x: float = traffic.me.x
@@ -2296,6 +2314,7 @@ func _process(dt: float) -> void:
 	if road != null and road.knocked != prop_drawn: _draw_props()
 	_animate_props()
 	_update_camera(dt, rh)
+	if traffic.active: traffic.cam_eye = cam.global_position   # one more eye of the traffic's "in view" (the start camera ...)
 	_place_listener(dt)
 	track_overlaps.update(cam_seg)                        # after the camera: main view, mirror, look back
 	scene_light.sun_softness()                              # after the camera (SceneLight.SUN_SOFT_REF_M)
@@ -2792,7 +2811,7 @@ func _drivelog_setup() -> String:
 	return "# setup track=%s variant=%s player_car=%s auto=%d abs=%d tc=%d race_sim=%d opponents=%d tick_hz=%d laps=%d commit=%s" % [
 		road.track_name if road != null else "flat", variant if variant != "" else "-", pc, int(car.auto_shift),
 		int(car.abs_option), int(car.tc_option), int(race_start.enabled), _opponents().size(), CarModel.TICK,
-		race.laps, commit if commit != "" else "-"] + (" traffic=%.1f" % traffic.density if traffic.active else "")
+		race.laps, commit if commit != "" else "-"] + (" traffic=%.1f/%.1f" % [traffic.density_own, traffic.density_onc] if traffic.active else "")
 
 func _drivelog_flush() -> void:
 	if drivelog_file == null or drivelog_buf.is_empty(): return

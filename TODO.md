@@ -152,7 +152,13 @@ static reading, not checked by emulation or in the game.
   directions, all lanes incl. splits / merges, speed limit array (curvature + the TRI cruise value), IDM following,
   MOBIL lane changes, passes on the oncoming lane (sight, oncoming gap, abort), going round wrecks and standing cars,
   horn, reactions to the player's horn and the new flash key (L / LB), wrecks via the crash body, hard cars in the
-  racecraft, drawn with the 12 traffic models. To be checked in the game by the owner. Open:
+  racecraft, drawn with the 12 traffic models. To be checked in the game by the owner. Owner's first findings fixed
+  2026-12-13: a car popping up ahead right after the start (a spawn from the road's start end slid 200 m inwards, into
+  the dip after AL1's grid that the chase / start cameras see: in view is now tested from those cameras too), the start
+  area pre-filled (not the grid, not the oncoming road the grid needs), separate densities for the player's direction
+  and oncoming (default 6 + 3 per km), traffic driving into the stopped player (the race start's second fill lost the
+  racers' proxies). Open:
+  - the road's ends: a car leaves there even in view (rare; docs/TRAFFIC.md "Open");
   - stage 3: lights (head / tail / brake lights, indicators, hazard lights, headlight flash: the state is kept in
     `TrafficCar`), 3D wheels (rolling; today CarMesh's static tyres), engine sound (the Supra bank OSUPMB lower-pitched
     and quieter, owner's choice), material maps for the traffic models;

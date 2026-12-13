@@ -3,8 +3,10 @@
 ##
 ## A window of road around the player's car (WINDOW_BEHIND ... WINDOW_AHEAD) holds the traffic of both directions. Cars
 ## enter it at its ends (where the stream of a direction flows in relative to the moving window) with random
-## exponential gaps of at least MIN_HEADWAY (density = cars per km per direction), and leave it beyond its ends; both
-## only where the player cannot see the place (beyond VIEW_DIST, or the line of sight blocked: TrackRoad.sight_clear).
+## exponential gaps of at least MIN_HEADWAY (density = cars per km, per direction its own: the player's and the oncoming),
+## and leave it beyond its ends; both only where the player cannot see the place (beyond VIEW_DIST, or the line of sight
+## from the driver's eye, the chase camera and the drawn camera blocked: TrackRoad.sight_clear). A race start fills the
+## start area as well (not the grid, not the oncoming road the grid's cars need, _fill).
 ## Lanes from the road data (node +4: lanes left / right of the node line, lane width = whole metres of the right verge
 ## / right lanes, the game's table 0x7d15c). Right-hand traffic: the player's direction (higher nodes) in the lanes right
 ## of the node line, oncoming in the left ones; a road without left lanes (CY) has its left half (N / 2 lanes) oncoming.
@@ -20,12 +22,15 @@
 ##
 ## Per tick: main.gd (and the checks) call tick() after the racers' ticks, then the collisions with collide_cars() in
 ## the list, then after_collisions() with the events. Racers see traffic in their racecraft as hard cars
-## (AiTactics.Kind.TRAFFIC, ai_view). With density 0 nothing of this runs.
+## (AiTactics.Kind.TRAFFIC, ai_view). With both densities 0 nothing of this runs.
 class_name Traffic
 extends Node3D
 
 # --- window and spawning ---
-const DENSITY_DEFAULT := 4.0       # cars per km and direction (race setup, panel, --traffic=<n>; 0 = off)
+const DENSITY_OWN_DEFAULT := 6.0   # cars per km in the player's direction (race setup, panel, --traffic-own=; 0 = none)
+const DENSITY_ONC_DEFAULT := 3.0   # cars per km oncoming (--traffic-oncoming=); both 0 = off. 2:1 for the player's
+                                   # direction: a car coming at him is met at the sum of the speeds, one of his direction
+                                   # only at the difference, so equal densities feel like mostly oncoming traffic
 const DENSITY_MAX := 20.0
 const WINDOW_AHEAD := 1600.0       # m of road ahead of the player that holds traffic
 const WINDOW_BEHIND := 1100.0      # m behind him
@@ -33,7 +38,15 @@ const VIEW_DIST := 1000.0          # m: closer than this, a place the player has
 const MIN_HEADWAY := 40.0          # m: least gap between two spawned cars of a direction (the exponential gaps' floor)
 const SPAWN_CLEAR := 30.0          # m clear (bumper to bumper) to any car in the lane where a car spawns
 const END_MARGIN := 60.0           # m: cars leave at this distance from the ends of the road data
-const START_CLEAR := 400.0         # m past the start grid without traffic at a race start (the grid stays free)
+const START_AHEAD := 40.0          # m: a race start fills the player's direction from this far ahead of the front row on
+const START_ONC_T := 10.0          # s: ... and the oncoming lanes from where a car needs this long to the front row (the
+                                   # 5 s countdown + 5 s for the field to get going: nothing comes at the grid's cars)
+const GRID_NODES := [18, 32]       # the grid's nodes (TrackRoad.grid_node: 8 racers 32 - 2 x slot, a duel 20 ... 32)
+const EDGE_SLIP := 50.0            # m: a late spawn at a window end moves at most this far inwards (keeps the gaps)
+# the eyes "in view" is tested from (besides main.gd's drawn camera, cam_eye): (m up, m back) of the driver's eye and the
+# two chase cameras (main.gd GAME_CAMS modes 2 and 3: 1.7 / 4.0, 2.8 / 6.2; a little higher here): from behind and
+# above, a chase camera sees into a dip beyond a crest the driver cannot
+const EYES := [Vector2(1.1, 0.0), Vector2(1.9, 4.0), Vector2(3.0, 6.2)]
 # --- speeds ---
 const SPEED_SPREAD := 0.1          # desired speed = limit x a random factor in [1 - this, 1 + this] (the spread makes overtakes)
 const LAT_COMFORT := 2.5           # m/s^2: the lateral acceleration of the limit in bends (comfortable, not racing grip)
@@ -107,7 +120,13 @@ const HORN_SLOTS := [65, 67, 69]
 const POS := CarModel.POS_SCALE
 
 var road: TrackRoad = null
-var density := DENSITY_DEFAULT
+var density_own := DENSITY_OWN_DEFAULT   # cars per km and direction: the player's (towards higher nodes) ...
+var density_onc := DENSITY_ONC_DEFAULT   # ... and the oncoming one
+## Both directions' density at once (--traffic=<n>); reads their mean.
+var density: float:
+	get: return 0.5 * (density_own + density_onc)
+	set(v): density_own = v; density_onc = v
+var cam_eye := Vector3(NAN, NAN, NAN)    # main.gd per frame: the drawn camera's place (one more eye of "in view"; NAN: none)
 var scripted := false              # checks: active without spawning (cars placed by spawn_at)
 var draw := true                   # models and horns (false in the headless checks)
 var rng := RandomNumberGenerator.new()
@@ -138,6 +157,7 @@ var _pool: Array = []              # TrafficCar, free
 var _edge_acc := [[0.0, 0.0], [0.0, 0.0]]   # per direction (0: +1, 1: -1), edge (0 ahead, 1 behind): length flowed in
 var _edge_gap := [[0.0, 0.0], [0.0, 0.0]]   # ... the gap to the next car
 var _last_x := NAN
+var _serial := 0                   # TrafficCar.serial of the next spawn
 var _ticks := 0
 var player_horn := false           # main.gd per frame: the player's horn held / flash pressed (one tick)
 var player_flash := false
@@ -157,12 +177,12 @@ func _init() -> void:
 
 func reset_stats() -> void:
 	stats = {spawns = 0, despawns = 0, spawn_in_view = 0, despawn_in_view = 0, end_removed = 0, end_in_view = 0,
-		lane_changes = 0, overtakes = 0, passes = 0, passes_11 = 0, aborts = 0, go_arounds = 0, horns = 0,
+		start_fill = 0, lane_changes = 0, overtakes = 0, passes = 0, passes_11 = 0, aborts = 0, go_arounds = 0, horns = 0,
 		flashes = 0, yields = 0, stops = 0, wrecks = 0, wrecks_removed = 0, max_cars = 0,
 		pass_tries = 0, pass_no_lane = 0, pass_no_gap = 0, pass_no_sight = 0}
 
 var active: bool:
-	get: return road != null and not road.closed and (density > 0.0 or scripted)
+	get: return road != null and not road.closed and (density_own > 0.0 or density_onc > 0.0 or scripted)
 
 # --- road ---
 
@@ -170,7 +190,7 @@ var active: bool:
 func set_road(r: TrackRoad) -> void:
 	clear()
 	road = r
-	proxies.clear(); me = null
+	proxies.clear(); objs.clear(); me = null
 	if r == null or r.closed: return
 	var n := r.count
 	cs.resize(n); slen.resize(n); kr.resize(n); nl.resize(n); ll.resize(n); lo.resize(n); lw.resize(n)
@@ -290,20 +310,21 @@ func world(x: float, d: float, i := -1) -> Vector2:
 
 # --- cars in and out ---
 
-## Every car removed (a new road, density 0).
+## Every car removed (a new road, density 0). The racers' proxies stay (sorted in with the cars every tick).
 func clear() -> void:
 	for c: TrafficCar in cars.duplicate(): _remove(c, false)
 	cars.clear(); objs.clear()
+	for p: TrafficCar in proxies.values(): objs.append(p)
 	_last_x = NAN
 
-## The race start / a new road / a new density: the window around the focus car filled anew (a race start keeps the
-## grid and START_CLEAR m beyond it free).
+## The race start / a new road / a new density: the window around the focus car filled anew (a race start: the start
+## area too, only the grid and the road ahead of it that its cars need are kept free, _fill).
 func reset_window(f: CarModel, race_start := true) -> void:
 	clear()
 	focus = f
 	rng.seed = seed_ ^ (road.track_name.hash() if road != null else 0)
 	for di in 2:
-		for e in 2: _edge_acc[di][e] = 0.0; _edge_gap[di][e] = _gap()
+		for e in 2: _edge_acc[di][e] = 0.0; _edge_gap[di][e] = _gap(1 if di == 0 else -1)
 	if not active or scripted or f == null: return
 	_update_racers([f])
 	_fill(race_start, false)
@@ -317,21 +338,30 @@ func focus_jumped(update := true) -> void:
 		if (c.x < me.x - WINDOW_BEHIND or c.x > me.x + WINDOW_AHEAD) and not _in_view(c.x, c.d): _remove(c, true)
 	_fill(false, true)
 
-## A random gap of the stream (m): MIN_HEADWAY + exponential with the mean that gives `density` cars per km.
-func _gap() -> float:
-	var mean := 1000.0 / maxf(density, 0.01)
+## A random gap of direction dir's stream (m): MIN_HEADWAY + exponential with the mean that gives its density (cars
+## per km).
+func _gap(dir: int) -> float:
+	var mean := 1000.0 / maxf(density_own if dir > 0 else density_onc, 0.01)
 	return MIN_HEADWAY + (-log(1.0 - rng.randf() * 0.999)) * maxf(mean - MIN_HEADWAY, 1.0)
 
-## The window filled per direction with the stream's gaps; `start`: not on the grid; `hidden`: only out of view.
+## The window filled per direction with the stream's gaps; `hidden`: only out of view. `start` (a race start): the start
+## area is filled too, except what the grid needs: nothing behind its front row (a car there would run into the grid, an
+## oncoming one would leave at the road's end in view), the player's direction from START_AHEAD m ahead of the front
+## row on (those cars drive away during the countdown), the oncoming lanes only where a car needs START_ONC_T s or more
+## to the front row (nothing comes at the cars standing in those lanes before the field is under way).
 func _fill(start: bool, hidden: bool) -> void:
 	var lo_x := maxf(me.x - WINDOW_BEHIND, x_min); var hi_x := minf(me.x + WINDOW_AHEAD, x_max)
-	var clear_to := cs[mini(TrackRoad.grid_node(0, 8) + 2, cs.size() - 1)] + START_CLEAR
+	var front := cs[mini(GRID_NODES[1], cs.size() - 1)] + 3.0
 	for dir in [1, -1]:
-		var x := lo_x + rng.randf() * _gap()
+		if (density_own if dir > 0 else density_onc) <= 0.0: continue
+		var x := lo_x + rng.randf() * _gap(dir)
 		while x < hi_x:
-			if not (start and x < clear_to) and not (hidden and _in_view(x, 0.0)):
-				_spawn(x, dir, -1, -1.0, "", true)
-			x += _gap()
+			var ok := not (hidden and _in_view(x, 0.0))
+			if ok and start:
+				if dir > 0: ok = x > front + START_AHEAD
+				else: ok = x - front > START_ONC_T * limit_w(x) * (1.0 + SPEED_SPREAD)
+			if ok and _spawn(x, dir, -1, -1.0, "", true) != null and start: stats.start_fill += 1
+			x += _gap(dir)
 
 ## A new car at x in direction dir: lane -1 = a random lane of that direction (right ones more often), speed v < 0 = its
 ## desired speed (less when the car ahead is close). Returns null when the place is not free.
@@ -360,6 +390,7 @@ func _spawn(x: float, dir: int, lane: int, v: float, mdl: String, fill := false,
 	c.horn_slot = HORN_SLOTS[MODELS.find(mdl) % HORN_SLOTS.size()]
 	c.phase = rng.randi_range(0, FAR_EVERY - 1)
 	c.decide_t = rng.randf() * DECIDE_T
+	c.serial = _serial; _serial += 1
 	var s := c.shell
 	s.pbs = {"_name": mdl, "length": box.z, "width": box.x}
 	s.car_name = mdl; s.model_box = box
@@ -397,7 +428,9 @@ func _free(x: float, d: float, hw: float, hl: float, clear := SPAWN_CLEAR) -> bo
 		if absf(o.d - d) < o.hw + hw + 1.0 and absf(o.x - x) < o.hl + hl + clear: return false
 	return true
 
-## Can the player see the place (x, d)? Within VIEW_DIST and a clear line from his eye to the top of a car there.
+## Can the player see the place (x, d)? Within VIEW_DIST and a clear line to the top of a car there from one of the
+## EYES (the driver's, the chase cameras': they see over crests the driver does not) or the drawn camera (cam_eye: the
+## start camera, a crash camera ...).
 func _in_view(x: float, d: float) -> bool:
 	if focus == null or me == null: return false
 	if absf(x - me.x) > VIEW_DIST: return false
@@ -405,8 +438,16 @@ func _in_view(x: float, d: float) -> bool:
 	var p := world(x, d, i)
 	var top := Vector3(p.x, road.height(i, p) + 1.3, p.y)
 	var fp := CarCollision._pos(focus)
-	var eye := Vector3(fp.x, (focus.crash_pos.y if focus.crashed else focus.height) + 1.1, fp.y)
-	return road.sight_clear(focus.segment, eye, i, top)
+	var y := focus.crash_pos.y if focus.crashed else focus.height
+	var sg := focus.segment
+	var fw := Vector2(sin(focus.heading), cos(focus.heading))
+	for e: Vector2 in EYES:
+		var ce := fp - fw * e.y
+		if road.sight_clear(road.track_segment(sg, ce) if e.y > 0.0 else sg, Vector3(ce.x, y + e.x, ce.y), i, top): return true
+	if not is_nan(cam_eye.x):
+		var ck := Vector2(cam_eye.x, cam_eye.z)
+		if ck.distance_to(fp) < 200.0 and road.sight_clear(road.track_segment(sg, ck), cam_eye, i, top): return true
+	return false
 
 func _remove(c: TrafficCar, count := true) -> void:
 	cars.erase(c); objs.erase(c)
@@ -458,7 +499,7 @@ func _update_racers(racers: Array) -> void:
 		var p: TrafficCar = proxies.get(rc)
 		if p == null:
 			p = TrafficCar.new(); p.racer = true; p.shell = rc; proxies[rc] = p
-			objs.append(p)
+		if not objs.has(p): objs.append(p)       # (also after clear(): a race start keeps the proxies)
 		seen[rc] = true
 		var pos := CarCollision._pos(rc)
 		var i := clampi(road.node(rc.segment), 0, cs.size() - 2)
@@ -1070,19 +1111,24 @@ func _window(dt: float) -> void:
 	# the streams flowing in: relative to the window moving at the player's speed along the road
 	for di in 2:
 		var dir := 1 if di == 0 else -1
+		if (density_own if dir > 0 else density_onc) <= 0.0: continue
 		for e in 2:
-			var ex := clampf(hi_x if e == 0 else lo_x, x_min, x_max)
+			var raw := hi_x if e == 0 else lo_x
+			var ex := clampf(raw, x_min, x_max)
 			var vflow := limit_w(ex)
 			var rate := (me.vx - dir * vflow) if e == 0 else (dir * vflow - me.vx)
 			if rate <= 0.0: continue
 			_edge_acc[di][e] += rate * dt
 			if _edge_acc[di][e] >= _edge_gap[di][e]:
-				var x := ex - signf(ex - me.x) * (float(_edge_acc[di][e]) - float(_edge_gap[di][e]))
+				# a late spawn (the place was taken or in view) a little inwards, to keep the stream's gaps; not where the
+				# window's end lies beyond the road's (the road's end is no stream: a car comes in right there)
+				var slip := minf(float(_edge_acc[di][e]) - float(_edge_gap[di][e]), EDGE_SLIP) if ex == raw else 0.0
+				var x := ex - signf(ex - me.x) * slip
 				if _in_view(x, 0.0): x = ex
 				var c: TrafficCar = null
 				if not _in_view(x, 0.0): c = _spawn(x, dir, -1, -1.0, "")
 				if c != null or _edge_acc[di][e] > _edge_gap[di][e] + 200.0:
-					_edge_acc[di][e] = 0.0; _edge_gap[di][e] = _gap()
+					_edge_acc[di][e] = 0.0; _edge_gap[di][e] = _gap(dir)
 
 # --- drawing and sound (main.gd per drawn frame) ---
 
@@ -1165,8 +1211,8 @@ func map_entries() -> Array:
 ## The F3 text's line.
 func text() -> String:
 	if not active: return "Traffic: off"
-	return "Traffic %.1f/km/dir: %d cars, %.2f ms per tick (max %.2f); lane changes %d, overtakes %d, passes %d (aborted %d), go-arounds %d, honks %d, wrecks %d" % [
-		density, cars.size(), usec / 1000.0, usec_max / 1000.0, stats.lane_changes, stats.overtakes, stats.passes,
+	return "Traffic %.1f + %.1f oncoming per km: %d cars, %.2f ms per tick (max %.2f); lane changes %d, overtakes %d, passes %d (aborted %d), go-arounds %d, honks %d, wrecks %d" % [
+		density_own, density_onc, cars.size(), usec / 1000.0, usec_max / 1000.0, stats.lane_changes, stats.overtakes, stats.passes,
 		stats.aborts, stats.go_arounds, stats.horns, stats.wrecks]
 
 ## Car materials and the coat's sun (main.gd forwards the scene's changes to the shared templates).
