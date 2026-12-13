@@ -1694,8 +1694,8 @@ var next_strength := AiDriver.STRENGTH_DEFAULT   # the panel's strength while th
 ## The road traffic's densities (traffic.gd): cars per km in the player's direction and oncoming, both 0 = off (open
 ## roads only).
 func _add_traffic_controls(box: VBoxContainer) -> void:
-	var tips := ["Road traffic on the open roads, your direction: cars per km (0 = none; default %.0f)" % Traffic.DENSITY_OWN_DEFAULT,
-		"Road traffic on the open roads, oncoming: cars per km (0 = none; default %.0f)" % Traffic.DENSITY_ONC_DEFAULT]
+	var tips := ["Road traffic on the open roads, your direction: cars per km (0 = none; default %.1f)" % Traffic.DENSITY_OWN_DEFAULT,
+		"Road traffic on the open roads, oncoming: cars per km (0 = none; default %.1f)" % Traffic.DENSITY_ONC_DEFAULT]
 	for k in 2:
 		var l := Label.new(); l.add_theme_font_size_override("font_size", 13)
 		l.add_theme_color_override("font_color", Color(1, 0.85, 0.3))
