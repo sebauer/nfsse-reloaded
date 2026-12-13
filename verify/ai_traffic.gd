@@ -19,6 +19,8 @@ extends SceneTree
 #      pair        1 + 2 lanes: two cars side by side in the two lanes of the AI's direction, the oncoming lane free
 #      pair+onc    1 + 2: the same, the oncoming lane taken by three cars when the AI arrives (the gap between is left)
 #      stagger+onc 1 + 2: the two cars 30 m apart along the road, the oncoming lane taken
+#      turn-in 1075 / 1180   AL2 (reported, not judged): a wreck on the racing line where the line sweeps across the
+#                  road into a right-hander (design 14.11)
 #      finish      1 + 1: the AI crosses the finish line and parks; traffic of both directions arrives for FIN_SECS s
 #    PASS (B2a, section 14.8 of the design; owner 2026-12-13: a gap is stabbed through at full speed, a crash there is
 #    the accepted risk; braking only when no line allows an attempt). In every scene: no recovery, every start done, no
@@ -44,6 +46,7 @@ const END_11 := 1570
 const NODE_12 := 205               # AL1: 1 + 2 lanes 193 ... 367, straight
 const END_12 := 345
 const NODE_BLIND := 1166           # AL1: left-hander 1154 ... 1184, the line 3.7 m left of the node line, 44 ... 50 m/s
+const NODES_TURN_IN := [1075, 1180]   # AL2: where the racing line sweeps across the road into a right-hander's apex
 const NODE_FIN := 1790             # AL1: the finish line is at node 1899
 const RUN_IN := 90                # nodes the AI drives alone before a scene starts (it is settled on its reference then)
 const FIN_SECS := 40.0             # s after the line the finish scene runs
@@ -462,6 +465,7 @@ func _scene(name: String, what: String, node: int, end: int, place: Callable, op
 	var risk: bool = opt.get("risk", false)                  # a gap taken flat out: contacts are reported, not judged
 	var early_only: bool = opt.get("early", false)           # B2a: only the starts that see the car early are judged
 	var blind_n := 0; var blind_hits := 0; var vgap := PackedFloat32Array()
+	var report: bool = opt.get("report", false)              # a baseline: printed, not judged
 	var alone := _run(node, end, Callable(), 60.0, finish)
 	var t_alone: float = (alone.line_tick if finish else alone.ticks) / CarModel.TICK
 	var sum := Probe.new()
@@ -511,7 +515,8 @@ func _scene(name: String, what: String, node: int, end: int, place: Callable, op
 		100.0 * Probe.med(vshare, 0.0), 100.0 * Probe.med(vshare, 0.999), braked, (" (limit %d)" % BRAKE_TICKS) if no_brake else "", shoulder,
 		(("; between the two marked cars in %d of %d (the others: another gap)" % [gaps, n]) if want_gap else "") + (("; blind starts %d, with contact %d (B2b)" % [blind_n, blind_hits]) if early_only else "") + ("; contacts reported, not judged" if risk else ""),
 		("; contacts past the line %d, traffic stopped %d times, parked side to the tarmac's edge %.2f m at least" % [past, stops, Probe.med(park, 0.0)]) if finish and not park.is_empty() else "",
-		"" if good else "  FAIL"])
+		"  (reported, not judged)" if report else ("" if good else "  FAIL")])
+	if report: good = true
 	for r: String in rows: print(r)
 	print("      " + sum.text())
 	return good
@@ -583,6 +588,21 @@ func _scenes() -> bool:
 			var xl: float = tr.cs[RaceEnd.finish_segment(road)]
 			for k in 4: _put(tr, minf(xl + 420.0 + 150.0 * k + sh, tr.x_max - 5.0), 0, -1, V_ONC, ["WAGON", "BMW", "RODEO", "PROBE"][k])
 			return [], {finish = true}) and ok
+	# AL2, the S-bends of nodes 1040 ... 1190 (owner's drive of B2a, 2026-12-13: twice into a wreck on the racing line in a
+	# right-hander): a wreck standing ON the racing line where the line sweeps across the road into the right-hander's
+	# apex (nodes 1075 and 1180). Reported, not judged (design 14.11): the baseline of the next step.
+	var al1 := road
+	road = TrackRoad.load_json("res://tracks/AL2/AL2_road.json")
+	if road != null:
+		for node: int in NODES_TURN_IN:
+			_scene("turn-in %d" % node, "AL2: a wreck on the racing line at the turn-in of the right-hander, node %d" % node, node - 70, node + 30,
+				func(tr: Traffic, _x: float, ai: AiDriver, sh: float, al: Dictionary) -> Array:
+					var c := tr.spawn_at(float(al.cs[node]) - 18.0 + sh, 1, 1, 30.0, "PICKUP", 1.0, 4.0)
+					if c != null:
+						c.d = clampf(ai.line_off[tr._seg_of(c.x)], -4.0, 4.0); c.tgt_d = c.d; c.v = 0.0; c.vx = 0.0
+						tr._place(c, true); tr.make_wreck(c)
+					return [], {report = true})
+	road = al1
 	return ok
 
 # --- the full field and the flow, measured ---

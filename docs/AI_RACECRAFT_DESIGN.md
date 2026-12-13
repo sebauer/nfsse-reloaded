@@ -927,3 +927,57 @@ Open after B2a:
   instead of two rows of four on tarmac), no crash.
 - Hard wins over soft (R4) is built but no check measures it yet (the exploit case of 14.6).
 - The scenes are AL1 only.
+
+### 14.11 A wreck on the racing line at a turn-in (owner's drive of B2a, 2026-12-13; analysis, nothing built)
+
+The owner: on AL2 ("about node 1125", a right-hander downhill) the AI twice hit a wrecked traffic car on its racing
+line; to swerve and then not quite make the corner would have been better. Reproduced with a standing wreck placed on
+the racing line every 10 nodes through AL2's S-bends (nodes 1075 ... 1180, five starts each, `verify/ai_traffic.gd`):
+- no hit and no time lost where the wreck stands *in* a corner or on a straight piece (nodes 1085 ... 1125, 1160);
+- hits where the line *sweeps across the road* into the next apex and the wreck stands in that sweep: node 1075 (into
+  the right-hander 1065 ... 1110: 3 of 5 starts with contact, impulse 20), 1135 (4 of 5, 18 ... 19), 1145 (1 of 5),
+  1180 (into the right-hander after the left one: 4 of 5, 17 ... 18). These are the scenes `turn-in 1075` and
+  `turn-in 1180` (reported, not judged).
+
+What happens (node 1180, start 0; the wreck 1.3 m right of the middle, seen from 214 m, 4.5 s before): from 208 m to
+47 m the taken candidate (left of the wreck) has its path 0.1 ... 0.4 m clear of its bound at the wreck, so the AI has
+a line and drives flat out, correctly. Over the last 41 m (1 s) every new decision's path lies closer to the wreck:
+-1.10, -0.41, -0.54, 0.00, -0.15, +0.44, +0.76 m against a bound of -1.4 m (touching: -0.9 m). At 26 ... 16 m the
+model says "no line", the full braking starts 11 ticks before the hit and takes the speed from 39.9 to 36.4 m/s; the
+hit is by a few centimetres of overlap. The car is 0.2 m off its reference: tracking is not the cause. The sight is
+not the cause. The price of a hit is not the cause (the hitting candidates score 300 ... 500 m below the clear one for
+as long as a clear one exists).
+
+The cause is the bend budget of a path, as it is measured. A path is built beside the racing line, and what it may
+bend *against the line* at a node is `MOVE_GRIP` of the curvature the line leaves there (section 4.6), at least the
+driver's merge (`REJOIN_ACCEL`). At a turn-in the line takes all the grip, so the budget is the minimum (2 m/s^2
+across, half of it for holding a bound): while the line sweeps across the road at 4 m/s, a path that has to stay out
+of the sweep (the wreck is in it) may only leave the line's sweep at that rate. Seen from far away the planner
+believes it can; from the car's place and slope, a second before, it cannot, and every decision gives way a little
+more (the "every new decision relaxes the path" of 2026-12-10, here with no budget to take it back). But staying
+out of the sweep means turning *less* than the line: that takes no grip, it frees grip. The budget counts a bend
+towards the corner and a bend away from it alike. That is the wrong part: the car could simply not turn in.
+
+Two smaller findings in the same runs: (1) a wreck's speed along the road jitters around zero (+-0.05 m/s), and "a
+car that comes at the AI" is tested by the sign, so the same wreck is "oncoming" (a hit, R3) at one decision and "a
+car to stay behind" at the next; (2) "brake only when no line allows an attempt" fired as defined, but late, because
+a line existed in the model until a second before.
+
+**Proposal (for the owner's yes / no; no new constant, no new rule):**
+1. *The bend budget is one-sided.* Bending a path towards the inside of the corner beyond the line stays limited by
+   the grip the line leaves, as today. Bending it the other way (turning less than the line, down to straight) is
+   limited only by what the car can steer at all (`g_hard`'s formula), not by the grip the line takes. Then a bound
+   in the line's sweep is held from first sight, the AI stays out of the turn-in and passes the wreck on the outside
+   at full speed; what it then cannot do is make the corner from there at that speed, so it runs wide (the tarmac's
+   edge comes first and the path may ask for the bend the car has when it brakes for it, as today; where that is not
+   enough, the verge): the owner's "swerve and not quite make the corner". For bounds of hard cars only in this step,
+   so a race without traffic stays bit-identical; whether racers get it too is a later, separately measured question
+   (it would change every pass in a corner).
+2. *A standing car is not an oncoming one*: "comes at the AI" from a speed along the road below the traffic's own
+   standing speed (`Traffic.STAND_V`), not below zero.
+Acceptance: the two `turn-in` scenes judged (no contact; the time lost and the ticks off the tarmac reported), the
+other scenes and the no-traffic identities as before. Risks: more excursions onto the outside verge and into its
+wall where the outside has no room; the effect on the race with traffic is not known before it is built; if the
+outside line is also closed (an oncoming car), nothing changes and the AI brakes as today. Not proposed now: a path
+that plans to leave the tarmac on purpose (`COST_GRAVEL`, and the driver's rule that the reference never lies off the
+road): a new price and a change in the driver, only if (1) proves too little.
