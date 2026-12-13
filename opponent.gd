@@ -165,7 +165,8 @@ func place(dt: float) -> void:
 	position = Vector3(rp.x, car.render_height(), rp.y)
 	basis = car.render_basis(rh)
 	if mesh != null: mesh.update(car, dt)
-	if skids != null: skids.draw(skid_key, transform, mesh, car.skid_f, car.skid_r)
+	if skids != null: skids.draw(skid_key, transform, mesh, car.skid_f, car.skid_r, car.slide_f, car.slide_r,
+			car.segment)
 	if fx != null: fx.draw(skid_key, transform, mesh, car, road)
 
 func _exit_tree() -> void:

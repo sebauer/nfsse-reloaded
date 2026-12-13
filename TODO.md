@@ -702,8 +702,9 @@ static reading, not checked by emulation or in the game.
   (checked by rays). MRX7 tyres stuck out of its inward-curving flanks: moved inboard (`TYRE_INSET`, front 1.2 cm,
   rear 3.5 cm).
 - [x] Skid marks: continuous strips under the drawn tyres (were dashed quads at the tick position, up to a tick
-  ahead of the drawn car). Open: pieces of 0.4 m show faint seams where they overlap on crests. (Steered front
-  wheels need no contact offset: the contact patch stays at the wheel centre.)
+  ahead of the drawn car). (Steered front wheels need no contact offset: the contact patch stays at the wheel
+  centre.) The seams of the overlapping 0.4 m pieces on crests are gone since 2026-12-12 (shared vertices, see
+  "Modern skid marks").
 - [x] Car shadow meets the tyres (sun shadow bias / normal bias / splits tuned, `SUN_SHADOW_*` in `scene_light.gd`).
 - [x] Soft shadows (the author, 2026-12-03; game panel "Soft shadows" + softness slider, default on, off = old values
   exactly): High filter, blur 1.5, sun angle 0.02° (PCSS), `SUN_SOFT_*` in `scene_light.gd`. Open: Godot's directional PCSS
@@ -738,10 +739,28 @@ static reading, not checked by emulation or in the game.
   Open: at side angles the wall clamp pulls the camera in on narrow roads (the car then leaves the frame's
   centre).
 
-- [ ] Modern skid marks (beyond the strips above): intensity and width from the slide amount (`+0x405/+0x409`)
-  instead of on/off, soft edges and a rubber texture, slow fade over time/distance, decals that follow the road
-  surface (no floating on crests, no seams), surface-dependent look (dark rubber on asphalt, ruts/lighter tracks on
-  gravel), and the overlap seams above.
+- [x] Modern skid marks (2026-12-12, docs/GRAPHICS.md "Skid marks", `verify/skid_marks.gd`): continuous strips with
+  shared vertices in a ring of chunked meshes (no seams), points on the road surface from node row to node row with an
+  extra point on bending rows (no floating chords on crests), depth pull + small normal lift in the shader instead of
+  the 2 cm lift; intensity and width from the slide amount; lit shader with soft edges, procedural rubber streaks and
+  tread lines; slow fade over time and a fade-out of the oldest pages before the ring reuses them; dark rubber on
+  asphalt, lighter brownish ruts on gravel, grey-bluish pressed tracks on AL3's snow shoulder (AL3's lanes are plain
+  asphalt). Open (the owner): tuning by eye in a race, at night and with the full field; gravel look only checked by
+  assertions; the car's shadow on the marks not looked at.
+  2026-12-13: the look is per wheel, from the texture of the TRI terrain strip under each contact point (class from
+  its average colour plus an override table, `track_surfaces.gd`), no longer the game's whole-car surface value (a car
+  half on the shoulder left ruts with its road wheels too); it switches exactly at the strip edge. Open: the owner's
+  look at the classes (`verify/skid_marks.gd --classes`), e.g. TR5's orange road counts as dirt.
+  2026-12-13: off the road the marks lie on the terrain strip under the wheel (its height and normal, blended in from
+  the road surface past the verge, a point where the terrain bends; they sank into AL3's rising snow and cut off into
+  TR3's shoulder), the air check against the same ground; TR3 takes the road edge from the verge lines (its grey gravel
+  shoulders counted as asphalt by colour), `SkidMarks.VERGE_TRACKS`.
+- [ ] Dirt marks whenever a wheel drives through dirt (the owner, 2026-12-13): today gravel / dirt marks are only drawn
+  under the game's skid condition; in reality every wheel rolling through dirt leaves a track, and carries the dirt
+  onto the road when it comes back (the dust carry-over of the skid marks, `DIRT_TO_ASPHALT`). Caveat (the owner): the
+  look must follow what is visibly there, not the physics surface: TR1's edge is gravel by the physics but looks like
+  asphalt (a dirty road edge), so dirt tracks would be wrong there (use the visible class, `TrackSurfaces`, and the
+  `VERGE_TRACKS` rule where the textures do not tell).
 
 - [ ] Wrong shadows of upright sprites (the author, 2026-12-07): sign boards over the road (frequent on CY, motorway
   signs) cast strange shadows, as seemingly all upright sprites do; the shadows of the overpass guard rails lie on the
