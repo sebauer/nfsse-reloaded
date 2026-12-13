@@ -1351,7 +1351,7 @@ func _build_cockpit() -> void:
 	pause_box = Control.new(); pause_box.name = "pause_box"; pause_box.visible = false   # over the HUD (also with F8 off)
 	pause_box.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT); pause_box.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	pause_box.texture_filter = GameHud.ART_FILTER
-	pause_box.draw.connect(func() -> void: game_hud.draw_pause(pause_box))
+	pause_box.draw.connect(func() -> void: game_hud.draw_pause(pause_box))   # drawn natively (hud.gd)
 	pause_box.resized.connect(pause_box.queue_redraw)
 	cl.add_child(pause_box)
 	mirror_vp = SubViewport.new(); mirror_vp.size = Vector2i(8, 8)
