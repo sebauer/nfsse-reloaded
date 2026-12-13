@@ -1008,7 +1008,22 @@ texture, the rubber pattern is procedural).
   The drawn road strips match these rows within 1.4 cm for 90 % of the lane vertices (AL1; 3 cm for 99 %; CL1
   < 1 cm). No fixed lift any more (was 2 cm): the shader lifts the mark by `NORMAL_LIFT` and pulls it towards the
   camera along the view ray by `PULL_BASE + PULL_PER_M × distance` (same screen position, nearer depth: no
-  z-fighting, no visible floating). A contact point more than `AIR_GAP` above the surface marks nothing (in the air).
+  z-fighting, no visible floating). A contact point more than `AIR_GAP` above the ground (the road surface, off the
+  road the terrain, below) marks nothing (in the air).
+- **Off the road** (`SkidMarks.ground_at`): beyond the verge the virtual road surface goes on straight, but the terrain
+  model there rises or falls away from it (AL3 21 … 23: +4 cm at 8 m, +10 cm at 12 m; TR3 24 … 28 left: +20 cm at
+  12 m), so the marks sank into AL3's snow and cut off into TR3's shoulder. There the point's height and normal come
+  from the TRI terrain strip under the wheel (the same `TrackSurfaces` search that finds the look, which now also
+  returns the triangle's height and normal; a transparent strip or no strip: the road surface as before). Within the
+  verge lines nothing changes. Road and terrain meet within ~1.5 cm at the verge line (TR3), not exactly, so the height
+  is blended from the road surface to the terrain over `TERRAIN_BLEND` past the verge line (smoothstep; no step, the
+  check: ≤ 4 mm per 2 cm across the boundary). Off the road the frame's move is probed every `TERRAIN_SEG` and a point
+  is committed where the chord from the last point would leave the probed ground by more than `TERRAIN_TOL` (where the
+  terrain bends: triangle edges, the node rows); the strip's vertices near or beyond the verge (`DRAPE_MARGIN` more
+  than half the tyre width inside it) are put on the ground under them, so a strip lying across a bend or across the
+  blend does not leave it. Checked: vertices and chord midpoints within 1 cm of the terrain (AL3 6 … 12 m right,
+  TR3 8 … 12 m left; worst ~6 mm in TR3's blend). The air check measures against the same ground: a wheel whose
+  contact point (on the physics' road plane) is under rising terrain, or just above it, still marks.
 - **Breaks:** a wheel moving more than `PIECE_MAX` in one frame (reset, teleport) starts a new strip; `end(car)` (a
   car's reset, restart, new body, removal) ends that car's strips and keeps the marks; `set_road()` (a new track)
   clears everything. A strip tapers in over its first and out over its last segment.
@@ -1077,6 +1092,11 @@ texture, the rubber pattern is procedural).
   roof, strip 0 in the tunnel node modes, lies over the road). No texture reads per frame. Fallback (no glb, a fully
   transparent texture, beyond the terrain, a strip the game does not draw): within the verge rubber, beyond it the
   node's shoulder surface of that side (0 rubber, else dirt).
+- **Edge from the verge lines** (`SkidMarks.VERGE_TRACKS`, now only `TR3`): on tracks whose textures do not show where
+  the road ends (TR3: grey stony gravel shoulders, by colour rubber like the asphalt), a wheel beyond the virtual
+  road's verge lines (`TrackRoad.verge_l` / `verge_r` per node, interpolated along the segment: the yellow lines of
+  the debug view) is on dirt, within them on asphalt, whatever the texture class; snow and the fallback (a
+  transparent strip, no strip) keep priority. The transitions and the carry-over apply at these edges as at any other.
 - **Classification** (`TrackSurfaces.classify`, per texture at load): the average colour (sRGB) of its opaque pixels
   (alpha > 0.5, at most ~4096 samples), as HSV: darker than `DARK_V` → rubber (tunnels, shadowed walls); at least
   `SNOW_V` bright with a saturation of `SNOW_S_MIN` … `SNOW_S_MAX` and no warm hue (`WARM_HUE`) → snow (snow
@@ -1098,7 +1118,8 @@ texture, the rubber pattern is procedural).
   the page `WRAP_AHEAD` places ahead starts fading out over `WRAP_FADE_S` (instance uniform `kill_t0`), so the oldest
   marks fade instead of vanishing. Cost (`verify/skid_marks.gd`, 8 cars × 4 wheels marking): about 0.4 … 0.6 ms per
   frame for draw (with the look lookup) + rebuild (2026-12-13 on the PC: 0.5 … 0.6 ms with the transitions, the
-  version before them 0.6 ms in the same session).
+  version before them 0.6 ms in the same session; with the terrain following 0.6 … 0.7 ms, against 0.54 ms just before
+  it: in that test a few wheels slide over AL1's left verge and now probe the terrain).
 
 | knob | default | what |
 |---|---|---|
@@ -1106,7 +1127,12 @@ texture, the rubber pattern is procedural).
 | `SEG_MIN` | 0.05 m | shortest segment committed on a bend |
 | `BEND_DEG` | 0.25° | extra point on a node row where the surface bends more than this |
 | `PIECE_MAX` | 5 m | move per frame that starts a new strip |
-| `AIR_GAP` | 0.25 m | contact point above the surface: in the air, no mark |
+| `AIR_GAP` | 0.25 m | contact point above the ground (road or terrain): in the air, no mark |
+| `TERRAIN_BLEND` | 0.5 m | past the verge line: the ground goes from the road surface to the terrain |
+| `TERRAIN_SEG` | 0.2 m | ground probe step off the road (steady look) |
+| `TERRAIN_TOL` | 3 mm | a chord may leave the probed ground by this before a point is committed |
+| `DRAPE_MARGIN` | 0.05 m | vertices put on the ground from half the tyre width + this inside the verge |
+| `VERGE_TRACKS` | `["TR3"]` | tracks whose road edge comes from the verge lines, not the texture class |
 | `SLIDE_MIN` / `SLIDE_FULL` | 60 / 150 | slide amount of the faintest / darkest mark |
 | `INTENSITY_MIN` | 0.6 | opacity factor at `SLIDE_MIN` |
 | `WIDTH_MIN` | 0.75 | width factor (× tyre width) at `SLIDE_MIN` |
@@ -1134,7 +1160,8 @@ texture, the rubber pattern is procedural).
 | `TrackSurfaces.DIRT_S` / `DIRT_HUE` | 0.30 / 15 … 160° | dirt: saturated orange … green |
 | `TrackSurfaces.OVERRIDES` | 24 textures | track → texture → class where the rule is wrong |
 
-Check: `verify/skid_marks.gd --check` (crest, gravel, snow, per wheel, transitions, oscillation, breaks, ring wrap;
+Check: `verify/skid_marks.gd --check` (crest, gravel, snow, per wheel, transitions, oscillation, terrain, TR3 verge
+lines, breaks, ring wrap;
 see verify/README.md). Open: tuning by
 eye in a race, at night and with the full field; the look of gravel marks was not checked on screen (assertions only);
 a skid condition that drops for a single tick splits a strip (a short tapered gap); the car's shadow on the marks

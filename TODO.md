@@ -730,6 +730,16 @@ static reading, not checked by emulation or in the game.
   its average colour plus an override table, `track_surfaces.gd`), no longer the game's whole-car surface value (a car
   half on the shoulder left ruts with its road wheels too); it switches exactly at the strip edge. Open: the owner's
   look at the classes (`verify/skid_marks.gd --classes`), e.g. TR5's orange road counts as dirt.
+  2026-12-13: off the road the marks lie on the terrain strip under the wheel (its height and normal, blended in from
+  the road surface past the verge, a point where the terrain bends; they sank into AL3's rising snow and cut off into
+  TR3's shoulder), the air check against the same ground; TR3 takes the road edge from the verge lines (its grey gravel
+  shoulders counted as asphalt by colour), `SkidMarks.VERGE_TRACKS`.
+- [ ] Dirt marks whenever a wheel drives through dirt (the owner, 2026-12-13): today gravel / dirt marks are only drawn
+  under the game's skid condition; in reality every wheel rolling through dirt leaves a track, and carries the dirt
+  onto the road when it comes back (the dust carry-over of the skid marks, `DIRT_TO_ASPHALT`). Caveat (the owner): the
+  look must follow what is visibly there, not the physics surface: TR1's edge is gravel by the physics but looks like
+  asphalt (a dirty road edge), so dirt tracks would be wrong there (use the visible class, `TrackSurfaces`, and the
+  `VERGE_TRACKS` rule where the textures do not tell).
 
 - [ ] Wrong shadows of upright sprites (the author, 2026-12-07): sign boards over the road (frequent on CY, motorway
   signs) cast strange shadows, as seemingly all upright sprites do; the shadows of the overpass guard rails lie on the

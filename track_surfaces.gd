@@ -183,6 +183,14 @@ static func classify(c: Color) -> int:
 ## The class of the strip under point `p` (Reloaded axes, on the road surface) on segment `seg`: RUBBER / DIRT / SNOW,
 ## CLEAR (a transparent texture) or -1 (no strip there: beyond the terrain, or a strip the game does not draw).
 func kind_at(seg: int, p: Vector3) -> int:
+	return lookup(seg, p)
+
+## As kind_at, and where a strip is found (result >= 0) its surface under `p`: hit_y (height), hit_n (the triangle's
+## normal, upwards) and hit_strip (0 ... 9, from the left edge). One search for the look and the ground of a mark.
+var hit_y := 0.0
+var hit_n := Vector3.UP
+var hit_strip := -1
+func lookup(seg: int, p: Vector3) -> int:
 	var c0 := posmod(seg, chunks * 4) >> 2 if closed else clampi(seg, 0, chunks * 4 - 1) >> 2
 	var k := _in_chunk(c0, p)
 	if k >= 0: return k
@@ -205,7 +213,12 @@ func _in_chunk(c: int, p: Vector3) -> int:
 			var w2 := ((e.z - a.z) * (p.x - e.x) + (a.x - e.x) * (p.z - e.z)) / den
 			var w3 := 1.0 - w1 - w2
 			if w1 < -1e-6 or w2 < -1e-6 or w3 < -1e-6: continue
-			if absf(w1 * a.y + w2 * b.y + w3 * e.y - p.y) <= HEIGHT_TOL: return kinds[i]
+			var y := w1 * a.y + w2 * b.y + w3 * e.y
+			if absf(y - p.y) <= HEIGHT_TOL:
+				hit_y = y; hit_strip = s
+				hit_n = (b - a).cross(e - a).normalized()
+				if hit_n.y < 0.0: hit_n = -hit_n
+				return kinds[i]
 	return -1
 
 ## "texture -> class" lines of this track, sorted (verify/skid_marks.gd --classes).

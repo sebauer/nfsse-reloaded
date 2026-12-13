@@ -8,6 +8,8 @@
 ## the tyre every frame; a point is committed (a new head starts there) after SEG_LEN, on the node row where the road
 ## bends (BEND_DEG: crests, dips, banks) and every BLEND_SEG while the look is changing. Points lie on the road surface
 ## (surface_at: straight from node row to node row, as the track model's road strips), so the strip hugs the road;
+## beyond the verge on the terrain strip under the wheel (TrackSurfaces.lookup: its height and normal), blended from
+## the road surface over TERRAIN_BLEND (ground_at), with a point wherever a chord would leave the terrain (TERRAIN_TOL);
 ## instead of the old fixed 2 cm lift the shader lifts by NORMAL_LIFT and pulls the mark towards the camera along the
 ## view ray (PULL_BASE + PULL_PER_M × distance: no z-fighting, no visible floating, the screen position does not change).
 ##
@@ -19,6 +21,8 @@
 ## strip there (TrackSurfaces: rubber, dirt, snow), not the game's whole-car surface value (CarModel.surface, which the
 ## physics, the tyre sound and the rumble keep). Without a glb, on a transparent strip or beyond the terrain the
 ## wheel's side of the road decides (within the verge rubber, beyond it the node's shoulder surface: 0 rubber, else dirt).
+## On VERGE_TRACKS the verge lines decide instead of the texture class (beyond them dirt, within them rubber; snow and
+## the fallback keep priority).
 ## The look does not switch hard at the ground's edge: per wheel a Carry (what the tyre carries, kept per strip key
 ## across strip breaks) blends the look weights (rubber, dirt, snow) and the rut depth over the distance travelled
 ## since the last ground change, per from -> to pair (ASPHALT_TO_DIRT ... SNOW_TO_DIRT: a cross-fade, then a share of
@@ -34,7 +38,11 @@ const SEG_LEN := 0.5            # m, longest committed segment of a strip (at mo
 const SEG_MIN := 0.05           # m, shortest segment committed for a bend
 const BEND_DEG := 0.25          # an extra point on a node row where the road surface bends by more than this
 const PIECE_MAX := 5.0          # m a wheel may move in one frame; more (reset, teleport) starts a new strip
-const AIR_GAP := 0.25           # m the drawn contact point may be above the road surface; higher = in the air, no mark
+const AIR_GAP := 0.25           # m the drawn contact point may be above the ground (ground_at); higher = in the air, no mark
+const TERRAIN_BLEND := 0.5      # m beyond the verge over which the mark's ground goes from the road surface to the terrain
+const TERRAIN_SEG := 0.2        # m, ground probe step while a wheel marks beyond the verge
+const TERRAIN_TOL := 0.003      # m a chord may leave the probed ground before a point is committed where it bends
+const DRAPE_MARGIN := 0.05      # m: a point this much more than half the tyre width inside the verge drapes its vertices
 const BOX_X := 0.95             # the box placeholder's wheel positions (no car model)
 const BOX_Z := 1.3
 # --- intensity and width from the slide amount (car_model.gd slide_f / slide_r, +0x405 / +0x409) ---
@@ -96,6 +104,9 @@ const LOOK_W := [Vector3(1, 0, 0), Vector3(0, 1, 0), Vector3(0, 0, 1)]   # look 
 const LOOK_RUT := [0.0, 1.0, 1.0]                  # rut depth per ground
 const BLEND_SEG := 0.1          # m, point spacing (and ground probe step) while a wheel's look is changing
 const BLEND_STEPS_MAX := 64     # most probes per wheel and frame
+## Tracks whose texture classes do not show where the road ends (TR3: grey gravel shoulders look like asphalt to the
+## colour rule): beyond the verge lines (TrackRoad.verge_l / verge_r, the yellow debug lines) dirt, within them rubber.
+const VERGE_TRACKS := ["TR3"]
 
 const SHADER := """
 shader_type spatial;
@@ -201,6 +212,9 @@ class Strip:
 	var head_v := 0.0                    # metres along the strip at the head
 	var head_n := Vector3.UP             # the road normal at the head
 	var seg := -1                        # road segment of the head
+	var head_off := false                # the head is beyond the verge (on the terrain or blending into it)
+	var drape := false                   # the head is near or beyond the verge: its vertices are put on the ground
+	var pts := PackedVector3Array()      # ground probes since the last committed point (chord test off the road)
 
 ## What a wheel's tyre carries: the look weights and the rut depth on its way from one ground to the next. Kept per
 ## strip key across strip breaks (a skid that stops, a wheel in the air); end(), clear() and a teleport drop it.
@@ -222,6 +236,7 @@ var live := {}                           # car key + "/" + wheel key -> Strip
 var carry := {}                          # car key + "/" + wheel key -> Carry
 var road: TrackRoad = null               # set_road: the surface under the points (surface_at)
 var surfaces: TrackSurfaces = null       # set_road: the look under each wheel (null: no glb, the verge decides)
+var verge_rule := false                  # set_road: the track is in VERGE_TRACKS
 var clock := 0.0                         # s, the marks' own time (birth times, fades)
 var mat := ShaderMaterial.new()
 var _flush_pending := false
@@ -265,6 +280,7 @@ func clear() -> void:
 func set_road(r: TrackRoad) -> void:
 	road = r
 	surfaces = TrackSurfaces.for_road(r)
+	verge_rule = r != null and VERGE_TRACKS.has(r.track_name.to_upper())
 	clear()
 
 ## Ends the live strips of car `car_key` (its reset or restart, a new body) and drops what its tyres carry: the marks
@@ -275,23 +291,57 @@ func end(car_key: String) -> void:
 	for k in carry.keys():
 		if (k as String).begins_with(car_key + "/"): carry.erase(k)
 
-## The look of a mark at point `p` on the road surface of segment `seg`, `lat` m right of the node line (surface_at):
-## the class of the terrain strip under it (TrackSurfaces); fallback (no glb, a transparent strip, beyond the
+## The look of a mark at point `p` on the road surface of segment `seg`, `lat` m right of the node line, `u` along
+## the segment (surface_at): the class of the terrain strip under it (TrackSurfaces); on VERGE_TRACKS the verge lines
+## instead (beyond them dirt, within rubber; snow keeps its class); fallback (no glb, a transparent strip, beyond the
 ## terrain): within the verge rubber, beyond it the shoulder surface of that side (0 rubber, else dirt).
-func kind_at(seg: int, p: Vector3, lat: float) -> int:
+func kind_at(seg: int, p: Vector3, lat: float, u := 0.0) -> int:
 	if road == null or seg < 0: return KIND_ASPHALT
-	if surfaces != null:
-		var k := surfaces.kind_at(seg, p)
-		if k >= 0 and k != TrackSurfaces.CLEAR: return k
+	return _kind(seg, lat, u, surfaces.lookup(seg, p) if surfaces != null else -1)
+
+## The look from the class `k` found under the point (TrackSurfaces.lookup; -1 none), see kind_at.
+func _kind(seg: int, lat: float, u: float, k: int) -> int:
 	var n := road.node(seg)
+	if k >= 0 and k != TrackSurfaces.CLEAR:
+		if not verge_rule or k == TrackSurfaces.SNOW: return k
+		var n1 := road.node(seg + 1)
+		if lat < -lerpf(road.verge_l[n], road.verge_l[n1], u) or lat > lerpf(road.verge_r[n], road.verge_r[n1], u):
+			return KIND_GRAVEL
+		return KIND_ASPHALT
 	if lat < -road.verge_l[n]: return KIND_GRAVEL if road.surface_l[n] != 0 else KIND_ASPHALT
 	if lat > road.verge_r[n]: return KIND_GRAVEL if road.surface_r[n] != 0 else KIND_ASPHALT
 	return KIND_ASPHALT
 
+## The ground of a mark at (x, z), searched from segment `seg`: [segment, point, normal, u, lateral, look, off,
+## beyond] (surface_at's five, the look of kind_at, the terrain's share 0 ... 1, m past the verge line or -INF without
+## terrain). Within the verge the road surface (surface_at); beyond it the terrain strip under the point
+## (TrackSurfaces.lookup, not a transparent one): its height and normal, blended in from the road surface over
+## TERRAIN_BLEND past the verge line, so the strip has no step where the road strips and the terrain do not meet
+## exactly. No terrain found: the road surface, as on the road.
+func ground_at(seg: int, x: float, z: float) -> Array:
+	var sf := surface_at(seg, x, z)
+	var sg: int = sf[0]; var u: float = sf[3]; var l: float = sf[4]
+	var k := -1; var off := 0.0; var beyond := -INF
+	if surfaces != null:
+		k = surfaces.lookup(sg, sf[1])
+		if k >= 0 and k != TrackSurfaces.CLEAR:
+			var n0 := road.node(sg); var n1 := road.node(sg + 1)
+			beyond = maxf(l - lerpf(road.verge_r[n0], road.verge_r[n1], u), -l - lerpf(road.verge_l[n0], road.verge_l[n1], u))
+			if beyond > 0.0:
+				off = smoothstep(0.0, TERRAIN_BLEND, beyond)
+				var p: Vector3 = sf[1]
+				p.y = lerpf(p.y, surfaces.hit_y, off)
+				sf[1] = p
+				sf[2] = (sf[2] as Vector3).lerp(surfaces.hit_n, off).normalized()
+	sf.append(_kind(sg, l, u, k))
+	sf.append(off); sf.append(beyond)
+	return sf
+
 ## The marks of one car this frame: `t` its drawn body's transform, `mesh` its CarMesh (null: the box's axles),
 ## `skid_f` / `skid_r` the axles marking (CarModel, the game's condition), `slide_f` / `slide_r` their slide amounts
 ## (CarModel, 60 ... 150 while marking), `segment` CarModel.segment (-1: unknown; then the body's own plane is used
-## and the ground is asphalt). The ground is per wheel (kind_at), the look blends from it per wheel (Carry, PAIR).
+## and the ground is asphalt). The ground is per wheel (ground_at: the road surface, beyond the verge the terrain; its
+## look kind_at), the look blends from it per wheel (Carry, PAIR).
 ## Called after the body is placed.
 func draw(car_key: String, t: Transform3D, mesh: CarMesh, skid_f: bool, skid_r: bool, slide_f := SLIDE_FULL,
 		slide_r := SLIDE_FULL, segment := -1) -> void:
@@ -307,22 +357,22 @@ func draw(car_key: String, t: Transform3D, mesh: CarMesh, skid_f: bool, skid_r: 
 			continue
 		var n := body_n
 		var seg := segment
-		var lat := 0.0
+		var kind := KIND_ASPHALT
+		var off := 0.0; var drape := false
 		if road != null and segment >= 0:
-			var sf := surface_at(s.seg if s != null and s.seg >= 0 else segment, p.x, p.z)
-			if p.y - (sf[1] as Vector3).y > AIR_GAP:     # in the air: no mark
+			var g := ground_at(s.seg if s != null and s.seg >= 0 else segment, p.x, p.z)
+			if p.y - (g[1] as Vector3).y > AIR_GAP:      # in the air (above the road or the terrain): no mark
 				if s != null: _finish(s); live.erase(key)
 				_roll(key, p)
 				continue
-			seg = sf[0]; p = sf[1]; n = sf[2]; lat = sf[4]
-		var kind := kind_at(seg, p, lat)
+			seg = g[0]; p = g[1]; n = g[2]; kind = g[5]; off = g[6]; drape = float(g[7]) > -0.5 * tyre_w - DRAPE_MARGIN
 		var target := clampf(((slide_f if w[1] else slide_r) - SLIDE_MIN) / (SLIDE_FULL - SLIDE_MIN), 0.0, 1.0)
 		var fwd := t.basis.z.normalized()
 		if s != null and s.head_pos.distance_to(p) > PIECE_MAX:   # a reset or teleport: a new strip
 			_finish(s); s = null
 		if s == null:
 			s = Strip.new(); s.c = _carry(key, p, kind); s.k = target; s.kind = kind; s.last = p; s.last_n = n
-			s.head_pos = p; s.seg = seg; s.t = clock
+			s.head_pos = p; s.seg = seg; s.t = clock; s.head_off = off > 0.0; s.drape = drape
 			live[key] = s
 			_open(s, p, n, fwd, tyre_w, false)
 			continue
@@ -334,32 +384,44 @@ func draw(car_key: String, t: Transform3D, mesh: CarMesh, skid_f: bool, skid_r: 
 		var prev_seg := s.seg
 		s.seg = seg; s.t = clock
 		var c := s.c
-		if kind == c.ground and c.d >= c.end:
-			# the look is steady: one step to the tyre (and a point on a bending node row on the way); the head's look
-			# is already the ground's
+		var terrain := off > 0.0 or s.head_off or not s.pts.is_empty()
+		if kind == c.ground and c.d >= c.end and not terrain:
+			# the look is steady on the road: one step to the tyre (and a point on a bending node row on the way); the
+			# head's look is already the ground's
 			if road != null and prev_seg >= 0 and seg != prev_seg: _cross(s, prev_seg, seg, p, n, fwd, tyre_w, false)
 			c.pos = p
+			s.drape = drape
 			_step(s, p, n, fwd, tyre_w, false, false)
+			if drape: _drape(s.page, s.head, s.seg)
 			continue
 		if road == null or prev_seg < 0:
 			_carry_to(c, p, kind); s.kind = kind
 			_step(s, p, n, fwd, tyre_w)
 			continue
-		# the look is changing (or the ground under the tyre did): probe the ground every BLEND_SEG along the move and
-		# commit a point at each probe, so the blend is drawn smoothly and starts where the wheel reaches the new ground
+		# the look is changing (or the ground under the tyre did), or the wheel is off the road: probe the ground every
+		# BLEND_SEG (TERRAIN_SEG) along the move. While the look changes a point is committed at each probe, so the
+		# blend is drawn smoothly and starts where the wheel reaches the new ground; on the terrain a point is committed
+		# where the chord from the last point would leave the probed ground by more than TERRAIN_TOL (where it bends)
 		var from := s.head_pos
-		var steps := clampi(ceili(Vector2(p.x - from.x, p.z - from.z).length() / BLEND_SEG), 1, BLEND_STEPS_MAX)
+		var step_len := BLEND_SEG if kind != c.ground or c.d < c.end else TERRAIN_SEG
+		var steps := clampi(ceili(Vector2(p.x - from.x, p.z - from.z).length() / step_len), 1, BLEND_STEPS_MAX)
 		var cs := prev_seg
 		for i in range(1, steps + 1):
-			var q := p; var qn := n; var qs := seg; var qk := kind
+			var q := p; var qn := n; var qs := seg; var qk := kind; var qo := off; var qd := drape
 			if i < steps:
 				var x := from.lerp(p, float(i) / steps)
-				var sf := surface_at(cs, x.x, x.z)
-				qs = sf[0]; q = sf[1]; qn = sf[2]; qk = kind_at(qs, q, sf[4])
+				var g := ground_at(cs, x.x, x.z)
+				qs = g[0]; q = g[1]; qn = g[2]; qk = g[5]; qo = g[6]; qd = float(g[7]) > -0.5 * tyre_w - DRAPE_MARGIN
 			if qs != cs: _cross(s, cs, qs, q, qn, fwd, tyre_w, true)
 			cs = qs
+			var changing := qk != c.ground or c.d < c.end
+			if not changing and not s.pts.is_empty() and _leaves(s, q):
+				_step(s, s.head_pos, s.head_n, fwd, tyre_w, true)    # the chord would leave the ground: a point here
 			_carry_to(c, q, qk); s.kind = qk
-			_step(s, q, qn, fwd, tyre_w, true)
+			s.head_off = qo > 0.0; s.drape = qd
+			_step(s, q, qn, fwd, tyre_w, changing)
+			if s.last != q and (s.head_off or not s.pts.is_empty()): s.pts.append(q)
+		if s.drape: _drape(s.page, s.head, s.seg)
 	_request_flush()
 
 ## The Carry of wheel `key` as it starts a strip at `p` on ground `kind`: the kept one, moved on by the distance rolled
@@ -414,6 +476,18 @@ func _blend(c: Carry) -> void:
 	if pr.y > 0.0: f += pr.y * (1.0 - smoothstep(0.0, pr.z, c.d))
 	c.w = tw + (c.w0 - tw) * f; c.r = tr + (c.r0 - tr) * (1.0 - x)
 
+## Whether the chord from strip `s`'s last committed point to `q` leaves the ground probed since that point (s.pts)
+## by more than TERRAIN_TOL (the terrain bends in between).
+func _leaves(s: Strip, q: Vector3) -> bool:
+	var a := s.last
+	var d := Vector2(q.x - a.x, q.z - a.z)
+	var l2 := d.length_squared()
+	if l2 < 1e-8: return false
+	for r in s.pts:
+		var t := clampf(Vector2(r.x - a.x, r.z - a.z).dot(d) / l2, 0.0, 1.0)
+		if absf(r.y - lerpf(a.y, q.y, t)) > TERRAIN_TOL: return true
+	return false
+
 ## The strip's head moved from segment `a` to `b` (neighbours): where the road surface bends there by more than
 ## BEND_DEG, a point is committed on the node row between them (the kink of the road), so no chord cuts through a
 ## crest or hangs over a dip.
@@ -428,9 +502,9 @@ func _cross(s: Strip, a: int, b: int, p: Vector3, n: Vector3, fwd: Vector3, tyre
 	var tau := -rv.cross(w) / den
 	if tau <= 0.0 or tau >= 1.0: return
 	var q := s.head_pos.lerp(p, tau)
-	var sf := surface_at(nb, q.x, q.z)
-	q.y = (sf[1] as Vector3).y
-	var kind := kind_at(sf[0], sf[1], sf[4]) if probe else s.kind   # probe: the look is changing, the ground may too
+	var g := ground_at(nb, q.x, q.z)
+	q.y = (g[1] as Vector3).y
+	var kind: int = g[5] if probe else s.kind   # probe: the look is changing, the ground may too
 	_carry_to(s.c, q, kind); s.kind = kind
 	_step(s, q, (s.head_n + n).normalized(), fwd, tyre_w, true)
 
@@ -471,11 +545,12 @@ func _step(s: Strip, p: Vector3, n: Vector3, fwd: Vector3, tyre_w: float, force 
 	_set_pair(s.page, s.head, p, n, dir, tyre_w, s, v, true, look)
 	s.head_pos = p; s.head_v = v; s.head_n = n
 	if l >= SEG_LEN or (force and l >= SEG_MIN):
-		s.last = p; s.last_n = n; s.last_v = v
+		s.last = p; s.last_n = n; s.last_v = v; s.pts.clear()
 		var pg := pages[cur]
 		if pg.nv + 2 > PAGE_VERTS or pg.ni + 6 > pg.idx.size():
 			_next_page(); _open(s, p, n, dir, tyre_w, true)
 			return
+		if s.drape: _drape(s.page, s.head, s.seg)      # the head pair stays here as the committed point
 		var h := pg.nv
 		_set_pair(cur, h, p, n, dir, tyre_w, s, v)
 		pg.nv += 2
@@ -490,9 +565,11 @@ func _open(s: Strip, p: Vector3, n: Vector3, dir: Vector3, tyre_w: float, cont: 
 		_next_page(); pg = pages[cur]
 	var v := s.last_v if cont else 0.0
 	if not cont: s.last_v = 0.0
+	s.pts.clear()
 	var a := pg.nv
 	_set_pair(cur, a, p, n, dir, tyre_w, s, v, cont)
 	_set_pair(cur, a + 2, p, n, dir, tyre_w, s, v)
+	if s.drape: _drape(cur, a, s.seg); _drape(cur, a + 2, s.seg)
 	s.head_pos = p; s.head_v = v; s.head_n = n
 	pg.nv += 4
 	_quad(pg, a, a + 2)
@@ -525,6 +602,16 @@ func _set_pair(page: int, i: int, p: Vector3, n: Vector3, dir: Vector3, tyre_w: 
 			pg.cus[q * 4 + 1] = float(kind); pg.cus[q * 4 + 3] = 0.0
 			pg.look[q * 4] = lw.x; pg.look[q * 4 + 1] = lw.y; pg.look[q * 4 + 2] = lw.z; pg.look[q * 4 + 3] = lr
 	pg.dirty = true
+
+## The left and right vertex at `i` in page `page` put on the ground under them where that is (blending into) the
+## terrain (ground_at, searched from segment `seg`): across a bending terrain or the verge blend the strip's plane
+## would leave it. On the road surface they stay as placed.
+func _drape(page: int, i: int, seg: int) -> void:
+	var pg := pages[page]
+	for j in 2:
+		var v := pg.pos[i + j]
+		var g := ground_at(seg, v.x, v.z)
+		if float(g[6]) > 0.0: v.y = (g[1] as Vector3).y; pg.pos[i + j] = v
 
 ## A strip ends: its head tapers to nothing (the mark fades out over its last segment).
 func _finish(s: Strip) -> void:

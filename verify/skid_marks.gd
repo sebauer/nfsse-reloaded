@@ -20,6 +20,17 @@ extends SceneTree
 #    snow; snow -> asphalt: the snow behaviour (a slush trace, never dirt, gone sooner than the dirt carry, no rut).
 # 3c. A wheel oscillating along the AL1 shoulder edge (the right wheels crossing it again and again): no jump of the
 #    look weights or the rut between neighbouring points beyond OSC_STEP.
+# 3d. Off the road, on the terrain (SkidMarks.ground_at): AL3 segments 21 ... 24 right with the wheels at 6 ... 12 m
+#    (snow rising away from the road) and TR3 segments 24 ... 29 left at 8 ... 12 m (the gravel shoulder rising to the
+#    rock), plus a car sliding from the road out there: every vertex and every chord midpoint within 1 cm of the ground
+#    under it (beyond the verge's blend: the terrain strip's own triangles, TrackSurfaces.lookup; within the verge the
+#    road surface), the ground profile across the road / terrain boundary without a step (no change of more than
+#    STEP_MAX between lateral neighbours 2 cm apart), the look there (AL3: snow); a wheel whose contact point is under
+#    the rising terrain or just above it (but more than AIR_GAP above the road surface's extension) still marks, its
+#    head on the terrain; a wheel 1 m above the terrain marks nothing.
+# 3e. TR3 (SkidMarks.VERGE_TRACKS): beyond the verge lines dirt, within them asphalt (segments 24 ... 28, both sides,
+#    0.3 m either side of the line), although the colour class there is rubber; a car sliding over the left verge
+#    leaves asphalt and dirt marks, every point with the ground under it.
 # 4. Strip breaks: a jump of more than PIECE_MAX starts a new strip, a wheel in the air (AIR_GAP) marks nothing,
 #    end(car) ends only that car's strips.
 # 5. Ring wrap: 8 cars × 4 wheels marking for 1500 frames at 48 m/s (more than twice the capacity): the ring wraps,
@@ -37,6 +48,8 @@ var main: Node
 var shot := ""
 var done := false
 const OSC_STEP := 0.3            # largest change of a look weight / the rut between neighbouring points (3c)
+const GROUND_TOL := 0.01         # m, vertices and chord midpoints off the ground (3d)
+const STEP_MAX := 0.005          # m, largest height change between lateral ground probes 2 cm apart (3d)
 
 func _initialize() -> void:
 	for a in OS.get_cmdline_user_args():
@@ -56,6 +69,9 @@ func _initialize() -> void:
 	_transition("AL1", SkidMarks.KIND_GRAVEL, SkidMarks.KIND_ASPHALT)
 	_transition("AL3", SkidMarks.KIND_SNOW, SkidMarks.KIND_ASPHALT)
 	_oscillate()
+	_terrain("AL3", 21, 24, 1.0, [7.0, 9.0, 11.0], SkidMarks.KIND_SNOW)
+	_terrain("TR3", 24, 29, -1.0, [9.0, 11.0], -1)
+	_rising(); _verge_rule()
 	_breaks(); _wrap()
 	if check: print("skid_marks: ", "PASS" if ok else "FAIL")
 	quit()
@@ -184,7 +200,7 @@ static func edge_lat(m: SkidMarks, road: TrackRoad, f: float, from: float, to: f
 		var b := body_at(road, f, lat)
 		var o: Vector3 = (b.t as Transform3D).origin
 		var sf := m.surface_at(b.seg, o.x, o.z)
-		if m.kind_at(sf[0], sf[1], sf[4]) == want: return lat
+		if m.kind_at(sf[0], sf[1], sf[4], sf[3]) == want: return lat
 		lat += 0.02
 	return NAN
 
@@ -202,7 +218,7 @@ static func off_look(m: SkidMarks, seg0: int) -> int:
 				var q: Vector3 = c + o
 				var sf := m.surface_at(seg, q.x, q.z)
 				seg = sf[0]
-				if m.kind_at(sf[0], sf[1], sf[4]) == k: hit = true; break
+				if m.kind_at(sf[0], sf[1], sf[4], sf[3]) == k: hit = true; break
 			if not hit: bad += 1
 	return bad
 
@@ -404,6 +420,157 @@ func _oscillate() -> void:
 	_expect(flips >= 8, "the wheels crossed the edge again and again (%d ground changes)" % flips)
 	_expect(worst <= OSC_STEP and worst_r <= OSC_STEP, "no jumps between neighbouring points (weights %.3f, rut %.3f <= %.2f)"
 			% [worst, worst_r, OSC_STEP])
+	_expect(finite(m), "no NaN")
+	m.queue_free()
+
+## Off the road (3d): cars sliding along segments `s0` ... `s1` on side `side` (1 right, -1 left) with their centres
+## at `centres` m from the node line (the wheels ± BOX_X), and one sliding from the road (3 m) out to the last centre;
+## `want` the look expected out there (-1: not checked).
+func _terrain(track: String, s0: int, s1: int, side: float, centres: Array, want: int) -> void:
+	print("%s terrain, segments %d ... %d %s:" % [track, s0, s1, "right" if side > 0.0 else "left"])
+	var road := TrackRoad.load_json("res://tracks/%s/%s_road.json" % [track, track])
+	if road == null: _expect(false, "tracks/%s exported" % track); return
+	var m := _marks(road)
+	var seg_len := (road.pos[s0 + 1] - road.pos[s0]).length()
+	var frames := floori((s1 - s0) * seg_len / 0.8)
+	var far: float = centres[centres.size() - 1]
+	for k in frames:
+		var f := s0 + k * 0.8 / seg_len
+		for ci in centres.size():
+			var b := body_at(road, f, side * float(centres[ci]), 0.12 * sin(k * 0.2 + ci))
+			m.draw("t%d" % ci, b.t, null, true, true, 130.0, 130.0, b.seg)
+		var lat := lerpf(3.0, far, clampf((k - 5) / 25.0, 0.0, 1.0))
+		var bx := body_at(road, f, side * lat, -0.2 * side)
+		m.draw("x", bx.t, null, true, true, 130.0, 130.0, bx.seg)
+		m.clock += 1.0 / 60.0
+	m.flush()
+	_expect(finite(m), "no NaN")
+	var mid := (s0 + s1) / 2
+	var sfc := m.surfaces
+	var cnt := {"terrain": 0, "blend": 0, "road": 0}
+	var worst := {"terrain": 0.0, "blend": 0.0, "road": 0.0}
+	var check := func(v: Vector3) -> void:
+		var g := m.ground_at(mid, v.x, v.z)
+		var off: float = g[6]
+		var dev := absf(v.y - (g[1] as Vector3).y)
+		var what := "road"
+		if off >= 1.0:
+			what = "terrain"
+			var sf := m.surface_at(mid, v.x, v.z)
+			if sfc.lookup(sf[0], sf[1]) >= 0: dev = absf(v.y - sfc.hit_y)
+		elif off > 0.0: what = "blend"
+		worst[what] = maxf(worst[what], dev)
+		cnt[what] += 1
+	for pg in m.pages:
+		for i in pg.nv: check.call(pg.pos[i])
+		for t in pg.ni / 3: check.call((pg.pos[pg.idx[t * 3]] + pg.pos[pg.idx[t * 3 + 1]]) * 0.5)
+	print("    %d vertices; vertices + chord midpoints on the terrain %d, blending %d, on the road %d" %
+			[m.stats().verts, cnt.terrain, cnt.blend, cnt.road])
+	_expect(cnt.terrain > 500, "marks on the terrain (%d probes)" % cnt.terrain)
+	_expect(worst.terrain <= GROUND_TOL and worst.blend <= GROUND_TOL and worst.road <= GROUND_TOL,
+			"vertices and chord midpoints on the ground (worst: terrain %.4f, blend %.4f, road %.4f m)" %
+			[worst.terrain, worst.blend, worst.road])
+	# the ground across the road / terrain boundary: no step
+	var step := 0.0; var gap := 0.0
+	for sg in range(s0, s1):
+		for u in [0.1, 0.5, 0.9]:
+			var n0 := road.node(sg); var n1 := road.node(sg + 1)
+			var vg: float = lerpf(road.verge_r[n0], road.verge_r[n1], u) if side > 0.0 else lerpf(road.verge_l[n0], road.verge_l[n1], u)
+			var prev := NAN
+			var lat := vg - 0.5
+			while lat <= vg + SkidMarks.TERRAIN_BLEND + 0.5:
+				var x := (road.pos[n0] + road.right[n0] * side * lat).lerp(road.pos[n1] + road.right[n1] * side * lat, u)
+				var g := m.ground_at(sg, x.x, x.z)
+				var y := (g[1] as Vector3).y
+				if not is_nan(prev): step = maxf(step, absf(y - prev))
+				prev = y
+				lat += 0.02
+			# how far apart the road surface and the terrain are at the verge line (what the blend bridges)
+			var xv := (road.pos[n0] + road.right[n0] * side * (vg + 0.01)).lerp(road.pos[n1] + road.right[n1] * side * (vg + 0.01), u)
+			var sv := m.surface_at(sg, xv.x, xv.z)
+			if sfc.lookup(sv[0], sv[1]) >= 0: gap = maxf(gap, absf(sfc.hit_y - (sv[1] as Vector3).y))
+	_expect(step <= STEP_MAX, "no step at the road / terrain boundary (largest change %.4f m per 2 cm; road to terrain at the verge up to %.3f m)" % [step, gap])
+	if want >= 0:
+		var outer: SkidMarks.Strip = m.live.get("t%d/%s" % [centres.size() - 1, "fr" if side > 0.0 else "fl"])
+		_expect(outer != null and outer.kind == want, "the outer wheels mark the %s look out there" % ["asphalt", "dirt", "snow"][want])
+	m.queue_free()
+
+## A wheel over rising terrain (3d): TR3 segment 26, the car's left wheels at about 13 m left (the terrain 0.3 m over
+## the road surface's extension): contact under the terrain, just above it (more than AIR_GAP above the road surface),
+## 1 m above it.
+func _rising() -> void:
+	print("TR3 rising terrain:")
+	var road := TrackRoad.load_json("res://tracks/TR3/TR3_road.json")
+	var m := _marks(road)
+	var b := body_at(road, 26.3, -12.25)
+	var tr: Transform3D = b.t
+	var rise := -INF; var over := -INF
+	for w in SkidMarks.wheels(null):
+		if (w[0] as String)[1] != "l": continue
+		var c: Vector3 = tr * (w[2] as Vector3)
+		var sf := m.surface_at(b.seg, c.x, c.z)
+		if m.surfaces.lookup(sf[0], sf[1]) < 0: continue
+		rise = maxf(rise, m.surfaces.hit_y - c.y)
+		over = maxf(over, m.surfaces.hit_y - (sf[1] as Vector3).y)
+	print("    terrain up to %.3f m over the body's contact points, %.3f m over the road surface's extension" % [rise, over])
+	_expect(over > SkidMarks.AIR_GAP, "the terrain rises more than AIR_GAP over the road surface's extension")
+	var cases := [["under the terrain", 0.0, true], ["5 cm above the terrain", rise + 0.05, true],
+			["1 m above the terrain", rise + 1.0, false]]
+	for ci in cases.size():
+		var cs: Array = cases[ci]
+		var t2 := tr; t2.origin.y += float(cs[1])
+		var key := "r%d" % ci
+		for k in 3:
+			var t3 := t2; t3.origin += t2.basis.z * (0.3 * k)
+			m.clock += 1.0 / 60.0
+			m.draw(key, t3, null, true, true, 130.0, 130.0, b.seg)
+		var lv := m.live.has(key + "/fl") and m.live.has(key + "/rl")
+		var on := true
+		if lv:
+			for wk in ["fl", "rl"]:
+				var s: SkidMarks.Strip = m.live[key + "/" + wk]
+				var sf := m.surface_at(s.seg, s.head_pos.x, s.head_pos.z)
+				on = on and m.surfaces.lookup(sf[0], sf[1]) >= 0 and absf(s.head_pos.y - m.surfaces.hit_y) <= GROUND_TOL
+		if cs[2]: _expect(lv and on, "contact %s: the left wheels mark, on the terrain" % cs[0])
+		else: _expect(not lv, "contact %s: no mark" % cs[0])
+	m.queue_free()
+
+## TR3's verge lines (3e).
+func _verge_rule() -> void:
+	print("TR3 edge from the verge lines:")
+	var road := TrackRoad.load_json("res://tracks/TR3/TR3_road.json")
+	var m := _marks(road)
+	_expect(m.verge_rule, "TR3 is a verge track")
+	var bad := 0; var n := 0; var rubber_class := 0
+	for sg in range(24, 29):
+		for u in [0.25, 0.5, 0.75]:
+			var n0 := road.node(sg); var n1 := road.node(sg + 1)
+			var vl := lerpf(road.verge_l[n0], road.verge_l[n1], u); var vr := lerpf(road.verge_r[n0], road.verge_r[n1], u)
+			for c in [[-vl - 0.3, SkidMarks.KIND_GRAVEL], [-vl + 0.3, SkidMarks.KIND_ASPHALT],
+					[vr + 0.3, SkidMarks.KIND_GRAVEL], [vr - 0.3, SkidMarks.KIND_ASPHALT]]:
+				var lat: float = c[0]
+				var x := (road.pos[n0] + road.right[n0] * lat).lerp(road.pos[n1] + road.right[n1] * lat, u)
+				var sf := m.surface_at(sg, x.x, x.z)
+				var k := m.kind_at(sf[0], sf[1], sf[4], sf[3])
+				if lat < 0.0 and c[1] == SkidMarks.KIND_GRAVEL and m.surfaces.lookup(sf[0], sf[1]) == TrackSurfaces.RUBBER:
+					rubber_class += 1
+				n += 1
+				if k != c[1]: bad += 1
+	_expect(bad == 0, "beyond the verge lines dirt, within them asphalt (%d of %d probes wrong)" % [bad, n])
+	_expect(rubber_class == 15, "the colour class beyond the left line is rubber (%d of 15 probes)" % rubber_class)
+	# a car sliding over the left verge line and back
+	var seg_len := (road.pos[25] - road.pos[24]).length()
+	for k in 70:
+		var lat := -3.0 - 8.5 * sin(PI * k / 69.0)
+		var b := body_at(road, 24.0 + k * 0.8 / seg_len, lat, 0.15)
+		m.clock += 1.0 / 60.0
+		m.draw("v", b.t, null, true, true, 130.0, 130.0, b.seg)
+	m.flush()
+	var ks := kinds(m)
+	_expect(ks.size() == 2 and ks.has(SkidMarks.KIND_ASPHALT) and ks.has(SkidMarks.KIND_GRAVEL),
+			"asphalt and dirt marks (%s)" % [ks.keys()])
+	var off := off_look(m, 24)
+	_expect(off == 0, "every point has the ground under it (%d off)" % off)
 	_expect(finite(m), "no NaN")
 	m.queue_free()
 
