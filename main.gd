@@ -2192,8 +2192,8 @@ func _process(dt: float) -> void:
 	body.position = Vector3(rp.x, car.render_height(), rp.y)
 	if road != null: body.basis = car.render_basis(rh)     # height, pitch and roll of the car (0x38808)
 	else: body.basis = _body_basis(rh, Vector3.UP)
-	skids.draw(SKID_KEY, body.transform, car_mesh, car.skid_f, car.skid_r, car.slide_f, car.slide_r, car.surface,
-			car.segment if road != null else -1)   # after the body is placed
+	skids.draw(SKID_KEY, body.transform, car_mesh, car.skid_f, car.skid_r, car.slide_f, car.slide_r,
+			car.segment if road != null else -1)   # after the body is placed; the look is per wheel
 	if road != null and road.knocked != prop_drawn: _draw_props()
 	_animate_props()
 	_update_camera(dt, rh)

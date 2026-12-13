@@ -1000,7 +1000,7 @@ texture, the rubber pattern is procedural).
   contact patch (wheel centre moved inboard by half the tyre width, on the drawn, interpolated body), so it ends
   exactly under the drawn tyre. The strip's head follows the tyre every frame; a point is committed after `SEG_LEN`
   (at most one per drawn frame: 0.8 m at 48 m/s), on every node row where the road bends by more than `BEND_DEG`
-  (crests, dips, banks) and where the surface changes. Neighbouring points share their vertices (indexed triangles),
+  (crests, dips, banks) and exactly where the wheel crosses into a strip of another look. Neighbouring points share their vertices (indexed triangles),
   so there are no overlaps and no seams (the old 0.4 m quads overlapped and showed darker seams on crests).
 - **On the road:** points lie on the road surface as the track model builds it: straight from node row to node row
   (node + right × lateral, `SkidMarks.surface_at`, a bilinear patch per segment inverted by Newton). The virtual
@@ -1021,22 +1021,48 @@ texture, the rubber pattern is procedural).
   docs/LIGHTING.md 1.8), so a mark is lit exactly like the asphalt under it, at night and in the headlight beams.
   Transparent objects receive the sun's shadows in Godot's Forward+, so the car's shadow should fall on the marks;
   they cast none. `render_priority` −10: drawn first among the transparent things (they lie under everything else).
-- **Surfaces** (per vertex, from `CarModel.surface`, the game's whole-car surface: the car's centre beyond the verge):
-  road = dark rubber (`RUBBER_COLOR`, `RUBBER_ALPHA`); shoulder = lighter brownish ruts (`GRAVEL_COLOR`,
-  `GRAVEL_ALPHA`), the normal tilted at the rut walls (`RUT_TILT`) so the groove is lit on one side and shaded on the
-  other; on a track in `SNOW_TRACKS` (AL3: every snow node uses surface entry 2, toolkit docs/EXE.md "Surface table")
-  the shoulder gives pressed grey-bluish tracks (`SNOW_COLOR`, `SNOW_ALPHA`, the same rut shading, a faint tread
-  imprint across the track every `SNOW_IMPRINT` m, `SNOW_IMPRINT_DEPTH`). AL3's lanes (TRI slots A: `1/A`, `2/A`,
-  `3/A`) are plain asphalt, the snow (`1/B`) starts at the verge, so no road stretch needs a snow look. Where the
-  surface changes mid-strip the strip goes on from the same point with the new look.
+- **Surfaces, per wheel** (per vertex): the look follows what is visibly under each wheel's contact point, not the
+  game's whole-car value (`CarModel.surface`: the car's centre beyond the verge, which the physics, the tyre sound,
+  the shake and the rumble keep). So a car whose centre is already beyond the verge leaves rubber with the wheels
+  still on the asphalt and ruts with the wheels on the shoulder, and the reverse. Looks: rubber = dark marks
+  (`RUBBER_COLOR`, `RUBBER_ALPHA`); dirt = lighter brownish ruts (`GRAVEL_COLOR`, `GRAVEL_ALPHA`), the normal tilted
+  at the rut walls (`RUT_TILT`) so the groove is lit on one side and shaded on the other; snow = pressed grey-bluish
+  tracks (`SNOW_COLOR`, `SNOW_ALPHA`, the same rut shading, a faint tread imprint across the track every
+  `SNOW_IMPRINT` m, `SNOW_IMPRINT_DEPTH`). Where a wheel crosses into another look the strip goes on from the edge
+  itself with the new look (the crossing point is found by bisection over the frame's move, `EDGE_STEPS`).
+- **Which look** (`track_surfaces.gd`, `TrackSurfaces`): the TRI terrain strip under the contact point (toolkit
+  docs/FORMATS.md "Terrain chunks": per chunk of 4 nodes 10 strips, each with its own texture) and the class of that
+  texture. Read once per track from the glb when the road is set (`SkidMarks.set_road`; the meshes
+  `terrain_chunk_<c>_<s>_background/<texture>` and their cut pieces `…_over<k>`: triangles in Reloaded axes, a
+  bounding box per strip) and cached for the session: 65 … 330 ms per track on the first load (the glb's JSON).
+  Lookup per marking wheel and frame: only the chunk of the wheel's own segment (derived from the drawn car's
+  segment, so the other leg of an overlapping hairpin, CL3 / AL2, is never found; not found there: the neighbouring
+  chunk nearer to the segment), strips from the inside out (a shared edge belongs to the inner strip), bounding box,
+  then the triangles in plan; the strip's height there must be within `HEIGHT_TOL` of the wheel's point (a tunnel
+  roof, strip 0 in the tunnel node modes, lies over the road). No texture reads per frame. Fallback (no glb, a fully
+  transparent texture, beyond the terrain, a strip the game does not draw): within the verge rubber, beyond it the
+  node's shoulder surface of that side (0 rubber, else dirt).
+- **Classification** (`TrackSurfaces.classify`, per texture at load): the average colour (sRGB) of its opaque pixels
+  (alpha > 0.5, at most ~4096 samples), as HSV: darker than `DARK_V` → rubber (tunnels, shadowed walls); at least
+  `SNOW_V` bright with a saturation of `SNOW_S_MIN` … `SNOW_S_MAX` and no warm hue (`WARM_HUE`) → snow (snow
+  textures carry blue / green shadows; concrete, paint and start lines are neutral grey; sandstone and cream walls
+  are warm); more saturated than `DIRT_S` with a hue in `DIRT_HUE` (orange over yellow to green) → dirt (gravel,
+  grass, sand); else rubber (asphalt, concrete, pavement, rock, wood, metal). No opaque pixel: clear (the fallback).
+  `TrackSurfaces.OVERRIDES` (track → texture → class) holds the textures the rule gets wrong (24, checked by eye on
+  every track's terrain textures 2026-12-13): AL2 / AL22 bridge truss, CY1 a light stone wall, CY2 a tunnel wall with
+  yellow stripes and a light concrete barrier, CY3 a concrete wall with an orange stripe, TR3 a grey rock face, TR4
+  the road, shoulders and walls under orange street light, TR6 wooden planks, TR7 a metal grate. Result: AL3's snow
+  is `1/B`, `8/B`, `9/B`, `12/A`…`C` (its lanes `1/A`, `2/A`, `3/A` rubber), AL2 / AL22 `16/C`; city pavements and
+  hard shoulders are rubber; TR5's road (`0/01A0`, an orange dirt texture) is dirt. The list per track:
+  `verify/skid_marks.gd --classes`.
 - **Fade:** per-vertex birth time against the marks' own clock (`now`): the opacity falls to `FADE_FLOOR` over
   `FADE_TIME` (smoothstep); old marks stay faintly.
 - **Storage:** a ring of `PAGES` pages (one MeshInstance3D + ArrayMesh each, `PAGE_SEGS` segments, `PAGE_VERTS`
   vertices); new points go into the current page, only pages changed in a frame are rebuilt (deferred, once per
   frame). Capacity 40 × 512 = 20480 segments of up to 0.5 m (old: 20000 pieces of 0.4 m). When a page is started,
   the page `WRAP_AHEAD` places ahead starts fading out over `WRAP_FADE_S` (instance uniform `kill_t0`), so the oldest
-  marks fade instead of vanishing. Cost (`verify/skid_marks.gd`, 8 cars × 4 wheels marking): about 0.3 ms per frame
-  for draw + rebuild.
+  marks fade instead of vanishing. Cost (`verify/skid_marks.gd`, 8 cars × 4 wheels marking): about 0.4 ms per frame
+  for draw (with the look lookup) + rebuild.
 
 | knob | default | what |
 |---|---|---|
@@ -1057,14 +1083,19 @@ texture, the rubber pattern is procedural).
 | `STREAKS` / `STREAK_LEN` / `STREAK_DEPTH` | 14 / 0.35 1/m / 0.25 | rubber streaks |
 | `TREAD_GROOVES` / `TREAD_WIDTH` / `TREAD_DEPTH` | 3 / 0.035 / 0.25 | lighter groove lines |
 | `RUBBER_COLOR` / `RUBBER_ALPHA` | sRGB 0.03 / 1.0 | asphalt |
-| `GRAVEL_COLOR` / `GRAVEL_ALPHA` | sRGB (0.50, 0.41, 0.30) / 0.6 | gravel / dirt shoulder |
-| `SNOW_COLOR` / `SNOW_ALPHA` | sRGB (0.52, 0.57, 0.68) / 0.75 | snow shoulder |
+| `GRAVEL_COLOR` / `GRAVEL_ALPHA` | sRGB (0.50, 0.41, 0.30) / 0.6 | gravel / dirt |
+| `SNOW_COLOR` / `SNOW_ALPHA` | sRGB (0.52, 0.57, 0.68) / 0.75 | snow |
 | `RUT_TILT` | 0.9 | normal tilt at the rut walls (gravel, snow) |
 | `SNOW_IMPRINT` / `SNOW_IMPRINT_DEPTH` | 0.07 m / 0.25 | tread imprint in snow |
 | `FADE_TIME` / `FADE_FLOOR` | 240 s / 0.45 | slow fade |
-| `SNOW_TRACKS` | `["AL3"]` | tracks whose shoulder is snow |
+| `EDGE_STEPS` | 8 | bisection steps for the point where a wheel crosses into another look |
+| `TrackSurfaces.HEIGHT_TOL` | 2 m | the strip's surface within this of the wheel's point (not a tunnel roof) |
+| `TrackSurfaces.DARK_V` | 0.13 | darker average: rubber |
+| `TrackSurfaces.SNOW_V` / `SNOW_S_MIN` / `SNOW_S_MAX` / `WARM_HUE` | 0.5 / 0.045 / 0.16 / 15 … 60° | snow: bright, slightly tinted, not warm |
+| `TrackSurfaces.DIRT_S` / `DIRT_HUE` | 0.30 / 15 … 160° | dirt: saturated orange … green |
+| `TrackSurfaces.OVERRIDES` | 24 textures | track → texture → class where the rule is wrong |
 
-Check: `verify/skid_marks.gd --check` (crest, gravel, snow, breaks, ring wrap; see verify/README.md). Open: tuning by
+Check: `verify/skid_marks.gd --check` (crest, gravel, snow, per wheel, breaks, ring wrap; see verify/README.md). Open: tuning by
 eye in a race, at night and with the full field; the look of gravel marks was not checked on screen (assertions only);
 a skid condition that drops for a single tick splits a strip (a short tapered gap); the car's shadow on the marks
 was not looked at.

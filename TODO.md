@@ -726,6 +726,10 @@ static reading, not checked by emulation or in the game.
   asphalt, lighter brownish ruts on gravel, grey-bluish pressed tracks on AL3's snow shoulder (AL3's lanes are plain
   asphalt). Open (the owner): tuning by eye in a race, at night and with the full field; gravel look only checked by
   assertions; the car's shadow on the marks not looked at.
+  2026-12-13: the look is per wheel, from the texture of the TRI terrain strip under each contact point (class from
+  its average colour plus an override table, `track_surfaces.gd`), no longer the game's whole-car surface value (a car
+  half on the shoulder left ruts with its road wheels too); it switches exactly at the strip edge. Open: the owner's
+  look at the classes (`verify/skid_marks.gd --classes`), e.g. TR5's orange road counts as dirt.
 
 - [ ] Wrong shadows of upright sprites (the author, 2026-12-07): sign boards over the road (frequent on CY, motorway
   signs) cast strange shadows, as seemingly all upright sprites do; the shadows of the overpass guard rails lie on the

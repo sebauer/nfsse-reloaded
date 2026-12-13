@@ -6,17 +6,24 @@ extends SceneTree
 #    off it (a point on each bending node row), a sane point count, the strips end exactly under the last contact
 #    points, no NaN.
 # 2. AL1 gravel: a strip sliding from the road (3 m right) out onto the shoulder (verge + 2.5 m): asphalt then
-#    gravel look, no snow.
+#    gravel look, no snow; every point's look is the one under it (TrackSurfaces), so it switches exactly at the edge.
 # 3. AL3 snow: the same on AL3: asphalt then snow.
+# 3a. Per wheel (the look follows each wheel, not the game's whole-car surface): AL1, the car's centre beyond the
+#    verge (CarModel.surface != 0) but its left wheels on the asphalt strip: rubber on the left wheels, gravel on the
+#    right ones; the reverse (centre within the verge, the right wheels already on the shoulder strip); AL3, the car
+#    straddling the edge of the snow: rubber on the left wheels, snow on the right ones.
 # 4. Strip breaks: a jump of more than PIECE_MAX starts a new strip, a wheel in the air (AIR_GAP) marks nothing,
 #    end(car) ends only that car's strips.
 # 5. Ring wrap: 8 cars × 4 wheels marking for 1500 frames at 48 m/s (more than twice the capacity): the ring wraps,
 #    every page in use, vertex / triangle counts within the capacity, the pages ahead fading (kill_t0), no NaN; prints
 #    the time of draw + flush per frame for the 32 wheels.
+# --classes: prints every track's texture classes (TrackSurfaces: texture -> rubber / dirt / snow, with the average
+# colour) and the time to read each track's glb.
 # Screenshot mode (windowed, with main.gd's own --shot / --seg / --stand): -- --track=AL1 --seg=300 --stand
 # --shot=<png> --skidshot=asphalt|crest|snow: main.tscn loads, the script lays the strips of a car that slid through
 # 2 ... 42 m ahead of the standing player car (key "shot"), main.gd saves the picture at its shot frame.
 var check := false
+var classes := false
 var ok := true
 var main: Node
 var shot := ""
@@ -25,12 +32,17 @@ var done := false
 func _initialize() -> void:
 	for a in OS.get_cmdline_user_args():
 		if a == "--check": check = true
+		if a == "--classes": classes = true
 		if a.begins_with("--skidshot="): shot = a.substr(11)
 	if shot != "":
 		var sc: PackedScene = load(ProjectSettings.get_setting("application/run/main_scene"))
 		main = sc.instantiate(); root.add_child(main)
 		return
-	_crest(); _shoulder("AL1", SkidMarks.KIND_GRAVEL); _shoulder("AL3", SkidMarks.KIND_SNOW); _breaks(); _wrap()
+	if classes: _classes(); quit(); return
+	_crest(); _shoulder("AL1", SkidMarks.KIND_GRAVEL); _shoulder("AL3", SkidMarks.KIND_SNOW)
+	_per_wheel("AL1", SkidMarks.KIND_GRAVEL, "beyond"); _per_wheel("AL1", SkidMarks.KIND_GRAVEL, "inside")
+	_per_wheel("AL3", SkidMarks.KIND_SNOW, "straddle")
+	_breaks(); _wrap()
 	if check: print("skid_marks: ", "PASS" if ok else "FAIL")
 	quit()
 
@@ -88,7 +100,7 @@ func _crest() -> void:
 	while f < 1440.0:
 		last = body_at(road, f, 2.0)
 		m.clock += 1.0 / 60.0
-		m.draw("c", last.t, null, true, true, 110.0, 110.0, last.surface, last.seg)
+		m.draw("c", last.t, null, true, true, 110.0, 110.0, last.seg)
 		f += 0.8 / seg_len                    # 0.8 m per frame: 48 m/s
 	m.flush()
 	_expect(finite(m), "no NaN")
@@ -138,30 +150,125 @@ func _shoulder(track: String, want: int) -> void:
 		var b := body_at(road, start + k * 0.8 / seg_len, lat, 0.3)
 		if b.surface != 0: off += 1
 		m.clock += 1.0 / 60.0
-		m.draw("s", b.t, null, true, true, 130.0, 130.0, b.surface, b.seg)
+		m.draw("s", b.t, null, true, true, 130.0, 130.0, b.seg)
 	m.flush()
 	var ks := kinds(m)
 	_expect(finite(m), "no NaN")
 	_expect(off > 0, "the car reached the shoulder (%d of 60 frames)" % off)
 	_expect(ks.has(SkidMarks.KIND_ASPHALT) and ks.has(want) and ks.size() == 2,
 			"asphalt and %s look (%s)" % [["asphalt", "gravel", "snow"][want], ks.keys()])
+	var bad := off_look(m, 300)
+	_expect(bad == 0, "every point has the look under it, the switch at the edge (%d off)" % bad)
 	m.queue_free()
+
+## The first lateral (m right of the node line, 2 cm steps from `from` to `to`) at fractional node f where the look
+## is `want`; NAN if none.
+static func edge_lat(m: SkidMarks, road: TrackRoad, f: float, from: float, to: float, want: int) -> float:
+	var lat := from
+	while lat < to:
+		var b := body_at(road, f, lat)
+		var o: Vector3 = (b.t as Transform3D).origin
+		var sf := m.surface_at(b.seg, o.x, o.z)
+		if m.kind_at(sf[0], sf[1], sf[4]) == want: return lat
+		lat += 0.02
+	return NAN
+
+## Points (vertex pair centres) whose look is not the one under them: none of the point and four probes 3 cm around it
+## has it (3 cm: the switch point lies within EDGE_STEPS' bisection of the edge, on its new side).
+static func off_look(m: SkidMarks, seg0: int) -> int:
+	var bad := 0
+	var seg := seg0
+	for p in m.pages:
+		for i in range(0, p.nv, 2):
+			var c: Vector3 = (p.pos[i] + p.pos[i + 1]) * 0.5
+			var k := int(p.cus[i * 4 + 1])
+			var hit := false
+			for o in [Vector3.ZERO, Vector3(0.03, 0, 0), Vector3(-0.03, 0, 0), Vector3(0, 0, 0.03), Vector3(0, 0, -0.03)]:
+				var q: Vector3 = c + o
+				var sf := m.surface_at(seg, q.x, q.z)
+				seg = sf[0]
+				if m.kind_at(sf[0], sf[1], sf[4]) == k: hit = true; break
+			if not hit: bad += 1
+	return bad
+
+## The look per wheel: 30 frames along the road from node 300 (48 m/s, no yaw), the box car placed by `mode` against
+## the edge where the look turns to `want` on the right: "beyond" its centre beyond the verge (the game's surface !=
+## 0) and its left wheels short of the edge, "inside" its centre within the verge and its right wheels past the edge,
+## "straddle" its centre on the edge. Left wheels rubber, right wheels `want`.
+func _per_wheel(track: String, want: int, mode: String) -> void:
+	print("%s per wheel, centre %s:" % [track, mode])
+	var road := TrackRoad.load_json("res://tracks/%s/%s_road.json" % [track, track])
+	if road == null: _expect(false, "tracks/%s exported" % track); return
+	var m := _marks(road)
+	var f := 300.0; var seg_len := (road.pos[301] - road.pos[300]).length()
+	var placed := 0; var game := 0; var edges := PackedFloat32Array(); var verges := PackedFloat32Array()
+	var bx := SkidMarks.BOX_X
+	for k in 30:
+		var vr: float = road.verge_r[road.node(floori(f))]
+		var e := edge_lat(m, road, f, 0.0, vr + 4.0, want)
+		f += 0.8 / seg_len
+		if is_nan(e): continue
+		var c := e
+		if mode == "beyond": c = maxf(vr + 0.15, e - 0.6)
+		elif mode == "inside": c = minf(vr - 0.15, e + 0.6)
+		if c - bx > e - 0.05 or c + bx < e + 0.05: continue      # the wheels would not straddle the edge here
+		var b := body_at(road, f - 0.8 / seg_len, c)
+		if mode == "beyond" and b.surface != 0 or mode == "inside" and b.surface == 0: game += 1
+		edges.append(e); verges.append(vr)
+		m.clock += 1.0 / 60.0
+		m.draw("w", b.t, null, true, true, 130.0, 130.0, b.seg)
+		placed += 1
+	m.flush()
+	print("    edge %.2f ... %.2f m right, verge %.2f ... %.2f m" % [Array(edges).min() if edges.size() else NAN,
+			Array(edges).max() if edges.size() else NAN, Array(verges).min() if verges.size() else NAN,
+			Array(verges).max() if verges.size() else NAN])
+	_expect(placed >= 20, "the car straddles the edge (%d of 30 frames)" % placed)
+	if mode != "straddle":
+		_expect(game == placed, "the game's whole-car surface is %s (%d of %d frames)" %
+				["the shoulder" if mode == "beyond" else "the road", game, placed])
+	var names := ["asphalt", "gravel", "snow"]
+	var got := {}
+	for w in ["fl", "rl", "fr", "rr"]:
+		got[w] = names[(m.live["w/" + w] as SkidMarks.Strip).kind] if m.live.has("w/" + w) else "-"
+	_expect(got.fl == "asphalt" and got.rl == "asphalt" and got.fr == names[want] and got.rr == names[want],
+			"left wheels asphalt, right wheels %s (%s)" % [names[want], got])
+	var ks := kinds(m)
+	_expect(ks.size() == 2 and ks.has(SkidMarks.KIND_ASPHALT) and ks.has(want), "only asphalt and %s marks (%s)" %
+			[names[want], ks.keys()])
+	var bad := off_look(m, 300)
+	_expect(bad == 0, "every point has the look under it (%d off)" % bad)
+	_expect(finite(m), "no NaN")
+	m.queue_free()
+
+## Every track's texture classes (the report for checking the classification by eye).
+func _classes() -> void:
+	var tracks := []
+	for t in DirAccess.get_directories_at("res://tracks"):
+		if FileAccess.file_exists("res://tracks/%s/%s_road.json" % [t, t]): tracks.append(t)
+	for t in tracks:
+		var road := TrackRoad.load_json("res://tracks/%s/%s_road.json" % [t, t])
+		var t0 := Time.get_ticks_usec()
+		var s := TrackSurfaces.for_road(road)
+		var ms := (Time.get_ticks_usec() - t0) / 1000.0
+		if s == null: print("%s: no glb" % t); continue
+		print("%s (%.0f ms):" % [t, ms])
+		for line in s.describe(): print("    " + line)
 
 func _breaks() -> void:
 	print("strip breaks:")
 	var road := TrackRoad.load_json("res://tracks/AL1/AL1_road.json")
 	var m := _marks(road)
 	var b := body_at(road, 300.0, 2.0)
-	m.draw("a", b.t, null, true, true, 100.0, 100.0, 0, b.seg)
-	m.draw("b", b.t, null, true, true, 100.0, 100.0, 0, b.seg)
+	m.draw("a", b.t, null, true, true, 100.0, 100.0, b.seg)
+	m.draw("b", b.t, null, true, true, 100.0, 100.0, b.seg)
 	var s0: SkidMarks.Strip = m.live["a/rl"]
 	b = body_at(road, 303.0, 2.0)                 # about 18 m in one frame
-	m.draw("a", b.t, null, true, true, 100.0, 100.0, 0, b.seg)
+	m.draw("a", b.t, null, true, true, 100.0, 100.0, b.seg)
 	_expect(m.live["a/rl"] != s0, "a jump starts a new strip")
 	var tr: Transform3D = b.t; tr.origin.y += 1.0
-	m.draw("a", tr, null, true, true, 100.0, 100.0, 0, b.seg)
+	m.draw("a", tr, null, true, true, 100.0, 100.0, b.seg)
 	_expect(not m.live.has("a/rl"), "a wheel 1 m above the road marks nothing")
-	m.draw("a", b.t, null, true, true, 100.0, 100.0, 0, b.seg)
+	m.draw("a", b.t, null, true, true, 100.0, 100.0, b.seg)
 	m.end("a")
 	_expect(not m.live.has("a/rl") and m.live.has("b/rl"), "end() ends only that car's strips")
 	m.queue_free()
@@ -178,7 +285,7 @@ func _wrap() -> void:
 		var t0 := Time.get_ticks_usec()
 		for c in 8:
 			var b := body_at(road, 10.0 + c * 3.0 + fr * 0.8 / seg_len, -4.0 + c, 0.2 * sin(fr * 0.05 + c))
-			m.draw("car%d" % c, b.t, null, true, true, 60.0 + 90.0 * (0.5 + 0.5 * sin(fr * 0.1)), 120.0, b.surface, b.seg)
+			m.draw("car%d" % c, b.t, null, true, true, 60.0 + 90.0 * (0.5 + 0.5 * sin(fr * 0.1)), 120.0, b.seg)
 		m.flush()
 		var d := Time.get_ticks_usec() - t0
 		us += d; worst = maxi(worst, d)
@@ -228,6 +335,6 @@ func _process(_d: float) -> bool:
 				slide = 140.0
 		var b := body_at(road, f, lat, yaw)
 		skids.clock += 1.0 / 60.0
-		skids.draw("shot", b.t, mesh, true, true, slide, slide, b.surface, b.seg)
+		skids.draw("shot", b.t, mesh, true, true, slide, slide, b.seg)
 	print("skid_marks shot %s: %s" % [shot, skids.stats()])
 	return false

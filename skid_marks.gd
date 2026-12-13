@@ -6,7 +6,8 @@
 ## car model, moved inboard by half the tyre width; without a model the old box's axles) on the drawn (interpolated)
 ## body, so the mark ends exactly under the drawn tyre and never ahead of it. The strip's last point (its head) follows
 ## the tyre every frame; a point is committed (a new head starts there) after SEG_LEN, on the node row where the road
-## bends (BEND_DEG: crests, dips, banks) and where the surface changes. Points lie on the road surface (surface_at:
+## bends (BEND_DEG: crests, dips, banks) and exactly where the wheel crosses into a strip of another look (the strip
+## goes on from that point with the new look). Points lie on the road surface (surface_at:
 ## straight from node row to node row, as the track model's road strips), so the strip hugs the road; instead of the
 ## old fixed 2 cm lift the shader lifts by NORMAL_LIFT and pulls the mark towards the camera along the view ray
 ## (PULL_BASE + PULL_PER_M × distance: no z-fighting, no visible floating, the screen position does not change).
@@ -15,6 +16,10 @@
 ## strip share their vertices, so there is no overlap and no seam). New points go into the current page; only the
 ## pages touched in a frame are rebuilt (normally one). When the ring wraps, the pages next in line fade out over
 ## WRAP_FADE_S (instance uniform kill_t0) before they are reused.
+## The look is per wheel, from what is visibly under its contact point: the class of the texture of the TRI terrain
+## strip there (TrackSurfaces: rubber, dirt, snow), not the game's whole-car surface value (CarModel.surface, which the
+## physics, the tyre sound and the rumble keep). Without a glb, on a transparent strip or beyond the terrain the
+## wheel's side of the road decides (within the verge rubber, beyond it the node's shoulder surface: 0 rubber, else dirt).
 ## Per vertex: intensity (slide amount, smoothed), surface look (asphalt / gravel / snow) and birth time (slow fade
 ## over FADE_TIME towards FADE_FLOOR). A wheel moving more than PIECE_MAX in one frame (reset, teleport) or lifting off
 ## the road (AIR_GAP) starts a new strip; strip ends taper to nothing over their last segment.
@@ -56,20 +61,17 @@ const RUBBER_COLOR := Color(0.030, 0.028, 0.026)   # asphalt: dark rubber
 const RUBBER_ALPHA := 1.0
 const GRAVEL_COLOR := Color(0.50, 0.41, 0.30)      # gravel / dirt shoulder: lighter brownish ruts
 const GRAVEL_ALPHA := 0.6
-const SNOW_COLOR := Color(0.52, 0.57, 0.68)        # snow (SNOW_TRACKS shoulder): pressed, grey-bluish tracks
+const SNOW_COLOR := Color(0.52, 0.57, 0.68)        # snow: pressed, grey-bluish tracks
 const SNOW_ALPHA := 0.75
 const RUT_TILT := 0.9           # gravel / snow: normal tilt at the rut's walls (shading of the groove)
 const SNOW_IMPRINT := 0.07      # m, pitch of the tread imprint across a snow track
 const SNOW_IMPRINT_DEPTH := 0.25
 const FADE_TIME := 240.0        # s until a mark has faded to FADE_FLOOR (smoothstep)
 const FADE_FLOOR := 0.45        # opacity factor of an old mark
-## Tracks whose shoulder (surface != 0) is snow (AL3: all snow nodes use surface entry 2, toolkit docs/EXE.md
-## "Surface table"); every other shoulder is gravel / dirt. AL3's road strips (TRI slots A: 1/A, 2/A, 3/A) are plain
-## asphalt, no snow-covered road stretch.
-const SNOW_TRACKS := ["AL3"]
-const KIND_ASPHALT := 0
-const KIND_GRAVEL := 1
-const KIND_SNOW := 2
+const EDGE_STEPS := 8           # bisection steps for the point where a wheel crosses into another look (1/256 of its move)
+const KIND_ASPHALT := 0         # = TrackSurfaces.RUBBER
+const KIND_GRAVEL := 1          # = TrackSurfaces.DIRT
+const KIND_SNOW := 2            # = TrackSurfaces.SNOW
 
 const SHADER := """
 shader_type spatial;
@@ -169,8 +171,8 @@ class Strip:
 var pages: Array[Page] = []
 var cur := 0                             # the page new points go into
 var live := {}                           # car key + "/" + wheel key -> Strip
-var road: TrackRoad = null               # set_road: the surface under the points (surface_at), the snow look
-var snow := false                        # the road's shoulder is snow (SNOW_TRACKS)
+var road: TrackRoad = null               # set_road: the surface under the points (surface_at)
+var surfaces: TrackSurfaces = null       # set_road: the look under each wheel (null: no glb, the verge decides)
 var clock := 0.0                         # s, the marks' own time (birth times, fades)
 var mat := ShaderMaterial.new()
 var _flush_pending := false
@@ -208,10 +210,11 @@ func clear() -> void:
 	cur = 0; live.clear()
 	flush()
 
-## A new road (null: flat ground): clears every mark; the points lie on its surface, its shoulder decides the snow look.
+## A new road (null: flat ground): clears every mark; the points lie on its surface, its terrain strips decide the look
+## (TrackSurfaces, read from the track's glb on the first load of the track).
 func set_road(r: TrackRoad) -> void:
 	road = r
-	snow = r != null and r.track_name.to_upper() in SNOW_TRACKS
+	surfaces = TrackSurfaces.for_road(r)
 	clear()
 
 ## Ends the live strips of car `car_key` (its reset or restart, a new body): the marks stay, the next skid starts a
@@ -220,19 +223,26 @@ func end(car_key: String) -> void:
 	for k in live.keys():
 		if (k as String).begins_with(car_key + "/"): _finish(live[k]); live.erase(k)
 
-## The surface look of a mark on surface `surface` (CarModel.surface: 0 = road, else the shoulder).
-func kind_of(surface: int) -> int:
-	if surface == 0: return KIND_ASPHALT
-	return KIND_SNOW if snow else KIND_GRAVEL
+## The look of a mark at point `p` on the road surface of segment `seg`, `lat` m right of the node line (surface_at):
+## the class of the terrain strip under it (TrackSurfaces); fallback (no glb, a transparent strip, beyond the
+## terrain): within the verge rubber, beyond it the shoulder surface of that side (0 rubber, else dirt).
+func kind_at(seg: int, p: Vector3, lat: float) -> int:
+	if road == null or seg < 0: return KIND_ASPHALT
+	if surfaces != null:
+		var k := surfaces.kind_at(seg, p)
+		if k >= 0 and k != TrackSurfaces.CLEAR: return k
+	var n := road.node(seg)
+	if lat < -road.verge_l[n]: return KIND_GRAVEL if road.surface_l[n] != 0 else KIND_ASPHALT
+	if lat > road.verge_r[n]: return KIND_GRAVEL if road.surface_r[n] != 0 else KIND_ASPHALT
+	return KIND_ASPHALT
 
 ## The marks of one car this frame: `t` its drawn body's transform, `mesh` its CarMesh (null: the box's axles),
 ## `skid_f` / `skid_r` the axles marking (CarModel, the game's condition), `slide_f` / `slide_r` their slide amounts
-## (CarModel, 60 ... 150 while marking), `surface` CarModel.surface, `segment` CarModel.segment (-1: unknown; then the
-## body's own plane is used). Called after the body is placed.
+## (CarModel, 60 ... 150 while marking), `segment` CarModel.segment (-1: unknown; then the body's own plane is used
+## and every mark is rubber). The look is per wheel (kind_at). Called after the body is placed.
 func draw(car_key: String, t: Transform3D, mesh: CarMesh, skid_f: bool, skid_r: bool, slide_f := SLIDE_FULL,
-		slide_r := SLIDE_FULL, surface := 0, segment := -1) -> void:
+		slide_r := SLIDE_FULL, segment := -1) -> void:
 	var body_n := t.basis.y.normalized()
-	var kind := kind_of(surface)
 	for w in wheels(mesh):
 		var key: String = car_key + "/" + w[0]
 		var s: Strip = live.get(key)
@@ -242,12 +252,14 @@ func draw(car_key: String, t: Transform3D, mesh: CarMesh, skid_f: bool, skid_r: 
 		var p: Vector3 = t * (w[2] as Vector3)
 		var n := body_n
 		var seg := segment
+		var lat := 0.0
 		if road != null and segment >= 0:
 			var sf := surface_at(s.seg if s != null and s.seg >= 0 else segment, p.x, p.z)
 			if p.y - (sf[1] as Vector3).y > AIR_GAP:     # in the air: no mark
 				if s != null: _finish(s); live.erase(key)
 				continue
-			seg = sf[0]; p = sf[1]; n = sf[2]
+			seg = sf[0]; p = sf[1]; n = sf[2]; lat = sf[4]
+		var kind := kind_at(seg, p, lat)
 		var target := clampf(((slide_f if w[1] else slide_r) - SLIDE_MIN) / (SLIDE_FULL - SLIDE_MIN), 0.0, 1.0)
 		if s != null and s.head_pos.distance_to(p) > PIECE_MAX:   # a reset or teleport: a new strip
 			_finish(s); s = null
@@ -264,6 +276,12 @@ func draw(car_key: String, t: Transform3D, mesh: CarMesh, skid_f: bool, skid_r: 
 		var prev_seg := s.seg
 		s.seg = seg; s.t = clock
 		var fwd := t.basis.z.normalized()
+		if kind != s.kind and road != null and prev_seg >= 0:
+			# the wheel crossed into another look: the old look ends and the new one starts exactly at the edge
+			var e := _edge(s, prev_seg, p, kind)
+			if e[0] != prev_seg: _cross(s, prev_seg, e[0], e[1], e[2], s.kind, fwd, float(w[3]))
+			_step(s, e[1], e[2], kind, fwd, float(w[3]))
+			prev_seg = e[0]
 		if road != null and prev_seg >= 0 and seg != prev_seg:
 			_cross(s, prev_seg, seg, p, n, kind, fwd, float(w[3]))
 		_step(s, p, n, kind, fwd, float(w[3]))
@@ -286,7 +304,21 @@ func _cross(s: Strip, a: int, b: int, p: Vector3, n: Vector3, kind: int, fwd: Ve
 	q.y = (surface_at(nb, q.x, q.z)[1] as Vector3).y
 	_step(s, q, (s.head_n + n).normalized(), kind, fwd, tyre_w, true)
 
-## The road surface at (x, z), searched from segment `seg`: [segment, point, normal]. Between two node rows the surface
+## Where strip `s`'s wheel, moving from its head (look s.kind, segment `seg`) to `p`, first stands on look `kind`:
+## [segment, point, normal] on the road surface (bisection over EDGE_STEPS; the point lies on the new look's side).
+func _edge(s: Strip, seg: int, p: Vector3, kind: int) -> Array:
+	var lo := 0.0; var hi := 1.0
+	for _i in EDGE_STEPS:
+		var mid := (lo + hi) * 0.5
+		var q := s.head_pos.lerp(p, mid)
+		var sf := surface_at(seg, q.x, q.z)
+		if kind_at(sf[0], sf[1], sf[4]) == kind: hi = mid
+		else: lo = mid
+	var e := s.head_pos.lerp(p, hi)
+	return surface_at(seg, e.x, e.z)
+
+## The road surface at (x, z), searched from segment `seg`: [segment, point, normal, u, lateral] (u: 0 ... 1 from the
+## segment's node row to the next, lateral: m right of the node line along the right vectors). Between two node rows the surface
 ## runs straight from row to row (node + right × lateral, as the track model's road strips are built), so it is
 ## continuous (the segments' road planes, TrackRoad.plane, are not: on crests they part by a few cm at the rows).
 func surface_at(seg: int, x: float, z: float) -> Array:
@@ -310,7 +342,7 @@ func surface_at(seg: int, x: float, z: float) -> Array:
 	var pt := (a + ra * l).lerp(b + rb * l, u)
 	var n := (ra + (rb - ra) * u).cross((b - a) + (rb - ra) * l).normalized()
 	if n.y < 0.0: n = -n
-	return [seg, Vector3(x, pt.y, z), n]
+	return [seg, Vector3(x, pt.y, z), n, u, l]
 
 ## Moves strip `s`'s head to `p` and commits it when the segment is long enough (or `force`); a surface change
 ## ends the old look there and goes on with the new one from the same point.
