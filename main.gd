@@ -22,7 +22,7 @@ var status: Label
 var sliders := {}            # param -> HSlider
 var car_select: OptionButton
 var skids: SkidMarks         # skid marks of every car (skid_marks.gd; the player's live strips: SKID_KEY)
-var fx: CarParticles         # tyre smoke, dust, stones, snow of every car (particles.gd; the player's: SKID_KEY; --noparticles)
+var fx: CarParticles         # tyre smoke, dust, stones, snow grains, crash smoke of every car (particles.gd; the player's: SKID_KEY; --noparticles)
 var accum := 0.0
 var shot_frames := -1        # --shot=<path>: save a screenshot after a few seconds of driving
 var shot_seg := -1           # --seg=<n>: start on segment n of the track (with --shot: short straight run)
@@ -36,6 +36,21 @@ var fps_acc := Vector2.ZERO   # --print-fps (with --shot; vsync off): frame time
 var shot_at := -1            # --shotframe=<n>: with --seg and --shot, shoot at drawn frame n (default 120)
 var shot_release := -1       # --release=<n>: with --brake, release the brake below 50 km/h and shoot n frames later
 var shot_released := -1      # the frame of that release
+var shot_launch := -1       # --launch=<n>: start in N at full throttle (with --seg there, else on the grid), shift up
+                            # at physics tick n (a burnout from the revs: wheelspin, smoke_source.gd)
+var shot_steer_ticks := -1  # --steerticks=<n>: with --seg and --steer, steer only up to physics tick n, then straight on
+var shot_handbrake := -1    # --handbrake=<n>: with --seg, hold the handbrake up to physics tick n
+var shot_clip := -1         # --clip=<n>: a scripted run as --shot (with --seg ...) that quits at drawn frame n, no picture
+                            # unless --shot is given too (video: --write-movie <file>.avi --fixed-fps 60; docs/GRAPHICS.md)
+var bench: Array = []        # --fxbench=<from>,<to> (with --clip; vsync off): per drawn frame from physics tick `from`
+                            # [frame ms, particle step CPU us, puffs, render CPU ms, render GPU ms, smoking cars]; quits
+                            # at tick `to` (the field start: --track=AL1 --field --race --launch=150 --clip=100000
+                            # --fxbench=145,265, docs/GRAPHICS.md "Performance")
+var bench_ticks := Vector2i(-1, -1)
+var trail_cam := 0.0          # --trailcam=<s>: the camera of a car following the player's path s seconds behind (its far
+                            # chase view: the player's drawn pose of then, GAME_CAMS mode 3 offset; clips of the dust
+                            # cloud seen from behind, as when following an opponent; docs/GRAPHICS.md "Dust clouds")
+var trail_hist: Array = []   # [body transform] per drawn frame for --trailcam
 var shot_go := 0             # --shotgo=<n>: with --seg and --shot, brake until drawn frame n, then full throttle straight on (race screenshots)
 var flat_root: Node3D        # the flat test ground and its layout
 var track_root: Node3D       # the loaded track: glb model and debug lines (null on the test ground)
@@ -391,6 +406,11 @@ func _ready() -> void:
 		if a.begins_with("--shotframe="): shot_at = int(a.substr(12))
 		if a.begins_with("--release="): shot_release = int(a.substr(10))
 		if a.begins_with("--shotgo="): shot_go = int(a.substr(9))
+		if a.begins_with("--trailcam="): trail_cam = float(a.substr(11))
+		if a.begins_with("--clip="): shot_clip = int(a.substr(7)); shot_frames = 0; car.start_in_gear = true; car.reset()
+		if a.begins_with("--steerticks="): shot_steer_ticks = int(a.substr(13))
+		if a.begins_with("--handbrake="): shot_handbrake = int(a.substr(12))
+		if a.begins_with("--launch="): shot_launch = int(a.substr(9))
 		if a.begins_with("--pan="): pan_slider.value = float(a.substr(6))   # camera pan in degrees
 		if a == "--lookback": look_back_hold = true; look_back_t = 1.0       # look back as if B were held
 		if a.begins_with("--hudscale="): hud_scale_slider.value = float(a.substr(11))   # tachometer + map size
@@ -417,6 +437,14 @@ func _ready() -> void:
 		if a == "--field": await set_field(field_cars(), strength, rubber_band, defend)
 		if a.begins_with("--opponents="): await set_field(Array(a.substr(12).to_upper().split(",", false)), strength, rubber_band, defend)
 	if "--racesetup" in OS.get_cmdline_user_args(): race_setup.open()   # the "Configure Race…" popup open (screenshots)
+	if shot_launch >= 0: car.start_in_gear = false; car.reset(); _player_grid()   # --launch: from N (after --shot / --clip)
+	for a in OS.get_cmdline_user_args():
+		if a.begins_with("--fxbench="):
+			var bt := a.substr(10).split(",")
+			bench_ticks = Vector2i(int(bt[0]), int(bt[1]))
+	if bench_ticks.y >= 0:
+		DisplayServer.window_set_vsync_mode(DisplayServer.VSYNC_DISABLED)
+		RenderingServer.viewport_set_measure_render_time(get_viewport().get_viewport_rid(), true)
 	if shot_seg >= 0: _start_at(shot_seg)
 	for a in OS.get_cmdline_user_args():
 		if a == "--drivelog": set_drivelog_armed(true)                    # armed, default files in user://
@@ -697,6 +725,7 @@ func _build_world() -> void:
 	# particle effects of every car (particles.gd; panel "Particle effects", --noparticles = off)
 	fx = CarParticles.new(); fx.name = "particles"; add_child(fx)
 	fx.set_enabled(not "--noparticles" in OS.get_cmdline_user_args())
+	fx.sun = sun; fx.env = env                     # the puffs are lit by the scene's sun and ambient (fx/puff.gdshader)
 
 	cam = Camera3D.new(); cam.fov = OLD_CAM_FOV; cam.far = 3000; add_child(cam)
 	cam.cull_mask &= ~Cockpit.PROBE_LAYERS        # the cockpit light probe is seen by its own camera only
@@ -872,7 +901,7 @@ func _load_track(i: int) -> void:
 	var vdir := "%s/%s/var/%s" % [TRACK_DIR, road.track_name, variant] if road != null and variant != "" else ""
 	flat_root.visible = road == null
 	skids.set_road(road)                     # every mark gone; the marks lie on this road's planes
-	fx.load_track(null, null)
+	fx.load_track(null)
 	if road != null:
 		track_root = Node3D.new(); add_child(track_root)
 		var model := _load_glb("%s/%s/%s.glb" % [TRACK_DIR, road.track_name, road.track_name])
@@ -885,7 +914,7 @@ func _load_track(i: int) -> void:
 			track_mat.apply_to(model, road.track_name, variant)
 			track_root.add_child(model)
 			_collect_props(model)
-			fx.load_track(road, model)          # dust colour, snow shoulders (the glb's terrain strips)
+			fx.load_track(road)                 # dust colour, the drawn terrain (TrackSurfaces: height, snow)
 			track_overlaps.load_track(model, road, "%s/%s/%s_overlaps.json" % [TRACK_DIR, road.track_name, road.track_name])
 			var anim := "%s/%s_anim.json" % [vdir, road.track_name]
 			if vdir == "" or not FileAccess.file_exists(anim): anim = "%s/%s/%s_anim.json" % [TRACK_DIR, road.track_name, road.track_name]
@@ -1456,8 +1485,8 @@ func _build_ui() -> void:
 	anim.button_pressed = animated_props
 	anim.toggled.connect(set_animated_props)
 	sec_scene.add_child(anim)
-	# Reloaded: tyre smoke, dust / stones on the shoulder, snow spray (particles.gd); --noparticles = off
-	var pfx := CheckBox.new(); pfx.text = "Particle effects (tyre smoke, dust, snow)"; pfx.focus_mode = Control.FOCUS_NONE
+	# Reloaded: tyre smoke, dust / stones on the shoulder, snow grains (particles.gd); --noparticles = off
+	var pfx := CheckBox.new(); pfx.text = "Particle effects (tyre smoke, dust, snow, crash smoke)"; pfx.focus_mode = Control.FOCUS_NONE
 	pfx.button_pressed = fx.enabled
 	pfx.toggled.connect(fx.set_enabled)
 	sec_scene.add_child(pfx)
@@ -1982,8 +2011,10 @@ func _input_axis() -> Array:
 		thr = 1.0 if go >= 0 and (go < 60 or shot_go > 0) and not shot_stand and not shot_brake else 0.0; st = shot_steer; steer_pad = false; pedal_pad = false
 		if go < 0: brk = 1.0
 		if shot_brake and shot_released < 0: brk = 1.0
+		if shot_launch >= 0: thr = 1.0; brk = 0.0
+		if shot_steer_ticks >= 0 and car.race_tick > shot_steer_ticks: st = 0.0
 	elif shot_frames >= 0:   # scripted run for the screenshot: accelerate, then turn
-		thr = 1.0; st = 0.6 if shot_frames > 240 else 0.0; steer_pad = false; pedal_pad = false
+		thr = 1.0; st = 0.6 if shot_frames > 240 and shot_launch < 0 else 0.0; steer_pad = false; pedal_pad = false
 	car.steer_analog = steer_pad; car.pedal_analog = pedal_pad
 	return [thr, brk, st]
 
@@ -2030,10 +2061,12 @@ func _simulate(dt: float) -> void:
 	car.nitro_keys = Input.is_physical_key_pressed(KEY_N) and Input.is_physical_key_pressed(KEY_SHIFT)
 	if Input.is_action_just_pressed("gearbox"): gearbox_check.button_pressed = not car.auto_shift   # calls set_automatic
 	car.handbrake = Input.is_action_pressed("handbrake")     # the race take-over (race_end.gd) overrides it per tick
+	if shot_handbrake >= 0 and shot_frames >= 0: car.handbrake = car.race_tick <= shot_handbrake   # --handbrake
 	var i := _input_axis()
 	snd.horn = Input.is_action_pressed("horn")
 	# shift key held (the car acts on a new press, 0x48714): 1 = down (Z), 2 = up (A)
 	var shift := 2 if Input.is_action_pressed("shift_up") else (1 if Input.is_action_pressed("shift_down") else 0)
+	if shot_launch >= 0 and car.race_tick >= shot_launch and car.race_tick < shot_launch + 4: shift = 2   # --launch
 	var resets := race_end.void_resets
 	if Input.is_action_just_pressed("mark"): drivelog_mark()
 	drivelog_in = [i[0], i[1], i[2], shift]
@@ -2221,6 +2254,7 @@ func _process(dt: float) -> void:
 	if road != null and road.knocked != prop_drawn: _draw_props()
 	_animate_props()
 	_update_camera(dt, rh)
+	if trail_cam > 0.0: _trail_camera(dt)
 	_place_listener(dt)
 	track_overlaps.update(cam_seg)                        # after the camera: main view, mirror, look back
 	scene_light.sun_softness()                              # after the camera (SceneLight.SUN_SOFT_REF_M)
@@ -2270,13 +2304,65 @@ func _process(dt: float) -> void:
 			due = shot_released >= 0 and shot_frames == shot_released + shot_release
 		if shot_air > 0: due = car.air_ticks >= shot_air or shot_frames == 600
 		elif shot_air < 0: due = car.air_ticks < 0 or shot_frames == 600
+		if shot_clip >= 0: due = shot_frames >= shot_clip
+		if bench_ticks.y >= 0:
+			var st_ := fx.stat_take()
+			var vp := get_viewport().get_viewport_rid()
+			due = car.race_tick >= bench_ticks.y
+			if car.race_tick >= bench_ticks.x:
+				bench.append([dt * 1000.0, st_.x, st_.y, RenderingServer.viewport_get_measured_render_time_cpu(vp),
+						RenderingServer.viewport_get_measured_render_time_gpu(vp), fx._smoking])
+			if due: _bench_report()
+		if "--fxlog" in OS.get_cmdline_user_args() and shot_frames % 10 == 0:   # particle sources per 10 frames (debug)
+			var fl: Dictionary = fx.last.get(SKID_KEY, {})
+			var ht: Array = fx.heats[SKID_KEY].axle if fx.heats.has(SKID_KEY) else [0.0, 0.0]
+			print("fx f%d t%d %.0f km/h gear %d rpm %d spin %s lock %s%s rear %.0f deg | power f %.0f r %.0f W/kg heat f %.2f r %.2f lim %.1f %.1f | smoke %.2f dust %.2f snow %.2f crash %.0f | %s" % [
+				shot_frames, car.race_tick, car.vel.length() * 3.6, car.gear, int(car.rpm), car.wheelspin, car.locked_f,
+				car.locked_r, SmokeSource.rear_slip_deg(car), SmokeSource.axle_power(car, true), SmokeSource.axle_power(car, false),
+				ht[0], ht[1], car.lim_front, car.lim_rear, fl.get("smoke", 0.0), fl.get("dust", 0.0), fl.get("snow", 0.0),
+				fl.get("crash", 0.0), fx.emitted(SKID_KEY)])
 		if due:
 			if fps_acc.y > 0.0 and "--print-fps" in OS.get_cmdline_user_args():
 				print("FPS %.1f (%.2f ms, %d frames)" % [fps_acc.y / fps_acc.x, 1000.0 * fps_acc.x / fps_acc.y, int(fps_acc.y)])
 			for a in OS.get_cmdline_user_args():
-				if a.begins_with("--shot="):
+				if a.begins_with("--shot=") and DisplayServer.get_name() != "headless":
 					get_viewport().get_texture().get_image().save_png(a.substr(7))
 			get_tree().quit()
+
+## --fxbench: mean, 99th percentile and worst of the frame time, the particle step's CPU time, the puffs per frame and
+## the viewport's render CPU / GPU time over the recorded frames, plus a series per 30 frames.
+func _bench_report() -> void:
+	if bench.is_empty(): return
+	var names := ["frame ms", "fx cpu us", "puffs", "render cpu ms", "render gpu ms", "smoking cars"]
+	print("FXBENCH %d frames (physics ticks %d ... %d), particles %s" % [bench.size(), bench_ticks.x, bench_ticks.y,
+			"on" if fx.enabled else "off"])
+	for i in names.size():
+		var v: Array = []
+		for b in bench: v.append(float(b[i]))
+		v.sort()
+		var m := 0.0
+		for x in v: m += x
+		print("FXBENCH %-14s mean %8.2f  p50 %8.2f  p99 %8.2f  max %8.2f" % [names[i], m / v.size(), v[v.size() / 2],
+				v[mini(v.size() - 1, int(v.size() * 0.99))], v[-1]])
+	var line := "FXBENCH series (30-frame means: frame ms / puffs / gpu ms):"
+	for k in range(0, bench.size(), 30):
+		var a := Vector3.ZERO; var n := 0
+		for b in bench.slice(k, k + 30): a += Vector3(b[0], b[2], b[4]); n += 1
+		line += " %.1f/%d/%.1f" % [a.x / n, int(a.y / n), a.z / n]
+	print(line)
+
+## --trailcam: the camera where a follower's far chase camera would be, driving the player's drawn path trail_cam s
+## later (the player's body pose of then, the mode 3 offset turned by its heading, looking along it). Before the
+## history is long enough: the oldest pose.
+func _trail_camera(dt: float) -> void:
+	trail_hist.append(body.transform)
+	var n := maxi(int(round(trail_cam / maxf(dt, 1e-3))), 1)
+	if trail_hist.size() > n + 1: trail_hist = trail_hist.slice(trail_hist.size() - n - 1)
+	var t: Transform3D = trail_hist[0]
+	var f := t.basis.z; f.y = 0.0; f = f.normalized()
+	var off: Vector3 = GAME_CAMS[3][1]
+	cam.position = t.origin + f * off.z + Vector3(0, off.y, 0)
+	cam.basis = Basis.looking_at(f, Vector3.UP)
 
 ## Camera of the selected view: the game's modes 0 ... 3 as read from the EXE (0x136b0; see the consts at the
 ## top and toolkit/docs/EXE.md "Camera" / "Cockpit view"), or the old Reloaded camera. Also what goes with the view:

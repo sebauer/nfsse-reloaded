@@ -664,11 +664,42 @@ static reading, not checked by emulation or in the game.
   `--noparticles`) Particle effects: tyre smoke while an axle skids (the skid mark condition, amount from the slide
   amount `+0x405/+0x409` and the speed), dust and small stones behind the rear wheels on a shoulder (colour per track),
   white powder spray on snow (AL3: found by the terrain texture beside the road, the surface table has no snow), for
-  every car of the race. To check in the game: look and amounts, fog / tunnels / cockpit view.
-- [ ] Sparks on wall contact (and car-to-car scrapes): particles.gd has the emitters; driven by the wall hits
-  (`wall_hit_peak`, `wall_side`) and CarCollision events.
-- [ ] The game's crash smoke (not ported): a crashed view car smokes from the CFM point `smok` once it is below 8 m/s
-  (toolkit docs/EXE.md "Crash mode", static reading); could become a CarParticles effect.
+  every car of the race.
+- [x] REWORKED 2026-12-13 (smoke_source.gd + particles.gd, fx/, tools/bake_smoke.py, `verify/particles.gd`,
+  docs/GRAPHICS.md "Particle effects") Smoke rebuilt from an industry recipe: sources (SmokeSource) apart from the
+  renderer; tyre smoke from wheelspin, locked wheels and hard spins only (no smoke for an ordinary slide); emission by
+  slip distance (continuous plume at any speed, dense cloud in a standing burnout); a six-way lit flipbook baked from a
+  Blender smoke simulation, eroded over the life; dust and snow on the same renderer; the game's crash smoke from the
+  CFM point `smok` for every car. Judged by video (burnout, full brake, spin, shoulder dust on AL1). To check in the
+  game: look and amounts, performance on weaker GPUs, fog / tunnels / night / cockpit view, crash smoke, AL3 snow.
+  Fine-tuned 2026-12-13: the tyre smoke strength comes from the axle's friction power (grip limit x slip speed) through
+  a threshold and a steep curve, times a tyre heat state (warms with the power, cools over seconds); it sets emission,
+  opacity and size of the puffs (light wheelspin: a thin haze or nothing; locked at 25 km/h: none; at 140: heavy).
+  Refined 2026-12-13: finer, slightly lighter tyre smoke, dust half as opaque, smaller and lower; the puffs are
+  unshaded and lit in their own shader (Godot's per-pixel lighting and shadows were 85 % of their GPU cost: the field
+  start went from up to 10.4 ms to 3.1 ms render GPU time at 1600 x 900); a shared puff budget with a LOD by the
+  distance to the camera; benchmark `--fxbench` (docs/GRAPHICS.md "Performance"). Open: the smoke no longer gets the
+  car's or a bridge's shadow (only tunnel / covered nodes darken it), point lights do not light it (night).
+  2026-12-13: dust, stones and snow start on the drawn terrain under the rear wheel and snow is decided by the
+  terrain texture under it, both from the skid marks' TrackSurfaces lookup (the own snow-texture list and the
+  0.25 / 0.35 m lift are gone). Open: no grass / gravel distinction (the lookup's "dirt" covers both; grey dust on
+  AL1's green verge), which would need the texture's average colour from the lookup.
+  2026-12-13: snow puffs replaced by snow clumps (3D lumps of packed snow thrown from the rear wheels, crumbling on
+  landing; an optional faint powder veil, off by default); dust reworked into a pale, flat, wide veil close to the
+  ground (half the opacity, lighter, nearly flat light) that scales over-proportionally with the speed. To check in
+  the game: the clumps' landing on AL3's slopes (they land on a plane through the terrain under the wheel), the dust
+  veil from other camera views and on the other tracks' dust colours.
+  2026-12-13 (clips7): dust clouds from just behind the rear wheels, thrown outward and up with less of the car's
+  speed (the own car no longer veiled in the chase view), an own soft noise texture instead of the smoke flipbook,
+  half the opacity; snow clumps 4 ... 10 cm, 1.5 x as many. Open: in the far chase view at 90 km/h little dust is
+  seen (it falls behind the camera within about half a second); the cloud shows from behind (`--trailcam`).
+  2026-12-13 (clips8): snow clumps replaced by fine snow grains (1 ... 3 cm, bursts of 6, thrown like the stones,
+  landing on the terrain per burst); dust opacity halved again (0.025, judged by the opponents' dust in a pack).
+  To check in the game: the grains at a distance (2 ... 3 px in the chase view), the dust of several opponents.
+- [ ] Volumetric smoke layer for dense clouds (FogVolume or raymarching) on the same source data (SmokeSource): a
+  standing burnout or a long spin builds a cloud that billboards can only approximate.
+- [ ] Sparks on wall contact (and car-to-car scrapes): particles.gd could take them as another effect; driven by the
+  wall hits (`wall_hit_peak`, `wall_side`) and CarCollision events.
 
 - [x] Gamepad rumble (rumble.gd, `verify/rumble.gd`, docs/SETUP.md "Gamepad rumble"): wall, car-to-car and roadside
   object hits kick the strong motor (instant attack, exponential decay, a shape per kind, a rebound pulse on hard hits),
