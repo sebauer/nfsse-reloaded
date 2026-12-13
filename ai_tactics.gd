@@ -202,6 +202,8 @@ var _xlo := PackedFloat32Array()
 var _xhi := PackedFloat32Array()
 var _ehi := PackedFloat32Array()
 var _bh := PackedFloat32Array()     # per candidate: half the bend budget per node (1/m)
+var _bneg := PackedFloat32Array()   # ... for a bend of the path to the left of the line's own / to the right (= _bh; one-sided
+var _bpos := PackedFloat32Array()   # for a candidate bound by hard cars: turning less than the line takes no grip, _cand)
 var _fr := PackedByteArray()       # per candidate: 1 where its bend budget is the grip left (no corner takes it)
 var g_vfree := PackedFloat32Array() # the speed of the AI's free run at node k (beyond its reach: the profile)
 
@@ -484,7 +486,7 @@ func _live(ai: AiDriver, v: float) -> CarModel:
 		var hard := int(o.kind) == Kind.TRAFFIC
 		# a hard car that comes at the AI is never followed (design 14.4 R2): braking does not open that gap. It is the
 		# path's business; a hit no path avoids brakes through the taken candidate (_hit_stop)
-		if hard and float(o.v) < 0.0: continue
+		if hard and float(o.v) < -Traffic.STAND_V: continue        # (a standing car's speed may jitter around 0: not oncoming)
 		if rel >= l:
 			var gap := rel - l
 			var tm := minf(gap / (CarModel.POS_SCALE * maxf(v - o.v, 1.0)), HORIZON_T)
@@ -1023,15 +1025,28 @@ func _cand(ai: AiDriver, id: String, sides: Dictionary, cons: Array, walls: Arra
 	# says what that costs).
 	var d := PackedFloat32Array(); d.resize(n)
 	_bh.resize(n); _fr.resize(n); _fr[0] = 1; _elo.resize(n); _ehi.resize(n); _xlo.resize(n); _xhi.resize(n)
+	# One-sided for a candidate bound by hard cars (design 14.11, owner 2026-12-13; not between racers): bending the path
+	# towards the inside of the corner beyond the line is limited by the grip the line leaves, as above; bending it the
+	# other way (turning less than the line, down to straight and on) only by what the car can steer at all: MOVE_GRIP
+	# of the curvature it holds there plus the line's own, which that bend gives back. So a bound in the line's sweep
+	# into a corner is held: the car does not turn in, and what it cannot do afterwards is make the corner from there.
+	var one_sided := hard_n > 0 or not _forced.is_empty()
+	_bneg.resize(n); _bpos.resize(n)
 	for k in n:
 		var left := MOVE_GRIP * g_left[k]
 		_bh[k] = 0.5 * maxf(left, g_least[k])
+		_bneg[k] = _bh[k]; _bpos[k] = _bh[k]
+		if one_sided:
+			var away := maxf(_bh[k], 0.5 * (left + (1.0 + MOVE_GRIP) * g_lcv[k]))
+			# (the path's curvature = the line's - the bend of u; + = left: in a left-hander a bend of u to the right unwinds)
+			if ai.curv[ai.road.node(p_i0_new + k)] > 0.0: _bpos[k] = away
+			else: _bneg[k] = away
 		_fr[k] = 1 if left >= g_least[k] else 0
 		_lo[k] -= g_line[k]; _hi[k] -= g_line[k]
 		_elo[k] = g_lo[k] - g_line[k]; _ehi[k] = g_hi[k] - g_line[k]
 	var off0 := maxf(maxf(p0 - g_hi[0], g_lo[0] - p0), 0.0)   # the path starts this far outside the tarmac (pushed there)
 	for k in n: _xlo[k] = _elo[k] - off0; _xhi[k] = _ehi[k] + off0
-	_envelope(_lo, 1.0, _bh); _envelope(_hi, -1.0, _bh)
+	_envelope(_lo, 1.0, _bneg); _envelope(_hi, -1.0, _bpos)       # (a rising bound is met with a bend back down, and the reverse)
 	# A car's bound wins over the line's, with the run-in it needs. Where the path must be the line (_lo = _hi = the
 	# line) a car's bound from one side, made reachable, crosses the line's from the other: the car's wins there (the
 	# bound that the cars moved is the one that differs from the bounds without the cars, _plo / _phi). Before, the
@@ -1060,22 +1075,21 @@ func _cand(ai: AiDriver, id: String, sides: Dictionary, cons: Array, walls: Arra
 	var ff := 0.0
 	for k in range(1, n):
 		var dx := g_seg[k - 1]
-		var bh := _bh[k]
+		var bn := _bneg[k]; var bp := _bpos[k]                     # (both _bh[k] unless the candidate is bound by hard cars)
 		# the target's own slope is fed forward (it is reachable), as far as it changes within its half of the budget
 		# (a step of the target, two bounds in conflict, is not a slope)
-		var ffn := clampf((_tg[k] - _tg[k - 1]) / dx, ff - bh * dx, ff + bh * dx)
+		var ffn := clampf((_tg[k] - _tg[k - 1]) / dx, ff - bn * dx, ff + bp * dx)
 		var e := _tg[k - 1] - u
-		var want := ffn + signf(e) * minf(absf(e) / dx, sqrt(bh * absf(e)))
-		var room := bh * dx + absf(ffn - ff)
-		var mn := clampf(want, m - room, m + room)
+		var want := ffn + signf(e) * minf(absf(e) / dx, sqrt((bn if e > 0.0 else bp) * absf(e)))
+		var mn := clampf(want, m - (bn * dx + absf(ffn - ff)), m + (bp * dx + absf(ffn - ff)))
 		# the tarmac's edge comes first: a path running out of it (further than it starts) bends as much as the car
 		# can when it brakes for it, and its curve limit says what that costs. On a stretch that leaves grip the
 		# budget above has kept it inside already.
 		var hd := g_hard[k]
 		var m_lo := (_xlo[k] - _xlo[k - 1]) / dx - sqrt(hd * maxf(u - _xlo[k - 1], 0.0))
 		var m_hi := (_xhi[k] - _xhi[k - 1]) / dx + sqrt(hd * maxf(_xhi[k - 1] - u, 0.0))
-		if mn < m_lo: mn = minf(m_lo, m + maxf(hd * dx, room)); _fr[k] = 0
-		elif mn > m_hi: mn = maxf(m_hi, m - maxf(hd * dx, room)); _fr[k] = 0
+		if mn < m_lo: mn = minf(m_lo, m + maxf(hd * dx, bp * dx + absf(ffn - ff))); _fr[k] = 0
+		elif mn > m_hi: mn = maxf(m_hi, m - maxf(hd * dx, bn * dx + absf(ffn - ff))); _fr[k] = 0
 		_ob[k] = absf(mn - m) / dx
 		m = mn; ff = ffn
 		u += m * dx
@@ -1195,7 +1209,7 @@ func _roll(c: Dictionary) -> void:
 					# clear, by however little: flat out (owner 2026-12-13). A tight line costs a tie-break only
 					beside[oi] = 1
 					if cc < CLEAR_SIDE: tight = maxf(tight, 1.0 - cc / CLEAR_SIDE)
-				elif pv[st - 1] < 0.0:
+				elif pv[st - 1] < -Traffic.STAND_V:
 					# the path lies in a car that comes at the AI: the run ends here; what getting back to speed from the
 					# hit costs (the end speed's formula with the closing speed)
 					var dvh := v - pv[st - 1]

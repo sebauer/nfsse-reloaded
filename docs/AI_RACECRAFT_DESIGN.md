@@ -928,7 +928,7 @@ Open after B2a:
 - Hard wins over soft (R4) is built but no check measures it yet (the exploit case of 14.6).
 - The scenes are AL1 only.
 
-### 14.11 A wreck on the racing line at a turn-in (owner's drive of B2a, 2026-12-13; analysis, nothing built)
+### 14.11 A wreck on the racing line at a turn-in (owner's drive of B2a, 2026-12-13; analysis; built: 14.12)
 
 The owner: on AL2 ("about node 1125", a right-hander downhill) the AI twice hit a wrecked traffic car on its racing
 line; to swerve and then not quite make the corner would have been better. Reproduced with a standing wreck placed on
@@ -981,3 +981,43 @@ wall where the outside has no room; the effect on the race with traffic is not k
 outside line is also closed (an oncoming car), nothing changes and the AI brakes as today. Not proposed now: a path
 that plans to leave the tarmac on purpose (`COST_GRAVEL`, and the driver's rule that the reference never lies off the
 road): a new price and a change in the driver, only if (1) proves too little.
+
+### 14.12 The one-sided bend budget as built (2026-12-13, owner's yes to 14.11)
+
+Owner's decisions: both points of 14.11 are built, the one-sided budget **only for candidates bound by hard cars**.
+Between racers the budget stays two-sided for good ("the AI among itself feels good right now"): it is not an open
+point.
+
+- *One-sided budget* (`_cand`: `_bneg` / `_bpos`): for a candidate with a hard bound, a bend of the path that turns
+  less than the line at that node (the side by the sign of the line's curvature) may use half of `MOVE_GRIP` x the
+  curvature the car holds there plus the line's own curvature, which that bend gives back; the other side and every
+  candidate without a hard bound keep `_bh` (the same arithmetic as before). It applies to the whole path of such a
+  candidate (its bounds are merged before they are made reachable), so a racer's bound in the same candidate has it
+  too. No new constant.
+- *A standing car is not an oncoming one*: "comes at the AI" from a speed along the road below `-Traffic.STAND_V`,
+  in the model run and in `_live`; correct with or without a wreck reporting exactly 0.
+
+Measured (`verify/ai_traffic.gd --check`; `verify/full_field.gd --check --traffic=4`, 8 AIs):
+
+| | B2a (14.10) | now |
+|---|---|---|
+| `turn-in 1075` | 3 of 5 starts with contact, impulse 20 | **0 of 5**, at most 0.10 s lost, no tick off the tarmac |
+| `turn-in 1180` | 4 of 5, impulse 17 ... 18, up to 8.3 s lost | **2 of 5, light** (impulse 1.5 and 0.1), 0.1 ... 1.0 s lost, no tick off the tarmac: **the criterion "no contact" is missed** |
+| all other scenes | PASS | PASS, the same numbers within 0.03 s |
+| AL1: mean race time, wrecks, crashes with traffic, the whole check | +36 %, 21, 10, FAIL | **+20 %** (191.1 s), 13, 5, PASS |
+| CL1: the same | +25 %, 11, 4, FAIL | **+10 %** (161.1 s), 7, 0, PASS |
+| contacts with traffic past the line, AL1 / CL1 | 0 / 5 | 0 / 0 |
+| tactics per decision, AL1 / CL1 | 2.0 / 1.9 ms | 2.6 / 2.4 ms (measured while other work ran on the machine; to be measured again alone) |
+
+Without traffic: `verify/ai_tactics.gd --check`, `--case=real` (105 runs) and `verify/full_field.gd` on AL1 and CL1
+print the same as before, line for line apart from the timings. `verify/run_all.sh`: 29 PASS, one FAIL: this check's
+`turn-in 1180` (`verify/traffic.gd` passes in this run: 2 overtakes in its flow); `PYTHON` not set, the EXE comparisons
+skipped.
+
+`turn-in 1180`, what is left (nothing tuned, owner's rule): in the two starts the path now holds its bound until
+about 20 m before the wreck; there, for one decision, no candidate is clear, the base (the driver's own reference) is
+taken and, having no side of a car, is handed back to the driver (`_let_go`, the rule between racers): the reference
+merges towards the line, that is towards the wreck, while the car is beside it, and touches it. The next decision
+takes the path left of the wreck again. The question for the owner: a light touch on a wreck in a gap taken flat out
+is the accepted risk of 14.4, or the base may not be handed back to the driver while a hard car is still ahead of
+the AI within its length (a change of `_adopt`'s rule for hard cars; not built).

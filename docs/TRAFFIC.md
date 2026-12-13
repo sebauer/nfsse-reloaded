@@ -220,7 +220,8 @@ measure a race or a drive through random traffic (docs/AI_RACECRAFT_DESIGN.md 14
 
 - Racers vs traffic (docs/AI_RACECRAFT_DESIGN.md 14.10): the AIs no longer brake for traffic and take the gaps, but
   still crash head-on where their line is in the oncoming lane and the sight is short (blind bends, crests), and into
-  the wrecks that follow: the race with 4 cars per km takes them 36 % (AL1) / 25 % (CL1) longer than without.
+  the wrecks that follow: the race with 4 cars per km takes them 20 % (AL1) / 10 % (CL1) longer than without (after the one-sided bend budget of
+  14.12; 36 % / 25 % before).
   Next: the oncoming half as a gap (stage B2b), after the owner's drive.
 - Stage 3 / 4 and police (above).
 - The road's ends: a car that reaches one leaves there even in view (counted, `stats.end_in_view`): oncoming cars at the

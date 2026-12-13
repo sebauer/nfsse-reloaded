@@ -167,8 +167,9 @@ static reading, not checked by emulation or in the game.
   - racers in traffic: measured and reworked 2026-12-13 (docs/AI_RACECRAFT_DESIGN.md 14, stage B2a built: no braking
     for traffic, gaps taken flat out, parked racers off the tarmac; `verify/ai_traffic.gd`). Open: stage B2b (the
     oncoming half as a gap: head-on crashes in blind bends remain, the race with 4 / km still takes the AIs
-    36 % / 25 % longer on AL1 / CL1, target +10 %), to be decided after the owner's drive; `verify/traffic.gd`'s
-    flow criterion (overtakes within 120 s) fails with the faster AI car; light contacts in the parking row;
+    20 % / 10 % longer on AL1 / CL1 after the one-sided bend budget (14.12), target +10 %), to be decided after the owner's drive; `verify/ai_traffic.gd`'s
+    scene `turn-in 1180` (light touches of a wreck at a turn-in, 2 of 5 starts: owner's decision open, 14.12); light
+    contacts in the parking row;
   - passes on 1 + 1 roads are rare with dense oncoming traffic (500 ... 900 m of clear road needed), by design;
   - **assumed**: CY roads (0 left lanes) carry one lane per direction; the TRI byte 1 is the "legal" speed; the
     traffic cars' masses; the horn kind (TRAFFCO 65 / 67 / 69).
