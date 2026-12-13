@@ -654,6 +654,9 @@ static reading, not checked by emulation or in the game.
   Blender smoke simulation, eroded over the life; dust and snow on the same renderer; the game's crash smoke from the
   CFM point `smok` for every car. Judged by video (burnout, full brake, spin, shoulder dust on AL1). To check in the
   game: look and amounts, performance on weaker GPUs, fog / tunnels / night / cockpit view, crash smoke, AL3 snow.
+  Fine-tuned 2026-12-13: the tyre smoke strength comes from the axle's friction power (grip limit x slip speed) through
+  a threshold and a steep curve, times a tyre heat state (warms with the power, cools over seconds); it sets emission,
+  opacity and size of the puffs (light wheelspin: a thin haze or nothing; locked at 25 km/h: none; at 140: heavy).
 - [ ] Volumetric smoke layer for dense clouds (FogVolume or raymarching) on the same source data (SmokeSource): a
   standing burnout or a long spin builds a cloud that billboards can only approximate.
 - [ ] Sparks on wall contact (and car-to-car scrapes): particles.gd could take them as another effect; driven by the

@@ -6,11 +6,14 @@
 ## Per wheel (wheel_sources): the contact point on the drawn body (the skid marks' SkidMarks.wheels), the world
 ## vectors of the body (up, forward), the SLIP of the tyre against the road (world m/s: the tyre surface's velocity
 ## relative to the ground, car frame (v_long - rolling speed, lateral speed at the axle)), and the strengths 0 ... 1:
-## - smoke: tyre smoke on the tarmac from three conditions, none for an ordinary slide (the skid mark condition):
-##   wheelspin (CarModel.wheelspin, [0xc288]) at the driven wheels, a locked axle (locked_f / locked_r, the locked
-##   path 0x3f56c) at that axle, a hard spin (the rear axle's slip angle over HARD_SPIN_ANGLE above HARD_SPIN_V) at
-##   the rear wheels. The rolling speed: 0 for a locked axle, the engine's wheel speed (rpm / rpm per m/s, at least
-##   v_engine) for spinning driven wheels, else v_long.
+## - smoke: tyre smoke on the tarmac from three conditions (the GATES), none for an ordinary slide (the skid mark
+##   condition): wheelspin (CarModel.wheelspin, [0xc288]) at the driven wheels, a locked axle (locked_f / locked_r, the
+##   locked path 0x3f56c) at that axle, a hard spin (the rear axle's slip angle over HARD_SPIN_ANGLE above HARD_SPIN_V)
+##   at the rear wheels. Within a gate the strength comes from the FRICTION POWER of the axle (axle_power: the axle's
+##   grip limit lim_front / lim_rear, m/s^2 = load x friction coefficient per car mass, x LOCK_MU for a locked axle,
+##   x |slip|; W per kg of car) through a threshold and a steep curve, times the TYRE HEAT (Heat: warms with that
+##   power, cools over time; smoke_strength). The rolling speed: 0 for a locked axle, the engine's wheel speed (rpm /
+##   rpm per m/s, at least v_engine) for spinning driven wheels, else v_long.
 ## - dust / grit (stones) / snow: a rear wheel beyond the verge of the car's node on a side with a shoulder surface
 ##   (TrackRoad verge_l / verge_r, surface_l / surface_r, the same test as CarModel._road_edges, per wheel); snow
 ##   where that shoulder's drawn terrain strip is snow (snow_chunks), else dust and stones. By the speed (+ the slide
@@ -22,17 +25,21 @@
 class_name SmokeSource
 extends RefCounted
 
-# tyre smoke conditions
-const WHEELSPIN_SLIP_MIN := 3.0  # m/s the driven wheels turn faster than the road: smoke from (CarModel sets wheelspin
-                                 # from 3 m/s, 0x3f048) ...
-const WHEELSPIN_SLIP_FULL := 12.0  # ... full strength at this slip
-const LOCK_V_MIN := 3.0          # m/s: a locked axle smokes from this speed ...
-const LOCK_V_FULL := 25.0        # ... fully from this one
+# tyre smoke gates
 const HARD_SPIN_ANGLE := 30.0    # deg: rear axle slip angle from which a spin smokes ...
 const HARD_SPIN_V := 30.0 / 3.6  # ... above this speed (30 km/h)
-const HARD_SPIN_FULL := 60.0     # deg: full strength at this slip angle
-const HARD_SPIN_V_FULL := 25.0   # m/s: full strength from this speed (60 % at HARD_SPIN_V)
-const SMOKE_BASE := 0.35         # strength at the threshold of each condition
+# tyre smoke strength: friction power P = grip limit (m/s^2) x mu x |slip| (m/s), W per kg of car, per axle
+const LOCK_MU := 0.625           # a locked axle slides with 5/8 of its limit (0x3f56c)
+const POWER_MIN := 70.0          # W/kg: no smoke below (cold tyre; Viper rear: 4 m/s of wheelspin, locked front about
+                                 # 30 km/h) ...
+const POWER_FULL := 300.0        # ... the full power share here (Viper: a burnout from 6000 rpm, 20 m/s of slip)
+const POWER_POW := 2.0           # share = ((P - min) / (full - min))^this: steep, over-proportional
+const HEAT_UP := 0.6             # s: heating time constant at HEAT_REF ...
+const HEAT_REF := 320.0          # ... W/kg (rate x P / HEAT_REF, at most HEAT_RATE_MAX x)
+const HEAT_RATE_MAX := 1.5
+const HEAT_COOL := 3.0           # s: cooling time constant (x 1 - min(P / HEAT_REF, 1): a hard slip only heats)
+const HEAT_COLD := 0.3           # smoke x this on a cold tyre, x 1 on a hot one (lerp by the heat)
+const HEAT_EASE := 0.5           # a hot tyre smokes from POWER_MIN x (1 - this x heat)
 # loose ground (rear wheels on a shoulder)
 const DUST_V_MIN := 2.0          # m/s: none below ...
 const DUST_V_FULL := 35.0        # ... full strength here
@@ -116,28 +123,63 @@ static func rolling_speed(car: CarModel, front: bool) -> float:
 		return maxf(float(car.rpm) / car._rpm_per_mps(car.gear), car.v_engine)
 	return car.v_long
 
-## Tyre smoke strength (0 ... 1) of an axle from the three conditions (the strongest one). Pure.
-static func axle_smoke(car: CarModel, front: bool) -> float:
-	var v := car.vel.length()
-	var r := 0.0
-	if car.wheelspin and driven(car, front) and car.gear >= 0:
-		var slip := rolling_speed(car, front) - car.v_long
-		if slip > WHEELSPIN_SLIP_MIN:
-			r = maxf(r, lerpf(SMOKE_BASE, 1.0, clampf((slip - WHEELSPIN_SLIP_MIN) / (WHEELSPIN_SLIP_FULL - WHEELSPIN_SLIP_MIN), 0.0, 1.0)))
-	if (car.locked_f if front else car.locked_r) and v > LOCK_V_MIN:
-		r = maxf(r, lerpf(SMOKE_BASE, 1.0, clampf((v - LOCK_V_MIN) / (LOCK_V_FULL - LOCK_V_MIN), 0.0, 1.0)))
-	if not front and v > HARD_SPIN_V:
-		var a := rear_slip_deg(car)
-		if a > HARD_SPIN_ANGLE:
-			r = maxf(r, lerpf(SMOKE_BASE, 1.0, clampf((a - HARD_SPIN_ANGLE) / (HARD_SPIN_FULL - HARD_SPIN_ANGLE), 0.0, 1.0))
-					* lerpf(0.6, 1.0, clampf((v - HARD_SPIN_V) / (HARD_SPIN_V_FULL - HARD_SPIN_V), 0.0, 1.0)))
-	return r
+## The smoke gate of an axle: wheelspin at a driven axle, a locked axle, a hard spin at the rear axle. Pure.
+static func smoke_gate(car: CarModel, front: bool) -> bool:
+	if car.wheelspin and driven(car, front) and car.gear >= 0: return true
+	if car.locked_f if front else car.locked_r: return true
+	return not front and car.vel.length() > HARD_SPIN_V and rear_slip_deg(car) > HARD_SPIN_ANGLE
+
+## Slip of an axle in the car frame (m/s): (v_long - rolling speed, lateral speed at the axle).
+static func axle_slip(car: CarModel, front: bool) -> Vector2:
+	return Vector2(car.v_long - rolling_speed(car, front), axle_lateral(car, front))
+
+## Friction power of an axle (W per kg of car): its grip limit (load x friction coefficient per mass, lim_front /
+## lim_rear, x LOCK_MU when locked) x |slip|; 0 outside the smoke gate, in the air or in a crash. Pure.
+static func axle_power(car: CarModel, front: bool) -> float:
+	if not car.on_ground or car.crashed or not smoke_gate(car, front): return 0.0
+	var lim: float = car.lim_front if front else car.lim_rear
+	if car.locked_f if front else car.locked_r: lim *= LOCK_MU
+	return lim * axle_slip(car, front).length()
+
+## Tyre smoke strength (0 ... 1) from the friction power and the tyre heat (0 ... 1): none below the threshold
+## (POWER_MIN, lower on a hot tyre), then ((P - min) / (full - min))^POWER_POW, x lerp(HEAT_COLD, 1, heat). Pure.
+static func smoke_strength(power: float, heat: float) -> float:
+	var pmin := POWER_MIN * (1.0 - HEAT_EASE * heat)
+	if power <= pmin: return 0.0
+	var x := clampf((power - pmin) / (POWER_FULL - pmin), 0.0, 1.0)
+	return pow(x, POWER_POW) * lerpf(HEAT_COLD, 1.0, clampf(heat, 0.0, 1.0))
+
+## Tyre heat of one car, 0 (cold) ... 1, per axle (the physics computes one force per axle, so both wheels of an
+## axle share it): heats with the axle's friction power (rate min(P / HEAT_REF, HEAT_RATE_MAX) / HEAT_UP towards 1),
+## cools with HEAT_COOL x (1 - min(P / HEAT_REF, 1)) (a sustained full slip reaches 0.8 after 1 s, 0.96 after 2 s).
+## Heat alone does not smoke. Kept by the renderer per car (CarParticles.heats) and stepped
+## once per drawn frame; back to cold when the car is reset (race_tick goes back) or jumps.
+class Heat:
+	var axle := [0.0, 0.0]           # front, rear
+	var _tick := -1
+
+	func reset() -> void:
+		axle = [0.0, 0.0]; _tick = -1
+
+	func step(car: CarModel, dt: float) -> void:
+		if car.race_tick < _tick: reset()
+		_tick = car.race_tick
+		for ax in 2:
+			var pw := SmokeSource.axle_power(car, ax == 0)
+			var h: float = axle[ax]
+			var k := pw / SmokeSource.HEAT_REF
+			var up := minf(k, SmokeSource.HEAT_RATE_MAX) / SmokeSource.HEAT_UP
+			var cool := (1.0 - minf(k, 1.0)) / SmokeSource.HEAT_COOL
+			h += (up * (1.0 - h) - h * cool) * dt
+			axle[ax] = clampf(h, 0.0, 1.0)
 
 ## The sources of one car's wheels this frame: [{key, front, pos (world contact point), up, fwd (world unit vectors of
-## the drawn body), slip (world m/s, the tyre surface against the road), smoke, dust, grit, snow (strengths 0 ... 1),
-## ground (m/s, the car's speed over the ground)}]. `t` the drawn body, `mesh` its CarMesh (null: the box's axles),
-## `road` null = the test ground (tyre smoke only), `snow_` from snow_chunks. Pure.
-static func wheel_sources(car: CarModel, road: TrackRoad, t: Transform3D, mesh: CarMesh, snow_: Dictionary) -> Array:
+## the drawn body), slip (world m/s, the tyre surface against the road), power (W/kg, the axle's friction power, 0
+## outside the smoke gate), heat (0 ... 1, the axle's tyre heat), smoke, dust, grit, snow (strengths 0 ... 1), ground
+## (m/s, the car's speed over the ground)}]. `t` the drawn body, `mesh` its CarMesh (null: the box's axles), `road`
+## null = the test ground (tyre smoke only), `snow_` from snow_chunks, `heat` the car's Heat (null = cold tyres). Pure.
+static func wheel_sources(car: CarModel, road: TrackRoad, t: Transform3D, mesh: CarMesh, snow_: Dictionary,
+		heat: Heat = null) -> Array:
 	var out := []
 	var v := car.vel.length()
 	var ground := car.on_ground and not car.crashed
@@ -147,7 +189,9 @@ static func wheel_sources(car: CarModel, road: TrackRoad, t: Transform3D, mesh: 
 	var h := car.render_heading()
 	var fwd := Vector3(sin(h), 0.0, cos(h))         # CarModel's frame (vel = fwd * v_long + left * v_lat)
 	var left := Vector3(cos(h), 0.0, -sin(h))
-	var smoke := [axle_smoke(car, true), axle_smoke(car, false)] if ground else [0.0, 0.0]
+	var hs: Array = heat.axle if heat != null else [0.0, 0.0]
+	var pw := [axle_power(car, true), axle_power(car, false)] if ground else [0.0, 0.0]
+	var smoke := [smoke_strength(pw[0], hs[0]), smoke_strength(pw[1], hs[1])]
 	var slip := [Vector3.ZERO, Vector3.ZERO]
 	for ax in 2:
 		var front := ax == 0
@@ -156,7 +200,7 @@ static func wheel_sources(car: CarModel, road: TrackRoad, t: Transform3D, mesh: 
 		var front: bool = w[1]
 		var p: Vector3 = t * (w[2] as Vector3)
 		var r := {"key": w[0], "front": front, "pos": p, "up": up, "fwd": fwd, "slip": slip[0 if front else 1],
-				"smoke": 0.0, "dust": 0.0, "grit": 0.0, "snow": 0.0, "ground": v}
+				"power": pw[0 if front else 1], "heat": hs[0 if front else 1], "smoke": 0.0, "dust": 0.0, "grit": 0.0, "snow": 0.0, "ground": v}
 		out.append(r)
 		if not ground: continue
 		var slide: float = car.slide_f if front else car.slide_r

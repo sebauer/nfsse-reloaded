@@ -12,6 +12,8 @@
 ## fx/puff.gdshader (a six-way lit flipbook baked by tools/bake_smoke.py, eroded over the life, lit by the sun and
 ## the sky, soft, faded near the camera). One GPUParticles3D per effect for all cars (POOL particles each, sorted by
 ## depth); every car has a budget of CAR_RATE puffs per second (the spacing grows above it, the opacity grows with it).
+## Tyre smoke: its strength (SmokeSource: friction power x tyre heat; the heat state per car is kept here, HEATS) sets
+## the emission (spacing / SMOKE_RATE), the opacity (SMOKE_ALPHA) and the size (SMOKE_SIZE) of every puff.
 ## The stones are thrown by time per wheel from their own GPUParticles3D (ParticleProcessMaterial), as before.
 class_name CarParticles
 extends Node3D
@@ -43,6 +45,11 @@ const SIZE_VARY := 0.3           # size x 1 +- this per puff
 const RISE_VARY := 0.7           # rise x 1 +- this per puff (an uneven top instead of a tube)
 const CAR_RATE := 320.0          # puffs per second per car at most (all its wheels and effects; spacing grows above)
 const ALPHA_COMP := 2.0          # opacity x up to this when the budget thins the puffs out
+# tyre smoke by its strength s (0 ... 1, SmokeSource.smoke_strength): lerp(x, y, s)
+const SMOKE_RATE := Vector2(0.6, 1.0)    # emission share (the spacing is divided by it; not far below 1: gaps)
+const SMOKE_ALPHA := Vector2(0.15, 1.0)  # x the peak opacity (weak smoke: a thin haze)
+const SMOKE_SIZE := Vector2(0.8, 1.15)   # x the size (birth and end)
+const SMOKE_EPS := 0.01           # tyre smoke weaker than this emits nothing (puffs that would not show)
 const JUMP := 5.0                # m: a car moved further in one frame (reset, teleport) emits nothing that frame
 # look (fx/puff.gdshader)
 const SIXWAY_A := "res://fx/smoke_sixway_a.png"
@@ -76,6 +83,7 @@ var cars := {}                   # car key -> {"node", "grit": {wheel: GPUPartic
                                  #             "crash_acc", "emitted": {effect: n}}
 var last := {}                   # car key -> {"smoke", "dust", "grit", "snow", "crash"}: summed strengths of the last frame
 var emitters := {}               # effect -> GPUParticles3D (shared by every car)
+var heats := {}                  # car key -> SmokeSource.Heat (tyre heat; kept also while nothing smokes)
 
 var _grit_proc: ParticleProcessMaterial
 var _grit_draw: QuadMesh
@@ -122,7 +130,7 @@ func clear() -> void:
 func end(car_key: String) -> void:
 	if cars.has(car_key):
 		(cars[car_key].node as Node).queue_free(); cars.erase(car_key)
-	last.erase(car_key)
+	last.erase(car_key); heats.erase(car_key)
 
 ## Turns the effects on / off (panel, --noparticles): off emits nothing (the puffs in the air fade out).
 func set_enabled(on: bool) -> void:
@@ -141,7 +149,12 @@ func draw(car_key: String, t: Transform3D, mesh: CarMesh, car: CarModel, road: T
 
 ## draw() with an explicit frame time (verify).
 func step(car_key: String, t: Transform3D, mesh: CarMesh, car: CarModel, road: TrackRoad, dt: float) -> void:
-	var src := SmokeSource.wheel_sources(car, road, t, mesh, snow)
+	var heat: SmokeSource.Heat = heats.get(car_key)
+	if heat == null:
+		heat = SmokeSource.Heat.new(); heats[car_key] = heat
+	if cars.has(car_key) and (cars[car_key].pos as Vector3).distance_to(t.origin) > JUMP: heat.reset()
+	heat.step(car, dt)
+	var src := SmokeSource.wheel_sources(car, road, t, mesh, snow, heat)
 	var crash := SmokeSource.crash_rate(car)
 	var sums := {"smoke": 0.0, "dust": 0.0, "grit": 0.0, "snow": 0.0, "crash": crash}
 	for r in src:
@@ -165,12 +178,13 @@ func step(car_key: String, t: Transform3D, mesh: CarMesh, car: CarModel, road: T
 			ws = {"p": r.pos, "acc": {}}; c.w[r.key] = ws
 		for k in ["smoke", "dust", "snow"]:
 			var s: float = r[k]
-			if s <= 0.0 or not on:
+			if s <= (SMOKE_EPS if k == "smoke" else 0.0) or not on:
 				ws.acc[k] = 1.0          # the next start emits at once
 				continue
 			var d: float = ((r.slip as Vector3).length() if k == "smoke" else float(r.ground)) * dt
 			if d <= 0.0: continue
 			var sp: float = FX[k].spacing
+			if k == "smoke": sp /= lerpf(SMOKE_RATE.x, SMOKE_RATE.y, s)
 			plan.append([r, k, d, sp])
 			n_plan += d / sp
 	var crash_n := 0.0
@@ -230,21 +244,27 @@ func _emit_path(c: Dictionary, r: Dictionary, k: String, d: float, sp: float, al
 		var push: Vector3 = (r.slip as Vector3) * float(fx.push) if k == "smoke" \
 				else -(r.fwd as Vector3) * float(r.ground) * float(fx.push)
 		if push.length() > float(fx.push_max): push = push.normalized() * float(fx.push_max)
-		_puff(k, c, pos, vc * float(fx.inherit) + push, r.fwd, r.up, alpha_k * lerpf(0.6, 1.0, strength), age)
+		if k == "smoke":
+			_puff(k, c, pos, vc * float(fx.inherit) + push, r.fwd, r.up,
+					alpha_k * lerpf(SMOKE_ALPHA.x, SMOKE_ALPHA.y, strength), age,
+					lerpf(SMOKE_SIZE.x, SMOKE_SIZE.y, strength))
+		else:
+			_puff(k, c, pos, vc * float(fx.inherit) + push, r.fwd, r.up, alpha_k * lerpf(0.6, 1.0, strength), age)
 		n += 1
 	ws.acc[k] = acc / sp
 	return n
 
 ## One puff of effect `k` at `pos` (the contact point or `smok`) with velocity `vel` (+ the effect's start upwards),
-## `age` s old already.
-func _puff(k: String, c: Dictionary, pos: Vector3, vel: Vector3, fwd: Vector3, up: Vector3, alpha_k: float, age: float) -> void:
+## `age` s old already, `size_k` x the effect's size.
+func _puff(k: String, c: Dictionary, pos: Vector3, vel: Vector3, fwd: Vector3, up: Vector3, alpha_k: float, age: float,
+		size_k := 1.0) -> void:
 	var fx: Dictionary = FX[k]
 	var j := Vector3(_rng.randf_range(-1, 1), _rng.randf_range(-0.3, 0.3), _rng.randf_range(-1, 1)) * float(fx.jitter)
 	var v := vel + up * float(fx.up) + Vector3(_rng.randf_range(-1, 1), 0, _rng.randf_range(-1, 1)) * 0.1
 	var p := pos + up * float(fx.lift) - fwd * float(fx.back) + j + v * age
 	var col: Color = dust_color if k == "dust" else fx.color
 	col.a = clampf(float(fx.alpha) * alpha_k, 0.0, 1.0)
-	var custom := Color(_rng.randf() * TAU, age / float(fx.life), _rng.randf(), 0.0)
+	var custom := Color(_rng.randf() * TAU, age / float(fx.life), _rng.randf(), size_k)
 	(emitters[k] as GPUParticles3D).emit_particle(Transform3D(Basis(), p), v, col, custom,
 			GPUParticles3D.EMIT_FLAG_POSITION | GPUParticles3D.EMIT_FLAG_VELOCITY | GPUParticles3D.EMIT_FLAG_COLOR
 			| GPUParticles3D.EMIT_FLAG_CUSTOM)

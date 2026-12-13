@@ -1002,27 +1002,46 @@ tunnels, night, cockpit view, crash smoke, AL3 snow.
 - **Sources** (`smoke_source.gd`, `SmokeSource`, pure static functions, read the car, never change it): per wheel the
   contact point on the drawn body (`SkidMarks.wheels`), the body's up / forward vectors, the **slip** (world m/s: the
   tyre surface against the road; car frame (v_long − rolling speed, lateral speed at the axle)) and the strengths
-  0 ... 1 of tyre smoke, dust, stones and snow; per crashed car the crash smoke strength and the smoke point. A later
-  volumetric renderer (FogVolume or raymarching, TODO.md) reads the same data.
+  0 ... 1 of tyre smoke, dust, stones and snow, plus the axle's friction power and tyre heat; per crashed car the
+  crash smoke strength and the smoke point. A later volumetric renderer (FogVolume or raymarching, TODO.md) reads the
+  same data.
 - **Renderer** (`particles.gd`, `CarParticles`, one node in main.gd, `fx`): called after each body is placed like the
   skid marks (`draw(key, transform, mesh, car, road)`; player key `"player"`, opponents `Opponent.skid_key`). It turns
-  the sources into particles: one shared `GPUParticles3D` per effect (smoke, dust, snow, crash) for all cars,
-  `emitting` off, every puff placed by `emit_particle` (position, velocity, colour, custom; Forward+ / Mobile only).
+  the sources into particles and keeps each car's tyre heat (`SmokeSource.Heat`, `fx.heats`): one shared
+  `GPUParticles3D` per effect (smoke, dust, snow, crash) for all cars, `emitting` off, every puff placed by
+  `emit_particle` (position, velocity, colour, custom; Forward+ / Mobile only).
   Motion in `fx/puff_process.gdshader`, drawing in `fx/puff.gdshader`. The stones stay as before: per rear wheel a
   time-based `GPUParticles3D` with a `ParticleProcessMaterial` and an own 16 px stone sprite.
 
 ### What makes smoke (SmokeSource)
 
-- **Tyre smoke**, on the tarmac only (a wheel on the shoulder throws dust instead), from three conditions, the
-  strongest one counts; an ordinary slide (the skid mark condition) makes **no** smoke:
-  - wheelspin (`CarModel.wheelspin`, `[0xc288]`) at the driven wheels (`front_drive`): slip = wheel speed (rpm / rpm
-    per m/s, at least `v_engine`) − `v_long`, from `WHEELSPIN_SLIP_MIN` 3 m/s, full at `WHEELSPIN_SLIP_FULL` 12 m/s;
-  - a locked axle (`locked_f` / `locked_r`, the locked path `0x3f56c`; also the handbrake): from `LOCK_V_MIN` 3 m/s,
-    full at `LOCK_V_FULL` 25 m/s;
+- **Tyre smoke**, on the tarmac only (a wheel on the shoulder throws dust instead). Three conditions are the
+  **gates** (`smoke_gate`); an ordinary slide (the skid mark condition) makes **no** smoke:
+  - wheelspin (`CarModel.wheelspin`, `[0xc288]`, set by the engine from 3 m/s of slip) at the driven wheels (`front_drive`);
+  - a locked axle (`locked_f` / `locked_r`, the locked path `0x3f56c`; also the handbrake);
   - a hard spin: the rear axle's slip angle (lateral speed incl. the yaw part at wheelbase / 2) over
-    `HARD_SPIN_ANGLE` 30° above `HARD_SPIN_V` 30 km/h, full at 60° and 25 m/s.
-  Strength = lerp(`SMOKE_BASE` 0.35, 1, share above the threshold). The rolling speed for the slip: 0 locked, the
-  wheel speed while spinning, else `v_long`.
+    `HARD_SPIN_ANGLE` 30° above `HARD_SPIN_V` 30 km/h.
+  Within a gate the **strength** follows the axle's **friction power** and the **tyre heat** (below). The slip per
+  axle (`axle_slip`, car frame): (`v_long` − rolling speed, lateral speed at the axle); rolling speed 0 locked, the
+  wheel speed (rpm / rpm per m/s, at least `v_engine`) while spinning, else `v_long`.
+- **Friction power** (`axle_power`, W per kg of car): the axle's grip limit `lim_front` / `lim_rear` (m/s², = load ×
+  friction coefficient per car mass: load share × PBS grip × surface, with the weight transfer of the last tick)
+  × `LOCK_MU` 0.625 for a locked axle (it slides with 5/8 of its limit, `0x3f56c`) × |slip|. Viper on AL1: a burnout
+  from 6000 rpm about 340 W/kg at the rear (20 m/s of slip), a light wheelspin 100 ... 170, front axle locked at
+  140 km/h about 300 (at 100 km/h when the pedal ramp has locked it), at 25 km/h about 70.
+- **Strength** (`smoke_strength`) = ((P − min) / (`POWER_FULL` 300 − min))^`POWER_POW` 2 (0 below min, 1 above full)
+  × lerp(`HEAT_COLD` 0.3, 1, heat), with min = `POWER_MIN` 70 W/kg × (1 − `HEAT_EASE` 0.5 × heat) (a hot tyre smokes
+  more easily). Over-proportional: half the excess power gives a quarter of the smoke.
+- **Tyre heat** (`SmokeSource.Heat`, 0 cold ... 1, per axle; the physics has one force per axle, so both wheels of an
+  axle share it): dh/dt = min(P / `HEAT_REF`, `HEAT_RATE_MAX`) / `HEAT_UP` × (1 − h) − h × (1 − min(P / `HEAT_REF`, 1))
+  / `HEAT_COOL` (`HEAT_REF` 300 W/kg, 1.5, `HEAT_UP` 0.6 s, `HEAT_COOL` 3 s): a sustained full burnout heats to 0.8
+  in 1 s and 0.96 in 2 s, a hard slip does not cool, without slip the heat halves in about 2 s. Heat alone emits
+  nothing (no slip, no puffs); its effect is that the smoke builds up over a sustained slip and that a hot tyre smokes
+  again at once. Stepped once per drawn frame by the renderer (one `Heat` per car key in `CarParticles.heats`), reset
+  when the car's `race_tick` goes back (reset, restart) or it jumps (`JUMP`).
+  Result (Viper, `verify/particles.gd`): a light wheelspin (5 m/s) makes nothing, a full burnout dense smoke; a full
+  brake from 140 km/h heavy smoke building up, from 25 km/h none; a light launch (≈ 9 m/s of slip for 1.5 s) a brief
+  thin haze.
 - **Dust and stones:** a rear wheel whose contact point lies beyond the verge of the car's node on a side with a
   shoulder surface (`surface_l` / `surface_r` ≠ 0, as `CarModel._road_edges`, per wheel). Dust = speed share
   (`DUST_V_MIN` 2 ... `DUST_V_FULL` 35 m/s) + `DUST_SLIDE_BOOST` 0.5 × slide share; stones from `GRIT_V_MIN` 6 to
@@ -1045,7 +1064,10 @@ Per wheel and effect the renderer sums the distance the tyre surface slid over t
 dust and snow: the ground speed × dt) and emits one puff every `spacing` m of it (smoke 0.15 m), carried over between
 frames. Each puff is placed where it was due along the contact point's path of this frame (lerp of last and this
 frame's contact point) and pre-aged by the rest of the frame. So the plume has no gaps at any speed, and a standing
-burnout (contact point still, slip 12 m/s) emits 2 × 12 / 0.15 = 160 puffs per second and builds a dense cloud. Crash
+burnout (contact point still, slip 20 m/s) emits up to 2 × 20 / 0.15 = 267 puffs per second and builds a dense cloud.
+**Tyre smoke by strength** s: the spacing is divided by lerp(`SMOKE_RATE` 0.6, 1, s) (not far below 1: fewer puffs
+would show as separate blobs), the opacity × lerp(`SMOKE_ALPHA` 0.15, 1, s), the size (birth and end) × lerp(`SMOKE_SIZE`
+0.8, 1.15, s) (per puff in CUSTOM.w, read by fx/puff_process.gdshader); below `SMOKE_EPS` 0.01 no puffs at all. Crash
 smoke is emitted by time (`CRASH_RATE` 22 per s). A puff starts with `inherit` of the contact point's velocity, a push
 along the slip (`push` × slip, at most `push_max`; dust and snow: thrown backwards by the ground speed), `up` m/s
 upwards and a little random (± 0.1 m/s, `jitter` m in place); then it relaxes towards its drift (the shared `WIND`
@@ -1059,7 +1081,8 @@ Pools: smoke 6144, dust 3072, snow 2048, crash 1024 particles (GPU buffers, proc
 - **Size** (quad side): `size.x` at birth to `size.y` at the end along age^`grow_pow` (< 1: fast at first, then slowly),
   × 1 ± `SIZE_VARY` per puff. The flipbook's own puff fills about 45 % of the quad at the first frames used and 85 % at
   the end, so the visible smoke grows from about 0.5 m to 5 m.
-- **Opacity:** 0 at birth, fades in over `FADE.x` 0.06 s, peak `alpha` × lerp(0.6, 1, strength), eroded over the life,
+- **Opacity:** 0 at birth, fades in over `FADE.x` 0.06 s, peak `alpha` × lerp(0.6, 1, strength) (tyre smoke:
+  × lerp(`SMOKE_ALPHA`, strength), see above), eroded over the life,
   faded out over the last `FADE.y` 25 %. Density comes from many overlapping puffs, not from a single one.
 - **Erosion** (the dissolve the owner liked in the second round's variant A): alpha only where flipbook density ×
   mix(`NOISE_MOD`, noise) is above a threshold rising from `ERODE.x` to `ERODE.y` along age^`ERODE_POW`, with a soft edge
@@ -1109,10 +1132,14 @@ before every other transparent thing (`render_priority` -1), so smoke lies over 
 
 | Knob | Default | Effect |
 |---|---|---|
-| smoke_source.gd `WHEELSPIN_SLIP_MIN` / `_FULL` | 3 / 12 m/s | wheelspin slip: smoke from, full at |
-| `LOCK_V_MIN` / `LOCK_V_FULL` | 3 / 25 m/s | locked axle: smoke from, full at |
-| `HARD_SPIN_ANGLE` / `HARD_SPIN_FULL`, `HARD_SPIN_V` / `HARD_SPIN_V_FULL` | 30° / 60°, 30 km/h / 25 m/s | hard spin: rear slip angle and speed |
-| `SMOKE_BASE` | 0.35 | strength at each threshold |
+| smoke_source.gd `HARD_SPIN_ANGLE`, `HARD_SPIN_V` | 30°, 30 km/h | hard spin gate: rear slip angle, speed |
+| `LOCK_MU` | 0.625 | friction share of a locked axle (power) |
+| `POWER_MIN` / `POWER_FULL` | 70 / 300 W/kg | friction power: no smoke below, full share at |
+| `POWER_POW` | 2 | curve of the power share (> 1: over-proportional) |
+| `HEAT_UP`, `HEAT_REF`, `HEAT_RATE_MAX` | 0.6 s, 300 W/kg, 1.5 | tyre heating: time constant at `HEAT_REF`, rate cap |
+| `HEAT_COOL` | 3 s | tyre cooling time constant (none during a slip at `HEAT_REF`) |
+| `HEAT_COLD` | 0.3 | smoke factor of a cold tyre (1 hot) |
+| `HEAT_EASE` | 0.5 | a hot tyre smokes from `POWER_MIN` × (1 − this × heat) |
 | `DUST_V_MIN` / `DUST_V_FULL`, `DUST_SLIDE_BOOST`, `DUST_SLIDE_FULL` | 2 / 35 m/s, 0.5, 150 | dust strength |
 | `GRIT_V_MIN` / `GRIT_V_FULL`, `SNOW_V_MIN` / `SNOW_V_FULL` | 6 / 40, 2 / 20 m/s | stones, snow strength |
 | `CRASH_V`, `CRASH_UPRIGHT`, `CRASH_FALLBACK` | 8 m/s, 0.7, (0, 0.8, 0.28) | crash smoke condition, smoke point without `smok` |
@@ -1129,6 +1156,8 @@ before every other transparent thing (`render_priority` -1), so smoke lies over 
 | `CRASH_RATE` | 22 /s | crash smoke puffs per second |
 | `WIND`, `SPIN`, `SIZE_VARY`, `RISE_VARY` | (0.5, 0, 0.25) m/s, 0.3 rad/s, 0.3, 0.7 | shared wind, spin, per-puff variation |
 | `CAR_RATE`, `ALPHA_COMP` | 320 /s, 2 | budget per car, opacity compensation |
+| `SMOKE_RATE`, `SMOKE_ALPHA`, `SMOKE_SIZE` | 0.6 ... 1, 0.15 ... 1, 0.8 ... 1.15 | tyre smoke emission share, opacity and size by strength |
+| `SMOKE_EPS` | 0.01 | tyre smoke weaker than this emits nothing |
 | `FLIP_FIRST` | 14 ... 22 | first flipbook frame |
 | `FADE` | 0.06 s, 0.25 | fade in (s), fade out (last share of the life) |
 | `ERODE`, `ERODE_POW`, `EDGE_SOFT`, `NOISE_MOD`, `NOISE_SIZE` | 0.06 → 0.62, 1.4, 0.2, 0.55 ... 1.35, 256 px | erosion |
@@ -1153,14 +1182,21 @@ ffmpeg -i clips/burnout.avi -an -vf scale=1280:720 -c:v libx264 -pix_fmt yuv420p
 main.gd options: `--clip=<n>` a scripted run like `--shot` (with `--seg`, `--speed`, `--brake`, `--steer`) that quits
 at drawn frame n without a picture; `--launch=<tick>` starts in N at full throttle and shifts up at that physics tick
 (30 = from about 6000 rpm: 3.3 s of wheelspin with the Viper); `--handbrake=<tick>` holds the handbrake up to that
-tick; `--steerticks=<tick>` steers only up to that tick; `--fxlog` prints the player's sources and emitted puffs every
-10 frames (also headless, for numeric checks). The movie is written at the window size (1600 × 900 through
-bg_godot.ps1), so ffmpeg scales it.
+tick; `--steerticks=<tick>` steers only up to that tick; `--fxlog` prints the player's sources (incl. the friction
+power, tyre heat and grip limits per axle) and emitted puffs every 10 frames (also headless, for numeric checks). The
+movie is written at the window size (1600 × 900 through bg_godot.ps1), so ffmpeg scales it.
 
 Seen in the videos of 2026-12-13 (AL1, Viper, chase camera): the burnout plume is continuous from the standing start
 to 60 km/h, billowing, lit from above; the full brake from 140 km/h locks after about 1 s (the pedal ramps) and leaves a
 dense cloud round the stopped car, with no pink tint from the brake lights; the handbrake spin leaves a long trail
 along the slide, on the ground, with an uneven top. Not looked at: crash smoke, AL3 snow, fog, tunnels, night, the
 cockpit view, several cars at once.
+
+After the power / heat fine-tuning (videos of 2026-12-13, `--launch=15` light, `--launch=30` full, `--brake` from
+50 and 140 km/h): the light launch (about 9 m/s of slip for 1.5 s) leaves a brief thin haze, then nothing; the full
+burnout starts thin and builds a dense cloud within about a second, the plume thins out as the slip falls with the
+speed (none from about 60 km/h); the brake from 50 km/h makes no smoke (the pedal ramp locks the wheels only at about
+5 km/h); from 140 km/h the wheels lock at about 100 km/h and the smoke builds up to a heavy cloud (the car ends up on
+the shoulder, so the last part is dust).
 
 Not done: sparks on wall contact (TODO.md), a volumetric layer for dense clouds (TODO.md), wet / water spray.

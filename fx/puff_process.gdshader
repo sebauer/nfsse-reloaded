@@ -1,6 +1,7 @@
 // Particle motion of particles.gd's puffs (tyre smoke, dust, snow, crash smoke). Every puff is emitted by the CPU
 // (GPUParticles3D.emit_particle: position, velocity, colour, custom), so start() sets nothing; this shader only ages,
-// slows, turns and grows it. CUSTOM: x = angle (rad), y = age (0 ... 1 of the puff's life), z = seed (0 ... 1).
+// slows, turns and grows it. CUSTOM: x = angle (rad), y = age (0 ... 1 of the puff's life), z = seed (0 ... 1),
+// w = size factor (tyre smoke by its strength; 0 = 1).
 // Velocity: relaxes towards the drift (the shared wind plus the puff's rise) with the rate `drag` (1/s): the push of the
 // emission is gone after about 1 / drag s. Size (quad side, m): size.x at birth to size.y at the end, along
 // age^grow_pow (< 1: fast at first, then slowly). docs/GRAPHICS.md "Particle effects".
@@ -32,7 +33,8 @@ void process() {
 	VELOCITY = drift + (VELOCITY - drift) * exp(-drag * DELTA);
 	CUSTOM.x += spin * (2.0 * fract(seed * 3.71) - 1.0) * DELTA;
 	float t = clamp(CUSTOM.y, 0.0, 1.0);
-	float s = mix(size.x, size.y, pow(t, grow_pow)) * (1.0 + size_vary * (2.0 * fract(seed * 5.31) - 1.0));
+	float s = mix(size.x, size.y, pow(t, grow_pow)) * (1.0 + size_vary * (2.0 * fract(seed * 5.31) - 1.0))
+			* (CUSTOM.w > 0.0 ? CUSTOM.w : 1.0);
 	TRANSFORM[0].xyz = vec3(s, 0.0, 0.0);
 	TRANSFORM[1].xyz = vec3(0.0, s, 0.0);
 	TRANSFORM[2].xyz = vec3(0.0, 0.0, s);

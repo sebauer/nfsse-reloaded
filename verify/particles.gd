@@ -2,11 +2,14 @@ extends SceneTree
 # Smoke sources (smoke_source.gd) and the slip-distance emission of the renderer (particles.gd). Cheap, no renderer.
 #   slide:     AL1 node 150 on the tarmac, rear axle forced to skid (slide 120, 25 m/s) without lock, wheelspin or
 #              spin: no smoke at all (an ordinary slide does not smoke)
-#   wheelspin: standing in first gear, engine 12 m/s ahead of the road: smoke from the two driven (rear) wheels only;
-#              through step(): a standing burnout emits (1 s of frames: 2 wheels x slip / spacing puffs), half the
-#              slip about half as many; none once the wheelspin ends
-#   lock:      100 km/h on AL1, full brake (Viper: no ABS) for 5 ticks: both axles locked, smoke from all four wheels
-#   hard spin: 15 m/s at 45 deg rear slip angle: smoke from the rear wheels; 20 deg: none
+#   wheelspin: standing in first gear, the engine 20 m/s ahead of the road (a full burnout), 1 s through step(): smoke
+#              from the two driven (rear) wheels only, the tyre heat builds up (> 0.75 after 1 s); 5 m/s of slip (light
+#              wheelspin): at most a thin haze (smoke amount = sum of strength x dt below 1/20 of the burnout's, puffs
+#              below 1/5); after the burnout, 2 s without wheelspin: no puffs, the heat decays (< 0.6 x)
+#   lock:      on AL1, full brake (Viper: no ABS) for 5 ticks from 140 and from 25 km/h: both axles locked, then 1 s of
+#              braking through step(): at 140 km/h heavy smoke, at 25 km/h almost none (amount below 1/30 of it)
+#   hard spin: 15 m/s at 45 deg rear slip angle: friction power at the rear above POWER_MIN, smoke from the rear
+#              wheels; 20 deg: no power, none
 #   crash:     crashed, the body still: on its roof -> crash smoke (through step(): puffs emitted), on its wheels ->
 #              none, on its roof at 10 m/s -> none, on its side -> yes; the Viper's CFM `smok` point is found
 #   tarmac:    AL1 straight from node 150 at 3 m right, 100 km/h, 3 s after 1 s to settle: no source at all
@@ -40,6 +43,18 @@ func _place(car: CarModel, road: TrackRoad, node: int, v: float) -> void:
 	car.vel = Vector2(sin(s.heading), cos(s.heading)) * v
 	car.v_long = v; car.v_lat = 0.0; car.yaw = 0.0
 	car.locked_f = false; car.locked_r = false; car.wheelspin = false      # reset() leaves the last tick's flags
+
+## `frames` calls of step() with the car's state as it is (ticking it with full brake every second frame if `brake`):
+## [smoke puffs, smoke amount (sum of the wheels' strength x dt), rear tyre heat, front tyre heat].
+func _smoke_run(fx: CarParticles, key: String, car: CarModel, road: TrackRoad, frames: int, brake := false) -> Array:
+	var n0: int = fx.emitted(key).smoke
+	var amount := 0.0
+	for i in frames:
+		if brake and i % 2 == 0: car._tick(0.0, 1.0, 0.0)
+		fx.step(key, _xf(car), null, car, road, DT)
+		amount += float(fx.last[key].smoke) * DT
+	var h: Array = fx.heats[key].axle
+	return [int(fx.emitted(key).smoke) - n0, amount, h[1], h[0]]
 
 ## Puffs of `effect` emitted by `frames` calls of step() with the car's state as it is.
 func _emit(fx: CarParticles, key: String, car: CarModel, road: TrackRoad, frames: int, effect: String) -> int:
@@ -88,33 +103,41 @@ func _init() -> void:
 	var slide := {"smoke": 0.0, "dust": 0.0, "grit": 0.0, "snow": 0.0}
 	_rates(fx, car, al1, slide)
 	var ok_slide: bool = slide.smoke == 0.0 and slide.dust == 0.0 and slide.snow == 0.0
-	# standing burnout in first gear: the rear (driven) wheels smoke; emission by the slip distance
+	# standing burnout in first gear: the rear (driven) wheels smoke, more and more as the tyres heat up; light
+	# wheelspin: at most a thin haze
 	_place(car, al1, 150, 0.0)
 	car.slide_r = 0.0; car.skid_r = false
-	car.gear = 0; car.rpm = int(12.0 * car._rpm_per_mps(0)); car.wheelspin = true
+	car.gear = 0; car.rpm = int(20.0 * car._rpm_per_mps(0)); car.wheelspin = true
 	var spin := _smoke(fx, car, al1)
-	var n12 := _emit(fx, "spin", car, al1, 60, "smoke")
-	car.rpm = int(6.0 * car._rpm_per_mps(0))
-	var n6 := _emit(fx, "spin", car, al1, 60, "smoke")
+	var burn := _smoke_run(fx, "spin", car, al1, 60)
 	car.wheelspin = false
-	var n0 := _emit(fx, "spin", car, al1, 30, "smoke")
-	# 2 wheels x 12 m/s x 1 s / spacing; 6 m/s: half of it (both under the car budget)
-	var want := 2.0 * 12.0 / float(CarParticles.FX.smoke.spacing)
-	var ok_spin: bool = spin.x == 0.0 and spin.y > 1.0 and absf(n12 - want) <= 3.0 and absf(n6 - want / 2.0) <= 3.0 and n0 == 0
-	# full brake at 100 km/h (Viper: no ABS): locked wheels smoke
-	_place(car, al1, 150, 100.0 / 3.6)
-	car.gear = 0; car.clutch = true
-	for i in 5: car._tick(0.0, 1.0, 0.0)
-	var lock := _smoke(fx, car, al1)
-	var ok_lock: bool = car.locked_f and car.locked_r and lock.x > 1.0 and lock.y > 1.0
+	var cool := _smoke_run(fx, "spin", car, al1, 120)
+	car.wheelspin = true; car.rpm = int(5.0 * car._rpm_per_mps(0))
+	var light := _smoke_run(fx, "light", car, al1, 60)
+	car.wheelspin = false
+	var ok_spin: bool = spin.x == 0.0 and burn[0] > 100 and burn[2] > 0.75 and burn[3] == 0.0 \
+			and light[1] < burn[1] / 20.0 and light[0] < burn[0] / 5 and cool[0] == 0 and cool[2] < burn[2] * 0.6
+	# full brake (Viper: no ABS): locked wheels; heavy smoke at 140 km/h, almost none at 25 km/h
+	var lk := []
+	for kmh in [140.0, 25.0]:
+		_place(car, al1, 150, kmh / 3.6)
+		car.gear = 0; car.clutch = true
+		for i in 5: car._tick(0.0, 1.0, 0.0)
+		var locked := car.locked_f and car.locked_r
+		lk.append([locked, _smoke_run(fx, "lock%d" % kmh, car, al1, 60, true)])
+	var ok_lock: bool = lk[0][0] and lk[1][0] and lk[0][1][0] > 100 and lk[0][1][1] > 0.5 \
+			and lk[1][1][1] < lk[0][1][1] / 30.0
 	# a hard spin: 45 deg at the rear axle at 15 m/s smokes, 20 deg does not
 	_place(car, al1, 150, 15.0)
 	car.v_long = 15.0 * cos(deg_to_rad(45.0)); car.v_lat = 15.0 * sin(deg_to_rad(45.0))
 	var hard := _smoke(fx, car, al1)
 	var hard_deg := SmokeSource.rear_slip_deg(car)
+	var hard_p := SmokeSource.axle_power(car, false)
 	car.v_long = 15.0 * cos(deg_to_rad(20.0)); car.v_lat = 15.0 * sin(deg_to_rad(20.0))
 	var soft := _smoke(fx, car, al1)
-	var ok_hard: bool = hard.x == 0.0 and hard.y > 0.5 and absf(hard_deg - 45.0) < 0.5 and soft == Vector2.ZERO
+	var soft_p := SmokeSource.axle_power(car, false)
+	var ok_hard: bool = hard.x == 0.0 and hard.y > 0.0 and hard_p > SmokeSource.POWER_MIN and absf(hard_deg - 45.0) < 0.5 \
+			and soft == Vector2.ZERO and soft_p == 0.0
 	# crash smoke: on the roof yes, on the wheels no, still moving no
 	_place(car, al1, 150, 0.0)
 	car.crashed = true; car.crash.vel = Vector3.ZERO
@@ -163,12 +186,16 @@ func _init() -> void:
 	ok_snow = ok_snow and al1_snow == 0
 	if model != null: model.free()
 	var ok := ok_slide and ok_spin and ok_lock and ok_hard and ok_crash and ok_tar and ok_sh and ok_snow
-	print(("particles: %s (slide %s smoke %.2f; wheelspin %s smoke f %.2f r %.2f, puffs 1 s 12 m/s %d (want %.0f) 6 m/s %d after %d; " +
-		"lock %s smoke f %.2f r %.2f; hard spin %s %.1f deg r %.2f, 20 deg %.2f; crash %s roof %.0f (%d puffs/s) fast %.0f wheels %.0f side %.0f, smok %s; " +
+	print(("particles: %s (slide %s smoke %.2f; wheelspin %s smoke f %.2f r %.2f, 1 s at 20 m/s %d puffs amount %.3f heat %.2f, " +
+		"2 s after %d puffs heat %.2f, 1 s at 5 m/s %d puffs amount %.4f (ratio %.3f); " +
+		"lock %s 140 km/h %d puffs amount %.3f heat f %.2f, 25 km/h %d puffs amount %.4f (ratio %.3f); " +
+		"hard spin %s %.1f deg r %.2f (%.0f W/kg), 20 deg %.2f; crash %s roof %.0f (%d puffs/s) fast %.0f wheels %.0f side %.0f, smok %s; " +
 		"tarmac %s smoke %.1f dust %.1f; shoulder %s %d ticks out, dust %.1f grit %.1f snow %.1f, %d dust puffs; " +
 		"snow %s %d chunks, from node %d %d ticks out, snow %.1f dust %.1f, %d snow puffs)") % [
-		"PASS" if ok else "FAIL", ok_slide, slide.smoke, ok_spin, spin.x, spin.y, n12, want, n6, n0,
-		ok_lock, lock.x, lock.y, ok_hard, hard_deg, hard.y, soft.y, ok_crash, roof, n_crash, roof_fast, wheels, side, sp,
+		"PASS" if ok else "FAIL", ok_slide, slide.smoke, ok_spin, spin.x, spin.y, burn[0], burn[1], burn[2],
+		cool[0], cool[2], light[0], light[1], light[1] / maxf(burn[1], 1e-6),
+		ok_lock, lk[0][1][0], lk[0][1][1], lk[0][1][3], lk[1][1][0], lk[1][1][1], lk[1][1][1] / maxf(lk[0][1][1], 1e-6),
+		ok_hard, hard_deg, hard.y, hard_p, soft.y, ok_crash, roof, n_crash, roof_fast, wheels, side, sp,
 		ok_tar, tar.smoke, tar.dust, ok_sh, sh.out, sh.dust, sh.grit, sh.snow, sh.n_dust,
 		ok_snow, chunks, seg0, sn.out, sn.snow, sn.dust, sn.n_snow])
 	fx.free()

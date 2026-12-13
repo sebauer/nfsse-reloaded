@@ -2275,9 +2275,11 @@ func _process(dt: float) -> void:
 		if shot_clip >= 0: due = shot_frames >= shot_clip
 		if "--fxlog" in OS.get_cmdline_user_args() and shot_frames % 10 == 0:   # particle sources per 10 frames (debug)
 			var fl: Dictionary = fx.last.get(SKID_KEY, {})
-			print("fx f%d t%d %.0f km/h gear %d rpm %d spin %s lock %s%s rear %.0f deg | smoke %.2f dust %.2f snow %.2f crash %.0f | %s" % [
+			var ht: Array = fx.heats[SKID_KEY].axle if fx.heats.has(SKID_KEY) else [0.0, 0.0]
+			print("fx f%d t%d %.0f km/h gear %d rpm %d spin %s lock %s%s rear %.0f deg | power f %.0f r %.0f W/kg heat f %.2f r %.2f lim %.1f %.1f | smoke %.2f dust %.2f snow %.2f crash %.0f | %s" % [
 				shot_frames, car.race_tick, car.vel.length() * 3.6, car.gear, int(car.rpm), car.wheelspin, car.locked_f,
-				car.locked_r, SmokeSource.rear_slip_deg(car), fl.get("smoke", 0.0), fl.get("dust", 0.0), fl.get("snow", 0.0),
+				car.locked_r, SmokeSource.rear_slip_deg(car), SmokeSource.axle_power(car, true), SmokeSource.axle_power(car, false),
+				ht[0], ht[1], car.lim_front, car.lim_rear, fl.get("smoke", 0.0), fl.get("dust", 0.0), fl.get("snow", 0.0),
 				fl.get("crash", 0.0), fx.emitted(SKID_KEY)])
 		if due:
 			if fps_acc.y > 0.0 and "--print-fps" in OS.get_cmdline_user_args():
