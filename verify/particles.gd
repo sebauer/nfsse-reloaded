@@ -21,10 +21,10 @@ extends SceneTree
 #   dryness:   the same AL1 shoulder drive with the road named TR1 (a desert track): the dust strength x exactly
 #              dust_dry(TR1) / dust_dry(AL1) (> 2), more dust puffs; TR1 / TR5 / TR6 full dryness, AL* below CL / default
 #   snow:      AL3: TrackSurfaces finds snow 4.5 m beyond the right verge on > 100 chunks; a drive onto a snow shoulder
-#              throws snow clumps (no dust, no stones, no snow puffs: the powder veil is off by default), its base on
-#              the terrain as above; every clump's flight (the process shader's motion, integrated here) comes down on
-#              its ground plane at a point where the drawn terrain (TrackSurfaces.lookup) lies within 5 cm of that plane
-#              for >= 95 % of the clumps over terrain (the old plane through the wheel's base is printed for comparison)
+#              throws snow grains (no dust, no stones, no snow puffs: the powder veil is off by default), its base on
+#              the terrain as above; every grain's flight (the process shader's motion, integrated here) comes down on
+#              its ground plane (shared by its burst) at a point where the drawn terrain (TrackSurfaces.lookup) lies within 5 cm of that plane
+#              for >= 95 % of the grains over terrain (the old plane through the wheel's base is printed for comparison)
 #   budget:    the shared budget (CarParticles.share_budget) for 8 cars wanting 600 puffs/s each at different LODs: the
 #              total stays within BUDGET_RATE, no car above CAR_RATE x its LOD, a near car gets more than a far one,
 #              a car wanting little gets all of it; a burnout thinned to 1/4 of its rate emits about 1/4 of the puffs
@@ -105,28 +105,28 @@ func _drive(fx: CarParticles, car: CarModel, road: TrackRoad, seg0: int, sw: int
 		_rates(fx, car, road, sums)
 		for f in 2: fx.step(key, _xf(car), null, car, road, DT)   # two drawn frames per tick
 	var e1 := fx.emitted(key)
-	for k in ["smoke", "dust", "powder", "clumps"]: sums["n_" + k] = int(e1[k]) - int(e0.get(k, 0))
+	for k in ["smoke", "dust", "powder", "grains"]: sums["n_" + k] = int(e1[k]) - int(e0.get(k, 0))
 	fx.end(key)
 	return sums
 
-## A logged clump's flight (fx/clump_process.gdshader: gravity, drag, the landing test; 60 fps) down to its ground
+## A logged grain's flight (fx/grain_process.gdshader: gravity, drag, the landing test; 60 fps) down to its ground
 ## plane; at the landing point the terrain lookup: [found, |plane - terrain| m, |base plane - terrain| m].
-func _clump_land(e: Dictionary, surf: TrackSurfaces) -> Array:
+func _grain_land(e: Dictionary, surf: TrackSurfaces) -> Array:
 	var p: Vector3 = e.p
 	var v: Vector3 = e.v
 	var pl: Array = e.plane
 	var bp: Array = e.base
 	var rest := 0.25 * float(e.size)
 	var t := 0.0
-	while t < CarParticles.CLUMP_LIFE:
+	while t < CarParticles.GRAIN_LIFE:
 		var gy: float = float(pl[0]) + float(pl[1]) * p.x + float(pl[2]) * p.z
 		v.y -= 9.8 * DT
-		v *= exp(-CarParticles.CLUMP_DRAG * DT)
+		v *= exp(-CarParticles.GRAIN_DRAG * DT)
 		if p.y < gy + rest and v.y < 0.0: break
 		p += v * DT; t += DT
 	var gy: float = float(pl[0]) + float(pl[1]) * p.x + float(pl[2]) * p.z
 	var k := surf.lookup(int(e.seg), Vector3(p.x, gy, p.z))
-	if k < 0 or k == TrackSurfaces.CLEAR or t >= CarParticles.CLUMP_LIFE: return [false, 0.0, 0.0]
+	if k < 0 or k == TrackSurfaces.CLEAR or t >= CarParticles.GRAIN_LIFE: return [false, 0.0, 0.0]
 	var by: float = float(bp[0]) + float(bp[1]) * p.x + float(bp[2]) * p.z
 	return [true, absf(gy - surf.hit_y), absf(by - surf.hit_y)]
 
@@ -213,7 +213,7 @@ func _init() -> void:
 	var str_fast := float(sh.dust) / maxf(sh.loose, 1)
 	var str_slow := float(slow.dust) / maxf(slow.loose, 1)
 	var ok_sh: bool = sh.out > 0 and sh.dust > 1.0 and sh.grit > 0.5 and sh.snow == 0.0 and sh.n_dust > 5 \
-			and sh.n_clumps == 0 and sh.n_powder == 0 and sh.found >= 0.9 * sh.loose and sh.loose > 0 \
+			and sh.n_grains == 0 and sh.n_powder == 0 and sh.found >= 0.9 * sh.loose and sh.loose > 0 \
 			and slow.out > 20 and dust_slow < dust_fast / 3.0 and str_slow < str_fast / 6.0
 	# dryness: the same drive named TR1
 	al1.track_name = "TR1"
@@ -243,19 +243,19 @@ func _init() -> void:
 			if not snow_r.has(c + k) or al3.surface_r[(c + k) * 4] == 0: all = false; break
 		if all: seg0 = c * 4; break
 	car.set_track(al3)
-	fx.log_clumps = true; fx.clump_log.clear()
-	var sn := _drive(fx, car, al3, seg0, seg0 + 8, al3.verge_r[seg0 + 8] + 4.5) if seg0 >= 0 else {"out": 0, "snow": 0.0, "dust": 0.0, "grit": 0.0, "smoke": 0.0, "n_dust": 0, "n_powder": 0, "n_clumps": 0, "loose": 0, "found": 0, "dy": 0.0}
-	fx.log_clumps = false
-	var land := [0, 0, 0.0, 0.0, 0, 0.0, 0.0]   # clumps over terrain, within 5 cm, error sum, base plane's, all, max, base max
-	for e in fx.clump_log:
-		var lr := _clump_land(e, surf)
+	fx.log_grains = true; fx.grain_log.clear()
+	var sn := _drive(fx, car, al3, seg0, seg0 + 8, al3.verge_r[seg0 + 8] + 4.5) if seg0 >= 0 else {"out": 0, "snow": 0.0, "dust": 0.0, "grit": 0.0, "smoke": 0.0, "n_dust": 0, "n_powder": 0, "n_grains": 0, "loose": 0, "found": 0, "dy": 0.0}
+	fx.log_grains = false
+	var land := [0, 0, 0.0, 0.0, 0, 0.0, 0.0]   # grains over terrain, within 5 cm, error sum, base plane's, all, max, base max
+	for e in fx.grain_log:
+		var lr := _grain_land(e, surf)
 		land[4] += 1
 		if not lr[0]: continue
 		land[0] += 1; land[2] += lr[1]; land[3] += lr[2]
 		if lr[1] < 0.05: land[1] += 1
 		land[5] = maxf(land[5], lr[1]); land[6] = maxf(land[6], lr[2])
 	var ok_land: bool = land[0] > 20 and land[0] >= 0.8 * land[4] and land[1] >= 0.95 * land[0]
-	var ok_snow: bool = ok_land and chunks > 100 and sn.out > 0 and sn.snow > 1.0 and sn.dust == 0.0 and sn.grit == 0.0 and sn.n_clumps > 20 \
+	var ok_snow: bool = ok_land and chunks > 100 and sn.out > 0 and sn.snow > 1.0 and sn.dust == 0.0 and sn.grit == 0.0 and sn.n_grains > 20 \
 			and sn.n_powder == 0 and sn.n_dust == 0 and sn.found >= 0.9 * sn.loose and sn.loose > 0
 	# the shared budget: 8 cars at LODs 1 ... 0.08, all wanting the most but one that wants 20 puffs/s
 	var bfx := CarParticles.new()
@@ -293,8 +293,8 @@ func _init() -> void:
 		"tarmac %s smoke %.1f dust %.1f; shoulder %s %d ticks out, dust %.1f grit %.1f snow %.1f, %d dust puffs, terrain %d of %d (mean dy %.2f m), " +
 		"dust per tick out 100 km/h %.2f puffs strength %.2f, 30 km/h %.2f puffs strength %.3f (%d ticks out); " +
 		"dryness %s as TR1 dust x %.2f (expected %.2f), %d puffs; " +
-		"snow %s %d chunks, from node %d %d ticks out, snow %.1f dust %.1f, %d clumps, %d powder puffs, terrain %d of %d (mean dy %.2f m), " +
-		"landing %s %d of %d clumps over terrain, %d within 5 cm, mean %.3f max %.3f m (base plane %.3f max %.3f m); " +
+		"snow %s %d chunks, from node %d %d ticks out, snow %.1f dust %.1f, %d grains, %d powder puffs, terrain %d of %d (mean dy %.2f m), " +
+		"landing %s %d of %d grains over terrain, %d within 5 cm, mean %.3f max %.3f m (base plane %.3f max %.3f m); " +
 		"budget %s 8 cars %.0f of %.0f puffs/s, burnout %d puffs/s, at 1/4 %d)") % [
 		"PASS" if ok else "FAIL", ok_slide, slide.smoke, ok_spin, spin.x, spin.y, burn[0], burn[1], burn[2],
 		cool[0], cool[2], light[0], light[1], light[1] / maxf(burn[1], 1e-6),
@@ -303,7 +303,7 @@ func _init() -> void:
 		ok_tar, tar.smoke, tar.dust, ok_sh, sh.out, sh.dust, sh.grit, sh.snow, sh.n_dust, sh.found, sh.loose,
 		sh.dy / maxf(sh.found, 1), dust_fast, str_fast, dust_slow, str_slow, slow.out,
 		ok_dry, float(shd.dust) / maxf(sh.dust, 1e-6), dry_k, shd.n_dust, ok_snow, chunks, seg0, sn.out, sn.snow, sn.dust,
-		sn.n_clumps, sn.n_powder, sn.found, sn.loose,
+		sn.n_grains, sn.n_powder, sn.found, sn.loose,
 		sn.dy / maxf(sn.found, 1), ok_land, land[0], land[4], land[1], land[2] / maxf(land[0], 1), land[5], land[3] / maxf(land[0], 1), land[6], ok_budget, b_sum, CarParticles.BUDGET_RATE,
 		full[0], n_thin])
 	fx.free()

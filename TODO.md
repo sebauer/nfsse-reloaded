@@ -675,6 +675,9 @@ static reading, not checked by emulation or in the game.
   speed (the own car no longer veiled in the chase view), an own soft noise texture instead of the smoke flipbook,
   half the opacity; snow clumps 4 ... 10 cm, 1.5 x as many. Open: in the far chase view at 90 km/h little dust is
   seen (it falls behind the camera within about half a second); the cloud shows from behind (`--trailcam`).
+  2026-12-13 (clips8): snow clumps replaced by fine snow grains (1 ... 3 cm, bursts of 6, thrown like the stones,
+  landing on the terrain per burst); dust opacity halved again (0.025, judged by the opponents' dust in a pack).
+  To check in the game: the grains at a distance (2 ... 3 px in the chase view), the dust of several opponents.
 - [ ] Volumetric smoke layer for dense clouds (FogVolume or raymarching) on the same source data (SmokeSource): a
   standing burnout or a long spin builds a cloud that billboards can only approximate.
 - [ ] Sparks on wall contact (and car-to-car scrapes): particles.gd could take them as another effect; driven by the

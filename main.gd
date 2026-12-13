@@ -22,7 +22,7 @@ var status: Label
 var sliders := {}            # param -> HSlider
 var car_select: OptionButton
 var skids: SkidMarks         # skid marks of every car (skid_marks.gd; the player's live strips: SKID_KEY)
-var fx: CarParticles         # tyre smoke, dust, stones, snow clumps, crash smoke of every car (particles.gd; the player's: SKID_KEY; --noparticles)
+var fx: CarParticles         # tyre smoke, dust, stones, snow grains, crash smoke of every car (particles.gd; the player's: SKID_KEY; --noparticles)
 var accum := 0.0
 var shot_frames := -1        # --shot=<path>: save a screenshot after a few seconds of driving
 var shot_seg := -1           # --seg=<n>: start on segment n of the track (with --shot: short straight run)
@@ -1474,7 +1474,7 @@ func _build_ui() -> void:
 	anim.button_pressed = animated_props
 	anim.toggled.connect(set_animated_props)
 	sec_scene.add_child(anim)
-	# Reloaded: tyre smoke, dust / stones on the shoulder, snow clumps (particles.gd); --noparticles = off
+	# Reloaded: tyre smoke, dust / stones on the shoulder, snow grains (particles.gd); --noparticles = off
 	var pfx := CheckBox.new(); pfx.text = "Particle effects (tyre smoke, dust, snow, crash smoke)"; pfx.focus_mode = Control.FOCUS_NONE
 	pfx.button_pressed = fx.enabled
 	pfx.toggled.connect(fx.set_enabled)

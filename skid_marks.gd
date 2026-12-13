@@ -97,7 +97,7 @@ const DIRT_TO_ASPHALT := Vector3(0.5, 0.6, 3.0)    # the tyre drags dirt: dusty 
 const ASPHALT_TO_SNOW := Vector3(0.5, 0.3, 1.0)    # ruts at once; the first metre greyed by road grime
 const SNOW_TO_ASPHALT := Vector3(0.4, 0.7, 1.5)    # packed snow / slush in the tread: a whitish wet trace, dies fast
 const DIRT_TO_SNOW := Vector3(0.6, 0.35, 2.0)      # mud in the tread browns the first snow ruts
-const SNOW_TO_DIRT := Vector3(0.6, 0.25, 1.0)      # snow clumps lighten the first gravel ruts a little
+const SNOW_TO_DIRT := Vector3(0.6, 0.25, 1.0)      # snow grains lighten the first gravel ruts a little
 const PAIR := [[Vector3.ZERO, ASPHALT_TO_DIRT, ASPHALT_TO_SNOW], [DIRT_TO_ASPHALT, Vector3.ZERO, DIRT_TO_SNOW],
 		[SNOW_TO_ASPHALT, SNOW_TO_DIRT, Vector3.ZERO]]
 const LOOK_W := [Vector3(1, 0, 0), Vector3(0, 1, 0), Vector3(0, 0, 1)]   # look weights (rubber, dirt, snow) per ground

@@ -1,9 +1,9 @@
-// Motion of particles.gd's SNOW CLUMPS: small 3D lumps of packed snow thrown up behind a rear wheel on a snow
-// shoulder. Every clump is emitted by the CPU (GPUParticles3D.emit_particle), so start() sets nothing.
+// Motion of particles.gd's SNOW GRAINS: tiny 3D crumbs of packed snow thrown up behind a rear wheel on a snow
+// shoulder. Every grain is emitted by the CPU (GPUParticles3D.emit_particle), so start() sets nothing.
 // CUSTOM: x = the ground plane's height at world x = z = 0, y = age (s), z = seed (0 ... 1), w = time since the
-// landing (s; < 0 in the air). COLOR: r, g = the ground plane's slope dy/dx, dy/dz, b = the clump's size (m), a unused.
-// The ground plane is the clump's OWN: the drawn terrain triangle where its flight comes down, solved on the CPU at
-// the emission (particles.gd _clump_ground; without terrain there the plane through the wheel's base, tilted like
+// landing (s; < 0 in the air). COLOR: r, g = the ground plane's slope dy/dx, dy/dz, b = the grain's size (m), a unused.
+// The ground plane is the grain's burst's OWN: the drawn terrain triangle where its flight comes down, solved on the CPU at
+// the emission (particles.gd _grain_ground; without terrain there the plane through the wheel's base, tilted like
 // the car).
 // In the air: gravity and a little air drag, tumbling about a random axis. When its lower side reaches the ground
 // plane it LANDS: it stops (a short slide), stops turning and crumbles within `crumble` s (squashed flat, spread a
@@ -13,9 +13,9 @@ render_mode disable_force;
 
 uniform float gravity = 9.8;       // m/s^2
 uniform float drag = 0.4;          // 1/s, air drag
-uniform float life = 2.0;          // s at most (a clump that never lands, e.g. over a drop)
+uniform float life = 2.0;          // s at most (a grain that never lands, e.g. over a drop)
 uniform float crumble = 0.25;      // s from the landing to gone
-uniform vec2 tumble = vec2(3.0, 12.0);   // rad/s, random per clump
+uniform vec2 tumble = vec2(3.0, 12.0);   // rad/s, random per grain
 uniform float land_slide = 0.15;   // share of the horizontal speed kept at the landing (then stopped within 0.15 s)
 uniform vec3 shape_vary = vec3(0.25, 0.3, 0.25);   // size x 1 +- this per axis (irregular lumps) ...
 uniform float flat_y = 0.85;       // ... and x this along one axis (flattish chunks)

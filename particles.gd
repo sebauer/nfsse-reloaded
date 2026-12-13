@@ -1,10 +1,10 @@
 ## Particle RENDERER of every car's smoke sources (Reloaded only; NFS SE draws only the view car's crash smoke): tyre
 ## smoke and dust clouds from the wheels, crash smoke from the CFM point `smok`, small stones on a gravel shoulder,
-## snow clumps on a snow shoulder (3D lumps that crumble on landing; packed snow makes no dust, an optional faint
+## fine snow grains on a snow shoulder (thrown like the stones, crumbling on landing; packed snow makes no dust, an optional faint
 ## powder veil, SNOW_POWDER, is off by default). What smokes, where and how strongly comes from SmokeSource (smoke_source.gd, pure, reads the car); this
 ## node only turns it into particles. docs/GRAPHICS.md "Particle effects".
 ## Emission by SLIP DISTANCE, not by time: per wheel and effect the distance the tyre surface slid over the road
-## (|slip| x dt; dust, powder and snow clumps: the ground speed x dt) is summed, and one puff is emitted every SPACING m of it, at
+## (|slip| x dt; dust, powder and snow grains: the ground speed x dt) is summed, and one puff is emitted every SPACING m of it, at
 ## the exact place along the contact point's path of this frame (and pre-aged by the part of the frame it is
 ## older), with GPUParticles3D.emit_particle (Forward+ / Mobile). So the plume has no gaps at any speed, and a standing
 ## burnout piles up a dense cloud. Crash smoke is emitted by time (CRASH_RATE per s).
@@ -27,10 +27,11 @@
 ## texture (_dust_texture, FX soft_tex) instead of the smoke flipbook, lit flat (DUST_LIGHTEN); faded early near the
 ## camera (FX near_size).
 ## The stones are thrown by time per wheel from their own GPUParticles3D (ParticleProcessMaterial), as before.
-## Snow clumps: one shared GPUParticles3D of small irregular 3D lumps (own mesh, lit), emitted by ground distance like
-## the puffs (CLUMP_SPACING / strength: the count per second grows with the speed squared), thrown backwards and up,
-## falling with gravity and crumbling on the ground (fx/clump_process.gdshader): the drawn terrain at the clump's OWN
-## predicted landing point (_clump_ground: its flight solved on the CPU at the emission, TrackSurfaces.lookup there).
+## Snow grains: one shared GPUParticles3D of many tiny 3D crumbs (1 ... 3 cm, own low-poly mesh, lit), emitted by
+## ground distance like the puffs in small bursts (GRAIN_SPACING / strength per burst of GRAIN_BURST: the count per
+## second grows with the speed squared), thrown backwards and up like the stones, falling with gravity and crumbling
+## on the ground (fx/grain_process.gdshader): the drawn terrain at the burst's OWN predicted landing point
+## (_grain_ground: its flight solved on the CPU at the emission, TrackSurfaces.lookup there).
 class_name CarParticles
 extends Node3D
 
@@ -54,7 +55,7 @@ const FX := {
 		"jitter": 0.12, "erode": Vector2(0.08, 0.66), "color": Color(0.80, 0.82, 0.86), "pool": 8192},
 	"dust": {"spacing": 0.8, "life": 5.0, "size": Vector2(1.0, 10.0), "grow_pow": 0.6, "drag": 0.45, "rise": 0.25,
 		"inherit": 0.65, "push": 0.0, "push_max": 1.0, "up": 3.0, "spread": 0.6, "out": 2.5, "out_off": 0.6,
-		"alpha": 0.05, "lift": 0.3, "back": 0.7, "jitter": 0.3, "erode": Vector2(0.04, 0.5),
+		"alpha": 0.025, "lift": 0.3, "back": 0.7, "jitter": 0.3, "erode": Vector2(0.04, 0.5),
 		"color": Color(0.74, 0.72, 0.68), "pool": 2048, "aspect": Vector2(1.2, 0.9), "contrast": 0.0, "flat": 0.95,
 		"sky": Vector2(0.9, 1.0), "soft": 0.8, "near_size": 0.15, "fade_in": 0.15, "soft_tex": true},
 	"powder": {"spacing": 0.5, "life": 0.45, "size": Vector2(0.35, 1.3), "grow_pow": 0.5, "drag": 5.0, "rise": 0.0,
@@ -89,25 +90,28 @@ const DUST_RATE := Vector2(0.15, 1.0)    # emission share (the spacing is divide
 const DUST_EPS := 0.02           # dust weaker than this emits nothing (big puffs that would not show; slow driving)
 const DUST_ALPHA := Vector2(0.25, 1.0)    # x the peak opacity
 const DUST_LIGHTEN := 0.45       # dust tint = the track's dust colour towards white by this (fine dust looks light)
-# snow: clumps (packed snow); the powder veil only with SNOW_POWDER (default off) above POWDER_V
+# snow: fine grains (crumbs of packed snow, thrown like the stones); the powder veil only with SNOW_POWDER (default
+# off) above POWDER_V
 const SNOW_POWDER := false       # a very faint, very short powder veil at the tyre at high speed (FX.powder)
 const POWDER_V := 25.0           # m/s ground speed from which the powder veil is emitted (with SNOW_POWDER)
-const CLUMP_SPACING := 0.13      # m of ground distance per clump and rear wheel at full strength (/ strength / LOD)
-const CLUMP_POOL := 1024
-const CLUMP_LIFE := 2.0          # s at most (in the air); crumbled within CLUMP_CRUMBLE after the landing
-const CLUMP_CRUMBLE := 0.22
-const CLUMP_SIZE := Vector2(0.04, 0.10)  # m, size (diameter) range, x lerp(0.8, 1, strength)
-const CLUMP_SPEED := Vector2(2.5, 6.0)   # m/s thrown backwards and up (relative to the wheel), x lerp(0.6, 1, strength)
-const CLUMP_ELEV := Vector2(15.0, 50.0)  # deg above the ground, random
-const CLUMP_SPREAD := 1.5        # m/s, random sideways
-const CLUMP_INHERIT := 0.6       # share of the contact point's velocity
-const CLUMP_LIFT := 0.12         # m above the base (the drawn terrain under the wheel)
-const CLUMP_BACK := 0.35         # m behind it
-const CLUMP_DRAG := 0.4          # 1/s air drag
-const CLUMP_TUMBLE := Vector2(3.0, 12.0) # rad/s
-const CLUMP_COLOR := Color(0.86, 0.89, 0.95)  # matte, slightly blue-grey
-const CLUMP_BUMP := 0.22         # the lump's radius x 1 +- this by noise (rounder than a stone)
-const CLUMP_LAND_ITER := 2       # landing point solved this many times against the terrain (_clump_ground)
+const GRAIN_SPACING := 0.12      # m of ground distance per burst and rear wheel at full strength (/ strength / LOD)
+const GRAIN_BURST := 6           # grains per burst: they share the burst's landing plane (one solve per burst)
+const GRAIN_POOL := 8192
+const GRAIN_LIFE := 1.6          # s at most (in the air); crumbled within GRAIN_CRUMBLE after the landing
+const GRAIN_CRUMBLE := 0.12
+const GRAIN_SIZE := Vector2(0.01, 0.03)  # m, size (diameter) range, x lerp(0.8, 1, strength)
+const GRAIN_SPEED := Vector2(3.5, 8.0)   # m/s thrown backwards and up (relative to the wheel), x lerp(0.6, 1, strength)
+const GRAIN_ELEV := Vector2(15.0, 55.0)  # deg above the ground, random per burst
+const GRAIN_SPREAD := 1.5        # m/s, random sideways per burst
+const GRAIN_JITTER := 0.5        # m/s, random per grain and axis around its burst's velocity (a spray, not a line)
+const GRAIN_INHERIT := 0.7       # share of the contact point's velocity
+const GRAIN_LIFT := 0.12         # m above the base (the drawn terrain under the wheel)
+const GRAIN_BACK := 0.35         # m behind it
+const GRAIN_DRAG := 0.4          # 1/s air drag
+const GRAIN_TUMBLE := Vector2(3.0, 12.0) # rad/s
+const GRAIN_COLOR := Color(0.86, 0.89, 0.95)  # matte, slightly blue-grey
+const GRAIN_BUMP := 0.3          # the crumb's radius x 1 +- this by noise
+const GRAIN_LAND_ITER := 2       # landing point solved this many times against the terrain (_grain_ground)
 const JUMP := 5.0                # m: a car moved further in one frame (reset, teleport) emits nothing that frame
 const SUN_VIS_TIME := 0.3        # s: a car's new puffs go from sunlit to unlit (tunnel, covered node) over this
 # look (fx/puff.gdshader)
@@ -153,7 +157,7 @@ var cars := {}                   # car key -> {"node", "grit": {wheel: GPUPartic
                                  #             "crash_acc", "emitted": {effect: n}, "vis", "lod", "demand", "allow"}
 var last := {}                   # car key -> {"smoke", "dust", "grit", "snow", "crash"}: summed strengths of the last frame
 var emitters := {}               # effect -> GPUParticles3D (shared by every car)
-var clumps: GPUParticles3D       # the snow clumps (shared by every car)
+var grains: GPUParticles3D       # the snow grains (shared by every car)
 var snow_powder := SNOW_POWDER   # the powder veil on / off
 var materials := {}              # effect -> its draw ShaderMaterial (fx/puff.gdshader)
 var heats := {}                  # car key -> SmokeSource.Heat (tyre heat; kept also while nothing smokes)
@@ -161,9 +165,9 @@ var sun: DirectionalLight3D      # the scene's sun and environment (main.gd); nu
 var env: Environment
 var stat_usec := 0               # benchmark (main.gd --fxbench): CPU time in step() since the last stat_take() ...
 var stat_puffs := 0              # ... and puffs emitted
-var log_clumps := false          # verify: every clump's start and ground plane into clump_log
-var clump_log := []              # [{"p", "v", "size", "plane": [height at x = z = 0, dy/dx, dy/dz], "base": the same of the
-                                 #   plane through the base (before 2026-12-13: what every clump landed on)}]
+var log_grains := false          # verify: every grain's start and ground plane into grain_log
+var grain_log := []              # [{"p", "v", "size", "plane": [height at x = z = 0, dy/dx, dy/dz], "base": the same of the
+                                 #   plane through the base (before 2026-12-13: what every grain landed on)}]
 
 var _grit_proc: ParticleProcessMaterial
 var _grit_draw: QuadMesh
@@ -192,7 +196,7 @@ func _init() -> void:
 		emitters[k] = e; materials[k] = draw; add_child(e)
 	_grit_proc = _stone_process()
 	_grit_draw = _stone_quad()
-	clumps = _clump_emitter(); clumps.name = "clumps"; add_child(clumps)
+	grains = _grain_emitter(); grains.name = "grains"; add_child(grains)
 	_set_dust(SmokeSource.DUST_DEFAULT)
 
 ## A new road: every car's state dropped (puffs in the air fade out), the track's dust colour and its drawn terrain
@@ -267,7 +271,7 @@ func _step(car_key: String, t: Transform3D, mesh: CarMesh, car: CarModel, road: 
 		if not enabled or (sums.smoke + sums.dust + sums.grit + sums.snow + crash) <= 0.0: return   # built on first use
 		var node := Node3D.new(); node.name = "fx_" + car_key.validate_node_name(); add_child(node)
 		cars[car_key] = {"node": node, "grit": {}, "pos": t.origin, "w": {}, "crash_acc": 1.0,
-				"emitted": {"smoke": 0, "dust": 0, "powder": 0, "crash": 0, "clumps": 0}, "vis": -1.0, "lod": 1.0, "demand": 0.0,
+				"emitted": {"smoke": 0, "dust": 0, "powder": 0, "crash": 0, "grains": 0}, "vis": -1.0, "lod": 1.0, "demand": 0.0,
 				"allow": CAR_RATE}
 	var c: Dictionary = cars[car_key]
 	var jump: bool = (c.pos as Vector3).distance_to(t.origin) > JUMP or dt <= 0.0
@@ -320,7 +324,7 @@ func _step(car_key: String, t: Transform3D, mesh: CarMesh, car: CarModel, road: 
 			_puff("crash", c, p, Vector3.ZERO, Vector3.ZERO, Vector3.UP, alpha_k, dt * float(i) / maxf(n, 1), size_k)
 		emitted += n
 	for r in src:
-		emitted += _emit_clumps(c, r, dt, on, car.segment)
+		emitted += _emit_grains(c, r, dt, on, car.segment)
 	for r in src:
 		(c.w[r.key] as Dictionary).p = r.pos; (c.w[r.key] as Dictionary).b = r.base
 	if emitted > 0: _smoking_now += 1
@@ -439,22 +443,23 @@ func _puff(k: String, c: Dictionary, pos: Vector3, vel: Vector3, fwd: Vector3, u
 ## Puffs emitted so far by a car, per effect (verify, debug).
 func emitted(car_key: String) -> Dictionary:
 	return (cars[car_key].emitted as Dictionary).duplicate() if cars.has(car_key) \
-			else {"smoke": 0, "dust": 0, "powder": 0, "crash": 0, "clumps": 0}
+			else {"smoke": 0, "dust": 0, "powder": 0, "crash": 0, "grains": 0}
 
-## Emits the snow clumps of one wheel along the base's path of this frame: one every CLUMP_SPACING / strength / LOD m
-## of the ground distance (carried over between frames), thrown backwards and up from the wheel (CLUMP_SPEED, CLUMP_ELEV,
-## CLUMP_SPREAD) plus CLUMP_INHERIT of the contact point's velocity. Each clump carries its own ground plane
-## (_clump_ground: the drawn terrain where it will land; fx/clump_process.gdshader lands it there). Returns how many.
-func _emit_clumps(c: Dictionary, r: Dictionary, dt: float, on: bool, seg: int) -> int:
+## Emits the snow grains of one wheel along the base's path of this frame: a burst of GRAIN_BURST every GRAIN_SPACING
+## / strength / LOD m of the ground distance (carried over between frames), thrown backwards and up from the wheel
+## (GRAIN_SPEED, GRAIN_ELEV, GRAIN_SPREAD; each grain +- GRAIN_JITTER around its burst) plus GRAIN_INHERIT of the
+## contact point's velocity. Each burst carries its own ground plane (_grain_ground: the drawn terrain where it will
+## land, solved for the burst's velocity; fx/grain_process.gdshader lands every grain there). Returns how many grains.
+func _emit_grains(c: Dictionary, r: Dictionary, dt: float, on: bool, seg: int) -> int:
 	var ws: Dictionary = c.w[r.key]
 	var s: float = r.snow
 	if s <= 0.0 or not on or dt <= 0.0:
-		ws.acc["clumps"] = _rng.randf()   # the next start emits after a random share of the spacing
+		ws.acc["grains"] = _rng.randf()   # the next start emits after a random share of the spacing
 		return 0
 	var d: float = float(r.ground) * dt
 	if d <= 0.0: return 0
-	var sp := CLUMP_SPACING / (s * maxf(float(c.lod), 0.05))
-	var acc: float = float(ws.acc.get("clumps", 0.0)) * sp + d
+	var sp := GRAIN_SPACING / (s * maxf(float(c.lod), 0.05))
+	var acc: float = float(ws.acc.get("grains", 0.0)) * sp + d
 	var vc := ((r.pos as Vector3) - (ws.p as Vector3)) / dt
 	var p0: Vector3 = ws.b
 	var p1: Vector3 = r.base
@@ -465,58 +470,64 @@ func _emit_clumps(c: Dictionary, r: Dictionary, dt: float, on: bool, seg: int) -
 	var gx := -n_up.x / n_up.y
 	var gz := -n_up.z / n_up.y
 	var n := 0
-	while acc >= sp and n < 32:
+	var bursts := 0
+	while acc >= sp and bursts < 32:
 		acc -= sp
+		bursts += 1
 		var f := clampf(1.0 - acc / d, 0.0, 1.0)
 		var age := (1.0 - f) * dt
 		var b := p0.lerp(p1, f)
-		var el := deg_to_rad(_rng.randf_range(CLUMP_ELEV.x, CLUMP_ELEV.y))
-		var spd := _rng.randf_range(CLUMP_SPEED.x, CLUMP_SPEED.y) * lerpf(0.6, 1.0, s)
-		var v := vc * CLUMP_INHERIT - fwd * spd * cos(el) + up * spd * sin(el) \
-				+ side * _rng.randf_range(-CLUMP_SPREAD, CLUMP_SPREAD)
-		var p := b + up * CLUMP_LIFT - fwd * CLUMP_BACK + side * _rng.randf_range(-0.1, 0.1) + v * age
-		var size := _rng.randf_range(CLUMP_SIZE.x, CLUMP_SIZE.y) * lerpf(0.8, 1.0, s)
+		var el := deg_to_rad(_rng.randf_range(GRAIN_ELEV.x, GRAIN_ELEV.y))
+		var spd := _rng.randf_range(GRAIN_SPEED.x, GRAIN_SPEED.y) * lerpf(0.6, 1.0, s)
+		var v := vc * GRAIN_INHERIT - fwd * spd * cos(el) + up * spd * sin(el) \
+				+ side * _rng.randf_range(-GRAIN_SPREAD, GRAIN_SPREAD)
+		var p := b + up * GRAIN_LIFT - fwd * GRAIN_BACK + side * _rng.randf_range(-0.1, 0.1)
 		var base := [b.y - gx * b.x - gz * b.z, gx, gz]   # the plane through the base, tilted like the car
-		var pl := _clump_ground(seg, p, v, 0.25 * size, base)
-		var col := Color(pl[1], pl[2], size, 1.0)
-		var custom := Color(pl[0], age, _rng.randf(), -1.0)
-		clumps.emit_particle(Transform3D(Basis(), p), v, col, custom, _FLAGS)
-		if log_clumps: clump_log.append({"p": p, "v": v, "size": size, "plane": pl, "base": base, "seg": seg})
-		n += 1
-	ws.acc["clumps"] = acc / sp
-	c.emitted.clumps = int(c.emitted.clumps) + n
+		var pl := _grain_ground(seg, p + v * age, v, 0.25 * GRAIN_SIZE.y, base)
+		for j in GRAIN_BURST:
+			var vj := v + Vector3(_rng.randf_range(-1.0, 1.0), _rng.randf_range(-1.0, 1.0),
+					_rng.randf_range(-1.0, 1.0)) * GRAIN_JITTER
+			var pj := p + side * _rng.randf_range(-0.08, 0.08) + vj * age
+			var size := _rng.randf_range(GRAIN_SIZE.x, GRAIN_SIZE.y) * lerpf(0.8, 1.0, s)
+			var col := Color(pl[1], pl[2], size, 1.0)
+			var custom := Color(pl[0], age, _rng.randf(), -1.0)
+			grains.emit_particle(Transform3D(Basis(), pj), vj, col, custom, _FLAGS)
+			if log_grains: grain_log.append({"p": pj, "v": vj, "size": size, "plane": pl, "base": base, "seg": seg})
+			n += 1
+	ws.acc["grains"] = acc / sp
+	c.emitted.grains = int(c.emitted.grains) + n
 	return n
 
-## Height at time t (s) of a clump thrown from height y with vertical speed vy, under gravity with the linear air drag
-## CLUMP_DRAG (as fx/clump_process.gdshader), and the share of the horizontal start speed travelled: [y(t), x(t) / vx].
-static func _clump_fly(y: float, vy: float, t: float) -> Vector2:
-	var k := CLUMP_DRAG
+## Height at time t (s) of a grain thrown from height y with vertical speed vy, under gravity with the linear air drag
+## GRAIN_DRAG (as fx/grain_process.gdshader), and the share of the horizontal start speed travelled: [y(t), x(t) / vx].
+static func _grain_fly(y: float, vy: float, t: float) -> Vector2:
+	var k := GRAIN_DRAG
 	var g := 9.8
 	var e := (1.0 - exp(-k * t)) / k
 	return Vector2(y + (vy + g / k) * e - g * t / k, e)
 
-## The GROUND PLANE a clump lands on: [height at x = z = 0, dy/dx, dy/dz]. Its flight from `p` with `v` (gravity, drag)
+## The GROUND PLANE a grain lands on: [height at x = z = 0, dy/dx, dy/dz]. Its flight from `p` with `v` (gravity, drag)
 ## is solved for the time it reaches the plane (`rest` m above it; Newton steps on the analytic flight), the drawn
 ## terrain looked up where it comes down (TrackSurfaces.lookup: the strip's height and the triangle's normal there),
-## and solved again against that plane (CLUMP_LAND_ITER times). Without a terrain strip there: `fallback` (the plane
-## through the wheel's base). CPU, once per clump at the emission (about two lookups).
-func _clump_ground(seg: int, p: Vector3, v: Vector3, rest: float, fallback: Array) -> Array:
+## and solved again against that plane (GRAIN_LAND_ITER times). Without a terrain strip there: `fallback` (the plane
+## through the wheel's base). CPU, once per burst at the emission (about two lookups).
+func _grain_ground(seg: int, p: Vector3, v: Vector3, rest: float, fallback: Array) -> Array:
 	var pl := fallback
 	if surfaces == null: return pl
-	for it in CLUMP_LAND_ITER:
+	for it in GRAIN_LAND_ITER:
 		# time of the landing on pl: the downward root of y(t) = plane(x(t), z(t)) + rest
 		var h0 := p.y - (float(pl[0]) + float(pl[1]) * p.x + float(pl[2]) * p.z + rest)
 		var t := (v.y + sqrt(maxf(v.y * v.y + 2.0 * 9.8 * h0, 0.0))) / 9.8   # without drag and slope: the start
 		for i in 4:
-			var fy := _clump_fly(p.y, v.y, t)
+			var fy := _grain_fly(p.y, v.y, t)
 			var gy: float = float(pl[0]) + float(pl[1]) * (p.x + v.x * fy.y) + float(pl[2]) * (p.z + v.z * fy.y) + rest
 			var h := fy.x - gy
-			var dvy := (v.y + 9.8 / CLUMP_DRAG) * exp(-CLUMP_DRAG * t) - 9.8 / CLUMP_DRAG   # dy/dt
-			var dg := (float(pl[1]) * v.x + float(pl[2]) * v.z) * exp(-CLUMP_DRAG * t)       # d(ground)/dt
+			var dvy := (v.y + 9.8 / GRAIN_DRAG) * exp(-GRAIN_DRAG * t) - 9.8 / GRAIN_DRAG   # dy/dt
+			var dg := (float(pl[1]) * v.x + float(pl[2]) * v.z) * exp(-GRAIN_DRAG * t)       # d(ground)/dt
 			var dd := dvy - dg
 			if dd > -0.1: dd = -0.1                    # always step towards the later, downward crossing
-			t = clampf(t - h / dd, 0.02, CLUMP_LIFE)
-		var e := _clump_fly(p.y, v.y, t).y
+			t = clampf(t - h / dd, 0.02, GRAIN_LIFE)
+		var e := _grain_fly(p.y, v.y, t).y
 		var q := Vector3(p.x + v.x * e, 0.0, p.z + v.z * e)
 		q.y = float(pl[0]) + float(pl[1]) * q.x + float(pl[2]) * q.z
 		var k := surfaces.lookup(seg, q)
@@ -677,32 +688,32 @@ static func _stone_quad() -> QuadMesh:
 	q.material = sm
 	return q
 
-## The shared snow clump emitter: CLUMP_POOL lumps, moved by fx/clump_process.gdshader, drawn as an irregular lumpy
-## ball (_clump_mesh), lit, opaque, no shadow.
-func _clump_emitter() -> GPUParticles3D:
+## The shared snow grain emitter: GRAIN_POOL crumbs, moved by fx/grain_process.gdshader, drawn as an irregular
+## low-poly crumb (_grain_mesh), lit, opaque, no shadow.
+func _grain_emitter() -> GPUParticles3D:
 	var e := GPUParticles3D.new()
-	e.amount = CLUMP_POOL
-	e.lifetime = CLUMP_LIFE * 1.1
+	e.amount = GRAIN_POOL
+	e.lifetime = GRAIN_LIFE * 1.1
 	e.local_coords = false
 	e.emitting = false
 	e.fixed_fps = 0
 	e.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 	e.visibility_aabb = AABB(Vector3(-20000, -2000, -20000), Vector3(40000, 4000, 40000))
 	var m := ShaderMaterial.new()
-	m.shader = load("res://fx/clump_process.gdshader")
-	m.set_shader_parameter("life", CLUMP_LIFE)
-	m.set_shader_parameter("crumble", CLUMP_CRUMBLE)
-	m.set_shader_parameter("drag", CLUMP_DRAG)
-	m.set_shader_parameter("tumble", CLUMP_TUMBLE)
+	m.shader = load("res://fx/grain_process.gdshader")
+	m.set_shader_parameter("life", GRAIN_LIFE)
+	m.set_shader_parameter("crumble", GRAIN_CRUMBLE)
+	m.set_shader_parameter("drag", GRAIN_DRAG)
+	m.set_shader_parameter("tumble", GRAIN_TUMBLE)
 	e.process_material = m
-	e.draw_pass_1 = _clump_mesh()
+	e.draw_pass_1 = _grain_mesh()
 	return e
 
-## A soft, slightly irregular lump of about diameter 1 (an icosphere, subdivided once, its vertices pushed in and out
-## by noise, CLUMP_BUMP), SMOOTH normals (averaged per vertex: round, soft edges),
-## a matte blue-grey snow colour (CLUMP_COLOR, roughness 1; no vertex colour: the particle COLOR carries the ground
+## A small irregular crumb of about diameter 1 (an icosahedron, 20 faces, its vertices pushed in and out by noise,
+## GRAIN_BUMP), smooth normals (averaged per vertex),
+## a matte blue-grey snow colour (GRAIN_COLOR, roughness 1; no vertex colour: the particle COLOR carries the ground
 ## plane and would tint it): packed snow, not a stone. Lit by the scene.
-static func _clump_mesh() -> ArrayMesh:
+static func _grain_mesh() -> ArrayMesh:
 	var t := (1.0 + sqrt(5.0)) / 2.0
 	var vs: Array[Vector3] = [Vector3(-1, t, 0), Vector3(1, t, 0), Vector3(-1, -t, 0), Vector3(1, -t, 0),
 		Vector3(0, -1, t), Vector3(0, 1, t), Vector3(0, -1, -t), Vector3(0, 1, -t),
@@ -710,23 +721,12 @@ static func _clump_mesh() -> ArrayMesh:
 	var fs := [[0, 11, 5], [0, 5, 1], [0, 1, 7], [0, 7, 10], [0, 10, 11], [1, 5, 9], [5, 11, 4], [11, 10, 2],
 		[10, 7, 6], [7, 1, 8], [3, 9, 4], [3, 4, 2], [3, 2, 6], [3, 6, 8], [3, 8, 9], [4, 9, 5], [2, 4, 11],
 		[6, 2, 10], [8, 6, 7], [9, 8, 1]]
-	var mid := {}
-	var faces := []
-	for f in fs:                                   # one subdivision: 80 faces
-		var m3 := []
-		for i in 3:
-			var a: int = f[i]; var b: int = f[(i + 1) % 3]
-			var key := Vector2i(mini(a, b), maxi(a, b))
-			if not mid.has(key):
-				vs.append((vs[a] + vs[b]) / 2.0); mid[key] = vs.size() - 1
-			m3.append(mid[key])
-		faces.append([f[0], m3[0], m3[2]]); faces.append([f[1], m3[1], m3[0]])
-		faces.append([f[2], m3[2], m3[1]]); faces.append([m3[0], m3[1], m3[2]])
+	var faces := fs                                # 20 faces: a crumb of 1 ... 3 cm needs no more
 	var noise := FastNoiseLite.new(); noise.seed = 11; noise.frequency = 1.6
 	for i in vs.size():
 		var u := vs[i].normalized()
 		var bump := noise.get_noise_3dv(u)
-		vs[i] = u * 0.5 * (1.0 + CLUMP_BUMP * bump)
+		vs[i] = u * 0.5 * (1.0 + GRAIN_BUMP * bump)
 	var st := SurfaceTool.new()
 	st.begin(Mesh.PRIMITIVE_TRIANGLES)
 	for i in vs.size():
@@ -736,7 +736,7 @@ static func _clump_mesh() -> ArrayMesh:
 	st.generate_normals()                          # indexed: averaged over the shared vertices (smooth)
 	var mesh := st.commit()
 	var sm := StandardMaterial3D.new()
-	sm.albedo_color = CLUMP_COLOR
+	sm.albedo_color = GRAIN_COLOR
 	sm.roughness = 1.0
 	sm.disable_receive_shadows = true
 	mesh.surface_set_material(0, sm)

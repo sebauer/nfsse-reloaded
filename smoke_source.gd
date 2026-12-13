@@ -1,6 +1,6 @@
 ## Smoke SOURCES of every car (Reloaded only): where, how strongly and with which slip a car makes tyre smoke, dust,
-## stones, snow clumps or crash smoke this frame. Pure functions of the ported state (CarModel is read, never changed),
-## no drawing: the renderer (particles.gd, CarParticles: billboard puffs, stone sprites, snow clump meshes) turns these sources into particles, and
+## stones, snow grains or crash smoke this frame. Pure functions of the ported state (CarModel is read, never changed),
+## no drawing: the renderer (particles.gd, CarParticles: billboard puffs, stone sprites, snow grain meshes) turns these sources into particles, and
 ## a later volumetric renderer can read the same data. docs/GRAPHICS.md "Particle effects".
 ##
 ## Per wheel (wheel_sources): the contact point on the drawn body (the skid marks' SkidMarks.wheels), the world
@@ -54,7 +54,7 @@ const DUST_SLIDE_BOOST := 0.5    # added at the full slide amount (sliding over 
 const DUST_SLIDE_FULL := 150.0   # slide amount for the full boost (skids from CarModel.SKID_MIN = 60; 150 = the top)
 const GRIT_V_MIN := 6.0          # stones from this speed on ...
 const GRIT_V_FULL := 40.0        # ... full at this one
-const SNOW_V_MIN := 3.0          # snow clumps (packed snow, no dust): none below ...
+const SNOW_V_MIN := 3.0          # snow grains (packed snow, no dust): none below ...
 const SNOW_V_FULL := 30.0        # ... full strength here (linear; the renderer emits by distance: count per s ~ v^2)
 # crash smoke
 const CRASH_V := 8.0             # m/s: |v.x| + |v.y| + |v.z| of the crash body below this (0x1d7a1, 0x80000)
@@ -170,7 +170,7 @@ class Heat:
 ## The sources of one car's wheels this frame: [{key, front, pos (world contact point), up, fwd (world unit vectors of
 ## the drawn body), slip (world m/s, the tyre surface against the road), power (W/kg, the axle's friction power, 0
 ## outside the smoke gate), heat (0 ... 1, the axle's tyre heat), smoke, dust, grit, snow (strengths 0 ... 1; snow =
-## snow clumps), ground
+## snow grains), ground
 ## (m/s, the car's speed over the ground), base (world point the puffs start from: see above), surface (the
 ## TrackSurfaces class under a shoulder wheel, -1 elsewhere or none found)}]. `t` the drawn body, `mesh` its CarMesh
 ## (null: the box's axles), `road` null = the test ground (tyre smoke only), `surf` the track's TrackSurfaces (null:

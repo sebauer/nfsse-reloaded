@@ -1012,8 +1012,8 @@ tunnels, night, cockpit view, crash smoke, AL3 snow.
   (colour, erosion, shape, light), `emitting` off, every puff placed by `emit_particle` (position, velocity, colour,
   custom; Forward+ / Mobile only). main.gd hands it the scene's sun and environment (`fx.sun`, `fx.env`) for the
   lighting. Motion in `fx/puff_process.gdshader`, drawing in `fx/puff.gdshader`. The stones stay as before: per rear
-  wheel a time-based `GPUParticles3D` with a `ParticleProcessMaterial` and an own 16 px stone sprite. The snow clumps
-  (below) have one more shared `GPUParticles3D` of small 3D meshes, moved by `fx/clump_process.gdshader`.
+  wheel a time-based `GPUParticles3D` with a `ParticleProcessMaterial` and an own 16 px stone sprite. The snow grains
+  (below) have one more shared `GPUParticles3D` of tiny 3D meshes, moved by `fx/grain_process.gdshader`.
 
 ### What makes smoke (SmokeSource)
 
@@ -1050,20 +1050,20 @@ tunnels, night, cockpit view, crash smoke, AL3 snow.
   so almost nothing when slow (30 km/h: 0.03) and a trail when fast (100 km/h: 0.65), × the track's **dryness**
   (below); stones from `GRIT_V_MIN` 6 to `GRIT_V_FULL` 40 m/s. Dust colour and dryness per track (`DUST_TRACKS`, full
   name first, then the two-letter prefix; `dust_for`, `dust_dry`).
-- **Snow clumps** instead of dust and stones where the ground under the wheel is snow. The surface table has no snow
+- **Snow grains** instead of dust and stones where the ground under the wheel is snow. The surface table has no snow
   entry (AL3's shoulder entries are a low-grip gravel, toolkit docs/EXE.md "Surface table"), so snow is read from the
   drawn ground: the skid marks' `TrackSurfaces.lookup` (track_surfaces.gd, see "Skid marks": the TRI terrain strip
   under the rear wheel's contact point and its texture's colour class) says snow. Every other class on a loose
   shoulder (dirt, and also a hard-looking texture such as TR3's grey shoulder: the game's surface value says loose
   ground) gives dust and stones; the lookup has no grass / gravel distinction (both "dirt"), so the dust colour stays
   per track. Strength linear in the speed (`SNOW_V_MIN` 3 ... `SNOW_V_FULL` 30 m/s) + the slide boost as dust; the
-  renderer emits by ground distance, so the clumps per second grow with the speed squared. Roadside snow is packed:
+  renderer emits by ground distance, so the grains per second grow with the speed squared. Roadside snow is packed:
   no snow dust (the snow puffs of 2026-12-12 ... 13 are gone, decided by the owner 2026-12-13).
 - **Where the puffs start** (the source's `base`): on a shoulder the DRAWN ground under the rear wheel, the height of
   that terrain strip from the same lookup (the terrain beside the road lies off the physics plane the wheel rides on:
   on the AL1 shoulder about 0.1 m on average, measured by `verify/particles.gd`); no strip found (no glb, a transparent
   strip, beyond the terrain) the contact point + `NO_TERRAIN_LIFT` 0.25 m. Dust (0.08 m), the stone emitters (0.1 m)
-  and the snow clumps (0.12 m) start a little above it (half a start puff lies in the ground and is faded by the depth fade). On the road the contact
+  and the snow grains (0.12 m) start a little above it (half a start puff lies in the ground and is faded by the depth fade). On the road the contact
   point (the drawn road strips are the physics planes; tyre smoke keeps `lift` 0.15 m). Until 2026-12-13 snow came
   from an own list of snow textures on the strip right beside the road and dust / snow were lifted 0.25 / 0.35 m
   above the contact point instead.
@@ -1113,8 +1113,9 @@ looked lumpy and low-resolution on 10 m quads):
   shared `FADE.x` 0.06 s for the other effects) keep the cloud off the car. A rough screen-space model of the chase
   view (puffs as soft discs, composited over the car's screen box) gave a veil over the car of 0.21 for the clips6
   values and about 0.003 for these.
-- **Transparent:** peak opacity `alpha` 0.1 → **0.05** per puff × lerp(`DUST_ALPHA` 0.25, 1, strength) (the owner:
-  50 % more transparent). Spacing 0.8 m / lerp(`DUST_RATE` 0.15, 1, strength): at 90 km/h on TR1 about 15 ... 25 puffs
+- **Transparent:** peak opacity `alpha` 0.1 → 0.05 → **0.025** per puff × lerp(`DUST_ALPHA` 0.25, 1, strength)
+  (the owner, twice: 50 % more transparent; the last time judged by how the OPPONENTS' dust looks in a pack, where
+  several cars' clouds overlap, not by the own car's). Spacing 0.8 m / lerp(`DUST_RATE` 0.15, 1, strength): at 90 km/h on TR1 about 15 ... 25 puffs
   per second per rear wheel; below `DUST_EPS` 0.02 (slow) no puffs at all.
 - **Texture (own, soft):** dust no longer uses the smoke flipbook (`FX.dust.soft_tex`, fx/puff.gdshader
   `soft_mode`): a round body falling softly to 0 at the quad's inscribed circle ((1 − r²)^1.6, no rim) × a
@@ -1137,7 +1138,7 @@ looked lumpy and low-resolution on 10 m quads):
 | TR1, TR5, TR6 | 1.0 | desert: dry sand and dust, the big rally cloud |
 | CL* | 0.6 | coastal: dry grass and earth |
 | others (CY*, TR2 ... TR4, TR7: `DRY_DEFAULT`) | 0.6 | gravel and earth, no desert |
-| AL* | 0.45 | alpine: damp earth and meadow beside the road (AL3's snow throws clumps instead) |
+| AL* | 0.45 | alpine: damp earth and meadow beside the road (AL3's snow throws snow grains instead) |
 
 - **Seen in the videos** (`workspaces/smoke/clips7/`): in the far chase view on TR1 at 85 ... 90 km/h the car stays
   clean; the dust is only a faint lightening at the lower right edge of the picture, because the puffs (at 0.65 of
@@ -1148,41 +1149,45 @@ looked lumpy and low-resolution on 10 m quads):
   puts them back between the camera and the car.
 - The stones are unchanged.
 
-### Snow clumps
+### Snow grains
 
-Packed snow on a snow shoulder (AL3) throws up small lumps instead of powder (refined 2026-12-13: the owner found them
-too big and bright, like white stones, and some floated above the ground):
-- **Emission** (`_emit_clumps`): per rear wheel by ground distance, one clump every `CLUMP_SPACING` 0.13 m (0.1, then 0.2; now 1.5 × as many) / strength /
-  LOD (no puff budget: the meshes are cheap), at the base's path of the frame (`CLUMP_LIFT` 0.12 m up,
-  `CLUMP_BACK` 0.35 m back), pre-aged like the puffs. Start velocity: `CLUMP_INHERIT` 0.6 of the contact point's
-  velocity, plus thrown backwards and up at `CLUMP_SPEED` 2.5 ... 6 m/s × lerp(0.6, 1, strength) and `CLUMP_ELEV`
-  15 ... 50° above the ground, ± `CLUMP_SPREAD` 1.5 m/s sideways. Size `CLUMP_SIZE` 4 ... 10 cm (5 ... 14, then 3 ... 8:
-  too small) × lerp(0.8, 1, strength).
-- **Motion** (`fx/clump_process.gdshader`): gravity, air drag `CLUMP_DRAG` 0.4 /s, tumbling about a random axis
-  (`CLUMP_TUMBLE` 3 ... 12 rad/s). Each clump carries its OWN GROUND PLANE (CUSTOM.x the plane's height at
-  x = z = 0, COLOR.rg its slopes); when its lower side reaches it, it **lands**: it stops after a short slide, stops
-  turning and **crumbles** within `CLUMP_CRUMBLE` 0.22 s (squashed flat, spread to 1.6 ×, then gone) instead of lying
-  around. At most `CLUMP_LIFE` 2 s (over a drop).
-- **Landing height** (`_clump_ground`, CPU, once per clump at the emission): the clump's flight is known in closed
-  form (gravity and linear drag, as the process shader: y(t) = y0 + (vy + g/k)(1 − e^(−kt))/k − g t/k, x(t) = x0 +
-  vx (1 − e^(−kt))/k), so the time it reaches a plane is solved by a few Newton steps; the drawn terrain is looked up
-  where it comes down (`TrackSurfaces.lookup`: the strip's height and the triangle's normal there), the plane through
-  that point is solved again (`CLUMP_LAND_ITER` 2 lookups per clump), and that plane goes to the shader. Chosen over
-  a per-clump height in the shader (no terrain on the GPU) and over a per-frame CPU test (the clumps live on the
-  GPU): one closed-form solve and two lookups per clump, about 20 ... 60 clumps per second per car. Without terrain
-  at the landing point the old plane (through the wheel's base, tilted like the car). Measured on AL3
-  (`verify/particles.gd`): the landing point's terrain within 1 mm on average (max 6 cm) of the plane, against 3 cm
-  on average and up to 20 cm with the old plane (the floating clumps).
-- **Look:** one mesh for all: an icosphere subdivided once (80 faces) with its vertices pushed in and out by noise
-  (± `CLUMP_BUMP` 22 %, was 60 %), smooth normals (averaged per vertex: round, soft edges; were flat per face); per
-  clump a random size per axis (± 25 / 30 / 25 %, one axis × 0.85; were 45 / 50 / 45 %, 0.75) and turn. Opaque,
-  matte, lit by the scene (`CLUMP_COLOR` (0.86, 0.89, 0.95) slightly blue, roughness 1), no shadow. No vertex
-  colours: the particle COLOR (the ground plane's slopes and the size) would tint them black. Pool `CLUMP_POOL` 1024.
+Packed snow on a snow shoulder (AL3) throws up fine crumbs, thrown and falling like the gravel stones (the owner,
+2026-12-13, after the clips7 review: the clumps were too coarse; before that 4 ... 10 cm lumps, 3D, tumbling, renamed
+from "snow clumps": `CLUMP_*` → `GRAIN_*`, `fx/clump_process.gdshader` → `fx/grain_process.gdshader`):
+- **Emission** (`_emit_grains`): per rear wheel by ground distance in small **bursts**: one burst of `GRAIN_BURST` 6
+  grains every `GRAIN_SPACING` 0.12 m / strength / LOD (clumps: one every 0.13 m, so about 6.5 × as many particles),
+  at most 32 bursts per wheel and frame, at the base's path of the frame (`GRAIN_LIFT` 0.12 m up, `GRAIN_BACK`
+  0.35 m back, ± 0.1 m sideways, each grain ± 0.08 m more), pre-aged like the puffs. Burst velocity: `GRAIN_INHERIT`
+  0.7 (was 0.6; the stones 0.8) of the contact point's velocity, plus thrown backwards and up at `GRAIN_SPEED` 3.5 ...
+  8 m/s (was 2.5 ... 6; the stones 4 ... 9) × lerp(0.6, 1, strength) and `GRAIN_ELEV` 15 ... 55° above the ground
+  (was 50°), ± `GRAIN_SPREAD` 1.5 m/s sideways; every grain ± `GRAIN_JITTER` 0.5 m/s per axis around it (a spray,
+  not a line). Size `GRAIN_SIZE` **1 ... 3 cm** (was 4 ... 10) × lerp(0.8, 1, strength). No puff budget (the meshes
+  are cheap); the verify drive onto the AL3 snow (from 100 km/h, 47 ticks out) throws about 2200 grains.
+- **Motion** (`fx/grain_process.gdshader`, unchanged): gravity, air drag `GRAIN_DRAG` 0.4 /s, tumbling about a
+  random axis (`GRAIN_TUMBLE` 3 ... 12 rad/s). Each grain carries its burst's GROUND PLANE (CUSTOM.x the plane's
+  height at x = z = 0, COLOR.rg its slopes); when its lower side reaches it, it **lands**: it stops after a short
+  slide and **crumbles** within `GRAIN_CRUMBLE` **0.12 s** (was 0.22; squashed flat, spread, then gone). At most
+  `GRAIN_LIFE` 1.6 s (over a drop; was 2).
+- **Landing height** (`_grain_ground`, CPU, once per **burst** at the emission, for the burst's velocity): the flight
+  is known in closed form (gravity and linear drag, as the process shader: y(t) = y0 + (vy + g/k)(1 − e^(−kt))/k −
+  g t/k, x(t) = x0 + vx (1 − e^(−kt))/k), so the time it reaches a plane is solved by a few Newton steps; the drawn
+  terrain is looked up where it comes down (`TrackSurfaces.lookup`: the strip's height and the triangle's normal
+  there), the plane through that point is solved again (`GRAIN_LAND_ITER` 2 lookups per burst), and that plane goes
+  to the shader for all the burst's grains (they come down within a few decimetres of each other, where the terrain
+  plane still fits). So the CPU cost stays that of the clumps (one solve per 0.12 m instead of per 0.13 m) for 6 × the
+  particles. Without terrain at the landing point the plane through the wheel's base, tilted like the car. Measured on
+  AL3 (`verify/particles.gd`): the landing point's terrain within 3 mm on average of the plane, 98 % of the grains
+  over terrain within 5 cm (base plane: 3.6 cm on average, up to 28 cm).
+- **Look:** one mesh for all: an icosahedron (20 faces, no subdivision at this size) with its vertices pushed in and
+  out by noise (± `GRAIN_BUMP` 30 %), smooth normals; per grain a random size per axis and turn. Opaque, matte, lit
+  by the scene (`GRAIN_COLOR` (0.86, 0.89, 0.95) white, slightly blue-grey, roughness 1), no shadow. No vertex
+  colours: the particle COLOR (the ground plane's slopes and the size) would tint them black. Pool `GRAIN_POOL` 8192
+  (was 1024).
 - **Powder veil** (optional, `SNOW_POWDER`, default **off**; `fx.snow_powder` at runtime): a very faint (`alpha`
   0.06), very short (0.45 s) flat puff at the tyre above `POWDER_V` 25 m/s ground speed, with the dust's flat light.
-- Check (`verify/particles.gd`, "snow"): clumps thrown, no snow puffs, no dust, no stones on AL3's snow shoulder;
-  every clump's flight (the shader's motion integrated on the CPU) comes down where the terrain lies within 5 cm of
-  its plane for ≥ 95 % of the clumps over terrain. "dryness": the AL1 shoulder drive with the road named TR1 gives
+- Check (`verify/particles.gd`, "snow"): grains thrown, no snow puffs, no dust, no stones on AL3's snow shoulder;
+  every grain's flight (the shader's motion integrated on the CPU) comes down where the terrain lies within 5 cm of
+  its burst's plane for ≥ 95 % of the grains over terrain. "dryness": the AL1 shoulder drive with the road named TR1 gives
   exactly dust_dry(TR1) / dust_dry(AL1) × the dust strength and more puffs.
 
 ### Budget and LOD
@@ -1277,7 +1282,7 @@ before every other transparent thing (`render_priority` −10, see "Skid marks")
 | `HEAT_COLD` | 0.3 | smoke factor of a cold tyre (1 hot) |
 | `HEAT_EASE` | 0.5 | a hot tyre smokes from `POWER_MIN` × (1 − this × heat) |
 | `DUST_V_MIN` / `DUST_V_FULL`, `DUST_POW`, `DUST_SLIDE_BOOST`, `DUST_SLIDE_FULL` | 4 / 30 m/s, 1.5, 0.5, 150 | dust strength (speed share^`DUST_POW` + slide) |
-| `GRIT_V_MIN` / `GRIT_V_FULL`, `SNOW_V_MIN` / `SNOW_V_FULL` | 6 / 40, 3 / 30 m/s | stones, snow clump strength |
+| `GRIT_V_MIN` / `GRIT_V_FULL`, `SNOW_V_MIN` / `SNOW_V_FULL` | 6 / 40, 3 / 30 m/s | stones, snow grain strength |
 | `CRASH_V`, `CRASH_UPRIGHT`, `CRASH_FALLBACK` | 8 m/s, 0.7, (0, 0.8, 0.28) | crash smoke condition, smoke point without `smok` |
 | `DUST_DEFAULT`, `DRY_DEFAULT`, `DUST_TRACKS` | grey, 0.6; TR1/TR5, TR6 1, CL 0.6, AL 0.45 | dust colour and dryness (× dust strength) per track |
 | `NO_TERRAIN_LIFT` | 0.25 m | puff base above the contact point on a shoulder without a terrain strip found |
@@ -1292,7 +1297,7 @@ before every other transparent thing (`render_priority` −10, see "Skid marks")
 | `FX.<effect>.soft_tex` | dust on | own soft noise texture instead of the flipbook |
 | `DUST_TEX_SIZE`, `DUST_TEX_FREQ`, `DUST_TEX_OCT`, `DUST_TEX_GAIN` | 512 px, 0.006, 4, 0.42 | dust texture (seamless fbm) |
 | `DUST_SCALE`, `DUST_MOD`, `DUST_EDGE`, `DUST_FINE`, `DUST_SHADE` | 0.45, 0.35 ... 1.45, 0.35, 0.12, 0.12 | dust look: texture repeats per quad, density by noise, eroded edge, grain, shading along up |
-| `FX.<effect>.alpha` | smoke 0.22, dust 0.05, powder 0.06, crash 0.45 | peak opacity of one puff |
+| `FX.<effect>.alpha` | smoke 0.22, dust 0.025, powder 0.06, crash 0.45 | peak opacity of one puff |
 | `FX.<effect>.lift`, `back`, `jitter` | smoke 0.15, 0, 0.12 m; dust 0.3, 0.7, 0.3 m; powder 0.08, 0.25, 0.08 m | start offset from the base |
 | `FX.<effect>.erode` | smoke 0.08 → 0.66, dust 0.04 → 0.5, powder 0.15 → 0.85, crash 0.06 → 0.62 | erosion threshold at birth / end |
 | `FX.<effect>.aspect`, `contrast`, `flat`, `sky` | dust 1.2 × 0.9, 0 (soft mode: flat), 0.95, 0.9 / 1; powder 1.3 × 0.6, 0.25, 0.9, 0.85 / 1; else 1 × 1, 1, -, `SKY` | puff shape (width × height), six-way light against a flat level, ambient |
@@ -1301,11 +1306,11 @@ before every other transparent thing (`render_priority` −10, see "Skid marks")
 | `FX.<effect>.soft`, `near_size` | dust 0.8 m, 0.15; else `SOFT_EDGE`, 0 | depth fade; camera fade moved out by this × the quad side |
 | `DUST_RATE`, `DUST_ALPHA`, `DUST_LIGHTEN`, `DUST_EPS` | 0.15 ... 1, 0.25 ... 1, 0.45, 0.02 | dust emission share and opacity by strength, tint towards white, no puffs below |
 | `SNOW_POWDER`, `POWDER_V` | off, 25 m/s | optional powder veil at the tyre, from this ground speed |
-| `CLUMP_SPACING`, `CLUMP_POOL`, `CLUMP_LIFE`, `CLUMP_CRUMBLE` | 0.13 m, 1024, 2 s, 0.22 s | snow clumps: ground distance per clump at full strength, pool, life, crumbling |
-| `CLUMP_SIZE`, `CLUMP_COLOR`, `CLUMP_BUMP` | 4 ... 10 cm, (0.86, 0.89, 0.95), 0.22 | clump size, colour, lumpiness |
-| `CLUMP_LAND_ITER` | 2 | landing point solved against the terrain this many times (lookups per clump) |
-| `CLUMP_SPEED`, `CLUMP_ELEV`, `CLUMP_SPREAD`, `CLUMP_INHERIT` | 2.5 ... 6 m/s, 15 ... 50°, 1.5 m/s, 0.6 | clump throw |
-| `CLUMP_LIFT`, `CLUMP_BACK`, `CLUMP_DRAG`, `CLUMP_TUMBLE` | 0.12 m, 0.35 m, 0.4 /s, 3 ... 12 rad/s | clump start offset, air drag, tumbling |
+| `GRAIN_SPACING`, `GRAIN_BURST`, `GRAIN_POOL`, `GRAIN_LIFE`, `GRAIN_CRUMBLE` | 0.12 m, 6, 8192, 1.6 s, 0.12 s | snow grains: ground distance per burst at full strength, grains per burst, pool, life, crumbling |
+| `GRAIN_SIZE`, `GRAIN_COLOR`, `GRAIN_BUMP` | 1 ... 3 cm, (0.86, 0.89, 0.95), 0.3 | grain size, colour, irregularity |
+| `GRAIN_LAND_ITER` | 2 | landing point solved against the terrain this many times (lookups per burst) |
+| `GRAIN_SPEED`, `GRAIN_ELEV`, `GRAIN_SPREAD`, `GRAIN_JITTER`, `GRAIN_INHERIT` | 3.5 ... 8 m/s, 15 ... 55°, 1.5 m/s, 0.5 m/s, 0.7 | grain throw (per burst; jitter per grain and axis) |
+| `GRAIN_LIFT`, `GRAIN_BACK`, `GRAIN_DRAG`, `GRAIN_TUMBLE` | 0.12 m, 0.35 m, 0.4 /s, 3 ... 12 rad/s | grain start offset, air drag, tumbling |
 | `CRASH_RATE` | 22 /s | crash smoke puffs per second |
 | `WIND`, `SPIN`, `SIZE_VARY`, `RISE_VARY` | (0.5, 0, 0.25) m/s, 0.3 rad/s, 0.3, 0.7 | shared wind, spin, per-puff variation |
 | `CAR_RATE`, `BUDGET_RATE` | 600 /s, 8192 / 4.2 s | puffs per second per car (× LOD), of all cars together |
@@ -1392,6 +1397,13 @@ less of the car's speed, thrown outward and up, small when young, its own soft n
 ("Dust clouds"); clumps 4 ... 10 cm and 1.5 × as many ("Snow clumps"). Videos `workspaces/smoke/clips7/` (dust_tr1:
 chase view, dust_trail_tr1: `--trailcam=0.5`, snow_al3; contact sheets and crops): the car stays clean, the cloud is
 soft and light, seen mostly from behind; the clumps are visibly bigger and denser at 60 ... 30 km/h.
+
+Reworked again 2026-12-13 (clips7 review: snow clumps too coarse; dust liked, but another 50 % more transparent,
+judged by the opponents' dust in a pack): fine snow grains of 1 ... 3 cm in bursts of 6, thrown like the stones
+("Snow grains"); dust `alpha` 0.05 → 0.025 ("Dust clouds"). Videos `workspaces/smoke/clips8/` (snow_al3,
+dust_trail_tr1 with `--trailcam=0.5`; contact sheets and crops): a fine white spray of crumbs behind the rear
+wheels that lands and vanishes, dense at 60 km/h, sparse below 30 km/h; the single car's dust cloud from behind is
+now only a faint haze.
 
 ### Performance
 
@@ -1521,7 +1533,7 @@ texture, the rubber pattern is procedural).
   | asphalt → snow (`ASPHALT_TO_SNOW`) | 0.5 m | 0.3 | 1 m | the tyre cuts ruts at once; the first metre is greyed by road grime |
   | snow → asphalt (`SNOW_TO_ASPHALT`) | 0.4 m | 0.7 | 1.5 m | packed snow / slush in the tread: a whitish, low-contrast wet trace (no rut, never brown) that dies out sooner than dirt, the dark rubber builds up behind it |
   | dirt → snow (`DIRT_TO_SNOW`) | 0.6 m | 0.35 | 2 m | mud in the tread browns the first snow ruts |
-  | snow → dirt (`SNOW_TO_DIRT`) | 0.6 m | 0.25 | 1 m | snow clumps lighten the first gravel ruts a little |
+  | snow → dirt (`SNOW_TO_DIRT`) | 0.6 m | 0.25 | 1 m | snow grains lighten the first gravel ruts a little |
 
   Why snow is different: dirt and mud cling in the tread and keep shedding dust for a while, and dust on asphalt stays
   visible. Snow in the tread is packed or melting slush: on asphalt it is wiped out within a few tyre turns (shorter
