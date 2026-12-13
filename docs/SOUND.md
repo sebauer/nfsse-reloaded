@@ -185,8 +185,10 @@ which sits 4 ... 6 m behind the car: a car behind was nearer to it than the play
   nothing changes there; in the bumper look-back it is the head with the bumper camera's orientation.
 - **Eased position (2026-12-13; the owner heard the sound glitch on view switches).** Between the camera (views from
   the seat; the in-car centre camera is 0.4 m beside and below the head) and the head the listener's position moved
-  in one frame, and Godot's Doppler tracking made a velocity of it (an opponent's pitch blip). Now it eases over
-  `main.LISTENER_EASE_S` (0.1 s, smoothstep) in the car body's frame (not in world space: the car moves at up to
+  in one frame (also between the two views from the seat: cockpit eye and in-car centre camera are 0.4 m apart), and
+  Godot's Doppler tracking made a velocity of it (an opponent's pitch blip). Now any jump of its place in the car
+  body's frame by more than `main.LISTENER_JUMP_M` (0.05 m) in one frame is eased over `main.LISTENER_EASE_S` (0.1 s,
+  smoothstep; otherwise the listener is exactly on the camera / head) in the car body's frame (not in world space: the car moves at up to
   80 m/s); the orientation stays the camera's, `listen_shift` follows the eased listener - camera. At start-up and after
   `_reset` (a teleport) it is set at once and its Doppler tracking starts anew at the new place (Godot's tracker would
   take the jump for a velocity).
@@ -413,7 +415,7 @@ their result is what the reference above froze.
 | `sound_buses.gd` | `LIMITER_CEILING_DB`, `LIMITER_RELEASE_S` | -0.3 dBFS, 0.1 s | hard limiter, last on Master (safety net, not a level knob) |
 | `car_sound.gd` | `VIEW_DB_RATE` | 40 dB/s (12 until 2026-12-13) | how fast the opponents' outside-view attenuation (`view_db`) follows a view switch (chase far -8.5 dB in about 0.21 s) |
 | `main.gd` | `listener_head()` | cockpit eye (0.4, PBS 0x36c, 0) | where the listener sits on the player's car outside the views from the seat |
-| `main.gd` | `LISTENER_EASE_S` | 0.1 s | the listener's ease (smoothstep, car body frame) between the camera and the head on a view switch |
+| `main.gd` | `LISTENER_EASE_S`, `LISTENER_JUMP_M` | 0.1 s, 0.05 m | the listener's ease (smoothstep, car body frame) when its place jumps by more than 0.05 m in one frame (a view switch) |
 | `car_sound.gd` | `OPP_UNIT_SIZE`, `OPP_VOLUME_DB`, `OPP_MAX_DB`, `OPP_MAX_DISTANCE`, `OPP_FILTER_DB` | 16 m, -3 dB, +1 dB, 400 m, -12 dB | the opponents' distance law (main's 5e7c3de tuning; `OPP_MAX_DB` only a safety bound since the near cap) |
 | `main.gd` | `snd.seat_x` | cockpit eye x (0.4 m) | the player's voices centred on the driver's ear in the views from the seat |
 | `car_sound.gd` | `FILTER_CUTOFF_HZ`, `FILTER_DB` | 5000 Hz, -24 dB | the player's distance high-shelf (Godot's attenuation filter, corrected to follow the distance only) |

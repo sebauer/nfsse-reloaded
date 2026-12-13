@@ -490,7 +490,7 @@ static reading, not checked by emulation or in the game.
   kept on its 6 m (`FILTER_REF_DISTANCE`), the roadside loop and the TR6 tunnel shot moved to 2.8 m beside the car so
   the cockpit keeps their level; no Godot Doppler on the player's own voices (the `listen_shift` jumps bent the own
   engine's pitch), the cabin low-pass faded over `CABIN_FADE_S` instead of switched, the listener's position eased
-  between the camera and the head (`LISTENER_EASE_S`, car body frame) and its Doppler tracking restarted after a
+  on every jump of its place in the car body's frame (`LISTENER_EASE_S`) and its Doppler tracking restarted after a
   teleport (docs/SOUND.md section 3 "Listener", "Output stage"; `verify/sound_mixer.gd`, `verify/sound_levels.gd`).
   Open: **by ear** (whether the glitch is gone; the instant 180 degree turn of the bumper look-back and the `in_car`
   wind step are left as they are).

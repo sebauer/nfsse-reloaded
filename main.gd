@@ -67,16 +67,17 @@ var snd: CarSound            # the car's sounds (car_sound.gd, 3D voices under `
 ## Where every car's 3D sound is heard from (docs/SOUND.md "Listener"): on the player's car, the driver's head
 ## (listener_head()), with the camera's orientation; in the views from the seat the camera itself. The player's own
 ## voices are shifted by listener - camera (CarSound.listen_shift), so they keep the camera's distance and direction.
-## Doppler from its own movement (the car's velocity). The mirror's SubViewport is no listener. A change between the
-## camera and the head (views from the seat <-> the others) is eased over LISTENER_EASE_S in the car body's frame, so
+## Doppler from its own movement (the car's velocity). The mirror's SubViewport is no listener. Any jump of its place
+## in the car body's frame (a view switch: camera <-> head, cockpit <-> in-car centre) is eased over LISTENER_EASE_S, so
 ## the opponents' Doppler sees no jump (docs/SOUND.md "Listener").
 var listener: AudioListener3D
 var listen_at_cam := false   # this frame's view is from the seat (cockpit, in-car): the listener is the camera
 const LISTENER_EASE_S := 0.1
+const LISTENER_JUMP_M := 0.05      # a move of the body-frame target by more than this in one frame starts the ease
 var listen_local := Vector3.ZERO   # the listener's eased position in the body's frame
 var listen_from := Vector3.ZERO    # where the ease started (body frame)
 var listen_t := 1.0                # the ease 0 ... 1 (1 = on the target)
-var listen_was_cam := false
+var listen_last := Vector3.ZERO    # last frame's target (body frame)
 var listen_snap := true            # the next frame puts the listener on its target at once (start-up, _reset)
 var cockpit: Cockpit         # the dashboard overlay of the cockpit view (camera mode 0)
 var game_hud: GameHud        # the game's race HUD (bar, tachometer, map) over the 3D view and the dashboard
@@ -2434,8 +2435,9 @@ func listener_head() -> Vector3:
 ## the player's own voices follow with listener - camera. The outside views make the other cars quieter by as much as
 ## the own engine (CarSound.view_db, eased so a view switch does not click). Then the opponents' level budget
 ## (CarSound.field_db).
-## The listener's position eases over LISTENER_EASE_S (smoothstep, in the body's frame: the car moves up to 80 m/s) when
-## it changes between the camera and the head; at start-up and after _reset it is set at once and its Doppler velocity
+## The listener's position eases over LISTENER_EASE_S (smoothstep, in the body's frame: the car moves up to 80 m/s)
+## whenever its target there jumps by more than LISTENER_JUMP_M in one frame (any view switch: camera <-> head, cockpit
+## <-> in-car centre); otherwise it is the target exactly. At start-up and after _reset it is set at once and its Doppler velocity
 ## tracking starts anew there (a teleport is no movement).
 func _place_listener(dt: float) -> void:
 	var c := cam.global_transform
@@ -2443,8 +2445,8 @@ func _place_listener(dt: float) -> void:
 	var head := bt * listener_head()
 	var target := bt.affine_inverse() * (c.origin if listen_at_cam else head)
 	if listen_snap: listen_t = 1.0
-	elif listen_at_cam != listen_was_cam: listen_from = listen_local; listen_t = 0.0
-	listen_was_cam = listen_at_cam
+	elif target.distance_to(listen_last) > LISTENER_JUMP_M: listen_from = listen_local; listen_t = 0.0
+	listen_last = target
 	listen_t = minf(1.0, listen_t + dt / LISTENER_EASE_S)
 	listen_local = target if listen_t >= 1.0 else listen_from.lerp(target, smoothstep(0.0, 1.0, listen_t))
 	var at := bt * listen_local
