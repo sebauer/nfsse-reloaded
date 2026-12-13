@@ -29,6 +29,7 @@ var hw := 0.95                     # half width across / half length along the r
 var hl := 2.2
 var seg := 0                       # node index of x (cs[seg] <= x < cs[seg + 1])
 var idx := 0                       # place in the manager's list sorted by x (this tick)
+var serial := 0                    # spawn number (the manager counts; a pooled TrafficCar gets a new one per spawn)
 var factor := 1.0                  # its desired speed = factor x the local limit (Traffic.SPEED_SPREAD)
 var lane := 0                      # home lane (index from the left edge, Traffic._lane_d)
 var lane_to := -1                  # lane it changes to (-1: none)

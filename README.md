@@ -41,7 +41,7 @@ float port of the original car physics, and draws them with modern lighting, sha
 - **Modern racing AI:** modern AI to allow for more competitive racing against the opponents; in a single race all seven opponents read each other's plans, pass, follow and hold their line against each other as well as against you.
 - **Modernized physics:** modernized physics based on Godot's physics engine. While keeping the overall feel of NFSSE, the modern physics allow for more realistic behavior in car-to-car contacts and close racing.
 - **Look behind:** players can now look behind in cockpit and follow cam.
-- **Road traffic:** the open roads carry their own two-way traffic that follows the lanes, keeps its distance, changes lanes, passes slower cars on the oncoming lane when the way is clear, goes round wrecks and makes room when you honk or flash your lights from behind, with adjustable density and without cars popping up in view.
+- **Road traffic:** the open roads carry their own two-way traffic that follows the lanes, keeps its distance, changes lanes, passes slower cars on the oncoming lane when the way is clear, goes round wrecks and makes room when you honk or flash your lights from behind, with adjustable density per direction, a filled road from the start on and without cars popping up in view.
 - **Particle effects:** sliding tires leave trails of smoke, and every car throws up dust and small stones on gravel shoulders and a white powder spray in the snow, all driven by the original physics state and shown for every car in the race.
 
 Details on what is original behaviour and what is added: [docs/GRAPHICS.md](docs/GRAPHICS.md),
@@ -59,7 +59,7 @@ Details on what is original behaviour and what is added: [docs/GRAPHICS.md](docs
 | Views and HUD | All four views, crash camera and HUD are ported. HUD information and HUD modes (F8) still incomplete until all race modes are implemented. |
 | Opponents | Up to seven AI opponents (duel: one; single race: the other seven cars) with fully rewritten, modern AI implemented. ([docs/AI_DRIVER.md](docs/AI_DRIVER.md)) |
 | Controls | Keyboard and controller support (currently only tested with gamepads) including adjustable rumble (hits, landings, crashes, shifts, tire slip, gravel); no force feedback yet |
-| Traffic | Own road traffic on the open roads (density in the race setup and the panel, 0 = off); its lights, indicators, wheels and engine sound and sign-based speed limits come later ([docs/TRAFFIC.md](docs/TRAFFIC.md)) |
+| Traffic | Own road traffic on the open roads (densities for your direction and oncoming in the race setup and the panel, 0 = off); its lights, indicators, wheels and engine sound and sign-based speed limits come later ([docs/TRAFFIC.md](docs/TRAFFIC.md)) |
 | Missing | Police, pause, menu screens (results and records screens included) and the tournament (a minimal "Configure Race…" popup exists) |
 
 ## Known issues
