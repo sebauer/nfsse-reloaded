@@ -2534,6 +2534,7 @@ func car_light_target() -> float:
 	return CarLights.target(scene_light.dark and road != null, car_lights.auto_amount if road != null else 0.0)
 
 func _car_lights(dt: float) -> void:
+	CarLights.haze = maxf(scene_light.haze_now, 0.0) if road != null else 0.0   # the fog cones (after _tunnel_light)
 	for o: Opponent in _opponents():
 		o.step_lights(dt, scene_light.dark and road != null, car_lights.scene_head, cam.global_position)
 	if car_mesh == null: return

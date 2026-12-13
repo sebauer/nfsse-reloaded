@@ -28,6 +28,10 @@ extends SceneTree
 #     3b. Third brake lights (lights/cars.json "brake_only", car_mesh.gd brake_mask): the listed cars have brake-only
 #        texels (tail mask green, inside the 254 mask), the others none; lights on without brake: those texels dark
 #        (tail_glow - tail_only = 0), braking: lit above the bloom threshold.
+#     3c. Glare and fog cones (DVIPER): one glare quad and one fog cone per head lamp (at the lamp, mirrored; layer
+#        CarLights.GLARE_LAYER, no shadows); lights off: none shown; lights on: both (haze 0.004); "Headlight glare" 0:
+#        no glare and no lens glow; "Beam in fog" 0 or haze 0: no cone (the glare stays); the cone grows with the haze
+#        density (0.0006 < 0.0025 < 0.010); the lens glow does not change with "Headlight strength".
 #     --write: re-measures every car by its rule (keeps rules, brake_only and notes) and writes lights/cars.json.
 #     Prints PASS / FAIL, exits 1 on a FAIL.
 const FRONT_ZONE := 0.6       # m from the body's front / rear end: where the lens / tail texels are taken
@@ -49,6 +53,7 @@ func _initialize() -> void:
 	_check_when()
 	_check_states()
 	_check_brake_only()
+	_check_glare()
 	if track == "":
 		_finish(); return
 	var sc: PackedScene = load(ProjectSettings.get_setting("application/run/main_scene"))
@@ -387,6 +392,47 @@ func _check_states() -> void:
 		_expect(absf(irr / want - 1.0) < 0.1, "beam on the road at %.0f m: %.2f, wanted %.2f" % [d, irr, want])
 	print("  DVIPER: brake emission %.2f, tail %.2f, lens %.2f (threshold %.1f); beam energy %.0f; road light tail %.2f / brake %.2f" % [
 			brake_e, tail_e, _emis(mat, "head"), th, e0, CarLights.REAR_TAIL, CarLights.REAR_BRAKE])
+	cl.queue_free(); holder.queue_free()
+
+## --- 3c. glare and fog cones ------------------------------------------------------------------------------------
+
+func _check_glare() -> void:
+	var mesh := CarMesh.create("DVIPER")
+	if mesh == null: print("  (no DVIPER model: glare skipped)"); return
+	var holder := Node3D.new(); root.add_child(holder); holder.add_child(mesh)
+	var cl := CarLights.new(); root.add_child(cl); cl.setup(mesh, true)
+	var keep := [CarLights.haze, CarLights.head_glare, CarLights.beam_fog, CarLights.head_strength]
+	var run := func(tgt: float) -> void:
+		for i in 30: cl.step(1.0 / 60.0, tgt)
+	_expect(cl.glare.size() == 2 and cl.cone.size() == 2, "glare / cones: %d / %d nodes" % [cl.glare.size(), cl.cone.size()])
+	if cl.glare.size() == 2 and cl.cone.size() == 2:
+		var fp := CarLights.vec(CarLights.data().get("DVIPER", {}).get("front", {}).get("pos"))
+		for k in 2:
+			var want := Vector3(fp.x * (1.0 if k == 0 else -1.0), fp.y, fp.z)
+			for n: MeshInstance3D in [cl.glare[k], cl.cone[k]]:
+				_expect(n.position.distance_to(want) < 0.1 and n.layers == CarLights.GLARE_LAYER
+						and n.cast_shadow == GeometryInstance3D.SHADOW_CASTING_SETTING_OFF, "%s at %s, lamp %s, layers %d" % [n.name, n.position, want, n.layers])
+		var shown := func(a: Array) -> bool: return a[0].visible and a[1].visible
+		CarLights.haze = 0.004; CarLights.head_glare = 1.0; CarLights.beam_fog = 1.0
+		run.call(0.0)
+		_expect(not cl.glare[0].visible and not cl.glare[1].visible and not cl.cone[0].visible and not cl.cone[1].visible, "lights off: glare / cone shown")
+		run.call(1.0)
+		_expect(shown.call(cl.glare) and shown.call(cl.cone) and cl.glare_e > 0.0 and cl.cone_e > 0.0, "lights on: glare %.2f / cone %.3f not shown" % [cl.glare_e, cl.cone_e])
+		CarLights.head_glare = 0.0; run.call(1.0)
+		_expect(not cl.glare[0].visible and cl.lens_glow == 0.0 and shown.call(cl.cone), "glare 0: glare shown or lens glow %.2f" % cl.lens_glow)
+		CarLights.head_glare = 1.0; CarLights.beam_fog = 0.0; run.call(1.0)
+		_expect(not cl.cone[0].visible and shown.call(cl.glare), "beam in fog 0: cone shown")
+		CarLights.beam_fog = 1.0; CarLights.haze = 0.0; run.call(1.0)
+		_expect(not cl.cone[0].visible and cl.cone_e == 0.0 and shown.call(cl.glare), "haze 0: cone %.3f" % cl.cone_e)
+		var es: Array[float] = []
+		for d: float in [0.0006, 0.0025, 0.010]:
+			CarLights.haze = d; run.call(1.0); es.append(cl.cone_e)
+		_expect(es[0] > 0.0 and es[0] < es[1] and es[1] < es[2], "cone by haze 0.0006 / 0.0025 / 0.010: %s" % [es])
+		CarLights.head_strength = 0.15; run.call(1.0); var l0 := cl.lens_glow
+		CarLights.head_strength = 2.0; run.call(1.0)
+		_expect(l0 > 0.0 and cl.lens_glow == l0, "lens glow %.2f at strength 0.15, %.2f at 2" % [l0, cl.lens_glow])
+		print("  DVIPER glare: lens %.2f, cone by haze 0.0006 / 0.0025 / 0.010: %.3f / %.3f / %.3f" % [l0, es[0], es[1], es[2]])
+	CarLights.haze = keep[0]; CarLights.head_glare = keep[1]; CarLights.beam_fog = keep[2]; CarLights.head_strength = keep[3]
 	cl.queue_free(); holder.queue_free()
 
 ## --- 4. main live ----------------------------------------------------------------------------------------------

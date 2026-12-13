@@ -967,8 +967,20 @@ Auto / On / Off. Brake lights glow strongly on every track.
   of the body, so the own car never shadows its beams. The track casts nothing into them. Atlas: 1 cell per spot
   (2 of 40 besides the pool lights' omni pairs).
 - **Glow:** `LAMP_GLSL` in both body shaders: tail mask × lit tail colour × 1.8 with the lights on (weak bloom, threshold
-  1.3), × 4.5 braking (clear bloom); headlight lenses (texels of the lamp's class within its radius) × 4.0. Part of
-  the body, so hidden with it in the cockpit and in-car views (no glare into the cockpit camera; the beams stay).
+  1.3), × 3.5 braking (clear bloom); headlight lenses (texels of the lamp's class within its radius) × 2.0 × "Headlight
+  glare" (at about the bloom threshold; × "Headlight strength" until 2026-12-13, which left them below it at the
+  default 0.15). Part of the body, so hidden with it in the cockpit and in-car views (the beams stay).
+- **Glare and beams in fog** (2026-12-13, to be checked by the author in the game; LIGHTING.md 1.8): why: a lit car
+  seen from the front showed only its lamp texture, and in fog there was no visible beam. A lens' emission alone
+  cannot do it: at 100 ... 300 m it is a pixel or less, and the bloom of one pixel is nothing; making the lens hotter
+  burns out the whole body around it near the camera. So each head lamp gets a glare quad (a hot core that blooms
+  plus a soft halo) with a smallest size in pixels and a direction lobe (full looking into the beam, nothing from
+  behind), computed per view so the mirror sees its own; it has no depth test (it would clip on the own bumper and the
+  road) and reads the depth at the lens instead, so walls, cars and crests hide it softly. The visible beam is an
+  additive analytic cone per lamp, like the lighthouse beam, scaled by the haze density at the camera: none without
+  haze, clear in TR3's valley mist; a forward-scatter phase keeps it faint from behind, because the volumetric fog's
+  full scattering had made a wall of mist in front of the car in the chase view (`HEAD_VOL_FOG` stays 0.15).
+  Panel "Headlight glare" and "Beam in fog", both apart from "Headlight strength" (the light on the road).
 - **Red road light:** a shadowless SpotLight3D behind the car aimed 30° down, 0.5 with the tail lights, 2.5 braking,
   faded together with the brake (0.12 s).
 - **Lamp positions** (`lights/cars.json`, measured by `verify/car_lights.gd` from the high body model and the
