@@ -150,11 +150,14 @@ Mass of a traffic car: box area / 8.4 (PDN units; the Viper's box gives its 1.04
 
 `traffic.ai_view` puts the traffic within 16 nodes behind / 110 ahead of an AI into its racecraft (`AiTactics.others`)
 and marks it `AiTactics.Kind.TRAFFIC` (docs/AI_RACECRAFT_DESIGN.md 5: a hard car). A traffic car is predicted at its
-road lateral (it keeps its lane) at its speed (oncoming: negative speed); a candidate path that lies in it beside it, or
-meets it between two model steps (fast closing: an oncoming car closes 16 m and more per 0.2 s step), is impossible;
-a traffic car the AI's nose already touches (a wreck it pushes) caps the speed at the follow speed for that gap.
-Traffic past the finish line stays visible (the line rule is for the parked racers); it does not count as a parked
-racer for the finish side. Without traffic `kinds` is empty and nothing of this runs.
+road lateral (it keeps its lane) at its speed (oncoming: negative speed). Since 2026-12-13 (B2a,
+docs/AI_RACECRAFT_DESIGN.md 14): a traffic car is steered around, early and at full speed, however tight the line; it
+is tested where the AI's model run meets it; a car with room on one side only bounds every path; an oncoming car is
+never braked for unless no path avoids it; the AI follows a traffic car only while its plan has no line past it. A
+traffic car the AI's nose already touches (a wreck it pushes) caps the speed at the follow speed for that gap.
+Traffic past the finish line stays visible (the line rule is for the parked racers). With traffic on the road the
+racers park on the right, off the tarmac (`AiDriver.traffic_on`, set by `Opponent.prepare`), so the lanes stay free.
+Without traffic `kinds` is empty and nothing of this runs.
 
 ## CPU
 
@@ -210,11 +213,15 @@ him when he stopped (owner, 2026-12-13); the old scenes filled only once.
 
 `verify/full_field.gd --traffic=<n>`: the full field with traffic around the player (not in run_all).
 
+`verify/ai_traffic.gd` (in run_all): the racers' AI against scripted traffic, ten scenes on AL1; `--field` / `--flow`
+measure a race or a drive through random traffic (docs/AI_RACECRAFT_DESIGN.md 14.2, 14.8, 14.10).
+
 ## Open
 
-- Racers vs traffic: the AIs still hit traffic now and then (late side changes at high closing speed when their
-  tracking lags the planned path; standing in the oncoming lane after the finish), see TODO.md.
-- Past the finish the parked racers stand in the lanes; traffic queues and goes round them, with contacts.
+- Racers vs traffic (docs/AI_RACECRAFT_DESIGN.md 14.10): the AIs no longer brake for traffic and take the gaps, but
+  still crash head-on where their line is in the oncoming lane and the sight is short (blind bends, crests), and into
+  the wrecks that follow: the race with 4 cars per km takes them 36 % (AL1) / 25 % (CL1) longer than without.
+  Next: the oncoming half as a gap (stage B2b), after the owner's drive.
 - Stage 3 / 4 and police (above).
 - The road's ends: a car that reaches one leaves there even in view (counted, `stats.end_in_view`): oncoming cars at the
   road's start behind the player (rare now: the start fill puts none behind the front row), cars of his direction past

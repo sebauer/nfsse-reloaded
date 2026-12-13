@@ -164,9 +164,11 @@ static reading, not checked by emulation or in the game.
     and quieter, owner's choice), material maps for the traffic models;
   - stage 4: speed limits from the speed-limit sign props (overwrite `Traffic.limit`, `rebuild_limits()`);
   - police (own design);
-  - the racers still hit traffic now and then (AL1 flow at 3 / km: about 10 contacts in 200 s; full field AL1 / CL1
-    with 4 / km: 15 ... 19 wrecks per race, and past the finish the parked racers in the lanes collide with traffic):
-    late side switches at high closing speed when the AI's tracking lags its path; to be discussed (racecraft);
+  - racers in traffic: measured and reworked 2026-12-13 (docs/AI_RACECRAFT_DESIGN.md 14, stage B2a built: no braking
+    for traffic, gaps taken flat out, parked racers off the tarmac; `verify/ai_traffic.gd`). Open: stage B2b (the
+    oncoming half as a gap: head-on crashes in blind bends remain, the race with 4 / km still takes the AIs
+    36 % / 25 % longer on AL1 / CL1, target +10 %), to be decided after the owner's drive; `verify/traffic.gd`'s
+    flow criterion (overtakes within 120 s) fails with the faster AI car; light contacts in the parking row;
   - passes on 1 + 1 roads are rare with dense oncoming traffic (500 ... 900 m of clear road needed), by design;
   - **assumed**: CY roads (0 left lanes) carry one lane per direction; the TRI byte 1 is the "legal" speed; the
     traffic cars' masses; the horn kind (TRAFFCO 65 / 67 / 69).

@@ -1,7 +1,6 @@
 extends SceneTree
 # Headless check of the racers' AI in road traffic (ai_tactics.gd against traffic.gd; docs/AI_RACECRAFT_DESIGN.md
-# "Traffic: revision 2026-12"). NOT in verify/run_all.sh: it documents the state before the revision and FAILS today;
-# it is the proposed acceptance check of build stage B2.
+# "Traffic: revision 2026-12-13"): the acceptance check of build stage B2a, in verify/run_all.sh.
 #
 # 1. Scenes (default): one AI (DVIPER, AiDriver, no rubber band, strength STRENGTH_DEFAULT) on AL1 against scripted
 #    traffic (Traffic.scripted, spawn_at), each scene from STARTS starts (the traffic moved along the road, so the
@@ -21,12 +20,14 @@ extends SceneTree
 #      pair+onc    1 + 2: the same, the oncoming lane taken by three cars when the AI arrives (the gap between is left)
 #      stagger+onc 1 + 2: the two cars 30 m apart along the road, the oncoming lane taken
 #      finish      1 + 1: the AI crosses the finish line and parks; traffic of both directions arrives for FIN_SECS s
-#    `gap`: the AI went past the two marked cars within GAP_T s of each other, between them, not slower than GAP_V of
-#    its speed alone there, without contact.
-#    PASS (proposed for B2, section 14.8 of the design): no contact with traffic in any start, no crash, no recovery;
-#    time lost per scene: median <= LOSS_MED, worst <= LOSS_MAX (one car to go round: 0.2 / 0.5 s and no braking; blind:
-#    1.0 / 1.5 s); the gap taken in at least GAP_MIN of the starts of the scenes marked for it; finish: no contact past
-#    the line, no traffic car stopped by the parked car, its side at least PARK_CLEAR m outside the tarmac.
+#    PASS (B2a, section 14.8 of the design; owner 2026-12-13: a gap is stabbed through at full speed, a crash there is
+#    the accepted risk; braking only when no line allows an attempt). In every scene: no recovery, every start done, no
+#    braking (at most BRAKE_TICKS brake ticks more than alone), time lost at most LOSS_MED median / LOSS_MAX worst.
+#    One thing to go round (slow, oncoming, wreck, pair) and finish: no contact. A gap between two cars (slow+onc,
+#    wreck+onc, pair+onc, stagger+onc): at GAP_V of the speed alone or more, at most 0.3 s lost; contacts there are
+#    reported, not judged. blind: only the starts that see the car from EARLY_SIGHT on are judged (the blind ones wait
+#    for B2b). finish: no contact past the line, no traffic car stopped by the parked car, its inner side PARK_CLEAR m
+#    or more outside the tarmac.
 # 2. --field[=<track>] [--traffic=<n>]: the full field (as verify/full_field.gd: 8 AIs, the traffic around the first)
 #    with the same probes: per decision near traffic and per contact episode (what kind, the AI's speed, how far it was
 #    off its reference, how old its side was, what the traffic car did in the second before). A measurement, no PASS.
@@ -47,12 +48,12 @@ const NODE_FIN := 1790             # AL1: the finish line is at node 1899
 const RUN_IN := 90                # nodes the AI drives alone before a scene starts (it is settled on its reference then)
 const FIN_SECS := 40.0             # s after the line the finish scene runs
 const GAP_T := 1.0                 # s between passing the two marked cars for "between them"
-const GAP_V := 0.85                # share of the speed alone the AI keeps through the gap
+const GAP_V := 0.97                # share of the speed alone the AI keeps through a gap (race speed: no lift)
+const EARLY_SIGHT := 200.0         # m: `blind` in B2a: only the starts that see the car from further than this are judged
 # proposed limits (B2)
-const LOSS_MED := 0.5              # s lost against the run alone, median of a scene's starts ...
-const LOSS_MAX := 1.0              # ... and worst (scenes with one car to go round: 0.2 / 0.5 s; blind: 1.0 / 1.5 s)
+const LOSS_MED := 0.2              # s lost against the run alone, median of a scene's starts ...
+const LOSS_MAX := 0.5              # ... and worst (gap scenes: 0.3 s worst)
 const BRAKE_TICKS := 3             # ticks with the brake pedal more than alone, at most, where nothing needs braking
-const GAP_MIN := 0.8               # share of the starts in which the gap is taken (scenes marked for it)
 const PARK_CLEAR := 0.3            # m between a parked car's side and the lane's edge (the tarmac's edge)
 const HARD_J := 2.0                # impulse from which a contact is listed as hard (field / flow)
 
@@ -85,8 +86,8 @@ func _init() -> void:
 	else: ok = _scenes()
 	print("runtime %.1f s" % ((Time.get_ticks_msec() - t0) / 1000.0))
 	if args.has("--check") and field == "" and flow == "":
-		print("ai_traffic: %s (expect no contact with traffic, no crash, no recovery; time lost per scene within its limits, no braking where one car is gone round; the gap taken in >= %.0f %% of the starts where one is there; parked cars outside the tarmac)" % [
-			"PASS" if ok else "FAIL", GAP_MIN * 100.0])
+		print("ai_traffic: %s (expect no braking and no time lost in any scene, no contact where one car is gone round or past the finish, gaps taken at >= %.0f %% of the speed alone, parked cars off the tarmac; blind starts are not judged)" % [
+			"PASS" if ok else "FAIL", GAP_V * 100.0])
 		quit(0 if ok else 1)
 		return
 	quit()
@@ -352,6 +353,7 @@ func _ai(node: int, v0: float) -> AiDriver:
 	Opponent.grid(car, road, 0.5)
 	var ai := AiDriver.new(); ai.rubber = false
 	ai.setup(car, road, AiDriver.STRENGTH_DEFAULT)
+	ai.traffic_on = true
 	ai.start_here()
 	car.start_in_gear = true; car.reset(); car.start_in_gear = false
 	var s := road.start(node, ai.line_off[node])
@@ -456,7 +458,10 @@ func _scene(name: String, what: String, node: int, end: int, place: Callable, op
 	if one_scene != "" and one_scene != name: return true
 	var want_gap: bool = opt.get("gap", false); var finish: bool = opt.get("finish", false)
 	var l_med: float = opt.get("med", LOSS_MED); var l_max: float = opt.get("max", LOSS_MAX)
-	var no_brake: bool = opt.get("no_brake", false)
+	var no_brake: bool = opt.get("no_brake", true)
+	var risk: bool = opt.get("risk", false)                  # a gap taken flat out: contacts are reported, not judged
+	var early_only: bool = opt.get("early", false)           # B2a: only the starts that see the car early are judged
+	var blind_n := 0; var blind_hits := 0; var vgap := PackedFloat32Array()
 	var alone := _run(node, end, Callable(), 60.0, finish)
 	var t_alone: float = (alone.line_tick if finish else alone.ticks) / CarModel.TICK
 	var sum := Probe.new()
@@ -468,6 +473,11 @@ func _scene(name: String, what: String, node: int, end: int, place: Callable, op
 		if one_start >= 0 and k != one_start: continue
 		var sh: float = STARTS[k]
 		var st := _run(node, end, func(tr: Traffic, x: float, ai: AiDriver) -> Array: return place.call(tr, x, ai, sh, alone), 90.0, finish)
+		if early_only and float(st.seen) < EARLY_SIGHT:
+			blind_n += 1
+			if st.contacts > 0: blind_hits += 1
+			rows.append("      start %d (+%2.0f m): first seen at %.0f m (blind, not judged in B2a): contacts %d (impulse max %.1f), v min %.1f m/s" % [k, sh, st.seen, st.contacts, st.jmax, st.vmin])
+			continue
 		n += 1
 		var t: float = (st.line_tick if finish else st.ticks) / CarModel.TICK
 		if not st.done or (finish and st.line_tick < 0): not_done += 1; t = INF
@@ -476,8 +486,9 @@ func _scene(name: String, what: String, node: int, end: int, place: Callable, op
 		if st.contacts > 0: hit_starts += 1
 		var share: float = st.vmin / maxf(alone.vmin, 1.0)
 		vshare.append(share)
-		var gap: bool = st.between and st.contacts == 0 and float(st.v_gap) >= GAP_V * float(alone.vmin)
+		var gap: bool = st.between
 		if gap: gaps += 1
+		vgap.append(share)
 		past += st.past; wrecks += st.wrecks; shoulder += st.shoulder; stops += st.stops
 		braked = maxi(braked, int(st.brake) - int(alone.brake))
 		if not is_nan(st.park_clear): park.append(st.park_clear)
@@ -490,14 +501,15 @@ func _scene(name: String, what: String, node: int, end: int, place: Callable, op
 			(", first seen at %.0f m" % st.seen if st.seen < INF else "") + ((", in its way then, clear of it for good from a gap of %.0f m (%.2f s before they meet)" % [st.clear_gap, st.clear_t]) if not is_nan(st.clear_gap) else (", in its way then, never clear before it" if st.in_way0 else ""))])
 		if why: (st.cn as Contacts).report(0.0, true)
 	var lm := Probe.med(loss); var lx := Probe.med(loss, 0.999)
-	var good := hit_starts == 0 and crashes == 0 and rec == 0 and not_done == 0 and lm <= l_med and lx <= l_max
-	if want_gap: good = good and gaps >= int(ceilf(GAP_MIN * n))
+	var good := rec == 0 and not_done == 0 and lm <= l_med and lx <= l_max
+	if not risk: good = good and hit_starts == 0 and crashes == 0
+	if want_gap: good = good and Probe.med(vshare, 0.0) >= GAP_V
 	if no_brake: good = good and braked <= BRAKE_TICKS
 	if finish: good = good and past == 0 and stops == 0 and not park.is_empty() and Probe.med(park, 0.0) >= PARK_CLEAR
 	print("%s (%s): %d starts; with contact %d (events %d, impulse max %.1f), crashes %d, recoveries %d, wrecks made %d, not done %d; time lost median %+.2f s, worst %+.2f s (limits %.1f / %.1f s; alone %.2f s); v min %.0f ... %.0f %% of alone; brake ticks more than alone %d at most%s; shoulder ticks %d%s%s%s" % [
 		name, what, n, hit_starts, contacts, jmax, crashes, rec, wrecks, not_done, lm, lx, l_med, l_max, t_alone,
 		100.0 * Probe.med(vshare, 0.0), 100.0 * Probe.med(vshare, 0.999), braked, (" (limit %d)" % BRAKE_TICKS) if no_brake else "", shoulder,
-		("; gap taken %d of %d" % [gaps, n]) if want_gap else "",
+		(("; between the two marked cars in %d of %d (the others: another gap)" % [gaps, n]) if want_gap else "") + (("; blind starts %d, with contact %d (B2b)" % [blind_n, blind_hits]) if early_only else "") + ("; contacts reported, not judged" if risk else ""),
 		("; contacts past the line %d, traffic stopped %d times, parked side to the tarmac's edge %.2f m at least" % [past, stops, Probe.med(park, 0.0)]) if finish and not park.is_empty() else "",
 		"" if good else "  FAIL"])
 	for r: String in rows: print(r)
@@ -522,55 +534,55 @@ func _scenes() -> bool:
 	ok = _scene("slow", "a car at %.0f m/s in the AI's lane" % V_SLOW, NODE_11, END_11,
 		func(tr: Traffic, x: float, _ai: AiDriver, sh: float, _al: Dictionary) -> Array:
 			_put(tr, x + d_slow + sh, 1, 1, V_SLOW, "JETTA")
-			return [], {med = 0.2, max = 0.5, no_brake = true}) and ok
+			return [], {}) and ok
 	ok = _scene("oncoming", "one oncoming car", NODE_11, END_11,
 		func(tr: Traffic, x: float, _ai: AiDriver, sh: float, _al: Dictionary) -> Array:
 			_put(tr, x + 420.0 + sh, 0, -1, V_ONC, "WAGON")
-			return [], {med = 0.2, max = 0.5, no_brake = true}) and ok
+			return [], {}) and ok
 	ok = _scene("slow+onc", "the slow car and an oncoming car meeting the AI there", NODE_11, END_11,
 		func(tr: Traffic, x: float, _ai: AiDriver, sh: float, _al: Dictionary) -> Array:
 			var b := _put(tr, x + d_slow, 1, 1, V_SLOW, "JETTA")
 			var a := _put(tr, x + onc11 - 36.0 + 2.0 * sh, 0, -1, V_ONC, "WAGON")
-			return [a, b], {gap = true}) and ok
+			return [a, b], {gap = true, risk = true, max = 0.3}) and ok
 	ok = _scene("wreck", "a wreck in the lane of the AI's line", NODE_11, END_11,
 		func(tr: Traffic, x: float, ai: AiDriver, sh: float, _al: Dictionary) -> Array:
 			var xw := x + 300.0 + sh
 			var lane := 1 if ai.line_off[tr._seg_of(xw)] >= 0.0 else 0
 			_put(tr, xw, lane, 1 if lane == 1 else -1, 0.0, "SUNBIRD")
-			return [], {med = 0.2, max = 0.5, no_brake = true}) and ok
+			return [], {}) and ok
 	ok = _scene("wreck+onc", "a wreck in the AI's lane and an oncoming car meeting the AI there", NODE_11, END_11,
 		func(tr: Traffic, x: float, _ai: AiDriver, sh: float, _al: Dictionary) -> Array:
 			var b := _put(tr, x + 300.0, 1, 1, 0.0, "SUNBIRD")
 			var a := _put(tr, x + 300.0 * (v11 + V_ONC) / v11 - 36.0 + 2.0 * sh, 0, -1, V_ONC, "WAGON")
-			return [a, b], {gap = true}) and ok
+			return [a, b], {gap = true, risk = true, max = 0.3}) and ok
 	ok = _scene("blind", "an oncoming car met in the left-hander of node %d, where the AI's line is in the oncoming lane" % NODE_BLIND, NODE_BLIND - 60, NODE_BLIND + 40,
 		func(tr: Traffic, _x: float, _ai: AiDriver, sh: float, al: Dictionary) -> Array:
 			var t_meet: float = float(al.at[NODE_BLIND]) / CarModel.TICK
 			_put(tr, float(al.cs[NODE_BLIND]) + V_ONC * t_meet - 18.0 + sh, 0, -1, V_ONC, "WAGON")
-			return [], {med = 1.0, max = 1.5}) and ok
+			return [], {early = true}) and ok
 	ok = _scene("pair", "two cars side by side in the AI's two lanes, the oncoming lane free", NODE_12, END_12,
 		func(tr: Traffic, x: float, _ai: AiDriver, sh: float, _al: Dictionary) -> Array:
 			var a := _put(tr, x + d_slow + sh, 1, 1, V_SLOW, "JETTA")
 			var b := _put(tr, x + d_slow + sh, 2, 1, V_SLOW, "PROBE")
-			return [a, b], {med = 0.2, max = 0.5, no_brake = true}) and ok
+			return [a, b], {}) and ok
 	ok = _scene("pair+onc", "the same, the oncoming lane taken when the AI arrives", NODE_12, END_12,
 		func(tr: Traffic, x: float, _ai: AiDriver, sh: float, _al: Dictionary) -> Array:
 			var a := _put(tr, x + d_slow + sh, 1, 1, V_SLOW, "JETTA")
 			var b := _put(tr, x + d_slow + sh, 2, 1, V_SLOW, "PROBE")
 			for k in 3: _put(tr, x + onc12 - 60.0 + 60.0 * k + sh, 0, -1, V_ONC, ["WAGON", "CRX", "BMW"][k])
-			return [a, b], {gap = true}) and ok
+			return [a, b], {gap = true, risk = true, max = 0.3}) and ok
 	ok = _scene("stagger+onc", "the two cars 30 m apart, the oncoming lane taken", NODE_12, END_12,
 		func(tr: Traffic, x: float, _ai: AiDriver, sh: float, _al: Dictionary) -> Array:
 			var a := _put(tr, x + d_slow + sh, 1, 1, V_SLOW, "JETTA")
 			var b := _put(tr, x + d_slow + 30.0 + sh, 2, 1, V_SLOW, "PROBE")
 			for k in 3: _put(tr, x + onc12 - 60.0 + 60.0 * k + sh, 0, -1, V_ONC, ["WAGON", "CRX", "BMW"][k])
-			return [a, b], {}) and ok
+			return [a, b], {risk = true, max = 0.3}) and ok
 	ok = _scene("finish", "the AI parks past the line, traffic of both directions arrives for %.0f s" % FIN_SECS, NODE_FIN, 0,
 		func(tr: Traffic, x: float, _ai: AiDriver, sh: float, _al: Dictionary) -> Array:
 			for k in 3: _put(tr, x - 60.0 - 150.0 * k - sh, 1, 1, V_SLOW, ["JETTA", "PICKUP", "CRX"][k])
 			var xl: float = tr.cs[RaceEnd.finish_segment(road)]
 			for k in 4: _put(tr, minf(xl + 420.0 + 150.0 * k + sh, tr.x_max - 5.0), 0, -1, V_ONC, ["WAGON", "BMW", "RODEO", "PROBE"][k])
-			return [], {finish = true, med = 0.2, max = 0.5}) and ok
+			return [], {finish = true}) and ok
 	return ok
 
 # --- the full field and the flow, measured ---
@@ -582,7 +594,7 @@ func _field(t: String, density: float) -> void:
 	var player := CarModel.new(); player.load_pbs(pbs); player.set_track(road)
 	Opponent.put(player, road, TrackRoad.GRID_PLAYER_SLOT, 8)
 	var pai := AiDriver.new(); pai.rubber = false
-	pai.setup(player, road, AiDriver.STRENGTH_DEFAULT); pai.start_here()
+	pai.setup(player, road, AiDriver.STRENGTH_DEFAULT); pai.start_here(); pai.traffic_on = true
 	var ops: Array = []
 	var ids: Array = []
 	for id: String in ["TSUPRA", "LDIABL", "P911", "CZR1", "F512TR", "DVIPER", "ANSX", "MRX7"]:
@@ -663,7 +675,7 @@ func _flow(t: String, density: float, secs: float) -> void:
 		print("SKIP flow %s (missing, or a circuit)" % t); return
 	var player := CarModel.new(); player.load_pbs(pbs); player.set_track(road)
 	var pai := AiDriver.new(); pai.rubber = false
-	pai.setup(player, road, AiDriver.STRENGTH_DEFAULT); pai.start_here()
+	pai.setup(player, road, AiDriver.STRENGTH_DEFAULT); pai.start_here(); pai.traffic_on = true
 	var tr := Traffic.new(); tr.draw = false; tr.density = density
 	tr.set_road(road); tr.reset_window(player)
 	var col := CarCollision.new()

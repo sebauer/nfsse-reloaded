@@ -27,6 +27,7 @@ extends SceneTree
 #    time of the field (calibration, line, profiles; the caches are cold for the first track).
 # --traffic=<n>: road traffic (traffic.gd) of n cars per km and direction on the open roads, around the player's car:
 #    in every racer's racecraft (hard cars), in the collisions; printed: the traffic's numbers, contacts racer / traffic.
+#    PASS then also needs: no racer / traffic contact past the finish line (the racers park off the tarmac).
 #   Godot --headless --path . -s res://verify/full_field.gd -- [--check] [--track=<T>] [--laps=<n>] [--traffic=<n>]
 # A missing track or car prints "SKIP ... (missing ...)" and counts as a FAIL (the grid part lists missing tracks only).
 const JITTER := 0.5                # m: the racers' random forward place, fixed for the check
@@ -149,7 +150,8 @@ func _race(t: String, late := false) -> bool:
 		tr = Traffic.new(); tr.draw = false; tr.density = traffic
 		tr.set_road(road); tr.reset_window(player)
 		for o: Opponent in ops: o.traffic = tr
-	var traffic_hits := 0; var traffic_crashes := 0
+		pai.traffic_on = true
+	var traffic_hits := 0; var traffic_crashes := 0; var traffic_past := 0
 	var all_ai: Array = [pai]
 	for o: Opponent in ops: all_ai.append(o.ai)
 	var n := 8
@@ -199,6 +201,7 @@ func _race(t: String, late := false) -> bool:
 			for e: Dictionary in col.last_events:
 				if cars.has(e.a) != cars.has(e.b):
 					traffic_hits += 1
+					if ((e.a if cars.has(e.a) else e.b) as CarModel).segment >= pai.stop_node: traffic_past += 1
 					if e.crash: traffic_crashes += 1
 					if trace_contacts and (traffic_hits <= 60 or (e.j > 2.0 and traffic_hits <= 2000)):
 						var rc: CarModel = e.a if cars.has(e.a) else e.b
@@ -326,6 +329,12 @@ func _race(t: String, late := false) -> bool:
 		print("  traffic %.1f/km/dir: cars max %d, spawns %d (in view %d), lane changes %d, overtakes %d, passes %d, honks %d, wrecks %d; racer / traffic contacts %d (crashes %d); traffic %.3f ms per tick (max %.2f)" % [
 			traffic, s.max_cars, s.spawns, s.spawn_in_view, s.lane_changes, s.overtakes, s.passes, s.horns, s.wrecks,
 			traffic_hits, traffic_crashes, tr.usec / 1000.0, tr.usec_max / 1000.0])
+		# B2a (docs/AI_RACECRAFT_DESIGN.md 14.8): parked racers stand off the tarmac, no contact with traffic past the line;
+		# the wrecks and crashes on the way are printed, not judged (owner 2026-12-13: a gap is taken flat out)
+		var fsum := 0.0
+		for i in n: fsum += fin[i]
+		print("  with traffic: racer / traffic contacts past the finish line %d%s; mean finish %.1f s" % [traffic_past, "" if traffic_past == 0 else "  FAIL", fsum / n])
+		ok = ok and traffic_past == 0
 		tr.free()
 	for o: Opponent in ops:
 		o.ai.rc.peers = {}; o.field = []

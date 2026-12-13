@@ -139,6 +139,7 @@ func prepare() -> void:
 	for c in race_cars:
 		if c != null and c != car: others.append(c)
 	# road traffic (traffic.gd) near the car: hard cars in its racecraft (AiTactics.Kind.TRAFFIC); none: as before
+	ai.traffic_on = traffic != null and traffic.active
 	if traffic != null and traffic.active: traffic.ai_view(ai.rc, others, car.segment)
 	else: ai.rc.others = others
 	ai.rc.players = humans; ai.rc.defend = defend

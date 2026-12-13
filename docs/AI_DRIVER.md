@@ -608,6 +608,12 @@ the finished cars):
   profile's brake pedal for the deceleration needed plus `FINISH_PARK_GAIN` × the speed error; it rolls when slower,
   creeps on below `FINISH_PARK_CREEP` 4 m/s). Without this (full braking for all, one queue per side) the later cars
   ran into the parked ones at 3 ... 7 m/s (impulses up to 16, CRASH_IMPULSE 20).
+- *With road traffic* (2026-12-13, `traffic_on`, set by `Opponent.prepare` while the traffic is active; open roads):
+  every car pulls over to the right and parks off the tarmac, its inner side `FINISH_SIDE_IN` (0.5 m) outside the
+  edge (at most as far as leaves the same to the wall; `_edges` gives the reference that range past the line), so the
+  traffic's lanes stay free and nobody crosses the oncoming lane. One row: the first place is 4 x `FINISH_PARK_GAP`
+  further out (295 m), the eighth at 225 m. Measured (`verify/ai_traffic.gd` scene `finish`): parked 0.54 m off the
+  tarmac, no traffic car stops behind it. Without traffic nothing changes.
 - Duel: the AI now pulls over and parks at 255 m (before: the line, about 215 m). A duel drive log recorded with the code
   before replays bit for bit up to the AI's own line (AL1, 5982 ticks: identical through tick 5043, the AI crossed on
   5041; the player behind, so the first rule did not act there).

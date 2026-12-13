@@ -36,6 +36,8 @@
 #   road traffic (traffic.gd: AL1 / CY1 flow with an AI-driven player: no NaN, no overlap, nothing appears or vanishes in
 #   view, lane changes and overtakes; a pass on the oncoming lane of a 1 + 1 road; cars stop behind a standing car and a
 #   wreck without contact, honk and go round; the time per tick with dense traffic).
+#   racers in traffic (ai_traffic.gd: one AI on AL1 against scripted traffic, ten scenes: one car to go round, gaps
+#   between two cars, the finish: no braking, no time lost, no contact where one car is gone round, parked off the tarmac).
 #   ai_drive / ai_start / ai_line FAIL (with a "SKIP ... (missing ...)" line) when a track or car they need is not exported.
 #   --emu (or automatically when the venv verify/emu/out/venv exists and NFS.EXE is found):
 #   the EXE comparisons scen.py, jumps.py --cases, drive_keys.py, gearbox.py, nitro.py, aids.py and crash.py,
@@ -91,6 +93,7 @@ run opponent_sound.gd --track=AL1 --opponent=DVIPER --cam=0
 [ -e "$ROOT/tracks/TR6/TR6_road.json" ] && [ -e "$ROOT/tracks/TR7/TR7_road.json" ] && run sound_logic.gd
 run sound_mixer.gd --vol-ambient=50
 [ -e "$ROOT/tracks/CY1/CY1_road.json" ] && run traffic.gd --check
+run ai_traffic.gd --check
 if [ "$1" = "--emu" ] || { [ -x "$PYTHON" ] && [ -e "$NFSSE_GAME/NFS.EXE" ]; }; then
 	echo "--- EXE comparisons (largest differences; read, no PASS / FAIL)"
 	cd "$HERE/emu" || exit 2
