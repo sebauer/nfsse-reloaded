@@ -34,7 +34,7 @@ Master             hard limiter (LIMITER_CEILING_DB -0.3 dBFS), the last effect
     ├ Ambient           roadside loop, TR6 tunnel / bridge sounds
     ├ Road Noise        wind / road noise (slot 41, the `wind` voice of every car: player and opponents), default 70 %
     └ Opponents         compressor (COMP_*) on the opponents' sum, then the "Opponents" slider (the opponents' master)
-       ├ Opponent Engine   the opponents' engine loops                   (+ cabin low-pass in the cockpit views: CABIN_CUTOFF_HZ)
+       ├ Opponent Engine   the opponents' engine loops                   (+ cabin low-pass in the cockpit views: CABIN_CUTOFF_HZ, faded)
        ├ Opponent Tyres    the opponents' squeal                         (+ cabin low-pass)
        └ Opponent FX       the opponents' one-shots and horn             (+ cabin low-pass)
 ```
@@ -47,6 +47,14 @@ Group sliders: 0..200 % of linear amplitude (100 % = 0 dB = the mix as designed,
 volume, which acts after its compressor (the compressor sees the groups' sum as before; the slider only scales what
 comes out). With it the opponents can be set against the own car in one move, as the sims do with their "opponents"
 master (see "Tyres" below).
+
+**Cabin filter fade (2026-12-13; the owner heard the sound glitch on a view switch).** The cabin low-pass on the three
+Opponent buses was switched on and off hard (`set_bus_effect_enabled`) between the views from the seat and the outside
+views, which can click. Now `SoundBuses.set_cabin` only sets the target: going in, the filter is enabled at once at
+`CABIN_OPEN_HZ` (20 kHz, next to transparent) and its cutoff swept logarithmically down to `CABIN_CUTOFF_HZ` over
+`CABIN_FADE_S` (0.15 s); going out, swept back up and disabled at the open end (`SoundBuses.update_cabin`, driven once
+per drawn frame by the player's `CarSound._process`). The player car's first tick sets it at once (no fade at
+start-up); headless, the target and the enabled state are right without a frame in between (`verify/sound_mixer.gd`).
 
 **Road Noise: the one default that is not 100 %.** Its default is 70 % (-3.1 dB; the fourth field of
 `SoundBuses.GROUPS`, also what "Reset mixer" returns to): the owner found the wind / road noise too loud against the
@@ -119,9 +127,12 @@ the law before this change (main's near boost up to +1 dB, no budget, no trim), 
 | pack, cockpit, now | +5.0 dB | -3.75 dB | -3.5 / +3.4 dB | 0 / -3.0 dB | **-5.9 / -0.5 dBFS** |
 | full field grid + start, chase far, now (max over the run) | | 0 dB | -11.2 / -0.3 dB | 0 / -0.5 dB | -11.1 dBFS power (worst frame -3.2 coherent) |
 | full field grid + start, cockpit, now (max over the run) | | 0 dB | -8.7 / +2.3 dB | 0 / -2.2 dB | -8.6 dBFS power (worst frame -1.5 coherent) |
+| pack, chase far, `REF_DISTANCE` 3 m (2026-12-13, `view_db` -8.54 dB) | -3.5 dB | 0 dB | -8.3 / -1.4 dB | 0 / 0 dB | **-12.0 / -4.3 dBFS** |
+| full field grid + start, chase far, `REF_DISTANCE` 3 m (max over the run) | | 0 dB | -17.3 / -6.3 dB | 0 / 0 dB | -17.1 dBFS power (worst frame -9.3 coherent) |
 
 The budget does not act at the grid and the start (cars 8 m and more apart, `field_db` stays 0); in the pack it takes
-1.9 dB (chase far) / 3.8 dB (cockpit) off. Of the about 9 dB the pack lost at Master, the trim gives 6 dB, the near
+1.9 dB (chase far) / 3.8 dB (cockpit) off; with `REF_DISTANCE` 3 m (section 3, "Output stage") the chase far pack is
+6 dB lower through `view_db` and the budget no longer acts there (the cockpit rows are unchanged). Of the about 9 dB the pack lost at Master, the trim gives 6 dB, the near
 cap and the budget the rest (the near cap takes only about 1.5 dB off a full-throttle engine, whose logic level is
 close to 0 dB, but 7 dB and more off its squeal and up to 15 dB off the quiet loops). The coherent bound (every sample peak in phase) stays just under 0 dBFS, so the
 limiter can still touch a pack's peaks now and then: that is its job.
@@ -172,23 +183,38 @@ which sits 4 ... 6 m behind the car: a car behind was nearer to it than the play
   car's velocity). The head rather than the car's centre: the same place as in the cockpit view, so a view switch does
   not move the other cars. In the views from the seat (cockpit, in-car centre) the listener is the camera itself, so
   nothing changes there; in the bumper look-back it is the head with the bumper camera's orientation.
+- **Eased position (2026-12-13; the owner heard the sound glitch on view switches).** Between the camera (views from
+  the seat; the in-car centre camera is 0.4 m beside and below the head) and the head the listener's position moved
+  in one frame, and Godot's Doppler tracking made a velocity of it (an opponent's pitch blip). Now it eases over
+  `main.LISTENER_EASE_S` (0.1 s, smoothstep) in the car body's frame (not in world space: the car moves at up to
+  80 m/s); the orientation stays the camera's, `listen_shift` follows the eased listener - camera. At start-up and after
+  `_reset` (a teleport) it is set at once and its Doppler tracking starts anew at the new place (Godot's tracker would
+  take the jump for a velocity).
 - **The player's own car keeps the camera's mix**: its `CarSound` is shifted by `listen_shift` = listener - camera
   (world space, set by `_place_listener`; the whole voice set moves, a car-to-car hit's world position too). Every own
   voice is then at the same offset from the listener as the real one from the camera, so distance (the 0x7fb2c-like
   law), direction, Godot's max_distance fade and Doppler (the relative velocity) are exactly the camera's: in the
-  chase far view the engine stays at -2.3 dB by its 7.8 m (verify/sound_levels.gd: equal to the camera law to 0.05 dB).
+  chase far view the engine is at -8.4 dB by its 7.8 m (verify/sound_levels.gd: equal to the camera law to 0.05 dB).
   Zero in the views from the seat.
+- **The own car has no Doppler (2026-12-13).** Shifting the voice set by `listen_shift` made it jump by up to 6.5 m in
+  one frame on a view switch and swing around the car while looking back; Godot derived a velocity from that and
+  bent the pitch of the own engine (the glitch the owner heard). The player's voices have `doppler_tracking`
+  DISABLED; the opponents keep theirs. Godot 4.7 (scene/3d/audio_stream_player_3d.cpp, 4.7-stable) skips the whole
+  Doppler step for such a player: the listener's velocity is only read inside it, so the own engine is not detuned by
+  the car's speed either. Lost: only the small pitch shift of the own voices while the chase camera lags behind or
+  swings around the car, which the game did not have.
 - `CarSound._out` measures from the viewport's current `AudioListener3D` (`CarSound.ear`), falling back to the camera
   (tests without main.gd).
 - **The outside views are quieter for every car** (the owner, 2026-12-11: "for everything, not only the own car"):
   every opponent voice gets `CarSound.view_db` on top of its distance law, the own engine's level in the current view
   minus its level in the cockpit, by the player's law (incl. Godot's max_distance fade) at the engine-to-camera vs
   engine-to-head distance (`CarSound.view_target_db`, set by `main._place_listener`). Measured (verify/sound_levels.gd,
-  equal to the own engine's difference to 0.01 dB): cockpit and in-car 0 dB, chase near -0.12 dB (its engine is 5.4 m
-  from the camera, within `REF_DISTANCE`: only the fade), chase far -2.52 dB (7.8 m: -2.33 dB law, -0.19 dB fade); the
-  start camera much more (38 m behind at first). Only the level: direction and Doppler stay the listener's on the car,
-  so a car behind does not become louder again. Eased at `VIEW_DB_RATE` 12 dB/s (a view switch to chase far ramps in
-  about 0.2 s, no click). The player's road noise / ambient sounds are the own car's and have the camera mix anyway.
+  equal to the own engine's difference to 0.01 dB), since `REF_DISTANCE` 3 m (2026-12-13): cockpit and in-car 0 dB,
+  chase near about -5.3 dB (computed: its engine is 5.4 m from the camera), chase far -8.54 dB (7.8 m); with 6 m they
+  were -0.12 / -2.52 dB and the owner found the outside views hardly quieter than the cockpit. The start camera much
+  more (38 m behind at first). Only the level: direction and Doppler stay the listener's on the car, so a car behind
+  does not become louder again. Eased at `VIEW_DB_RATE` 40 dB/s (a view switch to chase far ramps in about 0.21 s,
+  no click; it was 12 dB/s for the 2.5 dB of the 6 m law). The player's road noise / ambient sounds are the own car's and have the camera mix anyway.
 By distance alone, opponents are therefore louder than before in the chase views when they are beside or ahead of
 the player (nearer to the head than to the camera) and quieter when they are right behind it: an engine 5 m behind is now as loud as one
 5 m ahead and not louder than one 5 m beside (the side one gets the pan law's +1.9 dB on the near ear); with the camera
@@ -244,10 +270,23 @@ the same distance).
 
 The calibration:
 - `CarSound` computes the distance law itself, `ATTENUATION_DISABLED`, `max_db` 0: `volume_db = logic dB +
-  min(0, 20 log10(REF_DISTANCE / d))`, d = voice to camera, `REF_DISTANCE` 6 m; Godot adds its `max_distance` fade
-  (`1 - d / MAX_DISTANCE`). Updated per tick (`_level`) and per frame (`_process`, the camera moves). The distance
-  high-shelf is corrected (`attenuation_filter_db`) so Godot applies `(1 - distance gain) x FILTER_DB`: none within
-  6 m, -12.5 dB at 12 m.
+  min(0, 20 log10(REF_DISTANCE / d))`, d = voice to camera, `REF_DISTANCE` 3 m (6 m until 2026-12-13); Godot adds its
+  `max_distance` fade (`1 - d / MAX_DISTANCE`). Updated per tick (`_level`) and per frame (`_process`, the camera
+  moves). The distance high-shelf is corrected (`attenuation_filter_db`) so Godot applies `(1 - g) x FILTER_DB` with g
+  the distance gain at its own reference `FILTER_REF_DISTANCE` 6 m (`CarSound.filter_gain`): none within 6 m, -0.5 dB at
+  6 m, -12.5 dB at 12 m, as before the level's law went to 3 m (the outside views are quieter, not duller).
+- **`REF_DISTANCE` 3 m (2026-12-13, the owner's decision: the outside views were hardly quieter than the cockpit).**
+  The level: 6 m -6.02 dB, 12 m -12.04 dB; the own engine in the chase near view about -5.3 dB, chase far -8.4 dB
+  (was -0.1 / -2.3 dB); the opponents follow through `view_db` (section 3 "Listener"); their own distance law is
+  unchanged. Every own voice keeps its cockpit level: all sit within 3 m of the driver's ear in the views from the seat
+  (the farthest, the tunnel shot, 2.84 m; the P911's engine at -1.7 m 1.8 m; `verify/sound_mixer.gd`). The two that
+  did not were moved in, in the same direction from the ear (the pan depends on the direction only): the roadside loop
+  `ROADSIDE_SIDE_M` 6 -> 2.8 m (height 1.0 m, about the ear), the TR6 tunnel one-shot `TUNNEL_SHOT_SIDE_M` 4 -> 2.8 m,
+  its height 1.5 -> 1.35 m (0.5 m above the ear scaled by 0.7). In the chase views they are therefore nearer to the
+  camera and less wide: the roadside loop chase near -4.5 dB (was -1.9), chase far -7.6 dB (was -3.6), its sideways
+  share of the direction 0.57 / 0.40 (was 0.83 / 0.68); the tunnel shot -4.4 / -7.5 dB (was -0.2 / -2.2), sideways
+  0.57 / 0.40 (was 0.71 / 0.53) (computed for the camera straight behind the car). Against the own engine (-5.3 /
+  -8.6 dB there) the roadside loop is about 2 ... 2.5 dB louder than before, the tunnel shot about 1 dB.
 - `SoundBuses.PAN_LAW_DB` = +3.0103 dB: an `AudioEffectAmplify` on SFX (effect 1, after the reverb). Every voice on
   SFX is 3D, so a centred one is back at unity. A voice fully to one side now gets +1.9 / -3.7 dB (measured) where the
   old panner gave 0 dB / silent: side sounds (wall hit, roadside loop, a hard-panned front squeal) are up to 2 dB
@@ -266,12 +305,13 @@ Measured after the fix (movie writer, `--track=AL1 --seg=60 --speed=140`, DVIPER
 | chase far (mode 3), mean / max | -21.5 / -9.2 dB | (computed: about -3 dB) | -22.0 / -10.1 dB |
 | cockpit wall crash (`--speed=180 --crashangle=20`), mean / max | -20.0 / -3.2 dB | | -19.9 / -1.8 dB (side pan law) |
 
-Per group in the cockpit: every player voice is within `REF_DISTANCE` of the eye, so its level is the logic's
+Per group in the cockpit: every player voice is within `REF_DISTANCE` of the eye (also with 3 m), so its level is the logic's
 (output stage test tone: -20.0 dB in, -20.04 / -20.02 / -20.07 dB out at 1.49 / 0.55 / 2.5 m): Player Engine and
 Road Noise wind centred = the old build exactly (at 100 %; its default 70 % is -3.1 dB below); Player Tyres (rear centred, front panned by the lateral acceleration) and
 Player FX (shift a little right, wall crash from its side, crash centred) equal at the centre, up to +2 dB on the near
-ear when panned (above). Outside views: the chase near camera (engine 5.5 m) is within 6 m (0 dB; the game had
-about -1.2 dB there by its 32 m linear law), the far one (7.9 m) -2.4 dB (game -2.1 dB).
+ear when panned (above). Outside views (with 6 m, the table above): the chase near camera (engine 5.5 m) is within 6 m
+(0 dB; the game had about -1.2 dB there by its 32 m linear law), the far one (7.9 m) -2.4 dB (game -2.1 dB). Since
+2026-12-13 (3 m, by the owner's ear, not the game's numbers): about -5.3 / -8.4 dB.
 
 Until 2026-12-11 the opponents used the same law (one `CarSound` class; now their own, "Opponents' distance law"
 above). What follows is the state before that: versus the build before the fix they are 3 dB louder beyond 6 m
@@ -309,7 +349,8 @@ the +3.01 dB amplifier, `seat_x`).
   94, TR6's random one-shot, and Reloaded's "Smooth tunnel sound" crossfade of those (`smooth_tunnel`).
 - Distance high-shelf: each voice's `attenuation_filter_cutoff_hz` / `attenuation_filter_db` (the highs damped by
   more the further the source; by the distance alone, see "Output stage").
-- Doppler: Godot's, every voice (`doppler_tracking`, the listener `main.listener` tracks its velocity: the player's car).
+- Doppler: Godot's, on the opponents' voices (`doppler_tracking`, the listener `main.listener` tracks its velocity: the
+  player's car); the player's own voices without (since 2026-12-13, section 3 "Listener").
 - Level budget for the opponents' sum, compressor on it, mix trim and a hard limiter on Master (section 2, "Headroom").
 
 ## 5. Regression check
@@ -337,7 +378,11 @@ player's head in the chase view, the own engine on the camera law, behind vs bes
 limiter with the budget in it, and the pack: three opponents at full throttle 3.5 ... 4 m beside / behind the listener,
 the budget held and Master power <= -3 dBFS, with the numbers of the law before 2026-12-13 for comparison, section 2).
 `verify/sound_mixer.gd` also checks the mix trim (effects volume 127 = `MIX_TRIM_DB`), the Opponents slider
-(`--vol-opponents=`, the bus created once, its panel slider and Reset). All headless: values only, **nothing is heard**; the levels, the
+(`--vol-opponents=`, the bus created once, its panel slider and Reset), and since 2026-12-13 the cabin fade (on at once
+at the first tick, the target at once on a switch, half way at the logarithmic middle, off at the end, back in at the
+open end and at `CABIN_CUTOFF_HZ` after `CABIN_FADE_S`), the output stage at 6 and 12 m (`REF_DISTANCE` 3 m, the
+shelf on its 6 m), every player voice position within `REF_DISTANCE` of the ear in the views from the seat, and
+Doppler tracking off on the player's voices, on on an opponent's. All headless: values only, **nothing is heard**; the levels, the
 reverb, the filters and the 3D placement are tuned by ear.
 
 Retired with the mixer (2026-12-09): `verify/sound_cmp.gd` and the channel comparisons of `verify/emu/sound.py`
@@ -354,8 +399,10 @@ their result is what the reference above froze.
 | panel | Smooth tunnel sound, fade | on, 0.25 s | `SoundLogic.smooth_tunnel` / `tunnel_fade`: the wind / TR6 shot crossfade at portals |
 | `sound_buses.gd` | `REVERB_ROOM_SIZE`, `REVERB_DAMPING`, `REVERB_SPREAD`, `REVERB_HIPASS`, `REVERB_PREDELAY_MS`, `REVERB_PREDELAY_FEEDBACK` | 0.6, 0.6, 1.0, 0.15, 35 ms, 0.25 | character of the tunnel reverb |
 | `sound_buses.gd` | `CABIN_CUTOFF_HZ` | 2500 Hz | low-pass on the opponent groups in the cockpit views |
+| `sound_buses.gd` | `CABIN_FADE_S`, `CABIN_OPEN_HZ` | 0.15 s, 20000 Hz | the cabin filter's fade on a view switch: the cutoff swept logarithmically from / to the open end, where the filter is off |
 | `car_sound.gd` | `REVERB_FADE` | 0.4 s | how fast the reverb follows the tunnel flag |
-| `car_sound.gd` | `REF_DISTANCE`, `MAX_DISTANCE` | 6 m, 300 m | the player's distance law (`CarSound._out`, not Godot's): full level within 6 m, -6 dB at 12 m, -28 dB at 150 m |
+| `car_sound.gd` | `REF_DISTANCE`, `MAX_DISTANCE` | 3 m (6 m until 2026-12-13), 300 m | the player's distance law (`CarSound._out`, not Godot's): full level within 3 m, -6 dB at 6 m, -12 dB at 12 m, -34 dB at 150 m; sets the outside views' drop (`view_db`) |
+| `car_sound.gd` | `FILTER_REF_DISTANCE` | 6 m | the reference of the player's distance high-shelf (none within it), kept apart from `REF_DISTANCE` |
 | `sound_buses.gd` | `PAN_LAW_DB` | +3.0103 dB | calibration, not a taste knob: Godot's centre pan loss, undone on SFX |
 | `sound_buses.gd` | `MIX_TRIM_DB` | -6 dB | fixed trim on the SFX bus volume: headroom for the whole mix (not a slider) |
 | panel / `--vol-opponents=` | Opponents (`SoundBuses.GROUPS`, last) | 100 % | the opponents' master, after their compressor |
@@ -364,21 +411,25 @@ their result is what the reference above froze.
 | `car_sound.gd` | `OPP_NEAR_DB` | 0 dB | cap on the opponents' near boost: a near voice at most its logic level + this |
 | `sound_buses.gd` | `COMP_THRESHOLD_DB`, `COMP_RATIO`, `COMP_ATTACK_US`, `COMP_RELEASE_MS`, `COMP_GAIN_DB` | -1 dB, 3, 10 ms, 250 ms, 0 dB | compressor on the Opponents bus (the opponents' sum) |
 | `sound_buses.gd` | `LIMITER_CEILING_DB`, `LIMITER_RELEASE_S` | -0.3 dBFS, 0.1 s | hard limiter, last on Master (safety net, not a level knob) |
-| `car_sound.gd` | `VIEW_DB_RATE` | 12 dB/s | how fast the opponents' outside-view attenuation (`view_db`) follows a view switch |
+| `car_sound.gd` | `VIEW_DB_RATE` | 40 dB/s (12 until 2026-12-13) | how fast the opponents' outside-view attenuation (`view_db`) follows a view switch (chase far -8.5 dB in about 0.21 s) |
 | `main.gd` | `listener_head()` | cockpit eye (0.4, PBS 0x36c, 0) | where the listener sits on the player's car outside the views from the seat |
+| `main.gd` | `LISTENER_EASE_S` | 0.1 s | the listener's ease (smoothstep, car body frame) between the camera and the head on a view switch |
 | `car_sound.gd` | `OPP_UNIT_SIZE`, `OPP_VOLUME_DB`, `OPP_MAX_DB`, `OPP_MAX_DISTANCE`, `OPP_FILTER_DB` | 16 m, -3 dB, +1 dB, 400 m, -12 dB | the opponents' distance law (main's 5e7c3de tuning; `OPP_MAX_DB` only a safety bound since the near cap) |
 | `main.gd` | `snd.seat_x` | cockpit eye x (0.4 m) | the player's voices centred on the driver's ear in the views from the seat |
 | `car_sound.gd` | `FILTER_CUTOFF_HZ`, `FILTER_DB` | 5000 Hz, -24 dB | the player's distance high-shelf (Godot's attenuation filter, corrected to follow the distance only) |
-| `car_sound.gd` | `DOPPLER` | true | Godot's Doppler on every voice |
+| `car_sound.gd` | `DOPPLER` | true | Godot's Doppler on the opponents' voices (the player's own voices never: see "Listener") |
 | `car_sound.gd` | `OPPONENT_SQUEAL_DB` | -6 dB | the opponent's squeal below the player's |
 | `car_sound.gd` | `OPPONENT_WIND` | true | the opponents' wind / road noise |
 | `car_sound.gd` | `ONE_SHOT_VOICES` | 6 | one-shot pool per car (the oldest is cut) |
 | `car_sound.gd` | `ENGINE_Z` / `ENGINE_Z_DEFAULT`, `ENGINE_Y` | 1.3 m (front), Diablo / 512 TR -1.0, NSX -0.9, 911 -1.7; 0.5 m | engine voice position |
 | `car_sound.gd` | `WIND_POS`, `FRONT_POS`, `REAR_POS`, `FRONT_SIDE_M`, `HORN_POS`, `SHIFT_POS`, `WALL_SIDE_M`, `PROP_POS`, `CRASH_POS` | see the file | where the voices sit on the car |
-| `car_sound.gd` | `ROADSIDE_SIDE_M`, `TUNNEL_SHOT_SIDE_M`, `BRIDGE_POS` | 6 m, 4 m | the player's track sounds beside / under the car |
+| `car_sound.gd` | `ROADSIDE_SIDE_M`, `ROADSIDE_Y`, `TUNNEL_SHOT_SIDE_M`, `TUNNEL_SHOT_Y`, `BRIDGE_POS` | 2.8 m, 1.0 m, 2.8 m, 1.35 m (6 m, 1.0, 4 m, 1.5 until 2026-12-13) | the player's track sounds beside / under the car, within `REF_DISTANCE` of the ear |
 | `sound_logic.gd` | `SHIFT_SOUND_IN_ANY_VIEW` | false | true = shift sound also in the outside views (not the game) |
 
-Known side effects to listen for: a camera cut (view switch, reset) moves the camera by metres in one frame and
-Godot's Doppler (clamped to 1/8 ... 8) can blip the pitch of the car's own voices for that frame (they follow the
-camera through `listen_shift`; the other cars do not blip, the listener stays on the car); the TR6 bridge
-rattle restarts a voice every tick as the game did (unconfirmed by ear in the game).
+Known side effects to listen for: the TR6 bridge rattle restarts a voice every tick as the game did (unconfirmed by
+ear in the game). Steps that remain on a view switch (2026-12-13, by reading the code; not changed): the own voices
+jump with the camera cut itself (distance, direction; `seat_x` 0.4 m sideways between the cockpit and the other
+views), the logic's wind x 6 / 10 (-4.4 dB) and the shift sound switch with `in_car` in one tick, and the bumper
+look-back turns the listener by 180 degrees in one frame (left and right swap at once). Godot ramps a volume change
+over one mix buffer, so these are steps, not clicks. The Doppler blip of the own voices on a camera cut is gone (no
+Doppler on the own car since 2026-12-13); an opponent's own restart teleport can still give its voices one.

@@ -3,7 +3,8 @@
 ##   3D pan-law amplifier PAN_LAW_DB) <- Player Engine, Player Tyres, Player FX, Ambient, Road Noise, and Opponents
 ##   (compressor, COMP_*; its slider = the opponents' master) <- Opponent Engine, Opponent Tyres, Opponent FX (the group
 ##   sliders, 0..200 %; default 100 %, Road Noise 70 %: GROUPS).
-## The opponent groups carry a low-pass that is on while the player listens from inside the cabin (cockpit views).
+## The opponent groups carry a low-pass that is on while the player listens from inside the cabin (cockpit views),
+## faded in and out over CABIN_FADE_S on a view switch (update_cabin, per drawn frame).
 ## Static: one mixer for the whole program; car_sound.gd puts its voices on these buses, main.gd's Sound section
 ## drives the sliders.
 class_name SoundBuses
@@ -57,6 +58,11 @@ const PAN_LAW_DB := 3.0103
 const MIX_TRIM_DB := -6.0
 ## --- tuning: cabin (cockpit views): the world outside the car through its body ---
 const CABIN_CUTOFF_HZ := 2500.0
+## The cabin filter is not switched hard (that can click): on a view switch it is enabled at CABIN_OPEN_HZ (next to
+## transparent), its cutoff swept logarithmically to CABIN_CUTOFF_HZ over CABIN_FADE_S, and on the way out swept back and
+## disabled at the open end (2026-12-13).
+const CABIN_FADE_S := 0.15
+const CABIN_OPEN_HZ := 20000.0
 ## --- headroom (docs/SOUND.md section 2, "Headroom") ---
 ## Opponents: an AudioEffectCompressor on the sum of the three Opponent buses. Since 2026-12-13 the opponents' level
 ## budget (CarSound.field_db, OPP_BUDGET_*) takes a pack down first, deterministically; the compressor only catches what
@@ -76,7 +82,8 @@ const LIMITER_RELEASE_S := 0.1
 static var reverb_on := true       # panel "Tunnel reverb"
 static var reverb_wet := REVERB_WET
 static var reverb_mix := 0.0       # 0 = open road, 1 = deep in a tunnel (CarSound of the player)
-static var cabin := false
+static var cabin := false          # target: the player listens from inside the cabin
+static var cabin_mix := 0.0        # the fade: 0 = open (filter off) ... 1 = CABIN_CUTOFF_HZ
 static var percent := {}           # bus name -> slider value (%)
 static var master_fx := 127        # "Sound effects volume" 0..127
 
@@ -113,7 +120,7 @@ static func ensure() -> void:
 			AudioServer.set_bus_effect_enabled(i, 0, false)
 	set_master(master_fx)
 	apply_reverb()
-	set_cabin(cabin)
+	set_cabin(cabin, true)
 
 static func _add(name: StringName, send: StringName) -> int:
 	AudioServer.add_bus()
@@ -173,12 +180,32 @@ static func reverb_wet_now() -> float:
 	if not AudioServer.is_bus_effect_enabled(i, 0): return 0.0
 	return (AudioServer.get_bus_effect(i, 0) as AudioEffectReverb).wet
 
-## Cabin filter on the opponent groups: on while the player listens from inside the car.
-static func set_cabin(on: bool) -> void:
+## Cabin filter on the opponent groups: on while the player listens from inside the car. Sets the target; the filter
+## follows over CABIN_FADE_S (update_cabin), or at once with `instant` (start-up, the player car's first tick). Turning
+## it on enables the filter at once at the open end, so the state is right without a frame in between.
+static func set_cabin(on: bool, instant := false) -> void:
 	cabin = on
+	if instant: cabin_mix = 1.0 if on else 0.0
+	_apply_cabin()
+
+## The cabin fade one frame (`dt` s) on (car_sound.gd, the player's CarSound, once per drawn frame).
+static func update_cabin(dt: float) -> void:
+	var m := move_toward(cabin_mix, 1.0 if cabin else 0.0, dt / CABIN_FADE_S)
+	if m == cabin_mix: return
+	cabin_mix = m
+	_apply_cabin()
+
+## The low-pass's cutoff now (Hz): logarithmic between CABIN_OPEN_HZ and CABIN_CUTOFF_HZ by cabin_mix.
+static func cabin_cutoff_hz() -> float:
+	return exp(lerpf(log(CABIN_OPEN_HZ), log(CABIN_CUTOFF_HZ), cabin_mix))
+
+static func _apply_cabin() -> void:
+	var hz := cabin_cutoff_hz()
 	for name: StringName in OUTSIDE_GROUPS:
 		var i := bus(name)
-		if i >= 0: AudioServer.set_bus_effect_enabled(i, 0, on)
+		if i < 0: continue
+		(AudioServer.get_bus_effect(i, 0) as AudioEffectLowPassFilter).cutoff_hz = hz
+		AudioServer.set_bus_effect_enabled(i, 0, cabin or cabin_mix > 0.0)
 
 ## Group defaults from the command line: --vol-<key>=<percent> (keys in GROUPS).
 static func apply_cmdline(args: PackedStringArray) -> void:

@@ -149,7 +149,7 @@ func _behind_beside() -> void:
 		var now := s.engine_on.player.volume_db - CarSound.view_db - CarSound.field_db + linear_to_db(maxf(1.0 - vd / s.engine_on.player.max_distance, 1e-6))
 		var lg := s.engine_on.logic_db
 		var old_main := minf(lg - 3.0 + linear_to_db(16.0 / vd), 1.0) + linear_to_db(1.0 - vd / 400.0) - 3.0103
-		var shared := lg + linear_to_db(minf(1.0, CarSound.REF_DISTANCE / vd)) + linear_to_db(1.0 - vd / CarSound.MAX_DISTANCE)
+		var shared := lg + linear_to_db(minf(1.0, 6.0 / vd)) + linear_to_db(1.0 - vd / CarSound.MAX_DISTANCE)   # the shared law then: 6 m
 		rows.append("%d m %.2f dB (main before the merge %.2f, shared law %.2f; shelf %.1f dB)" % [d, now, old_main, shared,
 			s.engine_on.player.attenuation_filter_db * (1.0 - minf(1.0, db_to_linear(s.engine_on.player.volume_db) * (1.0 - vd / 400.0)))])
 		law_ok = law_ok and absf(now - old_main) < 0.5

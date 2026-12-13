@@ -484,6 +484,16 @@ static reading, not checked by emulation or in the game.
   (docs/SOUND.md section 2 "Headroom", section 3 "Opponents' distance law"; `verify/sound_levels.gd` pack case: Master
   power +1.6 -> -7.3 dBFS in the chase far view). Open: **by ear** (`OPP_BUDGET_DB` / `OPP_BUDGET_RATIO`,
   `OPP_NEAR_DB`, `MIX_TRIM_DB`).
+- [x] Outside views quieter, no glitch on a view switch (the owner, 2026-12-13: the outside views were hardly quieter
+  than the cockpit; the sound glitched on camera switches and on look back): `REF_DISTANCE` 6 -> 3 m (chase near
+  about -5 dB, chase far -8.5 dB, the opponents follow through `view_db`, `VIEW_DB_RATE` 40 dB/s), the distance shelf
+  kept on its 6 m (`FILTER_REF_DISTANCE`), the roadside loop and the TR6 tunnel shot moved to 2.8 m beside the car so
+  the cockpit keeps their level; no Godot Doppler on the player's own voices (the `listen_shift` jumps bent the own
+  engine's pitch), the cabin low-pass faded over `CABIN_FADE_S` instead of switched, the listener's position eased
+  between the camera and the head (`LISTENER_EASE_S`, car body frame) and its Doppler tracking restarted after a
+  teleport (docs/SOUND.md section 3 "Listener", "Output stage"; `verify/sound_mixer.gd`, `verify/sound_levels.gd`).
+  Open: **by ear** (whether the glitch is gone; the instant 180 degree turn of the bumper look-back and the `in_car`
+  wind step are left as they are).
 - [x] Tyre squeal pan: the EXE negates `+0x411` (`0x7fd21`), `SKID_PAN_SIGN` = -1; the old `verify/emu/sound.py` agreed.
   Reloaded: the cockpit front squeal voice moves to that side (`FRONT_SIDE_M`).
 - [x] Landing sound (the author, 2026-12-03: no crash sound after a big landing). The game has a single cue: slot 37

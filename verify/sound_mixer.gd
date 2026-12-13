@@ -8,13 +8,22 @@ extends SceneTree
 #    (apply_cmdline).
 # 2. A group at 0 % is muted (silent), 50 / 100 / 200 % = -6 / 0 / +6 dB; the effects volume 0 mutes SFX, 127 = the
 #    fixed mix trim MIX_TRIM_DB (-6 dB).
-# 3. The cabin low-pass on the opponent groups follows the player's cockpit view; the tunnel reverb is on with the full
-#    wet level after REVERB_FADE in AL1's tunnel and off again on the open road.
+# 3. The cabin low-pass on the opponent groups follows the player's cockpit view: the player car's first tick sets it at
+#    once (on, at CABIN_CUTOFF_HZ); a switch out sets the target and fades (half way: the cutoff at the logarithmic
+#    middle, still on), at the fade's end it is off; back in it is on at once at the open end and reaches
+#    CABIN_CUTOFF_HZ after CABIN_FADE_S. The tunnel reverb is on with the full wet level after REVERB_FADE in AL1's
+#    tunnel and off again on the open road.
 # 3b. Output stage calibration (docs/SOUND.md section 3, "Output stage"): the voices use CarSound's distance law, not
-#    Godot's (ATTENUATION_DISABLED, max_db 0); a voice within REF_DISTANCE of the camera plays at exactly the logic's
-#    level (the cockpit voices: no near boost, no clamp) and next to no distance shelf, one at 2 x REF_DISTANCE at -6.02 dB
-#    with Godot's shelf at (1 - distance gain) x FILTER_DB; SFX carries the +3.01 dB pan-law amplifier; seat_x moves
-#    the voice set sideways.
+#    Godot's (ATTENUATION_DISABLED, max_db 0); a voice within REF_DISTANCE (3 m) of the camera plays at exactly the
+#    logic's level (the cockpit voices: no near boost, no clamp) and next to no distance shelf, one at 2 x REF_DISTANCE
+#    at -6.02 dB, one at 4 x REF_DISTANCE at -12.04 dB, with Godot's shelf at (1 - filter_gain) x FILTER_DB (the shelf's
+#    own reference FILTER_REF_DISTANCE 6 m: -0.5 dB at 6 m, -12.5 dB at 12 m); SFX carries the +3.01 dB pan-law
+#    amplifier; seat_x moves the voice set sideways.
+# 3c. Every voice position of the player's car (engine of every car incl. the P911 at -1.7 m, wind, axles incl. the
+#    cockpit front squeal's side, horn, shift, wall sides, prop, crash, bridge, roadside loop, tunnel shot to either
+#    side) is within REF_DISTANCE of the ear in the views from the seat (the eye 0.9 ... 1.1 m up, centred by seat_x):
+#    the cockpit distance gain is 0 dB for every one. Doppler: the player's voices tracking DISABLED, an opponent's
+#    IDLE_STEP.
 # 4. main.gd's Sound section: one slider per group (the Opponents master included) drives its bus live, "Reset mixer"
 #    puts them back to their defaults (100 %, Road Noise 70 %), and the
 #    command line default (run with -- --vol-ambient=50) is applied.
@@ -98,8 +107,23 @@ func _initialize() -> void:
 	# 3. cabin and reverb
 	var lp := func() -> bool:
 		return AudioServer.is_bus_effect_enabled(AudioServer.get_bus_index(SoundBuses.OPPONENT_ENGINE), 0)
-	me.in_car = true; me.tick(); var cab_in: bool = lp.call()
-	me.in_car = false; me.tick(); var cab_out: bool = lp.call()
+	var hz := func() -> float:
+		return (AudioServer.get_bus_effect(AudioServer.get_bus_index(SoundBuses.OPPONENT_TYRES), 0) as AudioEffectLowPassFilter).cutoff_hz
+	me.in_car = true; me.tick()                                   # first tick: at once
+	var cab_in: bool = lp.call() and absf(hz.call() - SoundBuses.CABIN_CUTOFF_HZ) < 1.0
+	me.in_car = false; me.tick()                                  # a switch out: the target at once, the filter fades
+	var out_target: bool = not SoundBuses.cabin and lp.call()
+	SoundBuses.update_cabin(SoundBuses.CABIN_FADE_S / 2.0)
+	var mid_hz: float = hz.call(); var mid_on: bool = lp.call()
+	SoundBuses.update_cabin(SoundBuses.CABIN_FADE_S)
+	var cab_out: bool = not lp.call() and SoundBuses.cabin_mix == 0.0
+	me.in_car = true; me.tick()                                   # back in: on at once at the open end
+	var back_on: bool = lp.call() and absf(hz.call() - SoundBuses.CABIN_OPEN_HZ) < 1.0
+	SoundBuses.update_cabin(SoundBuses.CABIN_FADE_S)
+	var back_end: bool = lp.call() and absf(hz.call() - SoundBuses.CABIN_CUTOFF_HZ) < 1.0
+	me.in_car = false; me.tick(); SoundBuses.update_cabin(SoundBuses.CABIN_FADE_S)
+	var fade_ok: bool = out_target and mid_on and absf(mid_hz - sqrt(SoundBuses.CABIN_OPEN_HZ * SoundBuses.CABIN_CUTOFF_HZ)) < 1.0 \
+			and back_on and back_end and not lp.call()
 	var tunnel := -1
 	for s in road.count:
 		if TrackModes.is_tunnel(TrackModes.mode_at(road, s)): tunnel = s; break
@@ -110,9 +134,29 @@ func _initialize() -> void:
 	var wet := SoundBuses.reverb_wet_now()
 	for k in n: car.segment = tunnel - 20; me.tick()
 	var after := SoundBuses.reverb_wet_now()
-	_check("cabin / reverb", cab_in and not cab_out and dry == 0.0 and is_equal_approx(wet, SoundBuses.REVERB_WET) and after == 0.0,
-			"cabin low-pass cockpit %s outside %s; reverb wet before the AL1 tunnel (seg %d) %.2f, %d ticks in %.2f, back out %.2f" % [
-			cab_in, cab_out, tunnel, dry, n, wet, after])
+	_check("cabin / reverb", cab_in and cab_out and fade_ok and dry == 0.0 and is_equal_approx(wet, SoundBuses.REVERB_WET) and after == 0.0,
+			"cabin low-pass cockpit on at once %s, out: target %s, half way %.0f Hz on %s, end off %s, back in at %.0f Hz %s and %.0f Hz after %.2f s %s; reverb wet before the AL1 tunnel (seg %d) %.2f, %d ticks in %.2f, back out %.2f" % [
+			cab_in, out_target, mid_hz, mid_on, cab_out, SoundBuses.CABIN_OPEN_HZ, back_on, SoundBuses.CABIN_CUTOFF_HZ,
+			SoundBuses.CABIN_FADE_S, back_end, tunnel, dry, n, wet, after])
+	# 3c. cockpit distance of every player voice; Doppler tracking player / opponent
+	var pos: Array = [CarSound.WIND_POS, CarSound.FRONT_POS, CarSound.REAR_POS, CarSound.HORN_POS, CarSound.SHIFT_POS,
+		CarSound.PROP_POS, CarSound.CRASH_POS, CarSound.BRIDGE_POS,
+		CarSound.FRONT_POS + Vector3(CarSound.FRONT_SIDE_M, 0, 0), CarSound.FRONT_POS - Vector3(CarSound.FRONT_SIDE_M, 0, 0),
+		Vector3(CarSound.WALL_SIDE_M, 0.5, 0.0), Vector3(-CarSound.WALL_SIDE_M, 0.5, 0.0),
+		Vector3(CarSound.ROADSIDE_SIDE_M, CarSound.ROADSIDE_Y, 0.0), Vector3(-CarSound.ROADSIDE_SIDE_M, CarSound.ROADSIDE_Y, 0.0),
+		Vector3(CarSound.TUNNEL_SHOT_SIDE_M, CarSound.TUNNEL_SHOT_Y, 0.0), Vector3(-CarSound.TUNNEL_SHOT_SIDE_M, CarSound.TUNNEL_SHOT_Y, 0.0)]
+	for z: float in CarSound.ENGINE_Z.values() + [CarSound.ENGINE_Z_DEFAULT]: pos.append(Vector3(0.0, CarSound.ENGINE_Y, z))
+	var far_d := 0.0; var far_gain := 0.0
+	for eye_y: float in [0.9, 1.1]:
+		for p: Vector3 in pos:
+			var d := p.distance_to(Vector3(0.0, eye_y, 0.0))
+			far_d = maxf(far_d, d); far_gain = minf(far_gain, linear_to_db(minf(1.0, CarSound.REF_DISTANCE / d)))
+	var dop := true
+	for v: CarSound.Voice in me._voices(): dop = dop and v.player.doppler_tracking == AudioStreamPlayer3D.DOPPLER_TRACKING_DISABLED
+	for v: CarSound.Voice in opp._voices(): dop = dop and v.player.doppler_tracking == AudioStreamPlayer3D.DOPPLER_TRACKING_IDLE_STEP
+	_check("cockpit distance / Doppler", far_gain == 0.0 and far_d <= CarSound.REF_DISTANCE and dop,
+			"%d player voice positions, the farthest %.2f m from the ear (REF_DISTANCE %.1f m): cockpit distance gain %+.2f dB; Doppler off on the player's %d voices, on on the opponent's %d: %s" % [
+			pos.size(), far_d, CarSound.REF_DISTANCE, far_gain, me._voices().size(), opp._voices().size(), dop])
 	opp.queue_free()
 	_me = me      # 3b runs in the first frame: the nodes are only inside the tree there
 
@@ -125,21 +169,25 @@ func _output_stage() -> void:
 	me._level(v, 100, 64)
 	var near_db := v.player.volume_db - v.logic_db
 	var near_shelf := (1.0 - db_to_linear(v.player.volume_db) * (1.0 - v.dist / CarSound.MAX_DISTANCE)) * v.player.attenuation_filter_db
-	v.player.position = Vector3(0.0, 0.0, 2.0 * CarSound.REF_DISTANCE)
-	me._level(v, 100, 64)
-	var far_db := v.player.volume_db - v.logic_db
-	var gd := CarSound.distance_gain(v.dist)
-	var m := db_to_linear(v.player.volume_db) * (1.0 - v.dist / CarSound.MAX_DISTANCE)
-	var shelf := (1.0 - m) * v.player.attenuation_filter_db      # what Godot applies
+	var far := {}                                     # 2 x and 4 x REF_DISTANCE: level and Godot's shelf
+	for k: float in [2.0, 4.0]:
+		v.player.position = Vector3(0.0, 0.0, k * CarSound.REF_DISTANCE)
+		me._level(v, 100, 64)
+		var m := db_to_linear(v.player.volume_db) * (1.0 - v.dist / CarSound.MAX_DISTANCE)
+		far[k] = [v.player.volume_db - v.logic_db, (1.0 - m) * v.player.attenuation_filter_db,      # what Godot applies
+			(1.0 - CarSound.filter_gain(v.dist)) * CarSound.FILTER_DB]                              # what is wanted
+	var far_ok := absf(far[2.0][0] + 6.0206) < 0.001 and absf(far[4.0][0] + 12.0412) < 0.001
+	for k: float in far: far_ok = far_ok and absf(far[k][1] - far[k][2]) < 0.01
 	var sfx := AudioServer.get_bus_index(SoundBuses.SFX)
 	var amp := AudioServer.get_bus_effect(sfx, 1) as AudioEffectAmplify
 	me.seat_x = 0.4; var seat := me.position.x; me.seat_x = 0.0
 	var out_ok := v.player.attenuation_model == AudioStreamPlayer3D.ATTENUATION_DISABLED and v.player.max_db == 0.0 \
-			and absf(near_db) < 0.001 and absf(near_shelf) < 0.2 and absf(far_db + 6.0206) < 0.001 \
-			and absf(shelf - (1.0 - gd) * CarSound.FILTER_DB) < 0.01 and amp != null \
+			and absf(near_db) < 0.001 and absf(near_shelf) < 0.2 and far_ok and absf(far[4.0][1] + 12.5) < 0.1 \
+			and amp != null \
 			and AudioServer.is_bus_effect_enabled(sfx, 1) and absf(amp.volume_db - 3.0103) < 0.001 and absf(seat - 0.4) < 0.001
-	_check("output stage", out_ok, "near %+.2f dB shelf %.1f, 12 m %+.2f dB shelf %.1f dB, pan law %+.2f dB, seat_x %.1f" % [
-			near_db, near_shelf, far_db, shelf, amp.volume_db if amp != null else 0.0, seat])
+	_check("output stage", out_ok, "near %+.2f dB shelf %.1f, %.0f m %+.2f dB shelf %.1f dB, %.0f m %+.2f dB shelf %.1f dB, pan law %+.2f dB, seat_x %.1f" % [
+			near_db, near_shelf, 2.0 * CarSound.REF_DISTANCE, far[2.0][0], far[2.0][1], 4.0 * CarSound.REF_DISTANCE,
+			far[4.0][0], far[4.0][1], amp.volume_db if amp != null else 0.0, seat])
 	cam.queue_free(); me.queue_free()
 	var sc: PackedScene = load(ProjectSettings.get_setting("application/run/main_scene"))
 	main = sc.instantiate()
