@@ -1021,3 +1021,39 @@ merges towards the line, that is towards the wreck, while the car is beside it, 
 takes the path left of the wreck again. The question for the owner: a light touch on a wreck in a gap taken flat out
 is the accepted risk of 14.4, or the base may not be handed back to the driver while a hard car is still ahead of
 the AI within its length (a change of `_adopt`'s rule for hard cars; not built).
+
+### 14.13 The base is not handed back beside a hard car (2026-12-13, owner's yes to (b) of 14.12; as built)
+
+Owner: (b), for traffic vehicles only; between racers everything stays as it is; (a) is off the table. Built in
+`_decide`: the base candidate is handed back to the driver (`_let_go`) only when no wall shapes it, and with traffic
+also not while a hard car is beside the AI or ahead of it within the free run's reach (`hard_near`). Without traffic
+the flag is never set.
+
+Measured on the state after `traffic` was merged (1b467fb: halved default densities, bunched traffic, a wreck at rest
+reports speed 0; the races use `--traffic=4` as before). Three columns, because the merge itself moved the numbers:
+
+| | 7e7853d (before the merge) | merged, without this change | merged, with it |
+|---|---|---|---|
+| `turn-in 1075` | 0 of 5 with contact | 0 of 5 | 0 of 5 |
+| `turn-in 1180` | 2 of 5, impulse 1.5 / 0.1 | 2 of 5, impulse 16.3, up to 2.33 s lost | **2 of 5, impulse 1.0 / 0.2**, up to 0.57 s lost: **"no contact" is still missed** |
+| the other scenes | PASS | PASS | PASS |
+| AL1 race: time, wrecks, crashes, contacts past the line, check | +20 %, 13, 5, 0, PASS | +31 % (209.5 s), 14, 5, 1, FAIL | **+23 % (197.0 s), 14, 2, 0, PASS** |
+| CL1 race: the same | +10 %, 7, 0, 0, PASS | +15 % (169.0 s), 14, 3, 10, FAIL | **+9 % (160.6 s), 10, 2, 16, FAIL** (contacts past the line) |
+| tactics per decision, AL1 / CL1, measured alone | - | 1.6 / 1.9 ms | **1.5 / 2.0 ms** (limit 2.7) |
+
+Without traffic: `verify/ai_tactics.gd --check`, `--case=real` and `verify/full_field.gd` on AL1 / CL1 line for line
+as before. `verify/run_all.sh`: 28 PASS, 2 FAIL: this check's `turn-in 1180`, and `verify/traffic.gd` (its flow part:
+44 overlaps of traffic cars with each other behind the AI-driven car; the same check passes on the merged state
+without this change, where that car drives a little differently; not touched). `PYTHON` not set: the EXE comparisons
+skipped.
+
+Stopped here (owner's rule), three criteria open:
+- `turn-in 1180`: the hand-back is gone, the touch is not. In the last 20 m the three candidates (left, right, base)
+  are by turns clear and "in the car" from one decision to the next (the path at the wreck is 0.2 ... 0.6 m inside
+  its bound, at the limit of touching), the taken one changes, and the reference follows the line's sweep by 2.9 m
+  within 0.8 s. The one-sided budget gives little there: at the inflection between the two bends the line itself is
+  nearly straight, so "turning less than the line" frees nothing, and the grip the line leaves is taken as the least
+  over the neighbouring nodes, which include the apex. Not tuned.
+- CL1 with traffic: 16 contact events between racers and traffic past the finish line (10 without this change, 0
+  before the merge): racers braking past the line among the bunched traffic.
+- `verify/traffic.gd`'s overlaps.

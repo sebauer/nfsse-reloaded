@@ -552,12 +552,14 @@ func _decide(ai: AiDriver) -> void:
 		p0 = ai._ref_base(fi); m0 = (ai._ref_base(fi + 0.5) - p0) / maxf(0.5 * g_seg[0], 0.1)
 	# the cars: alongside (walls or nothing, by the right of way) and ahead within the free schedule's reach (a side each)
 	var walls: Array = []; var ahead: Array = []
+	var hard_near := false                                   # a hard car beside the AI or ahead of it within the free run's reach
 	for o: Dictionary in obs:
 		var l: float = _hl + o.hl
 		var px: PackedFloat32Array = o.px; var pd: PackedFloat32Array = o.pd
 		var rel0 := px[0] - g_xm
 		o.enc = false
 		if rel0 <= -l: continue                              # behind: not the AI's business in this stage
+		if int(o.kind) == Kind.TRAFFIC and rel0 < l: hard_near = true
 		if rel0 < l:
 			var kb := STEPS
 			for k in range(1, STEPS + 1):
@@ -574,6 +576,7 @@ func _decide(ai: AiDriver) -> void:
 		for k in range(ka + 1, STEPS + 1):
 			if _xf[k] - px[k] > l: kb2 = k; break
 		o.enc = true; o.ka = ka; o.kb = kb2
+		if int(o.kind) == Kind.TRAFFIC: hard_near = true
 		# From where the path must be beside the car: where the AI is at the first step with its nose within FOLLOW_GAP
 		# of the car's rear. That step is late by up to STEP_T of closing. Closing by FOLLOW_GAP per step or less, the nose
 		# is still behind the rear there: nothing to do. Closing faster (above FOLLOW_GAP / (POS_SCALE x STEP_T) = 4 m/s:
@@ -656,7 +659,10 @@ func _decide(ai: AiDriver) -> void:
 	cands = list; cand_run = str(take.id); cand_best = str(best.get("id", "")); cand_serial += 1
 	_hit_stop = bool(take.get("hit", false))
 	_held_hard = take.get("held", [])
-	_adopt(ai, take, active, not walls.is_empty() or not _forced.is_empty())
+	# The base is handed back to the driver (_let_go) only when no wall shapes it; for hard cars also not while one is
+	# beside the AI or still ahead of it in reach (design 14.13, owner 2026-12-13; between racers as before): the merge
+	# back to the line would swing the reference towards a car the next decision goes round again
+	_adopt(ai, take, active, not walls.is_empty() or hard_near)
 	_publish(ai, take)
 
 ## The plan the other AIs read (docs/AI_RACECRAFT_DESIGN.md 4.1 step 2, 5): candidate c's model steps (_roll: place,
