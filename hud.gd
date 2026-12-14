@@ -42,8 +42,8 @@ const SHAPES := ["tach", "srdd", "srdl", "syld", "syll", "sgrn"]      # drawn wh
 ## (loaded at 0x5f2bf), at the place of its own shape header: (205, 186) of the 640x480 screen (the Enhanced patch
 ## moves it by that header: nfsse/hud.py centres it). Reloaded draws the box itself at that place and size, measured on
 ## the bitmap: black, a 1-pixel yellow frame 1 pixel inside the edge, the dark granite from 4 pixels in, the text in the
-## bar's font and colour (_font, YELLOW) with the bitmap's black drop shadow instead of the bar's highlight. No EA
-## art: the same with or without cars/hud.
+## bar's font, weight and colour but upright as on the bitmap (_font_upright, YELLOW), with the bitmap's black drop
+## shadow instead of the bar's highlight. No EA art: the same with or without cars/hud.
 const PAUSE_AT := Vector2(205, 186)
 const PAUSE_SIZE := Vector2(200, 72)
 const PAUSE_FRAME := 1.0                  # the yellow frame's inset (and width: 1 pixel)
@@ -54,8 +54,8 @@ const PAUSE_GREY_SHARE := [0.0, 0.085, 0.085, 0.006, 0.002]
 ## Text: centre x, baseline y in the box, em size, extra space after each letter (640x480 pixels; on the bitmap
 ## "PAUSED" is 93 pixels wide with 12-pixel capitals, the second line 168 wide with 8-pixel capitals: the em gives the
 ## height, the spacing the width). Upper case only (Copperplate CC has no small capitals).
-const PAUSE_TITLE := [100.0, 27.0, 15.6, 3.6]
-const PAUSE_LINE := [99.0, 55.0, 10.4, 1.0]
+const PAUSE_TITLE := [100.0, 27.0, 15.6, 4.1]
+const PAUSE_LINE := [99.0, 55.0, 10.4, 1.1]
 const PAUSE_LINE_GAP := 11.0              # a second line one below the other (German), baselines this far apart
 const PAUSE_SHADOW := Vector2(2, 2)      # the text's hard black drop shadow (bitmap: 2 pixels right and down; no highlight)
 const PAUSE_TEXT_W := 184.0               # a line wider than this is wrapped at its last fitting space
@@ -238,6 +238,7 @@ var info := {}                 # shape name -> {x, y, w, h}
 var tex := {}                  # shape name -> ImageTexture (SHAPES)
 var pause_lang := "en"         # PAUSE_TEXT: "de" when the HUD export comes from the German MASKHIG.FSH (hud.json "source")
 var _granite: ImageTexture     # the pause box's background (_granite_tex)
+var _font_upright: FontVariation   # the pause box's text: FONT_PATH emboldened like _font, not slanted (as the bitmap)
 var _icons: Array[ImageTexture] = []     # the pictures of ICONS
 var _font: FontVariation       # FONT_PATH slanted and emboldened
 var _font_digits: FontVariation    # FONT_DIGITS_PATH slanted
@@ -291,6 +292,7 @@ func _ready() -> void:
 	_board.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
 	_map.add_child(_board)
 	_font = _bar_font(FONT_PATH, FONT_BOLD); _font_digits = _bar_font(FONT_DIGITS_PATH, 0.0)
+	_font_upright = FontVariation.new(); _font_upright.base_font = _font.base_font; _font_upright.variation_embolden = FONT_BOLD
 	hint = load_art()
 	if "--nomap" in OS.get_cmdline_user_args(): map_on = false
 
@@ -455,16 +457,16 @@ func _pause_line(ci: CanvasItem, t: String, at: Vector2, spec: Array, dy: float,
 	for ch in t:
 		var p := o + (at + Vector2(x, float(spec[1]) + dy)) * k
 		ci.draw_set_transform(p + PAUSE_SHADOW * k, 0.0, s)
-		ci.draw_char(_font, Vector2.ZERO, ch, FONT_PX, Color.BLACK)
+		ci.draw_char(_font_upright, Vector2.ZERO, ch, FONT_PX, Color.BLACK)
 		ci.draw_set_transform(p, 0.0, s)
-		ci.draw_char(_font, Vector2.ZERO, ch, FONT_PX, YELLOW)
-		x += _font.get_char_size(ch.unicode_at(0), FONT_PX).x * em / FONT_PX + sp
+		ci.draw_char(_font_upright, Vector2.ZERO, ch, FONT_PX, YELLOW)
+		x += _font_upright.get_char_size(ch.unicode_at(0), FONT_PX).x * em / FONT_PX + sp
 	ci.draw_set_transform(Vector2.ZERO, 0.0, Vector2.ONE)
 
 ## Width of a pause box line (640x480 pixels) at em `em` with `sp` between the letters.
 func _line_w(t: String, em: float, sp: float) -> float:
 	var w := 0.0
-	for ch in t: w += _font.get_char_size(ch.unicode_at(0), FONT_PX).x * em / FONT_PX
+	for ch in t: w += _font_upright.get_char_size(ch.unicode_at(0), FONT_PX).x * em / FONT_PX
 	return w + sp * maxi(t.length() - 1, 0)
 
 ## `t` in lines no wider than PAUSE_TEXT_W at the second line's size (broken at spaces).
