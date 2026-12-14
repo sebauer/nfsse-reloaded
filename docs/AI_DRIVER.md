@@ -971,7 +971,7 @@ Read only: the race is bit for bit the same with and without it. About 1.4 MB pe
 - **Traffic** (with road traffic only; without it the log is as before): `#trf <tick> <car>;<car>...` after the tick's
   data line, every traffic car within 150 m (along the road) of any racer: `t<n>:<model>:<dir>:<lane>:<state>:<f>:<d>:<v>:<vd>:<offset>`
   = its spawn number, +1 the player's direction / -1 oncoming, its lane (`<from>><to>` while changing lanes), `D` drive /
-  `P` passing on the oncoming lane (`Pb` returning, `Pa` aborted) / `W` wreck, fractional node, lateral (m right of the
+  `P` passing on the oncoming lane (`Pb` returning, `Pa` aborted) / `S` shaken by a hit (driving) / `W` wreck, fractional node, lateral (m right of the
   node line), world speed along its direction and across (m/s), its offset in the lane (evading, yielding). A contact
   with a traffic car names it `t<n>` (before: `?`). `verify/replay_field.gd` replays such a log (the whole field and the
   traffic, from the race start; see verify/README.md).

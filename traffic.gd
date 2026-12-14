@@ -24,8 +24,10 @@
 ## it from the speed signs, rebuild_limits), lane changes by MOBIL (incentive above LC_THRESH, the new follower never
 ## braking harder than B_SAFE, keep right), passes on the oncoming lane when the sight and the oncoming gap allow
 ## (aborted when it gets tight), goes round standing cars and wrecks, and reacts to the player (his horn / flash from
-## behind: it makes room; driving at it in its lane: it flashes and honks). A hit (car_collision.gd, impulse >= HIT_J)
-## makes it a wreck: its crash body (crash_body.gd) moves it until it rests, then it stands with its hazard lights.
+## behind: it makes room; driving at it in its lane: it flashes and honks). A contact (car_collision.gd) moves it by its
+## impulse; a light hit (impulse >= HIT_J) shakes it: hazard lights, it slows and steers back into its lane; a
+## crash-level hit (or one that pushes it off the road or spins it) makes it a wreck: its crash body (crash_body.gd)
+## moves it until it rests, then it stands with its hazard lights.
 ##
 ## Per tick: main.gd (and the checks) call tick() after the racers' ticks, then the collisions with collide_cars() in
 ## the list, then after_collisions() with the events. Racers see traffic in their racecraft as hard cars
@@ -123,8 +125,19 @@ const NEAR_MISS := 0.5             # m: a racer passing closer than this at NEAR
 const NEAR_MISS_DV := 10.0
 const CUT_DECEL := 3.0             # m/s^2: a racer cutting in that makes it brake this hard: it honks
 const STAND_V := 0.5               # m/s: standing
+# --- hits (after_collisions): every contact moves a driving traffic car by its impulse (speed, lateral slide, heading);
+# a crash-level one (car_collision.gd's crash, CarCollision.CRASH_IMPULSE) makes it a wreck, a lighter one from HIT_J on
+# shakes it. A shaken car becomes a wreck after all when it is pushed off the road (its centre past the road's edge), spun
+# (heading off by more than SHAKE_YAW_MAX) or hit again and again (its impulses since the first hit add up to the crash
+# level) ---
+const HIT_J := 0.4                 # impulse from which a contact shakes a traffic car (below: only the impulse's motion)
+const SHAKE_T := 4.0               # s after its last hit: hazard lights, slowing to SHAKE_SLOW x its desired speed ...
+const SHAKE_SLOW := 0.6
+const SHAKE_DECEL := 2.5           # ... braking at this (m/s^2; moderate: below B_SAFE); no lane change, no pass meanwhile
+const SHAKE_GRIP := 7.0            # m/s^2: the lateral speed a hit gives it fades at this (its tyres sliding: the push)
+const SHAKE_YAW_W := 3.0           # 1/s: a hit's heading disturbance springs back (the driver correcting; critically damped)
+const SHAKE_YAW_MAX := 0.6         # rad: a heading disturbance beyond this spins it: a wreck
 # --- wrecks ---
-const HIT_J := 0.4                 # impulse of a contact (car_collision.gd) that makes a traffic car a wreck
 const WRECK_REST_T := 0.5          # s: a wreck slower than STAND_V on the road and turning less than WRECK_REST_W
 const WRECK_REST_W := 0.3          # rad/s for this long is at rest (frozen, its velocity exactly 0) until a hit moves it
 const WRECK_LIFE := 60.0           # s: a wreck is removed after this, and only out of view (or when it leaves the window)
@@ -201,7 +214,7 @@ func _init() -> void:
 func reset_stats() -> void:
 	stats = {spawns = 0, despawns = 0, spawn_in_view = 0, despawn_in_view = 0, end_removed = 0, end_in_view = 0,
 		start_fill = 0, cover_fill = 0, covers = 0, windows_max = 0, lane_changes = 0, overtakes = 0, passes = 0, passes_11 = 0, aborts = 0, go_arounds = 0, horns = 0,
-		flashes = 0, yields = 0, stops = 0, wrecks = 0, wrecks_removed = 0, max_cars = 0,
+		flashes = 0, yields = 0, stops = 0, wrecks = 0, wrecks_removed = 0, shaken = 0, wrecks_off = 0, wrecks_spun = 0, wrecks_pushed = 0, max_cars = 0,
 		pass_tries = 0, pass_no_lane = 0, pass_no_gap = 0, pass_no_sight = 0}
 
 var active: bool:
@@ -805,6 +818,9 @@ func _drive(c: TrafficCar, dt: float) -> void:
 	c.flash = false
 	c.horn_t = maxf(c.horn_t - dt, 0.0); c.horn_cool = maxf(c.horn_cool - dt, 0.0)
 	c.yield_t = maxf(c.yield_t - dt, 0.0); c.pass_cool = maxf(c.pass_cool - dt, 0.0)
+	if c.shaken_t > 0.0:
+		c.shaken_t = maxf(c.shaken_t - dt, 0.0)
+		if c.shaken_t == 0.0: c.shake_j = 0.0
 	if c.flash_t > 0.0:
 		c.flash_t -= dt
 		c.flash = fmod(c.flash_t, 0.5) > 0.25
@@ -821,7 +837,16 @@ func _drive(c: TrafficCar, dt: float) -> void:
 	var vmax := minf(LAT_V, c.v * STEER_TAN)
 	var want := signf(err) * minf(vmax, sqrt(2.0 * LAT_ACC * absf(err)))
 	c.vd = clampf(move_toward(c.vd, want, LAT_ACC * dt), -vmax, vmax)
-	c.d += c.vd * dt
+	c.d += (c.vd + c.slide) * dt
+	# a hit's lateral slide fades at SHAKE_GRIP (once it has, a shaken car takes the nearest lane of its direction), its
+	# heading disturbance springs back (critically damped at SHAKE_YAW_W)
+	if c.slide != 0.0:
+		c.slide = move_toward(c.slide, 0.0, SHAKE_GRIP * dt)
+		if c.slide == 0.0 and c.shaken_t > 0.0: _settle(c)
+	if c.yaw_off != 0.0 or c.yaw_w != 0.0:
+		c.yaw_w += (-SHAKE_YAW_W * SHAKE_YAW_W * c.yaw_off - 2.0 * SHAKE_YAW_W * c.yaw_w) * dt
+		c.yaw_off += c.yaw_w * dt
+		if absf(c.yaw_off) < 1e-3 and absf(c.yaw_w) < 1e-2: c.yaw_off = 0.0; c.yaw_w = 0.0
 	# longitudinal
 	c.v = maxf(c.v + c.acc * dt, 0.0)
 	if c.v < STAND_V and c.acc <= 0.0: c.v = 0.0      # stopped: exactly 0 (no creeping around 0) until it pulls away
@@ -833,11 +858,15 @@ func _drive(c: TrafficCar, dt: float) -> void:
 		if c.stand_t == 0.0 and c.blocked: stats.stops += 1
 		c.stand_t += dt
 	else: c.stand_t = 0.0
-	# hazard lights: stopped by a blocker, or the last car of a standing queue
-	if c.v < 2.0 and (c.blocked or (c.lead != null and c.lead.v < 2.0 and c.lead_gap < 15.0 and _follower_at(c, c.d, 30.0)[0] == null)):
+	# hazard lights: shaken by a hit, stopped by a blocker, or the last car of a standing queue
+	if c.shaken_t > 0.0 or (c.v < 2.0 and (c.blocked or (c.lead != null and c.lead.v < 2.0 and c.lead_gap < 15.0 \
+			and _follower_at(c, c.d, 30.0)[0] == null))):
 		c.hazard = true
 	elif c.v > 5.0: c.hazard = false
 	_place(c)
+	if c.shaken_t > 0.0:
+		if _off_road(c): make_wreck(c, "off")
+		elif absf(c.yaw_off) > SHAKE_YAW_MAX: make_wreck(c, "spun")
 
 ## Leader, speed, the reactions that need it (horn, flash, evading).
 func _perceive(c: TrafficCar, dt: float) -> void:
@@ -862,6 +891,9 @@ func _perceive(c: TrafficCar, dt: float) -> void:
 	if absf(c.tgt_d - c.d) > 0.3 and not (passing and not c.pass_back):
 		var l2 := _leader_at(c, c.d, null, LOOK, c.tgt_d)          # the band it sweeps on the way
 		if l2[0] != null and float(l2[1]) < g: o = l2[0]; g = l2[1]
+	# shaken: a car alongside (its bumper level with this one's: the hit's other car) is no leader to brake hard for; the
+	# collision keeps them apart, and braking with a racer braking beside it kept the two together
+	if c.shaken_t > 0.0 and o != null and g < 0.0: o = null; g = INF
 	# a car coming at it: braked for only when it is still in its path where they meet (its lateral then, no margin);
 	# one passing beside it in its own lane is only evaded (below), a hard stop there would surprise the racers
 	var head_on := o != null and o.vx * c.dir < -1.0 and not o.is_static()
@@ -870,14 +902,21 @@ func _perceive(c: TrafficCar, dt: float) -> void:
 		ttc_h = g / maxf(c.v - o.vx * c.dir, 0.1)
 		var meet := o.d + o.vd * minf(ttc_h, 2.0)
 		if absf(meet - c.d) >= o.hw + c.hw: o = null; g = INF
-	var a := _follow(c, v0, o, g)
+	# shaken: it slows to SHAKE_SLOW x its desired speed at SHAKE_DECEL (below); the car following takes at least its own
+	# speed as the desired one (a hit from behind that pushed it faster than it wants is no reason for hard braking)
+	var shaken := c.shaken_t > 0.0
+	var v0f := maxf(v0, c.v) if shaken else v0
+	var a := _follow(c, v0f, o, g)
 	# a lane that ends ahead: a standing obstacle at its end (it merges before, or stops there)
 	var lane := c.lane if c.lane_to < 0 else c.lane_to
 	var run := _run(lane, c.dir, c.seg, c.x) if c.state != TrafficCar.State.PASS else INF
 	if run < LOOK:
 		var ge := run - c.hl
-		var ae := idm(c.v, v0, maxf(ge, 0.05), 0.0, S0_STATIC)
+		var ae := idm(c.v, v0f, maxf(ge, 0.05), 0.0, S0_STATIC)
 		if ae < a: a = ae
+	if shaken:
+		var vs := SHAKE_SLOW * v0
+		a = minf(a, -SHAKE_DECEL if c.v > vs else idm(c.v, vs, INF, 0.0))
 	var was := c.lead
 	c.lead = o; c.lead_gap = g
 	c.blocked = o != null and o.is_static() and g < 40.0
@@ -947,7 +986,7 @@ func _decide(c: TrafficCar) -> void:
 	if c.yield_t <= 0.0 and c.state == TrafficCar.State.DRIVE and absf(c.offset) > 0.0:
 		var l := c.lead
 		if l == null or not (l.vx * c.dir < -1.0): c.offset = 0.0     # back to the lane centre
-	if c.state != TrafficCar.State.DRIVE or c.lane_to >= 0: return
+	if c.state != TrafficCar.State.DRIVE or c.lane_to >= 0 or c.shaken_t > 0.0: return   # (shaken: back into its lane first)
 	var j := _mobil(c)
 	if j >= 0:
 		c.lane_to = j
@@ -1217,14 +1256,15 @@ func _place(c: TrafficCar, first := false) -> void:
 	var h := lerp_angle(road.heading[i], road.heading[road.node(i + 1)], u)
 	var p := Vector2(lerpf(a.x, b.x, u), lerpf(a.z, b.z, u)) + Vector2(-cos(h), sin(h)) * c.d
 	var vv := maxf(c.v, 0.5)
-	var th := h - atan2(c.vd, vv) if c.dir > 0 else h + PI + atan2(c.vd, vv)
+	var th := (h - atan2(c.vd, vv) if c.dir > 0 else h + PI + atan2(c.vd, vv)) + c.yaw_off   # + a hit's heading disturbance (not its slide)
 	if not first: th = s.prev_heading + wrapf(th - s.prev_heading, -PI, PI)
 	s.pos = p; s.heading = th
 	s.place_on_road()
-	var wv := Vector2(sin(h), cos(h)) * c.vx + Vector2(-cos(h), sin(h)) * c.vd
+	var wv := Vector2(sin(h), cos(h)) * c.vx + Vector2(-cos(h), sin(h)) * (c.vd + c.slide)
 	s.vel = wv / POS
 	s.v_long = s.vel.dot(Vector2(sin(th), cos(th))); s.v_lat = s.vel.dot(Vector2(cos(th), -sin(th)))
 	s.yaw = 0.0 if first else clampf(rad_to_deg((th - s.prev_heading) * CarModel.TICK / POS) / CarModel.YAW_UNIT, -CarModel.YAW_MAX, CarModel.YAW_MAX)
+	c.place_yaw = s.yaw
 	s.brake_pos = 40 if c.brake else 0
 	s.timer_ticks += 1
 	if first:
@@ -1256,32 +1296,93 @@ func collide_cars(racers: Array) -> Array:
 			if absi(c.shell.segment - p.shell.segment) <= 4: out.append(c.shell); break
 	return out
 
-## After the collisions of a tick: a traffic car hit with an impulse of HIT_J or more becomes a wreck (its crash body:
-## car_collision.gd's crash kick if the hit was that hard, else the body starts from its state after the impulse).
+## After the collisions of a tick: a driving traffic car in a crash-level contact (car_collision.gd's `crash`: its crash
+## kick) becomes a wreck; any other contact moves it by what the collision did to its shell (_take_hit), from HIT_J on it
+## is shaken (or a wreck after all, see there). All of a car's contacts of the tick at once (the shell holds their sum).
 func after_collisions(events: Array) -> void:
 	if not active or events.is_empty(): return
+	var hit := {}                      # TrafficCar -> [impulse of the tick, crash]
 	for e: Dictionary in events:
-		# a frozen wreck touched too lightly to move it stays at exactly zero velocity (as its next tick would make it)
 		for s: CarModel in [e.a, e.b]:
 			for c: TrafficCar in cars:
-				if c.shell == s and c.frozen and c.state == TrafficCar.State.WRECK \
-						and s.crash.vel.length_squared() < 0.04 and s.crash.w.length_squared() < 0.04: _freeze(c)
-		if float(e.j) < HIT_J: continue
-		for s: CarModel in [e.a, e.b]:
-			for c: TrafficCar in cars:
-				if c.shell == s and c.state != TrafficCar.State.WRECK: make_wreck(c)
+				if c.shell != s: continue
+				if c.state == TrafficCar.State.WRECK:
+					# a frozen wreck touched too lightly to move it stays at exactly zero velocity (as its next tick would make it)
+					if c.frozen and s.crash.vel.length_squared() < 0.04 and s.crash.w.length_squared() < 0.04: _freeze(c)
+				else:
+					var h: Array = hit.get_or_add(c, [0.0, false])
+					h[0] = float(h[0]) + float(e.j); h[1] = bool(h[1]) or bool(e.crash)
+				break
+	for c: TrafficCar in hit:
+		if bool(hit[c][1]): make_wreck(c)
+		else: _take_hit(c, float(hit[c][0]))
 
-## A traffic car becomes a wreck: from now on its crash body moves it (until it rests); hazard lights on.
-func make_wreck(c: TrafficCar) -> void:
+## A contact below the crash level: the car takes what car_collision.gd did to its shell (the position correction, the
+## impulse's velocity and yaw change) into its road state: its speed along its direction (not below 0), a lateral slide
+## (fading at SHAKE_GRIP) and a heading disturbance (springing back at SHAKE_YAW_W); never ignored (that made it a wall
+## of infinite mass for the racer). From HIT_J on it is shaken (SHAKE_T after the last such hit: hazard lights, slowing,
+## no lane change or pass; a lane change is called off, a pass aborted, its lane = the nearest one of its direction), and
+## a wreck after all when pushed off the road or when its impulses since the first hit add up to the crash level (a
+## racer pushing it on and on).
+func _take_hit(c: TrafficCar, j: float) -> void:
+	var s := c.shell
+	var i := c.seg
+	var u := clampf((c.x - cs[i]) / slen[i], 0.0, 1.0)
+	var h := lerp_angle(road.heading[i], road.heading[road.node(i + 1)], u)
+	var fw := Vector2(sin(h), cos(h)); var rt := Vector2(-cos(h), sin(h))
+	var dp := s.pos - world(c.x, c.d, i)
+	c.x += dp.dot(fw) / maxf(1.0 + kr[i] * c.d, 0.5)
+	c.d += dp.dot(rt)
+	c.seg = _seg_from(i, c.x)
+	var wv := s.vel * POS
+	c.v = maxf(wv.dot(fw) * float(c.dir), 0.0); c.vx = c.v * c.dir
+	c.slide = wv.dot(rt) - c.vd
+	c.yaw_w += deg_to_rad((s.yaw - c.place_yaw) * CarModel.YAW_UNIT) * POS
+	if j < HIT_J and c.shaken_t <= 0.0: return
+	c.shake_j += j
+	if j >= HIT_J:
+		if c.shaken_t <= 0.0: stats.shaken += 1
+		c.shaken_t = SHAKE_T
+		if c.state == TrafficCar.State.PASS:
+			if c.sig_wait > 0.0: _end_pass(c, false)
+			elif not c.pass_back: c.pass_back = true; c.pass_abort = true; c.indicator = 1
+		if c.lane_to >= 0: c.lane_to = -1; c.indicator = 0; c.ovt_tgt = null
+		c.offset = 0.0; c.yield_t = 0.0
+		_settle(c)
+	if _off_road(c): make_wreck(c, "off")
+	elif c.shake_j > CarCollision.CRASH_IMPULSE: make_wreck(c, "pushed")
+
+## A shaken car's lane: the nearest lane of its direction to where it is (not while it returns from a pass: that is the
+## pass's own lane logic).
+func _settle(c: TrafficCar) -> void:
+	if c.state != TrafficCar.State.DRIVE: return
+	var best := -1; var bd := INF
+	for j in nl[c.seg]:
+		if _kind(j, c.seg) != c.dir: continue
+		var dd := absf(_lane_d(j, c.seg, c.x) - c.d)
+		if dd < bd: bd = dd; best = j
+	if best >= 0: c.lane = best
+	c.tgt_d = _lane_d(c.lane, c.seg, c.x)
+
+## Its centre past the road's edge (the verge) at its node.
+func _off_road(c: TrafficCar) -> bool:
+	return c.d > road.verge_r[c.seg] or c.d < -road.verge_l[c.seg]
+
+## A traffic car becomes a wreck: from now on its crash body moves it (until it rests); hazard lights on. `why` (counted
+## in stats): "" a crash-level hit (or a check's scene), "off" a shaken car pushed off the road, "spun", "pushed" (hit on
+## and on).
+func make_wreck(c: TrafficCar, why := "") -> void:
 	var s := c.shell
 	if c.state == TrafficCar.State.PASS: c.pass_tgt = null
 	c.state = TrafficCar.State.WRECK
 	c.hazard = true; c.indicator = 0; c.brake = false; c.horn_t = 0.0; c.lane_to = -1
 	c.wreck_t = 0.0; c.frozen = false; c.rest_ticks = 0
+	c.shaken_t = 0.0; c.slide = 0.0; c.yaw_off = 0.0; c.yaw_w = 0.0
 	if not s.crashed:
 		s._crash_body()
 		s._crash_begin()
 	stats.wrecks += 1
+	if why != "": stats["wrecks_" + why] += 1
 
 ## One tick of a wreck: the crash body on the road plane and the crash walls (as the player's crash mode, car_model.gd
 ## _crash_tick, without its end: no driving on, no reset), at rest it is frozen until a hit moves it again.
@@ -1496,9 +1597,9 @@ func map_entries() -> Array:
 ## The F3 text's line.
 func text() -> String:
 	if not active: return "Traffic: off"
-	return "Traffic %.1f + %.1f oncoming per km: %d cars in %d windows, %.2f ms per tick (max %.2f); lane changes %d, overtakes %d, passes %d (aborted %d), go-arounds %d, honks %d, wrecks %d" % [
+	return "Traffic %.1f + %.1f oncoming per km: %d cars in %d windows, %.2f ms per tick (max %.2f); lane changes %d, overtakes %d, passes %d (aborted %d), go-arounds %d, honks %d, shaken %d, wrecks %d" % [
 		density_own, _density(-1), cars.size(), _spans(_racers).size(), usec / 1000.0, usec_max / 1000.0, stats.lane_changes, stats.overtakes, stats.passes,
-		stats.aborts, stats.go_arounds, stats.horns, stats.wrecks]
+		stats.aborts, stats.go_arounds, stats.horns, stats.shaken, stats.wrecks]
 
 ## Car materials and the coat's sun (main.gd forwards the scene's changes to the shared templates).
 func apply_sky() -> void:

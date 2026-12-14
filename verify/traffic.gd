@@ -27,6 +27,11 @@ extends SceneTree
 # 4b. Wreck between the lanes: a wreck on the line between AL1's two lanes of the player's direction (in neither lane's
 #    band), a slow car in the left lane beyond it, four cars behind: no lane change sweeps through the wreck, no overlap,
 #    no contact, all past it.
+# 4c. Hits: a racer's car (kinematic until the first contact, then braking: its physics) hits a traffic car on AL1's
+#    1 + 1 straight with a follower HIT_FOLLOW m behind it: from the side (drifting across from the oncoming lane at
+#    HIT_SIDE_V m/s, level with it) and from behind (HIT_REAR_DV m/s faster): light hits, the car is shaken, not a wreck,
+#    and by the end back in its lane (within 0.2 m of its centre), driving, hazard lights off; no contact of the follower
+#    with it, no overlap, no NaN. From behind HIT_CRASH_DV m/s faster (car_collision.gd's crash level): a wreck.
 # 5. Standing player (its physics running, brake held), three cars behind, oncoming traffic: straight in the lane, at
 #    40 and -35 degrees across it, half on the shoulder, on the shoulder at 30 degrees. 0 contacts with the player.
 # 6. Braking player: driving at V_BRAKE in its lane, a traffic car behind (at its own following gap; 12 m behind as
@@ -40,7 +45,8 @@ extends SceneTree
 # PASS: no NaN, no overlap, no spawn / despawn in view, CY1 one-way (nothing against the road, every lane used), traffic in every spread racer's window and none put at its nose, nothing in the grid's way in the flow, the pass scene passes on
 # the oncoming lane of a 1 + 1 road, in the overtake scene all three cars get ahead of the slow one (lane changes >= 2,
 # overtakes >= 1: Traffic counts an overtake against the car it was behind when it pulled out, which for the second and
-# third car of a queue is often the first), every blocked car stopped and passed the obstacle without contact, 0 contacts with a standing or braking player, honks > 0.
+# third car of a queue is often the first), every blocked car stopped and passed the obstacle without contact, a light
+# hit shakes (back in its lane, no wreck), a crash-level hit wrecks, 0 contacts with a standing or braking player, honks > 0.
 #   Godot --headless --path . -s res://verify/traffic.gd -- [--check] [--tracks=AL1,CY1] [--secs=<flow s>] [--density=<both>]
 #   [--density-own=<n>] [--density-oncoming=<n>] (the flow's and the spread scene's densities)
 #   [--seed=<n>] (the traffic's random seed in the flow, default Traffic's) [--contacts] (a line per contact of the player
@@ -57,6 +63,12 @@ const OVT_NODE := 610              # AL1: 1 + 2 lanes (two in the player's direc
 const SCENE_SECS := 90.0
 const WRECK_CALM_T := 10.0         # s the wreck scene checks the settled wreck's velocity (exactly 0, no sign flip)
 const V_BRAKE := 25.0              # m/s (world): the braking player's speed
+const HIT_V := 22.0                # m/s (world): the hit traffic car's speed (and the side hitter's)
+const HIT_SIDE_V := 4.0            # m/s: the side hitter drifting across into it
+const HIT_REAR_DV := 7.0           # m/s: the rear hitter faster than it (a light hit) ...
+const HIT_CRASH_DV := 55.0         # ... and a crash-level one
+const HIT_FOLLOW := 60.0           # m: the follower behind the hit car
+const HIT_SECS := 14.0             # s after the first contact
 # spread racers: 8 AI-driven cars spread over AL1 (m along the road, 12.4 km: four groups whose windows do not touch; the
 # player the fourth), SPREAD_SECS s; at SPREAD_JUMP_T the fifth is put SPREAD_JUMP_M further on (as when a racer is put
 # back elsewhere: its window then overlaps the last group's)
@@ -105,6 +117,9 @@ func _init() -> void:
 	ok = ok and bool(wr.ok)
 	var wb: Dictionary = _between_scene()
 	ok = ok and bool(wb.ok)
+	for k in ["side", "rear", "crash"]:
+		var r: Dictionary = _hit_scene(k)
+		ok = ok and bool(r.ok)
 	var honks: int = int(sum.horns) + int(ps.get("horns", 0)) + int(bl.get("horns", 0)) + int(wr.get("horns", 0))
 	if honks <= 0: ok = false; print("honks: 0  FAIL")
 	var w := road_lane_w()
@@ -121,7 +136,7 @@ func _init() -> void:
 	ok = ok and bool(ld.ok)
 	print("runtime %.1f s" % ((Time.get_ticks_msec() - t0) / 1000.0))
 	if args.has("--check"):
-		print("traffic: %s (expect no NaN, no overlap, nothing appearing / vanishing in view from the race start on, nothing in the grid's way, on a one-way road (CY) nothing against the road and every lane used, a pass on the oncoming lane of a 1 + 1 road, overtakes by lane change on a road with two lanes in the player's direction, blocked cars stop without contact and go round, a settled wreck at exactly zero velocity, no contact with a standing or braking player, honks)" % [
+		print("traffic: %s (expect no NaN, no overlap, nothing appearing / vanishing in view from the race start on, nothing in the grid's way, on a one-way road (CY) nothing against the road and every lane used, a pass on the oncoming lane of a 1 + 1 road, overtakes by lane change on a road with two lanes in the player's direction, blocked cars stop without contact and go round, a settled wreck at exactly zero velocity, a light hit shakes and a crash-level one wrecks, no contact with a standing or braking player, honks)" % [
 			"PASS" if ok else "FAIL"])
 		quit(0 if ok else 1)
 		return
@@ -158,9 +173,9 @@ static func _desc(tr: Traffic, c: TrafficCar) -> String:
 	for p: TrafficCar in tr.proxies.values(): near = minf(near, absf(p.x - c.x))
 	var ld := "-"
 	if c.lead != null: ld = "racer" if c.lead.racer else "#%d" % c.lead.serial
-	return "#%d %s dir %+d st %d lane %d->%d x %.1f d %+.2f tgt %+.2f v %.1f vd %+.2f acc %+.1f sig %.1f pass %d/%d back %s abort %s go %s lead %s %.1f crashed %s frozen %s racer %.0f m" % [
+	return "#%d %s dir %+d st %d lane %d->%d x %.1f d %+.2f tgt %+.2f v %.1f vd %+.2f acc %+.1f sig %.1f pass %d/%d back %s abort %s go %s lead %s %.1f shaken %.1f slide %+.2f crashed %s frozen %s racer %.0f m" % [
 		c.serial, c.model, c.dir, c.state, c.lane, c.lane_to, c.x, c.d, c.tgt_d, c.v, c.vd, c.acc, c.sig_wait,
-		c.pass_lane, c.pass_home, c.pass_back, c.pass_abort, c.go_around, ld, c.lead_gap, c.shell.crashed, c.frozen, near]
+		c.pass_lane, c.pass_home, c.pass_back, c.pass_abort, c.go_around, ld, c.lead_gap, c.shaken_t, c.slide, c.shell.crashed, c.frozen, near]
 
 static func _nan(tr: Traffic) -> bool:
 	for c: TrafficCar in tr.cars:
@@ -399,6 +414,74 @@ func _between_scene() -> Dictionary:
 	var out := {ok = ok}
 	tr.free()
 	return out
+
+## A racer's car hits a traffic car on AL1's 1 + 1 straight (PASS_NODE - 60), a follower HIT_FOLLOW m behind the hit car.
+## The racer is driven kinematically until the first contact, then brakes (its physics): `kind` "side" drifts into the
+## car from the oncoming lane at HIT_SIDE_V m/s across, level with it at its speed; "rear" runs into it from behind
+## HIT_REAR_DV m/s faster; "crash" HIT_CRASH_DV m/s faster (car_collision.gd's crash). Light hits: shaken, no wreck, by
+## the end back in its lane (within 0.2 m of its centre), driving, hazard lights off; no contact of the follower with it,
+## no overlap, no NaN. Printed: the hardest impulse, how far it was pushed out of its lane, its heading disturbance, its
+## lowest speed. Crash: a wreck.
+func _hit_scene(kind: String) -> Dictionary:
+	var road := TrackRoad.load_json("res://tracks/AL1/AL1_road.json")
+	if road == null or _pbs(PLAYER).is_empty():
+		print("SKIP hit %s (missing AL1 or %s)" % [kind, PLAYER]); return {ok = false}
+	var n0 := PASS_NODE - 60
+	var player := _bystander(road, n0, 25.0)
+	var tr := _traffic(player, road, true)
+	var col := CarCollision.new()
+	_step(null, player, tr, col)
+	var lane: int = tr.lo[n0]
+	var x0: float = tr.cs[n0] + 60.0
+	var fac := HIT_V / tr.limit_w(x0)
+	var c := tr.spawn_at(x0, lane, 1, HIT_V, "JETTA", fac)
+	var f := tr.spawn_at(x0 - HIT_FOLLOW, lane, 1, HIT_V, "BMW", fac)
+	if c == null or f == null: print("hit %s: no cars  FAIL" % kind); tr.free(); return {ok = false}
+	c.pass_cool = 1e9; f.pass_cool = 1e9
+	var xp := c.x; var lat := c.d; var vr := HIT_V; var vlat := 0.0
+	match kind:
+		"side": lat = tr._lane_d(lane - 1, n0, xp); vlat = HIT_SIDE_V
+		"rear": xp = c.x - 12.0; vr = HIT_V + HIT_REAR_DV
+		_: xp = c.x - 30.0; vr = HIT_V + HIT_CRASH_DV
+	var hit_at := -1; var ticks := 0; var nan := false; var over := 0; var fhits := 0
+	var j_max := 0.0; var crash := false; var shaken := false; var off_max := 0.0; var yaw_max := 0.0; var v_min := INF
+	while ticks < int((HIT_SECS + 3.0) * CarModel.TICK):
+		if hit_at < 0:
+			xp += vr / CarModel.TICK; lat += vlat / CarModel.TICK
+			_cruise(player, tr, xp, lat, vr)
+			var h := player.heading
+			player.vel += Vector2(-cos(h), sin(h)) * vlat / CarModel.POS_SCALE
+			player.v_lat = player.vel.dot(Vector2(cos(h), -sin(h)))
+		else:
+			player.drive_tick(0.0, 0, 255)
+		var ev := _step(null, player, tr, col)
+		ticks += 1
+		for e: Dictionary in ev:
+			var pc: bool = (e.a == player and e.b == c.shell) or (e.b == player and e.a == c.shell)
+			if pc:
+				if hit_at < 0: hit_at = ticks
+				j_max = maxf(j_max, float(e.j)); crash = crash or bool(e.crash)
+			if (e.a == f.shell and e.b == c.shell) or (e.b == f.shell and e.a == c.shell): fhits += 1
+		over += _overlaps(tr, trace_over, ticks)
+		if _nan(tr): nan = true; break
+		if hit_at >= 0 and c.shell.track == road:
+			shaken = shaken or c.shaken_t > 0.0
+			if c.state != TrafficCar.State.WRECK:
+				off_max = maxf(off_max, absf(c.d - tr._lane_d(c.lane, c.seg, c.x)))
+				yaw_max = maxf(yaw_max, absf(c.yaw_off)); v_min = minf(v_min, c.v)
+			if ticks > hit_at + int(HIT_SECS * CarModel.TICK): break
+	var wreck := c.shell.track == road and c.state == TrafficCar.State.WRECK
+	var back := c.shell.track == road and c.state == TrafficCar.State.DRIVE and absf(c.d - tr._lane_d(c.lane, c.seg, c.x)) < 0.2 \
+		and not c.hazard and c.v > 0.5 * HIT_V
+	var ok := not nan and hit_at >= 0
+	if kind == "crash": ok = ok and crash and wreck
+	else: ok = ok and not crash and shaken and not wreck and back and fhits == 0 and over == 0 and j_max >= Traffic.HIT_J
+	print("hit %s AL1 node %d at %.0f m/s: impulse %.2f%s, shaken %s, wreck %s; pushed out of its lane %.2f m, heading off %.1f deg, lowest speed %.1f m/s; at the end %s (lane %+.2f m off, %.1f m/s, hazard %s); follower contacts %d, overlaps %d%s%s" % [
+		kind, n0, HIT_V, j_max, " CRASH" if crash else "", shaken, wreck, off_max, rad_to_deg(yaw_max), v_min if v_min < INF else -1.0,
+		"back in its lane" if back else ("a wreck" if wreck else "NOT back"), c.d - tr._lane_d(c.lane, c.seg, c.x), c.v, c.hazard,
+		fhits, over, "  NaN" if nan else "", "" if ok else "  FAIL"])
+	tr.free()
+	return {ok = ok}
 
 ## Racers spread far apart along AL1 (SPREAD_AT: four windows), every one driven by an AiDriver (traffic in its racecraft), the default
 ## densities, the windows filled at the start as main.gd's race start does (Traffic.reset_window with every racer, not a

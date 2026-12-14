@@ -33,8 +33,8 @@ extends SceneTree
 #    between racers then.
 #    --trafficseed=<n>: the traffic's seed (default: Traffic's fixed one). Racer / traffic contacts are grouped into
 #    episodes (one racer and one traffic car, contacts less than 1 s apart) and printed by what the traffic car was doing
-#    at the first contact (oncoming, a wreck, passing on the oncoming lane, changing lanes, driving its lane: hit from
-#    behind or from the side) with their hardest impulse; "hard" = impulse >= 2, "crash" = car_collision.gd's crash.
+#    at the first contact (oncoming, a wreck, shaken by an earlier hit, passing on the oncoming lane, changing lanes,
+#    driving its lane: hit from behind or from the side) with their hardest impulse; "hard" = impulse >= 2, "crash" = car_collision.gd's crash.
 # --player-late=<ticks>: the player's car (the AI-driven DVIPER) is held this much longer at the start (it drives
 #    behind the field like a slow human; the opponents' rubber band sees it behind). --player-strength=<s>: its strength.
 #   Godot --headless --path . -s res://verify/full_field.gd -- [--check] [--track=<T>] [--laps=<n>] [--traffic=<n>]
@@ -104,6 +104,7 @@ static func _ep_info(ai: AiDriver, q: TrafficCar, road: TrackRoad) -> String:
 ## What a traffic car was doing when a racer touched it (the episode's kind).
 static func _ep_cat(q: TrafficCar, rc: CarModel, road: TrackRoad) -> String:
 	if q.state == TrafficCar.State.WRECK: return "wreck"
+	if q.shaken_t > 0.0: return "shaken"
 	if q.state == TrafficCar.State.PASS: return "passing"
 	if q.dir < 0: return "oncoming"
 	if q.lane_to >= 0: return "lanechange"
@@ -417,9 +418,9 @@ func _race(t: String, late := false) -> bool:
 	for r in rows: print(r)
 	if tr != null:
 		var s := tr.stats
-		print("  traffic %.1f + %.1f per km: cars max %d, spawns %d (in view %d, window fills %d: %d cars), lane changes %d, overtakes %d, passes %d, honks %d, wrecks %d; racer / traffic contacts %d (crashes %d)" % [
+		print("  traffic %.1f + %.1f per km: cars max %d, spawns %d (in view %d, window fills %d: %d cars), lane changes %d, overtakes %d, passes %d, honks %d, wrecks %d (shaken cars pushed off the road %d, spun %d, pushed on %d), shaken %d; racer / traffic contacts %d (crashes %d)" % [
 			tr.density_own, tr.density_onc, s.max_cars, s.spawns, s.spawn_in_view, s.covers, s.cover_fill, s.lane_changes, s.overtakes,
-			s.passes, s.horns, s.wrecks, traffic_hits, traffic_crashes])
+			s.passes, s.horns, s.wrecks, s.wrecks_off, s.wrecks_spun, s.wrecks_pushed, s.shaken, traffic_hits, traffic_crashes])
 		print("  traffic load: cars %.1f (max %d) in %.2f windows (max %d); its tick %.3f ms (spread over 2+ windows, %.0f %% of the ticks: %.3f ms; worst %.2f ms)" % [
 			float(tr_cars) / maxi(ticks, 1), tr_cars_max, float(tr_win) / maxi(ticks, 1), tr_win_max, tr_usec / 1000.0 / maxi(ticks, 1),
 			100.0 * tr_spread_ticks / maxi(ticks, 1), tr_spread_usec / 1000.0 / maxi(tr_spread_ticks, 1), tr_max / 1000.0])

@@ -3058,8 +3058,9 @@ const DRIVELOG_TRF_NEAR := 150.0   # m along the road: the traffic cars this clo
 ## (along the road) of any racer, after the traffic's tick and the collisions. Per car
 ## `t<n>:<model>:<dir>:<lane>:<state>:<f>:<d>:<v>:<vd>:<offset>`: its spawn number (the contacts' name), +1 the player's
 ## direction / -1 oncoming, its lane (`<from>><to>` while it changes lanes), state D drive / P pass (Pb returning,
-## Pa aborted) / W wreck, fractional node, lateral (m right of the node line), world speed along its direction and across
-## (m/s), its lateral offset in the lane (evading, yielding). No line without traffic (the log is as before).
+## Pa aborted) / S shaken by a hit (driving) / W wreck, fractional node, lateral (m right of the node line), world speed
+## along its direction and across (m/s), its lateral offset in the lane (evading, yielding). No line without traffic (the
+## log is as before).
 func _drivelog_traffic() -> void:
 	var parts := PackedStringArray()
 	for q: TrafficCar in traffic.cars:
@@ -3068,7 +3069,7 @@ func _drivelog_traffic() -> void:
 			if absf(p.x - q.x) <= DRIVELOG_TRF_NEAR: near = true; break
 		if not near: continue
 		var st := "W" if q.state == TrafficCar.State.WRECK else ("P" + ("a" if q.pass_abort else ("b" if q.pass_back else "")) \
-			if q.state == TrafficCar.State.PASS else "D")
+			if q.state == TrafficCar.State.PASS else ("S" if q.shaken_t > 0.0 else "D"))
 		var ln := str(q.lane) + (">%d" % q.lane_to if q.lane_to >= 0 else "")
 		var f := float(q.seg) + clampf((q.x - traffic.cs[q.seg]) / maxf(traffic.slen[q.seg], 0.01), 0.0, 1.0)
 		parts.append("t%d:%s:%d:%s:%s:%.2f:%.2f:%.1f:%.2f:%.2f" % [q.serial, q.model, q.dir, ln, st, f, q.d, q.v, q.vd, q.offset])

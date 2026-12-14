@@ -167,23 +167,45 @@ Kinematic along its lane, no `car_model.gd`: speed along the road, a lateral off
   player coming at it in its lane. Played in 3D on the opponent FX bus: the TRAFFCO bank's slots 65 / 67 / 69 by model
   (**assumed**: the `.PDN` horn kind picks one), the `HORN_VOICES` (4) nearest honks.
 - **State for stage 3** (`TrafficCar`): `indicator` (-1 / +1, before and during lane changes and passes), `hazard`
-  (wreck; stopped by a blocker; last car of a standing queue), `brake` (braking harder than 0.6 m/s² or standing),
+  (wreck; shaken by a hit; stopped by a blocker; last car of a standing queue), `brake` (braking harder than 0.6 m/s² or standing),
   `flash` (headlight flash, 2 s of 4 Hz). The shell's `brake_pos` follows `brake`; nothing else is drawn yet.
 
 ## Hits and wrecks
 
 Every traffic car has a `shell` (a `CarModel` that never runs its physics: its place, heading, velocity and yaw rate
 are written every tick), so `car_collision.gd`, the racers' AI and the drawing treat it like any car. Car-to-car
-collisions run between the racers and the traffic within 4 nodes of a racer (traffic among itself keeps its gaps).
-A contact with an impulse of `HIT_J` (0.4) or more makes it a **wreck**: its crash body (`crash_body.gd`) starts from its
-state after the impulse (with `car_collision.gd`'s crash kick when the hit was that hard) and moves it on the road
-plane and against the crash walls as the player's crash mode does, without the crash mode's end (no driving on, no
-reset). At rest (its speed on the road below `STAND_V` and turning less than `WRECK_REST_W` 0.3 rad/s for
-`WRECK_REST_T` 0.5 s) it is frozen with exactly zero velocity until a hit moves it again (before, the body kept
-bouncing on the road plane by a few cm/s and never froze; the sign flips made the racers' AI take the wreck for
-oncoming one tick and not the next). A driving car that has stopped (below `STAND_V` and not accelerating) reports
-exactly 0 as well. It stays with its hazard lights; traffic behind queues and
-goes round it via free lanes or the oncoming lane; it is removed after `WRECK_LIFE` (60 s) out of view.
+collisions run between the racers and the traffic within 4 nodes of a racer (and so between two such traffic cars: one
+pushed into another; elsewhere traffic keeps its gaps). Every contact moves a driving traffic car (`after_collisions`,
+`_take_hit`; ignoring a light one made the car a wall of infinite mass the racer bounced off): it takes what
+`car_collision.gd` did to its shell, the position correction and the impulse's change of velocity and yaw rate, into its
+road state: its speed along its direction (not below 0), a lateral **slide** on top of its own steering that fades at
+`SHAKE_GRIP` (7 m/s², its tyres sliding: a slide of v m/s moves it v² / 14 m), and a heading disturbance that springs
+back (critically damped at `SHAKE_YAW_W` 3 /s; the slide does not turn it). All contacts of a tick at once.
+
+- **Shaken** (a hit of `HIT_J` 0.4 or more below the crash level, counted `stats.shaken`): for `SHAKE_T` (4 s) after its
+  last such hit it shows its hazard lights, slows to `SHAKE_SLOW` (0.6) x its desired speed at `SHAKE_DECEL` (2.5 m/s²,
+  moderate), changes no lanes and starts no pass. Behind a car ahead it still brakes as IDM needs; a hit from behind
+  that pushed it faster than it wants brings no hard braking, and a car alongside it (the hit's other car, bumpers
+  level) is no leader to brake for (braking with a racer braking beside it kept the two together). A lane change in
+  progress is called off, a pass aborted (the pass's own abort: back behind the passed car); its lane becomes the nearest
+  lane of its direction (again once the slide has faded), it steers back there at its normal lateral rate and drives on
+  with the flow. The cars behind follow it like any slow car (IDM).
+- **Wreck**: a crash-level contact (`car_collision.gd`'s own crash decision, the event's `crash`: an impulse above
+  `CarCollision.CRASH_IMPULSE` 20, the one that puts racers into the crash mode, so a traffic car is wrecked by the
+  hits that crash a racer, not by a number of its own), or a shaken car whose centre is pushed past the road's edge (the
+  verge), whose heading is off by more than `SHAKE_YAW_MAX` (0.6 rad: spun), or whose impulses since its first hit add
+  up to the crash level (a racer pushing it on and on: pushes do not stack without end); these three are counted
+  (`stats.wrecks_off` / `wrecks_spun` / `wrecks_pushed`). Until 2026-12-13 every contact from `HIT_J` on made a wreck,
+  which filled the road with wrecks in a full field.
+
+A wreck's crash body (`crash_body.gd`) starts from its state after the impulse (with `car_collision.gd`'s crash kick
+when the hit was that hard) and moves it on the road plane and against the crash walls as the player's crash mode does,
+without the crash mode's end (no driving on, no reset). At rest (its speed on the road below `STAND_V` and turning less
+than `WRECK_REST_W` 0.3 rad/s for `WRECK_REST_T` 0.5 s) it is frozen with exactly zero velocity until a hit moves it
+again (before, the body kept bouncing on the road plane by a few cm/s and never froze; the sign flips made the racers'
+AI take the wreck for oncoming one tick and not the next). A driving car that has stopped (below `STAND_V` and not
+accelerating) reports exactly 0 as well. It stays with its hazard lights; traffic behind queues and goes round it via
+free lanes or the oncoming lane; it is removed after `WRECK_LIFE` (60 s) out of view.
 
 Mass of a traffic car: box area / 8.4 (PDN units; the Viper's box gives its 1.04), inertia m × (L² + W²) / 12
 (**assumed**: the traffic cars' `.PDN` values are not read, toolkit docs/EXE.md open questions).
@@ -255,6 +277,10 @@ at the race start.
 4b. Wreck between the lanes: a wreck on the line between AL1's two lanes of the player's direction (node 650), a slow
    car in the left lane beyond it, four cars behind: no overlap, no contact, all past it (before the fix: 2494
    overlapping ticks, two cars stuck).
+4c. Hits: the player's car (kinematic until the first contact, then braking) hits a traffic car at 22 m/s on AL1's 1 + 1
+   straight, a follower 60 m behind it: from the side (drifting across from the oncoming lane at 4 m/s) and from behind
+   (7 m/s faster) the car is shaken, not a wreck, and back in its lane, driving, its hazard lights off 14 s after the
+   hit, no contact of the follower with it, no overlap; from behind 55 m/s faster (crash level) it is a wreck.
 5. Standing player (its physics running, brake held), three cars behind, oncoming traffic: straight in the lane, at 40
    and -35 degrees across it, half on the shoulder, on the shoulder at 30 degrees: 0 contacts with the player.
 6. Braking player: at 25 m/s in its lane, a traffic car behind (at its own following gap; 12 m behind as after a
@@ -275,6 +301,9 @@ overlaps 0). Pass scene: passed at 12.0 s; overtake scene: 3 of 3 ahead within 2
 contacts in all 5 scenes, least gaps 3.2 / 1.2 / 1.4 m (straight / 40 / -35 degrees; on the shoulder the lane stays
 free). Wreck: at rest after 0.5 s, then 0 ticks with a velocity other than 0. Braking: least gap 6.0 m (own gap, 50 m
 at the braking) and 5.1 m (12 m behind), 0 contacts. Wreck between the lanes: 4 of 4 past within 10.4 s, 0 overlaps.
+Hits: from the side impulse 1.6, pushed 0.7 m out of its lane, heading off 1.7 degrees, lowest speed 13.0 m/s; from
+behind impulse 2.9, lowest speed 16.1 m/s; both back in their lane, 0 follower contacts, 0 overlaps; the crash-level hit
+22.4: a wreck.
 Spread racers: every racer with traffic in its window at the start (1 ... 15 cars of its direction), 3.1 ... 3.4
 windows on average, 26 ... 54 cars, appeared / vanished in the player's view 0, no new car near a racer's nose (the
 nearest 250 ... 340 m ahead), the jumped racer's window filled (2 ... 11 cars), 0 overlaps (seeds 0 ... 8 and the
@@ -288,8 +317,8 @@ him when he stopped (owner, 2026-12-13); the old scenes filled only once.
 
 `verify/full_field.gd --traffic=<n>` (`--traffic-own=` / `--traffic-oncoming=`): the full field with traffic around every
 racer (not in run_all). Printed: race times, wrecks, contacts, the cars and windows, the traffic's time per tick, and the
-racer / traffic contact episodes by what the traffic car was doing (oncoming, wreck, passing, lane change, own lane from
-behind / from the side; hard = impulse 2 or more). `--trafficseed=<n>` another traffic seed, `--player-late=<ticks>` the
+racer / traffic contact episodes by what the traffic car was doing (oncoming, wreck, shaken by an earlier hit, passing,
+lane change, own lane from behind / from the side; hard = impulse 2 or more). `--trafficseed=<n>` another traffic seed, `--player-late=<ticks>` the
 AI-driven player starts that much later (behind the field, as a slow human), `--player-strength=<s>`.
 Contacts with traffic past the finish line are printed, not judged (owner, 2026-12-13: no concern); so is where a car
 that touched traffic there comes to rest, and a race order jump that a recovery explains. Numbers (4 + 4 per km,
@@ -299,6 +328,11 @@ that touched traffic there comes to rest, and a race order jump that a recovery 
 Before (traffic around the player only): AL1 +23 % / 14 / 2, CL1 +9 % / 10 / 2. The race reacts chaotically to the
 traffic: the lane-change fix alone (same window) gave AL1 +17 % / 9 / 2, CL1 +29 % / 16 / 4. Without traffic the
 output is line-identical (but for the times).
+Light hits (2026-12-13, 3 + 1.5 per km, seeds 0 ... 5 on AL1 / AL2 / CL1 / CL2, 24 races): with every hit from `HIT_J` on
+a wreck, 194 hard racer / traffic episodes (61 of them into a wreck), 35 crash-level, 174 wrecks, the mean finish +9.5 /
++10.4 / +14.8 / +9.4 % against no traffic, 61 recoveries; with the shaken state 167 hard (16 into a wreck), 37
+crash-level, 61 wrecks (of them 3 shaken cars pushed off the road, 24 pushed on), +7.8 / +11.1 / +12.5 / +7.3 %, 32
+recoveries. Per seed the race reacts chaotically (one AL2 seed alone: 21 hard episodes).
 
 `verify/ai_traffic.gd` (in run_all): the racers' AI against scripted traffic, ten scenes on AL1; `--field` / `--flow`
 measure a race or a drive through random traffic (docs/AI_RACECRAFT_DESIGN.md 14.2, 14.8, 14.10).
