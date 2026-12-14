@@ -170,7 +170,8 @@ func place(dt: float) -> void:
 	position = Vector3(rp.x, car.render_height(), rp.y)
 	basis = car.render_basis(rh)
 	if mesh != null: mesh.update(car, dt)
-	if skids != null: skids.draw(skid_key, transform, mesh, car.skid_f, car.skid_r)
+	if skids != null: skids.draw(skid_key, transform, mesh, car.skid_f, car.skid_r, car.slide_f, car.slide_r,
+			car.segment)
 	if fx != null: fx.draw(skid_key, transform, mesh, car, road)
 
 func _exit_tree() -> void:
@@ -182,13 +183,15 @@ func _exit_tree() -> void:
 
 ## Its car lights, once per drawn frame after place() (main.gd _car_lights): Auto's tunnel switch from its own segment
 ## and physics ticks, the target as the player's (`dark`: the scene's "dark" flag on a track), `scene_head` = the
-## scene's headlight factor (SceneLight.apply sets the player's), beam shadows by the distance to `view` (the camera).
+## scene's headlight factor (SceneLight.apply sets the player's), beam shadows and fog cones by the distance to `view`
+## (the camera).
 func step_lights(dt: float, dark: bool, scene_head: float, view: Vector3) -> void:
 	if lights == null or mesh == null or road == null: return
 	lights.scene_head = scene_head
 	var auto := lights.auto_update(road, car.segment, car.timer_ticks)
 	lights.step(dt, CarLights.target(dark, auto))
 	lights.shadow_lod(view)
+	lights.beam_fog_lod(view)
 
 ## The sun of the coat's glint changed (SceneLight.coat_sun_changed).
 func apply_sky() -> void:

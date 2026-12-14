@@ -513,6 +513,24 @@ static reading, not checked by emulation or in the game.
   limiter last on Master (docs/SOUND.md "Listener", section 2 "Headroom"; `verify/sound_levels.gd`, levels estimated:
   headless has no mixer). Open: **by ear** (compressor threshold / ratio, whether the duel's near opponent should sit
   lower: with main's `OPP_MAX_DB` cap it reaches the limiter at the grid by the estimate).
+- [x] Headroom with a pack of opponents (the owner, 2026-12-13: a full field with 2 ... 3 cars right beside the camera
+  in heavy limiting): the opponents' near boost capped at `OPP_NEAR_DB` (a near voice at most its logic level; the law
+  from 11.3 m on unchanged), a deterministic level budget for the opponents' sum (`CarSound.field_db`: power sum of
+  their loop voices above `OPP_BUDGET_DB` at `OPP_BUDGET_RATIO` : 1, eased by main.gd), a fixed mix trim
+  `MIX_TRIM_DB` -6 dB on SFX, and an Opponents master slider (`--vol-opponents=`) after their compressor
+  (docs/SOUND.md section 2 "Headroom", section 3 "Opponents' distance law"; `verify/sound_levels.gd` pack case: Master
+  power +1.6 -> -7.3 dBFS in the chase far view). Open: **by ear** (`OPP_BUDGET_DB` / `OPP_BUDGET_RATIO`,
+  `OPP_NEAR_DB`, `MIX_TRIM_DB`).
+- [x] Outside views quieter, no glitch on a view switch (the owner, 2026-12-13: the outside views were hardly quieter
+  than the cockpit; the sound glitched on camera switches and on look back): `REF_DISTANCE` 6 -> 3 m (chase near
+  about -5 dB, chase far -8.5 dB, the opponents follow through `view_db`, `VIEW_DB_RATE` 40 dB/s), the distance shelf
+  kept on its 6 m (`FILTER_REF_DISTANCE`), the roadside loop and the TR6 tunnel shot moved to 2.8 m beside the car so
+  the cockpit keeps their level; no Godot Doppler on the player's own voices (the `listen_shift` jumps bent the own
+  engine's pitch), the cabin low-pass faded over `CABIN_FADE_S` instead of switched, the listener's position eased
+  on every jump of its place in the car body's frame (`LISTENER_EASE_S`) and its Doppler tracking restarted after a
+  teleport (docs/SOUND.md section 3 "Listener", "Output stage"; `verify/sound_mixer.gd`, `verify/sound_levels.gd`).
+  Open: **by ear** (whether the glitch is gone; the instant 180 degree turn of the bumper look-back and the `in_car`
+  wind step are left as they are).
 - [x] Tyre squeal pan: the EXE negates `+0x411` (`0x7fd21`), `SKID_PAN_SIGN` = -1; the old `verify/emu/sound.py` agreed.
   Reloaded: the cockpit front squeal voice moves to that side (`FRONT_SIDE_M`).
 - [x] Landing sound (the author, 2026-12-03: no crash sound after a big landing). The game has a single cue: slot 37
@@ -684,11 +702,42 @@ static reading, not checked by emulation or in the game.
   `--noparticles`) Particle effects: tyre smoke while an axle skids (the skid mark condition, amount from the slide
   amount `+0x405/+0x409` and the speed), dust and small stones behind the rear wheels on a shoulder (colour per track),
   white powder spray on snow (AL3: found by the terrain texture beside the road, the surface table has no snow), for
-  every car of the race. To check in the game: look and amounts, fog / tunnels / cockpit view.
-- [ ] Sparks on wall contact (and car-to-car scrapes): particles.gd has the emitters; driven by the wall hits
-  (`wall_hit_peak`, `wall_side`) and CarCollision events.
-- [ ] The game's crash smoke (not ported): a crashed view car smokes from the CFM point `smok` once it is below 8 m/s
-  (toolkit docs/EXE.md "Crash mode", static reading); could become a CarParticles effect.
+  every car of the race.
+- [x] REWORKED 2026-12-13 (smoke_source.gd + particles.gd, fx/, tools/bake_smoke.py, `verify/particles.gd`,
+  docs/GRAPHICS.md "Particle effects") Smoke rebuilt from an industry recipe: sources (SmokeSource) apart from the
+  renderer; tyre smoke from wheelspin, locked wheels and hard spins only (no smoke for an ordinary slide); emission by
+  slip distance (continuous plume at any speed, dense cloud in a standing burnout); a six-way lit flipbook baked from a
+  Blender smoke simulation, eroded over the life; dust and snow on the same renderer; the game's crash smoke from the
+  CFM point `smok` for every car. Judged by video (burnout, full brake, spin, shoulder dust on AL1). To check in the
+  game: look and amounts, performance on weaker GPUs, fog / tunnels / night / cockpit view, crash smoke, AL3 snow.
+  Fine-tuned 2026-12-13: the tyre smoke strength comes from the axle's friction power (grip limit x slip speed) through
+  a threshold and a steep curve, times a tyre heat state (warms with the power, cools over seconds); it sets emission,
+  opacity and size of the puffs (light wheelspin: a thin haze or nothing; locked at 25 km/h: none; at 140: heavy).
+  Refined 2026-12-13: finer, slightly lighter tyre smoke, dust half as opaque, smaller and lower; the puffs are
+  unshaded and lit in their own shader (Godot's per-pixel lighting and shadows were 85 % of their GPU cost: the field
+  start went from up to 10.4 ms to 3.1 ms render GPU time at 1600 x 900); a shared puff budget with a LOD by the
+  distance to the camera; benchmark `--fxbench` (docs/GRAPHICS.md "Performance"). Open: the smoke no longer gets the
+  car's or a bridge's shadow (only tunnel / covered nodes darken it), point lights do not light it (night).
+  2026-12-13: dust, stones and snow start on the drawn terrain under the rear wheel and snow is decided by the
+  terrain texture under it, both from the skid marks' TrackSurfaces lookup (the own snow-texture list and the
+  0.25 / 0.35 m lift are gone). Open: no grass / gravel distinction (the lookup's "dirt" covers both; grey dust on
+  AL1's green verge), which would need the texture's average colour from the lookup.
+  2026-12-13: snow puffs replaced by snow clumps (3D lumps of packed snow thrown from the rear wheels, crumbling on
+  landing; an optional faint powder veil, off by default); dust reworked into a pale, flat, wide veil close to the
+  ground (half the opacity, lighter, nearly flat light) that scales over-proportionally with the speed. To check in
+  the game: the clumps' landing on AL3's slopes (they land on a plane through the terrain under the wheel), the dust
+  veil from other camera views and on the other tracks' dust colours.
+  2026-12-13 (clips7): dust clouds from just behind the rear wheels, thrown outward and up with less of the car's
+  speed (the own car no longer veiled in the chase view), an own soft noise texture instead of the smoke flipbook,
+  half the opacity; snow clumps 4 ... 10 cm, 1.5 x as many. Open: in the far chase view at 90 km/h little dust is
+  seen (it falls behind the camera within about half a second); the cloud shows from behind (`--trailcam`).
+  2026-12-13 (clips8): snow clumps replaced by fine snow grains (1 ... 3 cm, bursts of 6, thrown like the stones,
+  landing on the terrain per burst); dust opacity halved again (0.025, judged by the opponents' dust in a pack).
+  To check in the game: the grains at a distance (2 ... 3 px in the chase view), the dust of several opponents.
+- [ ] Volumetric smoke layer for dense clouds (FogVolume or raymarching) on the same source data (SmokeSource): a
+  standing burnout or a long spin builds a cloud that billboards can only approximate.
+- [ ] Sparks on wall contact (and car-to-car scrapes): particles.gd could take them as another effect; driven by the
+  wall hits (`wall_hit_peak`, `wall_side`) and CarCollision events.
 
 - [x] Gamepad rumble (rumble.gd, `verify/rumble.gd`, docs/SETUP.md "Gamepad rumble"): wall, car-to-car and roadside
   object hits kick the strong motor (instant attack, exponential decay, a shape per kind, a rebound pulse on hard hits),
@@ -725,8 +774,9 @@ static reading, not checked by emulation or in the game.
   (checked by rays). MRX7 tyres stuck out of its inward-curving flanks: moved inboard (`TYRE_INSET`, front 1.2 cm,
   rear 3.5 cm).
 - [x] Skid marks: continuous strips under the drawn tyres (were dashed quads at the tick position, up to a tick
-  ahead of the drawn car). Open: pieces of 0.4 m show faint seams where they overlap on crests. (Steered front
-  wheels need no contact offset: the contact patch stays at the wheel centre.)
+  ahead of the drawn car). (Steered front wheels need no contact offset: the contact patch stays at the wheel
+  centre.) The seams of the overlapping 0.4 m pieces on crests are gone since 2026-12-12 (shared vertices, see
+  "Modern skid marks").
 - [x] Car shadow meets the tyres (sun shadow bias / normal bias / splits tuned, `SUN_SHADOW_*` in `scene_light.gd`).
 - [x] Soft shadows (the author, 2026-12-03; game panel "Soft shadows" + softness slider, default on, off = old values
   exactly): High filter, blur 1.5, sun angle 0.02° (PCSS), `SUN_SOFT_*` in `scene_light.gd`. Open: Godot's directional PCSS
@@ -761,10 +811,28 @@ static reading, not checked by emulation or in the game.
   Open: at side angles the wall clamp pulls the camera in on narrow roads (the car then leaves the frame's
   centre).
 
-- [ ] Modern skid marks (beyond the strips above): intensity and width from the slide amount (`+0x405/+0x409`)
-  instead of on/off, soft edges and a rubber texture, slow fade over time/distance, decals that follow the road
-  surface (no floating on crests, no seams), surface-dependent look (dark rubber on asphalt, ruts/lighter tracks on
-  gravel), and the overlap seams above.
+- [x] Modern skid marks (2026-12-12, docs/GRAPHICS.md "Skid marks", `verify/skid_marks.gd`): continuous strips with
+  shared vertices in a ring of chunked meshes (no seams), points on the road surface from node row to node row with an
+  extra point on bending rows (no floating chords on crests), depth pull + small normal lift in the shader instead of
+  the 2 cm lift; intensity and width from the slide amount; lit shader with soft edges, procedural rubber streaks and
+  tread lines; slow fade over time and a fade-out of the oldest pages before the ring reuses them; dark rubber on
+  asphalt, lighter brownish ruts on gravel, grey-bluish pressed tracks on AL3's snow shoulder (AL3's lanes are plain
+  asphalt). Open (the owner): tuning by eye in a race, at night and with the full field; gravel look only checked by
+  assertions; the car's shadow on the marks not looked at.
+  2026-12-13: the look is per wheel, from the texture of the TRI terrain strip under each contact point (class from
+  its average colour plus an override table, `track_surfaces.gd`), no longer the game's whole-car surface value (a car
+  half on the shoulder left ruts with its road wheels too); it switches exactly at the strip edge. Open: the owner's
+  look at the classes (`verify/skid_marks.gd --classes`), e.g. TR5's orange road counts as dirt.
+  2026-12-13: off the road the marks lie on the terrain strip under the wheel (its height and normal, blended in from
+  the road surface past the verge, a point where the terrain bends; they sank into AL3's rising snow and cut off into
+  TR3's shoulder), the air check against the same ground; TR3 takes the road edge from the verge lines (its grey gravel
+  shoulders counted as asphalt by colour), `SkidMarks.VERGE_TRACKS`.
+- [ ] Dirt marks whenever a wheel drives through dirt (the owner, 2026-12-13): today gravel / dirt marks are only drawn
+  under the game's skid condition; in reality every wheel rolling through dirt leaves a track, and carries the dirt
+  onto the road when it comes back (the dust carry-over of the skid marks, `DIRT_TO_ASPHALT`). Caveat (the owner): the
+  look must follow what is visibly there, not the physics surface: TR1's edge is gravel by the physics but looks like
+  asphalt (a dirty road edge), so dirt tracks would be wrong there (use the visible class, `TrackSurfaces`, and the
+  `VERGE_TRACKS` rule where the textures do not tell).
 
 - [ ] Wrong shadows of upright sprites (the author, 2026-12-07): sign boards over the road (frequent on CY, motorway
   signs) cast strange shadows, as seemingly all upright sprites do; the shadows of the overpass guard rails lie on the
@@ -819,7 +887,8 @@ static reading, not checked by emulation or in the game.
   texture brightness; first find which materials / descriptions are affected (screenshots at night: TR3, other
   birch / aspen / white-trunk props), check that real reflectors and lit signs keep their look, and note it in
   docs/LIGHTING.md.
-- [ ] Car lights follow-ups: (1) DONE 2026-12-11 for the full field (owner: no budget): every opponent has real headlight spots (`Opponent.lights`, beam shadows within `OTHER_SHADOW_DIST` of the camera; atlas quadrant 3 back to 64 cells, docs/LIGHTING.md 1.5); open for traffic: a budget there (`setup(mesh, false)`: glow and rear light only); (2) coronas (billboard halos) for far headlights / tail lights, bloom alone gives a few pixels at 200 m; (3) traffic / cop models need lamp positions in `lights/cars.json` (no material maps: overrides by UV or position); (4) tune in the game: `HEAD_ROAD` (short tunnels: Auto by time since 2026-12-07); the segment steps over crests, glaring banks / barriers and the hot spot on white lines are fixed 2026-12-06 (track shader `light()` for the headlights: incidence floor `HEAD_K`, cap `HEAD_CAP`, knee `HEAD_WHITE`, docs/LIGHTING.md 1.8): to be checked in the game.
+- [x] Headlight glare and beams in fog (the owner, 2026-12-13; DONE 2026-12-13, to be checked by the owner in the game, in motion; docs/LIGHTING.md 1.8 "Glare" / "Beam in fog", 2.6, docs/GRAPHICS.md "Car lights", `verify/car_lights.gd` section 3c): a glare quad per head lamp (hot core + soft halo, smallest size in pixels for far cars, full looking into the beam, nothing from behind, hidden by the depth at the lens, per view so the mirror gets its own) and an additive fog cone per lamp scaled by the haze density (none without haze, faint from behind); every car. Lens glow decoupled from "Headlight strength" (now × "Headlight glare", at about the bloom threshold). Panel "Headlight glare" / "Beam in fog" (`--headlightglare=<k>`, `--beamfog=<k>`). To judge in motion: an opponent behind in the mirror (cockpit view), far cars on TR4 at night, the cones in TR3's valley and CL3's forest from the look-back and the cockpit view, the defaults of both sliders.
+- [ ] Car lights follow-ups: (1) DONE 2026-12-11 for the full field (owner: no budget): every opponent has real headlight spots (`Opponent.lights`, beam shadows within `OTHER_SHADOW_DIST` of the camera; atlas quadrant 3 back to 64 cells, docs/LIGHTING.md 1.5); open for traffic: a budget there (`setup(mesh, false)`: glow and rear light only); (2) coronas (billboard halos) for far headlights: DONE 2026-12-13 (glare quads, to be checked by the owner in the game, see the item below); tail lights still open, bloom alone gives a few pixels at 200 m; (3) traffic / cop models need lamp positions in `lights/cars.json` (no material maps: overrides by UV or position); (4) tune in the game: `HEAD_ROAD` (short tunnels: Auto by time since 2026-12-07); the segment steps over crests, glaring banks / barriers and the hot spot on white lines are fixed 2026-12-06 (track shader `light()` for the headlights: incidence floor `HEAD_K`, cap `HEAD_CAP`, knee `HEAD_WHITE`, docs/LIGHTING.md 1.8): to be checked in the game.
 - [x] Headlights Auto like a real car, CY2 big tunnel darker with brighter lamps (the author, 2026-12-07; DONE 2026-12-07, to be checked by the author in the game; docs/LIGHTING.md 1.1.1, 1.8, 2.6, 3.3): Auto switches on after `HEAD_AUTO_ON_S` 0.5 s on tunnel nodes (any length), off after `HEAD_AUTO_OFF_S` 0.5 s in the open (both 1 s / 2 s at first, shortened by the author the same day), fade `HEAD_AUTO_FADE_S` 0.2 s, by the car's segment and game time, a start in a tunnel on at once (`verify/head_auto.gd`); CY2 `LIGHT_SCENE` `"tunnel_ambient"` 0.5 (new per-track field) and the wall lamps of the 1058 m tunnel class `tunnel_wall` with file gain 2.5 (`lights/tunnels_CY2.json`): first guesses, tune in the game (drive CY2 330-380, the underpasses 1244 / 1340, the big tunnel 592-767; at seg 717 the change is modest); `verify/track_lights.gd` expects car shadows only where a light reaches the threshold. Both delays are live panel sliders since 2026-12-08: "Headlights on delay" / "Headlights off delay" (`CarLights.head_on_delay` / `head_off_delay`, 0 ... 3 s, `--headlightondelay=<s>` / `--headlightoffdelay=<s>`).
 - [x] Headlights Auto also in CL3's forest (DONE 2026-12-07, to be checked by the author in the game: drive CL3 428-635): `CarLights.car_in_tunnel` also counts node mode 8 (forest roof, `TrackModes.COVERED_EXTRA`; only CL3 has it, nodes 428-635, 1241 m), same delays; only Auto's switch, the car's tunnel look, tunnel amount / weights / depths, pool lights and mirror stay on the tunnel modes (docs/LIGHTING.md 1.8; `verify/head_auto.gd` section 3).
 - [ ] Forest ambient sounds (the author, 2026-12-04): when driving through forests, fade in fitting ambient sounds (birds, wind in the trees, rustling). Reloaded-only extension (the game has none), switchable and part of the sound optimisation below. Trigger: node mode 8 (forest roof, the redwoods of CL3, see `track_modes.gd`) and, where the glb/props show dense trees, maybe other stretches; fade in/out like the tunnel sounds (`smooth_tunnel` logic in `sound_logic.gd`; a voice on the Ambient bus, docs/SOUND.md). Needs own sound material (no EA files in the repo, so own or freely licensed samples under the project licence); maybe different beds per track (redwoods vs. palms).

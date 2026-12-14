@@ -5,8 +5,9 @@ extends SceneTree
 #     1. Lamps: for every car of cars/ with an exported model, lights/cars.json has an entry and it is our measurement
 #        (measure(): the left / right centroids of the front lens texels and of the tail mask texels (palette index
 #        254) of the high model, sampled over its triangles; front lens = the entry's rule: class "light" (auto) or
-#        another class, both within FRONT_ZONE m of the body's front end, or a texel "uv" of a texture (the lamp
-#        painted there, front-most hit on the left)): stored position = measured within 1 cm, the right lamp the left
+#        another class, both within FRONT_ZONE m of the body's front end, optionally only the texels of one "texture"
+#        (key, e.g. "frnt") and of a "rect" [x0, y0, x1, y1] in it (texels, inclusive, as brake_only), or a texel "uv"
+#        of a texture (the lamp painted there, front-most hit on the left)): stored position = measured within 1 cm, the right lamp the left
 #        one mirrored within SYM m; front lamps in the front quarter of the body, tail lamps in the rear quarter, both
 #        inside the body's width and height, the two lamps at least 0.4 m apart.
 #     2. When: every T variant (tracks/<T>/var/T) and TR3, TR4, TR7 are LIGHT_SCENE "dark", every other standard track
@@ -28,6 +29,10 @@ extends SceneTree
 #     3b. Third brake lights (lights/cars.json "brake_only", car_mesh.gd brake_mask): the listed cars have brake-only
 #        texels (tail mask green, inside the 254 mask), the others none; lights on without brake: those texels dark
 #        (tail_glow - tail_only = 0), braking: lit above the bloom threshold.
+#     3c. Glare and fog cones (DVIPER): one glare quad and one fog cone per head lamp (at the lamp, mirrored; layer
+#        CarLights.GLARE_LAYER, no shadows); lights off: none shown; lights on: both (haze 0.004); "Headlight glare" 0:
+#        no glare and no lens glow; "Beam in fog" 0 or haze 0: no cone (the glare stays); the cone grows with the haze
+#        density (0.0006 < 0.0025 < 0.010); the lens glow does not change with "Headlight strength".
 #     --write: re-measures every car by its rule (keeps rules, brake_only and notes) and writes lights/cars.json.
 #     Prints PASS / FAIL, exits 1 on a FAIL.
 const FRONT_ZONE := 0.6       # m from the body's front / rear end: where the lens / tail texels are taken
@@ -49,6 +54,7 @@ func _initialize() -> void:
 	_check_when()
 	_check_states()
 	_check_brake_only()
+	_check_glare()
 	if track == "":
 		_finish(); return
 	var sc: PackedScene = load(ProjectSettings.get_setting("application/run/main_scene"))
@@ -74,7 +80,7 @@ func _cars() -> Array[String]:
 	return out
 
 ## Samples of the high model's body: positions (model frame, m), weights (m²), class ids, tail mask flags,
-## texture keys and uvs; plus the body's box. Each triangle gets about 9 samples per texel it covers (at least 3).
+## texture keys and texels (tex, px, py); the triangles with their texture keys and uvs; plus the body's box. Each triangle gets about 9 samples per texel it covers (at least 3).
 func _samples(car: String) -> Dictionary:
 	var js := CarMesh._load_json(car)
 	var mm := CarMesh.load_material_map(car)
@@ -85,7 +91,7 @@ func _samples(car: String) -> Dictionary:
 	var dir := "%s/%s" % [CarMesh.MODEL_DIR, car]
 	var cls_img := {}; var tail_img := {}
 	var o := {"pos": PackedVector3Array(), "w": PackedFloat32Array(), "id": PackedByteArray(), "tail": PackedByteArray(),
-			"tris": [], "box": AABB()}
+			"tex": PackedStringArray(), "px": PackedInt32Array(), "py": PackedInt32Array(), "tris": [], "box": AABB()}
 	var first := true
 	for s: Dictionary in mdl.submeshes:
 		if str(s.part).begins_with("wheel_") or s.texture == null: continue
@@ -126,6 +132,7 @@ func _samples(car: String) -> Dictionary:
 				o.w.append(w)
 				o.id.append(int(ci.get_pixel(px.x, px.y).r * 255.0 + 0.5))
 				o.tail.append(1 if ti != null and (ti as Image).get_pixel(px.x, px.y).r > 0.5 else 0)
+				o.tex.append(key); o.px.append(px.x); o.py.append(px.y)
 	return o
 
 ## Left / right centroid and radius of the samples passing `take` (index -> bool), x > 0 = left.
@@ -174,13 +181,31 @@ func measure(car: String, front_rule: Dictionary) -> Dictionary:
 	else:
 		var cname := str(front_rule.get("class", "light"))
 		var cid := CarMesh.MAT_CLASSES.find(cname)
-		var c := _centroids(o, func(i: int) -> bool: return o.id[i] == cid and o.pos[i].z > box.end.z - FRONT_ZONE)
+		var tex := str(front_rule.get("texture", ""))                 # optional: only texels of this texture
+		var rc: Array = front_rule.get("rect", [])                       # optional: texel box [x0, y0, x1, y1] (inclusive) of it
+		var c := _centroids(o, func(i: int) -> bool:
+			if o.id[i] != cid or o.pos[i].z <= box.end.z - FRONT_ZONE: return false
+			if tex != "" and o.tex[i] != tex: return false
+			return rc.is_empty() or (o.px[i] >= int(rc[0]) and o.py[i] >= int(rc[1]) and o.px[i] <= int(rc[2]) and o.py[i] <= int(rc[3])))
 		if not c.is_empty(): c.cls = cname
 		out.front = c
 	out.tail = _centroids(o, func(i: int) -> bool: return o.tail[i] == 1 and o.pos[i].z < box.position.z + FRONT_ZONE)
 	return out
 
 func _r3(v: Vector3) -> Array: return [snappedf(v.x, 0.001), snappedf(v.y, 0.001), snappedf(v.z, 0.001)]
+
+## `v` as JSON on one line (", " and ": " separators, whole numbers as integers): the texel rects (brake_only, rule rect).
+func _one_line(v: Variant) -> String:
+	if v is Dictionary:
+		var parts: PackedStringArray = []
+		for k in v: parts.append("%s: %s" % [JSON.stringify(str(k)), _one_line(v[k])])
+		return "{" + ", ".join(parts) + "}"
+	if v is Array:
+		var parts: PackedStringArray = []
+		for x in v: parts.append(_one_line(x))
+		return "[" + ", ".join(parts) + "]"
+	if v is float and v == floorf(v) and absf(v) < 1e9: return str(int(v))
+	return JSON.stringify(v)
 
 func _check_lamps() -> void:
 	var cars := CarLights.data()
@@ -232,6 +257,14 @@ func _write() -> void:
 		if e.has("brake_only"): cars[car].brake_only = e.brake_only     # hand-made (third brake lights), kept
 		if e.has("note"): cars[car].note = e.note
 		print("%s front %s %s r %.3f tail %s" % [car, fr.pos, fr.cls, fr.r, tl.get("pos")])
+	# texel rects (brake_only, a rule with a rect) are written on one line: placeholders, replaced after the formatting
+	var flat := {}
+	for car: String in cars:
+		var c: Dictionary = cars[car]
+		if c.has("brake_only"):
+			flat["@flat%d" % flat.size()] = c.brake_only; c.brake_only = flat.keys()[flat.size() - 1]
+		if (c.front.rule as Dictionary).has("rect"):
+			flat["@flat%d" % flat.size()] = c.front.rule; c.front.rule = flat.keys()[flat.size() - 1]
 	var js: Dictionary = JSON.parse_string(FileAccess.get_file_as_string(CarLights.DATA)) if FileAccess.file_exists(CarLights.DATA) else {}
 	js.format = "nfsse-car-lights/1"
 	js.cars = cars
@@ -244,7 +277,9 @@ func _write() -> void:
 	for mt in re.search_all(txt):
 		out += txt.substr(at, mt.get_start() - at) + mt.get_string(1) + ws.sub(mt.get_string(2), " ", true) + mt.get_string(3)
 		at = mt.get_end()
-	fa.store_string(out + txt.substr(at) + "\n")
+	out += txt.substr(at)
+	for k: String in flat: out = out.replace(JSON.stringify(k), _one_line(flat[k]))
+	fa.store_string(out + "\n")
 	fa.close()
 
 ## --- 2. when ---------------------------------------------------------------------------------------------------
@@ -387,6 +422,47 @@ func _check_states() -> void:
 		_expect(absf(irr / want - 1.0) < 0.1, "beam on the road at %.0f m: %.2f, wanted %.2f" % [d, irr, want])
 	print("  DVIPER: brake emission %.2f, tail %.2f, lens %.2f (threshold %.1f); beam energy %.0f; road light tail %.2f / brake %.2f" % [
 			brake_e, tail_e, _emis(mat, "head"), th, e0, CarLights.REAR_TAIL, CarLights.REAR_BRAKE])
+	cl.queue_free(); holder.queue_free()
+
+## --- 3c. glare and fog cones ------------------------------------------------------------------------------------
+
+func _check_glare() -> void:
+	var mesh := CarMesh.create("DVIPER")
+	if mesh == null: print("  (no DVIPER model: glare skipped)"); return
+	var holder := Node3D.new(); root.add_child(holder); holder.add_child(mesh)
+	var cl := CarLights.new(); root.add_child(cl); cl.setup(mesh, true)
+	var keep := [CarLights.haze, CarLights.head_glare, CarLights.beam_fog, CarLights.head_strength]
+	var run := func(tgt: float) -> void:
+		for i in 30: cl.step(1.0 / 60.0, tgt)
+	_expect(cl.glare.size() == 2 and cl.cone.size() == 2, "glare / cones: %d / %d nodes" % [cl.glare.size(), cl.cone.size()])
+	if cl.glare.size() == 2 and cl.cone.size() == 2:
+		var fp := CarLights.vec(CarLights.data().get("DVIPER", {}).get("front", {}).get("pos"))
+		for k in 2:
+			var want := Vector3(fp.x * (1.0 if k == 0 else -1.0), fp.y, fp.z)
+			for n: MeshInstance3D in [cl.glare[k], cl.cone[k]]:
+				_expect(n.position.distance_to(want) < 0.1 and n.layers == CarLights.GLARE_LAYER
+						and n.cast_shadow == GeometryInstance3D.SHADOW_CASTING_SETTING_OFF, "%s at %s, lamp %s, layers %d" % [n.name, n.position, want, n.layers])
+		var shown := func(a: Array) -> bool: return a[0].visible and a[1].visible
+		CarLights.haze = 0.004; CarLights.head_glare = 1.0; CarLights.beam_fog = 1.0
+		run.call(0.0)
+		_expect(not cl.glare[0].visible and not cl.glare[1].visible and not cl.cone[0].visible and not cl.cone[1].visible, "lights off: glare / cone shown")
+		run.call(1.0)
+		_expect(shown.call(cl.glare) and shown.call(cl.cone) and cl.glare_e > 0.0 and cl.cone_e > 0.0, "lights on: glare %.2f / cone %.3f not shown" % [cl.glare_e, cl.cone_e])
+		CarLights.head_glare = 0.0; run.call(1.0)
+		_expect(not cl.glare[0].visible and cl.lens_glow == 0.0 and shown.call(cl.cone), "glare 0: glare shown or lens glow %.2f" % cl.lens_glow)
+		CarLights.head_glare = 1.0; CarLights.beam_fog = 0.0; run.call(1.0)
+		_expect(not cl.cone[0].visible and shown.call(cl.glare), "beam in fog 0: cone shown")
+		CarLights.beam_fog = 1.0; CarLights.haze = 0.0; run.call(1.0)
+		_expect(not cl.cone[0].visible and cl.cone_e == 0.0 and shown.call(cl.glare), "haze 0: cone %.3f" % cl.cone_e)
+		var es: Array[float] = []
+		for d: float in [0.0006, 0.0025, 0.010]:
+			CarLights.haze = d; run.call(1.0); es.append(cl.cone_e)
+		_expect(es[0] > 0.0 and es[0] < es[1] and es[1] < es[2], "cone by haze 0.0006 / 0.0025 / 0.010: %s" % [es])
+		CarLights.head_strength = 0.15; run.call(1.0); var l0 := cl.lens_glow
+		CarLights.head_strength = 2.0; run.call(1.0)
+		_expect(l0 > 0.0 and cl.lens_glow == l0, "lens glow %.2f at strength 0.15, %.2f at 2" % [l0, cl.lens_glow])
+		print("  DVIPER glare: lens %.2f, cone by haze 0.0006 / 0.0025 / 0.010: %.3f / %.3f / %.3f" % [l0, es[0], es[1], es[2]])
+	CarLights.haze = keep[0]; CarLights.head_glare = keep[1]; CarLights.beam_fog = keep[2]; CarLights.head_strength = keep[3]
 	cl.queue_free(); holder.queue_free()
 
 ## --- 4. main live ----------------------------------------------------------------------------------------------

@@ -22,7 +22,7 @@ var status: Label
 var sliders := {}            # param -> HSlider
 var car_select: OptionButton
 var skids: SkidMarks         # skid marks of every car (skid_marks.gd; the player's live strips: SKID_KEY)
-var fx: CarParticles         # tyre smoke, dust, stones, snow of every car (particles.gd; the player's: SKID_KEY; --noparticles)
+var fx: CarParticles         # tyre smoke, dust, stones, snow grains, crash smoke of every car (particles.gd; the player's: SKID_KEY; --noparticles)
 var accum := 0.0
 var shot_frames := -1        # --shot=<path>: save a screenshot after a few seconds of driving
 var shot_seg := -1           # --seg=<n>: start on segment n of the track (with --shot: short straight run)
@@ -36,8 +36,26 @@ var fps_acc := Vector2.ZERO   # --print-fps (with --shot; vsync off): frame time
 var shot_at := -1            # --shotframe=<n>: with --seg and --shot, shoot at drawn frame n (default 120)
 var shot_release := -1       # --release=<n>: with --brake, release the brake below 50 km/h and shoot n frames later
 var shot_released := -1      # the frame of that release
+var shot_launch := -1       # --launch=<n>: start in N at full throttle (with --seg there, else on the grid), shift up
+                            # at physics tick n (a burnout from the revs: wheelspin, smoke_source.gd)
+var shot_steer_ticks := -1  # --steerticks=<n>: with --seg and --steer, steer only up to physics tick n, then straight on
+var shot_handbrake := -1    # --handbrake=<n>: with --seg, hold the handbrake up to physics tick n
+var shot_clip := -1         # --clip=<n>: a scripted run as --shot (with --seg ...) that quits at drawn frame n, no picture
+                            # unless --shot is given too (video: --write-movie <file>.avi --fixed-fps 60; docs/GRAPHICS.md)
+var bench: Array = []        # --fxbench=<from>,<to> (with --clip; vsync off): per drawn frame from physics tick `from`
+                            # [frame ms, particle step CPU us, puffs, render CPU ms, render GPU ms, smoking cars]; quits
+                            # at tick `to` (the field start: --track=AL1 --field --race --launch=150 --clip=100000
+                            # --fxbench=145,265, docs/GRAPHICS.md "Performance")
+var bench_ticks := Vector2i(-1, -1)
+var trail_cam := 0.0          # --trailcam=<s>: the camera of a car following the player's path s seconds behind (its far
+                            # chase view: the player's drawn pose of then, GAME_CAMS mode 3 offset; clips of the dust
+                            # cloud seen from behind, as when following an opponent; docs/GRAPHICS.md "Dust clouds")
+var trail_hist: Array = []   # [body transform] per drawn frame for --trailcam
 var shot_go := 0             # --shotgo=<n>: with --seg and --shot, brake until drawn frame n, then full throttle straight on (race screenshots)
 var shot_lat := NAN          # --lat=<m>: with --seg, the start's lateral (m right of the node line; default half the right verge)
+var shot_pause := -1         # --pauseat=<n>: with --shot / --clip, pause (P) at drawn frame n (screenshots, checks)
+var paused := false          # the game's pause (P / pad Start, set_paused)
+var pause_box: Control       # its box 'paus' over the frozen picture (GameHud.draw_pause), below the panels
 var flat_root: Node3D        # the flat test ground and its layout
 var track_root: Node3D       # the loaded track: glb model and debug lines (null on the test ground)
 var road_lines: MeshInstance3D
@@ -68,9 +86,18 @@ var snd: CarSound            # the car's sounds (car_sound.gd, 3D voices under `
 ## Where every car's 3D sound is heard from (docs/SOUND.md "Listener"): on the player's car, the driver's head
 ## (listener_head()), with the camera's orientation; in the views from the seat the camera itself. The player's own
 ## voices are shifted by listener - camera (CarSound.listen_shift), so they keep the camera's distance and direction.
-## Doppler from its own movement (the car's velocity). The mirror's SubViewport is no listener.
+## Doppler from its own movement (the car's velocity). The mirror's SubViewport is no listener. Any jump of its place
+## in the car body's frame (a view switch: camera <-> head, cockpit <-> in-car centre) is eased over LISTENER_EASE_S, so
+## the opponents' Doppler sees no jump (docs/SOUND.md "Listener").
 var listener: AudioListener3D
 var listen_at_cam := false   # this frame's view is from the seat (cockpit, in-car): the listener is the camera
+const LISTENER_EASE_S := 0.1
+const LISTENER_JUMP_M := 0.05      # a move of the body-frame target by more than this in one frame starts the ease
+var listen_local := Vector3.ZERO   # the listener's eased position in the body's frame
+var listen_from := Vector3.ZERO    # where the ease started (body frame)
+var listen_t := 1.0                # the ease 0 ... 1 (1 = on the target)
+var listen_last := Vector3.ZERO    # last frame's target (body frame)
+var listen_snap := true            # the next frame puts the listener on its target at once (start-up, _reset)
 var cockpit: Cockpit         # the dashboard overlay of the cockpit view (camera mode 0)
 var game_hud: GameHud        # the game's race HUD (bar, tachometer, map) over the 3D view and the dashboard
 var mirror_vp: SubViewport   # rear-view mirror of the cockpit view
@@ -348,6 +375,7 @@ func _ready() -> void:
 	_build_world()
 	snd = CarSound.new(); snd.name = "sound"; body.add_child(snd); snd.attach(car)   # stays when the body is rebuilt
 	SoundBuses.apply_cmdline(OS.get_cmdline_user_args())   # --vol-<group>=<percent>
+	CarSound.field_db = 0.0                                 # static: no budget left from an earlier instance
 	ai_lines.visible = "--ailines" in OS.get_cmdline_user_args(); add_child(ai_lines)
 	traffic.name = "traffic"; add_child(traffic)
 	if DisplayServer.get_name() == "headless": traffic_own = 0.0; traffic_onc = 0.0
@@ -404,6 +432,12 @@ func _ready() -> void:
 		if a.begins_with("--release="): shot_release = int(a.substr(10))
 		if a.begins_with("--shotgo="): shot_go = int(a.substr(9))
 		if a.begins_with("--lat="): shot_lat = float(a.substr(6))
+		if a.begins_with("--pauseat="): shot_pause = int(a.substr(10))
+		if a.begins_with("--trailcam="): trail_cam = float(a.substr(11))
+		if a.begins_with("--clip="): shot_clip = int(a.substr(7)); shot_frames = 0; car.start_in_gear = true; car.reset()
+		if a.begins_with("--steerticks="): shot_steer_ticks = int(a.substr(13))
+		if a.begins_with("--handbrake="): shot_handbrake = int(a.substr(12))
+		if a.begins_with("--launch="): shot_launch = int(a.substr(9))
 		if a.begins_with("--pan="): pan_slider.value = float(a.substr(6))   # camera pan in degrees
 		if a == "--lookback": look_back_hold = true; look_back_t = 1.0       # look back as if B were held
 		if a.begins_with("--hudscale="): hud_scale_slider.value = float(a.substr(11))   # tachometer + map size
@@ -430,6 +464,14 @@ func _ready() -> void:
 		if a == "--field": await set_field(field_cars(), strength, rubber_band, defend)
 		if a.begins_with("--opponents="): await set_field(Array(a.substr(12).to_upper().split(",", false)), strength, rubber_band, defend)
 	if "--racesetup" in OS.get_cmdline_user_args(): race_setup.open()   # the "Configure Race…" popup open (screenshots)
+	if shot_launch >= 0: car.start_in_gear = false; car.reset(); _player_grid()   # --launch: from N (after --shot / --clip)
+	for a in OS.get_cmdline_user_args():
+		if a.begins_with("--fxbench="):
+			var bt := a.substr(10).split(",")
+			bench_ticks = Vector2i(int(bt[0]), int(bt[1]))
+	if bench_ticks.y >= 0:
+		DisplayServer.window_set_vsync_mode(DisplayServer.VSYNC_DISABLED)
+		RenderingServer.viewport_set_measure_render_time(get_viewport().get_viewport_rid(), true)
 	if shot_seg >= 0: _start_at(shot_seg)
 	if traffic_scene != "": _stage_traffic(traffic_scene)
 	for a in OS.get_cmdline_user_args():
@@ -459,6 +501,7 @@ func run_load(job: Callable) -> bool:
 ## Begins a load (false: one runs already). Stepped: the tree paused until _load_end.
 func _load_begin() -> bool:
 	if loading.active: return false
+	set_paused(false)                  # a load ends the pause
 	loading.begin(load_stepped)
 	if load_stepped: get_tree().paused = true
 	return true
@@ -557,6 +600,7 @@ func _clear_opponents() -> void:
 		if o.sound != null: o.sound.silence()     # its voices (car_sound.gd) quiet now, freed with it
 		o.queue_free()
 	opponents.clear()
+	CarSound.field_db = 0.0                         # the budget of a field that is gone
 
 ## The cars of a single race against the player's car (`pc`, "" = the selected one): FIELD_CARS without it (7 cars, the
 ## game's order).
@@ -659,7 +703,8 @@ func _setup_input() -> void:
 		"throttle": [KEY_UP], "brake": [KEY_DOWN],    # W / S / D are no driving keys (owner 2026-12-09)
 		"left": [KEY_LEFT], "right": [KEY_RIGHT], "reset": [KEY_R], "horn": [KEY_H], "view": [KEY_C], "panel": [KEY_F1],
 		"look_back": [KEY_B],          # Reloaded: look back while held (LOOK_BACK_TIME)
-		"physics_panel": [KEY_F2],     # F3 (debug overlay) and F8 (game HUD) are handled in hud.gd; P is kept for the pause
+		"physics_panel": [KEY_F2],     # F3 (debug overlay) and F8 (game HUD) are handled in hud.gd
+		"pause": [KEY_P],              # the game's pause key (set_paused); gamepad: Start
 		# the game's shift keys A / Z (0x48714); T switches automatic / manual (Reloaded)
 		"shift_up": [KEY_A], "shift_down": [KEY_Z], "gearbox": [KEY_T],
 		"handbrake": [KEY_SPACE],      # the game's handbrake (control word bit 0x8000); gamepad: A / south button
@@ -673,9 +718,9 @@ func _setup_input() -> void:
 			var e := InputEventKey.new(); e.physical_keycode = k
 			InputMap.action_add_event(action, e)
 	# gamepad (Xbox layout; stick and triggers are read directly in _input_axis): A handbrake, B shift up, X shift down,
-	# Y view, right stick down = look back (held), R3 = horn, LB = headlight flash
+	# Y view, right stick down = look back (held), R3 = horn, LB = headlight flash, Start = pause
 	var pad_buttons := {"handbrake": JOY_BUTTON_A, "shift_up": JOY_BUTTON_B, "shift_down": JOY_BUTTON_X,
-		"view": JOY_BUTTON_Y, "horn": JOY_BUTTON_RIGHT_STICK, "flash": JOY_BUTTON_LEFT_SHOULDER}
+		"view": JOY_BUTTON_Y, "horn": JOY_BUTTON_RIGHT_STICK, "flash": JOY_BUTTON_LEFT_SHOULDER, "pause": JOY_BUTTON_START}
 	for action in pad_buttons:
 		var pe := InputEventJoypadButton.new(); pe.button_index = pad_buttons[action]
 		InputMap.action_add_event(action, pe)
@@ -717,11 +762,12 @@ func _build_world() -> void:
 
 	body = Node3D.new(); add_child(body); _build_box()     # replaced by the car's model in _load_body
 
-	# skid marks: a ring buffer of strip pieces for every car (skid_marks.gd)
+	# skid marks: a ring of continuous strips for every car (skid_marks.gd)
 	skids = SkidMarks.new(); add_child(skids)
 	# particle effects of every car (particles.gd; panel "Particle effects", --noparticles = off)
 	fx = CarParticles.new(); fx.name = "particles"; add_child(fx)
 	fx.set_enabled(not "--noparticles" in OS.get_cmdline_user_args())
+	fx.sun = sun; fx.env = env                     # the puffs are lit by the scene's sun and ambient (fx/puff.gdshader)
 
 	cam = Camera3D.new(); cam.fov = OLD_CAM_FOV; cam.far = 3000; add_child(cam)
 	cam.cull_mask &= ~Cockpit.PROBE_LAYERS        # the cockpit light probe is seen by its own camera only
@@ -896,8 +942,8 @@ func _load_track(i: int) -> void:
 	if cockpit != null: cockpit.reset_light()           # the cockpit light takes the new scene at once
 	var vdir := "%s/%s/var/%s" % [TRACK_DIR, road.track_name, variant] if road != null and variant != "" else ""
 	flat_root.visible = road == null
-	skids.clear()
-	fx.load_track(null, null)
+	skids.set_road(road)                     # every mark gone; the marks lie on this road's planes
+	fx.load_track(null)
 	if road != null:
 		track_root = Node3D.new(); add_child(track_root)
 		var model := _load_glb("%s/%s/%s.glb" % [TRACK_DIR, road.track_name, road.track_name])
@@ -910,7 +956,7 @@ func _load_track(i: int) -> void:
 			track_mat.apply_to(model, road.track_name, variant)
 			track_root.add_child(model)
 			_collect_props(model)
-			fx.load_track(road, model)          # dust colour, snow shoulders (the glb's terrain strips)
+			fx.load_track(road)                 # dust colour, the drawn terrain (TrackSurfaces: height, snow)
 			track_overlaps.load_track(model, road, "%s/%s/%s_overlaps.json" % [TRACK_DIR, road.track_name, road.track_name])
 			var anim := "%s/%s_anim.json" % [vdir, road.track_name]
 			if vdir == "" or not FileAccess.file_exists(anim): anim = "%s/%s/%s_anim.json" % [TRACK_DIR, road.track_name, road.track_name]
@@ -1339,6 +1385,12 @@ func _build_cockpit() -> void:
 	cockpit = Cockpit.new(); cockpit.visible = false; cl.add_child(cockpit)
 	game_hud = GameHud.new(); cl.add_child(game_hud)     # over the dashboard
 	game_hud.cockpit = cockpit; cockpit.map_on = game_hud.map_on   # the map in the cockpit view (M), gear lever
+	pause_box = Control.new(); pause_box.name = "pause_box"; pause_box.visible = false   # over the HUD (also with F8 off)
+	pause_box.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT); pause_box.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	pause_box.texture_filter = GameHud.ART_FILTER
+	pause_box.draw.connect(func() -> void: game_hud.draw_pause(pause_box))   # drawn natively (hud.gd)
+	pause_box.resized.connect(pause_box.queue_redraw)
+	cl.add_child(pause_box)
 	mirror_vp = SubViewport.new(); mirror_vp.size = Vector2i(8, 8)
 	mirror_vp.render_target_update_mode = SubViewport.UPDATE_DISABLED
 	add_child(mirror_vp)
@@ -1483,8 +1535,8 @@ func _build_ui() -> void:
 	anim.button_pressed = animated_props
 	anim.toggled.connect(set_animated_props)
 	sec_scene.add_child(anim)
-	# Reloaded: tyre smoke, dust / stones on the shoulder, snow spray (particles.gd); --noparticles = off
-	var pfx := CheckBox.new(); pfx.text = "Particle effects (tyre smoke, dust, snow)"; pfx.focus_mode = Control.FOCUS_NONE
+	# Reloaded: tyre smoke, dust / stones on the shoulder, snow grains (particles.gd); --noparticles = off
+	var pfx := CheckBox.new(); pfx.text = "Particle effects (tyre smoke, dust, snow, crash smoke)"; pfx.focus_mode = Control.FOCUS_NONE
 	pfx.button_pressed = fx.enabled
 	pfx.toggled.connect(fx.set_enabled)
 	sec_scene.add_child(pfx)
@@ -2070,8 +2122,10 @@ func _input_axis() -> Array:
 		thr = 1.0 if go >= 0 and (go < 60 or shot_go > 0) and not shot_stand and not shot_brake else 0.0; st = shot_steer; steer_pad = false; pedal_pad = false
 		if go < 0: brk = 1.0
 		if shot_brake and shot_released < 0: brk = 1.0
+		if shot_launch >= 0: thr = 1.0; brk = 0.0
+		if shot_steer_ticks >= 0 and car.race_tick > shot_steer_ticks: st = 0.0
 	elif shot_frames >= 0:   # scripted run for the screenshot: accelerate, then turn
-		thr = 1.0; st = 0.6 if shot_frames > 240 else 0.0; steer_pad = false; pedal_pad = false
+		thr = 1.0; st = 0.6 if shot_frames > 240 and shot_launch < 0 else 0.0; steer_pad = false; pedal_pad = false
 	car.steer_analog = steer_pad; car.pedal_analog = pedal_pad
 	return [thr, brk, st]
 
@@ -2118,10 +2172,12 @@ func _simulate(dt: float) -> void:
 	car.nitro_keys = Input.is_physical_key_pressed(KEY_N) and Input.is_physical_key_pressed(KEY_SHIFT)
 	if Input.is_action_just_pressed("gearbox"): gearbox_check.button_pressed = not car.auto_shift   # calls set_automatic
 	car.handbrake = Input.is_action_pressed("handbrake")     # the race take-over (race_end.gd) overrides it per tick
+	if shot_handbrake >= 0 and shot_frames >= 0: car.handbrake = car.race_tick <= shot_handbrake   # --handbrake
 	var i := _input_axis()
 	snd.horn = Input.is_action_pressed("horn")
 	# shift key held (the car acts on a new press, 0x48714): 1 = down (Z), 2 = up (A)
 	var shift := 2 if Input.is_action_pressed("shift_up") else (1 if Input.is_action_pressed("shift_down") else 0)
+	if shot_launch >= 0 and car.race_tick >= shot_launch and car.race_tick < shot_launch + 4: shift = 2   # --launch
 	var resets := race_end.void_resets
 	if Input.is_action_just_pressed("mark"): drivelog_mark()
 	drivelog_in = [i[0], i[1], i[2], shift]
@@ -2251,6 +2307,7 @@ func _set_race_sim(on: bool) -> void:
 
 ## Starts (on: back to the start with the countdown) or ends the race simulation; keeps "Cancel Race" in sync.
 func set_race(on: bool) -> void:
+	set_paused(false)                                # a new race or Cancel Race ends the pause
 	_drivelog_end("race_on" if on else "race_off")   # on: a new race (_reset), off: free driving, nothing recorded
 	race_on = on; _set_race_sim(on)
 	if not on and results != null: results.close()
@@ -2270,6 +2327,7 @@ func _reset(player_only := false) -> void:
 		drivelog_race.fin = false
 		_drivelog_flush()
 		if not player_only: _drivelog_end("reset")   # the race starts anew: a new file from it (_simulate)
+	if not player_only: set_paused(false)   # a new race (the race start, a new track, the race simulation switched)
 	race_end.reset(car); car.reset(); _player_grid(); skids.end(SKID_KEY); cam_heading = car.heading; cam_seg = car.segment; cam_shake = 0.0   # 0x2f23e
 	crash_cam.reset(car, mini(cam_mode, CAM_COCKPIT_FALLBACK))   # 0x635c8: timer 0
 	if car_mesh != null: car_mesh.reset_suspension()
@@ -2283,6 +2341,7 @@ func _reset(player_only := false) -> void:
 	else:
 		race.reset_car(car)            # his lap count starts again (finished stays finished)
 	if car_lights != null: car_lights.auto_reset()   # headlights Auto: from the start node at once
+	listen_snap = true             # the listener without an ease, its Doppler velocity anew (_place_listener)
 
 ## Orientation of the car body: heading, tilted onto the road plane (`up`).
 func _body_basis(h: float, up: Vector3) -> Basis:
@@ -2290,10 +2349,33 @@ func _body_basis(h: float, up: Vector3) -> Basis:
 	fwd = (fwd - up * fwd.dot(up)).normalized()
 	return Basis(up.cross(fwd), up, fwd)
 
+## The pause (the game's P, pad Start; Reloaded's own state, not get_tree().paused, which would stop this script and the
+## panels): no physics tick of any car (_simulate skipped: no AI, collisions, race clock, countdown, standings, drive
+## log lines, rumble, driving keys) and nothing that runs on the frame time (`fdt` 0: camera easing, HUD clock, light
+## fades, lighthouse; the car meshes, skid marks and particles are not stepped). car._acc gathers nothing meanwhile, so
+## the resume has no catch-up. The panels, F3 / F4 / F8 / M and C go on.
+func set_paused(on: bool) -> void:
+	if on and (loading.active or results.visible): return     # no pause during a load or over the results table
+	if on == paused: return
+	paused = on
+	snd.set_paused(on)                       # every voice held where it is (CarSound.set_paused), the SFX bus muted
+	for o: Opponent in opponents:
+		if o.sound != null: o.sound.set_paused(on)
+	traffic.set_paused(on)                  # its honks held too
+	SoundBuses.set_paused(on)
+	fx.set_frozen(on)                        # the particles in the air stand
+	skids.set_process(not on)                # the skid marks' fade clock stands
+	if on: rumble.stop()
+	pause_box.visible = on
+
 func _process(dt: float) -> void:
-	_simulate(dt)
-	for o: Opponent in opponents: o.place(dt)    # ticked in _simulate (lockstep); without a road nothing
-	traffic.place(car._acc)                      # the traffic's models (between ticks) and its honks
+	if Input.is_action_just_pressed("pause"): set_paused(not paused)
+	if shot_pause >= 0 and shot_frames == shot_pause: set_paused(true)   # --pauseat
+	var fdt := 0.0 if paused else dt          # the frame time of what freezes with the pause
+	if not paused:
+		_simulate(dt)
+		for o: Opponent in opponents: o.place(dt)    # ticked in _simulate (lockstep); without a road nothing
+		traffic.place(car._acc)                      # the traffic's models (between ticks) and its honks
 	ai_lines.update(_opponents())
 	if ai_legend.visible:      # right of the tachometer (about 310 px wide at HUD scale 1 on 900 px of height)
 		ai_legend.offset_left = 16.0 + 310.0 * game_hud.element_scale * get_viewport().get_visible_rect().size.y / 900.0
@@ -2309,33 +2391,38 @@ func _process(dt: float) -> void:
 	body.position = Vector3(rp.x, car.render_height(), rp.y)
 	if road != null: body.basis = car.render_basis(rh)     # height, pitch and roll of the car (0x38808)
 	else: body.basis = _body_basis(rh, Vector3.UP)
-	skids.draw(SKID_KEY, body.transform, car_mesh, car.skid_f, car.skid_r)   # after the body is placed
-	fx.draw(SKID_KEY, body.transform, car_mesh, car, road)
+	if not paused:
+		skids.draw(SKID_KEY, body.transform, car_mesh, car.skid_f, car.skid_r, car.slide_f, car.slide_r,
+				car.segment if road != null else -1)   # after the body is placed; the look is per wheel
+		fx.draw(SKID_KEY, body.transform, car_mesh, car, road)
 	if road != null and road.knocked != prop_drawn: _draw_props()
 	_animate_props()
-	_update_camera(dt, rh)
+	_update_camera(fdt, rh)
+	if trail_cam > 0.0 and not paused: _trail_camera(dt)
 	if traffic.active: traffic.cam_eye = cam.global_position   # one more eye of the traffic's "in view" (the start camera ...)
-	_place_listener(dt)
+	_place_listener(fdt)
 	track_overlaps.update(cam_seg)                        # after the camera: main view, mirror, look back
 	scene_light.sun_softness()                              # after the camera (SceneLight.SUN_SOFT_REF_M)
 	game_hud.map_cars = [{"car": car, "slot": 0}]           # the map's cars by race slot (hud.gd)
 	for k in opponents.size():                              # car k + 1 of the race: map slot k + 1
 		if (opponents[k] as Opponent).road != null: game_hud.map_cars.append({"car": opponents[k].car, "slot": k + 1})
-	game_hud.step(dt, car, road, not cockpit.visible)       # tachometer outside the cockpit view; map board / dashboard
+	game_hud.step(fdt, car, road, not cockpit.visible)      # tachometer outside the cockpit view; map board / dashboard
 	if race_on and not results_shown and race.finished(car):  # the player's finish: the results table (results.gd)
+		set_paused(false)
 		results.track_title = road.track_name if road != null else ""
 		results.open(); results_shown = true
 	_place_panels()                                         # below the HUD's bar (start lights, F8)
-	_tunnel_light(dt)
-	if lighthouse != null: lighthouse.update(dt, scene_light.haze_now)   # after the fog's place (_tunnel_light)
-	if car_mesh != null: car_mesh.update(car, dt)      # lean, suspension, wheels, brake lights
+	_tunnel_light(fdt)
+	if lighthouse != null: lighthouse.update(fdt, scene_light.haze_now)   # after the fog's place (_tunnel_light)
+	if paused: pass                                    # paused: the body as it was
+	elif car_mesh != null: car_mesh.update(car, dt)    # lean, suspension, wheels, brake lights
 	else:
 		for w in body.get_children():
 			if w.name.begins_with("wheel_f"): w.rotation.y = deg_to_rad(car.steer_eff * 360.0 / 256.0)
-	_car_lights(dt)
+	_car_lights(fdt)
 	var d := car.dbg
 	var gname := "%s (%s; A/Z shift, T)" % [car.gear_name(), "auto" if car.auto_shift else "manual"]
-	hud.text = "%s   %3d km/h   Gear %s   %5d rpm%s\nSlip angle F %5.1f°  R %5.1f°   Grip usage F %3d%%  R %3d%%\nGrip limit F %4.1f  R %4.1f m/s²   Long. %5.1f  Lat. %5.1f m/s²   Yaw %5.1f°/s\nSteering %s %5.1f  effective %5.1f (1/256 circle)%s%s\n%s\nArrows · R = reset · H = horn · C = view · B = look back · L = flash · F1 = settings · F2 = physics · F3 = this text / FPS graph · F4 = track map · F8 = HUD · M = map · W = drive log · Q = log marker · gamepad" % [
+	hud.text = "%s   %3d km/h   Gear %s   %5d rpm%s\nSlip angle F %5.1f°  R %5.1f°   Grip usage F %3d%%  R %3d%%\nGrip limit F %4.1f  R %4.1f m/s²   Long. %5.1f  Lat. %5.1f m/s²   Yaw %5.1f°/s\nSteering %s %5.1f  effective %5.1f (1/256 circle)%s%s\n%s\nArrows · R = reset · H = horn · C = view · B = look back · L = flash · F1 = settings · F2 = physics · F3 = this text / FPS graph · F4 = track map · F8 = HUD · M = map · P = pause · W = drive log · Q = log marker · gamepad" % [
 		car.car_name, int(car.v_long * 3.6), gname, int(car.rpm), "  [Rally]" if car.mode_m else "",
 		d.get("slip_f", 0.0), d.get("slip_r", 0.0), int(d.get("sat_f", 0.0) * 100), int(d.get("sat_r", 0.0) * 100),
 		d.get("lim_f", 0.0), d.get("lim_r", 0.0), d.get("ax", 0.0), d.get("ay", 0.0), rad_to_deg(car.yaw_rate),
@@ -2367,13 +2454,65 @@ func _process(dt: float) -> void:
 		if shot_when != "": due = (shot_frames > 240 and _traffic_shot_due()) or shot_frames == 30000
 		if shot_air > 0: due = car.air_ticks >= shot_air or shot_frames == 600
 		elif shot_air < 0: due = car.air_ticks < 0 or shot_frames == 600
+		if shot_clip >= 0: due = shot_frames >= shot_clip
+		if bench_ticks.y >= 0:
+			var st_ := fx.stat_take()
+			var vp := get_viewport().get_viewport_rid()
+			due = car.race_tick >= bench_ticks.y
+			if car.race_tick >= bench_ticks.x:
+				bench.append([dt * 1000.0, st_.x, st_.y, RenderingServer.viewport_get_measured_render_time_cpu(vp),
+						RenderingServer.viewport_get_measured_render_time_gpu(vp), fx._smoking])
+			if due: _bench_report()
+		if "--fxlog" in OS.get_cmdline_user_args() and shot_frames % 10 == 0:   # particle sources per 10 frames (debug)
+			var fl: Dictionary = fx.last.get(SKID_KEY, {})
+			var ht: Array = fx.heats[SKID_KEY].axle if fx.heats.has(SKID_KEY) else [0.0, 0.0]
+			print("fx f%d t%d %.0f km/h gear %d rpm %d spin %s lock %s%s rear %.0f deg | power f %.0f r %.0f W/kg heat f %.2f r %.2f lim %.1f %.1f | smoke %.2f dust %.2f snow %.2f crash %.0f | %s" % [
+				shot_frames, car.race_tick, car.vel.length() * 3.6, car.gear, int(car.rpm), car.wheelspin, car.locked_f,
+				car.locked_r, SmokeSource.rear_slip_deg(car), SmokeSource.axle_power(car, true), SmokeSource.axle_power(car, false),
+				ht[0], ht[1], car.lim_front, car.lim_rear, fl.get("smoke", 0.0), fl.get("dust", 0.0), fl.get("snow", 0.0),
+				fl.get("crash", 0.0), fx.emitted(SKID_KEY)])
 		if due:
 			if fps_acc.y > 0.0 and "--print-fps" in OS.get_cmdline_user_args():
 				print("FPS %.1f (%.2f ms, %d frames)" % [fps_acc.y / fps_acc.x, 1000.0 * fps_acc.x / fps_acc.y, int(fps_acc.y)])
 			for a in OS.get_cmdline_user_args():
-				if a.begins_with("--shot="):
+				if a.begins_with("--shot=") and DisplayServer.get_name() != "headless":
 					get_viewport().get_texture().get_image().save_png(a.substr(7))
 			get_tree().quit()
+
+## --fxbench: mean, 99th percentile and worst of the frame time, the particle step's CPU time, the puffs per frame and
+## the viewport's render CPU / GPU time over the recorded frames, plus a series per 30 frames.
+func _bench_report() -> void:
+	if bench.is_empty(): return
+	var names := ["frame ms", "fx cpu us", "puffs", "render cpu ms", "render gpu ms", "smoking cars"]
+	print("FXBENCH %d frames (physics ticks %d ... %d), particles %s" % [bench.size(), bench_ticks.x, bench_ticks.y,
+			"on" if fx.enabled else "off"])
+	for i in names.size():
+		var v: Array = []
+		for b in bench: v.append(float(b[i]))
+		v.sort()
+		var m := 0.0
+		for x in v: m += x
+		print("FXBENCH %-14s mean %8.2f  p50 %8.2f  p99 %8.2f  max %8.2f" % [names[i], m / v.size(), v[v.size() / 2],
+				v[mini(v.size() - 1, int(v.size() * 0.99))], v[-1]])
+	var line := "FXBENCH series (30-frame means: frame ms / puffs / gpu ms):"
+	for k in range(0, bench.size(), 30):
+		var a := Vector3.ZERO; var n := 0
+		for b in bench.slice(k, k + 30): a += Vector3(b[0], b[2], b[4]); n += 1
+		line += " %.1f/%d/%.1f" % [a.x / n, int(a.y / n), a.z / n]
+	print(line)
+
+## --trailcam: the camera where a follower's far chase camera would be, driving the player's drawn path trail_cam s
+## later (the player's body pose of then, the mode 3 offset turned by its heading, looking along it). Before the
+## history is long enough: the oldest pose.
+func _trail_camera(dt: float) -> void:
+	trail_hist.append(body.transform)
+	var n := maxi(int(round(trail_cam / maxf(dt, 1e-3))), 1)
+	if trail_hist.size() > n + 1: trail_hist = trail_hist.slice(trail_hist.size() - n - 1)
+	var t: Transform3D = trail_hist[0]
+	var f := t.basis.z; f.y = 0.0; f = f.normalized()
+	var off: Vector3 = GAME_CAMS[3][1]
+	cam.position = t.origin + f * off.z + Vector3(0, off.y, 0)
+	cam.basis = Basis.looking_at(f, Vector3.UP)
 
 ## Camera of the selected view: the game's modes 0 ... 3 as read from the EXE (0x136b0; see the consts at the
 ## top and toolkit/docs/EXE.md "Camera" / "Cockpit view"), or the old Reloaded camera. Also what goes with the view:
@@ -2403,7 +2542,7 @@ func _update_camera(dt: float, rh: float) -> void:
 	# Reloaded: look back (LOOK_BACK_TIME): the bumper camera for the views from the seat, else the chase turn;
 	# never in the crash's mode 13; in the move back into the seat (10, 11) only without the classic camera
 	if seat and not crash_cam.classic: chase = true
-	var back := look_back_on and (Input.is_action_pressed("look_back") or look_back_hold)
+	var back := look_back_on and (Input.is_action_pressed("look_back") and not paused or look_back_hold)
 	var bumper := back and inside
 	look_back_t = move_toward(look_back_t, 1.0 if back and chase else 0.0, dt / LOOK_BACK_TIME)
 	var look := PI * smoothstep(0.0, 1.0, look_back_t)
@@ -2443,7 +2582,7 @@ func _update_camera(dt: float, rh: float) -> void:
 		# the view angles get offsets the position does not (camera +0x5c / +0x64, 0x1378c ... 0x137ee):
 		# pitch + lean +0x369 + shake [0x4ba20] - body shake, roll + lean +0x365 / 2 - body shake. Game angles
 		# are the negated Reloaded ones, the body shake (car.shake_*) is already in Reloaded radians.
-		if mode == CAM_COCKPIT: cam_shake = _cockpit_shake()
+		if mode == CAM_COCKPIT and not paused: cam_shake = _cockpit_shake()   # the pause holds the picture
 		var u := CarModel.ANGLE_UNIT
 		var lean := car.render_lean(); var shake := car.render_shake()
 		var dp := -(lean.x / 65536.0 + cam_shake) * u - shake.x
@@ -2530,19 +2669,40 @@ func listener_head() -> Vector3:
 ## The listener after the camera (docs/SOUND.md "Listener"): in the views from the seat the camera itself, else the
 ## driver's head on the drawn body with the camera's orientation (left / right as in the picture, also looking back);
 ## the player's own voices follow with listener - camera. The outside views make the other cars quieter by as much as
-## the own engine (CarSound.view_db, eased so a view switch does not click).
+## the own engine (CarSound.view_db, eased so a view switch does not click). Then the opponents' level budget
+## (CarSound.field_db).
+## The listener's position eases over LISTENER_EASE_S (smoothstep, in the body's frame: the car moves up to 80 m/s)
+## whenever its target there jumps by more than LISTENER_JUMP_M in one frame (any view switch: camera <-> head, cockpit
+## <-> in-car centre); otherwise it is the target exactly. At start-up and after _reset it is set at once and its Doppler velocity
+## tracking starts anew there (a teleport is no movement).
 func _place_listener(dt: float) -> void:
 	var c := cam.global_transform
 	var bt := body.global_transform
 	var head := bt * listener_head()
-	var at := c.origin if listen_at_cam else head
+	var target := bt.affine_inverse() * (c.origin if listen_at_cam else head)
+	if listen_snap: listen_t = 1.0
+	elif target.distance_to(listen_last) > LISTENER_JUMP_M: listen_from = listen_local; listen_t = 0.0
+	listen_last = target
+	listen_t = minf(1.0, listen_t + dt / LISTENER_EASE_S)
+	listen_local = target if listen_t >= 1.0 else listen_from.lerp(target, smoothstep(0.0, 1.0, listen_t))
+	var at := bt * listen_local
 	listener.global_transform = Transform3D(c.basis.orthonormalized(), at)
+	if listen_snap:
+		listen_snap = false
+		listener.doppler_tracking = AudioListener3D.DOPPLER_TRACKING_DISABLED     # re-enabling resets the tracker
+		listener.doppler_tracking = AudioListener3D.DOPPLER_TRACKING_IDLE_STEP    # at the new place
 	snd.listen_shift = at - c.origin
-	var target := 0.0
+	var view_target := 0.0
 	if not listen_at_cam:
 		var eng := bt * snd.engine_on.player.position      # the own engine on the drawn car (seat_x is 0 here)
-		target = CarSound.view_target_db(eng.distance_to(c.origin), eng.distance_to(head))
-	CarSound.view_db = move_toward(CarSound.view_db, target, CarSound.VIEW_DB_RATE * dt)
+		view_target = CarSound.view_target_db(eng.distance_to(c.origin), eng.distance_to(head))
+	CarSound.view_db = move_toward(CarSound.view_db, view_target, CarSound.VIEW_DB_RATE * dt)
+	# the opponents' level budget (docs/SOUND.md "Headroom"): from their voices' levels of the last update (never
+	# including field_db itself), eased down fast and up slower; no opponents (or no sound): back to 0
+	var sounds: Array = []
+	for o: Opponent in opponents:
+		if is_instance_valid(o) and o.sound != null: sounds.append(o.sound)
+	CarSound.ease_field_db(CarSound.field_target_db(sounds), dt)
 
 ## Start camera of the race simulation (race_start.gd, the game's camera mode 8): from 38 m behind and 9 m up
 ## towards the driver's eye, then the selected view. Drawn like the chase views (view object fov 96).
@@ -2644,6 +2804,7 @@ func car_light_target() -> float:
 	return CarLights.target(scene_light.dark and road != null, car_lights.auto_amount if road != null else 0.0)
 
 func _car_lights(dt: float) -> void:
+	CarLights.haze = maxf(scene_light.haze_now, 0.0) if road != null else 0.0   # the fog cones (after _tunnel_light)
 	for o: Opponent in _opponents():
 		o.step_lights(dt, scene_light.dark and road != null, car_lights.scene_head, cam.global_position)
 	if car_mesh == null: return
@@ -3047,6 +3208,7 @@ static func _ev_s(s: String) -> String:
 
 func _exit_tree() -> void:
 	stop_drivelog(); rumble.stop()
+	if paused: SoundBuses.set_paused(false)   # static: the next main.gd (checks) starts unmuted
 
 func _notification(what: int) -> void:
 	if what == NOTIFICATION_WM_CLOSE_REQUEST: stop_drivelog()

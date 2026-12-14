@@ -48,6 +48,7 @@ panel rows) is `scene_light.gd` (`SceneLight`, main.gd `scene_light`), the track
    ▼
  car lights      car_lights.gd (section 1.8): on in dark scenes (LIGHT_SCENE "dark") and in tunnels (Auto: 0.5 s in / 0.5 s out)
    │  2 SpotLight3D headlights (low-beam projector, shadows of the car layer and HEAD_SHADOW_LAYER), lens glow,
+   │  glare quads and fog cones (additive, per view; GLARE_LAYER),
    │  tail / brake glow (LAMP_GLSL in car_mesh.gd, emission), red SpotLight3D on the road behind the car
    ▼
  shadows         the sun: track, props via sun-facing copies, car
@@ -646,8 +647,9 @@ the tunnel modes. The camera and the tunnel amount play no part (the car's tunne
 TR3 (misty dusk), TR4 (night), TR7 (stormy foundry), and every texture variant T `"<T>/T"` (evenings, overcast). R
 and the standard textures of the other tracks are day. `amount` and the brake state fade over `FADE_TIME` (0.12 s)
 on top. Check: `verify/head_auto.gd`.
-**Per scene:** the `LIGHT_SCENE` field `"head"` (default 1) scales the beams and the lens glow (`CarLights.scene_head`,
-set by `SceneLight.apply`, × "Headlight strength"); every T variant has 0.5 (dusk / overcast: the full beams
+**Per scene:** the `LIGHT_SCENE` field `"head"` (default 1) scales the beams, the lens glow, the glare and the fog
+cones (`CarLights.scene_head`, set by `SceneLight.apply`; × "Headlight strength" for the beams, × "Headlight glare" /
+"Beam in fog" for the rest); every T variant has 0.5 (dusk / overcast: the full beams
 killed the mood), the night tracks TR3, TR4, TR7 keep 1. Tail and brake glow and the red road light are not scaled.
 
 **Other cars** (2026-12-09): the AI opponent (`opponent.gd`) owns its own `CarLights` (child `lights`, rebuilt in
@@ -740,11 +742,74 @@ atlas. The rear light casts no shadow.
 the unlit one): tail lamps = the texels of the brake-lights mask (`tail_tex`) × the lit tail colour (`tail_on`) ×
 `tail_glow`; headlight lenses = texels of the lamp's material class (`head_cls`) within the radius `r` of the lamp
 position (mirrored with |x|) × `LENS_COLOR` × `head_glow` (soft edge from 0.6 r, × 0.6 + 0.4 × texel luminance).
-`CarLights.step` sets: lens = `LENS_GLOW` (4.0) × "Headlight strength" × amount; tail = `TAIL_GLOW` (1.8) × "Tail light
+`CarLights.step` sets: lens = `LENS_GLOW` (2.0; 4.0 × "Headlight strength" until 2026-12-13) × "Headlight glare" ×
+scene_head × amount; tail = `TAIL_GLOW` (1.8) × "Tail light
 glow" × amount × (1 - brake) + `BRAKE_GLOW` (3.5, 4.5 until 2026-12-06) × "Brake light glow" × brake. The bloom threshold is 1.3
-(smoothstep to 3.3): tail lights bloom weakly, brake lights clearly, on every track by day too. The lens glow is part
+(smoothstep to 3.3): tail lights bloom weakly, brake lights clearly, on every track by day too. The lens was coupled to
+"Headlight strength" until 2026-12-13: at the default 0.15 it got 0.6, below the threshold, so a lit lamp seen from
+the front was a flat texture; now the lens is lit at about the threshold (2.0 × 0.6 ... 1 by the texel) and the
+glare below carries the brightness. The lens glow is part
 of the body, so it vanishes with the body in the cockpit and in-car views: nothing glares into the cockpit camera;
 the beams themselves stay (they are not under the body).
+
+**Glare** (2026-12-13, `GLARE_SHADER`; the player's car and every opponent): one additive quad per head lamp (`glare`,
+children of the rig at the lens + `GLARE_AHEAD` 3 cm, the rig's +z = the lamp's axis), unshaded, `blend_add`,
+`depth_test_disabled`, `fog_disabled`, no shadows, render layer `GLARE_LAYER` (16: the cockpit light probe and the
+car's "Reflect scenery" probe skip it). The vertex shader places it per view at the lens (camera-facing, so the
+mirror's SubViewport gets its own result) and computes, with c = the lens in view space, θ = the angle between the
+lamp's axis and the lens -> camera line, mpp = metres per pixel at the lens' depth:
+
+    lobe   = (exp(-(θ / GLARE_DEG)²) + GLARE_WIDE) × (1 - smoothstep(GLARE_WIDE_DEG.x, .y, θ))   (0 from behind)
+    rc     = max(GLARE_CORE_R, GLARE_CORE_PX × mpp)          core radius (gaussian)
+    rh     = max(GLARE_HALO_R × (1 + GLARE_HAZE_WIDE × fog_sat(haze)), GLARE_HALO_PX × mpp)   halo radius (exp)
+    far    = clamp(sqrt(GLARE_CORE_R / rc), GLARE_FAR_MIN, 1)   far cars: drawn bigger than they are, a bit dimmer
+    k      = lobe × far × exp(-GLARE_HAZE × haze × |c|)
+    pixel  = HEAD_COLOR × k × glare_e × (GLARE_CORE × exp(-r² / rc²) + GLARE_HALO × exp(-r / rh)) × vis
+    glare_e = "Headlight glare" × scene_head × amount   (0 while the body is hidden: the views from the seat)
+
+So the core (6, far above the bloom threshold) blooms, the halo (0.3) is a soft fringe of a few decimetres; a car
+100 ... 300 m away still shows a point of at least `GLARE_CORE_PX` / `GLARE_HALO_PX` pixels (minus the haze), from the
+side the glare falls off over 30 ... 55° to a dim rest that ends at 88°. **Occlusion** (`vis`): a depth test would
+clip the quad (bigger than the lens) on the own bumper and the road, so it has none; instead the fragment shader
+reads the depth texture at the lens' screen position (5 taps `GLARE_TAP_PX` apart) and compares the scene's depth
+with the lens' own: a tap counts as hidden where the scene is more than `GLARE_OCC_TOL` + `GLARE_OCC_REL` × depth
+nearer, softly over as much again; vis = the mean. The lens itself (the body's surface at the lamp) stays within the
+tolerance, walls, other cars and crests hide it, softly at their edges. The depth texture is per viewport, so the
+mirror works the same way. Transparent things that write no depth (smoke, skid marks) do not hide it.
+
+**Beam in fog** (2026-12-13, `CONE_SHADER`): one additive cone per head lamp (`cone`, `cone_mesh()`: a 16-sided hull
+along +z from the lens, `BEAM_LEN` 16 m, radius `BEAM_R0` 0.1 ... `BEAM_R1` 2.6 m (half angle about 9°, a low beam's
+spread; 0.12 ... 1.3 m until the owner's check 2026-12-13), tilted `BEAM_TILT_DEG` 5° down like a low beam (was 2°: did
+not read as lowered; the axis meets the road about 7 m ahead), `blend_add`, `depth_draw_never`, `depth_test_disabled`,
+same layer. The fragment shader works like the lighthouse beam
+(1.10): from the view ray's closest approach to the axis (axis from the node's `MODEL_MATRIX`), the radial profile
+(1 - q²)² (q = distance to the axis / the radius there; soft to the rim; front and back face each add half, both
+always drawn), along
+the beam (1 - a)² / (1 + `BEAM_FALL` × a) (a = 0 at the lens ... 1 at the end: brightest at the lamp, the light
+spreading over a growing cross-section; the start ramps in over 0.4 % = 6 cm), a forward-scatter phase mix(`BEAM_BACK`, 1, smoothstep(-0.9, 0.2, cos))
+(cos between the beam and the direction towards the camera: 1 from the side on and from the front, `BEAM_BACK` 0.08
+looking along the beam from behind, i.e. the chase view), a near fade smoothstep(`BEAM_NEAR`) (2 ... 8 m from the
+camera: the look-back camera stands in the shaft), the scene cut and the haze's own fade exp(-haze × distance).
+**Scene cut:** the ray crosses the cone over its chord tr ± hc (tr = the ray distance of its closest approach to the
+axis, hc = sqrt((R² - dist²) / (1 - b²)), R the radius there, b = cos(ray, axis)); the scene's depth at the pixel is
+turned into a ray distance t_scene (view depth / cos(ray, view axis)), and the cone counts × clamp((t_scene - (tr -
+hc)) / max(2 hc, `BEAM_SOFT` 0.6 m), 0, 1): the share of the lit chord in front of the scene. So the road, walls and
+cars cut it softly (no hard line where the beam meets the road), and the car's own body just behind the lens leaves
+the start of the shaft alone. Until 2026-12-13 the fade compared the scene with the hull's front face (as the
+lighthouse beam does): at the lamp the own body sits right behind the hull, so the first metre of the shaft faded
+away and the beam began some way in front of the lamp (the owner's check of the first screenshots). Energy:
+
+    cone_e   = BEAM_FOG (0.4) × "Beam in fog" × fog_sat(haze) × scene_head × amount × cone_lod
+    fog_sat  = 1 - exp(-(haze / BEAM_FOG_REF)^BEAM_FOG_POW)      (REF 0.004, POW 1.5)
+             = 0.06 at the default track haze 0.0006, 0.39 at TR4's 0.0025, 0.56 in CL3's forest (0.0035),
+               0.63 at TR3's 0.004, 0.98 in TR3's valley zone (0.010); 0 without haze (AL1, CY1, TR2 ...)
+
+`haze` = `CarLights.haze`, set by `main._car_lights` every frame from `SceneLight.haze_now` (the density the depth fog
+has at the camera's place: the track haze with its `fog_zones`, × "Haze"; 0 on the test ground), one value for every
+car. Other cars' cones fade out between `BEAM_LOD` 60 and 90 m from the camera (`beam_fog_lod`, called by
+`Opponent.step_lights`; `cone_lod`), where they are a few pixels. The cones stay in the views from the seat (the
+camera is behind the lamps: the from-behind phase and the near fade keep them a faint hint). The volumetric fog's
+scattering of the spots (`HEAD_VOL_FOG` 0.15, TR3 only) is unchanged and adds to it there.
 
 **Third brake lights** (2026-12-06): the export has one palette index (254) for every brake texel, and in the game
 all of them light only when braking. Reloaded's tail lights would light the whole mask, so the high spoiler / rear
@@ -770,9 +835,14 @@ headlight spots.
 {pos = left lamp (x > 0) in metres in the car frame (y up, z forward), r = lens radius, cls = the material class the
 lens glows on, rule, how = auto / override} and `tail` {pos, rule tail_mask, how auto}, plus a `note`.
 `verify/car_lights.gd` measures them from the high body model and the material map: auto = the texels of class
-`light` in the front 0.6 m (centroid of the left half, r = their spread); override = a class or a UV rectangle of a
-texture chosen by hand where the "light" texels are not the headlamps (pop-up cars, chrome reflectors), with the
-reason in `note`; tail = the brake-lights mask's texels. Table: GRAPHICS.md "Car lights". `--write` regenerates the
+`light` in the front 0.6 m (centroid of the left half, r = their spread, clamped to 0.05 ... 0.3); override = a rule
+chosen by hand where the plain "light" texels are not the headlamps (pop-up cars, lamps of another class, markers
+and indicators nearby), with the reason in `note`: `{"class": c}` (another class), optionally narrowed by
+`"texture": key` (only the texels of that texture, e.g. "frnt", "topv") and `"rect": [x0, y0, x1, y1]` (a texel box in
+it, inclusive, as in `brake_only`), or `{"uv": [key, u, v], "r": r}` (one texel of a texture, the lamp painted there,
+radius by hand). The runtime knows only pos, r and cls: every texel of class cls within r glows, whatever its texture,
+so a texture / rect also serves to keep r short of other texels of that class (the TSUPRA's bumper indicators); tail =
+the brake-lights mask's texels. Table: GRAPHICS.md "Car lights". `--write` regenerates the
 file, without it the verify compares (1 cm) and checks symmetry, front / rear quarter and bounds.
 
 ### 1.9 Cockpit light (cockpit.gd, 2026-12-09; measured since 2026-12-10)
@@ -1094,8 +1164,21 @@ Values per track: section 3.3.
 | Auto fade | `HEAD_AUTO_FADE_S` | 0.2 s | 0 ... 1 | Auto's switch fades over this (`FADE_TIME` 0.12 s on top) | - | constant | `verify/head_auto.gd` |
 | Auto teleport jump | `HEAD_AUTO_JUMP` | 8 nodes | - | a larger jump of the car's node between two frames resets Auto (taken from the node at once) | track load, reset and `_start_at` reset it anyway | constant | `verify/head_auto.gd` (teleport) |
 | Dark scene | `LIGHT_SCENE` field `"dark"` | TR3, TR4, TR7, every `"<T>/T"` | bool | Auto switches the lights on for the whole track | - | edit the table | `verify/car_lights.gd` section 2 (all tracks and variants) |
-| Scene headlight factor | `LIGHT_SCENE` field `"head"` -> `CarLights.scene_head` (`SceneLight.apply`) | 1.0; 0.5 on every `"<T>/T"` | ≥ 0 | × the beams' energy and the lens glow in this scene; not the tail / brake glow or the red road light | stacks with "Headlight strength" | edit the table | `verify/car_lights.gd` sections 2 (T 0.5, standard 1), 3 (halves beam and lens only), 4 (live value) |
-| "Headlight strength" | `CarLights.head_strength` | 0.15 (the owner, 2026-12-11; 0.25 from 2026-12-09, was 1.0) | 0 ... 2 | × beam energy and lens glow | - | panel, `--headlightstrength=<k>` | label |
+| Scene headlight factor | `LIGHT_SCENE` field `"head"` -> `CarLights.scene_head` (`SceneLight.apply`) | 1.0; 0.5 on every `"<T>/T"` | ≥ 0 | × the beams' energy, the lens glow, the glare and the fog cones in this scene; not the tail / brake glow or the red road light | stacks with "Headlight strength" | edit the table | `verify/car_lights.gd` sections 2 (T 0.5, standard 1), 3 (halves beam and lens only), 4 (live value) |
+| "Headlight strength" | `CarLights.head_strength` | 0.15 (the owner, 2026-12-11; 0.25 from 2026-12-09, was 1.0) | 0 ... 2 | × beam energy (the light on the road and the scenery; the lens glow until 2026-12-13) | - | panel, `--headlightstrength=<k>` | label |
+| "Headlight glare" | `CarLights.head_glare` | 1.0 (2026-12-13) | 0 ... 2 (step 0.05) | × the glare quads (core and halo) and the lens glow (1.8 "Glare") | × scene_head × amount; not with the body hidden (views from the seat) | panel, `--headlightglare=<k>` | `verify/car_lights.gd` section 3c, screenshot (look back, TR4) |
+| "Beam in fog" | `CarLights.beam_fog` | 1.0 (2026-12-13) | 0 ... 2 (step 0.05), 0 = off | × the fog cones (1.8 "Beam in fog") | × fog_sat(haze) × scene_head × amount; nothing without haze | panel, `--beamfog=<k>` | `verify/car_lights.gd` section 3c, screenshot (TR3 valley, `--cam=4 --pan=110`) |
+| Haze for the cones | `CarLights.haze` (static, `main._car_lights` from `SceneLight.haze_now`) | the depth fog's density at the camera | per m | drives fog_sat (cones, halo width) and the glare's haze fade | one value for every car (fog zones: the camera's place) | - | `verify/car_lights.gd` section 3c (set directly) |
+| Glare core / halo | `GLARE_CORE`, `GLARE_HALO`, `GLARE_CORE_R`, `GLARE_HALO_R`, `GLARE_AHEAD` | 6.0, 0.3, 0.07 m, 0.25 m, 0.03 m | core > 1.3 blooms | brightness and size of the hot core (gaussian) and the soft halo (exp) | the bloom spreads the core further (`GLOW_LEVELS`) | constant | screenshot |
+| Glare far size | `GLARE_CORE_PX`, `GLARE_HALO_PX`, `GLARE_FAR_MIN` | 1.5 px, 6 px, 0.45 | - | smallest drawn radii (far cars stay a clear point); energy × sqrt(true / drawn core size), at least `GLARE_FAR_MIN` | resolution dependent by design (pixels) | constant | screenshot with an opponent far ahead / behind |
+| Glare direction | `GLARE_DEG`, `GLARE_WIDE`, `GLARE_WIDE_DEG` | 30°, 0.1, (55°, 88°) | - | gaussian lobe around the lamp's axis plus a dim wide part, faded out between the two angles (nothing from behind) | - | constant | screenshot (`--pan`) |
+| Glare haze | `GLARE_HAZE`, `GLARE_HAZE_WIDE` | 1.0, 1.0 | - | × exp(-k × haze × distance); halo radius × (1 + wide × fog_sat) | - | constant | screenshot TR3 |
+| Glare occlusion | `GLARE_TAP_PX`, `GLARE_OCC_TOL`, `GLARE_OCC_REL` | 2 px, 0.25 m, 0.005 | - | 5 depth taps at the lens; hidden where the scene is more than TOL + REL × depth nearer, soft over as much again | too small: the own bumper / housing hides the lamp at an angle; too large: thin posts and car edges do not hide it | constant | screenshot (car behind a wall / another car) |
+| Fog cone shape | `BEAM_LEN`, `BEAM_R0`, `BEAM_R1`, `BEAM_TILT_DEG`, `BEAM_FALL`, `BEAM_SEGMENTS` | 16 m, 0.1 m, 2.6 m (was 1.3), 5° (was 2°), 8, 16 | - | the visible shaft: length, radius at the lens / end, aim down, fall along it | the road pattern (40° spread) is separate | constant | screenshot (`--cam=4 --pan=110`) |
+| Fog cone energy | `BEAM_FOG`, `BEAM_FOG_REF`, `BEAM_FOG_POW` | 0.4, 0.004 /m, 1.5 | - | energy at full fog saturation; fog_sat = 1 - exp(-(haze / REF)^POW) | track haze 0.0006: 0.06, TR4 0.39, CL3 forest 0.56, TR3 valley 0.98 | constant | `verify/car_lights.gd` section 3c (grows with haze) |
+| Fog cone view | `BEAM_BACK`, `BEAM_NEAR`, `BEAM_SOFT` | 0.08, (2, 8) m, 0.6 m | - | seen from behind × BACK (chase view: no wall of mist); fade near the camera; the scene cuts the lit chord softly over at least BEAM_SOFT | - | constant | screenshot (chase view TR3 valley) |
+| Other cars' fog cones | `BEAM_LOD` (`CarLights.beam_fog_lod`, called by `Opponent.step_lights`) | (60, 90) m | - | an opponent's cones fade out between these camera distances | the glare has no LOD | constant | - |
+| Glare layer | `GLARE_LAYER` (1 << 15, render layer 16) | - | - | glare and cones; skipped by the cockpit light probe (`PROBE_LAYERS` \| 1) and the car's "Reflect scenery" probe | the main camera and the mirror see it | constant | - |
 | "Headlight range" | `CarLights.head_range`, `HEAD_RANGE` / `_MIN` / `_MAX` | 65 m (the owner, 2026-12-11, was 60) | 30 ... 120 m (step 5) | `spot_range` (the pattern's falloff end) and the reach of the prop shadow copies | prop copies only within 20 nodes (90 ... 156 m) | panel, `--headlightrange=<m>` | label |
 | "Tail light glow" | `CarLights.tail_strength` | 1.7 (the owner, 2026-12-11; 2.0 from 2026-12-09, was 1.0) | 0 ... 2 | × `TAIL_GLOW` and `REAR_TAIL` | only while the lights are on | panel, `--tailglow=<k>` | `verify/car_lights.gd` section 3 |
 | "Brake light glow" | `CarLights.brake_strength` | 1.35 (was 1.0 until 2026-12-09) | 0 ... 2 | × `BRAKE_GLOW` and `REAR_BRAKE` | every track, day too | panel, `--brakeglow=<k>` | `verify/car_lights.gd` section 3 |
@@ -1109,7 +1192,7 @@ Values per track: section 3.3.
 | Beam shadows | `HEAD_SHADOW_BIAS`, `_NORMAL_BIAS`, `_BLUR`, `HEAD_SHADOW_LAYER` (1 << 18) | 0.03, 1.0, 1.0 | - | shadows of cars and props in the beams | the sun's caster mask excludes the layer; atlas budget 1.8 | constant | `verify/car_lights.gd -- --track=TR4` (section 4) |
 | Prop shadow copies | `PROP_SHADOWS`, `PROP_SHADOW_NODES` | 48, 20 | - | lamp-facing copies of one-plane bitmaps (the player's car only, `setup(..., prop_shadows)`) | cost: one more draw per copy in the two spot shadow maps | constant | `verify/car_lights.gd -- --track=<T>` |
 | Other cars' beam shadows | `OTHER_SHADOW_DIST`, `OTHER_SHADOW_FADE` (`CarLights.shadow_lod`, called by `Opponent.step_lights`) | 60 m, 15 m | 0 = never | an opponent's beams cast shadows only while its lamps are within this of the camera, faded out (`shadow_opacity`) over the last 15 m | performance: two spot shadow maps per near opponent; atlas budget 1.8 | constant | screenshot (opponent behind the player, TR4) |
-| Lens glow | `LENS_COLOR`, `LENS_GLOW` | (1, 0.95, 0.85), 4.0 | > 1.3 blooms | lit headlight lenses | × "Headlight strength" | constant | `verify/car_lights.gd` section 3 |
+| Lens glow | `LENS_COLOR`, `LENS_GLOW` | (1, 0.95, 0.85), 2.0 (4.0 × "Headlight strength" until 2026-12-13) | ≈ 1.3 | lit headlight lenses (× 0.6 ... 1 by the texel) | × "Headlight glare" × scene_head | constant | `verify/car_lights.gd` sections 3, 3c |
 | Tail / brake glow | `TAIL_GLOW`, `BRAKE_GLOW` | 1.8, 3.5 (was 4.5) | tail 1.3 ... brake | lamp emission (bloom threshold 1.3) | × the sliders | constant | `verify/car_lights.gd` section 3 |
 | Red road light | `REAR_COLOR`, `REAR_TAIL`, `REAR_BRAKE`, `REAR_RANGE`, `REAR_ANGLE`, `REAR_PITCH_DEG` | (1, 0.06, 0.03), 0.5, 2.5, 7 m, 65°, 30° | - | red light on the road behind the car | no shadow | constant | `verify/car_lights.gd` section 3 |
 | Fade | `FADE_TIME` | 0.12 s | > 0 | on / off and brake fades | - | constant | `verify/car_lights.gd` section 3 |
@@ -1514,7 +1597,7 @@ Heading / elevation as estimated from the T horizon (`var/T/<T>_horizon.png`, th
 in brackets before the 6 ... 20° clamp); sun colour "est." = from that spot, "preset" = the preset's; haze colour
 "auto" = sampled from the T picture's skyline, "set" = guessed by eye because the sample is a dark band or a glare
 line (haze density = the track's: 0 on AL1, AL2, AL22, AL3, CY1, TR2; AL2 / AL22 with their lake zone). All untuned, not compared with the game.
-Every T entry also has `"head": 0.5` (headlight beams and lens glow at half, section 1.8; the author 2026-12-06:
+Every T entry also has `"head": 0.5` (headlight beams, lens glow, glare and fog cones at half, section 1.8; the author 2026-12-06:
 full beams killed the dusk / overcast mood); the night standards TR3, TR4, TR7 keep 1.
 
 | Track | Preset | sun_rot (heading, elevation) | Spot | Sun colour | Haze colour |
@@ -1621,9 +1704,16 @@ and AL2 / AL22 T (the glow is centred near 93°). The other standard pictures sh
   `lights/` are the standard textures' (the T textures hardly change the other lamps).
 - **Night mode:** none. TR4 is a night track but the sun still casts clear shadows. Workaround today: Shadow contrast
   -1 and a large Sun angle (TODO.md "Night mode per track").
-- **Car lights** (1.8, 2026-12-06, to be checked in the game): only the player car exists; the spots are its only
-  (TODO.md: spots for the nearest 2 ... 3 AI cars, glow and rear light for all). Far cars would need coronas (a
-  billboard halo; bloom of a few pixels is all a lens gives at 200 m). Prop shadows in the beams are verified by
+- **Car lights** (1.8, 2026-12-06, to be checked in the game): every opponent has its own spots, beam shadows only
+  near the camera. Glare and fog cones (2026-12-13, to be checked in the game, in motion): the glare's smallest size
+  is in pixels, so a far car's point looks the same at any resolution step and grows relative to the car as it
+  recedes; its occlusion reads the depth at the lens only (a few taps), so a thin post in front of a far lamp can
+  flicker it, and smoke / particles (no depth) never hide it; the glare draws without a depth test, over every
+  transparent thing in front of the lamp. The fog cones use one haze density for every car (at the camera: in a fog
+  zone's ramp an opponent far ahead gets the camera's value; their LOD fades them out from 60 m anyway), and they do
+  not see the volumetric fog's froxels (TR3 has both: the spots' own `HEAD_VOL_FOG` scattering adds a little). The
+  cone is a fixed shaft (no shadows inside it, it goes through a car or a wall right in front of the lamps, softened
+  only where it meets the depth buffer). In the cockpit view the own cones remain a faint hint (no glare). Prop shadows in the beams are verified by
   `verify/car_lights.gd` but hardly visible in the screenshots (few one-plane bitmaps stand close to TR4's road).
   Signs and cars in the beam light up brightly (physical, about 10 × the road); track faces (barriers, banks) are
   held at 3 × the road and a soft knee (`HEAD_WHITE`), both not physical, on purpose (1.8). The knee also flattens
@@ -1732,9 +1822,20 @@ barriers by `HEAD_CAP`); a longer bright stretch: `FAR` / `FAR_K`; wider: `SPREA
 / `SPREAD_WIDE`; a softer cut-off: `CUT_SOFT_DEG`. Headlights on a track by day: `"dark": true` in its `LIGHT_SCENE`
 entry (or "Headlights" On). Tail / brake lights: "Tail light glow" / "Brake light glow" (`--tailglow`, `--brakeglow`),
 bake `TAIL_GLOW` / `BRAKE_GLOW` (keep tail between 1.3 and the brake value) and `REAR_TAIL` / `REAR_BRAKE`. A car's lamp
-in the wrong place: an override in `verify/car_lights.gd`, then `-- --write`. Auto switching too eagerly / too late in
+in the wrong place: a hand rule in its `front.rule` in `lights/cars.json` (class, texture, rect or uv, 1.8), then
+`verify/car_lights.gd -- --write`. Auto switching too eagerly / too late in
 tunnels: "Headlights on delay" / "Headlights off delay" (`--headlightondelay=1.0`, `--headlightoffdelay=2.0`, 0 ... 3 s);
 bake it: `HEAD_AUTO_ON_S` / `HEAD_AUTO_OFF_S`.
+
+**Headlight glare / beams in fog:** "Headlight glare" (`--headlightglare=<k>`: glare and lens together) and "Beam in
+fog" (`--beamfog=<k>`); bake them: `GLARE_CORE` (how much blooms) / `GLARE_HALO` (the soft fringe), `BEAM_FOG`. A
+glare that covers the front of the car: `GLARE_CORE_R` smaller (the saturated disc is about 1.3 × it); far cars too
+faint or too big: `GLARE_CORE_PX` / `GLARE_HALO_PX` / `GLARE_FAR_MIN`; glare hidden at an angle by the own housing:
+`GLARE_OCC_TOL` up. A cone too long or too hard: `BEAM_FALL` up, `BEAM_LEN` / `BEAM_R1`; too strong in the chase view:
+`BEAM_BACK` down; too bright when the camera stands in it (look back): `BEAM_NEAR`; visible in light haze already:
+`BEAM_FOG_REF` up or `BEAM_FOG_POW` up. Check: look back on TR4 (`--track=TR4 --seg=200 --stand --lookback
+--headlights=on`), the TR3 valley from the side (`--track=TR3 --seg=900 --stand --headlights=on --cam=4 --pan=110`)
+and the same spot in the chase view, `verify/car_lights.gd` section 3c.
 
 **Compare with and without:** `--nolights` (no pool lights, no lamp reflections), `--glow=0` (no emission),
 `--nocarmat` (unlit car), `--noscenery` (no probe), `--reflect=0`, `--lightshadows=0` (no car shadows from lamps),

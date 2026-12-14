@@ -22,13 +22,25 @@
 ## the sun-facing copies of the sun shadow are edge-on to a light from ahead; the player's car only: `prop_shadows`).
 ## The track itself does not cast (no
 ## acne on the road at grazing angles; walls do not shadow the beams). The sun ignores HEAD_SHADOW_LAYER.
-## Lens glow: the lamp's texels (class `cls` within `r` of the lamp, CarMesh head_ps) glow LENS_GLOW (bloom).
+## Lens glow: the lamp's texels (class `cls` within `r` of the lamp, CarMesh head_ps) glow LENS_GLOW (bloom) × "Headlight
+## glare" (head_glare), not × "Headlight strength" (that is the beams on the road only).
+## Glare (`glare`, GLARE_SHADER): one additive quad per head lamp, placed per view in the vertex shader at the lens: a hot
+## core (HDR, feeds the bloom) and a soft halo, both with a smallest size in pixels (far cars stay a clear point), full
+## when the camera looks into the beam, a dim wide part to about 88°, nothing from behind; hidden softly by whatever
+## stands in front of the lens (the depth texture at the lens, a few taps; no depth test, so the quad is not clipped by
+## the own body or the road); faded by the haze, the halo wider in fog. Hidden with the body (the views from the seat).
+## Beam in fog (`cone`, CONE_SHADER): one additive cone per head lamp from the lens, BEAM_LEN m, a low beam's spread,
+## aimed BEAM_TILT_DEG down; the light a view ray picks up crossing it (analytic, as lighthouse.gd's beam), brightest at
+## the lamp, cut by the scene only where it stands in front of the lit chord (the own body behind the lens does not), × a forward-scatter
+## phase (strong from the side and front, BEAM_BACK seen from behind: no wall of mist in the chase view), × fog_sat of
+## the haze density (`haze`, main.gd: SceneLight.haze_now; 0 = no cone). Both on GLARE_LAYER (not in the probes).
 ## Rear: the tail mask texels (palette index 254) glow TAIL_GLOW with the lights on and BRAKE_GLOW while braking
 ## (bloom above GLOW_HDR_THRESHOLD 1.3), plus one red SpotLight3D behind the car pointing back and down (no shadow),
 ## REAR_TAIL / REAR_BRAKE. All states fade over FADE_TIME.
 ## Other cars (the AI opponent: opponent.gd owns its own CarLights, same statics, its own Auto state): their beams cast
 ## shadows only while the lamps are near the camera (shadow_lod: OTHER_SHADOW_DIST, faded over OTHER_SHADOW_FADE), and
-## they get no lamp-facing prop copies (the player's copies, turned to the player's lamps, cast into theirs too).
+## they get no lamp-facing prop copies (the player's copies, turned to the player's lamps, cast into theirs too); their
+## fog cones fade out with the camera distance (beam_fog_lod: BEAM_LOD), their glare stays at any distance.
 class_name CarLights
 extends Node3D
 
@@ -86,7 +98,7 @@ const SPREAD_WIDE := 0.45               # a wide, dim part to the sides (sigma 2
 const PROFILE_W := 128
 const PROFILE_H := 512
 const LENS_COLOR := Color(1.0, 0.95, 0.85)
-const LENS_GLOW := 4.0                  # emission of the lit lenses at "Headlight strength" 1 (blooms)
+const LENS_GLOW := 2.0                  # emission of the lit lenses at "Headlight glare" 1 (× 0.6 ... 1 by the texel: at / above the bloom threshold)
 const TAIL_GLOW := 1.8                  # tail lamps with the lights on, × the car's tail_on colour: blooms weakly
 const BRAKE_GLOW := 3.5                 # brake lights, every track: clear bloom
 const REAR_COLOR := Color(1.0, 0.06, 0.03)
@@ -105,6 +117,170 @@ const PROP_SHADOW_NODES := 20           # road nodes ahead searched for them (no
 ## (shadow_opacity, no pop). Farther the beams still light, without shadows. 0 = never.
 const OTHER_SHADOW_DIST := 60.0
 const OTHER_SHADOW_FADE := 15.0
+## Glare (GLARE_SHADER, one quad per head lamp; docs/LIGHTING.md 1.8 "Glare"). Energies at "Headlight glare" 1 (×
+## scene_head × amount): the core GLARE_CORE (HDR: it blooms) is a gaussian of radius GLARE_CORE_R m (not × the
+## lens radius: lights/cars.json's r runs 0.05 ... 0.3, a chrome-housing lamp would get a big blob), the halo
+## GLARE_HALO an exponential of radius GLARE_HALO_R (× 1 + GLARE_HAZE_WIDE × fog_sat in fog); neither drawn smaller
+## than GLARE_CORE_PX / GLARE_HALO_PX pixels, where that clamp holds (far cars) the energy goes × sqrt(true / drawn
+## size), at least GLARE_FAR_MIN. Direction (θ = angle between the lamp's axis and the lamp -> camera line): a
+## gaussian of sigma GLARE_DEG plus GLARE_WIDE, faded out over GLARE_WIDE_DEG (0 from behind). Haze: × exp(-GLARE_HAZE
+## × density × distance). Occlusion: the scene depth at the lens (5 taps GLARE_TAP_PX apart) against the lens' depth,
+## hidden where the scene is more than GLARE_OCC_TOL m (+ GLARE_OCC_REL × distance) nearer, softly over as much again.
+const GLARE_LAYER := 1 << 15            # render layer 16: glare and fog cones (the cockpit probe and the car's reflection probe skip it)
+const GLARE_AHEAD := 0.03               # m in front of the lens
+const GLARE_CORE := 6.0
+const GLARE_HALO := 0.3
+const GLARE_CORE_R := 0.07
+const GLARE_HALO_R := 0.25
+const GLARE_CORE_PX := 1.5
+const GLARE_HALO_PX := 6.0
+const GLARE_FAR_MIN := 0.45
+const GLARE_DEG := 30.0
+const GLARE_WIDE := 0.1
+const GLARE_WIDE_DEG := Vector2(55.0, 88.0)
+const GLARE_HAZE := 1.0
+const GLARE_HAZE_WIDE := 1.0
+const GLARE_TAP_PX := 2.0
+const GLARE_OCC_TOL := 0.25
+const GLARE_OCC_REL := 0.005
+## Beam in fog (CONE_SHADER, one cone per head lamp; docs/LIGHTING.md 1.8 "Beam in fog"): BEAM_LEN m long, radius
+## BEAM_R0 at the lens to BEAM_R1 at the end, aimed BEAM_TILT_DEG down. Energy BEAM_FOG × "Beam in fog" × fog_sat(haze
+## density) × scene_head × amount; fog_sat(d) = 1 - exp(-(d / BEAM_FOG_REF)^BEAM_FOG_POW) (track haze 0.0006: 0.06,
+## TR4 0.0025: 0.39, CL3 forest 0.0035: 0.56, TR3 valley 0.010: 0.98). Seen from behind (the view ray along the beam)
+## × BEAM_BACK, rising to 1 from the side on (forward scattering); along it (1 - a)² / (1 + BEAM_FALL × a) (a = 0 at
+## the lens ... 1 at the end: the light spreads over a growing cross-section); near the camera faded over BEAM_NEAR m.
+## No depth test: × the share of the ray's lit chord (its stretch inside the cone) that lies in front of the scene's
+## depth, softened over at least BEAM_SOFT m, so the road, walls and cars cut it softly while the car's own body right
+## behind the lens leaves the start alone (a fade by the hull's depth faded the first metre away: a gap at the lamp).
+## Other cars' cones fade out between BEAM_LOD.x and .y m from the camera.
+const BEAM_LEN := 16.0
+const BEAM_R0 := 0.1
+const BEAM_R1 := 2.6
+const BEAM_TILT_DEG := 5.0
+const BEAM_FOG := 0.4
+const BEAM_FOG_REF := 0.004
+const BEAM_FOG_POW := 1.5
+const BEAM_BACK := 0.08
+const BEAM_FALL := 8.0
+const BEAM_NEAR := Vector2(2.0, 8.0)
+const BEAM_SOFT := 0.6
+const BEAM_LOD := Vector2(60.0, 90.0)
+const BEAM_SEGMENTS := 16               # around the cone mesh (the profile is analytic per pixel)
+
+const GLARE_SHADER := """
+shader_type spatial;
+render_mode unshaded, blend_add, cull_disabled, depth_draw_never, depth_test_disabled, shadows_disabled, fog_disabled, skip_vertex_transform;
+uniform vec3 color : source_color;
+uniform float core = 0.0;
+uniform float halo = 0.0;
+uniform float core_r = 0.07;
+uniform float halo_r = 0.25;
+uniform vec2 min_px = vec2(1.5, 6.0);
+uniform float far_min = 0.45;
+uniform float lobe_deg = 30.0;
+uniform float wide = 0.1;
+uniform vec2 wide_deg = vec2(55.0, 88.0);
+uniform float fog_k = 0.0;          // haze density × GLARE_HAZE
+uniform float fog_wide = 0.0;       // halo radius × (1 + this)
+uniform float tap_px = 2.0;
+uniform vec2 occ = vec2(0.25, 0.005);
+uniform sampler2D depth_tex : hint_depth_texture, filter_nearest;
+varying float w_core;
+varying float w_halo;
+varying float rc;
+varying float rh;
+varying float rq;
+varying vec3 lamp;                  // the lens (view space; the quad's origin)
+void vertex() {
+	vec3 c = (MODELVIEW_MATRIX * vec4(0.0, 0.0, 0.0, 1.0)).xyz;
+	vec3 ax = normalize(mat3(MODELVIEW_MATRIX) * vec3(0.0, 0.0, 1.0));    // the lamp's axis (the car's +z)
+	float dist = max(length(c), 1e-3);
+	float th = degrees(acos(clamp(dot(ax, -c / dist), -1.0, 1.0)));     // 0 = looking into the beam
+	float lobe = (exp(-(th / lobe_deg) * (th / lobe_deg)) + wide) * (1.0 - smoothstep(wide_deg.x, wide_deg.y, th));   // 0 from behind
+	float mpp = 2.0 * max(-c.z, 0.05) / (abs(PROJECTION_MATRIX[1][1]) * VIEWPORT_SIZE.y);   // m per pixel at the lens
+	rc = max(core_r, min_px.x * mpp);
+	float h0 = halo_r * (1.0 + fog_wide);
+	rh = max(h0, min_px.y * mpp);
+	float far = clamp(sqrt(core_r / rc), far_min, 1.0);
+	float k = lobe * far * exp(-fog_k * dist);
+	w_core = core * k; w_halo = halo * k;
+	rq = 5.0 * rh;
+	lamp = c;
+	VERTEX = c + vec3(VERTEX.xy * 2.0 * rq, 0.0);
+}
+void fragment() {
+	// occlusion: the scene's depth at the lens against the lens' own (a few taps: soft at edges)
+	vec4 cp = PROJECTION_MATRIX * vec4(lamp, 1.0);
+	vec2 luv = cp.xy / cp.w * 0.5 + 0.5;
+	float lz = -lamp.z;
+	float tol = occ.x + occ.y * lz;
+	vec2 px = tap_px / VIEWPORT_SIZE;
+	float vis = 0.0;
+	for (int i = 0; i < 5; i++) {
+		vec2 o = i == 0 ? vec2(0.0) : (i == 1 ? vec2(1.0, 0.0) : (i == 2 ? vec2(-1.0, 0.0) : (i == 3 ? vec2(0.0, 1.0) : vec2(0.0, -1.0))));
+		vec2 u = luv + o * px;
+		if (u.x < 0.0 || u.y < 0.0 || u.x > 1.0 || u.y > 1.0) { vis += 1.0; continue; }
+		float d = texture(depth_tex, u).r;
+		vec4 v = INV_PROJECTION_MATRIX * vec4(u * 2.0 - 1.0, d, 1.0);
+		float scene = d <= 1e-7 ? 1e6 : -v.z / v.w;                     // reversed z: 0 = the sky
+		vis += smoothstep(lz - 2.0 * tol, lz - tol, scene);
+	}
+	vis *= 0.2;
+	float r = length(UV - 0.5) * 2.0 * rq;
+	float a = w_core * exp(-(r * r) / (rc * rc)) + w_halo * exp(-r / rh) * (1.0 - smoothstep(0.6 * rq, rq, r));
+	ALBEDO = color * a * vis;
+}
+"""
+
+const CONE_SHADER := """
+shader_type spatial;
+render_mode unshaded, blend_add, cull_disabled, depth_draw_never, depth_test_disabled, shadows_disabled, fog_disabled;
+uniform vec3 color : source_color;
+uniform float energy = 0.0;
+uniform float fog_k = 0.0;          // haze density: the light's own fade towards the camera
+uniform float beam_len = 16.0;
+uniform float r0 = 0.1;
+uniform float r1 = 2.6;
+uniform float back = 0.08;
+uniform float fall = 8.0;
+uniform vec2 near_fade = vec2(1.0, 4.0);
+uniform float soft_m = 0.6;
+uniform sampler2D depth_tex : hint_depth_texture, filter_nearest;
+void fragment() {
+	// as lighthouse.gd BEAM_SHADER: the radial profile at the view ray's closest approach to the axis (front and back
+	// face each add half: no depth test, both always drawn); the axis is the node's +z (its origin = the lens)
+	vec3 axis_o = MODEL_MATRIX[3].xyz;
+	vec3 axis_d = normalize(MODEL_MATRIX[2].xyz);
+	vec3 ro = INV_VIEW_MATRIX[3].xyz;
+	vec3 rd = normalize((INV_VIEW_MATRIX * vec4(VERTEX, 1.0)).xyz - ro);
+	vec3 w0 = ro - axis_o;
+	float b = dot(rd, axis_d); float dd = dot(rd, w0); float e = dot(axis_d, w0);
+	float den = max(1.0 - b * b, 1e-5);
+	float tr = max((b * e - dd) / den, 0.0);
+	float sa = e + b * tr;
+	float along = sa / beam_len;
+	float al = clamp(along, 0.0, 1.0);
+	float dist_ax = length(ro + rd * tr - (axis_o + axis_d * sa));
+	float rad = mix(r0, r1, al);
+	float q = dist_ax / rad;
+	float radial = max(1.0 - q * q, 0.0); radial *= radial;            // soft to the rim
+	// along the beam: the light spreads over a growing cross-section (≈ 1 / (1 + fall × along)), and ends at beam_len
+	float lon = (1.0 - al) * (1.0 - al) / (1.0 + fall * al) * smoothstep(0.0, 0.004, along) * step(along, 1.0);
+	float phase = mix(back, 1.0, smoothstep(-0.9, 0.2, -b));           // -b = cos(beam, towards the camera)
+	float dist = length(VERTEX);
+	float d = texture(depth_tex, SCREEN_UV).r;
+	vec4 v = INV_PROJECTION_MATRIX * vec4(SCREEN_UV * 2.0 - 1.0, d, 1.0);
+	float scene = d <= 1e-7 ? 1e6 : -v.z / v.w;
+	// the share of the lit chord (the ray's stretch inside the cone, tr ± hc) in front of the scene: the road, walls
+	// and cars cut it softly; the car's own body right behind the lens does not eat the start of the shaft (a fade by
+	// the hull's depth did: the body is just behind the hull there)
+	float t_scene = scene / max(dot(rd, -INV_VIEW_MATRIX[2].xyz), 1e-3);   // view depth -> distance along the ray
+	float hc = sqrt(max(rad * rad - dist_ax * dist_ax, 0.0) / den);
+	float soft = clamp((t_scene - (tr - hc)) / max(2.0 * hc, soft_m), 0.0, 1.0);
+	float near = smoothstep(near_fade.x, near_fade.y, dist);
+	ALBEDO = color * energy * 0.5 * radial * lon * phase * soft * near * exp(-fog_k * dist);
+}
+"""
 ## Auto in a day scene (auto_step): like a real car's light sensor, by the car's own segment (car +0x48: its node's
 ## mode, TrackModes.TUNNEL or the forest roof TrackModes.COVERED_EXTRA: car_in_tunnel) and game time (physics ticks), not the camera. On once the car has been on tunnel nodes
 ## for more than head_on_delay without a break, off once it has been on open nodes for more than head_off_delay
@@ -121,7 +297,10 @@ const HEAD_AUTO_JUMP := 8               # nodes between two updates: a teleport 
 
 enum {AUTO, ON, OFF}
 static var mode := AUTO                 # "Headlights" (--headlights=auto|on|off)
-static var head_strength := 0.15        # (the owner, 2026-12-11, was 0.25) "Headlight strength" (--headlightstrength=<k>, 0 ... 2): beams and lens glow
+static var head_strength := 0.15        # (the owner, 2026-12-11, was 0.25) "Headlight strength" (--headlightstrength=<k>, 0 ... 2): the beams on the road
+static var head_glare := 1.0            # "Headlight glare" (--headlightglare=<k>, 0 ... 2): glare and lens glow
+static var beam_fog := 1.0              # "Beam in fog" (--beamfog=<k>, 0 ... 2, 0 = off): the cones in fog
+static var haze := 0.0                  # the haze density now (SceneLight.haze_now at the camera; main.gd _car_lights every frame)
 static var head_range := HEAD_RANGE     # "Headlight range" (--headlightrange=<m>)
 static var head_on_delay := HEAD_AUTO_ON_S    # "Headlights on delay" (--headlightondelay=<s>, 0 ... 3): Auto only
 static var head_off_delay := HEAD_AUTO_OFF_S  # "Headlights off delay" (--headlightoffdelay=<s>, 0 ... 3): Auto only
@@ -143,6 +322,14 @@ var prop_pool: Array[MeshInstance3D] = []
 var prop_used := 0                      # copies placed in the last update_prop_shadows
 var prop_cache := {}                    # prop node -> [centre, widest horizontal extent] at its rest pose
 var lens_glow := 0.0                    # as set on the car (verify)
+var glare: Array[MeshInstance3D] = []   # per head lamp (GLARE_SHADER)
+var cone: Array[MeshInstance3D] = []    # per head lamp (CONE_SHADER)
+var glare_mat: ShaderMaterial
+var cone_mat: ShaderMaterial
+var glare_e := 0.0                      # glare energy factor as set (head_glare × scene_head × amount; verify)
+var cone_e := 0.0                       # cone energy as set (verify)
+var cone_lod := 1.0                     # other cars: the cones' fade by the camera distance (beam_fog_lod)
+static var _cone_mesh: ArrayMesh
 var tail_glow := 0.0
 var tail_only := 0.0                    # the tail lights' part of tail_glow (not on the brake-only texels)
 var auto_on := false                    # Auto's tunnel switch (auto_step), before the fade
@@ -222,6 +409,7 @@ static func track_light_consts() -> String:
 func setup(m: CarMesh, with_spots := true, prop_shadows := true) -> void:
 	for c in get_children(): remove_child(c); c.queue_free()
 	head.clear(); rear = null; prop_pool.clear(); prop_cache.clear(); prop_used = 0
+	glare.clear(); cone.clear(); glare_mat = null; cone_mat = null; glare_e = 0.0; cone_e = 0.0
 	mesh = m; spots = with_spots; amount = 0.0; brake = 0.0
 	if m == null: return
 	lamp = data().get(m.car_name, {})
@@ -249,6 +437,7 @@ func setup(m: CarMesh, with_spots := true, prop_shadows := true) -> void:
 			s.shadow_bias = HEAD_SHADOW_BIAS; s.shadow_normal_bias = HEAD_SHADOW_NORMAL_BIAS; s.shadow_blur = HEAD_SHADOW_BLUR
 			s.visible = false
 			add_child(s); head.append(s)
+		_setup_glare(Vector3(fp.x, fp.y, fp.z + GLARE_AHEAD))
 		for i in (PROP_SHADOWS if prop_shadows else 0):
 			var c := MeshInstance3D.new(); c.name = "head_shadow_%d" % i; c.top_level = true; c.visible = false
 			c.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_SHADOWS_ONLY; c.layers = HEAD_SHADOW_LAYER
@@ -261,6 +450,57 @@ func setup(m: CarMesh, with_spots := true, prop_shadows := true) -> void:
 	rear.spot_range = REAR_RANGE; rear.spot_angle = REAR_ANGLE; rear.spot_angle_attenuation = 1.0
 	rear.shadow_enabled = false; rear.visible = false
 	add_child(rear)
+
+## The glare quads and fog cones at the left lens `p` (model frame, x mirrored for the right one):
+## children of the rig (they follow the sprung body), their axis the rig's +z; one material each for both lamps.
+func _setup_glare(p: Vector3) -> void:
+	glare_mat = ShaderMaterial.new(); glare_mat.shader = Shader.new(); glare_mat.shader.code = GLARE_SHADER
+	glare_mat.set_shader_parameter("color", HEAD_COLOR)
+	glare_mat.set_shader_parameter("core_r", GLARE_CORE_R); glare_mat.set_shader_parameter("halo_r", GLARE_HALO_R)
+	glare_mat.set_shader_parameter("min_px", Vector2(GLARE_CORE_PX, GLARE_HALO_PX))
+	glare_mat.set_shader_parameter("far_min", GLARE_FAR_MIN); glare_mat.set_shader_parameter("lobe_deg", GLARE_DEG)
+	glare_mat.set_shader_parameter("wide", GLARE_WIDE); glare_mat.set_shader_parameter("wide_deg", GLARE_WIDE_DEG)
+	glare_mat.set_shader_parameter("tap_px", GLARE_TAP_PX)
+	glare_mat.set_shader_parameter("occ", Vector2(GLARE_OCC_TOL, GLARE_OCC_REL))
+	cone_mat = ShaderMaterial.new(); cone_mat.shader = Shader.new(); cone_mat.shader.code = CONE_SHADER
+	cone_mat.set_shader_parameter("color", HEAD_COLOR); cone_mat.set_shader_parameter("beam_len", BEAM_LEN)
+	cone_mat.set_shader_parameter("r0", BEAM_R0 * 0.999); cone_mat.set_shader_parameter("r1", BEAM_R1 * 0.999)
+	cone_mat.set_shader_parameter("back", BEAM_BACK); cone_mat.set_shader_parameter("fall", BEAM_FALL)
+	cone_mat.set_shader_parameter("near_fade", BEAM_NEAR)
+	cone_mat.set_shader_parameter("soft_m", BEAM_SOFT)
+	if _cone_mesh == null: _cone_mesh = cone_mesh()
+	var q := QuadMesh.new(); q.size = Vector2(1, 1)
+	for sx in [1.0, -1.0]:
+		var at := Vector3(p.x * sx, p.y, p.z)
+		var g := MeshInstance3D.new(); g.name = "glare_" + ("l" if sx > 0.0 else "r")
+		g.mesh = q; g.material_override = glare_mat; g.position = at
+		g.extra_cull_margin = 16384.0              # placed in the vertex shader
+		g.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF; g.layers = GLARE_LAYER; g.visible = false
+		add_child(g); glare.append(g)
+		var c := MeshInstance3D.new(); c.name = "fog_cone_" + ("l" if sx > 0.0 else "r")
+		c.mesh = _cone_mesh; c.material_override = cone_mat; c.position = at
+		c.basis = Basis(Vector3.RIGHT, deg_to_rad(BEAM_TILT_DEG))   # +z tilted down
+		c.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF; c.layers = GLARE_LAYER; c.visible = false
+		add_child(c); cone.append(c)
+
+## The fog cone's hull: along +z from 0 to BEAM_LEN, radius BEAM_R0 ... BEAM_R1 (the shader's profile lies inside it).
+static func cone_mesh() -> ArrayMesh:
+	var st := SurfaceTool.new(); st.begin(Mesh.PRIMITIVE_TRIANGLES)
+	var rings := 4
+	for i in rings:
+		for k in BEAM_SEGMENTS:
+			var quad: Array[Vector3] = []
+			for c: Vector2i in [Vector2i(i, k), Vector2i(i + 1, k), Vector2i(i + 1, k + 1), Vector2i(i, k + 1)]:
+				var u := float(c.x) / rings
+				var a := TAU * float(c.y) / BEAM_SEGMENTS
+				var rad := lerpf(BEAM_R0, BEAM_R1, u) / cos(PI / BEAM_SEGMENTS)   # the polygon encloses the circle
+				quad.append(Vector3(cos(a) * rad, sin(a) * rad, u * BEAM_LEN))
+			for j in [0, 1, 2, 0, 2, 3]: st.add_vertex(quad[j])
+	return st.commit()
+
+## How much a haze density `d` (per m) lights the fog cones, 0 ... 1: 1 - exp(-(d / BEAM_FOG_REF)^BEAM_FOG_POW).
+static func fog_sat(d: float) -> float:
+	return 1.0 - exp(-pow(d / BEAM_FOG_REF, BEAM_FOG_POW)) if d > 0.0 else 0.0
 
 ## Per drawn frame (after the car mesh's update): fades, energies, the rig's place and the glow on the car.
 ## `tgt` = target() of the scene and Auto's tunnel switch (auto_update).
@@ -278,10 +518,26 @@ func step(dt: float, tgt: float) -> void:
 	var re := REAR_TAIL * tail_strength * amount * (1.0 - brake) + REAR_BRAKE * brake_strength * brake
 	if rear != null:
 		rear.light_energy = re; rear.visible = re > 0.0
-	lens_glow = LENS_GLOW * head_strength * scene_head * amount
+	lens_glow = LENS_GLOW * head_glare * scene_head * amount
 	tail_only = TAIL_GLOW * tail_strength * amount * (1.0 - brake)
 	tail_glow = tail_only + BRAKE_GLOW * brake_strength * brake
 	mesh.set_glow(lens_glow, tail_glow, tail_only)   # third brake lights (brake_only) glow with the brake part only
+	# glare and fog cones (not with the body hidden: the views from the seat keep only the cones)
+	var fs := fog_sat(haze)
+	glare_e = head_glare * scene_head * amount if mesh.is_visible_in_tree() else 0.0
+	cone_e = BEAM_FOG * beam_fog * fs * scene_head * amount * cone_lod
+	if glare_mat != null:
+		glare_mat.set_shader_parameter("core", GLARE_CORE * glare_e); glare_mat.set_shader_parameter("halo", GLARE_HALO * glare_e)
+		glare_mat.set_shader_parameter("fog_k", GLARE_HAZE * haze); glare_mat.set_shader_parameter("fog_wide", GLARE_HAZE_WIDE * fs)
+	for g in glare: g.visible = glare_e > 0.0
+	if cone_mat != null:
+		cone_mat.set_shader_parameter("energy", cone_e); cone_mat.set_shader_parameter("fog_k", haze)
+	for c in cone: c.visible = cone_e > 0.0
+
+## Other cars' fog cones (not the player's): faded out between BEAM_LOD.x and .y m from `view` (the camera), where
+## they are a few pixels anyway (no pop); applies from the next step.
+func beam_fog_lod(view: Vector3) -> void:
+	cone_lod = 1.0 - smoothstep(BEAM_LOD.x, BEAM_LOD.y, global_position.distance_to(view))
 
 ## Other cars' beams (not the player's): shadows only within OTHER_SHADOW_DIST of `view` (the camera), the last
 ## OTHER_SHADOW_FADE m faded by shadow_opacity. After step.
@@ -398,7 +654,8 @@ static func beam_profile(h: float) -> Array:
 ## CL3's forest after "Headlights on delay", off "Headlights off delay" after one), "Headlights on delay" / "Headlights
 ## off delay" (CarLights.head_on_delay / head_off_delay 0 ... HEAD_AUTO_DELAY_MAX s, --headlightondelay=<s>,
 ## --headlightoffdelay=<s>; Auto only), "Headlight strength" (CarLights.head_strength 0 ... 2,
-## --headlightstrength=<k>: beams and lens glow), "Headlight range" (CarLights.head_range HEAD_RANGE_MIN ... _MAX m, --headlightrange=<m>), "Tail light glow" (CarLights.tail_strength
+## --headlightstrength=<k>: the beams), "Headlight glare" (CarLights.head_glare 0 ... 2, --headlightglare=<k>: glare and
+## lens glow), "Beam in fog" (CarLights.beam_fog 0 ... 2, --beamfog=<k>: the fog cones), "Headlight range" (CarLights.head_range HEAD_RANGE_MIN ... _MAX m, --headlightrange=<m>), "Tail light glow" (CarLights.tail_strength
 ## 0 ... 2, --tailglow=<k>: tail glow and the red light behind the car) and "Brake light glow" (CarLights.brake_strength
 ## 0 ... 2, --brakeglow=<k>).
 static func add_controls(box: VBoxContainer) -> void:
@@ -411,6 +668,8 @@ static func add_controls(box: VBoxContainer) -> void:
 			CarLights.head_on_delay = clampf(float(a.substr(19)), 0.0, CarLights.HEAD_AUTO_DELAY_MAX)
 		if a.begins_with("--headlightoffdelay="):
 			CarLights.head_off_delay = clampf(float(a.substr(20)), 0.0, CarLights.HEAD_AUTO_DELAY_MAX)
+		if a.begins_with("--headlightglare="): CarLights.head_glare = clampf(float(a.substr(17)), 0.0, 2.0)
+		if a.begins_with("--beamfog="): CarLights.beam_fog = clampf(float(a.substr(10)), 0.0, 2.0)
 		if a.begins_with("--tailglow="): CarLights.tail_strength = clampf(float(a.substr(11)), 0.0, 2.0)
 		if a.begins_with("--brakeglow="): CarLights.brake_strength = clampf(float(a.substr(12)), 0.0, 2.0)
 	var yellow := Color(1, 0.85, 0.3)
@@ -445,8 +704,15 @@ static func add_controls(box: VBoxContainer) -> void:
 		("Auto only: time the car must spend in the open (without a break) before the headlights switch off;\n"
 		+ "a shorter gap between two tunnels keeps them on (%.2f s = default)") % CarLights.HEAD_AUTO_OFF_S,
 		func(x: float) -> String: CarLights.head_off_delay = x; return "Headlights off delay %.2f s" % x)
-	mk.call(0.0, 2.0, 0.05, CarLights.head_strength, "Headlight beams and lens glow (0.25 = default)",
+	mk.call(0.0, 2.0, 0.05, CarLights.head_strength, "The headlight beams: their light on the road and the scenery (0.15 = default)",
 		func(x: float) -> String: CarLights.head_strength = x; return "Headlight strength × %.2f" % x)
+	mk.call(0.0, 2.0, 0.05, CarLights.head_glare,
+		"Glare of the headlights seen from in front (every car, far ones too) and the glow of the lit lenses (1 = default)",
+		func(x: float) -> String: CarLights.head_glare = x; return "Headlight glare × %.2f" % x)
+	mk.call(0.0, 2.0, 0.05, CarLights.beam_fog,
+		("The headlight beams made visible by fog and haze: grows with the haze density, none without haze;\n"
+		+ "clearly seen from the side and front, faint from behind (1 = default, 0 = off)"),
+		func(x: float) -> String: CarLights.beam_fog = x; return "Beam in fog × %.2f" % x)
 	mk.call(CarLights.HEAD_RANGE_MIN, CarLights.HEAD_RANGE_MAX, 5.0, CarLights.head_range,
 		"Where the headlight beams end (spot range, %.0f m = default)" % CarLights.HEAD_RANGE,
 		func(x: float) -> String: CarLights.head_range = x; return "Headlight range %.0f m" % x)

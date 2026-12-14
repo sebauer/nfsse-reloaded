@@ -1461,6 +1461,10 @@ func _horns() -> void:
 		var ldb := linear_to_db(float(sl2.meta.get("volume", 127)) / 127.0)
 		pl.volume_db = CarSound.opponent_db(ldb, pl.global_position.distance_to(ear))
 
+## The game's pause (main.gd set_paused): every honk held where it is, resumed on `on` = false.
+func set_paused(on: bool) -> void:
+	for p: AudioStreamPlayer3D in _voices: p.stream_paused = on
+
 ## Debug map entries (debug_map.gd kind "traffic").
 func map_entries() -> Array:
 	var out: Array = []
