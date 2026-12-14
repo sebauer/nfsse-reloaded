@@ -30,9 +30,14 @@ favour of his direction. After the owner's drive the same day halved to 3 + 1.5 
 ## Road model
 
 - Coordinates: `x` = metres along the node line from node 0 (`Traffic.cs`), `d` = metres right of the node line.
-- Lanes per node from the road data (node +4: lanes left / right of the node line); lane width = whole metres of the
-  right verge / right lanes (the game's table `0x7d15c`). Lane j (from the left edge) has its centre at
-  `(j - lanes_left + 0.5) x width`.
+- Lanes per node from the road data (node +4: lanes left / right of the node line); each side's lane width = whole metres
+  of that side's verge / its lanes (`lw` right, `lwl` left: the rule of the game's table `0x7d15c`, which the game takes
+  from the right side for both). Lane j (from the left edge) has its centre at `(j - lanes_left + 0.5) x` its side's
+  width; between two nodes each lane's centre is interpolated. Until 2026-12-13 the right side's width held for the
+  oncoming lane too: where a second lane begins on the right before its verge is 10 m (AL / CL: 2 lanes on a 5 ... 9 m
+  verge) the oncoming centre moved in to -1.25 ... -2.25 m, into the racing line, and where one right lane had a 10 m
+  verge it jumped out to -5 m. Nodes whose oncoming centre moved more than 0.4 m: AL1 23, AL2 12, AL3 40, CL1 12, CL2 81
+  (by 0.5 ... 3 m; 0.25 m on another 44 / 2 / 0 / 2 / 171; CY: none, one-way).
 - Driving side: right-hand traffic. The player's direction (towards higher nodes) uses the lanes right of the node line,
   oncoming traffic the lanes left of it. Where a node has no left lanes the road is **one-way** (owner, 2026-12-13): the
   CY freeways (0 / 2, CY2 0 / 2 and 0 / 3 on every node) carry only the player's direction in all their lanes; no

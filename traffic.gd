@@ -12,10 +12,11 @@
 ## the start area as well (not the grid, not the oncoming road the grid's cars need, _fill); a racer that joins or is put
 ## back elsewhere gets its window filled where no window was (out of the player's view, clear of every racer's nose).
 ## Cars outside the player's window are not drawn.
-## Lanes from the road data (node +4: lanes left / right of the node line, lane width = whole metres of the right verge
-## / right lanes, the game's table 0x7d15c). Right-hand traffic: the player's direction (higher nodes) in the lanes right
-## of the node line, oncoming in the left ones; where a node has no left lanes (the CY freeways) the road is one-way: every
-## lane carries the player's direction, no oncoming traffic, no passes on an oncoming lane (owner, 2026-12-13).
+## Lanes from the road data (node +4: lanes left / right of the node line), each side's lane width = whole metres of its
+## verge / its lanes (the game's rule of table 0x7d15c, applied per side). Right-hand traffic: the player's direction
+## (higher nodes) in the lanes right of the node line, oncoming in the left ones; where a node has no left lanes (the CY
+## freeways) the road is one-way: every lane carries the player's direction, no oncoming traffic, no passes on an oncoming
+## lane (owner, 2026-12-13).
 ##
 ## A traffic car drives kinematically along its lane (no CarModel physics): speed by IDM (smooth acceleration and
 ## braking, time headway, stops for what stands in its lane), desired speed = its factor (1 +- SPEED_SPREAD) x the local
@@ -164,7 +165,8 @@ var kr := PackedFloat32Array()     # curvature of the node line (1/m, + = left)
 var nl := PackedInt32Array()       # lanes at node n
 var ll := PackedInt32Array()       # lanes left of the node line
 var lo := PackedInt32Array()       # oncoming lanes (index < lo; 0 where the node has no left lanes: one-way)
-var lw := PackedFloat32Array()     # lane width
+var lw := PackedFloat32Array()     # lane width right of the node line (whole metres of verge_r / lanes_r) ...
+var lwl := PackedFloat32Array()    # ... and left of it (verge_l / lanes_l): each side's lanes fill that side's verge
 var ant_f := PackedFloat32Array()  # anticipated limit (world m/s) for the player's direction / oncoming
 var ant_b := PackedFloat32Array()
 var run_f: Array = []              # per lane j: m from node n ahead while j is a lane of the player's direction
@@ -219,7 +221,7 @@ func set_road(r: TrackRoad) -> void:
 	has_onc = false
 	if r == null or r.closed: return
 	var n := r.count
-	cs.resize(n); slen.resize(n); kr.resize(n); nl.resize(n); ll.resize(n); lo.resize(n); lw.resize(n)
+	cs.resize(n); slen.resize(n); kr.resize(n); nl.resize(n); ll.resize(n); lo.resize(n); lw.resize(n); lwl.resize(n)
 	var acc := 0.0
 	for i in n:
 		cs[i] = acc
@@ -231,7 +233,13 @@ func set_road(r: TrackRoad) -> void:
 		nl[i] = lr + lft; ll[i] = lft
 		lo[i] = lft                   # no left lanes (CY): one-way, every lane the player's direction
 		if lft > 0: has_onc = true
-		lw[i] = floorf(r.verge_r[i]) / lr if lr > 0 else (floorf(r.verge_l[i]) / lft if lft > 0 else 4.0)
+		# lane widths per side: the game derives one width from the right side (table 0x7d15c, its planner's lane bins on
+		# both sides); with the left side's own verge and lanes the oncoming lane stays in its half where the right side
+		# differs (a lane added on the right: the right verge 5 m for 2 lanes put the oncoming centre at -1.25 m)
+		var wr := floorf(r.verge_r[i]) / lr if lr > 0 else 0.0
+		var wl := floorf(r.verge_l[i]) / lft if lft > 0 else 0.0
+		lw[i] = wr if lr > 0 else (wl if lft > 0 else 4.0)
+		lwl[i] = wl if lft > 0 else lw[i]
 	x_min = END_MARGIN; x_max = cs[n - 1] - END_MARGIN
 	# lane runs: for the player's direction from node n ahead, for the oncoming behind
 	run_f.clear(); run_b.clear()
@@ -298,13 +306,17 @@ func _seg_of(x: float) -> int:
 	var i := cs.bsearch(x, true) - 1
 	return clampi(i, 0, cs.size() - 2)
 
-## Lateral of lane j's centre at x (node i).
+## Lateral of lane j's centre at x (node i), between the nodes interpolated per lane.
 func _lane_d(j: int, i: int, x: float) -> float:
 	var u := clampf((x - cs[i]) / slen[i], 0.0, 1.0)
-	var a := (float(j - ll[i]) + 0.5) * lw[i]
+	var a := _centre(j, i)
 	var i1 := mini(i + 1, cs.size() - 1)
-	var b := (float(j - ll[i1]) + 0.5) * lw[i1] if j < nl[i1] else a
+	var b := _centre(j, i1) if j < nl[i1] else a
 	return lerpf(a, b, u)
+
+## Lateral of lane j's centre at node i: a lane left of the node line in the left side's width, else the right side's.
+func _centre(j: int, i: int) -> float:
+	return (float(j - ll[i]) + 0.5) * (lwl[i] if j < ll[i] else lw[i])
 
 ## Metres lane j stays a lane of direction `dir` from x on (in that direction).
 func _run(j: int, dir: int, i: int, x: float) -> float:
