@@ -562,7 +562,7 @@ Treiber, Helbing, MOBIL (summaries; the formula as quoted there); Werling et al.
 (summaries). From memory, not re-read: Biasillo's three chapters in AI Game Programming Wisdom, the IDM car-following
 model, Wang / Spica / Schwager on game-theoretic racing.
 
-## 14. Traffic: revision 2026-12-13 (B2a decided by the owner the same day and built, 14.10; B2b open; traffic predicted from its plan 14.14; why no line was left 14.15; the tracking error 14.16)
+## 14. Traffic: revision 2026-12-13 (B2a decided by the owner the same day and built, 14.10; B2b open; traffic predicted from its plan 14.14; why no line was left 14.15; the tracking error 14.16; the car's real place against traffic 14.17)
 
 Measured on branch `traffic-ai` (the first form of stage 6, commit 854f325, with the traffic's fix 21359cb picked:
 traffic sees the racers from the race start on, densities per direction) with `verify/ai_traffic.gd` (new, not in
@@ -762,6 +762,8 @@ the driver's steering and pedals.
 - **R6 One statement of where the AI's car will be** (`_live`, hard cars): at the meeting the car is on its
   reference, plus what it is off the reference now less what the driver's merge takes back until there (the length
   of a merge of that size: `REJOIN_K`, `REJOIN_ACCEL`, the driver's own formula). Not "as far off as now, for good".
+  (Since 14.17 a second view joins it against hard cars, in `_live` and in the model run: the real car, its error
+  decaying by the steering law; the lesser room of the two counts.)
 - **R7 The brake belongs to the plan.** The cap of a tick comes from two places only: the follow speed behind a
   hard car driving the AI's way whose side the reference does not clear at their meeting (`_live`, as between
   racers, R6's place), and a full stop while the taken candidate itself ends in an oncoming car (no path avoided
@@ -1141,7 +1143,7 @@ s before the meeting instead of 1.7 ... 2.1 s, as the traffic's own move to its 
 traffic.gd --check` PASS (the traffic drives as before), without traffic `verify/full_field.gd` on AL1 / CL1 line for
 line as before, `verify/run_all.sh` ALL PASS (the EXE comparisons ran). Kept, as the owner decided A': the AI's view of traffic is now one model with the traffic's own; what
 it shows is that the oncoming hits are not a prediction problem. Next in the owner's list: R8 (B2b, blind sight) and
-C5 / R6 in the model run (where the car will really be), not built here.
+C5 / R6 in the model run (where the car will really be), not built here (built for hard cars in 14.17).
 
 ### 14.15 Why no clean line was left (2026-12-14, diagnosis, no change to the driving)
 
@@ -1183,7 +1185,8 @@ suspicion does not hold in this field: racers do not close the gaps.
   0.1 s before it) the taken candidate cleared the traffic car by 0.37 m in the median, while the racer was 0.66 m off
   its reference towards that car (median); the offset is larger than the model's clearance in 193 of 213. In 109 of
   them every decision of the last 5 s had a clean line: the AI never saw a problem. The model run starts the path on the
-  AI's reference, not where the car is (C5; 14.4 R6 covers it in `_live` only). Oncoming: 131 of 134 pass right of the
+  AI's reference, not where the car is (C5; 14.4 R6 covers it in `_live` only; since 14.17 the test against hard cars
+  also takes the real car's expected place). Oncoming: 131 of 134 pass right of the
   car (the AI coming back from the oncoming half); own direction: 73 of 79 pass left of it and clip its rear corner
   (14.14's "touch" from behind).
 - *The line is lost in the last half second (speed, 32 %).* In 102 of the 118 episodes without a clean line at the
@@ -1311,7 +1314,8 @@ almost nothing.
 
 **Options this suggests (nothing decided).**
 - Start the model run at the car (C5): the path's first steps from the car's lateral and lateral speed, the error decaying
-  as the driver pulls back. Covers the error now (most of the near-term error), not the later kinks.
+  as the driver pulls back. Covers the error now (most of the near-term error), not the later kinks. (Built against
+  hard cars only, as a second view in the test, 14.17.)
 - No kinks: let a new path leave the car tangentially (anchored at the car's place on the reference with the reference's
   slope there, not at the frame's node behind it), or bound the change of the reference's lateral speed per decision.
 - A margin in `_roll` for the expected lag: clearance plus what the predictor gives (about the error now, its rate and the
@@ -1319,3 +1323,56 @@ almost nothing.
 - A stiffer tracking at speed: a shorter look-ahead or a feed-forward of the path's slope change; the path's curvature fed
   forward unsmoothed (0.70 of the swerve now), the merge's curvature (0.28).
 - Racers pushing: a sustained light contact moves the car without moving the reference (a fifth of the offsets).
+
+
+### 14.17 The car's real place in the test against traffic (2026-12-14, owner's option 2 of 14.16, as built for traffic cars only)
+
+**Question.** 14.15 / 14.16: in 64 % of the hard episodes the model had a clean line and the car was off its reference
+towards the traffic car by more than that line's clearance. Option 2: the model run takes into account where the car
+really is, its tracking error decaying as the driver pulls it back. Constraint (owner): racers among themselves and
+every race without traffic unchanged.
+
+**The error's decay, no new constant.** With the feed-forward exact, the steering law (`AiDriver.inputs`, look-ahead
+`L = AiDriver.look_at(v)`, 8 ... 55 m) makes the error e to the reference obey e'' = -2 e / L^2 - 2 e' / L over the
+distance travelled: e(s) = exp(-s/L) (e0 cos(s/L) + (e0 + e0' L) sin(s/L)) (`AiTactics.lag`), e0 and its slope e0' read
+from the real car in the planner's frame (`_see`, `_pf`). Against the cars' measured errors (14.16) it predicts them
+as well as the best linear fit of the error and its rate.
+
+**Three forms, measured** (checks against ce89377; the traffic matrix as in 14.15: AL1, AL2, CL1, CL2, seeds 0 ... 11,
+3 + 1.5 per km, AL1 / CL1 also with the player 900 ticks late, 72 races, `--whynot --track-err`):
+
+- *Option 2 as first built:* the model run starts at the car (the path's test and its cost from the car's place), for
+  every car. `verify/ai_tactics.gd --case=real` (real racers passing): 650.9 -> 672.8 s, contacts 254 -> 425, shoulder
+  ticks 15 -> 91; `verify/ai_traffic.gd` FAIL (turn-in 1180: a hard contact, impulse 16.1, up to 2.33 s lost). Dropped
+  without the matrix.
+- *(a), every car:* the path stays as it is (what is steered to, what the move costs, what is published); only the
+  test against another car takes two views of the AI, the path and the real car's expected place, and counts the
+  lesser room (`_room`; 0 when the two views pass on different sides). Traffic: hard 433 -> 346 (paired over the 72
+  races p = 0.002), exec 270 -> 21, speed 143 -> 305, crash level 109 -> 92, wrecks 169 -> 137. But between racers it
+  cost the passing: `--case=real` 650.9 -> 681.1 s (+4.6 %), shoulder ticks 15 -> 45. Rejected (owner 2026-12-14:
+  racers among themselves unchanged).
+- *(a) for traffic cars only, as built:* the two views only where the other car is of the hard kind: the meeting test
+  `cc` in `_roll` and the follow test of 14.4 R6 in `_live`. Racers (`cl`, `over` in `_roll`, `_live` for non-hard cars)
+  keep the reference's view alone; the published plan is the path's, as before.
+
+| traffic, 12 seeds | hard | crash level | wrecks | exec | speed | mean finish (s) |
+|---|---|---|---|---|---|---|
+| AL1 | 64 -> 56 | 25 -> 25 | 32 -> 27 | 39 -> 16 | 21 -> 39 | 175.1 -> 174.2 |
+| AL1, player late | 73 -> 72 | 33 -> 32 | 43 -> 41 | 49 -> 5 | 22 -> 62 | 186.2 -> 187.0 |
+| AL2 | 129 -> 103 | 28 -> 16 | 47 -> 31 | 85 -> 6 | 39 -> 86 | 231.4 -> 235.1 |
+| CL1 | 36 -> 35 | 6 -> 6 | 12 -> 7 | 18 -> 5 | 15 -> 29 | 154.9 -> 154.6 |
+| CL1, player late | 47 -> 35 | 9 -> 8 | 13 -> 15 | 26 -> 1 | 19 -> 34 | 167.8 -> 166.7 |
+| CL2 | 84 -> 87 | 8 -> 7 | 22 -> 24 | 53 -> 4 | 27 -> 77 | 169.5 -> 170.9 |
+| all | **433 -> 388** | 109 -> 94 | 169 -> 145 | **270 -> 37** | **143 -> 327** | 180.8 -> 181.4 |
+
+Paired over the 72 races: hard -0.62 per race (p = 0.13, fewer in 28 races, more in 23: not significant), crash level
+p = 0.27, wrecks p = 0.13, exec p < 1e-10, speed p < 1e-8, finish +0.6 s (p = 0.48). The episodes move from exec to
+speed: the model now sees most of them coming, and loses the line in the last tenths instead (the later decisions'
+kinks, 14.16, which no view at decision time contains). Against traffic it does less than (a) for every car
+(388 against 346 hard): with the racers' tests unchanged, the car is still placed among them as tightly as before.
+
+Checks: without traffic `verify/full_field.gd` (AL1, AL2, CL1, CL2; AL1 / CL1 also with the player late) line for line
+as ce89377, the `--track-err` tick and decision CSVs byte-identical; `verify/ai_tactics.gd --check`, `--case=real` (650.9 s,
+254 contacts, 15 shoulder ticks), `--case=crest`, `--case=slow` the same numbers; `verify/ai_traffic.gd --check` PASS
+(turn-in 1180: contacts 2 -> 1 of 5 starts), `verify/traffic.gd --check` PASS; `verify/run_all.sh` ALL PASS, no expected
+value moved.

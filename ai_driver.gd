@@ -1103,6 +1103,12 @@ func node_f(c: CarModel) -> float:
 	var u := road.along(s, c.pos) / maxf(slen[road.node(s)], 0.1)
 	return float(s) + clampf(u, -0.5, 1.5)
 
+## The pursuit's look-ahead at speed v (m along the road; LOOK_TIME of travel + 5 m, 8 ... 55 m). With the feed-forward
+## exact, the steering law below makes the error e to the reference obey e'' = -2 e / L^2 - 2 e' / L over the distance
+## travelled (' = d/dm): a damped return (damping 1/sqrt 2) that the tactics' model run uses (AiTactics.lag).
+static func look_at(v: float) -> float:
+	return clampf(5.0 + LOOK_TIME * 1.25 * absf(v), 8.0, 55.0)
+
 ## Control quantities for the next tick: [steering angle +0x18 (units, + = left), throttle pedal 0..255, brake pedal
 ## 0..255] (CarModel.drive_tick). The pedal logic below works in 0..1 and is scaled at the end.
 func inputs() -> Array:
@@ -1175,7 +1181,7 @@ func inputs() -> Array:
 	if brk > 0.3 and car.front_flags & 4 != 0: brk = 0.3
 	# --- steering: feed-forward of the reference's curvature a little ahead + pure pursuit of the error to it. The
 	# reference is the line + offset + the rejoin shift (the merge back onto the line, _rejoin_update) ---
-	var look := clampf(5.0 + LOOK_TIME * 1.25 * absf(v), 8.0, 55.0)
+	var look := look_at(v)
 	var f_ff := f + 1.25 * absf(v) * STEER_LEAD / 6.0
 	var s := car.segment
 	var a := pts[road.node(s)]; var b := pts[road.node(s + 1)]

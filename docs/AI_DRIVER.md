@@ -173,7 +173,8 @@ The walls before, and what fixed them:
   path, whose throttle ramp made 1.0 unusable: 0.999 at most).
 - Steering: the reference is the line + `offset` + the rejoin shift (see "Rejoin"). Curvature = the reference's
   curvature 0.15 s ahead (feed-forward) + pure pursuit of the error to it:
-  2 (e − L sin ψ) / L² (e = distance right of the line, ψ = heading left of it, L = 5 m + 0.5 s of travel, 8 ... 55 m;
+  2 (e − L sin ψ) / L² (e = distance right of the line, ψ = heading left of it, L = 5 m + 0.5 s of travel, 8 ... 55 m,
+  `look_at(v)`, which the tactics also use for how fast the error to the reference decays, design 14.17;
   the line's direction at the car is interpolated between the tangents of the two nodes, see "Steering reversals"),
   less the bank's roll pull (`CarModel._roll_pull`, 0x41565: on banked roads the heading turns by itself); → effective
   angle with the calibrated gain, plus a correction integrated from the measured yaw rate (0.05 per tick, up to

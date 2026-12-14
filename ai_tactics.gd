@@ -111,6 +111,10 @@ var _hl := 2.26
 var _my_lat := 0.0                 # own lateral (m right of the node line)
 var _my_vlat := 0.0                # own speed across the road (+ = right; positions advance 1.25 x this)
 var _f := 0.0                      # own fractional node
+var _car_fs := 0.0                 # the car in the planner's frame (along_f, lateral along the interpolated normal; _pf) ...
+var _car_lat := 0.0
+var _car_slope := 0.0              # ... and its lateral slope there (m across per m along the node line, + = to the right)
+var _look := 8.0                   # the driver's look-ahead at the decision's speed (AiDriver.look_at): the error's decay (lag)
 var _held_car: CarModel = null     # the car whose follow cap held the AI back (cap < v + HELD_DV), and the tick
 var _held_tick := -10
 var _lat_seen := {}                # CarModel -> Vector2(tick, its lateral place then): its lateral speed from the change
@@ -178,6 +182,7 @@ var g_rj := PackedFloat32Array()   # the driver's running merge on top of the pa
 var g_pos := PackedVector2Array()
 var g_right := PackedVector2Array()
 var g_xm := 0.0                    # the AI's x
+var g_lat0 := 0.0                  # the real car's lateral there (planner's frame, _see), the model run's start (_roll)
 var g_v := 0.0
 var g_a := 2.0                     # lateral budget of a move (m/s^2)
 var g_vp := 25.0                   # m of road per s the lateral moves are planned for
@@ -320,6 +325,12 @@ func _see(ai: AiDriver) -> void:
 	_my_lat = road.lateral(car.segment, car.pos)
 	var hm := road.heading[road.node(car.segment)]
 	_my_vlat = CarCollision._vel(car).dot(Vector2(-cos(hm), sin(hm)))
+	# where the car is in the frame its paths and its reference are in, and how it moves across it (its move of one tick:
+	# the rate the error to the reference starts its decay with, lag)
+	var q0 := _pf(road, car.segment, car.pos)
+	var q1 := _pf(road, car.segment, car.pos + CarCollision._vel(car) * (CarModel.POS_SCALE / CarModel.TICK))
+	var adv := (q1.x - q0.x) * _seg_len(road, int(floorf(q0.x)))
+	_car_fs = q0.x; _car_lat = q0.y; _car_slope = (q1.y - q0.y) / adv if adv > 0.05 else 0.0
 	var fme := road.along_f(car.segment, car.pos)
 	var reach := CarModel.POS_SCALE * maxf(ai.vtop_eff(), 30.0) * HORIZON_T + 30.0
 	var past := ai.stop_node < 0 or ai.road.closed or ai._past_line()   # circuits: below
@@ -461,6 +472,42 @@ static func lat_pred(o: Dictionary, t: float, line: float) -> float:
 	if o.get("keep", false): return float(o.lat) + move          # traffic: its road lateral (it keeps its lane)
 	return float(o.lat) + line - float(o.line0) + move
 
+## Where the real car is against its reference s m further on (design 14.17): the error e0 to it now and its slope ep
+## (m across per m along) decay as the driver's steering law pulls the car back (AiDriver.look_at: with the feed-forward
+## exact, e'' = -2 e / L^2 - 2 e' / L over the distance travelled, L the look-ahead): e(s) = exp(-s/L) (e0 cos(s/L) +
+## (e0 + ep L) sin(s/L)). No constant of its own; measured against the cars' real errors (design 14.17) it predicts them
+## as well as the best linear fit of the error and its rate. The reference itself is the path (+ merge) the driver
+## steers to: the plan does not yield to the error, only what the tactics expect of the car does.
+static func lag(e0: float, ep: float, s: float, l: float) -> float:
+	if s <= 0.0: return e0
+	var q := s / l
+	if q > 12.0: return 0.0
+	return exp(-q) * (e0 * cos(q) + (e0 + ep * l) * sin(q))
+
+## The room from p (a traffic car's lateral) to the AI, the AI's place taken as the range between its two views (design
+## 14.17): a and b, where it is on its reference and where the real car is expected (lag). Outside the range: the
+## nearer view, so the tracking error can only take room away, never add it. Inside (the views pass on different sides
+## of p): 0, no side of the car is sure. Used against traffic (hard) cars only: against racers it cost the passing
+## (14.17: +4.6 % race time in the overtake test), so racers among themselves keep the reference's view alone (owner
+## 2026-12-14: racer vs racer unchanged).
+static func _room(p: float, a: float, b: float) -> float:
+	return maxf(maxf(minf(a, b) - p, p - maxf(a, b)), 0.0)
+
+## A place in the planner's frame: [fractional node by TrackRoad.along_f (normals interpolated between the node headings),
+## lateral along that interpolated normal from the interpolated node line] (the frame of the paths and the reference).
+static func _pf(road: TrackRoad, seg: int, p: Vector2) -> Vector2:
+	var fs := road.along_f(seg, p)
+	var i := int(floorf(fs)); var u := fs - floorf(fs)
+	var a := road.pos[road.node(i)]; var b := road.pos[road.node(i + 1)]
+	var h0 := road.heading[road.node(i)]; var h1 := road.heading[road.node(i + 1)]
+	var nrm := Vector2(-cos(h0), sin(h0)).lerp(Vector2(-cos(h1), sin(h1)), u).normalized()
+	return Vector2(fs, (p - Vector2(lerpf(a.x, b.x, u), lerpf(a.z, b.z, u))).dot(nrm))
+
+## Metres of the node line from node i to i + 1 (as _frame's g_seg).
+static func _seg_len(road: TrackRoad, i: int) -> float:
+	var a := road.pos[road.node(i)]; var b := road.pos[road.node(i + 1)]
+	return maxf(Vector2(a.x, a.z).distance_to(Vector2(b.x, b.z)), 0.1)
+
 ## The follow speed (docs: every tick, and in the model): the closing speed that can still be braked away within the
 ## bumper gap less FOLLOW_GAP after FOLLOW_REACT with braking `a`, on top of the leader's speed `vo`; the leader's own
 ## braking `dl` counted. Not below the leader's own speed unless closer than FOLLOW_GAP.
@@ -487,6 +534,13 @@ func _live(ai: AiDriver, v: float) -> CarModel:
 	var a := maxf(FOLLOW_BRAKE * ai.brake_eff(maxf(v, 1.0)), 1.0)
 	var step := CarModel.POS_SCALE * maxf(v, 0.0) / CarModel.TICK      # the others have moved this tick, the AI not yet
 	var way: CarModel = null
+	# against a traffic (hard) car, where the car will be (design 14.17, one statement with the model run's): the view
+	# below, and the real car's: on its reference plus its error to it now decaying as the driver pulls it back (lag)
+	# over the way to the meeting. The room is the lesser of the two (_room). Racers: the view below alone (_room's note)
+	var look := AiDriver.look_at(v)
+	var rf0 := ai.ref_lateral_at(_car_fs)
+	var e0 := _car_lat - rf0
+	var ep := _car_slope - (ai.ref_lateral_at(_car_fs + 0.5) - rf0) / (0.5 * _seg_len(ai.road, int(floorf(_car_fs))))
 	for o: Dictionary in obs:
 		var rel: float = o.d - step
 		var l: float = _hl + o.hl
@@ -502,6 +556,7 @@ func _live(ai: AiDriver, v: float) -> CarModel:
 			# (the two corners that meet: the AI's front and the car's rear, both at the car's rear then, each car along
 			# its own way: the AI's front where its reference is there, the car's rear beside the line there)
 			var fr := _f_ahead(ai, fq, _hl)
+			var way_m := gap + CarModel.POS_SCALE * maxf(o.v, 0.0) * tm
 			var mine := _my_lat + ai.ref_lateral_at(fr) - ai.ref_lateral_at(_f)
 			if hard:
 				# (14.4 R6) on its reference there, plus what it is off it now less what the driver's merge takes back on
@@ -509,8 +564,9 @@ func _live(ai: AiDriver, v: float) -> CarModel:
 				var off := _my_lat - ai.ref_lateral_at(_f)
 				var ml := clampf(maxf(v, AiDriver.REJOIN_V_MIN) * sqrt(AiDriver.REJOIN_K * absf(off) / AiDriver.REJOIN_ACCEL),
 					AiDriver.REJOIN_LEN_MIN, AiDriver.REJOIN_LEN_MAX)
-				var way_m := gap + CarModel.POS_SCALE * maxf(o.v, 0.0) * tm
 				mine = ai.ref_lateral_at(fr) + off * maxf(1.0 - way_m / ml, 0.0)
+			# (14.17) a hard car: also the real car's view, its reference there plus its error decaying on the way (lag)
+			var mine_c := ai.ref_lateral_at(fr) + lag(e0, ep, step + way_m, look) if hard else mine
 			var his := lat_pred(o, tm, _line_at(ai, fr))
 			var dlp := clampf(-o.acc, 0.0, a - 1.0)
 			if hard:
@@ -519,8 +575,8 @@ func _live(ai: AiDriver, v: float) -> CarModel:
 				if tp != null:
 					his = float(o.lat) + (tp as Vector3).y
 					dlp = clampf((float(o.v) - (tp as Vector3).z) / maxf(tm, STEP_T), 0.0, a - 1.0)
-			var c: float = absf(his - mine) - _hw - float(o.hw)
-			if dbg_live: print("      live: gap %.2f tm %.2f, at node %.1f: car there %+.2f (now %+.2f, vrel %+.2f), mine %+.2f (now %+.2f, reference %+.2f -> %+.2f), c %+.2f, run %s" % [gap, tm, fr, his, o.lat, o.vrel, mine, _my_lat, ai.ref_lateral_at(_f), ai.ref_lateral_at(fr), c, cand_run])
+			var c: float = (_room(his, mine, mine_c) if hard else absf(his - mine)) - _hw - float(o.hw)
+			if dbg_live: print("      live: gap %.2f tm %.2f, at node %.1f: car there %+.2f (now %+.2f, vrel %+.2f), mine %+.2f / car %+.2f (now %+.2f, reference %+.2f -> %+.2f), c %+.2f, run %s" % [gap, tm, fr, his, o.lat, o.vrel, mine, mine_c, _my_lat, ai.ref_lateral_at(_f), ai.ref_lateral_at(fr), c, cand_run])
 			var fs := reach_speed(c, o.v, gap, a, clampf(-o.acc, 0.0, a - 1.0), ai.target_at(_f))
 			# a hard car is passed flat out wherever the plan has a line past it (owner 2026-12-13: a gap is stabbed through
 			# at full speed, a crash there is the accepted risk); the follow speed only behind a car the taken candidate's
@@ -964,6 +1020,9 @@ func _frame(ai: AiDriver) -> void:
 		g_right[k] = Vector2(-cos(h), sin(h))
 	# the others have moved this tick, the AI not yet (lockstep): its place after its own step, to compare like with like
 	g_xm = (_fme - float(i0)) * g_seg[0] + CarModel.POS_SCALE * v / CarModel.TICK
+	# the real car there (design 14.17): its lateral after its own step, and the driver's look-ahead its error decays with
+	g_lat0 = _car_lat + _car_slope * CarModel.POS_SCALE * v / CarModel.TICK
+	_look = AiDriver.look_at(v)
 	g_acc = Vector2(ai.car.power_scale, ai.vtop_eff()); g_cal_acc = ai.cal.acc
 	g_brk = maxf(ai.brake_eff(maxf(v, 1.0)), 2.0)
 	g_vp = CarModel.POS_SCALE * maxf(v, AiDriver.REJOIN_V_MIN)
@@ -1399,6 +1458,15 @@ func _roll(c: Dictionary) -> void:
 	var move := 0.0; var way := ""; var touch := 0.0
 	var a := maxf(FOLLOW_BRAKE * g_brk, 1.0)
 	var dprev := d[0]
+	# Two views of where the AI is (design 14.17): on the path (dm, what the driver steers to, what the move costs and
+	# what is published), and the real car (dc): its error to this path at its place and the error's slope, decaying as
+	# the driver pulls the car onto the path (lag). The test against a traffic (hard) car takes the lesser room of the
+	# two (_room: the error only takes room away); racers are tested against dm alone (_room's note)
+	var k0 := _k_of(g_xm); var k01 := mini(k0 + 1, g_n - 1)
+	var r0 := d[k0] + g_rj[k0]; var r1 := d[k01] + g_rj[k01]
+	var e0 := g_lat0 - lerpf(r0, r1, clampf((g_xm - g_cs[k0]) / g_seg[k0], 0.0, 1.0))
+	var ep := _car_slope - (r1 - r0) / g_seg[k0]
+	var dcprev := g_lat0
 	var beside := PackedByteArray(); beside.resize(obs.size())   # per car: the AI's nose is past its rear
 	var relp := PackedFloat32Array(); relp.resize(obs.size()); relp.fill(INF)   # traffic: its place at the last step
 	var hit := false; var hitp := 0.0; var tight := 0.0; var held: Array = []
@@ -1411,6 +1479,7 @@ func _roll(c: Dictionary) -> void:
 		var u := clampf((x - g_cs[k]) / g_seg[k], 0.0, 1.0)
 		var k1 := mini(k + 1, g_n - 1)
 		var dm := lerpf(d[k] + g_rj[k], d[k1] + g_rj[k1], u)
+		var dc := dm + lag(e0, ep, x - g_xm, _look)
 		ds[st - 1] = dm
 		var vmax := lerpf(_vc[k], _vc[mini(k + 1, g_n - 1)], u)
 		var tie := 0.0; var tie_v := INF
@@ -1429,7 +1498,8 @@ func _roll(c: Dictionary) -> void:
 				var rp := relp[oi]; relp[oi] = rel
 				if hit or rel >= l or (rel <= -l and not (st > 1 and rp >= l)): continue
 				var first := st > 1 and rp >= l
-				var cc: float = (absf((pd[st - 1] + pd[st - 2]) * 0.5 - (dm + dprev) * 0.5) if first else absf(pd[st - 1] - dm)) - _hw - float(o.hw)
+				var cc: float = (_room((pd[st - 1] + pd[st - 2]) * 0.5, (dm + dprev) * 0.5, (dc + dcprev) * 0.5) if first
+					else _room(pd[st - 1], dm, dc)) - _hw - float(o.hw)
 				if whynot:
 					var res := "clear" if cc >= 0.0 else ("hit" if pv[st - 1] < -Traffic.STAND_V else ("follow" if beside[oi] == 0 else "tie"))
 					if not wn_t.has(o.car) or str(wn_t[o.car][0]) == "clear":
@@ -1493,7 +1563,7 @@ func _roll(c: Dictionary) -> void:
 			v = lerpf(v, tie_v, tie)
 			if way == "": way = "tied"
 		x += CarModel.POS_SCALE * v * STEP_T / (1.0 + g_kr[k] * dm)
-		move += absf(dm - dprev); dprev = dm
+		move += absf(dm - dprev); dprev = dm; dcprev = dc
 		xs[st] = x; vs[st] = v
 	# the value of the speed at the horizon's end: what is missing against the speed the AI would have there alone
 	# costs the metres it takes to win it back at the car's own acceleration there (dv^2 / 2a, positions x POS_SCALE),

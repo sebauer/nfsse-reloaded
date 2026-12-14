@@ -117,7 +117,9 @@ last clean candidate disappeared, when the AI committed to its side of the car, 
 30 m) and `wn-dec` lines per decision from the last clean one to the contact; per race `whynot summary`. Causes:
 `exec` (the taken candidate was clean in the model at the last decision), `choice` (a clean one existed, a failing one
 was taken), `racers` / `manoeuvre` (a clean line without the racers / with the car keeping its lane), `speed` (none,
-and full braking does not stay short of the car), `brakeable` (none, but full braking would), `unseen`.
+and full braking does not stay short of the car), `brakeable` (none, but full braking would), `unseen`. "Clean" is the model
+run's own test against the traffic car (since design 14.17 the lesser room of the path and of the real car's expected
+place).
 `-- --track=<T> --traffic-own=3 --traffic-oncoming=1.5 --trafficseed=<n> [--player-late=900] --whynot`, about as fast
 as without.
 
