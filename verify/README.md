@@ -104,6 +104,23 @@ Run as `Godot --headless --path . -s res://verify/<script> [-- args]`. Most of t
 | `crash.gd` | NFSSE Reloaded side of `emu/crash.py` (`--in= --out=`, several runs per call) |
 | `scen.gd`, `trk_replay.gd`, `steer_keys.gd`, `lean.gd` | NFSSE Reloaded side of the `emu/` comparisons (`--in= --out=`) |
 
+### `full_field.gd --whynot` (diagnosis of hard traffic episodes)
+
+With traffic: why a racer that met traffic hard had no clean line (docs/AI_RACECRAFT_DESIGN.md 14.15). Every AI records
+each decision with traffic in sight (`AiTactics._wn_decide`, active only with `--whynot`; read only, the race is line for
+line the same as without the flag): each candidate's outcome against the traffic in its own model run (contact-free,
+`hit` a car coming at it, `late` behind a car it cannot stop short of with full braking, `tie` beside one and moving
+into it, `bad` impossible), the car it fails on, and the counterfactuals: the candidate rebuilt without the racers (`nr`),
+rolled without that car (`nt`); with no clean candidate also the whole decision without the racers and with the
+blocking car predicted as keeping its lane and speed. Per hard episode a `whynot` line (key=value: the cause, when the
+last clean candidate disappeared, when the AI committed to its side of the car, the candidates then, the racers within
+30 m) and `wn-dec` lines per decision from the last clean one to the contact; per race `whynot summary`. Causes:
+`exec` (the taken candidate was clean in the model at the last decision), `choice` (a clean one existed, a failing one
+was taken), `racers` / `manoeuvre` (a clean line without the racers / with the car keeping its lane), `speed` (none,
+and full braking does not stay short of the car), `brakeable` (none, but full braking would), `unseen`.
+`-- --track=<T> --traffic-own=3 --traffic-oncoming=1.5 --trafficseed=<n> [--player-late=900] --whynot`, about as fast
+as without.
+
 ## EXE comparisons (`emu/`)
 
 Run from `verify/emu` with the venv's python. The Python side drives the EXE; the scripts start Godot

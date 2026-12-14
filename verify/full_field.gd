@@ -39,8 +39,17 @@ extends SceneTree
 #    behind the field like a slow human; the opponents' rubber band sees it behind). --player-strength=<s>: its strength.
 # --plancheck (with traffic): the traffic's published plan (Traffic.plan, read by the racers' AI) against what each car
 #    then did, 0.5 / 1 / 2 s later, next to the old prediction (keeps its lane and speed); the race is the same.
+# --whynot (with traffic): why a hard traffic episode had no clean line (docs/AI_RACECRAFT_DESIGN.md 14.15). Each AI records
+#    every decision with traffic in sight (AiTactics._wn_decide, read only: the race is the same): every candidate's
+#    outcome against the traffic in its model run (contact-free; "hit" its path lies in a car coming at it; "late" behind a
+#    car it cannot stop short of with full braking from now; "tie" beside one and moving into it; "bad" impossible), the car
+#    it fails on, and counterfactuals: the candidate rebuilt without the racers, rolled without that car; when no candidate
+#    is clean, the whole decision without the racers and with the blocking car predicted as keeping its lane and speed.
+#    Per hard episode a line "whynot ..." (the cause, when the last clean candidate disappeared, when the AI committed to
+#    its side of the car, the candidates then, the racers within 30 m) and "wn-dec" lines per decision from then to the
+#    contact; per race a summary "whynot summary".
 #   Godot --headless --path . -s res://verify/full_field.gd -- [--check] [--track=<T>] [--laps=<n>] [--traffic=<n>]
-#   [--traffic-own=<n>] [--traffic-oncoming=<n>] [--trafficseed=<n>] [--player-late=<ticks>] [--player-strength=<s>] [--plancheck]
+#   [--traffic-own=<n>] [--traffic-oncoming=<n>] [--trafficseed=<n>] [--player-late=<ticks>] [--player-strength=<s>] [--plancheck] [--whynot]
 # A missing track or car prints "SKIP ... (missing ...)" and counts as a FAIL (the grid part lists missing tracks only).
 const JITTER := 0.5                # m: the racers' random forward place, fixed for the check
 const GRID_TOL := 0.05             # m
@@ -61,6 +70,8 @@ var player_late := 0               # --player-late=<ticks>
 var player_strength := AiDriver.STRENGTH_DEFAULT   # --player-strength=
 var trace_contacts := OS.get_cmdline_user_args().has("--contacts")
 var plan_check := OS.get_cmdline_user_args().has("--plancheck")
+var whynot := AiTactics.whynot     # --whynot
+const WN_WINDOW := 150             # --whynot: ticks before the contact searched (5 s)
 const PLAN_EVERY := 10             # --plancheck: ticks between samples
 const PLAN_NEAR := 300.0           # m: traffic cars this close to a racer (along the road) are sampled
 const PLAN_AT := [15, 30, 60]      # ticks after the sample: 0.5, 1, 2 s
@@ -213,6 +224,7 @@ func _race(t: String, late := false) -> bool:
 		for o: Opponent in ops: o.traffic = tr
 		pai.traffic_on = true
 	var traffic_hits := 0; var traffic_crashes := 0; var traffic_past := 0
+	var rr_last := PackedInt32Array(); rr_last.resize(8); rr_last.fill(-100000)   # --whynot: per racer its last contact with a racer
 	var tr_usec := 0; var tr_max := 0; var tr_spread_usec := 0; var tr_spread_ticks := 0; var tr_cars := 0; var tr_cars_max := 0
 	var tr_win := 0; var tr_win_max := 0
 	var tpast := PackedInt32Array(); tpast.resize(8)          # per racer: contacts with traffic past the finish line
@@ -260,6 +272,7 @@ func _race(t: String, late := false) -> bool:
 		for o: Opponent in ops: o.ai.hold = ticks < hold_op
 		pai.hold = ticks < HOLD_PLAYER + (LATE_TICKS if late else 0) + player_late
 		if tr != null: tr.ai_view(pai.rc, cars.slice(1), player.segment)
+		AiTactics.wn_now = ticks
 		var t0 := Time.get_ticks_usec()
 		pai.tick()
 		for o: Opponent in ops: o.ai.tick()
@@ -311,6 +324,9 @@ func _race(t: String, late := false) -> bool:
 							ep = {racer = rcar.car_name, t0 = ticks, last = ticks, j = 0.0, crash = false, seg = rcar.segment,
 								cat = pre_cat.get(tcar, _ep_cat(tc_, rcar, road)), past = rcar.segment >= pai.stop_node, v = rcar.v_long,
 								info = _ep_info(all_ai[cars.find(rcar)], tc_, road) + _sight_of(sight, cars.find(rcar), tc_.serial, ticks)}
+							if whynot:
+								var ri := cars.find(rcar)
+								ep.wn = _wn_episode(all_ai[ri], tc_, ticks, cars, ri, sight, rr_last[ri])
 							episodes[key] = ep; ep_list.append(ep)
 						ep.last = ticks; ep.j = maxf(float(ep.j), float(e.j)); ep.crash = bool(ep.crash) or bool(e.crash)
 					if trace_contacts and (traffic_hits <= 60 or (e.j > 2.0 and traffic_hits <= 2000)):
@@ -328,6 +344,7 @@ func _race(t: String, late := false) -> bool:
 			for i in n:
 				if e.a == cars[i] or e.b == cars[i]:
 					(all_ai[i] as AiDriver).contact(e.j); hits[i] += 1
+					if whynot and cars.has(e.a) and cars.has(e.b): rr_last[i] = ticks
 		race.update(maxf(float(ticks + 1 - HOLD_PLAYER), 0.0) / 30.0)
 		var dt := Time.get_ticks_usec() - t0
 		tick_sum += dt; sec_usec += dt
@@ -477,6 +494,7 @@ func _race(t: String, late := false) -> bool:
 		for ep: Dictionary in ep_list:
 			if not ep.past and float(ep.j) >= 2.0:
 				print("    episode tick %d %s seg %d v %.1f: %s, impulse %.1f%s | %s" % [ep.t0, ep.racer, ep.seg, ep.v, ep.cat, ep.j, " CRASH" if ep.crash else "", ep.info])
+		if whynot: _wn_report(t, ep_list)
 		if plan_check: _plan_report()
 		tr.free()
 	for o: Opponent in ops:
@@ -547,3 +565,147 @@ func _plan_report() -> void:
 			line += "  | %.1f s n %d: plan %.2f/%.2f %.2f/%.2f, old %.2f/%.2f %.2f/%.2f" % [dtk / 30.0, e[0], e[1] / nn, e[2], e[3] / nn, e[4], e[5] / nn, e[6], e[7] / nn, e[8]]
 		print(line)
 	_ps.clear(); _pe.clear(); _p_skip = 0
+
+# --- --whynot: why a hard traffic episode had no clean line (AiTactics._wn_decide records the decisions) ---
+
+## The taken candidate of a decision record.
+static func _wn_taken(r: Dictionary) -> Dictionary:
+	for c: Dictionary in r.cands:
+		if bool(c.taken): return c
+	return {}
+
+## A candidate's side of traffic car `serial` in its model run: R / L (right / left of it), B (behind it, following),
+## "-" (its run does not meet it); x = its path lies in it (hit), t = beside it and moving into it.
+static func _wn_label(c: Dictionary, serial: int) -> String:
+	if c.is_empty() or not (c.ev as Dictionary).has(serial): return "-"
+	var e: Array = c.ev[serial]
+	if str(e[0]) == "follow": return "B"
+	return ("R" if float(e[1]) > 0.0 else "L") + ("x" if str(e[0]) == "hit" else ("t" if str(e[0]) == "tie" else ""))
+
+## The candidates of a record: id (* taken), its outcome (ok, or code@car: T = the episode's car, s<n> another), its side
+## of that car, "edge" (no room on that side of it at the meeting), the racers it keeps a side of (rs:), the racers that
+## limited its run (r:), and the counterfactuals: nr (clean without the racers), nt (clean without that car).
+static func _wn_cands(r: Dictionary, serial: int) -> String:
+	var out: Array = []
+	for c: Dictionary in r.cands:
+		var s := str(c.id) + ("*" if bool(c.taken) else "") + ":"
+		if str(c.f) == "": s += "ok" + _wn_label(c, serial)
+		else:
+			var b := int(c.b)
+			s += str(c.f)
+			if str(c.f) == "bad": s += "(%s)" % str(c.note)
+			if b >= 0:
+				var e: Array = (c.ev as Dictionary).get(b, ["", 0.0])
+				s += "@%s%s" % ["T" if b == serial else "s%d" % b, "R" if float(e[1]) > 0.0 else "L"]
+				var rm: Array = (r.room as Dictionary).get(b, [])
+				if not rm.is_empty() and float(rm[1 if float(e[1]) > 0.0 else 0]) < 0.0: s += ",edge"
+			if int(c.nr) == 1: s += ",nr"
+			if int(c.nt) == 1: s += ",nt"
+		if not (c.sr as Array).is_empty(): s += ",rs:" + "/".join(c.sr)
+		if not (c.r as Array).is_empty(): s += ",r:" + "/".join(c.r)
+		out.append(s)
+	return " ".join(out)
+
+## At an episode's first contact: the victim's decision records of the last WN_WINDOW ticks that had the car in sight,
+## where its last clean candidate disappeared (crit: the first record without one after the last with one), when it
+## committed to the side it took, the cause, and the racers within 30 m now (truth: along / across, speed).
+func _wn_episode(ai: AiDriver, q: TrafficCar, now: int, cars: Array, ri: int, sight: Dictionary, rr: int) -> Dictionary:
+	var serial := q.serial
+	var road := ai.road
+	var recs: Array = []
+	for r: Dictionary in ai.rc.wn_log:
+		if int(r.t) >= now - WN_WINDOW and int(r.t) <= now and (r.tr as Dictionary).has(serial): recs.append(r)
+	var fme := road.along_f(ai.car.segment, CarCollision._pos(ai.car))
+	var mylat := road.lateral(ai.car.segment, ai.car.pos)
+	var near: Array = []
+	for j in cars.size():
+		if j == ri: continue
+		var c: CarModel = cars[j]
+		var d := AiTactics._dist(ai, fme, road.along_f(c.segment, CarCollision._pos(c)))
+		if absf(d) < 30.0:
+			near.append("%s %s %+.0f/%+.1f %.0f" % [c.car_name, "ahead" if d > 4.5 else ("behind" if d < -4.5 else "beside"), d,
+				road.lateral(c.segment, c.pos) - mylat, c.v_long])
+	var sk := "%d|%d" % [ri, serial]
+	var w := {serial = serial, dir = q.dir, near = near, sight = (now - (sight[sk] as Vector2i).x) / 30.0 if sight.has(sk) else -1.0,
+		onc_half = mylat < -1.0, v = ai.car.v_long, off = mylat - ai.ref_lateral_at(ai.car_f()), rr = (now - rr) / 30.0 if rr > -100000 else -1.0,
+		n = recs.size(), cause = "unseen", lc = 99.0, crit = 99.0, commit = 99.0, side = "-", nr = -1, keep = -1, keep_o = -1, gap = NAN,
+		cands = "", dec = [], cc = NAN, toward = NAN, last = 99.0, allclean = false, racer_c = 0, edge_c = 0, other_c = 0, n_c = 0, walls = "", near_crit = ""}
+	if recs.is_empty(): return w
+	var last: Dictionary = recs.back()
+	var lc := -1
+	for k in recs.size():
+		if int(recs[k].clean) > 0: lc = k
+	var lab := _wn_label(_wn_taken(last), serial)
+	var ck := recs.size() - 1
+	while ck > 0 and _wn_label(_wn_taken(recs[ck - 1]), serial).left(1) == lab.left(1): ck -= 1
+	w.side = lab; w.commit = (int(recs[ck].t) - now) / 30.0
+	if lc >= 0: w.lc = (int(recs[lc].t) - now) / 30.0
+	var at: Dictionary = last
+	# the last decision: the taken candidate's clearance from the car in its run (cc, m), and the racer's offset from its
+	# reference towards the car (+ = towards it): the model starts the path at the reference, not at the car
+	var tl := _wn_taken(last)
+	var el: Array = (tl.get("ev", {}) as Dictionary).get(serial, [])
+	w.cc = float(el[2]) if not el.is_empty() else NAN
+	w.toward = -float(el[1]) * float(last.off) if not el.is_empty() else NAN
+	w.last = (int(last.t) - now) / 30.0
+	var allc := true
+	for r: Dictionary in recs:
+		if int(r.clean) == 0: allc = false
+	w.allclean = allc
+	if lc == recs.size() - 1:
+		w.cause = "exec" if str(_wn_taken(last).f) == "" else "choice"
+	else:
+		var crit: Dictionary = recs[lc + 1]
+		at = crit
+		w.crit = (int(crit.t) - now) / 30.0
+		w.nr = int(crit.nr); w.keep = int((crit.keep as Dictionary).get(serial, -1))
+		for b in crit.keep:
+			if int(b) != serial: w.keep_o = maxi(int(w.keep_o), int(crit.keep[b]))
+		w.gap = float(crit.tr[serial][4])
+		if int(w.nr) > 0: w.cause = "racers"
+		elif int(w.keep) > 0: w.cause = "manoeuvre"
+		elif int(w.keep_o) > 0: w.cause = "manoeuvre_other"
+		else: w.cause = "speed" if float(w.gap) < 0.0 else "brakeable"
+	for c: Dictionary in at.cands:
+		w.n_c = int(w.n_c) + 1
+		if int(c.nr) == 1: w.racer_c = int(w.racer_c) + 1
+		if str(c.f) != "" and int(c.b) >= 0 and int(c.b) != serial: w.other_c = int(w.other_c) + 1
+	w.cands = _wn_cands(at, serial)
+	w.edge_c = w.cands.count(",edge")
+	w.walls = "/".join(at.walls); w.near_crit = ", ".join(at.near)
+	for k in range(maxi(lc, 0), recs.size()):
+		var r: Dictionary = recs[k]
+		w.dec.append("      wn-dec %+.2f s clean %d pass %d nr %d keep %s v %.1f off %+.2f T %s | %s%s" % [(int(r.t) - now) / 30.0, r.clean, r.pass,
+			r.nr, str(r.keep), r.v, r.off, str(r.tr[serial]), _wn_cands(r, serial), (" | walls " + "/".join(r.walls)) if not (r.walls as Array).is_empty() else ""])
+	return w
+
+## Per hard episode before the line its "whynot" line (key=value, greppable) and the decisions; then the race's summary.
+func _wn_report(t: String, ep_list: Array) -> void:
+	var by := {}                       # cause -> [oncoming, own direction]
+	var flags := {nr = [0, 0], keep = [0, 0], none = [0, 0], near = [0, 0], rr = [0, 0], hard = [0, 0], unseen = [0, 0], racer_c = [0, 0], crit = [0, 0]}
+	for ep: Dictionary in ep_list:
+		if ep.past or float(ep.j) < 2.0 or not ep.has("wn"): continue
+		var w: Dictionary = ep.wn
+		var di := 0 if int(w.dir) < 0 else 1
+		var cs: Array = by.get(w.cause, [0, 0]); cs[di] += 1; by[w.cause] = cs
+		flags.hard[di] += 1
+		if float(w.crit) < 99.0:
+			flags.crit[di] += 1
+			if int(w.nr) > 0: flags.nr[di] += 1
+			if int(w.keep) > 0: flags.keep[di] += 1
+			if int(w.nr) <= 0 and int(w.keep) <= 0 and int(w.keep_o) <= 0: flags.none[di] += 1
+			if int(w.racer_c) > 0: flags.racer_c[di] += 1
+		if not (w.near as Array).is_empty(): flags.near[di] += 1
+		if float(w.rr) >= 0.0 and float(w.rr) <= 1.0: flags.rr[di] += 1
+		print("    whynot track=%s seed=%d late=%d tick=%d racer=%s T=%d dir=%s cat=%s j=%.1f crash=%d cause=%s sight=%.1f lastclean=%+.2f crit=%+.2f commit=%+.2f side=%s nr=%d keepT=%d keepO=%d gapT=%.1f cands=%d racerc=%d edgec=%d otherc=%d near=%d rr=%.1f onchalf=%d v=%.1f off=%+.2f recs=%d last=%+.2f cc=%.2f toward=%+.2f allclean=%d | %s | walls %s | near now: %s | near then: %s" % [
+			t, traffic_seed, player_late, ep.t0, ep.racer, w.serial, "onc" if int(w.dir) < 0 else "own", ep.cat, ep.j, 1 if ep.crash else 0, w.cause,
+			w.sight, w.lc, w.crit, w.commit, w.side, w.nr, w.keep, w.keep_o, w.gap, w.n_c, w.racer_c, w.edge_c, w.other_c, (w.near as Array).size(), w.rr,
+			1 if w.onc_half else 0, w.v, w.off, w.n, w.last, w.cc, w.toward, 1 if w.allclean else 0, w.cands, w.walls, ", ".join(w.near), w.near_crit])
+		for l: String in w.dec: print(l)
+	var cl: Array = []
+	for k in ["racers", "manoeuvre", "manoeuvre_other", "speed", "brakeable", "choice", "exec", "unseen"]:
+		var cs: Array = by.get(k, [0, 0])
+		cl.append("%s %d/%d" % [k, cs[0], cs[1]])
+	var fl: Array = []
+	for k in ["hard", "crit", "nr", "keep", "none", "racer_c", "near", "rr"]: fl.append("%s %d/%d" % [k, flags[k][0], flags[k][1]])
+	print("  whynot summary %s (oncoming/own direction): causes %s | %s" % [t, ", ".join(cl), ", ".join(fl)])

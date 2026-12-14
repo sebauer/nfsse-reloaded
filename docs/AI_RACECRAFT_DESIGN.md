@@ -562,7 +562,7 @@ Treiber, Helbing, MOBIL (summaries; the formula as quoted there); Werling et al.
 (summaries). From memory, not re-read: Biasillo's three chapters in AI Game Programming Wisdom, the IDM car-following
 model, Wang / Spica / Schwager on game-theoretic racing.
 
-## 14. Traffic: revision 2026-12-13 (B2a decided by the owner the same day and built, 14.10; B2b open; traffic predicted from its plan 14.14)
+## 14. Traffic: revision 2026-12-13 (B2a decided by the owner the same day and built, 14.10; B2b open; traffic predicted from its plan 14.14; why no line was left 14.15)
 
 Measured on branch `traffic-ai` (the first form of stage 6, commit 854f325, with the traffic's fix 21359cb picked:
 traffic sees the racers from the race start on, densities per direction) with `verify/ai_traffic.gd` (new, not in
@@ -1142,3 +1142,73 @@ traffic.gd --check` PASS (the traffic drives as before), without traffic `verify
 line as before, `verify/run_all.sh` ALL PASS (the EXE comparisons ran). Kept, as the owner decided A': the AI's view of traffic is now one model with the traffic's own; what
 it shows is that the oncoming hits are not a prediction problem. Next in the owner's list: R8 (B2b, blind sight) and
 C5 / R6 in the model run (where the car will really be), not built here.
+
+### 14.15 Why no clean line was left (2026-12-14, diagnosis, no change to the driving)
+
+**Question.** The hard episodes of 14.14 give symptoms (sight time, the racer off its reference, a standing traffic
+car), not the reason the AI had no clean line at the decisive moment. The owner suspected that other racers close the
+escape gaps. `verify/full_field.gd --whynot` (verify/README.md) answers it with the AI's own model: every decision with
+traffic in sight is recorded with each candidate's outcome against the traffic in its model run, the car it fails on,
+and counterfactuals (the candidate rebuilt without the racers; rolled without that car; with no clean candidate, the
+whole decision without the racers and with the blocking traffic car predicted as keeping its lane and speed, i.e.
+without the manoeuvre its plan holds). "Clean" = no candidate run lies in a car coming at it, moves into one beside it,
+or comes up behind one it cannot stop short of with full braking from that decision. Per episode: the last decision
+with a clean candidate in the 5 s before the contact, the first without one after it ("crit"), the decision from which
+the taken side of the car stayed the same ("commit").
+
+**Matrix.** AL1, AL2, CL1, CL2, seeds 0 ... 11, 3 + 1.5 per km, AL1 / CL1 with the player 900 ticks late (48 races);
+hard = impulse 2 or more before the line. 333 hard episodes (208 with an oncoming car, 125 with one of the AI's
+direction; AL1 73, AL2 129, CL1 47, CL2 84), 78 at the crash level. The race with `--whynot` is line for line the race
+without it.
+
+| primary cause (oncoming / own direction) | AL1 | AL2 | CL1 | CL2 | all |
+|---|---|---|---|---|---|
+| clean in the model at the last decision, contact anyway (exec) | 49 | 85 | 26 | 53 | **134 / 79 = 213** |
+| no clean line, none without racers, none if the car kept its lane, a full stop does not avoid it (speed) | 22 | 39 | 19 | 27 | **69 / 38 = 107** |
+| a clean line without the racers (racers) | 1 | 3 | 0 | 3 | 4 / 3 = 7 |
+| a clean line if the car had kept its lane and speed (its own / another car's) | 1 | 0 | 2 | 0 | 0 / 3 = 3 |
+| a clean candidate existed, a failing one taken (choice); none but braking would avoid it; never in sight | 0 | 2 | 0 | 1 | 1 / 2 = 3 |
+
+Of the crash-level ones: exec 53, speed 25, nothing else. With AL1 / CL1 on time instead (the matrix of 14.14 over
+12 seeds): 313 hard, exec 195, speed 102, racers 8, the same picture.
+
+**The counterfactual: a line without the other racers.** In 7 of the 118 episodes without a clean line at the end
+(7 of 333 in all) the decision rebuilt without the racers has one; with the traffic car keeping its lane and speed, 1.
+A racer was within 30 m at the contact in 172 of 333, touched the victim within the last second in 49, stood beside
+it as a wall in the decision that lost the line in 27 of 118, but the lines do not open without them. The owner's
+suspicion does not hold in this field: racers do not close the gaps.
+
+**What happens instead.**
+- *The car is not where its plan is (exec, 64 %).* At the last decision before the contact (in 199 of 213 at most
+  0.1 s before it) the taken candidate cleared the traffic car by 0.37 m in the median, while the racer was 0.66 m off
+  its reference towards that car (median); the offset is larger than the model's clearance in 193 of 213. In 109 of
+  them every decision of the last 5 s had a clean line: the AI never saw a problem. The model run starts the path on the
+  AI's reference, not where the car is (C5; 14.4 R6 covers it in `_live` only). Oncoming: 131 of 134 pass right of the
+  car (the AI coming back from the oncoming half); own direction: 73 of 79 pass left of it and clip its rear corner
+  (14.14's "touch" from behind).
+- *The line is lost in the last half second (speed, 32 %).* In 102 of the 118 episodes without a clean line at the
+  end, the last clean candidate was the one the AI was driving; it disappeared 0.37 s before the contact in the median
+  (101 of 118 less than 1 s, 114 less than 2 s), the racer then 0.41 m off its reference towards the car (median; more
+  than 0.5 m in 35 of 81). After that no candidate clears and none would without the racers or with the car keeping its
+  lane; at that distance a full stop does not avoid it either. 15 had no clean line at all while the car was in sight
+  (seen late, a forced side the path cannot reach in time: "edge" in 7, a single candidate in 71 of 118).
+- *Sight.* Oncoming: in sight 1.2 s in the median before the contact (125 of 208 less than 1.5 s), the racer on the
+  oncoming half (more than 1 m left) in 168; own direction 3.6 s. The commit to the side finally taken came 1.0 s
+  before the contact in the median.
+
+Examples (`--whynot` lines): exec, AL1 seed 10 (player late) tick 2450, P911 against oncoming car 32: in sight 1.1 s,
+taken base clears it on the right by 0.26 m at 0.07 s before the contact, the car 0.72 m off towards it, crash at
+24.6 m/s. Exec from behind, AL1 seed 10 tick 3652, P911 passing car 29 on the left: clean in every decision for 5 s,
+clearance 0.53 m, the car 0.67 m off towards it. Speed, AL1 seed 0 tick 4171, F512TR against oncoming car 36: the
+last clean line 2.3 s before; then the car's bound is forced (no room on its left), the only candidate cannot reach
+the right side in time and lies in it; nothing clears without racers or with the car keeping its lane. Racers, AL2
+seed 4 tick 3091, CZR1 against oncoming car 19: F512TR beside it on the left (4.8 m) is a wall from 0.97 s before;
+the driver's own line becomes impossible, the base lies in the car; without F512TR two candidates clear.
+
+**Against 14.14.** 14.14 read the oncoming hits as "seen too late" (R8, B2b) with the car off its plan as one of
+several points. Measured with the AI's own model, the sight is short, but in 64 % of all hard episodes the model still
+had a clean line at the last decision and the car's offset from its reference is larger than that line's clearance;
+another 32 % lose the line they are driving in the last half second, again with the car off towards the traffic car.
+The prediction of the traffic (14.14) and the other racers are not what is missing; where the car really is in the
+model run is. Facts only; nothing decided.
+
