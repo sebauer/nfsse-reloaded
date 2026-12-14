@@ -233,6 +233,11 @@ static func dust_for(track: String) -> Color:
 func draw(car_key: String, t: Transform3D, mesh: CarMesh, car: CarModel, road: TrackRoad) -> void:
 	step(car_key, t, mesh, car, road, get_process_delta_time())
 
+## The game's pause (main.gd set_paused): every GPU particle system stands (speed_scale 0), the puffs and stones in
+## the air included; draw() is not called meanwhile, so nothing is emitted.
+func set_frozen(on: bool) -> void:
+	for e: GPUParticles3D in find_children("*", "GPUParticles3D", true, false): e.speed_scale = 0.0 if on else 1.0
+
 ## draw() with an explicit frame time (verify).
 func step(car_key: String, t: Transform3D, mesh: CarMesh, car: CarModel, road: TrackRoad, dt: float) -> void:
 	var t0 := Time.get_ticks_usec()

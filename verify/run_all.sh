@@ -32,7 +32,9 @@
 #   sound logic (sound_logic.gd: the per-tick targets of the game's sound logic on an AL1 drive, TR6 / TR7 sweeps and an
 #   opponent against verify/sound_logic_ref.txt, recorded from the old mixer port),
 #   sound mixer (sound_mixer.gd: bus layout, a group at 0 % muted, 50 / 200 % = -6 / +6 dB, cabin low-pass, tunnel reverb
-#   on AL1, the panel's group sliders and Reset, --vol-ambient=50).
+#   on AL1, the panel's group sliders and Reset, --vol-ambient=50),
+#   pause (pause.gd: the P key in a race on AL1 against one opponent: clock, ticks and drive log stand, every voice held
+#   and the SFX bus muted, particles stand; the resume ticks at the frame time's rate, no catch-up).
 #   ai_drive / ai_start / ai_line FAIL (with a "SKIP ... (missing ...)" line) when a track or car they need is not exported.
 #   --emu (or automatically when the venv verify/emu/out/venv exists and NFS.EXE is found):
 #   the EXE comparisons scen.py, jumps.py --cases, drive_keys.py, gearbox.py, nitro.py, aids.py and crash.py,
@@ -87,6 +89,7 @@ run race_setup.gd --track=AL1
 run opponent_sound.gd --track=AL1 --opponent=DVIPER --cam=0
 [ -e "$ROOT/tracks/TR6/TR6_road.json" ] && [ -e "$ROOT/tracks/TR7/TR7_road.json" ] && run sound_logic.gd
 run sound_mixer.gd --vol-ambient=50
+run pause.gd --track=AL1 --opponent=DVIPER --race
 if [ "$1" = "--emu" ] || { [ -x "$PYTHON" ] && [ -e "$NFSSE_GAME/NFS.EXE" ]; }; then
 	echo "--- EXE comparisons (largest differences; read, no PASS / FAIL)"
 	cd "$HERE/emu" || exit 2

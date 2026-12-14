@@ -166,6 +166,7 @@ static func view_target_db(d_view: float, d_seat: float) -> float:
 var listen_shift := Vector3.ZERO:
 	set(s): listen_shift = s; _place()
 var last_shots: Array = []   # [slot, kind] of the one-shots started in the last tick (logs, tests)
+var held := false            # the game's pause: every voice held (set_paused)
 var reverb_mix := 0.0        # the player's tunnel reverb ramp (0..1)
 var _cabin_set := false      # the player's first tick sets the cabin filter without a fade
 
@@ -249,6 +250,20 @@ func silence() -> void:
 	for v: Voice in _voices(): _stop(v)
 	last_shots.clear()
 
+## The game's pause (main.gd set_paused): every playing voice held where it is (stream_paused; Godot keeps that flag
+## only on a playback that exists, so a voice started meanwhile is held in _start too; no tick runs during the pause, so
+## none should); on the resume the loops and one-shots go on from there.
+func set_paused(on: bool) -> void:
+	held = on
+	for v: Voice in _voices(): v.player.stream_paused = on
+
+## True while the voices are held: the flag, and every playing voice paused (verify/pause.gd; headless nothing plays).
+func is_paused() -> bool:
+	if not held: return false
+	for v: Voice in _voices():
+		if v.player.playing and not v.player.stream_paused: return false
+	return true
+
 func _voices() -> Array[Voice]:
 	var a: Array[Voice] = [engine_on, engine_off, wind, front, rear, horn_voice]
 	for v: Voice in [roadside, tunnel_shot, bridge]:
@@ -272,7 +287,9 @@ func _start(v: Voice, slot: int) -> void:
 	var spread := float(m.get("detune_random", 0))
 	v.cents = float(m.get("detune", 0)) + randf_range(-spread, spread)
 	v.player.stream = slots[slot].stream
-	if _can_play(v): v.player.play()
+	if _can_play(v):
+		v.player.play()
+		if held: v.player.stream_paused = true     # the pause (set_paused)
 
 ## Keeps a looping `slot` on `v` with the logic's volume / pitch, starting it if needed. A slot no loaded bank has is
 ## refused and the voice left as it is (the game's library, 0x95a95: TR7's roadside fade-out asks for 62).

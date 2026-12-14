@@ -59,7 +59,7 @@ Details on what is original behaviour and what is added: [docs/GRAPHICS.md](docs
 | Views and HUD | All four views, crash camera and HUD are ported. HUD information and HUD modes (F8) still incomplete until all race modes are implemented. |
 | Opponents | Up to seven AI opponents (duel: one; single race: the other seven cars) with fully rewritten, modern AI implemented. ([docs/AI_DRIVER.md](docs/AI_DRIVER.md)) |
 | Controls | Keyboard and controller support (currently only tested with gamepads) including adjustable rumble (hits, landings, crashes, shifts, tire slip, gravel); no force feedback yet |
-| Missing | Traffic, police, pause, menu screens (results and records screens included) and the tournament (a minimal "Configure Race…" popup exists) |
+| Missing | Traffic, police, menu screens (results and records screens included) and the tournament (a minimal "Configure Race…" popup exists) |
 
 ## Known issues
 
@@ -104,7 +104,7 @@ godot --path .
 `godot` stands for your Godot 4.7 executable (Windows: the `..._console.exe` shows the log).
 
 Controls in short: arrows to drive, `A` / `Z` to shift, `C` for the next view, `B` (held) to look back, `R` to reset, `F1` game
-settings, `F2` physics sliders, `F3` debug overlay, `F4` debug track map, `M` the game's map, `W` the drive log on / off, `Q` a marker in the drive log. `-- --track=AL1 --opponent=CZR1` adds one AI opponent beside you
+settings, `F2` physics sliders, `F3` debug overlay, `F4` debug track map, `M` the game's map, `P` pause (pad: Start), `W` the drive log on / off, `Q` a marker in the drive log. `-- --track=AL1 --opponent=CZR1` adds one AI opponent beside you
 on the grid (names as `--car`; with `--race` it waits for the green light), `--field` the full field of a single race (the
 seven other cars, you start last); or use "Configure Race…" in the `F1` panel (Time trial, Duel or Single race, track,
 cars, opponent strength; "Cancel Race" beside it ends the race). Everything else in the `F1` panel sits

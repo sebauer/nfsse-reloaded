@@ -37,6 +37,29 @@ const HUD_DIR := "res://cars/hud"
 const ART_SIZE := Vector2(640, 480)
 const ART_FILTER := CanvasItem.TEXTURE_FILTER_LINEAR
 const SHAPES := ["tach", "srdd", "srdl", "syld", "syll", "sgrn"]      # drawn whole: tachometer, start lights
+## The pause box (draw_pause). The game draws its shape 'paus' (200 x 72, "PAUSED / Press 'P' to continue"; German
+## install "PAUSE / 'P' drücken zum fortsetzen") with 0x2dac4, one call 0x8129c (at 0x2daef) on the pointer [0x65764]
+## (loaded at 0x5f2bf), at the place of its own shape header: (205, 186) of the 640x480 screen (the Enhanced patch
+## moves it by that header: nfsse/hud.py centres it). Reloaded draws the box itself at that place and size, measured on
+## the bitmap: black, a 1-pixel yellow frame 1 pixel inside the edge, the dark granite from 4 pixels in, the text in the
+## bar's font, weight and colour but upright as on the bitmap (_font_upright, YELLOW), with the bitmap's black drop
+## shadow instead of the bar's highlight. No EA art: the same with or without cars/hud.
+const PAUSE_AT := Vector2(205, 186)
+const PAUSE_SIZE := Vector2(200, 72)
+const PAUSE_FRAME := 1.0                  # the yellow frame's inset (and width: 1 pixel)
+const PAUSE_GRANITE := 4.0                # the granite's inset
+## The granite: grey levels (0..255) and their shares as counted on the bitmap (the rest is PAUSE_GREY[0]).
+const PAUSE_GREY := [24, 0, 40, 56, 72]
+const PAUSE_GREY_SHARE := [0.0, 0.085, 0.085, 0.006, 0.002]
+## Text: centre x, baseline y in the box, em size, extra space after each letter (640x480 pixels; on the bitmap
+## "PAUSED" is 93 pixels wide with 12-pixel capitals, the second line 168 wide with 8-pixel capitals: the em gives the
+## height, the spacing the width). Upper case only (Copperplate CC has no small capitals).
+const PAUSE_TITLE := [100.0, 27.0, 15.6, 4.1]
+const PAUSE_LINE := [99.0, 55.0, 10.4, 1.1]
+const PAUSE_LINE_GAP := 11.0              # a second line one below the other (German), baselines this far apart
+const PAUSE_SHADOW := Vector2(2, 2)      # the text's hard black drop shadow (bitmap: 2 pixels right and down; no highlight)
+const PAUSE_TEXT_W := 184.0               # a line wider than this is wrapped at its last fitting space
+const PAUSE_TEXT := {"en": ["PAUSED", "PRESS 'P' TO CONTINUE"], "de": ["PAUSE", "'P' DRÜCKEN ZUM FORTSETZEN"]}
 const BAR_ROWS := 32.0           # the bar 'stat' and the start-light strip over it (640x480 rows)
 ## Column groups of the bar (patcher hud.py regroup of 'stat') and their shift at the patch's 1024x768
 ## layout (D = 384 extra columns); Reloaded scales the shifts by D / 384 for any window width.
@@ -213,6 +236,9 @@ const ELEMENT_SCALE_MAX := 1.0
 
 var info := {}                 # shape name -> {x, y, w, h}
 var tex := {}                  # shape name -> ImageTexture (SHAPES)
+var pause_lang := "en"         # PAUSE_TEXT: "de" when the HUD export comes from the German MASKHIG.FSH (hud.json "source")
+var _granite: ImageTexture     # the pause box's background (_granite_tex)
+var _font_upright: FontVariation   # the pause box's text: FONT_PATH emboldened like _font, not slanted (as the bitmap)
 var _icons: Array[ImageTexture] = []     # the pictures of ICONS
 var _font: FontVariation       # FONT_PATH slanted and emboldened
 var _font_digits: FontVariation    # FONT_DIGITS_PATH slanted
@@ -266,6 +292,7 @@ func _ready() -> void:
 	_board.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
 	_map.add_child(_board)
 	_font = _bar_font(FONT_PATH, FONT_BOLD); _font_digits = _bar_font(FONT_DIGITS_PATH, 0.0)
+	_font_upright = FontVariation.new(); _font_upright.base_font = _font.base_font; _font_upright.variation_embolden = FONT_BOLD
 	hint = load_art()
 	if "--nomap" in OS.get_cmdline_user_args(): map_on = false
 
@@ -276,7 +303,7 @@ static func _bar_font(path: String, bold: float) -> FontVariation:
 
 ## Loads the exported HUD archive. Returns "" or the reason why there is none.
 func load_art() -> String:
-	info = {}; tex.clear(); _icons.clear()
+	info = {}; tex.clear(); _icons.clear(); pause_lang = "en"
 	var path := HUD_DIR + "/hud.json"
 	if not FileAccess.file_exists(path):
 		return "No game HUD (%s missing):\npython3 toolkit/nfsse/maskhi.py <game>/SIMDATA/MISC/MASKHI.FSH cars/hud" % \
@@ -296,6 +323,7 @@ func load_art() -> String:
 	for ic: Array in ICONS:          # the picture inside the frame, as its own texture (no neighbours through the filter)
 		var at := Vector2i(int(ic[2]) + 1, ICON_Y + 1) - (ic[1] as Vector2i)
 		_icons.append(ImageTexture.create_from_image((art[ic[0]] as Image).get_region(Rect2i(at, Vector2i.ONE * (ICON_SIZE - 2)))))
+	if str((data as Dictionary).get("source", "")).to_upper().begins_with("MASKHIG"): pause_lang = "de"
 	info = shapes
 	return ""
 
@@ -394,6 +422,81 @@ func _draw() -> void:
 	if _map.visible:          # whole window pixels: a clean frame
 		var a1 := _map.position.round(); var b1 := (_map.position + _map.size).round()
 		_map.position = a1; _map.size = b1 - a1
+
+## The pause box onto `ci` (main.gd's pause_box, a sibling drawn after this HUD and shown with F8 off too) over the
+## frozen picture; nothing else (the game dims nothing). Scaled with the 640x480 frame like the bar (no "HUD scale");
+## on a window wider than 4:3 it moves with the screen's centre (+D / 2: the bar's middle group, the place the patch's
+## centring gives it). Drawn whole pixels of the frame on whole window pixels, the granite one texel per frame pixel.
+func draw_pause(ci: CanvasItem) -> void:
+	var f := _frame(); var k: float = f[0]; var o: Vector2 = f[1]; var d: float = f[2]
+	var at := PAUSE_AT + Vector2(d * 0.5, 0.0)
+	var px := func(a: Vector2, b: Vector2) -> Rect2:       # box pixels a ... b -> a window rectangle on whole pixels
+		var p0 := (o + (at + a) * k).round(); var p1 := (o + (at + b) * k).round()
+		return Rect2(p0, p1 - p0)
+	ci.draw_rect(px.call(Vector2.ZERO, PAUSE_SIZE), Color.BLACK)
+	var fr := PAUSE_FRAME; var fw := maxf(roundf(k), 1.0) / k     # 1 frame pixel, at least 1 window pixel
+	ci.draw_rect(px.call(Vector2(fr, fr), Vector2(PAUSE_SIZE.x - fr, fr + fw)), YELLOW)
+	ci.draw_rect(px.call(Vector2(fr, PAUSE_SIZE.y - fr - fw), PAUSE_SIZE - Vector2(fr, fr)), YELLOW)
+	ci.draw_rect(px.call(Vector2(fr, fr), Vector2(fr + fw, PAUSE_SIZE.y - fr)), YELLOW)
+	ci.draw_rect(px.call(Vector2(PAUSE_SIZE.x - fr - fw, fr), PAUSE_SIZE - Vector2(fr, fr)), YELLOW)
+	var g := PAUSE_GRANITE
+	var gr: Rect2 = px.call(Vector2(g, g), PAUSE_SIZE - Vector2(g, g))
+	ci.draw_texture_rect(_granite_tex(Vector2i(gr.size)), gr, false)
+	var txt: Array = PAUSE_TEXT[pause_lang]
+	_pause_line(ci, str(txt[0]), at, PAUSE_TITLE, 0.0, o, k)
+	var lines := _wrap(str(txt[1]))
+	var y0 := -PAUSE_LINE_GAP * (lines.size() - 1) * 0.5        # two lines: around the one line's baseline
+	for i in lines.size(): _pause_line(ci, lines[i], at, PAUSE_LINE, y0 + PAUSE_LINE_GAP * i, o, k)
+
+## One line of the pause box: centred on spec x, its baseline at spec y + dy, em spec[2], spec[3] between the letters;
+## per letter the black drop shadow first (PAUSE_SHADOW), then YELLOW.
+func _pause_line(ci: CanvasItem, t: String, at: Vector2, spec: Array, dy: float, o: Vector2, k: float) -> void:
+	var em: float = spec[2]; var sp: float = spec[3]
+	var x := float(spec[0]) - _line_w(t, em, sp) * 0.5
+	var s := Vector2.ONE * em * k / FONT_PX
+	for ch in t:
+		var p := o + (at + Vector2(x, float(spec[1]) + dy)) * k
+		ci.draw_set_transform(p + PAUSE_SHADOW * k, 0.0, s)
+		ci.draw_char(_font_upright, Vector2.ZERO, ch, FONT_PX, Color.BLACK)
+		ci.draw_set_transform(p, 0.0, s)
+		ci.draw_char(_font_upright, Vector2.ZERO, ch, FONT_PX, YELLOW)
+		x += _font_upright.get_char_size(ch.unicode_at(0), FONT_PX).x * em / FONT_PX + sp
+	ci.draw_set_transform(Vector2.ZERO, 0.0, Vector2.ONE)
+
+## Width of a pause box line (640x480 pixels) at em `em` with `sp` between the letters.
+func _line_w(t: String, em: float, sp: float) -> float:
+	var w := 0.0
+	for ch in t: w += _font_upright.get_char_size(ch.unicode_at(0), FONT_PX).x * em / FONT_PX
+	return w + sp * maxi(t.length() - 1, 0)
+
+## `t` in lines no wider than PAUSE_TEXT_W at the second line's size (broken at spaces).
+func _wrap(t: String) -> PackedStringArray:
+	var out := PackedStringArray(); var cur := ""
+	for word in t.split(" "):
+		var next := word if cur == "" else cur + " " + word
+		if cur != "" and _line_w(next, PAUSE_LINE[2], PAUSE_LINE[3]) > PAUSE_TEXT_W:
+			out.append(cur); cur = word
+		else: cur = next
+	out.append(cur)
+	return out
+
+## The granite of the pause box: PAUSE_GREY by PAUSE_GREY_SHARE (fixed seed) per 640x480 pixel, scaled to `out` window
+## pixels as blocks (nearest; the HUD's linear filter would blur it), built again only when the size changes.
+func _granite_tex(out: Vector2i) -> ImageTexture:
+	if _granite != null and Vector2i(_granite.get_size()) == out: return _granite
+	var sz := Vector2i(PAUSE_SIZE - Vector2.ONE * PAUSE_GRANITE * 2.0)
+	var img := Image.create(sz.x, sz.y, false, Image.FORMAT_RGB8)
+	var rng := RandomNumberGenerator.new(); rng.seed = 0x7061
+	for y in sz.y:
+		for x in sz.x:
+			var r := rng.randf(); var v: int = PAUSE_GREY[0]
+			for i in range(1, PAUSE_GREY.size()):
+				if r < PAUSE_GREY_SHARE[i]: v = PAUSE_GREY[i]; break
+				r -= PAUSE_GREY_SHARE[i]
+			img.set_pixel(x, y, Color8(v, v, v))
+	img.resize(maxi(out.x, 1), maxi(out.y, 1), Image.INTERPOLATE_NEAREST)
+	_granite = ImageTexture.create_from_image(img)
+	return _granite
 
 # --- the bar ---
 
