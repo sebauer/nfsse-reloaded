@@ -42,7 +42,8 @@ const SHAPES := ["tach", "srdd", "srdl", "syld", "syll", "sgrn"]      # drawn wh
 ## (loaded at 0x5f2bf), at the place of its own shape header: (205, 186) of the 640x480 screen (the Enhanced patch
 ## moves it by that header: nfsse/hud.py centres it). Reloaded draws the box itself at that place and size, measured on
 ## the bitmap: black, a 1-pixel yellow frame 1 pixel inside the edge, the dark granite from 4 pixels in, the text in the
-## bar's style (_font, YELLOW, the white highlight). No EA art: the same with or without cars/hud.
+## bar's font and colour (_font, YELLOW) with the bitmap's black drop shadow instead of the bar's highlight. No EA
+## art: the same with or without cars/hud.
 const PAUSE_AT := Vector2(205, 186)
 const PAUSE_SIZE := Vector2(200, 72)
 const PAUSE_FRAME := 1.0                  # the yellow frame's inset (and width: 1 pixel)
@@ -56,6 +57,7 @@ const PAUSE_GREY_SHARE := [0.0, 0.085, 0.085, 0.006, 0.002]
 const PAUSE_TITLE := [100.0, 27.0, 15.6, 3.6]
 const PAUSE_LINE := [99.0, 55.0, 10.4, 1.0]
 const PAUSE_LINE_GAP := 11.0              # a second line one below the other (German), baselines this far apart
+const PAUSE_SHADOW := Vector2(2, 2)      # the text's hard black drop shadow (bitmap: 2 pixels right and down; no highlight)
 const PAUSE_TEXT_W := 184.0               # a line wider than this is wrapped at its last fitting space
 const PAUSE_TEXT := {"en": ["PAUSED", "PRESS 'P' TO CONTINUE"], "de": ["PAUSE", "'P' DRÜCKEN ZUM FORTSETZEN"]}
 const BAR_ROWS := 32.0           # the bar 'stat' and the start-light strip over it (640x480 rows)
@@ -445,15 +447,15 @@ func draw_pause(ci: CanvasItem) -> void:
 	for i in lines.size(): _pause_line(ci, lines[i], at, PAUSE_LINE, y0 + PAUSE_LINE_GAP * i, o, k)
 
 ## One line of the pause box: centred on spec x, its baseline at spec y + dy, em spec[2], spec[3] between the letters;
-## per letter the white highlight copy first (HILITE, the bar's), then YELLOW.
+## per letter the black drop shadow first (PAUSE_SHADOW), then YELLOW.
 func _pause_line(ci: CanvasItem, t: String, at: Vector2, spec: Array, dy: float, o: Vector2, k: float) -> void:
 	var em: float = spec[2]; var sp: float = spec[3]
 	var x := float(spec[0]) - _line_w(t, em, sp) * 0.5
 	var s := Vector2.ONE * em * k / FONT_PX
 	for ch in t:
 		var p := o + (at + Vector2(x, float(spec[1]) + dy)) * k
-		ci.draw_set_transform(p + HILITE * k, 0.0, s)
-		ci.draw_char(_font, Vector2.ZERO, ch, FONT_PX, Color.WHITE)
+		ci.draw_set_transform(p + PAUSE_SHADOW * k, 0.0, s)
+		ci.draw_char(_font, Vector2.ZERO, ch, FONT_PX, Color.BLACK)
 		ci.draw_set_transform(p, 0.0, s)
 		ci.draw_char(_font, Vector2.ZERO, ch, FONT_PX, YELLOW)
 		x += _font.get_char_size(ch.unicode_at(0), FONT_PX).x * em / FONT_PX + sp
