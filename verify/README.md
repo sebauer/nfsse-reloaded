@@ -121,6 +121,25 @@ and full braking does not stay short of the car), `brakeable` (none, but full br
 `-- --track=<T> --traffic-own=3 --traffic-oncoming=1.5 --trafficseed=<n> [--player-late=900] --whynot`, about as fast
 as without.
 
+### `full_field.gd --track-err=<prefix>` and `track_err.py` (the AI's tracking error)
+
+Every AI car on every tick against its reference (docs/AI_RACECRAFT_DESIGN.md 14.16). Read only, the race is line for
+line the same as without the flag (with or without traffic, also together with `--whynot`). Writes per race
+`<prefix>_<T>_s<seed>_l<late>_tick.csv`: the car's centre against its reference in three frames (the planner's: along_f
+and interpolated normals; 14.15's: segment frame, the reference before this tick's decision; the steering's own `dbg.err`),
+the reference's parts (racecraft path, merge, lazy line), its shift from the line 0.25 ... 1 s ahead before and after the
+tick (a decision's kink), its world curvature at the car and at the feed-forward point, the steering law's terms (kff, kd,
+psi, the car's curvature from its yaw), the car's state (ground, slides, the front's limit, surface, crash, spin),
+the last contacts with racers and traffic, the nearest traffic car; and `..._dec.csv`: per decision the taken
+candidate's model run (xs / ds per 0.2 s step) against the car's real place and half width 0 ... 1.6 s later. About 0.8 ms
+per tick extra (kept out of the printed tick time), some 20 MB per race.
+`python verify/track_err.py <dir> [...]` (numpy) reads every such file in the folders (a prefix ending in `no` = without
+traffic) and the full_field outputs `out_<prefix>_<T>_s<seed>_l<late>.txt` next to them for the `--whynot` episodes:
+the measure, the error per race / car / state of the reference, where its growth comes from (per tick put down to a
+cause: crash, flight, contact, gravel, the front's limit, racing / lazy line, merge, a plan change's kink, swerving, a
+steady path), the steering law's parts, linear models of it, the model run against the car and a predictor from the
+decision's state, and the hard episodes' offsets broken down by cause.
+
 ## EXE comparisons (`emu/`)
 
 Run from `verify/emu` with the venv's python. The Python side drives the EXE; the scripts start Godot

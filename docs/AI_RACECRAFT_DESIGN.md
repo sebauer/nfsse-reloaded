@@ -562,7 +562,7 @@ Treiber, Helbing, MOBIL (summaries; the formula as quoted there); Werling et al.
 (summaries). From memory, not re-read: Biasillo's three chapters in AI Game Programming Wisdom, the IDM car-following
 model, Wang / Spica / Schwager on game-theoretic racing.
 
-## 14. Traffic: revision 2026-12-13 (B2a decided by the owner the same day and built, 14.10; B2b open; traffic predicted from its plan 14.14; why no line was left 14.15)
+## 14. Traffic: revision 2026-12-13 (B2a decided by the owner the same day and built, 14.10; B2b open; traffic predicted from its plan 14.14; why no line was left 14.15; the tracking error 14.16)
 
 Measured on branch `traffic-ai` (the first form of stage 6, commit 854f325, with the traffic's fix 21359cb picked:
 traffic sees the racers from the race start on, densities per direction) with `verify/ai_traffic.gd` (new, not in
@@ -1212,3 +1212,110 @@ another 32 % lose the line they are driving in the last half second, again with 
 The prediction of the traffic (14.14) and the other racers are not what is missing; where the car really is in the
 model run is. Facts only; nothing decided.
 
+
+### 14.16 The tracking error: how far the car is off its reference, and why (2026-12-14, diagnosis, no change to the driving)
+
+**Question.** 14.15 found the car off its reference towards the traffic car in most hard episodes. The owner wants the
+error and its cause in every situation, not only at the crashes. `verify/full_field.gd --track-err` records every AI car
+on every tick, `verify/track_err.py` evaluates it (verify/README.md). Matrix: AL1, AL2, CL1, CL2, seeds 0 ... 5, 3 + 1.5
+per km, AL1 / CL1 also with the player 900 ticks late (36 races, 228 hard episodes, 149 of them exec as in 14.15), and
+the same six races without traffic. The race with the flag is line for line the race without it.
+
+**The measure.** e = the car's centre (`CarCollision._pos`) against the reference at the car (`AiDriver.ref_lateral_at`:
+the base, i.e. racecraft path / lazy line / racing line + offset, plus the running merge `_rejoin_at`, clamped to the
+tarmac), + = car right of it. Taken in the planner's own frame (fractional node by `TrackRoad.along_f`, normals
+interpolated), before the tick's physics, against the reference after the tick's decision. It is not an artefact: 14.15's
+measure (`road.lateral` in the segment's frame, the reference before the decision) and the steering's own error
+(`dbg.err`, against the line's tangent) agree with it within 1 cm (99 %); the decision's step of the reference at the car is
+4 cm rms (0.13 m at 99 %). The model run starts its path at the reference, not at the car (`p0` = the running path at
+the frame's first node), so at the start of every run the model is off by exactly e (decisions: 0.41 m rms against e
+0.40). The traffic car's lateral as `_see` reads it agrees with the planner's frame within 6 cm (99 %); 0.4 % of the ticks
+differ by more than 0.5 m (not looked into).
+
+**How large.** rms 0.31 m without traffic, 0.41 m with traffic (0.44 with traffic in sight); |e| > 0.5 m on 10 % / 15 % of
+the ticks. By the reference: lazy line 0.15 m, racing line 0.30 ... 0.33 m (with and without traffic: always there),
+racecraft path 0.44 ... 0.48 m, merge 0.47 ... 0.51 m. Cars differ little (0.38 LDIABL ... 0.44 DVIPER), tracks more (CL1
+0.37, AL1 0.40, AL2 0.44, CL2 0.47). In corners the car runs inside its reference: -0.79 m per share of grip the line's
+corner uses, +0.53 m of it 0.5 s later (entry more, about -0.27 m per share held).
+
+**The mechanism (steering law).** `inputs()` asks for kd = kff + 2 (err - L sin psi) / L^2 with L = 5 + 0.625 v (8 ... 55 m),
+so err = L^2/2 (kd - kff) + L sin psi exactly (residual 2 mm). L^2/2 is about 650 m at the median speed (1050 m above
+60 m/s): a curvature the feed-forward misses by 0.001 1/m holds the car 0.65 m off. Split (0.5 s averages): the car not
+turning as asked, L^2/2 (kd - kact), carries 0 % of e^2 (it is noise around the request; the car does what the steering
+asks); the curvature the car needs but the feed-forward does not give (and the heading's transients) carry 65 ... 73 %,
+the heading term the rest. So the error is in what is asked, not in the car or its grip: the feed-forward is incomplete
+and the pursuit's correction is weak at speed. Where the feed-forward is short, measured against the reference's own
+shape 0.25 s ahead: a racecraft path's swerve is fed forward at 0.70 (slope; median 0.79: `p_k` is a 3-point curvature
+averaged over +- `CURV_SMOOTH` nodes), a merge at 0.28 (median 0.69), the lazy line at 0.85; and a decision's kink (below)
+cannot be fed forward at all.
+
+**Plan changes (kinks).** A new path starts at the frame's first node behind the car with the old path's lateral and slope
+there and bends from there with its own budget, so at the car it leaves with another lateral speed than the old one had.
+Measured as the change of the reference's lateral speed within the decision tick (its shift 0.25 s ahead before and after,
+less the step at the car): on a racecraft path median 0.04 m/s, 90 % 0.76, 99 % 3.0 m/s; more than 0.3 m/s at 23 % of the
+decisions with traffic (29 % without). During a swerve every decision tends to steepen it again (AL1 seed 1 tick 4478 ...
+4513, DVIPER, at 0.8 of its grip in a left-hander: +1.95 m/s at the first decision, then +0.2 ... +0.5 m/s at each of the
+next ten; the reference runs away to the right at up to 4 m/s, the car follows with the same steering it was asked for,
+e +0.38 -> -0.88 m, the oncoming car 35 passed on the right with 0.65 m of model clearance).
+
+**Where the error comes from** (growth of |e| per tick, put down to the tick's cause by priority; share of the growth / of
+e^2):
+
+| cause | with traffic | without traffic |
+|---|---|---|
+| path: within 0.5 s after a kink > 0.3 m/s | **40 % / 32 %** | 18 % / 19 % |
+| racing / lazy line (corners, the line's sweep) | 22 % / 13 % | **61 % / 47 %** |
+| path: steady / swerving without a kink | 10 % / 7 %, 6 % / 7 % | 3 % / 2 %, 2 % / 3 % |
+| merge (rejoin) | 7 % / 5 % | 5 % / 6 % |
+| flight / landing (1 s after) | 7 % / 16 % | 7 % / 18 % |
+| contact with a racer (0.5 s after) | 4 % / 6 % | 2 % / 2 % |
+| front at its limit (slide flag, cap, understeer, catch) | 4 % / 9 % | 1 % / 2 % |
+| gravel / exit, contact with traffic, crash | 1 % / 4 %, 1 % / 0 %, 0 % / 0 % | 0 % / 1 %, -, - |
+
+Without traffic the error is the racing line's (corners); with traffic the plan changes dominate: it is the evasive
+swerve as the decisions re-plan it, not a car that cannot follow. Flights and the front's limit are few ticks with large
+errors (rms 0.9 ... 1.1 m).
+
+**Predictable at decision time?** Only over the next few tenths. The tracking error j steps after a decision, from what
+the decision knows (undisturbed decisions, linear fit, R^2 against "the car on its reference"): the error now alone 0.74
+(0.2 s), 0.38 (0.4 s), 0.13 (0.6 s), 0.00 (1 s); with its rate and the reference's speed over the last 0.2 s 0.88 / 0.59 /
+0.30 / 0.04; with the run's own lateral speed ahead and the corner 0.89 / 0.64 / 0.37 / 0.10. The same with and without
+traffic (0.88 / 0.92 at 0.2 s). What lies beyond 0.5 s are the later decisions' kinks, which the deciding run does not
+know. The model run against the real car (lateral at the same time): rms 0.41 m at the start, 0.45 at 0.6 s, 0.64 at 1 s,
+0.99 at 1.6 s (with traffic and a plan 0.49 / 0.55 / 0.77 / 1.19), the tracking error then 0.40 ... 0.53 of it, the rest
+re-planning. Along the road the car lags the run by 0.1 m at 0.6 s, 0.3 m at 1 s (rms 1.3 / 2.6 m). The half width
+(`_hw`, held through the run) changes by +0.002 m at 0.6 s, +0.005 at 1.6 s (99 %: +0.3 m): the yaw while swerving does not
+matter; in the hard episodes the half width changed by +0.01 m (median) over the last 0.5 s.
+
+**The hard episodes of 14.15.** Offset towards the traffic car at the last decision: exec oncoming 0.70 m (median; larger
+than the run's clearance in 74 of 86), exec own direction 0.62 m (56 of 63). Built up over the last 1.5 s (episodes with
+more than 0.3 m):
+
+| part of the offset | exec, oncoming (75) | exec, own direction (55) |
+|---|---|---|
+| path within 0.5 s after a kink | **61 %** (largest part in 46) | **42 %** (20) |
+| contact with a racer | 19 % (10) | 22 % (5) |
+| flight / landing | 20 % (7) | 8 % (4) |
+| front at its limit | 7 % (3) | 10 % (4) |
+| swerving / steady path without a kink | 2 % | 25 % (11) |
+| other (gravel, line, merge, steps), already off 1.5 s before | 0 ... 3 %, -9 % | 2 %, -8 % |
+
+Oncoming: the AI comes back from the oncoming half (reference moving away from the car at 1.5 m/s, its swerve part) and
+the car trails it; the kinks of the decisions on the way are where it falls behind. Own direction, "the clipped rear
+corner": the same lag while moving left past the car, in corners (the line's corner uses 0.59 of the grip, median), and a
+fifth from a racer pushing the car (sustained side contact below `CONTACT_LIGHT_J`: the reference does not follow, the
+car is pushed 2 ... 3 m off, AL1 seed 3 tick 4239 ... 4283, TSUPRA). The yaw widening of the box plays no part. The
+predictor above, at the decision 0.6 s before the last one, gives 0.31 m (oncoming) / 0.22 m (own direction) towards the
+car (median) and would exceed the last run's clearance in 36 of 80 / 15 of 57 (the real offset: 70 / 53); 1 s before,
+almost nothing.
+
+**Options this suggests (nothing decided).**
+- Start the model run at the car (C5): the path's first steps from the car's lateral and lateral speed, the error decaying
+  as the driver pulls back. Covers the error now (most of the near-term error), not the later kinks.
+- No kinks: let a new path leave the car tangentially (anchored at the car's place on the reference with the reference's
+  slope there, not at the frame's node behind it), or bound the change of the reference's lateral speed per decision.
+- A margin in `_roll` for the expected lag: clearance plus what the predictor gives (about the error now, its rate and the
+  run's lateral speed), or plus a share of the run's change of lateral speed.
+- A stiffer tracking at speed: a shorter look-ahead or a feed-forward of the path's slope change; the path's curvature fed
+  forward unsmoothed (0.70 of the swerve now), the merge's curvature (0.28).
+- Racers pushing: a sustained light contact moves the car without moving the reference (a fifth of the offsets).

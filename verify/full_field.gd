@@ -48,8 +48,14 @@ extends SceneTree
 #    Per hard episode a line "whynot ..." (the cause, when the last clean candidate disappeared, when the AI committed to
 #    its side of the car, the candidates then, the racers within 30 m) and "wn-dec" lines per decision from then to the
 #    contact; per race a summary "whynot summary".
+# --track-err=<prefix>: the tracking error of every AI car on every tick (docs/AI_RACECRAFT_DESIGN.md 14.16; read only:
+#    the race is the same). Writes <prefix>_<T>_s<seed>_l<late>_tick.csv (per tick and car: the car against its reference
+#    in three frames, the reference's parts and its demand ahead, the steering, the car's state, contacts, the nearest
+#    traffic car) and ..._dec.csv (per decision: the taken candidate's model run, xs / ds per step, against where the car
+#    really was 0 ... 1.6 s later); verify/track_err.py reads them. Prints one line per race.
 #   Godot --headless --path . -s res://verify/full_field.gd -- [--check] [--track=<T>] [--laps=<n>] [--traffic=<n>]
 #   [--traffic-own=<n>] [--traffic-oncoming=<n>] [--trafficseed=<n>] [--player-late=<ticks>] [--player-strength=<s>] [--plancheck] [--whynot]
+#   [--track-err=<prefix>]
 # A missing track or car prints "SKIP ... (missing ...)" and counts as a FAIL (the grid part lists missing tracks only).
 const JITTER := 0.5                # m: the racers' random forward place, fixed for the check
 const GRID_TOL := 0.05             # m
@@ -72,6 +78,8 @@ var trace_contacts := OS.get_cmdline_user_args().has("--contacts")
 var plan_check := OS.get_cmdline_user_args().has("--plancheck")
 var whynot := AiTactics.whynot     # --whynot
 const WN_WINDOW := 150             # --whynot: ticks before the contact searched (5 s)
+var track_err := ""                # --track-err=<prefix>
+const TE_STEPS := 8                # --track-err: model steps (STEP_T each) a decision's run is compared with the real car
 const PLAN_EVERY := 10             # --plancheck: ticks between samples
 const PLAN_NEAR := 300.0           # m: traffic cars this close to a racer (along the road) are sampled
 const PLAN_AT := [15, 30, 60]      # ticks after the sample: 0.5, 1, 2 s
@@ -91,6 +99,7 @@ func _init() -> void:
 		if a.begins_with("--trafficseed="): traffic_seed = int(a.substr(14))
 		if a.begins_with("--player-late="): player_late = int(a.substr(14))
 		if a.begins_with("--player-strength="): player_strength = float(a.substr(18))
+		if a.begins_with("--track-err="): track_err = a.substr(12)
 	var t_all := Time.get_ticks_msec()
 	var ok := _grid()
 	for t in tracks:
@@ -225,6 +234,8 @@ func _race(t: String, late := false) -> bool:
 		pai.traffic_on = true
 	var traffic_hits := 0; var traffic_crashes := 0; var traffic_past := 0
 	var rr_last := PackedInt32Array(); rr_last.resize(8); rr_last.fill(-100000)   # --whynot: per racer its last contact with a racer
+	var te := {}                                              # --track-err: its state (files, per car the last contacts, decisions)
+	if track_err != "": te = _te_open(t, late)
 	var tr_usec := 0; var tr_max := 0; var tr_spread_usec := 0; var tr_spread_ticks := 0; var tr_cars := 0; var tr_cars_max := 0
 	var tr_win := 0; var tr_win_max := 0
 	var tpast := PackedInt32Array(); tpast.resize(8)          # per racer: contacts with traffic past the finish line
@@ -273,9 +284,11 @@ func _race(t: String, late := false) -> bool:
 		pai.hold = ticks < HOLD_PLAYER + (LATE_TICKS if late else 0) + player_late
 		if tr != null: tr.ai_view(pai.rc, cars.slice(1), player.segment)
 		AiTactics.wn_now = ticks
+		if not te.is_empty(): _te_pre(te, all_ai, cars, road, ticks)
 		var t0 := Time.get_ticks_usec()
 		pai.tick()
 		for o: Opponent in ops: o.ai.tick()
+		if not te.is_empty(): t0 += _te_post(te, all_ai, cars, road, ticks)
 		if tr != null:
 			# per racer and traffic car: since when it is in sight (seen by the racer's AI without a pause of a second)
 			var by_shell := {}
@@ -344,6 +357,12 @@ func _race(t: String, late := false) -> bool:
 			for i in n:
 				if e.a == cars[i] or e.b == cars[i]:
 					(all_ai[i] as AiDriver).contact(e.j); hits[i] += 1
+					if not te.is_empty():
+						var oth: CarModel = e.b if e.a == cars[i] else e.a
+						if cars.has(oth): te.lcr[i] = ticks
+						else: te.lct[i] = ticks
+						te.lj[i] = maxf(float(e.j), float(te.lj[i])) if int(te.ljt[i]) == ticks else float(e.j)
+						te.ljt[i] = ticks
 					if whynot and cars.has(e.a) and cars.has(e.b): rr_last[i] = ticks
 		race.update(maxf(float(ticks + 1 - HOLD_PLAYER), 0.0) / 30.0)
 		var dt := Time.get_ticks_usec() - t0
@@ -497,6 +516,7 @@ func _race(t: String, late := false) -> bool:
 		if whynot: _wn_report(t, ep_list)
 		if plan_check: _plan_report()
 		tr.free()
+	if not te.is_empty(): _te_close(te)
 	for o: Opponent in ops:
 		o.ai.rc.peers = {}; o.field = []
 		o.free()
@@ -709,3 +729,157 @@ func _wn_report(t: String, ep_list: Array) -> void:
 	var fl: Array = []
 	for k in ["hard", "crit", "nr", "keep", "none", "racer_c", "near", "rr"]: fl.append("%s %d/%d" % [k, flags[k][0], flags[k][1]])
 	print("  whynot summary %s (oncoming/own direction): causes %s | %s" % [t, ", ".join(cl), ", ".join(fl)])
+
+# --- --track-err: the tracking error (docs/AI_RACECRAFT_DESIGN.md 14.16). Read only: every value is read from the cars and
+# the drivers (AiDriver.ref_lateral_at, dbg, the candidates of the last decision), nothing is written to them. ---
+
+## The car's lateral in the planner's own frame: fractional node by TrackRoad.along_f (normals interpolated between the
+## node headings), lateral along that interpolated normal from the interpolated node line. [fs, lateral].
+static func _te_sm(road: TrackRoad, seg: int, p: Vector2) -> Vector2:
+	var fs := road.along_f(seg, p)
+	var i := int(floorf(fs)); var u := fs - floorf(fs)
+	var a := road.pos[road.node(i)]; var b := road.pos[road.node(i + 1)]
+	var h0 := road.heading[road.node(i)]; var h1 := road.heading[road.node(i + 1)]
+	var nrm := Vector2(-cos(h0), sin(h0)).lerp(Vector2(-cos(h1), sin(h1)), u).normalized()
+	var base := Vector2(lerpf(a.x, b.x, u), lerpf(a.z, b.z, u))
+	return Vector2(fs, (p - base).dot(nrm))
+
+## The reference's point in the world at fractional node g (the planner's frame: interpolated node line and normal).
+static func _te_ref_pt(ai: AiDriver, road: TrackRoad, g: float) -> Vector2:
+	var i := int(floorf(g)); var u := g - floorf(g)
+	var a := road.pos[road.node(i)]; var b := road.pos[road.node(i + 1)]
+	var h0 := road.heading[road.node(i)]; var h1 := road.heading[road.node(i + 1)]
+	var nrm := Vector2(-cos(h0), sin(h0)).lerp(Vector2(-cos(h1), sin(h1)), u).normalized()
+	return Vector2(lerpf(a.x, b.x, u), lerpf(a.z, b.z, u)) + nrm * ai.ref_lateral_at(g)
+
+## Metres along the node line from node i0 to fractional node f (AiTactics._frame's g_cs, continued).
+static func _te_x(road: TrackRoad, i0: int, f: float) -> float:
+	var fi := int(floorf(f))
+	var a2 := road.pos[road.node(fi)]; var b2 := road.pos[road.node(fi + 1)]
+	var seg := maxf(Vector2(a2.x, a2.z).distance_to(Vector2(b2.x, b2.z)), 0.1)
+	if fi < i0: return (f - float(i0)) * seg
+	var x := 0.0
+	for i in range(i0, fi):
+		var a := road.pos[road.node(i)]; var b := road.pos[road.node(i + 1)]
+		x += maxf(Vector2(a.x, a.z).distance_to(Vector2(b.x, b.z)), 0.1)
+	return x + (f - float(fi)) * seg
+
+func _te_open(t: String, late: bool) -> Dictionary:
+	var base := "%s_%s_s%d_l%d" % [track_err, t, traffic_seed, player_late + (LATE_TICKS if late else 0)]
+	var ft := FileAccess.open(base + "_tick.csv", FileAccess.WRITE)
+	var fd := FileAccess.open(base + "_dec.csv", FileAccess.WRITE)
+	if ft == null or fd == null:
+		print("  track-err: cannot write %s_*.csv" % base); return {}
+	ft.store_line("tick,i,f,fs,v,lat_seg,lat_sm,ref_old,ref_new,ref_s,line_s,err,psi,kff,kd,kline_ff,kact,eff,trim,steer,us,catch,edge,exit,lazy,rc_on,rj,rcs,rjlen,rjrc,ground,air,crashed,spin,surface,ffl,rfl,capped,hw,hw_road,hdg,latlim,dec,ntr,trd,trl,trhw,trbias,fin,lcr,lct,lj,ra1,ra2,ra3,ra4,touch,brk,thr,recov,ro1,ro2,kref,kref_ff")
+	var hd := "tick,i,i0,traffic,plan,hit,hw0,e0,v0"
+	for j in TE_STEPS + 1: hd += ",xs%d,ds%d,xr%d,lr%d,hr%d" % [j, j, j, j, j]
+	fd.store_line(hd)
+	var z := PackedInt32Array(); z.resize(8); z.fill(-100000)
+	var zj := PackedFloat32Array(); zj.resize(8)
+	print("  track-err: writing %s_tick.csv / _dec.csv" % base)
+	return {ft = ft, fd = fd, lcr = z.duplicate(), lct = z.duplicate(), lj = zj, ljt = z.duplicate(), pre = [], snap = {}, pend = [], rows = 0, decs = 0, usec = 0}
+
+func _te_close(te: Dictionary) -> void:
+	(te.ft as FileAccess).close(); (te.fd as FileAccess).close()
+	print("  track-err: %d tick rows, %d decisions, %.3f ms per tick spent on it" % [te.rows, te.decs, te.usec / 1000.0 / maxf(float(te.rows) / 8.0, 1.0)])
+
+## Before the cars' ticks: each car's place (the state its AI decides and steers from) and its reference before a decision.
+func _te_pre(te: Dictionary, all_ai: Array, cars: Array, road: TrackRoad, now: int) -> void:
+	var u0 := Time.get_ticks_usec()
+	var pre: Array = []
+	var snap: Array = []
+	for i in cars.size():
+		var ai: AiDriver = all_ai[i]; var c: CarModel = cars[i]
+		var f := ai.car_f()
+		var sm := _te_sm(road, c.segment, CarCollision._pos(c))
+		# the places 0.25 ... 1 s of travel ahead (this speed) where the reference's shift from the line is read, before
+		# (ro: the first two) and after the tick (ra)
+		var fa: Array = []; var ro: Array = []
+		for k in range(1, 5):
+			fa.append(AiTactics._f_ahead(ai, sm.x, CarModel.POS_SCALE * maxf(c.v_long, 5.0) * 0.25 * k))
+			if k <= 2: ro.append(ai.ref_lateral_at(fa[k - 1]) - AiTactics._line_at(ai, fa[k - 1]) - ai.offset)
+		pre.append({f = f, fs = sm.x, lat_sm = sm.y, lat_seg = road.lateral(c.segment, c.pos), ref_old = ai.ref_lateral_at(f),
+			serial = ai.rc.cand_serial, recov = ai.recoveries, fa = fa, ro = ro})
+		snap.append(Vector3(sm.x, sm.y, AiTactics._half(c, road).x))
+	te.pre = pre
+	te.snap[now] = snap
+	te.snap.erase(now - 6 * TE_STEPS - 4)
+	# the decisions whose model run is over: their row (the run's step j against the car's place at tick t + 1 + 6 j:
+	# the run starts one tick ahead, AiTactics.g_xm)
+	var keep: Array = []
+	for d: Dictionary in te.pend:
+		if now < int(d.t) + 1 + 6 * TE_STEPS: keep.append(d); continue
+		var row := "%d,%d,%d,%d,%d,%d,%.3f,%.3f,%.2f" % [d.t, d.i, d.i0, d.tr, d.plan, d.hit, d.hw0, d.e0, d.v0]
+		var xs: PackedFloat32Array = d.xs; var ds: PackedFloat32Array = d.ds
+		for j in TE_STEPS + 1:
+			var sn: Array = te.snap.get(int(d.t) + 1 + 6 * j, [])
+			if sn.is_empty(): row += ",%.2f,%.3f,nan,nan,nan" % [xs[j], ds[j]]; continue
+			var q: Vector3 = sn[int(d.i)]
+			row += ",%.2f,%.3f,%.2f,%.3f,%.3f" % [xs[j], ds[j], _te_x(road, int(d.i0), q.x), q.y, q.z]
+		(te.fd as FileAccess).store_line(row)
+		te.decs = int(te.decs) + 1
+	te.pend = keep
+	te.usec = int(te.usec) + Time.get_ticks_usec() - u0
+
+## After the cars' ticks (before the collisions): per car the row of this tick; a new decision is kept until its run is
+## over. Returns the time spent (kept out of the tick's timing).
+func _te_post(te: Dictionary, all_ai: Array, cars: Array, road: TrackRoad, now: int) -> int:
+	var u0 := Time.get_ticks_usec()
+	for i in cars.size():
+		var ai: AiDriver = all_ai[i]; var c: CarModel = cars[i]
+		if ai.hold or ai.dbg.is_empty(): continue
+		var p: Dictionary = te.pre[i]
+		var f: float = p.f; var fs: float = p.fs
+		var g: Dictionary = ai.dbg
+		var v := c.v_long
+		var ff := f + 1.25 * absf(v) * AiDriver.STEER_LEAD / 6.0
+		var kact := deg_to_rad(c.yaw * CarModel.YAW_UNIT) / maxf(absf(v), 1.0)
+		var ref_s := ai.ref_lateral_at(fs)
+		var line_s := AiTactics._line_at(ai, fs) + ai.offset
+		var rc := ai.rc
+		var dec := 1 if rc.cand_serial != int(p.serial) else 0
+		# the nearest traffic car the AI sees (along the road): its lateral against the car's (planner's frame), its half
+		# width, and the segment frame's bias at its place (road.lateral, as _see reads it, against the planner's frame)
+		var ntr := 0; var trd := NAN; var trl := NAN; var trhw := NAN; var trb := NAN
+		for o: Dictionary in rc.obs:
+			if int(o.kind) != AiTactics.Kind.TRAFFIC: continue
+			ntr += 1
+			if is_nan(trd) or absf(float(o.d)) < absf(trd):
+				var oc: CarModel = o.car
+				trd = float(o.d); trhw = float(o.hw)
+				var osm := _te_sm(road, oc.segment, CarCollision._pos(oc))
+				trl = osm.y - float(p.lat_sm); trb = float(o.lat) - osm.y
+		# the reference's shift from the line ahead (0.25 ... 1 s of travel at this speed): the demand of the swerve
+		var ra: Array = []
+		for fa: float in p.fa: ra.append(ai.ref_lateral_at(fa) - AiTactics._line_at(ai, fa) - ai.offset)
+		var hdg := wrapf(c.heading - road.heading[road.node(c.segment)], -PI, PI)
+		# the reference's own curvature in the world (three of its points one node apart) at the car and where the
+		# steering takes its feed-forward (STEER_LEAD ahead)
+		var fsf := fs + (ff - f)
+		var kref := AiTactics._k3(_te_ref_pt(ai, road, fs - 1.0), _te_ref_pt(ai, road, fs), _te_ref_pt(ai, road, fs + 1.0))
+		var kref_ff := AiTactics._k3(_te_ref_pt(ai, road, fsf - 1.0), _te_ref_pt(ai, road, fsf), _te_ref_pt(ai, road, fsf + 1.0))
+		var vals: Array = [now, i, f, fs, v, p.lat_seg, p.lat_sm, p.ref_old, ai.ref_lateral_at(f), ref_s, line_s,
+			g.err, g.psi, g.kff, g.kd, ai._curv_at(ff), kact, g.eff, g.trim, g.units,
+			g.us, g.catch, 1 if g.edge else 0, 1 if g.exit else 0, 1 if g.lazy else 0, 1 if rc.active else 0,
+			g.rejoin, g.rc, ai.rj_len, 1 if ai.rj_rc else 0,
+			1 if c.on_ground else 0, c.air_ticks, 1 if c.crashed else 0, int(ai.spin), c.surface, c.front_flags, c.rear_flags,
+			1 if ai._eff_capped else 0, rc._hw, AiTactics._half(c, road).x, hdg, ai.lat_limit(absf(v)) * c.grip_scale, dec,
+			ntr, trd, trl, trhw, trb, 1 if ai.crossed else 0, now - int(te.lcr[i]), now - int(te.lct[i]), te.lj[i],
+			ra[0], ra[1], ra[2], ra[3], ai._touch, c.brake_pos, c.pedal_pos, ai.recoveries - int(p.recov), p.ro[0], p.ro[1], kref, kref_ff]
+		var parts := PackedStringArray()
+		for x in vals:
+			if x is int or x is bool: parts.append(str(int(x)))
+			else: parts.append(("%.7f" if absf(float(x)) < 0.1 else "%.4f") % float(x))
+		(te.ft as FileAccess).store_line(",".join(parts))
+		te.rows = int(te.rows) + 1
+		if dec == 1 and not rc.cands.is_empty():
+			var take: Dictionary = {}
+			for cd: Dictionary in rc.cands:
+				if str(cd.id) == rc.cand_run and not bool(cd.bad): take = cd; break
+			if take.has("ds"):
+				te.pend.append({t = now, i = i, i0 = int(take.i0), tr = 1 if ntr > 0 else 0, plan = int(rc.plan),
+					hit = 1 if bool(take.get("hit", false)) else 0, hw0 = rc._hw, e0 = float(p.lat_sm) - ref_s, v0 = v,
+					xs = take.xs, ds = take.ds})
+	var du := Time.get_ticks_usec() - u0
+	te.usec = int(te.usec) + du
+	return du
