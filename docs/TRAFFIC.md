@@ -282,7 +282,10 @@ proxies from the list the traffic searches for its leader, so traffic did not se
 him when he stopped (owner, 2026-12-13); the old scenes filled only once.
 
 `verify/full_field.gd --traffic=<n>` (`--traffic-own=` / `--traffic-oncoming=`): the full field with traffic around every
-racer (not in run_all). Printed: race times, wrecks, contacts, the cars and windows, the traffic's time per tick.
+racer (not in run_all). Printed: race times, wrecks, contacts, the cars and windows, the traffic's time per tick, and the
+racer / traffic contact episodes by what the traffic car was doing (oncoming, wreck, passing, lane change, own lane from
+behind / from the side; hard = impulse 2 or more). `--trafficseed=<n>` another traffic seed, `--player-late=<ticks>` the
+AI-driven player starts that much later (behind the field, as a slow human), `--player-strength=<s>`.
 Contacts with traffic past the finish line are printed, not judged (owner, 2026-12-13: no concern); so is where a car
 that touched traffic there comes to rest, and a race order jump that a recovery explains. Numbers (4 + 4 per km,
 2026-12-13, traffic around every racer; the field stays within one merged window on both roads): AL1 mean finish

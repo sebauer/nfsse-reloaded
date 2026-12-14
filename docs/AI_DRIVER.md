@@ -968,6 +968,13 @@ Read only: the race is bit for bit the same with and without it. About 1.4 MB pe
   to, target, car, why; followed by a `#path` line), `contact` (impulse, crash), `recover o0`, `reset player` (R or left the
   road), `finish`, `settings` (strength / rubber band / defend / knobs changed during the race). `#cand <tick> o0 ...`:
   every decision of the tactics that had a choice, with its candidates (`AiTactics.cand_line`).
+- **Traffic** (with road traffic only; without it the log is as before): `#trf <tick> <car>;<car>...` after the tick's
+  data line, every traffic car within 150 m (along the road) of any racer: `t<n>:<model>:<dir>:<lane>:<state>:<f>:<d>:<v>:<vd>:<offset>`
+  = its spawn number, +1 the player's direction / -1 oncoming, its lane (`<from>><to>` while changing lanes), `D` drive /
+  `P` passing on the oncoming lane (`Pb` returning, `Pa` aborted) / `W` wreck, fractional node, lateral (m right of the
+  node line), world speed along its direction and across (m/s), its offset in the lane (evading, yielding). A contact
+  with a traffic car names it `t<n>` (before: `?`). `verify/replay_field.gd` replays such a log (the whole field and the
+  traffic, from the race start; see verify/README.md).
 - **Marker**: key `Q` (only while recording; else "no drive log running") writes `#mark <tick>` (after that tick), a `#snap` line (plan, tactics and rubber band text) and
   a `#path` line, flushes the file and shows "Marker n set" at the top of the screen.
 - **Path** `#path <tick> o0 kind=... pts=f:ref:line:v;...`: the path the AI steers to (`AiLines.path_samples`, 150 m in

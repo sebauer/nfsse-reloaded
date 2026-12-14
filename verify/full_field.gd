@@ -31,8 +31,14 @@ extends SceneTree
 #    line too: printed, not judged, owner 2026-12-13), the cars and windows (mean, max), the traffic's time per tick (mean,
 #    mean while the field is spread over two windows or more, worst tick). Contacts and crashes past the line count only
 #    between racers then.
+#    --trafficseed=<n>: the traffic's seed (default: Traffic's fixed one). Racer / traffic contacts are grouped into
+#    episodes (one racer and one traffic car, contacts less than 1 s apart) and printed by what the traffic car was doing
+#    at the first contact (oncoming, a wreck, passing on the oncoming lane, changing lanes, driving its lane: hit from
+#    behind or from the side) with their hardest impulse; "hard" = impulse >= 2, "crash" = car_collision.gd's crash.
+# --player-late=<ticks>: the player's car (the AI-driven DVIPER) is held this much longer at the start (it drives
+#    behind the field like a slow human; the opponents' rubber band sees it behind). --player-strength=<s>: its strength.
 #   Godot --headless --path . -s res://verify/full_field.gd -- [--check] [--track=<T>] [--laps=<n>] [--traffic=<n>]
-#   [--traffic-own=<n>] [--traffic-oncoming=<n>]
+#   [--traffic-own=<n>] [--traffic-oncoming=<n>] [--trafficseed=<n>] [--player-late=<ticks>] [--player-strength=<s>]
 # A missing track or car prints "SKIP ... (missing ...)" and counts as a FAIL (the grid part lists missing tracks only).
 const JITTER := 0.5                # m: the racers' random forward place, fixed for the check
 const GRID_TOL := 0.05             # m
@@ -48,6 +54,9 @@ const LATE_TICKS := 1500           # circuits, second run: the player's car star
 var laps := LAPS
 var traffic := 0.0
 var traffic_onc := -1.0            # --traffic-oncoming= (< 0: as --traffic)
+var traffic_seed := -1             # --trafficseed= (< 0: Traffic's default)
+var player_late := 0               # --player-late=<ticks>
+var player_strength := AiDriver.STRENGTH_DEFAULT   # --player-strength=
 var trace_contacts := OS.get_cmdline_user_args().has("--contacts")
 # EXE.md "Start grid", single race: lateral of [even, odd] slots from the node line (m, + = right): w = lane width;
 # even -w/2, odd +w/2; TR3 (2 left lanes, 1 right) even slots -w more; CY (node 0 without left lanes) +w
@@ -62,6 +71,9 @@ func _init() -> void:
 		if a.begins_with("--traffic="): traffic = float(a.substr(10))
 		if a.begins_with("--traffic-own="): traffic = float(a.substr(14))
 		if a.begins_with("--traffic-oncoming="): traffic_onc = float(a.substr(19))
+		if a.begins_with("--trafficseed="): traffic_seed = int(a.substr(14))
+		if a.begins_with("--player-late="): player_late = int(a.substr(14))
+		if a.begins_with("--player-strength="): player_strength = float(a.substr(18))
 	var t_all := Time.get_ticks_msec()
 	var ok := _grid()
 	for t in tracks:
@@ -74,6 +86,18 @@ func _init() -> void:
 		quit(0 if ok else 1)
 		return
 	quit()
+
+## What a traffic car was doing when a racer touched it (the episode's kind).
+static func _ep_cat(q: TrafficCar, rc: CarModel, road: TrackRoad) -> String:
+	if q.state == TrafficCar.State.WRECK: return "wreck"
+	if q.state == TrafficCar.State.PASS: return "passing"
+	if q.dir < 0: return "oncoming"
+	if q.lane_to >= 0: return "lanechange"
+	# its own lane, the racer's direction: from behind (the racer's centre behind its rear half) or from the side
+	var h := road.heading[road.node(q.shell.segment)]
+	var fwd := Vector2(sin(h), cos(h))
+	var dx := (CarCollision._pos(rc) - CarCollision._pos(q.shell)).dot(fwd)
+	return "own_behind" if dx < -q.hl else "own_side"
 
 static func _pbs(id: String) -> Dictionary:
 	var p := "res://cars/%s.json" % id
@@ -130,7 +154,7 @@ func _race(t: String, late := false) -> bool:
 	var player := CarModel.new(); player.load_pbs(ppbs); player.set_track(road)
 	Opponent.put(player, road, TrackRoad.GRID_PLAYER_SLOT, 8)
 	var pai := AiDriver.new(); pai.rubber = false
-	pai.setup(player, road, AiDriver.STRENGTH_DEFAULT); pai.start_here()
+	pai.setup(player, road, player_strength); pai.start_here()
 	var ops: Array = []
 	var ids := _field_ids()
 	for k in ids.size():
@@ -156,6 +180,7 @@ func _race(t: String, late := false) -> bool:
 	if (traffic > 0.0 or traffic_onc > 0.0) and not road.closed:
 		tr = Traffic.new(); tr.draw = false
 		tr.density_own = traffic; tr.density_onc = traffic_onc if traffic_onc >= 0.0 else traffic
+		if traffic_seed >= 0: tr.seed_ = traffic_seed
 		tr.set_road(road); tr.reset_window(player, true, cars)
 		for o: Opponent in ops: o.traffic = tr
 		pai.traffic_on = true
@@ -182,7 +207,9 @@ func _race(t: String, late := false) -> bool:
 	var hits := PackedInt32Array(); hits.resize(n)
 	var fin := PackedFloat32Array(); fin.resize(n); fin.fill(-1.0)
 	var hold_op: int = Opponent.START_CLOCK / RaceStart.CLOCK_PER_TICK
-	var limit := 30 * (300 if not road.closed else 60 + 90 * laps) + (LATE_TICKS if late else 0)
+	var limit := 30 * (300 if not road.closed else 60 + 90 * laps) + (LATE_TICKS if late else 0) + player_late
+	var episodes := {}                                         # "racer|traffic serial" -> episode (racer / traffic contacts)
+	var ep_list: Array = []
 	var nan := false; var nan_car := -1
 	var tick_sum := 0; var sec_usec := 0; var sec_max := 0; var ticks := 0
 	var contact_ticks := 0
@@ -202,7 +229,7 @@ func _race(t: String, late := false) -> bool:
 			o.prepare()
 			o.ai.rc.peers[player] = pai.rc               # the player's car is an AI here: its finish side as the others'
 		for o: Opponent in ops: o.ai.hold = ticks < hold_op
-		pai.hold = ticks < HOLD_PLAYER + (LATE_TICKS if late else 0)
+		pai.hold = ticks < HOLD_PLAYER + (LATE_TICKS if late else 0) + player_late
 		if tr != null: tr.ai_view(pai.rc, cars.slice(1), player.segment)
 		var t0 := Time.get_ticks_usec()
 		pai.tick()
@@ -216,6 +243,13 @@ func _race(t: String, late := false) -> bool:
 			tr_win += nw; tr_win_max = maxi(tr_win_max, nw)
 			if nw >= 2: tr_spread_usec += du; tr_spread_ticks += 1
 			col.step(cars + tr.collide_cars(cars))
+			var pre_cat := {}                                     # traffic shell -> what it was doing before this tick's hits
+			for e: Dictionary in col.last_events:
+				if cars.has(e.a) == cars.has(e.b): continue
+				var rc0: CarModel = e.a if cars.has(e.a) else e.b
+				var ts0: CarModel = e.b if rc0 == e.a else e.a
+				for q: TrafficCar in tr.cars:
+					if q.shell == ts0: pre_cat[ts0] = _ep_cat(q, rc0, road)
 			tr.after_collisions(col.last_events)
 			for e: Dictionary in col.last_events:
 				if cars.has(e.a) != cars.has(e.b):
@@ -223,6 +257,18 @@ func _race(t: String, late := false) -> bool:
 					var rcar: CarModel = e.a if cars.has(e.a) else e.b
 					if rcar.segment >= pai.stop_node: traffic_past += 1; tpast[cars.find(rcar)] += 1
 					if e.crash: traffic_crashes += 1
+					var tcar: CarModel = e.b if rcar == e.a else e.a
+					var tc_: TrafficCar = null
+					for q: TrafficCar in tr.cars:
+						if q.shell == tcar: tc_ = q; break
+					if tc_ != null:
+						var key := "%s|%d" % [rcar.car_name, tc_.serial]
+						var ep: Dictionary = episodes.get(key, {})
+						if ep.is_empty() or ticks - int(ep.last) > 30:
+							ep = {racer = rcar.car_name, t0 = ticks, last = ticks, j = 0.0, crash = false, seg = rcar.segment,
+								cat = pre_cat.get(tcar, _ep_cat(tc_, rcar, road)), past = rcar.segment >= pai.stop_node, v = rcar.v_long}
+							episodes[key] = ep; ep_list.append(ep)
+						ep.last = ticks; ep.j = maxf(float(ep.j), float(e.j)); ep.crash = bool(ep.crash) or bool(e.crash)
 					if trace_contacts and (traffic_hits <= 60 or (e.j > 2.0 and traffic_hits <= 2000)):
 						var rc: CarModel = e.a if cars.has(e.a) else e.b
 						var ts: CarModel = e.b if rc == e.a else e.a
@@ -368,6 +414,25 @@ func _race(t: String, late := false) -> bool:
 		var fsum := 0.0
 		for i in n: fsum += fin[i]
 		print("  with traffic: racer / traffic contacts past the finish line %d (not judged); mean finish %.1f s" % [traffic_past, fsum / n])
+		var cats := {}
+		var km := 0.0
+		for k in range(1, pai.stop_node): km += Vector2(road.pos[k].x, road.pos[k].z).distance_to(Vector2(road.pos[k - 1].x, road.pos[k - 1].z))
+		km /= 1000.0
+		var n_hard := 0; var n_crash := 0
+		for ep: Dictionary in ep_list:
+			if ep.past: continue
+			var cs: Array = cats.get(ep.cat, [0, 0, 0])
+			cs[0] += 1
+			if float(ep.j) >= 2.0: cs[1] += 1; n_hard += 1
+			if ep.crash: cs[2] += 1; n_crash += 1
+			cats[ep.cat] = cs
+		var ct := []
+		for k2 in cats: ct.append("%s %d/%d/%d" % [k2, cats[k2][0], cats[k2][1], cats[k2][2]])
+		print("  traffic episodes before the line (%.2f km, 8 racers): %d, hard %d, crashes %d; racer / racer crashes %d; by kind (all/hard/crash): %s" % [
+			km, ep_list.size(), n_hard, n_crash, col.crashes - n_crash, ", ".join(ct)])
+		for ep: Dictionary in ep_list:
+			if not ep.past and float(ep.j) >= 2.0:
+				print("    episode tick %d %s seg %d v %.1f: %s, impulse %.1f%s" % [ep.t0, ep.racer, ep.seg, ep.v, ep.cat, ep.j, " CRASH" if ep.crash else ""])
 		tr.free()
 	for o: Opponent in ops:
 		o.ai.rc.peers = {}; o.field = []
