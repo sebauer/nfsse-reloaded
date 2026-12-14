@@ -37,8 +37,10 @@ extends SceneTree
 #    driving its lane: hit from behind or from the side) with their hardest impulse; "hard" = impulse >= 2, "crash" = car_collision.gd's crash.
 # --player-late=<ticks>: the player's car (the AI-driven DVIPER) is held this much longer at the start (it drives
 #    behind the field like a slow human; the opponents' rubber band sees it behind). --player-strength=<s>: its strength.
+# --plancheck (with traffic): the traffic's published plan (Traffic.plan, read by the racers' AI) against what each car
+#    then did, 0.5 / 1 / 2 s later, next to the old prediction (keeps its lane and speed); the race is the same.
 #   Godot --headless --path . -s res://verify/full_field.gd -- [--check] [--track=<T>] [--laps=<n>] [--traffic=<n>]
-#   [--traffic-own=<n>] [--traffic-oncoming=<n>] [--trafficseed=<n>] [--player-late=<ticks>] [--player-strength=<s>]
+#   [--traffic-own=<n>] [--traffic-oncoming=<n>] [--trafficseed=<n>] [--player-late=<ticks>] [--player-strength=<s>] [--plancheck]
 # A missing track or car prints "SKIP ... (missing ...)" and counts as a FAIL (the grid part lists missing tracks only).
 const JITTER := 0.5                # m: the racers' random forward place, fixed for the check
 const GRID_TOL := 0.05             # m
@@ -58,6 +60,10 @@ var traffic_seed := -1             # --trafficseed= (< 0: Traffic's default)
 var player_late := 0               # --player-late=<ticks>
 var player_strength := AiDriver.STRENGTH_DEFAULT   # --player-strength=
 var trace_contacts := OS.get_cmdline_user_args().has("--contacts")
+var plan_check := OS.get_cmdline_user_args().has("--plancheck")
+const PLAN_EVERY := 10             # --plancheck: ticks between samples
+const PLAN_NEAR := 300.0           # m: traffic cars this close to a racer (along the road) are sampled
+const PLAN_AT := [15, 30, 60]      # ticks after the sample: 0.5, 1, 2 s
 # EXE.md "Start grid", single race: lateral of [even, odd] slots from the node line (m, + = right): w = lane width;
 # even -w/2, odd +w/2; TR3 (2 left lanes, 1 right) even slots -w more; CY (node 0 without left lanes) +w
 const EXP := {"AL1": [-2.5, 2.5], "CY1": [2.5, 7.5], "TR1": [-4.5, 4.5], "TR3": [-7.5, 2.5]}
@@ -100,6 +106,13 @@ static func _ep_info(ai: AiDriver, q: TrafficCar, road: TrackRoad) -> String:
 		lat, ai.ref_lateral_at(f), lat - ai.ref_lateral_at(f), rc.cand_run, rc.why.replace(" ", "_"), rc._hit_stop,
 		rc._held_hard.has(q.shell), ("%.1f" % rc.cap) if rc.cap < INF else "-", seen, q.d, q.vd, q.v, q.acc, q.lane, q.lane_to,
 		q.offset, q.brake, ("racer" if q.lead.racer else "traffic") if q.lead != null else "-"]
+
+## How long the racer's AI had the traffic car in sight before the contact (from the start of its last sighting).
+static func _sight_of(sight: Dictionary, i: int, serial: int, now: int) -> String:
+	var sk := "%d|%d" % [i, serial]
+	if not sight.has(sk): return "; in sight: never"
+	var sv: Vector2i = sight[sk]
+	return "; in sight %.1f s (last %.1f s ago)" % [(now - sv.x) / 30.0, (now - sv.y) / 30.0]
 
 ## What a traffic car was doing when a racer touched it (the episode's kind).
 static func _ep_cat(q: TrafficCar, rc: CarModel, road: TrackRoad) -> String:
@@ -224,6 +237,7 @@ func _race(t: String, late := false) -> bool:
 	var hold_op: int = Opponent.START_CLOCK / RaceStart.CLOCK_PER_TICK
 	var limit := 30 * (300 if not road.closed else 60 + 90 * laps) + (LATE_TICKS if late else 0) + player_late
 	var episodes := {}                                         # "racer|traffic serial" -> episode (racer / traffic contacts)
+	var sight := {}                                            # "racer index|traffic serial" -> Vector2i(first tick in sight, last)
 	var ep_list: Array = []
 	var nan := false; var nan_car := -1
 	var tick_sum := 0; var sec_usec := 0; var sec_max := 0; var ticks := 0
@@ -250,6 +264,19 @@ func _race(t: String, late := false) -> bool:
 		pai.tick()
 		for o: Opponent in ops: o.ai.tick()
 		if tr != null:
+			# per racer and traffic car: since when it is in sight (seen by the racer's AI without a pause of a second)
+			var by_shell := {}
+			for q: TrafficCar in tr.cars: by_shell[q.shell] = q
+			for i in n:
+				var rc_: AiTactics = (all_ai[i] as AiDriver).rc
+				for ob: Dictionary in rc_.obs:
+					if int(ob.kind) != AiTactics.Kind.TRAFFIC or int(ob.seen) != rc_._ticks: continue
+					var tq: TrafficCar = by_shell.get(ob.car)
+					if tq == null: continue
+					var sk := "%d|%d" % [i, tq.serial]
+					var sv: Vector2i = sight.get(sk, Vector2i(ticks, ticks))
+					if ticks - sv.y > 30: sv.x = ticks
+					sv.y = ticks; sight[sk] = sv
 			var t1 := Time.get_ticks_usec()
 			tr.tick(player, cars)
 			var du := Time.get_ticks_usec() - t1
@@ -266,6 +293,7 @@ func _race(t: String, late := false) -> bool:
 				for q: TrafficCar in tr.cars:
 					if q.shell == ts0: pre_cat[ts0] = _ep_cat(q, rc0, road)
 			tr.after_collisions(col.last_events)
+			if plan_check: _plan_sample(tr, ticks)
 			for e: Dictionary in col.last_events:
 				if cars.has(e.a) != cars.has(e.b):
 					traffic_hits += 1
@@ -282,7 +310,7 @@ func _race(t: String, late := false) -> bool:
 						if ep.is_empty() or ticks - int(ep.last) > 30:
 							ep = {racer = rcar.car_name, t0 = ticks, last = ticks, j = 0.0, crash = false, seg = rcar.segment,
 								cat = pre_cat.get(tcar, _ep_cat(tc_, rcar, road)), past = rcar.segment >= pai.stop_node, v = rcar.v_long,
-								info = _ep_info(all_ai[cars.find(rcar)], tc_, road)}
+								info = _ep_info(all_ai[cars.find(rcar)], tc_, road) + _sight_of(sight, cars.find(rcar), tc_.serial, ticks)}
 							episodes[key] = ep; ep_list.append(ep)
 						ep.last = ticks; ep.j = maxf(float(ep.j), float(e.j)); ep.crash = bool(ep.crash) or bool(e.crash)
 					if trace_contacts and (traffic_hits <= 60 or (e.j > 2.0 and traffic_hits <= 2000)):
@@ -449,6 +477,7 @@ func _race(t: String, late := false) -> bool:
 		for ep: Dictionary in ep_list:
 			if not ep.past and float(ep.j) >= 2.0:
 				print("    episode tick %d %s seg %d v %.1f: %s, impulse %.1f%s | %s" % [ep.t0, ep.racer, ep.seg, ep.v, ep.cat, ep.j, " CRASH" if ep.crash else "", ep.info])
+		if plan_check: _plan_report()
 		tr.free()
 	for o: Opponent in ops:
 		o.ai.rc.peers = {}; o.field = []
@@ -456,3 +485,65 @@ func _race(t: String, late := false) -> bool:
 	pai.rc.peers = {}
 	race.setup(null, [])
 	return ok
+
+# --- --plancheck: the traffic's published plan (Traffic.plan) against what the car then did ---
+# Every PLAN_EVERY ticks (after the collisions, where the racers' AI reads it next tick: the same plan, so the race is
+# the same) every driving traffic car within PLAN_NEAR of a racer: its plan, and the old prediction (keeps its lane and
+# speed, its lateral speed fading within AiTactics.PRED_LAT_T); PLAN_AT ticks later both against its real place. A car
+# hit in between (shaken anew, a wreck) or gone is not compared (counted). Per kind of moment: "head-on" (a racer comes
+# at it in its band, within 6 s), "braking" (it brakes harder than 1.5 m/s^2), "other".
+var _ps: Array = []                # pending samples
+var _pe := {}                      # "kind|ticks" -> [n, sum along, max along, sum across, max across, old ... the same 4]
+var _p_skip := 0
+
+func _plan_sample(tr: Traffic, now: int) -> void:
+	var keep: Array = []
+	for smp: Dictionary in _ps:
+		var c: TrafficCar = smp.c
+		var dtk := now - int(smp.t)
+		if not PLAN_AT.has(dtk):
+			if dtk < int(PLAN_AT[PLAN_AT.size() - 1]): keep.append(smp)
+			continue
+		if c.serial != int(smp.serial) or c.state == TrafficCar.State.WRECK or c.shaken_t > maxf(float(smp.shk) - dtk / 30.0, 0.0) + 0.01 or not tr.cars.has(c):
+			_p_skip += 1
+		else:
+			var u := float(dtk) / 30.0 / AiTactics.STEP_T
+			var j := mini(int(floorf(u)), AiTactics.STEPS - 1); var w := u - float(j)
+			var px: PackedFloat32Array = smp.px; var pd: PackedFloat32Array = smp.pd
+			var ex := absf(lerpf(px[j], px[j + 1], w) - c.x); var ed := absf(lerpf(pd[j], pd[j + 1], w) - c.d)
+			var tt := minf(dtk / 30.0, AiTactics.PRED_LAT_T)
+			var ox := float(smp.x) + float(smp.vx) * dtk / 30.0
+			var odd := float(smp.d) + float(smp.vd) * (tt - tt * tt / (2.0 * AiTactics.PRED_LAT_T))
+			var eox := absf(ox - c.x); var eod := absf(odd - c.d)
+			for kk in [str(smp.kind), "all"]:
+				var key := "%s|%d" % [kk, dtk]
+				var e: Array = _pe.get(key, [0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0])
+				e[0] += 1; e[1] += ex; e[2] = maxf(e[2], ex); e[3] += ed; e[4] = maxf(e[4], ed)
+				e[5] += eox; e[6] = maxf(e[6], eox); e[7] += eod; e[8] = maxf(e[8], eod)
+				_pe[key] = e
+		if dtk < int(PLAN_AT[PLAN_AT.size() - 1]): keep.append(smp)
+	_ps = keep
+	if now % PLAN_EVERY != 0: return
+	for c: TrafficCar in tr.cars:
+		if c.state == TrafficCar.State.WRECK: continue
+		var near := false; var kind := "other"
+		for p: TrafficCar in tr._racers:
+			if absf(p.x - c.x) < PLAN_NEAR: near = true
+			var a := (p.x - c.x) * c.dir
+			var close := c.v - p.vx * c.dir
+			if a > 0.0 and p.vx * c.dir < -1.0 and absf(p.d - c.d) < p.hw + c.hw + Traffic.LAT_MARGIN and a / maxf(close, 0.1) < 6.0: kind = "head-on"
+		if not near or not tr.plan(c): continue
+		if kind == "other" and c.acc < -1.5: kind = "braking"
+		_ps.append({c = c, serial = c.serial, t = now, kind = kind, px = c.plan_x.duplicate(), pd = c.plan_d.duplicate(),
+			x = c.x, d = c.d, vx = c.vx, vd = c.vd + c.slide, shk = c.shaken_t})
+
+func _plan_report() -> void:
+	print("  plan check (traffic's plan / old prediction keep lane and speed; |error| along, across: mean / max m; %d samples dropped: hit or gone):" % _p_skip)
+	for kk in ["all", "head-on", "braking", "other"]:
+		var line := "    %-8s" % kk
+		for dtk in PLAN_AT:
+			var e: Array = _pe.get("%s|%d" % [kk, dtk], [0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0])
+			var nn := maxi(int(e[0]), 1)
+			line += "  | %.1f s n %d: plan %.2f/%.2f %.2f/%.2f, old %.2f/%.2f %.2f/%.2f" % [dtk / 30.0, e[0], e[1] / nn, e[2], e[3] / nn, e[4], e[5] / nn, e[6], e[7] / nn, e[8]]
+		print(line)
+	_ps.clear(); _pe.clear(); _p_skip = 0

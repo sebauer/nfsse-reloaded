@@ -562,7 +562,7 @@ Treiber, Helbing, MOBIL (summaries; the formula as quoted there); Werling et al.
 (summaries). From memory, not re-read: Biasillo's three chapters in AI Game Programming Wisdom, the IDM car-following
 model, Wang / Spica / Schwager on game-theoretic racing.
 
-## 14. Traffic: revision 2026-12-13 (B2a decided by the owner the same day and built, 14.10; B2b open)
+## 14. Traffic: revision 2026-12-13 (B2a decided by the owner the same day and built, 14.10; B2b open; traffic predicted from its plan 14.14)
 
 Measured on branch `traffic-ai` (the first form of stage 6, commit 854f325, with the traffic's fix 21359cb picked:
 traffic sees the racers from the race start on, densities per direction) with `verify/ai_traffic.gd` (new, not in
@@ -853,7 +853,7 @@ game: a race in traffic seen from behind the field and from ahead of it, and the
 - *Traffic that changes lanes or passes* is predicted as keeping its lane (its lateral speed fading within
   `PRED_LAT_T`). If it shows up: the prediction may read the indicator a traffic car shows before it moves.
 - *Traffic reacts to the racers too* (it brakes and moves right for a car coming at it in its lane). The AI does not
-  count on it.
+  count on it. (Since 14.14 it does: traffic is predicted from its own plan.)
 - *The scenes are AL1 with one car.* CL and CY (assumed lanes) are covered by the race only.
 - *What stays out:* the blocked road (both lanes closed by standing cars: the AI stops behind, as deferred on
   2026-12-10), police.
@@ -1057,3 +1057,88 @@ Stopped here (owner's rule), three criteria open:
 - CL1 with traffic: 16 contact events between racers and traffic past the finish line (10 without this change, 0
   before the merge): racers braking past the line among the bunched traffic.
 - `verify/traffic.gd`'s overlaps.
+
+### 14.14 Traffic predicted from its own plan (2026-12-14, owner's option A'; as built, measured)
+
+**Why.** After the traffic's own fixes (each side's lane width 463d382, a light hit shakes instead of wrecking fa48874)
+the full field still met traffic hard 167 times in 24 races (`verify/full_field.gd`, AL1 / AL2 / CL1 / CL2, seeds 0 ... 5,
+3 + 1.5 per km): 70 oncoming, 67 into a car of its own direction from behind, 37 at the crash level. One part of the
+diagnosis: the traffic reacts to a racer coming at it in its lane (it brakes at `Traffic.B_MAX` and moves `EVADE_SHIFT`
+to its right, often into the gap the AI planned to use), while `_see` predicted every traffic car as keeping its lane and
+its speed (`o.acc` 0, `keep`, a lateral fading within `PRED_LAT_T`), so the meeting point and the gap were wrong (o3 in
+the owner's AL1 log, ticks 711 ... 736).
+
+**What.** The same as between racers (an AI is predicted from its published plan, 4.1 step 2): each traffic car
+publishes its plan and the AI predicts it from that (docs/TRAFFIC.md "The published plan"). The plan is the traffic
+car's own model rolled over the AI's horizon with its decisions frozen and every racer as it is now; it holds the
+braking and evading it has decided on, the slowing of a shaken car, the lane change or pass it is in. In `ai_tactics.gd`
+one model for hard cars: `_predict` takes the plan (`_from_traffic`, moved to where the car is seen, as `_from_plan`),
+and `_live` takes the plan's lateral at the meeting and the braking the plan has until then (the follow speed's
+leader braking) where it used `lat_pred` and `o.acc`. Nothing else changed: no new rule, no constant of the AI, the
+traffic drives as before (the plan is read only; `verify/traffic.gd` unchanged), a race without traffic is bit for bit
+the same. A wreck has no plan (keep lane and speed, as before).
+
+**The loop.** The traffic reacts to where the racer is, the racer plans from the traffic's plan. The plan is "what
+the traffic car does if the racers go on as they are"; a racer that leaves the car's lane ends its braking in the next
+plan, one that stays in it makes the next plan brake to a stop. That is a fixed point the decisions iterate towards, one
+decision at a time, not a guess of the racer's intent. Oscillation (the racer moves, the traffic's evading changes, the
+racer changes its plan, ...) was looked for and not found: side changes within 60 m of traffic (`verify/ai_traffic.gd
+--field=<T> --traffic=3`) AL1 286 -> 206, CL1 256 -> 201 per race, about one in 45 decisions near traffic instead of
+one in 33.
+
+**The plan holds** (`verify/full_field.gd --plancheck`, the matrix below, about 97 000 samples per time; mean error
+along / across in m, the plan against the old "keeps its lane and speed"): after 1 s 0.09 / 0.01 against 0.39 / 0.05,
+after 2 s 0.40 / 0.03 against 1.34 / 0.11; a traffic car braking: 0.58 m along after 2 s against 3.78. With a racer
+coming at it in its band it is only a little better than before: 1.98 / 0.15 m after 2 s against 2.33 / 0.31, largest
+errors 20 m along and 3.5 m across. That is the loop: the traffic's braking and evading there follow the racer's next
+moves, which the plan by design does not know (docs/TRAFFIC.md "The published plan", with the table).
+
+**Measured** (`verify/full_field.gd --traffic-own=3 --traffic-oncoming=1.5`, seeds 0 ... 5 per track, the same matrix as
+fa48874; hard = impulse 2 or more before the finish line, crash = car_collision.gd's crash; "FAIL rows" = the check's own
+criteria, run-in and recoveries, printed, not judged with traffic):
+
+| | AL1 before / plan | AL2 | CL1 | CL2 | all 24 |
+|---|---|---|---|---|---|
+| hard episodes | 27 / 34 | 68 / 70 | 36 / 16 | 36 / 45 | **167 / 165** |
+| ... oncoming | 7 / 14 | 31 / 34 | 19 / 5 | 13 / 16 | **70 / 69** |
+| ... own lane from behind | 15 / 14 | 24 / 20 | 14 / 11 | 14 / 22 | 67 / 67 |
+| ... into a wreck / a shaken car | 2 / 2, 0 / 2 | 8 / 7, 4 / 9 | 3 / 0, 0 / 0 | 3 / 2, 4 / 4 | 16 / 11, 8 / 15 |
+| crash level | 8 / 12 | 17 / 14 | 9 / 3 | 3 / 5 | 37 / 34 |
+| wrecks made | 8 / 16 | 25 / 25 | 16 / 8 | 12 / 9 | 61 / 58 |
+| mean finish against no traffic | +7.8 / +11.2 % | +11.1 / +7.5 % | +12.5 / +6.2 % | +7.3 / +9.1 % | |
+| recoveries | 2 / 8 | 14 / 9 | 10 / 2 | 6 / 4 | 32 / 23 |
+| FAIL rows | 0 / 4 | 12 / 4 | 0 / 2 | 2 / 5 | 14 / 15 |
+| tactics per decision, measured alone (AL1 / CL2, seed 1) | 1.50 / 1.67 ms | | | 1.62 / 1.91 ms | limit 2.7 |
+
+The player 900 ticks late (AL1 / CL1, seed 0): hard 2 / 2 and 7 / 8, crashes 2 / 1 and 0 / 0.
+
+**No real improvement.** The totals are the same within the noise; per track the race reacts chaotically (CL1 halves,
+AL1 and CL2 rise), as every change of the last rounds did (docs/TRAFFIC.md: one seed alone moves a track by 20 hard
+episodes). Why the better prediction does not show, from the hard oncoming episodes (76 with the plan, 73 before; the
+time each was in the racer's sight is now printed with the episode):
+- *Seen too late.* 60 of 76 were in sight less than 2.5 s before the contact, 47 less than 1.5 s, the median 1.2 s
+  (before: 57 / 40 / 1.1 s). In 42 the racer's reference lay in the oncoming half (more than 1 m left of the middle). This
+  is the blind bend or crest with the line in the oncoming lane: R8 (B2b), not a matter of the prediction. A second
+  is not enough for any prediction to open a gap at 60 ... 70 m/s.
+- *The car is not where the plan is.* In 51 of 76 the racer was more than 0.5 m off its reference, mostly towards the
+  traffic car (C5; R6 covers it only in `_live`). The model run that chose the line assumes the car on its path.
+- *What is left is slow.* In 43 of 76 the traffic car stood (it had braked to a stop for the racer) and the racer's
+  median speed at the contact was 23 m/s: the AI had braked as well (its taken candidate ended in the car, `_hit_stop`,
+  in 18) or crawled through a pile-up.
+- *From behind* (69): in sight 3.3 s in the median, so the prediction had time; but the traffic car of the AI's
+  direction was already predicted well before (it keeps its lane and its speed, unless it brakes), and in 64 of 69 the
+  AI's nose was already touching it when the episode began (`why` = "touch"): the same picture as before (70, 66).
+  Using the plan's braking in the follow speed did not make the AI brake more behind traffic: the scenes lose no time,
+  ticks held behind traffic in the field probe AL1 363 -> 322, CL1 361 -> 486 per race (3.6 -> 3.4 % / 4.6 -> 5.1 % of
+  the decisions near traffic).
+
+The owner's AL1 log (`verify/replay_field.gd`) diverges from tick 156 on; o3's crash at node 183 (tick 736) and o1's at
+node 307 (tick 994) do not happen in the replay, neither with the plan nor at fa48874 (the replay leaves the logged race
+before them), so the log cannot show the effect.
+
+Checks: `verify/ai_traffic.gd --check` PASS (`oncoming`: no brake, no time lost; the path now clears the car 1.0 ... 1.4
+s before the meeting instead of 1.7 ... 2.1 s, as the traffic's own move to its right is in the prediction), `verify/
+traffic.gd --check` PASS (the traffic drives as before), without traffic `verify/full_field.gd` on AL1 / CL1 line for
+line as before, `verify/run_all.sh` ALL PASS (the EXE comparisons ran). Kept, as the owner decided A': the AI's view of traffic is now one model with the traffic's own; what
+it shows is that the oncoming hits are not a prediction problem. Next in the owner's list: R8 (B2b, blind sight) and
+C5 / R6 in the model run (where the car will really be), not built here.

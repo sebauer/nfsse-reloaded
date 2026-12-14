@@ -213,8 +213,9 @@ Mass of a traffic car: box area / 8.4 (PDN units; the Viper's box gives its 1.04
 ## Racecraft (the opponents)
 
 `traffic.ai_view` puts the traffic within 16 nodes behind / 110 ahead of an AI into its racecraft (`AiTactics.others`)
-and marks it `AiTactics.Kind.TRAFFIC` (docs/AI_RACECRAFT_DESIGN.md 5: a hard car). A traffic car is predicted at its
-road lateral (it keeps its lane) at its speed (oncoming: negative speed). Since 2026-12-13 (B2a,
+and marks it `AiTactics.Kind.TRAFFIC` (docs/AI_RACECRAFT_DESIGN.md 5: a hard car). Since 2026-12-14 a traffic car is
+predicted from the plan it publishes (below; design 14.14), as an AI racer is from its published plan; a wreck, or a
+car out of sight (remembered), is predicted at its road lateral (it keeps its lane) at its speed. Since 2026-12-13 (B2a,
 docs/AI_RACECRAFT_DESIGN.md 14): a traffic car is steered around, early and at full speed, however tight the line; it
 is tested where the AI's model run meets it; a car with room on one side only bounds every path; an oncoming car is
 never braked for unless no path avoids it; the AI follows a traffic car only while its plan has no line past it. A
@@ -222,6 +223,38 @@ traffic car the AI's nose already touches (a wreck it pushes) caps the speed at 
 Traffic past the finish line stays visible (the line rule is for the parked racers). With traffic on the road the
 racers park on the right, off the tarmac (`AiDriver.traffic_on`, set by `Opponent.prepare`), so the lanes stay free.
 Without traffic `kinds` is empty and nothing of this runs.
+
+### The published plan
+
+Each traffic car tells the racers' AI what it is going to do (`Traffic.plan`, owner 2026-12-14, option A'): its own
+driving model (`_drive`: `_perceive`, the offset reset of `_decide`, `_pass_tick`, `_lane_tick`, the lateral move, IDM)
+rolled ahead over the AI's horizon (`AiTactics.HORIZON_T` 5 s, a place, a lateral and a speed per `AiTactics.STEP_T`;
+`PLAN_SUB` model steps each, numerical) from its state now, with its decisions frozen: nothing new starts (no lane change,
+no pass, no yielding), what runs goes on (a lane change, a pass and its return), and so does what it has decided on:
+braking for a car ahead, braking for and evading a racer coming at it in its lane (`EVADE_SHIFT` to its right, the
+`B_MAX` braking while the racer is still in its path where they meet), the slowing and the lateral slide of a shaken car.
+The other road users stay as they are now: a racer keeps its speed along the road, its lateral place and its lateral
+speed (as traffic perceives it each tick: where it is, plus that speed to where they meet); another traffic car keeps its
+speed and moves to the lateral it steers to (`LAT_V`). So the plan answers "what does this car do if the racers go on as
+they are"; it does not guess what the racers will do. That is a loop on purpose: the AI plans from the traffic's plan,
+the traffic reacts to where the AI is, and a racer that changes its line changes the traffic's next plan. Rolled when an
+AI asks for it (its decision, `_live`), once per tick and car (`plan_tick`); a wreck has none (its crash body moves it).
+
+How well it holds (`verify/full_field.gd --plancheck`, the 26 races of the matrix below, about 97 000 samples per time:
+the plan against where the car was 0.5 / 1 / 2 s later, next to the old prediction "keeps its lane and speed"; mean |error|
+along / across the road in m, cars hit in between not counted):
+
+| moment | 0.5 s plan / old | 1 s plan / old | 2 s plan / old | 2 s, the largest: plan / old |
+|---|---|---|---|---|
+| all | 0.03 / 0.13, 0.00 / 0.02 | 0.09 / 0.39, 0.01 / 0.05 | 0.40 / 1.34, 0.03 / 0.11 | 20.6 / 18.6, 3.5 / 2.5 |
+| a racer coming at it in its band (6 s or less away) | 0.11 / 0.21, 0.01 / 0.04 | 0.45 / 0.69, 0.03 / 0.14 | 1.98 / 2.33, 0.15 / 0.31 | 20.6 / 18.6, 3.5 / 2.4 |
+| braking (harder than 1.5 m/s^2) | 0.07 / 0.29, 0.00 / 0.02 | 0.15 / 1.06, 0.01 / 0.05 | 0.58 / 3.78, 0.02 / 0.11 | 17.0 / 18.3, 1.4 / 2.5 |
+| other | 0.01 / 0.11, 0.00 / 0.01 | 0.04 / 0.32, 0.01 / 0.04 | 0.15 / 1.08, 0.02 / 0.08 | 18.5 / 17.4, 2.3 / 2.5 |
+
+Where nothing comes at it the plan is what the car does (along 0.15 m after 2 s against 1.08). Head-on it is only a
+little better than the old prediction: there the traffic car's braking and evading follow the racer's next moves, which
+the plan by design does not know (a racer that leaves the car's lane ends its braking; one that stays makes it brake to a
+stop). The largest errors are those cases, and leaders that brake for something the plan's frozen world does not have.
 
 ## CPU
 
@@ -334,6 +367,9 @@ a wreck, 194 hard racer / traffic episodes (61 of them into a wreck), 35 crash-l
 crash-level, 61 wrecks (of them 3 shaken cars pushed off the road, 24 pushed on), +7.8 / +11.1 / +12.5 / +7.3 %, 32
 recoveries. Per seed the race reacts chaotically (one AL2 seed alone: 21 hard episodes).
 
+`--plancheck` (with traffic): the published plan against what each car then did (above, "The published plan"); the race
+itself is the same with and without it.
+
 `verify/ai_traffic.gd` (in run_all): the racers' AI against scripted traffic, ten scenes on AL1; `--field` / `--flow`
 measure a race or a drive through random traffic (docs/AI_RACECRAFT_DESIGN.md 14.2, 14.8, 14.10).
 
@@ -345,7 +381,8 @@ measure a race or a drive through random traffic (docs/AI_RACECRAFT_DESIGN.md 14
   around every racer, 2026-12-13; around the player only: 23 % / 9 %, 36 % / 25 % before the one-sided bend budget of
   14.12). Seen in full_field CL1 runs: a racer pushing a wreck for 15 s, a winner parked against a wreck past the
   line, racers held up in the run-in at 6 + 3 per km (the run-in check fails there): racer AI, not traffic.
-  Next: the oncoming half as a gap (stage B2b), after the owner's drive.
+  Next: the oncoming half as a gap (stage B2b), after the owner's drive. Predicting traffic from its own plan (2026-12-14,
+  above) did not reduce the hits (docs/AI_RACECRAFT_DESIGN.md 14.14): most oncoming ones are seen less than 2.5 s before.
 - Stage 3 / 4 and police (above).
 - The road's ends: a car that reaches one leaves there even in view (counted, `stats.end_in_view`): oncoming cars at the
   road's start behind the player (rare now: the start fill puts none behind the front row), cars of his direction past
