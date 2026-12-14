@@ -13,8 +13,11 @@
 ## car down and waits; the driver's stuck timer resets it). Not yet in: defending (`defend` is stored, not used yet).
 ##
 ## Traffic (docs/AI_RACECRAFT_DESIGN.md 5, docs/TRAFFIC.md; traffic.gd puts its cars in `others` and marks them in
-## `kinds`): a TRAFFIC car is hard. It keeps its lane (predicted at its road lateral, its lateral speed fading, its speed
-## held; an oncoming car is just a car with negative speed). Since 2026-12-13 (design section 14, stage B2a; owner: a
+## `kinds`): a TRAFFIC car is hard. It is predicted from the plan it publishes (Traffic.plan, design 14.14, since
+## 2026-12-14: its own model rolled ahead with what it has decided on, braking and evading included, given the racers as
+## they are now; _from_traffic, and in _live), as another AI from its plan; without one (a wreck, a car out of sight) it
+## keeps its lane (its road lateral, its lateral speed fading, its speed held; an oncoming car is just a car with negative
+## speed). Since 2026-12-13 (design section 14, stage B2a; owner: a
 ## gap is stabbed through at full speed, braking only when no line allows an attempt): a hard car is tested where the
 ## model run meets it (_roll); a path that clears it, by however little, is driven flat out (a tight line only costs a
 ## tie-break in the score); a path that lies in it stays behind it (a car driving the AI's way) or ends there at a price
@@ -74,6 +77,8 @@ enum Kind { RACER, TRAFFIC }
 var others: Array = []             # CarModel: every other car on the road (the AI's own car is skipped)
 var players: Array = []            # CarModel: the cars the horn reacts to (humans)
 var kinds := {}                    # CarModel -> Kind; a car not in it is a RACER (traffic.gd ai_view marks the traffic)
+var tcars := {}                    # CarModel -> TrafficCar: the traffic car behind a TRAFFIC shell (ai_view) ...
+var traffic: Traffic = null        # ... and its manager, whose plan() the prediction reads (_from_traffic)
 var peers := {}                    # CarModel -> AiTactics: the other AIs of the race, whose published plans are read (main.gd)
 var phase := 0                     # decision tick offset (0 ... DECIDE_TICKS - 1; main.gd: the opponent's index)
 # --- the published plan (the candidate taken at the last decision; read by the other AIs' _predict) ---
@@ -505,6 +510,13 @@ func _live(ai: AiDriver, v: float) -> CarModel:
 				var way_m := gap + CarModel.POS_SCALE * maxf(o.v, 0.0) * tm
 				mine = ai.ref_lateral_at(fr) + off * maxf(1.0 - way_m / ml, 0.0)
 			var his := lat_pred(o, tm, _line_at(ai, fr))
+			var dlp := clampf(-o.acc, 0.0, a - 1.0)
+			if hard:
+				# (14.14) where the traffic car's own plan has it then, and the braking it has decided on until then
+				var tp: Variant = _traffic_at(o, tm)
+				if tp != null:
+					his = float(o.lat) + (tp as Vector3).y
+					dlp = clampf((float(o.v) - (tp as Vector3).z) / maxf(tm, STEP_T), 0.0, a - 1.0)
 			var c: float = absf(his - mine) - _hw - float(o.hw)
 			if dbg_live: print("      live: gap %.2f tm %.2f, at node %.1f: car there %+.2f (now %+.2f, vrel %+.2f), mine %+.2f (now %+.2f, reference %+.2f -> %+.2f), c %+.2f, run %s" % [gap, tm, fr, his, o.lat, o.vrel, mine, _my_lat, ai.ref_lateral_at(_f), ai.ref_lateral_at(fr), c, cand_run])
 			var fs := reach_speed(c, o.v, gap, a, clampf(-o.acc, 0.0, a - 1.0), ai.target_at(_f))
@@ -512,7 +524,7 @@ func _live(ai: AiDriver, v: float) -> CarModel:
 			# at full speed, a crash there is the accepted risk); the follow speed only behind a car the taken candidate's
 			# own run stays behind (14.4 R7), and there where the reference lies in it; past the finish line (no plans) every
 			# car the reference lies in
-			if hard: fs = follow_speed(o.v, gap, a, clampf(-o.acc, 0.0, a - 1.0)) if c < 0.0 and (_held_hard.has(o.car) or ai.fin_side != 0) else INF
+			if hard: fs = follow_speed(o.v, gap, a, dlp) if c < 0.0 and (_held_hard.has(o.car) or ai.fin_side != 0) else INF
 			if fs < follow_cap:
 				follow_cap = fs
 				var dec := 0.0
@@ -861,6 +873,9 @@ func _predict(ai: AiDriver) -> void:
 		if not peers.is_empty() and int(o.seen) == _ticks and _from_plan(ai, o, px, pd, pv):
 			o.px = px; o.pd = pd; o.pv = pv
 			continue
+		if int(o.kind) == Kind.TRAFFIC and int(o.seen) == _ticks and _from_traffic(o, px, pd, pv):
+			o.px = px; o.pd = pd; o.pv = pv
+			continue
 		var x := _x_of(o.df)
 		var v: float = o.v
 		var pace := v / maxf(g_prof[_k_of(x)], 1.0)
@@ -904,6 +919,31 @@ func _from_plan(ai: AiDriver, o: Dictionary, px: PackedFloat32Array, pd: PackedF
 		px[k] = x + x0; pv[k] = v
 		pd[k] = clampf(d + d0 * maxf(1.0 - float(k) * STEP_T / PRED_LAT_T, 0.0), g_lo[kk] - 1.0, g_hi[kk] + 1.0)
 	return true
+
+## A traffic car's prediction from the plan it publishes (Traffic.plan, design 14.14): its own model rolled ahead with
+## the braking and evading it has decided on, given the racers as they are now; its places moved by the difference to
+## where it is seen (along and across, both measured the same way). False (keep lane and speed) without a plan (a wreck).
+func _from_traffic(o: Dictionary, px: PackedFloat32Array, pd: PackedFloat32Array, pv: PackedFloat32Array) -> bool:
+	var tc: TrafficCar = tcars.get(o.car)
+	if tc == null or traffic == null or not traffic.plan(tc): return false
+	var x0 := _x_of(float(o.df)); var d0 := float(o.lat)
+	var x00 := tc.plan_x[0]; var d00 := tc.plan_d[0]
+	for k in STEPS + 1:
+		var x := x0 + tc.plan_x[k] - x00
+		var kk := _k_of(x)
+		px[k] = x; pv[k] = tc.plan_vx[k] / CarModel.POS_SCALE
+		pd[k] = clampf(d0 + tc.plan_d[k] - d00, g_lo[kk] - 1.0, g_hi[kk] + 1.0)
+	return true
+
+## A traffic car's plan at time t (s from now, between its steps): Vector3(m along the road from where it is now, m
+## across from where it is now, its speed along the road in the AI's units); null without a plan.
+func _traffic_at(o: Dictionary, t: float) -> Variant:
+	var tc: TrafficCar = tcars.get(o.car)
+	if tc == null or traffic == null or not traffic.plan(tc): return null
+	var u := clampf(t / STEP_T, 0.0, float(STEPS))
+	var j := mini(int(floorf(u)), STEPS - 1); var w := u - float(j)
+	return Vector3(lerpf(tc.plan_x[j], tc.plan_x[j + 1], w) - tc.plan_x[0], lerpf(tc.plan_d[j], tc.plan_d[j + 1], w) - tc.plan_d[0],
+		lerpf(tc.plan_vx[j], tc.plan_vx[j + 1], w) / CarModel.POS_SCALE)
 
 ## From which node the path must be the racing line: the lazy line's rule (AiDriver._lazy_need: the first node whose
 ## speed, flight or range needs the line for the lateral held now). Lazy line off: everywhere.

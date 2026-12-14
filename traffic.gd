@@ -1271,20 +1271,219 @@ func _place(c: TrafficCar, first := false) -> void:
 		s.prev_pos = s.pos; s.prev_heading = s.heading; s.prev_height = s.height; s.prev_road_height = s.road_height
 		s.prev_pitch = s.pitch; s.prev_roll = s.roll
 
+## The plan a traffic car publishes for the racers' AI (docs/TRAFFIC.md "The published plan"; design
+## docs/AI_RACECRAFT_DESIGN.md 14.14): its own driving model (_drive: _perceive, the offset reset of _decide, _pass_tick,
+## _lane_tick, the lateral move, IDM) rolled ahead over the AI's horizon (AiTactics.STEPS x STEP_T, PLAN_SUB model steps
+## each) from its state now, with its decisions frozen: no new lane change, pass or yield starts; one in progress goes
+## on, and so does what it has decided on: braking for a car ahead or a racer coming at it, evading to its right,
+## slowing while shaken, a pass and its return. Every other road user as it is now: a racer keeps its speed along the
+## road, its lateral place and its lateral speed (traffic perceives it so each tick: where it is, plus that speed to
+## where they meet); another traffic car keeps its speed and moves to the lateral it steers to. So the plan is "what
+## this car will do if the racers go on as they are", not a guess of what they will do: a racer that changes its line
+## changes the traffic's next plan (the AI plans from the traffic's plan, the traffic reacts to the AI's place).
+## Rolled when an AI asks, once per tick and car (cached: plan_tick); false for a wreck (its body, not a plan).
+const PLAN_SUB := 2                # model steps per AiTactics.STEP_T in the plan's roll (numerical)
+
+func plan(c: TrafficCar) -> bool:
+	if c.racer or c.state == TrafficCar.State.WRECK or road == null: return false
+	if c.plan_tick == _ticks: return true
+	var steps := AiTactics.STEPS
+	var dt := AiTactics.STEP_T / float(PLAN_SUB)
+	var hor := AiTactics.HORIZON_T
+	# the others within reach of the horizon (in c's direction: ahead within LOOK at some time, or catching it up)
+	var n_x := PackedFloat32Array(); var n_vx := PackedFloat32Array(); var n_d := PackedFloat32Array()
+	var n_tg := PackedFloat32Array(); var n_vd := PackedFloat32Array(); var n_hw := PackedFloat32Array()
+	var n_hl := PackedFloat32Array(); var n_st := PackedByteArray(); var n_is := PackedByteArray(); var n_rc := PackedByteArray()
+	var vmine := maxf(c.v, c.pass_v) + IDM_A * hor
+	for o: TrafficCar in objs:
+		if o == c: continue
+		var a := (o.x - c.x) * c.dir
+		if a > LOOK + c.hl + o.hl + hor * (absf(o.vx) + vmine) or a < -c.hl - o.hl - hor * maxf(o.vx * c.dir, 0.0): continue
+		n_x.append(o.x); n_vx.append(o.vx); n_d.append(o.d); n_vd.append(o.vd); n_hw.append(o.hw); n_hl.append(o.hl)
+		n_tg.append(o.d if o.racer or o.state == TrafficCar.State.WRECK else o.tgt_d)
+		n_st.append(1 if o.is_static() or (o.racer and o.v < STAND_V) else 0)
+		n_is.append(1 if o.is_static() else 0)
+		n_rc.append(1 if o.racer else 0)
+	var nn := n_x.size()
+	var ox := PackedFloat32Array(); ox.resize(nn)        # the others' places at the model's time
+	var od := PackedFloat32Array(); od.resize(nn)
+	# c's state (the fields _drive changes), copied
+	var x := c.x; var d := c.d; var v := c.v; var vd := c.vd; var slide := c.slide; var seg := c.seg
+	var lane := c.lane; var lane_to := c.lane_to; var sig_wait := c.sig_wait; var offset := c.offset; var tgt_d := c.tgt_d
+	var shaken_t := c.shaken_t; var yield_t := c.yield_t; var decide_t := c.decide_t
+	var passing_st := c.state == TrafficCar.State.PASS
+	var pass_back := c.pass_back; var pass_abort := c.pass_abort; var pass_v := c.pass_v
+	var pt := c.pass_tgt
+	var lead_on := c.lead != null and c.lead.vx * c.dir < -1.0  # its leader comes at it (_decide's offset reset)
+	c.plan_x.resize(steps + 1); c.plan_d.resize(steps + 1); c.plan_vx.resize(steps + 1)
+	c.plan_x[0] = x; c.plan_d[0] = d; c.plan_vx[0] = v * c.dir
+	var t := 0.0
+	for k in range(1, steps * PLAN_SUB + 1):
+		for j in nn:
+			ox[j] = n_x[j] + n_vx[j] * t
+			od[j] = n_d[j] if n_rc[j] == 1 else move_toward(n_d[j], n_tg[j], LAT_V * t)
+		var ptx := (pt.x + pt.vx * t) if pt != null else 0.0
+		yield_t = maxf(yield_t - dt, 0.0)
+		if shaken_t > 0.0: shaken_t = maxf(shaken_t - dt, 0.0)
+		# _perceive
+		var v0 := c.factor * _ant_at(c.dir, seg, x)
+		if yield_t > 0.0 and _kind(lane + c.dir, seg) != c.dir: v0 *= YIELD_SLOW
+		if passing_st and not pass_back: v0 = pass_v
+		if passing_st and pass_abort and pt != null: v0 = minf(v0, maxf(pt.vx * c.dir - 3.0, 0.0))
+		var l1 := _plan_lead(c, x, d, d, ox, od, n_hw, n_hl)
+		var o := int(l1.x); var g := l1.y
+		var passing := passing_st and sig_wait <= 0.0 and not pass_abort
+		if passing:
+			if o >= 0 and (g > 10.0 or n_vx[o] * c.dir < -0.5) and n_is[o] == 0: o = -1; g = INF
+			if not pass_back:
+				var l3 := _plan_lead(c, x, tgt_d, tgt_d, ox, od, n_hw, n_hl)
+				var o3 := int(l3.x)
+				if o3 >= 0 and (n_vx[o3] * c.dir > -0.5 or n_is[o3] == 1) and l3.y < g: o = o3; g = l3.y
+		if absf(tgt_d - d) > 0.3 and not (passing and not pass_back):
+			var l2 := _plan_lead(c, x, d, tgt_d, ox, od, n_hw, n_hl)
+			if l2.x >= 0.0 and l2.y < g: o = int(l2.x); g = l2.y
+		if shaken_t > 0.0 and o >= 0 and g < 0.0: o = -1; g = INF
+		var head_on := o >= 0 and n_vx[o] * c.dir < -1.0 and n_is[o] == 0
+		var ttc_h := 0.0
+		if head_on:
+			ttc_h = g / maxf(v - n_vx[o] * c.dir, 0.1)
+			var meet := od[o] + n_vd[o] * minf(ttc_h, 2.0)
+			if absf(meet - d) >= n_hw[o] + c.hw: o = -1; g = INF
+		var shaken := shaken_t > 0.0
+		var v0f := maxf(v0, v) if shaken else v0
+		var a := idm(v, v0f, INF, 0.0)
+		if o >= 0:
+			var vl := n_vx[o] * c.dir
+			if n_st[o] == 1:
+				a = idm(v, v0f, g, vl, GO_S0, GO_T) if absf(od[o] - tgt_d) >= n_hw[o] + c.hw + LAT_MARGIN else idm(v, v0f, g, vl, S0_STATIC)
+			else: a = idm(v, v0f, g, vl)
+		var ln := lane if lane_to < 0 else lane_to
+		var run := _run(ln, c.dir, seg, x) if not passing_st else INF
+		if run < LOOK: a = minf(a, idm(v, v0f, maxf(run - c.hl, 0.05), 0.0, S0_STATIC))
+		if shaken:
+			var vs := SHAKE_SLOW * v0
+			a = minf(a, -SHAKE_DECEL if v > vs else idm(v, vs, INF, 0.0))
+		lead_on = o >= 0 and n_vx[o] * c.dir < -1.0
+		if head_on and ttc_h < EVADE_TTC: offset = _room_right_at(c, lane, seg, x, EVADE_SHIFT)
+		# _decide: only what keeps a decision going (back to the lane centre once nothing comes at it; yielding)
+		decide_t -= dt
+		if decide_t <= 0.0:
+			decide_t = DECIDE_T
+			if yield_t <= 0.0 and not passing_st and absf(offset) > 0.0 and not lead_on: offset = 0.0
+			if not passing_st and lane_to < 0 and not shaken and yield_t > 0.0 and _kind(lane + c.dir, seg) != c.dir:
+				offset = _room_right_at(c, lane, seg, x, YIELD_SHIFT)
+		# _pass_tick
+		if passing_st:
+			if pt == null or (pt.shell.track != road and not pt.racer) or _kind(c.pass_home, seg) != c.dir: pass_back = true
+			if sig_wait > 0.0:
+				sig_wait -= dt
+				tgt_d = _lane_d(c.pass_home, seg, x)
+				if pt != null and not pt.is_static() and pt.vx * c.dir > v + 2.0:
+					passing_st = false; lane = c.pass_home; lane_to = -1; sig_wait = 0.0; pt = null
+			else:
+				if not pass_back and pt != null:
+					var ahead_of := (x - ptx) * c.dir
+					var vt := maxf(pt.vx * c.dir, 0.0)
+					if ahead_of - c.hl - pt.hl >= RETURN_GAP + 0.2 * vt: pass_back = true
+					else:
+						var dp := _lane_d(c.pass_lane, seg, x)
+						var rel := -ahead_of + c.hl + pt.hl + RETURN_GAP + 0.2 * vt
+						var tt := 1.5 + rel / maxf(v - vt, 0.5)
+						var best := INF; var bo := -1
+						for j in nn:
+							var aj := (ox[j] - x) * c.dir
+							if aj <= 0.0 or aj > 900.0 or aj >= best: continue
+							if absf(od[j] - dp) >= n_hw[j] + c.hw + LAT_MARGIN or n_vx[j] * c.dir >= -0.5: continue
+							best = aj; bo = j
+						if bo >= 0 and best - c.hl - n_hl[bo] < v * tt - n_vx[bo] * c.dir * tt + PASS_SAFE * 0.3:
+							if ahead_of < 0.0: pass_back = true; pass_abort = true
+							else: pass_v = maxf(pass_v, minf(v + 3.0, PASS_OVER * 1.2 * limit_w(x)))
+				if pass_back:
+					tgt_d = _lane_d(c.pass_home, seg, x)
+					if pass_abort and pt != null and (ptx - x) * c.dir - c.hl - pt.hl < 2.0: tgt_d = _lane_d(c.pass_lane, seg, x)
+					if absf(d - _lane_d(c.pass_home, seg, x)) < 0.2:
+						passing_st = false; lane = c.pass_home; lane_to = -1; sig_wait = 0.0; pt = null
+				else: tgt_d = _lane_d(c.pass_lane, seg, x)
+		# _lane_tick
+		if not passing_st:
+			if lane_to >= 0:
+				if sig_wait > 0.0:
+					sig_wait -= dt
+					tgt_d = _lane_d(lane, seg, x) + offset
+				elif _kind(lane_to, seg) != c.dir: lane_to = -1; tgt_d = _lane_d(lane, seg, x)
+				else:
+					tgt_d = _lane_d(lane_to, seg, x)
+					if absf(d - tgt_d) < 0.15: lane = lane_to; lane_to = -1
+			else: tgt_d = _lane_d(lane, seg, x) + offset
+		# the lateral move, the slide of a hit, the speed and the place (as _drive)
+		var err := tgt_d - d
+		var vmax := minf(LAT_V, v * STEER_TAN)
+		var want := signf(err) * minf(vmax, sqrt(2.0 * LAT_ACC * absf(err)))
+		vd = clampf(move_toward(vd, want, LAT_ACC * dt), -vmax, vmax)
+		d += (vd + slide) * dt
+		if slide != 0.0:
+			slide = move_toward(slide, 0.0, SHAKE_GRIP * dt)
+			if slide == 0.0 and shaken_t > 0.0 and not passing_st:
+				var bd := INF
+				for j in nl[seg]:
+					if _kind(j, seg) != c.dir: continue
+					var dd := absf(_lane_d(j, seg, x) - d)
+					if dd < bd: bd = dd; lane = j
+				tgt_d = _lane_d(lane, seg, x)
+		v = maxf(v + a * dt, 0.0)
+		if v < STAND_V and a <= 0.0: v = 0.0
+		x += v * c.dir * dt / maxf(1.0 + kr[seg] * d, 0.5)
+		seg = _seg_from(seg, x)
+		t += dt
+		if k % PLAN_SUB == 0:
+			@warning_ignore("integer_division")
+			var s := k / PLAN_SUB
+			c.plan_x[s] = x; c.plan_d[s] = d; c.plan_vx[s] = v * c.dir
+	c.plan_tick = _ticks
+	return true
+
+## The anticipated limit (world m/s) of direction `dir` at x (node i): _v0 without the car's factor.
+func _ant_at(dir: int, i: int, x: float) -> float:
+	var u := clampf((x - cs[i]) / slen[i], 0.0, 1.0)
+	var a := ant_f if dir > 0 else ant_b
+	return lerpf(a[i], a[mini(i + 1, a.size() - 1)], u)
+
+## _room_right for car c in lane `lane` at x (node i).
+func _room_right_at(c: TrafficCar, lane: int, i: int, x: float, want: float) -> float:
+	var centre := _lane_d(lane, i, x)
+	if c.dir > 0: return clampf(road.verge_r[i] - c.hw - 0.3 - centre, 0.0, want)
+	return -clampf(centre - (-road.verge_l[i]) - c.hw - 0.3, 0.0, want)
+
+## _leader_at in the plan's roll: the nearest of the others (their places ox / od at the model's time) ahead of c at x
+## whose side overlaps the band y ... y2; Vector2(index or -1, gap).
+func _plan_lead(c: TrafficCar, x: float, y: float, y2: float, ox: PackedFloat32Array, od: PackedFloat32Array,
+		hw: PackedFloat32Array, hl: PackedFloat32Array) -> Vector2:
+	var lo_d := minf(y, y2); var hi_d := maxf(y, y2)
+	var best := -1; var bg := INF
+	for j in ox.size():
+		var a := (ox[j] - x) * c.dir
+		if a <= 0.0: continue
+		var g := a - c.hl - hl[j]
+		if g > LOOK or g >= bg: continue
+		if _band_off(od[j], lo_d, hi_d) < hw[j] + c.hw + LAT_MARGIN: best = j; bg = g
+	return Vector2(best, bg)
+
 ## Racecraft's view (ai_tactics.gd): `base` (the race's other cars) plus the traffic within `behind` ... `ahead` nodes of
-## node `seg`, the traffic marked as such (hard cars; AiTactics.Kind.TRAFFIC). Without active traffic: `base` alone.
+## node `seg`, the traffic marked as such (hard cars; AiTactics.Kind.TRAFFIC) and the TrafficCar behind each shell with
+## this manager (`tcars`, `traffic`: the AI predicts a traffic car from its plan, plan()). Without active traffic: `base`
+## alone.
 func ai_view(rc: AiTactics, base: Array, seg: int, behind := 16, ahead := 110) -> void:
 	if not active or cars.is_empty():
 		rc.others = base
-		if not rc.kinds.is_empty(): rc.kinds = {}
+		if not rc.kinds.is_empty(): rc.kinds = {}; rc.tcars = {}
 		return
 	var out := base.duplicate()
-	var k := {}
+	var k := {}; var tc := {}
 	for c: TrafficCar in cars:
 		var ds := c.shell.segment - seg
 		if ds >= -behind and ds <= ahead:
-			out.append(c.shell); k[c.shell] = AiTactics.Kind.TRAFFIC
-	rc.others = out; rc.kinds = k
+			out.append(c.shell); k[c.shell] = AiTactics.Kind.TRAFFIC; tc[c.shell] = c
+	rc.others = out; rc.kinds = k; rc.tcars = tc; rc.traffic = self
 
 ## The traffic shells car_collision.gd checks this tick: those within 4 nodes of a racer (traffic among itself does not
 ## touch: it keeps its gaps), every wreck near a racer too.

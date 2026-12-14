@@ -86,6 +86,11 @@ var wreck_t := 0.0                 # s since the hit
 var frozen := false                # at rest: the body is not integrated until a hit moves it again
 var rest_ticks := 0
 var node: Node3D = null            # its drawn model (Traffic: from the model's pool)
+# the published plan (Traffic.plan: its own model rolled ahead over the racers' AI horizon; read by ai_tactics.gd)
+var plan_tick := -1                # the manager's tick it was rolled from (-1: none)
+var plan_x := PackedFloat32Array() # per AiTactics step: x (m along the node line) ...
+var plan_d := PackedFloat32Array() # ... lateral (m right of the node line) ...
+var plan_vx := PackedFloat32Array() # ... signed world speed along +x
 
 ## A traffic car standing for good (a wreck), or a racer standing for BLOCK_T: other traffic goes round it.
 func is_static() -> bool:
@@ -99,4 +104,5 @@ func reset_state() -> void:
 	yield_t = 0.0; stand_t = 0.0; tail_t = 0.0; blocked = false; lead = null; lead_gap = INF
 	wreck_t = 0.0; frozen = false; rest_ticks = 0; vd = 0.0; acc = 0.0
 	shaken_t = 0.0; shake_j = 0.0; slide = 0.0; yaw_off = 0.0; yaw_w = 0.0; place_yaw = 0.0
+	plan_tick = -1
 	shell.crashed = false
