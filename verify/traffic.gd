@@ -9,6 +9,8 @@ extends SceneTree
 #    from tick 0: NaN, two driving traffic cars overlapping (the crash boxes, CarCollision.contact), a car appearing or
 #    vanishing where the player can see it (Watch: an own test, not the manager's: from the driver's eye, both chase
 #    cameras, and the start camera while it runs; keyed by the spawn number), contacts of the player with traffic.
+#    On a one-way road (CY: no left lanes, Traffic.has_onc false; owner 2026-12-13) also every tick: no car of the
+#    oncoming direction and no driving car moving against the road (vx < -0.5), and over the run every lane holds traffic.
 #    Printed (not a failure): lane changes, overtakes, passes on the oncoming lane, honks, flashes, the cars in the window,
 #    the traffic's time per tick, new cars beyond Traffic.VIEW_DIST a chase camera has a clear line to, and the time
 #    headways (every second, every driving traffic car: the gap to the car ahead in its lane and direction / its speed;
@@ -35,7 +37,7 @@ extends SceneTree
 #    (NOSE_M ahead, NOSE_BEHIND_M behind; the fills and the window ends), one racer put SPREAD_JUMP_M further on at
 #    SPREAD_JUMP_T (its window filled anew), no overlap. Printed: windows, cars, the traffic's time per tick.
 # 7. Load: DENSITY_HIGH cars per km and direction on AL1 for LOAD_SECS s: cars in the window and the time per tick.
-# PASS: no NaN, no overlap, no spawn / despawn in view, traffic in every spread racer's window and none put at its nose, nothing in the grid's way in the flow, the pass scene passes on
+# PASS: no NaN, no overlap, no spawn / despawn in view, CY1 one-way (nothing against the road, every lane used), traffic in every spread racer's window and none put at its nose, nothing in the grid's way in the flow, the pass scene passes on
 # the oncoming lane of a 1 + 1 road, in the overtake scene all three cars get ahead of the slow one (lane changes >= 2,
 # overtakes >= 1: Traffic counts an overtake against the car it was behind when it pulled out, which for the second and
 # third car of a queue is often the first), every blocked car stopped and passed the obstacle without contact, 0 contacts with a standing or braking player, honks > 0.
@@ -119,7 +121,7 @@ func _init() -> void:
 	ok = ok and bool(ld.ok)
 	print("runtime %.1f s" % ((Time.get_ticks_msec() - t0) / 1000.0))
 	if args.has("--check"):
-		print("traffic: %s (expect no NaN, no overlap, nothing appearing / vanishing in view from the race start on, nothing in the grid's way, a pass on the oncoming lane of a 1 + 1 road, overtakes by lane change on a road with two lanes in the player's direction, blocked cars stop without contact and go round, a settled wreck at exactly zero velocity, no contact with a standing or braking player, honks)" % [
+		print("traffic: %s (expect no NaN, no overlap, nothing appearing / vanishing in view from the race start on, nothing in the grid's way, on a one-way road (CY) nothing against the road and every lane used, a pass on the oncoming lane of a 1 + 1 road, overtakes by lane change on a road with two lanes in the player's direction, blocked cars stop without contact and go round, a settled wreck at exactly zero velocity, no contact with a standing or braking player, honks)" % [
 			"PASS" if ok else "FAIL"])
 		quit(0 if ok else 1)
 		return
@@ -277,6 +279,9 @@ func _flow(t: String, own_: float, onc_: float, secs: float, load := false) -> D
 	var usec := 0; var usec_max := 0; var cars_sum := 0; var cars_max := 0
 	var stop := pai.stop_node - 40
 	var hist := [0, 0, 0, 0, 0]      # time headway < 1.5 s, < 3, < 5, < 10, more or no car ahead within Traffic.LOOK
+	var one_way := not tr.has_onc     # CY: every lane the player's direction
+	var against := 0; var lanes := {}; var nl_max := 0
+	for k in tr.nl.size(): nl_max = maxi(nl_max, tr.nl[k])
 	while ticks < limit:
 		pai.hold = rs.counting()
 		# main.gd: the drawn camera is one more eye of the manager's "in view" (here the start camera while it runs)
@@ -308,10 +313,19 @@ func _flow(t: String, own_: float, onc_: float, secs: float, load := false) -> D
 		over += _overlaps(tr, trace_over, ticks)
 		if _nan(tr) or is_nan(player.pos.x): nan = true; break
 		cars_sum += tr.cars.size(); cars_max = maxi(cars_max, tr.cars.size())
+		if one_way:
+			for c: TrafficCar in tr.cars:
+				if c.dir < 0 or (c.state != TrafficCar.State.WRECK and c.vx < -0.5): against += 1
+				lanes[c.lane] = true
 		if ticks % int(CarModel.TICK) == 0: _headways(tr, hist)
 		if player.segment >= stop: break
 	var s := tr.stats
 	var ok := start_ok and not nan and over == 0 and w.appear == 0 and w.vanish == 0 and int(s.spawn_in_view) == 0
+	if one_way:
+		var ow_ok := against == 0 and lanes.size() == nl_max
+		print("  one-way %s: car-ticks against the road %d, lanes with traffic %d of %d%s" % [t, against, lanes.size(), nl_max,
+			"" if ow_ok else "  FAIL"])
+		ok = ok and ow_ok
 	print("%s %s %.1f + %.1f oncoming per km, %.0f s (player at node %d): cars %.1f (max %d), spawns %d (start fill %d), despawns %d; in view from tick 0: appeared %d, vanished %d (manager %d); road end %d (in view %d / %d); new cars beyond %.0f m in a camera's line %d (nearest %.0f m)" % [
 		"load" if load else "flow", t, own_, onc_, ticks / CarModel.TICK, player.segment, float(cars_sum) / maxi(ticks, 1), cars_max,
 		s.spawns, s.start_fill, s.despawns, w.appear, w.vanish, s.spawn_in_view, s.end_removed, s.end_in_view, w.end_vanish,

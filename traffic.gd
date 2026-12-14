@@ -14,7 +14,8 @@
 ## Cars outside the player's window are not drawn.
 ## Lanes from the road data (node +4: lanes left / right of the node line, lane width = whole metres of the right verge
 ## / right lanes, the game's table 0x7d15c). Right-hand traffic: the player's direction (higher nodes) in the lanes right
-## of the node line, oncoming in the left ones; a road without left lanes (CY) has its left half (N / 2 lanes) oncoming.
+## of the node line, oncoming in the left ones; where a node has no left lanes (the CY freeways) the road is one-way: every
+## lane carries the player's direction, no oncoming traffic, no passes on an oncoming lane (owner, 2026-12-13).
 ##
 ## A traffic car drives kinematically along its lane (no CarModel physics): speed by IDM (smooth acceleration and
 ## braking, time headway, stops for what stands in its lane), desired speed = its factor (1 +- SPEED_SPREAD) x the local
@@ -149,7 +150,9 @@ var cam_eye := Vector3(NAN, NAN, NAN)    # main.gd per frame: the drawn camera's
 var scripted := false              # checks: active without spawning (cars placed by spawn_at)
 var draw := true                   # models and horns (false in the headless checks)
 var rng := RandomNumberGenerator.new()
-var seed_ := 0x7af1c               # --trafficseed=
+var seed_ := 0x7af1c               # --trafficseed=; the race's seed (reset_window: rng = seed_ ^ the track's hash)
+var random_seed := false           # main.gd's windowed game without --trafficseed: every race start a new seed_ (reset_window)
+var has_onc := false               # the road has oncoming lanes somewhere (not on the one-way CY freeways)
 var cars: Array = []               # TrafficCar, active
 var limit := PackedFloat32Array()  # per node: speed limit (speed units, as the speedometer); rebuild_limits after a change
 var cruise := CRUISE_DEFAULT       # this track's cruise limit (speed units)
@@ -160,7 +163,7 @@ var slen := PackedFloat32Array()   # m from node n to n + 1
 var kr := PackedFloat32Array()     # curvature of the node line (1/m, + = left)
 var nl := PackedInt32Array()       # lanes at node n
 var ll := PackedInt32Array()       # lanes left of the node line
-var lo := PackedInt32Array()       # oncoming lanes (index < lo)
+var lo := PackedInt32Array()       # oncoming lanes (index < lo; 0 where the node has no left lanes: one-way)
 var lw := PackedFloat32Array()     # lane width
 var ant_f := PackedFloat32Array()  # anticipated limit (world m/s) for the player's direction / oncoming
 var ant_b := PackedFloat32Array()
@@ -200,7 +203,11 @@ func reset_stats() -> void:
 		pass_tries = 0, pass_no_lane = 0, pass_no_gap = 0, pass_no_sight = 0}
 
 var active: bool:
-	get: return road != null and not road.closed and (density_own > 0.0 or density_onc > 0.0 or scripted)
+	get: return road != null and not road.closed and (density_own > 0.0 or (density_onc > 0.0 and has_onc) or scripted)
+
+## Cars per km of direction dir's stream (0 for oncoming on a one-way road).
+func _density(dir: int) -> float:
+	return density_own if dir > 0 else (density_onc if has_onc else 0.0)
 
 # --- road ---
 
@@ -209,6 +216,7 @@ func set_road(r: TrackRoad) -> void:
 	clear()
 	road = r
 	proxies.clear(); objs.clear(); me = null
+	has_onc = false
 	if r == null or r.closed: return
 	var n := r.count
 	cs.resize(n); slen.resize(n); kr.resize(n); nl.resize(n); ll.resize(n); lo.resize(n); lw.resize(n)
@@ -221,7 +229,8 @@ func set_road(r: TrackRoad) -> void:
 		kr[i] = r.heading_step(i) / slen[i] if i < n - 1 else 0.0
 		var lr := r.lanes_r[i]; var lft := r.lanes_l[i]
 		nl[i] = lr + lft; ll[i] = lft
-		lo[i] = lft if lft > 0 else (lr + lft) / 2
+		lo[i] = lft                   # no left lanes (CY): one-way, every lane the player's direction
+		if lft > 0: has_onc = true
 		lw[i] = floorf(r.verge_r[i]) / lr if lr > 0 else (floorf(r.verge_l[i]) / lft if lft > 0 else 4.0)
 	x_min = END_MARGIN; x_max = cs[n - 1] - END_MARGIN
 	# lane runs: for the player's direction from node n ahead, for the oncoming behind
@@ -341,6 +350,7 @@ func clear() -> void:
 func reset_window(f: CarModel, race_start := true, racers: Array = []) -> void:
 	clear()
 	focus = f
+	if race_start and random_seed: seed_ = randi()   # the game: every race its own traffic (logged, --trafficseed=)
 	rng.seed = seed_ ^ (road.track_name.hash() if road != null else 0)
 	_edge_init.clear()
 	for di in 2:
@@ -483,7 +493,7 @@ func _spawn_stream(x: float, dir: int, ref: TrafficCar, bunched: bool, fill: boo
 func _fill(start: bool, hidden: bool, spans: Array, owners: Array) -> void:
 	var front := cs[mini(GRID_NODES[1], cs.size() - 1)] + 3.0
 	for dir in [1, -1]:
-		if (density_own if dir > 0 else density_onc) <= 0.0: continue
+		if _density(dir) <= 0.0: continue
 		var di := 0 if dir > 0 else 1
 		for sp: Vector2 in spans:
 			var lo_x := sp.x; var hi_x := sp.y
@@ -1347,7 +1357,7 @@ func _window(dt: float) -> void:
 		var open := [_edge_open(k, 0, p.x + WINDOW_AHEAD), _edge_open(k, 1, p.x - WINDOW_BEHIND)]
 		for di in 2:
 			var dir := 1 if di == 0 else -1
-			if (density_own if dir > 0 else density_onc) <= 0.0: continue
+			if _density(dir) <= 0.0: continue
 			for e in 2:
 				var raw := p.x + WINDOW_AHEAD if e == 0 else p.x - WINDOW_BEHIND
 				if not open[e]:
@@ -1475,7 +1485,7 @@ func map_entries() -> Array:
 func text() -> String:
 	if not active: return "Traffic: off"
 	return "Traffic %.1f + %.1f oncoming per km: %d cars in %d windows, %.2f ms per tick (max %.2f); lane changes %d, overtakes %d, passes %d (aborted %d), go-arounds %d, honks %d, wrecks %d" % [
-		density_own, density_onc, cars.size(), _spans(_racers).size(), usec / 1000.0, usec_max / 1000.0, stats.lane_changes, stats.overtakes, stats.passes,
+		density_own, _density(-1), cars.size(), _spans(_racers).size(), usec / 1000.0, usec_max / 1000.0, stats.lane_changes, stats.overtakes, stats.passes,
 		stats.aborts, stats.go_arounds, stats.horns, stats.wrecks]
 
 ## Car materials and the coat's sun (main.gd forwards the scene's changes to the shared templates).

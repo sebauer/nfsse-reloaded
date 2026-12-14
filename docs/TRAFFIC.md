@@ -34,9 +34,11 @@ favour of his direction. After the owner's drive the same day halved to 3 + 1.5 
   right verge / right lanes (the game's table `0x7d15c`). Lane j (from the left edge) has its centre at
   `(j - lanes_left + 0.5) x width`.
 - Driving side: right-hand traffic. The player's direction (towards higher nodes) uses the lanes right of the node line,
-  oncoming traffic the lanes left of it. A road without left lanes (CY: 0 / 2, CY2 0 / 3) has its left half
-  (`N / 2` lanes) oncoming. **Assumed** (the game's lane bins put oncoming cars left, its traffic code was not traced
-  further): CY roads are one lane per direction (CY2's third lane belongs to the player's direction).
+  oncoming traffic the lanes left of it. Where a node has no left lanes the road is **one-way** (owner, 2026-12-13): the
+  CY freeways (0 / 2, CY2 0 / 2 and 0 / 3 on every node) carry only the player's direction in all their lanes; no
+  oncoming traffic there (the oncoming density does nothing, `has_onc` false), so no passes on an oncoming lane either
+  (overtaking by lane change stays). Decided by the data, not the track name; AL / CL have 1 left lane on every node
+  (checked 2026-12-13), so they stay two-way. (Until 2026-12-13 the left half of a CY road was taken as oncoming.)
 - Lane splits and merges: a lane that ends within `LANE_END_D` (300 m) is left (mandatory lane change with a shorter
   indicator) and never changed into; its end acts as a standing obstacle, so a car that could not merge stops there
   and merges when the gap comes.
@@ -210,8 +212,13 @@ The F3 text shows the live numbers (cars, windows, ms per tick).
 
 ## Command line (main.gd)
 
-`--traffic=<n>` both densities, `--traffic-own=<n>` / `--traffic-oncoming=<n>` one direction's, `--trafficseed=<n>` random
-seed, `--trafficscene=pass|queue` a staged scene (screenshots;
+`--traffic=<n>` both densities, `--traffic-own=<n>` / `--traffic-oncoming=<n>` one direction's, `--trafficseed=<n>` the
+traffic's random seed. Seed per race (owner, 2026-12-13): in the windowed game every race start (and a new track) draws a
+new seed (`Traffic.random_seed`, `reset_window` with `race_start`), so no two races have the same traffic; the drive log's
+`# setup` line holds it (`traffic_seed=<n>`), and `--trafficseed=<n>` replays that race's traffic. Refills during a race
+(a new density, a screenshot's new place) keep the race's seed; a player put back on the road does not refill (only his
+window where no window was, from the running random stream). Headless runs and the checks keep the fixed default seed
+(reproducible). `--trafficscene=pass|queue` a staged scene (screenshots;
 the traffic's own spawning off): `pass` a slow car 670 m behind the player and a faster one behind it, which passes on
 the oncoming lane (AL1 `--seg=1079 --lat=6.8 --stand --lookback`); `queue` a wreck 32 m ahead, two cars queueing,
 oncoming traffic. `--shotwhen=pass|queue` (with `--shot`): shoot when a car is beside the one it passes / when two
@@ -254,7 +261,10 @@ at the race start.
    the window ends), the fifth racer put 1500 m further on after 15 s (its window filled anew), no overlap.
 7. Load: 16 + 16 cars per km, the time per tick.
 
-Numbers (2026-12-13, 3 + 1.5 per km, bunching): flow AL1 11.9 cars (max 15), CY1 10.7 (18); in view from tick 0
+On a one-way road (CY1) the flow also checks every tick that no car drives against the road and over the run that
+every lane holds traffic.
+
+Numbers (2026-12-13, 3 + 1.5 per km, bunching): flow AL1 11.9 cars (max 15), CY1 10.7 (18; one-way since: 9.4, max 16); in view from tick 0
 appeared 0, vanished 0 on both; time headways within 3 s AL1 21 %, CY1 43 % (default seed; seeds 0 ... 8 all PASS,
 overlaps 0). Pass scene: passed at 12.0 s; overtake scene: 3 of 3 ahead within 23.3 s. Standing player: 0
 contacts in all 5 scenes, least gaps 3.2 / 1.2 / 1.4 m (straight / 40 / -35 degrees; on the shoulder the lane stays

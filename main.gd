@@ -379,14 +379,16 @@ func _ready() -> void:
 	ai_lines.visible = "--ailines" in OS.get_cmdline_user_args(); add_child(ai_lines)
 	traffic.name = "traffic"; add_child(traffic)
 	if DisplayServer.get_name() == "headless": traffic_own = 0.0; traffic_onc = 0.0
+	var seed_fixed := DisplayServer.get_name() == "headless"   # headless: Traffic's fixed seed (reproducible)
 	for a in OS.get_cmdline_user_args():
 		if a.begins_with("--traffic="): traffic_own = clampf(float(a.substr(10)), 0.0, Traffic.DENSITY_MAX); traffic_onc = traffic_own
 		if a.begins_with("--traffic-own="): traffic_own = clampf(float(a.substr(14)), 0.0, Traffic.DENSITY_MAX)
 		if a.begins_with("--traffic-oncoming="): traffic_onc = clampf(float(a.substr(19)), 0.0, Traffic.DENSITY_MAX)
-		if a.begins_with("--trafficseed="): traffic.seed_ = int(a.substr(14))
+		if a.begins_with("--trafficseed="): traffic.seed_ = int(a.substr(14)); seed_fixed = true
 		if a.begins_with("--trafficscene="): traffic_scene = a.substr(15)
 		if a.begins_with("--shotwhen="): shot_when = a.substr(11)
 	traffic.density_own = traffic_own; traffic.density_onc = traffic_onc
+	traffic.random_seed = not seed_fixed   # every race start its own traffic (the seed in the drive log's '# setup')
 	_build_ui()
 	loading = Loading.new(); loading.name = "loading"; add_child(loading)
 	race_end.start = race_start; game_hud.start = race_start
@@ -1747,7 +1749,7 @@ var next_strength := AiDriver.STRENGTH_DEFAULT   # the panel's strength while th
 ## roads only).
 func _add_traffic_controls(box: VBoxContainer) -> void:
 	var tips := ["Road traffic on the open roads, your direction: cars per km (0 = none; default %.1f)" % Traffic.DENSITY_OWN_DEFAULT,
-		"Road traffic on the open roads, oncoming: cars per km (0 = none; default %.1f)" % Traffic.DENSITY_ONC_DEFAULT]
+		"Road traffic on the open roads, oncoming: cars per km (0 = none; default %.1f; none on the one-way CY freeways)" % Traffic.DENSITY_ONC_DEFAULT]
 	for k in 2:
 		var l := Label.new(); l.add_theme_font_size_override("font_size", 13)
 		l.add_theme_color_override("font_color", Color(1, 0.85, 0.3))
@@ -2972,7 +2974,7 @@ func _drivelog_setup() -> String:
 	return "# setup track=%s variant=%s player_car=%s auto=%d abs=%d tc=%d race_sim=%d opponents=%d tick_hz=%d laps=%d commit=%s" % [
 		road.track_name if road != null else "flat", variant if variant != "" else "-", pc, int(car.auto_shift),
 		int(car.abs_option), int(car.tc_option), int(race_start.enabled), _opponents().size(), CarModel.TICK,
-		race.laps, commit if commit != "" else "-"] + (" traffic=%.1f/%.1f" % [traffic.density_own, traffic.density_onc] if traffic.active else "")
+		race.laps, commit if commit != "" else "-"] + (" traffic=%.1f/%.1f traffic_seed=%d" % [traffic.density_own, traffic.density_onc, traffic.seed_] if traffic.active else "")
 
 func _drivelog_flush() -> void:
 	if drivelog_file == null or drivelog_buf.is_empty(): return
