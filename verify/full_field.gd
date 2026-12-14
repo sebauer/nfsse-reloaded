@@ -87,6 +87,20 @@ func _init() -> void:
 		return
 	quit()
 
+## The racer's and the traffic car's state at an episode's first contact (after the tick): the racer off its reference,
+## its plan, whether it saw the car and for how long, the car as the AI predicted it (lateral) against where it is.
+static func _ep_info(ai: AiDriver, q: TrafficCar, road: TrackRoad) -> String:
+	var rc := ai.rc; var c := ai.car
+	var f := ai.car_f()
+	var lat := road.lateral(c.segment, c.pos)
+	var seen := "unseen"
+	for o: Dictionary in rc.obs:
+		if o.car == q.shell: seen = "seen age %d enc %s" % [rc._ticks - int(o.seen), str(o.get("enc", false))]
+	return "racer lat %+.2f ref %+.2f off %+.2f run %s why %s hitstop %s held %s cap %s | %s; traffic d %+.2f vd %+.2f v %.1f acc %+.1f lane %d>%d off %+.2f brake %s lead %s" % [
+		lat, ai.ref_lateral_at(f), lat - ai.ref_lateral_at(f), rc.cand_run, rc.why.replace(" ", "_"), rc._hit_stop,
+		rc._held_hard.has(q.shell), ("%.1f" % rc.cap) if rc.cap < INF else "-", seen, q.d, q.vd, q.v, q.acc, q.lane, q.lane_to,
+		q.offset, q.brake, ("racer" if q.lead.racer else "traffic") if q.lead != null else "-"]
+
 ## What a traffic car was doing when a racer touched it (the episode's kind).
 static func _ep_cat(q: TrafficCar, rc: CarModel, road: TrackRoad) -> String:
 	if q.state == TrafficCar.State.WRECK: return "wreck"
@@ -266,7 +280,8 @@ func _race(t: String, late := false) -> bool:
 						var ep: Dictionary = episodes.get(key, {})
 						if ep.is_empty() or ticks - int(ep.last) > 30:
 							ep = {racer = rcar.car_name, t0 = ticks, last = ticks, j = 0.0, crash = false, seg = rcar.segment,
-								cat = pre_cat.get(tcar, _ep_cat(tc_, rcar, road)), past = rcar.segment >= pai.stop_node, v = rcar.v_long}
+								cat = pre_cat.get(tcar, _ep_cat(tc_, rcar, road)), past = rcar.segment >= pai.stop_node, v = rcar.v_long,
+								info = _ep_info(all_ai[cars.find(rcar)], tc_, road)}
 							episodes[key] = ep; ep_list.append(ep)
 						ep.last = ticks; ep.j = maxf(float(ep.j), float(e.j)); ep.crash = bool(ep.crash) or bool(e.crash)
 					if trace_contacts and (traffic_hits <= 60 or (e.j > 2.0 and traffic_hits <= 2000)):
@@ -432,7 +447,7 @@ func _race(t: String, late := false) -> bool:
 			km, ep_list.size(), n_hard, n_crash, col.crashes - n_crash, ", ".join(ct)])
 		for ep: Dictionary in ep_list:
 			if not ep.past and float(ep.j) >= 2.0:
-				print("    episode tick %d %s seg %d v %.1f: %s, impulse %.1f%s" % [ep.t0, ep.racer, ep.seg, ep.v, ep.cat, ep.j, " CRASH" if ep.crash else ""])
+				print("    episode tick %d %s seg %d v %.1f: %s, impulse %.1f%s | %s" % [ep.t0, ep.racer, ep.seg, ep.v, ep.cat, ep.j, " CRASH" if ep.crash else "", ep.info])
 		tr.free()
 	for o: Opponent in ops:
 		o.ai.rc.peers = {}; o.field = []
