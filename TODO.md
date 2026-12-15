@@ -174,6 +174,10 @@ static reading, not checked by emulation or in the game.
     `TrafficCar`), 3D wheels (rolling; today CarMesh's static tyres), engine sound (the Supra bank OSUPMB lower-pitched
     and quieter, owner's choice), material maps for the traffic models;
   - stage 4: speed limits from the speed-limit sign props (overwrite `Traffic.limit`, `rebuild_limits()`);
+  - option (owner 2026-12-14: not now, the curve speed is enough): lower the traffic's speed also before narrow
+    sections and where the sight is short (crests, blind bends), our own design; the TRI records' byte 2 (the original's
+    per-chunk traffic cruise speed, toolkit docs/FORMATS.md) as a comparison, not as the target; byte 1 = the speed
+    limit (read by the police only) stays the base;
   - police (own design);
   - racers in traffic: measured and reworked 2026-12-13 (docs/AI_RACECRAFT_DESIGN.md 14, stage B2a built: no braking
     for traffic, gaps taken flat out, parked racers off the tarmac; `verify/ai_traffic.gd`). Open: stage B2b (the
