@@ -325,8 +325,8 @@ since the mixer's removal `verify/sound_logic.gd` holds the logic to those value
 - The sound selector: "Sound by view" (default) uses the cockpit sound in the two views inside the car
   and the outside sound in the chase views; the other two entries force one of them. What remains of the game's
   two mixes in Reloaded (the rest is the 3D listener at the camera): outside, the wind is at 60 % and there is no
-  shift sound; in the cockpit the front squeal sits on the side of the lateral acceleration, and (Reloaded) the
-  opponents are muffled by the cabin low-pass. The game's own outside sound faded everything to silence at 32 m
+  shift sound; in the cockpit the front squeal sits on the side of the lateral acceleration, and (Reloaded) in the
+  cockpit view with its dashboard the closed cabin muffles the world outside (SOUND.md "Closed cabin"). The game's own outside sound faded everything to silence at 32 m
   from the camera and panned by its direction; that is Godot's 3D attenuation and panning now.
 
 Reloaded only (not in the game):
@@ -335,7 +335,8 @@ Reloaded only (not in the game):
   at the engine bay, squeal at the axles, wind above the cabin, one-shots at the wall / nose / contact point),
   Godot's distance attenuation with a distance low-pass and Doppler; buses Player / Opponent Engine, Tyres, FX and
   Ambient with sliders (0 ... 200 %) under the effects volume; a tunnel reverb faded in with the player car's
-  tunnel flag; a cabin low-pass on the opponents in the cockpit views.
+  tunnel flag; the closed cabin in the cockpit view (low-pass on the opponents and Ambient, the own car through
+  the body, a small room, heavier impacts; "Cabin damping" slider).
 - "Smooth tunnel sound" (game panel, default on) with its fade time (default 0.25 s): the game switches what
   depends on the tunnel flag on and off from one tick to the next at a portal. Here the wind's volume and pitch
   crossfade between the open-road and the tunnel values over the fade time, and TR6's tunnel one-shot (slot 80)

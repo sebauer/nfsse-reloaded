@@ -107,7 +107,7 @@ var mirror_vp: SubViewport   # rear-view mirror of the cockpit view
 var mirror_cam: Camera3D
 var ui_panel: PanelContainer # the game settings panel on the right (F1 hides it, e.g. to see the cockpit's mirror)
 var phys_panel: PanelContainer   # the car's physics panel (PBS sliders, export), beside it; F2 / --physics, closed by default
-var sound_view := 0          # 0 = sound follows the view (cockpit sound in modes 0 and 1), 1 = always cockpit, 2 = always outside
+var sound_view := 0          # 0 = sound follows the view (cockpit sound in modes 0 and 1, closed cabin only with the dashboard drawn), 1 = always cockpit + closed cabin, 2 = always outside
 var race_end := RaceEnd.new()  # the game's take-over before the start area / past the finish of an open road
 							   # (only with the race simulation on), and the reset after leaving the road (always)
 var race_on := false           # race simulation running (--race, "Configure Race…", set_race): the game's race logic
@@ -1563,6 +1563,7 @@ func _build_ui() -> void:
 	for t in ["Sound by view (cockpit/in-car: cockpit)", "Always cockpit sound (with shift sound)",
 			"Always outside sound"]:
 		incar.add_item(t)
+	incar.tooltip_text = "Always cockpit sound: shift sound and the closed cabin (muffled world) in every view"
 	incar.select(sound_view)
 	incar.item_selected.connect(func(i: int) -> void: sound_view = i)
 	sec_snd.add_child(incar)
@@ -1669,6 +1670,22 @@ func _add_mixer_controls(box: VBoxContainer) -> void:
 		SoundBuses.reverb_wet = v; SoundBuses.apply_reverb(); wet_label.text = "wet %.2f" % v)
 	var rev_row := HBoxContainer.new(); box.add_child(rev_row)
 	for w: Control in [rev, wet_label, wet]: rev_row.add_child(w)
+	# closed cabin (sound_buses.gd): how strongly the cockpit view muffles the world and colours the own car
+	var cab_label := Label.new(); cab_label.add_theme_font_size_override("font_size", 13)
+	cab_label.add_theme_color_override("font_color", gold); cab_label.custom_minimum_size.x = 230
+	cab_label.tooltip_text = "Reloaded only: the closed cabin in the cockpit view (not the bumper camera): the world outside muffled, your car through its body with a little boom, room and heavier impacts"
+	cab_label.mouse_filter = Control.MOUSE_FILTER_PASS
+	var cab := HSlider.new(); cab.min_value = 0; cab.max_value = SoundBuses.CABIN_DAMPING_MAX; cab.step = 5
+	cab.focus_mode = Control.FOCUS_NONE; cab.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	cab.size_flags_vertical = Control.SIZE_SHRINK_CENTER
+	cab.tooltip_text = "%s\n0 ... 200 %% of the cabin effects (100 %% = as designed, 0 = off; default %d %%); --cabin=<percent>" % [cab_label.tooltip_text, int(SoundBuses.CABIN_DAMPING_DEFAULT)]
+	cab.value_changed.connect(func(v: float) -> void:
+		SoundBuses.set_cabin_damping(v)
+		cab_label.text = "Cabin damping: %d %%%s" % [int(v), "  (off)" if v <= 0.0 else ""])
+	cab.value = SoundBuses.cabin_damping
+	cab.value_changed.emit(cab.value)
+	var cab_row := HBoxContainer.new(); box.add_child(cab_row)
+	cab_row.add_child(cab_label); cab_row.add_child(cab)
 	var sliders: Array[HSlider] = []
 	for g: Array in SoundBuses.GROUPS:
 		var bus: StringName = g[0]
@@ -1688,7 +1705,7 @@ func _add_mixer_controls(box: VBoxContainer) -> void:
 		row.add_child(label); row.add_child(sl)
 		sliders.append(sl)
 	var reset := Button.new(); reset.text = "Reset mixer (defaults: 100 %, Road Noise 70 %)"; reset.focus_mode = Control.FOCUS_NONE
-	reset.tooltip_text = "Every group slider back to its default: 100 %, Road Noise 70 % (the effects volume and the reverb stay)"
+	reset.tooltip_text = "Every group slider back to its default: 100 %, Road Noise 70 % (the effects volume, the reverb and the cabin damping stay)"
 	reset.pressed.connect(func() -> void:
 		for k in sliders.size(): sliders[k].value = SoundBuses.GROUPS[k][3])
 	box.add_child(reset)
@@ -2453,6 +2470,7 @@ func _update_camera(dt: float, rh: float) -> void:
 	cockpit.visible = mode == CAM_COCKPIT and not bumper
 	mirror_vp.render_target_update_mode = SubViewport.UPDATE_ALWAYS if cockpit.visible else SubViewport.UPDATE_DISABLED
 	snd.in_car = inside if sound_view == 0 else sound_view == 1
+	snd.closed_cabin = cockpit.visible if sound_view == 0 else sound_view == 1   # not the bumper cam / look-back
 	snd.seat_x = GAME_CAMS[mode][1].x if inside and not bumper else 0.0   # the voices centred on the driver's ear
 	if mode == GAME_CAMS.size():
 		# old Reloaded camera: follows only the smoothed heading, fixed distance and height
@@ -2613,6 +2631,7 @@ func _start_camera() -> void:
 	body.visible = true; cockpit.visible = false
 	mirror_vp.render_target_update_mode = SubViewport.UPDATE_DISABLED
 	snd.in_car = false if sound_view == 0 else sound_view == 1
+	snd.closed_cabin = false if sound_view == 0 else sound_view == 1
 	snd.seat_x = 0.0
 	_game_projection(RaceStart.INTRO_FOV_MODE)
 	cam.transform = race_start.intro_transform(car, body.position, car._acc * CarModel.TICK)

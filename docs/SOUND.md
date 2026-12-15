@@ -19,7 +19,7 @@ front tyres squeal, and one-shots never cut each other (pool).
 
 Files: `sound_logic.gd` (`SoundLogic`: the game's logic per car, its integer targets, bank loading),
 `car_sound.gd` (`CarSound`: one car's voices, `AudioStreamPlayer3D`, driven by a `SoundLogic`; the player's car
-and every opponent), `sound_buses.gd` (`SoundBuses`: bus layout, sliders, tunnel reverb, cabin filter).
+and every opponent), `sound_buses.gd` (`SoundBuses`: bus layout, sliders, tunnel reverb, closed-cabin stage).
 `verify/sound_logic.gd` proves that the logic layer still produces the old integers (section 5).
 
 ## 2. Buses (AudioServer) and sliders (game panel, section "Sound")
@@ -28,16 +28,20 @@ and every opponent), `sound_buses.gd` (`SoundBuses`: bus layout, sliders, tunnel
 Master             hard limiter (LIMITER_CEILING_DB -0.3 dBFS), the last effect
  └ SFX             "Sound effects volume" 0..127 (the game's option, linear, default 100) + the fixed mix trim
                    (MIX_TRIM_DB -6 dB), tunnel reverb, +3.01 dB pan law
-    ├ Player Engine     engine on / off loops of the player's car
-    ├ Player Tyres      the player's squeal, front and rear axle
-    ├ Player FX         shift, horn, wall / prop / landing / crash-mode one-shots, car-to-car hits
-    ├ Ambient           roadside loop, TR6 tunnel / bridge sounds
-    ├ Road Noise        wind / road noise (slot 41, the `wind` voice of every car: player and opponents), default 70 %
+    ├ Cabin             closed cabin only (faded, else off): low-pass, low shelf, small-room reverb; no slider
+    │  ├ Player Engine     engine on / off loops of the player's car
+    │  ├ Player Tyres      the player's squeal, front and rear axle
+    │  ├ Player FX         shift, horn, wall / prop / landing / crash-mode one-shots, car-to-car hits
+    │  │                   (+ cabin impact low shelf)
+    │  └ Road Noise        wind / road noise (slot 41, the `wind` voice of every car: player and opponents), default 70 %
+    ├ Ambient           roadside loop, TR6 tunnel / bridge sounds           (+ cabin low-pass)
     └ Opponents         compressor (COMP_*) on the opponents' sum, then the "Opponents" slider (the opponents' master)
-       ├ Opponent Engine   the opponents' engine loops                   (+ cabin low-pass in the cockpit views: CABIN_CUTOFF_HZ, faded)
+       ├ Opponent Engine   the opponents' engine loops                   (+ cabin low-pass: CABIN_OUTSIDE_CUTOFF_HZ, faded)
        ├ Opponent Tyres    the opponents' squeal                         (+ cabin low-pass)
        └ Opponent FX       the opponents' one-shots and horn             (+ cabin low-pass)
 ```
+
+A bus can only send to one created before it: `SoundBuses.ensure` creates SFX, Opponents and Cabin before the groups.
 
 Group sliders: 0..200 % of linear amplitude (100 % = 0 dB = the mix as designed, 200 % = +6 dB, 50 % = -6 dB,
 0 % = muted), default 100 %, live, a Reset button, the dB shown in the label. Command line defaults:
@@ -48,13 +52,64 @@ volume, which acts after its compressor (the compressor sees the groups' sum as 
 comes out). With it the opponents can be set against the own car in one move, as the sims do with their "opponents"
 master (see "Tyres" below).
 
-**Cabin filter fade (2026-12-13; the owner heard the sound glitch on a view switch).** The cabin low-pass on the three
-Opponent buses was switched on and off hard (`set_bus_effect_enabled`) between the views from the seat and the outside
-views, which can click. Now `SoundBuses.set_cabin` only sets the target: going in, the filter is enabled at once at
-`CABIN_OPEN_HZ` (20 kHz, next to transparent) and its cutoff swept logarithmically down to `CABIN_CUTOFF_HZ` over
-`CABIN_FADE_S` (0.15 s); going out, swept back up and disabled at the open end (`SoundBuses.update_cabin`, driven once
-per drawn frame by the player's `CarSound._process`). The player car's first tick sets it at once (no fade at
-start-up); headless, the target and the enabled state are right without a frame in between (`verify/sound_mixer.gd`).
+**Closed cabin (2026-12-14, Reloaded only).** When the drawn view is the real cockpit (mode 0 with the dashboard:
+`cockpit.visible` in main.gd), the player sits in a closed cabin: the world outside comes through the body and the own
+car is heard through it. Not in the bumper camera (mode 1), not in the look-back bumper view from the cockpit, not in
+the chase / crash / start views and not in mode 3 as the cockpit's fallback without a dashboard export. main.gd sets
+`CarSound.closed_cabin` per frame; the player's `CarSound.tick` passes it to `SoundBuses.set_cabin`. It is separate
+from `in_car` (the game's cockpit logic: shift sound, wind x 6 / 10, pan), which stays on in the bumper camera. The
+panel's sound view override applies to both: "Always cockpit sound" (`sound_view` 1) = closed cabin in every view,
+"Always outside sound" (2) = never.
+
+Basis: a car body's sound insulation rises with frequency roughly by the mass law, about 5-6 dB per octave from a few
+hundred Hz; material figures relative to 125 Hz are about -7 dB at 500 Hz, -15 at 1 kHz, -17 at 2 kHz and -19 at
+4 kHz. A cabin sounds muffled because the highs are gone, not because of extra bass, so the stage is built on
+first-order (6 dB/octave) low-passes aiming at about half to two thirds of those figures, and the bass shelves stay
+small (the high-shelf version of 2026-12-14 sounded far too bright, and turning it up only made the bass extreme).
+What the stage does, at "Cabin damping" 100 %:
+- the world outside: a first-order low-pass at `CABIN_OUTSIDE_CUTOFF_HZ` (400 Hz: -4.1 / -8.6 / -14.2 / -20.3 dB at
+  0.5 / 1 / 2 / 4 kHz) on the three Opponent buses and on Ambient (roadside loops, TR6 tunnel / bridge sounds). Until
+  2026-12-14 a 12 dB/octave low-pass at 1500 Hz (2500 Hz on the opponents in all views from the seat before that);
+- the own car: Player Engine, Player Tyres, Player FX and Road Noise sum into the Cabin bus: a first-order low-pass at
+  `CABIN_OWN_CUTOFF_HZ` (650 Hz: -2.0 / -5.3 / -10.2 / -16.1 dB at 0.5 / 1 / 2 / 4 kHz; aimed at about -3 / -6 / -11 /
+  -14), a low shelf of `CABIN_LOW_SHELF_DB` (+1 dB, +2.5 until 2026-12-14) below `CABIN_LOW_SHELF_HZ` (120 Hz, body
+  boom), then a small-room reverb (early
+  reflections: `CABIN_ROOM_*`, room size 0.1, damping 0.9, predelay 5 ms, wet 0.08). It does not touch the tunnel
+  reverb on SFX: the cabin's room comes first and both act in a tunnel, the tunnel's tail on everything;
+- impacts: Player FX gets another low shelf of `CABIN_IMPACT_DB` (+2 dB, +3 until 2026-12-14) below `CABIN_IMPACT_HZ` (150 Hz) on top
+  (walls, roadside objects, landings, crashes, car-to-car hits). The shift sound and the horn live on Player FX too and
+  get it as well: they are inside the car anyway, and the shelf is below their main energy;
+- Road Noise carries the opponents' wind too: it goes through the cabin stage with the own wind (heard through the
+  body as well; next to their engines the opponents' wind is quiet, so splitting it off was not worth a bus).
+Godot's shelf filters take their `gain` as the cookbook's A (the shelf is A², one stage): `SoundBuses.shelf_gain`
+converts dB to 10^(dB / 40). The low shelf boosts add up to about +3 dB below 120 Hz on the impacts; the hard limiter
+on Master catches what sums up.
+
+Godot's low-pass is not first order by itself: `AudioEffectLowPassFilter` (AudioFilterSW) runs one RBJ-cookbook biquad
+per stage, `FILTER_6DB` = one stage = 12 dB/octave (the name is misleading), and at the default resonance (Q) 0.5 its
+two poles coincide (-6 dB at the cutoff). Q never adds a peak below 0.707; below 0.5 the two poles are real and split,
+w0 (S ∓ sqrt(S² - 4)) / 2 with S = 1/Q, with 6 dB/octave between them. `SoundBuses.set_first_order_lowpass` uses
+that: one pole at the wanted cutoff, the other fixed at `CABIN_OPEN_HZ` (20 kHz, at most 0.48 x the mix rate), both
+pre-warped for the bilinear transform (tan(pi f / fs)); Godot's cutoff = their geometric mean, resonance = w0 / (sum of
+the poles), e.g. 650 Hz at 44.1 kHz: cutoff 7180 Hz, resonance 0.082. The result is -3.01 dB at the cutoff, no peak
+(at most 0.00 dB over the whole band) and 6 dB/octave up to about 10 kHz. At the open end both poles sit at 20 kHz,
+Q 0.5: the same filter as the plain one there.
+
+"Cabin damping" (panel slider, 0..200 %, default 75 % (by ear), `--cabin=<percent>`, `SoundBuses.cabin_damping`; not part of
+"Reset mixer") scales the high-frequency loss over the whole range: both cutoffs logarithmically between
+`CABIN_OPEN_HZ` and their 100 % value, above 100 % extrapolated further down to at most `CABIN_CUTOFF_MIN_HZ` (200 Hz:
+reached at 200 % by both, about twice the dB loss of 100 % on the own car). The bass shelves (dB) and the room's wet
+level scale linearly with the damping only up to 100 % and stay at their designed values above it, so more damping
+never means more bass. 0 % = no cabin effect at all (every effect off).
+
+**Cabin fade (2026-12-13; the owner heard the sound glitch on a view switch).** The cabin effects are not switched
+hard (`set_bus_effect_enabled` can click). `SoundBuses.set_cabin` only sets the target: going in, every cabin effect is
+enabled at once at its neutral end (low-passes at `CABIN_OPEN_HZ`, 20 kHz, next to transparent; shelves at 0 dB; room wet
+0) and swept to its full value over `CABIN_FADE_S` (0.15 s; the cutoff logarithmically, shelf dB and wet linearly:
+strength = `cabin_mix` x damping, min(damping, 100 %) for the shelves and the room); going out, swept back and disabled at the neutral end (`SoundBuses.update_cabin`,
+driven once per drawn frame by the player's `CarSound._process`, parameters written only while the mix changes). The
+player car's first tick sets it at once (no fade at start-up); headless, the target and the enabled state are right
+without a frame in between (`verify/sound_mixer.gd`).
 
 **Road Noise: the one default that is not 100 %.** Its default is 70 % (-3.1 dB; the fourth field of
 `SoundBuses.GROUPS`, also what "Reset mixer" returns to): the owner found the wind / road noise too loud against the
@@ -168,7 +223,8 @@ angle 0), and the game's remaining view rules stay in the logic or map onto the 
 - wind x 6 / 10 in the outside views (logic, unchanged: the game's cabin is *louder* in wind and road noise);
 - shift sound in the cockpit views only (logic);
 - the cockpit squeal side by the lateral acceleration (logic -> the front voice's lateral position);
-- inside the cabin the world outside is muffled: a low-pass on the Opponent buses in the cockpit views (Reloaded).
+- inside the closed cabin (the cockpit view with its dashboard, not the bumper camera) the world outside is muffled
+  and the own car is heard through the body (Reloaded, section 2 "Closed cabin").
 A centred 2D voice would have needed the old distance / pan maths again for the outside views and Doppler only
 for the opponents.
 
@@ -354,6 +410,8 @@ the +3.01 dB amplifier, `seat_x`).
 - Doppler: Godot's, on the opponents' voices (`doppler_tracking`, the listener `main.listener` tracks its velocity: the
   player's car); the player's own voices without (since 2026-12-13, section 3 "Listener").
 - Level budget for the opponents' sum, compressor on it, mix trim and a hard limiter on Master (section 2, "Headroom").
+- Closed cabin in the cockpit view: outside low-pass, the own car's shelves and small room, heavier impacts (section 2,
+  "Closed cabin").
 
 ## 5. Regression check
 
@@ -369,7 +427,7 @@ engine / squeal / horn levels of the outside view and the one-shot volumes of th
 takes the player's bridge rule (pitch swing, no 6 / 10 on bridges; it had x 6 / 10 and no swing) and the tunnel
 crossfade (`smooth_tunnel`; it switched hard). A logic change that is meant: `-- --write`, and say so in the commit.
 
-Other checks: `verify/sound_mixer.gd` (bus layout, 0 % = muted, dB per percent, cabin filter, the reverb in AL1's
+Other checks: `verify/sound_mixer.gd` (bus layout, 0 % = muted, dB per percent, closed cabin, the reverb in AL1's
 tunnel, the output stage calibration, the panel's sliders and Reset, the Road Noise default 70 %, `--vol-ambient=`, `--vol-road-noise=`), `verify/tunnel_fade.gd` (the smooth tunnel crossfade and
 the reverb's wet ramp), `verify/opponent_sound.gd` (banks, crossfade, squeal, pool, horn, the voices under main.gd's
 bodies, the listener; with `--field` one `CarSound` per opponent of the full field, silenced and freed by Cancel
@@ -382,7 +440,13 @@ the budget held and Master power <= -3 dBFS, with the numbers of the law before 
 `verify/sound_mixer.gd` also checks the mix trim (effects volume 127 = `MIX_TRIM_DB`), the Opponents slider
 (`--vol-opponents=`, the bus created once, its panel slider and Reset), and since 2026-12-13 the cabin fade (on at once
 at the first tick, the target at once on a switch, half way at the logarithmic middle, off at the end, back in at the
-open end and at `CABIN_CUTOFF_HZ` after `CABIN_FADE_S`), the output stage at 6 and 12 m (`REF_DISTANCE` 3 m, the
+neutral end, half way at half the dB / wet and at the constants after `CABIN_FADE_S`; since 2026-12-14 the whole
+closed-cabin stage: Cabin bus, Ambient low-pass, impact shelf (since the retune of 2026-12-14 also both low-passes
+first order: poles recovered from Godot's cutoff / resonance, the response from the same biquad coefficients without a
+peak and at 6 dB/octave, the own car within 2.5 dB of -3 / -6 / -11 / -14 dB at 0.5 / 1 / 2 / 4 kHz, the bass shelves
+and the room held from 100 to 200 %), following `closed_cabin` and not `in_car`, Cabin damping
+0 / 50 (`--cabin=50`) / 100 / 200 % and its panel slider, and main.gd's views: on in the cockpit, off in the bumper
+camera, the look-back bumper view and the chase view), the output stage at 6 and 12 m (`REF_DISTANCE` 3 m, the
 shelf on its 6 m), every player voice position within `REF_DISTANCE` of the ear in the views from the seat, and
 Doppler tracking off on the player's voices, on on an opponent's. All headless: values only, **nothing is heard**; the levels, the
 reverb, the filters and the 3D placement are tuned by ear.
@@ -400,8 +464,14 @@ their result is what the reference above froze.
 | panel | Tunnel reverb, wet | on, 0.30 | `SoundBuses.reverb_on` / `reverb_wet` (default `REVERB_WET`) |
 | panel | Smooth tunnel sound, fade | on, 0.25 s | `SoundLogic.smooth_tunnel` / `tunnel_fade`: the wind / TR6 shot crossfade at portals |
 | `sound_buses.gd` | `REVERB_ROOM_SIZE`, `REVERB_DAMPING`, `REVERB_SPREAD`, `REVERB_HIPASS`, `REVERB_PREDELAY_MS`, `REVERB_PREDELAY_FEEDBACK` | 0.6, 0.6, 1.0, 0.15, 35 ms, 0.25 | character of the tunnel reverb |
-| `sound_buses.gd` | `CABIN_CUTOFF_HZ` | 2500 Hz | low-pass on the opponent groups in the cockpit views |
-| `sound_buses.gd` | `CABIN_FADE_S`, `CABIN_OPEN_HZ` | 0.15 s, 20000 Hz | the cabin filter's fade on a view switch: the cutoff swept logarithmically from / to the open end, where the filter is off |
+| panel / `--cabin=` | Cabin damping | 75 % | `SoundBuses.cabin_damping`, 0..200 %: scales the high-frequency loss (both cutoffs) over the whole range, the bass shelves and the room up to 100 % (0 = off) |
+| `sound_buses.gd` | `CABIN_OUTSIDE_CUTOFF_HZ` | 400 Hz (1500 Hz 12 dB/oct until 2026-12-14) | closed cabin: first-order low-pass on the opponent groups and Ambient |
+| `sound_buses.gd` | `CABIN_OWN_CUTOFF_HZ` | 650 Hz (a -6 dB high shelf at 4.5 kHz until 2026-12-14) | closed cabin: first-order low-pass on the own car (Cabin bus) |
+| `sound_buses.gd` | `CABIN_CUTOFF_MIN_HZ` | 200 Hz | closed cabin: floor of both cutoffs above 100 % damping |
+| `sound_buses.gd` | `CABIN_LOW_SHELF_HZ`, `CABIN_LOW_SHELF_DB` | 120 Hz, +1 dB (+2.5 until 2026-12-14) | closed cabin: body boom on the own car (Cabin bus) |
+| `sound_buses.gd` | `CABIN_IMPACT_HZ`, `CABIN_IMPACT_DB` | 150 Hz, +2 dB (+3 until 2026-12-14) | closed cabin: extra bass on Player FX (impacts; shift and horn too) |
+| `sound_buses.gd` | `CABIN_ROOM_WET`, `CABIN_ROOM_SIZE`, `CABIN_ROOM_DAMPING`, `CABIN_ROOM_SPREAD`, `CABIN_ROOM_HIPASS`, `CABIN_ROOM_PREDELAY_MS`, `CABIN_ROOM_PREDELAY_FEEDBACK` | 0.08, 0.1, 0.9, 0.5, 0.3, 5 ms, 0 | closed cabin: small-room early reflections on the Cabin bus (only the wet level is faded) |
+| `sound_buses.gd` | `CABIN_FADE_S`, `CABIN_OPEN_HZ` | 0.15 s, 20000 Hz | the cabin stage's fade on a view switch: the cutoffs swept logarithmically from / to the open end, shelves and wet linearly; every effect off at the neutral end; `CABIN_OPEN_HZ` is also the low-passes' fixed second pole |
 | `car_sound.gd` | `REVERB_FADE` | 0.4 s | how fast the reverb follows the tunnel flag |
 | `car_sound.gd` | `REF_DISTANCE`, `MAX_DISTANCE` | 3 m (6 m until 2026-12-13), 300 m | the player's distance law (`CarSound._out`, not Godot's): full level within 3 m, -6 dB at 6 m, -12 dB at 12 m, -34 dB at 150 m; sets the outside views' drop (`view_db`) |
 | `car_sound.gd` | `FILTER_REF_DISTANCE` | 6 m | the reference of the player's distance high-shelf (none within it), kept apart from `REF_DISTANCE` |
