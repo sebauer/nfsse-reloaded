@@ -2253,7 +2253,7 @@ func _collide() -> void:
 		if e.sound: snd.car_hit(e.j, e.pos)
 		if (e.a == car or e.b == car) and e.j >= CarCollision.SOUND_GATE: rumble.hit_cars(e.j)   # resting contacts stay quiet
 		for o: Opponent in _opponents():
-			if e.a == o.car or e.b == o.car: o.ai.contact(e.j)   # the AI merges back from where it was put (a light one: holds its track)
+			if e.a == o.car or e.b == o.car: o.ai.contact(e.j_ai)   # the AI merges back from where it was put (a light one: holds its track)
 
 var tick_usec := 0.0                   # lockstep: physics + AI + collisions per tick (us, smoothed; the F3 text)
 

@@ -269,6 +269,10 @@ This section overrides 4.2 ... 4.3 where they differ.
   attempt is driven flat out (owner), and `keep_lane` is not a rule but one unseen oncoming car at the end of the
   sight (14.4 R8, not built).
 - Police: later; for this layer a car with a kind. Its own behaviour is another design.
+- Mass (owner, 2026-12-14): the AI does not tell obstacles by mass; a crash is a crash. Traffic cars have their PDN
+  masses and inertias in the physics only; the contact impulse the AI judges (`contact()`, `CONTACT_LIGHT_J`) is the
+  event's `j_ai`, worked out with the traffic car's box estimate as before (docs/TRAFFIC.md, mass). Nothing else in
+  the AI reads a mass.
 
 ## 6. Strength and personality
 

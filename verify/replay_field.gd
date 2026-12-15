@@ -128,7 +128,7 @@ func _run(file: String, to: int, trace: int, t0: int, t1: int, near: float) -> i
 			col.step(cars)
 		for e: Dictionary in col.last_events:
 			for o: Opponent in ops:
-				if e.a == o.car or e.b == o.car: o.ai.contact(e.j)
+				if e.a == o.car or e.b == o.car: o.ai.contact(e.j_ai)
 			var na: String = names.get(e.a, _tname(tr, e.a)); var nb: String = names.get(e.b, _tname(tr, e.b))
 			if e.j >= 0.3: rep_contacts.append("%d %s %s j=%.3f" % [t, na, nb, e.j])
 		rs.clock = int(row[cols.clock]) + RaceStart.CLOCK_PER_TICK

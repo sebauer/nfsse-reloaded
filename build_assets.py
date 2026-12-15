@@ -9,7 +9,7 @@ What each step makes, from which original file and for whom: ASSETS.md. The step
   --game DIR         the NFS SE game folder, read only; it must hold SIMDATA/ (or NFSSE_GAME)
   --out DIR          output root (default: the repository root, i.e. its cars/ and tracks/)
   --only S,S,...     only these steps (see --list); default: all default steps
-  --cars C,C,...     only these cars (pbs, bnk, dash, cfm, materials); e.g. DVIPER,CZR1
+  --cars C,C,...     only these cars (pbs, bnk, dash, cfm, materials, crash); e.g. DVIPER,CZR1
   --tracks T,T,...   only these tracks (road, horizon, glb, anim, variants, collision, anomalies); e.g. AL1,TR7
   --list             list the steps, their sources and outputs, and what exists in --out; builds nothing
   --force            rebuild and overwrite existing outputs (default: a unit whose output exists is skipped,
@@ -33,6 +33,7 @@ import hashlib
 import json
 import os
 import shutil
+import struct
 import subprocess
 import sys
 import tempfile
@@ -172,11 +173,27 @@ def units_materials(c):
 
 
 def units_crash(c):
-    for car in c.dash_cars:
+    # every PDN of the CD (the racers and the 13 traffic models), not only the cars with a cockpit
+    for car in names(game_path(c, 'CARFAMS', '*.PDN'), 4):
         if c.cars and car not in c.cars:
             continue
-        pdn = game_path(c, 'CARFAMS', car + '.PDN')
-        yield car, None, [pdn] if os.path.exists(pdn) else [], None
+        src = game_path(c, 'CARFAMS', car + '.PDN')
+        yield car, 'cars/pdn/%s.json' % car, [src], (lambda st, car=car, src=src: run_pdn(car, src, st))
+
+
+def run_pdn(car, src, st):
+    """the body values of a car's PDN (Huffman packed, read by the EXE's 0x1e9cc): 16.16 at +0x00..+0x08 half
+    extents (x width, y height, z length; 0 for the traffic models), +0x0c inertia (one scalar), +0x10 mass"""
+    sys.path.insert(0, TOOLS)
+    import huff
+    with open(src, 'rb') as f:
+        d = huff.decode(f.read())
+    hx, hy, hz, inertia, mass = struct.unpack_from('<5i', d, 0)
+    out = os.path.join(st, 'cars', 'pdn')
+    os.makedirs(out)
+    with open(os.path.join(out, car + '.json'), 'w') as f:
+        json.dump({'half': [hx / 65536.0, hy / 65536.0, hz / 65536.0], 'inertia': inertia / 65536.0,
+                   'mass': mass / 65536.0, 'raw_16_16': [hx, hy, hz, inertia, mass]}, f, indent=1)
 
 
 def track_list(c):
@@ -315,8 +332,8 @@ STEPS = [
      'cars/hud/', 'hud.gd'),
     ('materials', True, 'tracked', units_materials, 'car_materials.py check (when present)',
      'own work (from cars/model/<CAR>/)', 'materials/<CAR>.json (in the repo)', 'car_mesh.gd'),
-    ('crash', True, 'gap', units_crash, 'none (no PDN exporter yet)', 'SIMDATA/CARFAMS/<CAR>.PDN',
-     '"crash" entry of cars/<CAR>.json', 'car_model.gd _crash_setup'),
+    ('crash', True, 'auto', units_crash, 'huff.decode (build_assets.py run_pdn)', 'SIMDATA/CARFAMS/<CAR>.PDN',
+     'cars/pdn/<CAR>.json', 'traffic.gd (traffic masses and inertias); not yet car_model.gd _crash_setup'),
     ('road', True, 'auto', units_road, 'tri.py export', 'SIMDATA/MISC/<T>.TRI',
      'tracks/<T>/<T>_road.json', 'main.gd, track_road.gd, verify scripts'),
     ('horizon', True, 'auto', units_horizon, 'fam.py horizon', 'SIMDATA/ETRACKFM/<T3>_001.FAM',
@@ -509,11 +526,6 @@ def build(c, steps):
                 if status == 'error':
                     errors += 1
                 continue
-            if kind == 'gap':
-                t['gap'] = t.get('gap', 0) + 1
-                print('  %-9s GAP: no exporter for %s; car_model.gd falls back to the model box, mass 1, inertia 2'
-                      % (unit, srcs[0].split(os.sep)[-1] if srcs else unit + '.PDN'))
-                continue
             dst = os.path.join(c.out, marker)
             if os.path.exists(dst) and not c.force:
                 t['exists'] = t.get('exists', 0) + 1
@@ -572,8 +584,6 @@ def selfcheck(c, steps, tally, errors):
         if kind == 'tracked':
             have = sum(1 for u in us if os.path.exists(os.path.join(ROOT, 'materials', u[0] + '.json')))
             state = 'ok' if have == len(us) else 'INCOMPLETE (own work, see ASSETS.md)'
-        elif kind == 'gap':
-            have, state = 0, 'GAP (no exporter; fallback values in car_model.gd)'
         else:
             miss = [u for u in us if not os.path.exists(os.path.join(c.out, u[1]))]
             have = len(us) - len(miss)

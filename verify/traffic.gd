@@ -192,7 +192,7 @@ static func _step(pai: AiDriver, player: CarModel, tr: Traffic, col: CarCollisio
 	tr.after_collisions(col.last_events)
 	if pai != null:
 		for e: Dictionary in col.last_events:
-			if e.a == player or e.b == player: pai.contact(e.j)
+			if e.a == player or e.b == player: pai.contact(e.j_ai)
 	return col.last_events
 
 ## The traffic manager for the player's car on `road`, its window filled as main.gd does: at the track's load and again at
@@ -563,7 +563,7 @@ func _spread_scene() -> Dictionary:
 		for e: Dictionary in col.last_events:
 			for i in cars.size():
 				if e.a == cars[i] or e.b == cars[i]:
-					(ais[i] as AiDriver).contact(e.j)
+					(ais[i] as AiDriver).contact(e.j_ai)
 					if cars.has(e.a) != cars.has(e.b): hits += 1
 		ticks += 1
 		check_nose.call(false)

@@ -411,7 +411,7 @@ func _run(node: int, end: int, place: Callable, max_s: float, finish := false) -
 		cn.track()
 		for e: Dictionary in col.last_events:
 			if e.a == car or e.b == car:
-				ai.contact(e.j)
+				ai.contact(e.j_ai)
 				st.contacts += 1; st.jmax = maxf(st.jmax, e.j)
 				cn.hit(st.ticks, e, p, why)
 		if car.crashed and not crashed: st.crashes += 1
@@ -673,7 +673,7 @@ func _field(t: String, density: float) -> void:
 		for e: Dictionary in col.last_events:
 			for i in 8:
 				if e.a == cars[i] or e.b == cars[i]:
-					(all_ai[i] as AiDriver).contact(e.j)
+					(all_ai[i] as AiDriver).contact(e.j_ai)
 					if cars.has(e.a) != cars.has(e.b): cn.hit(ticks, e, probes[i], why)
 		race.update(maxf(float(ticks + 1 - 150), 0.0) / 30.0)
 		var done := true
@@ -722,7 +722,7 @@ func _flow(t: String, density: float, secs: float) -> void:
 		cn.track()
 		for e: Dictionary in col.last_events:
 			if e.a == player or e.b == player:
-				pai.contact(e.j); cn.hit(ticks, e, p, why)
+				pai.contact(e.j_ai); cn.hit(ticks, e, p, why)
 		if player.segment >= pai.stop_node - 40: break
 	print("flow %s, traffic %.0f / km and direction: %.0f s, the AI at node %d, recoveries %d, wrecks %d" % [t, density,
 		ticks / CarModel.TICK, player.segment, pai.recoveries, tr.stats.wrecks])

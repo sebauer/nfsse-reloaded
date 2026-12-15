@@ -356,7 +356,7 @@ func _race(t: String, late := false) -> bool:
 		for e: Dictionary in col.last_events:
 			for i in n:
 				if e.a == cars[i] or e.b == cars[i]:
-					(all_ai[i] as AiDriver).contact(e.j); hits[i] += 1
+					(all_ai[i] as AiDriver).contact(e.j_ai); hits[i] += 1
 					if not te.is_empty():
 						var oth: CarModel = e.b if e.a == cars[i] else e.a
 						if cars.has(oth): te.lcr[i] = ticks

@@ -230,7 +230,7 @@ func _run(ai: AiDriver, pups: Array, script: Callable, until: Callable, max_t: i
 		col.step(cars)
 		for e: Dictionary in col.last_events:
 			if e.a == ai.car or e.b == ai.car:
-				ai.contact(e.j); st.contacts += 1; st.jmax = maxf(st.jmax, e.j)
+				ai.contact(e.j_ai); st.contacts += 1; st.jmax = maxf(st.jmax, e.j)
 				if contact_hook.is_valid(): contact_hook.call(t, ai, pups, e)
 				if e.crash: st.crashes += 1
 			for p in pups:
@@ -448,7 +448,7 @@ func _lean_real(into: float) -> void:
 		pu.tick(); ai.tick()
 		col.step([ai.car, pu.car])
 		for e: Dictionary in col.last_events:
-			ai.contact(e.j); pu.contact(e.j); contacts += 1; jmax = maxf(jmax, e.j)
+			ai.contact(e.j_ai); pu.contact(e.j_ai); contacts += 1; jmax = maxf(jmax, e.j)
 		if t >= 30 and t < 180:
 			if ai.car.pedal_pos < 255: lifts += 1
 			if ai.car.brake_pos > 20: brakes += 1
@@ -535,7 +535,7 @@ func _push_hard(v0: float, ang: float) -> void:
 		if t == 150: v_out = ai.car.v_long; pv_out = pc.v_long
 		col.step([ai.car, pc])
 		for e: Dictionary in col.last_events:
-			ai.contact(e.j); contacts += 1; jmax = maxf(jmax, e.j)
+			ai.contact(e.j_ai); contacts += 1; jmax = maxf(jmax, e.j)
 		if t >= 30 and t < 150:
 			if ai.car.pedal_pos < 255: lifts += 1
 			if ai.car.brake_pos > 20: brakes += 1
@@ -573,7 +573,7 @@ func _tie(press: float) -> void:
 			a.tick(); b.tick()
 			if with_b:
 				col.step([a.car, b.car])
-				for e: Dictionary in col.last_events: a.contact(e.j); b.contact(e.j); contacts += 1
+				for e: Dictionary in col.last_events: a.contact(e.j_ai); b.contact(e.j_ai); contacts += 1
 		res.append([a.car.v_long, b.car.v_long, contacts, AiTactics._dist(a, a.car_f(), a.node_f(b.car))])
 	print("tie (A's reference %.1f m inside B's side): after 5 s A %.1f m/s, B %.1f m/s, A ahead by %.1f m, contacts %d; without contact A %.1f, B %.1f, A ahead by %.1f m" % [
 		press, res[1][0], res[1][1], -float(res[1][3]), res[1][2], res[0][0], res[0][1], -float(res[0][3])])
@@ -604,7 +604,7 @@ func _glue(off: float) -> void:
 	for t in 30 * 30:
 		ai.tick(); b.tick()
 		col.step([ai.car, b.car])
-		for e: Dictionary in col.last_events: ai.contact(e.j); b.contact(e.j); contacts += 1; jmax = maxf(jmax, e.j)
+		for e: Dictionary in col.last_events: ai.contact(e.j_ai); b.contact(e.j_ai); contacts += 1; jmax = maxf(jmax, e.j)
 		var dd := -AiTactics._dist(ai, ai.car_f(), ai.node_f(b.car))
 		var tac := ai.rc as AiTactics
 		runs[tac.cand_run] = int(runs.get(tac.cand_run, 0)) + 1
