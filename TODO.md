@@ -980,6 +980,12 @@ static reading, not checked by emulation or in the game.
   To decide: same effect for the other menus (car showcase?), load time (the track must be loaded for the menu;
   load it in the background), whether opponents/traffic drive through.
 
+- [ ] Rain and wet track (the author's idea, 2026-12-15; to look at later, own work item): wet road with puddles and
+  reflections (SSR or planar/probe reflections on the road shader), spray and mist behind the cars, rain particles,
+  drops and wipers on the cockpit windscreen, rain sound. To decide: which tracks / variants get rain (the T variant
+  is the evening/weather one), whether wetness changes the grip (physics: then with the EXE-comparison discipline, as
+  an option off by default), performance with the full field.
+
 ## Release (sandbox builds on GitHub)
 
 Goal (2026-12-07): offer a sandbox build as a GitHub release soon. The release must hold no EA data, so the player
