@@ -158,9 +158,10 @@ Kinematic along its lane, no `car_model.gd`: speed along the road, a lateral off
   yet past the passed car's → abort (back behind it, slower than it); past the middle → complete faster.
   On roads with dense oncoming traffic passes are rare (a gap of 500 ... 900 m is needed), as they should be.
 - **Reactions:** something coming at it in its lane within `EVADE_TTC` (4 s): it moves towards its right edge by up to
-  `EVADE_SHIFT` (1.5 m, as far as the road leaves). The player driving at it in its lane: it honks within
+  `EVADE_SHIFT` (1.5 m, as far as the road leaves). The player driving at it in its lane (he himself coming
+  towards it: not a player ahead of it going its way while another car comes at it in the lane it moves to): it honks within
   `HONK_RANGE` (120 m) or 4 s, and about one car in three (`FLASH_SHARE`, fixed by its `serial`, no random draw) flashes its
-  headlights within `FLASH_RANGE` (400 m), once (`FLASH_T` 2 s) per encounter: it can flash again only after the player has
+  headlights within `FLASH_RANGE` (150 m), once (`FLASH_T` 2 s) per encounter: it can flash again only after the player has
   been behind it or more than `FLASH_RANGE` + `FLASH_END` (50 m) ahead. The player's horn (held) or headlight
   flash (`L`, gamepad LB) from behind within `SIGNAL_RANGE` (150 m), in the player's lane and direction: for
   `YIELD_T` (8 s) it changes to a lane on its right when safe (+1 m/s² of incentive), else it moves `YIELD_SHIFT` (1 m)
@@ -415,6 +416,10 @@ at the race start.
    the window ends), the fifth racer put 1500 m further on after 15 s (its window filled anew), no overlap.
 6d. Wheels: every model has four 3D wheels standing on the road; a car of the player's direction and an oncoming one turn
    them forwards by speed x time / radius every tick, a car standing behind a wreck and a wreck do not.
+6e. Headlight flash (AL1): the player drives at an oncoming car in its lane, out of it for a second on the way: a car that
+   flashes (`Traffic.flashes`) does so once, within `FLASH_RANGE`, another one never, both honk; he passes a flashing car
+   of his own direction fast from behind: no flash; such a car behind him changes to the left lane while an oncoming car
+   swerves into that one: no flash and no honk at him (before the fix: both).
 7. Load: 16 + 16 cars per km, the time per tick.
 
 On a one-way road (CY1) the flow also checks every tick that no car drives against the road and over the run that

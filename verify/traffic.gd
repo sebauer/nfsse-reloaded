@@ -50,6 +50,10 @@ extends SceneTree
 # 6d. Wheels (traffic_wheels.gd): every model has four 3D wheels, standing on the road (0 ... 2 cm into it); on the overtake
 #    scene's road a car of the player's direction and an oncoming one: every tick both turn forwards by speed x time /
 #    radius (front and rear), the wheels of a car standing behind a wreck and of a wreck do not turn.
+# 6e. Headlight flash (Traffic.flashes by spawn number; AL1, the player placed kinematically): he drives at an oncoming car
+#    in its lane, out of it for a second on the way: a car that flashes does so once, within FLASH_RANGE, one that does not
+#    never; he closes fast from behind on a car of his direction that is a flashing one, and passes it: no flash; such a
+#    car behind him changes to the left lane while an oncoming car swerves into that: no flash, no honk at him.
 # 7. Load: DENSITY_HIGH cars per km and direction on AL1 for LOAD_SECS s: cars in the window and the time per tick.
 # PASS: no NaN, no overlap, no spawn / despawn in view, CY1 one-way (nothing against the road, every lane used), traffic in every spread racer's window and none put at its nose, nothing in the grid's way in the flow, the pass scene passes on
 # the oncoming lane of a 1 + 1 road, in the overtake scene all three cars get ahead of the slow one (lane changes >= 2,
@@ -77,6 +81,7 @@ const HIT_SIDE_V := 4.0            # m/s: the side hitter drifting across into i
 const HIT_REAR_DV := 7.0           # m/s: the rear hitter faster than it (a light hit) ...
 const HIT_CRASH_DV := 55.0         # ... and a crash-level one
 const HIT_FOLLOW := 60.0           # m: the follower behind the hit car
+const FLASH_OUT_GAP := 70.0         # m: in the flash scene the player leaves the oncoming car's lane for a second here
 const HIT_SECS := 14.0             # s after the first contact
 # spread racers: 8 AI-driven cars spread over AL1 (m along the road, 12.4 km: four groups whose windows do not touch; the
 # player the fourth), SPREAD_SECS s; at SPREAD_JUMP_T the fifth is put SPREAD_JUMP_M further on (as when a racer is put
@@ -145,11 +150,14 @@ func _init() -> void:
 	ok = ok and bool(lp.ok)
 	var wh: Dictionary = _wheel_scene()
 	ok = ok and bool(wh.ok)
+	for k in ["oncoming", "oncoming, no flasher", "from behind", "lane change"]:
+		var r: Dictionary = _flash_scene(k)
+		ok = ok and bool(r.ok)
 	var ld: Dictionary = _flow("AL1", DENSITY_HIGH, DENSITY_HIGH, LOAD_SECS, true)
 	ok = ok and bool(ld.ok)
 	print("runtime %.1f s" % ((Time.get_ticks_msec() - t0) / 1000.0))
 	if args.has("--check"):
-		print("traffic: %s (expect no NaN, no overlap, nothing appearing / vanishing in view from the race start on, nothing in the grid's way, on a one-way road (CY) nothing against the road and every lane used, a pass on the oncoming lane of a 1 + 1 road, overtakes by lane change on a road with two lanes in the player's direction, blocked cars stop without contact and go round, a settled wreck at exactly zero velocity, a light hit shakes and a crash-level one wrecks, no contact with a standing or braking player, the lamps follow the cars' states, the wheels roll with the cars' speed, honks)" % [
+		print("traffic: %s (expect no NaN, no overlap, nothing appearing / vanishing in view from the race start on, nothing in the grid's way, on a one-way road (CY) nothing against the road and every lane used, a pass on the oncoming lane of a 1 + 1 road, overtakes by lane change on a road with two lanes in the player's direction, blocked cars stop without contact and go round, a settled wreck at exactly zero velocity, a light hit shakes and a crash-level one wrecks, no contact with a standing or braking player, the lamps follow the cars' states, the wheels roll with the cars' speed, a headlight flash only at a player coming at the car, honks)" % [
 			"PASS" if ok else "FAIL"])
 		quit(0 if ok else 1)
 		return
@@ -986,6 +994,89 @@ static func _cruise(player: CarModel, tr: Traffic, x: float, lat: float, v: floa
 	player.vel = Vector2(sin(player.heading), cos(player.heading)) * v / CarModel.POS_SCALE
 	player.v_long = v / CarModel.POS_SCALE; player.v_lat = 0.0; player.yaw = 0.0
 	player.place_on_road()
+
+## The headlight flash and the honk at the player coming at a car in its lane (Traffic._perceive). `kind`:
+## "oncoming" / "oncoming, no flasher": the player drives at a car in the oncoming lane of AL1's 1 + 1 straight, in his own
+## lane for a second at FLASH_OUT_GAP m, back in its lane, past it in his own: one flash, not before Traffic.FLASH_RANGE
+## (none from a car that is no flasher), and it honks;
+## "from behind": he comes up fast behind a flashing car of his direction and passes it: no flash;
+## "lane change": a flashing car behind him in the right one of two lanes changes to the left one while an oncoming car
+## swerves across into that (both placed by the scene; `staged`: the ticks in which the car's leader is the player and the
+## car coming at it the other one): no flash, no honk.
+func _flash_scene(kind: String) -> Dictionary:
+	var road := TrackRoad.load_json("res://tracks/AL1/AL1_road.json")
+	if road == null or _pbs(PLAYER).is_empty():
+		print("SKIP flash %s (missing AL1 or %s)" % [kind, PLAYER]); return {ok = false}
+	var change := kind == "lane change"
+	var behind := kind == "from behind"
+	var n0 := OVT_NODE + 20 if change else PASS_NODE - 60
+	var player := _bystander(road, n0, 25.0)
+	var tr := _traffic(player, road, true)
+	var col := CarCollision.new()
+	_step(null, player, tr, col)
+	var xp: float = tr.cs[n0] + (110.0 if change else 0.0)
+	var own_l: int = tr.nl[n0] - 1                     # the player's (rightmost) lane
+	var v := 22.0
+	var c: TrafficCar = null; var onc: TrafficCar = null
+	if change:
+		c = tr.spawn_at(tr.cs[n0], own_l, 1, v, "BMW", v / tr.limit_w(xp))
+		onc = tr.spawn_at(tr.cs[n0] + 150.0, tr.lo[n0] - 1, -1, v, "JEEP", v / tr.limit_w(xp))
+	elif behind:
+		v = 45.0
+		c = tr.spawn_at(xp + 250.0, own_l, 1, 15.0, "BMW", 15.0 / tr.limit_w(xp))
+	else:
+		c = tr.spawn_at(xp + 400.0, own_l - 1, -1, v, "BMW", v / tr.limit_w(xp))
+	if c == null or (change and onc == null): print("flash %s: no car  FAIL" % kind); tr.free(); return {ok = false}
+	c.pass_cool = 1e9
+	var want := kind != "oncoming, no flasher"
+	while Traffic.flashes(c.serial) != want: c.serial += 1
+	if change:
+		c.lane_to = own_l - 1; c.indicator = -1; c.sig_wait = 0.0
+		onc.pass_cool = 1e9
+	var hits := 0; var nan := false; var first := INF; var staged := 0; var out_t := 0.0
+	var lat := tr._lane_d(own_l, n0, xp); var onc_d := onc.d if change else 0.0
+	var dt := 1.0 / CarModel.TICK
+	for _i in int(30.0 * CarModel.TICK):
+		var gap: float = absf(c.x - xp) - c.hl - tr.me.hl
+		var seg := tr._seg_of(xp)
+		var to := tr._lane_d(own_l, seg, xp)
+		if change: to -= 1.5                              # (towards the lane line: still in c's way as that pulls out)
+		elif behind:
+			if gap < 25.0 or xp > c.x: to = tr._lane_d(own_l - 1, seg, xp)
+		elif xp < c.x and gap > 20.0:
+			if gap > FLASH_OUT_GAP or out_t > 1.0: to = tr._lane_d(own_l - 1, seg, xp)
+			else: out_t += dt
+		lat = move_toward(lat, to, 12.0 * dt)
+		xp += v * dt
+		_cruise(player, tr, xp, lat, v)
+		if change:
+			onc_d = minf(onc_d + Traffic.LAT_V * dt, tr._lane_d(own_l - 1, onc.seg, onc.x))
+			onc.d = onc_d; onc.vd = Traffic.LAT_V
+			c.factor *= v / tr._v0(c)                         # (no braking for the bend: its honk is another one)
+		var ev := _step(null, player, tr, col)
+		hits += ev.size()
+		if _nan(tr): nan = true; break
+		if int(tr.stats.flashes) > 0 and first == INF: first = absf(c.x - tr.me.x) - c.hl - tr.me.hl
+		if change:
+			var l2: Array = tr._leader_at(c, c.d, null, Traffic.LOOK, c.tgt_d)
+			if tr._leader_at(c, c.d)[0] == tr.me and l2[0] == onc:
+				var ttc := float(l2[1]) / maxf(c.v + onc.v, 0.1)
+				if absf(onc.d + onc.vd * minf(ttc, 2.0) - c.d) < onc.hw + c.hw: staged += 1
+			if onc.x - c.x < 12.0: break
+		elif xp > c.x + 60.0: break
+	var s: Dictionary = tr.stats
+	var fl := int(s.flashes)
+	var ok := not nan and hits == 0
+	match kind:
+		"oncoming": ok = ok and fl == 1 and first <= Traffic.FLASH_RANGE and out_t > 1.0 and int(s.horns) > 0
+		"oncoming, no flasher": ok = ok and fl == 0 and out_t > 1.0 and int(s.horns) > 0
+		"from behind": ok = ok and fl == 0 and xp > c.x
+		_: ok = ok and fl == 0 and int(s.horns) == 0 and staged > 0
+	print("flash, %s AL1 node %d: flashes %d%s, honks %d%s, contacts %d%s%s" % [kind, n0, fl,
+		" (at %.0f m)" % first if fl > 0 else "", s.horns, ", staged %d ticks" % staged if change else "", hits,
+		"  NaN" if nan else "", "" if ok else "  FAIL"])
+	tr.free()
+	return {ok = ok}
 
 ## The player's car driving at V_BRAKE in its lane on the 1 + 1 straight of AL1, a traffic car behind it that wants to go
 ## a little faster (`gap0` m bumper to bumper; `settle` s before the braking, time to close up to its own following

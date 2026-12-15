@@ -868,7 +868,8 @@ headlights, tail / brake / third brake lights, indicators, hazard lights and hea
   lamps; cars still cast shadows into them.
 - *Blink:* `BLINK_HZ` 1.5 ± `BLINK_SPREAD` per car, lit for `BLINK_DUTY`, starting lit. *Flash:* × `FLASH_GLARE` on lens
   and glare (not × scene_head, by day too), × `FLASH_BEAM` on the beams. Which cars flash, and when: `Traffic.FLASH_SHARE`
-  (one in three, once per encounter), docs/TRAFFIC.md "Reactions".
+  (one in three, once per encounter, at a player coming at the car in its lane within `Traffic.FLASH_RANGE`, 150 m),
+  docs/TRAFFIC.md "Reactions".
 - *Lamp places:* `lights/cars.json` `"traffic"`: per model the texel rects `[texture, x0, y0, x1, y1]` (inclusive, both sides) of
   `head`, `ind_f`, `tail`, `ind_r` and, where painted, `brake` (third brake light), picked by eye on an enlarged contact
   sheet of the model's front and rear pictures with a texel grid; `l` / `r` = the left / right lamp's centre on the

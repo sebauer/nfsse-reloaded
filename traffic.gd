@@ -117,7 +117,7 @@ const YIELD_SLOW := 0.85           # x its desired speed while it makes room on 
 const YIELD_SHIFT := 1.0           # m it moves towards the right edge of its lane then (at most the room there)
 const EVADE_TTC := 4.0             # s: a car coming at it in its lane closer than this: it moves right (EVADE_SHIFT)
 const EVADE_SHIFT := 1.5
-const FLASH_RANGE := 400.0         # m: oncoming traffic flashes at the player driving at it in its lane ...
+const FLASH_RANGE := 150.0         # m: oncoming traffic flashes at the player driving at it in its lane ...
 const FLASH_SHARE := 1.0 / 3.0     # ... this share of the cars (by their spawn number), once (FLASH_T) per encounter;
 const FLASH_T := 2.0               # s
 const FLASH_END := 50.0            # m beyond FLASH_RANGE the player must be for the encounter to be over (or behind it)
@@ -999,13 +999,18 @@ func _perceive(c: TrafficCar, dt: float) -> void:
 	# standing behind a standing racer: a honk
 	if o != null and o.racer and c.v < STAND_V and c.stand_t > HONK_WAIT and g < 25.0: _honk(c)
 	# something comes at it in its lane: it moves right (and brakes if it is in its path, above); oncoming traffic honks
-	# at the player, some of it flashes (once per encounter)
+	# at the player, some of it flashes (once per encounter). Only at a player who comes at it himself: what comes at it
+	# may be another car in the band it moves to (l2) while the player drives ahead of it, hence his own gap and path too
 	if head_on:
 		var oh: TrafficCar = l1[0] if l1[0] != null else o
 		if ttc_h < EVADE_TTC: c.offset = _room_right(c, EVADE_SHIFT)
-		if oh == me and g < FLASH_RANGE:
-			if not c.flash_done and flashes(c.serial): c.flash_t = FLASH_T; c.flash_done = true; stats.flashes += 1
-			if g < HONK_RANGE or ttc_h < 4.0: _honk(c)
+		if oh == me and me.vx * c.dir < -1.0:
+			var gm: float = l1[1] if l1[0] != null else g
+			var ttc_m := gm / maxf(c.v - me.vx * c.dir, 0.1)
+			if absf(me.d + me.vd * minf(ttc_m, 2.0) - c.d) >= me.hw + c.hw: gm = INF      # he passes beside it
+			if gm < FLASH_RANGE and not c.flash_done and flashes(c.serial):
+				c.flash_t = FLASH_T; c.flash_done = true; stats.flashes += 1
+			if gm < HONK_RANGE or ttc_m < 4.0: _honk(c)
 	# near miss: a racer passing close and fast
 	for p: TrafficCar in proxies.values():
 		if absf(p.x - c.x) < p.hl + c.hl and absf(p.vx - c.vx) > NEAR_MISS_DV:
