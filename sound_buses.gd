@@ -96,6 +96,7 @@ const CABIN_OPEN_HZ := 20000.0    # also the first-order low-passes' fixed secon
 ## Panel "Cabin damping" (%): 0 = no cabin effect, 100 = the values above. Above 100 % only the high-frequency loss grows
 ## (both cutoffs further down, CABIN_CUTOFF_MIN_HZ the floor); the bass shelves and the room stay at their 100 % values.
 const CABIN_DAMPING_MAX := 200.0
+const CABIN_DAMPING_DEFAULT := 75.0   # the owner's choice by ear (2026-12-15): 100 % was a little too much
 ## --- headroom (docs/SOUND.md section 2, "Headroom") ---
 ## Opponents: an AudioEffectCompressor on the sum of the three Opponent buses. Since 2026-12-13 the opponents' level
 ## budget (CarSound.field_db, OPP_BUDGET_*) takes a pack down first, deterministically; the compressor only catches what
@@ -117,7 +118,7 @@ static var reverb_wet := REVERB_WET
 static var reverb_mix := 0.0       # 0 = open road, 1 = deep in a tunnel (CarSound of the player)
 static var cabin := false          # target: the player listens from inside the closed cabin
 static var cabin_mix := 0.0        # the fade: 0 = open (cabin effects off) ... 1 = the full cabin
-static var cabin_damping := 100.0  # panel "Cabin damping" / --cabin=<percent>: scales the cabin effects
+static var cabin_damping := CABIN_DAMPING_DEFAULT  # panel "Cabin damping" / --cabin=<percent>: scales the cabin effects
 static var percent := {}           # bus name -> slider value (%)
 static var master_fx := 127        # "Sound effects volume" 0..127
 static var paused := false         # the game's pause (main.gd set_paused): SFX muted, the reverb's tail too

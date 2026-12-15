@@ -162,6 +162,8 @@ func _initialize() -> void:
 		return a[7] and poles \
 				and absf(a[4] - kb * SoundBuses.CABIN_LOW_SHELF_DB) < 0.01 and absf(a[5] - kb * SoundBuses.CABIN_IMPACT_DB) < 0.01 \
 				and absf(a[6] - kb * SoundBuses.CABIN_ROOM_WET) < 0.001
+	var dflt: bool = SoundBuses.cabin_damping == SoundBuses.CABIN_DAMPING_DEFAULT
+	SoundBuses.set_cabin_damping(100.0)                           # the checks below at the constants (100 %)
 	me.in_car = true; me.closed_cabin = true; me.tick()           # first tick: at once
 	var s0: Array = st.call(); var cab_in: bool = s0[0] and at.call(s0, 1.0)
 	# the responses at 100 %: [500, 1k, 2k, 4k] dB of both low-passes, their maximum over 20 Hz ... 18 kHz
@@ -198,7 +200,8 @@ func _initialize() -> void:
 	me.closed_cabin = false; me.tick(); SoundBuses.update_cabin(SoundBuses.CABIN_FADE_S)
 	var fade_ok: bool = out_target and mid_on and near.call(mid_hz, sqrt(SoundBuses.CABIN_OPEN_HZ * SoundBuses.CABIN_OUTSIDE_CUTOFF_HZ)) \
 			and back_on and back_mid and back_end and (st.call() as Array)[1]
-	_check("closed cabin", cab_in and resp_ok and cab_out and fade_ok and d0 and d100 and d200 and d50,
+	SoundBuses.set_cabin_damping(SoundBuses.CABIN_DAMPING_DEFAULT)
+	_check("closed cabin", dflt and cab_in and resp_ok and cab_out and fade_ok and d0 and d100 and d200 and d50,
 			"first tick on at the constants %s (outside %.0f Hz, own %.0f Hz, low shelf %+.1f dB, impact %+.1f dB, room wet %.2f); response %s: own %s dB, outside %s dB at 0.5/1/2/4 kHz, peak %+.3f dB; out with in_car on: target %s, half way %.0f Hz on %s, end off and neutral %s; back in at the neutral end %s, half way %s (%+.2f dB), %.2f s later at the constants %s; damping 0 %% off %s, 100 %% %s, 200 %% %s (%.0f / %.0f Hz, %+.1f dB, wet %.2f), --cabin=50 %s (%.0f / %.0f Hz)" % [
 			cab_in, s0[2], s0[3], s0[4], s0[5], s0[6], resp_ok, _fmt(own_db), _fmt(out_db), peak, out_target, mid_hz,
 			mid_on, cab_out, back_on, back_mid, s3[4], SoundBuses.CABIN_FADE_S, back_end, d0, d100, d200, s6[2], s6[3],
@@ -300,10 +303,10 @@ func _process(_d: float) -> bool:
 	var cab_sl: HSlider = null
 	for n: Node in main.find_children("*", "HSlider", true, false):
 		if (n as HSlider).tooltip_text.ends_with("--cabin=<percent>"): cab_sl = n
-	var cab_ok := cab_sl != null and cab_sl.value == 100.0
+	var cab_ok := cab_sl != null and cab_sl.value == SoundBuses.CABIN_DAMPING_DEFAULT
 	if cab_sl != null:
 		cab_sl.value = 30.0; cab_ok = cab_ok and SoundBuses.cabin_damping == 30.0
-		cab_sl.value = 100.0; cab_ok = cab_ok and SoundBuses.cabin_damping == 100.0
+		cab_sl.value = SoundBuses.CABIN_DAMPING_DEFAULT; cab_ok = cab_ok and SoundBuses.cabin_damping == SoundBuses.CABIN_DAMPING_DEFAULT
 	_check("panel", follow and cli and cab_ok, "%d group sliders, reset button %s, --vol-ambient=50 applied %s, Cabin damping slider %s" % [
 			sliders.size(), reset != null, cli, cab_ok])
 	return _views()

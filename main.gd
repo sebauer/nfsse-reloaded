@@ -1678,7 +1678,7 @@ func _add_mixer_controls(box: VBoxContainer) -> void:
 	var cab := HSlider.new(); cab.min_value = 0; cab.max_value = SoundBuses.CABIN_DAMPING_MAX; cab.step = 5
 	cab.focus_mode = Control.FOCUS_NONE; cab.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	cab.size_flags_vertical = Control.SIZE_SHRINK_CENTER
-	cab.tooltip_text = "%s\n0 ... 200 %% of the cabin effects (100 %% = as designed, 0 = off; default 100 %%); --cabin=<percent>" % cab_label.tooltip_text
+	cab.tooltip_text = "%s\n0 ... 200 %% of the cabin effects (100 %% = as designed, 0 = off; default %d %%); --cabin=<percent>" % [cab_label.tooltip_text, int(SoundBuses.CABIN_DAMPING_DEFAULT)]
 	cab.value_changed.connect(func(v: float) -> void:
 		SoundBuses.set_cabin_damping(v)
 		cab_label.text = "Cabin damping: %d %%%s" % [int(v), "  (off)" if v <= 0.0 else ""])

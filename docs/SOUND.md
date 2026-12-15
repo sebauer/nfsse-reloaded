@@ -95,7 +95,7 @@ the poles), e.g. 650 Hz at 44.1 kHz: cutoff 7180 Hz, resonance 0.082. The result
 (at most 0.00 dB over the whole band) and 6 dB/octave up to about 10 kHz. At the open end both poles sit at 20 kHz,
 Q 0.5: the same filter as the plain one there.
 
-"Cabin damping" (panel slider, 0..200 %, default 100 %, `--cabin=<percent>`, `SoundBuses.cabin_damping`; not part of
+"Cabin damping" (panel slider, 0..200 %, default 75 % (by ear), `--cabin=<percent>`, `SoundBuses.cabin_damping`; not part of
 "Reset mixer") scales the high-frequency loss over the whole range: both cutoffs logarithmically between
 `CABIN_OPEN_HZ` and their 100 % value, above 100 % extrapolated further down to at most `CABIN_CUTOFF_MIN_HZ` (200 Hz:
 reached at 200 % by both, about twice the dB loss of 100 % on the own car). The bass shelves (dB) and the room's wet
@@ -464,7 +464,7 @@ their result is what the reference above froze.
 | panel | Tunnel reverb, wet | on, 0.30 | `SoundBuses.reverb_on` / `reverb_wet` (default `REVERB_WET`) |
 | panel | Smooth tunnel sound, fade | on, 0.25 s | `SoundLogic.smooth_tunnel` / `tunnel_fade`: the wind / TR6 shot crossfade at portals |
 | `sound_buses.gd` | `REVERB_ROOM_SIZE`, `REVERB_DAMPING`, `REVERB_SPREAD`, `REVERB_HIPASS`, `REVERB_PREDELAY_MS`, `REVERB_PREDELAY_FEEDBACK` | 0.6, 0.6, 1.0, 0.15, 35 ms, 0.25 | character of the tunnel reverb |
-| panel / `--cabin=` | Cabin damping | 100 % | `SoundBuses.cabin_damping`, 0..200 %: scales the high-frequency loss (both cutoffs) over the whole range, the bass shelves and the room up to 100 % (0 = off) |
+| panel / `--cabin=` | Cabin damping | 75 % | `SoundBuses.cabin_damping`, 0..200 %: scales the high-frequency loss (both cutoffs) over the whole range, the bass shelves and the room up to 100 % (0 = off) |
 | `sound_buses.gd` | `CABIN_OUTSIDE_CUTOFF_HZ` | 400 Hz (1500 Hz 12 dB/oct until 2026-12-14) | closed cabin: first-order low-pass on the opponent groups and Ambient |
 | `sound_buses.gd` | `CABIN_OWN_CUTOFF_HZ` | 650 Hz (a -6 dB high shelf at 4.5 kHz until 2026-12-14) | closed cabin: first-order low-pass on the own car (Cabin bus) |
 | `sound_buses.gd` | `CABIN_CUTOFF_MIN_HZ` | 200 Hz | closed cabin: floor of both cutoffs above 100 % damping |
