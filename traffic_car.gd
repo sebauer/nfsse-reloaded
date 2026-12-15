@@ -86,6 +86,11 @@ var wreck_t := 0.0                 # s since the hit
 var frozen := false                # at rest: the body is not integrated until a hit moves it again
 var rest_ticks := 0
 var node: Node3D = null            # its drawn model (Traffic: from the model's pool)
+# engine sound (Traffic.engine_pick: only the few nearest cars have a voice)
+var eng_voice := -1                # its engine voice (index into Traffic's voices; -1: none)
+var eng_gear := 0                  # its virtual gear (Traffic.ENGINE_GEARS)
+var eng_rpm := 0.0                 # its virtual rpm (eased towards the gear's)
+var eng_load := 0.5                # 0 braking ... 0.5 cruising ... 1 accelerating (eased)
 # the published plan (Traffic.plan: its own model rolled ahead over the racers' AI horizon; read by ai_tactics.gd)
 var plan_tick := -1                # the manager's tick it was rolled from (-1: none)
 var plan_x := PackedFloat32Array() # per AiTactics step: x (m along the node line) ...

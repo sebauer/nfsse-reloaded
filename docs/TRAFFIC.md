@@ -6,9 +6,8 @@ trait of the original is kept on purpose: traffic cars overtake each other now a
 direction too, using the oncoming lane when it is free.
 
 Stage 1 + 2 (this document): window, spawning, lanes, speed limits, car following, lane changes, passing, reactions,
-horn, wrecks, racecraft integration, drawing with the original models. Later: stage 3 (lights, indicators, hazard
-and brake lights drawn, 3D wheels, engine sound: the Supra bank OSUPMB lower-pitched and quieter, owner's choice),
-stage 4 (speed limits from the speed-limit sign props), police (own design).
+horn, wrecks, racecraft integration, drawing with the original models, and from stage 3 the engine sound (below).
+Later: the rest of stage 3 (lights, indicators, hazard and brake lights drawn, 3D wheels), stage 4 (speed limits from the speed-limit sign props), police (own design).
 
 ## Where it runs
 
@@ -172,6 +171,26 @@ Kinematic along its lane, no `car_model.gd`: speed along the road, a lateral off
   linear to 0 at `HORN_RANGE` (32 m, the game's 127 × (32 m − d) / 32; its curve `0xdf50` on top is not ported),
   Godot's Doppler like the opponents' voices. Not the game's: the triggers above and up to `HORN_VOICES` (4) honks
   at once (the nearest within 32 m; the game plays one honk at a time on voice 4).
+- **Engine sound** (stage 3, 2026-12-14; Reloaded's own, the game's traffic engines are not ported): the engine loop of
+  an opponent bank `O<car>MB` (slot 67; 69 is the same sample), owner's choice: the pickup (`PICKUP`) and the green
+  camper van (`VANDURA`) get the Viper's (`OVIPMB`, `ENGINE_BANK_VIPER`, models in `ENGINE_VIPER_MODELS`) at
+  `ENGINE_PITCH_VIPER` 0.8, every other model the Corvette's (`OZR1MB`, smoother) at `ENGINE_PITCH_VETTE` 1.0.
+  Traffic has no drivetrain, so the pitch comes from a virtual gearbox: rpm = speed × the gear's `ENGINE_GEARS` value
+  (330 / 200 / 140 / 105 / 85 rpm per m/s; gears 1 ... 5), at least `ENGINE_IDLE_RPM` (800, standing), at most
+  `ENGINE_MAX_RPM` (4500, top gear); up a gear above `ENGINE_UP_RPM` (3200: at about 10 / 16 / 23 / 30 m/s), down
+  below `ENGINE_DOWN_RPM` (1400); the rpm follows at `ENGINE_RPM_RATE` (6000 rpm/s, a shift takes about 0.2 s). The
+  sample's rate is `ENGINE_RATE_IDLE` (0.6) at idle and `ENGINE_RATE_UP` (1.25) at 3200 rpm, linear in rpm, times the
+  group's factor. Level: `ENGINE_DB` (-6 dB) against an opponent's engine at the same distance, `ENGINE_IDLE_DB`
+  (-6 dB) more at idle (linear in rpm up to 3200), and a load term: `ENGINE_COAST_DB` (-5 dB) braking, half of it
+  cruising, 0 accelerating (load from the car's acceleration, full at `ENGINE_LOAD_ACC` 1 m/s², eased at
+  `ENGINE_LOAD_RATE` 3/s). On top the opponents' distance law, view level, level budget and high shelf
+  (docs/SOUND.md, `CarSound.opponent_db`, `view_db`, `field_db`) and Godot's Doppler like the horns; bus Opponent
+  Engine (its slider, the cabin filter). Voices: only the `ENGINE_VOICES` (4) nearest driving cars within
+  `ENGINE_RANGE` (60 m) of the listener have one, faded out over the last `ENGINE_FADE` (15 m) of the range; a car
+  with a voice counts `ENGINE_KEEP` (8 m) nearer when they are picked, so two cars at about the same distance do not
+  swap it. A car that leaves the range or the drawn window, wrecks (a wreck is silent) or despawns frees its voice.
+  CPU: the pick runs per drawn frame without allocations (a fixed list of 4), the gearbox per tick for the 4 voiced
+  cars only (`engine_pick`, `engine_tick`, `_engines` in `traffic.gd`); headless nothing plays. To be tuned by ear.
 - **State for stage 3** (`TrafficCar`): `indicator` (-1 / +1, before and during lane changes and passes), `hazard`
   (wreck; shaken by a hit; stopped by a blocker; last car of a standing queue), `brake` (braking harder than 0.6 m/s² or standing),
   `flash` (headlight flash, 2 s of 4 Hz). The shell's `brake_pos` follows `brake`; nothing else is drawn yet.

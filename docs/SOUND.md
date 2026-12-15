@@ -34,7 +34,7 @@ Master             hard limiter (LIMITER_CEILING_DB -0.3 dBFS), the last effect
     ├ Ambient           roadside loop, TR6 tunnel / bridge sounds
     ├ Road Noise        wind / road noise (slot 41, the `wind` voice of every car: player and opponents), default 70 %
     └ Opponents         compressor (COMP_*) on the opponents' sum, then the "Opponents" slider (the opponents' master)
-       ├ Opponent Engine   the opponents' engine loops                   (+ cabin low-pass in the cockpit views: CABIN_CUTOFF_HZ, faded)
+       ├ Opponent Engine   the opponents' engine loops, the traffic's    (+ cabin low-pass in the cockpit views: CABIN_CUTOFF_HZ, faded)
        ├ Opponent Tyres    the opponents' squeal                         (+ cabin low-pass)
        └ Opponent FX       the opponents' one-shots and horn             (+ cabin low-pass)
 ```
@@ -339,6 +339,11 @@ lockstep); its horn sounds while its own tactics honk (`AiTactics.honking`, slot
 each opponent its own car's horn, where the game plays slot 63 of the collision bank for cars 2 ... 9). Removing the
 opponents (a new field, a duel, Cancel Race: main.gd `_clear_opponents`) silences their voices and frees them with
 the opponent; a field kept for a new race only `reset()`s them.
+
+**Traffic** (`traffic.gd`, docs/TRAFFIC.md): the honks (Opponent FX, up to `HORN_VOICES` 4) and the engines (Opponent
+Engine, up to `ENGINE_VOICES` 4: the nearest driving cars within 60 m, an `O<car>MB` engine loop pitched by a virtual
+gearbox, the opponents' distance law, view level, budget gain and shelf at -6 dB). Their engines do not count into the
+opponents' level budget (`field_sum` takes the CarSounds only).
 
 `verify/sound_mixer.gd` "output stage" guards the calibration (the player's law) (no near boost, -6.02 dB at 12 m, the corrected shelf,
 the +3.01 dB amplifier, `seat_x`).

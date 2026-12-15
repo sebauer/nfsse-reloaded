@@ -18,6 +18,8 @@ extends SceneTree
 #    sample holds one depends on how the AI-driven player drives; scene 2 and the overtake scene check them.
 # 2. Pass: on a 1 + 1 straight of AL1 (node PASS_NODE) a slow car and a faster one behind it, no oncoming traffic at
 #    first, an oncoming car later: the faster one passes on the oncoming lane (once its sight and gap allow), no contact.
+#    Also the engine voices' selection every tick from the slow car (Traffic.engine_pick: at most ENGINE_VOICES driving cars
+#    within ENGINE_RANGE, at least one voiced) and the virtual gearbox 0 -> 50 -> 0 m/s (idle, rpm bounds, no hunting).
 # 2b. Overtake: on AL1's stretch with two lanes in the player's direction (node OVT_NODE) a slow car in the right lane,
 #    three faster cars behind it: they change to the left lane and all get ahead of it, no contact.
 # 3. Blocked lane: the player's car stands in its lane of AL1 (PASS_NODE), three cars come up behind it, oncoming traffic
@@ -619,6 +621,7 @@ func _pass_scene() -> Dictionary:
 	var over := 0; var hits := 0; var ticks := 0; var nan := false
 	var limit := int(SCENE_SECS * CarModel.TICK)
 	var passed_at := -1
+	var eng := {ok = true, max = 0, ticks = 0, why = ""}
 	while ticks < limit:
 		var ev := _step(null, player, tr, col)
 		ticks += 1
@@ -630,8 +633,10 @@ func _pass_scene() -> Dictionary:
 			tr.spawn_at(tr.cs[PASS_NODE + 120], lane - 1, -1, 30.0, "JEEP")
 			onc = true
 		if passed_at < 0 and tr.stats.passes_11 > 0: passed_at = ticks
+		if slow != null and not _engine_pick_ok(tr, slow, eng): break
 		if passed_at > 0 and ticks > passed_at + 90: break
 	var ok := not nan and over == 0 and hits == 0 and int(tr.stats.passes_11) >= 1
+	ok = _engine_report(eng) and ok
 	print("pass AL1 node %d (1 + 1): passes on the oncoming lane %d (1+1 %d) at %.1f s, aborted %d, contacts %d, overlaps %d%s%s" % [
 		PASS_NODE, tr.stats.passes, tr.stats.passes_11, passed_at / CarModel.TICK if passed_at > 0 else -1.0, tr.stats.aborts,
 		hits, over, "  NaN" if nan else "", "" if ok else "  FAIL"])
@@ -640,6 +645,52 @@ func _pass_scene() -> Dictionary:
 	var out := {ok = ok, horns = tr.stats.horns}
 	tr.free()
 	return out
+
+## The traffic's engine voices (Traffic.engine_pick, the logic _engines() plays; no audio headless), every tick of the
+## pass scene, the listener on the slow car (the player stands too far away): at most ENGINE_VOICES cars, each within
+## ENGINE_RANGE, driving (no wreck), in the manager's list, its voice index consistent. Recorded into `eng`; false stops
+## the scene.
+func _engine_pick_ok(tr: Traffic, at: TrafficCar, eng: Dictionary) -> bool:
+	var ear := tr._engine_pos(at) + Vector3(0.0, 1.0, 0.0)
+	var n := tr.engine_pick(ear)
+	var seen := 0
+	for k in Traffic.ENGINE_VOICES:
+		var c: TrafficCar = tr.eng_car[k]
+		if c == null: continue
+		seen += 1
+		if c.eng_voice != k or not tr.cars.has(c) or c.state == TrafficCar.State.WRECK:
+			eng.why = "voice %d: inconsistent car" % k
+		elif tr._engine_pos(c).distance_to(ear) >= Traffic.ENGINE_RANGE:
+			eng.why = "voice %d: out of range" % k
+	if seen != n or n > Traffic.ENGINE_VOICES: eng.why = "%d voiced, %d counted" % [seen, n]
+	eng.max = maxi(int(eng.max), n)
+	if n > 0: eng.ticks = int(eng.ticks) + 1
+	if eng.why != "": eng.ok = false
+	return bool(eng.ok)
+
+## The engine line of the pass scene: the pick (above) held every tick and voiced a car at least once; the virtual
+## gearbox from 0 to 50 m/s and back (Traffic.engine_shift, one step per 0.1 m/s): idle when standing, rpm within idle
+## ... ENGINE_MAX_RPM, every gear up once and down once (no hunting); the banks by model.
+func _engine_report(eng: Dictionary) -> bool:
+	var g := 0; var shifts := 0; var bad := ""
+	var top := Traffic.ENGINE_GEARS.size() - 1
+	if Traffic.engine_rpm(0.0, Traffic.engine_gear(0.0)) != Traffic.ENGINE_IDLE_RPM: bad = "no idle when standing"
+	for i in 1001:
+		var v := 50.0 * (1.0 - absf(i - 500) / 500.0)
+		var g2 := Traffic.engine_shift(v, g)
+		if g2 != g: shifts += 1
+		g = g2
+		var r := Traffic.engine_rpm(v, g)
+		if r < Traffic.ENGINE_IDLE_RPM or r > Traffic.ENGINE_MAX_RPM: bad = "rpm %.0f at %.1f m/s" % [r, v]
+	if shifts != 2 * top: bad = "%d shifts for %d gears up and down (hunting)" % [shifts, top]
+	if Traffic.engine_bank("PICKUP") != Traffic.ENGINE_BANK_VIPER or Traffic.engine_bank("VANDURA") != Traffic.ENGINE_BANK_VIPER \
+			or Traffic.engine_bank("PROBE") != Traffic.ENGINE_BANK_VETTE:
+		bad = "banks by model"
+	var ok := bool(eng.ok) and int(eng.ticks) > 0 and bad == ""
+	print("  engine voices: at most %d (limit %d), voiced %d ticks%s; gearbox %d shifts 0 -> 50 -> 0 m/s%s%s" % [eng.max,
+		Traffic.ENGINE_VOICES, eng.ticks, "" if eng.why == "" else " (" + String(eng.why) + ")", shifts,
+		"" if bad == "" else " (" + bad + ")", "" if ok else "  FAIL"])
+	return ok
 
 ## Overtakes by lane change: on AL1's stretch with two lanes in the player's direction a slow car in the right lane and
 ## three faster cars behind it in that lane; the player stands beside the road (the window's centre). They change to the

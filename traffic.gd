@@ -165,6 +165,37 @@ const PDN_BODY := {   # model -> [mass, inertia] x 65536
 	"AXXESS": [56216, 102635], "BMW": [65536, 91750], "CRX": [32768, 102635], "JEEP": [65536, 91750],
 	"JETTA": [65536, 91750], "LEMANS": [98304, 102635], "PICKUP": [65536, 102635], "PROBE": [78643, 91750],
 	"RODEO": [73872, 91750], "SUNBIRD": [65536, 111411], "VANDURA": [73872, 91750], "WAGON": [52428, 102635]}
+## --- engine sound (Reloaded's own, docs/TRAFFIC.md "Engine sound"; every value here is tuned by ear) ---
+## The engine loop of an opponent bank O<car>MB (slot 67, 12 semitones range; 69 is the same sample) on one 3D voice per
+## car, only for the ENGINE_VOICES nearest driving cars within ENGINE_RANGE of the listener (wrecks are silent). Pitch
+## from a virtual gearbox (traffic has no drivetrain): rpm = speed x the gear's ENGINE_GEARS value (rpm per m/s), at
+## least ENGINE_IDLE_RPM; up a gear above ENGINE_UP_RPM, down below ENGINE_DOWN_RPM; the voice's rate is
+## ENGINE_RATE_IDLE at idle and ENGINE_RATE_UP at ENGINE_UP_RPM (linear in rpm), x the model group's ENGINE_PITCH_*.
+## Level: the opponents' distance law (CarSound.opponent_db, view_db, field_db) at ENGINE_DB, plus the rpm and load terms.
+const ENGINE_SLOT := 67
+const ENGINE_BANK_VIPER := "OVIPMB"   # the Viper's engine: the pickup and the green camper van ...
+const ENGINE_VIPER_MODELS := ["PICKUP", "VANDURA"]
+const ENGINE_BANK_VETTE := "OZR1MB"   # ... every other model the Corvette's (smoother)
+const ENGINE_PITCH_VIPER := 0.8       # rate factor of the Viper-bank vehicles (lower: a big, slow engine)
+const ENGINE_PITCH_VETTE := 1.0       # rate factor of the Corvette-bank vehicles
+const ENGINE_VOICES := 4              # engine voices at once (the nearest cars); the horns have their own HORN_VOICES
+const ENGINE_RANGE := 60.0            # m from the listener: farther cars have no engine voice ...
+const ENGINE_FADE := 15.0             # ... and the last this many metres of the range fade it out (no audible cut)
+const ENGINE_KEEP := 8.0              # m: a car with a voice keeps it until another one is this much nearer (no swapping)
+const ENGINE_DB := -6.0               # dB against an opponent's engine voice at the same distance (quieter than racers)
+const ENGINE_IDLE_DB := -6.0          # dB at idle against ENGINE_UP_RPM (linear in rpm in between)
+const ENGINE_COAST_DB := -5.0         # dB off the throttle (braking) against accelerating; cruising half of it
+const ENGINE_LOAD_ACC := 1.0          # m/s^2 of acceleration that counts as full throttle (as much braking: closed)
+const ENGINE_LOAD_RATE := 3.0         # 1/s: how fast the load follows (0 ... 1)
+const ENGINE_GEARS := [330.0, 200.0, 140.0, 105.0, 85.0]   # rpm per m/s in gears 1 ... 5
+const ENGINE_IDLE_RPM := 800.0
+const ENGINE_UP_RPM := 3200.0         # shifts up above this (not in the top gear) ...
+const ENGINE_DOWN_RPM := 1400.0       # ... and down below this (not in first)
+const ENGINE_MAX_RPM := 4500.0        # the top gear's rpm stops rising here
+const ENGINE_RPM_RATE := 6000.0       # rpm/s: how fast the rpm follows (a shift takes about 0.2 s)
+const ENGINE_RATE_IDLE := 0.6         # the sample's rate at idle ...
+const ENGINE_RATE_UP := 1.25          # ... and at ENGINE_UP_RPM (before the ENGINE_PITCH_* factor)
+const ENGINE_Y := 0.6                 # m: the voice above the car's base
 const POS := CarModel.POS_SCALE
 
 var road: TrackRoad = null
@@ -222,9 +253,17 @@ var _horn_slots := {}              # slot -> {stream, meta} of the collision ban
 var _horn_bank := ""
 var _voices: Array = []            # AudioStreamPlayer3D
 var _voice_car: Array = []         # TrafficCar per voice
+var eng_car: Array = []            # TrafficCar (or null) per engine voice (engine_pick; headless too)
+var _eng_players: Array = []       # AudioStreamPlayer3D per engine voice (not headless)
+var _eng_slots := {}               # bank -> {stream, meta} of its ENGINE_SLOT (empty: the export is missing)
+var _eng_loaded := false
+var _pick_c: Array = []            # engine_pick's nearest cars (fixed size, no allocation per frame) ...
+var _pick_d := PackedFloat32Array()   # ... and their scores (m)
+var _held := false                 # the game's pause (set_paused): no voice starts
 
 func _init() -> void:
 	reset_stats()
+	eng_car.resize(ENGINE_VOICES); _pick_c.resize(ENGINE_VOICES); _pick_d.resize(ENGINE_VOICES)
 
 func reset_stats() -> void:
 	stats = {spawns = 0, despawns = 0, spawn_in_view = 0, despawn_in_view = 0, end_removed = 0, end_in_view = 0,
@@ -685,6 +724,7 @@ func _release_node(c: TrafficCar) -> void:
 		c.node = null
 	for k in _voice_car.size():
 		if _voice_car[k] == c: _voice_car[k] = null; (_voices[k] as AudioStreamPlayer3D).stop()
+	_engine_release(c)
 
 # --- per tick ---
 
@@ -712,6 +752,7 @@ func tick(f: CarModel, racers: Array) -> void:
 		if c.state == TrafficCar.State.WRECK: _wreck_tick(c, dt)
 		else: _drive(c, dt)
 	_window(dt)
+	engine_tick(dt)
 	player_flash = false
 	var us := Time.get_ticks_usec() - t0
 	usec = lerpf(usec, float(us), 0.05) if usec > 0.0 else float(us)
@@ -1601,6 +1642,7 @@ func make_wreck(c: TrafficCar, why := "") -> void:
 	if c.state == TrafficCar.State.PASS: c.pass_tgt = null
 	c.state = TrafficCar.State.WRECK
 	c.hazard = true; c.indicator = 0; c.brake = false; c.horn_t = 0.0; c.lane_to = -1
+	_engine_release(c)                       # a wreck is silent
 	c.wreck_t = 0.0; c.frozen = false; c.rest_ticks = 0
 	c.shaken_t = 0.0; c.slide = 0.0; c.yaw_off = 0.0; c.yaw_w = 0.0
 	if not s.crashed:
@@ -1771,6 +1813,7 @@ func place(k_acc: float) -> void:
 		c.node.position = Vector3(rp.x, s.render_height(), rp.y)
 		c.node.basis = s.render_basis(s.render_heading())
 	_horns()
+	_engines()
 
 func _horns() -> void:
 	if DisplayServer.get_name() == "headless": return
@@ -1820,7 +1863,148 @@ func _horns() -> void:
 
 ## The game's pause (main.gd set_paused): every honk held where it is, resumed on `on` = false.
 func set_paused(on: bool) -> void:
+	_held = on
 	for p: AudioStreamPlayer3D in _voices: p.stream_paused = on
+	for p: AudioStreamPlayer3D in _eng_players: p.stream_paused = on
+
+# --- engine sound (ENGINE_*; docs/TRAFFIC.md "Engine sound") ---
+
+## The engine voices' cars anew for a listener at `ear` (world): the ENGINE_VOICES nearest driving cars within
+## ENGINE_RANGE (a car that has a voice counts ENGINE_KEEP m nearer, so two cars at about the same distance do not swap
+## it back and forth). A car that drops out loses its voice; a new one gets a free voice and its gear from its speed.
+## Allocates nothing (fixed-size lists). Runs headless too (the checks); the voices themselves are _engines()'.
+## Returns how many cars have a voice.
+func engine_pick(ear: Vector3) -> int:
+	_pick_c.fill(null); _pick_d.fill(INF)
+	var last := ENGINE_VOICES - 1
+	for c: TrafficCar in cars:
+		if c.state == TrafficCar.State.WRECK or (draw and c.node == null): continue
+		var dd := _engine_pos(c).distance_to(ear)
+		if dd >= ENGINE_RANGE: continue
+		var sc := dd - (ENGINE_KEEP if c.eng_voice >= 0 else 0.0)
+		if sc >= _pick_d[last]: continue
+		var k := last
+		while k > 0 and _pick_d[k - 1] > sc:
+			_pick_d[k] = _pick_d[k - 1]; _pick_c[k] = _pick_c[k - 1]; k -= 1
+		_pick_d[k] = sc; _pick_c[k] = c
+	for k in ENGINE_VOICES:
+		var o: TrafficCar = eng_car[k]
+		if o != null and not _pick_c.has(o): _engine_release(o)
+	var n := 0
+	for c: TrafficCar in _pick_c:
+		if c == null: continue
+		n += 1
+		if c.eng_voice >= 0: continue
+		var k := eng_car.find(null)
+		if k < 0: continue
+		eng_car[k] = c; c.eng_voice = k
+		c.eng_gear = engine_gear(c.v); c.eng_rpm = engine_rpm(c.v, c.eng_gear); c.eng_load = 0.5
+	return n
+
+## One tick of the voiced cars' virtual drivetrain: gear (engine_shift), rpm eased towards the gear's at ENGINE_RPM_RATE,
+## load (0 braking, 0.5 cruising, 1 accelerating: from its acceleration) eased at ENGINE_LOAD_RATE.
+func engine_tick(dt: float) -> void:
+	for c: TrafficCar in eng_car:
+		if c == null: continue
+		c.eng_gear = engine_shift(c.v, c.eng_gear)
+		c.eng_rpm = move_toward(c.eng_rpm, engine_rpm(c.v, c.eng_gear), ENGINE_RPM_RATE * dt)
+		c.eng_load = move_toward(c.eng_load, clampf(0.5 + 0.5 * c.acc / ENGINE_LOAD_ACC, 0.0, 1.0), ENGINE_LOAD_RATE * dt)
+
+## Its engine voice freed (out of range, a wreck, out of the window, despawned).
+func _engine_release(c: TrafficCar) -> void:
+	var k := c.eng_voice
+	if k < 0: return
+	c.eng_voice = -1
+	if eng_car[k] == c: eng_car[k] = null
+	if k < _eng_players.size(): (_eng_players[k] as AudioStreamPlayer3D).stop()
+
+## Where a car is (world): its drawn model, else (headless checks) its shell's drawn place.
+func _engine_pos(c: TrafficCar) -> Vector3:
+	if c.node != null and c.node.is_inside_tree(): return c.node.global_position
+	var rp := c.shell.render_pos()
+	return Vector3(rp.x, c.shell.render_height(), rp.y)
+
+## The virtual gear at speed `v` (m/s) without a history: the lowest whose rpm is not above ENGINE_UP_RPM.
+static func engine_gear(v: float) -> int:
+	for g in ENGINE_GEARS.size():
+		if v * float(ENGINE_GEARS[g]) <= ENGINE_UP_RPM: return g
+	return ENGINE_GEARS.size() - 1
+
+## The gear after gear `g` at speed `v`: up above ENGINE_UP_RPM, down below ENGINE_DOWN_RPM (ENGINE_UP_RPM x the next
+## gear's / this gear's ENGINE_GEARS value must stay above ENGINE_DOWN_RPM, else it hunts between two gears).
+static func engine_shift(v: float, g: int) -> int:
+	var rpm := v * float(ENGINE_GEARS[g])
+	if g < ENGINE_GEARS.size() - 1 and rpm > ENGINE_UP_RPM: return g + 1
+	if g > 0 and rpm < ENGINE_DOWN_RPM: return g - 1
+	return g
+
+## The rpm in gear `g` at speed `v` (m/s): idle at least, ENGINE_MAX_RPM at most.
+static func engine_rpm(v: float, g: int) -> float:
+	return clampf(v * float(ENGINE_GEARS[g]), ENGINE_IDLE_RPM, ENGINE_MAX_RPM)
+
+## The voice's rate at `rpm` for model `mdl` (ENGINE_RATE_IDLE ... ENGINE_RATE_UP x its group's ENGINE_PITCH_*).
+static func engine_rate(rpm: float, mdl: String) -> float:
+	var r := lerpf(ENGINE_RATE_IDLE, ENGINE_RATE_UP, (rpm - ENGINE_IDLE_RPM) / (ENGINE_UP_RPM - ENGINE_IDLE_RPM))
+	return r * (ENGINE_PITCH_VIPER if ENGINE_VIPER_MODELS.has(mdl) else ENGINE_PITCH_VETTE)
+
+## The engine bank of model `mdl`.
+static func engine_bank(mdl: String) -> String:
+	return ENGINE_BANK_VIPER if ENGINE_VIPER_MODELS.has(mdl) else ENGINE_BANK_VETTE
+
+## The voice's level before the distance law (dB): ENGINE_DB, the rpm term (ENGINE_IDLE_DB at idle) and the load term.
+static func engine_db(rpm: float, load: float) -> float:
+	var f := clampf((rpm - ENGINE_IDLE_RPM) / (ENGINE_UP_RPM - ENGINE_IDLE_RPM), 0.0, 1.0)
+	return ENGINE_DB + (1.0 - f) * ENGINE_IDLE_DB + (1.0 - load) * ENGINE_COAST_DB
+
+## Per drawn frame: the engine voices (not headless, not while the game is paused). One AudioStreamPlayer3D per voice
+## on the Opponent Engine bus (its slider and the cabin filter), the opponents' distance law and high shelf (CarSound),
+## Doppler like the horns.
+func _engines() -> void:
+	if DisplayServer.get_name() == "headless" or _held: return
+	if not _eng_loaded:
+		_eng_loaded = true
+		for b: String in [ENGINE_BANK_VIPER, ENGINE_BANK_VETTE]:
+			var sl := {}
+			if SoundLogic.read_bank(b, sl) == "" and sl.has(ENGINE_SLOT): _eng_slots[b] = sl[ENGINE_SLOT]
+	if _eng_slots.is_empty(): return
+	if _eng_players.is_empty():
+		for k in ENGINE_VOICES:
+			var p := AudioStreamPlayer3D.new(); p.bus = SoundBuses.OPPONENT_ENGINE
+			p.attenuation_model = AudioStreamPlayer3D.ATTENUATION_DISABLED     # the law is CarSound.opponent_db
+			p.max_distance = CarSound.OPP_MAX_DISTANCE; p.max_db = CarSound.OPP_MAX_DB
+			p.attenuation_filter_cutoff_hz = CarSound.FILTER_CUTOFF_HZ
+			add_child(p); _eng_players.append(p)
+	var e: Variant = CarSound.ear(self)
+	if e == null: return
+	var ear: Vector3 = e
+	engine_pick(ear)
+	for k in ENGINE_VOICES:
+		var c: TrafficCar = eng_car[k]
+		if c == null: continue
+		var b := engine_bank(c.model)
+		if not _eng_slots.has(b): continue
+		var sl: Dictionary = _eng_slots[b]
+		var m: Dictionary = sl.meta
+		var p: AudioStreamPlayer3D = _eng_players[k]
+		p.global_position = _engine_pos(c) + Vector3.UP * ENGINE_Y
+		if not p.playing or p.stream != sl.stream:
+			p.stream = sl.stream
+			# set anew: resets Godot's velocity tracker, so the jump from the voice's last car is no Doppler sweep
+			p.doppler_tracking = AudioStreamPlayer3D.DOPPLER_TRACKING_IDLE_STEP if CarSound.DOPPLER \
+					else AudioStreamPlayer3D.DOPPLER_TRACKING_DISABLED
+			# a random place in the loop: two cars of a group never play in phase
+			p.play(randf() * float(m.get("samples", 0)) / float(m.get("rate", 16000)))
+		p.pitch_scale = engine_rate(c.eng_rpm, c.model) * SoundLogic.pitch_scale(64, int(m.get("pitch_range", 0)),
+				float(m.get("detune", 0)))
+		var d := p.global_position.distance_to(ear)
+		var fade := clampf((ENGINE_RANGE - d) / ENGINE_FADE, 0.0, 1.0)
+		var ldb := linear_to_db(float(m.get("volume", 127)) / 127.0) + engine_db(c.eng_rpm, c.eng_load)
+		p.volume_db = maxf(CarSound.opponent_db(ldb, d) + CarSound.view_db + CarSound.field_db
+				+ linear_to_db(maxf(fade, 1e-4)), -80.0)
+		# the high shelf by distance alone, as CarSound._out
+		var g := CarSound.opponent_distance_gain(d)
+		var mm := minf(1.0, db_to_linear(p.volume_db) * maxf(0.0, 1.0 - d / p.max_distance))
+		p.attenuation_filter_db = clampf(CarSound.OPP_FILTER_DB * (1.0 - g) / (1.0 - mm), -80.0, 0.0) if mm < 0.9999 else 0.0
 
 ## Debug map entries (debug_map.gd kind "traffic").
 func map_entries() -> Array:

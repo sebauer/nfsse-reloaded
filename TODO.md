@@ -171,8 +171,9 @@ static reading, not checked by emulation or in the game.
   Open:
   - the road's ends: a car leaves there even in view (rare; docs/TRAFFIC.md "Open");
   - stage 3: lights (head / tail / brake lights, indicators, hazard lights, headlight flash: the state is kept in
-    `TrafficCar`), 3D wheels (rolling; today CarMesh's static tyres), engine sound (the Supra bank OSUPMB lower-pitched
-    and quieter, owner's choice), material maps for the traffic models;
+    `TrafficCar`), 3D wheels (rolling; today CarMesh's static tyres), material maps for the traffic models; engine
+    sound DONE 2026-12-14 (Corvette bank OZR1MB, the Viper's OVIPMB lower for the pickup and the green camper van, a
+    virtual gearbox, the 4 nearest cars within 60 m; docs/TRAFFIC.md "Engine sound"), to be tuned by ear;
   - stage 4: speed limits from the speed-limit sign props (overwrite `Traffic.limit`, `rebuild_limits()`);
   - option (owner 2026-12-14: not now, the curve speed is enough): lower the traffic's speed also before narrow
     sections and where the sight is short (crests, blind bends), our own design; the TRI records' byte 2 (the original's
@@ -571,7 +572,7 @@ static reading, not checked by emulation or in the game.
   has its own set (2026-12-11); main's 5e7c3de distance tuning ("carry further with distance", made for the old
   `opponent_sound.gd`) carried over to the opponents' voices (2026-12-11, docs/SOUND.md "Opponents' distance law").
   Open: tune by ear in the game (docs/SOUND.md section 6, the Opponent sliders); traffic: its horns play since
-  2026-12-13 (since 2026-12-14 the game's: collision bank slot 63, pitch by model, docs/TRAFFIC.md), its engines in stage 3 (OSUPMB lower-pitched and quieter).
+  2026-12-13 (since 2026-12-14 the game's: collision bank slot 63, pitch by model, docs/TRAFFIC.md), its engines since 2026-12-14 (stage 3: the Corvette's / Viper's O<car>MB loop, docs/TRAFFIC.md "Engine sound"; tune by ear).
 - [ ] Sound of the bonus car TRAFC is rendered very oddly (the author, 2026-12-04; the bonus car, NOT the traffic vehicles): check how its engine sound is played (BNK/bank, pitch, volume, rpm mapping, slots/voices) against the EXE and the other cars, and fix.
 - [x] AL3: the sound for driving through the snow at the roadside is missing (the author, 2026-12-07). Cause: the AL3
   branch of `0x3f364` never writes the traction flag of surface entry 2 (all snow nodes use it); the table is BSS, so
