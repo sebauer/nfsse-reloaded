@@ -1357,6 +1357,8 @@ Godot --write-movie clips/dusttr1.avi --fixed-fps 60 --path . -- --track=TR1 --n
 Godot --write-movie clips/dusttrail.avi --fixed-fps 60 --path . -- --track=TR1 --nopanel --nodebug --seg=250 --speed=130 --shotgo=1 --steer=-0.4 --steerticks=10 --clip=660 --trailcam=0.5
 Godot --write-movie clips/snow.avi    --fixed-fps 60 --path . -- --track=AL3 --nopanel --nodebug --seg=36 --speed=100 --steer=-0.5 --steerticks=10 --clip=330
 Godot --write-movie clips/field.avi   --fixed-fps 60 --path . -- --track=AL1 --nopanel --nodebug --field --race --launch=150 --clip=650
+Godot --write-movie clips/al1_roll.avi --fixed-fps 60 --path . -- --track=AL1 --nopanel --nodebug --seg=300 --speed=70 --steerseq=-0.6:12,0.6:12,0:50,0.6:12,-0.6:12 --clip=420 --trailcam=0.6 --trailup=3
+Godot --write-movie clips/al3_roll.avi --fixed-fps 60 --path . -- --track=AL3 --nopanel --nodebug --seg=300 --speed=55 --steerseq=-1:5,0:4,1:4,0:30,1:10,0:5,-1:6 --clip=450 --trailcam=0.6 --trailup=3
 ffmpeg -i clips/burnout.avi -an -vf "scale=1280:720:in_range=pc:out_range=tv,format=yuv420p" -c:v libx264 -crf 23 clips/burnout.mp4
 ```
 
@@ -1367,7 +1369,10 @@ MP4 comes out as yuvj420p. `field`: the whole field's race start from the back o
 at drawn frame n without a picture; `--launch=<tick>` starts in N at full throttle and shifts up at that physics tick
 (30 = from about 6000 rpm: 3.3 s of wheelspin with the Viper; without `--seg` the player starts on his grid place
 and drives straight on); `--handbrake=<tick>` holds the handbrake up to that
-tick; `--steerticks=<tick>` steers only up to that tick; `--trailcam=<s>` puts the camera where the far chase camera (mode 3) of a car following the player's
+tick; `--steerticks=<tick>` steers only up to that tick; `--steerseq=<v>:<n>,...` holds steering v for n physics
+ticks each in turn, then straight on (keys: |v| ≥ 0.5 steers; onto the shoulder and back without a slide, the rolling
+track clips `al1_roll` / `al3_roll`); `--trailup=<m>` raises the `--trailcam` camera by m and tilts it down at the
+ground 12 m ahead (the tracks seen from above); `--trailcam=<s>` puts the camera where the far chase camera (mode 3) of a car following the player's
 drawn path s seconds later would be (the dust cloud seen from behind, as when following an opponent on the shoulder;
 the AI keeps opponents on the road, so the player's own cloud stands in for theirs); `--fxlog` prints the player's sources (incl. the friction
 power, tyre heat and grip limits per axle) and emitted puffs every 10 frames (also headless, for numeric checks). The
@@ -1467,9 +1472,10 @@ Not done: sparks on wall contact (TODO.md), a volumetric layer for dense clouds 
 ## Skid marks
 
 Reloaded drawing (`skid_marks.gd`, `SkidMarks`, one node in main.gd shared by the player and every opponent). Only
-the **condition** is the game's: a wheel pair marks while `CarModel.skid_f` / `skid_r` hold (`0x671dc`: slide amount
-`+0x405` / `+0x409` ≥ 60 with axle flag 1 or 2). Everything else is ours; nothing is taken from the game files (no EA
-texture, the rubber pattern is procedural).
+the **skid condition** is the game's: a wheel pair skids while `CarModel.skid_f` / `skid_r` hold (`0x671dc`: slide
+amount `+0x405` / `+0x409` ≥ 60 with axle flag 1 or 2). Everything else is ours; nothing is taken from the game files
+(no EA texture, the rubber pattern is procedural). A wheel marks while it skids, **or** while it rolls on loose ground,
+**or** while it still carries dirt / slush onto asphalt (Rolling tracks below).
 
 - **Strips:** per car and wheel (`main.gd SKID_KEY`, `Opponent.skid_key` + wheel key) one continuous strip from the
   contact patch (wheel centre moved inboard by half the tyre width, on the drawn, interpolated body), so it ends
@@ -1502,6 +1508,27 @@ texture, the rubber pattern is procedural).
 - **Breaks:** a wheel moving more than `PIECE_MAX` in one frame (reset, teleport) starts a new strip; `end(car)` (a
   car's reset, restart, new body, removal) ends that car's strips and keeps the marks; `set_road()` (a new track)
   clears everything. A strip tapers in over its first and out over its last segment.
+- **Rolling tracks** (Reloaded, 2026-12-14; the owner: on loose ground every wheel leaves a track, not only a sliding
+  one): per wheel, the condition is skidding (the game's) **or** loose ground under the contact point (the look's
+  ground, see Surfaces: dirt or snow, the same decision incl. `VERGE_TRACKS` and the fallbacks) beyond the verge lines
+  (`ROLL_WITHIN_VERGE` false: TR5's whole road texture is dirt by its colour, rolling tracks would cover the road; all
+  other tracks have no loose ground within the verge lines) **or** asphalt while the wheel's Carry still runs its
+  transition to asphalt (the dirt / slush the tyre picked up, see Transitions). Rolling tracks are weaker than skid
+  marks: opacity factor `ROLL_INTENSITY` (0.5; skid marks 0.6 … 1) × a gentle speed factor (`ROLL_SLOW` 0.6 at a
+  standstill up to 1 at `ROLL_SPEED_REF` 20 m/s, smoothstep; the speed from the drawn body's move between calls, so
+  the call sites are unchanged), width `ROLL_WIDTH` × tyre width (0.85; skid marks 0.75 … 1), the rut shading
+  (wall tilt, darker bottom) × `ROLL_RUT` (0.5), and no rubber on flat ground (in a rut the rubber look is grime and
+  stays). Per vertex the slide share (`CUSTOM0.w`: 1 skidding, 0 rolling) is smoothed per strip over `ROLL_BLEND_S`
+  (0.15 s), so a rolling track blends into a skid mark and back in one strip (opacity, width, rut, rubber).
+  Back on asphalt without a slide the strip goes on only as the carried trace (the dirt / slush look weights fading
+  over the pair's carry length: dirt 3 m, snow 1.5 m) and ends there with the usual taper; rolling on asphalt
+  otherwise leaves nothing. A rolling track commits a point every `ROLL_SEG_LEN` (1 m; skid marks `SEG_LEN`; the
+  other points, bends, terrain and blends, as for skid marks), so it costs fewer segments. Non-sliding wheels are
+  probed every frame now (only within the verge with nothing carried a quick surface test and no terrain lookup:
+  0.15 ms per frame for 8 cars rolling on the asphalt); a non-marking wheel's Carry follows the ground it is on.
+  Seen in the clips of 2026-12-14 (AL1 gravel, AL3 snow, a raised follower camera): thin brownish lines in the gravel,
+  grey-bluish pressed lines in the snow, clearly fainter than skid marks; the dust trace on the asphalt is short and
+  pale.
 - **Intensity and width:** from the slide amount, `k = (slide − SLIDE_MIN) / (SLIDE_FULL − SLIDE_MIN)` clamped to
   0 ... 1, smoothed per strip over `INTENSITY_SMOOTH_S`; opacity × `lerp(INTENSITY_MIN, 1, k)`, width = tyre width ×
   `lerp(WIDTH_MIN, 1, k)`.
@@ -1537,8 +1564,9 @@ texture, the rubber pattern is procedural).
   is drawn smoothly; a steady look costs one step per frame as before (no bisection any more). A wheel oscillating
   along an edge does not flicker: every ground change starts from the current weights (no reset, no jump), so a
   brief contact moves the look only a little; the change between neighbouring points stays within the steepest
-  smoothstep slope × `BLEND_SEG` (1.5 / cross-fade × 0.1 m: 0.2 … 0.38; the check on AL1's asphalt ↔ dirt edge: ≤ 0.3). Unmarked distance (rolling, in the air) counts too: a wheel that rolled
-  10 m off the gravel before it slides again leaves no dust. The pairs:
+  smoothstep slope × `BLEND_SEG` (1.5 / cross-fade × 0.1 m: 0.2 … 0.38; the check on AL1's asphalt ↔ dirt edge: ≤ 0.3). Unmarked distance (on the asphalt, in the air) counts too: a wheel that rolled
+  10 m off the gravel before it slides again leaves no dust (with the rolling tracks the wheel marks the carried
+  trace on the way anyway). The pairs:
 
   | from → to | cross-fade | carry share | carry | why |
   |---|---|---|---|---|
@@ -1589,7 +1617,12 @@ texture, the rubber pattern is procedural).
   `FADE_TIME` (smoothstep); old marks stay faintly.
 - **Storage:** a ring of `PAGES` pages (one MeshInstance3D + ArrayMesh each, `PAGE_SEGS` segments, `PAGE_VERTS`
   vertices); new points go into the current page, only pages changed in a frame are rebuilt (deferred, once per
-  frame). Capacity 40 × 512 = 20480 segments of up to 0.5 m (old: 20000 pieces of 0.4 m). When a page is started,
+  frame). Capacity 80 × 512 = 40960 segments of up to 0.5 m (rolling tracks 1 m; old: 20000 pieces of 0.4 m). Raised
+  from 40 pages with the rolling tracks: all 8 cars rolling along AL1's shoulders at 48 m/s add about 1560 segments
+  per second (the ring holds 26 s of that; the player alone about 200 per second, over 3 minutes); more pages, not
+  bigger ones, as a touched page is rebuilt whole. Memory: about 116 KB of CPU arrays per page (1280 vertices × 80
+  bytes + indices), 9.3 MB for 80 pages (4.6 MB before), the GPU buffers of the filled pages about as much; up to 80
+  small draw calls. When a page is started,
   the page `WRAP_AHEAD` places ahead starts fading out over `WRAP_FADE_S` (instance uniform `kill_t0`), so the oldest
   marks fade instead of vanishing. Cost (`verify/skid_marks.gd`, 8 cars × 4 wheels marking): about 0.4 … 0.6 ms per
   frame for draw (with the look lookup) + rebuild (2026-12-13 on the PC: 0.5 … 0.6 ms with the transitions, the
@@ -1612,7 +1645,14 @@ texture, the rubber pattern is procedural).
 | `INTENSITY_MIN` | 0.6 | opacity factor at `SLIDE_MIN` |
 | `WIDTH_MIN` | 0.75 | width factor (× tyre width) at `SLIDE_MIN` |
 | `INTENSITY_SMOOTH_S` | 0.08 s | smoothing of intensity and width per strip |
-| `PAGES` / `PAGE_SEGS` / `PAGE_VERTS` | 40 / 512 / 1280 | ring size |
+| `ROLL_INTENSITY` | 0.5 | opacity factor of a rolling track (loose ground, carried dirt; no slide) at speed |
+| `ROLL_SLOW` / `ROLL_SPEED_REF` | 0.6 / 20 m/s | its share at a standstill, full from this speed (smoothstep) |
+| `ROLL_WIDTH` | 0.85 | width factor of a rolling track (× tyre width) |
+| `ROLL_RUT` | 0.5 | rut shading depth of a rolling track |
+| `ROLL_SEG_LEN` | 1 m | longest committed segment of a rolling track |
+| `ROLL_BLEND_S` | 0.15 s | smoothing of the slide share per strip (rolling ↔ skidding) |
+| `ROLL_WITHIN_VERGE` | false | loose ground within the verge lines (TR5's road) takes rolling tracks too |
+| `PAGES` / `PAGE_SEGS` / `PAGE_VERTS` | 80 / 512 / 1280 | ring size |
 | `WRAP_AHEAD` / `WRAP_FADE_S` | 2 / 2 s | fade-out of the pages next in line for reuse |
 | `PULL_BASE` / `PULL_PER_M` | 0.012 m / 0.0015 | depth pull towards the camera |
 | `NORMAL_LIFT` | 0.008 m | lift along the road normal |
@@ -1636,8 +1676,10 @@ texture, the rubber pattern is procedural).
 | `TrackSurfaces.OVERRIDES` | 24 textures | track → texture → class where the rule is wrong |
 
 Check: `verify/skid_marks.gd --check` (crest, gravel, snow, per wheel, transitions, oscillation, terrain, TR3 verge
-lines, breaks, ring wrap;
+lines, rolling tracks, breaks, ring wrap;
 see verify/README.md). Open: tuning by
 eye in a race, at night and with the full field; the look of gravel marks was not checked on screen (assertions only);
 a skid condition that drops for a single tick splits a strip (a short tapered gap); the car's shadow on the marks
-was not looked at.
+was not looked at. Rolling tracks: not seen in a race with the full field (AI cars rarely leave the road); whether
+TR5's road should take them (`ROLL_WITHIN_VERGE`); the short dust trace on the asphalt is pale (`DUST_ALPHA` ×
+`ROLL_INTENSITY` × the carry share).

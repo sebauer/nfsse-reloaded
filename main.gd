@@ -39,6 +39,8 @@ var shot_released := -1      # the frame of that release
 var shot_launch := -1       # --launch=<n>: start in N at full throttle (with --seg there, else on the grid), shift up
                             # at physics tick n (a burnout from the revs: wheelspin, smoke_source.gd)
 var shot_steer_ticks := -1  # --steerticks=<n>: with --seg and --steer, steer only up to physics tick n, then straight on
+var shot_steer_seq: Array = []   # --steerseq=<v>:<n>,<v>:<n>,...: with --seg, steering v held for n physics ticks each
+                            # in turn, then straight on (overrides --steer; clips of a car leaving the road and coming back)
 var shot_handbrake := -1    # --handbrake=<n>: with --seg, hold the handbrake up to physics tick n
 var shot_clip := -1         # --clip=<n>: a scripted run as --shot (with --seg ...) that quits at drawn frame n, no picture
                             # unless --shot is given too (video: --write-movie <file>.avi --fixed-fps 60; docs/GRAPHICS.md)
@@ -51,6 +53,8 @@ var trail_cam := 0.0          # --trailcam=<s>: the camera of a car following th
                             # chase view: the player's drawn pose of then, GAME_CAMS mode 3 offset; clips of the dust
                             # cloud seen from behind, as when following an opponent; docs/GRAPHICS.md "Dust clouds")
 var trail_hist: Array = []   # [body transform] per drawn frame for --trailcam
+var trail_up := 0.0          # --trailup=<m>: with --trailcam, the camera this much higher, looking down at the ground
+                            # 12 m ahead of the follower's pose (clips of the skid marks / rolling tracks)
 var shot_go := 0             # --shotgo=<n>: with --seg and --shot, brake until drawn frame n, then full throttle straight on (race screenshots)
 var shot_pause := -1         # --pauseat=<n>: with --shot / --clip, pause (P) at drawn frame n (screenshots, checks)
 var paused := false          # the game's pause (P / pad Start, set_paused)
@@ -207,7 +211,8 @@ const HORIZON_MIRROR := {"CL3/T": true, "TR1/T": true, "TR2/T": true, "TR6/T": t
 const HORIZON_MIRROR_MODES := ["auto", "on", "off"]
 
 
-## Skid marks (Reloaded drawing; the condition is the game's, 0x671dc): skid_marks.gd (SkidMarks), one ring buffer
+## Skid marks (Reloaded drawing; the skid condition is the game's, 0x671dc, plus rolling tracks on loose ground):
+## skid_marks.gd (SkidMarks), one ring buffer
 ## for every car; the player's live strips under this key (the opponents': Opponent.skid_key).
 const SKID_KEY := "player"
 
@@ -411,8 +416,11 @@ func _ready() -> void:
 		if a.begins_with("--shotgo="): shot_go = int(a.substr(9))
 		if a.begins_with("--pauseat="): shot_pause = int(a.substr(10))
 		if a.begins_with("--trailcam="): trail_cam = float(a.substr(11))
+		if a.begins_with("--trailup="): trail_up = float(a.substr(10))
 		if a.begins_with("--clip="): shot_clip = int(a.substr(7)); shot_frames = 0; car.start_in_gear = true; car.reset()
 		if a.begins_with("--steerticks="): shot_steer_ticks = int(a.substr(13))
+		if a.begins_with("--steerseq="):
+			for e in a.substr(11).split(","): shot_steer_seq.append(Vector2(float(e.get_slice(":", 0)), float(e.get_slice(":", 1))))
 		if a.begins_with("--handbrake="): shot_handbrake = int(a.substr(12))
 		if a.begins_with("--launch="): shot_launch = int(a.substr(9))
 		if a.begins_with("--pan="): pan_slider.value = float(a.substr(6))   # camera pan in degrees
@@ -2025,6 +2033,12 @@ func _input_axis() -> Array:
 		if shot_brake and shot_released < 0: brk = 1.0
 		if shot_launch >= 0: thr = 1.0; brk = 0.0
 		if shot_steer_ticks >= 0 and car.race_tick > shot_steer_ticks: st = 0.0
+		if not shot_steer_seq.is_empty():
+			st = 0.0
+			var t0 := 0.0
+			for e: Vector2 in shot_steer_seq:
+				if car.race_tick >= t0 and car.race_tick < t0 + e.y: st = e.x; break
+				t0 += e.y
 	elif shot_frames >= 0:   # scripted run for the screenshot: accelerate, then turn
 		thr = 1.0; st = 0.6 if shot_frames > 240 and shot_launch < 0 else 0.0; steer_pad = false; pedal_pad = false
 	car.steer_analog = steer_pad; car.pedal_analog = pedal_pad
@@ -2400,8 +2414,8 @@ func _trail_camera(dt: float) -> void:
 	var t: Transform3D = trail_hist[0]
 	var f := t.basis.z; f.y = 0.0; f = f.normalized()
 	var off: Vector3 = GAME_CAMS[3][1]
-	cam.position = t.origin + f * off.z + Vector3(0, off.y, 0)
-	cam.basis = Basis.looking_at(f, Vector3.UP)
+	cam.position = t.origin + f * off.z + Vector3(0, off.y + trail_up, 0)
+	cam.basis = Basis.looking_at(f if trail_up <= 0.0 else t.origin + f * 12.0 - cam.position, Vector3.UP)
 
 ## Camera of the selected view: the game's modes 0 ... 3 as read from the EXE (0x136b0; see the consts at the
 ## top and toolkit/docs/EXE.md "Camera" / "Cockpit view"), or the old Reloaded camera. Also what goes with the view:

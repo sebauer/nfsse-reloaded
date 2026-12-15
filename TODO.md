@@ -789,12 +789,18 @@ static reading, not checked by emulation or in the game.
   the road surface past the verge, a point where the terrain bends; they sank into AL3's rising snow and cut off into
   TR3's shoulder), the air check against the same ground; TR3 takes the road edge from the verge lines (its grey gravel
   shoulders counted as asphalt by colour), `SkidMarks.VERGE_TRACKS`.
-- [ ] Dirt marks whenever a wheel drives through dirt (the owner, 2026-12-13): today gravel / dirt marks are only drawn
+- [x] Dirt marks whenever a wheel drives through dirt (the owner, 2026-12-13): today gravel / dirt marks are only drawn
   under the game's skid condition; in reality every wheel rolling through dirt leaves a track, and carries the dirt
   onto the road when it comes back (the dust carry-over of the skid marks, `DIRT_TO_ASPHALT`). Caveat (the owner): the
   look must follow what is visibly there, not the physics surface: TR1's edge is gravel by the physics but looks like
   asphalt (a dirty road edge), so dirt tracks would be wrong there (use the visible class, `TrackSurfaces`, and the
   `VERGE_TRACKS` rule where the textures do not tell).
+  Done 2026-12-14 (branch skid-loose; docs/GRAPHICS.md "Skid marks", Rolling tracks): a wheel marks while it skids,
+  rolls on loose ground beyond the verge lines (the visible class, `VERGE_TRACKS`) or still carries dirt / slush onto
+  the asphalt (the Carry, faded over the pair's carry length, then the strip ends); rolling tracks weaker (opacity
+  0.5 × speed factor, 85 % width, half the rut, no rubber), blending into skid marks per strip; ring 40 → 80 pages.
+  Open: the owner's look in a race (full field, night), TR5's dirt-coloured road (`ROLL_WITHIN_VERGE`), the pale
+  dust trace on the asphalt.
 
 - [ ] Wrong shadows of upright sprites (the author, 2026-12-07): sign boards over the road (frequent on CY, motorway
   signs) cast strange shadows, as seemingly all upright sprites do; the shadows of the overpass guard rails lie on the
