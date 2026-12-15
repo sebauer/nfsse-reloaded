@@ -60,7 +60,7 @@ Details on what is original behaviour and what is added: [docs/GRAPHICS.md](docs
 | Views and HUD | All four views, crash camera and HUD are ported. HUD information and HUD modes (F8) still incomplete until all race modes are implemented. |
 | Opponents | Up to seven AI opponents (duel: one; single race: the other seven cars) with fully rewritten, modern AI implemented. ([docs/AI_DRIVER.md](docs/AI_DRIVER.md)) |
 | Controls | Keyboard and controller support (currently only tested with gamepads) including adjustable rumble (hits, landings, crashes, shifts, tire slip, gravel); no force feedback yet |
-| Traffic | Own road traffic on the open roads (densities for your direction and oncoming in the race setup and the panel, 0 = off). Duels with traffic drive well; in full races the AI still needs fine tuning around traffic cars. Its lights, indicators, wheels and engine sound and sign-based speed limits come later ([docs/TRAFFIC.md](docs/TRAFFIC.md)) |
+| Traffic | Own road traffic on the open roads (densities for your direction and oncoming in the race setup and the panel, 0 = off; the race setup can switch it off). Duels with traffic drive well; in full races the AI still needs fine tuning around traffic cars. Its lights, indicators, wheels and engine sound and sign-based speed limits come later ([docs/TRAFFIC.md](docs/TRAFFIC.md)) |
 | Missing | Police, menu screens (results and records screens included) and the tournament (a minimal "Configure Race…" popup exists) |
 
 ## Known issues

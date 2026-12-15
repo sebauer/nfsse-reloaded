@@ -6,7 +6,8 @@
 ## switches the race simulation off and removes the opponent (free driving). Laps (circuits only: the TR tracks; the race's
 ## standings, race_order.gd; also --laps=<n>): RaceOrder.LAPS_OPTIONS, default RaceOrder.LAPS_DEFAULT. Positions and the
 ## results table follow from the race (hud.gd, results.gd). Traffic: cars per km in the player's direction and oncoming
-## on the open roads (traffic.gd, main.set_traffic; both 0 = off), for every mode.
+## on the open roads (traffic.gd, main.set_traffic; both 0 = off), for every mode; the "Road traffic" checkbox off gives
+## both 0 and keeps the sliders' values for switching it on again.
 ## Every control has focus_mode NONE like the panel's, so no key stays captured after the popup closes.
 class_name RaceSetup
 extends PopupPanel
@@ -25,6 +26,7 @@ var strength_slider: HSlider
 var strength_label: Label
 var rubber_check: CheckBox         # the opponent's rubber band (default on)
 var defend_check: CheckBox         # the opponent closes the door against an attack (AiTactics.defend, default on; not used yet)
+var traffic_check: CheckBox        # road traffic on / off (off: both densities 0)
 var traffic_slider: HSlider        # road traffic, cars per km in the player's direction (main.set_traffic)
 var traffic_label: Label
 var traffic_onc_slider: HSlider    # ... oncoming
@@ -68,6 +70,11 @@ func _init(main_: Node) -> void:
 	defend_check.button_pressed = AiTactics.DEFEND_DEFAULT
 	defend_check.tooltip_text = "When a car behind attacks (pulls out from behind it, or closes fast before a corner) the opponent closes that door once (AiTactics.defend). Not in the rebuilt tactics yet: no effect for now"
 	box.add_child(defend_check)
+	traffic_check = CheckBox.new(); traffic_check.text = "Road traffic"; traffic_check.focus_mode = Control.FOCUS_NONE
+	traffic_check.button_pressed = true
+	traffic_check.tooltip_text = "Road traffic on the open roads (AL, CL, CY); off: none, the densities below are kept"
+	traffic_check.toggled.connect(func(_on: bool) -> void: _update_enabled())
+	box.add_child(traffic_check)
 	for k in 2:
 		var l := _row_label(box, "")
 		var sl := HSlider.new(); sl.focus_mode = Control.FOCUS_NONE
@@ -131,9 +138,12 @@ func open() -> void:
 	strength_slider.value_changed.emit(strength_slider.value)
 	rubber_check.button_pressed = opp.rubber if opp != null else main.rubber_band
 	defend_check.button_pressed = opp.defend if opp != null else main.defend
-	traffic_slider.value = main.traffic_own
+	traffic_check.button_pressed = main.traffic_own > 0.0 or main.traffic_onc > 0.0
+	if traffic_check.button_pressed:
+		traffic_slider.value = main.traffic_own; traffic_onc_slider.value = main.traffic_onc
+	elif traffic_slider.value <= 0.0 and traffic_onc_slider.value <= 0.0:   # off: the last on-values stay, else the defaults
+		traffic_slider.value = Traffic.DENSITY_OWN_DEFAULT; traffic_onc_slider.value = Traffic.DENSITY_ONC_DEFAULT
 	traffic_slider.value_changed.emit(traffic_slider.value)
-	traffic_onc_slider.value = main.traffic_onc
 	traffic_onc_slider.value_changed.emit(traffic_onc_slider.value)
 	_update_enabled()
 	size = Vector2i.ZERO; popup_centered()      # the contents' size, centred
@@ -155,6 +165,9 @@ func _update_enabled() -> void:
 	defend_check.disabled = not ai
 	laps_select.disabled = not is_circuit(track_select.selected)
 	strength_label.modulate.a = 1.0 if ai else 0.5
+	var tr := traffic_check.button_pressed
+	traffic_slider.editable = tr; traffic_onc_slider.editable = tr
+	traffic_label.modulate.a = 1.0 if tr else 0.5; traffic_onc_label.modulate.a = traffic_label.modulate.a
 
 func _selection() -> Dictionary:
 	var oi := opp_select.selected
@@ -162,7 +175,8 @@ func _selection() -> Dictionary:
 		"car": car_select.selected, "opponent": main.car_files[oi].get_basename() if mode_select.selected == 1 and oi >= 0 else "",
 		"field": mode_select.selected == 2, "laps": RaceOrder.LAPS_OPTIONS[maxi(laps_select.selected, 0)],
 		"strength": strength_slider.value, "rubber": rubber_check.button_pressed, "defend": defend_check.button_pressed,
-		"traffic_own": traffic_slider.value, "traffic_oncoming": traffic_onc_slider.value}
+		"traffic_own": traffic_slider.value if traffic_check.button_pressed else 0.0,
+		"traffic_oncoming": traffic_onc_slider.value if traffic_check.button_pressed else 0.0}
 
 ## Starts a race: `sel` = {track: index into main's track list (0 = test ground), variant: "" | "T" | "R", car: index
 ## into main.car_files, opponent: car id ("" = time trial), field: a single race (true: the 7 cars other than the
