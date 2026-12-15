@@ -182,6 +182,12 @@ static reading, not checked by emulation or in the game.
     sections and where the sight is short (crests, blind bends), our own design; the TRI records' byte 2 (the original's
     per-chunk traffic cruise speed, toolkit docs/FORMATS.md) as a comparison, not as the target; the
     posted limit stays the base;
+  - light cones, fine tuning of their range of sight (owner 2026-12-15), traffic and opponents together: from how far
+    the beams on the road, the fog cones, the beam shadows and the red rear light show and how they fade in. Today:
+    traffic the 20 nearest cars (`TrafficLights.BEAM_CARS`, 6 before: the owner saw beams pop up right in front of
+    him), out by 130 ... 160 m (`BEAM_DIST`; at the default density rarely more than 6 cars are that near, so this
+    distance is the likelier cause), rear light 60 ... 80 m (`REAR_DIST`, 8 cars); opponents' beams without any limit;
+    fog cones of both 60 ... 90 m (`CarLights.BEAM_LOD`), shadows up to 60 m (`OTHER_SHADOW_DIST`);
   - police (own design);
   - racers in traffic: measured and reworked 2026-12-13 (docs/AI_RACECRAFT_DESIGN.md 14, stage B2a built: no braking
     for traffic, gaps taken flat out, parked racers off the tarmac; `verify/ai_traffic.gd`). Open: stage B2b (the

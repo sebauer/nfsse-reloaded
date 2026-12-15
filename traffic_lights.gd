@@ -10,7 +10,7 @@
 ## Drawn per car: the painted lamps glow (CarMesh.use_lamp_map: texel rects of lights/cars.json "traffic", the states as
 ## instance uniforms, so the cars of a model keep sharing their materials), a glare quad per headlamp (CarLights'
 ## GLARE_SHADER, the racers' values) and a smaller amber one per lit indicator lamp. All cars, at any distance.
-## Light on the road costs, so it comes from two small pools: BEAM_CARS pairs of the racers' headlight beams (with their
+## Light on the road costs, so it comes from two pools: BEAM_CARS pairs of the racers' headlight beams (with their
 ## fog cones; shadows only for the SHADOW_CARS nearest, within CarLights.OTHER_SHADOW_DIST of the camera) and REAR_CARS
 ## red lights behind the car (tail / brake), each given to the cars nearest to the camera and faded over SLOT_FADE when
 ## a car gets or loses one. These beams light the road and the scenery, not other cars: in a queue every car's beams
@@ -18,7 +18,7 @@
 class_name TrafficLights
 extends Node3D
 
-const BEAM_CARS := 6               # cars with real headlight beams at once (2 spots each); 0 = none: lamps and glare only
+const BEAM_CARS := 20              # cars with real headlight beams at once (2 spots each); 0 = none: lamps and glare only
 const SHADOW_CARS := 2             # ... of them with shadows in their beams (2 spot shadow maps each)
 const REAR_CARS := 8               # cars with the red tail / brake light on the road at once (1 small spot each)
 const BEAM_DIST := Vector2(130.0, 160.0)   # m from the camera: the beams fade out between these

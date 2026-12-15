@@ -213,7 +213,7 @@ knob and the budget: docs/LIGHTING.md 1.8 "Traffic" and 2.6.
 - **Indicators** blink from lit at the moment the signal starts, 1.5 Hz ± 8 % per car; `hazard` blinks both sides and goes
   before `indicator`. A wreck keeps its hazard lights on, its headlights stay as they were.
 - **Headlight flash**: lenses and glare at `FLASH_GLARE`, by day too.
-- Every drawn car has the glowing lamps and their glare at any distance; only the nearest ones light the road (6 cars
+- Every drawn car has the glowing lamps and their glare at any distance; only the nearest ones light the road (20 cars
   with headlight beams, 2 of them with shadows, 8 with the red light behind the car).
 - **Lamp places:** `lights/cars.json` `"traffic"`, texel rects per model (docs/LIGHTING.md 1.8). Models without a painted
   rear indicator use a part of the rear lamp (the entry's `note`).

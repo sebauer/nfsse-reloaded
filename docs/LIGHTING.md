@@ -859,7 +859,7 @@ headlights, tail / brake / third brake lights, indicators, hazard lights and hea
   "Headlight glare" × scene_head × level; tail / brake as the racers'; indicators `IND_COLOR` × `IND_GLOW`.
 - *Glare* (every drawn car): the headlights' `GLARE_SHADER` quads with one shared material, the level as its instance
   uniform `amp` (1 for the racers); a smaller amber quad per lit indicator lamp (`IND_GLARE` ...), front and rear.
-- *Light on the road* from two pools: `BEAM_CARS` (6) pairs of the headlight spots (same pattern, range and strength; the
+- *Light on the road* from two pools: `BEAM_CARS` (20; 6 until 2026-12-15) pairs of the headlight spots (same pattern, range and strength; the
   pattern shared per 10 cm of lamp height) with their fog cones, and `REAR_CARS` (8) of the red rear spots. They go to
   the cars nearest to the camera (the beams: the place 20 m ahead of the car; places behind the camera count ×
   `BEHIND_K`), faded over `SLOT_FADE` when a car gets or loses one and out by `BEAM_DIST` / `REAR_DIST`. Beam shadows:
@@ -877,7 +877,8 @@ headlights, tail / brake / third brake lights, indicators, hazard lights and hea
   models are stray texels, not lamps, and are not used. No painted lamp: a part of another one stands in (`note`).
 - *Cost* (Radeon 9070 XT, 1600 × 900, AL1 T node 650, the player parked, `--fxbench=300,900`, with against
   `--notrafficlights`): 6 + 6 cars per km: GPU 0.91 -> 1.08 ms, whole frame 3.7 -> 4.1 ms; 20 + 20 per km (94 cars
-  drawn): GPU 0.93 -> 1.16 ms, frame 5.2 -> 6.1 ms.
+  drawn): GPU 0.93 -> 1.16 ms, frame 5.2 -> 6.1 ms (with 6 beam cars). 20 beam cars against 6 (2026-12-15, same spot):
+  6 + 6 per km: GPU 0.95 -> 0.95 ms, frame 4.0 -> 4.0 ms; 20 + 20: GPU 1.17 -> 1.22 ms, frame 6.2 -> 6.4 ms.
 - *Shadow atlas:* 2 × 2 more cells at most (a few more for `SLOT_FADE` while they change cars): about 52 of 88 in the
   worst case above.
 
@@ -1234,7 +1235,7 @@ Values per track: section 3.3.
 | Fade | `FADE_TIME` | 0.12 s | > 0 | on / off and brake fades | - | constant | `verify/car_lights.gd` section 3 |
 | Third brake lights | `lights/cars.json` `"brake_only"` (per car: texture, texel rect) | DVIPER, ANSX, MRX7, TSUPRA | - | 254 components inside a rect glow only when braking (1.8) | `car_mesh.gd` `brake_mask`, `LAMP_GLSL` tail_only | edit the file by hand (`--write` keeps it) | `verify/car_lights.gd` section 3b |
 | Lamp positions | `lights/cars.json` | measured (1.8) | - | where beams, lens glow and the rear light sit | overrides with a note per car | `verify/car_lights.gd -- --write` | `verify/car_lights.gd` section 1 |
-| Traffic: lights on the road | `TrafficLights.BEAM_CARS`, `SHADOW_CARS`, `REAR_CARS` | 6, 2, 8 cars | 0 = none | how many of the nearest traffic cars get headlight beams, shadows in them, the red rear light | cost: 2 spots per beam car, 2 spot shadow maps per shadow car; atlas budget 1.8 | constant | `--fxbench`, F3 text |
+| Traffic: lights on the road | `TrafficLights.BEAM_CARS`, `SHADOW_CARS`, `REAR_CARS` | 20, 2, 8 cars | 0 = none | how many of the nearest traffic cars get headlight beams, shadows in them, the red rear light | cost: 2 spots per beam car, 2 spot shadow maps per shadow car; atlas budget 1.8 | constant | `--fxbench`, F3 text |
 | Traffic: choice and fade | `BEAM_DIST`, `REAR_DIST`, `BEAM_REACH`, `BEHIND_K`, `KEEP_K`, `SLOT_FADE` | (130, 160) m, (60, 80) m, 20 m, 2, 0.8, 0.4 s | - | where the beams / rear lights fade out, the place that counts for "nearest", cars behind the camera, hysteresis, fade on a change of car | too short a `SLOT_FADE`: lights pop on passing cars | constant | drive, T variant |
 | Traffic: beam patterns | `PROFILE_STEP` | 0.1 m | - | lamp heights share a pattern in these steps | built at a model's first car | constant | - |
 | Traffic: blink | `BLINK_HZ`, `BLINK_SPREAD`, `BLINK_DUTY`, `BLINK_FADE` | 1.5 Hz, ± 8 %, 0.5, 0.07 s | 1 ... 2 Hz (law) | indicators and hazard lights | - | constant | `verify/traffic.gd` 6c |
