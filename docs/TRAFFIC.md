@@ -49,7 +49,7 @@ favour of his direction. After the owner's drive the same day halved to 3 + 1.5 
 - Speed limit per node (`Traffic.limit`, speed units = what the speedometer shows): the track's cruise value, lower in
   bends for a comfortable lateral acceleration `LAT_COMFORT` (2.5 m/s²; |curvature| averaged over 5 nodes), at least
   `LIMIT_MIN`. Cruise value: the most common byte 1 of the TRI AI records of at least 15 (AL / CL 27 m/s = 60 mph,
-  CY 33 m/s = 74 mph; toolkit docs/FORMATS.md calls it "legal speed", **unverified**), else `CRUISE_DEFAULT` 27.
+  CY 33 m/s = 74 mph; the speed limit: read from the EXE, the police compare the player with it, toolkit docs/FORMATS.md), else `CRUISE_DEFAULT` 27.
   Stage 4 overwrites values in `limit` and calls `rebuild_limits()`, which rebuilds the anticipation arrays
   (`ant_f` / `ant_b`: each direction brakes at `ANT_DECEL` towards a lower limit ahead).
 - World speed = speed units × `CarModel.POS_SCALE` (1.25), as every car moves 1.25 × its speed value.

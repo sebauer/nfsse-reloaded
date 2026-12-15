@@ -194,7 +194,8 @@ static reading, not checked by emulation or in the game.
     the two-view test of 14.17 against racers too (costs longer passes among racers). DONE 2026-12-14: a larger side
     gap to traffic cars where there is room (`CLEAR_TRAFFIC` 1.2 m, 14.18: hard 388 -> 226, crash level 94 -> 66);
   - passes on 1 + 1 roads are rare with dense oncoming traffic (500 ... 900 m of clear road needed), by design;
-  - **assumed**: the TRI byte 1 is the "legal" speed.
+  - the TRI byte 1 is the speed limit (read from the EXE 2026-12-14: the police compare the player with it; toolkit
+    docs/FORMATS.md), the traffic's base speed here.
   Original note: road traffic gets its own AI instead of a port of the game's. The
   original behaves very oddly, but one trait is wanted and must stay: traffic cars overtake each other now and
   then, even on roads with only one lane per direction (including using the oncoming lane when it is free).
