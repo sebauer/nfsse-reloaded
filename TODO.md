@@ -159,8 +159,8 @@ static reading, not checked by emulation or in the game.
   the dip after AL1's grid that the chase / start cameras see: in view is now tested from those cameras too), the start
   area pre-filled (not the grid, not the oncoming road the grid needs), separate densities for the player's direction
   and oncoming (default 6 + 3 per km), traffic driving into the stopped player (the race start's second fill lost the
-  racers' proxies). Second round (2026-12-13): defaults halved to 3 + 1.5 per km; mixed headways (a share of the cars
-  spawns bunched behind the car before it, Cowan M3 style: queues form and dissolve); a settled wreck reports exactly
+  racers' proxies). Second round (2026-12-13): defaults halved to 3 + 1.5 per km; mixed headways
+  (bunched traffic; replaced 2026-12-15: one uniform random gap per direction, docs/TRAFFIC.md "Distribution"); a settled wreck reports exactly
   zero velocity (its jitter flipped the racers' AI between oncoming and same direction); two cars no longer start to
   pass the same queue at once; `verify/traffic.gd` checks overtakes in a scripted scene instead of the random flow.
   Third round (2026-12-13, branch `traffic-ai`): a lane change sweeps the whole band between the lanes (a car changed

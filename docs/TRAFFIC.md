@@ -84,24 +84,18 @@ favour of his direction. After the owner's drive the same day halved to 3 + 1.5 
   and start cameras see into and the driver does not; a car spawned there 67 m ahead of the player (below). Nothing appears or vanishes in view: cars enter at the
   window's ends (beyond `VIEW_DIST`), leave beyond them only where hidden; wrecks are removed after `WRECK_LIFE` (60 s)
   and only out of view (or when they leave the window, out of view).
-- Distribution (in every window): per direction a random stream of mixed headways (Cowan M3 style, as in traffic-flow modelling;
-  `_gap`): a share `BUNCH_SHARE` (0.4) of the cars comes **bunched** behind the car before it in the stream, at a time
-  gap uniform in `BUNCH_T_MIN` ... `BUNCH_T_MAX` (1.2 ... 2.5 s, bumper to bumper at the local limit, at least
-  `SPAWN_CLEAR`; centre to centre + `CAR_LEN` 4.6 m), in that car's lane and at its speed; the rest comes **free**,
-  `MIN_HEADWAY` (40 m) + an exponential gap whose mean m_f keeps the density exact:
-  share × E[bunched gap] + (1 - share) × (`MIN_HEADWAY` + m_f) = 1000 / density. On a dense road (the bunched gap not
-  much shorter than the mean) the share drops so that m_f stays positive. A bunched car keeps its own desired speed
-  from the spread: a faster one wants to pass, a slower one opens the gap, so queues form and dissolve by themselves.
-  A window fill starts the stream `FILL_LEAD` (3000 m) before the window (the stationary phase at its start: a uniform
-  part of one gap there put about 20 % too many cars in once the gaps were mixed); measured over 200 fills per track the
-  densities hold within the noise. Time headways in the flow check (AL1 / CY1, the share of driving cars within 3 s of
-  the car ahead in their lane, 9 seeds): 8 % / 15 % before, 24 % / 38 % with bunching. At each open window end and per
-  direction, the stream flows
-  in at the relative speed of the stream (the local limit) against the window (its racer's speed along the road):
-  the racer catches up with cars ahead, oncoming cars always enter ahead, cars faster than a slow racer enter from
-  behind; a bunched car there follows (or leads) the car that entered last at that end. Lane (free cars): one of the direction's lanes, the rightmost twice as likely as each other one. Model: one of the 12
-  traffic models (AXXESS BMW CRX JEEP JETTA LEMANS PICKUP PROBE RODEO SUNBIRD VANDURA WAGON; not COPMUST, not the
-  bonus car TRAFFC / WARRIOR / WARIOR). Speed factor uniform in 1 ± `SPEED_SPREAD` (0.85 ... 1.15).
+- Distribution (in every window): per direction, the gap to the next car (centre to centre) = the mean gap
+  (1000 m / the direction's density) × a uniform random factor in 1 ± `GAP_SPREAD` (0.8, so 0.2 ... 1.8; `_gap`). A
+  window fill and the stream at a window's end start a random part of one gap before their first car. At each open
+  window end and per direction, the stream flows in at the relative speed of the stream (the local limit) against the
+  window (its racer's speed along the road): the racer catches up with cars ahead, oncoming cars always enter ahead,
+  cars faster than a slow racer enter from behind. Lane: one of the direction's lanes, the rightmost twice as likely as
+  each other one. Model: one of the 12 traffic models (AXXESS BMW CRX JEEP JETTA LEMANS PICKUP PROBE RODEO SUNBIRD
+  VANDURA WAGON; not COPMUST, not the bonus car TRAFFC / WARRIOR / WARIOR). Speed factor uniform in 1 ± `SPEED_SPREAD`
+  (0.85 ... 1.15): faster cars still catch up with slower ones, so small groups form and dissolve on the way.
+  Measured 2026-12-15 (a player cruising at 45 m/s, the cars in his window every second; 8 seeds at 3 + 1.5 per km, 4 at
+  20 + 20): AL1 2.9 + 1.5, CY1 2.8 per km; at 20 + 20 only AL1 13.5 + 16.3, CY1 14.3, as a spawn without `SPAWN_CLEAR`
+  is dropped (accepted).
 - A spawn needs `SPAWN_CLEAR` (30 m bumper to bumper) to every car whose side overlaps, racers included, and starts at
   its desired speed (less when the car ahead is closer than its IDM gap).
 - A late spawn at a window end (its racer's) (its place was taken or in view) moves inwards by what the stream has flowed since, at
@@ -425,21 +419,20 @@ at the race start.
 On a one-way road (CY1) the flow also checks every tick that no car drives against the road and over the run that
 every lane holds traffic.
 
-Numbers (2026-12-13, 3 + 1.5 per km, bunching): flow AL1 11.9 cars (max 15), CY1 10.7 (18; one-way since: 9.4, max 16); in view from tick 0
-appeared 0, vanished 0 on both; time headways within 3 s AL1 21 %, CY1 43 % (default seed; seeds 0 ... 8 all PASS,
-overlaps 0). Pass scene: passed at 12.0 s; overtake scene: 3 of 3 ahead within 23.3 s. Standing player: 0
+Numbers (2026-12-15, 3 + 1.5 per km, default seed): flow AL1 10.5 cars (max 13), CY1 7.2 (max 11); in view from tick 0
+appeared 0, vanished 0 on both, overlaps 0; time headways within 3 s AL1 0 %, CY1 2 %. Pass scene: passed at 10.7 s;
+overtake scene: 3 of 3 ahead within 44.6 s. Standing player: 0
 contacts in all 5 scenes, least gaps 3.2 / 1.2 / 1.4 m (straight / 40 / -35 degrees; on the shoulder the lane stays
-free). Wreck: at rest after 0.5 s, then 0 ticks with a velocity other than 0. Braking: least gap 6.0 m (own gap, 50 m
+free). Wreck: at rest after 0.5 s, then 0 ticks with a velocity other than 0. Braking: least gap 6.1 m (own gap, 57 m
 at the braking) and 5.1 m (12 m behind), 0 contacts. Wreck between the lanes: 4 of 4 past within 10.4 s, 0 overlaps.
-Hits: from the side impulse 1.6, pushed 0.7 m out of its lane, heading off 1.7 degrees, lowest speed 13.0 m/s; from
-behind impulse 2.9, lowest speed 16.1 m/s; both back in their lane, 0 follower contacts, 0 overlaps; the crash-level hit
-22.4: a wreck.
-Spread racers: every racer with traffic in its window at the start (1 ... 15 cars of its direction), 3.1 ... 3.4
-windows on average, 26 ... 54 cars, appeared / vanished in the player's view 0, no new car near a racer's nose (the
-nearest 250 ... 340 m ahead), the jumped racer's window filled (2 ... 11 cars), 0 overlaps (seeds 0 ... 8 and the
-default). `--overlaps` prints a line per overlapping pair (each car's state: lane change, pass, wreck, its leader).
-New cars beyond `VIEW_DIST` in a camera's line: 0 ... 3 per track in 120 s (1 to 2 pixels). Load (16 + 16): 49.3 cars
-(max 69), 1.2 ms per tick.
+Hits: from the side impulse 1.8, pushed 0.6 m out of its lane, heading off 2.0 degrees, lowest speed 13.2 m/s; from
+behind impulse 3.1, lowest speed 15.8 m/s; both back in their lane, 0 follower contacts, 0 overlaps; the crash-level hit
+24.2: a wreck.
+Spread racers: every racer with traffic in its window at the start (4 ... 7 cars of its direction), 3.4 windows on
+average, 39.6 cars (max 43), appeared / vanished in the player's view 0, no new car near a racer's nose (the nearest
+251 m ahead), the jumped racer's window filled (5 cars), 0 overlaps. `--overlaps` prints a line per overlapping pair (each car's state: lane change, pass, wreck, its leader).
+New cars beyond `VIEW_DIST` in a camera's line: AL1 4, CY1 1 in 120 s (1 to 2 pixels). Load (16 + 16): 45.3 cars
+(max 62), 1.3 ms per tick.
 
 A bug this check now guards: the race start's second fill (main._reset after the track's load) dropped the racers'
 proxies from the list the traffic searches for its leader, so traffic did not see the player any more and drove into

@@ -14,7 +14,7 @@ extends SceneTree
 #    Printed (not a failure): lane changes, overtakes, passes on the oncoming lane, honks, flashes, the cars in the window,
 #    the traffic's time per tick, new cars beyond Traffic.VIEW_DIST a chase camera has a clear line to, and the time
 #    headways (every second, every driving traffic car: the gap to the car ahead in its lane and direction / its speed;
-#    the share within 3 s = cars "bunched" behind another). Overtakes are not required here: whether a random 120 s
+#    the share within 3 s = cars close behind another). Overtakes are not required here: whether a random 120 s
 #    sample holds one depends on how the AI-driven player drives; scene 2 and the overtake scene check them.
 # 2. Pass: on a 1 + 1 straight of AL1 (node PASS_NODE) a slow car and a faster one behind it, no oncoming traffic at
 #    first, an oncoming car later: the faster one passes on the oncoming lane (once its sight and gap allow), no contact.

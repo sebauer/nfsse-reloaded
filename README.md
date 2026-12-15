@@ -43,7 +43,7 @@ float port of the original car physics, and draws them with modern lighting, sha
 - **Modern racing AI:** modern AI to allow for more competitive racing against the opponents; in a single race all seven opponents read each other's plans, pass, follow and hold their line against each other as well as against you.
 - **Modernized physics:** modernized physics based on Godot's physics engine. While keeping the overall feel of NFSSE, the modern physics allow for more realistic behavior in car-to-car contacts and close racing.
 - **Look behind:** players can now look behind in cockpit and follow cam.
-- **Road traffic:** the open roads carry their own traffic (one-way on the freeways) that follows the lanes, keeps its distance, travels in natural bunches as real traffic does, drives with working lights, signals its lane changes, passes slower cars on the oncoming lane when the way is clear, goes round wrecks and makes room when you honk or flash your lights from behind, with adjustable density per direction, a filled road from the start on and without cars popping up in view.
+- **Road traffic:** the open roads carry their own traffic (one-way on the freeways) that follows the lanes, keeps its distance, drives with working lights, signals its lane changes, passes slower cars on the oncoming lane when the way is clear, goes round wrecks and makes room when you honk or flash your lights from behind, with adjustable density per direction, a filled road from the start on and without cars popping up in view.
 
 Details on what is original behaviour and what is added: [docs/GRAPHICS.md](docs/GRAPHICS.md),
 [docs/PORT_STATUS.md](docs/PORT_STATUS.md); all lighting knobs: [docs/LIGHTING.md](docs/LIGHTING.md); the sound and its knobs:
