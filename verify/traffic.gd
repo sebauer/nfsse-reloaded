@@ -47,6 +47,9 @@ extends SceneTree
 #    one: its left indicator blinks (at TrafficLights.blink_hz, 10 %), from lit, before it moves sideways, the right one
 #    stays dark; then the slow car is made a wreck in front of a third car: its hazard lights blink, both sides alike, the
 #    third car's brake lamps are lit while it brakes and dark when it has not braked for a while.
+# 6d. Wheels (traffic_wheels.gd): every model has four 3D wheels, standing on the road (0 ... 2 cm into it); on the overtake
+#    scene's road a car of the player's direction and an oncoming one: every tick both turn forwards by speed x time /
+#    radius (front and rear), the wheels of a car standing behind a wreck and of a wreck do not turn.
 # 7. Load: DENSITY_HIGH cars per km and direction on AL1 for LOAD_SECS s: cars in the window and the time per tick.
 # PASS: no NaN, no overlap, no spawn / despawn in view, CY1 one-way (nothing against the road, every lane used), traffic in every spread racer's window and none put at its nose, nothing in the grid's way in the flow, the pass scene passes on
 # the oncoming lane of a 1 + 1 road, in the overtake scene all three cars get ahead of the slow one (lane changes >= 2,
@@ -140,11 +143,13 @@ func _init() -> void:
 	ok = ok and bool(sp.ok)
 	var lp: Dictionary = _lamp_scene()
 	ok = ok and bool(lp.ok)
+	var wh: Dictionary = _wheel_scene()
+	ok = ok and bool(wh.ok)
 	var ld: Dictionary = _flow("AL1", DENSITY_HIGH, DENSITY_HIGH, LOAD_SECS, true)
 	ok = ok and bool(ld.ok)
 	print("runtime %.1f s" % ((Time.get_ticks_msec() - t0) / 1000.0))
 	if args.has("--check"):
-		print("traffic: %s (expect no NaN, no overlap, nothing appearing / vanishing in view from the race start on, nothing in the grid's way, on a one-way road (CY) nothing against the road and every lane used, a pass on the oncoming lane of a 1 + 1 road, overtakes by lane change on a road with two lanes in the player's direction, blocked cars stop without contact and go round, a settled wreck at exactly zero velocity, a light hit shakes and a crash-level one wrecks, no contact with a standing or braking player, the lamps follow the cars' states, honks)" % [
+		print("traffic: %s (expect no NaN, no overlap, nothing appearing / vanishing in view from the race start on, nothing in the grid's way, on a one-way road (CY) nothing against the road and every lane used, a pass on the oncoming lane of a 1 + 1 road, overtakes by lane change on a road with two lanes in the player's direction, blocked cars stop without contact and go round, a settled wreck at exactly zero velocity, a light hit shakes and a crash-level one wrecks, no contact with a standing or braking player, the lamps follow the cars' states, the wheels roll with the cars' speed, honks)" % [
 			"PASS" if ok else "FAIL"])
 		quit(0 if ok else 1)
 		return
@@ -798,6 +803,54 @@ func _lamp_scene() -> Dictionary:
 	var ok := seen.is_empty()
 	print("lamps AL1 node %d: lane change with %d blinks in %.1f s (%.2f Hz), wreck's hazard lights lit %d / dark %d ticks, brake lamps checked %d ticks lit, %d dark%s" % [
 		OVT_NODE, edges, secs, hz, hz_on, hz_off, brk, rel, "" if ok else "  FAIL: " + "; ".join(PackedStringArray(seen.keys()))])
+	tr.free()
+	return {ok = ok}
+
+## The wheels: on every model, and rolling with the cars' speed (TrafficWheels.tick / state; see 6d above).
+func _wheel_scene() -> Dictionary:
+	var road := TrackRoad.load_json("res://tracks/AL1/AL1_road.json")
+	if road == null or _pbs(PLAYER).is_empty():
+		print("SKIP wheels (missing AL1 or %s)" % PLAYER); return {ok = false}
+	var bad := {}
+	for mdl: String in Traffic.MODELS:
+		var m := CarMesh.create(mdl)
+		if m == null: bad[mdl + " missing"] = true; continue
+		var mi := m.find_child("wheels_mesh", true, false) as MeshInstance3D
+		if mi == null or m.wheels.size() != 4: bad[mdl + " without 3D wheels"] = true
+		elif mi.mesh.get_aabb().position.y > 0.0 or mi.mesh.get_aabb().position.y < -0.02: bad[mdl + " wheels not on the road"] = true
+		m.free()
+	var player := _bystander(road, OVT_NODE + 60, 25.0)
+	var tr := _traffic(player, road, true)
+	var col := CarCollision.new()
+	_step(null, player, tr, col)
+	var x0: float = tr.cs[OVT_NODE]
+	var right: int = tr.nl[OVT_NODE] - 1
+	var own_car := tr.spawn_at(x0 + 50.0, right, 1, 20.0, "PICKUP", 0.8)
+	var onc_car := tr.spawn_at(x0 + 400.0, 0, -1, 15.0, "CRX", 0.8)
+	var stand := tr.spawn_at(x0 + 500.0, right, 1, 0.0, "JETTA", 1.0)          # held by a wreck right in front of it
+	var block := tr.spawn_at(x0 + 506.5, right, 1, 0.0, "WAGON", 1.0, 0.5)
+	if stand == null or block == null: print("wheels: no place for the standing car  FAIL"); tr.free(); return {ok = false}
+	tr.make_wreck(block)
+	var dt := 1.0 / CarModel.TICK
+	var turns := 0.0; var steps := 0; var still := 0
+	for i in int(10.0 * CarModel.TICK):
+		if i == int(8.0 * CarModel.TICK): tr.make_wreck(own_car)
+		_step(null, player, tr, col)
+		for c: TrafficCar in [own_car, onc_car, stand]:
+			var a := TrafficWheels.state(c, 0.0, dt); var b := TrafficWheels.state(c, 1.0, dt)
+			var w: Array = TrafficWheels.WHEELS[c.model]
+			for k in 2:
+				var da := wrapf((b.x - a.x) if k == 0 else (b.y - a.y), -PI, PI)
+				var want := wrapf(c.v * dt / (float(w[3 + 4 * k]) / 128.0), -PI, PI)
+				if absf(wrapf(da - want, -PI, PI)) > 0.001: bad["turn %.3f rad per tick instead of %.3f (%s)" % [da, want, c.model]] = true
+				if (c.v == 0.0 or c.state == TrafficCar.State.WRECK) and da != 0.0: bad[c.model + " stands, its wheels turn"] = true
+			if c == own_car and c.v > 0.0: turns = c.roll / (float(w[3]) / 128.0) / TAU; steps += 1
+		if stand.v == 0.0: still += 1
+	if steps < 200 or turns <= 0.0 or onc_car.roll <= 0.0: bad["no forward roll"] = true
+	if still < 30: bad["no standing car (%d ticks)" % still] = true
+	var ok := bad.is_empty()
+	print("wheels: %d models; AL1 node %d: %.1f turns in %.1f s, the oncoming car %.0f m, still while standing (%d ticks) and wrecked%s" % [
+		Traffic.MODELS.size(), OVT_NODE, turns, steps * dt, onc_car.roll, still, "" if ok else "  FAIL: " + "; ".join(PackedStringArray(bad.keys()))])
 	tr.free()
 	return {ok = ok}
 

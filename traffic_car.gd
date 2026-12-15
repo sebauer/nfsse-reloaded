@@ -97,6 +97,12 @@ var blink_t := 0.0                 # s since that signal started
 var brake_t := 0.0                 # s the brake lamps stay on after the brake
 var tunnel_on := false             # headlights on by the tunnel switch (CarLights' Auto) ...
 var tunnel_t := 0.0                # ... and s on the other kind of node
+# its wheels (TrafficWheels.tick, per tick; drawn between the last two)
+var roll := 0.0                    # m rolled since its spawn (world)
+var roll_prev := 0.0
+var steer := 0.0                   # rad the front wheels are turned (+ = left)
+var steer_prev := 0.0
+var wheel_st := Vector4.ZERO       # as drawn (TrafficWheels.draw)
 # engine sound (Traffic.engine_pick: only the few nearest cars have a voice)
 var eng_voice := -1                # its engine voice (index into Traffic's voices; -1: none)
 var eng_gear := 0                  # its virtual gear (Traffic.ENGINE_GEARS)
@@ -122,4 +128,5 @@ func reset_state() -> void:
 	shaken_t = 0.0; shake_j = 0.0; slide = 0.0; yaw_off = 0.0; yaw_w = 0.0; place_yaw = 0.0
 	plan_tick = -1
 	lamp_fresh = true
+	roll = 0.0; roll_prev = 0.0; steer = 0.0; steer_prev = 0.0
 	shell.crashed = false

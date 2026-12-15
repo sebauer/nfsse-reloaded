@@ -1000,7 +1000,7 @@ Auto / On / Off. Brake lights glow strongly on every track.
 | TRAFFC | 0.908, 0.772, 1.763 | override (uv of topp) | glass, 0.12 | 0.761, 1.212, -2.219 | headlight cluster painted on topp; light texels = side markers |
 | TSUPRA | 0.560, 0.678, 1.948 | override (light of topv, rect) | light, 0.24 | 0.388, 0.847, -2.212 | the headlamp units; the rect keeps the radius short of the amber bumper indicators |
 
-Traffic models in `cars/model` are drawn by traffic.gd (docs/TRAFFIC.md: one CarMesh per model, its body shared by every car of that model; lamps: traffic_lights.gd, docs/LIGHTING.md 1.8 "Traffic"; static wheels until the rest of stage 3); cop models are not drawn yet (no police yet, no material maps). Every knob,
+Traffic models in `cars/model` are drawn by traffic.gd (docs/TRAFFIC.md: one CarMesh per model, its body shared by every car of that model; lamps: traffic_lights.gd, docs/LIGHTING.md 1.8 "Traffic"; rolling wheels cut out of the side picture: traffic_wheels.gd, docs/TRAFFIC.md "Wheels"); cop models are not drawn yet (no police yet, no material maps). Every knob,
 the beam pattern and the budget: docs/LIGHTING.md 1.8 and 2.6; check: `verify/car_lights.gd` (and `-- --track=TR4`).
 
 ## Particle effects

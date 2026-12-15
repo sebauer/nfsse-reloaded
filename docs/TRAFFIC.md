@@ -6,8 +6,8 @@ trait of the original is kept on purpose: traffic cars overtake each other now a
 direction too, using the oncoming lane when it is free.
 
 Stage 1 + 2 (this document): window, spawning, lanes, speed limits, car following, lane changes, passing, reactions,
-horn, wrecks, racecraft integration, drawing with the original models, and from stage 3 the engine sound and the lights (below).
-Later: the rest of stage 3 (3D wheels, material maps), police (own design).
+horn, wrecks, racecraft integration, drawing with the original models, and from stage 3 the engine sound, the lights and the rolling wheels (below).
+Later: the rest of stage 3 (material maps), police (own design).
 
 ## Where it runs
 
@@ -218,6 +218,34 @@ knob and the budget: docs/LIGHTING.md 1.8 "Traffic" and 2.6.
   `--lookback`: headlights) with `--shotwhen=signal` (shoot when an indicator is lit), AL1 `--seg=650`, `--variant=T`.
 - Check: `verify/traffic.gd` scene 6c (the lamps follow the states), `verify/car_lights.gd` 1b (lamp places).
 
+## Wheels (stage 3, 2026-12-14)
+
+`traffic_wheels.gd`: all 12 models have rolling 3D wheels, built with the racers' machinery (`car_mesh.gd`: 3D tyres, arch
+cut-out, wells; docs/GRAPHICS.md), without its suspension.
+
+- **The models** have no wheel parts: the wheels are painted into the `side` picture, behind them stand flat strips with the
+  tyres' outline (textures `tire`, `whls`, `tir2`, `shad`). The front and rear pictures show no tyres.
+- **Table `WHEELS`:** per model, front and rear, the painted rim's centre and radius and the tyre's radius (model units),
+  measured by eye on the side picture drawn to scale. Most pictures cut the tyre off at the road (rim centre at 27 units,
+  tyre radius 34): the wheel's centre sits at the tyre's radius, 1 unit (`SINK`) in the road, the rim moves up there.
+- **Tyre picture:** the rim cut out of the side picture, around it the sidewall in the painted tyre's colours per ring
+  (at most `WALL_MAX` bright: the SUNBIRD's, JEEP's and BMW's photos show light grey tyres); the turning blur is the same
+  picture averaged around the axle. Width `WIDTH` (0.19 m, the big ones 0.21 ... 0.235 m).
+- **Body:** the painted wheel goes with the arch cut-out, what is left of it beside the cut below the sill is cleared
+  (`_trim`), the strips are not drawn. The body shader reads its picture before the cut's `discard` (`body_code`): after it
+  the cut showed as hairlines where the picture is transparent.
+- **Rolling:** per tick the car adds speed x dt (world m/s) to `roll`; a wheel's angle is `roll` / its radius, drawn between
+  the last two ticks like the car's place. Standing cars and wrecks do not roll (a racer's wreck neither). Blur by the turn
+  per drawn frame, the racers' limits.
+- **Steering:** the angle the path needs, atan(wheelbase x heading change / metres), eased at `STEER_RATE`: a few degrees
+  in bends and lane changes; a hit's yaw does not steer.
+- **Cost:** the four wheels are one mesh, shared with its material by the cars of a model; turn, steering and blur are one
+  instance uniform per car (`wheel_st`), set within `ROLL_DIST` (100 m) of the camera only. 99 cars drawn (20 + 20 per km,
+  AL1 T node 650, the player parked, `--fxbench=300,900`, Radeon 9070 XT, 1600 x 900): frame 6.56 -> 6.71 ms, GPU 1.18 ->
+  1.21 ms. Building a model takes about 17 ms instead of 3: all 12 are built when the window is filled, not at a model's
+  first car.
+- Check: `verify/traffic.gd` scene 6d.
+
 ## Hits and wrecks
 
 Every traffic car has a `shell` (a `CarModel` that never runs its physics: its place, heading, velocity and yaw rate
@@ -383,6 +411,8 @@ at the race start.
    10800, 11200 m: four windows), the default densities, 40 s; every racer has traffic in its window from the start,
    nothing appears / vanishes in the player's view, no new car within 150 m ahead of or 30 m behind a racer (the fills,
    the window ends), the fifth racer put 1500 m further on after 15 s (its window filled anew), no overlap.
+6d. Wheels: every model has four 3D wheels standing on the road; a car of the player's direction and an oncoming one turn
+   them forwards by speed x time / radius every tick, a car standing behind a wreck and a wreck do not.
 7. Load: 16 + 16 cars per km, the time per tick.
 
 On a one-way road (CY1) the flow also checks every tick that no car drives against the road and over the run that

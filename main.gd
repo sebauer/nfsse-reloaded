@@ -2395,7 +2395,7 @@ func _process(dt: float) -> void:
 	if not paused:
 		_simulate(dt)
 		for o: Opponent in opponents: o.place(dt)    # ticked in _simulate (lockstep); without a road nothing
-		traffic.place(car._acc)                      # the traffic's models (between ticks) and its honks
+		traffic.place(car._acc, dt)                    # the traffic's models (between ticks) and its honks
 	ai_lines.update(_opponents())
 	if ai_legend.visible:      # right of the tachometer (about 310 px wide at HUD scale 1 on 900 px of height)
 		ai_legend.offset_left = 16.0 + 310.0 * game_hud.element_scale * get_viewport().get_visible_rect().size.y / 900.0

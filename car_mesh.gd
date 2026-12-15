@@ -656,15 +656,22 @@ func _build_model(mdl: Dictionary, dir: String, off: Color, on: Color, root: Nod
 				"on": ImageTexture.create_from_image(on_img) if on_img else null,
 				"key": str(f.file).get_basename(), "size": Vector2i(img.get_width(), img.get_height()), "mask": mask_tex}
 	var tyres: Dictionary = mdl.get("tyre_textures", {})
+	# the traffic models: wheels cut out of their side picture (traffic_wheels.gd); {} for every other car
+	var tw := TrafficWheels.prepare(mdl, car_name, dir)
+	if not tw.is_empty():
+		texs["@still"] = {"tex": tw.still}; texs["@blur"] = {"tex": tw.blur}
+		tyres = {"tire1": "@still", "tire4": "@blur"}
+		texs["side"].tex = tw.side
 	# body triangles in metres (Reloaded frame) for the arch rays; the tyre quads' corners and uvs per wheel
 	var tris := PackedVector3Array()
-	var quads := {}     # wheel key -> [positions, uvs] of the tyre quad
+	var quads: Dictionary = tw.get("quads", {})     # wheel key -> [positions, uvs] of the tyre quad
 	for s: Dictionary in mdl.submeshes:
 		var part: String = s.part
 		if part.begins_with("wheel_"):
 			if str(s.texture).begins_with("@") and not quads.has(part.substr(6)): quads[part.substr(6)] = [s.positions, s.uvs]
 			continue
 		if s.texture == null or str(s.texture) == "shad": continue
+		if not tw.is_empty() and str(s.texture) in TrafficWheels.UNDER: continue
 		for i in s.triangles: tris.append(_mv(s.positions[int(i)]))
 	# wheels: pivot (steering, at the kingpin) -> spin (roll) -> the 3D tyre; arch and well per wheel
 	var wheel_info: Dictionary = mdl.get("wheels", {})
@@ -672,6 +679,7 @@ func _build_model(mdl: Dictionary, dir: String, off: Color, on: Color, root: Nod
 	var well_top := PackedFloat32Array()
 	var liner := PackedVector3Array()
 	var widths: Array = TYRE_WIDTH.get(car_name, [TYRE_WIDTH_DEFAULT, TYRE_WIDTH_DEFAULT])
+	if not tw.is_empty(): widths = [tw.width, tw.width]
 	for k in wheel_info:
 		var wi: Dictionary = wheel_info[k]
 		var front: bool = k.begins_with("f")
@@ -685,13 +693,14 @@ func _build_model(mdl: Dictionary, dir: String, off: Color, on: Color, root: Nod
 		var pivot := Node3D.new(); pivot.name = "wheel_" + k
 		pivot.position = centre - Vector3(sx * piv_in, 0, 0); root.add_child(pivot)
 		var spin := Node3D.new(); spin.name = "spin"; pivot.add_child(spin)
-		var sm := ShaderMaterial.new(); sm.shader = _shader(TYRE_SHADER)
-		look.append([sm, _shader(TYRE_LIT_SHADER), sm.shader])
+		var sm := ShaderMaterial.new()
+		sm.shader = _shader(TYRE_SHADER if tw.is_empty() else TrafficWheels.shader_code(TYRE_SHADER))
+		look.append([sm, _shader(TYRE_LIT_SHADER if tw.is_empty() else TrafficWheels.shader_code(TYRE_LIT_SHADER)), sm.shader])
 		var still: Variant = texs.get(str(tyres.get("tire1", "")), {}).get("tex")
 		var blur: Variant = texs.get(str(tyres.get("tire4", "")), {}).get("tex")
 		if still: sm.set_shader_parameter("tyre_still", still)
 		sm.set_shader_parameter("tyre_blur", blur if blur else still)
-		sm.set_shader_parameter("rubber", _rubber(still))
+		sm.set_shader_parameter("rubber", tw.rubber if not tw.is_empty() else _rubber(still))
 		sm.set_shader_parameter("inner_dark", TYRE_INNER_DARK)
 		sm.set_shader_parameter("grooves", float(TYRE_GROOVES))
 		var q: Array = quads.get(k, [])
@@ -752,7 +761,7 @@ func _build_model(mdl: Dictionary, dir: String, off: Color, on: Color, root: Nod
 			lo = lo.min(c); hi = hi.max(c)
 		sprung_pivot = Vector3(0, (lo.y + hi.y) * 0.5, (lo.z + hi.z) * 0.5)
 		sprung = Node3D.new(); sprung.name = "sprung"; root.add_child(sprung)
-		sprung.position.y = RIDE_LIFT
+		sprung.position.y = RIDE_LIFT if tw.is_empty() else 0.0      # (traffic: no suspension, the lamps stay in place)
 		body_root = sprung
 	while well_a.size() < 4: well_a.append(Vector4(1, 1e6, 0, 0))
 	well_top.resize(ARCH_SAMPLES * 4)
@@ -779,6 +788,7 @@ func _build_model(mdl: Dictionary, dir: String, off: Color, on: Color, root: Nod
 		# height to the road, opaque only in its outer quarters = the tyres' width); with 3D tyres they are not
 		# drawn (inboard of the wells they hung below the body as dark blocks next to the tyres)
 		if t == "shad" and not wheels.is_empty(): continue
+		if not tw.is_empty() and t in TrafficWheels.STRIPS: continue
 		if not mats.has(t):
 			var tex: Texture2D = null
 			var size := Vector2i(1, 1)
@@ -788,8 +798,8 @@ func _build_model(mdl: Dictionary, dir: String, off: Color, on: Color, root: Nod
 				tex = ImageTexture.create_from_image(im)
 			elif texs.has(t): tex = texs[t].tex; size = texs[t].size
 			if tex == null: continue
-			var bm := ShaderMaterial.new(); bm.shader = _shader(BODY_SHADER)
-			look.append([bm, _shader(BODY_LIT_SHADER), bm.shader])
+			var bm := ShaderMaterial.new(); bm.shader = _shader(BODY_SHADER if tw.is_empty() else TrafficWheels.body_code(BODY_SHADER))
+			look.append([bm, _shader(BODY_LIT_SHADER if tw.is_empty() else TrafficWheels.body_code(BODY_LIT_SHADER)), bm.shader])
 			bm.set_shader_parameter("albedo_tex", tex)
 			bm.set_shader_parameter("wells", wheel_info.size())
 			bm.set_shader_parameter("well_a", well_a)
@@ -823,6 +833,7 @@ func _build_model(mdl: Dictionary, dir: String, off: Color, on: Color, root: Nod
 		body.add_surface_from_arrays(Mesh.PRIMITIVE_TRIANGLES, arr)
 		body.surface_set_material(body.get_surface_count() - 1, mats[pt[0]])
 	var bi := MeshInstance3D.new(); bi.mesh = body; bi.name = "body_mesh"; bi.layers = CAR_LAYER; body_root.add_child(bi)
+	if not tw.is_empty(): TrafficWheels.merge(self)
 
 ## A model vertex (units, game axes) in metres in the Reloaded frame (x negated).
 func _mv(p: Array) -> Vector3:
@@ -1183,8 +1194,8 @@ static func brake_mask(mask: Image, tex: String, rules: Array) -> Image:
 ## lights/cars.json "traffic") with per-car states (LAMP_MAP_GLSL) instead of the tail mask and one head lamp position.
 func use_lamp_map(e: Dictionary) -> void:
 	for l: Array in look:
-		l[1] = _shader(BODY_LIT_SHADER.replace(LAMP_GLSL, LAMP_MAP_GLSL))
-		l[2] = _shader(BODY_SHADER.replace(LAMP_GLSL, LAMP_MAP_GLSL))
+		l[1] = _shader((l[1] as Shader).code.replace(LAMP_GLSL, LAMP_MAP_GLSL))      # (the tyres' have no lamps: unchanged)
+		l[2] = _shader((l[2] as Shader).code.replace(LAMP_GLSL, LAMP_MAP_GLSL))
 	for key: String in mat_keys:
 		for m: ShaderMaterial in mat_keys[key]:
 			var t := m.get_shader_parameter("albedo_tex") as Texture2D

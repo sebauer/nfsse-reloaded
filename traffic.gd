@@ -424,6 +424,8 @@ func reset_window(f: CarModel, race_start := true, racers: Array = []) -> void:
 		for e in 2:
 			var dir := 1 if di == 0 else -1
 			_edge_init.append(_gap(dir, cs[0] if road != null and not road.closed else 0.0))
+	if active and draw:
+		for m: String in MODELS: _template(m)        # built now (about 15 ms each with the wheels), not at a model's first car
 	if not active or scripted or f == null: return
 	var all: Array = [f]
 	for rc: CarModel in racers:
@@ -739,6 +741,7 @@ func tick(f: CarModel, racers: Array) -> void:
 	for c: TrafficCar in cars.duplicate():
 		if c.state == TrafficCar.State.WRECK: _wreck_tick(c, dt)
 		else: _drive(c, dt)
+		TrafficWheels.tick(c, dt)
 	_window(dt)
 	engine_tick(dt)
 	player_flash = false
@@ -1784,13 +1787,17 @@ func _attach_node(c: TrafficCar) -> void:
 			var box := MeshInstance3D.new(); var bm := BoxMesh.new(); bm.size = Vector3(c.hw * 2.0, 1.4, c.hl * 2.0)
 			box.mesh = bm; box.position.y = 0.7; n.add_child(box)
 		add_child(n)
-		if t != null: lights.make_rig(n, c.model, t)
+		if t != null:
+			lights.make_rig(n, c.model, t)
+			var wm := n.find_child("wheels_mesh", true, false)
+			if wm != null: n.set_meta("wheels", wm)
 	n.visible = true
 	c.node = n
+	c.wheel_st = Vector4(-1, 0, 0, 0)          # (not as the node's last car left it: set by the next draw)
 
 ## Places every drawn car (interpolated between ticks with `k_acc`, the player's tick accumulator) and plays the honks.
-## Cars outside the player's window are not drawn (their models go back to the pool).
-func place(k_acc: float) -> void:
+## Cars outside the player's window are not drawn (their models go back to the pool). `dt` the drawn frame's s.
+func place(k_acc: float, dt := 1.0 / 60.0) -> void:
 	if not active: return
 	for c: TrafficCar in cars:
 		var s := c.shell
@@ -1804,6 +1811,7 @@ func place(k_acc: float) -> void:
 		var rp := s.render_pos()
 		c.node.position = Vector3(rp.x, s.render_height(), rp.y)
 		c.node.basis = s.render_basis(s.render_heading())
+		TrafficWheels.draw(c, s.render_k(), dt, cam_eye)
 	_horns()
 	_engines()
 

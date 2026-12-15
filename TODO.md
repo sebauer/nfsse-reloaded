@@ -171,8 +171,9 @@ static reading, not checked by emulation or in the game.
   Open:
   - the road's ends: a car leaves there even in view (rare; docs/TRAFFIC.md "Open");
   - stage 3: lights DONE 2026-12-14 (`traffic_lights.gd`: head / tail / brake lights, indicators, hazard lights, headlight
-    flash; docs/TRAFFIC.md "Lights", docs/LIGHTING.md 1.8 "Traffic"; to be checked by the owner in the game). Open: 3D
-    wheels (rolling; today CarMesh's static tyres), material maps for the traffic models; engine
+    flash; docs/TRAFFIC.md "Lights", docs/LIGHTING.md 1.8 "Traffic"; to be checked by the owner in the game);
+    rolling 3D wheels DONE 2026-12-14 (`traffic_wheels.gd`, all 12 models; docs/TRAFFIC.md "Wheels"; to be checked by the
+    owner in the game). Open: material maps for the traffic models; engine
     sound DONE 2026-12-14 (Corvette bank OZR1MB, the Viper's OVIPMB lower for the pickup and the green camper van, a
     virtual gearbox, the 4 nearest cars within 60 m; docs/TRAFFIC.md "Engine sound"), to be tuned by ear;
   - stage 4: the posted speed limits DONE 2026-12-14: 50 mph on AL / CL, 65 mph on CY (`Traffic.CRUISE_MPH`), spread 15 %.
