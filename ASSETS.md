@@ -24,7 +24,7 @@ clone, after a change to an exporter, or with `--only` / `--cars` / `--tracks` f
 | `--list` | the steps with source, output and consumer, and how many units exist in `--out`; builds nothing |
 | `--dry-run` | what would be built |
 | `--only pbs,glb,...` | only these steps (always in the fixed order below) |
-| `--cars DVIPER,CZR1` | only these cars (`pbs`, `bnk`: the car's bank plus the collision banks, `dash`, `cfm`, `materials`, `crash`) |
+| `--cars DVIPER,CZR1` | only these cars (`pbs`, `bnk`: the car's bank plus the collision banks, `dash`, `cfm`, `materials`) |
 | `--tracks AL1,TR7` | only these tracks (`road`, `horizon`, `glb`, `anim`, `variants`, `collision`, `anomalies`) |
 | `--out DIR` | another output root (e.g. a scratch folder to compare against); `DIR/cars`, `DIR/tracks`, `DIR/analysis` |
 | `--force` | overwrite existing outputs |
@@ -37,8 +37,8 @@ clone, after a change to an exporter, or with `--only` / `--cars` / `--tracks` f
 commit, the date and the files written (older manifests may still carry `converter`, `converter_version` and
 `blender` in the `glb` entries from the tailslab + Blender days; a rebuild replaces them).
 Units that were skipped keep their entry from an earlier run. At the end the script checks that every expected
-output exists and prints one line per step (`ok`, `MISSING n`, `MANUAL`, `GAP`). Exit code 1 only on errors;
-`MANUAL` (an input or tool is not available) and `GAP` (no exporter exists) are not errors.
+output exists and prints one line per step (`ok`, `MISSING n`, `MANUAL`). Exit code 1 only on errors;
+`MANUAL` (an input or tool is not available) is not an error.
 
 ## Steps (fixed order)
 
@@ -55,7 +55,6 @@ Paths of the sources are relative to the game folder unless marked CD.
 | `dash` | cockpits | `SIMDATA/DASH/<CAR>DH.FSH` (German: `GDASH`) | `dash.py export` | `cars/dash/<CAR>/<CAR>.json` + one PNG per shape; `cars/dash/.gdignore` (the PNGs are read with `Image.load_from_file`, the editor need not import them) | `cockpit.gd` |
 | `cfm` | car 3D models | `SIMDATA/CARFAMS/<CAR>.CFM` (39 models: the 9 player cars, traffic, police, the `M*` variants) | `cfm.py export --no-low` (without the low-poly models, which are not drawn) | `cars/model/<CAR>/<CAR>.json` + texture PNGs (`_254` tail light masks, `_cop` police masks) | `car_mesh.gd`, `car_model.gd` (the prop hit box from the model box) |
 | `hud` | race HUD | `SIMDATA/MISC/MASKHI.FSH` (German: `MASKHIG.FSH`) | `maskhi.py` | `cars/hud/hud.json` + one PNG per shape | `hud.gd` |
-| `crash` | crash body values (half extents, mass, inertia) | `SIMDATA/CARFAMS/<CAR>.PDN` (22: the racers, the 12 traffic models, `COPMUST`; Huffman packed, read by EXE `0x1e9cc`) | `build_assets.py` `run_pdn` (`toolkit/nfsse/huff.py` decode, 16.16 at +0x00..+0x10) | `cars/pdn/<CAR>.json` (`half`, `inertia`, `mass`, `raw_16_16`) | `traffic.gd` `pdn_body` (traffic masses and inertias); not yet `car_model.gd` `_crash_setup` (TODO.md, crash mode) |
 | `road` | virtual road | `SIMDATA/MISC/<T>.TRI` | `tri.py export` | `tracks/<T>/<T>_road.json` (required: a track without it is not listed; since 2026-12-06 also `ai_speed_0`/`_1`/`_2`, the raw 3-byte records per chunk, not interpreted yet) | `main.gd`, `track_road.gd`, `track_modes.gd`, most `verify/*.gd`, `collision_glb.py`, `track_anomalies.py` |
 | `horizon` | horizon picture | `SIMDATA/ETRACKFM/<T3>_001.FAM` (German install: `GTRACKFM`) | `fam.py horizon` | `tracks/<T>/<T>_horizon.png` + `.json` | `main.gd` `_set_horizon`, `verify/horizon.gd` |
 | `anim` | animated prop frames | `SIMDATA/MISC/<T>.TRI` + `SIMDATA/ETRACKFM/<T3>_001.FAM`, only tracks whose TRI has animated prop descriptions (AL1, TR1-TR7) | `fam.py anim` | `tracks/<T>/<T>_anim.json` + `<T>_anim_<slot>.png` | `main.gd` `_collect_prop_anim`, `verify/prop_anim.gd` |
@@ -123,7 +122,7 @@ missing.)
 
 | asset | source | state |
 |---|---|---|
-| the racers' crash body from their PDN | `cars/pdn/<CAR>.json` (step `crash`) | **not read yet** (TODO.md, crash mode). `car_model.gd` `_crash_setup` reads only a `"crash"` entry of `cars/<CAR>.json` (nothing writes it) and else falls back to the 3D model's box, mass 1, inertia 2 (Viper's PDN: 0.962 / 0.574 / 2.262, mass 1.04, inertia 2.03). |
+| the racers' crash body from their PDN | `SIMDATA/CARFAMS/<CAR>.PDN` (Huffman packed, read by EXE `0x1e9cc`; 16.16 at +0x00..+0x10 half extents, inertia, mass) | **not read** (TODO.md, crash mode). `car_model.gd` `_crash_setup` reads only a `"crash"` entry of `cars/<CAR>.json` (nothing writes it) and else falls back to the 3D model's box, mass 1, inertia 2 (Viper's PDN: 0.962 / 0.574 / 2.262, mass 1.04, inertia 2.03). The traffic models' masses and inertias are a table in `traffic.gd` (`PDN_BODY`); the racers' could be hardcoded the same way. |
 
 ### Analysis output (optional, `--only collision,anomalies`)
 

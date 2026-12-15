@@ -151,8 +151,13 @@ const HORN_VOICES := 4             # honks played at once (the nearest)
 const MODELS := ["AXXESS", "BMW", "CRX", "JEEP", "JETTA", "LEMANS", "PICKUP", "PROBE", "RODEO", "SUNBIRD", "VANDURA", "WAGON"]
 const HORN_BANK := "TRAFFCO"       # slots 65 / 67 / 69: the horns (assumed: the .PDN horn kind picks one)
 const HORN_SLOTS := [65, 67, 69]
-const PDN_DIR := "res://cars/pdn"   # the models' PDN body values (pdn_body)
-static var _pdn := {}              # model -> its PDN body values, {} = none (pdn_body)
+## Mass and inertia of each model's crash body, 16.16 raw as the game reads them from SIMDATA/CARFAMS/<NAME>.PDN
+## (Huffman packed; +0x10 mass, +0x0c inertia, toolkit docs/EXE.md), in the units crash_body.gd setup() takes. The
+## PDN's half extents are 0 for every traffic model: the box stays the 3D model's.
+const PDN_BODY := {   # model -> [mass, inertia] x 65536
+	"AXXESS": [56216, 102635], "BMW": [65536, 91750], "CRX": [32768, 102635], "JEEP": [65536, 91750],
+	"JETTA": [65536, 91750], "LEMANS": [98304, 102635], "PICKUP": [65536, 102635], "PROBE": [78643, 91750],
+	"RODEO": [73872, 91750], "SUNBIRD": [65536, 111411], "VANDURA": [73872, 91750], "WAGON": [52428, 102635]}
 const POS := CarModel.POS_SCALE
 
 var road: TrackRoad = null
@@ -588,9 +593,8 @@ func _spawn(x: float, dir: int, lane: int, v: float, mdl: String, fill := false,
 	# mass and inertia from the model's PDN (its half extents are 0: the box stays the model's); the racers' AI judges
 	# a contact with the box estimate (crash_body.gd ai_inv_m), whatever the PDN says: a crash is a crash
 	var est := box_mass(box)
-	var pdn := pdn_body(mdl)
-	if pdn.is_empty(): s.crash.setup(Vector3(box.x, box.y, box.z) * 0.5, est[0], est[1])
-	else: s.crash.setup(Vector3(box.x, box.y, box.z) * 0.5, float(pdn.mass), float(pdn.inertia))
+	var pdn: Array = PDN_BODY[mdl]
+	s.crash.setup(Vector3(box.x, box.y, box.z) * 0.5, pdn[0] / 65536.0, pdn[1] / 65536.0)
 	s.crash.ai_inv_m = 1.0 / est[0]; s.crash.ai_inv_i = 1.0 / est[1]
 	if s.track != road: s.set_track(road)
 	s.segment = i
@@ -611,22 +615,9 @@ func _spawn(x: float, dir: int, lane: int, v: float, mdl: String, fill := false,
 	stats.max_cars = maxi(stats.max_cars, cars.size())
 	return c
 
-## Body values of a model's PDN (SIMDATA/CARFAMS/<NAME>.PDN, exported by build_assets.py step crash to
-## cars/pdn/<NAME>.json): {mass, inertia, half} in the PDN's units as crash_body.gd setup() takes them; {} (with a
-## warning, once) when the export is missing.
-static func pdn_body(mdl: String) -> Dictionary:
-	if _pdn.has(mdl): return _pdn[mdl]
-	var path := PDN_DIR + "/" + mdl + ".json"
-	var d: Variant = JSON.parse_string(FileAccess.get_file_as_string(path)) if FileAccess.file_exists(path) else null
-	if not (d is Dictionary and d.has("mass") and d.has("inertia")):
-		push_warning("traffic: no %s (build_assets.py --only crash); %s gets the box estimate for mass and inertia" % [path, mdl])
-		d = {}
-	_pdn[mdl] = d
-	return d
-
 ## The estimate from the model's box: (mass, inertia) in PDN units, mass = box area / 8.4 within 0.8 ... 1.6 (the
-## Viper's box 8.7 m^2 gives its 1.04), inertia m x (L^2 + W^2) / 12. The fallback without a PDN export, and the
-## mass the racers' AI judges every contact with a traffic car by (not the PDN's: the AI does not tell obstacles by mass).
+## Viper's box 8.7 m^2 gives its 1.04), inertia m x (L^2 + W^2) / 12: the mass the racers' AI judges every contact
+## with a traffic car by (not the PDN's: the AI does not tell obstacles by mass).
 static func box_mass(box: Vector3) -> PackedFloat64Array:
 	var m := clampf(box.x * box.z / 8.4, 0.8, 1.6)
 	return PackedFloat64Array([m, m * (box.z * box.z + box.x * box.x) / 12.0])

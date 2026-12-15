@@ -516,7 +516,7 @@ Simplified or missing:
   of the first lane right of the centre line when the countdown runs out (`0x1d8a8`). The car mesh follows the
   body; the cockpit and in-car views switch to the chase view while it crashes (the game's camera `[0x65c98]` =
   60), with the camera kept level. Body sizes, mass and inertia come from the car's PDN: a car JSON's `"crash"`
-  entry (`{"half": [x, y, z], "mass": m, "inertia": i}`, nothing writes it yet; the PDN export `cars/pdn/` is read by the traffic only) or else the 3D model's box with mass 1,
+  entry (`{"half": [x, y, z], "mass": m, "inertia": i}`, nothing writes it yet; the traffic models' PDN values are a table in `traffic.gd`) or else the 3D model's box with mass 1,
   inertia 2. Compared with the EXE (14 wall hits on AL1, the body started from the EXE's or from Reloaded's own
   trigger): the trigger and kick are exact, the body agrees within millimetres for ~10 ticks, then the tumbling
   parts (a 1/65536 difference flips one of the 1/256 cuts) and 25 of 28 runs end the same way (drive on / put

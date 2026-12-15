@@ -22,10 +22,10 @@ static reading, not checked by emulation or in the game.
   `0x1d8a8` with the lane table `0x7d15c`). Emulated: `verify/emu/crash.py` (trigger and kick exact, body within
   mm for ~10 ticks, 25 of 28 runs end alike). Left:
   - **missing** the racers' PDN values: body half extents, mass, inertia (SIMDATA/CARFAMS/<car>.PDN, Huffman, read
-    by `0x1e9cc`) are exported (`build_assets.py` step `crash`, cars/pdn/<CAR>.json; traffic.gd reads them for
-    the traffic cars) but `car_model.gd` `_crash_setup` does not read them yet: the model box, mass 1, inertia 2
-    stand in (Viper: 0.962 / 0.574 / 2.262, mass 1.04, inertia 2.03). Wiring them changes the racers' collisions
-    and crashes (run_all, full_field).
+    by `0x1e9cc`) are not used: they could be hardcoded like the traffic models' (`traffic.gd` `PDN_BODY`);
+    `car_model.gd` `_crash_setup` reads only a `"crash"` entry of cars/<CAR>.json (nothing writes it): the model
+    box, mass 1, inertia 2 stand in (Viper: 0.962 / 0.574 / 2.262, mass 1.04, inertia 2.03). Wiring them changes
+    the racers' collisions and crashes (run_all, full_field).
   - **approx** integrate `0x2c9c0` / rotation `0x2c894` in float (the game: sine table, atan2 `0x927b0`, 16.16);
     ~1e-4 per tick, enough to part the chaotic runs after ~10-15 ticks. An exact port is possible but costly.
   - **missing** the traffic check `0x1d7fd` (timer = 1 when a car approaches), the rpm to 1500 for car 1
@@ -1085,9 +1085,9 @@ makes the assets once from their own CD/install. Plan, smallest steps first:
 - [ ] AI speed records (2026-12-06): `tri.py` exports the 600 3-byte records behind the TRI node table raw as
   `ai_speed_0` / `_1` / `_2` per chunk (road JSON). Order, meaning and units are not checked (FORMATS.md "AI speed
   records ?"; the per-chunk indexing is inferred from the data): read them in the EXE before using them.
-- [ ] The racers' crash body from their PDN (see Physics, crash mode): the `crash` step exports cars/pdn/<CAR>.json
-  (used by the traffic since 2026-12-14); `car_model.gd` `_crash_setup` still reads only a `"crash"` entry of
-  cars/<CAR>.json, which nothing writes.
+- [ ] The racers' crash body from their PDN (see Physics, crash mode): no export; the values could be hardcoded like
+  the traffic models' (`traffic.gd` `PDN_BODY`, 2026-12-14); `car_model.gd` `_crash_setup` still reads only a
+  `"crash"` entry of cars/<CAR>.json, which nothing writes.
 
 ## Verification debt
 

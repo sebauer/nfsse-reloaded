@@ -208,13 +208,13 @@ accelerating) reports exactly 0 as well. It stays with its hazard lights; traffi
 free lanes or the oncoming lane; it is removed after `WRECK_LIFE` (60 s) out of view.
 
 Mass and inertia of a traffic car: its model's `.PDN` (`SIMDATA/CARFAMS/<NAME>.PDN`, 16.16 at +0x0c inertia, +0x10
-mass), exported by `build_assets.py` (step `crash`) to `cars/pdn/<NAME>.json` and read by `traffic.gd` `pdn_body` in
-the units `crash_body.gd` takes (the racers' fallback: mass 1, inertia 2). The PDN's half extents are 0 for every
-traffic model: the box stays the 3D model's. Mass / inertia: AXXESS 0.858 / 1.566, BMW 1.0 / 1.4, CRX 0.5 / 1.566,
+mass, toolkit docs/EXE.md), hardcoded as the table `traffic.gd` `PDN_BODY` (the 16.16 raw values) in the units
+`crash_body.gd` takes (the racers' fallback: mass 1, inertia 2). The PDN's half extents are 0 for every traffic
+model: the box stays the 3D model's. Mass / inertia: AXXESS 0.858 / 1.566, BMW 1.0 / 1.4, CRX 0.5 / 1.566,
 JEEP 1.0 / 1.4, JETTA 1.0 / 1.4, LEMANS 1.5 / 1.566, PICKUP 1.0 / 1.566, PROBE 1.2 / 1.4, RODEO 1.127 / 1.4, SUNBIRD
-1.0 / 1.7, VANDURA 1.127 / 1.4, WAGON 0.8 / 1.566 (COPMUST, police, not used yet: 1.1 / 2.253). Without the export
-(a warning) the old estimate stands in: box area / 8.4 within 0.8 ... 1.6 (the Viper's box gives its 1.04), inertia
-m × (L² + W²) / 12 (`traffic.gd` `box_mass`).
+1.0 / 1.7, VANDURA 1.127 / 1.4, WAGON 0.8 / 1.566 (COPMUST, police, not used yet: 1.1 / 2.253). The old estimate,
+box area / 8.4 within 0.8 ... 1.6 (the Viper's box gives its 1.04), inertia m × (L² + W²) / 12 (`traffic.gd`
+`box_mass`), is kept for the racers' AI only (below).
 
 The PDN values only go into the physics of a contact (`car_collision.gd`, the wreck's crash body). The racers' AI does
 not tell obstacles by mass (owner, 2026-12-14: a crash is a crash): the impulse it judges a contact by
