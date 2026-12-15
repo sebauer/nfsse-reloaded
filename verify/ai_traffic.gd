@@ -40,7 +40,7 @@ extends SceneTree
 #   Godot --headless --path . -s res://verify/ai_traffic.gd -- [--check] [--scene=..] [--field] [--flow] [--traffic=4]
 const PLAYER := "DVIPER"
 const STARTS := [0.0, 9.0, 18.0, 27.0, 36.0]   # m the traffic is moved along the road per start
-const V_SLOW := 30.0               # m/s (world): the slow car (the AL limit is 33.75)
+const V_SLOW := 30.0               # m/s (world): the slow car (the AL limit is 27.94)
 const V_ONC := 33.75               # m/s (world): the oncoming cars
 const NODE_11 := 1458              # AL1: 1 + 1 lanes, straight 1452 ... 1570 (the crest of node 1588 is not reached)
 const END_11 := 1570

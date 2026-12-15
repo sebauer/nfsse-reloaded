@@ -7,7 +7,7 @@ direction too, using the oncoming lane when it is free.
 
 Stage 1 + 2 (this document): window, spawning, lanes, speed limits, car following, lane changes, passing, reactions,
 horn, wrecks, racecraft integration, drawing with the original models, and from stage 3 the engine sound and the lights (below).
-Later: the rest of stage 3 (3D wheels, material maps), stage 4 (speed limits from the speed-limit sign props), police (own design).
+Later: the rest of stage 3 (3D wheels, material maps), police (own design).
 
 ## Where it runs
 
@@ -46,11 +46,14 @@ favour of his direction. After the owner's drive the same day halved to 3 + 1.5 
 - Lane splits and merges: a lane that ends within `LANE_END_D` (300 m) is left (mandatory lane change with a shorter
   indicator) and never changed into; its end acts as a standing obstacle, so a car that could not merge stops there
   and merges when the gap comes.
-- Speed limit per node (`Traffic.limit`, speed units = what the speedometer shows): the track's cruise value, lower in
+- Speed limit per node (`Traffic.limit`, speed units = what the speedometer shows): the track's posted limit, lower in
   bends for a comfortable lateral acceleration `LAT_COMFORT` (2.5 m/s²; |curvature| averaged over 5 nodes), at least
-  `LIMIT_MIN`. Cruise value: the most common byte 1 of the TRI AI records of at least 15 (AL / CL 27 m/s = 60 mph,
-  CY 33 m/s = 74 mph; the speed limit: read from the EXE, the police compare the player with it, toolkit docs/FORMATS.md), else `CRUISE_DEFAULT` 27.
-  Stage 4 overwrites values in `limit` and calls `rebuild_limits()`, which rebuilds the anticipation arrays
+  `LIMIT_MIN`. Posted limit (`CRUISE_MPH` per track family): 50 mph = 22.35 m/s on AL / CL, 65 mph = 29.06 m/s on CY
+  (German signs 80 / 100 km/h), other tracks `CRUISE_DEFAULT` (50 mph). Source: the speed-limit signs, the sprite in
+  FAM part 1 slot 2 (AL3: slot 3); every sign of a track carries the same value, so nothing changes per section. The TRI
+  AI records' byte 1 (27 / 33 m/s) is about the posted limit + 10 mph and read only by the police (likely their
+  tolerance, inferred); the traffic does not use it.
+  After a change of `limit`, `rebuild_limits()` rebuilds the anticipation arrays
   (`ant_f` / `ant_b`: each direction brakes at `ANT_DECEL` towards a lower limit ahead).
 - World speed = speed units × `CarModel.POS_SCALE` (1.25), as every car moves 1.25 × its speed value.
 
@@ -98,7 +101,7 @@ favour of his direction. After the owner's drive the same day halved to 3 + 1.5 
   the racer catches up with cars ahead, oncoming cars always enter ahead, cars faster than a slow racer enter from
   behind; a bunched car there follows (or leads) the car that entered last at that end. Lane (free cars): one of the direction's lanes, the rightmost twice as likely as each other one. Model: one of the 12
   traffic models (AXXESS BMW CRX JEEP JETTA LEMANS PICKUP PROBE RODEO SUNBIRD VANDURA WAGON; not COPMUST, not the
-  bonus car TRAFFC / WARRIOR / WARIOR). Speed factor uniform in 1 ± `SPEED_SPREAD` (0.9 ... 1.1).
+  bonus car TRAFFC / WARRIOR / WARIOR). Speed factor uniform in 1 ± `SPEED_SPREAD` (0.85 ... 1.15).
 - A spawn needs `SPAWN_CLEAR` (30 m bumper to bumper) to every car whose side overlaps, racers included, and starts at
   its desired speed (less when the car ahead is closer than its IDM gap).
 - A late spawn at a window end (its racer's) (its place was taken or in view) moves inwards by what the stream has flowed since, at

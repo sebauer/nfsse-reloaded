@@ -151,7 +151,7 @@ static reading, not checked by emulation or in the game.
   branch `0x40461` at a wall with fence type ≠ 0 (or below 6 m/s across), which is silent in the game too.
 - [ ] Own traffic AI (the author, 2026-12-03). Stages 1 + 2 DONE 2026-12-13 on branch `traffic` (`traffic.gd`,
   `traffic_car.gd`, docs/TRAFFIC.md, check `verify/traffic.gd`): window around the player, exponential gaps, both
-  directions, all lanes incl. splits / merges, speed limit array (curvature + the TRI cruise value), IDM following,
+  directions, all lanes incl. splits / merges, speed limit array (curvature + the track's posted limit), IDM following,
   MOBIL lane changes, passes on the oncoming lane (sight, oncoming gap, abort), going round wrecks and standing cars,
   horn, reactions to the player's horn and the new flash key (L / LB), wrecks via the crash body, hard cars in the
   racecraft, drawn with the 12 traffic models. To be checked in the game by the owner. Owner's first findings fixed
@@ -175,11 +175,12 @@ static reading, not checked by emulation or in the game.
     wheels (rolling; today CarMesh's static tyres), material maps for the traffic models; engine
     sound DONE 2026-12-14 (Corvette bank OZR1MB, the Viper's OVIPMB lower for the pickup and the green camper van, a
     virtual gearbox, the 4 nearest cars within 60 m; docs/TRAFFIC.md "Engine sound"), to be tuned by ear;
-  - stage 4: speed limits from the speed-limit sign props (overwrite `Traffic.limit`, `rebuild_limits()`);
+  - stage 4: the posted speed limits DONE 2026-12-14: 50 mph on AL / CL, 65 mph on CY (`Traffic.CRUISE_MPH`), spread 15 %.
+    The limit-sign sprite (FAM part 1 slot 2, AL3: slot 3) carries one value per track, nothing per section;
   - option (owner 2026-12-14: not now, the curve speed is enough): lower the traffic's speed also before narrow
     sections and where the sight is short (crests, blind bends), our own design; the TRI records' byte 2 (the original's
-    per-chunk traffic cruise speed, toolkit docs/FORMATS.md) as a comparison, not as the target; byte 1 = the speed
-    limit (read by the police only) stays the base;
+    per-chunk traffic cruise speed, toolkit docs/FORMATS.md) as a comparison, not as the target; the
+    posted limit stays the base;
   - police (own design);
   - racers in traffic: measured and reworked 2026-12-13 (docs/AI_RACECRAFT_DESIGN.md 14, stage B2a built: no braking
     for traffic, gaps taken flat out, parked racers off the tarmac; `verify/ai_traffic.gd`). Open: stage B2b (the
@@ -195,8 +196,9 @@ static reading, not checked by emulation or in the game.
     the two-view test of 14.17 against racers too (costs longer passes among racers). DONE 2026-12-14: a larger side
     gap to traffic cars where there is room (`CLEAR_TRAFFIC` 1.2 m, 14.18: hard 388 -> 226, crash level 94 -> 66);
   - passes on 1 + 1 roads are rare with dense oncoming traffic (500 ... 900 m of clear road needed), by design;
-  - the TRI byte 1 is the speed limit (read from the EXE 2026-12-14: the police compare the player with it; toolkit
-    docs/FORMATS.md), the traffic's base speed here.
+  - the TRI byte 1 is not the posted limit but about 10 mph above it (27 against 22.35 m/s on AL / CL, 33 against 29.06
+    on CY); read only by the police, who compare the player with it (EXE, 2026-12-14; likely their tolerance, inferred).
+    The traffic no longer uses it.
   Original note: road traffic gets its own AI instead of a port of the game's. The
   original behaves very oddly, but one trait is wanted and must stay: traffic cars overtake each other now and
   then, even on roads with only one lane per direction (including using the oncoming lane when it is free).

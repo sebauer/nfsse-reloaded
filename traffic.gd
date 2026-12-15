@@ -20,8 +20,8 @@
 ##
 ## A traffic car drives kinematically along its lane (no CarModel physics): speed by IDM (smooth acceleration and
 ## braking, time headway, stops for what stands in its lane), desired speed = its factor (1 +- SPEED_SPREAD) x the local
-## limit (`limit`, per node: a cruise value per track, lower in bends for a comfortable LAT_COMFORT; stage 4 overwrites
-## it from the speed signs, rebuild_limits), lane changes by MOBIL (incentive above LC_THRESH, the new follower never
+## limit (`limit`, per node: the track's posted limit (CRUISE_MPH), lower in bends for a comfortable LAT_COMFORT;
+## rebuild_limits after a change), lane changes by MOBIL (incentive above LC_THRESH, the new follower never
 ## braking harder than B_SAFE, keep right), passes on the oncoming lane when the sight and the oncoming gap allow
 ## (aborted when it gets tight), goes round standing cars and wrecks, and reacts to the player (his horn / flash from
 ## behind: it makes room; driving at it in its lane: it flashes and honks). A contact (car_collision.gd) moves it by its
@@ -69,9 +69,12 @@ const EDGE_SLIP := 50.0            # m: a late spawn at a window end moves at mo
 # above, a chase camera sees into a dip beyond a crest the driver cannot
 const EYES := [Vector2(1.1, 0.0), Vector2(1.9, 4.0), Vector2(3.0, 6.2)]
 # --- speeds ---
-const SPEED_SPREAD := 0.1          # desired speed = limit x a random factor in [1 - this, 1 + this] (the spread makes overtakes)
+const SPEED_SPREAD := 0.15         # desired speed = limit x a random factor in [1 - this, 1 + this] (the spread makes overtakes)
 const LAT_COMFORT := 2.5           # m/s^2: the lateral acceleration of the limit in bends (comfortable, not racing grip)
-const CRUISE_DEFAULT := 27.0       # speed units (m/s on the speedometer): cruise limit if the track has no TRI value
+const MPH := 0.44704               # speed units (m/s on the speedometer) per mph
+const CRUISE_MPH := {"AL": 50.0, "CL": 50.0, "CY": 65.0}   # the posted limit per track family: its speed-limit signs, one value
+                                   # per track (German signs 80 / 100 km/h)
+const CRUISE_DEFAULT := 50.0 * MPH # speed units: the limit on any other track
 const LIMIT_MIN := 8.0             # speed units: least limit (hairpins)
 const ANT_DECEL := 1.2             # m/s^2: braking towards a lower limit ahead (anticipation)
 # --- car following (IDM) ---
@@ -214,7 +217,7 @@ var random_seed := false           # main.gd's windowed game without --trafficse
 var has_onc := false               # the road has oncoming lanes somewhere (not on the one-way CY freeways)
 var cars: Array = []               # TrafficCar, active
 var limit := PackedFloat32Array()  # per node: speed limit (speed units, as the speedometer); rebuild_limits after a change
-var cruise := CRUISE_DEFAULT       # this track's cruise limit (speed units)
+var cruise := CRUISE_DEFAULT       # this track's posted limit (speed units)
 var focus: CarModel = null         # the player's car: the window's centre and the eye of "in view"
 # road tables
 var cs := PackedFloat64Array()     # m along the node line at node n
@@ -319,11 +322,9 @@ func set_road(r: TrackRoad) -> void:
 		bk[0] = 1e6 if _kind(j, 0) == -1 else 0.0
 		for i in range(1, n): bk[i] = (slen[i - 1] + bk[i - 1]) if _kind(j, i) == -1 else 0.0
 		run_f.append(f); run_b.append(bk)
-	# the limits: the track's cruise value (the TRI AI records' byte 1, assumed "legal speed": AL / CL 27, CY 33 m/s;
-	# toolkit docs/FORMATS.md, unverified), lower in bends
-	cruise = CRUISE_DEFAULT
-	var legal: Variant = _legal_speeds(r.track_name)
-	if legal != null: cruise = float(legal)
+	# the limits: the track's posted limit, lower in bends
+	var fam := r.track_name.left(2)
+	cruise = CRUISE_MPH[fam] * MPH if CRUISE_MPH.has(fam) else CRUISE_DEFAULT
 	limit.resize(n)
 	for i in n:
 		var k := 0.0
@@ -333,22 +334,7 @@ func set_road(r: TrackRoad) -> void:
 		limit[i] = clampf(minf(cruise, vc), LIMIT_MIN, maxf(cruise, LIMIT_MIN))
 	rebuild_limits()
 
-## The track's cruise limit from its TRI AI records (byte 1 of the 4-node chunks, the export's ai_speed_1): the most
-## common value of at least 15 (the start area has lower ones). Empty Variant: none.
-func _legal_speeds(t: String) -> Variant:
-	var path := "res://tracks/%s/%s_road.json" % [t, t]
-	if not FileAccess.file_exists(path): return null
-	var d: Variant = JSON.parse_string(FileAccess.get_file_as_string(path))
-	if typeof(d) != TYPE_DICTIONARY or not (d as Dictionary).has("ai_speed_1"): return null
-	var count := {}
-	for v in d.ai_speed_1:
-		if int(v) >= 15: count[int(v)] = int(count.get(int(v), 0)) + 1
-	var best := -1; var bn := 0
-	for v in count:
-		if count[v] > bn: bn = count[v]; best = v
-	return float(best) if best > 0 else null
-
-## After `limit` changed (stage 4: speed signs): the anticipation arrays (each direction brakes at ANT_DECEL towards
+## After `limit` changed: the anticipation arrays (each direction brakes at ANT_DECEL towards
 ## a lower limit ahead).
 func rebuild_limits() -> void:
 	var n := limit.size()
