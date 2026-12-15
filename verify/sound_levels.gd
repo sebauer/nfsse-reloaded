@@ -13,7 +13,15 @@ extends SceneTree
 # 3. Headroom: from the grid through the start (the player at full throttle from the green light, the 7 opponents
 #    around it) the estimated peak at the Master bus, before the limiter (coherent sum = every sample peak in phase, the
 #    worst case; power sum = uncorrelated, typical), and the hard limiter on Master (last effect, ceiling < 0 dBFS),
-#    so no output peak above 0 dBFS.
+#    so no output peak above 0 dBFS. The opponents' level budget (CarSound.field_db, eased by main.gd) is in their
+#    volume_db; the Opponents master slider after the compressor.
+# 2c. Near law: a quiet opponent voice (engine logic volume 40) at 4 m comes out at its logic level + OPP_NEAR_DB (main's
+#    law lifted it to the OPP_MAX_DB cap).
+# 4. Pack: at the end of the run (the player at full throttle) three opponent CarSounds 3.5 / 3.5 / 4 m beside and
+#    behind the listener at full throttle (engine on 127 plus a front squeal): the raw opponents' sum, the budget's
+#    target, the sum after it (PASS: within what OPP_BUDGET_DB / OPP_BUDGET_RATIO allow) and the Master estimate before
+#    the limiter (PASS: power <= -3 dBFS), with the same numbers for the code before 2026-12-13 (main's near boost up to
+#    OPP_MAX_DB, no budget, no mix trim, no Opponents slider) computed from the old formula.
 #   Godot --headless --path . -s res://verify/sound_levels.gd -- --track=AL1 --field --race --cam=3
 var main: Node
 var f := 0
@@ -30,6 +38,9 @@ var max_one := -80.0
 var max_opp_pw := -80.0
 var listener_res := ""
 var prev_view_db := 99.0
+var min_field_db := 0.0
+var max_opp_vol := 0          # the opponents' engine on-throttle logic volume (0..127), the highest over the run
+var max_opp_logic := -80.0
 const RUN_TICKS := 420        # about 3 s of countdown, then 11 s of race
 
 func _initialize() -> void:
@@ -98,7 +109,7 @@ func _listener_checks() -> void:
 	for o: Opponent in main.get("opponents"):
 		var ov := o.sound.engine_on if o.sound != null else null
 		if ov != null and ov.slot >= 0 and ov.logic_db > -80.0:
-			var att := ov.player.volume_db - CarSound.opponent_db(ov.logic_db, ov.dist)
+			var att := ov.player.volume_db - CarSound.field_db - CarSound.opponent_db(ov.logic_db, ov.dist)
 			opp_ok = absf(att - own_diff) < 0.1
 			opp_res = "%s engine %+.2f dB below its distance law" % [o.car_id, att]
 			break
@@ -135,15 +146,25 @@ func _behind_beside() -> void:
 		s.global_position = lp - lb.z * d - s.global_basis * s.engine_on.player.position
 		s._loop(s.engine_on, SoundLogic.SLOT_ENGINE_ON, 127, 64)
 		var vd := s.engine_on.dist
-		var now := s.engine_on.player.volume_db - CarSound.view_db + linear_to_db(maxf(1.0 - vd / s.engine_on.player.max_distance, 1e-6))
+		var now := s.engine_on.player.volume_db - CarSound.view_db - CarSound.field_db + linear_to_db(maxf(1.0 - vd / s.engine_on.player.max_distance, 1e-6))
 		var lg := s.engine_on.logic_db
 		var old_main := minf(lg - 3.0 + linear_to_db(16.0 / vd), 1.0) + linear_to_db(1.0 - vd / 400.0) - 3.0103
-		var shared := lg + linear_to_db(minf(1.0, CarSound.REF_DISTANCE / vd)) + linear_to_db(1.0 - vd / CarSound.MAX_DISTANCE)
+		var shared := lg + linear_to_db(minf(1.0, 6.0 / vd)) + linear_to_db(1.0 - vd / CarSound.MAX_DISTANCE)   # the shared law then: 6 m
 		rows.append("%d m %.2f dB (main before the merge %.2f, shared law %.2f; shelf %.1f dB)" % [d, now, old_main, shared,
 			s.engine_on.player.attenuation_filter_db * (1.0 - minf(1.0, db_to_linear(s.engine_on.player.volume_db) * (1.0 - vd / 400.0)))])
 		law_ok = law_ok and absf(now - old_main) < 0.5
 	print("%s opponents' distance law: %s" % ["PASS" if law_ok else "FAIL", ", ".join(rows)])
 	ok = law_ok and ok
+	# 2c. near law: a quiet voice (logic volume 40) at 4 m: its logic level + OPP_NEAR_DB, not lifted to the cap
+	s.global_position = lp - lb.z * 4.0 - s.global_basis * s.engine_on.player.position
+	s._loop(s.engine_on, SoundLogic.SLOT_ENGINE_ON, 40, 64)
+	var nl := s.engine_on.logic_db; var nd := s.engine_on.dist
+	var near_now := s.engine_on.player.volume_db - CarSound.view_db - CarSound.field_db + SoundBuses.PAN_LAW_DB
+	var near_old := minf(nl - 3.0 + linear_to_db(16.0 / nd), 1.0)
+	var near_ok := absf(near_now - (nl + CarSound.OPP_NEAR_DB)) < 0.01
+	print("%s near law: engine logic volume 40 (%.2f dB) at %.2f m: %.2f dB before the pan compensation (logic + OPP_NEAR_DB %+.1f; main's law %.2f dB)" % [
+		"PASS" if near_ok else "FAIL", nl, nd, near_now, CarSound.OPP_NEAR_DB, near_old])
+	ok = near_ok and ok
 	s.silence(); s.queue_free()
 
 ## Near-ear gain of a voice at `p` (dB): 0 centred (after the pan-law amplifier), +1.9 dB fully to one side (measured).
@@ -189,7 +210,24 @@ func _comp_db(in_db: float) -> float:
 ##    compressor gain of its own level.
 func _headroom() -> void:
 	var sounds: Array = [main.get("snd")]
-	for o: Opponent in main.get("opponents"): if o.sound != null: sounds.append(o.sound)
+	for o: Opponent in main.get("opponents"):
+		if o.sound != null:
+			sounds.append(o.sound)
+			if o.sound.engine_on.slot >= 0 and o.sound.engine_on.vol > max_opp_vol:
+				max_opp_vol = o.sound.engine_on.vol; max_opp_logic = o.sound.engine_on.logic_db
+	min_field_db = minf(min_field_db, CarSound.field_db)
+	var e := _estimate(sounds)
+	var opp_in: float = e.opp_in; var opp_pw: float = e.opp_pw; var gc: float = e.gc; var gp: float = e.gp
+	var coh: float = e.coh; var pw: float = e.pw; var one: float = e.one
+	max_power = maxf(max_power, pw); max_opp_in = maxf(max_opp_in, opp_in); max_gr = minf(max_gr, gp)
+	max_one = maxf(max_one, one); max_opp_pw = maxf(max_opp_pw, opp_pw); max_grc = minf(max_grc, gc)
+	if worst.is_empty() or coh > worst.coh:
+		worst = {"coh": coh, "power": pw, "opp_in": opp_in, "opp_pw": opp_pw, "gc": gc, "gp": gp,
+			"rest": e.rest, "tick": ticks, "go": go_tick}
+
+## The estimate of one frame for the CarSounds `sounds` (see 3). `old`: the opponents' voices by the law before
+## 2026-12-13 (main's near boost up to OPP_MAX_DB, no field_db), SFX without MIX_TRIM_DB, no Opponents slider.
+func _estimate(sounds: Array, old := false) -> Dictionary:
 	var opp := Vector2.ZERO; var rest := Vector2.ZERO  # x = coherent amplitude, y = power
 	var one := 0.0                                     # the loudest single opponent (coherent)
 	for s: CarSound in sounds:
@@ -197,21 +235,77 @@ func _headroom() -> void:
 		for v: CarSound.Voice in s._voices():
 			if v.slot < 0 or v.player.stream == null: continue
 			var p := v.player
-			var a := db_to_linear(p.volume_db) * maxf(0.0, 1.0 - v.dist / p.max_distance) * _peak(p.stream) \
+			var vdb := p.volume_db
+			if old and not s.is_player:
+				vdb = -80.0 if v.logic_db <= -80.0 else maxf(minf(v.logic_db - 3.0 + linear_to_db(16.0 / maxf(v.dist, 0.001)), 1.0) \
+						- SoundBuses.PAN_LAW_DB + CarSound.view_db, -80.0)
+			var a := db_to_linear(vdb) * maxf(0.0, 1.0 - v.dist / p.max_distance) * _peak(p.stream) \
 					* db_to_linear(_side_db(p.global_position) - 3.0103) * _bus_gain(p.bus)
 			if p.bus in SoundBuses.OUTSIDE_GROUPS: opp += Vector2(a, a * a); own += a
 			else: rest += Vector2(a, a * a)
 		one = maxf(one, own)
 	var opp_in := _db(opp.x); var opp_pw := _db(sqrt(opp.y))
 	var gc := _comp_db(opp_in); var gp := _comp_db(opp_pw)
-	var out := _bus_gain(SoundBuses.SFX) * db_to_linear(SoundBuses.PAN_LAW_DB)
-	var coh := _db((opp.x * db_to_linear(gc) + rest.x) * out)
-	var pw := _db(sqrt(opp.y * db_to_linear(2.0 * gp) + rest.y) * out)
-	max_power = maxf(max_power, pw); max_opp_in = maxf(max_opp_in, opp_in); max_gr = minf(max_gr, gp)
-	max_one = maxf(max_one, _db(one)); max_opp_pw = maxf(max_opp_pw, opp_pw); max_grc = minf(max_grc, gc)
-	if worst.is_empty() or coh > worst.coh:
-		worst = {"coh": coh, "power": pw, "opp_in": opp_in, "opp_pw": opp_pw, "gc": gc, "gp": gp,
-			"rest": _db(rest.x * out), "tick": ticks, "go": go_tick}
+	var og := 1.0 if old else _bus_gain(SoundBuses.OPPONENTS)          # the Opponents slider, after the compressor
+	var sfx := _bus_gain(SoundBuses.SFX) / (db_to_linear(SoundBuses.MIX_TRIM_DB) if old else 1.0)
+	var out := sfx * db_to_linear(SoundBuses.PAN_LAW_DB)
+	return {"opp_in": opp_in, "opp_pw": opp_pw, "gc": gc, "gp": gp, "one": _db(one), "rest": _db(rest.x * out),
+		"coh": _db((opp.x * db_to_linear(gc) * og + rest.x) * out),
+		"pw": _db(sqrt(opp.y * db_to_linear(2.0 * gp) * og * og + rest.y) * out)}
+
+## 4. The pack: three opponents at full throttle right beside / behind the listener, the player at full throttle.
+func _pack() -> void:
+	var l := root.get_audio_listener_3d()
+	var lb: Basis = l.global_basis if l != null else root.get_camera_3d().global_basis
+	var lp := _listener_pos()
+	var ids: Array = []
+	for o: Opponent in main.get("opponents"):
+		if ids.size() < 3: ids.append(o.car_id)
+	while ids.size() < 3: ids.append("DVIPER")
+	var where: Array = [lb.x * 3.5, -lb.x * 3.5, lb.z * 4.0]          # left, right, behind
+	var pack: Array = []
+	var squeal := true
+	for k in 3:
+		var s := CarSound.new(false); main.add_child(s); s.car = main.get("car"); s.load_car(ids[k])
+		s.global_position = lp + where[k] - s.global_basis * s.engine_on.player.position
+		s._loop(s.engine_on, SoundLogic.SLOT_ENGINE_ON, 127, 64)
+		s._loop(s.front, SoundLogic.SLOT_SKID_FRONT, 127, 64, CarSound.OPPONENT_SQUEAL_DB)
+		squeal = squeal and s.front.slot >= 0
+		pack.append(s)
+	var keep := CarSound.field_db
+	CarSound.field_db = 0.0
+	for s: CarSound in pack:
+		for v: CarSound.Voice in s._voices():
+			if v.slot >= 0: s._out(v)
+	var raw := CarSound.field_sum(pack)
+	var target := CarSound.field_target_db(pack)
+	CarSound.field_db = target                                         # the budget settled
+	var pwr := 0.0
+	for s: CarSound in pack:
+		for v: CarSound.Voice in s._voices():
+			if v.slot < 0: continue
+			s._out(v)
+			if v in [s.engine_on, s.engine_off, s.front, s.rear, s.horn_voice]:
+				var a := db_to_linear(v.player.volume_db + SoundBuses.PAN_LAW_DB) * maxf(0.0, 1.0 - v.dist / CarSound.OPP_MAX_DISTANCE)
+				pwr += a * a
+	var after := 10.0 * log(pwr) / log(10.0) if pwr > 0.0 else -80.0
+	var allowed := raw if raw <= CarSound.OPP_BUDGET_DB else CarSound.OPP_BUDGET_DB + (raw - CarSound.OPP_BUDGET_DB) / CarSound.OPP_BUDGET_RATIO
+	var sounds: Array = [main.get("snd")]; sounds.append_array(pack)
+	var now := _estimate(sounds); var was := _estimate(sounds, true)
+	var player: CarSound = main.get("snd")
+	print("  pack (cam mode %d, view_db %+.2f dB; %s at 3.5 m left / right and 4 m behind, engine on 127 + front squeal %s; the player engine on vol %d): opponents' sum %.2f dB, budget target %+.2f dB, after %.2f dB (allowed %.2f)" % [
+		main.get("cam_mode"), CarSound.view_db, ", ".join(ids), squeal, player.engine_on.vol, raw, target, after, allowed])
+	print("  pack now:    Opponents bus in %.1f / %.1f dB (coherent / power), compressor %+.1f / %+.1f dB, the rest %.1f dB; Master before the limiter: power %.1f dBFS, coherent %.1f dBFS" % [
+		now.opp_in, now.opp_pw, now.gc, now.gp, now.rest, now.pw, now.coh])
+	print("  pack before: Opponents bus in %.1f / %.1f dB (coherent / power), compressor %+.1f / %+.1f dB, the rest %.1f dB; Master before the limiter: power %.1f dBFS, coherent %.1f dBFS" % [
+		was.opp_in, was.opp_pw, was.gc, was.gp, was.rest, was.pw, was.coh])
+	var good: bool = squeal and after <= allowed + 0.05 and now.pw <= -3.0
+	print("%s pack: budget holds (%.2f <= %.2f dB), Master power %.1f dBFS <= -3 dBFS (before: %.1f dBFS)" % [
+		"PASS" if good else "FAIL", after, allowed, now.pw, was.pw])
+	ok = good and ok
+	CarSound.field_db = keep
+	for s: CarSound in pack:
+		s.silence(); s.queue_free()
 
 func _db(a: float) -> float:
 	return linear_to_db(a) if a > 0.0 else -80.0
@@ -223,11 +317,12 @@ func _report() -> void:
 	var lim_ok := lim != null and AudioServer.is_bus_effect_enabled(i, n - 1) and lim.ceiling_db < 0.0 and lim.pre_gain_db == 0.0
 	print("  worst frame (tick %d, green at %d): Opponents bus in %.1f dB coherent / %.1f dB power (compressor %+.1f / %+.1f dB), the rest at Master %.1f dB; Master before the limiter: coherent %.1f dBFS, power %.1f dBFS" % [
 		worst.tick, worst.go, worst.opp_in, worst.opp_pw, worst.gc, worst.gp, worst.rest, worst.coh, worst.power])
-	print("  over the run: Opponents bus in max %.1f dB coherent / %.1f dB power, the loudest single opponent %.1f dB; compressor max %+.1f dB (coherent) / %+.1f dB (power); Master power max %.1f dBFS" % [
-		max_opp_in, max_opp_pw, max_one, max_grc, max_gr, max_power])
+	print("  over the run: Opponents bus in max %.1f dB coherent / %.1f dB power, the loudest single opponent %.1f dB; compressor max %+.1f dB (coherent) / %+.1f dB (power); Master power max %.1f dBFS; budget field_db min %+.2f dB; the opponents' engine on max logic volume %d (%.1f dB)" % [
+		max_opp_in, max_opp_pw, max_one, max_grc, max_gr, max_power, min_field_db, max_opp_vol, max_opp_logic])
 	var good := lim_ok and go_tick >= 0 and (main.get("opponents") as Array).size() >= 1
 	print("%s headroom: hard limiter last on Master %s (ceiling %.1f dBFS): no output peak above 0 dBFS; %d opponents" % [
 		"PASS" if good else "FAIL", lim_ok, lim.ceiling_db if lim != null else 0.0, (main.get("opponents") as Array).size()])
 	ok = good and ok
+	_pack()
 	print("sound_levels: PASS" if ok else "sound_levels: FAIL")
 	quit(0 if ok else 1)

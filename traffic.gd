@@ -1,16 +1,22 @@
 ## Road traffic (Reloaded's own, not a port of the game's traffic AI; docs/TRAFFIC.md). Open roads only (AL, CL, CY: the
 ## game's [0x4da12] <= 2), never on the circuits.
 ##
-## A window of road around the player's car (WINDOW_BEHIND ... WINDOW_AHEAD) holds the traffic of both directions. Cars
-## enter it at its ends (where the stream of a direction flows in relative to the moving window) with random gaps
+## A window of road around every racer's car (WINDOW_BEHIND ... WINDOW_AHEAD; overlapping windows are one) holds the
+## traffic of both directions, so a leader far ahead meets traffic as well. Cars enter at the windows' open ends (where
+## the stream of a direction flows in relative to the moving window; an end inside another racer's window is closed) with
+## random gaps
 ## (density = cars per km, per direction its own: the player's and the oncoming): a share BUNCH_SHARE "bunched" at a short
 ## time gap behind the car before (its lane, its speed), the rest free (MIN_HEADWAY + exponential; _gap),
-## and leave it beyond its ends; both only where the player cannot see the place (beyond VIEW_DIST, or the line of sight
-## from the driver's eye, the chase camera and the drawn camera blocked: TrackRoad.sight_clear). A race start fills the
-## start area as well (not the grid, not the oncoming road the grid's cars need, _fill).
-## Lanes from the road data (node +4: lanes left / right of the node line, lane width = whole metres of the right verge
-## / right lanes, the game's table 0x7d15c). Right-hand traffic: the player's direction (higher nodes) in the lanes right
-## of the node line, oncoming in the left ones; a road without left lanes (CY) has its left half (N / 2 lanes) oncoming.
+## and leave once outside every window; both only where the player cannot see the place (beyond VIEW_DIST, or the line of
+## sight from the driver's eye, the chase camera and the drawn camera blocked: TrackRoad.sight_clear). A race start fills
+## the start area as well (not the grid, not the oncoming road the grid's cars need, _fill); a racer that joins or is put
+## back elsewhere gets its window filled where no window was (out of the player's view, clear of every racer's nose).
+## Cars outside the player's window are not drawn.
+## Lanes from the road data (node +4: lanes left / right of the node line), each side's lane width = whole metres of its
+## verge / its lanes (the game's rule of table 0x7d15c, applied per side). Right-hand traffic: the player's direction
+## (higher nodes) in the lanes right of the node line, oncoming in the left ones; where a node has no left lanes (the CY
+## freeways) the road is one-way: every lane carries the player's direction, no oncoming traffic, no passes on an oncoming
+## lane (owner, 2026-12-13).
 ##
 ## A traffic car drives kinematically along its lane (no CarModel physics): speed by IDM (smooth acceleration and
 ## braking, time headway, stops for what stands in its lane), desired speed = its factor (1 +- SPEED_SPREAD) x the local
@@ -18,8 +24,10 @@
 ## it from the speed signs, rebuild_limits), lane changes by MOBIL (incentive above LC_THRESH, the new follower never
 ## braking harder than B_SAFE, keep right), passes on the oncoming lane when the sight and the oncoming gap allow
 ## (aborted when it gets tight), goes round standing cars and wrecks, and reacts to the player (his horn / flash from
-## behind: it makes room; driving at it in its lane: it flashes and honks). A hit (car_collision.gd, impulse >= HIT_J)
-## makes it a wreck: its crash body (crash_body.gd) moves it until it rests, then it stands with its hazard lights.
+## behind: it makes room; driving at it in its lane: it flashes and honks). A contact (car_collision.gd) moves it by its
+## impulse; a light hit (impulse >= HIT_J) shakes it: hazard lights, it slows and steers back into its lane; a
+## crash-level hit (or one that pushes it off the road or spins it) makes it a wreck: its crash body (crash_body.gd)
+## moves it until it rests, then it stands with its hazard lights.
 ##
 ## Per tick: main.gd (and the checks) call tick() after the racers' ticks, then the collisions with collide_cars() in
 ## the list, then after_collisions() with the events. Racers see traffic in their racecraft as hard cars
@@ -33,8 +41,11 @@ const DENSITY_ONC_DEFAULT := 1.5   # cars per km oncoming (--traffic-oncoming=);
                                    # direction: a car coming at him is met at the sum of the speeds, one of his direction
                                    # only at the difference, so equal densities feel like mostly oncoming traffic
 const DENSITY_MAX := 20.0
-const WINDOW_AHEAD := 1600.0       # m of road ahead of the player that holds traffic
-const WINDOW_BEHIND := 1100.0      # m behind him
+const WINDOW_AHEAD := 1600.0       # m of road ahead of every racer that holds traffic (each racer its own window) ...
+const WINDOW_BEHIND := 1100.0      # ... and behind it
+const JUMP := 300.0                # m: a racer moving more than this in a tick was put back elsewhere (its window filled)
+const CLEAR_AHEAD := 250.0         # m: a window fill (not the race start's) puts no car this far ahead of a racer ...
+const CLEAR_BEHIND := 60.0         # ... nor this far behind it (any lane)
 const VIEW_DIST := 1000.0          # m: closer than this, a place the player has a line of sight to is "in view"
 const MIN_HEADWAY := 40.0          # m: least gap (centre to centre) of a free car of the stream (the exponential's floor)
 # mixed headways (Cowan M3 style, _gap): BUNCH_SHARE of the cars come bunched behind the car before them in the stream at
@@ -114,8 +125,19 @@ const NEAR_MISS := 0.5             # m: a racer passing closer than this at NEAR
 const NEAR_MISS_DV := 10.0
 const CUT_DECEL := 3.0             # m/s^2: a racer cutting in that makes it brake this hard: it honks
 const STAND_V := 0.5               # m/s: standing
+# --- hits (after_collisions): every contact moves a driving traffic car by its impulse (speed, lateral slide, heading);
+# a crash-level one (car_collision.gd's crash, CarCollision.CRASH_IMPULSE) makes it a wreck, a lighter one from HIT_J on
+# shakes it. A shaken car becomes a wreck after all when it is pushed off the road (its centre past the road's edge), spun
+# (heading off by more than SHAKE_YAW_MAX) or hit again and again (its impulses since the first hit add up to the crash
+# level) ---
+const HIT_J := 0.4                 # impulse from which a contact shakes a traffic car (below: only the impulse's motion)
+const SHAKE_T := 4.0               # s after its last hit: hazard lights, slowing to SHAKE_SLOW x its desired speed ...
+const SHAKE_SLOW := 0.6
+const SHAKE_DECEL := 2.5           # ... braking at this (m/s^2; moderate: below B_SAFE); no lane change, no pass meanwhile
+const SHAKE_GRIP := 7.0            # m/s^2: the lateral speed a hit gives it fades at this (its tyres sliding: the push)
+const SHAKE_YAW_W := 3.0           # 1/s: a hit's heading disturbance springs back (the driver correcting; critically damped)
+const SHAKE_YAW_MAX := 0.6         # rad: a heading disturbance beyond this spins it: a wreck
 # --- wrecks ---
-const HIT_J := 0.4                 # impulse of a contact (car_collision.gd) that makes a traffic car a wreck
 const WRECK_REST_T := 0.5          # s: a wreck slower than STAND_V on the road and turning less than WRECK_REST_W
 const WRECK_REST_W := 0.3          # rad/s for this long is at rest (frozen, its velocity exactly 0) until a hit moves it
 const WRECK_LIFE := 60.0           # s: a wreck is removed after this, and only out of view (or when it leaves the window)
@@ -142,7 +164,9 @@ var cam_eye := Vector3(NAN, NAN, NAN)    # main.gd per frame: the drawn camera's
 var scripted := false              # checks: active without spawning (cars placed by spawn_at)
 var draw := true                   # models and horns (false in the headless checks)
 var rng := RandomNumberGenerator.new()
-var seed_ := 0x7af1c               # --trafficseed=
+var seed_ := 0x7af1c               # --trafficseed=; the race's seed (reset_window: rng = seed_ ^ the track's hash)
+var random_seed := false           # main.gd's windowed game without --trafficseed: every race start a new seed_ (reset_window)
+var has_onc := false               # the road has oncoming lanes somewhere (not on the one-way CY freeways)
 var cars: Array = []               # TrafficCar, active
 var limit := PackedFloat32Array()  # per node: speed limit (speed units, as the speedometer); rebuild_limits after a change
 var cruise := CRUISE_DEFAULT       # this track's cruise limit (speed units)
@@ -153,8 +177,9 @@ var slen := PackedFloat32Array()   # m from node n to n + 1
 var kr := PackedFloat32Array()     # curvature of the node line (1/m, + = left)
 var nl := PackedInt32Array()       # lanes at node n
 var ll := PackedInt32Array()       # lanes left of the node line
-var lo := PackedInt32Array()       # oncoming lanes (index < lo)
-var lw := PackedFloat32Array()     # lane width
+var lo := PackedInt32Array()       # oncoming lanes (index < lo; 0 where the node has no left lanes: one-way)
+var lw := PackedFloat32Array()     # lane width right of the node line (whole metres of verge_r / lanes_r) ...
+var lwl := PackedFloat32Array()    # ... and left of it (verge_l / lanes_l): each side's lanes fill that side's verge
 var ant_f := PackedFloat32Array()  # anticipated limit (world m/s) for the player's direction / oncoming
 var ant_b := PackedFloat32Array()
 var run_f: Array = []              # per lane j: m from node n ahead while j is a lane of the player's direction
@@ -166,12 +191,8 @@ var objs: Array = []               # TrafficCar: the traffic and the racers' pro
 var proxies := {}                  # CarModel -> TrafficCar (racers)
 var me: TrafficCar = null          # the focus car's proxy
 var _pool: Array = []              # TrafficCar, free
-var _edge_acc := [[0.0, 0.0], [0.0, 0.0]]   # per direction (0: +1, 1: -1), edge (0 ahead, 1 behind): length flowed in
-var _edge_gap := [[0.0, 0.0], [0.0, 0.0]]   # ... the gap to the next car
-var _edge_bunch := [[false, false], [false, false]]   # ... whether that car comes bunched (behind / ahead of _edge_ref)
-var _edge_ref := [[null, null], [null, null]]         # ... the car that entered last there (TrafficCar or null)
-var _edge_ser := [[-1, -1], [-1, -1]]                 # ... its serial (a pooled car that came back is another car)
-var _last_x := NAN
+var _racers: Array = []            # TrafficCar: the racers' proxies in the order of the racers (the windows' owners)
+var _edge_init: Array = []         # reset_window's stream gaps for the focus car's window ends (per direction and end)
 var _serial := 0                   # TrafficCar.serial of the next spawn
 var _ticks := 0
 var player_horn := false           # main.gd per frame: the player's horn held / flash pressed (one tick)
@@ -192,12 +213,16 @@ func _init() -> void:
 
 func reset_stats() -> void:
 	stats = {spawns = 0, despawns = 0, spawn_in_view = 0, despawn_in_view = 0, end_removed = 0, end_in_view = 0,
-		start_fill = 0, lane_changes = 0, overtakes = 0, passes = 0, passes_11 = 0, aborts = 0, go_arounds = 0, horns = 0,
-		flashes = 0, yields = 0, stops = 0, wrecks = 0, wrecks_removed = 0, max_cars = 0,
+		start_fill = 0, cover_fill = 0, covers = 0, windows_max = 0, lane_changes = 0, overtakes = 0, passes = 0, passes_11 = 0, aborts = 0, go_arounds = 0, horns = 0,
+		flashes = 0, yields = 0, stops = 0, wrecks = 0, wrecks_removed = 0, shaken = 0, wrecks_off = 0, wrecks_spun = 0, wrecks_pushed = 0, max_cars = 0,
 		pass_tries = 0, pass_no_lane = 0, pass_no_gap = 0, pass_no_sight = 0}
 
 var active: bool:
-	get: return road != null and not road.closed and (density_own > 0.0 or density_onc > 0.0 or scripted)
+	get: return road != null and not road.closed and (density_own > 0.0 or (density_onc > 0.0 and has_onc) or scripted)
+
+## Cars per km of direction dir's stream (0 for oncoming on a one-way road).
+func _density(dir: int) -> float:
+	return density_own if dir > 0 else (density_onc if has_onc else 0.0)
 
 # --- road ---
 
@@ -206,9 +231,10 @@ func set_road(r: TrackRoad) -> void:
 	clear()
 	road = r
 	proxies.clear(); objs.clear(); me = null
+	has_onc = false
 	if r == null or r.closed: return
 	var n := r.count
-	cs.resize(n); slen.resize(n); kr.resize(n); nl.resize(n); ll.resize(n); lo.resize(n); lw.resize(n)
+	cs.resize(n); slen.resize(n); kr.resize(n); nl.resize(n); ll.resize(n); lo.resize(n); lw.resize(n); lwl.resize(n)
 	var acc := 0.0
 	for i in n:
 		cs[i] = acc
@@ -218,8 +244,15 @@ func set_road(r: TrackRoad) -> void:
 		kr[i] = r.heading_step(i) / slen[i] if i < n - 1 else 0.0
 		var lr := r.lanes_r[i]; var lft := r.lanes_l[i]
 		nl[i] = lr + lft; ll[i] = lft
-		lo[i] = lft if lft > 0 else (lr + lft) / 2
-		lw[i] = floorf(r.verge_r[i]) / lr if lr > 0 else (floorf(r.verge_l[i]) / lft if lft > 0 else 4.0)
+		lo[i] = lft                   # no left lanes (CY): one-way, every lane the player's direction
+		if lft > 0: has_onc = true
+		# lane widths per side: the game derives one width from the right side (table 0x7d15c, its planner's lane bins on
+		# both sides); with the left side's own verge and lanes the oncoming lane stays in its half where the right side
+		# differs (a lane added on the right: the right verge 5 m for 2 lanes put the oncoming centre at -1.25 m)
+		var wr := floorf(r.verge_r[i]) / lr if lr > 0 else 0.0
+		var wl := floorf(r.verge_l[i]) / lft if lft > 0 else 0.0
+		lw[i] = wr if lr > 0 else (wl if lft > 0 else 4.0)
+		lwl[i] = wl if lft > 0 else lw[i]
 	x_min = END_MARGIN; x_max = cs[n - 1] - END_MARGIN
 	# lane runs: for the player's direction from node n ahead, for the oncoming behind
 	run_f.clear(); run_b.clear()
@@ -286,13 +319,17 @@ func _seg_of(x: float) -> int:
 	var i := cs.bsearch(x, true) - 1
 	return clampi(i, 0, cs.size() - 2)
 
-## Lateral of lane j's centre at x (node i).
+## Lateral of lane j's centre at x (node i), between the nodes interpolated per lane.
 func _lane_d(j: int, i: int, x: float) -> float:
 	var u := clampf((x - cs[i]) / slen[i], 0.0, 1.0)
-	var a := (float(j - ll[i]) + 0.5) * lw[i]
+	var a := _centre(j, i)
 	var i1 := mini(i + 1, cs.size() - 1)
-	var b := (float(j - ll[i1]) + 0.5) * lw[i1] if j < nl[i1] else a
+	var b := _centre(j, i1) if j < nl[i1] else a
 	return lerpf(a, b, u)
+
+## Lateral of lane j's centre at node i: a lane left of the node line in the left side's width, else the right side's.
+func _centre(j: int, i: int) -> float:
+	return (float(j - ll[i]) + 0.5) * (lwl[i] if j < ll[i] else lw[i])
 
 ## Metres lane j stays a lane of direction `dir` from x on (in that direction).
 func _run(j: int, dir: int, i: int, x: float) -> float:
@@ -330,31 +367,110 @@ func clear() -> void:
 	for c: TrafficCar in cars.duplicate(): _remove(c, false)
 	cars.clear(); objs.clear()
 	for p: TrafficCar in proxies.values(): objs.append(p)
-	_last_x = NAN
 
 ## The race start / a new road / a new density: the window around the focus car filled anew (a race start: the start
 ## area too, only the grid and the road ahead of it that its cars need are kept free, _fill).
-func reset_window(f: CarModel, race_start := true) -> void:
+## `racers` (optional): the other racers' cars, whose windows are filled with it (else they are filled when a tick first
+## sees them, where no window was).
+func reset_window(f: CarModel, race_start := true, racers: Array = []) -> void:
 	clear()
 	focus = f
+	if race_start and random_seed: seed_ = randi()   # the game: every race its own traffic (logged, --trafficseed=)
 	rng.seed = seed_ ^ (road.track_name.hash() if road != null else 0)
+	_edge_init.clear()
 	for di in 2:
 		for e in 2:
 			var dir := 1 if di == 0 else -1
-			var g := _gap(dir, cs[0] if road != null and not road.closed else 0.0)
-			_edge_acc[di][e] = 0.0; _edge_gap[di][e] = g.x; _edge_bunch[di][e] = g.y > 0.0; _edge_ref[di][e] = null
+			_edge_init.append(_gap(dir, cs[0] if road != null and not road.closed else 0.0))
 	if not active or scripted or f == null: return
-	_update_racers([f])
-	_fill(race_start, false)
+	var all: Array = [f]
+	for rc: CarModel in racers:
+		if rc != f: all.append(rc)
+	_update_racers(all)
+	for p: TrafficCar in _racers:
+		_edges_new(p)
+		p.fresh = false; p.last_x = p.x
+	var spans := _spans(_racers)
+	_fill(race_start, false, spans, _racers)
+	stats.windows_max = maxi(stats.windows_max, spans.size())
 
-## The focus car jumped (left the road and was put back): the hidden cars outside the new window go, the window is filled
-## where the player cannot see.
+## The focus car jumped (left the road and was put back): the hidden cars outside every window go, its window is filled
+## where the player cannot see (and no other window was).
 func focus_jumped(update := true) -> void:
 	if not active or scripted or focus == null: return
-	if update: _update_racers([focus])
+	if update:
+		var rs: Array = [focus]
+		for p: TrafficCar in _racers:
+			if p.shell != focus: rs.append(p.shell)
+		_update_racers(rs)
+	if me != null: _cover([me])
+
+## The stream state of a racer's window ends: reset_window's gaps for the focus car, else new ones.
+func _edges_new(p: TrafficCar) -> void:
+	for di in 2:
+		for e in 2:
+			var g: Vector2 = _edge_init[di * 2 + e] if p == me and _edge_init.size() == 4 else _gap(1 if di == 0 else -1, p.x)
+			p.edge_acc[di][e] = 0.0; p.edge_gap[di][e] = g.x; p.edge_bunch[di][e] = g.y > 0.0; p.edge_ref[di][e] = null
+			p.edge_ser[di][e] = -1
+	if p == me: _edge_init.clear()
+
+## Racers that joined or were put back elsewhere (`list`): the hidden cars outside every window go, then each one's window
+## is filled where no other racer's window was (out of the player's view, clear of every racer's nose).
+func _cover(list: Array) -> void:
 	for c: TrafficCar in cars.duplicate():
-		if (c.x < me.x - WINDOW_BEHIND or c.x > me.x + WINDOW_AHEAD) and not _in_view(c.x, c.d): _remove(c, true)
-	_fill(false, true)
+		if not _in_windows(c.x) and not _in_view(c.x, c.d): _remove(c, true)
+	var others: Array = []
+	for p: TrafficCar in _racers:
+		if not list.has(p): others.append(p)
+	var covered := _spans(others)
+	var spans: Array = []
+	for p: TrafficCar in list:
+		var lo := maxf(p.x - WINDOW_BEHIND, x_min); var hi := minf(p.x + WINDOW_AHEAD, x_max)
+		for s: Vector2 in _minus(Vector2(lo, hi), covered): spans.append(s)
+		covered = _merge(covered + [Vector2(lo, hi)])
+	stats.covers += 1
+	_fill(false, true, _merge(spans), list)
+
+## The windows of `list` (racers' proxies) on the road, merged where they overlap: sorted Vector2(lo, hi).
+func _spans(list: Array) -> Array:
+	var out: Array = []
+	for p: TrafficCar in list:
+		var lo := maxf(p.x - WINDOW_BEHIND, x_min); var hi := minf(p.x + WINDOW_AHEAD, x_max)
+		if hi > lo: out.append(Vector2(lo, hi))
+	return _merge(out)
+
+static func _merge(a: Array) -> Array:
+	a = a.duplicate()
+	a.sort_custom(func(p: Vector2, q: Vector2) -> bool: return p.x < q.x)
+	var out: Array = []
+	for s: Vector2 in a:
+		if not out.is_empty() and s.x <= (out[-1] as Vector2).y: out[-1] = Vector2((out[-1] as Vector2).x, maxf((out[-1] as Vector2).y, s.y))
+		else: out.append(s)
+	return out
+
+## Span s less the sorted, merged spans `cut`.
+static func _minus(s: Vector2, cut: Array) -> Array:
+	var out: Array = []
+	var x := s.x
+	for c: Vector2 in cut:
+		if c.y <= x or c.x >= s.y: continue
+		if c.x > x: out.append(Vector2(x, c.x))
+		x = maxf(x, c.y)
+	if x < s.y: out.append(Vector2(x, s.y))
+	return out
+
+## Is x inside a racer's window?
+func _in_windows(x: float) -> bool:
+	for p: TrafficCar in _racers:
+		if x >= p.x - WINDOW_BEHIND and x <= p.x + WINDOW_AHEAD: return true
+	return false
+
+## Is x too close in front of (or behind) a racer for a window fill (CLEAR_AHEAD / CLEAR_BEHIND, in its direction of travel)?
+func _near_racer(x: float) -> bool:
+	for p: TrafficCar in _racers:
+		var a := (x - p.x) * float(p.dir)
+		if a > -CLEAR_BEHIND and a < CLEAR_AHEAD: return true
+	return false
 
 ## A random gap (centre to centre, m) of direction dir's stream at x: (gap, 1 = bunched / 0 = free). Mixed headways
 ## (Cowan M3 style): with probability `share` bunched, CAR_LEN + max(t x v, SPAWN_CLEAR) with t uniform in BUNCH_T_MIN ...
@@ -397,37 +513,44 @@ func _spawn_stream(x: float, dir: int, ref: TrafficCar, bunched: bool, fill: boo
 ## oncoming one would leave at the road's end in view), the player's direction from START_AHEAD m ahead of the front
 ## row on (those cars drive away during the countdown), the oncoming lanes only where a car needs START_ONC_T s or more
 ## to the front row (nothing comes at the cars standing in those lanes before the field is under way).
-func _fill(start: bool, hidden: bool) -> void:
-	var lo_x := maxf(me.x - WINDOW_BEHIND, x_min); var hi_x := minf(me.x + WINDOW_AHEAD, x_max)
+## `spans`: the road to fill (sorted Vector2(lo, hi)); `owners`: the racers whose window ends continue the stream from the
+## outermost cars of their windows. Outside a race start no car comes within CLEAR_AHEAD / CLEAR_BEHIND of a racer.
+func _fill(start: bool, hidden: bool, spans: Array, owners: Array) -> void:
 	var front := cs[mini(GRID_NODES[1], cs.size() - 1)] + 3.0
 	for dir in [1, -1]:
-		if (density_own if dir > 0 else density_onc) <= 0.0: continue
-		# the stream starts FILL_LEAD m before the window, so that its phase at the window's start is the stationary one
-		# (a uniform part of one gap undercounts the long free gaps and puts too many cars in, with bunching about 20 %)
-		var x := lo_x - FILL_LEAD + rng.randf() * _gap(dir, lo_x).x
-		var g := Vector2.ZERO; var prev: TrafficCar = null
+		if _density(dir) <= 0.0: continue
 		var di := 0 if dir > 0 else 1
-		while x < hi_x:
-			if x < lo_x:
-				g = _gap(dir, lo_x); x += g.x
-				continue
-			var ok := not (hidden and _in_view(x, 0.0))
-			if ok and start:
-				if dir > 0: ok = x > front + START_AHEAD
-				else: ok = x - front > START_ONC_T * limit_w(x) * (1.0 + SPEED_SPREAD)
-			var c: TrafficCar = _spawn_stream(x, dir, prev, g.y > 0.0, true) if ok else null
-			if c != null and start: stats.start_fill += 1
-			prev = c
-			g = _gap(dir, x)
-			x += g.x
+		for sp: Vector2 in spans:
+			var lo_x := sp.x; var hi_x := sp.y
+			# the stream starts FILL_LEAD m before the window, so that its phase at the window's start is the stationary one
+			# (a uniform part of one gap undercounts the long free gaps and puts too many cars in, with bunching about 20 %)
+			var x := lo_x - FILL_LEAD + rng.randf() * _gap(dir, lo_x).x
+			var g := Vector2.ZERO; var prev: TrafficCar = null
+			while x < hi_x:
+				if x < lo_x:
+					g = _gap(dir, lo_x); x += g.x
+					continue
+				var ok := not (hidden and _in_view(x, 0.0))
+				if ok and start:
+					if dir > 0: ok = x > front + START_AHEAD
+					else: ok = x - front > START_ONC_T * limit_w(x) * (1.0 + SPEED_SPREAD)
+				elif ok: ok = not _near_racer(x)
+				var c: TrafficCar = _spawn_stream(x, dir, prev, g.y > 0.0, true) if ok else null
+				if c != null:
+					if start: stats.start_fill += 1
+					elif hidden: stats.cover_fill += 1
+				prev = c
+				g = _gap(dir, x)
+				x += g.x
 		# the window's ends continue the stream from its outermost cars
-		var lo_c: TrafficCar = null; var hi_c: TrafficCar = null
-		for c: TrafficCar in cars:
-			if c.dir != dir: continue
-			if lo_c == null or c.x < lo_c.x: lo_c = c
-			if hi_c == null or c.x > hi_c.x: hi_c = c
-		_edge_ref[di][0] = hi_c; _edge_ref[di][1] = lo_c
-		_edge_ser[di][0] = hi_c.serial if hi_c != null else -1; _edge_ser[di][1] = lo_c.serial if lo_c != null else -1
+		for p: TrafficCar in owners:
+			var lo_c: TrafficCar = null; var hi_c: TrafficCar = null
+			for c: TrafficCar in cars:
+				if c.dir != dir or c.x < p.x - WINDOW_BEHIND or c.x > p.x + WINDOW_AHEAD: continue
+				if lo_c == null or c.x < lo_c.x: lo_c = c
+				if hi_c == null or c.x > hi_c.x: hi_c = c
+			p.edge_ref[di][0] = hi_c; p.edge_ref[di][1] = lo_c
+			p.edge_ser[di][0] = hi_c.serial if hi_c != null else -1; p.edge_ser[di][1] = lo_c.serial if lo_c != null else -1
 
 ## A new car at x in direction dir: lane -1 = a random lane of that direction (right ones more often), speed v < 0 = its
 ## desired speed (less when the car ahead is close). Returns null when the place is not free.
@@ -475,7 +598,7 @@ func _spawn(x: float, dir: int, lane: int, v: float, mdl: String, fill := false,
 	c.vx = c.v * dir
 	cars.append(c); objs.append(c)
 	_place(c, true)
-	if draw and is_inside_tree(): _attach_node(c)
+	if draw and is_inside_tree() and (me == null or (x >= me.x - WINDOW_BEHIND and x <= me.x + WINDOW_AHEAD)): _attach_node(c)
 	stats.spawns += 1
 	if not fill and focus != null and _in_view(x, d): stats.spawn_in_view += 1
 	stats.max_cars = maxi(stats.max_cars, cars.size())
@@ -517,12 +640,7 @@ func _in_view(x: float, d: float) -> bool:
 
 func _remove(c: TrafficCar, count := true) -> void:
 	cars.erase(c); objs.erase(c)
-	if c.node != null:
-		c.node.visible = false
-		(_free_nodes.get_or_add(c.model, []) as Array).append(c.node)
-		c.node = null
-	for k in _voice_car.size():
-		if _voice_car[k] == c: _voice_car[k] = null; (_voices[k] as AudioStreamPlayer3D).stop()
+	_release_node(c)
 	c.shell.track = null                     # no longer on any road: the AIs and the collisions skip it
 	c.shell.crashed = false
 	c.pass_tgt = null; c.ovt_tgt = null; c.lead = null
@@ -532,6 +650,15 @@ func _remove(c: TrafficCar, count := true) -> void:
 		if o.lead == c: o.lead = null
 	_pool.append(c)
 	if count: stats.despawns += 1
+
+## Its drawn model back to the pool (hidden), its honk stopped.
+func _release_node(c: TrafficCar) -> void:
+	if c.node != null:
+		c.node.visible = false
+		(_free_nodes.get_or_add(c.model, []) as Array).append(c.node)
+		c.node = null
+	for k in _voice_car.size():
+		if _voice_car[k] == c: _voice_car[k] = null; (_voices[k] as AudioStreamPlayer3D).stop()
 
 # --- per tick ---
 
@@ -543,8 +670,15 @@ func tick(f: CarModel, racers: Array) -> void:
 	_ticks += 1
 	var dt := 1.0 / CarModel.TICK
 	_update_racers(racers)
-	if not is_nan(_last_x) and absf(me.x - _last_x) > 300.0: focus_jumped(false)
-	_last_x = me.x
+	# racers that joined (their window is new) or were put back elsewhere: their windows filled where no window was
+	var moved: Array = []
+	for p: TrafficCar in _racers:
+		if p.fresh:
+			if (p == me and _edge_init.size() == 4) or not scripted: _edges_new(p)
+			if not scripted: moved.append(p)
+		elif not is_nan(p.last_x) and absf(p.x - p.last_x) > JUMP: moved.append(p)
+		p.fresh = false; p.last_x = p.x
+	if not moved.is_empty() and not scripted: _cover(moved)
 	objs.sort_custom(func(a: TrafficCar, b: TrafficCar) -> bool: return a.x < b.x)
 	for k in objs.size(): (objs[k] as TrafficCar).idx = k
 	_player_signals()
@@ -560,6 +694,7 @@ func tick(f: CarModel, racers: Array) -> void:
 ## The racers' proxies: place, speed, size in road coordinates (their CarModels after their ticks).
 func _update_racers(racers: Array) -> void:
 	var seen := {}
+	_racers.clear()
 	for rc: CarModel in racers:
 		if rc == null or rc.track != road: continue
 		var p: TrafficCar = proxies.get(rc)
@@ -567,6 +702,7 @@ func _update_racers(racers: Array) -> void:
 			p = TrafficCar.new(); p.racer = true; p.shell = rc; proxies[rc] = p
 		if not objs.has(p): objs.append(p)       # (also after clear(): a race start keeps the proxies)
 		seen[rc] = true
+		_racers.append(p)
 		var pos := CarCollision._pos(rc)
 		var i := clampi(road.node(rc.segment), 0, cs.size() - 2)
 		p.seg = i
@@ -587,14 +723,18 @@ func _update_racers(racers: Array) -> void:
 	if focus != null and proxies.has(focus): me = proxies[focus]
 
 ## The first car ahead of c (in its direction) whose side overlaps lateral `y` (c's width + LAT_MARGIN); [car, gap m].
-func _leader_at(c: TrafficCar, y: float, skip: TrafficCar = null, look := LOOK) -> Array:
+## With `y2`: the whole band c sweeps on its way from `y` to `y2` (a lane change: a car standing between the two lanes,
+## in neither lane's band, is in its way all the same).
+func _leader_at(c: TrafficCar, y: float, skip: TrafficCar = null, look := LOOK, y2 := NAN) -> Array:
+	var lo_d := y; var hi_d := y
+	if not is_nan(y2): lo_d = minf(y, y2); hi_d = maxf(y, y2)
 	var k := c.idx + c.dir
 	if c.idx < 0 or c.idx >= objs.size() or objs[c.idx] != c:      # (a new car: not sorted in yet)
 		var best: TrafficCar = null; var bg := INF
 		for o: TrafficCar in objs:
 			if o == c or o == skip: continue
 			var a := (o.x - c.x) * c.dir
-			if a <= 0.0 or absf(o.d - y) >= o.hw + c.hw + LAT_MARGIN: continue
+			if a <= 0.0 or _band_off(o.d, lo_d, hi_d) >= o.hw + c.hw + LAT_MARGIN: continue
 			var g := a - c.hl - o.hl
 			if g < bg: bg = g; best = o
 		return [best, bg]
@@ -606,8 +746,30 @@ func _leader_at(c: TrafficCar, y: float, skip: TrafficCar = null, look := LOOK) 
 		var g := a - c.hl - o.hl
 		if g > look: break
 		if a <= 0.0: continue
-		if absf(o.d - y) < o.hw + c.hw + LAT_MARGIN: return [o, g]
+		if _band_off(o.d, lo_d, hi_d) < o.hw + c.hw + LAT_MARGIN: return [o, g]
 	return [null, INF]
+
+## The first car ahead of c in the band it sweeps from lateral `y` to `y2` that is not in its band at `y` (those it
+## follows already: its own leader); [car, gap m].
+func _leader_between(c: TrafficCar, y: float, y2: float, look := LOOK) -> Array:
+	var lo_d := minf(y, y2); var hi_d := maxf(y, y2)
+	var k := c.idx + c.dir
+	if c.idx < 0 or c.idx >= objs.size() or objs[c.idx] != c: return [null, INF]
+	while k >= 0 and k < objs.size():
+		var o: TrafficCar = objs[k]
+		k += c.dir
+		if o == c: continue
+		var a := (o.x - c.x) * c.dir
+		var g := a - c.hl - o.hl
+		if g > look: break
+		if a <= 0.0: continue
+		var m := o.hw + c.hw + LAT_MARGIN
+		if _band_off(o.d, lo_d, hi_d) < m and absf(o.d - y) >= m: return [o, g]
+	return [null, INF]
+
+## Lateral distance of d from the band lo ... hi (0 inside).
+static func _band_off(d: float, lo_d: float, hi_d: float) -> float:
+	return lo_d - d if d < lo_d else (d - hi_d if d > hi_d else 0.0)
 
 ## The first car behind c (against its direction) whose side overlaps `y`; [car, gap m (its front to c's rear)].
 func _follower_at(c: TrafficCar, y: float, look := LOOK) -> Array:
@@ -641,6 +803,12 @@ func _follow(c: TrafficCar, v0: float, o: TrafficCar, g: float) -> float:
 		return idm(c.v, v0, g, vl, S0_STATIC)
 	return idm(c.v, v0, g, vl)
 
+## The IDM acceleration of c behind o at gap g where it cannot go round o on the way (a car between two lanes in the
+## band of a lane change): a standing one is stopped for at S0_STATIC.
+func _follow_strict(c: TrafficCar, v0: float, o: TrafficCar, g: float) -> float:
+	if o.is_static() or (o.racer and o.v < STAND_V): return idm(c.v, v0, g, o.vx * c.dir, S0_STATIC)
+	return idm(c.v, v0, g, o.vx * c.dir)
+
 ## One tick of a driving car: perception and speed (far cars every FAR_EVERY ticks), decisions every DECIDE_T, the
 ## lateral move, the new place.
 func _drive(c: TrafficCar, dt: float) -> void:
@@ -650,6 +818,9 @@ func _drive(c: TrafficCar, dt: float) -> void:
 	c.flash = false
 	c.horn_t = maxf(c.horn_t - dt, 0.0); c.horn_cool = maxf(c.horn_cool - dt, 0.0)
 	c.yield_t = maxf(c.yield_t - dt, 0.0); c.pass_cool = maxf(c.pass_cool - dt, 0.0)
+	if c.shaken_t > 0.0:
+		c.shaken_t = maxf(c.shaken_t - dt, 0.0)
+		if c.shaken_t == 0.0: c.shake_j = 0.0
 	if c.flash_t > 0.0:
 		c.flash_t -= dt
 		c.flash = fmod(c.flash_t, 0.5) > 0.25
@@ -666,7 +837,16 @@ func _drive(c: TrafficCar, dt: float) -> void:
 	var vmax := minf(LAT_V, c.v * STEER_TAN)
 	var want := signf(err) * minf(vmax, sqrt(2.0 * LAT_ACC * absf(err)))
 	c.vd = clampf(move_toward(c.vd, want, LAT_ACC * dt), -vmax, vmax)
-	c.d += c.vd * dt
+	c.d += (c.vd + c.slide) * dt
+	# a hit's lateral slide fades at SHAKE_GRIP (once it has, a shaken car takes the nearest lane of its direction), its
+	# heading disturbance springs back (critically damped at SHAKE_YAW_W)
+	if c.slide != 0.0:
+		c.slide = move_toward(c.slide, 0.0, SHAKE_GRIP * dt)
+		if c.slide == 0.0 and c.shaken_t > 0.0: _settle(c)
+	if c.yaw_off != 0.0 or c.yaw_w != 0.0:
+		c.yaw_w += (-SHAKE_YAW_W * SHAKE_YAW_W * c.yaw_off - 2.0 * SHAKE_YAW_W * c.yaw_w) * dt
+		c.yaw_off += c.yaw_w * dt
+		if absf(c.yaw_off) < 1e-3 and absf(c.yaw_w) < 1e-2: c.yaw_off = 0.0; c.yaw_w = 0.0
 	# longitudinal
 	c.v = maxf(c.v + c.acc * dt, 0.0)
 	if c.v < STAND_V and c.acc <= 0.0: c.v = 0.0      # stopped: exactly 0 (no creeping around 0) until it pulls away
@@ -678,11 +858,15 @@ func _drive(c: TrafficCar, dt: float) -> void:
 		if c.stand_t == 0.0 and c.blocked: stats.stops += 1
 		c.stand_t += dt
 	else: c.stand_t = 0.0
-	# hazard lights: stopped by a blocker, or the last car of a standing queue
-	if c.v < 2.0 and (c.blocked or (c.lead != null and c.lead.v < 2.0 and c.lead_gap < 15.0 and _follower_at(c, c.d, 30.0)[0] == null)):
+	# hazard lights: shaken by a hit, stopped by a blocker, or the last car of a standing queue
+	if c.shaken_t > 0.0 or (c.v < 2.0 and (c.blocked or (c.lead != null and c.lead.v < 2.0 and c.lead_gap < 15.0 \
+			and _follower_at(c, c.d, 30.0)[0] == null))):
 		c.hazard = true
 	elif c.v > 5.0: c.hazard = false
 	_place(c)
+	if c.shaken_t > 0.0:
+		if _off_road(c): make_wreck(c, "off")
+		elif absf(c.yaw_off) > SHAKE_YAW_MAX: make_wreck(c, "spun")
 
 ## Leader, speed, the reactions that need it (horn, flash, evading).
 func _perceive(c: TrafficCar, dt: float) -> void:
@@ -705,8 +889,11 @@ func _perceive(c: TrafficCar, dt: float) -> void:
 			if l3[0] != null and ((l3[0] as TrafficCar).vx * c.dir > -0.5 or (l3[0] as TrafficCar).is_static()) and float(l3[1]) < g:
 				o = l3[0]; g = l3[1]
 	if absf(c.tgt_d - c.d) > 0.3 and not (passing and not c.pass_back):
-		var l2 := _leader_at(c, c.tgt_d)
+		var l2 := _leader_at(c, c.d, null, LOOK, c.tgt_d)          # the band it sweeps on the way
 		if l2[0] != null and float(l2[1]) < g: o = l2[0]; g = l2[1]
+	# shaken: a car alongside (its bumper level with this one's: the hit's other car) is no leader to brake hard for; the
+	# collision keeps them apart, and braking with a racer braking beside it kept the two together
+	if c.shaken_t > 0.0 and o != null and g < 0.0: o = null; g = INF
 	# a car coming at it: braked for only when it is still in its path where they meet (its lateral then, no margin);
 	# one passing beside it in its own lane is only evaded (below), a hard stop there would surprise the racers
 	var head_on := o != null and o.vx * c.dir < -1.0 and not o.is_static()
@@ -715,14 +902,21 @@ func _perceive(c: TrafficCar, dt: float) -> void:
 		ttc_h = g / maxf(c.v - o.vx * c.dir, 0.1)
 		var meet := o.d + o.vd * minf(ttc_h, 2.0)
 		if absf(meet - c.d) >= o.hw + c.hw: o = null; g = INF
-	var a := _follow(c, v0, o, g)
+	# shaken: it slows to SHAKE_SLOW x its desired speed at SHAKE_DECEL (below); the car following takes at least its own
+	# speed as the desired one (a hit from behind that pushed it faster than it wants is no reason for hard braking)
+	var shaken := c.shaken_t > 0.0
+	var v0f := maxf(v0, c.v) if shaken else v0
+	var a := _follow(c, v0f, o, g)
 	# a lane that ends ahead: a standing obstacle at its end (it merges before, or stops there)
 	var lane := c.lane if c.lane_to < 0 else c.lane_to
 	var run := _run(lane, c.dir, c.seg, c.x) if c.state != TrafficCar.State.PASS else INF
 	if run < LOOK:
 		var ge := run - c.hl
-		var ae := idm(c.v, v0, maxf(ge, 0.05), 0.0, S0_STATIC)
+		var ae := idm(c.v, v0f, maxf(ge, 0.05), 0.0, S0_STATIC)
 		if ae < a: a = ae
+	if shaken:
+		var vs := SHAKE_SLOW * v0
+		a = minf(a, -SHAKE_DECEL if c.v > vs else idm(c.v, vs, INF, 0.0))
 	var was := c.lead
 	c.lead = o; c.lead_gap = g
 	c.blocked = o != null and o.is_static() and g < 40.0
@@ -792,7 +986,7 @@ func _decide(c: TrafficCar) -> void:
 	if c.yield_t <= 0.0 and c.state == TrafficCar.State.DRIVE and absf(c.offset) > 0.0:
 		var l := c.lead
 		if l == null or not (l.vx * c.dir < -1.0): c.offset = 0.0     # back to the lane centre
-	if c.state != TrafficCar.State.DRIVE or c.lane_to >= 0: return
+	if c.state != TrafficCar.State.DRIVE or c.lane_to >= 0 or c.shaken_t > 0.0: return   # (shaken: back into its lane first)
 	var j := _mobil(c)
 	if j >= 0:
 		c.lane_to = j
@@ -832,6 +1026,9 @@ func _mobil(c: TrafficCar) -> int:
 		var gf: float = ld[1]
 		if gf < IDM_S0 + 1.0: continue
 		var a_new := _follow(c, v0, ld[0], gf)
+		# what stands or drives between the two lanes (in neither lane's band, in the band it sweeps): followed as well
+		var lb := _leader_between(c, c.d, dj)
+		if lb[0] != null and lb[0] != ld[0]: a_new = minf(a_new, _follow_strict(c, v0, lb[0], lb[1]))
 		var fl := _follower_at(c, dj)
 		var a_f_old := 0.0; var a_f_new := 0.0
 		if fl[0] != null:
@@ -869,6 +1066,11 @@ func _lane_tick(c: TrafficCar) -> void:
 				var vf := f.vx * c.dir
 				var need := maxf(vf - c.v, 0.0) * maxf(vf - c.v, 0.0) / (2.0 * maxf(float(fl[1]) - IDM_S0, 0.5))
 				if need > B_SAFE: c.lane_to = -1; c.indicator = 0; c.ovt_tgt = null
+			# ... and nothing between the lanes that it could not stop for
+			if c.lane_to >= 0:
+				var lb := _leader_between(c, c.d, _lane_d(c.lane_to, i, c.x))
+				if lb[0] != null and _follow_strict(c, _v0(c), lb[0], lb[1]) < -B_SAFE:
+					c.lane_to = -1; c.indicator = 0; c.ovt_tgt = null
 			c.tgt_d = _lane_d(c.lane, i, c.x) + c.offset
 			return
 		if _kind(c.lane_to, i) != c.dir: c.lane_to = -1; c.indicator = 0; c.tgt_d = _lane_d(c.lane, i, c.x); return
@@ -1054,34 +1256,234 @@ func _place(c: TrafficCar, first := false) -> void:
 	var h := lerp_angle(road.heading[i], road.heading[road.node(i + 1)], u)
 	var p := Vector2(lerpf(a.x, b.x, u), lerpf(a.z, b.z, u)) + Vector2(-cos(h), sin(h)) * c.d
 	var vv := maxf(c.v, 0.5)
-	var th := h - atan2(c.vd, vv) if c.dir > 0 else h + PI + atan2(c.vd, vv)
+	var th := (h - atan2(c.vd, vv) if c.dir > 0 else h + PI + atan2(c.vd, vv)) + c.yaw_off   # + a hit's heading disturbance (not its slide)
 	if not first: th = s.prev_heading + wrapf(th - s.prev_heading, -PI, PI)
 	s.pos = p; s.heading = th
 	s.place_on_road()
-	var wv := Vector2(sin(h), cos(h)) * c.vx + Vector2(-cos(h), sin(h)) * c.vd
+	var wv := Vector2(sin(h), cos(h)) * c.vx + Vector2(-cos(h), sin(h)) * (c.vd + c.slide)
 	s.vel = wv / POS
 	s.v_long = s.vel.dot(Vector2(sin(th), cos(th))); s.v_lat = s.vel.dot(Vector2(cos(th), -sin(th)))
 	s.yaw = 0.0 if first else clampf(rad_to_deg((th - s.prev_heading) * CarModel.TICK / POS) / CarModel.YAW_UNIT, -CarModel.YAW_MAX, CarModel.YAW_MAX)
+	c.place_yaw = s.yaw
 	s.brake_pos = 40 if c.brake else 0
 	s.timer_ticks += 1
 	if first:
 		s.prev_pos = s.pos; s.prev_heading = s.heading; s.prev_height = s.height; s.prev_road_height = s.road_height
 		s.prev_pitch = s.pitch; s.prev_roll = s.roll
 
+## The plan a traffic car publishes for the racers' AI (docs/TRAFFIC.md "The published plan"; design
+## docs/AI_RACECRAFT_DESIGN.md 14.14): its own driving model (_drive: _perceive, the offset reset of _decide, _pass_tick,
+## _lane_tick, the lateral move, IDM) rolled ahead over the AI's horizon (AiTactics.STEPS x STEP_T, PLAN_SUB model steps
+## each) from its state now, with its decisions frozen: no new lane change, pass or yield starts; one in progress goes
+## on, and so does what it has decided on: braking for a car ahead or a racer coming at it, evading to its right,
+## slowing while shaken, a pass and its return. Every other road user as it is now: a racer keeps its speed along the
+## road, its lateral place and its lateral speed (traffic perceives it so each tick: where it is, plus that speed to
+## where they meet); another traffic car keeps its speed and moves to the lateral it steers to. So the plan is "what
+## this car will do if the racers go on as they are", not a guess of what they will do: a racer that changes its line
+## changes the traffic's next plan (the AI plans from the traffic's plan, the traffic reacts to the AI's place).
+## Rolled when an AI asks, once per tick and car (cached: plan_tick); false for a wreck (its body, not a plan).
+const PLAN_SUB := 2                # model steps per AiTactics.STEP_T in the plan's roll (numerical)
+
+func plan(c: TrafficCar) -> bool:
+	if c.racer or c.state == TrafficCar.State.WRECK or road == null: return false
+	if c.plan_tick == _ticks: return true
+	var steps := AiTactics.STEPS
+	var dt := AiTactics.STEP_T / float(PLAN_SUB)
+	var hor := AiTactics.HORIZON_T
+	# the others within reach of the horizon (in c's direction: ahead within LOOK at some time, or catching it up)
+	var n_x := PackedFloat32Array(); var n_vx := PackedFloat32Array(); var n_d := PackedFloat32Array()
+	var n_tg := PackedFloat32Array(); var n_vd := PackedFloat32Array(); var n_hw := PackedFloat32Array()
+	var n_hl := PackedFloat32Array(); var n_st := PackedByteArray(); var n_is := PackedByteArray(); var n_rc := PackedByteArray()
+	var vmine := maxf(c.v, c.pass_v) + IDM_A * hor
+	for o: TrafficCar in objs:
+		if o == c: continue
+		var a := (o.x - c.x) * c.dir
+		if a > LOOK + c.hl + o.hl + hor * (absf(o.vx) + vmine) or a < -c.hl - o.hl - hor * maxf(o.vx * c.dir, 0.0): continue
+		n_x.append(o.x); n_vx.append(o.vx); n_d.append(o.d); n_vd.append(o.vd); n_hw.append(o.hw); n_hl.append(o.hl)
+		n_tg.append(o.d if o.racer or o.state == TrafficCar.State.WRECK else o.tgt_d)
+		n_st.append(1 if o.is_static() or (o.racer and o.v < STAND_V) else 0)
+		n_is.append(1 if o.is_static() else 0)
+		n_rc.append(1 if o.racer else 0)
+	var nn := n_x.size()
+	var ox := PackedFloat32Array(); ox.resize(nn)        # the others' places at the model's time
+	var od := PackedFloat32Array(); od.resize(nn)
+	# c's state (the fields _drive changes), copied
+	var x := c.x; var d := c.d; var v := c.v; var vd := c.vd; var slide := c.slide; var seg := c.seg
+	var lane := c.lane; var lane_to := c.lane_to; var sig_wait := c.sig_wait; var offset := c.offset; var tgt_d := c.tgt_d
+	var shaken_t := c.shaken_t; var yield_t := c.yield_t; var decide_t := c.decide_t
+	var passing_st := c.state == TrafficCar.State.PASS
+	var pass_back := c.pass_back; var pass_abort := c.pass_abort; var pass_v := c.pass_v
+	var pt := c.pass_tgt
+	var lead_on := c.lead != null and c.lead.vx * c.dir < -1.0  # its leader comes at it (_decide's offset reset)
+	c.plan_x.resize(steps + 1); c.plan_d.resize(steps + 1); c.plan_vx.resize(steps + 1)
+	c.plan_x[0] = x; c.plan_d[0] = d; c.plan_vx[0] = v * c.dir
+	var t := 0.0
+	for k in range(1, steps * PLAN_SUB + 1):
+		for j in nn:
+			ox[j] = n_x[j] + n_vx[j] * t
+			od[j] = n_d[j] if n_rc[j] == 1 else move_toward(n_d[j], n_tg[j], LAT_V * t)
+		var ptx := (pt.x + pt.vx * t) if pt != null else 0.0
+		yield_t = maxf(yield_t - dt, 0.0)
+		if shaken_t > 0.0: shaken_t = maxf(shaken_t - dt, 0.0)
+		# _perceive
+		var v0 := c.factor * _ant_at(c.dir, seg, x)
+		if yield_t > 0.0 and _kind(lane + c.dir, seg) != c.dir: v0 *= YIELD_SLOW
+		if passing_st and not pass_back: v0 = pass_v
+		if passing_st and pass_abort and pt != null: v0 = minf(v0, maxf(pt.vx * c.dir - 3.0, 0.0))
+		var l1 := _plan_lead(c, x, d, d, ox, od, n_hw, n_hl)
+		var o := int(l1.x); var g := l1.y
+		var passing := passing_st and sig_wait <= 0.0 and not pass_abort
+		if passing:
+			if o >= 0 and (g > 10.0 or n_vx[o] * c.dir < -0.5) and n_is[o] == 0: o = -1; g = INF
+			if not pass_back:
+				var l3 := _plan_lead(c, x, tgt_d, tgt_d, ox, od, n_hw, n_hl)
+				var o3 := int(l3.x)
+				if o3 >= 0 and (n_vx[o3] * c.dir > -0.5 or n_is[o3] == 1) and l3.y < g: o = o3; g = l3.y
+		if absf(tgt_d - d) > 0.3 and not (passing and not pass_back):
+			var l2 := _plan_lead(c, x, d, tgt_d, ox, od, n_hw, n_hl)
+			if l2.x >= 0.0 and l2.y < g: o = int(l2.x); g = l2.y
+		if shaken_t > 0.0 and o >= 0 and g < 0.0: o = -1; g = INF
+		var head_on := o >= 0 and n_vx[o] * c.dir < -1.0 and n_is[o] == 0
+		var ttc_h := 0.0
+		if head_on:
+			ttc_h = g / maxf(v - n_vx[o] * c.dir, 0.1)
+			var meet := od[o] + n_vd[o] * minf(ttc_h, 2.0)
+			if absf(meet - d) >= n_hw[o] + c.hw: o = -1; g = INF
+		var shaken := shaken_t > 0.0
+		var v0f := maxf(v0, v) if shaken else v0
+		var a := idm(v, v0f, INF, 0.0)
+		if o >= 0:
+			var vl := n_vx[o] * c.dir
+			if n_st[o] == 1:
+				a = idm(v, v0f, g, vl, GO_S0, GO_T) if absf(od[o] - tgt_d) >= n_hw[o] + c.hw + LAT_MARGIN else idm(v, v0f, g, vl, S0_STATIC)
+			else: a = idm(v, v0f, g, vl)
+		var ln := lane if lane_to < 0 else lane_to
+		var run := _run(ln, c.dir, seg, x) if not passing_st else INF
+		if run < LOOK: a = minf(a, idm(v, v0f, maxf(run - c.hl, 0.05), 0.0, S0_STATIC))
+		if shaken:
+			var vs := SHAKE_SLOW * v0
+			a = minf(a, -SHAKE_DECEL if v > vs else idm(v, vs, INF, 0.0))
+		lead_on = o >= 0 and n_vx[o] * c.dir < -1.0
+		if head_on and ttc_h < EVADE_TTC: offset = _room_right_at(c, lane, seg, x, EVADE_SHIFT)
+		# _decide: only what keeps a decision going (back to the lane centre once nothing comes at it; yielding)
+		decide_t -= dt
+		if decide_t <= 0.0:
+			decide_t = DECIDE_T
+			if yield_t <= 0.0 and not passing_st and absf(offset) > 0.0 and not lead_on: offset = 0.0
+			if not passing_st and lane_to < 0 and not shaken and yield_t > 0.0 and _kind(lane + c.dir, seg) != c.dir:
+				offset = _room_right_at(c, lane, seg, x, YIELD_SHIFT)
+		# _pass_tick
+		if passing_st:
+			if pt == null or (pt.shell.track != road and not pt.racer) or _kind(c.pass_home, seg) != c.dir: pass_back = true
+			if sig_wait > 0.0:
+				sig_wait -= dt
+				tgt_d = _lane_d(c.pass_home, seg, x)
+				if pt != null and not pt.is_static() and pt.vx * c.dir > v + 2.0:
+					passing_st = false; lane = c.pass_home; lane_to = -1; sig_wait = 0.0; pt = null
+			else:
+				if not pass_back and pt != null:
+					var ahead_of := (x - ptx) * c.dir
+					var vt := maxf(pt.vx * c.dir, 0.0)
+					if ahead_of - c.hl - pt.hl >= RETURN_GAP + 0.2 * vt: pass_back = true
+					else:
+						var dp := _lane_d(c.pass_lane, seg, x)
+						var rel := -ahead_of + c.hl + pt.hl + RETURN_GAP + 0.2 * vt
+						var tt := 1.5 + rel / maxf(v - vt, 0.5)
+						var best := INF; var bo := -1
+						for j in nn:
+							var aj := (ox[j] - x) * c.dir
+							if aj <= 0.0 or aj > 900.0 or aj >= best: continue
+							if absf(od[j] - dp) >= n_hw[j] + c.hw + LAT_MARGIN or n_vx[j] * c.dir >= -0.5: continue
+							best = aj; bo = j
+						if bo >= 0 and best - c.hl - n_hl[bo] < v * tt - n_vx[bo] * c.dir * tt + PASS_SAFE * 0.3:
+							if ahead_of < 0.0: pass_back = true; pass_abort = true
+							else: pass_v = maxf(pass_v, minf(v + 3.0, PASS_OVER * 1.2 * limit_w(x)))
+				if pass_back:
+					tgt_d = _lane_d(c.pass_home, seg, x)
+					if pass_abort and pt != null and (ptx - x) * c.dir - c.hl - pt.hl < 2.0: tgt_d = _lane_d(c.pass_lane, seg, x)
+					if absf(d - _lane_d(c.pass_home, seg, x)) < 0.2:
+						passing_st = false; lane = c.pass_home; lane_to = -1; sig_wait = 0.0; pt = null
+				else: tgt_d = _lane_d(c.pass_lane, seg, x)
+		# _lane_tick
+		if not passing_st:
+			if lane_to >= 0:
+				if sig_wait > 0.0:
+					sig_wait -= dt
+					tgt_d = _lane_d(lane, seg, x) + offset
+				elif _kind(lane_to, seg) != c.dir: lane_to = -1; tgt_d = _lane_d(lane, seg, x)
+				else:
+					tgt_d = _lane_d(lane_to, seg, x)
+					if absf(d - tgt_d) < 0.15: lane = lane_to; lane_to = -1
+			else: tgt_d = _lane_d(lane, seg, x) + offset
+		# the lateral move, the slide of a hit, the speed and the place (as _drive)
+		var err := tgt_d - d
+		var vmax := minf(LAT_V, v * STEER_TAN)
+		var want := signf(err) * minf(vmax, sqrt(2.0 * LAT_ACC * absf(err)))
+		vd = clampf(move_toward(vd, want, LAT_ACC * dt), -vmax, vmax)
+		d += (vd + slide) * dt
+		if slide != 0.0:
+			slide = move_toward(slide, 0.0, SHAKE_GRIP * dt)
+			if slide == 0.0 and shaken_t > 0.0 and not passing_st:
+				var bd := INF
+				for j in nl[seg]:
+					if _kind(j, seg) != c.dir: continue
+					var dd := absf(_lane_d(j, seg, x) - d)
+					if dd < bd: bd = dd; lane = j
+				tgt_d = _lane_d(lane, seg, x)
+		v = maxf(v + a * dt, 0.0)
+		if v < STAND_V and a <= 0.0: v = 0.0
+		x += v * c.dir * dt / maxf(1.0 + kr[seg] * d, 0.5)
+		seg = _seg_from(seg, x)
+		t += dt
+		if k % PLAN_SUB == 0:
+			@warning_ignore("integer_division")
+			var s := k / PLAN_SUB
+			c.plan_x[s] = x; c.plan_d[s] = d; c.plan_vx[s] = v * c.dir
+	c.plan_tick = _ticks
+	return true
+
+## The anticipated limit (world m/s) of direction `dir` at x (node i): _v0 without the car's factor.
+func _ant_at(dir: int, i: int, x: float) -> float:
+	var u := clampf((x - cs[i]) / slen[i], 0.0, 1.0)
+	var a := ant_f if dir > 0 else ant_b
+	return lerpf(a[i], a[mini(i + 1, a.size() - 1)], u)
+
+## _room_right for car c in lane `lane` at x (node i).
+func _room_right_at(c: TrafficCar, lane: int, i: int, x: float, want: float) -> float:
+	var centre := _lane_d(lane, i, x)
+	if c.dir > 0: return clampf(road.verge_r[i] - c.hw - 0.3 - centre, 0.0, want)
+	return -clampf(centre - (-road.verge_l[i]) - c.hw - 0.3, 0.0, want)
+
+## _leader_at in the plan's roll: the nearest of the others (their places ox / od at the model's time) ahead of c at x
+## whose side overlaps the band y ... y2; Vector2(index or -1, gap).
+func _plan_lead(c: TrafficCar, x: float, y: float, y2: float, ox: PackedFloat32Array, od: PackedFloat32Array,
+		hw: PackedFloat32Array, hl: PackedFloat32Array) -> Vector2:
+	var lo_d := minf(y, y2); var hi_d := maxf(y, y2)
+	var best := -1; var bg := INF
+	for j in ox.size():
+		var a := (ox[j] - x) * c.dir
+		if a <= 0.0: continue
+		var g := a - c.hl - hl[j]
+		if g > LOOK or g >= bg: continue
+		if _band_off(od[j], lo_d, hi_d) < hw[j] + c.hw + LAT_MARGIN: best = j; bg = g
+	return Vector2(best, bg)
+
 ## Racecraft's view (ai_tactics.gd): `base` (the race's other cars) plus the traffic within `behind` ... `ahead` nodes of
-## node `seg`, the traffic marked as such (hard cars; AiTactics.Kind.TRAFFIC). Without active traffic: `base` alone.
+## node `seg`, the traffic marked as such (hard cars; AiTactics.Kind.TRAFFIC) and the TrafficCar behind each shell with
+## this manager (`tcars`, `traffic`: the AI predicts a traffic car from its plan, plan()). Without active traffic: `base`
+## alone.
 func ai_view(rc: AiTactics, base: Array, seg: int, behind := 16, ahead := 110) -> void:
 	if not active or cars.is_empty():
 		rc.others = base
-		if not rc.kinds.is_empty(): rc.kinds = {}
+		if not rc.kinds.is_empty(): rc.kinds = {}; rc.tcars = {}
 		return
 	var out := base.duplicate()
-	var k := {}
+	var k := {}; var tc := {}
 	for c: TrafficCar in cars:
 		var ds := c.shell.segment - seg
 		if ds >= -behind and ds <= ahead:
-			out.append(c.shell); k[c.shell] = AiTactics.Kind.TRAFFIC
-	rc.others = out; rc.kinds = k
+			out.append(c.shell); k[c.shell] = AiTactics.Kind.TRAFFIC; tc[c.shell] = c
+	rc.others = out; rc.kinds = k; rc.tcars = tc; rc.traffic = self
 
 ## The traffic shells car_collision.gd checks this tick: those within 4 nodes of a racer (traffic among itself does not
 ## touch: it keeps its gaps), every wreck near a racer too.
@@ -1093,32 +1495,93 @@ func collide_cars(racers: Array) -> Array:
 			if absi(c.shell.segment - p.shell.segment) <= 4: out.append(c.shell); break
 	return out
 
-## After the collisions of a tick: a traffic car hit with an impulse of HIT_J or more becomes a wreck (its crash body:
-## car_collision.gd's crash kick if the hit was that hard, else the body starts from its state after the impulse).
+## After the collisions of a tick: a driving traffic car in a crash-level contact (car_collision.gd's `crash`: its crash
+## kick) becomes a wreck; any other contact moves it by what the collision did to its shell (_take_hit), from HIT_J on it
+## is shaken (or a wreck after all, see there). All of a car's contacts of the tick at once (the shell holds their sum).
 func after_collisions(events: Array) -> void:
 	if not active or events.is_empty(): return
+	var hit := {}                      # TrafficCar -> [impulse of the tick, crash]
 	for e: Dictionary in events:
-		# a frozen wreck touched too lightly to move it stays at exactly zero velocity (as its next tick would make it)
 		for s: CarModel in [e.a, e.b]:
 			for c: TrafficCar in cars:
-				if c.shell == s and c.frozen and c.state == TrafficCar.State.WRECK \
-						and s.crash.vel.length_squared() < 0.04 and s.crash.w.length_squared() < 0.04: _freeze(c)
-		if float(e.j) < HIT_J: continue
-		for s: CarModel in [e.a, e.b]:
-			for c: TrafficCar in cars:
-				if c.shell == s and c.state != TrafficCar.State.WRECK: make_wreck(c)
+				if c.shell != s: continue
+				if c.state == TrafficCar.State.WRECK:
+					# a frozen wreck touched too lightly to move it stays at exactly zero velocity (as its next tick would make it)
+					if c.frozen and s.crash.vel.length_squared() < 0.04 and s.crash.w.length_squared() < 0.04: _freeze(c)
+				else:
+					var h: Array = hit.get_or_add(c, [0.0, false])
+					h[0] = float(h[0]) + float(e.j); h[1] = bool(h[1]) or bool(e.crash)
+				break
+	for c: TrafficCar in hit:
+		if bool(hit[c][1]): make_wreck(c)
+		else: _take_hit(c, float(hit[c][0]))
 
-## A traffic car becomes a wreck: from now on its crash body moves it (until it rests); hazard lights on.
-func make_wreck(c: TrafficCar) -> void:
+## A contact below the crash level: the car takes what car_collision.gd did to its shell (the position correction, the
+## impulse's velocity and yaw change) into its road state: its speed along its direction (not below 0), a lateral slide
+## (fading at SHAKE_GRIP) and a heading disturbance (springing back at SHAKE_YAW_W); never ignored (that made it a wall
+## of infinite mass for the racer). From HIT_J on it is shaken (SHAKE_T after the last such hit: hazard lights, slowing,
+## no lane change or pass; a lane change is called off, a pass aborted, its lane = the nearest one of its direction), and
+## a wreck after all when pushed off the road or when its impulses since the first hit add up to the crash level (a
+## racer pushing it on and on).
+func _take_hit(c: TrafficCar, j: float) -> void:
+	var s := c.shell
+	var i := c.seg
+	var u := clampf((c.x - cs[i]) / slen[i], 0.0, 1.0)
+	var h := lerp_angle(road.heading[i], road.heading[road.node(i + 1)], u)
+	var fw := Vector2(sin(h), cos(h)); var rt := Vector2(-cos(h), sin(h))
+	var dp := s.pos - world(c.x, c.d, i)
+	c.x += dp.dot(fw) / maxf(1.0 + kr[i] * c.d, 0.5)
+	c.d += dp.dot(rt)
+	c.seg = _seg_from(i, c.x)
+	var wv := s.vel * POS
+	c.v = maxf(wv.dot(fw) * float(c.dir), 0.0); c.vx = c.v * c.dir
+	c.slide = wv.dot(rt) - c.vd
+	c.yaw_w += deg_to_rad((s.yaw - c.place_yaw) * CarModel.YAW_UNIT) * POS
+	if j < HIT_J and c.shaken_t <= 0.0: return
+	c.shake_j += j
+	if j >= HIT_J:
+		if c.shaken_t <= 0.0: stats.shaken += 1
+		c.shaken_t = SHAKE_T
+		if c.state == TrafficCar.State.PASS:
+			if c.sig_wait > 0.0: _end_pass(c, false)
+			elif not c.pass_back: c.pass_back = true; c.pass_abort = true; c.indicator = 1
+		if c.lane_to >= 0: c.lane_to = -1; c.indicator = 0; c.ovt_tgt = null
+		c.offset = 0.0; c.yield_t = 0.0
+		_settle(c)
+	if _off_road(c): make_wreck(c, "off")
+	elif c.shake_j > CarCollision.CRASH_IMPULSE: make_wreck(c, "pushed")
+
+## A shaken car's lane: the nearest lane of its direction to where it is (not while it returns from a pass: that is the
+## pass's own lane logic).
+func _settle(c: TrafficCar) -> void:
+	if c.state != TrafficCar.State.DRIVE: return
+	var best := -1; var bd := INF
+	for j in nl[c.seg]:
+		if _kind(j, c.seg) != c.dir: continue
+		var dd := absf(_lane_d(j, c.seg, c.x) - c.d)
+		if dd < bd: bd = dd; best = j
+	if best >= 0: c.lane = best
+	c.tgt_d = _lane_d(c.lane, c.seg, c.x)
+
+## Its centre past the road's edge (the verge) at its node.
+func _off_road(c: TrafficCar) -> bool:
+	return c.d > road.verge_r[c.seg] or c.d < -road.verge_l[c.seg]
+
+## A traffic car becomes a wreck: from now on its crash body moves it (until it rests); hazard lights on. `why` (counted
+## in stats): "" a crash-level hit (or a check's scene), "off" a shaken car pushed off the road, "spun", "pushed" (hit on
+## and on).
+func make_wreck(c: TrafficCar, why := "") -> void:
 	var s := c.shell
 	if c.state == TrafficCar.State.PASS: c.pass_tgt = null
 	c.state = TrafficCar.State.WRECK
 	c.hazard = true; c.indicator = 0; c.brake = false; c.horn_t = 0.0; c.lane_to = -1
 	c.wreck_t = 0.0; c.frozen = false; c.rest_ticks = 0
+	c.shaken_t = 0.0; c.slide = 0.0; c.yaw_off = 0.0; c.yaw_w = 0.0
 	if not s.crashed:
 		s._crash_body()
 		s._crash_begin()
 	stats.wrecks += 1
+	if why != "": stats["wrecks_" + why] += 1
 
 ## One tick of a wreck: the crash body on the road plane and the crash walls (as the player's crash mode, car_model.gd
 ## _crash_tick, without its end: no driving on, no reset), at rest it is frozen until a hit moves it again.
@@ -1183,13 +1646,14 @@ func _wreck_road(c: TrafficCar) -> void:
 	var hh := AiTactics._half(s, road)
 	c.hw = hh.x; c.hl = hh.y
 
-## The window follows the focus car: cars beyond its ends (or the road's) leave where the player cannot see them,
-## wrecks after WRECK_LIFE out of view; new cars flow in at its ends.
+## The windows follow their racers: cars outside every window (or beyond the road's ends) leave where the player cannot see
+## them, wrecks after WRECK_LIFE out of view; new cars flow in at the windows' open ends (an end inside another racer's
+## window is closed: the road there is already populated).
 func _window(dt: float) -> void:
 	if me == null: return
-	var lo_x := me.x - WINDOW_BEHIND; var hi_x := me.x + WINDOW_AHEAD
+	stats.windows_max = maxi(stats.windows_max, _spans(_racers).size())
 	for c: TrafficCar in cars.duplicate():
-		var out := c.x < lo_x or c.x > hi_x
+		var out := not _in_windows(c.x)
 		var end := c.x < x_min - 1.0 or c.x > x_max + 1.0
 		if end and c.state != TrafficCar.State.WRECK:
 			if _in_view(c.x, c.d): stats.end_in_view += 1
@@ -1199,31 +1663,49 @@ func _window(dt: float) -> void:
 			if c.state == TrafficCar.State.WRECK: stats.wrecks_removed += 1
 			_remove(c)
 	if scripted: return
-	# the streams flowing in: relative to the window moving at the player's speed along the road
-	for di in 2:
-		var dir := 1 if di == 0 else -1
-		if (density_own if dir > 0 else density_onc) <= 0.0: continue
-		for e in 2:
-			var raw := hi_x if e == 0 else lo_x
-			var ex := clampf(raw, x_min, x_max)
-			var vflow := limit_w(ex)
-			var rate := (me.vx - dir * vflow) if e == 0 else (dir * vflow - me.vx)
-			if rate <= 0.0: continue
-			_edge_acc[di][e] += rate * dt
-			if _edge_acc[di][e] >= _edge_gap[di][e]:
-				# a late spawn (the place was taken or in view) a little inwards, to keep the stream's gaps; not where the
-				# window's end lies beyond the road's (the road's end is no stream: a car comes in right there)
-				var slip := minf(float(_edge_acc[di][e]) - float(_edge_gap[di][e]), EDGE_SLIP) if ex == raw else 0.0
-				var x := ex - signf(ex - me.x) * slip
-				if _in_view(x, 0.0): x = ex
-				var c: TrafficCar = null
-				var ref: TrafficCar = _edge_ref[di][e]
-				if ref != null and ref.serial != _edge_ser[di][e]: ref = null
-				if not _in_view(x, 0.0): c = _spawn_stream(x, dir, ref, _edge_bunch[di][e], false)
-				if c != null or _edge_acc[di][e] > _edge_gap[di][e] + 200.0:
-					var g := _gap(dir, ex)
-					_edge_acc[di][e] = 0.0; _edge_gap[di][e] = g.x; _edge_bunch[di][e] = g.y > 0.0
-					_edge_ref[di][e] = c; _edge_ser[di][e] = c.serial if c != null else -1
+	# the streams flowing in at each racer's open window ends: relative to the window moving at its racer's speed
+	for k in _racers.size():
+		var p: TrafficCar = _racers[k]
+		var open := [_edge_open(k, 0, p.x + WINDOW_AHEAD), _edge_open(k, 1, p.x - WINDOW_BEHIND)]
+		for di in 2:
+			var dir := 1 if di == 0 else -1
+			if _density(dir) <= 0.0: continue
+			for e in 2:
+				var raw := p.x + WINDOW_AHEAD if e == 0 else p.x - WINDOW_BEHIND
+				if not open[e]:
+					p.edge_acc[di][e] = 0.0; p.edge_ref[di][e] = null
+					continue
+				var ex := clampf(raw, x_min, x_max)
+				var vflow := limit_w(ex)
+				var rate := (p.vx - dir * vflow) if e == 0 else (dir * vflow - p.vx)
+				if rate <= 0.0: continue
+				p.edge_acc[di][e] += rate * dt
+				if p.edge_acc[di][e] >= p.edge_gap[di][e]:
+					# a late spawn (the place was taken or in view) a little inwards, to keep the stream's gaps; not where the
+					# window's end lies beyond the road's end (the road's end is no stream: a car comes in right there)
+					var slip := minf(float(p.edge_acc[di][e]) - float(p.edge_gap[di][e]), EDGE_SLIP) if ex == raw else 0.0
+					var x := ex - signf(ex - p.x) * slip
+					if _in_view(x, 0.0): x = ex
+					var c: TrafficCar = null
+					var ref: TrafficCar = p.edge_ref[di][e]
+					if ref != null and ref.serial != p.edge_ser[di][e]: ref = null
+					if not _in_view(x, 0.0): c = _spawn_stream(x, dir, ref, p.edge_bunch[di][e], false)
+					if c != null or p.edge_acc[di][e] > p.edge_gap[di][e] + 200.0:
+						var g := _gap(dir, ex)
+						p.edge_acc[di][e] = 0.0; p.edge_gap[di][e] = g.x; p.edge_bunch[di][e] = g.y > 0.0
+						p.edge_ref[di][e] = c; p.edge_ser[di][e] = c.serial if c != null else -1
+
+## Is end e (0 ahead, 1 behind) at x of racer k's window open, i.e. not inside another racer's window? (Two ends at the
+## same place: the earlier racer's is open.)
+func _edge_open(k: int, e: int, x: float) -> bool:
+	for j in _racers.size():
+		if j == k: continue
+		var q: TrafficCar = _racers[j]
+		var lo := q.x - WINDOW_BEHIND; var hi := q.x + WINDOW_AHEAD
+		if e == 0:
+			if lo <= x and (hi > x or (hi == x and j < k)): return false
+		elif hi >= x and (lo < x or (lo == x and j < k)): return false
+	return true
 
 # --- drawing and sound (main.gd per drawn frame) ---
 
@@ -1247,11 +1729,15 @@ func _attach_node(c: TrafficCar) -> void:
 	c.node = n
 
 ## Places every drawn car (interpolated between ticks with `k_acc`, the player's tick accumulator) and plays the honks.
+## Cars outside the player's window are not drawn (their models go back to the pool).
 func place(k_acc: float) -> void:
 	if not active: return
 	for c: TrafficCar in cars:
 		var s := c.shell
 		s._acc = k_acc
+		if me != null and (c.x < me.x - WINDOW_BEHIND or c.x > me.x + WINDOW_AHEAD):
+			if c.node != null: _release_node(c)
+			continue
 		if c.node == null:
 			if draw: _attach_node(c)
 			else: continue
@@ -1297,6 +1783,10 @@ func _horns() -> void:
 		var ldb := linear_to_db(float(sl2.meta.get("volume", 127)) / 127.0)
 		pl.volume_db = CarSound.opponent_db(ldb, pl.global_position.distance_to(ear))
 
+## The game's pause (main.gd set_paused): every honk held where it is, resumed on `on` = false.
+func set_paused(on: bool) -> void:
+	for p: AudioStreamPlayer3D in _voices: p.stream_paused = on
+
 ## Debug map entries (debug_map.gd kind "traffic").
 func map_entries() -> Array:
 	var out: Array = []
@@ -1306,9 +1796,9 @@ func map_entries() -> Array:
 ## The F3 text's line.
 func text() -> String:
 	if not active: return "Traffic: off"
-	return "Traffic %.1f + %.1f oncoming per km: %d cars, %.2f ms per tick (max %.2f); lane changes %d, overtakes %d, passes %d (aborted %d), go-arounds %d, honks %d, wrecks %d" % [
-		density_own, density_onc, cars.size(), usec / 1000.0, usec_max / 1000.0, stats.lane_changes, stats.overtakes, stats.passes,
-		stats.aborts, stats.go_arounds, stats.horns, stats.wrecks]
+	return "Traffic %.1f + %.1f oncoming per km: %d cars in %d windows, %.2f ms per tick (max %.2f); lane changes %d, overtakes %d, passes %d (aborted %d), go-arounds %d, honks %d, shaken %d, wrecks %d" % [
+		density_own, _density(-1), cars.size(), _spans(_racers).size(), usec / 1000.0, usec_max / 1000.0, stats.lane_changes, stats.overtakes, stats.passes,
+		stats.aborts, stats.go_arounds, stats.horns, stats.shaken, stats.wrecks]
 
 ## Car materials and the coat's sun (main.gd forwards the scene's changes to the shared templates).
 func apply_sky() -> void:
@@ -1323,3 +1813,12 @@ func _exit_tree() -> void:
 	for t: CarMesh in _templates.values():
 		if t != null: t.free()                    # the templates are not in the tree
 	_templates.clear()
+
+## The racers' window ends hold traffic cars and the cars their leaders (racers' proxies too): the cycles cut when the
+## manager goes, else the RefCounted cars would leak.
+func _notification(what: int) -> void:
+	if what != NOTIFICATION_PREDELETE: return
+	for p: TrafficCar in proxies.values():
+		p.edge_ref = [[null, null], [null, null]]; p.lead = null
+	for c: TrafficCar in cars + _pool:
+		c.lead = null; c.pass_tgt = null; c.ovt_tgt = null

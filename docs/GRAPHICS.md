@@ -967,8 +967,22 @@ Auto / On / Off. Brake lights glow strongly on every track.
   of the body, so the own car never shadows its beams. The track casts nothing into them. Atlas: 1 cell per spot
   (2 of 40 besides the pool lights' omni pairs).
 - **Glow:** `LAMP_GLSL` in both body shaders: tail mask × lit tail colour × 1.8 with the lights on (weak bloom, threshold
-  1.3), × 4.5 braking (clear bloom); headlight lenses (texels of the lamp's class within its radius) × 4.0. Part of
-  the body, so hidden with it in the cockpit and in-car views (no glare into the cockpit camera; the beams stay).
+  1.3), × 3.5 braking (clear bloom); headlight lenses (texels of the lamp's class within its radius) × 2.0 × "Headlight
+  glare" (at about the bloom threshold; × "Headlight strength" until 2026-12-13, which left them below it at the
+  default 0.15). Part of the body, so hidden with it in the cockpit and in-car views (the beams stay).
+- **Glare and beams in fog** (2026-12-13, to be checked by the author in the game; LIGHTING.md 1.8): why: a lit car
+  seen from the front showed only its lamp texture, and in fog there was no visible beam. A lens' emission alone
+  cannot do it: at 100 ... 300 m it is a pixel or less, and the bloom of one pixel is nothing; making the lens hotter
+  burns out the whole body around it near the camera. So each head lamp gets a glare quad (a hot core that blooms
+  plus a soft halo) with a smallest size in pixels and a direction lobe (full looking into the beam, nothing from
+  behind), computed per view so the mirror sees its own; it has no depth test (it would clip on the own bumper and the
+  road) and reads the depth at the lens instead, so walls, cars and crests hide it softly. The visible beam is an
+  additive analytic cone per lamp from the lens, a low beam's spread aimed 5° down, like the lighthouse beam but cut
+  by the scene only where the scene stands in front of the lit chord (so the own body behind the lens does not cut off
+  its start), scaled by the haze density at the camera: none without
+  haze, clear in TR3's valley mist; a forward-scatter phase keeps it faint from behind, because the volumetric fog's
+  full scattering had made a wall of mist in front of the car in the chase view (`HEAD_VOL_FOG` stays 0.15).
+  Panel "Headlight glare" and "Beam in fog", both apart from "Headlight strength" (the light on the road).
 - **Red road light:** a shadowless SpotLight3D behind the car aimed 30° down, 0.5 with the tail lights, 2.5 braking,
   faded together with the brake (0.12 s).
 - **Lamp positions** (`lights/cars.json`, measured by `verify/car_lights.gd` from the high body model and the
@@ -976,87 +990,654 @@ Auto / On / Off. Brake lights glow strongly on every track.
 
 | Car | Front lamp (m) | Source | Class, r | Tail lamp (m) | Note |
 |---|---|---|---|---|---|
-| ANSX | 0.564, 0.376, 2.191 | auto | light, 0.29 | 0.396, 0.756, -2.037 | pop-ups: bumper lamps stand in |
+| ANSX | 0.557, 0.375, 2.199 | override (light of frnt) | light, 0.27 | 0.396, 0.756, -2.037 | pop-ups: bumper lamps stand in; the side marker on rsid left out |
 | CZR1 | 0.664, 0.505, 2.253 | auto | light, 0.30 | 0.529, 0.753, -2.197 | pop-ups: nose lamps stand in |
-| DVIPER | 0.669, 0.576, 1.993 | override | chrome, 0.27 | 0.685, 0.640, -2.008 | headlamps are chrome on topv; the light texels are corner lamps |
-| F512TR | 0.631, 0.318, 2.053 | auto | light, 0.05 | 0.693, 0.508, -2.047 | pop-ups: bumper lamps stand in |
+| DVIPER | 0.667, 0.580, 1.986 | override (glass of topv) | glass, 0.28 | 0.685, 0.640, -2.008 | the glass covers over the headlamps; the light texels are corner lamps and side markers |
+| F512TR | 0.459, 0.306, 2.115 | override (light of frnt, rect) | light, 0.13 | 0.693, 0.508, -2.047 | pop-ups: the white driving lamp in the nose stands in; the amber indicator beside it left out |
 | LDIABL | 0.574, 0.278, 2.164 | auto | light, 0.24 | 0.654, 0.758, -2.196 | pop-ups: nose lamps stand in |
-| MRX7 | 0.626, 0.417, 1.896 | override (uv of frnt) | glass, 0.08 | 0.468, 0.624, -2.103 | pop-ups, no light texels: the lamp painted beside the intake |
-| P911 | 0.636, 0.608, 1.914 | override | chrome, 0.14 | 0.593, 0.431, -2.025 | round headlamps are chrome; light texels = indicators |
+| MRX7 | 0.626, 0.417, 1.896 | override (uv of frnt) | light, 0.08 | 0.468, 0.624, -2.103 | pop-ups: the lamp beside the intake stands in; the round fog lamps in the intake left out |
+| P911 | 0.635, 0.608, 1.915 | override (light of frnt, rect) | light, 0.15 | 0.593, 0.431, -2.025 | the round headlamps; the indicator / fog strip below them left out |
 | TRAFFC | 0.908, 0.772, 1.763 | override (uv of topp) | glass, 0.12 | 0.761, 1.212, -2.219 | headlight cluster painted on topp; light texels = side markers |
-| TSUPRA | 0.615, 0.660, 1.951 | override | chrome, 0.18 | 0.388, 0.847, -2.212 | no light texels at the front |
+| TSUPRA | 0.560, 0.678, 1.948 | override (light of topv, rect) | light, 0.24 | 0.388, 0.847, -2.212 | the headlamp units; the rect keeps the radius short of the amber bumper indicators |
 
 Traffic models in `cars/model` are drawn by traffic.gd (docs/TRAFFIC.md: one CarMesh per model, its body shared by every car of that model; no lights, static wheels until stage 3); cop models are not drawn yet (no police yet, no material maps). Every knob,
 the beam pattern and the budget: docs/LIGHTING.md 1.8 and 2.6; check: `verify/car_lights.gd` (and `-- --track=TR4`).
 
 ## Particle effects
 
-Reloaded only (the game draws no tyre smoke, dust or spray, only smoke after a crash; 2026-12-12, to be checked by the author in the game):
-`particles.gd` (`CarParticles`), one node in main.gd (`fx`) for every car of the race, called after the body is placed
-like the skid marks (player key `"player"`, opponents `Opponent.skid_key`). Panel "Scenery & rendering": "Particle
-effects"; `--noparticles` starts with them off. Check: `verify/particles.gd --check`.
+Reloaded only (the game draws no tyre smoke, dust or spray; it draws crash smoke for the view car only). Rebuilt
+2026-12-13 from an industry recipe after three rounds that did not convince (cotton-ball puffs, random motion, gaps
+between puffs). Panel "Scenery & rendering": "Particle effects"; `--noparticles` starts with them off. Check:
+`verify/particles.gd --check`. Judged by video (below); to check in the game: performance on weaker GPUs, fog,
+tunnels, night, cockpit view, crash smoke, AL3 snow.
 
-**What drives them** (read only; car_model.gd is unchanged):
-- **Tyre smoke:** per wheel of an axle with the skid mark condition (`skid_f` / `skid_r`, `0x671dc`: slide amount
-  `+0x405` / `+0x409` ≥ 60 with axle flag 1 or 2), on the tarmac only. Rate = lerp(`SMOKE_BASE`, 1, slide share) ×
-  speed share, slide share = (slide − 60) / (`SMOKE_SLIDE_FULL` − 60), speed share from `SMOKE_V_MIN` to `SMOKE_V_FULL`.
-- **Dust and stones:** per rear wheel whose contact point lies beyond the verge of the car's node on a side with a
-  shoulder surface (`surface_l` / `surface_r` ≠ 0; the same test as `CarModel._road_edges`, but per wheel, so one wheel
-  on the gravel already throws dust). Dust rate = speed share (`DUST_V_MIN` ... `DUST_V_FULL`) + `DUST_SLIDE_BOOST` ×
-  slide share; stones from `GRIT_V_MIN` to `GRIT_V_FULL`. A wheel on the shoulder never smokes.
-- **Snow spray:** instead of dust and stones where that shoulder is snow. The surface table has no snow entry (AL3's
-  shoulder entries are a low-grip gravel, toolkit docs/EXE.md "Surface table"; every AL track's shoulder uses
-  entry 2), so snow is read from the drawn ground: the terrain strip right beside the road (glb mesh
-  `terrain_chunk_<chunk>_3_<material>` left, `_6_` right, toolkit `track_glb.py`) carries one of the track's
-  `SNOW_TEXTURES`. Found by measuring those strips' textures on all 17 tracks (share of bright, unsaturated texels):
-  only AL3's `background/1/B000` (snow on grass, 958 of AL3's shoulder strips, 479 chunks) is snow; AL2's snow from
-  segment 1800 lies further out (its shoulder strip is grass), the other bright strips are walls, kerbs and concrete
-  (CL1 `10/B000`, TR6 `01B0`). Rate as dust with `SNOW_V_MIN` / `SNOW_V_FULL`.
-- Nothing in the air (`on_ground` false) or in a crash; a car that moved more than `JUMP` m in one frame (reset,
-  restart) emits nothing that frame.
+### Architecture: sources and renderer
 
-**How they are drawn:** per car and wheel up to four GPUParticles3D (smoke, dust, stones, snow), built on first use, in
-world space (`local_coords` off), simulated every drawn frame (`fixed_fps` 0), placed at the skid marks' contact
-points (`SkidMarks.wheels`) plus `LIFT` (smoke 0.12 m; loose ground 0.35 m, because the drawn terrain beside the road
-lies up to 0.3 m off the physics' road plane) and `BACK` m behind the tyre for the loose ground. A puff starts with a
-share of the car's velocity (`SMOKE_INHERIT`, `DUST_INHERIT`; stones 0.8) and loses `SMOKE_DRAG` / `DUST_DRAG` m/s
-per second, so it trails the car and falls back instead of vanishing behind the chase camera at once. Emitters are
-moved every frame, also while idle (the inherited velocity comes from the emitter's motion). Billboard quads with own
-procedural textures (a 64 px noise puff, a 16 px stone), lit (dark in tunnels and at night), fogged, `BACKLIGHT` for
-light from behind, Lambert wrap, a soft edge against the ground (`SOFT_EDGE`, proximity fade) and faded out near the
-camera (`NEAR_FADE`: so in the cockpit view a puff never sits on the windscreen). Particles at most: per wheel 56
-smoke, 48 dust, 20 stones, 72 snow (scaled by the rate), so 8 cars stay well under 2000 live particles.
+- **Sources** (`smoke_source.gd`, `SmokeSource`, pure static functions, read the car, never change it): per wheel the
+  contact point on the drawn body (`SkidMarks.wheels`), the body's up / forward vectors, the **slip** (world m/s: the
+  tyre surface against the road; car frame (v_long − rolling speed, lateral speed at the axle)) and the strengths
+  0 ... 1 of tyre smoke, dust, stones and snow, plus the axle's friction power and tyre heat; per crashed car the
+  crash smoke strength and the smoke point. A later volumetric renderer (FogVolume or raymarching, TODO.md) reads the
+  same data.
+- **Renderer** (`particles.gd`, `CarParticles`, one node in main.gd, `fx`): called after each body is placed like the
+  skid marks (`draw(key, transform, mesh, car, road)`; player key `"player"`, opponents `Opponent.skid_key`). It turns
+  the sources into particles and keeps each car's tyre heat (`SmokeSource.Heat`, `fx.heats`): one shared
+  `GPUParticles3D` per puff effect (smoke, dust, powder, crash) for all cars, each with its own draw material
+  (colour, erosion, shape, light), `emitting` off, every puff placed by `emit_particle` (position, velocity, colour,
+  custom; Forward+ / Mobile only). main.gd hands it the scene's sun and environment (`fx.sun`, `fx.env`) for the
+  lighting. Motion in `fx/puff_process.gdshader`, drawing in `fx/puff.gdshader`. The stones stay as before: per rear
+  wheel a time-based `GPUParticles3D` with a `ParticleProcessMaterial` and an own 16 px stone sprite. The snow grains
+  (below) have one more shared `GPUParticles3D` of tiny 3D meshes, moved by `fx/grain_process.gdshader`.
 
-| Knob (particles.gd) | Default | Effect |
+### What makes smoke (SmokeSource)
+
+- **Tyre smoke**, on the tarmac only (a wheel on the shoulder throws dust instead). Three conditions are the
+  **gates** (`smoke_gate`); an ordinary slide (the skid mark condition) makes **no** smoke:
+  - wheelspin (`CarModel.wheelspin`, `[0xc288]`, set by the engine from 3 m/s of slip) at the driven wheels (`front_drive`);
+  - a locked axle (`locked_f` / `locked_r`, the locked path `0x3f56c`; also the handbrake);
+  - a hard spin: the rear axle's slip angle (lateral speed incl. the yaw part at wheelbase / 2) over
+    `HARD_SPIN_ANGLE` 30° above `HARD_SPIN_V` 30 km/h.
+  Within a gate the **strength** follows the axle's **friction power** and the **tyre heat** (below). The slip per
+  axle (`axle_slip`, car frame): (`v_long` − rolling speed, lateral speed at the axle); rolling speed 0 locked, the
+  wheel speed (rpm / rpm per m/s, at least `v_engine`) while spinning, else `v_long`.
+- **Friction power** (`axle_power`, W per kg of car): the axle's grip limit `lim_front` / `lim_rear` (m/s², = load ×
+  friction coefficient per car mass: load share × PBS grip × surface, with the weight transfer of the last tick)
+  × `LOCK_MU` 0.625 for a locked axle (it slides with 5/8 of its limit, `0x3f56c`) × |slip|. Viper on AL1: a burnout
+  from 6000 rpm about 340 W/kg at the rear (20 m/s of slip), a light wheelspin 100 ... 170, front axle locked at
+  140 km/h about 300 (at 100 km/h when the pedal ramp has locked it), at 25 km/h about 70.
+- **Strength** (`smoke_strength`) = ((P − min) / (`POWER_FULL` 300 − min))^`POWER_POW` 2 (0 below min, 1 above full)
+  × lerp(`HEAT_COLD` 0.3, 1, heat), with min = `POWER_MIN` 70 W/kg × (1 − `HEAT_EASE` 0.5 × heat) (a hot tyre smokes
+  more easily). Over-proportional: half the excess power gives a quarter of the smoke.
+- **Tyre heat** (`SmokeSource.Heat`, 0 cold ... 1, per axle; the physics has one force per axle, so both wheels of an
+  axle share it): dh/dt = min(P / `HEAT_REF`, `HEAT_RATE_MAX`) / `HEAT_UP` × (1 − h) − h × (1 − min(P / `HEAT_REF`, 1))
+  / `HEAT_COOL` (`HEAT_REF` 300 W/kg, 1.5, `HEAT_UP` 0.6 s, `HEAT_COOL` 3 s): a sustained full burnout heats to 0.8
+  in 1 s and 0.96 in 2 s, a hard slip does not cool, without slip the heat halves in about 2 s. Heat alone emits
+  nothing (no slip, no puffs); its effect is that the smoke builds up over a sustained slip and that a hot tyre smokes
+  again at once. Stepped once per drawn frame by the renderer (one `Heat` per car key in `CarParticles.heats`), reset
+  when the car's `race_tick` goes back (reset, restart) or it jumps (`JUMP`).
+  Result (Viper, `verify/particles.gd`): a light wheelspin (5 m/s) makes nothing, a full burnout dense smoke; a full
+  brake from 140 km/h heavy smoke building up, from 25 km/h none; a light launch (≈ 9 m/s of slip for 1.5 s) a brief
+  thin haze.
+- **Dust and stones:** a rear wheel whose contact point lies beyond the verge of the car's node on a side with a
+  shoulder surface (`surface_l` / `surface_r` ≠ 0, as `CarModel._road_edges`, per wheel). Dust = (speed share
+  (`DUST_V_MIN` 4 ... `DUST_V_FULL` 30 m/s))^`DUST_POW` 1.5 + `DUST_SLIDE_BOOST` 0.5 × slide share: over-proportional,
+  so almost nothing when slow (30 km/h: 0.03) and a trail when fast (100 km/h: 0.65), × the track's **dryness**
+  (below); stones from `GRIT_V_MIN` 6 to `GRIT_V_FULL` 40 m/s. Dust colour and dryness per track (`DUST_TRACKS`, full
+  name first, then the two-letter prefix; `dust_for`, `dust_dry`).
+- **Snow grains** instead of dust and stones where the ground under the wheel is snow. The surface table has no snow
+  entry (AL3's shoulder entries are a low-grip gravel, toolkit docs/EXE.md "Surface table"), so snow is read from the
+  drawn ground: the skid marks' `TrackSurfaces.lookup` (track_surfaces.gd, see "Skid marks": the TRI terrain strip
+  under the rear wheel's contact point and its texture's colour class) says snow. Every other class on a loose
+  shoulder (dirt, and also a hard-looking texture such as TR3's grey shoulder: the game's surface value says loose
+  ground) gives dust and stones; the lookup has no grass / gravel distinction (both "dirt"), so the dust colour stays
+  per track. Strength linear in the speed (`SNOW_V_MIN` 3 ... `SNOW_V_FULL` 30 m/s) + the slide boost as dust; the
+  renderer emits by ground distance, so the grains per second grow with the speed squared. Roadside snow is packed:
+  no snow dust (the snow puffs of 2026-12-12 ... 13 are gone, decided by the owner 2026-12-13).
+- **Where the puffs start** (the source's `base`): on a shoulder the DRAWN ground under the rear wheel, the height of
+  that terrain strip from the same lookup (the terrain beside the road lies off the physics plane the wheel rides on:
+  on the AL1 shoulder about 0.1 m on average, measured by `verify/particles.gd`); no strip found (no glb, a transparent
+  strip, beyond the terrain) the contact point + `NO_TERRAIN_LIFT` 0.25 m. Dust (0.08 m), the stone emitters (0.1 m)
+  and the snow grains (0.12 m) start a little above it (half a start puff lies in the ground and is faded by the depth fade). On the road the contact
+  point (the drawn road strips are the physics planes; tyre smoke keeps `lift` 0.15 m). Until 2026-12-13 snow came
+  from an own list of snow textures on the strip right beside the road and dust / snow were lifted 0.25 / 0.35 m
+  above the contact point instead.
+- **Crash smoke** (the game's, toolkit docs/EXE.md "Crash mode"): crashed, the crash body slower than `CRASH_V` 8 m/s
+  (|v.x| + |v.y| + |v.z|, `0x1d7a1`) and not on its wheels (body up · world up ≤ `CRASH_UPRIGHT` 0.7; in the game a
+  car resting on its wheels drives on, which clears the smoke). Rises from the CFM effect point `smok` (car_mesh.gd
+  `smok`, EXE `+0x616`); traffic models without it use `CRASH_FALLBACK` of the model box. For every car.
+- Nothing in the air (`on_ground` false), no tyre effect in a crash; a car that moved more than `JUMP` 5 m in one
+  frame (reset, restart) emits nothing that frame.
+
+### Emission by slip distance
+
+Per wheel and effect the renderer sums the distance the tyre surface slid over the road this frame (|slip| × dt;
+dust and powder: the ground speed × dt) and emits one puff every `spacing` m of it (smoke 0.07 m), carried over between
+frames. Each puff is placed where it was due along the contact point's path of this frame (lerp of last and this
+frame's contact point) and pre-aged by the rest of the frame. So the plume has no gaps at any speed, and a standing
+burnout (contact point still, slip 20 m/s) emits up to 2 × 20 / 0.07 = 571 puffs per second and builds a dense cloud
+from many fine puffs.
+**Tyre smoke by strength** s: the spacing is divided by lerp(`SMOKE_RATE` 0.6, 1, s) (not far below 1: fewer puffs
+would show as separate blobs), the opacity × lerp(`SMOKE_ALPHA` 0.15, 1, s), the size (birth and end) × lerp(`SMOKE_SIZE`
+0.8, 1.15, s) (per puff in CUSTOM.w, read by fx/puff_process.gdshader); below `SMOKE_EPS` 0.01 no puffs at all. Crash
+smoke is emitted by time (`CRASH_RATE` 22 per s). A puff starts with `inherit` of the contact point's velocity, a push
+along the slip (`push` × slip, at most `push_max`; dust and powder: thrown backwards by the ground speed), `up` m/s
+upwards and a little random (± `spread`, default 0.1 m/s, `jitter` m in place); then it relaxes towards its drift (the shared `WIND`
+plus its rise) at the rate `drag` (1/s), so the push is gone in about 1 / drag s. No turbulence, no random spread.
+**Dust by strength** s (× the track's dryness): the spacing is divided by lerp(`DUST_RATE` 0.15, 1, s), the opacity ×
+lerp(`DUST_ALPHA` 0.25, 1, s), no puffs below `DUST_EPS` 0.02 (with `DUST_POW` above: almost nothing at 30 km/h).
+Pools: smoke 8192, dust 2048, powder 512, crash 1024 particles (GPU buffers, processed and
+depth-sorted every frame).
+
+### Dust clouds
+
+Dry dust from a loose shoulder makes big, airy clouds as in a rally (the owner, 2026-12-13: the earlier flat veil lay
+in the ground and was too opaque): the wheels kick the dust up and out to the side, it rises, then hangs and drifts
+with the wind. Few large, very transparent puffs (`FX.dust`). Reworked again 2026-12-13 (clips6 review: in the chase
+view the dust lay as a haze over the player's own car, which inherited 0.9 of the car's speed, and the flipbook
+looked lumpy and low-resolution on 10 m quads):
+- **Start:** just behind the rear wheel (`back` 0.5 → **0.7** m, `lift` 0.3 m, ± `jitter` 0.3 m), moved `out_off`
+  0.6 m **outward** (away from the car's centre line, on the wheel's side); velocity `inherit` 0.9 → **0.65** of the
+  wheel's velocity, `out` **2.5 m/s outward** × 0.5 ... 1.5 per puff (replaces the random ± 2 m/s sideways; `spread`
+  0.6 m/s remains), `up` 2 → **3 m/s**, no backward `push`.
+- **Rise and hang:** drag 0.45 /s (the start speed fades over about 2 s: about 5 m outward, 6 m up), then `rise`
+  0.1 → **0.25** m/s (× 1 ± `RISE_VARY`) and the shared `WIND`. Life 5 s.
+- **Size:** quad 2.5 → 10 m with `grow_pow` 0.35 → now **1 → 10 m**, `grow_pow` **0.6**: a young puff near the car is
+  small (about 2.5 m after 0.3 s instead of 5 m) and grows big once it is beside and behind the car; `aspect` 1.2 × 0.9.
+- **Car stays clean:** the small young puffs, the outward start and a slower fade in (`fade_in` **0.15 s**, the
+  shared `FADE.x` 0.06 s for the other effects) keep the cloud off the car. A rough screen-space model of the chase
+  view (puffs as soft discs, composited over the car's screen box) gave a veil over the car of 0.21 for the clips6
+  values and about 0.003 for these.
+- **Transparent:** peak opacity `alpha` 0.1 → 0.05 → **0.025** per puff × lerp(`DUST_ALPHA` 0.25, 1, strength)
+  (the owner, twice: 50 % more transparent; the last time judged by how the OPPONENTS' dust looks in a pack, where
+  several cars' clouds overlap, not by the own car's). Spacing 0.8 m / lerp(`DUST_RATE` 0.15, 1, strength): at 90 km/h on TR1 about 15 ... 25 puffs
+  per second per rear wheel; below `DUST_EPS` 0.02 (slow) no puffs at all.
+- **Texture (own, soft):** dust no longer uses the smoke flipbook (`FX.dust.soft_tex`, fx/puff.gdshader
+  `soft_mode`): a round body falling softly to 0 at the quad's inscribed circle ((1 − r²)^1.6, no rim) × a
+  high-resolution, low-frequency noise (`_dust_texture`: `DUST_TEX_SIZE` 512 px seamless FastNoiseLite simplex fbm,
+  frequency `DUST_TEX_FREQ` 0.006 per px = about 3 shapes across, `DUST_TEX_OCT` 4 octaves at gain `DUST_TEX_GAIN`
+  0.42: large soft shapes, little grain, no billows; one channel, mipmapped, linear filtering with mipmaps, not
+  compressed), sampled at `DUST_SCALE` 0.45 repeats per quad side and scrolled slowly per puff, density × mix(`DUST_MOD`
+  0.35, 1.45, noise) × 1 ± `DUST_FINE` 0.12 of fine grain (the erosion noise's detail channel). The **dissolve** is
+  the erosion as before (threshold `erode` 0.04 → 0.5 along age^`ERODE_POW`), with a wide edge (`DUST_EDGE` 0.35): the
+  thin parts fade first, softly, without hard rims.
+- **Light:** flat (`contrast` 0, no six-way maps): the sun × `flat` 0.95 plus the sky ambient (`sky` 0.9 / 1), × 1 ±
+  `DUST_SHADE` 0.12 from the puff's bottom to its top (world up in the quad's frame); tint = the track's dust colour
+  towards white by `DUST_LIGHTEN` 0.45.
+- **Near the camera:** the dust material moves the camera fade out by `near_size` 0.3 → **0.15** × the quad side (the
+  young puffs are smaller now; 0 for the other effects). `soft` 0.8 m depth fade against the ground.
+- **Dryness** (`SmokeSource.DUST_TRACKS`, × the dust strength, so rate and opacity):
+
+| tracks | dryness | why |
 |---|---|---|
-| `SMOKE_SLIDE_FULL` | 150 | slide amount for full smoke (skids start at `CarModel.SKID_MIN` 60) |
-| `SMOKE_BASE` | 0.35 | smoke share at the skid threshold |
-| `SMOKE_V_MIN` / `SMOKE_V_FULL` | 3 / 25 m/s | no smoke below, full smoke from |
-| `SMOKE_AMOUNT`, `SMOKE_LIFE` | 56, 2.2 s | particles per wheel alive at full rate, life |
-| `SMOKE_SIZE`, `SMOKE_GROW` | 2.2 m, 2 | quad size at the end of the life, spawned at size / grow |
-| `SMOKE_INHERIT`, `SMOKE_DRAG` | 0.7, 8 m/s² | share of the car's velocity at the start, slowing |
-| `SMOKE_ALPHA`, `SMOKE_COLOR` | 0.7, 0.95 grey | peak opacity (fade in over 3 % of the life, out from 40 %), colour |
-| `DUST_V_MIN` / `DUST_V_FULL` | 2 / 35 m/s | dust from, full at |
-| `DUST_SLIDE_BOOST` | 0.5 | added at the full slide amount (sliding over gravel throws more) |
-| `DUST_AMOUNT`, `DUST_LIFE`, `DUST_SIZE`, `DUST_GROW`, `DUST_ALPHA` | 48, 1.8 s, 2 m, 2.2, 0.6 | as smoke |
-| `DUST_SPEED` | 2 ... 5 m/s | thrown backwards and up from the tyre (35° spread) |
-| `DUST_INHERIT`, `DUST_DRAG` | 0.6, 7 m/s² | dust and snow |
-| `GRIT_V_MIN` / `GRIT_V_FULL` | 6 / 40 m/s | stones from, full at |
-| `GRIT_AMOUNT`, `GRIT_LIFE`, `GRIT_SIZE`, `GRIT_SPEED` | 20, 0.9 s, 7 cm, 4 ... 9 m/s | stones (gravity 9.8, no drag) |
-| `GRIT_DARK` | 0.45 | stone colour = dust colour × this |
-| `SNOW_V_MIN` / `SNOW_V_FULL` | 2 / 20 m/s | snow spray from, full at |
-| `SNOW_AMOUNT`, `SNOW_LIFE`, `SNOW_SIZE`, `SNOW_GROW`, `SNOW_ALPHA` | 72, 1.5 s, 1.8 m, 2.4, 0.8 | as smoke |
-| `SNOW_SPEED`, `SNOW_COLOR` | 3 ... 7.5 m/s, (0.95, 0.97, 1) | thrown back and up (40° spread), colour |
-| `DUST_DEFAULT`, `DUST_COLORS` | grey (0.74, 0.72, 0.68); TR1 / TR5 rust, TR6 pale sand, CL* dry earth | dust colour per track (full name, then the two-letter prefix) |
-| `SNOW_TEXTURES` | AL3: `background/1/B000` | terrain materials beside the road that are snow |
-| `NEAR_FADE` | 0.4 ... 2.5 m | invisible at, full from this distance to the camera |
-| `SOFT_EDGE` | 0.3 m | proximity fade against the ground |
-| `LIFT`, `BACK` | 0.12 / 0.35 m, 0.3 m | spawn height (smoke / loose ground), behind the tyre |
-| `BACKLIGHT` | 0.6 | light through a puff from behind |
-| `JUMP` | 5 m | a car moving further in one frame emits nothing that frame |
+| TR1, TR5, TR6 | 1.0 | desert: dry sand and dust, the big rally cloud |
+| CL* | 0.6 | coastal: dry grass and earth |
+| others (CY*, TR2 ... TR4, TR7: `DRY_DEFAULT`) | 0.6 | gravel and earth, no desert |
+| AL* | 0.45 | alpine: damp earth and meadow beside the road (AL3's snow throws snow grains instead) |
 
-Not done: sparks on wall contact (TODO.md); the game's own crash smoke (a crashed view car smokes from its CFM point
-`smok` once it has slowed below 8 m/s, toolkit docs/EXE.md "Crash mode"; no engine smoke while driving); smoke
-from wheelspin without a skid (burnouts: the skid condition is the game's), a wet / water spray. Looked at in three
-screenshots (slide on AL1, dust on the AL1 shoulder, snow on AL3); fog, tunnels and the cockpit view only by design
-(lit and fogged material, near fade), not looked at.
+- **Seen in the videos** (`workspaces/smoke/clips7/`): in the far chase view on TR1 at 85 ... 90 km/h the car stays
+  clean; the dust is only a faint lightening at the lower right edge of the picture, because the puffs (at 0.65 of
+  the car's speed, 7 ... 9 m/s slower than the car) fall behind the camera within about half a second. The hanging
+  cloud is seen from behind (`--trailcam`, the far chase view of a car following 0.5 s behind, about 19 m): a soft,
+  light, wide haze beside and behind the car, rising, without lumps or visible texels. Open: the chase view shows
+  little dust at this opacity; more of it there needs the puffs to keep pace with the car (higher `inherit`), which
+  puts them back between the camera and the car.
+- The stones are unchanged.
+
+### Snow grains
+
+Packed snow on a snow shoulder (AL3) throws up fine crumbs, thrown and falling like the gravel stones (the owner,
+2026-12-13, after the clips7 review: the clumps were too coarse; before that 4 ... 10 cm lumps, 3D, tumbling, renamed
+from "snow clumps": `CLUMP_*` → `GRAIN_*`, `fx/clump_process.gdshader` → `fx/grain_process.gdshader`):
+- **Emission** (`_emit_grains`): per rear wheel by ground distance in small **bursts**: one burst of `GRAIN_BURST` 6
+  grains every `GRAIN_SPACING` 0.12 m / strength / LOD (clumps: one every 0.13 m, so about 6.5 × as many particles),
+  at most 32 bursts per wheel and frame, at the base's path of the frame (`GRAIN_LIFT` 0.12 m up, `GRAIN_BACK`
+  0.35 m back, ± 0.1 m sideways, each grain ± 0.08 m more), pre-aged like the puffs. Burst velocity: `GRAIN_INHERIT`
+  0.7 (was 0.6; the stones 0.8) of the contact point's velocity, plus thrown backwards and up at `GRAIN_SPEED` 3.5 ...
+  8 m/s (was 2.5 ... 6; the stones 4 ... 9) × lerp(0.6, 1, strength) and `GRAIN_ELEV` 15 ... 55° above the ground
+  (was 50°), ± `GRAIN_SPREAD` 1.5 m/s sideways; every grain ± `GRAIN_JITTER` 0.5 m/s per axis around it (a spray,
+  not a line). Size `GRAIN_SIZE` **1 ... 3 cm** (was 4 ... 10) × lerp(0.8, 1, strength). No puff budget (the meshes
+  are cheap); the verify drive onto the AL3 snow (from 100 km/h, 47 ticks out) throws about 2200 grains.
+- **Motion** (`fx/grain_process.gdshader`, unchanged): gravity, air drag `GRAIN_DRAG` 0.4 /s, tumbling about a
+  random axis (`GRAIN_TUMBLE` 3 ... 12 rad/s). Each grain carries its burst's GROUND PLANE (CUSTOM.x the plane's
+  height at x = z = 0, COLOR.rg its slopes); when its lower side reaches it, it **lands**: it stops after a short
+  slide and **crumbles** within `GRAIN_CRUMBLE` **0.12 s** (was 0.22; squashed flat, spread, then gone). At most
+  `GRAIN_LIFE` 1.6 s (over a drop; was 2).
+- **Landing height** (`_grain_ground`, CPU, once per **burst** at the emission, for the burst's velocity): the flight
+  is known in closed form (gravity and linear drag, as the process shader: y(t) = y0 + (vy + g/k)(1 − e^(−kt))/k −
+  g t/k, x(t) = x0 + vx (1 − e^(−kt))/k), so the time it reaches a plane is solved by a few Newton steps; the drawn
+  terrain is looked up where it comes down (`TrackSurfaces.lookup`: the strip's height and the triangle's normal
+  there), the plane through that point is solved again (`GRAIN_LAND_ITER` 2 lookups per burst), and that plane goes
+  to the shader for all the burst's grains (they come down within a few decimetres of each other, where the terrain
+  plane still fits). So the CPU cost stays that of the clumps (one solve per 0.12 m instead of per 0.13 m) for 6 × the
+  particles. Without terrain at the landing point the plane through the wheel's base, tilted like the car. Measured on
+  AL3 (`verify/particles.gd`): the landing point's terrain within 3 mm on average of the plane, 98 % of the grains
+  over terrain within 5 cm (base plane: 3.6 cm on average, up to 28 cm).
+- **Look:** one mesh for all: an icosahedron (20 faces, no subdivision at this size) with its vertices pushed in and
+  out by noise (± `GRAIN_BUMP` 30 %), smooth normals; per grain a random size per axis and turn. Opaque, matte, lit
+  by the scene (`GRAIN_COLOR` (0.86, 0.89, 0.95) white, slightly blue-grey, roughness 1), no shadow. No vertex
+  colours: the particle COLOR (the ground plane's slopes and the size) would tint them black. Pool `GRAIN_POOL` 8192
+  (was 1024).
+- **Powder veil** (optional, `SNOW_POWDER`, default **off**; `fx.snow_powder` at runtime): a very faint (`alpha`
+  0.06), very short (0.45 s) flat puff at the tyre above `POWDER_V` 25 m/s ground speed, with the dust's flat light.
+- Check (`verify/particles.gd`, "snow"): grains thrown, no snow puffs, no dust, no stones on AL3's snow shoulder;
+  every grain's flight (the shader's motion integrated on the CPU) comes down where the terrain lies within 5 cm of
+  its burst's plane for ≥ 95 % of the grains over terrain. "dryness": the AL1 shoulder drive with the road named TR1 gives
+  exactly dust_dry(TR1) / dust_dry(AL1) × the dust strength and more puffs.
+
+### Budget and LOD
+
+- **Per car:** at most `CAR_RATE` 600 puffs per second (all its wheels and effects) × its **LOD** (`lod()`): 1 up to
+  `LOD_NEAR` 15 m from the camera, then 1 / (1 + (d − 15 m) / `LOD_DIST` 30 m) (45 m: ½, 75 m: ⅓), × `LOD_BEHIND`
+  0.08 for a car more than `LOD_BEHIND_M` 4 m behind the camera's plane.
+- **Shared:** all cars together get `BUDGET_RATE` = the smoke pool over its life (8192 / 4.2 s ≈ 1950 puffs per
+  second). `share_budget()` (in `_process`, after main.gd has drawn every car) hands it out from this frame's demands
+  for the next frame: a share of what is left in proportion to the LOD, what the satisfied cars leave goes to the
+  others (a few passes); every car at most its demand and `CAR_RATE` × LOD. So the cars near the camera keep their
+  full, fine plume when the whole field smokes, the far ones are thinned first.
+- **Thinning** (`thin` = demand / allowance > 1): the spacing × thin, the puffs × min(√thin, `LOD_SIZE_MAX` 1.35) in
+  size and × min(thin / size², `ALPHA_COMP` 2) in opacity: fewer, slightly larger and denser puffs, so a thinned plume
+  keeps about its coverage (a distant car's plume looks coarser, which the distance hides).
+- Check (`verify/particles.gd`, "budget"): 8 cars at LODs 1 ... 0.08 all wanting the most share exactly the budget,
+  none above its LOD cap, the near car gets more than the far one, a car wanting little gets all of it; a burnout cut
+  to ¼ of its rate emits about ¼ of the puffs.
+
+### Lifetime curves (fx/puff_process.gdshader, fx/puff.gdshader)
+
+- **Size** (quad side): `size.x` at birth to `size.y` at the end along age^`grow_pow` (< 1: fast at first, then slowly),
+  × 1 ± `SIZE_VARY` per puff. The flipbook's own puff fills about 45 % of the quad at the first frames used and 85 % at
+  the end, so the visible smoke grows from about 0.5 m to 5 m.
+- **Opacity:** 0 at birth, fades in over `FADE.x` 0.06 s (per effect: × 1 / its life), peak `alpha` × lerp(0.6, 1,
+  strength) (tyre smoke:
+  × lerp(`SMOKE_ALPHA`, strength), see above), eroded over the life,
+  faded out over the last `FADE.y` 25 %. Density comes from many overlapping puffs, not from a single one.
+- **Erosion** (the dissolve the owner liked in the second round's variant A): alpha only where flipbook density ×
+  mix(`NOISE_MOD`, noise) is above a threshold rising from `erode.x` to `erode.y` (per effect, `FX.<effect>.erode`)
+  along age^`ERODE_POW`, with a soft edge
+  `EDGE_SOFT`; the noise (own seamless fbm, `NOISE_SIZE` px, generated at start) scrolls slowly per puff. The thin parts
+  go first, the puff tatters into wisps.
+- **Rotation:** random start angle, slow spin (± `SPIN` rad/s). **Life:** × 1 ± 0.2 per puff.
+- **Flipbook frame:** a random first frame in `FLIP_FIRST` (14 ... 22; the earlier frames show the round source of
+  the simulation), then played to frame 63 over the life, the two nearest frames blended.
+
+### Six-way lit flipbook (fx/smoke_sixway_a.png, _b.png)
+
+Baked by `tools/bake_smoke.py` (Blender, own work, ASSETS.md): a Mantaflow gas simulation of one puff (a 0.28 m sphere
+bursting outwards for 10 frames, gentle turbulence field, vorticity, wavelet noise, slow dissolve, no gravity), 64
+frames taken evenly from sim frames 6 ... 100, rendered with Cycles (orthographic camera, transparent film, a white
+Principled Volume, isotropic scattering, 3 volume bounces) six times per frame with one white sun each: from the
+right, top, behind, left, bottom, front (relative to the camera). Packed like Unity's six-way smoke:
+
+| texture | R | G | B | A |
+|---|---|---|---|---|
+| `smoke_sixway_a.png` | lit from the right | from the top | from behind (light through the puff) | alpha |
+| `smoke_sixway_b.png` | lit from the left | from the bottom | from the front (camera side) | 1 (spare) |
+
+8 × 8 frames of 256 px (2048 px atlases, 3.4 + 2.2 MB PNG; imported VRAM compressed, high quality, with mipmaps, not
+sRGB). Light values unpremultiplied (light per unit of coverage), one common scale so that the 99.5th percentile is 1,
+gamma 2 encoded (stored √value, the shader squares); at thin edges (alpha 0.03 ... 0.3) blended towards the frame's
+mean, so the unpremultiplied noise of almost empty texels does not show. Rebuild (about 8 min on a Radeon RX 9070 XT
+with HIP: 3 min simulation at 112 voxels + noise ×2, 5 min for 384 renders at 96 samples; on the CPU much longer):
+
+```
+blender --background --factory-startup --python tools/bake_smoke.py -- fx
+```
+
+`--quick` (32 px, low resolution, about 1.5 min) checks the script; `--px=`, `--res=`, `--samples=` override frame
+size, simulation resolution and samples for tests. Every other value is a constant at the top of the script.
+
+**Shader** (`fx/puff.gdshader`): a camera-facing quad turned by the puff's angle, **unshaded**: it lights itself from
+uniforms that `CarParticles._light()` sets every frame from the scene (the sun's direction, its colour × energy, the
+environment's ambient colour × energy; all linear), because Godot's per-pixel light loop and shadow lookup were about
+85 % of the smoke's GPU time (see "Performance"). The sun lights a puff through the six maps facing it: weights =
+the squared components of the sun direction in the quad's frame (x right, y up, z towards the camera; computed once
+per quad in vertex()), so they add up to 1; × `SUN_GAIN` × the puff's **sun visibility** (COLOR.r): 0 for puffs
+emitted on a tunnel node or a covered node (TrackModes `TUNNEL`, `COVERED_EXTRA`), 1 elsewhere, per car eased over
+`SUN_VIS_TIME` 0.3 s. There is no shadow map lookup: the car's own shadow and shadows of bridges or trees no longer
+darken the smoke. Point and spot lights are ignored (they added only 3 % before, so brake lights never tinted the
+smoke). The sky ambient: the maps lit from world up give `SKY.y` (1), from below `SKY.x` (0.45). Soft against the
+scene (depth fade over `SOFT_EDGE` 0.4 m), faded near the camera (`NEAR_FADE` 0.4 ... 2.5 m: no puff on the
+windscreen in the cockpit view; the quad is parallel to the view plane, so the fade is per quad, and a quad nearer
+than 0.4 m is collapsed in vertex() and costs no pixels), fogged by Godot. Colour per effect (material uniform
+`tint`): tyre smoke a light, slightly bluish grey, dust the track's dust colour lightened, powder white, crash smoke
+dark grey. Per material also `aspect` (quad width / height after the turn), `contrast` and `flat_light` (six-way
+light against a flat level) and `sky`: all neutral (1, 1; 1; the shared `SKY`) but for dust and powder. The skid marks are drawn
+before every other transparent thing (`render_priority` −10, see "Skid marks"), so smoke lies over them.
+
+### Knobs
+
+| Knob | Default | Effect |
+|---|---|---|
+| smoke_source.gd `HARD_SPIN_ANGLE`, `HARD_SPIN_V` | 30°, 30 km/h | hard spin gate: rear slip angle, speed |
+| `LOCK_MU` | 0.625 | friction share of a locked axle (power) |
+| `POWER_MIN` / `POWER_FULL` | 70 / 300 W/kg | friction power: no smoke below, full share at |
+| `POWER_POW` | 2 | curve of the power share (> 1: over-proportional) |
+| `HEAT_UP`, `HEAT_REF`, `HEAT_RATE_MAX` | 0.6 s, 300 W/kg, 1.5 | tyre heating: time constant at `HEAT_REF`, rate cap |
+| `HEAT_COOL` | 3 s | tyre cooling time constant (none during a slip at `HEAT_REF`) |
+| `HEAT_COLD` | 0.3 | smoke factor of a cold tyre (1 hot) |
+| `HEAT_EASE` | 0.5 | a hot tyre smokes from `POWER_MIN` × (1 − this × heat) |
+| `DUST_V_MIN` / `DUST_V_FULL`, `DUST_POW`, `DUST_SLIDE_BOOST`, `DUST_SLIDE_FULL` | 4 / 30 m/s, 1.5, 0.5, 150 | dust strength (speed share^`DUST_POW` + slide) |
+| `GRIT_V_MIN` / `GRIT_V_FULL`, `SNOW_V_MIN` / `SNOW_V_FULL` | 6 / 40, 3 / 30 m/s | stones, snow grain strength |
+| `CRASH_V`, `CRASH_UPRIGHT`, `CRASH_FALLBACK` | 8 m/s, 0.7, (0, 0.8, 0.28) | crash smoke condition, smoke point without `smok` |
+| `DUST_DEFAULT`, `DRY_DEFAULT`, `DUST_TRACKS` | grey, 0.6; TR1/TR5, TR6 1, CL 0.6, AL 0.45 | dust colour and dryness (× dust strength) per track |
+| `NO_TERRAIN_LIFT` | 0.25 m | puff base above the contact point on a shoulder without a terrain strip found |
+| particles.gd `FX.<effect>.spacing` | smoke 0.07, dust 0.8, powder 0.5 m | slip / ground distance per puff |
+| `FX.<effect>.life` | smoke 4.2, dust 5, powder 0.45, crash 4.5 s | life (× 1 ± 0.2) |
+| `FX.<effect>.size`, `grow_pow` | smoke 1.1 → 5.5 m, 0.5; dust 1 → 10, 0.6; powder 0.35 → 1.3, 0.5; crash 1.2 → 6, 0.6 | quad size at birth / end, growth curve |
+| `FX.<effect>.drag`, `rise` | smoke 4 /s, 0.15 m/s; dust 0.45, 0.25; powder 5, 0; crash 1.5, 1.3 | air drag, rise (× 1 ± `RISE_VARY` 0.7) |
+| `FX.<effect>.inherit`, `push`, `push_max`, `up` | smoke 0.15, 0.12, 2 m/s, 0.2 m/s; dust 0.65, 0, 1, 3; powder 0.3, 0.05, 1.5, 0.3; crash 0, 0, 0, 0.8 | start velocity |
+| `FX.<effect>.spread` | dust 0.6 m/s, else 0.1 | random sideways start speed |
+| `FX.<effect>.out`, `out_off` | dust 2.5 m/s, 0.6 m; else 0 | thrown outward (× 0.5 ... 1.5), start moved outward |
+| `FX.<effect>.fade_in` | dust 0.15 s; else `FADE.x` | fade in |
+| `FX.<effect>.soft_tex` | dust on | own soft noise texture instead of the flipbook |
+| `DUST_TEX_SIZE`, `DUST_TEX_FREQ`, `DUST_TEX_OCT`, `DUST_TEX_GAIN` | 512 px, 0.006, 4, 0.42 | dust texture (seamless fbm) |
+| `DUST_SCALE`, `DUST_MOD`, `DUST_EDGE`, `DUST_FINE`, `DUST_SHADE` | 0.45, 0.35 ... 1.45, 0.35, 0.12, 0.12 | dust look: texture repeats per quad, density by noise, eroded edge, grain, shading along up |
+| `FX.<effect>.alpha` | smoke 0.22, dust 0.025, powder 0.06, crash 0.45 | peak opacity of one puff |
+| `FX.<effect>.lift`, `back`, `jitter` | smoke 0.15, 0, 0.12 m; dust 0.3, 0.7, 0.3 m; powder 0.08, 0.25, 0.08 m | start offset from the base |
+| `FX.<effect>.erode` | smoke 0.08 → 0.66, dust 0.04 → 0.5, powder 0.15 → 0.85, crash 0.06 → 0.62 | erosion threshold at birth / end |
+| `FX.<effect>.aspect`, `contrast`, `flat`, `sky` | dust 1.2 × 0.9, 0 (soft mode: flat), 0.95, 0.9 / 1; powder 1.3 × 0.6, 0.25, 0.9, 0.85 / 1; else 1 × 1, 1, -, `SKY` | puff shape (width × height), six-way light against a flat level, ambient |
+| `FX.<effect>.color` | smoke (0.80, 0.82, 0.86), powder (0.95, 0.97, 1), crash (0.30, 0.29, 0.28) | colour (dust: per track) |
+| `FX.<effect>.pool` | 8192 / 2048 / 512 / 1024 | particles of the shared emitter |
+| `FX.<effect>.soft`, `near_size` | dust 0.8 m, 0.15; else `SOFT_EDGE`, 0 | depth fade; camera fade moved out by this × the quad side |
+| `DUST_RATE`, `DUST_ALPHA`, `DUST_LIGHTEN`, `DUST_EPS` | 0.15 ... 1, 0.25 ... 1, 0.45, 0.02 | dust emission share and opacity by strength, tint towards white, no puffs below |
+| `SNOW_POWDER`, `POWDER_V` | off, 25 m/s | optional powder veil at the tyre, from this ground speed |
+| `GRAIN_SPACING`, `GRAIN_BURST`, `GRAIN_POOL`, `GRAIN_LIFE`, `GRAIN_CRUMBLE` | 0.12 m, 6, 8192, 1.6 s, 0.12 s | snow grains: ground distance per burst at full strength, grains per burst, pool, life, crumbling |
+| `GRAIN_SIZE`, `GRAIN_COLOR`, `GRAIN_BUMP` | 1 ... 3 cm, (0.86, 0.89, 0.95), 0.3 | grain size, colour, irregularity |
+| `GRAIN_LAND_ITER` | 2 | landing point solved against the terrain this many times (lookups per burst) |
+| `GRAIN_SPEED`, `GRAIN_ELEV`, `GRAIN_SPREAD`, `GRAIN_JITTER`, `GRAIN_INHERIT` | 3.5 ... 8 m/s, 15 ... 55°, 1.5 m/s, 0.5 m/s, 0.7 | grain throw (per burst; jitter per grain and axis) |
+| `GRAIN_LIFT`, `GRAIN_BACK`, `GRAIN_DRAG`, `GRAIN_TUMBLE` | 0.12 m, 0.35 m, 0.4 /s, 3 ... 12 rad/s | grain start offset, air drag, tumbling |
+| `CRASH_RATE` | 22 /s | crash smoke puffs per second |
+| `WIND`, `SPIN`, `SIZE_VARY`, `RISE_VARY` | (0.5, 0, 0.25) m/s, 0.3 rad/s, 0.3, 0.7 | shared wind, spin, per-puff variation |
+| `CAR_RATE`, `BUDGET_RATE` | 600 /s, 8192 / 4.2 s | puffs per second per car (× LOD), of all cars together |
+| `LOD_NEAR`, `LOD_DIST`, `LOD_BEHIND`, `LOD_BEHIND_M` | 15 m, 30 m, 0.08, 4 m | LOD by the distance to the camera, behind it |
+| `LOD_SIZE_MAX`, `ALPHA_COMP` | 1.35, 2 | a thinned plume's puffs: size, opacity at most × this |
+| `SMOKE_RATE`, `SMOKE_ALPHA`, `SMOKE_SIZE` | 0.6 ... 1, 0.15 ... 1, 0.8 ... 1.15 | tyre smoke emission share, opacity and size by strength |
+| `SMOKE_EPS` | 0.01 | tyre smoke weaker than this emits nothing |
+| `FLIP_FIRST` | 14 ... 22 | first flipbook frame |
+| `FADE` | 0.06 s, 0.25 | fade in (s), fade out (last share of the life) |
+| `ERODE_POW`, `EDGE_SOFT`, `NOISE_MOD`, `NOISE_SIZE` | 1.4, 0.2, 0.55 ... 1.35, 256 px | erosion |
+| `SUN_GAIN`, `SKY`, `SUN_VIS_TIME` | 1, 0.45 / 1, 0.3 s | light; sun visibility change (tunnel) |
+| `NEAR_FADE`, `SOFT_EDGE` | 0.4 ... 2.5 m, 0.4 m | camera fade, depth fade |
+| `JUMP` | 5 m | a car moving further in one frame emits nothing that frame |
+| `GRIT_AMOUNT`, `GRIT_LIFE`, `GRIT_SIZE`, `GRIT_SPEED`, `GRIT_DARK` | 20, 0.9 s, 7 cm, 4 ... 9 m/s, 0.45 | stones (as before) |
+| `GRIT_LIFT`, `GRIT_BACK` | 0.1 m, 0.3 m | stone emitter above the base, behind it |
+
+### Video recording (evaluation)
+
+Smoke is judged by video, not by stills: a deterministic scripted run (main.gd) with Godot's movie writer, a fixed
+60 fps (the 30 Hz physics then runs identically every time), then ffmpeg. Windowed runs on the author's PC only
+through the workspace's `bg_godot.ps1` (no focus); the window renders off screen.
+
+```
+Godot --write-movie clips/burnout.avi --fixed-fps 60 --path . -- --track=AL1 --nopanel --seg=600 --launch=30 --clip=360
+Godot --write-movie clips/brake.avi   --fixed-fps 60 --path . -- --track=AL1 --nopanel --seg=600 --speed=140 --brake --clip=330
+Godot --write-movie clips/spin.avi    --fixed-fps 60 --path . -- --track=AL1 --nopanel --seg=600 --speed=100 --steer=1 --handbrake=25 --steerticks=45 --clip=330
+Godot --write-movie clips/dust.avi    --fixed-fps 60 --path . -- --track=AL1 --nopanel --nodebug --seg=150 --speed=100 --steer=-0.5 --steerticks=10 --clip=330
+Godot --write-movie clips/dustfast.avi --fixed-fps 60 --path . -- --track=AL1 --nopanel --nodebug --seg=150 --speed=130 --shotgo=1 --steer=-0.5 --steerticks=10 --clip=330
+Godot --write-movie clips/dusttr1.avi --fixed-fps 60 --path . -- --track=TR1 --nopanel --nodebug --seg=250 --speed=130 --shotgo=1 --steer=-0.4 --steerticks=10 --clip=600
+Godot --write-movie clips/dusttrail.avi --fixed-fps 60 --path . -- --track=TR1 --nopanel --nodebug --seg=250 --speed=130 --shotgo=1 --steer=-0.4 --steerticks=10 --clip=660 --trailcam=0.5
+Godot --write-movie clips/snow.avi    --fixed-fps 60 --path . -- --track=AL3 --nopanel --nodebug --seg=36 --speed=100 --steer=-0.5 --steerticks=10 --clip=330
+Godot --write-movie clips/field.avi   --fixed-fps 60 --path . -- --track=AL1 --nopanel --nodebug --field --race --launch=150 --clip=650
+ffmpeg -i clips/burnout.avi -an -vf "scale=1280:720:in_range=pc:out_range=tv,format=yuv420p" -c:v libx264 -crf 23 clips/burnout.mp4
+```
+
+(`dustfast`: `--shotgo=1` keeps full throttle, about 110 km/h onto the shoulder, then 85 km/h on the gravel; without
+it the car coasts after 1 s. The movie writer's AVI is full-range MJPEG: without `in_range=pc:out_range=tv` the
+MP4 comes out as yuvj420p. `field`: the whole field's race start from the back of the grid, green light at frame 300; cut with
+`ffmpeg -ss 4.6 ... -t 6`.) main.gd options: `--clip=<n>` a scripted run like `--shot` (with `--seg`, `--speed`, `--brake`, `--steer`) that quits
+at drawn frame n without a picture; `--launch=<tick>` starts in N at full throttle and shifts up at that physics tick
+(30 = from about 6000 rpm: 3.3 s of wheelspin with the Viper; without `--seg` the player starts on his grid place
+and drives straight on); `--handbrake=<tick>` holds the handbrake up to that
+tick; `--steerticks=<tick>` steers only up to that tick; `--trailcam=<s>` puts the camera where the far chase camera (mode 3) of a car following the player's
+drawn path s seconds later would be (the dust cloud seen from behind, as when following an opponent on the shoulder;
+the AI keeps opponents on the road, so the player's own cloud stands in for theirs); `--fxlog` prints the player's sources (incl. the friction
+power, tyre heat and grip limits per axle) and emitted puffs every 10 frames (also headless, for numeric checks). The
+movie is written at the window size (1600 × 900 through bg_godot.ps1), so ffmpeg scales it.
+
+Seen in the videos of 2026-12-13 (AL1, Viper, chase camera): the burnout plume is continuous from the standing start
+to 60 km/h, billowing, lit from above; the full brake from 140 km/h locks after about 1 s (the pedal ramps) and leaves a
+dense cloud round the stopped car, with no pink tint from the brake lights; the handbrake spin leaves a long trail
+along the slide, on the ground, with an uneven top. Not looked at: crash smoke, AL3 snow, fog, tunnels, night, the
+cockpit view, several cars at once.
+
+After the power / heat fine-tuning (videos of 2026-12-13, `--launch=15` light, `--launch=30` full, `--brake` from
+50 and 140 km/h): the light launch (about 9 m/s of slip for 1.5 s) leaves a brief thin haze, then nothing; the full
+burnout starts thin and builds a dense cloud within about a second, the plume thins out as the slip falls with the
+speed (none from about 60 km/h); the brake from 50 km/h makes no smoke (the pedal ramp locks the wheels only at about
+5 km/h); from 140 km/h the wheels lock at about 100 km/h and the smoke builds up to a heavy cloud (the car ends up on
+the shoulder, so the last part is dust).
+
+Refined 2026-12-13 (the owner: "now it looks really good and authentic"; wishes: tyre smoke a bit finer and lighter
+with the same feel, dust clearly finer and more transparent, and the FPS drop when the whole field launches):
+tyre smoke from more, finer puffs (spacing 0.15 → 0.07 m, size 1.3 → 6.5 m to 1.1 → 5.5 m, growth 0.45 → 0.5,
+opacity 0.25 → 0.22, erosion end 0.62 → 0.66), a full burnout about as dense as before and slightly lighter; dust
+half as opaque (0.38 → 0.19), smaller (1 → 4.5 m to 0.65 → 3 m), lower (up 1.2 → 0.5 m/s, rise 0.1 → 0, lift
+0.35 → 0.25 m), shorter (2.6 → 1.9 s), more eroded (end 0.78), from more puffs (spacing 0.3 → 0.2 m). The friction
+power × heat model is unchanged. Videos `workspaces/smoke/clips3/` (burnout, dust on the AL1 shoulder, field start).
+
+Reworked 2026-12-13 (the owner: roadside snow is packed, no snow dust; dust too smoke-like): AL3 throws irregular
+white clumps from the rear wheels that tumble, fall and crumble on the snow (many at 90 km/h, a few at 40 km/h as the
+car slows on the snow); the AL1 dust is a pale, flat, wide veil low behind the car, visible at 110 km/h, faint at
+85 km/h, almost nothing when slow. Videos `workspaces/smoke/clips5/` (dustfast as `dust.mp4`, snow).
+
+Reworked again 2026-12-13 (the owner: dust flat and too opaque, dry dust should make large rally clouds; snow clumps
+too big and bright, some floating): dust clouds and the dryness per track ("Dust clouds"), smaller, rounder, matte
+clumps landing on the terrain at their own landing point ("Snow clumps"). Videos `workspaces/smoke/clips6/`
+(dust_al1, dust_tr1, snow_al3 with contact sheets and crops): AL3 throws small light-grey lumps that land on the
+snow and crumble, none visibly floating.
+
+Reworked again 2026-12-13 (clips6 review: the dust veiled the player's car in the chase view and looked lumpy and
+pixelated; dust 50 % more transparent; clumps too small and too few): dust from just behind the rear wheels with
+less of the car's speed, thrown outward and up, small when young, its own soft noise texture, half the opacity
+("Dust clouds"); clumps 4 ... 10 cm and 1.5 × as many ("Snow clumps"). Videos `workspaces/smoke/clips7/` (dust_tr1:
+chase view, dust_trail_tr1: `--trailcam=0.5`, snow_al3; contact sheets and crops): the car stays clean, the cloud is
+soft and light, seen mostly from behind; the clumps are visibly bigger and denser at 60 ... 30 km/h.
+
+Reworked again 2026-12-13 (clips7 review: snow clumps too coarse; dust liked, but another 50 % more transparent,
+judged by the opponents' dust in a pack): fine snow grains of 1 ... 3 cm in bursts of 6, thrown like the stones
+("Snow grains"); dust `alpha` 0.05 → 0.025 ("Dust clouds"). Videos `workspaces/smoke/clips8/` (snow_al3,
+dust_trail_tr1 with `--trailcam=0.5`; contact sheets and crops): a fine white spray of crumbs behind the rear
+wheels that lands and vanishes, dense at 60 km/h, sparse below 30 km/h; the single car's dust cloud from behind is
+now only a faint haze.
+
+### Performance
+
+Benchmark (main.gd `--fxbench=<from>,<to>`, physics ticks; vsync off, the viewport's render time measured): the
+race start of the full field (8 cars, AL1, the player on the last grid place in the far chase view, all launching at
+the green light, the player with a burnout), recorded from tick 145 (just before green) to 265 (4 s after). It prints
+mean / p50 / p99 / max of the frame time, the particle step's CPU time (`CarParticles.step`, all cars), puffs per
+frame, render CPU / GPU time (`RenderingServer.viewport_get_measured_render_time_*`) and the smoking cars, plus a
+series of 30-frame means. Windowed only (the GPU time is 0 headless), on the author's PC through bg_godot.ps1:
+
+```
+Godot --path . -- --track=AL1 --field --race --nopanel --nodebug --launch=150 --clip=100000 --fxbench=145,265 [--noparticles]
+```
+
+Measured 2026-12-13 (Radeon RX 9070 XT, 1600 × 900, Forward+; ms, mean / p99 / max):
+
+| run | frame | render GPU | particle CPU |
+|---|---|---|---|
+| `--noparticles` | 4.41 / 7.93 / 34.5 | 0.79 / 1.02 / 1.03 | 0.21 / 0.25 / 0.34 |
+| before (lit shader, shadows) | 5.05 / 11.0 / 33.3 | 2.70 / 8.38 / 10.39 | 0.28 / 0.43 / 0.53 |
+| test: + `shadows_disabled` | 4.87 / 8.33 / 31.8 | 1.85 / 4.83 / 5.61 | |
+| test: `unshaded` (no light at all) | 4.78 / 8.33 / 29.9 | 1.15 / 2.08 / 2.22 | |
+| after (unshaded, own six-way light, finer puffs, budget) | 4.71 / 8.33 / 20.6 | 1.31 / 2.91 / 3.07 | 0.31 / 0.40 / 0.72 |
+
+The cost was the GPU, fill bound: up to 9.4 ms over the scene for about 1000 puffs per second at the start, of which
+Godot's lighting of the transparent puffs (the directional shadow lookup about half, the clustered light loop with
+the cars' head and brake lights most of the rest) took about 85 %; textures, erosion and blending about 1.2 ms. It
+grows with the pixel count (4K: about 4 × 1600 × 900), so the drop was strong also on a fast GPU. After: at most
+about 2.1 ms over the scene, with denser, finer smoke. The CPU side is small: about 17 µs per car and frame for the
+sources and heat, 3.6 µs per puff emitted (a burnout at 571 puffs per second about 35 µs per frame at 60 fps); the
+budget bounds it for a whole smoking field. The frame time's p99 of 8.33 ms in every run is the frame pacing, the
+mean is CPU bound (AI and physics of 8 cars).
+
+Dust clouds (2026-12-13, same PC): the field start (little dust) unchanged within noise: render GPU 1.24 / 2.71 /
+3.00 ms with particles against 0.78 / 0.81 / 0.82 without (before the clouds 1.31 / 2.91 / 3.07), particle CPU
+0.36 ms mean (0.23 without: the sources). A dust drive (TR1 node 250 at 90 km/h on the sand, `--fxbench=100,300`,
+the dusttr1 clip's options without `--fixed-fps`): render GPU 0.82 / 0.98 / 1.02 ms against 0.68 / 0.71 / 0.87 ms
+without: about 0.15 ms for one car's cloud (few large puffs: about 40 per second, at most about 200 alive). The
+fill cost grows with the screen area the clouds cover; the budget and LOD bound the count, not the area.
+
+Dust rework (soft texture, clips7; 2026-12-13, same PC): the field start render GPU 1.29 / 2.74 / 3.09 and
+1.30 / 2.86 / 3.08 ms in two runs (before 1.24 / 2.71 / 3.00), particle CPU 0.39 / 0.35 ms mean (0.36): unchanged
+within noise. The first run's frame p99 of 16.2 ms did not repeat (second run 4.82 / 8.33 / 22.9 ms, as before).
+
+Not done: sparks on wall contact (TODO.md), a volumetric layer for dense clouds (TODO.md), wet / water spray.
+
+## Skid marks
+
+Reloaded drawing (`skid_marks.gd`, `SkidMarks`, one node in main.gd shared by the player and every opponent). Only
+the **condition** is the game's: a wheel pair marks while `CarModel.skid_f` / `skid_r` hold (`0x671dc`: slide amount
+`+0x405` / `+0x409` ≥ 60 with axle flag 1 or 2). Everything else is ours; nothing is taken from the game files (no EA
+texture, the rubber pattern is procedural).
+
+- **Strips:** per car and wheel (`main.gd SKID_KEY`, `Opponent.skid_key` + wheel key) one continuous strip from the
+  contact patch (wheel centre moved inboard by half the tyre width, on the drawn, interpolated body), so it ends
+  exactly under the drawn tyre. The strip's head follows the tyre every frame; a point is committed after `SEG_LEN`
+  (at most one per drawn frame: 0.8 m at 48 m/s), on every node row where the road bends by more than `BEND_DEG`
+  (crests, dips, banks) and every `BLEND_SEG` while the wheel's look is changing (see Transitions). Neighbouring points share their vertices (indexed triangles),
+  so there are no overlaps and no seams (the old 0.4 m quads overlapped and showed darker seams on crests).
+- **On the road:** points lie on the road surface as the track model builds it: straight from node row to node row
+  (node + right × lateral, `SkidMarks.surface_at`, a bilinear patch per segment inverted by Newton). The virtual
+  road planes (`TrackRoad.plane`) would not do: they part by up to ~4 cm at the node rows on crests (AL1 1427).
+  The drawn road strips match these rows within 1.4 cm for 90 % of the lane vertices (AL1; 3 cm for 99 %; CL1
+  < 1 cm). No fixed lift any more (was 2 cm): the shader lifts the mark by `NORMAL_LIFT` and pulls it towards the
+  camera along the view ray by `PULL_BASE + PULL_PER_M × distance` (same screen position, nearer depth: no
+  z-fighting, no visible floating). A contact point more than `AIR_GAP` above the ground (the road surface, off the
+  road the terrain, below) marks nothing (in the air).
+- **Off the road** (`SkidMarks.ground_at`): beyond the verge the virtual road surface goes on straight, but the terrain
+  model there rises or falls away from it (AL3 21 … 23: +4 cm at 8 m, +10 cm at 12 m; TR3 24 … 28 left: +20 cm at
+  12 m), so the marks sank into AL3's snow and cut off into TR3's shoulder. There the point's height and normal come
+  from the TRI terrain strip under the wheel (the same `TrackSurfaces` search that finds the look, which now also
+  returns the triangle's height and normal; a transparent strip or no strip: the road surface as before). Within the
+  verge lines nothing changes. Road and terrain meet within ~1.5 cm at the verge line (TR3), not exactly, so the height
+  is blended from the road surface to the terrain over `TERRAIN_BLEND` past the verge line (smoothstep; no step, the
+  check: ≤ 4 mm per 2 cm across the boundary). Off the road the frame's move is probed every `TERRAIN_SEG` and a point
+  is committed where the chord from the last point would leave the probed ground by more than `TERRAIN_TOL` (where the
+  terrain bends: triangle edges, the node rows); the strip's vertices near or beyond the verge (`DRAPE_MARGIN` more
+  than half the tyre width inside it) are put on the ground under them, so a strip lying across a bend or across the
+  blend does not leave it. Checked: vertices and chord midpoints within 1 cm of the terrain (AL3 6 … 12 m right,
+  TR3 8 … 12 m left; worst ~6 mm in TR3's blend). The air check measures against the same ground: a wheel whose
+  contact point (on the physics' road plane) is under rising terrain, or just above it, still marks.
+- **Breaks:** a wheel moving more than `PIECE_MAX` in one frame (reset, teleport) starts a new strip; `end(car)` (a
+  car's reset, restart, new body, removal) ends that car's strips and keeps the marks; `set_road()` (a new track)
+  clears everything. A strip tapers in over its first and out over its last segment.
+- **Intensity and width:** from the slide amount, `k = (slide − SLIDE_MIN) / (SLIDE_FULL − SLIDE_MIN)` clamped to
+  0 ... 1, smoothed per strip over `INTENSITY_SMOOTH_S`; opacity × `lerp(INTENSITY_MIN, 1, k)`, width = tyre width ×
+  `lerp(WIDTH_MIN, 1, k)`.
+- **Look:** a lit, alpha-blended shader (not unshaded): soft edges across the strip (`EDGE_SOFT`), lengthwise rubber
+  streaks (value noise, `STREAKS`, `STREAK_LEN`, `STREAK_DEPTH`) and `TREAD_GROOVES` lighter groove lines. Its
+  `light()` is the road's (`TrackMaterial.TRACK_SHADER`, Burley for the sun and lamps, the headlight branch of
+  docs/LIGHTING.md 1.8), so a mark is lit exactly like the asphalt under it, at night and in the headlight beams.
+  Transparent objects receive the sun's shadows in Godot's Forward+, so the car's shadow should fall on the marks;
+  they cast none. `render_priority` −10: drawn first among the transparent things (they lie under everything else).
+- **Surfaces, per wheel** (per vertex): the look follows what is visibly under each wheel's contact point, not the
+  game's whole-car value (`CarModel.surface`: the car's centre beyond the verge, which the physics, the tyre sound,
+  the shake and the rumble keep). So a car whose centre is already beyond the verge leaves rubber with the wheels
+  still on the asphalt and ruts with the wheels on the shoulder, and the reverse. Looks: rubber = dark marks
+  (`RUBBER_COLOR`, `RUBBER_ALPHA`); dirt = lighter brownish ruts (`GRAVEL_COLOR`, `GRAVEL_ALPHA`), the normal tilted
+  at the rut walls (`RUT_TILT`) so the groove is lit on one side and shaded on the other; snow = pressed grey-bluish
+  tracks (`SNOW_COLOR`, `SNOW_ALPHA`, the same rut shading, a faint tread imprint across the track every
+  `SNOW_IMPRINT` m, `SNOW_IMPRINT_DEPTH`). The strip stays one continuous strip across grounds; the looks blend
+  (Transitions).
+- **Transitions and carry-over** (per wheel): every vertex carries look weights (rubber, dirt, snow; sum 1) and a rut
+  depth 0 … 1 (`CUSTOM1`); the shader mixes the three looks by their weights (premultiplied by each look's alpha,
+  so a faint look counts less in the colour) and tilts the normal at the rut walls by the rut depth. Without a rut
+  the dirt look is the dust a tyre drags onto asphalt (`DUST_COLOR`, `DUST_ALPHA`, patchy by `DUST_PATCH`) and the
+  snow look a wet slush trace (`SLUSH_COLOR`, `SLUSH_ALPHA`: whitish grey, low contrast); rubber in a rut is road
+  grime pressed into the gravel or snow (it greys them). The weights come from a `Carry` per wheel (what the tyre
+  carries; kept per strip key, so a skid that stops or a wheel in the air keeps it; `end()`, `clear()`/`set_road()`
+  and a teleport drop it). When the wheel reaches another ground, the transition starts from the tyre's current
+  look there and runs over the distance travelled on the new ground, per from → to pair `Vector3(cross-fade m,
+  carry share, carry m)`: the share 1 − carry share goes over to the new ground's look within the cross-fade length,
+  the carried share within the carry length (smoothstep each, so every weight moves monotonically); the rut follows
+  the cross-fade (the ground's shape changes with the ground, only colour is carried). The transition starts where
+  the wheel is first seen on the new ground: while a look is changing (or the ground under the tyre did), the frame's
+  move is probed every `BLEND_SEG` (at most `BLEND_STEPS_MAX` probes) and a point committed at each probe, so the blend
+  is drawn smoothly; a steady look costs one step per frame as before (no bisection any more). A wheel oscillating
+  along an edge does not flicker: every ground change starts from the current weights (no reset, no jump), so a
+  brief contact moves the look only a little; the change between neighbouring points stays within the steepest
+  smoothstep slope × `BLEND_SEG` (1.5 / cross-fade × 0.1 m: 0.2 … 0.38; the check on AL1's asphalt ↔ dirt edge: ≤ 0.3). Unmarked distance (rolling, in the air) counts too: a wheel that rolled
+  10 m off the gravel before it slides again leaves no dust. The pairs:
+
+  | from → to | cross-fade | carry share | carry | why |
+  |---|---|---|---|---|
+  | asphalt → dirt (`ASPHALT_TO_DIRT`) | 0.75 m | 0 | – | rubber does not stick to gravel: a short cross-fade only |
+  | dirt → asphalt (`DIRT_TO_ASPHALT`) | 0.5 m | 0.6 | 3 m | the tread drags dirt and dust: the rubber mark starts dusty brown and turns to pure rubber over 3 m |
+  | asphalt → snow (`ASPHALT_TO_SNOW`) | 0.5 m | 0.3 | 1 m | the tyre cuts ruts at once; the first metre is greyed by road grime |
+  | snow → asphalt (`SNOW_TO_ASPHALT`) | 0.4 m | 0.7 | 1.5 m | packed snow / slush in the tread: a whitish, low-contrast wet trace (no rut, never brown) that dies out sooner than dirt, the dark rubber builds up behind it |
+  | dirt → snow (`DIRT_TO_SNOW`) | 0.6 m | 0.35 | 2 m | mud in the tread browns the first snow ruts |
+  | snow → dirt (`SNOW_TO_DIRT`) | 0.6 m | 0.25 | 1 m | snow grains lighten the first gravel ruts a little |
+
+  Why snow is different: dirt and mud cling in the tread and keep shedding dust for a while, and dust on asphalt stays
+  visible. Snow in the tread is packed or melting slush: on asphalt it is wiped out within a few tyre turns (shorter
+  than dirt) and leaves water and a little white residue rather than a coloured deposit, so its trace is light,
+  whitish grey and low in contrast. The rubber mark needs the tyre back on dry asphalt, so it builds up behind the
+  slush. Going onto snow the soft ground is shaped at once (short cross-fade, the rut is there within 0.5 m); what the
+  tyre brings along (road grime, mud) tints the first snow ruts.
+- **Which look** (`track_surfaces.gd`, `TrackSurfaces`): the TRI terrain strip under the contact point (toolkit
+  docs/FORMATS.md "Terrain chunks": per chunk of 4 nodes 10 strips, each with its own texture) and the class of that
+  texture. Read once per track from the glb when the road is set (`SkidMarks.set_road`; the meshes
+  `terrain_chunk_<c>_<s>_background/<texture>` and their cut pieces `…_over<k>`: triangles in Reloaded axes, a
+  bounding box per strip) and cached for the session: 65 … 330 ms per track on the first load (the glb's JSON).
+  Lookup per marking wheel and frame: only the chunk of the wheel's own segment (derived from the drawn car's
+  segment, so the other leg of an overlapping hairpin, CL3 / AL2, is never found; not found there: the neighbouring
+  chunk nearer to the segment), strips from the inside out (a shared edge belongs to the inner strip), bounding box,
+  then the triangles in plan; the strip's height there must be within `HEIGHT_TOL` of the wheel's point (a tunnel
+  roof, strip 0 in the tunnel node modes, lies over the road). No texture reads per frame. Fallback (no glb, a fully
+  transparent texture, beyond the terrain, a strip the game does not draw): within the verge rubber, beyond it the
+  node's shoulder surface of that side (0 rubber, else dirt).
+- **Edge from the verge lines** (`SkidMarks.VERGE_TRACKS`, now only `TR3`): on tracks whose textures do not show where
+  the road ends (TR3: grey stony gravel shoulders, by colour rubber like the asphalt), a wheel beyond the virtual
+  road's verge lines (`TrackRoad.verge_l` / `verge_r` per node, interpolated along the segment: the yellow lines of
+  the debug view) is on dirt, within them on asphalt, whatever the texture class; snow and the fallback (a
+  transparent strip, no strip) keep priority. The transitions and the carry-over apply at these edges as at any other.
+- **Classification** (`TrackSurfaces.classify`, per texture at load): the average colour (sRGB) of its opaque pixels
+  (alpha > 0.5, at most ~4096 samples), as HSV: darker than `DARK_V` → rubber (tunnels, shadowed walls); at least
+  `SNOW_V` bright with a saturation of `SNOW_S_MIN` … `SNOW_S_MAX` and no warm hue (`WARM_HUE`) → snow (snow
+  textures carry blue / green shadows; concrete, paint and start lines are neutral grey; sandstone and cream walls
+  are warm); more saturated than `DIRT_S` with a hue in `DIRT_HUE` (orange over yellow to green) → dirt (gravel,
+  grass, sand); else rubber (asphalt, concrete, pavement, rock, wood, metal). No opaque pixel: clear (the fallback).
+  `TrackSurfaces.OVERRIDES` (track → texture → class) holds the textures the rule gets wrong (24, checked by eye on
+  every track's terrain textures 2026-12-13): AL2 / AL22 bridge truss, CY1 a light stone wall, CY2 a tunnel wall with
+  yellow stripes and a light concrete barrier, CY3 a concrete wall with an orange stripe, TR3 a grey rock face, TR4
+  the road, shoulders and walls under orange street light, TR6 wooden planks, TR7 a metal grate. Result: AL3's snow
+  is `1/B`, `8/B`, `9/B`, `12/A`…`C` (its lanes `1/A`, `2/A`, `3/A` rubber), AL2 / AL22 `16/C`; city pavements and
+  hard shoulders are rubber; TR5's road (`0/01A0`, an orange dirt texture) is dirt. The list per track:
+  `verify/skid_marks.gd --classes`.
+- **Fade:** per-vertex birth time against the marks' own clock (`now`): the opacity falls to `FADE_FLOOR` over
+  `FADE_TIME` (smoothstep); old marks stay faintly.
+- **Storage:** a ring of `PAGES` pages (one MeshInstance3D + ArrayMesh each, `PAGE_SEGS` segments, `PAGE_VERTS`
+  vertices); new points go into the current page, only pages changed in a frame are rebuilt (deferred, once per
+  frame). Capacity 40 × 512 = 20480 segments of up to 0.5 m (old: 20000 pieces of 0.4 m). When a page is started,
+  the page `WRAP_AHEAD` places ahead starts fading out over `WRAP_FADE_S` (instance uniform `kill_t0`), so the oldest
+  marks fade instead of vanishing. Cost (`verify/skid_marks.gd`, 8 cars × 4 wheels marking): about 0.4 … 0.6 ms per
+  frame for draw (with the look lookup) + rebuild (2026-12-13 on the PC: 0.5 … 0.6 ms with the transitions, the
+  version before them 0.6 ms in the same session; with the terrain following 0.6 … 0.7 ms, against 0.54 ms just before
+  it: in that test a few wheels slide over AL1's left verge and now probe the terrain).
+
+| knob | default | what |
+|---|---|---|
+| `SEG_LEN` | 0.5 m | longest segment of a strip |
+| `SEG_MIN` | 0.05 m | shortest segment committed on a bend |
+| `BEND_DEG` | 0.25° | extra point on a node row where the surface bends more than this |
+| `PIECE_MAX` | 5 m | move per frame that starts a new strip |
+| `AIR_GAP` | 0.25 m | contact point above the ground (road or terrain): in the air, no mark |
+| `TERRAIN_BLEND` | 0.5 m | past the verge line: the ground goes from the road surface to the terrain |
+| `TERRAIN_SEG` | 0.2 m | ground probe step off the road (steady look) |
+| `TERRAIN_TOL` | 3 mm | a chord may leave the probed ground by this before a point is committed |
+| `DRAPE_MARGIN` | 0.05 m | vertices put on the ground from half the tyre width + this inside the verge |
+| `VERGE_TRACKS` | `["TR3"]` | tracks whose road edge comes from the verge lines, not the texture class |
+| `SLIDE_MIN` / `SLIDE_FULL` | 60 / 150 | slide amount of the faintest / darkest mark |
+| `INTENSITY_MIN` | 0.6 | opacity factor at `SLIDE_MIN` |
+| `WIDTH_MIN` | 0.75 | width factor (× tyre width) at `SLIDE_MIN` |
+| `INTENSITY_SMOOTH_S` | 0.08 s | smoothing of intensity and width per strip |
+| `PAGES` / `PAGE_SEGS` / `PAGE_VERTS` | 40 / 512 / 1280 | ring size |
+| `WRAP_AHEAD` / `WRAP_FADE_S` | 2 / 2 s | fade-out of the pages next in line for reuse |
+| `PULL_BASE` / `PULL_PER_M` | 0.012 m / 0.0015 | depth pull towards the camera |
+| `NORMAL_LIFT` | 0.008 m | lift along the road normal |
+| `EDGE_SOFT` | 0.22 | share of the width over which the sides fade |
+| `STREAKS` / `STREAK_LEN` / `STREAK_DEPTH` | 14 / 0.35 1/m / 0.25 | rubber streaks |
+| `TREAD_GROOVES` / `TREAD_WIDTH` / `TREAD_DEPTH` | 3 / 0.035 / 0.25 | lighter groove lines |
+| `RUBBER_COLOR` / `RUBBER_ALPHA` | sRGB 0.03 / 1.0 | asphalt |
+| `GRAVEL_COLOR` / `GRAVEL_ALPHA` | sRGB (0.50, 0.41, 0.30) / 0.6 | gravel / dirt |
+| `SNOW_COLOR` / `SNOW_ALPHA` | sRGB (0.52, 0.57, 0.68) / 0.75 | snow |
+| `RUT_TILT` | 0.9 | normal tilt at the rut walls (gravel, snow) |
+| `SNOW_IMPRINT` / `SNOW_IMPRINT_DEPTH` | 0.07 m / 0.25 | tread imprint in snow |
+| `FADE_TIME` / `FADE_FLOOR` | 240 s / 0.45 | slow fade |
+| `DUST_COLOR` / `DUST_ALPHA` / `DUST_PATCH` | sRGB (0.56, 0.47, 0.36) / 0.5 / 0.6 | dirt dragged onto asphalt |
+| `SLUSH_COLOR` / `SLUSH_ALPHA` | sRGB (0.66, 0.68, 0.70) / 0.35 | snow / slush dragged onto asphalt or dirt |
+| `ASPHALT_TO_DIRT` … `SNOW_TO_DIRT` | see Transitions | per from → to pair: cross-fade m, carry share, carry m |
+| `BLEND_SEG` / `BLEND_STEPS_MAX` | 0.1 m / 64 | point spacing and ground probe step while a look changes; most probes per wheel and frame |
+| `TrackSurfaces.HEIGHT_TOL` | 2 m | the strip's surface within this of the wheel's point (not a tunnel roof) |
+| `TrackSurfaces.DARK_V` | 0.13 | darker average: rubber |
+| `TrackSurfaces.SNOW_V` / `SNOW_S_MIN` / `SNOW_S_MAX` / `WARM_HUE` | 0.5 / 0.045 / 0.16 / 15 … 60° | snow: bright, slightly tinted, not warm |
+| `TrackSurfaces.DIRT_S` / `DIRT_HUE` | 0.30 / 15 … 160° | dirt: saturated orange … green |
+| `TrackSurfaces.OVERRIDES` | 24 textures | track → texture → class where the rule is wrong |
+
+Check: `verify/skid_marks.gd --check` (crest, gravel, snow, per wheel, transitions, oscillation, terrain, TR3 verge
+lines, breaks, ring wrap;
+see verify/README.md). Open: tuning by
+eye in a race, at night and with the full field; the look of gravel marks was not checked on screen (assertions only);
+a skid condition that drops for a single tick splits a strip (a short tapered gap); the car's shadow on the marks
+was not looked at.

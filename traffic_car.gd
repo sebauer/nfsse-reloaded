@@ -6,7 +6,8 @@
 ## line. Speeds are world speeds (m/s of real motion; a car's speed value, CarModel.v_long, moves it POS_SCALE = 1.25
 ## times as far, so the speedometer shows world speed / 1.25). A traffic car's `shell` is a CarModel that never runs
 ## its physics: Traffic writes its place, heading and velocity every tick, so car_collision.gd, the racers' AI and the
-## drawing see it like any car. A hit turns it into a wreck: the shell's crash body (crash_body.gd) moves it from
+## drawing see it like any car. A contact moves it by its impulse; a light hit shakes it (it slows, hazard lights,
+## back into its lane), a crash-level one turns it into a wreck: the shell's crash body (crash_body.gd) moves it from
 ## then on, and it stays where it comes to rest.
 class_name TrafficCar
 extends RefCounted
@@ -65,11 +66,31 @@ var lead: TrafficCar = null        # this tick's leader in its lane (null: none)
 var lead_gap := INF
 # racer proxies
 var stat_t := 0.0                  # s the racer has stood (a standing racer counts as a blocker after Traffic.BLOCK_T)
+# ... and the two ends of its traffic window (Traffic._window): per direction (0: +1, 1: -1) and end (0 ahead, 1 behind)
+var edge_acc := [[0.0, 0.0], [0.0, 0.0]]          # length of the stream flowed in since the last car
+var edge_gap := [[0.0, 0.0], [0.0, 0.0]]          # the gap to the next car
+var edge_bunch := [[false, false], [false, false]]   # whether that car comes bunched (behind / ahead of edge_ref)
+var edge_ref := [[null, null], [null, null]]      # the car that entered last there (TrafficCar or null)
+var edge_ser := [[-1, -1], [-1, -1]]              # its serial (a pooled car that came back is another car)
+var last_x := NAN                  # x of the last tick (a jump: the racer was put back elsewhere)
+var fresh := true                  # not seen by a tick yet (its window is filled where nothing was)
+# a hit below the crash level (Traffic._take_hit)
+var shaken_t := 0.0                # s it stays shaken (hazard lights, slowing, no lane change / pass; Traffic.SHAKE_T)
+var shake_j := 0.0                 # impulses since the first hit of this shaking (the crash level: a wreck)
+var slide := 0.0                   # m/s lateral (+ = right) a hit gave it, on top of its own lateral move (fades)
+var yaw_off := 0.0                 # rad its heading is off the road's (+ = left) after a hit ...
+var yaw_w := 0.0                   # ... and its rate (rad/s; springs back)
+var place_yaw := 0.0               # the shell's yaw as Traffic._place wrote it (a hit's yaw change: the shell's after it - this)
 # wreck
 var wreck_t := 0.0                 # s since the hit
 var frozen := false                # at rest: the body is not integrated until a hit moves it again
 var rest_ticks := 0
 var node: Node3D = null            # its drawn model (Traffic: from the model's pool)
+# the published plan (Traffic.plan: its own model rolled ahead over the racers' AI horizon; read by ai_tactics.gd)
+var plan_tick := -1                # the manager's tick it was rolled from (-1: none)
+var plan_x := PackedFloat32Array() # per AiTactics step: x (m along the node line) ...
+var plan_d := PackedFloat32Array() # ... lateral (m right of the node line) ...
+var plan_vx := PackedFloat32Array() # ... signed world speed along +x
 
 ## A traffic car standing for good (a wreck), or a racer standing for BLOCK_T: other traffic goes round it.
 func is_static() -> bool:
@@ -82,4 +103,6 @@ func reset_state() -> void:
 	indicator = 0; hazard = false; brake = false; flash = false; flash_t = 0.0; horn_t = 0.0; horn_cool = 0.0
 	yield_t = 0.0; stand_t = 0.0; tail_t = 0.0; blocked = false; lead = null; lead_gap = INF
 	wreck_t = 0.0; frozen = false; rest_ticks = 0; vd = 0.0; acc = 0.0
+	shaken_t = 0.0; shake_j = 0.0; slide = 0.0; yaw_off = 0.0; yaw_w = 0.0; place_yaw = 0.0
+	plan_tick = -1
 	shell.crashed = false

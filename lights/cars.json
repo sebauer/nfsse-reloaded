@@ -1,13 +1,13 @@
 {
  "format": "nfsse-car-lights/1",
- "about": "NFSSE Reloaded car lights (car_lights.gd): per car the LEFT front (head) lamp and the LEFT tail lamp in the car model's frame (metres, x = left, y = up, z = forward; the right lamp is x mirrored), our own measurement of the material maps (materials/<CAR>.json) and the tail masks (palette index 254) of the exported models, no game data. front.rule: how it was measured (verify/car_lights.gd measure(); {\"class\": \"light\"} = auto: the centroid of the lamp-class texels within 0.6 m of the body's front end; another class or a texel uv = hand override, see the note); front.r / front.cls: the glowing lens (texels of that class within r of the lamp). tail.rule tail_mask: the centroid of the tail mask texels within 0.6 m of the body's rear end. brake_only (hand-made, car_mesh.gd brake_mask): third brake lights: the connected 254 components (8-connected, texture space) whose bounding box lies inside rect [x0, y0, x1, y1] (texels, inclusive) of that texture glow only when braking, not as tail lights (contact sheet of the masks: docs/LIGHTING.md 1.8). Re-measure: Godot --headless --path . -s res://verify/car_lights.gd -- --write (keeps rules and notes).",
+ "about": "NFSSE Reloaded car lights (car_lights.gd): per car the LEFT front (head) lamp and the LEFT tail lamp in the car model's frame (metres, x = left, y = up, z = forward; the right lamp is x mirrored), our own measurement of the material maps (materials/<CAR>.json) and the tail masks (palette index 254) of the exported models, no game data. front.rule: how it was measured (verify/car_lights.gd measure(); {\"class\": \"light\"} = auto: the centroid of the lamp-class texels within 0.6 m of the body's front end; another class, a class narrowed by \"texture\" (key) and \"rect\" [x0, y0, x1, y1] (texels of that texture, inclusive), or a texel uv = hand override, see the note); front.r / front.cls: the glowing lens (texels of that class within r of the lamp). tail.rule tail_mask: the centroid of the tail mask texels within 0.6 m of the body's rear end. brake_only (hand-made, car_mesh.gd brake_mask): third brake lights: the connected 254 components (8-connected, texture space) whose bounding box lies inside rect [x0, y0, x1, y1] (texels, inclusive) of that texture glow only when braking, not as tail lights (contact sheet of the masks: docs/LIGHTING.md 1.8). Re-measure: Godot --headless --path . -s res://verify/car_lights.gd -- --write (keeps rules and notes).",
  "cars": {
   "ANSX": {
    "front": {
-    "rule": {"class": "light"},
-    "how": "auto",
-    "pos": [0.564, 0.376, 2.191],
-    "r": 0.291,
+    "rule": {"class": "light", "texture": "frnt"},
+    "how": "override",
+    "pos": [0.557, 0.375, 2.199],
+    "r": 0.266,
     "cls": "light"
    },
    "tail": {
@@ -16,7 +16,7 @@
     "pos": [0.396, 0.756, -2.037]
    },
    "brake_only": [{"texture": "rsid", "rect": [0, 55, 37, 65], "what": "spoiler line"}],
-   "note": "pop-up headlights (closed, not drawn): the lamps in the front bumper (light texels of frnt) stand in for them"
+   "note": "override: pop-up headlights (closed, not drawn): the lamps in the front bumper (light texels of frnt) stand in for them; texture frnt leaves out the small side marker on rsid"
   },
   "CZR1": {
    "front": {
@@ -35,11 +35,11 @@
   },
   "DVIPER": {
    "front": {
-    "rule": {"class": "chrome"},
+    "rule": {"class": "glass", "texture": "topv"},
     "how": "override",
-    "pos": [0.669, 0.576, 1.993],
-    "r": 0.273,
-    "cls": "chrome"
+    "pos": [0.667, 0.58, 1.986],
+    "r": 0.275,
+    "cls": "glass"
    },
    "tail": {
     "rule": {"tail_mask": true},
@@ -47,14 +47,14 @@
     "pos": [0.685, 0.64, -2.008]
    },
    "brake_only": [{"texture": "rsid", "rect": [42, 5, 51, 7], "what": "small line above the tail lamps"}],
-   "note": "override: the headlights under their covers on the wings are chrome in the hand-corrected map (topv); the light texels at the front are the small corner lamps"
+   "note": "override: the headlights under their covers on the wings: the covers are glass in the map (topv, the only glass of topv near the front); the light texels at the front (frnt, rsid) are the small corner lamps and side markers"
   },
   "F512TR": {
    "front": {
-    "rule": {"class": "light"},
-    "how": "auto",
-    "pos": [0.631, 0.318, 2.053],
-    "r": 0.05,
+    "rule": {"class": "light", "texture": "frnt", "rect": [25, 8, 47, 19]},
+    "how": "override",
+    "pos": [0.459, 0.306, 2.115],
+    "r": 0.128,
     "cls": "light"
    },
    "tail": {
@@ -62,7 +62,7 @@
     "how": "auto",
     "pos": [0.693, 0.508, -2.047]
    },
-   "note": "pop-up headlights (closed, not drawn): the small lamps in the nose (light texels of frnt) stand in for them"
+   "note": "override: pop-up headlights (closed, not drawn): the white driving lamp in the nose (the inner block of light texels in frnt, texels 25-47 x 8-19 of 85 x 35) stands in for them; the outer block (texels 14-23) is the amber indicator"
   },
   "LDIABL": {
    "front": {
@@ -88,7 +88,7 @@
     "how": "override",
     "pos": [0.626, 0.417, 1.896],
     "r": 0.08,
-    "cls": "glass"
+    "cls": "light"
    },
    "tail": {
     "rule": {"tail_mask": true},
@@ -96,22 +96,22 @@
     "pos": [0.468, 0.624, -2.103]
    },
    "brake_only": [{"texture": "rsid", "rect": [268, 71, 279, 76], "what": "short line at the rear edge"}],
-   "note": "override: pop-up headlights (closed, not drawn) and no light texels in the map (heuristic, unchecked): the lamp painted beside the bumper intake (frnt texels 34-52 x 9-12 of 61 x 28) stands in for them"
+   "note": "override: pop-up headlights (closed, not drawn): the lamp beside the bumper intake (light texels 34-52 x 9-13 of frnt, 61 x 28, the amber indicator at its inner end) stands in for them, picked by a texel because the other light texels of frnt are the round fog lamps in the intake"
   },
   "P911": {
    "front": {
-    "rule": {"class": "chrome"},
+    "rule": {"class": "light", "texture": "frnt", "rect": [0, 2, 14, 16]},
     "how": "override",
-    "pos": [0.636, 0.608, 1.914],
-    "r": 0.143,
-    "cls": "chrome"
+    "pos": [0.635, 0.608, 1.915],
+    "r": 0.146,
+    "cls": "light"
    },
    "tail": {
     "rule": {"tail_mask": true},
     "how": "auto",
     "pos": [0.593, 0.431, -2.025]
    },
-   "note": "override: the round headlamps on the wings are chrome in the map; the light texels at the front are the indicators below them"
+   "note": "override: the round headlamps on the wings (light texels 0-14 x 2-16 of frnt, 53 x 46); the light strip below them (texels 0-24 x 23-27: indicator and fog lamp) is left out"
   },
   "TRAFFC": {
    "front": {
@@ -133,11 +133,11 @@
   },
   "TSUPRA": {
    "front": {
-    "rule": {"class": "chrome"},
+    "rule": {"class": "light", "texture": "topv", "rect": [12, 28, 30, 56]},
     "how": "override",
-    "pos": [0.615, 0.66, 1.951],
-    "r": 0.184,
-    "cls": "chrome"
+    "pos": [0.56, 0.678, 1.948],
+    "r": 0.243,
+    "cls": "light"
    },
    "tail": {
     "rule": {"tail_mask": true},
@@ -145,7 +145,7 @@
     "pos": [0.388, 0.847, -2.212]
    },
    "brake_only": [{"texture": "rsid", "rect": [250, 72, 263, 76], "what": "spoiler line"}],
-   "note": "override: no light texels at the front (heuristic map, unchecked); the headlamps are chrome there"
+   "note": "override: the headlamp units on topv (light texels 4-31 x 28-60 of 189 x 70); the rect leaves out their front edge and outer tip, so the lens radius stays short of the amber indicators in the bumper (the light texels of frnt), which would glow white otherwise"
   }
  }
 }

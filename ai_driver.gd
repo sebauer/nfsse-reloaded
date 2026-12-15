@@ -350,6 +350,8 @@ var finished := false              # past the finish line and standing (or stuck
 var crossed := false               # the car has been past the finish line (stays set)
 var race: RaceOrder = null         # the race's standings (main.gd, verify scripts): circuits finish after race.laps laps
 var race_done := false             # circuits: RaceOrder.update found this car finished (its last lap done); open roads unused
+var traffic_on := false            # road traffic on this road (Opponent.prepare; the checks): past the line every car parks on
+                                   # the right, off the tarmac (docs/AI_RACECRAFT_DESIGN.md 14.5); false: as before
 var fin_side := 0                  # past the line: the side it pulls over to (+1 right, -1 left; 0 = not yet, _finish_side)
 var fin_stop := -1.0               # past the line with other cars: the fractional node it stops at (-1: full braking, alone)
 var dbg := {}
@@ -1101,6 +1103,12 @@ func node_f(c: CarModel) -> float:
 	var u := road.along(s, c.pos) / maxf(slen[road.node(s)], 0.1)
 	return float(s) + clampf(u, -0.5, 1.5)
 
+## The pursuit's look-ahead at speed v (m along the road; LOOK_TIME of travel + 5 m, 8 ... 55 m). With the feed-forward
+## exact, the steering law below makes the error e to the reference obey e'' = -2 e / L^2 - 2 e' / L over the distance
+## travelled (' = d/dm): a damped return (damping 1/sqrt 2) that the tactics' model run uses (AiTactics.lag).
+static func look_at(v: float) -> float:
+	return clampf(5.0 + LOOK_TIME * 1.25 * absf(v), 8.0, 55.0)
+
 ## Control quantities for the next tick: [steering angle +0x18 (units, + = left), throttle pedal 0..255, brake pedal
 ## 0..255] (CarModel.drive_tick). The pedal logic below works in 0..1 and is scaled at the end.
 func inputs() -> Array:
@@ -1173,7 +1181,7 @@ func inputs() -> Array:
 	if brk > 0.3 and car.front_flags & 4 != 0: brk = 0.3
 	# --- steering: feed-forward of the reference's curvature a little ahead + pure pursuit of the error to it. The
 	# reference is the line + offset + the rejoin shift (the merge back onto the line, _rejoin_update) ---
-	var look := clampf(5.0 + LOOK_TIME * 1.25 * absf(v), 8.0, 55.0)
+	var look := look_at(v)
 	var f_ff := f + 1.25 * absf(v) * STEER_LEAD / 6.0
 	var s := car.segment
 	var a := pts[road.node(s)]; var b := pts[road.node(s + 1)]
@@ -1523,6 +1531,12 @@ func _edges(f: float) -> Vector2:
 	var lo := -lerpf(road.verge_l[a], road.verge_l[b], u) + EDGE_MARGIN
 	var hi := lerpf(road.verge_r[a], road.verge_r[b], u) - EDGE_MARGIN
 	if lo > hi: lo = (lo + hi) * 0.5; hi = lo
+	if fin_side > 0 and traffic_on and not road.closed:
+		# parked beside the traffic's lanes: the car's inner side FINISH_SIDE_IN outside the tarmac's edge, at most as far as
+		# leaves the same to the wall
+		var hw := car.crash.half.x
+		var vr := lerpf(road.verge_r[a], road.verge_r[b], u)
+		hi = maxf(hi, minf(vr + FINISH_SIDE_IN + hw, lerpf(road.barrier_r[a], road.barrier_r[b], u) - hw - FINISH_SIDE_IN))
 	return Vector2(lo, hi)
 
 ## Is shift r at node f off the road (outside _edges, 2 cm tolerance)? -1 left, +1 right, 0 no.
@@ -1847,10 +1861,15 @@ func _finish_side() -> void:
 		# within FINISH_LINE_CLEAR of is not used while the other side is clearer: all park on that one
 		var cr := _park_clear(1); var cl := _park_clear(-1)
 		if cr < FINISH_LINE_CLEAR or cl < FINISH_LINE_CLEAR: fin_side = 1 if cr >= cl else -1
+	# with road traffic: every car on the right, off the tarmac (nobody crosses the oncoming lane to park); one row, so
+	# its first place is four cars further out
+	var one_row := traffic_on and not road.closed
+	if one_row: fin_side = 1
 	rc.fin_side = fin_side
 	fin_stop = -1.0
 	if not rc.others.is_empty():
 		var want := FINISH_PARK_FIRST - FINISH_PARK_GAP * float(right if fin_side > 0 else left)
+		if one_row: want = FINISH_PARK_FIRST + FINISH_PARK_GAP * float(4 - right - left)
 		if road.closed:
 			# circuits: from the line (node 0) along the lap; no end of the road data
 			var j := 0; var dc := 0.0
@@ -1883,6 +1902,7 @@ func _fin_lat(f: float) -> float:
 func _side_lat(f: float, side: int) -> float:
 	var e := _edges(f)
 	var t := e.y - FINISH_SIDE_IN if side > 0 else e.x + FINISH_SIDE_IN
+	if side > 0 and fin_side > 0 and traffic_on and not road.closed: t = e.y     # (off the tarmac: _edges)
 	return clampf(t, e.x, e.y)
 
 ## Circuits: the least distance (m) between side `side`'s parking lateral and the racing line over the stretch the

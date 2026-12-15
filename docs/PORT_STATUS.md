@@ -288,7 +288,7 @@ since the mixer's removal `verify/sound_logic.gd` holds the logic to those value
     same as outside, the game has no echo or reverb (Reloaded adds one, below).
   - Bridges (types 5, 18): the wind pitch swings between 64 and 94 by the speed.
   - Roadside loop (slot 62; types 14 / 17 on the left, 15 / 18 on the right, e.g. the TR2 and TR3
-    stretches, the TR6 waterfall): fades in by 5 per tick up to 125 and out again after, panned fully to its side (Reloaded: a voice 6 m beside the car).
+    stretches, the TR6 waterfall): fades in by 5 per tick up to 125 and out again after, panned fully to its side (Reloaded: a voice 2.8 m beside the car, 6 m until 2026-12-13).
   - TR6 (track number 5): in its long tunnel a random one-shot (slot 80) about once a second, with a
     random volume and side and a random detune of up to 6 semitones. On its bridge (type 18) the wind keeps its
     pitch and the crash sample 33 is restarted every tick, centred, its volume by the speed (25 at
