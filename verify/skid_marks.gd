@@ -31,11 +31,20 @@ extends SceneTree
 # 3e. TR3 (SkidMarks.VERGE_TRACKS): beyond the verge lines dirt, within them asphalt (segments 24 ... 28, both sides,
 #    0.3 m either side of the line), although the colour class there is rubber; a car sliding over the left verge
 #    leaves asphalt and dirt marks, every point with the ground under it.
+# 3f. Rolling tracks (no slide; skid_f / skid_r false): a car rolling from the road slowly out onto the shoulder (AL1
+#    gravel, AL3 snow), along it and back onto the road: tracks on the loose ground, weaker than any skid mark
+#    (opacity factor <= ROLL_INTENSITY < INTENSITY_MIN, width <= ROLL_WIDTH × tyre, slide share 0); back on the
+#    asphalt only the carried dirt / slush (no visible rubber), still there halfway through the pair's carry length,
+#    the strip gone within the carry length (+ one SEG_LEN), its end tapered, nothing more drawn after it. Rolling on
+#    the asphalt without a slide: nothing. AL1 rolling -> skidding -> rolling on the shoulder: one strip per wheel, the
+#    slide share and the opacity change smoothly (<= ROLL_BLEND_STEP between neighbouring points).
 # 4. Strip breaks: a jump of more than PIECE_MAX starts a new strip, a wheel in the air (AIR_GAP) marks nothing,
 #    end(car) ends only that car's strips.
-# 5. Ring wrap: 8 cars × 4 wheels marking for 1500 frames at 48 m/s (more than twice the capacity): the ring wraps,
-#    every page in use, vertex / triangle counts within the capacity, the pages ahead fading (kill_t0), no NaN; prints
-#    the time of draw + flush per frame for the 32 wheels.
+# 5. Ring wrap: 8 cars × 4 wheels marking at 48 m/s for 2.2 times the capacity: the ring wraps, every page in use,
+#    vertex / triangle counts within the capacity, the pages ahead fading (kill_t0), no NaN; prints the time of draw +
+#    flush per frame for the 32 wheels. Also prints (no assertion) how many seconds the ring holds when all 8 cars
+#    roll along AL1's shoulders (rolling tracks, 48 m/s), and the cost of 32 wheels rolling on the asphalt (probed,
+#    nothing drawn).
 # --classes: prints every track's texture classes (TrackSurfaces: texture -> rubber / dirt / snow, with the average
 # colour) and the time to read each track's glb.
 # Screenshot mode (windowed, with main.gd's own --shot / --seg / --stand): -- --track=AL1 --seg=300 --stand
@@ -50,6 +59,7 @@ var done := false
 const OSC_STEP := 0.3            # largest change of a look weight / the rut between neighbouring points (3c)
 const GROUND_TOL := 0.01         # m, vertices and chord midpoints off the ground (3d)
 const STEP_MAX := 0.005          # m, largest height change between lateral ground probes 2 cm apart (3d)
+const ROLL_BLEND_STEP := 0.25    # largest change of the slide share / opacity factor between neighbouring points (3f)
 
 func _initialize() -> void:
 	for a in OS.get_cmdline_user_args():
@@ -72,6 +82,7 @@ func _initialize() -> void:
 	_terrain("AL3", 21, 24, 1.0, [7.0, 9.0, 11.0], SkidMarks.KIND_SNOW)
 	_terrain("TR3", 24, 29, -1.0, [9.0, 11.0], -1)
 	_rising(); _verge_rule()
+	_rolling("AL1", SkidMarks.KIND_GRAVEL); _rolling("AL3", SkidMarks.KIND_SNOW); _roll_asphalt(); _roll_to_skid()
 	_breaks(); _wrap()
 	if check: print("skid_marks: ", "PASS" if ok else "FAIL")
 	quit()
@@ -103,6 +114,14 @@ static func body_at(road: TrackRoad, f: float, lat: float, yaw := 0.0) -> Dictio
 	if lt < -road.verge_l[seg]: surface = road.surface_l[seg]
 	elif lt > road.verge_r[seg]: surface = road.surface_r[seg]
 	return {"t": Transform3D(Basis(n.cross(z), n, z), Vector3(xz.x, y, xz.y)), "seg": seg, "surface": surface}
+
+## Body `b` (body_at) put on the ground under its centre (SkidMarks.ground_at: off the road the terrain, which falls
+## away from the road plane's extension on AL1's shoulder: the outer wheels would be in the air).
+static func on_ground(m: SkidMarks, b: Dictionary) -> Dictionary:
+	var t: Transform3D = b.t
+	t.origin.y = (m.ground_at(b.seg, t.origin.x, t.origin.z)[1] as Vector3).y
+	b.t = t
+	return b
 
 ## Every vertex / custom value finite.
 static func finite(m: SkidMarks) -> bool:
@@ -284,7 +303,8 @@ static func chains(m: SkidMarks) -> Array:
 			var i: int = a
 			while true:
 				ch.append({"v": p.uv[i].y, "w": Vector3(p.look[i * 4], p.look[i * 4 + 1], p.look[i * 4 + 2]),
-						"r": p.look[i * 4 + 3], "g": int(p.cus[i * 4 + 1]), "pos": (p.pos[i] + p.pos[i + 1]) * 0.5})
+						"r": p.look[i * 4 + 3], "g": int(p.cus[i * 4 + 1]), "pos": (p.pos[i] + p.pos[i + 1]) * 0.5,
+						"i": p.cus[i * 4], "sl": p.cus[i * 4 + 3], "wd": p.pos[i].distance_to(p.pos[i + 1])})
 				if not nxt.has(i): break
 				i = nxt[i]
 			out.append(ch)
@@ -588,6 +608,116 @@ func _classes() -> void:
 		print("%s (%.0f ms):" % [t, ms])
 		for line in s.describe(): print("    " + line)
 
+## 3f: a car rolling (no slide) at 24 m/s from the road (3 m right) out onto the shoulder (verge + 2.5 m), along it and
+## back onto the road (20 + 30 + 40 + 30 + 40 frames).
+func _rolling(track: String, want: int) -> void:
+	var names := ["asphalt", "dirt", "snow"]
+	print("%s rolling tracks (%s):" % [track, names[want]])
+	var road := TrackRoad.load_json("res://tracks/%s/%s_road.json" % [track, track])
+	if road == null: _expect(false, "tracks/%s exported" % track); return
+	var m := _marks(road)
+	var seg_len := (road.pos[301] - road.pos[300]).length()
+	var out: float = road.verge_r[300] + 2.5
+	var verts_back := 0
+	for k in 160:
+		var lat := 3.0
+		if k >= 20 and k < 50: lat = lerpf(3.0, out, (k - 20) / 29.0)
+		elif k >= 50 and k < 90: lat = out
+		elif k >= 90 and k < 120: lat = lerpf(out, 3.0, (k - 90) / 29.0)
+		var b := on_ground(m, body_at(road, 300.0 + k * 0.4 / seg_len, lat))
+		m.clock += 1.0 / 60.0
+		if k == 140: verts_back = m.stats().verts
+		m.draw("r", b.t, null, false, false, 0.0, 0.0, b.seg)
+	m.flush()
+	_expect(finite(m), "no NaN")
+	var ks := kinds(m)
+	_expect(ks.has(want), "%s tracks without a slide (%s)" % [names[want], ks.keys()])
+	var max_i := 0.0; var max_sl := 0.0; var max_wd := 0.0; var rubber := 0.0; var grime := 0.0
+	for ch in chains(m):
+		for q in ch:
+			max_i = maxf(max_i, q.i); max_sl = maxf(max_sl, q.sl); max_wd = maxf(max_wd, q.wd)
+			if q.g == SkidMarks.KIND_ASPHALT:   # the shader's rubber opacity: weight × mix(slide share, 1, rut) × opacity
+				var ro: float = (q.w as Vector3).x * lerpf(q.sl, 1.0, q.r) * q.i
+				if q.r < 0.01: rubber = maxf(rubber, ro)
+				else: grime = maxf(grime, ro)
+	_expect(max_sl < 1e-6, "slide share 0 (%.3f)" % max_sl)
+	_expect(max_i <= SkidMarks.ROLL_INTENSITY + 1e-5 and max_i < SkidMarks.INTENSITY_MIN,
+			"weaker than a skid mark: opacity factor %.3f <= %.2f (skid marks %.2f ... 1)" % [max_i, SkidMarks.ROLL_INTENSITY, SkidMarks.INTENSITY_MIN])
+	var tw := CarMesh.TYRE_WIDTH_DEFAULT
+	_expect(max_wd <= SkidMarks.ROLL_WIDTH * tw * 1.02, "narrower: width %.3f m <= %.3f m + 2 %% (draped; skid marks up to %.3f m)" %
+			[max_wd, SkidMarks.ROLL_WIDTH * tw, tw])
+	_expect(rubber < 1e-4 and grime < 0.1, "no rubber on the flat asphalt (largest rubber opacity %.4f; grime in the fading rut %.3f < 0.1)" % [rubber, grime])
+	# back on the asphalt: the carried trace, then the strip ends
+	var pr: Vector3 = SkidMarks.PAIR[want][SkidMarks.KIND_ASPHALT]
+	var end := maxf(pr.x, pr.z)
+	var back := 0; var within := true; var tapered := true; var carried := false; var worst := 0.0
+	for ch in chains(m):
+		var e := -1
+		for i in range(1, ch.size()):
+			if ch[i].g == SkidMarks.KIND_ASPHALT and ch[i - 1].g == want: e = i
+		if e < 0: continue
+		back += 1
+		var last: Dictionary = ch[ch.size() - 1]
+		worst = maxf(worst, last.v - ch[e].v)
+		within = within and last.v - ch[e].v <= end + SkidMarks.SEG_LEN + 1e-3
+		tapered = tapered and last.i == 0.0
+		for i in range(e, ch.size()):
+			if ch[i].v - ch[e].v >= 0.5 * pr.z:
+				var lw: Vector3 = ch[i].w
+				carried = carried or lw[want] > 0.05
+				break
+	_expect(back >= 2, "strips back onto the asphalt (%d)" % back)
+	_expect(carried, "%s still carried %.2f m onto the asphalt (half the carry length)" % [names[want], 0.5 * pr.z])
+	_expect(within, "the strips end within the carry length (%.2f m after the edge, <= %.2f + %.2f m)" % [worst, end, SkidMarks.SEG_LEN])
+	_expect(tapered, "the strip ends tapered")
+	var live := 0
+	for k in m.live: if (k as String).begins_with("r/"): live += 1
+	_expect(live == 0 and m.stats().verts == verts_back, "nothing drawn on the asphalt after that (%d live, %d new vertices)" %
+			[live, m.stats().verts - verts_back])
+	m.queue_free()
+
+## 3f: rolling on AL1's asphalt (2 m right, 24 m/s, no slide): nothing.
+func _roll_asphalt() -> void:
+	print("AL1 rolling on the asphalt:")
+	var road := TrackRoad.load_json("res://tracks/AL1/AL1_road.json")
+	var m := _marks(road)
+	var seg_len := (road.pos[301] - road.pos[300]).length()
+	for k in 60:
+		var b := body_at(road, 300.0 + k * 0.4 / seg_len, 2.0, 0.05 * sin(k * 0.2))
+		m.clock += 1.0 / 60.0
+		m.draw("a", b.t, null, false, false, 40.0, 40.0, b.seg)
+	m.flush()
+	_expect(m.stats().verts == 0 and m.live.is_empty(), "no mark (%d vertices, %d live)" % [m.stats().verts, m.live.size()])
+	m.queue_free()
+
+## 3f: on AL1's shoulder (verge + 2.5 m, 24 m/s) 30 frames rolling, 30 skidding (slide 130), 30 rolling.
+func _roll_to_skid() -> void:
+	print("AL1 rolling -> skidding -> rolling on the shoulder:")
+	var road := TrackRoad.load_json("res://tracks/AL1/AL1_road.json")
+	var m := _marks(road)
+	var seg_len := (road.pos[301] - road.pos[300]).length()
+	var out: float = road.verge_r[300] + 2.5
+	for k in 90:
+		var b := on_ground(m, body_at(road, 300.0 + k * 0.4 / seg_len, out))
+		var sk := k >= 30 and k < 60
+		m.clock += 1.0 / 60.0
+		m.draw("k", b.t, null, sk, sk, 130.0 if sk else 0.0, 130.0 if sk else 0.0, b.seg)
+	m.flush()
+	var chs := chains(m)
+	_expect(chs.size() == 4, "one strip per wheel (%d)" % chs.size())
+	var top := 0.0; var bottom := 1.0; var step_sl := 0.0; var step_i := 0.0; var i_top := 0.0
+	for ch in chs:
+		for i in range(1, ch.size() - 1):           # the tapered ends aside
+			top = maxf(top, ch[i].sl); bottom = minf(bottom, ch[i].sl); i_top = maxf(i_top, ch[i].i)
+			if i > 1:
+				step_sl = maxf(step_sl, absf(ch[i].sl - ch[i - 1].sl)); step_i = maxf(step_i, absf(ch[i].i - ch[i - 1].i))
+	_expect(top > 0.9 and bottom < 0.01, "rolling and skidding in one strip (slide share %.2f ... %.2f)" % [bottom, top])
+	_expect(i_top >= SkidMarks.INTENSITY_MIN, "skid-mark opacity while skidding (%.2f)" % i_top)
+	_expect(step_sl <= ROLL_BLEND_STEP and step_i <= ROLL_BLEND_STEP, "smooth blend (largest step: slide share %.3f, opacity %.3f <= %.2f)" %
+			[step_sl, step_i, ROLL_BLEND_STEP])
+	_expect(finite(m), "no NaN")
+	m.queue_free()
+
 func _breaks() -> void:
 	print("strip breaks:")
 	var road := TrackRoad.load_json("res://tracks/AL1/AL1_road.json")
@@ -608,13 +738,14 @@ func _breaks() -> void:
 	m.queue_free()
 
 func _wrap() -> void:
-	print("ring wrap (8 cars × 4 wheels, 1500 frames):")
+	var frames := ceili(2.2 * SkidMarks.PAGES * SkidMarks.PAGE_SEGS / 32.0)
+	print("ring wrap (8 cars × 4 wheels, %d frames):" % frames)
 	var road := TrackRoad.load_json("res://tracks/AL1/AL1_road.json")
 	var m := _marks(road)
 	var seg_len := (road.pos[11] - road.pos[10]).length()
 	var us := 0; var worst := 0
 	var wraps := 0; var prev := 0
-	for fr in 1500:
+	for fr in frames:
 		m.clock += 1.0 / 60.0
 		var t0 := Time.get_ticks_usec()
 		for c in 8:
@@ -626,7 +757,7 @@ func _wrap() -> void:
 		if m.cur < prev: wraps += 1
 		prev = m.cur
 	var st := m.stats()
-	print("    %s, %d wraps; %.2f ms per frame on average, %.2f ms worst" % [st, wraps, us / 1500.0 / 1000.0, worst / 1000.0])
+	print("    %s, %d wraps; %.2f ms per frame on average, %.2f ms worst" % [st, wraps, us / float(frames) / 1000.0, worst / 1000.0])
 	_expect(wraps >= 2, "the ring wrapped")
 	_expect(st.pages == SkidMarks.PAGES, "every page in use")
 	_expect(st.verts <= SkidMarks.PAGES * SkidMarks.PAGE_VERTS, "vertices within the capacity")
@@ -638,6 +769,40 @@ func _wrap() -> void:
 	_expect(fading >= 1, "the pages ahead fade out before reuse (%d of %d)" % [fading, SkidMarks.WRAP_AHEAD])
 	_expect(float(m.pages[m.cur].mi.get_instance_shader_parameter("kill_t0")) > 1e8, "the current page is not fading")
 	_expect(finite(m), "no NaN")
+	m.queue_free()
+	# the ring with rolling tracks: 8 cars along AL1's shoulders (4 right, 4 left, 48 m/s, no slide)
+	m = _marks(road)
+	seg_len = (road.pos[301] - road.pos[300]).length()
+	us = 0
+	for fr in 600:
+		m.clock += 1.0 / 60.0
+		var t0 := Time.get_ticks_usec()
+		for c in 8:
+			var f := 300.0 + c * 2.0 + fr * 0.8 / seg_len
+			var nd := road.node(floori(f))
+			var lat: float = road.verge_r[nd] + 1.6 + 0.8 * (c % 4) if c < 4 else -road.verge_l[nd] - 1.6 - 0.8 * (c % 4)
+			var b := on_ground(m, body_at(road, f, lat))
+			m.draw("car%d" % c, b.t, null, false, false, 0.0, 0.0, b.seg)
+		m.flush()
+		us += Time.get_ticks_usec() - t0
+	st = m.stats()
+	var segs: float = (st.tris / 2) / 10.0
+	print("    rolling on the shoulders: %d live strips, %.0f segments per second, the ring (%d segments) holds %.0f s; %.2f ms per frame" %
+			[st.live, segs, SkidMarks.PAGES * SkidMarks.PAGE_SEGS, SkidMarks.PAGES * SkidMarks.PAGE_SEGS / maxf(segs, 1.0), us / 600.0 / 1000.0])
+	_expect(finite(m), "no NaN (rolling on the shoulders)")
+	m.queue_free()
+	# 32 wheels rolling on the asphalt: probed, nothing drawn
+	m = _marks(road)
+	us = 0
+	for fr in 300:
+		m.clock += 1.0 / 60.0
+		var t0 := Time.get_ticks_usec()
+		for c in 8:
+			var b := body_at(road, 300.0 + c * 3.0 + fr * 0.8 / seg_len, -4.0 + c)
+			m.draw("car%d" % c, b.t, null, false, false, 0.0, 0.0, b.seg)
+		m.flush()
+		us += Time.get_ticks_usec() - t0
+	print("    rolling on the asphalt (8 cars): %.3f ms per frame, %d vertices" % [us / 300.0 / 1000.0, m.stats().verts])
 	m.queue_free()
 
 # --- screenshot mode ---
