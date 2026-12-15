@@ -24,7 +24,8 @@ extends SceneTree
 #      finish      1 + 1: the AI crosses the finish line and parks; traffic of both directions arrives for FIN_SECS s
 #    PASS (B2a, section 14.8 of the design; owner 2026-12-13: a gap is stabbed through at full speed, a crash there is
 #    the accepted risk; braking only when no line allows an attempt). In every scene: no recovery, every start done, no
-#    braking (at most BRAKE_TICKS brake ticks more than alone), time lost at most LOSS_MED median / LOSS_MAX worst.
+#    braking (at most BRAKE_TICKS brake ticks more than alone; blind: BRAKE_BLIND), time lost at most LOSS_MED median /
+#    LOSS_MAX worst.
 #    One thing to go round (slow, oncoming, wreck, pair) and finish: no contact. A gap between two cars (slow+onc,
 #    wreck+onc, pair+onc, stagger+onc): at GAP_V of the speed alone or more, at most 0.3 s lost; contacts there are
 #    reported, not judged. blind: only the starts that see the car from EARLY_SIGHT on are judged (the blind ones wait
@@ -57,6 +58,7 @@ const EARLY_SIGHT := 200.0         # m: `blind` in B2a: only the starts that see
 const LOSS_MED := 0.2              # s lost against the run alone, median of a scene's starts ...
 const LOSS_MAX := 0.5              # ... and worst (gap scenes: 0.3 s worst)
 const BRAKE_TICKS := 3             # ticks with the brake pedal more than alone, at most, where nothing needs braking
+const BRAKE_BLIND := 10            # ... in `blind`: the 1.2 m gap to traffic makes the path round the car tighter in the bend (design 14.18)
 const PARK_CLEAR := 0.3            # m between a parked car's side and the lane's edge (the tarmac's edge)
 const HARD_J := 2.0                # impulse from which a contact is listed as hard (field / flow)
 
@@ -462,6 +464,7 @@ func _scene(name: String, what: String, node: int, end: int, place: Callable, op
 	var want_gap: bool = opt.get("gap", false); var finish: bool = opt.get("finish", false)
 	var l_med: float = opt.get("med", LOSS_MED); var l_max: float = opt.get("max", LOSS_MAX)
 	var no_brake: bool = opt.get("no_brake", true)
+	var l_brake: int = opt.get("brake", BRAKE_TICKS)
 	var risk: bool = opt.get("risk", false)                  # a gap taken flat out: contacts are reported, not judged
 	var early_only: bool = opt.get("early", false)           # B2a: only the starts that see the car early are judged
 	var blind_n := 0; var blind_hits := 0; var vgap := PackedFloat32Array()
@@ -510,11 +513,11 @@ func _scene(name: String, what: String, node: int, end: int, place: Callable, op
 	var good := rec == 0 and not_done == 0 and lm <= l_med and lx <= l_max
 	if not risk: good = good and hit_starts == 0 and crashes == 0
 	if want_gap: good = good and Probe.med(vshare, 0.0) >= GAP_V
-	if no_brake: good = good and braked <= BRAKE_TICKS
+	if no_brake: good = good and braked <= l_brake
 	if finish: good = good and past == 0 and stops == 0 and not park.is_empty() and Probe.med(park, 0.0) >= PARK_CLEAR
 	print("%s (%s): %d starts; with contact %d (events %d, impulse max %.1f), crashes %d, recoveries %d, wrecks made %d, not done %d; time lost median %+.2f s, worst %+.2f s (limits %.1f / %.1f s; alone %.2f s); v min %.0f ... %.0f %% of alone; brake ticks more than alone %d at most%s; shoulder ticks %d%s%s%s" % [
 		name, what, n, hit_starts, contacts, jmax, crashes, rec, wrecks, not_done, lm, lx, l_med, l_max, t_alone,
-		100.0 * Probe.med(vshare, 0.0), 100.0 * Probe.med(vshare, 0.999), braked, (" (limit %d)" % BRAKE_TICKS) if no_brake else "", shoulder,
+		100.0 * Probe.med(vshare, 0.0), 100.0 * Probe.med(vshare, 0.999), braked, (" (limit %d)" % l_brake) if no_brake else "", shoulder,
 		(("; between the two marked cars in %d of %d (the others: another gap)" % [gaps, n]) if want_gap else "") + (("; blind starts %d, with contact %d (B2b)" % [blind_n, blind_hits]) if early_only else "") + ("; contacts reported, not judged" if risk else ""),
 		("; contacts past the line %d, traffic stopped %d times, parked side to the tarmac's edge %.2f m at least" % [past, stops, Probe.med(park, 0.0)]) if finish and not park.is_empty() else "",
 		"  (reported, not judged)" if report else ""])
@@ -568,7 +571,7 @@ func _scenes() -> bool:
 		func(tr: Traffic, _x: float, _ai: AiDriver, sh: float, al: Dictionary) -> Array:
 			var t_meet: float = float(al.at[NODE_BLIND]) / CarModel.TICK
 			_put(tr, float(al.cs[NODE_BLIND]) + V_ONC * t_meet - 18.0 + sh, 0, -1, V_ONC, "WAGON")
-			return [], {early = true}) and ok
+			return [], {early = true, brake = BRAKE_BLIND}) and ok
 	ok = _scene("pair", "two cars side by side in the AI's two lanes, the oncoming lane free", NODE_12, END_12,
 		func(tr: Traffic, x: float, _ai: AiDriver, sh: float, _al: Dictionary) -> Array:
 			var a := _put(tr, x + d_slow + sh, 1, 1, V_SLOW, "JETTA")

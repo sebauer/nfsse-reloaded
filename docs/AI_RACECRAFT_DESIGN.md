@@ -562,7 +562,7 @@ Treiber, Helbing, MOBIL (summaries; the formula as quoted there); Werling et al.
 (summaries). From memory, not re-read: Biasillo's three chapters in AI Game Programming Wisdom, the IDM car-following
 model, Wang / Spica / Schwager on game-theoretic racing.
 
-## 14. Traffic: revision 2026-12-13 (B2a decided by the owner the same day and built, 14.10; B2b open; traffic predicted from its plan 14.14; why no line was left 14.15; the tracking error 14.16; the car's real place against traffic 14.17)
+## 14. Traffic: revision 2026-12-13 (B2a decided by the owner the same day and built, 14.10; B2b open; traffic predicted from its plan 14.14; why no line was left 14.15; the tracking error 14.16; the car's real place against traffic 14.17; a larger side gap to traffic 14.18)
 
 Measured on branch `traffic-ai` (the first form of stage 6, commit 854f325, with the traffic's fix 21359cb picked:
 traffic sees the racers from the race start on, densities per direction) with `verify/ai_traffic.gd` (new, not in
@@ -776,6 +776,9 @@ the driver's steering and pedals.
   arrive pays as for a hard car. `keep_lane` is then not a rule and has no constant. It costs time in blind
   left-handers (a quarter of AL1 is affected) and needs a speed for a path held in the AI's own lane.
 
+(Since 14.18 the bounds of R4 / R5 keep `CLEAR_TRAFFIC` (1.2 m) instead of `CLEAR_SIDE` beside a traffic car; the
+tight line's tie-break of R3 and the follow test of R6 / R7 keep `CLEAR_SIDE`.)
+
 ### 14.5 Racers after the finish
 
 - *The parking place is off the tarmac, on the right.* With traffic on the road (`AiDriver.traffic_on`, set by
@@ -802,7 +805,7 @@ through him; then it leans on him and follows the slow car while that lasts.
 No new one (section 7). Reused: `SWITCH_GAIN` as the size of the tight line's tie-break (R3). Read from elsewhere:
 `AiDriver.LOOK_TIME`, the driver's merge (`REJOIN_ACCEL`, `REJOIN_K`). In the driver, with traffic only:
 `FINISH_SIDE_IN` is measured outwards from the tarmac's edge, the first parking place is 4 x `FINISH_PARK_GAP`
-further.
+further. (Since 14.18 one new constant: `CLEAR_TRAFFIC`.)
 
 ### 14.8 Acceptance of B2a
 
@@ -1376,3 +1379,67 @@ as ce89377, the `--track-err` tick and decision CSVs byte-identical; `verify/ai_
 254 contacts, 15 shoulder ticks), `--case=crest`, `--case=slow` the same numbers; `verify/ai_traffic.gd --check` PASS
 (turn-in 1180: contacts 2 -> 1 of 5 starts), `verify/traffic.gd --check` PASS; `verify/run_all.sh` ALL PASS, no expected
 value moved.
+
+### 14.18 A larger side gap to traffic cars where there is room (2026-12-14, the third lever of 14.17's TODO; as built)
+
+**Question.** After 14.17 most hard episodes are lines lost in the last tenths (speed), with the car still off its
+reference towards the traffic car. The paths were laid out to pass a traffic car at `CLEAR_SIDE` (0.5 m), the gap
+meant for racers, who hold their line and tie on a touch. Does a larger gap beside traffic cars, where the road leaves
+room for it, keep the lines alive?
+
+**As built.** `AiTactics.CLEAR_TRAFFIC` = 1.2 m: the gap a path's bound keeps beside a car of the traffic kind
+(`_clear(o)`). Comparison runs: `--tac-clear-traffic=<m>` (0.5 = as before). Where it is used and where not:
+
+| use of the side gap | beside a traffic car | why |
+|---|---|---|
+| the hard car's bound on the candidates (`_cand`, R4 / R5) | `CLEAR_TRAFFIC` | the lever itself: the path is laid out further from the car |
+| the bound of a car beside as a wall (`_wall_bound`) | `CLEAR_TRAFFIC` | the same bound where the car is a wall; never further than the path is now, never into the car (as before) |
+| the crossing test of two hard bounds on different sides (`_cand`, R5) | `CLEAR_SIDE` | whether there is a way between two cars is asked at the racers' gap: the larger gap would turn gaps that are there into "pass one, then the other" |
+| the tight line's tie-break price (R3, `_roll`) | `CLEAR_SIDE` | a price between lines only; a larger reference would price lines that clear the car well |
+| the follow speed's test (`_live`, R6 / R7) | `CLEAR_SIDE` | the brake stays for a path that lies in the car (P7); no lift for a car passed at less than 1.2 m |
+| racers (every use) | `CLEAR_SIDE` | racers among themselves unchanged |
+
+Where the road leaves less than the larger gap the bound is cut as before (the path takes what there is, touching at
+most): the gap is kept only where there is room.
+
+**Measured** (the traffic matrix of 14.15 / 14.17: AL1, AL2, CL1, CL2, seeds 0 ... 11, 3 + 1.5 per km, AL1 / CL1 also
+with the player 900 ticks late, 72 races, `--whynot --track-err`; before = 14.17 as built, 008f1d0).
+
+| 0.8 m | hard | crash level | wrecks | exec | speed | mean finish (s) |
+|---|---|---|---|---|---|---|
+| AL1 | 56 -> 38 | 25 -> 20 | 27 -> 21 | 16 -> 6 | 39 -> 25 | 174.2 -> 172.0 |
+| AL1, player late | 72 -> 64 | 32 -> 32 | 41 -> 39 | 5 -> 6 | 62 -> 53 | 187.0 -> 185.9 |
+| AL2 | 103 -> 62 | 16 -> 15 | 31 -> 24 | 6 -> 3 | 86 -> 56 | 235.1 -> 229.3 |
+| CL1 | 35 -> 41 | 6 -> 5 | 7 -> 13 | 5 -> 3 | 29 -> 33 | 154.6 -> 157.3 |
+| CL1, player late | 35 -> 22 | 8 -> 4 | 15 -> 6 | 1 -> 3 | 34 -> 19 | 166.7 -> 165.1 |
+| CL2 | 87 -> 34 | 7 -> 7 | 24 -> 14 | 4 -> 1 | 77 -> 31 | 170.9 -> 166.2 |
+| all | **388 -> 261** | 94 -> 83 | 145 -> 117 | 37 -> 22 | 327 -> 217 | 181.4 -> 179.3 |
+
+| 1.2 m (as built) | hard | crash level | wrecks | exec | speed | mean finish (s) |
+|---|---|---|---|---|---|---|
+| AL1 | 56 -> 35 | 25 -> 12 | 27 -> 15 | 16 -> 4 | 39 -> 26 | 174.2 -> 171.6 |
+| AL1, player late | 72 -> 54 | 32 -> 23 | 41 -> 32 | 5 -> 3 | 62 -> 49 | 187.0 -> 182.6 |
+| AL2 | 103 -> 51 | 16 -> 10 | 31 -> 20 | 6 -> 1 | 86 -> 44 | 235.1 -> 228.5 |
+| CL1 | 35 -> 24 | 6 -> 9 | 7 -> 9 | 5 -> 1 | 29 -> 19 | 154.6 -> 154.7 |
+| CL1, player late | 35 -> 26 | 8 -> 8 | 15 -> 9 | 1 -> 1 | 34 -> 24 | 166.7 -> 165.1 |
+| CL2 | 87 -> 36 | 7 -> 4 | 24 -> 11 | 4 -> 0 | 77 -> 30 | 170.9 -> 167.6 |
+| all | **388 -> 226** | **94 -> 66** | **145 -> 96** | 37 -> 10 | **327 -> 192** | 181.4 -> 178.4 |
+
+Paired over the 72 races, 1.2 m: hard -2.25 per race (p = 2e-6, fewer in 49 races, more in 15), crash level p = 0.038,
+wrecks p = 0.003, exec p = 0.002, speed p = 1e-5, finish -3.1 s (p = 0.005). 0.8 m: hard p = 0.0003, crash level
+p = 0.4, wrecks p = 0.09, finish p = 0.05; CL1 on time gets worse (hard 35 -> 41, wrecks 7 -> 13). About 3 hard contacts
+per race with traffic remain (5.4 before). Nothing is lost for it: the races are faster, because fewer cars are slowed
+or wrecked by hits.
+
+**Checks.** Without traffic bit-identical: `verify/full_field.gd` AL1, AL2, CL1, CL2 seed 0 and AL1 / CL1 with the
+player late line for line as before; `verify/ai_tactics.gd --check` and `--case=real` (650.9 s, 254 contacts, 15
+shoulder ticks) unchanged. `verify/traffic.gd --check` PASS. `verify/ai_traffic.gd --check` PASS (turn-in 1180:
+contacts 1 -> 0 of 5 starts; blind starts with a contact 2 -> 1) after one limit was raised:
+
+- *Scene `blind`* (an oncoming car met in the left-hander of node 1166, the AI's line in the oncoming lane): judged
+  start 4 brakes 7 ticks more than the run alone (limit `BRAKE_TICKS` 3; 0 before), time lost +0.13 s worst (+0.10
+  before; limit 0.2 s), no contact, lowest speed 100 % of alone. The brake is not for the car: the wider way round it
+  to the right is a tighter curve in the bend, and the AI brakes for that curve. The scene's brake limit is now
+  `BRAKE_BLIND` 10; the time limit stays the real test (owner, 2026-12-14).
+
+**Decision (owner, 2026-12-14):** 1.2 m adopted; the blind scene's brake-tick limit raised to 10.

@@ -181,11 +181,11 @@ static reading, not checked by emulation or in the game.
     scene `turn-in 1180` (light touches of a wreck at a turn-in, 2 of 5 starts: owner's decision open, 14.12); light
     contacts in the parking row;
   - racers in traffic, full field: usable as of 2026-12-14 (owner: duels drive well, full races "for now"), but needs
-    fine tuning: about 5 hard contacts with traffic cars per race in the 78-race matrix (docs/AI_RACECRAFT_DESIGN.md
-    14.15 ... 14.17). Most are now lines lost in the last half second, no longer the car leaving a clean plan. Levers in
-    order: a path start that fits the car (option 1 of 14.16), sight at crests and blind bends (R8), a larger side gap
-    to traffic cars where there is room (`CLEAR_SIDE` for traffic only), the two-view test of 14.17 against racers too
-    (costs longer passes among racers);
+    fine tuning: about 3 hard contacts with traffic cars per race in the 78-race matrix (docs/AI_RACECRAFT_DESIGN.md
+    14.15 ... 14.18; 5 before 14.18). Most are lines lost in the last half second, no longer the car leaving a clean
+    plan. Levers in order: a path start that fits the car (option 1 of 14.16), sight at crests and blind bends (R8),
+    the two-view test of 14.17 against racers too (costs longer passes among racers). DONE 2026-12-14: a larger side
+    gap to traffic cars where there is room (`CLEAR_TRAFFIC` 1.2 m, 14.18: hard 388 -> 226, crash level 94 -> 66);
   - passes on 1 + 1 roads are rare with dense oncoming traffic (500 ... 900 m of clear road needed), by design;
   - **assumed**: CY roads (0 left lanes) carry one lane per direction; the TRI byte 1 is the "legal" speed; the
     traffic cars' masses; the horn kind (TRAFFCO 65 / 67 / 69).

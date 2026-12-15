@@ -134,6 +134,7 @@ const PUB_MAX_AGE := 15            # ticks (0.5 s): an older published plan is n
 const SWITCH_GAIN := 2.0           # m: another candidate must get this much further than the running one
 const COST_OFFLINE := 0.1          # m of score per m moved across the road (a tie-break: equal progress, smaller move)
 const CLEAR_SIDE := 0.5            # m between the sides a path keeps beside a car where there is room
+const CLEAR_TRAFFIC := 1.2         # m ... beside a TRAFFIC car (path bounds only; design 14.18)
 const TIE_OVERLAP := 3.5           # m a path lies inside a car beside it at which the contact would tie the AI to that car's speed
                                    # fully (two real cars at CarCollision.FRICTION 0.1, verify/ai_tactics.gd --case=tie:
                                    # touching costs nothing, 0.3 m inside 8 % of the speed surplus, 1.0 m 28 %)
@@ -299,6 +300,17 @@ var _hhi := PackedFloat32Array()
 var force := ""                    # test hook (verify/ai_tactics.gd): the candidate with this id is taken whenever it exists
 static var see_all := OS.get_cmdline_user_args().has("--tac-seeall")  # comparison runs: every car in reach is seen (as before the sight check)
 static var no_end := OS.get_cmdline_user_args().has("--tac-noend")  # comparison runs: the score without the end speed's value
+## m between the sides a path keeps beside a TRAFFIC car where there is room: CLEAR_TRAFFIC; the path bounds only
+## (_cand, _wall_bound); the crossing test, the tie-break price and the follow speed keep CLEAR_SIDE (design 14.18).
+## Comparison runs: --tac-clear-traffic=<m> (0.5 = as before 14.18).
+static var clear_traffic := _arg_f("--tac-clear-traffic=", CLEAR_TRAFFIC)
+static func _arg_f(key: String, def: float) -> float:
+	for a: String in OS.get_cmdline_user_args():
+		if a.begins_with(key): return a.substr(key.length()).to_float()
+	return def
+## The side gap a path's bound keeps beside car o: clear_traffic beside a traffic car, CLEAR_SIDE beside a racer.
+static func _clear(o: Dictionary) -> float:
+	return clear_traffic if int(o.kind) == Kind.TRAFFIC else CLEAR_SIDE
 static var stats := false          # verify runs: count the decisions whose path breaks the invariant (see _cand)
 static var inv_dec := 0            # decisions counted
 static var inv_run := 0            # ... whose taken candidate's own bend limits the speed below the free run's
@@ -1225,7 +1237,7 @@ func _cand_solo(ai: AiDriver, walls: Array) -> Dictionary:
 ## side only "not closer": never further than the path is now (the AI holds its place, it is not herded).
 func _wall_bound(w: Dictionary, p0: float) -> float:
 	var o: Dictionary = w.o
-	var b: float = float(w.lim) + float(w.s) * (_hw + float(o.hw) + CLEAR_SIDE)
+	var b: float = float(w.lim) + float(w.s) * (_hw + float(o.hw) + _clear(o))
 	# never into the car: touching at most
 	var zero: float = float(w.lim) + float(w.s) * (_hw + float(o.hw))
 	b = maxf(minf(b, p0), zero) if float(w.s) > 0.0 else minf(maxf(b, p0), zero)
@@ -1268,7 +1280,8 @@ func _cand(ai: AiDriver, id: String, sides: Dictionary, cons: Array, walls: Arra
 		for c: Dictionary in hs:
 			var o: Dictionary = c.o
 			var s: float = c.s
-			var b: float = (float(o.dmax) if s > 0.0 else float(o.dmin)) + s * (_hw + float(o.hw) + CLEAR_SIDE)
+			var b: float = (float(o.dmax) if s > 0.0 else float(o.dmin)) + s * (_hw + float(o.hw) + _clear(o))
+			var bc: float = b - s * (_clear(o) - CLEAR_SIDE)       # (the crossing test below: the cars' room at CLEAR_SIDE)
 			var ka := _k_of(o.xa)
 			var k0 := ka
 			while k0 > 0 and MOVE_GRIP * g_left[k0 - 1] >= g_least[k0 - 1]: k0 -= 1
@@ -1276,7 +1289,7 @@ func _cand(ai: AiDriver, id: String, sides: Dictionary, cons: Array, walls: Arra
 				var o2: Dictionary = c2.o
 				if c2 == c or float(c2.s) == s or float(o2.xb) > float(o.xa): continue
 				var b2: float = (float(o2.dmax) if float(c2.s) > 0.0 else float(o2.dmin)) + float(c2.s) * (_hw + float(o2.hw) + CLEAR_SIDE)
-				if (b - b2) * s > 0.0: k0 = maxi(k0, mini(_k_of(float(o2.xb) + lead), ka))
+				if (bc - b2) * s > 0.0: k0 = maxi(k0, mini(_k_of(float(o2.xb) + lead), ka))
 			var kb := _k_of(float(o.xb) + lead)
 			for k in range(k0, kb + 1):
 				if s > 0.0: _hlo[k] = maxf(_hlo[k], b)
