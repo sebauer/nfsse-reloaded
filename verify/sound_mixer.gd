@@ -2,16 +2,21 @@ extends SceneTree
 # The buses and mixer sliders (sound_buses.gd, docs/SOUND.md section 2), headless: values only, nothing is heard.
 # 1. Layout: SFX sends to Master, every group (9: Road Noise next to Ambient, the Opponents master last) to SFX, except
 #    the three opponent groups: to Opponents (its compressor, COMP_*, and the opponents' master slider), which sends to
-#    SFX (created once); the hard limiter is the last effect on Master; the voices of the player's and an
+#    SFX (created once), and Player Engine / Tyres / FX and Road Noise: to Cabin (high shelf, low shelf, small-room
+#    reverb), which sends to SFX; the hard limiter is the last effect on Master; the voices of the player's and an
 #    opponent's CarSound sit on their groups' buses (wind on Road Noise, roadside on Ambient). Defaults: every group
 #    100 % = 0 dB except Road Noise 70 % = -3.10 dB; --vol-road-noise= and --vol-opponents=<percent> are parsed
 #    (apply_cmdline).
 # 2. A group at 0 % is muted (silent), 50 / 100 / 200 % = -6 / 0 / +6 dB; the effects volume 0 mutes SFX, 127 = the
 #    fixed mix trim MIX_TRIM_DB (-6 dB).
-# 3. The cabin low-pass on the opponent groups follows the player's cockpit view: the player car's first tick sets it at
-#    once (on, at CABIN_CUTOFF_HZ); a switch out sets the target and fades (half way: the cutoff at the logarithmic
-#    middle, still on), at the fade's end it is off; back in it is on at once at the open end and reaches
-#    CABIN_CUTOFF_HZ after CABIN_FADE_S. The tunnel reverb is on with the full wet level after REVERB_FADE in AL1's
+# 3. The closed-cabin stage follows CarSound.closed_cabin, not in_car (in_car alone, the bumper camera: off): the player
+#    car's first tick sets it at once (the low-pass on the opponent groups and Ambient at CABIN_CUTOFF_HZ, the Cabin
+#    shelves at CABIN_HIGH_SHELF_DB / CABIN_LOW_SHELF_DB, the small room at CABIN_ROOM_WET, the Player FX impact shelf
+#    at CABIN_IMPACT_DB); a switch out sets the target and fades (half way: the cutoff at the logarithmic middle, still
+#    on), at the fade's end everything is off; back in it is on at once at the neutral end (open cutoff, 0 dB, wet 0),
+#    half way at half the dB / wet, and at the constants after CABIN_FADE_S. Cabin damping: 0 % = neutral and off,
+#    100 % = the constants, 200 % = twice the dB / wet and the cutoff further down (log), --cabin=<percent> parsed.
+#    The tunnel reverb is on with the full wet level after REVERB_FADE in AL1's
 #    tunnel and off again on the open road.
 # 3b. Output stage calibration (docs/SOUND.md section 3, "Output stage"): the voices use CarSound's distance law, not
 #    Godot's (ATTENUATION_DISABLED, max_db 0); a voice within REF_DISTANCE (3 m) of the camera plays at exactly the
@@ -26,7 +31,9 @@ extends SceneTree
 #    IDLE_STEP.
 # 4. main.gd's Sound section: one slider per group (the Opponents master included) drives its bus live, "Reset mixer"
 #    puts them back to their defaults (100 %, Road Noise 70 %), and the
-#    command line default (run with -- --vol-ambient=50) is applied.
+#    command line default (run with -- --vol-ambient=50) is applied; the "Cabin damping" slider drives cabin_damping.
+# 5. main.gd's views: the closed cabin is on in the cockpit view (mode 0 with the dashboard), off in the bumper camera
+#    (mode 1), the look-back bumper view from the cockpit and the chase view (mode 2); in_car stays on in 0 / 1.
 #   Godot --headless --path . -s res://verify/sound_mixer.gd -- --vol-ambient=50
 var main: Node
 var f := 0
@@ -59,8 +66,16 @@ func _initialize() -> void:
 			and is_equal_approx(comp.ratio, SoundBuses.COMP_RATIO) and lim != null \
 			and absf(lim.ceiling_db - SoundBuses.LIMITER_CEILING_DB) < 0.001 \
 			and lim.ceiling_db < 0.0
+	var cab_i := AudioServer.get_bus_index(SoundBuses.CABIN)
+	layout = layout and cab_i >= 0 and AudioServer.get_bus_send(cab_i) == SoundBuses.SFX \
+			and AudioServer.get_bus_effect(cab_i, 0) is AudioEffectHighShelfFilter \
+			and AudioServer.get_bus_effect(cab_i, 1) is AudioEffectLowShelfFilter \
+			and AudioServer.get_bus_effect(cab_i, 2) is AudioEffectReverb \
+			and AudioServer.get_bus_effect(AudioServer.get_bus_index(SoundBuses.PLAYER_FX), 0) is AudioEffectLowShelfFilter \
+			and AudioServer.get_bus_effect(AudioServer.get_bus_index(SoundBuses.AMBIENT), 0) is AudioEffectLowPassFilter
 	for g: Array in SoundBuses.GROUPS:
-		var to := SoundBuses.OPPONENTS if g[0] in SoundBuses.OUTSIDE_GROUPS else SoundBuses.SFX
+		var to := SoundBuses.OPPONENTS if g[0] in SoundBuses.OUTSIDE_GROUPS \
+				else (SoundBuses.CABIN if g[0] in SoundBuses.CABIN_GROUPS else SoundBuses.SFX)
 		layout = layout and AudioServer.get_bus_send(AudioServer.get_bus_index(g[0])) == to
 		var want := 70.0 if g[0] == SoundBuses.ROAD_NOISE else 100.0
 		defaults = defaults and SoundBuses.group(g[0]) == want and absf(_db(g[0]) - linear_to_db(want / 100.0)) < 0.001 \
@@ -104,26 +119,57 @@ func _initialize() -> void:
 			and absf(m100 - linear_to_db(100.0 / 127.0) - SoundBuses.MIX_TRIM_DB) < 0.001,
 			"0 %% muted %s, 50 %% %.2f dB, 200 %% %.2f dB, effects volume 0 muted %s, 127 %.2f dB, 100 %.2f dB (trim %.1f dB)" % [
 			zero, half, dbl, m0, m127, m100, SoundBuses.MIX_TRIM_DB])
-	# 3. cabin and reverb
+	# 3. closed cabin and reverb
 	var lp := func() -> bool:
 		return AudioServer.is_bus_effect_enabled(AudioServer.get_bus_index(SoundBuses.OPPONENT_ENGINE), 0)
 	var hz := func() -> float:
 		return (AudioServer.get_bus_effect(AudioServer.get_bus_index(SoundBuses.OPPONENT_TYRES), 0) as AudioEffectLowPassFilter).cutoff_hz
-	me.in_car = true; me.tick()                                   # first tick: at once
-	var cab_in: bool = lp.call() and absf(hz.call() - SoundBuses.CABIN_CUTOFF_HZ) < 1.0
-	me.in_car = false; me.tick()                                  # a switch out: the target at once, the filter fades
+	cab_i = AudioServer.get_bus_index(SoundBuses.CABIN)
+	var fx_i := AudioServer.get_bus_index(SoundBuses.PLAYER_FX)
+	var amb_i := AudioServer.get_bus_index(SoundBuses.AMBIENT)
+	# the stage's state: [all on, all off, cutoff Hz (Ambient), high shelf dB, low shelf dB, impact dB, room wet]
+	var st := func() -> Array:
+		var on: bool = AudioServer.is_bus_effect_enabled(amb_i, 0) and AudioServer.is_bus_effect_enabled(fx_i, 0) and lp.call()
+		var off: bool = not AudioServer.is_bus_effect_enabled(amb_i, 0) and not AudioServer.is_bus_effect_enabled(fx_i, 0) and not lp.call()
+		for k in 3:
+			on = on and AudioServer.is_bus_effect_enabled(cab_i, k); off = off and not AudioServer.is_bus_effect_enabled(cab_i, k)
+		return [on, off, (AudioServer.get_bus_effect(amb_i, 0) as AudioEffectLowPassFilter).cutoff_hz,
+			2.0 * linear_to_db((AudioServer.get_bus_effect(cab_i, 0) as AudioEffectHighShelfFilter).gain),
+			2.0 * linear_to_db((AudioServer.get_bus_effect(cab_i, 1) as AudioEffectLowShelfFilter).gain),
+			2.0 * linear_to_db((AudioServer.get_bus_effect(fx_i, 0) as AudioEffectLowShelfFilter).gain),
+			(AudioServer.get_bus_effect(cab_i, 2) as AudioEffectReverb).wet]
+	# the stage at strength k (1 = the constants), cutoff by the log law with its floor
+	var at := func(a: Array, k: float) -> bool:
+		var want_hz := maxf(exp(lerpf(log(SoundBuses.CABIN_OPEN_HZ), log(SoundBuses.CABIN_CUTOFF_HZ), k)), SoundBuses.CABIN_CUTOFF_MIN_HZ)
+		return absf(a[2] - want_hz) < 1.0 and absf(a[3] - k * SoundBuses.CABIN_HIGH_SHELF_DB) < 0.01 \
+				and absf(a[4] - k * SoundBuses.CABIN_LOW_SHELF_DB) < 0.01 and absf(a[5] - k * SoundBuses.CABIN_IMPACT_DB) < 0.01 \
+				and absf(a[6] - k * SoundBuses.CABIN_ROOM_WET) < 0.001 and absf(hz.call() - want_hz) < 1.0
+	me.in_car = true; me.closed_cabin = true; me.tick()           # first tick: at once
+	var s0: Array = st.call(); var cab_in: bool = s0[0] and at.call(s0, 1.0)
+	me.closed_cabin = false; me.tick()                            # a switch out (in_car stays: the bumper camera)
 	var out_target: bool = not SoundBuses.cabin and lp.call()
 	SoundBuses.update_cabin(SoundBuses.CABIN_FADE_S / 2.0)
-	var mid_hz: float = hz.call(); var mid_on: bool = lp.call()
+	var mid_hz: float = hz.call(); var mid_on: bool = (st.call() as Array)[0]
 	SoundBuses.update_cabin(SoundBuses.CABIN_FADE_S)
-	var cab_out: bool = not lp.call() and SoundBuses.cabin_mix == 0.0
-	me.in_car = true; me.tick()                                   # back in: on at once at the open end
-	var back_on: bool = lp.call() and absf(hz.call() - SoundBuses.CABIN_OPEN_HZ) < 1.0
+	var s1: Array = st.call(); var cab_out: bool = s1[1] and SoundBuses.cabin_mix == 0.0 and at.call(s1, 0.0)
+	me.closed_cabin = true; me.tick()                             # back in: on at once at the neutral end
+	var s2: Array = st.call(); var back_on: bool = s2[0] and at.call(s2, 0.0)
+	SoundBuses.update_cabin(SoundBuses.CABIN_FADE_S / 2.0)
+	var s3: Array = st.call(); var back_mid: bool = s3[0] and at.call(s3, 0.5)
 	SoundBuses.update_cabin(SoundBuses.CABIN_FADE_S)
-	var back_end: bool = lp.call() and absf(hz.call() - SoundBuses.CABIN_CUTOFF_HZ) < 1.0
-	me.in_car = false; me.tick(); SoundBuses.update_cabin(SoundBuses.CABIN_FADE_S)
+	var s4: Array = st.call(); var back_end: bool = s4[0] and at.call(s4, 1.0)
+	SoundBuses.set_cabin_damping(0.0); var s5: Array = st.call(); var d0: bool = s5[1] and at.call(s5, 0.0)
+	SoundBuses.set_cabin_damping(200.0); var s6: Array = st.call(); var d200: bool = s6[0] and at.call(s6, 2.0)
+	SoundBuses.apply_cmdline(PackedStringArray(["--cabin=50"])); var s7: Array = st.call()
+	var d50: bool = SoundBuses.cabin_damping == 50.0 and at.call(s7, 0.5)
+	SoundBuses.set_cabin_damping(100.0); var d100: bool = at.call(st.call(), 1.0)
+	me.closed_cabin = false; me.tick(); SoundBuses.update_cabin(SoundBuses.CABIN_FADE_S)
 	var fade_ok: bool = out_target and mid_on and absf(mid_hz - sqrt(SoundBuses.CABIN_OPEN_HZ * SoundBuses.CABIN_CUTOFF_HZ)) < 1.0 \
-			and back_on and back_end and not lp.call()
+			and back_on and back_mid and back_end and (st.call() as Array)[1]
+	_check("closed cabin", cab_in and cab_out and fade_ok and d0 and d100 and d200 and d50,
+			"first tick on at the constants %s (%.0f Hz, shelves %+.1f / %+.1f dB, impact %+.1f dB, room wet %.2f); out with in_car on: target %s, half way %.0f Hz on %s, end off and neutral %s; back in at the neutral end %s, half way %s (%+.2f dB), %.2f s later at the constants %s; damping 0 %% off %s, 100 %% %s, 200 %% %s (%.0f Hz, %+.1f dB), --cabin=50 %s" % [
+			cab_in, s0[2], s0[3], s0[4], s0[5], s0[6], out_target, mid_hz, mid_on, cab_out, back_on, back_mid, s3[3],
+			SoundBuses.CABIN_FADE_S, back_end, d0, d100, d200, s6[2], s6[3], d50])
 	var tunnel := -1
 	for s in road.count:
 		if TrackModes.is_tunnel(TrackModes.mode_at(road, s)): tunnel = s; break
@@ -134,10 +180,8 @@ func _initialize() -> void:
 	var wet := SoundBuses.reverb_wet_now()
 	for k in n: car.segment = tunnel - 20; me.tick()
 	var after := SoundBuses.reverb_wet_now()
-	_check("cabin / reverb", cab_in and cab_out and fade_ok and dry == 0.0 and is_equal_approx(wet, SoundBuses.REVERB_WET) and after == 0.0,
-			"cabin low-pass cockpit on at once %s, out: target %s, half way %.0f Hz on %s, end off %s, back in at %.0f Hz %s and %.0f Hz after %.2f s %s; reverb wet before the AL1 tunnel (seg %d) %.2f, %d ticks in %.2f, back out %.2f" % [
-			cab_in, out_target, mid_hz, mid_on, cab_out, SoundBuses.CABIN_OPEN_HZ, back_on, SoundBuses.CABIN_CUTOFF_HZ,
-			SoundBuses.CABIN_FADE_S, back_end, tunnel, dry, n, wet, after])
+	_check("tunnel reverb", dry == 0.0 and is_equal_approx(wet, SoundBuses.REVERB_WET) and after == 0.0,
+			"wet before the AL1 tunnel (seg %d) %.2f, %d ticks in %.2f, back out %.2f" % [tunnel, dry, n, wet, after])
 	# 3c. cockpit distance of every player voice; Doppler tracking player / opponent
 	var pos: Array = [CarSound.WIND_POS, CarSound.FRONT_POS, CarSound.REAR_POS, CarSound.HORN_POS, CarSound.SHIFT_POS,
 		CarSound.PROP_POS, CarSound.CRASH_POS, CarSound.BRIDGE_POS,
@@ -199,6 +243,7 @@ func _process(_d: float) -> bool:
 		return false
 	f += 1
 	if f < 10: return false
+	if _view >= 0: return _views()
 	var sliders := {}
 	var reset: Button = null
 	for n: Node in main.find_children("*", "HSlider", true, false):
@@ -219,7 +264,48 @@ func _process(_d: float) -> bool:
 		for g: Array in SoundBuses.GROUPS:
 			follow = follow and absf(_db(g[0]) - linear_to_db(g[3] / 100.0)) < 0.001 and not _muted(g[0]) \
 					and (sliders[g[0]] as HSlider).value == g[3]
-	_check("panel", follow and cli, "%d group sliders, reset button %s, --vol-ambient=50 applied %s" % [sliders.size(), reset != null, cli])
+	var cab_sl: HSlider = null
+	for n: Node in main.find_children("*", "HSlider", true, false):
+		if (n as HSlider).tooltip_text.ends_with("--cabin=<percent>"): cab_sl = n
+	var cab_ok := cab_sl != null and cab_sl.value == 100.0
+	if cab_sl != null:
+		cab_sl.value = 30.0; cab_ok = cab_ok and SoundBuses.cabin_damping == 30.0
+		cab_sl.value = 100.0; cab_ok = cab_ok and SoundBuses.cabin_damping == 100.0
+	_check("panel", follow and cli and cab_ok, "%d group sliders, reset button %s, --vol-ambient=50 applied %s, Cabin damping slider %s" % [
+			sliders.size(), reset != null, cli, cab_ok])
+	return _views()
+
+## 5. The views: [cam mode, look back held, closed cabin wanted, in_car wanted, name], 11 frames each (the cabin
+## target is set on the physics tick).
+const VIEWS := [[0, false, true, true, "cockpit"], [1, false, false, true, "bumper"], [0, true, false, true, "look-back"],
+	[2, false, false, false, "chase"]]
+var _view := -1
+var _view_f := 0
+var _view_res := []
+func _views() -> bool:
+	if _view < 0:
+		var rs: RaceStart = main.get("race_start")
+		if rs.intro: rs.end_intro()
+		_view = 0; _view_f = 0
+	if _view < VIEWS.size():
+		var v: Array = VIEWS[_view]
+		if _view_f == 0:
+			main.set("cam_mode", v[0]); main.get("crash_cam").choose(main.get("car"), main.get("road"), v[0])
+			main.set("look_back_hold", v[1])
+		_view_f += 1
+		if _view_f < 12: return false
+		var snd: CarSound = main.get("snd")
+		var cp: Node = main.get("cockpit")
+		_view_res.append([v[4], SoundBuses.cabin == v[2] and snd.closed_cabin == v[2] and snd.in_car == v[3], SoundBuses.cabin,
+				snd.in_car, cp.visible])
+		_view += 1; _view_f = 0
+		return false
+	var good := _view_res.size() == VIEWS.size()
+	var info := []
+	for r: Array in _view_res:
+		good = good and r[1]
+		info.append("%s: cabin %s in_car %s dashboard %s" % [r[0], r[2], r[3], r[4]])
+	_check("views", good, ", ".join(info))
 	print("sound_mixer: PASS" if ok else "sound_mixer: FAIL")
 	quit(0 if ok else 1)
 	return true

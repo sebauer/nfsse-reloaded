@@ -140,6 +140,10 @@ var car: CarModel:
 var in_car: bool:            # cockpit views (the player's car)
 	get: return logic.in_car
 	set(v): logic.in_car = v
+## The player in the closed cabin (main.gd, per frame: the real cockpit view with its dashboard, or the sound view
+## forced inside): drives SoundBuses' cabin stage. Separate from in_car (the game's cockpit logic: shift sound, wind,
+## which the bumper camera keeps).
+var closed_cabin := false
 var horn: bool:
 	get: return logic.horn
 	set(v): logic.horn = v
@@ -168,7 +172,7 @@ var listen_shift := Vector3.ZERO:
 var last_shots: Array = []   # [slot, kind] of the one-shots started in the last tick (logs, tests)
 var held := false            # the game's pause: every voice held (set_paused)
 var reverb_mix := 0.0        # the player's tunnel reverb ramp (0..1)
-var _cabin_set := false      # the player's first tick sets the cabin filter without a fade
+var _cabin_set := false      # the player's first tick sets the cabin stage without a fade
 
 var engine_on: Voice
 var engine_off: Voice
@@ -384,7 +388,7 @@ func _out(v: Voice) -> void:
 	p.attenuation_filter_db = clampf(shelf * (1.0 - g) / (1.0 - m), -80.0, 0.0) if m < 0.9999 else 0.0
 
 ## The listener moves every frame: the playing voices follow it (a world one-shot with the listen_shift). The player's
-## CarSound also drives the cabin filter's fade (SoundBuses.update_cabin, once per drawn frame).
+## CarSound also drives the cabin stage's fade (SoundBuses.update_cabin, once per drawn frame).
 static var _cabin_frame := -1
 func _process(dt: float) -> void:
 	if is_player and Engine.get_process_frames() != _cabin_frame:
@@ -467,7 +471,7 @@ func tick() -> void:
 		if int(t.tshot) >= 0 and tunnel_shot.slot >= 0: _level(tunnel_shot, int(t.tshot), 64)
 		elif tunnel_shot.slot >= 0: _stop(tunnel_shot)
 	if is_player:
-		SoundBuses.set_cabin(logic.in_car, not _cabin_set)   # faded on a view switch, set at once on the first tick
+		SoundBuses.set_cabin(closed_cabin, not _cabin_set)   # faded on a view switch, set at once on the first tick
 		_cabin_set = true
 		reverb_mix = move_toward(reverb_mix, 1.0 if t.get("tunnel", false) else 0.0, 1.0 / (REVERB_FADE * CarModel.TICK))
 		SoundBuses.set_reverb_mix(reverb_mix)
