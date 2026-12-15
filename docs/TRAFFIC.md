@@ -158,8 +158,10 @@ Kinematic along its lane, no `car_model.gd`: speed along the road, a lateral off
   yet past the passed car's → abort (back behind it, slower than it); past the middle → complete faster.
   On roads with dense oncoming traffic passes are rare (a gap of 500 ... 900 m is needed), as they should be.
 - **Reactions:** something coming at it in its lane within `EVADE_TTC` (4 s): it moves towards its right edge by up to
-  `EVADE_SHIFT` (1.5 m, as far as the road leaves). The player driving at it in its lane: it flashes its headlights
-  within `FLASH_RANGE` (400 m) and honks within `HONK_RANGE` (120 m) or 4 s. The player's horn (held) or headlight
+  `EVADE_SHIFT` (1.5 m, as far as the road leaves). The player driving at it in its lane: it honks within
+  `HONK_RANGE` (120 m) or 4 s, and about one car in three (`FLASH_SHARE`, fixed by its `serial`, no random draw) flashes its
+  headlights within `FLASH_RANGE` (400 m), once (`FLASH_T` 2 s) per encounter: it can flash again only after the player has
+  been behind it or more than `FLASH_RANGE` + `FLASH_END` (50 m) ahead. The player's horn (held) or headlight
   flash (`L`, gamepad LB) from behind within `SIGNAL_RANGE` (150 m), in the player's lane and direction: for
   `YIELD_T` (8 s) it changes to a lane on its right when safe (+1 m/s² of incentive), else it moves `YIELD_SHIFT` (1 m)
   towards the right edge of its lane and slows to `YIELD_SLOW` (0.85) of its speed; otherwise it holds.

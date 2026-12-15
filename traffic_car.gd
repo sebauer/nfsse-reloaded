@@ -56,6 +56,7 @@ var hazard := false
 var brake := false
 var flash := false                 # headlight flash on this tick
 var flash_t := 0.0                 # s of flashing left
+var flash_done := false            # it has flashed at the player in this encounter (Traffic._flash_over ends it)
 var horn_t := 0.0                  # s of the running honk
 var horn_cool := 0.0               # s before the next honk
 var yield_t := 0.0                 # s it keeps making room after the player's horn / flash from behind
@@ -122,7 +123,7 @@ func reset_state() -> void:
 	state = State.DRIVE; lane_to = -1; offset = 0.0; sig_wait = 0.0; decide_t = 0.0
 	pass_tgt = null; pass_lane = -1; pass_home = -1; pass_back = false; pass_abort = false; pass_cool = 0.0
 	pass_11 = false; go_around = false; ovt_tgt = null
-	indicator = 0; hazard = false; brake = false; flash = false; flash_t = 0.0; horn_t = 0.0; horn_cool = 0.0
+	indicator = 0; hazard = false; brake = false; flash = false; flash_t = 0.0; flash_done = false; horn_t = 0.0; horn_cool = 0.0
 	yield_t = 0.0; stand_t = 0.0; tail_t = 0.0; blocked = false; lead = null; lead_gap = INF
 	wreck_t = 0.0; frozen = false; rest_ticks = 0; vd = 0.0; acc = 0.0
 	shaken_t = 0.0; shake_j = 0.0; slide = 0.0; yaw_off = 0.0; yaw_w = 0.0; place_yaw = 0.0

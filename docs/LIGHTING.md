@@ -768,8 +768,11 @@ lamp's axis and the lens -> camera line, mpp = metres per pixel at the lens' dep
     glare_e = "Headlight glare" × scene_head × amount   (0 while the body is hidden: the views from the seat)
 
 So the core (6, far above the bloom threshold) blooms, the halo (0.3) is a soft fringe of a few decimetres; a car
-100 ... 300 m away still shows a point of at least `GLARE_CORE_PX` / `GLARE_HALO_PX` pixels (minus the haze), from the
-side the glare falls off over 30 ... 55° to a dim rest that ends at 88°. **Occlusion** (`vis`): a depth test would
+100 ... 300 m away still shows a fine point of at least `GLARE_CORE_PX` 1.5 / `GLARE_HALO_PX` 2.5 pixels (minus the
+haze). At 900 px picture height the pixel clamps hold from 25 m (core) / 54 m (halo) on; far = 0.5 at 100 m, 0.41 at
+150 m, 0.25 at 400 m, its floor `GLARE_FAR_MIN` 0.15 only beyond 1.1 km. Until 2026-12-14 the halo was at least 6 px and
+the floor 0.45 (reached at 125 m): far headlights bloomed into one bright cloud. From the side
+the glare falls off over 30 ... 55° to a dim rest that ends at 88°. **Occlusion** (`vis`): a depth test would
 clip the quad (bigger than the lens) on the own bumper and the road, so it has none; instead the fragment shader
 reads the depth texture at the lens' screen position (5 taps `GLARE_TAP_PX` apart) and compares the scene's depth
 with the lens' own: a tap counts as hidden where the scene is more than `GLARE_OCC_TOL` + `GLARE_OCC_REL` × depth
@@ -864,7 +867,8 @@ headlights, tail / brake / third brake lights, indicators, hazard lights and hea
   `CAR_LAYER`): in a queue every car's beams stand a few metres behind the next one's tail and blew out its paint and
   lamps; cars still cast shadows into them.
 - *Blink:* `BLINK_HZ` 1.5 ± `BLINK_SPREAD` per car, lit for `BLINK_DUTY`, starting lit. *Flash:* × `FLASH_GLARE` on lens
-  and glare (not × scene_head, by day too), × `FLASH_BEAM` on the beams.
+  and glare (not × scene_head, by day too), × `FLASH_BEAM` on the beams. Which cars flash, and when: `Traffic.FLASH_SHARE`
+  (one in three, once per encounter), docs/TRAFFIC.md "Reactions".
 - *Lamp places:* `lights/cars.json` `"traffic"`: per model the texel rects `[texture, x0, y0, x1, y1]` (inclusive, both sides) of
   `head`, `ind_f`, `tail`, `ind_r` and, where painted, `brake` (third brake light), picked by eye on an enlarged contact
   sheet of the model's front and rear pictures with a texel grid; `l` / `r` = the left / right lamp's centre on the
@@ -1201,7 +1205,7 @@ Values per track: section 3.3.
 | "Beam in fog" | `CarLights.beam_fog` | 1.0 (2026-12-13) | 0 ... 2 (step 0.05), 0 = off | × the fog cones (1.8 "Beam in fog") | × fog_sat(haze) × scene_head × amount; nothing without haze | panel, `--beamfog=<k>` | `verify/car_lights.gd` section 3c, screenshot (TR3 valley, `--cam=4 --pan=110`) |
 | Haze for the cones | `CarLights.haze` (static, `main._car_lights` from `SceneLight.haze_now`) | the depth fog's density at the camera | per m | drives fog_sat (cones, halo width) and the glare's haze fade | one value for every car (fog zones: the camera's place) | - | `verify/car_lights.gd` section 3c (set directly) |
 | Glare core / halo | `GLARE_CORE`, `GLARE_HALO`, `GLARE_CORE_R`, `GLARE_HALO_R`, `GLARE_AHEAD` | 6.0, 0.3, 0.07 m, 0.25 m, 0.03 m | core > 1.3 blooms | brightness and size of the hot core (gaussian) and the soft halo (exp) | the bloom spreads the core further (`GLOW_LEVELS`) | constant | screenshot |
-| Glare far size | `GLARE_CORE_PX`, `GLARE_HALO_PX`, `GLARE_FAR_MIN` | 1.5 px, 6 px, 0.45 | - | smallest drawn radii (far cars stay a clear point); energy × sqrt(true / drawn core size), at least `GLARE_FAR_MIN` | resolution dependent by design (pixels) | constant | screenshot with an opponent far ahead / behind |
+| Glare far size | `GLARE_CORE_PX`, `GLARE_HALO_PX`, `GLARE_FAR_MIN` | 1.5 px, 2.5 px, 0.15 (until 2026-12-14: 1.5, 6, 0.45) | - | smallest drawn radii (far cars stay a clear point); energy × sqrt(true / drawn core size), at least `GLARE_FAR_MIN` | resolution dependent by design (pixels); `GLARE_FAR_MIN` also for the traffic's indicators (their own smallest sizes: `IND_PX`) | constant | screenshot with an opponent far ahead / behind |
 | Glare direction | `GLARE_DEG`, `GLARE_WIDE`, `GLARE_WIDE_DEG` | 30°, 0.1, (55°, 88°) | - | gaussian lobe around the lamp's axis plus a dim wide part, faded out between the two angles (nothing from behind) | - | constant | screenshot (`--pan`) |
 | Glare haze | `GLARE_HAZE`, `GLARE_HAZE_WIDE` | 1.0, 1.0 | - | × exp(-k × haze × distance); halo radius × (1 + wide × fog_sat) | - | constant | screenshot TR3 |
 | Glare occlusion | `GLARE_TAP_PX`, `GLARE_OCC_TOL`, `GLARE_OCC_REL` | 2 px, 0.25 m, 0.005 | - | 5 depth taps at the lens; hidden where the scene is more than TOL + REL × depth nearer, soft over as much again | too small: the own bumper / housing hides the lamp at an angle; too large: thin posts and car edges do not hide it | constant | screenshot (car behind a wall / another car) |

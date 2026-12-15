@@ -24,7 +24,7 @@
 ## rebuild_limits after a change), lane changes by MOBIL (incentive above LC_THRESH, the new follower never
 ## braking harder than B_SAFE, keep right), passes on the oncoming lane when the sight and the oncoming gap allow
 ## (aborted when it gets tight), goes round standing cars and wrecks, and reacts to the player (his horn / flash from
-## behind: it makes room; driving at it in its lane: it flashes and honks). A contact (car_collision.gd) moves it by its
+## behind: it makes room; driving at it in its lane: it honks, some flash). A contact (car_collision.gd) moves it by its
 ## impulse; a light hit (impulse >= HIT_J) shakes it: hazard lights, it slows and steers back into its lane; a
 ## crash-level hit (or one that pushes it off the road or spins it) makes it a wreck: its crash body (crash_body.gd)
 ## moves it until it rests, then it stands with its hazard lights.
@@ -118,6 +118,9 @@ const YIELD_SHIFT := 1.0           # m it moves towards the right edge of its la
 const EVADE_TTC := 4.0             # s: a car coming at it in its lane closer than this: it moves right (EVADE_SHIFT)
 const EVADE_SHIFT := 1.5
 const FLASH_RANGE := 400.0         # m: oncoming traffic flashes at the player driving at it in its lane ...
+const FLASH_SHARE := 1.0 / 3.0     # ... this share of the cars (by their spawn number), once (FLASH_T) per encounter;
+const FLASH_T := 2.0               # s
+const FLASH_END := 50.0            # m beyond FLASH_RANGE the player must be for the encounter to be over (or behind it)
 const HONK_RANGE := 120.0          # ... and honks when he is this close
 const HONK_LEN := 0.7              # s of a honk
 const HONK_COOL := 4.0             # s before the same car honks again
@@ -879,6 +882,7 @@ func _drive(c: TrafficCar, dt: float) -> void:
 	if c.shaken_t > 0.0:
 		c.shaken_t = maxf(c.shaken_t - dt, 0.0)
 		if c.shaken_t == 0.0: c.shake_j = 0.0
+	if c.flash_done and _flash_over(c): c.flash_done = false
 	if c.flash_t > 0.0:
 		c.flash_t -= dt
 		c.flash = fmod(c.flash_t, 0.5) > 0.25
@@ -925,6 +929,18 @@ func _drive(c: TrafficCar, dt: float) -> void:
 	if c.shaken_t > 0.0:
 		if _off_road(c): make_wreck(c, "off")
 		elif absf(c.yaw_off) > SHAKE_YAW_MAX: make_wreck(c, "spun")
+
+## Whether a car is one of those that flash at the player driving at them (FLASH_SHARE; by its spawn number, not from
+## `rng`: the traffic drives the same whatever the share).
+static func flashes(serial: int) -> bool:
+	return fposmod(serial * 0.618034, 1.0) < FLASH_SHARE
+
+## Whether c's encounter with the player is over: he is behind it, or farther ahead than FLASH_RANGE + FLASH_END (a
+## moment out of its lane does not end it).
+func _flash_over(c: TrafficCar) -> bool:
+	if me == null: return true
+	var a := (me.x - c.x) * c.dir
+	return a < 0.0 or a > FLASH_RANGE + FLASH_END
 
 ## Leader, speed, the reactions that need it (horn, flash, evading).
 func _perceive(c: TrafficCar, dt: float) -> void:
@@ -982,13 +998,13 @@ func _perceive(c: TrafficCar, dt: float) -> void:
 	if o != null and o.racer and o != was and a < -CUT_DECEL: _honk(c)
 	# standing behind a standing racer: a honk
 	if o != null and o.racer and c.v < STAND_V and c.stand_t > HONK_WAIT and g < 25.0: _honk(c)
-	# something comes at it in its lane: it moves right (and brakes if it is in its path, above); oncoming traffic flashes
-	# and honks at the player
+	# something comes at it in its lane: it moves right (and brakes if it is in its path, above); oncoming traffic honks
+	# at the player, some of it flashes (once per encounter)
 	if head_on:
 		var oh: TrafficCar = l1[0] if l1[0] != null else o
 		if ttc_h < EVADE_TTC: c.offset = _room_right(c, EVADE_SHIFT)
 		if oh == me and g < FLASH_RANGE:
-			if c.flash_t <= 0.0: c.flash_t = 2.0; stats.flashes += 1
+			if not c.flash_done and flashes(c.serial): c.flash_t = FLASH_T; c.flash_done = true; stats.flashes += 1
 			if g < HONK_RANGE or ttc_h < 4.0: _honk(c)
 	# near miss: a racer passing close and fast
 	for p: TrafficCar in proxies.values():
