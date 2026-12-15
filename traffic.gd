@@ -149,8 +149,15 @@ const HORN_VOICES := 4             # honks played at once (the nearest)
 ## Traffic models (cars/model/<NAME>): the game's 12 (toolkit docs/EXE.md "Car slots": 7 of 12 per race); not the
 ## police car COPMUST, not the bonus car TRAFFC / WARRIOR (WARIOR).
 const MODELS := ["AXXESS", "BMW", "CRX", "JEEP", "JETTA", "LEMANS", "PICKUP", "PROBE", "RODEO", "SUNBIRD", "VANDURA", "WAGON"]
-const HORN_BANK := "TRAFFCO"       # slots 65 / 67 / 69: the horns (assumed: the .PDN horn kind picks one)
-const HORN_SLOTS := [65, 67, 69]
+## The horn as the game plays a traffic honk (0x80a60 / 0x80974, toolkit docs/EXE.md "Horn player"): slot 63 of the
+## race's collision bank (SoundLogic.COLL_BANK, COLLSWMT on TR7; a 0.18 s sample with a loop, held for the honk), at
+## the pitch of the model's .PDN horn kind (+0x1c8) from table 0x7faa8 (64 = unity, range 12), linear from full
+## volume at the listener to 0 at HORN_RANGE (127 x (32 m - d) / 32 m); Doppler is Godot's, like the opponents'.
+const HORN_SLOT := 63
+const HORN_RANGE := 32.0           # m
+const HORN_PITCH := [64, 64, 100, 90, 80, 70, 60, 50, 45, 40]   # by horn kind
+const HORN_KIND := {"AXXESS": 6, "BMW": 3, "CRX": 2, "JEEP": 6, "JETTA": 3, "LEMANS": 6, "PICKUP": 5, "PROBE": 5,
+	"RODEO": 8, "SUNBIRD": 4, "VANDURA": 8, "WAGON": 4}   # model -> its .PDN horn kind
 ## Mass and inertia of each model's crash body, 16.16 raw as the game reads them from SIMDATA/CARFAMS/<NAME>.PDN
 ## (Huffman packed; +0x10 mass, +0x0c inertia, toolkit docs/EXE.md), in the units crash_body.gd setup() takes. The
 ## PDN's half extents are 0 for every traffic model: the box stays the 3D model's.
@@ -211,7 +218,8 @@ var usec_max := 0
 # drawing
 var _templates := {}               # model -> CarMesh (not in the tree; its `high` duplicated per car)
 var _free_nodes := {}              # model -> Array of Node3D
-var _horn_slots := {}              # slot -> {stream, meta}
+var _horn_slots := {}              # slot -> {stream, meta} of the collision bank _horn_bank
+var _horn_bank := ""
 var _voices: Array = []            # AudioStreamPlayer3D
 var _voice_car: Array = []         # TrafficCar per voice
 
@@ -583,7 +591,7 @@ func _spawn(x: float, dir: int, lane: int, v: float, mdl: String, fill := false,
 	c.model = mdl; c.dir = dir; c.x = x; c.seg = i; c.lane = lane; c.d = d; c.tgt_d = d
 	c.hw = box.x * 0.5; c.hl = box.z * 0.5
 	c.factor = 1.0 + SPEED_SPREAD * (2.0 * rng.randf() - 1.0)
-	c.horn_slot = HORN_SLOTS[MODELS.find(mdl) % HORN_SLOTS.size()]
+	c.horn_kind = HORN_KIND.get(mdl, 0)
 	c.phase = rng.randi_range(0, FAR_EVERY - 1)
 	c.decide_t = rng.randf() * DECIDE_T
 	c.serial = _serial; _serial += 1
@@ -1767,20 +1775,27 @@ func place(k_acc: float) -> void:
 func _horns() -> void:
 	if DisplayServer.get_name() == "headless": return
 	if _voices.is_empty():
-		if SoundLogic.read_bank(HORN_BANK, _horn_slots) != "": _horn_slots = {}
 		for k in HORN_VOICES:
+			# Godot fades by (1 - d / max_distance) itself with the attenuation off: the game's linear 32 m law
 			var p := AudioStreamPlayer3D.new(); p.bus = SoundBuses.OPPONENT_FX
 			p.attenuation_model = AudioStreamPlayer3D.ATTENUATION_DISABLED
-			p.max_distance = CarSound.OPP_MAX_DISTANCE; p.max_db = CarSound.OPP_MAX_DB
-			p.doppler_tracking = AudioStreamPlayer3D.DOPPLER_TRACKING_IDLE_STEP
+			p.max_distance = HORN_RANGE; p.max_db = CarSound.OPP_MAX_DB
+			p.doppler_tracking = AudioStreamPlayer3D.DOPPLER_TRACKING_IDLE_STEP if CarSound.DOPPLER \
+					else AudioStreamPlayer3D.DOPPLER_TRACKING_DISABLED
 			add_child(p); _voices.append(p); _voice_car.append(null)
+	var bank := SoundLogic.COLL_BANK_TR7 if road != null and CarModel.track_number_of(road.track_name) == SoundLogic.TRACK_TR7 \
+			else SoundLogic.COLL_BANK
+	if bank != _horn_bank:
+		for k in _voices.size(): (_voices[k] as AudioStreamPlayer3D).stop(); _voice_car[k] = null
+		_horn_bank = bank; _horn_slots = {}
+		if SoundLogic.read_bank(bank, _horn_slots) != "" or not _horn_slots.has(HORN_SLOT): _horn_slots = {}
 	if _horn_slots.is_empty(): return
 	var e: Variant = CarSound.ear(self)
 	if e == null: return
 	var ear: Vector3 = e
 	var want: Array = []
 	for c: TrafficCar in cars:
-		if c.horn_t > 0.0 and c.node != null: want.append(c)
+		if c.horn_t > 0.0 and c.node != null and c.node.global_position.distance_to(ear) < HORN_RANGE: want.append(c)
 	want.sort_custom(func(a: TrafficCar, b: TrafficCar) -> bool:
 		return a.node.global_position.distance_squared_to(ear) < b.node.global_position.distance_squared_to(ear))
 	if want.size() > HORN_VOICES: want.resize(HORN_VOICES)
@@ -1792,14 +1807,16 @@ func _horns() -> void:
 		if k < 0:
 			k = _voice_car.find(null)
 			if k < 0: continue
-			var sl: Dictionary = _horn_slots.get(c.horn_slot, _horn_slots.values()[0])
+			var sl: Dictionary = _horn_slots[HORN_SLOT]
 			var p: AudioStreamPlayer3D = _voices[k]
-			p.stream = sl.stream; p.play(); _voice_car[k] = c
+			p.stream = sl.stream
+			p.pitch_scale = SoundLogic.pitch_scale(HORN_PITCH[c.horn_kind], int(sl.meta.get("pitch_range", 0)),
+					float(sl.meta.get("detune", 0)))
+			var ldb := linear_to_db(float(sl.meta.get("volume", 127)) / 127.0)
+			p.volume_db = maxf(ldb - SoundBuses.PAN_LAW_DB, -80.0)   # the pan law undone, as on every opponent voice
+			p.play(); _voice_car[k] = c
 		var pl: AudioStreamPlayer3D = _voices[k]
 		pl.global_position = c.node.global_position + Vector3.UP * 0.8
-		var sl2: Dictionary = _horn_slots.get(c.horn_slot, _horn_slots.values()[0])
-		var ldb := linear_to_db(float(sl2.meta.get("volume", 127)) / 127.0)
-		pl.volume_db = CarSound.opponent_db(ldb, pl.global_position.distance_to(ear))
 
 ## The game's pause (main.gd set_paused): every honk held where it is, resumed on `on` = false.
 func set_paused(on: bool) -> void:

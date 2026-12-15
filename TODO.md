@@ -189,7 +189,7 @@ static reading, not checked by emulation or in the game.
     the two-view test of 14.17 against racers too (costs longer passes among racers). DONE 2026-12-14: a larger side
     gap to traffic cars where there is room (`CLEAR_TRAFFIC` 1.2 m, 14.18: hard 388 -> 226, crash level 94 -> 66);
   - passes on 1 + 1 roads are rare with dense oncoming traffic (500 ... 900 m of clear road needed), by design;
-  - **assumed**: the TRI byte 1 is the "legal" speed; the horn kind (TRAFFCO 65 / 67 / 69).
+  - **assumed**: the TRI byte 1 is the "legal" speed.
   Original note: road traffic gets its own AI instead of a port of the game's. The
   original behaves very oddly, but one trait is wanted and must stay: traffic cars overtake each other now and
   then, even on roads with only one lane per direction (including using the oncoming lane when it is free).
@@ -567,7 +567,7 @@ static reading, not checked by emulation or in the game.
   has its own set (2026-12-11); main's 5e7c3de distance tuning ("carry further with distance", made for the old
   `opponent_sound.gd`) carried over to the opponents' voices (2026-12-11, docs/SOUND.md "Opponents' distance law").
   Open: tune by ear in the game (docs/SOUND.md section 6, the Opponent sliders); traffic: its horns play since
-  2026-12-13 (TRAFFCO 65 / 67 / 69, docs/TRAFFIC.md), its engines in stage 3 (OSUPMB lower-pitched and quieter).
+  2026-12-13 (since 2026-12-14 the game's: collision bank slot 63, pitch by model, docs/TRAFFIC.md), its engines in stage 3 (OSUPMB lower-pitched and quieter).
 - [ ] Sound of the bonus car TRAFC is rendered very oddly (the author, 2026-12-04; the bonus car, NOT the traffic vehicles): check how its engine sound is played (BNK/bank, pitch, volume, rpm mapping, slots/voices) against the EXE and the other cars, and fix.
 - [x] AL3: the sound for driving through the snow at the roadside is missing (the author, 2026-12-07). Cause: the AL3
   branch of `0x3f364` never writes the traction flag of surface entry 2 (all snow nodes use it); the table is BSS, so

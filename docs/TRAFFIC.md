@@ -164,8 +164,14 @@ Kinematic along its lane, no `car_model.gd`: speed along the road, a lateral off
 - **Horn** (`HONK_LEN` 0.7 s, then `HONK_COOL` 4 s): standing behind a standing racer for `HONK_WAIT` (1.5 s), a racer
   cutting in that makes it brake harder than `CUT_DECEL` (3 m/s²), a racer passing closer than `NEAR_MISS` (0.5 m) at
   `NEAR_MISS_DV` (10 m/s) or more, the player tailgating (closer than `TAILGATE_GAP` 0.5 s for `TAILGATE_T` 2 s), the
-  player coming at it in its lane. Played in 3D on the opponent FX bus: the TRAFFCO bank's slots 65 / 67 / 69 by model
-  (**assumed**: the `.PDN` horn kind picks one), the `HORN_VOICES` (4) nearest honks.
+  player coming at it in its lane. The sound is the game's (toolkit docs/EXE.md "Horn player"): every traffic honk is
+  slot 63 of the race's collision bank (`COLLSWWT`, `COLLSWMT` on TR7; a 0.18 s sample whose loop is held for the
+  honk), the model's `.PDN` horn kind (`+0x1c8`) only sets the pitch (table `0x7faa8`, 64 = unity, range 12): CRX
+  +675 cents; BMW, JETTA +488; SUNBIRD, WAGON +300; PICKUP, PROBE +113; AXXESS, JEEP, LEMANS -75; RODEO, VANDURA -356
+  (`traffic.gd` `HORN_KIND`, `HORN_PITCH`). Played in 3D on the opponent FX bus, full volume at the listener and
+  linear to 0 at `HORN_RANGE` (32 m, the game's 127 × (32 m − d) / 32; its curve `0xdf50` on top is not ported),
+  Godot's Doppler like the opponents' voices. Not the game's: the triggers above and up to `HORN_VOICES` (4) honks
+  at once (the nearest within 32 m; the game plays one honk at a time on voice 4).
 - **State for stage 3** (`TrafficCar`): `indicator` (-1 / +1, before and during lane changes and passes), `hazard`
   (wreck; shaken by a hit; stopped by a blocker; last car of a standing queue), `brake` (braking harder than 0.6 m/s² or standing),
   `flash` (headlight flash, 2 s of 4 Hz). The shell's `brake_pos` follows `brake`; nothing else is drawn yet.

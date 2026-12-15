@@ -17,7 +17,7 @@ enum State { DRIVE, PASS, WRECK }
 var shell := CarModel.new()        # the car the rest of the game sees (collisions, AI, drawing)
 var racer := false                 # a proxy of a racer (player / opponent): `shell` is that racer's own CarModel
 var model := ""                    # traffic model name (cars/model/<NAME>)
-var horn_slot := 65                # its horn in the TRAFFCO bank (65 / 67 / 69 by model; assumed: the .PDN horn kind)
+var horn_kind := 0                 # its model's .PDN horn kind (Traffic.HORN_KIND): the honk's pitch (Traffic.HORN_PITCH)
 var state := State.DRIVE
 var dir := 1                       # +1: drives towards higher nodes (the player's direction), -1: oncoming
 var x := 0.0                       # m along the node line
