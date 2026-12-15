@@ -1560,9 +1560,10 @@ func _build_ui() -> void:
 		vol_label.text = "Sound effects volume: %d / 127%s" % [int(v), "  (off)" if int(v) == 0 else ""])
 	sec_snd.add_child(vol); vol.value = 100
 	var incar := OptionButton.new(); incar.focus_mode = Control.FOCUS_NONE
-	for t in ["Sound by view (cockpit/in-car: cockpit)", "Always cockpit sound (with shift sound, closed cabin)",
+	for t in ["Sound by view (cockpit/in-car: cockpit)", "Always cockpit sound (with shift sound)",
 			"Always outside sound"]:
 		incar.add_item(t)
+	incar.tooltip_text = "Always cockpit sound: shift sound and the closed cabin (muffled world) in every view"
 	incar.select(sound_view)
 	incar.item_selected.connect(func(i: int) -> void: sound_view = i)
 	sec_snd.add_child(incar)
