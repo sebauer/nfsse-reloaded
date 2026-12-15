@@ -735,7 +735,7 @@ within 60 m of road anyway).
 **Shadow atlas:** each spot shadow takes one cell of the positional atlas (section 1.5: 88 cells, 4 + 4 of 2048 px, 16
 of 1024 px, 64 of 512 px); the omni car shadows of the pool lights take two each. Worst case: 16 omni ("Car shadows
 from lights" max) = 32 cells + 2 spots + 7 × 2 opponent spots (a full field, all near the camera) = 48 of 88; the
-default 8 omni = 16 + 16 = 32. The mirror's SubViewport has its own
+default 8 omni = 16 + 16 = 32; the traffic adds 4 ("Traffic" below). The mirror's SubViewport has its own
 atlas. The rear light casts no shadow.
 
 **Lamp glow** (`car_mesh.gd` `LAMP_GLSL`, in both body shaders, as emission in the lit one and added to the albedo in
@@ -844,6 +844,37 @@ radius by hand). The runtime knows only pos, r and cls: every texel of class cls
 so a texture / rect also serves to keep r short of other texels of that class (the TSUPRA's bumper indicators); tail =
 the brake-lights mask's texels. Table: GRAPHICS.md "Car lights". `--write` regenerates the
 file, without it the verify compares (1 cm) and checks symmetry, front / rear quarter and bounds.
+
+**Traffic** (2026-12-14, `traffic_lights.gd`, `Traffic.lights`; stepped by `main._car_lights`): the road traffic's
+headlights, tail / brake / third brake lights, indicators, hazard lights and headlight flash. The states (docs/TRAFFIC.md
+"Lights") become faded lamp levels 0 ... 1 per car (`step_car`); head and tail lights follow the rule above
+(`CarLights.target`; each car's own tunnel switch with the same two delays). The sliders of the car lights apply too.
+
+- *Lamps* (every drawn car): the traffic cars of a model share their materials, so `CarMesh.use_lamp_map` swaps
+  `LAMP_GLSL` for `LAMP_MAP_GLSL`: a lamp map per texture (r head, g tail / brake, b indicator, a third brake light,
+  painted from the texel rects) and the levels as instance uniforms (`lamp_e`, `lamp_b`). Emission: lens `LENS_GLOW` ×
+  "Headlight glare" × scene_head × level; tail / brake as the racers'; indicators `IND_COLOR` × `IND_GLOW`.
+- *Glare* (every drawn car): the headlights' `GLARE_SHADER` quads with one shared material, the level as its instance
+  uniform `amp` (1 for the racers); a smaller amber quad per lit indicator lamp (`IND_GLARE` ...), front and rear.
+- *Light on the road* from two pools: `BEAM_CARS` (6) pairs of the headlight spots (same pattern, range and strength; the
+  pattern shared per 10 cm of lamp height) with their fog cones, and `REAR_CARS` (8) of the red rear spots. They go to
+  the cars nearest to the camera (the beams: the place 20 m ahead of the car; places behind the camera count ×
+  `BEHIND_K`), faded over `SLOT_FADE` when a car gets or loses one and out by `BEAM_DIST` / `REAR_DIST`. Beam shadows:
+  the `SHADOW_CARS` (2) nearest of them within `OTHER_SHADOW_DIST`. The beams leave cars out (`light_cull_mask` without
+  `CAR_LAYER`): in a queue every car's beams stand a few metres behind the next one's tail and blew out its paint and
+  lamps; cars still cast shadows into them.
+- *Blink:* `BLINK_HZ` 1.5 ± `BLINK_SPREAD` per car, lit for `BLINK_DUTY`, starting lit. *Flash:* × `FLASH_GLARE` on lens
+  and glare (not × scene_head, by day too), × `FLASH_BEAM` on the beams.
+- *Lamp places:* `lights/cars.json` `"traffic"`: per model the texel rects `[texture, x0, y0, x1, y1]` (inclusive, both sides) of
+  `head`, `ind_f`, `tail`, `ind_r` and, where painted, `brake` (third brake light), picked by eye on an enlarged contact
+  sheet of the model's front and rear pictures with a texel grid; `l` / `r` = the left / right lamp's centre on the
+  model, measured from the rects by `verify/car_lights.gd -- --write` (checked without it). The 254 masks of these
+  models are stray texels, not lamps, and are not used. No painted lamp: a part of another one stands in (`note`).
+- *Cost* (Radeon 9070 XT, 1600 × 900, AL1 T node 650, the player parked, `--fxbench=300,900`, with against
+  `--notrafficlights`): 6 + 6 cars per km: GPU 0.91 -> 1.08 ms, whole frame 3.7 -> 4.1 ms; 20 + 20 per km (94 cars
+  drawn): GPU 0.93 -> 1.16 ms, frame 5.2 -> 6.1 ms.
+- *Shadow atlas:* 2 × 2 more cells at most (a few more for `SLOT_FADE` while they change cars): about 52 of 88 in the
+  worst case above.
 
 ### 1.9 Cockpit light (cockpit.gd, 2026-12-09; measured since 2026-12-10)
 
@@ -1198,6 +1229,15 @@ Values per track: section 3.3.
 | Fade | `FADE_TIME` | 0.12 s | > 0 | on / off and brake fades | - | constant | `verify/car_lights.gd` section 3 |
 | Third brake lights | `lights/cars.json` `"brake_only"` (per car: texture, texel rect) | DVIPER, ANSX, MRX7, TSUPRA | - | 254 components inside a rect glow only when braking (1.8) | `car_mesh.gd` `brake_mask`, `LAMP_GLSL` tail_only | edit the file by hand (`--write` keeps it) | `verify/car_lights.gd` section 3b |
 | Lamp positions | `lights/cars.json` | measured (1.8) | - | where beams, lens glow and the rear light sit | overrides with a note per car | `verify/car_lights.gd -- --write` | `verify/car_lights.gd` section 1 |
+| Traffic: lights on the road | `TrafficLights.BEAM_CARS`, `SHADOW_CARS`, `REAR_CARS` | 6, 2, 8 cars | 0 = none | how many of the nearest traffic cars get headlight beams, shadows in them, the red rear light | cost: 2 spots per beam car, 2 spot shadow maps per shadow car; atlas budget 1.8 | constant | `--fxbench`, F3 text |
+| Traffic: choice and fade | `BEAM_DIST`, `REAR_DIST`, `BEAM_REACH`, `BEHIND_K`, `KEEP_K`, `SLOT_FADE` | (130, 160) m, (60, 80) m, 20 m, 2, 0.8, 0.4 s | - | where the beams / rear lights fade out, the place that counts for "nearest", cars behind the camera, hysteresis, fade on a change of car | too short a `SLOT_FADE`: lights pop on passing cars | constant | drive, T variant |
+| Traffic: beam patterns | `PROFILE_STEP` | 0.1 m | - | lamp heights share a pattern in these steps | built at a model's first car | constant | - |
+| Traffic: blink | `BLINK_HZ`, `BLINK_SPREAD`, `BLINK_DUTY`, `BLINK_FADE` | 1.5 Hz, ± 8 %, 0.5, 0.07 s | 1 ... 2 Hz (law) | indicators and hazard lights | - | constant | `verify/traffic.gd` 6c |
+| Traffic: brake hold | `BRAKE_HOLD` | 0.25 s | ≥ 0 | brake lamps stay on after the brake (no flicker) | - | constant | `verify/traffic.gd` 6c |
+| Traffic: indicators | `IND_COLOR`, `IND_GLOW`, `IND_GLARE`, `IND_HALO`, `IND_CORE_R`, `IND_HALO_R`, `IND_PX`, `IND_DEG` | (1, 0.55, 0), 5, 1.5, 0.15, 0.06 m, 0.16 m, (1.2, 3.5) px, 50° | glow ≥ 1.3 blooms | the lit lens and its glare quad (core, halo, radii, smallest sizes, lobe) | day and night the same, no slider | constant | screenshot `--trafficscene=lane --shotwhen=signal` |
+| Traffic: headlight flash | `FLASH_GLARE`, `FLASH_BEAM` | 2.5, 2.5 | ≥ 1 | × lens and glare / × the beams while a car flashes | × "Headlight glare" | constant | drive at oncoming traffic |
+| Traffic: lamp places | `lights/cars.json` `"traffic"` | 12 models | texel rects | which texels glow, where glare and beams sit | `l` / `r` are measured from the rects | edit the rects, then `verify/car_lights.gd -- --write` | `verify/car_lights.gd` 1b |
+| Traffic lights off | `--notrafficlights` | - | - | no traffic lamps at all (comparisons) | - | command line | - |
 
 ### 2.7 Cockpit light (cockpit.gd, scene_light.gd)
 
@@ -1704,6 +1744,11 @@ and AL2 / AL22 T (the glow is centred near 93°). The other standard pictures sh
   `lights/` are the standard textures' (the T textures hardly change the other lamps).
 - **Night mode:** none. TR4 is a night track but the sun still casts clear shadows. Workaround today: Shadow contrast
   -1 and a large Sun angle (TODO.md "Night mode per track").
+- **Headlights on cars** (found 2026-12-14): the beams blow out bright paint a few metres ahead (physical car
+  materials, about 1 / `HEAD_K` = 10 × the road): on AL1 T a light car 8 m in front of the player turns white and its
+  brake lights drown. Every car, not only traffic; the cars have no knee like the track's `HEAD_WHITE`. Open (TODO.md).
+- **Traffic lights** (1.8 "Traffic", 2026-12-14, to be checked in the game): only the nearest cars light the road, their
+  beams light no cars (the player's car gets no light from traffic behind it); indicators light nothing.
 - **Car lights** (1.8, 2026-12-06, to be checked in the game): every opponent has its own spots, beam shadows only
   near the camera. Glare and fog cones (2026-12-13, to be checked in the game, in motion): the glare's smallest size
   is in pixels, so a far car's point looks the same at any resolution step and grows relative to the car as it

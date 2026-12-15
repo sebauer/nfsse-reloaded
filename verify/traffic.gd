@@ -43,6 +43,10 @@ extends SceneTree
 #    racer's window from the start, nothing appearing / vanishing in the player's view, no new car near a racer's nose
 #    (NOSE_M ahead, NOSE_BEHIND_M behind; the fills and the window ends), one racer put SPREAD_JUMP_M further on at
 #    SPREAD_JUMP_T (its window filled anew), no overlap. Printed: windows, cars, the traffic's time per tick.
+# 6c. Lamps (traffic_lights.gd step_car, every tick): on the overtake scene's road a faster car changes lanes round a slow
+#    one: its left indicator blinks (at TrafficLights.blink_hz, 10 %), from lit, before it moves sideways, the right one
+#    stays dark; then the slow car is made a wreck in front of a third car: its hazard lights blink, both sides alike, the
+#    third car's brake lamps are lit while it brakes and dark when it has not braked for a while.
 # 7. Load: DENSITY_HIGH cars per km and direction on AL1 for LOAD_SECS s: cars in the window and the time per tick.
 # PASS: no NaN, no overlap, no spawn / despawn in view, CY1 one-way (nothing against the road, every lane used), traffic in every spread racer's window and none put at its nose, nothing in the grid's way in the flow, the pass scene passes on
 # the oncoming lane of a 1 + 1 road, in the overtake scene all three cars get ahead of the slow one (lane changes >= 2,
@@ -134,11 +138,13 @@ func _init() -> void:
 		ok = ok and bool(r.ok)
 	var sp: Dictionary = _spread_scene()
 	ok = ok and bool(sp.ok)
+	var lp: Dictionary = _lamp_scene()
+	ok = ok and bool(lp.ok)
 	var ld: Dictionary = _flow("AL1", DENSITY_HIGH, DENSITY_HIGH, LOAD_SECS, true)
 	ok = ok and bool(ld.ok)
 	print("runtime %.1f s" % ((Time.get_ticks_msec() - t0) / 1000.0))
 	if args.has("--check"):
-		print("traffic: %s (expect no NaN, no overlap, nothing appearing / vanishing in view from the race start on, nothing in the grid's way, on a one-way road (CY) nothing against the road and every lane used, a pass on the oncoming lane of a 1 + 1 road, overtakes by lane change on a road with two lanes in the player's direction, blocked cars stop without contact and go round, a settled wreck at exactly zero velocity, a light hit shakes and a crash-level one wrecks, no contact with a standing or braking player, honks)" % [
+		print("traffic: %s (expect no NaN, no overlap, nothing appearing / vanishing in view from the race start on, nothing in the grid's way, on a one-way road (CY) nothing against the road and every lane used, a pass on the oncoming lane of a 1 + 1 road, overtakes by lane change on a road with two lanes in the player's direction, blocked cars stop without contact and go round, a settled wreck at exactly zero velocity, a light hit shakes and a crash-level one wrecks, no contact with a standing or braking player, the lamps follow the cars' states, honks)" % [
 			"PASS" if ok else "FAIL"])
 		quit(0 if ok else 1)
 		return
@@ -728,6 +734,72 @@ func _overtake_scene() -> Dictionary:
 	var out := {ok = ok, horns = s.horns}
 	tr.free()
 	return out
+
+## The lamps follow the cars' states (TrafficLights.step_car; see 6c above).
+func _lamp_scene() -> Dictionary:
+	var road := TrackRoad.load_json("res://tracks/AL1/AL1_road.json")
+	if road == null or _pbs(PLAYER).is_empty():
+		print("SKIP lamps (missing AL1 or %s)" % PLAYER); return {ok = false}
+	var player := _bystander(road, OVT_NODE + 60, 25.0)
+	var tr := _traffic(player, road, true)
+	var col := CarCollision.new()
+	_step(null, player, tr, col)
+	var x0: float = tr.cs[OVT_NODE]
+	var right: int = tr.nl[OVT_NODE] - 1
+	var slow := tr.spawn_at(x0 + 150.0, right, 1, 15.0, "VANDURA", 0.5)
+	var fast := tr.spawn_at(x0 + 80.0, right, 1, 26.0, "PROBE", 1.1)
+	var third: TrafficCar = null
+	var dt := 1.0 / CarModel.TICK
+	var bad: PackedStringArray = []
+	# the lane change
+	var sig_ticks := 0; var lit := 0; var edges := 0; var was := false; var first_lit := false; var moved_before := false; var d0 := 0.0
+	for _i in int(30.0 * CarModel.TICK):
+		_step(null, player, tr, col)
+		for c: TrafficCar in tr.cars: TrafficLights.step_car(c, dt, 0.0)
+		if fast.indicator < 0 and not fast.hazard:
+			if sig_ticks == 0: first_lit = fast.lamp_ind.x > 0.0; d0 = fast.d
+			if sig_ticks < int(0.5 * CarModel.TICK) and absf(fast.d - d0) > 0.3: moved_before = true
+			sig_ticks += 1
+			var on := fast.lamp_ind.x > 0.5
+			if on: lit += 1
+			if on and not was: edges += 1
+			was = on
+			if fast.lamp_ind.y > 0.0: bad.append("right indicator lit in a change to the left")
+		elif sig_ticks > 0: break
+	var secs := sig_ticks * dt
+	var hz := TrafficLights.blink_hz(fast.serial)
+	if sig_ticks == 0: bad.append("no lane change")
+	elif not first_lit: bad.append("the indicator did not start lit")
+	if moved_before: bad.append("moved sideways before signalling")
+	if absf(edges - secs * hz) > 1.0 or lit == 0 or lit == sig_ticks: bad.append("blinks %d in %.1f s (%.2f Hz)" % [edges, secs, hz])
+	# a wreck ahead: hazard lights there, brake lamps behind it
+	third = tr.spawn_at(slow.x - 110.0, slow.lane, 1, 24.0, "WAGON", 1.0)
+	tr.make_wreck(slow)
+	var hz_on := 0; var hz_off := 0; var brk := 0; var rel := 0; var since := 0; var brakes := 0
+	for i in int(12.0 * CarModel.TICK):
+		_step(null, player, tr, col)
+		for c: TrafficCar in tr.cars: TrafficLights.step_car(c, dt, 0.0)
+		if i * dt > 0.2 and slow.lamp_ind.x != slow.lamp_ind.y: bad.append("hazard lights not alike")
+		if slow.lamp_ind.x > 0.5: hz_on += 1
+		else: hz_off += 1
+		if third == null: break
+		if third.brake: brakes += 1; since = 0
+		else: brakes = 0; since += 1
+		if brakes * dt > CarLights.FADE_TIME + dt:
+			brk += 1
+			if third.lamp_brake < 1.0: bad.append("brake lamps not lit while braking")
+		if since * dt > TrafficLights.BRAKE_HOLD + CarLights.FADE_TIME + 2.0 * dt:
+			rel += 1
+			if third.lamp_brake > 0.0: bad.append("brake lamps lit without braking")
+	if hz_on < 60 or hz_off < 60: bad.append("hazard lights lit %d, dark %d ticks" % [hz_on, hz_off])
+	if third == null or brk == 0: bad.append("the car behind the wreck never braked")
+	var seen := {}
+	for b in bad: seen[b] = true
+	var ok := seen.is_empty()
+	print("lamps AL1 node %d: lane change with %d blinks in %.1f s (%.2f Hz), wreck's hazard lights lit %d / dark %d ticks, brake lamps checked %d ticks lit, %d dark%s" % [
+		OVT_NODE, edges, secs, hz, hz_on, hz_off, brk, rel, "" if ok else "  FAIL: " + "; ".join(PackedStringArray(seen.keys()))])
+	tr.free()
+	return {ok = ok}
 
 ## The player's car standing in its lane (wreck = false) or a traffic wreck there with the player beside the road; three
 ## cars come up behind, oncoming traffic in the other lane.

@@ -50,7 +50,7 @@ var pass_cool := 0.0               # s before it considers another pass
 var pass_11 := false               # the pass started on a road with one lane per direction
 var go_around := false             # this pass goes round a standing car (slow, GO_V)
 var ovt_tgt: TrafficCar = null     # after a lane change to the left: the car it was behind (an overtake if it gets ahead)
-# what it shows (drawn in stage 3) and what it says
+# what it shows (drawn by traffic_lights.gd) and what it says
 var indicator := 0                 # -1 left, +1 right (in its own direction), 0 off
 var hazard := false
 var brake := false
@@ -86,6 +86,17 @@ var wreck_t := 0.0                 # s since the hit
 var frozen := false                # at rest: the body is not integrated until a hit moves it again
 var rest_ticks := 0
 var node: Node3D = null            # its drawn model (Traffic: from the model's pool)
+# its lamps as drawn (TrafficLights.step_car, per drawn frame): 0 ... 1, faded
+var lamp_fresh := true             # the next step takes the states at once (a new car)
+var lamp_head := 0.0               # headlights (and tail lights)
+var lamp_brake := 0.0
+var lamp_ind := Vector2.ZERO       # the indicators: x left, y right (blinking; both: hazard)
+var lamp_flash := 0.0              # headlight flash
+var lamp_sig := 0                  # the running signal: -1, +1, 2 (hazard), 0
+var blink_t := 0.0                 # s since that signal started
+var brake_t := 0.0                 # s the brake lamps stay on after the brake
+var tunnel_on := false             # headlights on by the tunnel switch (CarLights' Auto) ...
+var tunnel_t := 0.0                # ... and s on the other kind of node
 # engine sound (Traffic.engine_pick: only the few nearest cars have a voice)
 var eng_voice := -1                # its engine voice (index into Traffic's voices; -1: none)
 var eng_gear := 0                  # its virtual gear (Traffic.ENGINE_GEARS)
@@ -110,4 +121,5 @@ func reset_state() -> void:
 	wreck_t = 0.0; frozen = false; rest_ticks = 0; vd = 0.0; acc = 0.0
 	shaken_t = 0.0; shake_j = 0.0; slide = 0.0; yaw_off = 0.0; yaw_w = 0.0; place_yaw = 0.0
 	plan_tick = -1
+	lamp_fresh = true
 	shell.crashed = false

@@ -249,6 +249,7 @@ var usec_max := 0
 # drawing
 var _templates := {}               # model -> CarMesh (not in the tree; its `high` duplicated per car)
 var _free_nodes := {}              # model -> Array of Node3D
+var lights := TrafficLights.new()  # the cars' lamps (traffic_lights.gd; main.gd _car_lights steps it)
 var _horn_slots := {}              # slot -> {stream, meta} of the collision bank _horn_bank
 var _horn_bank := ""
 var _voices: Array = []            # AudioStreamPlayer3D
@@ -263,6 +264,7 @@ var _held := false                 # the game's pause (set_paused): no voice sta
 
 func _init() -> void:
 	reset_stats()
+	lights.name = "lights"; add_child(lights)
 	eng_car.resize(ENGINE_VOICES); _pick_c.resize(ENGINE_VOICES); _pick_d.resize(ENGINE_VOICES)
 
 func reset_stats() -> void:
@@ -419,7 +421,7 @@ func world(x: float, d: float, i := -1) -> Vector2:
 ## Every car removed (a new road, density 0). The racers' proxies stay (sorted in with the cars every tick).
 func clear() -> void:
 	for c: TrafficCar in cars.duplicate(): _remove(c, false)
-	cars.clear(); objs.clear()
+	cars.clear(); objs.clear(); lights.clear()
 	for p: TrafficCar in proxies.values(): objs.append(p)
 
 ## The race start / a new road / a new density: the window around the focus car filled anew (a race start: the start
@@ -1778,7 +1780,10 @@ func _edge_open(k: int, e: int, x: float) -> bool:
 # --- drawing and sound (main.gd per drawn frame) ---
 
 func _template(mdl: String) -> CarMesh:
-	if not _templates.has(mdl): _templates[mdl] = CarMesh.create(mdl)
+	if not _templates.has(mdl):
+		var t := CarMesh.create(mdl)
+		if t != null: t.use_lamp_map(CarLights.traffic_data().get(mdl, {}))
+		_templates[mdl] = t
 	return _templates[mdl]
 
 func _attach_node(c: TrafficCar) -> void:
@@ -1793,6 +1798,7 @@ func _attach_node(c: TrafficCar) -> void:
 			var box := MeshInstance3D.new(); var bm := BoxMesh.new(); bm.size = Vector3(c.hw * 2.0, 1.4, c.hl * 2.0)
 			box.mesh = bm; box.position.y = 0.7; n.add_child(box)
 		add_child(n)
+		if t != null: lights.make_rig(n, c.model, t)
 	n.visible = true
 	c.node = n
 
@@ -2015,9 +2021,9 @@ func map_entries() -> Array:
 ## The F3 text's line.
 func text() -> String:
 	if not active: return "Traffic: off"
-	return "Traffic %.1f + %.1f oncoming per km: %d cars in %d windows, %.2f ms per tick (max %.2f); lane changes %d, overtakes %d, passes %d (aborted %d), go-arounds %d, honks %d, shaken %d, wrecks %d" % [
+	return "Traffic %.1f + %.1f oncoming per km: %d cars in %d windows, %.2f ms per tick (max %.2f); lane changes %d, overtakes %d, passes %d (aborted %d), go-arounds %d, honks %d, shaken %d, wrecks %d; %s" % [
 		density_own, _density(-1), cars.size(), _spans(_racers).size(), usec / 1000.0, usec_max / 1000.0, stats.lane_changes, stats.overtakes, stats.passes,
-		stats.aborts, stats.go_arounds, stats.horns, stats.shaken, stats.wrecks]
+		stats.aborts, stats.go_arounds, stats.horns, stats.shaken, stats.wrecks, lights.text()]
 
 ## Car materials and the coat's sun (main.gd forwards the scene's changes to the shared templates).
 func apply_sky() -> void:

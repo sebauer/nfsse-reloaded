@@ -691,13 +691,15 @@ func _start_at(seg: int) -> void:
 	if car_lights != null: car_lights.auto_reset()   # headlights Auto: from the new node at once
 	traffic.reset_window(car, false, _race_cars())   # the traffic windows around the new place (screenshots)
 
-## --shotwhen: "pass": a traffic car on the oncoming lane beside the car it passes; "queue": two traffic cars standing.
+## --shotwhen: "pass": a traffic car on the oncoming lane beside the car it passes; "queue": two traffic cars standing;
+## "signal": a car within 40 m shows a lit indicator or hazard light.
 func _traffic_shot_due() -> bool:
 	var stand := 0
 	for c: TrafficCar in traffic.cars:
 		if shot_when == "pass" and c.state == TrafficCar.State.PASS and not c.pass_back and c.pass_tgt != null \
 				and absf(c.x - c.pass_tgt.x) < 4.0 and absf(c.d - c.pass_tgt.d) > 3.0: return true
 		if c.state == TrafficCar.State.DRIVE and c.v < 1.0: stand += 1
+		if shot_when == "signal" and c.node != null and c.lamp_ind.length() > 0.95 and absf(c.x - traffic.me.x) < 40.0: return true
 	return shot_when == "queue" and stand >= 2
 
 func _setup_input() -> void:
@@ -1787,7 +1789,11 @@ func set_traffic(own: float, onc: float) -> void:
 ## --trafficscene: a staged scene in front of the player's car (screenshots; the traffic's own spawning off):
 ## "pass": a slow car 670 m behind the player in the first lane of his direction and a faster one 40 m behind it,
 ## which passes it on the oncoming lane once it can see far enough (AL1 --seg=1079: right behind the player; use
-## --lookback); "queue": a wreck 32 m ahead in the player's lane, two cars queueing behind it, oncoming traffic.
+## --lookback); "queue": a wreck 32 m ahead in the player's lane, two cars queueing behind it, oncoming traffic;
+## "lane": a car 9 m ahead on the right that keeps its left indicator on (a lane change that waits), one 26 m ahead in the
+## player's lane braking, two oncoming cars, all crawling; "wreck": a wreck 14 m ahead on the right (hazard
+## lights), a car standing on its brakes ahead, two cars behind (--lookback: their headlights). Both on a road with two
+## lanes in the player's direction: AL1 --seg=650.
 func _stage_traffic(scene: String) -> void:
 	if road == null or road.closed: return
 	traffic.density_own = maxf(traffic.density_own, 1.0); traffic.scripted = true
@@ -1803,8 +1809,20 @@ func _stage_traffic(scene: String) -> void:
 			var w := traffic.spawn_at(x + 32.0, lane, 1, 0.0, "JETTA", -1.0, 5.0)
 			if w != null: traffic.make_wreck(w); w.shell.crash.w = Vector3(0.0, 1.2, 0.0)
 			traffic.spawn_at(x + 20.0, lane, 1, 1.0, "BMW", -1.0, 5.0)
-			traffic.spawn_at(x + 9.5, lane, 1, 0.5, "PICKUP", -1.0, 5.0)
+			traffic.spawn_at(x + 9.5, lane, 1, 0.5, "PICKUP", -1.0, 3.0)
 			for k in 4: traffic.spawn_at(x + 200.0 + 60.0 * k, lane - 1, -1, 30.0, "")
+		"lane":
+			var a := traffic.spawn_at(x + 9.0, lane + 1, 1, 0.8, "WAGON", 0.03, 1.0)
+			if a != null: a.lane_to = lane; a.indicator = -1; a.sig_wait = 600.0; a.decide_t = 600.0
+			traffic.spawn_at(x + 26.0, lane, 1, 0.4, "SUNBIRD", 0.01, 1.0)
+			traffic.spawn_at(x + 21.0, lane - 1, -1, 1.0, "JETTA", 0.04, 1.0)
+			traffic.spawn_at(x + 45.0, lane - 1, -1, 1.0, "VANDURA", 0.04, 1.0)
+		"wreck":
+			var w := traffic.spawn_at(x + 14.0, lane + 1, 1, 0.0, "JETTA", -1.0, 1.0)
+			if w != null: traffic.make_wreck(w); w.shell.crash.w = Vector3(0.0, 1.2, 0.0)
+			traffic.spawn_at(x + 11.0, lane, 1, 0.0, "PROBE", 0.001, 1.0)
+			traffic.spawn_at(x - 13.0, lane, 1, 0.0, "BMW", 0.001, 1.0)
+			traffic.spawn_at(x - 24.0, lane + 1, 1, 1.0, "RODEO", 0.04, 1.0)
 
 func _add_rubber_controls(box: VBoxContainer) -> void:
 	rb_timer = Timer.new(); rb_timer.one_shot = true; rb_timer.wait_time = RB_REBUILD_PAUSE; add_child(rb_timer)
@@ -2496,6 +2514,9 @@ func _bench_report() -> void:
 		for x in v: m += x
 		print("FXBENCH %-14s mean %8.2f  p50 %8.2f  p99 %8.2f  max %8.2f" % [names[i], m / v.size(), v[v.size() / 2],
 				v[mini(v.size() - 1, int(v.size() * 0.99))], v[-1]])
+	if traffic.active:
+		print("FXBENCH traffic at the end: %d cars, %d drawn; %s" % [traffic.cars.size(),
+				traffic.cars.filter(func(c: TrafficCar) -> bool: return c.node != null).size(), traffic.lights.text()])
 	var line := "FXBENCH series (30-frame means: frame ms / puffs / gpu ms):"
 	for k in range(0, bench.size(), 30):
 		var a := Vector3.ZERO; var n := 0
@@ -2801,7 +2822,7 @@ func _tunnel_light(dt: float) -> void:
 ## The car's lights (car_lights.gd): headlights by "Headlights" (Auto: the scene's "dark" flag, else the tunnel switch
 ## of the car's own segment, CarLights.auto_update in _car_lights), brake lights by the pedal; then the lamp-facing
 ## shadow copies of the props ahead. Every opponent's lights too (Opponent.step_lights: the same settings and scene,
-## its own segment's tunnel switch, beam shadows only near the camera; no prop copies).
+## its own segment's tunnel switch, beam shadows only near the camera; no prop copies), and the traffic's (traffic_lights.gd).
 func car_light_target() -> float:
 	return CarLights.target(scene_light.dark and road != null, car_lights.auto_amount if road != null else 0.0)
 
@@ -2809,6 +2830,7 @@ func _car_lights(dt: float) -> void:
 	CarLights.haze = maxf(scene_light.haze_now, 0.0) if road != null else 0.0   # the fog cones (after _tunnel_light)
 	for o: Opponent in _opponents():
 		o.step_lights(dt, scene_light.dark and road != null, car_lights.scene_head, cam.global_position)
+	if traffic.active: traffic.lights.step(dt, traffic.cars, road, scene_light.dark, car_lights.scene_head, cam.global_transform)
 	if car_mesh == null: return
 	car_lights.auto_update(road, car.segment, car.timer_ticks)     # game time: the car's physics ticks
 	car_lights.step(dt, car_light_target())

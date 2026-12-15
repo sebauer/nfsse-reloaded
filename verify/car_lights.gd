@@ -33,7 +33,10 @@ extends SceneTree
 #        CarLights.GLARE_LAYER, no shadows); lights off: none shown; lights on: both (haze 0.004); "Headlight glare" 0:
 #        no glare and no lens glow; "Beam in fog" 0 or haze 0: no cone (the glare stays); the cone grows with the haze
 #        density (0.0006 < 0.0025 < 0.010); the lens glow does not change with "Headlight strength".
-#     --write: re-measures every car by its rule (keeps rules, brake_only and notes) and writes lights/cars.json.
+#     1b. Traffic lamps: every model of Traffic.MODELS has an entry in lights/cars.json "traffic": head, tail, front and
+#        rear indicators, their stored centres (l, r) = measured from the texel rects within 1 cm, left x > 0 > right, the
+#        front lamps in the front quarter of the model, the rear ones in the rear quarter.
+#     --write: re-measures every car by its rule (the traffic models' lamp centres by their rects too) (keeps rules, brake_only and notes) and writes lights/cars.json.
 #     Prints PASS / FAIL, exits 1 on a FAIL.
 const FRONT_ZONE := 0.6       # m from the body's front / rear end: where the lens / tail texels are taken
 const SYM := 0.03             # m: left and right lamp measured separately, mirrored
@@ -51,6 +54,7 @@ func _initialize() -> void:
 	if "--write" in args:
 		_write(); quit(); return
 	_check_lamps()
+	_check_traffic_lamps()
 	_check_when()
 	_check_states()
 	_check_brake_only()
@@ -236,6 +240,54 @@ func _check_lamps() -> void:
 						"%s front: cls / r %s %s, measured %s %s" % [car, fe.get("cls"), fe.get("r"), me.cls, me.rad])
 		print("  %-7s front %s (%s, %s) tail %s" % [car, fr.get("pos"), fr.get("how", "?"), fr.get("cls", "?"), tl.get("pos")])
 
+## --- 1b. traffic lamps --------------------------------------------------------------------------------------------
+
+## The lamp kinds of a traffic entry: [key, at the front].
+const TRAFFIC_LAMPS := [["head", true], ["ind_f", true], ["tail", false], ["ind_r", false]]
+
+## Left / right centroid (_centroids) of the texels inside `rects` ([texture, x0, y0, x1, y1]).
+func _rect_centroids(o: Dictionary, rects: Array) -> Dictionary:
+	return _centroids(o, func(i: int) -> bool:
+		for a: Array in rects:
+			if o.tex[i] == str(a[0]) and o.px[i] >= int(a[1]) and o.py[i] >= int(a[2]) and o.px[i] <= int(a[3]) \
+					and o.py[i] <= int(a[4]): return true
+		return false)
+
+func _check_traffic_lamps() -> void:
+	var data := CarLights.traffic_data()
+	for mdl: String in Traffic.MODELS:
+		if CarMesh._load_json(mdl).is_empty(): print("  SKIP %s (model missing)" % mdl); continue
+		var e: Dictionary = data.get(mdl, {})
+		_expect(not e.is_empty(), "%s: no traffic entry in lights/cars.json" % mdl)
+		var o := _samples(mdl); var box: AABB = o.box
+		for k: Array in TRAFFIC_LAMPS:
+			var le: Dictionary = e.get(k[0], {})
+			var m := _rect_centroids(o, le.get("rects", []))
+			_expect(not m.is_empty(), "%s %s: no texels on both sides" % [mdl, k[0]])
+			if m.is_empty(): continue
+			for s in ["l", "r"]:
+				var p := CarLights.vec(le.get(s), Vector3.INF); var q: Vector3 = m[s]
+				_expect(p != Vector3.INF and p.distance_to(q) < 0.01, "%s %s %s: stored %s, measured %s" % [mdl, k[0], s, p, q])
+				_expect(absf(q.x) > 0.2 and (q.x > 0.0) == (s == "l"), "%s %s %s: x %.2f" % [mdl, k[0], s, q.x])
+				_expect(q.z > box.end.z - 0.25 * box.size.z if k[1] else q.z < box.position.z + 0.25 * box.size.z,
+						"%s %s %s: z %.2f (box %.2f ... %.2f)" % [mdl, k[0], s, q.z, box.position.z, box.end.z])
+
+## The traffic entries with their lamp centres measured anew.
+func _measure_traffic() -> Dictionary:
+	var out := {}
+	var data := CarLights.traffic_data()
+	for mdl: String in data:
+		var e: Dictionary = (data[mdl] as Dictionary).duplicate(true)
+		if not CarMesh._load_json(mdl).is_empty():
+			var o := _samples(mdl)
+			for k: Array in TRAFFIC_LAMPS:
+				var m := _rect_centroids(o, (e.get(k[0], {}) as Dictionary).get("rects", []))
+				if m.is_empty(): print("%s %s: nothing measured" % [mdl, k[0]]); continue
+				e[k[0]].l = _r3(m.l); e[k[0]].r = _r3(m.r)
+				print("%s %s %s %s" % [mdl, k[0], e[k[0]].l, e[k[0]].r])
+		out[mdl] = e
+	return out
+
 func _write() -> void:
 	var old := CarLights.data()
 	var cars := {}
@@ -268,6 +320,10 @@ func _write() -> void:
 	var js: Dictionary = JSON.parse_string(FileAccess.get_file_as_string(CarLights.DATA)) if FileAccess.file_exists(CarLights.DATA) else {}
 	js.format = "nfsse-car-lights/1"
 	js.cars = cars
+	var tr := _measure_traffic()
+	js.traffic = {}
+	for mdl: String in tr:
+		flat["@flat%d" % flat.size()] = tr[mdl]; js.traffic[mdl] = flat.keys()[flat.size() - 1]
 	var fa := FileAccess.open(CarLights.DATA, FileAccess.WRITE)
 	# short arrays and rules on one line
 	var txt := JSON.stringify(js, " ", false)
@@ -279,6 +335,8 @@ func _write() -> void:
 		at = mt.get_end()
 	out += txt.substr(at)
 	for k: String in flat: out = out.replace(JSON.stringify(k), _one_line(flat[k]))
+	for mdl: String in tr: out = out.replace('"%s": {"head"' % mdl, '\n  "%s": {"head"' % mdl)   # one line per traffic model
+	out = out.replace(", \n", ",\n")
 	fa.store_string(out + "\n")
 	fa.close()
 

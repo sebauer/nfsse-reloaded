@@ -6,8 +6,8 @@ trait of the original is kept on purpose: traffic cars overtake each other now a
 direction too, using the oncoming lane when it is free.
 
 Stage 1 + 2 (this document): window, spawning, lanes, speed limits, car following, lane changes, passing, reactions,
-horn, wrecks, racecraft integration, drawing with the original models, and from stage 3 the engine sound (below).
-Later: the rest of stage 3 (lights, indicators, hazard and brake lights drawn, 3D wheels), stage 4 (speed limits from the speed-limit sign props), police (own design).
+horn, wrecks, racecraft integration, drawing with the original models, and from stage 3 the engine sound and the lights (below).
+Later: the rest of stage 3 (3D wheels, material maps), stage 4 (speed limits from the speed-limit sign props), police (own design).
 
 ## Where it runs
 
@@ -191,9 +191,29 @@ Kinematic along its lane, no `car_model.gd`: speed along the road, a lateral off
   swap it. A car that leaves the range or the drawn window, wrecks (a wreck is silent) or despawns frees its voice.
   CPU: the pick runs per drawn frame without allocations (a fixed list of 4), the gearbox per tick for the 4 voiced
   cars only (`engine_pick`, `engine_tick`, `_engines` in `traffic.gd`); headless nothing plays. To be tuned by ear.
-- **State for stage 3** (`TrafficCar`): `indicator` (-1 / +1, before and during lane changes and passes), `hazard`
+- **Lights, the states** (`TrafficCar`; drawn by `traffic_lights.gd`, next section): `indicator` (-1 / +1, before and during lane changes and passes), `hazard`
   (wreck; shaken by a hit; stopped by a blocker; last car of a standing queue), `brake` (braking harder than 0.6 m/s² or standing),
-  `flash` (headlight flash, 2 s of 4 Hz). The shell's `brake_pos` follows `brake`; nothing else is drawn yet.
+  `flash` (headlight flash: 4 flashes in 2 s). The shell's `brake_pos` follows `brake`.
+
+## Lights (stage 3, 2026-12-14)
+
+`traffic_lights.gd` (`Traffic.lights`, stepped by `main._car_lights` after the cars are placed) draws the states; every
+knob and the budget: docs/LIGHTING.md 1.8 "Traffic" and 2.6.
+
+- **Head and tail lights** by the racers' rule: "Headlights" Auto / On / Off; Auto = the dark scenes (on the open roads
+  every T variant), else each car's own tunnel switch (tunnels, CL3's forest).
+- **Brake lamps** while `brake` is set and `BRAKE_HOLD` (0.25 s) after it; the third brake light where the model has one
+  painted (AXXESS, CRX, JETTA, PROBE).
+- **Indicators** blink from lit at the moment the signal starts, 1.5 Hz ± 8 % per car; `hazard` blinks both sides and goes
+  before `indicator`. A wreck keeps its hazard lights on, its headlights stay as they were.
+- **Headlight flash**: lenses and glare at `FLASH_GLARE`, by day too.
+- Every drawn car has the glowing lamps and their glare at any distance; only the nearest ones light the road (6 cars
+  with headlight beams, 2 of them with shadows, 8 with the red light behind the car).
+- **Lamp places:** `lights/cars.json` `"traffic"`, texel rects per model (docs/LIGHTING.md 1.8). Models without a painted
+  rear indicator use a part of the rear lamp (the entry's `note`).
+- Screenshots: `--trafficscene=lane` (a lane change that waits, oncoming cars) and `=wreck` (hazard lights, a braking car;
+  `--lookback`: headlights) with `--shotwhen=signal` (shoot when an indicator is lit), AL1 `--seg=650`, `--variant=T`.
+- Check: `verify/traffic.gd` scene 6c (the lamps follow the states), `verify/car_lights.gd` 1b (lamp places).
 
 ## Hits and wrecks
 
@@ -420,7 +440,7 @@ measure a race or a drive through random traffic (docs/AI_RACECRAFT_DESIGN.md 14
   line, racers held up in the run-in at 6 + 3 per km (the run-in check fails there): racer AI, not traffic.
   Next: the oncoming half as a gap (stage B2b), after the owner's drive. Predicting traffic from its own plan (2026-12-14,
   above) did not reduce the hits (docs/AI_RACECRAFT_DESIGN.md 14.14): most oncoming ones are seen less than 2.5 s before.
-- Stage 3 / 4 and police (above).
+- The rest of stage 3, stage 4 and police (above).
 - The road's ends: a car that reaches one leaves there even in view (counted, `stats.end_in_view`): oncoming cars at the
   road's start behind the player (rare now: the start fill puts none behind the front row), cars of his direction past
   the finish. Not solved; an idea: cars stop at the road's end like at a lane end and leave when out of view.

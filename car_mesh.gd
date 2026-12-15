@@ -264,6 +264,7 @@ uniform float head_glow = 0.0;
 uniform vec3 head_rgb = vec3(1.0, 0.9, 0.7);
 uniform vec4 head_ps = vec4(0.0, 0.0, 0.0, 0.0);    // the left head lamp (model frame, m), radius
 uniform int head_cls = 5;
+bool lamps_on() { return tail_glow > 0.0 || head_glow > 0.0; }
 vec3 lamp_glow(vec3 col, int id, vec3 mp, vec2 uv) {
 	vec3 e = vec3(0.0);
 	if (tail_glow > 0.0) { vec2 tm = texture(tail_tex, uv).rg; e += tail_rgb * (tail_glow * tm.x - tail_only * tm.y); }
@@ -273,6 +274,26 @@ vec3 lamp_glow(vec3 col, int id, vec3 mp, vec2 uv) {
 		e += head_rgb * head_glow * k * (0.6 + 0.4 * dot(col, vec3(0.3, 0.59, 0.11)));
 	}
 	return e;
+}
+"""
+
+## The traffic cars' lamp glow instead of LAMP_GLSL (use_lamp_map; traffic_lights.gd): the lamps come from a map (texel
+## rects of lights/cars.json "traffic"), their states per car as instance uniforms, since every car of a model shares
+## the materials. lamp_e: x head lenses, y tail + brake lamps, z / w the left / right indicators (front and rear;
+## mp.x > 0 = left); lamp_b: the third brake light.
+const LAMP_MAP_GLSL := """
+uniform sampler2D lamp_tex : filter_nearest, repeat_disable;       // r head, g tail / brake, b indicator, a third brake light
+uniform vec3 tail_rgb = vec3(0.96, 0.007, 0.007);
+uniform vec3 head_rgb = vec3(1.0, 0.9, 0.7);
+uniform vec3 ind_rgb = vec3(1.0, 0.25, 0.0);
+instance uniform vec4 lamp_e = vec4(0.0);
+instance uniform float lamp_b = 0.0;
+bool lamps_on() { return lamp_e.x + lamp_e.y + lamp_e.z + lamp_e.w + lamp_b > 0.0; }
+vec3 lamp_glow(vec3 col, int id, vec3 mp, vec2 uv) {
+	vec4 m = texture(lamp_tex, uv);
+	float k = 0.6 + 0.4 * dot(col, vec3(0.3, 0.59, 0.11));
+	return k * (head_rgb * lamp_e.x * m.r + ind_rgb * (mp.x > 0.0 ? lamp_e.z : lamp_e.w) * m.b)
+			+ tail_rgb * (lamp_e.y * m.g + lamp_b * m.a);
 }
 """
 
@@ -308,7 +329,7 @@ void fragment() {
 	vec4 c = texture(albedo_tex, UV);
 	if (c.a < 0.5) discard;
 	ALBEDO = c.rgb;
-	if (tail_glow > 0.0 || head_glow > 0.0) ALBEDO += lamp_glow(c.rgb, int(texture(mat_tex, UV).r * 255.0 + 0.5), mpos, UV);
+	if (lamps_on()) ALBEDO += lamp_glow(c.rgb, int(texture(mat_tex, UV).r * 255.0 + 0.5), mpos, UV);
 }
 """
 
@@ -443,7 +464,7 @@ void fragment() {
 		SPECULAR = clamp(a.y * refl_p, 0.0, 1.0);
 		METALLIC = a.z * clamp(refl_p, 0.0, 1.0);
 		EMISSION = vec3(0.0);
-		if (tail_glow > 0.0 || head_glow > 0.0) EMISSION = lamp_glow(c.rgb, id, mpos, UV);
+		if (lamps_on()) EMISSION = lamp_glow(c.rgb, id, mpos, UV);
 		if (a.w > 0.0) {
 			// the clear coat (COAT_SKY_GAIN) rides on Godot's specular path, so it reflects what that path sees: the
 			// "Reflect scenery" probe (scenery and sky) or, without it, the sky's radiance cubemap. Godot's
@@ -1157,6 +1178,29 @@ static func brake_mask(mask: Image, tex: String, rules: Array) -> Image:
 		if only:
 			for i in comp: out.set_pixel(i % w, i / w, Color(1, 1, 0, 1))
 	return out
+
+## Traffic models (traffic.gd): the lamp glow from a map of the lamps' texel rects (`e` = the model's entry of
+## lights/cars.json "traffic") with per-car states (LAMP_MAP_GLSL) instead of the tail mask and one head lamp position.
+func use_lamp_map(e: Dictionary) -> void:
+	for l: Array in look:
+		l[1] = _shader(BODY_LIT_SHADER.replace(LAMP_GLSL, LAMP_MAP_GLSL))
+		l[2] = _shader(BODY_SHADER.replace(LAMP_GLSL, LAMP_MAP_GLSL))
+	for key: String in mat_keys:
+		for m: ShaderMaterial in mat_keys[key]:
+			var t := m.get_shader_parameter("albedo_tex") as Texture2D
+			m.set_shader_parameter("lamp_tex", ImageTexture.create_from_image(lamp_map(e, key, Vector2i(t.get_size()))))
+			var ic := TrafficLights.IND_COLOR.srgb_to_linear()
+			m.set_shader_parameter("ind_rgb", Vector3(ic.r, ic.g, ic.b))
+	apply_look()
+
+## The lamp map of texture `key`: r head, g tail / brake, b indicators, a third brake light (0 / 1 per texel).
+static func lamp_map(e: Dictionary, key: String, size: Vector2i) -> Image:
+	var img := Image.create(size.x, size.y, false, Image.FORMAT_RGBA8); img.fill(Color(0, 0, 0, 0))
+	for k: Array in [["head", Color(1, 0, 0, 0)], ["tail", Color(0, 1, 0, 0)], ["ind_f", Color(0, 0, 1, 0)],
+			["ind_r", Color(0, 0, 1, 0)], ["brake", Color(0, 0, 0, 1)]]:
+		for a: Array in (e.get(k[0], {}) as Dictionary).get("rects", []):
+			if str(a[0]) == key: img.fill_rect(Rect2i(int(a[1]), int(a[2]), int(a[3]) - int(a[1]) + 1, int(a[4]) - int(a[2]) + 1), k[1])
+	return img
 
 func _set_glow_params(m: ShaderMaterial) -> void:
 	var tl := tail_on.srgb_to_linear(); var hc := CarLights.LENS_COLOR.srgb_to_linear()

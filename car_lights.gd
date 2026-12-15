@@ -183,6 +183,7 @@ uniform vec2 wide_deg = vec2(55.0, 88.0);
 uniform float fog_k = 0.0;          // haze density × GLARE_HAZE
 uniform float fog_wide = 0.0;       // halo radius × (1 + this)
 uniform float tap_px = 2.0;
+instance uniform float amp = 1.0;   // per quad: traffic_lights.gd (its cars share the materials); 1 for the racers
 uniform vec2 occ = vec2(0.25, 0.005);
 uniform sampler2D depth_tex : hint_depth_texture, filter_nearest;
 varying float w_core;
@@ -202,7 +203,7 @@ void vertex() {
 	float h0 = halo_r * (1.0 + fog_wide);
 	rh = max(h0, min_px.y * mpp);
 	float far = clamp(sqrt(core_r / rc), far_min, 1.0);
-	float k = lobe * far * exp(-fog_k * dist);
+	float k = lobe * far * exp(-fog_k * dist) * amp;
 	w_core = core * k; w_halo = halo * k;
 	rq = 5.0 * rh;
 	lamp = c;
@@ -306,7 +307,7 @@ static var head_on_delay := HEAD_AUTO_ON_S    # "Headlights on delay" (--headlig
 static var head_off_delay := HEAD_AUTO_OFF_S  # "Headlights off delay" (--headlightoffdelay=<s>, 0 ... 3): Auto only
 static var tail_strength := 1.7         # (the owner, 2026-12-11, was 2.0) "Tail light glow" (--tailglow=<k>, 0 ... 2): tail glow and the red road light
 static var brake_strength := 1.35       # "Brake light glow" (--brakeglow=<k>, 0 ... 2): brake glow and its road light
-static var _data := {}
+static var _data := {}                  # lights/cars.json
 
 var mesh: CarMesh
 var spots := true                       # real headlight beams (the player's car)
@@ -330,6 +331,9 @@ var glare_e := 0.0                      # glare energy factor as set (head_glare
 var cone_e := 0.0                       # cone energy as set (verify)
 var cone_lod := 1.0                     # other cars: the cones' fade by the camera distance (beam_fog_lod)
 static var _cone_mesh: ArrayMesh
+static var _quad: QuadMesh
+static var _glare_shader: Shader
+static var _cone_shader: Shader
 var tail_glow := 0.0
 var tail_only := 0.0                    # the tail lights' part of tail_glow (not on the brake-only texels)
 var auto_on := false                    # Auto's tunnel switch (auto_step), before the fade
@@ -339,12 +343,17 @@ var auto_fresh := true                  # the next auto_step takes the state fro
 var auto_tick := -1                     # car tick count (CarModel.timer_ticks) of the last auto_update
 var auto_node := -1                     # the car's node at the last auto_update
 
-## The lamps of every car (lights/cars.json "cars").
-static func data() -> Dictionary:
+static func _file() -> Dictionary:
 	if _data.is_empty() and FileAccess.file_exists(DATA):
 		var js: Variant = JSON.parse_string(FileAccess.get_file_as_string(DATA))
-		if typeof(js) == TYPE_DICTIONARY: _data = (js as Dictionary).get("cars", {})
+		if typeof(js) == TYPE_DICTIONARY: _data = js
 	return _data
+
+## The lamps of every car (lights/cars.json "cars").
+static func data() -> Dictionary: return _file().get("cars", {})
+
+## The lamps of the traffic models (lights/cars.json "traffic"; traffic_lights.gd).
+static func traffic_data() -> Dictionary: return _file().get("traffic", {})
 
 ## The headlights' target 0 ... 1: Off 0, On 1, Auto 1 in a dark scene, else `tunnel` (the car's auto_amount).
 static func target(dark: bool, tunnel: float) -> float:
@@ -425,63 +434,92 @@ func setup(m: CarMesh, with_spots := true, prop_shadows := true) -> void:
 		var bp := beam_profile(hl)
 		profile = bp[0]; beam_k = float(bp[1])
 		for sx in [1.0, -1.0]:
-			var s := SpotLight3D.new(); s.name = "headlight_" + ("l" if sx > 0.0 else "r")
+			var s := make_head_spot(); s.name = "headlight_" + ("l" if sx > 0.0 else "r")
 			s.position = Vector3(fp.x * sx, fp.y, maxf(fp.z, bb.end.z) + HEAD_AHEAD)
-			s.basis = Basis.looking_at(Vector3(0, 0, 1))            # -z of the light along the car's +z
-			s.light_color = HEAD_COLOR; s.light_specular = HEAD_SPECULAR   # also the track shader's headlight mark
-			s.light_volumetric_fog_energy = HEAD_VOL_FOG
-			s.light_cull_mask = ~Cockpit.PROBE_SUN_LAYER   # not on the cockpit probe's "sun" quad (cockpit.gd)
-			s.spot_angle = HEAD_ANGLE; s.spot_angle_attenuation = HEAD_ANGLE_ATT; s.spot_attenuation = HEAD_DECAY
 			s.light_projector = profile
-			s.shadow_enabled = true; s.shadow_caster_mask = CarMesh.CAR_LAYER | HEAD_SHADOW_LAYER
-			s.shadow_bias = HEAD_SHADOW_BIAS; s.shadow_normal_bias = HEAD_SHADOW_NORMAL_BIAS; s.shadow_blur = HEAD_SHADOW_BLUR
-			s.visible = false
 			add_child(s); head.append(s)
 		_setup_glare(Vector3(fp.x, fp.y, fp.z + GLARE_AHEAD))
 		for i in (PROP_SHADOWS if prop_shadows else 0):
 			var c := MeshInstance3D.new(); c.name = "head_shadow_%d" % i; c.top_level = true; c.visible = false
 			c.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_SHADOWS_ONLY; c.layers = HEAD_SHADOW_LAYER
 			add_child(c); prop_pool.append(c)
-	rear = SpotLight3D.new(); rear.name = "rear_light"
+	rear = make_rear_spot(); rear.name = "rear_light"
 	rear.position = Vector3(0, tp.y, minf(tp.z, bb.position.z) - REAR_AHEAD)
-	rear.basis = Basis.looking_at(Vector3(0, -sin(deg_to_rad(REAR_PITCH_DEG)), -cos(deg_to_rad(REAR_PITCH_DEG))))
-	rear.light_color = REAR_COLOR; rear.light_specular = 0.2; rear.light_volumetric_fog_energy = REAR_VOL_FOG
-	rear.light_cull_mask = ~Cockpit.PROBE_SUN_LAYER
-	rear.spot_range = REAR_RANGE; rear.spot_angle = REAR_ANGLE; rear.spot_angle_attenuation = 1.0
-	rear.shadow_enabled = false; rear.visible = false
 	add_child(rear)
+
+## A headlight beam (hidden, unplaced, without its pattern `light_projector`: beam_profile); traffic_lights.gd too.
+static func make_head_spot() -> SpotLight3D:
+	var s := SpotLight3D.new()
+	s.basis = Basis.looking_at(Vector3(0, 0, 1))            # -z of the light along the car's +z
+	s.light_color = HEAD_COLOR; s.light_specular = HEAD_SPECULAR   # also the track shader's headlight mark
+	s.light_volumetric_fog_energy = HEAD_VOL_FOG
+	s.light_cull_mask = ~Cockpit.PROBE_SUN_LAYER   # not on the cockpit probe's "sun" quad (cockpit.gd)
+	s.spot_angle = HEAD_ANGLE; s.spot_angle_attenuation = HEAD_ANGLE_ATT; s.spot_attenuation = HEAD_DECAY
+	s.shadow_enabled = true; s.shadow_caster_mask = CarMesh.CAR_LAYER | HEAD_SHADOW_LAYER
+	s.shadow_bias = HEAD_SHADOW_BIAS; s.shadow_normal_bias = HEAD_SHADOW_NORMAL_BIAS; s.shadow_blur = HEAD_SHADOW_BLUR
+	s.visible = false
+	return s
+
+## The red light behind a car (hidden, unplaced); traffic_lights.gd too.
+static func make_rear_spot() -> SpotLight3D:
+	var s := SpotLight3D.new()
+	s.basis = Basis.looking_at(Vector3(0, -sin(deg_to_rad(REAR_PITCH_DEG)), -cos(deg_to_rad(REAR_PITCH_DEG))))
+	s.light_color = REAR_COLOR; s.light_specular = 0.2; s.light_volumetric_fog_energy = REAR_VOL_FOG
+	s.light_cull_mask = ~Cockpit.PROBE_SUN_LAYER
+	s.spot_range = REAR_RANGE; s.spot_angle = REAR_ANGLE; s.spot_angle_attenuation = 1.0
+	s.shadow_enabled = false; s.visible = false
+	return s
 
 ## The glare quads and fog cones at the left lens `p` (model frame, x mirrored for the right one):
 ## children of the rig (they follow the sprung body), their axis the rig's +z; one material each for both lamps.
 func _setup_glare(p: Vector3) -> void:
-	glare_mat = ShaderMaterial.new(); glare_mat.shader = Shader.new(); glare_mat.shader.code = GLARE_SHADER
-	glare_mat.set_shader_parameter("color", HEAD_COLOR)
-	glare_mat.set_shader_parameter("core_r", GLARE_CORE_R); glare_mat.set_shader_parameter("halo_r", GLARE_HALO_R)
-	glare_mat.set_shader_parameter("min_px", Vector2(GLARE_CORE_PX, GLARE_HALO_PX))
-	glare_mat.set_shader_parameter("far_min", GLARE_FAR_MIN); glare_mat.set_shader_parameter("lobe_deg", GLARE_DEG)
-	glare_mat.set_shader_parameter("wide", GLARE_WIDE); glare_mat.set_shader_parameter("wide_deg", GLARE_WIDE_DEG)
-	glare_mat.set_shader_parameter("tap_px", GLARE_TAP_PX)
-	glare_mat.set_shader_parameter("occ", Vector2(GLARE_OCC_TOL, GLARE_OCC_REL))
-	cone_mat = ShaderMaterial.new(); cone_mat.shader = Shader.new(); cone_mat.shader.code = CONE_SHADER
-	cone_mat.set_shader_parameter("color", HEAD_COLOR); cone_mat.set_shader_parameter("beam_len", BEAM_LEN)
-	cone_mat.set_shader_parameter("r0", BEAM_R0 * 0.999); cone_mat.set_shader_parameter("r1", BEAM_R1 * 0.999)
-	cone_mat.set_shader_parameter("back", BEAM_BACK); cone_mat.set_shader_parameter("fall", BEAM_FALL)
-	cone_mat.set_shader_parameter("near_fade", BEAM_NEAR)
-	cone_mat.set_shader_parameter("soft_m", BEAM_SOFT)
-	if _cone_mesh == null: _cone_mesh = cone_mesh()
-	var q := QuadMesh.new(); q.size = Vector2(1, 1)
+	glare_mat = make_glare_mat(); cone_mat = make_cone_mat()
 	for sx in [1.0, -1.0]:
 		var at := Vector3(p.x * sx, p.y, p.z)
-		var g := MeshInstance3D.new(); g.name = "glare_" + ("l" if sx > 0.0 else "r")
-		g.mesh = q; g.material_override = glare_mat; g.position = at
-		g.extra_cull_margin = 16384.0              # placed in the vertex shader
-		g.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF; g.layers = GLARE_LAYER; g.visible = false
+		var g := make_glare(glare_mat); g.name = "glare_" + ("l" if sx > 0.0 else "r"); g.position = at
 		add_child(g); glare.append(g)
-		var c := MeshInstance3D.new(); c.name = "fog_cone_" + ("l" if sx > 0.0 else "r")
-		c.mesh = _cone_mesh; c.material_override = cone_mat; c.position = at
-		c.basis = Basis(Vector3.RIGHT, deg_to_rad(BEAM_TILT_DEG))   # +z tilted down
-		c.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF; c.layers = GLARE_LAYER; c.visible = false
+		var c := make_cone(cone_mat); c.name = "fog_cone_" + ("l" if sx > 0.0 else "r"); c.position = at
 		add_child(c); cone.append(c)
+
+## The glare's material with the headlamps' values (energies `core` / `halo` 0); traffic_lights.gd too.
+static func make_glare_mat() -> ShaderMaterial:
+	var m := ShaderMaterial.new()
+	if _glare_shader == null: _glare_shader = Shader.new(); _glare_shader.code = GLARE_SHADER
+	m.shader = _glare_shader
+	m.set_shader_parameter("color", HEAD_COLOR)
+	m.set_shader_parameter("core_r", GLARE_CORE_R); m.set_shader_parameter("halo_r", GLARE_HALO_R)
+	m.set_shader_parameter("min_px", Vector2(GLARE_CORE_PX, GLARE_HALO_PX))
+	m.set_shader_parameter("far_min", GLARE_FAR_MIN); m.set_shader_parameter("lobe_deg", GLARE_DEG)
+	m.set_shader_parameter("wide", GLARE_WIDE); m.set_shader_parameter("wide_deg", GLARE_WIDE_DEG)
+	m.set_shader_parameter("tap_px", GLARE_TAP_PX)
+	m.set_shader_parameter("occ", Vector2(GLARE_OCC_TOL, GLARE_OCC_REL))
+	return m
+
+static func make_cone_mat() -> ShaderMaterial:
+	var m := ShaderMaterial.new()
+	if _cone_shader == null: _cone_shader = Shader.new(); _cone_shader.code = CONE_SHADER
+	m.shader = _cone_shader
+	m.set_shader_parameter("color", HEAD_COLOR); m.set_shader_parameter("beam_len", BEAM_LEN)
+	m.set_shader_parameter("r0", BEAM_R0 * 0.999); m.set_shader_parameter("r1", BEAM_R1 * 0.999)
+	m.set_shader_parameter("back", BEAM_BACK); m.set_shader_parameter("fall", BEAM_FALL)
+	m.set_shader_parameter("near_fade", BEAM_NEAR)
+	m.set_shader_parameter("soft_m", BEAM_SOFT)
+	return m
+
+## One glare quad / fog cone of material `m` (hidden, unplaced).
+static func make_glare(m: ShaderMaterial) -> MeshInstance3D:
+	if _quad == null: _quad = QuadMesh.new(); _quad.size = Vector2(1, 1)
+	var g := MeshInstance3D.new(); g.mesh = _quad; g.material_override = m
+	g.extra_cull_margin = 16384.0              # placed in the vertex shader
+	g.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF; g.layers = GLARE_LAYER; g.visible = false
+	return g
+
+static func make_cone(m: ShaderMaterial) -> MeshInstance3D:
+	if _cone_mesh == null: _cone_mesh = cone_mesh()
+	var c := MeshInstance3D.new(); c.mesh = _cone_mesh; c.material_override = m
+	c.basis = Basis(Vector3.RIGHT, deg_to_rad(BEAM_TILT_DEG))   # +z tilted down
+	c.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF; c.layers = GLARE_LAYER; c.visible = false
+	return c
 
 ## The fog cone's hull: along +z from 0 to BEAM_LEN, radius BEAM_R0 ... BEAM_R1 (the shader's profile lies inside it).
 static func cone_mesh() -> ArrayMesh:
