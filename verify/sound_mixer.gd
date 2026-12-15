@@ -2,7 +2,7 @@ extends SceneTree
 # The buses and mixer sliders (sound_buses.gd, docs/SOUND.md section 2), headless: values only, nothing is heard.
 # 1. Layout: SFX sends to Master, every group (9: Road Noise next to Ambient, the Opponents master last) to SFX, except
 #    the three opponent groups: to Opponents (its compressor, COMP_*, and the opponents' master slider), which sends to
-#    SFX (created once), and Player Engine / Tyres / FX and Road Noise: to Cabin (high shelf, low shelf, small-room
+#    SFX (created once), and Player Engine / Tyres / FX and Road Noise: to Cabin (low-pass, low shelf, small-room
 #    reverb), which sends to SFX; the hard limiter is the last effect on Master; the voices of the player's and an
 #    opponent's CarSound sit on their groups' buses (wind on Road Noise, roadside on Ambient). Defaults: every group
 #    100 % = 0 dB except Road Noise 70 % = -3.10 dB; --vol-road-noise= and --vol-opponents=<percent> are parsed
@@ -10,12 +10,16 @@ extends SceneTree
 # 2. A group at 0 % is muted (silent), 50 / 100 / 200 % = -6 / 0 / +6 dB; the effects volume 0 mutes SFX, 127 = the
 #    fixed mix trim MIX_TRIM_DB (-6 dB).
 # 3. The closed-cabin stage follows CarSound.closed_cabin, not in_car (in_car alone, the bumper camera: off): the player
-#    car's first tick sets it at once (the low-pass on the opponent groups and Ambient at CABIN_CUTOFF_HZ, the Cabin
-#    shelves at CABIN_HIGH_SHELF_DB / CABIN_LOW_SHELF_DB, the small room at CABIN_ROOM_WET, the Player FX impact shelf
-#    at CABIN_IMPACT_DB); a switch out sets the target and fades (half way: the cutoff at the logarithmic middle, still
-#    on), at the fade's end everything is off; back in it is on at once at the neutral end (open cutoff, 0 dB, wet 0),
-#    half way at half the dB / wet, and at the constants after CABIN_FADE_S. Cabin damping: 0 % = neutral and off,
-#    100 % = the constants, 200 % = twice the dB / wet and the cutoff further down (log), --cabin=<percent> parsed.
+#    car's first tick sets it at once (the low-pass on the opponent groups and Ambient at CABIN_OUTSIDE_CUTOFF_HZ, the
+#    Cabin low-pass at CABIN_OWN_CUTOFF_HZ, its low shelf at CABIN_LOW_SHELF_DB, the small room at CABIN_ROOM_WET, the
+#    Player FX impact shelf at CABIN_IMPACT_DB); both low-passes first order: their poles recovered from Godot's
+#    cutoff / resonance (RBJ biquad, FILTER_6DB = one stage), the response computed from the same coefficients: no
+#    peak, 6 dB/octave (2 -> 4 kHz), -3 / -6 / -11 / -14 dB (+-2.5) at 0.5 / 1 / 2 / 4 kHz on the own car; a switch out
+#    sets the target and fades (half way: the outside pole at the logarithmic middle, still on), at the fade's end
+#    everything is off; back in it is on at once at the neutral end (open cutoff, 0 dB, wet 0), half way at half the
+#    dB / wet, and at the constants after CABIN_FADE_S. Cabin damping: 0 % = neutral and off, 50 % = half, 100 % = the
+#    constants, 200 % = both cutoffs further down (log, floor CABIN_CUTOFF_MIN_HZ) with the bass shelves and the room
+#    still at their 100 % values; --cabin=<percent> parsed.
 #    The tunnel reverb is on with the full wet level after REVERB_FADE in AL1's
 #    tunnel and off again on the open road.
 # 3b. Output stage calibration (docs/SOUND.md section 3, "Output stage"): the voices use CarSound's distance law, not
@@ -68,7 +72,7 @@ func _initialize() -> void:
 			and lim.ceiling_db < 0.0
 	var cab_i := AudioServer.get_bus_index(SoundBuses.CABIN)
 	layout = layout and cab_i >= 0 and AudioServer.get_bus_send(cab_i) == SoundBuses.SFX \
-			and AudioServer.get_bus_effect(cab_i, 0) is AudioEffectHighShelfFilter \
+			and AudioServer.get_bus_effect(cab_i, 0) is AudioEffectLowPassFilter \
 			and AudioServer.get_bus_effect(cab_i, 1) is AudioEffectLowShelfFilter \
 			and AudioServer.get_bus_effect(cab_i, 2) is AudioEffectReverb \
 			and AudioServer.get_bus_effect(AudioServer.get_bus_index(SoundBuses.PLAYER_FX), 0) is AudioEffectLowShelfFilter \
@@ -123,29 +127,57 @@ func _initialize() -> void:
 	var lp := func() -> bool:
 		return AudioServer.is_bus_effect_enabled(AudioServer.get_bus_index(SoundBuses.OPPONENT_ENGINE), 0)
 	var hz := func() -> float:
-		return (AudioServer.get_bus_effect(AudioServer.get_bus_index(SoundBuses.OPPONENT_TYRES), 0) as AudioEffectLowPassFilter).cutoff_hz
+		return _pole_hz(AudioServer.get_bus_effect(AudioServer.get_bus_index(SoundBuses.OPPONENT_TYRES), 0) as AudioEffectLowPassFilter)
 	cab_i = AudioServer.get_bus_index(SoundBuses.CABIN)
 	var fx_i := AudioServer.get_bus_index(SoundBuses.PLAYER_FX)
 	var amb_i := AudioServer.get_bus_index(SoundBuses.AMBIENT)
-	# the stage's state: [all on, all off, cutoff Hz (Ambient), high shelf dB, low shelf dB, impact dB, room wet]
+	# the stage's state: [all on, all off, outside pole Hz (Ambient), own pole Hz (Cabin), low shelf dB, impact dB,
+	# room wet, both low-passes FILTER_6DB, [outside cutoff, Q, own cutoff, Q] as set on Godot's filters]
 	var st := func() -> Array:
 		var on: bool = AudioServer.is_bus_effect_enabled(amb_i, 0) and AudioServer.is_bus_effect_enabled(fx_i, 0) and lp.call()
 		var off: bool = not AudioServer.is_bus_effect_enabled(amb_i, 0) and not AudioServer.is_bus_effect_enabled(fx_i, 0) and not lp.call()
 		for k in 3:
 			on = on and AudioServer.is_bus_effect_enabled(cab_i, k); off = off and not AudioServer.is_bus_effect_enabled(cab_i, k)
-		return [on, off, (AudioServer.get_bus_effect(amb_i, 0) as AudioEffectLowPassFilter).cutoff_hz,
-			2.0 * linear_to_db((AudioServer.get_bus_effect(cab_i, 0) as AudioEffectHighShelfFilter).gain),
+		var olp := AudioServer.get_bus_effect(amb_i, 0) as AudioEffectLowPassFilter
+		var clp := AudioServer.get_bus_effect(cab_i, 0) as AudioEffectLowPassFilter
+		return [on, off, _pole_hz(olp), _pole_hz(clp),
 			2.0 * linear_to_db((AudioServer.get_bus_effect(cab_i, 1) as AudioEffectLowShelfFilter).gain),
 			2.0 * linear_to_db((AudioServer.get_bus_effect(fx_i, 0) as AudioEffectLowShelfFilter).gain),
-			(AudioServer.get_bus_effect(cab_i, 2) as AudioEffectReverb).wet]
-	# the stage at strength k (1 = the constants), cutoff by the log law with its floor
+			(AudioServer.get_bus_effect(cab_i, 2) as AudioEffectReverb).wet,
+			olp.db == AudioEffectFilter.FILTER_6DB and clp.db == AudioEffectFilter.FILTER_6DB,
+			[olp.cutoff_hz, olp.resonance, clp.cutoff_hz, clp.resonance]]
+	# the stage at strength k (1 = the constants): poles by the log law with their floor (0.5 % tolerance), the bass
+	# shelves and the room at min(k, 1); at the neutral end (k 0, two equal poles: the recovery is ill-conditioned there)
+	# Godot's cutoff at CABIN_OPEN_HZ and Q 0.5 directly
+	var want := func(full_hz: float, k: float) -> float:
+		return maxf(exp(lerpf(log(SoundBuses.CABIN_OPEN_HZ), log(full_hz), k)), SoundBuses.CABIN_CUTOFF_MIN_HZ)
+	var near := func(got: float, w: float) -> bool: return absf(got / w - 1.0) < 0.005
 	var at := func(a: Array, k: float) -> bool:
-		var want_hz := maxf(exp(lerpf(log(SoundBuses.CABIN_OPEN_HZ), log(SoundBuses.CABIN_CUTOFF_HZ), k)), SoundBuses.CABIN_CUTOFF_MIN_HZ)
-		return absf(a[2] - want_hz) < 1.0 and absf(a[3] - k * SoundBuses.CABIN_HIGH_SHELF_DB) < 0.01 \
-				and absf(a[4] - k * SoundBuses.CABIN_LOW_SHELF_DB) < 0.01 and absf(a[5] - k * SoundBuses.CABIN_IMPACT_DB) < 0.01 \
-				and absf(a[6] - k * SoundBuses.CABIN_ROOM_WET) < 0.001 and absf(hz.call() - want_hz) < 1.0
+		var kb := minf(k, 1.0)
+		var wo: float = want.call(SoundBuses.CABIN_OUTSIDE_CUTOFF_HZ, k)
+		var raw: Array = a[8]
+		var poles: bool = absf(raw[0] - SoundBuses.CABIN_OPEN_HZ) < 1.0 and absf(raw[1] - 0.5) < 0.001 \
+				and absf(raw[2] - SoundBuses.CABIN_OPEN_HZ) < 1.0 and absf(raw[3] - 0.5) < 0.001 if k == 0.0 \
+				else near.call(a[2], wo) and near.call(a[3], want.call(SoundBuses.CABIN_OWN_CUTOFF_HZ, k)) and near.call(hz.call(), wo)
+		return a[7] and poles \
+				and absf(a[4] - kb * SoundBuses.CABIN_LOW_SHELF_DB) < 0.01 and absf(a[5] - kb * SoundBuses.CABIN_IMPACT_DB) < 0.01 \
+				and absf(a[6] - kb * SoundBuses.CABIN_ROOM_WET) < 0.001
 	me.in_car = true; me.closed_cabin = true; me.tick()           # first tick: at once
 	var s0: Array = st.call(); var cab_in: bool = s0[0] and at.call(s0, 1.0)
+	# the responses at 100 %: [500, 1k, 2k, 4k] dB of both low-passes, their maximum over 20 Hz ... 18 kHz
+	var probe := [500.0, 1000.0, 2000.0, 4000.0]
+	var own_lp := AudioServer.get_bus_effect(cab_i, 0) as AudioEffectLowPassFilter
+	var out_lp := AudioServer.get_bus_effect(amb_i, 0) as AudioEffectLowPassFilter
+	var own_db: Array = probe.map(func(q: float) -> float: return _lp_db(own_lp, q))
+	var out_db: Array = probe.map(func(q: float) -> float: return _lp_db(out_lp, q))
+	var peak := -100.0
+	var fq := 20.0
+	while fq < 18000.0:
+		peak = maxf(peak, maxf(_lp_db(own_lp, fq), _lp_db(out_lp, fq))); fq *= 1.05
+	var aim := [-3.0, -6.0, -11.0, -14.0]
+	var resp_ok := peak < 0.01
+	for j in 4: resp_ok = resp_ok and absf(own_db[j] - aim[j]) <= 2.5
+	for d: Array in [own_db, out_db]: resp_ok = resp_ok and absf(d[2] - d[3] - 6.0) < 0.5   # 6 dB/octave
 	me.closed_cabin = false; me.tick()                            # a switch out (in_car stays: the bumper camera)
 	var out_target: bool = not SoundBuses.cabin and lp.call()
 	SoundBuses.update_cabin(SoundBuses.CABIN_FADE_S / 2.0)
@@ -164,12 +196,13 @@ func _initialize() -> void:
 	var d50: bool = SoundBuses.cabin_damping == 50.0 and at.call(s7, 0.5)
 	SoundBuses.set_cabin_damping(100.0); var d100: bool = at.call(st.call(), 1.0)
 	me.closed_cabin = false; me.tick(); SoundBuses.update_cabin(SoundBuses.CABIN_FADE_S)
-	var fade_ok: bool = out_target and mid_on and absf(mid_hz - sqrt(SoundBuses.CABIN_OPEN_HZ * SoundBuses.CABIN_CUTOFF_HZ)) < 1.0 \
+	var fade_ok: bool = out_target and mid_on and near.call(mid_hz, sqrt(SoundBuses.CABIN_OPEN_HZ * SoundBuses.CABIN_OUTSIDE_CUTOFF_HZ)) \
 			and back_on and back_mid and back_end and (st.call() as Array)[1]
-	_check("closed cabin", cab_in and cab_out and fade_ok and d0 and d100 and d200 and d50,
-			"first tick on at the constants %s (%.0f Hz, shelves %+.1f / %+.1f dB, impact %+.1f dB, room wet %.2f); out with in_car on: target %s, half way %.0f Hz on %s, end off and neutral %s; back in at the neutral end %s, half way %s (%+.2f dB), %.2f s later at the constants %s; damping 0 %% off %s, 100 %% %s, 200 %% %s (%.0f Hz, %+.1f dB), --cabin=50 %s" % [
-			cab_in, s0[2], s0[3], s0[4], s0[5], s0[6], out_target, mid_hz, mid_on, cab_out, back_on, back_mid, s3[3],
-			SoundBuses.CABIN_FADE_S, back_end, d0, d100, d200, s6[2], s6[3], d50])
+	_check("closed cabin", cab_in and resp_ok and cab_out and fade_ok and d0 and d100 and d200 and d50,
+			"first tick on at the constants %s (outside %.0f Hz, own %.0f Hz, low shelf %+.1f dB, impact %+.1f dB, room wet %.2f); response %s: own %s dB, outside %s dB at 0.5/1/2/4 kHz, peak %+.3f dB; out with in_car on: target %s, half way %.0f Hz on %s, end off and neutral %s; back in at the neutral end %s, half way %s (%+.2f dB), %.2f s later at the constants %s; damping 0 %% off %s, 100 %% %s, 200 %% %s (%.0f / %.0f Hz, %+.1f dB, wet %.2f), --cabin=50 %s (%.0f / %.0f Hz)" % [
+			cab_in, s0[2], s0[3], s0[4], s0[5], s0[6], resp_ok, _fmt(own_db), _fmt(out_db), peak, out_target, mid_hz,
+			mid_on, cab_out, back_on, back_mid, s3[4], SoundBuses.CABIN_FADE_S, back_end, d0, d100, d200, s6[2], s6[3],
+			s6[4], s6[6], d50, s7[2], s7[3]])
 	var tunnel := -1
 	for s in road.count:
 		if TrackModes.is_tunnel(TrackModes.mode_at(road, s)): tunnel = s; break
@@ -309,3 +342,27 @@ func _views() -> bool:
 	print("sound_mixer: PASS" if ok else "sound_mixer: FAIL")
 	quit(0 if ok else 1)
 	return true
+
+## The real pole (Hz) of a first-order low-pass made by SoundBuses.set_first_order_lowpass, recovered from Godot's
+## cutoff (w0) and resonance (Q): the lower root of Omega^2 - (w0 / Q) Omega + w0^2, un-warped.
+func _pole_hz(lp: AudioEffectLowPassFilter) -> float:
+	var fs := AudioServer.get_mix_rate()
+	var w0 := tan(PI * lp.cutoff_hz / fs)
+	var sum := w0 / lp.resonance
+	return atan((sum - sqrt(maxf(sum * sum - 4.0 * w0 * w0, 0.0))) / 2.0) * fs / PI
+
+## The low-pass's level (dB) at `hz` Hz: Godot's AudioFilterSW LOWPASS coefficients (RBJ cookbook), one stage per
+## FILTER_6DB step (only FILTER_6DB is used here).
+func _lp_db(lp: AudioEffectLowPassFilter, hz: float) -> float:
+	var fs := AudioServer.get_mix_rate()
+	var w := TAU * lp.cutoff_hz / fs
+	var c := cos(w); var alpha := sin(w) / (2.0 * maxf(lp.resonance, 0.0001))
+	var b := [(1.0 - c) / 2.0, 1.0 - c, (1.0 - c) / 2.0]
+	var a := [1.0 + alpha, -2.0 * c, 1.0 - alpha]
+	var ph := TAU * hz / fs
+	var num := Vector2(b[0] + b[1] * cos(ph) + b[2] * cos(2.0 * ph), -b[1] * sin(ph) - b[2] * sin(2.0 * ph))
+	var den := Vector2(a[0] + a[1] * cos(ph) + a[2] * cos(2.0 * ph), -a[1] * sin(ph) - a[2] * sin(2.0 * ph))
+	return linear_to_db(num.length() / den.length()) * (int(lp.db) + 1)
+
+func _fmt(d: Array) -> String:
+	return "/".join(d.map(func(x: float) -> String: return "%.1f" % x))
