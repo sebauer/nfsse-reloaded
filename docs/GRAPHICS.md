@@ -799,9 +799,10 @@ What it does:
     sprite and its shadow copy beyond it (visibility ranges, 15 m of hysteresis); plants as above; nearer, Godot's
     own mesh LODs from the import thin the models out. No MultiMesh: every prop must be able to fall on its own, and Godot's renderer already
     draws repeated meshes with the same material as instances.
-  - Measured (1600 x 900, RX 9070 XT, 840 frames driving from segment 240 / 985, `--print-fps`): 310 / 428 FPS
-    without `--modern`, 324 / 404 with it (materials, sky, sea, props, rails, grass together; the first pair is
-    within the run-to-run noise). Loading CL1: 1.0 s without, 3.7 s with (mostly the grass).
+  - Measured (1600 x 900, RX 9070 XT, 840 frames driving from segment 240 / 985, `--print-fps`): 306 / 423 FPS
+    without `--modern`, 319 / 389 with it (materials, sky, sea, props, rails, grass together; the first pair is
+    within the run-to-run noise), 324 / 403 with `--grass=0`. Loading CL1: 1.0 s without, 2.5 s with: the props
+    0.64 s, the rails 0.47 s, materials and sea 0.18 s each, the grass 0.06 s.
 
 - **Guard rails and fences** (2026-12-16, `modern_rails.gd`, table "rails": material -> kind). The game draws
   CL1's guard rail (18/A000, two runs on the sea side) and chain-link fence (6/B000, behind the promenade) as upright
@@ -837,18 +838,40 @@ What it does:
     the far cards (`IMPOSTOR_SHADER`) the same backlight;
   - sign faces and banners: the game's artwork (upscaled), paint-like roughness; lamp glass and parasol cloth keep
     plain values (smooth glass, matte cloth).
-- **Grass on the verges** (2026-12-16, `modern_grass.gd`). Tufts stand on the terrain beside the road where the
-  table makes the ground grass: class "grass", and the grass part of a two-layer material ("b": "grass"), told by
-  the same mask of the game texel the shader blends by. Never on asphalt, gravel, rock, sand or the sea, never
-  inside the road's verges (+ `ROAD_CLEAR`), not on faces steeper than `MIN_UP`, not beyond `REACH` from the centre
-  line. Each tuft stands on a point of a terrain triangle (no floating) and takes the game texel's colour there, so
-  it has the verge's own colour. A tuft is three crossed cards with one of four pictures (two green, a tall one, a
-  dry one; put together from the single blades of ambientCG Foliage001 by `tools/make_modern_props.py grass`), one
-  MultiMesh per track chunk (480 on CL1, about 250 000 tufts), drawn within `RANGE`; towards it the tufts shrink
-  into the ground (no pop, no blending). Alpha test with the mip-aware threshold of the plants' far cards; a
-  little wind moves the tips. They cast no shadows. Planting costs about 2.5 s of loading (once per track and
-  session). Knobs (`modern_grass.gd`): `DENSITY` 1.3 tufts / m², `REACH` 20 m, `ROAD_CLEAR` 0.6 m, `RANGE` 85 m,
-  `MIN_UP` 0.55, `TUFT_W` 0.6 m, `TUFT_H` 0.36 m, `WIND` 0.05 m, `MAX_TUFTS` 400 000.
+- **Grass on the verges** (`modern_grass.gd`; blade grass since 2026-12-16, the first version was tufts of crossed
+  picture cards: lit by their own normals they never had the ground's brightness, and scattered thinly they stood on
+  the slopes like polka dots).
+  - Existing Godot 4 grass looked at before writing any: **GodotGrass** (Ethan Truong / 2Retr0, MIT, per-blade grass
+    after "Ghost of Tsushima": the most complete blade shader, used here); **godot-procedural-grass** (chaoticbyte,
+    MIT: a simpler blade shader with wind and translucency, nothing GodotGrass lacks); **Grass-Shader-Example**
+    (Malidos: no licence file in the repository, so not usable); **OpenGrass** (asset library, MIT) and the
+    godotshaders.com grass shaders (stylized cards and billboards: the look we are leaving); HungryProton's
+    Scatter is a placement tool for the editor, not a renderer. None of them places grass on an arbitrary track mesh
+    by a material mask, so placement is ours.
+  - Taken from GodotGrass (`SHADER`, licence in `modern/LICENSE-GodotGrass.txt`): the blade shaping (per-blade
+    hashes, clump noise for height, turn and bend), the wind (two scrolling noise fields for direction and strength:
+    gusts travel across the field as waves, the turbulence runs up the blade), the view-space thickening of blades
+    seen edge-on, the widening with distance. Changed: no height map (blades stand on the track's triangles), level
+    of detail per blade, and the lighting and colour (below).
+  - Lighting and colour: a blade is lit with the TERRAIN's normal, not its own, and takes the game texel's colour
+    at its patch (the colour the modern terrain shows there), fresh blades a little greener, dry ones towards straw
+    (per blade), darker at the root, a little light through the tip. So grass and ground share brightness and
+    colour, and towards `RANGE` the blades shrink to nothing and their colour goes to the ground's: no edge.
+  - Placement: a MultiMesh instance is a patch of `BLADES` blade roots on a disc, laid on a random point of a
+    grass triangle with its y axis along the terrain's normal. Same mask as before: class "grass" and the grass
+    part of two-layer materials, never inside the road's verges (+ `ROAD_CLEAR` + the patch radius), not steeper
+    than `MIN_UP`, not beyond `REACH`. Patches are planted per track chunk only around the camera (`AROUND` 5
+    chunks = 120 m each way; at load all at once, 56 ms on CL1; while driving one new chunk per frame, far ones
+    freed). Nothing is planted for the whole track any more.
+  - Without anti-aliasing: blades are 3.5 cm wide at the root (wide for grass) and taper only near the tip; from
+    10 to 70 m ever fewer blades are drawn (down to 12 %, chosen by each blade's own random number, so nothing
+    pops) and those are wider; beyond that they shrink away. What remains: blade edges are stair-stepped up close,
+    and in the middle distance (roughly 15 ... 50 m) the field still crawls a little when the camera moves, as
+    every thin geometry does without MSAA or TAA.
+  - Knobs: panel "Grass density" 0 ... 2 (`--grass=<k>`, default 1, 0 = none; for weaker graphics cards) x
+    `DENSITY` 2.2 patches / m² x `BLADES` 26; `PATCH_R` 0.55 m, `REACH` 20 m, `ROAD_CLEAR` 0.6 m, `MIN_UP` 0.55,
+    `AROUND` 5 chunks, `RANGE` 105 m, `THIN` (10 m, 70 m, 0.12), `BLADE_W` 3.5 cm, `BLADE_H` 0.16 ... 0.48 m,
+    `WIND` 1. About 210 000 blades around the camera on CL1's start straight.
 - **Sea** (2026-12-16, `modern_ocean.gd`, table entry "ocean"). The game paints CL1's sea into the outermost terrain
   strip on the right (8/C000: sand, dark shore rocks, then blue water) and the world ends at its edge, 56 m out.
   - That strip gets `WATER_SHADER`: its sand and rocks stay the game's picture (the table's `shore` = where in the

@@ -165,7 +165,7 @@ but the leaves' colour map and Poly Haven's separate alpha map, `<...>_alpha_1k.
 into one RGBA PNG: the glTF download leaves the alpha map out). `<model>_impostor.png` beside each model is a
 picture of that model for the far level of detail, rendered by `tools/bake_impostors.gd` (a window is needed:
 `Godot --path . -s res://tools/bake_impostors.gd`; run it again after changing a model or its tint).
-67.0 MB in total, 19.7 MB of it the sky.
+66.8 MB in total, 19.7 MB of it the sky.
 
 | asset | source | author (Poly Haven) | licence | size |
 |---|---|---|---|---|
@@ -181,13 +181,18 @@ picture of that model for the far level of detail, rendered by `tools/bake_impos
 | `assets/modern/weathered_brown_planks/` (timber of the guard rail posts: albedo, normal, AO / roughness 1K) | https://polyhaven.com/a/weathered_brown_planks | Dimitrios Savva, Rico Cilliers | CC0 | 0.6 MB |
 | `assets/modern/steel/` (steel of lamps, signs, rails, fence posts: colour, normal, roughness 1K, renamed `steel_*`) | https://ambientcg.com/view?id=Metal009 | ambientCG (Lennart Demes) | CC0 | 1.8 MB |
 | `assets/modern/chain_link/` (`chain_link.png` = colour + opacity as alpha, the wire widened; `chain_link_nor.jpg`; made by `tools/make_modern_props.py fence`) | https://ambientcg.com/view?id=Fence003 | ambientCG (Lennart Demes) | CC0 | 2.3 MB |
-| `assets/modern/grass/grass_tufts.png` (four tufts composed from the asset's single blades by `tools/make_modern_props.py grass`) | https://ambientcg.com/view?id=Foliage001 | ambientCG (Lennart Demes) | CC0 | 0.2 MB |
 | `assets/modern/sky/kloofendal_48d_partly_cloudy_puresky_4k.hdr` (4096 x 2048 HDRI) | https://polyhaven.com/a/kloofendal_48d_partly_cloudy_puresky | Greg Zaal (original), Jarod Guest (sky edits) | CC0 | 19.7 MB |
 
 Downloaded 2026-12-15 through the Poly Haven API (`https://api.polyhaven.com/files/<id>`: `Diffuse`, `nor_gl`, `arm`
 at `1k` / `jpg`; `hdri` at `4k` / `hdr`). `modern/sets.json` (classes, tile sizes, the albedo maps' mean colours, the
 sky's sun position) and `modern/<T>.json` (which game texture becomes which class, the road lines) are our own tables:
 they hold material names and numbers we measured, no game pixels.
+
+### Third-party code
+
+| code | source | author | licence |
+|---|---|---|---|
+| the grass blade shader in `modern_grass.gd` (`SHADER`: adapted, see the file's header and docs/GRAPHICS.md "Grass on the verges") | https://github.com/2Retr0/GodotGrass (`assets/shaders/spatial/grass.gdshader`) | Ethan Truong (2Retr0), (c) 2024 | MIT, text in `modern/LICENSE-GodotGrass.txt` |
 
 ### Not generated: gaps
 

@@ -1,78 +1,163 @@
 ## Modern look, grass on the verges (Reloaded only, EXPERIMENTAL, follows ModernMaterial.enabled: --modern;
-## docs/GRAPHICS.md "Modern look"): tufts of grass standing on the terrain beside the road, where the track's table
-## (modern/<T>.json "materials") makes the ground grass: materials of class "grass", and the grass part of a
-## two-layer material ("b": "grass": only where the game texture's own mask says grass, as the shader blends it).
-## Never on asphalt, gravel, rock, sand or the sea (those materials get none), never inside the road's verges
-## (TrackRoad.verge_l / verge_r + ROAD_CLEAR), not on steep faces. Every tuft stands on a point of a terrain triangle
-## (no floating) and takes the ground's own colour there (the game texel), so it matches the verge it grows from.
-## Tufts = three crossed cards with one of four pictures (assets/modern/grass/grass_tufts.png, made from ambientCG
-## Foliage001 by tools/make_modern_props.py grass: two green, a tall one, a dry one), one MultiMesh per track chunk
-## (24 m of road, both sides), drawn within RANGE m of the camera; towards RANGE the tufts shrink into the ground
-## (no pop, no blending). A little wind moves the tips.
+## docs/GRAPHICS.md "Modern look"): single blades of grass on the terrain beside the road, shaped, bent and moved by
+## the wind in the vertex shader.
 ##
-## main.gd keeps one instance (`modern_grass`): apply() after ModernMaterial.apply_to.
+## The blade shader is adapted from GodotGrass by Ethan Truong (2Retr0), https://github.com/2Retr0/GodotGrass, MIT
+## licence (modern/LICENSE-GodotGrass.txt): its blade shaping (per-blade hashes, clump noise for height, turn and
+## bend), its wind (two scrolling noise fields: direction and strength, so gusts travel across the field as waves,
+## with the turbulence running up the blade), its view-space thickening of blades seen edge-on and its widening
+## with distance. Changed for this game: no height map (the blades stand on the track's terrain triangles), level of
+## detail per blade instead of per tile (THIN), and the lighting: a blade is lit with the TERRAIN's normal, not its
+## own, and coloured with the ground's own colour there (the game texel, as the modern terrain shows it), darker
+## at the root, a little light through the tip. So grass and ground have the same brightness and colour and the
+## grass can fade into the ground (blades shrink to nothing towards RANGE) without an edge.
+##
+## Where: as the terrain's table says (modern/<T>.json "materials"): class "grass", and the grass part of a
+## two-layer material ("b": "grass": where the game texture's mask says grass, as the terrain shader blends it).
+## Never on asphalt, gravel, rock, sand or the sea, never inside the road's verges (+ ROAD_CLEAR), not on faces
+## steeper than MIN_UP, not beyond REACH from the centre line.
+## How: a MultiMesh instance is a PATCH: one mesh of BLADES blades scattered over a disc (their roots; the blade's
+## shape comes from the shader), laid on the terrain at a random point, its y axis along the terrain's normal.
+## Patches are planted per track chunk (24 m of road), only for the chunks around the camera (update(): AROUND
+## chunks each way, one new chunk per frame while driving, the far ones freed): nothing is planted for the whole
+## track, so loading does not wait for it.
+##
+## main.gd keeps one instance (`modern_grass`): apply() after ModernMaterial.apply_to, update() every frame.
 class_name ModernGrass
 extends RefCounted
 
-const DENSITY := 1.3             # tufts per m² of grass ground (no panel knob: change here)
-const REACH := 20.0              # m from the road's centre line up to which tufts are planted
+const DENSITY := 2.2             # patches per m² of grass ground at "Grass density" 1 (x BLADES blades each)
+const BLADES := 26               # blades per patch
+const PATCH_R := 0.55            # m radius of a patch (the blades' roots)
+const REACH := 20.0              # m from the road's centre line up to which grass is planted
 const ROAD_CLEAR := 0.6          # m beyond the road's verge that stay free
-const RANGE := 85.0              # m from the camera at which the tufts have shrunk away (drawn up to RANGE + chunk size)
-const MIN_UP := 0.55             # the ground's normal must point up at least this much (no tufts on walls)
-const TUFT_W := 0.6              # m width of a card
-const TUFT_H := 0.36             # m height of a card (x 0.7 ... 1.3 per tuft; the tall picture x 1.3)
-const WIND := 0.05               # m the tips sway
-const MAX_TUFTS := 400000        # a track is not planted beyond this many (the density is scaled down)
+const MIN_UP := 0.55             # the ground's normal must point up at least this much (no grass on walls)
+const AROUND := 5                # chunks (24 m each) planted before and behind the camera's
+const RANGE := 105.0             # m from the camera at which the blades have shrunk into the ground
+const THIN := Vector3(10.0, 70.0, 0.12)   # from x to y m ever fewer blades are drawn, down to this fraction (wider ones)
+const BLADE_W := 0.035           # m width of a blade at its root (wide for real grass: thin blades flicker)
+const BLADE_H := Vector2(0.16, 0.48)   # m blade height from ... to (clump noise)
+const WIND := 1.0                # wind speed (0 = still)
+const DENSITY_MAX := 2.0         # the panel's "Grass density" 0 ... this
 
-## Placeholders: none. Per instance: COLOR = the ground's colour, INSTANCE_CUSTOM.x = picture 0 ... 3 / 4, .y = phase.
-## Lit like the ground it stands on (normal up), alpha test with a threshold that drops with the mip level (the
-## blades thin out in the smaller mips), darker at the foot.
 const SHADER := """
+// Grass blades. Adapted from GodotGrass (c) 2024 Ethan Truong, MIT licence (modern/LICENSE-GodotGrass.txt),
+// https://github.com/2Retr0/GodotGrass assets/shaders/spatial/grass.gdshader: see modern_grass.gd.
 shader_type spatial;
-render_mode cull_disabled;
-uniform sampler2D tex : source_color, filter_linear_mipmap_anisotropic, repeat_disable;
-uniform float range = 85.0;
-uniform float wind = 0.05;
-varying vec3 ground;
-varying float tip;
-void vertex() {
-	tip = 1.0 - UV.y;
-	UV.x = (UV.x + floor(INSTANCE_CUSTOM.x * 4.0 + 0.5)) * 0.25;
-	vec3 wp = (MODEL_MATRIX * vec4(VERTEX, 1.0)).xyz;
-	float shrink = 1.0 - smoothstep(range * 0.6, range, distance(wp, CAMERA_POSITION_WORLD));
-	VERTEX.y *= shrink;
-	float ph = INSTANCE_CUSTOM.y * 6.2832 + wp.x * 0.35 + wp.z * 0.27;
-	VERTEX.x += (sin(TIME * 1.6 + ph) + 0.5 * sin(TIME * 3.7 + ph * 1.7)) * wind * tip * tip;
-	VERTEX.z += cos(TIME * 1.3 + ph) * wind * 0.6 * tip * tip;
-	NORMAL = vec3(0.0, 1.0, 0.0);
-	ground = COLOR.rgb;
+render_mode cull_disabled, world_vertex_coords;
+uniform sampler2D noise_tex : filter_linear_mipmap, repeat_enable;   // clumps and wind
+uniform float wind_speed = 1.0;
+uniform float range = 105.0;
+uniform vec3 thin = vec3(10.0, 70.0, 0.12);
+uniform float blade_w = 0.035;
+uniform vec2 blade_h = vec2(0.16, 0.48);
+varying vec3 ground;        // the ground's colour (linear)
+varying vec3 n_ground;      // the terrain's normal (world)
+varying float dryness;
+varying float away;         // 0 near ... 1 at the range: the blade's own colour gives way to the ground's
+
+mat3 rotate_x(float angle) {
+	float s = sin(angle), c = cos(angle);
+	return mat3(vec3(1, 0, 0), vec3(0, c, s), vec3(0, -s, c));
 }
+mat3 rotate_y(float angle) {
+	float s = sin(angle), c = cos(angle);
+	return mat3(vec3(c, 0, -s), vec3(0, 1, 0), vec3(s, 0, c));
+}
+float ease_in_quartic(float x) { float a = x * x; return a * a; }
+
+void vertex() {
+	// VERTEX = the blade's root (world); UV = across the blade, 1 - height; COLOR (mesh) = the blade's random numbers,
+	// taken before the instance's colour is multiplied in (INSTANCE_CUSTOM.rgb = the ground's colour, sRGB)
+	vec3 root = VERTEX;
+	float height_factor = 1.0 - UV.y;
+	float hash0 = fract(sin(dot(root.xz, vec2(12.9898, 78.233))) * 43758.5453);
+	float hash1 = fract(sin(dot(root.zx, vec2(39.3468, 11.135))) * 24634.6345);
+	float clump0 = texture(noise_tex, root.zx * 0.075).x;
+	float clump1 = texture(noise_tex, root.xz * 0.5).x;
+	float clump2 = texture(noise_tex, -root.zx * 0.035).x;
+	ground = pow(INSTANCE_CUSTOM.rgb, vec3(2.2));
+	n_ground = normalize(MODEL_MATRIX[1].xyz);
+	dryness = hash1;
+
+	vec3 camera_offset = root - CAMERA_POSITION_WORLD;
+	float dist = length(camera_offset);
+	// level of detail per blade: with distance ever fewer blades stay (by their own random number), the rest wider
+	float keep = mix(1.0, thin.z, smoothstep(thin.x, thin.y, dist));
+	float fade = 1.0 - smoothstep(range * 0.72, range, dist);
+	away = 1.0 - fade;
+	if (hash0 > keep || fade <= 0.0) { VERTEX = root; NORMAL = n_ground; } else {
+		float h = mix(blade_h.x, blade_h.y, mix(hash0 / max(keep, 1e-3), clump0, 0.75)) * fade;
+		float w = blade_w * mix(0.6, 1.0, hash1) * min(pow(1.0 / keep, 0.6), 4.0) * (1.0 + min(ease_in_quartic(0.02 * dist), 3.0));
+		// the blade in its own frame: x across (tapering to the tip), y up
+		vec3 blade = vec3((UV.x - 0.5) * w * (1.0 - height_factor * height_factor * 0.92), height_factor * h, 0.0);
+		vec3 blade_model = blade;
+		// wind: direction and strength from two scrolling noise fields (waves over the field)
+		float turn_angle_base = (mix(-0.15, 0.15, hash0) + clump2 * 0.5) * TAU;
+		float ws = max(wind_speed, 1e-3);
+		float wind_direction = texture(noise_tex, root.zx * 0.005 / ws + TIME * 0.005 * ws).x * TAU;
+		float wind_strength = mix(0.25, 1.0, texture(noise_tex, root.xz * 0.025 / ws + TIME * 0.05).x);
+		wind_strength *= wind_strength;
+		wind_strength *= mix(0.6, 0.7, hash1) * wind_speed;
+		mat3 grass_rotate = rotate_y(mix(turn_angle_base, wind_direction, min(wind_strength, 1.0)));
+		float bend_angle_base = mix(0.12, 0.25, hash1 + h * 0.1) * PI * height_factor;
+		// the same strength a moment later the higher up: the blade shakes
+		float turbulence = mix(0.25, 1.0, texture(noise_tex, root.xz * 0.025 / ws + (TIME + height_factor * height_factor * 0.25) * 0.05).x);
+		turbulence *= turbulence;
+		turbulence *= mix(0.16, 0.25 * hash0, clump1) * PI * min(wind_speed, 1.0);
+		mat3 grass_bend = rotate_x(bend_angle_base + turbulence);
+		mat3 rot = grass_rotate * grass_bend;
+		vec3 world = root + rot * blade;
+		// blades seen edge-on are widened in view space
+		vec3 blade_n = rot * vec3(0.0, 0.0, 1.0);
+		float dot_nv = dot(blade_n, normalize(camera_offset));
+		float dir = sign(round((grass_rotate * blade_model).x * 1e6));
+		vec3 view_right = INV_VIEW_MATRIX[0].xyz;
+		world += view_right * ease_in_quartic(1.0 - abs(dot_nv)) * abs(blade_model.x) * dir;
+		VERTEX = world;
+		NORMAL = n_ground;
+	}
+}
+
 void fragment() {
-	vec4 c = texture(tex, UV);
-	vec2 ts = vec2(textureSize(tex, 0));
-	vec2 dx = dFdx(UV) * ts, dy = dFdy(UV) * ts;
-	float lod = 0.5 * log2(max(max(dot(dx, dx), dot(dy, dy)), 1e-8));
-	ALPHA = c.a; ALPHA_SCISSOR_THRESHOLD = mix(0.45, 0.18, clamp(lod / 3.0, 0.0, 1.0));
-	// the ground's colour carries the tuft; the picture gives the blades' light and dark and a little of its green
-	float l = dot(c.rgb, vec3(0.3, 0.6, 0.1));
-	vec3 col = mix(ground * (0.4 + 1.25 * l), c.rgb * 0.8, 0.25);
-	ALBEDO = col * mix(0.55, 1.0, smoothstep(0.0, 0.6, tip));
-	ROUGHNESS = 0.75; SPECULAR = 0.25;
-	BACKLIGHT = vec3(0.08, 0.1, 0.04);
-	NORMAL = normalize((VIEW_MATRIX * vec4(0.0, 1.0, 0.0, 0.0)).xyz);
+	float height_factor = 1.0 - UV.y;
+	// the ground's colour carries the blade: fresh ones a little greener, dry ones towards straw, the root in the
+	// shade of its neighbours, the tip catching light; far away nothing but the ground's colour
+	vec3 fresh = ground * vec3(0.82, 1.08, 0.72);
+	vec3 dry = ground * vec3(1.22, 1.1, 0.7);
+	vec3 col = mix(fresh, dry, smoothstep(0.55, 1.0, dryness) * 0.8);
+	col *= mix(0.5, 1.18, height_factor * height_factor * 0.6 + height_factor * 0.4);
+	ALBEDO = mix(col, ground, away);
+	ROUGHNESS = mix(1.0, 0.55, height_factor);
+	SPECULAR = 0.25 * height_factor * (1.0 - away);
+	BACKLIGHT = vec3(0.16, 0.2, 0.06) * height_factor * (1.0 - away);
+	NORMAL = normalize((VIEW_MATRIX * vec4(n_ground, 0.0)).xyz);
 }
 """
 
-static var _cache := {}          # "<track>/<variant>" -> {chunk: [transforms PackedFloat32Array (12 + 4 + 4 per tuft), count]}
-var tufts := 0                   # tufts planted on the current track
-var chunks := 0                  # MultiMeshes of the current track
-var samples := PackedVector3Array()   # every 16th tuft's place (verify scripts)
+var density_k := 1.0             # the panel's "Grass density" (--grass=<k>, 0 ... DENSITY_MAX; 0 = no grass)
+var patches := 0                 # patches planted right now
+var blades := 0                  # ... x BLADES
+var samples := PackedVector3Array()   # the planted patches' places (verify scripts)
+var _road: TrackRoad
+var _parent: Node3D
+var _by_chunk := {}              # chunk -> [[MeshInstance3D, mask, Image or null, uv scale]] of the grass ground
+var _planted := {}               # chunk -> MultiMeshInstance3D (null: nothing grows there)
+var _last := -1
 var _mesh: ArrayMesh
 var _mat: ShaderMaterial
+var _modern: ModernMaterial
+var _label: Label
 
-## Plants the track; nothing while the look is off or the table names no grass.
-func apply(modern: ModernMaterial, model: Node3D, track: String, variant: String, road: TrackRoad, parent: Node3D) -> void:
-	tufts = 0; chunks = 0; samples = PackedVector3Array()
+func _init() -> void:
+	for a in OS.get_cmdline_user_args():
+		if a.begins_with("--grass="): density_k = clampf(float(a.substr(8)), 0.0, DENSITY_MAX)
+
+## Notes where grass may grow on `track` and plants the chunks around node `seg`; nothing while the look is off or
+## the table names no grass.
+func apply(modern: ModernMaterial, model: Node3D, track: String, road: TrackRoad, parent: Node3D, seg := 0) -> void:
+	_by_chunk.clear(); _planted.clear(); _last = -1; patches = 0; blades = 0; samples = PackedVector3Array()
+	_road = road; _parent = parent; _modern = modern
 	var table: Dictionary = ModernMaterial.load_table(track).get("materials", {}) if modern.enabled else {}
 	var want := {}               # material name -> the mask [mode, lo, hi] of a "b" grass layer, or [] (all grass)
 	for name: String in table:
@@ -80,65 +165,18 @@ func apply(modern: ModernMaterial, model: Node3D, track: String, variant: String
 		if str(e.get("class", "")) == "grass": want[name] = []
 		elif str(e.get("b", "")) == "grass": want[name] = e.get("mask", ["sat", 0.25, 0.45])
 	if want.is_empty() or road == null: return
-	var key := track + "/" + variant
-	if not _cache.has(key): _cache[key] = _plant(model, road, want)
-	var planted: Dictionary = _cache[key]
-	if _mesh == null: _build_mesh(modern)
-	for c: int in planted:
-		var buf: PackedFloat32Array = planted[c][0]; var n: int = planted[c][1]
-		var mm := MultiMesh.new(); mm.transform_format = MultiMesh.TRANSFORM_3D
-		mm.use_colors = true; mm.use_custom_data = true
-		mm.mesh = _mesh; mm.instance_count = n; mm.buffer = buf
-		var mi := MultiMeshInstance3D.new(); mi.name = "modern_grass"; mi.multimesh = mm
-		mi.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
-		mi.visibility_range_end = RANGE + 30.0
-		parent.add_child(mi)
-		# the chunk's instances lie around its road nodes: the node's own origin stays at 0 (transforms are global),
-		# so the visibility range needs the instances' centre
-		var centre := road.pos[road.node(c * 4 + 2)]
-		mi.global_position = centre
-		tufts += n; chunks += 1
-		for k in range(0, n, 16): samples.append(Vector3(buf[k * 20 + 3], buf[k * 20 + 7], buf[k * 20 + 11]) + centre)
-
-func _build_mesh(modern: ModernMaterial) -> void:
-	var st := SurfaceTool.new(); st.begin(Mesh.PRIMITIVE_TRIANGLES)
-	for k in 3:
-		var a := PI * k / 3.0 + 0.3
-		var d := Vector3(cos(a), 0, sin(a)) * TUFT_W * 0.5
-		var q := [[-d, Vector2(0, 1)], [d, Vector2(1, 1)], [d + Vector3.UP * TUFT_H, Vector2(1, 0)], [-d + Vector3.UP * TUFT_H, Vector2(0, 0)]]
-		for i: int in [0, 1, 2, 0, 2, 3]:
-			st.set_normal(Vector3.UP); st.set_uv(q[i][1]); st.add_vertex(q[i][0])
-	_mesh = st.commit()
-	var sh := Shader.new(); sh.code = SHADER
-	_mat = ShaderMaterial.new(); _mat.shader = sh
-	_mat.set_shader_parameter("tex", modern.texture(ModernMaterial.ASSET_DIR + "/grass/grass_tufts.png"))
-	_mat.set_shader_parameter("range", RANGE); _mat.set_shader_parameter("wind", WIND)
-	_mesh.surface_set_material(0, _mat)
-	_mesh.custom_aabb = AABB(Vector3(-1, -0.2, -1), Vector3(2, 1.5, 2))
-
-## The tufts of a track: {chunk: [MultiMesh buffer relative to the chunk's centre node, count]}. Random points on
-## the wanted materials' terrain triangles (area x DENSITY), kept where the ground is grass there.
-func _plant(model: Node3D, road: TrackRoad, want: Dictionary) -> Dictionary:
-	var rng := RandomNumberGenerator.new(); rng.seed = 1996
-	var images := {}             # Material -> Image of the game texture (null: no pixels, e.g. headless)
-	var out := {}
-	var total := 0
-	var density := DENSITY
+	var images := {}
 	var stack: Array[Node] = [model]
-	var meshes: Array[MeshInstance3D] = []
 	while not stack.is_empty():
 		var nd: Node = stack.pop_back()
 		stack.append_array(nd.get_children())
 		var mi := nd as MeshInstance3D
 		if mi == null or mi.mesh == null or not str(mi.name).begins_with("terrain_chunk_"): continue
-		var m := mi.mesh.surface_get_material(0)
-		if m != null and want.has(m.resource_name): meshes.append(mi)
-	for mi in meshes:
-		var m := mi.mesh.surface_get_material(0)
-		var mask: Array = want[m.resource_name]
+		var m := mi.mesh.surface_get_material(0) as ShaderMaterial
+		if m == null or not want.has(m.resource_name): continue
 		if not images.has(m):
 			var img: Image = null
-			var t: Variant = (m as ShaderMaterial).get_shader_parameter("albedo_tex") if m is ShaderMaterial else null
+			var t: Variant = m.get_shader_parameter("albedo_tex")
 			if t is Texture2D:
 				img = (t as Texture2D).get_image()
 				if img != null and not img.is_empty():
@@ -146,23 +184,91 @@ func _plant(model: Node3D, road: TrackRoad, want: Dictionary) -> Dictionary:
 					if img.has_mipmaps(): img = img.duplicate(); img.clear_mipmaps()
 				else: img = null
 			images[m] = img
-		var img: Image = images[m]
-		if img == null and not mask.is_empty(): continue      # the grass part cannot be told without pixels
+		var mask: Array = want[m.resource_name]
+		if images[m] == null and not mask.is_empty(): continue       # the grass part cannot be told without pixels
 		var c := int(str(mi.name).get_slice("_", 2))
-		var centre := road.pos[road.node(c * 4 + 2)]
+		if not _by_chunk.has(c): _by_chunk[c] = []
+		var us: Variant = m.get_shader_parameter("uv_scale")
+		(_by_chunk[c] as Array).append([mi, mask, images[m], us if us is Vector3 else Vector3.ONE])
+	update(seg, true)
+
+## Keeps the chunks around the camera's node `seg` planted: all at once (`all`: after a load, a knob), else one new
+## chunk per call, nearest first; chunks further than AROUND + 2 are freed.
+func update(seg: int, all := false) -> void:
+	if _by_chunk.is_empty() or _road == null or density_k <= 0.0: return
+	var c := seg >> 2
+	if c == _last and not all and _planted.size() >= 2 * AROUND + 1: return
+	_last = c
+	for k: int in _planted.keys():
+		if absi(k - c) > AROUND + 2:
+			if _planted[k] != null: (_planted[k] as Node).queue_free()
+			_planted.erase(k)
+	var changed := false
+	for d in AROUND + 1:
+		for sg: int in ([0] if d == 0 else [1, -1]):
+			var k := c + d * sg
+			if _planted.has(k) or not _by_chunk.has(k): continue
+			_planted[k] = _plant(k)
+			changed = true
+			if not all: break
+		if changed and not all: break
+	if changed or all: _count()
+
+func _count() -> void:
+	patches = 0; samples = PackedVector3Array()
+	for k: int in _planted:
+		var mi := _planted[k] as MultiMeshInstance3D
+		if mi == null: continue
+		patches += mi.multimesh.instance_count
+		samples.append_array(mi.get_meta("places"))
+	blades = patches * BLADES
+	if _label != null: _label.text = "Grass density × %.2f (%d blades)" % [density_k, blades]
+
+## One patch: BLADES blades, each 5 corners (root left / right, middle left / right, tip). VERTEX = the blade's root in
+## the patch, UV = across and 1 - height: the shader makes the blade.
+func _build_mesh() -> void:
+	var rng := RandomNumberGenerator.new(); rng.seed = 7
+	var st := SurfaceTool.new(); st.begin(Mesh.PRIMITIVE_TRIANGLES)
+	for b in BLADES:
+		var r := sqrt(rng.randf()) * PATCH_R; var a := rng.randf() * TAU
+		var root := Vector3(cos(a) * r, 0.0, sin(a) * r)
+		var uvs := [Vector2(0, 1), Vector2(1, 1), Vector2(1, 0.5), Vector2(0, 1), Vector2(1, 0.5), Vector2(0, 0.5),
+			Vector2(0, 0.5), Vector2(1, 0.5), Vector2(0.5, 0)]
+		for uv: Vector2 in uvs:
+			st.set_normal(Vector3.UP); st.set_uv(uv); st.add_vertex(root)
+	_mesh = st.commit()
+	_mesh.custom_aabb = AABB(Vector3(-PATCH_R - 0.6, -0.3, -PATCH_R - 0.6), Vector3(2.0 * PATCH_R + 1.2, 1.4, 2.0 * PATCH_R + 1.2))
+	var sh := Shader.new(); sh.code = SHADER
+	_mat = ShaderMaterial.new(); _mat.shader = sh
+	_mat.set_shader_parameter("noise_tex", _modern.noise())
+	_mat.set_shader_parameter("wind_speed", WIND); _mat.set_shader_parameter("range", RANGE)
+	_mat.set_shader_parameter("thin", THIN); _mat.set_shader_parameter("blade_w", BLADE_W)
+	_mat.set_shader_parameter("blade_h", BLADE_H)
+	_mesh.surface_set_material(0, _mat)
+
+## Plants chunk `c`: random points on its grass triangles (area x DENSITY x "Grass density"), kept where the ground
+## is grass there; null if none.
+func _plant(c: int) -> MultiMeshInstance3D:
+	if _mesh == null: _build_mesh()
+	var rng := RandomNumberGenerator.new(); rng.seed = 1996 + c * 7919
+	var road := _road
+	var centre := road.pos[road.node(c * 4 + 2)]
+	var buf := PackedFloat32Array(); var places := PackedVector3Array()
+	var density := DENSITY * density_k
+	for it: Array in _by_chunk[c]:
+		var mi: MeshInstance3D = it[0]; var mask: Array = it[1]; var img: Image = it[2]; var us: Vector3 = it[3]
 		var arr := mi.mesh.surface_get_arrays(0)
 		var v: PackedVector3Array = arr[Mesh.ARRAY_VERTEX]; var uv: PackedVector2Array = arr[Mesh.ARRAY_TEX_UV]
 		var idx: PackedInt32Array = arr[Mesh.ARRAY_INDEX] if arr[Mesh.ARRAY_INDEX] != null else PackedInt32Array(range(v.size()))
 		var g := mi.global_transform
-		var us: Vector3 = (m as ShaderMaterial).get_shader_parameter("uv_scale") if m is ShaderMaterial else Vector3.ONE
 		for t in range(0, idx.size() - 2, 3):
 			var a := g * v[idx[t]]; var b := g * v[idx[t + 1]]; var e := g * v[idx[t + 2]]
 			var nrm := (b - a).cross(e - a)
 			var area := nrm.length() * 0.5
 			if area < 0.01: continue
 			nrm /= area * 2.0
-			if absf(nrm.y) < MIN_UP: continue
-			# one look at the road per triangle: its segment, and whether it lies within reach at all
+			if nrm.y < 0.0: nrm = -nrm
+			if nrm.y < MIN_UP: continue
 			var mid := (a + b + e) / 3.0
 			var seg := road.track_segment(c * 4 + 2, Vector2(mid.x, mid.z))
 			if absf(road.lateral(seg, Vector2(mid.x, mid.z))) > REACH + 12.0: continue
@@ -174,7 +280,7 @@ func _plant(model: Node3D, road: TrackRoad, want: Dictionary) -> Dictionary:
 				var w0 := 1.0 - r1; var w1 := r1 * (1.0 - r2); var w2 := r1 * r2
 				var p := a * w0 + b * w1 + e * w2
 				var lat := road.lateral(seg, Vector2(p.x, p.z))
-				if lat > -(road.verge_l[nn] + ROAD_CLEAR) and lat < road.verge_r[nn] + ROAD_CLEAR: continue
+				if lat > -(road.verge_l[nn] + ROAD_CLEAR + PATCH_R) and lat < road.verge_r[nn] + ROAD_CLEAR + PATCH_R: continue
 				if absf(lat) > REACH: continue
 				var col := Color(0.42, 0.45, 0.2)
 				if img != null:
@@ -182,21 +288,45 @@ func _plant(model: Node3D, road: TrackRoad, want: Dictionary) -> Dictionary:
 					q = Vector2(fposmod(q.x * us.x, 1.0), fposmod(q.y * us.y, 1.0))
 					col = img.get_pixel(mini(int(q.x * img.get_width()), img.get_width() - 1), mini(int(q.y * img.get_height()), img.get_height() - 1))
 					if not mask.is_empty():
-						var mx := maxf(col.r, maxf(col.g, col.b))
-						var lin := col.srgb_to_linear()                     # the shader's mask works on linear texels
+						var lin := col.srgb_to_linear()                     # the terrain shader's mask works on linear texels
 						var lm := maxf(lin.r, maxf(lin.g, lin.b))
 						var val := (lm - minf(lin.r, minf(lin.g, lin.b))) / maxf(lm, 1e-4) if str(mask[0]) != "green" else (lin.g - lin.r) / maxf(lm, 1e-4)
-						if val < float(mask[2]) or mx < 0.08: continue
-				if not out.has(c): out[c] = [PackedFloat32Array(), 0]
-				var kind := rng.randi_range(0, 3) if rng.randf() < 0.45 else rng.randi_range(0, 1)   # mostly the two green ones
-				var s := rng.randf_range(0.7, 1.3) * (1.3 if kind == 2 else 1.0)
+						if val < float(mask[2]) or lm < 0.005: continue
+				# the patch lies on the ground: y along the terrain's normal, turned at random about it
 				var yaw := rng.randf() * TAU
-				var bx := Vector3(cos(yaw), 0, -sin(yaw)) * s; var bz := Vector3(sin(yaw), 0, cos(yaw)) * s
-				var o := p - centre - Vector3(0, 0.03, 0)
-				var buf: PackedFloat32Array = out[c][0]
-				buf.append_array(PackedFloat32Array([bx.x, 0.0, bz.x, o.x, 0.0, s, 0.0, o.y, bx.z, 0.0, bz.z, o.z,
-					col.r, col.g, col.b, 1.0, kind / 4.0, rng.randf(), 0.0, 0.0]))
-				out[c][0] = buf; out[c][1] = int(out[c][1]) + 1
-				total += 1
-		if total > MAX_TUFTS: density = 0.0
-	return out
+				var x := Vector3(cos(yaw), 0, sin(yaw))
+				x = (x - nrm * x.dot(nrm)).normalized()
+				var z := x.cross(nrm)
+				var o := p - centre
+				buf.append_array(PackedFloat32Array([x.x, nrm.x, z.x, o.x, x.y, nrm.y, z.y, o.y, x.z, nrm.z, z.z, o.z,
+					col.r, col.g, col.b, rng.randf()]))
+				places.append(p)
+	if places.is_empty(): return null
+	var mm := MultiMesh.new(); mm.transform_format = MultiMesh.TRANSFORM_3D; mm.use_custom_data = true
+	mm.mesh = _mesh; mm.instance_count = places.size(); mm.buffer = buf
+	var mi := MultiMeshInstance3D.new(); mi.name = "modern_grass"; mi.multimesh = mm
+	mi.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+	mi.set_meta("places", places)
+	_parent.add_child(mi)
+	mi.global_position = centre
+	return mi
+
+## Game panel, below the modern look's rows: "Grass density" 0 ... DENSITY_MAX (default 1, --grass=<k>): x the
+## patches per m²; 0 = no grass. Replants the chunks around the camera.
+func add_control(box: VBoxContainer, seg: Callable) -> void:
+	_label = Label.new(); _label.add_theme_font_size_override("font_size", 13)
+	_label.add_theme_color_override("font_color", Color(1, 0.85, 0.3))
+	var sl := HSlider.new(); sl.min_value = 0.0; sl.max_value = DENSITY_MAX; sl.step = 0.1; sl.value = density_k
+	sl.focus_mode = Control.FOCUS_NONE; sl.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	sl.size_flags_vertical = Control.SIZE_SHRINK_CENTER
+	sl.tooltip_text = "Modern look: how densely the grass blades stand on the verges (1 = default, 0 = none).\nLower it on a weaker graphics card."
+	_label.tooltip_text = sl.tooltip_text; _label.mouse_filter = Control.MOUSE_FILTER_PASS
+	_label.text = "Grass density × %.2f" % density_k
+	sl.value_changed.connect(func(v: float) -> void:
+		density_k = v
+		for k: int in _planted.keys():
+			if _planted[k] != null: (_planted[k] as Node).queue_free()
+		_planted.clear(); _last = -1; patches = 0; blades = 0
+		_label.text = "Grass density × %.2f" % v
+		update(int(seg.call()), true))
+	var row := HBoxContainer.new(); box.add_child(row); row.add_child(_label); row.add_child(sl)

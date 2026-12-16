@@ -938,7 +938,7 @@ func _load_track(i: int) -> void:
 			_collect_props(model)
 			modern_ocean.apply(modern, model, road.track_name, track_root)   # modern look: the sea (off: nothing)
 			modern_rails.apply(modern, model, road.track_name, road, track_root)
-			modern_grass.apply(modern, model, road.track_name, variant, road, track_root)
+			modern_grass.apply(modern, model, road.track_name, road, track_root, maxi(shot_seg, 0))
 			fx.load_track(road)                 # dust colour, the drawn terrain (TrackSurfaces: height, snow)
 			track_overlaps.load_track(model, road, "%s/%s/%s_overlaps.json" % [TRACK_DIR, road.track_name, road.track_name])
 			var anim := "%s/%s_anim.json" % [vdir, road.track_name]
@@ -1635,6 +1635,7 @@ func _build_ui() -> void:
 	scene_light.add_post_controls(sec_lamps)
 	_add_horizon_mirror_control(sec_scene)
 	modern.add_control(sec_scene, func() -> void: run_load(_track_job.bind(track_select.selected)))
+	modern_grass.add_control(sec_scene, func() -> int: return cam_seg)
 	_add_render_scale_control(sec_scene)
 	_add_car_look_controls(sec_look)
 	var keys := Label.new(); keys.text = "F1 = this panel · F2 = physics panel · F3 = debug overlay · F8 = HUD"
@@ -2399,6 +2400,7 @@ func _process(dt: float) -> void:
 	if trail_cam > 0.0 and not paused: _trail_camera(dt)
 	_place_listener(fdt)
 	track_overlaps.update(cam_seg)                        # after the camera: main view, mirror, look back
+	modern_grass.update(cam_seg)                          # modern look: grass around the camera (off: nothing)
 	scene_light.sun_softness()                              # after the camera (SceneLight.SUN_SOFT_REF_M)
 	game_hud.map_cars = [{"car": car, "slot": 0}]           # the map's cars by race slot (hud.gd)
 	for k in opponents.size():                              # car k + 1 of the race: map slot k + 1

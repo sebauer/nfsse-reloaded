@@ -5,7 +5,6 @@
     python3 tools/make_modern_props.py reduce <model>.gltf <preset> <out folder>
     python3 tools/make_modern_props.py palm <out folder>
     python3 tools/make_modern_props.py fence <ambientCG Fence003 folder> <out folder>
-    python3 tools/make_modern_props.py grass <ambientCG Foliage001 folder> <out folder>
 
 reduce: a Poly Haven plant (its glTF download: <model>.gltf + .bin + textures/) is far too heavy for 100 ... 200
 copies along a road (island_tree_02: 1.07 million triangles, 40 MB). A plant is thousands of small separate pieces
@@ -391,63 +390,6 @@ def fence(src, out):
     print('fence: coverage %.3f' % (a.mean() / 255.0))
 
 
-def grass(src, out, seed=3):
-    """grass_tufts.png: four tufts (256 x 256 each, side by side: two green, a tall one, a dry one) put together from
-    the single blades of ambientCG Foliage001 (1K-JPG: Color, Opacity): each tuft some 16 blades fanned out from
-    its foot at the lower edge, turned, scaled and shaded differently. For the crossed cards of modern_grass.gd."""
-    import glob
-    from PIL import Image
-    f = lambda m: glob.glob(os.path.join(src, '*_%s.jpg' % m))[0]
-    col = Image.open(f('Color')).convert('RGB')
-    op = Image.open(f('Opacity')).convert('L')
-    a = np.asarray(op) > 100
-    cols = a.any(0)
-    blades = []
-    x = 0
-    w = a.shape[1]
-    while x < w:                                        # the blades stand side by side: split at empty columns
-        if not cols[x]:
-            x += 1
-            continue
-        x1 = x
-        while x1 < w and cols[x1]:
-            x1 += 1
-        rows = np.flatnonzero(a[:, x:x1].any(1))
-        if x1 - x >= 6 and len(rows) > 150:
-            b = col.crop((x, rows[0], x1, rows[-1] + 1)).convert('RGBA')
-            b.putalpha(op.crop((x, rows[0], x1, rows[-1] + 1)))
-            blades.append(b)
-        x = x1
-    rng = np.random.default_rng(seed)
-    T = 256
-    atlas = Image.new('RGBA', (4 * T, T), (0, 0, 0, 0))
-    for t, (n, tall, dry) in enumerate(((16, 0.8, 0.0), (20, 0.9, 0.15), (14, 1.0, 0.05), (16, 0.85, 0.85))):
-        tile = Image.new('RGBA', (T, T), (0, 0, 0, 0))
-        for k in range(n):
-            b = blades[int(rng.integers(len(blades)))]
-            hgt = int(T * tall * rng.uniform(0.6, 1.0))
-            bw = max(5, int(b.width * hgt / b.height * rng.uniform(1.3, 2.0)))
-            g = b.resize((bw, hgt), Image.LANCZOS)
-            arr = np.asarray(g).astype(np.float32)
-            shade = rng.uniform(0.75, 1.1)
-            d = dry * rng.uniform(0.5, 1.0)
-            straw = arr[:, :, :3].mean(2, keepdims=True) * np.array([1.25, 1.1, 0.6])
-            arr[:, :, :3] = np.clip((arr[:, :, :3] * (1 - d) + straw * d) * shade, 0, 255)
-            g = Image.fromarray(arr.astype(np.uint8), 'RGBA')
-            ang = rng.uniform(-28, 28)
-            # turn about the blade's foot: pad so the foot is the centre, rotate, paste with the foot on the base line
-            pad = Image.new('RGBA', (2 * hgt + bw, 2 * hgt), (0, 0, 0, 0))
-            pad.paste(g, (hgt, 0))
-            pad = pad.rotate(ang, Image.BICUBIC, center=(hgt + bw // 2, hgt))
-            fx = int(T * 0.5 + rng.normal(0, T * 0.09))
-            tile.alpha_composite(pad, (fx - hgt - bw // 2, T - 2 - hgt)) if 0 <= fx - hgt - bw // 2 else \
-                tile.paste(pad, (fx - hgt - bw // 2, T - 2 - hgt), pad)
-        atlas.paste(tile, (t * T, 0))
-    os.makedirs(out, exist_ok=True)
-    atlas.save(os.path.join(out, 'grass_tufts.png'))
-    print('grass: %d blades found, atlas %dx%d' % (len(blades), atlas.width, atlas.height))
-
-
 if __name__ == '__main__':
     a = sys.argv[1:]
     if len(a) == 4 and a[0] == 'reduce':
@@ -456,7 +398,5 @@ if __name__ == '__main__':
         palm(a[1])
     elif len(a) == 3 and a[0] == 'fence':
         fence(a[1], a[2])
-    elif len(a) == 3 and a[0] == 'grass':
-        grass(a[1], a[2])
     else:
         sys.exit(__doc__)
