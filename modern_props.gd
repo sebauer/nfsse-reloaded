@@ -3,6 +3,9 @@
 ## modern/<T>.json (glb material name of the sprite -> replacement; only CL1 so far):
 ##   {"model": <name>}   a plant model of modern/sets.json "models" (assets/modern/props/, ASSETS.md), scaled to the
 ##                       sprite's height, its foot at the sprite's foot, turned by a fixed random angle per prop;
+##   {"lamp": {...}}, {"pole": {...}}, {"parasol": {...}}   objects built here from the sprite's own measures
+##                       (build_lamp, build_pole, build_parasol): tubes and boxes where the picture has them, the
+##                       picture itself only for what is art (a lamp's banner, a pole's notice board);
 ##   {"sign": true}      a road sign: the sprite's own picture stays (it is the game's sign), but only its board is
 ##                       drawn from the picture, with a plain grey back, on a round 3D post.
 ## Only the drawing changes. The prop's node (prop_<i>) stays what main.gd, CarLights and the game logic know: the new
@@ -44,6 +47,8 @@ void fragment() {
 
 var models := 0                 # props drawn as a model on the current track
 var signs := 0                  # props drawn as a 3D sign
+var built := 0                  # props drawn as a built object (lamp, pole, parasol)
+var _built := {}                # "<kind> <material> <size>" -> Mesh
 var _mesh := {}                 # model name -> [Mesh, AABB] (null: not readable)
 var _sign := {}                 # Texture2D -> {"box": Vector4, "post": Vector4 (u0, u1, v0, v1)} or {} (no post found)
 var _sign_shader: Shader
@@ -74,6 +79,9 @@ func model_mesh(modern: ModernMaterial, name: String) -> Array:
 					if bm.cull_mode == BaseMaterial3D.CULL_DISABLED:
 						bm.backlight_enabled = true; bm.backlight = Color(0.25, 0.3, 0.12)
 					if bm.albedo_texture == null: bm.vertex_color_use_as_albedo = true
+					var tints: Dictionary = info.get("tint", {})      # material name part -> rgb factor (darker leaves)
+					for k: String in tints:
+						if k in bm.resource_name: bm.albedo_color = Color(tints[k][0], tints[k][1], tints[k][2])
 		scene.free()
 	if out.is_empty(): push_warning("modern look: no model " + name)
 	_mesh[name] = out
@@ -81,8 +89,9 @@ func model_mesh(modern: ModernMaterial, name: String) -> Array:
 
 ## Replaces the drawing of the props in `prop_meshes` (main.gd: prop index -> its prop_<i> nodes) by the table of
 ## `track`; nothing while the look is off or the track has no "props" table. `skip`: nodes main.gd animates.
-func apply(modern: ModernMaterial, track: String, road: TrackRoad, prop_meshes: Dictionary, skip: Dictionary) -> void:
-	models = 0; signs = 0
+func apply(modern: ModernMaterial, track: String, variant: String, road: TrackRoad, prop_meshes: Dictionary, skip: Dictionary) -> void:
+	models = 0; signs = 0; built = 0
+	var lamps_on := TrackLights.street_on(track, variant)
 	var table: Dictionary = ModernMaterial.load_table(track).get("props", {}) if modern.enabled else {}
 	if table.is_empty() or road == null: return
 	for i: int in prop_meshes:
@@ -94,6 +103,9 @@ func apply(modern: ModernMaterial, track: String, road: TrackRoad, prop_meshes: 
 			var e: Dictionary = table[bm.resource_name]
 			if e.has("model"): models += int(_model(modern, mi, e, i))
 			elif e.get("sign", false): signs += int(_sign_3d(mi, bm))
+			else:
+				for kind in ["lamp", "pole", "parasol"]:
+					if e.has(kind): built += int(_built_prop(mi, bm, kind, e[kind], e, lamps_on))
 
 ## The sprite's quad in world space: [foot (bottom centre), height, width, right (unit, along its u), up (unit)].
 static func quad_frame(mi: MeshInstance3D) -> Array:
@@ -137,12 +149,164 @@ func _model(modern: ModernMaterial, mi: MeshInstance3D, e: Dictionary, index: in
 	c.layers = 1 | CarLights.HEAD_SHADOW_LAYER         # casts into the headlights as it is (no lamp-facing copy)
 	var r := float(e.get("range", RANGE_DEFAULT))
 	c.visibility_range_end = r + RANGE_MARGIN; c.visibility_range_end_margin = RANGE_MARGIN
-	# the sprite (and its sun-facing shadow copy) only beyond the range
+	_far_sprite(mi, r)
+	return true
+
+## The sprite `mi` (and its sun-facing shadow copy) is drawn only beyond `r` m: the far level of detail of its 3D
+## replacement. Marked for CarLights.update_prop_shadows (no lamp-facing sprite copy: the replacement casts itself).
+func _far_sprite(mi: MeshInstance3D, r: float) -> void:
 	for far: GeometryInstance3D in [mi, mi.get_node_or_null("sun_shadow") as GeometryInstance3D]:
 		if far == null: continue
 		far.visibility_range_begin = r; far.visibility_range_begin_margin = RANGE_MARGIN
-	mi.set_meta("modern_prop", true)                   # CarLights.update_prop_shadows: no lamp-facing sprite copy
+	mi.set_meta("modern_prop", true)
+
+## A built object (lamp, pole, parasol) in place of sprite `mi`: one mesh per kind, picture and size (shared by all
+## its props), made in the sprite's own frame (x along the picture's u, y up, z out of the picture; origin = the
+## picture's bottom left corner, metres), so every part stands exactly where the picture had it.
+func _built_prop(mi: MeshInstance3D, bm: BaseMaterial3D, kind: String, par: Dictionary, e: Dictionary, lamps_on: bool) -> bool:
+	var q := quad_frame(mi)
+	if q.is_empty(): return false
+	var origin: Vector3 = q[0]; var pu: Vector3 = q[1]; var pv: Vector3 = q[2]
+	var w := pu.length(); var h := pv.length()
+	var key := "%s %s %.1f %.1f %s" % [kind, bm.resource_name, w, h, lamps_on]
+	if not _built.has(key):
+		match kind:
+			"lamp": _built[key] = build_lamp(bm.albedo_texture, w, h, par, lamps_on)
+			"pole": _built[key] = build_pole(bm.albedo_texture, w, h, par)
+			_: _built[key] = build_parasol(w, h, par)
+	var c := MeshInstance3D.new(); c.name = "modern_prop"; c.mesh = _built[key]
+	mi.add_child(c)
+	var x := pu / w; var y := -pv / h
+	c.global_transform = Transform3D(Basis(x, y, x.cross(y)), origin + pv)
+	c.layers = 1 | CarLights.HEAD_SHADOW_LAYER
+	var r := float(e.get("range", RANGE_DEFAULT))
+	c.visibility_range_end = r + RANGE_MARGIN; c.visibility_range_end_margin = RANGE_MARGIN
+	_far_sprite(mi, r)
 	return true
+
+# --- mesh building (SurfaceTool; colours as vertex colours, sRGB) ---
+
+static func _paint_mat(rough: float, emission := Color(0, 0, 0)) -> StandardMaterial3D:
+	var m := StandardMaterial3D.new(); m.vertex_color_use_as_albedo = true; m.vertex_color_is_srgb = true
+	m.roughness = rough; m.metallic_specular = 0.4; m.cull_mode = BaseMaterial3D.CULL_DISABLED
+	if emission != Color(0, 0, 0): m.emission_enabled = true; m.emission = emission; m.emission_energy_multiplier = 3.0
+	return m
+
+## The sprite's own picture on built parts (a banner, a notice board, a pole's bark): cut-out, seen from both sides.
+static func _picture_mat(tex: Texture2D) -> StandardMaterial3D:
+	var m := StandardMaterial3D.new(); m.albedo_texture = tex
+	m.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA_SCISSOR; m.alpha_scissor_threshold = 0.5
+	m.cull_mode = BaseMaterial3D.CULL_DISABLED; m.roughness = 0.8; m.metallic_specular = 0.2
+	m.texture_filter = BaseMaterial3D.TEXTURE_FILTER_LINEAR_WITH_MIPMAPS_ANISOTROPIC
+	return m
+
+## A tube from a to b (radii ra, rb). With `uv`: (u0, u1, v at a, v at b) of a picture, u running to and fro around.
+static func _tube(st: SurfaceTool, a: Vector3, b: Vector3, ra: float, rb: float, col: Color, sides := 10, uv := Vector4(0, 0, 0, 0)) -> void:
+	var d := (b - a).normalized()
+	var s := d.cross(Vector3.UP if absf(d.y) < 0.95 else Vector3.RIGHT).normalized()
+	var t := s.cross(d)
+	for i in sides:
+		var a0 := TAU * i / sides; var a1 := TAU * (i + 1) / sides
+		var n0 := s * cos(a0) + t * sin(a0); var n1 := s * cos(a1) + t * sin(a1)
+		var u0 := lerpf(uv.x, uv.y, absf(2.0 * i / sides - 1.0)); var u1 := lerpf(uv.x, uv.y, absf(2.0 * (i + 1) / sides - 1.0))
+		var pts := [[a + n0 * ra, n0, Vector2(u0, uv.z)], [b + n0 * rb, n0, Vector2(u0, uv.w)], [b + n1 * rb, n1, Vector2(u1, uv.w)],
+			[a + n0 * ra, n0, Vector2(u0, uv.z)], [b + n1 * rb, n1, Vector2(u1, uv.w)], [a + n1 * ra, n1, Vector2(u1, uv.z)]]
+		for p: Array in pts:
+			st.set_color(col); st.set_normal(p[1]); st.set_uv(p[2]); st.add_vertex(p[0])
+
+static func _box(st: SurfaceTool, lo: Vector3, hi: Vector3, col: Color) -> void:
+	var c := (lo + hi) * 0.5; var e := (hi - lo) * 0.5
+	for ax in 3:
+		for sg: float in [-1.0, 1.0]:
+			var n := Vector3.ZERO; n[ax] = sg
+			var u := Vector3.ZERO; u[(ax + 1) % 3] = 1.0
+			var v := Vector3.ZERO; v[(ax + 2) % 3] = 1.0
+			var o := c + n * e
+			var k := [o - u * e - v * e, o + u * e - v * e, o + u * e + v * e, o - u * e - v * e, o + u * e + v * e, o - u * e + v * e]
+			for p: Vector3 in k:
+				st.set_color(col); st.set_normal(n); st.set_uv(Vector2.ZERO); st.add_vertex(p)
+
+## A flat cut-out of the picture: its uv box (u0, v0, u1, v1) at depth z, in the sprite's frame.
+static func _picture_quad(st: SurfaceTool, w: float, h: float, box: Array, z: float) -> void:
+	var c := [Vector2(box[0], box[3]), Vector2(box[2], box[3]), Vector2(box[2], box[1]), Vector2(box[0], box[3]), Vector2(box[2], box[1]), Vector2(box[0], box[1])]
+	for uv: Vector2 in c:
+		st.set_color(Color.WHITE); st.set_normal(Vector3(0, 0, 1)); st.set_uv(uv); st.add_vertex(Vector3(uv.x * w, (1.0 - uv.y) * h, z))
+
+static func _commit(parts: Array) -> ArrayMesh:
+	var mesh := ArrayMesh.new()
+	for p: Array in parts:
+		(p[0] as SurfaceTool).set_material(p[1]); (p[0] as SurfaceTool).commit(mesh)
+	return mesh
+
+static func _col(a: Array) -> Color:
+	return Color(a[0], a[1], a[2])
+
+## Street lamp: `pole_u` = the pole's place in the picture, `arm_v` = the arm's row, `head` = uv box of the lamp
+## head, `lens` = uv of the lens (lights/street_<T>.json "uv": the light stands there, so the head must too),
+## `banner` = uv box of the banner, kept as the picture. The lens glows when the track's street lamps burn.
+static func build_lamp(tex: Texture2D, w: float, h: float, par: Dictionary, lamps_on: bool) -> ArrayMesh:
+	var steel := _col(par.get("color", [0.45, 0.45, 0.47]))
+	var st := SurfaceTool.new(); st.begin(Mesh.PRIMITIVE_TRIANGLES)
+	var px := float(par.pole_u) * w; var ay := (1.0 - float(par.arm_v)) * h
+	var hb: Array = par.head
+	var r := float(par.get("radius", 0.09))
+	_tube(st, Vector3(px, 0, 0), Vector3(px, 0.9, 0), r * 1.6, r * 1.6, steel)                 # the foot
+	_tube(st, Vector3(px, 0.9, 0), Vector3(px, ay - 0.35, 0), r, r * 0.8, steel)
+	var bend := 6                                                                                 # a quarter bend into the arm
+	var prev := Vector3(px, ay - 0.35, 0)
+	for i in range(1, bend + 1):
+		var a := PI / 2.0 * i / bend
+		var p := Vector3(px + 0.35 * (1.0 - cos(a)), ay - 0.35 + 0.35 * sin(a), 0)
+		_tube(st, prev, p, r * 0.8, r * 0.8, steel, 8); prev = p
+	_tube(st, prev, Vector3(float(hb[0]) * w + 0.05, ay, 0), r * 0.8, r * 0.7, steel, 8)
+	var h0 := Vector3(float(hb[0]) * w, (1.0 - float(hb[3])) * h, -0.22); var h1 := Vector3(float(hb[2]) * w, (1.0 - float(hb[1])) * h, 0.22)
+	_box(st, h0, h1, steel.darkened(0.25))
+	var lens := SurfaceTool.new(); lens.begin(Mesh.PRIMITIVE_TRIANGLES)
+	var lu: Array = par.lens
+	var lc := Vector3(float(lu[0]) * w, (1.0 - float(lu[1])) * h, 0)
+	_box(lens, lc - Vector3(0.38, 0.07, 0.15), lc + Vector3(0.38, 0.03, 0.15), _col(par.get("lens_color", [1.0, 0.84, 0.3])))
+	var parts := [[st, _paint_mat(0.45)], [lens, _paint_mat(0.3, _col(par.get("lens_color", [1.0, 0.84, 0.3])) if lamps_on else Color(0, 0, 0))]]
+	if par.has("banner"):
+		var b := SurfaceTool.new(); b.begin(Mesh.PRIMITIVE_TRIANGLES)
+		_picture_quad(b, w, h, par.banner, r + 0.02)
+		parts.append([b, _picture_mat(tex)])
+	return _commit(parts)
+
+## Pole: a round post carrying the picture's own column `u` (u0, u1) as its bark, radius from that width; `board`
+## = a uv box of the picture kept flat in front of it (a notice board).
+static func build_pole(tex: Texture2D, w: float, h: float, par: Dictionary) -> ArrayMesh:
+	var u: Array = par.u
+	var r := (float(u[1]) - float(u[0])) * w * 0.5
+	var cx := (float(u[0]) + float(u[1])) * 0.5 * w
+	var st := SurfaceTool.new(); st.begin(Mesh.PRIMITIVE_TRIANGLES)
+	var v0 := float(par.get("top_v", 0.0))
+	_tube(st, Vector3(cx, 0, 0), Vector3(cx, (1.0 - v0) * h, 0), r, r * 0.9, Color.WHITE, 10, Vector4(u[0], u[1], 1.0, v0))
+	if par.has("board"): _picture_quad(st, w, h, par.board, r + 0.03)
+	return _commit([[st, _picture_mat(tex)]])
+
+## Beach parasol: a tilted pole from `foot` to `hub` (uv in the picture) and a shallow cone of coloured panels
+## (`colors`, sRGB) of `radius` m around the hub, its axis leaning as in the picture (`lean`: along u, up, out).
+static func build_parasol(w: float, h: float, par: Dictionary) -> ArrayMesh:
+	var f: Array = par.foot; var hb: Array = par.hub
+	var foot := Vector3(float(f[0]) * w, (1.0 - float(f[1])) * h, 0); var hub := Vector3(float(hb[0]) * w, (1.0 - float(hb[1])) * h, 0)
+	var ln: Array = par.get("lean", [-0.45, 0.8, 0.35])
+	var axis := Vector3(ln[0], ln[1], ln[2]).normalized()
+	var radius := float(par.get("radius", 1.3))
+	var st := SurfaceTool.new(); st.begin(Mesh.PRIMITIVE_TRIANGLES)
+	_tube(st, foot, hub, 0.02, 0.02, Color(0.85, 0.85, 0.85), 6)
+	var apex := hub + axis * radius * 0.38
+	var s := axis.cross(Vector3.FORWARD).normalized(); var t := s.cross(axis)
+	var cols: Array = par.colors
+	var n := cols.size()
+	for i in n:
+		var a0 := TAU * i / n; var a1 := TAU * (i + 1) / n
+		var p0 := hub + (s * cos(a0) + t * sin(a0)) * radius; var p1 := hub + (s * cos(a1) + t * sin(a1)) * radius
+		var nrm := (p0 - apex).cross(p1 - apex).normalized()
+		if nrm.dot(axis) < 0.0: nrm = -nrm
+		for p: Vector3 in [apex, p0, p1]:
+			st.set_color(_col(cols[i])); st.set_normal(nrm); st.set_uv(Vector2.ZERO); st.add_vertex(p)
+		_tube(st, hub + axis * 0.03, (p0 + axis * 0.0), 0.006, 0.006, Color(0.8, 0.8, 0.8), 3)     # a rib
+	return _commit([[st, _paint_mat(0.75)]])
 
 ## Board and post of a sign picture: the post = the bottom rows whose opaque run is narrow (at most a fifth of the
 ## widest row) up to the first wide row; the board = everything above. {} if the picture has no such post.

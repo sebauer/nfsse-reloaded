@@ -27,6 +27,15 @@ CT = {5123: '<u2', 5125: '<u4', 5126: '<f4'}
 # preset: model node (None = the first), then per material name suffix: (fraction kept, scale of the kept pieces,
 # 'random' | 'big', pieces of at least this many triangles are always kept)
 PRESETS = {
+    # (a fifth value: the kept triangles are also merged on a grid of this many metres, for trunks and thick branches)
+    'jacaranda_tree': {'node': None, 'parts': {
+        'jacaranda_tree_trunk': (1.0, 1.0, 'big', 0, 0.10),
+        'jacaranda_tree_leaves': (0.036, 3.2, 'random', 10 ** 9),
+        'jacaranda_tree_branches': (0.012, 1.0, 'big', 10 ** 9, 0.05)}},
+    'searsia_burchellii': {'node': 'searsia_burchellii_medium_LOD0', 'parts': {
+        'searsia_burchellii': (0.01, 1.0, 'big', 60),
+        'searsia_burchellii_leaves': (0.4, 1.9, 'random', 10 ** 9),
+        'searsia_burchellii_twigs': (0.45, 1.3, 'random', 10 ** 9)}},
     'island_tree_02': {'node': None, 'parts': {
         'island_tree_02': (1.0, 1.0, 'big', 0),
         'island_tree_02_leaves': (0.12, 2.7, 'random', 10 ** 9),
@@ -36,6 +45,28 @@ PRESETS = {
         'searsia_lucida_leaves': (0.75, 1.9, 'random', 10 ** 9),
         'searsia_lucida_twigs': (1.0, 1.0, 'big', 0)}},
 }
+
+
+def cluster(P, N, UV, I, cell):
+    """vertex clustering: the vertices of one grid cell become one (mean position, normal, uv); triangles that
+    collapse are dropped. Coarse but enough for a trunk seen from the road."""
+    q = np.floor(P / cell).astype(np.int64)
+    _, inv = np.unique(q, axis=0, return_inverse=True)
+    inv = inv.ravel()
+    n = inv.max() + 1
+    cnt = np.bincount(inv, minlength=n)[:, None]
+    out = []
+    for a in (P, N, UV):
+        acc = np.zeros((n, a.shape[1]))
+        np.add.at(acc, inv, a)
+        out.append(acc / cnt)
+    nn = np.linalg.norm(out[1], axis=1, keepdims=True)
+    out[1] = out[1] / np.maximum(nn, 1e-6)
+    t = inv[I.reshape(-1, 3)]
+    t = t[(t[:, 0] != t[:, 1]) & (t[:, 1] != t[:, 2]) & (t[:, 0] != t[:, 2])]
+    _, first_i = np.unique(np.sort(t, axis=1), axis=0, return_index=True)
+    t = t[np.sort(first_i)]
+    return out[0].astype(np.float32), out[1].astype(np.float32), out[2].astype(np.float32), t.astype(np.uint32).ravel()
 
 
 def read_gltf(path):
@@ -145,10 +176,13 @@ def reduce(src, preset, out):
     prims = []
     for p in g['meshes'][node['mesh']]['primitives']:
         mname = g['materials'][p['material']]['name']
-        keep, scale, mode, always = pr['parts'][mname]
+        keep, scale, mode, always = pr['parts'][mname][:4]
+        cell = pr['parts'][mname][4] if len(pr['parts'][mname]) > 4 else 0.0
         P, N, UV = acc(p['attributes']['POSITION']), acc(p['attributes']['NORMAL']), acc(p['attributes']['TEXCOORD_0'])
         I = acc(p['indices']).ravel().astype(np.int64)
         P2, N2, UV2, I2 = thin(P, N, UV, I, keep, scale, mode, always, rng)
+        if cell > 0.0:
+            P2, N2, UV2, I2 = cluster(P2, N2, UV2, I2.astype(np.int64), cell)
         print('  %-28s %7d -> %6d triangles' % (mname, len(I) // 3, len(I2) // 3))
         prims.append((P2, N2, UV2, None, I2, p['material']))
     mats = g['materials']

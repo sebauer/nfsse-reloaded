@@ -124,6 +124,7 @@ var sun: DirectionalLight3D  # = scene_light.sun
 var track_mat := TrackMaterial.new()   # Reloaded: the track shader, emissive lights, far glow (track_material.gd)
 var modern := ModernMaterial.new()     # Reloaded: the optional modern look (modern_material.gd, --modern)
 var modern_props := ModernProps.new()  # ... its 3D roadside props (modern_props.gd)
+var modern_ocean := ModernOcean.new()  # ... its sea (modern_ocean.gd)
 var track_overlaps := TrackOverlaps.new()   # Reloaded: where far road parts overlap, only the camera's leg
 var track_lights: TrackLights  # Reloaded: lights at the lamps painted into the tunnels (track_lights.gd)
 var car_lights: CarLights      # Reloaded: the car's headlights, tail and brake lights (car_lights.gd)
@@ -713,6 +714,7 @@ func _build_world() -> void:
 	scene_light.sun_moved.connect(_turn_sun_shadows)
 	scene_light.coat_sun_changed.connect(func() -> void: if car_mesh != null: car_mesh.apply_sky())
 	scene_light.coat_sun_changed.connect(modern.update_sun)      # modern look: the HDRI's sun follows the sun sliders
+	scene_light.coat_sun_changed.connect(func() -> void: modern_ocean.set_sky(modern, scene_light))
 	scene_light.build(e); sun = scene_light.sun     # light part of the environment, the sun and the coat's sun
 	track_lights = TrackLights.new(); track_lights.name = "track_lights"; add_child(track_lights)
 	car_lights = CarLights.new(); car_lights.name = "car_lights"; add_child(car_lights)    # not under `body` (hidden from the seat)
@@ -932,12 +934,13 @@ func _load_track(i: int) -> void:
 			modern.apply_to(model, road.track_name, variant)     # the optional modern look (nothing while it is off)
 			track_root.add_child(model)
 			_collect_props(model)
+			modern_ocean.apply(modern, model, road.track_name, track_root)   # modern look: the sea (off: nothing)
 			fx.load_track(road)                 # dust colour, the drawn terrain (TrackSurfaces: height, snow)
 			track_overlaps.load_track(model, road, "%s/%s/%s_overlaps.json" % [TRACK_DIR, road.track_name, road.track_name])
 			var anim := "%s/%s_anim.json" % [vdir, road.track_name]
 			if vdir == "" or not FileAccess.file_exists(anim): anim = "%s/%s/%s_anim.json" % [TRACK_DIR, road.track_name, road.track_name]
 			_collect_prop_anim(anim)
-			modern_props.apply(modern, road.track_name, road, prop_meshes, _animated_prop_nodes())   # modern look (off: nothing)
+			modern_props.apply(modern, road.track_name, variant, road, prop_meshes, _animated_prop_nodes())   # modern look (off: nothing)
 			_build_lighthouse(model)
 			status.text = "%s loaded (%d nodes)" % [road.track_name, road.count]
 		else:
@@ -951,6 +954,7 @@ func _load_track(i: int) -> void:
 	if not has_horizon:      # test ground, or a track without a horizon picture: the procedural sky
 		env.sky = sky_flat
 	if road != null: modern.apply_sky(env, scene_light, road.track_name)   # modern look: an HDRI instead (off: nothing)
+	modern_ocean.set_sky(modern, scene_light)
 	race_end.reset(car)
 	car.set_track(road)
 	_player_grid()                    # a single race: the player's slot of the staggered grid

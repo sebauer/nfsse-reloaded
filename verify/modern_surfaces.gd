@@ -8,7 +8,7 @@ extends SceneTree
 #      (CarModel.shoulder_surface: grip, drag),
 #   3. the material name on every surface of the track model (what lighthouse.gd and the emissive lists go by).
 # Also: with the look on the track must have modern materials, and each must carry its glb material's name; the
-# 3D props (ModernProps) are there only with the look on, as added children (the props' own nodes and materials stay).
+# 3D props (ModernProps) and the sea (ModernOcean) are there only with the look on, as added children (the props' own nodes and materials stay).
 # Prints PASS / FAIL; needs a track with a table in modern/ (CL1).
 var main: Node
 var f := 0
@@ -34,7 +34,7 @@ func snapshot() -> Dictionary:
 		for c in n.get_children(): stack.append(c)
 		var mi := n as MeshInstance3D
 		if mi == null or mi.mesh == null or str(mi.name).begins_with("@"): continue    # (generated helpers: debug lines)
-		if str(mi.name) in ["modern_prop", "modern_post"]: continue      # ModernProps' added drawing (children of the props)
+		if str(mi.name) in ["modern_prop", "modern_post", "modern_ocean"]: continue      # ModernProps' / ModernOcean's added drawing
 		for s in mi.mesh.get_surface_count():
 			var m := mi.mesh.surface_get_material(s)
 			names.append("%s/%d=%s" % [mi.name, s, m.resource_name if m != null else ""])
@@ -53,7 +53,8 @@ func _process(_d: float) -> bool:
 		print("off: modern materials ", modern.mats.size(), " active ", modern.active)
 		off = snapshot()
 		off["none"] = modern.mats.is_empty() and not modern.active
-		off["props"] = (main.get("modern_props") as ModernProps).models + (main.get("modern_props") as ModernProps).signs
+		off["props"] = (main.get("modern_props") as ModernProps).models + (main.get("modern_props") as ModernProps).signs + (main.get("modern_props") as ModernProps).built
+		off["ocean"] = (main.get("modern_ocean") as ModernOcean).active
 		modern.enabled = true
 		main.call("_load_track", main.get("track_select").selected)
 	if f == 11:
@@ -72,7 +73,9 @@ func _process(_d: float) -> bool:
 			ok = ok and same
 		print("  %d lookups, %d surfaces" % [(on.kinds as PackedByteArray).size(), (on.names as PackedStringArray).size()])
 		var mp: ModernProps = main.get("modern_props")
-		print("  props as models ", mp.models, ", as 3D signs ", mp.signs, " (off: ", off.props, ")")
+		var oc: ModernOcean = main.get("modern_ocean")
+		print("  props as models ", mp.models, ", built ", mp.built, ", as 3D signs ", mp.signs, " (off: ", off.props, "); ocean ", oc.active, " (off: ", off.ocean, ")")
+		ok = ok and oc.active and not bool(off.ocean) and mp.built > 0
 		ok = ok and bool(off.none) and modern.active and not modern.mats.is_empty() and named
 		# (headless Godot hands out no texture pixels, so the signs' board / post cannot be found there: 0 signs)
 		ok = ok and int(off.props) == 0 and mp.models > 0 and (mp.signs > 0 or DisplayServer.get_name() == "headless")

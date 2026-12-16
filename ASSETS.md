@@ -161,7 +161,7 @@ downloads; no game data is involved. Per set three files `<set>_diff_1k.jpg` (al
 OpenGL) and `<set>_arm_1k.jpg` (AO / roughness / metal), 1024 px; their `.import` files set VRAM compression and
 mipmaps. The plant models under `assets/modern/props/` are Poly Haven's glTF downloads cut down by
 `tools/make_modern_props.py reduce` (fewer leaf clusters and twigs, see the tool; their 1K textures unmodified).
-54.9 MB in total, 19.7 MB of it the sky.
+56.8 MB in total, 19.7 MB of it the sky.
 
 | asset | source | author (Poly Haven) | licence | size |
 |---|---|---|---|---|
@@ -171,8 +171,8 @@ mipmaps. The plant models under `assets/modern/props/` are Poly Haven's glTF dow
 | `assets/modern/coast_sand_01/` (sand) | https://polyhaven.com/a/coast_sand_01 | Rob Tuytel | CC0 | 2.6 MB |
 | `assets/modern/rock_face_03/` (rock) | https://polyhaven.com/a/rock_face_03 | Dario Barresi (photography), Rico Cilliers (processing) | CC0 | 2.7 MB |
 | `assets/modern/concrete_wall_008/` (concrete) | https://polyhaven.com/a/concrete_wall_008 | Charlotte Baglioni (photography), Dario Barresi (processing) | CC0 | 1.7 MB |
-| `assets/modern/props/island_tree_02/` (tree: reduced mesh + 1K textures) | https://polyhaven.com/a/island_tree_02 | Rob Tuytel, Rico Cilliers | CC0 | 9.9 MB |
-| `assets/modern/props/searsia_lucida/` (bush: its variant a, reduced + 1K textures) | https://polyhaven.com/a/searsia_lucida | James Ray Cock, Jenelle van Heerden | CC0 | 4.0 MB |
+| `assets/modern/props/jacaranda_tree/` (tree: reduced mesh + 1K textures) | https://polyhaven.com/a/jacaranda_tree | Rob Tuytel, Rico Cilliers | CC0 | 11.1 MB |
+| `assets/modern/props/searsia_burchellii/` (bush: its medium plant, reduced + 1K textures) | https://polyhaven.com/a/searsia_burchellii | James Ray Cock, Jenelle van Heerden | CC0 | 4.5 MB |
 | `assets/modern/props/palm/textures/` (bark of the generated palm) | https://polyhaven.com/a/palm_tree_bark | Dimitrios Savva, Rico Cilliers | CC0 | 4.9 MB |
 | `assets/modern/sky/kloofendal_48d_partly_cloudy_puresky_4k.hdr` (4096 x 2048 HDRI) | https://polyhaven.com/a/kloofendal_48d_partly_cloudy_puresky | Greg Zaal (original), Jarod Guest (sky edits) | CC0 | 19.7 MB |
 
