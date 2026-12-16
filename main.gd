@@ -1184,6 +1184,8 @@ func _set_horizon(base: String, std_base: String = "") -> bool:
 	m.set_shader_parameter("horizon_row", row)
 	m.set_shader_parameter("height", h)
 	horizon_row_scale = row_scale
+	# the chase view's rows per tan: the scene suns sit on the painted sun there (PostFx.sun_view_dir)
+	m.set_meta("rows_per_tan_ref", HORIZON_GAME_WIDTH / 2.0 / tan(deg_to_rad(HORIZON_GAME_FOV_DEG / 2.0)) / row_scale)
 	scene_light.haze_auto_color = SceneLight.horizon_haze_color(img, row)
 	CarMesh.sky_top = Color(top.r, top.g, top.b); CarMesh.sky_horizon = scene_light.haze_auto_color   # the coat's sky
 	CarMesh.sky_material = m

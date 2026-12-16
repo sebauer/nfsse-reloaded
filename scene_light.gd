@@ -57,11 +57,12 @@ const AMBIENT_ENERGY := 0.4
 ## "glare" (Reloaded, post_fx.gd / sun_glare.gd, default 0.0 in a "dark" scene, else 1.0): × the sun glare when looking
 ## towards the sun. The evening preset 1 (a low warm sun or glow painted in the picture), the overcast preset 0 (no
 ## clear sun), TR1 / TR2 T 0.6 (a whole sun disc through the clouds); the night standards TR3, TR4, TR7 none.
-## "glare_row" (Reloaded, default none): the image row of the sun (or its glow's centre) painted in the horizon
-## picture shown; the glare then sits at that row's elevation in the current view (the painted sun's angle follows the
-## view's fov, main.gd _set_horizon_scale) instead of the light's elevation, as long as the sun sliders are at the
-## scene's values (docs/LIGHTING.md 1.11.9). Set where the light's elevation is clearly off the painted sun: TR5
-## (disc at 24°, light 35°), CL3 T (disc at 3.6°, light 6°), the clamped glows AL2 / AL22 / CY1 / CY2 T.
+## "sun_rot" and the painted sun (2026-12-16, docs/LIGHTING.md 1.1 "Sun and painted sun"): where the horizon picture
+## shown paints a sun disc or a clearly placed glow, the scene's sun_rot puts the light on it (heading = the picture's
+## x, elevation = its row's angle in the chase view, fov 96: atan((horizon_row - row) / rows_per_tan)), so light,
+## shadows, the coat's glint and the glare agree with the picture; TR3, TR5, AL1 / CL2 / CL3 / CY1 / CY2 T moved there.
+## Their "sun" factor is × sin(old elevation) / sin(new elevation), so level sunlit ground keeps the brightness it had.
+## Scenes without a painted sun (overcast, night, day skies) keep their light.
 ## "tunnel_ambient" (Reloaded, default TUNNEL_AMBIENT_MIN): the ambient factor at full tunnel darkness (see the
 ## "Tunnels" notes below), CY2 0.5.
 ## "head" (Reloaded, car_lights.gd, default 1.0): × the headlight beams and lens glow in this scene (with "Headlight
@@ -132,8 +133,9 @@ const LIGHT_SCENE := {
 		# Reloaded: the lighthouse (prop 762, node 1382) turns two beams (Lighthouse, docs/LIGHTING.md 1.10); subtle by day
 		"lighthouse": {"energy": 0.5, "spot_energy": 15.0, "flash": 2.0}},
 	"CY2": {"tunnel_ambient": 0.5},          # first guess, untuned: the big tunnel (592-767) darker, its lamps carry it
-	"TR3": {"ambient": 0.75, "sun": 1.0, "haze": 0.004, "dark": true, "cockpit": 0.6,      # light guess, untuned; misty ("enchanted")
-		"sun_rot": Vector3(-50, -180, 0),    # sun rays at the picture's right edge (mirrored: heading 180)
+	"TR3": {"ambient": 0.75, "haze": 0.004, "dark": true, "cockpit": 0.6,      # light guess, untuned; misty ("enchanted")
+		"sun_rot": Vector3(-12, -180, 0),    # sun rays from the cloud gap at the picture's right edge (mirrored: heading 180), 11 ... 12°
+		"sun": 3.684,                         # = 1.0 × sin 50° / sin 12°: level ground as bright as with the old 50° sun
 		# zone fog (2026-12-10, first guess from screenshots): misty down in the valley (forest 859-955 descending from
 		# 85 to 10 m, village 955-1023 and the start at the lowest point, -6 ... 3 m), clearer on the heights (plateau
 		# 80-250 at 102 m, up to the summit 305 m at 660, and the descent's right-hand bends down to about 770); the
@@ -158,7 +160,7 @@ const LIGHT_SCENE := {
 		"zone_light": {"from": 860, "to": 928, "fade_in": 90, "fade_out": 22, "light": 0.8},
 		# the painted horizon in the mist too (horizon_fog_amount); T and R inherit it
 		"horizon_fog": {"dist": 350.0, "max": 0.6, "fall": 15.0}},
-	"TR5": {"sun_rot": Vector3(-35, 0, 0), "glare_row": 34},  # the sun disc at x = 0 (mirrored: whole at heading 0, drawn at 22°); 35° = compromise between the drawn sun and brightness
+	"TR5": {"sun_rot": Vector3(-22, 0, 0), "sun": 1.531},  # the sun disc at x = 0 (mirrored: whole at heading 0), centre 21.9°; sun × sin 35° / sin 22° (the old 35° light's level-ground brightness)
 	"TR4": {"ambient": 0.6, "sun": 1.0, "haze": 0.0025, "haze_color": Color(0.11, 0.12, 0.15), "dark": true, "cockpit": 0.3, "road_gloss": 0.25},   # light guess, untuned; night city haze; road gloss: the owner found 0.5+ wet-looking
 	"TR7": {"dark": true, "cockpit": 0.65},
 	# T variants (docs/LIGHTING.md "Variants"): sun_rot from the brightest / warmest spot of the variant's horizon
@@ -166,18 +168,20 @@ const LIGHT_SCENE := {
 	# spot where it is clearly coloured (else the preset's); haze_color set where the skyline sample is off (dark
 	# rock or a bright glare line: guessed). UNTUNED starting points, not compared with the game. CL3, TR1, TR2: the
 	# half sun at x = 0 becomes one whole sun at heading 0 with the mirror (HORIZON_MIRROR), so heading 0 exactly;
-	# CL2: the centre of the glow at the sea line (x 90 ... 210), not its left end (was 27°).
-	"AL1/T": {"preset": "evening", "dark": true, "head": 0.5, "sun_rot": Vector3(-20, -169, 0), "sun_color": Color(1.0, 0.97, 0.77)},
+	# CL2: the centre of the glow at the sea line (x 90 ... 210), not its left end (was 27°). 2026-12-16: the clamp is
+	# gone where the picture paints a disc or a clearly placed glow (AL1, CL2, CL3, CY1, CY2: the elevation of the
+	# painted sun in the chase view, "sun" keeps level ground at the old brightness; docs/LIGHTING.md 1.1).
+	"AL1/T": {"preset": "evening", "dark": true, "head": 0.5, "sun_rot": Vector3(-22, -169, 0), "sun": 1.461, "sun_color": Color(1.0, 0.97, 0.77)},
 	"AL2/T": {"preset": "evening", "dark": true, "head": 0.5, "sun_rot": Vector3(-20, -93, 0), "sun_color": Color(1.0, 0.98, 0.6),
-		"fog_zones": AL2_T_FOG_ZONES, "glare_row": 22},
+		"fog_zones": AL2_T_FOG_ZONES},
 	"AL22/T": {"preset": "evening", "dark": true, "head": 0.5, "sun_rot": Vector3(-20, -93, 0), "sun_color": Color(1.0, 0.98, 0.6),
-		"fog_zones": AL2_T_FOG_ZONES, "glare_row": 22},
+		"fog_zones": AL2_T_FOG_ZONES},
 	"AL3/T": {"preset": "evening", "dark": true, "head": 0.5, "sun_rot": Vector3(-13, -100, 0), "sun_color": Color(1.0, 0.67, 0.48),
 		"grade": {}},   # neutral: AL3's cool grade fought the sunset
 	"CL1/T": {"preset": "evening", "dark": true, "head": 0.5, "sun_rot": Vector3(-18, -65, 0), "sun_color": Color(1.0, 0.99, 0.6),
 		"haze_color": Color(0.62, 0.42, 0.38), "fog_zones": CL1_T_FOG_ZONES},
-	"CL2/T": {"preset": "evening", "dark": true, "head": 0.5, "sun_rot": Vector3(-6, -44, 0), "haze_color": Color(0.6, 0.48, 0.38)},
-	"CL3/T": {"preset": "evening", "dark": true, "head": 0.5, "sun_rot": Vector3(-6, 0, 0), "haze_color": Color(0.55, 0.4, 0.28), "glare_row": 55,
+	"CL2/T": {"preset": "evening", "dark": true, "head": 0.5, "sun_rot": Vector3(-4, -44, 0), "sun": 2.398, "haze_color": Color(0.6, 0.48, 0.38)},
+	"CL3/T": {"preset": "evening", "dark": true, "head": 0.5, "sun_rot": Vector3(-2, 0, 0), "sun": 4.792, "haze_color": Color(0.55, 0.4, 0.28),
 		"fog_zones": [   # CL3's zones, denser in the evening
 			{"from": 428, "to": 635, "haze": 0.0055, "fade_in": 60, "fade_out": 50, "color": Color(0.25, 0.18, 0.13)},
 			{"from": 1075, "to": 1839, "haze": 0.0056, "fade_in": 75},
@@ -185,8 +189,8 @@ const LIGHT_SCENE := {
 		],
 		"zone_light": {"from": 430, "to": 610, "fade_in": 40, "fade_out": 20, "light": 0.85},   # the evening is dark already
 		"lighthouse": {"energy": 0.85, "spot_energy": 40.0, "flash": 4.0}},   # clear in the evening (replaces CL3's)
-	"CY1/T": {"preset": "evening", "dark": true, "head": 0.5, "sun_rot": Vector3(-20, -153, 0), "sun_color": Color(1.0, 0.99, 0.73), "glare_row": 17},
-	"CY2/T": {"preset": "evening", "dark": true, "head": 0.5, "sun_rot": Vector3(-20, -179, 0), "haze_color": Color(0.42, 0.36, 0.34), "glare_row": 21},
+	"CY1/T": {"preset": "evening", "dark": true, "head": 0.5, "sun_rot": Vector3(-23, -153, 0), "sun": 1.400, "sun_color": Color(1.0, 0.99, 0.73)},
+	"CY2/T": {"preset": "evening", "dark": true, "head": 0.5, "sun_rot": Vector3(-28, -179, 0), "sun": 1.166, "haze_color": Color(0.42, 0.36, 0.34)},
 	"CY3/T": {"preset": "evening", "dark": true, "head": 0.5, "sun_rot": Vector3(-20, -3, 0)},
 	# TR6: mirrored since 2026-12-05 (HORIZON_MIRROR); the glow lies mid-picture (x 123 ... 514, brightest around
 	# x 448), so the first half is unchanged and the mirrored second half shows it at 234° instead of 306°: 126° kept.

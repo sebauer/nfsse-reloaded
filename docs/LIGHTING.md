@@ -95,10 +95,10 @@ clips in the main view; what is above `GLOW_HDR_THRESHOLD` (1.3) also blooms (se
 rolls off instead of clipping. The scene light itself is the same in both looks. Ambient colour white
 (`AMBIENT_COLOR`), not the sky; sun white from `SUN_ROTATION_DEG` (-50, 30, 0). A `LIGHT_SCENE` entry can set its
 own `sun_rot`, `sun_color` and `ambient_color` (used by the texture variants, section 1.7). Standard tracks keep
-the defaults, except two whose horizon shows the sun (2026-12-05, section 3.6): TR3 `sun_rot` (-50, -180, 0) (sun
-rays at the picture's right edge, mirrored: heading 180) and TR5 (-35, 0, 0) (the sun disc at x = 0, mirrored: one
-whole sun at heading 0). TR3 keeps the 50° elevation; TR5 is lowered to 35°, a compromise between the drawn sun (≈ 22°)
-and brightness (Sebastian, 2026-12-05): longer shadows, flat ground a little darker.
+the defaults, except two whose horizon shows the sun (2026-12-05, section 3.6): TR3 `sun_rot` (-12, -180, 0) (sun
+rays from a cloud gap at the picture's right edge, mirrored: heading 180) and TR5 (-22, 0, 0) (the sun disc at x = 0,
+mirrored: one whole sun at heading 0). Since 2026-12-16 the light stands on the painted sun (1.1.2; before: TR3 50°,
+TR5 35° as a brightness compromise), with a larger `sun` factor so level ground keeps its brightness.
 
 Sun direction live (2026-12-05): the panel's "Sun elevation" (2 ... 85°) and "Sun heading" (0 ... 359°) sliders
 (`SceneLight.add_sun_controls`, step 1°) start at the scene's `sun_rot` (track + variant entry, else `SUN_ROTATION_DEG`) and go
@@ -135,7 +135,8 @@ Order in `SceneLight.apply` (`scene_light.gd`):
 5. `apply_post()` (bloom and haze, section 1.6) runs at the end of every `apply`.
 
 Examples (GRAPHICS.md "Light and camera"): default c = 1: ambient 0.08, sun 1.218; c = -1: 0.890 / 0.160;
-TR3 with brightness 0.6 and c = -0.5: 0.327 / 0.288.
+TR3 with brightness 0.6 and c = -0.5: 0.327 / 0.288 (at 50° with TR3's sun factor 1.0 of before 2026-12-16; with
+today's 3.684, `verify/shadow_contrast.gd` prints 0.722 / 1.061).
 
 In tunnels the sun is NOT changed (the roof's sun shadow darkens them); only the ambient is lowered deep in long
 tunnels (1.1.1). Anything that changes the scene light there must work relative to the `SceneLight.apply` result, not
@@ -174,6 +175,57 @@ with it); its tunnel look (`TUNNEL_LOOK`) still follows the tunnel amount. A val
 of its track, also on top of painted dark pictures (with the first global try of 0.5: TR6 mine segment 320, screen
 mean 32.4 -> 30.9). Per frame from the camera (`set_tunnel_dark`;
 `apply` keeps the track's value in `ambient_track`); the mirror's tunnel environment copies it.
+
+### 1.1.2 Sun and painted sun (2026-12-16)
+
+Where the horizon picture paints a sun disc or a clearly placed glow, the scene's `sun_rot` puts the light on it, so
+the light, the shadows, the coat's glint and the glare (1.11.9) all agree with the picture. The owner's decision
+(2026-12-16, replacing part D's "glare_row" stopgap, which only moved the glare).
+
+**Reference (elevation):** the picture's rows map to `tan(elevation) × rows_per_tan` (main.gd `_set_horizon_scale`,
+the game's flat row drawing, toolkit EXE.md "Horizon"), and `rows_per_tan = 320 / tan(fov / 2) / row_scale` depends
+on the view: chase views (fov 96) 144.1 rows per tan on the open roads, the cockpit (fov 85) 174.6 (circuits: the
+same divided by the ring's `row_scale` 224 / (h − 3) instead of 2). So the same painted row is at a lower angle in the cockpit
+(`tan` × 0.825: a disc at 21.9° in the chase view is at 18.3° in the cockpit). One light cannot sit on both; the
+scene values use the **chase view** (fov 96, `HORIZON_GAME_FOV_DEG`, the game's default view):
+`elevation = atan((horizon_row − sun row) / rows_per_tan(96°))`, heading = x / width × 180° (the 3.6 rule).
+The glare does not use the light's elevation as such: `PostFx.sun_view_dir` maps it the way the picture is mapped,
+`tan(el_view) = tan(el) × rows_per_tan(96°) / rows_per_tan(view)` (the sky material's meta `rows_per_tan_ref`, set
+by `_set_horizon`), so it lands on the painted disc in the chase AND the cockpit view (checked: CL3 T seg 100 and TR5
+seg 0, chase `--cam=3` and cockpit `--cam=0`, glare on / off crops: on the disc in all four). Shadows and the car's
+glint follow the light, i.e. the chase view's sun; in the cockpit they are 0.3° (CL3 T) ... 4° (CY2 T) higher than the
+painted sun there. A fov-consistent sky (rows per tan fixed at the chase value) would remove that, but would change the
+cockpit's horizon against the game's; not done (owner's call).
+
+**Brightness:** a lower sun lights level ground less (`L = sun × sin(el) + ambient`). Each moved scene gets a `sun`
+factor × sin(old elevation) / sin(new elevation), so L stays what it was; faces turned towards the sun get brighter at
+a lower sun (and darker at a higher one), shadows get longer. The low-sun floor (1.5.1) then works on the same L.
+
+**Measurement:** `<T>_horizon.png` with the row / scale the game uses (open roads: JSON `horizon_row`, CL3 T the
+standard's 64; circuits: the ring row, 3D ring scale), a disc = the centroid of its near-white pixels; a glow = the
+centre of its brightest part on a posterized luminance map (judged by eye: several glows are wide bands). Every
+standard, T and R picture was checked (R pictures equal the standard ones).
+
+| Scene | Painted sun (chase / cockpit elevation, heading) | Light before (elevation, heading; sun factor) | Light now |
+|---|---|---|---|
+| TR5 | disc at x = 0, 21.9° (19.6 ... 24.0) / 18.3°, heading 0 (mirrored: whole) | 35°, 0°; 1.0 | **22°, 0°; sun 1.531** |
+| TR3 | sun rays from the cloud gap at the right edge, 11.3 ... 12° / 9.3 ... 10°, heading 172 ... 180 (mirror fold) | 50°, 180°; 1.0 | **12°, 180°; sun 3.684** |
+| CL3 T | disc at the sea line, x = 0, 2.1° (0.8 ... 3.6) / 1.8°, heading 0 (mirrored) | 6°, 0°; 1.6 (preset) | **2°, 0°; sun 4.792** |
+| CL2 T | glow at the sea line, centre 3.9° / 3.2°, heading 46 | 6°, 44°; 1.6 | **4°, 44°; sun 2.398** |
+| AL1 T | bright band 21 ... 23° / 18 ... 19°, heading 150 ... 215 (seam) | 20°, 169°; 1.6 | **22°, 169°; sun 1.461** |
+| CY1 T | glow bands 16 ... 28°, brightest 20 ... 26° / 17 ... 22°, heading 105 ... 180 | 20°, 153°; 1.6 | **23°, 153°; sun 1.400** |
+| CY2 T | bright cloud on the seam, 21 ... 29°, centroid 28.5° / 24.1°, heading 176 ... 182 | 20°, 179°; 1.6 | **28°, 179°; sun 1.166** |
+| AL2 / AL22 T | glow dome above the peaks, 16 ... 26°, centre ≈ 20 ... 21° / 17°, heading ≈ 92 (brightest pixel 24.6°) | 20°, 93° | kept (within 1°) |
+| AL3 T | red band above the peaks, 11 ... 14° / 9 ... 12°, heading ≈ 102 | 13°, 100° | kept |
+| CL1 T | the whole sky glows: band 10 ... 18°, no disc | 18°, 65° | kept (light inside the band) |
+| TR1 T, TR2 T | discs 12.1° / 10.0° and 11.5° / 9.5° (half behind the hills), heading 0 | 12°, 0° | kept |
+| TR3 T | bright mist in the lake gap, 5.6° / 4.6°, heading 104 | 6°, 104° | kept |
+| TR6 T | two glows: lit clouds 18 ... 21° (heading 75 ... 120) and the skyline glow 3 ... 8° (90 ... 150), no disc | 6°, 126° | kept (on the lower glow; open: the owner may prefer 20°, 100°) |
+| CY3 T, TR7 T | grey / overcast, no sun (CY3 T's brightest pixels are the picture's top rows) | 20°, 3° / 18°, 133° | kept |
+| every other standard and R picture | day skies, CL2 / CL3 golden bands without a disc, TR4 night, TR1 a white cumulus (not a sun) | default 50°, 330° | kept |
+
+Part D's numbers (1.11.9) were the brightest pixels; for glows the centre of the bright region is taken here (AL2 / AL22
+T: 24.6° was the dome's top, its centre is at the light's 20°).
 
 ### 1.2 Track shader and emissive painted lights
 
@@ -463,6 +515,15 @@ Two causes, both proved by A/B:
    The author's choice (2026-12-05): TR3 T and CL3 T as they are now; TR7 T keeps its flat overcast look, so its
    LIGHT_SCENE entry has `"shadow_min": 0.0`. A scene's `shadow_min` (default 1.0) multiplies the slider's d for that
    scene only (0 = no floor).
+
+Since 2026-12-16 (1.1.2) CL3 T stands at 2° and CL2 T at 4° (the painted sun), with the sun factor keeping L:
+`verify/shadow_contrast.gd` prints CL3 T L 0.552, ambient 0.432 -> 0.304, sun 3.450 -> 7.123 (was 1.152 -> 2.378 at
+6°), level shadow 22 % -> 45 %; CL2 T at 4° about sun 3.56 after the floor. The floor still keeps L and the 45 %
+shadow, but the sun energy it needs grows with 1 / sin(el): sun-facing faces get up to ≈ 7.4 (CL3 T) instead of 2.7.
+Checked (CL3 T seg 100, looking back from the sun, `--pan=180`, AgX): the cliff band facing the sun is clearly
+brighter and the car's shadow runs long behind it, but nothing burns out flat (AgX rolls it off; the glint is the
+only white blot, 1.4); looking into the sun the picture is unchanged. Sensible as it is; if faces look too hot, a
+scene `shadow_min` below 1 (e.g. 0.4 on CL3 T: sun ≈ 2.4) trades level-ground shadow for less glare on them.
 
 Limits (not bugs): at 6° a road banked or sloped more than 6° away from the sun gets no sun at all (N·L ≤ 0: CL3
 segment 1388 banks 7° away, N·L -0.016), so no cast shadow can show there; and at 6° every bump, tree and cliff casts a
@@ -1483,17 +1544,12 @@ s         "Sun glare" k × scene "glare" × edge fade × (1 - tunnel darkness) �
 - **Where the sun is:** the light's direction (scene_light.gd `sun`, so the "Sun elevation" / "Sun heading" sliders
   move it), projected with the main camera. Behind the camera: off. Screen edge: full from `GL_EDGE_IN` 6 % inside the
   picture's edge, none `GL_EDGE_OUT` 4 % beyond it (the halo fades out as the sun leaves the picture).
-- **Painted sun:** the heading of every scene sun was set from the horizon picture (3.6), so it always matches; the
-  elevation does not everywhere (the T entries are clamped to 6 ... 20°, TR5 is a brightness compromise, and the
-  picture's angle depends on the view's fov: chase 96°, cockpit 85°, main.gd `_set_horizon_scale`). Measured with the
-  3.6 estimator (chase view; painted spot vs light): TR1 / TR2 T disc 12.5 / 12.2° vs 12 (match), CL3 T disc 2 ... 3.6°
-  vs 6, TR5 disc 23 ... 24° vs 35, AL2 / AL22 T glow 24° vs 20, CY1 T 25.6° vs 20, CY2 T 28.4° vs 20, CY3 T 24.3° vs
-  20 (no clear spot), AL1 T 22.6° vs 20, CL2 T 1.6 ... 5.6° vs 6 (broad glow), AL3, CL1, TR3, TR6, TR7 T within 1°.
-  `LIGHT_SCENE` "glare_row" (the painted sun's image row in the picture shown) puts the glare at that row's elevation
-  in the current view (`atan((horizon_row - glare_row) / rows_per_tan)` of the sky material, the light's heading), as
-  long as both sun sliders are at the scene's values; set on TR5 (34), CL3 T (55), AL2 / AL22 T (22), CY1 T (17), CY2
-  T (21). The rest stay on the light (within a broad glow, 3° or less off). TR3's standard picture paints sun rays at
-  the right edge (heading ≈ 171 ... 180°, about 12°) while its light stands at 50°: not used (TR3 has no glare, below).
+- **Painted sun:** the scene suns stand on the painted sun in the chase view (1.1.2, since 2026-12-16; part D's
+  per-scene "glare_row" stopgap is gone). The picture's rows follow the view's fov (main.gd `_set_horizon_scale`), so
+  `PostFx.sun_view_dir` maps the light's elevation the same way: `tan(el_view) = tan(el) × rows_per_tan(96°) /
+  rows_per_tan(view)` at the light's heading (unchanged in the chase views; × 0.825 in the cockpit), also with the sun
+  sliders moved. Checked on CL3 T seg 100 and TR5 seg 0, chase and cockpit: the glare on the disc. TR3's sun (rays
+  at 12°, heading 180) has no glare (below).
 - **Occlusion:** pass 1 takes 64 depth taps in a disc of 0.012 picture heights (× size) around the sun (taps off the
   picture clamped to its edge); the share that sees the sky is the visibility, eased on the GPU over `GL_TAU` 0.08 s
   (a one-float storage buffer, no read-back; it jumps on the first frame and after a camera cut), so a tree, a
@@ -1510,7 +1566,7 @@ s         "Sun glare" k × scene "glare" × edge fade × (1 - tunnel darkness) �
   the glare takes the sun's colour (normalised), so it is warm there. The overcast preset (TR3, TR7 T: grey skies, no
   disc): 0. TR1 / TR2 T: 0.6 (a whole sun disc through thin clouds).
 - **Day tracks:** the default sun stands at 50° (`SUN_ROTATION_DEG`), above the chase view's top edge (about 32° at
-  16:9), so the glare shows only on crests, with a lower "Sun elevation", or on TR5 (the painted disc at 24°).
+  16:9), so the glare shows only on crests, with a lower "Sun elevation", or on TR5 (the painted disc at 22°).
 
 Cost (AL1 field start as 1.11, `--sunelev=10` so the sun is on the picture, two runs each): render GPU 1.82 / 1.82 ms
 mean on, 1.79 / 1.80 off (`--nosunglare`): about +0.02 ms. Off the picture, behind the camera, in tunnels and in dark
@@ -1547,7 +1603,7 @@ game into the constants or data files.
 | Tunnel ambient | `TUNNEL_AMBIENT_MIN` | 1.0 (off; 0.5 tried, 1.1.1) | 0 ... 1 | ambient × this at full tunnel darkness (× the track's value from `apply`) | only the ambient; sun, pool lights, emissive lights, car lamps unchanged; the car darkens with it | constant | `verify/shadow_contrast.gd` (outside tunnels unchanged); screenshots |
 | Tunnel ambient per track | `LIGHT_SCENE` field `"tunnel_ambient"` (`SceneLight.tunnel_amb_min`, set by `apply`) | missing = `TUNNEL_AMBIENT_MIN`; **CY2 0.5** (first guess 2026-12-07, also CY2 T / R) | 0 ... 1 | replaces `TUNNEL_AMBIENT_MIN` for that track (a variant entry may override it) | darkness ramp `TUNNEL_DARK_*` unchanged: CY2's short tunnels (48 ... 73 m) get at most 0.27 of it, the 1058 m tunnel the full value from about 75 m in | edit the table | screenshot CY2 seg 717 |
 | Ambient colour | `AMBIENT_COLOR`, per scene `LIGHT_SCENE.ambient_color` | white | colour | tint of shadows | not the sky (a horizon picture does not tint the track); the variant presets set a warm / grey one | constant / table | - |
-| Track light scene | `LIGHT_SCENE` | TR3 {ambient 0.75, sun 1.0, haze 0.004, sun_rot (-50, -180, 0)}, TR5 {sun_rot (-35, 0, 0)}, TR4 {ambient 0.6, sun 1.0, haze 0.0025, haze_color}, haze 0 on AL1/AL2/AL22/AL3/CY1/TR2 (AL2 / AL22: a lake fog zone over it); others 1.0; variant entries "<T>/T" (3.6) | fields `ambient`, `sun`, `brightness` (1.0), `contrast` (0.0), `bloom`, `haze`, `haze_color`, `fog_zones` (2.5), `sun_rot`, `sun_color`, `ambient_color`, `shadow_min` (× the "Low-sun shadow" d, 1.0; TR7 T 0); variant entries also `preset` | per-track factors, see 1.1; variants 1.7 | sliders multiply / add on top | edit the table | `verify/shadow_contrast.gd` (iterates every listed track and variant) |
+| Track light scene | `LIGHT_SCENE` | TR3 {ambient 0.75, sun 3.684, haze 0.004, sun_rot (-12, -180, 0)}, TR5 {sun_rot (-22, 0, 0), sun 1.531}, TR4 {ambient 0.6, sun 1.0, haze 0.0025, haze_color}, haze 0 on AL1/AL2/AL22/AL3/CY1/TR2 (AL2 / AL22: a lake fog zone over it); others 1.0; variant entries "<T>/T" (3.6) | fields `ambient`, `sun`, `brightness` (1.0), `contrast` (0.0), `bloom`, `haze`, `haze_color`, `fog_zones` (2.5), `sun_rot`, `sun_color`, `ambient_color`, `shadow_min` (× the "Low-sun shadow" d, 1.0; TR7 T 0); variant entries also `preset` | per-track factors, see 1.1; variants 1.7 | sliders multiply / add on top | edit the table | `verify/shadow_contrast.gd` (iterates every listed track and variant) |
 | Variant presets | `LIGHT_PRESETS` | evening, overcast (1.7) | fields as `LIGHT_SCENE` | shared base of the T entries | the variant entry's own fields win | edit the table | `verify/shadow_contrast.gd` |
 | Texture variant | main.gd `variant`, "Variant" selector (`_scan_variants`), `_apply_variant` | Standard | Standard, Evening (T), Rally (R): what `tracks/<T>/var/` holds | textures, horizon, animated frames, light scene, lamp colours | the track is reloaded | panel, `--variant=T\|R` | `verify/variants.gd -- --track=<T>` |
 | "Ambient" slider | `ambient_k`, `AMBIENT_K_MAX`, `add_ambient_control` | 1.0 | 0 ... 1.5 (step 0.05) | ambient × k | before brightness and contrast; also darkens L | panel, `--ambient=<k>` | label |
@@ -1796,7 +1852,7 @@ shadow; `--perf` prints the probe's render time; `--png=<file>` a screenshot.
 | "Lens ghosts" | `gl_ghosts`, `GL_GHOSTS`, `GL_GHOSTS_MAX`, sun_glare.gd `ghosts`, `GHOSTS` | 1.0 | 0 ... 2 (0 = none) | × the four ghost discs | axis through the projection centre (`speed.centre`) | panel, `--glareghosts=<k>` | screenshot |
 | Glare shape | sun_glare.gd `CORE`, `CORE_R`, `HALO`, `HALO_R`, `VEIL`, `VEIL_R`, `GHOSTS`, `OCC_TAPS` | 3.0 / 0.008, 0.45 / 0.045, 0.06 / 0.35; ghosts 1.11.9; 64 taps | HDR peaks, radii in picture heights | core (sky only), halo, veil | the core blooms through the glow (threshold 1.3 × look exposure) | constant | screenshot |
 | Glare fades | post_fx.gd `GL_EDGE_IN`, `GL_EDGE_OUT`, `GL_TAU`, sun_glare.gd `occ_radius` | 6 %, 4 %, 0.08 s, 0.012 | - | edge fade inside / beyond the picture's edge, easing of the occlusion, its disc | rate 1 on cuts (`camera_cut`) | constant | a tree passing the sun |
-| Painted sun row | scene_light.gd `LIGHT_SCENE` "glare_row" | TR5 34, CL3 T 55, AL2 / AL22 T 22, CY1 T 17, CY2 T 21; else none (the light's elevation) | image row of the picture shown | the glare's elevation from the sky material (`horizon_row`, `rows_per_tan`) | ignored when a sun slider or `--sunelev` / `--sunheading` is set | table | CL3 T seg 100 |
+| Glare in the view | post_fx.gd `sun_view_dir`; main.gd `_set_horizon` meta `rows_per_tan_ref` | the chase view's rows per tan | - | the glare's elevation as the picture maps it in the current view (cockpit × 0.825 in tan) | the scene suns stand on the painted sun in the chase view (1.1.2) | code | CL3 T seg 100, TR5 seg 0, `--cam=0` |
 
 ## 3. Per-track values
 
@@ -1816,9 +1872,9 @@ Effective defaults (sliders at 1 / 1 / 0): ambient = 0.4 × factor, sun 0.8, L a
 | CY3 | - | 0.40 / 0.80 / 1.01 | yes | yes (0.5) | - | - | - | - | - | yes | yes |
 | TR1 | - | 0.40 / 0.80 / 1.01 | - | - | - | - | - | - | - | yes (sprites only) | - |
 | TR2 | haze 0 | 0.40 / 0.80 / 1.01 | - | yes (0.5) | - | - | - | - | - | - | yes |
-| TR3 | ambient 0.75, sun 1.0 (untuned guess), haze 0.004 | 0.30 / 0.80 / 0.91 | yes | yes (1.0) | - | - | - | - | - | yes | yes |
+| TR3 | ambient 0.75, sun 3.684 at 12° (= 1.0 at 50°; untuned guess), haze 0.004 | 0.30 / 2.95 / 0.91 | yes | yes (1.0) | - | - | - | - | - | yes | yes |
 | TR4 | ambient 0.6, sun 1.0 (untuned guess), haze 0.0025 + colour | 0.24 / 0.80 / 0.85 | yes | yes (1.0) | yes (1.0) | yes (1.0) | yes (1.0) | yes (1.0) | - | yes | yes |
-| TR5 | - | 0.40 / 0.80 / 1.01 | - | - | - | - | - | - | - | - | - |
+| TR5 | sun 1.531 at 22° (= 1.0 at 35°) | 0.40 / 1.22 / 0.86 | - | - | - | - | - | - | - | - | - |
 | TR6 | - | 0.40 / 0.80 / 1.01 | yes | - | - | - | - | - | - | yes | - |
 | TR7 | - | 0.40 / 0.80 / 1.01 | yes (hall trusses) | yes (1.0) | - | - | yes (1.0) | - | yes (1.0) | yes | yes |
 
@@ -2179,14 +2235,14 @@ full beams killed the dusk / overcast mood); the night standards TR3, TR4, TR7 k
 
 | Track | Preset | sun_rot (heading, elevation) | Spot | Sun colour | Haze colour |
 |---|---|---|---|---|---|
-| AL1 | evening | (-20, -169): 169°, 20° (22.6) | orange cloud glow, right | est. (1.0, 0.97, 0.77) | (haze 0) |
+| AL1 | evening | (-22, -169): 169°, 22° (sun 1.461; was 20°, 1.1.2) | orange cloud glow, right | est. (1.0, 0.97, 0.77) | (haze 0) |
 | AL2, AL22 | evening | (-20, -93): 93°, 20° (24.0) | yellow glow above the peaks | est. (1.0, 0.98, 0.6) | haze 0; lake zone 0.0035 with (0.2, 0.19, 0.17) set: the T treeline at the skyline (3.5 "AL2 / AL22 zone fog") |
 | AL3 | evening | (-13, -100): 100°, 13° | red glow at the peaks | est. (1.0, 0.67, 0.48) | (haze 0) |
 | CL1 | evening | (-18, -65): 65°, 18° | yellow band (ambiguous, the whole sky glows) | est. (1.0, 0.99, 0.6) | set (0.62, 0.42, 0.38); auto (0.84, 0.41, 0.33) = glare line |
-| CL2 | evening | (-6, -44): 44°, 6° (1.6) | centre of the glow at the sea line (x 90 ... 210; was 27°, its left end) | preset | set (0.6, 0.48, 0.38); auto (0.79, 0.62, 0.41) |
-| CL3 | evening | (-6, 0): 0°, 6° (2.0) | the sun disc at the sea line, half at x = 0: mirrored (`HORIZON_MIRROR`) one whole sun at heading 0 (was 2°) | preset | set (0.55, 0.4, 0.28); auto (0.64, 0.41, 0.15) |
-| CY1 | evening | (-20, -153): 153°, 20° (25.6) | yellow clouds, right | est. (1.0, 0.99, 0.73) | (haze 0) |
-| CY2 | evening | (-20, -179): 179°, 20° (28.4) | bright cloud, right edge | preset | set (0.42, 0.36, 0.34); auto (0.23, 0.19, 0.17) = dark skyline |
+| CL2 | evening | (-4, -44): 44°, 4° (sun 2.398; was 6°, 1.1.2) | centre of the glow at the sea line (x 90 ... 210; was 27°, its left end) | preset | set (0.6, 0.48, 0.38); auto (0.79, 0.62, 0.41) |
+| CL3 | evening | (-2, 0): 0°, 2° (sun 4.792; was 6°, 1.1.2) | the sun disc at the sea line, half at x = 0: mirrored (`HORIZON_MIRROR`) one whole sun at heading 0 (was 2°) | preset | set (0.55, 0.4, 0.28); auto (0.64, 0.41, 0.15) |
+| CY1 | evening | (-23, -153): 153°, 23° (sun 1.400; was 20°, 1.1.2) | yellow clouds, right | est. (1.0, 0.99, 0.73) | (haze 0) |
+| CY2 | evening | (-28, -179): 179°, 28° (sun 1.166; was 20°, 1.1.2) | bright cloud, right edge | preset | set (0.42, 0.36, 0.34); auto (0.23, 0.19, 0.17) = dark skyline |
 | CY3 | evening | (-20, -3): 3°, 20° (24.3) | top left corner (the grey sky has no clear spot: weakest estimate) | preset | auto (0.34, 0.32, 0.26) |
 | TR1 | overcast + own light (below) | (-12, 0): 0°, 12° | the sun disc at the skyline, half at x = 0: mirrored, whole at heading 0 (was 1°) | preset | set (0.45, 0.38, 0.32); auto (0.41, 0.24, 0.10) = red rock |
 | TR2 | overcast + own light (below) | (-12, 0): 0°, 12° | the sun disc at the hills, half at x = 0: mirrored, whole at heading 0 (was 1°) | preset | (haze 0) |
@@ -2213,7 +2269,9 @@ mirrored picture heading 180 is the right edge). Changed: CL3 / TR1 / TR2 T to h
 GRAPHICS.md "Horizon mirror"), CL2 T to the glow's centre, and two standard tracks: TR3 (sun rays at the right edge,
 x ≈ 900 of 940 -> heading 180 on the mirror fold; was the default 330°, about the opposite side) and TR5 (sun disc at
 x = 0, drawn at ≈ 22° elevation -> heading 0; was 330°). TR3 keeps the default 50° elevation; TR5 uses 35°, a
-compromise (a 22° sun would make TR5 a third darker, `L = sun × sin(el) + ambient`; 35° costs about 15 %). Kept: AL1, AL3, CL1, CY1, CY2, CY3, TR6, TR7 T (broad
+compromise (a 22° sun would make TR5 a third darker, `L = sun × sin(el) + ambient`; 35° costs about 15 %); since
+2026-12-16 both stand on the painted sun with a compensating sun factor (1.1.2: TR3 12°, TR5 22°; also AL1, CL2, CL3,
+CY1, CY2 T moved). Kept: AL1, AL3, CL1, CY1, CY2, CY3, TR6, TR7 T (broad
 glows with no disc, the estimated spot lies inside them; CY2's glow is at both edges, so 179° is right on the seam)
 and AL2 / AL22 T (the glow is centred near 93°). The other standard pictures show no sun (day skies, TR4 night). The circuits' T pictures place the skyline with the 3D ring
 (`HORIZON_RING_LO`), the open roads with the picture's centre row (CL3 T: 0, the standard row 64 is used).
@@ -2312,7 +2370,9 @@ and AL2 / AL22 T (the glow is centred near 93°). The other standard pictures sh
 - **Untuned:** `LIGHT_SCENE` TR3 / TR4 are guesses; class energies, gains, emissive strengths, `size` / `radiance`,
   `LIGHT_MIN_ALPHA`, `TUNNEL_LOOK`, `COAT_*` wait for in-game tuning (TODO.md).
 - **Sun direction** is per scene (`sun_rot`); the standard tracks use the default (-50, 30, 0) except TR3 and TR5
-  (their horizon shows the sun, 3.6); the T variants have their own (estimated from the horizon, 3.6).
+  (their horizon shows the sun, 3.6); the T variants have their own (estimated from the horizon, 3.6). Where a sun is
+  painted the light stands on it in the chase view; in the cockpit the picture's sun is lower (1.1.2), the glare follows
+  the picture, shadows and glint the light.
 - **Car faces away from the sun** get the ambient only (40 %), darker than the game's unlit car (TODO.md "Car materials").
 - **Coat sun glint is not shadowed** (shows under bridges and trees).
 - **Low sun** (1.5.1): roads banked away from a 6° sun get no sun (no shadow possible there); the low-sun floor

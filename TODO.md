@@ -754,15 +754,20 @@ static reading, not checked by emulation or in the game.
   2026-12-16 ("Mehr Lametta" part D, sun glare): sun_glare.gd, a CompositorEffect on the main camera (HDR, before glow
   and the tonemapper): a soft core (sky pixels only), halo and veil on the sun and four very faint lens ghosts through
   the picture's centre; hidden by depth taps around the sun (eased 0.08 s), faded at the screen edge, off deep in long
-  tunnels, per scene via LIGHT_SCENE "glare" (dark scenes 0, evening preset 1, overcast 0, TR1 / TR2 T 0.6); the
-  painted sun's row ("glare_row") where the light's elevation is clearly off the picture (TR5, CL3 T, AL2 / AL22 /
-  CY1 / CY2 T). Panel rows "Sun glare", "Sun glare size", "Lens ghosts" (`--sunglare`, `--nosunglare`, `--glaresize`,
+  tunnels, per scene via LIGHT_SCENE "glare" (dark scenes 0, evening preset 1, overcast 0, TR1 / TR2 T 0.6). Panel rows "Sun glare", "Sun glare size", "Lens ghosts" (`--sunglare`, `--nosunglare`, `--glaresize`,
   `--glareghosts`). About +0.02 ms GPU with the sun on screen. docs/LIGHTING.md 1.11.9. To check in the game: strength
   and size into a low sun (CL3 T, AL3 T, TR5, CL1 T; a day track with "Sun elevation" ~10°): subtle enough or too
   weak? the ghosts (visible at all, too many?), driving past trees and palms into the sun (no popping, no flicker
   through foliage), a car passing in front, a tunnel exit with the sun ahead (fade-in at the portal), cockpit view
   (glare on the painted sun, dashboard untouched), the mirror (none). Decide: glare on the overcast TR3 / TR7 T and the
   misty TR3 standard (now off)?
+  2026-12-16 (part E): the sun LIGHT moved onto the painted sun (TR3 50 -> 12°, TR5 35 -> 22°, CL3 T 6 -> 2°, CL2 T
+  6 -> 4°, AL1 T 20 -> 22°, CY1 T 20 -> 23°, CY2 T 20 -> 28°; "sun" × sin(old) / sin(new) keeps level ground as bright),
+  so light, shadows, glint and glare agree with the picture; "glare_row" removed, the glare follows the picture's
+  fov mapping in every view (PostFx.sun_view_dir: on the painted disc in chase and cockpit). docs/LIGHTING.md 1.1.2.
+  To check in the game: TR3 (12° behind the start: lit cliffs, long shadows, brighter sun-facing faces), TR5 (into
+  the sun at the start), CL3 T (2°: cliff faces towards the sun brighter, very long shadows), CY2 T, the cockpit view
+  into the sun. Open: TR6 T (two glows, light kept on the lower one at 6°), CL1 T / AL2 T (broad glows, kept).
 - [ ] Volumetric smoke layer for dense clouds (FogVolume or raymarching) on the same source data (SmokeSource): a
   standing burnout or a long spin builds a cloud that billboards can only approximate.
 - [ ] Sparks on wall contact (and car-to-car scrapes): particles.gd could take them as another effect; driven by the

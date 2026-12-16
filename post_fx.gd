@@ -174,8 +174,9 @@ const SB_SKY := 0.3
 ## looks towards it. Strength = glare_k × the scene's LIGHT_SCENE "glare" (0 in dark scenes but the evening ones) ×
 ## the screen-edge fade (full from GL_EDGE_IN inside the picture's edge, none GL_EDGE_OUT beyond it) × (1 - the tunnel
 ## darkness at the camera) × the sun's visibility (depth taps around it, eased on the GPU over GL_TAU). The sun's place:
-## the light's direction, or the painted sun's row (LIGHT_SCENE "glare_row") at the light's heading while the sun
-## sliders are at the scene's values.
+## the light's direction as the horizon picture would paint it in the current view (sun_view_dir): the scene suns sit
+## on the painted sun in the chase view (fov 96), and the picture's rows follow the view's fov (main.gd
+## _set_horizon_scale), so in the cockpit (85) the glare goes down with the painted disc.
 const GL_K := 1.0
 const GL_K_MAX := 2.0
 const GL_SIZE := 1.0
@@ -236,7 +237,6 @@ var gl_k := GL_K                       # panel "Sun glare" (--sunglare=<k>, --no
 var gl_size := GL_SIZE                 # panel "Sun glare size" (--glaresize=<k>)
 var gl_ghosts := GL_GHOSTS             # panel "Lens ghosts" (--glareghosts=<k>)
 var gl_scene := 1.0                    # LIGHT_SCENE "glare" of the loaded track and variant (apply)
-var gl_row := NAN                      # LIGHT_SCENE "glare_row" (NAN: none)
 var gl_vis := 0.0                      # the CPU part of the last frame's strength (for tuning; 0 = off)
 var _gl_on := false
 var gl_label: Label
@@ -376,15 +376,7 @@ func _pre_draw_glare(x: Transform3D, vs: Vector2, dt: float, cut: bool) -> void:
 	var target := gl_k * gl_scene
 	var sun: DirectionalLight3D = scene_light.sun if scene_light != null else null
 	if target > 0.0 and sun != null and sun.is_inside_tree():
-		var d := sun.global_transform.basis.z.normalized()      # towards the sun
-		if not is_nan(gl_row) and is_nan(scene_light.sun_elev_set) and is_nan(scene_light.sun_heading_set) \
-				and CarMesh.sky_material != null:
-			var m := CarMesh.sky_material
-			var rpt: float = m.get_shader_parameter("rows_per_tan")
-			var row: float = m.get_shader_parameter("horizon_row")
-			var el := atan((row - gl_row) / maxf(rpt, 1.0))
-			var hd := Vector2(d.x, d.z).normalized()
-			d = Vector3(hd.x * cos(el), sin(el), hd.y * cos(el))
+		var d := sun_view_dir(sun.global_transform.basis.z.normalized(), CarMesh.sky_material)
 		var p := x.origin + d * 1000.0
 		if cam.is_position_behind(p): target = 0.0
 		else:
@@ -404,6 +396,18 @@ func _pre_draw_glare(x: Transform3D, vs: Vector2, dt: float, cut: bool) -> void:
 	var c: Color = scene_light.sun.light_color if sun != null else Color.WHITE
 	var mx := maxf(c.r, maxf(c.g, c.b))
 	glare.color = Color(c.r / mx, c.g / mx, c.b / mx) if mx > 0.0 else Color.WHITE
+
+## Direction towards the sun `d` (unit) as the horizon picture paints it in the current view: the picture's rows map to
+## tan(elevation) × rows_per_tan, and rows_per_tan follows the view's fov (main.gd _set_horizon_scale), while the scene
+## suns are placed on the painted sun with the chase view's value (the material's meta "rows_per_tan_ref"). So
+## tan(elevation) × ref / rows_per_tan, the heading kept: unchanged in the chase views, lower in the cockpit (85°:
+## × 0.825). Without a horizon picture (test ground) `d` itself.
+static func sun_view_dir(d: Vector3, sky: ShaderMaterial) -> Vector3:
+	if sky == null or not sky.has_meta("rows_per_tan_ref"): return d
+	var k := float(sky.get_meta("rows_per_tan_ref")) / maxf(float(sky.get_shader_parameter("rows_per_tan")), 1e-3)
+	var h := Vector2(d.x, d.z)
+	if is_equal_approx(k, 1.0) or h.length() < 1e-5: return d
+	return Vector3(h.x, d.y * k, h.y).normalized()
 
 ## The knobs into the addon's effect.
 func _apply_mb() -> void:
@@ -468,7 +472,6 @@ func apply() -> void:
 	apply_grade()
 	var ls := scene_light.light_scene(scene_light.track_name, scene_light.variant) if scene_light.track_name != "" else {}
 	gl_scene = float(ls.get("glare", 0.0 if ls.get("dark", false) else 1.0))
-	gl_row = float(ls.get("glare_row", NAN))
 	_apply_gl()
 
 ## The colour grade of the loaded track and variant × grade_k into the environment (and the mirror's copies).

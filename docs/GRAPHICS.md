@@ -69,7 +69,8 @@ s = sin(sun elevation) (at least 0.05), the brightness of a level sunlit surface
 For c < 0 the light moves from the sun to the ambient: at c = -1 the ambient is 80 % of the way to L and the
 shadows are weak; e' stays >= 0 and a' <= L. c = 0 with brightness 1 is bit-exact the look above.
 Default scene at 50° (s = 0.766), c = 1: ambient 0.08, sun 1.218 (L 1.013 unchanged); TR4 at c = 1: 0.048 / 1.051;
-default scene at c = -1: 0.890 / 0.160; TR3 with brightness 0.6 and c = -0.5: 0.327 / 0.288 (L 0.548).
+default scene at c = -1: 0.890 / 0.160; TR3 with brightness 0.6 and c = -0.5: 0.327 / 0.288 (L 0.548; TR3's sun factor 1.0 at 50°
+of before 2026-12-16, LIGHTING.md 1.1.2).
 A large sun angle (soft shadows) helps the misty look further.
 The values go to the environment, the mirror's tunnel environment and the coat's sun glint (`car_sun`, sun colour ×
 energy), so the car's lit shaders and the "Reflect scenery" probe follow. Side effects: faces turned away from the sun
