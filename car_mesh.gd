@@ -197,8 +197,8 @@ const MAT_PARAMS := {
 ## (1 - that reflectance): what the coat reflects does not reach the base coat.
 ## Panel "Coat reflection" (coat_sky_gain, --coatsky=<k>, 0 ... 3, default COAT_SKY_GAIN). 1 = physical (F0 0.04);
 ## above 1 art-directed (2026-12-16, after the model of Forza / GT: their paint reflects far more than a real coat
-## would on a low-poly body seen from the chase camera): the default 1.25 = F0 0.05 (the owner's "+25 %" of the way
-## from physical to d7b2906's 2, which was far too strong), at 2 the face-on panels (bonnet, roof, boot) mirror twice
+## would on a low-poly body seen from the chase camera): the default 1.15 = F0 0.046 (the owner's "+15 %" of the way
+## from physical to d7b2906's 2, which was far too strong; with the coat limit), at 2 the face-on panels (bonnet, roof, boot) mirror twice
 ## as much, grazing stays a mirror; at 3 (F0 0.12) the paint starts to look like plastic. Until
 ## 2026-12-16 the coat was damped to f0 0.007, f90 0.35 (gain 0.175 here) because a sunlit white surface and the LDR
 ## sky picture are both about 1.0. COAT_LAMP_GAIN keeps that old strength where the probe may mirror lamps (tunnel
@@ -210,7 +210,7 @@ const MAT_PARAMS := {
 ## (the sea on the coast tracks): with the probe off the lower sides reflect it at grazing angles (the probe shows
 ## the real ground).
 const COAT_F0 := 0.04
-const COAT_SKY_GAIN := 1.25
+const COAT_SKY_GAIN := 1.15
 const COAT_LAMP_GAIN := 0.175
 const COAT_BOOST_FADE_POW := 8.0
 ## Sky in the coat (art-directed, Reloaded 2026-12-16; panel "Sky in coat", sky_boost, --skyboost=<k>, 0 ... 3, default
@@ -227,7 +227,7 @@ const COAT_BOOST_FADE_POW := 8.0
 ## × coat × reflection strength × daylight (refl_k: gone in tunnels), 0 in "dark" scenes. It never shows lamps (it is
 ## a picture of the sky only), so it cannot carry lamp reflections. Not occluded: under a bridge it fades only by the
 ## tunnel amount.
-const SKY_BOOST := 0.375
+const SKY_BOOST := 0.225
 const SKY_GRADIENT := 0.5
 const SKY_EDGE := Vector2(-0.01, 0.04)
 const SKY_FRESNEL_POW := 3.0
