@@ -7,7 +7,8 @@
 ## standings, race_order.gd; also --laps=<n>): RaceOrder.LAPS_OPTIONS, default RaceOrder.LAPS_DEFAULT. Positions and the
 ## results table follow from the race (hud.gd, results.gd). Traffic: cars per km in the player's direction and oncoming
 ## on the open roads (traffic.gd, main.set_traffic; both 0 = off), for every mode; the "Road traffic" checkbox off gives
-## both 0 and keeps the sliders' values for switching it on again.
+## both 0 and keeps the sliders' values for switching it on again. Another track: a slider at the old track's default
+## goes to the new one's (main.traffic_own_on).
 ## Every control has focus_mode NONE like the panel's, so no key stays captured after the popup closes.
 class_name RaceSetup
 extends PopupPanel
@@ -29,6 +30,7 @@ var defend_check: CheckBox         # the opponent closes the door against an att
 var traffic_check: CheckBox        # road traffic on / off (off: both densities 0)
 var traffic_slider: HSlider        # road traffic, cars per km in the player's direction (main.set_traffic)
 var traffic_label: Label
+var traffic_track := ""            # the track traffic_slider's value was chosen for (_follow_track)
 var traffic_onc_slider: HSlider    # ... oncoming
 var traffic_onc_label: Label
 
@@ -81,7 +83,7 @@ func _init(main_: Node) -> void:
 		sl.min_value = 0.0; sl.max_value = Traffic.DENSITY_MAX; sl.step = 0.5
 		sl.value = Traffic.DENSITY_OWN_DEFAULT if k == 0 else Traffic.DENSITY_ONC_DEFAULT
 		sl.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-		sl.tooltip_text = ("Road traffic on the open roads (AL, CL, CY) in your direction: cars per km, 0 = none (default %.1f)" % Traffic.DENSITY_OWN_DEFAULT) \
+		sl.tooltip_text = ("Road traffic on the open roads (AL, CL, CY) in your direction: cars per km, 0 = none (default %.1f, on the one-way CY freeways %.1f)" % [Traffic.DENSITY_OWN_DEFAULT, Traffic.DENSITY_OWN_CY]) \
 			if k == 0 else ("Oncoming road traffic on the open roads (AL, CL, CY): cars per km, 0 = none (default %.1f)" % Traffic.DENSITY_ONC_DEFAULT)
 		var onc := k == 1
 		sl.value_changed.connect(func(v: float) -> void: l.text = _traffic_text(v, onc))
@@ -96,7 +98,16 @@ func _init(main_: Node) -> void:
 	_button(row, "Start race", func() -> void: hide(); main.run_load(apply.bind(_selection())))   # in steps (loading.gd)
 
 func _on_track(i: int) -> void:
-	_fill_variants(i, ""); _update_enabled()
+	_fill_variants(i, ""); _follow_track(); _update_enabled()
+
+## The track list's selected track ("" = test ground).
+func _track_name() -> String:
+	return main.track_names[track_select.selected - 1] if track_select.selected > 0 else ""
+
+## The traffic slider after a change of the selected track (main.traffic_own_on).
+func _follow_track() -> void:
+	traffic_slider.value = main.traffic_own_on(traffic_slider.value, traffic_track, _track_name())
+	traffic_track = _track_name()
 
 ## A traffic slider's label (as main.gd's panel).
 static func _traffic_text(v: float, oncoming: bool) -> String:
@@ -141,8 +152,10 @@ func open() -> void:
 	traffic_check.button_pressed = main.traffic_own > 0.0 or main.traffic_onc > 0.0
 	if traffic_check.button_pressed:
 		traffic_slider.value = main.traffic_own; traffic_onc_slider.value = main.traffic_onc
+		traffic_track = _track_name()
 	elif traffic_slider.value <= 0.0 and traffic_onc_slider.value <= 0.0:   # off: the last on-values stay, else the defaults
-		traffic_slider.value = Traffic.DENSITY_OWN_DEFAULT; traffic_onc_slider.value = Traffic.DENSITY_ONC_DEFAULT
+		traffic_slider.value = Traffic.own_default(traffic_track); traffic_onc_slider.value = Traffic.DENSITY_ONC_DEFAULT
+	_follow_track()
 	traffic_slider.value_changed.emit(traffic_slider.value)
 	traffic_onc_slider.value_changed.emit(traffic_onc_slider.value)
 	_update_enabled()

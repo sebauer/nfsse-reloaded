@@ -137,6 +137,7 @@ var traffic := Traffic.new()           # road traffic on the open roads (traffic
 var traffic_own := Traffic.DENSITY_OWN_DEFAULT   # cars per km in the player's direction / oncoming (race setup, panel
 var traffic_onc := Traffic.DENSITY_ONC_DEFAULT   # "Traffic", --traffic=<n> both, --traffic-own=, --traffic-oncoming=);
                                        # headless runs (the checks) default to 0 so their references stay as they were
+var traffic_own_cli := -1.0            # --traffic= / --traffic-own=: this value stays when the track changes (-1: not given)
 var traffic_label: Label
 var traffic_slider: HSlider            # the player's direction
 var traffic_onc_label: Label
@@ -381,8 +382,8 @@ func _ready() -> void:
 	if DisplayServer.get_name() == "headless": traffic_own = 0.0; traffic_onc = 0.0
 	var seed_fixed := DisplayServer.get_name() == "headless"   # headless: Traffic's fixed seed (reproducible)
 	for a in OS.get_cmdline_user_args():
-		if a.begins_with("--traffic="): traffic_own = clampf(float(a.substr(10)), 0.0, Traffic.DENSITY_MAX); traffic_onc = traffic_own
-		if a.begins_with("--traffic-own="): traffic_own = clampf(float(a.substr(14)), 0.0, Traffic.DENSITY_MAX)
+		if a.begins_with("--traffic="): traffic_own = clampf(float(a.substr(10)), 0.0, Traffic.DENSITY_MAX); traffic_onc = traffic_own; traffic_own_cli = traffic_own
+		if a.begins_with("--traffic-own="): traffic_own = clampf(float(a.substr(14)), 0.0, Traffic.DENSITY_MAX); traffic_own_cli = traffic_own
 		if a.begins_with("--traffic-oncoming="): traffic_onc = clampf(float(a.substr(19)), 0.0, Traffic.DENSITY_MAX)
 		if a.begins_with("--trafficseed="): traffic.seed_ = int(a.substr(14)); seed_fixed = true
 		if a.begins_with("--trafficscene="): traffic_scene = a.substr(15)
@@ -928,6 +929,7 @@ func track_load(i: int) -> void:
 ## The track list's entry `i` (0 = test ground) without handing it to the opponents (_on_track_selected, track_load).
 func _load_track(i: int) -> void:
 	_drivelog_end("track")      # a new road: the race starts anew (an armed log: a new file from it)
+	var old_track := road.track_name if road != null else ""
 	if track_root: track_root.queue_free(); track_root = null
 	track_overlaps.load_track(null, null, "")
 	road_lines = null
@@ -982,6 +984,7 @@ func _load_track(i: int) -> void:
 	_player_grid()                    # a single race: the player's slot of the staggered grid
 	if drivelog_on: _drivelog_car_line()
 	race_start.reset(car)
+	_take_traffic(traffic_own_on(traffic_own, old_track, road.track_name if road != null else ""), traffic_onc)
 	traffic.set_road(road); traffic.reset_window(car)   # open roads only (traffic.gd)
 	track_lights.load_track(road, variant)
 	scene_light.apply()
@@ -1750,7 +1753,7 @@ var next_strength := AiDriver.STRENGTH_DEFAULT   # the panel's strength while th
 ## The road traffic's densities (traffic.gd): cars per km in the player's direction and oncoming, both 0 = off (open
 ## roads only).
 func _add_traffic_controls(box: VBoxContainer) -> void:
-	var tips := ["Road traffic on the open roads, your direction: cars per km (0 = none; default %.1f)" % Traffic.DENSITY_OWN_DEFAULT,
+	var tips := ["Road traffic on the open roads, your direction: cars per km (0 = none; default %.1f, on the one-way CY freeways %.1f)" % [Traffic.DENSITY_OWN_DEFAULT, Traffic.DENSITY_OWN_CY],
 		"Road traffic on the open roads, oncoming: cars per km (0 = none; default %.1f; none on the one-way CY freeways)" % Traffic.DENSITY_ONC_DEFAULT]
 	for k in 2:
 		var l := Label.new(); l.add_theme_font_size_override("font_size", 13)
@@ -1779,12 +1782,21 @@ static func traffic_text(v: float, oncoming: bool) -> String:
 func set_traffic(own: float, onc: float) -> void:
 	own = clampf(own, 0.0, Traffic.DENSITY_MAX); onc = clampf(onc, 0.0, Traffic.DENSITY_MAX)
 	if own == traffic_own and onc == traffic_onc and traffic.density_own == own and traffic.density_onc == onc: return
+	_take_traffic(own, onc)
+	traffic.reset_window(car, false, _race_cars())   # every racer's window (none put right in front of one)
+
+## The player's direction's density `own` after a change from track `old` to `new`: the new track's default where it was
+## the old one's; a value the user chose (another one, or the command line's) stays.
+func traffic_own_on(own: float, old: String, new: String) -> float:
+	return Traffic.own_default(new) if own == Traffic.own_default(old) and own != traffic_own_cli else own
+
+## Stores the densities and shows them in the panel (the windows as they are).
+func _take_traffic(own: float, onc: float) -> void:
 	traffic_own = own; traffic_onc = onc; traffic.density_own = own; traffic.density_onc = onc
 	if traffic_slider != null and traffic_slider.value != own:
 		traffic_slider.set_value_no_signal(own); traffic_label.text = traffic_text(own, false)
 	if traffic_onc_slider != null and traffic_onc_slider.value != onc:
 		traffic_onc_slider.set_value_no_signal(onc); traffic_onc_label.text = traffic_text(onc, true)
-	traffic.reset_window(car, false, _race_cars())   # every racer's window (none put right in front of one)
 
 ## --trafficscene: a staged scene in front of the player's car (screenshots; the traffic's own spawning off):
 ## "pass": a slow car 670 m behind the player in the first lane of his direction and a faster one 40 m behind it,

@@ -15,16 +15,20 @@ Open roads only (AL, CL, CY: the game's `[0x4da12] <= 2`; `TrackRoad.closed` fal
 densities 0 switch it off completely: nothing of it runs, and every other system behaves exactly as before (checked: a
 duel drive log recorded before the change replays bit for bit, `verify/replay_log.gd` EXACT).
 
-Density = cars per km, one per direction: the player's direction (`density_own`, default `DENSITY_OWN_DEFAULT` 3) and
+Density = cars per km, one per direction: the player's direction (`density_own`, default `DENSITY_OWN_DEFAULT` 3, on the
+one-way CY freeways `DENSITY_OWN_CY` 6; `Traffic.own_default(track)`) and
 oncoming (`density_onc`, default `DENSITY_ONC_DEFAULT` 1.5); 0 ... `DENSITY_MAX` 20 each, 0 = none in that direction.
 Race setup popup and the F1 panel ("Opponent / rubber band"): two sliders "Traffic, your direction" / "Traffic,
 oncoming"; `--traffic=<n>` sets both, `--traffic-own=<n>` / `--traffic-oncoming=<n>` one. Headless runs (the checks)
 default to 0, so the existing checks keep their references; they pass `--traffic*=` when they want traffic.
+When the track changes, a density of the player's direction that is still the old track's default becomes the new track's
+(`main.traffic_own_on`, in the race setup popup too); any other value and a `--traffic=` / `--traffic-own=` one stays.
 
 Why 2:1: the player meets a car coming at him at the sum of the speeds, a car of his direction only at the difference.
 At 55 m/s against traffic at 34 m/s an oncoming car per km is met about 4 times as often as one of his direction, so the
 old equal 4 + 4 per km felt like mostly oncoming traffic (owner, 2026-12-13). 6 + 3: the encounters are about 2:1 in
 favour of his direction. After the owner's drive the same day halved to 3 + 1.5 ("fits reality and the game better").
+CY has no oncoming traffic, so 3 per km left its 2 ... 3 lanes rather empty: 6 there (owner, 2026-12-15).
 
 ## Road model
 
@@ -377,7 +381,7 @@ Keys: `L` / gamepad LB = headlight flash (traffic ahead makes room), `H` / R3 = 
 at the race start.
 1. Flow: AL1 and CY1, a race start: the player's car on its grid place of a single race (slot 7 of 8), held through the
    countdown (the start camera running, as main.gd's `cam_eye`), then driven by an AiDriver through the default
-   densities (3 + 1.5 per km) for 120 s (`--seed=<n>` another traffic seed). After the start's fill: the cars in the
+   densities (3 + 1.5 per km, CY1 6) for 120 s (`--seed=<n>` another traffic seed). After the start's fill: the cars in the
    start area and none in the grid's way. From tick 0: no NaN, no overlap of two driving traffic cars, nothing
    appearing / vanishing in view (its own test, not the manager's: from the driver's eye, both chase cameras and the
    start camera; every spawn has its own number, so a pooled `TrafficCar` that comes back counts as new). Printed (not
@@ -419,8 +423,8 @@ at the race start.
 On a one-way road (CY1) the flow also checks every tick that no car drives against the road and over the run that
 every lane holds traffic.
 
-Numbers (2026-12-15, 3 + 1.5 per km, default seed): flow AL1 10.5 cars (max 13), CY1 7.2 (max 11); in view from tick 0
-appeared 0, vanished 0 on both, overlaps 0; time headways within 3 s AL1 0 %, CY1 2 %. Pass scene: passed at 10.7 s;
+Numbers (2026-12-15, 3 + 1.5 per km, CY1 6, default seed): flow AL1 10.5 cars (max 13), CY1 12.3 (max 17); in view from tick 0
+appeared 0, vanished 0 on both, overlaps 0; time headways within 3 s AL1 0 %, CY1 10 %. Pass scene: passed at 10.7 s;
 overtake scene: 3 of 3 ahead within 44.6 s. Standing player: 0
 contacts in all 5 scenes, least gaps 3.2 / 1.2 / 1.4 m (straight / 40 / -35 degrees; on the shoulder the lane stays
 free). Wreck: at rest after 0.5 s, then 0 ticks with a velocity other than 0. Braking: least gap 6.1 m (own gap, 57 m
@@ -431,7 +435,7 @@ behind impulse 3.1, lowest speed 15.8 m/s; both back in their lane, 0 follower c
 Spread racers: every racer with traffic in its window at the start (4 ... 7 cars of its direction), 3.4 windows on
 average, 39.6 cars (max 43), appeared / vanished in the player's view 0, no new car near a racer's nose (the nearest
 251 m ahead), the jumped racer's window filled (5 cars), 0 overlaps. `--overlaps` prints a line per overlapping pair (each car's state: lane change, pass, wreck, its leader).
-New cars beyond `VIEW_DIST` in a camera's line: AL1 4, CY1 1 in 120 s (1 to 2 pixels). Load (16 + 16): 45.3 cars
+New cars beyond `VIEW_DIST` in a camera's line: AL1 4, CY1 2 in 120 s (1 to 2 pixels). Load (16 + 16): 45.3 cars
 (max 62), 1.3 ms per tick.
 
 A bug this check now guards: the race start's second fill (main._reset after the track's load) dropped the racers'

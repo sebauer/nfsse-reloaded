@@ -4,7 +4,7 @@ extends SceneTree
 # fills the window as main.gd does: once at the track's load, once more at the race start (main._reset).
 # 1. Flow: on AL1 and CY1 (--tracks=) a race start: the player's car on its grid place of a single race (slot 7 of 8),
 #    held through the countdown, then driven by an AiDriver (no rubber band; the traffic in its racecraft as hard cars)
-#    through the default densities (Traffic.DENSITY_OWN_DEFAULT / DENSITY_ONC_DEFAULT) for FLOW_SECS s. After the
+#    through the track's default densities (Traffic.own_default / DENSITY_ONC_DEFAULT) for FLOW_SECS s. After the
 #    start's fill: the cars in the start area per direction, none in the grid's way (Traffic._fill). Counted every tick
 #    from tick 0: NaN, two driving traffic cars overlapping (the crash boxes, CarCollision.contact), a car appearing or
 #    vanishing where the player can see it (Watch: an own test, not the manager's: from the driver's eye, both chase
@@ -66,7 +66,6 @@ extends SceneTree
 #   with traffic) [--overlaps] (a line per overlapping pair of traffic cars: what each was doing)
 # A missing track or car prints "SKIP ... (missing ...)" and counts as a FAIL.
 const PLAYER := "DVIPER"
-const DENSITY_OWN := Traffic.DENSITY_OWN_DEFAULT
 const DENSITY_ONC := Traffic.DENSITY_ONC_DEFAULT
 const DENSITY_HIGH := 16.0
 const FLOW_SECS := 120.0
@@ -96,7 +95,7 @@ const NOSE_M := 150.0              # m: no new car this close ahead of a racer (
 const NOSE_BEHIND_M := 30.0
 
 var flow_secs := FLOW_SECS
-var own := DENSITY_OWN
+var own := -1.0                   # < 0: the track's default (Traffic.own_default)
 var onc := DENSITY_ONC
 var seed := -1                    # --seed=: the flow's traffic seed (-1: Traffic's default)
 var trace := OS.get_cmdline_user_args().has("--contacts")   # a line per contact of the player with traffic (flow)
@@ -116,7 +115,7 @@ func _init() -> void:
 	var ok := true
 	var sum := {lane_changes = 0, overtakes = 0, passes = 0, horns = 0}
 	for t in tracks:
-		var r: Dictionary = _flow(t, own, onc, flow_secs)
+		var r: Dictionary = _flow(t, own if own >= 0.0 else Traffic.own_default(t), onc, flow_secs)
 		ok = ok and bool(r.ok)
 		for k in sum: sum[k] += int(r.get(k, 0))
 	print("flow: lane changes %d, overtakes %d, passes on the oncoming lane %d, honks %d (printed only)" % [sum.lane_changes,
@@ -517,7 +516,8 @@ func _spread_scene() -> Dictionary:
 	if road == null or pbs.is_empty():
 		print("SKIP spread (missing AL1 or %s)" % PLAYER); return {ok = false}
 	var tr := Traffic.new(); tr.draw = false
-	tr.density_own = own; tr.density_onc = onc
+	var dens := own if own >= 0.0 else Traffic.own_default("AL1")
+	tr.density_own = dens; tr.density_onc = onc
 	if seed >= 0: tr.seed_ = seed
 	tr.set_road(road)
 	var lat := road.grid_lane_width() * 0.5
@@ -598,7 +598,7 @@ func _spread_scene() -> Dictionary:
 	var ok: bool = not nan and over == 0 and empty == 0 and int(nose[0]) + int(nose[1]) == 0 and w.appear == 0 and w.vanish == 0 \
 		and int(s.spawn_in_view) == 0 and covers >= 1
 	print("spread AL1, %d racers (the player at %.0f m), %.1f + %.1f oncoming per km, %.0f s: traffic in each racer's window at the start (own + oncoming) %s; racers with none %d" % [
-		cars.size(), px0, own, onc, ticks / CarModel.TICK, ", ".join(per), empty])
+		cars.size(), px0, dens, onc, ticks / CarModel.TICK, ", ".join(per), empty])
 	print("  windows %.2f (max %d), cars %.1f (max %d), spawns %d (start fill %d, window fills %d: %d cars), despawns %d; in the player's view appeared %d, vanished %d (manager %d); new cars near a racer's nose (%.0f m ahead / %.0f m behind) %d at the start, %d later (nearest ahead %.0f m); overlaps %d; racer / traffic contacts %d, wrecks %d%s%s" % [
 		float(win_sum) / maxi(ticks, 1), win_max, float(cars_sum) / maxi(ticks, 1), cars_max, s.spawns, s.start_fill, covers, s.cover_fill,
 		s.despawns, w.appear, w.vanish, s.spawn_in_view, NOSE_M, NOSE_BEHIND_M, nose[0], nose[1], nose_min[0], over, hits, s.wrecks,

@@ -35,6 +35,7 @@ extends Node3D
 
 # --- window and spawning ---
 const DENSITY_OWN_DEFAULT := 3.0   # cars per km in the player's direction (race setup, panel, --traffic-own=; 0 = none)
+const DENSITY_OWN_CY := 6.0        # ... its default on the CY tracks (one-way freeways, 2 ... 3 lanes; own_default)
 const DENSITY_ONC_DEFAULT := 1.5   # cars per km oncoming (--traffic-oncoming=); both 0 = off. 2:1 for the player's
                                    # direction: a car coming at him is met at the sum of the speeds, one of his direction
                                    # only at the difference, so equal densities feel like mostly oncoming traffic
@@ -392,6 +393,10 @@ func world(x: float, d: float, i := -1) -> Vector2:
 	var a := road.pos[i]; var b := road.pos[road.node(i + 1)]
 	var h := lerp_angle(road.heading[i], road.heading[road.node(i + 1)], u)
 	return Vector2(lerpf(a.x, b.x, u), lerpf(a.z, b.z, u)) + Vector2(-cos(h), sin(h)) * d
+
+## The default density in the player's direction on track `track` ("" = the test ground).
+static func own_default(track: String) -> float:
+	return DENSITY_OWN_CY if track.begins_with("CY") else DENSITY_OWN_DEFAULT
 
 # --- cars in and out ---
 
