@@ -94,7 +94,10 @@ const CL1_T_FOG_ZONES := [
 ## The painted sea and sky in the mist too: day 0.59 (zone 0.0012 over the haze 0.0006), T 0.85 (the max).
 const CL1_HORIZON_FOG := {"dist": 1500.0, "max": 0.85, "fall": 15.0}
 const LIGHT_SCENE := {
-	"AL1": {"haze": 0.0}, "AL3": {"haze": 0.0},
+	"AL1": {"haze": 0.0},
+	# colour grade (PostFx, docs/LIGHTING.md 1.11.4; first, subtle guesses for the author to tune): AL3 (snow) a little
+	# cooler and less saturated, a faint blue lift in the shadows; its T (sunset) neutral
+	"AL3": {"haze": 0.0, "grade": {"saturation": 0.95, "contrast": 1.04, "gain": Color(0.95, 0.98, 1.0), "lift": Color(0.0, 0.004, 0.012)}},
 	# AL2 / AL22 zone fog (docs/LIGHTING.md 3.5 "AL2 / AL22 zone fog"): no haze elsewhere (dark forest skyline), mist
 	# over the lake (AL22 = the same road and scenery)
 	"AL2": {"haze": 0.0, "fog_zones": AL2_FOG_ZONES, "horizon_fog": AL2_HORIZON_FOG},
@@ -102,7 +105,10 @@ const LIGHT_SCENE := {
 	"CY1": {"haze": 0.0}, "TR2": {"haze": 0.0},
 	# CL1 zone fog (docs/LIGHTING.md 3.5 "CL1 zone fog"): sea mist over the promenade (fence / wall on the left, sea
 	# on the right, 237-562); T has its own, denser list
-	"CL1": {"fog_zones": CL1_FOG_ZONES, "horizon_fog": CL1_HORIZON_FOG},
+	# colour grade (PostFx, docs/LIGHTING.md 1.11.4; first guess): warm coastal sun, a little more saturated, warm
+	# shadows; T inherits it
+	"CL1": {"fog_zones": CL1_FOG_ZONES, "horizon_fog": CL1_HORIZON_FOG,
+		"grade": {"saturation": 1.08, "contrast": 1.03, "gain": Color(1.0, 0.975, 0.93), "lift": Color(0.012, 0.006, 0.0)}},
 	# CL3 zone fog (docs/LIGHTING.md 3.5 "CL3 zone fog"): sea mist on the coast from the end of the long descent
 	# (in over 1000-1075) to the end, denser around the lighthouse (stone wall 1300-1449, lighthouse at 1382)
 	"CL3": {"fog_zones": [
@@ -157,7 +163,8 @@ const LIGHT_SCENE := {
 		"fog_zones": AL2_T_FOG_ZONES},
 	"AL22/T": {"preset": "evening", "dark": true, "head": 0.5, "sun_rot": Vector3(-20, -93, 0), "sun_color": Color(1.0, 0.98, 0.6),
 		"fog_zones": AL2_T_FOG_ZONES},
-	"AL3/T": {"preset": "evening", "dark": true, "head": 0.5, "sun_rot": Vector3(-13, -100, 0), "sun_color": Color(1.0, 0.67, 0.48)},
+	"AL3/T": {"preset": "evening", "dark": true, "head": 0.5, "sun_rot": Vector3(-13, -100, 0), "sun_color": Color(1.0, 0.67, 0.48),
+		"grade": {}},   # neutral: AL3's cool grade fought the sunset
 	"CL1/T": {"preset": "evening", "dark": true, "head": 0.5, "sun_rot": Vector3(-18, -65, 0), "sun_color": Color(1.0, 0.99, 0.6),
 		"haze_color": Color(0.62, 0.42, 0.38), "fog_zones": CL1_T_FOG_ZONES},
 	"CL2/T": {"preset": "evening", "dark": true, "head": 0.5, "sun_rot": Vector3(-6, -44, 0), "haze_color": Color(0.6, 0.48, 0.38)},
