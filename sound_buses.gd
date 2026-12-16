@@ -58,7 +58,9 @@ const REVERB_PREDELAY_FEEDBACK := 0.25
 ## Godot pans a 3D voice by equal power: a centred one reaches each stereo channel at sqrt(1/2) (-3.01 dB, measured
 ## with the movie writer 2026-12-09), where the old 2D players + AudioEffectPanner (pan 64) gave both channels unity.
 ## An AudioEffectAmplify of +3.01 dB on SFX (every voice there is an AudioStreamPlayer3D) puts a centred voice back at
-## the game's level; a voice fully to one side then gets +2 dB / -4 dB (the old panner: 0 dB / silent).
+## the game's level whatever the stereo width (Godot's stereo law is equal power). A voice fully to one side then gets
+## +2.75 / -9.30 dB at the stereo width 0.75 (CarSound.STEREO_WIDTH, since 2026-12-15; measured), +2.06 / -3.96 dB at
+## Godot's default 0.5 before (the old panner: 0 dB / silent).
 const PAN_LAW_DB := 3.0103
 ## --- headroom: fixed mix trim (docs/SOUND.md section 2, "Headroom"; 2026-12-13) ---
 ## On the SFX bus volume, below the "Sound effects volume": the whole mix 6 dB down, so single voices no longer sit at
@@ -88,6 +90,7 @@ const CABIN_ROOM_SPREAD := 0.5
 const CABIN_ROOM_HIPASS := 0.3     # no low-end smear from the engine
 const CABIN_ROOM_PREDELAY_MS := 5.0   # next to none (Godot's reverb takes at least 10 samples)
 const CABIN_ROOM_PREDELAY_FEEDBACK := 0.0
+const CABIN_ROOM_WET_MAX := 0.5   # panel "Cabin room" slider's top (CABIN_ROOM_WET and CABIN_ROOM_SPREAD: its defaults)
 ## The cabin stage is not switched hard (that can click): on a view switch every cabin effect is enabled at its
 ## neutral end (low-passes at CABIN_OPEN_HZ, next to transparent; shelves at 0 dB; reverb wet 0), swept over CABIN_FADE_S
 ## (cutoff logarithmically, shelf dB and wet linearly), and on the way out swept back and disabled at the neutral end.
@@ -101,7 +104,9 @@ const CABIN_DAMPING_DEFAULT := 75.0   # the owner's choice by ear (2026-12-15): 
 ## Opponents: an AudioEffectCompressor on the sum of the three Opponent buses. Since 2026-12-13 the opponents' level
 ## budget (CarSound.field_db, OPP_BUDGET_*) takes a pack down first, deterministically; the compressor only catches what
 ## is left (peaks, one-shots, sliders above 100 %). Threshold on the per-channel peak at that bus (a centred voice is at
-## -3 dB there: the pan-law amplifier comes later on SFX). The player's buses do not pass through it: the own car is
+## -3 dB there: the pan-law amplifier comes later on SFX; one fully to the side at -0.26 dB on its near channel with the
+## stereo width 0.75, -0.97 dB with 0.5: the opponents' voices are at most their logic level - 3.01 dB, so a single one
+## stays under the threshold; verify/sound_levels.gd: the pack's coherent bound -1.1 dB there, compressor idle). The player's buses do not pass through it: the own car is
 ## never ducked (no sidechain). The Opponents slider (GROUPS) is this bus's volume, applied after the compressor.
 const COMP_THRESHOLD_DB := -1.0
 const COMP_RATIO := 3.0
@@ -109,7 +114,7 @@ const COMP_ATTACK_US := 10000.0    # 10 ms: lets the attack of a hit through, ca
 const COMP_RELEASE_MS := 250.0
 const COMP_GAIN_DB := 0.0          # no make-up gain: below the threshold the opponents are as before
 ## Master: an AudioEffectHardLimiter as the last effect, the safety net against clipping (whatever sums up: the pan
-## law's +1.9 dB on the near ear, the reverb, the sliders at 200 %). Not a level knob: it should hardly ever act.
+## law's up to +2.75 dB on the near ear at the stereo width 0.75, the reverb, the sliders at 200 %). Not a level knob: it should hardly ever act.
 const LIMITER_CEILING_DB := -0.3
 const LIMITER_RELEASE_S := 0.1
 
@@ -119,6 +124,8 @@ static var reverb_mix := 0.0       # 0 = open road, 1 = deep in a tunnel (CarSou
 static var cabin := false          # target: the player listens from inside the closed cabin
 static var cabin_mix := 0.0        # the fade: 0 = open (cabin effects off) ... 1 = the full cabin
 static var cabin_damping := CABIN_DAMPING_DEFAULT  # panel "Cabin damping" / --cabin=<percent>: scales the cabin effects
+static var cabin_room_wet := CABIN_ROOM_WET        # panel "Cabin room": the small room's wet level at full strength
+static var cabin_room_spread := CABIN_ROOM_SPREAD  # panel "Cabin room width": the small room's stereo spread
 static var percent := {}           # bus name -> slider value (%)
 static var master_fx := 127        # "Sound effects volume" 0..127
 static var paused := false         # the game's pause (main.gd set_paused): SFX muted, the reverb's tail too
@@ -141,7 +148,7 @@ static func ensure() -> void:
 	var own := AudioEffectLowPassFilter.new(); set_first_order_lowpass(own, CABIN_OPEN_HZ)
 	var ls := AudioEffectLowShelfFilter.new(); ls.cutoff_hz = CABIN_LOW_SHELF_HZ; ls.gain = 1.0
 	var room := AudioEffectReverb.new()
-	room.room_size = CABIN_ROOM_SIZE; room.damping = CABIN_ROOM_DAMPING; room.spread = CABIN_ROOM_SPREAD
+	room.room_size = CABIN_ROOM_SIZE; room.damping = CABIN_ROOM_DAMPING; room.spread = cabin_room_spread
 	room.hipass = CABIN_ROOM_HIPASS; room.predelay_msec = CABIN_ROOM_PREDELAY_MS
 	room.predelay_feedback = CABIN_ROOM_PREDELAY_FEEDBACK; room.dry = 1.0; room.wet = 0.0
 	for e: AudioEffect in [own, ls, room]:           # 0 low-pass, 1 low shelf, 2 small room
@@ -259,6 +266,18 @@ static func set_cabin_damping(pct: float) -> void:
 	cabin_damping = clampf(pct, 0.0, CABIN_DAMPING_MAX)
 	if AudioServer.get_bus_index(SFX) >= 0: _apply_cabin()
 
+## "Cabin room" (panel): the small room's wet level at full cabin strength (0..CABIN_ROOM_WET_MAX; still scaled by
+## cabin_bass_strength and faded like before); applied at once.
+static func set_cabin_room_wet(wet: float) -> void:
+	cabin_room_wet = clampf(wet, 0.0, CABIN_ROOM_WET_MAX)
+	if AudioServer.get_bus_index(SFX) >= 0: _apply_cabin()
+
+## "Cabin room width" (panel): the small room's stereo spread (0..1), set on the reverb directly (not faded).
+static func set_cabin_room_spread(spread: float) -> void:
+	cabin_room_spread = clampf(spread, 0.0, 1.0)
+	if AudioServer.get_bus_index(SFX) >= 0:
+		(AudioServer.get_bus_effect(bus(CABIN), 2) as AudioEffectReverb).spread = cabin_room_spread
+
 ## The cabin strength of the high-frequency loss now: the fade times the damping (0 = neutral, 1 = the constants, up
 ## to 2).
 static func cabin_strength() -> float:
@@ -310,7 +329,7 @@ static func _apply_cabin() -> void:
 	var c := bus(CABIN)
 	set_first_order_lowpass(AudioServer.get_bus_effect(c, 0) as AudioEffectLowPassFilter, cabin_cutoff_hz(CABIN_OWN_CUTOFF_HZ))
 	(AudioServer.get_bus_effect(c, 1) as AudioEffectLowShelfFilter).gain = shelf_gain(cabin_shelf_db(CABIN_LOW_SHELF_DB))
-	(AudioServer.get_bus_effect(c, 2) as AudioEffectReverb).wet = CABIN_ROOM_WET * cabin_bass_strength()
+	(AudioServer.get_bus_effect(c, 2) as AudioEffectReverb).wet = cabin_room_wet * cabin_bass_strength()
 	for k in 3: AudioServer.set_bus_effect_enabled(c, k, on)
 	var fx := bus(PLAYER_FX)
 	(AudioServer.get_bus_effect(fx, 0) as AudioEffectLowShelfFilter).gain = shelf_gain(cabin_shelf_db(CABIN_IMPACT_DB))

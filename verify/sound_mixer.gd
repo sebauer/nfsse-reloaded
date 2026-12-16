@@ -28,6 +28,13 @@ extends SceneTree
 #    at -6.02 dB, one at 4 x REF_DISTANCE at -12.04 dB, with Godot's shelf at (1 - filter_gain) x FILTER_DB (the shelf's
 #    own reference FILTER_REF_DISTANCE 6 m: -0.5 dB at 6 m, -12.5 dB at 12 m); SFX carries the +3.01 dB pan-law
 #    amplifier; seat_x moves the voice set sideways.
+#    Stereo width and rear shading (2026-12-15, car_sound.gd STEREO_WIDTH / REAR_*): every voice's effective panning
+#    strength (panning_strength x the global 3d_panning_strength) is CarSound.stereo_width (default 0.75), Godot's law
+#    then gives >= 12 dB between the channels at 90 degrees and 0 / 0 dB centred (CarSound.pan_db; the law itself was
+#    measured once with a headless capture, docs/SOUND.md); an opponent voice 10 m ahead and beside: no rear shading
+#    (cutoff FILTER_CUTOFF_HZ, the level as the distance law); 10 m behind: REAR_LEVEL_DB quieter, Godot's shelf deeper by
+#    REAR_SHADE_DB / 2 (its units) at a cutoff between REAR_CUTOFF_HZ and FILTER_CUTOFF_HZ; with rear_shading off as
+#    ahead; the player's own voice behind the camera: none.
 # 3c. Every voice position of the player's car (engine of every car incl. the P911 at -1.7 m, wind, axles incl. the
 #    cockpit front squeal's side, horn, shift, wall sides, prop, crash, bridge, roadside loop, tunnel shot to either
 #    side) is within REF_DISTANCE of the ear in the views from the seat (the eye 0.9 ... 1.1 m up, centred by seat_x):
@@ -35,7 +42,8 @@ extends SceneTree
 #    IDLE_STEP.
 # 4. main.gd's Sound section: one slider per group (the Opponents master included) drives its bus live, "Reset mixer"
 #    puts them back to their defaults (100 %, Road Noise 70 %), and the
-#    command line default (run with -- --vol-ambient=50) is applied; the "Cabin damping" slider drives cabin_damping.
+#    command line default (run with -- --vol-ambient=50) is applied; the "Cabin damping" slider drives cabin_damping,
+#    the "Stereo width" slider CarSound.stereo_width, the "Rear shading" checkbox CarSound.rear_shading.
 # 5. main.gd's views: the closed cabin is on in the cockpit view (mode 0 with the dashboard), off in the bumper camera
 #    (mode 1), the look-back bumper view from the cockpit and the chase view (mode 2); in_car stays on in 0 / 1.
 #   Godot --headless --path . -s res://verify/sound_mixer.gd -- --vol-ambient=50
@@ -240,6 +248,38 @@ func _initialize() -> void:
 	opp.queue_free()
 	_me = me      # 3b runs in the first frame: the nodes are only inside the tree there
 
+## 3b. Stereo width and rear shading: an opponent voice ahead / beside / behind the camera (at the origin, -z ahead).
+func _space(me: CarSound) -> void:
+	var opp := CarSound.new(false); root.add_child(opp)
+	var v := opp.engine_on
+	var at := {}
+	for k: String in ["ahead", "side", "behind", "behind_off"]:
+		CarSound.rear_shading = k != "behind_off"
+		v.player.position = {"ahead": Vector3(0, 0, -10), "side": Vector3(-10, 0, 0)}.get(k, Vector3(0, 0, 10))
+		opp._level(v, 100, 64)
+		var m := db_to_linear(v.player.volume_db) * (1.0 - v.dist / v.player.max_distance)
+		at[k] = [v.player.volume_db, (1.0 - m) * v.player.attenuation_filter_db, v.player.attenuation_filter_cutoff_hz, v.rear]
+	CarSound.rear_shading = true
+	var eff := v.player.panning_strength * CarSound.global_panning()
+	var side := CarSound.pan_db(Vector3(-1, 0, 0)); var centre := CarSound.pan_db(Vector3(0, 0, -1))
+	var width_ok := absf(eff - CarSound.STEREO_WIDTH) < 1e-4 and side.x - side.y >= 12.0 and centre.length() < 1e-4 \
+			and absf(CarSound.pan_db(Vector3(-1, 0, 0), CarSound.STEREO_WIDTH_OLD).x - 2.04) < 0.01   # the old law: +2.04 dB
+	var want := CarSound.opponent_db(v.logic_db, 10.0) + CarSound.view_db + CarSound.field_db
+	var front_ok: bool = absf(at.ahead[0] - want) < 0.001 and at.ahead[2] == CarSound.FILTER_CUTOFF_HZ and at.ahead[3] == 0.0 \
+			and absf(at.side[0] - want) < 0.001 and at.side[2] == CarSound.FILTER_CUTOFF_HZ
+	var rear_ok: bool = absf(at.behind[3] - 1.0) < 1e-4 and absf(at.behind[0] - (want + CarSound.REAR_LEVEL_DB)) < 0.001 \
+			and absf(at.behind[1] - (at.ahead[1] + CarSound.REAR_SHADE_DB / 2.0)) < 0.01 \
+			and at.behind[2] >= CarSound.REAR_CUTOFF_HZ and at.behind[2] < CarSound.FILTER_CUTOFF_HZ \
+			and absf(at.behind_off[0] - want) < 0.001 and at.behind_off[2] == CarSound.FILTER_CUTOFF_HZ
+	var own := me.engine_on
+	own.player.position = Vector3(0, 0, 2.0); me._level(own, 100, 64)
+	var own_ok := own.rear == 0.0 and own.player.attenuation_filter_cutoff_hz == CarSound.FILTER_CUTOFF_HZ
+	_check("stereo width / rear shading", width_ok and front_ok and rear_ok and own_ok,
+			"effective panning %.2f, at 90 degrees %+.2f / %+.2f dB (%.1f apart), centred %+.2f / %+.2f; opponent at 10 m ahead %.2f dB shelf %.2f at %.0f Hz, beside %.2f dB, behind %.2f dB shelf %.2f at %.0f Hz, behind with shading off %.2f dB; own voice behind: rear %.1f" % [
+			eff, side.x, side.y, side.x - side.y, centre.x, centre.y, at.ahead[0], at.ahead[1], at.ahead[2], at.side[0],
+			at.behind[0], at.behind[1], at.behind[2], at.behind_off[0], own.rear])
+	opp.queue_free()
+
 ## 3b. Output stage (first frame), then main.gd for 4.
 func _output_stage() -> void:
 	var me := _me
@@ -268,6 +308,7 @@ func _output_stage() -> void:
 	_check("output stage", out_ok, "near %+.2f dB shelf %.1f, %.0f m %+.2f dB shelf %.1f dB, %.0f m %+.2f dB shelf %.1f dB, pan law %+.2f dB, seat_x %.1f" % [
 			near_db, near_shelf, 2.0 * CarSound.REF_DISTANCE, far[2.0][0], far[2.0][1], 4.0 * CarSound.REF_DISTANCE,
 			far[4.0][0], far[4.0][1], amp.volume_db if amp != null else 0.0, seat])
+	_space(me)
 	cam.queue_free(); me.queue_free()
 	var sc: PackedScene = load(ProjectSettings.get_setting("application/run/main_scene"))
 	main = sc.instantiate()
@@ -307,8 +348,19 @@ func _process(_d: float) -> bool:
 	if cab_sl != null:
 		cab_sl.value = 30.0; cab_ok = cab_ok and SoundBuses.cabin_damping == 30.0
 		cab_sl.value = SoundBuses.CABIN_DAMPING_DEFAULT; cab_ok = cab_ok and SoundBuses.cabin_damping == SoundBuses.CABIN_DAMPING_DEFAULT
-	_check("panel", follow and cli and cab_ok, "%d group sliders, reset button %s, --vol-ambient=50 applied %s, Cabin damping slider %s" % [
-			sliders.size(), reset != null, cli, cab_ok])
+	var sw_sl: HSlider = null; var rear_cb: CheckBox = null
+	for n: Node in main.find_children("*", "HSlider", true, false):
+		if (n as HSlider).tooltip_text.ends_with("; stereo width"): sw_sl = n
+	for n: Node in main.find_children("*", "CheckBox", true, false):
+		if (n as CheckBox).text == "Rear shading": rear_cb = n
+	var space_ok := sw_sl != null and rear_cb != null and sw_sl.value == CarSound.STEREO_WIDTH and rear_cb.button_pressed
+	if space_ok:
+		sw_sl.value = CarSound.STEREO_WIDTH_OLD; space_ok = CarSound.stereo_width == CarSound.STEREO_WIDTH_OLD
+		sw_sl.value = CarSound.STEREO_WIDTH; space_ok = space_ok and CarSound.stereo_width == CarSound.STEREO_WIDTH
+		rear_cb.button_pressed = false; space_ok = space_ok and not CarSound.rear_shading
+		rear_cb.button_pressed = true; space_ok = space_ok and CarSound.rear_shading
+	_check("panel", follow and cli and cab_ok and space_ok, "%d group sliders, reset button %s, --vol-ambient=50 applied %s, Cabin damping slider %s, Stereo width / Rear shading %s" % [
+			sliders.size(), reset != null, cli, cab_ok, space_ok])
 	return _views()
 
 ## 5. The views: [cam mode, look back held, closed cabin wanted, in_car wanted, name], 11 frames each (the cabin
