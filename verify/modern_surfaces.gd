@@ -57,7 +57,7 @@ func _process(_d: float) -> bool:
 		var on := snapshot()
 		var named := true
 		for m in modern.mats: named = named and m.resource_name != ""
-		print("on:  modern materials ", modern.mats.size(), " active ", modern.active, " kept ", modern.kept,
+		print("on:  modern materials ", modern.mats.size(), " (upscaled textures: ", modern.up_count, ") active ", modern.active, " kept ", modern.kept,
 			" sky ", (main.get("env") as Environment).sky == modern.sky)
 		var ok := true
 		for k in ["kinds", "strips", "names", "road", "shoulder"]:

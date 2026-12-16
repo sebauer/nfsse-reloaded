@@ -19,16 +19,18 @@ extends RefCounted
 const DIR := "res://modern"                    # sets.json + one <T>.json per track (our own tables, committed)
 const ASSET_DIR := "res://assets/modern"       # the CC0 files: <set>/<set>_{diff,nor_gl,arm}_1k.jpg, sky/<name>.hdr
 ## Knobs of the look (docs/GRAPHICS.md "Modern look" has the table).
-const PHOTO_DEFAULT := 0.15       # "Original <-> photo" (--modernmix): 0 = the game's texture + detail, 1 = the set's picture
+const PHOTO_DEFAULT := 0.0        # "Original <-> photo" (--modernmix): 0 = the game's texture + detail, 1 = the set's picture
 const DETAIL_K := 2.0             # original side: how much of the set's fine brightness detail modulates the game texel
+const DETAIL_K_UP := 1.2          # ... on an upscaled game texture (it brings fine structure of its own)
 const SHARPEN := 0.6              # original side: unsharp mask on the magnified game texture (0 = plain bilinear)
+const SHARPEN_UP := 0.0           # ... on an upscaled game texture: none (its edges are sharp already; more would ring)
 const ORIG_BUMP := 0.015          # original side: relief from the game texture's brightness (m per unit; 0 = none)
 const TINT_DEFAULT := 0.8         # how far a set's colour is pulled to the game texture's own (0 = the photo's colour)
 const TINT_LOD := 3.5             # mip level of the game texture the tint is read from (soft blotches of some 10 texels)
 const NORMAL_K := 1.6             # strength of the normal maps
 const MACRO_K := 0.14             # brightness variation over tens of metres (against visible tiling)
-const SKY_REFLECT := 0.3          # SPECULAR of the modern materials: how much the ground mirrors the sky (0 = none)
-const SUN_SPEC := 1.0             # × the sun's (and pool lights') specular highlight
+const SKY_REFLECT := 0.08         # SPECULAR of the modern materials: how much the ground mirrors the sky (0 = none)
+const SUN_SPEC := 0.5             # × the sun's (and pool lights') specular highlight
 const PAINT_ROUGHNESS := 0.55     # road paint is smoother than the asphalt around it
 const SKY_EXPOSURE := 1.0         # × the HDRI (a track's "sky" entry can set its own "exposure")
 const SKY_KNEE := 0.7             # the HDRI's brightest channel is rolled off from here to 1 (clouds, the sun)
@@ -60,7 +62,7 @@ uniform sampler2D b_arm : filter_linear_mipmap_anisotropic, repeat_enable;
 uniform float b_tile = 3.0;
 uniform vec3 b_mean = vec3(0.2);
 uniform vec3 mask = vec3(0.0, 0.25, 0.45);      // x: 0 = saturation, 1 = green minus red; y, z: smoothstep range
-uniform float photo = 0.15;          // 0 = the game's texture with the set's detail, 1 = the set's own picture
+uniform float photo = 0.0;           // 0 = the game's texture with the set's detail, 1 = the set's own picture
 uniform float detail_k = 2.0;
 uniform float sharpen = 0.6;
 uniform float orig_bump = 0.015;
@@ -69,8 +71,8 @@ uniform float tint_lod = 3.5;
 uniform vec4 fixed_col : source_color = vec4(0.0);   // a > 0: the set is tinted to this colour instead of the game texture's
 uniform float normal_k = 1.6;
 uniform float macro_k = 0.14;
-uniform float sky_reflect = 0.3;
-uniform float sun_spec = 1.0;
+uniform float sky_reflect = 0.08;
+uniform float sun_spec = 0.5;
 uniform vec4 line_vu[4];            // per line: v0, v1 across the strip; u0, u1 of the dash within a tile (u1 <= u0: solid)
 uniform vec4 line_col[4] : source_color;   // rgb, a = 1 for a used slot
 uniform vec3 wear = vec3(0.5, 0.2, 0.0);   // dark band of the lane: centre v, half width, strength
@@ -243,6 +245,9 @@ const SPEC_CODE := """		if (sun_spec > 0.0 && cndl > 0.0) {
 
 var enabled := false                  # --modern / the panel's "Modern look"
 var photo := PHOTO_DEFAULT            # the panel's "Original <-> photo" (--modernmix=<0..1>)
+var upscaled := true                  # the panel's "Upscaled textures" (--noupscale): use tracks/<T>/upscale/ when it exists
+var up_count := 0                     # how many of the current track's modern materials show an upscaled texture
+var _up := {}                         # "<track>": {"scale", "tex": {glb material name: ImageTexture}} (upscale_textures)
 var active := false                   # the current track has a table and the look is on (apply_to)
 var mats: Array[ShaderMaterial] = []  # the current track's modern materials
 var kept: PackedStringArray = []      # mapped materials that kept the game's texture (emissive, alpha), for the checks
@@ -257,6 +262,7 @@ func _init() -> void:
 	enabled = "--modern" in OS.get_cmdline_user_args()
 	for a in OS.get_cmdline_user_args():
 		if a.begins_with("--modernmix="): photo = clampf(float(a.substr(12)), 0.0, 1.0)
+		if a == "--noupscale": upscaled = false
 
 ## modern/<track>.json ({} without one): {"materials": {glb material name: entry}, "sky": {...}}.
 static func load_table(track: String) -> Dictionary:
@@ -307,13 +313,16 @@ static func light_code() -> String:
 ## (after TrackMaterial.apply_to; the roadside props prop_<i> are left alone as there). One modern material per
 ## track material, kept on it as meta "modern_mat" (a reload of the cached glb finds it; a texture variant has its
 ## own track materials). Does nothing while the look is off or the track has no table.
-func apply_to(root: Node, track: String) -> void:
-	mats.clear(); kept.clear()
+func apply_to(root: Node, track: String, variant: String = "") -> void:
+	mats.clear(); kept.clear(); up_count = 0
 	var table: Dictionary = load_table(track).get("materials", {}) if enabled else {}
 	active = not table.is_empty()
 	if not active: return
 	var shaders := {}
 	var light := light_code()
+	# the upscaled textures belong to the standard textures (the variants T / R have none)
+	var up: Dictionary = upscale_textures(track) if upscaled and variant == "" else {}
+	var key := "modern_mat_up" if not up.is_empty() else "modern_mat"
 	var stack: Array[Node] = [root]
 	while not stack.is_empty():
 		var n: Node = stack.pop_back()
@@ -324,19 +333,41 @@ func apply_to(root: Node, track: String) -> void:
 		for s in mi.mesh.get_surface_count():
 			var tm := mi.mesh.surface_get_material(s) as ShaderMaterial
 			if tm == null or not table.has(tm.resource_name): continue
-			if not tm.has_meta("modern_mat"):
-				var m := _build(tm, table[tm.resource_name], shaders, light)
+			if not tm.has_meta(key):
+				var m := _build(tm, table[tm.resource_name], shaders, light, up)
 				if m == null:
 					if not tm.resource_name in kept: kept.append(tm.resource_name)
 					continue
-				tm.set_meta("modern_mat", m)
-			var mm: ShaderMaterial = tm.get_meta("modern_mat")
-			if not mm in mats: mats.append(mm); mm.set_shader_parameter("photo", photo)
+				tm.set_meta(key, m)
+			var mm: ShaderMaterial = tm.get_meta(key)
+			if not mm in mats:
+				mats.append(mm); mm.set_shader_parameter("photo", photo)
+				if mm.has_meta("upscaled"): up_count += 1
 			mi.mesh.surface_set_material(s, mm)
+
+## tracks/<track>/upscale/ (build_assets.py step "upscale": the game's textures x4 by glb material name, map.json):
+## {"scale", "tex": {glb material name: ImageTexture with mipmaps}}, {} without the folder. Read from the files (the
+## folder has a .gdignore, like the variants'), kept for the session.
+func upscale_textures(track: String) -> Dictionary:
+	if _up.has(track): return _up[track]
+	var out := {}
+	var dir := "res://tracks/%s/upscale" % track
+	var js: Variant = JSON.parse_string(FileAccess.get_file_as_string(dir + "/map.json")) if FileAccess.file_exists(dir + "/map.json") else null
+	if typeof(js) == TYPE_DICTIONARY:
+		var tex := {}
+		var texs: Dictionary = js.get("textures", {})
+		for name: String in texs:
+			var img := Image.load_from_file(ProjectSettings.globalize_path(dir + "/" + str(texs[name]["file"])))
+			if img == null or img.is_empty(): continue
+			img.generate_mipmaps()
+			tex[name] = ImageTexture.create_from_image(img)
+		if not tex.is_empty(): out = {"scale": float(js.get("scale", 4.0)), "tex": tex}
+	_up[track] = out
+	return out
 
 ## The modern material for track material `tm` and table entry `e`; null where the game's texture stays (an emissive
 ## painted light, a cut-out texture, an unknown class or a missing file).
-func _build(tm: ShaderMaterial, e: Dictionary, shaders: Dictionary, light: String) -> ShaderMaterial:
+func _build(tm: ShaderMaterial, e: Dictionary, shaders: Dictionary, light: String, up: Dictionary = {}) -> ShaderMaterial:
 	if tm.has_meta("emissive") or tm.shader == null or tm.shader.code.contains("ALPHA_SCISSOR_THRESHOLD"): return null
 	var cls: Dictionary = sets().get("classes", {})
 	var a: Dictionary = cls.get(str(e.get("class", "")), {})
@@ -369,10 +400,17 @@ func _build(tm: ShaderMaterial, e: Dictionary, shaders: Dictionary, light: Strin
 	if e.has("mask"):
 		var mk: Array = e.mask
 		m.set_shader_parameter("mask", Vector3(1.0 if str(mk[0]) == "green" else 0.0, float(mk[1]), float(mk[2])))
-	m.set_shader_parameter("photo", photo); m.set_shader_parameter("detail_k", DETAIL_K)
-	m.set_shader_parameter("sharpen", SHARPEN); m.set_shader_parameter("orig_bump", ORIG_BUMP)
+	# an upscaled copy of the game texture (build_assets.py step "upscale"): shown instead, without the unsharp mask and
+	# with less of the set's detail; the tint reads the same blur of it (its mip levels lie log2(scale) deeper)
+	var ut: Texture2D = (up.get("tex", {}) as Dictionary).get(tm.resource_name, null)
+	var lod_up := 0.0
+	if ut != null:
+		m.set_shader_parameter("albedo_tex", ut); m.set_meta("upscaled", true)
+		lod_up = log(maxf(float(up.get("scale", 4.0)), 1.0)) / log(2.0)
+	m.set_shader_parameter("photo", photo); m.set_shader_parameter("detail_k", DETAIL_K_UP if ut != null else DETAIL_K)
+	m.set_shader_parameter("sharpen", SHARPEN_UP if ut != null else SHARPEN); m.set_shader_parameter("orig_bump", ORIG_BUMP)
 	m.set_shader_parameter("tint", float(e.get("tint", TINT_DEFAULT)))
-	m.set_shader_parameter("tint_lod", float(e.get("tint_lod", TINT_LOD)))
+	m.set_shader_parameter("tint_lod", float(e.get("tint_lod", TINT_LOD)) + lod_up)
 	if e.has("color"):
 		var c: Array = e.color
 		m.set_shader_parameter("fixed_col", Color(c[0], c[1], c[2], 1.0))
@@ -425,7 +463,8 @@ func update_sun() -> void:
 
 ## Game panel, section "Scenery & rendering" (Reloaded only): "Modern look (experimental)" check box, default off,
 ## --modern. `reload` loads the current track again (the materials and the sky are set while a track loads). Below it
-## the slider "Original ↔ photo" 0 ... 1 (PHOTO_DEFAULT, --modernmix=<k>), applied at once (set_photo).
+## "Upscaled textures (if built)" (default on, --noupscale; reloads) and the slider "Original ↔ photo" 0 ... 1
+## (PHOTO_DEFAULT, --modernmix=<k>), applied at once (set_photo).
 func add_control(box: VBoxContainer, reload: Callable) -> void:
 	var cb := CheckBox.new(); cb.text = "Modern look (experimental, CL1)"; cb.focus_mode = Control.FOCUS_NONE
 	cb.add_theme_font_size_override("font_size", 13); cb.add_theme_color_override("font_color", Color(1, 0.85, 0.3))
@@ -435,6 +474,14 @@ func add_control(box: VBoxContainer, reload: Callable) -> void:
 		enabled = on
 		reload.call())
 	box.add_child(cb)
+	var ub := CheckBox.new(); ub.text = "Upscaled textures (if built)"; ub.focus_mode = Control.FOCUS_NONE
+	ub.add_theme_font_size_override("font_size", 13); ub.add_theme_color_override("font_color", Color(1, 0.85, 0.3))
+	ub.button_pressed = upscaled
+	ub.tooltip_text = "Modern look: show the game's textures upscaled x4 (tracks/<T>/upscale/, made by\nbuild_assets.py --only upscale with realesrgan-ncnn-vulkan) where they exist. Off: the game's own texels.\nReloads the track."
+	ub.toggled.connect(func(on: bool) -> void:
+		upscaled = on
+		if enabled: reload.call())
+	box.add_child(ub)
 	var l := Label.new(); l.add_theme_font_size_override("font_size", 13)
 	l.add_theme_color_override("font_color", Color(1, 0.85, 0.3))
 	var sl := HSlider.new(); sl.min_value = 0.0; sl.max_value = 1.0; sl.step = 0.05; sl.value = photo

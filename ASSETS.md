@@ -31,6 +31,8 @@ clone, after a change to an exporter, or with `--only` / `--cars` / `--tracks` f
 | `--cd PATH` | the CD for the car specs (`NFSSE_CD`): an ISO (extracted with `bsdtar`), a mounted CD or a copy |
 | `--variants T,R` | the texture variants of the step `variants` (default `T,R`; `M` is not supported yet) |
 | `--german` | German install: cockpits from `SIMDATA/GDASH`, HUD from `MASKHIG.FSH` |
+| `--realesrgan PATH` | the realesrgan-ncnn-vulkan program (or its folder) for the optional step `upscale` (`REALESRGAN`; else looked up on `PATH`) |
+| `--upscale-model M` | its model (default `realesrgan-x4plus`) |
 
 `<out>/build_manifest.json` (ignored by git: it holds hashes of EA files and local paths) records per unit
 (one car, bank or track of a step): the step, every source file with size and sha256, the tool, the toolkit
@@ -89,6 +91,37 @@ until then):
 
 Godot extracts the glb's embedded textures on import into `tracks/<T>/<T>_<image>.png` (with `.import` files):
 made by the editor / `Godot --headless --path . --import`, not by the script.
+
+### Upscaled track textures (`upscale`, optional)
+
+Only with `--only upscale`, and only for tracks with a table `modern/<T>.json` (the modern look, docs/GRAPHICS.md
+"Modern look"; so far CL1). Not a default step: it needs a program that is not part of the repository.
+
+| step | asset | source | tool | output | read by |
+|---|---|---|---|---|---|
+| `upscale` | the game's track textures x4 | `tracks/<T>/<T>.glb` in `--out` (its embedded textures; the step `glb` first): the materials `modern/<T>.json` maps, without cut-out textures (alpha) and the emissive painted lights of `lights/emissive_<T>.json` | `realesrgan-ncnn-vulkan`, model `realesrgan-x4plus` (`--upscale-model`) | `tracks/<T>/upscale/`: `map.json` (tool, model, scale, glb material name -> file) + one PNG per texture, `.gdignore` (read with `Image.load_from_file`) | `modern_material.gd` `upscale_textures` (with `--modern`; not the variants T / R) |
+
+```
+python3 build_assets.py --game <game folder> --only upscale --tracks CL1 --realesrgan <folder of realesrgan-ncnn-vulkan>
+```
+
+- The program: the portable release of https://github.com/xinntao/Real-ESRGAN (v0.2.5.0, "realesrgan-ncnn-vulkan",
+  one zip each for Windows, Linux and macOS, with the models in `models/` beside the executable; code and models
+  BSD 3-Clause). Unpack it anywhere outside the repository and name it with `--realesrgan` (the executable or its
+  folder) or `REALESRGAN`, or put it on `PATH`. It is a standalone Vulkan program, no Python ML stack: any GPU with
+  a Vulkan driver runs it. Tested on Windows with an AMD Radeon RX 9070 XT (24 textures in about 4 s); NVIDIA and
+  Intel GPUs and the Linux / macOS builds take the same path, untested here. Never commit the program or its models.
+- Without the program (or without the track's glb) the step prints `MANUAL`; like every step it skips a track whose
+  `tracks/<T>/upscale/map.json` exists and rebuilds with `--force`.
+- Seams: a track texture repeats along the road (u) and lies once across its strip (v). Before upscaling it gets 16
+  texels of context on every side, wrapped copies of itself left and right and its mirrored edge rows above and
+  below; the result is cut back, so the tile still repeats without a seam.
+- Colour: the result is put back on the original's colour at coarse scale (the blurred difference between the
+  original and the shrunk result is added), so only the fine structure is the model's.
+- The game's own textures (`tracks/<T>/<T>_<name>.png`, the glb) are not touched: the upscaled copies live in their
+  own folder and only the modern look reads them. To go back, delete `tracks/<T>/upscale/` (or start with
+  `--noupscale` / untick "Upscaled textures").
+- EA-derived like everything in `tracks/`: ignored by git, never commit.
 
 ### Tracked in the repository (own work)
 

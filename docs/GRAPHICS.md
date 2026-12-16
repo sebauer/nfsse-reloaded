@@ -686,15 +686,35 @@ What it does:
   between the game's strips and no stretching on cliffs; the game's own UV is only used for the lines, the tint and
   the mask. Against visible tiling every set is sampled at two scales (the coarse one, turned, takes over with
   distance) and a noise varies the brightness over some 10 m.
-- **Original ↔ photo** (panel slider, `--modernmix=<0..1>`, default 0.15; reworked 2026-12-16). The first version
+- **Original ↔ photo** (panel slider, `--modernmix=<0..1>`, default 0; reworked 2026-12-16). The first version
   (= 1) showed the set's own picture, tinted to the game texture's colour: clean, but the road lost what the game's
   artists had painted into it (patches, cracks, tar seams, worn edges, the shoulders' broken ground) and looked
   uniform. So the roles are the other way round now, the classic detail-texture approach. At 0 the visible surface is
   the game's own texel, bilinear with a mild unsharp mask where it is magnified (`SHARPEN`), and the set only adds
   what a 128 px texture cannot hold: its fine brightness detail around 1 (`DETAIL_K`; luminance only, so no colour of
   the photo and no pattern of its own), the normal map, roughness / AO and the specular response. The game texture's
-  brightness also bends the normal a little (`ORIG_BUMP`: dark cracks lie lower). In between the two colours are mixed;
-  0.15 keeps all of the game's structure and takes a first bit of the photo's evenness.
+  brightness also bends the normal a little (`ORIG_BUMP`: dark cracks lie lower). In between the two colours are mixed.
+- **Not pale** (2026-12-16). The second version (mix 0.15, `SKY_REFLECT` 0.3, `SUN_SPEC` 1) looked washed out next to
+  the game: 15 % of the photo side's even grey lay over the dark asphalt, and under the bright HDRI the sky mirrored
+  by the ground and the sun's highlight added a grey veil on top. Now the mix defaults to 0 (the game's colours
+  exactly, the set only modulates their brightness around 1), `SKY_REFLECT` is 0.08 (a hint of sheen at flat angles,
+  no veil) and `SUN_SPEC` 0.5. Measured on the two test screenshots (CL1 segments 4 and 1372, a road patch beside the
+  car, sRGB mean of 255): game 73 / 72, second version 87 / 82, now 79 / 76; the grass verge's saturation 0.43 in
+  the game, 0.33 then, 0.40 now. The rest of the difference is the sheen and the brighter haze of the HDRI's horizon.
+- **Upscaled game textures** (optional, 2026-12-16). With the game's texel as the visible surface its size shows
+  again: 2 ... 9 cm per texel on the road, 15 cm on the terrain. `build_assets.py --only upscale` (ASSETS.md "Upscaled
+  track textures") makes x4 copies of the textures a track's table maps with realesrgan-ncnn-vulkan, into
+  `tracks/<T>/upscale/`; the modern look shows them instead where they exist (standard textures only, not the
+  variants T / R; panel "Upscaled textures (if built)", `--noupscale`). The game's own PNGs are not replaced, so
+  the look without `--modern`, the variants and `TrackSurfaces` never see them. The shader knows per material
+  whether it got an upscaled texture: no unsharp mask then (`SHARPEN_UP` 0: the edges are sharp already, more would
+  ring), less of the set's detail (`DETAIL_K_UP` 1.2 instead of 2: the texture has fine structure of its own), and the
+  tint reads two mip levels deeper (the same blur in metres). Model: `realesrgan-x4plus`. Compared with
+  `realesrgan-x4plus-anime` on the same textures (`shots/upscale_compare.png` of the review): the anime model
+  turns the dithered 8-bit textures into flat, outlined shards (a cel look); x4plus keeps grain and soft
+  transitions and reads the dithering as texture. It is still a guess of a network: rock and the cracked
+  shoulder come out plausible, the asphalt's streaks get a slightly painted, brushed look up close, which the set's
+  grain on top partly hides.
 - **Photo side (slider towards 1).** The set's colour is pulled to the game texture's own colour at that spot (a
   blurred mip of it, `tint`), the asphalt to a fixed colour ("color") with a generated dark lane band ("wear"). A
   texture that holds two things (rock with grass at its foot, the shoulder's gravel running into grass) names a second
@@ -717,7 +737,7 @@ What it does:
   headlight term, Burley diffuse for the sun and the pool lights) and fills its slot with a GGX highlight for the sun
   and the pool lights. The normal is the vertex normal turned to the
   viewer, as there (right in the car's scenery probe too), bent by the normal maps without tangents. `SPECULAR` is
-  above 0 here, so the ground mirrors a little of the sky at flat angles.
+  a little above 0 here (`SKY_REFLECT`), so the ground mirrors a hint of the sky at flat angles.
 
 What keeps the game's texture: everything not in the table (on CL1: the painted sea with the far coast, the painted
 bushes and trees at the edge, the chain-link fence, the guard rail, all roadside props), and whatever the table
@@ -732,16 +752,17 @@ scene), so grip, skid marks, dust and sound are the same either way; `verify/mod
 | class table | `modern/sets.json` "classes": `set`, `tile` (m per repeat), `mean` (linear mean of the albedo map), `triplanar`, `normal` | per class | which files, how big, how projected, how bumpy |
 | track table | `modern/<T>.json` "materials": `class`, `b` + `mask` [mode, lo, hi], `tint`, `tint_lod`, `color`, `lines`, `wear` | per texture | what a game texture becomes |
 | paint colours | `modern/sets.json` "paint" | white 0.86 / 0.86 / 0.83, yellow 0.85 / 0.66 / 0.10 (sRGB) | the lines' colours |
-| "Original ↔ photo", `--modernmix=<k>` | `ModernMaterial.photo`, `PHOTO_DEFAULT`, `set_photo` | 0.15 | 0 = the game's texture + the set's detail, normal, roughness; 1 = the set's picture; applied at once |
-| `DETAIL_K` | `modern_material.gd` | 2.0 | original side: × the set's fine brightness detail on the game texel |
-| `SHARPEN` | | 0.6 | original side: unsharp mask on the magnified game texture; 0 = plain bilinear |
+| "Original ↔ photo", `--modernmix=<k>` | `ModernMaterial.photo`, `PHOTO_DEFAULT`, `set_photo` | 0 | 0 = the game's texture + the set's detail, normal, roughness; 1 = the set's picture; applied at once |
+| "Upscaled textures (if built)", `--noupscale` | `ModernMaterial.upscaled`, `upscale_textures` | on | show `tracks/<T>/upscale/` where it exists; reloads the track |
+| `DETAIL_K`, `DETAIL_K_UP` | `modern_material.gd` | 2.0, 1.2 | original side: × the set's fine brightness detail on the game texel (`_UP`: on an upscaled texture) |
+| `SHARPEN`, `SHARPEN_UP` | | 0.6, 0 | original side: unsharp mask on the magnified game texture; 0 = plain bilinear |
 | `ORIG_BUMP` | | 0.015 | original side: relief from the game texture's brightness (m per unit) |
 | `TINT_DEFAULT` | | 0.8 | photo side: 0 = the photo's own colour, 1 = the game texture's |
 | `TINT_LOD` | | 3.5 | mip of the game texture the tint reads: lower = the game's pattern shows more (and its pixels) |
 | `NORMAL_K` | | 1.6 | × the normal maps |
 | `MACRO_K` | | 0.14 | photo side: brightness variation over some 10 m |
-| `SKY_REFLECT` | | 0.3 | `SPECULAR`: sky mirrored by the ground; 0 = none (as the game textures) |
-| `SUN_SPEC` | | 1.0 | × the highlight of the sun and the pool lights |
+| `SKY_REFLECT` | | 0.08 | `SPECULAR`: sky mirrored by the ground; 0 = none (as the game textures); 0.3 looked pale |
+| `SUN_SPEC` | | 0.5 | × the highlight of the sun and the pool lights |
 | `PAINT_ROUGHNESS` | | 0.55 | roughness of the painted lines |
 | `SKY_EXPOSURE`, track "sky" `exposure` | | 1.0 | × the HDRI |
 | `SKY_KNEE` | | 0.7 | where the HDRI's roll-off towards 1 starts |

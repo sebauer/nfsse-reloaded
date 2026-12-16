@@ -928,7 +928,7 @@ func _load_track(i: int) -> void:
 			_apply_variant(model, road.track_name)     # first: alpha and emission follow the variant's textures
 			_fix_alpha_materials(model)
 			track_mat.apply_to(model, road.track_name, variant)
-			modern.apply_to(model, road.track_name)     # the optional modern look (nothing while it is off)
+			modern.apply_to(model, road.track_name, variant)     # the optional modern look (nothing while it is off)
 			track_root.add_child(model)
 			_collect_props(model)
 			fx.load_track(road)                 # dust colour, the drawn terrain (TrackSurfaces: height, snow)
