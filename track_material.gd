@@ -33,7 +33,7 @@ const FAR_GLOW_MAX := 2.0
 ## Placeholders: 1 = the emission uniforms (TRACK_EMISSION_UNIFORMS or ""), 2 = alpha scissor, 3 = the emission
 ## (TRACK_EMISSION or ""), 4 = the headlight constants (CarLights.track_light_consts). Materials without an entry in
 ## lights/emissive_<T>.json get the plain variant.
-## light(): every light but the car's headlights gets Godot's own diffuse_burley (copied, the same pixels as the
+## light() (TRACK_LIGHT, appended): every light but the car's headlights gets Godot's own diffuse_burley (copied, the same pixels as the
 ## render_mode before 2026-12-06; the render_mode line only documents it now); the headlights (marked by their
 ## light_specular) get a Lambert term with a floor and a cap on the incidence, see docs/LIGHTING.md 1.8.
 const TRACK_SHADER := """
@@ -59,6 +59,11 @@ void fragment() {
 	%s
 }
 %s
+"""
+## The light() of the track surfaces (see TRACK_SHADER; appended to it and to ModernMaterial.SHADER, so both light
+## their surfaces the same way). Placeholder: code put behind the diffuse term of the sun and the pool lights
+## (h, cndl, cndv, cldh and schlick5 are in scope): "" here, ModernMaterial's specular highlight there.
+const TRACK_LIGHT := """
 float schlick5(float u) { float m = 1.0 - u; float m2 = m * m; return m2 * m2 * m; }
 void light() {
 	if (LIGHT_IS_DIRECTIONAL || abs(SPECULAR_AMOUNT - HEAD_MARK) > 1e-4) {
@@ -74,7 +79,7 @@ void light() {
 		float fdv = 1.0 + fd90_1 * schlick5(cndv);
 		float fdl = 1.0 + fd90_1 * schlick5(cndl);
 		DIFFUSE_LIGHT += LIGHT_COLOR * ((1.0 / PI) * fdv * fdl * cndl) * ATTENUATION;
-	} else {
+%s	} else {
 		// car headlights (SPECULAR_AMOUNT = 2 × light_specular = 2 × CarLights.HEAD_SPECULAR, docs/LIGHTING.md 1.8): Lambert with the incidence
 		// held at HEAD_K or above (the beam pattern compensates exactly that: the road is evenly lit, no steps at
 		// the segment edges), fading in over HEAD_ONSET around 0 (faces turned away stay dark), and capped at HEAD_CAP
@@ -173,7 +178,7 @@ func apply_to(root: Node, track: String, variant: String) -> void:
 					var sh := Shader.new()
 					sh.code = TRACK_SHADER % [TRACK_EMISSION_UNIFORMS if glow else "",
 						"ALPHA = c.a; ALPHA_SCISSOR_THRESHOLD = 0.5;" if cut else "",   # as main.gd _fix_alpha_materials
-						TRACK_EMISSION if glow else "", CarLights.track_light_consts()]
+						TRACK_EMISSION if glow else "", CarLights.track_light_consts()] + TRACK_LIGHT % ""
 					shaders[key] = sh
 				var m := ShaderMaterial.new(); m.shader = shaders[key]; m.resource_name = bm.resource_name
 				m.set_shader_parameter("albedo_tex", bm.albedo_texture); m.set_shader_parameter("albedo_col", bm.albedo_color)
