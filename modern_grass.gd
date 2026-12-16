@@ -15,7 +15,7 @@
 ## Where: as the terrain's table says (modern/<T>.json "materials"): class "grass", and the grass part of a
 ## two-layer material ("b": "grass": where the game texture's mask says grass, as the terrain shader blends it).
 ## Never on asphalt, gravel, rock, sand or the sea, never inside the road's verges (+ ROAD_CLEAR), not on faces
-## steeper than MIN_UP, not beyond REACH from the centre line.
+## steeper than MIN_UP. On all such ground up to REACH from the centre line, planted thinner far from the road (SPARSE).
 ## How: a MultiMesh instance is a PATCH: one mesh of BLADES blades scattered over a disc (their roots; the blade's
 ## shape comes from the shader), laid on the terrain at a random point, its y axis along the terrain's normal.
 ## Patches are planted per track chunk (24 m of road), only for the chunks around the camera (update(): AROUND
@@ -29,12 +29,14 @@ extends RefCounted
 const DENSITY := 2.2             # patches per m² of grass ground at "Grass density" 1 (x BLADES blades each)
 const BLADES := 26               # blades per patch
 const PATCH_R := 0.55            # m radius of a patch (the blades' roots)
-const REACH := 20.0              # m from the road's centre line up to which grass is planted
+const REACH := 95.0              # m from the road's centre line up to which grass is planted (all the terrain there is)
+const SPARSE := Vector3(12.0, 50.0, 0.25)  # from x to y m off the centre line the planting thins out to this fraction
 const ROAD_CLEAR := 0.6          # m beyond the road's verge that stay free
 const MIN_UP := 0.55             # the ground's normal must point up at least this much (no grass on walls)
-const AROUND := 5                # chunks (24 m each) planted before and behind the camera's
-const RANGE := 105.0             # m from the camera at which the blades have shrunk into the ground
-const THIN := Vector3(10.0, 70.0, 0.12)   # from x to y m ever fewer blades are drawn, down to this fraction (wider ones)
+const AROUND := 4                # chunks (24 m each) planted before and behind the camera's
+const RANGE := 82.0              # m from the camera at which the blades have shrunk into the ground (the terrain's
+                                 # texture takes over from about 60 m)
+const THIN := Vector3(10.0, 60.0, 0.12)   # from x to y m ever fewer blades are drawn, down to this fraction (wider ones)
 const BLADE_W := 0.035           # m width of a blade at its root (wide for real grass: thin blades flicker)
 const BLADE_H := Vector2(0.16, 0.48)   # m blade height from ... to (clump noise)
 const WIND := 1.0                # wind speed (0 = still)
@@ -47,8 +49,8 @@ shader_type spatial;
 render_mode cull_disabled, world_vertex_coords;
 uniform sampler2D noise_tex : filter_linear_mipmap, repeat_enable;   // clumps and wind
 uniform float wind_speed = 1.0;
-uniform float range = 105.0;
-uniform vec3 thin = vec3(10.0, 70.0, 0.12);
+uniform float range = 82.0;
+uniform vec3 thin = vec3(10.0, 60.0, 0.12);
 uniform float blade_w = 0.035;
 uniform vec2 blade_h = vec2(0.16, 0.48);
 varying vec3 ground;        // the ground's colour (linear)
@@ -271,9 +273,10 @@ func _plant(c: int) -> MultiMeshInstance3D:
 			if nrm.y < MIN_UP: continue
 			var mid := (a + b + e) / 3.0
 			var seg := road.track_segment(c * 4 + 2, Vector2(mid.x, mid.z))
-			if absf(road.lateral(seg, Vector2(mid.x, mid.z))) > REACH + 12.0: continue
+			var mid_lat := absf(road.lateral(seg, Vector2(mid.x, mid.z)))
+			if mid_lat > REACH + 12.0: continue
 			var nn := road.node(seg)
-			var want_n := area * density
+			var want_n := area * density * lerpf(1.0, SPARSE.z, smoothstep(SPARSE.x, SPARSE.y, mid_lat))
 			var n := int(want_n) + (1 if rng.randf() < want_n - int(want_n) else 0)
 			for k in n:
 				var r1 := sqrt(rng.randf()); var r2 := rng.randf()

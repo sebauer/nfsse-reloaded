@@ -126,6 +126,7 @@ var modern := ModernMaterial.new()     # Reloaded: the optional modern look (mod
 var modern_props := ModernProps.new()  # ... its 3D roadside props (modern_props.gd)
 var modern_ocean := ModernOcean.new()  # ... its sea (modern_ocean.gd)
 var modern_rails := ModernRails.new()  # ... its guard rails and fences (modern_rails.gd)
+var modern_scatter := ModernScatter.new()  # ... its bushes and rocks on the slopes (modern_scatter.gd)
 var modern_grass := ModernGrass.new()  # ... its grass tufts on the verges (modern_grass.gd)
 var track_overlaps := TrackOverlaps.new()   # Reloaded: where far road parts overlap, only the camera's leg
 var track_lights: TrackLights  # Reloaded: lights at the lamps painted into the tunnels (track_lights.gd)
@@ -945,6 +946,7 @@ func _load_track(i: int) -> void:
 			if vdir == "" or not FileAccess.file_exists(anim): anim = "%s/%s/%s_anim.json" % [TRACK_DIR, road.track_name, road.track_name]
 			_collect_prop_anim(anim)
 			modern_props.apply(modern, road.track_name, variant, road, prop_meshes, _animated_prop_nodes())   # modern look (off: nothing)
+			modern_scatter.apply(modern, modern_props, model, road.track_name, road, track_root, maxi(shot_seg, 0))
 			_build_lighthouse(model)
 			status.text = "%s loaded (%d nodes)" % [road.track_name, road.count]
 		else:
@@ -2401,6 +2403,7 @@ func _process(dt: float) -> void:
 	_place_listener(fdt)
 	track_overlaps.update(cam_seg)                        # after the camera: main view, mirror, look back
 	modern_grass.update(cam_seg)                          # modern look: grass around the camera (off: nothing)
+	modern_scatter.update(cam_seg)
 	scene_light.sun_softness()                              # after the camera (SceneLight.SUN_SOFT_REF_M)
 	game_hud.map_cars = [{"car": car, "slot": 0}]           # the map's cars by race slot (hud.gd)
 	for k in opponents.size():                              # car k + 1 of the race: map slot k + 1

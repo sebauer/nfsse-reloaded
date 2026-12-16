@@ -15,6 +15,10 @@
 	"models": {
 		"_comment": "3D roadside plants (modern_props.gd; made by tools/make_modern_props.py, sources in ASSETS.md). file = below assets/modern/; centre = 1: the model's box centre is put over the prop's foot (0: its origin); sink = how far the foot goes into the ground, in model metres; tint = rgb factor on the materials whose name holds the key (leaf colour); near = metres within which the model is drawn, its impostor card (<file>_impostor.png, tools/bake_impostors.gd) beyond.",
 		"palm":               {"file": "props/palm/palm.gltf", "centre": 0.0, "sink": 0.05, "near": 170.0, "tint": {"trunk": [0.5, 0.44, 0.38]}},
+		"searsia_small":      {"file": "props/searsia_burchellii/searsia_small.gltf", "centre": 1.0, "sink": 0.04, "near": 25.0, "tint": {"leaves": [0.8, 0.9, 0.7], "twigs": [0.8, 0.9, 0.7]}},
+		"rock_a":             {"file": "props/rocks/rock_a.gltf", "centre": 1.0, "sink": 0.12},
+		"rock_b":             {"file": "props/rocks/rock_b.gltf", "centre": 1.0, "sink": 0.1},
+		"rock_c":             {"file": "props/rocks/rock_c.gltf", "centre": 1.0, "sink": 0.15},
 		"jacaranda_tree":     {"file": "props/jacaranda_tree/jacaranda_tree.gltf", "centre": 0.0, "sink": 0.2, "near": 150.0, "tint": {"leaves": [0.6, 0.72, 0.5]}},
 		"searsia_burchellii": {"file": "props/searsia_burchellii/searsia_burchellii.gltf", "centre": 1.0, "sink": 0.04, "near": 100.0, "tint": {"leaves": [0.8, 0.9, 0.7], "twigs": [0.8, 0.9, 0.7]}}
 	},

@@ -799,10 +799,10 @@ What it does:
     sprite and its shadow copy beyond it (visibility ranges, 15 m of hysteresis); plants as above; nearer, Godot's
     own mesh LODs from the import thin the models out. No MultiMesh: every prop must be able to fall on its own, and Godot's renderer already
     draws repeated meshes with the same material as instances.
-  - Measured (1600 x 900, RX 9070 XT, 840 frames driving from segment 240 / 985, `--print-fps`): 306 / 423 FPS
-    without `--modern`, 319 / 389 with it (materials, sky, sea, props, rails, grass together; the first pair is
-    within the run-to-run noise), 324 / 403 with `--grass=0`. Loading CL1: 1.0 s without, 2.5 s with: the props
-    0.64 s, the rails 0.47 s, materials and sea 0.18 s each, the grass 0.06 s.
+  - Measured (1600 x 900, RX 9070 XT, 840 frames driving from segment 240 / 985, `--print-fps`): 295 / 408 FPS
+    without `--modern`, 228 / 312 with it (materials, sky, sea, props, rails, grass and the slopes' bushes
+    together; before the grass went up the slopes and the bushes came: 319 / 389). Loading CL1: 1.0 s without,
+    2.9 s with: the props 0.64 s, the rails 0.47 s, materials and sea 0.18 s each, grass and scatter the rest.
 
 - **Guard rails and fences** (2026-12-16, `modern_rails.gd`, table "rails": material -> kind). The game draws
   CL1's guard rail (18/A000, two runs on the sea side) and chain-link fence (6/B000, behind the promenade) as upright
@@ -860,18 +860,32 @@ What it does:
   - Placement: a MultiMesh instance is a patch of `BLADES` blade roots on a disc, laid on a random point of a
     grass triangle with its y axis along the terrain's normal. Same mask as before: class "grass" and the grass
     part of two-layer materials, never inside the road's verges (+ `ROAD_CLEAR` + the patch radius), not steeper
-    than `MIN_UP`, not beyond `REACH`. Patches are planted per track chunk only around the camera (`AROUND` 5
-    chunks = 120 m each way; at load all at once, 56 ms on CL1; while driving one new chunk per frame, far ones
-    freed). Nothing is planted for the whole track any more.
+    than `MIN_UP`. On all such ground the terrain has (since 2026-12-16 the slopes too, not only 20 m beside the
+    road: `REACH` 95 m), planted thinner away from the road (`SPARSE`: from 12 to 50 m off the centre line down to a
+    quarter). Patches are planted per track chunk only around the camera (`AROUND` 4 chunks = 96 m each way; at
+    load all at once; while driving one new chunk per frame, far ones freed). Nothing is planted for the whole
+    track.
   - Without anti-aliasing: blades are 3.5 cm wide at the root (wide for grass) and taper only near the tip; from
     10 to 70 m ever fewer blades are drawn (down to 12 %, chosen by each blade's own random number, so nothing
     pops) and those are wider; beyond that they shrink away. What remains: blade edges are stair-stepped up close,
     and in the middle distance (roughly 15 ... 50 m) the field still crawls a little when the camera moves, as
     every thin geometry does without MSAA or TAA.
   - Knobs: panel "Grass density" 0 ... 2 (`--grass=<k>`, default 1, 0 = none; for weaker graphics cards) x
-    `DENSITY` 2.2 patches / m² x `BLADES` 26; `PATCH_R` 0.55 m, `REACH` 20 m, `ROAD_CLEAR` 0.6 m, `MIN_UP` 0.55,
-    `AROUND` 5 chunks, `RANGE` 105 m, `THIN` (10 m, 70 m, 0.12), `BLADE_W` 3.5 cm, `BLADE_H` 0.16 ... 0.48 m,
-    `WIND` 1. About 210 000 blades around the camera on CL1's start straight.
+    `DENSITY` 2.2 patches / m² x `BLADES` 26; `PATCH_R` 0.55 m, `REACH` 95 m, `SPARSE` (12 m, 50 m, 0.25),
+    `ROAD_CLEAR` 0.6 m, `MIN_UP` 0.55, `AROUND` 4 chunks, `RANGE` 82 m (the blades are gone there; the terrain's
+    texture takes over from about 60 m), `THIN` (10 m, 60 m, 0.12), `BLADE_W` 3.5 cm, `BLADE_H` 0.16 ... 0.48 m,
+    `WIND` 1. About 490 000 blades around the camera on CL1's start straight.
+- **Bushes and rocks on the slopes** (2026-12-16, `modern_scatter.gd`, table "scatter"). So that a slope is not a
+  flat picture: single bushes (the bush asset's small plant, cut down to 10 000 triangles: `searsia_small`) and
+  rocks (three of Poly Haven's rock_moss_set_01, 3 000 ... 4 500 triangles) stand on the terrain. Per kind the
+  table gives the models, the density per m², the size range, the ground classes ("grass": grass, or another
+  ground with a grass layer; "rock": rock with a grass layer; bare cliffs and the beach's bare sand stay bare) and
+  how level the ground must be. They stand only BEYOND the road's invisible walls (`TrackRoad.barrier_l` /
+  `barrier_r` + `CLEAR` 1.5 m), where no car can get: they have no collision and need none. The same every load
+  (a random generator seeded per chunk and kind). Drawn per track chunk and model as a MultiMesh of the model
+  near (bush 25 m + the chunk's size) and of far cards with the model's baked picture beyond, up to `FAR` 700 m;
+  scattered around the camera like the grass (`AROUND` 30 chunks = 720 m each way, `AT_LOAD` 8 of them at once,
+  then two per frame). On CL1 bush 0.014 / m² (1.1 ... 3 m high), rock 0.008 / m² (0.5 ... 2.4 m wide).
 - **Sea** (2026-12-16, `modern_ocean.gd`, table entry "ocean"). The game paints CL1's sea into the outermost terrain
   strip on the right (8/C000: sand, dark shore rocks, then blue water) and the world ends at its edge, 56 m out.
   - That strip gets `WATER_SHADER`: its sand and rocks stay the game's picture (the table's `shore` = where in the

@@ -35,7 +35,7 @@ func snapshot() -> Dictionary:
 		for c in n.get_children(): stack.append(c)
 		var mi := n as MeshInstance3D
 		if mi == null or mi.mesh == null or str(mi.name).begins_with("@"): continue    # (generated helpers: debug lines)
-		if str(mi.name) in ["modern_prop", "modern_far", "modern_ocean", "modern_rail", "modern_grass"]: continue      # ModernProps' / ModernOcean's added drawing
+		if str(mi.name) in ["modern_prop", "modern_far", "modern_ocean", "modern_rail", "modern_grass", "modern_scatter"]: continue      # ModernProps' / ModernOcean's added drawing
 		for s in mi.mesh.get_surface_count():
 			var m := mi.mesh.surface_get_material(s)
 			names.append("%s/%d=%s" % [mi.name, s, m.resource_name if m != null else ""])
@@ -56,6 +56,7 @@ func _process(_d: float) -> bool:
 		off["none"] = modern.mats.is_empty() and not modern.active
 		off["props"] = (main.get("modern_props") as ModernProps).models + (main.get("modern_props") as ModernProps).signs + (main.get("modern_props") as ModernProps).built
 		off["ocean"] = (main.get("modern_ocean") as ModernOcean).active
+		off["scatter"] = (main.get("modern_scatter") as ModernScatter).samples.size()
 		off["grass"] = (main.get("modern_grass") as ModernGrass).patches
 		off["rails"] = (main.get("modern_rails") as ModernRails).runs + (main.get("modern_rails") as ModernRails).hidden
 		modern.enabled = true
@@ -93,6 +94,16 @@ func _process(_d: float) -> bool:
 			if lat > -road.verge_l[nn] and lat < road.verge_r[nn]: on_road += 1
 		print("  grass patches ", mg.patches, " (", mg.blades, " blades; off: ", off.grass, "), ", on_road, " of them on the road")
 		ok = ok and mg.patches > 0 and int(off.grass) == 0 and on_road == 0
+		# bushes and rocks on the slopes: only with the look on, every one beyond the road's invisible walls
+		var ms: ModernScatter = main.get("modern_scatter")
+		var inside := 0
+		seg = 0
+		for p: Vector3 in ms.samples:
+			seg = road.nearest_segment(Vector2(p.x, p.z))
+			var lat := road.lateral(seg, Vector2(p.x, p.z)); var nn := road.node(seg)
+			if lat > -road.barrier_l[nn] and lat < road.barrier_r[nn]: inside += 1
+		print("  scattered ", ms.count, " (off: ", off.scatter, "), ", inside, " inside the road's walls")
+		ok = ok and ms.samples.size() > 0 and int(off.scatter) == 0 and inside == 0
 		ok = ok and bool(off.none) and modern.active and not modern.mats.is_empty() and named
 
 		ok = ok and int(off.props) == 0 and mp.models > 0 and (mp.signs > 0 or DisplayServer.get_name() == "headless")

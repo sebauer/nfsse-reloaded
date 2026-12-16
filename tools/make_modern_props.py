@@ -42,6 +42,16 @@ PRESETS = {
         'searsia_burchellii': (0.01, 1.0, 'big', 60),
         'searsia_burchellii_leaves': (0.6, 2.3, 'random', 10 ** 9),
         'searsia_burchellii_twigs': (0.45, 1.3, 'random', 10 ** 9)}},
+    # the same asset's small plant, cut down hard: the bush scattered over the slopes by the hundred
+    'searsia_small': {'node': 'searsia_burchellii_small_LOD0', 'parts': {
+        'searsia_burchellii': (0.02, 1.0, 'big', 80),
+        'searsia_burchellii_leaves': (0.3, 2.6, 'random', 10 ** 9),
+        'searsia_burchellii_twigs': (0.35, 1.5, 'random', 10 ** 9)}},
+    # three rocks of Poly Haven's rock_moss_set_01 (10 000 triangles each: merged on a 9 cm grid for a rock that
+    # lies on a slope by the hundred)
+    'rock_a': {'node': 'rock_moss_set_01_rock01', 'parts': {'rock_moss_set_01': (1.0, 1.0, 'big', 0, 0.09)}},
+    'rock_b': {'node': 'rock_moss_set_01_rock03', 'parts': {'rock_moss_set_01': (1.0, 1.0, 'big', 0, 0.09)}},
+    'rock_c': {'node': 'rock_moss_set_01_rock04', 'parts': {'rock_moss_set_01': (1.0, 1.0, 'big', 0, 0.09)}},
     'island_tree_02': {'node': None, 'parts': {
         'island_tree_02': (1.0, 1.0, 'big', 0),
         'island_tree_02_leaves': (0.12, 2.7, 'random', 10 ** 9),
