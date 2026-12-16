@@ -187,10 +187,7 @@ static reading, not checked by emulation or in the game.
     traffic the 20 nearest cars (`TrafficLights.BEAM_CARS`, 6 before: the owner saw beams pop up right in front of
     him); beams, fog cones and rear light (20 cars, 8 before) out together by 200 ... 300 m (`TrafficLights.LIGHT_DIST`,
     2026-12-15; before 130 ... 160, 60 ... 90 and 60 ... 80 m); opponents' beams without any limit, their fog cones
-    60 ... 90 m (`CarLights.BEAM_LOD`); shadows of both up to 60 m (`OTHER_SHADOW_DIST`). Open too: the traffic's glowing
-    tail lamps flicker on and off from about 60 m on: the lamp map (`car_mesh.gd` `LAMP_MAP_GLSL` `lamp_tex`) is sampled
-    `filter_nearest` without mipmaps, and the lamps (about 8 cm high) are less than a pixel there, so a pixel hits or
-    misses them (seen at 100 m: lit at 100.3 m, dark at 101.2 m);
+    60 ... 90 m (`CarLights.BEAM_LOD`); shadows of both up to 60 m (`OTHER_SHADOW_DIST`);
   - police (own design);
   - racers in traffic: measured and reworked 2026-12-13 (docs/AI_RACECRAFT_DESIGN.md 14, stage B2a built: no braking
     for traffic, gaps taken flat out, parked racers off the tarmac; `verify/ai_traffic.gd`). Open: stage B2b (the

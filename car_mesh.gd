@@ -277,12 +277,23 @@ vec3 lamp_glow(vec3 col, int id, vec3 mp, vec2 uv) {
 }
 """
 
-## The traffic cars' lamp glow instead of LAMP_GLSL (use_lamp_map; traffic_lights.gd): the lamps come from a map (texel
-## rects of lights/cars.json "traffic"), their states per car as instance uniforms, since every car of a model shares
+## The traffic cars' lamp glow instead of LAMP_GLSL (use_lamp_map; traffic_lights.gd): the lamps are texel rects
+## (lights/cars.json "traffic"), their states per car as instance uniforms, since every car of a model shares
 ## the materials. lamp_e: x head lenses, y tail + brake lamps, z / w the left / right indicators (front and rear;
-## mp.x > 0 = left); lamp_b: the third brake light.
+## mp.x > 0 = left); lamp_b: the third brake light. A rect smaller than a pixel (from about 60 m on) is widened to one
+## pixel: the lamp stays lit at full strength instead of flickering with the pixels that hit or miss it; nearer than
+## that nothing changes. Inwards from the outermost lamps (lamp_lo, lamp_hi: the body often ends there, above them the
+## texture goes on to the window) and a little wider than a pixel (the body ends up to 2 texels before the texture);
+## only on faces looking ahead or back: the hood and boot lid share the texture, and seen edge-on a pixel there spans
+## all of it. Widened lamps can overlap: the brighter one per colour channel, not the sum (red + amber = yellow).
+const LAMP_RECTS := 8          # array size in LAMP_MAP_GLSL: rects per texture (the models have up to 6)
 const LAMP_MAP_GLSL := """
-uniform sampler2D lamp_tex : filter_nearest, repeat_disable;       // r head, g tail / brake, b indicator, a third brake light
+uniform int lamp_n = 0;
+uniform vec4 lamp_r[8];        // x0, y0, x1, y1 in texels (x1, y1 exclusive)
+uniform int lamp_c[8];         // 0 head, 1 tail / brake, 2 indicator, 3 third brake light
+uniform vec2 lamp_size = vec2(1.0);     // the texture's size, texels
+uniform vec2 lamp_lo = vec2(0.0);       // the widened rects stay within: the lamps' extent, down to the texture's end
+uniform vec2 lamp_hi = vec2(1.0);
 uniform vec3 tail_rgb = vec3(0.96, 0.007, 0.007);
 uniform vec3 head_rgb = vec3(1.0, 0.9, 0.7);
 uniform vec3 ind_rgb = vec3(1.0, 0.25, 0.0);
@@ -290,10 +301,19 @@ instance uniform vec4 lamp_e = vec4(0.0);
 instance uniform float lamp_b = 0.0;
 bool lamps_on() { return lamp_e.x + lamp_e.y + lamp_e.z + lamp_e.w + lamp_b > 0.0; }
 vec3 lamp_glow(vec3 col, int id, vec3 mp, vec2 uv) {
-	vec4 m = texture(lamp_tex, uv);
+	vec4 m = vec4(0.0);
+	vec2 p = uv * lamp_size;
+	vec3 n = cross(dFdx(mp), dFdy(mp));         // the face's normal (model frame)
+	vec2 px = abs(n.z) > 0.4 * length(n) ? min(fwidth(p) * vec2(1.15, 1.0), lamp_hi - lamp_lo) : vec2(0.0);   // a pixel's size, texels
+	for (int i = 0; i < lamp_n; i++) {
+		vec4 r = lamp_r[i];
+		vec2 h = max(r.zw - r.xy, px) * 0.5;
+		vec2 d = p - clamp((r.xy + r.zw) * 0.5, lamp_lo + h, lamp_hi - h);
+		if (d.x >= -h.x && d.x < h.x && d.y >= -h.y && d.y < h.y) m[lamp_c[i]] = 1.0;
+	}
 	float k = 0.6 + 0.4 * dot(col, vec3(0.3, 0.59, 0.11));
-	return k * (head_rgb * lamp_e.x * m.r + ind_rgb * (mp.x > 0.0 ? lamp_e.z : lamp_e.w) * m.b)
-			+ tail_rgb * (lamp_e.y * m.g + lamp_b * m.a);
+	return max(k * max(head_rgb * lamp_e.x * m.r, ind_rgb * (mp.x > 0.0 ? lamp_e.z : lamp_e.w) * m.b),
+			tail_rgb * max(lamp_e.y * m.g, lamp_b * m.a));
 }
 """
 
@@ -1190,7 +1210,7 @@ static func brake_mask(mask: Image, tex: String, rules: Array) -> Image:
 			for i in comp: out.set_pixel(i % w, i / w, Color(1, 1, 0, 1))
 	return out
 
-## Traffic models (traffic.gd): the lamp glow from a map of the lamps' texel rects (`e` = the model's entry of
+## Traffic models (traffic.gd): the lamp glow from the lamps' texel rects (`e` = the model's entry of
 ## lights/cars.json "traffic") with per-car states (LAMP_MAP_GLSL) instead of the tail mask and one head lamp position.
 func use_lamp_map(e: Dictionary) -> void:
 	for l: Array in look:
@@ -1199,19 +1219,25 @@ func use_lamp_map(e: Dictionary) -> void:
 	for key: String in mat_keys:
 		for m: ShaderMaterial in mat_keys[key]:
 			var t := m.get_shader_parameter("albedo_tex") as Texture2D
-			m.set_shader_parameter("lamp_tex", ImageTexture.create_from_image(lamp_map(e, key, Vector2i(t.get_size()))))
+			_set_lamp_rects(m, e, key, t.get_size())
 			var ic := TrafficLights.IND_COLOR.srgb_to_linear()
 			m.set_shader_parameter("ind_rgb", Vector3(ic.r, ic.g, ic.b))
 	apply_look()
 
-## The lamp map of texture `key`: r head, g tail / brake, b indicators, a third brake light (0 / 1 per texel).
-static func lamp_map(e: Dictionary, key: String, size: Vector2i) -> Image:
-	var img := Image.create(size.x, size.y, false, Image.FORMAT_RGBA8); img.fill(Color(0, 0, 0, 0))
-	for k: Array in [["head", Color(1, 0, 0, 0)], ["tail", Color(0, 1, 0, 0)], ["ind_f", Color(0, 0, 1, 0)],
-			["ind_r", Color(0, 0, 1, 0)], ["brake", Color(0, 0, 0, 1)]]:
+## The lamps of texture `key` (`size` texels) as LAMP_MAP_GLSL's uniforms.
+static func _set_lamp_rects(m: ShaderMaterial, e: Dictionary, key: String, size: Vector2) -> void:
+	var rs := PackedVector4Array(); var cs := PackedInt32Array()
+	for k: Array in [["head", 0], ["tail", 1], ["ind_f", 2], ["ind_r", 2], ["brake", 3]]:
 		for a: Array in (e.get(k[0], {}) as Dictionary).get("rects", []):
-			if str(a[0]) == key: img.fill_rect(Rect2i(int(a[1]), int(a[2]), int(a[3]) - int(a[1]) + 1, int(a[4]) - int(a[2]) + 1), k[1])
-	return img
+			if str(a[0]) == key: rs.append(Vector4(a[1], a[2], a[3] + 1, a[4] + 1)); cs.append(k[1])
+	assert(rs.size() <= LAMP_RECTS)
+	m.set_shader_parameter("lamp_n", mini(rs.size(), LAMP_RECTS))
+	var lo := size; var hi := Vector2(0.0, size.y)
+	for r in rs: lo = lo.min(Vector2(r.x, r.y)); hi.x = maxf(hi.x, r.z)
+	m.set_shader_parameter("lamp_lo", lo); m.set_shader_parameter("lamp_hi", hi)
+	rs.resize(LAMP_RECTS); cs.resize(LAMP_RECTS)
+	m.set_shader_parameter("lamp_r", rs); m.set_shader_parameter("lamp_c", cs)
+	m.set_shader_parameter("lamp_size", size)
 
 func _set_glow_params(m: ShaderMaterial) -> void:
 	var tl := tail_on.srgb_to_linear(); var hc := CarLights.LENS_COLOR.srgb_to_linear()

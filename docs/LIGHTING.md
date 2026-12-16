@@ -854,8 +854,13 @@ headlights, tail / brake / third brake lights, indicators, hazard lights and hea
 (`CarLights.target`; each car's own tunnel switch with the same two delays). The sliders of the car lights apply too.
 
 - *Lamps* (every drawn car): the traffic cars of a model share their materials, so `CarMesh.use_lamp_map` swaps
-  `LAMP_GLSL` for `LAMP_MAP_GLSL`: a lamp map per texture (r head, g tail / brake, b indicator, a third brake light,
-  painted from the texel rects) and the levels as instance uniforms (`lamp_e`, `lamp_b`). Emission: lens `LENS_GLOW` ×
+  `LAMP_GLSL` for `LAMP_MAP_GLSL`: the lamps' texel rects per texture as uniforms (`lamp_r`, `lamp_c`, at most
+  `LAMP_RECTS` 8) and the levels as instance uniforms (`lamp_e`, `lamp_b`). A rect smaller than a pixel (a tail lamp from
+  about 60 m on at 1600 × 900) is widened to one pixel at full strength (× 1.15 across the car), so far lamps neither
+  flicker nor get weaker (until 2026-12-15 a lamp map without mipmaps: lit at 100.3 m, dark at 101.2 m; mipmaps of the
+  maximum were tried: lamps of 4 × 4 pixels at 60 m). Only on faces looking ahead or back (|normal z| > 0.4: hood and
+  boot lid share the textures), inwards from the outermost lamps; where widened lamps overlap the brighter one per
+  colour channel counts. Emission: lens `LENS_GLOW` ×
   "Headlight glare" × scene_head × level; tail / brake as the racers'; indicators `IND_COLOR` × `IND_GLOW`.
 - *Glare* (every drawn car): the headlights' `GLARE_SHADER` quads with one shared material, the level as its instance
   uniform `amp` (1 for the racers); a smaller amber quad per lit indicator lamp (`IND_GLARE` ...), front and rear.
