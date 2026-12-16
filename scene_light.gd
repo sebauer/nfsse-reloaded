@@ -485,7 +485,7 @@ func build(e: Environment) -> void:
 	sun.shadow_blur = SUN_SHADOW_BLUR; sun.directional_shadow_blend_splits = true
 	sun.shadow_caster_mask = 0xFFFFF & ~CarLights.HEAD_SHADOW_LAYER   # the lamp-facing prop copies cast into the headlights only
 	add_child(sun); set_soft_shadows(true, SUN_SOFT_DEFAULT_K, SUN_SOFT_ANGLE_DEG); set_shadow_distance(SUN_SHADOW_MAX_DISTANCE)
-	car_sun()      # the sun of the car coat's glint (car_mesh.gd COAT_SUN_GLINT)
+	car_sun()      # the sun of the car coat's glint (car_mesh.gd COAT_SUN_RADIANCE)
 
 ## A track (or the test ground, "") and texture variant were selected: the sun sliders go back to the scene's values
 ## (or --sunelev / --sunheading) and the sun to the scene's direction, before main.gd loads the props (their sun-facing
@@ -684,11 +684,13 @@ static func zone_haze(zones: Array, base: float, base_col: Color, s: float, coun
 		if zone.has("color"): col = col.lerp(zone["color"], w)
 	return [dens, col]
 
-## The sun of the car's clear coat glint (CarMesh.sky, COAT_SUN_GLINT in car_mesh.gd).
+## The sun of the car's clear coat glint (CarMesh.sky, COAT_SUN_RADIANCE in car_mesh.gd) and the scene's "dark"
+## flag (sky.dark: the coat's lamp cap, CarMesh.coat_gain).
 func car_sun() -> void:
 	CarMesh.sky = {}
 	CarMesh.sky.sun_dir = sun.global_transform.basis.z.normalized()
 	var sc := sun.light_color * sun.light_energy; CarMesh.sky.sun_col = Vector3(sc.r, sc.g, sc.b)
+	CarMesh.sky.dark = dark     # the coat's lamp cap (CarMesh.coat_gain)
 	coat_sun_changed.emit()
 
 ## The LIGHT_SCENE entry of track `track` in texture variant `v` ("" = standard, "T", "R"): the track's entry, then

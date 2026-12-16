@@ -112,8 +112,11 @@ save the loading overlay at step n of the startup load, 1 = the first, then quit
 the soft shadows, 0 ... 1°, default 0, was 0.39 until 2026-12-05), `--shadowdist=<m>`
 (sun shadow range, 80 ... 500 m, default 500), `--staticprops` (animated props off), `--nocarmat` (car materials off: the game's unlit car), `--noscenery`
 (car reflects only the sky, not the scenery), `--reflect=<k>` (car reflection strength, 0 ... 2), `--coat=<k>` (the paint's clear coat,
-0 ... 1, default 1), `--roughness=<k>` (the paint's base roughness under the coat, 0 ... 1, default 0), `--matview` (car material classes in
-flat colours), `--print-fps` (with `--shot`: vsync off, prints the mean FPS from frame 61 to the shot).
+0 ... 1, default 1), `--roughness=<k>` (the paint's base roughness under the coat, 0 ... 1, default 0), `--coatsky=<k>` (scenery and sky
+in the clear coat, × its Fresnel F0 0.04, 0 ... 1, default 1 = physical; capped at 0.175 in tunnels and dark scenes),
+`--sunglint=<k>` (the sun's highlight in the coat, 0 ... 3, default 1), `--flakes=<k>` (metallic flakes in the paint,
+0 ... 1, default 0.3, 0 = off), `--lampreflect=<k>` (track lamps reflected by the car, 0 ... 1, default 0.8; not × the
+reflection strength), `--matview` (car material classes in flat colours), `--print-fps` (with `--shot`: vsync off, prints the mean FPS from frame 61 to the shot).
 Screenshot runs (`--shot`) start in D, every other start in N.
 
 `-- --seg=300` starts on segment 300 of the track; with `--shot=<png>` it drives straight for two seconds

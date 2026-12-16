@@ -827,19 +827,29 @@ sun shadows of the track and of the car itself, ambient, tunnel light) and gives
 - Per class (`MAT_PARAMS`): paint = a smooth base (roughness 0) whose reflection is the clear coat (strength 1;
   details below); glass = smooth, Fresnel reflection; trim and rubber = matt; chrome = metallic (reflection tinted
   by the texture); light = smooth plastic. Tyres: rubber matt, the rim's light grey texels a little metallic.
-- Clear coat (paint): not Godot's CLEARCOAT (it reflects only the sky cubemap, is replaced inside the "Reflect
-  scenery" probe by the probe's result, Godot 4.5 `scene_forward_clustered.glsl`, and cannot be made weaker than
-  1 × the LDR sky). The coat rides on the paint's own specular path, which Godot feeds with the probe (the scenery:
-  trees, signs, rock walls, tunnel walls, and the sky behind them) or, with "Reflect scenery" off, with the sky's
-  radiance cubemap. Godot's reflectance there is f0 + (f90 − f0) × the environment BRDF's Fresnel part with
-  f90 = clamp(50 f0); the shader sets f0 = `COAT_SKY_GAIN` (0.35) × coat × reflection strength / 50 (SPECULAR =
-  √(f0 / 0.16)), so the reflection goes from 0.7 % head-on to 35 % at grazing angles; its sharpness is the paint's
-  roughness ("Paint roughness", default 0). The base colour × (1 − that reflectance). Gain below 1 because the
-  scene is balanced so that a sunlit white surface is 1.0 and the LDR sky picture is just as bright; the real sky is
-  several times darker, and at 1 × the paint looked like chrome (orange / silver-grey on TR1 / TR6 / TR3,
-  2026-12-04). Plus a sun glint (emission): a gaussian lobe of `COAT_SUN_SIZE` (0.06 rad) around the sun's mirror
-  direction, peak `COAT_SUN_GLINT` (3) × the sun's colour and energy, Fresnel-weighted, faded out on faces turned
-  from the sun; not shadowed (emission has no shadow map), so under a tree or bridge it stays. With the probe off
+- Clear coat (paint; rebuilt 2026-12-16 after the model of modern racing games): base coat = the paint colour
+  (diffuse) with metallic flakes, on top a clear coat = a dielectric with Schlick Fresnel, F0 `COAT_F0` 0.04: 4 %
+  head-on, a near mirror at grazing angles, sharp ("Paint roughness", default 0). Not Godot's CLEARCOAT (it reflects
+  only the sky cubemap, is replaced inside the "Reflect scenery" probe by the probe's result, Godot 4.5
+  `scene_forward_clustered.glsl`, and has no strength of its own). The coat rides on the paint's own specular path,
+  which Godot feeds with the probe (the scenery: trees, signs, rock walls, tunnel walls, and the sky behind them)
+  or, with "Reflect scenery" off, with the sky's radiance cubemap. Godot's reflectance there is f0 + (f90 − f0) ×
+  the environment BRDF's Fresnel part with f90 = clamp(50 f0); the shader sets f0 = 0.04 × "Coat reflection" ×
+  coat × reflection strength (SPECULAR = √(f0 / 0.16)): at 1 exactly Schlick 0.04 ... 1. The base colour × (1 −
+  that reflectance). Until 2026-12-16 the coat was damped (f0 0.007, f90 0.35, `COAT_SKY_GAIN` 0.35 / 50) because a
+  sunlit white surface and the LDR sky picture are both about 1.0; that strength (0.175 in the new units,
+  `COAT_LAMP_GAIN`) is kept where the probe may mirror lamps: in tunnels (by the tunnel amount) and in "dark"
+  scenes (TR3, TR4, TR7, every T variant), so the lamps in the paint do not get brighter (docs/LIGHTING.md 1.4).
+  Plus a sun glint (emission): the sun's image in the same coat, a gaussian lobe of `COAT_SUN_SIZE` (0.06 rad,
+  wider and dimmer with "Paint roughness") around the sun's mirror direction, radiance `COAT_SUN_RADIANCE` (100) ×
+  the sun's colour and energy × the coat's Schlick Fresnel at v·h (4 head-on, up to 100 at grazing angles: it
+  blooms), × "Sun glint"; faded out on faces turned from the sun; not shadowed (emission has no shadow map), so
+  under a tree or bridge it stays. Metallic flakes (`FLAKES_DEFAULT` 0.3): a wide sun lobe (`FLAKE_SIZE` 0.35 rad)
+  in the paint's colour under the coat; up close, where a `FLAKE_CELL` (4 mm) cell of the model covers more than
+  about a pixel, single flakes (random normal per cell, tilt `FLAKE_TILT`) sparkle. Probe resolution: Godot renders
+  a probe in `UPDATE_ALWAYS` only with a reflection atlas of 256 px (a larger atlas prints "ReflectionProbes set to
+  UPDATE_ALWAYS must have an atlas size of 256"), so the probe stays at Godot's default 256; the sharpness of the
+  reflection is limited by the model's smoothed normals more than by the probe. With the probe off
   the coat reflects the cubemap's colour below the horizon picture (its bottom colour, the sea on the coast
   tracks) at grazing angles on the lower sides; the probe shows the real ground.
 - Reflections: the horizon panorama is a sky shader, and Godot renders the sky into its radiance cubemap, so paint,
@@ -877,8 +887,10 @@ sun shadows of the track and of the car itself, ambient, tunnel light) and gives
 - Game panel: "Car materials" (default on; off = the old unlit shaders, pixel-identical to before: checked with
   screenshots on CL1, AL1, CL3, both cars, chase near and far; again after the clear coat change on CL1), "Reflect
   scenery", "Reflections × k" slider (0 ... 2, scales specular, the clear coat, metallic and the sun glint),
-  "Coat" (0 ... 1, the paint's clear coat strength) and "Paint roughness" (0 ... 1, the sharpness of the paint's
-  reflection). Command line: `--nocarmat`, `--noscenery`, `--reflect=<k>`, `--coat=<k>`, `--roughness=<k>`, `--matview`
+  "Coat" (0 ... 1, the paint's clear coat strength), "Paint roughness" (0 ... 1, the sharpness of the paint's
+  reflection), "Coat reflection", "Sun glint", "Metallic flakes" and "Lamp reflections" (docs/LIGHTING.md table 2.4).
+  Command line: `--nocarmat`, `--noscenery`, `--reflect=<k>`, `--coat=<k>`, `--roughness=<k>`, `--coatsky=<k>`,
+  `--sunglint=<k>`, `--flakes=<k>`, `--lampreflect=<k>`, `--matview`
   (the classes in flat colours: paint blue, glass cyan, trim orange, chrome white, rubber brown, light magenta).
 - Cost (M4 Pro, 1600×900, chase view, `--print-fps` = mean over frames 61 ... 900 of a `--shot` run, vsync off):
   car materials about +0.05 ... 0.1 ms (CL1 5.0 -> 5.1 ms, AL1 4.58 -> 4.63 ms), "Reflect scenery" about +0.5 ms
@@ -911,14 +923,15 @@ lamps, fire barrels, neon, the foundry: all pool lights) reflects through one me
   GGX D with α = max(roughness², `LIGHT_MIN_ALPHA` 0.02) towards it × the normalisation (α / α')², α' = clamp(α +
   radius / (2 distance)); Smith-Schlick visibility; Schlick Fresnel on v·h; × N·L × the sphere's irradiance
   π r² / d²; capped per light at F × radiance (a reflection is never brighter than the lamp's mirror image). Summed,
-  × the reflection strength ("Reflections × k"), added as emission. The smooth coat shows each lamp as a small soft
+  × "Lamp reflections" (`LAMP_REFLECT` 0.8, on its own, not × "Reflections × k"; until 2026-12-16: × the
+  reflection strength, i.e. 1), added as emission. The smooth coat shows each lamp as a small soft
   disc (the α floor gives it a little glare), glass and chrome likewise, rough trim / rubber only a faint sheen.
 - Values (`TrackLights.CLASSES`): `tunnel_ceiling` size 0.6 m, radiance 8; `tunnel_wall` 0.5 / 8; `tunnel_wall_low`
   0.3 / 5; `tunnel_bulb` 0.6 / 10; `tunnel_truss` 1.2 / 10. A mirror (coat at grazing angles, chrome, glass at
   grazing angles) shows a lamp at radiance × F, the coat head-on 4 % of it (0.3 for a tunnel lamp). Outside tunnels
   the pool lights burn at `OUTSIDE_GAIN` 0.4, so a lamp's glint is 0.4 × as bright there: subtle head-on, clear at
   grazing angles. Tuning knobs: `size` and `radiance` per class, `LIGHT_MIN_ALPHA` (glare), `CarMesh.LIGHT_MAX`, the
-  "Reflections × k" and "Light strength" sliders.
+  "Lamp reflections" and "Light strength" sliders.
 - No light in the pool (outside the lamp stretches, `--nolights`): `lr_n` = 0 and the code does not run; the car's
   pixels are identical to before (TR1 segment 200 outside, TR7 segment 530 in the unlit tunnel, CY1 segment 1100
   with `--nocarmat`: 0 differing pixels on the car, only the HUD clock / FPS line differ). `--nocarmat`: the unlit

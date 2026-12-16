@@ -1897,7 +1897,9 @@ func _add_render_scale_control(box: VBoxContainer) -> void:
 
 ## Game panel: "Car materials" (CarMesh.materials_on; --nocarmat), "Reflect scenery" (CarMesh.scenery, default on; --noscenery)
 ## and the reflection strength slider 0 ... 2 (--reflect=<k>); the paint's clear coat "Coat" 0 ... 1 (--coat=<k>) and
-## base roughness "Paint roughness" 0 ... 1 (--roughness=<k>); --matview shows the material classes.
+## base roughness "Paint roughness" 0 ... 1 (--roughness=<k>); "Coat reflection" 0 ... 1 (--coatsky=<k>), "Sun glint"
+## 0 ... 3 (--sunglint=<k>), "Metallic flakes" 0 ... 1 (--flakes=<k>) and "Lamp reflections" 0 ... 1
+## (--lampreflect=<k>, on its own, not × "Reflections"); --matview shows the material classes.
 func _add_car_look_controls(box: VBoxContainer) -> void:
 	var args := OS.get_cmdline_user_args()
 	CarMesh.materials_on = not "--nocarmat" in args
@@ -1907,6 +1909,10 @@ func _add_car_look_controls(box: VBoxContainer) -> void:
 		if a.begins_with("--reflect="): CarMesh.reflect_strength = clampf(float(a.substr(10)), 0.0, 2.0)
 		if a.begins_with("--coat="): CarMesh.coat_strength = clampf(float(a.substr(7)), 0.0, 1.0)
 		if a.begins_with("--roughness="): CarMesh.paint_roughness = clampf(float(a.substr(12)), 0.0, 1.0)
+		if a.begins_with("--coatsky="): CarMesh.coat_sky_gain = clampf(float(a.substr(10)), 0.0, 1.0)
+		if a.begins_with("--sunglint="): CarMesh.sun_glint = clampf(float(a.substr(11)), 0.0, 3.0)
+		if a.begins_with("--flakes="): CarMesh.flakes = clampf(float(a.substr(9)), 0.0, 1.0)
+		if a.begins_with("--lampreflect="): CarMesh.lamp_reflect = clampf(float(a.substr(14)), 0.0, 1.0)
 	var refresh := func() -> void:
 		if car_mesh != null: car_mesh.apply_look()
 	var mat := CheckBox.new(); mat.text = "Car materials"; mat.button_pressed = CarMesh.materials_on
@@ -1928,11 +1934,22 @@ func _add_car_look_controls(box: VBoxContainer) -> void:
 	_look_slider(box, "Paint roughness", CarMesh.paint_roughness,
 			"Roughness of the paint under the clear coat (%.2f = default)" % CarMesh.MAT_PARAMS.paint[0],
 			func(v: float) -> void: CarMesh.paint_roughness = v; refresh.call())
+	_look_slider(box, "Coat reflection", CarMesh.coat_sky_gain,
+			"Scenery and sky in the clear coat: × its Fresnel F0 0.04 (1 = physical, default).\nIn tunnels and dark scenes capped at %.3f (lamps)" % CarMesh.COAT_LAMP_GAIN,
+			func(v: float) -> void: CarMesh.coat_sky_gain = v; refresh.call())
+	_look_slider(box, "Sun glint", CarMesh.sun_glint, "The sun's highlight in the clear coat (1 = default)",
+			func(v: float) -> void: CarMesh.sun_glint = v; refresh.call(), 3.0)
+	_look_slider(box, "Metallic flakes", CarMesh.flakes,
+			"Metallic flakes in the paint: a coloured sheen around the sun glint (%.2f = default, 0 = off)" % CarMesh.FLAKES_DEFAULT,
+			func(v: float) -> void: CarMesh.flakes = v; refresh.call())
+	_look_slider(box, "Lamp reflections", CarMesh.lamp_reflect,
+			"Track lamps reflected by the car (%.2f = default); not × Reflections" % CarMesh.LAMP_REFLECT,
+			func(v: float) -> void: CarMesh.lamp_reflect = v; refresh.call())
 
-## A labelled 0 ... 1 slider row of the car look controls; `apply` gets the value.
-func _look_slider(box: VBoxContainer, text: String, value: float, tip: String, apply: Callable) -> void:
+## A labelled 0 ... `top` slider row of the car look controls; `apply` gets the value.
+func _look_slider(box: VBoxContainer, text: String, value: float, tip: String, apply: Callable, top := 1.0) -> void:
 	var lb := Label.new(); lb.add_theme_font_size_override("font_size", 13)
-	var sl := HSlider.new(); sl.min_value = 0.0; sl.max_value = 1.0; sl.step = 0.01; sl.value = value
+	var sl := HSlider.new(); sl.min_value = 0.0; sl.max_value = top; sl.step = 0.01; sl.value = value
 	sl.focus_mode = Control.FOCUS_NONE; sl.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	sl.size_flags_vertical = Control.SIZE_SHRINK_CENTER; sl.tooltip_text = tip
 	var set_v := func(v: float) -> void:
