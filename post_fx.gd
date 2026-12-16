@@ -17,8 +17,8 @@ extends Node
 ## track shader: alpha scissor 0.5) get alpha to coverage on top (with MSAA off it has no effect, the cut stays as
 ## before). ALPHA_EDGE 0: Godot adds it to ALPHA_SCISSOR_THRESHOLD (0.5), so 0 keeps the cut at 0.5; 0.5 made it 1.0 and
 ## near tree walls / fences vanished (AL1 seg 810). An edge of 0.3 showed dark fringe texels as dots
-## in the sky. The roadside props (StandardMaterial3D sprites) keep the plain cut: Godot's alpha to coverage made the
-## near trees half transparent there (2026-12-15, likely the same added edge; not retried, docs/LIGHTING.md 1.11.1).
+## in the sky. The roadside props (main.gd _fix_alpha_materials) get the same with edge 0 (Godot's default 0.3 made them
+## half transparent).
 ## SMAA (a screen-space filter over the finished picture) is off by default: on top of MSAA it hardly finds an edge
 ## left, and it also softens the painted textures' own pixel steps (lettering, road lines), docs/LIGHTING.md 1.11.1.
 const AA_MODES := [Viewport.MSAA_DISABLED, Viewport.MSAA_2X, Viewport.MSAA_4X, Viewport.MSAA_8X]

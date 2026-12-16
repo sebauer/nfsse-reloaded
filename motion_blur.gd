@@ -36,7 +36,7 @@ const CUT_FRAMES := 2
 const SOFT_Z_M := 0.5
 const SOFT_Z_REL := 0.02
 const TILE_MIN := 8                    # px: the tile textures are sized for the smallest tile
-const K_MAX := 2.0
+const K_MAX := 10.0
 
 const CTX := &"motion_blur"
 

@@ -1027,10 +1027,10 @@ XT, `--fxbench=145,265`): render GPU time 1.58 ms mean / 3.03 ms p99 with all fo
   the owner's report 2026-12-15). Without MSAA it does nothing (the plain cut).
   Tried and rejected: edge 0.3 (the cut grew outwards: the dark fringe texels showed as dots in the sky on AL1 seg 1614, and a near tree line at the AL1 tunnel exit filled its gaps with dark);
   a constant texture coordinate (no mip correction: thin poles turned half transparent, CY1 seg 60).
-- The roadside props (StandardMaterial3D sprites, main.gd `_fix_alpha_materials`) keep the plain cut: with Godot's
+- The roadside props (StandardMaterial3D sprites, main.gd `_fix_alpha_materials`) first kept the plain cut: with Godot's
   `ALPHA_ANTIALIASING_ALPHA_TO_COVERAGE_AND_TO_ONE` on them the near trees came out half transparent (AL1 seg 1614,
-  also after setting `albedo_texture_size` by hand). Likely the same cause as above (edge 0.5 on top of the scissor
-  0.5 = 1.0); not retried yet, open point (section 4).
+  also after setting `albedo_texture_size` by hand). Cause: the same added edge (Godot's default 0.3 on the scissor 0.5 = 0.8). Since 2026-12-15 they get alpha to coverage
+  with edge 0 too (`_fix_alpha_materials`): opaque, smooth edges (AL1 seg 1614).
 - SMAA (`--smaa`, panel checkbox, off): on top of MSAA 4x it changed the AL1 seg 1614 picture by 0.16 / 255 on
   average (MSAA itself: 3.3), mostly by softening the painted textures' own pixel steps. Kept as an option only.
 - The fine dot grid of far fences (CY1 seg 60) is in the original texture cut too; with MSAA + alpha to coverage it is
@@ -1126,7 +1126,7 @@ frame; they agree on the static world when the matrices are right), `--mbdebug=2
 Cost at the AL1 field start (as 1.11): render GPU time 1.72 ms mean with the blur, 1.57 ms without (`--nomotionblur`);
 the frame time is CPU bound and unchanged. Screenshots AL1 seg 300 at 200 km/h, chase and cockpit view, on / off:
 workspaces/postfx/shots/mb_chase_on/off.png, mb_cockpit_on/off.png (2026-12-15).
-Panel "Motion blur" (section "Lights, glow & post") 0 ... 2 (`--motionblur=<k>`, `--nomotionblur` = 0).
+Panel "Motion blur" (section "Lights, glow & post") 0 ... 10 (above ~3 the 12 gather samples may show steps; `--motionblur=<k>`, `--nomotionblur` = 0).
 
 ## 2. Every knob
 
@@ -1360,7 +1360,7 @@ shadow; `--perf` prints the probe's render time; `--png=<file>` a screenshot.
 | "Eye adaptation" | `exp_k`, `EXP_K_MAX`, `add_exposure_control` | 1.0 | 0 ... 2 (0 = exposure 1 always) | × strength | - | panel (section "Sun, shadows & exposure"), `--exposure=<k>`, `--noexposure` | screenshot pair at a tunnel exit |
 | Track grade | `LIGHT_SCENE.grade` {`brightness`, `contrast`, `saturation`, `gain`, `lift`}, `GRADE_NEUTRAL`, `grade_values`, `apply_grade` | neutral (CL1, AL3; AL3 T `{}`: 1.11.4) | adjustments around 1; gain / lift colours (HDR texture, > 1 allowed) | colour grade of the whole frame | after the tonemapper; the sky too; a variant's entry replaces the track's whole grade | table | screenshot pair `--nograde`, label "(track's)" |
 | "Colour grade" | `grade_k`, `GRADE_K_MAX` | 1.0 | 0 ... 2 (0 = neutral) | every grade value moved k of the way from neutral | - | panel (section "Lights, glow & post"), `--grade=<k>`, `--nograde` | label |
-| "Motion blur" | `MotionBlur.k`, `K_MAX`, `PostFx.set_motion_blur` | 1.0 | 0 ... 2 (0 = off: no motion vectors rendered) | exposure, cap and dead zone × k | main camera only, not the mirror (1.11.5) | panel (section "Lights, glow & post"), `--motionblur=<k>`, `--nomotionblur` | screenshot pair at speed |
+| "Motion blur" | `MotionBlur.k`, `K_MAX`, `PostFx.set_motion_blur` | 1.0 | 0 ... 10 (0 = off: no motion vectors rendered) | exposure, cap and dead zone × k | main camera only, not the mirror (1.11.5) | panel (section "Lights, glow & post"), `--motionblur=<k>`, `--nomotionblur` | screenshot pair at speed |
 | Exposure | `SHUTTER_S` | 1/120 s | > 0 | blur = motion in this time (frame-rate independent) | longer: longer smears everywhere | constant | screenshot pair |
 | Cap / dead zone | `CAP_FRAC`, `DEAD_FRAC` | 2 %, 0.15 % of the height | cap ≤ about 4 % (the tile size follows it) | longest smear; length cut off before the blur starts | dead zone: slow = sharp | constant | `--mbdebug=2` |
 | Camera turn | `ROT_KEEP` | 0.25 | 0 ... 1 | share of the camera rotation's blur kept on the static world | the own car and other cars keep their measured motion | constant | steering, cockpit on a rough surface |
@@ -1788,9 +1788,7 @@ and AL2 / AL22 T (the glow is centred near 93°). The other standard pictures sh
 (`HORIZON_RING_LO`), the open roads with the picture's centre row (CL3 T: 0, the standard row 64 is used).
 
 ## 4. Known limits and open points
-- **Post extras (2026-12-15, 1.11):** the roadside props (StandardMaterial3D sprites) get no alpha to coverage (it made
-  the near trees half transparent; likely the edge added to the scissor threshold, not retried), so their cut edges are smoothed only by MSAA where
-  polygons end, not along the cut. The eye adaptation knows tunnels only (the run of tunnel node modes), not CL3's
+- **Post extras (2026-12-15, 1.11):** The eye adaptation knows tunnels only (the run of tunnel node modes), not CL3's
   forest roof, TR7's hall or a night track; its values and the colour grades are first guesses, not checked in the game.
 - **Lighthouse beam (2026-12-11):** a cone mesh, not volumetric: it has no shadow of the tower or the hills inside it
   (the depth fade only softens where it meets them), it looks the same from every side, and seen end-on it shrinks to a

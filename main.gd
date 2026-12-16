@@ -1325,6 +1325,10 @@ func _fix_alpha_materials(root: Node) -> PackedStringArray:
 				continue
 			bm.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA_SCISSOR
 			bm.alpha_scissor_threshold = 0.5
+			# Reloaded: alpha to coverage on the cut (smooth sprite edges under MSAA). The edge is ADDED to the scissor
+			# threshold by Godot, so 0 keeps the cut at 0.5 (the default 0.3 made it 0.8: near trees half transparent).
+			bm.alpha_antialiasing_mode = BaseMaterial3D.ALPHA_ANTIALIASING_ALPHA_TO_COVERAGE_AND_TO_ONE
+			bm.alpha_antialiasing_edge = PostFx.ALPHA_EDGE
 			bm.cull_mode = BaseMaterial3D.CULL_DISABLED
 			switched.append(bm.resource_name)
 	return switched

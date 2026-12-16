@@ -705,7 +705,7 @@ static reading, not checked by emulation or in the game.
   AL1 field start: +0.3 ms render GPU time. To check in the game: AL1's two tunnels (1596-1607, 1836-1847) driving out
   and in, chase and cockpit view, the mirror; AA on the tree lines and fences in motion (shimmer); SSAO under the
   cars and at walls (CY1, TR4 at night: too strong or halos?); the CL1 / AL3 grades and whether more tracks want one.
-  Open: the roadside props have no alpha to coverage (half-transparent trees; likely the alpha edge added to the scissor threshold, not retried); the eye
+  Open: the eye
   adaptation knows tunnel node runs only (not CL3's forest roof or TR7's hall).
   2026-12-15 (part B): per-pixel motion blur (motion_blur.gd + fx/motion_blur.glsl, docs/LIGHTING.md 1.11.5; panel
   "Motion blur", `--motionblur=<k>`, `--nomotionblur`): McGuire's reconstruction filter on Godot's motion vectors,
