@@ -1,14 +1,16 @@
 ## Post and scene rendering extras (Reloaded only, the game has none of them): anti-aliasing (MSAA of the 3D
 ## viewports, alpha to coverage on the alpha-cut sprites, optional SMAA), screen-space ambient occlusion, the eye
 ## adaptation at tunnel portals (a road-driven exposure curve), a colour grade per track (LIGHT_SCENE "grade") and
-## the per-pixel motion blur (sphynx-owner's Godot Motion Blur addon in addons/, a CompositorEffect on the main camera).
+## the speed blur (speed_blur.gd, our own radial blur towards the projection centre, on by default) and the per-pixel
+## motion blur (sphynx-owner's Godot Motion Blur addon in addons/, off by default); both CompositorEffects on the main camera.
 ## Every knob: docs/LIGHTING.md section 1.11; the panel rows and the command line: docs/SETUP.md.
 ##
 ## main.gd keeps one instance (`post`): build() with the world's Environment, add_viewport() for every 3D viewport
 ## that shows the scene (the main window, the rear-view mirror), apply() after SceneLight.apply() on a track or variant
 ## change, update_exposure() every drawn frame from _tunnel_light (the camera's place), sync_mirror() so the mirror's
 ## own environments (SceneLight.mirror_env / mirror_open_env) show the same post as the main view; attach_camera()
-## for the main camera (the motion blur), camera_cut() on a view change or reset.
+## for the main camera (speed and motion blur), camera_cut() on a view change or reset, set_speed_blur_view() per drawn
+## frame (the car's speed, which view).
 ##
 ## Third-party code: addons/godot-motion-blur (GuertinSphynxMotionBlur) and addons/easy-compositor, both MIT,
 ## (c) sphynx-owner; unmodified, see their LICENSE files and README.md "Licence".
@@ -73,7 +75,8 @@ const GRADE_NEUTRAL := {"brightness": 1.0, "contrast": 1.0, "saturation": 1.0,
 	"gain": Color(1, 1, 1), "lift": Color(0, 0, 0)}
 const GRADE_K_MAX := 2.0
 
-## Motion blur: the "Godot Motion Blur" addon by sphynx-owner (v1.1.2, github.com/sphynx-owner/Godot-Motion-Blur-Addon,
+## Motion blur (OFF by default since the speed blur, 2026-12-15: driving straight it hardly shows; kept for the
+## owner's comparison speed blur alone vs. both): the "Godot Motion Blur" addon by sphynx-owner (v1.1.2, github.com/sphynx-owner/Godot-Motion-Blur-Addon,
 ## MIT; on his Easy Compositor addon v1.0.6): a CompositorEffect after the transparent pass. Guertin et al.'s tile-based
 ## reconstruction ("A Fast and Stable Feature-Aware Motion Blur Filter", 2014) with the author's blending heuristics,
 ## the camera's turn, travel and the objects' own motion separated per pixel (the turn kept low), an activation
@@ -82,7 +85,8 @@ const GRADE_K_MAX := 2.0
 ## Shutter: the blur covers what moves in MB_SHUTTER / 60 s (0.5 = a 180° shutter at 60 fps), the same at every frame
 ## rate: the addon's intensity is set per drawn frame to k × (1/60) / frame time (its own frame-rate handling off, the
 ## threshold's normalisation off, so the threshold also sees the motion per 1/60 s).
-const MB_SHUTTER := 0.5
+const MB_SHUTTER := 0.5               # the slider's sensible setting when switched on
+const MB_DEFAULT := 0.0               # off by default (see above)
 const MB_SHUTTER_MAX := 1.0            # 1/60 s; above it the smear of the road near the car gets long
 const MB_LENGTH_PX := 96               # longest smear (px of the 3D picture) = 2 × the addon's tile size
 const MB_LENGTH_MIN := 32              # tile 16, the addon's smallest
@@ -104,6 +108,32 @@ const CUT_JUMP_M := 10.0
 const CUT_TURN_LO := 120.0
 const CUT_TURN_HI := 300.0
 
+## Speed blur (speed_blur.gd, docs/LIGHTING.md 1.11.6): a radial blur towards the projection centre, strength
+## smoothstep(start, full) of the player car's speed × "Speed blur" k, eased over SB_TAU s (no pop; 0 at once on a cut,
+## then back over SB_TAU). Length = SB_AMOUNT × k × the pixel's distance from the centre (a share of it: the same at
+## every resolution); none inside the clear ellipse (radius `sb_centre`, picture edge = 1), full `sb_soft` further
+## out. Off for the cuts above, while looking back (B), in the crash's road camera; fades in fast turns like the
+## motion blur. The own car (chase views) stays sharp: no blur nearer than the car's far end (SB_CAR_M behind the car's
+## distance from the camera, full SB_CAR_FADE_M further), taps on it do not count. The sky gets SB_SKY of the blur.
+const SB_AMOUNT := 0.03                # at k 1: 3 % of the distance from the centre (≈ 2.7 % of the height at a 16:9 edge)
+const SB_K := 1.0
+const SB_K_MAX := 2.0
+const SB_START_KMH := 100.0
+const SB_FULL_KMH := 260.0
+const SB_SPEED_MAX := 400.0            # slider range of start / full
+const SB_CENTRE := 0.35
+const SB_CENTRE_MAX := 0.8
+const SB_SOFT := 0.6
+const SB_SOFT_MIN := 0.1
+const SB_SOFT_MAX := 1.0
+const SB_SAMPLES := 8
+const SB_SAMPLES_MIN := 4
+const SB_SAMPLES_MAX := 16
+const SB_TAU := 0.25                   # s
+const SB_CAR_M := 2.5                  # m beyond the camera-car distance: the car's front end
+const SB_CAR_FADE_M := 3.0
+const SB_SKY := 0.3
+
 var env: Environment                   # the world's environment (main.gd)
 var scene_light: SceneLight            # LIGHT_SCENE of the loaded track, the mirror's environments
 var viewports: Array[Viewport] = []    # add_viewport: MSAA / SMAA go to each
@@ -116,11 +146,28 @@ var exposure := 1.0                    # the exposure in use (update_exposure)
 var adapted := NAN                     # log of the eye's adapted luminance (NAN: snaps to the scene on the next frame)
 var scene_lum := 1.0                   # the scene luminance of the last frame (for tuning)
 var motion := GuertinSphynxMotionBlur.new()   # the addon's effect; its fields are set from the mb_* knobs below
-var mb_k := MB_SHUTTER                 # panel "Motion blur" (--motionblur=<k>, --nomotionblur)
+var mb_k := MB_DEFAULT                 # panel "Motion blur" (--motionblur=<k>, --nomotionblur)
 var mb_length := MB_LENGTH_PX          # panel "Blur length" (--mblength=<px>)
 var mb_samples := MB_SAMPLES           # panel "Blur quality" (--mbsamples=<n>)
 var mb_threshold := MB_THRESHOLD       # panel "Blur threshold" (--mbthreshold=<%>)
 var mb_turn := MB_TURN                 # panel "Blur from turning" (--mbturn=<k>)
+var speed := SpeedBlur.new()           # the speed blur effect (speed_blur.gd); fields set in _pre_draw
+var sb_k := SB_K                       # panel "Speed blur" (--speedblur=<k>, --nospeedblur)
+var sb_start := SB_START_KMH           # panel "Speed blur from" (--sbstart=<km/h>)
+var sb_full := SB_FULL_KMH             # panel "Speed blur full at" (--sbfull=<km/h>)
+var sb_centre := SB_CENTRE             # panel "Clear centre" (--sbcenter=<r>)
+var sb_soft := SB_SOFT                 # panel "Edge softness" (--sbsoft=<r>)
+var sb_samples := SB_SAMPLES           # panel "Speed blur quality" (--sbsamples=<n>)
+var sb_kmh := 0.0                      # set_speed_blur_view: the player car's speed
+var sb_view := 0.0                     # 1: the view may blur (not looking back, not the crash's road camera)
+var sb_car_m := 0.0                    # the camera's distance to the car (0: the car is not drawn)
+var _sb_w := 0.0                       # the eased speed weight
+var sb_label: Label
+var sb_start_label: Label
+var sb_full_label: Label
+var sb_centre_label: Label
+var sb_soft_label: Label
+var sb_samples_label: Label
 var cam: Camera3D                      # attach_camera: the main camera (the cut detection reads it)
 var _cut_frames := 0                   # > 0: no blur (a view change, reset, jump); counted down per drawn frame
 var _last_cam := Transform3D()
@@ -157,6 +204,14 @@ func _init() -> void:
 	if "--noexposure" in args: exp_k = 0.0
 	if "--nograde" in args: grade_k = 0.0
 	if "--nomotionblur" in args: mb_k = 0.0
+	for a in args:
+		if a.begins_with("--speedblur="): sb_k = clampf(float(a.substr(12)), 0.0, SB_K_MAX)
+		if a.begins_with("--sbstart="): sb_start = clampf(float(a.substr(10)), 0.0, SB_SPEED_MAX)
+		if a.begins_with("--sbfull="): sb_full = clampf(float(a.substr(9)), 0.0, SB_SPEED_MAX)
+		if a.begins_with("--sbcenter="): sb_centre = clampf(float(a.substr(11)), 0.0, SB_CENTRE_MAX)
+		if a.begins_with("--sbsoft="): sb_soft = clampf(float(a.substr(9)), SB_SOFT_MIN, SB_SOFT_MAX)
+		if a.begins_with("--sbsamples="): sb_samples = clampi(int(a.substr(12)), SB_SAMPLES_MIN, SB_SAMPLES_MAX)
+	if "--nospeedblur" in args: sb_k = 0.0
 	# the addon's effect: fixed settings (see MB_* above); MSAA: the depth and colour resolved before it runs
 	motion.access_resolved_depth = true; motion.access_resolved_color = true
 	motion.framerate_independent = false; motion.uncapped_independence = false
@@ -172,16 +227,23 @@ func build(e: Environment) -> void:
 	e.ssao_horizon = AO_HORIZON; e.ssao_sharpness = AO_SHARPNESS; e.ssao_light_affect = AO_LIGHT_AFFECT
 	apply_ao()
 
-## The main camera gets the motion blur (only it: the mirror's camera has no compositor, its picture stays sharp).
+## The main camera gets the speed and motion blur (only it: the mirror's camera has no compositor, its picture stays
+## sharp). The speed blur after the motion blur (both after the transparent pass, in this order).
 func attach_camera(c: Camera3D) -> void:
 	cam = c
-	var comp := Compositor.new(); comp.compositor_effects = [motion]
+	var comp := Compositor.new(); comp.compositor_effects = [motion, speed]
 	c.compositor = comp
 	if not RenderingServer.frame_pre_draw.is_connected(_pre_draw): RenderingServer.frame_pre_draw.connect(_pre_draw)
 
 ## A view change, a reset, a teleport: no motion blur over the jump.
 func camera_cut() -> void:
 	_cut_frames = CUT_FRAMES
+
+## Per drawn frame from main.gd (after the camera): the player car's speed (km/h), whether the view may show the
+## speed blur (0 looking back or in the crash's road camera, 1 else) and the camera's distance to the drawn car
+## (0: the car is hidden, the views from the seat).
+func set_speed_blur_view(kmh: float, view: float, car_m: float) -> void:
+	sb_kmh = kmh; sb_view = view; sb_car_m = car_m
 
 ## Right before each drawn frame (after every _process, so the camera stands where it is drawn): the cut detection
 ## and the shutter for this frame's time (also paused: the picture stands, the motion vectors are 0).
@@ -198,10 +260,24 @@ func _pre_draw() -> void:
 		var turn := rad_to_deg((_last_cam.basis.orthonormalized().inverse() * x.basis.orthonormalized()).get_rotation_quaternion().get_angle())
 		fade = 1.0 - smoothstep(CUT_TURN_LO, CUT_TURN_HI, turn / dt)
 	_last_cam = x; _have_last_cam = true
-	var on := mb_k > 0.0 and _cut_frames == 0 and fade > 0.0
+	var cut := _cut_frames > 0
+	var on := mb_k > 0.0 and not cut and fade > 0.0
 	if _cut_frames > 0: _cut_frames -= 1
 	motion.enabled = on
 	motion.intensity = mb_k * fade * (1.0 / 60.0) / _mb_dt
+	# the speed blur: target weight from the speed and the view, eased; 0 at once on a cut
+	var target := sb_k * smoothstep(sb_start, maxf(sb_full, sb_start + 1.0), sb_kmh) * sb_view * fade
+	if cut: _sb_w = 0.0
+	else: _sb_w += (target - _sb_w) * (1.0 - exp(-dt / SB_TAU))
+	if target <= 0.0 and _sb_w < 0.005: _sb_w = 0.0
+	speed.enabled = sb_k > 0.0 and _sb_w > 0.0
+	speed.amount = SB_AMOUNT * _sb_w
+	var vs := cam.get_viewport().get_visible_rect().size
+	speed.centre = cam.unproject_position(x.origin - x.basis.z * 100.0) / vs
+	speed.clear = sb_centre; speed.soft = sb_soft; speed.samples = sb_samples
+	speed.near_lo = sb_car_m + SB_CAR_M if sb_car_m > 0.0 else 0.0
+	speed.near_hi = speed.near_lo + SB_CAR_FADE_M if sb_car_m > 0.0 else 0.0
+	speed.sky = SB_SKY
 
 ## The knobs into the addon's effect.
 func _apply_mb() -> void:
@@ -218,6 +294,16 @@ func _apply_mb() -> void:
 	mb_samples_label.text = "Blur quality %d samples" % mb_samples
 	mb_thr_label.text = "Blur threshold %.2f %%" % mb_threshold
 	mb_turn_label.text = "Blur from turning × %.2f" % mb_turn
+
+## The speed blur's panel labels (its fields go into the effect per drawn frame in _pre_draw).
+func _apply_sb() -> void:
+	if sb_label == null: return
+	sb_label.text = "Speed blur × %.2f%s" % [sb_k, " (off)" if sb_k <= 0.0 else ""]
+	sb_start_label.text = "Speed blur from %d km/h" % roundi(sb_start)
+	sb_full_label.text = "Speed blur full at %d km/h" % roundi(sb_full)
+	sb_centre_label.text = "Speed blur clear centre %.2f" % sb_centre
+	sb_soft_label.text = "Speed blur edge softness %.2f" % sb_soft
+	sb_samples_label.text = "Speed blur quality %d samples" % sb_samples
 
 func set_motion_blur(v: float) -> void:
 	mb_k = v; _apply_mb()
@@ -345,13 +431,25 @@ func add_aa_controls(box: VBoxContainer) -> void:
 	var row := HBoxContainer.new(); box.add_child(row)
 	for w: Control in [l, ob, sm]: row.add_child(w)
 
-## Section "Lights, glow & post": "Ambient occlusion", "Colour grade", the motion blur's five rows.
+## Section "Lights, glow & post": "Ambient occlusion", "Colour grade", the speed blur's six rows, the motion blur's five.
 func add_post_controls(box: VBoxContainer) -> void:
 	ao_label = _gold_label("Contact shading under the cars, at wall feet and in corners (SSAO); 0 = off. --ssao=<k>, --nossao")
 	_slider_row(box, ao_label, AO_K_MAX, ao_k, func(v: float) -> void: ao_k = v; apply_ao())
 	grade_label = _gold_label("The track's colour grade (LIGHT_SCENE \"grade\") × k; 0 = neutral. --grade=<k>, --nograde")
 	_slider_row(box, grade_label, GRADE_K_MAX, grade_k, func(v: float) -> void: grade_k = v; apply_grade())
-	mb_label = _gold_label("Motion blur: the shutter in 1/60 s (0.5 = 1/120 s); the blur covers what moves in that time.\nThe own car, dashboard, HUD and mirror stay sharp. 0 = off. --motionblur=<k>, --nomotionblur")
+	sb_label = _gold_label("Speed blur: a radial blur towards the view's centre that grows with the speed (the screen edges\nblur, the view ahead stays sharp; the own car, dashboard, HUD and mirror too). 0 = off. --speedblur=<k>, --nospeedblur")
+	_slider_row(box, sb_label, SB_K_MAX, sb_k, func(v: float) -> void: sb_k = v; _apply_sb())
+	sb_start_label = _gold_label("Below this speed no speed blur. --sbstart=<km/h>")
+	_slider_row(box, sb_start_label, SB_SPEED_MAX, sb_start, func(v: float) -> void: sb_start = v; _apply_sb(), 0.0, 10.0)
+	sb_full_label = _gold_label("From this speed the full speed blur (eased in between). --sbfull=<km/h>")
+	_slider_row(box, sb_full_label, SB_SPEED_MAX, sb_full, func(v: float) -> void: sb_full = v; _apply_sb(), 0.0, 10.0)
+	sb_centre_label = _gold_label("Radius of the sharp ellipse around the view's centre (1 = the picture's edge). --sbcenter=<r>")
+	_slider_row(box, sb_centre_label, SB_CENTRE_MAX, sb_centre, func(v: float) -> void: sb_centre = v; _apply_sb())
+	sb_soft_label = _gold_label("Width of the fade from the sharp centre to the full blur (1 = the picture's edge). --sbsoft=<r>")
+	_slider_row(box, sb_soft_label, SB_SOFT_MAX, sb_soft, func(v: float) -> void: sb_soft = v; _apply_sb(), SB_SOFT_MIN)
+	sb_samples_label = _gold_label("Samples along the blur: more = smoother, a little more GPU time. --sbsamples=<n>")
+	_slider_row(box, sb_samples_label, SB_SAMPLES_MAX, sb_samples, func(v: float) -> void: sb_samples = int(v); _apply_sb(), SB_SAMPLES_MIN, 1.0)
+	mb_label = _gold_label("Motion blur (off by default, compare with the speed blur): the shutter in 1/60 s (0.5 = 1/120 s); the blur covers what moves in that time.\nThe own car, dashboard, HUD and mirror stay sharp. 0 = off. --motionblur=<k>, --nomotionblur")
 	_slider_row(box, mb_label, MB_SHUTTER_MAX, mb_k, set_motion_blur)
 	mb_len_label = _gold_label("Longest smear in pixels of the 3D picture (the road right next to the car at speed). --mblength=<px>")
 	_slider_row(box, mb_len_label, MB_LENGTH_MAX, mb_length, func(v: float) -> void: mb_length = int(v); _apply_mb(), MB_LENGTH_MIN, 2)
@@ -361,7 +459,7 @@ func add_post_controls(box: VBoxContainer) -> void:
 	_slider_row(box, mb_thr_label, MB_THRESHOLD_MAX, mb_threshold, func(v: float) -> void: mb_threshold = v; _apply_mb())
 	mb_turn_label = _gold_label("Share of the camera's own turn that blurs (steering, the chase camera swinging); 0 = only\nthe travel and other cars blur. --mbturn=<k>")
 	_slider_row(box, mb_turn_label, MB_TURN_MAX, mb_turn, func(v: float) -> void: mb_turn = v; _apply_mb(), 0.0, 0.01)
-	apply_ao(); apply_grade(); _apply_mb()
+	apply_ao(); apply_grade(); _apply_mb(); _apply_sb()
 
 ## Section "Sun, shadows & exposure": "Eye adaptation".
 func add_exposure_control(box: VBoxContainer) -> void:

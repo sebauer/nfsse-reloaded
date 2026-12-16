@@ -719,6 +719,16 @@ static reading, not checked by emulation or in the game.
   noticing at 2 samples), overtaking and being overtaken (other cars), steering hard and the cockpit on gravel
   (turning share), B (look back) and C (no smear when switching), crashes (camera 13), smoke over the road, a low and
   a high frame rate (the smear should look the same). An exported build would need the Easy Compositor plugin enabled.
+  2026-12-15 (part C): the owner saw practically nothing of the motion blur when driving (straight ahead the scenery
+  near the vanishing point hardly moves). Added a stylised speed blur (speed_blur.gd, our own CompositorEffect, docs/
+  LIGHTING.md 1.11.6): a radial blur towards the projection centre, from 100 km/h to full at 260 km/h, a clear
+  ellipse in the centre, the own car kept sharp by depth, off on cuts / look back / crash road camera; panel rows
+  "Speed blur" (k), "from", "full at", "clear centre", "edge softness", "quality" (`--speedblur`, `--nospeedblur`,
+  `--sbstart`, `--sbfull`, `--sbcenter`, `--sbsoft`, `--sbsamples`). The motion blur is now OFF by default (slider
+  0), pending the owner's comparison speed blur alone vs. both (`--motionblur=0.5`); then it goes or stays. To check
+  in the game: AL1 / CL1 flat out, chase and cockpit: noticeable but subtle at the default? (try k 0.5 ... 1.5, start
+  / full speed, the clear centre); the fade-in when accelerating (no pop), C and B (no blur on the switch / looking
+  back), a crash, the car's outline in the chase views (no halo), a tree against the sky at the edge.
   2026-12-15 (MSAA edge seam): the dotted dark line in the sky along the tree walls' top edge and the light seam on
   the grass slopes' upper edge (AL1 seg 1614, CY1 seg 60) were the repeat sampler wrapping the texture's opposite edge
   row in, made visible by MSAA's extrapolated UVs at polygon edges; the track shader now holds v inside the edge texel

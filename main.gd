@@ -747,7 +747,7 @@ func _build_world() -> void:
 
 	cam = Camera3D.new(); cam.fov = OLD_CAM_FOV; cam.far = 3000; add_child(cam)
 	cam.cull_mask &= ~Cockpit.PROBE_LAYERS        # the cockpit light probe is seen by its own camera only
-	post.attach_camera(cam)                        # Reloaded: the motion blur (post_fx.gd, addons/godot-motion-blur)
+	post.attach_camera(cam)                        # Reloaded: speed blur and motion blur (post_fx.gd, speed_blur.gd)
 	# the listener of every car's 3D sounds (car_sound.gd), placed per drawn frame in _place_listener; its velocity
 	# for their Doppler shift, per drawn frame as it moves
 	listener = AudioListener3D.new(); listener.name = "listener"
@@ -2339,6 +2339,11 @@ func _process(dt: float) -> void:
 	_animate_props()
 	_update_camera(fdt, rh)
 	if trail_cam > 0.0 and not paused: _trail_camera(dt)
+	# Reloaded: the speed blur (post_fx.gd): the car's speed, off while looking back and in the crash's road camera,
+	# the own car (when drawn) kept sharp by its distance from the camera
+	post.set_speed_blur_view(car.vel.length() * 3.6,
+			0.0 if cam_view_key.y == 1 or look_back_t > 0.0 or cam_view_key.x == CrashCamera.ROAD else 1.0,
+			cam.global_position.distance_to(body.global_position) if body.visible else 0.0)
 	_place_listener(fdt)
 	track_overlaps.update(cam_seg)                        # after the camera: main view, mirror, look back
 	scene_light.sun_softness()                              # after the camera (SceneLight.SUN_SOFT_REF_M)
