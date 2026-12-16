@@ -116,13 +116,13 @@
      "index": 8
     }
    },
-   "alphaCutoff": 0.4
+   "alphaCutoff": 0.33
   }
  ],
  "buffers": [
   {
    "uri": "jacaranda_tree.bin",
-   "byteLength": 5329376
+   "byteLength": 6855308
   }
  ],
  "bufferViews": [
@@ -177,25 +177,25 @@
   {
    "buffer": 0,
    "byteOffset": 1298408,
-   "byteLength": 1126980,
+   "byteLength": 1553652,
    "target": 34962
   },
   {
    "buffer": 0,
-   "byteOffset": 2425388,
-   "byteLength": 1126980,
+   "byteOffset": 2852060,
+   "byteLength": 1553652,
    "target": 34962
   },
   {
    "buffer": 0,
-   "byteOffset": 3552368,
-   "byteLength": 751320,
+   "byteOffset": 4405712,
+   "byteLength": 1035768,
    "target": 34962
   },
   {
    "buffer": 0,
-   "byteOffset": 4303688,
-   "byteLength": 1025688,
+   "byteOffset": 5441480,
+   "byteLength": 1413828,
    "target": 34963
   }
  ],
@@ -291,23 +291,23 @@
   {
    "bufferView": 8,
    "componentType": 5126,
-   "count": 93915,
+   "count": 129471,
    "type": "VEC3",
    "min": [
-    -12.908105850219727,
-    1.8626946210861206,
-    -9.459980964660645
+    -12.943842887878418,
+    1.6960937976837158,
+    -9.668381690979004
    ],
    "max": [
-    11.351120948791504,
-    19.2885684967041,
-    9.659967422485352
+    11.534485816955566,
+    19.351215362548828,
+    9.877180099487305
    ]
   },
   {
    "bufferView": 9,
    "componentType": 5126,
-   "count": 93915,
+   "count": 129471,
    "type": "VEC3",
    "min": [
     -0.9993739128112793,
@@ -317,19 +317,19 @@
    "max": [
     0.999573290348053,
     0.9999955892562866,
-    0.9972401261329651
+    0.9996203780174255
    ]
   },
   {
    "bufferView": 10,
    "componentType": 5126,
-   "count": 93915,
+   "count": 129471,
    "type": "VEC2"
   },
   {
    "bufferView": 11,
    "componentType": 5125,
-   "count": 256422,
+   "count": 353457,
    "type": "SCALAR"
   }
  ],
@@ -410,7 +410,7 @@
   {
    "mimeType": "image/jpeg",
    "name": "jacaranda_tree_leaves_diff-jacaranda_tree_leaves_alpha",
-   "uri": "textures/jacaranda_tree_leaves_diff_1k.jpg"
+   "uri": "textures/jacaranda_tree_leaves_diff_1k.png"
   },
   {
    "mimeType": "image/jpeg",

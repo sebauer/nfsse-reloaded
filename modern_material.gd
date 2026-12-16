@@ -346,7 +346,8 @@ func apply_to(root: Node, track: String, variant: String = "") -> void:
 			mi.mesh.surface_set_material(s, mm)
 
 ## tracks/<track>/upscale/ (build_assets.py step "upscale": the game's textures x4 by glb material name, map.json):
-## {"scale", "tex": {glb material name: ImageTexture with mipmaps}}, {} without the folder. Read from the files (the
+## {"scale", "tex": {glb material name: ImageTexture with mipmaps}, "art": {sprite material name: {"tex", "box"}}},
+## {} without the folder. Read from the files (the
 ## folder has a .gdignore, like the variants'), kept for the session.
 func upscale_textures(track: String) -> Dictionary:
 	if _up.has(track): return _up[track]
@@ -361,7 +362,14 @@ func upscale_textures(track: String) -> Dictionary:
 			if img == null or img.is_empty(): continue
 			img.generate_mipmaps()
 			tex[name] = ImageTexture.create_from_image(img)
-		if not tex.is_empty(): out = {"scale": float(js.get("scale", 4.0)), "tex": tex}
+		var art := {}                                  # the artwork of prop sprites (sign faces, banners): ModernProps
+		var arts: Dictionary = js.get("art", {})
+		for name: String in arts:
+			var img := Image.load_from_file(ProjectSettings.globalize_path(dir + "/" + str(arts[name]["file"])))
+			if img == null or img.is_empty(): continue
+			img.generate_mipmaps()
+			art[name] = {"tex": ImageTexture.create_from_image(img), "box": arts[name]["box"]}
+		if not tex.is_empty(): out = {"scale": float(js.get("scale", 4.0)), "tex": tex, "art": art}
 	_up[track] = out
 	return out
 

@@ -293,6 +293,7 @@ def run_glb(c, t, tri_p, fam, st):
 UPSCALE = 4                 # the factor of the models used
 UPSCALE_PAD = 16            # texels of context added on every side before upscaling, cut off again afterwards
 UPSCALE_MODEL = 'realesrgan-x4plus'
+UPSCALE_ART_MODEL = 'realesrgan-x4plus-anime'   # for flat graphics (sign faces, banners): clean lines, flat colours
 
 
 def realesrgan(c):
@@ -401,6 +402,109 @@ def upscale_textures(exe, model, textures, d, work):
     return m
 
 
+def sign_board_box(a):
+    """uv box [u0, v0, u1, v1] of a sign sprite's board (RGBA array): everything above its post, the post being the
+    rows whose opaque run is narrow, above an optional wider foot (as modern_props.gd sign_parts); None without such a post"""
+    import numpy as np
+    op = a[:, :, 3] > 127
+    h, w = op.shape
+    rows = [np.flatnonzero(r) for r in op]
+    width = [int(r[-1] - r[0] + 1) if len(r) else 0 for r in rows]
+    widest = max(width)
+    bottom = h - 1
+    while bottom >= 0 and not 0 < width[bottom] <= max(widest // 5, 2):     # (empty rows, a wider foot plate)
+        bottom -= 1
+    top = bottom
+    while top >= 0 and 0 < width[top] <= max(widest // 5, 2):
+        top -= 1
+    if bottom - top < 4 or top <= 2 or widest < 8:
+        return None
+    ys = [y for y in range(top + 1) if width[y]]
+    x0 = min(int(rows[y][0]) for y in ys)
+    x1 = max(int(rows[y][-1]) for y in ys) + 1
+    return [x0 / w, ys[0] / h, x1 / w, (top + 1) / h]
+
+
+def upscale_art_names(t):
+    """{glb material: uv box or None (a sign: found in the picture)} of the prop sprites of track t whose artwork the
+    modern look puts on 3D objects (modern/<T>.json "props": signs, the street lamps' banners)"""
+    try:
+        with open(os.path.join(ROOT, 'modern', t + '.json'), encoding='utf-8') as f:
+            props = json.load(f).get('props', {})
+    except (OSError, ValueError):
+        return {}
+    out = {}
+    for name, e in props.items():
+        if not isinstance(e, dict):
+            continue
+        if e.get('sign'):
+            out[name] = None
+        elif isinstance(e.get('lamp'), dict) and e['lamp'].get('banner'):
+            out[name] = e['lamp']['banner']
+    return out
+
+
+def upscale_art(exe, model, textures, boxes, d, work):
+    """Upscales the artwork of cut-out sprites x UPSCALE into folder d (<name with _>_art.png): the uv box of each
+    picture (a sign's board, a banner) is cut out, its transparent texels filled with the colour of the nearest
+    opaque ones (the 3D object's own outline cuts the picture, so no transparency is needed and none would survive
+    the upscaler cleanly), given UPSCALE_PAD texels of repeated edge, upscaled and cut back. -> {name: entry}"""
+    import io
+    import numpy as np
+    from PIL import Image
+    src = os.path.join(work, 'art_in')
+    dst = os.path.join(work, 'art_out')
+    os.makedirs(src)
+    os.makedirs(dst)
+    P = UPSCALE_PAD
+    jobs = {}
+    for name, box in sorted(boxes.items()):
+        if name not in textures:
+            continue
+        a = np.asarray(Image.open(io.BytesIO(textures[name])).convert('RGBA'))
+        if box is None:
+            box = sign_board_box(a)
+        if box is None:
+            continue
+        h, w = a.shape[:2]
+        x0, y0 = int(round(box[0] * w)), int(round(box[1] * h))
+        x1, y1 = int(round(box[2] * w)), int(round(box[3] * h))
+        c = a[y0:y1, x0:x1].astype(np.float32)
+        rgb, known = c[:, :, :3].copy(), c[:, :, 3] > 127
+        for _ in range(max(c.shape[:2])):               # grow the opaque colours into the transparent texels
+            if known.all():
+                break
+            acc = np.zeros_like(rgb)
+            cnt = np.zeros(known.shape, np.float32)
+            for dy, dx in ((0, 1), (0, -1), (1, 0), (-1, 0)):
+                k = np.roll(known, (dy, dx), (0, 1))
+                v = np.roll(rgb, (dy, dx), (0, 1))
+                if dy == 1: k[0] = False
+                if dy == -1: k[-1] = False
+                if dx == 1: k[:, 0] = False
+                if dx == -1: k[:, -1] = False
+                acc += v * k[:, :, None]
+                cnt += k
+            new = (~known) & (cnt > 0)
+            rgb[new] = acc[new] / cnt[new][:, None]
+            known |= new
+        img = np.pad(rgb.astype(np.uint8), ((P, P), (P, P), (0, 0)), mode='edge')
+        f = name.replace('/', '_') + '_art.png'
+        Image.fromarray(img).save(os.path.join(src, f))
+        jobs[name] = (f, [x0 / w, y0 / h, x1 / w, y1 / h], (x1 - x0, y1 - y0))
+    if not jobs:
+        return {}
+    run([exe, '-i', src, '-o', dst, '-n', model, '-s', str(UPSCALE), '-f', 'png',
+         '-m', os.path.join(os.path.dirname(os.path.abspath(exe)), 'models')])
+    out = {}
+    for name, (f, box, (bw, bh)) in jobs.items():
+        up = Image.open(os.path.join(dst, f)).convert('RGB')
+        up = up.crop((P * UPSCALE, P * UPSCALE, (P + bw) * UPSCALE, (P + bh) * UPSCALE))
+        up.save(os.path.join(d, f))
+        out[name] = {'file': f, 'box': box, 'size': [bw * UPSCALE, bh * UPSCALE]}
+    return out
+
+
 def units_upscale(c):
     exe = realesrgan(c)
     for t in track_list_out(c):
@@ -413,8 +517,14 @@ def units_upscale(c):
         def go(st, t=t, glb=glb, want=want):
             tex = glb_textures(glb)
             work = tempfile.mkdtemp(prefix='up-', dir=c.tmp)
-            upscale_textures(exe, c.upscale_model, {n: tex[n] for n in want if n in tex},
-                             os.path.join(st, 'tracks', t, 'upscale'), work)
+            d = os.path.join(st, 'tracks', t, 'upscale')
+            m = upscale_textures(exe, c.upscale_model, {n: tex[n] for n in want if n in tex}, d, work)
+            art = upscale_art(exe, UPSCALE_ART_MODEL, tex, upscale_art_names(t), d, work)
+            if art:                                     # the prop artwork: into the same map
+                m['art'] = art
+                m['art_model'] = UPSCALE_ART_MODEL
+                with open(os.path.join(d, 'map.json'), 'w') as fp:
+                    json.dump(m, fp, indent=1, sort_keys=True)
         yield t, 'tracks/%s/upscale/map.json' % t, [glb] if os.path.exists(glb) else [], go if ok else None
 
 

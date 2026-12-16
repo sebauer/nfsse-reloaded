@@ -2,16 +2,16 @@
 
 importer="texture"
 type="CompressedTexture2D"
-uid="uid://dnn3h8eq0nl0j"
-path="res://.godot/imported/jacaranda_tree_leaves_diff_1k.jpg-b9d1e5de844a387462a6bf6cbbee21fe.ctex"
+uid="uid://cl41ihrjjqhcf"
+path="res://.godot/imported/searsia_burchellii_diff_1k.png-ee7d07bb33a07e886cb74f3678b53afd.ctex"
 metadata={
 "vram_texture": false
 }
 
 [deps]
 
-source_file="res://assets/modern/props/jacaranda_tree/textures/jacaranda_tree_leaves_diff_1k.jpg"
-dest_files=["res://.godot/imported/jacaranda_tree_leaves_diff_1k.jpg-b9d1e5de844a387462a6bf6cbbee21fe.ctex"]
+source_file="res://assets/modern/props/searsia_burchellii/textures/searsia_burchellii_diff_1k.png"
+dest_files=["res://.godot/imported/searsia_burchellii_diff_1k.png-ee7d07bb33a07e886cb74f3678b53afd.ctex"]
 
 [params]
 

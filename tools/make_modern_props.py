@@ -9,8 +9,10 @@ reduce: a Poly Haven plant (its glTF download: <model>.gltf + .bin + textures/) 
 copies along a road (island_tree_02: 1.07 million triangles, 40 MB). A plant is thousands of small separate pieces
 (leaf clusters, twigs); the preset (PRESETS) keeps a fraction of the pieces of each material, chosen at random or the
 biggest ones, and scales the kept ones up about their own centres so the crown stays closed. The trunk is kept as it
-is. Writes one mesh with one surface per material (<name>.gltf + .bin, the textures referenced as before; copy the
-textures/ folder beside it), alpha blending turned into alpha test (depth and shadows work).
+is. Writes one mesh with one surface per material (<name>.gltf + .bin + the textures it names), alpha blending turned
+into alpha test (depth and shadows work). The leaves' cut-out: Poly Haven's glTF leaves out the alpha map
+(<...>_alpha_1k.png, a separate download: put it into the model's textures/ folder); it is merged into the colour
+map here. Without it every leaf card is an opaque rectangle, black around the leaf.
 
 palm: Poly Haven and the other CC0 libraries have no palm, so this one is generated: a slightly bent trunk (to be
 textured with Poly Haven's palm_tree_bark) and a crown of feather fronds built from real leaflets (no leaf texture:
@@ -30,11 +32,11 @@ PRESETS = {
     # (a fifth value: the kept triangles are also merged on a grid of this many metres, for trunks and thick branches)
     'jacaranda_tree': {'node': None, 'parts': {
         'jacaranda_tree_trunk': (1.0, 1.0, 'big', 0, 0.10),
-        'jacaranda_tree_leaves': (0.036, 3.2, 'random', 10 ** 9),
+        'jacaranda_tree_leaves': (0.05, 4.2, 'random', 10 ** 9),
         'jacaranda_tree_branches': (0.012, 1.0, 'big', 10 ** 9, 0.05)}},
     'searsia_burchellii': {'node': 'searsia_burchellii_medium_LOD0', 'parts': {
         'searsia_burchellii': (0.01, 1.0, 'big', 60),
-        'searsia_burchellii_leaves': (0.4, 1.9, 'random', 10 ** 9),
+        'searsia_burchellii_leaves': (0.6, 2.3, 'random', 10 ** 9),
         'searsia_burchellii_twigs': (0.45, 1.3, 'random', 10 ** 9)}},
     'island_tree_02': {'node': None, 'parts': {
         'island_tree_02': (1.0, 1.0, 'big', 0),
@@ -168,6 +170,30 @@ def write_gltf(out, name, prims, materials, textures=None, images=None, samplers
     return sum(len(p[4]) // 3 for p in prims), len(blob)
 
 
+def with_alpha(diff, alpha, out):
+    """<out>/textures/<diff name>.png = the colour map with the alpha map as its alpha; the colour of the opaque
+    texels is spread into the transparent ones (else the mip levels mix the black background into the leaf edges)"""
+    from PIL import Image
+    rgb = np.asarray(Image.open(diff).convert('RGB')).astype(np.float32)
+    a = np.asarray(Image.open(alpha).convert('L').resize((rgb.shape[1], rgb.shape[0])))
+    known = a > 100
+    for _ in range(24):
+        if known.all():
+            break
+        acc = np.zeros_like(rgb)
+        cnt = np.zeros(known.shape, np.float32)
+        for dy, dx in ((0, 1), (0, -1), (1, 0), (-1, 0)):
+            acc += np.roll(rgb, (dy, dx), (0, 1)) * np.roll(known, (dy, dx), (0, 1))[:, :, None]
+            cnt += np.roll(known, (dy, dx), (0, 1))
+        new = (~known) & (cnt > 0)
+        rgb[new] = acc[new] / cnt[new][:, None]
+        known |= new
+    name = 'textures/' + os.path.basename(diff).rsplit('.', 1)[0] + '.png'
+    os.makedirs(os.path.join(out, 'textures'), exist_ok=True)
+    Image.fromarray(np.dstack([rgb.astype(np.uint8), a])).save(os.path.join(out, name))
+    return name
+
+
 def reduce(src, preset, out):
     g, acc = read_gltf(src)
     pr = PRESETS[preset]
@@ -186,10 +212,26 @@ def reduce(src, preset, out):
         print('  %-28s %7d -> %6d triangles' % (mname, len(I) // 3, len(I2) // 3))
         prims.append((P2, N2, UV2, None, I2, p['material']))
     mats = g['materials']
+    images = g.get('images', [])
+    sdir = os.path.dirname(src)
+    os.makedirs(os.path.join(out, 'textures'), exist_ok=True)
     for m in mats:
-        if m.get('alphaMode') == 'BLEND':              # alpha test: the leaves write depth and cast shadows
+        if m.get('alphaMode') in ('BLEND', 'MASK'):    # alpha test: the leaves write depth and cast shadows
             m['alphaMode'] = 'MASK'
-            m['alphaCutoff'] = 0.4
+            m['alphaCutoff'] = 0.33
+            # Poly Haven's glTF names only the colour map (a JPG, the leaves on black): the cut-out is its separate
+            # alpha map (<...>_alpha_1k.png, downloaded beside the textures). Both become one RGBA PNG here.
+            im = images[g['textures'][m['pbrMetallicRoughness']['baseColorTexture']['index']]['source']]
+            alpha = os.path.join(sdir, im['uri'].replace('_diff_', '_alpha_').rsplit('.', 1)[0] + '.png')
+            if not im['uri'].endswith('.png') and os.path.exists(alpha):
+                im['uri'] = with_alpha(os.path.join(sdir, im['uri']), alpha, out)
+            elif not im['uri'].endswith('.png'):
+                print('  WARNING: no alpha map %s: the leaf cards of %s stay opaque' % (alpha, m['name']))
+    import shutil
+    for im in images:                                  # the textures the model names, beside it
+        s_ = os.path.join(sdir, im['uri'])
+        if os.path.exists(s_):
+            shutil.copyfile(s_, os.path.join(out, im['uri']))
     tris, size = write_gltf(out, preset, prims, mats, g.get('textures'), g.get('images'), g.get('samplers'),
                             g.get('extensionsUsed'))
     lo = np.min([p[0].min(0) for p in prims], axis=0)

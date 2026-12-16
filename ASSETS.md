@@ -99,7 +99,7 @@ Only with `--only upscale`, and only for tracks with a table `modern/<T>.json` (
 
 | step | asset | source | tool | output | read by |
 |---|---|---|---|---|---|
-| `upscale` | the game's track textures x4 | `tracks/<T>/<T>.glb` in `--out` (its embedded textures; the step `glb` first): the materials `modern/<T>.json` maps, without cut-out textures (alpha) and the emissive painted lights of `lights/emissive_<T>.json` | `realesrgan-ncnn-vulkan`, model `realesrgan-x4plus` (`--upscale-model`) | `tracks/<T>/upscale/`: `map.json` (tool, model, scale, glb material name -> file) + one PNG per texture, `.gdignore` (read with `Image.load_from_file`) | `modern_material.gd` `upscale_textures` (with `--modern`; not the variants T / R) |
+| `upscale` | the game's track textures x4, and the artwork of prop sprites the modern look keeps (sign faces, lamp banners: `modern/<T>.json` "props") as `<name>_art.png`, cut to the board / banner, transparent texels filled, model `realesrgan-x4plus-anime` (`map.json` "art": file, uv box) | `tracks/<T>/<T>.glb` in `--out` (its embedded textures; the step `glb` first): the materials `modern/<T>.json` maps, without cut-out textures (alpha) and the emissive painted lights of `lights/emissive_<T>.json` | `realesrgan-ncnn-vulkan`, model `realesrgan-x4plus` (`--upscale-model`) | `tracks/<T>/upscale/`: `map.json` (tool, model, scale, glb material name -> file) + one PNG per texture, `.gdignore` (read with `Image.load_from_file`) | `modern_material.gd` `upscale_textures` (with `--modern`; not the variants T / R) |
 
 ```
 python3 build_assets.py --game <game folder> --only upscale --tracks CL1 --realesrgan <folder of realesrgan-ncnn-vulkan>
@@ -160,8 +160,12 @@ docs/GRAPHICS.md "Modern look"). All of them are CC0 1.0 (public domain, https:/
 downloads; no game data is involved. Per set three files `<set>_diff_1k.jpg` (albedo), `<set>_nor_gl_1k.jpg` (normal,
 OpenGL) and `<set>_arm_1k.jpg` (AO / roughness / metal), 1024 px; their `.import` files set VRAM compression and
 mipmaps. The plant models under `assets/modern/props/` are Poly Haven's glTF downloads cut down by
-`tools/make_modern_props.py reduce` (fewer leaf clusters and twigs, see the tool; their 1K textures unmodified).
-56.8 MB in total, 19.7 MB of it the sky.
+`tools/make_modern_props.py reduce` (fewer leaf clusters and twigs, see the tool; their 1K textures unmodified,
+but the leaves' colour map and Poly Haven's separate alpha map, `<...>_alpha_1k.png` from the same asset page, merged
+into one RGBA PNG: the glTF download leaves the alpha map out). `<model>_impostor.png` beside each model is a
+picture of that model for the far level of detail, rendered by `tools/bake_impostors.gd` (a window is needed:
+`Godot --path . -s res://tools/bake_impostors.gd`; run it again after changing a model or its tint).
+61.5 MB in total, 19.7 MB of it the sky.
 
 | asset | source | author (Poly Haven) | licence | size |
 |---|---|---|---|---|
@@ -171,8 +175,8 @@ mipmaps. The plant models under `assets/modern/props/` are Poly Haven's glTF dow
 | `assets/modern/coast_sand_01/` (sand) | https://polyhaven.com/a/coast_sand_01 | Rob Tuytel | CC0 | 2.6 MB |
 | `assets/modern/rock_face_03/` (rock) | https://polyhaven.com/a/rock_face_03 | Dario Barresi (photography), Rico Cilliers (processing) | CC0 | 2.7 MB |
 | `assets/modern/concrete_wall_008/` (concrete) | https://polyhaven.com/a/concrete_wall_008 | Charlotte Baglioni (photography), Dario Barresi (processing) | CC0 | 1.7 MB |
-| `assets/modern/props/jacaranda_tree/` (tree: reduced mesh + 1K textures) | https://polyhaven.com/a/jacaranda_tree | Rob Tuytel, Rico Cilliers | CC0 | 11.1 MB |
-| `assets/modern/props/searsia_burchellii/` (bush: its medium plant, reduced + 1K textures) | https://polyhaven.com/a/searsia_burchellii | James Ray Cock, Jenelle van Heerden | CC0 | 4.5 MB |
+| `assets/modern/props/jacaranda_tree/` (tree: reduced mesh + 1K textures) | https://polyhaven.com/a/jacaranda_tree | Rob Tuytel, Rico Cilliers | CC0 | 13.4 MB |
+| `assets/modern/props/searsia_burchellii/` (bush: its medium plant, reduced + 1K textures) | https://polyhaven.com/a/searsia_burchellii | James Ray Cock, Jenelle van Heerden | CC0 | 6.8 MB |
 | `assets/modern/props/palm/textures/` (bark of the generated palm) | https://polyhaven.com/a/palm_tree_bark | Dimitrios Savva, Rico Cilliers | CC0 | 4.9 MB |
 | `assets/modern/sky/kloofendal_48d_partly_cloudy_puresky_4k.hdr` (4096 x 2048 HDRI) | https://polyhaven.com/a/kloofendal_48d_partly_cloudy_puresky | Greg Zaal (original), Jarod Guest (sky edits) | CC0 | 19.7 MB |
 

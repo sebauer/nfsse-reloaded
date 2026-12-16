@@ -68,7 +68,7 @@
      "index": 2
     }
    },
-   "alphaCutoff": 0.4
+   "alphaCutoff": 0.33
   },
   {
    "doubleSided": true,
@@ -102,85 +102,85 @@
      "index": 8
     }
    },
-   "alphaCutoff": 0.4
+   "alphaCutoff": 0.33
   }
  ],
  "buffers": [
   {
    "uri": "searsia_burchellii.bin",
-   "byteLength": 3433048
+   "byteLength": 4573960
   }
  ],
  "bufferViews": [
   {
    "buffer": 0,
    "byteOffset": 0,
-   "byteLength": 715488,
+   "byteLength": 1075776,
    "target": 34962
   },
   {
    "buffer": 0,
-   "byteOffset": 715488,
-   "byteLength": 715488,
+   "byteOffset": 1075776,
+   "byteLength": 1075776,
    "target": 34962
   },
   {
    "buffer": 0,
-   "byteOffset": 1430976,
-   "byteLength": 476992,
+   "byteOffset": 2151552,
+   "byteLength": 717184,
    "target": 34962
   },
   {
    "buffer": 0,
-   "byteOffset": 1907968,
-   "byteLength": 357744,
+   "byteOffset": 2868736,
+   "byteLength": 537888,
    "target": 34963
   },
   {
    "buffer": 0,
-   "byteOffset": 2265712,
+   "byteOffset": 3406624,
    "byteLength": 91224,
    "target": 34962
   },
   {
    "buffer": 0,
-   "byteOffset": 2356936,
+   "byteOffset": 3497848,
    "byteLength": 91224,
    "target": 34962
   },
   {
    "buffer": 0,
-   "byteOffset": 2448160,
+   "byteOffset": 3589072,
    "byteLength": 60816,
    "target": 34962
   },
   {
    "buffer": 0,
-   "byteOffset": 2508976,
+   "byteOffset": 3649888,
    "byteLength": 129744,
    "target": 34963
   },
   {
    "buffer": 0,
-   "byteOffset": 2638720,
+   "byteOffset": 3779632,
    "byteLength": 222120,
    "target": 34962
   },
   {
    "buffer": 0,
-   "byteOffset": 2860840,
+   "byteOffset": 4001752,
    "byteLength": 222120,
    "target": 34962
   },
   {
    "buffer": 0,
-   "byteOffset": 3082960,
+   "byteOffset": 4223872,
    "byteLength": 148080,
    "target": 34962
   },
   {
    "buffer": 0,
-   "byteOffset": 3231040,
+   "byteOffset": 4371952,
    "byteLength": 202008,
    "target": 34963
   }
@@ -189,23 +189,23 @@
   {
    "bufferView": 0,
    "componentType": 5126,
-   "count": 59624,
+   "count": 89648,
    "type": "VEC3",
    "min": [
-    -1.5917203426361084,
-    0.07638320326805115,
-    -1.1890487670898438
+    -1.6120020151138306,
+    0.03859439864754677,
+    -1.210091233253479
    ],
    "max": [
-    1.627811312675476,
-    2.5968966484069824,
-    1.2838408946990967
+    1.6699846982955933,
+    2.613840341567993,
+    1.3111258745193481
    ]
   },
   {
    "bufferView": 1,
    "componentType": 5126,
-   "count": 59624,
+   "count": 89648,
    "type": "VEC3",
    "min": [
     -0.9999402761459351,
@@ -214,20 +214,20 @@
    ],
    "max": [
     0.9999329447746277,
-    0.9998059272766113,
+    0.999860405921936,
     0.999975323677063
    ]
   },
   {
    "bufferView": 2,
    "componentType": 5126,
-   "count": 59624,
+   "count": 89648,
    "type": "VEC2"
   },
   {
    "bufferView": 3,
    "componentType": 5125,
-   "count": 89436,
+   "count": 134472,
    "type": "SCALAR"
   },
   {
@@ -366,7 +366,7 @@
   {
    "mimeType": "image/jpeg",
    "name": "searsia_burchellii_diff-searsia_burchellii_alpha",
-   "uri": "textures/searsia_burchellii_diff_1k.jpg"
+   "uri": "textures/searsia_burchellii_diff_1k.png"
   },
   {
    "mimeType": "image/jpeg",
@@ -381,7 +381,7 @@
   {
    "mimeType": "image/jpeg",
    "name": "searsia_burchellii_diff-searsia_burchellii_alpha",
-   "uri": "textures/searsia_burchellii_diff_1k.jpg"
+   "uri": "textures/searsia_burchellii_diff_1k.png"
   }
  ],
  "samplers": [

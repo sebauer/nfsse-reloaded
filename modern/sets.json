@@ -13,10 +13,10 @@
 		"yellow": [0.85, 0.66, 0.10]
 	},
 	"models": {
-		"_comment": "3D roadside plants (modern_props.gd; made by tools/make_modern_props.py, sources in ASSETS.md). file = below assets/modern/; centre = 1: the model's box centre is put over the prop's foot (0: its origin); sink = how far the foot goes into the ground, in model metres; tint = rgb factor on the materials whose name holds the key (darker leaves).",
-		"palm":           {"file": "props/palm/palm.gltf", "centre": 0.0, "sink": 0.05},
-		"jacaranda_tree":     {"file": "props/jacaranda_tree/jacaranda_tree.gltf", "centre": 0.0, "sink": 0.2, "tint": {"leaves": [0.85, 0.95, 0.75]}},
-		"searsia_burchellii": {"file": "props/searsia_burchellii/searsia_burchellii.gltf", "centre": 1.0, "sink": 0.04, "tint": {"leaves": [1.25, 1.35, 1.05], "twigs": [1.25, 1.35, 1.05]}}
+		"_comment": "3D roadside plants (modern_props.gd; made by tools/make_modern_props.py, sources in ASSETS.md). file = below assets/modern/; centre = 1: the model's box centre is put over the prop's foot (0: its origin); sink = how far the foot goes into the ground, in model metres; tint = rgb factor on the materials whose name holds the key (leaf colour); near = metres within which the model is drawn, its impostor card (<file>_impostor.png, tools/bake_impostors.gd) beyond.",
+		"palm":               {"file": "props/palm/palm.gltf", "centre": 0.0, "sink": 0.05, "near": 170.0},
+		"jacaranda_tree":     {"file": "props/jacaranda_tree/jacaranda_tree.gltf", "centre": 0.0, "sink": 0.2, "near": 150.0, "tint": {"leaves": [0.7, 0.8, 0.6]}},
+		"searsia_burchellii": {"file": "props/searsia_burchellii/searsia_burchellii.gltf", "centre": 1.0, "sink": 0.04, "near": 100.0, "tint": {"leaves": [0.8, 0.9, 0.7], "twigs": [0.8, 0.9, 0.7]}}
 	},
 	"skies": {
 		"kloofendal_48d_partly_cloudy_puresky": {"file": "kloofendal_48d_partly_cloudy_puresky_4k.hdr", "sun_u": 0.595, "sun_elev": 47.9, "horizon": [0.38, 0.42, 0.50]}

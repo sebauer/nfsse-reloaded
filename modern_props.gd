@@ -6,14 +6,18 @@
 ##   {"lamp": {...}}, {"pole": {...}}, {"parasol": {...}}   objects built here from the sprite's own measures
 ##                       (build_lamp, build_pole, build_parasol): tubes and boxes where the picture has them, the
 ##                       picture itself only for what is art (a lamp's banner, a pole's notice board);
-##   {"sign": true}      a road sign: the sprite's own picture stays (it is the game's sign), but only its board is
-##                       drawn from the picture, with a plain grey back, on a round 3D post.
+##   {"sign": "diamond" | "rect"}   a road sign built here (build_sign): a metal plate with the picture's outline,
+##                       the game's own sign graphic on its front, a bare back with brackets, a post with clamps.
+## The game's artwork that stays (sign faces, lamp banners) is taken upscaled from tracks/<T>/upscale/ when
+## build_assets.py --only upscale made it ("art" in its map.json), else from the sprite's texture as it is.
 ## Only the drawing changes. The prop's node (prop_<i>) stays what main.gd, CarLights and the game logic know: the new
 ## parts are its children, so knocking a prop over (main.gd _draw_props turns the node) lays the model down with it,
 ## and collisions (TrackRoad's prop data) never see any of this. Props not in the table, animated props and glowing
 ## sprites (lights/emissive_<T>.json, the street lamps' lenses) keep the game's sprite.
-## Far away a model is not drawn at all: beyond its "range" the game's sprite (and its sun-facing shadow copy) is
-## shown instead, the model only within (visibility ranges with a margin): the sprite is the far level of detail.
+## Far away: built objects and signs are drawn within their "range", the game's sprite (and its sun-facing shadow
+## copy) beyond it. A plant model is drawn within its "near" distance; beyond that a card with a picture of the
+## model itself stands in (IMPOSTOR_SHADER, baked by tools/bake_impostors.gd): thousands of leaf triangles smaller
+## than a pixel flicker without anti-aliasing, a filtered picture does not.
 ##
 ## main.gd keeps one instance (`modern_props`): apply() after _collect_props and _collect_prop_anim.
 class_name ModernProps
@@ -24,35 +28,53 @@ const RANGE_MARGIN := 15.0       # m of hysteresis around the range
 const POST_COLOR := Color(0.56, 0.57, 0.58)    # galvanised steel of the sign posts and the boards' backs
 const POST_SIDES := 10
 
-## The board of a sign: the sprite's picture inside `box` (uv; the post below it is not drawn, the 3D post stands
-## there), seen from behind a plain grey plate with the same outline. Which side is the front is read from the
-## picture itself (its uv runs mirrored on screen from behind). No shadows on it, as on the sprite (its sun-facing
-## shadow copy would cross it).
-const SIGN_SHADER := """
+## The far stand-in of a plant model: a picture of the model (square, `tex`) on a card that turns about the prop's own
+## upright axis to face the view (in the shadow pass: the sun, so it casts the right shadow). Cut-out by alpha test
+## (no blending: it sorts and shadows like solid geometry). The smaller mip levels average the leaves' alpha down, so
+## a fixed threshold would thin the crown out with distance: the threshold drops with the mip level instead (0.5 at
+## full size ... ALPHA_FAR), which keeps the covered area about the same.
+const ALPHA_FAR := 0.2
+const IMPOSTOR_SHADER := """
 shader_type spatial;
-render_mode cull_disabled, shadows_disabled;
-uniform sampler2D albedo_tex : source_color, filter_linear_mipmap_anisotropic, repeat_disable;
-uniform vec4 box = vec4(0.0, 0.0, 1.0, 1.0);
-uniform vec3 back_col : source_color = vec3(0.56, 0.57, 0.58);
-uniform float flip = 1.0;
+render_mode cull_disabled, world_vertex_coords;
+uniform sampler2D tex : source_color, filter_linear_mipmap_anisotropic, repeat_disable;
+uniform float size = 10.0;
+uniform float alpha_far = 0.2;
+varying vec3 n_world;
+void vertex() {
+	vec3 origin = MODEL_MATRIX[3].xyz;
+	vec3 up = MODEL_MATRIX[1].xyz;
+	float s = length(up); up /= s;
+	vec3 right = normalize(cross(up, INV_VIEW_MATRIX[2].xyz));
+	VERTEX = origin + (right * (UV.x - 0.5) + up * (1.0 - UV.y)) * size * s;
+	n_world = normalize(up * 0.8 + cross(right, up) * 0.6);
+	NORMAL = n_world;
+}
 void fragment() {
-	vec4 c = texture(albedo_tex, UV);
-	if (UV.x < box.x || UV.x > box.z || UV.y < box.y || UV.y > box.w) c.a = 0.0;
-	float hand = (dFdx(UV.x) * dFdy(UV.y) - dFdx(UV.y) * dFdy(UV.x)) * flip;
-	ALBEDO = hand > 0.0 ? c.rgb : back_col;
-	ALPHA = c.a; ALPHA_SCISSOR_THRESHOLD = 0.5;
-	ROUGHNESS = 0.55; SPECULAR = 0.3; METALLIC = 0.0;
+	vec4 c = texture(tex, UV);
+	vec2 ts = vec2(textureSize(tex, 0));
+	vec2 dx = dFdx(UV) * ts, dy = dFdy(UV) * ts;
+	float lod = 0.5 * log2(max(max(dot(dx, dx), dot(dy, dy)), 1e-8));
+	ALBEDO = c.rgb;
+	ALPHA = c.a; ALPHA_SCISSOR_THRESHOLD = mix(0.5, alpha_far, clamp(lod / 4.0, 0.0, 1.0));
+	ROUGHNESS = 1.0; SPECULAR = 0.0;
+	NORMAL = normalize((VIEW_MATRIX * vec4(n_world, 0.0)).xyz);
 }
 """
+const NEAR_DEFAULT := 140.0      # m: a plant model within, its impostor card beyond (modern/sets.json "near")
+const IMPOSTOR_K := 1.05         # the impostor picture covers this × the model's biggest extent (bake_impostors.gd)
+const METAL := Color(0.62, 0.63, 0.64)   # galvanised steel (sRGB): sign backs, posts, brackets
 
 var models := 0                 # props drawn as a model on the current track
 var signs := 0                  # props drawn as a 3D sign
 var built := 0                  # props drawn as a built object (lamp, pole, parasol)
 var _built := {}                # "<kind> <material> <size>" -> Mesh
 var _mesh := {}                 # model name -> [Mesh, AABB] (null: not readable)
-var _sign := {}                 # Texture2D -> {"box": Vector4, "post": Vector4 (u0, u1, v0, v1)} or {} (no post found)
-var _sign_shader: Shader
-var _post_mat: StandardMaterial3D
+var _sign := {}                 # Texture2D -> uv box [u0, v0, u1, v1] of a sign picture's board, [] (none found)
+var _art := {}                  # the current track's upscaled artwork: glb material name -> {"tex", "box"}
+var _impostor := {}             # model name -> ShaderMaterial of its card (null: no picture baked)
+var _card: QuadMesh
+var _road_dir := Vector3.FORWARD   # the road's direction at the prop being replaced (apply)
 
 ## The mesh of model `name` (modern/sets.json "models": {"file": path below assets/modern/}), read once.
 func model_mesh(modern: ModernMaterial, name: String) -> Array:
@@ -92,6 +114,7 @@ func model_mesh(modern: ModernMaterial, name: String) -> Array:
 func apply(modern: ModernMaterial, track: String, variant: String, road: TrackRoad, prop_meshes: Dictionary, skip: Dictionary) -> void:
 	models = 0; signs = 0; built = 0
 	var lamps_on := TrackLights.street_on(track, variant)
+	_art = (modern.upscale_textures(track).get("art", {}) as Dictionary) if modern.upscaled and variant == "" else {}
 	var table: Dictionary = ModernMaterial.load_table(track).get("props", {}) if modern.enabled else {}
 	if table.is_empty() or road == null: return
 	for i: int in prop_meshes:
@@ -101,8 +124,10 @@ func apply(modern: ModernMaterial, track: String, variant: String, road: TrackRo
 			var bm := mi.mesh.surface_get_material(0) as BaseMaterial3D
 			if bm == null or not table.has(bm.resource_name) or bm.emission_enabled: continue
 			var e: Dictionary = table[bm.resource_name]
+			var node := road.node(road.prop_node[i]) if i < road.prop_node.size() else 0
+			_road_dir = road.pos[road.node(node + 1)] - road.pos[node]
 			if e.has("model"): models += int(_model(modern, mi, e, i))
-			elif e.get("sign", false): signs += int(_sign_3d(mi, bm))
+			elif e.has("sign"): signs += int(_built_prop(mi, bm, "sign", e, e, lamps_on))
 			else:
 				for kind in ["lamp", "pole", "parasol"]:
 					if e.has(kind): built += int(_built_prop(mi, bm, kind, e[kind], e, lamps_on))
@@ -147,10 +172,41 @@ func _model(modern: ModernMaterial, mi: MeshInstance3D, e: Dictionary, index: in
 	var centre := Vector3(box.get_center().x, 0.0, box.get_center().z) * float(info.get("centre", 0.0))
 	c.global_transform = Transform3D(b, foot - b * centre - Vector3(0, float(info.get("sink", 0.0)) * s, 0))
 	c.layers = 1 | CarLights.HEAD_SHADOW_LAYER         # casts into the headlights as it is (no lamp-facing copy)
-	var r := float(e.get("range", RANGE_DEFAULT))
-	c.visibility_range_end = r + RANGE_MARGIN; c.visibility_range_end_margin = RANGE_MARGIN
-	_far_sprite(mi, r)
+	var card := impostor(str(e.model), box, info)
+	if card == null:                                   # no picture baked: the game's sprite is the far stand-in
+		var r := float(e.get("range", RANGE_DEFAULT))
+		c.visibility_range_end = r + RANGE_MARGIN; c.visibility_range_end_margin = RANGE_MARGIN
+		_far_sprite(mi, r)
+		return true
+	var near := float(info.get("near", NEAR_DEFAULT))
+	c.visibility_range_end = near + RANGE_MARGIN; c.visibility_range_end_margin = RANGE_MARGIN
+	if _card == null: _card = QuadMesh.new(); _card.size = Vector2.ONE
+	var f := MeshInstance3D.new(); f.name = "modern_far"; f.mesh = _card; f.material_override = card
+	mi.add_child(f)
+	f.global_transform = Transform3D(Basis.from_scale(Vector3.ONE * s), foot)
+	var reach := IMPOSTOR_K * maxf(box.size.x, maxf(box.size.z, box.end.y)) * s
+	f.custom_aabb = AABB(Vector3(-reach, -reach, -reach) / s, Vector3.ONE * 2.0 * reach / s)   # it turns: any side
+	f.visibility_range_begin = near; f.visibility_range_begin_margin = RANGE_MARGIN
+	_far_sprite(mi, 1.0e6)                             # the game's sprite: never (the card is the far picture)
 	return true
+
+## The card material of model `name` (null without a baked picture <model file>_impostor.png beside the model).
+## The picture is read here (alpha edges filled, mipmaps) and covers IMPOSTOR_K × the model's biggest extent.
+func impostor(name: String, box: AABB, info: Dictionary) -> ShaderMaterial:
+	if _impostor.has(name): return _impostor[name]
+	var m: ShaderMaterial = null
+	var path := "%s/%s" % [ModernMaterial.ASSET_DIR, str(info.get("file", "")).get_basename() + "_impostor.png"]
+	if FileAccess.file_exists(path):
+		var img := Image.load_from_file(ProjectSettings.globalize_path(path))
+		if img != null and not img.is_empty():
+			img.fix_alpha_edges(); img.generate_mipmaps()
+			var sh := Shader.new(); sh.code = IMPOSTOR_SHADER
+			m = ShaderMaterial.new(); m.shader = sh
+			m.set_shader_parameter("tex", ImageTexture.create_from_image(img))
+			m.set_shader_parameter("size", IMPOSTOR_K * maxf(box.size.x, maxf(box.size.z, box.end.y)))
+			m.set_shader_parameter("alpha_far", ALPHA_FAR)
+	_impostor[name] = m
+	return m
 
 ## The sprite `mi` (and its sun-facing shadow copy) is drawn only beyond `r` m: the far level of detail of its 3D
 ## replacement. Marked for CarLights.update_prop_shadows (no lamp-facing sprite copy: the replacement casts itself).
@@ -168,16 +224,31 @@ func _built_prop(mi: MeshInstance3D, bm: BaseMaterial3D, kind: String, par: Dict
 	if q.is_empty(): return false
 	var origin: Vector3 = q[0]; var pu: Vector3 = q[1]; var pv: Vector3 = q[2]
 	var w := pu.length(); var h := pv.length()
-	var key := "%s %s %.1f %.1f %s" % [kind, bm.resource_name, w, h, lamps_on]
+	# A sign faces the traffic it is for: the plate's front is turned against the road's direction at the prop's node
+	# (towards the drivers), or with it where the sprite shows a sign from behind ("back_view": a sign for the other
+	# direction). The sprite is a two-sided picture, so drivers on its far side saw it mirrored, and the game's
+	# placement counts on that (a curve arrow, a chevron pointing the right way): a turned sign gets the mirrored graphic.
+	var xa := pu / w; var ya := -pv / h
+	var turn := kind == "sign" and (xa.cross(ya).dot(_road_dir) > 0.0) != bool(par.get("back_view", false))
+	var key := "%s %s %.1f %.1f %s %s %s" % [kind, bm.resource_name, w, h, lamps_on, not _art.is_empty(), turn]
 	if not _built.has(key):
 		match kind:
-			"lamp": _built[key] = build_lamp(bm.albedo_texture, w, h, par, lamps_on)
+			"sign":
+				var face: Dictionary = art_of(str(par.get("face", bm.resource_name)), bm.albedo_texture, [])
+				if face.is_empty(): return false
+				_built[key] = build_sign(w, h, face, str(par.sign) == "rect", art_of(bm.resource_name, bm.albedo_texture, []).get("box", face.box),
+					turn and not par.get("back_view", false))
+			"lamp": _built[key] = build_lamp(bm.albedo_texture, w, h, par, lamps_on, art_of(bm.resource_name, bm.albedo_texture, par.get("banner", [])))
 			"pole": _built[key] = build_pole(bm.albedo_texture, w, h, par)
 			_: _built[key] = build_parasol(w, h, par)
 	var c := MeshInstance3D.new(); c.name = "modern_prop"; c.mesh = _built[key]
 	mi.add_child(c)
 	var x := pu / w; var y := -pv / h
 	c.global_transform = Transform3D(Basis(x, y, x.cross(y)), origin + pv)
+	if turn:                                                # about its post
+		var bx: Array = art_of(bm.resource_name, bm.albedo_texture, []).get("box", [0.0, 0.0, 1.0, 1.0])
+		var cx := (float(bx[0]) + float(bx[2])) * 0.5 * w
+		c.global_transform = c.global_transform * Transform3D(Basis(Vector3.UP, PI), Vector3(2.0 * cx, 0, 0))
 	c.layers = 1 | CarLights.HEAD_SHADOW_LAYER
 	var r := float(e.get("range", RANGE_DEFAULT))
 	c.visibility_range_end = r + RANGE_MARGIN; c.visibility_range_end_margin = RANGE_MARGIN
@@ -232,11 +303,132 @@ static func _picture_quad(st: SurfaceTool, w: float, h: float, box: Array, z: fl
 	for uv: Vector2 in c:
 		st.set_color(Color.WHITE); st.set_normal(Vector3(0, 0, 1)); st.set_uv(uv); st.add_vertex(Vector3(uv.x * w, (1.0 - uv.y) * h, z))
 
+## The surfaces as one mesh. Every triangle is wound so that its front (Godot: clockwise) is the side its vertex
+## normals point to: the materials are two-sided, and Godot turns the normal on back faces.
 static func _commit(parts: Array) -> ArrayMesh:
 	var mesh := ArrayMesh.new()
 	for p: Array in parts:
-		(p[0] as SurfaceTool).set_material(p[1]); (p[0] as SurfaceTool).commit(mesh)
+		var arr := (p[0] as SurfaceTool).commit_to_arrays()
+		var v: PackedVector3Array = arr[Mesh.ARRAY_VERTEX]; var n: PackedVector3Array = arr[Mesh.ARRAY_NORMAL]
+		var uv: PackedVector2Array = arr[Mesh.ARRAY_TEX_UV]; var col: PackedColorArray = arr[Mesh.ARRAY_COLOR]
+		for i in range(0, v.size() - 2, 3):
+			if (v[i + 2] - v[i]).cross(v[i + 1] - v[i]).dot(n[i] + n[i + 1] + n[i + 2]) >= 0.0: continue
+			var a := v[i + 1]; v[i + 1] = v[i + 2]; v[i + 2] = a
+			var b := n[i + 1]; n[i + 1] = n[i + 2]; n[i + 2] = b
+			if uv.size() == v.size(): var c := uv[i + 1]; uv[i + 1] = uv[i + 2]; uv[i + 2] = c
+			if col.size() == v.size(): var d := col[i + 1]; col[i + 1] = col[i + 2]; col[i + 2] = d
+		arr[Mesh.ARRAY_VERTEX] = v; arr[Mesh.ARRAY_NORMAL] = n
+		if uv.size() == v.size(): arr[Mesh.ARRAY_TEX_UV] = uv
+		if col.size() == v.size(): arr[Mesh.ARRAY_COLOR] = col
+		arr[Mesh.ARRAY_INDEX] = null
+		mesh.add_surface_from_arrays(Mesh.PRIMITIVE_TRIANGLES, arr)
+		mesh.surface_set_material(mesh.get_surface_count() - 1, p[1])
 	return mesh
+
+## The artwork of sprite material `name`: {"tex", "box" (uv box of the artwork in the SPRITE's picture), "own"
+## (true: tex is the cut-out artwork itself, upscaled; false: tex is the whole sprite texture)}. `box`: the uv box
+## when no upscaled artwork exists ([]: a sign, its board is looked for in the picture, sign_box).
+func art_of(name: String, tex: Texture2D, box: Array) -> Dictionary:
+	if _art.has(name): return {"tex": _art[name].tex, "box": _art[name].box, "own": true}
+	if box.is_empty(): box = sign_box(tex)
+	if box.is_empty(): return {}
+	return {"tex": tex, "box": box, "own": false}
+
+## uv of a point of the sprite's picture (u, v) in artwork `art`.
+static func _art_uv(art: Dictionary, u: float, v: float) -> Vector2:
+	if not art.own: return Vector2(u, v)
+	var b: Array = art.box
+	return Vector2((u - float(b[0])) / (float(b[2]) - float(b[0])), (v - float(b[1])) / (float(b[3]) - float(b[1])))
+
+## A material showing artwork (opaque: the object's own outline cuts it).
+static func _art_mat(tex: Texture2D, rough: float) -> StandardMaterial3D:
+	var m := StandardMaterial3D.new(); m.albedo_texture = tex; m.roughness = rough; m.metallic_specular = 0.4
+	m.cull_mode = BaseMaterial3D.CULL_DISABLED
+	m.texture_filter = BaseMaterial3D.TEXTURE_FILTER_LINEAR_WITH_MIPMAPS_ANISOTROPIC
+	return m
+
+## Road sign in the sprite's frame: a plate SIGN_THICK thick with the outline of the picture's board (`box`, uv;
+## a diamond standing on its corner or a rectangle, corners rounded), the graphic `face` on its front (+z, the side
+## the picture reads from; `mirror`: the graphic mirrored), a bare metal back with two bracket rails, and a round post behind it held by two clamps.
+const SIGN_THICK := 0.006
+const SIGN_POST_R := 0.035
+static func build_sign(w: float, h: float, face: Dictionary, rect: bool, box: Array, mirror := false) -> ArrayMesh:
+	var x0 := float(box[0]) * w; var x1 := float(box[2]) * w
+	var y1 := (1.0 - float(box[1])) * h; var y0 := (1.0 - float(box[3])) * h
+	var cx := (x0 + x1) * 0.5; var cy := (y0 + y1) * 0.5
+	var corners := PackedVector2Array([Vector2(cx, y1), Vector2(x1, cy), Vector2(cx, y0), Vector2(x0, cy)])
+	if rect: corners = PackedVector2Array([Vector2(x0, y1), Vector2(x1, y1), Vector2(x1, y0), Vector2(x0, y0)])
+	var rr := 0.035 if rect else 0.06
+	var outline := PackedVector2Array()
+	for i in 4:                                            # every corner rounded (a quadratic arc of 5 points)
+		var p := corners[i]; var a := corners[(i + 3) % 4]; var b := corners[(i + 1) % 4]
+		var pa := p + (a - p).normalized() * rr; var pb := p + (b - p).normalized() * rr
+		for k in 5:
+			var t := k / 4.0
+			outline.append(pa.lerp(p, t).lerp(p.lerp(pb, t), t))
+	var fb: Array = face.box                               # the graphic maps over the board's box, whatever picture it is from
+	var fuv := func(q: Vector2) -> Vector2:
+		var u := (q.x - x0) / (x1 - x0); var v := (y1 - q.y) / (y1 - y0)
+		if mirror: u = 1.0 - u
+		return Vector2(u, v) if face.own else Vector2(lerpf(fb[0], fb[2], u), lerpf(fb[1], fb[3], v))
+	var front := SurfaceTool.new(); front.begin(Mesh.PRIMITIVE_TRIANGLES)
+	var metal := SurfaceTool.new(); metal.begin(Mesh.PRIMITIVE_TRIANGLES)
+	var t := SIGN_THICK * 0.5
+	var n := outline.size()
+	var c2 := Vector2(cx, cy)
+	for i in n:
+		var a := outline[i]; var b := outline[(i + 1) % n]
+		for q: Vector2 in [c2, a, b]:
+			front.set_normal(Vector3(0, 0, 1)); front.set_uv(fuv.call(q)); front.set_color(Color.WHITE); front.add_vertex(Vector3(q.x, q.y, t))
+		for q: Vector2 in [c2, a, b]:
+			metal.set_normal(Vector3(0, 0, -1)); metal.set_uv(Vector2.ZERO); metal.set_color(METAL); metal.add_vertex(Vector3(q.x, q.y, -t))
+		var en := Vector3(b.y - a.y, a.x - b.x, 0).normalized()
+		if en.dot(Vector3(a.x - cx, a.y - cy, 0)) < 0.0: en = -en
+		for q: Array in [[a, t], [b, t], [b, -t], [a, t], [b, -t], [a, -t]]:                  # the rim
+			metal.set_normal(en); metal.set_uv(Vector2.ZERO); metal.set_color(METAL.lightened(0.15)); metal.add_vertex(Vector3((q[0] as Vector2).x, (q[0] as Vector2).y, q[1]))
+	# back: two bracket rails, the post behind them, a clamp around the post at each rail, a cap
+	var pr := SIGN_POST_R
+	var pz := -(t + 0.03 + pr)
+	var bh := y1 - y0
+	for ry: float in [cy + bh * 0.2, cy - bh * 0.2]:
+		var half := (x1 - x0) * (0.3 if not rect else 0.42)
+		_box(metal, Vector3(cx - half, ry - 0.02, -t - 0.03), Vector3(cx + half, ry + 0.02, -t), METAL.darkened(0.12))
+		_box(metal, Vector3(cx - pr - 0.012, ry - 0.03, pz - pr - 0.012), Vector3(cx + pr + 0.012, ry + 0.03, -t - 0.03), METAL.darkened(0.25))
+	_tube(metal, Vector3(cx, 0, pz), Vector3(cx, cy + bh * 0.33, pz), pr, pr, METAL, 12)
+	_box(metal, Vector3(cx - pr, cy + bh * 0.33 - 0.002, pz - pr), Vector3(cx + pr, cy + bh * 0.33 + 0.012, pz + pr), METAL.darkened(0.2))
+	return _commit([[front, _art_mat(face.tex, 0.5)], [metal, _paint_mat(0.4)]])
+
+## uv box [u0, v0, u1, v1] of a sign picture's board: everything above its post, the post being the rows whose opaque
+## run is narrow (at most a fifth of the widest row), above an optional wider foot (as build_assets.py
+## sign_board_box). [] if the picture has no such post, or no pixels can be read (headless).
+func sign_box(tex: Texture2D) -> Array:
+	if _sign.has(tex): return _sign[tex]
+	var out := []
+	var img := tex.get_image()
+	if img != null and not img.is_empty():
+		if img.is_compressed(): img = img.duplicate(); img.decompress()
+		var w := img.get_width(); var h := img.get_height()
+		var x0 := PackedInt32Array(); var x1 := PackedInt32Array(); var widest := 0
+		for y in h:
+			var a := -1; var b := -1
+			for x in w:
+				if img.get_pixel(x, y).a > 0.5:
+					if a < 0: a = x
+					b = x
+			x0.append(a); x1.append(b); widest = maxi(widest, b - a + 1 if a >= 0 else 0)
+		var narrow := maxi(widest / 5, 2)
+		var bottom := h - 1
+		while bottom >= 0 and (x0[bottom] < 0 or x1[bottom] - x0[bottom] + 1 > narrow): bottom -= 1
+		var top := bottom
+		while top >= 0 and x0[top] >= 0 and x1[top] - x0[top] + 1 <= narrow: top -= 1
+		if bottom - top >= 4 and top > 2 and widest >= 8:
+			var bx0 := w; var bx1 := 0; var by0 := top
+			for y in range(top + 1):
+				if x0[y] < 0: continue
+				bx0 = mini(bx0, x0[y]); bx1 = maxi(bx1, x1[y] + 1); by0 = mini(by0, y)
+			out = [float(bx0) / w, float(by0) / h, float(bx1) / w, float(top + 1) / h]
+	_sign[tex] = out
+	return out
 
 static func _col(a: Array) -> Color:
 	return Color(a[0], a[1], a[2])
@@ -244,7 +436,7 @@ static func _col(a: Array) -> Color:
 ## Street lamp: `pole_u` = the pole's place in the picture, `arm_v` = the arm's row, `head` = uv box of the lamp
 ## head, `lens` = uv of the lens (lights/street_<T>.json "uv": the light stands there, so the head must too),
 ## `banner` = uv box of the banner, kept as the picture. The lens glows when the track's street lamps burn.
-static func build_lamp(tex: Texture2D, w: float, h: float, par: Dictionary, lamps_on: bool) -> ArrayMesh:
+static func build_lamp(tex: Texture2D, w: float, h: float, par: Dictionary, lamps_on: bool, art: Dictionary = {}) -> ArrayMesh:
 	var steel := _col(par.get("color", [0.45, 0.45, 0.47]))
 	var st := SurfaceTool.new(); st.begin(Mesh.PRIMITIVE_TRIANGLES)
 	var px := float(par.pole_u) * w; var ay := (1.0 - float(par.arm_v)) * h
@@ -266,10 +458,34 @@ static func build_lamp(tex: Texture2D, w: float, h: float, par: Dictionary, lamp
 	var lc := Vector3(float(lu[0]) * w, (1.0 - float(lu[1])) * h, 0)
 	_box(lens, lc - Vector3(0.38, 0.07, 0.15), lc + Vector3(0.38, 0.03, 0.15), _col(par.get("lens_color", [1.0, 0.84, 0.3])))
 	var parts := [[st, _paint_mat(0.45)], [lens, _paint_mat(0.3, _col(par.get("lens_color", [1.0, 0.84, 0.3])) if lamps_on else Color(0, 0, 0))]]
-	if par.has("banner"):
+	if par.has("banner") and not art.is_empty():
+		# two banners of cloth, one on each side of the pole, each hung between an upper and a lower bracket arm and
+		# bellied a little by the wind; the game's banner artwork on them (both faces)
+		var bn: Array = par.banner
 		var b := SurfaceTool.new(); b.begin(Mesh.PRIMITIVE_TRIANGLES)
-		_picture_quad(b, w, h, par.banner, r + 0.02)
-		parts.append([b, _picture_mat(tex)])
+		var yt := (1.0 - float(bn[1])) * h - 0.04; var yb := (1.0 - float(bn[3])) * h + 0.04
+		var gap := (r + 0.05) / w
+		for arm_y: float in [yt, yb]:
+			_tube(st, Vector3(float(bn[0]) * w, arm_y, 0), Vector3(float(bn[2]) * w, arm_y, 0), 0.018, 0.018, steel, 6)
+		for side: Array in [[float(bn[0]) + 0.01, float(par.pole_u) - gap, 1.0], [float(par.pole_u) + gap, float(bn[2]) - 0.01, -1.0]]:
+			var rows := 8; var cols := 3
+			var grid := []
+			for j in rows + 1:
+				for i in cols + 1:
+					var tu := float(i) / cols; var tv := float(j) / rows
+					var u := lerpf(side[0], side[1], tu)
+					var y := lerpf(yt - 0.02, yb + 0.02, tv)
+					var free := tu if side[2] > 0.0 else 1.0 - tu            # 0 at the outer edge ... 1 at the pole
+					var z := 0.07 * sin(PI * tv) * (0.45 + 0.55 * sin(PI * free)) + 0.012 * sin(tv * 9.0 + tu * 3.0)
+					grid.append([Vector3(u * w, y, z), _art_uv(art, u, 1.0 - y / h)])
+			for j in rows:
+				for i in cols:
+					var q := [grid[j * (cols + 1) + i], grid[j * (cols + 1) + i + 1], grid[(j + 1) * (cols + 1) + i + 1], grid[(j + 1) * (cols + 1) + i]]
+					var nrm := ((q[1][0] as Vector3) - (q[0][0] as Vector3)).cross((q[3][0] as Vector3) - (q[0][0] as Vector3)).normalized()
+					if nrm.z < 0.0: nrm = -nrm
+					for k: int in [0, 1, 2, 0, 2, 3]:
+						b.set_color(Color.WHITE); b.set_normal(nrm); b.set_uv(q[k][1]); b.add_vertex(q[k][0])
+		parts.append([b, _art_mat(art.tex, 0.85) if art.own else _picture_mat(tex)])
 	return _commit(parts)
 
 ## Pole: a round post carrying the picture's own column `u` (u0, u1) as its bark, radius from that width; `board`
@@ -307,70 +523,3 @@ static func build_parasol(w: float, h: float, par: Dictionary) -> ArrayMesh:
 			st.set_color(_col(cols[i])); st.set_normal(nrm); st.set_uv(Vector2.ZERO); st.add_vertex(p)
 		_tube(st, hub + axis * 0.03, (p0 + axis * 0.0), 0.006, 0.006, Color(0.8, 0.8, 0.8), 3)     # a rib
 	return _commit([[st, _paint_mat(0.75)]])
-
-## Board and post of a sign picture: the post = the bottom rows whose opaque run is narrow (at most a fifth of the
-## widest row) up to the first wide row; the board = everything above. {} if the picture has no such post.
-func sign_parts(tex: Texture2D) -> Dictionary:
-	if _sign.has(tex): return _sign[tex]
-	var out := {}
-	var img := tex.get_image()
-	if img != null and not img.is_empty():
-		if img.is_compressed(): img = img.duplicate(); img.decompress()
-		var w := img.get_width(); var h := img.get_height()
-		var x0 := PackedInt32Array(); var x1 := PackedInt32Array(); var widest := 0
-		for y in h:
-			var a := -1; var b := -1
-			for x in w:
-				if img.get_pixel(x, y).a > 0.5:
-					if a < 0: a = x
-					b = x
-			x0.append(a); x1.append(b); widest = maxi(widest, b - a + 1 if a >= 0 else 0)
-		var bottom := h - 1
-		while bottom >= 0 and x0[bottom] < 0: bottom -= 1
-		var top := bottom
-		while top >= 0 and x0[top] >= 0 and x1[top] - x0[top] + 1 <= maxi(widest / 5, 2): top -= 1
-		if bottom - top >= 4 and top > 2 and widest >= 8:
-			var px0 := w; var px1 := 0
-			for y in range(top + 1, bottom + 1): px0 = mini(px0, x0[y]); px1 = maxi(px1, x1[y] + 1)
-			out = {"box": Vector4(0.0, 0.0, 1.0, float(top + 1) / h),
-				"post": Vector4(float(px0) / w, float(px1) / w, float(top + 1) / h, float(bottom + 1) / h)}
-	_sign[tex] = out
-	return out
-
-func _sign_3d(mi: MeshInstance3D, bm: BaseMaterial3D) -> bool:
-	var parts := sign_parts(bm.albedo_texture)
-	var q := quad_frame(mi)
-	if parts.is_empty() or q.is_empty(): return false
-	if _sign_shader == null:
-		_sign_shader = Shader.new(); _sign_shader.code = SIGN_SHADER
-		_post_mat = StandardMaterial3D.new(); _post_mat.albedo_color = POST_COLOR
-		_post_mat.roughness = 0.45; _post_mat.metallic = 0.0; _post_mat.metallic_specular = 0.6
-	var key := "modern_sign"
-	if not bm.has_meta(key):
-		var sm := ShaderMaterial.new(); sm.shader = _sign_shader; sm.resource_name = bm.resource_name
-		sm.set_shader_parameter("albedo_tex", bm.albedo_texture); sm.set_shader_parameter("box", parts.box)
-		sm.set_shader_parameter("back_col", POST_COLOR)
-		bm.set_meta(key, sm)
-	mi.set_surface_override_material(0, bm.get_meta(key))
-	# the post: a round tube where the picture has it, from the ground up into the board (it ends behind the plate)
-	var origin: Vector3 = q[0]; var pu: Vector3 = q[1]; var pv: Vector3 = q[2]
-	var p: Vector4 = parts.post
-	var radius := maxf((p.y - p.x) * pu.length() * 0.5, 0.025)
-	var foot := origin + pu * (p.x + p.y) * 0.5 + pv * p.w
-	var top := origin + pu * (p.x + p.y) * 0.5 + pv * maxf(p.z - 0.25 * (p.w - p.z), p.z * 0.5)
-	var normal := pu.cross(pv).normalized()
-	var cyl := CylinderMesh.new(); cyl.top_radius = radius; cyl.bottom_radius = radius
-	cyl.height = foot.distance_to(top); cyl.radial_segments = POST_SIDES; cyl.rings = 1
-	var c := MeshInstance3D.new(); c.name = "modern_post"; c.mesh = cyl; c.material_override = _post_mat
-	c.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF      # the sprite's shadow copy has the post already
-	mi.add_child(c)
-	var up := (top - foot).normalized()
-	var side := up.cross(normal).normalized()
-	# just behind the plate (seen from the picture's readable side the plate hides the post's top)
-	c.global_transform = Transform3D(Basis(side, up, side.cross(up)), (foot + top) * 0.5 - normal * (radius + 0.01) * _front_sign(pu, pv))
-	c.visibility_range_end = RANGE_DEFAULT
-	return true
-
-## +1 if the picture reads right seen against pu × pv, else -1 (uv right-handed on the quad: u right, v down).
-static func _front_sign(_pu: Vector3, _pv: Vector3) -> float:
-	return 1.0

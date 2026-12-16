@@ -34,7 +34,7 @@ func snapshot() -> Dictionary:
 		for c in n.get_children(): stack.append(c)
 		var mi := n as MeshInstance3D
 		if mi == null or mi.mesh == null or str(mi.name).begins_with("@"): continue    # (generated helpers: debug lines)
-		if str(mi.name) in ["modern_prop", "modern_post", "modern_ocean"]: continue      # ModernProps' / ModernOcean's added drawing
+		if str(mi.name) in ["modern_prop", "modern_far", "modern_ocean"]: continue      # ModernProps' / ModernOcean's added drawing
 		for s in mi.mesh.get_surface_count():
 			var m := mi.mesh.surface_get_material(s)
 			names.append("%s/%d=%s" % [mi.name, s, m.resource_name if m != null else ""])
@@ -77,7 +77,7 @@ func _process(_d: float) -> bool:
 		print("  props as models ", mp.models, ", built ", mp.built, ", as 3D signs ", mp.signs, " (off: ", off.props, "); ocean ", oc.active, " (off: ", off.ocean, ")")
 		ok = ok and oc.active and not bool(off.ocean) and mp.built > 0
 		ok = ok and bool(off.none) and modern.active and not modern.mats.is_empty() and named
-		# (headless Godot hands out no texture pixels, so the signs' board / post cannot be found there: 0 signs)
+
 		ok = ok and int(off.props) == 0 and mp.models > 0 and (mp.signs > 0 or DisplayServer.get_name() == "headless")
 		print("PASS" if ok else "FAIL")
 		return true
