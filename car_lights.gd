@@ -40,7 +40,8 @@
 ## Other cars (the AI opponent: opponent.gd owns its own CarLights, same statics, its own Auto state): their beams cast
 ## shadows only while the lamps are near the camera (shadow_lod: OTHER_SHADOW_DIST, faded over OTHER_SHADOW_FADE), and
 ## they get no lamp-facing prop copies (the player's copies, turned to the player's lamps, cast into theirs too); their
-## fog cones fade out with the camera distance (beam_fog_lod: BEAM_LOD), their glare stays at any distance.
+## fog cones fade out with the camera distance (beam_fog_lod: BEAM_LOD; the road traffic's: TrafficLights.LIGHT_DIST),
+## their glare stays at any distance.
 class_name CarLights
 extends Node3D
 
@@ -152,7 +153,7 @@ const GLARE_OCC_REL := 0.005
 ## No depth test: × the share of the ray's lit chord (its stretch inside the cone) that lies in front of the scene's
 ## depth, softened over at least BEAM_SOFT m, so the road, walls and cars cut it softly while the car's own body right
 ## behind the lens leaves the start alone (a fade by the hull's depth faded the first metre away: a gap at the lamp).
-## Other cars' cones fade out between BEAM_LOD.x and .y m from the camera.
+## The opponents' cones fade out between BEAM_LOD.x and .y m from the camera.
 const BEAM_LEN := 16.0
 const BEAM_R0 := 0.1
 const BEAM_R1 := 2.6

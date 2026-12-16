@@ -809,8 +809,8 @@ away and the beam began some way in front of the lamp (the owner's check of the 
 
 `haze` = `CarLights.haze`, set by `main._car_lights` every frame from `SceneLight.haze_now` (the density the depth fog
 has at the camera's place: the track haze with its `fog_zones`, × "Haze"; 0 on the test ground), one value for every
-car. Other cars' cones fade out between `BEAM_LOD` 60 and 90 m from the camera (`beam_fog_lod`, called by
-`Opponent.step_lights`; `cone_lod`), where they are a few pixels. The cones stay in the views from the seat (the
+car. The opponents' cones fade out between `BEAM_LOD` 60 and 90 m from the camera (`beam_fog_lod`, called by
+`Opponent.step_lights`; `cone_lod`), where they are a few pixels; the traffic's have their own distance (below). The cones stay in the views from the seat (the
 camera is behind the lamps: the from-behind phase and the near fade keep them a faint hint). The volumetric fog's
 scattering of the spots (`HEAD_VOL_FOG` 0.15, TR3 only) is unchanged and adds to it there.
 
@@ -860,9 +860,11 @@ headlights, tail / brake / third brake lights, indicators, hazard lights and hea
 - *Glare* (every drawn car): the headlights' `GLARE_SHADER` quads with one shared material, the level as its instance
   uniform `amp` (1 for the racers); a smaller amber quad per lit indicator lamp (`IND_GLARE` ...), front and rear.
 - *Light on the road* from two pools: `BEAM_CARS` (20; 6 until 2026-12-15) pairs of the headlight spots (same pattern, range and strength; the
-  pattern shared per 10 cm of lamp height) with their fog cones, and `REAR_CARS` (8) of the red rear spots. They go to
+  pattern shared per 10 cm of lamp height) with their fog cones, and `REAR_CARS` (20; 8 until 2026-12-15) of the red rear spots. They go to
   the cars nearest to the camera (the beams: the place 20 m ahead of the car; places behind the camera count ×
-  `BEHIND_K`), faded over `SLOT_FADE` when a car gets or loses one and out by `BEAM_DIST` / `REAR_DIST`. Beam shadows:
+  `BEHIND_K`), faded over `SLOT_FADE` when a car gets or loses one. Beams, cones and red lights fade out together between
+  `LIGHT_DIST` 200 and 300 m from the camera (until 2026-12-15: beams 130 ... 160, cones 60 ... 90, red lights 60 ... 80 m:
+  the owner saw the lights of a car ahead switch on and off at about 100 m). Beam shadows:
   the `SHADOW_CARS` (2) nearest of them within `OTHER_SHADOW_DIST`. The beams leave cars out (`light_cull_mask` without
   `CAR_LAYER`): in a queue every car's beams stand a few metres behind the next one's tail and blew out its paint and
   lamps; cars still cast shadows into them.
@@ -879,6 +881,12 @@ headlights, tail / brake / third brake lights, indicators, hazard lights and hea
   `--notrafficlights`): 6 + 6 cars per km: GPU 0.91 -> 1.08 ms, whole frame 3.7 -> 4.1 ms; 20 + 20 per km (94 cars
   drawn): GPU 0.93 -> 1.16 ms, frame 5.2 -> 6.1 ms (with 6 beam cars). 20 beam cars against 6 (2026-12-15, same spot):
   6 + 6 per km: GPU 0.95 -> 0.95 ms, frame 4.0 -> 4.0 ms; 20 + 20: GPU 1.17 -> 1.22 ms, frame 6.2 -> 6.4 ms.
+  `LIGHT_DIST` and 20 rear cars (2026-12-15, same spot, seed 5, two runs each; at the end lit: beam pairs / rear lights):
+
+  | | old distances, 8 rear | 200 ... 300 m (built) | 250 ... 400 m |
+  |---|---|---|---|
+  | 6 + 6 per km | frame 3.94 ms, GPU 1.03 ms (4 / 1) | 3.92, 1.02 (5 / 6) | 4.64 and 3.97, 1.02 (8 / 8) |
+  | 20 + 20 per km | frame 5.74 ms, GPU 1.20 ms (9 / 5) | 6.11, 1.22 (16 / 16) | 6.40, 1.23 (20 / 20) |
 - *Shadow atlas:* 2 × 2 more cells at most (a few more for `SLOT_FADE` while they change cars): about 52 of 88 in the
   worst case above.
 
@@ -1214,7 +1222,7 @@ Values per track: section 3.3.
 | Fog cone shape | `BEAM_LEN`, `BEAM_R0`, `BEAM_R1`, `BEAM_TILT_DEG`, `BEAM_FALL`, `BEAM_SEGMENTS` | 16 m, 0.1 m, 2.6 m (was 1.3), 5° (was 2°), 8, 16 | - | the visible shaft: length, radius at the lens / end, aim down, fall along it | the road pattern (40° spread) is separate | constant | screenshot (`--cam=4 --pan=110`) |
 | Fog cone energy | `BEAM_FOG`, `BEAM_FOG_REF`, `BEAM_FOG_POW` | 0.4, 0.004 /m, 1.5 | - | energy at full fog saturation; fog_sat = 1 - exp(-(haze / REF)^POW) | track haze 0.0006: 0.06, TR4 0.39, CL3 forest 0.56, TR3 valley 0.98 | constant | `verify/car_lights.gd` section 3c (grows with haze) |
 | Fog cone view | `BEAM_BACK`, `BEAM_NEAR`, `BEAM_SOFT` | 0.08, (2, 8) m, 0.6 m | - | seen from behind × BACK (chase view: no wall of mist); fade near the camera; the scene cuts the lit chord softly over at least BEAM_SOFT | - | constant | screenshot (chase view TR3 valley) |
-| Other cars' fog cones | `BEAM_LOD` (`CarLights.beam_fog_lod`, called by `Opponent.step_lights`) | (60, 90) m | - | an opponent's cones fade out between these camera distances | the glare has no LOD | constant | - |
+| Other cars' fog cones | `BEAM_LOD` (`CarLights.beam_fog_lod`, called by `Opponent.step_lights`) | (60, 90) m | - | an opponent's cones fade out between these camera distances | the glare has no LOD; the traffic's cones: `TrafficLights.LIGHT_DIST` | constant | - |
 | Glare layer | `GLARE_LAYER` (1 << 15, render layer 16) | - | - | glare and cones; skipped by the cockpit light probe (`PROBE_LAYERS` \| 1) and the car's "Reflect scenery" probe | the main camera and the mirror see it | constant | - |
 | "Headlight range" | `CarLights.head_range`, `HEAD_RANGE` / `_MIN` / `_MAX` | 65 m (the owner, 2026-12-11, was 60) | 30 ... 120 m (step 5) | `spot_range` (the pattern's falloff end) and the reach of the prop shadow copies | prop copies only within 20 nodes (90 ... 156 m) | panel, `--headlightrange=<m>` | label |
 | "Tail light glow" | `CarLights.tail_strength` | 1.7 (the owner, 2026-12-11; 2.0 from 2026-12-09, was 1.0) | 0 ... 2 | × `TAIL_GLOW` and `REAR_TAIL` | only while the lights are on | panel, `--tailglow=<k>` | `verify/car_lights.gd` section 3 |
@@ -1235,8 +1243,8 @@ Values per track: section 3.3.
 | Fade | `FADE_TIME` | 0.12 s | > 0 | on / off and brake fades | - | constant | `verify/car_lights.gd` section 3 |
 | Third brake lights | `lights/cars.json` `"brake_only"` (per car: texture, texel rect) | DVIPER, ANSX, MRX7, TSUPRA | - | 254 components inside a rect glow only when braking (1.8) | `car_mesh.gd` `brake_mask`, `LAMP_GLSL` tail_only | edit the file by hand (`--write` keeps it) | `verify/car_lights.gd` section 3b |
 | Lamp positions | `lights/cars.json` | measured (1.8) | - | where beams, lens glow and the rear light sit | overrides with a note per car | `verify/car_lights.gd -- --write` | `verify/car_lights.gd` section 1 |
-| Traffic: lights on the road | `TrafficLights.BEAM_CARS`, `SHADOW_CARS`, `REAR_CARS` | 20, 2, 8 cars | 0 = none | how many of the nearest traffic cars get headlight beams, shadows in them, the red rear light | cost: 2 spots per beam car, 2 spot shadow maps per shadow car; atlas budget 1.8 | constant | `--fxbench`, F3 text |
-| Traffic: choice and fade | `BEAM_DIST`, `REAR_DIST`, `BEAM_REACH`, `BEHIND_K`, `KEEP_K`, `SLOT_FADE` | (130, 160) m, (60, 80) m, 20 m, 2, 0.8, 0.4 s | - | where the beams / rear lights fade out, the place that counts for "nearest", cars behind the camera, hysteresis, fade on a change of car | too short a `SLOT_FADE`: lights pop on passing cars | constant | drive, T variant |
+| Traffic: lights on the road | `TrafficLights.BEAM_CARS`, `SHADOW_CARS`, `REAR_CARS` | 20, 2, 20 cars | 0 = none | how many of the nearest traffic cars get headlight beams, shadows in them, the red rear light | cost: 2 spots per beam car, 2 spot shadow maps per shadow car; atlas budget 1.8 | constant | `--fxbench`, F3 text |
+| Traffic: choice and fade | `LIGHT_DIST`, `BEAM_REACH`, `BEHIND_K`, `KEEP_K`, `SLOT_FADE` | (200, 300) m, 20 m, 2, 0.8, 0.4 s | - | where beams, fog cones and rear lights fade out, the place that counts for "nearest", cars behind the camera, hysteresis, fade on a change of car | too short a `SLOT_FADE`: lights pop on passing cars | constant | drive, T variant |
 | Traffic: beam patterns | `PROFILE_STEP` | 0.1 m | - | lamp heights share a pattern in these steps | built at a model's first car | constant | - |
 | Traffic: blink | `BLINK_HZ`, `BLINK_SPREAD`, `BLINK_DUTY`, `BLINK_FADE` | 1.5 Hz, ± 8 %, 0.5, 0.07 s | 1 ... 2 Hz (law) | indicators and hazard lights | - | constant | `verify/traffic.gd` 6c |
 | Traffic: brake hold | `BRAKE_HOLD` | 0.25 s | ≥ 0 | brake lamps stay on after the brake (no flicker) | - | constant | `verify/traffic.gd` 6c |

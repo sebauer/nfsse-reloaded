@@ -20,9 +20,8 @@ extends Node3D
 
 const BEAM_CARS := 20              # cars with real headlight beams at once (2 spots each); 0 = none: lamps and glare only
 const SHADOW_CARS := 2             # ... of them with shadows in their beams (2 spot shadow maps each)
-const REAR_CARS := 8               # cars with the red tail / brake light on the road at once (1 small spot each)
-const BEAM_DIST := Vector2(130.0, 160.0)   # m from the camera: the beams fade out between these
-const REAR_DIST := Vector2(60.0, 80.0)     # ... and the red road lights
+const REAR_CARS := 20              # cars with the red tail / brake light on the road at once (1 small spot each)
+const LIGHT_DIST := Vector2(200.0, 300.0)  # m from the camera: beams, their fog cones and red road lights fade out between these
 const BEAM_REACH := 20.0           # m ahead of the car: the place a beam lights, its distance to the camera picks the cars
 const BEHIND_K := 2.0              # cars (lit places) behind the camera count this much farther away
 const KEEP_K := 0.8                # a car that has a light counts as this much nearer (no swapping to and fro)
@@ -168,10 +167,10 @@ func step(dt: float, cars: Array, road: TrackRoad, dark: bool, scene_head: float
 		var xf := c.node.global_transform
 		if c.lamp_head > 0.0:
 			var d := _dist(xf.origin + xf.basis.z * BEAM_REACH, cam)
-			if d < BEAM_DIST.y: lit.append(c); ds.append(d * (KEEP_K if _holds(beams, c) else 1.0))
+			if d < LIGHT_DIST.y: lit.append(c); ds.append(d * (KEEP_K if _holds(beams, c) else 1.0))
 		if c.lamp_head > 0.0 or c.lamp_brake > 0.0:
 			var d := _dist(xf.origin - xf.basis.z * 3.0, cam)
-			if d < REAR_DIST.y: rear.append(c); dr.append(d * (KEEP_K if _holds(rears, c) else 1.0))
+			if d < LIGHT_DIST.y: rear.append(c); dr.append(d * (KEEP_K if _holds(rears, c) else 1.0))
 	_assign(beams, lit, ds, BEAM_CARS, dt, _new_beam)
 	_assign(rears, rear, dr, REAR_CARS, dt, _new_rear)
 	_shine(dt, scene_head, cam.origin)
@@ -265,10 +264,9 @@ func _shine(dt: float, scene_head: float, eye: Vector3) -> void:
 		var rank := near.find(s)
 		s.sh = move_toward(s.sh, 1.0 if rank >= 0 and rank < SHADOW_CARS else 0.0, dt / SLOT_FADE)
 		var sh := s.sh * (1.0 - smoothstep(CarLights.OTHER_SHADOW_DIST - CarLights.OTHER_SHADOW_FADE, CarLights.OTHER_SHADOW_DIST, d))
-		var k := s.k * s.car.lamp_head * (1.0 - smoothstep(BEAM_DIST.x, BEAM_DIST.y, d))
+		var k := s.k * s.car.lamp_head * (1.0 - smoothstep(LIGHT_DIST.x, LIGHT_DIST.y, d))
 		var e := CarLights.HEAD_ROAD * float(i.top) * CarLights.head_strength * scene_head * k * lerpf(1.0, FLASH_BEAM, s.car.lamp_flash)
-		var ce := CarLights.BEAM_FOG * CarLights.beam_fog * CarLights.fog_sat(CarLights.haze) * scene_head * k \
-				* (1.0 - smoothstep(CarLights.BEAM_LOD.x, CarLights.BEAM_LOD.y, d))
+		var ce := CarLights.BEAM_FOG * CarLights.beam_fog * CarLights.fog_sat(CarLights.haze) * scene_head * k
 		s.cone_mat.set_shader_parameter("energy", ce); s.cone_mat.set_shader_parameter("fog_k", CarLights.haze)
 		for j in 2:
 			var p: Vector3 = i.head[j]; var l := s.spots[j]
@@ -288,7 +286,7 @@ func _shine(dt: float, scene_head: float, eye: Vector3) -> void:
 		l.position = Vector3(0, float(i.tail_y), float(i.rear) - CarLights.REAR_AHEAD)
 		var d := s.car.node.global_position.distance_to(eye)
 		var e := (CarLights.REAR_TAIL * CarLights.tail_strength * s.car.lamp_head * (1.0 - s.car.lamp_brake)
-				+ CarLights.REAR_BRAKE * CarLights.brake_strength * s.car.lamp_brake) * s.k * (1.0 - smoothstep(REAR_DIST.x, REAR_DIST.y, d))
+				+ CarLights.REAR_BRAKE * CarLights.brake_strength * s.car.lamp_brake) * s.k * (1.0 - smoothstep(LIGHT_DIST.x, LIGHT_DIST.y, d))
 		l.light_energy = e; l.visible = e > 0.0
 		if e > 0.0: rears_lit += 1
 

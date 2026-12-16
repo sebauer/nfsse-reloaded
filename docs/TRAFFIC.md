@@ -212,7 +212,8 @@ knob and the budget: docs/LIGHTING.md 1.8 "Traffic" and 2.6.
   before `indicator`. A wreck keeps its hazard lights on, its headlights stay as they were.
 - **Headlight flash**: lenses and glare at `FLASH_GLARE`, by day too.
 - Every drawn car has the glowing lamps and their glare at any distance; only the nearest ones light the road (20 cars
-  with headlight beams, 2 of them with shadows, 8 with the red light behind the car).
+  with headlight beams, 2 of them with shadows, 20 with the red light behind the car), beams, fog cones and red light alike
+  fading out between 200 and 300 m from the camera (`LIGHT_DIST`).
 - **Lamp places:** `lights/cars.json` `"traffic"`, texel rects per model (docs/LIGHTING.md 1.8). Models without a painted
   rear indicator use a part of the rear lamp (the entry's `note`).
 - Screenshots: `--trafficscene=lane` (a lane change that waits, oncoming cars) and `=wreck` (hazard lights, a braking car;
