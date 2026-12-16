@@ -2,7 +2,7 @@
 ## the car's 3D model (wheels, steering, suspension and brake lights through CarMesh.update) and its skid marks (main.gd's
 ## SkidMarks, the player's condition and look; kept on a player-only reset). Car lights as the player's
 ## (`lights`, car_lights.gd: beams, tail / brake glow, lens glow, red road light; the same "Headlights" settings, its own
-## Auto tunnel switch from its own segment; beam shadows only near the camera, CarLights.shadow_lod; main.gd
+## Auto tunnel switch from its own segment; beam shadows only near the camera, CarLights.beam_lod; main.gd
 ## _car_lights calls step_lights). Engine, wind, tyre, crash and horn sounds in 3D (car_sound.gd, `sound`, after load_sound); car-to-car collisions with the player (car_collision.gd; main.gd ticks both cars in lockstep). With the
 ## race simulation on it waits for the start (race clock 310, as the game's opponents, 0x7d0a7: just past the green
 ## light at 300).
@@ -190,7 +190,7 @@ func step_lights(dt: float, dark: bool, scene_head: float, view: Vector3) -> voi
 	lights.scene_head = scene_head
 	var auto := lights.auto_update(road, car.segment, car.timer_ticks)
 	lights.step(dt, CarLights.target(dark, auto))
-	lights.shadow_lod(view)
+	lights.beam_lod(view)
 	lights.beam_fog_lod(view)
 
 ## The sun of the coat's glint changed (SceneLight.coat_sun_changed).

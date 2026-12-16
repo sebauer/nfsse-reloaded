@@ -37,11 +37,11 @@
 ## Rear: the tail mask texels (palette index 254) glow TAIL_GLOW with the lights on and BRAKE_GLOW while braking
 ## (bloom above GLOW_HDR_THRESHOLD 1.3), plus one red SpotLight3D behind the car pointing back and down (no shadow),
 ## REAR_TAIL / REAR_BRAKE. All states fade over FADE_TIME.
-## Other cars (the AI opponent: opponent.gd owns its own CarLights, same statics, its own Auto state): their beams cast
-## shadows only while the lamps are near the camera (shadow_lod: OTHER_SHADOW_DIST, faded over OTHER_SHADOW_FADE), and
-## they get no lamp-facing prop copies (the player's copies, turned to the player's lamps, cast into theirs too); their
-## fog cones fade out with the camera distance (beam_fog_lod: BEAM_LOD; the road traffic's: TrafficLights.LIGHT_DIST),
-## their glare stays at any distance.
+## Other cars (the AI opponent: opponent.gd owns its own CarLights, same statics, its own Auto state): their beams fade
+## out between LIGHT_DIST.x and .y m from the camera and cast shadows only within OTHER_SHADOW_DIST (beam_lod,
+## other_shadow; the road traffic's too, traffic_lights.gd); they get no lamp-facing prop copies (the player's copies,
+## turned to the player's lamps, cast into theirs too); their fog cones fade out earlier (beam_fog_lod: BEAM_LOD; the
+## road traffic's: LIGHT_DIST), their glare stays at any distance.
 class_name CarLights
 extends Node3D
 
@@ -112,12 +112,18 @@ const REAR_AHEAD := 0.05                # m behind the rear-most vertex
 const FADE_TIME := 0.12                 # s, on / off and brake fades
 const PROP_SHADOWS := 48                # one-plane bitmaps with a lamp-facing shadow copy at once
 const PROP_SHADOW_NODES := 20           # road nodes ahead searched for them (node spacing 4.5 ... 7.8 m)
-## Other cars' beams (shadow_lod, not the player's): a spot shadow costs a shadow map render per frame and an atlas
-## cell, so they cast only while their lamps are within OTHER_SHADOW_DIST m of the camera (the player's car in the
-## beams of an opponent behind it, an opponent passing close by), faded out over the last OTHER_SHADOW_FADE m
+## Every beam keeps shadow_enabled ON, also where it shall cast no shadow: Godot projects light_projector (the beam
+## pattern) with the light's shadow matrix, which is only set while the light has a map in the shadow atlas. Without one
+## the pattern is read through a leftover matrix: no beam on the road, or a wrong patch (until 2026-12-15 the beams of
+## other cars popped up at OTHER_SHADOW_DIST, where their shadow was switched on). No shadow = opacity 0, no casters.
+## Other cars' beams (other_shadow, not the player's) cast only within OTHER_SHADOW_DIST m of the camera (the player's
+## car in the beams of an opponent behind it, a car passing close by), faded out over the last OTHER_SHADOW_FADE m
 ## (shadow_opacity, no pop). Farther the beams still light, without shadows. 0 = never.
-const OTHER_SHADOW_DIST := 60.0
-const OTHER_SHADOW_FADE := 15.0
+const OTHER_SHADOW_DIST := 120.0
+const OTHER_SHADOW_FADE := 30.0
+## m from the camera: other cars' beams on the road fade out between these (with them the traffic's fog cones and red
+## road lights), also to bound the maps in the atlas.
+const LIGHT_DIST := Vector2(200.0, 300.0)
 ## Glare (GLARE_SHADER, one quad per head lamp; docs/LIGHTING.md 1.8 "Glare"). Energies at "Headlight glare" 1 (×
 ## scene_head × amount): the core GLARE_CORE (HDR: it blooms) is a gaussian of radius GLARE_CORE_R m (not × the
 ## lens radius: lights/cars.json's r runs 0.05 ... 0.3, a chrome-housing lamp would get a big blob), the halo
@@ -330,6 +336,7 @@ var glare_mat: ShaderMaterial
 var cone_mat: ShaderMaterial
 var glare_e := 0.0                      # glare energy factor as set (head_glare × scene_head × amount; verify)
 var cone_e := 0.0                       # cone energy as set (verify)
+var road_lod := 1.0                     # other cars: the beams' fade by the camera distance (beam_lod)
 var cone_lod := 1.0                     # other cars: the cones' fade by the camera distance (beam_fog_lod)
 static var _cone_mesh: ArrayMesh
 static var _quad: QuadMesh
@@ -456,7 +463,8 @@ static func make_head_spot() -> SpotLight3D:
 	s.light_volumetric_fog_energy = HEAD_VOL_FOG
 	s.light_cull_mask = ~Cockpit.PROBE_SUN_LAYER   # not on the cockpit probe's "sun" quad (cockpit.gd)
 	s.spot_angle = HEAD_ANGLE; s.spot_angle_attenuation = HEAD_ANGLE_ATT; s.spot_attenuation = HEAD_DECAY
-	s.shadow_enabled = true; s.shadow_caster_mask = CarMesh.CAR_LAYER | HEAD_SHADOW_LAYER
+	s.shadow_enabled = true        # always: the pattern needs the map (OTHER_SHADOW_DIST)
+	s.shadow_caster_mask = CarMesh.CAR_LAYER | HEAD_SHADOW_LAYER
 	s.shadow_bias = HEAD_SHADOW_BIAS; s.shadow_normal_bias = HEAD_SHADOW_NORMAL_BIAS; s.shadow_blur = HEAD_SHADOW_BLUR
 	s.visible = false
 	return s
@@ -549,7 +557,7 @@ func step(dt: float, tgt: float) -> void:
 	brake = move_toward(brake, 1.0 if mesh.brake_lit else 0.0, dt / FADE_TIME)
 	var n: Node3D = mesh.sprung if mesh.sprung != null else mesh
 	if n.is_inside_tree() and is_inside_tree(): global_transform = n.global_transform
-	var he := HEAD_ROAD * beam_k * head_strength * scene_head * amount
+	var he := HEAD_ROAD * beam_k * head_strength * scene_head * amount * road_lod
 	for s in head:
 		s.spot_range = head_range
 		s.light_energy = he
@@ -578,16 +586,24 @@ func step(dt: float, tgt: float) -> void:
 func beam_fog_lod(view: Vector3) -> void:
 	cone_lod = 1.0 - smoothstep(BEAM_LOD.x, BEAM_LOD.y, global_position.distance_to(view))
 
-## Other cars' beams (not the player's): shadows only within OTHER_SHADOW_DIST of `view` (the camera), the last
-## OTHER_SHADOW_FADE m faded by shadow_opacity. After step.
-func shadow_lod(view: Vector3) -> void:
-	if head.is_empty(): return
+## Other cars' beams (not the player's) by the distance to `view` (the camera): their light fades out over LIGHT_DIST
+## (from the next step on), their shadows over OTHER_SHADOW_DIST.
+func beam_lod(view: Vector3) -> void:
 	var d := global_position.distance_to(view)
+	road_lod = light_fade(d)
+	for s in head: other_shadow(s, d)
+
+static func light_fade(d: float) -> float:
+	return 1.0 - smoothstep(LIGHT_DIST.x, LIGHT_DIST.y, d)
+
+## The shadow in another car's beam `s`, `d` m from the camera: faded by its opacity, beyond OTHER_SHADOW_DIST an empty
+## map (shadow_enabled stays on: the pattern needs the map, see OTHER_SHADOW_DIST). Returns whether it casts.
+static func other_shadow(s: SpotLight3D, d: float) -> bool:
 	var k := 1.0 - smoothstep(OTHER_SHADOW_DIST - OTHER_SHADOW_FADE, OTHER_SHADOW_DIST, d) if OTHER_SHADOW_DIST > 0.0 else 0.0
-	for s in head:
-		var on := k > 0.0
-		if s.shadow_enabled != on: s.shadow_enabled = on
-		s.shadow_opacity = k
+	var mask := CarMesh.CAR_LAYER | HEAD_SHADOW_LAYER if k > 0.0 else 0
+	if s.shadow_caster_mask != mask: s.shadow_caster_mask = mask
+	if s.shadow_opacity != k: s.shadow_opacity = k
+	return k > 0.0
 
 ## Lamp-facing shadow copies of the one-plane bitmaps ahead (type 4; see the header): the props of the road nodes
 ## seg - 1 ... seg + PROP_SHADOW_NODES within the beams' range in front of the lamps, nearest first, at most

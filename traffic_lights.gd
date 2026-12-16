@@ -11,17 +11,16 @@
 ## instance uniforms, so the cars of a model keep sharing their materials), a glare quad per headlamp (CarLights'
 ## GLARE_SHADER, the racers' values) and a smaller amber one per lit indicator lamp. All cars, at any distance.
 ## Light on the road costs, so it comes from two pools: BEAM_CARS pairs of the racers' headlight beams (with their
-## fog cones; shadows only for the SHADOW_CARS nearest, within CarLights.OTHER_SHADOW_DIST of the camera) and REAR_CARS
+## fog cones; shadows within CarLights.OTHER_SHADOW_DIST of the camera, CarLights.other_shadow) and REAR_CARS
 ## red lights behind the car (tail / brake), each given to the cars nearest to the camera and faded over SLOT_FADE when
 ## a car gets or loses one. These beams light the road and the scenery, not other cars: in a queue every car's beams
 ## stand a few metres behind the next car's tail, whose bright paint they would blow out, its lamps with it.
 class_name TrafficLights
 extends Node3D
 
-const BEAM_CARS := 20              # cars with real headlight beams at once (2 spots each); 0 = none: lamps and glare only
-const SHADOW_CARS := 2             # ... of them with shadows in their beams (2 spot shadow maps each)
+const BEAM_CARS := 16              # cars with real headlight beams at once (2 spots, each a cell of the shadow atlas:
+								   # docs/LIGHTING.md 1.8 "Shadow atlas"); 0 = none: lamps and glare only
 const REAR_CARS := 20              # cars with the red tail / brake light on the road at once (1 small spot each)
-const LIGHT_DIST := Vector2(200.0, 300.0)  # m from the camera: beams, their fog cones and red road lights fade out between these
 const BEAM_REACH := 20.0           # m ahead of the car: the place a beam lights, its distance to the camera picks the cars
 const BEHIND_K := 2.0              # cars (lit places) behind the camera count this much farther away
 const KEEP_K := 0.8                # a car that has a light counts as this much nearer (no swapping to and fro)
@@ -60,7 +59,6 @@ class Slot extends RefCounted:
 	var serial := -1
 	var want := false
 	var k := 0.0                              # 0 ... 1, the fade
-	var sh := 0.0                             # beams: the shadows' fade
 	var node: Node3D                          # follows the car
 	var spots: Array[SpotLight3D] = []
 	var cones: Array[MeshInstance3D] = []
@@ -167,13 +165,13 @@ func step(dt: float, cars: Array, road: TrackRoad, dark: bool, scene_head: float
 		var xf := c.node.global_transform
 		if c.lamp_head > 0.0:
 			var d := _dist(xf.origin + xf.basis.z * BEAM_REACH, cam)
-			if d < LIGHT_DIST.y: lit.append(c); ds.append(d * (KEEP_K if _holds(beams, c) else 1.0))
+			if d < CarLights.LIGHT_DIST.y: lit.append(c); ds.append(d * (KEEP_K if _holds(beams, c) else 1.0))
 		if c.lamp_head > 0.0 or c.lamp_brake > 0.0:
 			var d := _dist(xf.origin - xf.basis.z * 3.0, cam)
-			if d < LIGHT_DIST.y: rear.append(c); dr.append(d * (KEEP_K if _holds(rears, c) else 1.0))
+			if d < CarLights.LIGHT_DIST.y: rear.append(c); dr.append(d * (KEEP_K if _holds(rears, c) else 1.0))
 	_assign(beams, lit, ds, BEAM_CARS, dt, _new_beam)
 	_assign(rears, rear, dr, REAR_CARS, dt, _new_rear)
-	_shine(dt, scene_head, cam.origin)
+	_shine(scene_head, cam.origin)
 
 ## The car's glowing lamps and glare quads (set only when they changed).
 func _draw(c: TrafficCar, r: Rig, scene_head: float) -> void:
@@ -218,7 +216,7 @@ func _assign(pool: Array[Slot], list: Array[TrafficCar], d: PackedFloat32Array, 
 	for s in pool:
 		# gone (removed, or its model back in the pool): free at once
 		if s.car != null and (s.car.serial != s.serial or s.car.node == null): s.car = null
-		if s.car == null: s.k = 0.0; s.sh = 0.0
+		if s.car == null: s.k = 0.0
 		else:
 			s.k = move_toward(s.k, 1.0 if s.want else 0.0, dt / SLOT_FADE)
 			if s.k == 0.0 and not s.want: s.car = null
@@ -228,13 +226,13 @@ func _assign(pool: Array[Slot], list: Array[TrafficCar], d: PackedFloat32Array, 
 			if s.car == null: f = s; break
 		if f == null and pool.size() < n: f = make.call(); pool.append(f)
 		if f == null: continue
-		f.car = c; f.serial = c.serial; f.k = 0.0; f.sh = 0.0; f.want = true
+		f.car = c; f.serial = c.serial; f.k = 0.0; f.want = true
 
 func _new_beam() -> Slot:
 	var s := Slot.new(); s.node = Node3D.new(); s.node.name = "beam_%d" % beams.size(); add_child(s.node)
 	s.cone_mat = CarLights.make_cone_mat()
 	for i in 2:
-		var l := CarLights.make_head_spot(); l.shadow_enabled = false; s.node.add_child(l); s.spots.append(l)
+		var l := CarLights.make_head_spot(); s.node.add_child(l); s.spots.append(l)
 		l.light_cull_mask &= ~CarMesh.CAR_LAYER        # not on cars (see the header); they still cast into it
 		var c := CarLights.make_cone(s.cone_mat); s.node.add_child(c); s.cones.append(c)
 	return s
@@ -245,14 +243,8 @@ func _new_rear() -> Slot:
 	return s
 
 ## The pools' lights on their cars: places, energies, shadows.
-func _shine(dt: float, scene_head: float, eye: Vector3) -> void:
+func _shine(scene_head: float, eye: Vector3) -> void:
 	beams_lit = 0; shadows_lit = 0; rears_lit = 0
-	# the SHADOW_CARS nearest beams within the shadow distance cast
-	var near: Array[Slot] = []
-	for s in beams:
-		if s.car != null and s.car.node.global_position.distance_to(eye) < CarLights.OTHER_SHADOW_DIST: near.append(s)
-	near.sort_custom(func(a: Slot, b: Slot) -> bool:
-		return a.car.node.global_position.distance_squared_to(eye) < b.car.node.global_position.distance_squared_to(eye))
 	for s in beams:
 		if s.car == null:
 			for l in s.spots: l.visible = false
@@ -261,10 +253,8 @@ func _shine(dt: float, scene_head: float, eye: Vector3) -> void:
 		var i: Dictionary = _info[s.car.model]
 		s.node.global_transform = s.car.node.global_transform
 		var d := s.car.node.global_position.distance_to(eye)
-		var rank := near.find(s)
-		s.sh = move_toward(s.sh, 1.0 if rank >= 0 and rank < SHADOW_CARS else 0.0, dt / SLOT_FADE)
-		var sh := s.sh * (1.0 - smoothstep(CarLights.OTHER_SHADOW_DIST - CarLights.OTHER_SHADOW_FADE, CarLights.OTHER_SHADOW_DIST, d))
-		var k := s.k * s.car.lamp_head * (1.0 - smoothstep(LIGHT_DIST.x, LIGHT_DIST.y, d))
+		var k := s.k * s.car.lamp_head * CarLights.light_fade(d)
+		var casts := false
 		var e := CarLights.HEAD_ROAD * float(i.top) * CarLights.head_strength * scene_head * k * lerpf(1.0, FLASH_BEAM, s.car.lamp_flash)
 		var ce := CarLights.BEAM_FOG * CarLights.beam_fog * CarLights.fog_sat(CarLights.haze) * scene_head * k
 		s.cone_mat.set_shader_parameter("energy", ce); s.cone_mat.set_shader_parameter("fog_k", CarLights.haze)
@@ -273,11 +263,10 @@ func _shine(dt: float, scene_head: float, eye: Vector3) -> void:
 			l.position = Vector3(p.x, p.y, float(i.front) + CarLights.HEAD_AHEAD)
 			if l.light_projector != i.pattern: l.light_projector = i.pattern
 			l.spot_range = CarLights.head_range; l.light_energy = e; l.visible = e > 0.0
-			if l.shadow_enabled != (sh > 0.0): l.shadow_enabled = sh > 0.0
-			l.shadow_opacity = sh
+			casts = CarLights.other_shadow(l, d)
 			s.cones[j].position = p + Vector3(0, 0, CarLights.GLARE_AHEAD); s.cones[j].visible = ce > 0.0
 		if e > 0.0: beams_lit += 1
-		if e > 0.0 and sh > 0.0: shadows_lit += 1
+		if e > 0.0 and casts: shadows_lit += 1
 	for s in rears:
 		var l := s.spots[0]
 		if s.car == null: l.visible = false; continue
@@ -286,7 +275,7 @@ func _shine(dt: float, scene_head: float, eye: Vector3) -> void:
 		l.position = Vector3(0, float(i.tail_y), float(i.rear) - CarLights.REAR_AHEAD)
 		var d := s.car.node.global_position.distance_to(eye)
 		var e := (CarLights.REAR_TAIL * CarLights.tail_strength * s.car.lamp_head * (1.0 - s.car.lamp_brake)
-				+ CarLights.REAR_BRAKE * CarLights.brake_strength * s.car.lamp_brake) * s.k * (1.0 - smoothstep(LIGHT_DIST.x, LIGHT_DIST.y, d))
+				+ CarLights.REAR_BRAKE * CarLights.brake_strength * s.car.lamp_brake) * s.k * CarLights.light_fade(d)
 		l.light_energy = e; l.visible = e > 0.0
 		if e > 0.0: rears_lit += 1
 
@@ -297,6 +286,6 @@ func text() -> String:
 ## The traffic ended (off, a new road): every light out.
 func clear() -> void:
 	for s: Slot in beams + rears:
-		s.car = null; s.k = 0.0; s.sh = 0.0
+		s.car = null; s.k = 0.0
 		for l in s.spots: l.visible = false
 		for c in s.cones: c.visible = false
