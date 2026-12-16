@@ -799,9 +799,9 @@ What it does:
     sprite and its shadow copy beyond it (visibility ranges, 15 m of hysteresis); plants as above; nearer, Godot's
     own mesh LODs from the import thin the models out. No MultiMesh: every prop must be able to fall on its own, and Godot's renderer already
     draws repeated meshes with the same material as instances.
-  - Measured (1600 x 900, RX 9070 XT, 840 frames driving from segment 240 / 985, `--print-fps`): 312 / 421 FPS
-    without `--modern`, 324 / 404 with it (materials, sky, sea, props, rails together; the first pair is within
-    the run-to-run noise).
+  - Measured (1600 x 900, RX 9070 XT, 840 frames driving from segment 240 / 985, `--print-fps`): 310 / 428 FPS
+    without `--modern`, 324 / 404 with it (materials, sky, sea, props, rails, grass together; the first pair is
+    within the run-to-run noise). Loading CL1: 1.0 s without, 3.7 s with (mostly the grass).
 
 - **Guard rails and fences** (2026-12-16, `modern_rails.gd`, table "rails": material -> kind). The game draws
   CL1's guard rail (18/A000, two runs on the sea side) and chain-link fence (6/B000, behind the promenade) as upright
@@ -811,17 +811,44 @@ What it does:
     it passes every original corner, so it cannot drift off the game's line or into the road, it only loses the
     kinks of the 6 m polygons; heights are the polygons' own.
   - Guard rail: the W-beam's real profile (312 x 83 mm) swept along the line with smooth normals, its centre 0.6 m
-    up, a post with a spacer block every 4 m, and at both ends of a run the rail turned down into the ground over
-    3 m. Weathered galvanised steel (metallic, a noise as roughness, mirroring the sky).
-  - Fence: round posts every 3 m, a top rail, chain-link mesh between (a generated tiling texture, 8 meshes per
-    0.5 m). The mesh is alpha-BLENDED, not alpha-tested as the foliage: a net of thin wires has no clean cut-out
-    once a wire is thinner than a pixel (a threshold gives either nothing or a solid wall); blended with mip
-    levels it becomes the even grey veil a real fence is at a distance. The posts and the rail cast shadows, the
-    mesh does not.
+    up, on square timber posts (15 x 20 cm) with a timber block behind the beam and a bolt through, one every 4 m
+    (as on US coast roads), and at both ends of a run the rail turned down into the ground over 3 m. The beam is
+    weathered galvanised steel, dark and matte (`mat_steel_matte`: the first version was a bright mirror of the
+    sky); the timber is Poly Haven's weathered_brown_planks with the grain upright.
+  - Fence: round steel posts with caps every 3 m, a top rail, chain-link mesh between: a photographed mesh
+    (ambientCG Fence003; its wire widened from 3 to about 7 texels by the tool, and laid 8 meshes per 1.1 m, bigger
+    than a real fence's, as the game's own picture is, so it reads from the road), metallic, with its normal map
+    for the wire's roundness (`LINK_SHADER`). Near it is cut out by alpha test. A wire thinner than a pixel cannot
+    be cut out (the small mip levels hold the mesh's mean coverage everywhere: a threshold then gives nothing or a
+    solid wall), so from mip level 1.2 ... 2.6 on the threshold turns into a fixed 4 x 4 dither of the screen: the
+    fence lets through exactly as much as it covers, a steady veil, still solid geometry (depth, shadows). The
+    first version (a generated texture, alpha-blended) was an even grey without structure.
   - Collisions come from the road data (`TrackRoad` fences and barriers), untouched. Tracks whose far legs
     overlap (`track_overlaps.gd`) would need the built rails listed there too; CL1 has no overlaps.
   - Knobs in `modern_rails.gd`: `SUBDIV` 3, `RAIL_HEIGHT` 0.6 m, `RAIL_POST_EVERY` 2 steps, `RAIL_STANDOFF`,
-    `RAIL_END` 3 m, `W_PROFILE`, `FENCE_POST_EVERY` 3 m, `FENCE_TILE` 0.5 m, `STEEL`.
+    `RAIL_END` 3 m, `W_PROFILE`, `FENCE_POST_EVERY` 3 m, `FENCE_TILE` 1.1 m, `STEEL`, `LINK_SHADER` `lod_dither` 1.2 ... 2.6.
+- **Materials of the props** (2026-12-16). Everything built or loaded has real material maps now:
+  - steel (lamp masts, sign backs, posts, clamps, fence posts, the rail): ambientCG Metal009 (colour, normal,
+    roughness), projected from three sides, the parts' vertex colours on top (`ModernProps.setup_materials`:
+    `mat_steel`, and `mat_steel_matte` for the rail);
+  - timber (rail posts): Poly Haven weathered_brown_planks (colour, normal, AO / roughness);
+  - plants: the models' own colour, normal and AO / roughness maps (the glTF import sets them); leaves, fronds and
+    twigs get Godot's backlight (light through the leaf, one cheap term per light) and a soft sheen, bark none;
+    the far cards (`IMPOSTOR_SHADER`) the same backlight;
+  - sign faces and banners: the game's artwork (upscaled), paint-like roughness; lamp glass and parasol cloth keep
+    plain values (smooth glass, matte cloth).
+- **Grass on the verges** (2026-12-16, `modern_grass.gd`). Tufts stand on the terrain beside the road where the
+  table makes the ground grass: class "grass", and the grass part of a two-layer material ("b": "grass"), told by
+  the same mask of the game texel the shader blends by. Never on asphalt, gravel, rock, sand or the sea, never
+  inside the road's verges (+ `ROAD_CLEAR`), not on faces steeper than `MIN_UP`, not beyond `REACH` from the centre
+  line. Each tuft stands on a point of a terrain triangle (no floating) and takes the game texel's colour there, so
+  it has the verge's own colour. A tuft is three crossed cards with one of four pictures (two green, a tall one, a
+  dry one; put together from the single blades of ambientCG Foliage001 by `tools/make_modern_props.py grass`), one
+  MultiMesh per track chunk (480 on CL1, about 250 000 tufts), drawn within `RANGE`; towards it the tufts shrink
+  into the ground (no pop, no blending). Alpha test with the mip-aware threshold of the plants' far cards; a
+  little wind moves the tips. They cast no shadows. Planting costs about 2.5 s of loading (once per track and
+  session). Knobs (`modern_grass.gd`): `DENSITY` 1.3 tufts / m², `REACH` 20 m, `ROAD_CLEAR` 0.6 m, `RANGE` 85 m,
+  `MIN_UP` 0.55, `TUFT_W` 0.6 m, `TUFT_H` 0.36 m, `WIND` 0.05 m, `MAX_TUFTS` 400 000.
 - **Sea** (2026-12-16, `modern_ocean.gd`, table entry "ocean"). The game paints CL1's sea into the outermost terrain
   strip on the right (8/C000: sand, dark shore rocks, then blue water) and the world ends at its edge, 56 m out.
   - That strip gets `WATER_SHADER`: its sand and rocks stay the game's picture (the table's `shore` = where in the

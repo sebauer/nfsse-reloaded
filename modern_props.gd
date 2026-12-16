@@ -57,7 +57,8 @@ void fragment() {
 	float lod = 0.5 * log2(max(max(dot(dx, dx), dot(dy, dy)), 1e-8));
 	ALBEDO = c.rgb;
 	ALPHA = c.a; ALPHA_SCISSOR_THRESHOLD = mix(0.5, alpha_far, clamp(lod / 4.0, 0.0, 1.0));
-	ROUGHNESS = 1.0; SPECULAR = 0.0;
+	ROUGHNESS = 0.7; SPECULAR = 0.2;
+	BACKLIGHT = vec3(0.2, 0.25, 0.09);          // as the model's leaves: light through the crown
 	NORMAL = normalize((VIEW_MATRIX * vec4(n_world, 0.0)).xyz);
 }
 """
@@ -97,9 +98,14 @@ func model_mesh(modern: ModernMaterial, name: String) -> Array:
 				for s in mi.mesh.get_surface_count():      # leaves lit from behind a little; no specular glare on bark
 					var bm := mi.mesh.surface_get_material(s) as BaseMaterial3D
 					if bm == null: continue
-					bm.metallic_specular = 0.25
-					if bm.cull_mode == BaseMaterial3D.CULL_DISABLED:
-						bm.backlight_enabled = true; bm.backlight = Color(0.25, 0.3, 0.12)
+					# The model's own maps do the work (the glTF import sets colour, normal and AO / roughness maps).
+					# Leaves: lit from behind (light through the leaf: Godot's backlight, one term per light), a
+					# soft sheen; bark and wood: no back light, hardly any specular.
+					var leaf := "leaves" in bm.resource_name or "fronds" in bm.resource_name or "twigs" in bm.resource_name
+					bm.metallic_specular = 0.35 if leaf else 0.2
+					if leaf:
+						bm.backlight_enabled = true; bm.backlight = Color(0.32, 0.4, 0.14)
+						if bm.roughness_texture == null: bm.roughness = 0.5
 					if bm.albedo_texture == null: bm.vertex_color_use_as_albedo = true
 					var tints: Dictionary = info.get("tint", {})      # material name part -> rgb factor (darker leaves)
 					for k: String in tints:
@@ -113,6 +119,7 @@ func model_mesh(modern: ModernMaterial, name: String) -> Array:
 ## `track`; nothing while the look is off or the track has no "props" table. `skip`: nodes main.gd animates.
 func apply(modern: ModernMaterial, track: String, variant: String, road: TrackRoad, prop_meshes: Dictionary, skip: Dictionary) -> void:
 	models = 0; signs = 0; built = 0
+	if modern.enabled: setup_materials(modern)
 	var lamps_on := TrackLights.street_on(track, variant)
 	_art = (modern.upscale_textures(track).get("art", {}) as Dictionary) if modern.upscaled and variant == "" else {}
 	var table: Dictionary = ModernMaterial.load_table(track).get("props", {}) if modern.enabled else {}
@@ -256,6 +263,44 @@ func _built_prop(mi: MeshInstance3D, bm: BaseMaterial3D, kind: String, par: Dict
 	return true
 
 # --- mesh building (SurfaceTool; colours as vertex colours, sRGB) ---
+
+## Steel of the built objects (lamp masts, sign backs and posts, clamps, rails, fence posts): ambientCG Metal009
+## (colour, normal, roughness maps; assets/modern/steel) projected from three sides, the parts' vertex colours on
+## top (a lamp's dark paint, bare zinc). `matte`: weathered galvanised steel (guard rails): darker, rougher, less
+## metallic. Made once (setup_materials, before anything is built).
+static var mat_steel: StandardMaterial3D
+static var mat_steel_matte: StandardMaterial3D
+## Weathered timber (guard rail posts): Poly Haven weathered_brown_planks, by the parts' own uv (grain upright).
+static var mat_wood: StandardMaterial3D
+
+static func setup_materials(modern: ModernMaterial) -> void:
+	if mat_steel != null: return
+	var base := ModernMaterial.ASSET_DIR + "/steel/steel_"
+	for matte: bool in [false, true]:
+		var m := StandardMaterial3D.new()
+		m.albedo_texture = modern.texture(base + "diff_1k.jpg")
+		m.albedo_color = Color(1.0, 1.0, 1.0) * (1.05 if matte else 1.6)     # (the map's mean is 0.58)
+		m.vertex_color_use_as_albedo = true; m.vertex_color_is_srgb = true
+		m.normal_enabled = true; m.normal_texture = modern.texture(base + "nor_gl_1k.jpg"); m.normal_scale = 0.8
+		m.roughness_texture = modern.texture(base + "rough_1k.jpg"); m.roughness = 1.0 if not matte else 1.6   # 0.47 / 0.75
+		m.metallic = 0.3 if matte else 0.25; m.metallic_specular = 0.5
+		m.uv1_triplanar = true; m.uv1_scale = Vector3.ONE * 1.3; m.cull_mode = BaseMaterial3D.CULL_DISABLED
+		m.texture_filter = BaseMaterial3D.TEXTURE_FILTER_LINEAR_WITH_MIPMAPS_ANISOTROPIC
+		if matte: mat_steel_matte = m
+		else: mat_steel = m
+	var wb := ModernMaterial.ASSET_DIR + "/weathered_brown_planks/weathered_brown_planks_"
+	mat_wood = StandardMaterial3D.new()
+	mat_wood.albedo_texture = modern.texture(wb + "diff_1k.jpg"); mat_wood.albedo_color = Color(0.8, 0.78, 0.74)
+	mat_wood.normal_enabled = true; mat_wood.normal_texture = modern.texture(wb + "nor_gl_1k.jpg")
+	var arm := modern.texture(wb + "arm_1k.jpg")
+	mat_wood.ao_enabled = true; mat_wood.ao_texture = arm; mat_wood.ao_texture_channel = BaseMaterial3D.TEXTURE_CHANNEL_RED
+	mat_wood.roughness_texture = arm; mat_wood.roughness_texture_channel = BaseMaterial3D.TEXTURE_CHANNEL_GREEN
+	mat_wood.metallic_specular = 0.25; mat_wood.cull_mode = BaseMaterial3D.CULL_DISABLED
+	mat_wood.texture_filter = BaseMaterial3D.TEXTURE_FILTER_LINEAR_WITH_MIPMAPS_ANISOTROPIC
+
+## The steel material, or plain paint while the maps are missing.
+static func _steel() -> StandardMaterial3D:
+	return mat_steel if mat_steel != null else _paint_mat(0.42)
 
 static func _paint_mat(rough: float, emission := Color(0, 0, 0)) -> StandardMaterial3D:
 	var m := StandardMaterial3D.new(); m.vertex_color_use_as_albedo = true; m.vertex_color_is_srgb = true
@@ -432,7 +477,7 @@ static func build_sign(w: float, h: float, face: Dictionary, rect: bool, box: Ar
 		_box(metal, Vector3(cx - pr - 0.012, ry - 0.03, pz - pr - 0.012), Vector3(cx + pr + 0.012, ry + 0.03, -t - 0.03), METAL.darkened(0.25))
 	_tube(metal, Vector3(cx, 0, pz), Vector3(cx, cy + bh * 0.33, pz), pr, pr, METAL, 12)
 	_box(metal, Vector3(cx - pr, cy + bh * 0.33 - 0.002, pz - pr), Vector3(cx + pr, cy + bh * 0.33 + 0.012, pz + pr), METAL.darkened(0.2))
-	return _commit([[front, _art_mat(face.tex, 0.5)], [metal, _paint_mat(0.4)]])
+	return _commit([[front, _art_mat(face.tex, 0.5)], [metal, _steel()]])
 
 ## uv box [u0, v0, u1, v1] of a sign picture's board: everything above its post, the post being the rows whose opaque
 ## run is narrow (at most a fifth of the widest row), above an optional wider foot (as build_assets.py
@@ -504,7 +549,7 @@ static func build_lamp(tex: Texture2D, w: float, h: float, par: Dictionary, lamp
 	_ellipsoid(lens, lc + Vector3(0.03, 0.045, 0), Vector3(0.3, 0.12, 0.145), _col(par.get("lens_color", [1.0, 0.84, 0.3])) if lamps_on else Color(0.82, 0.84, 0.8), 24, 10, -1)
 	var glass := _paint_mat(0.12, _col(par.get("lens_color", [1.0, 0.84, 0.3])) if lamps_on else Color(0, 0, 0))
 	glass.metallic_specular = 0.9
-	var parts := [[st, _paint_mat(0.42)], [lens, glass]]
+	var parts := [[st, _steel()], [lens, glass]]
 	if par.has("banner") and not art.is_empty():
 		# two banners of cloth, one on each side of the pole, each hung between an upper and a lower bracket arm and
 		# bellied a little by the wind; the game's banner artwork on them (both faces)

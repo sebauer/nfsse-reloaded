@@ -8,7 +8,8 @@ extends SceneTree
 #      (CarModel.shoulder_surface: grip, drag),
 #   3. the material name on every surface of the track model (what lighthouse.gd and the emissive lists go by).
 # Also: with the look on the track must have modern materials, and each must carry its glb material's name; the
-# 3D props (ModernProps), the sea (ModernOcean) and the rails and fences (ModernRails) are there only with the look on, as added children (the props' own nodes and materials stay).
+# 3D props (ModernProps), the sea (ModernOcean), the rails and fences (ModernRails) and the grass (ModernGrass: no tuft inside the road's
+# verges) are there only with the look on, as added children (the props' own nodes and materials stay).
 # Prints PASS / FAIL; needs a track with a table in modern/ (CL1).
 var main: Node
 var f := 0
@@ -34,7 +35,7 @@ func snapshot() -> Dictionary:
 		for c in n.get_children(): stack.append(c)
 		var mi := n as MeshInstance3D
 		if mi == null or mi.mesh == null or str(mi.name).begins_with("@"): continue    # (generated helpers: debug lines)
-		if str(mi.name) in ["modern_prop", "modern_far", "modern_ocean", "modern_rail"]: continue      # ModernProps' / ModernOcean's added drawing
+		if str(mi.name) in ["modern_prop", "modern_far", "modern_ocean", "modern_rail", "modern_grass"]: continue      # ModernProps' / ModernOcean's added drawing
 		for s in mi.mesh.get_surface_count():
 			var m := mi.mesh.surface_get_material(s)
 			names.append("%s/%d=%s" % [mi.name, s, m.resource_name if m != null else ""])
@@ -55,6 +56,7 @@ func _process(_d: float) -> bool:
 		off["none"] = modern.mats.is_empty() and not modern.active
 		off["props"] = (main.get("modern_props") as ModernProps).models + (main.get("modern_props") as ModernProps).signs + (main.get("modern_props") as ModernProps).built
 		off["ocean"] = (main.get("modern_ocean") as ModernOcean).active
+		off["grass"] = (main.get("modern_grass") as ModernGrass).tufts
 		off["rails"] = (main.get("modern_rails") as ModernRails).runs + (main.get("modern_rails") as ModernRails).hidden
 		modern.enabled = true
 		main.call("_load_track", main.get("track_select").selected)
@@ -80,6 +82,17 @@ func _process(_d: float) -> bool:
 		var mr: ModernRails = main.get("modern_rails")
 		print("  rail / fence runs ", mr.runs, ", game polygons not drawn ", mr.hidden, " (off: ", off.rails, ")")
 		ok = ok and mr.runs > 0 and mr.hidden > 0 and int(off.rails) == 0
+		# grass tufts: only with the look on, none inside the road's verges (every 16th tuft checked)
+		var mg: ModernGrass = main.get("modern_grass")
+		var road: TrackRoad = main.get("road")
+		var on_road := 0
+		var seg := 0
+		for p: Vector3 in mg.samples:
+			seg = road.track_segment(seg, Vector2(p.x, p.z))
+			var lat := road.lateral(seg, Vector2(p.x, p.z)); var nn := road.node(seg)
+			if lat > -road.verge_l[nn] and lat < road.verge_r[nn]: on_road += 1
+		print("  grass tufts ", mg.tufts, " in ", mg.chunks, " chunks (off: ", off.grass, "), of ", mg.samples.size(), " checked ", on_road, " on the road")
+		ok = ok and mg.tufts > 0 and int(off.grass) == 0 and on_road == 0
 		ok = ok and bool(off.none) and modern.active and not modern.mats.is_empty() and named
 
 		ok = ok and int(off.props) == 0 and mp.models > 0 and (mp.signs > 0 or DisplayServer.get_name() == "headless")

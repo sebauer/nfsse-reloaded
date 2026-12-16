@@ -155,9 +155,9 @@ missing.)
 ### Tracked in the repository (third-party CC0 assets, not game data)
 
 Everything above this section is derived from the game or is our own work. `assets/modern/` is neither: photographed
-PBR material sets and one sky from Poly Haven, used only by the optional modern look (`modern_material.gd`,
-docs/GRAPHICS.md "Modern look"). All of them are CC0 1.0 (public domain, https://polyhaven.com/license), unmodified
-downloads; no game data is involved. Per set three files `<set>_diff_1k.jpg` (albedo), `<set>_nor_gl_1k.jpg` (normal,
+PBR material sets, plant models and one sky from Poly Haven and ambientCG, used only by the optional modern look (`modern_material.gd`,
+docs/GRAPHICS.md "Modern look"). All of them are CC0 1.0 (public domain, https://polyhaven.com/license, https://docs.ambientcg.com/license/),
+unmodified downloads unless the table says otherwise; no game data is involved. Per set three files `<set>_diff_1k.jpg` (albedo), `<set>_nor_gl_1k.jpg` (normal,
 OpenGL) and `<set>_arm_1k.jpg` (AO / roughness / metal), 1024 px; their `.import` files set VRAM compression and
 mipmaps. The plant models under `assets/modern/props/` are Poly Haven's glTF downloads cut down by
 `tools/make_modern_props.py reduce` (fewer leaf clusters and twigs, see the tool; their 1K textures unmodified,
@@ -165,7 +165,7 @@ but the leaves' colour map and Poly Haven's separate alpha map, `<...>_alpha_1k.
 into one RGBA PNG: the glTF download leaves the alpha map out). `<model>_impostor.png` beside each model is a
 picture of that model for the far level of detail, rendered by `tools/bake_impostors.gd` (a window is needed:
 `Godot --path . -s res://tools/bake_impostors.gd`; run it again after changing a model or its tint).
-62.0 MB in total, 19.7 MB of it the sky.
+67.0 MB in total, 19.7 MB of it the sky.
 
 | asset | source | author (Poly Haven) | licence | size |
 |---|---|---|---|---|
@@ -178,6 +178,10 @@ picture of that model for the far level of detail, rendered by `tools/bake_impos
 | `assets/modern/props/jacaranda_tree/` (tree: reduced mesh, its crown reshaped flat by the tool, + 1K textures) | https://polyhaven.com/a/jacaranda_tree | Rob Tuytel, Rico Cilliers | CC0 | 13.9 MB |
 | `assets/modern/props/searsia_burchellii/` (bush: its medium plant, reduced + 1K textures) | https://polyhaven.com/a/searsia_burchellii | James Ray Cock, Jenelle van Heerden | CC0 | 6.8 MB |
 | `assets/modern/props/palm/textures/` (bark of the generated palm) | https://polyhaven.com/a/palm_tree_bark | Dimitrios Savva, Rico Cilliers | CC0 | 4.9 MB |
+| `assets/modern/weathered_brown_planks/` (timber of the guard rail posts: albedo, normal, AO / roughness 1K) | https://polyhaven.com/a/weathered_brown_planks | Dimitrios Savva, Rico Cilliers | CC0 | 0.6 MB |
+| `assets/modern/steel/` (steel of lamps, signs, rails, fence posts: colour, normal, roughness 1K, renamed `steel_*`) | https://ambientcg.com/view?id=Metal009 | ambientCG (Lennart Demes) | CC0 | 1.8 MB |
+| `assets/modern/chain_link/` (`chain_link.png` = colour + opacity as alpha, the wire widened; `chain_link_nor.jpg`; made by `tools/make_modern_props.py fence`) | https://ambientcg.com/view?id=Fence003 | ambientCG (Lennart Demes) | CC0 | 2.3 MB |
+| `assets/modern/grass/grass_tufts.png` (four tufts composed from the asset's single blades by `tools/make_modern_props.py grass`) | https://ambientcg.com/view?id=Foliage001 | ambientCG (Lennart Demes) | CC0 | 0.2 MB |
 | `assets/modern/sky/kloofendal_48d_partly_cloudy_puresky_4k.hdr` (4096 x 2048 HDRI) | https://polyhaven.com/a/kloofendal_48d_partly_cloudy_puresky | Greg Zaal (original), Jarod Guest (sky edits) | CC0 | 19.7 MB |
 
 Downloaded 2026-12-15 through the Poly Haven API (`https://api.polyhaven.com/files/<id>`: `Diffuse`, `nor_gl`, `arm`
