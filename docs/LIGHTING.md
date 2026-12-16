@@ -336,9 +336,20 @@ skies, 0.6, give about the same strength; without it CY2 turned the car white). 
 and exponent `SKY_FRESNEL_POW` 3 (a wider edge than physical) × "Sky in coat", at most 1 − the coat's own
 reflectance (grazing edges cannot exceed a full mirror), × coat × reflection strength × daylight. Not occluded (a
 bridge does not hide it; it fades only by the tunnel amount). The base colour stays readable: it is only × (1 − the
-coat's Godot reflectance), 5 % head-on at the default. The sun glint is the sun's image in the same coat: radiance
-`COAT_SUN_RADIANCE` 100 × sun colour × energy × Schlick F at v·h (4 head-on ... 100 grazing, far above the bloom
-threshold: it blooms), lobe `COAT_SUN_SIZE` 0.06 rad (wider and dimmer with "Paint roughness"). Before: coat f0 0.007,
+coat's Godot reflectance), 5 % head-on at the default. The sun glint is the sun's image in the same coat, lobe
+`COAT_SUN_SIZE` 0.06 rad (wider and dimmer with "Paint roughness"), since 2026-12-16 (part E) tamed:
+
+    g     = COAT_SUN_RADIANCE 25 × min(Schlick F at v·h, COAT_SUN_FRESNEL_MAX 0.25) × lobe × min(e, COAT_SUN_ENERGY_MAX 1.5)
+    glint = coat × reflection strength × "Sun glint" × knee(g) × sun colour / e      (e = max channel of colour × energy)
+    knee  = g up to COAT_SUN_KNEE.x 1.5, above: x + d / (1 + d / (y − x)), d = g − x, towards y = 4
+
+Why: the old glint (radiance 100 × colour × energy × Schlick F: 4 head-on, up to 100 at grazing) made a large blown
+white blot on the roof / boot against a low evening sun (CL3 T seg 100): the chase camera sees the roof at grazing
+angles exactly there (F × 25), and the low-sun floor (1.5.1) raises the light's energy (CL3 T 7.1 since 1.1.2), which
+the glint took over although the sun disc itself is not brighter. Now: day sun 0.8 head-on 0.8 (was 3.2), grazing
+5 -> 3.0 (was 80); TR5 seg 0 roof 5.6 -> 3.1 (was 22); CL3 T at most 9.4 -> 3.4 (was ≈ 700): a small bright highlight
+with a little bloom (threshold 1.3 × look exposure). "Sun glint" scales after the knee (3 = three times every value).
+The flakes are unchanged. Before part E: radiance 100, no cap, no knee. Before 2026-12-16: coat f0 0.007,
 f90 0.35 (`COAT_SKY_GAIN` 0.35), glint peak 3 × (1 ... 2). Defaults: d7b2906 had 2 / 1.5, which the owner found far
 too strong; he first chose "+25 %" of the way from physical (1 / 0) to that (1.25 / 0.375), then, with the coat limit, "+15 %": 1.15 / 0.225 (2026-12-16).
 
@@ -522,7 +533,7 @@ Since 2026-12-16 (1.1.2) CL3 T stands at 2° and CL2 T at 4° (the painted sun),
 shadow, but the sun energy it needs grows with 1 / sin(el): sun-facing faces get up to ≈ 7.4 (CL3 T) instead of 2.7.
 Checked (CL3 T seg 100, looking back from the sun, `--pan=180`, AgX): the cliff band facing the sun is clearly
 brighter and the car's shadow runs long behind it, but nothing burns out flat (AgX rolls it off; the glint is the
-only white blot, 1.4); looking into the sun the picture is unchanged. Sensible as it is; if faces look too hot, a
+only white blot, tamed since, 1.4); looking into the sun the picture is unchanged. Sensible as it is; if faces look too hot, a
 scene `shadow_min` below 1 (e.g. 0.4 on CL3 T: sun ≈ 2.4) trades level-ground shadow for less glare on them.
 
 Limits (not bugs): at 6° a road banked or sloped more than 6° away from the sun gets no sun at all (N·L ≤ 0: CL3
@@ -1596,7 +1607,7 @@ game into the constants or data files.
 | "Sun elevation" slider | `sun_elev_set` (NAN = scene), `SUN_ELEV_MIN/_MAX`, `add_sun_controls` | the scene's `sun_rot` elevation | 2 ... 85° (step 1) | sun height: shadow length, `sin(el)` in L (energies stay the scene's) | reset on track / variant change (`reset_sun`); re-runs `apply` and main.gd `_turn_sun_shadows`; = that `sun_rot` in `LIGHT_SCENE` | panel, `--sunelev=<deg>` (all tracks) | label "(track N°)", `verify/shadow_contrast.gd` section 3 |
 | "Sun heading" slider | `sun_heading_set` (NAN = scene) | the scene's heading | 0 ... 359° (step 1), `sun_rot.y = -heading` | shadow direction | as "Sun elevation" | panel, `--sunheading=<deg>` (all tracks) | label, `verify/shadow_contrast.gd` section 3 |
 | Sun colour | `LIGHT_SCENE.sun_color` | white | colour | tint of sunlit surfaces | coat glint colour | table (presets, 1.7) | - |
-| Sun energy | `SUN_ENERGY` | 0.8 | ≥ 0 | sunlit brightness | base of `LIGHT_SCENE.sun`; coat glint ∝ sun energy | constant (global) or `LIGHT_SCENE.sun` (per track) | label of "Brightness" / "Shadow contrast" shows the result |
+| Sun energy | `SUN_ENERGY` | 0.8 | ≥ 0 | sunlit brightness | base of `LIGHT_SCENE.sun`; coat glint ∝ sun energy up to `COAT_SUN_ENERGY_MAX` 1.5 | constant (global) or `LIGHT_SCENE.sun` (per track) | label of "Brightness" / "Shadow contrast" shows the result |
 | Ambient energy | `AMBIENT_ENERGY` | 0.4 | ≥ 0 | brightness of shadows and faces away from the sun | everything lit by the scene: track, props, car, probe, mirror env | constant (global) or `LIGHT_SCENE.ambient` | "Ambient" label |
 | Tunnel darkness start | `track_modes.gd` `TUNNEL_DARK_START_M` | 25 m | ≥ 0 | depth into a tunnel (to the nearer portal) where the darkness begins; runs up to twice this long stay lit | short passages vs. long tunnels (1.1.1) | constant | `TrackModes.tunnel_dark` profile; screenshots |
 | Tunnel darkness ramp | `track_modes.gd` `TUNNEL_DARK_RAMP_M` | 50 m | > 0 | depth over which the darkness rises (smoothstep) to 1 | full darkness from 2 × (start + ramp) = 150 m runs | constant | as above |
@@ -1608,7 +1619,7 @@ game into the constants or data files.
 | Texture variant | main.gd `variant`, "Variant" selector (`_scan_variants`), `_apply_variant` | Standard | Standard, Evening (T), Rally (R): what `tracks/<T>/var/` holds | textures, horizon, animated frames, light scene, lamp colours | the track is reloaded | panel, `--variant=T\|R` | `verify/variants.gd -- --track=<T>` |
 | "Ambient" slider | `ambient_k`, `AMBIENT_K_MAX`, `add_ambient_control` | 1.0 | 0 ... 1.5 (step 0.05) | ambient × k | before brightness and contrast; also darkens L | panel, `--ambient=<k>` | label |
 | "Brightness" slider | `brightness_k`, `BRIGHTNESS_K_MIN/_MAX`, `add_brightness_control` | 1.0 | 0.3 ... 1.5 | sun and ambient × k (contrast kept) | × `LIGHT_SCENE.brightness` | panel, `--brightness=<k>` | label, `verify/shadow_contrast.gd` |
-| "Shadow contrast" slider | `shadow_contrast`, `add_shadow_contrast_control` | 0.0 | -1 ... 1 | c > 0 darker shadows, c < 0 weaker, L constant | + `LIGHT_SCENE.contrast`, clamped; c > 0 raises sun energy (coat glint grows) | panel, `--shadowcontrast=<c>` | label, `verify/shadow_contrast.gd` |
+| "Shadow contrast" slider | `shadow_contrast`, `add_shadow_contrast_control` | 0.0 | -1 ... 1 | c > 0 darker shadows, c < 0 weaker, L constant | + `LIGHT_SCENE.contrast`, clamped; c > 0 raises sun energy (coat glint grows, up to 1.5) | panel, `--shadowcontrast=<c>` | label, `verify/shadow_contrast.gd` |
 | Contrast strength | `SHADOW_CONTRAST_MAX_REDUCTION` | 0.8 | 0 ... 1 | ambient taken away at c = 1 | - | constant | `verify/shadow_contrast.gd` |
 | Flatten strength | `SHADOW_FLATTEN_MAX` | 0.8 | 0 ... 1 | share of the way ambient -> L at c = -1 | - | constant | `verify/shadow_contrast.gd` |
 | Min sin | `SHADOW_CONTRAST_MIN_SIN` | 0.05 | > 0 | guard for a low sun | - | constant | - |
@@ -1700,7 +1711,7 @@ Values per track: section 3.3.
 | "Sky in coat" | `CarMesh.sky_boost` (`SKY_BOOST`), `coat_sky()` in `BODY_LIT_SHADER`, `sky_level()` | 0.225 ("+15 %" of d7b2906's 1.5) | 0 ... 3 (0 = off) | the horizon picture (zenith fill above it) as extra sky in the coat, above the horizon line only | 0 in "dark" scenes, × daylight in tunnels; at most 1 − the coat's reflectance; × "Coat", "Reflections × k"; F0 from "Coat reflection"; colours from main.gd `_set_horizon` (`CarMesh.sky_material`, `sky_top`, `sky_horizon`) | panel, `--skyboost=<k>` | `vergleichB2_*.jpg` |
 | Coat sky shape | `SKY_EDGE`, `SKY_FRESNEL_POW`, `SKY_CONTRAST`, `SKY_SATURATION`, `SKY_LEVEL`, `SKY_LEVEL_RANGE`, `SKY_GRADIENT` | (-0.01, 0.04), 3, 1.5, 0.4, 0.15, (0.25, 2), 0.5 | - | horizon line softness (sin of elevation); Fresnel exponent (5 = physical, lower = wider bright edge); contrast around the skyline colour; saturation; target zenith luminance and its clamp (same strength under deep blue and pale skies); gradient top (test ground only) | `SKY_LEVEL` × "Sky in coat" is the overall strength | constant | screenshot |
 | "Coat limit" | `CarMesh.coat_knee` (`COAT_KNEE`), `env_est()` / `knee_scale()` in `BODY_LIT_SHADER` | 0.12 | 0 ... 1 (0 = off) | soft knee on the sky / scenery the coat reflects (linear luminance, estimated from the horizon picture and its fog in the reflection direction): unchanged up to k, at most 2 k; × the coat's F0 on Godot's path and "Sky in coat" | × daylight (no effect deep in tunnels), off in "dark" scenes; never brightens; not on the sun glint, flakes or lamp term; lower = bright skies (CY) weaker, AL / CL start to lose a little below 0.1 | panel, `--coatknee=<k>` | `knee_*.jpg` (1.4) |
-| "Sun glint" | `CarMesh.sun_glint`, `COAT_SUN_RADIANCE`, `COAT_SUN_SIZE` | 1 × 100, 0.06 rad (before: peak 3 × (1 ... 2)) | 0 ... 3 | the sun's image in the coat: × Schlick F (4 head-on ... 100 grazing), blooms | × sun energy after brightness / contrast, "Coat", "Reflections × k"; wider / dimmer with "Paint roughness"; not shadowed; off in tunnels | panel, `--sunglint=<k>` | `vergleichB_CL1sun.jpg` |
+| "Sun glint" | `CarMesh.sun_glint`, `COAT_SUN_RADIANCE`, `COAT_SUN_SIZE`, `COAT_SUN_FRESNEL_MAX`, `COAT_SUN_ENERGY_MAX`, `COAT_SUN_KNEE` | 1; 25, 0.06 rad, 0.25, 1.5, knee (1.5, 4) (part D: 100, no cap / knee; before: peak 3 × (1 ... 2)) | 0 ... 3 | the sun's image in the coat: 25 × min(Schlick F, 0.25) × min(sun brightness, 1.5), soft knee from 1.5 towards 4, × the slider after the knee (1.4) | × sun colour, "Coat", "Reflections × k"; wider / dimmer with "Paint roughness"; not shadowed; off in tunnels | panel, `--sunglint=<k>` | `vergleichE_CL3T_Glanz.jpg`, `vergleichE_TR5_Glanz.jpg` |
 | "Metallic flakes" | `CarMesh.flakes`, `FLAKES_DEFAULT`, `FLAKE_GAIN` / `_SIZE` / `_CELL` / `_TILT` | 0.3; 0.6, 0.35 rad, 4 mm, 0.2 | 0 ... 1 (0 = off, no cost) | wide sun lobe in the paint colour; sparkles up close | sun only (no lamps, no sky); × (1 - coat reflectance), "Coat", "Reflections × k" | panel, `--flakes=<k>` | screenshot |
 | "Lamp reflections" | `CarMesh.lamp_reflect`, `LAMP_REFLECT`, `LIGHT_GLSL` `lr_k` | 0.8 (before 2026-12-16: 1 × "Reflections × k") | 0 ... 1 | brightness of the reflected track lamps (all classes) | on its own, not × "Reflections × k"; 0.8 so the lamps under Modern are not brighter than before / Classic (1.4) | panel, `--lampreflect=<k>` | CY2 tunnel / TR4 numbers (1.4) |
 | Tail / brake / lens glow | `CarLights` (table 2.6) | - | - | `LAMP_GLSL` emission (replaces `TAIL_GLOW` 0.6, 2026-12-06) | - | - | `verify/car_lights.gd` |

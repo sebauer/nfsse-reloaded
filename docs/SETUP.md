@@ -117,7 +117,7 @@ in the clear coat, × its Fresnel F0 0.04, 0 ... 3, default 1.15, 1 = physical; 
 `--skyboost=<k>` (extra sky above the horizon line in the clear coat, 0 ... 3, default 0.225, 0 = off; off in tunnels and
 dark scenes), `--coatknee=<k>` (soft limit on bright sky and scenery in the clear coat, 0 ... 1, default 0.12, 0 = off;
 daylight only, not on the sun glint or lamps),
-`--sunglint=<k>` (the sun's highlight in the coat, 0 ... 3, default 1), `--flakes=<k>` (metallic flakes in the paint,
+`--sunglint=<k>` (the sun's highlight in the coat, × after its soft limit, 0 ... 3, default 1), `--flakes=<k>` (metallic flakes in the paint,
 0 ... 1, default 0.3, 0 = off), `--lampreflect=<k>` (track lamps reflected by the car, 0 ... 1, default 0.8; not × the
 reflection strength), `--matview` (car material classes in flat colours), `--print-fps` (with `--shot`: vsync off, prints the mean FPS from frame 61 to the shot).
 Screenshot runs (`--shot`) start in D, every other start in N.

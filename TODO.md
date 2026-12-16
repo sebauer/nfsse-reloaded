@@ -768,6 +768,9 @@ static reading, not checked by emulation or in the game.
   To check in the game: TR3 (12° behind the start: lit cliffs, long shadows, brighter sun-facing faces), TR5 (into
   the sun at the start), CL3 T (2°: cliff faces towards the sun brighter, very long shadows), CY2 T, the cockpit view
   into the sun. Open: TR6 T (two glows, light kept on the lower one at 6°), CL1 T / AL2 T (broad glows, kept).
+  Coat sun glint tamed (car_mesh.gd COAT_SUN_*: radiance 100 -> 25, Fresnel capped at 0.25, sun brightness at 1.5,
+  soft knee 1.5 -> 4; "Sun glint" scales after it): CL3 T's blown roof blot is a small highlight. To check: visible
+  enough on day tracks (raise "Sun glint" if not), cockpit bonnet.
 - [ ] Volumetric smoke layer for dense clouds (FogVolume or raymarching) on the same source data (SmokeSource): a
   standing burnout or a long spin builds a cloud that billboards can only approximate.
 - [ ] Sparks on wall contact (and car-to-car scrapes): particles.gd could take them as another effect; driven by the

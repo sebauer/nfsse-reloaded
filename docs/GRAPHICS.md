@@ -844,9 +844,10 @@ sun shadows of the track and of the car itself, ambient, tunnel light) and gives
   `COAT_LAMP_GAIN`) is kept where the probe may mirror lamps: in tunnels (by the tunnel amount) and in "dark"
   scenes (TR3, TR4, TR7, every T variant), so the lamps in the paint do not get brighter (docs/LIGHTING.md 1.4).
   Plus a sun glint (emission): the sun's image in the same coat, a gaussian lobe of `COAT_SUN_SIZE` (0.06 rad,
-  wider and dimmer with "Paint roughness") around the sun's mirror direction, radiance `COAT_SUN_RADIANCE` (100) ×
-  the sun's colour and energy × the coat's Schlick Fresnel at v·h (4 head-on, up to 100 at grazing angles: it
-  blooms), × "Sun glint"; faded out on faces turned from the sun; not shadowed (emission has no shadow map), so
+  wider and dimmer with "Paint roughness") around the sun's mirror direction, radiance `COAT_SUN_RADIANCE` (25) ×
+  the coat's Schlick Fresnel at v·h capped at 0.25 × the sun's brightness capped at 1.5, through a soft knee (1.5
+  towards 4), in the sun's colour, × "Sun glint" (docs/LIGHTING.md 1.4; part D had 100, no caps: a blown blot at a
+  low sun); faded out on faces turned from the sun; not shadowed (emission has no shadow map), so
   under a tree or bridge it stays. Metallic flakes (`FLAKES_DEFAULT` 0.3): a wide sun lobe (`FLAKE_SIZE` 0.35 rad)
   in the paint's colour under the coat; up close, where a `FLAKE_CELL` (4 mm) cell of the model covers more than
   about a pixel, single flakes (random normal per cell, tilt `FLAKE_TILT`) sparkle. Probe resolution: Godot renders

@@ -251,14 +251,26 @@ const SKY_SATURATION := 0.4
 const COAT_KNEE := 0.12
 ## Sun glint on the coat (emission, Reloaded; Godot's own sun specular is a point at roughness 0): the sun's mirror
 ## image in the same coat, a gaussian lobe around the sun's mirror direction COAT_SUN_SIZE radians wide (the sun disc
-## and a little glare; wider and dimmer with "Paint roughness"), radiance COAT_SUN_RADIANCE × sun colour × energy ×
-## the coat's Schlick Fresnel at v·h (F0 COAT_F0: 4 head-on, up to 100 at grazing), × coat × reflection strength ×
-## "Sun glint" (sun_glint, --sunglint=<k>, 0 ... 3, default 1), faded out on faces turned from the sun. The core is
-## far above the bloom threshold, so the bloom puts a halo around it. Not shadowed (an emission term knows no shadow
-## map): under a tree or a bridge the glint stays; in tunnels it fades with the daylight. Until 2026-12-16: peak 3 ×
-## (1 ... 2 to grazing), 0.06 rad.
-const COAT_SUN_RADIANCE := 100.0
+## and a little glare; wider and dimmer with "Paint roughness"):
+##   g = COAT_SUN_RADIANCE × min(Schlick Fresnel at v·h, COAT_SUN_FRESNEL_MAX) × lobe × e,
+##   e = the sun's brightness (max channel of colour × energy), at most COAT_SUN_ENERGY_MAX,
+##   glint = coat × reflection strength × "Sun glint" × knee(g) × sun colour (normalised),
+##   knee(g) = g up to COAT_SUN_KNEE.x, above it compressed towards COAT_SUN_KNEE.y (x + d / (1 + d / (y - x))),
+## faded out on faces turned from the sun; "Sun glint" (sun_glint, --sunglint=<k>, 0 ... 3, default 1) scales after
+## the knee, so it raises every glint linearly. Why each step (2026-12-16, part E: a low evening sun made a big blown
+## white blot on the roof / boot, CL3 T): the Fresnel (F0 0.04) rises 25-fold to grazing, exactly where a chase camera
+## sees the roof against a low sun (capped at 0.25: × 6 of head-on); the low-sun floor (scene_light.gd shadow_floor)
+## raises the light's energy to light level ground (CL3 T 7.1), which says nothing about the sun disc's own radiance
+## (capped at 1.5, the evening light at 20° is 1.15); and the knee keeps the core small: it no longer floods the
+## bloom. Day sun (0.8): head-on 0.8 (was 3.2), grazing 5 -> 3.0 (was 80); TR5 seg 0 roof 5.6 -> 3.1 (was 22); CL3 T
+## at most 9.4 -> 3.4 (was ≈ 700). The core is still above the bloom threshold (1.3 × look exposure), a small halo stays. Not shadowed (an emission term knows no shadow map): under a
+## tree or a bridge the glint stays; in tunnels it fades with the daylight. Before part E: radiance 100, no cap, no
+## knee (peak 4 head-on, 100 grazing × sun); before 2026-12-16: peak 3 × (1 ... 2 to grazing), 0.06 rad.
+const COAT_SUN_RADIANCE := 25.0
 const COAT_SUN_SIZE := 0.06
+const COAT_SUN_FRESNEL_MAX := 0.25
+const COAT_SUN_ENERGY_MAX := 1.5
+const COAT_SUN_KNEE := Vector2(1.5, 4.0)
 ## Metallic flakes (Reloaded, panel "Metallic flakes", flakes, --flakes=<k>, 0 ... 1, 0 = off): the paint's flakes as a
 ## second, wide sun lobe (FLAKE_SIZE radians) tinted by the paint colour (the soft coloured sheen around the glint of
 ## a metallic paint), peak flakes × FLAKE_GAIN × sun colour × energy, × coat × reflection strength like the glint; up
@@ -294,7 +306,7 @@ static var coat_knee := COAT_KNEE           # "Coat limit" (--coatknee=<k>): kne
 static var sky_top := Color(0.30, 0.45, 0.80)   # zenith colour of the coat's sky (main.gd _set_horizon: picture top)
 static var sky_horizon := Color(0.70, 0.75, 0.80)   # horizon colour of the coat's sky (the picture at its skyline)
 static var sky_material: ShaderMaterial     # the horizon sky (main.gd HORIZON_SHADER) the coat's sky maps, null = gradient
-static var sun_glint := 1.0                 # "Sun glint" (--sunglint=<k>): × COAT_SUN_RADIANCE, 0 ... 3
+static var sun_glint := 1.0                 # "Sun glint" (--sunglint=<k>): × the glint after its knee (COAT_SUN_KNEE), 0 ... 3
 static var flakes := FLAKES_DEFAULT         # "Metallic flakes" (--flakes=<k>): 0 ... 1, 0 = off
 static var lamp_reflect := LAMP_REFLECT     # "Lamp reflections" (--lampreflect=<k>): × the lamp term, 0 ... 1
 static var sky := {}                    # the sun for the coat's glint (apply_sky): sun_dir, sun_col, dark
@@ -539,7 +551,8 @@ float knee_scale(float y, float k, float w) {
 }
 uniform vec3 sun_dir = vec3(0.321, 0.766, 0.557);   // towards the sun (world; SceneLight.SUN_ROTATION_DEG)
 uniform vec3 sun_col = vec3(0.8);               // sun colour × energy
-uniform vec2 sun_glint = vec2(100.0, 0.06);     // COAT_SUN_RADIANCE × "Sun glint", COAT_SUN_SIZE
+uniform vec4 sun_glint = vec4(25.0, 0.06, 0.25, 1.5);   // COAT_SUN_RADIANCE, COAT_SUN_SIZE, _FRESNEL_MAX, _ENERGY_MAX
+uniform vec3 sun_knee = vec3(1.5, 4.0, 1.0);    // COAT_SUN_KNEE, "Sun glint"
 uniform vec4 flake = vec4(0.0, 0.6, 0.35, 0.004);   // "Metallic flakes", FLAKE_GAIN, FLAKE_SIZE, FLAKE_CELL
 uniform float flake_tilt = 0.2;                      // FLAKE_TILT
 varying vec3 mpos;
@@ -611,9 +624,14 @@ void fragment() {
 				float sz = sun_glint.y + a.x * a.x;
 				float lobe = exp(-th * th / (sz * sz)) * (sun_glint.y / sz) * (sun_glint.y / sz);
 				vec3 hv = normalize(sun_dir + cw_v);
-				float fs = 0.04 + 0.96 * pow(1.0 - clamp(dot(sun_dir, hv), 0.0, 1.0), 5.0);
+				float fs = min(0.04 + 0.96 * pow(1.0 - clamp(dot(sun_dir, hv), 0.0, 1.0), 5.0), sun_glint.z);
 				float sf = smoothstep(0.0, 0.15, nl);
-				EMISSION += coat * sun_glint.x * fs * lobe * sf * sun_col;
+				// the sun disc's brightness (not the low-sun floor's energy boost), then the knee (COAT_SUN_KNEE)
+				float se = max(max(sun_col.r, sun_col.g), sun_col.b);
+				float g = sun_glint.x * fs * lobe * sf * min(se, sun_glint.w);
+				float gd = max(g - sun_knee.x, 0.0);
+				g = min(g, sun_knee.x) + gd / (1.0 + gd / (sun_knee.y - sun_knee.x));
+				EMISSION += coat * sun_knee.z * g * sun_col / max(se, 1e-4);
 				if (flake.x > 0.0) {
 					// metallic flakes (FLAKES_DEFAULT), in the base coat under the clear coat: a wide sun lobe in
 					// the paint's colour; up close, where a flake cell covers more than about a pixel, single
@@ -1237,7 +1255,8 @@ func apply_look() -> void:
 			ccr.append(p[4])
 			var c: Color = p[5]; col.append(Vector4(c.r, c.g, c.b, 1.0))
 		m.set_shader_parameter("cls_a", a); m.set_shader_parameter("cls_ccr", ccr); m.set_shader_parameter("cls_col", col)
-		m.set_shader_parameter("sun_glint", Vector2(COAT_SUN_RADIANCE * sun_glint, COAT_SUN_SIZE))
+		m.set_shader_parameter("sun_glint", Vector4(COAT_SUN_RADIANCE, COAT_SUN_SIZE, COAT_SUN_FRESNEL_MAX, COAT_SUN_ENERGY_MAX))
+		m.set_shader_parameter("sun_knee", Vector3(COAT_SUN_KNEE.x, COAT_SUN_KNEE.y, sun_glint))
 		m.set_shader_parameter("flake", Vector4(flakes, FLAKE_GAIN, FLAKE_SIZE, FLAKE_CELL))
 		m.set_shader_parameter("flake_tilt", FLAKE_TILT)
 		m.set_shader_parameter("lr_k", lamp_reflect)
