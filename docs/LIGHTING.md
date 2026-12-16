@@ -303,7 +303,7 @@ limit", `--coatknee=<k>`, 0 ... 1, default 0.12, 0 = off. Measured (boot lid and
 130 px box behind the camera's car, 1600 × 900; coat contribution = mean sRGB luminance minus the same picture with
 `--coat=0`):
 
-| scene | physical 1 / 0, no knee | physical, knee 0.12 | default 1.25 / 0.375, no knee | default, knee 0.12 |
+| scene | physical 1 / 0, no knee | physical, knee 0.12 | +25 % 1.25 / 0.375, no knee | +25 %, knee 0.12 |
 |---|---|---|---|---|
 | AL1 seg 200 | 12.6 | 12.4 | 37.5 | 36.2 |
 | CL1 seg 300 | 6.0 | 5.9 | 15.9 | 15.2 |
