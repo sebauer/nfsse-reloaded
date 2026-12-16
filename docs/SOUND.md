@@ -296,7 +296,7 @@ was 2.2 m from it.
 
 main tuned the old `OpponentSound` before the merge (5e7c3de, 2026-12-10, by ear: "carry further with distance", a
 full-throttle car was nearly inaudible at 50 m): Godot's inverse distance model with `unit_size` 16 m, volume -3 dB,
-`max_db` +1, `max_distance` 400 m, air absorption -12 dB, the equal-power centre loss uncompensated. The merge first
+`max_db` +1, `max_distance` 400 m, air absorption -12 dB (Godot's units: -24 dB real), the equal-power centre loss uncompensated. The merge first
 put the opponents on the player's law (above), which made them 2.5 ... 4.5 dB quieter from 16 m on. Now every voice of
 a `CarSound(false)` uses that tuning again (`CarSound.opponent_db`, the `OPP_*` constants; the player keeps its law):
 `volume_db = min(logic dB + OPP_VOLUME_DB + 20 log10(OPP_UNIT_SIZE / d), OPP_MAX_DB) - 3.01`, Godot's
@@ -344,9 +344,10 @@ The calibration:
 - `CarSound` computes the distance law itself, `ATTENUATION_DISABLED`, `max_db` 0: `volume_db = logic dB +
   min(0, 20 log10(REF_DISTANCE / d))`, d = voice to camera, `REF_DISTANCE` 3 m (6 m until 2026-12-13); Godot adds its
   `max_distance` fade (`1 - d / MAX_DISTANCE`). Updated per tick (`_level`) and per frame (`_process`, the camera
-  moves). The distance high-shelf is corrected (`attenuation_filter_db`) so Godot applies `(1 - g) x FILTER_DB` with g
-  the distance gain at its own reference `FILTER_REF_DISTANCE` 6 m (`CarSound.filter_gain`): none within 6 m, -0.5 dB at
-  6 m, -12.5 dB at 12 m, as before the level's law went to 3 m (the outside views are quieter, not duller).
+  moves). The distance high-shelf is corrected (`attenuation_filter_db`) so Godot applies `(1 - g) x FILTER_DB` (real
+  dB, x the panel's "Distance damping") with g the distance gain at its own reference `FILTER_REF_DISTANCE` 6 m
+  (`CarSound.filter_gain`): none within 6 m, -0.5 dB at 6 m, -12.5 dB at 12 m (real since 2026-12-15, twice that
+  before), the reference as before the level's law went to 3 m (the outside views are quieter, not duller).
 - **`REF_DISTANCE` 3 m (2026-12-13, the owner's decision: the outside views were hardly quieter than the cockpit).**
   The level: 6 m -6.02 dB, 12 m -12.04 dB; the own engine in the chase near view about -5.3 dB, chase far -8.4 dB
   (was -0.1 / -2.3 dB); the opponents follow through `view_db` (section 3 "Listener"); their own distance law is
@@ -366,8 +367,23 @@ The calibration:
   hit, roadside loop, a hard-panned front squeal) are up to 2.8 dB louder on the near ear than in the old build.
 - Godot's distance high-shelf is twice as deep as its attenuation dB (measured 2026-12-15, white noise: 6 dB asked of
   `(1 - m) x attenuation_filter_db` gave -12 dB above the cutoff; the playback's shelf takes it as the cookbook's A).
-  `FILTER_DB` / `OPP_FILTER_DB` and the shelf figures in this document are in Godot's units, the real shelf is twice
-  them: the opponents' -12 dB is up to -24 dB, e.g. -17 dB at 50 m (8.6 x 2). Not changed: the tuning was by ear.
+  Since 2026-12-15 (later the same day) `FILTER_DB` / `OPP_FILTER_DB` are the real depth above the cutoff, like
+  `REAR_SHADE_DB`: `_out` adds both shelves in real dB and converts once (`CarSound.godot_shelf_db`, / `GODOT_SHELF_SCALE`
+  2). The values stayed (-24 / -12 dB), so the default is half as deep as before: the builds until then handed them
+  to Godot as they are, i.e. -48 dB (player) / -24 dB (opponents; -17 dB at 50 m). Panel "Distance damping" (0 ... 200 %,
+  step 10, default 100 %; `CarSound.distance_damping`; live, not part of "Reset mixer") scales both distance shelves:
+  100 % = the constants, 200 % = the sound before, 0 = none; the rear shelf stays. Measured (headless capture, white
+  noise through an opponent voice ahead, 2026-12-15; the shelf = band level against 100 Hz ... 2 kHz, relative to the
+  same voice with no shelf; +-0.5 dB of noise):
+
+  | opponent, ahead | 2-4 kHz | 4-6 kHz | 6-8 kHz | 8-16 kHz | wanted (real) |
+  |---|---|---|---|---|---|
+  | 50 m, before (old build) | -0.6 | -8.5 | -15.2 | -18.2 | (-17.3) |
+  | 50 m, 100 % | +0.2 | -4.4 | -8.3 | -9.0 | -8.6 |
+  | 50 m, 200 % | -1.3 | -9.3 | -15.5 | -18.6 | -17.3 |
+  | 150 m, before (old build) | -1.7 | -10.4 | -18.0 | -23.4 | (-22.4) |
+  | 150 m, 100 % | -0.2 | -5.2 | -10.3 | -11.9 | -11.2 |
+  | 150 m, 200 % | -1.8 | -11.1 | -18.9 | -23.3 | -22.4 |
 - `CarSound.seat_x`: main.gd moves the player's whole voice set by the eye's lateral offset in the views from the seat
   (cockpit 0.4 m, in-car centre 0), 0 elsewhere: the engine, wind, rear squeal and horn are straight ahead / above /
   behind the driver, as the game centres them.
@@ -455,16 +471,16 @@ a little conservative behind).
 
 Godot has one attenuation filter per voice (a high shelf: cutoff, dB), already used by the distance shelf at 5000 Hz.
 The samples are 16 kHz (content below 8 kHz), so a shelf at 5 kHz barely touches them; the rear shelf needs a lower
-cutoff. The two are merged: depth = distance shelf + rear shelf (both in Godot's units, the rear one / 2, see "Output
-stage"), cutoff = their dB-weighted logarithmic mean, exp((D ln 5000 + R ln 2500) / (D + R)), which keeps the summed loss
+cutoff. The two are merged: depth = distance shelf + rear shelf (both in real dB, converted to Godot's units once, see
+"Output stage"), cutoff = their dB-weighted logarithmic mean, exp((D ln 5000 + R ln 2500) / (D + R)), which keeps the summed loss
 over a logarithmic frequency axis (dB x octaves above the cutoff). In the front half-plane R = 0: the cutoff stays
 5000 Hz and the distance shelf is exactly as before; straight behind and near it is 2500 Hz; far behind in between
-(50 m: about 4200 Hz). The same `(1 - m)` correction as before keeps the depth independent of the voice's level (for a
+(50 m: about 3800 Hz; 4200 Hz with the distance shelves twice as deep before 2026-12-15 or at Distance damping 200 %). The same `(1 - m)` correction as before keeps the depth independent of the voice's level (for a
 very loud near voice m approaches 1 and Godot's shelf can reach at most 2 x 80 x (1 - m) dB; the rear level itself
 makes room).
 
 Measured (2026-12-15, the capture above, an opponent voice at logic 0 dB, band levels behind against ahead at the same
-distance; ahead is unchanged):
+distance; ahead is unchanged; with the distance shelves as deep as Distance damping 200 % today):
 
 | distance | 100-500 Hz | 0.5-1 kHz | 1-2 kHz | 2-3 kHz | 3-4 kHz | 4-6 kHz | 6-8 kHz |
 |---|---|---|---|---|---|---|---|
@@ -485,7 +501,7 @@ the +3.01 dB amplifier, `seat_x`).
   tunnel is in it (engine, tyres, wind, the opponent behind). The game's own tunnel logic stays: wind +20 / pitch
   94, TR6's random one-shot, and Reloaded's "Smooth tunnel sound" crossfade of those (`smooth_tunnel`).
 - Distance high-shelf: each voice's `attenuation_filter_cutoff_hz` / `attenuation_filter_db` (the highs damped by
-  more the further the source; by the distance alone, see "Output stage").
+  more the further the source; by the distance alone, see "Output stage"); panel "Distance damping" 0 ... 200 %.
 - Stereo width 0.75 instead of Godot's 0.5 (12 dB between the channels at the side) and rear shading (sources behind
   duller and 1.5 dB quieter): section 3, "Stereo width" and "Rear shading".
 - Doppler: Godot's, on the opponents' voices (`doppler_tracking`, the listener `main.listener` tracks its velocity: the
@@ -521,8 +537,8 @@ the budget held and Master power <= -3 dBFS, with the numbers of the law before 
 `verify/sound_mixer.gd` "stereo width / rear shading" (2026-12-15): every voice's effective panning strength =
 `stereo_width`, >= 12 dB between the channels at 90 degrees and 0 / 0 dB centred by `CarSound.pan_db`, an opponent voice
 ahead / beside unshaded (cutoff 5000 Hz, level by the law), behind `REAR_LEVEL_DB` quieter with the shelf deeper by
-`REAR_SHADE_DB` / 2 at a lower cutoff, the same with the shading off, the player's own voice behind unshaded; "panel"
-also drives the Stereo width slider and the Rear shading checkbox. `verify/sound_levels.gd` "behind vs beside": behind =
+`godot_shelf_db(REAR_SHADE_DB)` at a lower cutoff, the same with the shading off, the player's own voice behind unshaded; "panel"
+also drives the Stereo width slider, the Rear shading checkbox and (2026-12-15) the Distance damping slider (100 / 200 %). `verify/sound_levels.gd` "behind vs beside": behind =
 ahead + `REAR_LEVEL_DB` (was: equal), its near-ear estimate is Godot's law (`pan_db`; was 1.9 dB x the sideways share).
 `verify/sound_mixer.gd` also checks the mix trim (effects volume 127 = `MIX_TRIM_DB`), the Opponents slider
 (`--vol-opponents=`, the bus created once, its panel slider and Reset), and since 2026-12-13 the cabin fade (on at once
@@ -565,6 +581,7 @@ their result is what the reference above froze.
 | `car_sound.gd` | `FILTER_REF_DISTANCE` | 6 m | the reference of the player's distance high-shelf (none within it), kept apart from `REF_DISTANCE` |
 | `sound_buses.gd` | `PAN_LAW_DB` | +3.0103 dB | calibration, not a taste knob: Godot's centre pan loss, undone on SFX |
 | panel / `car_sound.gd` | Stereo width, `STEREO_WIDTH` | 0.75 (Godot's 0.50 until 2026-12-15) | `CarSound.stereo_width` = Godot's effective 3D panning strength P (0..1) on every voice: 0 mono, 0.5 6 dB, 0.75 12 dB, 0.8 14 dB between the channels at 90 degrees, 1 far channel silent |
+| panel / `car_sound.gd` | Distance damping, `distance_damping` | 100 % | factor on both distance shelves (`FILTER_DB`, `OPP_FILTER_DB`), 0..200 %: 100 % = the constants in real dB, 200 % = the sound until 2026-12-15, 0 = none |
 | panel / `car_sound.gd` | Rear shading, `REAR_SHADE_DB`, `REAR_CUTOFF_HZ`, `REAR_LEVEL_DB` | on, -6 dB, 2500 Hz, -1.5 dB | opponents and car-to-car hits behind the listener: high shelf (real depth) and level x cos² of the angle behind; merged with the distance shelf (cutoff = dB-weighted log mean) |
 | `sound_buses.gd` | `MIX_TRIM_DB` | -6 dB | fixed trim on the SFX bus volume: headroom for the whole mix (not a slider) |
 | panel / `--vol-opponents=` | Opponents (`SoundBuses.GROUPS`, last) | 100 % | the opponents' master, after their compressor |
@@ -576,9 +593,9 @@ their result is what the reference above froze.
 | `car_sound.gd` | `VIEW_DB_RATE` | 40 dB/s (12 until 2026-12-13) | how fast the opponents' outside-view attenuation (`view_db`) follows a view switch (chase far -8.5 dB in about 0.21 s) |
 | `main.gd` | `listener_head()` | cockpit eye (0.4, PBS 0x36c, 0) | where the listener sits on the player's car outside the views from the seat |
 | `main.gd` | `LISTENER_EASE_S`, `LISTENER_JUMP_M` | 0.1 s, 0.05 m | the listener's ease (smoothstep, car body frame) when its place jumps by more than 0.05 m in one frame (a view switch) |
-| `car_sound.gd` | `OPP_UNIT_SIZE`, `OPP_VOLUME_DB`, `OPP_MAX_DB`, `OPP_MAX_DISTANCE`, `OPP_FILTER_DB` | 16 m, -3 dB, +1 dB, 400 m, -12 dB | the opponents' distance law (main's 5e7c3de tuning; `OPP_MAX_DB` only a safety bound since the near cap) |
+| `car_sound.gd` | `OPP_UNIT_SIZE`, `OPP_VOLUME_DB`, `OPP_MAX_DB`, `OPP_MAX_DISTANCE`, `OPP_FILTER_DB` | 16 m, -3 dB, +1 dB, 400 m, -12 dB | the opponents' distance law (main's 5e7c3de tuning; `OPP_MAX_DB` only a safety bound since the near cap); `OPP_FILTER_DB` real dB since 2026-12-15 (-24 dB real before) |
 | `main.gd` | `snd.seat_x` | cockpit eye x (0.4 m) | the player's voices centred on the driver's ear in the views from the seat |
-| `car_sound.gd` | `FILTER_CUTOFF_HZ`, `FILTER_DB` | 5000 Hz, -24 dB | the player's distance high-shelf (Godot's attenuation filter, corrected to follow the distance only; Godot's units: the real shelf is twice as deep) |
+| `car_sound.gd` | `FILTER_CUTOFF_HZ`, `FILTER_DB` | 5000 Hz, -24 dB | the player's distance high-shelf (Godot's attenuation filter, corrected to follow the distance only); real dB since 2026-12-15 (-48 dB real before), converted with `GODOT_SHELF_SCALE` 2 |
 | `car_sound.gd` | `DOPPLER` | true | Godot's Doppler on the opponents' voices (the player's own voices never: see "Listener") |
 | `car_sound.gd` | `OPPONENT_SQUEAL_DB` | -6 dB | the opponent's squeal below the player's |
 | `car_sound.gd` | `OPPONENT_WIND` | true | the opponents' wind / road noise |

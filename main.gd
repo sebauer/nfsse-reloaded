@@ -1738,6 +1738,23 @@ func _add_mixer_controls(box: VBoxContainer) -> void:
 		rear.add_theme_color_override(k, gold)
 	rear.toggled.connect(func(on: bool) -> void: CarSound.rear_shading = on)
 	box.add_child(rear)
+	# distance damping (car_sound.gd FILTER_DB / OPP_FILTER_DB x distance_damping): by-ear A / B, not part of "Reset mixer"
+	var dd_label := Label.new(); dd_label.add_theme_font_size_override("font_size", 13)
+	dd_label.add_theme_color_override("font_color", gold); dd_label.custom_minimum_size.x = 230
+	dd_label.tooltip_text = "Reloaded only: distant cars sound duller (the highs above %.0f Hz damped with distance, up to %.0f dB on your car seen from far, %.0f dB on the opponents)" % [
+		CarSound.FILTER_CUTOFF_HZ, CarSound.FILTER_DB, CarSound.OPP_FILTER_DB]
+	dd_label.mouse_filter = Control.MOUSE_FILTER_PASS
+	var dd := HSlider.new(); dd.min_value = 0; dd.max_value = CarSound.DISTANCE_DAMPING_MAX * 100.0; dd.step = 10
+	dd.focus_mode = Control.FOCUS_NONE; dd.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	dd.size_flags_vertical = Control.SIZE_SHRINK_CENTER
+	dd.tooltip_text = "%s\n0 ... 200 %% of that depth (100 %% = as designed, 200 %% = the sound before 2026-12-15, 0 = off; default 100 %%); distance damping" % dd_label.tooltip_text
+	dd.value_changed.connect(func(v: float) -> void:
+		CarSound.distance_damping = v / 100.0
+		dd_label.text = "Distance damping: %d %%%s" % [int(v), "  (off)" if v <= 0.0 else ("  (old)" if v >= 200.0 else "")])
+	dd.value = CarSound.distance_damping * 100.0
+	dd.value_changed.emit(dd.value)
+	var dd_row := HBoxContainer.new(); box.add_child(dd_row)
+	dd_row.add_child(dd_label); dd_row.add_child(dd)
 	var sliders: Array[HSlider] = []
 	for g: Array in SoundBuses.GROUPS:
 		var bus: StringName = g[0]

@@ -40,7 +40,7 @@ const MAX_DISTANCE := 300.0
 ## "Opponents' distance law"): Godot's inverse distance model as it played then, level = min(logic dB + OPP_VOLUME_DB +
 ## 20 log10(OPP_UNIT_SIZE / d), OPP_MAX_DB) x (1 - d / OPP_MAX_DISTANCE), per stereo channel 3.01 dB below that (the
 ## old build's uncompensated pan law; the SFX amplifier is undone in volume_db): about -10 dB at 50 m for a
-## full-throttle car. Highs damped by up to OPP_FILTER_DB.
+## full-throttle car. Highs damped by up to OPP_FILTER_DB (real dB, see FILTER_DB).
 const OPP_UNIT_SIZE := 16.0
 const OPP_MAX_DB := 1.0              # safety bound on the level (the near boost cap OPP_NEAR_DB acts first)
 const OPP_VOLUME_DB := -3.0
@@ -75,10 +75,18 @@ static var view_db := 0.0
 ## gain with FILTER_REF_DISTANCE instead of REF_DISTANCE (filter_gain()), i.e. none within 6 m: the level's law went to
 ## 3 m on 2026-12-13, the shelf stayed where it was so the outside views are not duller than before. Godot scales its
 ## shelf by the voice's whole gain (logic volume included); _out() corrects attenuation_filter_db so the shelf follows
-## the distance only.
+## the distance only. FILTER_DB / OPP_FILTER_DB are the real shelf depth above the cutoff (the full distance effect),
+## like REAR_SHADE_DB; Godot's attenuation shelf comes out at GODOT_SHELF_SCALE x the dB it is given (measured
+## 2026-12-15: -6 dB asked gave -12 dB above the cutoff), godot_shelf_db() converts. Until 2026-12-15 both constants
+## were handed to Godot as they are, so the shelves were twice as deep (-48 / -24 dB): Distance damping 200 %.
 const FILTER_REF_DISTANCE := 6.0
 const FILTER_CUTOFF_HZ := 5000.0
 const FILTER_DB := -24.0
+const GODOT_SHELF_SCALE := 2.0
+## Panel "Distance damping" (Reloaded only, 2026-12-15): a factor on both distance shelves (FILTER_DB, OPP_FILTER_DB),
+## 1 = the constants, 2 = the build before 2026-12-15, 0 = none. Live, not part of "Reset mixer"; the rear shelf stays.
+const DISTANCE_DAMPING_MAX := 2.0
+static var distance_damping := 1.0
 ## Godot's Doppler (speed of sound 343 m/s) from the velocities of the voices and the listener (both tracked per
 ## frame), on the opponents' voices only. The player's own voices have Doppler tracking off (2026-12-13): they are
 ## shifted by listen_shift = listener - camera, which jumps by metres on a view switch and swings around the car while
@@ -236,7 +244,8 @@ func _voice(n: String, pos: Vector3, bus: StringName) -> Voice:
 	p.attenuation_model = AudioStreamPlayer3D.ATTENUATION_DISABLED     # the distance law is _out()'s
 	p.max_db = MAX_DB if is_player else OPP_MAX_DB
 	p.max_distance = MAX_DISTANCE if is_player else OPP_MAX_DISTANCE
-	p.attenuation_filter_cutoff_hz = FILTER_CUTOFF_HZ; p.attenuation_filter_db = FILTER_DB if is_player else OPP_FILTER_DB
+	p.attenuation_filter_cutoff_hz = FILTER_CUTOFF_HZ
+	p.attenuation_filter_db = godot_shelf_db(FILTER_DB if is_player else OPP_FILTER_DB)    # _out() sets the real one
 	p.doppler_tracking = AudioStreamPlayer3D.DOPPLER_TRACKING_IDLE_STEP if DOPPLER and not is_player \
 			else AudioStreamPlayer3D.DOPPLER_TRACKING_DISABLED     # the own car: no Doppler (see DOPPLER)
 	add_child(p)
@@ -342,6 +351,10 @@ static func distance_gain(d: float) -> float:
 static func filter_gain(d: float) -> float:
 	return minf(1.0, FILTER_REF_DISTANCE / d if d > 0.0 else 1.0) * maxf(0.0, 1.0 - d / MAX_DISTANCE)
 
+## A real shelf depth (dB) in the units of Godot's attenuation_filter_db (see GODOT_SHELF_SCALE).
+static func godot_shelf_db(real_db: float) -> float:
+	return real_db / GODOT_SHELF_SCALE
+
 ## An opponent's distance gain (linear, without the near cap), for its high shelf (none within OPP_UNIT_SIZE).
 static func opponent_distance_gain(d: float) -> float:
 	return minf(1.0, OPP_UNIT_SIZE / d if d > 0.0 else 1.0) * maxf(0.0, 1.0 - d / OPP_MAX_DISTANCE)
@@ -440,11 +453,10 @@ func _out(v: Voice) -> void:
 		g = opponent_distance_gain(v.dist); shelf = OPP_FILTER_DB
 	# Godot's shelf: (1 - min(1, m)) x attenuation_filter_db, m = db_to_linear(volume_db) x (1 - d / max_distance);
 	# wanted: (1 - g) x the shelf with g the distance gain alone (whatever volume_db holds: logic, view_db, field_db).
-	# Godot hands that dB to its high shelf as the cookbook's A, so the real shelf is twice it (measured 2026-12-15: -6 dB
-	# asked gave -12 dB above the cutoff); FILTER_DB / OPP_FILTER_DB are in Godot's units, REAR_SHADE_DB is the real
-	# depth, hence the / 2.
-	var d_att := shelf * (1.0 - g)
-	var r_att := REAR_SHADE_DB / 2.0 * v.rear
+	# Both shelves in real dB (FILTER_DB / OPP_FILTER_DB x distance_damping, REAR_SHADE_DB), converted to Godot's units
+	# once at the end (godot_shelf_db: its shelf comes out twice as deep as asked).
+	var d_att := shelf * distance_damping * (1.0 - g)
+	var r_att := REAR_SHADE_DB * v.rear
 	var att := d_att + r_att
 	# One filter per voice: the cutoff is the dB-weighted logarithmic mean of the two shelves' cutoffs, which keeps the
 	# summed loss over a logarithmic frequency axis (dB x octaves above the cutoff) of distance shelf + rear shelf. Ahead
@@ -455,7 +467,7 @@ func _out(v: Voice) -> void:
 		hz = exp((d_att * log(FILTER_CUTOFF_HZ) + r_att * log(REAR_CUTOFF_HZ)) / att)
 	if p.attenuation_filter_cutoff_hz != hz: p.attenuation_filter_cutoff_hz = hz
 	var m := minf(1.0, db_to_linear(p.volume_db) * maxf(0.0, 1.0 - v.dist / p.max_distance))
-	p.attenuation_filter_db = clampf(att / (1.0 - m), -80.0, 0.0) if m < 0.9999 else 0.0
+	p.attenuation_filter_db = clampf(godot_shelf_db(att) / (1.0 - m), -80.0, 0.0) if m < 0.9999 else 0.0
 
 ## The listener moves every frame: the playing voices follow it (a world one-shot with the listen_shift). The player's
 ## CarSound also drives the cabin stage's fade (SoundBuses.update_cabin, once per drawn frame).
