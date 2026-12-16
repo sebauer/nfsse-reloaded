@@ -44,7 +44,8 @@ panel rows) is `scene_light.gd` (`SceneLight`, main.gd `scene_light`), the track
    ▼
  car             car_mesh.gd lit shaders (Godot lighting: sun + shadows, ambient, sky / probe radiance, pool lights)
    │  + clear coat (COAT_F0 × "Coat reflection", Schlick; COAT_LAMP_GAIN in tunnels / dark scenes), sky in the coat
-   │    (SKY_BOOST, art-directed, off in tunnels / dark scenes), sun glint (COAT_SUN_RADIANCE),
+   │    (SKY_BOOST, art-directed, off in tunnels / dark scenes), both through a soft knee on bright sky / scenery
+   │    (COAT_KNEE, daylight only), sun glint (COAT_SUN_RADIANCE),
    │    metallic flakes (FLAKES_DEFAULT), tunnel look (TUNNEL_LOOK)
    │  + light reflections: the LIGHT_MAX nearest pool lights as spheres (LIGHT_GLSL, Karis, Fresnel)
    ▼
@@ -267,9 +268,9 @@ sharp, fed by Godot's specular path (the "Reflect scenery" probe, else the sky c
 
 Art-directed paint (2026-12-16, after the physical coat of 34e35ca was barely visible: the chase view mostly mirrors
 dark road and grass, the smooth low-poly normals spread the reflection, the probe is 256 px). Like Forza / GT the
-paint reflects more than a real coat would, with two knobs: "Coat reflection" (`COAT_SKY_GAIN`) 0 ... 3, default 2 =
-F0 0.08 (1 = physical 0.04; at 3 it starts to look like plastic): the face-on panels mirror the probe (scenery, grass,
-sky) twice as strongly. "Sky in coat" (`SKY_BOOST`) 0 ... 3, default 1.5: on top of Godot's reflection the coat adds
+paint reflects more than a real coat would, with two knobs: "Coat reflection" (`COAT_SKY_GAIN`) 0 ... 3, default 1.25 =
+F0 0.05 (1 = physical 0.04; at 2 the face-on panels mirror the probe twice as strongly, at 3 it starts to look like
+plastic). "Sky in coat" (`SKY_BOOST`) 0 ... 3, default 0.375: on top of Godot's reflection the coat adds
 the track's horizon picture as emission, mapped like the sky (main.gd `HORIZON_SHADER`; above it the zenith fill
 colour; the test ground: a gradient `SKY_GRADIENT`), only for reflection directions above the horizon (faded in over
 `SKY_EDGE`, sin of the elevation -0.01 ... 0.04: a crisp horizon line). Shaped for readability: contrast around the
@@ -280,10 +281,41 @@ skies, 0.6, give about the same strength; without it CY2 turned the car white). 
 and exponent `SKY_FRESNEL_POW` 3 (a wider edge than physical) × "Sky in coat", at most 1 − the coat's own
 reflectance (grazing edges cannot exceed a full mirror), × coat × reflection strength × daylight. Not occluded (a
 bridge does not hide it; it fades only by the tunnel amount). The base colour stays readable: it is only × (1 − the
-coat's Godot reflectance), 8 % head-on at the default. The sun glint is the sun's image in the same coat: radiance
+coat's Godot reflectance), 5 % head-on at the default. The sun glint is the sun's image in the same coat: radiance
 `COAT_SUN_RADIANCE` 100 × sun colour × energy × Schlick F at v·h (4 head-on ... 100 grazing, far above the bloom
 threshold: it blooms), lobe `COAT_SUN_SIZE` 0.06 rad (wider and dimmer with "Paint roughness"). Before: coat f0 0.007,
-f90 0.35 (`COAT_SKY_GAIN` 0.35), glint peak 3 × (1 ... 2). Probe: Godot's `UPDATE_ALWAYS` needs the 256 px atlas
+f90 0.35 (`COAT_SKY_GAIN` 0.35), glint peak 3 × (1 ... 2). Defaults: d7b2906 had 2 / 1.5, which the owner found far
+too strong; he chose "+25 %" of the way from physical (1 / 0) to that: 1.25 / 0.375 (2026-12-16).
+
+Coat limit (`COAT_KNEE`, 2026-12-16). At the same settings the paint on CY1 mirrored far more than on AL1, already at
+the physical 1 / 0: CY1's sky is almost white-cyan near the horizon, the road light grey concrete and the buildings
+light, so the probe returns much more light than AL1's deep blue sky, dark asphalt and grass, and the upward panels
+(boot lid, roof) mirror that bright band. The coat therefore takes the reflected environment through a soft knee:
+y' = y up to the knee k, above it k + (y − k) / (1 + (y − k) / k) (slope 1 at k, at most 2 k), y = the linear
+luminance of the environment in the reflection direction. Godot's path reflects the probe, which a spatial shader
+cannot read, so y is estimated from the sky as the probe sees it (`env_est`: the horizon picture mapped like
+`coat_sky`, plus the sky's horizon fog; below the horizon the picture's bottom rows). The coat's F0 on Godot's path
+and the "Sky in coat" term are × y' / y; the coat's reflectance that darkens the base colour and the sky cap stay.
+Faded in by the daylight (the estimate is the sky, so nothing changes deep in tunnels) and off in "dark" scenes; the
+factor is ≤ 1, so nothing gets brighter. The sun glint, the flakes and the lamp term (`LIGHT_GLSL`) are not limited.
+At grazing angles the limit is weaker than y' / y (Godot derives f90 = min(50 f0, 1) from the scaled F0). Panel "Coat
+limit", `--coatknee=<k>`, 0 ... 1, default 0.12, 0 = off. Measured (boot lid and roof, the paint pixels of a 120 ×
+130 px box behind the camera's car, 1600 × 900; coat contribution = mean sRGB luminance minus the same picture with
+`--coat=0`):
+
+| scene | physical 1 / 0, no knee | physical, knee 0.12 | default 1.25 / 0.375, no knee | default, knee 0.12 |
+|---|---|---|---|---|
+| AL1 seg 200 | 12.6 | 12.4 | 37.5 | 36.2 |
+| CL1 seg 300 | 6.0 | 5.9 | 15.9 | 15.2 |
+| CY1 seg 60 | 34.8 | 21.4 | 58.6 | 35.3 |
+
+So at the defaults CY1 is within 3 % of AL1 (it was 1.6 ×), AL1 and CL1 lose 1 / 255 or less. Knee 0.15 gives CY1
+39.7, 0.1 gives 31.5. CY2 tunnel seg 636 (chase near): the frames with the knee at 0.12, with the knee off, and with
+d7b2906's 2 / 1.5 are bit-identical apart from the HUD clock; the dark scenes are untouched by construction (knee off
+there, `COAT_LAMP_GAIN` unchanged). Screenshots: `workspaces/postfx/shots/lookB5/` (`knee_*.jpg`, raw shots in
+`raw/`).
+
+Probe: Godot's `UPDATE_ALWAYS` needs the 256 px atlas
 (larger atlases are refused with a warning), so it stays 256; GPU cost of the new paint at the AL1 field start
 (`--fxbench=145,265`, 1600×900): 1.75 ms mean (1.70 with `--flakes=0`), frame time unchanged.
 
@@ -1445,11 +1477,12 @@ Values per track: section 3.3.
 | "Coat" | `CarMesh.coat_strength` | 1.0 | 0 ... 1 | paint clear coat | coat lobe of the lamp reflections too | panel, `--coat=<k>` | - |
 | "Paint roughness" | `CarMesh.paint_roughness` | 0.0 | 0 ... 1 | sharpness of the paint's base reflection | - | panel, `--roughness=<k>` | - |
 | Material classes | `MAT_PARAMS` l.178 | rough / spec / metal / coat / coat rough per class | - | per class look and Fresnel F0 (0.16 × spec², metallic: texel colour) | lamp reflections and tunnel look use these | constant | `--matview` |
-| "Coat reflection" | `CarMesh.coat_sky_gain` (`COAT_SKY_GAIN`), `COAT_F0`, `coat_gain()` | 2.0 = F0 0.08 (art-directed; 1 = physical F0 0.04, f90 1; 34e35ca 1; before 2026-12-16 0.175 in these units) | 0 ... 3 (f90 = min(2k, 1)) | scenery / sky in the clear coat, Schlick Fresnel: 8 % head-on at 2, mirror at grazing; 3 looks like plastic | capped at `COAT_LAMP_GAIN` 0.175 by the tunnel amount and in "dark" scenes (the probe's lamps, 1.4); the part above 1 fades with daylight ^ `COAT_BOOST_FADE_POW`; × "Coat", "Reflections × k"; sharpness "Paint roughness" | panel, `--coatsky=<k>` | `vergleichB2_*.jpg` |
+| "Coat reflection" | `CarMesh.coat_sky_gain` (`COAT_SKY_GAIN`), `COAT_F0`, `coat_gain()` | 1.25 = F0 0.05 (art-directed, "+25 %" of d7b2906's 2; 1 = physical F0 0.04, f90 1; 34e35ca 1; before 2026-12-16 0.175 in these units) | 0 ... 3 (f90 = min(2k, 1)) | scenery / sky in the clear coat, Schlick Fresnel: 5 % head-on at 1.25, mirror at grazing; 3 looks like plastic | capped at `COAT_LAMP_GAIN` 0.175 by the tunnel amount and in "dark" scenes (the probe's lamps, 1.4); the part above 1 fades with daylight ^ `COAT_BOOST_FADE_POW`; × "Coat", "Reflections × k"; sharpness "Paint roughness" | panel, `--coatsky=<k>` | `vergleichB2_*.jpg` |
 | Coat boost fade | `COAT_BOOST_FADE_POW` | 8 | ≥ 1 | how fast the part of "Coat reflection" above 1 goes at tunnel portals | lower: the boost reaches further into a portal, where the probe sees the tunnel lamps (owner's limit, 1.4) | constant | CY2 tunnel numbers (1.4) |
 | Coat lamp cap | `COAT_LAMP_GAIN` | 0.175 (= the old coat, f0 0.007, f90 0.35) | ≤ "Coat reflection" | coat gain in tunnels and dark scenes | raising it makes the probe-mirrored lamps brighter (owner's limit, 1.4) | constant | CY2 tunnel numbers (1.4) |
-| "Sky in coat" | `CarMesh.sky_boost` (`SKY_BOOST`), `coat_sky()` in `BODY_LIT_SHADER`, `sky_level()` | 1.5 | 0 ... 3 (0 = off) | the horizon picture (zenith fill above it) as extra sky in the coat, above the horizon line only | 0 in "dark" scenes, × daylight in tunnels; at most 1 − the coat's reflectance; × "Coat", "Reflections × k"; F0 from "Coat reflection"; colours from main.gd `_set_horizon` (`CarMesh.sky_material`, `sky_top`, `sky_horizon`) | panel, `--skyboost=<k>` | `vergleichB2_*.jpg` |
+| "Sky in coat" | `CarMesh.sky_boost` (`SKY_BOOST`), `coat_sky()` in `BODY_LIT_SHADER`, `sky_level()` | 0.375 ("+25 %" of d7b2906's 1.5) | 0 ... 3 (0 = off) | the horizon picture (zenith fill above it) as extra sky in the coat, above the horizon line only | 0 in "dark" scenes, × daylight in tunnels; at most 1 − the coat's reflectance; × "Coat", "Reflections × k"; F0 from "Coat reflection"; colours from main.gd `_set_horizon` (`CarMesh.sky_material`, `sky_top`, `sky_horizon`) | panel, `--skyboost=<k>` | `vergleichB2_*.jpg` |
 | Coat sky shape | `SKY_EDGE`, `SKY_FRESNEL_POW`, `SKY_CONTRAST`, `SKY_SATURATION`, `SKY_LEVEL`, `SKY_LEVEL_RANGE`, `SKY_GRADIENT` | (-0.01, 0.04), 3, 1.5, 0.4, 0.15, (0.25, 2), 0.5 | - | horizon line softness (sin of elevation); Fresnel exponent (5 = physical, lower = wider bright edge); contrast around the skyline colour; saturation; target zenith luminance and its clamp (same strength under deep blue and pale skies); gradient top (test ground only) | `SKY_LEVEL` × "Sky in coat" is the overall strength | constant | screenshot |
+| "Coat limit" | `CarMesh.coat_knee` (`COAT_KNEE`), `env_est()` / `knee_scale()` in `BODY_LIT_SHADER` | 0.12 | 0 ... 1 (0 = off) | soft knee on the sky / scenery the coat reflects (linear luminance, estimated from the horizon picture and its fog in the reflection direction): unchanged up to k, at most 2 k; × the coat's F0 on Godot's path and "Sky in coat" | × daylight (no effect deep in tunnels), off in "dark" scenes; never brightens; not on the sun glint, flakes or lamp term; lower = bright skies (CY) weaker, AL / CL start to lose a little below 0.1 | panel, `--coatknee=<k>` | `knee_*.jpg` (1.4) |
 | "Sun glint" | `CarMesh.sun_glint`, `COAT_SUN_RADIANCE`, `COAT_SUN_SIZE` | 1 × 100, 0.06 rad (before: peak 3 × (1 ... 2)) | 0 ... 3 | the sun's image in the coat: × Schlick F (4 head-on ... 100 grazing), blooms | × sun energy after brightness / contrast, "Coat", "Reflections × k"; wider / dimmer with "Paint roughness"; not shadowed; off in tunnels | panel, `--sunglint=<k>` | `vergleichB_CL1sun.jpg` |
 | "Metallic flakes" | `CarMesh.flakes`, `FLAKES_DEFAULT`, `FLAKE_GAIN` / `_SIZE` / `_CELL` / `_TILT` | 0.3; 0.6, 0.35 rad, 4 mm, 0.2 | 0 ... 1 (0 = off, no cost) | wide sun lobe in the paint colour; sparkles up close | sun only (no lamps, no sky); × (1 - coat reflectance), "Coat", "Reflections × k" | panel, `--flakes=<k>` | screenshot |
 | "Lamp reflections" | `CarMesh.lamp_reflect`, `LAMP_REFLECT`, `LIGHT_GLSL` `lr_k` | 0.8 (before 2026-12-16: 1 × "Reflections × k") | 0 ... 1 | brightness of the reflected track lamps (all classes) | on its own, not × "Reflections × k"; 0.8 so the lamps under Modern are not brighter than before / Classic (1.4) | panel, `--lampreflect=<k>` | CY2 tunnel / TR4 numbers (1.4) |
