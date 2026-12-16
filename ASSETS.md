@@ -136,6 +136,7 @@ python3 build_assets.py --game <game folder> --only upscale --tracks CL1 --reale
 | `lights/edge_TR4.json`: the light tubes on TR4's barriers (one lamp every 4 nodes per side: TRI node, TRI x, y, z; the measured textures, tube rows and node runs) | own measurement: the tube row from the texture's row statistics, positions as the iso-line of that row on the converted track's barrier triangles | scratch script (Godot, not in the repo), checked by `verify/track_lights.gd` | `track_lights.gd` |
 | `lights/fire_TR4.json`: TR4's burning oil barrels (flame core per barrel: TRI node, TRI x, y, z, prop index; the light's energy per animation frame) | own measurement: flame uv from the texel statistics of the five frames, positions off the prop quads, frame gains from the flame luminance per frame | the same scratch script | `track_lights.gd` |
 | `fx/smoke_sixway_a.png`, `fx/smoke_sixway_b.png`: the six-way lit smoke flipbook of the particle effects (8 x 8 frames of 256 px; a = light from the right, top, behind + alpha, b = from the left, bottom, front) | own work: a Blender Mantaflow smoke simulation rendered with Cycles six times per frame (one light direction each), no game data; CC BY-NC-SA 4.0 (`LICENSE-assets`) | `tools/bake_smoke.py` (`blender --background --factory-startup --python tools/bake_smoke.py -- fx`, about 8 min with a GPU; docs/GRAPHICS.md "Particle effects") | `particles.gd`, `fx/puff.gdshader` |
+| `assets/modern/props/palm/palm.gltf`, `palm.bin`: the palm of the modern look (trunk + fronds, 7 500 triangles) | own work: generated, no game data and no third-party mesh (its bark textures are Poly Haven's, see below); CC BY-NC-SA 4.0 (`LICENSE-assets`) | `tools/make_modern_props.py palm assets/modern/props/palm` | `modern_props.gd` |
 
 The maps hold class letters and UV regions only, no game pixels, so they are committed. The smoke flipbook is
 rendered from our own simulation; the PNGs are committed so that nobody needs Blender to run Reloaded. The light files hold
@@ -158,7 +159,9 @@ PBR material sets and one sky from Poly Haven, used only by the optional modern 
 docs/GRAPHICS.md "Modern look"). All of them are CC0 1.0 (public domain, https://polyhaven.com/license), unmodified
 downloads; no game data is involved. Per set three files `<set>_diff_1k.jpg` (albedo), `<set>_nor_gl_1k.jpg` (normal,
 OpenGL) and `<set>_arm_1k.jpg` (AO / roughness / metal), 1024 px; their `.import` files set VRAM compression and
-mipmaps. 35.8 MB in total, 19.7 MB of it the sky.
+mipmaps. The plant models under `assets/modern/props/` are Poly Haven's glTF downloads cut down by
+`tools/make_modern_props.py reduce` (fewer leaf clusters and twigs, see the tool; their 1K textures unmodified).
+54.9 MB in total, 19.7 MB of it the sky.
 
 | asset | source | author (Poly Haven) | licence | size |
 |---|---|---|---|---|
@@ -168,6 +171,9 @@ mipmaps. 35.8 MB in total, 19.7 MB of it the sky.
 | `assets/modern/coast_sand_01/` (sand) | https://polyhaven.com/a/coast_sand_01 | Rob Tuytel | CC0 | 2.6 MB |
 | `assets/modern/rock_face_03/` (rock) | https://polyhaven.com/a/rock_face_03 | Dario Barresi (photography), Rico Cilliers (processing) | CC0 | 2.7 MB |
 | `assets/modern/concrete_wall_008/` (concrete) | https://polyhaven.com/a/concrete_wall_008 | Charlotte Baglioni (photography), Dario Barresi (processing) | CC0 | 1.7 MB |
+| `assets/modern/props/island_tree_02/` (tree: reduced mesh + 1K textures) | https://polyhaven.com/a/island_tree_02 | Rob Tuytel, Rico Cilliers | CC0 | 9.9 MB |
+| `assets/modern/props/searsia_lucida/` (bush: its variant a, reduced + 1K textures) | https://polyhaven.com/a/searsia_lucida | James Ray Cock, Jenelle van Heerden | CC0 | 4.0 MB |
+| `assets/modern/props/palm/textures/` (bark of the generated palm) | https://polyhaven.com/a/palm_tree_bark | Dimitrios Savva, Rico Cilliers | CC0 | 4.9 MB |
 | `assets/modern/sky/kloofendal_48d_partly_cloudy_puresky_4k.hdr` (4096 x 2048 HDRI) | https://polyhaven.com/a/kloofendal_48d_partly_cloudy_puresky | Greg Zaal (original), Jarod Guest (sky edits) | CC0 | 19.7 MB |
 
 Downloaded 2026-12-15 through the Poly Haven API (`https://api.polyhaven.com/files/<id>`: `Diffuse`, `nor_gl`, `arm`

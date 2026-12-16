@@ -123,6 +123,7 @@ var scene_light: SceneLight   # Reloaded: sun, ambient, bloom, haze per track an
 var sun: DirectionalLight3D  # = scene_light.sun
 var track_mat := TrackMaterial.new()   # Reloaded: the track shader, emissive lights, far glow (track_material.gd)
 var modern := ModernMaterial.new()     # Reloaded: the optional modern look (modern_material.gd, --modern)
+var modern_props := ModernProps.new()  # ... its 3D roadside props (modern_props.gd)
 var track_overlaps := TrackOverlaps.new()   # Reloaded: where far road parts overlap, only the camera's leg
 var track_lights: TrackLights  # Reloaded: lights at the lamps painted into the tunnels (track_lights.gd)
 var car_lights: CarLights      # Reloaded: the car's headlights, tail and brake lights (car_lights.gd)
@@ -936,6 +937,7 @@ func _load_track(i: int) -> void:
 			var anim := "%s/%s_anim.json" % [vdir, road.track_name]
 			if vdir == "" or not FileAccess.file_exists(anim): anim = "%s/%s/%s_anim.json" % [TRACK_DIR, road.track_name, road.track_name]
 			_collect_prop_anim(anim)
+			modern_props.apply(modern, road.track_name, road, prop_meshes, _animated_prop_nodes())   # modern look (off: nothing)
 			_build_lighthouse(model)
 			status.text = "%s loaded (%d nodes)" % [road.track_name, road.count]
 		else:
@@ -1077,6 +1079,13 @@ func _collect_prop_anim(path: String) -> void:
 			"emission": emits, "material": mat, "nodes": nodes, "shown": 0})
 	if not track_mat.sprite_emit_mats.is_empty(): track_mat.set_glow(track_mat.glow_gain)
 	_apply_prop_anim()
+
+## The prop nodes of the animated descriptions (prop_anim) as a set: ModernProps leaves them as they are.
+func _animated_prop_nodes() -> Dictionary:
+	var out := {}
+	for a in prop_anim:
+		for mi: MeshInstance3D in a["nodes"]: out[mi] = true
+	return out
 
 ## The overrides on (animated) or off (the glb's material), then the current frame.
 func _apply_prop_anim() -> void:

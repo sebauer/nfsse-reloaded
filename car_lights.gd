@@ -578,6 +578,7 @@ func update_prop_shadows(road: TrackRoad, seg: int, prop_meshes: Dictionary) -> 
 		for node: Node in prop_meshes[e[1]]:
 			var mi := node as MeshInstance3D
 			if mi == null or mi.mesh == null or prop_used >= prop_pool.size(): continue
+			if mi.has_meta("modern_prop"): continue      # drawn as a 3D model (ModernProps): it casts by itself
 			var x: Variant = facing_xform(mi, lp)
 			if x == null: continue
 			var c := prop_pool[prop_used]; prop_used += 1

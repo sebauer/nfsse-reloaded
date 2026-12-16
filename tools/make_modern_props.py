@@ -1,0 +1,278 @@
+#!/usr/bin/env python3
+"""Makes the 3D roadside plants of the modern look (assets/modern/props/, docs/GRAPHICS.md "Modern look", ASSETS.md
+"Third-party CC0 assets"). No game data involved. Python 3.9+ with numpy.
+
+    python3 tools/make_modern_props.py reduce <model>.gltf <preset> <out folder>
+    python3 tools/make_modern_props.py palm <out folder>
+
+reduce: a Poly Haven plant (its glTF download: <model>.gltf + .bin + textures/) is far too heavy for 100 ... 200
+copies along a road (island_tree_02: 1.07 million triangles, 40 MB). A plant is thousands of small separate pieces
+(leaf clusters, twigs); the preset (PRESETS) keeps a fraction of the pieces of each material, chosen at random or the
+biggest ones, and scales the kept ones up about their own centres so the crown stays closed. The trunk is kept as it
+is. Writes one mesh with one surface per material (<name>.gltf + .bin, the textures referenced as before; copy the
+textures/ folder beside it), alpha blending turned into alpha test (depth and shadows work).
+
+palm: Poly Haven and the other CC0 libraries have no palm, so this one is generated: a slightly bent trunk (to be
+textured with Poly Haven's palm_tree_bark) and a crown of feather fronds built from real leaflets (no leaf texture:
+vertex colours), about 6000 triangles, 16 m tall. Own work (LICENSE-assets).
+"""
+import json
+import math
+import os
+import sys
+
+import numpy as np
+
+CT = {5123: '<u2', 5125: '<u4', 5126: '<f4'}
+# preset: model node (None = the first), then per material name suffix: (fraction kept, scale of the kept pieces,
+# 'random' | 'big', pieces of at least this many triangles are always kept)
+PRESETS = {
+    'island_tree_02': {'node': None, 'parts': {
+        'island_tree_02': (1.0, 1.0, 'big', 0),
+        'island_tree_02_leaves': (0.12, 2.7, 'random', 10 ** 9),
+        'island_tree_02_branches': (0.025, 1.0, 'big', 10 ** 9)}},
+    'searsia_lucida': {'node': 'searsia_lucida_a_LOD0', 'parts': {
+        'searsia_lucida': (0.02, 1.0, 'big', 40),
+        'searsia_lucida_leaves': (0.75, 1.9, 'random', 10 ** 9),
+        'searsia_lucida_twigs': (1.0, 1.0, 'big', 0)}},
+}
+
+
+def read_gltf(path):
+    with open(path, encoding='utf-8') as f:
+        g = json.load(f)
+    with open(os.path.join(os.path.dirname(path), g['buffers'][0]['uri']), 'rb') as f:
+        b = f.read()
+
+    def acc(i):
+        a = g['accessors'][i]
+        bv = g['bufferViews'][a['bufferView']]
+        n = {'VEC3': 3, 'VEC2': 2, 'SCALAR': 1}[a['type']]
+        return np.frombuffer(b, CT[a['componentType']], a['count'] * n,
+                             bv.get('byteOffset', 0) + a.get('byteOffset', 0)).reshape(-1, n)
+    return g, acc
+
+
+def pieces(idx, nv):
+    """label per vertex: the smallest vertex index of its connected piece"""
+    lab = np.arange(nv)
+    t = idx.reshape(-1, 3)
+    while True:
+        m = lab[t].min(1)
+        new = lab.copy()
+        for k in range(3):
+            np.minimum.at(new, t[:, k], m)
+        new = new[new]
+        if (new == lab).all():
+            return lab
+        lab = new
+
+
+def thin(P, N, UV, I, keep, scale, mode, always, rng):
+    lab = pieces(I, len(P))
+    tl = lab[I[::3]]                                   # piece of each triangle
+    ids, inv, cnt = np.unique(tl, return_inverse=True, return_counts=True)
+    if keep < 1.0:
+        if mode == 'big':
+            order = np.argsort(-cnt, kind='stable')
+            sel = np.zeros(len(ids), bool)
+            sel[order[:max(1, int(round(len(ids) * keep)))]] = True
+        else:
+            sel = rng.random(len(ids)) < keep
+        sel |= cnt >= always
+    else:
+        sel = np.ones(len(ids), bool)
+    tri = I.reshape(-1, 3)[sel[inv]]
+    used = np.unique(tri)
+    remap = np.full(len(P), -1, np.int64)
+    remap[used] = np.arange(len(used))
+    P2, N2, UV2 = P[used].astype(np.float64), N[used], UV[used]
+    if scale != 1.0:                                   # each kept piece grows about its own centre
+        l2 = lab[used]
+        u, li = np.unique(l2, return_inverse=True)
+        c = np.zeros((len(u), 3))
+        np.add.at(c, li, P2)
+        c /= np.bincount(li)[:, None]
+        P2 = c[li] + (P2 - c[li]) * scale
+    return P2.astype(np.float32), N2.astype(np.float32), UV2.astype(np.float32), remap[tri].astype(np.uint32).ravel()
+
+
+def write_gltf(out, name, prims, materials, textures=None, images=None, samplers=None, extensions=None):
+    """prims: [(P, N, UV or None, COLOR or None, I, material index)] -> <out>/<name>.gltf + .bin (one mesh, one node)"""
+    os.makedirs(out, exist_ok=True)
+    blob = bytearray()
+    views, accs, ps = [], [], []
+
+    def add(a, kind, target):
+        a = np.ascontiguousarray(a)
+        while len(blob) % 4:
+            blob.append(0)
+        views.append({'buffer': 0, 'byteOffset': len(blob), 'byteLength': a.nbytes, 'target': target})
+        blob.extend(a.tobytes())
+        d = {'bufferView': len(views) - 1, 'componentType': 5125 if a.dtype == np.uint32 else 5126,
+             'count': len(a), 'type': kind}
+        if kind == 'VEC3' and target == 34962 and a.shape[1] == 3 and len(accs) >= 0:
+            d['min'] = [float(x) for x in a.min(0)]
+            d['max'] = [float(x) for x in a.max(0)]
+        accs.append(d)
+        return len(accs) - 1
+    for P, N, UV, C, I, mat in prims:
+        at = {'POSITION': add(P.astype(np.float32), 'VEC3', 34962), 'NORMAL': add(N.astype(np.float32), 'VEC3', 34962)}
+        if UV is not None:
+            at['TEXCOORD_0'] = add(UV.astype(np.float32), 'VEC2', 34962)
+        if C is not None:
+            at['COLOR_0'] = add(C.astype(np.float32), 'VEC3', 34962)
+        ps.append({'attributes': at, 'indices': add(I.astype(np.uint32), 'SCALAR', 34963), 'material': mat})
+    g = {'asset': {'version': '2.0', 'generator': 'NFSSE Reloaded tools/make_modern_props.py'},
+         'scene': 0, 'scenes': [{'nodes': [0]}], 'nodes': [{'mesh': 0, 'name': name}],
+         'meshes': [{'name': name, 'primitives': ps}], 'materials': materials,
+         'buffers': [{'uri': name + '.bin', 'byteLength': len(blob)}], 'bufferViews': views, 'accessors': accs}
+    for k, v in (('textures', textures), ('images', images), ('samplers', samplers), ('extensionsUsed', extensions)):
+        if v:
+            g[k] = v
+    with open(os.path.join(out, name + '.bin'), 'wb') as f:
+        f.write(blob)
+    with open(os.path.join(out, name + '.gltf'), 'w', encoding='utf-8') as f:
+        json.dump(g, f, indent=1)
+    return sum(len(p[4]) // 3 for p in prims), len(blob)
+
+
+def reduce(src, preset, out):
+    g, acc = read_gltf(src)
+    pr = PRESETS[preset]
+    node = next(n for n in g['nodes'] if 'mesh' in n and (pr['node'] is None or n['name'] == pr['node']))
+    rng = np.random.default_rng(1996)
+    prims = []
+    for p in g['meshes'][node['mesh']]['primitives']:
+        mname = g['materials'][p['material']]['name']
+        keep, scale, mode, always = pr['parts'][mname]
+        P, N, UV = acc(p['attributes']['POSITION']), acc(p['attributes']['NORMAL']), acc(p['attributes']['TEXCOORD_0'])
+        I = acc(p['indices']).ravel().astype(np.int64)
+        P2, N2, UV2, I2 = thin(P, N, UV, I, keep, scale, mode, always, rng)
+        print('  %-28s %7d -> %6d triangles' % (mname, len(I) // 3, len(I2) // 3))
+        prims.append((P2, N2, UV2, None, I2, p['material']))
+    mats = g['materials']
+    for m in mats:
+        if m.get('alphaMode') == 'BLEND':              # alpha test: the leaves write depth and cast shadows
+            m['alphaMode'] = 'MASK'
+            m['alphaCutoff'] = 0.4
+    tris, size = write_gltf(out, preset, prims, mats, g.get('textures'), g.get('images'), g.get('samplers'),
+                            g.get('extensionsUsed'))
+    lo = np.min([p[0].min(0) for p in prims], axis=0)
+    hi = np.max([p[0].max(0) for p in prims], axis=0)
+    print('%s: %d triangles, %.1f MB, box %s ... %s' % (preset, tris, size / 1e6, np.round(lo, 2), np.round(hi, 2)))
+
+
+# ---------------------------------------------------------------- the generated palm
+
+def frame(d):
+    """two unit vectors across direction d"""
+    d = d / np.linalg.norm(d)
+    a = np.cross(d, [0.0, 1.0, 0.0])
+    if np.linalg.norm(a) < 1e-4:
+        a = np.array([1.0, 0.0, 0.0])
+    a /= np.linalg.norm(a)
+    return d, a, np.cross(a, d)
+
+
+def palm(out, height=16.0, fronds=26, seed=7):
+    rng = np.random.default_rng(seed)
+    # trunk: a gentle S bend, 12 sides, thicker at the foot and under the crown
+    rings, sides = 28, 12
+    P, N, UV, I = [], [], [], []
+    lean = rng.uniform(-1, 1, 2) * 0.5
+    centre = []
+    for r in range(rings + 1):
+        t = r / rings
+        c = np.array([lean[0] * t * t + 0.12 * math.sin(t * 5.0), t * (height - 1.2), lean[1] * t * t])
+        rad = 0.24 - 0.07 * t + 0.10 * math.exp(-t * 9.0) + 0.05 * math.exp(-(1 - t) * 14.0)
+        centre.append(c)
+        for s in range(sides + 1):
+            a = s / sides * math.tau
+            n = np.array([math.cos(a), 0.0, math.sin(a)])
+            P.append(c + n * rad)
+            N.append(n)
+            UV.append([s / sides * 2.0, t * (height - 1.2) / 1.2])
+    for r in range(rings):
+        for s in range(sides):
+            a = r * (sides + 1) + s
+            I += [a, a + sides + 1, a + 1, a + 1, a + sides + 1, a + sides + 2]
+    trunk = (np.array(P), np.array(N), np.array(UV), None, np.array(I), 0)
+    top = centre[-1]
+    # crown: fronds from upright young ones to hanging old ones, each a bent rachis with leaflet pairs
+    P, N, C, I = [], [], [], []
+
+    def quad(a, b, c, d, n, col):
+        k = len(P)
+        P.extend([a, b, c, d])
+        N.extend([n] * 4)
+        C.extend([col] * 4)
+        I.extend([k, k + 1, k + 2, k, k + 2, k + 3])
+    for f in range(fronds):
+        age = f / (fronds - 1)                          # 0 = young (upright), 1 = old (hanging)
+        az = f * 2.399963 + rng.uniform(-0.2, 0.2)      # golden angle
+        elev = math.radians(75.0 - 105.0 * age + rng.uniform(-8, 8))
+        length = (2.2 + 1.0 * math.sin(age * math.pi * 0.9)) * rng.uniform(0.9, 1.1)
+        droop = 0.9 + 1.0 * age                          # how far the rachis bends down along its length (rad)
+        base_col = np.array([0.105, 0.21, 0.05]) * (1.0 - 0.25 * age) + np.array([0.10, 0.07, 0.0]) * max(0.0, age - 0.75) * 2.0
+        horiz = np.array([math.cos(az), 0.0, math.sin(az)])
+        pts, dirs = [top + np.array([0.0, 0.25, 0.0]) + horiz * 0.12], []
+        seg = 14
+        for k in range(seg):
+            e = elev - droop * (k / seg) ** 1.6
+            d = horiz * math.cos(e) + np.array([0.0, math.sin(e), 0.0])
+            dirs.append(d)
+            pts.append(pts[-1] + d * length / seg)
+        dirs.append(dirs[-1])
+        for k in range(seg):                             # the rachis: a thin strip seen from above and from the side
+            d, a, u = frame(dirs[k])
+            w = 0.035 * (1.0 - k / seg) + 0.006
+            col = np.array([0.22, 0.24, 0.08])
+            quad(pts[k] - a * w, pts[k] + a * w, pts[k + 1] + a * w * 0.8, pts[k + 1] - a * w * 0.8, u, col)
+            quad(pts[k] - u * w, pts[k] + u * w, pts[k + 1] + u * w * 0.8, pts[k + 1] - u * w * 0.8, a, col)
+        leaflets = 26
+        for j in range(leaflets):
+            t = 0.12 + 0.88 * (j + 0.5) / leaflets
+            x = t * seg
+            k = min(int(x), seg - 1)
+            p = pts[k] + (pts[k + 1] - pts[k]) * (x - k)
+            d, a, u = frame(dirs[k])
+            ll = (0.75 * math.sin(math.pi * min(1.0, t * 1.15)) ** 0.7 + 0.12) * length / 3.0
+            for side in (-1.0, 1.0):
+                # a leaflet: out sideways, a little forward, hanging more towards its tip; two quads
+                o = a * side * 0.82 + d * 0.45 + u * (0.25 - 0.3 * age) + rng.normal(0, 0.06, 3)
+                o /= np.linalg.norm(o)
+                tip_dir = o + np.array([0.0, -0.55 - 0.5 * age, 0.0])
+                tip_dir /= np.linalg.norm(tip_dir)
+                w = 0.028 + 0.012 * rng.random()
+                wv = np.cross(o, u)
+                wv /= np.linalg.norm(wv)
+                m = p + o * ll * 0.55
+                e = m + tip_dir * ll * 0.45
+                n1 = np.cross(wv, o)
+                n1 /= np.linalg.norm(n1)
+                if n1[1] < 0:
+                    n1 = -n1
+                col = base_col * rng.uniform(0.8, 1.2) + rng.normal(0, 0.008, 3)
+                quad(p - wv * w * 0.6, p + wv * w * 0.6, m + wv * w, m - wv * w, n1, col)
+                quad(m - wv * w, m + wv * w, e + wv * w * 0.15, e - wv * w * 0.15, n1, col * 0.92)
+    crown = (np.array(P), np.array(N), None, np.clip(np.array(C), 0, 1), np.array(I), 1)
+    mats = [{'name': 'palm_trunk', 'normalTexture': {'index': 0},
+             'pbrMetallicRoughness': {'baseColorTexture': {'index': 1}, 'metallicFactor': 0,
+                                      'metallicRoughnessTexture': {'index': 2}}},
+            {'name': 'palm_fronds', 'doubleSided': True,
+             'pbrMetallicRoughness': {'baseColorFactor': [1, 1, 1, 1], 'metallicFactor': 0, 'roughnessFactor': 0.5}}]
+    tex = [{'sampler': 0, 'source': i} for i in range(3)]
+    img = [{'uri': 'textures/palm_tree_bark_%s_1k.jpg' % s} for s in ('nor_gl', 'diff', 'arm')]
+    tris, size = write_gltf(out, 'palm', [trunk, crown], mats, tex, img, [{'magFilter': 9729, 'minFilter': 9987}])
+    print('palm: %d triangles, %.2f MB, %.1f m tall' % (tris, size / 1e6, max(crown[0][:, 1].max(), height)))
+
+
+if __name__ == '__main__':
+    a = sys.argv[1:]
+    if len(a) == 4 and a[0] == 'reduce':
+        reduce(a[1], a[2], a[3])
+    elif len(a) == 2 and a[0] == 'palm':
+        palm(a[1])
+    else:
+        sys.exit(__doc__)

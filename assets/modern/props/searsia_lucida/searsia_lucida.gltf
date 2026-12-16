@@ -1,0 +1,393 @@
+{
+ "asset": {
+  "version": "2.0",
+  "generator": "NFSSE Reloaded tools/make_modern_props.py"
+ },
+ "scene": 0,
+ "scenes": [
+  {
+   "nodes": [
+    0
+   ]
+  }
+ ],
+ "nodes": [
+  {
+   "mesh": 0,
+   "name": "searsia_lucida"
+  }
+ ],
+ "meshes": [
+  {
+   "name": "searsia_lucida",
+   "primitives": [
+    {
+     "attributes": {
+      "POSITION": 0,
+      "NORMAL": 1,
+      "TEXCOORD_0": 2
+     },
+     "indices": 3,
+     "material": 0
+    },
+    {
+     "attributes": {
+      "POSITION": 4,
+      "NORMAL": 5,
+      "TEXCOORD_0": 6
+     },
+     "indices": 7,
+     "material": 1
+    },
+    {
+     "attributes": {
+      "POSITION": 8,
+      "NORMAL": 9,
+      "TEXCOORD_0": 10
+     },
+     "indices": 11,
+     "material": 2
+    }
+   ]
+  }
+ ],
+ "materials": [
+  {
+   "doubleSided": true,
+   "name": "searsia_lucida",
+   "normalTexture": {
+    "index": 0
+   },
+   "pbrMetallicRoughness": {
+    "baseColorTexture": {
+     "index": 1
+    },
+    "metallicFactor": 0,
+    "metallicRoughnessTexture": {
+     "index": 2
+    }
+   }
+  },
+  {
+   "alphaMode": "MASK",
+   "doubleSided": true,
+   "name": "searsia_lucida_leaves",
+   "normalTexture": {
+    "index": 3
+   },
+   "pbrMetallicRoughness": {
+    "baseColorTexture": {
+     "index": 4
+    },
+    "metallicFactor": 0,
+    "metallicRoughnessTexture": {
+     "index": 5
+    }
+   },
+   "alphaCutoff": 0.4
+  },
+  {
+   "alphaMode": "MASK",
+   "doubleSided": true,
+   "name": "searsia_lucida_twigs",
+   "normalTexture": {
+    "index": 6
+   },
+   "pbrMetallicRoughness": {
+    "baseColorTexture": {
+     "index": 7
+    },
+    "metallicFactor": 0,
+    "metallicRoughnessTexture": {
+     "index": 8
+    }
+   },
+   "alphaCutoff": 0.4
+  }
+ ],
+ "buffers": [
+  {
+   "uri": "searsia_lucida.bin",
+   "byteLength": 2185060
+  }
+ ],
+ "bufferViews": [
+  {
+   "buffer": 0,
+   "byteOffset": 0,
+   "byteLength": 119304,
+   "target": 34962
+  },
+  {
+   "buffer": 0,
+   "byteOffset": 119304,
+   "byteLength": 119304,
+   "target": 34962
+  },
+  {
+   "buffer": 0,
+   "byteOffset": 238608,
+   "byteLength": 79536,
+   "target": 34962
+  },
+  {
+   "buffer": 0,
+   "byteOffset": 318144,
+   "byteLength": 165840,
+   "target": 34963
+  },
+  {
+   "buffer": 0,
+   "byteOffset": 483984,
+   "byteLength": 380736,
+   "target": 34962
+  },
+  {
+   "buffer": 0,
+   "byteOffset": 864720,
+   "byteLength": 380736,
+   "target": 34962
+  },
+  {
+   "buffer": 0,
+   "byteOffset": 1245456,
+   "byteLength": 253824,
+   "target": 34962
+  },
+  {
+   "buffer": 0,
+   "byteOffset": 1499280,
+   "byteLength": 285552,
+   "target": 34963
+  },
+  {
+   "buffer": 0,
+   "byteOffset": 1784832,
+   "byteLength": 112092,
+   "target": 34962
+  },
+  {
+   "buffer": 0,
+   "byteOffset": 1896924,
+   "byteLength": 112092,
+   "target": 34962
+  },
+  {
+   "buffer": 0,
+   "byteOffset": 2009016,
+   "byteLength": 74728,
+   "target": 34962
+  },
+  {
+   "buffer": 0,
+   "byteOffset": 2083744,
+   "byteLength": 101316,
+   "target": 34963
+  }
+ ],
+ "accessors": [
+  {
+   "bufferView": 0,
+   "componentType": 5126,
+   "count": 9942,
+   "type": "VEC3",
+   "min": [
+    -0.7986500263214111,
+    -0.019854959100484848,
+    -0.841912567615509
+   ],
+   "max": [
+    0.9509896039962769,
+    2.202723503112793,
+    0.9748574495315552
+   ]
+  },
+  {
+   "bufferView": 1,
+   "componentType": 5126,
+   "count": 9942,
+   "type": "VEC3",
+   "min": [
+    -0.9999338984489441,
+    -0.9996640086174011,
+    -0.9999017715454102
+   ],
+   "max": [
+    0.9998555183410645,
+    0.9997355341911316,
+    0.9997730851173401
+   ]
+  },
+  {
+   "bufferView": 2,
+   "componentType": 5126,
+   "count": 9942,
+   "type": "VEC2"
+  },
+  {
+   "bufferView": 3,
+   "componentType": 5125,
+   "count": 41460,
+   "type": "SCALAR"
+  },
+  {
+   "bufferView": 4,
+   "componentType": 5126,
+   "count": 31728,
+   "type": "VEC3",
+   "min": [
+    -0.8181275129318237,
+    0.25224870443344116,
+    -0.7773773670196533
+   ],
+   "max": [
+    0.9661834239959717,
+    2.3265163898468018,
+    1.1138712167739868
+   ]
+  },
+  {
+   "bufferView": 5,
+   "componentType": 5126,
+   "count": 31728,
+   "type": "VEC3",
+   "min": [
+    -0.9971935749053955,
+    -0.7628044486045837,
+    -0.9999804496765137
+   ],
+   "max": [
+    0.999740719795227,
+    0.9999985694885254,
+    0.9989776015281677
+   ]
+  },
+  {
+   "bufferView": 6,
+   "componentType": 5126,
+   "count": 31728,
+   "type": "VEC2"
+  },
+  {
+   "bufferView": 7,
+   "componentType": 5125,
+   "count": 71388,
+   "type": "SCALAR"
+  },
+  {
+   "bufferView": 8,
+   "componentType": 5126,
+   "count": 9341,
+   "type": "VEC3",
+   "min": [
+    -0.7239872813224792,
+    0.13044114410877228,
+    -0.7526929378509521
+   ],
+   "max": [
+    0.9885714054107666,
+    2.2618963718414307,
+    0.9500178694725037
+   ]
+  },
+  {
+   "bufferView": 9,
+   "componentType": 5126,
+   "count": 9341,
+   "type": "VEC3",
+   "min": [
+    -0.9998251795768738,
+    -0.8996959924697876,
+    -0.9993772506713867
+   ],
+   "max": [
+    0.9991705417633057,
+    0.9993593692779541,
+    0.9998350739479065
+   ]
+  },
+  {
+   "bufferView": 10,
+   "componentType": 5126,
+   "count": 9341,
+   "type": "VEC2"
+  },
+  {
+   "bufferView": 11,
+   "componentType": 5125,
+   "count": 25329,
+   "type": "SCALAR"
+  }
+ ],
+ "textures": [
+  {
+   "sampler": 0,
+   "source": 0
+  },
+  {
+   "sampler": 0,
+   "source": 1
+  },
+  {
+   "sampler": 0,
+   "source": 2
+  },
+  {
+   "sampler": 0,
+   "source": 0
+  },
+  {
+   "sampler": 0,
+   "source": 3
+  },
+  {
+   "sampler": 0,
+   "source": 2
+  },
+  {
+   "sampler": 0,
+   "source": 0
+  },
+  {
+   "sampler": 0,
+   "source": 4
+  },
+  {
+   "sampler": 0,
+   "source": 2
+  }
+ ],
+ "images": [
+  {
+   "mimeType": "image/jpeg",
+   "name": "searsia_lucida_nor_gl",
+   "uri": "textures/searsia_lucida_nor_gl_1k.jpg"
+  },
+  {
+   "mimeType": "image/jpeg",
+   "name": "searsia_lucida_diff",
+   "uri": "textures/searsia_lucida_diff_1k.jpg"
+  },
+  {
+   "mimeType": "image/jpeg",
+   "name": "searsia_lucida_rough",
+   "uri": "textures/searsia_lucida_arm_1k.jpg"
+  },
+  {
+   "mimeType": "image/jpeg",
+   "name": "searsia_lucida_diff-searsia_lucida_alpha",
+   "uri": "textures/searsia_lucida_diff_1k.jpg"
+  },
+  {
+   "mimeType": "image/jpeg",
+   "name": "searsia_lucida_diff-searsia_lucida_alpha",
+   "uri": "textures/searsia_lucida_diff_1k.jpg"
+  }
+ ],
+ "samplers": [
+  {
+   "magFilter": 9729,
+   "minFilter": 9987
+  }
+ ]
+}

@@ -12,6 +12,12 @@
 		"white":  [0.86, 0.86, 0.83],
 		"yellow": [0.85, 0.66, 0.10]
 	},
+	"models": {
+		"_comment": "3D roadside plants (modern_props.gd; made by tools/make_modern_props.py, sources in ASSETS.md). file = below assets/modern/; centre = 1: the model's box centre is put over the prop's foot (0: its origin); sink = how far the foot goes into the ground, in model metres.",
+		"palm":           {"file": "props/palm/palm.gltf", "centre": 0.0, "sink": 0.05},
+		"island_tree_02": {"file": "props/island_tree_02/island_tree_02.gltf", "centre": 0.0, "sink": 0.05},
+		"searsia_lucida": {"file": "props/searsia_lucida/searsia_lucida.gltf", "centre": 0.0, "sink": 0.03}
+	},
 	"skies": {
 		"kloofendal_48d_partly_cloudy_puresky": {"file": "kloofendal_48d_partly_cloudy_puresky_4k.hdr", "sun_u": 0.595, "sun_elev": 47.9, "horizon": [0.38, 0.42, 0.50]}
 	}

@@ -31,12 +31,25 @@
 		"background/8/B000":  {"class": "sand"},
 		"background/17/B000": {"class": "sand"}
 	},
+	"props": {
+		"_comment": "roadside sprites drawn as 3D objects (modern_props.gd): model = a plant of modern/sets.json 'models', scaled to the sprite's height (x height_k), drawn within 'range' metres (default 300), the sprite beyond; sign = the sprite's board on a 3D post. Counts on CL1: bush 230, palm 195, tree 159, signs 55 of 827 props.",
+		"foreground/15/0000": {"model": "palm"},
+		"foreground/17/0000": {"model": "island_tree_02"},
+		"foreground/14/0000": {"model": "searsia_lucida", "range": 220.0},
+		"foreground/0/0000":  {"sign": true},
+		"foreground/2/0000":  {"sign": true},
+		"foreground/3/0000":  {"sign": true},
+		"foreground/4/0000":  {"sign": true},
+		"foreground/11/0000": {"sign": true},
+		"foreground/12/0000": {"sign": true},
+		"foreground/16/0000": {"sign": true}
+	},
 	"keep": {
 		"background/8/C000":  "the painted sea with the far coast (a picture, not a material)",
 		"background/11/C000": "painted bushes and trees",
 		"background/15/C000": "painted bushes and trees",
 		"background/6/B000":  "chain-link fence (cut-out)",
 		"background/18/A000": "guard rail (cut-out)",
-		"foreground/*":       "the roadside props (palms, signs, lamps, buildings)"
+		"foreground/* not under props": "parasols, poles, street lamps (their lenses glow: lights/street_CL1.json), boards, the boat, buildings"
 	}
 }
