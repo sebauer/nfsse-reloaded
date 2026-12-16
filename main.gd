@@ -127,6 +127,7 @@ var modern_props := ModernProps.new()  # ... its 3D roadside props (modern_props
 var modern_ocean := ModernOcean.new()  # ... its sea (modern_ocean.gd)
 var modern_rails := ModernRails.new()  # ... its guard rails and fences (modern_rails.gd)
 var modern_scatter := ModernScatter.new()  # ... its bushes and rocks on the slopes (modern_scatter.gd)
+var modern_smooth := ModernSmooth.new()  # ... its smooth terrain normals (modern_smooth.gd)
 var modern_grass := ModernGrass.new()  # ... its grass tufts on the verges (modern_grass.gd)
 var track_overlaps := TrackOverlaps.new()   # Reloaded: where far road parts overlap, only the camera's leg
 var track_lights: TrackLights  # Reloaded: lights at the lamps painted into the tunnels (track_lights.gd)
@@ -939,6 +940,7 @@ func _load_track(i: int) -> void:
 			_collect_props(model)
 			modern_ocean.apply(modern, model, road.track_name, track_root)   # modern look: the sea (off: nothing)
 			modern_rails.apply(modern, model, road.track_name, road, track_root)
+			modern_smooth.apply(modern, model, road.track_name)
 			modern_grass.apply(modern, model, road.track_name, road, track_root, maxi(shot_seg, 0))
 			fx.load_track(road)                 # dust colour, the drawn terrain (TrackSurfaces: height, snow)
 			track_overlaps.load_track(model, road, "%s/%s/%s_overlaps.json" % [TRACK_DIR, road.track_name, road.track_name])
@@ -1638,6 +1640,7 @@ func _build_ui() -> void:
 	_add_horizon_mirror_control(sec_scene)
 	modern.add_control(sec_scene, func() -> void: run_load(_track_job.bind(track_select.selected)))
 	modern_grass.add_control(sec_scene, func() -> int: return cam_seg)
+	modern_smooth.add_control(sec_scene, modern, func() -> void: run_load(_track_job.bind(track_select.selected)))
 	_add_render_scale_control(sec_scene)
 	_add_car_look_controls(sec_look)
 	var keys := Label.new(); keys.text = "F1 = this panel · F2 = physics panel · F3 = debug overlay · F8 = HUD"

@@ -9,7 +9,8 @@ extends SceneTree
 #   3. the material name on every surface of the track model (what lighthouse.gd and the emissive lists go by).
 # Also: with the look on the track must have modern materials, and each must carry its glb material's name; the
 # 3D props (ModernProps), the sea (ModernOcean), the rails and fences (ModernRails) and the grass (ModernGrass: no patch inside the road's
-# verges) are there only with the look on, as added children (the props' own nodes and materials stay).
+# verges) and the smooth terrain normals (ModernSmooth: no vertex moves)
+# are there only with the look on, as added children (the props' own nodes and materials stay).
 # Prints PASS / FAIL; needs a track with a table in modern/ (CL1).
 var main: Node
 var f := 0
@@ -43,6 +44,18 @@ func snapshot() -> Dictionary:
 	return {"kinds": kinds, "strips": surf.kinds.duplicate(), "names": names,
 		"road": [road.surface_l.duplicate(), road.surface_r.duplicate()], "shoulder": CarModel.shoulder_surface(road.track_name)}
 
+## node name -> the vertex positions of every terrain mesh of the loaded track.
+func _positions() -> Dictionary:
+	var out := {}
+	var stack: Array[Node] = [main.get("track_root")]
+	while not stack.is_empty():
+		var n: Node = stack.pop_back()
+		for c in n.get_children(): stack.append(c)
+		var mi := n as MeshInstance3D
+		if mi == null or mi.mesh == null or not str(mi.name).begins_with("terrain_chunk_"): continue
+		out[str(mi.name)] = mi.mesh.surface_get_arrays(0)[Mesh.ARRAY_VERTEX]
+	return out
+
 func _process(_d: float) -> bool:
 	f += 1
 	var modern: ModernMaterial = main.get("modern")
@@ -57,6 +70,8 @@ func _process(_d: float) -> bool:
 		off["props"] = (main.get("modern_props") as ModernProps).models + (main.get("modern_props") as ModernProps).signs + (main.get("modern_props") as ModernProps).built
 		off["ocean"] = (main.get("modern_ocean") as ModernOcean).active
 		off["scatter"] = (main.get("modern_scatter") as ModernScatter).samples.size()
+		off["smoothed"] = (main.get("modern_smooth") as ModernSmooth).smoothed
+		off["positions"] = _positions()
 		off["grass"] = (main.get("modern_grass") as ModernGrass).patches
 		off["rails"] = (main.get("modern_rails") as ModernRails).runs + (main.get("modern_rails") as ModernRails).hidden
 		modern.enabled = true
@@ -104,6 +119,14 @@ func _process(_d: float) -> bool:
 			if lat > -road.barrier_l[nn] and lat < road.barrier_r[nn]: inside += 1
 		print("  scattered ", ms.count, " (off: ", off.scatter, "), ", inside, " inside the road's walls")
 		ok = ok and ms.samples.size() > 0 and int(off.scatter) == 0 and inside == 0
+		# smooth terrain: normals only. Every terrain mesh has exactly the vertex positions it had with the look off
+		var sm: ModernSmooth = main.get("modern_smooth")
+		var moved := 0
+		var pos_on := _positions()
+		for k: String in pos_on:
+			if not (off.positions as Dictionary).has(k) or (off.positions as Dictionary)[k] != pos_on[k]: moved += 1
+		print("  smooth terrain meshes ", sm.smoothed, " (off: ", off.smoothed, "), meshes with other vertex positions than off: ", moved, " of ", pos_on.size())
+		ok = ok and sm.smoothed > 0 and int(off.smoothed) == 0 and moved == 0 and pos_on.size() == (off.positions as Dictionary).size()
 		ok = ok and bool(off.none) and modern.active and not modern.mats.is_empty() and named
 
 		ok = ok and int(off.props) == 0 and mp.models > 0 and (mp.signs > 0 or DisplayServer.get_name() == "headless")

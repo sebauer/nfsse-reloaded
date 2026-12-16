@@ -261,16 +261,19 @@ func _plant(c: int) -> MultiMeshInstance3D:
 		var mi: MeshInstance3D = it[0]; var mask: Array = it[1]; var img: Image = it[2]; var us: Vector3 = it[3]
 		var arr := mi.mesh.surface_get_arrays(0)
 		var v: PackedVector3Array = arr[Mesh.ARRAY_VERTEX]; var uv: PackedVector2Array = arr[Mesh.ARRAY_TEX_UV]
+		var vn: PackedVector3Array = arr[Mesh.ARRAY_NORMAL]
 		var idx: PackedInt32Array = arr[Mesh.ARRAY_INDEX] if arr[Mesh.ARRAY_INDEX] != null else PackedInt32Array(range(v.size()))
 		var g := mi.global_transform
 		for t in range(0, idx.size() - 2, 3):
 			var a := g * v[idx[t]]; var b := g * v[idx[t + 1]]; var e := g * v[idx[t + 2]]
-			var nrm := (b - a).cross(e - a)
-			var area := nrm.length() * 0.5
+			var face := (b - a).cross(e - a)
+			var area := face.length() * 0.5
 			if area < 0.01: continue
-			nrm /= area * 2.0
-			if nrm.y < 0.0: nrm = -nrm
-			if nrm.y < MIN_UP: continue
+			face /= area * 2.0
+			if face.y < 0.0: face = -face
+			if face.y < MIN_UP: continue
+			# the normal the terrain is lit with: the mesh's own vertex normals (flat, or smoothed by ModernSmooth)
+			var n0 := g.basis * vn[idx[t]]; var n1 := g.basis * vn[idx[t + 1]]; var n2 := g.basis * vn[idx[t + 2]]
 			var mid := (a + b + e) / 3.0
 			var seg := road.track_segment(c * 4 + 2, Vector2(mid.x, mid.z))
 			var mid_lat := absf(road.lateral(seg, Vector2(mid.x, mid.z)))
@@ -282,6 +285,8 @@ func _plant(c: int) -> MultiMeshInstance3D:
 				var r1 := sqrt(rng.randf()); var r2 := rng.randf()
 				var w0 := 1.0 - r1; var w1 := r1 * (1.0 - r2); var w2 := r1 * r2
 				var p := a * w0 + b * w1 + e * w2
+				var nrm := (n0 * w0 + n1 * w1 + n2 * w2).normalized()
+				if nrm.dot(face) < 0.0: nrm = -nrm
 				var lat := road.lateral(seg, Vector2(p.x, p.z))
 				if lat > -(road.verge_l[nn] + ROAD_CLEAR + PATCH_R) and lat < road.verge_r[nn] + ROAD_CLEAR + PATCH_R: continue
 				if absf(lat) > REACH: continue

@@ -802,7 +802,8 @@ What it does:
   - Measured (1600 x 900, RX 9070 XT, 840 frames driving from segment 240 / 985, `--print-fps`): 295 / 408 FPS
     without `--modern`, 228 / 312 with it (materials, sky, sea, props, rails, grass and the slopes' bushes
     together; before the grass went up the slopes and the bushes came: 319 / 389). Loading CL1: 1.0 s without,
-    2.9 s with: the props 0.64 s, the rails 0.47 s, materials and sea 0.18 s each, grass and scatter the rest.
+    3.6 s with: the props 0.64 s, the rails 0.47 s, the smooth terrain 0.7 s (from its cache), materials and sea
+    0.18 s each, grass and scatter the rest; 2.9 s with `--nosmooth`.
 
 - **Guard rails and fences** (2026-12-16, `modern_rails.gd`, table "rails": material -> kind). The game draws
   CL1's guard rail (18/A000, two runs on the sea side) and chain-link fence (6/B000, behind the promenade) as upright
@@ -886,6 +887,23 @@ What it does:
   near (bush 25 m + the chunk's size) and of far cards with the model's baked picture beyond, up to `FAR` 700 m;
   scattered around the camera like the grass (`AROUND` 30 chunks = 720 m each way, `AT_LOAD` 8 of them at once,
   then two per frame). On CL1 bush 0.014 / m² (1.1 ... 3 m high), rock 0.008 / m² (0.5 ... 2.4 m wide).
+- **Smooth terrain** (2026-12-16, `modern_smooth.gd`; with `--modern`, own switch: panel "Smooth terrain (modern
+  look)", `--nosmooth`; default on). The game's terrain is flat-shaded: every polygon of an embankment is its own
+  facet. The terrain meshes get smooth normals: at every corner the mean (by area) of the faces meeting there, over
+  all strips and chunks (corners within `WELD` 2 cm are one point), but only of faces within `ANGLE` 38° of the
+  corner's own face: cliff breaks, walls, kerbs and the foot of an embankment stay creases. The road (class
+  "asphalt") is left out: flat as before, its edge sharp. The grass takes its ground normal from the same meshes, so
+  blades and ground stay equally bright.
+  - Normals only, no vertex moves, no subdivision (`verify/modern_surfaces.gd` compares every terrain mesh's
+    positions with the look off). What goes by positions is untouched: the physics has no part in the drawn model at
+    all (road, verges and walls come from the road data), `TrackSurfaces` reads the glb file (skid marks, dust), and
+    props, grass and rocks stand where they stood. The glb's cached meshes are not changed: each terrain node gets a
+    copy with the new normals.
+  - Cost: working them out takes about 1.5 s on CL1, so they are kept in `user://modern_cache/` (per track, glb
+    file and angle); from the cache the copies still cost about 0.7 s of loading.
+  - Judged on CL1: the embankments' facets get softer, not gone: where neighbouring polygons differ much in slope
+    the shading still shows the polygon, now as a gradient instead of a step, and the silhouette stays angular (the
+    mesh is as coarse as it was). No harm seen on cliffs or walls.
 - **Sea** (2026-12-16, `modern_ocean.gd`, table entry "ocean"). The game paints CL1's sea into the outermost terrain
   strip on the right (8/C000: sand, dark shore rocks, then blue water) and the world ends at its edge, 56 m out.
   - That strip gets `WATER_SHADER`: its sand and rocks stay the game's picture (the table's `shore` = where in the
