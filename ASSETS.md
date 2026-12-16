@@ -25,7 +25,7 @@ clone, after a change to an exporter, or with `--only` / `--cars` / `--tracks` f
 | `--dry-run` | what would be built |
 | `--only pbs,glb,...` | only these steps (always in the fixed order below) |
 | `--cars DVIPER,CZR1` | only these cars (`pbs`, `bnk`: the car's bank plus the collision banks, `dash`, `cfm`, `materials`, `crash`) |
-| `--tracks AL1,TR7` | only these tracks (`road`, `horizon`, `glb`, `anim`, `variants`, `collision`, `anomalies`) |
+| `--tracks AL1,TR7` | only these tracks (`road`, `horizon`, `glb`, `reflect`, `anim`, `variants`, `collision`, `anomalies`) |
 | `--out DIR` | another output root (e.g. a scratch folder to compare against); `DIR/cars`, `DIR/tracks`, `DIR/analysis` |
 | `--force` | overwrite existing outputs |
 | `--cd PATH` | the CD for the car specs (`NFSSE_CD`): an ISO (extracted with `bsdtar`), a mounted CD or a copy |
@@ -59,6 +59,7 @@ Paths of the sources are relative to the game folder unless marked CD.
 | `horizon` | horizon picture | `SIMDATA/ETRACKFM/<T3>_001.FAM` (German install: `GTRACKFM`) | `fam.py horizon` | `tracks/<T>/<T>_horizon.png` + `.json` | `main.gd` `_set_horizon`, `verify/horizon.gd` |
 | `anim` | animated prop frames | `SIMDATA/MISC/<T>.TRI` + `SIMDATA/ETRACKFM/<T3>_001.FAM`, only tracks whose TRI has animated prop descriptions (AL1, TR1-TR7) | `fam.py anim` | `tracks/<T>/<T>_anim.json` + `<T>_anim_<slot>.png` | `main.gd` `_collect_prop_anim`, `verify/prop_anim.gd` |
 | `glb` | track model | `SIMDATA/MISC/<T>.TRI` + `SIMDATA/ETRACKFM/<T3>_001.FAM` (English family only, no language variants) | `track_glb.py export` + `track_glb.py overlaps` | `tracks/<T>/<T>.glb` (optional for a track: without it only the debug lines of the road are drawn) + `tracks/<T>/<T>_overlaps.json` (terrain strips over a far road, shown only near their own chunk; only CL3 lists any) | `main.gd` (model, `prop_<i>` nodes for knocked props, animated props, shadows), `track_overlaps.gd`, `verify/prop_anim.gd`, `prop_sprites.gd`, `terrain_textured.gd`, `collision_overlay.gd`, `main_props.gd` |
+| `reflect` | reflection table (Reloaded's own format, no game data read) | the outputs of `glb` and `road`: `tracks/<T>/<T>.glb`, `<T>_road.json`, `<T>_overlaps.json` | `tools/track_reflect.py` (numpy; also alone: `python tools/track_reflect.py tracks [T,...]`) | `tracks/<T>/<T>_reflect.json`: per node the nearest drawn surface left / right of the centre line and above the road, its height and kind (docs/SOUND.md "Reflections: geometry table") | `track_reflect.gd` (main.gd F3 line; the sound reflections), `verify/track_reflect.gd` |
 | `variants` | texture variants T (evening / weather, the track menu's switch) and R (rally cheat: road without lines) | `SIMDATA/NTRACKFM/<T3>_T01.FAM`, `<T3>_R01.FAM` (+ `MISC/<T>.TRI`); 31 units: T on every track but TR4, TR5; R on every track but TR5 (TR1's R was never used by the game) | `fam.py textures` + `horizon` + `anim` | `tracks/<T>/var/<V>/`: `map.json` + one PNG per texture under its glb material name (`background_1_A000.png`, ...), `<T>_horizon.png/.json`, `<T>_anim.json` + frames, `.gdignore` (the editor does not import them; `main.gd` reads the PNGs) | `main.gd` `_apply_variant` ("Variant" selector, `--variant`), `verify/variants.gd`, `verify/horizon.gd` |
 
 ### The track model (`glb`)

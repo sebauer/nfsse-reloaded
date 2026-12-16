@@ -494,6 +494,59 @@ the +3.01 dB amplifier, `seat_x`).
 - Closed cabin in the cockpit view: outside low-pass, the own car's shelves and small room, heavier impacts (section 2,
   "Closed cabin").
 
+### Reflections: geometry table (2026-12-15, step 1: data only, nothing audible yet)
+
+Goal: echoes of the own engine from the real surfaces beside and above the road (a delayed, filtered copy from the
+wall's side). Step 1 is the data: per track a table of where those surfaces are. The TRI's invisible walls (node
++0x02 / +0x03, wall type +0x05) are physics limits, not what is there (an open road over grass has one too), so the
+table comes from the drawn track model instead.
+
+**Built by** `tools/track_reflect.py` (numpy, no game data, no Godot; about 1-2.5 s per track, all 17 tracks in
+20 s): `python tools/track_reflect.py tracks [T,T,...] [--out DIR]` for tracks that are already built, and the step
+`reflect` of `build_assets.py` (after `glb`; `--only reflect --tracks AL1 --force` to remake one). Input:
+`tracks/<T>/<T>.glb` (every triangle Reloaded draws of a track: terrain strips with tunnels and galleries, fences,
+props; main.gd adds no geometry, the lighthouse beam and the track lights are lights and animated props only swap
+textures), `<T>_road.json` (nodes, right vectors), `<T>_overlaps.json` (meshes shown only on one leg: for node i a
+mesh counts only where `TrackOverlaps.shown` would show it for a camera on node i; without that CL3's hairpin legs
+put the other leg's terrain 1-2 m above the road).
+
+**Rays** per TRI node i, from the centre line, in the road plane of segment i (as `TrackRoad.plane`; n its upward
+normal, r the node's right vector, with the bank, made parallel to it), triangles counted from both faces:
+- left / right (along -r / +r, up to 40 m) at the ear height 1.0 m: distance, kind and angle of the surface hit;
+- the same at 0.25 m (`low`): guard rails and the 0.9 m fences, which the ear ray passes over;
+- a height ladder 1.5, 2, 3, 4, 6, 8, 12, 16, 24, 32 m: the wall height is the highest ladder height up to which
+  every ray hits within the ear hit + max(3 m, 0.3 x distance) (a lower bound; a 2 m fence standing 0.5 m below
+  the road plane reads 1.0 m);
+- up (along n from the ear point, up to 50 m above the road): tunnel ceilings, bridges, roofs. The TR tracks' rock
+  arches and caves are 20-48 m high (TR6 median 26 m), hence 50.
+
+**Size rule** for props: a roadside object counts when its mesh's bounding box is at least 3 m wide (larger
+horizontal extent) and 3 m high: buildings, big billboards, trees; signs, lamps and posts (AL1: 1.5 x 3 m, 3.5 x 2 m)
+do not. Bitmap props count as their whole quad (transparent texels included).
+
+**Format** `tracks/<T>/<T>_reflect.json` (ignored like all track data, about 20-100 KB), `"format":
+"nfsse-reloaded-reflect/1"`: `track`, `count` (nodes), `closed`, the constants used (`ear_height`, `low_height`,
+`ladder`, `max_side`, `max_up`, `tolerance`, `prop_min`), `kinds` (0 none, 1 terrain, 2 fence, 3 model = 3D
+roadside model, 4 bitmap = roadside sprite), and per node (arrays of `count`):
+- `left`, `right`: `d` metres from the centre line to the hit (-1 = none within `max_side`), `h` wall height (m, 0
+  with no hit), `k` kind, `a` angle of the hit surface to the road plane (degrees, 90 = upright, 10 = a gentle
+  slope), `low` / `lowk` distance and kind of the low ray;
+- `up`: `d` ceiling height above the road (-1 = none within `max_up`), `k` kind.
+
+**Read by** `track_reflect.gd` (`TrackReflect`, loaded by main.gd with the track): `at(fractional node, metres right
+of the centre)` gives left / right from that place across the road, the ceiling, the wall heights (between two
+nodes interpolated when both have a value, else the nearer node's) and the kinds. The F3 overlay shows it at the
+player's car: `Walls L x.x m / R x.x m / up x.x m   high L .. R ..   <kinds>` ("-" = none).
+
+**Checked by** `verify/track_reflect.gd` (AL1: the first tunnel 1596-1607 has both walls at 10 m and the ceiling at
+8 m; the open valley 464-476 nothing within 40 m; the right fence along 81-115 is found at the glb fence mesh's own
+distance, largest error 0.06 m).
+
+**Known limits** (for step 2): bitmap props are solid quads (AL1's finish banner over node 1901 gives a 1.5 m
+"ceiling" for one node; TR3's grid area two sprites reaching into the road at nodes 24 and 29); a ray that grazes a
+gently rising bank reports that terrain with a low height and a small angle `a` (weigh by `h` and `a`); one ray per
+side and height from the centre line, so a narrow gap in a wall or a prop between two nodes can be missed.
+
 ## 5. Regression check
 
 `verify/sound_logic.gd` (in `run_all.sh`) drives a fixed AL1 run (Viper, 3000 ticks: full throttle, a lift, full
