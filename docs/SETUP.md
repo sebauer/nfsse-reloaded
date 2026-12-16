@@ -113,7 +113,9 @@ the soft shadows, 0 ... 1°, default 0, was 0.39 until 2026-12-05), `--shadowdis
 (sun shadow range, 80 ... 500 m, default 500), `--staticprops` (animated props off), `--nocarmat` (car materials off: the game's unlit car), `--noscenery`
 (car reflects only the sky, not the scenery), `--reflect=<k>` (car reflection strength, 0 ... 2), `--coat=<k>` (the paint's clear coat,
 0 ... 1, default 1), `--roughness=<k>` (the paint's base roughness under the coat, 0 ... 1, default 0), `--coatsky=<k>` (scenery and sky
-in the clear coat, × its Fresnel F0 0.04, 0 ... 1, default 1 = physical; capped at 0.175 in tunnels and dark scenes),
+in the clear coat, × its Fresnel F0 0.04, 0 ... 3, default 2, 1 = physical; capped at 0.175 in tunnels and dark scenes),
+`--skyboost=<k>` (extra sky above the horizon line in the clear coat, 0 ... 3, default 1.5, 0 = off; off in tunnels and
+dark scenes),
 `--sunglint=<k>` (the sun's highlight in the coat, 0 ... 3, default 1), `--flakes=<k>` (metallic flakes in the paint,
 0 ... 1, default 0.3, 0 = off), `--lampreflect=<k>` (track lamps reflected by the car, 0 ... 1, default 0.8; not × the
 reflection strength), `--matview` (car material classes in flat colours), `--print-fps` (with `--shot`: vsync off, prints the mean FPS from frame 61 to the shot).

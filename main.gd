@@ -950,6 +950,8 @@ func _load_track(i: int) -> void:
 	has_horizon = has_horizon or (road != null and _set_horizon(std_horizon))
 	if not has_horizon:      # test ground, or a track without a horizon picture: the procedural sky
 		env.sky = sky_flat
+		CarMesh.sky_top = Color(0.30, 0.45, 0.80); CarMesh.sky_horizon = Color(0.70, 0.75, 0.80); CarMesh.sky_material = null
+	scene_light.coat_sun_changed.emit()    # the coat's sky colours (CarMesh.sky_top / sky_horizon) on every car
 	race_end.reset(car)
 	car.set_track(road)
 	_player_grid()                    # a single race: the player's slot of the staggered grid
@@ -1182,6 +1184,8 @@ func _set_horizon(base: String, std_base: String = "") -> bool:
 	m.set_shader_parameter("height", h)
 	horizon_row_scale = row_scale
 	scene_light.haze_auto_color = SceneLight.horizon_haze_color(img, row)
+	CarMesh.sky_top = Color(top.r, top.g, top.b); CarMesh.sky_horizon = scene_light.haze_auto_color   # the coat's sky
+	CarMesh.sky_material = m
 	horizon_fov = -1.0; _set_horizon_scale(HORIZON_GAME_FOV_DEG)
 	env.sky = sky_horizon
 	return true
@@ -1897,7 +1901,8 @@ func _add_render_scale_control(box: VBoxContainer) -> void:
 
 ## Game panel: "Car materials" (CarMesh.materials_on; --nocarmat), "Reflect scenery" (CarMesh.scenery, default on; --noscenery)
 ## and the reflection strength slider 0 ... 2 (--reflect=<k>); the paint's clear coat "Coat" 0 ... 1 (--coat=<k>) and
-## base roughness "Paint roughness" 0 ... 1 (--roughness=<k>); "Coat reflection" 0 ... 1 (--coatsky=<k>), "Sun glint"
+## base roughness "Paint roughness" 0 ... 1 (--roughness=<k>); "Coat reflection" 0 ... 3 (--coatsky=<k>), "Sky in coat"
+## 0 ... 3 (--skyboost=<k>), "Sun glint"
 ## 0 ... 3 (--sunglint=<k>), "Metallic flakes" 0 ... 1 (--flakes=<k>) and "Lamp reflections" 0 ... 1
 ## (--lampreflect=<k>, on its own, not × "Reflections"); --matview shows the material classes.
 func _add_car_look_controls(box: VBoxContainer) -> void:
@@ -1909,7 +1914,8 @@ func _add_car_look_controls(box: VBoxContainer) -> void:
 		if a.begins_with("--reflect="): CarMesh.reflect_strength = clampf(float(a.substr(10)), 0.0, 2.0)
 		if a.begins_with("--coat="): CarMesh.coat_strength = clampf(float(a.substr(7)), 0.0, 1.0)
 		if a.begins_with("--roughness="): CarMesh.paint_roughness = clampf(float(a.substr(12)), 0.0, 1.0)
-		if a.begins_with("--coatsky="): CarMesh.coat_sky_gain = clampf(float(a.substr(10)), 0.0, 1.0)
+		if a.begins_with("--coatsky="): CarMesh.coat_sky_gain = clampf(float(a.substr(10)), 0.0, 3.0)
+		if a.begins_with("--skyboost="): CarMesh.sky_boost = clampf(float(a.substr(11)), 0.0, 3.0)
 		if a.begins_with("--sunglint="): CarMesh.sun_glint = clampf(float(a.substr(11)), 0.0, 3.0)
 		if a.begins_with("--flakes="): CarMesh.flakes = clampf(float(a.substr(9)), 0.0, 1.0)
 		if a.begins_with("--lampreflect="): CarMesh.lamp_reflect = clampf(float(a.substr(14)), 0.0, 1.0)
@@ -1935,8 +1941,11 @@ func _add_car_look_controls(box: VBoxContainer) -> void:
 			"Roughness of the paint under the clear coat (%.2f = default)" % CarMesh.MAT_PARAMS.paint[0],
 			func(v: float) -> void: CarMesh.paint_roughness = v; refresh.call())
 	_look_slider(box, "Coat reflection", CarMesh.coat_sky_gain,
-			"Scenery and sky in the clear coat: × its Fresnel F0 0.04 (1 = physical, default).\nIn tunnels and dark scenes capped at %.3f (lamps)" % CarMesh.COAT_LAMP_GAIN,
-			func(v: float) -> void: CarMesh.coat_sky_gain = v; refresh.call())
+			"Scenery and sky in the clear coat: × its Fresnel F0 0.04 (1 = physical, %.2f = default).\nIn tunnels and dark scenes capped at %.3f (lamps)" % [CarMesh.COAT_SKY_GAIN, CarMesh.COAT_LAMP_GAIN],
+			func(v: float) -> void: CarMesh.coat_sky_gain = v; refresh.call(), 3.0)
+	_look_slider(box, "Sky in coat", CarMesh.sky_boost,
+			"Extra sky above the horizon line in the clear coat (%.2f = default, 0 = off).\nOff in tunnels and dark scenes" % CarMesh.SKY_BOOST,
+			func(v: float) -> void: CarMesh.sky_boost = v; refresh.call(), 3.0)
 	_look_slider(box, "Sun glint", CarMesh.sun_glint, "The sun's highlight in the clear coat (1 = default)",
 			func(v: float) -> void: CarMesh.sun_glint = v; refresh.call(), 3.0)
 	_look_slider(box, "Metallic flakes", CarMesh.flakes,
