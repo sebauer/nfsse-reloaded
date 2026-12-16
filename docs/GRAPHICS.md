@@ -847,7 +847,8 @@ sun shadows of the track and of the car itself, ambient, tunnel light) and gives
   wider and dimmer with "Paint roughness") around the sun's mirror direction, radiance `COAT_SUN_RADIANCE` (25) ×
   the coat's Schlick Fresnel at v·h capped at 0.25 × the sun's brightness capped at 1.5, through a soft knee (1.5
   towards 4), in the sun's colour, × "Sun glint" (docs/LIGHTING.md 1.4; part D had 100, no caps: a blown blot at a
-  low sun); faded out on faces turned from the sun; not shadowed (emission has no shadow map), so
+  low sun); the other sun highlights on the car (glass, chrome, trim, lenses, tyres) are the same kind of capped,
+  knee'd emission instead of Godot's light specular (`specular_disabled`, `SUN_SPEC_GLSL`); faded out on faces turned from the sun; not shadowed (emission has no shadow map), so
   under a tree or bridge it stays. Metallic flakes (`FLAKES_DEFAULT` 0.3): a wide sun lobe (`FLAKE_SIZE` 0.35 rad)
   in the paint's colour under the coat; up close, where a `FLAKE_CELL` (4 mm) cell of the model covers more than
   about a pixel, single flakes (random normal per cell, tilt `FLAKE_TILT`) sparkle. Probe resolution: Godot renders

@@ -173,6 +173,54 @@ const LIGHT_MIN_ALPHA := 0.02           # GGX alpha floor of the light glints: a
 ## strength of before 2026-12-16; the default is LAMP_REFLECT (see docs/LIGHTING.md 1.4: measured under the Modern
 ## look against Classic).
 const LAMP_REFLECT := 0.8
+## Sun highlights on everything else (2026-12-16, part E follow-up): Godot's own light specular is off on the car's lit
+## shaders (render_mode specular_disabled; the environment / probe reflections stay, they are not light specular).
+## It gave the glass (roughness 0.1) and the paint's base (roughness 0, the coat's F0) a sun highlight of GGX peak ×
+## the light's full energy: with the low-sun floor's boost (TR3 at 12° sun 2.95, CL3 T 7.1) a huge blown blot on the
+## rear window. Instead SUN_SPEC_GLSL adds the sun's specular of the base layer (the class's F0 and roughness, GGX with
+## alpha at least SUN_SPEC_MIN_ALPHA, Smith-Schlick, Schlick Fresnel, × N·L) as emission, with the same treatment as the
+## coat glint: the sun's brightness capped at COAT_SUN_ENERGY_MAX and the peak through COAT_SUN_KNEE, × "Sun glint",
+## × reflection strength × daylight. The paint's smooth layer keeps its pinpoint (the coat's F0 at "Paint roughness"),
+## next to the wider coat glint. Like the glint:
+## not shadowed (emission), and the other lights (opponents' headlights) no longer give the car a Godot highlight (the
+## track lamps have their own term, LIGHT_GLSL).
+const SUN_SPEC_MIN_ALPHA := 0.0036
+const SUN_SPEC_GLSL := """
+uniform vec3 sun_dir = vec3(0.321, 0.766, 0.557);   // towards the sun (world; SceneLight.SUN_ROTATION_DEG)
+uniform vec3 sun_col = vec3(0.8);               // sun colour × energy
+uniform vec4 sun_spec = vec4(1.5, 1.5, 4.0, 1.0);   // COAT_SUN_ENERGY_MAX, COAT_SUN_KNEE, "Sun glint"
+uniform float sun_min_a = 0.0036;               // SUN_SPEC_MIN_ALPHA
+// the sun's brightness for highlights: max channel of colour × energy, capped (the low-sun floor's boost lights the
+// ground, it does not make the sun disc brighter)
+float sun_bright() { return min(max(max(sun_col.r, sun_col.g), sun_col.b), sun_spec.x); }
+// soft knee of a highlight's peak (COAT_SUN_KNEE): linear up to x, then towards y
+float sun_knee(float g) {
+	float d = max(g - sun_spec.y, 0.0);
+	return min(g, sun_spec.y) + d / (1.0 + d / (sun_spec.z - sun_spec.y));
+}
+// the sun's colour, normalised to its brightest channel
+vec3 sun_hue() { return sun_col / max(max(max(sun_col.r, sun_col.g), sun_col.b), 1e-4); }
+// the sun's specular of one lobe (f0, roughness) as emission (world-space normal / view), knee'd, × "Sun glint"
+vec3 sun_specular(vec3 nrm, vec3 view, mat4 inv_view, vec3 f0, float rough) {
+	vec3 n = normalize((inv_view * vec4(nrm, 0.0)).xyz);
+	vec3 v = normalize((inv_view * vec4(view, 0.0)).xyz);
+	float nl = dot(n, sun_dir);
+	if (nl <= 0.0) return vec3(0.0);
+	float nv = clamp(dot(n, v), 0.001, 1.0);
+	vec3 h = normalize(sun_dir + v);
+	float a = max(rough * rough, sun_min_a);
+	float k = 0.5 * a;
+	float nh = clamp(dot(n, h), 0.0, 1.0);
+	float dd = nh * nh * (a * a - 1.0) + 1.0;
+	float dn = a * a / (PI * dd * dd);
+	float vis = 0.25 / ((nl * (1.0 - k) + k) * (nv * (1.0 - k) + k));
+	vec3 f = f0 + (1.0 - f0) * pow(1.0 - clamp(dot(v, h), 0.0, 1.0), 5.0);
+	vec3 sp = f * (dn * vis * nl);
+	float m = max(max(sp.r, sp.g), sp.b);
+	if (m <= 0.0) return vec3(0.0);
+	return sun_spec.w * sun_knee(m * sun_bright()) * (sp / m) * sun_hue();
+}
+"""
 const MAT_DIR := "res://materials"
 const MAT_CLASSES := ["paint", "glass", "trim", "chrome", "rubber", "light"]
 const MAT_PARAMS := {
@@ -488,8 +536,8 @@ vec3 light_refl(vec3 vtx, vec3 nrm, vec3 view, mat4 inv_view, vec3 f0, float rou
 ## BODY_SHADER lit, per material class (see MAT_PARAMS); the same wells cut-out.
 const BODY_LIT_SHADER := """
 shader_type spatial;
-render_mode cull_back;
-""" + TUNNEL_GLSL + LIGHT_GLSL + LAMP_GLSL + """
+render_mode cull_back, specular_disabled;
+""" + TUNNEL_GLSL + LIGHT_GLSL + LAMP_GLSL + SUN_SPEC_GLSL + """
 const int N = 24;              // ARCH_SAMPLES
 uniform sampler2D albedo_tex : source_color, filter_linear_mipmap_anisotropic, repeat_disable;
 uniform sampler2D mat_tex : filter_nearest, repeat_disable;           // class id × 1/255 per texel
@@ -549,10 +597,7 @@ float knee_scale(float y, float k, float w) {
 	float d = y - k;
 	return mix(1.0, (k + d / (1.0 + d / k)) / y, w);
 }
-uniform vec3 sun_dir = vec3(0.321, 0.766, 0.557);   // towards the sun (world; SceneLight.SUN_ROTATION_DEG)
-uniform vec3 sun_col = vec3(0.8);               // sun colour × energy
-uniform vec4 sun_glint = vec4(25.0, 0.06, 0.25, 1.5);   // COAT_SUN_RADIANCE, COAT_SUN_SIZE, _FRESNEL_MAX, _ENERGY_MAX
-uniform vec3 sun_knee = vec3(1.5, 4.0, 1.0);    // COAT_SUN_KNEE, "Sun glint"
+uniform vec3 sun_glint = vec3(25.0, 0.06, 0.25);   // COAT_SUN_RADIANCE, COAT_SUN_SIZE, _FRESNEL_MAX
 uniform vec4 flake = vec4(0.0, 0.6, 0.35, 0.004);   // "Metallic flakes", FLAKE_GAIN, FLAKE_SIZE, FLAKE_CELL
 uniform float flake_tilt = 0.2;                      // FLAKE_TILT
 varying vec3 mpos;
@@ -599,6 +644,8 @@ void fragment() {
 			float nv = clamp(dot(cw_n, cw_v), 0.0, 1.0);
 			float fr = f0c + (min(50.0 * f0c, 1.0) - f0c) * pow(1.0 - nv, 5.0);
 			ALBEDO *= 1.0 - fr;      // what the coat reflects does not reach the base coat
+			// the sun's specular of this smooth layer (Godot's own is off: specular_disabled; SUN_SPEC_GLSL)
+			if (refl_k > 0.0) EMISSION += refl_k * sun_specular(NORMAL, VIEW, INV_VIEW_MATRIX, vec3(f0c * ks), a.x);
 			// sun glint (COAT_SUN_RADIANCE): the sun's image in the same coat, Schlick F0 0.04 at v·h; fades out
 			// in tunnels (refl_k)
 			float coat = a.w * refl_k;
@@ -627,11 +674,8 @@ void fragment() {
 				float fs = min(0.04 + 0.96 * pow(1.0 - clamp(dot(sun_dir, hv), 0.0, 1.0), 5.0), sun_glint.z);
 				float sf = smoothstep(0.0, 0.15, nl);
 				// the sun disc's brightness (not the low-sun floor's energy boost), then the knee (COAT_SUN_KNEE)
-				float se = max(max(sun_col.r, sun_col.g), sun_col.b);
-				float g = sun_glint.x * fs * lobe * sf * min(se, sun_glint.w);
-				float gd = max(g - sun_knee.x, 0.0);
-				g = min(g, sun_knee.x) + gd / (1.0 + gd / (sun_knee.y - sun_knee.x));
-				EMISSION += coat * sun_knee.z * g * sun_col / max(se, 1e-4);
+				float g = sun_knee(sun_glint.x * fs * lobe * sf * sun_bright());
+				EMISSION += coat * sun_spec.w * g * sun_hue();
 				if (flake.x > 0.0) {
 					// metallic flakes (FLAKES_DEFAULT), in the base coat under the clear coat: a wide sun lobe in
 					// the paint's colour; up close, where a flake cell covers more than about a pixel, single
@@ -647,6 +691,11 @@ void fragment() {
 					EMISSION += coat * flake.x * flake.y * mix(wide, spark, near) * sf * (1.0 - fr) * sun_col * c.rgb;
 				}
 			}
+		}
+		if (a.w <= 0.0 && refl_k > 0.0) {
+			// the sun's specular of the base layer (SUN_SPEC_GLSL; Godot's own is off: specular_disabled)
+			vec3 f0 = mix(vec3(0.16 * a.y * a.y), c.rgb, a.z);
+			EMISSION += refl_k * sun_specular(NORMAL, VIEW, INV_VIEW_MATRIX, f0, a.x);
 		}
 		if (tunnel > 0.0) {
 			vec3 f0 = mix(vec3(0.16 * a.y * a.y), c.rgb, a.z);
@@ -664,8 +713,8 @@ void fragment() {
 ## TYRE_SHADER lit: rubber (tread, sidewall) matt; the rim's light grey texels of the picture a little metallic.
 const TYRE_LIT_SHADER := """
 shader_type spatial;
-render_mode cull_back;
-""" + TUNNEL_GLSL + LIGHT_GLSL + """
+render_mode cull_back, specular_disabled;
+""" + TUNNEL_GLSL + LIGHT_GLSL + SUN_SPEC_GLSL + """
 uniform sampler2D tyre_still : source_color, filter_linear_mipmap_anisotropic;
 uniform sampler2D tyre_blur : source_color, filter_linear_mipmap_anisotropic;
 uniform float blur = 0.0;
@@ -705,6 +754,12 @@ void fragment() {
 			float sp = mix(0.2, 0.5, rim);
 			vec3 f0 = mix(vec3(0.16 * sp * sp), ALBEDO, 0.5 * rim);
 			EMISSION += light_refl(VERTEX, NORMAL, VIEW, INV_VIEW_MATRIX, f0, ROUGHNESS, 0.0, 0.0);
+		}
+		if (refl_k > 0.0) {
+			// the sun's specular (SUN_SPEC_GLSL; Godot's own is off: specular_disabled)
+			float sp = mix(0.2, 0.5, rim);
+			vec3 f0 = mix(vec3(0.16 * sp * sp), ALBEDO, 0.5 * rim);
+			EMISSION += refl_k * sun_specular(NORMAL, VIEW, INV_VIEW_MATRIX, f0, ROUGHNESS);
 		}
 	}
 }
@@ -1255,8 +1310,9 @@ func apply_look() -> void:
 			ccr.append(p[4])
 			var c: Color = p[5]; col.append(Vector4(c.r, c.g, c.b, 1.0))
 		m.set_shader_parameter("cls_a", a); m.set_shader_parameter("cls_ccr", ccr); m.set_shader_parameter("cls_col", col)
-		m.set_shader_parameter("sun_glint", Vector4(COAT_SUN_RADIANCE, COAT_SUN_SIZE, COAT_SUN_FRESNEL_MAX, COAT_SUN_ENERGY_MAX))
-		m.set_shader_parameter("sun_knee", Vector3(COAT_SUN_KNEE.x, COAT_SUN_KNEE.y, sun_glint))
+		m.set_shader_parameter("sun_glint", Vector3(COAT_SUN_RADIANCE, COAT_SUN_SIZE, COAT_SUN_FRESNEL_MAX))
+		m.set_shader_parameter("sun_spec", Vector4(COAT_SUN_ENERGY_MAX, COAT_SUN_KNEE.x, COAT_SUN_KNEE.y, sun_glint))
+		m.set_shader_parameter("sun_min_a", SUN_SPEC_MIN_ALPHA)
 		m.set_shader_parameter("flake", Vector4(flakes, FLAKE_GAIN, FLAKE_SIZE, FLAKE_CELL))
 		m.set_shader_parameter("flake_tilt", FLAKE_TILT)
 		m.set_shader_parameter("lr_k", lamp_reflect)
