@@ -122,6 +122,7 @@ var crash_cam := CrashCamera.new()  # the game's camera mode logic around a cras
 var scene_light: SceneLight   # Reloaded: sun, ambient, bloom, haze per track and their panel rows (scene_light.gd)
 var sun: DirectionalLight3D  # = scene_light.sun
 var track_mat := TrackMaterial.new()   # Reloaded: the track shader, emissive lights, far glow (track_material.gd)
+var modern := ModernMaterial.new()     # Reloaded: the optional modern look (modern_material.gd, --modern)
 var track_overlaps := TrackOverlaps.new()   # Reloaded: where far road parts overlap, only the camera's leg
 var track_lights: TrackLights  # Reloaded: lights at the lamps painted into the tunnels (track_lights.gd)
 var car_lights: CarLights      # Reloaded: the car's headlights, tail and brake lights (car_lights.gd)
@@ -710,6 +711,7 @@ func _build_world() -> void:
 	scene_light = SceneLight.new(); scene_light.name = "scene_light"; add_child(scene_light)
 	scene_light.sun_moved.connect(_turn_sun_shadows)
 	scene_light.coat_sun_changed.connect(func() -> void: if car_mesh != null: car_mesh.apply_sky())
+	scene_light.coat_sun_changed.connect(modern.update_sun)      # modern look: the HDRI's sun follows the sun sliders
 	scene_light.build(e); sun = scene_light.sun     # light part of the environment, the sun and the coat's sun
 	track_lights = TrackLights.new(); track_lights.name = "track_lights"; add_child(track_lights)
 	car_lights = CarLights.new(); car_lights.name = "car_lights"; add_child(car_lights)    # not under `body` (hidden from the seat)
@@ -926,6 +928,7 @@ func _load_track(i: int) -> void:
 			_apply_variant(model, road.track_name)     # first: alpha and emission follow the variant's textures
 			_fix_alpha_materials(model)
 			track_mat.apply_to(model, road.track_name, variant)
+			modern.apply_to(model, road.track_name)     # the optional modern look (nothing while it is off)
 			track_root.add_child(model)
 			_collect_props(model)
 			fx.load_track(road)                 # dust colour, the drawn terrain (TrackSurfaces: height, snow)
@@ -945,6 +948,7 @@ func _load_track(i: int) -> void:
 	has_horizon = has_horizon or (road != null and _set_horizon(std_horizon))
 	if not has_horizon:      # test ground, or a track without a horizon picture: the procedural sky
 		env.sky = sky_flat
+	if road != null: modern.apply_sky(env, scene_light, road.track_name)   # modern look: an HDRI instead (off: nothing)
 	race_end.reset(car)
 	car.set_track(road)
 	_player_grid()                    # a single race: the player's slot of the staggered grid
@@ -1613,6 +1617,7 @@ func _build_ui() -> void:
 	track_mat.add_glow_control(sec_lamps)
 	scene_light.add_post_controls(sec_lamps)
 	_add_horizon_mirror_control(sec_scene)
+	modern.add_control(sec_scene, func() -> void: run_load(_track_job.bind(track_select.selected)))
 	_add_render_scale_control(sec_scene)
 	_add_car_look_controls(sec_look)
 	var keys := Label.new(); keys.text = "F1 = this panel · F2 = physics panel · F3 = debug overlay · F8 = HUD"

@@ -1,0 +1,42 @@
+{
+	"_comment": "Modern look, CL1 (modern_material.gd; classes: modern/sets.json). materials: glb material name -> class (+ 'b': a second class blended in where the game texture is saturated ('sat') or green ('green'), mask = [mode, lo, hi]); 'color' = fixed sRGB colour instead of the game texture's own; 'lines' = painted lines of a road strip, v = [from, to] across the strip (0 = the texture's top row), dash = [from, to] along the 12 m tile (none: solid), read off the game's texture; 'wear' = [centre v, half width, strength] of the lane's dark band. keep: textures that stay as the game drew them, with the reason (documentation only: everything not under 'materials' is kept).",
+	"sky": {"hdri": "kloofendal_48d_partly_cloudy_puresky", "exposure": 1.0},
+	"materials": {
+		"background/1/A000":  {"class": "asphalt", "color": [0.33, 0.33, 0.34], "tint": 1.0, "wear": [0.5, 0.22, 0.22],
+			"lines": [{"v": [0.022, 0.057], "color": "white"}, {"v": [0.985, 1.0], "color": "yellow", "dash": [0.13, 0.60]}]},
+		"background/2/A000":  {"class": "asphalt", "color": [0.33, 0.33, 0.34], "tint": 1.0, "wear": [0.5, 0.22, 0.22],
+			"lines": [{"v": [0.0, 0.016], "color": "yellow"}, {"v": [0.985, 1.0], "color": "white", "dash": [0.105, 0.59]}]},
+		"background/2/B000":  {"class": "asphalt", "color": [0.33, 0.33, 0.34], "tint": 1.0, "wear": [0.5, 0.22, 0.22],
+			"lines": [{"v": [0.022, 0.057], "color": "white"}, {"v": [0.984, 1.0], "color": "yellow"}]},
+		"background/3/A000":  {"class": "asphalt", "color": [0.33, 0.33, 0.34], "tint": 1.0, "wear": [0.5, 0.22, 0.22],
+			"lines": [{"v": [0.030, 0.065], "color": "white"}, {"v": [0.985, 1.0], "color": "white", "dash": [0.105, 0.59]}]},
+		"background/1/B000":  {"class": "gravel", "b": "grass", "mask": ["sat", 0.25, 0.45]},
+		"background/2/C000":  {"class": "concrete"},
+		"background/10/B000": {"class": "concrete"},
+		"background/4/A000":  {"class": "rock"},
+		"background/4/B000":  {"class": "rock"},
+		"background/13/B000": {"class": "rock"},
+		"background/12/A000": {"class": "rock"},
+		"background/5/A000":  {"class": "rock", "b": "grass", "mask": ["sat", 0.25, 0.45]},
+		"background/16/A000": {"class": "rock", "b": "grass", "mask": ["sat", 0.25, 0.45]},
+		"background/17/A000": {"class": "rock", "b": "grass", "mask": ["sat", 0.25, 0.45]},
+		"background/14/B000": {"class": "rock", "b": "grass", "mask": ["sat", 0.25, 0.45]},
+		"background/4/C000":  {"class": "grass"},
+		"background/6/A000":  {"class": "grass"},
+		"background/9/A000":  {"class": "grass"},
+		"background/7/A000":  {"class": "grass"},
+		"background/7/B000":  {"class": "grass"},
+		"background/8/A000":  {"class": "grass"},
+		"background/7/C000":  {"class": "sand", "b": "grass", "mask": ["green", -0.12, 0.02]},
+		"background/8/B000":  {"class": "sand"},
+		"background/17/B000": {"class": "sand"}
+	},
+	"keep": {
+		"background/8/C000":  "the painted sea with the far coast (a picture, not a material)",
+		"background/11/C000": "painted bushes and trees",
+		"background/15/C000": "painted bushes and trees",
+		"background/6/B000":  "chain-link fence (cut-out)",
+		"background/18/A000": "guard rail (cut-out)",
+		"foreground/*":       "the roadside props (palms, signs, lamps, buildings)"
+	}
+}

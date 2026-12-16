@@ -668,6 +668,75 @@ Reloaded only, both on by default; every knob and the per-track values: [LIGHTIN
   haze is a few per cent at most (TR3: 4 % at 10 m), so the reflections look about the same either way.
 - Not done: volumetric fog (would show the lamp cones; costly), height fog, a sun-scatter tint. FPS not measured.
 
+## Modern look (experimental)
+
+Reloaded only, a prototype (2026-12-15), default off: `--modern` or the game panel's "Modern look (experimental, CL1)"
+(section "Scenery & rendering"; it reloads the track). The question behind it: how far do free photographed materials
+and shaders get a track of 1996 towards a current look, without anybody painting textures? Only CL1 has a table so far.
+With the switch off nothing of it touches the scene (`ModernMaterial.apply_to` / `apply_sky` return at once).
+Code: `modern_material.gd`; tables: `modern/sets.json`, `modern/<T>.json`; files: `assets/modern/` (CC0, listed in
+[ASSETS.md](../ASSETS.md) "Third-party CC0 assets").
+
+What it does:
+
+- **Materials.** `modern/<T>.json` "materials" maps a glb material (= one game texture) to a material class of
+  `modern/sets.json` (asphalt, gravel, grass, sand, rock, concrete: each a Poly Haven set of albedo, normal and
+  AO / roughness maps, 1K). After `TrackMaterial.apply_to` the mapped surfaces get `ModernMaterial.SHADER` instead.
+  It projects the set in world space (from above, or from three sides for walls and slopes), so there are no seams
+  between the game's strips and no stretching on cliffs; the game's own UV is only used for the lines, the tint and
+  the mask. Against visible tiling every set is sampled at two scales (the coarse one, turned, takes over with
+  distance) and a noise varies the brightness over some 10 m.
+- **The game texture stays the art direction.** The set's colour is pulled to the game texture's own colour at that
+  spot (a blurred mip of it, `tint`), so CL1's ochre grass, pink-grey cliffs and dark shoulders keep their colours and
+  their large patterns; the photo supplies the detail. A texture that holds two things (rock with grass at its foot,
+  the shoulder's gravel running into grass) names a second class "b"; it is blended in where the game's texel is
+  saturated (`"sat"`) or green (`"green"`), the edge broken up by the noise and the set's own detail.
+- **Road lines.** The game's road textures hold the lines at 128 x 256 px per 12 m of lane. The table lists them per
+  texture instead ("lines": across-strip range, optional dash range along the 12 m tile, colour; read off the
+  texture), and the shader paints them: box-filtered over the pixel (sharp near, fading instead of flickering far
+  away), a little worn by the asphalt's grain, smoother than the asphalt. The asphalt gets a fixed colour ("color")
+  and the lane's dark band ("wear") from the shader. The game's red reflectors in the centre line are not drawn.
+- **Sky.** `modern/<T>.json` "sky" names an HDRI of `modern/sets.json` "skies"; it replaces the horizon picture
+  (`SKY_SHADER`), turned so that its sun stands at the scene sun's heading (it follows the panel's sun sliders; the
+  elevation is the picture's own: 48° against CL1's 50°). The scene keeps its linear tonemapper, fixed ambient and
+  sun energy, so the HDRI is rolled off below 1 (`SKY_KNEE`) and stays out of the bloom like the horizon picture.
+  The haze takes the HDRI's colour at its horizon; the fog zones' horizon fog works on it (same uniforms).
+- **Light.** The shader shares its `light()` with the game textures' shader (`TrackMaterial.TRACK_LIGHT`: the
+  headlight term, Burley diffuse for the sun and the pool lights) and fills its slot with a GGX highlight for the sun
+  and the pool lights. The normal is the vertex normal turned to the
+  viewer, as there (right in the car's scenery probe too), bent by the normal maps without tangents. `SPECULAR` is
+  above 0 here, so the ground mirrors a little of the sky at flat angles.
+
+What keeps the game's texture: everything not in the table (on CL1: the painted sea with the far coast, the painted
+bushes and trees at the edge, the chain-link fence, the guard rail, all roadside props), and whatever the table
+says, every emissive painted light (`lights/emissive_<T>.json`) and every cut-out texture (alpha).
+
+What it does not touch: meshes, material names, the virtual road, `TrackSurfaces` (it reads the glb file, not the
+scene), so grip, skid marks, dust and sound are the same either way; `verify/modern_surfaces.gd` checks that.
+
+| knob | where | default | effect |
+|---|---|---|---|
+| `--modern`, panel "Modern look (experimental, CL1)" | `ModernMaterial.enabled`, `add_control` | off | the whole look; reloads the track |
+| class table | `modern/sets.json` "classes": `set`, `tile` (m per repeat), `mean` (linear mean of the albedo map), `triplanar`, `normal` | per class | which files, how big, how projected, how bumpy |
+| track table | `modern/<T>.json` "materials": `class`, `b` + `mask` [mode, lo, hi], `tint`, `tint_lod`, `color`, `lines`, `wear` | per texture | what a game texture becomes |
+| paint colours | `modern/sets.json` "paint" | white 0.86 / 0.86 / 0.83, yellow 0.85 / 0.66 / 0.10 (sRGB) | the lines' colours |
+| `TINT_DEFAULT` | `modern_material.gd` | 0.8 | 0 = the photo's own colour, 1 = the game texture's |
+| `TINT_LOD` | | 3.5 | mip of the game texture the tint reads: lower = the game's pattern shows more (and its pixels) |
+| `NORMAL_K` | | 1.6 | × the normal maps |
+| `MACRO_K` | | 0.14 | brightness variation over some 10 m |
+| `SKY_REFLECT` | | 0.3 | `SPECULAR`: sky mirrored by the ground; 0 = none (as the game textures) |
+| `SUN_SPEC` | | 1.0 | × the highlight of the sun and the pool lights |
+| `PAINT_ROUGHNESS` | | 0.55 | roughness of the painted lines |
+| `SKY_EXPOSURE`, track "sky" `exposure` | | 1.0 | × the HDRI |
+| `SKY_KNEE` | | 0.7 | where the HDRI's roll-off towards 1 starts |
+| sky table | `modern/sets.json` "skies": `file`, `sun_u`, `sun_elev`, `horizon` | | the sun's place in the picture, the haze colour |
+
+Known limits of the prototype: the terrain is still the game's coarse, flat-shaded mesh, so the materials end at
+hard polygon edges; the kept painted textures (sea, bushes) and the sprite props stand out against the new ground;
+the texture variants T / R keep the day HDRI and the same sets (only tint and mask follow the variant's textures);
+ambient and sun colour are the scene's, not the HDRI's; the mirror shows the same materials, untested; no FPS
+measurement (two-layer triplanar materials read up to 20 textures per pixel).
+
 ## Car model
 
 `car_mesh.gd` builds the game's high-poly model of the selected car (`<CAR>.CFM`, read by our own

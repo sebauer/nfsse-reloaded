@@ -1,0 +1,74 @@
+extends SceneTree
+# Modern look (modern_material.gd): the switch changes only the drawn materials.
+#   Godot --headless --path . -s res://verify/modern_surfaces.gd -- --track=CL1
+# Loads the track with the look off, then on (the panel's switch: the same reload), and compares
+#   1. the visible surface class (TrackSurfaces.lookup: skid marks, dust, snow) every segment at 9 offsets from 16 m left
+#      to 16 m right of the road, with the class table re-read from the glb for the second pass,
+#   2. the game's shoulder surface per node (TrackRoad.surface_l / surface_r) and the track's shoulder table entry
+#      (CarModel.shoulder_surface: grip, drag),
+#   3. the material name on every surface of the track model (what lighthouse.gd and the emissive lists go by).
+# Also: with the look on the track must have modern materials, and each must carry its glb material's name.
+# Prints PASS / FAIL; needs a track with a table in modern/ (CL1).
+var main: Node
+var f := 0
+var off := {}
+
+func _initialize() -> void:
+	var sc: PackedScene = load(ProjectSettings.get_setting("application/run/main_scene"))
+	main = sc.instantiate()
+	root.add_child(main)
+
+func snapshot() -> Dictionary:
+	var road: TrackRoad = main.get("road")
+	TrackSurfaces._cache.clear()
+	var surf := TrackSurfaces.for_road(road)
+	var kinds := PackedByteArray()
+	for i in road.count:
+		for o in [-16.0, -12.0, -8.0, -4.0, 0.0, 4.0, 8.0, 12.0, 16.0]:
+			kinds.append(surf.lookup(i, road.pos[i] + road.right[i] * o) + 1)
+	var names := PackedStringArray()
+	var stack: Array[Node] = [main.get("track_root")]
+	while not stack.is_empty():
+		var n: Node = stack.pop_back()
+		for c in n.get_children(): stack.append(c)
+		var mi := n as MeshInstance3D
+		if mi == null or mi.mesh == null or str(mi.name).begins_with("@"): continue    # (generated helpers: debug lines)
+		for s in mi.mesh.get_surface_count():
+			var m := mi.mesh.surface_get_material(s)
+			names.append("%s/%d=%s" % [mi.name, s, m.resource_name if m != null else ""])
+	names.sort()
+	return {"kinds": kinds, "strips": surf.kinds.duplicate(), "names": names,
+		"road": [road.surface_l.duplicate(), road.surface_r.duplicate()], "shoulder": CarModel.shoulder_surface(road.track_name)}
+
+func _process(_d: float) -> bool:
+	f += 1
+	var modern: ModernMaterial = main.get("modern")
+	if f == 5:
+		if main.get("road") == null:
+			print("no track loaded: run with -- --track=CL1"); return true
+		if modern.enabled: modern.enabled = false; main.call("_load_track", main.get("track_select").selected)
+	if f == 8:
+		print("off: modern materials ", modern.mats.size(), " active ", modern.active)
+		off = snapshot()
+		off["none"] = modern.mats.is_empty() and not modern.active
+		modern.enabled = true
+		main.call("_load_track", main.get("track_select").selected)
+	if f == 11:
+		var on := snapshot()
+		var named := true
+		for m in modern.mats: named = named and m.resource_name != ""
+		print("on:  modern materials ", modern.mats.size(), " active ", modern.active, " kept ", modern.kept,
+			" sky ", (main.get("env") as Environment).sky == modern.sky)
+		var ok := true
+		for k in ["kinds", "strips", "names", "road", "shoulder"]:
+			var same: bool = off[k] == on[k]
+			print("  %s: %s" % [k, "same" if same else "DIFFERENT"])
+			if not same and k == "names":
+				for i in mini((off.names as PackedStringArray).size(), (on.names as PackedStringArray).size()):
+					if off.names[i] != on.names[i]: print("    ", off.names[i], " | ", on.names[i]); break
+			ok = ok and same
+		print("  %d lookups, %d surfaces" % [(on.kinds as PackedByteArray).size(), (on.names as PackedStringArray).size()])
+		ok = ok and bool(off.none) and modern.active and not modern.mats.is_empty() and named
+		print("PASS" if ok else "FAIL")
+		return true
+	return false

@@ -1,0 +1,18 @@
+{
+	"_comment": "Modern look (modern_material.gd, docs/GRAPHICS.md 'Modern look'): the material classes a track table (modern/<T>.json) can name, and the skies. set = folder and file prefix in assets/modern/ (CC0, sources in ASSETS.md); tile = metres one repeat covers; mean = the albedo map's mean colour (linear rgb), the reference for tinting it to the game texture's colour; triplanar = projected from three sides (walls, slopes) instead of from above; normal = x the normal map. paint: sRGB colours of the generated road lines. skies: sun_u = the sun's x in the picture (0 ... 1), sun_elev = its elevation in degrees (information only), horizon = linear rgb just above the horizon (the haze colour).",
+	"classes": {
+		"asphalt":  {"set": "asphalt_04",        "tile": 3.0, "mean": [0.2403, 0.2245, 0.2126], "triplanar": false, "normal": 1.0},
+		"gravel":   {"set": "gravelly_sand",     "tile": 2.5, "mean": [0.2912, 0.1614, 0.0758], "triplanar": false, "normal": 1.0},
+		"grass":    {"set": "leafy_grass",       "tile": 2.5, "mean": [0.3198, 0.2357, 0.1061], "triplanar": true,  "normal": 1.2},
+		"sand":     {"set": "coast_sand_01",     "tile": 4.0, "mean": [0.2271, 0.1739, 0.1098], "triplanar": true,  "normal": 1.0},
+		"rock":     {"set": "rock_face_03",      "tile": 7.0, "mean": [0.2323, 0.1455, 0.0838], "triplanar": true,  "normal": 1.3},
+		"concrete": {"set": "concrete_wall_008", "tile": 3.0, "mean": [0.2664, 0.2371, 0.1618], "triplanar": true,  "normal": 1.0}
+	},
+	"paint": {
+		"white":  [0.86, 0.86, 0.83],
+		"yellow": [0.85, 0.66, 0.10]
+	},
+	"skies": {
+		"kloofendal_48d_partly_cloudy_puresky": {"file": "kloofendal_48d_partly_cloudy_puresky_4k.hdr", "sun_u": 0.595, "sun_elev": 47.9, "horizon": [0.38, 0.42, 0.50]}
+	}
+}
