@@ -118,6 +118,30 @@ missing.)
 | `fonts/CopperplateCC-Bold.otf` (unmodified; its `.import` file sets the distance field rendering) | Copperplate CC 1.000, Copyright 2020 The Cowboy Collective (https://cowboycollective.cc) | SIL Open Font License 1.1 (`fonts/CopperplateCC-OFL.txt`), not the project's licences | `hud.gd` |
 | `fonts/CopperplateHud.ttf` (digits, R, N, / without serifs, bolder) | derived from the font above by `fonts/make_hud_font.py` | SIL Open Font License 1.1, like its source | `hud.gd` |
 
+### Tracked in the repository (third-party CC0 assets, not game data)
+
+Everything above this section is derived from the game or is our own work. `assets/modern/` is neither: photographed
+PBR material sets and one sky from Poly Haven, used only by the optional modern look (`modern_material.gd`,
+docs/GRAPHICS.md "Modern look"). All of them are CC0 1.0 (public domain, https://polyhaven.com/license), unmodified
+downloads; no game data is involved. Per set three files `<set>_diff_1k.jpg` (albedo), `<set>_nor_gl_1k.jpg` (normal,
+OpenGL) and `<set>_arm_1k.jpg` (AO / roughness / metal), 1024 px; their `.import` files set VRAM compression and
+mipmaps. 35.8 MB in total, 19.7 MB of it the sky.
+
+| asset | source | author (Poly Haven) | licence | size |
+|---|---|---|---|---|
+| `assets/modern/asphalt_04/` (class asphalt) | https://polyhaven.com/a/asphalt_04 | Sergej Majboroda (photography), Jenelle van Heerden (processing) | CC0 | 2.3 MB |
+| `assets/modern/gravelly_sand/` (gravel) | https://polyhaven.com/a/gravelly_sand | Dario Barresi | CC0 | 3.1 MB |
+| `assets/modern/leafy_grass/` (grass) | https://polyhaven.com/a/leafy_grass | Charlotte Baglioni | CC0 | 3.5 MB |
+| `assets/modern/coast_sand_01/` (sand) | https://polyhaven.com/a/coast_sand_01 | Rob Tuytel | CC0 | 2.6 MB |
+| `assets/modern/rock_face_03/` (rock) | https://polyhaven.com/a/rock_face_03 | Dario Barresi (photography), Rico Cilliers (processing) | CC0 | 2.7 MB |
+| `assets/modern/concrete_wall_008/` (concrete) | https://polyhaven.com/a/concrete_wall_008 | Charlotte Baglioni (photography), Dario Barresi (processing) | CC0 | 1.7 MB |
+| `assets/modern/sky/kloofendal_48d_partly_cloudy_puresky_4k.hdr` (4096 x 2048 HDRI) | https://polyhaven.com/a/kloofendal_48d_partly_cloudy_puresky | Greg Zaal (original), Jarod Guest (sky edits) | CC0 | 19.7 MB |
+
+Downloaded 2026-12-15 through the Poly Haven API (`https://api.polyhaven.com/files/<id>`: `Diffuse`, `nor_gl`, `arm`
+at `1k` / `jpg`; `hdri` at `4k` / `hdr`). `modern/sets.json` (classes, tile sizes, the albedo maps' mean colours, the
+sky's sun position) and `modern/<T>.json` (which game texture becomes which class, the road lines) are our own tables:
+they hold material names and numbers we measured, no game pixels.
+
 ### Not generated: gaps
 
 | asset | source | state |
