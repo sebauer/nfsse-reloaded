@@ -696,6 +696,17 @@ static reading, not checked by emulation or in the game.
   2026-12-13 (clips8): snow clumps replaced by fine snow grains (1 ... 3 cm, bursts of 6, thrown like the stones,
   landing on the terrain per burst); dust opacity halved again (0.025, judged by the opponents' dust in a pack).
   To check in the game: the grains at a distance (2 ... 3 px in the chase view), the dust of several opponents.
+- [x] DONE 2026-12-15 (post_fx.gd, docs/LIGHTING.md 1.11 / 2.8; panel rows "Anti-aliasing", "SMAA", "Ambient
+  occlusion", "Colour grade", "Eye adaptation"; `--nomsaa`, `--nossao`, `--noexposure`, `--nograde`) Modern post
+  extras: MSAA 4x (main view and mirror) with alpha to coverage on the track's cut-out surfaces, subtle SSAO, an eye
+  adaptation at long tunnel portals driven by the tunnel depth (not Godot's auto exposure: settled the exposure is
+  always 1, so the painted tunnels and sky keep their look), a per-track colour grade (LIGHT_SCENE "grade": CL1 warm,
+  AL3 cool, AL3 T neutral). SMAA and SSIL tried: no visible gain (SMAA kept as an option, SSIL left out). Cost at the
+  AL1 field start: +0.3 ms render GPU time. To check in the game: AL1's two tunnels (1596-1607, 1836-1847) driving out
+  and in, chase and cockpit view, the mirror; AA on the tree lines and fences in motion (shimmer); SSAO under the
+  cars and at walls (CY1, TR4 at night: too strong or halos?); the CL1 / AL3 grades and whether more tracks want one.
+  Open: the roadside props have no alpha to coverage (half-transparent trees in Godot 4.7, cause not found); the eye
+  adaptation knows tunnel node runs only (not CL3's forest roof or TR7's hall).
 - [ ] Volumetric smoke layer for dense clouds (FogVolume or raymarching) on the same source data (SmokeSource): a
   standing burnout or a long spin builds a cloud that billboards can only approximate.
 - [ ] Sparks on wall contact (and car-to-car scrapes): particles.gd could take them as another effect; driven by the

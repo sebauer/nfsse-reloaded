@@ -59,7 +59,10 @@ panel rows) is `scene_light.gd` (`SceneLight`, main.gd `scene_light`), the track
  post            SceneLight.apply_post(): haze = exponential depth fog (density LS.haze, or LS.fog_zones at the
                  camera's segment, × "Haze"; colour = horizon skyline or LS.haze_color; the sky only by LS.horizon_fog); bloom =
                  glow of everything above GLOW_HDR_THRESHOLD (intensity GLOW_INTENSITY × LS.bloom × "Bloom"),
-                 then the linear tonemapper (exposure 1)
+                 then the linear tonemapper (exposure 1; only the eye adaptation at long tunnel portals moves it for a
+                 moment, 1.11.3)
+ PostFx          post_fx.gd (1.11): MSAA (+ alpha to coverage on the track shader's cut surfaces), SSAO (ambient
+                 occlusion before the lighting sum), the colour grade LS.grade after the tonemapper (Godot adjustments)
    ▼
  cockpit         cockpit.gd (section 1.9): the 2D dashboard of camera mode 0 × the light measured by a probe in the
                  scene above (two white quads before the driver's eye in a 32 x 16 SubViewport: sun with shadows,
@@ -1004,6 +1007,77 @@ camera; at CL3 T 1350 / 1400 the beams cross the sky as soft warm bands. At 1450
 Cost: not measurable here (with and without the beam both at the 120 fps cap of the test runs, 8.33 ms).
 Check: `verify/lighthouse.gd`.
 
+### 1.11 Anti-aliasing, ambient occlusion, eye adaptation, colour grade (post_fx.gd, 2026-12-15)
+
+`PostFx` (main.gd `post`) holds four modern extras, all on by default, each with a panel control and a command line
+switch (docs/SETUP.md). Every constant is in the table 2.8. Cost at the AL1 field start (8 cars, 1600x900, Radeon 9070
+XT, `--fxbench=145,265`): render GPU time 1.58 ms mean / 3.03 ms p99 with all four on, 1.30 / 2.73 ms with all off
+(`--nomsaa --nossao --noexposure --nograde`); the frame time (5.2 ms) is CPU bound and did not change.
+
+#### 1.11.1 Anti-aliasing
+
+- MSAA 4x (`AA_DEFAULT`) on the main viewport and the rear-view mirror's SubViewport (`add_viewport`). It smooths
+  the polygon edges: the low-poly hill and wall silhouettes against the sky, road edges, the cars. Panel "Anti-aliasing"
+  Off / MSAA 2x / 4x / 8x (`--msaa=0|2|4|8`, `--nomsaa`).
+- Alpha to coverage on the track shader's alpha-cut surfaces (`TRACK_SHADER` with alpha scissor: tree lines, fences,
+  signs drawn as part of the track model): `alpha_to_coverage_and_one`, `ALPHA_ANTIALIASING_EDGE` = `ALPHA_EDGE` 0.5
+  (the scissor threshold), `ALPHA_TEXTURE_COORDINATE` = UV in texels. Without MSAA it does nothing (the plain cut).
+  Tried and rejected: edge 0.3 (the cut grew outwards and the dark fringe texels showed as dots in the sky on AL1);
+  a constant texture coordinate (no mip correction: thin poles turned half transparent, CY1 seg 60).
+- The roadside props (StandardMaterial3D sprites, main.gd `_fix_alpha_materials`) keep the plain cut: with Godot's
+  `ALPHA_ANTIALIASING_ALPHA_TO_COVERAGE_AND_TO_ONE` on them the near trees came out half transparent (AL1 seg 1614,
+  also after setting `albedo_texture_size` by hand). Cause not found; open point (section 4).
+- SMAA (`--smaa`, panel checkbox, off): on top of MSAA 4x it changed the AL1 seg 1614 picture by 0.16 / 255 on
+  average (MSAA itself: 3.3), mostly by softening the painted textures' own pixel steps. Kept as an option only.
+- The fine dot grid of far fences (CY1 seg 60) is in the original texture cut too; with MSAA + alpha to coverage it is
+  fainter.
+
+#### 1.11.2 Ambient occlusion
+
+Godot's SSAO (`AO_*`): radius 1.2 m, intensity 1.6 × "Ambient occlusion" (`--ssao=<k>`, 0 ... 2, `--nossao` = 0),
+power 1.6, detail 0.3, horizon 0.08, sharpness 0.98, light affect 0.2. It darkens the ambient light (and 20 % of the
+direct light) where geometry is close: under the car (the clearest effect: CY1 seg 60 chase view), at wall feet and in
+tunnel corners (AL1 seg 1606). The sky has no depth and is never touched; no halos seen on the low-poly slopes (CY1).
+SSIL (screen-space indirect light) was tried at radius 3 m, intensity 0.6: 0.17 / 255 mean change on CY1 seg 60, not
+visible; left out (the textures are painted with their bounce light).
+
+#### 1.11.3 Eye adaptation
+
+Not Godot's auto exposure: that measures the picture's luminance and drives every scene towards one mean, so it would
+brighten the painted dark tunnels (AL1, AL3, CL2) for good and shift the painted horizon with every view. Instead the
+road says what the eye sees, so the result is exactly the same each time and the exposure is exactly 1 whenever the
+eye has settled:
+
+```
+run_w   = smoothstep(EXP_RUN_MIN_M 50, EXP_RUN_FULL_M 70, length of the camera's tunnel run)   (bridges, arches: 0)
+lum     = lerp(1, EXP_TUNNEL_LUM 0.35, run_w × smoothstep(0, EXP_DEPTH_RAMP_M 15, tunnel_depth))   (PostFx.scene_luminance)
+adapted = log-space follower of lum: tau EXP_TAU_BRIGHT 0.7 s towards brighter, EXP_TAU_DARK 1.0 s towards darker
+exposure = clamp((lum / adapted) ^ (EXP_STRENGTH 0.5 × "Eye adaptation"), EXP_MIN 0.85, EXP_MAX 1.35)
+```
+
+The exposure goes into `Environment.tonemap_exposure` of the world and the mirror's environments (one eye: the mirror
+never pumps on its own). Bloom is taken before the exposure, so the glare does not make the sky bloom. AL1 seg 1598 at
+150 km/h, chase view: in the tunnel 0.97 ... 1.0, at the exit 1.35 for about 0.4 s, 1.2 after 1 s, 1.06 after 2 s.
+Driving in, the picture dims to at most 0.85 and comes back to 1 as the eye adapts (a 72 m tunnel at speed ends before
+that: it stays a little darker than painted, the intended mild darkening). `--seg` starts, resets and track changes
+snap the eye to the new place (no flash). The 2D cockpit dashboard keeps its own probe light (1.9), it does not flash.
+Panel "Eye adaptation" (section "Sun, shadows & exposure") 0 ... 2 (`--exposure=<k>`, `--noexposure` = 0).
+
+#### 1.11.4 Colour grade
+
+`LIGHT_SCENE` field `"grade"` (track entry, inherited by its variants like the other fields; a variant may set its own,
+`{}` = neutral): `{"brightness", "contrast", "saturation"}` (Godot's adjustments, 1 = neutral) and
+`{"gain": Color, "lift": Color}` (per-channel curve out = lift + in × (gain - lift), a 256-wide GradientTexture1D as the
+colour correction: gain tints the highlights, lift the shadows; default white / black). Applied after the tonemapper
+to the whole frame including the painted sky and the mirror. Panel "Colour grade" 0 ... 2 moves every value that far
+from neutral (`--grade=<k>`, `--nograde` = 0). First guesses (2026-12-15, for the author to tune):
+
+| Track | grade | Mood |
+|---|---|---|
+| CL1 (T, R inherit) | saturation 1.08, contrast 1.03, gain (1, 0.975, 0.93), lift (0.012, 0.006, 0) | warm coastal sun (seg 300: mean blue -7, green -3 of 255) |
+| AL3 (R inherits) | saturation 0.95, contrast 1.04, gain (0.95, 0.98, 1), lift (0, 0.004, 0.012) | cool snowy alpine light |
+| AL3 T | `{}` (neutral) | the cool grade fought the sunset |
+
 ## 2. Every knob
 
 Columns: where (file, identifier, line), default, range, effect, interactions, how to change, how to check.
@@ -1041,7 +1115,7 @@ game into the constants or data files.
 | Soft shadows | `SUN_SOFT_FILTER` / `SUN_HARD_FILTER`, `set_soft_shadows` | on (Soft High) | on / off | PCSS soft shadows; off = old hard values | - | panel checkbox, `--hardshadows` | - |
 | Softness | `SUN_SOFT_BLUR` × slider k (`SUN_SOFT_DEFAULT_K`), `SUN_SOFT_BLUR_MIN` | 1.5 × 1.5 = 2.25 | k 0 ... 2 | shadow blur | bias compensation | panel, `--softness=<k>` | - |
 | Sun angle | `SUN_SOFT_ANGLE_DEG`, `SUN_ANGLE_MAX_DEG` | 0° (was 0.39° until 2026-12-05: PCSS cost, TR7 hall 44 vs 146 FPS) | 0 ... 1° (step 0.01) | softening with caster distance | corrected per frame for a Godot bug (`sun_softness`, called by main.gd `_process` after the camera; `SUN_SOFT_REF_M` 100 m, `_MIN_M` 5, `_MAX_DEG` 20) | panel "Sun angle", `--sunangle=<deg>` | - |
-| Tonemapper | `build` | linear, exposure 1 | - | HDR clips at 1; above `GLOW_HDR_THRESHOLD` it also blooms (2.5) | emissive strength > 1 shows as bloom and in the probe | code | - |
+| Tonemapper | `build` | linear, exposure 1 | - | HDR clips at 1; above `GLOW_HDR_THRESHOLD` it also blooms (2.5) | emissive strength > 1 shows as bloom and in the probe; the eye adaptation (2.8) moves the exposure for a moment at long tunnel portals and returns it to exactly 1 | code | - |
 
 ### 2.2 Emissive painted lights (track_material.gd + lights/emissive_<T>.json)
 
@@ -1220,6 +1294,22 @@ Check (needs a renderer, so through the workspace's bg_godot.sh, not `--headless
 and its sun part equals the unshadowed formula); `--seg=<n> --v=<m/s> --time=<s>` logs a drive per frame (sun part,
 lamp part, light, "dash" = lum(dash_mod), the unshadowed "open" value and the omni formula's "pool"); `--stop-below=<f>` stops in the first
 shadow; `--perf` prints the probe's render time; `--png=<file>` a screenshot.
+
+### 2.8 Anti-aliasing, ambient occlusion, eye adaptation, colour grade (post_fx.gd)
+
+| Knob | Where | Default | Range | Effect | Interactions | Change | Check |
+|---|---|---|---|---|---|---|---|
+| "Anti-aliasing" | `AA_MODES`, `AA_DEFAULT`, `aa_index`, `add_aa_controls` | MSAA 4x | Off, MSAA 2x, 4x, 8x | MSAA of the main view and the mirror | alpha to coverage needs MSAA; cost about +0.3 ms GPU together with SSAO (1.11) | panel (section "Scenery & rendering"), `--msaa=0\|2\|4\|8`, `--nomsaa` | screenshot pair |
+| "SMAA" | `smaa`, `apply_aa` | off | on / off | screen-space edge filter on top | softens the textures (1.11.1) | panel checkbox, `--smaa` | screenshot pair |
+| Alpha edge | `ALPHA_EDGE`, `A2C_RENDER_MODE`, `a2c_fragment`, track_material.gd `TRACK_SHADER` placeholder 1 / 3 | 0.5 | 0 ... 1 (keep = the scissor threshold) | alpha to coverage on the track shader's cut surfaces | lower: dots in the sky; props not included (1.11.1) | constant | `verify/variants.gd`, screenshot |
+| SSAO shape | `AO_RADIUS`, `AO_POWER`, `AO_DETAIL`, `AO_HORIZON`, `AO_SHARPNESS`, `AO_LIGHT_AFFECT` | 1.2 m, 1.6, 0.3, 0.08, 0.98, 0.2 | Godot's ranges | reach, falloff, small-scale pass, flat-occluder cut, blur, share of direct light | larger radius rings the low-poly hills | constant | screenshot pair `--nossao` |
+| "Ambient occlusion" | `ao_k`, `AO_INTENSITY`, `AO_K_MAX`, `apply_ao` | 1.0 (intensity 1.6) | 0 ... 2 (0 = off) | SSAO intensity × k | mirror environments synced (`sync_mirror`) | panel (section "Lights, glow & post"), `--ssao=<k>`, `--nossao` | label |
+| Tunnel luminance | `EXP_TUNNEL_LUM`, `EXP_DEPTH_RAMP_M`, `EXP_RUN_MIN_M`, `EXP_RUN_FULL_M`, `scene_luminance` | 0.35, 15 m, 50 m, 70 m | lum 0 ... 1 | what the eye sees deep in a long tunnel, how fast it gets there, which runs count | `TrackModes.tunnel_runs` / `tunnel_depth` of the camera (main.gd `_tunnel_light`) | constant | exposure series (1.11.3) |
+| Adaptation speed | `EXP_TAU_BRIGHT`, `EXP_TAU_DARK` | 0.7 s, 1.0 s | > 0 | how fast the eye follows (to brighter / to darker) | longer: the glare lasts longer | constant | as above |
+| Adaptation strength / range | `EXP_STRENGTH`, `EXP_MIN`, `EXP_MAX` | 0.5, 0.85, 1.35 | strength 0 ... 1 | exposure = (lum / adapted)^strength, clamped | settled always exactly 1; mirror the same | constant | as above |
+| "Eye adaptation" | `exp_k`, `EXP_K_MAX`, `add_exposure_control` | 1.0 | 0 ... 2 (0 = exposure 1 always) | × strength | - | panel (section "Sun, shadows & exposure"), `--exposure=<k>`, `--noexposure` | screenshot pair at a tunnel exit |
+| Track grade | `LIGHT_SCENE.grade` {`brightness`, `contrast`, `saturation`, `gain`, `lift`}, `GRADE_NEUTRAL`, `grade_values`, `apply_grade` | neutral (CL1, AL3; AL3 T `{}`: 1.11.4) | adjustments around 1; gain / lift colours (HDR texture, > 1 allowed) | colour grade of the whole frame | after the tonemapper; the sky too; a variant's entry replaces the track's whole grade | table | screenshot pair `--nograde`, label "(track's)" |
+| "Colour grade" | `grade_k`, `GRADE_K_MAX` | 1.0 | 0 ... 2 (0 = neutral) | every grade value moved k of the way from neutral | - | panel (section "Lights, glow & post"), `--grade=<k>`, `--nograde` | label |
 
 ## 3. Per-track values
 
@@ -1642,6 +1732,10 @@ and AL2 / AL22 T (the glow is centred near 93°). The other standard pictures sh
 (`HORIZON_RING_LO`), the open roads with the picture's centre row (CL3 T: 0, the standard row 64 is used).
 
 ## 4. Known limits and open points
+- **Post extras (2026-12-15, 1.11):** the roadside props (StandardMaterial3D sprites) get no alpha to coverage (it made
+  the near trees half transparent in Godot 4.7, cause not found), so their cut edges are smoothed only by MSAA where
+  polygons end, not along the cut. The eye adaptation knows tunnels only (the run of tunnel node modes), not CL3's
+  forest roof, TR7's hall or a night track; its values and the colour grades are first guesses, not checked in the game.
 - **Lighthouse beam (2026-12-11):** a cone mesh, not volumetric: it has no shadow of the tower or the hills inside it
   (the depth fade only softens where it meets them), it looks the same from every side, and seen end-on it shrinks to a
   disc around the flash. It is hidden from the road until about 1290 like the tower. The spots light the ground only
@@ -1854,3 +1948,5 @@ and the same spot in the chase view, `verify/car_lights.gd` section 3c.
       for horizon changes, `verify/car_materials.gd` for car shader changes, `verify/tunnel_light.gd` for tunnel
       amount changes, `verify/car_lights.gd` (and `-- --track=TR4`) for car light changes; `--glowview` for emissive entries; bloom / haze changes: screenshot pair with `--bloom=0` /
       `--haze=0` and the pixel difference on a day track; `verify/fog_zones.gd` for haze / fog zone changes.
+- [ ] Post extras (post_fx.gd, 1.11 / 2.8): screenshot pair with the switch (`--nomsaa`, `--nossao`, `--noexposure`,
+      `--nograde`); `verify/variants.gd -- --track=<T>` after a change to the track shader's alpha to coverage.
