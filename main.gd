@@ -1712,6 +1712,32 @@ func _add_mixer_controls(box: VBoxContainer) -> void:
 		r.value_changed.emit(r.value)
 		var r_row := HBoxContainer.new(); box.add_child(r_row)
 		r_row.add_child(r_label); r_row.add_child(r)
+	# stereo width and rear shading (car_sound.gd STEREO_WIDTH / REAR_*): by-ear A / B, not part of "Reset mixer"
+	var sw_label := Label.new(); sw_label.add_theme_font_size_override("font_size", 13)
+	sw_label.add_theme_color_override("font_color", gold); sw_label.custom_minimum_size.x = 230
+	sw_label.tooltip_text = "Reloaded only: how far the 3D sounds pan to the side (Godot's effective 3D panning strength)"
+	sw_label.mouse_filter = Control.MOUSE_FILTER_PASS
+	var sw := HSlider.new(); sw.min_value = 0.0; sw.max_value = 1.0; sw.step = 0.05
+	sw.focus_mode = Control.FOCUS_NONE; sw.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	sw.size_flags_vertical = Control.SIZE_SHRINK_CENTER
+	sw.tooltip_text = "%s\n0 = mono, %.2f = Godot's default (the width until 2026-12-15), 1 = the far channel silent at 90 degrees; default %.2f; stereo width" % [
+		sw_label.tooltip_text, CarSound.STEREO_WIDTH_OLD, CarSound.STEREO_WIDTH]
+	sw.value_changed.connect(func(v: float) -> void:
+		CarSound.stereo_width = v
+		var lr := CarSound.pan_db(Vector3(-1.0, 0.0, 0.0), v)
+		sw_label.text = "Stereo width: %.2f  (%s)" % [v, "mono" if v <= 0.0 else ("far side off" if v >= 1.0 else "%.0f dB L / R at the side" % (lr.x - lr.y))])
+	sw.value = CarSound.stereo_width
+	sw.value_changed.emit(sw.value)
+	var sw_row := HBoxContainer.new(); box.add_child(sw_row)
+	sw_row.add_child(sw_label); sw_row.add_child(sw)
+	var rear := CheckBox.new(); rear.text = "Rear shading"; rear.focus_mode = Control.FOCUS_NONE
+	rear.button_pressed = CarSound.rear_shading
+	rear.tooltip_text = "Reloaded only: the opponents and car-to-car hits behind you sound a little duller and quieter (%+.0f dB above %.0f Hz, %+.1f dB straight behind)" % [
+		CarSound.REAR_SHADE_DB, CarSound.REAR_CUTOFF_HZ, CarSound.REAR_LEVEL_DB]
+	for k in ["font_color", "font_pressed_color", "font_hover_color", "font_hover_pressed_color"]:
+		rear.add_theme_color_override(k, gold)
+	rear.toggled.connect(func(on: bool) -> void: CarSound.rear_shading = on)
+	box.add_child(rear)
 	var sliders: Array[HSlider] = []
 	for g: Array in SoundBuses.GROUPS:
 		var bus: StringName = g[0]

@@ -58,7 +58,9 @@ const REVERB_PREDELAY_FEEDBACK := 0.25
 ## Godot pans a 3D voice by equal power: a centred one reaches each stereo channel at sqrt(1/2) (-3.01 dB, measured
 ## with the movie writer 2026-12-09), where the old 2D players + AudioEffectPanner (pan 64) gave both channels unity.
 ## An AudioEffectAmplify of +3.01 dB on SFX (every voice there is an AudioStreamPlayer3D) puts a centred voice back at
-## the game's level; a voice fully to one side then gets +2 dB / -4 dB (the old panner: 0 dB / silent).
+## the game's level whatever the stereo width (Godot's stereo law is equal power). A voice fully to one side then gets
+## +2.85 / -11.13 dB at the stereo width 0.8 (CarSound.STEREO_WIDTH, since 2026-12-15; measured), +2.06 / -3.96 dB at
+## Godot's default 0.5 before (the old panner: 0 dB / silent).
 const PAN_LAW_DB := 3.0103
 ## --- headroom: fixed mix trim (docs/SOUND.md section 2, "Headroom"; 2026-12-13) ---
 ## On the SFX bus volume, below the "Sound effects volume": the whole mix 6 dB down, so single voices no longer sit at
@@ -102,7 +104,9 @@ const CABIN_DAMPING_DEFAULT := 75.0   # the owner's choice by ear (2026-12-15): 
 ## Opponents: an AudioEffectCompressor on the sum of the three Opponent buses. Since 2026-12-13 the opponents' level
 ## budget (CarSound.field_db, OPP_BUDGET_*) takes a pack down first, deterministically; the compressor only catches what
 ## is left (peaks, one-shots, sliders above 100 %). Threshold on the per-channel peak at that bus (a centred voice is at
-## -3 dB there: the pan-law amplifier comes later on SFX). The player's buses do not pass through it: the own car is
+## -3 dB there: the pan-law amplifier comes later on SFX; one fully to the side at -0.16 dB on its near channel with the
+## stereo width 0.8, -0.97 dB with 0.5: the opponents' voices are at most their logic level - 3.01 dB, so a single one
+## stays under the threshold; verify/sound_levels.gd: the pack's coherent bound -1.1 dB there, compressor idle). The player's buses do not pass through it: the own car is
 ## never ducked (no sidechain). The Opponents slider (GROUPS) is this bus's volume, applied after the compressor.
 const COMP_THRESHOLD_DB := -1.0
 const COMP_RATIO := 3.0
@@ -110,7 +114,7 @@ const COMP_ATTACK_US := 10000.0    # 10 ms: lets the attack of a hit through, ca
 const COMP_RELEASE_MS := 250.0
 const COMP_GAIN_DB := 0.0          # no make-up gain: below the threshold the opponents are as before
 ## Master: an AudioEffectHardLimiter as the last effect, the safety net against clipping (whatever sums up: the pan
-## law's +1.9 dB on the near ear, the reverb, the sliders at 200 %). Not a level knob: it should hardly ever act.
+## law's up to +2.85 dB on the near ear at the stereo width 0.8, the reverb, the sliders at 200 %). Not a level knob: it should hardly ever act.
 const LIMITER_CEILING_DB := -0.3
 const LIMITER_RELEASE_S := 0.1
 

@@ -115,6 +115,29 @@ const TUNNEL_SHOT_Y := 1.35
 const BRIDGE_POS := Vector3(0.0, -0.3, 0.0)
 ## Tunnel reverb fade (s): the wet level follows the player car's tunnel flag over this time.
 const REVERB_FADE := 0.4
+## Stereo width (docs/SOUND.md section 3, "Stereo width"; Reloaded only, 2026-12-15): Godot's effective 3D panning
+## strength P = audio/general/3d_panning_strength (project default 0.5, not set in project.godot) x the voice's
+## panning_strength; every voice gets panning_strength = stereo_width / that global, so stereo_width IS P. Godot 4.7's
+## stereo law (AudioStreamPlayer3D._calc_output_vol_stereo): g = (1 - P)^2, f = (1 - g) / (1 + g), c = the horizontal
+## sideways share of the direction (x / sqrt(x^2 + z^2), height ignored), L / R = sqrt((1 -/+ f c) / 2): equal power, a
+## centred voice at sqrt(1/2) on both channels whatever P (PAN_LAW_DB stays right). Measured (headless capture of
+## white noise, 2026-12-15), a voice at 90 degrees, near / far channel against the centred level: P 0.5 (the old
+## setting) +2.06 / -3.96 dB (6.0 dB apart), 0.75 +2.75 / -9.30 (12.0 dB), 0.8 +2.85 / -11.13 (14.0 dB), 1.0 far
+## channel silent. Above 1 Godot's law narrows again ((1 - P)^2 grows), so the panel slider ends at 1.
+const STEREO_WIDTH := 0.8
+const STEREO_WIDTH_OLD := 0.5        # Godot's default, the width until 2026-12-15
+static var stereo_width := STEREO_WIDTH
+## Rear shading (docs/SOUND.md section 3, "Rear shading"; Reloaded only, 2026-12-15): a source behind the listener
+## sounds a little darker and quieter (the head and the ears shade it), so behind is no longer the mirror of ahead.
+## amount r = 0 in the front half-plane, cos^2 of the angle to the listener's forward direction behind it (0 at the
+## side, 0.5 at 135 degrees, 1 straight behind; smooth at both ends). Level REAR_LEVEL_DB x r, and a high shelf of
+## REAR_SHADE_DB x r (the real shelf depth) at REAR_CUTOFF_HZ, merged with the distance shelf into Godot's one
+## attenuation filter (_out). Opponent voices and the world-placed one-shots (car-to-car hits) only; the player's own
+## voices keep their calibrated mix. By-ear starting values.
+const REAR_SHADE_DB := -6.0
+const REAR_CUTOFF_HZ := 2500.0
+const REAR_LEVEL_DB := -1.5
+static var rear_shading := true      # panel "Rear shading" (A / B by ear)
 
 ## One voice: what plays on it and the start values the game's library fixes (detune).
 class Voice:
@@ -128,6 +151,7 @@ class Voice:
 	var db := 0.0                # added level (dB)
 	var logic_db := -80.0        # level from the logic (h / 127 x v / 127, + db), before the distance law
 	var dist := 0.0              # metres to the listener at the last output update
+	var rear := 0.0              # rear shading amount at the last output update (0 = ahead / beside ... 1 = behind)
 	var world := false           # one-shots: placed in the world (a car-to-car hit) at world_pos
 	var world_pos := Vector3.ZERO
 	var ticks_left := 0.0        # one-shots: physics ticks until the sample has run out
@@ -360,32 +384,78 @@ static func ease_field_db(target: float, dt: float) -> void:
 
 ## Where the viewport hears from: its current AudioListener3D (main.gd), else its camera; null outside the tree.
 static func ear(n: Node3D) -> Variant:
+	var t: Variant = ear_xform(n)
+	return (t as Transform3D).origin if t != null else null
+
+## The listener's transform (position and orientation; -z = forward): as ear().
+static func ear_xform(n: Node3D) -> Variant:
 	if not n.is_inside_tree(): return null
 	var vp := n.get_viewport()
 	var l := vp.get_audio_listener_3d()
-	if l != null: return l.global_position
+	if l != null: return l.global_transform
 	var cam := vp.get_camera_3d()
-	return cam.global_position if cam != null else null
+	return cam.global_transform if cam != null else null
+
+## Godot's effective panning strength for a voice (see STEREO_WIDTH): the project's global 3D panning strength.
+static func global_panning() -> float:
+	return float(ProjectSettings.get_setting("audio/general/3d_panning_strength", 0.5))
+
+## Godot 4.7's stereo gains (dB, x = left, y = right) of a voice at `local` (the listener's frame: -z ahead, -x left)
+## with the effective panning strength `p`, relative to a centred voice (0 / 0 dB; i.e. after the PAN_LAW_DB amplifier).
+static func pan_db(local: Vector3, p := stereo_width) -> Vector2:
+	var flat := sqrt(local.x * local.x + local.z * local.z)
+	var c := clampf(local.x / flat, -1.0, 1.0) if flat > 1e-6 else 0.0
+	var g := clampf((1.0 - p) * (1.0 - p), 0.0, 1.0)
+	var fc := (1.0 - g) / (1.0 + g) * c
+	return Vector2(10.0 * log(maxf(1.0 - fc, 1e-8)) / log(10.0), 10.0 * log(maxf(1.0 + fc, 1e-8)) / log(10.0))
+
+## Rear shading amount (0..1, see REAR_SHADE_DB) of a voice at `local` (the listener's frame, -z = forward).
+static func rear_amount(local: Vector3) -> float:
+	var n := local.length()
+	if n < 1e-6: return 0.0
+	var fwd := -local.z / n
+	return fwd * fwd if fwd < 0.0 else 0.0
 
 ## The output level of a voice: logic level + distance law -> volume_db, and the distance-only high shelf.
 ## Godot (ATTENUATION_DISABLED) applies x (1 - d / max_distance) itself, so volume_db gets the rest: the player's
 ## min(1, REF / d), an opponent's opponent_db() + view_db + field_db (every opponent voice, its wind and one-shots too).
+## Rear shading (opponents and world one-shots): REAR_LEVEL_DB x the rear amount on volume_db, and the rear shelf merged
+## with the distance shelf (see below). Stereo width: panning_strength from stereo_width (STEREO_WIDTH).
 func _out(v: Voice) -> void:
 	var p := v.player
-	var e: Variant = ear(p)
-	v.dist = p.global_position.distance_to(e) if e != null else 0.0
+	var t: Variant = ear_xform(p)
+	v.dist = p.global_position.distance_to((t as Transform3D).origin) if t != null else 0.0
+	var ps := stereo_width / maxf(global_panning(), 1e-6)
+	if p.panning_strength != ps: p.panning_strength = ps
+	v.rear = rear_amount((t as Transform3D).affine_inverse() * p.global_position) \
+			if t != null and rear_shading and (not is_player or v.world) else 0.0
 	var g: float; var shelf: float
 	if is_player:
 		var near := minf(1.0, REF_DISTANCE / v.dist) if v.dist > 0.0 else 1.0
-		p.volume_db = maxf(v.logic_db + linear_to_db(near), -80.0) if v.logic_db > -80.0 else -80.0
+		p.volume_db = maxf(v.logic_db + linear_to_db(near) + REAR_LEVEL_DB * v.rear, -80.0) if v.logic_db > -80.0 else -80.0
 		g = filter_gain(v.dist); shelf = FILTER_DB
 	else:
-		p.volume_db = maxf(opponent_db(v.logic_db, v.dist) + view_db + field_db, -80.0) if v.logic_db > -80.0 else -80.0
+		p.volume_db = maxf(opponent_db(v.logic_db, v.dist) + view_db + field_db + REAR_LEVEL_DB * v.rear, -80.0) \
+				if v.logic_db > -80.0 else -80.0
 		g = opponent_distance_gain(v.dist); shelf = OPP_FILTER_DB
 	# Godot's shelf: (1 - min(1, m)) x attenuation_filter_db, m = db_to_linear(volume_db) x (1 - d / max_distance);
-	# wanted: (1 - g) x the shelf with g the distance gain alone (whatever volume_db holds: logic, view_db, field_db)
+	# wanted: (1 - g) x the shelf with g the distance gain alone (whatever volume_db holds: logic, view_db, field_db).
+	# Godot hands that dB to its high shelf as the cookbook's A, so the real shelf is twice it (measured 2026-12-15: -6 dB
+	# asked gave -12 dB above the cutoff); FILTER_DB / OPP_FILTER_DB are in Godot's units, REAR_SHADE_DB is the real
+	# depth, hence the / 2.
+	var d_att := shelf * (1.0 - g)
+	var r_att := REAR_SHADE_DB / 2.0 * v.rear
+	var att := d_att + r_att
+	# One filter per voice: the cutoff is the dB-weighted logarithmic mean of the two shelves' cutoffs, which keeps the
+	# summed loss over a logarithmic frequency axis (dB x octaves above the cutoff) of distance shelf + rear shelf. Ahead
+	# (r_att 0) it is FILTER_CUTOFF_HZ and the distance shelf exactly as before; straight behind with no distance shelf
+	# it is REAR_CUTOFF_HZ.
+	var hz := FILTER_CUTOFF_HZ
+	if att < -1e-4 and r_att < 0.0:
+		hz = exp((d_att * log(FILTER_CUTOFF_HZ) + r_att * log(REAR_CUTOFF_HZ)) / att)
+	if p.attenuation_filter_cutoff_hz != hz: p.attenuation_filter_cutoff_hz = hz
 	var m := minf(1.0, db_to_linear(p.volume_db) * maxf(0.0, 1.0 - v.dist / p.max_distance))
-	p.attenuation_filter_db = clampf(shelf * (1.0 - g) / (1.0 - m), -80.0, 0.0) if m < 0.9999 else 0.0
+	p.attenuation_filter_db = clampf(att / (1.0 - m), -80.0, 0.0) if m < 0.9999 else 0.0
 
 ## The listener moves every frame: the playing voices follow it (a world one-shot with the listen_shift). The player's
 ## CarSound also drives the cabin stage's fade (SoundBuses.update_cabin, once per drawn frame).

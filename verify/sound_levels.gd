@@ -3,13 +3,15 @@ extends SceneTree
 # (CarSound does not even start its players there), so no bus peak can be read: the levels below are COMPUTED from the
 # voices' volume_db, the Godot max_distance fade, the sample peaks, the bus gains and the static curve of the
 # opponents' compressor, per stereo channel (a centred voice at unity after the pan-law amplifier, a voice to the side
-# up to +1.9 dB on the near ear: measured, SOUND.md section 3). Nothing is heard; the mix is tuned by ear.
+# up to +2.85 dB on the near ear at the stereo width 0.8: Godot's law, CarSound.pan_db, measured, SOUND.md section 3;
+# +2.06 dB at the old width 0.5). Nothing is heard; the mix is tuned by ear.
 # 1. Listener: in the chase view it sits on the player's car (the driver's head, main.listener_head()) with the camera's
 #    orientation (in the views from the seat: the camera); the player's own voices are heard exactly as from the camera
 #    (engine volume_db = the logic dB plus the distance law at the camera distance, what main's code before the listener
 #    change did). 1b: every opponent voice is
 #    quieter by CarSound.view_db = the own engine's level in this view minus in the cockpit (0 in the views from the seat).
-# 2. Behind vs beside: an opponent engine 5 m behind the listener is not louder than the same engine 5 m beside it.
+# 2. Behind vs beside: an opponent engine 5 m behind the listener is not louder than the same engine 5 m beside it, and
+#    (since 2026-12-15, rear shading) exactly CarSound.REAR_LEVEL_DB below the same engine 5 m ahead.
 # 3. Headroom: from the grid through the start (the player at full throttle from the green light, the 7 opponents
 #    around it) the estimated peak at the Master bus, before the limiter (coherent sum = every sample peak in phase, the
 #    worst case; power sum = uncorrelated, typical), and the hard limiter on Master (last effect, ceiling < 0 dBFS),
@@ -109,7 +111,8 @@ func _listener_checks() -> void:
 	for o: Opponent in main.get("opponents"):
 		var ov := o.sound.engine_on if o.sound != null else null
 		if ov != null and ov.slot >= 0 and ov.logic_db > -80.0:
-			var att := ov.player.volume_db - CarSound.field_db - CarSound.opponent_db(ov.logic_db, ov.dist)
+			var att := ov.player.volume_db - CarSound.field_db - CarSound.opponent_db(ov.logic_db, ov.dist) \
+					- CarSound.REAR_LEVEL_DB * ov.rear                       # the rear shading's level (2026-12-15)
 			opp_ok = absf(att - own_diff) < 0.1
 			opp_res = "%s engine %+.2f dB below its distance law" % [o.car_id, att]
 			break
@@ -119,7 +122,8 @@ func _listener_checks() -> void:
 	ok = view_ok and ok
 
 ## 2. A DVIPER engine (opponent voice set) at 5 m behind and 5 m beside the listener: volume_db by the distance law,
-##    plus the stereo side gain on the near ear (+1.9 dB fully to one side, 0 dB centred).
+##    plus the stereo side gain on the near ear (CarSound.pan_db: 0 dB centred, +2.85 dB fully to one side at the
+##    stereo width 0.8). Behind: REAR_LEVEL_DB below ahead (rear shading; until 2026-12-15 equal to ahead).
 func _behind_beside() -> void:
 	var l := root.get_audio_listener_3d()
 	var lb: Basis = l.global_basis if l != null else root.get_camera_3d().global_basis
@@ -132,9 +136,10 @@ func _behind_beside() -> void:
 		s._loop(s.engine_on, SoundLogic.SLOT_ENGINE_ON, 100, 64)
 		res[k] = s.engine_on.player.volume_db + _side_db(s.engine_on.player.global_position)
 	var cam_d: float = (_listener_pos() + lb.z * 5.0).distance_to((main.get("cam") as Camera3D).global_position)
-	var good: bool = res.behind <= res.beside + 0.01 and absf(res.behind - res.ahead) < 0.01
-	print("%s behind vs beside: engine at 5 m behind %.2f dB, beside %.2f dB (near ear), ahead %.2f dB; with the camera as the listener the one behind would be %.1f m away (%.2f dB)" % [
-		"PASS" if good else "FAIL", res.behind, res.beside, res.ahead, cam_d,
+	var rear_db := CarSound.REAR_LEVEL_DB if CarSound.rear_shading else 0.0
+	var good: bool = res.behind <= res.beside + 0.01 and absf(res.behind - (res.ahead + rear_db)) < 0.01
+	print("%s behind vs beside: engine at 5 m behind %.2f dB (rear shading %+.1f dB), beside %.2f dB (near ear), ahead %.2f dB; with the camera as the listener the one behind would be %.1f m away (%.2f dB)" % [
+		"PASS" if good else "FAIL", res.behind, rear_db, res.beside, res.ahead, cam_d,
 		CarSound.opponent_db(s.engine_on.logic_db, cam_d)])
 	ok = good and ok
 	# 2b. the opponents' distance law (main's 5e7c3de tuning) at 16 / 50 / 150 m ahead, full throttle (logic 127): the
@@ -167,13 +172,16 @@ func _behind_beside() -> void:
 	ok = near_ok and ok
 	s.silence(); s.queue_free()
 
-## Near-ear gain of a voice at `p` (dB): 0 centred (after the pan-law amplifier), +1.9 dB fully to one side (measured).
+## Near-ear gain of a voice at `p` (dB): 0 centred (after the pan-law amplifier), Godot's stereo law at the current
+## stereo width to the side (CarSound.pan_db: +2.85 dB fully to one side at 0.8, +2.06 dB at the old 0.5; measured).
+## Until 2026-12-15 an approximation, 1.9 dB x the sideways share.
 func _side_db(p: Vector3) -> float:
 	var l := root.get_audio_listener_3d()
 	var t: Transform3D = l.global_transform if l != null else root.get_camera_3d().global_transform
 	var d := t.affine_inverse() * p
 	if d.length() < 0.001: return 0.0
-	return 1.9 * absf(d.x) / d.length()
+	var lr := CarSound.pan_db(d)
+	return maxf(lr.x, lr.y)
 
 ## Linear gain of a bus's own volume (0 if muted).
 func _bus_gain(b: StringName) -> float:
@@ -204,7 +212,7 @@ func _comp_db(in_db: float) -> float:
 	return c.gain - red
 
 ## 3. One frame's estimate per channel (every voice on its louder ear): at the group buses a centred voice is at
-##    -3.01 dB (Godot's pan law), one fully to the side at -1.1 dB. The opponent groups sum into Opponents (compressor,
+##    -3.01 dB (Godot's pan law), one fully to the side at -0.16 dB on its near ear (stereo width 0.8; -0.97 dB at 0.5). The opponent groups sum into Opponents (compressor,
 ##    its static curve on that sum), then everything into SFX ("Sound effects volume", the +3.01 dB pan-law amplifier)
 ##    and Master. Coherent = every sample peak in phase (the bound), power = uncorrelated (typical); each gets the
 ##    compressor gain of its own level.
