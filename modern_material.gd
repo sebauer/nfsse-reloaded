@@ -19,6 +19,10 @@ extends RefCounted
 const DIR := "res://modern"                    # sets.json + one <T>.json per track (our own tables, committed)
 const ASSET_DIR := "res://assets/modern"       # the CC0 files: <set>/<set>_{diff,nor_gl,arm}_1k.jpg, sky/<name>.hdr
 ## Knobs of the look (docs/GRAPHICS.md "Modern look" has the table).
+const PHOTO_DEFAULT := 0.15       # "Original <-> photo" (--modernmix): 0 = the game's texture + detail, 1 = the set's picture
+const DETAIL_K := 2.0             # original side: how much of the set's fine brightness detail modulates the game texel
+const SHARPEN := 0.6              # original side: unsharp mask on the magnified game texture (0 = plain bilinear)
+const ORIG_BUMP := 0.015          # original side: relief from the game texture's brightness (m per unit; 0 = none)
 const TINT_DEFAULT := 0.8         # how far a set's colour is pulled to the game texture's own (0 = the photo's colour)
 const TINT_LOD := 3.5             # mip level of the game texture the tint is read from (soft blotches of some 10 texels)
 const NORMAL_K := 1.6             # strength of the normal maps
@@ -56,6 +60,10 @@ uniform sampler2D b_arm : filter_linear_mipmap_anisotropic, repeat_enable;
 uniform float b_tile = 3.0;
 uniform vec3 b_mean = vec3(0.2);
 uniform vec3 mask = vec3(0.0, 0.25, 0.45);      // x: 0 = saturation, 1 = green minus red; y, z: smoothstep range
+uniform float photo = 0.15;          // 0 = the game's texture with the set's detail, 1 = the set's own picture
+uniform float detail_k = 2.0;
+uniform float sharpen = 0.6;
+uniform float orig_bump = 0.015;
 uniform float tint = 0.8;
 uniform float tint_lod = 3.5;
 uniform vec4 fixed_col : source_color = vec4(0.0);   // a > 0: the set is tinted to this colour instead of the game texture's
@@ -139,10 +147,21 @@ void fragment() {
 		mean = mix(a_mean, b_mean, wb);
 	}
 #endif
-	// colour: the set's detail around the game texture's own colour there (or a fixed colour), then the macro variation
+	// "photo" colour (photo = 1): the set's own picture around the game texture's colour there (or a fixed colour),
+	// with the macro variation
 	vec3 want = fixed_col.a > 0.0 ? fixed_col.rgb : textureLod(albedo_tex, UV, tint_lod).rgb * albedo_col.rgb;
-	vec3 col = l.c * mix(vec3(1.0), clamp(want / max(mean, vec3(0.01)), vec3(0.2), vec3(3.0)), tint);
-	col *= 1.0 + macro_k * ((n_lo - 0.5) * 2.0 + (n_hi - 0.5));
+	vec3 pc = l.c * mix(vec3(1.0), clamp(want / max(mean, vec3(0.01)), vec3(0.2), vec3(3.0)), tint);
+	pc *= 1.0 + macro_k * ((n_lo - 0.5) * 2.0 + (n_hi - 0.5));
+	// "original" colour (photo = 0): the game's texel itself (its patches, cracks, seams and lines), a little sharpened
+	// where it is magnified, its brightness modulated by the set's fine detail around 1 (no colour of the set)
+	vec2 ts = vec2(textureSize(albedo_tex, 0));
+	vec2 tdx = dFdx(UV) * ts, tdy = dFdy(UV) * ts;
+	float lod = 0.5 * log2(max(max(dot(tdx, tdx), dot(tdy, tdy)), 1e-8));
+	float near = 1.0 - smoothstep(-0.5, 0.75, lod);                 // 1 where a game texel covers several pixels
+	vec3 oc = max(g.rgb + sharpen * near * (g.rgb - textureLod(albedo_tex, UV, 1.0).rgb * albedo_col.rgb), vec3(0.0));
+	float fine = clamp(dot(l.c, vec3(0.2126, 0.7152, 0.0722)) / max(dot(mean, vec3(0.2126, 0.7152, 0.0722)), 1e-3), 0.4, 1.8);
+	oc *= 1.0 + detail_k * (fine - 1.0);
+	vec3 col = mix(oc, pc, photo);
 	float rough = l.r;
 	float bend = normal_k;
 #ifdef ROAD
@@ -151,7 +170,7 @@ void fragment() {
 		vec2 fw = max(fwidth(UV), vec2(1e-5));
 		// the lane's dark band (rubber, oil), broken up by the noise
 		float band = 1.0 - smoothstep(0.0, wear.y, abs(t.y - wear.x) + (n_hi - 0.5) * wear.y * 0.8);
-		col *= 1.0 - wear.z * band * (0.6 + 0.4 * n_lo);
+		col *= 1.0 - wear.z * photo * band * (0.6 + 0.4 * n_lo);     // (the game's texture has its own band)
 		rough = mix(rough, rough * 0.88, band * step(1e-3, wear.z));
 		// painted lines: box-filtered over the pixel (a far line fades instead of flickering), worn by the asphalt's grain
 		float chip = smoothstep(0.02, 0.3, dot(l.c, vec3(0.333)) / max(dot(a_mean, vec3(0.333)), 1e-3) - 0.62 + (n_hi - 0.5) * 0.5);
@@ -171,7 +190,14 @@ void fragment() {
 	ALBEDO = col;
 	ROUGHNESS = rough; SPECULAR = sky_reflect; METALLIC = 0.0;
 	AO = l.ao; AO_LIGHT_AFFECT = 0.35;      // the cavities also in direct light (there is no other AO in the scene)
-	vec3 n = normalize(ng + l.n * bend);
+	// the game texture's own relief (dark cracks and seams lie lower): its brightness as a height, by screen derivatives
+	float hgt = dot(g.rgb, vec3(0.2126, 0.7152, 0.0722));
+	vec3 dpx = dFdx(world_p), dpy = dFdy(world_p);
+	vec3 r1 = cross(dpy, ng), r2 = cross(ng, dpx);
+	float det = dot(dpx, r1);
+	vec3 grad = sign(det) * (dFdx(hgt) * r1 + dFdy(hgt) * r2);
+	vec3 nb = normalize(abs(det) * ng - orig_bump * near * (1.0 - photo) * grad);
+	vec3 n = normalize(nb + l.n * bend);
 	NORMAL = normalize((VIEW_MATRIX * vec4(n, 0.0)).xyz);
 }
 %s
@@ -216,6 +242,7 @@ const SPEC_CODE := """		if (sun_spec > 0.0 && cndl > 0.0) {
 """
 
 var enabled := false                  # --modern / the panel's "Modern look"
+var photo := PHOTO_DEFAULT            # the panel's "Original <-> photo" (--modernmix=<0..1>)
 var active := false                   # the current track has a table and the look is on (apply_to)
 var mats: Array[ShaderMaterial] = []  # the current track's modern materials
 var kept: PackedStringArray = []      # mapped materials that kept the game's texture (emissive, alpha), for the checks
@@ -228,6 +255,8 @@ var _noise: ImageTexture
 
 func _init() -> void:
 	enabled = "--modern" in OS.get_cmdline_user_args()
+	for a in OS.get_cmdline_user_args():
+		if a.begins_with("--modernmix="): photo = clampf(float(a.substr(12)), 0.0, 1.0)
 
 ## modern/<track>.json ({} without one): {"materials": {glb material name: entry}, "sky": {...}}.
 static func load_table(track: String) -> Dictionary:
@@ -302,7 +331,7 @@ func apply_to(root: Node, track: String) -> void:
 					continue
 				tm.set_meta("modern_mat", m)
 			var mm: ShaderMaterial = tm.get_meta("modern_mat")
-			if not mm in mats: mats.append(mm)
+			if not mm in mats: mats.append(mm); mm.set_shader_parameter("photo", photo)
 			mi.mesh.surface_set_material(s, mm)
 
 ## The modern material for track material `tm` and table entry `e`; null where the game's texture stays (an emissive
@@ -340,6 +369,8 @@ func _build(tm: ShaderMaterial, e: Dictionary, shaders: Dictionary, light: Strin
 	if e.has("mask"):
 		var mk: Array = e.mask
 		m.set_shader_parameter("mask", Vector3(1.0 if str(mk[0]) == "green" else 0.0, float(mk[1]), float(mk[2])))
+	m.set_shader_parameter("photo", photo); m.set_shader_parameter("detail_k", DETAIL_K)
+	m.set_shader_parameter("sharpen", SHARPEN); m.set_shader_parameter("orig_bump", ORIG_BUMP)
 	m.set_shader_parameter("tint", float(e.get("tint", TINT_DEFAULT)))
 	m.set_shader_parameter("tint_lod", float(e.get("tint_lod", TINT_LOD)))
 	if e.has("color"):
@@ -393,7 +424,8 @@ func update_sun() -> void:
 	(sky.sky_material as ShaderMaterial).set_shader_parameter("yaw", (sky_sun_az - atan2(s.x, -s.z)) / TAU)
 
 ## Game panel, section "Scenery & rendering" (Reloaded only): "Modern look (experimental)" check box, default off,
-## --modern. `reload` loads the current track again (the materials and the sky are set while a track loads).
+## --modern. `reload` loads the current track again (the materials and the sky are set while a track loads). Below it
+## the slider "Original ↔ photo" 0 ... 1 (PHOTO_DEFAULT, --modernmix=<k>), applied at once (set_photo).
 func add_control(box: VBoxContainer, reload: Callable) -> void:
 	var cb := CheckBox.new(); cb.text = "Modern look (experimental, CL1)"; cb.focus_mode = Control.FOCUS_NONE
 	cb.add_theme_font_size_override("font_size", 13); cb.add_theme_color_override("font_color", Color(1, 0.85, 0.3))
@@ -403,3 +435,18 @@ func add_control(box: VBoxContainer, reload: Callable) -> void:
 		enabled = on
 		reload.call())
 	box.add_child(cb)
+	var l := Label.new(); l.add_theme_font_size_override("font_size", 13)
+	l.add_theme_color_override("font_color", Color(1, 0.85, 0.3))
+	var sl := HSlider.new(); sl.min_value = 0.0; sl.max_value = 1.0; sl.step = 0.05; sl.value = photo
+	sl.focus_mode = Control.FOCUS_NONE; sl.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	sl.size_flags_vertical = Control.SIZE_SHRINK_CENTER
+	sl.tooltip_text = "Modern look: 0 = the game's own texture (its patches, cracks and lines) with the photographed set's\nfine detail, normal map and roughness; 1 = the set's own picture in the game texture's colour"
+	l.tooltip_text = sl.tooltip_text; l.mouse_filter = Control.MOUSE_FILTER_PASS
+	var set_p := func(v: float) -> void: set_photo(v); l.text = "Original ↔ photo %.2f" % v
+	sl.value_changed.connect(set_p); set_p.call(sl.value)
+	var row := HBoxContainer.new(); box.add_child(row); row.add_child(l); row.add_child(sl)
+
+## "Original <-> photo" on the current track's modern materials (no reload).
+func set_photo(v: float) -> void:
+	photo = v
+	for m in mats: m.set_shader_parameter("photo", v)

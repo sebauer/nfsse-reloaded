@@ -686,16 +686,28 @@ What it does:
   between the game's strips and no stretching on cliffs; the game's own UV is only used for the lines, the tint and
   the mask. Against visible tiling every set is sampled at two scales (the coarse one, turned, takes over with
   distance) and a noise varies the brightness over some 10 m.
-- **The game texture stays the art direction.** The set's colour is pulled to the game texture's own colour at that
-  spot (a blurred mip of it, `tint`), so CL1's ochre grass, pink-grey cliffs and dark shoulders keep their colours and
-  their large patterns; the photo supplies the detail. A texture that holds two things (rock with grass at its foot,
-  the shoulder's gravel running into grass) names a second class "b"; it is blended in where the game's texel is
-  saturated (`"sat"`) or green (`"green"`), the edge broken up by the noise and the set's own detail.
+- **Original ↔ photo** (panel slider, `--modernmix=<0..1>`, default 0.15; reworked 2026-12-16). The first version
+  (= 1) showed the set's own picture, tinted to the game texture's colour: clean, but the road lost what the game's
+  artists had painted into it (patches, cracks, tar seams, worn edges, the shoulders' broken ground) and looked
+  uniform. So the roles are the other way round now, the classic detail-texture approach. At 0 the visible surface is
+  the game's own texel, bilinear with a mild unsharp mask where it is magnified (`SHARPEN`), and the set only adds
+  what a 128 px texture cannot hold: its fine brightness detail around 1 (`DETAIL_K`; luminance only, so no colour of
+  the photo and no pattern of its own), the normal map, roughness / AO and the specular response. The game texture's
+  brightness also bends the normal a little (`ORIG_BUMP`: dark cracks lie lower). In between the two colours are mixed;
+  0.15 keeps all of the game's structure and takes a first bit of the photo's evenness.
+- **Photo side (slider towards 1).** The set's colour is pulled to the game texture's own colour at that spot (a
+  blurred mip of it, `tint`), the asphalt to a fixed colour ("color") with a generated dark lane band ("wear"). A
+  texture that holds two things (rock with grass at its foot, the shoulder's gravel running into grass) names a second
+  class "b"; it is blended in where the game's texel is saturated (`"sat"`) or green (`"green"`), the edge broken up
+  by the noise and the set's own detail. The mask also picks whose detail, normal and roughness apply at 0.
 - **Road lines.** The game's road textures hold the lines at 128 x 256 px per 12 m of lane. The table lists them per
   texture instead ("lines": across-strip range, optional dash range along the 12 m tile, colour; read off the
   texture), and the shader paints them: box-filtered over the pixel (sharp near, fading instead of flickering far
-  away), a little worn by the asphalt's grain, smoother than the asphalt. The asphalt gets a fixed colour ("color")
-  and the lane's dark band ("wear") from the shader. The game's red reflectors in the centre line are not drawn.
+  away), a little worn by the asphalt's grain, smoother than the asphalt. They stay on at every slider value and lie
+  exactly over the game's own lines (same ranges, the dashes' faded ends included): the painted originals are the one
+  part of the road texture that only loses from being magnified (9 cm per texel along the road, smeared by the mips
+  further away), and where the generated paint is worn the game's line shows through, not bare asphalt. Towards 0
+  the game's red reflectors in the centre line are visible again (they are part of its texture).
 - **Sky.** `modern/<T>.json` "sky" names an HDRI of `modern/sets.json` "skies"; it replaces the horizon picture
   (`SKY_SHADER`), turned so that its sun stands at the scene sun's heading (it follows the panel's sun sliders; the
   elevation is the picture's own: 48° against CL1's 50°). The scene keeps its linear tonemapper, fixed ambient and
@@ -720,10 +732,14 @@ scene), so grip, skid marks, dust and sound are the same either way; `verify/mod
 | class table | `modern/sets.json` "classes": `set`, `tile` (m per repeat), `mean` (linear mean of the albedo map), `triplanar`, `normal` | per class | which files, how big, how projected, how bumpy |
 | track table | `modern/<T>.json` "materials": `class`, `b` + `mask` [mode, lo, hi], `tint`, `tint_lod`, `color`, `lines`, `wear` | per texture | what a game texture becomes |
 | paint colours | `modern/sets.json` "paint" | white 0.86 / 0.86 / 0.83, yellow 0.85 / 0.66 / 0.10 (sRGB) | the lines' colours |
-| `TINT_DEFAULT` | `modern_material.gd` | 0.8 | 0 = the photo's own colour, 1 = the game texture's |
+| "Original ↔ photo", `--modernmix=<k>` | `ModernMaterial.photo`, `PHOTO_DEFAULT`, `set_photo` | 0.15 | 0 = the game's texture + the set's detail, normal, roughness; 1 = the set's picture; applied at once |
+| `DETAIL_K` | `modern_material.gd` | 2.0 | original side: × the set's fine brightness detail on the game texel |
+| `SHARPEN` | | 0.6 | original side: unsharp mask on the magnified game texture; 0 = plain bilinear |
+| `ORIG_BUMP` | | 0.015 | original side: relief from the game texture's brightness (m per unit) |
+| `TINT_DEFAULT` | | 0.8 | photo side: 0 = the photo's own colour, 1 = the game texture's |
 | `TINT_LOD` | | 3.5 | mip of the game texture the tint reads: lower = the game's pattern shows more (and its pixels) |
 | `NORMAL_K` | | 1.6 | × the normal maps |
-| `MACRO_K` | | 0.14 | brightness variation over some 10 m |
+| `MACRO_K` | | 0.14 | photo side: brightness variation over some 10 m |
 | `SKY_REFLECT` | | 0.3 | `SPECULAR`: sky mirrored by the ground; 0 = none (as the game textures) |
 | `SUN_SPEC` | | 1.0 | × the highlight of the sun and the pool lights |
 | `PAINT_ROUGHNESS` | | 0.55 | roughness of the painted lines |
