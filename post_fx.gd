@@ -1,7 +1,7 @@
 ## Post and scene rendering extras (Reloaded only, the game has none of them): anti-aliasing (MSAA of the 3D
 ## viewports, alpha to coverage on the alpha-cut sprites, optional SMAA), screen-space ambient occlusion, the eye
 ## adaptation at tunnel portals (a road-driven exposure curve), a colour grade per track (LIGHT_SCENE "grade") and
-## the per-pixel motion blur (motion_blur.gd, a CompositorEffect on the main camera).
+## the per-pixel motion blur (sphynx-owner's Godot Motion Blur addon in addons/, a CompositorEffect on the main camera).
 ## Every knob: docs/LIGHTING.md section 1.11; the panel rows and the command line: docs/SETUP.md.
 ##
 ## main.gd keeps one instance (`post`): build() with the world's Environment, add_viewport() for every 3D viewport
@@ -9,6 +9,9 @@
 ## change, update_exposure() every drawn frame from _tunnel_light (the camera's place), sync_mirror() so the mirror's
 ## own environments (SceneLight.mirror_env / mirror_open_env) show the same post as the main view; attach_camera()
 ## for the main camera (the motion blur), camera_cut() on a view change or reset.
+##
+## Third-party code: addons/godot-motion-blur (GuertinSphynxMotionBlur) and addons/easy-compositor, both MIT,
+## (c) sphynx-owner; unmodified, see their LICENSE files and README.md "Licence".
 class_name PostFx
 extends Node
 
@@ -70,6 +73,37 @@ const GRADE_NEUTRAL := {"brightness": 1.0, "contrast": 1.0, "saturation": 1.0,
 	"gain": Color(1, 1, 1), "lift": Color(0, 0, 0)}
 const GRADE_K_MAX := 2.0
 
+## Motion blur: the "Godot Motion Blur" addon by sphynx-owner (v1.1.2, github.com/sphynx-owner/Godot-Motion-Blur-Addon,
+## MIT; on his Easy Compositor addon v1.0.6): a CompositorEffect after the transparent pass. Guertin et al.'s tile-based
+## reconstruction ("A Fast and Stable Feature-Aware Motion Blur Filter", 2014) with the author's blending heuristics,
+## the camera's turn, travel and the objects' own motion separated per pixel (the turn kept low), an activation
+## threshold (slow = sharp) and a cap of twice the tile size. Main camera only: the mirror stays sharp, the HUD and the
+## dashboard are 2D on top. docs/LIGHTING.md 1.11.5, table 2.8.
+## Shutter: the blur covers what moves in MB_SHUTTER / 60 s (0.5 = a 180° shutter at 60 fps), the same at every frame
+## rate: the addon's intensity is set per drawn frame to k × (1/60) / frame time (its own frame-rate handling off, the
+## threshold's normalisation off, so the threshold also sees the motion per 1/60 s).
+const MB_SHUTTER := 0.5
+const MB_SHUTTER_MAX := 1.0            # 1/60 s; above it the smear of the road near the car gets long
+const MB_LENGTH_PX := 96               # longest smear (px of the 3D picture) = 2 × the addon's tile size
+const MB_LENGTH_MIN := 32              # tile 16, the addon's smallest
+const MB_LENGTH_MAX := 120             # tile 60: the tile textures are 8-bit signed (±127 px)
+const MB_SAMPLES := 4                  # samples per direction (the addon gathers 4 taps per sample)
+const MB_SAMPLES_MIN := 2
+const MB_SAMPLES_MAX := 8
+const MB_THRESHOLD := 1.0              # % of the picture height: shorter smears are left out (slow = sharp)
+const MB_THRESHOLD_MAX := 4.0
+const MB_SMOOTHING := 1.25             # % above the threshold over which the smear grows to full (the addon's default)
+const MB_TURN := 0.1                   # share of the camera's own turn that blurs (the addon's default)
+const MB_TURN_MAX := 0.5
+const MB_OBJECTS := 1.0                # share of the objects' own motion (other cars) and of the travel
+## Cuts: no blur for CUT_FRAMES drawn frames after a view change, a reset (camera_cut), a camera jump over CUT_JUMP_M
+## in one frame; the blur fades out while the camera turns faster than CUT_TURN_LO ... CUT_TURN_HI °/s (the look-back
+## turn, the crash camera's spins).
+const CUT_FRAMES := 2
+const CUT_JUMP_M := 10.0
+const CUT_TURN_LO := 120.0
+const CUT_TURN_HI := 300.0
+
 var env: Environment                   # the world's environment (main.gd)
 var scene_light: SceneLight            # LIGHT_SCENE of the loaded track, the mirror's environments
 var viewports: Array[Viewport] = []    # add_viewport: MSAA / SMAA go to each
@@ -81,9 +115,24 @@ var grade_k := 1.0                     # panel "Colour grade" (--grade=<k>, --no
 var exposure := 1.0                    # the exposure in use (update_exposure)
 var adapted := NAN                     # log of the eye's adapted luminance (NAN: snaps to the scene on the next frame)
 var scene_lum := 1.0                   # the scene luminance of the last frame (for tuning)
-var motion := MotionBlur.new()        # panel "Motion blur" (--motionblur=<k>, --nomotionblur)
-var grade_label: Label
+var motion := GuertinSphynxMotionBlur.new()   # the addon's effect; its fields are set from the mb_* knobs below
+var mb_k := MB_SHUTTER                 # panel "Motion blur" (--motionblur=<k>, --nomotionblur)
+var mb_length := MB_LENGTH_PX          # panel "Blur length" (--mblength=<px>)
+var mb_samples := MB_SAMPLES           # panel "Blur quality" (--mbsamples=<n>)
+var mb_threshold := MB_THRESHOLD       # panel "Blur threshold" (--mbthreshold=<%>)
+var mb_turn := MB_TURN                 # panel "Blur from turning" (--mbturn=<k>)
+var cam: Camera3D                      # attach_camera: the main camera (the cut detection reads it)
+var _cut_frames := 0                   # > 0: no blur (a view change, reset, jump); counted down per drawn frame
+var _last_cam := Transform3D()
+var _have_last_cam := false
+var _mb_dt := 1.0 / 60.0               # smoothed frame time (s) for the shutter
+var _last_draw_us := 0
 var mb_label: Label
+var mb_len_label: Label
+var mb_samples_label: Label
+var mb_thr_label: Label
+var mb_turn_label: Label
+var grade_label: Label
 var ao_label: Label
 var exp_label: Label
 var _grad := Gradient.new()
@@ -97,15 +146,24 @@ func _init() -> void:
 		if a.begins_with("--ssao="): ao_k = clampf(float(a.substr(7)), 0.0, AO_K_MAX)
 		if a.begins_with("--exposure="): exp_k = clampf(float(a.substr(11)), 0.0, EXP_K_MAX)
 		if a.begins_with("--grade="): grade_k = clampf(float(a.substr(8)), 0.0, GRADE_K_MAX)
-		if a.begins_with("--motionblur="): motion.k = clampf(float(a.substr(13)), 0.0, MotionBlur.K_MAX)
-		if a.begins_with("--mbdebug="): motion.debug = int(a.substr(10))
+		if a.begins_with("--motionblur="): mb_k = clampf(float(a.substr(13)), 0.0, MB_SHUTTER_MAX)
+		if a.begins_with("--mblength="): mb_length = clampi(int(a.substr(11)), MB_LENGTH_MIN, MB_LENGTH_MAX)
+		if a.begins_with("--mbsamples="): mb_samples = clampi(int(a.substr(12)), MB_SAMPLES_MIN, MB_SAMPLES_MAX)
+		if a.begins_with("--mbthreshold="): mb_threshold = clampf(float(a.substr(14)), 0.0, MB_THRESHOLD_MAX)
+		if a.begins_with("--mbturn="): mb_turn = clampf(float(a.substr(9)), 0.0, MB_TURN_MAX)
 	if "--nomsaa" in args: aa_index = 0
 	if "--smaa" in args: smaa = true
 	if "--nossao" in args: ao_k = 0.0
 	if "--noexposure" in args: exp_k = 0.0
 	if "--nograde" in args: grade_k = 0.0
-	if "--nomotionblur" in args: motion.k = 0.0
-	motion.enabled = motion.k > 0.0 or motion.debug != 0
+	if "--nomotionblur" in args: mb_k = 0.0
+	# the addon's effect: fixed settings (see MB_* above); MSAA: the depth and colour resolved before it runs
+	motion.access_resolved_depth = true; motion.access_resolved_color = true
+	motion.framerate_independent = false; motion.uncapped_independence = false
+	motion.disable_activation_normalization = true
+	motion.multiplier_camera_movement = MB_OBJECTS; motion.multiplier_object_movement = MB_OBJECTS
+	motion.activation_smoothing = MB_SMOOTHING
+	_apply_mb()
 
 ## The world's environment: the fixed SSAO values (strength and on / off follow apply_ao).
 func build(e: Environment) -> void:
@@ -114,22 +172,55 @@ func build(e: Environment) -> void:
 	e.ssao_horizon = AO_HORIZON; e.ssao_sharpness = AO_SHARPNESS; e.ssao_light_affect = AO_LIGHT_AFFECT
 	apply_ao()
 
-## The main camera gets the motion blur (only it: the mirror's picture stays sharp, see motion_blur.gd).
+## The main camera gets the motion blur (only it: the mirror's camera has no compositor, its picture stays sharp).
 func attach_camera(c: Camera3D) -> void:
+	cam = c
 	var comp := Compositor.new(); comp.compositor_effects = [motion]
 	c.compositor = comp
+	if not RenderingServer.frame_pre_draw.is_connected(_pre_draw): RenderingServer.frame_pre_draw.connect(_pre_draw)
 
 ## A view change, a reset, a teleport: no motion blur over the jump.
 func camera_cut() -> void:
-	motion.cut()
+	_cut_frames = CUT_FRAMES
 
-## Per drawn frame (also paused: the picture stands, the motion vectors are 0): the frame time the motion vectors span.
-func _process(dt: float) -> void:
-	motion.frame_dt = dt; motion.serial += 1
+## Right before each drawn frame (after every _process, so the camera stands where it is drawn): the cut detection
+## and the shutter for this frame's time (also paused: the picture stands, the motion vectors are 0).
+func _pre_draw() -> void:
+	if cam == null or not is_instance_valid(cam): return
+	var now := Time.get_ticks_usec()
+	var dt := clampf((now - _last_draw_us) * 1e-6, 1.0 / 240.0, 1.0 / 20.0) if _last_draw_us > 0 else 1.0 / 60.0
+	_last_draw_us = now
+	_mb_dt += (dt - _mb_dt) * 0.2          # a few frames' mean: the shutter does not flicker with the frame pacing
+	var x := cam.get_camera_transform()
+	var fade := 1.0
+	if _have_last_cam:
+		if x.origin.distance_to(_last_cam.origin) > CUT_JUMP_M: _cut_frames = maxi(_cut_frames, CUT_FRAMES)
+		var turn := rad_to_deg((_last_cam.basis.orthonormalized().inverse() * x.basis.orthonormalized()).get_rotation_quaternion().get_angle())
+		fade = 1.0 - smoothstep(CUT_TURN_LO, CUT_TURN_HI, turn / dt)
+	_last_cam = x; _have_last_cam = true
+	var on := mb_k > 0.0 and _cut_frames == 0 and fade > 0.0
+	if _cut_frames > 0: _cut_frames -= 1
+	motion.enabled = on
+	motion.intensity = mb_k * fade * (1.0 / 60.0) / _mb_dt
+
+## The knobs into the addon's effect.
+func _apply_mb() -> void:
+	motion.enabled = mb_k > 0.0
+	motion.intensity = mb_k
+	@warning_ignore("integer_division")
+	motion.tile_size = mb_length / 2
+	motion.samples = mb_samples
+	motion.activation_threshold = mb_threshold
+	motion.multiplier_camera_rotation = mb_turn
+	if mb_label == null: return
+	mb_label.text = "Motion blur %.2f%s" % [mb_k, " (off)" if mb_k <= 0.0 else " (shutter 1/%d s)" % roundi(60.0 / mb_k)]
+	mb_len_label.text = "Blur max length %d px" % mb_length
+	mb_samples_label.text = "Blur quality %d samples" % mb_samples
+	mb_thr_label.text = "Blur threshold %.2f %%" % mb_threshold
+	mb_turn_label.text = "Blur from turning × %.2f" % mb_turn
 
 func set_motion_blur(v: float) -> void:
-	motion.k = v; motion.enabled = v > 0.0 or motion.debug != 0
-	if mb_label != null: mb_label.text = "Motion blur × %.2f%s" % [v, " (off)" if v <= 0.0 else ""]
+	mb_k = v; _apply_mb()
 
 ## A 3D viewport showing the scene (the main window, the mirror): it gets the anti-aliasing.
 func add_viewport(vp: Viewport) -> void:
@@ -233,8 +324,8 @@ static func _gold_label(tip: String) -> Label:
 	l.tooltip_text = tip; l.mouse_filter = Control.MOUSE_FILTER_PASS
 	return l
 
-static func _slider_row(box: VBoxContainer, l: Label, hi: float, v: float, on_change: Callable) -> void:
-	var sl := HSlider.new(); sl.min_value = 0.0; sl.max_value = hi; sl.step = 0.05; sl.value = v
+static func _slider_row(box: VBoxContainer, l: Label, hi: float, v: float, on_change: Callable, lo := 0.0, step := 0.05) -> void:
+	var sl := HSlider.new(); sl.min_value = lo; sl.max_value = hi; sl.step = step; sl.value = v
 	sl.focus_mode = Control.FOCUS_NONE; sl.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	sl.size_flags_vertical = Control.SIZE_SHRINK_CENTER; sl.tooltip_text = l.tooltip_text
 	sl.value_changed.connect(on_change)
@@ -254,15 +345,23 @@ func add_aa_controls(box: VBoxContainer) -> void:
 	var row := HBoxContainer.new(); box.add_child(row)
 	for w: Control in [l, ob, sm]: row.add_child(w)
 
-## Section "Lights, glow & post": "Ambient occlusion", "Colour grade", "Motion blur".
+## Section "Lights, glow & post": "Ambient occlusion", "Colour grade", the motion blur's five rows.
 func add_post_controls(box: VBoxContainer) -> void:
 	ao_label = _gold_label("Contact shading under the cars, at wall feet and in corners (SSAO); 0 = off. --ssao=<k>, --nossao")
 	_slider_row(box, ao_label, AO_K_MAX, ao_k, func(v: float) -> void: ao_k = v; apply_ao())
 	grade_label = _gold_label("The track's colour grade (LIGHT_SCENE \"grade\") × k; 0 = neutral. --grade=<k>, --nograde")
 	_slider_row(box, grade_label, GRADE_K_MAX, grade_k, func(v: float) -> void: grade_k = v; apply_grade())
-	mb_label = _gold_label("Soft blur of what moves fast across the picture (the scenery at speed, other cars); the own car,\ndashboard and HUD stay sharp, slow = none. 0 = off. --motionblur=<k>, --nomotionblur")
-	_slider_row(box, mb_label, MotionBlur.K_MAX, motion.k, set_motion_blur)
-	apply_ao(); apply_grade(); set_motion_blur(motion.k)
+	mb_label = _gold_label("Motion blur: the shutter in 1/60 s (0.5 = 1/120 s); the blur covers what moves in that time.\nThe own car, dashboard, HUD and mirror stay sharp. 0 = off. --motionblur=<k>, --nomotionblur")
+	_slider_row(box, mb_label, MB_SHUTTER_MAX, mb_k, set_motion_blur)
+	mb_len_label = _gold_label("Longest smear in pixels of the 3D picture (the road right next to the car at speed). --mblength=<px>")
+	_slider_row(box, mb_len_label, MB_LENGTH_MAX, mb_length, func(v: float) -> void: mb_length = int(v); _apply_mb(), MB_LENGTH_MIN, 2)
+	mb_samples_label = _gold_label("Samples along the smear: more = smoother long smears, a little more GPU time. --mbsamples=<n>")
+	_slider_row(box, mb_samples_label, MB_SAMPLES_MAX, mb_samples, func(v: float) -> void: mb_samples = int(v); _apply_mb(), MB_SAMPLES_MIN, 1)
+	mb_thr_label = _gold_label("Smears shorter than this (% of the picture height) are left out, longer ones fade in over the next\n1.25 %: slow motion (the far scenery, what the eye follows) stays sharp. 0 = all blur. --mbthreshold=<%>")
+	_slider_row(box, mb_thr_label, MB_THRESHOLD_MAX, mb_threshold, func(v: float) -> void: mb_threshold = v; _apply_mb())
+	mb_turn_label = _gold_label("Share of the camera's own turn that blurs (steering, the chase camera swinging); 0 = only\nthe travel and other cars blur. --mbturn=<k>")
+	_slider_row(box, mb_turn_label, MB_TURN_MAX, mb_turn, func(v: float) -> void: mb_turn = v; _apply_mb(), 0.0, 0.01)
+	apply_ao(); apply_grade(); _apply_mb()
 
 ## Section "Sun, shadows & exposure": "Eye adaptation".
 func add_exposure_control(box: VBoxContainer) -> void:

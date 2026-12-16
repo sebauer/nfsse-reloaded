@@ -747,7 +747,7 @@ func _build_world() -> void:
 
 	cam = Camera3D.new(); cam.fov = OLD_CAM_FOV; cam.far = 3000; add_child(cam)
 	cam.cull_mask &= ~Cockpit.PROBE_LAYERS        # the cockpit light probe is seen by its own camera only
-	post.attach_camera(cam)                        # Reloaded: the motion blur (motion_blur.gd)
+	post.attach_camera(cam)                        # Reloaded: the motion blur (post_fx.gd, addons/godot-motion-blur)
 	# the listener of every car's 3D sounds (car_sound.gd), placed per drawn frame in _place_listener; its velocity
 	# for their Doppler shift, per drawn frame as it moves
 	listener = AudioListener3D.new(); listener.name = "listener"

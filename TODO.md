@@ -707,14 +707,18 @@ static reading, not checked by emulation or in the game.
   cars and at walls (CY1, TR4 at night: too strong or halos?); the CL1 / AL3 grades and whether more tracks want one.
   Open: the eye
   adaptation knows tunnel node runs only (not CL3's forest roof or TR7's hall).
-  2026-12-15 (part B): per-pixel motion blur (motion_blur.gd + fx/motion_blur.glsl, docs/LIGHTING.md 1.11.5; panel
-  "Motion blur", `--motionblur=<k>`, `--nomotionblur`): McGuire's reconstruction filter on Godot's motion vectors,
-  1/120 s exposure, capped at 2 % of the height, a dead zone so slow = sharp, only a quarter of the camera's own turn
-  blurs the scenery, none over view changes, resets and the look-back turn; the own car, HUD, dashboard and mirror stay
-  sharp. Cost +0.15 ms render GPU time. To check in the game: AL1 / CL1 at full speed in the chase and cockpit view
-  (is the smear at the edges and on the road near the car subtle enough, slider 0.5 ... 1.5?), overtaking and being
-  overtaken (other cars), steering hard and the cockpit on gravel (no smear of the whole picture), B (look back) and C
-  (no smear when switching), crashes (camera 13), smoke over the road, a low frame rate (the blur should look the same).
+  2026-12-15 (part B, replaced the same day): the own per-pixel motion blur (McGuire's filter, motion_blur.gd) failed
+  in the game (nothing visible at 1, tile artefacts and a growing sharp zone at 10) and was replaced by sphynx-owner's
+  "Godot Motion Blur" addon v1.1.2 + "Easy Compositor" v1.0.6 (MIT, unmodified in addons/; docs/LIGHTING.md 1.11.5):
+  Guertin's tile-based filter with camera turn / travel / object motion separated, an activation threshold and a cap.
+  Ours around it: a frame-rate independent shutter (default 1/120 s), the cuts (view change, reset, jump, look-back
+  turn), main camera only. Panel rows "Motion blur" (shutter), "Blur max length", "Blur quality", "Blur threshold",
+  "Blur from turning" (`--motionblur=<k>`, `--nomotionblur`, `--mblength`, `--mbsamples`, `--mbthreshold`, `--mbturn`).
+  Cost +0.18 ms render GPU time. To check in the game: AL1 / CL1 at full speed in the chase and cockpit view (subtle
+  enough at 0.5? try 0.3 ... 0.8, the threshold 0 ... 2 %), every slider at its ends (no tile seams, no grain worth
+  noticing at 2 samples), overtaking and being overtaken (other cars), steering hard and the cockpit on gravel
+  (turning share), B (look back) and C (no smear when switching), crashes (camera 13), smoke over the road, a low and
+  a high frame rate (the smear should look the same). An exported build would need the Easy Compositor plugin enabled.
   2026-12-15 (MSAA edge seam): the dotted dark line in the sky along the tree walls' top edge and the light seam on
   the grass slopes' upper edge (AL1 seg 1614, CY1 seg 60) were the repeat sampler wrapping the texture's opposite edge
   row in, made visible by MSAA's extrapolated UVs at polygon edges; the track shader now holds v inside the edge texel

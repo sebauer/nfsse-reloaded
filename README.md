@@ -148,6 +148,10 @@ log headless (docs/AI_DRIVER.md "Drive log").
   Attribution-NonCommercial-ShareAlike 4.0 International (CC BY-NC-SA 4.0), see [LICENSE-assets](LICENSE-assets).
 - `fonts/CopperplateCC-Bold.otf` (the HUD's text; `fonts/CopperplateHud.ttf` is derived from it) is a third-party font under the SIL Open Font License 1.1, not under
   the project's licences: see [fonts/CopperplateCC-OFL.txt](fonts/CopperplateCC-OFL.txt).
+- `addons/godot-motion-blur/` (the motion blur, [Godot Motion Blur Addon](https://github.com/sphynx-owner/Godot-Motion-Blur-Addon)
+  v1.1.2) and `addons/easy-compositor/` (its base, [Easy Compositor Addon](https://github.com/sphynx-owner/Easy-Compositor-Addon)
+  v1.0.6) are third-party code by sphynx-owner under the MIT License, not under the project's licences: see the
+  LICENSE file in each folder.
 - `toolkit/` is a separate repository with its own licences (MIT for code, CC BY 4.0 for the docs).
 - Game data from Electronic Arts (car specs, tracks, textures, sounds, models, cockpits) is never included: bring
   your own game files and export them as described under "Setup". The exports (`cars/`, `tracks/`) are ignored by
