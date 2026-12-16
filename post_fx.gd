@@ -3,7 +3,8 @@
 ## adaptation at tunnel portals (a road-driven exposure curve), a colour grade per track (LIGHT_SCENE "grade") and
 ## the speed blur (speed_blur.gd, our own radial blur towards the projection centre, on by default) and the per-pixel
 ## motion blur (sphynx-owner's Godot Motion Blur addon in addons/, off by default); both CompositorEffects on the main camera,
-## after the road reflections (road_reflections.gd, owned here, driven by TrackMaterial's "Road gloss").
+## after the road reflections (road_reflections.gd, owned here, driven by TrackMaterial's "Road gloss"), and the sun
+## glare (sun_glare.gd) before the vignette.
 ## Every knob: docs/LIGHTING.md section 1.11; the panel rows and the command line: docs/SETUP.md.
 ##
 ## main.gd keeps one instance (`post`): build() with the world's Environment, add_viewport() for every 3D viewport
@@ -169,6 +170,23 @@ const SB_CAR_M := 2.5                  # m beyond the camera-car distance: the c
 const SB_CAR_FADE_M := 3.0
 const SB_SKY := 0.3
 
+## Sun glare (sun_glare.gd, docs/LIGHTING.md 1.11.9): a soft glare around the sun and faint lens ghosts when the camera
+## looks towards it. Strength = glare_k × the scene's LIGHT_SCENE "glare" (0 in dark scenes but the evening ones) ×
+## the screen-edge fade (full from GL_EDGE_IN inside the picture's edge, none GL_EDGE_OUT beyond it) × (1 - the tunnel
+## darkness at the camera) × the sun's visibility (depth taps around it, eased on the GPU over GL_TAU). The sun's place:
+## the light's direction, or the painted sun's row (LIGHT_SCENE "glare_row") at the light's heading while the sun
+## sliders are at the scene's values.
+const GL_K := 1.0
+const GL_K_MAX := 2.0
+const GL_SIZE := 1.0
+const GL_SIZE_MIN := 0.5
+const GL_SIZE_MAX := 2.0
+const GL_GHOSTS := 1.0
+const GL_GHOSTS_MAX := 2.0
+const GL_EDGE_IN := 0.06               # picture share inside the edge: full glare from here
+const GL_EDGE_OUT := 0.04              # picture share beyond the edge: none from here
+const GL_TAU := 0.08                   # s: easing of the visibility (occlusion)
+
 var env: Environment                   # the world's environment (main.gd)
 var scene_light: SceneLight            # LIGHT_SCENE of the loaded track, the mirror's environments
 var viewports: Array[Viewport] = []    # add_viewport: MSAA / SMAA go to each
@@ -213,6 +231,17 @@ var sb_full_label: Label
 var sb_centre_label: Label
 var sb_soft_label: Label
 var sb_samples_label: Label
+var glare := SunGlare.new()            # the sun glare effect (sun_glare.gd); fields set in _pre_draw
+var gl_k := GL_K                       # panel "Sun glare" (--sunglare=<k>, --nosunglare)
+var gl_size := GL_SIZE                 # panel "Sun glare size" (--glaresize=<k>)
+var gl_ghosts := GL_GHOSTS             # panel "Lens ghosts" (--glareghosts=<k>)
+var gl_scene := 1.0                    # LIGHT_SCENE "glare" of the loaded track and variant (apply)
+var gl_row := NAN                      # LIGHT_SCENE "glare_row" (NAN: none)
+var gl_vis := 0.0                      # the CPU part of the last frame's strength (for tuning; 0 = off)
+var _gl_on := false
+var gl_label: Label
+var gl_size_label: Label
+var gl_ghosts_label: Label
 var cam: Camera3D                      # attach_camera: the main camera (the cut detection reads it)
 var _cut_frames := 0                   # > 0: no blur (a view change, reset, jump); counted down per drawn frame
 var _last_cam := Transform3D()
@@ -258,6 +287,11 @@ func _init() -> void:
 		if a.begins_with("--sbsamples="): sb_samples = clampi(int(a.substr(12)), SB_SAMPLES_MIN, SB_SAMPLES_MAX)
 	if "--nospeedblur" in args: sb_k = 0.0
 	for a in args:
+		if a.begins_with("--sunglare="): gl_k = clampf(float(a.substr(11)), 0.0, GL_K_MAX)
+		if a.begins_with("--glaresize="): gl_size = clampf(float(a.substr(12)), GL_SIZE_MIN, GL_SIZE_MAX)
+		if a.begins_with("--glareghosts="): gl_ghosts = clampf(float(a.substr(14)), 0.0, GL_GHOSTS_MAX)
+	if "--nosunglare" in args: gl_k = 0.0
+	for a in args:
 		if a == "--look=classic": look = 0
 		if a == "--look=modern": look = 1
 		if a.begins_with("--agxwhite="): agx_white = clampf(float(a.substr(11)), LOOK_AGX_WHITE_MIN, LOOK_AGX_WHITE_MAX)
@@ -283,11 +317,11 @@ func build(e: Environment) -> void:
 
 ## The main camera gets the road reflections, the speed and motion blur (only it: the mirror's camera has no
 ## compositor, its picture stays sharp and its road shows the gloss's sheen without reflections, docs/LIGHTING.md
-## 1.11.8). The reflections first (so they blur with the picture), the speed blur after the motion blur, the vignette
-## last (all after the transparent pass, in this order).
+## 1.11.8). The reflections first (so they blur with the picture), the speed blur after the motion blur, then the sun
+## glare (sharp, not blurred), the vignette last (all after the transparent pass, in this order).
 func attach_camera(c: Camera3D) -> void:
 	cam = c
-	var comp := Compositor.new(); comp.compositor_effects = [road_refl, motion, speed, vignette]
+	var comp := Compositor.new(); comp.compositor_effects = [road_refl, motion, speed, glare, vignette]
 	c.compositor = comp
 	if not RenderingServer.frame_pre_draw.is_connected(_pre_draw): RenderingServer.frame_pre_draw.connect(_pre_draw)
 
@@ -334,6 +368,42 @@ func _pre_draw() -> void:
 	speed.near_lo = sb_car_m + SB_CAR_M if sb_car_m > 0.0 else 0.0
 	speed.near_hi = speed.near_lo + SB_CAR_FADE_M if sb_car_m > 0.0 else 0.0
 	speed.sky = SB_SKY
+	_pre_draw_glare(x, vs, dt, cut)
+
+## The sun glare's fields for this frame (camera transform x, picture size vs): where the sun is on the picture, the
+## strength from the knob, the scene, the screen edge and the tunnel; off (no cost) when nothing of it can show.
+func _pre_draw_glare(x: Transform3D, vs: Vector2, dt: float, cut: bool) -> void:
+	var target := gl_k * gl_scene
+	var sun: DirectionalLight3D = scene_light.sun if scene_light != null else null
+	if target > 0.0 and sun != null and sun.is_inside_tree():
+		var d := sun.global_transform.basis.z.normalized()      # towards the sun
+		if not is_nan(gl_row) and is_nan(scene_light.sun_elev_set) and is_nan(scene_light.sun_heading_set) \
+				and CarMesh.sky_material != null:
+			var m := CarMesh.sky_material
+			var rpt: float = m.get_shader_parameter("rows_per_tan")
+			var row: float = m.get_shader_parameter("horizon_row")
+			var el := atan((row - gl_row) / maxf(rpt, 1.0))
+			var hd := Vector2(d.x, d.z).normalized()
+			d = Vector3(hd.x * cos(el), sin(el), hd.y * cos(el))
+		var p := x.origin + d * 1000.0
+		if cam.is_position_behind(p): target = 0.0
+		else:
+			var uv := cam.unproject_position(p) / vs
+			var e := minf(minf(uv.x, 1.0 - uv.x), minf(uv.y, 1.0 - uv.y))
+			target *= smoothstep(-GL_EDGE_OUT, GL_EDGE_IN, e) * (1.0 - scene_light.tunnel_dark)
+			glare.sun_uv = uv
+	else: target = 0.0
+	gl_vis = target
+	var on := target > 0.001
+	glare.enabled = on
+	glare.strength = target if on else 0.0
+	glare.rate = 1.0 if (cut or not _gl_on) else 1.0 - exp(-dt / GL_TAU)
+	_gl_on = on
+	glare.centre = speed.centre
+	glare.size = gl_size; glare.ghosts = gl_ghosts
+	var c: Color = scene_light.sun.light_color if sun != null else Color.WHITE
+	var mx := maxf(c.r, maxf(c.g, c.b))
+	glare.color = Color(c.r / mx, c.g / mx, c.b / mx) if mx > 0.0 else Color.WHITE
 
 ## The knobs into the addon's effect.
 func _apply_mb() -> void:
@@ -360,6 +430,14 @@ func _apply_sb() -> void:
 	sb_centre_label.text = "Speed blur clear centre %.2f" % sb_centre
 	sb_soft_label.text = "Speed blur edge softness %.2f" % sb_soft
 	sb_samples_label.text = "Speed blur quality %d samples" % sb_samples
+
+## The sun glare's panel labels (its fields go into the effect per drawn frame in _pre_draw_glare).
+func _apply_gl() -> void:
+	if gl_label == null: return
+	gl_label.text = "Sun glare × %.2f%s" % [gl_k, " (off)" if gl_k <= 0.0 else
+		(" (track × %.2f)" % gl_scene if gl_scene != 1.0 else "")]
+	gl_size_label.text = "Sun glare size × %.2f" % gl_size
+	gl_ghosts_label.text = "Lens ghosts × %.2f%s" % [gl_ghosts, " (off)" if gl_ghosts <= 0.0 else ""]
 
 func set_motion_blur(v: float) -> void:
 	mb_k = v; _apply_mb()
@@ -388,6 +466,10 @@ static func a2c_fragment(tex: String) -> String:
 func apply() -> void:
 	adapted = NAN
 	apply_grade()
+	var ls := scene_light.light_scene(scene_light.track_name, scene_light.variant) if scene_light.track_name != "" else {}
+	gl_scene = float(ls.get("glare", 0.0 if ls.get("dark", false) else 1.0))
+	gl_row = float(ls.get("glare_row", NAN))
+	_apply_gl()
 
 ## The colour grade of the loaded track and variant × grade_k into the environment (and the mirror's copies).
 func apply_grade() -> void:
@@ -514,7 +596,8 @@ func add_aa_controls(box: VBoxContainer) -> void:
 	var row := HBoxContainer.new(); box.add_child(row)
 	for w: Control in [l, ob, sm]: row.add_child(w)
 
-## Section "Lights, glow & post": "Ambient occlusion", "Colour grade", the speed blur's six rows, the motion blur's five.
+## Section "Lights, glow & post": "Ambient occlusion", "Colour grade", the speed blur's six rows, the sun glare's three,
+## the motion blur's five.
 func add_post_controls(box: VBoxContainer) -> void:
 	ao_label = _gold_label("Contact shading under the cars, at wall feet and in corners (SSAO); 0 = off. --ssao=<k>, --nossao")
 	_slider_row(box, ao_label, AO_K_MAX, ao_k, func(v: float) -> void: ao_k = v; apply_ao())
@@ -532,6 +615,12 @@ func add_post_controls(box: VBoxContainer) -> void:
 	_slider_row(box, sb_soft_label, SB_SOFT_MAX, sb_soft, func(v: float) -> void: sb_soft = v; _apply_sb(), SB_SOFT_MIN)
 	sb_samples_label = _gold_label("Samples along the blur: more = smoother, a little more GPU time. --sbsamples=<n>")
 	_slider_row(box, sb_samples_label, SB_SAMPLES_MAX, sb_samples, func(v: float) -> void: sb_samples = int(v); _apply_sb(), SB_SAMPLES_MIN, 1.0)
+	gl_label = _gold_label("Sun glare: a soft glare around the sun when looking towards it (hidden by hills, trees, cars;\noff in tunnels and on the night tracks). 0 = off. --sunglare=<k>, --nosunglare")
+	_slider_row(box, gl_label, GL_K_MAX, gl_k, func(v: float) -> void: gl_k = v; _apply_gl())
+	gl_size_label = _gold_label("Size of the sun glare (core, halo and ghosts). --glaresize=<k>")
+	_slider_row(box, gl_size_label, GL_SIZE_MAX, gl_size, func(v: float) -> void: gl_size = v; _apply_gl(), GL_SIZE_MIN)
+	gl_ghosts_label = _gold_label("Faint lens ghosts on the line from the sun through the picture's centre. 0 = off. --glareghosts=<k>")
+	_slider_row(box, gl_ghosts_label, GL_GHOSTS_MAX, gl_ghosts, func(v: float) -> void: gl_ghosts = v; _apply_gl())
 	mb_label = _gold_label("Motion blur (off by default, compare with the speed blur): the shutter in 1/60 s (0.5 = 1/120 s); the blur covers what moves in that time.\nThe own car, dashboard, HUD and mirror stay sharp. 0 = off. --motionblur=<k>, --nomotionblur")
 	_slider_row(box, mb_label, MB_SHUTTER_MAX, mb_k, set_motion_blur)
 	mb_len_label = _gold_label("Longest smear in pixels of the 3D picture (the road right next to the car at speed). --mblength=<px>")
@@ -542,7 +631,7 @@ func add_post_controls(box: VBoxContainer) -> void:
 	_slider_row(box, mb_thr_label, MB_THRESHOLD_MAX, mb_threshold, func(v: float) -> void: mb_threshold = v; _apply_mb())
 	mb_turn_label = _gold_label("Share of the camera's own turn that blurs (steering, the chase camera swinging); 0 = only\nthe travel and other cars blur. --mbturn=<k>")
 	_slider_row(box, mb_turn_label, MB_TURN_MAX, mb_turn, func(v: float) -> void: mb_turn = v; _apply_mb(), 0.0, 0.01)
-	apply_ao(); apply_grade(); _apply_mb(); _apply_sb()
+	apply_ao(); apply_grade(); _apply_mb(); _apply_sb(); _apply_gl()
 
 ## Section "Lights, glow & post": "Look" Classic / Modern and the Modern look's six sliders (no effect in Classic).
 func add_look_controls(box: VBoxContainer) -> void:

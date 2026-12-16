@@ -1107,9 +1107,9 @@ camera; at CL3 T 1350 / 1400 the beams cross the sky as soft warm bands. At 1450
 Cost: not measurable here (with and without the beam both at the 120 fps cap of the test runs, 8.33 ms).
 Check: `verify/lighthouse.gd`.
 
-### 1.11 Anti-aliasing, ambient occlusion, eye adaptation, colour grade, speed blur, motion blur, look, road gloss (post_fx.gd, 2026-12-15; look, road gloss 2026-12-16)
+### 1.11 Anti-aliasing, ambient occlusion, eye adaptation, colour grade, speed blur, motion blur, look, road gloss, sun glare (post_fx.gd, 2026-12-15; look, road gloss, sun glare 2026-12-16)
 
-`PostFx` (main.gd `post`) holds six modern extras (the motion blur: 1.11.5, the speed blur: 1.11.6), the look switch (1.11.7) and the road reflections' effect (driven by the track material's road gloss, 1.11.8), all on by default except the
+`PostFx` (main.gd `post`) holds six modern extras (the motion blur: 1.11.5, the speed blur: 1.11.6), the look switch (1.11.7), the road reflections' effect (driven by the track material's road gloss, 1.11.8) and the sun glare (1.11.9), all on by default except the
 motion blur, each with a panel control and a command line
 switch (docs/SETUP.md). Every constant is in the table 2.8. Cost at the AL1 field start (8 cars, 1600x900, Radeon 9070
 XT, `--fxbench=145,265`): render GPU time 1.58 ms mean / 3.03 ms p99 with all four on, 1.30 / 2.73 ms with all off
@@ -1462,6 +1462,69 @@ the test images above were taken at an effective 1), "Road reflection steps" (`-
 default 24, 0 = no reflections, the sheen stays; `--nossr`), "Road reflection reach" (`--ssrreach=<m>`, 10 ... 150,
 default 100).
 
+#### 1.11.9 Sun glare (sun_glare.gd, post_fx.gd `GL_*`, 2026-12-16)
+
+Reloaded only ("Mehr Lametta" part D). Looking towards the sun, a soft glare sits on it: a small core, a halo and a
+wide faint veil (the contrast a real lens loses around the sun), and a few very faint lens ghosts on the line from the
+sun through the projection centre. A CompositorEffect on the main camera, after the speed blur and before the
+vignette (HDR, before Godot's glow and the tonemapper): the glare is added in linear light, so the glow blooms its core
+and AgX rolls it off (Modern) instead of clipping it flat; the eye adaptation's exposure applies to it too (brighter
+glare when driving out of a tunnel). The rear-view mirror (no compositor), the 2D dashboard and the HUD get none.
+
+```
+glare     s × sun colour × (3.0 × exp(-(r / 0.008)^2)            core: only on sky pixels (the sun itself), whiter
+                           + 0.45 / (1 + (r / 0.045)^2)^1.5       halo
+                           + 0.06 × exp(-r / 0.35))               veil;  r = distance to the sun / picture height × size
+ghosts    s × ghosts × sun colour × 4 soft discs at t = 0.55, 1.35, 1.75, 2.25 of the way sun -> centre (2 = mirror
+          point), radius 0.018 ... 0.11 picture heights, intensity 0.07 ... 0.025, tinted amber / green / blue / violet
+s         "Sun glare" k × scene "glare" × edge fade × (1 - tunnel darkness) × visibility
+```
+
+- **Where the sun is:** the light's direction (scene_light.gd `sun`, so the "Sun elevation" / "Sun heading" sliders
+  move it), projected with the main camera. Behind the camera: off. Screen edge: full from `GL_EDGE_IN` 6 % inside the
+  picture's edge, none `GL_EDGE_OUT` 4 % beyond it (the halo fades out as the sun leaves the picture).
+- **Painted sun:** the heading of every scene sun was set from the horizon picture (3.6), so it always matches; the
+  elevation does not everywhere (the T entries are clamped to 6 ... 20°, TR5 is a brightness compromise, and the
+  picture's angle depends on the view's fov: chase 96°, cockpit 85°, main.gd `_set_horizon_scale`). Measured with the
+  3.6 estimator (chase view; painted spot vs light): TR1 / TR2 T disc 12.5 / 12.2° vs 12 (match), CL3 T disc 2 ... 3.6°
+  vs 6, TR5 disc 23 ... 24° vs 35, AL2 / AL22 T glow 24° vs 20, CY1 T 25.6° vs 20, CY2 T 28.4° vs 20, CY3 T 24.3° vs
+  20 (no clear spot), AL1 T 22.6° vs 20, CL2 T 1.6 ... 5.6° vs 6 (broad glow), AL3, CL1, TR3, TR6, TR7 T within 1°.
+  `LIGHT_SCENE` "glare_row" (the painted sun's image row in the picture shown) puts the glare at that row's elevation
+  in the current view (`atan((horizon_row - glare_row) / rows_per_tan)` of the sky material, the light's heading), as
+  long as both sun sliders are at the scene's values; set on TR5 (34), CL3 T (55), AL2 / AL22 T (22), CY1 T (17), CY2
+  T (21). The rest stay on the light (within a broad glow, 3° or less off). TR3's standard picture paints sun rays at
+  the right edge (heading ≈ 171 ... 180°, about 12°) while its light stands at 50°: not used (TR3 has no glare, below).
+- **Occlusion:** pass 1 takes 64 depth taps in a disc of 0.012 picture heights (× size) around the sun (taps off the
+  picture clamped to its edge); the share that sees the sky is the visibility, eased on the GPU over `GL_TAU` 0.08 s
+  (a one-float storage buffer, no read-back; it jumps on the first frame and after a camera cut), so a tree, a
+  building, a hill, the tunnel roof or a car in front dims it smoothly. The core is drawn only on sky pixels, so a
+  branch in front of the sun stays dark while the halo still bleeds around it. Known limit: the painted horizon has no
+  depth, so painted mountains or a painted skyline in front of a light set below them do not hide it (no scene does
+  this with the values above).
+- **Tunnels:** × (1 - `TrackModes.tunnel_dark` of the camera): off deeper than 25 m into a long tunnel (full at 75 m),
+  so the far exit seen from inside shows none; near the portal it fades in with the opening (under short bridges and
+  underpasses the roof hides the sun by depth).
+- **Dark and evening scenes:** `LIGHT_SCENE` "glare" (default 0 in a "dark" scene, else 1). The night / misty
+  standards TR3, TR4, TR7: 0 (no visible sun; TR4's 50° sun is a light trick). The evening preset (AL, CL, CY, TR6 T):
+  1, because every one of them paints a low sun or a sunset glow, and a warm glare on it is what those pictures show;
+  the glare takes the sun's colour (normalised), so it is warm there. The overcast preset (TR3, TR7 T: grey skies, no
+  disc): 0. TR1 / TR2 T: 0.6 (a whole sun disc through thin clouds).
+- **Day tracks:** the default sun stands at 50° (`SUN_ROTATION_DEG`), above the chase view's top edge (about 32° at
+  16:9), so the glare shows only on crests, with a lower "Sun elevation", or on TR5 (the painted disc at 24°).
+
+Cost (AL1 field start as 1.11, `--sunelev=10` so the sun is on the picture, two runs each): render GPU 1.82 / 1.82 ms
+mean on, 1.79 / 1.80 off (`--nosunglare`): about +0.02 ms. Off the picture, behind the camera, in tunnels and in dark
+scenes the effect is disabled (no cost).
+
+Screenshots (2026-12-16, workspaces/postfx/shots/lookD/, before = `--nosunglare`): `vergleichD_CL1_tiefe_Sonne.jpg`
+(CL1 seg 300, `--sunelev=10 --sunheading=45`), `vergleichD_CL3T_Abend.jpg` (CL3 T seg 100: the glare on the painted
+disc), `vergleichD_CL1_verdeckt.jpg` (sun half / fully behind a palm), `vergleichD_CY2_Tunnel.jpg` (the exit at seg
+766, deep in the tunnel at seg 752).
+
+Knobs (panel section "Lights, glow & post", after the speed blur; table 2.8): "Sun glare" (`--sunglare=<k>`, 0 ... 2,
+default 1, 0 = off; `--nosunglare`), "Sun glare size" (`--glaresize=<k>`, 0.5 ... 2, default 1), "Lens ghosts"
+(`--glareghosts=<k>`, 0 ... 2, default 1, 0 = none).
+
 ## 2. Every knob
 
 Columns: where (file, identifier, line), default, range, effect, interactions, how to change, how to check.
@@ -1686,7 +1749,7 @@ and its sun part equals the unshadowed formula); `--seg=<n> --v=<m/s> --time=<s>
 lamp part, light, "dash" = lum(dash_mod), the unshadowed "open" value and the omni formula's "pool"); `--stop-below=<f>` stops in the first
 shadow; `--perf` prints the probe's render time; `--png=<file>` a screenshot.
 
-### 2.8 Anti-aliasing, ambient occlusion, eye adaptation, colour grade, speed blur, motion blur, look, road gloss (post_fx.gd, speed_blur.gd, vignette.gd, road_reflections.gd, track_material.gd `ROAD_*`, addons/godot-motion-blur)
+### 2.8 Anti-aliasing, ambient occlusion, eye adaptation, colour grade, speed blur, motion blur, look, road gloss, sun glare (post_fx.gd, speed_blur.gd, vignette.gd, road_reflections.gd, sun_glare.gd, track_material.gd `ROAD_*`, addons/godot-motion-blur)
 
 | Knob | Where | Default | Range | Effect | Interactions | Change | Check |
 |---|---|---|---|---|---|---|---|
@@ -1728,6 +1791,12 @@ shadow; `--perf` prints the probe's render time; `--png=<file>` a screenshot.
 | "Road reflection reach" | `ssr_reach`, `SSR_REACH_DEFAULT`, `_MIN`, `_MAX`, RoadReflections `reach` | 100 m | 10 ... 150 m | longest reflection ray | 60 m missed CY2's tunnel lamps | panel, `--ssrreach=<m>` | CY2 seg 636 |
 | Road wetness | `wetness`, `ROAD_WET_ROUGHNESS`, `road_roughness` | 0 (dry) | 0 ... 1 | roughness 0.55 -> 0.12: sharper sheen, stronger and sharper reflections | for the rain TODO; no panel row | code | - |
 | Road detection | track_surfaces.gd `road_strips`, `ROAD_MARGIN`, `ROAD_HEIGHT_TOL`, `ROAD_MIN_NY`; `RoadReflections.ROAD_TAG` | 0.5 m, 1 m, 0.9; tag 0.99 (126 / 255) | - | which strips are road; their tag in the normal-roughness buffer | a car roughness of 0.99 would be taken for road (the paint slider can reach it) | constant | `--ssrview` (only the road lit) |
+| "Sun glare" | `gl_k`, `GL_K`, `GL_K_MAX`, sun_glare.gd `strength`; scene_light.gd `LIGHT_SCENE` "glare" | 1.0 × the scene's (0 in dark scenes; evening preset 1, overcast 0, TR1 / TR2 T 0.6) | 0 ... 2 (0 = off, no cost) | × core, halo, veil and ghosts | × edge fade, tunnel darkness, visibility (1.11.9); main camera only | panel (section "Lights, glow & post"), `--sunglare=<k>`, `--nosunglare` | `vergleichD_*.jpg` |
+| "Sun glare size" | `gl_size`, `GL_SIZE`, `_MIN`, `_MAX`, sun_glare.gd `size` | 1.0 | 0.5 ... 2 | × every radius (core, halo, veil, ghosts, occlusion disc) | larger: the occlusion disc grows too (a twig hides less) | panel, `--glaresize=<k>` | screenshot |
+| "Lens ghosts" | `gl_ghosts`, `GL_GHOSTS`, `GL_GHOSTS_MAX`, sun_glare.gd `ghosts`, `GHOSTS` | 1.0 | 0 ... 2 (0 = none) | × the four ghost discs | axis through the projection centre (`speed.centre`) | panel, `--glareghosts=<k>` | screenshot |
+| Glare shape | sun_glare.gd `CORE`, `CORE_R`, `HALO`, `HALO_R`, `VEIL`, `VEIL_R`, `GHOSTS`, `OCC_TAPS` | 3.0 / 0.008, 0.45 / 0.045, 0.06 / 0.35; ghosts 1.11.9; 64 taps | HDR peaks, radii in picture heights | core (sky only), halo, veil | the core blooms through the glow (threshold 1.3 × look exposure) | constant | screenshot |
+| Glare fades | post_fx.gd `GL_EDGE_IN`, `GL_EDGE_OUT`, `GL_TAU`, sun_glare.gd `occ_radius` | 6 %, 4 %, 0.08 s, 0.012 | - | edge fade inside / beyond the picture's edge, easing of the occlusion, its disc | rate 1 on cuts (`camera_cut`) | constant | a tree passing the sun |
+| Painted sun row | scene_light.gd `LIGHT_SCENE` "glare_row" | TR5 34, CL3 T 55, AL2 / AL22 T 22, CY1 T 17, CY2 T 21; else none (the light's elevation) | image row of the picture shown | the glare's elevation from the sky material (`horizon_row`, `rows_per_tan`) | ignored when a sun slider or `--sunelev` / `--sunheading` is set | table | CL3 T seg 100 |
 
 ## 3. Per-track values
 
