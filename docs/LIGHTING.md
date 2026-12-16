@@ -1456,7 +1456,9 @@ Screenshots (2026-12-16, workspaces/postfx/shots/lookC/, before = `--roadgloss=0
 CY2 1.4, TR4 2.4 / 255.
 
 Knobs (panel section "Lights, glow & post", below "Far glow"; table 2.8): "Road gloss" (`--roadgloss=<k>`, 0 ... 2,
-default 1, 0 = matte and the effect off: exactly the old look), "Road reflection steps" (`--ssrsteps=<n>`, 0 ... 64,
+default 1, 0 = matte and the effect off: exactly the old look) × the track's base: `LIGHT_SCENE` "road_gloss" (inherited
+by the variants), else `ROAD_GLOSS_BASE` 0.5; TR4 0.25 (owner, 2026-12-16: at 1 everywhere TR4's night road looked wet;
+the test images above were taken at an effective 1), "Road reflection steps" (`--ssrsteps=<n>`, 0 ... 64,
 default 24, 0 = no reflections, the sheen stays; `--nossr`), "Road reflection reach" (`--ssrreach=<m>`, 10 ... 150,
 default 100).
 
@@ -1719,7 +1721,7 @@ shadow; `--perf` prints the probe's render time; `--png=<file>` a screenshot.
 | "Base saturation" | `LOOK_SATURATION`, `LOOK_SATURATION_MAX`, `look_saturation` | 1.2 | 0 ... 1.6 | Godot adjustment saturation under the track grade | × the track grade's saturation; not on the 2D dashboard | panel, `--basesat=<x>` | screenshot pair |
 | "Vignette" | `LOOK_VIGNETTE`, `LOOK_VIGNETTE_MAX`, `vignette_k`, vignette.gd `strength`, `INNER` | 0.3 (inner 0.3) | 0 ... 1 (0 = off) | corners × (1 - k), none inside 0.3 of the half diagonal | main camera only (not the mirror, dashboard, HUD) | panel, `--vignette=<k>` | screenshot |
 | Glare clamp (Modern) | `LOOK_EXP_MAX`, `exp_max` | 1.5 | > 1 | upper clamp of the eye adaptation in Modern (Classic `EXP_MAX` 1.35) | the curve rolls the glare off | constant | tunnel exit |
-| "Road gloss" | track_material.gd `road_gloss`, `ROAD_GLOSS_DEFAULT`, `ROAD_GLOSS_MAX`, `set_road_gloss`, `add_road_controls` | 1.0 | 0 ... 2 (0 = matte, reflections off: the old look) | × the road's sheen (`ROAD_SPEC`) and its reflections (`ROAD_REFL`) | road strips only (`TrackSurfaces.road_strips`); not in the mirror's reflections (1.11.8) | panel (section "Lights, glow & post"), `--roadgloss=<k>` | `vergleichC_*.jpg` |
+| "Road gloss" | track_material.gd `road_gloss`, `ROAD_GLOSS_DEFAULT`, `ROAD_GLOSS_MAX`, `ROAD_GLOSS_BASE`, `road_base`, `set_road_gloss`, `add_road_controls`; scene_light.gd `LIGHT_SCENE` "road_gloss" | 1.0 × the track's base (0.5; TR4 0.25) | 0 ... 2 (0 = matte, reflections off: the old look) | × the road's sheen (`ROAD_SPEC`) and its reflections (`ROAD_REFL`) | road strips only (`TrackSurfaces.road_strips`); not in the mirror's reflections (1.11.8) | panel (section "Lights, glow & post"), `--roadgloss=<k>` | `vergleichC_*.jpg` |
 | Road sheen | `ROAD_ROUGHNESS`, `ROAD_F0`, `ROAD_SPEC`, `ROAD_LAMP`, `ROAD_SPEC_WHITE`, `ROAD_SPEC_REL`, `ROAD_SPECULAR` | 0.55, 0.04, 0.3, 0.15, 0.05, 0.5 | `ROAD_SPEC_REL` > 0 keeps the darks dark | GGX highlight of sun / pool lights / rear light, soft knee per light | headlights none (1.8); larger knee greys the night road (TR4) | constant | TR4 seg 1008 dark asphalt (3 -> 7 / 255) |
 | Road reflections | road_reflections.gd `ROAD_REFL` (track_material.gd), `THICK_M`, `THICK_K`, `EDGE_FADE`, `MIN_TRAVEL_M`, `white`, `blur` | 3.0, 0.25 m, 0.02, 8 %, 0.3 m, 1.0, 6 | - | strength (× Karis BRDF), hit tolerance, edge fade, self-hit guard, lamp knee, vertical blur | `--ssrview` shows them alone × 4 | constant | `--ssrview` screenshot |
 | "Road reflection steps" | `ssr_steps`, `SSR_STEPS_DEFAULT`, `SSR_STEPS_MAX`, RoadReflections `steps` | 24 | 0 ... 64 (0 = off) | march steps per ray | 64: same GPU time within noise | panel, `--ssrsteps=<n>`, `--nossr` | thin reflections |

@@ -154,6 +154,10 @@ const TRACK_EMISSION := """
 ## grazing angles) and blur follow the roughness, so a wet road reflects much more without another knob. No panel
 ## row yet (0).
 const ROAD_GLOSS_DEFAULT := 1.0
+## The road's base gloss per track: LIGHT_SCENE "road_gloss" (inherited by the variants), else ROAD_GLOSS_BASE; the
+## panel's "Road gloss" multiplies it (owner 2026-12-16: 0.5 everywhere, TR4 0.25: at 1 TR4's night road looked wet).
+const ROAD_GLOSS_BASE := 0.5
+var road_base := ROAD_GLOSS_BASE      # the loaded track's base (apply_to)
 const ROAD_GLOSS_MAX := 2.0
 const ROAD_ROUGHNESS := 0.55          # dry asphalt
 const ROAD_WET_ROUGHNESS := 0.12      # a wet road (not used yet: wetness 0)
@@ -219,6 +223,7 @@ var road_labels: Array[Label] = []
 func apply_to(root: Node, track: String, variant: String, road: TrackRoad = null) -> void:
 	var emit := load_emissive(track)   # glb material name -> entry
 	emissive_mats.clear(); road_mats.clear()
+	road_base = float(SceneLight.light_scene(track, variant).get("road_gloss", ROAD_GLOSS_BASE))
 	var strips := PackedByteArray()
 	var surf := TrackSurfaces.for_road(road) if road != null else null
 	if surf != null: strips = surf.road_strips(road)
@@ -525,8 +530,9 @@ func road_roughness() -> float:
 	return lerpf(ROAD_ROUGHNESS, ROAD_WET_ROUGHNESS, clampf(wetness, 0.0, 1.0))
 
 ## "Road gloss" (and the wetness, the reflection quality) on the road materials and the reflections effect.
-func set_road_gloss(k: float) -> void:
-	road_gloss = k
+func set_road_gloss(k_panel: float) -> void:
+	road_gloss = k_panel
+	var k := k_panel * road_base         # the track's base × the panel
 	var r := road_roughness()
 	for m in road_mats:
 		m.set_shader_parameter("road_rough", r); m.set_shader_parameter("road_spec", ROAD_SPEC * k)
@@ -535,7 +541,7 @@ func set_road_gloss(k: float) -> void:
 		refl.steps = ssr_steps; refl.reach = ssr_reach
 		refl.enabled = refl.strength > 0.0 and ssr_steps > 0
 	if road_labels.size() >= 3:
-		road_labels[0].text = "Road gloss × %.2f%s" % [k, " (off)" if k <= 0.0 else ""]
+		road_labels[0].text = "Road gloss × %.2f (= %.2f)%s" % [k_panel, k, " (off)" if k <= 0.0 else ""]
 		road_labels[1].text = "Road reflection steps %d%s" % [ssr_steps, " (off)" if ssr_steps <= 0 else ""]
 		road_labels[2].text = "Road reflection reach %d m" % roundi(ssr_reach)
 
@@ -551,7 +557,7 @@ func add_road_controls(box: VBoxContainer) -> void:
 	if refl != null: refl.debug_view = "--ssrview" in args
 	road_labels.clear()
 	var rows := [
-		["Gloss of the road surface: a soft sheen towards the sun and the lamps, and faint reflections of the cars,\nlamps and tunnel lights (screen-space). 1 = default (dry), 0 = matte (the old look). --roadgloss=<k>",
+		["Gloss of the road surface: a soft sheen towards the sun and the lamps, and faint reflections of the cars,\nlamps and tunnel lights (screen-space). × the track's base (0.5, TR4 0.25); 1 = default (dry), 0 = matte (the old look). --roadgloss=<k>",
 			ROAD_GLOSS_MAX, road_gloss, 0.05, func(v: float) -> void: set_road_gloss(v)],
 		["Steps of each reflection ray: more = fewer gaps in thin reflections, a little more GPU time; 0 = no\nreflections (the sheen stays). --ssrsteps=<n>, --nossr",
 			float(SSR_STEPS_MAX), float(ssr_steps), 1.0, func(v: float) -> void: ssr_steps = int(v); set_road_gloss(road_gloss)],
