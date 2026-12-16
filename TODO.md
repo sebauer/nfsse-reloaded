@@ -696,6 +696,73 @@ static reading, not checked by emulation or in the game.
   2026-12-13 (clips8): snow clumps replaced by fine snow grains (1 ... 3 cm, bursts of 6, thrown like the stones,
   landing on the terrain per burst); dust opacity halved again (0.025, judged by the opponents' dust in a pack).
   To check in the game: the grains at a distance (2 ... 3 px in the chase view), the dust of several opponents.
+- [x] DONE 2026-12-15 (post_fx.gd, docs/LIGHTING.md 1.11 / 2.8; panel rows "Anti-aliasing", "SMAA", "Ambient
+  occlusion", "Colour grade", "Eye adaptation"; `--nomsaa`, `--nossao`, `--noexposure`, `--nograde`) Modern post
+  extras: MSAA 4x (main view and mirror) with alpha to coverage on the track's cut-out surfaces, subtle SSAO, an eye
+  adaptation at long tunnel portals driven by the tunnel depth (not Godot's auto exposure: settled the exposure is
+  always 1, so the painted tunnels and sky keep their look), a per-track colour grade (LIGHT_SCENE "grade": CL1 warm,
+  AL3 cool, AL3 T neutral). SMAA and SSIL tried: no visible gain (SMAA kept as an option, SSIL left out). Cost at the
+  AL1 field start: +0.3 ms render GPU time. To check in the game: AL1's two tunnels (1596-1607, 1836-1847) driving out
+  and in, chase and cockpit view, the mirror; AA on the tree lines and fences in motion (shimmer); SSAO under the
+  cars and at walls (CY1, TR4 at night: too strong or halos?); the CL1 / AL3 grades and whether more tracks want one.
+  Open: the eye
+  adaptation knows tunnel node runs only (not CL3's forest roof or TR7's hall).
+  2026-12-15 (part B, replaced the same day): the own per-pixel motion blur (McGuire's filter, motion_blur.gd) failed
+  in the game (nothing visible at 1, tile artefacts and a growing sharp zone at 10) and was replaced by sphynx-owner's
+  "Godot Motion Blur" addon v1.1.2 + "Easy Compositor" v1.0.6 (MIT, unmodified in addons/; docs/LIGHTING.md 1.11.5):
+  Guertin's tile-based filter with camera turn / travel / object motion separated, an activation threshold and a cap.
+  Ours around it: a frame-rate independent shutter (default 1/120 s), the cuts (view change, reset, jump, look-back
+  turn), main camera only. Panel rows "Motion blur" (shutter), "Blur max length", "Blur quality", "Blur threshold",
+  "Blur from turning" (`--motionblur=<k>`, `--nomotionblur`, `--mblength`, `--mbsamples`, `--mbthreshold`, `--mbturn`).
+  Cost +0.18 ms render GPU time. To check in the game: AL1 / CL1 at full speed in the chase and cockpit view (subtle
+  enough at 0.5? try 0.3 ... 0.8, the threshold 0 ... 2 %), every slider at its ends (no tile seams, no grain worth
+  noticing at 2 samples), overtaking and being overtaken (other cars), steering hard and the cockpit on gravel
+  (turning share), B (look back) and C (no smear when switching), crashes (camera 13), smoke over the road, a low and
+  a high frame rate (the smear should look the same). An exported build would need the Easy Compositor plugin enabled.
+  2026-12-15 (part C): the owner saw practically nothing of the motion blur when driving (straight ahead the scenery
+  near the vanishing point hardly moves). Added a stylised speed blur (speed_blur.gd, our own CompositorEffect, docs/
+  LIGHTING.md 1.11.6): a radial blur towards the projection centre, from 100 km/h to full at 260 km/h, a clear
+  ellipse in the centre, the own car kept sharp by depth, off on cuts / look back / crash road camera; panel rows
+  "Speed blur" (k), "from", "full at", "clear centre", "edge softness", "quality" (`--speedblur`, `--nospeedblur`,
+  `--sbstart`, `--sbfull`, `--sbcenter`, `--sbsoft`, `--sbsamples`). The motion blur is now OFF by default (slider
+  0), pending the owner's comparison speed blur alone vs. both (`--motionblur=0.5`); then it goes or stays. To check
+  in the game: AL1 / CL1 flat out, chase and cockpit: noticeable but subtle at the default? (try k 0.5 ... 1.5, start
+  / full speed, the clear centre); the fade-in when accelerating (no pop), C and B (no blur on the switch / looking
+  back), a crash, the car's outline in the chase views (no halo), a tree against the sky at the edge.
+  2026-12-15 (MSAA edge seam): the dotted dark line in the sky along the tree walls' top edge and the light seam on
+  the grass slopes' upper edge (AL1 seg 1614, CY1 seg 60) were the repeat sampler wrapping the texture's opposite edge
+  row in, made visible by MSAA's extrapolated UVs at polygon edges; the track shader now holds v inside the edge texel
+  centres (track_material.gd, docs/LIGHTING.md 1.11.1). To check in the game: tree walls and slope tops in motion.
+  2026-12-16 ("Mehr Lametta" part A, look base): panel "Look" Classic / Modern (`--look=classic|modern`, default
+  Modern; docs/LIGHTING.md 1.11.7): Modern = AgX (white 3, contrast 1.25) at exposure 1.25, a base grade under the
+  track's (contrast 1.08, saturation 1.2), a vignette 0.3 (vignette.gd); the bloom threshold × the exposure, the glare
+  clamp 1.5; Classic = the old look unchanged. Sliders "Film curve white / contrast", "Look exposure", "Base contrast /
+  saturation", "Vignette". To check in the game: A/B on a day track (CL1), an overcast one (TR3), the night (TR4: darks
+  deeper, too dark?), a tunnel exit (glare), cockpit (dashboard art less saturated than the world?); tune TR3 / TR4
+  ambient in Modern. Next parts: B car gloss, C SSR, D sun glare.
+  2026-12-16 ("Mehr Lametta" part C, road gloss): the road strips (TrackSurfaces.road_strips: between the verges, on
+  the road plane; not shoulders, walls, terrain) get a weak GGX sheen towards the sun and the pool lights (soft knee,
+  capped at half of the light's own diffuse, so night roads stay dark) and our own screen-space reflections
+  (road_reflections.gd, a CompositorEffect on the road pixels only, half resolution, lamp knee, vertical blur; not
+  Godot's SSR, which also took over the car paint's coat). Mirror: no reflections (sheen only). Panel rows "Road
+  gloss" (`--roadgloss`, 0 = old look), "Road reflection steps" (`--ssrsteps`, `--nossr`), "Road reflection reach"
+  (`--ssrreach`); `--ssrview` debug. `wetness` (0) is the hook for the rain item. Cost about +0.03 ms GPU (noise).
+  docs/LIGHTING.md 1.11.8. To check in the game: dry enough or too wet-looking (TR4 lamp streaks, CY2 tunnel lamps;
+  try "Road gloss" 0.5 ... 1.5)? cars ahead in the sun (CL1, AL1: visible at all?), the sun glare on the road with
+  a low sun (CL1 T, AL3 T), reflections popping in / out at the screen edges and when a car leaves the picture while
+  turning, under smoke, flicker or grain on far reflections at speed (more steps?), the chase / bumper / cockpit views.
+  2026-12-16 ("Mehr Lametta" part D, sun glare): sun_glare.gd, a CompositorEffect on the main camera (HDR, before glow
+  and the tonemapper): a soft core (sky pixels only), halo and veil on the sun and four very faint lens ghosts through
+  the picture's centre; hidden by depth taps around the sun (eased 0.08 s), faded at the screen edge, off deep in long
+  tunnels, per scene via LIGHT_SCENE "glare" (dark scenes 0, evening preset 1, overcast 0, TR1 / TR2 T 0.6); the
+  painted sun's row ("glare_row") where the light's elevation is clearly off the picture (TR5, CL3 T, AL2 / AL22 /
+  CY1 / CY2 T). Panel rows "Sun glare", "Sun glare size", "Lens ghosts" (`--sunglare`, `--nosunglare`, `--glaresize`,
+  `--glareghosts`). About +0.02 ms GPU with the sun on screen. docs/LIGHTING.md 1.11.9. To check in the game: strength
+  and size into a low sun (CL3 T, AL3 T, TR5, CL1 T; a day track with "Sun elevation" ~10°): subtle enough or too
+  weak? the ghosts (visible at all, too many?), driving past trees and palms into the sun (no popping, no flicker
+  through foliage), a car passing in front, a tunnel exit with the sun ahead (fade-in at the portal), cockpit view
+  (glare on the painted sun, dashboard untouched), the mirror (none). Decide: glare on the overcast TR3 / TR7 T and the
+  misty TR3 standard (now off)?
 - [ ] Volumetric smoke layer for dense clouds (FogVolume or raymarching) on the same source data (SmokeSource): a
   standing burnout or a long spin builds a cloud that billboards can only approximate.
 - [ ] Sparks on wall contact (and car-to-car scrapes): particles.gd could take them as another effect; driven by the

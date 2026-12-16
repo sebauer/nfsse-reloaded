@@ -36,8 +36,16 @@ const SKY_EXPOSURE := 1.0         # × the HDRI (a track's "sky" entry can set i
 const SKY_KNEE := 0.7             # the HDRI's brightest channel is rolled off from here to 1 (clouds, the sun)
 
 ## The surface shader. Placeholders: 1 = #defines (TRI_A: layer A triplanar, else projected from above; LAYER_B: a
-## second layer blended in by a mask from the game texture; TRI_B; ROAD: painted lines), 2 = the headlight constants
-## and TrackMaterial.TRACK_LIGHT (light_code: the same light() as the game's textures, plus a specular highlight).
+## second layer blended in by a mask from the game texture; TRI_B; ROAD: painted lines; ROAD_TAG <r>: a road strip
+## of TrackMaterial, see below), 2 = the headlight constants and TrackMaterial.TRACK_LIGHT (light_code: the same
+## light() as the game's textures, plus a specular highlight).
+## Road gloss (TrackMaterial ROAD_*, RoadReflections) on the modern road: the strips TrackMaterial drew as road
+## (its material's meta "road") write the same roughness tag into the normal-roughness buffer, so the screen-space
+## reflections of cars, lamps and tunnel lights lie on the modern asphalt as on the game's (strength and quality:
+## the panel's "Road gloss" rows). The sheen of the sun and the pool lights is this shader's own highlight (SPEC_CODE:
+## the set's roughness map and normal map per pixel) instead of TrackMaterial.ROAD_SPECULAR (one roughness, the flat
+## normal): never both. On a road strip it is × the panel's "Road gloss" (uniform road_gloss, 1 elsewhere). The
+## real roughness reaches light() in the varying m_rough (ROUGHNESS is the tag there).
 ## World-space projection (no tiling seams between the strips, the game's UV only for the lines, the tint and the
 ## mask); every set is sampled at two scales, the coarse one taking over with distance; the normal comes from the
 ## vertex normal turned towards the viewer as in TRACK_SHADER (right in the main view and in ReflectionProbe passes),
@@ -77,6 +85,8 @@ uniform vec4 line_vu[4];            // per line: v0, v1 across the strip; u0, u1
 uniform vec4 line_col[4] : source_color;   // rgb, a = 1 for a used slot
 uniform vec3 wear = vec3(0.5, 0.2, 0.0);   // dark band of the lane: centre v, half width, strength
 uniform float paint_rough = 0.55;
+uniform float road_gloss = 1.0;     // road strips: the panel's "Road gloss" (TrackMaterial.road_extra)
+varying float m_rough;              // fragment() -> light(): the surface's roughness
 varying vec3 world_n;
 varying vec3 world_p;
 
@@ -190,8 +200,14 @@ void fragment() {
 	}
 #endif
 	ALBEDO = col;
-	ROUGHNESS = rough; SPECULAR = sky_reflect; METALLIC = 0.0;
-	AO = l.ao; AO_LIGHT_AFFECT = 0.35;      // the cavities also in direct light (there is no other AO in the scene)
+	m_rough = rough;
+#ifdef ROAD_TAG
+	ROUGHNESS = ROAD_TAG;                   // marks the road for RoadReflections (the sky's reflection hardly differs)
+#else
+	ROUGHNESS = rough;
+#endif
+	SPECULAR = sky_reflect; METALLIC = 0.0;
+	AO = l.ao; AO_LIGHT_AFFECT = 0.35;      // the cavities also in direct light (PostFx's SSAO adds the contact shade)
 	// the game texture's own relief (dark cracks and seams lie lower): its brightness as a height, by screen derivatives
 	float hgt = dot(g.rgb, vec3(0.2126, 0.7152, 0.0722));
 	vec3 dpx = dFdx(world_p), dpy = dFdy(world_p);
@@ -233,13 +249,13 @@ void sky() {
 
 ## The specular highlight put into TrackMaterial.TRACK_LIGHT's slot, for the sun and the pool lights (GGX, f0 0.04;
 ## the headlights keep their own term without one).
-const SPEC_CODE := """		if (sun_spec > 0.0 && cndl > 0.0) {
-			float sa = max(ROUGHNESS * ROUGHNESS, 0.02); float sa2 = sa * sa;
+const SPEC_CODE := """		if (sun_spec * road_gloss > 0.0 && cndl > 0.0) {
+			float sa = max(m_rough * m_rough, 0.02); float sa2 = sa * sa;
 			float ndh = clamp(dot(NORMAL, h), 0.0, 1.0);
 			float sd = ndh * ndh * (sa2 - 1.0) + 1.0;
 			float sk = sa * 0.5;
 			float vis = 0.25 / ((cndl * (1.0 - sk) + sk) * (cndv * (1.0 - sk) + sk));
-			SPECULAR_LIGHT += LIGHT_COLOR * ATTENUATION * (sun_spec * cndl * vis * (0.04 + 0.96 * schlick5(cldh)) * sa2 / (PI * sd * sd));
+			SPECULAR_LIGHT += LIGHT_COLOR * ATTENUATION * (sun_spec * road_gloss * cndl * vis * (0.04 + 0.96 * schlick5(cldh)) * sa2 / (PI * sd * sd));
 		}
 """
 
@@ -312,8 +328,9 @@ static func light_code() -> String:
 ## Replaces TrackMaterial's material on every surface whose glb material is in modern/<track>.json "materials"
 ## (after TrackMaterial.apply_to; the roadside props prop_<i> are left alone as there). One modern material per
 ## track material, kept on it as meta "modern_mat" (a reload of the cached glb finds it; a texture variant has its
-## own track materials). Does nothing while the look is off or the track has no table.
-func apply_to(root: Node, track: String, variant: String = "") -> void:
+## own track materials). Does nothing while the look is off or the track has no table. `tmat`: the modern materials
+## on road strips join its road_extra (the panel's "Road gloss" scales their highlight).
+func apply_to(root: Node, track: String, variant: String = "", tmat: TrackMaterial = null) -> void:
 	mats.clear(); kept.clear(); up_count = 0
 	var table: Dictionary = load_table(track).get("materials", {}) if enabled else {}
 	active = not table.is_empty()
@@ -343,6 +360,8 @@ func apply_to(root: Node, track: String, variant: String = "") -> void:
 			if not mm in mats:
 				mats.append(mm); mm.set_shader_parameter("photo", photo)
 				if mm.has_meta("upscaled"): up_count += 1
+				if mm.has_meta("road") and tmat != null:
+					tmat.road_extra.append(mm); mm.set_shader_parameter("road_gloss", tmat.road_gloss)
 			mi.mesh.surface_set_material(s, mm)
 
 ## tracks/<track>/upscale/ (build_assets.py step "upscale": the game's textures x4 by glb material name, map.json):
@@ -388,11 +407,14 @@ func _build(tm: ShaderMaterial, e: Dictionary, shaders: Dictionary, light: Strin
 		defs += "#define LAYER_B\n"
 		if bool(b.get("triplanar", true)): defs += "#define TRI_B\n"
 	if road: defs += "#define ROAD\n"
+	var strip := tm.has_meta("road")           # a road strip of TrackMaterial: tagged for the road reflections
+	if strip: defs += "#define ROAD_TAG %.3f\n" % RoadReflections.ROAD_TAG
 	if not shaders.has(defs):
 		var sh := Shader.new(); sh.code = SHADER % [defs, light]
 		shaders[defs] = sh
 	var m := ShaderMaterial.new(); m.shader = shaders[defs]; m.resource_name = tm.resource_name
 	for p in ["albedo_tex", "albedo_col", "uv_scale", "uv_offset"]: m.set_shader_parameter(p, tm.get_shader_parameter(p))
+	if strip: m.set_meta("road", true)
 	m.set_shader_parameter("noise_tex", noise())
 	for lay: Array in [["a", a], ["b", b]]:
 		var d: Dictionary = lay[1]

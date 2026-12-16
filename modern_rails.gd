@@ -123,10 +123,14 @@ func _line(run: Array, road: TrackRoad, first_chunk: int) -> Array:
 ## test. A wire thinner than a pixel cannot be cut out: the smaller mip levels hold the mesh's mean coverage (about
 ## 0.28) everywhere, and any threshold makes that all or nothing. So from mip level LOD_DITHER on the threshold
 ## turns into a fixed 4 x 4 dither pattern of the screen: the fence lets through as much as it covers, a steady
-## veil without blending (it still writes depth and sorts like solid geometry).
+## veil without blending (it still writes depth and sorts like solid geometry). The cut itself is an alpha scissor
+## with alpha to coverage (PostFx: under MSAA the near wires' edges are smoothed; without MSAA it is the plain cut).
+## The far veil stays the screen dither also under MSAA. Tried 2026-12-16: coverage from the mip alpha instead (a
+## global uniform with the sample count, depth_prepass_alpha): an even veil without the dots, but of another
+## strength than the dither's and without depth; left out until someone calibrates it.
 const LINK_SHADER := """
 shader_type spatial;
-render_mode cull_disabled;
+render_mode cull_disabled%s;
 uniform sampler2D tex : source_color, filter_linear_mipmap_anisotropic, repeat_enable;
 uniform sampler2D nor : filter_linear_mipmap_anisotropic, repeat_enable;
 uniform vec2 lod_dither = vec2(1.2, 2.6);
@@ -139,7 +143,8 @@ void fragment() {
 	float lod = 0.5 * log2(max(max(dot(dx, dx), dot(dy, dy)), 1e-8));
 	ivec2 q = ivec2(FRAGCOORD.xy) & ivec2(3);
 	float dith = (BAYER[q.y * 4 + q.x] + 0.5) / 16.0;
-	if (c.a < mix(0.42, dith, smoothstep(lod_dither.x, lod_dither.y, lod))) discard;
+	ALPHA = c.a; ALPHA_SCISSOR_THRESHOLD = mix(0.42, dith, smoothstep(lod_dither.x, lod_dither.y, lod));
+	ALPHA_ANTIALIASING_EDGE = %.3f;             // added to the threshold (PostFx.ALPHA_EDGE)
 	ALBEDO = c.rgb * tint;
 	METALLIC = 0.7; ROUGHNESS = 0.42; SPECULAR = 0.6;
 	// the normal map without tangents: a frame from the screen derivatives of position and uv
@@ -230,7 +235,7 @@ func build_fence(line: Array, modern: ModernMaterial) -> ArrayMesh:
 		run += step
 	ModernProps.setup_materials(modern)
 	if _link == null:
-		var sh := Shader.new(); sh.code = LINK_SHADER
+		var sh := Shader.new(); sh.code = LINK_SHADER % [PostFx.A2C_RENDER_MODE, PostFx.ALPHA_EDGE]
 		_link = ShaderMaterial.new(); _link.shader = sh
 		_link.set_shader_parameter("tex", modern.texture(ModernMaterial.ASSET_DIR + "/chain_link/chain_link.png"))
 		_link.set_shader_parameter("nor", modern.texture(ModernMaterial.ASSET_DIR + "/chain_link/chain_link_nor.jpg"))

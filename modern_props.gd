@@ -30,13 +30,14 @@ const POST_SIDES := 10
 
 ## The far stand-in of a plant model: a picture of the model (square, `tex`) on a card that turns about the prop's own
 ## upright axis to face the view (in the shadow pass: the sun, so it casts the right shadow). Cut-out by alpha test
-## (no blending: it sorts and shadows like solid geometry). The smaller mip levels average the leaves' alpha down, so
+## (no blending: it sorts and shadows like solid geometry), with alpha to coverage on the cut as the game's sprites
+## (PostFx: smooth edges under MSAA, no effect without). The smaller mip levels average the leaves' alpha down, so
 ## a fixed threshold would thin the crown out with distance: the threshold drops with the mip level instead (0.5 at
 ## full size ... ALPHA_FAR), which keeps the covered area about the same.
 const ALPHA_FAR := 0.2
 const IMPOSTOR_SHADER := """
 shader_type spatial;
-render_mode cull_disabled, world_vertex_coords;
+render_mode cull_disabled, world_vertex_coords%s;
 uniform sampler2D tex : source_color, filter_linear_mipmap_anisotropic, repeat_disable;
 uniform float size = 10.0;
 uniform float alpha_far = 0.2;
@@ -57,6 +58,7 @@ void fragment() {
 	float lod = 0.5 * log2(max(max(dot(dx, dx), dot(dy, dy)), 1e-8));
 	ALBEDO = c.rgb;
 	ALPHA = c.a; ALPHA_SCISSOR_THRESHOLD = mix(0.5, alpha_far, clamp(lod / 4.0, 0.0, 1.0));
+	ALPHA_ANTIALIASING_EDGE = %.3f;             // added to the threshold (PostFx.ALPHA_EDGE)
 	ROUGHNESS = 0.7; SPECULAR = 0.2;
 	BACKLIGHT = vec3(0.2, 0.25, 0.09);          // as the model's leaves: light through the crown
 	NORMAL = normalize((VIEW_MATRIX * vec4(n_world, 0.0)).xyz);
@@ -107,6 +109,7 @@ func model_mesh(modern: ModernMaterial, name: String) -> Array:
 						bm.backlight_enabled = true; bm.backlight = Color(0.32, 0.4, 0.14)
 						if bm.roughness_texture == null: bm.roughness = 0.5
 					if bm.albedo_texture == null: bm.vertex_color_use_as_albedo = true
+					_a2c(bm)
 					var tints: Dictionary = info.get("tint", {})      # material name part -> rgb factor (darker leaves)
 					for k: String in tints:
 						if k in bm.resource_name: bm.albedo_color = Color(tints[k][0], tints[k][1], tints[k][2])
@@ -207,7 +210,7 @@ func impostor(name: String, box: AABB, info: Dictionary) -> ShaderMaterial:
 		var img := Image.load_from_file(ProjectSettings.globalize_path(path))
 		if img != null and not img.is_empty():
 			img.fix_alpha_edges(); img.generate_mipmaps()
-			var sh := Shader.new(); sh.code = IMPOSTOR_SHADER
+			var sh := Shader.new(); sh.code = IMPOSTOR_SHADER % [PostFx.A2C_RENDER_MODE, PostFx.ALPHA_EDGE]
 			m = ShaderMaterial.new(); m.shader = sh
 			m.set_shader_parameter("tex", ImageTexture.create_from_image(img))
 			m.set_shader_parameter("size", IMPOSTOR_K * maxf(box.size.x, maxf(box.size.z, box.end.y)))
@@ -314,7 +317,15 @@ static func _picture_mat(tex: Texture2D) -> StandardMaterial3D:
 	m.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA_SCISSOR; m.alpha_scissor_threshold = 0.5
 	m.cull_mode = BaseMaterial3D.CULL_DISABLED; m.roughness = 0.8; m.metallic_specular = 0.2
 	m.texture_filter = BaseMaterial3D.TEXTURE_FILTER_LINEAR_WITH_MIPMAPS_ANISOTROPIC
+	_a2c(m)
 	return m
+
+## Alpha to coverage on a cut-out material (leaves, fronds, banners), as main.gd _fix_alpha_materials gives the game's
+## sprites: under MSAA the cut's edge is smoothed, without MSAA nothing changes (the cut stays at its threshold).
+static func _a2c(m: BaseMaterial3D) -> void:
+	if m.transparency != BaseMaterial3D.TRANSPARENCY_ALPHA_SCISSOR: return
+	m.alpha_antialiasing_mode = BaseMaterial3D.ALPHA_ANTIALIASING_ALPHA_TO_COVERAGE_AND_TO_ONE
+	m.alpha_antialiasing_edge = PostFx.ALPHA_EDGE
 
 ## A tube from a to b (radii ra, rb). With `uv`: (u0, u1, v at a, v at b) of a picture, u running to and fro around.
 static func _tube(st: SurfaceTool, a: Vector3, b: Vector3, ra: float, rb: float, col: Color, sides := 10, uv := Vector4(0, 0, 0, 0)) -> void:

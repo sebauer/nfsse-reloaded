@@ -19,8 +19,9 @@ signal coat_sun_changed     ## CarMesh.sky (sun direction and colour of the coat
 ## Light. The game draws its textures unlit at full brightness; Reloaded keeps a sun with shadows but
 ## balances it so that a lit, level surface shows about the texture's own colour: sun energy × sin(elevation)
 ## + ambient ≈ 1 (Godot's directional light gives albedo × energy × N·L). Shadows keep the ambient part.
-## Neutral linear tonemapping (exposure 1): no filmic/AgX desaturation, and the sky (the game's horizon
-## picture) passes through unchanged, like the track. Fixed ambient colour instead of the sky, so that a
+## Neutral linear tonemapping (exposure 1) here: no filmic/AgX desaturation, and the sky (the game's horizon
+## picture) passes through unchanged, like the track. That is the Look "Classic"; PostFx.apply_look sets the default
+## "Modern" (AgX, exposure, base grade, vignette) on top, docs/LIGHTING.md 1.11.7. Fixed ambient colour instead of the sky, so that a
 ## horizon picture (a sunset, for example) does not tint the track model.
 ## Default sun direction (rotation of the DirectionalLight3D in degrees: x = -elevation, y = yaw = -heading of the
 ## sun, heading as the horizon picture: image x / width × span_deg). A LIGHT_SCENE entry can set its own "sun_rot".
@@ -53,6 +54,14 @@ const AMBIENT_ENERGY := 0.4
 ## Auto. Set on the night / dusk / stormy tracks TR3, TR4, TR7 and on every T variant (evening / overcast); elsewhere
 ## they come on in tunnels only (CarLights.auto_step: after HEAD_AUTO_ON_S on tunnel nodes). A variant entry inherits
 ## the track's (light_scene).
+## "glare" (Reloaded, post_fx.gd / sun_glare.gd, default 0.0 in a "dark" scene, else 1.0): × the sun glare when looking
+## towards the sun. The evening preset 1 (a low warm sun or glow painted in the picture), the overcast preset 0 (no
+## clear sun), TR1 / TR2 T 0.6 (a whole sun disc through the clouds); the night standards TR3, TR4, TR7 none.
+## "glare_row" (Reloaded, default none): the image row of the sun (or its glow's centre) painted in the horizon
+## picture shown; the glare then sits at that row's elevation in the current view (the painted sun's angle follows the
+## view's fov, main.gd _set_horizon_scale) instead of the light's elevation, as long as the sun sliders are at the
+## scene's values (docs/LIGHTING.md 1.11.9). Set where the light's elevation is clearly off the painted sun: TR5
+## (disc at 24°, light 35°), CL3 T (disc at 3.6°, light 6°), the clamped glows AL2 / AL22 / CY1 / CY2 T.
 ## "tunnel_ambient" (Reloaded, default TUNNEL_AMBIENT_MIN): the ambient factor at full tunnel darkness (see the
 ## "Tunnels" notes below), CY2 0.5.
 ## "head" (Reloaded, car_lights.gd, default 1.0): × the headlight beams and lens glow in this scene (with "Headlight
@@ -94,7 +103,10 @@ const CL1_T_FOG_ZONES := [
 ## The painted sea and sky in the mist too: day 0.59 (zone 0.0012 over the haze 0.0006), T 0.85 (the max).
 const CL1_HORIZON_FOG := {"dist": 1500.0, "max": 0.85, "fall": 15.0}
 const LIGHT_SCENE := {
-	"AL1": {"haze": 0.0}, "AL3": {"haze": 0.0},
+	"AL1": {"haze": 0.0},
+	# colour grade (PostFx, docs/LIGHTING.md 1.11.4; first, subtle guesses for the author to tune): AL3 (snow) a little
+	# cooler and less saturated, a faint blue lift in the shadows; its T (sunset) neutral
+	"AL3": {"haze": 0.0, "grade": {"saturation": 0.95, "contrast": 1.04, "gain": Color(0.95, 0.98, 1.0), "lift": Color(0.0, 0.004, 0.012)}},
 	# AL2 / AL22 zone fog (docs/LIGHTING.md 3.5 "AL2 / AL22 zone fog"): no haze elsewhere (dark forest skyline), mist
 	# over the lake (AL22 = the same road and scenery)
 	"AL2": {"haze": 0.0, "fog_zones": AL2_FOG_ZONES, "horizon_fog": AL2_HORIZON_FOG},
@@ -102,7 +114,10 @@ const LIGHT_SCENE := {
 	"CY1": {"haze": 0.0}, "TR2": {"haze": 0.0},
 	# CL1 zone fog (docs/LIGHTING.md 3.5 "CL1 zone fog"): sea mist over the promenade (fence / wall on the left, sea
 	# on the right, 237-562); T has its own, denser list
-	"CL1": {"fog_zones": CL1_FOG_ZONES, "horizon_fog": CL1_HORIZON_FOG},
+	# colour grade (PostFx, docs/LIGHTING.md 1.11.4; first guess): warm coastal sun, a little more saturated, warm
+	# shadows; T inherits it
+	"CL1": {"fog_zones": CL1_FOG_ZONES, "horizon_fog": CL1_HORIZON_FOG,
+		"grade": {"saturation": 1.08, "contrast": 1.03, "gain": Color(1.0, 0.975, 0.93), "lift": Color(0.012, 0.006, 0.0)}},
 	# CL3 zone fog (docs/LIGHTING.md 3.5 "CL3 zone fog"): sea mist on the coast from the end of the long descent
 	# (in over 1000-1075) to the end, denser around the lighthouse (stone wall 1300-1449, lighthouse at 1382)
 	"CL3": {"fog_zones": [
@@ -143,8 +158,8 @@ const LIGHT_SCENE := {
 		"zone_light": {"from": 860, "to": 928, "fade_in": 90, "fade_out": 22, "light": 0.8},
 		# the painted horizon in the mist too (horizon_fog_amount); T and R inherit it
 		"horizon_fog": {"dist": 350.0, "max": 0.6, "fall": 15.0}},
-	"TR5": {"sun_rot": Vector3(-35, 0, 0)},  # the sun disc at x = 0 (mirrored: whole at heading 0, drawn at 22°); 35° = compromise between the drawn sun and brightness
-	"TR4": {"ambient": 0.6, "sun": 1.0, "haze": 0.0025, "haze_color": Color(0.11, 0.12, 0.15), "dark": true, "cockpit": 0.3},   # light guess, untuned; night city haze
+	"TR5": {"sun_rot": Vector3(-35, 0, 0), "glare_row": 34},  # the sun disc at x = 0 (mirrored: whole at heading 0, drawn at 22°); 35° = compromise between the drawn sun and brightness
+	"TR4": {"ambient": 0.6, "sun": 1.0, "haze": 0.0025, "haze_color": Color(0.11, 0.12, 0.15), "dark": true, "cockpit": 0.3, "road_gloss": 0.25},   # light guess, untuned; night city haze; road gloss: the owner found 0.5+ wet-looking
 	"TR7": {"dark": true, "cockpit": 0.65},
 	# T variants (docs/LIGHTING.md "Variants"): sun_rot from the brightest / warmest spot of the variant's horizon
 	# picture (heading = its x, elevation = its height above the skyline, clamped to 6 ... 20°), sun_color from that
@@ -154,14 +169,15 @@ const LIGHT_SCENE := {
 	# CL2: the centre of the glow at the sea line (x 90 ... 210), not its left end (was 27°).
 	"AL1/T": {"preset": "evening", "dark": true, "head": 0.5, "sun_rot": Vector3(-20, -169, 0), "sun_color": Color(1.0, 0.97, 0.77)},
 	"AL2/T": {"preset": "evening", "dark": true, "head": 0.5, "sun_rot": Vector3(-20, -93, 0), "sun_color": Color(1.0, 0.98, 0.6),
-		"fog_zones": AL2_T_FOG_ZONES},
+		"fog_zones": AL2_T_FOG_ZONES, "glare_row": 22},
 	"AL22/T": {"preset": "evening", "dark": true, "head": 0.5, "sun_rot": Vector3(-20, -93, 0), "sun_color": Color(1.0, 0.98, 0.6),
-		"fog_zones": AL2_T_FOG_ZONES},
-	"AL3/T": {"preset": "evening", "dark": true, "head": 0.5, "sun_rot": Vector3(-13, -100, 0), "sun_color": Color(1.0, 0.67, 0.48)},
+		"fog_zones": AL2_T_FOG_ZONES, "glare_row": 22},
+	"AL3/T": {"preset": "evening", "dark": true, "head": 0.5, "sun_rot": Vector3(-13, -100, 0), "sun_color": Color(1.0, 0.67, 0.48),
+		"grade": {}},   # neutral: AL3's cool grade fought the sunset
 	"CL1/T": {"preset": "evening", "dark": true, "head": 0.5, "sun_rot": Vector3(-18, -65, 0), "sun_color": Color(1.0, 0.99, 0.6),
 		"haze_color": Color(0.62, 0.42, 0.38), "fog_zones": CL1_T_FOG_ZONES},
 	"CL2/T": {"preset": "evening", "dark": true, "head": 0.5, "sun_rot": Vector3(-6, -44, 0), "haze_color": Color(0.6, 0.48, 0.38)},
-	"CL3/T": {"preset": "evening", "dark": true, "head": 0.5, "sun_rot": Vector3(-6, 0, 0), "haze_color": Color(0.55, 0.4, 0.28),
+	"CL3/T": {"preset": "evening", "dark": true, "head": 0.5, "sun_rot": Vector3(-6, 0, 0), "haze_color": Color(0.55, 0.4, 0.28), "glare_row": 55,
 		"fog_zones": [   # CL3's zones, denser in the evening
 			{"from": 428, "to": 635, "haze": 0.0055, "fade_in": 60, "fade_out": 50, "color": Color(0.25, 0.18, 0.13)},
 			{"from": 1075, "to": 1839, "haze": 0.0056, "fade_in": 75},
@@ -169,8 +185,8 @@ const LIGHT_SCENE := {
 		],
 		"zone_light": {"from": 430, "to": 610, "fade_in": 40, "fade_out": 20, "light": 0.85},   # the evening is dark already
 		"lighthouse": {"energy": 0.85, "spot_energy": 40.0, "flash": 4.0}},   # clear in the evening (replaces CL3's)
-	"CY1/T": {"preset": "evening", "dark": true, "head": 0.5, "sun_rot": Vector3(-20, -153, 0), "sun_color": Color(1.0, 0.99, 0.73)},
-	"CY2/T": {"preset": "evening", "dark": true, "head": 0.5, "sun_rot": Vector3(-20, -179, 0), "haze_color": Color(0.42, 0.36, 0.34)},
+	"CY1/T": {"preset": "evening", "dark": true, "head": 0.5, "sun_rot": Vector3(-20, -153, 0), "sun_color": Color(1.0, 0.99, 0.73), "glare_row": 17},
+	"CY2/T": {"preset": "evening", "dark": true, "head": 0.5, "sun_rot": Vector3(-20, -179, 0), "haze_color": Color(0.42, 0.36, 0.34), "glare_row": 21},
 	"CY3/T": {"preset": "evening", "dark": true, "head": 0.5, "sun_rot": Vector3(-20, -3, 0)},
 	# TR6: mirrored since 2026-12-05 (HORIZON_MIRROR); the glow lies mid-picture (x 123 ... 514, brightest around
 	# x 448), so the first half is unchanged and the mirrored second half shows it at 234° instead of 306°: 126° kept.
@@ -180,8 +196,9 @@ const LIGHT_SCENE := {
 	# ambient and contrast than the preset at the same level-ground L (12°: 0.751 vs the preset's 0.747); shadowed
 	# ground 22 % darker instead of 7 % (since the low-sun floor SHADOW_MIN_DEFAULT: 41 %, same L).
 	"TR1/T": {"preset": "overcast", "dark": true, "head": 0.5, "sun_rot": Vector3(-12, 0, 0), "haze_color": Color(0.45, 0.38, 0.32),
-		"ambient": 1.42, "sun": 1.1, "contrast": -0.1},
-	"TR2/T": {"preset": "overcast", "dark": true, "head": 0.5, "sun_rot": Vector3(-12, 0, 0), "ambient": 1.42, "sun": 1.1, "contrast": -0.1},
+		"ambient": 1.42, "sun": 1.1, "contrast": -0.1, "glare": 0.6},
+	"TR2/T": {"preset": "overcast", "dark": true, "head": 0.5, "sun_rot": Vector3(-12, 0, 0), "ambient": 1.42, "sun": 1.1, "contrast": -0.1,
+		"glare": 0.6},
 	# TR3 T: haze in the dark grey of the painted treeline at the skyline (measured in the picture as shown, 0.20 ... 0.22),
 	# not the auto sample (0.42): with the valley's 0.010 the grey-fogged far hills stood lighter in front of it (2026-12-10).
 	# Sun and ambient tinted after the picture's mauve clouds (mean of the sky rows 0-95, normalised (1.0, 0.896, 0.95)),
@@ -204,12 +221,13 @@ const LIGHT_SCENE := {
 ## the sky shader draws no sun disc), shadows flattened.
 const LIGHT_PRESETS := {
 	"evening": {"ambient": 1.2, "sun": 1.6, "brightness": 0.9, "sun_color": Color(1.0, 0.8, 0.6),
-		"ambient_color": Color(1.0, 0.87, 0.76)},
+		"ambient_color": Color(1.0, 0.87, 0.76), "glare": 1.0},
 	"overcast": {"ambient": 1.7, "sun": 0.4, "contrast": -0.3, "sun_color": Color(0.9, 0.92, 0.95),
-		"ambient_color": Color(0.93, 0.95, 1.0)},
+		"ambient_color": Color(0.93, 0.95, 1.0), "glare": 0.0},
 }
 const AMBIENT_K_MAX := 1.5
-## Bloom (Reloaded, docs/LIGHTING.md "Bloom"): Godot's Environment glow, before the linear tonemapper. Only pixels
+## Bloom (Reloaded, docs/LIGHTING.md "Bloom"): Godot's Environment glow, before the tonemapper (it sees the picture ×
+## the tonemap exposure; the Look "Modern" sets the threshold to GLOW_HDR_THRESHOLD × its exposure, PostFx.apply_look). Only pixels
 ## brighter than GLOW_HDR_THRESHOLD feed the glow (Godot: × smoothstep(threshold, threshold + GLOW_HDR_SCALE, max(r, g, b))),
 ## so the sky (≤ 1, unlit picture), sunlit asphalt and white paint (L ≈ 1, steep sun-facing faces ≈ 1.2) stay out and
 ## only the HDR emissive lights (strength > 1: TR4 tubes and neon, flashers, TR7 foundry, tunnel lamps) and the car's
@@ -476,7 +494,7 @@ func build(e: Environment) -> void:
 	sun.shadow_blur = SUN_SHADOW_BLUR; sun.directional_shadow_blend_splits = true
 	sun.shadow_caster_mask = 0xFFFFF & ~CarLights.HEAD_SHADOW_LAYER   # the lamp-facing prop copies cast into the headlights only
 	add_child(sun); set_soft_shadows(true, SUN_SOFT_DEFAULT_K, SUN_SOFT_ANGLE_DEG); set_shadow_distance(SUN_SHADOW_MAX_DISTANCE)
-	car_sun()      # the sun of the car coat's glint (car_mesh.gd COAT_SUN_GLINT)
+	car_sun()      # the sun of the car coat's glint (car_mesh.gd COAT_SUN_RADIANCE)
 
 ## A track (or the test ground, "") and texture variant were selected: the sun sliders go back to the scene's values
 ## (or --sunelev / --sunheading) and the sun to the scene's direction, before main.gd loads the props (their sun-facing
@@ -675,11 +693,13 @@ static func zone_haze(zones: Array, base: float, base_col: Color, s: float, coun
 		if zone.has("color"): col = col.lerp(zone["color"], w)
 	return [dens, col]
 
-## The sun of the car's clear coat glint (CarMesh.sky, COAT_SUN_GLINT in car_mesh.gd).
+## The sun of the car's clear coat glint (CarMesh.sky, COAT_SUN_RADIANCE in car_mesh.gd) and the scene's "dark"
+## flag (sky.dark: the coat's lamp cap, CarMesh.coat_gain).
 func car_sun() -> void:
 	CarMesh.sky = {}
 	CarMesh.sky.sun_dir = sun.global_transform.basis.z.normalized()
 	var sc := sun.light_color * sun.light_energy; CarMesh.sky.sun_col = Vector3(sc.r, sc.g, sc.b)
+	CarMesh.sky.dark = dark     # the coat's lamp cap (CarMesh.coat_gain)
 	coat_sun_changed.emit()
 
 ## The LIGHT_SCENE entry of track `track` in texture variant `v` ("" = standard, "T", "R"): the track's entry, then

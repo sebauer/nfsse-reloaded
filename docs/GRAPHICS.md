@@ -11,7 +11,8 @@ This section and the light sections below keep the research and the reasoning.
 The game draws its textures unlit. NFSSE Reloaded keeps a sun with shadows, balanced so that a lit, level
 surface shows about the texture's own colour (sun 0.8 at 50° elevation + neutral white ambient 0.4), with a
 linear tonemapper at exposure 1: no filmic or AgX desaturation, and the horizon picture passes through
-unchanged like the track. Shadows keep the ambient part (40 %). The sun's shadow uses small biases (0.02 m,
+unchanged like the track (since 2026-12-16 the Look "Classic"; the default "Modern" puts an AgX film curve, a base
+grade and a vignette on top, calibrated so a lit level surface keeps its brightness: LIGHTING.md 1.11.7). Shadows keep the ambient part (40 %). The sun's shadow uses small biases (0.02 m,
 normal bias 0.5) with sharp near splits, so the car's shadow meets the tyres (Godot's defaults 0.1 / 2.0 over
 100 m left a visible gap). Values at the top of `scene_light.gd`.
 
@@ -637,7 +638,7 @@ them (thin lines of light along the car's sides on TR4).
 
 Reloaded only, both on by default; every knob and the per-track values: [LIGHTING.md](LIGHTING.md) "Bloom" / "Haze".
 
-- Bloom = Godot's Environment glow before the linear tonemapper (`scene_light.gd` `GLOW_*`, `apply_post`). Threshold 1.3
+- Bloom = Godot's Environment glow before the tonemapper (`scene_light.gd` `GLOW_*`, `apply_post`). Threshold 1.3
   (scale 2): the sky picture is unlit (≤ 1), a level sunlit surface is L ≈ 1 and a steep sun-facing face ≈ 1.2, so day
   scenes do not bloom; only the HDR emissive lights (strength 1.5 ... 6) and the car's sun glint do. Additive blend,
   levels 2 ... 6 (weights 0.3 / 1 / 0.8 / 0.6 / 0.3; until 2026-12-05 0.3 / 1 / 0.6 / 0.4 on 2 ... 5), intensity 0.8,
@@ -668,6 +669,16 @@ Reloaded only, both on by default; every knob and the per-track values: [LIGHTIN
   haze is a few per cent at most (TR3: 4 % at 10 m), so the reflections look about the same either way.
 - Not done: volumetric fog (would show the lamp cones; costly), height fog, a sun-scatter tint. FPS not measured.
 
+### Anti-aliasing, ambient occlusion, eye adaptation, colour grade, speed blur, motion blur
+
+Reloaded only (post_fx.gd, 2026-12-15): MSAA 4x with alpha to coverage on the track's cut-out surfaces, subtle SSAO,
+an exposure curve driven by the depth into long tunnels (a short glare driving out, settled always at exposure 1, so
+the painted tunnels and sky keep their look; chosen over Godot's luminance-based auto exposure for that reason) and a
+per-track colour grade, a subtle speed blur (our own radial blur towards the view's centre, growing with the speed;
+speed_blur.gd) and a per-pixel motion blur (sphynx-owner's "Godot Motion Blur" addon, MIT, in addons/; off by
+default since the speed blur); both CompositorEffects on the main camera. Why each was built this way, what was tried and rejected (SMAA, SSIL, alpha to coverage on
+the props), the measured cost and every knob: [LIGHTING.md](LIGHTING.md) 1.11 and 2.8.
+
 ## Modern look (experimental)
 
 Reloaded only, a prototype (2026-12-15), default off: `--modern` or the game panel's "Modern look (experimental, CL1)"
@@ -676,6 +687,41 @@ and shaders get a track of 1996 towards a current look, without anybody painting
 With the switch off nothing of it touches the scene (`ModernMaterial.apply_to` / `apply_sky` return at once).
 Code: `modern_material.gd`; tables: `modern/sets.json`, `modern/<T>.json`; files: `assets/modern/` (CC0, listed in
 [ASSETS.md](../ASSETS.md) "Third-party CC0 assets").
+
+Not to be mixed up with the panel's "Look: Classic / Modern" (`--look`, the film curve and base grade of
+post_fx.gd, LIGHTING.md 1.11.7): that one is the picture's tone and applies with and without this switch.
+
+With the post effects (merged 2026-12-16; LIGHTING.md 1.11): the modern look is drawn through the same post chain
+as the game's textures (MSAA 4x, SSAO, the Look's film curve, grade, speed blur, sun glare). What was fitted:
+
+- **Road gloss.** The reflections of cars, lamps and tunnel lights on the road are postfx's screen-space road
+  reflections also on the modern asphalt: the modern material of a road strip (`TrackSurfaces.road_strips`, the
+  track material's meta "road") writes the same roughness tag (`RoadReflections.ROAD_TAG`) into the normal-roughness
+  buffer; the reflection there follows the asphalt's normal map (slightly broken up). The sheen of the sun and the
+  pool lights is the modern shader's own highlight (`SPEC_CODE`, per pixel from the set's roughness and normal map),
+  not `TrackMaterial.ROAD_SPECULAR` (one roughness, the strip's flat normal): never both, so no double highlight. On
+  road strips the panel's "Road gloss" scales it (`road_gloss`; 1 = `SUN_SPEC` as before, 0 = matte), without the
+  track's base factor (`SUN_SPEC` is the calibration here). The shoulders and the terrain are not road strips: their
+  highlight is always × 1 and they get no reflections, as with the game's textures.
+- **Alpha to coverage** on every cut-out of the look, as on the game's sprites (`PostFx.A2C_RENDER_MODE`,
+  `ALPHA_EDGE` 0): the leaf and frond materials of the plant models, the impostor cards, banners and notice boards
+  (`ModernProps._a2c`, `IMPOSTOR_SHADER`), the chain-link mesh (`LINK_SHADER`, its `discard` became an alpha scissor
+  with the same threshold). Under MSAA the cut's edge is smoothed; with MSAA off the cut is the same as before
+  (the thresholds did not change). The grass blades, rails, signs, lamps and rocks are geometry: MSAA alone.
+- **Unchanged on purpose:** the impostor cards' threshold falling with the mip level and the plants' near / far
+  switch (MSAA does not make thousands of sub-pixel leaf triangles stable), the grass thinning with distance, and
+  the fence's far dither (tried: coverage from the mip alpha under MSAA, an even veil without the dots, but of
+  another strength than the dither and without depth; not calibrated, left out).
+- **Diffuse light:** `TRACK_LIGHT` takes roughness 1 in its Burley term since the road gloss (ROUGHNESS is the tag
+  on a road strip), so the modern surfaces' diffuse light is now exactly the game textures'; the set's roughness
+  reaches the highlight through the varying `m_rough`.
+- **Ambient occlusion:** the sets' AO maps (`AO`, `AO_LIGHT_AFFECT` 0.35) and the SSAO combine (Godot takes the
+  darker of the two).
+- Measured with all of it (1600 x 900, RX 9070 XT, 840 frames from segment 240 / 985 at 150 km/h, `--print-fps`,
+  default post settings): 257 / 382 FPS without `--modern`, 220 / 312 with it (with `--nomsaa`: 207 / 314).
+- Open: the sun glare stands at the scene light's direction (or the painted sun's row of the horizon picture),
+  the HDRI's sun only shares the heading; the car's clear coat still mirrors the horizon picture, not the HDRI; the
+  HDRI is graded by the Look like the horizon picture (its roll-off below 1 was tuned for the linear tonemapper).
 
 What it does:
 
@@ -735,7 +781,7 @@ What it does:
   The haze takes the HDRI's colour at its horizon; the fog zones' horizon fog works on it (same uniforms).
 - **Light.** The shader shares its `light()` with the game textures' shader (`TrackMaterial.TRACK_LIGHT`: the
   headlight term, Burley diffuse for the sun and the pool lights) and fills its slot with a GGX highlight for the sun
-  and the pool lights. The normal is the vertex normal turned to the
+  and the pool lights (on road strips × the panel's "Road gloss", see above). The normal is the vertex normal turned to the
   viewer, as there (right in the car's scenery probe too), bent by the normal maps without tangents. `SPECULAR` is
   a little above 0 here (`SKY_REFLECT`), so the ground mirrors a hint of the sky at flat angles.
 
@@ -759,10 +805,10 @@ What it does:
     alpha map the glTF leaves out. Without it every leaf card was drawn as an opaque rectangle, black around the
     leaf: black bushes, crumbly speckled crowns. `reduce` now merges the alpha map into the colour map (RGBA PNG,
     leaf colour spread under the transparent texels so the mip levels do not mix black in) and the leaves are
-    alpha-tested (cutoff 0.33). Alpha test, not alpha hash: without temporal anti-aliasing a hash shows as
-    standing noise; not blending: the leaves must write depth and cast shadows.
-  - No anti-aliasing on this branch, so far plants must not be geometry: thousands of leaf triangles smaller than
-    a pixel flicker and dissolve. Within "near" (bush 100 m, tree 150 m, palm 170 m) the model is drawn; beyond it
+    alpha-tested (cutoff 0.33), with alpha to coverage on the cut under MSAA. Alpha test, not alpha hash: without
+    temporal anti-aliasing a hash shows as standing noise; not blending: the leaves must write depth and cast shadows.
+  - Far plants must not be geometry (built without anti-aliasing; MSAA 4x does not change it): thousands of leaf
+    triangles smaller than a pixel flicker and dissolve. Within "near" (bush 100 m, tree 150 m, palm 170 m) the model is drawn; beyond it
     a card with a picture of the model itself (`IMPOSTOR_SHADER`; pictures baked by `tools/bake_impostors.gd`, 512
     px, beside the model), which the texture filter smooths. The card turns about the prop's own upright axis to
     face the view (in the shadow pass the sun, so its shadow is right too) and is cut out by alpha test whose
@@ -866,11 +912,11 @@ What it does:
     quarter). Patches are planted per track chunk only around the camera (`AROUND` 4 chunks = 96 m each way; at
     load all at once; while driving one new chunk per frame, far ones freed). Nothing is planted for the whole
     track.
-  - Without anti-aliasing: blades are 3.5 cm wide at the root (wide for grass) and taper only near the tip; from
+  - Built without anti-aliasing (MSAA now smooths the blade edges; the thinning stays): blades are 3.5 cm wide at the root (wide for grass) and taper only near the tip; from
     10 to 70 m ever fewer blades are drawn (down to 12 %, chosen by each blade's own random number, so nothing
     pops) and those are wider; beyond that they shrink away. What remains: blade edges are stair-stepped up close,
     and in the middle distance (roughly 15 ... 50 m) the field still crawls a little when the camera moves, as
-    every thin geometry does without MSAA or TAA.
+    every thin geometry does without MSAA or TAA (with MSAA 4x: less, not gone).
   - Knobs: panel "Grass density" 0 ... 2 (`--grass=<k>`, default 1, 0 = none; for weaker graphics cards) x
     `DENSITY` 2.2 patches / m² x `BLADES` 26; `PATCH_R` 0.55 m, `REACH` 95 m, `SPARSE` (12 m, 50 m, 0.25),
     `ROAD_CLEAR` 0.6 m, `MIN_UP` 0.55, `AROUND` 4 chunks, `RANGE` 82 m (the blades are gone there; the terrain's
@@ -949,7 +995,7 @@ scene), so grip, skid marks, dust and sound are the same either way; `verify/mod
 | `NORMAL_K` | | 1.6 | × the normal maps |
 | `MACRO_K` | | 0.14 | photo side: brightness variation over some 10 m |
 | `SKY_REFLECT` | | 0.08 | `SPECULAR`: sky mirrored by the ground; 0 = none (as the game textures); 0.3 looked pale |
-| `SUN_SPEC` | | 0.5 | × the highlight of the sun and the pool lights |
+| `SUN_SPEC` | | 0.5 | × the highlight of the sun and the pool lights (road strips: × the panel's "Road gloss") |
 | `PAINT_ROUGHNESS` | | 0.55 | roughness of the painted lines |
 | `SKY_EXPOSURE`, track "sky" `exposure` | | 1.0 | × the HDRI |
 | `SKY_KNEE` | | 0.7 | where the HDRI's roll-off towards 1 starts |
@@ -967,8 +1013,8 @@ Known limits of the prototype: the terrain is still the game's coarse, flat-shad
 hard polygon edges; the kept painted bushes at the edge and the remaining sprites (buildings, boards) stand out against the new
 ground; the plants do not move in the wind; the sea has no waves breaking and no depth (a level plane);
 the texture variants T / R keep the day HDRI and the same sets (only tint and mask follow the variant's textures);
-ambient and sun colour are the scene's, not the HDRI's; the mirror shows the same materials, untested; no FPS
-measurement (two-layer triplanar materials read up to 20 textures per pixel).
+ambient and sun colour are the scene's, not the HDRI's; the mirror shows the same materials, untested (it has no
+road reflections, as without the look); two-layer triplanar materials read up to 20 textures per pixel.
 
 ## Car model
 
@@ -1118,19 +1164,31 @@ sun shadows of the track and of the car itself, ambient, tunnel light) and gives
 - Per class (`MAT_PARAMS`): paint = a smooth base (roughness 0) whose reflection is the clear coat (strength 1;
   details below); glass = smooth, Fresnel reflection; trim and rubber = matt; chrome = metallic (reflection tinted
   by the texture); light = smooth plastic. Tyres: rubber matt, the rim's light grey texels a little metallic.
-- Clear coat (paint): not Godot's CLEARCOAT (it reflects only the sky cubemap, is replaced inside the "Reflect
-  scenery" probe by the probe's result, Godot 4.5 `scene_forward_clustered.glsl`, and cannot be made weaker than
-  1 × the LDR sky). The coat rides on the paint's own specular path, which Godot feeds with the probe (the scenery:
-  trees, signs, rock walls, tunnel walls, and the sky behind them) or, with "Reflect scenery" off, with the sky's
-  radiance cubemap. Godot's reflectance there is f0 + (f90 − f0) × the environment BRDF's Fresnel part with
-  f90 = clamp(50 f0); the shader sets f0 = `COAT_SKY_GAIN` (0.35) × coat × reflection strength / 50 (SPECULAR =
-  √(f0 / 0.16)), so the reflection goes from 0.7 % head-on to 35 % at grazing angles; its sharpness is the paint's
-  roughness ("Paint roughness", default 0). The base colour × (1 − that reflectance). Gain below 1 because the
-  scene is balanced so that a sunlit white surface is 1.0 and the LDR sky picture is just as bright; the real sky is
-  several times darker, and at 1 × the paint looked like chrome (orange / silver-grey on TR1 / TR6 / TR3,
-  2026-12-04). Plus a sun glint (emission): a gaussian lobe of `COAT_SUN_SIZE` (0.06 rad) around the sun's mirror
-  direction, peak `COAT_SUN_GLINT` (3) × the sun's colour and energy, Fresnel-weighted, faded out on faces turned
-  from the sun; not shadowed (emission has no shadow map), so under a tree or bridge it stays. With the probe off
+- Clear coat (paint; rebuilt 2026-12-16 after the model of modern racing games): base coat = the paint colour
+  (diffuse) with metallic flakes, on top a clear coat = a dielectric with Schlick Fresnel, F0 `COAT_F0` 0.04: 4 %
+  head-on, a near mirror at grazing angles, sharp ("Paint roughness", default 0). Not Godot's CLEARCOAT (it reflects
+  only the sky cubemap, is replaced inside the "Reflect scenery" probe by the probe's result, Godot 4.5
+  `scene_forward_clustered.glsl`, and has no strength of its own). The coat rides on the paint's own specular path,
+  which Godot feeds with the probe (the scenery: trees, signs, rock walls, tunnel walls, and the sky behind them)
+  or, with "Reflect scenery" off, with the sky's radiance cubemap. Godot's reflectance there is f0 + (f90 − f0) ×
+  the environment BRDF's Fresnel part with f90 = clamp(50 f0); the shader sets f0 = 0.04 × "Coat reflection" ×
+  coat × reflection strength (SPECULAR = √(f0 / 0.16)): at 1 exactly Schlick 0.04 ... 1; the default 1.25 (F0 0.05),
+  "Sky in coat" (the horizon picture added above the horizon line) and "Coat limit" (a soft knee on bright sky and
+  scenery) are art-directed, see docs/LIGHTING.md 1.4.
+  The base colour × (1 − that reflectance). Until 2026-12-16 the coat was damped (f0 0.007, f90 0.35, `COAT_SKY_GAIN` 0.35 / 50) because a
+  sunlit white surface and the LDR sky picture are both about 1.0; that strength (0.175 in the new units,
+  `COAT_LAMP_GAIN`) is kept where the probe may mirror lamps: in tunnels (by the tunnel amount) and in "dark"
+  scenes (TR3, TR4, TR7, every T variant), so the lamps in the paint do not get brighter (docs/LIGHTING.md 1.4).
+  Plus a sun glint (emission): the sun's image in the same coat, a gaussian lobe of `COAT_SUN_SIZE` (0.06 rad,
+  wider and dimmer with "Paint roughness") around the sun's mirror direction, radiance `COAT_SUN_RADIANCE` (100) ×
+  the sun's colour and energy × the coat's Schlick Fresnel at v·h (4 head-on, up to 100 at grazing angles: it
+  blooms), × "Sun glint"; faded out on faces turned from the sun; not shadowed (emission has no shadow map), so
+  under a tree or bridge it stays. Metallic flakes (`FLAKES_DEFAULT` 0.3): a wide sun lobe (`FLAKE_SIZE` 0.35 rad)
+  in the paint's colour under the coat; up close, where a `FLAKE_CELL` (4 mm) cell of the model covers more than
+  about a pixel, single flakes (random normal per cell, tilt `FLAKE_TILT`) sparkle. Probe resolution: Godot renders
+  a probe in `UPDATE_ALWAYS` only with a reflection atlas of 256 px (a larger atlas prints "ReflectionProbes set to
+  UPDATE_ALWAYS must have an atlas size of 256"), so the probe stays at Godot's default 256; the sharpness of the
+  reflection is limited by the model's smoothed normals more than by the probe. With the probe off
   the coat reflects the cubemap's colour below the horizon picture (its bottom colour, the sea on the coast
   tracks) at grazing angles on the lower sides; the probe shows the real ground.
 - Reflections: the horizon panorama is a sky shader, and Godot renders the sky into its radiance cubemap, so paint,
@@ -1168,8 +1226,10 @@ sun shadows of the track and of the car itself, ambient, tunnel light) and gives
 - Game panel: "Car materials" (default on; off = the old unlit shaders, pixel-identical to before: checked with
   screenshots on CL1, AL1, CL3, both cars, chase near and far; again after the clear coat change on CL1), "Reflect
   scenery", "Reflections × k" slider (0 ... 2, scales specular, the clear coat, metallic and the sun glint),
-  "Coat" (0 ... 1, the paint's clear coat strength) and "Paint roughness" (0 ... 1, the sharpness of the paint's
-  reflection). Command line: `--nocarmat`, `--noscenery`, `--reflect=<k>`, `--coat=<k>`, `--roughness=<k>`, `--matview`
+  "Coat" (0 ... 1, the paint's clear coat strength), "Paint roughness" (0 ... 1, the sharpness of the paint's
+  reflection), "Coat reflection", "Sky in coat", "Coat limit", "Sun glint", "Metallic flakes" and "Lamp reflections" (docs/LIGHTING.md
+  table 2.4). Command line: `--nocarmat`, `--noscenery`, `--reflect=<k>`, `--coat=<k>`, `--roughness=<k>`, `--coatsky=<k>`, `--skyboost=<k>`,
+  `--coatknee=<k>`, `--sunglint=<k>`, `--flakes=<k>`, `--lampreflect=<k>`, `--matview`
   (the classes in flat colours: paint blue, glass cyan, trim orange, chrome white, rubber brown, light magenta).
 - Cost (M4 Pro, 1600×900, chase view, `--print-fps` = mean over frames 61 ... 900 of a `--shot` run, vsync off):
   car materials about +0.05 ... 0.1 ms (CL1 5.0 -> 5.1 ms, AL1 4.58 -> 4.63 ms), "Reflect scenery" about +0.5 ms
@@ -1202,14 +1262,15 @@ lamps, fire barrels, neon, the foundry: all pool lights) reflects through one me
   GGX D with α = max(roughness², `LIGHT_MIN_ALPHA` 0.02) towards it × the normalisation (α / α')², α' = clamp(α +
   radius / (2 distance)); Smith-Schlick visibility; Schlick Fresnel on v·h; × N·L × the sphere's irradiance
   π r² / d²; capped per light at F × radiance (a reflection is never brighter than the lamp's mirror image). Summed,
-  × the reflection strength ("Reflections × k"), added as emission. The smooth coat shows each lamp as a small soft
+  × "Lamp reflections" (`LAMP_REFLECT` 0.8, on its own, not × "Reflections × k"; until 2026-12-16: × the
+  reflection strength, i.e. 1), added as emission. The smooth coat shows each lamp as a small soft
   disc (the α floor gives it a little glare), glass and chrome likewise, rough trim / rubber only a faint sheen.
 - Values (`TrackLights.CLASSES`): `tunnel_ceiling` size 0.6 m, radiance 8; `tunnel_wall` 0.5 / 8; `tunnel_wall_low`
   0.3 / 5; `tunnel_bulb` 0.6 / 10; `tunnel_truss` 1.2 / 10. A mirror (coat at grazing angles, chrome, glass at
   grazing angles) shows a lamp at radiance × F, the coat head-on 4 % of it (0.3 for a tunnel lamp). Outside tunnels
   the pool lights burn at `OUTSIDE_GAIN` 0.4, so a lamp's glint is 0.4 × as bright there: subtle head-on, clear at
   grazing angles. Tuning knobs: `size` and `radiance` per class, `LIGHT_MIN_ALPHA` (glare), `CarMesh.LIGHT_MAX`, the
-  "Reflections × k" and "Light strength" sliders.
+  "Lamp reflections" and "Light strength" sliders.
 - No light in the pool (outside the lamp stretches, `--nolights`): `lr_n` = 0 and the code does not run; the car's
   pixels are identical to before (TR1 segment 200 outside, TR7 segment 530 in the unlit tunnel, CY1 segment 1100
   with `--nocarmat`: 0 differing pixels on the car, only the HUD clock / FPS line differ). `--nocarmat`: the unlit
