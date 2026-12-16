@@ -1,12 +1,14 @@
 ## Post and scene rendering extras (Reloaded only, the game has none of them): anti-aliasing (MSAA of the 3D
 ## viewports, alpha to coverage on the alpha-cut sprites, optional SMAA), screen-space ambient occlusion, the eye
-## adaptation at tunnel portals (a road-driven exposure curve) and a colour grade per track (LIGHT_SCENE "grade").
+## adaptation at tunnel portals (a road-driven exposure curve), a colour grade per track (LIGHT_SCENE "grade") and
+## the per-pixel motion blur (motion_blur.gd, a CompositorEffect on the main camera).
 ## Every knob: docs/LIGHTING.md section 1.11; the panel rows and the command line: docs/SETUP.md.
 ##
 ## main.gd keeps one instance (`post`): build() with the world's Environment, add_viewport() for every 3D viewport
 ## that shows the scene (the main window, the rear-view mirror), apply() after SceneLight.apply() on a track or variant
 ## change, update_exposure() every drawn frame from _tunnel_light (the camera's place), sync_mirror() so the mirror's
-## own environments (SceneLight.mirror_env / mirror_open_env) show the same post as the main view.
+## own environments (SceneLight.mirror_env / mirror_open_env) show the same post as the main view; attach_camera()
+## for the main camera (the motion blur), camera_cut() on a view change or reset.
 class_name PostFx
 extends Node
 
@@ -78,7 +80,9 @@ var grade_k := 1.0                     # panel "Colour grade" (--grade=<k>, --no
 var exposure := 1.0                    # the exposure in use (update_exposure)
 var adapted := NAN                     # log of the eye's adapted luminance (NAN: snaps to the scene on the next frame)
 var scene_lum := 1.0                   # the scene luminance of the last frame (for tuning)
+var motion := MotionBlur.new()        # panel "Motion blur" (--motionblur=<k>, --nomotionblur)
 var grade_label: Label
+var mb_label: Label
 var ao_label: Label
 var exp_label: Label
 var _grad := Gradient.new()
@@ -92,11 +96,15 @@ func _init() -> void:
 		if a.begins_with("--ssao="): ao_k = clampf(float(a.substr(7)), 0.0, AO_K_MAX)
 		if a.begins_with("--exposure="): exp_k = clampf(float(a.substr(11)), 0.0, EXP_K_MAX)
 		if a.begins_with("--grade="): grade_k = clampf(float(a.substr(8)), 0.0, GRADE_K_MAX)
+		if a.begins_with("--motionblur="): motion.k = clampf(float(a.substr(13)), 0.0, MotionBlur.K_MAX)
+		if a.begins_with("--mbdebug="): motion.debug = int(a.substr(10))
 	if "--nomsaa" in args: aa_index = 0
 	if "--smaa" in args: smaa = true
 	if "--nossao" in args: ao_k = 0.0
 	if "--noexposure" in args: exp_k = 0.0
 	if "--nograde" in args: grade_k = 0.0
+	if "--nomotionblur" in args: motion.k = 0.0
+	motion.enabled = motion.k > 0.0 or motion.debug != 0
 
 ## The world's environment: the fixed SSAO values (strength and on / off follow apply_ao).
 func build(e: Environment) -> void:
@@ -104,6 +112,23 @@ func build(e: Environment) -> void:
 	e.ssao_radius = AO_RADIUS; e.ssao_power = AO_POWER; e.ssao_detail = AO_DETAIL
 	e.ssao_horizon = AO_HORIZON; e.ssao_sharpness = AO_SHARPNESS; e.ssao_light_affect = AO_LIGHT_AFFECT
 	apply_ao()
+
+## The main camera gets the motion blur (only it: the mirror's picture stays sharp, see motion_blur.gd).
+func attach_camera(c: Camera3D) -> void:
+	var comp := Compositor.new(); comp.compositor_effects = [motion]
+	c.compositor = comp
+
+## A view change, a reset, a teleport: no motion blur over the jump.
+func camera_cut() -> void:
+	motion.cut()
+
+## Per drawn frame (also paused: the picture stands, the motion vectors are 0): the frame time the motion vectors span.
+func _process(dt: float) -> void:
+	motion.frame_dt = dt; motion.serial += 1
+
+func set_motion_blur(v: float) -> void:
+	motion.k = v; motion.enabled = v > 0.0 or motion.debug != 0
+	if mb_label != null: mb_label.text = "Motion blur × %.2f%s" % [v, " (off)" if v <= 0.0 else ""]
 
 ## A 3D viewport showing the scene (the main window, the mirror): it gets the anti-aliasing.
 func add_viewport(vp: Viewport) -> void:
@@ -228,13 +253,15 @@ func add_aa_controls(box: VBoxContainer) -> void:
 	var row := HBoxContainer.new(); box.add_child(row)
 	for w: Control in [l, ob, sm]: row.add_child(w)
 
-## Section "Lights, glow & post": "Ambient occlusion", "Colour grade".
+## Section "Lights, glow & post": "Ambient occlusion", "Colour grade", "Motion blur".
 func add_post_controls(box: VBoxContainer) -> void:
 	ao_label = _gold_label("Contact shading under the cars, at wall feet and in corners (SSAO); 0 = off. --ssao=<k>, --nossao")
 	_slider_row(box, ao_label, AO_K_MAX, ao_k, func(v: float) -> void: ao_k = v; apply_ao())
 	grade_label = _gold_label("The track's colour grade (LIGHT_SCENE \"grade\") × k; 0 = neutral. --grade=<k>, --nograde")
 	_slider_row(box, grade_label, GRADE_K_MAX, grade_k, func(v: float) -> void: grade_k = v; apply_grade())
-	apply_ao(); apply_grade()
+	mb_label = _gold_label("Soft blur of what moves fast across the picture (the scenery at speed, other cars); the own car,\ndashboard and HUD stay sharp, slow = none. 0 = off. --motionblur=<k>, --nomotionblur")
+	_slider_row(box, mb_label, MotionBlur.K_MAX, motion.k, set_motion_blur)
+	apply_ao(); apply_grade(); set_motion_blur(motion.k)
 
 ## Section "Sun, shadows & exposure": "Eye adaptation".
 func add_exposure_control(box: VBoxContainer) -> void:

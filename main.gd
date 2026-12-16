@@ -747,6 +747,7 @@ func _build_world() -> void:
 
 	cam = Camera3D.new(); cam.fov = OLD_CAM_FOV; cam.far = 3000; add_child(cam)
 	cam.cull_mask &= ~Cockpit.PROBE_LAYERS        # the cockpit light probe is seen by its own camera only
+	post.attach_camera(cam)                        # Reloaded: the motion blur (motion_blur.gd)
 	# the listener of every car's 3D sounds (car_sound.gd), placed per drawn frame in _place_listener; its velocity
 	# for their Doppler shift, per drawn frame as it moves
 	listener = AudioListener3D.new(); listener.name = "listener"
@@ -2086,6 +2087,7 @@ var rumble_shift := -1.0      # _rumble_tick: the shift sound since the last fra
 var rumble_gate := false      # _rumble_tick: a gear change began since the last frame (shift stage 1)
 var look_back_on := true     # Reloaded: B looks back (LOOK_BACK_TIME); panel checkbox, --nolookback = off
 var look_back_t := 0.0       # chase views' turn, 0 = forward ... 1 = backwards (linear; eased in _update_camera)
+var cam_view_key := Vector2i(-1, 0)   # the drawn view (mode, bumper camera) of the last frame: a change cuts the motion blur
 var look_back_hold := false  # --lookback: look back as if B were held (screenshots)
 var hud_scale_slider: HSlider   # game panel: GameHud.element_scale (--hudscale=<0.4..1>)
 var steer_pad := false       # steering with the gamepad's left stick (direct analog input, CarModel.steer_analog)
@@ -2266,6 +2268,7 @@ func _reset(player_only := false) -> void:
 	if not player_only: set_paused(false)   # a new race (the race start, a new track, the race simulation switched)
 	race_end.reset(car); car.reset(); _player_grid(); skids.end(SKID_KEY); cam_heading = car.heading; cam_seg = car.segment; cam_shake = 0.0   # 0x2f23e
 	crash_cam.reset(car, mini(cam_mode, CAM_COCKPIT_FALLBACK))   # 0x635c8: timer 0
+	post.camera_cut()                 # the camera jumps with the car: no motion blur over it
 	if car_mesh != null: car_mesh.reset_suspension()
 	if not player_only:
 		game_hud.reset()
@@ -2460,6 +2463,7 @@ func _update_camera(dt: float, rh: float) -> void:
 	listen_at_cam = false
 	if race_start.intro:
 		look_back_t = 0.0
+		cam_view_key = Vector2i(-1, 0)
 		_start_camera(); return
 	# the drawn mode: the game's current mode (+0) of the selected view, incl. 13 (crash), 10 / 11 (into the seat)
 	crash_cam.has_cockpit = cockpit.loaded()
@@ -2473,6 +2477,10 @@ func _update_camera(dt: float, rh: float) -> void:
 	if seat and not crash_cam.classic: chase = true
 	var back := look_back_on and (Input.is_action_pressed("look_back") and not paused or look_back_hold)
 	var bumper := back and inside
+	# Reloaded: a view change (also into / out of the bumper camera, the end of the start camera) is a cut for the
+	# motion blur, so the jump between the two cameras does not smear (post_fx.gd camera_cut)
+	if Vector2i(mode, int(bumper)) != cam_view_key:
+		cam_view_key = Vector2i(mode, int(bumper)); post.camera_cut()
 	look_back_t = move_toward(look_back_t, 1.0 if back and chase else 0.0, dt / LOOK_BACK_TIME)
 	var look := PI * smoothstep(0.0, 1.0, look_back_t)
 	body.visible = not inside
