@@ -121,6 +121,7 @@ var results_shown := false     # opened once per race
 var crash_cam := CrashCamera.new()  # the game's camera mode logic around a crash: modes 13, 10 / 11 (crash_camera.gd)
 var scene_light: SceneLight   # Reloaded: sun, ambient, bloom, haze per track and their panel rows (scene_light.gd)
 var sun: DirectionalLight3D  # = scene_light.sun
+var post: PostFx              # Reloaded: anti-aliasing, ambient occlusion, eye adaptation, colour grade (post_fx.gd)
 var track_mat := TrackMaterial.new()   # Reloaded: the track shader, emissive lights, far glow (track_material.gd)
 var track_overlaps := TrackOverlaps.new()   # Reloaded: where far road parts overlap, only the camera's leg
 var track_lights: TrackLights  # Reloaded: lights at the lamps painted into the tunnels (track_lights.gd)
@@ -671,6 +672,7 @@ func _start_at(seg: int) -> void:
 	crash_cam.reset(car, mini(cam_mode, CAM_COCKPIT_FALLBACK))
 	game_hud.reset()
 	if car_lights != null: car_lights.auto_reset()   # headlights Auto: from the new node at once
+	post.adapted = NAN                               # the eye adaptation from the new place at once
 
 func _setup_input() -> void:
 	var map := {
@@ -711,6 +713,8 @@ func _build_world() -> void:
 	scene_light.sun_moved.connect(_turn_sun_shadows)
 	scene_light.coat_sun_changed.connect(func() -> void: if car_mesh != null: car_mesh.apply_sky())
 	scene_light.build(e); sun = scene_light.sun     # light part of the environment, the sun and the coat's sun
+	post = PostFx.new(); post.name = "post_fx"; add_child(post); post.scene_light = scene_light
+	post.build(e); post.add_viewport(get_viewport())    # MSAA / SMAA of the main view (the mirror: _build_cockpit)
 	track_lights = TrackLights.new(); track_lights.name = "track_lights"; add_child(track_lights)
 	car_lights = CarLights.new(); car_lights.name = "car_lights"; add_child(car_lights)    # not under `body` (hidden from the seat)
 	scene_light.car_lights = car_lights
@@ -952,6 +956,7 @@ func _load_track(i: int) -> void:
 	race_start.reset(car)
 	track_lights.load_track(road, variant)
 	scene_light.apply()
+	post.apply()                      # the track's colour grade; the eye adaptation snaps to the new place
 	cam_heading = car.heading; cam_seg = car.segment; body_up = Vector3.UP
 	game_hud.reset()
 
@@ -1369,6 +1374,7 @@ func _build_cockpit() -> void:
 	mirror_cam.fov = MIRROR_FOV_DEG; mirror_cam.far = 3000; mirror_vp.add_child(mirror_cam)
 	mirror_cam.cull_mask &= ~Cockpit.PROBE_LAYERS
 	cockpit.mirror_texture = mirror_vp.get_texture()
+	post.add_viewport(mirror_vp)                    # the mirror gets the same anti-aliasing
 
 func _build_ui() -> void:
 	_build_cockpit()
@@ -1607,13 +1613,16 @@ func _build_ui() -> void:
 	scene_light.add_ambient_control(sec_light)
 	scene_light.add_brightness_control(sec_light)
 	scene_light.add_shadow_contrast_control(sec_light)
+	post.add_exposure_control(sec_light)
 	TrackLights.add_controls(sec_lamps)
 	CarLights.add_controls(sec_lamps)
 	Cockpit.add_controls(sec_lamps)
 	track_mat.add_glow_control(sec_lamps)
 	scene_light.add_post_controls(sec_lamps)
+	post.add_post_controls(sec_lamps)
 	_add_horizon_mirror_control(sec_scene)
 	_add_render_scale_control(sec_scene)
+	post.add_aa_controls(sec_scene)
 	_add_car_look_controls(sec_look)
 	var keys := Label.new(); keys.text = "F1 = this panel · F2 = physics panel · F3 = debug overlay · F8 = HUD"
 	keys.add_theme_font_size_override("font_size", 12); keys.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
@@ -2695,15 +2704,17 @@ func _update_mirror() -> void:
 ## "Tunnels" notes in scene_light.gd); the tunnel lights (track_lights.gd) follow the camera. The darkness works
 ## relative to the track's value set by SceneLight.apply (LIGHT_SCENE × "Ambient" × "Brightness", shadow contrast).
 func _tunnel_light(dt: float) -> void:
-	var t := 0.0; var seg := 0; var dark := 0.0
+	var t := 0.0; var seg := 0; var dark := 0.0; var lum := 1.0
 	if road != null:
 		var p := Vector2(cam.position.x, cam.position.z)
 		seg = road.track_segment(car.segment, p)
 		t = TrackModes.tunnel_amount(road, seg, p)
 		dark = TrackModes.tunnel_dark(road, seg, p)
+		lum = PostFx.scene_luminance(road, seg, p)
 		# Reloaded: the haze of LIGHT_SCENE "fog_zones" follows the camera's place along the road (SceneLight.set_fog_pos)
 		scene_light.set_fog_pos(road.along_f(seg, p), road.count, road.closed)
 	scene_light.set_tunnel_dark(dark)
+	post.update_exposure(dt, lum)    # Reloaded: the eye adaptation at tunnel portals (post_fx.gd)
 	# lights of animated sprites (TR4's fire barrels) follow the frame the sprite shows (_animate_props)
 	track_lights.race_clock = race_start.clock; track_lights.anim_on = animated_props
 	track_lights.update(cam, seg, t, dt)

@@ -30,15 +30,17 @@ const FAR_GLOW_MAX := 2.0
 ## TR4's dark night textures went black in the car's paint and glass). Here the normal comes from the vertex normal
 ## turned towards the viewer (VIEW), so it is right in both passes. With alpha scissor for the materials with alpha.
 ## The roadside props (prop_<i> nodes: animated sprites, sun-facing shadow copies) keep the StandardMaterial3D.
-## Placeholders: 1 = the emission uniforms (TRACK_EMISSION_UNIFORMS or ""), 2 = alpha scissor, 3 = the emission
-## (TRACK_EMISSION or ""), 4 = the headlight constants (CarLights.track_light_consts). Materials without an entry in
+## Placeholders: 1 = the alpha-to-coverage render mode (PostFx.A2C_RENDER_MODE or ""), 2 = the emission uniforms
+## (TRACK_EMISSION_UNIFORMS or ""), 3 = alpha scissor (with PostFx.a2c_fragment: alpha to coverage, which smooths the
+## cut edges of trees and fences under MSAA), 4 = the emission (TRACK_EMISSION or ""), 5 = the headlight constants
+## (CarLights.track_light_consts). Materials without an entry in
 ## lights/emissive_<T>.json get the plain variant.
 ## light(): every light but the car's headlights gets Godot's own diffuse_burley (copied, the same pixels as the
 ## render_mode before 2026-12-06; the render_mode line only documents it now); the headlights (marked by their
 ## light_specular) get a Lambert term with a floor and a cap on the incidence, see docs/LIGHTING.md 1.8.
 const TRACK_SHADER := """
 shader_type spatial;
-render_mode cull_disabled, diffuse_burley, specular_schlick_ggx;   // as StandardMaterial3D (a shader's default diffuse is Lambert)
+render_mode cull_disabled, diffuse_burley, specular_schlick_ggx%s;   // as StandardMaterial3D (a shader's default diffuse is Lambert)
 uniform sampler2D albedo_tex : source_color, filter_linear_mipmap_anisotropic, repeat_enable;
 uniform vec4 albedo_col : source_color = vec4(1.0);
 uniform vec3 uv_scale = vec3(1.0);
@@ -171,8 +173,8 @@ func apply_to(root: Node, track: String, variant: String) -> void:
 				var key := int(cut) + 2 * int(glow)
 				if not shaders.has(key):
 					var sh := Shader.new()
-					sh.code = TRACK_SHADER % [TRACK_EMISSION_UNIFORMS if glow else "",
-						"ALPHA = c.a; ALPHA_SCISSOR_THRESHOLD = 0.5;" if cut else "",   # as main.gd _fix_alpha_materials
+					sh.code = TRACK_SHADER % [PostFx.A2C_RENDER_MODE if cut else "", TRACK_EMISSION_UNIFORMS if glow else "",
+						"ALPHA = c.a; ALPHA_SCISSOR_THRESHOLD = 0.5; " + PostFx.a2c_fragment("albedo_tex") if cut else "",   # as main.gd _fix_alpha_materials
 						TRACK_EMISSION if glow else "", CarLights.track_light_consts()]
 					shaders[key] = sh
 				var m := ShaderMaterial.new(); m.shader = shaders[key]; m.resource_name = bm.resource_name
