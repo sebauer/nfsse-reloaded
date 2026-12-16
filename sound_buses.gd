@@ -88,6 +88,7 @@ const CABIN_ROOM_SPREAD := 0.5
 const CABIN_ROOM_HIPASS := 0.3     # no low-end smear from the engine
 const CABIN_ROOM_PREDELAY_MS := 5.0   # next to none (Godot's reverb takes at least 10 samples)
 const CABIN_ROOM_PREDELAY_FEEDBACK := 0.0
+const CABIN_ROOM_WET_MAX := 0.5   # panel "Cabin room" slider's top (CABIN_ROOM_WET and CABIN_ROOM_SPREAD: its defaults)
 ## The cabin stage is not switched hard (that can click): on a view switch every cabin effect is enabled at its
 ## neutral end (low-passes at CABIN_OPEN_HZ, next to transparent; shelves at 0 dB; reverb wet 0), swept over CABIN_FADE_S
 ## (cutoff logarithmically, shelf dB and wet linearly), and on the way out swept back and disabled at the neutral end.
@@ -119,6 +120,8 @@ static var reverb_mix := 0.0       # 0 = open road, 1 = deep in a tunnel (CarSou
 static var cabin := false          # target: the player listens from inside the closed cabin
 static var cabin_mix := 0.0        # the fade: 0 = open (cabin effects off) ... 1 = the full cabin
 static var cabin_damping := CABIN_DAMPING_DEFAULT  # panel "Cabin damping" / --cabin=<percent>: scales the cabin effects
+static var cabin_room_wet := CABIN_ROOM_WET        # panel "Cabin room": the small room's wet level at full strength
+static var cabin_room_spread := CABIN_ROOM_SPREAD  # panel "Cabin room width": the small room's stereo spread
 static var percent := {}           # bus name -> slider value (%)
 static var master_fx := 127        # "Sound effects volume" 0..127
 static var paused := false         # the game's pause (main.gd set_paused): SFX muted, the reverb's tail too
@@ -141,7 +144,7 @@ static func ensure() -> void:
 	var own := AudioEffectLowPassFilter.new(); set_first_order_lowpass(own, CABIN_OPEN_HZ)
 	var ls := AudioEffectLowShelfFilter.new(); ls.cutoff_hz = CABIN_LOW_SHELF_HZ; ls.gain = 1.0
 	var room := AudioEffectReverb.new()
-	room.room_size = CABIN_ROOM_SIZE; room.damping = CABIN_ROOM_DAMPING; room.spread = CABIN_ROOM_SPREAD
+	room.room_size = CABIN_ROOM_SIZE; room.damping = CABIN_ROOM_DAMPING; room.spread = cabin_room_spread
 	room.hipass = CABIN_ROOM_HIPASS; room.predelay_msec = CABIN_ROOM_PREDELAY_MS
 	room.predelay_feedback = CABIN_ROOM_PREDELAY_FEEDBACK; room.dry = 1.0; room.wet = 0.0
 	for e: AudioEffect in [own, ls, room]:           # 0 low-pass, 1 low shelf, 2 small room
@@ -259,6 +262,18 @@ static func set_cabin_damping(pct: float) -> void:
 	cabin_damping = clampf(pct, 0.0, CABIN_DAMPING_MAX)
 	if AudioServer.get_bus_index(SFX) >= 0: _apply_cabin()
 
+## "Cabin room" (panel): the small room's wet level at full cabin strength (0..CABIN_ROOM_WET_MAX; still scaled by
+## cabin_bass_strength and faded like before); applied at once.
+static func set_cabin_room_wet(wet: float) -> void:
+	cabin_room_wet = clampf(wet, 0.0, CABIN_ROOM_WET_MAX)
+	if AudioServer.get_bus_index(SFX) >= 0: _apply_cabin()
+
+## "Cabin room width" (panel): the small room's stereo spread (0..1), set on the reverb directly (not faded).
+static func set_cabin_room_spread(spread: float) -> void:
+	cabin_room_spread = clampf(spread, 0.0, 1.0)
+	if AudioServer.get_bus_index(SFX) >= 0:
+		(AudioServer.get_bus_effect(bus(CABIN), 2) as AudioEffectReverb).spread = cabin_room_spread
+
 ## The cabin strength of the high-frequency loss now: the fade times the damping (0 = neutral, 1 = the constants, up
 ## to 2).
 static func cabin_strength() -> float:
@@ -310,7 +325,7 @@ static func _apply_cabin() -> void:
 	var c := bus(CABIN)
 	set_first_order_lowpass(AudioServer.get_bus_effect(c, 0) as AudioEffectLowPassFilter, cabin_cutoff_hz(CABIN_OWN_CUTOFF_HZ))
 	(AudioServer.get_bus_effect(c, 1) as AudioEffectLowShelfFilter).gain = shelf_gain(cabin_shelf_db(CABIN_LOW_SHELF_DB))
-	(AudioServer.get_bus_effect(c, 2) as AudioEffectReverb).wet = CABIN_ROOM_WET * cabin_bass_strength()
+	(AudioServer.get_bus_effect(c, 2) as AudioEffectReverb).wet = cabin_room_wet * cabin_bass_strength()
 	for k in 3: AudioServer.set_bus_effect_enabled(c, k, on)
 	var fx := bus(PLAYER_FX)
 	(AudioServer.get_bus_effect(fx, 0) as AudioEffectLowShelfFilter).gain = shelf_gain(cabin_shelf_db(CABIN_IMPACT_DB))

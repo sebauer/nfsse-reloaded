@@ -1686,6 +1686,32 @@ func _add_mixer_controls(box: VBoxContainer) -> void:
 	cab.value_changed.emit(cab.value)
 	var cab_row := HBoxContainer.new(); box.add_child(cab_row)
 	cab_row.add_child(cab_label); cab_row.add_child(cab)
+	# the cabin's small room (sound_buses.gd, Cabin bus reverb): its wet level (still scaled by the damping up to 100 %
+	# and faded with the stage) and its stereo width; tuning by ear, not part of "Reset mixer"
+	var room_tip := "Reloaded only: the small-room reverb on your own car in the closed cabin (cockpit view)"
+	var room_defs := [
+		["Cabin room", "wet", 0.0, SoundBuses.CABIN_ROOM_WET_MAX, 0.01, SoundBuses.cabin_room_wet, SoundBuses.CABIN_ROOM_WET,
+			"its wet level at full cabin strength, scaled by Cabin damping up to 100 %% and faded with the view",
+			SoundBuses.set_cabin_room_wet],
+		["Cabin room width", "spread", 0.0, 1.0, 0.05, SoundBuses.cabin_room_spread, SoundBuses.CABIN_ROOM_SPREAD,
+			"its stereo spread (0 = narrow, 1 = wide)", SoundBuses.set_cabin_room_spread]]
+	for d: Array in room_defs:
+		var r_label := Label.new(); r_label.add_theme_font_size_override("font_size", 13)
+		r_label.add_theme_color_override("font_color", gold); r_label.custom_minimum_size.x = 230
+		r_label.tooltip_text = room_tip; r_label.mouse_filter = Control.MOUSE_FILTER_PASS
+		var r := HSlider.new(); r.min_value = d[2]; r.max_value = d[3]; r.step = d[4]
+		r.focus_mode = Control.FOCUS_NONE; r.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+		r.size_flags_vertical = Control.SIZE_SHRINK_CENTER
+		r.tooltip_text = ("%s\n%s: " + d[7] + " (%.2f ... %.2f, default %.2f)") % [room_tip, d[0], d[2], d[3], d[6]]
+		var setter: Callable = d[8]
+		var r_name: String = d[0]; var unit: String = d[1]
+		r.value_changed.connect(func(v: float) -> void:
+			setter.call(v)
+			r_label.text = "%s: %s %.2f%s" % [r_name, unit, v, "  (off)" if v <= 0.0 and unit == "wet" else ""])
+		r.value = d[5]
+		r.value_changed.emit(r.value)
+		var r_row := HBoxContainer.new(); box.add_child(r_row)
+		r_row.add_child(r_label); r_row.add_child(r)
 	var sliders: Array[HSlider] = []
 	for g: Array in SoundBuses.GROUPS:
 		var bus: StringName = g[0]
@@ -1705,7 +1731,7 @@ func _add_mixer_controls(box: VBoxContainer) -> void:
 		row.add_child(label); row.add_child(sl)
 		sliders.append(sl)
 	var reset := Button.new(); reset.text = "Reset mixer (defaults: 100 %, Road Noise 70 %)"; reset.focus_mode = Control.FOCUS_NONE
-	reset.tooltip_text = "Every group slider back to its default: 100 %, Road Noise 70 % (the effects volume, the reverb and the cabin damping stay)"
+	reset.tooltip_text = "Every group slider back to its default: 100 %, Road Noise 70 % (the effects volume, the reverb, the cabin damping and the cabin room stay)"
 	reset.pressed.connect(func() -> void:
 		for k in sliders.size(): sliders[k].value = SoundBuses.GROUPS[k][3])
 	box.add_child(reset)
