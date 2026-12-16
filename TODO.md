@@ -740,6 +740,17 @@ static reading, not checked by emulation or in the game.
   saturation", "Vignette". To check in the game: A/B on a day track (CL1), an overcast one (TR3), the night (TR4: darks
   deeper, too dark?), a tunnel exit (glare), cockpit (dashboard art less saturated than the world?); tune TR3 / TR4
   ambient in Modern. Next parts: B car gloss, C SSR, D sun glare.
+  2026-12-16 ("Mehr Lametta" part C, road gloss): the road strips (TrackSurfaces.road_strips: between the verges, on
+  the road plane; not shoulders, walls, terrain) get a weak GGX sheen towards the sun and the pool lights (soft knee,
+  capped at half of the light's own diffuse, so night roads stay dark) and our own screen-space reflections
+  (road_reflections.gd, a CompositorEffect on the road pixels only, half resolution, lamp knee, vertical blur; not
+  Godot's SSR, which also took over the car paint's coat). Mirror: no reflections (sheen only). Panel rows "Road
+  gloss" (`--roadgloss`, 0 = old look), "Road reflection steps" (`--ssrsteps`, `--nossr`), "Road reflection reach"
+  (`--ssrreach`); `--ssrview` debug. `wetness` (0) is the hook for the rain item. Cost about +0.03 ms GPU (noise).
+  docs/LIGHTING.md 1.11.8. To check in the game: dry enough or too wet-looking (TR4 lamp streaks, CY2 tunnel lamps;
+  try "Road gloss" 0.5 ... 1.5)? cars ahead in the sun (CL1, AL1: visible at all?), the sun glare on the road with
+  a low sun (CL1 T, AL3 T), reflections popping in / out at the screen edges and when a car leaves the picture while
+  turning, under smoke, flicker or grain on far reflections at speed (more steps?), the chase / bumper / cockpit views.
 - [ ] Volumetric smoke layer for dense clouds (FogVolume or raymarching) on the same source data (SmokeSource): a
   standing burnout or a long spin builds a cloud that billboards can only approximate.
 - [ ] Sparks on wall contact (and car-to-car scrapes): particles.gd could take them as another effect; driven by the

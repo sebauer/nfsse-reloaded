@@ -2,7 +2,8 @@
 ## viewports, alpha to coverage on the alpha-cut sprites, optional SMAA), screen-space ambient occlusion, the eye
 ## adaptation at tunnel portals (a road-driven exposure curve), a colour grade per track (LIGHT_SCENE "grade") and
 ## the speed blur (speed_blur.gd, our own radial blur towards the projection centre, on by default) and the per-pixel
-## motion blur (sphynx-owner's Godot Motion Blur addon in addons/, off by default); both CompositorEffects on the main camera.
+## motion blur (sphynx-owner's Godot Motion Blur addon in addons/, off by default); both CompositorEffects on the main camera,
+## after the road reflections (road_reflections.gd, owned here, driven by TrackMaterial's "Road gloss").
 ## Every knob: docs/LIGHTING.md section 1.11; the panel rows and the command line: docs/SETUP.md.
 ##
 ## main.gd keeps one instance (`post`): build() with the world's Environment, add_viewport() for every 3D viewport
@@ -195,6 +196,7 @@ var mb_samples := MB_SAMPLES           # panel "Blur quality" (--mbsamples=<n>)
 var mb_threshold := MB_THRESHOLD       # panel "Blur threshold" (--mbthreshold=<%>)
 var mb_turn := MB_TURN                 # panel "Blur from turning" (--mbturn=<k>)
 var speed := SpeedBlur.new()           # the speed blur effect (speed_blur.gd); fields set in _pre_draw
+var road_refl := RoadReflections.new() # the road's reflections (road_reflections.gd); TrackMaterial sets its fields ("Road gloss")
 var sb_k := SB_K                       # panel "Speed blur" (--speedblur=<k>, --nospeedblur)
 var sb_start := SB_START_KMH           # panel "Speed blur from" (--sbstart=<km/h>)
 var sb_full := SB_FULL_KMH             # panel "Speed blur full at" (--sbfull=<km/h>)
@@ -279,11 +281,13 @@ func build(e: Environment) -> void:
 	e.ssao_horizon = AO_HORIZON; e.ssao_sharpness = AO_SHARPNESS; e.ssao_light_affect = AO_LIGHT_AFFECT
 	apply_ao(); apply_look()
 
-## The main camera gets the speed and motion blur (only it: the mirror's camera has no compositor, its picture stays
-## sharp). The speed blur after the motion blur, the vignette last (all after the transparent pass, in this order).
+## The main camera gets the road reflections, the speed and motion blur (only it: the mirror's camera has no
+## compositor, its picture stays sharp and its road shows the gloss's sheen without reflections, docs/LIGHTING.md
+## 1.11.8). The reflections first (so they blur with the picture), the speed blur after the motion blur, the vignette
+## last (all after the transparent pass, in this order).
 func attach_camera(c: Camera3D) -> void:
 	cam = c
-	var comp := Compositor.new(); comp.compositor_effects = [motion, speed, vignette]
+	var comp := Compositor.new(); comp.compositor_effects = [road_refl, motion, speed, vignette]
 	c.compositor = comp
 	if not RenderingServer.frame_pre_draw.is_connected(_pre_draw): RenderingServer.frame_pre_draw.connect(_pre_draw)
 

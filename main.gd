@@ -715,6 +715,7 @@ func _build_world() -> void:
 	scene_light.build(e); sun = scene_light.sun     # light part of the environment, the sun and the coat's sun
 	post = PostFx.new(); post.name = "post_fx"; add_child(post); post.scene_light = scene_light
 	post.build(e); post.add_viewport(get_viewport())    # MSAA / SMAA of the main view (the mirror: _build_cockpit)
+	track_mat.refl = post.road_refl                     # the road reflections follow "Road gloss" (track_material.gd)
 	track_lights = TrackLights.new(); track_lights.name = "track_lights"; add_child(track_lights)
 	car_lights = CarLights.new(); car_lights.name = "car_lights"; add_child(car_lights)    # not under `body` (hidden from the seat)
 	scene_light.car_lights = car_lights
@@ -930,7 +931,7 @@ func _load_track(i: int) -> void:
 			model.rotation.y = PI / 2.0
 			_apply_variant(model, road.track_name)     # first: alpha and emission follow the variant's textures
 			_fix_alpha_materials(model)
-			track_mat.apply_to(model, road.track_name, variant)
+			track_mat.apply_to(model, road.track_name, variant, road)
 			track_root.add_child(model)
 			_collect_props(model)
 			fx.load_track(road)                 # dust colour, the drawn terrain (TrackSurfaces: height, snow)
