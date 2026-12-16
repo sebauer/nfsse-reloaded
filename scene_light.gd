@@ -19,8 +19,9 @@ signal coat_sun_changed     ## CarMesh.sky (sun direction and colour of the coat
 ## Light. The game draws its textures unlit at full brightness; Reloaded keeps a sun with shadows but
 ## balances it so that a lit, level surface shows about the texture's own colour: sun energy × sin(elevation)
 ## + ambient ≈ 1 (Godot's directional light gives albedo × energy × N·L). Shadows keep the ambient part.
-## Neutral linear tonemapping (exposure 1): no filmic/AgX desaturation, and the sky (the game's horizon
-## picture) passes through unchanged, like the track. Fixed ambient colour instead of the sky, so that a
+## Neutral linear tonemapping (exposure 1) here: no filmic/AgX desaturation, and the sky (the game's horizon
+## picture) passes through unchanged, like the track. That is the Look "Classic"; PostFx.apply_look sets the default
+## "Modern" (AgX, exposure, base grade, vignette) on top, docs/LIGHTING.md 1.11.7. Fixed ambient colour instead of the sky, so that a
 ## horizon picture (a sunset, for example) does not tint the track model.
 ## Default sun direction (rotation of the DirectionalLight3D in degrees: x = -elevation, y = yaw = -heading of the
 ## sun, heading as the horizon picture: image x / width × span_deg). A LIGHT_SCENE entry can set its own "sun_rot".
@@ -216,7 +217,8 @@ const LIGHT_PRESETS := {
 		"ambient_color": Color(0.93, 0.95, 1.0)},
 }
 const AMBIENT_K_MAX := 1.5
-## Bloom (Reloaded, docs/LIGHTING.md "Bloom"): Godot's Environment glow, before the linear tonemapper. Only pixels
+## Bloom (Reloaded, docs/LIGHTING.md "Bloom"): Godot's Environment glow, before the tonemapper (it sees the picture ×
+## the tonemap exposure; the Look "Modern" sets the threshold to GLOW_HDR_THRESHOLD × its exposure, PostFx.apply_look). Only pixels
 ## brighter than GLOW_HDR_THRESHOLD feed the glow (Godot: × smoothstep(threshold, threshold + GLOW_HDR_SCALE, max(r, g, b))),
 ## so the sky (≤ 1, unlit picture), sunlit asphalt and white paint (L ≈ 1, steep sun-facing faces ≈ 1.2) stay out and
 ## only the HDR emissive lights (strength > 1: TR4 tubes and neon, flashers, TR7 foundry, tunnel lamps) and the car's

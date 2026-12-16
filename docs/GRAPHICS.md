@@ -11,7 +11,8 @@ This section and the light sections below keep the research and the reasoning.
 The game draws its textures unlit. NFSSE Reloaded keeps a sun with shadows, balanced so that a lit, level
 surface shows about the texture's own colour (sun 0.8 at 50° elevation + neutral white ambient 0.4), with a
 linear tonemapper at exposure 1: no filmic or AgX desaturation, and the horizon picture passes through
-unchanged like the track. Shadows keep the ambient part (40 %). The sun's shadow uses small biases (0.02 m,
+unchanged like the track (since 2026-12-16 the Look "Classic"; the default "Modern" puts an AgX film curve, a base
+grade and a vignette on top, calibrated so a lit level surface keeps its brightness: LIGHTING.md 1.11.7). Shadows keep the ambient part (40 %). The sun's shadow uses small biases (0.02 m,
 normal bias 0.5) with sharp near splits, so the car's shadow meets the tyres (Godot's defaults 0.1 / 2.0 over
 100 m left a visible gap). Values at the top of `scene_light.gd`.
 
@@ -637,7 +638,7 @@ them (thin lines of light along the car's sides on TR4).
 
 Reloaded only, both on by default; every knob and the per-track values: [LIGHTING.md](LIGHTING.md) "Bloom" / "Haze".
 
-- Bloom = Godot's Environment glow before the linear tonemapper (`scene_light.gd` `GLOW_*`, `apply_post`). Threshold 1.3
+- Bloom = Godot's Environment glow before the tonemapper (`scene_light.gd` `GLOW_*`, `apply_post`). Threshold 1.3
   (scale 2): the sky picture is unlit (≤ 1), a level sunlit surface is L ≈ 1 and a steep sun-facing face ≈ 1.2, so day
   scenes do not bloom; only the HDR emissive lights (strength 1.5 ... 6) and the car's sun glint do. Additive blend,
   levels 2 ... 6 (weights 0.3 / 1 / 0.8 / 0.6 / 0.3; until 2026-12-05 0.3 / 1 / 0.6 / 0.4 on 2 ... 5), intensity 0.8,

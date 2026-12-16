@@ -1624,6 +1624,7 @@ func _build_ui() -> void:
 	Cockpit.add_controls(sec_lamps)
 	track_mat.add_glow_control(sec_lamps)
 	scene_light.add_post_controls(sec_lamps)
+	post.add_look_controls(sec_lamps)
 	post.add_post_controls(sec_lamps)
 	_add_horizon_mirror_control(sec_scene)
 	_add_render_scale_control(sec_scene)

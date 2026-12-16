@@ -733,6 +733,13 @@ static reading, not checked by emulation or in the game.
   the grass slopes' upper edge (AL1 seg 1614, CY1 seg 60) were the repeat sampler wrapping the texture's opposite edge
   row in, made visible by MSAA's extrapolated UVs at polygon edges; the track shader now holds v inside the edge texel
   centres (track_material.gd, docs/LIGHTING.md 1.11.1). To check in the game: tree walls and slope tops in motion.
+  2026-12-16 ("Mehr Lametta" part A, look base): panel "Look" Classic / Modern (`--look=classic|modern`, default
+  Modern; docs/LIGHTING.md 1.11.7): Modern = AgX (white 3, contrast 1.25) at exposure 1.25, a base grade under the
+  track's (contrast 1.08, saturation 1.2), a vignette 0.3 (vignette.gd); the bloom threshold × the exposure, the glare
+  clamp 1.5; Classic = the old look unchanged. Sliders "Film curve white / contrast", "Look exposure", "Base contrast /
+  saturation", "Vignette". To check in the game: A/B on a day track (CL1), an overcast one (TR3), the night (TR4: darks
+  deeper, too dark?), a tunnel exit (glare), cockpit (dashboard art less saturated than the world?); tune TR3 / TR4
+  ambient in Modern. Next parts: B car gloss, C SSR, D sun glare.
 - [ ] Volumetric smoke layer for dense clouds (FogVolume or raymarching) on the same source data (SmokeSource): a
   standing burnout or a long spin builds a cloud that billboards can only approximate.
 - [ ] Sparks on wall contact (and car-to-car scrapes): particles.gd could take them as another effect; driven by the

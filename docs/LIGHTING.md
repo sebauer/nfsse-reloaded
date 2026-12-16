@@ -59,11 +59,12 @@ panel rows) is `scene_light.gd` (`SceneLight`, main.gd `scene_light`), the track
  post            SceneLight.apply_post(): haze = exponential depth fog (density LS.haze, or LS.fog_zones at the
                  camera's segment, × "Haze"; colour = horizon skyline or LS.haze_color; the sky only by LS.horizon_fog); bloom =
                  glow of everything above GLOW_HDR_THRESHOLD (intensity GLOW_INTENSITY × LS.bloom × "Bloom"),
-                 then the linear tonemapper (exposure 1; only the eye adaptation at long tunnel portals moves it for a
-                 moment, 1.11.3)
+                 then the tonemapper: Look "Classic" linear (exposure 1), "Modern" (default) AgX at exposure 1.25
+                 (1.11.7); the eye adaptation at long tunnel portals moves the exposure for a moment (1.11.3)
  PostFx          post_fx.gd (1.11): MSAA (+ alpha to coverage on the track shader's cut surfaces), SSAO (ambient
                  occlusion before the lighting sum), the speed blur (main camera, after the transparent pass, 1.11.6), the
-                 colour grade LS.grade after the tonemapper (Godot adjustments)
+                 colour grade LS.grade after the tonemapper (Godot adjustments; Modern: × the base grade), the
+                 vignette (Modern, main camera, before the tonemapper, 1.11.7)
    ▼
  cockpit         cockpit.gd (section 1.9): the 2D dashboard of camera mode 0 × the light measured by a probe in the
                  scene above (two white quads before the driver's eye in a 32 x 16 SubViewport: sun with shadows,
@@ -84,8 +85,10 @@ props load), `track_mat.apply_to` (emissive materials, `set_glow`), `track_light
 
 Base balance (`scene_light.gd`, the comment above `SUN_ROTATION_DEG`): a level sunlit surface shows the texture's own colour,
 `L = sun × sin(elevation) + ambient ≈ 1`. Defaults: sun 0.8 at 50° (sin 0.766), ambient 0.4, so L = 1.013; a
-shadow keeps the ambient part (40 %). Linear tonemapper, exposure 1 (`SceneLight.build`): anything above 1 clips in the
-main view; what is above `GLOW_HDR_THRESHOLD` (1.3) also blooms (section 1.6). Ambient colour white
+shadow keeps the ambient part (40 %). Look "Classic": linear tonemapper, exposure 1 (`SceneLight.build`): anything above 1
+clips in the main view; what is above `GLOW_HDR_THRESHOLD` (1.3) also blooms (section 1.6). Look "Modern" (default since
+2026-12-16, 1.11.7): AgX at exposure 1.25, calibrated so L ≈ 1 still shows about the texture's own brightness; above 1 it
+rolls off instead of clipping. The scene light itself is the same in both looks. Ambient colour white
 (`AMBIENT_COLOR`), not the sky; sun white from `SUN_ROTATION_DEG` (-50, 30, 0). A `LIGHT_SCENE` entry can set its
 own `sun_rot`, `sun_color` and `ambient_color` (used by the texture variants, section 1.7). Standard tracks keep
 the defaults, except two whose horizon shows the sun (2026-12-05, section 3.6): TR3 `sun_rot` (-50, -180, 0) (sun
@@ -387,7 +390,8 @@ over the levels `GLOW_LEVELS` and added (`GLOW_BLEND_MODE_ADDITIVE`) × intensit
     intensity = GLOW_INTENSITY (0.8) × LIGHT_SCENE.bloom (BLOOM_TRACK_DEFAULT 1.0) × "Bloom" (bloom_k, 0 ... 3)
     glow_enabled = intensity > 0
 
-What blooms: everything brighter than 1.3 in linear HDR before the tonemapper. The sky shader is unlit (≤ 1), a level
+What blooms: everything brighter than 1.3 in linear HDR before the tonemapper (Godot's glow sees the picture × the
+tonemap exposure; Look "Modern" raises the threshold to 1.3 × its exposure 1.25, so the same pixels bloom, 1.11.7). The sky shader is unlit (≤ 1), a level
 sunlit surface is L ≈ 1.01, a steep sun-facing face ≈ 1.2 (sun 0.8 + ambient 0.4), so day scenes stay out (measured:
 AL1 / CL1 / TR1 differ by less than 0.002 / 255 on average, bloom 1 vs 0). Emissive texels are lit albedo + texel ×
 mask × strength × "Light glow", so the TR4 tubes / obelisks / tunnel lamps (strength 4 ... 6) bloom strongly, sprite
@@ -1008,9 +1012,9 @@ camera; at CL3 T 1350 / 1400 the beams cross the sky as soft warm bands. At 1450
 Cost: not measurable here (with and without the beam both at the 120 fps cap of the test runs, 8.33 ms).
 Check: `verify/lighthouse.gd`.
 
-### 1.11 Anti-aliasing, ambient occlusion, eye adaptation, colour grade, speed blur, motion blur (post_fx.gd, 2026-12-15)
+### 1.11 Anti-aliasing, ambient occlusion, eye adaptation, colour grade, speed blur, motion blur, look (post_fx.gd, 2026-12-15; look 2026-12-16)
 
-`PostFx` (main.gd `post`) holds six modern extras (the motion blur: 1.11.5, the speed blur: 1.11.6), all on by default except the
+`PostFx` (main.gd `post`) holds six modern extras (the motion blur: 1.11.5, the speed blur: 1.11.6) and the look switch (1.11.7), all on by default except the
 motion blur, each with a panel control and a command line
 switch (docs/SETUP.md). Every constant is in the table 2.8. Cost at the AL1 field start (8 cars, 1600x900, Radeon 9070
 XT, `--fxbench=145,265`): render GPU time 1.58 ms mean / 3.03 ms p99 with all four on, 1.30 / 2.73 ms with all off
@@ -1074,7 +1078,9 @@ exposure = clamp((lum / adapted) ^ (EXP_STRENGTH 0.5 × "Eye adaptation"), EXP_M
 ```
 
 The exposure goes into `Environment.tonemap_exposure` of the world and the mirror's environments (one eye: the mirror
-never pumps on its own). Bloom is taken before the exposure, so the glare does not make the sky bloom. AL1 seg 1598 at
+never pumps on its own). Godot's glow sees the exposed picture (copy.glsl, first glow pass: `color *= glow_exposure`
+before the threshold, checked in the 4.6 source 2026-12-16; earlier versions of this file said the opposite), so at the
+peak of the glare (1.35) the sky reaches the threshold 1.3 by a hair (smoothstep 1.3 ... 3.3: a faint glow at most). AL1 seg 1598 at
 150 km/h, chase view: in the tunnel 0.97 ... 1.0, at the exit 1.35 for about 0.4 s, 1.2 after 1 s, 1.06 after 2 s.
 Driving in, the picture dims to at most 0.85 and comes back to 1 as the eye adapts (a 72 m tunnel at speed ends before
 that: it stays a little darker than painted, the intended mild darkening). `--seg` starts, resets and track changes
@@ -1204,6 +1210,68 @@ there (below 100 km/h). Forced on (`--sbstart=0 --sbfull=10`, 8 samples): render
 187 km/h at the shot: weight 0.57), workspaces/postfx/shots/: chase `sb_chase_off.png` / `sb_chase_on.png`, cockpit
 `sb_cockpit_off.png` / `sb_cockpit_on.png`, the extreme `sb_chase_max.png` (crop `sb_crop_max.png`).
 
+#### 1.11.7 Look: Classic / Modern (post_fx.gd `LOOK_*`, vignette.gd, 2026-12-16)
+
+Reloaded only. Until 2026-12-16 the picture went through the linear tonemapper at exposure 1 (chosen so the painted
+horizon keeps its colours): every lit surface shows its texture, but the whole looks pale and everything above 1
+clips flat white. The panel switch "Look" (section "Lights, glow & post", `--look=classic|modern`) keeps that as
+**Classic** (exactly the old look: linear, exposure 1, the track grade alone, no vignette, bloom threshold 1.3) and
+adds **Modern** (default):
+
+```
+exposure   look_exposure 1.25 × the eye adaptation (1.11.3; its glare may reach LOOK_EXP_MAX 1.5 instead of 1.35)
+vignette   vignette.gd (CompositorEffect, main camera, after the speed blur, HDR before glow and tonemapper):
+           × 1 - k × smoothstep(0.3, 1, r)^2, r = distance from the picture centre / half diagonal; k = 0.3
+tonemapper Godot's AgX: tonemap_agx_white 3.0, tonemap_agx_contrast 1.25 (the allenwp curve: 0.18 -> 0.18, toe below,
+           Reinhard-like shoulder reaching 1 at "white"; Rec.2020 inset / outset matrices)
+grade      the track's grade (1.11.4) × the base grade: contrast × 1.08, saturation × 1.2 (Godot's adjustments, in
+           sRGB after the tonemapper; contrast and saturation around fixed pivots compose exactly as products)
+bloom      glow_hdr_threshold = GLOW_HDR_THRESHOLD 1.3 × look_exposure (the glow sees the exposed picture, 1.11.3)
+```
+
+Why AgX and not Filmic: AgX desaturates very bright lights towards white the way film does (the TR4 neon and the
+tubes turn into white-hot cores with coloured halos instead of flat magenta blobs) and keeps hues stable; Godot's
+Filmic (Hable) curve is per channel, so bright saturated lights skew towards yellow / cyan and its shoulder starts low
+(it greys the painted sky more for the same mid-tones). AgX's desaturation of the mid-tones is undone by the base
+saturation.
+
+Calibration (a numerical model of Godot 4.6's AgX shader and adjustments, run over 3000 pixels of every horizon
+picture and 400 of each of 80 random track textures; mean sRGB luminance and chroma max - min against Classic):
+level sunlit surfaces (L 1) -0.001 (unchanged), the painted sky +0.016 (4 / 255 brighter), shadows (L 0.4) ±0, sun-facing
+faces (L 1.25) -0.003; chroma ×1.14 (lit), ×1.11 (sky), ×1.25 (shadow); luminance spread ×1.11 in the shadows. A grey
+ramp (input -> sRGB 0 ... 255, Classic in brackets): 0.01 -> 13 (25), 0.03 -> 42 (48), 0.1 -> 96 (89), 0.18 -> 130 (118),
+0.5 -> 190 (188), 1.0 -> 225 (255), 1.25 -> 235 (255), 2.5 -> 255. So: deeper darks, brighter mid-tones, whites a little
+below full white with everything above rolling off instead of clipping. AgX white 3 instead of Godot's 16.3: 16.3 greys
+the whole picture (1.0 -> 203 / 255 at exposure 1). AgX contrast above 1.25 crushes the night tracks' darks (1.4:
+0.01 -> 3 / 255).
+
+Measured in the screenshots (1600x900, `workspaces/postfx/shots/lookA_<T>_classic.png` / `_modern.png`, pairs
+`lookA_<T>_pair.png`; mean luminance / spread / chroma of the whole frame incl. HUD): CL1 seg 300 73.2 / 43.7 / 30.9 ->
+73.2 / 48.7 / 39.3; TR3 seg 150 108.0 / 58.5 / 18.1 -> 108.8 / 61.4 / 20.1; TR4 seg 1008 (night) 48.9 / 45.6 / 23.8 ->
+43.6 / 52.8 / 25.6 (darker: the toe deepens the night, the lamps and neon brighter); CY2 tunnel seg 636 cockpit 47.1 /
+47.4 / 15.3 -> 45.5 / 48.3 / 18.6.
+
+Recalibrated with it (everything else unchanged and why):
+- Bloom threshold: × look_exposure (above), so the same pixels bloom; the intensity (0.8) stays: the halo goes through
+  the same exposure and curve as the light.
+- Haze and fog colours: unchanged. The fog is unlit and mixed in HDR before the tonemapper, like the painted sky; both
+  pass through the same exposure and curve, so the far scenery still blends into the picture (the horizon fog too).
+- Cockpit light (1.9): unchanged. The probe has its own linear environment and measures light, not picture values;
+  its normalisation "open sun = the art as painted" still holds because L ≈ 1 keeps its brightness in Modern. Known
+  difference: the 2D dashboard art does not get the base grade (it would also grade the mirror picture drawn inside
+  it, which already has it), so it is a little less saturated than the 3D picture.
+- Eye adaptation: EXP_MIN 0.85 kept; the upper clamp LOOK_EXP_MAX 1.5 (Classic 1.35) because the curve rolls the glare
+  off where the linear tonemapper clipped the sky white at once.
+- Shadow contrast, sun and ambient per track, the CL1 and AL3 grades: unchanged (the toe already deepens the shadows;
+  the track grades multiply onto the base grade). TR3 / TR4 ambient: still the untuned guesses (0.75 / 0.6), the same in
+  both looks; tune with "Ambient" in Modern and bake into `LIGHT_SCENE` (that changes Classic too).
+
+Knobs (panel, all live, "(Modern only)" in Classic; table 2.8): "Look", "Film curve white" (`--agxwhite`, 2 ... 16),
+"Film curve contrast" (`--agxcontrast`, 1 ... 2), "Look exposure" (`--lookexposure`, 0.5 ... 2), "Base contrast"
+(`--basecontrast`, 0.8 ... 1.3), "Base saturation" (`--basesat`, 0 ... 1.6), "Vignette" (`--vignette`, 0 ... 1).
+The mirror's environments get the same tonemapper, exposure, threshold and grade (`sync_mirror`), not the vignette.
+Cost: the vignette is one in-place compute pass (negligible); AgX costs the same as linear in Godot's tonemap pass.
+
 ## 2. Every knob
 
 Columns: where (file, identifier, line), default, range, effect, interactions, how to change, how to check.
@@ -1241,7 +1309,7 @@ game into the constants or data files.
 | Soft shadows | `SUN_SOFT_FILTER` / `SUN_HARD_FILTER`, `set_soft_shadows` | on (Soft High) | on / off | PCSS soft shadows; off = old hard values | - | panel checkbox, `--hardshadows` | - |
 | Softness | `SUN_SOFT_BLUR` × slider k (`SUN_SOFT_DEFAULT_K`), `SUN_SOFT_BLUR_MIN` | 1.5 × 1.5 = 2.25 | k 0 ... 2 | shadow blur | bias compensation | panel, `--softness=<k>` | - |
 | Sun angle | `SUN_SOFT_ANGLE_DEG`, `SUN_ANGLE_MAX_DEG` | 0° (was 0.39° until 2026-12-05: PCSS cost, TR7 hall 44 vs 146 FPS) | 0 ... 1° (step 0.01) | softening with caster distance | corrected per frame for a Godot bug (`sun_softness`, called by main.gd `_process` after the camera; `SUN_SOFT_REF_M` 100 m, `_MIN_M` 5, `_MAX_DEG` 20) | panel "Sun angle", `--sunangle=<deg>` | - |
-| Tonemapper | `build` | linear, exposure 1 | - | HDR clips at 1; above `GLOW_HDR_THRESHOLD` it also blooms (2.5) | emissive strength > 1 shows as bloom and in the probe; the eye adaptation (2.8) moves the exposure for a moment at long tunnel portals and returns it to exactly 1 | code | - |
+| Tonemapper | `build` (Classic), post_fx.gd `apply_look` | Look "Modern": AgX, exposure 1.25 (1.11.7); "Classic": linear, exposure 1 | - | Classic: HDR clips at 1; Modern: rolls off above 1; above `GLOW_HDR_THRESHOLD` (× the look's exposure) it also blooms (2.5) | emissive strength > 1 shows as bloom and in the probe; the eye adaptation (2.8) moves the exposure for a moment at long tunnel portals and returns it to the look's base | panel "Look" and its sliders (2.8) | `lookA_*` screenshot pairs |
 
 ### 2.2 Emissive painted lights (track_material.gd + lights/emissive_<T>.json)
 
@@ -1421,7 +1489,7 @@ and its sun part equals the unshadowed formula); `--seg=<n> --v=<m/s> --time=<s>
 lamp part, light, "dash" = lum(dash_mod), the unshadowed "open" value and the omni formula's "pool"); `--stop-below=<f>` stops in the first
 shadow; `--perf` prints the probe's render time; `--png=<file>` a screenshot.
 
-### 2.8 Anti-aliasing, ambient occlusion, eye adaptation, colour grade, speed blur, motion blur (post_fx.gd, speed_blur.gd, addons/godot-motion-blur)
+### 2.8 Anti-aliasing, ambient occlusion, eye adaptation, colour grade, speed blur, motion blur, look (post_fx.gd, speed_blur.gd, vignette.gd, addons/godot-motion-blur)
 
 | Knob | Where | Default | Range | Effect | Interactions | Change | Check |
 |---|---|---|---|---|---|---|---|
@@ -1448,6 +1516,14 @@ shadow; `--perf` prints the probe's render time; `--png=<file>` a screenshot.
 | "Blur threshold" | `mb_threshold`, `MB_THRESHOLD`, `MB_THRESHOLD_MAX`, `MB_SMOOTHING` | 1.0 %, fade 1.25 % | 0 ... 4 % of the picture height | smears shorter than this are dropped, then grow to full over the fade | higher: only the road next to the car blurs | panel, `--mbthreshold=<%>` | screenshot pair at speed |
 | "Blur from turning" | `mb_turn`, `MB_TURN`, `MB_TURN_MAX`; `MB_OBJECTS` | 0.1; travel and objects 1.0 | 0 ... 0.5 | share of the camera's rotation that blurs | the addon keeps the sum within the largest and smallest multiplier × the raw motion (the own car stays sharp) | panel, `--mbturn=<k>` | steering hard, cockpit on gravel |
 | Cuts | `CUT_FRAMES`, `CUT_JUMP_M`, `CUT_TURN_LO`, `CUT_TURN_HI`, `camera_cut`, main.gd `cam_view_key` | 2 frames, 10 m, 120 / 300 °/s | - | no blur over view changes, resets, camera jumps; fades out in the look-back turn and spins | - | constant | look back (B), C through the views |
+| "Look" | `LOOK_NAMES`, `LOOK_DEFAULT`, `look`, `apply_look`, `add_look_controls` | Modern | Classic / Modern | Classic = linear, exposure 1, the track grade alone, no vignette (the look before 2026-12-16); Modern = AgX, base exposure and grade, vignette (1.11.7) | bloom threshold × look exposure; the eye adaptation's upper clamp; mirror synced | panel (section "Lights, glow & post"), `--look=classic\|modern` | `lookA_*_pair.png` |
+| "Film curve white" | `LOOK_AGX_WHITE`, `_MIN`, `_MAX`, `agx_white` | 3.0 | 2 ... 16 (Godot's default 16.3) | scene value shown as white; lower = brighter highlights, harder roll-off | with "Look exposure" sets how bright L 1 and the sky show | panel, `--agxwhite=<x>` | grey ramp 1.11.7 |
+| "Film curve contrast" | `LOOK_AGX_CONTRAST`, `_MIN`, `_MAX`, `agx_contrast` | 1.25 | 1 ... 2 | slope of the AgX toe / mid-tones | above 1.25 crushes the night tracks' darks | panel, `--agxcontrast=<x>` | TR4 screenshot |
+| "Look exposure" | `LOOK_EXPOSURE`, `_MIN`, `_MAX`, `look_exposure`, `look_base_exposure` | 1.25 | 0.5 ... 2 | exposure under the eye adaptation (Modern) | bloom threshold follows (`GLOW_HDR_THRESHOLD` × it) | panel, `--lookexposure=<x>` | level sunlit road vs Classic |
+| "Base contrast" | `LOOK_CONTRAST`, `_MIN`, `_MAX`, `look_contrast` | 1.08 | 0.8 ... 1.3 | Godot adjustment contrast (sRGB, pivot 0.5) under the track grade | × the track grade's contrast | panel, `--basecontrast=<x>` | screenshot pair |
+| "Base saturation" | `LOOK_SATURATION`, `LOOK_SATURATION_MAX`, `look_saturation` | 1.2 | 0 ... 1.6 | Godot adjustment saturation under the track grade | × the track grade's saturation; not on the 2D dashboard | panel, `--basesat=<x>` | screenshot pair |
+| "Vignette" | `LOOK_VIGNETTE`, `LOOK_VIGNETTE_MAX`, `vignette_k`, vignette.gd `strength`, `INNER` | 0.3 (inner 0.3) | 0 ... 1 (0 = off) | corners × (1 - k), none inside 0.3 of the half diagonal | main camera only (not the mirror, dashboard, HUD) | panel, `--vignette=<k>` | screenshot |
+| Glare clamp (Modern) | `LOOK_EXP_MAX`, `exp_max` | 1.5 | > 1 | upper clamp of the eye adaptation in Modern (Classic `EXP_MAX` 1.35) | the curve rolls the glare off | constant | tunnel exit |
 
 ## 3. Per-track values
 
@@ -2085,4 +2161,4 @@ and the same spot in the chase view, `verify/car_lights.gd` section 3c.
       amount changes, `verify/car_lights.gd` (and `-- --track=TR4`) for car light changes; `--glowview` for emissive entries; bloom / haze changes: screenshot pair with `--bloom=0` /
       `--haze=0` and the pixel difference on a day track; `verify/fog_zones.gd` for haze / fog zone changes.
 - [ ] Post extras (post_fx.gd, 1.11 / 2.8): screenshot pair with the switch (`--nomsaa`, `--nossao`, `--noexposure`,
-      `--nograde`); `verify/variants.gd -- --track=<T>` after a change to the track shader's alpha to coverage.
+      `--nograde`, `--look=classic`); `verify/variants.gd -- --track=<T>` after a change to the track shader's alpha to coverage.

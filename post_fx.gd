@@ -75,6 +75,40 @@ const GRADE_NEUTRAL := {"brightness": 1.0, "contrast": 1.0, "saturation": 1.0,
 	"gain": Color(1, 1, 1), "lift": Color(0, 0, 0)}
 const GRADE_K_MAX := 2.0
 
+## Look (2026-12-16, docs/LIGHTING.md 1.11.7): "Classic" = the calibration up to then, unchanged (linear tonemapper,
+## exposure 1, the track's grade alone, no vignette); "Modern" (default) = a film curve and a base grade under the
+## track's: Godot's AgX tonemapper (white LOOK_AGX_WHITE, contrast LOOK_AGX_CONTRAST) at exposure LOOK_EXPOSURE (× the
+## eye adaptation), then the base contrast / saturation (× the track grade's: Godot has one set of adjustments, and
+## contrast and saturation around fixed pivots compose exactly as products) and the vignette (vignette.gd).
+## Calibration (2026-12-16, a model of Godot 4.6's AgX shader over the horizon pictures and track textures): a level
+## sunlit surface (L 1) keeps its mean brightness (sRGB luminance -0.1 / 255), the painted sky gets +4 / 255, the
+## colours about 10 ... 25 % more chroma (sRGB max - min), shadows (L 0.4) 10 % more spread, and what clipped above 1
+## (steep sunlit faces, the coat's glint, lamps, neon) rolls off instead. AgX white 3: Godot's default 16.3 greys the
+## whole picture (1.0 -> 203 / 255 at exposure 1). AgX contrast 1.25 (Godot's default): higher crushes the darks of
+## the night tracks (1.4: a 0.01 grey drops from 25 to 3 / 255).
+## Bloom: Godot's glow sees the exposed picture, so its threshold is GLOW_HDR_THRESHOLD × LOOK_EXPOSURE in Modern (the
+## same pixels bloom as in Classic). Eye adaptation: the glare driving out may reach LOOK_EXP_MAX instead of EXP_MAX
+## (the curve rolls it off where the linear tonemapper clipped the sky white at once).
+const LOOK_NAMES := ["Classic", "Modern"]
+const LOOK_DEFAULT := 1
+const LOOK_AGX_WHITE := 3.0
+const LOOK_AGX_WHITE_MIN := 2.0       # Godot's minimum
+const LOOK_AGX_WHITE_MAX := 16.0
+const LOOK_AGX_CONTRAST := 1.25
+const LOOK_AGX_CONTRAST_MIN := 1.0
+const LOOK_AGX_CONTRAST_MAX := 2.0
+const LOOK_EXPOSURE := 1.25
+const LOOK_EXPOSURE_MIN := 0.5
+const LOOK_EXPOSURE_MAX := 2.0
+const LOOK_CONTRAST := 1.08
+const LOOK_CONTRAST_MIN := 0.8
+const LOOK_CONTRAST_MAX := 1.3
+const LOOK_SATURATION := 1.2
+const LOOK_SATURATION_MAX := 1.6
+const LOOK_VIGNETTE := 0.3
+const LOOK_VIGNETTE_MAX := 1.0
+const LOOK_EXP_MAX := 1.5
+
 ## Motion blur (OFF by default since the speed blur, 2026-12-15: driving straight it hardly shows; kept for the
 ## owner's comparison speed blur alone vs. both): the "Godot Motion Blur" addon by sphynx-owner (v1.1.2, github.com/sphynx-owner/Godot-Motion-Blur-Addon,
 ## MIT; on his Easy Compositor addon v1.0.6): a CompositorEffect after the transparent pass. Guertin et al.'s tile-based
@@ -142,7 +176,16 @@ var smaa := false                      # panel "SMAA" (--smaa)
 var ao_k := 1.0                        # panel "Ambient occlusion" (--ssao=<k>, --nossao)
 var exp_k := 1.0                       # panel "Eye adaptation" (--exposure=<k>, --noexposure)
 var grade_k := 1.0                     # panel "Colour grade" (--grade=<k>, --nograde)
-var exposure := 1.0                    # the exposure in use (update_exposure)
+var look := LOOK_DEFAULT               # panel "Look" (--look=classic|modern): 0 Classic, 1 Modern
+var agx_white := LOOK_AGX_WHITE        # panel "Film curve white" (--agxwhite=<x>)
+var agx_contrast := LOOK_AGX_CONTRAST  # panel "Film curve contrast" (--agxcontrast=<x>)
+var look_exposure := LOOK_EXPOSURE     # panel "Look exposure" (--lookexposure=<x>)
+var look_contrast := LOOK_CONTRAST     # panel "Base contrast" (--basecontrast=<x>)
+var look_saturation := LOOK_SATURATION # panel "Base saturation" (--basesat=<x>)
+var vignette_k := LOOK_VIGNETTE        # panel "Vignette" (--vignette=<k>)
+var vignette := Vignette.new()         # the vignette effect (vignette.gd); strength set in apply_look
+var look_labels: Array[Label] = []
+var exposure := 1.0                    # the eye adaptation's exposure (update_exposure; × look_exposure in Modern)
 var adapted := NAN                     # log of the eye's adapted luminance (NAN: snaps to the scene on the next frame)
 var scene_lum := 1.0                   # the scene luminance of the last frame (for tuning)
 var motion := GuertinSphynxMotionBlur.new()   # the addon's effect; its fields are set from the mb_* knobs below
@@ -212,6 +255,15 @@ func _init() -> void:
 		if a.begins_with("--sbsoft="): sb_soft = clampf(float(a.substr(9)), SB_SOFT_MIN, SB_SOFT_MAX)
 		if a.begins_with("--sbsamples="): sb_samples = clampi(int(a.substr(12)), SB_SAMPLES_MIN, SB_SAMPLES_MAX)
 	if "--nospeedblur" in args: sb_k = 0.0
+	for a in args:
+		if a == "--look=classic": look = 0
+		if a == "--look=modern": look = 1
+		if a.begins_with("--agxwhite="): agx_white = clampf(float(a.substr(11)), LOOK_AGX_WHITE_MIN, LOOK_AGX_WHITE_MAX)
+		if a.begins_with("--agxcontrast="): agx_contrast = clampf(float(a.substr(14)), LOOK_AGX_CONTRAST_MIN, LOOK_AGX_CONTRAST_MAX)
+		if a.begins_with("--lookexposure="): look_exposure = clampf(float(a.substr(15)), LOOK_EXPOSURE_MIN, LOOK_EXPOSURE_MAX)
+		if a.begins_with("--basecontrast="): look_contrast = clampf(float(a.substr(15)), LOOK_CONTRAST_MIN, LOOK_CONTRAST_MAX)
+		if a.begins_with("--basesat="): look_saturation = clampf(float(a.substr(10)), 0.0, LOOK_SATURATION_MAX)
+		if a.begins_with("--vignette="): vignette_k = clampf(float(a.substr(11)), 0.0, LOOK_VIGNETTE_MAX)
 	# the addon's effect: fixed settings (see MB_* above); MSAA: the depth and colour resolved before it runs
 	motion.access_resolved_depth = true; motion.access_resolved_color = true
 	motion.framerate_independent = false; motion.uncapped_independence = false
@@ -225,13 +277,13 @@ func build(e: Environment) -> void:
 	env = e
 	e.ssao_radius = AO_RADIUS; e.ssao_power = AO_POWER; e.ssao_detail = AO_DETAIL
 	e.ssao_horizon = AO_HORIZON; e.ssao_sharpness = AO_SHARPNESS; e.ssao_light_affect = AO_LIGHT_AFFECT
-	apply_ao()
+	apply_ao(); apply_look()
 
 ## The main camera gets the speed and motion blur (only it: the mirror's camera has no compositor, its picture stays
-## sharp). The speed blur after the motion blur (both after the transparent pass, in this order).
+## sharp). The speed blur after the motion blur, the vignette last (all after the transparent pass, in this order).
 func attach_camera(c: Camera3D) -> void:
 	cam = c
-	var comp := Compositor.new(); comp.compositor_effects = [motion, speed]
+	var comp := Compositor.new(); comp.compositor_effects = [motion, speed, vignette]
 	c.compositor = comp
 	if not RenderingServer.frame_pre_draw.is_connected(_pre_draw): RenderingServer.frame_pre_draw.connect(_pre_draw)
 
@@ -336,9 +388,12 @@ func apply() -> void:
 ## The colour grade of the loaded track and variant × grade_k into the environment (and the mirror's copies).
 func apply_grade() -> void:
 	var g := grade_values(scene_light.light_scene(scene_light.track_name, scene_light.variant) if scene_light.track_name != "" else {}, grade_k)
-	var neutral := g == GRADE_NEUTRAL
+	var neutral := g == GRADE_NEUTRAL and look == 0
 	env.adjustment_enabled = not neutral
 	env.adjustment_brightness = g.brightness; env.adjustment_contrast = g.contrast; env.adjustment_saturation = g.saturation
+	if look == 1:   # Modern: the base grade under the track's (products: exact for pivot-based contrast / saturation)
+		env.adjustment_contrast = g.contrast * look_contrast
+		env.adjustment_saturation = g.saturation * look_saturation
 	if g.gain == GRADE_NEUTRAL.gain and g.lift == GRADE_NEUTRAL.lift:
 		env.adjustment_color_correction = null
 	else:
@@ -382,17 +437,41 @@ func update_exposure(dt: float, lum: float) -> float:
 	elif dt > 0.0:
 		var tau := EXP_TAU_BRIGHT if l > adapted else EXP_TAU_DARK
 		adapted += (l - adapted) * (1.0 - exp(-dt / tau))
-	var e := clampf(exp(EXP_STRENGTH * exp_k * (l - adapted)), EXP_MIN if exp_k > 0.0 else 1.0, EXP_MAX if exp_k > 0.0 else 1.0)
-	if e != exposure or env.tonemap_exposure != e:
-		exposure = e; env.tonemap_exposure = e
-		for me in _mirror_envs(): me.tonemap_exposure = e
+	var e := clampf(exp(EXP_STRENGTH * exp_k * (l - adapted)), EXP_MIN if exp_k > 0.0 else 1.0, exp_max() if exp_k > 0.0 else 1.0)
+	var te := e * look_base_exposure()
+	if e != exposure or env.tonemap_exposure != te:
+		exposure = e; env.tonemap_exposure = te
+		for me in _mirror_envs(): me.tonemap_exposure = te
 	return e
+
+## The eye adaptation's upper clamp: EXP_MAX (Classic), LOOK_EXP_MAX (Modern: the film curve rolls the glare off).
+func exp_max() -> float:
+	return LOOK_EXP_MAX if look == 1 else EXP_MAX
+
+## The look's base exposure under the eye adaptation: 1 in Classic, look_exposure in Modern.
+func look_base_exposure() -> float:
+	return look_exposure if look == 1 else 1.0
+
+## The look (LOOK_*) into the environment, the vignette and the mirror's environments: tonemapper and its parameters,
+## the exposure, the bloom threshold (× the base exposure: the glow sees the exposed picture), the grade.
+func apply_look() -> void:
+	if env == null: return
+	var m := look == 1
+	env.tonemap_mode = Environment.TONE_MAPPER_AGX if m else Environment.TONE_MAPPER_LINEAR
+	env.tonemap_agx_white = agx_white; env.tonemap_agx_contrast = agx_contrast
+	env.tonemap_exposure = exposure * look_base_exposure()
+	env.glow_hdr_threshold = SceneLight.GLOW_HDR_THRESHOLD * look_base_exposure()
+	vignette.strength = vignette_k if m else 0.0
+	vignette.enabled = vignette.strength > 0.0
+	_update_look_labels()
+	apply_grade()   # also sync_mirror
 
 ## The mirror's own environments (SceneLight; copies of the world's made at some earlier moment) get the same post.
 func sync_mirror() -> void:
 	for me in _mirror_envs():
 		for p in ["ssao_enabled", "ssao_intensity", "adjustment_enabled", "adjustment_brightness",
-				"adjustment_contrast", "adjustment_saturation", "adjustment_color_correction", "tonemap_exposure"]:
+				"adjustment_contrast", "adjustment_saturation", "adjustment_color_correction", "tonemap_exposure",
+				"tonemap_mode", "tonemap_agx_white", "tonemap_agx_contrast", "glow_hdr_threshold"]:
 			me.set(p, env.get(p))
 
 func _mirror_envs() -> Array[Environment]:
@@ -460,6 +539,45 @@ func add_post_controls(box: VBoxContainer) -> void:
 	mb_turn_label = _gold_label("Share of the camera's own turn that blurs (steering, the chase camera swinging); 0 = only\nthe travel and other cars blur. --mbturn=<k>")
 	_slider_row(box, mb_turn_label, MB_TURN_MAX, mb_turn, func(v: float) -> void: mb_turn = v; _apply_mb(), 0.0, 0.01)
 	apply_ao(); apply_grade(); _apply_mb(); _apply_sb()
+
+## Section "Lights, glow & post": "Look" Classic / Modern and the Modern look's six sliders (no effect in Classic).
+func add_look_controls(box: VBoxContainer) -> void:
+	var l := _gold_label("Classic = the old calibration (linear, unchanged); Modern = film curve (AgX), base grade and vignette.\n--look=classic|modern")
+	l.text = "Look"
+	var ob := OptionButton.new(); ob.focus_mode = Control.FOCUS_NONE; ob.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	for t in LOOK_NAMES: ob.add_item(t)
+	ob.select(look); ob.tooltip_text = l.tooltip_text
+	ob.item_selected.connect(func(i: int) -> void: look = i; apply_look())
+	var row := HBoxContainer.new(); box.add_child(row); row.add_child(l); row.add_child(ob)
+	look_labels.clear()
+	var rows := [
+		["Film curve white: the scene value shown as white (AgX); lower = brighter highlights, less roll-off. --agxwhite=<x>",
+			LOOK_AGX_WHITE_MIN, LOOK_AGX_WHITE_MAX, agx_white, func(v: float) -> void: agx_white = v; apply_look()],
+		["Film curve contrast (AgX): steeper mid-tones, deeper darks. --agxcontrast=<x>",
+			LOOK_AGX_CONTRAST_MIN, LOOK_AGX_CONTRAST_MAX, agx_contrast, func(v: float) -> void: agx_contrast = v; apply_look()],
+		["Exposure of the Modern look (× the eye adaptation; the bloom threshold follows). --lookexposure=<x>",
+			LOOK_EXPOSURE_MIN, LOOK_EXPOSURE_MAX, look_exposure, func(v: float) -> void: look_exposure = v; apply_look()],
+		["Base contrast under the track's grade (1 = none). --basecontrast=<x>",
+			LOOK_CONTRAST_MIN, LOOK_CONTRAST_MAX, look_contrast, func(v: float) -> void: look_contrast = v; apply_look()],
+		["Base saturation under the track's grade (1 = none). --basesat=<x>",
+			0.0, LOOK_SATURATION_MAX, look_saturation, func(v: float) -> void: look_saturation = v; apply_look()],
+		["Vignette: darkening in the picture's corners (3D picture only; 0 = off). --vignette=<k>",
+			0.0, LOOK_VIGNETTE_MAX, vignette_k, func(v: float) -> void: vignette_k = v; apply_look()],
+	]
+	for r in rows:
+		var lab := _gold_label(r[0]); look_labels.append(lab)
+		_slider_row(box, lab, r[2], r[3], r[4], r[1], 0.01)
+	_update_look_labels()
+
+func _update_look_labels() -> void:
+	if look_labels.size() < 6: return
+	var tag := "" if look == 1 else " (Modern only)"
+	look_labels[0].text = "Film curve white %.2f%s" % [agx_white, tag]
+	look_labels[1].text = "Film curve contrast %.2f%s" % [agx_contrast, tag]
+	look_labels[2].text = "Look exposure %.2f%s" % [look_exposure, tag]
+	look_labels[3].text = "Base contrast %.2f%s" % [look_contrast, tag]
+	look_labels[4].text = "Base saturation %.2f%s" % [look_saturation, tag]
+	look_labels[5].text = "Vignette %.2f%s" % [vignette_k, tag]
 
 ## Section "Sun, shadows & exposure": "Eye adaptation".
 func add_exposure_control(box: VBoxContainer) -> void:
