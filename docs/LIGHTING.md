@@ -1007,9 +1007,9 @@ camera; at CL3 T 1350 / 1400 the beams cross the sky as soft warm bands. At 1450
 Cost: not measurable here (with and without the beam both at the 120 fps cap of the test runs, 8.33 ms).
 Check: `verify/lighthouse.gd`.
 
-### 1.11 Anti-aliasing, ambient occlusion, eye adaptation, colour grade (post_fx.gd, 2026-12-15)
+### 1.11 Anti-aliasing, ambient occlusion, eye adaptation, colour grade, motion blur (post_fx.gd, 2026-12-15)
 
-`PostFx` (main.gd `post`) holds four modern extras, all on by default, each with a panel control and a command line
+`PostFx` (main.gd `post`) holds five modern extras (the motion blur: 1.11.5), all on by default, each with a panel control and a command line
 switch (docs/SETUP.md). Every constant is in the table 2.8. Cost at the AL1 field start (8 cars, 1600x900, Radeon 9070
 XT, `--fxbench=145,265`): render GPU time 1.58 ms mean / 3.03 ms p99 with all four on, 1.30 / 2.73 ms with all off
 (`--nomsaa --nossao --noexposure --nograde`); the frame time (5.2 ms) is CPU bound and did not change.
@@ -1077,6 +1077,52 @@ from neutral (`--grade=<k>`, `--nograde` = 0). First guesses (2026-12-15, for th
 | CL1 (T, R inherit) | saturation 1.08, contrast 1.03, gain (1, 0.975, 0.93), lift (0.012, 0.006, 0) | warm coastal sun (seg 300: mean blue -7, green -3 of 255) |
 | AL3 (R inherits) | saturation 0.95, contrast 1.04, gain (0.95, 0.98, 1), lift (0, 0.004, 0.012) | cool snowy alpine light |
 | AL3 T | `{}` (neutral) | the cool grade fought the sunset |
+
+#### 1.11.5 Motion blur (motion_blur.gd, fx/motion_blur.glsl)
+
+Per-pixel motion blur of the 3D picture, on by default and meant to be subtle (Forza Horizon style, not the long
+radial streaks of older racing games): at speed the scenery and the road towards the screen edges get a soft, short
+smear, other cars a little; standing or slow, nothing. A `CompositorEffect` on the main camera only
+(`PostFx.attach_camera`), after the transparent pass (before the glow and the tonemapper, so bright lights smear in
+HDR). The HUD and the cockpit dashboard are 2D on top and never blurred.
+
+Technique: McGuire, Hennessy, Bukowski, Osman, "A Reconstruction Filter for Plausible Motion Blur" (I3D 2012), in
+four compute passes. (1) per pixel the blur vector from Godot's motion vectors (`needs_motion_vectors`): × exposure,
+part of the camera's turn taken out, dead zone, cap; (2) the longest vector per tile, (3) per 3x3 tiles,
+(4) a depth-aware gather of 12 samples along the neighbourhood's vector, jittered per pixel and frame (interleaved
+gradient noise, Jimenez 2014). The soft depth compare decides who smears over whom: a fast pixel only over one behind
+it, a sharp one in front stays sharp (the own car against the rushing road). Own code; the Godot API usage follows
+the engine's compositor documentation.
+
+- Exposure (`SHUTTER_S` 1/120 s, a 180° shutter at 60 fps) × the panel's k. Godot's motion vectors are per drawn
+  frame, so they are scaled by SHUTTER_S / frame time: the same blur at 60 and 240 fps.
+- Cap (`CAP_FRAC` 2 % of the height, 18 px at 900 rows, × k) and dead zone (`DEAD_FRAC` 0.15 %, 1.4 px, × k: cut off
+  the length first, so slow motion stays sharp and the blur grows in without a step).
+- Camera turn (`ROT_KEEP` 0.25): only a quarter of the blur that the camera's own rotation causes stays on the static
+  world (steering, the chase camera's easing, the cockpit view's random pitch shake would otherwise smear the whole
+  picture). The shader computes per pixel the move a static point would make under this camera move (from the depth)
+  and the part of it that is the turn alone; a pixel that does not move like the static world (the own car riding
+  with the camera, other cars) keeps its measured motion, so the own car does not pick up a blur from the turn.
+- The sky writes no motion vectors: it gets the turn-only move (infinitely far) analytically.
+- Cuts: no blur for `CUT_FRAMES` (2) frames after a view change (main.gd `cam_view_key`: mode, bumper camera, end of
+  the start camera; `PostFx.camera_cut`), a reset, a camera jump over `CUT_JUMP_M` (10 m) in one frame, a projection
+  change; and the blur fades out while the camera turns faster than `ROT_FADE_LO` ... `ROT_FADE_HI` (120 ... 300 °/s):
+  the look-back turn (180° in 0.1 s) and the crash camera spinning do not smear.
+- MSAA 4x: Godot renders the motion vectors multisampled and resolves them (and the depth, `access_resolved_depth`)
+  before this effect; on silhouette pixels the resolved vector is the average of the samples, which only softens the
+  blur's edge by a pixel. Checked: with MSAA 4x the measured motion vectors agree with the static-world move within
+  about 10 % (`--mbdebug=1`, AL1 seg 300).
+- The rear-view mirror has no compositor: it stays sharp. Its picture is small, it shows the road moving away (a blur
+  there reads as noise, not speed) and it would need its own motion vectors (a second velocity pass).
+- Transparent surfaces (particles, sprites with blending) write no motion vectors: they take the vector of what is
+  behind them (smoke over the road smears a little along the road).
+
+Debug: `--mbdebug=1` prints Godot's motion vector and the static-world move at 8 spots (lines `MBDEBUG`, px per
+frame; they agree on the static world when the matrices are right), `--mbdebug=2` shows the blur length / cap as grey.
+Cost at the AL1 field start (as 1.11): render GPU time 1.72 ms mean with the blur, 1.57 ms without (`--nomotionblur`);
+the frame time is CPU bound and unchanged. Screenshots AL1 seg 300 at 200 km/h, chase and cockpit view, on / off:
+workspaces/postfx/shots/mb_chase_on/off.png, mb_cockpit_on/off.png (2026-12-15).
+Panel "Motion blur" (section "Lights, glow & post") 0 ... 2 (`--motionblur=<k>`, `--nomotionblur` = 0).
 
 ## 2. Every knob
 
@@ -1295,7 +1341,7 @@ and its sun part equals the unshadowed formula); `--seg=<n> --v=<m/s> --time=<s>
 lamp part, light, "dash" = lum(dash_mod), the unshadowed "open" value and the omni formula's "pool"); `--stop-below=<f>` stops in the first
 shadow; `--perf` prints the probe's render time; `--png=<file>` a screenshot.
 
-### 2.8 Anti-aliasing, ambient occlusion, eye adaptation, colour grade (post_fx.gd)
+### 2.8 Anti-aliasing, ambient occlusion, eye adaptation, colour grade, motion blur (post_fx.gd, motion_blur.gd)
 
 | Knob | Where | Default | Range | Effect | Interactions | Change | Check |
 |---|---|---|---|---|---|---|---|
@@ -1310,6 +1356,12 @@ shadow; `--perf` prints the probe's render time; `--png=<file>` a screenshot.
 | "Eye adaptation" | `exp_k`, `EXP_K_MAX`, `add_exposure_control` | 1.0 | 0 ... 2 (0 = exposure 1 always) | × strength | - | panel (section "Sun, shadows & exposure"), `--exposure=<k>`, `--noexposure` | screenshot pair at a tunnel exit |
 | Track grade | `LIGHT_SCENE.grade` {`brightness`, `contrast`, `saturation`, `gain`, `lift`}, `GRADE_NEUTRAL`, `grade_values`, `apply_grade` | neutral (CL1, AL3; AL3 T `{}`: 1.11.4) | adjustments around 1; gain / lift colours (HDR texture, > 1 allowed) | colour grade of the whole frame | after the tonemapper; the sky too; a variant's entry replaces the track's whole grade | table | screenshot pair `--nograde`, label "(track's)" |
 | "Colour grade" | `grade_k`, `GRADE_K_MAX` | 1.0 | 0 ... 2 (0 = neutral) | every grade value moved k of the way from neutral | - | panel (section "Lights, glow & post"), `--grade=<k>`, `--nograde` | label |
+| "Motion blur" | `MotionBlur.k`, `K_MAX`, `PostFx.set_motion_blur` | 1.0 | 0 ... 2 (0 = off: no motion vectors rendered) | exposure, cap and dead zone × k | main camera only, not the mirror (1.11.5) | panel (section "Lights, glow & post"), `--motionblur=<k>`, `--nomotionblur` | screenshot pair at speed |
+| Exposure | `SHUTTER_S` | 1/120 s | > 0 | blur = motion in this time (frame-rate independent) | longer: longer smears everywhere | constant | screenshot pair |
+| Cap / dead zone | `CAP_FRAC`, `DEAD_FRAC` | 2 %, 0.15 % of the height | cap ≤ about 4 % (the tile size follows it) | longest smear; length cut off before the blur starts | dead zone: slow = sharp | constant | `--mbdebug=2` |
+| Camera turn | `ROT_KEEP` | 0.25 | 0 ... 1 | share of the camera rotation's blur kept on the static world | the own car and other cars keep their measured motion | constant | steering, cockpit on a rough surface |
+| Cuts | `ROT_FADE_LO`, `ROT_FADE_HI`, `CUT_JUMP_M`, `CUT_FRAMES`, main.gd `cam_view_key` | 120 / 300 °/s, 10 m, 2 frames | - | no blur over view changes, resets, look-back turn, spins | - | constant | look back (B), C through the views |
+| Gather | `SOFT_Z_M`, `SOFT_Z_REL`, glsl `SAMPLES`, `TILE_MIN` | 0.5 m + 2 % of the distance, 12, 8 px | - | soft depth compare, samples per pixel, smallest tile | fewer samples: visible steps | constant | screenshot crops |
 
 ## 3. Per-track values
 

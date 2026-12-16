@@ -707,6 +707,14 @@ static reading, not checked by emulation or in the game.
   cars and at walls (CY1, TR4 at night: too strong or halos?); the CL1 / AL3 grades and whether more tracks want one.
   Open: the roadside props have no alpha to coverage (half-transparent trees in Godot 4.7, cause not found); the eye
   adaptation knows tunnel node runs only (not CL3's forest roof or TR7's hall).
+  2026-12-15 (part B): per-pixel motion blur (motion_blur.gd + fx/motion_blur.glsl, docs/LIGHTING.md 1.11.5; panel
+  "Motion blur", `--motionblur=<k>`, `--nomotionblur`): McGuire's reconstruction filter on Godot's motion vectors,
+  1/120 s exposure, capped at 2 % of the height, a dead zone so slow = sharp, only a quarter of the camera's own turn
+  blurs the scenery, none over view changes, resets and the look-back turn; the own car, HUD, dashboard and mirror stay
+  sharp. Cost +0.15 ms render GPU time. To check in the game: AL1 / CL1 at full speed in the chase and cockpit view
+  (is the smear at the edges and on the road near the car subtle enough, slider 0.5 ... 1.5?), overtaking and being
+  overtaken (other cars), steering hard and the cockpit on gravel (no smear of the whole picture), B (look back) and C
+  (no smear when switching), crashes (camera 13), smoke over the road, a low frame rate (the blur should look the same).
 - [ ] Volumetric smoke layer for dense clouds (FogVolume or raymarching) on the same source data (SmokeSource): a
   standing burnout or a long spin builds a cloud that billboards can only approximate.
 - [ ] Sparks on wall contact (and car-to-car scrapes): particles.gd could take them as another effect; driven by the
