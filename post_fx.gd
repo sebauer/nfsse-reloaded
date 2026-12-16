@@ -15,15 +15,16 @@ extends Node
 ## Anti-aliasing. MSAA smooths the polygon edges of the 3D scene (the track's low-poly silhouettes, the cars, the
 ## walls against the sky); the alpha-cut surfaces of the track model (the tree lines, fences and signs drawn with the
 ## track shader: alpha scissor 0.5) get alpha to coverage on top (with MSAA off it has no effect, the cut stays as
-## before). ALPHA_EDGE = the scissor threshold: at 0.3 the cut grew outwards and the dark fringe texels showed as dots
+## before). ALPHA_EDGE 0: Godot adds it to ALPHA_SCISSOR_THRESHOLD (0.5), so 0 keeps the cut at 0.5; 0.5 made it 1.0 and
+## near tree walls / fences vanished (AL1 seg 810). An edge of 0.3 showed dark fringe texels as dots
 ## in the sky. The roadside props (StandardMaterial3D sprites) keep the plain cut: Godot's alpha to coverage made the
-## near trees half transparent there (2026-12-15, cause not found; docs/LIGHTING.md 1.11.1).
+## near trees half transparent there (2026-12-15, likely the same added edge; not retried, docs/LIGHTING.md 1.11.1).
 ## SMAA (a screen-space filter over the finished picture) is off by default: on top of MSAA it hardly finds an edge
 ## left, and it also softens the painted textures' own pixel steps (lettering, road lines), docs/LIGHTING.md 1.11.1.
 const AA_MODES := [Viewport.MSAA_DISABLED, Viewport.MSAA_2X, Viewport.MSAA_4X, Viewport.MSAA_8X]
 const AA_NAMES := ["Off", "MSAA 2x", "MSAA 4x", "MSAA 8x"]
 const AA_DEFAULT := 2          # index into AA_MODES: MSAA 4x
-const ALPHA_EDGE := 0.5        # Godot's ALPHA_ANTIALIASING_EDGE
+const ALPHA_EDGE := 0.0        # Godot's ALPHA_ANTIALIASING_EDGE
 
 ## Ambient occlusion (Godot's SSAO). Subtle contact shading: under the cars, at the feet of walls and barriers, in the
 ## corners of tunnel portals and buildings. It darkens the ambient part of the light (AO_LIGHT_AFFECT also a little of

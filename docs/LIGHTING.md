@@ -1020,13 +1020,17 @@ XT, `--fxbench=145,265`): render GPU time 1.58 ms mean / 3.03 ms p99 with all fo
   the polygon edges: the low-poly hill and wall silhouettes against the sky, road edges, the cars. Panel "Anti-aliasing"
   Off / MSAA 2x / 4x / 8x (`--msaa=0|2|4|8`, `--nomsaa`).
 - Alpha to coverage on the track shader's alpha-cut surfaces (`TRACK_SHADER` with alpha scissor: tree lines, fences,
-  signs drawn as part of the track model): `alpha_to_coverage_and_one`, `ALPHA_ANTIALIASING_EDGE` = `ALPHA_EDGE` 0.5
-  (the scissor threshold), `ALPHA_TEXTURE_COORDINATE` = UV in texels. Without MSAA it does nothing (the plain cut).
+  signs drawn as part of the track model): `alpha_to_coverage_and_one`, `ALPHA_ANTIALIASING_EDGE` = `ALPHA_EDGE` 0.0
+  (Godot ADDS the edge to `ALPHA_SCISSOR_THRESHOLD` when both are set, so the effective edge is the scissor's 0.5),
+  `ALPHA_TEXTURE_COORDINATE` = UV in texels. The first version set 0.5 (effective 1.0): every texel below full
+  opacity was cut, and near tree walls and fences (magnified, sharp alpha slopes) vanished within ~25 m (AL1 seg 810,
+  the owner's report 2026-12-15). Without MSAA it does nothing (the plain cut).
   Tried and rejected: edge 0.3 (the cut grew outwards: the dark fringe texels showed as dots in the sky on AL1 seg 1614, and a near tree line at the AL1 tunnel exit filled its gaps with dark);
   a constant texture coordinate (no mip correction: thin poles turned half transparent, CY1 seg 60).
 - The roadside props (StandardMaterial3D sprites, main.gd `_fix_alpha_materials`) keep the plain cut: with Godot's
   `ALPHA_ANTIALIASING_ALPHA_TO_COVERAGE_AND_TO_ONE` on them the near trees came out half transparent (AL1 seg 1614,
-  also after setting `albedo_texture_size` by hand). Cause not found; open point (section 4).
+  also after setting `albedo_texture_size` by hand). Likely the same cause as above (edge 0.5 on top of the scissor
+  0.5 = 1.0); not retried yet, open point (section 4).
 - SMAA (`--smaa`, panel checkbox, off): on top of MSAA 4x it changed the AL1 seg 1614 picture by 0.16 / 255 on
   average (MSAA itself: 3.3), mostly by softening the painted textures' own pixel steps. Kept as an option only.
 - The fine dot grid of far fences (CY1 seg 60) is in the original texture cut too; with MSAA + alpha to coverage it is
@@ -1347,7 +1351,7 @@ shadow; `--perf` prints the probe's render time; `--png=<file>` a screenshot.
 |---|---|---|---|---|---|---|---|
 | "Anti-aliasing" | `AA_MODES`, `AA_DEFAULT`, `aa_index`, `add_aa_controls` | MSAA 4x | Off, MSAA 2x, 4x, 8x | MSAA of the main view and the mirror | alpha to coverage needs MSAA; cost about +0.3 ms GPU together with SSAO (1.11) | panel (section "Scenery & rendering"), `--msaa=0\|2\|4\|8`, `--nomsaa` | screenshot pair |
 | "SMAA" | `smaa`, `apply_aa` | off | on / off | screen-space edge filter on top | softens the textures (1.11.1) | panel checkbox, `--smaa` | screenshot pair |
-| Alpha edge | `ALPHA_EDGE`, `A2C_RENDER_MODE`, `a2c_fragment`, track_material.gd `TRACK_SHADER` placeholder 1 / 3 | 0.5 | 0 ... 1 (keep = the scissor threshold) | alpha to coverage on the track shader's cut surfaces | lower: dots in the sky; props not included (1.11.1) | constant | `verify/variants.gd`, screenshot |
+| Alpha edge | `ALPHA_EDGE`, `A2C_RENDER_MODE`, `a2c_fragment`, track_material.gd `TRACK_SHADER` placeholder 1 / 3 | 0.0 | 0 ... 0.5 (added to the scissor 0.5; > 0 cuts near tree walls away) | alpha to coverage on the track shader's cut surfaces | lower: dots in the sky; props not included (1.11.1) | constant | `verify/variants.gd`, screenshot |
 | SSAO shape | `AO_RADIUS`, `AO_POWER`, `AO_DETAIL`, `AO_HORIZON`, `AO_SHARPNESS`, `AO_LIGHT_AFFECT` | 1.2 m, 1.6, 0.3, 0.08, 0.98, 0.2 | Godot's ranges | reach, falloff, small-scale pass, flat-occluder cut, blur, share of direct light | larger radius rings the low-poly hills | constant | screenshot pair `--nossao` |
 | "Ambient occlusion" | `ao_k`, `AO_INTENSITY`, `AO_K_MAX`, `apply_ao` | 1.0 (intensity 1.6) | 0 ... 2 (0 = off) | SSAO intensity × k | mirror environments synced (`sync_mirror`) | panel (section "Lights, glow & post"), `--ssao=<k>`, `--nossao` | label |
 | Tunnel luminance | `EXP_TUNNEL_LUM`, `EXP_DEPTH_RAMP_M`, `EXP_RUN_MIN_M`, `EXP_RUN_FULL_M`, `scene_luminance` | 0.35, 15 m, 50 m, 70 m | lum 0 ... 1 | what the eye sees deep in a long tunnel, how fast it gets there, which runs count | `TrackModes.tunnel_runs` / `tunnel_depth` of the camera (main.gd `_tunnel_light`) | constant | exposure series (1.11.3) |
@@ -1785,7 +1789,7 @@ and AL2 / AL22 T (the glow is centred near 93°). The other standard pictures sh
 
 ## 4. Known limits and open points
 - **Post extras (2026-12-15, 1.11):** the roadside props (StandardMaterial3D sprites) get no alpha to coverage (it made
-  the near trees half transparent in Godot 4.7, cause not found), so their cut edges are smoothed only by MSAA where
+  the near trees half transparent; likely the edge added to the scissor threshold, not retried), so their cut edges are smoothed only by MSAA where
   polygons end, not along the cut. The eye adaptation knows tunnels only (the run of tunnel node modes), not CL3's
   forest roof, TR7's hall or a night track; its values and the colour grades are first guesses, not checked in the game.
 - **Lighthouse beam (2026-12-11):** a cone mesh, not volumetric: it has no shadow of the tower or the hills inside it
