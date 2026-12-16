@@ -2,7 +2,7 @@
 """Rebuild every asset NFSSE Reloaded derives from the original game data (cars/, tracks/), in a fixed order.
 
 What each step makes, from which original file and for whom: ASSETS.md. The steps call the exporters of the toolkit
-(toolkit/nfsse/<tool>.py, run as scripts); no other program is needed.
+(toolkit/nfsse/<tool>.py, run as scripts); no other program is needed (but the optional step upscale: realesrgan-ncnn-vulkan).
 
     python3 build_assets.py --game <game folder> [options]        (from the repository root; Windows: python)
 
