@@ -194,7 +194,8 @@ const LIGHT_SCENE := {
 	"CY3/T": {"preset": "evening", "dark": true, "head": 0.5, "sun_rot": Vector3(-20, -3, 0)},
 	# TR6: mirrored since 2026-12-05 (HORIZON_MIRROR); the glow lies mid-picture (x 123 ... 514, brightest around
 	# x 448), so the first half is unchanged and the mirrored second half shows it at 234° instead of 306°: 126° kept.
-	"TR6/T": {"preset": "evening", "dark": true, "head": 0.5, "sun_rot": Vector3(-6, -126, 0), "sun_color": Color(1.0, 0.84, 0.54),
+	# 2026-12-16 (owner): the light moved from the skyline glow (6°, 126°) to the lit clouds (20°, 100°); sun 1.6 × sin 6° / sin 20°.
+	"TR6/T": {"preset": "evening", "dark": true, "head": 0.5, "sun_rot": Vector3(-20, -100, 0), "sun": 0.489, "sun_color": Color(1.0, 0.84, 0.54),
 		"haze_color": Color(0.5, 0.36, 0.3)},
 	# TR1, TR2 T: the horizon shows a whole sun, so a soft shadow (still overcast: grey, cool, flat): more sun, less
 	# ambient and contrast than the preset at the same level-ground L (12°: 0.751 vs the preset's 0.747); shadowed

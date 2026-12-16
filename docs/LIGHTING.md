@@ -220,7 +220,7 @@ standard, T and R picture was checked (R pictures equal the standard ones).
 | CL1 T | the whole sky glows: band 10 ... 18°, no disc | 18°, 65° | kept (light inside the band) |
 | TR1 T, TR2 T | discs 12.1° / 10.0° and 11.5° / 9.5° (half behind the hills), heading 0 | 12°, 0° | kept |
 | TR3 T | bright mist in the lake gap, 5.6° / 4.6°, heading 104 | 6°, 104° | kept |
-| TR6 T | two glows: lit clouds 18 ... 21° (heading 75 ... 120) and the skyline glow 3 ... 8° (90 ... 150), no disc | 6°, 126° | kept (on the lower glow; open: the owner may prefer 20°, 100°) |
+| TR6 T | two glows: lit clouds 18 ... 21° (heading 75 ... 120) and the skyline glow 3 ... 8° (90 ... 150), no disc | 6°, 126° | **20°, 100°, sun 0.489** (owner, 2026-12-16: on the lit clouds instead of the skyline glow) |
 | CY3 T, TR7 T | grey / overcast, no sun (CY3 T's brightest pixels are the picture's top rows) | 20°, 3° / 18°, 133° | kept |
 | every other standard and R picture | day skies, CL2 / CL3 golden bands without a disc, TR4 night, TR1 a white cumulus (not a sun) | default 50°, 330° | kept |
 
