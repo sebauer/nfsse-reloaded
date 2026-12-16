@@ -30,9 +30,12 @@ CT = {5123: '<u2', 5125: '<u4', 5126: '<f4'}
 # 'random' | 'big', pieces of at least this many triangles are always kept)
 PRESETS = {
     # (a fifth value: the kept triangles are also merged on a grid of this many metres, for trunks and thick branches)
-    'jacaranda_tree': {'node': None, 'parts': {
+    # 'crown': (from height m, vertical factor, horizontal factor): everything above that height is pressed flat
+    # towards the top and pulled in: the jacaranda's tall round crown becomes the flat, closed umbrella of the game's
+    # tree; with more and bigger leaf clusters kept than the open original has
+    'jacaranda_tree': {'node': None, 'crown': (7.0, 0.5, 0.82), 'parts': {
         'jacaranda_tree_trunk': (1.0, 1.0, 'big', 0, 0.10),
-        'jacaranda_tree_leaves': (0.05, 4.2, 'random', 10 ** 9),
+        'jacaranda_tree_leaves': (0.055, 5.2, 'random', 10 ** 9),
         'jacaranda_tree_branches': (0.012, 1.0, 'big', 10 ** 9, 0.05)}},
     'searsia_burchellii': {'node': 'searsia_burchellii_medium_LOD0', 'parts': {
         'searsia_burchellii': (0.01, 1.0, 'big', 60),
@@ -209,6 +212,19 @@ def reduce(src, preset, out):
         P2, N2, UV2, I2 = thin(P, N, UV, I, keep, scale, mode, always, rng)
         if cell > 0.0:
             P2, N2, UV2, I2 = cluster(P2, N2, UV2, I2.astype(np.int64), cell)
+        if 'crown' in pr:
+            y0, ky, kxz = pr['crown']
+            P2 = P2.copy()
+            top = float(acc(p['attributes']['POSITION'])[:, 1].max()) if 'top' not in pr else pr['top']
+            pr.setdefault('top', max(float(acc(q['attributes']['POSITION'])[:, 1].max())
+                                     for q in g['meshes'][node['mesh']]['primitives']))
+            top = pr['top']
+            up = P2[:, 1] > y0
+            w = np.clip((P2[:, 1] - y0) / 2.0, 0.0, 1.0)             # eased in over 2 m above y0 (no kink in the trunk)
+            flat = top - (top - P2[:, 1]) * ky - (top - y0) * (1.0 - ky)   # the crown's foot stays at y0
+            P2[:, 1] = np.where(up, P2[:, 1] + (flat - P2[:, 1]) * w, P2[:, 1])
+            P2[:, 0] *= 1.0 + (kxz - 1.0) * w
+            P2[:, 2] *= 1.0 + (kxz - 1.0) * w
         print('  %-28s %7d -> %6d triangles' % (mname, len(I) // 3, len(I2) // 3))
         prims.append((P2, N2, UV2, None, I2, p['material']))
     mats = g['materials']

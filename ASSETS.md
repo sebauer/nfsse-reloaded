@@ -165,7 +165,7 @@ but the leaves' colour map and Poly Haven's separate alpha map, `<...>_alpha_1k.
 into one RGBA PNG: the glTF download leaves the alpha map out). `<model>_impostor.png` beside each model is a
 picture of that model for the far level of detail, rendered by `tools/bake_impostors.gd` (a window is needed:
 `Godot --path . -s res://tools/bake_impostors.gd`; run it again after changing a model or its tint).
-61.5 MB in total, 19.7 MB of it the sky.
+62.0 MB in total, 19.7 MB of it the sky.
 
 | asset | source | author (Poly Haven) | licence | size |
 |---|---|---|---|---|
@@ -175,7 +175,7 @@ picture of that model for the far level of detail, rendered by `tools/bake_impos
 | `assets/modern/coast_sand_01/` (sand) | https://polyhaven.com/a/coast_sand_01 | Rob Tuytel | CC0 | 2.6 MB |
 | `assets/modern/rock_face_03/` (rock) | https://polyhaven.com/a/rock_face_03 | Dario Barresi (photography), Rico Cilliers (processing) | CC0 | 2.7 MB |
 | `assets/modern/concrete_wall_008/` (concrete) | https://polyhaven.com/a/concrete_wall_008 | Charlotte Baglioni (photography), Dario Barresi (processing) | CC0 | 1.7 MB |
-| `assets/modern/props/jacaranda_tree/` (tree: reduced mesh + 1K textures) | https://polyhaven.com/a/jacaranda_tree | Rob Tuytel, Rico Cilliers | CC0 | 13.4 MB |
+| `assets/modern/props/jacaranda_tree/` (tree: reduced mesh, its crown reshaped flat by the tool, + 1K textures) | https://polyhaven.com/a/jacaranda_tree | Rob Tuytel, Rico Cilliers | CC0 | 13.9 MB |
 | `assets/modern/props/searsia_burchellii/` (bush: its medium plant, reduced + 1K textures) | https://polyhaven.com/a/searsia_burchellii | James Ray Cock, Jenelle van Heerden | CC0 | 6.8 MB |
 | `assets/modern/props/palm/textures/` (bark of the generated palm) | https://polyhaven.com/a/palm_tree_bark | Dimitrios Savva, Rico Cilliers | CC0 | 4.9 MB |
 | `assets/modern/sky/kloofendal_48d_partly_cloudy_puresky_4k.hdr` (4096 x 2048 HDRI) | https://polyhaven.com/a/kloofendal_48d_partly_cloudy_puresky | Greg Zaal (original), Jarod Guest (sky edits) | CC0 | 19.7 MB |

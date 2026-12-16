@@ -285,6 +285,42 @@ static func _tube(st: SurfaceTool, a: Vector3, b: Vector3, ra: float, rb: float,
 		for p: Array in pts:
 			st.set_color(col); st.set_normal(p[1]); st.set_uv(p[2]); st.add_vertex(p[0])
 
+## A round tube along `path` with a radius per point: one skin with smooth normals (rings share their corners;
+## the cross-section's frame is carried along the path, so bends do not twist or kink).
+static func _sweep(st: SurfaceTool, path: Array, radii: Array, col: Color, sides := 16) -> void:
+	var rings := []
+	var prev_s := Vector3.ZERO
+	for i in path.size():
+		var d: Vector3 = ((path[mini(i + 1, path.size() - 1)] as Vector3) - (path[maxi(i - 1, 0)] as Vector3)).normalized()
+		var s := prev_s - d * prev_s.dot(d)
+		if s.length() < 1e-4: s = d.cross(Vector3.FORWARD if absf(d.z) < 0.9 else Vector3.RIGHT)
+		s = s.normalized(); prev_s = s
+		var t := d.cross(s)
+		var ring := []
+		for k in sides + 1:
+			var a := TAU * k / sides
+			var n := s * cos(a) + t * sin(a)
+			ring.append([(path[i] as Vector3) + n * float(radii[i]), n])
+		rings.append(ring)
+	for i in rings.size() - 1:
+		for k in sides:
+			var q := [rings[i][k], rings[i + 1][k], rings[i + 1][k + 1], rings[i][k + 1]]
+			for j: int in [0, 1, 2, 0, 2, 3]:
+				st.set_color(col); st.set_normal(q[j][1]); st.set_uv(Vector2.ZERO); st.add_vertex(q[j][0])
+
+## An ellipsoid (smooth). half: 0 = whole, -1 = only its lower half (a bowl), 1 = only its upper half.
+static func _ellipsoid(st: SurfaceTool, c: Vector3, rad: Vector3, col: Color, segs := 24, rings := 12, half := 0) -> void:
+	var lat0 := -PI / 2.0 if half <= 0 else 0.0; var lat1 := PI / 2.0 if half >= 0 else 0.0
+	var pt := func(i: int, j: int) -> Array:
+		var lat := lerpf(lat0, lat1, float(j) / rings); var lon := TAU * i / segs
+		var u := Vector3(cos(lat) * cos(lon), sin(lat), cos(lat) * sin(lon))
+		return [c + u * rad, (u / rad).normalized()]
+	for j in rings:
+		for i in segs:
+			var q := [pt.call(i, j), pt.call(i + 1, j), pt.call(i + 1, j + 1), pt.call(i, j + 1)]
+			for k: int in [0, 1, 2, 0, 2, 3]:
+				st.set_color(col); st.set_normal(q[k][1]); st.set_uv(Vector2.ZERO); st.add_vertex(q[k][0])
+
 static func _box(st: SurfaceTool, lo: Vector3, hi: Vector3, col: Color) -> void:
 	var c := (lo + hi) * 0.5; var e := (hi - lo) * 0.5
 	for ax in 3:
@@ -442,22 +478,33 @@ static func build_lamp(tex: Texture2D, w: float, h: float, par: Dictionary, lamp
 	var px := float(par.pole_u) * w; var ay := (1.0 - float(par.arm_v)) * h
 	var hb: Array = par.head
 	var r := float(par.get("radius", 0.09))
-	_tube(st, Vector3(px, 0, 0), Vector3(px, 0.9, 0), r * 1.6, r * 1.6, steel)                 # the foot
-	_tube(st, Vector3(px, 0.9, 0), Vector3(px, ay - 0.35, 0), r, r * 0.8, steel)
-	var bend := 6                                                                                 # a quarter bend into the arm
-	var prev := Vector3(px, ay - 0.35, 0)
-	for i in range(1, bend + 1):
-		var a := PI / 2.0 * i / bend
-		var p := Vector3(px + 0.35 * (1.0 - cos(a)), ay - 0.35 + 0.35 * sin(a), 0)
-		_tube(st, prev, p, r * 0.8, r * 0.8, steel, 8); prev = p
-	_tube(st, prev, Vector3(float(hb[0]) * w + 0.05, ay, 0), r * 0.8, r * 0.7, steel, 8)
-	var h0 := Vector3(float(hb[0]) * w, (1.0 - float(hb[3])) * h, -0.22); var h1 := Vector3(float(hb[2]) * w, (1.0 - float(hb[1])) * h, 0.22)
-	_box(st, h0, h1, steel.darkened(0.25))
-	var lens := SurfaceTool.new(); lens.begin(Mesh.PRIMITIVE_TRIANGLES)
 	var lu: Array = par.lens
-	var lc := Vector3(float(lu[0]) * w, (1.0 - float(lu[1])) * h, 0)
-	_box(lens, lc - Vector3(0.38, 0.07, 0.15), lc + Vector3(0.38, 0.03, 0.15), _col(par.get("lens_color", [1.0, 0.84, 0.3])))
-	var parts := [[st, _paint_mat(0.45)], [lens, _paint_mat(0.3, _col(par.get("lens_color", [1.0, 0.84, 0.3])) if lamps_on else Color(0, 0, 0))]]
+	var lc := Vector3(float(lu[0]) * w, (1.0 - float(lu[1])) * h, 0)        # the lens: where track_lights.gd has the light
+	# foot: a base plate with four bolts, a conical shoe, a collar
+	_box(st, Vector3(px - 0.2, 0.0, -0.2), Vector3(px + 0.2, 0.03, 0.2), steel.darkened(0.15))
+	for bx: float in [-0.15, 0.15]:
+		for bz: float in [-0.15, 0.15]:
+			_tube(st, Vector3(px + bx, 0.03, bz), Vector3(px + bx, 0.07, bz), 0.018, 0.018, steel.darkened(0.3), 8)
+	_sweep(st, [Vector3(px, 0.03, 0), Vector3(px, 0.10, 0), Vector3(px, 0.55, 0), Vector3(px, 0.62, 0)], [r * 1.9, r * 1.9, r * 1.45, r * 1.3], steel, 24)
+	# the mast: one conical tube from the shoe up, bent in a smooth quarter circle into the arm, on to the head
+	var bend := 0.75
+	var path: Array = [Vector3(px, 0.62, 0), Vector3(px, 1.2, 0), Vector3(px, 1.26, 0), Vector3(px, 1.32, 0), Vector3(px, ay - bend, 0)]
+	var radii: Array = [r * 1.25, r * 1.2, r * 1.32, r * 1.18, r * 0.95]                 # (a collar at 1.26 m)
+	for i in range(1, 19):
+		var a := PI / 2.0 * i / 18.0
+		path.append(Vector3(px + bend * (1.0 - cos(a)), ay - bend + bend * sin(a), 0)); radii.append(r * lerpf(0.95, 0.8, i / 18.0))
+	var neck := Vector3(lc.x - 0.42, ay, 0)
+	path.append(neck); radii.append(r * 0.7)
+	_sweep(st, path, radii, steel, 20)
+	_sweep(st, [neck - Vector3(0.1, 0, 0), neck - Vector3(0.08, 0, 0), neck + Vector3(0.05, 0, 0)], [r * 0.7, r * 0.95, r * 0.95], steel.darkened(0.2), 16)   # the head's socket
+	# the luminaire: a cobra head (a flattened shell over the lens), and under it the glass bowl at the lens
+	var head_c := Vector3(lc.x + 0.02, lc.y + 0.075, 0)
+	_ellipsoid(st, head_c, Vector3(0.47, 0.115, 0.2), steel.darkened(0.3), 28, 14, 0)
+	var lens := SurfaceTool.new(); lens.begin(Mesh.PRIMITIVE_TRIANGLES)
+	_ellipsoid(lens, lc + Vector3(0.03, 0.045, 0), Vector3(0.3, 0.12, 0.145), _col(par.get("lens_color", [1.0, 0.84, 0.3])) if lamps_on else Color(0.82, 0.84, 0.8), 24, 10, -1)
+	var glass := _paint_mat(0.12, _col(par.get("lens_color", [1.0, 0.84, 0.3])) if lamps_on else Color(0, 0, 0))
+	glass.metallic_specular = 0.9
+	var parts := [[st, _paint_mat(0.42)], [lens, glass]]
 	if par.has("banner") and not art.is_empty():
 		# two banners of cloth, one on each side of the pole, each hung between an upper and a lower bracket arm and
 		# bellied a little by the wind; the game's banner artwork on them (both faces)
@@ -466,7 +513,8 @@ static func build_lamp(tex: Texture2D, w: float, h: float, par: Dictionary, lamp
 		var yt := (1.0 - float(bn[1])) * h - 0.04; var yb := (1.0 - float(bn[3])) * h + 0.04
 		var gap := (r + 0.05) / w
 		for arm_y: float in [yt, yb]:
-			_tube(st, Vector3(float(bn[0]) * w, arm_y, 0), Vector3(float(bn[2]) * w, arm_y, 0), 0.018, 0.018, steel, 6)
+			_tube(st, Vector3(float(bn[0]) * w, arm_y, 0), Vector3(float(bn[2]) * w, arm_y, 0), 0.018, 0.018, steel, 12)
+			_sweep(st, [Vector3(px, arm_y - 0.05, 0), Vector3(px, arm_y - 0.03, 0), Vector3(px, arm_y + 0.03, 0), Vector3(px, arm_y + 0.05, 0)], [r * 1.0, r * 1.2, r * 1.2, r * 1.0], steel.darkened(0.15), 20)   # a clamp
 		for side: Array in [[float(bn[0]) + 0.01, float(par.pole_u) - gap, 1.0], [float(par.pole_u) + gap, float(bn[2]) - 0.01, -1.0]]:
 			var rows := 8; var cols := 3
 			var grid := []

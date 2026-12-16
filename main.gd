@@ -125,6 +125,7 @@ var track_mat := TrackMaterial.new()   # Reloaded: the track shader, emissive li
 var modern := ModernMaterial.new()     # Reloaded: the optional modern look (modern_material.gd, --modern)
 var modern_props := ModernProps.new()  # ... its 3D roadside props (modern_props.gd)
 var modern_ocean := ModernOcean.new()  # ... its sea (modern_ocean.gd)
+var modern_rails := ModernRails.new()  # ... its guard rails and fences (modern_rails.gd)
 var track_overlaps := TrackOverlaps.new()   # Reloaded: where far road parts overlap, only the camera's leg
 var track_lights: TrackLights  # Reloaded: lights at the lamps painted into the tunnels (track_lights.gd)
 var car_lights: CarLights      # Reloaded: the car's headlights, tail and brake lights (car_lights.gd)
@@ -935,6 +936,7 @@ func _load_track(i: int) -> void:
 			track_root.add_child(model)
 			_collect_props(model)
 			modern_ocean.apply(modern, model, road.track_name, track_root)   # modern look: the sea (off: nothing)
+			modern_rails.apply(modern, model, road.track_name, road, track_root)
 			fx.load_track(road)                 # dust colour, the drawn terrain (TrackSurfaces: height, snow)
 			track_overlaps.load_track(model, road, "%s/%s/%s_overlaps.json" % [TRACK_DIR, road.track_name, road.track_name])
 			var anim := "%s/%s_anim.json" % [vdir, road.track_name]
