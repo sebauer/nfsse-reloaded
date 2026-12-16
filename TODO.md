@@ -715,6 +715,10 @@ static reading, not checked by emulation or in the game.
   (is the smear at the edges and on the road near the car subtle enough, slider 0.5 ... 1.5?), overtaking and being
   overtaken (other cars), steering hard and the cockpit on gravel (no smear of the whole picture), B (look back) and C
   (no smear when switching), crashes (camera 13), smoke over the road, a low frame rate (the blur should look the same).
+  2026-12-15 (MSAA edge seam): the dotted dark line in the sky along the tree walls' top edge and the light seam on
+  the grass slopes' upper edge (AL1 seg 1614, CY1 seg 60) were the repeat sampler wrapping the texture's opposite edge
+  row in, made visible by MSAA's extrapolated UVs at polygon edges; the track shader now holds v inside the edge texel
+  centres (track_material.gd, docs/LIGHTING.md 1.11.1). To check in the game: tree walls and slope tops in motion.
 - [ ] Volumetric smoke layer for dense clouds (FogVolume or raymarching) on the same source data (SmokeSource): a
   standing burnout or a long spin builds a cloud that billboards can only approximate.
 - [ ] Sparks on wall contact (and car-to-car scrapes): particles.gd could take them as another effect; driven by the

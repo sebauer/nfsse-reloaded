@@ -1031,6 +1031,18 @@ XT, `--fxbench=145,265`): render GPU time 1.58 ms mean / 3.03 ms p99 with all fo
   `ALPHA_ANTIALIASING_ALPHA_TO_COVERAGE_AND_TO_ONE` on them the near trees came out half transparent (AL1 seg 1614,
   also after setting `albedo_texture_size` by hand). Cause: the same added edge (Godot's default 0.3 on the scissor 0.5 = 0.8). Since 2026-12-15 they get alpha to coverage
   with edge 0 too (`_fix_alpha_materials`): opaque, smooth edges (AL1 seg 1614).
+- Edge seam (fixed 2026-12-15, `TRACK_SHADER` in track_material.gd): with MSAA a dotted dark line ran through the sky
+  along the top edge of the painted tree walls and a light seam along the upper edge of the grass slopes (AL1 seg
+  1614, CY1 seg 60; the seam faintly without MSAA too). Cause: every track surface spans the texture's v 0 ... 1
+  exactly (a terrain strip or fence across: toolkit track_glb.py; checked over all 17 glbs, props aside), the sampler
+  repeats (u tiles along the road), so near v = 0 / 1 bilinear filtering blends in the opposite edge row; and under
+  MSAA the shader runs at the pixel centre even for edge pixels whose centre lies outside the polygon (Godot has no
+  centroid interpolation), so v is extrapolated past 0 and samples the wrapped bottom row: the tree texture's opaque
+  dark bottom row passed the alpha cut on the covered samples. Not a crack, not z-fighting, not alpha to coverage
+  (stays without it): a sampler with repeat off removed it (and broke the u tiling); clamping v alone removed it.
+  Fix: v is clamped to the first / last texel centre of the mip level in use (`textureQueryLod`, sampled with
+  `textureGrad` on the unclamped derivatives, so the mip choice is unchanged); u still repeats. Assumes v stays in
+  0 ... 1 on every track surface (a future exporter change that tiles v would need it dropped for that material).
 - SMAA (`--smaa`, panel checkbox, off): on top of MSAA 4x it changed the AL1 seg 1614 picture by 0.16 / 255 on
   average (MSAA itself: 3.3), mostly by softening the painted textures' own pixel steps. Kept as an option only.
 - The fine dot grid of far fences (CY1 seg 60) is in the original texture cut too; with MSAA + alpha to coverage it is

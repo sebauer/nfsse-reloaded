@@ -52,7 +52,15 @@ void vertex() {
 	world_n = MODEL_NORMAL_MATRIX * NORMAL;
 }
 void fragment() {
-	vec4 c = texture(albedo_tex, UV) * albedo_col;
+	// v held inside the texture's first and last texel centre of the mip level in use (the u axis still repeats): every
+	// track surface spans v 0 ... 1 exactly (a terrain strip or fence across, docs/LIGHTING.md 1.11.1), but the
+	// repeat sampler blends the opposite edge row in there, and under MSAA the edge pixels whose centre lies outside
+	// the polygon extrapolate v past 0 / 1 (no centroid sampling): the tree walls' opaque dark bottom row showed as
+	// dots in the sky along their top edge, a grass texture's light edge row as a seam (AL1 seg 1614)
+	vec2 tsz = vec2(textureSize(albedo_tex, 0));
+	float hv = min(0.5 * exp2(max(ceil(textureQueryLod(albedo_tex, UV).y), 0.0)) / tsz.y, 0.5);
+	vec2 cuv = vec2(UV.x, clamp(UV.y, hv, 1.0 - hv));
+	vec4 c = textureGrad(albedo_tex, cuv, dFdx(UV), dFdy(UV)) * albedo_col;
 	ALBEDO = c.rgb;
 	%s
 	ROUGHNESS = 1.0; SPECULAR = 0.0; METALLIC = 0.0;
@@ -122,7 +130,7 @@ const TRACK_EMISSION := """
 		vec2 ts = vec2(textureSize(emit_peak, 0));
 		vec2 dx = dFdx(UV) * ts, dy = dFdy(UV) * ts;
 		float lod = 0.5 * log2(max(max(dot(dx, dx), dot(dy, dy)), 1e-8));
-		vec3 pk = texture(emit_peak, UV).rgb * albedo_col.rgb;
+		vec3 pk = textureGrad(emit_peak, cuv, dFdx(UV), dFdy(UV)).rgb * albedo_col.rgb;   // cuv: see fragment()
 		e = max(e + far_glow * clamp(lod, 0.0, 1.0) * (pk - e), vec3(0.0));
 	}
 	EMISSION = e * emit_tint * (emit_strength * glow_gain);
