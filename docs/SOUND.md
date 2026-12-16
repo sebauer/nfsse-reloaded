@@ -151,13 +151,13 @@ Four changes, in the order the signal meets them:
   catches peaks, one-shots and sliders above 100 %, the limiter is the safety net:
 - `Opponents`: an `AudioEffectCompressor` on the sum of the three Opponent buses (threshold -1 dB, ratio 3:1, attack
   10 ms, release 250 ms, no make-up gain). Its threshold is on the per-channel peak at that bus, where a centred voice
-  is still 3 dB down (the pan-law amplifier comes after it, on SFX); a voice fully to one side is 0.16 dB down on its near
-  channel with the stereo width 0.8 (0.97 dB with the old 0.5; section 3 "Stereo width"), so a single opponent voice
+  is still 3 dB down (the pan-law amplifier comes after it, on SFX); a voice fully to one side is 0.26 dB down on its near
+  channel with the stereo width 0.75 (0.97 dB with the old 0.5; section 3 "Stereo width"), so a single opponent voice
   (at most its logic level) still stays under the threshold, and the pack below leaves the compressor idle. Without opponents nothing passes through it. The player's buses bypass it: the own car is never ducked (no sidechain: a
   sidechain from the player's engine would duck the opponents whenever the player revs, which is not what was asked).
   The opponents' wind is on Road Noise and is not compressed (it is quiet: x 6 / 10 of the outside view).
 - `Master`: an `AudioEffectHardLimiter` as the last effect (ceiling -0.3 dBFS, release 0.1 s): the safety net for
-  whatever still sums up (several near cars, the pan law's up to +2.85 dB on the near ear at the stereo width 0.8, the
+  whatever still sums up (several near cars, the pan law's up to +2.75 dB on the near ear at the stereo width 0.75, the
   reverb, sliders at 200 %).
   Not a level knob.
 The +3.01 dB pan-law amplifier on SFX stays (calibration: it only puts a centred voice back at the logic level); the
@@ -193,13 +193,13 @@ the law before this change (main's near boost up to +1 dB, no budget, no trim), 
 | full field grid + start, cockpit, now (max over the run) | | 0 dB | -8.7 / +2.3 dB | 0 / -2.2 dB | -8.6 dBFS power (worst frame -1.5 coherent) |
 | pack, chase far, `REF_DISTANCE` 3 m (2026-12-13, `view_db` -8.54 dB) | -3.5 dB | 0 dB | -8.3 / -1.4 dB | 0 / 0 dB | **-12.0 / -4.3 dBFS** |
 | full field grid + start, chase far, `REF_DISTANCE` 3 m (max over the run) | | 0 dB | -17.3 / -6.3 dB | 0 / 0 dB | -17.1 dBFS power (worst frame -9.3 coherent) |
-| pack, chase far, stereo width 0.8 + rear shading (2026-12-15) | -3.5 dB | 0 dB | -7.9 / -1.1 dB | 0 / 0 dB | **-11.7 / -4.1 dBFS** |
-| full field grid + start, chase far, stereo width 0.8 + rear shading (max over the run) | | 0 dB | -16.9 / -6.1 dB | 0 / 0 dB | -17.1 dBFS power (worst frame -9.1 coherent) |
+| pack, chase far, stereo width 0.75 + rear shading (2026-12-15) | -3.5 dB | 0 dB | -8.0 / -1.1 dB | 0 / 0 dB | **-11.8 / -4.1 dBFS** |
+| full field grid + start, chase far, stereo width 0.75 + rear shading (max over the run) | | 0 dB | -16.9 / -6.1 dB | 0 / 0 dB | -17.1 dBFS power (worst frame -9.1 coherent, measured at 0.8) |
 
 The budget does not act at the grid and the start (cars 8 m and more apart, `field_db` stays 0); in the pack it takes
 1.9 dB (chase far) / 3.8 dB (cockpit) off; with `REF_DISTANCE` 3 m (section 3, "Output stage") the chase far pack is
 6 dB lower through `view_db` and the budget no longer acts there (the cockpit rows are unchanged). The wider stereo of
-2026-12-15 puts the side voices about 0.8 dB higher on their near channel (estimate per voice on its louder ear), the
+2026-12-15 puts the side voices about 0.7 dB higher on their near channel (estimate per voice on its louder ear), the
 rear shading the car behind 1.5 dB lower: the pack and the start move by +0.3 ... +0.4 dB, the compressor stays idle. Of the about 9 dB the pack lost at Master, the trim gives 6 dB, the near
 cap and the budget the rest (the near cap takes only about 1.5 dB off a full-throttle engine, whose logic level is
 close to 0 dB, but 7 dB and more off its squeal and up to 15 dB off the quiet loops). The coherent bound (every sample peak in phase) stays just under 0 dBFS, so the
@@ -289,7 +289,7 @@ which sits 4 ... 6 m behind the car: a car behind was nearer to it than the play
 By distance alone, opponents are therefore louder than before in the chase views when they are beside or ahead of
 the player (nearer to the head than to the camera) and quieter when they are right behind it: an engine 5 m behind is now as loud as one
 5 m ahead (since 2026-12-15 1.5 dB quieter and duller: "Rear shading" below) and not louder than one 5 m beside (the side
-one gets the pan law's +2.85 dB on the near ear at the stereo width 0.8); with the camera as the listener the one behind
+one gets the pan law's +2.75 dB on the near ear at the stereo width 0.75); with the camera as the listener the one behind
 was 2.2 m from it.
 
 ### Opponents' distance law (main's tuning, carried over 2026-12-11; near field capped 2026-12-13)
@@ -361,9 +361,9 @@ The calibration:
   -8.6 dB there) the roadside loop is about 2 ... 2.5 dB louder than before, the tunnel shot about 1 dB.
 - `SoundBuses.PAN_LAW_DB` = +3.0103 dB: an `AudioEffectAmplify` on SFX (effect 1, after the reverb). Every voice on
   SFX is 3D, so a centred one is back at unity (at any stereo width: Godot's stereo law is equal power). A voice fully to
-  one side gets +2.85 / -11.13 dB at the stereo width 0.8 (since 2026-12-15; +2.06 / -3.96 dB at Godot's default 0.5
+  one side gets +2.75 / -9.30 dB at the stereo width 0.75 (since 2026-12-15; +2.06 / -3.96 dB at Godot's default 0.5
   before, measured 2026-12-09 in the game as +1.9 / -3.7) where the old panner gave 0 dB / silent: side sounds (wall
-  hit, roadside loop, a hard-panned front squeal) are up to 2.9 dB louder on the near ear than in the old build.
+  hit, roadside loop, a hard-panned front squeal) are up to 2.8 dB louder on the near ear than in the old build.
 - Godot's distance high-shelf is twice as deep as its attenuation dB (measured 2026-12-15, white noise: 6 dB asked of
   `(1 - m) x attenuation_filter_db` gave -12 dB above the cutoff; the playback's shelf takes it as the cookbook's A).
   `FILTER_DB` / `OPP_FILTER_DB` and the shelf figures in this document are in Godot's units, the real shelf is twice
@@ -386,7 +386,7 @@ Per group in the cockpit: every player voice is within `REF_DISTANCE` of the eye
 (output stage test tone: -20.0 dB in, -20.04 / -20.02 / -20.07 dB out at 1.49 / 0.55 / 2.5 m): Player Engine and
 Road Noise wind centred = the old build exactly (at 100 %; its default 70 % is -3.1 dB below); Player Tyres (rear centred, front panned by the lateral acceleration) and
 Player FX (shift a little right, wall crash from its side, crash centred) equal at the centre, up to +2 dB on the near
-ear when panned (above; +2.85 dB since the stereo width 0.8). Outside views (with 6 m, the table above): the chase near camera (engine 5.5 m) is within 6 m
+ear when panned (above; +2.75 dB since the stereo width 0.75). Outside views (with 6 m, the table above): the chase near camera (engine 5.5 m) is within 6 m
 (0 dB; the game had about -1.2 dB there by its 32 m linear law), the far one (7.9 m) -2.4 dB (game -2.1 dB). Since
 2026-12-13 (3 m, by the owner's ear, not the game's numbers): about -5.3 / -8.4 dB.
 
@@ -432,14 +432,14 @@ voice straight ahead):
 | P | 90 degrees, near / far channel | apart | 45 degrees | ahead / behind |
 |---|---|---|---|---|
 | 0.5 (Godot's default, until 2026-12-15) | +2.06 / -3.96 dB | 6.0 dB | +1.52 / -2.42 dB | 0 / 0 dB |
-| 0.75 | +2.75 / -9.30 dB | 12.0 dB | | 0 / 0 dB |
-| **0.8 (`STEREO_WIDTH`, default)** | +2.85 / -11.13 dB | 14.0 dB | +2.17 / -4.61 dB | 0 / 0 dB |
+| **0.75 (`STEREO_WIDTH`, default)** | +2.75 / -9.30 dB | 12.0 dB | +2.10 / -4.25 dB (from the law) | 0 / 0 dB |
+| 0.8 (the first default) | +2.85 / -11.13 dB | 14.0 dB | +2.17 / -4.61 dB | 0 / 0 dB |
 | 1.0 | +3.03 dB / silent | | | 0 / 0 dB |
 
-0.8 rather than 0.75 for a little margin over the aimed-for 12 dB at the side; 1.0 mutes the far speaker, which sounds
+0.75: the owner's choice by ear (2026-12-15; 0.8 was the first default), 12 dB at the side; 1.0 mutes the far speaker, which sounds
 like a hole on speakers. `CarSound.pan_db()` is the law (the checks use it). Panel: "Stereo width" (0 ... 1, step 0.05,
-default 0.80; 0.50 = the old sound; not part of "Reset mixer"). Headroom: the near channel of a voice at the side is
-0.8 dB higher than before (section 2).
+default 0.75; 0.50 = the old sound; not part of "Reset mixer"). Headroom: the near channel of a voice at the side is
+0.7 dB higher than before (section 2).
 
 ### Rear shading (2026-12-15, Reloaded only)
 
@@ -486,7 +486,7 @@ the +3.01 dB amplifier, `seat_x`).
   94, TR6's random one-shot, and Reloaded's "Smooth tunnel sound" crossfade of those (`smooth_tunnel`).
 - Distance high-shelf: each voice's `attenuation_filter_cutoff_hz` / `attenuation_filter_db` (the highs damped by
   more the further the source; by the distance alone, see "Output stage").
-- Stereo width 0.8 instead of Godot's 0.5 (14 dB between the channels at the side) and rear shading (sources behind
+- Stereo width 0.75 instead of Godot's 0.5 (12 dB between the channels at the side) and rear shading (sources behind
   duller and 1.5 dB quieter): section 3, "Stereo width" and "Rear shading".
 - Doppler: Godot's, on the opponents' voices (`doppler_tracking`, the listener `main.listener` tracks its velocity: the
   player's car); the player's own voices without (since 2026-12-13, section 3 "Listener").
@@ -564,7 +564,7 @@ their result is what the reference above froze.
 | `car_sound.gd` | `REF_DISTANCE`, `MAX_DISTANCE` | 3 m (6 m until 2026-12-13), 300 m | the player's distance law (`CarSound._out`, not Godot's): full level within 3 m, -6 dB at 6 m, -12 dB at 12 m, -34 dB at 150 m; sets the outside views' drop (`view_db`) |
 | `car_sound.gd` | `FILTER_REF_DISTANCE` | 6 m | the reference of the player's distance high-shelf (none within it), kept apart from `REF_DISTANCE` |
 | `sound_buses.gd` | `PAN_LAW_DB` | +3.0103 dB | calibration, not a taste knob: Godot's centre pan loss, undone on SFX |
-| panel / `car_sound.gd` | Stereo width, `STEREO_WIDTH` | 0.80 (Godot's 0.50 until 2026-12-15) | `CarSound.stereo_width` = Godot's effective 3D panning strength P (0..1) on every voice: 0 mono, 0.5 6 dB, 0.8 14 dB between the channels at 90 degrees, 1 far channel silent |
+| panel / `car_sound.gd` | Stereo width, `STEREO_WIDTH` | 0.75 (Godot's 0.50 until 2026-12-15) | `CarSound.stereo_width` = Godot's effective 3D panning strength P (0..1) on every voice: 0 mono, 0.5 6 dB, 0.75 12 dB, 0.8 14 dB between the channels at 90 degrees, 1 far channel silent |
 | panel / `car_sound.gd` | Rear shading, `REAR_SHADE_DB`, `REAR_CUTOFF_HZ`, `REAR_LEVEL_DB` | on, -6 dB, 2500 Hz, -1.5 dB | opponents and car-to-car hits behind the listener: high shelf (real depth) and level x cos² of the angle behind; merged with the distance shelf (cutoff = dB-weighted log mean) |
 | `sound_buses.gd` | `MIX_TRIM_DB` | -6 dB | fixed trim on the SFX bus volume: headroom for the whole mix (not a slider) |
 | panel / `--vol-opponents=` | Opponents (`SoundBuses.GROUPS`, last) | 100 % | the opponents' master, after their compressor |

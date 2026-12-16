@@ -29,7 +29,7 @@ extends SceneTree
 #    own reference FILTER_REF_DISTANCE 6 m: -0.5 dB at 6 m, -12.5 dB at 12 m); SFX carries the +3.01 dB pan-law
 #    amplifier; seat_x moves the voice set sideways.
 #    Stereo width and rear shading (2026-12-15, car_sound.gd STEREO_WIDTH / REAR_*): every voice's effective panning
-#    strength (panning_strength x the global 3d_panning_strength) is CarSound.stereo_width (default 0.8), Godot's law
+#    strength (panning_strength x the global 3d_panning_strength) is CarSound.stereo_width (default 0.75), Godot's law
 #    then gives >= 12 dB between the channels at 90 degrees and 0 / 0 dB centred (CarSound.pan_db; the law itself was
 #    measured once with a headless capture, docs/SOUND.md); an opponent voice 10 m ahead and beside: no rear shading
 #    (cutoff FILTER_CUTOFF_HZ, the level as the distance law); 10 m behind: REAR_LEVEL_DB quieter, Godot's shelf deeper by

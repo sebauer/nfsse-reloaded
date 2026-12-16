@@ -124,7 +124,7 @@ const REVERB_FADE := 0.4
 ## white noise, 2026-12-15), a voice at 90 degrees, near / far channel against the centred level: P 0.5 (the old
 ## setting) +2.06 / -3.96 dB (6.0 dB apart), 0.75 +2.75 / -9.30 (12.0 dB), 0.8 +2.85 / -11.13 (14.0 dB), 1.0 far
 ## channel silent. Above 1 Godot's law narrows again ((1 - P)^2 grows), so the panel slider ends at 1.
-const STEREO_WIDTH := 0.8
+const STEREO_WIDTH := 0.75                # the owner by ear, 2026-12-15 (0.8 first)
 const STEREO_WIDTH_OLD := 0.5        # Godot's default, the width until 2026-12-15
 static var stereo_width := STEREO_WIDTH
 ## Rear shading (docs/SOUND.md section 3, "Rear shading"; Reloaded only, 2026-12-15): a source behind the listener

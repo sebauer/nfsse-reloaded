@@ -3,7 +3,7 @@ extends SceneTree
 # (CarSound does not even start its players there), so no bus peak can be read: the levels below are COMPUTED from the
 # voices' volume_db, the Godot max_distance fade, the sample peaks, the bus gains and the static curve of the
 # opponents' compressor, per stereo channel (a centred voice at unity after the pan-law amplifier, a voice to the side
-# up to +2.85 dB on the near ear at the stereo width 0.8: Godot's law, CarSound.pan_db, measured, SOUND.md section 3;
+# up to +2.75 dB on the near ear at the stereo width 0.75: Godot's law, CarSound.pan_db, measured, SOUND.md section 3;
 # +2.06 dB at the old width 0.5). Nothing is heard; the mix is tuned by ear.
 # 1. Listener: in the chase view it sits on the player's car (the driver's head, main.listener_head()) with the camera's
 #    orientation (in the views from the seat: the camera); the player's own voices are heard exactly as from the camera
@@ -122,8 +122,8 @@ func _listener_checks() -> void:
 	ok = view_ok and ok
 
 ## 2. A DVIPER engine (opponent voice set) at 5 m behind and 5 m beside the listener: volume_db by the distance law,
-##    plus the stereo side gain on the near ear (CarSound.pan_db: 0 dB centred, +2.85 dB fully to one side at the
-##    stereo width 0.8). Behind: REAR_LEVEL_DB below ahead (rear shading; until 2026-12-15 equal to ahead).
+##    plus the stereo side gain on the near ear (CarSound.pan_db: 0 dB centred, +2.75 dB fully to one side at the
+##    stereo width 0.75). Behind: REAR_LEVEL_DB below ahead (rear shading; until 2026-12-15 equal to ahead).
 func _behind_beside() -> void:
 	var l := root.get_audio_listener_3d()
 	var lb: Basis = l.global_basis if l != null else root.get_camera_3d().global_basis
@@ -173,7 +173,7 @@ func _behind_beside() -> void:
 	s.silence(); s.queue_free()
 
 ## Near-ear gain of a voice at `p` (dB): 0 centred (after the pan-law amplifier), Godot's stereo law at the current
-## stereo width to the side (CarSound.pan_db: +2.85 dB fully to one side at 0.8, +2.06 dB at the old 0.5; measured).
+## stereo width to the side (CarSound.pan_db: +2.75 dB fully to one side at 0.75, +2.06 dB at the old 0.5; measured).
 ## Until 2026-12-15 an approximation, 1.9 dB x the sideways share.
 func _side_db(p: Vector3) -> float:
 	var l := root.get_audio_listener_3d()
@@ -212,7 +212,7 @@ func _comp_db(in_db: float) -> float:
 	return c.gain - red
 
 ## 3. One frame's estimate per channel (every voice on its louder ear): at the group buses a centred voice is at
-##    -3.01 dB (Godot's pan law), one fully to the side at -0.16 dB on its near ear (stereo width 0.8; -0.97 dB at 0.5). The opponent groups sum into Opponents (compressor,
+##    -3.01 dB (Godot's pan law), one fully to the side at -0.26 dB on its near ear (stereo width 0.75; -0.97 dB at 0.5). The opponent groups sum into Opponents (compressor,
 ##    its static curve on that sum), then everything into SFX ("Sound effects volume", the +3.01 dB pan-law amplifier)
 ##    and Master. Coherent = every sample peak in phase (the bound), power = uncorrelated (typical); each gets the
 ##    compressor gain of its own level.
