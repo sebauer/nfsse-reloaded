@@ -1022,7 +1022,7 @@ XT, `--fxbench=145,265`): render GPU time 1.58 ms mean / 3.03 ms p99 with all fo
 - Alpha to coverage on the track shader's alpha-cut surfaces (`TRACK_SHADER` with alpha scissor: tree lines, fences,
   signs drawn as part of the track model): `alpha_to_coverage_and_one`, `ALPHA_ANTIALIASING_EDGE` = `ALPHA_EDGE` 0.5
   (the scissor threshold), `ALPHA_TEXTURE_COORDINATE` = UV in texels. Without MSAA it does nothing (the plain cut).
-  Tried and rejected: edge 0.3 (the cut grew outwards and the dark fringe texels showed as dots in the sky on AL1);
+  Tried and rejected: edge 0.3 (the cut grew outwards: the dark fringe texels showed as dots in the sky on AL1 seg 1614, and a near tree line at the AL1 tunnel exit filled its gaps with dark);
   a constant texture coordinate (no mip correction: thin poles turned half transparent, CY1 seg 60).
 - The roadside props (StandardMaterial3D sprites, main.gd `_fix_alpha_materials`) keep the plain cut: with Godot's
   `ALPHA_ANTIALIASING_ALPHA_TO_COVERAGE_AND_TO_ONE` on them the near trees came out half transparent (AL1 seg 1614,
