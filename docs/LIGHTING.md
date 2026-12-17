@@ -844,6 +844,26 @@ cones (`CarLights.scene_head`, set by `SceneLight.apply`; × "Headlight strength
 "Beam in fog" for the rest); every T variant has 0.5 (dusk / overcast: the full beams
 killed the mood), the night tracks TR3, TR4, TR7 keep 1. Tail and brake glow and the red road light are not scaled.
 
+**Beams under a roof** (2026-12-17, `CarLights.roof_factor`): CL3 T's redwood forest and the other unlit covered
+stretches were nearly black (effective beams 0.15 × 0.5 = 0.075 there). While the car's light sensor says it is under
+a roof, the beams' energy is × "Beams under a roof" (`CarLights.head_roof`, default `HEAD_ROOF` 2.5, 1 ...
+`HEAD_ROOF_MAX` 4, `--headlightroof=<k>`):
+
+    roof_amount = move_toward(roof_amount, auto_on ? 1 : 0, dt / HEAD_ROOF_FADE_S (0.5 s))   (in auto_step)
+    beams       = HEAD_ROAD × beam_k × "Headlight strength" × scene_head × amount × lerp(1, k, smoothstep(roof_amount))
+    k           = LIGHT_SCENE "head_roof" of the scene if set (CarLights.scene_roof), else "Beams under a roof"
+
+`auto_on` is Auto's switch (tunnel modes 4, 7, 9, 12, 13 and CL3's forest, mode 8; the same on / off delays), but it
+is read in every "Headlights" mode: with the switch On the beams are raised under a roof too (with Off there are
+none). Its own fade, slower than Auto's 0.2 s, so the beams swell rather than jump at a portal; a reset (start, teleport)
+takes the state at once. Only the beams (road, scenery and cars they light, the latter still capped by "Headlights on
+cars"); lens glow, glare and fog cones are not raised. Opponents use their own sensor (`Opponent.step_lights` ->
+`auto_update`). No scene sets "head_roof" yet. Choice from shots (chase view, road ahead mean grey level at × 1 / 2 / 3):
+AL3 seg 1270 8 / 14 / 19, AL3 T 5 / 9 / 12, TR6 seg 370 21 / 29 / 36, TR6 T 19 / 27 / 34, CL3 seg 520 39 / 52 / 61,
+CL3 T 20 / 28 / 34; the lit tunnels CY1 seg 1120 57 / 69 / 78, CY2 seg 680 66 / 79 / 89, TR3 seg 90 39 / 46 / 51, TR4
+seg 8 45 / 55 / 62. × 2 gives the dark places a visible pool, × 3 starts to look strong in CL3's daylit forest and
+CY2's tunnel; 2.5 between. Check: `verify/head_auto.gd` section 4.
+
 **Other cars** (2026-12-09): the AI opponent (`opponent.gd`) owns its own `CarLights` (child `lights`, rebuilt in
 `load_car` with the car, `setup(mesh, true, false)`; the box placeholder `setup(null)`; freed with the opponent). Same
 statics ("Headlights", strengths, range, delays), same scene (`scene_light.dark`; `scene_head` copied from the player's
@@ -1809,6 +1829,8 @@ Values per track: section 3.3.
 | Scene headlight factor | `LIGHT_SCENE` field `"head"` -> `CarLights.scene_head` (`SceneLight.apply`) | 1.0; 0.5 on every `"<T>/T"` | ≥ 0 | × the beams' energy, the lens glow, the glare and the fog cones in this scene; not the tail / brake glow or the red road light | stacks with "Headlight strength" | edit the table | `verify/car_lights.gd` sections 2 (T 0.5, standard 1), 3 (halves beam and lens only), 4 (live value) |
 | "Headlight strength" | `CarLights.head_strength` | 0.35 (2026-12-17, with "Headlights on cars"; the owner 0.15 on 2026-12-11, 0.25 from 2026-12-09, was 1.0) | 0 ... 2 | × beam energy (the light on the road and the scenery; the lens glow until 2026-12-13) | × scene_head (T 0.5) × "Beams under a roof" under a roof; cars in the beams capped by "Headlights on cars" | panel, `--headlightstrength=<k>` | label |
 | "Headlights on cars" | `CarLights.car_head`, default `HEAD_CAR`, `HEAD_CAR_MAX`; shader `car_mesh.gd` `CAR_LIGHT_GLSL` (uniform `head_car.z`) | 3 (2026-12-17, = `HEAD_CAP`) | 0 ... 10 (step 0.1; 10 ≈ uncapped) | car bodies and tyres facing a headlight get at most this × a level face at their place (1.8 "Headlights on cars"); the `HEAD_WHITE` knee on top | every car's beams on every other car; set on a car's materials by `CarLights.step` after a change (`CarMesh.set_head_car`); not the lamp reflections | panel, `--headlightcars=<k>` | screenshot `--oppahead=2` (TR4, white ANSX) |
+| "Beams under a roof" | `CarLights.head_roof`, default `HEAD_ROOF`, `HEAD_ROOF_MAX`, fade `HEAD_ROOF_FADE_S`; `roof_factor()`, `roof_amount` | 2.5 (2026-12-17), fade 0.5 s | 1 ... 4 (step 0.05), 1 = off | × the beams' energy while the car's sensor (`auto_on`, every "Headlights" mode) says it is under a roof: tunnels and CL3's forest (1.8 "Beams under a roof") | per scene replaced by `LIGHT_SCENE` "head_roof"; stacks with "Headlight strength" and scene_head; not the glow / glare / cones | panel, `--headlightroof=<k>` | `verify/head_auto.gd` section 4 |
+| Scene roof factor | `LIGHT_SCENE` field `"head_roof"` -> `CarLights.scene_roof` (`SceneLight.apply`) | none (-1: the slider's value) | ≥ 1 | replaces "Beams under a roof" in that scene | the slider has no effect there | edit the table | - |
 | "Headlight glare" | `CarLights.head_glare` | 1.0 (2026-12-13) | 0 ... 2 (step 0.05) | × the glare quads (core and halo) and the lens glow (1.8 "Glare") | × scene_head × amount; not with the body hidden (views from the seat) | panel, `--headlightglare=<k>` | `verify/car_lights.gd` section 3c, screenshot (look back, TR4) |
 | "Beam in fog" | `CarLights.beam_fog` | 1.0 (2026-12-13) | 0 ... 2 (step 0.05), 0 = off | × the fog cones (1.8 "Beam in fog") | × fog_sat(haze) × scene_head × amount; nothing without haze | panel, `--beamfog=<k>` | `verify/car_lights.gd` section 3c, screenshot (TR3 valley, `--cam=4 --pan=110`) |
 | Haze for the cones | `CarLights.haze` (static, `main._car_lights` from `SceneLight.haze_now`) | the depth fog's density at the camera | per m | drives fog_sat (cones, halo width) and the glare's haze fade | one value for every car (fog zones: the camera's place) | - | `verify/car_lights.gd` section 3c (set directly) |
@@ -1957,7 +1979,8 @@ Effective defaults (sliders at 1 / 1 / 0): ambient = 0.4 × factor, sun 0.8, L a
 | TR7 | - | 0.40 / 0.80 / 1.01 | yes (hall trusses) | yes (1.0) | - | - | yes (1.0) | - | yes (1.0) | yes | yes |
 
 Headlight factor `"head"` (1.8): 1 on every standard track (the night tracks TR3, TR4, TR7 included); 0.5 on every
-T variant (3.6). `tunnels_<T>.json` has no `gain` field (1.0), except CY2 (2.5, section 3.3). A group may carry `variant_rgb` {"<V>": [r, g, b]}: its colour in
+T variant (3.6). `"head_roof"` (1.8 "Beams under a roof", optional): the beams' factor under a roof in that scene,
+replacing the slider's; no scene sets it yet. `tunnels_<T>.json` has no `gain` field (1.0), except CY2 (2.5, section 3.3). A group may carry `variant_rgb` {"<V>": [r, g, b]}: its colour in
 that texture variant (TR6 T: 200, 245, 255, the white the T01 texture paints, texel mean 178 / 218 / 227). `props_<T>.json` is the research output (prop descriptions, head
 positions) and is not loaded at run time; its `head_*` fields are partly wrong (GRAPHICS.md "Street lamps").
 
