@@ -749,7 +749,11 @@ HDRI sky) and was taken over on its own, same file and class, so a merge meets i
     (`LAKE_DIP`): the valley left of the road at nodes 428-560 (strip 0, chunks 107-134, down to y -59) is the
     lake's shore there; from the hill at node 424 the game showed the horizon picture's painted lake band below
     the road (no terrain texture of AL2 other than 7/C000 and 8/C000 is painted water: scan of all of them), now
-    the plane fills the valley up to the water line and runs on to the painted far side. The start (chunks 0-4) and
+    the plane fills the valley and runs on to the painted far side. The valley is its own lake (second plane and
+    mask): at -30 the main lake's plane drowned the valley's slopes (node 483); its level is the 5th percentile of
+    those outer edges' heights + 0.5 m (`LAKE_VALLEY_UP`; AL2 -58.3). The two lakes never meet in a step: each
+    fades out before the halfway line to the other's water (`LAKE_SPLIT` 0.6 ... 0.95 of the distance ratio); between
+    them (nodes 560-640) hills and forest hide the gap anyway. The start (chunks 0-4) and
     the finish (565-577), also low, lie outside `LAKE_NEAR`. Leak checks: nodes 400, 520, 600, 900 and 1000
     looking north, 1150 (the lake seen from afar, correct), 1180, 1300: no water where the picture belongs. The mask
     costs some 0.4 s at the track's load (once per track and run).

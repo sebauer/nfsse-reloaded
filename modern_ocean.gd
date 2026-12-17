@@ -40,6 +40,8 @@ const MASK_TEXEL := 20.0        # m per mask texel (the strip is some 56 m wide:
 const LAKE_SEE := 3.0           # m: an outer edge higher than its road + this hides what lies beyond it (no land seed)
 const LAKE_DIP := 2.0           # m: an outer edge this far under the water near the lake is its shore, not land ...
 const LAKE_NEAR := 60           # ... within this many chunks of the lake's section
+const LAKE_VALLEY_UP := 0.5     # m: a valley's own lake lies this far above its outer edges' low heights
+const LAKE_SPLIT := Vector2(0.6, 0.95)   # two lakes: one fades out between these ratios of its distance to the other's
 const LAKE_SHARE := 1.6         # the lake fades out between the halfway line to another world edge and this ratio
 const LAKE_RANGE := 2600.0      # m: a lake's water reaches at most this far from its strips ...
 const LAKE_EDGE := 500.0        # m ... and fades into the horizon picture over this at the mask's edges
@@ -302,8 +304,7 @@ func apply(model: Node3D, track: String, variant: String, parent: Node3D) -> voi
 			(sides[s] as Array[MeshInstance3D]).append(mi)
 		var list := []
 		if lake:
-			var mk := _build_lake_mask(strips, model)       # one mask for the whole lake
-			if not mk.is_empty(): list.append(mk)
+			list.append_array(_build_lake_mask(strips, model))   # the lake, and a lower one in a valley near it
 		else:
 			for s: String in sides:
 				var mk := _build_mask(sides[s], model)
@@ -471,6 +472,7 @@ static func _build_mask(strips: Array[MeshInstance3D], _model: Node3D) -> Array:
 ## sharp near the track, soft far out), and within LAKE_RANGE of the lake, fading out over LAKE_EDGE. Road, bank and
 ## verges seed nothing: the plane lies under them, hidden (LAKE_DROP).
 static func _build_lake_mask(strips: Array[MeshInstance3D], model: Node3D) -> Array:
+	# returns a list of masks: [the lake, the valley's lake]
 	var lake_chunks := {}
 	var lo := Vector2(INF, INF); var hi := Vector2(-INF, -INF)
 	var ys := PackedFloat32Array()
@@ -499,6 +501,7 @@ static func _build_lake_mask(strips: Array[MeshInstance3D], model: Node3D) -> Ar
 		road[int(str(mi.name).get_slice("_", 2))] = cen
 	var w_idx := PackedInt32Array(); var w_pos := PackedVector2Array()   # water seeds: texel, position (texels)
 	var l_idx := PackedInt32Array(); var l_pos := PackedVector2Array()   # land seeds
+	var d_idx := PackedInt32Array(); var d_pos := PackedVector2Array(); var d_y := PackedFloat32Array()   # valley
 	for mi: MeshInstance3D in model.find_children("terrain_chunk_*", "MeshInstance3D", true, false):
 		var c := int(str(mi.name).get_slice("_", 2))
 		var sn := str(mi.name).get_slice("_", 3)
@@ -527,18 +530,34 @@ static func _build_lake_mask(strips: Array[MeshInstance3D], model: Node3D) -> Ar
 				# an outer edge that dips under the water (AL2: the valley left of the road at nodes 428-560, down to
 				# y -59) near the lake's section is shore: the lake fills the valley up to the water line
 				var dip := not gap and not lake_strip and p.y < level - LAKE_DIP and c >= first - LAKE_NEAR and c <= last + LAKE_NEAR
-				if gap or lake_strip or dip: w_idx.append(y * w + x); w_pos.append(q)
+				if gap or lake_strip: w_idx.append(y * w + x); w_pos.append(q)
+				elif dip: d_idx.append(y * w + x); d_pos.append(q); d_y.append(p.y)
 				else:
 					l_idx.append(y * w + x); l_pos.append(q)
 	var dw := _seed_dist(w_idx, w_pos, w, h); var dl := _seed_dist(l_idx, l_pos, w, h)
-	# water where the lake is the nearer world edge, fading out (into the horizon picture: the shader blends towards
-	# it, no cut line in the open) until the other edge is LAKE_SHARE times nearer; and within LAKE_RANGE of the lake,
-	# fading out over LAKE_EDGE
+	var out := [_lake_mask(dw, dl, _seed_dist(d_idx, d_pos, w, h), w, h, rect, level)]
+	if d_idx.size() >= 4:
+		# the valley's own lake: at its outer edges' lowest heights (5th percentile + LAKE_VALLEY_UP), so it meets the
+		# valley floor instead of drowning its slopes at the main lake's level
+		d_y.sort()
+		var vl := d_y[d_y.size() / 20] + LAKE_VALLEY_UP
+		out.append(_lake_mask(_seed_dist(d_idx, d_pos, w, h), dl, dw, w, h, rect, vl))
+	return out
+
+## One lake's mask from the distance fields (texels) to its own water seeds `dw`, to land `dl` and to the other lake's
+## water `do`: water where the lake is the nearer world edge, fading out (into the horizon picture: the shader blends
+## towards it, no cut line in the open) until land is LAKE_SHARE times nearer; gone before the halfway line to the
+## other lake (LAKE_SPLIT: the two lie at different heights and must never meet in a step); within LAKE_RANGE of the
+## lake, fading out over LAKE_EDGE. [texture, rect, level].
+static func _lake_mask(dw: PackedFloat32Array, dl: PackedFloat32Array, do: PackedFloat32Array, w: int, h: int,
+		rect: Rect2, level: float) -> Array:
 	var mask := PackedByteArray(); mask.resize(w * h)
 	var edge := LAKE_EDGE / MASK_TEXEL; var rng := LAKE_RANGE / MASK_TEXEL
 	for k in mask.size():
 		var r := dw[k] / maxf(dl[k], 1e-3)
-		var m := clampf((LAKE_SHARE - r) / (LAKE_SHARE - 1.0), 0.0, 1.0) * clampf((rng - dw[k]) / edge, 0.0, 1.0)
+		var r2 := dw[k] / maxf(do[k], 1e-3)
+		var m := clampf((LAKE_SHARE - r) / (LAKE_SHARE - 1.0), 0.0, 1.0) * clampf((rng - dw[k]) / edge, 0.0, 1.0) \
+			* clampf((LAKE_SPLIT.y - r2) / (LAKE_SPLIT.y - LAKE_SPLIT.x), 0.0, 1.0)
 		mask[k] = int(round(m * 255.0))
 	var img := Image.create_from_data(w, h, false, Image.FORMAT_R8, mask)
 	return [ImageTexture.create_from_image(img), rect, level]

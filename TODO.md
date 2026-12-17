@@ -1075,7 +1075,10 @@ static reading, not checked by emulation or in the game.
     (no crisp mirror of the far shore, more body colour), and the bank stays matte (texture sampled as TrackMaterial,
     shore range 0.51 ... 0.55): to check at 687, 808, 844. Fifth step: the valley left of the road at 428-560
     (outer edges down to y -59) is part of the lake (from the hill at 424 the painted lake band showed): to check
-    at 424 / 460 and that start and finish stay dry.
+    at 424 / 460 and that start and finish stay dry. Sixth step: the valley is its own lower lake (-58.3), the
+    slopes at 483 are no longer drowned. Open: at the start (node 10, looking left) the horizon picture's painted
+    lake band shows below the road as before (low outer edges, chunks 0-4, outside LAKE_NEAR): decide whether it
+    gets water too.
   - [ ] CL2 has no sea strip (the sea only in the horizon picture): a plane would need its own coast line.
   - [ ] No breaking waves, no depth, no mirrored 3D scenery in the water (only the sky picture; the lake's far water
     shows the horizon picture mirrored).
