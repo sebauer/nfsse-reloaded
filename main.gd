@@ -28,6 +28,7 @@ var shot_frames := -1        # --shot=<path>: save a screenshot after a few seco
 var shot_seg := -1           # --seg=<n>: start on segment n of the track (with --shot: short straight run)
 var shot_stand := false      # --stand: with --seg and --shot, no throttle (the car stands still)
 var shot_speed := 0.0        # --speed=<km/h>: with --seg, start at this speed (m/s here)
+var shot_lat := 0.0          # --shotlat=<m>: with --seg, start this far to the right of the right lane's middle (screenshots off the road)
 var shot_steer := 0.0       # --steer=<-1..1>: with --seg and --shot, hold the steering (1 = left key)
 var shot_crash := 0.0       # --crashangle=<deg>: with --seg, the car starts turned this far to the right (crash camera shots)
 var shot_brake := false      # --brake: with --seg and --shot, full brake from the start (no throttle), shot below 50 km/h
@@ -419,6 +420,7 @@ func _ready() -> void:
 		if a == "--print-fps": DisplayServer.window_set_vsync_mode(DisplayServer.VSYNC_DISABLED)
 		if a == "--brake": shot_brake = true
 		if a.begins_with("--speed="): shot_speed = float(a.substr(8)) / 3.6
+		if a.begins_with("--shotlat="): shot_lat = float(a.substr(10))
 		if a.begins_with("--shotair="): shot_air = int(a.substr(10))
 		if a.begins_with("--steer="): shot_steer = float(a.substr(8))
 		if a.begins_with("--shotframe="): shot_at = int(a.substr(12))
@@ -673,7 +675,7 @@ func set_opponent(id: String, strength: float, rubber := true, defend_ := AiTact
 func _start_at(seg: int) -> void:
 	if road == null: return
 	var n := road.node(seg)
-	var s := road.start(n, road.verge_r[n] * 0.5)
+	var s := road.start(n, road.verge_r[n] * 0.5 + shot_lat)
 	var h: float = s.heading; var p: Vector2 = s.pos
 	car.heading = h; car.segment = n; car.pos = p
 	car.place_on_road()      # height, pitch and roll from the road plane, as at the race start
@@ -1674,6 +1676,7 @@ func _build_ui() -> void:
 	_add_horizon_mirror_control(sec_scene)
 	modern.add_control(sec_scene, func() -> void: run_load(_track_job.bind(track_select.selected)))
 	modern_grass.add_control(sec_scene, func() -> int: return cam_seg)
+	modern_props.add_control(sec_scene, modern, func() -> void: run_load(_track_job.bind(track_select.selected)))
 	modern_smooth.add_control(sec_scene, modern, func() -> void: run_load(_track_job.bind(track_select.selected)))
 	modern_horizon.add_control(sec_scene, modern, func() -> void: run_load(_track_job.bind(track_select.selected)))
 	_add_render_scale_control(sec_scene)
