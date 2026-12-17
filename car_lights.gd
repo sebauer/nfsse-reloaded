@@ -76,6 +76,12 @@ const HEAD_K := 0.1
 const HEAD_ONSET := Vector2(-0.035, 0.005)
 const HEAD_CAP := 3.0
 const HEAD_WHITE := 0.6
+## Headlights on cars (car_mesh.gd CAR_LIGHT_GLSL, docs/LIGHTING.md 1.8): the car bodies and tyres get the beams with
+## Lambert capped at car_head × what a level face at the same spot gets (the HEAD_CAP rule of the track, with its own
+## knob) and the HEAD_WHITE knee. HEAD_CAR = the default of "Headlights on cars" (--headlightcars=<k>, 0 ...
+## HEAD_CAR_MAX; HEAD_CAR_MAX = about uncapped: 1 / HEAD_K).
+const HEAD_CAR := 3.0
+const HEAD_CAR_MAX := 10.0
 const HEAD_SHADOW_BIAS := 0.03
 const HEAD_SHADOW_NORMAL_BIAS := 1.0
 const HEAD_SHADOW_BLUR := 1.0
@@ -298,6 +304,7 @@ const HEAD_AUTO_JUMP := 8               # nodes between two updates: a teleport 
 enum {AUTO, ON, OFF}
 static var mode := AUTO                 # "Headlights" (--headlights=auto|on|off)
 static var head_strength := 0.15        # (the owner, 2026-12-11, was 0.25) "Headlight strength" (--headlightstrength=<k>, 0 ... 2): the beams on the road
+static var car_head := HEAD_CAR         # "Headlights on cars" (--headlightcars=<k>, 0 ... HEAD_CAR_MAX): the beams' cap on car bodies
 static var head_glare := 1.0            # "Headlight glare" (--headlightglare=<k>, 0 ... 2): glare and lens glow
 static var beam_fog := 1.0              # "Beam in fog" (--beamfog=<k>, 0 ... 2, 0 = off): the cones in fog
 static var haze := 0.0                  # the haze density now (SceneLight.haze_now at the camera; main.gd _car_lights every frame)
@@ -521,6 +528,7 @@ func step(dt: float, tgt: float) -> void:
 	lens_glow = LENS_GLOW * head_glare * scene_head * amount
 	tail_only = TAIL_GLOW * tail_strength * amount * (1.0 - brake)
 	tail_glow = tail_only + BRAKE_GLOW * brake_strength * brake
+	if mesh.head_car_set != car_head: mesh.set_head_car()   # "Headlights on cars" changed (every car with lights)
 	mesh.set_glow(lens_glow, tail_glow, tail_only)   # third brake lights (brake_only) glow with the brake part only
 	# glare and fog cones (not with the body hidden: the views from the seat keep only the cones)
 	var fs := fog_sat(haze)
@@ -668,6 +676,7 @@ static func add_controls(box: VBoxContainer) -> void:
 			CarLights.head_on_delay = clampf(float(a.substr(19)), 0.0, CarLights.HEAD_AUTO_DELAY_MAX)
 		if a.begins_with("--headlightoffdelay="):
 			CarLights.head_off_delay = clampf(float(a.substr(20)), 0.0, CarLights.HEAD_AUTO_DELAY_MAX)
+		if a.begins_with("--headlightcars="): CarLights.car_head = clampf(float(a.substr(16)), 0.0, CarLights.HEAD_CAR_MAX)
 		if a.begins_with("--headlightglare="): CarLights.head_glare = clampf(float(a.substr(17)), 0.0, 2.0)
 		if a.begins_with("--beamfog="): CarLights.beam_fog = clampf(float(a.substr(10)), 0.0, 2.0)
 		if a.begins_with("--tailglow="): CarLights.tail_strength = clampf(float(a.substr(11)), 0.0, 2.0)
@@ -706,6 +715,10 @@ static func add_controls(box: VBoxContainer) -> void:
 		func(x: float) -> String: CarLights.head_off_delay = x; return "Headlights off delay %.2f s" % x)
 	mk.call(0.0, 2.0, 0.05, CarLights.head_strength, "The headlight beams: their light on the road and the scenery (0.15 = default)",
 		func(x: float) -> String: CarLights.head_strength = x; return "Headlight strength × %.2f" % x)
+	mk.call(0.0, CarLights.HEAD_CAR_MAX, 0.1, CarLights.car_head,
+		("The headlight beams on cars (every car's beams on every other car): a car facing the lamps gets at most\n"
+		+ "this × the road's light at its place (%.1f = default, %.0f = about uncapped)") % [CarLights.HEAD_CAR, CarLights.HEAD_CAR_MAX],
+		func(x: float) -> String: CarLights.car_head = x; return "Headlights on cars × %.1f" % x)
 	mk.call(0.0, 2.0, 0.05, CarLights.head_glare,
 		"Glare of the headlights seen from in front (every car, far ones too) and the glow of the lit lenses (1 = default)",
 		func(x: float) -> String: CarLights.head_glare = x; return "Headlight glare × %.2f" % x)

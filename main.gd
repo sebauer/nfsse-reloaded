@@ -56,6 +56,8 @@ var trail_hist: Array = []   # [body transform] per drawn frame for --trailcam
 var trail_up := 0.0          # --trailup=<m>: with --trailcam, the camera this much higher, looking down at the ground
                             # 12 m ahead of the follower's pose (clips of the skid marks / rolling tracks)
 var shot_go := 0             # --shotgo=<n>: with --seg and --shot, brake until drawn frame n, then full throttle straight on (race screenshots)
+var shot_opp_ahead := 0      # --oppahead=<n>: with --seg, the first opponent n nodes ahead of the player in its lane, held
+                            # there (no AI pedals: lit by the player's beams, docs/LIGHTING.md 1.8 "Headlights on cars")
 var shot_pause := -1         # --pauseat=<n>: with --shot / --clip, pause (P) at drawn frame n (screenshots, checks)
 var paused := false          # the game's pause (P / pad Start, set_paused)
 var pause_box: Control       # its box 'paus' over the frozen picture (GameHud.draw_pause), below the panels
@@ -403,6 +405,7 @@ func _ready() -> void:
 		if a == "--manual": gearbox_check.button_pressed = false                            # manual gearbox
 		if a == "--auto": gearbox_check.button_pressed = true                               # automatic gearbox
 		if a.begins_with("--seg="): shot_seg = int(a.substr(6))
+		if a.begins_with("--oppahead="): shot_opp_ahead = int(a.substr(11))
 		if a == "--nopanel": ui_panel.visible = false; phys_panel.visible = false
 		if a == "--physics": phys_panel.visible = true                                     # open the physics panel
 		if a.begins_with("--laps="): set_laps(int(a.substr(7)))                            # circuits: laps of a race
@@ -673,6 +676,14 @@ func _start_at(seg: int) -> void:
 	crash_cam.reset(car, mini(cam_mode, CAM_COCKPIT_FALLBACK))
 	game_hud.reset()
 	if car_lights != null: car_lights.auto_reset()   # headlights Auto: from the new node at once
+	if shot_opp_ahead > 0 and not opponents.is_empty() and opponents[0].road != null:
+		var oc: CarModel = opponents[0].car
+		var os_ := road.start(road.node(n + shot_opp_ahead), road.verge_r[n] * 0.5)
+		oc.reset(); oc.heading = os_.heading; oc.segment = os_.segment; oc.pos = os_.pos; oc.place_on_road()
+		oc.prev_pos = oc.pos; oc.prev_heading = oc.heading; oc.prev_height = oc.height; oc.prev_road_height = oc.road_height
+		oc.prev_pitch = oc.pitch; oc.prev_roll = oc.roll
+		opponents[0].ai.start_here()
+		if opponents[0].lights != null: opponents[0].lights.auto_reset()
 	post.adapted = NAN                               # the eye adaptation from the new place at once
 
 func _setup_input() -> void:
@@ -2238,6 +2249,7 @@ func _simulate(dt: float) -> void:
 		# accumulators follow the player's for the drawing
 		Opponent.link_field(ops, car)
 		for o: Opponent in ops: o.prepare()
+		if shot_opp_ahead > 0: ops[0].ai.hold = true      # --oppahead: the opponent stands where it was put
 		drivelog_frame += 1
 		car._acc += dt
 		var t0 := Time.get_ticks_usec()
