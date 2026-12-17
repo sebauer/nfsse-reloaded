@@ -165,7 +165,8 @@ but the leaves' colour map and Poly Haven's separate alpha map, `<...>_alpha_1k.
 into one RGBA PNG: the glTF download leaves the alpha map out). `<model>_impostor.png` beside each model is a
 picture of that model for the far level of detail, rendered by `tools/bake_impostors.gd` (a window is needed:
 `Godot --path . -s res://tools/bake_impostors.gd`; run it again after changing a model or its tint).
-68.5 MB in total, 19.7 MB of it the sky.
+82.4 MB in total, 19.7 MB of it the sky. The forest's trees (`*_forest`, `modern_forest.gd`) keep only their colour
+maps (their shader reads nothing else).
 
 | asset | source | author (Poly Haven) | licence | size |
 |---|---|---|---|---|
@@ -175,7 +176,11 @@ picture of that model for the far level of detail, rendered by `tools/bake_impos
 | `assets/modern/coast_sand_01/` (sand) | https://polyhaven.com/a/coast_sand_01 | Rob Tuytel | CC0 | 2.6 MB |
 | `assets/modern/rock_face_03/` (rock) | https://polyhaven.com/a/rock_face_03 | Dario Barresi (photography), Rico Cilliers (processing) | CC0 | 2.7 MB |
 | `assets/modern/concrete_wall_008/` (concrete) | https://polyhaven.com/a/concrete_wall_008 | Charlotte Baglioni (photography), Dario Barresi (processing) | CC0 | 1.7 MB |
-| `assets/modern/props/jacaranda_tree/` (tree: reduced mesh, its crown reshaped flat by the tool, `jacaranda_tree_lod1`: a coarser one made from it for the middle distance, + 1K textures) | https://polyhaven.com/a/jacaranda_tree | Rob Tuytel, Rico Cilliers | CC0 | 13.9 MB |
+| `assets/modern/props/jacaranda_tree/` (tree: reduced mesh, its crown reshaped flat by the tool, `jacaranda_tree_lod1`: a coarser one made from it for the middle distance, + 1K textures; `jacaranda_forest`: a forest tree, the same download reduced much harder with its crown left tall, the same colour maps) | https://polyhaven.com/a/jacaranda_tree | Rob Tuytel, Rico Cilliers | CC0 | 14.5 MB |
+| `assets/modern/props/oak_tree/` (`oak_forest`: a forest tree, reduced mesh + 1K colour maps) | https://polyhaven.com/a/island_tree_01 | Rob Tuytel (scanning, processing), Rico Cilliers (cleanup, processing) | CC0 | 2.9 MB |
+| `assets/modern/props/island_tree/` (`island_forest`: the forest's low tree and undergrowth, reduced mesh + 1K colour maps) | https://polyhaven.com/a/island_tree_02 | Rob Tuytel (scanning, processing), Rico Cilliers (cleanup, processing) | CC0 | 2.9 MB |
+| `assets/modern/props/lean_tree/` (`lean_forest`: a forest tree, reduced mesh + 1K colour maps) | https://polyhaven.com/a/tree_small_02 | Rico Cilliers | CC0 | 3.3 MB |
+| `assets/modern/props/fir_tree/` (`fir_a_forest`, `fir_b_forest`: two of the asset's three firs, reduced meshes + 1K colour maps) | https://polyhaven.com/a/fir_tree_01 | Rob Tuytel (photography), Rico Cilliers (modeling) | CC0 | 4.2 MB |
 | `assets/modern/props/searsia_burchellii/` (bush: its medium plant, `searsia_burchellii_lod1`: a coarser one made from it, and `searsia_small`: its small plant for the slopes, reduced + 1K textures) | https://polyhaven.com/a/searsia_burchellii | James Ray Cock, Jenelle van Heerden | CC0 | 6.8 MB |
 | `assets/modern/props/rocks/` (three rocks of the set, merged on a 9 cm grid by the tool, + 1K textures; `*_impostor.png` baked) | https://polyhaven.com/a/rock_moss_set_01 | Kless Gyzen | CC0 | 0.9 MB |
 | `assets/modern/props/palm/textures/` (bark of the generated palm) | https://polyhaven.com/a/palm_tree_bark | Dimitrios Savva, Rico Cilliers | CC0 | 4.9 MB |

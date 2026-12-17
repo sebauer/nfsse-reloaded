@@ -198,6 +198,11 @@ static func plant_material(bm: BaseMaterial3D) -> ShaderMaterial:
 	m.set_shader_parameter("scissor", bm.alpha_scissor_threshold)
 	return m
 
+## ... again, after models were read that no prop uses (ModernScatter: a model read after apply() had no
+## dissolve until the next load, and ended at once where its node's range ends).
+func refresh_fades(modern: ModernMaterial) -> void:
+	_set_fades(modern)
+
 ## The models' and cards' dissolve distances from the current lod_k (apply(); the materials outlive a reload).
 func _set_fades(modern: ModernMaterial) -> void:
 	var infos: Dictionary = modern.sets().get("models", {})
@@ -259,7 +264,7 @@ func _load(file: String, info: Dictionary, key: String) -> Mesh:
 			# The model's own maps do the work (the glTF import sets colour, normal and AO / roughness maps).
 			# Leaves: lit from behind (light through the leaf: Godot's backlight, one term per light), a
 			# soft sheen; bark and wood: no back light, hardly any specular.
-			var leaf := "leaves" in bm.resource_name or "fronds" in bm.resource_name or "twigs" in bm.resource_name
+			var leaf := "leaves" in bm.resource_name or "fronds" in bm.resource_name or "twig" in bm.resource_name
 			bm.metallic_specular = 0.35 if leaf else 0.2
 			if leaf:
 				bm.backlight_enabled = true; bm.backlight = Color(0.32, 0.4, 0.14)

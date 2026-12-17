@@ -12,6 +12,9 @@ extends SceneTree
 #   3. grass (ModernGrass): every cell's versions share one box that holds all its patches with the blades' reach,
 #      their ranges follow each other without gap or overlap from 0 to beyond RANGE, and at every distance the
 #      version drawn holds every blade that stands anywhere in the cell (keep() at the cell's nearest point).
+#   4. forest (ModernForest): every node's box holds all its plants, a model node is drawn up to its plants' "near"
+#      from anywhere in the box, the cards as far as the track's own meshes; model and card of a species dissolve
+#      at the same distance and share the forest's shading (the same tint, both matte: the shaders' own lines).
 # Prints PASS / FAIL.
 var main: Node
 var f := 0
@@ -106,5 +109,34 @@ func _process(_d: float) -> bool:
 	print("  grass: %d cells (%d patches): versions with different boxes %d, patches outside the box %d, gaps or overlaps of the ranges %d, versions drawn too near %d" % [
 		g_cells, mg.patches, g_box, g_out, g_gap, g_short])
 	ok = ok and g_cells > 0 and g_box == 0 and g_out == 0 and g_gap == 0 and g_short == 0
+	# 4. forest
+	var f_nodes := 0; var f_inst := 0; var f_out := 0; var f_range := 0
+	for n: Node in get_nodes_in_group("modern_forest"):
+		var mi := n as MultiMeshInstance3D
+		var places: PackedVector3Array = mi.get_meta("places", PackedVector3Array())
+		var box := mi.global_transform * mi.custom_aabb
+		f_nodes += 1; f_inst += places.size()
+		if places.size() != mi.multimesh.instance_count: f_out += 1
+		for p in places:
+			if not box.grow(0.01).has_point(p): f_out += 1
+		if mi.is_in_group("modern_forest_far"):
+			if mi.visibility_range_end < ModernHorizon.TRACK_FAR + _radius(box) - 0.01 or mi.visibility_range_begin > 0.0: f_range += 1
+		elif mi.visibility_range_end < float(mi.get_meta("near", 0.0)) + _radius(box) or mi.visibility_range_begin > 0.0: f_range += 1
+	var mf: ModernForest = main.get("modern_forest")
+	var f_mat := 0; var f_pairs := 0
+	for key: String in mf._mats:
+		if not key.ends_with(" card"): continue
+		var card: ShaderMaterial = mf._mats[key]
+		var mesh: Mesh = mf._meshes.get(key.trim_suffix(" card"))
+		if mesh == null: continue
+		f_pairs += 1
+		for s in mesh.get_surface_count():
+			var m := mesh.surface_get_material(s) as ShaderMaterial
+			if m.get_shader_parameter("fade") != card.get_shader_parameter("fade") or m.get_shader_parameter("tint") != card.get_shader_parameter("tint"): f_mat += 1
+			for line: String in ["ROUGHNESS = 1.0; SPECULAR = 0.0", "shadows_disabled", "plant_normal("]:
+				if not line in m.shader.code or not line in card.shader.code: f_mat += 1
+	print("  forest: %d nodes, %d plants in them, %d outside their node's box, %d ranges too short; %d species as model and card, %d differences in dissolve or shading" % [
+		f_nodes, f_inst, f_out, f_range, f_pairs, f_mat])
+	ok = ok and f_nodes > 0 and f_inst > 0 and f_out == 0 and f_range == 0 and f_pairs > 0 and f_mat == 0
 	print("PASS" if ok else "FAIL")
 	return true

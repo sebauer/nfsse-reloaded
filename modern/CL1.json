@@ -71,9 +71,16 @@
 	"horizon": {"_comment": "the distant landscape (modern_horizon.gd): land from the track's outer terrain edge out to 'reach' m, on the land side only. The mountain skyline comes from the game's horizon picture where that shows land; CL1's shows sea and sky all round, so its skyline is this 'profile': [heading, elevation] in degrees (the game's heading: 0 = the direction of the start straight, growing to its right: 90 = out over the bay, 270 = inland), smoothly joined, the ridge standing 'ridge' m from the road. 'hills' = height of the rolling hills (m); 'woods_behind' = the track's outermost strips that are painted tree walls: woods stand behind them; 'trees' = far tree cards in the woods (models of modern/sets.json with a baked picture, trees per km2 of wood, 'behind_walls' = trees per 6 m right behind a painted tree wall (default 3), size m, up to 'reach' m from the track); 'city' = towns of tower blocks: 'node' + 'ahead' m along the road's direction there + 'left' m, 'radius' m, 'blocks', 'height' [from, to] m; 'haze' = x the track's own haze density while the landscape shows (default 0.3). Invented for CL1: the game shows no land beyond the track.",
 		"reach": 15000, "ridge": 7000, "hills": 110, "woods_behind": ["background/11/C000", "background/15/C000"],
 		"profile": [[0, 4.2], [40, 3.0], [75, 3.6], [110, 2.4], [130, 1.2], [180, 1.2], [215, 2.6], [250, 3.4], [285, 4.6], [320, 3.6]],
-		"trees": {"models": ["jacaranda_tree", "searsia_burchellii"], "per_km2": 1100, "behind_walls": 1.0, "size": [7, 15], "reach": 2600},
+		"trees": {"models": ["jacaranda_tree", "searsia_burchellii", "jacaranda_forest", "oak_forest", "fir_a_forest", "lean_forest"], "per_km2": 1100, "behind_walls": 1.0, "size": [7, 15], "reach": 2600},
 		"city": [{"node": 400, "ahead": 0, "left": 1000, "radius": 750, "blocks": 130, "height": [10, 70], "street": 70, "seed": 7},
 			{"node": 1915, "ahead": 2700, "left": 350, "radius": 800, "blocks": 90, "height": [10, 60], "street": 75, "seed": 4}]},
+	"forest": {"_comment": "the forest in place of the painted tree walls (modern_forest.gd; needs 'horizon'): 'walls' = the materials of the track's outermost strips that are painted tree walls: they are not drawn, the distant landscape starts at their foot and a forest stands on it. The models' order matters: which species stands where follows a noise over the ground along the list, so neighbours in the list are neighbours in the forest. 'density' = x the plants per m2 (1 = the spacings below; THE knob). 'trees': rows of trees along the wall's foot line, the first 'first' m from it, a row every 'rows' m, a tree every 'spacing' m, the canopy 'canopy' x as high as the game's wall was, within 'height' [from, to] m; 'models' = the trees of the first 'model_depth' m, drawn as models near the camera: names of modern/sets.json 'models', or {'model', 'n' = parts of the mix, 'k' = x the height}. 'back': 'models' = the trees further in, cards only (they need a baked picture). 'bushes': the undergrowth at the edge: rows 'rows' m from the foot, one every 'spacing' m, 'size' m high, models within 'near' x their model's distances (cards beyond). 'depth' = m from the foot with the full density; further in it falls to 'thin' of it, where the landscape's far woods go on.",
+		"walls": ["background/11/C000", "background/15/C000"],
+		"density": 1.0, "depth": 45, "thin": 0.2, "model_depth": 7,
+		"trees": {"models": [{"model": "jacaranda_forest", "n": 3}, {"model": "oak_forest", "n": 3, "k": 0.7}, {"model": "fir_a_forest", "n": 2, "k": 1.1}, {"model": "lean_forest", "n": 2, "k": 0.65}, {"model": "fir_b_forest", "n": 2}, {"model": "island_forest", "k": 0.45}],
+			"first": 3.0, "rows": 6.0, "spacing": 7.0, "canopy": 1.15, "height": [9, 24]},
+		"back": {"models": [{"model": "jacaranda_forest", "n": 3}, {"model": "oak_forest", "n": 3, "k": 0.7}, {"model": "fir_a_forest", "n": 2, "k": 1.1}, {"model": "lean_forest", "n": 2, "k": 0.65}, {"model": "fir_b_forest", "n": 2}, {"model": "jacaranda_tree", "k": 0.85}]},
+		"bushes": {"models": ["island_forest", "lean_forest", "island_forest", "oak_forest"], "rows": [1.0, 3.4], "spacing": 2.6, "size": [2.2, 4.2], "near": 0.3}},
 	"rails": {"_comment": "guard rails and fences the game draws as upright polygons with a picture (modern_rails.gd): a real W-beam rail / chain-link fence along the same line, the polygons not drawn",
 		"background/18/A000": {"kind": "guardrail"},
 		"background/6/B000":  {"kind": "fence"}},
@@ -98,8 +105,8 @@
 		"foreground/16/0000": {"sign": "diamond"}
 	},
 	"keep": {
-		"background/11/C000": "painted bushes and trees",
-		"background/15/C000": "painted bushes and trees",
+		"background/11/C000": "painted bushes and trees (not drawn while the forest stands in their place: 'forest')",
+		"background/15/C000": "painted bushes and trees (as above)",
 		"foreground/* not under props": "the direction board, the billboard, the boat, the checkpoint banner, the buildings (unique art)"
 	}
 }

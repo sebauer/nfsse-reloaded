@@ -15,6 +15,9 @@ extends SceneTree
 # none of its land stands above the water further into the sea mask than its beach reaches, and behind a wall (an
 # outermost strip standing near vertical that is no painted tree wall: CL1's promenade fence) no landscape vertex
 # within WALL_R m of the wall's top (less than the next node) reaches above half the wall's height (the land starts at the wall's foot).
+# The forest (ModernForest): off, every painted tree wall of the table "forest" is drawn and no forest stands; on,
+# none of them is drawn, the forest stands (trees, undergrowth, cards further in), no plant inside the road's
+# invisible walls, and the land behind those walls starts at their foot too (they count as walls above).
 # Prints PASS / FAIL; needs a track with a table in modern/ (CL1).
 var main: Node
 var f := 0
@@ -71,6 +74,19 @@ func _named(name: String) -> int:
 	return n
 
 const WALL_R := 4.0
+
+## Of the terrain meshes with one of the materials `mats`: [drawn (render layers set), not drawn].
+func _wall_meshes(mats: Array) -> Array:
+	var out := [0, 0]
+	var stack: Array[Node] = [main.get("track_root")]
+	while not stack.is_empty():
+		var nd: Node = stack.pop_back()
+		for c in nd.get_children(): stack.append(c)
+		var mi := nd as MeshInstance3D
+		if mi == null or mi.mesh == null or not str(mi.name).begins_with("terrain_chunk_"): continue
+		var mt := mi.mesh.surface_get_material(0)
+		if mt != null and mt.resource_name in mats: out[0 if mi.layers != 0 else 1] += 1
+	return out
 
 ## Walls of the loaded track: [top, rise] of every outermost-strip node standing near vertical (as
 ## ModernHorizon.WALL_STEEP), painted tree walls (table "woods_behind") left out.
@@ -147,6 +163,8 @@ func _process(_d: float) -> bool:
 		off["positions"] = _positions()
 		off["grass"] = (main.get("modern_grass") as ModernGrass).patches
 		off["rails"] = (main.get("modern_rails") as ModernRails).runs + (main.get("modern_rails") as ModernRails).hidden
+		off["forest"] = (main.get("modern_forest") as ModernForest).samples.size() + (main.get("modern_forest") as ModernForest).hidden + _named("modern_forest")
+		off["tree_walls"] = _wall_meshes((ModernMaterial.load_table((main.get("road") as TrackRoad).track_name).get("forest", {}) as Dictionary).get("walls", []))
 		off["horizon"] = (main.get("modern_horizon") as ModernHorizon).active or (main.get("modern_horizon") as ModernHorizon).nodes.size() > 0 \
 			or _named("modern_horizon") > 0 or (main.get("cam") as Camera3D).far != 3000.0
 		modern.enabled = true
@@ -214,11 +232,26 @@ func _process(_d: float) -> bool:
 		print("  distant landscape ", mh.active, " (off: ", off.horizon, "): ", mh.nodes.size(), " nodes, ", mh.stats.get("near_cells", 0), " + ", mh.stats.get("far_cells", 0),
 			" cells, ", mh.stats.get("trees", 0), " trees, ", mh.stats.get("blocks", 0), " blocks; camera far ", (main.get("cam") as Camera3D).far,
 			"; of ", land, " land samples ", wet, " over the sea (furthest into the sea mask: %.0f m)" % deepest)
-		var walls := _walls((ModernMaterial.load_table(road.track_name).get("horizon", {}) as Dictionary).get("woods_behind", []))
+		var forest_walls := ModernForest.walls(ModernMaterial.load_table(road.track_name))
+		var woods := []                 # the tree walls still drawn: land may stand behind their top
+		for w: String in (ModernMaterial.load_table(road.track_name).get("horizon", {}) as Dictionary).get("woods_behind", []):
+			if not w in forest_walls: woods.append(w)
+		var walls := _walls(woods)
 		var over := _land_over_walls(walls)
-		print("  walls (outer strips standing near vertical, no tree walls) ", walls.size(), ", land standing over half their height behind ", over,
+		print("  walls (outer strips standing near vertical, no tree walls still drawn) ", walls.size(), ", land standing over half their height behind ", over,
 			" (land starts at a wall's foot at ", mh.stats.get("wall_nodes", []), " nodes)")
 		ok = ok and over == 0
+		var mf: ModernForest = main.get("modern_forest")
+		var tw := _wall_meshes(forest_walls)
+		var f_inside := 0
+		for p: Vector3 in mf.samples:
+			seg = road.nearest_segment(Vector2(p.x, p.z))
+			var lat := road.lateral(seg, Vector2(p.x, p.z)); var nn := road.node(seg)
+			if lat > -road.barrier_l[nn] and lat < road.barrier_r[nn]: f_inside += 1
+		print("  forest ", mf.count, " in ", mf.nodes.size(), " nodes (off: ", off.forest, "), ", f_inside, " inside the road's walls; painted tree walls drawn ", tw[0],
+			", not drawn ", tw[1], " (off: ", off.tree_walls, ")")
+		ok = ok and int(off.forest) == 0 and int(off.tree_walls[1]) == 0 and int(off.tree_walls[0]) > 0 and tw[0] == 0 and tw[1] == int(off.tree_walls[0]) \
+			and mf.hidden == tw[1] and int(mf.count.get("tree", 0)) > 0 and int(mf.count.get("bush", 0)) > 0 and int(mf.count.get("back", 0)) > 0 and f_inside == 0
 		ok = ok and mh.active and not bool(off.horizon) and mh.nodes.size() >= 3 and _named("modern_horizon") >= 1 and land > 1000 and wet == 0 \
 			and (main.get("cam") as Camera3D).far > 3000.0
 

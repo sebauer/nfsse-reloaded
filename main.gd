@@ -132,6 +132,7 @@ var modern_rails := ModernRails.new()  # ... its guard rails and fences (modern_
 var modern_scatter := ModernScatter.new()  # ... its bushes and rocks on the slopes (modern_scatter.gd)
 var modern_smooth := ModernSmooth.new()  # ... its smooth terrain normals (modern_smooth.gd)
 var modern_grass := ModernGrass.new()  # ... its grass tufts on the verges (modern_grass.gd)
+var modern_forest := ModernForest.new()  # ... its forest in place of the painted tree walls (modern_forest.gd)
 var modern_horizon := ModernHorizon.new()  # ... its distant landscape beyond the track's terrain (modern_horizon.gd)
 var track_overlaps := TrackOverlaps.new()   # Reloaded: where far road parts overlap, only the camera's leg
 var track_lights: TrackLights  # Reloaded: lights at the lamps painted into the tunnels (track_lights.gd)
@@ -968,6 +969,7 @@ func _load_track(i: int) -> void:
 			modern_props.apply(modern, road.track_name, variant, road, prop_meshes, _animated_prop_nodes())   # modern look (off: nothing)
 			modern_scatter.apply(modern, modern_props, model, road.track_name, road, track_root, maxi(shot_seg, 0))
 			modern_horizon.apply(modern, modern_ocean, modern_props, model, road.track_name, road, track_root)   # modern look: the distant landscape
+			modern_forest.apply(modern, modern_props, modern_horizon, model, road.track_name, track_root)   # ... and the forest on it, in place of the painted tree walls
 			_build_lighthouse(model)
 			status.text = "%s loaded (%d nodes)" % [road.track_name, road.count]
 		else:

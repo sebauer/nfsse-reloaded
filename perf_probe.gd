@@ -1,6 +1,7 @@
 ## Render cost probe (Reloaded only, a measuring tool: docs/GRAPHICS.md "Modern look" - "Cost"). main.gd makes one
 ## with `--perf` and calls step() every drawn frame; it switches parts of the picture off one at a time, measures
-## each state over the same frames and prints a table, then quits.
+## each state over the same frames and prints a table, then quits. (The forest alone: compare a run with
+## --noforest; the part "forest" hides its plants but the painted walls stay away.)
 ##   Godot --path . --resolution 5120x1440 -- --track=CL1 --modern --seg=12 --stand --nopanel --nodebug --nodebugmap --perf
 ##   --perf            the sweep: every part of PARTS off in turn ("base" = nothing off)
 ##   --perf=a,b,...    only these parts (names of PARTS); --perf=base: nothing switched, one measurement
@@ -22,8 +23,8 @@ const SETTLE := 30               # frames after a switch that are not counted
 const WARM := 90                 # frames before the first state (shader compiles, the scatter's chunks)
 ## name -> what it switches off
 const PARTS := ["grass", "scatter", "scatter far cards", "props", "props far cards", "rails", "ocean", "horizon",
-	"horizon land", "horizon trees", "horizon town", "all modern objects", "sun shadows", "shadows of props",
-	"shadows of scatter", "msaa", "ssao", "road reflections", "sun glare", "bloom", "speed blur", "car probe",
+	"horizon land", "horizon trees", "horizon town", "forest", "forest far cards", "all modern objects", "sun shadows",
+	"shadows of props", "shadows of scatter", "shadows of forest", "msaa", "ssao", "road reflections", "sun glare", "bloom", "speed blur", "car probe",
 	"track shading"]
 
 var main: Node
@@ -216,8 +217,10 @@ func _off(part: String) -> void:
 		"horizon land": _hide_nodes(_horizon(1))
 		"horizon trees": _hide_nodes(_horizon(2))
 		"horizon town": _hide_nodes(_horizon(3))
+		"forest": _hide_nodes(_group("modern_forest"))
+		"forest far cards": _hide_nodes(_group("modern_forest_far"))
 		"all modern objects":
-			_hide_dyn("modern_grass"); _hide_dyn("modern_scatter"); _hide_dyn("modern_scatter_far")
+			_hide_dyn("modern_grass"); _hide_dyn("modern_scatter"); _hide_dyn("modern_scatter_far"); _hide_nodes(_group("modern_forest"))
 			_hide_nodes(_nodes(["modern_prop", "modern_far"])); _hide_nodes(_group("modern_rail")); _hide_nodes(_group("modern_ocean")); _hide_nodes(_horizon(0))
 		"sun shadows":
 			var sun: DirectionalLight3D = main.scene_light.sun
@@ -227,6 +230,7 @@ func _off(part: String) -> void:
 		"shadows of props": _no_shadow(_nodes(["modern_prop", "modern_far"])); _no_shadow(_group("modern_rail"))
 		"shadows of scatter":
 			_no_shadow(_group("modern_scatter")); _no_shadow(_group("modern_scatter_far"))
+		"shadows of forest": _no_shadow(_group("modern_forest"))
 		"msaa":
 			var was := vp.msaa_3d
 			vp.msaa_3d = Viewport.MSAA_DISABLED

@@ -12,7 +12,8 @@
 ##
 ## Three layers, all with the same shader in world space (so they cannot differ in colour where they overlap):
 ##   - the skirt: a strip that starts at the very vertices of the track's outer terrain edge (no gap; at the foot of a
-##     wall such as a fence, not its top: _track_edges) and reaches
+##     wall such as a fence, not its top: _track_edges; also at the foot of the painted tree walls that are not
+##     drawn, where it is the floor of ModernForest's forest: skirt_vertices, forest_quads) and reaches
 ##     SKIRT m outwards along rays that stop where another part of the track's edge is nearer (inner bends), around
 ##     the open ends of the road too;
 ##   - the near grid (NEAR_CELL m) around the track, cut away within GRID_CLEAR m of the track's terrain and lying a
@@ -224,7 +225,7 @@ void fragment() {
 	EMISSION = ae.rgb * ae.a;
 	ALPHA = c.a; ALPHA_SCISSOR_THRESHOLD = mix(0.5, alpha_far, clamp(lod / 4.0, 0.0, 1.0));
 	ALPHA_ANTIALIASING_EDGE = %.3f;
-	ROUGHNESS = 0.8; SPECULAR = 0.1;
+	ROUGHNESS = 1.0; SPECULAR = 0.0;            // matte, as ModernForest's trees: one shading for all woods
 	NORMAL = normalize((VIEW_MATRIX * vec4(n_world, 0.0)).xyz);
 }
 """
@@ -306,6 +307,17 @@ var _wood_r := PackedFloat32Array()
 var _q_wood := 0.0                       # _field(): how wooded the land is here for that reason
 var _wall_trees := WALL_TREES
 var _edge_trees := PackedVector3Array()  # places of trees right behind such walls (_skirt)
+var _forest_l := PackedByteArray()       # per node: the outermost strip is a tree wall the forest replaces (ModernForest: table "forest")
+var _forest_r := PackedByteArray()
+var _rise_l := PackedFloat32Array()      # ... and how high that wall stood (m)
+var _rise_r := PackedFloat32Array()
+var _c_forest := PackedFloat32Array()    # per chain vertex: that height, 0 = no forest starts here (_chain)
+## The forest's ground (ModernForest.apply): the skirt's vertices (SKIRT_ROWS.size() per chain vertex, from the
+## track's edge outwards), the pairs of chain vertices between which a forest stands ([first, second, ...]) and,
+## per chain vertex, how high the tree wall stood there.
+var skirt_vertices := PackedVector3Array()
+var forest_quads := PackedInt32Array()
+var forest_rise := PackedFloat32Array()
 var _near_sea := Rect2()                 # ModernOcean's near plane (fine mask)
 var _cap := [[], []]                     # the open ends' cross-sections: [[lateral, height, vertex], ...] by lateral
 var _sea := -1.0e6                       # sea level
@@ -409,6 +421,7 @@ static func silhouette(img: Image, info: Dictionary, fov_deg := 96.0, row_scale 
 ## per track, glb file, table entry and version of this script.
 func apply(modern: ModernMaterial, ocean: ModernOcean, props: ModernProps, model: Node3D, track: String, road: TrackRoad, parent: Node3D) -> void:
 	active = false; nodes.clear(); mats.clear(); stats = {}; samples = PackedVector3Array(); _mask = {}; _into_sea = 0.0
+	skirt_vertices = PackedVector3Array(); forest_quads = PackedInt32Array(); forest_rise = PackedFloat32Array()
 	var tab := ModernMaterial.load_table(track)
 	var e: Dictionary = tab.get("horizon", {}) if modern.enabled and enabled and road != null else {}
 	if e.is_empty():
@@ -422,13 +435,14 @@ func apply(modern: ModernMaterial, ocean: ModernOcean, props: ModernProps, model
 	_near_sea = ocean.rect
 	_mask = ocean.extend(modern, track, parent, _reach + NEAR_REACH) if sea_mat != "" else {}
 	var glb := "res://tracks/%s/%s.glb" % [track, track]
-	var key := hash([JSON.stringify(e), sea_mat, FileAccess.get_modified_time(glb), FileAccess.get_modified_time("res://modern_horizon.gd"),
+	var forest_walls := ModernForest.walls(tab)
+	var key := hash([JSON.stringify(e), JSON.stringify(forest_walls), sea_mat, FileAccess.get_modified_time(glb), FileAccess.get_modified_time("res://modern_horizon.gd"),
 		FileAccess.get_modified_time("res://modern_ocean.gd"), FileAccess.get_modified_time("res://tracks/%s/%s_horizon.png" % [track, track])])
 	var path := "user://modern_cache/horizon_%s_%d.bin" % [track, key]
 	var built: Variant = bytes_to_var(FileAccess.get_file_as_bytes(path)) if cache and FileAccess.file_exists(path) else null
-	var cached := built is Dictionary and (built as Dictionary).has("proxy")
+	var cached := built is Dictionary and (built as Dictionary).has("forest")
 	if not cached:
-		built = _build(modern, ocean, props, model, track, road, e, sea_mat)
+		built = _build(modern, ocean, props, model, track, road, e, sea_mat, forest_walls)
 		if (built as Dictionary).is_empty():
 			push_warning("modern look: no terrain edge found for the distant landscape of " + track); return
 		if cache:
@@ -439,6 +453,8 @@ func apply(modern: ModernMaterial, ocean: ModernOcean, props: ModernProps, model
 			if fa != null: fa.store_buffer(var_to_bytes(built))
 	var d: Dictionary = built
 	_far = d.far_plane; el = d.el; samples = d.samples
+	if not (d.meshes.skirt as Array).is_empty(): skirt_vertices = d.meshes.skirt[Mesh.ARRAY_VERTEX]
+	forest_quads = d.forest.quads; forest_rise = d.forest.rise
 	var mat := _material(modern, track)
 	for name: String in ["skirt", "near", "far"]:
 		var arr: Array = d.meshes[name]
@@ -466,12 +482,12 @@ var cache := true                # keep the built landscape in user://modern_cac
 
 ## Works the landscape out: {"meshes": {"skirt", "near", "far": surface arrays ([] = none)}, "proxy": [surface arrays
 ## per piece of the track's stand-in], "trees": {model name:
-## MultiMesh buffer}, "tree_box", "city": MultiMesh buffer, "city_box", "far_plane", "el", "samples", "stats"};
-## {} without a terrain edge.
-func _build(modern: ModernMaterial, ocean: ModernOcean, props: ModernProps, model: Node3D, track: String, road: TrackRoad, e: Dictionary, sea_mat: String) -> Dictionary:
+## MultiMesh buffer}, "tree_box", "city": MultiMesh buffer, "city_box", "far_plane", "el", "samples", "stats",
+## "forest": {"quads", "rise"} (see forest_quads)}; {} without a terrain edge.
+func _build(modern: ModernMaterial, ocean: ModernOcean, props: ModernProps, model: Node3D, track: String, road: TrackRoad, e: Dictionary, sea_mat: String, forest_walls: Array) -> Dictionary:
 	var t0 := Time.get_ticks_usec()
 	samples = PackedVector3Array(); _into_sea = 0.0
-	if not _track_edges(model, road, sea_mat, e.get("woods_behind", [])): return {}
+	if not _track_edges(model, road, sea_mat, e.get("woods_behind", []), forest_walls): return {}
 	_has_sea = _has_sea and not _mask.is_empty()
 	_build_curves(ocean)
 	_base = float(e.get("base", _base))
@@ -496,8 +512,10 @@ func _build(modern: ModernMaterial, ocean: ModernOcean, props: ModernProps, mode
 	var city := _city(e.get("city", []))
 	return {"meshes": {"skirt": skirt, "near": g_near.mesh, "far": g_far.mesh}, "proxy": _proxy(road), "trees": trees.bufs, "tree_box": trees.box,
 		"city": city.buf, "city_box": city.box, "far_plane": _reach + lo.distance_to(hi) + 1000.0, "el": el, "samples": samples,
+		"forest": {"quads": _forest_quads, "rise": _c_forest},
 		"stats": {"skirt_vertices": chain.pos.size() * SKIRT_ROWS.size(), "near_cells": g_near.cells, "far_cells": g_far.cells,
 			"trees": trees.count, "blocks": (city.buf as PackedFloat32Array).size() / 16, "sea_nodes": [_sea_l.count(1), _sea_r.count(1)], "wall_nodes": _walls,
+			"forest_nodes": [_forest_l.count(1), _forest_r.count(1)],
 			"into_sea": _into_sea, "silhouette": stats_sil, "sea_level": _sea,
 			"ms": {"edges": (t1 - t0) / 1000, "skirt": (t2 - t1) / 1000, "near": (t3 - t2) / 1000, "far": (t4 - t3) / 1000,
 				"trees_city": (Time.get_ticks_usec() - t4) / 1000}}}
@@ -582,12 +600,16 @@ func add_control(box: VBoxContainer, modern: ModernMaterial, reload: Callable) -
 
 ## The track's outer terrain edges from the glb's strips (track_glb.py: strip 0 = the outermost on the left, 9 on the
 ## right; a mesh's uv: v 0 = its outer edge, u = row / 2, the rows running against the track from the next chunk's
-## first node). `sea_mat`: the sea strip's material ("" = none): that side gets no land.
-func _track_edges(model: Node3D, road: TrackRoad, sea_mat: String, wood_mats: Array) -> bool:
+## first node). `sea_mat`: the sea strip's material ("" = none): that side gets no land. `wood_mats`: the painted
+## tree walls (woods stand behind them); `forest_mats`: those of them that are not drawn (ModernForest: a forest
+## stands in their place, on land that starts at their foot).
+func _track_edges(model: Node3D, road: TrackRoad, sea_mat: String, wood_mats: Array, forest_mats: Array) -> bool:
 	_n = road.count; _closed = road.closed; _has_sea = false
 	var n := _n
 	_sea_l = PackedByteArray(); _sea_l.resize(n); _sea_r = PackedByteArray(); _sea_r.resize(n)
 	var wl := PackedFloat32Array(); wl.resize(n); var wr := PackedFloat32Array(); wr.resize(n)
+	_forest_l = PackedByteArray(); _forest_l.resize(n); _forest_r = PackedByteArray(); _forest_r.resize(n)
+	_rise_l = PackedFloat32Array(); _rise_l.resize(n); _rise_r = PackedFloat32Array(); _rise_r.resize(n)
 	var l := PackedVector3Array(); l.resize(n); var r := PackedVector3Array(); r.resize(n)
 	var have_l := PackedByteArray(); have_l.resize(n); var have_r := PackedByteArray(); have_r.resize(n)
 	var caps := [[], []]
@@ -615,10 +637,13 @@ func _track_edges(model: Node3D, road: TrackRoad, sea_mat: String, wood_mats: Ar
 			for k in range(c * 4, mini(c * 4 + 5, n)):
 				if s == 0: _sea_l[k] = 1
 				else: _sea_r[k] = 1
-		if edge and mt != null and mt.resource_name in wood_mats:
+		if edge and mt != null and (mt.resource_name in wood_mats or mt.resource_name in forest_mats):
 			for k in range(c * 4, mini(c * 4 + 5, n)):
 				if s == 0: wl[k] = 1.0
 				else: wr[k] = 1.0
+				if mt.resource_name in forest_mats:
+					if s == 0: _forest_l[k] = 1
+					else: _forest_r[k] = 1
 		var arr := mi.mesh.surface_get_arrays(0)
 		var v: PackedVector3Array = arr[Mesh.ARRAY_VERTEX]; var uv: PackedVector2Array = arr[Mesh.ARRAY_TEX_UV]
 		var g := mi.global_transform
@@ -639,13 +664,15 @@ func _track_edges(model: Node3D, road: TrackRoad, sea_mat: String, wood_mats: Ar
 	# walls: where the outermost strip stands (near) vertical (a fence, a railing, a building's front), the land
 	# starts at its foot, not at its top (a see-through fence would otherwise be filled with ground at its top's
 	# height, and buildings behind it hidden). Walked inwards over up to WALL_STRIPS strips. Not a painted tree
-	# wall (table "woods_behind": woods stand behind it, the trees rise over its top) and not a steep terrain slope
-	# (a cliff keeps its land on top).
+	# wall that is still drawn (table "woods_behind": woods stand behind it, the trees rise over its top) and not a
+	# steep terrain slope (a cliff keeps its land on top). A tree wall the forest replaces (`forest_mats`) is not
+	# drawn at all: the land starts at its foot however it leans, and the forest stands there.
 	var walked := [{}, {}]              # strips walked over at the open ends' nodes (their top edges leave the caps)
 	_walls = [0, 0]
 	for side in 2:
 		var order := range(WALL_STRIPS) if side == 0 else range(9, 9 - WALL_STRIPS, -1)
 		var wood := wl if side == 0 else wr
+		var forest := _forest_l if side == 0 else _forest_r
 		var flags := []
 		for s: int in order:
 			var raw := PackedFloat32Array(); raw.resize(n)
@@ -663,13 +690,21 @@ func _track_edges(model: Node3D, road: TrackRoad, sea_mat: String, wood_mats: Ar
 						if k != 0 and raw[_wrap(i + k)] < WALL_STEEP: fl[i] = 1; break
 			flags.append(fl)
 		for i in n:
-			if wood[i] > 0.0: continue
+			if wood[i] > 0.0 and forest[i] == 0: continue
 			var foot := Vector3.ZERO; var got := false
 			for k in order.size():
-				if (flags[k] as PackedByteArray)[i] == 0: break
-				foot = inner[int(order[k]) * n + i]; got = true
+				var at := int(order[k]) * n + i
+				if forest[i] != 0 and k == 0:
+					if have_in[at] == 0 or have_out[at] == 0: break
+					if side == 0: _rise_l[i] = maxf(outer[at].y - inner[at].y, 0.0)
+					else: _rise_r[i] = maxf(outer[at].y - inner[at].y, 0.0)
+				elif (flags[k] as PackedByteArray)[i] == 0: break
+				foot = inner[at]; got = true
 				if i == 0 or i == n - 1: (walked[0 if i == 0 else 1] as Dictionary)[order[k]] = true
-			if not got: continue
+			if not got:
+				if side == 0: _forest_l[i] = 0
+				else: _forest_r[i] = 0
+				continue
 			_walls[side] += 1
 			if side == 0: l[i] = foot
 			else: r[i] = foot
@@ -894,7 +929,7 @@ func _field(px: float, pz: float, coarse := false) -> float:
 ## with a fan of rays at each corner; a circuit: each side's edge as a loop of its own (chain.breaks: where a loop
 ## starts).
 func _chain(_road: TrackRoad) -> Dictionary:
-	_c_pos = PackedVector3Array(); _c_dir = PackedVector2Array(); _c_skip = PackedByteArray()
+	_c_pos = PackedVector3Array(); _c_dir = PackedVector2Array(); _c_skip = PackedByteArray(); _c_forest = PackedFloat32Array()
 	var breaks := PackedInt32Array()
 	var n := _n
 	var normals := func(edge: PackedVector3Array, sgn: int) -> PackedVector2Array:
@@ -918,6 +953,10 @@ func _chain(_road: TrackRoad) -> Dictionary:
 		for i in n: _c_pos.append(_edge_l[i]); _c_dir.append(nl[i]); _c_skip.append(_sea_l[i])
 		breaks.append(_c_pos.size())
 		for i in n: _c_pos.append(_edge_r[i]); _c_dir.append(nr[i]); _c_skip.append(_sea_r[i])
+		_c_forest.resize(_c_pos.size())
+		for i in n:
+			_c_forest[i] = maxf(_rise_l[i], 0.01) if _forest_l[i] != 0 else 0.0
+			_c_forest[n + i] = maxf(_rise_r[i], 0.01) if _forest_r[i] != 0 else 0.0
 		return {"pos": _c_pos, "dir": _c_dir, "skip": _c_skip, "breaks": breaks, "closed": true}
 	# open road: forward at both ends; the cross-sections run from the right edge to the left
 	var f0 := Vector2(-_left[0].y, _left[0].x); var f1 := Vector2(-_left[n - 1].y, _left[n - 1].x)
@@ -928,15 +967,28 @@ func _chain(_road: TrackRoad) -> Dictionary:
 		for k in c0.size():
 			_c_pos.append(c0[k][2]); _c_dir.append(-f0)
 			_c_skip.append(1 if (k == 0 and _sea_r[0] != 0) or (k == c0.size() - 1 and _sea_l[0] != 0) else 0)
+	var fan_from := _c_pos.size()
 	_fan(_edge_l[0], -f0, nl[0], _sea_l[0])
-	for i in n: _c_pos.append(_edge_l[i]); _c_dir.append(nl[i]); _c_skip.append(_sea_l[i])
+	_c_forest.resize(_c_pos.size())
+	if _forest_l[0] != 0:                # (the forest goes round the road's end: the fan's rays)
+		for k in range(fan_from, _c_pos.size()): _c_forest[k] = maxf(_rise_l[0], 0.01)
+	for i in n:
+		_c_pos.append(_edge_l[i]); _c_dir.append(nl[i]); _c_skip.append(_sea_l[i])
+		_c_forest.append(maxf(_rise_l[i], 0.01) if _forest_l[i] != 0 else 0.0)
+	fan_from = _c_pos.size()
 	_fan(_edge_l[n - 1], nl[n - 1], f1, _sea_l[n - 1])
+	_c_forest.resize(_c_pos.size())
+	if _forest_l[n - 1] != 0:
+		for k in range(fan_from, _c_pos.size()): _c_forest[k] = maxf(_rise_l[n - 1], 0.01)
 	if c1.size() >= 2:
 		for k in range(c1.size() - 1, -1, -1):
 			_c_pos.append(c1[k][2]); _c_dir.append(f1)
 			_c_skip.append(1 if (k == 0 and _sea_r[n - 1] != 0) or (k == c1.size() - 1 and _sea_l[n - 1] != 0) else 0)
 		_fan(c1[0][2], f1, nr[n - 1], _sea_r[n - 1])
-	for i in range(n - 1, -1, -1): _c_pos.append(_edge_r[i]); _c_dir.append(nr[i]); _c_skip.append(_sea_r[i])
+	_c_forest.resize(_c_pos.size())
+	for i in range(n - 1, -1, -1):
+		_c_pos.append(_edge_r[i]); _c_dir.append(nr[i]); _c_skip.append(_sea_r[i])
+		_c_forest.append(maxf(_rise_r[i], 0.01) if _forest_r[i] != 0 else 0.0)
 	return {"pos": _c_pos, "dir": _c_dir, "skip": _c_skip, "breaks": breaks, "closed": true}
 
 ## Rays at a corner of the chain: at `at`, turning from direction `from` to `to` in steps of 15 degrees (both ends
@@ -1010,8 +1062,9 @@ func _skirt(chain: Dictionary) -> Array:
 			var px := a.x + d2.x * ln[i] * f; var pz := a.z + d2.y * ln[i] * f
 			vx[i * rows + r] = Vector3(px, _field(px, pz) + off * (1.0 - f * f * (3.0 - 2.0 * f)), pz)
 			col[i * rows + r] = Color(0, _q_wood, 0, 1)
-		# trees right behind a painted tree wall: its top edge is no longer a bare line
-		if col[i * rows].g > 0.5 and skip[i] == 0:
+		# trees right behind a painted tree wall: its top edge is no longer a bare line (not where the forest
+		# stands in the wall's place)
+		if col[i * rows].g > 0.5 and skip[i] == 0 and _c_forest[i] == 0.0:
 			var want := _wall_trees
 			for k in int(want) + (1 if rng.randf() < want - int(want) else 0):
 				var f := rng.randf_range(0.02, 0.16) if k == 0 else rng.randf_range(0.1, 1.0)
@@ -1020,6 +1073,7 @@ func _skirt(chain: Dictionary) -> Array:
 				var t := (f - float(SKIRT_ROWS[r - 1])) / (float(SKIRT_ROWS[r]) - float(SKIRT_ROWS[r - 1]))
 				_edge_trees.append(vx[i * rows + r - 1].lerp(vx[i * rows + r], t))
 	var idx := PackedInt32Array()
+	_forest_quads = PackedInt32Array()
 	var breaks: PackedInt32Array = chain.breaks
 	for b in breaks.size():
 		var from := breaks[b]; var to: int = breaks[b + 1] if b + 1 < breaks.size() else m
@@ -1027,9 +1081,13 @@ func _skirt(chain: Dictionary) -> Array:
 		for i in (cnt if closed else cnt - 1):
 			var i0 := (from + i) * rows; var i1 := (from + (i + 1) % cnt) * rows
 			if skip[from + i] != 0 and skip[from + (i + 1) % cnt] != 0: continue
+			if _c_forest[from + i] > 0.0 and _c_forest[from + (i + 1) % cnt] > 0.0 and skip[from + i] == 0 and skip[from + (i + 1) % cnt] == 0:
+				_forest_quads.append(from + i); _forest_quads.append(from + (i + 1) % cnt)
 			for r in rows - 1:
 				idx.append_array(PackedInt32Array([i0 + r, i1 + r, i0 + r + 1, i1 + r, i1 + r + 1, i0 + r + 1]))
 	return _mesh(vx, col, idx)
+
+var _forest_quads := PackedInt32Array()
 
 ## Surface arrays with smooth normals (pointing up) from vertices, colours and triangle indices ([] without any).
 func _mesh(vx: PackedVector3Array, col: PackedColorArray, idx: PackedInt32Array) -> Array:

@@ -13,13 +13,19 @@
 		"yellow": [0.85, 0.66, 0.10]
 	},
 	"models": {
-		"_comment": "3D roadside plants (modern_props.gd; made by tools/make_modern_props.py, sources in ASSETS.md). file = below assets/modern/; centre = 1: the model's box centre is put over the prop's foot (0: its origin); sink = how far the foot goes into the ground, in model metres; tint = rgb factor on the materials whose name holds the key (leaf colour); near = metres within which the model is drawn (x the panel's \"Plant detail distance\"), its impostor card (<file>_impostor.png, tools/bake_impostors.gd) beyond; model and card dissolve into each other over the last 15 % of it (at least 8 m); lod = a coarser model (tools/make_modern_props.py, presets *_lod1) drawn from lod_from m to near.",
+		"_comment": "3D roadside plants (modern_props.gd; made by tools/make_modern_props.py, sources in ASSETS.md). file = below assets/modern/; centre = 1: the model's box centre is put over the prop's foot (0: its origin); sink = how far the foot goes into the ground, in model metres; tint = rgb factor on the materials whose name holds the key (leaf colour); near = metres within which the model is drawn (x the panel's \"Plant detail distance\"), its impostor card (<file>_impostor.png, tools/bake_impostors.gd) beyond; model and card dissolve into each other over the last 15 % of it (at least 8 m); lod = a coarser model (tools/make_modern_props.py, presets *_lod1) drawn from lod_from m to near. *_forest: the forest's trees (modern_forest.gd): coarse models only, drawn in the forest's own matte shading.",
 		"palm":               {"file": "props/palm/palm.gltf", "centre": 0.0, "sink": 0.05, "near": 120.0, "tint": {"trunk": [0.5, 0.44, 0.38]}},
 		"searsia_small":      {"file": "props/searsia_burchellii/searsia_small.gltf", "centre": 1.0, "sink": 0.04, "near": 55.0, "tint": {"leaves": [0.8, 0.9, 0.7], "twigs": [0.8, 0.9, 0.7]}},
 		"rock_a":             {"file": "props/rocks/rock_a.gltf", "centre": 1.0, "sink": 0.12},
 		"rock_b":             {"file": "props/rocks/rock_b.gltf", "centre": 1.0, "sink": 0.1},
 		"rock_c":             {"file": "props/rocks/rock_c.gltf", "centre": 1.0, "sink": 0.15},
 		"jacaranda_tree":     {"file": "props/jacaranda_tree/jacaranda_tree.gltf", "lod": "props/jacaranda_tree/jacaranda_tree_lod1.gltf", "lod_from": 30.0, "centre": 0.0, "sink": 0.2, "near": 80.0, "tint": {"leaves": [0.6, 0.72, 0.5]}},
+		"jacaranda_forest":   {"file": "props/jacaranda_tree/jacaranda_forest.gltf", "centre": 0.0, "sink": 0.2, "near": 26.0, "tint": {"leaves": [0.6, 0.72, 0.5]}},
+		"oak_forest":         {"file": "props/oak_tree/oak_forest.gltf", "centre": 0.0, "sink": 0.04, "near": 26.0, "tint": {"leaves": [0.62, 0.72, 0.48]}},
+		"lean_forest":        {"file": "props/lean_tree/lean_forest.gltf", "centre": 0.0, "sink": 0.04, "near": 26.0, "tint": {"leaves": [0.66, 0.76, 0.52]}},
+		"island_forest":      {"file": "props/island_tree/island_forest.gltf", "centre": 0.0, "sink": 0.03, "near": 26.0, "tint": {"leaves": [0.62, 0.74, 0.5]}},
+		"fir_a_forest":       {"file": "props/fir_tree/fir_a_forest.gltf", "centre": 0.0, "sink": 0.1, "near": 26.0, "tint": {"twig": [0.62, 0.72, 0.6]}},
+		"fir_b_forest":       {"file": "props/fir_tree/fir_b_forest.gltf", "centre": 0.0, "sink": 0.1, "near": 26.0, "tint": {"twig": [0.62, 0.72, 0.6]}},
 		"searsia_burchellii": {"file": "props/searsia_burchellii/searsia_burchellii.gltf", "lod": "props/searsia_burchellii/searsia_burchellii_lod1.gltf", "lod_from": 20.0, "centre": 1.0, "sink": 0.04, "near": 50.0, "tint": {"leaves": [0.8, 0.9, 0.7], "twigs": [0.8, 0.9, 0.7]}}
 	},
 	"skies": {
