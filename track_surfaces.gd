@@ -221,6 +221,38 @@ func _in_chunk(c: int, p: Vector3) -> int:
 				return kinds[i]
 	return -1
 
+## The strips that are the road itself (Reloaded, the road gloss: TrackMaterial ROAD_*, docs/LIGHTING.md 1.11.8): per
+## chunk × 10 + strip 1 = road, 0 = not. A strip is road where its centre lies between the node's verges (TrackRoad
+## verge_l / verge_r, ROAD_MARGIN wider), on the road plane (within ROAD_HEIGHT_TOL: not a tunnel roof, strip 0 in the
+## tunnel node modes) and parallel to it (|normal · the road plane's normal| ≥ ROAD_MIN_NY: not a wall; TR4's steep
+## hills tilt the road itself 35°). On every track the strips 4 and 5 (A6-A0-A1)
+## are the road, the wider two-lane sides add strip 3 or 6 (TR3), the lane splits strip 3 in places (AL1, CL1, CY2);
+## the shoulders, verges, walls and the terrain beyond stay matte. Computed once per track (cached).
+const ROAD_MARGIN := 0.5          # m beyond the verge the strip's centre may lie
+const ROAD_HEIGHT_TOL := 1.0      # m between the strip's centre and the road plane
+const ROAD_MIN_NY := 0.9
+var _road_strips := PackedByteArray()
+func road_strips(road: TrackRoad) -> PackedByteArray:
+	if not _road_strips.is_empty(): return _road_strips
+	_road_strips.resize(chunks * 10)
+	for c in chunks:
+		for s in 10:
+			var t := tris[c * 10 + s]
+			if t.is_empty(): continue
+			var cen := Vector3(); var n := Vector3()
+			for k in range(0, t.size(), 3):
+				cen += t[k] + t[k + 1] + t[k + 2]
+				n += (t[k + 1] - t[k]).cross(t[k + 2] - t[k])
+			cen /= t.size()
+			var p := Vector2(cen.x, cen.z)
+			var seg := road.track_segment(c * 4, p)
+			var i := road.node(seg)
+			var lat := road.lateral(seg, p)
+			var on := lat > -road.verge_l[i] - ROAD_MARGIN and lat < road.verge_r[i] + ROAD_MARGIN \
+				and absf(cen.y - road.height(seg, p)) < ROAD_HEIGHT_TOL and absf(n.normalized().dot(road.plane(seg).normal)) >= ROAD_MIN_NY
+			_road_strips[c * 10 + s] = 1 if on else 0
+	return _road_strips
+
 ## "texture -> class" lines of this track, sorted (verify/skid_marks.gd --classes).
 func describe() -> PackedStringArray:
 	var r := PackedStringArray()

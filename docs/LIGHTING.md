@@ -43,7 +43,10 @@ panel rows) is `scene_light.gd` (`SceneLight`, main.gd `scene_light`), the track
    │           off with "Track lights" / --nolights
    ▼
  car             car_mesh.gd lit shaders (Godot lighting: sun + shadows, ambient, sky / probe radiance, pool lights)
-   │  + clear coat sky reflection (COAT_SKY_GAIN), sun glint (COAT_SUN_GLINT), tunnel look (TUNNEL_LOOK)
+   │  + clear coat (COAT_F0 × "Coat reflection", Schlick; COAT_LAMP_GAIN in tunnels / dark scenes), sky in the coat
+   │    (SKY_BOOST, art-directed, off in tunnels / dark scenes), both through a soft knee on bright sky / scenery
+   │    (COAT_KNEE, daylight only), sun glint (COAT_SUN_RADIANCE),
+   │    metallic flakes (FLAKES_DEFAULT), tunnel look (TUNNEL_LOOK)
    │  + light reflections: the LIGHT_MAX nearest pool lights as spheres (LIGHT_GLSL, Karis, Fresnel)
    ▼
  car lights      car_lights.gd (section 1.8): on in dark scenes (LIGHT_SCENE "dark") and in tunnels (Auto: 0.5 s in / 0.5 s out)
@@ -59,7 +62,13 @@ panel rows) is `scene_light.gd` (`SceneLight`, main.gd `scene_light`), the track
  post            SceneLight.apply_post(): haze = exponential depth fog (density LS.haze, or LS.fog_zones at the
                  camera's segment, × "Haze"; colour = horizon skyline or LS.haze_color; the sky only by LS.horizon_fog); bloom =
                  glow of everything above GLOW_HDR_THRESHOLD (intensity GLOW_INTENSITY × LS.bloom × "Bloom"),
-                 then the linear tonemapper (exposure 1)
+                 then the tonemapper: Look "Classic" linear (exposure 1), "Modern" (default) AgX at exposure 1.25
+                 (1.11.7); the eye adaptation at long tunnel portals moves the exposure for a moment (1.11.3)
+ PostFx          post_fx.gd (1.11): MSAA (+ alpha to coverage on the track shader's cut surfaces), SSAO (ambient
+                 occlusion before the lighting sum), the road reflections (main camera, after the transparent pass, on
+                 the road strips only, 1.11.8), the speed blur (main camera, after the transparent pass, 1.11.6), the
+                 colour grade LS.grade after the tonemapper (Godot adjustments; Modern: × the base grade), the
+                 vignette (Modern, main camera, before the tonemapper, 1.11.7)
    ▼
  cockpit         cockpit.gd (section 1.9): the 2D dashboard of camera mode 0 × the light measured by a probe in the
                  scene above (two white quads before the driver's eye in a 32 x 16 SubViewport: sun with shadows,
@@ -80,14 +89,16 @@ props load), `track_mat.apply_to` (emissive materials, `set_glow`), `track_light
 
 Base balance (`scene_light.gd`, the comment above `SUN_ROTATION_DEG`): a level sunlit surface shows the texture's own colour,
 `L = sun × sin(elevation) + ambient ≈ 1`. Defaults: sun 0.8 at 50° (sin 0.766), ambient 0.4, so L = 1.013; a
-shadow keeps the ambient part (40 %). Linear tonemapper, exposure 1 (`SceneLight.build`): anything above 1 clips in the
-main view; what is above `GLOW_HDR_THRESHOLD` (1.3) also blooms (section 1.6). Ambient colour white
+shadow keeps the ambient part (40 %). Look "Classic": linear tonemapper, exposure 1 (`SceneLight.build`): anything above 1
+clips in the main view; what is above `GLOW_HDR_THRESHOLD` (1.3) also blooms (section 1.6). Look "Modern" (default since
+2026-12-16, 1.11.7): AgX at exposure 1.25, calibrated so L ≈ 1 still shows about the texture's own brightness; above 1 it
+rolls off instead of clipping. The scene light itself is the same in both looks. Ambient colour white
 (`AMBIENT_COLOR`), not the sky; sun white from `SUN_ROTATION_DEG` (-50, 30, 0). A `LIGHT_SCENE` entry can set its
 own `sun_rot`, `sun_color` and `ambient_color` (used by the texture variants, section 1.7). Standard tracks keep
-the defaults, except two whose horizon shows the sun (2026-12-05, section 3.6): TR3 `sun_rot` (-50, -180, 0) (sun
-rays at the picture's right edge, mirrored: heading 180) and TR5 (-35, 0, 0) (the sun disc at x = 0, mirrored: one
-whole sun at heading 0). TR3 keeps the 50° elevation; TR5 is lowered to 35°, a compromise between the drawn sun (≈ 22°)
-and brightness (Sebastian, 2026-12-05): longer shadows, flat ground a little darker.
+the defaults, except two whose horizon shows the sun (2026-12-05, section 3.6): TR3 `sun_rot` (-12, -180, 0) (sun
+rays from a cloud gap at the picture's right edge, mirrored: heading 180) and TR5 (-22, 0, 0) (the sun disc at x = 0,
+mirrored: one whole sun at heading 0). Since 2026-12-16 the light stands on the painted sun (1.1.2; before: TR3 50°,
+TR5 35° as a brightness compromise), with a larger `sun` factor so level ground keeps its brightness.
 
 Sun direction live (2026-12-05): the panel's "Sun elevation" (2 ... 85°) and "Sun heading" (0 ... 359°) sliders
 (`SceneLight.add_sun_controls`, step 1°) start at the scene's `sun_rot` (track + variant entry, else `SUN_ROTATION_DEG`) and go
@@ -124,7 +135,8 @@ Order in `SceneLight.apply` (`scene_light.gd`):
 5. `apply_post()` (bloom and haze, section 1.6) runs at the end of every `apply`.
 
 Examples (GRAPHICS.md "Light and camera"): default c = 1: ambient 0.08, sun 1.218; c = -1: 0.890 / 0.160;
-TR3 with brightness 0.6 and c = -0.5: 0.327 / 0.288.
+TR3 with brightness 0.6 and c = -0.5: 0.327 / 0.288 (at 50° with TR3's sun factor 1.0 of before 2026-12-16; with
+today's 3.684, `verify/shadow_contrast.gd` prints 0.722 / 1.061).
 
 In tunnels the sun is NOT changed (the roof's sun shadow darkens them); only the ambient is lowered deep in long
 tunnels (1.1.1). Anything that changes the scene light there must work relative to the `SceneLight.apply` result, not
@@ -164,6 +176,57 @@ of its track, also on top of painted dark pictures (with the first global try of
 mean 32.4 -> 30.9). Per frame from the camera (`set_tunnel_dark`;
 `apply` keeps the track's value in `ambient_track`); the mirror's tunnel environment copies it.
 
+### 1.1.2 Sun and painted sun (2026-12-16)
+
+Where the horizon picture paints a sun disc or a clearly placed glow, the scene's `sun_rot` puts the light on it, so
+the light, the shadows, the coat's glint and the glare (1.11.9) all agree with the picture. The owner's decision
+(2026-12-16, replacing part D's "glare_row" stopgap, which only moved the glare).
+
+**Reference (elevation):** the picture's rows map to `tan(elevation) × rows_per_tan` (main.gd `_set_horizon_scale`,
+the game's flat row drawing, toolkit EXE.md "Horizon"), and `rows_per_tan = 320 / tan(fov / 2) / row_scale` depends
+on the view: chase views (fov 96) 144.1 rows per tan on the open roads, the cockpit (fov 85) 174.6 (circuits: the
+same divided by the ring's `row_scale` 224 / (h − 3) instead of 2). So the same painted row is at a lower angle in the cockpit
+(`tan` × 0.825: a disc at 21.9° in the chase view is at 18.3° in the cockpit). One light cannot sit on both; the
+scene values use the **chase view** (fov 96, `HORIZON_GAME_FOV_DEG`, the game's default view):
+`elevation = atan((horizon_row − sun row) / rows_per_tan(96°))`, heading = x / width × 180° (the 3.6 rule).
+The glare does not use the light's elevation as such: `PostFx.sun_view_dir` maps it the way the picture is mapped,
+`tan(el_view) = tan(el) × rows_per_tan(96°) / rows_per_tan(view)` (the sky material's meta `rows_per_tan_ref`, set
+by `_set_horizon`), so it lands on the painted disc in the chase AND the cockpit view (checked: CL3 T seg 100 and TR5
+seg 0, chase `--cam=3` and cockpit `--cam=0`, glare on / off crops: on the disc in all four). Shadows and the car's
+glint follow the light, i.e. the chase view's sun; in the cockpit they are 0.3° (CL3 T) ... 4° (CY2 T) higher than the
+painted sun there. A fov-consistent sky (rows per tan fixed at the chase value) would remove that, but would change the
+cockpit's horizon against the game's; not done (owner's call).
+
+**Brightness:** a lower sun lights level ground less (`L = sun × sin(el) + ambient`). Each moved scene gets a `sun`
+factor × sin(old elevation) / sin(new elevation), so L stays what it was; faces turned towards the sun get brighter at
+a lower sun (and darker at a higher one), shadows get longer. The low-sun floor (1.5.1) then works on the same L.
+
+**Measurement:** `<T>_horizon.png` with the row / scale the game uses (open roads: JSON `horizon_row`, CL3 T the
+standard's 64; circuits: the ring row, 3D ring scale), a disc = the centroid of its near-white pixels; a glow = the
+centre of its brightest part on a posterized luminance map (judged by eye: several glows are wide bands). Every
+standard, T and R picture was checked (R pictures equal the standard ones).
+
+| Scene | Painted sun (chase / cockpit elevation, heading) | Light before (elevation, heading; sun factor) | Light now |
+|---|---|---|---|
+| TR5 | disc at x = 0, 21.9° (19.6 ... 24.0) / 18.3°, heading 0 (mirrored: whole) | 35°, 0°; 1.0 | **22°, 0°; sun 1.531** |
+| TR3 | sun rays from the cloud gap at the right edge, 11.3 ... 12° / 9.3 ... 10°, heading 172 ... 180 (mirror fold) | 50°, 180°; 1.0 | **12°, 180°; sun 3.684** |
+| CL3 T | disc at the sea line, x = 0, 2.1° (0.8 ... 3.6) / 1.8°, heading 0 (mirrored) | 6°, 0°; 1.6 (preset) | **2°, 0°; sun 4.792** |
+| CL2 T | glow at the sea line, centre 3.9° / 3.2°, heading 46 | 6°, 44°; 1.6 | **4°, 44°; sun 2.398** |
+| AL1 T | bright band 21 ... 23° / 18 ... 19°, heading 150 ... 215 (seam) | 20°, 169°; 1.6 | **22°, 169°; sun 1.461** |
+| CY1 T | glow bands 16 ... 28°, brightest 20 ... 26° / 17 ... 22°, heading 105 ... 180 | 20°, 153°; 1.6 | **23°, 153°; sun 1.400** |
+| CY2 T | bright cloud on the seam, 21 ... 29°, centroid 28.5° / 24.1°, heading 176 ... 182 | 20°, 179°; 1.6 | **28°, 179°; sun 1.166** |
+| AL2 / AL22 T | glow dome above the peaks, 16 ... 26°, centre ≈ 20 ... 21° / 17°, heading ≈ 92 (brightest pixel 24.6°) | 20°, 93° | kept (within 1°) |
+| AL3 T | red band above the peaks, 11 ... 14° / 9 ... 12°, heading ≈ 102 | 13°, 100° | kept |
+| CL1 T | the whole sky glows: band 10 ... 18°, no disc | 18°, 65° | kept (light inside the band) |
+| TR1 T, TR2 T | discs 12.1° / 10.0° and 11.5° / 9.5° (half behind the hills), heading 0 | 12°, 0° | kept |
+| TR3 T | bright mist in the lake gap, 5.6° / 4.6°, heading 104 | 6°, 104° | kept |
+| TR6 T | two glows: lit clouds 18 ... 21° (heading 75 ... 120) and the skyline glow 3 ... 8° (90 ... 150), no disc | 6°, 126° | **20°, 100°, sun 0.489** (owner, 2026-12-16: on the lit clouds instead of the skyline glow) |
+| CY3 T, TR7 T | grey / overcast, no sun (CY3 T's brightest pixels are the picture's top rows) | 20°, 3° / 18°, 133° | kept |
+| every other standard and R picture | day skies, CL2 / CL3 golden bands without a disc, TR4 night, TR1 a white cumulus (not a sun) | default 50°, 330° | kept |
+
+Part D's numbers (1.11.9) were the brightest pixels; for glows the centre of the bright region is taken here (AL2 / AL22
+T: 24.6° was the dome's top, its centre is at the light's 20°).
+
 ### 1.2 Track shader and emissive painted lights
 
 All track surfaces except the roadside props (`prop_<i>`) get `TRACK_SHADER` (`track_material.gd`): albedo texture, Burley
@@ -171,7 +234,9 @@ diffuse, roughness 1, no specular, normal turned to the viewer (needed for the r
 shader has its own `light()`: for the sun and every lamp except the car's headlights it is a copy of Godot 4.7's
 `light_compute` with `diffuse_burley` (size A = 0; with SPECULAR 0 and METALLIC 0 Godot's GGX specular is exactly
 0, so there is none): the same pixels as before (CL1 by day, TR3 and TR4 with their lamps: max 1 LSB). The
-headlights (recognised by their `light_specular`, `CarLights.HEAD_SPECULAR`) get their own term, section 1.8. Textures listed in
+headlights (recognised by their `light_specular`, `CarLights.HEAD_SPECULAR`) get their own term, section 1.8. Since
+2026-12-16 the road strips themselves (not shoulders, walls, terrain) get the road variant with a weak gloss and a
+roughness tag for the road reflections, section 1.11.8; every other surface is unchanged. Textures listed in
 `lights/emissive_<T>.json` get the emissive variant (`TRACK_EMISSION`):
 
     mask     = smoothstep(threshold.lo, threshold.hi, sRGB luminance of the texel) × (inside uv box ? 1 : 0)
@@ -248,10 +313,123 @@ and hands them as spheres: position = the painted lamp (no inset), radius = clas
 radiance = colour (linear) × class `radiance` × `E / class.energy`, w = class `length` (0 = sphere).
 `CarMesh.set_lights` puts them in the uniforms `lr_n`, `lr_ps[LIGHT_MAX]`, `lr_cl[LIGHT_MAX]`; `LIGHT_GLSL` adds per light
 and lobe (class base lobe; paint also the clear coat lobe, F0 0.04 at the coat roughness) Karis' sphere-light GGX
-specular with Schlick Fresnel, capped at F × radiance, × "Reflections × k", as emission.
+specular with Schlick Fresnel, capped at F × radiance, × "Lamp reflections" (`lr_k`, `LAMP_REFLECT` 0.8), as emission.
+The lamp factor is on its own, not × "Reflections × k" (until 2026-12-16 it was × the reflection strength, i.e. 1).
+
+Paint (rebuilt 2026-12-16 after the model of modern racing games): base coat = paint colour (diffuse) + metallic flakes
+(`FLAKES_DEFAULT` 0.5: a wide sun lobe `FLAKE_SIZE` 0.35 rad in the paint's colour; single sparkling flakes up close,
+`FLAKE_CELL` 4 mm, `FLAKE_TILT` 0.2); on top a clear coat with Schlick Fresnel, F0 `COAT_F0` 0.04 × "Coat reflection",
+sharp, fed by Godot's specular path (the "Reflect scenery" probe, else the sky cubemap): near mirror at grazing angles.
+
+Art-directed paint (2026-12-16, after the physical coat of 34e35ca was barely visible: the chase view mostly mirrors
+dark road and grass, the smooth low-poly normals spread the reflection, the probe is 256 px). Like Forza / GT the
+paint reflects more than a real coat would, with two knobs: "Coat reflection" (`COAT_SKY_GAIN`) 0 ... 3, default 1.14 =
+F0 0.046 (1 = physical 0.04; at 2 the face-on panels mirror the probe twice as strongly, at 3 it starts to look like
+plastic). "Sky in coat" (`SKY_BOOST`) 0 ... 3, default 0.1: on top of Godot's reflection the coat adds
+the track's horizon picture as emission, mapped like the sky (main.gd `HORIZON_SHADER`; above it the zenith fill
+colour; the test ground: a gradient `SKY_GRADIENT`), only for reflection directions above the horizon (faded in over
+`SKY_EDGE`, sin of the elevation -0.01 ... 0.04: a crisp horizon line). Shaped for readability: contrast around the
+skyline colour `SKY_CONTRAST` 1.5 (clouds and skyline stand out), saturation `SKY_SATURATION` 0.4 (reads as light on
+the paint, not as a brighter paint colour), level normalised by the zenith luminance (`SKY_LEVEL` 0.15 / zenith,
+clamped to `SKY_LEVEL_RANGE` 0.25 ... 2: the deep blue AL / CL skies, zenith 0.06 ... 0.09, and the pale cyan CY
+skies, 0.6, give about the same strength; without it CY2 turned the car white). Weight: Schlick with the coat's F0
+and exponent `SKY_FRESNEL_POW` 3 (a wider edge than physical) × "Sky in coat", at most 1 − the coat's own
+reflectance (grazing edges cannot exceed a full mirror), × coat × reflection strength × daylight. Not occluded (a
+bridge does not hide it; it fades only by the tunnel amount). The base colour stays readable: it is only × (1 − the
+coat's Godot reflectance), 5 % head-on at the default. The sun glint is the sun's image in the same coat, lobe
+`COAT_SUN_SIZE` 0.06 rad (wider and dimmer with "Paint roughness"), since 2026-12-16 (part E) tamed:
+
+    g     = COAT_SUN_RADIANCE 25 × min(Schlick F at v·h, COAT_SUN_FRESNEL_MAX 0.25) × lobe × min(e, COAT_SUN_ENERGY_MAX 1.5)
+    glint = coat × reflection strength × "Sun glint" × knee(g) × sun colour / e      (e = max channel of colour × energy)
+    knee  = g up to COAT_SUN_KNEE.x 1.5, above: x + d / (1 + d / (y − x)), d = g − x, towards y = 4
+
+Why: the old glint (radiance 100 × colour × energy × Schlick F: 4 head-on, up to 100 at grazing) made a large blown
+white blot on the roof / boot against a low evening sun (CL3 T seg 100): the chase camera sees the roof at grazing
+angles exactly there (F × 25), and the low-sun floor (1.5.1) raises the light's energy (CL3 T 7.1 since 1.1.2), which
+the glint took over although the sun disc itself is not brighter. Now: day sun 0.8 head-on 0.8 (was 3.2), grazing
+5 -> 3.0 (was 80); TR5 seg 0 roof 5.6 -> 3.1 (was 22); CL3 T at most 9.4 -> 3.4 (was ≈ 700): a small bright highlight
+with a little bloom (threshold 1.3 × look exposure). "Sun glint" scales after the knee (3 = three times every value).
+The flakes are unchanged. Before part E: radiance 100, no cap, no knee.
+
+Every other sun highlight on the car the same way (2026-12-16, follow-up): a large blown blot on the Viper's rear
+window remained at TR3 seg 0 (sun 12° behind the camera, energy 2.95 from the brightness factor). It was Godot's own
+light specular (proved by A/B with `specular_disabled`: gone; coat sky / probe reflections unchanged): the glass
+(roughness 0.1, GGX peak about 3000) and the paint's smooth layer (roughness 0, the coat's F0) × the light's full
+energy. Now the car's lit shaders (body and tyres) use `render_mode specular_disabled`, and `SUN_SPEC_GLSL`
+`sun_specular` adds the sun's specular of the base layer as emission: GGX (alpha at least `SUN_SPEC_MIN_ALPHA`
+0.0036), Smith-Schlick, Schlick F with the class's F0 (paint: the coat's F0 at "Paint roughness", next to the wider
+glint), × N·L × min(sun brightness, `COAT_SUN_ENERGY_MAX` 1.5), through `COAT_SUN_KNEE` (1.5 towards 4), × "Sun
+glint" × reflection strength × daylight. TR3 seg 0: the window shows a bright band instead of the blot; CL3 T seg 100
+and TR5 seg 0 about as before (the knee'd highlight stays visible), CL1 seg 300 unchanged. Side effects: these
+highlights are not shadowed (emission, like the glint), and opponents' headlights no longer put a Godot highlight on
+the car (the track lamps keep their own term, `LIGHT_GLSL`). Screenshot `vergleichE_TR3_Glas.jpg`. Before 2026-12-16: coat f0 0.007,
+f90 0.35 (`COAT_SKY_GAIN` 0.35), glint peak 3 × (1 ... 2). Defaults: d7b2906 had 2 / 1.5, which the owner found far
+too strong; he first chose "+25 %" of the way from physical (1 / 0) to that (1.25 / 0.375), then, with the coat limit, "+15 %": 1.15 / 0.225 (2026-12-16); fine-tuned by him in the game 2026-12-17: Coat reflection 1.14, Sky in coat 0.1, Coat limit 0.1, Metallic flakes 0.5.
+
+Coat limit (`COAT_KNEE`, 2026-12-16). At the same settings the paint on CY1 mirrored far more than on AL1, already at
+the physical 1 / 0: CY1's sky is almost white-cyan near the horizon, the road light grey concrete and the buildings
+light, so the probe returns much more light than AL1's deep blue sky, dark asphalt and grass, and the upward panels
+(boot lid, roof) mirror that bright band. The coat therefore takes the reflected environment through a soft knee:
+y' = y up to the knee k, above it k + (y − k) / (1 + (y − k) / k) (slope 1 at k, at most 2 k), y = the linear
+luminance of the environment in the reflection direction. Godot's path reflects the probe, which a spatial shader
+cannot read, so y is estimated from the sky as the probe sees it (`env_est`: the horizon picture mapped like
+`coat_sky`, plus the sky's horizon fog; below the horizon the picture's bottom rows). The coat's F0 on Godot's path
+and the "Sky in coat" term are × y' / y; the coat's reflectance that darkens the base colour and the sky cap stay.
+Faded in by the daylight (the estimate is the sky, so nothing changes deep in tunnels) and off in "dark" scenes; the
+factor is ≤ 1, so nothing gets brighter. The sun glint, the flakes and the lamp term (`LIGHT_GLSL`) are not limited.
+At grazing angles the limit is weaker than y' / y (Godot derives f90 = min(50 f0, 1) from the scaled F0). Panel "Coat
+limit", `--coatknee=<k>`, 0 ... 1, default 0.1 (0.12 until the owner's tuning 2026-12-17; the measurements below are at 0.12), 0 = off. Measured (boot lid and roof, the paint pixels of a 120 ×
+130 px box behind the camera's car, 1600 × 900; coat contribution = mean sRGB luminance minus the same picture with
+`--coat=0`):
+
+| scene | physical 1 / 0, no knee | physical, knee 0.12 | +25 % 1.25 / 0.375, no knee | +25 %, knee 0.12 |
+|---|---|---|---|---|
+| AL1 seg 200 | 12.6 | 12.4 | 37.5 | 36.2 |
+| CL1 seg 300 | 6.0 | 5.9 | 15.9 | 15.2 |
+| CY1 seg 60 | 34.8 | 21.4 | 58.6 | 35.3 |
+
+So at the defaults CY1 is within 3 % of AL1 (it was 1.6 ×), AL1 and CL1 lose 1 / 255 or less. Knee 0.15 gives CY1
+39.7, 0.1 gives 31.5. CY2 tunnel seg 636 (chase near): the frames with the knee at 0.12, with the knee off, and with
+d7b2906's 2 / 1.5 are bit-identical apart from the HUD clock; the dark scenes are untouched by construction (knee off
+there, `COAT_LAMP_GAIN` unchanged). Screenshots: `workspaces/postfx/shots/lookB5/` (`knee_*.jpg`, raw shots in
+`raw/`).
+
+Probe: Godot's `UPDATE_ALWAYS` needs the 256 px atlas
+(larger atlases are refused with a warning), so it stays 256; GPU cost of the new paint at the AL1 field start
+(`--fxbench=145,265`, 1600×900): 1.75 ms mean (1.70 with `--flakes=0`), frame time unchanged.
+
+Lamp limit (the author, 2026-12-16: lamps in the paint must not get brighter). Two paths carry lamps into the paint:
+(1) the lamp term above: under the Modern look (1.11.7: AgX, exposure 1.25) the same term stands out more than in
+Classic (brighter mid-tones), so `LAMP_REFLECT` = 0.8; (2) the probe mirrors the emissive lamps (tunnel lamps,
+street lamps, neon) in the coat: the coat's gain is capped at `COAT_LAMP_GAIN` 0.175 (= exactly the old f0 0.007 /
+f90 0.35) by the tunnel amount (1 - daylight) and in "dark" scenes (`SceneLight` `dark` → `CarMesh.sky.dark`,
+`coat_gain()`). So TR3, TR4, TR7 and the T variants keep the old coat strength (only the glint / flakes change), and
+deep in tunnels the coat is the old one. The art-directed boosts keep out of both: the part of "Coat reflection" above
+1 fades with daylight ^ `COAT_BOOST_FADE_POW` 8 (at a portal, daylight 0.5: + 0.004 over 34e35ca's gain 0.59; at 0.75:
++ 0.10 over 0.79; gone at 0 and in dark scenes), "Sky in coat" is 0 in dark scenes and × daylight in tunnels, and it is
+a picture of the sky only, never of a lamp. Measured (CY2 tunnel seg 636, chase near, 1600×900; the region where the
+lamp term adds > 8 / 255, 13432 px; sRGB luminance of the pixels, and of the lamp term alone = picture minus the same
+picture with `--lampreflect=0`):
+
+| CY2 tunnel | pixels mean / p99 | lamp term mean / p99 |
+|---|---|---|
+| before, Classic | 74.9 / 255.0 | 38.0 / 222.1 |
+| before, Modern | 74.2 / 253.5 | 44.9 / 224.5 |
+| now, Modern (0.8) | 63.1 / 244.8 | 33.7 / 216.2 |
+
+TR4 night seg 1008 (4954 px; lamp term only, it has no "before" of its own): Classic 1.0 pixels 85.8 / 255.0, term
+51.9 / 231.5; Modern 1.0 88.1 / 255.0, term 57.1 / 238.1; Modern 0.8 81.4 / 251.6, term 50.4 / 235.6 (the term's p99
+is a little above Classic because the toe darkens the paint under it; the pixels are darker). Screenshots:
+`workspaces/postfx/shots/lookB/` (`vergleichB_*.jpg`, raw shots in `raw/`).
+
+Art-directed paint against 34e35ca (same seg, same mask: lamp term > 8 / 255, HUD excluded): CY2 tunnel seg 636 (1303
+px) pixels 72.1 / 247.8, term 52.2 / 209.5, before and after; the whole frame is bit-identical, also with
+`--lampreflect=0`. TR4 night seg 1008 (1287 px) pixels 82.1 / 224.1, term 58.8 / 207.1, before and after; the frame
+differs in 180 px by at most 1 / 255 (run-to-run noise, the same between two runs of one build). Screenshots:
+`workspaces/postfx/shots/lookB2/` (`vergleichB2_*.jpg`, raw shots in `raw/`).
 
 Besides the lamps the lit car shaders have: Godot's sky / probe reflection (`SPECULAR` / `METALLIC` per class, the
-coat via `COAT_SKY_GAIN`), the coat's sun glint, the tunnel look (`TUNNEL_LOOK`: dark wall reflection and a top-down
+coat via `COAT_F0` × `coat_gain()`), the coat's sun glint and flakes, the tunnel look (`TUNNEL_LOOK`: dark wall reflection and a top-down
 ambient shade, faded in by `1 - daylight`), the car's own lamp glow (tail, brake, headlight lenses: `LAMP_GLSL`,
 section 1.8). Details: GRAPHICS.md "Car materials",
 "Light reflections on the car".
@@ -362,6 +540,15 @@ Two causes, both proved by A/B:
    LIGHT_SCENE entry has `"shadow_min": 0.0`. A scene's `shadow_min` (default 1.0) multiplies the slider's d for that
    scene only (0 = no floor).
 
+Since 2026-12-16 (1.1.2) CL3 T stands at 2° and CL2 T at 4° (the painted sun), with the sun factor keeping L:
+`verify/shadow_contrast.gd` prints CL3 T L 0.552, ambient 0.432 -> 0.304, sun 3.450 -> 7.123 (was 1.152 -> 2.378 at
+6°), level shadow 22 % -> 45 %; CL2 T at 4° about sun 3.56 after the floor. The floor still keeps L and the 45 %
+shadow, but the sun energy it needs grows with 1 / sin(el): sun-facing faces get up to ≈ 7.4 (CL3 T) instead of 2.7.
+Checked (CL3 T seg 100, looking back from the sun, `--pan=180`, AgX): the cliff band facing the sun is clearly
+brighter and the car's shadow runs long behind it, but nothing burns out flat (AgX rolls it off; the glint is the
+only white blot, tamed since, 1.4); looking into the sun the picture is unchanged. Sensible as it is; if faces look too hot, a
+scene `shadow_min` below 1 (e.g. 0.4 on CL3 T: sun ≈ 2.4) trades level-ground shadow for less glare on them.
+
 Limits (not bugs): at 6° a road banked or sloped more than 6° away from the sun gets no sun at all (N·L ≤ 0: CL3
 segment 1388 banks 7° away, N·L -0.016), so no cast shadow can show there; and at 6° every bump, tree and cliff casts a
 shadow ten times its height, so much of CL3 T lies in terrain shadow where the car's own shadow is lost. A sun straight
@@ -383,7 +570,8 @@ over the levels `GLOW_LEVELS` and added (`GLOW_BLEND_MODE_ADDITIVE`) × intensit
     intensity = GLOW_INTENSITY (0.8) × LIGHT_SCENE.bloom (BLOOM_TRACK_DEFAULT 1.0) × "Bloom" (bloom_k, 0 ... 3)
     glow_enabled = intensity > 0
 
-What blooms: everything brighter than 1.3 in linear HDR before the tonemapper. The sky shader is unlit (≤ 1), a level
+What blooms: everything brighter than 1.3 in linear HDR before the tonemapper (Godot's glow sees the picture × the
+tonemap exposure; Look "Modern" raises the threshold to 1.3 × its exposure 1.25, so the same pixels bloom, 1.11.7). The sky shader is unlit (≤ 1), a level
 sunlit surface is L ≈ 1.01, a steep sun-facing face ≈ 1.2 (sun 0.8 + ambient 0.4), so day scenes stay out (measured:
 AL1 / CL1 / TR1 differ by less than 0.002 / 255 on average, bloom 1 vs 0). Emissive texels are lit albedo + texel ×
 mask × strength × "Light glow", so the TR4 tubes / obelisks / tunnel lamps (strength 4 ... 6) bloom strongly, sprite
@@ -1004,6 +1192,419 @@ camera; at CL3 T 1350 / 1400 the beams cross the sky as soft warm bands. At 1450
 Cost: not measurable here (with and without the beam both at the 120 fps cap of the test runs, 8.33 ms).
 Check: `verify/lighthouse.gd`.
 
+### 1.11 Anti-aliasing, ambient occlusion, eye adaptation, colour grade, speed blur, motion blur, look, road gloss, sun glare (post_fx.gd, 2026-12-15; look, road gloss, sun glare 2026-12-16)
+
+`PostFx` (main.gd `post`) holds six modern extras (the motion blur: 1.11.5, the speed blur: 1.11.6), the look switch (1.11.7), the road reflections' effect (driven by the track material's road gloss, 1.11.8) and the sun glare (1.11.9), all on by default except the
+motion blur, each with a panel control and a command line
+switch (docs/SETUP.md). Every constant is in the table 2.8. Cost at the AL1 field start (8 cars, 1600x900, Radeon 9070
+XT, `--fxbench=145,265`): render GPU time 1.58 ms mean / 3.03 ms p99 with all four on, 1.30 / 2.73 ms with all off
+(`--nomsaa --nossao --noexposure --nograde`); the frame time (5.2 ms) is CPU bound and did not change.
+
+#### 1.11.1 Anti-aliasing
+
+- MSAA 4x (`AA_DEFAULT`) on the main viewport and the rear-view mirror's SubViewport (`add_viewport`). It smooths
+  the polygon edges: the low-poly hill and wall silhouettes against the sky, road edges, the cars. Panel "Anti-aliasing"
+  Off / MSAA 2x / 4x / 8x (`--msaa=0|2|4|8`, `--nomsaa`).
+- Alpha to coverage on the track shader's alpha-cut surfaces (`TRACK_SHADER` with alpha scissor: tree lines, fences,
+  signs drawn as part of the track model): `alpha_to_coverage_and_one`, `ALPHA_ANTIALIASING_EDGE` = `ALPHA_EDGE` 0.0
+  (Godot ADDS the edge to `ALPHA_SCISSOR_THRESHOLD` when both are set, so the effective edge is the scissor's 0.5),
+  `ALPHA_TEXTURE_COORDINATE` = UV in texels. The first version set 0.5 (effective 1.0): every texel below full
+  opacity was cut, and near tree walls and fences (magnified, sharp alpha slopes) vanished within ~25 m (AL1 seg 810,
+  the owner's report 2026-12-15). Without MSAA it does nothing (the plain cut).
+  Tried and rejected: edge 0.3 (the cut grew outwards: the dark fringe texels showed as dots in the sky on AL1 seg 1614, and a near tree line at the AL1 tunnel exit filled its gaps with dark);
+  a constant texture coordinate (no mip correction: thin poles turned half transparent, CY1 seg 60).
+- The roadside props (StandardMaterial3D sprites, main.gd `_fix_alpha_materials`) first kept the plain cut: with Godot's
+  `ALPHA_ANTIALIASING_ALPHA_TO_COVERAGE_AND_TO_ONE` on them the near trees came out half transparent (AL1 seg 1614,
+  also after setting `albedo_texture_size` by hand). Cause: the same added edge (Godot's default 0.3 on the scissor 0.5 = 0.8). Since 2026-12-15 they get alpha to coverage
+  with edge 0 too (`_fix_alpha_materials`): opaque, smooth edges (AL1 seg 1614).
+- Edge seam (fixed 2026-12-15, `TRACK_SHADER` in track_material.gd): with MSAA a dotted dark line ran through the sky
+  along the top edge of the painted tree walls and a light seam along the upper edge of the grass slopes (AL1 seg
+  1614, CY1 seg 60; the seam faintly without MSAA too). Cause: every track surface spans the texture's v 0 ... 1
+  exactly (a terrain strip or fence across: toolkit track_glb.py; checked over all 17 glbs, props aside), the sampler
+  repeats (u tiles along the road), so near v = 0 / 1 bilinear filtering blends in the opposite edge row; and under
+  MSAA the shader runs at the pixel centre even for edge pixels whose centre lies outside the polygon (Godot has no
+  centroid interpolation), so v is extrapolated past 0 and samples the wrapped bottom row: the tree texture's opaque
+  dark bottom row passed the alpha cut on the covered samples. Not a crack, not z-fighting, not alpha to coverage
+  (stays without it): a sampler with repeat off removed it (and broke the u tiling); clamping v alone removed it.
+  Fix: v is clamped to the first / last texel centre of the mip level in use (`textureQueryLod`, sampled with
+  `textureGrad` on the unclamped derivatives, so the mip choice is unchanged); u still repeats. Assumes v stays in
+  0 ... 1 on every track surface (a future exporter change that tiles v would need it dropped for that material).
+- SMAA (`--smaa`, panel checkbox, off): on top of MSAA 4x it changed the AL1 seg 1614 picture by 0.16 / 255 on
+  average (MSAA itself: 3.3), mostly by softening the painted textures' own pixel steps. Kept as an option only.
+- The fine dot grid of far fences (CY1 seg 60) is in the original texture cut too; with MSAA + alpha to coverage it is
+  fainter.
+
+#### 1.11.2 Ambient occlusion
+
+Godot's SSAO (`AO_*`): radius 1.2 m, intensity 1.6 × "Ambient occlusion" (`--ssao=<k>`, 0 ... 2, `--nossao` = 0),
+power 1.6, detail 0.3, horizon 0.08, sharpness 0.98, light affect 0.2. It darkens the ambient light (and 20 % of the
+direct light) where geometry is close: under the car (the clearest effect: CY1 seg 60 chase view), at wall feet and in
+tunnel corners (AL1 seg 1606). The sky has no depth and is never touched; no halos seen on the low-poly slopes (CY1).
+SSIL (screen-space indirect light) was tried at radius 3 m, intensity 0.6: 0.17 / 255 mean change on CY1 seg 60, not
+visible; left out (the textures are painted with their bounce light).
+
+#### 1.11.3 Eye adaptation
+
+Not Godot's auto exposure: that measures the picture's luminance and drives every scene towards one mean, so it would
+brighten the painted dark tunnels (AL1, AL3, CL2) for good and shift the painted horizon with every view. Instead the
+road says what the eye sees, so the result is exactly the same each time and the exposure is exactly 1 whenever the
+eye has settled:
+
+```
+run_w   = smoothstep(EXP_RUN_MIN_M 50, EXP_RUN_FULL_M 70, length of the camera's tunnel run)   (bridges, arches: 0)
+lum     = lerp(1, EXP_TUNNEL_LUM 0.35, run_w × smoothstep(0, EXP_DEPTH_RAMP_M 15, tunnel_depth))   (PostFx.scene_luminance)
+adapted = log-space follower of lum: tau EXP_TAU_BRIGHT 0.7 s towards brighter, EXP_TAU_DARK 1.0 s towards darker
+exposure = clamp((lum / adapted) ^ (EXP_STRENGTH 0.5 × "Eye adaptation"), EXP_MIN 0.85, EXP_MAX 1.35)
+```
+
+The exposure goes into `Environment.tonemap_exposure` of the world and the mirror's environments (one eye: the mirror
+never pumps on its own). Godot's glow sees the exposed picture (copy.glsl, first glow pass: `color *= glow_exposure`
+before the threshold, checked in the 4.6 source 2026-12-16; earlier versions of this file said the opposite), so at the
+peak of the glare (1.35) the sky reaches the threshold 1.3 by a hair (smoothstep 1.3 ... 3.3: a faint glow at most). AL1 seg 1598 at
+150 km/h, chase view: in the tunnel 0.97 ... 1.0, at the exit 1.35 for about 0.4 s, 1.2 after 1 s, 1.06 after 2 s.
+Driving in, the picture dims to at most 0.85 and comes back to 1 as the eye adapts (a 72 m tunnel at speed ends before
+that: it stays a little darker than painted, the intended mild darkening). `--seg` starts, resets and track changes
+snap the eye to the new place (no flash). The 2D cockpit dashboard keeps its own probe light (1.9), it does not flash.
+Panel "Eye adaptation" (section "Sun, shadows & exposure") 0 ... 2 (`--exposure=<k>`, `--noexposure` = 0).
+
+#### 1.11.4 Colour grade
+
+`LIGHT_SCENE` field `"grade"` (track entry, inherited by its variants like the other fields; a variant may set its own,
+`{}` = neutral): `{"brightness", "contrast", "saturation"}` (Godot's adjustments, 1 = neutral) and
+`{"gain": Color, "lift": Color}` (per-channel curve out = lift + in × (gain - lift), a 256-wide GradientTexture1D as the
+colour correction: gain tints the highlights, lift the shadows; default white / black). Applied after the tonemapper
+to the whole frame including the painted sky and the mirror. Panel "Colour grade" 0 ... 2 moves every value that far
+from neutral (`--grade=<k>`, `--nograde` = 0). First guesses (2026-12-15, for the author to tune):
+
+| Track | grade | Mood |
+|---|---|---|
+| CL1 (T, R inherit) | saturation 1.08, contrast 1.03, gain (1, 0.975, 0.93), lift (0.012, 0.006, 0) | warm coastal sun (seg 300: mean blue -7, green -3 of 255) |
+| AL3 (R inherits) | saturation 0.95, contrast 1.04, gain (0.95, 0.98, 1), lift (0, 0.004, 0.012) | cool snowy alpine light |
+| AL3 T | `{}` (neutral) | the cool grade fought the sunset |
+
+#### 1.11.5 Motion blur (post_fx.gd, addons/godot-motion-blur)
+
+**Off by default since 2026-12-15 (late)**: in the game it showed practically nothing when driving (straight ahead the
+scenery near the vanishing point hardly moves on screen, so a true motion blur only touches the near road and the
+screen edges); the sense of speed now comes from the stylised speed blur (1.11.6). The code and the panel rows stay so
+the owner can compare speed blur alone vs. both (`--motionblur=0.5`); afterwards it either goes or stays. The text
+below describes it when switched on.
+
+Per-pixel motion blur of the 3D picture, meant to be subtle (Forza Horizon 5, not Need for Speed
+Underground): at speed the road near the car and the scenery towards the screen edges get a soft, short smear, other
+cars a little; standing or slow, nothing. Since 2026-12-15 (evening) this is a third-party addon: **"Godot Motion Blur"
+by sphynx-owner, v1.1.2** (github.com/sphynx-owner/Godot-Motion-Blur-Addon, MIT, the successor of his "JFA driven
+motion blur" addon, which now points to it for Godot 4.7) on his **"Easy Compositor" v1.0.6**
+(github.com/sphynx-owner/Easy-Compositor-Addon, MIT), both unmodified in `addons/` with their LICENSE files. Our own
+version (McGuire's reconstruction filter, 12 samples) was dropped: at strength 1 nothing was visible (cap 2 % of the
+height), at 10 large rectangular tile artefacts and a dead zone that grew with the strength, so only the screen edges
+blurred.
+
+Technique (the addon's README has a full walkthrough): a `CompositorEffect` (`GuertinSphynxMotionBlur`) after the
+transparent pass (before the glow and the tonemapper, so bright lights smear in HDR). (1) A pre-pass rebuilds each
+pixel's motion from the depth and the current / previous view matrices and splits it into the camera's turn, the
+camera's travel and the object's own motion (Godot's motion vectors minus the camera part); each is scaled by its own
+multiplier, the sky gets its motion analytically; an activation threshold drops short smears; the length is capped at
+twice the tile size. (2) Tile max in x, then y, (3) neighbour max over 3x3 tiles (Guertin, Enderton, Nowrouzezahrai,
+"A Fast and Stable Feature-Aware Motion Blur Filter", HPG 2014, with details from keijiro's KinoMotion), (4) a
+depth-aware gather in both directions along the pixel's own and the neighbourhood's motion, jittered per pixel and
+frame (interleaved gradient noise), with the author's blending of mid-, back- and foreground. The own car rides with
+the camera: its object motion cancels the camera's travel, so it stays sharp; the HUD and the cockpit dashboard are
+2D on top and never blurred.
+
+Our settings (post_fx.gd `MB_*`, set on the effect in `PostFx._init` / `_apply_mb`):
+- Shutter (panel "Motion blur", `mb_k`, default 0.5): the blur covers what moves in k / 60 s (0.5 = 1/120 s, a 180°
+  shutter at 60 fps), the same at every frame rate. The addon's own frame-rate handling is off
+  (`framerate_independent` false, `disable_activation_normalization` true); instead `PostFx._pre_draw` sets the
+  addon's `intensity` each drawn frame to k × (1/60) / frame time (smoothed over a few frames). This way the blur
+  length and the threshold both see the motion per 1/60 s. (The addon's default keeps a constant shutter *angle*,
+  i.e. shorter smears at higher frame rates.)
+- Max blur length (panel, `mb_length`, 96 px = the addon's default tile 48): the cap of the smear; the addon's
+  `tile_size` is half of it. 32 ... 120 px: the tile textures are 8-bit signed, so a tile above 63 would overflow
+  (the addon's own range goes to 64).
+- Samples (panel "Blur quality", `mb_samples`, 4, the addon's default 3): per direction; each sample reads four
+  taps. At 2 a long smear shows a faint per-pixel grain on bright edges (white road lines), no steps.
+- Threshold (panel, `mb_threshold`, 1.0 % of the picture height, the addon's default 1.7): smears shorter than this
+  are dropped, longer ones grow to full length over the next `MB_SMOOTHING` 1.25 %: the far scenery and slow motion
+  stay sharp, the blur fades in with speed without a step.
+- Blur from turning (panel, `mb_turn`, 0.1 = the addon's default): share of the camera's own rotation that blurs
+  (steering, the chase camera's swing, the cockpit's pitch shake). Travel and object motion stay at 1 (`MB_OBJECTS`).
+- Cuts (ours, the addon has none): `PostFx._pre_draw` runs on `RenderingServer.frame_pre_draw` (after every
+  `_process`, so the camera stands where it is drawn); the effect is disabled for `CUT_FRAMES` (2) drawn frames after
+  a view change (main.gd `cam_view_key`: mode, bumper camera, end of the start camera), a reset (`camera_cut`) or a
+  camera jump over `CUT_JUMP_M` (10 m) in one frame; the shutter fades to 0 while the camera turns faster than
+  `CUT_TURN_LO` ... `CUT_TURN_HI` (120 ... 300 °/s): the look-back turn and the crash camera's spins do not smear.
+- MSAA 4x: the effect asks for the resolved depth and colour (`access_resolved_depth`, `access_resolved_color`);
+  Godot resolves the motion vectors too. Works with MSAA 4x (checked in the screenshots below). The addon's README
+  warns only about moving it before the transparent pass with MSAA (we do not).
+- The rear-view mirror's camera has no compositor: it stays sharp.
+- The addon's GLSL files are read as text at run time (`CompiledShaderStage`); an exported build needs the Easy
+  Compositor plugin enabled (its export plugin ships them as `.glsl.txt`). Neither plugin is enabled: there is no
+  export preset yet, and the classes work without it.
+
+Cost at the AL1 field start (as 1.11, 1600×900, `--fxbench=145,265`): render GPU time 1.87 ms mean with the blur,
+1.69 ms without (`--nomotionblur`), render CPU 1.40 / 1.29 ms (the addon's GDScript per frame); frame time unchanged.
+Screenshots AL1 seg 300 at 200 km/h (2026-12-15, workspaces/postfx/shots/): chase `mb_chase_off.png` /
+`mb_chase_on.png`, cockpit `mb_cockpit_off.png` / `mb_cockpit_on.png`, every slider at its maximum
+`mb_chase_max.png` (no tile seams, no steps); standing, the picture is identical with and without the blur.
+
+#### 1.11.6 Speed blur (speed_blur.gd, post_fx.gd `SB_*`)
+
+What racing games call speed blur is not a motion blur but a stylised radial (zoom) blur towards the vanishing point
+whose strength follows the car's speed: the screen edges streak, the view ahead stays sharp (Forza Horizon 5 keeps it
+subtle and well clear of the centre; Need for Speed Underground smears the whole screen and adds streak overlays: not
+wanted). Ours is our own `CompositorEffect` (`SpeedBlur`, plain RenderingDevice, two compute dispatches: a copy of
+the picture, then the blur back into it) on the main camera after the motion blur, after the transparent pass (HDR:
+bright lights streak a little more, glow and the tonemapper come after). Ready-made ones were checked first (2026-12-15):
+Easy Compositor has no radial stage; the canvas_item radial blur shaders (godotshaders.com) and the "Easy Zoom Blur"
+asset blur the screen texture without depth (no way to keep the own car sharp), without jitter, and the latter's
+licence was not stated; Bauxitedev's motion blur is a velocity motion blur. None fitted.
+
+Per pixel: r = the distance from the centre in picture coordinates ×2 (the picture's edge at 1 in both axes, so the
+clear centre is an ellipse shaped like the picture), mask = smoothstep(clear, clear + soft, r); the blur line runs
+from the pixel towards the centre, length = amount × mask × the pixel's distance from the centre (a share of it, so
+the same at 1080p, 1440p and 4K, and it grows towards the edges). `samples` taps along it, the start jittered per
+pixel by interleaved gradient noise (no steps; linear filtering), weighted 1 → 0.5 along the line, the pixel itself
+counted once. Centre = the camera's projection centre (`Camera3D.unproject_position` of a point straight ahead; per
+view, in the cockpit the car's PBS 0x370 row). Depth (from the projection's z row, Godot's reverse Z): pixels nearer
+than the own car's far end (camera-car distance + `SB_CAR_M` 2.5 m, full blur `SB_CAR_FADE_M` 3 m further) are not
+blurred and taps on them do not count, so the car in the chase views stays sharp and is not smeared into the scenery;
+in the views from the seat (car hidden) everything may blur. The sky (depth at the far plane) gets `SB_SKY` 0.3 of
+the blur (it hardly moves). The HUD and the cockpit dashboard are 2D on top; the mirror's camera has no compositor.
+
+Strength over time: weight = k × smoothstep(start, full, speed in km/h) × view, eased over `SB_TAU` 0.25 s, so it
+fades in and out without a pop; frame-rate independent (the length depends on the speed, not on the frame time).
+view = 0 while looking back (B: the chase turn and the bumper camera) and in the crash's road camera (mode 13). Cuts
+as the motion blur (`PostFx._pre_draw`): a view change, reset or camera jump sets the weight to 0 at once (then it
+eases back in), and it fades out while the camera turns faster than 120 ... 300 °/s (spins).
+
+Knobs (panel section "Lights, glow & post", table 2.8): "Speed blur" k (default 1 = `SB_AMOUNT` 3 % of the distance
+from the centre, about 2.7 % of the picture height at a 16:9 side edge; 0 ... 2, 0 = off: effect disabled, no cost),
+"Speed blur from" (100 km/h) and "full at" (260 km/h; 0 ... 400), "clear centre" (0.35; 0 ... 0.8), "edge softness"
+(0.6; 0.1 ... 1), "quality" (8 samples; 4 ... 16). Every combination is artefact-free: at the extreme (k 2, from 0,
+full at 10, clear 0, softness 0.1, 16 samples) a strong but smooth zoom, no steps, the car clean.
+
+Cost at the AL1 field start (1600×900, `--fxbench=145,265`, three paired runs): with the defaults the blur is off
+there (below 100 km/h). Forced on (`--sbstart=0 --sbfull=10`, 8 samples): render GPU time 1.27 / 1.29 ms mean vs
+1.24 ms off (`--nospeedblur`), about +0.04 ms; frame time unchanged. Screenshots AL1 seg 300 at 200 km/h (about
+187 km/h at the shot: weight 0.57), workspaces/postfx/shots/: chase `sb_chase_off.png` / `sb_chase_on.png`, cockpit
+`sb_cockpit_off.png` / `sb_cockpit_on.png`, the extreme `sb_chase_max.png` (crop `sb_crop_max.png`).
+
+#### 1.11.7 Look: Classic / Modern (post_fx.gd `LOOK_*`, vignette.gd, 2026-12-16)
+
+Reloaded only. Until 2026-12-16 the picture went through the linear tonemapper at exposure 1 (chosen so the painted
+horizon keeps its colours): every lit surface shows its texture, but the whole looks pale and everything above 1
+clips flat white. The panel switch "Look" (section "Lights, glow & post", `--look=classic|modern`) keeps that as
+**Classic** (exactly the old look: linear, exposure 1, the track grade alone, no vignette, bloom threshold 1.3) and
+adds **Modern** (default):
+
+```
+exposure   look_exposure 1.25 × the eye adaptation (1.11.3; its glare may reach LOOK_EXP_MAX 1.5 instead of 1.35)
+vignette   vignette.gd (CompositorEffect, main camera, after the speed blur, HDR before glow and tonemapper):
+           × 1 - k × smoothstep(0.3, 1, r)^2, r = distance from the picture centre / half diagonal; k = 0.3
+tonemapper Godot's AgX: tonemap_agx_white 3.0, tonemap_agx_contrast 1.25 (the allenwp curve: 0.18 -> 0.18, toe below,
+           Reinhard-like shoulder reaching 1 at "white"; Rec.2020 inset / outset matrices)
+grade      the track's grade (1.11.4) × the base grade: contrast × 1.08, saturation × 1.2 (Godot's adjustments, in
+           sRGB after the tonemapper; contrast and saturation around fixed pivots compose exactly as products)
+bloom      glow_hdr_threshold = GLOW_HDR_THRESHOLD 1.3 × look_exposure (the glow sees the exposed picture, 1.11.3)
+```
+
+Why AgX and not Filmic: AgX desaturates very bright lights towards white the way film does (the TR4 neon and the
+tubes turn into white-hot cores with coloured halos instead of flat magenta blobs) and keeps hues stable; Godot's
+Filmic (Hable) curve is per channel, so bright saturated lights skew towards yellow / cyan and its shoulder starts low
+(it greys the painted sky more for the same mid-tones). AgX's desaturation of the mid-tones is undone by the base
+saturation.
+
+Calibration (a numerical model of Godot 4.6's AgX shader and adjustments, run over 3000 pixels of every horizon
+picture and 400 of each of 80 random track textures; mean sRGB luminance and chroma max - min against Classic):
+level sunlit surfaces (L 1) -0.001 (unchanged), the painted sky +0.016 (4 / 255 brighter), shadows (L 0.4) ±0, sun-facing
+faces (L 1.25) -0.003; chroma ×1.14 (lit), ×1.11 (sky), ×1.25 (shadow); luminance spread ×1.11 in the shadows. A grey
+ramp (input -> sRGB 0 ... 255, Classic in brackets): 0.01 -> 13 (25), 0.03 -> 42 (48), 0.1 -> 96 (89), 0.18 -> 130 (118),
+0.5 -> 190 (188), 1.0 -> 225 (255), 1.25 -> 235 (255), 2.5 -> 255. So: deeper darks, brighter mid-tones, whites a little
+below full white with everything above rolling off instead of clipping. AgX white 3 instead of Godot's 16.3: 16.3 greys
+the whole picture (1.0 -> 203 / 255 at exposure 1). AgX contrast above 1.25 crushes the night tracks' darks (1.4:
+0.01 -> 3 / 255).
+
+Measured in the screenshots (1600x900, `workspaces/postfx/shots/lookA_<T>_classic.png` / `_modern.png`, pairs
+`lookA_<T>_pair.png`; mean luminance / spread / chroma of the whole frame incl. HUD): CL1 seg 300 73.2 / 43.7 / 30.9 ->
+73.2 / 48.7 / 39.3; TR3 seg 150 108.0 / 58.5 / 18.1 -> 108.8 / 61.4 / 20.1; TR4 seg 1008 (night) 48.9 / 45.6 / 23.8 ->
+43.6 / 52.8 / 25.6 (darker: the toe deepens the night, the lamps and neon brighter); CY2 tunnel seg 636 cockpit 47.1 /
+47.4 / 15.3 -> 45.5 / 48.3 / 18.6.
+
+Recalibrated with it (everything else unchanged and why):
+- Bloom threshold: × look_exposure (above), so the same pixels bloom; the intensity (0.8) stays: the halo goes through
+  the same exposure and curve as the light.
+- Haze and fog colours: unchanged. The fog is unlit and mixed in HDR before the tonemapper, like the painted sky; both
+  pass through the same exposure and curve, so the far scenery still blends into the picture (the horizon fog too).
+- Cockpit light (1.9): unchanged. The probe has its own linear environment and measures light, not picture values;
+  its normalisation "open sun = the art as painted" still holds because L ≈ 1 keeps its brightness in Modern. Known
+  difference: the 2D dashboard art does not get the base grade (it would also grade the mirror picture drawn inside
+  it, which already has it), so it is a little less saturated than the 3D picture.
+- Eye adaptation: EXP_MIN 0.85 kept; the upper clamp LOOK_EXP_MAX 1.5 (Classic 1.35) because the curve rolls the glare
+  off where the linear tonemapper clipped the sky white at once.
+- Shadow contrast, sun and ambient per track, the CL1 and AL3 grades: unchanged (the toe already deepens the shadows;
+  the track grades multiply onto the base grade). TR3 / TR4 ambient: still the untuned guesses (0.75 / 0.6), the same in
+  both looks; tune with "Ambient" in Modern and bake into `LIGHT_SCENE` (that changes Classic too).
+
+Knobs (panel, all live, "(Modern only)" in Classic; table 2.8): "Look", "Film curve white" (`--agxwhite`, 2 ... 16),
+"Film curve contrast" (`--agxcontrast`, 1 ... 2), "Look exposure" (`--lookexposure`, 0.5 ... 2), "Base contrast"
+(`--basecontrast`, 0.8 ... 1.3), "Base saturation" (`--basesat`, 0 ... 1.6), "Vignette" (`--vignette`, 0 ... 1).
+The mirror's environments get the same tonemapper, exposure, threshold and grade (`sync_mirror`), not the vignette.
+Cost: the vignette is one in-place compute pass (negligible); AgX costs the same as linear in Godot's tonemap pass.
+
+#### 1.11.8 Road gloss and road reflections (track_material.gd `ROAD_*`, road_reflections.gd, 2026-12-16)
+
+Reloaded only ("Mehr Lametta" part C). The road surface is no longer perfectly matte: a dry, rough asphalt with a
+faint sheen towards the sun and the lamps, and faint screen-space reflections of the cars, lamps, tunnel lights and
+walls. Dry on purpose (no mirror); the base for the later wet track (TODO "rain").
+
+**Which surfaces are road.** `TrackSurfaces.road_strips` (track_surfaces.gd, from the glb's terrain strips, cached per
+track): a strip (`terrain_chunk_<c>_<s>_...`, its `_over<k>` cut pieces included) is road where its centre lies between
+the node's verges (`TrackRoad.verge_l` / `verge_r`, `ROAD_MARGIN` 0.5 m wider), within `ROAD_HEIGHT_TOL` 1 m of the
+road plane (not a tunnel roof: strip 0 in the tunnel node modes lies over the road) and parallel to it
+(`|normal · plane normal|` ≥ `ROAD_MIN_NY` 0.9: not a wall; the road plane, not world up, because TR4's hills tilt the
+road itself 35°). Result on the 16 tracks checked (all but AL22): strips 4 and 5 (A6-A0-A1) everywhere, strip 3 on TR3 (two left lanes) and in
+places on AL1, AL2, CL1, CL2, CY2 (lane splits), strip 6 in 15 TR4 chunks; shoulders, verges, walls and terrain never.
+`TrackMaterial.apply_to` gives those meshes the road variant of `TRACK_SHADER` (placeholders 2, 4, 7; its own material per
+glb material, meta `track_mat_<V>_road`); the skid marks copy `light()` without it (matte).
+
+**Gloss in `light()`** (sun, pool lights, the red rear light; not the headlights, 1.8):
+
+```
+spec  = GGX(roughness road_roughness() 0.55, F0 ROAD_F0 0.04, Schlick-GGX visibility) × cos × light × ATTENUATION
+        × ROAD_SPEC 0.3 × "Road gloss" × (sun 1, pool lights ROAD_LAMP 0.15)
+w     = min(ROAD_SPEC_WHITE 0.05, ROAD_SPEC_REL 0.5 × brightest channel of this light's diffuse × albedo)
+added = spec × w (1 - exp(-max(spec) / w)) / max(spec)          (soft knee per light, into SPECULAR_LIGHT)
+```
+
+The relative cap keeps the darks dark: without it (first try, knee 0.25 and then 0.05 alone) the moon and the many
+pool lights of TR4 lifted the black asphalt from 3 / 255 to 32 / 255 and the whole road read grey; with it 3 -> 7.
+The diffuse is the same as on every other surface (`light()` uses roughness 1 there); `ROUGHNESS` of the road is
+`RoadReflections.ROAD_TAG` 0.99, which only marks it in Godot's normal-roughness buffer (stored as 126 / 255, every
+other surface of the game 127 or ≤ 121); `SPECULAR` stays 0, so the sky's radiance cubemap adds nothing (in tunnels it
+would show the open sky on the road).
+
+**Reflections** (`RoadReflections`, road_reflections.gd, a CompositorEffect first on the main camera, after the
+transparent pass, before the motion / speed blur and vignette, HDR before glow and tonemapper; resolved colour and depth
+under MSAA; `needs_normal_roughness`):
+
+```
+trace (half resolution), per road pixel (tag 126 in the normal-roughness buffer):
+  P, N from depth and buffer normal; R = reflect(view, N); ray P -> P + R × reach (100 m, ends kept in front of the near plane)
+  `steps` (24) screen-space steps, t² spacing (dense near), jittered per pixel and frame, perspective-correct depth;
+  hit: the ray behind the depth buffer by less than THICK_M 0.25 m + THICK_K 0.02 × distance + this step's own depth
+  span (coarse far steps do not jump over a ceiling or a car), not within MIN_TRAVEL_M 0.3 m; 4 bisection steps
+  colour = picture at the hit, soft knee: c × white (1 - exp(-max(c) / white)) / max(c), white 1.0 (lamps, neon faint)
+  × Karis' analytic environment BRDF (F0 0.04, roughness 0.55: about 0.04 ... 0.2 from steep to grazing views)
+  × ROAD_REFL 3.0 × "Road gloss"   (art-directed: the physical 1 showed nothing outside grazing angles)
+  × fades: hit within EDGE_FADE 8 % of the picture's edge, the last 40 % of the reach, rays turned towards the camera
+  misses (the sky, off screen): nothing
+composite (full resolution, in place): on road pixels + the reflection blurred vertically (7 × 3 taps, radius
+  blur 6 × roughness / 0.5 half-resolution texels; road samples only): a rough road streaks reflections vertically
+```
+
+Why not Godot's own SSR (`Environment.ssr_enabled`): it works on every surface with roughness below 0.6, so it also
+took over the car paint's clear coat and the glass (part B, which ride on Godot's specular path): CL1 field start with
+it on, the Viper's rear panel darker by up to 123 / 255 (`workspaces/postfx/shots/lookC/godot_ssr_car_off_on.png`, left off, right on); and its strength cannot be
+set (fixed F0 0.04, faded only by the roughness). Ours touches the road only, has a strength and the lamp knee.
+
+**Wet track later.** `TrackMaterial.wetness` (0, no panel row yet) moves the roughness from `ROAD_ROUGHNESS` 0.55 to
+`ROAD_WET_ROUGHNESS` 0.12 (`road_roughness()`): the highlight sharpens, the reflections' environment BRDF rises at
+grazing angles (about 0.2 -> 0.6) and their blur narrows, so a wet road reflects much more with the same "Road gloss".
+A rain pass would set `wetness` (and maybe raise `ROAD_REFL`, add puddles) and call `set_road_gloss`.
+
+**Rear-view mirror: no reflections, on purpose.** The mirror's camera has no compositor (like the speed and motion
+blur): its picture is small and reversed, a screen-space trace there finds little (most of the road it shows is far
+and its reflections leave the small frame), and it keeps the mirror free of edge artefacts and cost. Its road still
+has the gloss's sheen (that is in the material).
+
+**Interactions.** MSAA 4x: the effect reads the resolved colour and depth and Godot's normal-roughness buffer
+(`--ssrview` checked with MSAA 4x and with `--nomsaa`: both work). Look (AgX, exposure 1.25): the reflection is added in HDR
+before the tonemapper, so it rolls off like the rest; the lamp knee keeps a reflected lamp at about 1 × BRDF × 3, below
+the bloom threshold (1.3 × 1.25) except at the most grazing angles. Bloom: a reflected lamp blooms only if it passes
+that threshold. Speed / motion blur: after the reflections, so they blur with the picture. Car lamps: the headlights add
+no gloss on the road (their own term, 1.8); the red rear light adds a sheen × `ROAD_LAMP` and a faint red streak
+under the car through the reflections. Transparent things (smoke, the lamp glares) are in the reflected picture, and
+a reflection is added under smoke lying over the road (faint). Known limits: what is not on screen is not reflected
+(the sky never is: a dry road shows no sky sheen); thin far objects can drop out between steps (more steps help);
+the jitter can show as a faint grain on far reflections at 24 steps.
+
+Debug: `--ssrview` shows on the road the reflection alone × 4 (black: road, nothing reflected).
+
+Cost at the AL1 field start (as 1.11, 1600×900, `--fxbench=145,265`, four runs each): render GPU time 1.76 ms mean on
+(1.79 / 1.66 / 1.79 / 1.79), 1.73 off (`--roadgloss=0`: 1.73 / 1.75 / 1.70 / 1.73), 1.72 with 64 steps (1.65 / 1.79):
+about +0.03 ms, within the run-to-run spread; frame time unchanged.
+
+Screenshots (2026-12-16, workspaces/postfx/shots/lookC/, before = `--roadgloss=0` = the look before this change):
+`vergleichC_CL1.jpg` (field start, seg 17), `vergleichC_TR3.jpg` (seg 150), `vergleichC_CY2.jpg` (tunnel seg 636),
+`vergleichC_TR4.jpg` (night seg 1008), each with a 1.5× crop `_crop.jpg`. Mean change of the frame: CL1 1.8, TR3 0.6,
+CY2 1.4, TR4 2.4 / 255.
+
+Knobs (panel section "Lights, glow & post", below "Far glow"; table 2.8): "Road gloss" (`--roadgloss=<k>`, 0 ... 2,
+default 1, 0 = matte and the effect off: exactly the old look) × the track's base: `LIGHT_SCENE` "road_gloss" (inherited
+by the variants), else `ROAD_GLOSS_BASE` 0.125; TR4 0.0625 (owner, 2026-12-17: a quarter of the 2026-12-16 values 0.5 / 0.25; on 2026-12-16 at 1 everywhere TR4's night road looked wet;
+the test images above were taken at an effective 1), "Road reflection steps" (`--ssrsteps=<n>`, 0 ... 64,
+default 24, 0 = no reflections, the sheen stays; `--nossr`), "Road reflection reach" (`--ssrreach=<m>`, 10 ... 150,
+default 100).
+
+#### 1.11.9 Sun glare (sun_glare.gd, post_fx.gd `GL_*`, 2026-12-16)
+
+Reloaded only ("Mehr Lametta" part D). Looking towards the sun, a soft glare sits on it: a small core, a halo and a
+wide faint veil (the contrast a real lens loses around the sun), and a few very faint lens ghosts on the line from the
+sun through the projection centre. A CompositorEffect on the main camera, after the speed blur and before the
+vignette (HDR, before Godot's glow and the tonemapper): the glare is added in linear light, so the glow blooms its core
+and AgX rolls it off (Modern) instead of clipping it flat; the eye adaptation's exposure applies to it too (brighter
+glare when driving out of a tunnel). The rear-view mirror (no compositor), the 2D dashboard and the HUD get none.
+
+```
+glare     s × sun colour × (3.0 × exp(-(r / 0.008)^2)            core: only on sky pixels (the sun itself), whiter
+                           + 0.45 / (1 + (r / 0.045)^2)^1.5       halo
+                           + 0.06 × exp(-r / 0.35))               veil;  r = distance to the sun / picture height × size
+ghosts    s × ghosts × sun colour × 4 soft discs at t = 0.55, 1.35, 1.75, 2.25 of the way sun -> centre (2 = mirror
+          point), radius 0.018 ... 0.11 picture heights, intensity 0.07 ... 0.025, tinted amber / green / blue / violet
+s         "Sun glare" k × scene "glare" × edge fade × (1 - tunnel darkness) × visibility
+```
+
+- **Where the sun is:** the light's direction (scene_light.gd `sun`, so the "Sun elevation" / "Sun heading" sliders
+  move it), projected with the main camera. Behind the camera: off. Screen edge: full from `GL_EDGE_IN` 6 % inside the
+  picture's edge, none `GL_EDGE_OUT` 4 % beyond it (the halo fades out as the sun leaves the picture).
+- **Painted sun:** the scene suns stand on the painted sun in the chase view (1.1.2, since 2026-12-16; part D's
+  per-scene "glare_row" stopgap is gone). The picture's rows follow the view's fov (main.gd `_set_horizon_scale`), so
+  `PostFx.sun_view_dir` maps the light's elevation the same way: `tan(el_view) = tan(el) × rows_per_tan(96°) /
+  rows_per_tan(view)` at the light's heading (unchanged in the chase views; × 0.825 in the cockpit), also with the sun
+  sliders moved. Checked on CL3 T seg 100 and TR5 seg 0, chase and cockpit: the glare on the disc. TR3's sun (rays
+  at 12°, heading 180) has no glare (below).
+- **Occlusion:** pass 1 takes 64 depth taps in a disc of 0.012 picture heights (× size) around the sun (taps off the
+  picture clamped to its edge); the share that sees the sky is the visibility, eased on the GPU over `GL_TAU` 0.08 s
+  (a one-float storage buffer, no read-back; it jumps on the first frame and after a camera cut), so a tree, a
+  building, a hill, the tunnel roof or a car in front dims it smoothly. The core is drawn only on sky pixels, so a
+  branch in front of the sun stays dark while the halo still bleeds around it. Known limit: the painted horizon has no
+  depth, so painted mountains or a painted skyline in front of a light set below them do not hide it (no scene does
+  this with the values above).
+- **Tunnels:** × (1 - `TrackModes.tunnel_dark` of the camera): off deeper than 25 m into a long tunnel (full at 75 m),
+  so the far exit seen from inside shows none; near the portal it fades in with the opening (under short bridges and
+  underpasses the roof hides the sun by depth).
+- **Dark and evening scenes:** `LIGHT_SCENE` "glare" (default 0 in a "dark" scene, else 1). The night / misty
+  standards TR3, TR4, TR7: 0 (no visible sun; TR4's 50° sun is a light trick). The evening preset (AL, CL, CY, TR6 T):
+  1, because every one of them paints a low sun or a sunset glow, and a warm glare on it is what those pictures show;
+  the glare takes the sun's colour (normalised), so it is warm there. The overcast preset (TR3, TR7 T: grey skies, no
+  disc): 0. TR1 / TR2 T: 0.6 (a whole sun disc through thin clouds).
+- **Day tracks:** the default sun stands at 50° (`SUN_ROTATION_DEG`), above the chase view's top edge (about 32° at
+  16:9), so the glare shows only on crests, with a lower "Sun elevation", or on TR5 (the painted disc at 22°).
+
+Cost (AL1 field start as 1.11, `--sunelev=10` so the sun is on the picture, two runs each): render GPU 1.82 / 1.82 ms
+mean on, 1.79 / 1.80 off (`--nosunglare`): about +0.02 ms. Off the picture, behind the camera, in tunnels and in dark
+scenes the effect is disabled (no cost).
+
+Screenshots (2026-12-16, workspaces/postfx/shots/lookD/, before = `--nosunglare`): `vergleichD_CL1_tiefe_Sonne.jpg`
+(CL1 seg 300, `--sunelev=10 --sunheading=45`), `vergleichD_CL3T_Abend.jpg` (CL3 T seg 100: the glare on the painted
+disc), `vergleichD_CL1_verdeckt.jpg` (sun half / fully behind a palm), `vergleichD_CY2_Tunnel.jpg` (the exit at seg
+766, deep in the tunnel at seg 752).
+
+Knobs (panel section "Lights, glow & post", after the speed blur; table 2.8): "Sun glare" (`--sunglare=<k>`, 0 ... 2,
+default 1, 0 = off; `--nosunglare`), "Sun glare size" (`--glaresize=<k>`, 0.5 ... 2, default 1), "Lens ghosts"
+(`--glareghosts=<k>`, 0 ... 2, default 1, 0 = none).
+
 ## 2. Every knob
 
 Columns: where (file, identifier, line), default, range, effect, interactions, how to change, how to check.
@@ -1019,19 +1620,19 @@ game into the constants or data files.
 | "Sun elevation" slider | `sun_elev_set` (NAN = scene), `SUN_ELEV_MIN/_MAX`, `add_sun_controls` | the scene's `sun_rot` elevation | 2 ... 85° (step 1) | sun height: shadow length, `sin(el)` in L (energies stay the scene's) | reset on track / variant change (`reset_sun`); re-runs `apply` and main.gd `_turn_sun_shadows`; = that `sun_rot` in `LIGHT_SCENE` | panel, `--sunelev=<deg>` (all tracks) | label "(track N°)", `verify/shadow_contrast.gd` section 3 |
 | "Sun heading" slider | `sun_heading_set` (NAN = scene) | the scene's heading | 0 ... 359° (step 1), `sun_rot.y = -heading` | shadow direction | as "Sun elevation" | panel, `--sunheading=<deg>` (all tracks) | label, `verify/shadow_contrast.gd` section 3 |
 | Sun colour | `LIGHT_SCENE.sun_color` | white | colour | tint of sunlit surfaces | coat glint colour | table (presets, 1.7) | - |
-| Sun energy | `SUN_ENERGY` | 0.8 | ≥ 0 | sunlit brightness | base of `LIGHT_SCENE.sun`; coat glint ∝ sun energy | constant (global) or `LIGHT_SCENE.sun` (per track) | label of "Brightness" / "Shadow contrast" shows the result |
+| Sun energy | `SUN_ENERGY` | 0.8 | ≥ 0 | sunlit brightness | base of `LIGHT_SCENE.sun`; coat glint ∝ sun energy up to `COAT_SUN_ENERGY_MAX` 1.5 | constant (global) or `LIGHT_SCENE.sun` (per track) | label of "Brightness" / "Shadow contrast" shows the result |
 | Ambient energy | `AMBIENT_ENERGY` | 0.4 | ≥ 0 | brightness of shadows and faces away from the sun | everything lit by the scene: track, props, car, probe, mirror env | constant (global) or `LIGHT_SCENE.ambient` | "Ambient" label |
 | Tunnel darkness start | `track_modes.gd` `TUNNEL_DARK_START_M` | 25 m | ≥ 0 | depth into a tunnel (to the nearer portal) where the darkness begins; runs up to twice this long stay lit | short passages vs. long tunnels (1.1.1) | constant | `TrackModes.tunnel_dark` profile; screenshots |
 | Tunnel darkness ramp | `track_modes.gd` `TUNNEL_DARK_RAMP_M` | 50 m | > 0 | depth over which the darkness rises (smoothstep) to 1 | full darkness from 2 × (start + ramp) = 150 m runs | constant | as above |
 | Tunnel ambient | `TUNNEL_AMBIENT_MIN` | 1.0 (off; 0.5 tried, 1.1.1) | 0 ... 1 | ambient × this at full tunnel darkness (× the track's value from `apply`) | only the ambient; sun, pool lights, emissive lights, car lamps unchanged; the car darkens with it | constant | `verify/shadow_contrast.gd` (outside tunnels unchanged); screenshots |
 | Tunnel ambient per track | `LIGHT_SCENE` field `"tunnel_ambient"` (`SceneLight.tunnel_amb_min`, set by `apply`) | missing = `TUNNEL_AMBIENT_MIN`; **CY2 0.5** (first guess 2026-12-07, also CY2 T / R) | 0 ... 1 | replaces `TUNNEL_AMBIENT_MIN` for that track (a variant entry may override it) | darkness ramp `TUNNEL_DARK_*` unchanged: CY2's short tunnels (48 ... 73 m) get at most 0.27 of it, the 1058 m tunnel the full value from about 75 m in | edit the table | screenshot CY2 seg 717 |
 | Ambient colour | `AMBIENT_COLOR`, per scene `LIGHT_SCENE.ambient_color` | white | colour | tint of shadows | not the sky (a horizon picture does not tint the track); the variant presets set a warm / grey one | constant / table | - |
-| Track light scene | `LIGHT_SCENE` | TR3 {ambient 0.75, sun 1.0, haze 0.004, sun_rot (-50, -180, 0)}, TR5 {sun_rot (-35, 0, 0)}, TR4 {ambient 0.6, sun 1.0, haze 0.0025, haze_color}, haze 0 on AL1/AL2/AL22/AL3/CY1/TR2 (AL2 / AL22: a lake fog zone over it); others 1.0; variant entries "<T>/T" (3.6) | fields `ambient`, `sun`, `brightness` (1.0), `contrast` (0.0), `bloom`, `haze`, `haze_color`, `fog_zones` (2.5), `sun_rot`, `sun_color`, `ambient_color`, `shadow_min` (× the "Low-sun shadow" d, 1.0; TR7 T 0); variant entries also `preset` | per-track factors, see 1.1; variants 1.7 | sliders multiply / add on top | edit the table | `verify/shadow_contrast.gd` (iterates every listed track and variant) |
+| Track light scene | `LIGHT_SCENE` | TR3 {ambient 0.75, sun 3.684, haze 0.004, sun_rot (-12, -180, 0)}, TR5 {sun_rot (-22, 0, 0), sun 1.531}, TR4 {ambient 0.6, sun 1.0, haze 0.0025, haze_color}, haze 0 on AL1/AL2/AL22/AL3/CY1/TR2 (AL2 / AL22: a lake fog zone over it); others 1.0; variant entries "<T>/T" (3.6) | fields `ambient`, `sun`, `brightness` (1.0), `contrast` (0.0), `bloom`, `haze`, `haze_color`, `fog_zones` (2.5), `sun_rot`, `sun_color`, `ambient_color`, `shadow_min` (× the "Low-sun shadow" d, 1.0; TR7 T 0); variant entries also `preset` | per-track factors, see 1.1; variants 1.7 | sliders multiply / add on top | edit the table | `verify/shadow_contrast.gd` (iterates every listed track and variant) |
 | Variant presets | `LIGHT_PRESETS` | evening, overcast (1.7) | fields as `LIGHT_SCENE` | shared base of the T entries | the variant entry's own fields win | edit the table | `verify/shadow_contrast.gd` |
 | Texture variant | main.gd `variant`, "Variant" selector (`_scan_variants`), `_apply_variant` | Standard | Standard, Evening (T), Rally (R): what `tracks/<T>/var/` holds | textures, horizon, animated frames, light scene, lamp colours | the track is reloaded | panel, `--variant=T\|R` | `verify/variants.gd -- --track=<T>` |
 | "Ambient" slider | `ambient_k`, `AMBIENT_K_MAX`, `add_ambient_control` | 1.0 | 0 ... 1.5 (step 0.05) | ambient × k | before brightness and contrast; also darkens L | panel, `--ambient=<k>` | label |
 | "Brightness" slider | `brightness_k`, `BRIGHTNESS_K_MIN/_MAX`, `add_brightness_control` | 1.0 | 0.3 ... 1.5 | sun and ambient × k (contrast kept) | × `LIGHT_SCENE.brightness` | panel, `--brightness=<k>` | label, `verify/shadow_contrast.gd` |
-| "Shadow contrast" slider | `shadow_contrast`, `add_shadow_contrast_control` | 0.0 | -1 ... 1 | c > 0 darker shadows, c < 0 weaker, L constant | + `LIGHT_SCENE.contrast`, clamped; c > 0 raises sun energy (coat glint grows) | panel, `--shadowcontrast=<c>` | label, `verify/shadow_contrast.gd` |
+| "Shadow contrast" slider | `shadow_contrast`, `add_shadow_contrast_control` | 0.0 | -1 ... 1 | c > 0 darker shadows, c < 0 weaker, L constant | + `LIGHT_SCENE.contrast`, clamped; c > 0 raises sun energy (coat glint grows, up to 1.5) | panel, `--shadowcontrast=<c>` | label, `verify/shadow_contrast.gd` |
 | Contrast strength | `SHADOW_CONTRAST_MAX_REDUCTION` | 0.8 | 0 ... 1 | ambient taken away at c = 1 | - | constant | `verify/shadow_contrast.gd` |
 | Flatten strength | `SHADOW_FLATTEN_MAX` | 0.8 | 0 ... 1 | share of the way ambient -> L at c = -1 | - | constant | `verify/shadow_contrast.gd` |
 | Min sin | `SHADOW_CONTRAST_MIN_SIN` | 0.05 | > 0 | guard for a low sun | - | constant | - |
@@ -1041,7 +1642,7 @@ game into the constants or data files.
 | Soft shadows | `SUN_SOFT_FILTER` / `SUN_HARD_FILTER`, `set_soft_shadows` | on (Soft High) | on / off | PCSS soft shadows; off = old hard values | - | panel checkbox, `--hardshadows` | - |
 | Softness | `SUN_SOFT_BLUR` × slider k (`SUN_SOFT_DEFAULT_K`), `SUN_SOFT_BLUR_MIN` | 1.5 × 1.5 = 2.25 | k 0 ... 2 | shadow blur | bias compensation | panel, `--softness=<k>` | - |
 | Sun angle | `SUN_SOFT_ANGLE_DEG`, `SUN_ANGLE_MAX_DEG` | 0° (was 0.39° until 2026-12-05: PCSS cost, TR7 hall 44 vs 146 FPS) | 0 ... 1° (step 0.01) | softening with caster distance | corrected per frame for a Godot bug (`sun_softness`, called by main.gd `_process` after the camera; `SUN_SOFT_REF_M` 100 m, `_MIN_M` 5, `_MAX_DEG` 20) | panel "Sun angle", `--sunangle=<deg>` | - |
-| Tonemapper | `build` | linear, exposure 1 | - | HDR clips at 1; above `GLOW_HDR_THRESHOLD` it also blooms (2.5) | emissive strength > 1 shows as bloom and in the probe | code | - |
+| Tonemapper | `build` (Classic), post_fx.gd `apply_look` | Look "Modern": AgX, exposure 1.25 (1.11.7); "Classic": linear, exposure 1 | - | Classic: HDR clips at 1; Modern: rolls off above 1; above `GLOW_HDR_THRESHOLD` (× the look's exposure) it also blooms (2.5) | emissive strength > 1 shows as bloom and in the probe; the eye adaptation (2.8) moves the exposure for a moment at long tunnel portals and returns it to the look's base | panel "Look" and its sliders (2.8) | `lookA_*` screenshot pairs |
 
 ### 2.2 Emissive painted lights (track_material.gd + lights/emissive_<T>.json)
 
@@ -1112,17 +1713,24 @@ Values per track: section 3.3.
 | Knob | Where | Default | Range | Effect | Interactions | Change | Check |
 |---|---|---|---|---|---|---|---|
 | "Car materials" | `CarMesh.materials_on` | on | on / off | lit shaders; off = unlit game look (no reflections at all) | - | panel, `--nocarmat` | `verify/car_materials.gd` (run_all.sh) |
-| "Reflect scenery" | `CarMesh.scenery`, probe `PROBE_SIZE` / `_HEIGHT` / `_MAX_DISTANCE` / `PROBE_HZ` l.211-214 | on; 80×40×80 m, 0.9 m, 250 m, 30 Hz | - | paint / glass / chrome mirror the track and the emissive lamps | without it: sky cubemap only, faded in tunnels | panel, `--noscenery` | - |
-| "Reflections × k" | `CarMesh.reflect_strength` | 1.0 | 0 ... 2 | specular, coat, metallic, sun glint, tunnel look and lamp reflections | - | panel, `--reflect=<k>` | - |
+| "Reflect scenery" | `CarMesh.scenery`, probe `PROBE_SIZE` / `_HEIGHT` / `_MAX_DISTANCE` / `PROBE_HZ` l.261-264 | on; 80×40×80 m, 0.9 m, 250 m, 30 Hz | - | paint / glass / chrome mirror the track and the emissive lamps | without it: sky cubemap only, faded in tunnels | panel, `--noscenery` | - |
+| "Reflections × k" | `CarMesh.reflect_strength` | 1.0 | 0 ... 2 | specular, coat, metallic, sun glint, flakes, tunnel look (not the lamp reflections since 2026-12-16) | - | panel, `--reflect=<k>` | - |
 | "Coat" | `CarMesh.coat_strength` | 1.0 | 0 ... 1 | paint clear coat | coat lobe of the lamp reflections too | panel, `--coat=<k>` | - |
 | "Paint roughness" | `CarMesh.paint_roughness` | 0.0 | 0 ... 1 | sharpness of the paint's base reflection | - | panel, `--roughness=<k>` | - |
-| Material classes | `MAT_PARAMS` l.172 | rough / spec / metal / coat / coat rough per class | - | per class look and Fresnel F0 (0.16 × spec², metallic: texel colour) | lamp reflections and tunnel look use these | constant | `--matview` |
-| Coat sky gain | `COAT_SKY_GAIN` l.194 | 0.35 | 0 ... 1 | coat reflection at grazing angles | - | constant | - |
-| Sun glint | `COAT_SUN_GLINT` l.200, `COAT_SUN_SIZE` l.201 | 3.0, 0.06 rad | - | peak and width of the sun's highlight on the coat | × sun energy after brightness / contrast; not shadowed | constant | - |
+| Material classes | `MAT_PARAMS` l.178 | rough / spec / metal / coat / coat rough per class | - | per class look and Fresnel F0 (0.16 × spec², metallic: texel colour) | lamp reflections and tunnel look use these | constant | `--matview` |
+| "Coat reflection" | `CarMesh.coat_sky_gain` (`COAT_SKY_GAIN`), `COAT_F0`, `coat_gain()` | 1.14 = F0 0.046 (owner's tuning 2026-12-17; art-directed, "+15 %" of d7b2906's 2 was 1.15; 1 = physical F0 0.04, f90 1; 34e35ca 1; before 2026-12-16 0.175 in these units) | 0 ... 3 (f90 = min(2k, 1)) | scenery / sky in the clear coat, Schlick Fresnel: 4.6 % head-on at 1.14, mirror at grazing; 3 looks like plastic | capped at `COAT_LAMP_GAIN` 0.175 by the tunnel amount and in "dark" scenes (the probe's lamps, 1.4); the part above 1 fades with daylight ^ `COAT_BOOST_FADE_POW`; × "Coat", "Reflections × k"; sharpness "Paint roughness" | panel, `--coatsky=<k>` | `vergleichB2_*.jpg` |
+| Coat boost fade | `COAT_BOOST_FADE_POW` | 8 | ≥ 1 | how fast the part of "Coat reflection" above 1 goes at tunnel portals | lower: the boost reaches further into a portal, where the probe sees the tunnel lamps (owner's limit, 1.4) | constant | CY2 tunnel numbers (1.4) |
+| Coat lamp cap | `COAT_LAMP_GAIN` | 0.175 (= the old coat, f0 0.007, f90 0.35) | ≤ "Coat reflection" | coat gain in tunnels and dark scenes | raising it makes the probe-mirrored lamps brighter (owner's limit, 1.4) | constant | CY2 tunnel numbers (1.4) |
+| "Sky in coat" | `CarMesh.sky_boost` (`SKY_BOOST`), `coat_sky()` in `BODY_LIT_SHADER`, `sky_level()` | 0.1 (owner 2026-12-17; was 0.225) | 0 ... 3 (0 = off) | the horizon picture (zenith fill above it) as extra sky in the coat, above the horizon line only | 0 in "dark" scenes, × daylight in tunnels; at most 1 − the coat's reflectance; × "Coat", "Reflections × k"; F0 from "Coat reflection"; colours from main.gd `_set_horizon` (`CarMesh.sky_material`, `sky_top`, `sky_horizon`) | panel, `--skyboost=<k>` | `vergleichB2_*.jpg` |
+| Coat sky shape | `SKY_EDGE`, `SKY_FRESNEL_POW`, `SKY_CONTRAST`, `SKY_SATURATION`, `SKY_LEVEL`, `SKY_LEVEL_RANGE`, `SKY_GRADIENT` | (-0.01, 0.04), 3, 1.5, 0.4, 0.15, (0.25, 2), 0.5 | - | horizon line softness (sin of elevation); Fresnel exponent (5 = physical, lower = wider bright edge); contrast around the skyline colour; saturation; target zenith luminance and its clamp (same strength under deep blue and pale skies); gradient top (test ground only) | `SKY_LEVEL` × "Sky in coat" is the overall strength | constant | screenshot |
+| "Coat limit" | `CarMesh.coat_knee` (`COAT_KNEE`), `env_est()` / `knee_scale()` in `BODY_LIT_SHADER` | 0.1 (owner 2026-12-17; was 0.12) | 0 ... 1 (0 = off) | soft knee on the sky / scenery the coat reflects (linear luminance, estimated from the horizon picture and its fog in the reflection direction): unchanged up to k, at most 2 k; × the coat's F0 on Godot's path and "Sky in coat" | × daylight (no effect deep in tunnels), off in "dark" scenes; never brightens; not on the sun glint, flakes or lamp term; lower = bright skies (CY) weaker, AL / CL start to lose a little below 0.1 | panel, `--coatknee=<k>` | `knee_*.jpg` (1.4) |
+| "Sun glint" | `CarMesh.sun_glint`, `COAT_SUN_RADIANCE`, `COAT_SUN_SIZE`, `COAT_SUN_FRESNEL_MAX`, `COAT_SUN_ENERGY_MAX`, `COAT_SUN_KNEE` | 1; 25, 0.06 rad, 0.25, 1.5, knee (1.5, 4) (part D: 100, no cap / knee; before: peak 3 × (1 ... 2)) | 0 ... 3 | the sun's image in the coat: 25 × min(Schlick F, 0.25) × min(sun brightness, 1.5), soft knee from 1.5 towards 4, × the slider after the knee (1.4); also every other sun highlight on the car (glass, trim, chrome, lenses, tyres, the paint's smooth layer: `SUN_SPEC_GLSL`, GGX of the class, same cap and knee; Godot's own light specular is off on the car, `specular_disabled`) | × sun colour, "Coat", "Reflections × k"; wider / dimmer with "Paint roughness"; not shadowed; off in tunnels | panel, `--sunglint=<k>` | `vergleichE_CL3T_Glanz.jpg`, `vergleichE_TR5_Glanz.jpg` |
+| "Metallic flakes" | `CarMesh.flakes`, `FLAKES_DEFAULT`, `FLAKE_GAIN` / `_SIZE` / `_CELL` / `_TILT` | 0.5 (owner 2026-12-17; was 0.3); 0.6, 0.35 rad, 4 mm, 0.2 | 0 ... 1 (0 = off, no cost) | wide sun lobe in the paint colour; sparkles up close | sun only (no lamps, no sky); × (1 - coat reflectance), "Coat", "Reflections × k" | panel, `--flakes=<k>` | screenshot |
+| "Lamp reflections" | `CarMesh.lamp_reflect`, `LAMP_REFLECT`, `LIGHT_GLSL` `lr_k` | 0.8 (before 2026-12-16: 1 × "Reflections × k") | 0 ... 1 | brightness of the reflected track lamps (all classes) | on its own, not × "Reflections × k"; 0.8 so the lamps under Modern are not brighter than before / Classic (1.4) | panel, `--lampreflect=<k>` | CY2 tunnel / TR4 numbers (1.4) |
 | Tail / brake / lens glow | `CarLights` (table 2.6) | - | - | `LAMP_GLSL` emission (replaces `TAIL_GLOW` 0.6, 2026-12-06) | - | - | `verify/car_lights.gd` |
-| Tunnel look | `TUNNEL_LOOK` l.152 | wall (0.13, 0.125, 0.12), shade 0.3 | - | reflected tunnel walls, top-down ambient shade | weight = 1 - daylight = tunnel amount | constant | `verify/car_materials.gd` |
+| Tunnel look | `TUNNEL_LOOK` l.153 | wall (0.13, 0.125, 0.12), shade 0.3 | - | reflected tunnel walls, top-down ambient shade | weight = 1 - daylight = tunnel amount | constant | `verify/car_materials.gd` |
 | Reflected lamps | `CarMesh.LIGHT_MAX` (also sizes the arrays `lr_ps` / `lr_cl` in `LIGHT_GLSL`, filled in with `%`; `TrackLights.car_lights` uses it too) | 12 | - | how many lamps the car mirrors | one constant since 2026-12-06 (was `CAR_LIGHTS`, `LIGHT_MAX` and a literal 12 in the GLSL); more costs per-pixel shader time on the car | constant | `verify/track_lights.gd` (≤ LIGHT_MAX) |
-| Glare floor | `LIGHT_MIN_ALPHA` l.169 | 0.02 | > 0 | GGX alpha floor: glare around the lamp disc on smooth paint | - | constant | - |
+| Glare floor | `LIGHT_MIN_ALPHA` l.170 | 0.02 | > 0 | GGX alpha floor: glare around the lamp disc on smooth paint | - | constant | - |
 
 ### 2.5 Bloom and haze (scene_light.gd, `build` + `apply_post`)
 
@@ -1180,7 +1788,7 @@ Values per track: section 3.3.
 | Other cars' fog cones | `BEAM_LOD` (`CarLights.beam_fog_lod`, called by `Opponent.step_lights`) | (60, 90) m | - | an opponent's cones fade out between these camera distances | the glare has no LOD | constant | - |
 | Glare layer | `GLARE_LAYER` (1 << 15, render layer 16) | - | - | glare and cones; skipped by the cockpit light probe (`PROBE_LAYERS` \| 1) and the car's "Reflect scenery" probe | the main camera and the mirror see it | constant | - |
 | "Headlight range" | `CarLights.head_range`, `HEAD_RANGE` / `_MIN` / `_MAX` | 65 m (the owner, 2026-12-11, was 60) | 30 ... 120 m (step 5) | `spot_range` (the pattern's falloff end) and the reach of the prop shadow copies | prop copies only within 20 nodes (90 ... 156 m) | panel, `--headlightrange=<m>` | label |
-| "Tail light glow" | `CarLights.tail_strength` | 1.7 (the owner, 2026-12-11; 2.0 from 2026-12-09, was 1.0) | 0 ... 2 | × `TAIL_GLOW` and `REAR_TAIL` | only while the lights are on | panel, `--tailglow=<k>` | `verify/car_lights.gd` section 3 |
+| "Tail light glow" | `CarLights.tail_strength` | 1.3 (the owner, 2026-12-17; 1.7 from 2026-12-11, 2.0 from 2026-12-09, was 1.0) | 0 ... 2 | × `TAIL_GLOW` and `REAR_TAIL` | only while the lights are on | panel, `--tailglow=<k>` | `verify/car_lights.gd` section 3 |
 | "Brake light glow" | `CarLights.brake_strength` | 1.35 (was 1.0 until 2026-12-09) | 0 ... 2 | × `BRAKE_GLOW` and `REAR_BRAKE` | every track, day too | panel, `--brakeglow=<k>` | `verify/car_lights.gd` section 3 |
 | Road irradiance | `HEAD_ROAD` | 6 per lamp (2026-12-06: 2.2 with Burley's extra and the grazing compensation, then 2.4: too weak at dusk) | ≥ 0 | road brightness of the evenly lit stretch (4 ... 40 m, then down to `FAR_K`) | track faces at most `HEAD_CAP` × brighter, props and cars about 1 / `HEAD_K`; the knee `HEAD_WHITE` limits bright paint | constant | `verify/car_lights.gd` section 3 (road at 10, 15, 25 m), screenshot |
 | Incidence floor | `HEAD_K` | 0.1 | 0.05 ... 0.2 | headlights on the track: incidence cos held at ≥ K; the pattern compensates only to K (1.8) | smaller: more even to the eye but steps return on gentle tilts; larger: props and cars (physical) dimmer relative to the road (1 / K) | constant (pattern and shader together) | screenshot over a crest |
@@ -1221,6 +1829,74 @@ and its sun part equals the unshadowed formula); `--seg=<n> --v=<m/s> --time=<s>
 lamp part, light, "dash" = lum(dash_mod), the unshadowed "open" value and the omni formula's "pool"); `--stop-below=<f>` stops in the first
 shadow; `--perf` prints the probe's render time; `--png=<file>` a screenshot.
 
+### 2.8 Anti-aliasing, ambient occlusion, eye adaptation, colour grade, speed blur, motion blur, look, road gloss, sun glare (post_fx.gd, speed_blur.gd, vignette.gd, road_reflections.gd, sun_glare.gd, track_material.gd `ROAD_*`, addons/godot-motion-blur)
+
+| Knob | Where | Default | Range | Effect | Interactions | Change | Check |
+|---|---|---|---|---|---|---|---|
+| "Anti-aliasing" | `AA_MODES`, `AA_DEFAULT`, `aa_index`, `add_aa_controls` | MSAA 4x | Off, MSAA 2x, 4x, 8x | MSAA of the main view and the mirror | alpha to coverage needs MSAA; cost about +0.3 ms GPU together with SSAO (1.11) | panel (section "Scenery & rendering"), `--msaa=0\|2\|4\|8`, `--nomsaa` | screenshot pair |
+| "SMAA" | `smaa`, `apply_aa` | off | on / off | screen-space edge filter on top | softens the textures (1.11.1) | panel checkbox, `--smaa` | screenshot pair |
+| Alpha edge | `ALPHA_EDGE`, `A2C_RENDER_MODE`, `a2c_fragment`, track_material.gd `TRACK_SHADER` placeholder 1 / 3 | 0.0 | 0 ... 0.5 (added to the scissor 0.5; > 0 cuts near tree walls away) | alpha to coverage on the track shader's cut surfaces | lower: dots in the sky; props not included (1.11.1) | constant | `verify/variants.gd`, screenshot |
+| SSAO shape | `AO_RADIUS`, `AO_POWER`, `AO_DETAIL`, `AO_HORIZON`, `AO_SHARPNESS`, `AO_LIGHT_AFFECT` | 1.2 m, 1.6, 0.3, 0.08, 0.98, 0.2 | Godot's ranges | reach, falloff, small-scale pass, flat-occluder cut, blur, share of direct light | larger radius rings the low-poly hills | constant | screenshot pair `--nossao` |
+| "Ambient occlusion" | `ao_k`, `AO_INTENSITY`, `AO_K_MAX`, `apply_ao` | 1.0 (intensity 1.6) | 0 ... 2 (0 = off) | SSAO intensity × k | mirror environments synced (`sync_mirror`) | panel (section "Lights, glow & post"), `--ssao=<k>`, `--nossao` | label |
+| Tunnel luminance | `EXP_TUNNEL_LUM`, `EXP_DEPTH_RAMP_M`, `EXP_RUN_MIN_M`, `EXP_RUN_FULL_M`, `scene_luminance` | 0.35, 15 m, 50 m, 70 m | lum 0 ... 1 | what the eye sees deep in a long tunnel, how fast it gets there, which runs count | `TrackModes.tunnel_runs` / `tunnel_depth` of the camera (main.gd `_tunnel_light`) | constant | exposure series (1.11.3) |
+| Adaptation speed | `EXP_TAU_BRIGHT`, `EXP_TAU_DARK` | 0.7 s, 1.0 s | > 0 | how fast the eye follows (to brighter / to darker) | longer: the glare lasts longer | constant | as above |
+| Adaptation strength / range | `EXP_STRENGTH`, `EXP_MIN`, `EXP_MAX` | 0.5, 0.85, 1.35 | strength 0 ... 1 | exposure = (lum / adapted)^strength, clamped | settled always exactly 1; mirror the same | constant | as above |
+| "Eye adaptation" | `exp_k`, `EXP_K_MAX`, `add_exposure_control` | 1.0 | 0 ... 2 (0 = exposure 1 always) | × strength | - | panel (section "Sun, shadows & exposure"), `--exposure=<k>`, `--noexposure` | screenshot pair at a tunnel exit |
+| Track grade | `LIGHT_SCENE.grade` {`brightness`, `contrast`, `saturation`, `gain`, `lift`}, `GRADE_NEUTRAL`, `grade_values`, `apply_grade` | neutral (CL1, AL3; AL3 T `{}`: 1.11.4) | adjustments around 1; gain / lift colours (HDR texture, > 1 allowed) | colour grade of the whole frame | after the tonemapper; the sky too; a variant's entry replaces the track's whole grade | table | screenshot pair `--nograde`, label "(track's)" |
+| "Colour grade" | `grade_k`, `GRADE_K_MAX` | 1.0 | 0 ... 2 (0 = neutral) | every grade value moved k of the way from neutral | - | panel (section "Lights, glow & post"), `--grade=<k>`, `--nograde` | label |
+| "Speed blur" | `sb_k`, `SB_K`, `SB_K_MAX`, `SB_AMOUNT`, speed_blur.gd `amount` | 1.0 (3 % of the distance from the centre) | 0 ... 2 (0 = off, no cost) | radial blur towards the projection centre, length × k | × speed weight, view, cuts (1.11.6) | panel (section "Lights, glow & post"), `--speedblur=<k>`, `--nospeedblur` | `sb_chase_on.png` |
+| "Speed blur from" / "full at" | `sb_start`, `sb_full`, `SB_START_KMH`, `SB_FULL_KMH`, `SB_SPEED_MAX`, `SB_TAU` | 100 / 260 km/h; ease 0.25 s | 0 ... 400 km/h | weight = smoothstep(from, full, speed), eased | full ≤ from: a step at "from" (eased) | panel, `--sbstart=<km/h>`, `--sbfull=<km/h>` | drive through the range |
+| "Speed blur clear centre" | `sb_centre`, `SB_CENTRE`, `SB_CENTRE_MAX` | 0.35 | 0 ... 0.8 (picture edge = 1) | sharp ellipse around the centre | the ellipse has the picture's shape | panel, `--sbcenter=<r>` | screenshot |
+| "Speed blur edge softness" | `sb_soft`, `SB_SOFT`, `SB_SOFT_MIN`, `SB_SOFT_MAX` | 0.6 | 0.1 ... 1 | width of the fade from the clear centre to full blur | small: a visible ring at speed | panel, `--sbsoft=<r>` | screenshot |
+| "Speed blur quality" | `sb_samples`, `SB_SAMPLES` | 8 | 4 ... 16 | taps per pixel (jittered) | 4: faint grain at long blurs | panel, `--sbsamples=<n>` | `sb_crop_max.png` |
+| Speed blur depth / sky | `SB_CAR_M`, `SB_CAR_FADE_M`, `SB_SKY`, main.gd `set_speed_blur_view` | 2.5 m, 3 m, 0.3 | - | no blur nearer than the car's far end (chase views), taps on it ignored; sky × 0.3 | car hidden (seat views): no depth limit | constant | `sb_chase_max.png` (car sharp) |
+| "Motion blur" | `mb_k`, `MB_SHUTTER`, `MB_SHUTTER_MAX`, `set_motion_blur`, `_pre_draw` | 0 (off since the speed blur; 0.5 = shutter 1/120 s when on) | 0 ... 1 (0 = off: effect disabled, no motion vectors rendered; 1 = 1/60 s) | the blur covers the motion of k / 60 s, frame-rate independent (the addon's `intensity` = k × (1/60) / frame time) | main camera only, not the mirror (1.11.5) | panel (section "Lights, glow & post"), `--motionblur=<k>`, `--nomotionblur` | screenshot pair at speed |
+| "Blur max length" | `mb_length`, `MB_LENGTH_PX`, `MB_LENGTH_MIN`, `MB_LENGTH_MAX` | 96 px | 32 ... 120 px (step 2) | longest smear; the addon's `tile_size` = half | > 126 would overflow the 8-bit tile textures | panel, `--mblength=<px>` | `mb_chase_max.png` |
+| "Blur quality" | `mb_samples`, `MB_SAMPLES` | 4 | 2 ... 8 | samples per direction (4 taps each) | 2: faint grain on long smears of bright edges; GPU time grows a little | panel, `--mbsamples=<n>` | crop of a road line |
+| "Blur threshold" | `mb_threshold`, `MB_THRESHOLD`, `MB_THRESHOLD_MAX`, `MB_SMOOTHING` | 1.0 %, fade 1.25 % | 0 ... 4 % of the picture height | smears shorter than this are dropped, then grow to full over the fade | higher: only the road next to the car blurs | panel, `--mbthreshold=<%>` | screenshot pair at speed |
+| "Blur from turning" | `mb_turn`, `MB_TURN`, `MB_TURN_MAX`; `MB_OBJECTS` | 0.1; travel and objects 1.0 | 0 ... 0.5 | share of the camera's rotation that blurs | the addon keeps the sum within the largest and smallest multiplier × the raw motion (the own car stays sharp) | panel, `--mbturn=<k>` | steering hard, cockpit on gravel |
+| Cuts | `CUT_FRAMES`, `CUT_JUMP_M`, `CUT_TURN_LO`, `CUT_TURN_HI`, `camera_cut`, main.gd `cam_view_key` | 2 frames, 10 m, 120 / 300 °/s | - | no blur over view changes, resets, camera jumps; fades out in the look-back turn and spins | - | constant | look back (B), C through the views |
+| "Look" | `LOOK_NAMES`, `LOOK_DEFAULT`, `look`, `apply_look`, `add_look_controls` | Modern | Classic / Modern | Classic = linear, exposure 1, the track grade alone, no vignette (the look before 2026-12-16); Modern = AgX, base exposure and grade, vignette (1.11.7) | bloom threshold × look exposure; the eye adaptation's upper clamp; mirror synced | panel (section "Lights, glow & post"), `--look=classic\|modern` | `lookA_*_pair.png` |
+| "Film curve white" | `LOOK_AGX_WHITE`, `_MIN`, `_MAX`, `agx_white` | 3.0 | 2 ... 16 (Godot's default 16.3) | scene value shown as white; lower = brighter highlights, harder roll-off | with "Look exposure" sets how bright L 1 and the sky show | panel, `--agxwhite=<x>` | grey ramp 1.11.7 |
+| "Film curve contrast" | `LOOK_AGX_CONTRAST`, `_MIN`, `_MAX`, `agx_contrast` | 1.25 | 1 ... 2 | slope of the AgX toe / mid-tones | above 1.25 crushes the night tracks' darks | panel, `--agxcontrast=<x>` | TR4 screenshot |
+| "Look exposure" | `LOOK_EXPOSURE`, `_MIN`, `_MAX`, `look_exposure`, `look_base_exposure` | 1.25 | 0.5 ... 2 | exposure under the eye adaptation (Modern) | bloom threshold follows (`GLOW_HDR_THRESHOLD` × it) | panel, `--lookexposure=<x>` | level sunlit road vs Classic |
+| "Base contrast" | `LOOK_CONTRAST`, `_MIN`, `_MAX`, `look_contrast` | 1.08 | 0.8 ... 1.3 | Godot adjustment contrast (sRGB, pivot 0.5) under the track grade | × the track grade's contrast | panel, `--basecontrast=<x>` | screenshot pair |
+| "Base saturation" | `LOOK_SATURATION`, `LOOK_SATURATION_MAX`, `look_saturation` | 1.2 | 0 ... 1.6 | Godot adjustment saturation under the track grade | × the track grade's saturation; not on the 2D dashboard | panel, `--basesat=<x>` | screenshot pair |
+| "Vignette" | `LOOK_VIGNETTE`, `LOOK_VIGNETTE_MAX`, `vignette_k`, vignette.gd `strength`, `INNER` | 0.3 (inner 0.3) | 0 ... 1 (0 = off) | corners × (1 - k), none inside 0.3 of the half diagonal | main camera only (not the mirror, dashboard, HUD) | panel, `--vignette=<k>` | screenshot |
+| Glare clamp (Modern) | `LOOK_EXP_MAX`, `exp_max` | 1.5 | > 1 | upper clamp of the eye adaptation in Modern (Classic `EXP_MAX` 1.35) | the curve rolls the glare off | constant | tunnel exit |
+| "Road gloss" | track_material.gd `road_gloss`, `ROAD_GLOSS_DEFAULT`, `ROAD_GLOSS_MAX`, `ROAD_GLOSS_BASE`, `road_base`, `set_road_gloss`, `add_road_controls`; scene_light.gd `LIGHT_SCENE` "road_gloss" | 1.0 × the track's base (0.125; TR4 0.0625) | 0 ... 2 (0 = matte, reflections off: the old look) | × the road's sheen (`ROAD_SPEC`) and its reflections (`ROAD_REFL`) | road strips only (`TrackSurfaces.road_strips`); not in the mirror's reflections (1.11.8) | panel (section "Lights, glow & post"), `--roadgloss=<k>` | `vergleichC_*.jpg` |
+| Road sheen | `ROAD_ROUGHNESS`, `ROAD_F0`, `ROAD_SPEC`, `ROAD_LAMP`, `ROAD_SPEC_WHITE`, `ROAD_SPEC_REL`, `ROAD_SPECULAR` | 0.55, 0.04, 0.3, 0.15, 0.05, 0.5 | `ROAD_SPEC_REL` > 0 keeps the darks dark | GGX highlight of sun / pool lights / rear light, soft knee per light | headlights none (1.8); larger knee greys the night road (TR4) | constant | TR4 seg 1008 dark asphalt (3 -> 7 / 255) |
+| Road reflections | road_reflections.gd `ROAD_REFL` (track_material.gd), `THICK_M`, `THICK_K`, `EDGE_FADE`, `MIN_TRAVEL_M`, `white`, `blur` | 3.0, 0.25 m, 0.02, 8 %, 0.3 m, 1.0, 6 | - | strength (× Karis BRDF), hit tolerance, edge fade, self-hit guard, lamp knee, vertical blur | `--ssrview` shows them alone × 4 | constant | `--ssrview` screenshot |
+| "Road reflection steps" | `ssr_steps`, `SSR_STEPS_DEFAULT`, `SSR_STEPS_MAX`, RoadReflections `steps` | 24 | 0 ... 64 (0 = off) | march steps per ray | 64: same GPU time within noise | panel, `--ssrsteps=<n>`, `--nossr` | thin reflections |
+| "Road reflection reach" | `ssr_reach`, `SSR_REACH_DEFAULT`, `_MIN`, `_MAX`, RoadReflections `reach` | 100 m | 10 ... 150 m | longest reflection ray | 60 m missed CY2's tunnel lamps | panel, `--ssrreach=<m>` | CY2 seg 636 |
+| Road wetness | `wetness`, `ROAD_WET_ROUGHNESS`, `road_roughness` | 0 (dry) | 0 ... 1 | roughness 0.55 -> 0.12: sharper sheen, stronger and sharper reflections | for the rain TODO; no panel row | code | - |
+| Road detection | track_surfaces.gd `road_strips`, `ROAD_MARGIN`, `ROAD_HEIGHT_TOL`, `ROAD_MIN_NY`; `RoadReflections.ROAD_TAG` | 0.5 m, 1 m, 0.9; tag 0.99 (126 / 255) | - | which strips are road; their tag in the normal-roughness buffer | a car roughness of 0.99 would be taken for road (the paint slider can reach it) | constant | `--ssrview` (only the road lit) |
+| "Sun glare" | `gl_k`, `GL_K`, `GL_K_MAX`, sun_glare.gd `strength`; scene_light.gd `LIGHT_SCENE` "glare" | 1.0 × the scene's (0 in dark scenes; evening preset 1, overcast 0, TR1 / TR2 T 0.6) | 0 ... 2 (0 = off, no cost) | × core, halo, veil and ghosts | × edge fade, tunnel darkness, visibility (1.11.9); main camera only | panel (section "Lights, glow & post"), `--sunglare=<k>`, `--nosunglare` | `vergleichD_*.jpg` |
+| "Sun glare size" | `gl_size`, `GL_SIZE`, `_MIN`, `_MAX`, sun_glare.gd `size` | 1.0 | 0.5 ... 2 | × every radius (core, halo, veil, ghosts, occlusion disc) | larger: the occlusion disc grows too (a twig hides less) | panel, `--glaresize=<k>` | screenshot |
+| "Lens ghosts" | `gl_ghosts`, `GL_GHOSTS`, `GL_GHOSTS_MAX`, sun_glare.gd `ghosts`, `GHOSTS` | 1.0 | 0 ... 2 (0 = none) | × the four ghost discs | axis through the projection centre (`speed.centre`) | panel, `--glareghosts=<k>` | screenshot |
+| Glare shape | sun_glare.gd `CORE`, `CORE_R`, `HALO`, `HALO_R`, `VEIL`, `VEIL_R`, `GHOSTS`, `OCC_TAPS` | 3.0 / 0.008, 0.45 / 0.045, 0.06 / 0.35; ghosts 1.11.9; 64 taps | HDR peaks, radii in picture heights | core (sky only), halo, veil | the core blooms through the glow (threshold 1.3 × look exposure) | constant | screenshot |
+| Glare fades | post_fx.gd `GL_EDGE_IN`, `GL_EDGE_OUT`, `GL_TAU`, sun_glare.gd `occ_radius` | 6 %, 4 %, 0.08 s, 0.012 | - | edge fade inside / beyond the picture's edge, easing of the occlusion, its disc | rate 1 on cuts (`camera_cut`) | constant | a tree passing the sun |
+| Glare in the view | post_fx.gd `sun_view_dir`; main.gd `_set_horizon` meta `rows_per_tan_ref` | the chase view's rows per tan | - | the glare's elevation as the picture maps it in the current view (cockpit × 0.825 in tan) | the scene suns stand on the painted sun in the chase view (1.1.2) | code | CL3 T seg 100, TR5 seg 0, `--cam=0` |
+
+### 2.9 Sea (modern_ocean.gd, 2026-12-16)
+
+The painted sea of CL1 / CL3 and the mountain lake of AL2 / AL22 as water to the horizon; what and why: GRAPHICS.md
+"Sea".
+
+| Knob | Where | Default | Range | Effect | Interactions | Change | Check |
+|---|---|---|---|---|---|---|---|
+| "Sea" | `ModernOcean.enabled`, main.gd panel "Scenery & rendering" | on | on / off | the sea strip as water and the plane to the horizon; off = the game's painted strip | reloads the track | panel, `--nosea` / `--sea` | headless start, screenshot pair |
+| Sea table | `SEA` {"<T>": `kind` ("lake": own mask and far colour, see below), `material` [glb names], `shore` [v0, v1], `deep`, `shallow`, `reflect`, `wave`, `foam`, `glitter`; "<T>/<V>" laid over it} | CL1 8/C000 0.47 ... 0.6; CL3 8/C000 + 7/C000 0.40 ... 0.52, bluer colours, reflect 0.35; CL1 T / CL3 T own colours (CL3 T reflect 1); AL2 / AL22 lake (`LAKE_AL2`, `LAKE_AL2_T`): 7/C000 + 8/C000, shore 0.51 ... 0.55, deep (0.03, 0.11, 0.13), shallow (0.06, 0.18, 0.17), wave 0.22, foam 0, reflect 0.65, far_mirror 0.75, haze_d 1500 m; T deep (0.03, 0.05, 0.06), shallow (0.07, 0.10, 0.09) | v 0 ... 1 | which strip becomes water, where its painted rocks begin; `wave` / `foam` / `glitter` override `WAVE` / `FOAM` / `GLITTER`; `far_mirror` (lake) = share of the mirrored horizon picture in the far colour over `deep`; `haze_d` (lake) = m the reflected far shore is hazed beyond the water point (the lake's own Fresnel reflection, no Godot sky reflection) | a track without an entry keeps its painted sea; a lake's faces that are not level stay land | table | `verify/variants.gd -- --track=CL1` / CL3 / AL2, screenshot |
+| Water colours | `DEEP`, `SHALLOW` (sRGB) | (0.03, 0.15, 0.24), (0.10, 0.40, 0.42) | colour | looking down; the shallows towards the shore | the Fresnel reflection of the sky dominates at flat angles | constant / table | screenshot |
+| Waves | `WAVE`, `ROUGH` | 0.5, 0.07 | ≥ 0; 0 ... 1 | wave steepness near the camera (flatter with distance); surface roughness (×3 from 200 to 1500 m) | roughness also widens the glitter; at most 0.97 (the road reflections' tag 0.99) | constant | screenshot |
+| Foam | `FOAM` | 0.7 | 0 ... 1 | the fringe along the rocks | - | constant | screenshot |
+| Sun glitter | `GLITTER`; `CarMesh.COAT_SUN_ENERGY_MAX`, `COAT_SUN_KNEE`, `SUN_SPEC_MIN_ALPHA` | 0.5; 1.5, (1.5, 4.0), 0.0036 | ≥ 0 | the sun's path on the water: GGX (F0 0.02) as emission, sun brightness capped, peak knee'd, × `GLITTER` | Godot's light specular off on the water; follows the sun sliders (`coat_sun_changed`); not shadowed | constant | `--sunelev=8 --sunheading=115`, CL1 node 180 `--pan=-45` |
+| Far fade | `FADE` | 1100 ... 2700 m | m | water -> the horizon picture's colour in that direction (`sky_col`, HORIZON_SHADER's mapping and horizon fog) | `set_sky` after `_set_horizon`, on `coat_sun_changed` and in `_set_horizon_scale` (cockpit fov) | constant | screenshot to the horizon |
+| Plane and mask | `REACH`, `MASK_TEXEL`, `END_DIR` | 3200 m, 20 m, 40 m | - | how far the plane reaches; mask resolution; direction of the coast's straight continuation | plane at the strip's outer edge height; one per side | constant | mask dump (GRAPHICS.md "Sea") |
+| Lake plane | `LAKE_DROP`, `_build_lake_mask` | 0.3 m | > 0, small | the lake's one plane lies this far under its strips (they hide it, no fighting); its mask = the ground nearer to the lake strips (outer half) and the bridge chunks than to the section's other outermost strips and the rest of the track | too large: a visible step at the strips' outer edge; the plane must stay under all terrain of the lake's section (lowest -30.04) | constant | screenshots from the lake section (690, bridge, 860 back) and from elsewhere (400, 520, 600, 900 north, 1150, 1300) |
+| Lake mask | `LAKE_SEE`, `LAKE_DIP`, `LAKE_NEAR`, `LAKE_SHARE`, `LAKE_RANGE`, `LAKE_EDGE` | 3 m, 2 m, 60 chunks, 1.6, 2600 m, 500 m | m; m; chunks; > 1; m; m | outer edges more than `LAKE_DIP` under the water within `LAKE_NEAR` chunks of the lake seed a second lake (AL2's valley at 428-560) at their 5th-percentile height + `LAKE_VALLEY_UP` 0.5 m (own plane and mask); each lake fades out between `LAKE_SPLIT` 0.6 ... 0.95 of its distance ratio to the other's water (no step where they meet); land seeds only where an outermost strip's outer edge lies no higher than its road + `LAKE_SEE` (else the void beyond is hidden); the water fades out between the halfway line and `LAKE_SHARE` × nearer land, and beyond `LAKE_RANGE` over `LAKE_EDGE`; the plane blends into the horizon picture by the mask value | `LAKE_SEE` larger / `LAKE_SHARE` smaller: water stops sooner (cut-off risk, AL2 859); the other way: leak risk from other parts of the track | constant | the same screenshots (859 right, 844, leak spots) |
+| Haze on the water | `set_fog` (main.gd every frame), shader `FOG` | the environment's fog density | - | Godot's exponential fog density, towards the horizon picture's colour in that direction (not the haze colour) | fog zones (through the picture's horizon fog), "Haze" slider | - | screenshot in CL1 / CL3 sea mist |
+
 ## 3. Per-track values
 
 ### 3.1 Scene light and data files
@@ -1239,9 +1915,9 @@ Effective defaults (sliders at 1 / 1 / 0): ambient = 0.4 × factor, sun 0.8, L a
 | CY3 | - | 0.40 / 0.80 / 1.01 | yes | yes (0.5) | - | - | - | - | - | yes | yes |
 | TR1 | - | 0.40 / 0.80 / 1.01 | - | - | - | - | - | - | - | yes (sprites only) | - |
 | TR2 | haze 0 | 0.40 / 0.80 / 1.01 | - | yes (0.5) | - | - | - | - | - | - | yes |
-| TR3 | ambient 0.75, sun 1.0 (untuned guess), haze 0.004 | 0.30 / 0.80 / 0.91 | yes | yes (1.0) | - | - | - | - | - | yes | yes |
+| TR3 | ambient 0.75, sun 3.684 at 12° (= 1.0 at 50°; untuned guess), haze 0.004 | 0.30 / 2.95 / 0.91 | yes | yes (1.0) | - | - | - | - | - | yes | yes |
 | TR4 | ambient 0.6, sun 1.0 (untuned guess), haze 0.0025 + colour | 0.24 / 0.80 / 0.85 | yes | yes (1.0) | yes (1.0) | yes (1.0) | yes (1.0) | yes (1.0) | - | yes | yes |
-| TR5 | - | 0.40 / 0.80 / 1.01 | - | - | - | - | - | - | - | - | - |
+| TR5 | sun 1.531 at 22° (= 1.0 at 35°) | 0.40 / 1.22 / 0.86 | - | - | - | - | - | - | - | - | - |
 | TR6 | - | 0.40 / 0.80 / 1.01 | yes | - | - | - | - | - | - | yes | - |
 | TR7 | - | 0.40 / 0.80 / 1.01 | yes (hall trusses) | yes (1.0) | - | - | yes (1.0) | - | yes (1.0) | yes | yes |
 
@@ -1602,14 +2278,14 @@ full beams killed the dusk / overcast mood); the night standards TR3, TR4, TR7 k
 
 | Track | Preset | sun_rot (heading, elevation) | Spot | Sun colour | Haze colour |
 |---|---|---|---|---|---|
-| AL1 | evening | (-20, -169): 169°, 20° (22.6) | orange cloud glow, right | est. (1.0, 0.97, 0.77) | (haze 0) |
+| AL1 | evening | (-22, -169): 169°, 22° (sun 1.461; was 20°, 1.1.2) | orange cloud glow, right | est. (1.0, 0.97, 0.77) | (haze 0) |
 | AL2, AL22 | evening | (-20, -93): 93°, 20° (24.0) | yellow glow above the peaks | est. (1.0, 0.98, 0.6) | haze 0; lake zone 0.0035 with (0.2, 0.19, 0.17) set: the T treeline at the skyline (3.5 "AL2 / AL22 zone fog") |
 | AL3 | evening | (-13, -100): 100°, 13° | red glow at the peaks | est. (1.0, 0.67, 0.48) | (haze 0) |
 | CL1 | evening | (-18, -65): 65°, 18° | yellow band (ambiguous, the whole sky glows) | est. (1.0, 0.99, 0.6) | set (0.62, 0.42, 0.38); auto (0.84, 0.41, 0.33) = glare line |
-| CL2 | evening | (-6, -44): 44°, 6° (1.6) | centre of the glow at the sea line (x 90 ... 210; was 27°, its left end) | preset | set (0.6, 0.48, 0.38); auto (0.79, 0.62, 0.41) |
-| CL3 | evening | (-6, 0): 0°, 6° (2.0) | the sun disc at the sea line, half at x = 0: mirrored (`HORIZON_MIRROR`) one whole sun at heading 0 (was 2°) | preset | set (0.55, 0.4, 0.28); auto (0.64, 0.41, 0.15) |
-| CY1 | evening | (-20, -153): 153°, 20° (25.6) | yellow clouds, right | est. (1.0, 0.99, 0.73) | (haze 0) |
-| CY2 | evening | (-20, -179): 179°, 20° (28.4) | bright cloud, right edge | preset | set (0.42, 0.36, 0.34); auto (0.23, 0.19, 0.17) = dark skyline |
+| CL2 | evening | (-4, -44): 44°, 4° (sun 2.398; was 6°, 1.1.2) | centre of the glow at the sea line (x 90 ... 210; was 27°, its left end) | preset | set (0.6, 0.48, 0.38); auto (0.79, 0.62, 0.41) |
+| CL3 | evening | (-2, 0): 0°, 2° (sun 4.792; was 6°, 1.1.2) | the sun disc at the sea line, half at x = 0: mirrored (`HORIZON_MIRROR`) one whole sun at heading 0 (was 2°) | preset | set (0.55, 0.4, 0.28); auto (0.64, 0.41, 0.15) |
+| CY1 | evening | (-23, -153): 153°, 23° (sun 1.400; was 20°, 1.1.2) | yellow clouds, right | est. (1.0, 0.99, 0.73) | (haze 0) |
+| CY2 | evening | (-28, -179): 179°, 28° (sun 1.166; was 20°, 1.1.2) | bright cloud, right edge | preset | set (0.42, 0.36, 0.34); auto (0.23, 0.19, 0.17) = dark skyline |
 | CY3 | evening | (-20, -3): 3°, 20° (24.3) | top left corner (the grey sky has no clear spot: weakest estimate) | preset | auto (0.34, 0.32, 0.26) |
 | TR1 | overcast + own light (below) | (-12, 0): 0°, 12° | the sun disc at the skyline, half at x = 0: mirrored, whole at heading 0 (was 1°) | preset | set (0.45, 0.38, 0.32); auto (0.41, 0.24, 0.10) = red rock |
 | TR2 | overcast + own light (below) | (-12, 0): 0°, 12° | the sun disc at the hills, half at x = 0: mirrored, whole at heading 0 (was 1°) | preset | (haze 0) |
@@ -1636,12 +2312,16 @@ mirrored picture heading 180 is the right edge). Changed: CL3 / TR1 / TR2 T to h
 GRAPHICS.md "Horizon mirror"), CL2 T to the glow's centre, and two standard tracks: TR3 (sun rays at the right edge,
 x ≈ 900 of 940 -> heading 180 on the mirror fold; was the default 330°, about the opposite side) and TR5 (sun disc at
 x = 0, drawn at ≈ 22° elevation -> heading 0; was 330°). TR3 keeps the default 50° elevation; TR5 uses 35°, a
-compromise (a 22° sun would make TR5 a third darker, `L = sun × sin(el) + ambient`; 35° costs about 15 %). Kept: AL1, AL3, CL1, CY1, CY2, CY3, TR6, TR7 T (broad
+compromise (a 22° sun would make TR5 a third darker, `L = sun × sin(el) + ambient`; 35° costs about 15 %); since
+2026-12-16 both stand on the painted sun with a compensating sun factor (1.1.2: TR3 12°, TR5 22°; also AL1, CL2, CL3,
+CY1, CY2 T moved). Kept: AL1, AL3, CL1, CY1, CY2, CY3, TR6, TR7 T (broad
 glows with no disc, the estimated spot lies inside them; CY2's glow is at both edges, so 179° is right on the seam)
 and AL2 / AL22 T (the glow is centred near 93°). The other standard pictures show no sun (day skies, TR4 night). The circuits' T pictures place the skyline with the 3D ring
 (`HORIZON_RING_LO`), the open roads with the picture's centre row (CL3 T: 0, the standard row 64 is used).
 
 ## 4. Known limits and open points
+- **Post extras (2026-12-15, 1.11):** The eye adaptation knows tunnels only (the run of tunnel node modes), not CL3's
+  forest roof, TR7's hall or a night track; its values and the colour grades are first guesses, not checked in the game.
 - **Lighthouse beam (2026-12-11):** a cone mesh, not volumetric: it has no shadow of the tower or the hills inside it
   (the depth fade only softens where it meets them), it looks the same from every side, and seen end-on it shrinks to a
   disc around the flash. It is hidden from the road until about 1290 like the tower. The spots light the ground only
@@ -1733,7 +2413,9 @@ and AL2 / AL22 T (the glow is centred near 93°). The other standard pictures sh
 - **Untuned:** `LIGHT_SCENE` TR3 / TR4 are guesses; class energies, gains, emissive strengths, `size` / `radiance`,
   `LIGHT_MIN_ALPHA`, `TUNNEL_LOOK`, `COAT_*` wait for in-game tuning (TODO.md).
 - **Sun direction** is per scene (`sun_rot`); the standard tracks use the default (-50, 30, 0) except TR3 and TR5
-  (their horizon shows the sun, 3.6); the T variants have their own (estimated from the horizon, 3.6).
+  (their horizon shows the sun, 3.6); the T variants have their own (estimated from the horizon, 3.6). Where a sun is
+  painted the light stands on it in the chase view; in the cockpit the picture's sun is lower (1.1.2), the glare follows
+  the picture, shadows and glint the light.
 - **Car faces away from the sun** get the ambient only (40 %), darker than the game's unlit car (TODO.md "Car materials").
 - **Coat sun glint is not shadowed** (shows under bridges and trees).
 - **Low sun** (1.5.1): roads banked away from a 6° sun get no sun (no shadow possible there); the low-sun floor
@@ -1754,7 +2436,7 @@ look too dim outside a tunnel, set `"outside": 1.0` or raise `OUTSIDE_GAIN`.
 reflection). Day tracks use 0.5, night tracks 1.0.
 
 **Lamp reflection on the car brighter / bigger:** class `radiance` (brightness) and `size` (disc radius); softer
-glare: `LIGHT_MIN_ALPHA`; overall: "Reflections × k". More lamps reflected: `CarMesh.LIGHT_MAX` (also sizes
+glare: `LIGHT_MIN_ALPHA`; overall: "Lamp reflections" (`LAMP_REFLECT`, the owner's limit: not brighter, 1.4). More lamps reflected: `CarMesh.LIGHT_MAX` (also sizes
 the GLSL arrays).
 
 **Painted lamps glow more / less:** `strength` in `lights/emissive_<T>.json` (mainly visible in the car's
@@ -1854,3 +2536,5 @@ and the same spot in the chase view, `verify/car_lights.gd` section 3c.
       for horizon changes, `verify/car_materials.gd` for car shader changes, `verify/tunnel_light.gd` for tunnel
       amount changes, `verify/car_lights.gd` (and `-- --track=TR4`) for car light changes; `--glowview` for emissive entries; bloom / haze changes: screenshot pair with `--bloom=0` /
       `--haze=0` and the pixel difference on a day track; `verify/fog_zones.gd` for haze / fog zone changes.
+- [ ] Post extras (post_fx.gd, 1.11 / 2.8): screenshot pair with the switch (`--nomsaa`, `--nossao`, `--noexposure`,
+      `--nograde`, `--look=classic`); `verify/variants.gd -- --track=<T>` after a change to the track shader's alpha to coverage.

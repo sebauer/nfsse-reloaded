@@ -121,7 +121,9 @@ var results_shown := false     # opened once per race
 var crash_cam := CrashCamera.new()  # the game's camera mode logic around a crash: modes 13, 10 / 11 (crash_camera.gd)
 var scene_light: SceneLight   # Reloaded: sun, ambient, bloom, haze per track and their panel rows (scene_light.gd)
 var sun: DirectionalLight3D  # = scene_light.sun
+var post: PostFx              # Reloaded: anti-aliasing, ambient occlusion, eye adaptation, colour grade (post_fx.gd)
 var track_mat := TrackMaterial.new()   # Reloaded: the track shader, emissive lights, far glow (track_material.gd)
+var modern_ocean := ModernOcean.new()  # Reloaded: the painted sea as water to the horizon (modern_ocean.gd, --nosea)
 var track_overlaps := TrackOverlaps.new()   # Reloaded: where far road parts overlap, only the camera's leg
 var track_lights: TrackLights  # Reloaded: lights at the lamps painted into the tunnels (track_lights.gd)
 var car_lights: CarLights      # Reloaded: the car's headlights, tail and brake lights (car_lights.gd)
@@ -671,6 +673,7 @@ func _start_at(seg: int) -> void:
 	crash_cam.reset(car, mini(cam_mode, CAM_COCKPIT_FALLBACK))
 	game_hud.reset()
 	if car_lights != null: car_lights.auto_reset()   # headlights Auto: from the new node at once
+	post.adapted = NAN                               # the eye adaptation from the new place at once
 
 func _setup_input() -> void:
 	var map := {
@@ -710,7 +713,11 @@ func _build_world() -> void:
 	scene_light = SceneLight.new(); scene_light.name = "scene_light"; add_child(scene_light)
 	scene_light.sun_moved.connect(_turn_sun_shadows)
 	scene_light.coat_sun_changed.connect(func() -> void: if car_mesh != null: car_mesh.apply_sky())
+	scene_light.coat_sun_changed.connect(func() -> void: modern_ocean.set_sky(_sky_pic(), scene_light))   # the sea's sun
 	scene_light.build(e); sun = scene_light.sun     # light part of the environment, the sun and the coat's sun
+	post = PostFx.new(); post.name = "post_fx"; add_child(post); post.scene_light = scene_light
+	post.build(e); post.add_viewport(get_viewport())    # MSAA / SMAA of the main view (the mirror: _build_cockpit)
+	track_mat.refl = post.road_refl                     # the road reflections follow "Road gloss" (track_material.gd)
 	track_lights = TrackLights.new(); track_lights.name = "track_lights"; add_child(track_lights)
 	car_lights = CarLights.new(); car_lights.name = "car_lights"; add_child(car_lights)    # not under `body` (hidden from the seat)
 	scene_light.car_lights = car_lights
@@ -743,6 +750,7 @@ func _build_world() -> void:
 
 	cam = Camera3D.new(); cam.fov = OLD_CAM_FOV; cam.far = 3000; add_child(cam)
 	cam.cull_mask &= ~Cockpit.PROBE_LAYERS        # the cockpit light probe is seen by its own camera only
+	post.attach_camera(cam)                        # Reloaded: speed blur and motion blur (post_fx.gd, speed_blur.gd)
 	# the listener of every car's 3D sounds (car_sound.gd), placed per drawn frame in _place_listener; its velocity
 	# for their Doppler shift, per drawn frame as it moves
 	listener = AudioListener3D.new(); listener.name = "listener"
@@ -925,9 +933,10 @@ func _load_track(i: int) -> void:
 			model.rotation.y = PI / 2.0
 			_apply_variant(model, road.track_name)     # first: alpha and emission follow the variant's textures
 			_fix_alpha_materials(model)
-			track_mat.apply_to(model, road.track_name, variant)
+			track_mat.apply_to(model, road.track_name, variant, road)
 			track_root.add_child(model)
 			_collect_props(model)
+			modern_ocean.apply(model, road.track_name, variant, track_root)   # the sea (off or no sea: nothing)
 			fx.load_track(road)                 # dust colour, the drawn terrain (TrackSurfaces: height, snow)
 			track_overlaps.load_track(model, road, "%s/%s/%s_overlaps.json" % [TRACK_DIR, road.track_name, road.track_name])
 			var anim := "%s/%s_anim.json" % [vdir, road.track_name]
@@ -945,6 +954,8 @@ func _load_track(i: int) -> void:
 	has_horizon = has_horizon or (road != null and _set_horizon(std_horizon))
 	if not has_horizon:      # test ground, or a track without a horizon picture: the procedural sky
 		env.sky = sky_flat
+		CarMesh.sky_top = Color(0.30, 0.45, 0.80); CarMesh.sky_horizon = Color(0.70, 0.75, 0.80); CarMesh.sky_material = null
+	scene_light.coat_sun_changed.emit()    # the coat's sky colours (CarMesh.sky_top / sky_horizon) on every car
 	race_end.reset(car)
 	car.set_track(road)
 	_player_grid()                    # a single race: the player's slot of the staggered grid
@@ -952,6 +963,7 @@ func _load_track(i: int) -> void:
 	race_start.reset(car)
 	track_lights.load_track(road, variant)
 	scene_light.apply()
+	post.apply()                      # the track's colour grade; the eye adaptation snaps to the new place
 	cam_heading = car.heading; cam_seg = car.segment; body_up = Vector3.UP
 	game_hud.reset()
 
@@ -1175,10 +1187,18 @@ func _set_horizon(base: String, std_base: String = "") -> bool:
 	m.set_shader_parameter("horizon_row", row)
 	m.set_shader_parameter("height", h)
 	horizon_row_scale = row_scale
+	# the chase view's rows per tan: the scene suns sit on the painted sun there (PostFx.sun_view_dir)
+	m.set_meta("rows_per_tan_ref", HORIZON_GAME_WIDTH / 2.0 / tan(deg_to_rad(HORIZON_GAME_FOV_DEG / 2.0)) / row_scale)
 	scene_light.haze_auto_color = SceneLight.horizon_haze_color(img, row)
+	CarMesh.sky_top = Color(top.r, top.g, top.b); CarMesh.sky_horizon = scene_light.haze_auto_color   # the coat's sky
+	CarMesh.sky_material = m
 	horizon_fov = -1.0; _set_horizon_scale(HORIZON_GAME_FOV_DEG)
 	env.sky = sky_horizon
 	return true
+
+## The horizon picture's sky material while it is the environment's sky, else null (ModernOcean.set_sky).
+func _sky_pic() -> ShaderMaterial:
+	return sky_horizon.sky_material as ShaderMaterial if sky_horizon != null and env != null and env.sky == sky_horizon else null
 
 ## Whether the horizon `key` ("<T>" or "<T>/<V>") is drawn mirrored: mode "on" / "off" force it, "auto" = the JSON's
 ## flag `json_mirror` or HORIZON_MIRROR.
@@ -1210,6 +1230,7 @@ func _set_horizon_scale(fov: float) -> void:
 	# rows of the fade: from the picture's top edge (elevation atan(row / rows_per_tan)) down by the fade angle
 	var top_el := atan(row / rpt)
 	m.set_shader_parameter("top_fade_rows", clampf(row - tan(top_el - deg_to_rad(HORIZON_TOP_FADE_DEG)) * rpt, 0.0, h))
+	modern_ocean.set_sky(_sky_pic(), scene_light)     # the sea's far fade maps the picture the same way
 
 ## The track model: the imported scene if the editor has imported it, else read at run time.
 func _load_glb(path: String) -> Node3D:
@@ -1319,6 +1340,10 @@ func _fix_alpha_materials(root: Node) -> PackedStringArray:
 				continue
 			bm.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA_SCISSOR
 			bm.alpha_scissor_threshold = 0.5
+			# Reloaded: alpha to coverage on the cut (smooth sprite edges under MSAA). The edge is ADDED to the scissor
+			# threshold by Godot, so 0 keeps the cut at 0.5 (the default 0.3 made it 0.8: near trees half transparent).
+			bm.alpha_antialiasing_mode = BaseMaterial3D.ALPHA_ANTIALIASING_ALPHA_TO_COVERAGE_AND_TO_ONE
+			bm.alpha_antialiasing_edge = PostFx.ALPHA_EDGE
 			bm.cull_mode = BaseMaterial3D.CULL_DISABLED
 			switched.append(bm.resource_name)
 	return switched
@@ -1369,6 +1394,7 @@ func _build_cockpit() -> void:
 	mirror_cam.fov = MIRROR_FOV_DEG; mirror_cam.far = 3000; mirror_vp.add_child(mirror_cam)
 	mirror_cam.cull_mask &= ~Cockpit.PROBE_LAYERS
 	cockpit.mirror_texture = mirror_vp.get_texture()
+	post.add_viewport(mirror_vp)                    # the mirror gets the same anti-aliasing
 
 func _build_ui() -> void:
 	_build_cockpit()
@@ -1518,6 +1544,14 @@ func _build_ui() -> void:
 	lhb.button_pressed = beam_on
 	lhb.toggled.connect(set_beam)
 	sec_scene.add_child(lhb)
+	# Reloaded: the painted sea of CL1 / CL3 as water to the horizon (ModernOcean); --nosea / --sea; reloads the track
+	var sea := CheckBox.new(); sea.text = "Sea (water to the horizon, CL1 / CL3)"; sea.focus_mode = Control.FOCUS_NONE
+	sea.button_pressed = modern_ocean.enabled
+	sea.tooltip_text = "The sea painted into the coast's outermost terrain strip becomes water (waves, sky reflection,\nfoam at the rocks) and goes on to the horizon. Reloads the track."
+	sea.toggled.connect(func(on: bool) -> void:
+		modern_ocean.enabled = on
+		run_load(_track_job.bind(track_select.selected)))
+	sec_scene.add_child(sea)
 
 	var mode := CheckBox.new(); mode.text = "Rally mode (cheat, flag [0x4dd2c])"
 	mode.focus_mode = Control.FOCUS_NONE
@@ -1607,13 +1641,17 @@ func _build_ui() -> void:
 	scene_light.add_ambient_control(sec_light)
 	scene_light.add_brightness_control(sec_light)
 	scene_light.add_shadow_contrast_control(sec_light)
+	post.add_exposure_control(sec_light)
 	TrackLights.add_controls(sec_lamps)
 	CarLights.add_controls(sec_lamps)
 	Cockpit.add_controls(sec_lamps)
 	track_mat.add_glow_control(sec_lamps)
 	scene_light.add_post_controls(sec_lamps)
+	post.add_look_controls(sec_lamps)
+	post.add_post_controls(sec_lamps)
 	_add_horizon_mirror_control(sec_scene)
 	_add_render_scale_control(sec_scene)
+	post.add_aa_controls(sec_scene)
 	_add_car_look_controls(sec_look)
 	var keys := Label.new(); keys.text = "F1 = this panel · F2 = physics panel · F3 = debug overlay · F8 = HUD"
 	keys.add_theme_font_size_override("font_size", 12); keys.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
@@ -1934,7 +1972,10 @@ func _add_render_scale_control(box: VBoxContainer) -> void:
 
 ## Game panel: "Car materials" (CarMesh.materials_on; --nocarmat), "Reflect scenery" (CarMesh.scenery, default on; --noscenery)
 ## and the reflection strength slider 0 ... 2 (--reflect=<k>); the paint's clear coat "Coat" 0 ... 1 (--coat=<k>) and
-## base roughness "Paint roughness" 0 ... 1 (--roughness=<k>); --matview shows the material classes.
+## base roughness "Paint roughness" 0 ... 1 (--roughness=<k>); "Coat reflection" 0 ... 3 (--coatsky=<k>), "Sky in coat"
+## 0 ... 3 (--skyboost=<k>), "Coat limit" 0 ... 1 (--coatknee=<k>), "Sun glint"
+## 0 ... 3 (--sunglint=<k>), "Metallic flakes" 0 ... 1 (--flakes=<k>) and "Lamp reflections" 0 ... 1
+## (--lampreflect=<k>, on its own, not × "Reflections"); --matview shows the material classes.
 func _add_car_look_controls(box: VBoxContainer) -> void:
 	var args := OS.get_cmdline_user_args()
 	CarMesh.materials_on = not "--nocarmat" in args
@@ -1944,6 +1985,12 @@ func _add_car_look_controls(box: VBoxContainer) -> void:
 		if a.begins_with("--reflect="): CarMesh.reflect_strength = clampf(float(a.substr(10)), 0.0, 2.0)
 		if a.begins_with("--coat="): CarMesh.coat_strength = clampf(float(a.substr(7)), 0.0, 1.0)
 		if a.begins_with("--roughness="): CarMesh.paint_roughness = clampf(float(a.substr(12)), 0.0, 1.0)
+		if a.begins_with("--coatsky="): CarMesh.coat_sky_gain = clampf(float(a.substr(10)), 0.0, 3.0)
+		if a.begins_with("--skyboost="): CarMesh.sky_boost = clampf(float(a.substr(11)), 0.0, 3.0)
+		if a.begins_with("--coatknee="): CarMesh.coat_knee = clampf(float(a.substr(11)), 0.0, 1.0)
+		if a.begins_with("--sunglint="): CarMesh.sun_glint = clampf(float(a.substr(11)), 0.0, 3.0)
+		if a.begins_with("--flakes="): CarMesh.flakes = clampf(float(a.substr(9)), 0.0, 1.0)
+		if a.begins_with("--lampreflect="): CarMesh.lamp_reflect = clampf(float(a.substr(14)), 0.0, 1.0)
 	var refresh := func() -> void:
 		if car_mesh != null: car_mesh.apply_look()
 	var mat := CheckBox.new(); mat.text = "Car materials"; mat.button_pressed = CarMesh.materials_on
@@ -1965,11 +2012,28 @@ func _add_car_look_controls(box: VBoxContainer) -> void:
 	_look_slider(box, "Paint roughness", CarMesh.paint_roughness,
 			"Roughness of the paint under the clear coat (%.2f = default)" % CarMesh.MAT_PARAMS.paint[0],
 			func(v: float) -> void: CarMesh.paint_roughness = v; refresh.call())
+	_look_slider(box, "Coat reflection", CarMesh.coat_sky_gain,
+			"Scenery and sky in the clear coat: × its Fresnel F0 0.04 (1 = physical, %.2f = default).\nIn tunnels and dark scenes capped at %.3f (lamps)" % [CarMesh.COAT_SKY_GAIN, CarMesh.COAT_LAMP_GAIN],
+			func(v: float) -> void: CarMesh.coat_sky_gain = v; refresh.call(), 3.0)
+	_look_slider(box, "Sky in coat", CarMesh.sky_boost,
+			"Extra sky above the horizon line in the clear coat (%.2f = default, 0 = off).\nOff in tunnels and dark scenes" % CarMesh.SKY_BOOST,
+			func(v: float) -> void: CarMesh.sky_boost = v; refresh.call(), 3.0)
+	_look_slider(box, "Coat limit", CarMesh.coat_knee,
+			"Soft limit on bright sky and scenery in the clear coat (%.2f = default, 0 = off).\nDark scenes and the sun glint are not limited" % CarMesh.COAT_KNEE,
+			func(v: float) -> void: CarMesh.coat_knee = v; refresh.call())
+	_look_slider(box, "Sun glint", CarMesh.sun_glint, "The sun's highlight in the clear coat (1 = default)",
+			func(v: float) -> void: CarMesh.sun_glint = v; refresh.call(), 3.0)
+	_look_slider(box, "Metallic flakes", CarMesh.flakes,
+			"Metallic flakes in the paint: a coloured sheen around the sun glint (%.2f = default, 0 = off)" % CarMesh.FLAKES_DEFAULT,
+			func(v: float) -> void: CarMesh.flakes = v; refresh.call())
+	_look_slider(box, "Lamp reflections", CarMesh.lamp_reflect,
+			"Track lamps reflected by the car (%.2f = default); not × Reflections" % CarMesh.LAMP_REFLECT,
+			func(v: float) -> void: CarMesh.lamp_reflect = v; refresh.call())
 
-## A labelled 0 ... 1 slider row of the car look controls; `apply` gets the value.
-func _look_slider(box: VBoxContainer, text: String, value: float, tip: String, apply: Callable) -> void:
+## A labelled 0 ... `top` slider row of the car look controls; `apply` gets the value.
+func _look_slider(box: VBoxContainer, text: String, value: float, tip: String, apply: Callable, top := 1.0) -> void:
 	var lb := Label.new(); lb.add_theme_font_size_override("font_size", 13)
-	var sl := HSlider.new(); sl.min_value = 0.0; sl.max_value = 1.0; sl.step = 0.01; sl.value = value
+	var sl := HSlider.new(); sl.min_value = 0.0; sl.max_value = top; sl.step = 0.01; sl.value = value
 	sl.focus_mode = Control.FOCUS_NONE; sl.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	sl.size_flags_vertical = Control.SIZE_SHRINK_CENTER; sl.tooltip_text = tip
 	var set_v := func(v: float) -> void:
@@ -2129,6 +2193,7 @@ var rumble_shift := -1.0      # _rumble_tick: the shift sound since the last fra
 var rumble_gate := false      # _rumble_tick: a gear change began since the last frame (shift stage 1)
 var look_back_on := true     # Reloaded: B looks back (LOOK_BACK_TIME); panel checkbox, --nolookback = off
 var look_back_t := 0.0       # chase views' turn, 0 = forward ... 1 = backwards (linear; eased in _update_camera)
+var cam_view_key := Vector2i(-1, 0)   # the drawn view (mode, bumper camera) of the last frame: a change cuts the motion blur
 var look_back_hold := false  # --lookback: look back as if B were held (screenshots)
 var hud_scale_slider: HSlider   # game panel: GameHud.element_scale (--hudscale=<0.4..1>)
 var steer_pad := false       # steering with the gamepad's left stick (direct analog input, CarModel.steer_analog)
@@ -2309,6 +2374,7 @@ func _reset(player_only := false) -> void:
 	if not player_only: set_paused(false)   # a new race (the race start, a new track, the race simulation switched)
 	race_end.reset(car); car.reset(); _player_grid(); skids.end(SKID_KEY); cam_heading = car.heading; cam_seg = car.segment; cam_shake = 0.0   # 0x2f23e
 	crash_cam.reset(car, mini(cam_mode, CAM_COCKPIT_FALLBACK))   # 0x635c8: timer 0
+	post.camera_cut()                 # the camera jumps with the car: no motion blur over it
 	if car_mesh != null: car_mesh.reset_suspension()
 	if not player_only:
 		game_hud.reset()
@@ -2375,6 +2441,11 @@ func _process(dt: float) -> void:
 	_animate_props()
 	_update_camera(fdt, rh)
 	if trail_cam > 0.0 and not paused: _trail_camera(dt)
+	# Reloaded: the speed blur (post_fx.gd): the car's speed, off while looking back and in the crash's road camera,
+	# the own car (when drawn) kept sharp by its distance from the camera
+	post.set_speed_blur_view(car.vel.length() * 3.6,
+			0.0 if cam_view_key.y == 1 or look_back_t > 0.0 or cam_view_key.x == CrashCamera.ROAD else 1.0,
+			cam.global_position.distance_to(body.global_position) if body.visible else 0.0)
 	_place_listener(fdt)
 	track_overlaps.update(cam_seg)                        # after the camera: main view, mirror, look back
 	scene_light.sun_softness()                              # after the camera (SceneLight.SUN_SOFT_REF_M)
@@ -2503,6 +2574,7 @@ func _update_camera(dt: float, rh: float) -> void:
 	listen_at_cam = false
 	if race_start.intro:
 		look_back_t = 0.0
+		cam_view_key = Vector2i(-1, 0)
 		_start_camera(); return
 	# the drawn mode: the game's current mode (+0) of the selected view, incl. 13 (crash), 10 / 11 (into the seat)
 	crash_cam.has_cockpit = cockpit.loaded()
@@ -2516,6 +2588,10 @@ func _update_camera(dt: float, rh: float) -> void:
 	if seat and not crash_cam.classic: chase = true
 	var back := look_back_on and (Input.is_action_pressed("look_back") and not paused or look_back_hold)
 	var bumper := back and inside
+	# Reloaded: a view change (also into / out of the bumper camera, the end of the start camera) is a cut for the
+	# motion blur, so the jump between the two cameras does not smear (post_fx.gd camera_cut)
+	if Vector2i(mode, int(bumper)) != cam_view_key:
+		cam_view_key = Vector2i(mode, int(bumper)); post.camera_cut()
 	look_back_t = move_toward(look_back_t, 1.0 if back and chase else 0.0, dt / LOOK_BACK_TIME)
 	var look := PI * smoothstep(0.0, 1.0, look_back_t)
 	body.visible = not inside
@@ -2747,15 +2823,18 @@ func _update_mirror() -> void:
 ## "Tunnels" notes in scene_light.gd); the tunnel lights (track_lights.gd) follow the camera. The darkness works
 ## relative to the track's value set by SceneLight.apply (LIGHT_SCENE × "Ambient" × "Brightness", shadow contrast).
 func _tunnel_light(dt: float) -> void:
-	var t := 0.0; var seg := 0; var dark := 0.0
+	var t := 0.0; var seg := 0; var dark := 0.0; var lum := 1.0
 	if road != null:
 		var p := Vector2(cam.position.x, cam.position.z)
 		seg = road.track_segment(car.segment, p)
 		t = TrackModes.tunnel_amount(road, seg, p)
 		dark = TrackModes.tunnel_dark(road, seg, p)
+		lum = PostFx.scene_luminance(road, seg, p)
 		# Reloaded: the haze of LIGHT_SCENE "fog_zones" follows the camera's place along the road (SceneLight.set_fog_pos)
 		scene_light.set_fog_pos(road.along_f(seg, p), road.count, road.closed)
+		modern_ocean.set_fog(scene_light)        # the sea's own haze (modern_ocean.gd)
 	scene_light.set_tunnel_dark(dark)
+	post.update_exposure(dt, lum)    # Reloaded: the eye adaptation at tunnel portals (post_fx.gd)
 	# lights of animated sprites (TR4's fire barrels) follow the frame the sprite shows (_animate_props)
 	track_lights.race_clock = race_start.clock; track_lights.anim_on = animated_props
 	track_lights.update(cam, seg, t, dt)

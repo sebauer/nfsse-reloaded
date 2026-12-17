@@ -11,7 +11,8 @@ This section and the light sections below keep the research and the reasoning.
 The game draws its textures unlit. NFSSE Reloaded keeps a sun with shadows, balanced so that a lit, level
 surface shows about the texture's own colour (sun 0.8 at 50° elevation + neutral white ambient 0.4), with a
 linear tonemapper at exposure 1: no filmic or AgX desaturation, and the horizon picture passes through
-unchanged like the track. Shadows keep the ambient part (40 %). The sun's shadow uses small biases (0.02 m,
+unchanged like the track (since 2026-12-16 the Look "Classic"; the default "Modern" puts an AgX film curve, a base
+grade and a vignette on top, calibrated so a lit level surface keeps its brightness: LIGHTING.md 1.11.7). Shadows keep the ambient part (40 %). The sun's shadow uses small biases (0.02 m,
 normal bias 0.5) with sharp near splits, so the car's shadow meets the tyres (Godot's defaults 0.1 / 2.0 over
 100 m left a visible gap). Values at the top of `scene_light.gd`.
 
@@ -68,7 +69,8 @@ s = sin(sun elevation) (at least 0.05), the brightness of a level sunlit surface
 For c < 0 the light moves from the sun to the ambient: at c = -1 the ambient is 80 % of the way to L and the
 shadows are weak; e' stays >= 0 and a' <= L. c = 0 with brightness 1 is bit-exact the look above.
 Default scene at 50° (s = 0.766), c = 1: ambient 0.08, sun 1.218 (L 1.013 unchanged); TR4 at c = 1: 0.048 / 1.051;
-default scene at c = -1: 0.890 / 0.160; TR3 with brightness 0.6 and c = -0.5: 0.327 / 0.288 (L 0.548).
+default scene at c = -1: 0.890 / 0.160; TR3 with brightness 0.6 and c = -0.5: 0.327 / 0.288 (L 0.548; TR3's sun factor 1.0 at 50°
+of before 2026-12-16, LIGHTING.md 1.1.2).
 A large sun angle (soft shadows) helps the misty look further.
 The values go to the environment, the mirror's tunnel environment and the coat's sun glint (`car_sun`, sun colour ×
 energy), so the car's lit shaders and the "Reflect scenery" probe follow. Side effects: faces turned away from the sun
@@ -637,7 +639,7 @@ them (thin lines of light along the car's sides on TR4).
 
 Reloaded only, both on by default; every knob and the per-track values: [LIGHTING.md](LIGHTING.md) "Bloom" / "Haze".
 
-- Bloom = Godot's Environment glow before the linear tonemapper (`scene_light.gd` `GLOW_*`, `apply_post`). Threshold 1.3
+- Bloom = Godot's Environment glow before the tonemapper (`scene_light.gd` `GLOW_*`, `apply_post`). Threshold 1.3
   (scale 2): the sky picture is unlit (≤ 1), a level sunlit surface is L ≈ 1 and a steep sun-facing face ≈ 1.2, so day
   scenes do not bloom; only the HDR emissive lights (strength 1.5 ... 6) and the car's sun glint do. Additive blend,
   levels 2 ... 6 (weights 0.3 / 1 / 0.8 / 0.6 / 0.3; until 2026-12-05 0.3 / 1 / 0.6 / 0.4 on 2 ... 5), intensity 0.8,
@@ -667,6 +669,129 @@ Reloaded only, both on by default; every knob and the per-track values: [LIGHTIN
   probes); whether Godot fogs the probe pass was not checked: the probe sees the scenery close to the car, where the
   haze is a few per cent at most (TR3: 4 % at 10 m), so the reflections look about the same either way.
 - Not done: volumetric fog (would show the lamp cones; costly), height fog, a sun-scatter tint. FPS not measured.
+
+### Sea
+
+Reloaded only, on by default (2026-12-16, `modern_ocean.gd`, class `ModernOcean`; panel "Sea" in "Scenery &
+rendering", reloads the track; `--nosea` / `--sea`). Knobs: [LIGHTING.md](LIGHTING.md) 2.9. Not part of the modern
+look: it was born there (branch `modern-assets`, b129eb8, driven by `--modern`, `modern/<T>.json` "ocean" and the
+HDRI sky) and was taken over on its own, same file and class, so a merge meets it in one place.
+
+- The game paints the sea into the coast's outermost terrain strip and the world ends at its edge. CL1: strip 9
+  (right) along the whole road, texture 8/C000 (blue water with painted waves, then dark shore rocks, sand towards
+  the road). CL3: strip 9 from chunk 200 (node 800) to the end, 8/C000, and strip 0 (left) at chunks 413-459 (nodes
+  1652-1839, the bay inside the lighthouse loop), 7/C000; both materials show the same picture (blue water, white
+  surf, rocks, sand). The variants T and R have the same strips with their own pictures (T: the sunset's sea).
+- That strip gets `WATER_SHADER` (variant SHORE): the sand and rocks stay the game's picture (the table's `shore` =
+  the v range where the water ends: CL1 0.47 ... 0.6, CL3 0.40 ... 0.52), the water part becomes water: three layers
+  of moving wave normals (a tiling noise made at run time, no asset), the sky mirrored with Fresnel (Godot's own
+  reflection of the environment, i.e. the horizon picture; dark and clear looking down, a mirror at flat angles),
+  turquoise shallows and a foam fringe along the rocks.
+- One level plane per side with the same shader lies at the strip's height and reaches 3.2 km beyond the strip on
+  every side, past the camera's far plane (3 km). From 1.1 to 2.7 km the water turns into the horizon picture's own
+  colour in that direction (mapped as the sky shader maps it, with its horizon fog): the painted horizon shows the
+  sea below its horizon line, so where the plane ends the painted sea goes on without a line.
+- No edge, no fighting: plane and strip are at the same height and the shader works in world space, so where they
+  overlap both give the same pixel. The plane is cut by a mask bitmap (20 m per texel): sea = what a flood fill
+  reaches from a point 150 m off the strip's outer edge, stopped by the strip's centre line and by its straight
+  continuation beyond both ends (direction from the point 40 m back). So the plane ends inside the strip's water part
+  and does not show under the road or through the open edges of the world. CL3: one mask and plane per side (strip
+  number); the outer coast's mask also counts the mainland east of the continuation at node 800 as sea, but the land
+  there lies far above the sea level (checked from nodes 300-760 with the haze off: no water shows).
+- The sun's glitter is emission, not Godot's light specular (`specular_disabled`): GGX of the water (F0 0.02, its
+  roughness) through the car's sun-highlight cap (`CarMesh.SUN_SPEC_GLSL`: the sun's brightness at most
+  `COAT_SUN_ENERGY_MAX`, the peak through `COAT_SUN_KNEE`) × `GLITTER`. With Godot's own specular the low-sun floor's
+  energy (CL3 T 7.1) would light a blown sun path. Not shadowed (emission).
+- Haze: the water computes the environment's exponential fog itself (`FOG` output, the density of
+  `SceneLight.apply_haze` every frame), but towards the horizon picture's colour in that direction (the painted sea at
+  the horizon; in the sea mist zones the picture carries the horizon fog, so there it goes towards the mist). With
+  the haze colour itself (the skyline's mean: CL3 beige #beab80) the open sea turned beige where the game shows its
+  painted blue sea, and the far water did not meet the picture (Godot's fog does not touch the sky).
+- The road reflections' roughness tag (0.99) is kept off the shore's blend (the water writes at most 0.97, the land
+  part 1.0).
+- Per track: CL3's painted sea is a brighter blue under a golden sky, so CL3 has bluer `deep` / `shallow` and
+  `reflect` 0.35 (× the sky's mirror picture: at the flat angles from the cliff road the golden sky's reflection
+  covered the blue). Variants: T has other water colours (`deep` / `shallow` per "<T>/<V>" entry: CL1 T rose, CL3 T
+  amber with the full reflection, taken from the painted sunset sea); R keeps the day's.
+- CL2 has no sea strip (its coast strips 6/B000, 6/C000 are cliff and sand; the sea is only in the horizon picture),
+  so it keeps its painted look. TR2's and TR7's blue textures are roofs and glass fronts (a scan of every terrain
+  texture for water blue).
+- Lake (AL2 / AL22 and their T / R variants, 2026-12-16; table entry `"kind": "lake"`): the mountain lake lies in
+  strip 0 (left) from chunk 160 to 278 (nodes 640-1112, 7/C000) and in strip 9 (right) at chunks 178-179 and 204-217
+  (nodes 712-871 around the bridge 724-811, 8/C000); the bridge chunks 180-203 have no lake strip. Both textures
+  show the same picture: blue water (v 0, the outer edge) to about v 0.52, a dark bank line, the green bank to v 1.
+  The strips lie level at y -30, painted bank included (the next strip, 7/B000, rises from there).
+  - The strips become water as on the coast (`shore` 0.51 ... 0.55 since 2026-12-17). The few faces that are not level (closing edges
+    at a strip's start, chunk 160 and 178, up to y 68) keep the game's picture (variant `LAKE`: a face whose normal is
+    not vertical counts as land).
+  - Beyond the strips the world ends; the first version (4922d72) stopped there, so from the road the lake was a
+    narrow strip and behind it the flat horizon picture, pale and hazy (its rows below the horizon line are the near
+    bank: forest and rocks, with a thin painted lake band at the very bottom). Now one level plane, 0.3 m under the
+    strips (`LAKE_DROP`: they hide it where they lie, nothing fights), continues the water to the horizon, 3.2 km
+    beyond the lake strips as for the sea: from the road before the bridge (node 690) the whole bay left of the road
+    up to the bend's far shore and on to the horizon, and right of the bridge the open water between the bridge and
+    the forest; the bridge stands in water on both sides.
+  - The mask (`_build_lake_mask`, 20 m texels) is not the coast's flood fill: the strip has a gap (the bridge) and
+    its ends turn away from the lake, so straight continuations cut the bay wrongly. It is built from two distance
+    fields (each texel keeps the nearest seed its neighbours pass on, Euclidean): water seeds = the outer half of
+    every lake strip and the terrain of the bridge chunks; land seeds = the outer edge of the outermost strips (0
+    and 9, not lake) of the whole track wherever that edge lies no higher than its road + 3 m (`LAKE_SEE`): only
+    there could the void beyond be seen from the road. A higher edge hides what lies beyond it, so the water goes on
+    behind it (the forest bank right of the road before the bridge, the hillside outside the bend after it). Full
+    water where the lake is the nearer edge, fading out until the land edge is 1.6 times nearer (`LAKE_SHARE`, a
+    ratio: sharp near the track, soft far out), and within 2.6 km of the lake (`LAKE_RANGE`), fading out over 500 m
+    (`LAKE_EDGE`). The plane blends into the horizon picture (what the sky shows behind it) with the mask's value,
+    so there is no cut line in the open. Road, bank and verges seed nothing: the plane lies under them, hidden (no
+    terrain of the lake section is below y -30.04). First version of the same day (a plain halfway split between
+    lake strips and all other outermost strips): the water ended at a straight line in the open, e.g. right of the
+    road at node 859 (the split towards the hillside after the bend). Since 2026-12-17 also water seeds: outer edges
+    of outermost strips within 60 chunks of the lake's section (`LAKE_NEAR`) that dip more than 2 m under the water
+    (`LAKE_DIP`): the valley left of the road at nodes 428-560 (strip 0, chunks 107-134, down to y -59) is the
+    lake's shore there; from the hill at node 424 the game showed the horizon picture's painted lake band below
+    the road (no terrain texture of AL2 other than 7/C000 and 8/C000 is painted water: scan of all of them), now
+    the plane fills the valley and runs on to the painted far side. The valley is its own lake (second plane and
+    mask): at -30 the main lake's plane drowned the valley's slopes (node 483); its level is the 5th percentile of
+    those outer edges' heights + 0.5 m (`LAKE_VALLEY_UP`; AL2 -58.3). The two lakes never meet in a step: each
+    fades out before the halfway line to the other's water (`LAKE_SPLIT` 0.6 ... 0.95 of the distance ratio); between
+    them (nodes 560-640) hills and forest hide the gap anyway. The start (chunks 0-4) and
+    the finish (565-577), also low, lie outside `LAKE_NEAR`. Leak checks: nodes 400, 520, 600, 900 and 1000
+    looking north, 1150 (the lake seen from afar, correct), 1180, 1300: no water where the picture belongs. The mask
+    costs some 0.4 s at the track's load (once per track and run).
+  - Reflection and far colour (`LAKE_FAR`, 2026-12-17): the lake does not use Godot's sky reflection (that
+    mirrored the horizon picture crisp and unhazed, while the direct view sees the far shore through the lake mist:
+    the lake read as a clean mirror). It computes its own: the view reflected off the wave normal looks up the
+    horizon picture's upper half (mirrored at its horizon line; below it the picture is the near bank, never
+    water), hazed towards the environment's fog colour as if it lay `haze_d` 1500 m beyond the water point (the far
+    shore), × Schlick Fresnel (F0 0.02: looking down the water's own colour, at a flat angle the reflection, broken
+    up by the waves) × `reflect`; the body colour (`deep` / `shallow`) takes the rest. Far out (the far fade) the
+    same with a flat normal, mixed over `deep` by `far_mirror` 0.75, so the plane meets the painted far shore at the
+    horizon line. The water's haze and the bank's go towards the environment's fog colour, as on the land around.
+  - The painted bank of the lake strips (AL2 nodes 808 / 844, 2026-12-17): it looked glossy, with blue streaks.
+    Causes: the strip's texture was sampled with the repeat sampler over the whole v range, so at the far mips the
+    painted water row (v 0) blended into the bank's yellow row (v 1); now sampled as TrackMaterial does (v held
+    inside the first and last texel row). And the shore range reached into the dark bank line (0.52 ... 0.62 plus
+    the edge noise): now 0.51 ... 0.55. The bank is the game's matte picture again (node 808: mean colour difference
+    to `--nosea` over the bank 35 -> 8 of 765, the rest is the haze colour).
+  - Values: green-blue `deep` (0.03, 0.11, 0.13) / `shallow` (0.06, 0.18, 0.17) (darker before 2026-12-17), calmer waves (`wave` 0.22
+    instead of 0.5), no foam, `reflect` 0.65 (0.8 before the plane: the larger surface read too pale), `far_mirror`
+    0.75; T darker (0.03, 0.05, 0.06) / (0.07, 0.10, 0.09); R keeps the day's. Glitter as for the sea. Under the lake
+    mist (fog zone 590-1100) the water's haze goes towards the mirrored picture's colour. The bridge's terrain overlaps (`AL2_overlaps.json`, two lake meshes
+    at chunks 255 / 263) are unchanged (`verify/terrain_textured.gd`).
+- Cost (1600 × 900, RX 9070 XT): CL1 node 180 looking at the sea, `--print-fps`: 2.49 ms (on) against 2.47 ms
+  (off); CL1 field start `--fxbench=145,265`: render GPU time the same within the noise (1.66 / 1.67 / 1.89 against
+  1.68 / 1.67 / 1.89 ms mean).
+- Known limits: no breaking waves and no depth (a level plane, the strip's foam is a fringe); the water does not show
+  the scenery mirrored (only the sky picture); the mirror and the car's probe draw it like the main view.
+
+### Anti-aliasing, ambient occlusion, eye adaptation, colour grade, speed blur, motion blur
+
+Reloaded only (post_fx.gd, 2026-12-15): MSAA 4x with alpha to coverage on the track's cut-out surfaces, subtle SSAO,
+an exposure curve driven by the depth into long tunnels (a short glare driving out, settled always at exposure 1, so
+the painted tunnels and sky keep their look; chosen over Godot's luminance-based auto exposure for that reason) and a
+per-track colour grade, a subtle speed blur (our own radial blur towards the view's centre, growing with the speed;
+speed_blur.gd) and a per-pixel motion blur (sphynx-owner's "Godot Motion Blur" addon, MIT, in addons/; off by
+default since the speed blur); both CompositorEffects on the main camera. Why each was built this way, what was tried and rejected (SMAA, SSIL, alpha to coverage on
+the props), the measured cost and every knob: [LIGHTING.md](LIGHTING.md) 1.11 and 2.8.
 
 ## Car model
 
@@ -816,19 +941,33 @@ sun shadows of the track and of the car itself, ambient, tunnel light) and gives
 - Per class (`MAT_PARAMS`): paint = a smooth base (roughness 0) whose reflection is the clear coat (strength 1;
   details below); glass = smooth, Fresnel reflection; trim and rubber = matt; chrome = metallic (reflection tinted
   by the texture); light = smooth plastic. Tyres: rubber matt, the rim's light grey texels a little metallic.
-- Clear coat (paint): not Godot's CLEARCOAT (it reflects only the sky cubemap, is replaced inside the "Reflect
-  scenery" probe by the probe's result, Godot 4.5 `scene_forward_clustered.glsl`, and cannot be made weaker than
-  1 × the LDR sky). The coat rides on the paint's own specular path, which Godot feeds with the probe (the scenery:
-  trees, signs, rock walls, tunnel walls, and the sky behind them) or, with "Reflect scenery" off, with the sky's
-  radiance cubemap. Godot's reflectance there is f0 + (f90 − f0) × the environment BRDF's Fresnel part with
-  f90 = clamp(50 f0); the shader sets f0 = `COAT_SKY_GAIN` (0.35) × coat × reflection strength / 50 (SPECULAR =
-  √(f0 / 0.16)), so the reflection goes from 0.7 % head-on to 35 % at grazing angles; its sharpness is the paint's
-  roughness ("Paint roughness", default 0). The base colour × (1 − that reflectance). Gain below 1 because the
-  scene is balanced so that a sunlit white surface is 1.0 and the LDR sky picture is just as bright; the real sky is
-  several times darker, and at 1 × the paint looked like chrome (orange / silver-grey on TR1 / TR6 / TR3,
-  2026-12-04). Plus a sun glint (emission): a gaussian lobe of `COAT_SUN_SIZE` (0.06 rad) around the sun's mirror
-  direction, peak `COAT_SUN_GLINT` (3) × the sun's colour and energy, Fresnel-weighted, faded out on faces turned
-  from the sun; not shadowed (emission has no shadow map), so under a tree or bridge it stays. With the probe off
+- Clear coat (paint; rebuilt 2026-12-16 after the model of modern racing games): base coat = the paint colour
+  (diffuse) with metallic flakes, on top a clear coat = a dielectric with Schlick Fresnel, F0 `COAT_F0` 0.04: 4 %
+  head-on, a near mirror at grazing angles, sharp ("Paint roughness", default 0). Not Godot's CLEARCOAT (it reflects
+  only the sky cubemap, is replaced inside the "Reflect scenery" probe by the probe's result, Godot 4.5
+  `scene_forward_clustered.glsl`, and has no strength of its own). The coat rides on the paint's own specular path,
+  which Godot feeds with the probe (the scenery: trees, signs, rock walls, tunnel walls, and the sky behind them)
+  or, with "Reflect scenery" off, with the sky's radiance cubemap. Godot's reflectance there is f0 + (f90 − f0) ×
+  the environment BRDF's Fresnel part with f90 = clamp(50 f0); the shader sets f0 = 0.04 × "Coat reflection" ×
+  coat × reflection strength (SPECULAR = √(f0 / 0.16)): at 1 exactly Schlick 0.04 ... 1; the default 1.25 (F0 0.05),
+  "Sky in coat" (the horizon picture added above the horizon line) and "Coat limit" (a soft knee on bright sky and
+  scenery) are art-directed, see docs/LIGHTING.md 1.4.
+  The base colour × (1 − that reflectance). Until 2026-12-16 the coat was damped (f0 0.007, f90 0.35, `COAT_SKY_GAIN` 0.35 / 50) because a
+  sunlit white surface and the LDR sky picture are both about 1.0; that strength (0.175 in the new units,
+  `COAT_LAMP_GAIN`) is kept where the probe may mirror lamps: in tunnels (by the tunnel amount) and in "dark"
+  scenes (TR3, TR4, TR7, every T variant), so the lamps in the paint do not get brighter (docs/LIGHTING.md 1.4).
+  Plus a sun glint (emission): the sun's image in the same coat, a gaussian lobe of `COAT_SUN_SIZE` (0.06 rad,
+  wider and dimmer with "Paint roughness") around the sun's mirror direction, radiance `COAT_SUN_RADIANCE` (25) ×
+  the coat's Schlick Fresnel at v·h capped at 0.25 × the sun's brightness capped at 1.5, through a soft knee (1.5
+  towards 4), in the sun's colour, × "Sun glint" (docs/LIGHTING.md 1.4; part D had 100, no caps: a blown blot at a
+  low sun); the other sun highlights on the car (glass, chrome, trim, lenses, tyres) are the same kind of capped,
+  knee'd emission instead of Godot's light specular (`specular_disabled`, `SUN_SPEC_GLSL`); faded out on faces turned from the sun; not shadowed (emission has no shadow map), so
+  under a tree or bridge it stays. Metallic flakes (`FLAKES_DEFAULT` 0.5): a wide sun lobe (`FLAKE_SIZE` 0.35 rad)
+  in the paint's colour under the coat; up close, where a `FLAKE_CELL` (4 mm) cell of the model covers more than
+  about a pixel, single flakes (random normal per cell, tilt `FLAKE_TILT`) sparkle. Probe resolution: Godot renders
+  a probe in `UPDATE_ALWAYS` only with a reflection atlas of 256 px (a larger atlas prints "ReflectionProbes set to
+  UPDATE_ALWAYS must have an atlas size of 256"), so the probe stays at Godot's default 256; the sharpness of the
+  reflection is limited by the model's smoothed normals more than by the probe. With the probe off
   the coat reflects the cubemap's colour below the horizon picture (its bottom colour, the sea on the coast
   tracks) at grazing angles on the lower sides; the probe shows the real ground.
 - Reflections: the horizon panorama is a sky shader, and Godot renders the sky into its radiance cubemap, so paint,
@@ -866,8 +1005,10 @@ sun shadows of the track and of the car itself, ambient, tunnel light) and gives
 - Game panel: "Car materials" (default on; off = the old unlit shaders, pixel-identical to before: checked with
   screenshots on CL1, AL1, CL3, both cars, chase near and far; again after the clear coat change on CL1), "Reflect
   scenery", "Reflections × k" slider (0 ... 2, scales specular, the clear coat, metallic and the sun glint),
-  "Coat" (0 ... 1, the paint's clear coat strength) and "Paint roughness" (0 ... 1, the sharpness of the paint's
-  reflection). Command line: `--nocarmat`, `--noscenery`, `--reflect=<k>`, `--coat=<k>`, `--roughness=<k>`, `--matview`
+  "Coat" (0 ... 1, the paint's clear coat strength), "Paint roughness" (0 ... 1, the sharpness of the paint's
+  reflection), "Coat reflection", "Sky in coat", "Coat limit", "Sun glint", "Metallic flakes" and "Lamp reflections" (docs/LIGHTING.md
+  table 2.4). Command line: `--nocarmat`, `--noscenery`, `--reflect=<k>`, `--coat=<k>`, `--roughness=<k>`, `--coatsky=<k>`, `--skyboost=<k>`,
+  `--coatknee=<k>`, `--sunglint=<k>`, `--flakes=<k>`, `--lampreflect=<k>`, `--matview`
   (the classes in flat colours: paint blue, glass cyan, trim orange, chrome white, rubber brown, light magenta).
 - Cost (M4 Pro, 1600×900, chase view, `--print-fps` = mean over frames 61 ... 900 of a `--shot` run, vsync off):
   car materials about +0.05 ... 0.1 ms (CL1 5.0 -> 5.1 ms, AL1 4.58 -> 4.63 ms), "Reflect scenery" about +0.5 ms
@@ -900,14 +1041,15 @@ lamps, fire barrels, neon, the foundry: all pool lights) reflects through one me
   GGX D with α = max(roughness², `LIGHT_MIN_ALPHA` 0.02) towards it × the normalisation (α / α')², α' = clamp(α +
   radius / (2 distance)); Smith-Schlick visibility; Schlick Fresnel on v·h; × N·L × the sphere's irradiance
   π r² / d²; capped per light at F × radiance (a reflection is never brighter than the lamp's mirror image). Summed,
-  × the reflection strength ("Reflections × k"), added as emission. The smooth coat shows each lamp as a small soft
+  × "Lamp reflections" (`LAMP_REFLECT` 0.8, on its own, not × "Reflections × k"; until 2026-12-16: × the
+  reflection strength, i.e. 1), added as emission. The smooth coat shows each lamp as a small soft
   disc (the α floor gives it a little glare), glass and chrome likewise, rough trim / rubber only a faint sheen.
 - Values (`TrackLights.CLASSES`): `tunnel_ceiling` size 0.6 m, radiance 8; `tunnel_wall` 0.5 / 8; `tunnel_wall_low`
   0.3 / 5; `tunnel_bulb` 0.6 / 10; `tunnel_truss` 1.2 / 10. A mirror (coat at grazing angles, chrome, glass at
   grazing angles) shows a lamp at radiance × F, the coat head-on 4 % of it (0.3 for a tunnel lamp). Outside tunnels
   the pool lights burn at `OUTSIDE_GAIN` 0.4, so a lamp's glint is 0.4 × as bright there: subtle head-on, clear at
   grazing angles. Tuning knobs: `size` and `radiance` per class, `LIGHT_MIN_ALPHA` (glare), `CarMesh.LIGHT_MAX`, the
-  "Reflections × k" and "Light strength" sliders.
+  "Lamp reflections" and "Light strength" sliders.
 - No light in the pool (outside the lamp stretches, `--nolights`): `lr_n` = 0 and the code does not run; the car's
   pixels are identical to before (TR1 segment 200 outside, TR7 segment 530 in the unlit tunnel, CY1 segment 1100
   with `--nocarmat`: 0 differing pixels on the car, only the HUD clock / FPS line differ). `--nocarmat`: the unlit

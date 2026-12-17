@@ -29,11 +29,13 @@ float port of the original car physics, and draws them with modern lighting, sha
 
 - **Improved track appearance:** actual trackside lighting effects (street lamps, tunnel lights, burning oil barrels, neon lights, etc.) matching ambient lighting, fog, etc. to push for a much more atmospheric vibe and ambiance.
 - **Fog and haze:** distance haze that blends the scenery into each track's horizon picture, changing along the track: on TR3 the forest and the village down in the valley lie in thick mist, the forest a little darker, with the street lamps glowing in bells of volumetric fog, while the view clears on the heights; on AL2 / AL22 a light mist lies over the mountain lake; a light sea mist hangs over CL1's promenade; on CL3 sea mist lies on the coast, and the lighthouse comes out of it, sweeping two rotating beams through the haze that flash as they pass the driver; inside the mist the painted horizon fades into it too.
+- **Modern image quality:** a film-like tone curve with richer colors and contrast, anti-aliased edges, soft contact shading under the cars and in corners, a short glare when driving out of a tunnel, a subtle color grade on some tracks, a subtle speed blur at high speed, faint reflections on the road, and a soft glare when looking into the sun.
+- **Sea to the horizon:** the coast tracks' painted sea is now moving water with foam and sky reflections that stretches to the horizon; the mountain lake on AL2 is real water too.
 - **Realistic shadows:** scenery around the track throws shadows, car shadows are realistically drawn based on all lighting sources.
 - **Car headlights:** cars now have actual headlights, which are always on on darker tracks or while driving in the evening or morning. Additionally, the headlights are light-sensing and turn on automatically when driving through tunnels. Oncoming headlights glare at you, even from cars far down the road, and in fog the beams become visible as soft shafts of light.
 - **Particle effects:** tire smoke, plus dust and small stones kicked up on gravel shoulders and a fine spray of snow crumbs on snow.
 - **Cockpit lighting effects:** the car dashboard is no longer statically lit but reacts to the environment light.
-- **Reflective car paint:** material maps for each car differentiate between paint, trim and windows with different reflective properties, to show authentic reflections and lighting effects on the cars.
+- **Reflective car paint:** material maps for each car differentiate between paint, trim and windows with different reflective properties, to show authentic reflections and lighting effects on the cars. The paint has metallic flakes under a clear coat that mirrors the surroundings and the sun.
 - **Car model details:** actual 3D tires that roll and steer, including a visual suspension (pitch, roll, heave
   and landing rebound).
 - **Modern skid marks:** continuous tire marks that follow the road over crests and dips, darker and wider the harder the tires slide, softly edged with a rubber texture. On gravel shoulders they leave lighter brown ruts, in the snow of AL3 pressed tracks; wheels rolling there leave fainter tracks too and carry dirt or slush a few meters back onto the road.
@@ -147,6 +149,10 @@ log headless (docs/AI_DRIVER.md "Drive log").
   Attribution-NonCommercial-ShareAlike 4.0 International (CC BY-NC-SA 4.0), see [LICENSE-assets](LICENSE-assets).
 - `fonts/CopperplateCC-Bold.otf` (the HUD's text; `fonts/CopperplateHud.ttf` is derived from it) is a third-party font under the SIL Open Font License 1.1, not under
   the project's licences: see [fonts/CopperplateCC-OFL.txt](fonts/CopperplateCC-OFL.txt).
+- `addons/godot-motion-blur/` (the motion blur, [Godot Motion Blur Addon](https://github.com/sphynx-owner/Godot-Motion-Blur-Addon)
+  v1.1.2) and `addons/easy-compositor/` (its base, [Easy Compositor Addon](https://github.com/sphynx-owner/Easy-Compositor-Addon)
+  v1.0.6) are third-party code by sphynx-owner under the MIT License, not under the project's licences: see the
+  LICENSE file in each folder.
 - `toolkit/` is a separate repository with its own licences (MIT for code, CC BY 4.0 for the docs).
 - Game data from Electronic Arts (car specs, tracks, textures, sounds, models, cockpits) is never included: bring
   your own game files and export them as described under "Setup". The exports (`cars/`, `tracks/`) are ignored by
