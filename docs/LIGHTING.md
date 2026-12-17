@@ -235,6 +235,9 @@ shader has its own `light()`: for the sun and every lamp except the car's headli
 `light_compute` with `diffuse_burley` (size A = 0; with SPECULAR 0 and METALLIC 0 Godot's GGX specular is exactly
 0, so there is none): the same pixels as before (CL1 by day, TR3 and TR4 with their lamps: max 1 LSB). The
 headlights (recognised by their `light_specular`, `CarLights.HEAD_SPECULAR`) get their own term, section 1.8. Since
+2026-12-17 the sun's term goes through the low-sun face cap (`SUN_FACE_CAP` 10, `SUN_FACE_KNEE` 0.5, section 1.5.1):
+a face gets at most about 10 × the sun of a level face, so a 2 ... 6° sun (whose energy is raised by 1 / sin(el))
+no longer burns sun-facing walls white; every sun above about 20° is unchanged. Since
 2026-12-16 the road strips themselves (not shoulders, walls, terrain) get the road variant with a weak gloss and a
 roughness tag for the road reflections, section 1.11.8; every other surface is unchanged. Textures listed in
 `lights/emissive_<T>.json` get the emissive variant (`TRACK_EMISSION`):
@@ -548,6 +551,28 @@ Checked (CL3 T seg 100, looking back from the sun, `--pan=180`, AgX): the cliff 
 brighter and the car's shadow runs long behind it, but nothing burns out flat (AgX rolls it off; the glint is the
 only white blot, tamed since, 1.4); looking into the sun the picture is unchanged. Sensible as it is; if faces look too hot, a
 scene `shadow_min` below 1 (e.g. 0.4 on CL3 T: sun ≈ 2.4) trades level-ground shadow for less glare on them.
+
+**Low-sun face cap (2026-12-17).** In the chase view (CL3 T seg 143, the cliff on the left) that glare did burn out:
+the sun-facing cliff went almost white (98 % of a patch clipped). Measured with the sun term × 0.1 (classic look, no
+exposure / grade / bloom, so nothing clips) against runs with the sun off and with Lambert instead of Burley: the sun
+part on the cliff is about 20 × its ambient part, ≈ 25 × what level ground gets (sun 7.12 × N·L ≈ 0.9 against 7.12 ×
+sin 2° = 0.25); Godot's Burley retro-reflection adds only 0 ... 16 % of it (8 % on the burnt patch), so it is not the
+cause, the 1 / sin(el) energy is. Fix in the track shader's `light()` (`TrackMaterial.SUN_FACE_CAP` 10,
+`SUN_FACE_KNEE` 0.5; skid marks share it): the sun's diffuse factor kd = Burley × N·L / π is held at about
+`SUN_FACE_CAP × sin(el) / π`, i.e. at most ≈ 10 × a level face, by a soft knee that starts at `SUN_FACE_KNEE` of it:
+
+    b = SUN_FACE_CAP × sin(el) / π,   a = SUN_FACE_KNEE × b
+    kd' = kd                                          (kd ≤ a)
+    kd' = a + (b - a) × (1 - exp(-(kd - a) / (b - a)))   (kd > a)
+
+sin(el) comes from the light direction in the shader (no uniform). 10 is the face / ground ratio of a 6° sun, i.e.
+the faces look as they did at CL3 T's 6° before 2026-12-16 while level ground, shadows and the sky stay the 2° look.
+The Burley factor (Burley × N·L) is at most 1.74, so every sun with `5 × sin(el)` ≥ 1.74, i.e. above about 20°, is
+bit-identical (CL1 seg 300 by day: no track pixel changed, only the animated sea and a HUD digit, which differ between
+two identical runs too); TR1 T / AL3 T (12 ... 13°) only at grazing views. CL3 T seg 143: burnt patch 0.94 -> 0.47
+linear luminance (98 % -> 3 % clipped), upper cliff 0.34 -> 0.11; CL2 T (4°) seg 100 looking back 0.33 -> 0.27.
+Only track surfaces (and skid marks): the roadside props and the cars keep their own materials. Higher cap = hotter
+sun-facing faces (1e6 = the old light).
 
 Limits (not bugs): at 6° a road banked or sloped more than 6° away from the sun gets no sun at all (N·L ≤ 0: CL3
 segment 1388 banks 7° away, N·L -0.016), so no cast shadow can show there; and at 6° every bump, tree and cliff casts a
@@ -1637,6 +1662,7 @@ game into the constants or data files.
 | Flatten strength | `SHADOW_FLATTEN_MAX` | 0.8 | 0 ... 1 | share of the way ambient -> L at c = -1 | - | constant | `verify/shadow_contrast.gd` |
 | Min sin | `SHADOW_CONTRAST_MIN_SIN` | 0.05 | > 0 | guard for a low sun | - | constant | - |
 | "Low-sun shadow" slider | `shadow_min`, `SHADOW_MIN_DEFAULT`, `SHADOW_MIN_MAX`, `shadow_floor`, `add_shadow_min_control` | 0.45 | 0 ... 0.8 (step 0.05; 0 = the old light) | the sun carries at least d of a level sunlit surface's L: ambient ≤ (1 - d) L, sun raised, L constant (1.5.1) | after brightness, before the shadow contrast; only acts where sun × sin(el) < d L (low suns, overcast); raises the sun energy (coat glint, sun-facing faces) | panel, `--shadowmin=<d>`; per scene × LIGHT_SCENE `shadow_min` (TR7 T 0: flat overcast) | label ("not needed" / the floored energies), `verify/shadow_contrast.gd` section 4 |
+| Low-sun face cap | track_material.gd `SUN_FACE_CAP`, `SUN_FACE_KNEE`, `sun_light_consts` (TRACK_SHADER `light()`, skid marks) | 10, 0.5 | cap > 1 / knee 0 ... 1 (1e6 = the old light) | the sun's diffuse on a track face at most ≈ cap × a level face's (soft knee from knee × cap); stops the 1 / sin(el) sun energy of a 2 ... 6° sun from burning sun-facing walls white (1.5.1) | identical for suns above ≈ 20° (Burley × N·L ≤ 1.74); props and cars not affected; the road gloss's knee follows the capped diffuse | constant | CL3 T `--seg=143` and CL2 T `--seg=100 --pan=180` screenshots |
 | Shadow bias | `SUN_SHADOW_BIAS`, `SUN_SHADOW_NORMAL_BIAS`, `SUN_BIAS_REF_ELEV` | 0.02 m, 0.5, 50° | small | car shadow meets the tyres vs. acne | bias raised below blur 0.5 and × max(1, cot(el) / cot(50°)) at a low sun (`sun_bias_for`, `sun_bias`; 1.5.1) | constant | `verify/shadow_contrast.gd` section 4, screenshots |
 | Shadow distance | `SUN_SHADOW_MAX_DISTANCE`, `_DIST_MIN/_MAX`, `set_shadow_distance`, `add_shadow_controls` | **500 m** (since 2026-12-05; 110 m before) | 80 ... 500 m (step 10) | how far sun shadows reach; splits / fade scale with it | `SUN_SHADOW_SPLITS` / `_SPLIT_EXP` / `_FADE_M` / `_REF_DISTANCE`; atlas 8192 in project.godot | panel "Shadow distance", `--shadowdist=<m>` | label |
 | Soft shadows | `SUN_SOFT_FILTER` / `SUN_HARD_FILTER`, `set_soft_shadows` | on (Soft High) | on / off | PCSS soft shadows; off = old hard values | - | panel checkbox, `--hardshadows` | - |
