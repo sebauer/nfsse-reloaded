@@ -1331,7 +1331,7 @@ scene), so grip, skid marks, dust and sound are the same either way; `verify/mod
 | `FADE` | `modern_props.gd` | 15 % of the distance, at least 8 m | length of the dissolve between two levels of a plant |
 | `--noleafa2c` | `ModernProps.leaf_a2c` | on | the models' leaves without alpha to coverage (measuring: 0.2 ms of 2.4 at the start, 5120 x 1440) |
 | built props | `modern/<T>.json` "props": `lamp` (`pole_u`, `arm_v`, `head`, `lens`, `banner`), `pole` (`u`, `top_v`, `board`), `parasol` (`foot`, `hub`, `radius`, `lean`, `colors`) | per sprite | uv positions in the sprite's picture the parts are built from |
-| `tint`, `near`, `lod`, `lod_from` | `modern/sets.json` "models" | jacaranda leaves 0.6 / 0.72 / 0.5, bush 0.8 / 0.9 / 0.7; near: tree 80, palm 120, bush 50, slope bush 55, rocks 60 m; coarser model from: tree 30, bush 20 m | rgb factor on a model's leaves; model within `near`, impostor card beyond; the coarser model's file and where it starts |
+| `tint`, `near`, `lod`, `lod_from` | `modern/sets.json` "models" | jacaranda leaves 0.42 / 0.5 / 0.35, bush 0.56 / 0.63 / 0.49 (all leaf tints × 0.7 on 2026-12-17 for more contrast); near: tree 80, palm 120, bush 50, slope bush 55, rocks 60 m; coarser model from: tree 30, bush 20 m | rgb factor on a model's leaves; model within `near`, impostor card beyond; the coarser model's file and where it starts |
 | `ALPHA_FAR`, `NEAR_DEFAULT`, `IMPOSTOR_K` | `modern_props.gd` | 0.2, 60 m, 1.05 | the card's alpha threshold at small mip levels; default near; picture size / model extent |
 | `SIGN_THICK`, `SIGN_POST_R`, `METAL` | | 6 mm, 3.5 cm, grey 0.62 | the sign plate, its post, the galvanised steel |
 | `POST_COLOR`, `POST_SIDES` | | grey 0.56, 10 | the sign posts and the boards' backs |
