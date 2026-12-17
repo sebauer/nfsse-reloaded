@@ -12,7 +12,9 @@ extends SceneTree
 # verges) and the smooth terrain normals (ModernSmooth: no vertex moves)
 # are there only with the look on, as added children (the props' own nodes and materials stay). The distant landscape
 # (ModernHorizon) too: off, nothing of it and the cameras' far plane at the game's 3000 m; on, its meshes are there and
-# none of its land stands above the water further into the sea mask than its beach reaches.
+# none of its land stands above the water further into the sea mask than its beach reaches, and behind a wall (an
+# outermost strip standing near vertical that is no painted tree wall: CL1's promenade fence) no landscape vertex
+# within WALL_R m of the wall's top (less than the next node) reaches above half the wall's height (the land starts at the wall's foot).
 # Prints PASS / FAIL; needs a track with a table in modern/ (CL1).
 var main: Node
 var f := 0
@@ -67,6 +69,65 @@ func _named(name: String) -> int:
 		for c in nd.get_children(): stack.append(c)
 		if str(nd.name).contains(name): n += 1
 	return n
+
+const WALL_R := 4.0
+
+## Walls of the loaded track: [top, rise] of every outermost-strip node standing near vertical (as
+## ModernHorizon.WALL_STEEP), painted tree walls (table "woods_behind") left out.
+func _walls(woods: Array) -> Array:
+	var out := []
+	var re := RegEx.create_from_string("^terrain_chunk_(\\d+)_(\\d)_")
+	var stack: Array[Node] = [main.get("track_root")]
+	while not stack.is_empty():
+		var nd: Node = stack.pop_back()
+		for c in nd.get_children(): stack.append(c)
+		var mi := nd as MeshInstance3D
+		if mi == null or mi.mesh == null: continue
+		var m := re.search(str(mi.name))
+		if m == null or not int(m.get_string(2)) in [0, 9]: continue
+		var mt := mi.mesh.surface_get_material(0)
+		if mt != null and mt.resource_name in woods: continue
+		var arr := mi.mesh.surface_get_arrays(0)
+		var v: PackedVector3Array = arr[Mesh.ARRAY_VERTEX]; var uv: PackedVector2Array = arr[Mesh.ARRAY_TEX_UV]
+		var o := {}; var inn := {}
+		for i in v.size():
+			var key := roundi(uv[i].x * 2.0)
+			if uv[i].y > 0.5: inn[key] = mi.global_transform * v[i]
+			else: o[key] = mi.global_transform * v[i]
+		for key: int in o:
+			if not inn.has(key): continue
+			var a: Vector3 = o[key]; var b: Vector3 = inn[key]
+			var rise := a.y - b.y
+			if rise > ModernHorizon.WALL_RISE and Vector2(a.x - b.x, a.z - b.z).length() < ModernHorizon.WALL_STEEP * rise: out.append([a, rise])
+	return out
+
+## How many of `walls` have a landscape vertex (of a drawn triangle) within WALL_R m (horizontally) of their top
+## that stands higher than half the wall's height.
+func _land_over_walls(walls: Array) -> int:
+	var cells := {}
+	for n in (main.get("modern_horizon") as ModernHorizon).nodes:
+		var mi := n as MeshInstance3D
+		if mi == null or mi.mesh == null: continue
+		var arr := mi.mesh.surface_get_arrays(0)
+		var vx: PackedVector3Array = arr[Mesh.ARRAY_VERTEX]
+		var used := {}                  # (the grids keep the vertices of their cut-away cells)
+		for i: int in arr[Mesh.ARRAY_INDEX]: used[i] = true
+		for i: int in used:
+			var p := vx[i]
+			var k := Vector2i(floori(p.x / WALL_R), floori(p.z / WALL_R))
+			if not cells.has(k): cells[k] = []
+			(cells[k] as Array).append(p)
+	var bad := 0
+	for w: Array in walls:
+		var top: Vector3 = w[0]; var lim: float = top.y - float(w[1]) * 0.5
+		var k0 := Vector2i(floori(top.x / WALL_R), floori(top.z / WALL_R))
+		var hit := false
+		for dz in range(-1, 2):
+			for dx in range(-1, 2):
+				for p: Vector3 in cells.get(k0 + Vector2i(dx, dz), []):
+					if p.y > lim and Vector2(p.x - top.x, p.z - top.z).length() < WALL_R: hit = true
+		if hit: bad += 1
+	return bad
 
 func _process(_d: float) -> bool:
 	f += 1
@@ -153,6 +214,11 @@ func _process(_d: float) -> bool:
 		print("  distant landscape ", mh.active, " (off: ", off.horizon, "): ", mh.nodes.size(), " nodes, ", mh.stats.get("near_cells", 0), " + ", mh.stats.get("far_cells", 0),
 			" cells, ", mh.stats.get("trees", 0), " trees, ", mh.stats.get("blocks", 0), " blocks; camera far ", (main.get("cam") as Camera3D).far,
 			"; of ", land, " land samples ", wet, " over the sea (furthest into the sea mask: %.0f m)" % deepest)
+		var walls := _walls((ModernMaterial.load_table(road.track_name).get("horizon", {}) as Dictionary).get("woods_behind", []))
+		var over := _land_over_walls(walls)
+		print("  walls (outer strips standing near vertical, no tree walls) ", walls.size(), ", land standing over half their height behind ", over,
+			" (land starts at a wall's foot at ", mh.stats.get("wall_nodes", []), " nodes)")
+		ok = ok and over == 0
 		ok = ok and mh.active and not bool(off.horizon) and mh.nodes.size() >= 3 and _named("modern_horizon") >= 1 and land > 1000 and wet == 0 \
 			and (main.get("cam") as Camera3D).far > 3000.0
 

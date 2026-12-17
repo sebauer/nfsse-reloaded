@@ -11,7 +11,8 @@
 ## adds to it, or stands alone where the picture shows no land at all (the coastal tracks: sea and sky all round).
 ##
 ## Three layers, all with the same shader in world space (so they cannot differ in colour where they overlap):
-##   - the skirt: a strip that starts at the very vertices of the track's outer terrain edge (no gap) and reaches
+##   - the skirt: a strip that starts at the very vertices of the track's outer terrain edge (no gap; at the foot of a
+##     wall such as a fence, not its top: _track_edges) and reaches
 ##     SKIRT m outwards along rays that stop where another part of the track's edge is nearer (inner bends), around
 ##     the open ends of the road too;
 ##   - the near grid (NEAR_CELL m) around the track, cut away within GRID_CLEAR m of the track's terrain and lying a
@@ -40,6 +41,10 @@ const HILLS := 110.0             # m: height of the rolling hills (table "hills"
 const SKIRT := 190.0             # m the skirt reaches from the track's edge
 const SKIRT_ROWS := [0.0, 0.06, 0.16, 0.34, 0.62, 1.0]   # its rows, fractions of a ray's length
 const SKIRT_MIN := 30.0          # m: no ray is shorter
+const WALL_STEEP := 0.2          # an outer strip rising more than WALL_RISE m with less than this m across per m up is a wall:
+const WALL_STEEP_RUN := 0.35     # ... up to this where it continues a wall (its leaning ends); CL1's cliffs: 0.25 at the steepest node, 1+ mostly
+const WALL_RISE := 1.0
+const WALL_STRIPS := 3           # strips per side walked inwards over walls to their foot
 const GRID_CLEAR := 25.0         # m around the track's terrain where the grids are cut away
 const SINK := 3.0                # m the near grid lies below the field under the skirt
 const SINK_FAR := 8.0            # m the far grid lies below it under the near grid
@@ -490,7 +495,7 @@ func _build(modern: ModernMaterial, ocean: ModernOcean, props: ModernProps, mode
 	return {"meshes": {"skirt": skirt, "near": g_near.mesh, "far": g_far.mesh}, "proxy": _proxy(road), "trees": trees.bufs, "tree_box": trees.box,
 		"city": city.buf, "city_box": city.box, "far_plane": _reach + lo.distance_to(hi) + 1000.0, "el": el, "samples": samples,
 		"stats": {"skirt_vertices": chain.pos.size() * SKIRT_ROWS.size(), "near_cells": g_near.cells, "far_cells": g_far.cells,
-			"trees": trees.count, "blocks": (city.buf as PackedFloat32Array).size() / 16, "sea_nodes": [_sea_l.count(1), _sea_r.count(1)],
+			"trees": trees.count, "blocks": (city.buf as PackedFloat32Array).size() / 16, "sea_nodes": [_sea_l.count(1), _sea_r.count(1)], "wall_nodes": _walls,
 			"into_sea": _into_sea, "silhouette": stats_sil, "sea_level": _sea,
 			"ms": {"edges": (t1 - t0) / 1000, "skirt": (t2 - t1) / 1000, "near": (t3 - t2) / 1000, "far": (t4 - t3) / 1000,
 				"trees_city": (Time.get_ticks_usec() - t4) / 1000}}}
@@ -584,6 +589,9 @@ func _track_edges(model: Node3D, road: TrackRoad, sea_mat: String, wood_mats: Ar
 	var l := PackedVector3Array(); l.resize(n); var r := PackedVector3Array(); r.resize(n)
 	var have_l := PackedByteArray(); have_l.resize(n); var have_r := PackedByteArray(); have_r.resize(n)
 	var caps := [[], []]
+	# per strip s and node i at [s * n + i]: the outer and inner vertex (packed arrays are values: one each)
+	var outer := PackedVector3Array(); outer.resize(10 * n); var inner := PackedVector3Array(); inner.resize(10 * n)
+	var have_out := PackedByteArray(); have_out.resize(10 * n); var have_in := PackedByteArray(); have_in.resize(10 * n)
 	var re := RegEx.create_from_string("^terrain_chunk_(\\d+)_(\\d)_")
 	var last_chunk := (n - 1) >> 2
 	var stack: Array[Node] = [model]
@@ -596,8 +604,9 @@ func _track_edges(model: Node3D, road: TrackRoad, sea_mat: String, wood_mats: Ar
 		if m == null: continue
 		var c := int(m.get_string(1)); var s := int(m.get_string(2))
 		var edge := s == 0 or s == 9
+		var walk := s < WALL_STRIPS or s > 9 - WALL_STRIPS     # (strips a wall's foot is looked for in)
 		var cap := not _closed and (c == 0 or c == last_chunk)
-		if not edge and not cap: continue
+		if not walk and not cap: continue
 		var mt := mi.mesh.surface_get_material(0)
 		if edge and sea_mat != "" and mt != null and mt.resource_name == sea_mat:
 			_has_sea = true
@@ -616,11 +625,52 @@ func _track_edges(model: Node3D, road: TrackRoad, sea_mat: String, wood_mats: Ar
 		for i in v.size():
 			var node := c * 4 + roundi((top - uv[i].x) * 2.0)
 			var p := g * v[i]
-			if cap and (node == 0 or node == n - 1): (caps[0 if node == 0 else 1] as Array).append(p)
-			if node < 0 or node >= n or uv[i].y > 0.5 or not edge: continue
+			if cap and (node == 0 or node == n - 1): (caps[0 if node == 0 else 1] as Array).append([p, s, uv[i].y <= 0.5])
+			if node < 0 or node >= n: continue
+			if walk:
+				if uv[i].y > 0.5: inner[s * n + node] = p; have_in[s * n + node] = 1
+				else: outer[s * n + node] = p; have_out[s * n + node] = 1
+			if uv[i].y > 0.5 or not edge: continue
 			if s == 0: l[node] = p; have_l[node] = 1
 			else: r[node] = p; have_r[node] = 1
 	if have_l.count(1) < n / 2 or have_r.count(1) < n / 2: return false
+	# walls: where the outermost strip stands (near) vertical (a fence, a railing, a building's front), the land
+	# starts at its foot, not at its top (a see-through fence would otherwise be filled with ground at its top's
+	# height, and buildings behind it hidden). Walked inwards over up to WALL_STRIPS strips. Not a painted tree
+	# wall (table "woods_behind": woods stand behind it, the trees rise over its top) and not a steep terrain slope
+	# (a cliff keeps its land on top).
+	var walked := [{}, {}]              # strips walked over at the open ends' nodes (their top edges leave the caps)
+	_walls = [0, 0]
+	for side in 2:
+		var order := range(WALL_STRIPS) if side == 0 else range(9, 9 - WALL_STRIPS, -1)
+		var wood := wl if side == 0 else wr
+		var flags := []
+		for s: int in order:
+			var raw := PackedFloat32Array(); raw.resize(n)
+			for i in n:
+				raw[i] = INF
+				if have_out[s * n + i] == 0 or have_in[s * n + i] == 0: continue
+				var a := outer[s * n + i]; var b := inner[s * n + i]
+				var rise := a.y - b.y
+				if rise > WALL_RISE: raw[i] = Vector2(a.x - b.x, a.z - b.z).length() / rise
+			var fl := PackedByteArray(); fl.resize(n)
+			for i in n:
+				if raw[i] < WALL_STEEP: fl[i] = 1
+				elif raw[i] < WALL_STEEP_RUN:    # a wall's ends lean a little: still the wall where it runs on
+					for k in range(-2, 3):
+						if k != 0 and raw[_wrap(i + k)] < WALL_STEEP: fl[i] = 1; break
+			flags.append(fl)
+		for i in n:
+			if wood[i] > 0.0: continue
+			var foot := Vector3.ZERO; var got := false
+			for k in order.size():
+				if (flags[k] as PackedByteArray)[i] == 0: break
+				foot = inner[int(order[k]) * n + i]; got = true
+				if i == 0 or i == n - 1: (walked[0 if i == 0 else 1] as Dictionary)[order[k]] = true
+			if not got: continue
+			_walls[side] += 1
+			if side == 0: l[i] = foot
+			else: r[i] = foot
 	for i in range(1, n):
 		if have_l[i] == 0: l[i] = l[i - 1]
 		if have_r[i] == 0: r[i] = r[i - 1]
@@ -657,7 +707,10 @@ func _track_edges(model: Node3D, road: TrackRoad, sea_mat: String, wood_mats: Ar
 	for k in 2:
 		var node := 0 if k == 0 else n - 1
 		var cs := []
-		for p: Vector3 in caps[k]: cs.append([(Vector2(p.x, p.z) - _pos[node]).dot(_left[node]), p.y - 1.0, p])
+		for it: Array in caps[k]:
+			if it[2] and (walked[k] as Dictionary).has(it[1]): continue     # a wall's top edge
+			var p: Vector3 = it[0]
+			cs.append([(Vector2(p.x, p.z) - _pos[node]).dot(_left[node]), p.y - 1.0, p])
 		cs.sort_custom(func(a: Array, b: Array) -> bool: return a[0] < b[0])
 		var out := []
 		for it: Array in cs:
@@ -667,6 +720,7 @@ func _track_edges(model: Node3D, road: TrackRoad, sea_mat: String, wood_mats: Ar
 
 var _edge_l := PackedVector3Array()
 var _edge_r := PackedVector3Array()
+var _walls := [0, 0]                     # nodes per side where the land starts at a wall's foot (_track_edges)
 
 ## The lower envelope of the edge heights `y`: the minimum over 4 nodes each way, smoothed over the same width (so it
 ## is never above the edge itself).

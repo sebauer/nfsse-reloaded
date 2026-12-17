@@ -1026,7 +1026,11 @@ What it does:
     along rays, round the open ends of the road too (their cross-sections, a fan of rays at each corner). A ray
     stops where another part of the track's edge is nearer than its own start (the centre of the circle through
     both, tangent to the edge), so in an inner bend the rays of both sides meet instead of crossing, and none
-    crosses the road. The *near grid* (`NEAR_CELL` 64 m, 2.3 km around the track) is cut away within `GRID_CLEAR`
+    crosses the road. Where the outermost strip is a wall (rising more than 1 m with less than 0.2 m across per m up,
+    0.35 where it continues a wall: CL1's promenade fence; walked inwards over up to 3 strips) the skirt and the
+    edge's height start at its foot, not its top: from its top the ground filled the see-through fence up to its
+    height and hid the hotels' lower floors. Painted tree walls ("woods_behind") and steep slopes (CL1's cliffs, 0.25
+    and more) keep their top. The *near grid* (`NEAR_CELL` 64 m, 2.3 km around the track) is cut away within `GRID_CLEAR`
     25 m of the track's terrain and lies `SINK` 3 m lower where the skirt covers it; the *far grid* (`FAR_CELL`
     192 m, out to the reach) is cut away under the near grid and lies 8 m lower along its rim. Nothing is
     coplanar; seen from the road every overlap is hidden (the lower layer continues under the upper one).
