@@ -732,16 +732,25 @@ HDRI sky) and was taken over on its own, same file and class, so a merge meets i
     up to the bend's far shore and on to the horizon, and right of the bridge the open water between the bridge and
     the forest; the bridge stands in water on both sides.
   - The mask (`_build_lake_mask`, 20 m texels) is not the coast's flood fill: the strip has a gap (the bridge) and
-    its ends turn away from the lake, so straight continuations cut the bay wrongly. Instead every texel takes the
-    kind of its nearest seed (a flood from all seeds at once, each texel keeping the nearest seed its neighbours pass
-    on, Euclidean distance): water = the outer half of every lake strip and the terrain of the bridge chunks; land =
-    the outermost strips (0 and 9) of the lake's section that are not lake (the forest right of the road before the
-    bridge, the hillside outside the bend after it) and all terrain of the rest of the track. Road, bank and verges
-    of the lake's section seed nothing: the plane lies under them, hidden (no terrain there is below y -30.04). So
-    the water reaches out as far as the lake strips are the nearest world edge and stops halfway towards any other
-    part of the track: it shows from the lake section (and as the lake seen from afar, e.g. from node 1150), not
-    inland, not north of the bend, not around node 500 (where terrain dips below y -30). Checked from nodes 400,
-    520, 600, 900 (looking north), 1150, 1180, 1300.
+    its ends turn away from the lake, so straight continuations cut the bay wrongly. It is built from two distance
+    fields (each texel keeps the nearest seed its neighbours pass on, Euclidean): water seeds = the outer half of
+    every lake strip and the terrain of the bridge chunks; land seeds = the outer edge of the outermost strips (0
+    and 9, not lake) of the whole track wherever that edge lies no higher than its road + 3 m (`LAKE_SEE`): only
+    there could the void beyond be seen from the road. A higher edge hides what lies beyond it, so the water goes on
+    behind it (the forest bank right of the road before the bridge, the hillside outside the bend after it). Full
+    water where the lake is the nearer edge, fading out until the land edge is 1.6 times nearer (`LAKE_SHARE`, a
+    ratio: sharp near the track, soft far out), and within 2.6 km of the lake (`LAKE_RANGE`), fading out over 500 m
+    (`LAKE_EDGE`). The plane blends into the horizon picture (what the sky shows behind it) with the mask's value,
+    so there is no cut line in the open. Road, bank and verges seed nothing: the plane lies under them, hidden (no
+    terrain of the lake section is below y -30.04). First version of the same day (a plain halfway split between
+    lake strips and all other outermost strips): the water ended at a straight line in the open, e.g. right of the
+    road at node 859 (the split towards the hillside after the bend). Leak checks: nodes 400, 520, 600, 900 and 1000
+    looking north, 1150 (the lake seen from afar, correct), 1180, 1300: no water where the picture belongs. The mask
+    costs some 0.4 s at the track's load (once per track and run).
+  - The lake's bank (AL2 node 844, looking down at the bend after the bridge): the dark, smeared band between road
+    and water is strip 1 (7/B000, the bank's rock face, rising only 9 m over some 100 m there, so its rock texture is
+    stretched flat) and strip 0's painted bank (green, yellow): the game's own matte picture, pixel for pixel the
+    same with the sea off (`--nosea`); not water shading.
   - Far colour (`LAKE_FAR`): the sea fades into the horizon picture in its own direction; for the lake that would be
     the painted near bank. The lake's far water and its haze instead take the picture mirrored at the horizon line
     (the far forest and the mountains upside down), mixed over `deep` by `far_mirror` 0.75: where the plane ends it
@@ -750,8 +759,7 @@ HDRI sky) and was taken over on its own, same file and class, so a merge meets i
   - Values: dark green-blue `deep` (0.02, 0.08, 0.10) / `shallow` (0.05, 0.16, 0.15), calmer waves (`wave` 0.22
     instead of 0.5), no foam, `reflect` 0.65 (0.8 before the plane: the larger surface read too pale), `far_mirror`
     0.75; T darker (0.03, 0.05, 0.06) / (0.07, 0.10, 0.09); R keeps the day's. Glitter as for the sea. Under the lake
-    mist (fog zone 590-1100) the water's haze goes towards the mirrored picture's colour. The mask costs some 0.25 s
-    at the track's load (once per track and run). The bridge's terrain overlaps (`AL2_overlaps.json`, two lake meshes
+    mist (fog zone 590-1100) the water's haze goes towards the mirrored picture's colour. The bridge's terrain overlaps (`AL2_overlaps.json`, two lake meshes
     at chunks 255 / 263) are unchanged (`verify/terrain_textured.gd`).
 - Cost (1600 × 900, RX 9070 XT): CL1 node 180 looking at the sea, `--print-fps`: 2.49 ms (on) against 2.47 ms
   (off); CL1 field start `--fxbench=145,265`: render GPU time the same within the noise (1.66 / 1.67 / 1.89 against
