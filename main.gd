@@ -123,6 +123,7 @@ var scene_light: SceneLight   # Reloaded: sun, ambient, bloom, haze per track an
 var sun: DirectionalLight3D  # = scene_light.sun
 var post: PostFx              # Reloaded: anti-aliasing, ambient occlusion, eye adaptation, colour grade (post_fx.gd)
 var track_mat := TrackMaterial.new()   # Reloaded: the track shader, emissive lights, far glow (track_material.gd)
+var modern_ocean := ModernOcean.new()  # Reloaded: the painted sea as water to the horizon (modern_ocean.gd, --nosea)
 var track_overlaps := TrackOverlaps.new()   # Reloaded: where far road parts overlap, only the camera's leg
 var track_lights: TrackLights  # Reloaded: lights at the lamps painted into the tunnels (track_lights.gd)
 var car_lights: CarLights      # Reloaded: the car's headlights, tail and brake lights (car_lights.gd)
@@ -712,6 +713,7 @@ func _build_world() -> void:
 	scene_light = SceneLight.new(); scene_light.name = "scene_light"; add_child(scene_light)
 	scene_light.sun_moved.connect(_turn_sun_shadows)
 	scene_light.coat_sun_changed.connect(func() -> void: if car_mesh != null: car_mesh.apply_sky())
+	scene_light.coat_sun_changed.connect(func() -> void: modern_ocean.set_sky(_sky_pic(), scene_light))   # the sea's sun
 	scene_light.build(e); sun = scene_light.sun     # light part of the environment, the sun and the coat's sun
 	post = PostFx.new(); post.name = "post_fx"; add_child(post); post.scene_light = scene_light
 	post.build(e); post.add_viewport(get_viewport())    # MSAA / SMAA of the main view (the mirror: _build_cockpit)
@@ -934,6 +936,7 @@ func _load_track(i: int) -> void:
 			track_mat.apply_to(model, road.track_name, variant, road)
 			track_root.add_child(model)
 			_collect_props(model)
+			modern_ocean.apply(model, road.track_name, variant, track_root)   # the sea (off or no sea: nothing)
 			fx.load_track(road)                 # dust colour, the drawn terrain (TrackSurfaces: height, snow)
 			track_overlaps.load_track(model, road, "%s/%s/%s_overlaps.json" % [TRACK_DIR, road.track_name, road.track_name])
 			var anim := "%s/%s_anim.json" % [vdir, road.track_name]
@@ -1193,6 +1196,10 @@ func _set_horizon(base: String, std_base: String = "") -> bool:
 	env.sky = sky_horizon
 	return true
 
+## The horizon picture's sky material while it is the environment's sky, else null (ModernOcean.set_sky).
+func _sky_pic() -> ShaderMaterial:
+	return sky_horizon.sky_material as ShaderMaterial if sky_horizon != null and env != null and env.sky == sky_horizon else null
+
 ## Whether the horizon `key` ("<T>" or "<T>/<V>") is drawn mirrored: mode "on" / "off" force it, "auto" = the JSON's
 ## flag `json_mirror` or HORIZON_MIRROR.
 static func horizon_mirror(key: String, json_mirror: bool, mode: String = "auto") -> bool:
@@ -1223,6 +1230,7 @@ func _set_horizon_scale(fov: float) -> void:
 	# rows of the fade: from the picture's top edge (elevation atan(row / rows_per_tan)) down by the fade angle
 	var top_el := atan(row / rpt)
 	m.set_shader_parameter("top_fade_rows", clampf(row - tan(top_el - deg_to_rad(HORIZON_TOP_FADE_DEG)) * rpt, 0.0, h))
+	modern_ocean.set_sky(_sky_pic(), scene_light)     # the sea's far fade maps the picture the same way
 
 ## The track model: the imported scene if the editor has imported it, else read at run time.
 func _load_glb(path: String) -> Node3D:
@@ -1536,6 +1544,14 @@ func _build_ui() -> void:
 	lhb.button_pressed = beam_on
 	lhb.toggled.connect(set_beam)
 	sec_scene.add_child(lhb)
+	# Reloaded: the painted sea of CL1 / CL3 as water to the horizon (ModernOcean); --nosea / --sea; reloads the track
+	var sea := CheckBox.new(); sea.text = "Sea (water to the horizon, CL1 / CL3)"; sea.focus_mode = Control.FOCUS_NONE
+	sea.button_pressed = modern_ocean.enabled
+	sea.tooltip_text = "The sea painted into the coast's outermost terrain strip becomes water (waves, sky reflection,\nfoam at the rocks) and goes on to the horizon. Reloads the track."
+	sea.toggled.connect(func(on: bool) -> void:
+		modern_ocean.enabled = on
+		run_load(_track_job.bind(track_select.selected)))
+	sec_scene.add_child(sea)
 
 	var mode := CheckBox.new(); mode.text = "Rally mode (cheat, flag [0x4dd2c])"
 	mode.focus_mode = Control.FOCUS_NONE
@@ -2764,6 +2780,7 @@ func _tunnel_light(dt: float) -> void:
 		lum = PostFx.scene_luminance(road, seg, p)
 		# Reloaded: the haze of LIGHT_SCENE "fog_zones" follows the camera's place along the road (SceneLight.set_fog_pos)
 		scene_light.set_fog_pos(road.along_f(seg, p), road.count, road.closed)
+		modern_ocean.set_fog(scene_light)        # the sea's own haze (modern_ocean.gd)
 	scene_light.set_tunnel_dark(dark)
 	post.update_exposure(dt, lum)    # Reloaded: the eye adaptation at tunnel portals (post_fx.gd)
 	# lights of animated sprites (TR4's fire barrels) follow the frame the sprite shows (_animate_props)

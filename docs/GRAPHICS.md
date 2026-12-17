@@ -670,6 +670,59 @@ Reloaded only, both on by default; every knob and the per-track values: [LIGHTIN
   haze is a few per cent at most (TR3: 4 % at 10 m), so the reflections look about the same either way.
 - Not done: volumetric fog (would show the lamp cones; costly), height fog, a sun-scatter tint. FPS not measured.
 
+### Sea
+
+Reloaded only, on by default (2026-12-16, `modern_ocean.gd`, class `ModernOcean`; panel "Sea" in "Scenery &
+rendering", reloads the track; `--nosea` / `--sea`). Knobs: [LIGHTING.md](LIGHTING.md) 2.9. Not part of the modern
+look: it was born there (branch `modern-assets`, b129eb8, driven by `--modern`, `modern/<T>.json` "ocean" and the
+HDRI sky) and was taken over on its own, same file and class, so a merge meets it in one place.
+
+- The game paints the sea into the coast's outermost terrain strip and the world ends at its edge. CL1: strip 9
+  (right) along the whole road, texture 8/C000 (blue water with painted waves, then dark shore rocks, sand towards
+  the road). CL3: strip 9 from chunk 200 (node 800) to the end, 8/C000, and strip 0 (left) at chunks 413-459 (nodes
+  1652-1839, the bay inside the lighthouse loop), 7/C000; both materials show the same picture (blue water, white
+  surf, rocks, sand). The variants T and R have the same strips with their own pictures (T: the sunset's sea).
+- That strip gets `WATER_SHADER` (variant SHORE): the sand and rocks stay the game's picture (the table's `shore` =
+  the v range where the water ends: CL1 0.47 ... 0.6, CL3 0.40 ... 0.52), the water part becomes water: three layers
+  of moving wave normals (a tiling noise made at run time, no asset), the sky mirrored with Fresnel (Godot's own
+  reflection of the environment, i.e. the horizon picture; dark and clear looking down, a mirror at flat angles),
+  turquoise shallows and a foam fringe along the rocks.
+- One level plane per side with the same shader lies at the strip's height and reaches 3.2 km beyond the strip on
+  every side, past the camera's far plane (3 km). From 1.1 to 2.7 km the water turns into the horizon picture's own
+  colour in that direction (mapped as the sky shader maps it, with its horizon fog): the painted horizon shows the
+  sea below its horizon line, so where the plane ends the painted sea goes on without a line.
+- No edge, no fighting: plane and strip are at the same height and the shader works in world space, so where they
+  overlap both give the same pixel. The plane is cut by a mask bitmap (20 m per texel): sea = what a flood fill
+  reaches from a point 150 m off the strip's outer edge, stopped by the strip's centre line and by its straight
+  continuation beyond both ends (direction from the point 40 m back). So the plane ends inside the strip's water part
+  and does not show under the road or through the open edges of the world. CL3: one mask and plane per side (strip
+  number); the outer coast's mask also counts the mainland east of the continuation at node 800 as sea, but the land
+  there lies far above the sea level (checked from nodes 300-760 with the haze off: no water shows).
+- The sun's glitter is emission, not Godot's light specular (`specular_disabled`): GGX of the water (F0 0.02, its
+  roughness) through the car's sun-highlight cap (`CarMesh.SUN_SPEC_GLSL`: the sun's brightness at most
+  `COAT_SUN_ENERGY_MAX`, the peak through `COAT_SUN_KNEE`) × `GLITTER`. With Godot's own specular the low-sun floor's
+  energy (CL3 T 7.1) would light a blown sun path. Not shadowed (emission).
+- Haze: the water computes the environment's exponential fog itself (`FOG` output, the density of
+  `SceneLight.apply_haze` every frame), but towards the horizon picture's colour in that direction (the painted sea at
+  the horizon; in the sea mist zones the picture carries the horizon fog, so there it goes towards the mist). With
+  the haze colour itself (the skyline's mean: CL3 beige #beab80) the open sea turned beige where the game shows its
+  painted blue sea, and the far water did not meet the picture (Godot's fog does not touch the sky).
+- The road reflections' roughness tag (0.99) is kept off the shore's blend (the water writes at most 0.97, the land
+  part 1.0).
+- Per track: CL3's painted sea is a brighter blue under a golden sky, so CL3 has bluer `deep` / `shallow` and
+  `reflect` 0.35 (× the sky's mirror picture: at the flat angles from the cliff road the golden sky's reflection
+  covered the blue). Variants: T has other water colours (`deep` / `shallow` per "<T>/<V>" entry: CL1 T rose, CL3 T
+  amber with the full reflection, taken from the painted sunset sea); R keeps the day's.
+- CL2 has no sea strip (its coast strips 6/B000, 6/C000 are cliff and sand; the sea is only in the horizon picture),
+  so it keeps its painted look. Other tracks with painted water (a scan of every terrain texture for water blue),
+  not done: AL2 / AL22, the mountain lake (7/C000, 8/C000: dark blue water over a green bank; under the lake mist),
+  see TODO.md. TR2's and TR7's blue textures are roofs and glass fronts.
+- Cost (1600 × 900, RX 9070 XT): CL1 node 180 looking at the sea, `--print-fps`: 2.49 ms (on) against 2.47 ms
+  (off); CL1 field start `--fxbench=145,265`: render GPU time the same within the noise (1.66 / 1.67 / 1.89 against
+  1.68 / 1.67 / 1.89 ms mean).
+- Known limits: no breaking waves and no depth (a level plane, the strip's foam is a fringe); the water does not show
+  the scenery mirrored (only the sky picture); the mirror and the car's probe draw it like the main view.
+
 ### Anti-aliasing, ambient occlusion, eye adaptation, colour grade, speed blur, motion blur
 
 Reloaded only (post_fx.gd, 2026-12-15): MSAA 4x with alpha to coverage on the track's cut-out surfaces, subtle SSAO,

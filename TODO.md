@@ -1055,6 +1055,16 @@ static reading, not checked by emulation or in the game.
   To decide: same effect for the other menus (car showcase?), load time (the track must be loaded for the menu;
   load it in the background), whether opponents/traffic drive through.
 
+- [x] DONE 2026-12-16 (modern_ocean.gd, docs/GRAPHICS.md "Sea", LIGHTING.md 2.9; panel "Sea", `--nosea`) Sea to the
+  horizon on CL1 and CL3 (taken over from the modern look of branch `modern-assets`, on its own here): the painted sea
+  strip becomes water (waves, sky reflection, foam), a masked level plane continues it to the horizon. To check in
+  the game: CL1 / CL3 and their T variants (water colours of T, the glitter at a low sun, the far fade into the
+  horizon picture, the sea mist), CL3's lighthouse bay, the mirror. Open:
+  - [ ] AL2 / AL22: the mountain lake is painted the same way (7/C000, 8/C000); needs its own `shore`, colours (dark
+    lake) and a check that the mask fits a lake (the flood fill assumes an open coast).
+  - [ ] CL2 has no sea strip (the sea only in the horizon picture): a plane would need its own coast line.
+  - [ ] No breaking waves, no depth, no mirrored scenery (only the sky picture) in the water.
+
 - [ ] Rain and wet track (the author's idea, 2026-12-15; to look at later, own work item): wet road with puddles and
   reflections (SSR or planar/probe reflections on the road shader), spray and mist behind the cars, rain particles,
   drops and wipers on the cockpit windscreen, rain sound. To decide: which tracks / variants get rain (the T variant

@@ -1,0 +1,369 @@
+## The sea (Reloaded only; docs/GRAPHICS.md "Sea"; on by default, panel "Sea" in "Scenery & rendering", --nosea /
+## --sea): the game paints the sea into one terrain strip of a track (CL1: the outermost strip on the right, texture
+## 8/C000: blue water with painted waves, dark shore rocks, sand) and the world ends there. With an entry in SEA
+##   - that strip gets WATER_SHADER (variant SHORE): its sand and rocks stay the game's picture, the water part of
+##     it becomes real water (moving wave normals, the sky mirrored by Fresnel, a foam fringe at the rocks);
+##   - one big level plane with the same shader lies at the strip's height and reaches 3.2 km beyond the track on
+##     every side, further than the camera sees (far plane 3000 m). Towards the horizon the water fades into the
+##     sky's own picture in that direction (the painted horizon shows the sea below its horizon line), so the two
+##     meet without a line.
+## The plane must not show inland (through the open edges of the world, under the track): a mask bitmap of the
+## track's surroundings (20 m per texel) says where the sea is, and the plane is cut away everywhere else. The mask
+## is flood-filled from a point on the sea side of the strip, stopped by the strip's centre line and by its straight
+## continuation beyond both ends of the strip. So the plane ends inside the strip (in its water part), where the
+## strip itself draws the same water at the same height: no edge and nothing to fight over, both give the same
+## colour for a point (the shader works in world space). A track whose sea strips lie on both sides of the road
+## (CL3 at the lighthouse) gets one mask and one plane per side (strip number of the terrain chunk).
+##
+## Born in the modern look (branch modern-assets, b129eb8, which drives it from ModernMaterial: --modern, the
+## table entry "ocean" of modern/<T>.json, the HDRI sky); here on its own: the switch `enabled`, the table SEA below,
+## its own noise texture, the painted horizon as the sky, the sun's glitter capped like the car's sun highlights
+## (CarMesh.SUN_SPEC_GLSL) and the haze computed in the shader, towards the sky picture's colour.
+##
+## main.gd keeps one instance (`modern_ocean`): apply() after TrackMaterial.apply_to, set_sky() after _set_horizon,
+## whenever the sun moves (SceneLight.coat_sun_changed) or the horizon's scale changes, set_fog() every frame.
+class_name ModernOcean
+extends RefCounted
+
+const REACH := 3200.0           # m the plane and its mask reach beyond the track's sea strip (camera far plane: 3000)
+const MASK_TEXEL := 20.0        # m per mask texel (the strip is some 56 m wide: the cut stays inside it)
+const END_DIR := 40.0           # m back along the strip's centre line for the direction of its straight continuation
+const FADE := Vector2(1100.0, 2700.0)   # m: over this distance the water turns into the sky picture's colour
+const DEEP := Color(0.03, 0.15, 0.24)   # water colour looking down (sRGB)
+const SHALLOW := Color(0.10, 0.40, 0.42)   # ... near the shore
+const WAVE := 0.5               # wave steepness near the camera (0 = a mirror)
+const ROUGH := 0.07             # roughness of the water surface (the sun's glitter, how sharp the sky's picture is)
+const FOAM := 0.7               # strength of the foam fringe along the shore rocks
+## The sun's glitter (emission, CarMesh.SUN_SPEC_GLSL: GGX of the water's F0 and roughness, the sun's brightness
+## capped at CarMesh.COAT_SUN_ENERGY_MAX, the peak through CarMesh.COAT_SUN_KNEE) × GLITTER. Godot's own light
+## specular is off (specular_disabled): fed by the low-sun floor's energy (CL3 T: 7.1) it blew the sun's path out.
+const GLITTER := 0.5
+
+## Per track (and "<T>/<V>" for a texture variant, laid over the track's entry): "material" = the glb material
+## name(s) of the sea strip, "shore" = the v range of its texture where the water ends and the painted rocks and sand
+## begin (v 0 = the strip's outer edge), optional "deep" / "shallow" (sRGB) for a track or variant whose painted
+## sea has other colours, optional "reflect" (× the sky's mirror picture, default 1: under CL3's golden sky the full
+## reflection covered the painted blue sea). A track without an entry keeps its painted sea. (On modern-assets
+## this was modern/<T>.json "ocean"; one table here keeps the sea in one file.)
+const SEA := {
+	"CL1": {"material": ["background/8/C000"], "shore": [0.47, 0.6]},
+	"CL1/T": {"deep": Color(0.16, 0.08, 0.09), "shallow": Color(0.45, 0.25, 0.24)},
+	"CL3": {"material": ["background/8/C000", "background/7/C000"], "shore": [0.40, 0.52], "reflect": 0.35,
+		"deep": Color(0.04, 0.14, 0.40), "shallow": Color(0.10, 0.36, 0.62)},
+	"CL3/T": {"deep": Color(0.17, 0.11, 0.05), "shallow": Color(0.42, 0.30, 0.12), "reflect": 1.0},
+}
+
+## Placeholders: 1 = #defines (MASK: the plane, cut by the mask; SHORE: the track's strip, shore from the game's
+## texture by its v), 2 = CarMesh.SUN_SPEC_GLSL. The mirror picture of the sky is Godot's own (SPECULAR, low
+## ROUGHNESS: Fresnel by the engine); the sun's glitter is emission (SUN_SPEC_GLSL, GLITTER); the far fade writes
+## the sky picture's colour as emission instead; the haze (FOG) has the environment's exponential fog density and
+## goes towards the same sky colour.
+const WATER_SHADER := """
+shader_type spatial;
+render_mode cull_disabled, specular_disabled;
+%s
+%s
+uniform sampler2D noise_tex : filter_linear_mipmap, repeat_enable;
+uniform sampler2D albedo_tex : source_color, filter_linear_mipmap_anisotropic, repeat_enable;
+uniform sampler2D mask_tex : filter_linear, repeat_disable;
+uniform vec4 mask_rect = vec4(0.0, 0.0, 1.0, 1.0);     // world x, z of the mask's corner; 1 / its size
+// the sky: the horizon picture mapped as main.gd HORIZON_SHADER (with its horizon fog)
+uniform sampler2D sky_pic : source_color, filter_linear, repeat_enable;
+uniform bool has_sky = false;
+uniform vec4 sky_map = vec4(2.0, 174.6, 105.0, 130.0);   // widths per turn, rows per tan, horizon row, height
+uniform bool sky_mirror = false;
+uniform vec3 sky_top : source_color = vec3(0.3, 0.45, 0.8);
+uniform vec3 sky_bottom : source_color = vec3(0.1, 0.2, 0.3);
+uniform vec3 sky_fog = vec3(0.0, 15.0, 0.0);              // horizon fog amount, fall (degrees)
+uniform vec3 sky_fog_col : source_color = vec3(0.7);
+uniform vec3 horizon_col : source_color = vec3(0.6, 0.65, 0.72);
+// the environment's haze (SceneLight.apply_haze): density per m, colour
+uniform float fog_dens = 0.0;
+uniform vec3 fog_col : source_color = vec3(0.7);
+uniform vec3 deep : source_color;
+uniform vec3 shallow : source_color;
+uniform float wave = 0.5;
+uniform float rough = 0.07;
+uniform float foam = 0.7;
+uniform float glitter = 0.5;
+uniform float reflect = 1.0;                           // × SPECULAR: the sky's mirror picture (the table's "reflect")
+uniform vec2 fade = vec2(1100.0, 2700.0);
+uniform vec2 shore = vec2(0.47, 0.6);                   // v of the game texture: water before, shore picture after
+varying vec3 world_p;
+void vertex() { world_p = (MODEL_MATRIX * vec4(VERTEX, 1.0)).xyz; }
+float waves(vec2 p, float t) {
+	return texture(noise_tex, p / 41.0 + t * vec2(0.011, 0.006)).r
+		+ 0.5 * texture(noise_tex, p / 13.0 + t * vec2(-0.021, 0.015)).r
+		+ 0.25 * texture(noise_tex, p / 4.3 + t * vec2(0.03, -0.041)).r;
+}
+vec3 sky_col(vec3 d) {
+	float u = atan(-d.x, d.z) / TAU * sky_map.x;
+	if (sky_mirror) {
+		float t = fract(u * 0.5) * 2.0;
+		u = t < 1.0 ? t : 2.0 - t;
+		float half_texel = 0.5 / float(textureSize(sky_pic, 0).x);
+		u = clamp(u, half_texel, 1.0 - half_texel);
+	}
+	float row = sky_map.z - d.y / max(length(d.xz), 1e-5) * sky_map.y;
+	vec3 c;
+	if (row <= 0.5) c = sky_top;
+	else if (row >= sky_map.w - 0.5) c = sky_bottom;
+	else { vec4 t = textureLod(sky_pic, vec2(u, row / sky_map.w), 0.0); c = mix(sky_top, t.rgb, t.a); }
+	if (sky_fog.x > 0.0) {
+		float el = degrees(atan(d.y, max(length(d.xz), 1e-5)));
+		c = mix(c, sky_fog_col, sky_fog.x * (1.0 - smoothstep(0.0, sky_fog.y, el)));
+	}
+	return c;
+}
+void fragment() {
+#ifdef MASK
+	if (texture(mask_tex, (world_p.xz - mask_rect.xy) * mask_rect.zw).r < 0.5) discard;
+#endif
+	vec3 to_cam = CAMERA_POSITION_WORLD - world_p;
+	float dist = length(to_cam);
+	vec2 p = world_p.xz;
+	float e = 0.35;
+	float k = wave * 4.0 / (1.0 + dist / 250.0);          // far water is flatter (and does not flicker)
+	vec3 n = normalize(vec3(-(waves(p + vec2(e, 0.0), TIME) - waves(p - vec2(e, 0.0), TIME)) * k, 1.0,
+		-(waves(p + vec2(0.0, e), TIME) - waves(p - vec2(0.0, e), TIME)) * k));
+	vec3 col = deep;
+	float spec = 0.5;
+	float r = mix(rough, rough * 3.0, smoothstep(200.0, 1500.0, dist));
+#ifdef SHORE
+	{
+		vec4 g = texture(albedo_tex, UV);
+		float edge = UV.y + (texture(noise_tex, p / 9.0).r - 0.5) * 0.08 + 0.012 * sin(TIME * 0.7 + p.x * 0.05 + p.y * 0.07);
+		float land = smoothstep(shore.x, shore.y, edge);
+		col = mix(deep, shallow, smoothstep(shore.x - 0.4, shore.x, edge));
+		float fringe = smoothstep(shore.x - 0.09, shore.x + 0.02, edge) * (1.0 - smoothstep(shore.x + 0.02, shore.y, edge));
+		fringe *= 0.55 + 0.45 * texture(noise_tex, p / 2.1 + TIME * vec2(0.02, 0.013)).r;
+		col = mix(col, vec3(0.85, 0.88, 0.88), clamp(fringe * foam, 0.0, 1.0));
+		col = mix(col, g.rgb, land);
+		spec *= (1.0 - land) * (1.0 - fringe * foam); r = mix(r, 1.0, max(land, fringe * foam));
+		n = normalize(mix(n, vec3(0.0, 1.0, 0.0), land));
+	}
+#endif
+	// RoadReflections tags the road by roughness 0.99 in the normal-roughness buffer: keep the shore's blend off it
+	r = r > 0.98 ? 1.0 : min(r, 0.97);
+	// towards the horizon: the sky picture's colour in this direction (where the plane ends, the sky goes on)
+	float far = smoothstep(fade.x, fade.y, dist);
+	vec3 hz = has_sky ? sky_col(-to_cam / max(dist, 1e-3)) : horizon_col;
+	ALBEDO = col * (1.0 - far);
+	SPECULAR = spec * reflect * (1.0 - far); ROUGHNESS = r; METALLIC = 0.0;
+	NORMAL = normalize((VIEW_MATRIX * vec4(n, 0.0)).xyz);
+	// the sun's glitter: Godot's light specular is off; capped and knee'd as on the car (SUN_SPEC_GLSL)
+	EMISSION = hz * far + glitter * (spec / 0.5) * (1.0 - far) * sun_specular(NORMAL, VIEW, INV_VIEW_MATRIX, vec3(0.02), r);
+	// the haze with Godot's exponential fog density, but towards the sky picture's colour in this direction (the
+	// painted sea at the horizon, in the sea mist the horizon fog's colour): with the haze colour (the skyline's
+	// mean, CL3 beige) the open sea turned beige where the game shows its painted blue sea
+	FOG = vec4(has_sky ? hz : fog_col, 1.0 - exp(-dist * fog_dens));
+}
+"""
+
+static var _masks := {}          # track -> [[ImageTexture, Rect2 (world x, z), sea level], ...] (one per strip side)
+static var _noise: ImageTexture
+var enabled := true              # panel "Sea" (--nosea / --sea)
+var active := false
+var mats: Array[ShaderMaterial] = []   # the planes' and the strips' water materials of the current track
+var planes: Array[MeshInstance3D] = []
+var _fog := Vector4(-1.0, 0.0, 0.0, 0.0)   # density, colour last set (set_fog)
+
+func _init() -> void:
+	for a in OS.get_cmdline_user_args():
+		if a == "--nosea": enabled = false
+		if a == "--sea": enabled = true
+
+## The table entry of track `track` in texture variant `variant` (SEA; the variant's entry over the track's).
+static func entry(track: String, variant: String = "") -> Dictionary:
+	var e: Dictionary = (SEA.get(track, {}) as Dictionary).duplicate()
+	if not e.is_empty() and variant != "": e.merge(SEA.get(track + "/" + variant, {}), true)
+	return e
+
+## Puts the water on the strips named by SEA (see there) and adds the planes under `parent`. Nothing while the sea
+## is off or the track has no entry.
+func apply(model: Node3D, track: String, variant: String, parent: Node3D) -> void:
+	mats.clear(); planes.clear(); active = false; _fog = Vector4(-1.0, 0.0, 0.0, 0.0)
+	var e := entry(track, variant) if enabled else {}
+	if e.is_empty(): return
+	var want: Array = e.get("material", [])
+	var strips: Array[MeshInstance3D] = []
+	var stack: Array[Node] = [model]
+	while not stack.is_empty():
+		var n: Node = stack.pop_back()
+		stack.append_array(n.get_children())
+		var mi := n as MeshInstance3D
+		if mi == null or mi.mesh == null or not str(mi.name).begins_with("terrain_chunk_"): continue
+		var m := mi.mesh.surface_get_material(0)
+		if m != null and m.resource_name in want: strips.append(mi)
+	if strips.is_empty(): return
+	var sh: Array = e.get("shore", [0.47, 0.6])
+	for mi in strips:
+		var tm := mi.mesh.surface_get_material(0) as ShaderMaterial
+		if tm == null: continue
+		if not tm.has_meta("modern_water"):
+			var wm := _material(e, "#define SHORE\n")
+			wm.resource_name = tm.resource_name
+			wm.set_shader_parameter("albedo_tex", tm.get_shader_parameter("albedo_tex"))
+			wm.set_shader_parameter("shore", Vector2(sh[0], sh[1]))
+			tm.set_meta("modern_water", wm)
+		var strip_mat: ShaderMaterial = tm.get_meta("modern_water")
+		mi.mesh.surface_set_material(0, strip_mat)
+		if not strip_mat in mats: mats.append(strip_mat)
+	if not _masks.has(track):
+		# one mask per side of the road: the strips grouped by their strip number (terrain_chunk_<chunk>_<strip>_...)
+		var sides := {}
+		for mi in strips:
+			var s := str(mi.name).get_slice("_", 3)
+			if not sides.has(s): sides[s] = [] as Array[MeshInstance3D]
+			(sides[s] as Array[MeshInstance3D]).append(mi)
+		var list := []
+		for s: String in sides:
+			var mk := _build_mask(sides[s], model)
+			if not mk.is_empty(): list.append(mk)
+		_masks[track] = list
+	for mk: Array in _masks[track]:
+		var rect: Rect2 = mk[1]; var level: float = mk[2]
+		var pm := _material(e, "#define MASK\n")
+		pm.set_shader_parameter("mask_tex", mk[0])
+		pm.set_shader_parameter("mask_rect", Vector4(rect.position.x, rect.position.y, 1.0 / rect.size.x, 1.0 / rect.size.y))
+		mats.append(pm)
+		var st := SurfaceTool.new(); st.begin(Mesh.PRIMITIVE_TRIANGLES)
+		var c := [rect.position, Vector2(rect.end.x, rect.position.y), rect.end, rect.position, rect.end, Vector2(rect.position.x, rect.end.y)]
+		for q: Vector2 in c:
+			st.set_normal(Vector3.UP); st.add_vertex(Vector3(q.x, level, q.y))
+		var plane := MeshInstance3D.new(); plane.name = "modern_ocean"; plane.mesh = st.commit(); plane.material_override = pm
+		plane.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+		plane.extra_cull_margin = 100.0
+		parent.add_child(plane)
+		planes.append(plane)
+	active = true
+
+func _material(e: Dictionary, defs: String) -> ShaderMaterial:
+	var s := Shader.new(); s.code = WATER_SHADER % [defs, CarMesh.SUN_SPEC_GLSL]
+	var m := ShaderMaterial.new(); m.shader = s
+	m.set_shader_parameter("noise_tex", noise())
+	m.set_shader_parameter("deep", e.get("deep", DEEP)); m.set_shader_parameter("shallow", e.get("shallow", SHALLOW))
+	m.set_shader_parameter("wave", WAVE); m.set_shader_parameter("rough", ROUGH); m.set_shader_parameter("foam", FOAM)
+	m.set_shader_parameter("fade", FADE); m.set_shader_parameter("glitter", GLITTER)
+	m.set_shader_parameter("reflect", float(e.get("reflect", 1.0)))
+	m.set_shader_parameter("sun_spec", Vector4(CarMesh.COAT_SUN_ENERGY_MAX, CarMesh.COAT_SUN_KNEE.x, CarMesh.COAT_SUN_KNEE.y, 1.0))
+	m.set_shader_parameter("sun_min_a", CarMesh.SUN_SPEC_MIN_ALPHA)
+	return m
+
+## Tiling value noise for the waves and the shore's edge (made here, no asset; the same as ModernMaterial.noise on
+## modern-assets).
+static func noise() -> ImageTexture:
+	if _noise == null:
+		var fn := FastNoiseLite.new(); fn.seed = 7; fn.noise_type = FastNoiseLite.TYPE_SIMPLEX_SMOOTH
+		fn.frequency = 0.02; fn.fractal_octaves = 4
+		var img := fn.get_seamless_image(256, 256)
+		img.generate_mipmaps()
+		_noise = ImageTexture.create_from_image(img)
+	return _noise
+
+## The sky picture (main.gd's horizon sky material `sm`: HORIZON_SHADER's picture, mapping and horizon fog; null =
+## no picture: the haze colour) for the far fade, and the sun of the glitter (CarMesh.sky, SceneLight.car_sun).
+## main.gd: after _set_horizon, when the sun moves (SceneLight.coat_sun_changed), when the horizon's scale changes.
+func set_sky(sm: ShaderMaterial, sl: SceneLight) -> void:
+	if mats.is_empty(): return
+	var pic := sm != null and sl.env != null and sl.env.sky != null and sl.env.sky.sky_material == sm
+	for m in mats:
+		m.set_shader_parameter("has_sky", pic)
+		m.set_shader_parameter("horizon_col", sl.haze_auto_color)
+		if CarMesh.sky.has("sun_dir"):
+			m.set_shader_parameter("sun_dir", CarMesh.sky.sun_dir); m.set_shader_parameter("sun_col", CarMesh.sky.sun_col)
+		if not pic: continue
+		m.set_shader_parameter("sky_pic", sm.get_shader_parameter("horizon"))
+		m.set_shader_parameter("sky_mirror", sm.get_shader_parameter("mirror"))
+		m.set_shader_parameter("sky_top", sm.get_shader_parameter("top_color"))
+		m.set_shader_parameter("sky_bottom", sm.get_shader_parameter("bottom_color"))
+		m.set_shader_parameter("sky_map", Vector4(sm.get_shader_parameter("widths_per_turn"),
+				sm.get_shader_parameter("rows_per_tan"), sm.get_shader_parameter("horizon_row"),
+				sm.get_shader_parameter("height")))
+	_fog = Vector4(-1.0, 0.0, 0.0, 0.0)
+	set_fog(sl)
+
+## The haze at the camera (the environment's fog density and colour, the sky's horizon fog) into the water's own fog
+## (main.gd every frame; sets only what changed).
+func set_fog(sl: SceneLight) -> void:
+	if mats.is_empty() or sl.env == null: return
+	var env := sl.env
+	var d := env.fog_density if env.fog_enabled else 0.0
+	var c := env.fog_light_color
+	var sm := env.sky.sky_material as ShaderMaterial if env.sky != null else null
+	var fa := 0.0
+	if sm != null and sm.shader != null and sm.shader.code.contains("fog_amount"):
+		var v: Variant = sm.get_shader_parameter("fog_amount")      # null until SceneLight.apply_horizon_fog set it
+		if v != null: fa = float(v)
+	var now := Vector4(d, c.r + 2.0 * c.g + 4.0 * c.b, fa, 0.0)
+	if now == _fog: return
+	_fog = now
+	for m in mats:
+		m.set_shader_parameter("fog_dens", d); m.set_shader_parameter("fog_col", Color(c.r, c.g, c.b))
+		m.set_shader_parameter("sky_fog", Vector3(fa, float(sm.get_shader_parameter("fog_fall")) if fa > 0.0 else 15.0, 0.0))
+		if fa > 0.0: m.set_shader_parameter("sky_fog_col", sm.get_shader_parameter("fog_color"))
+
+## The sea mask of one side's sea strips (see the header): [texture, world rect, sea level], [] on failure.
+static func _build_mask(strips: Array[MeshInstance3D], _model: Node3D) -> Array:
+	# the strip's centre line in track order: per mesh the outer (v 0) and inner (v 1) edge, paired along u
+	var rows := []
+	for mi in strips:
+		var arr := mi.mesh.surface_get_arrays(0)
+		var v: PackedVector3Array = arr[Mesh.ARRAY_VERTEX]; var uv: PackedVector2Array = arr[Mesh.ARRAY_TEX_UV]
+		var g := mi.global_transform
+		var outer := {}; var inner := {}
+		for i in v.size():
+			var key := snappedf(uv[i].x, 0.01)
+			if uv[i].y < 0.5: outer[key] = g * v[i]
+			else: inner[key] = g * v[i]
+		var chunk := int(str(mi.name).get_slice("_", 2))
+		var us := outer.keys(); us.sort()
+		for u: float in us:
+			if inner.has(u): rows.append([chunk * 10.0 + u, outer[u], inner[u]])
+	if rows.size() < 4: return []
+	rows.sort_custom(func(a: Array, b: Array) -> bool: return a[0] < b[0])
+	var line := PackedVector2Array(); var level := -INF
+	var lo := Vector2(INF, INF); var hi := Vector2(-INF, -INF)
+	for r: Array in rows:
+		var o: Vector3 = r[1]; var n: Vector3 = r[2]
+		var mid := (o + n) * 0.5
+		line.append(Vector2(mid.x, mid.z)); level = maxf(level, o.y)
+		lo = lo.min(Vector2(o.x, o.z)); hi = hi.max(Vector2(o.x, o.z))
+	var rect := Rect2(lo - Vector2.ONE * REACH, hi - lo + Vector2.ONE * REACH * 2.0)
+	var w := int(ceil(rect.size.x / MASK_TEXEL)); var h := int(ceil(rect.size.y / MASK_TEXEL))
+	rect.size = Vector2(w, h) * MASK_TEXEL
+	var grid := PackedByteArray(); grid.resize(w * h)        # 0 = unknown / land, 1 = barrier, 2 = sea
+	var mark := func(a: Vector2, b: Vector2) -> void:
+		var steps := int(a.distance_to(b) / (MASK_TEXEL * 0.4)) + 1
+		for k in steps + 1:
+			var q := (a.lerp(b, float(k) / steps) - rect.position) / MASK_TEXEL
+			var x := int(q.x); var y := int(q.y)
+			if x >= 0 and y >= 0 and x < w and y < h: grid[y * w + x] = 1
+	for i in line.size() - 1: mark.call(line[i], line[i + 1])
+	# beyond both ends of the strip the coast goes straight on, out of the mask
+	# (direction from the point some END_DIR m back along the line: a strip's last rows can repeat a point, CL3)
+	var far := rect.size.length()
+	var last := line.size() - 1
+	var i0 := 0
+	while i0 < last and line[i0].distance_to(line[0]) < END_DIR: i0 += 1
+	var i1 := last
+	while i1 > 0 and line[i1].distance_to(line[last]) < END_DIR: i1 -= 1
+	mark.call(line[0], line[0] + (line[0] - line[i0]).normalized() * far)
+	mark.call(line[last], line[last] + (line[last] - line[i1]).normalized() * far)
+	# the seed: off the middle of the strip, on its outer side
+	var mr: Array = rows[rows.size() / 2]
+	var out := Vector2((mr[1] as Vector3).x - (mr[2] as Vector3).x, (mr[1] as Vector3).z - (mr[2] as Vector3).z).normalized()
+	var seed := ((Vector2((mr[1] as Vector3).x, (mr[1] as Vector3).z) + out * 150.0) - rect.position) / MASK_TEXEL
+	var stack := PackedInt32Array([int(seed.y) * w + int(seed.x)])
+	while not stack.is_empty():
+		var i := stack[stack.size() - 1]; stack.remove_at(stack.size() - 1)
+		if grid[i] != 0: continue
+		grid[i] = 2
+		var x := i % w
+		if x > 0 and grid[i - 1] == 0: stack.append(i - 1)
+		if x < w - 1 and grid[i + 1] == 0: stack.append(i + 1)
+		if i >= w and grid[i - w] == 0: stack.append(i - w)
+		if i < w * (h - 1) and grid[i + w] == 0: stack.append(i + w)
+	for i in grid.size(): grid[i] = 255 if grid[i] == 2 else 0
+	var img := Image.create_from_data(w, h, false, Image.FORMAT_R8, grid)
+	return [ImageTexture.create_from_image(img), rect, level]

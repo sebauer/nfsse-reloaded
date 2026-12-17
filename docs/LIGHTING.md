@@ -1878,6 +1878,22 @@ shadow; `--perf` prints the probe's render time; `--png=<file>` a screenshot.
 | Glare fades | post_fx.gd `GL_EDGE_IN`, `GL_EDGE_OUT`, `GL_TAU`, sun_glare.gd `occ_radius` | 6 %, 4 %, 0.08 s, 0.012 | - | edge fade inside / beyond the picture's edge, easing of the occlusion, its disc | rate 1 on cuts (`camera_cut`) | constant | a tree passing the sun |
 | Glare in the view | post_fx.gd `sun_view_dir`; main.gd `_set_horizon` meta `rows_per_tan_ref` | the chase view's rows per tan | - | the glare's elevation as the picture maps it in the current view (cockpit × 0.825 in tan) | the scene suns stand on the painted sun in the chase view (1.1.2) | code | CL3 T seg 100, TR5 seg 0, `--cam=0` |
 
+### 2.9 Sea (modern_ocean.gd, 2026-12-16)
+
+The painted sea of CL1 / CL3 as water to the horizon; what and why: GRAPHICS.md "Sea".
+
+| Knob | Where | Default | Range | Effect | Interactions | Change | Check |
+|---|---|---|---|---|---|---|---|
+| "Sea" | `ModernOcean.enabled`, main.gd panel "Scenery & rendering" | on | on / off | the sea strip as water and the plane to the horizon; off = the game's painted strip | reloads the track | panel, `--nosea` / `--sea` | headless start, screenshot pair |
+| Sea table | `SEA` {"<T>": `material` [glb names], `shore` [v0, v1], `deep`, `shallow`, `reflect`; "<T>/<V>" laid over it} | CL1 8/C000 0.47 ... 0.6; CL3 8/C000 + 7/C000 0.40 ... 0.52, bluer colours, reflect 0.35; CL1 T / CL3 T own colours (CL3 T reflect 1) | v 0 ... 1 | which strip becomes water, where its painted rocks begin | a track without an entry keeps its painted sea | table | `verify/variants.gd -- --track=CL1` / CL3, screenshot |
+| Water colours | `DEEP`, `SHALLOW` (sRGB) | (0.03, 0.15, 0.24), (0.10, 0.40, 0.42) | colour | looking down; the shallows towards the shore | the Fresnel reflection of the sky dominates at flat angles | constant / table | screenshot |
+| Waves | `WAVE`, `ROUGH` | 0.5, 0.07 | ≥ 0; 0 ... 1 | wave steepness near the camera (flatter with distance); surface roughness (×3 from 200 to 1500 m) | roughness also widens the glitter; at most 0.97 (the road reflections' tag 0.99) | constant | screenshot |
+| Foam | `FOAM` | 0.7 | 0 ... 1 | the fringe along the rocks | - | constant | screenshot |
+| Sun glitter | `GLITTER`; `CarMesh.COAT_SUN_ENERGY_MAX`, `COAT_SUN_KNEE`, `SUN_SPEC_MIN_ALPHA` | 0.5; 1.5, (1.5, 4.0), 0.0036 | ≥ 0 | the sun's path on the water: GGX (F0 0.02) as emission, sun brightness capped, peak knee'd, × `GLITTER` | Godot's light specular off on the water; follows the sun sliders (`coat_sun_changed`); not shadowed | constant | `--sunelev=8 --sunheading=115`, CL1 node 180 `--pan=-45` |
+| Far fade | `FADE` | 1100 ... 2700 m | m | water -> the horizon picture's colour in that direction (`sky_col`, HORIZON_SHADER's mapping and horizon fog) | `set_sky` after `_set_horizon`, on `coat_sun_changed` and in `_set_horizon_scale` (cockpit fov) | constant | screenshot to the horizon |
+| Plane and mask | `REACH`, `MASK_TEXEL`, `END_DIR` | 3200 m, 20 m, 40 m | - | how far the plane reaches; mask resolution; direction of the coast's straight continuation | plane at the strip's outer edge height; one per side | constant | mask dump (GRAPHICS.md "Sea") |
+| Haze on the water | `set_fog` (main.gd every frame), shader `FOG` | the environment's fog density | - | Godot's exponential fog density, towards the horizon picture's colour in that direction (not the haze colour) | fog zones (through the picture's horizon fog), "Haze" slider | - | screenshot in CL1 / CL3 sea mist |
+
 ## 3. Per-track values
 
 ### 3.1 Scene light and data files
