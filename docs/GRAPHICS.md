@@ -708,10 +708,10 @@ as the game's textures (MSAA 4x, SSAO, the Look's film curve, grade, speed blur,
   (`ModernProps._a2c`, `IMPOSTOR_SHADER`), the chain-link mesh (`LINK_SHADER`, its `discard` became an alpha scissor
   with the same threshold). Under MSAA the cut's edge is smoothed; with MSAA off the cut is the same as before
   (the thresholds did not change). The grass blades, rails, signs, lamps and rocks are geometry: MSAA alone.
-- **Unchanged on purpose:** the impostor cards' threshold falling with the mip level and the plants' near / far
-  switch (MSAA does not make thousands of sub-pixel leaf triangles stable), the grass thinning with distance, and
-  the fence's far dither (tried: coverage from the mip alpha under MSAA, an even veil without the dots, but of
-  another strength than the dither and without depth; not calibrated, left out).
+- **Unchanged on purpose:** the impostor cards' threshold falling with the mip level, and the fence's far dither
+  (tried: coverage from the mip alpha under MSAA, an even veil without the dots, but of another strength than the
+  dither and without depth; not calibrated, left out). The plants' near / far switch and the grass thinning were
+  rebuilt in the stabilisation round (below).
 - **Diffuse light:** `TRACK_LIGHT` takes roughness 1 in its Burley term since the road gloss (ROUGHNESS is the tag
   on a road strip), so the modern surfaces' diffuse light is now exactly the game textures'; the set's roughness
   reaches the highlight through the varying `m_rough`.
@@ -730,7 +730,8 @@ What it does:
   AO / roughness maps, 1K). After `TrackMaterial.apply_to` the mapped surfaces get `ModernMaterial.SHADER` instead.
   It projects the set in world space (from above, or from three sides for walls and slopes), so there are no seams
   between the game's strips and no stretching on cliffs; the game's own UV is only used for the lines, the tint and
-  the mask. Against visible tiling every set is sampled at two scales (the coarse one, turned, takes over with
+  the mask. A side of the three-sided projection that would count less than 3 % is not read at all (`TRI_MIN`; level ground reads one projection instead of three: 5 texture reads
+  per set instead of 15, with the screen derivatives handed to `textureGrad`). Against visible tiling every set is sampled at two scales (the coarse one, turned, takes over with
   distance) and a noise varies the brightness over some 10 m.
 - **Original ↔ photo** (panel slider, `--modernmix=<0..1>`, default 0; reworked 2026-12-16). The first version
   (= 1) showed the set's own picture, tinted to the game texture's colour: clean, but the road lost what the game's
@@ -808,12 +809,16 @@ What it does:
     alpha-tested (cutoff 0.33), with alpha to coverage on the cut under MSAA. Alpha test, not alpha hash: without
     temporal anti-aliasing a hash shows as standing noise; not blending: the leaves must write depth and cast shadows.
   - Far plants must not be geometry (built without anti-aliasing; MSAA 4x does not change it): thousands of leaf
-    triangles smaller than a pixel flicker and dissolve. Within "near" (bush 100 m, tree 150 m, palm 170 m) the model is drawn; beyond it
+    triangles smaller than a pixel flicker and dissolve, and cost far more than they show. Within "near" (tree 80 m,
+    palm 120 m, bush 50 m; × the panel's "Plant detail distance") the model is drawn; beyond it
     a card with a picture of the model itself (`IMPOSTOR_SHADER`; pictures baked by `tools/bake_impostors.gd`, 512
-    px, beside the model), which the texture filter smooths. The card turns about the prop's own upright axis to
-    face the view (in the shadow pass the sun, so its shadow is right too) and is cut out by alpha test whose
-    threshold drops with the mip level (0.5 near ... `ALPHA_FAR` 0.2): smaller mip levels average the alpha down,
-    and a fixed threshold would thin the crown out with distance. The game's sprite is no longer shown for plants.
+    px, beside the model), which the texture filter smooths. The card turns about the prop's own upright axis
+    towards the camera's place (in the shadow pass against the sun, so its shadow is right too) and is cut out by
+    alpha test whose threshold drops with the mip level (0.5 near ... `ALPHA_FAR` 0.2): smaller mip levels average
+    the alpha down, and a fixed threshold would thin the crown out with distance. The game's sprite is no longer
+    shown for plants. The tree and the bush have a coarser model for the middle distance (from 30 / 20 m to
+    "near": a quarter of the leaf clusters at twice the size, `tools/make_modern_props.py` presets `*_lod1`).
+    How the levels hand over: "Stable levels of detail" below.
   - Street lamps, poles and parasols are built in `modern_props.gd` from the sprite's own measures (`build_lamp`,
     `build_pole`, `build_parasol`; the table gives uv positions in the picture): the parts stand exactly where the
     picture has them. The lamp (rebuilt 2026-12-16, the first one was a few straight tubes and a box): a base
@@ -839,12 +844,21 @@ What it does:
     step's `map.json`). Without that step the sprite's own texture is used (as pixelated as before).
   - Only the drawing changes: the new parts are children of the prop's own node, so a knocked-over prop lies down
     with its model (main.gd turns the node), collisions come from the road data as before, and the mirror and the
-    car's scenery probe see the models like any mesh. The models cast real sun and headlight shadows (no
-    lamp-facing sprite copy for them, `car_lights.gd`); signs keep the sprite's sun-facing shadow copy.
+    car's scenery probe see the models like any mesh. Built objects cast real sun and headlight shadows (no
+    lamp-facing sprite copy for them, `car_lights.gd`); signs keep the sprite's sun-facing shadow copy. A plant's
+    sun shadow is cast by its card at every distance (2 triangles facing the sun; panel "Plant shadows from the
+    models", `--plantshadows=full`: by the model within "near"), its headlight shadow by the model (a shadow-only
+    copy the sun ignores).
   - Far level of detail: built objects and signs are drawn within their "range" (default 300 m), the game's
-    sprite and its shadow copy beyond it (visibility ranges, 15 m of hysteresis); plants as above; nearer, Godot's
-    own mesh LODs from the import thin the models out. No MultiMesh: every prop must be able to fall on its own, and Godot's renderer already
+    sprite and its shadow copy beyond it, fading into each other over 15 m (Godot's visibility range fade); plants
+    as above. Godot's own mesh LODs from the import never came into play on the plants (the same triangle count
+    with every `lod_bias`: the simplifier finds no cheaper version of a cloud of leaf cards within its error).
+    No MultiMesh: every prop must be able to fall on its own, and Godot's renderer already
     draws repeated meshes with the same material as instances.
+  - Density (`"thin"` per sprite in the table): the share of a sprite's plants that is left out, always the same
+    ones, and only plants beyond the road's invisible walls (what a car can hit stays where the game put it). CL1:
+    the umbrella tree 0.35 (the start's hillside stood too full of them next to the woods); 0 = as the game placed
+    them.
   - Measured (1600 x 900, RX 9070 XT, 840 frames driving from segment 240 / 985, `--print-fps`): 295 / 408 FPS
     without `--modern`, 228 / 312 with it (materials, sky, sea, props, rails, grass and the slopes' bushes
     together; before the grass went up the slopes and the bushes came: 319 / 389). Loading CL1: 1.0 s without,
@@ -885,43 +899,62 @@ What it does:
     the far cards (`IMPOSTOR_SHADER`) the same backlight;
   - sign faces and banners: the game's artwork (upscaled), paint-like roughness; lamp glass and parasol cloth keep
     plain values (smooth glass, matte cloth).
-- **Grass on the verges** (`modern_grass.gd`; blade grass since 2026-12-16, the first version was tufts of crossed
-  picture cards: lit by their own normals they never had the ground's brightness, and scattered thinly they stood on
-  the slopes like polka dots).
-  - Existing Godot 4 grass looked at before writing any: **GodotGrass** (Ethan Truong / 2Retr0, MIT, per-blade grass
-    after "Ghost of Tsushima": the most complete blade shader, used here); **godot-procedural-grass** (chaoticbyte,
-    MIT: a simpler blade shader with wind and translucency, nothing GodotGrass lacks); **Grass-Shader-Example**
-    (Malidos: no licence file in the repository, so not usable); **OpenGrass** (asset library, MIT) and the
-    godotshaders.com grass shaders (stylized cards and billboards: the look we are leaving); HungryProton's
-    Scatter is a placement tool for the editor, not a renderer. None of them places grass on an arbitrary track mesh
-    by a material mask, so placement is ours.
+- **Grass** (`modern_grass.gd`; a dense meadow since the stabilisation round of 2026-12-16. Before: 57 blades per
+  m², 3.5 cm wide, "single stubs, not grass"; the first version was tufts of crossed picture cards: lit by their own
+  normals they never had the ground's brightness, and scattered thinly they stood on the slopes like polka dots).
+  - Techniques looked at for a closed, lush meadow at a racing game's low camera: **instanced blades with a level
+    of detail** (Ghost of Tsushima's grass; in Godot: **GodotGrass**, Ethan Truong / 2Retr0, MIT, the most
+    complete blade shader, used here; **OpenGrass**, asset library, MIT; **godot-procedural-grass**, chaoticbyte,
+    MIT: simpler, nothing GodotGrass lacks; hexaquo's "Grass rendering series" on full-geometry grass and its
+    levels of detail, text only); **shell texturing with fins** (layers of the ground itself with a noise cut-out,
+    e.g. the "Fur/Grass with Shell Texturing" shader on godotshaders.com after Acerola's: closed from above and
+    cheap in triangles, but seen flat along the ground, as from a car, the layers show as stripes, it has no
+    blades against the sky or the road, and every layer is full-screen overdraw under MSAA at 5120 pixels);
+    **placement by compute shader** (GodotGrass names it as its next step: needed where the camera roams a
+    height map; here the patches of a track chunk are worked out in 36 ms for 17 000 patches, in a worker thread);
+    **Grass-Shader-Example** (Malidos: no licence file in the repository, not used); the godotshaders.com
+    card and billboard grasses (the look we left). Chosen: blades, because only they give the ragged edge against
+    the road and the horizon that reads as grass at a glancing angle; made dense where it counts instead of
+    everywhere. None of the projects places grass on an arbitrary track mesh by a material mask: placement and
+    level of detail are ours.
+  - Dense where it counts. How closed a meadow looks goes by blades × width × height per m² seen at the view's
+    angle: right before the camera (looking down) it takes some 300 thin blades per m², at 30 m a tenth of that,
+    wider. A patch (one MultiMesh instance) is 224 blade roots on a disc of 0.8 m, in random order; 1.5 patches
+    per m² = 336 blades per m², 2 cm wide. `keep(distance)` = (9 m / distance)^1.25, at least 0.035, is the share
+    of a patch's blades that stands at a distance: a blade stands while keep is above its rank in the patch and
+    grows out of the ground over the last bit, the others get wider as blades go (up to × 4.5). No blade ever
+    appears or vanishes at full size, so nothing pops (the old thinning switched blades on and off at full
+    height, and still ran every blade's vertices at every distance).
+  - The patch mesh exists in four versions: all blades with 5 triangles, the first 40 % with 3, the first 15 % and
+    5 % as one triangle. Patches are sorted into 12 m squares of ground; each square has one MultiMesh per version
+    (the same patches), drawn in its own range of distances: the smallest version that still holds every blade
+    standing anywhere in the square. The change of version only drops blades that are already in the ground: it
+    cannot be seen. The ranges are visibility ranges on boxes with one centre (exactly one version is drawn,
+    nothing is done per frame). Tried first and thrown out: one MultiMesh per square whose mesh was swapped;
+    `MultiMesh.mesh =` stalls the renderer (11 ms per frame with four swaps a frame while driving).
   - Taken from GodotGrass (`SHADER`, licence in `modern/LICENSE-GodotGrass.txt`): the blade shaping (per-blade
     hashes, clump noise for height, turn and bend), the wind (two scrolling noise fields for direction and strength:
-    gusts travel across the field as waves, the turbulence runs up the blade), the view-space thickening of blades
-    seen edge-on, the widening with distance. Changed: no height map (blades stand on the track's triangles), level
-    of detail per blade, and the lighting and colour (below).
+    gusts travel across the field as waves, the turbulence runs up the blade) and the view-space thickening of
+    blades seen edge-on.
   - Lighting and colour: a blade is lit with the TERRAIN's normal, not its own, and takes the game texel's colour
-    at its patch (the colour the modern terrain shows there), fresh blades a little greener, dry ones towards straw
-    (per blade), darker at the root, a little light through the tip. So grass and ground share brightness and
-    colour, and towards `RANGE` the blades shrink to nothing and their colour goes to the ground's: no edge.
-  - Placement: a MultiMesh instance is a patch of `BLADES` blade roots on a disc, laid on a random point of a
-    grass triangle with its y axis along the terrain's normal. Same mask as before: class "grass" and the grass
-    part of two-layer materials, never inside the road's verges (+ `ROAD_CLEAR` + the patch radius), not steeper
-    than `MIN_UP`. On all such ground the terrain has (since 2026-12-16 the slopes too, not only 20 m beside the
-    road: `REACH` 95 m), planted thinner away from the road (`SPARSE`: from 12 to 50 m off the centre line down to a
-    quarter). Patches are planted per track chunk only around the camera (`AROUND` 4 chunks = 96 m each way; at
-    load all at once; while driving one new chunk per frame, far ones freed). Nothing is planted for the whole
-    track.
-  - Built without anti-aliasing (MSAA now smooths the blade edges; the thinning stays): blades are 3.5 cm wide at the root (wide for grass) and taper only near the tip; from
-    10 to 70 m ever fewer blades are drawn (down to 12 %, chosen by each blade's own random number, so nothing
-    pops) and those are wider; beyond that they shrink away. What remains: blade edges are stair-stepped up close,
-    and in the middle distance (roughly 15 ... 50 m) the field still crawls a little when the camera moves, as
-    every thin geometry does without MSAA or TAA (with MSAA 4x: less, not gone).
-  - Knobs: panel "Grass density" 0 ... 2 (`--grass=<k>`, default 1, 0 = none; for weaker graphics cards) x
-    `DENSITY` 2.2 patches / m² x `BLADES` 26; `PATCH_R` 0.55 m, `REACH` 95 m, `SPARSE` (12 m, 50 m, 0.25),
-    `ROAD_CLEAR` 0.6 m, `MIN_UP` 0.55, `AROUND` 4 chunks, `RANGE` 82 m (the blades are gone there; the terrain's
-    texture takes over from about 60 m), `THIN` (10 m, 60 m, 0.12), `BLADE_W` 3.5 cm, `BLADE_H` 0.16 ... 0.48 m,
-    `WIND` 1. About 490 000 blades around the camera on CL1's start straight.
+    at its patch (the colour the modern terrain shows there), fresh in some patches of ground and dry in others
+    (noise over some 10 m, each blade a little on its own), dark at the foot where the blades stand dense, a
+    little light through the tip. So grass and ground share brightness and colour, and towards `RANGE` the blades
+    sink into the ground and their colour goes to the ground's: no edge.
+  - Placement: a patch lies on a random point of a grass triangle with its y axis along the terrain's normal.
+    Same mask as before: class "grass" and the grass part of two-layer materials, never inside the road's verges
+    (+ `ROAD_CLEAR` + the patch radius), not steeper than `MIN_UP`, on all such ground up to `REACH` 95 m from the
+    centre line (from 25 to 70 m off it thinning to half: those slopes are only seen from afar). Patches are
+    planted per track chunk around the camera (`AROUND` 6 chunks = 144 m each way): at load all at once, while
+    driving in a worker thread, the finished chunk's squares made 3 per frame. The triangles of every chunk are
+    read once at load: reading a mesh back while frames are drawn waits for the graphics card (10 ms per chunk,
+    the hitch every 24 m of the first version; `ModernScatter` had the same and does the same now).
+  - Knobs: panel "Grass density" 0 ... 2 (`--grass=<k>`, default 1, 0 = none; for weaker graphics cards) ×
+    `DENSITY` 1.5 patches / m² × `BLADES` 224; `PATCH_R` 0.8 m, `LODS` (share of the blades, segments per blade),
+    `KEEP` (9 m, 1.25, 0.035), `CELL` 12 m, `REACH` 95 m, `SPARSE` (25 m, 70 m, 0.5), `ROAD_CLEAR` 0.5 m, `MIN_UP`
+    0.55, `AROUND` 6 chunks, `RANGE` 125 m (the blades are gone there; from 0.7 × on they sink), `BLADE_W` 2 cm,
+    `WIDEN` (0.55, 4.5), `BLADE_H` 0.2 ... 0.62 m, `WIND` 1, `JOBS` 2, `PER_FRAME` 3. About 5 million blades planted
+    around the camera on CL1's start straight, 2 million triangles of them drawn; cost below.
 - **Bushes and rocks on the slopes** (2026-12-16, `modern_scatter.gd`, table "scatter"). So that a slope is not a
   flat picture: single bushes (the bush asset's small plant, cut down to 10 000 triangles: `searsia_small`) and
   rocks (three of Poly Haven's rock_moss_set_01, 3 000 ... 4 500 triangles) stand on the terrain. Per kind the
@@ -929,8 +962,10 @@ What it does:
   ground with a grass layer; "rock": rock with a grass layer; bare cliffs and the beach's bare sand stay bare) and
   how level the ground must be. They stand only BEYOND the road's invisible walls (`TrackRoad.barrier_l` /
   `barrier_r` + `CLEAR` 1.5 m), where no car can get: they have no collision and need none. The same every load
-  (a random generator seeded per chunk and kind). Drawn per track chunk and model as a MultiMesh of the model
-  near (bush 25 m + the chunk's size) and of far cards with the model's baked picture beyond, up to `FAR` 700 m;
+  (a random generator seeded per chunk and kind). Drawn as MultiMeshes of the model per 16 m square of ground and,
+  per track chunk, of far cards with the model's baked picture, up to `FAR` 700 m (dissolving from `FAR_FADE`
+  580 m); every bush and rock is a model within its "near" (bush 55 m, rock 60 m) and a card beyond, changing
+  over at its own distance ("Stable levels of detail" below). The models cast no sun shadow, the cards do;
   scattered around the camera like the grass (`AROUND` 30 chunks = 720 m each way, `AT_LOAD` 8 of them at once,
   then two per frame). On CL1 bush 0.014 / m² (1.1 ... 3 m high), rock 0.008 / m² (0.5 ... 2.4 m wide).
 - **Smooth terrain** (2026-12-16, `modern_smooth.gd`; with `--modern`, own switch: panel "Smooth terrain (modern
@@ -1013,9 +1048,12 @@ What it does:
     normal. Light: `TrackMaterial.TRACK_LIGHT`, as the track's terrain. No shadows are cast (the sun's shadow range
     ends long before).
   - **Trees:** the plant models' baked pictures on cards (`TREE_SHADER`, as the roadside props' far cards), one
-    MultiMesh per model: 25 000 on CL1, in the woods (the same noise mask as the ground's dark wood colour) up to
-    2.6 km from the track, thinning out; further away the ground's colour alone. Behind the track's painted tree
-    walls (table "woods_behind": the strips' materials) woods stand and trees rise over the wall's top edge.
+    MultiMesh per model: 15 800 on CL1 (25 000 until the stabilisation round), in the woods (the same noise mask
+    as the ground's dark wood colour) up to 2.6 km from the track, thinning out; further away the ground's colour
+    alone. Behind the track's painted tree walls (table "woods_behind": the strips' materials) woods stand and
+    trees rise over the wall's top edge. Density: table "trees" `per_km2` (1100; was 1700) and `behind_walls`,
+    the trees per 6 m right behind a painted wall (1; was a fixed 3: with the 3D umbrella trees in front the
+    start's hillside was a wall of trees). The cards face the camera's place, as the roadside plants' cards.
   - **Aerial perspective** (`AERIAL`, shared by land, trees and blocks; they are `fog_disabled` and do it
     themselves): haze by distance with the scene's own density near the camera, handing over to a thin far
     density (`AERIAL_FAR`), in the scene's haze colour near and the colour of the sky just above the horizon far
@@ -1049,6 +1087,76 @@ What it does:
     buildings (the promenade's hotels disappear at 3 km as before); the mirror and the car's scenery probe see the
     landscape with their own far planes (the mirror: the same); the variants T / R get the same day landscape.
 
+### Stable levels of detail (stabilisation round, 2026-12-16)
+
+Played at 5120 x 1440 the look popped all the time and near objects vanished for a moment at the picture's edges.
+A picture of 1440 rows shows everything 1.6 times as big as the 900 rows the look was built and judged on, so
+every change of level that was "far enough" there happened in plain sight here. The causes found, and what was
+done (`verify/modern_lod.gd` checks that the rules still fit together):
+
+| what was seen | cause | now |
+|---|---|---|
+| bushes and rocks on the slopes gone for a moment, or a flat card right beside the road | a track chunk's bushes (24 m of road, up to 250 m wide) changed over all at once by the distance of the chunk's MultiMesh box, model and card at the same distance without overlap, and the two MultiMeshes' boxes had different centres: for some metres of driving neither was drawn. And a bush 20 m from the camera was a card while its chunk's centre was far | every instance changes over at its own distance, in the shader, by the pixel's distance from the camera; the nodes' ranges only skip what cannot show |
+| trees, palms and bushes jumped from picture to model (a 16 m palm at 170 m is 220 pixels tall at 1440 rows) | a hard switch (visibility ranges with hysteresis) | a dissolve: over the last 15 % of the distance (at least 8 m) the model is thinned out by a fixed screen pattern (interleaved gradient noise) and the card shows in exactly the pixels the model leaves out (`PLANT_SHADER` / `IMPOSTOR_SHADER` `fade`, `fade_in`); the same between the model and its coarser model |
+| every card swung round when the camera turned; cards thin at the edge of the wide picture | cards faced the camera's view direction | they face the camera's place (also the 15 800 far trees) |
+| grass blades flickered on and off while driving | the old thinning removed and restored whole blades at full height as the distance changed | blades grow out of the ground as their turn comes ("Grass") |
+| a hitch every 24 m (frame times 26 ms at a median of 14.6) | planting a new chunk read its meshes back from the graphics card while frames were drawn | read once at load; grass planted in a worker thread |
+| lamps, poles, parasols and signs jumped from sprite to object at 200 ... 300 m | a hard switch | Godot's visibility range fade over 15 m |
+
+Plant materials: the models' imported StandardMaterial3D became `PLANT_SHADER` (the same maps and values) because
+the dissolve must not run in the sun's shadow pass (a StandardMaterial3D's own distance fade does, with the
+light's distance) and a generated shader cannot be changed. One trap on the way: anisotropic filtering on its four
+maps cost three times the whole material at 5120 x 1440; it filters like the import (trilinear).
+
+Still open: the track's own meshes end at 3 km (`TRACK_FAR`) without a fade (the promenade's hotels across the
+bay); the kept painted tree walls and sprites do not change at all, so they do not pop either.
+
+### Cost (stabilisation round, 2026-12-16)
+
+Measured with the render cost probe (`perf_probe.gd`): `--perf` switches one part of the picture off after the
+other, each right after a measurement with everything on (the machine's state drifts: only neighbours compare),
+and prints medians of the frame time, the main viewport's GPU and CPU render time, draw calls and primitives.
+`--stand` measures at `--seg`; without it the car is moved along the road at `--speed` in fixed steps, the same
+stretch for every state.
+
+    Godot --path . -- --track=CL1 --modern --seg=12 --speed=150 --nopanel --nodebug --nodebugmap --perf --perfsize=5120x1440
+
+RX 9070 XT, Ryzen 9850X3D, default post settings (MSAA 4x, SSAO, road reflections, sun glare, bloom, speed blur),
+start straight (segment 12) and promenade (segment 330). Another Godot (a play test) ran on the same graphics
+card during the "before" runs; the runs without the look came out the same in both rounds (3.3 ... 4.2 ms), so
+the comparison holds. Frame times come in steps (the window's presentation); the GPU column is the finer measure.
+
+| frame ms (FPS) / GPU ms | start, standing | start, 150 km/h | promenade, standing | promenade, 150 km/h |
+|---|---|---|---|---|
+| 5120 x 1440 without `--modern` | 3.3 ... 3.7 (270 ... 300) / 3.0 | 3.7 ... 4.2 (240 ... 270) / 3.3 | 3.7 (270) / 3.0 | 3.7 (270) / 3.2 |
+| 5120 x 1440 before | 9.5 (105) / 8.2 | 14.6 (69) / 11.6, worst frame 26.6 | 7.8 (128) / 6.6 | 7.4 (135) / 6.3 |
+| 5120 x 1440 after | 6.4 (156) / 6.1 | 8.3 (120) / 7.5, worst frame 9.5 | 5.9 (170) / 5.4 | 6.1 (165) / 5.7 |
+| 2560 x 1440 without `--modern` | 3.3 ... 3.7 (270 ... 300) / 2.3 | 3.0 ... 3.3 (300 ... 330) / 2.4 | 3.0 ... 3.3 (300 ... 330) / 2.3 | 3.3 (300) / 2.4 |
+| 2560 x 1440 before | 7.6 (132) / 6.2 | 9.7 (103) / 7.6, worst frame 18.1 | 4.2 (240) / 3.6 | 4.2 (240) / 3.7 |
+| 2560 x 1440 after | 3.8 (264) / 3.5 | 4.8 (210) / 4.2 | 3.5 (285) / 3.2 | 3.7 (270) / 3.3 |
+
+What each part costs (GPU ms of the main viewport at 5120 x 1440; "car probe": whole frame ms, it is drawn outside
+the viewport; parts overlap, they do not add up):
+
+| part | start 150 km/h, before | after | promenade standing, before | after | what was done |
+|---|---|---|---|---|---|
+| roadside props (plants, lamps, signs) | 4.2 (10.7 million triangles, 7.7 of them in the shadow splits) | 1.2 (0.7) | 0.2 | 0.2 | plants' shadows from their cards; coarser model for the middle distance; nearer cards |
+| MSAA 4x | 3.6 | 2.2 | 1.8 | 1.6 | nothing (panel "Anti-aliasing"); cheaper because less is drawn |
+| car probe ("Reflect scenery"), frame ms | 3.7 | 0.8 | 1.1 | 0.3 | grass and the slopes' bush and rock models are not drawn into it (`ModernMaterial.DETAIL_LAYER`) |
+| track shading (the modern terrain shader against one plain material) | 2.5 | 1.0 | 2.0 | 1.1 | sides of the three-sided projection that do not count are not read |
+| sun shadows | 2.1 | 1.0 | 1.0 | 0.9 | (the plants' part) |
+| bushes and rocks on the slopes | 1.7 | 0.9 | 0.5 | 0.5 | models per 16 m square instead of per chunk, no model shadows |
+| grass | 0.1 (+ 1.5 ms of frame time in hitches) | 0.7 | 0.1 | 0.5 | six times the blades near the camera for 0.5 ms; no hitches |
+| distant landscape | 0.3 | 0.2 | 0.2 | 0.2 | fewer far trees |
+| SSAO, road reflections, bloom, speed blur, sun glare | 1.1, 0.2, 0.4, 0.4, 0.1 | 0.2, 0.3, 0.4, 0.3, 0 | 0.2, 0.3, 0.4, 0, 0 | 0.2, 0.3, 0.4, 0, 0 | nothing |
+| rails, sea | 0.2, 0.8 (noise: 0.1 standing) | 0.1, 0.1 | 0.2, 0.1 | 0.2, 0.1 | nothing |
+
+What is left at the start at 150 km/h (7.5 ms GPU against 3.3 without the look): MSAA 2.2, the props 1.2 (the
+nearest trees' leaves, pixel work), sun shadows 1.0, the terrain shader 1.0, the slopes' bushes 0.9, the grass 0.7.
+Levers for weaker machines, all in the panel: "Anti-aliasing" (2x / off), "Grass density", "Plant detail
+distance", "Render scale". Not measured: the cockpit view with its mirror, the variants, other tracks (only CL1
+has the look).
+
 What keeps the game's texture: everything not in the table (on CL1: the painted bushes and trees at the edge; of
 the props the boards, the boat and the buildings, and every animated or
 glowing sprite), and whatever the table
@@ -1078,10 +1186,15 @@ scene), so grip, skid marks, dust and sound are the same either way; `verify/mod
 | `SKY_EXPOSURE`, track "sky" `exposure` | | 1.0 | × the HDRI |
 | `SKY_KNEE` | | 0.7 | where the HDRI's roll-off towards 1 starts |
 | props table | `modern/<T>.json` "props": `model` (+ `height_k`) or `sign` ("diamond" / "rect", `back_view`, `face`), `range` m; `modern/sets.json` "models": `file`, `centre`, `sink` | per sprite | which sprite becomes which model / a 3D sign |
-| `RANGE_DEFAULT`, `RANGE_MARGIN` | `modern_props.gd` | 300 m, 15 m | model within, sprite beyond |
+| `RANGE_DEFAULT`, `RANGE_MARGIN` | `modern_props.gd` | 300 m, 15 m | built object within, sprite beyond; the fade's length |
+| "Plant detail distance", `--lod=<k>` | `ModernProps.lod_k` | 1 (0.5 ... 2.5) | × every model's `near` and `lod_from`; reloads the track |
+| "Plant shadows from the models", `--plantshadows=full` | `ModernProps.shadows_full` | off | near plants' sun shadows from the model instead of the card; reloads the track |
+| `"thin"` | `modern/<T>.json` "props", per sprite | CL1 umbrella tree 0.35 | share of the sprite's plants left out (only beyond the road's walls) |
+| `FADE` | `modern_props.gd` | 15 % of the distance, at least 8 m | length of the dissolve between two levels of a plant |
+| `--noleafa2c` | `ModernProps.leaf_a2c` | on | the models' leaves without alpha to coverage (measuring: 0.2 ms of 2.4 at the start, 5120 x 1440) |
 | built props | `modern/<T>.json` "props": `lamp` (`pole_u`, `arm_v`, `head`, `lens`, `banner`), `pole` (`u`, `top_v`, `board`), `parasol` (`foot`, `hub`, `radius`, `lean`, `colors`) | per sprite | uv positions in the sprite's picture the parts are built from |
-| `tint`, `near` | `modern/sets.json` "models" | jacaranda leaves 0.7 / 0.8 / 0.6, bush 0.8 / 0.9 / 0.7; near 150 / 100 / 170 m | rgb factor on a model's leaves; model within, impostor card beyond |
-| `ALPHA_FAR`, `NEAR_DEFAULT`, `IMPOSTOR_K` | `modern_props.gd` | 0.2, 140 m, 1.05 | the card's alpha threshold at small mip levels; default near; picture size / model extent |
+| `tint`, `near`, `lod`, `lod_from` | `modern/sets.json` "models" | jacaranda leaves 0.6 / 0.72 / 0.5, bush 0.8 / 0.9 / 0.7; near: tree 80, palm 120, bush 50, slope bush 55, rocks 60 m; coarser model from: tree 30, bush 20 m | rgb factor on a model's leaves; model within `near`, impostor card beyond; the coarser model's file and where it starts |
+| `ALPHA_FAR`, `NEAR_DEFAULT`, `IMPOSTOR_K` | `modern_props.gd` | 0.2, 60 m, 1.05 | the card's alpha threshold at small mip levels; default near; picture size / model extent |
 | `SIGN_THICK`, `SIGN_POST_R`, `METAL` | | 6 mm, 3.5 cm, grey 0.62 | the sign plate, its post, the galvanised steel |
 | `POST_COLOR`, `POST_SIDES` | | grey 0.56, 10 | the sign posts and the boards' backs |
 | plant presets | `tools/make_modern_props.py` `PRESETS`, `palm()` | | how much of a plant is kept; the palm's shape |
@@ -1089,6 +1202,9 @@ scene), so grip, skid marks, dust and sound are the same either way; `verify/mod
 | "Distant landscape (modern look)", `--nohorizon` | `ModernHorizon.enabled`, table "horizon" | on | the land beyond the track's terrain (above); reloads the track |
 | `HAZE_K`, table `haze` | `modern_horizon.gd`, `SceneLight.haze_far` | 0.3 | × the track's own haze density while the landscape shows (1 = the scene's haze as without it) |
 | `--nohorizoncache` | `ModernHorizon.cache` | cache on | build the landscape on every load |
+| table "trees": `per_km2`, `behind_walls` | `modern/<T>.json` "horizon" | CL1: 1100, 1 | far tree cards per km² of wood; per 6 m right behind a painted tree wall (`WALL_TREES` 3 without) |
+| `TRI_MIN` | `modern_material.gd` `SHADER` | 0.03 | a side of the three-sided projection that would count less is not read |
+| `--perf`, `--perfsize=`, `--perfframes=` | `perf_probe.gd` | | the render cost probe ("Cost" below) |
 
 Known limits of the prototype: the terrain is still the game's coarse, flat-shaded mesh, so the materials end at
 hard polygon edges; the kept painted bushes at the edge and the remaining sprites (buildings, boards) stand out against the new

@@ -11,7 +11,8 @@
 ##                     physics, no steering (so every state draws exactly the same pictures)
 ## Per state: mean and worst frame time (vsync off: the whole frame, CPU and GPU, incl. the car's reflection probe),
 ## the main viewport's render time on the GPU and on the CPU (RenderingServer.viewport_get_measured_render_time_*),
-## draw calls, primitives and objects of the frame (RenderingServer.get_rendering_info).
+## draw calls, primitives and objects of the frame (RenderingServer.get_rendering_info); for the base also the time
+## of all scripts' _process (Performance.TIME_PROCESS).
 ## A part's cost = base - (the state without it), the base measured right before it; medians over the frames. Parts overlap (shadows of the props are in "props" and in
 ## "sun shadows"), so the costs do not add up to the whole.
 class_name PerfProbe
@@ -99,15 +100,16 @@ func step(dt: float) -> void:
 		RenderingServer.viewport_get_measured_render_time_cpu(vp),
 		RenderingServer.get_rendering_info(RenderingServer.RENDERING_INFO_TOTAL_DRAW_CALLS_IN_FRAME),
 		RenderingServer.get_rendering_info(RenderingServer.RENDERING_INFO_TOTAL_PRIMITIVES_IN_FRAME),
-		RenderingServer.get_rendering_info(RenderingServer.RENDERING_INFO_TOTAL_OBJECTS_IN_FRAME)])
+		RenderingServer.get_rendering_info(RenderingServer.RENDERING_INFO_TOTAL_OBJECTS_IN_FRAME),
+		Performance.get_monitor(Performance.TIME_PROCESS) * 1000.0])
 	if _f >= SETTLE + frames:
-		var m := [0.0, 0.0, 0.0, 0.0, 0.0, 0.0]; var worst := 0.0
-		for k in 6:                                  # medians: another program on the GPU must not count
+		var m := [0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0]; var worst := 0.0
+		for k in 7:                                  # medians: another program on the GPU must not count
 			var col := []
 			for r: Array in _acc: col.append(float(r[k]))
 			col.sort(); m[k] = col[col.size() / 2]
 			if k == 0: worst = col[-1]
-		rows.append([states[_i], m[0], worst, m[1], m[2], m[3], m[4], m[5]])
+		rows.append([states[_i], m[0], worst, m[1], m[2], m[3], m[4], m[5], m[6]])
 		_next()
 
 func _next() -> void:
@@ -130,8 +132,8 @@ func _report() -> void:
 	for r: Array in bases:
 		if r[1] == mid[mid.size() / 2]: b0 = r
 	print("PERF %-20s %8s %8s %8s %8s %7s %9s %7s" % ["state", "frame ms", "worst", "gpu ms", "cpu ms", "draws", "prims", "objects"])
-	print("PERF %-20s %8.2f %8.2f %8.2f %8.2f %7d %9d %7d   (%.1f FPS; the %d bases: %.2f ... %.2f ms)" % ["base", b0[1], b0[2], b0[3], b0[4],
-		int(b0[5]), int(b0[6]), int(b0[7]), 1000.0 / b0[1], bases.size(), lo, hi])
+	print("PERF %-20s %8.2f %8.2f %8.2f %8.2f %7d %9d %7d   (%.1f FPS; the %d bases: %.2f ... %.2f ms; scripts %.2f ms)" % ["base", b0[1], b0[2], b0[3], b0[4],
+		int(b0[5]), int(b0[6]), int(b0[7]), 1000.0 / b0[1], bases.size(), lo, hi, b0[8]])
 	print("PERF %-20s %8s %8s %8s %8s %7s %9s %7s" % ["cost of (base - off)", "frame ms", "", "gpu ms", "cpu ms", "draws", "prims", "objects"])
 	for i in range(1, rows.size(), 2):
 		var b: Array = rows[i - 1]; var r: Array = rows[i]

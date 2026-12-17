@@ -175,8 +175,8 @@ picture of that model for the far level of detail, rendered by `tools/bake_impos
 | `assets/modern/coast_sand_01/` (sand) | https://polyhaven.com/a/coast_sand_01 | Rob Tuytel | CC0 | 2.6 MB |
 | `assets/modern/rock_face_03/` (rock) | https://polyhaven.com/a/rock_face_03 | Dario Barresi (photography), Rico Cilliers (processing) | CC0 | 2.7 MB |
 | `assets/modern/concrete_wall_008/` (concrete) | https://polyhaven.com/a/concrete_wall_008 | Charlotte Baglioni (photography), Dario Barresi (processing) | CC0 | 1.7 MB |
-| `assets/modern/props/jacaranda_tree/` (tree: reduced mesh, its crown reshaped flat by the tool, + 1K textures) | https://polyhaven.com/a/jacaranda_tree | Rob Tuytel, Rico Cilliers | CC0 | 13.9 MB |
-| `assets/modern/props/searsia_burchellii/` (bush: its medium plant, and `searsia_small`: its small plant for the slopes, reduced + 1K textures) | https://polyhaven.com/a/searsia_burchellii | James Ray Cock, Jenelle van Heerden | CC0 | 6.8 MB |
+| `assets/modern/props/jacaranda_tree/` (tree: reduced mesh, its crown reshaped flat by the tool, `jacaranda_tree_lod1`: a coarser one made from it for the middle distance, + 1K textures) | https://polyhaven.com/a/jacaranda_tree | Rob Tuytel, Rico Cilliers | CC0 | 13.9 MB |
+| `assets/modern/props/searsia_burchellii/` (bush: its medium plant, `searsia_burchellii_lod1`: a coarser one made from it, and `searsia_small`: its small plant for the slopes, reduced + 1K textures) | https://polyhaven.com/a/searsia_burchellii | James Ray Cock, Jenelle van Heerden | CC0 | 6.8 MB |
 | `assets/modern/props/rocks/` (three rocks of the set, merged on a 9 cm grid by the tool, + 1K textures; `*_impostor.png` baked) | https://polyhaven.com/a/rock_moss_set_01 | Kless Gyzen | CC0 | 0.9 MB |
 | `assets/modern/props/palm/textures/` (bark of the generated palm) | https://polyhaven.com/a/palm_tree_bark | Dimitrios Savva, Rico Cilliers | CC0 | 4.9 MB |
 | `assets/modern/weathered_brown_planks/` (timber of the guard rail posts: albedo, normal, AO / roughness 1K) | https://polyhaven.com/a/weathered_brown_planks | Dimitrios Savva, Rico Cilliers | CC0 | 0.6 MB |
@@ -193,7 +193,7 @@ they hold material names and numbers we measured, no game pixels.
 
 | code | source | author | licence |
 |---|---|---|---|
-| the grass blade shader in `modern_grass.gd` (`SHADER`: adapted, see the file's header and docs/GRAPHICS.md "Grass on the verges") | https://github.com/2Retr0/GodotGrass (`assets/shaders/spatial/grass.gdshader`) | Ethan Truong (2Retr0), (c) 2024 | MIT, text in `modern/LICENSE-GodotGrass.txt` |
+| the grass blade shader in `modern_grass.gd` (`SHADER`: adapted, see the file's header and docs/GRAPHICS.md "Modern look", "Grass") | https://github.com/2Retr0/GodotGrass (`assets/shaders/spatial/grass.gdshader`) | Ethan Truong (2Retr0), (c) 2024 | MIT, text in `modern/LICENSE-GodotGrass.txt` |
 
 ### Not generated: gaps
 
