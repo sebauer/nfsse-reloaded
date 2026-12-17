@@ -76,6 +76,12 @@ const HEAD_K := 0.1
 const HEAD_ONSET := Vector2(-0.035, 0.005)
 const HEAD_CAP := 3.0
 const HEAD_WHITE := 0.6
+## Headlights on cars (car_mesh.gd CAR_LIGHT_GLSL, docs/LIGHTING.md 1.8): the car bodies and tyres get the beams with
+## Lambert capped at car_head × what a level face at the same spot gets (the HEAD_CAP rule of the track, with its own
+## knob) and the HEAD_WHITE knee. HEAD_CAR = the default of "Headlights on cars" (--headlightcars=<k>, 0 ...
+## HEAD_CAR_MAX; HEAD_CAR_MAX = about uncapped: 1 / HEAD_K).
+const HEAD_CAR := 10.0                 # the owner, 2026-12-17 (was 3 = HEAD_CAP): the HEAD_WHITE knee alone tames the cars
+const HEAD_CAR_MAX := 10.0
 const HEAD_SHADOW_BIAS := 0.03
 const HEAD_SHADOW_NORMAL_BIAS := 1.0
 const HEAD_SHADOW_BLUR := 1.0
@@ -293,11 +299,22 @@ const HEAD_AUTO_ON_S := 0.5    # the author, 2026-12-07 (was 1.0)
 const HEAD_AUTO_OFF_S := 0.5   # the author, 2026-12-07 (was 2.0)
 const HEAD_AUTO_DELAY_MAX := 3.0       # s, slider / CLI range of both delays (0 ... this)
 const HEAD_AUTO_FADE_S := 0.2
+## Beams under a roof (2026-12-17, docs/LIGHTING.md 1.8 "Beams under a roof"): while the car's sensor (auto_on, the
+## same switch with the same delays as Auto, but read in every mode: On too) says it is under a roof (tunnel modes or
+## CL3's forest), the beams' energy is × head_roof ("Beams under a roof", --headlightroof=<k>, 1 ... HEAD_ROOF_MAX; a
+## LIGHT_SCENE field "head_roof" replaces it in that scene: scene_roof), faded in / out over HEAD_ROOF_FADE_S
+## (roof_amount). Only the beams (road, scenery and cars they light), not the lens glow, glare or fog cones.
+const HEAD_ROOF := 2.5
+const HEAD_ROOF_MAX := 4.0
+const HEAD_ROOF_FADE_S := 0.5
 const HEAD_AUTO_JUMP := 8               # nodes between two updates: a teleport (a car at 300 km/h does 1 ... 2 per frame)
 
 enum {AUTO, ON, OFF}
 static var mode := AUTO                 # "Headlights" (--headlights=auto|on|off)
-static var head_strength := 0.15        # (the owner, 2026-12-11, was 0.25) "Headlight strength" (--headlightstrength=<k>, 0 ... 2): the beams on the road
+static var head_strength := 0.35        # (2026-12-17 with "Headlights on cars"; the owner 2026-12-11 0.15, was 0.25) "Headlight strength" (--headlightstrength=<k>, 0 ... 2): the beams on the road
+static var car_head := HEAD_CAR         # "Headlights on cars" (--headlightcars=<k>, 0 ... HEAD_CAR_MAX): the beams' cap on car bodies
+static var head_roof := HEAD_ROOF       # "Beams under a roof" (--headlightroof=<k>, 1 ... HEAD_ROOF_MAX)
+static var scene_roof := -1.0           # LIGHT_SCENE "head_roof" of the scene (SceneLight.apply), < 0 = none: head_roof
 static var head_glare := 1.0            # "Headlight glare" (--headlightglare=<k>, 0 ... 2): glare and lens glow
 static var beam_fog := 1.0              # "Beam in fog" (--beamfog=<k>, 0 ... 2, 0 = off): the cones in fog
 static var haze := 0.0                  # the haze density now (SceneLight.haze_now at the camera; main.gd _car_lights every frame)
@@ -335,6 +352,7 @@ var tail_only := 0.0                    # the tail lights' part of tail_glow (no
 var auto_on := false                    # Auto's tunnel switch (auto_step), before the fade
 var auto_amount := 0.0                  # ... faded over HEAD_AUTO_FADE_S: what target() gets in a day scene
 var auto_t := 0.0                       # s of game time the car has been on the other kind of node than auto_on says
+var roof_amount := 0.0                  # under a roof 0 ... 1: auto_on faded over HEAD_ROOF_FADE_S (any "Headlights" mode)
 var auto_fresh := true                  # the next auto_step takes the state from the car's node at once
 var auto_tick := -1                     # car tick count (CarModel.timer_ticks) of the last auto_update
 var auto_node := -1                     # the car's node at the last auto_update
@@ -371,6 +389,7 @@ func auto_reset() -> void:
 func auto_step(dt: float, in_tunnel: bool) -> float:
 	if auto_fresh:
 		auto_fresh = false; auto_on = in_tunnel; auto_t = 0.0; auto_amount = 1.0 if in_tunnel else 0.0
+		roof_amount = auto_amount
 		return auto_amount
 	if in_tunnel == auto_on: auto_t = 0.0
 	else:
@@ -378,13 +397,20 @@ func auto_step(dt: float, in_tunnel: bool) -> float:
 		if auto_t > (head_on_delay if in_tunnel else head_off_delay) - 1e-6:
 			auto_on = in_tunnel; auto_t = 0.0
 	auto_amount = move_toward(auto_amount, 1.0 if auto_on else 0.0, dt / HEAD_AUTO_FADE_S)
+	roof_amount = move_toward(roof_amount, 1.0 if auto_on else 0.0, dt / HEAD_ROOF_FADE_S)
 	return auto_amount
+
+## The beams' factor under a roof now: 1 in the open, "Beams under a roof" (or the scene's "head_roof") under one,
+## smoothstep-faded by roof_amount.
+func roof_factor() -> float:
+	var k := scene_roof if scene_roof >= 0.0 else head_roof
+	return lerpf(1.0, k, smoothstep(0.0, 1.0, roof_amount))
 
 ## Auto from the car (main.gd every frame): game time from its physics ticks (`ticks` = CarModel.timer_ticks, TICK per s;
 ## the pause and a stopped simulation stand still), the car's segment `seg` on `road`. A jump of more than
 ## HEAD_AUTO_JUMP nodes or ticks running backwards (a new car) count as a teleport (auto_reset). Returns auto_amount.
 func auto_update(road: TrackRoad, seg: int, ticks: int) -> float:
-	if road == null: auto_reset(); auto_amount = 0.0; return 0.0
+	if road == null: auto_reset(); auto_amount = 0.0; roof_amount = 0.0; return 0.0
 	var n := road.node(seg)
 	if auto_node >= 0:
 		var jump := absi(n - auto_node)
@@ -510,7 +536,7 @@ func step(dt: float, tgt: float) -> void:
 	brake = move_toward(brake, 1.0 if mesh.brake_lit else 0.0, dt / FADE_TIME)
 	var n: Node3D = mesh.sprung if mesh.sprung != null else mesh
 	if n.is_inside_tree() and is_inside_tree(): global_transform = n.global_transform
-	var he := HEAD_ROAD * beam_k * head_strength * scene_head * amount
+	var he := HEAD_ROAD * beam_k * head_strength * scene_head * amount * roof_factor()
 	for s in head:
 		s.spot_range = head_range
 		s.light_energy = he
@@ -521,6 +547,7 @@ func step(dt: float, tgt: float) -> void:
 	lens_glow = LENS_GLOW * head_glare * scene_head * amount
 	tail_only = TAIL_GLOW * tail_strength * amount * (1.0 - brake)
 	tail_glow = tail_only + BRAKE_GLOW * brake_strength * brake
+	if mesh.head_car_set != car_head: mesh.set_head_car()   # "Headlights on cars" changed (every car with lights)
 	mesh.set_glow(lens_glow, tail_glow, tail_only)   # third brake lights (brake_only) glow with the brake part only
 	# glare and fog cones (not with the body hidden: the views from the seat keep only the cones)
 	var fs := fog_sat(haze)
@@ -654,7 +681,8 @@ static func beam_profile(h: float) -> Array:
 ## CL3's forest after "Headlights on delay", off "Headlights off delay" after one), "Headlights on delay" / "Headlights
 ## off delay" (CarLights.head_on_delay / head_off_delay 0 ... HEAD_AUTO_DELAY_MAX s, --headlightondelay=<s>,
 ## --headlightoffdelay=<s>; Auto only), "Headlight strength" (CarLights.head_strength 0 ... 2,
-## --headlightstrength=<k>: the beams), "Headlight glare" (CarLights.head_glare 0 ... 2, --headlightglare=<k>: glare and
+## --headlightstrength=<k>: the beams), "Beams under a roof" (CarLights.head_roof 1 ... HEAD_ROOF_MAX,
+## --headlightroof=<k>), "Headlights on cars" (CarLights.car_head 0 ... HEAD_CAR_MAX, --headlightcars=<k>), "Headlight glare" (CarLights.head_glare 0 ... 2, --headlightglare=<k>: glare and
 ## lens glow), "Beam in fog" (CarLights.beam_fog 0 ... 2, --beamfog=<k>: the fog cones), "Headlight range" (CarLights.head_range HEAD_RANGE_MIN ... _MAX m, --headlightrange=<m>), "Tail light glow" (CarLights.tail_strength
 ## 0 ... 2, --tailglow=<k>: tail glow and the red light behind the car) and "Brake light glow" (CarLights.brake_strength
 ## 0 ... 2, --brakeglow=<k>).
@@ -668,6 +696,8 @@ static func add_controls(box: VBoxContainer) -> void:
 			CarLights.head_on_delay = clampf(float(a.substr(19)), 0.0, CarLights.HEAD_AUTO_DELAY_MAX)
 		if a.begins_with("--headlightoffdelay="):
 			CarLights.head_off_delay = clampf(float(a.substr(20)), 0.0, CarLights.HEAD_AUTO_DELAY_MAX)
+		if a.begins_with("--headlightcars="): CarLights.car_head = clampf(float(a.substr(16)), 0.0, CarLights.HEAD_CAR_MAX)
+		if a.begins_with("--headlightroof="): CarLights.head_roof = clampf(float(a.substr(16)), 1.0, CarLights.HEAD_ROOF_MAX)
 		if a.begins_with("--headlightglare="): CarLights.head_glare = clampf(float(a.substr(17)), 0.0, 2.0)
 		if a.begins_with("--beamfog="): CarLights.beam_fog = clampf(float(a.substr(10)), 0.0, 2.0)
 		if a.begins_with("--tailglow="): CarLights.tail_strength = clampf(float(a.substr(11)), 0.0, 2.0)
@@ -704,8 +734,16 @@ static func add_controls(box: VBoxContainer) -> void:
 		("Auto only: time the car must spend in the open (without a break) before the headlights switch off;\n"
 		+ "a shorter gap between two tunnels keeps them on (%.2f s = default)") % CarLights.HEAD_AUTO_OFF_S,
 		func(x: float) -> String: CarLights.head_off_delay = x; return "Headlights off delay %.2f s" % x)
-	mk.call(0.0, 2.0, 0.05, CarLights.head_strength, "The headlight beams: their light on the road and the scenery (0.15 = default)",
+	mk.call(0.0, 2.0, 0.05, CarLights.head_strength, "The headlight beams: their light on the road and the scenery (0.35 = default)",
 		func(x: float) -> String: CarLights.head_strength = x; return "Headlight strength × %.2f" % x)
+	mk.call(1.0, CarLights.HEAD_ROOF_MAX, 0.05, CarLights.head_roof,
+		("The headlight beams × this while the car is under a roof (tunnels, CL3's forest; the light sensor's\n"
+		+ "state, also with the headlights On), faded in and out (%.2f = default, 1 = off)") % CarLights.HEAD_ROOF,
+		func(x: float) -> String: CarLights.head_roof = x; return "Beams under a roof × %.2f" % x)
+	mk.call(0.0, CarLights.HEAD_CAR_MAX, 0.1, CarLights.car_head,
+		("The headlight beams on cars (every car's beams on every other car): a car facing the lamps gets at most\n"
+		+ "this × the road's light at its place (%.1f = default, %.0f = about uncapped)") % [CarLights.HEAD_CAR, CarLights.HEAD_CAR_MAX],
+		func(x: float) -> String: CarLights.car_head = x; return "Headlights on cars × %.1f" % x)
 	mk.call(0.0, 2.0, 0.05, CarLights.head_glare,
 		"Glare of the headlights seen from in front (every car, far ones too) and the glow of the lit lenses (1 = default)",
 		func(x: float) -> String: CarLights.head_glare = x; return "Headlight glare × %.2f" % x)

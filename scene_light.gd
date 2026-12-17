@@ -68,6 +68,8 @@ const AMBIENT_ENERGY := 0.4
 ## "head" (Reloaded, car_lights.gd, default 1.0): × the headlight beams and lens glow in this scene (with "Headlight
 ## strength"), not the tail / brake glow. 0.5 on every T variant (dusk / overcast: full beams killed the mood; the
 ## author, 2026-12-06); the night tracks TR3, TR4, TR7 keep 1.
+## "head_roof" (Reloaded, car_lights.gd, optional): replaces "Beams under a roof" (CarLights.head_roof) in this scene:
+## × the beams while the car is under a roof (CarLights.roof_factor). No scene sets it yet.
 ## "cockpit" (Reloaded, cockpit.gd, default Cockpit.COCKPIT_DARK 0.75 in a "dark" scene, else 1.0): × the sun / ambient
 ## part of the cockpit view's measured dashboard light (not the lamps). Untuned guesses: TR3 0.6, TR4 0.3 (its night scene is lit
 ## like a day by the 50° sun; the lamps carry it), TR7 0.65; a variant inherits the track's (TR3 T, TR7 T).
@@ -796,6 +798,7 @@ func apply() -> void:
 	dark = bool(ls.get("dark", false))
 	tunnel_amb_min = float(ls.get("tunnel_ambient", TUNNEL_AMBIENT_MIN))
 	if car_lights != null: car_lights.scene_head = float(ls.get("head", 1.0))
+	CarLights.scene_roof = float(ls.get("head_roof", -1.0))   # "Beams under a roof" of this scene (< 0: the slider's)
 	apply_sun_dir()
 	if sun.rotation_degrees != sun_shadow_rot:      # only after a sun slider moved: main.gd turns the prop shadows
 		sun_shadow_rot = sun.rotation_degrees; sun_moved.emit()

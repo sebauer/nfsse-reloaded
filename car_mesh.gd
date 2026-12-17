@@ -221,6 +221,38 @@ vec3 sun_specular(vec3 nrm, vec3 view, mat4 inv_view, vec3 f0, float rough) {
 	return sun_spec.w * sun_knee(m * sun_bright()) * (sp / m) * sun_hue();
 }
 """
+
+## Headlights on cars (2026-12-17, docs/LIGHTING.md 1.8 "Headlights on cars"): the lit car shaders' light(). The car
+## headlights' SpotLight3Ds are told apart by their light_specular (CarLights.HEAD_SPECULAR: Godot hands 2 × it to the
+## shader as SPECULAR_AMOUNT, the same mark the track shader uses; no extra lights or cull masks). Every other light (the
+## sun, the track lamps' omni pool, the red rear lights) gets what Godot 4.7's light_compute (scene_forward_lights_inc.glsl)
+## gave these materials before: Lambert, N·L / π × colour × attenuation (measured: the player's car in AL1's daylight is
+## unchanged to within the run-to-run noise; Burley was 1 ... 4 % darker on the paint), with size A = 0 (spots and omnis
+## have no light_size; the sun's angle is 0 unless soft shadows are on, then A = 1 - cos(angle): a hair of light on faces
+## turned from the sun is lost); the light specular is off anyway (specular_disabled). A headlight gets Lambert
+## (N·L, faded in over HEAD_ONSET), capped at head_car.z ("Headlights on cars", CarLights.car_head) × what a level
+## face at this spot gets (max(lamp elevation, HEAD_K), the track's HEAD_CAP rule), then the track's soft knee
+## HEAD_WHITE on what the lamp adds to the pixel (albedo × light, brightest channel). Without it a car's back facing
+## the beam head-on got about 1 / HEAD_K = 10 × the grazing road beside it and blew out white. The lamp reflections in
+## the paint (LIGHT_GLSL, the probe) are emission / environment, not light(): untouched.
+const CAR_LIGHT_GLSL := """
+uniform vec4 head_car = vec4(0.9, 0.1, 10.0, 0.6);   // HEAD_MARK (2 × HEAD_SPECULAR), HEAD_K, "Headlights on cars", HEAD_WHITE
+uniform vec2 head_onset = vec2(-0.035, 0.005);      // CarLights.HEAD_ONSET
+void light() {
+	if (LIGHT_IS_DIRECTIONAL || abs(SPECULAR_AMOUNT - head_car.x) > 1e-4) {
+		float cndl = max(min(dot(NORMAL, LIGHT), 1.0), 0.0);
+		DIFFUSE_LIGHT += LIGHT_COLOR * (cndl / PI) * ATTENUATION;
+	} else {
+		float ndl = dot(NORMAL, LIGHT);
+		float ly = dot(LIGHT, VIEW_MATRIX[1].xyz);      // the lamp's elevation seen from here (world up in view space)
+		float ng = min(max(ndl, 0.0), head_car.z * max(ly, head_car.y)) * smoothstep(head_onset.x, head_onset.y, ndl);
+		vec3 e = LIGHT_COLOR * (ng / PI) * ATTENUATION;
+		float o = max(max(e.r * ALBEDO.r, e.g * ALBEDO.g), e.b * ALBEDO.b);
+		if (o > 1e-6) e *= head_car.w * (1.0 - exp(-o / head_car.w)) / o;
+		DIFFUSE_LIGHT += e;
+	}
+}
+"""
 const MAT_DIR := "res://materials"
 const MAT_CLASSES := ["paint", "glass", "trim", "chrome", "rubber", "light"]
 const MAT_PARAMS := {
@@ -537,7 +569,7 @@ vec3 light_refl(vec3 vtx, vec3 nrm, vec3 view, mat4 inv_view, vec3 f0, float rou
 const BODY_LIT_SHADER := """
 shader_type spatial;
 render_mode cull_back, specular_disabled;
-""" + TUNNEL_GLSL + LIGHT_GLSL + LAMP_GLSL + SUN_SPEC_GLSL + """
+""" + TUNNEL_GLSL + LIGHT_GLSL + LAMP_GLSL + SUN_SPEC_GLSL + CAR_LIGHT_GLSL + """
 const int N = 24;              // ARCH_SAMPLES
 uniform sampler2D albedo_tex : source_color, filter_linear_mipmap_anisotropic, repeat_disable;
 uniform sampler2D mat_tex : filter_nearest, repeat_disable;           // class id × 1/255 per texel
@@ -714,7 +746,7 @@ void fragment() {
 const TYRE_LIT_SHADER := """
 shader_type spatial;
 render_mode cull_back, specular_disabled;
-""" + TUNNEL_GLSL + LIGHT_GLSL + SUN_SPEC_GLSL + """
+""" + TUNNEL_GLSL + LIGHT_GLSL + SUN_SPEC_GLSL + CAR_LIGHT_GLSL + """
 uniform sampler2D tyre_still : source_color, filter_linear_mipmap_anisotropic;
 uniform sampler2D tyre_blur : source_color, filter_linear_mipmap_anisotropic;
 uniform float blur = 0.0;
@@ -797,6 +829,7 @@ var mat_keys := {}                      # material-map key -> its body ShaderMat
 var look := []                          # [ShaderMaterial, lit shader, unlit shader] of every body and tyre material
 var daylight := 1.0                     # 0 in tunnels (set_daylight)
 var lr_n := 0                           # reflected track lights (set_lights); 0 = none
+var head_car_set := -1.0                # CarLights.car_head as set on the materials (CarLights.step re-sets it on a change)
 var lr_ps := PackedVector4Array()       # their position (world) and radius, LIGHT_MAX entries
 var lr_cl := PackedVector4Array()       # their radiance and length
 var probe: ReflectionProbe              # "Reflect scenery", null while off
@@ -1463,7 +1496,16 @@ func set_lights(ps: PackedVector4Array, cl: PackedVector4Array, n: int) -> void:
 	lr_cl = cl.slice(0, n); lr_cl.resize(LIGHT_MAX)
 	for l: Array in look: _set_light_params(l[0] as ShaderMaterial)
 
+## "Headlights on cars" (CarLights.car_head) on every material of the car (CarLights.step after a change).
+func set_head_car() -> void:
+	for l: Array in look: _set_light_params(l[0] as ShaderMaterial)
+	head_car_set = CarLights.car_head
+
 func _set_light_params(m: ShaderMaterial) -> void:
+	m.set_shader_parameter("head_car", Vector4(2.0 * CarLights.HEAD_SPECULAR, CarLights.HEAD_K, CarLights.car_head,
+		CarLights.HEAD_WHITE))
+	m.set_shader_parameter("head_onset", CarLights.HEAD_ONSET)
+	head_car_set = CarLights.car_head
 	if lr_ps.size() != LIGHT_MAX: lr_ps.resize(LIGHT_MAX); lr_cl.resize(LIGHT_MAX)
 	m.set_shader_parameter("lr_n", lr_n)
 	m.set_shader_parameter("lr_ps", lr_ps); m.set_shader_parameter("lr_cl", lr_cl)
