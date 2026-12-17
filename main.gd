@@ -123,6 +123,7 @@ var scene_light: SceneLight   # Reloaded: sun, ambient, bloom, haze per track an
 var sun: DirectionalLight3D  # = scene_light.sun
 var track_mat := TrackMaterial.new()   # Reloaded: the track shader, emissive lights, far glow (track_material.gd)
 var track_overlaps := TrackOverlaps.new()   # Reloaded: where far road parts overlap, only the camera's leg
+var reflect: TrackReflect = null     # Reloaded: the track's reflection table (walls, ceilings; track_reflect.gd), null = none
 var track_lights: TrackLights  # Reloaded: lights at the lamps painted into the tunnels (track_lights.gd)
 var car_lights: CarLights      # Reloaded: the car's headlights, tail and brake lights (car_lights.gd)
 var horizon_mirror_mode := "auto"      # game panel "Horizon mirror" (--horizonmirror=auto|on|off, HORIZON_MIRROR)
@@ -907,6 +908,7 @@ func _load_track(i: int) -> void:
 		var t := track_names[i - 1]
 		road = TrackRoad.load_json("%s/%s/%s_road.json" % [TRACK_DIR, t, t])
 		if road == null: status.text = "Cannot read road JSON: " + t
+	reflect = TrackReflect.load_track(TRACK_DIR, road.track_name) if road != null else null
 	_scan_variants(road.track_name if road != null else "")
 	# the sun sliders back to the scene's values (or --sunelev / --sunheading), the sun turned to the scene's direction
 	# before the props: their sun-facing shadows are turned to it
@@ -2419,7 +2421,7 @@ func _process(dt: float) -> void:
 		d.get("slip_f", 0.0), d.get("slip_r", 0.0), int(d.get("sat_f", 0.0) * 100), int(d.get("sat_r", 0.0) * 100),
 		d.get("lim_f", 0.0), d.get("lim_r", 0.0), d.get("ax", 0.0), d.get("ay", 0.0), rad_to_deg(car.yaw_rate),
 		"pad" if car.steer_analog else "keys", car.steer, car.steer_eff,
-		"   Squeal" if car.squeal else "", "   Skid marks" if car.skid_f or car.skid_r else "", _track_hud()]
+		"   Squeal" if car.squeal else "", "   Skid marks" if car.skid_f or car.skid_r else "", _track_hud() + _walls_hud()]
 	if opponent != null and road != null: hud.text += "\n" + opponent.ai.rubber_text() + "\n" + opponent.ai.rc.text()
 	if opponents.size() > 1 and road != null:
 		hud.text += "\n%d opponents: physics + AI + collisions %.2f ms per tick (first opponent above)" % [opponents.size(), tick_usec / 1000.0]
@@ -2818,6 +2820,12 @@ func _track_hud() -> String:
 		+ ("   COUNTDOWN %.1f s" % race_start.to_go() if race_start.counting() else "")
 		+ "   Cam %d %s%s" % [crash_cam.mode, "classic" if crash_cam.classic else "modern",
 			" (hold %d)" % crash_cam.timer if crash_cam.timer > 0 else ""]]
+
+## F3 line of the reflection table (TrackReflect) at the car: walls left / right of it, the ceiling, their heights and
+## kinds; "" without a table.
+func _walls_hud() -> String:
+	if reflect == null or road == null: return ""
+	return "\n" + TrackReflect.text(reflect.at(road.along_f(car.segment, car.pos), car.road_offset))
 
 ## Drive log (Reloaded, telemetry): starts writing one CSV line per physics tick to `path` (absolute, res:// or
 ## user://; "" = user://drivelog_<car>_<track>_<time>.csv). Header lines start with '#'. Buffered; written on stop,

@@ -10,7 +10,7 @@ What each step makes, from which original file and for whom: ASSETS.md. The step
   --out DIR          output root (default: the repository root, i.e. its cars/ and tracks/)
   --only S,S,...     only these steps (see --list); default: all default steps
   --cars C,C,...     only these cars (pbs, bnk, dash, cfm, materials); e.g. DVIPER,CZR1
-  --tracks T,T,...   only these tracks (road, horizon, glb, anim, variants, collision, anomalies); e.g. AL1,TR7
+  --tracks T,T,...   only these tracks (road, horizon, glb, reflect, anim, variants, collision, anomalies); e.g. AL1,TR7
   --list             list the steps, their sources and outputs, and what exists in --out; builds nothing
   --force            rebuild and overwrite existing outputs (default: a unit whose output exists is skipped,
                      "skip (exists)", so hand-corrected files are never lost)
@@ -285,6 +285,21 @@ def run_glb(c, t, tri_p, fam, st):
     tool(c, 'track_glb.py', 'overlaps', tri_p, fam, os.path.join(d, t + '_overlaps.json'))
 
 
+def units_reflect(c):
+    """Reloaded's own reflection table (tools/track_reflect.py, no game data): rays against the track glb"""
+    for t in track_list(c):
+        d = os.path.join(c.out, 'tracks', t)
+        srcs = [os.path.join(d, t + x) for x in ('.glb', '_road.json')]
+        ok = all(os.path.exists(s) for s in srcs)
+        ov = os.path.join(d, t + '_overlaps.json')
+        if os.path.exists(ov):
+            srcs.append(ov)
+        yield t, 'tracks/%s/%s_reflect.json' % (t, t), srcs if ok else [], \
+            (lambda st, t=t: run([sys.executable, os.path.join(ROOT, 'tools', 'track_reflect.py'),
+                                  os.path.join(c.out, 'tracks'), t, '--out', os.path.join(st, 'tracks')])) \
+            if ok else None
+
+
 def analysis_units(c, script, suffix):
     for t in track_list(c):
         src = os.path.join(c.out, 'tracks', t, t + '_road.json')
@@ -324,6 +339,9 @@ STEPS = [
     ('glb', True, 'auto', units_glb, 'track_glb.py export + overlaps',
      'SIMDATA/MISC/<T>.TRI + SIMDATA/ETRACKFM/<T3>_001.FAM', 'tracks/<T>/<T>.glb + <T>_overlaps.json',
      'main.gd (track model, props), track_overlaps.gd, verify/prop_anim.gd, prop_sprites.gd, terrain_textured.py'),
+    ('reflect', True, 'auto', units_reflect, 'tools/track_reflect.py (Reloaded, numpy)',
+     'tracks/<T>/<T>.glb + <T>_road.json + <T>_overlaps.json (steps glb, road)', 'tracks/<T>/<T>_reflect.json',
+     'track_reflect.gd (main.gd F3 line; the sound reflections), verify/track_reflect.gd'),
     ('anim', True, 'auto', units_anim, 'fam.py anim', 'SIMDATA/MISC/<T>.TRI + ETRACKFM/<T3>_001.FAM',
      'tracks/<T>/<T>_anim.json + _anim_<slot>.png', 'main.gd _collect_prop_anim, verify/prop_anim.gd'),
     ('variants', True, 'auto', units_variants, 'fam.py textures + horizon + anim',
