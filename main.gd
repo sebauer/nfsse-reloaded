@@ -130,6 +130,7 @@ var modern_rails := ModernRails.new()  # ... its guard rails and fences (modern_
 var modern_scatter := ModernScatter.new()  # ... its bushes and rocks on the slopes (modern_scatter.gd)
 var modern_smooth := ModernSmooth.new()  # ... its smooth terrain normals (modern_smooth.gd)
 var modern_grass := ModernGrass.new()  # ... its grass tufts on the verges (modern_grass.gd)
+var modern_horizon := ModernHorizon.new()  # ... its distant landscape beyond the track's terrain (modern_horizon.gd)
 var track_overlaps := TrackOverlaps.new()   # Reloaded: where far road parts overlap, only the camera's leg
 var track_lights: TrackLights  # Reloaded: lights at the lamps painted into the tunnels (track_lights.gd)
 var car_lights: CarLights      # Reloaded: the car's headlights, tail and brake lights (car_lights.gd)
@@ -721,6 +722,7 @@ func _build_world() -> void:
 	scene_light.coat_sun_changed.connect(func() -> void: if car_mesh != null: car_mesh.apply_sky())
 	scene_light.coat_sun_changed.connect(modern.update_sun)      # modern look: the HDRI's sun follows the sun sliders
 	scene_light.coat_sun_changed.connect(func() -> void: modern_ocean.set_sky(modern, scene_light))
+	scene_light.coat_sun_changed.connect(func() -> void: modern_horizon.set_sky(modern, scene_light))
 	scene_light.build(e); sun = scene_light.sun     # light part of the environment, the sun and the coat's sun
 	post = PostFx.new(); post.name = "post_fx"; add_child(post); post.scene_light = scene_light
 	post.build(e); post.add_viewport(get_viewport())    # MSAA / SMAA of the main view (the mirror: _build_cockpit)
@@ -955,6 +957,7 @@ func _load_track(i: int) -> void:
 			_collect_prop_anim(anim)
 			modern_props.apply(modern, road.track_name, variant, road, prop_meshes, _animated_prop_nodes())   # modern look (off: nothing)
 			modern_scatter.apply(modern, modern_props, model, road.track_name, road, track_root, maxi(shot_seg, 0))
+			modern_horizon.apply(modern, modern_ocean, modern_props, model, road.track_name, road, track_root)   # modern look: the distant landscape
 			_build_lighthouse(model)
 			status.text = "%s loaded (%d nodes)" % [road.track_name, road.count]
 		else:
@@ -969,6 +972,12 @@ func _load_track(i: int) -> void:
 		env.sky = sky_flat
 		CarMesh.sky_top = Color(0.30, 0.45, 0.80); CarMesh.sky_horizon = Color(0.70, 0.75, 0.80); CarMesh.sky_material = null
 	if road != null: modern.apply_sky(env, scene_light, road.track_name)   # modern look: an HDRI instead (off: nothing)
+	if road == null or track_root == null or modern_horizon.nodes.is_empty() or not is_instance_valid(modern_horizon.nodes[0]) \
+			or not track_root.is_ancestor_of(modern_horizon.nodes[0]): modern_horizon.active = false   # (no model: no landscape)
+	cam.far = modern_horizon.far_plane()         # the game's 3000 m; with the modern look's distant landscape as far as that reaches
+	if mirror_cam != null: mirror_cam.far = cam.far
+	if scene_light.haze_far != modern_horizon.haze_k():      # ... and the track's haze is thinner then
+		scene_light.haze_far = modern_horizon.haze_k(); scene_light.apply_haze(true)
 	scene_light.coat_sun_changed.emit()    # the coat's sky colours (CarMesh.sky_top / sky_horizon) on every car; the modern sea's sky
 	race_end.reset(car)
 	car.set_track(road)
@@ -1405,7 +1414,7 @@ func _build_cockpit() -> void:
 	mirror_vp.render_target_update_mode = SubViewport.UPDATE_DISABLED
 	add_child(mirror_vp)
 	mirror_cam = Camera3D.new(); mirror_cam.keep_aspect = Camera3D.KEEP_WIDTH
-	mirror_cam.fov = MIRROR_FOV_DEG; mirror_cam.far = 3000; mirror_vp.add_child(mirror_cam)
+	mirror_cam.fov = MIRROR_FOV_DEG; mirror_cam.far = cam.far; mirror_vp.add_child(mirror_cam)
 	mirror_cam.cull_mask &= ~Cockpit.PROBE_LAYERS
 	cockpit.mirror_texture = mirror_vp.get_texture()
 	post.add_viewport(mirror_vp)                    # the mirror gets the same anti-aliasing
@@ -1659,6 +1668,7 @@ func _build_ui() -> void:
 	modern.add_control(sec_scene, func() -> void: run_load(_track_job.bind(track_select.selected)))
 	modern_grass.add_control(sec_scene, func() -> int: return cam_seg)
 	modern_smooth.add_control(sec_scene, modern, func() -> void: run_load(_track_job.bind(track_select.selected)))
+	modern_horizon.add_control(sec_scene, modern, func() -> void: run_load(_track_job.bind(track_select.selected)))
 	_add_render_scale_control(sec_scene)
 	post.add_aa_controls(sec_scene)
 	_add_car_look_controls(sec_look)
@@ -2459,6 +2469,7 @@ func _process(dt: float) -> void:
 	track_overlaps.update(cam_seg)                        # after the camera: main view, mirror, look back
 	modern_grass.update(cam_seg)                          # modern look: grass around the camera (off: nothing)
 	modern_scatter.update(cam_seg)
+	modern_horizon.update(env)                            # ... its haze follows the scene's
 	scene_light.sun_softness()                              # after the camera (SceneLight.SUN_SOFT_REF_M)
 	game_hud.map_cars = [{"car": car, "slot": 0}]           # the map's cars by race slot (hud.gd)
 	for k in opponents.size():                              # car k + 1 of the race: map slot k + 1

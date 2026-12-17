@@ -450,6 +450,7 @@ var bloom_k := 1.0                     # game panel "Bloom" (--bloom=<k>, 0 ... 
 var bloom_label: Label
 var haze_k := 1.0                      # game panel "Haze" (--haze=<k>, 0 ... HAZE_K_MAX): × the track's haze density
 var haze_label: Label
+var haze_far := 1.0                    # × the track's own haze density (not its fog zones'): below 1 with the modern look's distant landscape (ModernHorizon.HAZE_K: the land is seen 15 km out), else 1
 var haze_auto_color := Color(0.7, 0.75, 0.8)   # mean colour of the horizon picture at its skyline (main.gd _set_horizon)
 var fog_s := NAN                       # the camera's fractional segment for the fog zones (set_fog_pos; NAN = none yet)
 var fog_count := 0                     # node count and closed flag of the loaded road (set_fog_pos)
@@ -558,7 +559,7 @@ func apply_post() -> void:
 ## the test ground). apply_post (force: always, label included) and set_fog_pos (only when the value changed) call it.
 func apply_haze(force := false) -> void:
 	var ls := light_scene(track_name, variant)
-	var th := float(ls.get("haze", HAZE_DEFAULT)) if track_name != "" else 0.0
+	var th := float(ls.get("haze", HAZE_DEFAULT)) * haze_far if track_name != "" else 0.0
 	var th_base := th
 	var col: Color = ls.get("haze_color", haze_auto_color)
 	var zones: Array = ls.get("fog_zones", []) if track_name != "" else []
