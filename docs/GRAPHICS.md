@@ -714,8 +714,8 @@ Cost, CL1 with `--modern`, 5120 x 1440, driving 150 km/h (`--perf=base`, GPU tim
 
 | | MSAA 4x | TAA | FSR 2 |
 |---|---|---|---|
-| seg 12 | 9.2 | 6.9 | 7.8 |
-| seg 330 | 5.9 | 4.8 | 5.7 |
+| seg 12 | 9.3 | 7.0 | 7.8 |
+| seg 330 | 5.9 ... 6.9 (three runs) | 4.8 | 5.7 |
 
 Stills (seg 1180, standing): FSR 2 gives the cleanest leaves and far crowns and stays sharp; TAA is as smooth but
 visibly soft everywhere; MSAA 4x keeps stair steps on leaf edges. Stills cannot show ghosting at speed, so MSAA 4x
