@@ -1102,7 +1102,7 @@ Auto / On / Off. Brake lights glow strongly on every track.
   0.1 or above, not the true grazing angle), so "Headlight strength" 1 means a road irradiance of 6 per lamp, even
   over crests. On the track the headlights have their own light term (`TRACK_SHADER` `light()`): faces facing the
   lamps (banks, barriers) at most 3 × the road, a soft knee keeps white lines below the bloom; cars get the same
-  rule in their own `light()` ("Headlights on cars", 3 × by default: no white blow-out of a car ahead); props stay
+  rule in their own `light()` ("Headlights on cars", 10 × by default: with the knee no white blow-out of a car ahead); props stay
   physical (signs about 10 × the road). Details and knobs: LIGHTING.md 1.8.
 - **Shadows in the beams:** caster mask = the car layer plus a new layer (`HEAD_SHADOW_LAYER`) that `_collect_props`
   puts on the 3D-model props and the crossed bitmaps; one-plane bitmaps get lamp-facing shadow-only copies (pool of

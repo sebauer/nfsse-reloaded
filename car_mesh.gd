@@ -236,7 +236,7 @@ vec3 sun_specular(vec3 nrm, vec3 view, mat4 inv_view, vec3 f0, float rough) {
 ## the beam head-on got about 1 / HEAD_K = 10 × the grazing road beside it and blew out white. The lamp reflections in
 ## the paint (LIGHT_GLSL, the probe) are emission / environment, not light(): untouched.
 const CAR_LIGHT_GLSL := """
-uniform vec4 head_car = vec4(0.9, 0.1, 3.0, 0.6);   // HEAD_MARK (2 × HEAD_SPECULAR), HEAD_K, "Headlights on cars", HEAD_WHITE
+uniform vec4 head_car = vec4(0.9, 0.1, 10.0, 0.6);   // HEAD_MARK (2 × HEAD_SPECULAR), HEAD_K, "Headlights on cars", HEAD_WHITE
 uniform vec2 head_onset = vec2(-0.035, 0.005);      // CarLights.HEAD_ONSET
 void light() {
 	if (LIGHT_IS_DIRECTIONAL || abs(SPECULAR_AMOUNT - head_car.x) > 1e-4) {

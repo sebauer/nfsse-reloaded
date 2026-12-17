@@ -80,7 +80,7 @@ const HEAD_WHITE := 0.6
 ## Lambert capped at car_head × what a level face at the same spot gets (the HEAD_CAP rule of the track, with its own
 ## knob) and the HEAD_WHITE knee. HEAD_CAR = the default of "Headlights on cars" (--headlightcars=<k>, 0 ...
 ## HEAD_CAR_MAX; HEAD_CAR_MAX = about uncapped: 1 / HEAD_K).
-const HEAD_CAR := 3.0
+const HEAD_CAR := 10.0                 # the owner, 2026-12-17 (was 3 = HEAD_CAP): the HEAD_WHITE knee alone tames the cars
 const HEAD_CAR_MAX := 10.0
 const HEAD_SHADOW_BIAS := 0.03
 const HEAD_SHADOW_NORMAL_BIAS := 1.0
