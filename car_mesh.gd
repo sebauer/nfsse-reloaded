@@ -258,7 +258,7 @@ const MAT_PARAMS := {
 ## (the sea on the coast tracks): with the probe off the lower sides reflect it at grazing angles (the probe shows
 ## the real ground).
 const COAT_F0 := 0.04
-const COAT_SKY_GAIN := 1.15
+const COAT_SKY_GAIN := 1.14
 const COAT_LAMP_GAIN := 0.175
 const COAT_BOOST_FADE_POW := 8.0
 ## Sky in the coat (art-directed, Reloaded 2026-12-16; panel "Sky in coat", sky_boost, --skyboost=<k>, 0 ... 3, default
@@ -275,7 +275,7 @@ const COAT_BOOST_FADE_POW := 8.0
 ## × coat × reflection strength × daylight (refl_k: gone in tunnels), 0 in "dark" scenes. It never shows lamps (it is
 ## a picture of the sky only), so it cannot carry lamp reflections. Not occluded: under a bridge it fades only by the
 ## tunnel amount.
-const SKY_BOOST := 0.225
+const SKY_BOOST := 0.1
 const SKY_GRADIENT := 0.5
 const SKY_EDGE := Vector2(-0.01, 0.04)
 const SKY_FRESNEL_POW := 3.0
@@ -296,7 +296,7 @@ const SKY_SATURATION := 0.4
 ## it never brightens anything. Not on the sun glint, the flakes or the lamp term (LIGHT_GLSL). Default 0.12: at the
 ## default coat the boot / roof's coat contribution on CY1 seg 60 is 35 / 255 (59 without the knee), AL1 seg 200 36
 ## (37.5), CL1 seg 300 15 (16).
-const COAT_KNEE := 0.12
+const COAT_KNEE := 0.1
 ## Sun glint on the coat (emission, Reloaded; Godot's own sun specular is a point at roughness 0): the sun's mirror
 ## image in the same coat, a gaussian lobe around the sun's mirror direction COAT_SUN_SIZE radians wide (the sun disc
 ## and a little glare; wider and dimmer with "Paint roughness"):
@@ -324,7 +324,7 @@ const COAT_SUN_KNEE := Vector2(1.5, 4.0)
 ## a metallic paint), peak flakes × FLAKE_GAIN × sun colour × energy, × coat × reflection strength like the glint; up
 ## close (where a FLAKE_CELL cell of the model covers more than about a pixel) the lobe breaks into single sparkling
 ## flakes (a random flake normal per cell, tilted up to FLAKE_TILT). Sun only: no lamp, no sky.
-const FLAKES_DEFAULT := 0.3
+const FLAKES_DEFAULT := 0.5
 const FLAKE_GAIN := 0.6
 const FLAKE_SIZE := 0.35
 const FLAKE_CELL := 0.004

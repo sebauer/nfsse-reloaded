@@ -161,7 +161,7 @@ const LIGHT_SCENE := {
 		# the painted horizon in the mist too (horizon_fog_amount); T and R inherit it
 		"horizon_fog": {"dist": 350.0, "max": 0.6, "fall": 15.0}},
 	"TR5": {"sun_rot": Vector3(-22, 0, 0), "sun": 1.531},  # the sun disc at x = 0 (mirrored: whole at heading 0), centre 21.9°; sun × sin 35° / sin 22° (the old 35° light's level-ground brightness)
-	"TR4": {"ambient": 0.6, "sun": 1.0, "haze": 0.0025, "haze_color": Color(0.11, 0.12, 0.15), "dark": true, "cockpit": 0.3, "road_gloss": 0.25},   # light guess, untuned; night city haze; road gloss: the owner found 0.5+ wet-looking
+	"TR4": {"ambient": 0.6, "sun": 1.0, "haze": 0.0025, "haze_color": Color(0.11, 0.12, 0.15), "dark": true, "cockpit": 0.3, "road_gloss": 0.0625},   # light guess, untuned; night city haze; road gloss: the owner found 0.5+ wet-looking
 	"TR7": {"dark": true, "cockpit": 0.65},
 	# T variants (docs/LIGHTING.md "Variants"): sun_rot from the brightest / warmest spot of the variant's horizon
 	# picture (heading = its x, elevation = its height above the skyline, clamped to 6 ... 20°), sun_color from that
