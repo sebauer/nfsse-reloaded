@@ -45,9 +45,12 @@ const ALPHA_FAR := 0.2
 ## at every distance, see ModernProps.shadows_full) and faces the sun.
 ## The card turns about the plant's upright axis towards the CAMERA'S PLACE, not against its view direction: it
 ## does not turn when the camera pans, and at the edge of a wide picture it is not seen at an angle.
+## `temporal_dither` (PostFx, project.godot [shader_globals]): with TAA / FSR 2 the pattern moves every frame and
+## adds up to an even cross-fade; 0 otherwise (the pattern stands).
 const IMPOSTOR_SHADER := """
 shader_type spatial;
 render_mode cull_disabled, world_vertex_coords%s;
+global uniform float temporal_dither;
 uniform sampler2D tex : source_color, filter_linear_mipmap_anisotropic, repeat_disable;
 uniform float size = 10.0;
 uniform float alpha_far = 0.2;
@@ -69,7 +72,7 @@ void vertex() {
 void fragment() {
 	if (ortho < 0.5) {
 		float d = length(VERTEX);
-		float ign = fract(52.9829189 * fract(dot(FRAGCOORD.xy, vec2(0.06711056, 0.00583715))));
+		float ign = fract(52.9829189 * fract(dot(FRAGCOORD.xy + temporal_dither, vec2(0.06711056, 0.00583715))));
 		float model = 1.0 - smoothstep(fade.x, fade.y, d);
 		if (model >= max(ign, 0.001) || 1.0 - smoothstep(far.x, far.y, d) < max(ign, 0.001)) discard;
 	}
@@ -92,9 +95,19 @@ void fragment() {
 ## shader cannot be changed. Plain trilinear filtering, as the import's materials: anisotropic filtering of the four
 ## maps on every leaf cost three times the whole material (measured, 5120 x 1440). %s: cull mode, alpha to coverage;
 ## cut-out lines.
+## Crown normals (leaf surfaces only: `crown.y` > 0; 2026-12-17): every leaf of a scanned plant has its own normal,
+## so a crown is lit leaf by leaf, a speckle of bright and dark that turns to noise once the leaves are a few pixels
+## small. The light's normal is therefore blended towards the crown's: the direction from the crown's centre
+## (`crown_mid`, model space) to the leaf, by `crown.x` near the camera ... `crown.y` from `crown_dist.y` m on (and
+## in an orthogonal projection: the impostor bake, so the card's picture is the model's far look). The crown gets
+## a lit and a shaded side like one body; near the camera a share of the leaves' own play of light stays.
+## Far leaves (`leaf_far`): the smaller mip levels average a leaf's alpha down, so with a fixed threshold the far
+## leaves thin out and a crown falls apart into single pixels: the threshold drops with the mip level instead,
+## to scissor x leaf_far.x from mip level leaf_far.y ... leaf_far.z (the leaf cards fill up, the crown stays closed).
 const PLANT_SHADER := """
 shader_type spatial;
 render_mode %s%s;
+global uniform float temporal_dither;
 uniform sampler2D albedo_tex : source_color, hint_default_white, filter_linear_mipmap, repeat_enable;
 uniform vec4 albedo : source_color = vec4(1.0);
 uniform sampler2D normal_tex : hint_normal, filter_linear_mipmap, repeat_enable;
@@ -111,25 +124,38 @@ uniform float vertex_colour = 0.0;
 uniform float scissor = 0.5;
 uniform vec2 fade = vec2(1.0e8, 2.0e8);       // whole up to x m, gone at y: the next level (coarser model, card) takes over
 uniform vec2 fade_in = vec2(-2.0, -1.0);     // the finer model's `fade`: this one shows in the pixels that one leaves out
+uniform vec2 crown = vec2(0.0);              // blend to the crown's normal: near the camera, far (0: none)
+uniform vec2 crown_dist = vec2(10.0, 50.0);  // m: near blend up to x, far blend from y
+uniform vec3 crown_mid = vec3(0.0, 5.0, 0.0);
+uniform vec3 leaf_far = vec3(1.0, 1.0, 4.0); // x the threshold from mip level y ... z
 varying flat float ortho;
-void vertex() { ortho = PROJECTION_MATRIX[3][3]; }
+varying vec3 crown_n;
+void vertex() {
+	ortho = PROJECTION_MATRIX[3][3];
+	crown_n = MODELVIEW_NORMAL_MATRIX * normalize(VERTEX - crown_mid + vec3(0.0, 1.0e-4, 0.0));
+}
 void fragment() {
+	float d = length(VERTEX);
 	if (ortho < 0.5) {
-		float ign = max(fract(52.9829189 * fract(dot(FRAGCOORD.xy, vec2(0.06711056, 0.00583715)))), 0.001);
-		float d = length(VERTEX);
+		float ign = max(fract(52.9829189 * fract(dot(FRAGCOORD.xy + temporal_dither, vec2(0.06711056, 0.00583715)))), 0.001);
 		if (1.0 - smoothstep(fade.x, fade.y, d) < ign || 1.0 - smoothstep(fade_in.x, fade_in.y, d) >= ign) discard;
 	}
 	vec4 c = texture(albedo_tex, UV) * albedo;
 	ALBEDO = c.rgb * mix(vec3(1.0), COLOR.rgb, vertex_colour);
 %s
-	NORMAL_MAP = texture(normal_tex, UV).rgb; NORMAL_MAP_DEPTH = normal_scale;
+	float ck = ortho > 0.5 ? crown.y : mix(crown.x, crown.y, smoothstep(crown_dist.x, crown_dist.y, d));
+	if (ck > 0.0) NORMAL = normalize(mix(NORMAL, normalize(crown_n), ck));
+	NORMAL_MAP = texture(normal_tex, UV).rgb; NORMAL_MAP_DEPTH = normal_scale * (1.0 - ck);
 	ROUGHNESS = dot(texture(rough_tex, UV), rough_ch) * roughness;
 	AO = dot(texture(ao_tex, UV), ao_ch); AO_LIGHT_AFFECT = ao_light;
-	SPECULAR = specular; METALLIC = 0.0;
+	SPECULAR = specular * (1.0 - ck); METALLIC = 0.0;     // (one normal for a crown: no sheen of the sun or sky on all of it)
 	BACKLIGHT = backlight;
 }
 """
 const FADE := Vector2(0.15, 8.0)   # the dissolve's length: this share of "near", at least y m
+const CROWN_DIST := Vector2(10.0, 50.0)   # m: the near blend up to x, the far blend from y
+const CROWN_CENTRE := 0.1         # the crown's centre: this share up the leaves' box (low: the normals point up and out, the shaded side stays soft)
+const LEAF_FAR_LOD := Vector2(1.0, 4.0)   # mip levels of the leaf map over which the threshold drops to x leaf_far
 const LOD_K_MAX := 6.0
 const THIN_CLEAR := 2.0           # m beyond the road's barrier from which a plant may be left out ("thin")
 const NEAR_DEFAULT := 60.0       # m: a plant model within, its impostor card beyond (modern/sets.json "near"; x lod_k)
@@ -157,12 +183,21 @@ static var lod_k := 4.25
 ## (173 000 triangles for a tree, into every shadow split it reaches).
 static var shadows_full := false
 static var leaf_a2c := true     # --noleafa2c: the models' leaves cut out without alpha to coverage (measuring)
+## Crown normals of the plant models' leaves (PLANT_SHADER; --crown=<far>, --crownnear=<near>; 0 = the leaves' own
+## normals, 1 = the crown's alone), per model x modern/sets.json "crown" (0 for the forest's models).
+static var crown_far := 0.85
+static var crown_near := 0.5
+## Far leaves: x the leaves' alpha threshold at the small mip levels (--leaffar=<x>; 1 = the fixed threshold).
+static var leaf_far := 0.4
 
 func _init() -> void:
 	for a in OS.get_cmdline_user_args():
 		if a.begins_with("--lod="): lod_k = clampf(float(a.substr(6)), 0.25, LOD_K_MAX)
 		if a.begins_with("--plantshadows="): shadows_full = a.substr(15) == "full"
 		if a == "--noleafa2c": leaf_a2c = false
+		if a.begins_with("--crown="): crown_far = clampf(float(a.substr(8)), 0.0, 1.0)
+		if a.begins_with("--crownnear="): crown_near = clampf(float(a.substr(12)), 0.0, 1.0)
+		if a.begins_with("--leaffar="): leaf_far = clampf(float(a.substr(10)), 0.05, 1.0)
 
 ## Metres within which model `info` (an entry of modern/sets.json "models") is drawn as a model: its "near" x lod_k.
 static func near_of(info: Dictionary) -> float:
@@ -182,7 +217,9 @@ static func plant_material(bm: BaseMaterial3D) -> ShaderMaterial:
 	var sh := Shader.new()
 	sh.code = PLANT_SHADER % ["cull_disabled" if bm.cull_mode == BaseMaterial3D.CULL_DISABLED else "cull_back",
 		PostFx.A2C_RENDER_MODE if cut and leaf_a2c else "",
-		("\tALPHA = c.a; ALPHA_SCISSOR_THRESHOLD = scissor;" + ("\n\tALPHA_ANTIALIASING_EDGE = %.3f;" % PostFx.ALPHA_EDGE if leaf_a2c else "")) if cut else ""]
+		("\tALPHA = c.a;\n\tvec2 ts = vec2(textureSize(albedo_tex, 0)); vec2 tdx = dFdx(UV) * ts, tdy = dFdy(UV) * ts;\n"
+			+ "\tfloat lod = 0.5 * log2(max(max(dot(tdx, tdx), dot(tdy, tdy)), 1e-8));\n"
+			+ "\tALPHA_SCISSOR_THRESHOLD = scissor * mix(1.0, leaf_far.x, smoothstep(leaf_far.y, leaf_far.z, lod));" + ("\n\tALPHA_ANTIALIASING_EDGE = %.3f;" % PostFx.ALPHA_EDGE if leaf_a2c else "")) if cut else ""]
 	var m := ShaderMaterial.new(); m.shader = sh; m.resource_name = bm.resource_name
 	var ch := [Vector4(1, 0, 0, 0), Vector4(0, 1, 0, 0), Vector4(0, 0, 1, 0), Vector4(0, 0, 0, 1), Vector4(0.333, 0.333, 0.333, 0)]
 	m.set_shader_parameter("albedo_tex", bm.albedo_texture); m.set_shader_parameter("albedo", bm.albedo_color)
@@ -274,6 +311,13 @@ func _load(file: String, info: Dictionary, key: String) -> Mesh:
 			for k: String in tints:
 				if k in bm.resource_name: bm.albedo_color = Color(tints[k][0], tints[k][1], tints[k][2])
 			var pm := plant_material(bm)
+			var ck := float(info.get("crown", 1.0))        # (0: the forest's models, drawn in the forest's own shading)
+			if leaf and ck > 0.0:
+				var lb: AABB = RenderingServer.mesh_get_surface(mesh.get_rid(), s).get("aabb", mesh.get_aabb())
+				pm.set_shader_parameter("crown", Vector2(crown_near, crown_far) * ck)
+				pm.set_shader_parameter("crown_dist", CROWN_DIST)
+				pm.set_shader_parameter("crown_mid", Vector3(lb.get_center().x, lb.position.y + lb.size.y * CROWN_CENTRE, lb.get_center().z))
+				pm.set_shader_parameter("leaf_far", Vector3(lerpf(1.0, leaf_far, ck), LEAF_FAR_LOD.x, LEAF_FAR_LOD.y))
 			mesh.surface_set_material(s, pm)
 			if not _plant_mats.has(key): _plant_mats[key] = []
 			(_plant_mats[key] as Array).append(pm)

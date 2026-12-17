@@ -1120,6 +1120,8 @@ XT, `--fxbench=145,265`): render GPU time 1.58 ms mean / 3.03 ms p99 with all fo
 - MSAA 4x (`AA_DEFAULT`) on the main viewport and the rear-view mirror's SubViewport (`add_viewport`). It smooths
   the polygon edges: the low-poly hill and wall silhouettes against the sky, road edges, the cars. Panel "Anti-aliasing"
   Off / MSAA 2x / 4x / 8x (`--msaa=0|2|4|8`, `--nomsaa`).
+- Temporal modes TAA and FSR 2 (2026-12-17; `--aa=taa|fsr2`, the same panel row; no MSAA / SMAA with them):
+  [GRAPHICS.md](GRAPHICS.md) "Anti-aliasing modes" (wiring, trade-offs, cost).
 - Alpha to coverage on the track shader's alpha-cut surfaces (`TRACK_SHADER` with alpha scissor: tree lines, fences,
   signs drawn as part of the track model): `alpha_to_coverage_and_one`, `ALPHA_ANTIALIASING_EDGE` = `ALPHA_EDGE` 0.0
   (Godot ADDS the edge to `ALPHA_SCISSOR_THRESHOLD` when both are set, so the effective edge is the scissor's 0.5),
@@ -1761,7 +1763,8 @@ shadow; `--perf` prints the probe's render time; `--png=<file>` a screenshot.
 
 | Knob | Where | Default | Range | Effect | Interactions | Change | Check |
 |---|---|---|---|---|---|---|---|
-| "Anti-aliasing" | `AA_MODES`, `AA_DEFAULT`, `aa_index`, `add_aa_controls` | MSAA 4x | Off, MSAA 2x, 4x, 8x | MSAA of the main view and the mirror | alpha to coverage needs MSAA; cost about +0.3 ms GPU together with SSAO (1.11) | panel (section "Scenery & rendering"), `--msaa=0\|2\|4\|8`, `--nomsaa` | screenshot pair |
+| "FSR 2 sharpening" | `FSR_SHARPNESS`, `fsr_sharpness` | 1 (panel shows 2 - x) | 0 (sharpest) ... 2 (none), Godot's scale | sharpening after FSR 2's resolve | rings on leaves and lines when strong; FSR 2 only | panel, `--fsrsharp=<x>` | screenshot pair |
+| "Anti-aliasing" | `AA_MODES`, `AA_DEFAULT`, `aa_index`, `add_aa_controls` | MSAA 4x | Off, MSAA 2x, 4x, 8x, TAA, FSR 2 (`--aa=off\|msaa2\|msaa4\|msaa8\|taa\|fsr2`) | MSAA of the main view and the mirror | alpha to coverage needs MSAA; cost about +0.3 ms GPU together with SSAO (1.11) | panel (section "Scenery & rendering"), `--msaa=0\|2\|4\|8`, `--nomsaa` | screenshot pair |
 | "SMAA" | `smaa`, `apply_aa` | off | on / off | screen-space edge filter on top | softens the textures (1.11.1) | panel checkbox, `--smaa` | screenshot pair |
 | Alpha edge | `ALPHA_EDGE`, `A2C_RENDER_MODE`, `a2c_fragment`, track_material.gd `TRACK_SHADER` placeholder 1 / 3 | 0.0 | 0 ... 0.5 (added to the scissor 0.5; > 0 cuts near tree walls away) | alpha to coverage on the track shader's cut surfaces | lower: dots in the sky; props not included (1.11.1) | constant | `verify/variants.gd`, screenshot |
 | SSAO shape | `AO_RADIUS`, `AO_POWER`, `AO_DETAIL`, `AO_HORIZON`, `AO_SHARPNESS`, `AO_LIGHT_AFFECT` | 1.2 m, 1.6, 0.3, 0.08, 0.98, 0.2 | Godot's ranges | reach, falloff, small-scale pass, flat-occluder cut, blur, share of direct light | larger radius rings the low-poly hills | constant | screenshot pair `--nossao` |

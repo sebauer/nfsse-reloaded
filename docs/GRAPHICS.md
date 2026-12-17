@@ -679,6 +679,48 @@ speed_blur.gd) and a per-pixel motion blur (sphynx-owner's "Godot Motion Blur" a
 default since the speed blur); both CompositorEffects on the main camera. Why each was built this way, what was tried and rejected (SMAA, SSIL, alpha to coverage on
 the props), the measured cost and every knob: [LIGHTING.md](LIGHTING.md) 1.11 and 2.8.
 
+#### Anti-aliasing modes (2026-12-17: TAA and FSR 2 added)
+
+Panel "Anti-aliasing" (section "Scenery & rendering"), `--aa=off|msaa2|msaa4|msaa8|taa|fsr2` (the older `--msaa=0|2|4|8`
+and `--nomsaa` still work). Default: MSAA 4x.
+
+| Mode | What it smooths | Price |
+|---|---|---|
+| MSAA 2x / 4x / 8x | polygon edges; alpha-cut edges (sprites, leaves, fences) only through alpha to coverage, coarsely; nothing once a leaf is smaller than a pixel | sharpest picture, no ghosting; the most GPU time of the three |
+| TAA (Godot's) | everything, over time: leaves, far crowns, thin wires, shader aliasing (specular, road texture) | clearly softer picture (also the road texture and HUD-less 3D lettering); ghosting behind fast motion |
+| FSR 2 (2.2, at the render scale: 1 = native) | the same as TAA | much sharper than TAA (own sharpening pass, `FSR_SHARPNESS` / "FSR 2 sharpening" / `--fsrsharp=<x>`, Godot's scale: 0 = sharpest ... 2 = none, default 1); ghosting risk as TAA; with "Render scale" below 1 it also does the upscaling |
+
+How the temporal modes are wired (post_fx.gd `apply_aa`, `temporal()`):
+
+- No MSAA and no SMAA with them (MSAA off: alpha to coverage does nothing, the leaves are the plain cut, which the
+  jitter resolves over time). The main window gets TAA or FSR 2 (`Viewport.scaling_3d_mode`, owned by PostFx; the
+  panel's "Render scale" only sets the scale); the rear-view mirror's SubViewport gets TAA in both.
+- Motion vectors: Godot writes them for everything opaque and alpha-cut, also for what the vertex shader moves by
+  `TIME` or by the camera's place (the grass' wind and growth, the cards turning to the camera): checked with
+  `--mvview` (Godot's motion vector debug draw: the standing camera shows vectors on the waving grass only).
+  Nothing in the project moves vertices by a per-frame uniform, so nothing needed a hand-written previous position.
+  No motion vectors: blended surfaces (smoke, dust, glass, skid marks, lamp glow), which may smear or ghost.
+- The plants' dissolve (model <-> card, forest, scatter's far end) is a screen pattern. In the temporal modes
+  it moves every frame (global shader uniform `temporal_dither`, project.godot `[shader_globals]`, set in
+  `PostFx._pre_draw`; `DITHER_STEP` px per frame over 64 frames) and so adds up to an even cross-fade; in the
+  other modes the uniform is 0 and the pattern stands as before.
+- The CompositorEffects (road reflections, motion blur, speed blur, sun glare, vignette) run after the transparent
+  pass, which in Godot is BEFORE the temporal resolve: they work on the jittered frame and are resolved with it (no
+  change needed; the motion blur addon knows FSR 2). SSAO and bloom are Godot's own and unchanged. The car's
+  reflection probe and the cockpit's light probe render on their own, without any of this.
+- A camera cut (view change, reset) has no history reset in Godot: the first frames after it blend with the old view.
+
+Cost, CL1 with `--modern`, 5120 x 1440, driving 150 km/h (`--perf=base`, GPU time of the main viewport, ms):
+
+| | MSAA 4x | TAA | FSR 2 |
+|---|---|---|---|
+| seg 12 | 9.2 | 6.9 | 7.8 |
+| seg 330 | 5.9 | 4.8 | 5.7 |
+
+Stills (seg 1180, standing): FSR 2 gives the cleanest leaves and far crowns and stays sharp; TAA is as smooth but
+visibly soft everywhere; MSAA 4x keeps stair steps on leaf edges. Stills cannot show ghosting at speed, so MSAA 4x
+stays the default until the temporal modes are judged in motion.
+
 ## Modern look (experimental)
 
 Reloaded only, a prototype (2026-12-15), default off: `--modern` or the game panel's "Modern look (experimental, CL1)"
@@ -809,6 +851,21 @@ What it does:
     leaf colour spread under the transparent texels so the mip levels do not mix black in) and the leaves are
     alpha-tested (cutoff 0.33), with alpha to coverage on the cut under MSAA. Alpha test, not alpha hash: without
     temporal anti-aliasing a hash shows as standing noise; not blending: the leaves must write depth and cast shadows.
+  - Crown normals (2026-12-17, `PLANT_SHADER`; roadside trees, palms, bushes and the scatter's slope bushes): a scan
+    has a normal per leaf, so a crown was lit leaf by leaf: a bright / dark speckle (with the sky's sheen on single
+    leaves) that turns to noise at a few pixels per leaf. The leaves' light normal is now blended towards the
+    crown's (from the crown's centre, `CROWN_CENTRE` up the leaves' box, to the leaf): by `crown_near` (0.5) up to
+    10 m, by `crown_far` (0.85) from 50 m (`CROWN_DIST`), and by `crown_far` in the impostor bake, so the card
+    is the model's far look. The leaves' specular fades with the blend (a whole crown mirroring the sun or sky
+    looked chalky), the back light stays. Bark, rocks and the forest's models (`"crown": 0` in sets.json; the forest
+    has its own one-normal shading and its cards are unchanged) are not touched. The cards of palm, jacaranda and
+    the two searsia bushes were re-baked (mean brightness within 1 / 255 of the old pictures).
+  - Far leaves (2026-12-17): a fixed alpha threshold thins the leaves out as the mip levels average their alpha
+    down, and a far crown falls apart into single pixels. The models' threshold now drops with the leaf map's mip
+    level, to `leaf_far` (0.4) x the cutoff over mip levels 1 ... 4 (`LEAF_FAR_LOD`), as the cards' always did
+    (`ALPHA_FAR`): the leaf cards fill up and the crown stays closed; near leaves (mip 0 ... 1) keep their outline.
+    What is left of the frayed look under MSAA is the cut itself: only a temporal mode resolves that
+    ("Anti-aliasing modes" above).
   - Far plants must not be geometry (built without anti-aliasing; MSAA 4x does not change it): thousands of leaf
     triangles smaller than a pixel flicker and dissolve, and cost far more than they show. Within "near" (tree 80 m,
     palm 120 m, bush 50 m; × the panel's "Plant detail distance") the model is drawn; beyond it
@@ -1329,6 +1386,8 @@ scene), so grip, skid marks, dust and sound are the same either way; `verify/mod
 | "Plant shadows from the models", `--plantshadows=full` | `ModernProps.shadows_full` | off | near plants' sun shadows from the model instead of the card; reloads the track |
 | `"thin"` | `modern/<T>.json` "props", per sprite | CL1 umbrella tree 0.35 | share of the sprite's plants left out (only beyond the road's walls) |
 | `FADE` | `modern_props.gd` | 15 % of the distance, at least 8 m | length of the dissolve between two levels of a plant |
+| `--crown=<far>`, `--crownnear=<near>` | `ModernProps.crown_far`, `crown_near`; `CROWN_DIST`, `CROWN_CENTRE`; sets.json "models": `crown` | 0.85, 0.5; 10 ... 50 m; 0.1 | blend of the leaves' normals to the crown's (0 = the leaves' own, as before); the far value is baked into the cards: re-bake after changing it |
+| `--leaffar=<x>` | `ModernProps.leaf_far`, `LEAF_FAR_LOD` | 0.4, mip 1 ... 4 | x the leaves' alpha cutoff at small mip levels (1 = fixed cutoff, as before); in the cards' pictures too |
 | `--noleafa2c` | `ModernProps.leaf_a2c` | on | the models' leaves without alpha to coverage (measuring: 0.2 ms of 2.4 at the start, 5120 x 1440) |
 | built props | `modern/<T>.json` "props": `lamp` (`pole_u`, `arm_v`, `head`, `lens`, `banner`), `pole` (`u`, `top_v`, `board`), `parasol` (`foot`, `hub`, `radius`, `lean`, `colors`) | per sprite | uv positions in the sprite's picture the parts are built from |
 | `tint`, `near`, `lod`, `lod_from` | `modern/sets.json` "models" | jacaranda leaves 0.42 / 0.5 / 0.35, bush 0.56 / 0.63 / 0.49 (all leaf tints × 0.7 on 2026-12-17 for more contrast); near: tree 80, palm 120, bush 50, slope bush 55, rocks 60 m; coarser model from: tree 30, bush 20 m | rgb factor on a model's leaves; model within `near`, impostor card beyond; the coarser model's file and where it starts |

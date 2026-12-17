@@ -1982,7 +1982,8 @@ func _add_horizon_mirror_control(box: VBoxContainer) -> void:
 	var row := HBoxContainer.new(); box.add_child(row); row.add_child(l); row.add_child(ob)
 
 ## Game panel, light group below "Light glow" (Reloaded only): "Render scale" slider 0.5 ... 1 (step 0.05), default 1,
-## --renderscale=<f>: the 3D scene is rendered at f × the window's pixels and scaled up bilinearly
+## --renderscale=<f>: the 3D scene is rendered at f × the window's pixels and scaled up bilinearly (by FSR 2 with
+## the anti-aliasing mode "FSR 2": PostFx.apply_aa owns the scaler's mode)
 ## (Viewport.scaling_3d_scale); the 2D UI (HUD, panels, overlay) stays at full resolution. 1 = unchanged rendering.
 ## For slow GPUs; project.godot has allow_hidpi off, so a Retina screen already renders at the logical window size.
 func _add_render_scale_control(box: VBoxContainer) -> void:
@@ -1993,10 +1994,9 @@ func _add_render_scale_control(box: VBoxContainer) -> void:
 	var rs := HSlider.new(); rs.min_value = 0.5; rs.max_value = 1.0; rs.step = 0.05; rs.value = render_scale
 	rs.focus_mode = Control.FOCUS_NONE; rs.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	rs.size_flags_vertical = Control.SIZE_SHRINK_CENTER
-	rs.tooltip_text = "3D resolution × f, scaled up bilinearly (1 = full resolution); the UI stays sharp"
+	rs.tooltip_text = "3D resolution × f, scaled up bilinearly, or by FSR 2 with that anti-aliasing mode (1 = full resolution); the UI stays sharp"
 	rl.tooltip_text = rs.tooltip_text; rl.mouse_filter = Control.MOUSE_FILTER_PASS
-	var vp := get_viewport()
-	vp.scaling_3d_mode = Viewport.SCALING_3D_MODE_BILINEAR
+	var vp := get_viewport()          # (the scaler's mode: PostFx.apply_aa, FSR 2 or bilinear)
 	var set_r := func(v: float) -> void:
 		render_scale = v; vp.scaling_3d_scale = v; rl.text = "Render scale × %.2f" % v
 	rs.value_changed.connect(set_r); set_r.call(rs.value)

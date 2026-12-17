@@ -1,5 +1,5 @@
 ## Post and scene rendering extras (Reloaded only, the game has none of them): anti-aliasing (MSAA of the 3D
-## viewports, alpha to coverage on the alpha-cut sprites, optional SMAA), screen-space ambient occlusion, the eye
+## viewports, alpha to coverage on the alpha-cut sprites, optional SMAA; or temporal: TAA / FSR 2), screen-space ambient occlusion, the eye
 ## adaptation at tunnel portals (a road-driven exposure curve), a colour grade per track (LIGHT_SCENE "grade") and
 ## the speed blur (speed_blur.gd, our own radial blur towards the projection centre, on by default) and the per-pixel
 ## motion blur (sphynx-owner's Godot Motion Blur addon in addons/, off by default); both CompositorEffects on the main camera,
@@ -28,10 +28,28 @@ extends Node
 ## half transparent).
 ## SMAA (a screen-space filter over the finished picture) is off by default: on top of MSAA it hardly finds an edge
 ## left, and it also softens the painted textures' own pixel steps (lettering, road lines), docs/LIGHTING.md 1.11.1.
-const AA_MODES := [Viewport.MSAA_DISABLED, Viewport.MSAA_2X, Viewport.MSAA_4X, Viewport.MSAA_8X]
-const AA_NAMES := ["Off", "MSAA 2x", "MSAA 4x", "MSAA 8x"]
+## Temporal modes (2026-12-17, docs/GRAPHICS.md "Anti-aliasing modes"): "TAA" = Godot's temporal anti-aliasing,
+## "FSR 2" = AMD FidelityFX Super Resolution 2.2 as the 3D scaler at the panel's render scale (1 = native: pure
+## anti-aliasing). Both jitter the picture by a part of a pixel every frame and add the frames up along the motion
+## vectors: every edge is smoothed, also the alpha-cut leaves (which MSAA only reaches through alpha to coverage) and
+## what is smaller than a pixel; the price is a softer picture and ghosting behind what moves fast or has no motion
+## vectors (blended surfaces: smoke, glass, skid marks). No MSAA with them (alpha to coverage then does nothing: the
+## plain cut, resolved over time) and no SMAA. The rear-view mirror gets TAA in both (a second FSR 2 context for a few
+## thousand pixels is not worth its memory). While one is on, the plants' dissolve pattern moves every frame
+## (the global shader uniform `temporal_dither`, project.godot [shader_globals]), so the pattern adds up to an even
+## cross-fade; with the other modes it is 0 and the pattern stands, as before.
+const AA_MODES := [Viewport.MSAA_DISABLED, Viewport.MSAA_2X, Viewport.MSAA_4X, Viewport.MSAA_8X, Viewport.MSAA_DISABLED, Viewport.MSAA_DISABLED]
+const AA_NAMES := ["Off", "MSAA 2x", "MSAA 4x", "MSAA 8x", "TAA", "FSR 2"]
+const AA_KEYS := ["off", "msaa2", "msaa4", "msaa8", "taa", "fsr2"]    # --aa=<key>
 const AA_DEFAULT := 2          # index into AA_MODES: MSAA 4x
+const AA_TAA := 4
+const AA_FSR2 := 5
 const ALPHA_EDGE := 0.0        # Godot's ALPHA_ANTIALIASING_EDGE
+## FSR 2's own sharpening pass (RCAS) after the temporal resolve: Godot's fsr_sharpness, 0 = sharpest ... 2 = none.
+## Godot's default 0.2 is meant for upscaling; at native resolution it rings on leaves and road lines.
+const FSR_SHARPNESS := 1.0
+const FSR_SHARPNESS_MAX := 2.0
+const DITHER_STEP := 5.588238  # px the dissolve pattern moves per frame in the temporal modes (a 64 frame cycle)
 
 ## Ambient occlusion (Godot's SSAO). Subtle contact shading: under the cars, at the feet of walls and barriers, in the
 ## corners of tunnel portals and buildings. It darkens the ambient part of the light (AO_LIGHT_AFFECT also a little of
@@ -190,7 +208,10 @@ const GL_TAU := 0.08                   # s: easing of the visibility (occlusion)
 var env: Environment                   # the world's environment (main.gd)
 var scene_light: SceneLight            # LIGHT_SCENE of the loaded track, the mirror's environments
 var viewports: Array[Viewport] = []    # add_viewport: MSAA / SMAA go to each
-var aa_index := AA_DEFAULT             # panel "Anti-aliasing" (--msaa=0|2|4|8, --nomsaa)
+var aa_index := AA_DEFAULT             # panel "Anti-aliasing" (--aa=off|msaa2|msaa4|msaa8|taa|fsr2; --msaa=0|2|4|8, --nomsaa)
+var fsr_sharpness := FSR_SHARPNESS     # panel "FSR 2 sharpening" (--fsrsharp=<0..2>, 0 = sharpest)
+var fsr_label: Label
+var mv_view := false                   # --mvview: the main view shows the motion vectors (Godot's debug draw; TAA / FSR 2)
 var smaa := false                      # panel "SMAA" (--smaa)
 var ao_k := 1.0                        # panel "Ambient occlusion" (--ssao=<k>, --nossao)
 var exp_k := 1.0                       # panel "Eye adaptation" (--exposure=<k>, --noexposure)
@@ -270,6 +291,9 @@ func _init() -> void:
 	var args := OS.get_cmdline_user_args()
 	for a in args:
 		if a.begins_with("--msaa="): aa_index = maxi([0, 2, 4, 8].find(int(a.substr(7))), 0)
+		if a.begins_with("--aa=") and a.substr(5) in AA_KEYS: aa_index = AA_KEYS.find(a.substr(5))
+		if a.begins_with("--fsrsharp="): fsr_sharpness = clampf(float(a.substr(11)), 0.0, FSR_SHARPNESS_MAX)
+		if a == "--mvview": mv_view = true
 		if a.begins_with("--ssao="): ao_k = clampf(float(a.substr(7)), 0.0, AO_K_MAX)
 		if a.begins_with("--exposure="): exp_k = clampf(float(a.substr(11)), 0.0, EXP_K_MAX)
 		if a.begins_with("--grade="): grade_k = clampf(float(a.substr(8)), 0.0, GRADE_K_MAX)
@@ -344,6 +368,8 @@ func set_speed_blur_view(kmh: float, view: float, car_m: float) -> void:
 ## Right before each drawn frame (after every _process, so the camera stands where it is drawn): the cut detection
 ## and the shutter for this frame's time (also paused: the picture stands, the motion vectors are 0).
 func _pre_draw() -> void:
+	RenderingServer.global_shader_parameter_set("temporal_dither",
+		DITHER_STEP * float(Engine.get_frames_drawn() % 64) if temporal() else 0.0)
 	if cam == null or not is_instance_valid(cam): return
 	var now := Time.get_ticks_usec()
 	var dt := clampf((now - _last_draw_us) * 1e-6, 1.0 / 240.0, 1.0 / 20.0) if _last_draw_us > 0 else 1.0 / 60.0
@@ -452,10 +478,23 @@ func set_motion_blur(v: float) -> void:
 func add_viewport(vp: Viewport) -> void:
 	viewports.append(vp); apply_aa()
 
+## True while a temporal mode (TAA, FSR 2) is on.
+func temporal() -> bool:
+	return aa_index == AA_TAA or aa_index == AA_FSR2
+
+## The mode into every viewport. The main window: MSAA, TAA or FSR 2 (the 3D scaler; bilinear otherwise, so the
+## panel's render scale works with every mode); any other (the mirror): MSAA, or TAA in both temporal modes.
 func apply_aa() -> void:
 	for vp in viewports:
+		var fsr := aa_index == AA_FSR2 and vp is Window
 		vp.msaa_3d = AA_MODES[aa_index]
-		vp.screen_space_aa = Viewport.SCREEN_SPACE_AA_SMAA if smaa else Viewport.SCREEN_SPACE_AA_DISABLED
+		vp.use_taa = temporal() and not fsr
+		vp.scaling_3d_mode = Viewport.SCALING_3D_MODE_FSR2 if fsr else Viewport.SCALING_3D_MODE_BILINEAR
+		vp.fsr_sharpness = fsr_sharpness
+		vp.screen_space_aa = Viewport.SCREEN_SPACE_AA_SMAA if smaa and not temporal() else Viewport.SCREEN_SPACE_AA_DISABLED
+		if mv_view and vp is Window: vp.debug_draw = Viewport.DEBUG_DRAW_MOTION_VECTORS
+	if fsr_label != null:
+		fsr_label.text = "FSR 2 sharpening %.2f%s" % [2.0 - fsr_sharpness, "" if aa_index == AA_FSR2 else " (FSR 2 only)"]
 
 func apply_ao() -> void:
 	env.ssao_enabled = ao_k > 0.0; env.ssao_intensity = AO_INTENSITY * ao_k
@@ -589,19 +628,22 @@ static func _slider_row(box: VBoxContainer, l: Label, hi: float, v: float, on_ch
 	sl.value_changed.connect(on_change)
 	var row := HBoxContainer.new(); box.add_child(row); row.add_child(l); row.add_child(sl)
 
-## Section "Scenery & rendering": "Anti-aliasing" Off / MSAA 2x / 4x / 8x and "SMAA".
+## Section "Scenery & rendering": "Anti-aliasing" Off / MSAA 2x / 4x / 8x / TAA / FSR 2, "SMAA" and "FSR 2 sharpening".
 func add_aa_controls(box: VBoxContainer) -> void:
-	var l := _gold_label("Smooths the polygon edges (MSAA) and, with MSAA on, the edges of the cut-out sprites\n(trees, fences: alpha to coverage). --msaa=0|2|4|8, --nomsaa")
+	var l := _gold_label("MSAA: smooths the polygon edges and the edges of the cut-out sprites (trees, fences: alpha to coverage).\nTAA / FSR 2: temporal, smooth everything incl. leaves and far foliage; softer, may ghost at speed.\n--aa=off|msaa2|msaa4|msaa8|taa|fsr2 (--msaa=0|2|4|8, --nomsaa)")
 	l.text = "Anti-aliasing"
 	var ob := OptionButton.new(); ob.focus_mode = Control.FOCUS_NONE; ob.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	for t in AA_NAMES: ob.add_item(t)
 	ob.select(aa_index); ob.tooltip_text = l.tooltip_text
 	ob.item_selected.connect(func(i: int) -> void: aa_index = i; apply_aa())
 	var sm := CheckBox.new(); sm.text = "SMAA"; sm.focus_mode = Control.FOCUS_NONE; sm.button_pressed = smaa
-	sm.tooltip_text = "A screen-space edge filter on top (off by default: it also softens the textures). --smaa"
+	sm.tooltip_text = "A screen-space edge filter on top (off by default: it also softens the textures; not with TAA / FSR 2). --smaa"
 	sm.toggled.connect(func(on: bool) -> void: smaa = on; apply_aa())
 	var row := HBoxContainer.new(); box.add_child(row)
 	for w: Control in [l, ob, sm]: row.add_child(w)
+	fsr_label = _gold_label("Sharpening after FSR 2's temporal resolve (0 = none, 2 = Godot's strongest; rings on leaves and lines when high).\n--fsrsharp=<x> (Godot's fsr_sharpness: 0 = sharpest ... 2 = none)")
+	_slider_row(box, fsr_label, FSR_SHARPNESS_MAX, 2.0 - fsr_sharpness, func(v: float) -> void: fsr_sharpness = 2.0 - v; apply_aa())
+	apply_aa()
 
 ## Section "Lights, glow & post": "Ambient occlusion", "Colour grade", the speed blur's six rows, the sun glare's three,
 ## the motion blur's five.
