@@ -3,6 +3,7 @@
 ## modern/<T>.json (glb material name of the sprite -> replacement; only CL1 so far):
 ##   {"model": <name>}   a plant model of modern/sets.json "models" (assets/modern/props/, ASSETS.md), scaled to the
 ##                       sprite's height, its foot at the sprite's foot, turned by a fixed random angle per prop;
+##                       "thin": this share of them is not drawn at all (only plants no car can reach);
 ##   {"lamp": {...}}, {"pole": {...}}, {"parasol": {...}}   objects built here from the sprite's own measures
 ##                       (build_lamp, build_pole, build_parasol): tubes and boxes where the picture has them, the
 ##                       picture itself only for what is art (a lamp's banner, a pole's notice board);
@@ -35,23 +36,43 @@ const POST_SIDES := 10
 ## a fixed threshold would thin the crown out with distance: the threshold drops with the mip level instead (0.5 at
 ## full size ... ALPHA_FAR), which keeps the covered area about the same.
 const ALPHA_FAR := 0.2
+## Model <-> card (since the stabilisation round): no switch, a dissolve per pixel by the pixel's own distance from
+## the camera. Over the last FADE m before "near" the model is thinned out by a fixed screen pattern (interleaved
+## gradient noise, as Godot's own distance fade) and the card shows in exactly the pixels the model leaves out
+## (`fade`: the model is whole up to x m, gone at y). So nothing pops, and every instance of a MultiMesh changes
+## over at its own distance. `far`: the card itself dissolves from x to y m (the scatter's end). Not in the sun's
+## shadow pass (an orthogonal projection: `ortho`): there the card is always whole (it casts the plant's shadow
+## at every distance, see ModernProps.shadows_full) and faces the sun.
+## The card turns about the plant's upright axis towards the CAMERA'S PLACE, not against its view direction: it
+## does not turn when the camera pans, and at the edge of a wide picture it is not seen at an angle.
 const IMPOSTOR_SHADER := """
 shader_type spatial;
 render_mode cull_disabled, world_vertex_coords%s;
 uniform sampler2D tex : source_color, filter_linear_mipmap_anisotropic, repeat_disable;
 uniform float size = 10.0;
 uniform float alpha_far = 0.2;
+uniform vec2 fade = vec2(-2.0, -1.0);
+uniform vec2 far = vec2(1.0e8, 2.0e8);
 varying vec3 n_world;
+varying flat float ortho;
 void vertex() {
 	vec3 origin = MODEL_MATRIX[3].xyz;
 	vec3 up = MODEL_MATRIX[1].xyz;
 	float s = length(up); up /= s;
-	vec3 right = normalize(cross(up, INV_VIEW_MATRIX[2].xyz));
+	ortho = PROJECTION_MATRIX[3][3];
+	vec3 to_view = ortho > 0.5 ? INV_VIEW_MATRIX[2].xyz : CAMERA_POSITION_WORLD - origin;
+	vec3 right = normalize(cross(up, to_view));
 	VERTEX = origin + (right * (UV.x - 0.5) + up * (1.0 - UV.y)) * size * s;
 	n_world = normalize(up * 0.8 + cross(right, up) * 0.6);
 	NORMAL = n_world;
 }
 void fragment() {
+	if (ortho < 0.5) {
+		float d = length(VERTEX);
+		float ign = fract(52.9829189 * fract(dot(FRAGCOORD.xy, vec2(0.06711056, 0.00583715))));
+		float model = 1.0 - smoothstep(fade.x, fade.y, d);
+		if (model >= max(ign, 0.001) || 1.0 - smoothstep(far.x, far.y, d) < max(ign, 0.001)) discard;
+	}
 	vec4 c = texture(tex, UV);
 	vec2 ts = vec2(textureSize(tex, 0));
 	vec2 dx = dFdx(UV) * ts, dy = dFdy(UV) * ts;
@@ -64,13 +85,62 @@ void fragment() {
 	NORMAL = normalize((VIEW_MATRIX * vec4(n_world, 0.0)).xyz);
 }
 """
-const NEAR_DEFAULT := 140.0      # m: a plant model within, its impostor card beyond (modern/sets.json "near")
+## The plant and rock models' material: what their imported StandardMaterial3D did (colour, normal, AO / roughness
+## maps, leaves cut out by alpha test with alpha to coverage and lit from behind), plus the dissolve towards the
+## card (`fade`, see IMPOSTOR_SHADER; the same pattern, the other half of the pixels). A StandardMaterial3D has a
+## distance fade of its own, but it also runs in the shadow passes with the light's distance; and its generated
+## shader cannot be changed. Plain trilinear filtering, as the import's materials: anisotropic filtering of the four
+## maps on every leaf cost three times the whole material (measured, 5120 x 1440). %s: cull mode, alpha to coverage;
+## cut-out lines.
+const PLANT_SHADER := """
+shader_type spatial;
+render_mode %s%s;
+uniform sampler2D albedo_tex : source_color, hint_default_white, filter_linear_mipmap, repeat_enable;
+uniform vec4 albedo : source_color = vec4(1.0);
+uniform sampler2D normal_tex : hint_normal, filter_linear_mipmap, repeat_enable;
+uniform float normal_scale = 1.0;
+uniform sampler2D rough_tex : hint_default_white, filter_linear_mipmap, repeat_enable;
+uniform vec4 rough_ch = vec4(0.0, 1.0, 0.0, 0.0);
+uniform float roughness = 1.0;
+uniform sampler2D ao_tex : hint_default_white, filter_linear_mipmap, repeat_enable;
+uniform vec4 ao_ch = vec4(1.0, 0.0, 0.0, 0.0);
+uniform float ao_light = 0.0;
+uniform float specular = 0.5;
+uniform vec3 backlight = vec3(0.0);
+uniform float vertex_colour = 0.0;
+uniform float scissor = 0.5;
+uniform vec2 fade = vec2(1.0e8, 2.0e8);       // whole up to x m, gone at y: the next level (coarser model, card) takes over
+uniform vec2 fade_in = vec2(-2.0, -1.0);     // the finer model's `fade`: this one shows in the pixels that one leaves out
+varying flat float ortho;
+void vertex() { ortho = PROJECTION_MATRIX[3][3]; }
+void fragment() {
+	if (ortho < 0.5) {
+		float ign = max(fract(52.9829189 * fract(dot(FRAGCOORD.xy, vec2(0.06711056, 0.00583715)))), 0.001);
+		float d = length(VERTEX);
+		if (1.0 - smoothstep(fade.x, fade.y, d) < ign || 1.0 - smoothstep(fade_in.x, fade_in.y, d) >= ign) discard;
+	}
+	vec4 c = texture(albedo_tex, UV) * albedo;
+	ALBEDO = c.rgb * mix(vec3(1.0), COLOR.rgb, vertex_colour);
+%s
+	NORMAL_MAP = texture(normal_tex, UV).rgb; NORMAL_MAP_DEPTH = normal_scale;
+	ROUGHNESS = dot(texture(rough_tex, UV), rough_ch) * roughness;
+	AO = dot(texture(ao_tex, UV), ao_ch); AO_LIGHT_AFFECT = ao_light;
+	SPECULAR = specular; METALLIC = 0.0;
+	BACKLIGHT = backlight;
+}
+"""
+const FADE := Vector2(0.15, 8.0)   # the dissolve's length: this share of "near", at least y m
+const LOD_K_MAX := 2.5
+const THIN_CLEAR := 2.0           # m beyond the road's barrier from which a plant may be left out ("thin")
+const NEAR_DEFAULT := 60.0       # m: a plant model within, its impostor card beyond (modern/sets.json "near"; x lod_k)
 const IMPOSTOR_K := 1.05         # the impostor picture covers this × the model's biggest extent (bake_impostors.gd)
 const METAL := Color(0.62, 0.63, 0.64)   # galvanised steel (sRGB): sign backs, posts, brackets
 
 var models := 0                 # props drawn as a model on the current track
 var signs := 0                  # props drawn as a 3D sign
 var built := 0                  # props drawn as a built object (lamp, pole, parasol)
+var thinned := 0                # plants left out (table "props": "thin")
+var _road: TrackRoad
 var _built := {}                # "<kind> <material> <size>" -> Mesh
 var _mesh := {}                 # model name -> [Mesh, AABB] (null: not readable)
 var _sign := {}                 # Texture2D -> uv box [u0, v0, u1, v1] of a sign picture's board, [] (none found)
@@ -78,50 +148,137 @@ var _art := {}                  # the current track's upscaled artwork: glb mate
 var _impostor := {}             # model name -> ShaderMaterial of its card (null: no picture baked)
 var _card: QuadMesh
 var _road_dir := Vector3.FORWARD   # the road's direction at the prop being replaced (apply)
+var _plant_mats := {}           # model name -> [ShaderMaterial] of its surfaces (PLANT_SHADER): their `fade` follows lod_k
+## Panel "Plant detail distance" (--lod=<k>, default 1): x the models' "near" (modern/sets.json): the plants and
+## rocks are models within it and cards beyond. The cost of the plants goes about with its square.
+static var lod_k := 1.0
+## Panel "Plant shadows from the models" (--plantshadows=full; default off = fast): off, a plant's shadow is cast by
+## its card at every distance (2 triangles facing the sun; the model casts none); on, by the model within "near"
+## (173 000 triangles for a tree, into every shadow split it reaches).
+static var shadows_full := false
+static var leaf_a2c := true     # --noleafa2c: the models' leaves cut out without alpha to coverage (measuring)
 
-## The mesh of model `name` (modern/sets.json "models": {"file": path below assets/modern/}), read once.
+func _init() -> void:
+	for a in OS.get_cmdline_user_args():
+		if a.begins_with("--lod="): lod_k = clampf(float(a.substr(6)), 0.25, LOD_K_MAX)
+		if a.begins_with("--plantshadows="): shadows_full = a.substr(15) == "full"
+		if a == "--noleafa2c": leaf_a2c = false
+
+## Metres within which model `info` (an entry of modern/sets.json "models") is drawn as a model: its "near" x lod_k.
+static func near_of(info: Dictionary) -> float:
+	return float(info.get("near", NEAR_DEFAULT)) * lod_k
+## ... and within which as its full model, where it has a coarser one too ("lod", "lod_from"); else 0.
+static func lod_from(info: Dictionary) -> float:
+	return float(info.get("lod_from", 0.0)) * lod_k if info.has("lod") else 0.0
+## The dissolve that ends at `d` m: whole up to x, gone at y (= d).
+static func band(d: float) -> Vector2:
+	return Vector2(d - maxf(d * FADE.x, FADE.y), d)
+static func fade_of(info: Dictionary) -> Vector2:
+	return band(near_of(info))
+
+## StandardMaterial3D `bm` of a plant model as a PLANT_SHADER material (see there).
+static func plant_material(bm: BaseMaterial3D) -> ShaderMaterial:
+	var cut := bm.transparency == BaseMaterial3D.TRANSPARENCY_ALPHA_SCISSOR
+	var sh := Shader.new()
+	sh.code = PLANT_SHADER % ["cull_disabled" if bm.cull_mode == BaseMaterial3D.CULL_DISABLED else "cull_back",
+		PostFx.A2C_RENDER_MODE if cut and leaf_a2c else "",
+		("\tALPHA = c.a; ALPHA_SCISSOR_THRESHOLD = scissor;" + ("\n\tALPHA_ANTIALIASING_EDGE = %.3f;" % PostFx.ALPHA_EDGE if leaf_a2c else "")) if cut else ""]
+	var m := ShaderMaterial.new(); m.shader = sh; m.resource_name = bm.resource_name
+	var ch := [Vector4(1, 0, 0, 0), Vector4(0, 1, 0, 0), Vector4(0, 0, 1, 0), Vector4(0, 0, 0, 1), Vector4(0.333, 0.333, 0.333, 0)]
+	m.set_shader_parameter("albedo_tex", bm.albedo_texture); m.set_shader_parameter("albedo", bm.albedo_color)
+	m.set_shader_parameter("vertex_colour", 1.0 if bm.vertex_color_use_as_albedo else 0.0)
+	if bm.normal_enabled: m.set_shader_parameter("normal_tex", bm.normal_texture); m.set_shader_parameter("normal_scale", bm.normal_scale)
+	m.set_shader_parameter("rough_tex", bm.roughness_texture); m.set_shader_parameter("rough_ch", ch[bm.roughness_texture_channel])
+	m.set_shader_parameter("roughness", bm.roughness)
+	if bm.ao_enabled:
+		m.set_shader_parameter("ao_tex", bm.ao_texture); m.set_shader_parameter("ao_ch", ch[bm.ao_texture_channel])
+		m.set_shader_parameter("ao_light", bm.ao_light_affect)
+	m.set_shader_parameter("specular", bm.metallic_specular)
+	if bm.backlight_enabled: m.set_shader_parameter("backlight", Vector3(bm.backlight.r, bm.backlight.g, bm.backlight.b))
+	m.set_shader_parameter("scissor", bm.alpha_scissor_threshold)
+	return m
+
+## The models' and cards' dissolve distances from the current lod_k (apply(); the materials outlive a reload).
+func _set_fades(modern: ModernMaterial) -> void:
+	var infos: Dictionary = modern.sets().get("models", {})
+	for key: String in _plant_mats:
+		var info: Dictionary = infos.get(key.trim_suffix("/lod"), {})
+		var from := lod_from(info)
+		for m: ShaderMaterial in _plant_mats[key]:
+			if key.ends_with("/lod"):
+				m.set_shader_parameter("fade_in", band(from)); m.set_shader_parameter("fade", fade_of(info))
+			else: m.set_shader_parameter("fade", band(from) if from > 0.0 else fade_of(info))
+	for name: String in _impostor:
+		if _impostor[name] != null: (_impostor[name] as ShaderMaterial).set_shader_parameter("fade", fade_of(infos.get(name, {})))
+
+## The mesh of model `name` (modern/sets.json "models": {"file": path below assets/modern/}), read once:
+## [Mesh, its box, the table entry].
 func model_mesh(modern: ModernMaterial, name: String) -> Array:
 	if _mesh.has(name): return _mesh[name]
-	var out := []
 	var info: Dictionary = (modern.sets().get("models", {}) as Dictionary).get(name, {})
-	var path := "%s/%s" % [ModernMaterial.ASSET_DIR, info.get("file", "")]
-	var scene: Node = null
-	if not info.is_empty() and ResourceLoader.exists(path):
-		var ps := load(path) as PackedScene
-		if ps != null: scene = ps.instantiate()
-	if scene != null:
-		var stack: Array[Node] = [scene]
-		while not stack.is_empty():
-			var n: Node = stack.pop_back()
-			stack.append_array(n.get_children())
-			var mi := n as MeshInstance3D
-			if mi != null and mi.mesh != null and out.is_empty():
-				out = [mi.mesh, mi.mesh.get_aabb(), info]
-				for s in mi.mesh.get_surface_count():      # leaves lit from behind a little; no specular glare on bark
-					var bm := mi.mesh.surface_get_material(s) as BaseMaterial3D
-					if bm == null: continue
-					# The model's own maps do the work (the glTF import sets colour, normal and AO / roughness maps).
-					# Leaves: lit from behind (light through the leaf: Godot's backlight, one term per light), a
-					# soft sheen; bark and wood: no back light, hardly any specular.
-					var leaf := "leaves" in bm.resource_name or "fronds" in bm.resource_name or "twigs" in bm.resource_name
-					bm.metallic_specular = 0.35 if leaf else 0.2
-					if leaf:
-						bm.backlight_enabled = true; bm.backlight = Color(0.32, 0.4, 0.14)
-						if bm.roughness_texture == null: bm.roughness = 0.5
-					if bm.albedo_texture == null: bm.vertex_color_use_as_albedo = true
-					_a2c(bm)
-					var tints: Dictionary = info.get("tint", {})      # material name part -> rgb factor (darker leaves)
-					for k: String in tints:
-						if k in bm.resource_name: bm.albedo_color = Color(tints[k][0], tints[k][1], tints[k][2])
-		scene.free()
+	var mesh := _load(str(info.get("file", "")), info, name)
+	var out := [mesh, mesh.get_aabb(), info] if mesh != null else []
 	if out.is_empty(): push_warning("modern look: no model " + name)
 	_mesh[name] = out
 	return out
 
+## The coarser model of `name` for the middle distance ("lod": file; drawn from "lod_from" m to "near"), or null.
+func lod_mesh(modern: ModernMaterial, name: String) -> Mesh:
+	var key := name + "/lod"
+	if _mesh.has(key): return _mesh[key][0]
+	var info: Dictionary = (modern.sets().get("models", {}) as Dictionary).get(name, {})
+	var mesh := _load(str(info.get("lod", "")), info, key) if info.has("lod") else null
+	_mesh[key] = [mesh]
+	return mesh
+
+## Reads a model file's first mesh and gives its surfaces the plants' material (PLANT_SHADER; noted in _plant_mats
+## under `key` for _set_fades).
+func _load(file: String, info: Dictionary, key: String) -> Mesh:
+	var path := "%s/%s" % [ModernMaterial.ASSET_DIR, file]
+	var scene: Node = null
+	if file != "" and ResourceLoader.exists(path):
+		var ps := load(path) as PackedScene
+		if ps != null: scene = ps.instantiate()
+	if scene == null: return null
+	var mesh: Mesh = null
+	var stack: Array[Node] = [scene]
+	while not stack.is_empty():
+		var n: Node = stack.pop_back()
+		stack.append_array(n.get_children())
+		var mi := n as MeshInstance3D
+		if mi == null or mi.mesh == null or mesh != null: continue
+		mesh = mi.mesh
+		for s in mesh.get_surface_count():      # leaves lit from behind a little; no specular glare on bark
+			var bm := mesh.surface_get_material(s) as BaseMaterial3D
+			if bm == null:                          # (converted in an earlier load of this file: the mesh is cached)
+				var had := mesh.surface_get_material(s) as ShaderMaterial
+				if had != null:
+					if not _plant_mats.has(key): _plant_mats[key] = []
+					(_plant_mats[key] as Array).append(had)
+				continue
+			# The model's own maps do the work (the glTF import sets colour, normal and AO / roughness maps).
+			# Leaves: lit from behind (light through the leaf: Godot's backlight, one term per light), a
+			# soft sheen; bark and wood: no back light, hardly any specular.
+			var leaf := "leaves" in bm.resource_name or "fronds" in bm.resource_name or "twigs" in bm.resource_name
+			bm.metallic_specular = 0.35 if leaf else 0.2
+			if leaf:
+				bm.backlight_enabled = true; bm.backlight = Color(0.32, 0.4, 0.14)
+				if bm.roughness_texture == null: bm.roughness = 0.5
+			if bm.albedo_texture == null: bm.vertex_color_use_as_albedo = true
+			var tints: Dictionary = info.get("tint", {})      # material name part -> rgb factor (darker leaves)
+			for k: String in tints:
+				if k in bm.resource_name: bm.albedo_color = Color(tints[k][0], tints[k][1], tints[k][2])
+			var pm := plant_material(bm)
+			mesh.surface_set_material(s, pm)
+			if not _plant_mats.has(key): _plant_mats[key] = []
+			(_plant_mats[key] as Array).append(pm)
+	scene.free()
+	return mesh
+
 ## Replaces the drawing of the props in `prop_meshes` (main.gd: prop index -> its prop_<i> nodes) by the table of
 ## `track`; nothing while the look is off or the track has no "props" table. `skip`: nodes main.gd animates.
 func apply(modern: ModernMaterial, track: String, variant: String, road: TrackRoad, prop_meshes: Dictionary, skip: Dictionary) -> void:
-	models = 0; signs = 0; built = 0
+	models = 0; signs = 0; built = 0; thinned = 0; _road = road
 	if modern.enabled: setup_materials(modern)
 	var lamps_on := TrackLights.street_on(track, variant)
 	_art = (modern.upscale_textures(track).get("art", {}) as Dictionary) if modern.upscaled and variant == "" else {}
@@ -141,6 +298,7 @@ func apply(modern: ModernMaterial, track: String, variant: String, road: TrackRo
 			else:
 				for kind in ["lamp", "pole", "parasol"]:
 					if e.has(kind): built += int(_built_prop(mi, bm, kind, e[kind], e, lamps_on))
+	_set_fades(modern)
 
 ## The sprite's quad in world space: [foot (bottom centre), height, width, right (unit, along its u), up (unit)].
 static func quad_frame(mi: MeshInstance3D) -> Array:
@@ -170,6 +328,15 @@ func _model(modern: ModernMaterial, mi: MeshInstance3D, e: Dictionary, index: in
 	if m.is_empty() or q.is_empty(): return false
 	var box: AABB = m[1]
 	var info: Dictionary = m[2]
+	# "thin": this share of the sprite's plants is left out, of those beyond the road's invisible walls only (no
+	# car gets there: what can be hit stays where the game put it); always the same ones (by the prop's number)
+	var thin := float(e.get("thin", 0.0))
+	if thin > 0.0 and _road != null and index < _road.prop_pos.size() and fposmod(float(index) * 0.6180339887, 1.0) < thin:
+		var pp := _road.prop_pos[index]; var nd := _road.node(_road.prop_node[index])
+		var lat := _road.lateral(nd, Vector2(pp.x, pp.z))
+		if lat < -(_road.barrier_l[nd] + THIN_CLEAR) or lat > _road.barrier_r[nd] + THIN_CLEAR:
+			_far_sprite(mi, 1.0e6); thinned += 1
+			return false
 	var origin: Vector3 = q[0]; var pu: Vector3 = q[1]; var pv: Vector3 = q[2]
 	var foot := origin + pu * 0.5 + pv                 # bottom centre of the picture
 	var height := pv.length() * float(e.get("height_k", 1.0))
@@ -188,15 +355,36 @@ func _model(modern: ModernMaterial, mi: MeshInstance3D, e: Dictionary, index: in
 		c.visibility_range_end = r + RANGE_MARGIN; c.visibility_range_end_margin = RANGE_MARGIN
 		_far_sprite(mi, r)
 		return true
-	var near := float(info.get("near", NEAR_DEFAULT))
-	c.visibility_range_end = near + RANGE_MARGIN; c.visibility_range_end_margin = RANGE_MARGIN
+	# Model and card dissolve into each other per pixel (IMPOSTOR_SHADER `fade`); the nodes' ranges only keep what
+	# cannot show from being drawn (a node's distance is its box's centre: `r` covers the rest of the plant).
+	var near := near_of(info)
+	var reach := IMPOSTOR_K * maxf(box.size.x, maxf(box.size.z, box.end.y)) * s
+	var cast := GeometryInstance3D.SHADOW_CASTING_SETTING_ON if shadows_full else GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+	c.visibility_range_end = near + reach + 2.0
+	c.cast_shadow = cast
+	var coarse := lod_mesh(modern, str(e.model))       # the coarser model for the middle distance
+	if coarse != null:
+		var from := lod_from(info)
+		c.visibility_range_end = from + reach + 2.0
+		var c1 := MeshInstance3D.new(); c1.name = "modern_prop_lod"; c1.mesh = coarse
+		mi.add_child(c1)
+		c1.global_transform = c.global_transform; c1.layers = c.layers; c1.cast_shadow = cast
+		c1.visibility_range_begin = maxf(band(from).x - reach - 2.0, 0.0); c1.visibility_range_end = near + reach + 2.0
+		if not shadows_full: c1.layers = 1
+	if not shadows_full:           # the model casts into the headlights only (a shadow-only copy the sun ignores)
+		c.layers = 1
+		var hs := MeshInstance3D.new(); hs.name = "modern_prop_head"; hs.mesh = coarse if coarse != null else (m[0] as Mesh)
+		mi.add_child(hs); hs.global_transform = c.global_transform
+		hs.layers = CarLights.HEAD_SHADOW_LAYER; hs.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_SHADOWS_ONLY
+		hs.visibility_range_end = minf(near + reach + 2.0, 120.0)
 	if _card == null: _card = QuadMesh.new(); _card.size = Vector2.ONE
 	var f := MeshInstance3D.new(); f.name = "modern_far"; f.mesh = _card; f.material_override = card
 	mi.add_child(f)
 	f.global_transform = Transform3D(Basis.from_scale(Vector3.ONE * s), foot)
-	var reach := IMPOSTOR_K * maxf(box.size.x, maxf(box.size.z, box.end.y)) * s
 	f.custom_aabb = AABB(Vector3(-reach, -reach, -reach) / s, Vector3.ONE * 2.0 * reach / s)   # it turns: any side
-	f.visibility_range_begin = near; f.visibility_range_begin_margin = RANGE_MARGIN
+	# the card casts the plant's shadow: at every distance (it is always drawn: near the camera its pixels are
+	# left out), or with the models' own shadows only where the model is not drawn
+	if shadows_full: f.visibility_range_begin = maxf(fade_of(info).x - reach - 2.0, 0.0)
 	_far_sprite(mi, 1.0e6)                             # the game's sprite: never (the card is the far picture)
 	return true
 
@@ -215,6 +403,7 @@ func impostor(name: String, box: AABB, info: Dictionary) -> ShaderMaterial:
 			m.set_shader_parameter("tex", ImageTexture.create_from_image(img))
 			m.set_shader_parameter("size", IMPOSTOR_K * maxf(box.size.x, maxf(box.size.z, box.end.y)))
 			m.set_shader_parameter("alpha_far", ALPHA_FAR)
+			m.set_shader_parameter("fade", fade_of(info))
 	_impostor[name] = m
 	return m
 
@@ -224,6 +413,7 @@ func _far_sprite(mi: MeshInstance3D, r: float) -> void:
 	for far: GeometryInstance3D in [mi, mi.get_node_or_null("sun_shadow") as GeometryInstance3D]:
 		if far == null: continue
 		far.visibility_range_begin = r; far.visibility_range_begin_margin = RANGE_MARGIN
+		if far == mi and r < 1.0e5: far.visibility_range_fade_mode = GeometryInstance3D.VISIBILITY_RANGE_FADE_SELF
 	mi.set_meta("modern_prop", true)
 
 ## A built object (lamp, pole, parasol) in place of sprite `mi`: one mesh per kind, picture and size (shared by all
@@ -261,7 +451,9 @@ func _built_prop(mi: MeshInstance3D, bm: BaseMaterial3D, kind: String, par: Dict
 		c.global_transform = c.global_transform * Transform3D(Basis(Vector3.UP, PI), Vector3(2.0 * cx, 0, 0))
 	c.layers = 1 | CarLights.HEAD_SHADOW_LAYER
 	var r := float(e.get("range", RANGE_DEFAULT))
+	# object and sprite fade into each other over the margin (Godot's own fade: both are small that far away)
 	c.visibility_range_end = r + RANGE_MARGIN; c.visibility_range_end_margin = RANGE_MARGIN
+	c.visibility_range_fade_mode = GeometryInstance3D.VISIBILITY_RANGE_FADE_SELF
 	_far_sprite(mi, r)
 	return true
 
@@ -627,3 +819,29 @@ static func build_parasol(w: float, h: float, par: Dictionary) -> ArrayMesh:
 			st.set_color(_col(cols[i])); st.set_normal(nrm); st.set_uv(Vector2.ZERO); st.add_vertex(p)
 		_tube(st, hub + axis * 0.03, (p0 + axis * 0.0), 0.006, 0.006, Color(0.8, 0.8, 0.8), 3)     # a rib
 	return _commit([[st, _paint_mat(0.75)]])
+
+## Game panel, below the grass row: "Plant detail distance" 0.5 ... LOD_K_MAX (lod_k, --lod=<k>) and "Plant shadows
+## from the models" (shadows_full, --plantshadows=full). Both reload the track.
+func add_control(box: VBoxContainer, modern: ModernMaterial, reload: Callable) -> void:
+	var l := Label.new(); l.add_theme_font_size_override("font_size", 13)
+	l.add_theme_color_override("font_color", Color(1, 0.85, 0.3)); l.text = "Plant detail distance × %.2f" % lod_k
+	var sl := HSlider.new(); sl.min_value = 0.5; sl.max_value = LOD_K_MAX; sl.step = 0.25; sl.value = lod_k
+	sl.focus_mode = Control.FOCUS_NONE; sl.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	sl.size_flags_vertical = Control.SIZE_SHRINK_CENTER
+	sl.tooltip_text = "Modern look: how far from the camera trees, bushes and rocks are 3D models (beyond: a picture of the model).\n1 = default (tree 80 m, palm 120 m, bush 50 m). Lower it on a weaker graphics card. Reloads the track when released."
+	l.tooltip_text = sl.tooltip_text; l.mouse_filter = Control.MOUSE_FILTER_PASS
+	sl.value_changed.connect(func(v: float) -> void: l.text = "Plant detail distance × %.2f" % v)
+	sl.drag_ended.connect(func(changed: bool) -> void:
+		if not changed: return
+		lod_k = sl.value
+		if modern.enabled: reload.call())
+	var row := HBoxContainer.new(); box.add_child(row); row.add_child(l); row.add_child(sl)
+	var cb := CheckBox.new(); cb.text = "Plant shadows from the models (modern look)"; cb.focus_mode = Control.FOCUS_NONE
+	cb.add_theme_font_size_override("font_size", 13); cb.add_theme_color_override("font_color", Color(1, 0.85, 0.3))
+	cb.button_pressed = shadows_full
+	cb.tooltip_text = "Modern look: near plants cast their shadow with every leaf (slower: a tree is drawn into every shadow split).\nOff: with the plant's picture, as far plants do. Reloads the track."
+	cb.toggled.connect(func(on: bool) -> void:
+		shadows_full = on
+		if modern.enabled: reload.call())
+	box.add_child(cb)
+

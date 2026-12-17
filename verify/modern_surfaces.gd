@@ -38,7 +38,7 @@ func snapshot() -> Dictionary:
 		for c in n.get_children(): stack.append(c)
 		var mi := n as MeshInstance3D
 		if mi == null or mi.mesh == null or str(mi.name).begins_with("@"): continue    # (generated helpers: debug lines)
-		if str(mi.name) in ["modern_prop", "modern_far", "modern_ocean", "modern_rail", "modern_grass", "modern_scatter", "modern_horizon"]: continue      # ModernProps' / ModernOcean's added drawing
+		if str(mi.name) in ["modern_prop", "modern_prop_lod", "modern_prop_head", "modern_far", "modern_ocean", "modern_rail", "modern_grass", "modern_scatter", "modern_horizon"]: continue      # ModernProps' / ModernOcean's added drawing
 		for s in mi.mesh.get_surface_count():
 			var m := mi.mesh.surface_get_material(s)
 			names.append("%s/%d=%s" % [mi.name, s, m.resource_name if m != null else ""])

@@ -52,6 +52,19 @@ PRESETS = {
     'rock_a': {'node': 'rock_moss_set_01_rock01', 'parts': {'rock_moss_set_01': (1.0, 1.0, 'big', 0, 0.09)}},
     'rock_b': {'node': 'rock_moss_set_01_rock03', 'parts': {'rock_moss_set_01': (1.0, 1.0, 'big', 0, 0.09)}},
     'rock_c': {'node': 'rock_moss_set_01_rock04', 'parts': {'rock_moss_set_01': (1.0, 1.0, 'big', 0, 0.09)}},
+    # The middle level of detail of the two heavy plants (modern/sets.json "lod"), made from the reduced model itself
+    # (reduce assets/modern/props/<...>/<model>.gltf <model>_lod1 <a scratch folder>, then <model>_lod1.gltf + .bin
+    # beside the model: the textures are the model's): a quarter of the leaf clusters at twice the size (the same leaf
+    # area), the thickest branches, the trunk on a coarse grid. Drawn from some 30 m on, where the model's leaf
+    # triangles are smaller than a pixel.
+    'jacaranda_tree_lod1': {'node': None, 'parts': {
+        'jacaranda_tree_trunk': (1.0, 1.0, 'big', 0, 0.3),
+        'jacaranda_tree_leaves': (0.22, 2.05, 'random', 10 ** 9),
+        'jacaranda_tree_branches': (0.3, 1.0, 'big', 10 ** 9, 0.12)}},
+    'searsia_burchellii_lod1': {'node': None, 'parts': {
+        'searsia_burchellii': (0.5, 1.0, 'big', 60, 0.08),
+        'searsia_burchellii_leaves': (0.25, 1.95, 'random', 10 ** 9),
+        'searsia_burchellii_twigs': (0.2, 1.9, 'random', 10 ** 9)}},
     'island_tree_02': {'node': None, 'parts': {
         'island_tree_02': (1.0, 1.0, 'big', 0),
         'island_tree_02_leaves': (0.12, 2.7, 'random', 10 ** 9),
