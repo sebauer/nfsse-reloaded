@@ -729,6 +729,17 @@ static reading, not checked by emulation or in the game.
   in the game: AL1 / CL1 flat out, chase and cockpit: noticeable but subtle at the default? (try k 0.5 ... 1.5, start
   / full speed, the clear centre); the fade-in when accelerating (no pop), C and B (no blur on the switch / looking
   back), a crash, the car's outline in the chase views (no halo), a tree against the sky at the edge.
+  2026-12-17 (speed blur rework, branch speedfx): the owner did not perceive the speed blur at all. Rebuilt after a
+  research pass (docs/LIGHTING.md 1.11.6) as the racing games' view blur: streaks along the lines from the focus of
+  expansion (the camera's travel direction), length ∝ offset × depth share (full up to 12 m, ∝ 1 / depth beyond, the
+  far scenery and sky 0.1), so the near road and roadside streak and the far centre stays sharp; from 50 km/h to full
+  at 300 km/h, 20 % of the offset at k 1 (the near road at the bottom edge 10 % of the height), capped at 25 %; the own
+  car masked by its 3D box (no sharp box of road around it), taps centred (a shutter), tap count follows the length.
+  New rows "Speed blur near range" (`--sbnear`), "far share" (`--sbfar`); k up to 3, quality up to 32. About +0.1 ms
+  GPU. To check in the game: AL1 / CL1 flat out, chase and cockpit: felt like Forza Horizon / GT7 but not Underground?
+  (try k 0.6 ... 1.5, "from" 30 ... 120, near range 6 ... 25); slides and crests (the streaks follow the travel, not
+  the nose); the car's outline and the road right behind it; trees and poles passing close; tunnels (walls near:
+  strong streaks); B, C, crash, reset; "." toggle (untracked blur_toggle.gd) max / off.
   2026-12-15 (MSAA edge seam): the dotted dark line in the sky along the tree walls' top edge and the light seam on
   the grass slopes' upper edge (AL1 seg 1614, CY1 seg 60) were the repeat sampler wrapping the texture's opposite edge
   row in, made visible by MSAA's extrapolated UVs at polygon edges; the track shader now holds v inside the edge texel

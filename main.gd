@@ -2442,10 +2442,15 @@ func _process(dt: float) -> void:
 	_update_camera(fdt, rh)
 	if trail_cam > 0.0 and not paused: _trail_camera(dt)
 	# Reloaded: the speed blur (post_fx.gd): the car's speed, off while looking back and in the crash's road camera,
-	# the own car (when drawn) kept sharp by its distance from the camera
+	# the own car (when drawn) kept sharp by its box on the screen and its depth
+	var sb_box := AABB()
+	var sb_x := body.global_transform
+	if body.visible:
+		if car_mesh != null and car_mesh.body_box.size != Vector3.ZERO:
+			sb_x = car_mesh.global_transform; sb_box = car_mesh.body_box
+		else: sb_box = AABB(Vector3(-1.0, 0.0, -2.4), Vector3(2.0, 1.5, 4.8))   # the box placeholder
 	post.set_speed_blur_view(car.vel.length() * 3.6,
-			0.0 if cam_view_key.y == 1 or look_back_t > 0.0 or cam_view_key.x == CrashCamera.ROAD else 1.0,
-			cam.global_position.distance_to(body.global_position) if body.visible else 0.0)
+			0.0 if cam_view_key.y == 1 or look_back_t > 0.0 or cam_view_key.x == CrashCamera.ROAD else 1.0, sb_x, sb_box)
 	_place_listener(fdt)
 	track_overlaps.update(cam_seg)                        # after the camera: main view, mirror, look back
 	scene_light.sun_softness()                              # after the camera (SceneLight.SUN_SOFT_REF_M)

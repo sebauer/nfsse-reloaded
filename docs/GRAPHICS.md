@@ -788,8 +788,8 @@ HDRI sky) and was taken over on its own, same file and class, so a merge meets i
 Reloaded only (post_fx.gd, 2026-12-15): MSAA 4x with alpha to coverage on the track's cut-out surfaces, subtle SSAO,
 an exposure curve driven by the depth into long tunnels (a short glare driving out, settled always at exposure 1, so
 the painted tunnels and sky keep their look; chosen over Godot's luminance-based auto exposure for that reason) and a
-per-track colour grade, a subtle speed blur (our own radial blur towards the view's centre, growing with the speed;
-speed_blur.gd) and a per-pixel motion blur (sphynx-owner's "Godot Motion Blur" addon, MIT, in addons/; off by
+per-track colour grade, a speed blur (the racing games' view blur: the near road and roadside streak along their
+motion from the point the car drives towards, growing with the speed; speed_blur.gd) and a per-pixel motion blur (sphynx-owner's "Godot Motion Blur" addon, MIT, in addons/; off by
 default since the speed blur); both CompositorEffects on the main camera. Why each was built this way, what was tried and rejected (SMAA, SSIL, alpha to coverage on
 the props), the measured cost and every knob: [LIGHTING.md](LIGHTING.md) 1.11 and 2.8.
 

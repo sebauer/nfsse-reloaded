@@ -1,28 +1,42 @@
-## Speed blur (Reloaded only): a stylised radial blur towards the projection centre that grows with the player car's
-## speed, as racing games use it for the sense of speed (subtle, Forza Horizon 5 style). Not a motion blur: the length
-## does not follow each pixel's motion, it grows with the distance from the centre, so the screen edges blur and the
-## view ahead stays sharp. A CompositorEffect on the main camera (plain RenderingDevice, one compute shader), after the
-## transparent pass (HDR, before glow and tonemapper). PostFx (post_fx.gd) owns it and sets its fields per drawn frame.
-## Every knob: docs/LIGHTING.md 1.11.6.
+## Speed blur (Reloaded only): the "view blur" of modern racing games (Forza Horizon, Gran Turismo): the scenery
+## streaks along its motion on the screen while the view ahead stays sharp. Built like a camera-translation motion blur
+## with a stylised strength: the streaks run along the lines from the focus of expansion (the point the camera moves
+## towards, so they converge where the car is going), their length grows with the distance from that point and falls
+## with the pixel's depth (screen motion of a static point ∝ offset / depth when driving forward), so the near road and
+## the roadside streak while the far centre and the sky stay sharp. Not the per-pixel motion blur (that is the addon,
+## off by default): the length is stylised (a speed curve, a cap), not the true shutter. A CompositorEffect on the main
+## camera (plain RenderingDevice, one compute shader), after the transparent pass (HDR, before glow and tonemapper).
+## PostFx (post_fx.gd) owns it and sets its fields per drawn frame. Every knob: docs/LIGHTING.md 1.11.6.
 ##
-## Per pixel: the offset from the centre in picture coordinates (the screen edge at 1 in both axes, so the clear centre
-## is an ellipse shaped like the picture), a mask smoothstep(clear, clear + soft, r), the length
-## `amount` × mask × the pixel's distance from the centre (a share of the distance, the same at every resolution).
-## `samples` taps along the line towards the centre, jittered per pixel by interleaved gradient noise (no steps),
-## weighted lighter towards the far end. Depth: pixels nearer than near_lo ... near_hi (the own car in the chase views)
-## are not blurred and taps that land on them do not count (no smear of the car into the scenery); the sky
-## (depth at the far plane) gets `sky` × the blur.
+## Per pixel: d = its offset from the centre (uv), r = |2 d| (the picture's edge at 1 in both axes), the clear-centre
+## mask smoothstep(clear, clear + soft, r), the depth share f = max(min(1, near_m / z), far) (full up to near_m, then
+## ∝ 1 / z, never below `far`; the sky has z = ∞: `far`), length = d × amount × mask × f, capped at `max_len` of the
+## picture height. Taps centred on the pixel (a shutter: half before, half after), their number follows the length
+## (about one per TAP_PX pixels, at most `samples`), jittered per pixel by interleaved gradient noise (no steps). The
+## own car (chase views): pixels whose point (from the depth) lies inside the car's box are the car: not blurred, and
+## taps that land on them do not count (no smear of the car into the scenery); the road around it blurs as everywhere.
 class_name SpeedBlur
 extends CompositorEffect
 
-var amount := 0.0          # blur length as a share of the pixel's distance from the centre (0 = off)
-var centre := Vector2(0.5, 0.5)   # the projection centre in picture coordinates (0 ... 1, y down)
-var clear := 0.35          # radius of the clear centre (picture edge = 1)
-var soft := 0.6            # width of the falloff from the clear centre to full blur
-var samples := 8           # taps per pixel
-var near_lo := 0.0         # m: nearer than this no blur (the own car)
-var near_hi := 0.0         # m: full blur from here
-var sky := 0.3             # share of the blur on the sky
+const TAP_PX := 3.0        # aim: one tap per this many pixels of blur length
+
+var amount := 0.0          # blur length as a share of the pixel's offset from the centre at depth share 1 (0 = off)
+var centre := Vector2(0.5, 0.5)   # the focus of expansion in picture coordinates (0 ... 1, y down)
+var clear := 0.15          # radius of the clear centre (picture edge = 1)
+var soft := 0.5            # width of the falloff from the clear centre to full blur
+var samples := 16          # most taps per pixel
+var near_m := 12.0         # m: full length up to this depth, ∝ 1 / depth beyond
+var far := 0.1             # the least depth share (far scenery, sky)
+var max_len := 0.25        # longest blur, share of the picture height
+## The own car's box for the depth test: a pixel's point in the box's frame = depth × (car_c0 + car_c1 × u +
+## car_c2 × v) + car_t (PostFx._sb_car folds the camera's rays and the view-to-car transform into these), inside if
+## every |axis| < car_half; the blur fades in over car_fade m outside it. car_half 0: no car drawn.
+var car_c0 := Vector3.ZERO
+var car_c1 := Vector3.ZERO
+var car_c2 := Vector3.ZERO
+var car_t := Vector3.ZERO
+var car_half := Vector3.ZERO
+var car_fade := 0.2
 
 const SHADER := """
 #version 450
@@ -33,8 +47,9 @@ layout(rgba16f, set = 0, binding = 2) uniform restrict writeonly image2D dst_img
 layout(push_constant, std430) uniform Params {
 	vec2 centre; vec2 size;
 	float amount; float clear; float soft; float samples;
-	float near_lo; float near_hi; float pzz; float pwz;
-	float sky; float pad0; float pad1; float pad2;
+	float near_m; float far_share; float pzz; float pwz;
+	float max_len; float tap_px; float car_fade; float pad0;
+	vec4 c0; vec4 c1; vec4 c2; vec4 ct;    // the car box mapping (xyz), its half size in c0.w, c1.w, c2.w
 } p;
 
 // view distance from the depth buffer (Godot's reverse Z: 0 at the far plane; the sky stays at 0): the projection's
@@ -44,9 +59,10 @@ float lin_depth(vec2 uv) {
 	return d <= 0.0 ? 1e9 : p.pwz / max(d + p.pzz, 1e-9);
 }
 
-// 1 where the pixel may blur / count: 0 nearer than near_lo (the own car), 1 from near_hi
-float far_enough(float z) {
-	return p.near_hi > p.near_lo ? smoothstep(p.near_lo, p.near_hi, z) : 1.0;
+// 0 on the own car (the pixel's point inside its box), 1 from car_fade m outside it
+float not_car(vec2 uv, float z) {
+	vec3 q = abs(z * (p.c0.xyz + p.c1.xyz * uv.x + p.c2.xyz * uv.y) + p.ct.xyz) - vec3(p.c0.w, p.c1.w, p.c2.w);
+	return smoothstep(0.0, p.car_fade, max(q.x, max(q.y, q.z)));
 }
 
 void main() {
@@ -54,21 +70,23 @@ void main() {
 	if (px.x >= int(p.size.x) || px.y >= int(p.size.y)) return;
 	vec2 uv = (vec2(px) + 0.5) / p.size;
 	vec4 base = textureLod(src_tex, uv, 0.0);
-	float r = length((uv - p.centre) * 2.0);
-	float w = smoothstep(p.clear, p.clear + p.soft, r);
+	vec2 d = uv - p.centre;
+	float w = smoothstep(p.clear, p.clear + p.soft, length(d * 2.0));
 	if (w > 0.0) {
 		float z = lin_depth(uv);
-		w *= far_enough(z) * (z >= 1e9 ? p.sky : 1.0);
+		w *= max(min(1.0, p.near_m / z), p.far_share) * (p.c0.w > 0.0 ? not_car(uv, z) : 1.0);
 	}
-	vec2 v = (uv - p.centre) * (p.amount * w);    // the whole line, towards the centre
-	if (dot(v * p.size, v * p.size) < 0.25) { imageStore(dst_img, px, base); return; }   // under half a pixel
-	int n = int(p.samples);
+	vec2 v = d * (p.amount * w);                  // the whole streak (uv), centred on the pixel
+	float len_px = length(v * p.size);
+	float cap = p.max_len * p.size.y;
+	if (len_px > cap) { v *= cap / len_px; len_px = cap; }
+	if (len_px < 1.0) { imageStore(dst_img, px, base); return; }
+	int n = int(clamp(ceil(len_px / p.tap_px), 2.0, p.samples));
 	float j = fract(52.9829189 * fract(dot(vec2(px), vec2(0.06711056, 0.00583715))));   // interleaved gradient noise
 	vec3 acc = base.rgb; float wsum = 1.0;
 	for (int i = 0; i < n; i++) {
-		float t = (float(i) + j) / float(n);
-		vec2 suv = uv - v * t;
-		float tw = (1.0 - 0.5 * t) * far_enough(lin_depth(suv));
+		vec2 suv = uv + v * ((float(i) + j) / float(n) - 0.5);
+		float tw = p.c0.w > 0.0 ? not_car(suv, lin_depth(suv)) : 1.0;
 		acc += textureLod(src_tex, suv, 0.0).rgb * tw; wsum += tw;
 	}
 	imageStore(dst_img, px, vec4(acc / wsum, base.a));
@@ -169,7 +187,9 @@ func _render_callback(type: int, render_data: RenderData) -> void:
 			_uniform(RenderingDevice.UNIFORM_TYPE_SAMPLER_WITH_TEXTURE, 1, [_sampler, depth]),
 			_uniform(RenderingDevice.UNIFORM_TYPE_IMAGE, 2, [color])])
 		var pc := PackedFloat32Array([centre.x, centre.y, size.x, size.y, amount, clear, soft, float(samples),
-				near_lo, near_hi, proj.z.z, proj.w.z, sky, 0.0, 0.0, 0.0])
+				near_m, far, proj.z.z, proj.w.z, max_len, TAP_PX, car_fade, 0.0,
+				car_c0.x, car_c0.y, car_c0.z, car_half.x, car_c1.x, car_c1.y, car_c1.z, car_half.y,
+				car_c2.x, car_c2.y, car_c2.z, car_half.z, car_t.x, car_t.y, car_t.z, 0.0])
 		cl = _rd.compute_list_begin()
 		_rd.compute_list_bind_compute_pipeline(cl, _pipeline)
 		_rd.compute_list_bind_uniform_set(cl, bset, 0)
