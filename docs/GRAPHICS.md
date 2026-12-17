@@ -682,7 +682,7 @@ the props), the measured cost and every knob: [LIGHTING.md](LIGHTING.md) 1.11 an
 #### Anti-aliasing modes (2026-12-17: TAA and FSR 2 added)
 
 Panel "Anti-aliasing" (section "Scenery & rendering"), `--aa=off|msaa2|msaa4|msaa8|taa|fsr2` (the older `--msaa=0|2|4|8`
-and `--nomsaa` still work). Default: MSAA 4x.
+and `--nomsaa` still work). Default: FSR 2 (since 2026-12-17; MSAA 4x before: Sebastian found it clearly better in motion).
 
 | Mode | What it smooths | Price |
 |---|---|---|

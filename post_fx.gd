@@ -41,7 +41,7 @@ extends Node
 const AA_MODES := [Viewport.MSAA_DISABLED, Viewport.MSAA_2X, Viewport.MSAA_4X, Viewport.MSAA_8X, Viewport.MSAA_DISABLED, Viewport.MSAA_DISABLED]
 const AA_NAMES := ["Off", "MSAA 2x", "MSAA 4x", "MSAA 8x", "TAA", "FSR 2"]
 const AA_KEYS := ["off", "msaa2", "msaa4", "msaa8", "taa", "fsr2"]    # --aa=<key>
-const AA_DEFAULT := 2          # index into AA_MODES: MSAA 4x
+const AA_DEFAULT := 5          # index into AA_MODES: FSR 2 (native, as AA; MSAA 4x until 2026-12-17)
 const AA_TAA := 4
 const AA_FSR2 := 5
 const ALPHA_EDGE := 0.0        # Godot's ALPHA_ANTIALIASING_EDGE
