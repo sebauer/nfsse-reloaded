@@ -304,7 +304,7 @@ static var haze := 0.0                  # the haze density now (SceneLight.haze_
 static var head_range := HEAD_RANGE     # "Headlight range" (--headlightrange=<m>)
 static var head_on_delay := HEAD_AUTO_ON_S    # "Headlights on delay" (--headlightondelay=<s>, 0 ... 3): Auto only
 static var head_off_delay := HEAD_AUTO_OFF_S  # "Headlights off delay" (--headlightoffdelay=<s>, 0 ... 3): Auto only
-static var tail_strength := 1.7         # (the owner, 2026-12-11, was 2.0) "Tail light glow" (--tailglow=<k>, 0 ... 2): tail glow and the red road light
+static var tail_strength := 1.3         # (the owner, 2026-12-17, was 1.7; 2026-12-11 2.0) "Tail light glow" (--tailglow=<k>, 0 ... 2): tail glow and the red road light
 static var brake_strength := 1.35       # "Brake light glow" (--brakeglow=<k>, 0 ... 2): brake glow and its road light
 static var _data := {}
 
