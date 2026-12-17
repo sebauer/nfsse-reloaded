@@ -312,7 +312,7 @@ func _plant(c: int) -> MultiMeshInstance3D:
 	if places.is_empty(): return null
 	var mm := MultiMesh.new(); mm.transform_format = MultiMesh.TRANSFORM_3D; mm.use_custom_data = true
 	mm.mesh = _mesh; mm.instance_count = places.size(); mm.buffer = buf
-	var mi := MultiMeshInstance3D.new(); mi.name = "modern_grass"; mi.multimesh = mm
+	var mi := MultiMeshInstance3D.new(); mi.name = "modern_grass"; mi.multimesh = mm; mi.add_to_group("modern_grass")
 	mi.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 	mi.set_meta("places", places)
 	_parent.add_child(mi)

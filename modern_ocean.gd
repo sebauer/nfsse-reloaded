@@ -164,7 +164,7 @@ func apply(modern: ModernMaterial, model: Node3D, track: String, parent: Node3D)
 	var c := [rect.position, Vector2(rect.end.x, rect.position.y), rect.end, rect.position, rect.end, Vector2(rect.position.x, rect.end.y)]
 	for q: Vector2 in c:
 		st.set_normal(Vector3.UP); st.add_vertex(Vector3(q.x, level, q.y))
-	plane = MeshInstance3D.new(); plane.name = "modern_ocean"; plane.mesh = st.commit(); plane.material_override = pm
+	plane = MeshInstance3D.new(); plane.name = "modern_ocean"; plane.add_to_group("modern_ocean"); plane.mesh = st.commit(); plane.material_override = pm
 	plane.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 	plane.extra_cull_margin = 100.0
 	parent.add_child(plane)
@@ -200,7 +200,7 @@ func extend(modern: ModernMaterial, track: String, parent: Node3D, reach: float)
 			Rect2(a.x, c.y, c.x - a.x, d.y - c.y), Rect2(d.x, c.y, b.x - d.x, d.y - c.y)]:
 		for k: Vector2 in [q.position, Vector2(q.end.x, q.position.y), q.end, q.position, q.end, Vector2(q.position.x, q.end.y)]:
 			st.set_normal(Vector3.UP); st.add_vertex(Vector3(k.x, level, k.y))
-	far_plane = MeshInstance3D.new(); far_plane.name = "modern_ocean"; far_plane.mesh = st.commit(); far_plane.material_override = pm
+	far_plane = MeshInstance3D.new(); far_plane.name = "modern_ocean"; far_plane.add_to_group("modern_ocean"); far_plane.mesh = st.commit(); far_plane.material_override = pm
 	far_plane.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 	parent.add_child(far_plane)
 	return {"grid": mk[3], "w": mk[4], "h": mk[5], "rect": far}

@@ -62,7 +62,7 @@ func apply(modern: ModernMaterial, model: Node3D, track: String, road: TrackRoad
 			if k == chunks.size() - 1 or chunks[k + 1] != chunks[k] + 1:
 				var line := _line(run, road, chunks[k] - run.size() + 1)
 				if line.size() >= 2:
-					var mi := MeshInstance3D.new(); mi.name = "modern_rail"
+					var mi := MeshInstance3D.new(); mi.name = "modern_rail"; mi.add_to_group("modern_rail")
 					mi.mesh = build_guardrail(line, modern) if str(table[name].get("kind", "")) == "guardrail" else build_fence(line, modern)
 					mi.layers = 1 | CarLights.HEAD_SHADOW_LAYER
 					parent.add_child(mi)

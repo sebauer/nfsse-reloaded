@@ -174,6 +174,7 @@ func _plant(c: int) -> Array:
 				if card == null: continue
 				var q := QuadMesh.new(); q.size = Vector2.ONE; q.material = card
 				var far_i := _mmi(q, cards[ki][w], centre, parent); nodes.append(far_i)
+				far_i.add_to_group("modern_scatter_far")
 				far_i.visibility_range_begin = near + CHUNK_R; far_i.visibility_range_begin_margin = ModernProps.RANGE_MARGIN
 				far_i.visibility_range_end = FAR
 				far_i.custom_aabb = AABB(Vector3(-CHUNK_R * 3.0, -60.0, -CHUNK_R * 3.0), Vector3(CHUNK_R * 6.0, 160.0, CHUNK_R * 6.0))
@@ -182,7 +183,7 @@ func _plant(c: int) -> Array:
 func _mmi(mesh: Mesh, buf: PackedFloat32Array, centre: Vector3, parent: Node3D) -> MultiMeshInstance3D:
 	var mm := MultiMesh.new(); mm.transform_format = MultiMesh.TRANSFORM_3D
 	mm.mesh = mesh; mm.instance_count = buf.size() / 12; mm.buffer = buf
-	var mi := MultiMeshInstance3D.new(); mi.name = "modern_scatter"; mi.multimesh = mm
+	var mi := MultiMeshInstance3D.new(); mi.name = "modern_scatter"; mi.multimesh = mm; mi.add_to_group("modern_scatter")
 	parent.add_child(mi)
 	mi.global_position = centre
 	return mi
