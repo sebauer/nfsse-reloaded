@@ -20,10 +20,15 @@
 ## its own noise texture, the painted horizon as the sky, the sun's glitter capped like the car's sun highlights
 ## (CarMesh.SUN_SPEC_GLSL) and the haze computed in the shader, towards the sky picture's colour.
 ##
-## Lakes (the table's "kind": "lake", AL2 / AL22): the lake strips become water the same way, but there is no plane
-## and no mask (the lake is enclosed; beyond the strip's outer edge the painted horizon shows its far shore). The
-## lake strips lie level at the water's height, painted bank included; their few sloped faces (closing edges at a
-## strip's start) stay the game's picture (variant LAKE: a face that is not level is land).
+## Lakes (the table's "kind": "lake", AL2 / AL22): the lake strips become water the same way, and one level plane
+## (LAKE_DROP under the strips, which hide it where they are) continues the lake to the horizon. Its mask is not a
+## flood fill from a coast line (a lake strip has gaps, AL2's bridge, and its ends turn away) but the ground nearer to
+## the lake strips than to any other world edge of the track (_build_lake_mask), so it never shows from the rest of the
+## track. The lake strips lie level at the water's height, painted bank included; their few sloped faces (closing
+## edges at a strip's start) stay the game's picture (variant LAKE: a face that is not level is land). The horizon
+## picture below its horizon line is the near bank (AL2: forest and rocks, a thin painted lake band at the bottom), so
+## the far water fades not into the picture in its own direction but into the picture mirrored at the horizon line
+## over the deep colour (LAKE_FAR, `far_mirror`): it meets the painted far shore at the horizon line.
 ##
 ## main.gd keeps one instance (`modern_ocean`): apply() after TrackMaterial.apply_to, set_sky() after _set_horizon,
 ## whenever the sun moves (SceneLight.coat_sun_changed) or the horizon's scale changes, set_fog() every frame.
@@ -32,6 +37,7 @@ extends RefCounted
 
 const REACH := 3200.0           # m the plane and its mask reach beyond the track's sea strip (camera far plane: 3000)
 const MASK_TEXEL := 20.0        # m per mask texel (the strip is some 56 m wide: the cut stays inside it)
+const LAKE_DROP := 0.3          # m a lake's plane lies below its strips: they hide it where they are (no fighting)
 const END_DIR := 40.0           # m back along the strip's centre line for the direction of its straight continuation
 const FADE := Vector2(1100.0, 2700.0)   # m: over this distance the water turns into the sky picture's colour
 const DEEP := Color(0.03, 0.15, 0.24)   # water colour looking down (sRGB)
@@ -49,12 +55,14 @@ const GLITTER := 0.5
 ## begin (v 0 = the strip's outer edge), optional "deep" / "shallow" (sRGB) for a track or variant whose painted
 ## sea has other colours, optional "reflect" (× the sky's mirror picture, default 1: under CL3's golden sky the full
 ## reflection covered the painted blue sea). A track without an entry keeps its painted sea. (On modern-assets
-## this was modern/<T>.json "ocean"; one table here keeps the sea in one file.) "kind": "lake" = water on the strips
-## only (see the header), optional "wave" / "foam" / "glitter" for calmer water (defaults WAVE, FOAM, GLITTER).
+## this was modern/<T>.json "ocean"; one table here keeps the sea in one file.) "kind": "lake" = an enclosed lake (see
+## the header), optional "wave" / "foam" / "glitter" for calmer water (defaults WAVE, FOAM, GLITTER), "far_mirror" =
+## the share of the mirrored horizon picture in a lake's far colour (default 0).
 
 # the mountain lake of AL2 / AL22 (and their variants), see SEA
 const LAKE_AL2 := {"kind": "lake", "material": ["background/7/C000", "background/8/C000"], "shore": [0.52, 0.62],
-	"deep": Color(0.02, 0.08, 0.10), "shallow": Color(0.05, 0.16, 0.15), "wave": 0.22, "foam": 0.0, "reflect": 0.8}
+	"deep": Color(0.02, 0.08, 0.10), "shallow": Color(0.05, 0.16, 0.15), "wave": 0.22, "foam": 0.0, "reflect": 0.65,
+	"far_mirror": 0.75}
 const LAKE_AL2_T := {"deep": Color(0.03, 0.05, 0.06), "shallow": Color(0.07, 0.10, 0.09)}
 const SEA := {
 	"CL1": {"material": ["background/8/C000"], "shore": [0.47, 0.6]},
@@ -69,7 +77,8 @@ const SEA := {
 }
 
 ## Placeholders: 1 = #defines (MASK: the plane, cut by the mask; SHORE: the track's strip, shore from the game's
-## texture by its v; LAKE: a lake strip, faces that are not level stay land), 2 = CarMesh.SUN_SPEC_GLSL. The mirror picture of the sky is Godot's own (SPECULAR, low
+## texture by its v; LAKE: a lake strip, faces that are not level stay land; LAKE_FAR: a lake's far colour and haze
+## from the mirrored picture), 2 = CarMesh.SUN_SPEC_GLSL. The mirror picture of the sky is Godot's own (SPECULAR, low
 ## ROUGHNESS: Fresnel by the engine); the sun's glitter is emission (SUN_SPEC_GLSL, GLITTER); the far fade writes
 ## the sky picture's colour as emission instead; the haze (FOG) has the environment's exponential fog density and
 ## goes towards the same sky colour.
@@ -103,6 +112,7 @@ uniform float foam = 0.7;
 uniform float glitter = 0.5;
 uniform float reflect = 1.0;                           // × SPECULAR: the sky's mirror picture (the table's "reflect")
 uniform vec2 fade = vec2(1100.0, 2700.0);
+uniform float far_mirror = 0.0;                        // LAKE_FAR: share of the mirrored picture in the far colour
 uniform vec2 shore = vec2(0.47, 0.6);                   // v of the game texture: water before, shore picture after
 varying vec3 world_p;
 void vertex() { world_p = (MODEL_MATRIX * vec4(VERTEX, 1.0)).xyz; }
@@ -166,7 +176,15 @@ void fragment() {
 	r = r > 0.98 ? 1.0 : min(r, 0.97);
 	// towards the horizon: the sky picture's colour in this direction (where the plane ends, the sky goes on)
 	float far = smoothstep(fade.x, fade.y, dist);
-	vec3 hz = has_sky ? sky_col(-to_cam / max(dist, 1e-3)) : horizon_col;
+	vec3 vd = -to_cam / max(dist, 1e-3);
+#ifdef LAKE_FAR
+	// a lake: the painted picture below its horizon line is the near bank, not water. The far water is the
+	// picture mirrored at the horizon line (the far shore and the mountains upside down, over the deep colour),
+	// so where the plane ends it meets the painted shore at the horizon line
+	vec3 hz = mix(deep, has_sky ? sky_col(vec3(vd.x, abs(vd.y), vd.z)) : horizon_col, far_mirror);
+#else
+	vec3 hz = has_sky ? sky_col(vd) : horizon_col;
+#endif
 	ALBEDO = col * (1.0 - far);
 	SPECULAR = spec * reflect * (1.0 - far); ROUGHNESS = r; METALLIC = 0.0;
 	NORMAL = normalize((VIEW_MATRIX * vec4(n, 0.0)).xyz);
@@ -221,7 +239,7 @@ func apply(model: Node3D, track: String, variant: String, parent: Node3D) -> voi
 		var tm := mi.mesh.surface_get_material(0) as ShaderMaterial
 		if tm == null: continue
 		if not tm.has_meta("modern_water"):
-			var wm := _material(e, "#define SHORE\n" + ("#define LAKE\n" if lake else ""))
+			var wm := _material(e, "#define SHORE\n" + ("#define LAKE\n#define LAKE_FAR\n" if lake else ""))
 			wm.resource_name = tm.resource_name
 			wm.set_shader_parameter("albedo_tex", tm.get_shader_parameter("albedo_tex"))
 			wm.set_shader_parameter("shore", Vector2(sh[0], sh[1]))
@@ -229,9 +247,6 @@ func apply(model: Node3D, track: String, variant: String, parent: Node3D) -> voi
 		var strip_mat: ShaderMaterial = tm.get_meta("modern_water")
 		mi.mesh.surface_set_material(0, strip_mat)
 		if not strip_mat in mats: mats.append(strip_mat)
-	if lake:
-		active = true
-		return
 	if not _masks.has(track):
 		# one mask per side of the road: the strips grouped by their strip number (terrain_chunk_<chunk>_<strip>_...)
 		var sides := {}
@@ -240,13 +255,17 @@ func apply(model: Node3D, track: String, variant: String, parent: Node3D) -> voi
 			if not sides.has(s): sides[s] = [] as Array[MeshInstance3D]
 			(sides[s] as Array[MeshInstance3D]).append(mi)
 		var list := []
-		for s: String in sides:
-			var mk := _build_mask(sides[s], model)
+		if lake:
+			var mk := _build_lake_mask(strips, model)       # one mask for the whole lake
 			if not mk.is_empty(): list.append(mk)
+		else:
+			for s: String in sides:
+				var mk := _build_mask(sides[s], model)
+				if not mk.is_empty(): list.append(mk)
 		_masks[track] = list
 	for mk: Array in _masks[track]:
 		var rect: Rect2 = mk[1]; var level: float = mk[2]
-		var pm := _material(e, "#define MASK\n")
+		var pm := _material(e, "#define MASK\n" + ("#define LAKE_FAR\n" if lake else ""))
 		pm.set_shader_parameter("mask_tex", mk[0])
 		pm.set_shader_parameter("mask_rect", Vector4(rect.position.x, rect.position.y, 1.0 / rect.size.x, 1.0 / rect.size.y))
 		mats.append(pm)
@@ -270,6 +289,7 @@ func _material(e: Dictionary, defs: String) -> ShaderMaterial:
 	m.set_shader_parameter("foam", float(e.get("foam", FOAM)))
 	m.set_shader_parameter("fade", FADE); m.set_shader_parameter("glitter", float(e.get("glitter", GLITTER)))
 	m.set_shader_parameter("reflect", float(e.get("reflect", 1.0)))
+	m.set_shader_parameter("far_mirror", float(e.get("far_mirror", 0.0)))
 	m.set_shader_parameter("sun_spec", Vector4(CarMesh.COAT_SUN_ENERGY_MAX, CarMesh.COAT_SUN_KNEE.x, CarMesh.COAT_SUN_KNEE.y, 1.0))
 	m.set_shader_parameter("sun_min_a", CarMesh.SUN_SPEC_MIN_ALPHA)
 	return m
@@ -390,4 +410,75 @@ static func _build_mask(strips: Array[MeshInstance3D], _model: Node3D) -> Array:
 		if i < w * (h - 1) and grid[i + w] == 0: stack.append(i + w)
 	for i in grid.size(): grid[i] = 255 if grid[i] == 2 else 0
 	var img := Image.create_from_data(w, h, false, Image.FORMAT_R8, grid)
+	return [ImageTexture.create_from_image(img), rect, level]
+
+## The lake's mask (see the header): [texture, world rect, water level], [] on failure. The water reaches out from the
+## lake strips as far as they are the nearest part of the track's world edge: each texel takes the kind of its
+## nearest seed (a flood from all seeds at once, each texel keeping the nearest seed its neighbours pass on).
+##   water: the outer half (v < 0.5) of every lake strip, and every terrain piece of a chunk inside the lake's section
+##          that has no lake strip (AL2: the bridge, chunks 180-203: water under and beside it);
+##   land:  the outermost strips (0 and 9) of the lake's section that are not lake (AL2: the forest right of the road
+##          before the bridge, the hillside outside the bend after it), and all terrain of the rest of the track.
+## The rest of the lake's section (road, bank, verges) seeds nothing: the plane lies under it, hidden (LAKE_DROP).
+static func _build_lake_mask(strips: Array[MeshInstance3D], model: Node3D) -> Array:
+	var lake_chunks := {}
+	var lo := Vector2(INF, INF); var hi := Vector2(-INF, -INF)
+	var ys := PackedFloat32Array()
+	for mi in strips:
+		lake_chunks[int(str(mi.name).get_slice("_", 2))] = true
+		var arr := mi.mesh.surface_get_arrays(0)
+		var v: PackedVector3Array = arr[Mesh.ARRAY_VERTEX]; var uv: PackedVector2Array = arr[Mesh.ARRAY_TEX_UV]
+		var g := mi.global_transform
+		for i in v.size():
+			if uv[i].y >= 0.5: continue
+			var p := g * v[i]
+			ys.append(p.y); lo = lo.min(Vector2(p.x, p.z)); hi = hi.max(Vector2(p.x, p.z))
+	if ys.size() < 4: return []
+	ys.sort()
+	var level := ys[ys.size() / 2] - LAKE_DROP       # the strips' outer edge, the closing edges up the bank aside
+	var first: int = lake_chunks.keys().min(); var last: int = lake_chunks.keys().max()
+	var rect := Rect2(lo - Vector2.ONE * REACH, hi - lo + Vector2.ONE * REACH * 2.0)
+	var w := int(ceil(rect.size.x / MASK_TEXEL)); var h := int(ceil(rect.size.y / MASK_TEXEL))
+	rect.size = Vector2(w, h) * MASK_TEXEL
+	var kind := PackedByteArray(); kind.resize(w * h)        # 0 = not reached yet, 1 = land, 2 = water
+	var seed := PackedVector2Array(); seed.resize(w * h)     # the texel's nearest seed (texel units)
+	var queue := PackedInt32Array()
+	for mi: MeshInstance3D in model.find_children("terrain_chunk_*", "MeshInstance3D", true, false):
+		var c := int(str(mi.name).get_slice("_", 2))
+		var strip := int(str(mi.name).get_slice("_", 3))
+		var lake_strip := mi in strips
+		var inside := c >= first and c <= last
+		var gap := inside and not lake_chunks.has(c)
+		if inside and not gap and not lake_strip and strip != 0 and strip != 9: continue
+		var g := mi.global_transform
+		for s in mi.mesh.get_surface_count():
+			var arr := mi.mesh.surface_get_arrays(s)
+			var v: PackedVector3Array = arr[Mesh.ARRAY_VERTEX]; var uv: PackedVector2Array = arr[Mesh.ARRAY_TEX_UV]
+			for i in v.size():
+				if lake_strip and uv[i].y >= 0.5: continue
+				var p := g * v[i]
+				var q := (Vector2(p.x, p.z) - rect.position) / MASK_TEXEL
+				var x := int(q.x); var y := int(q.y)
+				if x < 0 or y < 0 or x >= w or y >= h: continue
+				var k := y * w + x
+				var water := gap or lake_strip
+				if kind[k] == 0: queue.append(k)
+				if kind[k] == 0 or not water:      # a texel with both: land
+					kind[k] = 2 if water else 1; seed[k] = q
+	var head := 0
+	while head < queue.size():
+		var k := queue[head]; head += 1
+		var x := k % w; var y := k / w
+		var sk := seed[k]
+		for dy in range(-1, 2):
+			for dx in range(-1, 2):
+				var nx := x + dx; var ny := y + dy
+				if nx < 0 or ny < 0 or nx >= w or ny >= h: continue
+				var j := ny * w + nx
+				var cj := Vector2(nx + 0.5, ny + 0.5)
+				if kind[j] == 0 or cj.distance_squared_to(sk) < cj.distance_squared_to(seed[j]) - 0.01:
+					if kind[j] == kind[k] and seed[j] == sk: continue
+					kind[j] = kind[k]; seed[j] = sk; queue.append(j)
+	for k in kind.size(): kind[k] = 255 if kind[k] == 2 else 0
+	var img := Image.create_from_data(w, h, false, Image.FORMAT_R8, kind)
 	return [ImageTexture.create_from_image(img), rect, level]

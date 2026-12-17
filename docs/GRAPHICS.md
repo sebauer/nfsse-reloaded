@@ -717,19 +717,42 @@ HDRI sky) and was taken over on its own, same file and class, so a merge meets i
   so it keeps its painted look. TR2's and TR7's blue textures are roofs and glass fronts (a scan of every terrain
   texture for water blue).
 - Lake (AL2 / AL22 and their T / R variants, 2026-12-16; table entry `"kind": "lake"`): the mountain lake lies in
-  strip 0 (left) from chunk 160 to 278 (nodes 640-1112, 7/C000) and in strip 9 (right) at chunks 178-217 (nodes
-  712-871, around the bridge 724-811, 8/C000). Both textures show the same picture: blue water (v 0, the outer edge)
-  to about v 0.52, a dark bank line, the green bank to v 1. The strips lie level at y -30, painted bank included (the
-  next strip, 7/B000, rises from there), so the water stays on these strips at their own height: no plane and no mask
-  (the lake is enclosed; beyond the strip's outer edge the horizon picture shows the far shore and its painted lake).
-  The few faces that are not level (closing edges at a strip's start, chunk 160 and 178, up to y 68) keep the game's
-  picture (variant `LAKE`: a face whose normal is not vertical counts as land). Values: `shore` 0.52 ... 0.62, dark
-  green-blue `deep` (0.02, 0.08, 0.10) / `shallow` (0.05, 0.16, 0.15), calmer waves (`wave` 0.22 instead of 0.5), no
-  foam, `reflect` 0.8; T darker (0.03, 0.05, 0.06) / (0.07, 0.10, 0.09); R keeps the day's. Glitter as for the sea.
-  Under the lake mist (fog zone 590-1100) the water's haze goes towards the horizon picture's colour as for the sea.
-  Seen from the road the narrow strip is mostly at a flat angle, so it shows the sky picture mirrored and meets the
-  painted lake in the horizon picture without the saturated blue band of the game's texture. The bridge's terrain
-  overlaps (`AL2_overlaps.json`, two lake meshes at chunks 255 / 263) are unchanged (`verify/terrain_textured.gd`).
+  strip 0 (left) from chunk 160 to 278 (nodes 640-1112, 7/C000) and in strip 9 (right) at chunks 178-179 and 204-217
+  (nodes 712-871 around the bridge 724-811, 8/C000); the bridge chunks 180-203 have no lake strip. Both textures
+  show the same picture: blue water (v 0, the outer edge) to about v 0.52, a dark bank line, the green bank to v 1.
+  The strips lie level at y -30, painted bank included (the next strip, 7/B000, rises from there).
+  - The strips become water as on the coast (`shore` 0.52 ... 0.62). The few faces that are not level (closing edges
+    at a strip's start, chunk 160 and 178, up to y 68) keep the game's picture (variant `LAKE`: a face whose normal is
+    not vertical counts as land).
+  - Beyond the strips the world ends; the first version (4922d72) stopped there, so from the road the lake was a
+    narrow strip and behind it the flat horizon picture, pale and hazy (its rows below the horizon line are the near
+    bank: forest and rocks, with a thin painted lake band at the very bottom). Now one level plane, 0.3 m under the
+    strips (`LAKE_DROP`: they hide it where they lie, nothing fights), continues the water to the horizon, 3.2 km
+    beyond the lake strips as for the sea: from the road before the bridge (node 690) the whole bay left of the road
+    up to the bend's far shore and on to the horizon, and right of the bridge the open water between the bridge and
+    the forest; the bridge stands in water on both sides.
+  - The mask (`_build_lake_mask`, 20 m texels) is not the coast's flood fill: the strip has a gap (the bridge) and
+    its ends turn away from the lake, so straight continuations cut the bay wrongly. Instead every texel takes the
+    kind of its nearest seed (a flood from all seeds at once, each texel keeping the nearest seed its neighbours pass
+    on, Euclidean distance): water = the outer half of every lake strip and the terrain of the bridge chunks; land =
+    the outermost strips (0 and 9) of the lake's section that are not lake (the forest right of the road before the
+    bridge, the hillside outside the bend after it) and all terrain of the rest of the track. Road, bank and verges
+    of the lake's section seed nothing: the plane lies under them, hidden (no terrain there is below y -30.04). So
+    the water reaches out as far as the lake strips are the nearest world edge and stops halfway towards any other
+    part of the track: it shows from the lake section (and as the lake seen from afar, e.g. from node 1150), not
+    inland, not north of the bend, not around node 500 (where terrain dips below y -30). Checked from nodes 400,
+    520, 600, 900 (looking north), 1150, 1180, 1300.
+  - Far colour (`LAKE_FAR`): the sea fades into the horizon picture in its own direction; for the lake that would be
+    the painted near bank. The lake's far water and its haze instead take the picture mirrored at the horizon line
+    (the far forest and the mountains upside down), mixed over `deep` by `far_mirror` 0.75: where the plane ends it
+    meets the painted far shore at the horizon line, a reflection of it below. Nearer, the reflection is Godot's
+    own sky reflection (the horizon picture as the sky: clouds, mountains and the forest band mirrored).
+  - Values: dark green-blue `deep` (0.02, 0.08, 0.10) / `shallow` (0.05, 0.16, 0.15), calmer waves (`wave` 0.22
+    instead of 0.5), no foam, `reflect` 0.65 (0.8 before the plane: the larger surface read too pale), `far_mirror`
+    0.75; T darker (0.03, 0.05, 0.06) / (0.07, 0.10, 0.09); R keeps the day's. Glitter as for the sea. Under the lake
+    mist (fog zone 590-1100) the water's haze goes towards the mirrored picture's colour. The mask costs some 0.25 s
+    at the track's load (once per track and run). The bridge's terrain overlaps (`AL2_overlaps.json`, two lake meshes
+    at chunks 255 / 263) are unchanged (`verify/terrain_textured.gd`).
 - Cost (1600 × 900, RX 9070 XT): CL1 node 180 looking at the sea, `--print-fps`: 2.49 ms (on) against 2.47 ms
   (off); CL1 field start `--fxbench=145,265`: render GPU time the same within the noise (1.66 / 1.67 / 1.89 against
   1.68 / 1.67 / 1.89 ms mean).

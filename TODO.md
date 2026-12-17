@@ -981,6 +981,7 @@ static reading, not checked by emulation or in the game.
   Collect the places per track (screenshots) and decide together with the item above: fill the gaps (a ground / water
   plane under the horizon, an extended skirt at the far edge of the modelled terrain), or match the horizon to the
   model; keep the long view distance. The fog item under "Views and graphics" is related.
+  (2026-12-16: AL2 / AL22's lake is done this way, a water plane to the horizon, modern_ocean.gd.)
 - [x] DONE 2026-12-04 (B + R + W and N + B removed from the keys, N + Shift kept: it only acts with the panel's NITRO cheat checkbox; R resets also with B held; `_nitro` / `nitro_combo` unchanged in `car_model.gd` for `verify/emu/nitro.py`; to be confirmed by the author in the game) Remove the NITRO cheat key combination (the author, 2026-12-04): B+R+W (and N+Shift/B if it counts as the cheat) no longer triggers nitro in Reloaded; this frees key B for "Look back with key B" below. Keep the nitro block itself (`0x3ed8e..0x3eea8`, ×4 torque path, `_nitro`) so `verify/nitro` and the emulation comparison still work: only decouple it from the key input in `main.gd` (~line 1006); activation stays available via the game panel's NITRO checkbox. Update README/controls and the docs that mention the key combo (EXE.md keeps documenting the original cheat, marked "not in Reloaded"). Physics unchanged with nitro off.
 - [x] DONE 2026-12-04 (panel checkbox "Look back with B", default on, `--nolookback`; chase views and the old camera turn 180° about the car in 0.18 s with smoothstep, reversible mid-turn; cockpit and in-car cut to a rear bumper camera without dashboard and mirror; see docs/GRAPHICS.md; to be confirmed by the author in the game) Look back with key B (the author, 2026-12-04): hold B to look backwards (the camera turns 180 degrees, back to the normal view on release), as in the later NFS games (not in NFS SE). Reloaded-only extension, switchable. Check: B is already read in `main.gd` (~line 1006) for the NITRO cheat combination (B+R+W, `_nitro`): the look-back key must not trigger or disturb it (or pick the cheat's keys apart, e.g. look back only while no other cheat key is held). Works in chase and cockpit view (cockpit: dashboard and mirror stay, outside view turns; maybe hide the cockpit overlay while looking back); the rear-view mirror (see below) and the horizon/sky rows must follow the turned camera (`_set_horizon_fov`); sound view (cockpit/outside sound) unchanged.
 - [ ] Sound optimisation (the author, 2026-12-03): improve the sound beyond the original's mixer, as a modern layer
@@ -1061,11 +1062,16 @@ static reading, not checked by emulation or in the game.
   the game: CL1 / CL3 and their T variants (water colours of T, the glitter at a low sun, the far fade into the
   horizon picture, the sea mist), CL3's lighthouse bay, the mirror. Open:
   - [x] DONE 2026-12-16 AL2 / AL22: the mountain lake (7/C000, 8/C000) as water, `"kind": "lake"` (level strips at
-    y -30, water on the strips only, no plane / mask; calmer, darker, no foam; T darker). To check in the game: the
-    lake from the road (640-1100) and from the bridge, the colour against the painted lake in the horizon picture
-    (day, T evening, R), the shore line (v 0.52 ... 0.62) up close, the glitter at a low sun, the mirror.
+    y -30; calmer, darker, no foam; T darker). Second step the same day: the first version had water on the strips
+    only, behind them the pale horizon picture; now a masked plane continues the lake to the horizon (mask = the
+    ground nearer to the lake strips than to any other world edge, `_build_lake_mask`), the far water fades into the
+    horizon picture mirrored at its horizon line (`far_mirror`), reflect 0.65. To check in the game: the lake from
+    the road (640-1100, 690 towards the bridge) and from the bridge (water on both sides), the far shore line at the
+    horizon, no water elsewhere on AL2 / AL22 (e.g. around 500, north of the bend 900-1000, from 1150-1300), T and R,
+    the shore line (v 0.52 ... 0.62) up close, the glitter at a low sun, the mirror.
   - [ ] CL2 has no sea strip (the sea only in the horizon picture): a plane would need its own coast line.
-  - [ ] No breaking waves, no depth, no mirrored scenery (only the sky picture) in the water.
+  - [ ] No breaking waves, no depth, no mirrored 3D scenery in the water (only the sky picture; the lake's far water
+    shows the horizon picture mirrored).
 
 - [ ] Rain and wet track (the author's idea, 2026-12-15; to look at later, own work item): wet road with puddles and
   reflections (SSR or planar/probe reflections on the road shader), spray and mist behind the cars, rain particles,
