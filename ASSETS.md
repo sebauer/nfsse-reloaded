@@ -183,9 +183,11 @@ picture of that model for the far level of detail, rendered by `tools/bake_impos
 | `assets/modern/steel/` (steel of lamps, signs, rails, fence posts: colour, normal, roughness 1K, renamed `steel_*`) | https://ambientcg.com/view?id=Metal009 | ambientCG (Lennart Demes) | CC0 | 1.8 MB |
 | `assets/modern/chain_link/` (`chain_link.png` = colour + opacity as alpha, the wire widened; `chain_link_nor.jpg`; made by `tools/make_modern_props.py fence`) | https://ambientcg.com/view?id=Fence003 | ambientCG (Lennart Demes) | CC0 | 2.3 MB |
 | `assets/modern/sky/kloofendal_48d_partly_cloudy_puresky_4k.hdr` (4096 x 2048 HDRI) | https://polyhaven.com/a/kloofendal_48d_partly_cloudy_puresky | Greg Zaal (original), Jarod Guest (sky edits) | CC0 | 19.7 MB |
+| `assets/modern/sky/drakensberg_solitary_mountain_puresky_2k.hdr` (2048 x 1024 HDRI, clear sky, sun at 33°; CL1's look variant `pch`) | https://polyhaven.com/a/drakensberg_solitary_mountain_puresky | Dimitrios Savva, Jarod Guest | CC0 | 4.1 MB |
+| `assets/modern/sky/qwantani_noon_puresky_2k.hdr` (2048 x 1024 HDRI, clear sky, sun at 50°; CL1's look variant `noon`) | https://polyhaven.com/a/qwantani_noon_puresky | Greg Zaal, Jarod Guest | CC0 | 4.0 MB |
 
 Downloaded 2026-12-15 through the Poly Haven API (`https://api.polyhaven.com/files/<id>`: `Diffuse`, `nor_gl`, `arm`
-at `1k` / `jpg`; `hdri` at `4k` / `hdr`). `modern/sets.json` (classes, tile sizes, the albedo maps' mean colours, the
+at `1k` / `jpg`; `hdri` at `4k` / `hdr`; the two clear skies 2026-12-17 at `2k`, enough for a sky without clouds). `modern/sets.json` (classes, tile sizes, the albedo maps' mean colours, the
 sky's sun position) and `modern/<T>.json` (which game texture becomes which class, the road lines) are our own tables:
 they hold material names and numbers we measured, no game pixels.
 

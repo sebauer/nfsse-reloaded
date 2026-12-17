@@ -1307,6 +1307,10 @@ there (below 100 km/h). Forced on (`--sbstart=0 --sbfull=10`, 8 samples): render
 
 #### 1.11.7 Look: Classic / Modern (post_fx.gd `LOOK_*`, vignette.gd, 2026-12-16)
 
+With the modern track look (`--modern`) a track's look variant can lay its own `LIGHT_SCENE` fields over the track's
+(`SceneLight.look_scene`, read by `light_scene()`), replace the track's grade and set the film curve (`PostFx.tone`:
+tonemapper, white, AgX contrast, × the exposure). All of it is listed in one place: GRAPHICS.md "Look variants".
+
 Reloaded only. Until 2026-12-16 the picture went through the linear tonemapper at exposure 1 (chosen so the painted
 horizon keeps its colours): every lit surface shows its texture, but the whole looks pale and everything above 1
 clips flat white. The panel switch "Look" (section "Lights, glow & post", `--look=classic|modern`) keeps that as

@@ -81,13 +81,15 @@ uniform sampler2D pano : filter_linear, repeat_enable;
 uniform float yaw = 0.0;
 uniform float exposure = 1.0;
 uniform float knee = 0.7;
+uniform mat3 grade = mat3(1.0);
+uniform float gamma = 1.0;
 uniform bool has_sky = false;
 uniform vec3 haze_col : source_color = vec3(0.6, 0.65, 0.72);
 uniform float haze_dens = 0.0006;
 uniform vec3 aerial = vec3(0.00008, 8000.0, 0.1);     // far density, hand-over distance, blue shift
 vec3 sky_tap(vec2 dir, float up) {
 	vec3 d = normalize(vec3(dir.x, up, dir.y));
-	vec3 c = textureLod(pano, vec2(atan(d.x, -d.z) / TAU + 0.5 + yaw, acos(clamp(d.y, -1.0, 1.0)) / PI), 0.0).rgb * exposure;
+	vec3 c = pow(max(grade * textureLod(pano, vec2(atan(d.x, -d.z) / TAU + 0.5 + yaw, acos(clamp(d.y, -1.0, 1.0)) / PI), 0.0).rgb, vec3(0.0)) * exposure, vec3(gamma));
 	float m = max(c.r, max(c.g, c.b));
 	if (m > knee) c *= (knee + (1.0 - knee) * (1.0 - exp(-(m - knee) / (1.0 - knee)))) / m;
 	return c;
@@ -551,7 +553,7 @@ func set_sky(modern: ModernMaterial, sl: SceneLight) -> void:
 	for m in mats:
 		m.set_shader_parameter("has_sky", sm != null)
 		if sm == null: continue
-		for p in ["pano", "yaw", "exposure", "knee"]: m.set_shader_parameter(p, sm.get_shader_parameter(p))
+		for p in ModernMaterial.SKY_PARAMS: m.set_shader_parameter(p, sm.get_shader_parameter(p))
 	_haze = Vector4(-1, 0, 0, 0)
 
 ## Every frame: the scene's haze (its density changes along the track: SceneLight's fog zones) on the landscape.
@@ -1138,6 +1140,8 @@ func _material(modern: ModernMaterial, track: String) -> ShaderMaterial:
 		var a: Array = cols.get(key, [])
 		return Color(a[0], a[1], a[2]) if a.size() == 3 else def
 	grass = pick.call("grass", grass); rock = pick.call("rock", rock)
+	var gm := modern.class_mul("grass"); var rm := modern.class_mul("rock")      # the look variant's colour factors
+	grass = Color(grass.r * gm.x, grass.g * gm.y, grass.b * gm.z); rock = Color(rock.r * rm.x, rock.g * rm.y, rock.b * rm.z)
 	m.set_shader_parameter("col_grass", grass)
 	m.set_shader_parameter("col_rock", rock)
 	m.set_shader_parameter("col_dry", pick.call("dry", grass.lerp(Color(0.62, 0.55, 0.3), 0.55)))

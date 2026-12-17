@@ -705,8 +705,11 @@ func car_sun() -> void:
 
 ## The LIGHT_SCENE entry of track `track` in texture variant `v` ("" = standard, "T", "R"): the track's entry, then
 ## the variant entry's preset (LIGHT_PRESETS), then the variant entry itself, field by field. {} if nothing is listed.
+## With the modern look's look variant (look_scene; standard textures only) its fields lie over the track's.
+static var look_scene := {}            # {track: LIGHT_SCENE fields}: ModernMaterial.begin_track ({} without the modern look)
 static func light_scene(track: String, v: String = "") -> Dictionary:
 	var out: Dictionary = (LIGHT_SCENE.get(track, {}) as Dictionary).duplicate()
+	if v == "" and look_scene.has(track): out.merge(look_scene[track], true)
 	if v != "" and LIGHT_SCENE.has(track + "/" + v):
 		var ve: Dictionary = LIGHT_SCENE[track + "/" + v]
 		if ve.has("preset"): out.merge(LIGHT_PRESETS[ve.preset], true)

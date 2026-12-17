@@ -23,6 +23,8 @@
 		"searsia_burchellii": {"file": "props/searsia_burchellii/searsia_burchellii.gltf", "lod": "props/searsia_burchellii/searsia_burchellii_lod1.gltf", "lod_from": 20.0, "centre": 1.0, "sink": 0.04, "near": 50.0, "tint": {"leaves": [0.8, 0.9, 0.7], "twigs": [0.8, 0.9, 0.7]}}
 	},
 	"skies": {
-		"kloofendal_48d_partly_cloudy_puresky": {"file": "kloofendal_48d_partly_cloudy_puresky_4k.hdr", "sun_u": 0.595, "sun_elev": 47.9, "horizon": [0.38, 0.42, 0.50]}
+		"kloofendal_48d_partly_cloudy_puresky": {"file": "kloofendal_48d_partly_cloudy_puresky_4k.hdr", "sun_u": 0.595, "sun_elev": 47.9, "horizon": [0.38, 0.42, 0.50]},
+		"drakensberg_solitary_mountain_puresky": {"file": "drakensberg_solitary_mountain_puresky_2k.hdr", "sun_u": 0.600, "sun_elev": 33.4, "horizon": [0.73, 0.91, 1.13]},
+		"qwantani_noon_puresky": {"file": "qwantani_noon_puresky_2k.hdr", "sun_u": 0.600, "sun_elev": 49.8, "horizon": [0.325, 0.354, 0.39]}
 	}
 }

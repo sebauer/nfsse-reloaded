@@ -69,6 +69,7 @@ uniform vec3 keep_par = vec3(9.0, 1.25, 0.035);
 uniform vec2 widen = vec2(0.55, 4.5);
 uniform float blade_w = 0.02;
 uniform vec2 blade_h = vec2(0.2, 0.62);
+uniform vec3 ground_mul = vec3(1.0);   // look variant: x the ground's colour (ModernMaterial.class_mul("grass"))
 varying vec3 ground;        // the ground's colour (linear)
 varying vec3 n_ground;      // the terrain's normal (world)
 varying float dryness;
@@ -96,7 +97,7 @@ void vertex() {
 	float hash1 = UV2.y;
 	float clump0 = texture(noise_tex, root.zx * 0.075).x;
 	float clump2 = texture(noise_tex, -root.zx * 0.035).x;
-	ground = pow(INSTANCE_CUSTOM.rgb, vec3(2.2));
+	ground = pow(INSTANCE_CUSTOM.rgb, vec3(2.2)) * ground_mul;
 	n_ground = normalize(MODEL_MATRIX[1].xyz);
 	// dry and fresh in patches of some metres, each blade a little on its own
 	dryness = clamp(mix(texture(noise_tex, root.xz * 0.011 + 0.37).x, hash1, 0.35), 0.0, 1.0);
@@ -191,6 +192,7 @@ func apply(modern: ModernMaterial, model: Node3D, track: String, road: TrackRoad
 	_wait_jobs()
 	_by_chunk.clear(); _planted.clear(); _pending.clear(); _inputs.clear(); patches = 0; blades = 0; cells = 0; samples = PackedVector3Array()
 	_road = road; _parent = parent; _modern = modern
+	if _mat != null: _mat.set_shader_parameter("ground_mul", modern.class_mul("grass"))
 	var table: Dictionary = ModernMaterial.load_table(track).get("materials", {}) if modern.enabled else {}
 	var want := {}               # material name -> the mask [mode, lo, hi] of a "b" grass layer, or [] (all grass)
 	for name: String in table:
@@ -303,6 +305,7 @@ func _build_mesh() -> void:
 	_mat.set_shader_parameter("wind_speed", WIND); _mat.set_shader_parameter("range", RANGE)
 	_mat.set_shader_parameter("keep_par", KEEP); _mat.set_shader_parameter("widen", WIDEN)
 	_mat.set_shader_parameter("blade_w", BLADE_W); _mat.set_shader_parameter("blade_h", BLADE_H)
+	_mat.set_shader_parameter("ground_mul", _modern.class_mul("grass"))
 	_meshes.clear()
 	for lod: Array in LODS:
 		var count := int(ceil(BLADES * float(lod[0]))); var segs := int(lod[1])
