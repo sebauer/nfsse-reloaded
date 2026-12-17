@@ -936,6 +936,7 @@ func _load_track(i: int) -> void:
 	_scan_variants(road.track_name if road != null else "")
 	# the sun sliders back to the scene's values (or --sunelev / --sunheading), the sun turned to the scene's direction
 	# before the props: their sun-facing shadows are turned to it
+	modern.begin_track(road.track_name if road != null else "", variant, post)   # modern look: the track's look variant (light, film curve)
 	scene_light.start_track(road.track_name if road != null else "", variant)
 	if cockpit != null: cockpit.reset_light()           # the cockpit light takes the new scene at once
 	var vdir := "%s/%s/var/%s" % [TRACK_DIR, road.track_name, variant] if road != null and variant != "" else ""

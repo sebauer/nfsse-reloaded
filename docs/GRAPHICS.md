@@ -780,6 +780,7 @@ What it does:
   elevation is the picture's own: 48° against CL1's 50°). The scene keeps its linear tonemapper, fixed ambient and
   sun energy, so the HDRI is rolled off below 1 (`SKY_KNEE`) and stays out of the bloom like the horizon picture.
   The haze takes the HDRI's colour at its horizon; the fog zones' horizon fog works on it (same uniforms).
+  Which HDRI, its exposure and grading, and the light that goes with it: "Look variants" below.
 - **Light.** The shader shares its `light()` with the game textures' shader (`TrackMaterial.TRACK_LIGHT`: the
   headlight term, Burley diffuse for the sun and the pool lights) and fills its slot with a GGX highlight for the sun
   and the pool lights (on road strips × the panel's "Road gloss", see above). The normal is the vertex normal turned to the
@@ -1004,7 +1005,8 @@ What it does:
   - The far coast: the dark band in 8/C000 is the shore's rocks at the water's edge, not a far coast, and stays.
     What shows across the bay is the track's own far terrain and buildings, now with water in front.
   - Knobs in `modern_ocean.gd`: `REACH` 3200 m, `MASK_TEXEL` 20 m, `FADE` 1100 ... 2700 m, `DEEP` / `SHALLOW`
-    colours, `WAVE` 0.5, `ROUGH` 0.07, `FOAM` 0.7; table: `material`, `shore` [0.47, 0.6].
+    colours, `WAVE` 0.5, `ROUGH` 0.07, `FOAM` 0.7; table: `material`, `shore` [0.47, 0.6]. A look variant sets
+    its own colours, fade, glitter path, whitecaps and surf (`KNOBS`, "Look variants" below).
 - **Distant landscape** (2026-12-16, `modern_horizon.gd`, table entry "horizon"; own switch: panel "Distant landscape
   (modern look)", `--nohorizon`; default on with `--modern`). The game's world ends at the outer edge of the track's
   terrain strips, 50 ... 250 m beside the road; beyond it stood the horizon picture, which the HDRI sky replaced.
@@ -1090,6 +1092,58 @@ What it does:
     blocks have no roofs, streets or lower houses; the track's stand-in beyond 3 km has no road, props or
     buildings (the promenade's hotels disappear at 3 km as before); the mirror and the car's scenery probe see the
     landscape with their own far planes (the mirror: the same); the variants T / R get the same day landscape.
+
+### Look variants (2026-12-17)
+
+The first modern look did not read as a sunny day at the sea: a whitish sky (a highveld sky with veil clouds), flat
+light (ambient 0.4 against a sun of 0.8: shadows at 40 % of the lit ground), a warm grade made for the painted
+horizon, and a matte grey-blue sea that took the pale horizon's colour from 1.1 km on. A look variant is one coherent
+set of sky, light, colour and sea for a track: `modern/<T>.json` "look" = `{"default": name, "variants": {name:
+entry}}`. Picked by `--lookvar=<name>` or the panel's "Look variant" (below "Original ↔ photo"; reloads the track),
+else the table's default. Only with `--modern` and the standard textures (T / R keep their own light); with the look
+off nothing of it runs. Code: `ModernMaterial.begin_track` (main.gd calls it before `SceneLight.start_track`).
+
+CL1's variants (the aim: Highway 1 on a clear day; all three put the sun over the sea side, heading 180°, where the
+game's stands inland):
+
+| variant | sky | light | film curve | what it is |
+|---|---|---|---|---|
+| `pch` (default) | `drakensberg_solitary_mountain_puresky`, clear, × 2.2, gamma 1.45 | sun 34°, warm, 1.40; ambient 0.28, bluish | AgX, white 4, exposure × 1.1 | clear afternoon: deep blue sky, long shadows, the sun's glitter path on the sea |
+| `noon` | `qwantani_noon_puresky`, clear, × 2.8, saturation 1.35, gamma 1.25 | sun 50° (the game's elevation), near white, 1.04; ambient 0.24 | ACES, white 6, exposure × 0.95 | clear midday: harder, cooler, the sea dark blue without a glitter path (the sun stands too high for one) |
+| `clouds` | the first sky (`kloofendal_48d_partly_cloudy_puresky`), × 0.85, saturation 1.4, gamma 1.15 | sun 48°, warm, 0.96; ambient 0.30 | AgX, white 4, exposure × 1.1 | the cumulus sky kept, graded to blue |
+| `current` | - | - | - | empty entry: the look before the variants, for comparison |
+
+An entry's parts (all optional; what is left out stays as without a variant):
+
+| part | fields | goes to |
+|---|---|---|
+| `sky` | `hdri`, `exposure`, `knee`; `sat` (saturation around the luminance), `tint` [r, g, b], `gamma` (> 1: the blue deeper, the bright horizon stays) | laid over the track's "sky"; `ModernMaterial.apply_sky`, `sky_grade`. The sea's far fade and the distant landscape's haze read the same graded picture (`SKY_PARAMS`), the haze colour is the graded horizon |
+| `light` | any field of `SceneLight.LIGHT_SCENE` (LIGHTING.md 1.7): `ambient`, `sun` (× 0.4 / 0.8), `contrast`, `haze`, `glare`, `horizon_fog` ...; colours as [r, g, b] (`sun_color`, `ambient_color`, `haze_color`); `sun_elev`, `sun_heading` in degrees; `fog_zone_k` (× the density of the track's fog zones) | laid over the track's entry: `SceneLight.look_scene`, read by `light_scene()`. Set the sun's elevation to the HDRI's (`sets.json` "skies" `sun_elev`): the sky is only turned, not tilted |
+| `grade` | `saturation`, `contrast`, `brightness`, `gain`, `lift` (LIGHTING.md 1.11.4) | replaces the track's grade (CL1's warm gain greyed the blue sky) |
+| `tone` | `mapper` (`agx`, `aces`, `filmic`, `reinhard`, `linear`), `white`, `agx_contrast`, `exposure` (× "Look exposure") | `PostFx.tone`, Look "Modern" only; `white` and `agx_contrast` stand in for the panel's "Film curve white" / "Film curve contrast" |
+| `ocean` | `ModernOcean.KNOBS`, table below | the water materials |
+| `tints` | `{class: [r, g, b]}` | × the colour of a material class: the terrain (`a_mul` / `b_mul`), the grass blades and the distant land for `grass`. CL1: grass a little greener, the orange sand paler |
+
+The sea's knobs (`ModernOcean.KNOBS`; defaults = the sea without a variant, CL1 `pch` in brackets):
+
+| knob | default | effect |
+|---|---|---|
+| `deep`, `shallow` | 0.03 / 0.15 / 0.24, 0.10 / 0.40 / 0.42 (0.02 / 0.16 / 0.33, 0.08 / 0.55 / 0.58) | water colour looking down, near the shore (sRGB) |
+| `wave`, `rough`, `foam` | 0.5, 0.07, 0.7 (foam 0.9, rough 0.06) | as `WAVE`, `ROUGH`, `FOAM` |
+| `fade`, `fade_max` | 1100 ... 2700 m, 1 (2500 ... 14000 m, 0.75) | where the water goes over to the horizon's sky colour, and how far: below 1 the sea keeps a horizon line |
+| `swell` | 0 (0.22) | far water leans towards the viewer by this slope, as the wave faces of a rough sea do: it mirrors higher, bluer sky and less of it. 0 = a level mirror, which shows the pale sky just above the horizon |
+| `shallow_k` | 0 (0.8) | the shallow colour also on the open water along the coast, some 150 m out (the sea mask's blurred mip levels) |
+| `glitter`, `glitter_s2` | 0, 0.03 (0.4, 0.04) | the sun's glitter path: the share of wave facets that mirror the sun to the eye (Cox and Munk's slope distribution of variance `glitter_s2`: wider path), × the Fresnel term, as sparkles near the camera and a sheen far out. Above 0 the engine's own sun highlight on the water is off (`specular_disabled`). Shows when looking towards a sun below some 40° |
+| `caps` | 0 (0.3) | whitecaps on the open water |
+| `surf` | 0 (0.8) | lines of surf running up to the shore (the sea strip) |
+
+Cost: the water shader reads up to ten more textures per pixel with all of them on (noise, the mask); nothing else is
+added (no pass, no light, no mesh). Not measured.
+
+Open: the sky around the sun is the HDRI's own bright aureole, so looking into the sun (CL1 `pch` around segment
+1370) half the sky is pale; the sun's heading is one per track, so parts of the road are always backlit; the game's
+textures set the hue of grass and sand (the tints only shift them); cars and props are lit by the fixed ambient
+colour, not by the sky.
 
 ### Stable levels of detail (stabilisation round, 2026-12-16)
 
@@ -1189,6 +1243,7 @@ scene), so grip, skid marks, dust and sound are the same either way; `verify/mod
 | `PAINT_ROUGHNESS` | | 0.55 | roughness of the painted lines |
 | `SKY_EXPOSURE`, track "sky" `exposure` | | 1.0 | × the HDRI |
 | `SKY_KNEE` | | 0.7 | where the HDRI's roll-off towards 1 starts |
+| "Look variant", `--lookvar=<name>` | `ModernMaterial.look_var`, `begin_track`; `modern/<T>.json` "look" | CL1: `pch` | sky, light, colour and sea as one set ("Look variants" above); reloads the track |
 | props table | `modern/<T>.json` "props": `model` (+ `height_k`) or `sign` ("diamond" / "rect", `back_view`, `face`), `range` m; `modern/sets.json` "models": `file`, `centre`, `sink` | per sprite | which sprite becomes which model / a 3D sign |
 | `RANGE_DEFAULT`, `RANGE_MARGIN` | `modern_props.gd` | 300 m, 15 m | built object within, sprite beyond; the fade's length |
 | "Plant detail distance", `--lod=<k>` | `ModernProps.lod_k` | 4.25 (0.5 ... 6) | × every model's `near` and `lod_from`; reloads the track |

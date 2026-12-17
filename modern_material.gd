@@ -34,6 +34,7 @@ const SUN_SPEC := 0.5             # × the sun's (and pool lights') specular hig
 const PAINT_ROUGHNESS := 0.55     # road paint is smoother than the asphalt around it
 const SKY_EXPOSURE := 1.0         # × the HDRI (a track's "sky" entry can set its own "exposure")
 const SKY_KNEE := 0.7             # the HDRI's brightest channel is rolled off from here to 1 (clouds, the sun)
+const SKY_PARAMS := ["pano", "yaw", "exposure", "knee", "grade", "gamma"]   # the sky shader's picture, for the sea and the landscape
 
 ## The surface shader. Placeholders: 1 = #defines (TRI_A: layer A triplanar, else projected from above; LAYER_B: a
 ## second layer blended in by a mask from the game texture; TRI_B; ROAD: painted lines; ROAD_TAG <r>: a road strip
@@ -77,6 +78,8 @@ uniform float orig_bump = 0.015;
 uniform float tint = 0.8;
 uniform float tint_lod = 3.5;
 uniform vec4 fixed_col : source_color = vec4(0.0);   // a > 0: the set is tinted to this colour instead of the game texture's
+uniform vec3 a_mul = vec3(1.0);     // look variant: x the colour of layer A's class (modern/<T>.json "look" "tints")
+uniform vec3 b_mul = vec3(1.0);     // ... of layer B's
 uniform float normal_k = 1.6;
 uniform float macro_k = 0.14;
 uniform float sky_reflect = 0.08;
@@ -155,6 +158,7 @@ void fragment() {
 	Lay l = top(a_alb, a_nor, a_arm, a_tile, world_p, dpx, dpy, mix(0.25, 0.9, smoothstep(4.0 * a_tile, 30.0 * a_tile, dist)));
 #endif
 	vec3 mean = a_mean;
+	vec3 cmul = a_mul;
 	vec4 g = texture(albedo_tex, UV) * albedo_col;                 // the game's texel: mask and tint
 #ifdef LAYER_B
 	{
@@ -171,6 +175,7 @@ void fragment() {
 		float wb = smoothstep(mask.y, mask.z, q + (n_hi - 0.5) * 0.25 + (dot(lb.c, vec3(0.333)) - dot(b_mean, vec3(0.333))) * 0.6);
 		l.c = mix(l.c, lb.c, wb); l.n = mix(l.n, lb.n, wb); l.r = mix(l.r, lb.r, wb); l.ao = mix(l.ao, lb.ao, wb);
 		mean = mix(a_mean, b_mean, wb);
+		cmul = mix(a_mul, b_mul, wb);
 	}
 #endif
 	// "photo" colour (photo = 1): the set's own picture around the game texture's colour there (or a fixed colour),
@@ -187,7 +192,7 @@ void fragment() {
 	vec3 oc = max(g.rgb + sharpen * near * (g.rgb - textureLod(albedo_tex, UV, 1.0).rgb * albedo_col.rgb), vec3(0.0));
 	float fine = clamp(dot(l.c, vec3(0.2126, 0.7152, 0.0722)) / max(dot(mean, vec3(0.2126, 0.7152, 0.0722)), 1e-3), 0.4, 1.8);
 	oc *= 1.0 + detail_k * (fine - 1.0);
-	vec3 col = mix(oc, pc, photo);
+	vec3 col = mix(oc, pc, photo) * cmul;
 	float rough = l.r;
 	float bend = normal_k;
 #ifdef ROAD
@@ -235,8 +240,9 @@ void fragment() {
 """
 
 ## The sky: an equirectangular HDRI turned about the vertical so that its sun stands at the scene sun's heading
-## (`yaw`, in turns), × exposure, with a soft roll-off so that nothing exceeds 1 (the scene uses a linear tonemapper
-## and bloom starts above 1: the sky stays out of it, like the horizon picture). The fog uniforms are those of
+## (`yaw`, in turns), × a colour matrix (`grade`: a look variant's saturation and tint, sky_grade) and the exposure,
+## to the power `gamma` (a look variant's sky contrast), with a soft roll-off so that nothing exceeds 1 (bloom starts above 1: the sky stays out of it, like the horizon
+## picture). SKY_PARAMS: what the sea and the distant landscape copy to read the same picture. The fog uniforms are those of
 ## main.gd HORIZON_SHADER, so SceneLight.apply_horizon_fog works on it as well.
 const SKY_SHADER := """
 shader_type sky;
@@ -244,12 +250,14 @@ uniform sampler2D pano : filter_linear, repeat_enable;
 uniform float yaw = 0.0;
 uniform float exposure = 1.0;
 uniform float knee = 0.7;
+uniform mat3 grade = mat3(1.0);      // look variant: saturation and tint of the picture (sky_grade)
+uniform float gamma = 1.0;           // ... and its contrast: > 1 deepens the blue, the bright horizon stays
 uniform vec3 fog_color : source_color;
 uniform float fog_amount = 0.0;
 uniform float fog_fall = 15.0;
 void sky() {
 	vec2 uv = vec2(atan(EYEDIR.x, -EYEDIR.z) / TAU + 0.5 + yaw, acos(clamp(EYEDIR.y, -1.0, 1.0)) / PI);
-	vec3 c = textureLod(pano, uv, 0.0).rgb * exposure;
+	vec3 c = pow(max(grade * textureLod(pano, uv, 0.0).rgb, vec3(0.0)) * exposure, vec3(gamma));
 	float m = max(c.r, max(c.g, c.b));
 	if (m > knee) c *= (knee + (1.0 - knee) * (1.0 - exp(-(m - knee) / (1.0 - knee)))) / m;
 	if (fog_amount > 0.0) {
@@ -288,6 +296,10 @@ var kept: PackedStringArray = []      # mapped materials that kept the game's te
 var sky: Sky                          # the HDRI sky (built on first use)
 var sky_sun_az := 0.0                 # the HDRI's own sun azimuth (rad, from -z towards +x)
 var scene_light: SceneLight           # for update_sun
+var look_var := ""                    # --lookvar=<name> / the panel's "Look variant" ("" = the track's default)
+var look_name := ""                   # the look variant in use on the current track ("" = none)
+var look_now := {}                    # ... its entry of modern/<T>.json "look" "variants" (begin_track)
+var _look_opt: OptionButton
 var _sets := {}                       # modern/sets.json
 var _tex := {}                        # path -> Texture2D
 var _noise: ImageTexture
@@ -297,6 +309,7 @@ func _init() -> void:
 	for a in OS.get_cmdline_user_args():
 		if a.begins_with("--modernmix="): photo = clampf(float(a.substr(12)), 0.0, 1.0)
 		if a == "--noupscale": upscaled = false
+		if a.begins_with("--lookvar="): look_var = a.substr(10)
 
 ## modern/<track>.json ({} without one): {"materials": {glb material name: entry}, "sky": {...}}.
 static func load_table(track: String) -> Dictionary:
@@ -343,6 +356,69 @@ func noise() -> ImageTexture:
 static func light_code() -> String:
 	return CarLights.track_light_consts() + "\n" + TrackMaterial.TRACK_LIGHT % SPEC_CODE
 
+## Look variants (modern/<track>.json "look": {"default": name, "variants": {name: entry}}; docs/GRAPHICS.md "Look
+## variants"): one coherent set of sky, light, colour and sea for the track, picked by --lookvar=<name> or the panel's
+## "Look variant" (else the table's "default"). An entry's parts, all optional:
+##   "sky"    over the table's "sky" (hdri, exposure, knee, sat, tint, gamma: apply_sky);
+##   "light"  fields of SceneLight.LIGHT_SCENE laid over the track's entry (SceneLight.look_scene): ambient, sun,
+##            contrast, haze ... as numbers, sun_color / ambient_color / haze_color as [r, g, b], sun_elev /
+##            sun_heading in degrees (-> sun_rot), fog_zone_k (x the density of the track's fog zones), horizon_fog;
+##   "grade"  the track's colour grade (PostFx GRADE_NEUTRAL's fields; gain / lift as [r, g, b]);
+##   "tone"   the film curve (PostFx.tone: mapper, white, agx_contrast, exposure);
+##   "ocean"  the sea's knobs (ModernOcean.KNOBS);
+##   "tints"  {class: [r, g, b]}: x the colour of that material class (the terrain, the grass blades, the far land).
+## Only with the look on and the standard textures (the variants T / R keep their own light). main.gd calls this
+## before SceneLight.start_track (the sun's direction is the variant's from the start).
+func begin_track(track: String, variant: String, post: PostFx) -> void:
+	look_now = {}; look_name = ""
+	var lk: Dictionary = load_table(track).get("look", {}) if enabled and track != "" else {}
+	var vs: Dictionary = lk.get("variants", {})
+	if variant == "" and not vs.is_empty():
+		look_name = look_var if vs.has(look_var) else str(lk.get("default", ""))
+		if vs.has(look_name): look_now = vs[look_name]
+		else: look_name = ""
+	SceneLight.look_scene = {}
+	var sc := scene_fields(track, look_now)
+	if not sc.is_empty(): SceneLight.look_scene[track] = sc
+	if post != null: post.tone = look_now.get("tone", {})
+	_fill_look_options(vs, str(lk.get("default", "")), variant == "")
+
+## A look variant's "light" and "grade" as fields of SceneLight.LIGHT_SCENE (see begin_track).
+static func scene_fields(track: String, lv: Dictionary) -> Dictionary:
+	var out: Dictionary = (lv.get("light", {}) as Dictionary).duplicate()
+	out.erase("_comment")
+	for k in ["sun_color", "ambient_color", "haze_color"]:
+		if out.has(k): out[k] = _rgb(out[k])
+	if out.has("sun_elev") or out.has("sun_heading"):
+		var base: Vector3 = (SceneLight.LIGHT_SCENE.get(track, {}) as Dictionary).get("sun_rot", SceneLight.SUN_ROTATION_DEG)
+		out["sun_rot"] = SceneLight.sun_rot_with(base, float(out.get("sun_elev", NAN)), float(out.get("sun_heading", NAN)))
+		out.erase("sun_elev"); out.erase("sun_heading")
+	if out.has("fog_zone_k"):
+		var zones := []
+		for z: Dictionary in (SceneLight.LIGHT_SCENE.get(track, {}) as Dictionary).get("fog_zones", []):
+			var q := z.duplicate(); q["haze"] = float(z.get("haze", 0.0)) * float(out.fog_zone_k); zones.append(q)
+		out["fog_zones"] = zones; out.erase("fog_zone_k")
+	if lv.has("grade"):
+		var g: Dictionary = (lv.grade as Dictionary).duplicate()
+		for k in ["gain", "lift"]:
+			if g.has(k): g[k] = _rgb(g[k])
+		out["grade"] = g
+	return out
+
+static func _rgb(v: Variant) -> Color:
+	var a: Array = v if v is Array else []
+	return Color(a[0], a[1], a[2]) if a.size() >= 3 else Color.WHITE
+
+## x the colour of material class `cls` in the look variant in use ("tints"; white without one).
+func class_mul(cls: String) -> Vector3:
+	var a: Array = (look_now.get("tints", {}) as Dictionary).get(cls, [])
+	return Vector3(a[0], a[1], a[2]) if a.size() >= 3 else Vector3.ONE
+
+## The sky's colour matrix for saturation `sat` (around the luminance) and tint `t` (x rgb, after it).
+static func sky_grade(sat: float, t: Vector3) -> Basis:
+	var l := Vector3(0.2126, 0.7152, 0.0722) * (1.0 - sat)
+	return Basis(Vector3(l.x + sat, l.x, l.x) * t, Vector3(l.y, l.y + sat, l.y) * t, Vector3(l.z, l.z, l.z + sat) * t)
+
 ## Replaces TrackMaterial's material on every surface whose glb material is in modern/<track>.json "materials"
 ## (after TrackMaterial.apply_to; the roadside props prop_<i> are left alone as there). One modern material per
 ## track material, kept on it as meta "modern_mat" (a reload of the cached glb finds it; a texture variant has its
@@ -377,6 +453,9 @@ func apply_to(root: Node, track: String, variant: String = "", tmat: TrackMateri
 			var mm: ShaderMaterial = tm.get_meta(key)
 			if not mm in mats:
 				mats.append(mm); mm.set_shader_parameter("photo", photo)
+				var te: Dictionary = table[tm.resource_name]
+				mm.set_shader_parameter("a_mul", class_mul(str(te.get("class", ""))))
+				mm.set_shader_parameter("b_mul", class_mul(str(te.get("b", ""))))
 				if mm.has_meta("upscaled"): up_count += 1
 				if mm.has_meta("road") and tmat != null:
 					tmat.road_extra.append(mm); mm.set_shader_parameter("road_gloss", tmat.road_gloss)
@@ -483,7 +562,8 @@ func _build(tm: ShaderMaterial, e: Dictionary, shaders: Dictionary, light: Strin
 ## HDRI's colour at its horizon, so the far scenery still blends into the sky.
 func apply_sky(env: Environment, sl: SceneLight, track: String) -> bool:
 	scene_light = sl
-	var e: Dictionary = load_table(track).get("sky", {}) if enabled else {}
+	var e: Dictionary = (load_table(track).get("sky", {}) as Dictionary).duplicate() if enabled else {}
+	e.merge(look_now.get("sky", {}), true)                       # the look variant's sky over the track's
 	var info: Dictionary = (sets().get("skies", {}) as Dictionary).get(str(e.get("hdri", "")), {}) if not e.is_empty() else {}
 	if info.is_empty(): return false
 	var pano := texture("%s/sky/%s" % [ASSET_DIR, info.file])
@@ -494,10 +574,22 @@ func apply_sky(env: Environment, sl: SceneLight, track: String) -> bool:
 		sky = Sky.new(); sky.sky_material = sm
 	var m := sky.sky_material as ShaderMaterial
 	var ex := float(e.get("exposure", SKY_EXPOSURE))
-	m.set_shader_parameter("pano", pano); m.set_shader_parameter("exposure", ex); m.set_shader_parameter("knee", SKY_KNEE)
+	var tint: Array = e.get("tint", [1.0, 1.0, 1.0])
+	var grade := sky_grade(float(e.get("sat", 1.0)), Vector3(tint[0], tint[1], tint[2]))
+	var knee := float(e.get("knee", SKY_KNEE))
+	m.set_shader_parameter("pano", pano); m.set_shader_parameter("exposure", ex); m.set_shader_parameter("knee", knee)
+	var gamma := float(e.get("gamma", 1.0))
+	m.set_shader_parameter("grade", grade); m.set_shader_parameter("gamma", gamma)
 	sky_sun_az = (float(info.get("sun_u", 0.5)) - 0.5) * TAU
 	var hz: Array = info.get("horizon", [0.4, 0.43, 0.5])        # linear rgb of the HDRI just above its horizon
-	sl.haze_auto_color = Color(minf(hz[0] * ex, 1.0), minf(hz[1] * ex, 1.0), minf(hz[2] * ex, 1.0)).linear_to_srgb()
+	if look_now.is_empty():      # as before the look variants
+		sl.haze_auto_color = Color(minf(hz[0] * ex, 1.0), minf(hz[1] * ex, 1.0), minf(hz[2] * ex, 1.0)).linear_to_srgb()
+	else:                        # as the sky shader shows it (grade, roll-off)
+		var hc := (grade * Vector3(hz[0], hz[1], hz[2])).maxf(0.0) * ex
+		hc = Vector3(pow(hc.x, gamma), pow(hc.y, gamma), pow(hc.z, gamma))
+		var hm := maxf(hc.x, maxf(hc.y, hc.z))
+		if hm > knee: hc *= (knee + (1.0 - knee) * (1.0 - exp(-(hm - knee) / (1.0 - knee)))) / hm
+		sl.haze_auto_color = Color(hc.x, hc.y, hc.z).linear_to_srgb()
 	env.sky = sky
 	update_sun()
 	return true
@@ -540,6 +632,28 @@ func add_control(box: VBoxContainer, reload: Callable) -> void:
 	var set_p := func(v: float) -> void: set_photo(v); l.text = "Original ↔ photo %.2f" % v
 	sl.value_changed.connect(set_p); set_p.call(sl.value)
 	var row := HBoxContainer.new(); box.add_child(row); row.add_child(l); row.add_child(sl)
+	# "Look variant": the track's look variants (begin_track fills the list); reloads the track
+	var ll := Label.new(); ll.text = "Look variant"; ll.add_theme_font_size_override("font_size", 13)
+	ll.add_theme_color_override("font_color", Color(1, 0.85, 0.3))
+	_look_opt = OptionButton.new(); _look_opt.focus_mode = Control.FOCUS_NONE; _look_opt.add_theme_font_size_override("font_size", 13)
+	_look_opt.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	_look_opt.tooltip_text = "Modern look: sky, light, colour and sea as one set (modern/<track>.json \"look\"; --lookvar=<name>).\nReloads the track."
+	ll.tooltip_text = _look_opt.tooltip_text; ll.mouse_filter = Control.MOUSE_FILTER_PASS
+	_look_opt.item_selected.connect(func(i: int) -> void:
+		look_var = str(_look_opt.get_item_metadata(i))
+		if enabled: reload.call())
+	var lrow := HBoxContainer.new(); box.add_child(lrow); lrow.add_child(ll); lrow.add_child(_look_opt)
+	_fill_look_options({}, "", false)
+
+## The panel's "Look variant" list for the current track: its variants, the table's default marked.
+func _fill_look_options(vs: Dictionary, def: String, usable: bool) -> void:
+	if _look_opt == null: return
+	_look_opt.clear()
+	for name: String in vs:
+		_look_opt.add_item(name + (" (default)" if name == def else "")); _look_opt.set_item_metadata(_look_opt.item_count - 1, name)
+		if name == look_name: _look_opt.select(_look_opt.item_count - 1)
+	_look_opt.disabled = vs.is_empty() or not usable
+	if vs.is_empty(): _look_opt.add_item("none on this track"); _look_opt.set_item_metadata(0, look_var)
 
 ## "Original <-> photo" on the current track's modern materials (no reload).
 func set_photo(v: float) -> void:

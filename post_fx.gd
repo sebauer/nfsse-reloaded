@@ -204,6 +204,12 @@ var look_saturation := LOOK_SATURATION # panel "Base saturation" (--basesat=<x>)
 var vignette_k := LOOK_VIGNETTE        # panel "Vignette" (--vignette=<k>)
 var vignette := Vignette.new()         # the vignette effect (vignette.gd); strength set in apply_look
 var look_labels: Array[Label] = []
+## The film curve of the modern look's look variant (ModernMaterial.begin_track; {} = the panel's values), Look
+## "Modern" only: "mapper" (TONE_MAPPERS, default agx), "white" and "agx_contrast" (instead of the panel's "Film curve
+## white" / "Film curve contrast"; white is also the other mappers' white point), "exposure" (x "Look exposure").
+var tone := {}
+const TONE_MAPPERS := {"agx": Environment.TONE_MAPPER_AGX, "aces": Environment.TONE_MAPPER_ACES,
+	"filmic": Environment.TONE_MAPPER_FILMIC, "reinhard": Environment.TONE_MAPPER_REINHARDT, "linear": Environment.TONE_MAPPER_LINEAR}
 var exposure := 1.0                    # the eye adaptation's exposure (update_exposure; × look_exposure in Modern)
 var adapted := NAN                     # log of the eye's adapted luminance (NAN: snaps to the scene on the next frame)
 var scene_lum := 1.0                   # the scene luminance of the last frame (for tuning)
@@ -465,7 +471,7 @@ static func a2c_fragment(tex: String) -> String:
 ## On a track or variant change (after SceneLight.apply): the track's grade, the adaptation snaps to the new place.
 func apply() -> void:
 	adapted = NAN
-	apply_grade()
+	apply_look()                      # (a look variant's film curve; the grade with it)
 	var ls := scene_light.light_scene(scene_light.track_name, scene_light.variant) if scene_light.track_name != "" else {}
 	gl_scene = float(ls.get("glare", 0.0 if ls.get("dark", false) else 1.0))
 	gl_row = float(ls.get("glare_row", NAN))
@@ -536,15 +542,16 @@ func exp_max() -> float:
 
 ## The look's base exposure under the eye adaptation: 1 in Classic, look_exposure in Modern.
 func look_base_exposure() -> float:
-	return look_exposure if look == 1 else 1.0
+	return look_exposure * float(tone.get("exposure", 1.0)) if look == 1 else 1.0
 
 ## The look (LOOK_*) into the environment, the vignette and the mirror's environments: tonemapper and its parameters,
 ## the exposure, the bloom threshold (× the base exposure: the glow sees the exposed picture), the grade.
 func apply_look() -> void:
 	if env == null: return
 	var m := look == 1
-	env.tonemap_mode = Environment.TONE_MAPPER_AGX if m else Environment.TONE_MAPPER_LINEAR
-	env.tonemap_agx_white = agx_white; env.tonemap_agx_contrast = agx_contrast
+	env.tonemap_mode = TONE_MAPPERS.get(str(tone.get("mapper", "agx")), Environment.TONE_MAPPER_AGX) if m else Environment.TONE_MAPPER_LINEAR
+	env.tonemap_agx_white = float(tone.get("white", agx_white)); env.tonemap_agx_contrast = float(tone.get("agx_contrast", agx_contrast))
+	env.tonemap_white = float(tone.get("white", 1.0)) if m else 1.0
 	env.tonemap_exposure = exposure * look_base_exposure()
 	env.glow_hdr_threshold = SceneLight.GLOW_HDR_THRESHOLD * look_base_exposure()
 	vignette.strength = vignette_k if m else 0.0
@@ -557,7 +564,7 @@ func sync_mirror() -> void:
 	for me in _mirror_envs():
 		for p in ["ssao_enabled", "ssao_intensity", "adjustment_enabled", "adjustment_brightness",
 				"adjustment_contrast", "adjustment_saturation", "adjustment_color_correction", "tonemap_exposure",
-				"tonemap_mode", "tonemap_agx_white", "tonemap_agx_contrast", "glow_hdr_threshold"]:
+				"tonemap_mode", "tonemap_agx_white", "tonemap_agx_contrast", "tonemap_white", "glow_hdr_threshold"]:
 			me.set(p, env.get(p))
 
 func _mirror_envs() -> Array[Environment]:

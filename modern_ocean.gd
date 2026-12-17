@@ -32,17 +32,47 @@ const SHALLOW := Color(0.10, 0.40, 0.42)   # ... near the shore
 const WAVE := 0.5               # wave steepness near the camera (0 = a mirror)
 const ROUGH := 0.07             # roughness of the water surface (the sun's glitter, how sharp the sky's picture is)
 const FOAM := 0.7               # strength of the foam fringe along the shore rocks
+## The sea's knobs and their defaults; a look variant's "ocean" entry (modern/<T>.json "look", ModernMaterial
+## .begin_track) lays its own over them. docs/GRAPHICS.md "Look variants" has the table.
+const KNOBS := {
+	"deep": [0.03, 0.15, 0.24],     # DEEP
+	"shallow": [0.10, 0.40, 0.42],  # SHALLOW
+	"wave": WAVE, "rough": ROUGH, "foam": FOAM,
+	"fade": [1100.0, 2700.0],       # FADE
+	"fade_max": 1.0,                # how far the far water goes over to the horizon's sky colour (1 = all of it)
+	"swell": 0.0,                   # far water: the surface leans towards the viewer by this slope (a rough sea shows the
+	                                # wave faces turned to the eye): it mirrors higher, bluer sky, and less of it
+	"shallow_k": 0.0,               # the shallow colour also on the open water along the coast (0 = only in the strip)
+	"glitter": 0.0,                 # the sun's glitter path (x its physical brightness; 0 = none)
+	"glitter_s2": 0.03,             # ... variance of the wave slopes: the path's width
+	"caps": 0.0,                    # whitecaps on the open water
+	"surf": 0.0,                    # lines of surf running up to the shore (the strip)
+}
 
 ## Placeholders: 1 = #defines (MASK: the plane, cut by the mask; SHORE: the track's strip, shore from the game's
 ## texture by its v). The mirror picture of the sky and the sun's glitter are Godot's own (SPECULAR, low ROUGHNESS:
-## Fresnel by the engine); the far fade writes the horizon's sky colour as emission instead.
+## Fresnel by the engine); the far fade writes the horizon's sky colour as emission instead. With the knob "glitter"
+## the sun's reflection is the shader's own glitter path instead of the engine's highlight (_material: render mode
+## specular_disabled, which leaves the sky's mirror picture).
 const WATER_SHADER := """
 shader_type spatial;
 render_mode cull_disabled;
 %s
 uniform sampler2D noise_tex : filter_linear_mipmap, repeat_enable;
 uniform sampler2D albedo_tex : source_color, filter_linear_mipmap_anisotropic, repeat_enable;
-uniform sampler2D mask_tex : filter_linear, repeat_disable;
+uniform sampler2D mask_tex : filter_linear_mipmap, repeat_disable;
+uniform float mask_lod = 3.0;                           // the blurred mask = how near the coast is (shallow_k)
+uniform mat3 grade = mat3(1.0);
+uniform float gamma = 1.0;
+uniform vec3 sun_dir = vec3(0.0, 1.0, 0.0);             // towards the sun (world)
+uniform vec3 sun_col = vec3(1.0);                       // its colour x energy
+uniform float fade_max = 1.0;
+uniform float swell = 0.0;
+uniform float shallow_k = 0.0;
+uniform float glitter = 0.0;
+uniform float glitter_s2 = 0.03;
+uniform float caps = 0.0;
+uniform float surf = 0.0;
 uniform vec4 mask_rect = vec4(0.0, 0.0, 1.0, 1.0);     // world x, z of the mask's corner; 1 / its size
 uniform sampler2D pano : filter_linear, repeat_enable;
 uniform float yaw = 0.0;
@@ -66,7 +96,7 @@ float waves(vec2 p, float t) {
 }
 void fragment() {
 #ifdef MASK
-	if (texture(mask_tex, (world_p.xz - mask_rect.xy) * mask_rect.zw).r < 0.5) discard;
+	if (textureLod(mask_tex, (world_p.xz - mask_rect.xy) * mask_rect.zw, 0.0).r < 0.5) discard;
 #endif
 	vec3 to_cam = CAMERA_POSITION_WORLD - world_p;
 	float dist = length(to_cam);
@@ -75,8 +105,17 @@ void fragment() {
 	float k = wave * 4.0 / (1.0 + dist / 250.0);          // far water is flatter (and does not flicker)
 	vec3 n = normalize(vec3(-(waves(p + vec2(e, 0.0), TIME) - waves(p - vec2(e, 0.0), TIME)) * k, 1.0,
 		-(waves(p + vec2(0.0, e), TIME) - waves(p - vec2(0.0, e), TIME)) * k));
-	vec3 col = deep;
+	// the shallows along the coast: the blurred mask (1 out at sea, 0.5 at the coast line)
+	float coastal = shallow_k > 0.0 ? shallow_k * (1.0 - smoothstep(0.5, 0.97, textureLod(mask_tex, (p - mask_rect.xy) * mask_rect.zw, mask_lod).r)) : 0.0;
+	vec3 col = mix(deep, shallow, coastal);
 	float spec = 0.5;
+	// whitecaps: patches of some 10 m in which single crests break
+	float cap = 0.0;
+	if (caps > 0.0) {
+		cap = smoothstep(0.56, 0.7, texture(noise_tex, p / 173.0 + TIME * vec2(0.0011, 0.0006)).r)
+			* smoothstep(0.6, 0.72, texture(noise_tex, p / 17.0 + TIME * vec2(0.006, 0.0035)).r);
+		cap = clamp(cap * caps * (0.6 + 0.8 * texture(noise_tex, p / 2.3).r), 0.0, 1.0);
+	}
 	float r = mix(rough, rough * 3.0, smoothstep(200.0, 1500.0, dist));
 	float dry = 0.0;                                      // the strip's shore picture (sand, rocks, a cliff's face)
 #ifdef SHORE
@@ -84,9 +123,16 @@ void fragment() {
 		vec4 g = texture(albedo_tex, UV);
 		float edge = UV.y + (texture(noise_tex, p / 9.0).r - 0.5) * 0.08 + 0.012 * sin(TIME * 0.7 + p.x * 0.05 + p.y * 0.07);
 		float land = smoothstep(shore.x, shore.y, edge);
-		col = mix(deep, shallow, smoothstep(shore.x - 0.4, shore.x, edge));
+		col = mix(deep, shallow, max(coastal, smoothstep(shore.x - 0.4, shore.x, edge)));
 		float fringe = smoothstep(shore.x - 0.09, shore.x + 0.02, edge) * (1.0 - smoothstep(shore.x + 0.02, shore.y, edge));
 		fringe *= 0.55 + 0.45 * texture(noise_tex, p / 2.1 + TIME * vec2(0.02, 0.013)).r;
+		if (surf > 0.0) {      // lines of surf: a sharp front running up to the shore, its foam trailing behind
+			float sx = shore.x - edge;
+			float ph = fract(sx * 7.0 + TIME * 0.09 + (texture(noise_tex, p / 23.0).r - 0.5) * 1.2);
+			float line = smoothstep(0.0, 0.06, ph) * (1.0 - smoothstep(0.06, 0.45, ph));
+			line *= smoothstep(0.0, 0.03, sx) * (1.0 - smoothstep(0.08, 0.3, sx)) * smoothstep(0.3, 0.6, texture(noise_tex, p / 3.7 + TIME * vec2(0.015, -0.01)).r);
+			fringe = max(fringe, min(line * surf / max(foam, 0.01), 1.0 / max(foam, 0.01)));
+		}
 		col = mix(col, vec3(0.85, 0.88, 0.88), clamp(fringe * foam, 0.0, 1.0));
 		col = mix(col, g.rgb, land);
 		spec *= (1.0 - land) * (1.0 - fringe * foam); r = mix(r, 1.0, max(land, fringe * foam));
@@ -94,20 +140,41 @@ void fragment() {
 		dry = land;
 	}
 #endif
+	col = mix(col, vec3(0.86, 0.89, 0.9), cap * (1.0 - dry));
+	spec *= 1.0 - cap * (1.0 - dry); r = mix(r, 1.0, cap * (1.0 - dry));
+	vec3 v = to_cam / dist;
+	// a rough sea seen flat shows the wave faces turned to the eye
+	if (swell > 0.0) n = normalize(n + normalize(vec3(to_cam.x, 0.0, to_cam.z) + vec3(1e-4, 0.0, 0.0)) * (swell * (1.0 - dry) * (1.0 - smoothstep(0.1, 0.5, v.y))));
+	// the sun's glitter path: the share of wave facets (slopes of variance glitter_s2, Cox & Munk) that mirror the
+	// sun to the eye, as sparkles near the camera and a sheen far out
+	vec3 glit = vec3(0.0);
+	if (glitter > 0.0 && sun_dir.y > 0.02) {
+		vec3 h = normalize(sun_dir + v);
+		float hy = max(h.y, 0.05);
+		vec2 slope = h.xz / hy;
+		float pdf = exp(-dot(slope, slope) / glitter_s2) / (PI * glitter_s2);
+		float fr = 0.02 + 0.98 * pow(1.0 - clamp(dot(v, h), 0.0, 1.0), 5.0);
+		float g = PI * fr * pdf / (4.0 * max(v.y, 0.12) * hy * hy * hy * hy);
+		float fp = max(length(dFdx(p)), length(dFdy(p)));          // m per pixel
+		float s1 = smoothstep(0.5, 0.78, 2.0 * texture(noise_tex, p / 2.3 + TIME * vec2(0.06, 0.035)).r * texture(noise_tex, p / 0.9 - TIME * vec2(0.05, 0.07) + 0.5).r) * 6.0;
+		float s2 = smoothstep(0.5, 0.78, 2.0 * texture(noise_tex, p / 19.0 + TIME * vec2(0.012, 0.007)).r * texture(noise_tex, p / 7.0 - TIME * vec2(0.01, 0.014) + 0.5).r) * 6.0;
+		float sp = mix(s1, mix(0.35 + 0.65 * s2, 1.0, smoothstep(0.3, 2.5, fp)), smoothstep(0.03, 0.3, fp));
+		glit = sun_col * (glitter * min(g, 6.0) * sp * (1.0 - dry) * (1.0 - cap));
+	}
 	// towards the horizon: the sky's colour there (the sky shader's own mapping, just above the horizon); only the
 	// water: the strip's land stays land (a cliff's face seen from across the bay, with the distant landscape)
-	float far = smoothstep(fade.x, fade.y, dist) * (1.0 - dry);
+	float far = smoothstep(fade.x, fade.y, dist) * (1.0 - dry) * fade_max;
 	vec3 hz = horizon_col;
 	if (has_sky) {
 		vec3 d = normalize(vec3(-to_cam.x, 0.012 * length(to_cam.xz), -to_cam.z));
-		vec3 c = textureLod(pano, vec2(atan(d.x, -d.z) / TAU + 0.5 + yaw, acos(clamp(d.y, -1.0, 1.0)) / PI), 0.0).rgb * exposure;
+		vec3 c = pow(max(grade * textureLod(pano, vec2(atan(d.x, -d.z) / TAU + 0.5 + yaw, acos(clamp(d.y, -1.0, 1.0)) / PI), 0.0).rgb, vec3(0.0)) * exposure, vec3(gamma));
 		float m = max(c.r, max(c.g, c.b));
 		if (m > knee) c *= (knee + (1.0 - knee) * (1.0 - exp(-(m - knee) / (1.0 - knee)))) / m;
 		hz = c;
 	}
 	ALBEDO = col * (1.0 - far);
 	SPECULAR = spec * (1.0 - far); ROUGHNESS = r; METALLIC = 0.0;
-	EMISSION = hz * far;
+	EMISSION = hz * far + glit * (1.0 - far);
 	NORMAL = normalize((VIEW_MATRIX * vec4(n, 0.0)).xyz);
 }
 """
@@ -143,13 +210,15 @@ func apply(modern: ModernMaterial, model: Node3D, track: String, parent: Node3D)
 	for mi in strips:
 		var tm := mi.mesh.surface_get_material(0) as ShaderMaterial
 		if tm == null: continue
-		if not tm.has_meta("modern_water"):
+		var key := "modern_water_g" if _own_glitter(modern) else "modern_water"
+		if not tm.has_meta(key):
 			var wm := _material(modern, "#define SHORE\n")
 			wm.resource_name = tm.resource_name
 			wm.set_shader_parameter("albedo_tex", tm.get_shader_parameter("albedo_tex"))
 			wm.set_shader_parameter("shore", Vector2(sh[0], sh[1]))
-			tm.set_meta("modern_water", wm)
-		strip_mat = tm.get_meta("modern_water")
+			tm.set_meta(key, wm)
+		strip_mat = tm.get_meta(key)
+		_set_knobs(strip_mat, modern)          # (kept on the track's material: the look variant may have changed)
 		mi.mesh.surface_set_material(0, strip_mat)
 	if strip_mat != null and not strip_mat in mats: mats.append(strip_mat)
 	if not _masks.has(track): _masks[track] = _build_mask(strips, model)
@@ -157,8 +226,10 @@ func apply(modern: ModernMaterial, model: Node3D, track: String, parent: Node3D)
 	if mk.is_empty(): return
 	rect = mk[1]; level = mk[2]; coast = mk[6]
 	var pm := _material(modern, "#define MASK\n")
-	pm.set_shader_parameter("mask_tex", mk[0])
-	pm.set_shader_parameter("mask_rect", Vector4(rect.position.x, rect.position.y, 1.0 / rect.size.x, 1.0 / rect.size.y))
+	for m: ShaderMaterial in [pm, strip_mat]:
+		if m == null: continue
+		m.set_shader_parameter("mask_tex", mk[0])
+		m.set_shader_parameter("mask_rect", Vector4(rect.position.x, rect.position.y, 1.0 / rect.size.x, 1.0 / rect.size.y))
 	mats.append(pm)
 	var st := SurfaceTool.new(); st.begin(Mesh.PRIMITIVE_TRIANGLES)
 	var c := [rect.position, Vector2(rect.end.x, rect.position.y), rect.end, rect.position, rect.end, Vector2(rect.position.x, rect.end.y)]
@@ -172,12 +243,26 @@ func apply(modern: ModernMaterial, model: Node3D, track: String, parent: Node3D)
 
 func _material(modern: ModernMaterial, defs: String) -> ShaderMaterial:
 	var s := Shader.new(); s.code = WATER_SHADER % defs
+	if _own_glitter(modern): s.code = s.code.replace("render_mode cull_disabled;", "render_mode cull_disabled, specular_disabled;")
 	var m := ShaderMaterial.new(); m.shader = s
 	m.set_shader_parameter("noise_tex", modern.noise())
-	m.set_shader_parameter("deep", DEEP); m.set_shader_parameter("shallow", SHALLOW)
-	m.set_shader_parameter("wave", WAVE); m.set_shader_parameter("rough", ROUGH); m.set_shader_parameter("foam", FOAM)
-	m.set_shader_parameter("fade", FADE)
+	_set_knobs(m, modern)
 	return m
+
+## The look variant in use has the glitter path: the engine's sun highlight is left out (see WATER_SHADER).
+static func _own_glitter(modern: ModernMaterial) -> bool:
+	return float((modern.look_now.get("ocean", {}) as Dictionary).get("glitter", 0.0)) > 0.0
+
+## KNOBS, with the look variant's "ocean" entry over them, into a water material.
+static func _set_knobs(m: ShaderMaterial, modern: ModernMaterial) -> void:
+	var k: Dictionary = KNOBS.duplicate()
+	k.merge(modern.look_now.get("ocean", {}), true)
+	for name: String in KNOBS:
+		var v: Variant = k[name]
+		if v is Array and (v as Array).size() == 3: v = Color(v[0], v[1], v[2])
+		elif v is Array and (v as Array).size() == 2: v = Vector2(v[0], v[1])
+		else: v = float(v)
+		m.set_shader_parameter(name, v)
 
 ## The far sea for the distant landscape: a second plane from the first one's edge out to `reach` m beyond the
 ## track's sea strip, cut by a mask of FAR_TEXEL m per texel. Returns that mask for the landscape:
@@ -192,6 +277,7 @@ func extend(modern: ModernMaterial, track: String, parent: Node3D, reach: float)
 	var pm := _material(modern, "#define MASK\n")
 	pm.set_shader_parameter("mask_tex", mk[0])
 	pm.set_shader_parameter("mask_rect", Vector4(far.position.x, far.position.y, 1.0 / far.size.x, 1.0 / far.size.y))
+	pm.set_shader_parameter("mask_lod", 0.5)        # (its texels are FAR_TEXEL m: about the near mask's blur)
 	mats.append(pm)
 	# a frame of four quads around the near plane
 	var st := SurfaceTool.new(); st.begin(Mesh.PRIMITIVE_TRIANGLES)
@@ -210,11 +296,14 @@ func extend(modern: ModernMaterial, track: String, parent: Node3D, reach: float)
 func set_sky(modern: ModernMaterial, sl: SceneLight) -> void:
 	if mats.is_empty(): return
 	var sm := modern.sky.sky_material as ShaderMaterial if modern.sky != null and sl.env != null and sl.env.sky == modern.sky else null
+	var sd := sl.sun.global_transform.basis.z.normalized() if sl.sun != null and sl.sun.is_inside_tree() else Vector3.UP
+	var sc := sl.sun.light_color * sl.sun.light_energy if sl.sun != null else Color.BLACK
 	for m in mats:
 		m.set_shader_parameter("has_sky", sm != null)
 		m.set_shader_parameter("horizon_col", sl.haze_auto_color)
+		m.set_shader_parameter("sun_dir", sd); m.set_shader_parameter("sun_col", Vector3(sc.r, sc.g, sc.b))   # the glitter
 		if sm == null: continue
-		for p in ["pano", "yaw", "exposure", "knee"]: m.set_shader_parameter(p, sm.get_shader_parameter(p))
+		for p in ModernMaterial.SKY_PARAMS: m.set_shader_parameter(p, sm.get_shader_parameter(p))
 
 ## The sea mask of a track from its sea strips (see the header), reaching `reach` m beyond them at `texel` m per
 ## texel: [texture, world rect, sea level, the grid's bytes (255 = sea), its width, height, the coast line], [] on
@@ -281,4 +370,5 @@ static func _build_mask(strips: Array[MeshInstance3D], _model: Node3D, reach := 
 		if i < w * (h - 1) and grid[i + w] == 0: stack.append(i + w)
 	for i in grid.size(): grid[i] = 255 if grid[i] == 2 else 0
 	var img := Image.create_from_data(w, h, false, Image.FORMAT_R8, grid)
+	img.generate_mipmaps()                   # the blurred levels: how near the coast is (the shader's shallow_k)
 	return [ImageTexture.create_from_image(img), rect, level, grid, w, h, line]
