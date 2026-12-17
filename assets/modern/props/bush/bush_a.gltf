@@ -1,0 +1,169 @@
+{
+ "asset": {
+  "version": "2.0",
+  "generator": "NFSSE Reloaded tools/make_modern_props.py"
+ },
+ "scene": 0,
+ "scenes": [
+  {
+   "nodes": [
+    0
+   ]
+  }
+ ],
+ "nodes": [
+  {
+   "mesh": 0,
+   "name": "bush_a"
+  }
+ ],
+ "meshes": [
+  {
+   "name": "bush_a",
+   "primitives": [
+    {
+     "attributes": {
+      "POSITION": 0,
+      "NORMAL": 1,
+      "TEXCOORD_0": 2,
+      "COLOR_0": 3
+     },
+     "indices": 4,
+     "material": 0
+    }
+   ]
+  }
+ ],
+ "materials": [
+  {
+   "name": "bush_leaves",
+   "doubleSided": true,
+   "alphaMode": "MASK",
+   "alphaCutoff": 0.5,
+   "pbrMetallicRoughness": {
+    "baseColorTexture": {
+     "index": 0
+    },
+    "metallicFactor": 0,
+    "roughnessFactor": 0.6
+   }
+  }
+ ],
+ "buffers": [
+  {
+   "uri": "bush_a.bin",
+   "byteLength": 33600
+  }
+ ],
+ "bufferViews": [
+  {
+   "buffer": 0,
+   "byteOffset": 0,
+   "byteLength": 7128,
+   "target": 34962
+  },
+  {
+   "buffer": 0,
+   "byteOffset": 7128,
+   "byteLength": 7128,
+   "target": 34962
+  },
+  {
+   "buffer": 0,
+   "byteOffset": 14256,
+   "byteLength": 4752,
+   "target": 34962
+  },
+  {
+   "buffer": 0,
+   "byteOffset": 19008,
+   "byteLength": 7128,
+   "target": 34962
+  },
+  {
+   "buffer": 0,
+   "byteOffset": 26136,
+   "byteLength": 7464,
+   "target": 34963
+  }
+ ],
+ "accessors": [
+  {
+   "bufferView": 0,
+   "componentType": 5126,
+   "count": 594,
+   "type": "VEC3",
+   "min": [
+    -0.8279730081558228,
+    -0.21494285762310028,
+    -0.6285902261734009
+   ],
+   "max": [
+    0.8020530343055725,
+    1.085139274597168,
+    0.6493576169013977
+   ]
+  },
+  {
+   "bufferView": 1,
+   "componentType": 5126,
+   "count": 594,
+   "type": "VEC3",
+   "min": [
+    -0.9917057156562805,
+    -1.0,
+    -0.9914175271987915
+   ],
+   "max": [
+    0.9949590563774109,
+    1.0,
+    0.9947015643119812
+   ]
+  },
+  {
+   "bufferView": 2,
+   "componentType": 5126,
+   "count": 594,
+   "type": "VEC2"
+  },
+  {
+   "bufferView": 3,
+   "componentType": 5126,
+   "count": 594,
+   "type": "VEC3",
+   "min": [
+    0.5560218691825867,
+    0.5560218691825867,
+    0.5560218691825867
+   ],
+   "max": [
+    1.0,
+    1.0,
+    1.0
+   ]
+  },
+  {
+   "bufferView": 4,
+   "componentType": 5125,
+   "count": 1866,
+   "type": "SCALAR"
+  }
+ ],
+ "textures": [
+  {
+   "sampler": 0,
+   "source": 0
+  }
+ ],
+ "images": [
+  {
+   "uri": "textures/bush_leaves.png"
+  }
+ ],
+ "samplers": [
+  {
+   "magFilter": 9729,
+   "minFilter": 9987
+  }
+ ]
+}

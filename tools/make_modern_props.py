@@ -4,6 +4,7 @@
 
     python3 tools/make_modern_props.py reduce <model>.gltf <preset> <out folder>
     python3 tools/make_modern_props.py palm <out folder>
+    python3 tools/make_modern_props.py bush <searsia_burchellii textures folder> <out folder>
     python3 tools/make_modern_props.py fence <ambientCG Fence003 folder> <out folder>
 
 reduce: a Poly Haven plant (its glTF download: <model>.gltf + .bin + textures/) is far too heavy for 100 ... 200
@@ -18,6 +19,18 @@ map here. Without it every leaf card is an opaque rectangle, black around the le
 palm: Poly Haven and the other CC0 libraries have no palm, so this one is generated: a slightly bent trunk (to be
 textured with Poly Haven's palm_tree_bark) and a crown of feather fronds built from real leaflets (no leaf texture:
 vertex colours), about 6000 triangles, 16 m tall. Own work (LICENSE-assets).
+
+bush: the slope bushes (modern_scatter.gd), built the way game foliage is: no single leaves or twigs as geometry
+(2 ... 4 px wide at 30 m, which FSR 2 cannot hold still: docs/GRAPHICS.md "Flicker"), but a compact crown of a few
+big overlapping cards, each with a whole cluster of leaves painted on. The leaf picture (textures/bush_leaves.png,
+1024 x 1024 with alpha) is composed here from the single leaves of Poly Haven's searsia_burchellii leaf map
+(<textures folder>/searsia_burchellii_diff_1k.png, CC0; its bark for the stems): three clusters, a closed mass of
+leaves for the crown's core, a strip of bark. Three shapes (bush_a, bush_b, bush_c: BUSHES), some 600 ... 1000
+triangles each, one material. Own work from a CC0 source (ASSETS.md).
+The import settings beside them are part of the asset (committed; Godot keeps them when the files are made again):
+textures/bush_leaves.png.import with mipmaps/generate=true (the import's default is none: the leaf picture would be
+read unfiltered at every distance), bush_*.gltf.import with meshes/generate_lods=false (Godot's automatic levels of
+detail would merge the cards away). Then bake the far pictures: tools/bake_impostors.gd.
 """
 import json
 import math
@@ -481,6 +494,268 @@ def palm(out, height=16.0, fronds=26, seed=7):
     print('palm: %d triangles, %.2f MB, %.1f m tall' % (tris, size / 1e6, max(crown[0][:, 1].max(), height)))
 
 
+# ---------------------------------------------------------------- the generated slope bushes
+
+# name -> seed, lobes [(centre, radii)] in metres: the crown is the union of these ellipsoids, standing on the ground
+BUSHES = {
+    'bush_a': (11, [((0.0, 0.48, 0.0), (0.55, 0.52, 0.52)), ((0.38, 0.30, 0.25), (0.36, 0.33, 0.36)),
+                    ((-0.36, 0.34, -0.22), (0.38, 0.36, 0.34))]),
+    'bush_b': (23, [((-0.35, 0.40, 0.05), (0.52, 0.44, 0.48)), ((0.40, 0.32, -0.10), (0.44, 0.36, 0.42)),
+                    ((0.05, 0.28, 0.45), (0.36, 0.31, 0.34)), ((-0.75, 0.24, -0.25), (0.30, 0.27, 0.30))]),
+    'bush_c': (37, [((0.05, 0.85, 0.0), (0.44, 0.50, 0.44)), ((-0.38, 0.45, 0.20), (0.44, 0.48, 0.42)),
+                    ((0.36, 0.50, -0.28), (0.42, 0.52, 0.42)), ((0.20, 0.30, 0.42), (0.33, 0.32, 0.33)),
+                    ((-0.25, 1.05, -0.20), (0.28, 0.30, 0.28))]),
+}
+BUSH_TILE = 512                  # px of a leaf cluster in the 2 x 2 atlas
+
+
+def leaf_sprites(tex_dir):
+    """the single leaves and leaf sprigs of the searsia leaf map: [RGBA uint8 arrays], long axis upright"""
+    from PIL import Image
+    im = np.asarray(Image.open(os.path.join(tex_dir, 'searsia_burchellii_diff_1k.png')).convert('RGBA'))[:420, :650]
+    m = im[:, :, 3] > 100
+    lab = np.where(m, np.arange(m.size).reshape(m.shape) + 1, 0)
+    while True:                                        # connected pieces of the alpha
+        new = lab
+        for ax, sh in ((0, 1), (0, -1), (1, 1), (1, -1)):
+            new = np.maximum(new, np.roll(lab, sh, ax))
+        new = np.where(m, new, 0)
+        if (new == lab).all():
+            break
+        lab = new
+    out = []
+    ids, cnt = np.unique(lab[lab > 0], return_counts=True)
+    for i, c in zip(ids, cnt):
+        ys, xs = np.nonzero(lab == i)
+        col = im[ys, xs, :3].astype(np.float64).mean(0)
+        if c < 600 or ys.max() >= 400 or col[1] - col[2] < 28:     # (the twigs: grey-brown, and cut by the crop)
+            continue
+        sp = im[ys.min() - 2:ys.max() + 3, xs.min() - 2:xs.max() + 3].copy()
+        sp[:, :, 3] = np.where(lab[ys.min() - 2:ys.max() + 3, xs.min() - 2:xs.max() + 3] == i, sp[:, :, 3], 0)
+        d = np.stack([xs - xs.mean(), ys - ys.mean()])
+        w, v = np.linalg.eigh(d @ d.T)
+        ang = math.degrees(math.atan2(v[0, 1], -v[1, 1]))          # the long axis, from upright
+        out.append(np.asarray(Image.fromarray(sp).rotate(ang, Image.BICUBIC, expand=True)))
+    return out
+
+
+def _grade(sp, k, rng):
+    """a leaf sprite as a PIL image, its colour x k: the olive of the scan pulled to a darker, fuller green"""
+    from PIL import Image
+    c = sp[:, :, :3].astype(np.float32) * np.array([0.88, 1.0, 0.74], np.float32) * k
+    c *= 1.0 + rng.normal(0.0, 0.05, 3).astype(np.float32)
+    return Image.fromarray(np.dstack([np.clip(c, 0, 255).astype(np.uint8), sp[:, :, 3]]))
+
+
+def _paint(canvas, sprites, rng, x, y, ang, scale, k):
+    from PIL import Image
+    # (the broad leaves and the sprigs more often than the two long narrow leaves: thin tips are what flickers)
+    w = np.array([min(1.0, 2.2 * min(s.shape[:2]) / max(s.shape[:2])) for s in sprites])
+    im = _grade(sprites[rng.choice(len(sprites), p=w / w.sum())], k, rng)
+    if rng.random() < 0.5:
+        im = im.transpose(Image.FLIP_LEFT_RIGHT)
+    im = im.resize((max(2, int(im.width * scale)), max(2, int(im.height * scale))), Image.LANCZOS)
+    im = im.rotate(ang, Image.BICUBIC, expand=True)
+    canvas.alpha_composite(im, (int(x - im.width / 2), int(y - im.height / 2)))
+
+
+def leaf_cluster(sprites, rng, T=BUSH_TILE):
+    """one cluster of leaves, T x T RGBA: closed inside (a dark underlay, then some 400 leaves from the back, dark,
+    to the front, light), a loose leafy outline, nothing at the tile's border"""
+    from PIL import Image, ImageDraw, ImageFilter
+    blobs = [(0.5 + rng.normal(0, 0.02), 0.5 + rng.normal(0, 0.02), 0.25)]
+    for i in range(7):                                 # lumps around the middle: an uneven outline
+        a = i / 7 * math.tau + rng.uniform(-0.3, 0.3)
+        r = rng.uniform(0.08, 0.17)
+        d = rng.uniform(0.15, 0.24)
+        blobs.append((0.5 + math.cos(a) * d, 0.5 + math.sin(a) * d, r))
+    under = Image.new('L', (T, T), 0)
+    dr = ImageDraw.Draw(under)
+    for bx, by, br in blobs:
+        r = br * 0.72 * T
+        dr.ellipse([bx * T - r, by * T - r, bx * T + r, by * T + r], fill=255)
+    under = under.filter(ImageFilter.GaussianBlur(T / 90))
+    canvas = Image.new('RGBA', (T, T), (0, 0, 0, 0))
+    dark = Image.new('RGBA', (T, T), (30, 38, 20, 255))
+    canvas.paste(dark, (0, 0), under)
+    wts = np.array([b[2] ** 2 for b in blobs])
+    n = 420
+    for k in range(n):
+        t = k / (n - 1)
+        bx, by, br = blobs[rng.choice(len(blobs), p=wts / wts.sum())]
+        a = rng.uniform(0, math.tau)
+        r = br * math.sqrt(rng.random())
+        x, y = bx + math.cos(a) * r, by + math.sin(a) * r
+        out = math.degrees(math.atan2(x - 0.5, -(y - 0.5)))        # pointing away from the middle
+        light = (0.62 + 0.38 * t ** 1.2) * (1.0 + 0.25 * (0.5 - y)) * rng.uniform(0.9, 1.1)
+        _paint(canvas, sprites, rng, x * T, y * T, -out + rng.normal(0, 38), rng.uniform(0.6, 0.95) * T / 512, light)
+    px = np.asarray(canvas).astype(np.float32)
+    a = np.asarray(Image.fromarray(px[:, :, 3].astype(np.uint8)).filter(ImageFilter.GaussianBlur(0.7))).astype(np.float32)
+    e = np.minimum(np.arange(T), T - 1 - np.arange(T)).astype(np.float32)
+    win = np.clip((e - 10.0) / 14.0, 0.0, 1.0)
+    a *= win[:, None] * win[None, :]
+    return np.dstack([px[:, :, :3], a]).astype(np.uint8)
+
+
+def bush_texture(tex_dir, out):
+    """<out>/textures/bush_leaves.png: three clusters (top left, top right, bottom left), bottom right the closed
+    mass of leaves (the core) above a strip of bark (the stems)"""
+    from PIL import Image
+    T = BUSH_TILE
+    sprites = leaf_sprites(tex_dir)
+    print('  %d leaf sprites' % len(sprites))
+    rng = np.random.default_rng(1996)
+    atlas = np.zeros((2 * T, 2 * T, 4), np.uint8)
+    for i, (ox, oy) in enumerate(((0, 0), (T, 0), (0, T))):
+        atlas[oy:oy + T, ox:ox + T] = leaf_cluster(sprites, rng)
+    mh = T - T // 4
+    mass = Image.new('RGBA', (T, mh), (22, 30, 14, 255))
+    n = 700
+    for k in range(n):
+        _paint(mass, sprites, rng, rng.uniform(0, T), rng.uniform(0, mh), rng.uniform(0, 360), rng.uniform(0.6, 0.95),
+               (0.30 + 0.5 * (k / n) ** 1.4) * rng.uniform(0.9, 1.1))
+    m = np.asarray(mass).copy()
+    m[:, :, 3] = 255
+    atlas[T:T + mh, T:] = m
+    bark = Image.open(os.path.join(tex_dir, 'searsia_burchellii_diff_1k.png')).convert('RGB').crop((700, 480, 1000, 1000))
+    bark = bark.rotate(90, expand=True).resize((T, T // 4), Image.LANCZOS)
+    atlas[T + mh:, T:, :3] = (np.asarray(bark) * 0.6).astype(np.uint8)
+    atlas[T + mh:, T:, 3] = 255
+    g = T // 20                                        # a clear gutter around the closed part: the mip levels and the
+    atlas[T:T + g, T:, 3] = 0                          # texture's repeat must not carry it into a cluster's border
+    atlas[2 * T - g:, T:, 3] = 0
+    atlas[T:, T:T + g, 3] = 0
+    atlas[T:, 2 * T - g:, 3] = 0
+    # the colour of the leaves spread into the transparent texels (the mip levels mix them into the edges)
+    rgb = atlas[:, :, :3].astype(np.float32)
+    known = atlas[:, :, 3] >= 200                      # (not the soft rim: its colour is partly the empty canvas')
+    mean = rgb[known].mean(0)
+    for _ in range(32):
+        acc = np.zeros_like(rgb)
+        cnt = np.zeros(known.shape, np.float32)
+        for dy, dx in ((0, 1), (0, -1), (1, 0), (-1, 0)):
+            acc += np.roll(rgb, (dy, dx), (0, 1)) * np.roll(known, (dy, dx), (0, 1))[:, :, None]
+            cnt += np.roll(known, (dy, dx), (0, 1))
+        new = (~known) & (cnt > 0)
+        rgb[new] = acc[new] / cnt[new][:, None]
+        known |= new
+    rgb[~known] = mean
+    os.makedirs(os.path.join(out, 'textures'), exist_ok=True)
+    Image.fromarray(np.dstack([rgb.astype(np.uint8), atlas[:, :, 3]])).save(os.path.join(out, 'textures', 'bush_leaves.png'))
+
+
+def bush(tex_dir, out):
+    bush_texture(tex_dir, out)
+    T = 0.5                                             # a tile of the atlas in uv
+    for name, (seed, lobes) in BUSHES.items():
+        rng = np.random.default_rng(seed)
+        P, N, UV, C, I = [], [], [], [], []
+        top = max(c[1] + r[1] for c, r in lobes)
+
+        def shade(p, c, r):
+            """vertex colour: darker low and inside the crown (the light that does not get there)"""
+            h = min(max(p[1] / top, 0.0), 1.0)
+            q = min(float(np.linalg.norm((p - c) / r)), 1.0)
+            t = 0.55 * h + 0.45 * q
+            return 0.55 + 0.45 * t * t * (3.0 - 2.0 * t)
+
+        def puffy(p, c, r):
+            """the crown's normal at p: away from a point low in the lobe (one lit and one shaded side per lobe)"""
+            n = (p - (c - np.array([0.0, 0.4 * r[1], 0.0]))) / r
+            return n / max(float(np.linalg.norm(n)), 1e-6)
+
+        def card(c, r, mid, nrm, u, v, hw, hh, bend, tile):
+            ox, oy = ((0.0, 0.0), (T, 0.0), (0.0, T))[tile]
+            fl = 1.0 if rng.random() < 0.5 else -1.0
+            k = len(P)
+            for j in range(3):
+                for i in range(3):
+                    a, b = i - 1.0, j - 1.0
+                    p = mid + u * a * hw + v * b * hh - nrm * bend * (a * a + b * b) * hw
+                    p[1] = max(p[1], -0.08)
+                    P.append(p)
+                    N.append(puffy(p, c, r))
+                    UV.append([ox + (0.5 + 0.5 * a * fl) * T, oy + (0.5 - 0.5 * b) * T])
+                    C.append([shade(p, c, r)] * 3)
+            for j in range(2):
+                for i in range(2):
+                    q = k + j * 3 + i
+                    I.extend([q, q + 1, q + 4, q, q + 4, q + 3])
+        for c, r in lobes:
+            c, r = np.array(c), np.array(r)
+            rm = float(r.mean())
+            # the core: a closed body of leaves inside (nothing behind shows through the crown)
+            k0 = len(P)
+            segs, rings = 8, 5
+            for j in range(rings + 1):
+                la = math.pi * (j / rings - 0.5)
+                for i in range(segs + 1):
+                    lo = i / segs * math.tau
+                    d = np.array([math.cos(la) * math.cos(lo), math.sin(la), math.cos(la) * math.sin(lo)])
+                    p = c + d * r * 0.66
+                    p[1] = max(p[1], -0.08)
+                    P.append(p)
+                    N.append(puffy(p, c, r))
+                    UV.append([T + (0.09 + 0.82 * i / segs) * T, T + (0.09 + 0.62 * (1.0 - j / rings)) * T])
+                    C.append([0.75 * shade(c + d * r, c, r)] * 3)
+            for j in range(rings):
+                for i in range(segs):
+                    q = k0 + j * (segs + 1) + i
+                    I.extend([q, q + segs + 1, q + 1, q + 1, q + segs + 1, q + segs + 2])
+            # upright cards through the middle: the lobe's outline from every side
+            yaw0 = rng.uniform(0, math.pi)
+            for i in range(3):
+                yaw = yaw0 + i * math.pi / 3 + rng.uniform(-0.15, 0.15)
+                u = np.array([math.cos(yaw), 0.0, math.sin(yaw)])
+                v = np.array([rng.uniform(-0.12, 0.12), 1.0, rng.uniform(-0.12, 0.12)])
+                v /= np.linalg.norm(v)
+                nrm = np.cross(u, v)
+                hw = 1.12 * float(np.linalg.norm(u * r))
+                card(c, r, c + np.array([0.0, 0.04 * r[1], 0.0]), nrm, u, v, hw, 1.12 * r[1], 0.0, int(rng.integers(3)))
+            # the shell: cards lying on the lobe, bent around it, overlapping
+            n = int(round(6 + 14 * rm))                # (13 on a lobe of half a metre)
+            for i in range(n):
+                y = 1.0 - (i + 0.5) / n * 1.3                      # from the top down to a little below the middle
+                a = i * 2.399963 + rng.uniform(-0.25, 0.25)
+                d = np.array([math.cos(a) * math.sqrt(max(1.0 - y * y, 0.0)), y, math.sin(a) * math.sqrt(max(1.0 - y * y, 0.0))])
+                nrm = d + rng.normal(0, 0.2, 3)
+                nrm /= np.linalg.norm(nrm)
+                u = np.cross([0.0, 1.0, 0.0], nrm)
+                u = u / np.linalg.norm(u) if np.linalg.norm(u) > 1e-3 else np.array([1.0, 0.0, 0.0])
+                v = np.cross(nrm, u)
+                roll = rng.uniform(0, math.tau)
+                u, v = u * math.cos(roll) + v * math.sin(roll), v * math.cos(roll) - u * math.sin(roll)
+                h = 0.66 * rm * rng.uniform(0.8, 1.25)
+                card(c, r, c + d * r * rng.uniform(0.6, 0.85), nrm, u, v, h, h * rng.uniform(0.85, 1.15), 0.22, int(rng.integers(3)))
+        # the stems: short, from the ground into the lobes
+        for li, (c, r) in enumerate(lobes):
+            for s_ in range(1):
+                a = rng.uniform(0, math.tau)
+                foot = np.array([c[0] * 0.35 + math.cos(a) * 0.07, -0.2, c[2] * 0.35 + math.sin(a) * 0.07])
+                tip = np.array(c) * np.array([0.8, 0.75, 0.8]) + rng.normal(0, 0.05, 3)
+                d, e1, e2 = frame(tip - foot)
+                k0 = len(P)
+                sides = 5
+                for end, (q, rad) in enumerate(((foot, 0.032), (tip, 0.016))):
+                    for i in range(sides + 1):
+                        an = i / sides * math.tau
+                        nn = e1 * math.cos(an) + e2 * math.sin(an)
+                        P.append(q + nn * rad)
+                        N.append(nn)
+                        UV.append([T + (0.09 + 0.82 * end) * T, T + (0.78 + 0.13 * i / sides) * T])
+                        C.append([0.8] * 3)
+                for i in range(sides):
+                    q = k0 + i
+                    I.extend([q, q + sides + 1, q + 1, q + 1, q + sides + 1, q + sides + 2])
+        prim = (np.array(P), np.array(N), np.array(UV), np.clip(np.array(C), 0, 1), np.array(I), 0)
+        mats = [{'name': 'bush_leaves', 'doubleSided': True, 'alphaMode': 'MASK', 'alphaCutoff': 0.5,
+                 'pbrMetallicRoughness': {'baseColorTexture': {'index': 0}, 'metallicFactor': 0, 'roughnessFactor': 0.6}}]
+        tris, size = write_gltf(out, name, [prim], mats, [{'sampler': 0, 'source': 0}],
+                                [{'uri': 'textures/bush_leaves.png'}], [{'magFilter': 9729, 'minFilter': 9987}])
+        lo, hi = prim[0].min(0), prim[0].max(0)
+        print('%s: %d triangles, %.2f MB, box %s ... %s' % (name, tris, size / 1e6, np.round(lo, 2), np.round(hi, 2)))
+
+
 def fence(src, out):
     """chain_link.png (RGBA) + chain_link_nor.jpg from ambientCG Fence003 (1K-JPG: Color, Opacity, NormalGL): the
     colour with the opacity as alpha. The photographed wire is 3 texels of a 128 texel mesh; it is widened to about
@@ -516,6 +791,8 @@ if __name__ == '__main__':
         reduce(a[1], a[2], a[3])
     elif len(a) == 2 and a[0] == 'palm':
         palm(a[1])
+    elif len(a) == 3 and a[0] == 'bush':
+        bush(a[1], a[2])
     elif len(a) == 3 and a[0] == 'fence':
         fence(a[1], a[2])
     else:
