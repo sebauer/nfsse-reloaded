@@ -9,7 +9,7 @@
 ## sun_moved when a sun slider turned the sun (main.gd turns the props' shadow copies, sun_shadow_xform) and
 ## coat_sun_changed after CarMesh.sky (the car coat's glint) was updated (main.gd: car_mesh.apply_sky()).
 ## The static helpers (light_scene, scene_light, scene_brightness, scene_contrast, shadow_floor, contrast_light,
-## sun_bias_for, sun_rot_with, sun_elev_heading) are what the verify scripts check.
+## sun_bias_for, sun_normal_bias_for, sun_rot_with, sun_elev_heading) are what the verify scripts check.
 class_name SceneLight
 extends Node
 
@@ -362,13 +362,18 @@ const TUNNEL_AMBIENT_MIN := 1.0
 ## shadow texels along the surface normal.
 const SUN_SHADOW_BIAS := 0.02
 const SUN_SHADOW_NORMAL_BIAS := 0.5
-## Low sun (2026-12-05): the depth bias needed by a level receiver grows with cot(elevation) (over one shadow texel /
-## filter radius its depth changes by texel / tan(elevation)), so the bias tuned at 50° let the lit road shadow itself
-## at a low sun: at 12° (TR1 T) the blurred filter put about a quarter of the sunlit road into its own shadow (lit road
-## 5.8 % darker with shadows on than off, measured), a third of the car shadow's contrast. The bias is scaled by
-## cot(elevation) / cot(SUN_BIAS_REF_ELEV), at least 1 (50° and above: unchanged; 12°: × 5.6, 6°: × 11.3; sun_bias).
-## The normal bias needs no such factor (its offset covers the same filter radius at every elevation).
+## Low sun: the biases tuned at 50° let the lit road shadow itself at a low sun (over one shadow texel / filter radius
+## a level receiver's depth changes by texel / tan(elevation)): at 12° (TR1 T) the blurred filter put about a quarter
+## of the sunlit road into its own shadow (lit road 5.8 % darker with shadows on than off, measured). From 2026-12-05
+## to 12-17 the DEPTH bias was scaled by cot(elevation) / cot(50°) (× 34 at 2°); Godot multiplies it by the blur, so at
+## 2° (CL3 T) it moved the car's shadow about 1.5 m along the nearly level light ray: a gap at the tyres, the car
+## floated. Since 2026-12-17 the depth bias stays at its 50° value and the NORMAL bias grows instead
+## (sun_normal_bias_for): + SUN_NORMAL_BIAS_LOW × max(0, 1 - sin(elevation) / sin(SUN_BIAS_REF_ELEV)). Normal bias is
+## scaled by the shadow texel size (small in the near splits that hold the car), so it removes the acne without moving the car's shadow away
+## from the tyres. Measured (lit road, shadows on / off, every softness and hard shadows): 2° CL3 T 1.000, 12° TR1 T
+## 0.996 ... 0.999, 35° 0.998 (normal bias needed for a clean road: 2° about 8, 6° 6, 12° 5 ... 6, 25° 3 ... 4, 50° 0.5).
 const SUN_BIAS_REF_ELEV := 50.0
+const SUN_NORMAL_BIAS_LOW := 8.0
 ## Shadow distance (game panel "Shadow distance", --shadowdist=<m>; SUN_SHADOW_DIST_MIN ... _MAX, default
 ## SUN_SHADOW_MAX_DISTANCE): at 80 m the shadow ended close enough that a rolling shadow edge ran ahead of the car
 ## along rock walls. The split ends (Godot: fractions of the distance) and the fade scale with the distance d so
@@ -874,17 +879,25 @@ func set_soft_shadows(on: bool, softness: float, angle: float) -> void:
 	sun_soft_angle = angle if on else 0.0
 	sun_bias(); sun_softness()
 
-## Depth bias of the sun shadow for the current blur and sun elevation: SUN_SHADOW_BIAS, raised below SUN_SHADOW_BLUR to
-## keep the product with the blur, × max(1, cot(elevation) / cot(SUN_BIAS_REF_ELEV)) (low sun, see SUN_BIAS_REF_ELEV).
+## Biases of the sun shadow for the current blur and sun elevation (set_soft_shadows, apply: the softness and "Sun
+## elevation" sliders): the depth bias from the blur alone (sun_bias_for), the normal bias from the elevation
+## (sun_normal_bias_for, low sun, see SUN_BIAS_REF_ELEV).
 func sun_bias() -> void:
-	sun.shadow_bias = sun_bias_for(sun.shadow_blur, sun_sin_elevation())
+	sun.shadow_bias = sun_bias_for(sun.shadow_blur)
+	sun.shadow_normal_bias = sun_normal_bias_for(sun_sin_elevation())
 
-## The sun shadow's depth bias at blur `blur` and sin(elevation) `sin_el` (sun_bias).
-static func sun_bias_for(blur: float, sin_el: float) -> float:
+## The sun shadow's depth bias at blur `blur`: SUN_SHADOW_BIAS, raised below SUN_SHADOW_BLUR to keep the product with
+## the blur (Godot multiplies the two). The same at every sun elevation.
+static func sun_bias_for(blur: float) -> float:
+	return SUN_SHADOW_BIAS * maxf(blur, SUN_SHADOW_BLUR) / blur
+
+## The sun shadow's normal bias at sin(elevation) `sin_el`: SUN_SHADOW_NORMAL_BIAS + SUN_NORMAL_BIAS_LOW ×
+## max(0, 1 - sin(elevation) / sin(SUN_BIAS_REF_ELEV)), elevation clamped to SUN_ELEV_MIN (50° and above: 0.5;
+## 35°: 2.5, 25°: 4.1, 12°: 6.3, 6°: 7.4, 2°: 8.1). The same for every blur and in hard-shadow mode.
+static func sun_normal_bias_for(sin_el: float) -> float:
 	var s := clampf(sin_el, sin(deg_to_rad(SUN_ELEV_MIN)), 1.0)
-	var cot := sqrt(1.0 - s * s) / s
-	var k := maxf(1.0, cot * tan(deg_to_rad(SUN_BIAS_REF_ELEV)))
-	return SUN_SHADOW_BIAS * maxf(blur, SUN_SHADOW_BLUR) / blur * k
+	var low := maxf(0.0, 1.0 - s / sin(deg_to_rad(SUN_BIAS_REF_ELEV)))
+	return SUN_SHADOW_NORMAL_BIAS + SUN_NORMAL_BIAS_LOW * low
 
 ## Sun angle for Godot that undoes its PCSS bug (SUN_SOFT_REF_M): C of the cascade that holds the car, replicating
 ## RendererSceneCull::_light_instance_setup_directional_shadow (frustum slice -> bounding sphere -> near plane).

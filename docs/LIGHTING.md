@@ -502,11 +502,22 @@ Two causes, both proved by A/B:
    4.7) the blurred filter (soft shadows, blur 2.25) put a quarter of the sunlit road into its own shadow: lit road
    5.8 % darker with shadows on, i.e. a third of the remaining car-shadow contrast gone. A larger normal bias helps
    only slowly (0.5 -> 4: 5.8 % -> 0.9 %); the depth bias × 5 removes it completely without moving the car's shadow.
-   Fix: `sun_bias` / `sun_bias_for` scale the depth bias by `max(1, cot(el) / cot(SUN_BIAS_REF_ELEV))`,
-   `SUN_BIAS_REF_ELEV` = 50°: unchanged from 50° up (TR1 standard screenshot before / after: max 1/255), × 2.1 at 30°,
-   × 5.6 at 12° (0.112), × 11.3 at 6° (0.227), × 24 at 2°. Re-applied by `SceneLight.apply` (sun sliders) and
-   `set_soft_shadows` (blur). No peter-panning seen at 12° and 6° (the car-shadow patch is the same at bias 0.02 and
-   0.1; tyres sit in their shadow in `low_sun_*` screenshots).
+   First fix (2026-12-05 ... 12-17, replaced): the depth bias × `max(1, cot(el) / cot(50°))`, × 34 at 2°. Godot
+   multiplies the depth bias by the blur, so at 2° (CL3 T segment 872, the slider minimum) the effective 0.68 × 2.25
+   ≈ 1.5 m along the nearly level light ray moved the car's shadow that far from the tyres: the car floated.
+   **Current fix (2026-12-17): normal bias instead of depth bias.** `sun_bias` sets the depth bias from the blur alone
+   (`sun_bias_for`, 0.02 at every elevation) and the normal bias from the elevation (`sun_normal_bias_for`):
+   `SUN_SHADOW_NORMAL_BIAS + SUN_NORMAL_BIAS_LOW × max(0, 1 - sin(el) / sin(SUN_BIAS_REF_ELEV))`, 8.0 and 50°:
+   0.5 from 50° up (unchanged), 2.5 at 35°, 4.1 at 25°, 6.3 at 12°, 7.4 at 6°, 8.1 at 2°. The normal bias is in
+   shadow texels (small in the near splits that hold the car), so the car's shadow stays at the tyres. Re-applied by
+   `SceneLight.apply` (sun sliders) and `set_soft_shadows` (blur). Needed normal bias for a clean lit road (depth bias
+   0.02, blur 2.25; ratio shadows on / off of two sunlit road patches, 0.998 = clean): 2° about 8 (4: 0.969), 6° 6
+   (4: 0.978), 12° 5 ... 6 (4: 0.989), 25° 3 ... 4 (2: 0.989), 50° 0.5. The sin form fits these with margin; a
+   power of cot does not (too little at 12 ... 25°, too much at 2°). Result with the rule (2026-12-17, chase near,
+   standing): lit road on / off CL3 T 2° 1.000, TR1 T 12° 0.996 (softness 2) ... 0.999, 35° 0.998, the same for
+   softness 0 and hard shadows (the needed normal bias did not depend on the blur); CL3 T 2°: the car's shadow now
+   starts at the car's side instead of about a car's width behind it. Side effect: faint streaks on the car's rear
+   window when it faces away from a 2° sun (it is in the car's own shadow there anyway).
 2. **The light math leaves the sun almost nothing.** With L = sun × sin(el) + ambient held constant, a shadow keeps
    the ambient part; at a low sun sin(el) is small and the scenes kept a high ambient, so a shadow on level ground was
    only `sun × sin(el) / L` darker: TR1 T 22 % (measured 18 %: Godot's Burley diffuse gives less than Lambert against
@@ -1637,7 +1648,7 @@ game into the constants or data files.
 | Flatten strength | `SHADOW_FLATTEN_MAX` | 0.8 | 0 ... 1 | share of the way ambient -> L at c = -1 | - | constant | `verify/shadow_contrast.gd` |
 | Min sin | `SHADOW_CONTRAST_MIN_SIN` | 0.05 | > 0 | guard for a low sun | - | constant | - |
 | "Low-sun shadow" slider | `shadow_min`, `SHADOW_MIN_DEFAULT`, `SHADOW_MIN_MAX`, `shadow_floor`, `add_shadow_min_control` | 0.45 | 0 ... 0.8 (step 0.05; 0 = the old light) | the sun carries at least d of a level sunlit surface's L: ambient ≤ (1 - d) L, sun raised, L constant (1.5.1) | after brightness, before the shadow contrast; only acts where sun × sin(el) < d L (low suns, overcast); raises the sun energy (coat glint, sun-facing faces) | panel, `--shadowmin=<d>`; per scene × LIGHT_SCENE `shadow_min` (TR7 T 0: flat overcast) | label ("not needed" / the floored energies), `verify/shadow_contrast.gd` section 4 |
-| Shadow bias | `SUN_SHADOW_BIAS`, `SUN_SHADOW_NORMAL_BIAS`, `SUN_BIAS_REF_ELEV` | 0.02 m, 0.5, 50° | small | car shadow meets the tyres vs. acne | bias raised below blur 0.5 and × max(1, cot(el) / cot(50°)) at a low sun (`sun_bias_for`, `sun_bias`; 1.5.1) | constant | `verify/shadow_contrast.gd` section 4, screenshots |
+| Shadow bias | `SUN_SHADOW_BIAS`, `SUN_SHADOW_NORMAL_BIAS`, `SUN_BIAS_REF_ELEV`, `SUN_NORMAL_BIAS_LOW` | 0.02 m, 0.5, 50°, 8.0 | small | car shadow meets the tyres vs. acne (depth bias: a gap at the tyres at a low sun; normal bias: the lit road's own acne at a low sun) | depth bias raised below blur 0.5 only (`sun_bias_for`); normal bias + `SUN_NORMAL_BIAS_LOW` × max(0, 1 - sin(el) / sin(50°)) at a low sun (`sun_normal_bias_for`, `sun_bias`; 1.5.1) | constant | `verify/shadow_contrast.gd` section 4, screenshots |
 | Shadow distance | `SUN_SHADOW_MAX_DISTANCE`, `_DIST_MIN/_MAX`, `set_shadow_distance`, `add_shadow_controls` | **500 m** (since 2026-12-05; 110 m before) | 80 ... 500 m (step 10) | how far sun shadows reach; splits / fade scale with it | `SUN_SHADOW_SPLITS` / `_SPLIT_EXP` / `_FADE_M` / `_REF_DISTANCE`; atlas 8192 in project.godot | panel "Shadow distance", `--shadowdist=<m>` | label |
 | Soft shadows | `SUN_SOFT_FILTER` / `SUN_HARD_FILTER`, `set_soft_shadows` | on (Soft High) | on / off | PCSS soft shadows; off = old hard values | - | panel checkbox, `--hardshadows` | - |
 | Softness | `SUN_SOFT_BLUR` × slider k (`SUN_SOFT_DEFAULT_K`), `SUN_SOFT_BLUR_MIN` | 1.5 × 1.5 = 2.25 | k 0 ... 2 | shadow blur | bias compensation | panel, `--softness=<k>` | - |
