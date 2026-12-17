@@ -1065,6 +1065,15 @@ static reading, not checked by emulation or in the game.
   - [ ] CL2 has no sea strip (the sea only in the horizon picture): a plane would need its own coast line.
   - [ ] No breaking waves, no depth, no mirrored scenery (only the sky picture) in the water.
 
+- [ ] Clouds above the horizon picture (2026-12-16, sky_clouds.gd, docs/GRAPHICS.md "Clouds above the horizon
+  picture", LIGHTING.md 2.10; panel "Clouds", `--noclouds`): built for all tracks, reviewed first on CL1 day and CL3 T
+  evening (shots/lookG). To check in the game: the seam at the picture's top edge in chase and cockpit, the drift
+  speed, the colours on the other tracks and variants (quick looks only so far: AL1, TR1, CY1 fine; TR4 off). Open:
+  - [ ] A cloud in front of the sun does not dim the sun glare (its occlusion reads the depth only).
+  - [ ] The radiance cubemap (Godot's reflections: the sea's mirror image, metals) keeps the clouds of its last
+    update, not the drift.
+  - [ ] Per-scene tuning of cover / colours where the estimate is off (none known yet beyond TR4 and CL3 T).
+
 - [ ] Rain and wet track (the author's idea, 2026-12-15; to look at later, own work item): wet road with puddles and
   reflections (SSR or planar/probe reflections on the road shader), spray and mist behind the cars, rain particles,
   drops and wipers on the cockpit windscreen, rain sound. To decide: which tracks / variants get rain (the T variant

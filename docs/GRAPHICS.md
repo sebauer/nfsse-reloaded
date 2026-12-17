@@ -194,6 +194,56 @@ Not in the game: the horizon picture's top rows fade into the sky colour over `H
 The game draws the rows flat, so its top edge is straight; mapped onto constant elevations it would show as a
 hard arc in a wide view.
 
+Clouds above the horizon picture (Reloaded only, 2026-12-16, `sky_clouds.gd`, class `SkyClouds`; on by default, panel
+"Clouds" with "Cloud cover" / "Cloud drift" in "Scenery & rendering"; `--noclouds` / `--clouds`, `--cloudcover=<k>`,
+`--clouddrift=<k>`; knobs: [LIGHTING.md](LIGHTING.md) 2.10). The game fills everything above the picture with one
+flat colour, which in the chase views is the top tenth of the screen and on a crest much more. The picture stays as
+it is; the sky shader draws an animated cloud layer into that fill, up to the zenith:
+
+- Technique (the cheap 2D sky-cloud layer of many games): a flat cloud plane above the camera, direction d -> plane
+  point d.xz / (d.y + 0.12) × scale (the offset bends the plane down towards the horizon, so the clouds get smaller and
+  flatter there). Density = a tiling noise made at run time (fractal simplex, 256², rank-equalised so a cover maps to
+  a threshold; no asset) at three frequencies, the finer two drifting faster so the shapes change slowly, through a
+  soft threshold. Lit by the scene's sun: two more density samples towards the sun in the plane (the light's way
+  through the cloud) mix between a shade and a lit colour, thick cores darker, a silver lining at thin edges looking
+  towards the sun (Henyey-Greenstein forward scatter); under a low sun (5 ... 25°) the clouds high above turn
+  towards the shade colour, only those near the horizon glow. Nine texture taps per sky pixel, no raymarch.
+- World space: the layer is a function of the view direction only, so chase views, cockpit (other fov, the picture
+  taller), the rear-view mirror (same environment) and the coat show the same clouds in the same place. Drift: a
+  global offset advanced by the frame time (frame-rate independent, frozen in the pause), along a fixed wind.
+- The seam: the layer fades in from `FADE_BELOW_DEG` (6°) below the picture's top edge to `FADE_ABOVE_DEG` (3°) above
+  it, over the picture's own top rows (which fade into the fill colour as before). The edge's elevation is the
+  shader's own (horizon_row / rows_per_tan of the view), so it follows the chase / cockpit mapping. Painted and
+  rendered clouds cross-fade instead of meeting at a line.
+- Per picture (estimated at load, `SkyClouds.estimate`): a pixel is cloud when it is more than 0.12 (RGB) from its
+  row's median colour (a painted gradient, like the clear CY skies, is no cloud). Cover = the cloud share of the top
+  half of the sky part (below 0.12: a clear sky with a few small clouds; at most 0.85). Lit colour = the brightest
+  tenth of the cloud pixels (whole sky part and top half, averaged), shade = the 30 ... 60 % of the top half's. So the
+  white cumulus of CL1, the orange and brown of CL3 T, grey on TR7. Streaky skies (much more change down the rows
+  than along them: CL1 T, CL3 T; CL3 a little) get streaks: the noise is mapped on rings around the zenith (a whole
+  number of sectors, explicit texture derivatives across the sector seam), stretched along the ring, so the streaks
+  run along the horizon in every heading like the painted ones. With a fixed axis they converged to a vanishing
+  point in some headings, unlike the picture.
+- Per scene: `LIGHT_SCENE` "clouds" (a number = the cover, 0 = none; or a Dictionary with "cover", "cover_k",
+  "stretch", "scale", "soft", "silver", "opacity", "lit", "shade"; a variant inherits the track's entry unless it
+  lists its own). Set: TR4 0 (night: the black sky has dark painted clouds; unlit rendered ones would only be grey
+  patches, lit ones would need a moon). CL3 T softer, thinner and wider streaks. TR3 and TR7 (dark scenes, but
+  overcast daylight pictures) keep the estimate: sparse grey clouds on grey, barely visible. No clouds on the test
+  ground (procedural sky).
+- What shows the clouds: the sky (main view, mirror, the "Reflect scenery" probe and the radiance cubemap, which
+  render the same sky shader; the cubemap most likely keeps the clouds of its last update, as the drift is a global
+  uniform that does not mark the sky changed: not checked in a picture);
+  the coat's "Sky in coat" (car_mesh.gd `coat_sky`, a cheaper variant: density only, a fixed mix of the colours). The
+  sea's far fade maps the sky below the horizon, where there are no clouds; its mirror image of the sky is Godot's
+  reflection (the cubemap), which reflects the clouds but at the steep angles where they would show the water's
+  Fresnel is small. The sun glare is unchanged: its occlusion reads the depth only, so a cloud in front of the sun
+  does not dim it (the painted suns lie below the layer; CL1's default 50° sun is in it).
+- All values are global shader uniforms (project.godot `[shader_globals]` `sky_cloud_*`), so sky and coat read the
+  same layer without copying; the drift does not mark the sky material changed.
+- Cost: `--fxbench=145,265` (field start, 1600 × 900, Radeon RX 9070 XT), render GPU mean / p99: AL1 1.69 / 3.55 ms
+  with clouds, 1.68 / 3.90 without; CL1 1.79 / 3.57 with, 1.91 / 3.86 without: within the run-to-run noise (the
+  sky is a small part of that view; the cost grows with the sky pixels, nine taps each).
+
 Horizon mirror. The horizon picture covers 180°, so it is seen twice per turn (`HORIZON_SHADER`: heading
 h -> u = h / 180°, heading 0 = picture x 0). The game's per-track table (toolkit docs/EXE.md "Horizon", exported as the
 JSON's `mirror` by `fam.py horizon`) draws every second width mirrored on TR3, TR5 and TR7 only; every other picture
