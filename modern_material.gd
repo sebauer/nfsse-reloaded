@@ -98,33 +98,46 @@ void vertex() {
 	world_p = (MODEL_MATRIX * vec4(VERTEX, 1.0)).xyz;
 }
 
-// one projection of a set: fine and coarse scale (the coarse one turned and shifted), n = tangent-space normal xy
-Lay proj(sampler2D alb, sampler2D nor, sampler2D arm, vec2 uv, float far) {
+// one projection of a set: fine and coarse scale (the coarse one turned and shifted), n = tangent-space normal xy.
+// dx, dy: the uv's screen derivatives, given (textureGrad) because tri() calls this inside a branch.
+Lay proj(sampler2D alb, sampler2D nor, sampler2D arm, vec2 uv, vec2 dx, vec2 dy, float far) {
 	vec2 uv2 = vec2(uv.x * 0.2588 - uv.y * 0.1494, uv.x * 0.1494 + uv.y * 0.2588) + vec2(0.37, 0.61);
+	vec2 dx2 = vec2(dx.x * 0.2588 - dx.y * 0.1494, dx.x * 0.1494 + dx.y * 0.2588);
+	vec2 dy2 = vec2(dy.x * 0.2588 - dy.y * 0.1494, dy.x * 0.1494 + dy.y * 0.2588);
 	Lay l;
-	l.c = mix(texture(alb, uv).rgb, texture(alb, uv2).rgb, far);
-	vec2 n = mix(texture(nor, uv).rg, texture(nor, uv2).rg, far) * 2.0 - 1.0;
+	l.c = mix(textureGrad(alb, uv, dx, dy).rgb, textureGrad(alb, uv2, dx2, dy2).rgb, far);
+	vec2 n = mix(textureGrad(nor, uv, dx, dy).rg, textureGrad(nor, uv2, dx2, dy2).rg, far) * 2.0 - 1.0;
 	l.n = vec3(n, 0.0);
-	vec3 m = texture(arm, uv).rgb;
+	vec3 m = textureGrad(arm, uv, dx, dy).rgb;
 	l.ao = m.r; l.r = m.g;
 	return l;
 }
-// from above: u = world x, v = world z; l.n = the world-space bend of the normal
-Lay top(sampler2D alb, sampler2D nor, sampler2D arm, float tile, vec3 p, float far) {
-	Lay l = proj(alb, nor, arm, p.xz / tile, far);
+// from above: u = world x, v = world z; l.n = the world-space bend of the normal. dpx, dpy: the position's
+// screen derivatives.
+Lay top(sampler2D alb, sampler2D nor, sampler2D arm, float tile, vec3 p, vec3 dpx, vec3 dpy, float far) {
+	Lay l = proj(alb, nor, arm, p.xz / tile, dpx.xz / tile, dpy.xz / tile, far);
 	l.n = vec3(l.n.x, 0.0, -l.n.y);
 	return l;
 }
-Lay tri(sampler2D alb, sampler2D nor, sampler2D arm, float tile, vec3 p, vec3 n, float far) {
+// from three sides, weighted by the normal. A side that would count less than TRI_MIN is not read at all (level
+// ground reads one projection instead of three: 5 texture reads instead of 15 per set).
+const float TRI_MIN = 0.03;
+Lay tri(sampler2D alb, sampler2D nor, sampler2D arm, float tile, vec3 p, vec3 dpx, vec3 dpy, vec3 n, float far) {
 	vec3 w = pow(abs(n), vec3(4.0)); w /= (w.x + w.y + w.z);
-	Lay x = proj(alb, nor, arm, vec2(p.z, -p.y) / tile, far);
-	Lay y = proj(alb, nor, arm, p.xz / tile, far);
-	Lay z = proj(alb, nor, arm, vec2(p.x, -p.y) / tile, far);
-	Lay l;
-	l.c = x.c * w.x + y.c * w.y + z.c * w.z;
-	l.r = x.r * w.x + y.r * w.y + z.r * w.z;
-	l.ao = x.ao * w.x + y.ao * w.y + z.ao * w.z;
-	l.n = vec3(0.0, x.n.y, x.n.x) * w.x + vec3(y.n.x, 0.0, -y.n.y) * w.y + vec3(z.n.x, z.n.y, 0.0) * w.z;
+	w *= step(vec3(TRI_MIN), w); w /= (w.x + w.y + w.z);
+	Lay l; l.c = vec3(0.0); l.n = vec3(0.0); l.r = 0.0; l.ao = 0.0;
+	if (w.x > 0.0) {
+		Lay x = proj(alb, nor, arm, vec2(p.z, -p.y) / tile, vec2(dpx.z, -dpx.y) / tile, vec2(dpy.z, -dpy.y) / tile, far);
+		l.c += x.c * w.x; l.r += x.r * w.x; l.ao += x.ao * w.x; l.n += vec3(0.0, x.n.y, x.n.x) * w.x;
+	}
+	if (w.y > 0.0) {
+		Lay y = proj(alb, nor, arm, p.xz / tile, dpx.xz / tile, dpy.xz / tile, far);
+		l.c += y.c * w.y; l.r += y.r * w.y; l.ao += y.ao * w.y; l.n += vec3(y.n.x, 0.0, -y.n.y) * w.y;
+	}
+	if (w.z > 0.0) {
+		Lay z = proj(alb, nor, arm, vec2(p.x, -p.y) / tile, vec2(dpx.x, -dpx.y) / tile, vec2(dpy.x, -dpy.y) / tile, far);
+		l.c += z.c * w.z; l.r += z.r * w.z; l.ao += z.ao * w.z; l.n += vec3(z.n.x, z.n.y, 0.0) * w.z;
+	}
 	return l;
 }
 
@@ -135,10 +148,11 @@ void fragment() {
 	if (dot(ng, to_cam) < 0.0) ng = -ng;
 	float n_lo = texture(noise_tex, world_p.xz / 47.0).r;          // 0 ... 1, features of some 10 m
 	float n_hi = texture(noise_tex, world_p.xz / 5.3 + vec2(0.31, 0.17)).r;
+	vec3 dpx = dFdx(world_p), dpy = dFdy(world_p);
 #ifdef TRI_A
-	Lay l = tri(a_alb, a_nor, a_arm, a_tile, world_p, ng, mix(0.25, 0.9, smoothstep(4.0 * a_tile, 30.0 * a_tile, dist)));
+	Lay l = tri(a_alb, a_nor, a_arm, a_tile, world_p, dpx, dpy, ng, mix(0.25, 0.9, smoothstep(4.0 * a_tile, 30.0 * a_tile, dist)));
 #else
-	Lay l = top(a_alb, a_nor, a_arm, a_tile, world_p, mix(0.25, 0.9, smoothstep(4.0 * a_tile, 30.0 * a_tile, dist)));
+	Lay l = top(a_alb, a_nor, a_arm, a_tile, world_p, dpx, dpy, mix(0.25, 0.9, smoothstep(4.0 * a_tile, 30.0 * a_tile, dist)));
 #endif
 	vec3 mean = a_mean;
 	vec4 g = texture(albedo_tex, UV) * albedo_col;                 // the game's texel: mask and tint
@@ -146,9 +160,9 @@ void fragment() {
 	{
 		float far_b = mix(0.25, 0.9, smoothstep(4.0 * b_tile, 30.0 * b_tile, dist));
 #ifdef TRI_B
-		Lay lb = tri(b_alb, b_nor, b_arm, b_tile, world_p, ng, far_b);
+		Lay lb = tri(b_alb, b_nor, b_arm, b_tile, world_p, dpx, dpy, ng, far_b);
 #else
-		Lay lb = top(b_alb, b_nor, b_arm, b_tile, world_p, far_b);
+		Lay lb = top(b_alb, b_nor, b_arm, b_tile, world_p, dpx, dpy, far_b);
 #endif
 		float mx = max(g.r, max(g.g, g.b));
 		float sat = (mx - min(g.r, min(g.g, g.b))) / max(mx, 1e-4);
@@ -210,7 +224,6 @@ void fragment() {
 	AO = l.ao; AO_LIGHT_AFFECT = 0.35;      // the cavities also in direct light (PostFx's SSAO adds the contact shade)
 	// the game texture's own relief (dark cracks and seams lie lower): its brightness as a height, by screen derivatives
 	float hgt = dot(g.rgb, vec3(0.2126, 0.7152, 0.0722));
-	vec3 dpx = dFdx(world_p), dpy = dFdy(world_p);
 	vec3 r1 = cross(dpy, ng), r2 = cross(ng, dpx);
 	float det = dot(dpx, r1);
 	vec3 grad = sign(det) * (dFdx(hgt) * r1 + dFdy(hgt) * r2);
@@ -258,6 +271,11 @@ const SPEC_CODE := """		if (sun_spec * road_gloss > 0.0 && cndl > 0.0) {
 			SPECULAR_LIGHT += LIGHT_COLOR * ATTENUATION * (sun_spec * road_gloss * cndl * vis * (0.04 + 0.96 * schlick5(cldh)) * sa2 / (PI * sd * sd));
 		}
 """
+
+## Render layer of the look's small things near the camera (grass, the scatter's bush and rock models): drawn by
+## every camera, not by the car's "Reflect scenery" probe (CarMesh._set_probe: its six 256 px views show none of
+## it, but drew all of it up to 30 times a second).
+const DETAIL_LAYER := 1 << 12
 
 var enabled := false                  # --modern / the panel's "Modern look"
 var photo := PHOTO_DEFAULT            # the panel's "Original <-> photo" (--modernmix=<0..1>)
