@@ -14,7 +14,7 @@
 	},
 	"models": {
 		"_comment": "3D roadside plants (modern_props.gd; made by tools/make_modern_props.py, sources in ASSETS.md). file = below assets/modern/; centre = 1: the model's box centre is put over the prop's foot (0: its origin); sink = how far the foot goes into the ground, in model metres; tint = rgb factor on the materials whose name holds the key (leaf colour); near = metres within which the model is drawn (x the panel's \"Plant detail distance\"), its impostor card (<file>_impostor.png, tools/bake_impostors.gd) beyond; model and card dissolve into each other over the last 15 % of it (at least 8 m); lod = a coarser model (tools/make_modern_props.py, presets *_lod1) drawn from lod_from m to near. *_forest: the forest's trees (modern_forest.gd): coarse models only, drawn in the forest's own matte shading.",
-		"palm":               {"file": "props/palm/palm.gltf", "centre": 0.0, "sink": 0.05, "near": 120.0, "tint": {"trunk": [0.5, 0.44, 0.38]}},
+		"palm":               {"file": "props/palm/palm.gltf", "centre": 0.0, "sink": 0.05, "near": 120.0, "tint": {"trunk": [0.5, 0.44, 0.38], "fronds": [0.45, 0.5, 0.42]}},
 		"searsia_small":      {"file": "props/searsia_burchellii/searsia_small.gltf", "centre": 1.0, "sink": 0.04, "near": 55.0, "tint": {"leaves": [0.8, 0.9, 0.7], "twigs": [0.8, 0.9, 0.7]}},
 		"rock_a":             {"file": "props/rocks/rock_a.gltf", "centre": 1.0, "sink": 0.12},
 		"rock_b":             {"file": "props/rocks/rock_b.gltf", "centre": 1.0, "sink": 0.1},
