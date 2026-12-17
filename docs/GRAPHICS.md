@@ -783,14 +783,12 @@ HDRI sky) and was taken over on its own, same file and class, so a merge meets i
 - Known limits: no breaking waves and no depth (a level plane, the strip's foam is a fringe); the water does not show
   the scenery mirrored (only the sky picture); the mirror and the car's probe draw it like the main view.
 
-### Anti-aliasing, ambient occlusion, eye adaptation, colour grade, speed blur, motion blur
+### Anti-aliasing, ambient occlusion, eye adaptation, colour grade
 
 Reloaded only (post_fx.gd, 2026-12-15): MSAA 4x with alpha to coverage on the track's cut-out surfaces, subtle SSAO,
 an exposure curve driven by the depth into long tunnels (a short glare driving out, settled always at exposure 1, so
 the painted tunnels and sky keep their look; chosen over Godot's luminance-based auto exposure for that reason) and a
-per-track colour grade, a subtle speed blur (our own radial blur towards the view's centre, growing with the speed;
-speed_blur.gd) and a per-pixel motion blur (sphynx-owner's "Godot Motion Blur" addon, MIT, in addons/; off by
-default since the speed blur); both CompositorEffects on the main camera. Why each was built this way, what was tried and rejected (SMAA, SSIL, alpha to coverage on
+per-track colour grade (a speed blur and a motion blur were tried and removed again on 2026-12-17, history in git). Why each was built this way, what was tried and rejected (SMAA, SSIL, alpha to coverage on
 the props), the measured cost and every knob: [LIGHTING.md](LIGHTING.md) 1.11 and 2.8.
 
 ## Car model

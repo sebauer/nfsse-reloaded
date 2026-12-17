@@ -707,7 +707,10 @@ static reading, not checked by emulation or in the game.
   cars and at walls (CY1, TR4 at night: too strong or halos?); the CL1 / AL3 grades and whether more tracks want one.
   Open: the eye
   adaptation knows tunnel node runs only (not CL3's forest roof or TR7's hall).
-  2026-12-15 (part B, replaced the same day): the own per-pixel motion blur (McGuire's filter, motion_blur.gd) failed
+  DROPPED 2026-12-17 (owner: "alles Speed/Motion-Blur-mäßige wieder ausbauen"): the motion blur (part B) and the
+  speed blur (part C) below were removed again: code, panel rows, flags and the addons; history in git, docs/LIGHTING.md
+  1.11.5 / 1.11.6 keep their numbers as notes. The camera cuts stay (the sun glare snaps on them).
+  2026-12-15 (part B, replaced the same day, dropped 2026-12-17): the own per-pixel motion blur (McGuire's filter, motion_blur.gd) failed
   in the game (nothing visible at 1, tile artefacts and a growing sharp zone at 10) and was replaced by sphynx-owner's
   "Godot Motion Blur" addon v1.1.2 + "Easy Compositor" v1.0.6 (MIT, unmodified in addons/; docs/LIGHTING.md 1.11.5):
   Guertin's tile-based filter with camera turn / travel / object motion separated, an activation threshold and a cap.
@@ -719,7 +722,7 @@ static reading, not checked by emulation or in the game.
   noticing at 2 samples), overtaking and being overtaken (other cars), steering hard and the cockpit on gravel
   (turning share), B (look back) and C (no smear when switching), crashes (camera 13), smoke over the road, a low and
   a high frame rate (the smear should look the same). An exported build would need the Easy Compositor plugin enabled.
-  2026-12-15 (part C): the owner saw practically nothing of the motion blur when driving (straight ahead the scenery
+  2026-12-15 (part C, dropped 2026-12-17): the owner saw practically nothing of the motion blur when driving (straight ahead the scenery
   near the vanishing point hardly moves). Added a stylised speed blur (speed_blur.gd, our own CompositorEffect, docs/
   LIGHTING.md 1.11.6): a radial blur towards the projection centre, from 100 km/h to full at 260 km/h, a clear
   ellipse in the centre, the own car kept sharp by depth, off on cuts / look back / crash road camera; panel rows

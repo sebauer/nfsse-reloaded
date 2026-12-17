@@ -1,7 +1,7 @@
 ## Road reflections (Reloaded only): screen-space reflections on the road surface alone (the strips TrackSurfaces
 ## road_strips finds; their track material writes the roughness tag ROAD_TAG into Godot's normal-roughness buffer,
 ## TrackMaterial ROAD_*). A CompositorEffect on the main camera (plain RenderingDevice, two compute passes), after the
-## transparent pass (HDR, before the motion / speed blur, vignette, glow and tonemapper). TrackMaterial owns the
+## transparent pass (HDR, before the sun glare, vignette, glow and tonemapper). TrackMaterial owns the
 ## strength and roughness (panel "Road gloss"), PostFx puts it first in the camera's compositor. Every knob:
 ## docs/LIGHTING.md 1.11.8.
 ##
