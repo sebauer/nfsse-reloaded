@@ -151,7 +151,7 @@ var _road_dir := Vector3.FORWARD   # the road's direction at the prop being repl
 var _plant_mats := {}           # model name -> [ShaderMaterial] of its surfaces (PLANT_SHADER): their `fade` follows lod_k
 ## Panel "Plant detail distance" (--lod=<k>, default 1): x the models' "near" (modern/sets.json): the plants and
 ## rocks are models within it and cards beyond. The cost of the plants goes about with its square.
-static var lod_k := 1.0
+static var lod_k := 4.25
 ## Panel "Plant shadows from the models" (--plantshadows=full; default off = fast): off, a plant's shadow is cast by
 ## its card at every distance (2 triangles facing the sun; the model casts none); on, by the model within "near"
 ## (173 000 triangles for a tree, into every shadow split it reaches).
