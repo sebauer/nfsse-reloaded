@@ -1894,24 +1894,6 @@ The painted sea of CL1 / CL3 as water to the horizon; what and why: GRAPHICS.md 
 | Plane and mask | `REACH`, `MASK_TEXEL`, `END_DIR` | 3200 m, 20 m, 40 m | - | how far the plane reaches; mask resolution; direction of the coast's straight continuation | plane at the strip's outer edge height; one per side | constant | mask dump (GRAPHICS.md "Sea") |
 | Haze on the water | `set_fog` (main.gd every frame), shader `FOG` | the environment's fog density | - | Godot's exponential fog density, towards the horizon picture's colour in that direction (not the haze colour) | fog zones (through the picture's horizon fog), "Haze" slider | - | screenshot in CL1 / CL3 sea mist |
 
-### 2.10 Clouds above the horizon picture (sky_clouds.gd, 2026-12-16)
-
-An animated cloud layer in the flat fill above the painted picture; what and why: GRAPHICS.md "Clouds above the
-horizon picture". Values are global shader uniforms (`sky_cloud_*`, project.godot), set by `SkyClouds.apply` (after a
-track load and on `coat_sun_changed`) and `SkyClouds.step` (every frame).
-
-| Knob | Where | Default | Range | Effect | Interactions | Change | Check |
-|---|---|---|---|---|---|---|---|
-| "Clouds" | `SkyClouds.enabled`, main.gd panel "Scenery & rendering" | on | on / off | the layer; off = the game's flat fill | no reload | panel, `--noclouds` / `--clouds` | headless start, screenshot pair |
-| "Cloud cover" | `cover_k`, `COVER_K_MAX` | 1 | 0 ... 2 | × the scene's cover (the label shows the result) | threshold from the noise sum's distribution (`threshold`) | panel, `--cloudcover=<k>` | screenshot |
-| "Cloud drift" | `drift_k`, `DRIFT`, `WIND` | 1 (0.0045 plane units / s along (1, 0.25)) | 0 ... 10 | wind speed; 0 = still | frozen in the pause | panel, `--clouddrift=<k>` | watch a while |
-| Per scene | `LIGHT_SCENE` "clouds" (scene_light.gd): number = cover, or {"cover", "cover_k", "stretch", "scale", "soft", "silver", "opacity", "lit", "shade"} | estimate; TR4 0; CL3 T soft 0.32, opacity 0.75, scale 0.28 | cover 0 ... 1 | replaces / scales the estimate | a variant inherits the track's entry unless it lists its own | table | screenshot of that scene |
-| Estimate | `estimate`, `CLOUD_DIST`, `COVER_MIN` / `COVER_CLEAR`, `COVER_MAX`, `STRETCH_FROM`, `STRETCH_MAX` | 0.12; 0.12 / 0.12; 0.85; 2.0, 3.5 | - | cover, lit / shade colour and streak stretch from the picture's sky rows | CL1 cover 0.22, CL3 T 0.29 (stretch 3.5), AL1 0.29, TR1 0.32, CY1 0.13, TR3 0.08 -> 0.12 | constant | print `SkyClouds.estimate` |
-| Shape | `SCALE`, `SOFT`, `CURVE`, `OPACITY`, `RING_R`, `RING_K`, noise in `noise_texture` | 0.42, 0.17, 0.12, 0.92, 1.87, 3 | - | cloud size (larger = smaller clouds), edge softness, how the plane bends down, alpha of the densest cloud; streak rings | `CURVE`, `RING_R`, `RING_K` are also literals in `GLSL_COMMON` | constant | tilted screenshot (`--tiltcam=25`) |
-| Light | `SILVER`; shader: light samples 0.035 / 0.08, core darkening 0.22, low-sun fade 5 ... 25° | 0.55 | ≥ 0 | silver lining towards the sun; lit / shade mix; evening tops towards the shade | the scene sun's direction and colour | constant / GLSL | screenshot towards the sun |
-| Seam | `FADE_BELOW_DEG`, `FADE_ABOVE_DEG` | 6°, 3° | ° | the layer's fade-in across the picture's top edge | main.gd `HORIZON_TOP_FADE_DEG` (the picture's own fade, 4°) | constant | 1.5× crop of the top edge |
-| Coat | car_mesh.gd `coat_sky` + `GLSL_LITE` | - | - | "Sky in coat" shows the clouds (density only) | `sky_boost` | - | car crop on / off |
-
 ## 3. Per-track values
 
 ### 3.1 Scene light and data files

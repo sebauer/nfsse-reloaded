@@ -564,9 +564,8 @@ uniform float sky_sat = 1.0;        // SKY_SATURATION
 uniform vec2 coat_knee = vec2(0.0, 0.0);   // COAT_KNEE level (0 = off), weight (daylight, 0 in dark scenes)
 uniform vec3 sky_fog = vec3(0.0, 15.0, 0.0);   // the sky's horizon fog: amount, fall (degrees), unused
 uniform vec3 sky_fog_col : source_color = vec3(0.7);
-""" + SkyClouds.GLSL_LITE + """
-// the coat's sky in direction r: the horizon picture mapped as main.gd HORIZON_SHADER (above it the top colour and
-// the cloud layer), else a gradient horizon colour -> top colour
+// the coat's sky in direction r: the horizon picture mapped as main.gd HORIZON_SHADER (above it the top colour),
+// else a gradient horizon colour -> top colour
 vec3 coat_sky(vec3 r) {
 	if (!sky_has_pic) return mix(sky_hor, sky_top, smoothstep(0.0, sky_shape.x, r.y));
 	float u = atan(-r.x, r.z) / TAU * sky_map.x;
@@ -577,14 +576,9 @@ vec3 coat_sky(vec3 r) {
 		u = clamp(u, half_texel, 1.0 - half_texel);
 	}
 	float row = sky_map.z - r.y / max(length(r.xz), 1e-5) * sky_map.y;
-	vec3 col = sky_top;
-	if (row > 0.5) {
-		vec4 c = textureLod(sky_pic, vec2(u, min(row, sky_map.w - 0.5) / sky_map.w), 0.0);
-		col = mix(sky_top, c.rgb, c.a);
-	}
-	// Reloaded: the cloud layer above the picture (sky_clouds.gd), the cheap variant
-	vec4 cl = sky_clouds_lite(r, sky_map.z / sky_map.y);
-	return mix(col, cl.rgb, cl.a);
+	if (row <= 0.5) return sky_top;
+	vec4 c = textureLod(sky_pic, vec2(u, min(row, sky_map.w - 0.5) / sky_map.w), 0.0);
+	return mix(sky_top, c.rgb, c.a);
 }
 // the environment's radiance in direction r as the probe sees its sky: coat_sky plus the sky's horizon fog
 // (main.gd HORIZON_SHADER); below the horizon the picture's bottom rows (an estimate of the scenery)

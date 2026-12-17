@@ -31,38 +31,3 @@ lights_and_shadows/directional_shadow/soft_shadow_filter_quality=4
 lights_and_shadows/positional_shadow/atlas_size=8192
 lights_and_shadows/positional_shadow/atlas_quadrant_3_subdiv=4
 textures/default_filters/anisotropic_filtering_level=4
-
-[shader_globals]
-
-sky_cloud_tex={
-"type": "sampler2D",
-"value": ""
-}
-sky_cloud_shift={
-"type": "vec2",
-"value": Vector2(0, 0)
-}
-sky_cloud_a={
-"type": "vec4",
-"value": Vector4(0, 0.5, 0.17, 0.42)
-}
-sky_cloud_b={
-"type": "vec4",
-"value": Vector4(6, 3, 1, 0.92)
-}
-sky_cloud_lit={
-"type": "vec3",
-"value": Vector3(1, 1, 1)
-}
-sky_cloud_shade={
-"type": "vec3",
-"value": Vector3(0.5, 0.5, 0.5)
-}
-sky_cloud_sun={
-"type": "vec4",
-"value": Vector4(0, 1, 0, 0.55)
-}
-sky_cloud_sun_col={
-"type": "vec3",
-"value": Vector3(1, 1, 1)
-}

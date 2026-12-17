@@ -110,7 +110,7 @@ debug text shows its gap, strength, grip, speed and power factors), `--racesetup
 save the loading overlay at step n of the startup load, 1 = the first, then quit when the load is done),
 `--hardshadows` (soft shadows off), `--softness=<k>` (shadow blur × k, 0 ... 2, default 1.5), `--sunangle=<deg>` (sun angle for
 the soft shadows, 0 ... 1°, default 0, was 0.39 until 2026-12-05), `--shadowdist=<m>`
-(sun shadow range, 80 ... 500 m, default 500), `--staticprops` (animated props off), `--nosea` (CL1 / CL3: the game's painted sea strip instead of water to the horizon; `--sea` = on, the default; panel "Sea", docs/GRAPHICS.md "Sea"), `--noclouds` (no cloud layer above the horizon picture; `--clouds` = on, the default; `--cloudcover=<k>` × the scene's cover 0 ... 2, `--clouddrift=<k>` × the wind 0 ... 10; panel "Clouds", docs/GRAPHICS.md "Clouds above the horizon picture"), `--tiltcam=<deg>` (screenshots: the chase views' camera tilted up), `--nocarmat` (car materials off: the game's unlit car), `--noscenery`
+(sun shadow range, 80 ... 500 m, default 500), `--staticprops` (animated props off), `--nosea` (CL1 / CL3: the game's painted sea strip instead of water to the horizon; `--sea` = on, the default; panel "Sea", docs/GRAPHICS.md "Sea"), `--nocarmat` (car materials off: the game's unlit car), `--noscenery`
 (car reflects only the sky, not the scenery), `--reflect=<k>` (car reflection strength, 0 ... 2), `--coat=<k>` (the paint's clear coat,
 0 ... 1, default 1), `--roughness=<k>` (the paint's base roughness under the coat, 0 ... 1, default 0), `--coatsky=<k>` (scenery and sky
 in the clear coat, × its Fresnel F0 0.04, 0 ... 3, default 1.15, 1 = physical; capped at 0.175 in tunnels and dark scenes),

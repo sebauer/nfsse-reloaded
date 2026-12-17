@@ -161,8 +161,7 @@ const LIGHT_SCENE := {
 		# the painted horizon in the mist too (horizon_fog_amount); T and R inherit it
 		"horizon_fog": {"dist": 350.0, "max": 0.6, "fall": 15.0}},
 	"TR5": {"sun_rot": Vector3(-22, 0, 0), "sun": 1.531},  # the sun disc at x = 0 (mirrored: whole at heading 0), centre 21.9°; sun × sin 35° / sin 22° (the old 35° light's level-ground brightness)
-	"TR4": {"ambient": 0.6, "sun": 1.0, "haze": 0.0025, "haze_color": Color(0.11, 0.12, 0.15), "dark": true, "cockpit": 0.3, "road_gloss": 0.25,   # light guess, untuned; night city haze; road gloss: the owner found 0.5+ wet-looking
-		"clouds": 0.0},   # night: no cloud layer above the black sky (sky_clouds.gd; unlit clouds would only be grey patches)
+	"TR4": {"ambient": 0.6, "sun": 1.0, "haze": 0.0025, "haze_color": Color(0.11, 0.12, 0.15), "dark": true, "cockpit": 0.3, "road_gloss": 0.25},   # light guess, untuned; night city haze; road gloss: the owner found 0.5+ wet-looking
 	"TR7": {"dark": true, "cockpit": 0.65},
 	# T variants (docs/LIGHTING.md "Variants"): sun_rot from the brightest / warmest spot of the variant's horizon
 	# picture (heading = its x, elevation = its height above the skyline, clamped to 6 ... 20°), sun_color from that
@@ -189,8 +188,7 @@ const LIGHT_SCENE := {
 			{"from": 1300, "to": 1450, "haze": 0.0126, "fade": 40},
 		],
 		"zone_light": {"from": 430, "to": 610, "fade_in": 40, "fade_out": 20, "light": 0.85},   # the evening is dark already
-		"lighthouse": {"energy": 0.85, "spot_energy": 40.0, "flash": 4.0},   # clear in the evening (replaces CL3's)
-		"clouds": {"soft": 0.32, "opacity": 0.75, "scale": 0.28}},   # the cloud layer (sky_clouds.gd): softer, thinner, wider streaks
+		"lighthouse": {"energy": 0.85, "spot_energy": 40.0, "flash": 4.0}},   # clear in the evening (replaces CL3's)
 	"CY1/T": {"preset": "evening", "dark": true, "head": 0.5, "sun_rot": Vector3(-23, -153, 0), "sun": 1.400, "sun_color": Color(1.0, 0.99, 0.73)},
 	"CY2/T": {"preset": "evening", "dark": true, "head": 0.5, "sun_rot": Vector3(-28, -179, 0), "sun": 1.166, "haze_color": Color(0.42, 0.36, 0.34)},
 	"CY3/T": {"preset": "evening", "dark": true, "head": 0.5, "sun_rot": Vector3(-20, -3, 0)},

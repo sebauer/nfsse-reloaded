@@ -41,7 +41,6 @@ var shot_launch := -1       # --launch=<n>: start in N at full throttle (with --
 var shot_steer_ticks := -1  # --steerticks=<n>: with --seg and --steer, steer only up to physics tick n, then straight on
 var shot_steer_seq: Array = []   # --steerseq=<v>:<n>,<v>:<n>,...: with --seg, steering v held for n physics ticks each
                             # in turn, then straight on (overrides --steer; clips of a car leaving the road and coming back)
-var shot_tilt := 0.0         # --tiltcam=<deg>: the chase views' camera tilted up by deg (screenshots of the sky)
 var shot_handbrake := -1    # --handbrake=<n>: with --seg, hold the handbrake up to physics tick n
 var shot_clip := -1         # --clip=<n>: a scripted run as --shot (with --seg ...) that quits at drawn frame n, no picture
                             # unless --shot is given too (video: --write-movie <file>.avi --fixed-fps 60; docs/GRAPHICS.md)
@@ -124,7 +123,6 @@ var scene_light: SceneLight   # Reloaded: sun, ambient, bloom, haze per track an
 var sun: DirectionalLight3D  # = scene_light.sun
 var post: PostFx              # Reloaded: anti-aliasing, ambient occlusion, eye adaptation, colour grade (post_fx.gd)
 var track_mat := TrackMaterial.new()   # Reloaded: the track shader, emissive lights, far glow (track_material.gd)
-var sky_clouds := SkyClouds.new()      # Reloaded: clouds above the horizon picture (sky_clouds.gd, --noclouds)
 var modern_ocean := ModernOcean.new()  # Reloaded: the painted sea as water to the horizon (modern_ocean.gd, --nosea)
 var track_overlaps := TrackOverlaps.new()   # Reloaded: where far road parts overlap, only the camera's leg
 var track_lights: TrackLights  # Reloaded: lights at the lamps painted into the tunnels (track_lights.gd)
@@ -292,7 +290,6 @@ const BUMPER_CAM_GAP := 0.1
 ## Sky shader: heading -> u (repeating, optionally every second width mirrored), tan(elevation) -> row.
 ## Above the picture the colour of its first pixel, below it the colour of its last pixel, as in the game
 ## (EXE 0x4a94a, 0x4a9a2). A sky has no position, so there is no parallax.
-## Not in the game (Reloaded): an animated cloud layer in the fill above the picture (sky_clouds.gd SkyClouds.GLSL).
 ## Not in the game: the game draws the rows flat, so the picture's top edge is a straight line. Mapped onto
 ## constant elevations it becomes a curve, which shows as a hard arc near the top of a wide view where the
 ## first row differs from the fill colour. Reloaded fades the rows of the top HORIZON_TOP_FADE_DEG degrees
@@ -314,7 +311,7 @@ uniform float top_fade_rows = 0.0;
 uniform vec3 fog_color : source_color;
 uniform float fog_amount = 0.0;
 uniform float fog_fall = 15.0;
-""" + SkyClouds.GLSL + """
+
 void sky() {
 	// Reloaded frame = TRI (-x, y, z): game heading 0 looks along +z and grows towards TRI +x = Reloaded -x
 	float u = atan(-EYEDIR.x, EYEDIR.z) / TAU * widths_per_turn;
@@ -337,9 +334,6 @@ void sky() {
 		// Reloaded only: the top rows fade into the fill colour (HORIZON_TOP_FADE_DEG in main.gd)
 		COLOR = row < top_fade_rows ? mix(top_color, col, smoothstep(0.5, top_fade_rows, row)) : col;
 	}
-	// Reloaded only: the cloud layer above the picture (sky_clouds.gd), faded in across the picture's top edge
-	vec4 cl = sky_clouds(EYEDIR, horizon_row / rows_per_tan);
-	COLOR = mix(COLOR, cl.rgb, cl.a);
 	if (fog_amount > 0.0) {
 		float el = degrees(atan(EYEDIR.y, max(length(EYEDIR.xz), 1e-5)));
 		COLOR = mix(COLOR, fog_color, fog_amount * (1.0 - smoothstep(0.0, fog_fall, el)));
@@ -432,7 +426,6 @@ func _ready() -> void:
 		if a.begins_with("--handbrake="): shot_handbrake = int(a.substr(12))
 		if a.begins_with("--launch="): shot_launch = int(a.substr(9))
 		if a.begins_with("--pan="): pan_slider.value = float(a.substr(6))   # camera pan in degrees
-		if a.begins_with("--tiltcam="): shot_tilt = float(a.substr(10))      # chase camera tilted up (degrees)
 		if a == "--lookback": look_back_hold = true; look_back_t = 1.0       # look back as if B were held
 		if a.begins_with("--hudscale="): hud_scale_slider.value = float(a.substr(11))   # tachometer + map size
 		if a.begins_with("--car="):        # start with this car, e.g. -- --car=CZR1
@@ -721,7 +714,6 @@ func _build_world() -> void:
 	scene_light.sun_moved.connect(_turn_sun_shadows)
 	scene_light.coat_sun_changed.connect(func() -> void: if car_mesh != null: car_mesh.apply_sky())
 	scene_light.coat_sun_changed.connect(func() -> void: modern_ocean.set_sky(_sky_pic(), scene_light))   # the sea's sun
-	scene_light.coat_sun_changed.connect(_apply_clouds)    # the cloud layer's cover, colours and sun (sky_clouds.gd)
 	scene_light.build(e); sun = scene_light.sun     # light part of the environment, the sun and the coat's sun
 	post = PostFx.new(); post.name = "post_fx"; add_child(post); post.scene_light = scene_light
 	post.build(e); post.add_viewport(get_viewport())    # MSAA / SMAA of the main view (the mirror: _build_cockpit)
@@ -963,7 +955,6 @@ func _load_track(i: int) -> void:
 	if not has_horizon:      # test ground, or a track without a horizon picture: the procedural sky
 		env.sky = sky_flat
 		CarMesh.sky_top = Color(0.30, 0.45, 0.80); CarMesh.sky_horizon = Color(0.70, 0.75, 0.80); CarMesh.sky_material = null
-		sky_clouds.set_picture(null, Color.BLACK, 0.0)
 	scene_light.coat_sun_changed.emit()    # the coat's sky colours (CarMesh.sky_top / sky_horizon) on every car
 	race_end.reset(car)
 	car.set_track(road)
@@ -1201,17 +1192,9 @@ func _set_horizon(base: String, std_base: String = "") -> bool:
 	scene_light.haze_auto_color = SceneLight.horizon_haze_color(img, row)
 	CarMesh.sky_top = Color(top.r, top.g, top.b); CarMesh.sky_horizon = scene_light.haze_auto_color   # the coat's sky
 	CarMesh.sky_material = m
-	sky_clouds.set_picture(img, top, row)     # the cloud layer's cover and colours from the picture's upper rows
 	horizon_fov = -1.0; _set_horizon_scale(HORIZON_GAME_FOV_DEG)
 	env.sky = sky_horizon
 	return true
-
-## The cloud layer (SkyClouds) for the scene's LIGHT_SCENE entry and sun: after a track load, a sun change and on
-## the panel's cloud controls.
-func _apply_clouds() -> void:
-	sky_clouds.apply(SceneLight.light_scene(scene_light.track_name, scene_light.variant), sun)
-	if clouds_label != null:
-		clouds_label.text = "Cloud cover × %.2f (%.0f %%)" % [sky_clouds.cover_k, sky_clouds.cover_now * 100.0]
 
 ## The horizon picture's sky material while it is the environment's sky, else null (ModernOcean.set_sky).
 func _sky_pic() -> ShaderMaterial:
@@ -1569,27 +1552,6 @@ func _build_ui() -> void:
 		modern_ocean.enabled = on
 		run_load(_track_job.bind(track_select.selected)))
 	sec_scene.add_child(sea)
-	# Reloaded: animated clouds above the horizon picture (SkyClouds); --noclouds, --cloudcover=<k>, --clouddrift=<k>
-	var cl := CheckBox.new(); cl.text = "Clouds (above the horizon picture)"; cl.focus_mode = Control.FOCUS_NONE
-	cl.button_pressed = sky_clouds.enabled
-	cl.tooltip_text = "An animated cloud layer above the painted horizon, coloured and\ncovered after the picture's own clouds."
-	cl.toggled.connect(func(on: bool) -> void: sky_clouds.enabled = on; _apply_clouds())
-	sec_scene.add_child(cl)
-	clouds_label = Label.new(); clouds_label.add_theme_font_size_override("font_size", 13)
-	sec_scene.add_child(clouds_label)
-	var cc := HSlider.new(); cc.min_value = 0.0; cc.max_value = SkyClouds.COVER_K_MAX; cc.step = 0.05
-	cc.focus_mode = Control.FOCUS_NONE; cc.value = sky_clouds.cover_k
-	cc.value_changed.connect(func(v: float) -> void: sky_clouds.cover_k = v; _apply_clouds())
-	sec_scene.add_child(cc)
-	var drift_label := Label.new(); drift_label.add_theme_font_size_override("font_size", 13)
-	drift_label.text = "Cloud drift × %.1f" % sky_clouds.drift_k
-	sec_scene.add_child(drift_label)
-	var cd := HSlider.new(); cd.min_value = 0.0; cd.max_value = SkyClouds.DRIFT_K_MAX; cd.step = 0.1
-	cd.focus_mode = Control.FOCUS_NONE; cd.value = sky_clouds.drift_k
-	cd.value_changed.connect(func(v: float) -> void:
-		sky_clouds.drift_k = v; drift_label.text = "Cloud drift × %.1f" % v)
-	sec_scene.add_child(cd)
-	_apply_clouds()
 
 	var mode := CheckBox.new(); mode.text = "Rally mode (cheat, flag [0x4dd2c])"
 	mode.focus_mode = Control.FOCUS_NONE
@@ -2171,7 +2133,6 @@ var cam_select: OptionButton
 var cam_pan := 0.0           # Reloaded: chase views orbit the car by this angle (radians; positive = counter-clockwise
 							 # seen from above, the camera swings out to the car's right)
 var pan_slider: HSlider
-var clouds_label: Label       # "Cloud cover" (_apply_clouds)
 var rumble := Rumble.new()    # gamepad rumble (rumble.gd)
 var rumble_prop_hits := 0     # CarModel.prop_hits at the last frame (a rise = a new roadside object hit)
 var rumble_landed := false    # _rumble_tick: a landing in a tick since the last frame ...
@@ -2402,7 +2363,6 @@ func _process(dt: float) -> void:
 	if Input.is_action_just_pressed("pause"): set_paused(not paused)
 	if shot_pause >= 0 and shot_frames == shot_pause: set_paused(true)   # --pauseat
 	var fdt := 0.0 if paused else dt          # the frame time of what freezes with the pause
-	sky_clouds.step(fdt)                      # the clouds' drift (sky_clouds.gd)
 	if not paused:
 		_simulate(dt)
 		for o: Opponent in opponents: o.place(dt)    # ticked in _simulate (lockstep); without a road nothing
@@ -2652,7 +2612,6 @@ func _update_camera(dt: float, rh: float) -> void:
 	cam_seg = w[0]
 	cam.position = w[1]
 	cam.basis = pose.basis
-	if shot_tilt != 0.0: cam.basis = cam.basis * Basis(Vector3.RIGHT, deg_to_rad(shot_tilt))   # --tiltcam (screenshots)
 	if mode != CrashCamera.ROAD and mode != CrashCamera.SEAT and mode != CrashCamera.SEAT_CENTRE: _crash_cam_sync()
 
 ## Chase camera (modes 2, 3) before the wall clamp, as a pure function of its inputs (main.gd and
