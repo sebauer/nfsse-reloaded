@@ -20,6 +20,11 @@
 ## its own noise texture, the painted horizon as the sky, the sun's glitter capped like the car's sun highlights
 ## (CarMesh.SUN_SPEC_GLSL) and the haze computed in the shader, towards the sky picture's colour.
 ##
+## Lakes (the table's "kind": "lake", AL2 / AL22): the lake strips become water the same way, but there is no plane
+## and no mask (the lake is enclosed; beyond the strip's outer edge the painted horizon shows its far shore). The
+## lake strips lie level at the water's height, painted bank included; their few sloped faces (closing edges at a
+## strip's start) stay the game's picture (variant LAKE: a face that is not level is land).
+##
 ## main.gd keeps one instance (`modern_ocean`): apply() after TrackMaterial.apply_to, set_sky() after _set_horizon,
 ## whenever the sun moves (SceneLight.coat_sun_changed) or the horizon's scale changes, set_fog() every frame.
 class_name ModernOcean
@@ -44,17 +49,27 @@ const GLITTER := 0.5
 ## begin (v 0 = the strip's outer edge), optional "deep" / "shallow" (sRGB) for a track or variant whose painted
 ## sea has other colours, optional "reflect" (× the sky's mirror picture, default 1: under CL3's golden sky the full
 ## reflection covered the painted blue sea). A track without an entry keeps its painted sea. (On modern-assets
-## this was modern/<T>.json "ocean"; one table here keeps the sea in one file.)
+## this was modern/<T>.json "ocean"; one table here keeps the sea in one file.) "kind": "lake" = water on the strips
+## only (see the header), optional "wave" / "foam" / "glitter" for calmer water (defaults WAVE, FOAM, GLITTER).
+
+# the mountain lake of AL2 / AL22 (and their variants), see SEA
+const LAKE_AL2 := {"kind": "lake", "material": ["background/7/C000", "background/8/C000"], "shore": [0.52, 0.62],
+	"deep": Color(0.02, 0.08, 0.10), "shallow": Color(0.05, 0.16, 0.15), "wave": 0.22, "foam": 0.0, "reflect": 0.8}
+const LAKE_AL2_T := {"deep": Color(0.03, 0.05, 0.06), "shallow": Color(0.07, 0.10, 0.09)}
 const SEA := {
 	"CL1": {"material": ["background/8/C000"], "shore": [0.47, 0.6]},
 	"CL1/T": {"deep": Color(0.16, 0.08, 0.09), "shallow": Color(0.45, 0.25, 0.24)},
 	"CL3": {"material": ["background/8/C000", "background/7/C000"], "shore": [0.40, 0.52], "reflect": 0.35,
 		"deep": Color(0.04, 0.14, 0.40), "shallow": Color(0.10, 0.36, 0.62)},
 	"CL3/T": {"deep": Color(0.17, 0.11, 0.05), "shallow": Color(0.42, 0.30, 0.12), "reflect": 1.0},
+	# the mountain lake: strip 0 (left) at nodes 640-1112 (7/C000) and strip 9 (right) around the bridge 712-871
+	# (8/C000), level at y -30; the painted water ends at v 0.52, the dark bank line and the green bank follow
+	"AL2": LAKE_AL2, "AL22": LAKE_AL2,
+	"AL2/T": LAKE_AL2_T, "AL22/T": LAKE_AL2_T,
 }
 
 ## Placeholders: 1 = #defines (MASK: the plane, cut by the mask; SHORE: the track's strip, shore from the game's
-## texture by its v), 2 = CarMesh.SUN_SPEC_GLSL. The mirror picture of the sky is Godot's own (SPECULAR, low
+## texture by its v; LAKE: a lake strip, faces that are not level stay land), 2 = CarMesh.SUN_SPEC_GLSL. The mirror picture of the sky is Godot's own (SPECULAR, low
 ## ROUGHNESS: Fresnel by the engine); the sun's glitter is emission (SUN_SPEC_GLSL, GLITTER); the far fade writes
 ## the sky picture's colour as emission instead; the haze (FOG) has the environment's exponential fog density and
 ## goes towards the same sky colour.
@@ -134,6 +149,10 @@ void fragment() {
 		vec4 g = texture(albedo_tex, UV);
 		float edge = UV.y + (texture(noise_tex, p / 9.0).r - 0.5) * 0.08 + 0.012 * sin(TIME * 0.7 + p.x * 0.05 + p.y * 0.07);
 		float land = smoothstep(shore.x, shore.y, edge);
+#ifdef LAKE
+		// a face that is not level (a strip's closing edge running up the bank) keeps the game's picture
+		land = max(land, step(0.002, 1.0 - abs(normalize(cross(dFdx(world_p), dFdy(world_p))).y)));
+#endif
 		col = mix(deep, shallow, smoothstep(shore.x - 0.4, shore.x, edge));
 		float fringe = smoothstep(shore.x - 0.09, shore.x + 0.02, edge) * (1.0 - smoothstep(shore.x + 0.02, shore.y, edge));
 		fringe *= 0.55 + 0.45 * texture(noise_tex, p / 2.1 + TIME * vec2(0.02, 0.013)).r;
@@ -197,11 +216,12 @@ func apply(model: Node3D, track: String, variant: String, parent: Node3D) -> voi
 		if m != null and m.resource_name in want: strips.append(mi)
 	if strips.is_empty(): return
 	var sh: Array = e.get("shore", [0.47, 0.6])
+	var lake: bool = e.get("kind", "sea") == "lake"
 	for mi in strips:
 		var tm := mi.mesh.surface_get_material(0) as ShaderMaterial
 		if tm == null: continue
 		if not tm.has_meta("modern_water"):
-			var wm := _material(e, "#define SHORE\n")
+			var wm := _material(e, "#define SHORE\n" + ("#define LAKE\n" if lake else ""))
 			wm.resource_name = tm.resource_name
 			wm.set_shader_parameter("albedo_tex", tm.get_shader_parameter("albedo_tex"))
 			wm.set_shader_parameter("shore", Vector2(sh[0], sh[1]))
@@ -209,6 +229,9 @@ func apply(model: Node3D, track: String, variant: String, parent: Node3D) -> voi
 		var strip_mat: ShaderMaterial = tm.get_meta("modern_water")
 		mi.mesh.surface_set_material(0, strip_mat)
 		if not strip_mat in mats: mats.append(strip_mat)
+	if lake:
+		active = true
+		return
 	if not _masks.has(track):
 		# one mask per side of the road: the strips grouped by their strip number (terrain_chunk_<chunk>_<strip>_...)
 		var sides := {}
@@ -243,8 +266,9 @@ func _material(e: Dictionary, defs: String) -> ShaderMaterial:
 	var m := ShaderMaterial.new(); m.shader = s
 	m.set_shader_parameter("noise_tex", noise())
 	m.set_shader_parameter("deep", e.get("deep", DEEP)); m.set_shader_parameter("shallow", e.get("shallow", SHALLOW))
-	m.set_shader_parameter("wave", WAVE); m.set_shader_parameter("rough", ROUGH); m.set_shader_parameter("foam", FOAM)
-	m.set_shader_parameter("fade", FADE); m.set_shader_parameter("glitter", GLITTER)
+	m.set_shader_parameter("wave", float(e.get("wave", WAVE))); m.set_shader_parameter("rough", ROUGH)
+	m.set_shader_parameter("foam", float(e.get("foam", FOAM)))
+	m.set_shader_parameter("fade", FADE); m.set_shader_parameter("glitter", float(e.get("glitter", GLITTER)))
 	m.set_shader_parameter("reflect", float(e.get("reflect", 1.0)))
 	m.set_shader_parameter("sun_spec", Vector4(CarMesh.COAT_SUN_ENERGY_MAX, CarMesh.COAT_SUN_KNEE.x, CarMesh.COAT_SUN_KNEE.y, 1.0))
 	m.set_shader_parameter("sun_min_a", CarMesh.SUN_SPEC_MIN_ALPHA)

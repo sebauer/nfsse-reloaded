@@ -1880,12 +1880,13 @@ shadow; `--perf` prints the probe's render time; `--png=<file>` a screenshot.
 
 ### 2.9 Sea (modern_ocean.gd, 2026-12-16)
 
-The painted sea of CL1 / CL3 as water to the horizon; what and why: GRAPHICS.md "Sea".
+The painted sea of CL1 / CL3 as water to the horizon, the mountain lake of AL2 / AL22 as water on its strips; what
+and why: GRAPHICS.md "Sea".
 
 | Knob | Where | Default | Range | Effect | Interactions | Change | Check |
 |---|---|---|---|---|---|---|---|
 | "Sea" | `ModernOcean.enabled`, main.gd panel "Scenery & rendering" | on | on / off | the sea strip as water and the plane to the horizon; off = the game's painted strip | reloads the track | panel, `--nosea` / `--sea` | headless start, screenshot pair |
-| Sea table | `SEA` {"<T>": `material` [glb names], `shore` [v0, v1], `deep`, `shallow`, `reflect`; "<T>/<V>" laid over it} | CL1 8/C000 0.47 ... 0.6; CL3 8/C000 + 7/C000 0.40 ... 0.52, bluer colours, reflect 0.35; CL1 T / CL3 T own colours (CL3 T reflect 1) | v 0 ... 1 | which strip becomes water, where its painted rocks begin | a track without an entry keeps its painted sea | table | `verify/variants.gd -- --track=CL1` / CL3, screenshot |
+| Sea table | `SEA` {"<T>": `kind` ("lake": strips only, no plane), `material` [glb names], `shore` [v0, v1], `deep`, `shallow`, `reflect`, `wave`, `foam`, `glitter`; "<T>/<V>" laid over it} | CL1 8/C000 0.47 ... 0.6; CL3 8/C000 + 7/C000 0.40 ... 0.52, bluer colours, reflect 0.35; CL1 T / CL3 T own colours (CL3 T reflect 1); AL2 / AL22 lake (`LAKE_AL2`, `LAKE_AL2_T`): 7/C000 + 8/C000 0.52 ... 0.62, deep (0.02, 0.08, 0.10), shallow (0.05, 0.16, 0.15), wave 0.22, foam 0, reflect 0.8; T deep (0.03, 0.05, 0.06), shallow (0.07, 0.10, 0.09) | v 0 ... 1 | which strip becomes water, where its painted rocks begin; `wave` / `foam` / `glitter` override `WAVE` / `FOAM` / `GLITTER` | a track without an entry keeps its painted sea; a lake's faces that are not level stay land | table | `verify/variants.gd -- --track=CL1` / CL3 / AL2, screenshot |
 | Water colours | `DEEP`, `SHALLOW` (sRGB) | (0.03, 0.15, 0.24), (0.10, 0.40, 0.42) | colour | looking down; the shallows towards the shore | the Fresnel reflection of the sky dominates at flat angles | constant / table | screenshot |
 | Waves | `WAVE`, `ROUGH` | 0.5, 0.07 | ≥ 0; 0 ... 1 | wave steepness near the camera (flatter with distance); surface roughness (×3 from 200 to 1500 m) | roughness also widens the glitter; at most 0.97 (the road reflections' tag 0.99) | constant | screenshot |
 | Foam | `FOAM` | 0.7 | 0 ... 1 | the fringe along the rocks | - | constant | screenshot |

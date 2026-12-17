@@ -1060,8 +1060,10 @@ static reading, not checked by emulation or in the game.
   strip becomes water (waves, sky reflection, foam), a masked level plane continues it to the horizon. To check in
   the game: CL1 / CL3 and their T variants (water colours of T, the glitter at a low sun, the far fade into the
   horizon picture, the sea mist), CL3's lighthouse bay, the mirror. Open:
-  - [ ] AL2 / AL22: the mountain lake is painted the same way (7/C000, 8/C000); needs its own `shore`, colours (dark
-    lake) and a check that the mask fits a lake (the flood fill assumes an open coast).
+  - [x] DONE 2026-12-16 AL2 / AL22: the mountain lake (7/C000, 8/C000) as water, `"kind": "lake"` (level strips at
+    y -30, water on the strips only, no plane / mask; calmer, darker, no foam; T darker). To check in the game: the
+    lake from the road (640-1100) and from the bridge, the colour against the painted lake in the horizon picture
+    (day, T evening, R), the shore line (v 0.52 ... 0.62) up close, the glitter at a low sun, the mirror.
   - [ ] CL2 has no sea strip (the sea only in the horizon picture): a plane would need its own coast line.
   - [ ] No breaking waves, no depth, no mirrored scenery (only the sky picture) in the water.
 

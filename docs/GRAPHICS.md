@@ -714,9 +714,22 @@ HDRI sky) and was taken over on its own, same file and class, so a merge meets i
   covered the blue). Variants: T has other water colours (`deep` / `shallow` per "<T>/<V>" entry: CL1 T rose, CL3 T
   amber with the full reflection, taken from the painted sunset sea); R keeps the day's.
 - CL2 has no sea strip (its coast strips 6/B000, 6/C000 are cliff and sand; the sea is only in the horizon picture),
-  so it keeps its painted look. Other tracks with painted water (a scan of every terrain texture for water blue),
-  not done: AL2 / AL22, the mountain lake (7/C000, 8/C000: dark blue water over a green bank; under the lake mist),
-  see TODO.md. TR2's and TR7's blue textures are roofs and glass fronts.
+  so it keeps its painted look. TR2's and TR7's blue textures are roofs and glass fronts (a scan of every terrain
+  texture for water blue).
+- Lake (AL2 / AL22 and their T / R variants, 2026-12-16; table entry `"kind": "lake"`): the mountain lake lies in
+  strip 0 (left) from chunk 160 to 278 (nodes 640-1112, 7/C000) and in strip 9 (right) at chunks 178-217 (nodes
+  712-871, around the bridge 724-811, 8/C000). Both textures show the same picture: blue water (v 0, the outer edge)
+  to about v 0.52, a dark bank line, the green bank to v 1. The strips lie level at y -30, painted bank included (the
+  next strip, 7/B000, rises from there), so the water stays on these strips at their own height: no plane and no mask
+  (the lake is enclosed; beyond the strip's outer edge the horizon picture shows the far shore and its painted lake).
+  The few faces that are not level (closing edges at a strip's start, chunk 160 and 178, up to y 68) keep the game's
+  picture (variant `LAKE`: a face whose normal is not vertical counts as land). Values: `shore` 0.52 ... 0.62, dark
+  green-blue `deep` (0.02, 0.08, 0.10) / `shallow` (0.05, 0.16, 0.15), calmer waves (`wave` 0.22 instead of 0.5), no
+  foam, `reflect` 0.8; T darker (0.03, 0.05, 0.06) / (0.07, 0.10, 0.09); R keeps the day's. Glitter as for the sea.
+  Under the lake mist (fog zone 590-1100) the water's haze goes towards the horizon picture's colour as for the sea.
+  Seen from the road the narrow strip is mostly at a flat angle, so it shows the sky picture mirrored and meets the
+  painted lake in the horizon picture without the saturated blue band of the game's texture. The bridge's terrain
+  overlaps (`AL2_overlaps.json`, two lake meshes at chunks 255 / 263) are unchanged (`verify/terrain_textured.gd`).
 - Cost (1600 × 900, RX 9070 XT): CL1 node 180 looking at the sea, `--print-fps`: 2.49 ms (on) against 2.47 ms
   (off); CL1 field start `--fxbench=145,265`: render GPU time the same within the noise (1.66 / 1.67 / 1.89 against
   1.68 / 1.67 / 1.89 ms mean).
