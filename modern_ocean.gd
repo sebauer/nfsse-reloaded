@@ -38,6 +38,8 @@ extends RefCounted
 const REACH := 3200.0           # m the plane and its mask reach beyond the track's sea strip (camera far plane: 3000)
 const MASK_TEXEL := 20.0        # m per mask texel (the strip is some 56 m wide: the cut stays inside it)
 const LAKE_SEE := 3.0           # m: an outer edge higher than its road + this hides what lies beyond it (no land seed)
+const LAKE_DIP := 2.0           # m: an outer edge this far under the water near the lake is its shore, not land ...
+const LAKE_NEAR := 60           # ... within this many chunks of the lake's section
 const LAKE_SHARE := 1.6         # the lake fades out between the halfway line to another world edge and this ratio
 const LAKE_RANGE := 2600.0      # m: a lake's water reaches at most this far from its strips ...
 const LAKE_EDGE := 500.0        # m ... and fades into the horizon picture over this at the mask's edges
@@ -522,7 +524,10 @@ static func _build_lake_mask(strips: Array[MeshInstance3D], model: Node3D) -> Ar
 				var q := (Vector2(p.x, p.z) - rect.position) / MASK_TEXEL
 				var x := int(q.x); var y := int(q.y)
 				if x < 0 or y < 0 or x >= w or y >= h: continue
-				if gap or lake_strip: w_idx.append(y * w + x); w_pos.append(q)
+				# an outer edge that dips under the water (AL2: the valley left of the road at nodes 428-560, down to
+				# y -59) near the lake's section is shore: the lake fills the valley up to the water line
+				var dip := not gap and not lake_strip and p.y < level - LAKE_DIP and c >= first - LAKE_NEAR and c <= last + LAKE_NEAR
+				if gap or lake_strip or dip: w_idx.append(y * w + x); w_pos.append(q)
 				else:
 					l_idx.append(y * w + x); l_pos.append(q)
 	var dw := _seed_dist(w_idx, w_pos, w, h); var dl := _seed_dist(l_idx, l_pos, w, h)

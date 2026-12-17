@@ -744,7 +744,13 @@ HDRI sky) and was taken over on its own, same file and class, so a merge meets i
     so there is no cut line in the open. Road, bank and verges seed nothing: the plane lies under them, hidden (no
     terrain of the lake section is below y -30.04). First version of the same day (a plain halfway split between
     lake strips and all other outermost strips): the water ended at a straight line in the open, e.g. right of the
-    road at node 859 (the split towards the hillside after the bend). Leak checks: nodes 400, 520, 600, 900 and 1000
+    road at node 859 (the split towards the hillside after the bend). Since 2026-12-17 also water seeds: outer edges
+    of outermost strips within 60 chunks of the lake's section (`LAKE_NEAR`) that dip more than 2 m under the water
+    (`LAKE_DIP`): the valley left of the road at nodes 428-560 (strip 0, chunks 107-134, down to y -59) is the
+    lake's shore there; from the hill at node 424 the game showed the horizon picture's painted lake band below
+    the road (no terrain texture of AL2 other than 7/C000 and 8/C000 is painted water: scan of all of them), now
+    the plane fills the valley up to the water line and runs on to the painted far side. The start (chunks 0-4) and
+    the finish (565-577), also low, lie outside `LAKE_NEAR`. Leak checks: nodes 400, 520, 600, 900 and 1000
     looking north, 1150 (the lake seen from afar, correct), 1180, 1300: no water where the picture belongs. The mask
     costs some 0.4 s at the track's load (once per track and run).
   - Reflection and far colour (`LAKE_FAR`, 2026-12-17): the lake does not use Godot's sky reflection (that

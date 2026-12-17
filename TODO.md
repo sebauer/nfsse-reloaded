@@ -1073,7 +1073,9 @@ static reading, not checked by emulation or in the game.
     now counts only low world edges (from which the void beyond could be seen) as land and fades into the horizon
     picture at its edges. Fourth step (his test of a7ede49): the lake has its own hazed, wave-broken Fresnel reflection
     (no crisp mirror of the far shore, more body colour), and the bank stays matte (texture sampled as TrackMaterial,
-    shore range 0.51 ... 0.55): to check at 687, 808, 844.
+    shore range 0.51 ... 0.55): to check at 687, 808, 844. Fifth step: the valley left of the road at 428-560
+    (outer edges down to y -59) is part of the lake (from the hill at 424 the painted lake band showed): to check
+    at 424 / 460 and that start and finish stay dry.
   - [ ] CL2 has no sea strip (the sea only in the horizon picture): a plane would need its own coast line.
   - [ ] No breaking waves, no depth, no mirrored 3D scenery in the water (only the sky picture; the lake's far water
     shows the horizon picture mirrored).
