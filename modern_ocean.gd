@@ -14,12 +14,18 @@
 ## strip itself draws the same water at the same height: no edge and nothing to fight over, both give the same
 ## colour for a point (the shader works in world space).
 ##
+## With the distant landscape (modern_horizon.gd) the camera sees 20 km and more: extend() then adds a second plane
+## around the first, out to the landscape's reach, cut by a coarse mask of the same coast (FAR_TEXEL m per texel).
+## That mask and the coast line (the strip's centre line and its straight continuations) are also what the
+## landscape goes by: land only where the mask has none.
+##
 ## main.gd keeps one instance (`modern_ocean`): apply() after ModernMaterial.apply_to, set_sky() after apply_sky.
 class_name ModernOcean
 extends RefCounted
 
 const REACH := 3200.0           # m the plane and its mask reach beyond the track's sea strip (camera far plane: 3000)
 const MASK_TEXEL := 20.0        # m per mask texel (the strip is some 56 m wide: the cut stays inside it)
+const FAR_TEXEL := 128.0        # m per texel of the far plane's mask (extend(); its coast lies under the landscape's beach)
 const FADE := Vector2(1100.0, 2700.0)   # m: over this distance the water turns into the horizon's sky colour
 const DEEP := Color(0.03, 0.15, 0.24)   # water colour looking down (sRGB)
 const SHALLOW := Color(0.10, 0.40, 0.42)   # ... near the shore
@@ -72,6 +78,7 @@ void fragment() {
 	vec3 col = deep;
 	float spec = 0.5;
 	float r = mix(rough, rough * 3.0, smoothstep(200.0, 1500.0, dist));
+	float dry = 0.0;                                      // the strip's shore picture (sand, rocks, a cliff's face)
 #ifdef SHORE
 	{
 		vec4 g = texture(albedo_tex, UV);
@@ -84,10 +91,12 @@ void fragment() {
 		col = mix(col, g.rgb, land);
 		spec *= (1.0 - land) * (1.0 - fringe * foam); r = mix(r, 1.0, max(land, fringe * foam));
 		n = normalize(mix(n, vec3(0.0, 1.0, 0.0), land));
+		dry = land;
 	}
 #endif
-	// towards the horizon: the sky's colour there (the sky shader's own mapping, just above the horizon)
-	float far = smoothstep(fade.x, fade.y, dist);
+	// towards the horizon: the sky's colour there (the sky shader's own mapping, just above the horizon); only the
+	// water: the strip's land stays land (a cliff's face seen from across the bay, with the distant landscape)
+	float far = smoothstep(fade.x, fade.y, dist) * (1.0 - dry);
 	vec3 hz = horizon_col;
 	if (has_sky) {
 		vec3 d = normalize(vec3(-to_cam.x, 0.012 * length(to_cam.xz), -to_cam.z));
@@ -103,19 +112,23 @@ void fragment() {
 }
 """
 
-static var _masks := {}          # track -> [ImageTexture, Rect2 (world x, z), sea level]
+static var _masks := {}          # track (far plane: "<track>/far/<reach>") -> _build_mask's result
 var active := false
+var strips: Array[MeshInstance3D] = []   # the current track's sea strips
+var level := 0.0                # the sea's height (m)
+var coast := PackedVector2Array()   # the coast line (world x, z): the strips' centre line, node by node
+var far_plane: MeshInstance3D   # extend()
+var rect := Rect2()             # world x, z the plane (and its fine mask) covers
 var mats: Array[ShaderMaterial] = []   # the plane's and the strip's water materials of the current track
 var plane: MeshInstance3D
 
 ## Puts the water on the strip named by modern/<track>.json "ocean" ({"material": glb material name, "shore": [v0,
 ## v1]}) and adds the plane under `parent`. Nothing while the look is off or the track has no entry.
 func apply(modern: ModernMaterial, model: Node3D, track: String, parent: Node3D) -> void:
-	mats.clear(); plane = null; active = false
+	mats.clear(); plane = null; active = false; far_plane = null; strips = []; coast = PackedVector2Array()
 	var e: Dictionary = ModernMaterial.load_table(track).get("ocean", {}) if modern.enabled else {}
 	if e.is_empty(): return
 	var want := str(e.get("material", ""))
-	var strips: Array[MeshInstance3D] = []
 	var stack: Array[Node] = [model]
 	while not stack.is_empty():
 		var n: Node = stack.pop_back()
@@ -142,7 +155,7 @@ func apply(modern: ModernMaterial, model: Node3D, track: String, parent: Node3D)
 	if not _masks.has(track): _masks[track] = _build_mask(strips, model)
 	var mk: Array = _masks[track]
 	if mk.is_empty(): return
-	var rect: Rect2 = mk[1]; var level: float = mk[2]
+	rect = mk[1]; level = mk[2]; coast = mk[6]
 	var pm := _material(modern, "#define MASK\n")
 	pm.set_shader_parameter("mask_tex", mk[0])
 	pm.set_shader_parameter("mask_rect", Vector4(rect.position.x, rect.position.y, 1.0 / rect.size.x, 1.0 / rect.size.y))
@@ -166,6 +179,32 @@ func _material(modern: ModernMaterial, defs: String) -> ShaderMaterial:
 	m.set_shader_parameter("fade", FADE)
 	return m
 
+## The far sea for the distant landscape: a second plane from the first one's edge out to `reach` m beyond the
+## track's sea strip, cut by a mask of FAR_TEXEL m per texel. Returns that mask for the landscape:
+## {"grid": bytes (255 = sea), "w", "h", "rect": Rect2 (world x, z)}, {} without a sea.
+func extend(modern: ModernMaterial, track: String, parent: Node3D, reach: float) -> Dictionary:
+	if not active or plane == null or strips.is_empty(): return {}
+	var key := "%s/far/%d" % [track, int(reach)]
+	if not _masks.has(key): _masks[key] = _build_mask(strips, null, reach, FAR_TEXEL)
+	var mk: Array = _masks[key]
+	if mk.is_empty(): return {}
+	var far: Rect2 = mk[1]; var near := rect
+	var pm := _material(modern, "#define MASK\n")
+	pm.set_shader_parameter("mask_tex", mk[0])
+	pm.set_shader_parameter("mask_rect", Vector4(far.position.x, far.position.y, 1.0 / far.size.x, 1.0 / far.size.y))
+	mats.append(pm)
+	# a frame of four quads around the near plane
+	var st := SurfaceTool.new(); st.begin(Mesh.PRIMITIVE_TRIANGLES)
+	var a := far.position; var b := far.end; var c := near.position; var d := near.end
+	for q: Rect2 in [Rect2(a.x, a.y, b.x - a.x, c.y - a.y), Rect2(a.x, d.y, b.x - a.x, b.y - d.y),
+			Rect2(a.x, c.y, c.x - a.x, d.y - c.y), Rect2(d.x, c.y, b.x - d.x, d.y - c.y)]:
+		for k: Vector2 in [q.position, Vector2(q.end.x, q.position.y), q.end, q.position, q.end, Vector2(q.position.x, q.end.y)]:
+			st.set_normal(Vector3.UP); st.add_vertex(Vector3(k.x, level, k.y))
+	far_plane = MeshInstance3D.new(); far_plane.name = "modern_ocean"; far_plane.mesh = st.commit(); far_plane.material_override = pm
+	far_plane.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+	parent.add_child(far_plane)
+	return {"grid": mk[3], "w": mk[4], "h": mk[5], "rect": far}
+
 ## The sky's picture and turn for the far fade (after ModernMaterial.apply_sky and whenever the sun moves); without
 ## the HDRI sky the scene's haze colour.
 func set_sky(modern: ModernMaterial, sl: SceneLight) -> void:
@@ -177,10 +216,14 @@ func set_sky(modern: ModernMaterial, sl: SceneLight) -> void:
 		if sm == null: continue
 		for p in ["pano", "yaw", "exposure", "knee"]: m.set_shader_parameter(p, sm.get_shader_parameter(p))
 
-## The sea mask of a track from its sea strips (see the header): [texture, world rect, sea level], [] on failure.
-static func _build_mask(strips: Array[MeshInstance3D], _model: Node3D) -> Array:
-	# the strip's centre line in track order: per mesh the outer (v 0) and inner (v 1) edge, paired along u
+## The sea mask of a track from its sea strips (see the header), reaching `reach` m beyond them at `texel` m per
+## texel: [texture, world rect, sea level, the grid's bytes (255 = sea), its width, height, the coast line], [] on
+## failure.
+static func _build_mask(strips: Array[MeshInstance3D], _model: Node3D, reach := REACH, texel := MASK_TEXEL) -> Array:
+	# the strip's centre line in track order: per mesh the outer (v 0) and inner (v 1) edge, paired along u (the
+	# glb's rows run against the track within a chunk, u 0 = the next chunk's first node: track_glb.py)
 	var rows := []
+	var seen := {}
 	for mi in strips:
 		var arr := mi.mesh.surface_get_arrays(0)
 		var v: PackedVector3Array = arr[Mesh.ARRAY_VERTEX]; var uv: PackedVector2Array = arr[Mesh.ARRAY_TEX_UV]
@@ -192,8 +235,11 @@ static func _build_mask(strips: Array[MeshInstance3D], _model: Node3D) -> Array:
 			else: inner[key] = g * v[i]
 		var chunk := int(str(mi.name).get_slice("_", 2))
 		var us := outer.keys(); us.sort()
+		var last: float = us[us.size() - 1] if not us.is_empty() else 0.0
 		for u: float in us:
-			if inner.has(u): rows.append([chunk * 10.0 + u, outer[u], inner[u]])
+			var node := chunk * 4 + roundi((last - u) * 2.0)
+			if inner.has(u) and not seen.has(node):
+				seen[node] = true; rows.append([node, outer[u], inner[u]])
 	if rows.size() < 4: return []
 	rows.sort_custom(func(a: Array, b: Array) -> bool: return a[0] < b[0])
 	var line := PackedVector2Array(); var level := -INF
@@ -203,14 +249,14 @@ static func _build_mask(strips: Array[MeshInstance3D], _model: Node3D) -> Array:
 		var mid := (o + n) * 0.5
 		line.append(Vector2(mid.x, mid.z)); level = maxf(level, o.y)
 		lo = lo.min(Vector2(o.x, o.z)); hi = hi.max(Vector2(o.x, o.z))
-	var rect := Rect2(lo - Vector2.ONE * REACH, hi - lo + Vector2.ONE * REACH * 2.0)
-	var w := int(ceil(rect.size.x / MASK_TEXEL)); var h := int(ceil(rect.size.y / MASK_TEXEL))
-	rect.size = Vector2(w, h) * MASK_TEXEL
+	var rect := Rect2(lo - Vector2.ONE * reach, hi - lo + Vector2.ONE * reach * 2.0)
+	var w := int(ceil(rect.size.x / texel)); var h := int(ceil(rect.size.y / texel))
+	rect.size = Vector2(w, h) * texel
 	var grid := PackedByteArray(); grid.resize(w * h)        # 0 = unknown / land, 1 = barrier, 2 = sea
 	var mark := func(a: Vector2, b: Vector2) -> void:
-		var steps := int(a.distance_to(b) / (MASK_TEXEL * 0.4)) + 1
+		var steps := int(a.distance_to(b) / (texel * 0.4)) + 1
 		for k in steps + 1:
-			var q := (a.lerp(b, float(k) / steps) - rect.position) / MASK_TEXEL
+			var q := (a.lerp(b, float(k) / steps) - rect.position) / texel
 			var x := int(q.x); var y := int(q.y)
 			if x >= 0 and y >= 0 and x < w and y < h: grid[y * w + x] = 1
 	for i in line.size() - 1: mark.call(line[i], line[i + 1])
@@ -222,7 +268,7 @@ static func _build_mask(strips: Array[MeshInstance3D], _model: Node3D) -> Array:
 	# the seed: off the middle of the strip, on its outer side
 	var mr: Array = rows[rows.size() / 2]
 	var out := Vector2((mr[1] as Vector3).x - (mr[2] as Vector3).x, (mr[1] as Vector3).z - (mr[2] as Vector3).z).normalized()
-	var seed := ((Vector2((mr[1] as Vector3).x, (mr[1] as Vector3).z) + out * 150.0) - rect.position) / MASK_TEXEL
+	var seed := ((Vector2((mr[1] as Vector3).x, (mr[1] as Vector3).z) + out * maxf(150.0, texel * 3.0)) - rect.position) / texel
 	var stack := PackedInt32Array([int(seed.y) * w + int(seed.x)])
 	while not stack.is_empty():
 		var i := stack[stack.size() - 1]; stack.remove_at(stack.size() - 1)
@@ -235,4 +281,4 @@ static func _build_mask(strips: Array[MeshInstance3D], _model: Node3D) -> Array:
 		if i < w * (h - 1) and grid[i + w] == 0: stack.append(i + w)
 	for i in grid.size(): grid[i] = 255 if grid[i] == 2 else 0
 	var img := Image.create_from_data(w, h, false, Image.FORMAT_R8, grid)
-	return [ImageTexture.create_from_image(img), rect, level]
+	return [ImageTexture.create_from_image(img), rect, level, grid, w, h, line]
