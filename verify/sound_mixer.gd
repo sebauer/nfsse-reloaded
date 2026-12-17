@@ -51,6 +51,13 @@ extends SceneTree
 #    dry 0, then a low-pass) into Reflections; the closed cabin switches Reflections' low-pass with the outside ones.
 # 5. main.gd's views: the closed cabin is on in the cockpit view (mode 0 with the dashboard), off in the bumper camera
 #    (mode 1), the look-back bumper view from the cockpit and the chase view (mode 2); in_car stays on in 0 / 1.
+# 6. Centred voices from the seat (2026-12-16, car_sound.gd CENTRED_SHOTS): in modes 0 and 1 at about 125 mph, a slight
+#    left and a slight right curve (steering 1.5 / -1.5 units, the cockpit camera's lean roll settled), the voices the
+#    game centres (engine on / off, wind, rear squeal, horn) have left / right levels within 0.5 dB by Godot's law
+#    (CarSound.pan_db with the voice's effective panning strength) and the wind's unpinned level difference (at the
+#    stereo width) is shown for comparison (before the fix: 12 dB, the side of the curve); the deliberately panned
+#    voices still pan: the cockpit front squeal on its side (FRONT_SIDE_M), the roadside loop beside the car. In the
+#    chase view (mode 2) the wind keeps the stereo width.
 #   Godot --headless --path . -s res://verify/sound_mixer.gd -- --vol-ambient=50
 var main: Node
 var f := 0
@@ -426,12 +433,66 @@ func _views() -> bool:
 				snd.in_car, cp.visible])
 		_view += 1; _view_f = 0
 		return false
+	if _crun >= 0: return _centred()
 	var good := _view_res.size() == VIEWS.size()
 	var info := []
 	for r: Array in _view_res:
 		good = good and r[1]
 		info.append("%s: cabin %s in_car %s dashboard %s" % [r[0], r[2], r[3], r[4]])
 	_check("views", good, ", ".join(info))
+	return _centred()
+
+## 6. [cam mode, steering]: 45 frames each (speed set at the start, the lean settles within about 10 ticks).
+const CENTRED_RUNS := [[0, 1.5], [0, -1.5], [1, 1.5], [1, -1.5], [2, 1.5]]
+var _crun := -1
+var _crun_f := 0
+var _cres := []
+func _centred() -> bool:
+	var car: CarModel = main.get("car")
+	var snd: CarSound = main.get("snd")
+	if _crun < 0:
+		main.set("look_back_hold", false)
+		car.steer_input = false
+		_crun = 0; _crun_f = 0
+	if _crun < CENTRED_RUNS.size():
+		var r: Array = CENTRED_RUNS[_crun]
+		if _crun_f == 0:
+			main.set("cam_mode", r[0]); main.get("crash_cam").choose(car, main.get("road"), r[0])
+			car.set_speed(56.0)
+		car.steer = r[1]
+		_crun_f += 1
+		if _crun_f < 45: return false
+		var lt: Transform3D = CarSound.ear_xform(snd)
+		var gp := CarSound.global_panning()
+		var worst := 0.0; var names := []
+		for v: CarSound.Voice in [snd.engine_on, snd.engine_off, snd.wind, snd.rear, snd.horn_voice]:
+			snd._out(v)
+			var d := CarSound.pan_db(lt.affine_inverse() * v.player.global_position, v.player.panning_strength * gp)
+			worst = maxf(worst, absf(d.y - d.x))
+		var wl := lt.affine_inverse() * snd.wind.player.global_position
+		var raw := CarSound.pan_db(wl)
+		# the panned voices: the cockpit front squeal fully to the left, the roadside loop on the right
+		var fx := snd.front.player.position.x; var rp := snd.roadside.player.position
+		snd.front.player.position.x = CarSound.FRONT_SIDE_M; snd._out(snd.front)
+		snd.roadside.player.position = Vector3(-CarSound.ROADSIDE_SIDE_M, CarSound.ROADSIDE_Y, 0.0); snd._out(snd.roadside)
+		var fd := CarSound.pan_db(lt.affine_inverse() * snd.front.player.global_position, snd.front.player.panning_strength * gp)
+		var rd := CarSound.pan_db(lt.affine_inverse() * snd.roadside.player.global_position, snd.roadside.player.panning_strength * gp)
+		snd.front.player.position.x = fx; snd.roadside.player.position = rp
+		var wind_ps := snd.wind.player.panning_strength * gp
+		_cres.append([r[0], r[1], worst, raw.y - raw.x, fd.y - fd.x, rd.y - rd.x, wind_ps, car.v_long * 2.23694, car.lean_roll / 65536.0])
+		_crun += 1; _crun_f = 0
+		return false
+	car.steer_input = true
+	var good := _cres.size() == CENTRED_RUNS.size()
+	var info := []
+	for c: Array in _cres:
+		if c[0] < 2:
+			good = good and c[2] <= 0.5 and c[4] < -3.0 and c[5] > 9.0
+		else:
+			good = good and absf(c[6] - CarSound.stereo_width) < 1e-4
+		info.append("mode %d steer %+.1f (%.0f mph, lean %+.2f): centred worst R-L %.2f dB (wind unpinned %+.1f), front squeal left %+.1f, roadside right %+.1f, wind panning %.2f" % [
+				c[0], c[1], c[7], c[8], c[2], c[3], c[4], c[5], c[6]])
+	_check("centred from the seat", good, "; ".join(info))
 	print("sound_mixer: PASS" if ok else "sound_mixer: FAIL")
 	quit(0 if ok else 1)
 	return true

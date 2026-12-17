@@ -1,18 +1,22 @@
-## Reloaded only: echoes of the player's own engine from the real surfaces beside and above the car (docs/SOUND.md
-## "Reflections: engine echoes"). The geometry comes from the track's reflection table (track_reflect.gd, TrackReflect:
-## per node the distance to the nearest wall / fence / cliff / roadside model left and right, its height, angle and
-## kind, and the ceiling height); main.gd hands it over per drawn frame (update()).
+## Reloaded only: echoes of the player's own engine and road noise from the real surfaces beside and above the car
+## (docs/SOUND.md "Reflections: engine echoes"). The geometry comes from the track's reflection table (track_reflect.gd,
+## TrackReflect: per node the distance to the nearest wall / fence / cliff / roadside model left and right, its height,
+## angle and kind, and the ceiling height); main.gd hands it over per drawn frame (update()).
 ## Three echoes: left wall, right wall, ceiling. Each is an image source: the engine mirrored across the surface's plane,
 ## heard from the camera like the rest of the own car (the player's distance law on the image's path, Godot's panning
-## by the image's direction from the listener, via CarSound.listen_shift), delayed by path / 343 m/s.
+## by the image's direction from the listener, via CarSound.listen_shift; the ceiling's centred: straight above the
+## ear Godot's panning is ill-conditioned, CarSound.CENTRED_SHOTS), delayed by path / 343 m/s. The wind / road-noise
+## voice (slot 41) feeds the same echoes (2026-12-16: a wall's "whoosh" is mostly tyre, road and wind noise) at its own
+## level ECHO_ROAD_LEVEL_DB, sharing the engine's image and delay (one delay line per side; the wind voice is 1.1 m
+## higher and 1.3 m further back than a front engine, its own path differs by well under a metre, < 3 ms).
 ## How (Godot 4.7 has one bus per player and no interpolating delay): every echo has two delay lines (buses "Echo
 ## <side> A / B": AudioEffectDelay tap 1 only, then a low-pass), each fed by its own copies of the engine on / off
-## loops (same stream, started with the dry voice, same pitch and logic level every tick: CarSound forwards start /
-## level / stop). A delay tap that changes while signal passes jumps (a click: measured 2026-12-16), so a line's delay
-## is only ever changed while its input has been silent for longer than the old and the new delay; a new distance is
-## reached by setting the idle line and crossfading the two lines' inputs (ECHO_XFADE_S, ramped by Godot per mix buffer).
-## The level follows its target smoothly (ECHO_GAIN_TIME_S). The lines sum into the Reflections bus (sound_buses.gd),
-## which gets the closed cabin's outside low-pass like the world outside.
+## loops and the wind loop (same stream, started with the dry voice, same pitch and logic level every tick: CarSound
+## forwards start / level / stop). A delay tap that changes while signal passes jumps (a click: measured 2026-12-16), so
+## a line's delay is only ever changed while its input has been silent for longer than the old and the new delay; a
+## new distance is reached by setting the idle line and crossfading the two lines' inputs (ECHO_XFADE_S, ramped by
+## Godot per mix buffer). The level follows its target smoothly (ECHO_GAIN_TIME_S). The lines sum into the Reflections
+## bus (sound_buses.gd), which gets the closed cabin's outside low-pass like the world outside.
 class_name EngineEchoes
 extends Node
 
@@ -23,6 +27,14 @@ const SPEED_OF_SOUND := 343.0
 const ECHO_LEVEL_DB := -6.0
 ## Cap per echo (dB relative to the engine's logic level): a wall right beside the car never gets louder (headroom).
 const ECHO_MAX_DB := -6.0
+## Level of the road-noise echo (the wind voice, slot 41) relative to the wind's logic level, on top of the same
+## distance law and weights as the engine's (ECHO_LEVEL_DB stands for it in targets(): the road echo is the engine
+## echo's level + ECHO_ROAD_LEVEL_DB - ECHO_LEVEL_DB, its cap likewise ECHO_ROAD_LEVEL_DB). By reasoning (2026-12-16):
+## a hard wall reflects nearly all of the sound, so the image's own distance law is the only loss (0 dB); broadband
+## noise shows a reflection as a "whoosh" (a comb filter that moves with the delay) where the engine's steady tone only
+## colours. With the Road Noise group's 70 %: a wall 3 m right of the car's centre about 7 dB below the dry wind, AL1's
+## tunnel (three echoes) about 11 dB below it.
+const ECHO_ROAD_LEVEL_DB := 0.0
 ## Roadside sprites (kind bitmap: trees, banners, billboards drawn as quads) reflect less: foliage, gaps.
 const ECHO_BITMAP_DB := -6.0
 ## Wall height weight: amplitude x clamp(h / ECHO_FULL_HEIGHT_M, 0, 1) (a 1 m fence -9.5 dB, a 3 m wall full).
@@ -52,7 +64,8 @@ const ECHO_SILENT_GAIN := 1e-4          # below this (-80 dB) a line's input cou
 const ECHO_ACTIVE_DB := -60.0           # state() / checks: an echo above this counts as active
 const LEVEL_MAX := 2.0                  # panel "Reflections level" 0 ... 200 %
 const SIDES: Array[String] = ["left", "right", "up"]
-const SOURCES := 2                      # engine on, engine off
+const SOURCES := 3                      # engine on, engine off, wind / road noise
+const SRC_ROAD := 2
 
 static var enabled := true              # panel "Reflections"
 static var level := 1.0                 # panel "Reflections level" (linear amplitude, 1 = as designed)
@@ -82,10 +95,10 @@ class Echo:
 	var kind := 0
 
 var echoes: Array[Echo] = []
-var src_db := PackedFloat32Array([-80.0, -80.0])     # the engine voices' logic levels (dB)
-var src_pitch := PackedFloat32Array([1.0, 1.0])
-var src_player: Array = [null, null]                 # the dry voices (playback position when restarted)
-var src_stream: Array = [null, null]
+var src_db := PackedFloat32Array([-80.0, -80.0, -80.0])     # the source voices' logic levels (dB)
+var src_pitch := PackedFloat32Array([1.0, 1.0, 1.0])
+var src_player: Array = [null, null, null]                  # the dry voices (playback position when restarted)
+var src_stream: Array = [null, null, null]
 var shift := Vector3.ZERO                            # CarSound.listen_shift of the last update
 var held := false
 var _playing := false
@@ -117,7 +130,8 @@ func _init() -> void:
 func _can_play() -> bool:
 	return is_inside_tree() and (force_play or DisplayServer.get_name() != "headless")
 
-## CarSound: engine voice `i` (0 on, 1 off) started `stream` on `dry` (also a test tone: dry may be null).
+## CarSound: source voice `i` (0 engine on, 1 engine off, SRC_ROAD the wind) started `stream` on `dry` (also a test
+## tone: dry may be null).
 func start(i: int, stream: AudioStream, dry: AudioStreamPlayer3D = null) -> void:
 	src_stream[i] = stream; src_player[i] = dry
 	for e: Echo in echoes:
@@ -190,8 +204,8 @@ func update(dt: float, t: Array, listen_shift := Vector3.ZERO) -> void:
 	shift = listen_shift
 	var on := enabled and level > 0.0
 	if on and not _playing: _restart()
-	var group := SoundBuses.group(SoundBuses.PLAYER_ENGINE) / 100.0
-	var ps := CarSound.stereo_width / maxf(CarSound.global_panning(), 1e-6)
+	var groups := _groups()
+	var ps_side := CarSound.stereo_width / maxf(CarSound.global_panning(), 1e-6)
 	var a := 1.0 - exp(-dt / ECHO_GAIN_TIME_S) if dt > 0.0 else 1.0
 	var any := false
 	for j in echoes.size():
@@ -207,12 +221,14 @@ func update(dt: float, t: Array, listen_shift := Vector3.ZERO) -> void:
 			ln.silent_s = ln.silent_s + dt if e.gain * ln.weight < ECHO_SILENT_GAIN else 0.0
 		_retarget(e, dt)
 		any = any or e.gain > 0.0
+		var ps := 0.0 if e.side == "up" else ps_side      # the ceiling's image is straight above: centred
 		for ln: Line in e.lines:
 			ln.lp.cutoff_hz = e.hz
-			var amp := e.gain * ln.weight * level * group
 			for i in SOURCES:
+				var amp := e.gain * ln.weight * level * groups[i]
 				var p: AudioStreamPlayer3D = ln.players[i]
-				p.volume_db = clampf(src_db[i] + linear_to_db(amp), -80.0, 0.0) if amp > 1e-5 and src_db[i] > -80.0 else -80.0
+				p.volume_db = clampf(src_db[i] + linear_to_db(amp) + _src_offset_db(i), -80.0, 0.0) \
+						if amp > 1e-5 and src_db[i] > -80.0 else -80.0
 				if p.panning_strength != ps: p.panning_strength = ps
 				if p.is_inside_tree(): p.global_position = e.image + shift
 	if not on and not any and _playing:     # off and faded out: the copies stop (no mixing cost)
@@ -220,6 +236,16 @@ func update(dt: float, t: Array, listen_shift := Vector3.ZERO) -> void:
 			for ln: Line in e.lines:
 				for p: AudioStreamPlayer3D in ln.players: if p.playing: p.stop()
 		_playing = false
+
+## The group slider of source `i` (linear): Player Engine for the engines, Road Noise for the wind (the echoes go to
+## the Reflections bus, not through the groups).
+static func _groups() -> PackedFloat32Array:
+	var en := SoundBuses.group(SoundBuses.PLAYER_ENGINE) / 100.0
+	return PackedFloat32Array([en, en, SoundBuses.group(SoundBuses.ROAD_NOISE) / 100.0])
+
+## Source `i`'s level against the echo's (engine-relative) level (dB): 0 for the engines, the road echo's offset.
+static func _src_offset_db(i: int) -> float:
+	return ECHO_ROAD_LEVEL_DB - ECHO_LEVEL_DB if i == SRC_ROAD else 0.0
 
 ## The delay lines of `e`: a new delay only on a line whose input has been silent long enough (see the class notes).
 func _retarget(e: Echo, dt: float) -> void:
@@ -254,15 +280,19 @@ func _restart() -> void:
 					if held: p.stream_paused = true
 
 ## Per side: {db (the echo's level now relative to the engine's logic level, level slider and group included; -80 =
-## silent), target_db, ms (the active line's delay), path, kind, active (above ECHO_ACTIVE_DB), lines}.
+## silent), target_db, road_db (the road-noise echo relative to the wind's logic level, likewise), ms (the active
+## line's delay), path, kind, active (above ECHO_ACTIVE_DB)}.
 func state() -> Array:
 	var out := []
-	var group := SoundBuses.group(SoundBuses.PLAYER_ENGINE) / 100.0
+	var groups := _groups()
 	for e: Echo in echoes:
-		var g := e.gain * level * group
-		var tg := e.target * level * group
+		var g := e.gain * level * groups[0]
+		var tg := e.target * level * groups[0]
+		var gr := e.gain * level * groups[SRC_ROAD]
 		out.append({"side": e.side, "db": linear_to_db(g) if g > 1e-5 else -80.0,
-			"target_db": linear_to_db(tg) if tg > 1e-5 else -80.0, "ms": (e.lines[e.active] as Line).delay_ms,
+			"target_db": linear_to_db(tg) if tg > 1e-5 else -80.0,
+			"road_db": linear_to_db(gr) + _src_offset_db(SRC_ROAD) if gr > 1e-5 else -80.0,
+			"ms": (e.lines[e.active] as Line).delay_ms,
 			"target_ms": e.target_ms, "path": e.path, "kind": e.kind, "hz": e.hz,
 			"active": g > db_to_linear(ECHO_ACTIVE_DB)})
 	return out

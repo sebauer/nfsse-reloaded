@@ -135,6 +135,17 @@ const REVERB_FADE := 0.4
 const STEREO_WIDTH := 0.75                # the owner by ear, 2026-12-15 (0.8 first)
 const STEREO_WIDTH_OLD := 0.5        # Godot's default, the width until 2026-12-15
 static var stereo_width := STEREO_WIDTH
+## Centred voices in the views from the seat (docs/SOUND.md section 3, "Centred voices from the seat"; 2026-12-16): the
+## voices the game mixes centred in the cockpit (Voice.centred: engine on / off, wind, rear squeal, horn, and the
+## one-shots CENTRED_SHOTS, the TR6 bridge rattle) get panning_strength 0 while the listener is the camera in the
+## seat (seat_view), so Godot plays them at sqrt(1/2) on both channels. Their direction is ill-conditioned there: the
+## wind sits 0.7 m straight above the ear and Godot's law ignores the height, so a lateral offset of a few micrometres
+## (the cockpit camera's lean roll, which the body does not have) panned it hard to one side (12 dB apart at the stereo
+## width 0.75).
+## The distance law and the levels are untouched; every other voice (front squeal by the lateral acceleration, shift,
+## wall hits, roadside loop, tunnel shot, car-to-car hits) keeps its panning, the outside views and the look-back
+## keep it for every voice (the camera is metres away: a well-conditioned direction).
+const CENTRED_SHOTS: Array[String] = ["prop", "land", "crash"]
 ## Rear shading (docs/SOUND.md section 3, "Rear shading"; Reloaded only, 2026-12-15): a source behind the listener
 ## sounds a little darker and quieter (the head and the ears shade it), so behind is no longer the mirror of ahead.
 ## amount r = 0 in the front half-plane, cos^2 of the angle to the listener's forward direction behind it (0 at the
@@ -161,6 +172,7 @@ class Voice:
 	var dist := 0.0              # metres to the listener at the last output update
 	var rear := 0.0              # rear shading amount at the last output update (0 = ahead / beside ... 1 = behind)
 	var world := false           # one-shots: placed in the world (a car-to-car hit) at world_pos
+	var centred := false         # the game mixes it centred in the cockpit (see CENTRED_SHOTS)
 	var world_pos := Vector3.ZERO
 	var ticks_left := 0.0        # one-shots: physics ticks until the sample has run out
 	var started := 0             # one-shots: start order, the oldest is cut first
@@ -189,6 +201,9 @@ var hint: String:
 ## L -21 / R -15 dB with the voices on the car's centre line).
 var seat_x := 0.0:
 	set(x): seat_x = x; _place()
+## The listener is the camera in the seat (main.gd, per frame: modes 0 / 1 without the look-back): the centred voices
+## are pinned to the centre (see CENTRED_SHOTS).
+var seat_view := false
 ## The own engine's level in the current view minus its level in the cockpit (dB, <= 0): the player's distance law at
 ## `d_view` (engine to camera) and `d_seat` (engine to the driver's head). main.gd eases view_db towards it.
 static func view_target_db(d_view: float, d_seat: float) -> float:
@@ -234,11 +249,13 @@ func _init(player := true) -> void:
 	wind = _voice("wind", WIND_POS, SoundBuses.ROAD_NOISE)
 	front = _voice("front", FRONT_POS, tyres); rear = _voice("rear", REAR_POS, tyres)
 	horn_voice = _voice("horn", HORN_POS, fx)
+	for v: Voice in [engine_on, engine_off, wind, rear, horn_voice]: v.centred = true
 	for k in ONE_SHOT_VOICES: pool.append(_voice("shot%d" % k, CRASH_POS, fx))
 	if player:
 		roadside = _voice("roadside", Vector3.ZERO, SoundBuses.AMBIENT)
 		tunnel_shot = _voice("tunnel_shot", Vector3.ZERO, SoundBuses.AMBIENT)
 		bridge = _voice("bridge", BRIDGE_POS, SoundBuses.AMBIENT)
+		bridge.centred = true
 
 func _voice(n: String, pos: Vector3, bus: StringName) -> Voice:
 	var v := Voice.new()
@@ -318,9 +335,12 @@ func _stop(v: Voice) -> void:
 	if v.player.playing: v.player.stop()
 	if echoes != null and _echo_src(v) >= 0: echoes.stop(_echo_src(v))
 
-## The echo source index of an engine voice (0 on, 1 off), else -1.
+## The echo source index of a voice that feeds the echoes (EngineEchoes.SOURCES: 0 engine on, 1 engine off, 2 the wind /
+## road noise), else -1.
 func _echo_src(v: Voice) -> int:
-	return 0 if v == engine_on else (1 if v == engine_off else -1)
+	if v == engine_on: return 0
+	if v == engine_off: return 1
+	return EngineEchoes.SRC_ROAD if v == wind else -1
 
 ## Headless runs have no mixer: a playback started there is never released (leak warning at exit).
 func _can_play(v: Voice) -> bool:
@@ -444,12 +464,13 @@ static func rear_amount(local: Vector3) -> float:
 ## Godot (ATTENUATION_DISABLED) applies x (1 - d / max_distance) itself, so volume_db gets the rest: the player's
 ## min(1, REF / d), an opponent's opponent_db() + view_db + field_db (every opponent voice, its wind and one-shots too).
 ## Rear shading (opponents and world one-shots): REAR_LEVEL_DB x the rear amount on volume_db, and the rear shelf merged
-## with the distance shelf (see below). Stereo width: panning_strength from stereo_width (STEREO_WIDTH).
+## with the distance shelf (see below). Stereo width: panning_strength from stereo_width (STEREO_WIDTH), 0 for a centred
+## voice from the seat (seat_view).
 func _out(v: Voice) -> void:
 	var p := v.player
 	var t: Variant = ear_xform(p)
 	v.dist = p.global_position.distance_to((t as Transform3D).origin) if t != null else 0.0
-	var ps := stereo_width / maxf(global_panning(), 1e-6)
+	var ps := 0.0 if is_player and seat_view and v.centred else stereo_width / maxf(global_panning(), 1e-6)
 	if p.panning_strength != ps: p.panning_strength = ps
 	v.rear = rear_amount((t as Transform3D).affine_inverse() * p.global_position) \
 			if t != null and rear_shading and (not is_player or v.world) else 0.0
@@ -501,6 +522,7 @@ func _one_shot(slot: int, vol: int, pos: Vector3, world := false, kind := "") ->
 		if v == null or c.started < v.started: v = c
 	v.player.top_level = world
 	v.world = world; v.world_pos = pos
+	v.centred = kind in CENTRED_SHOTS
 	if world and v.player.is_inside_tree(): v.player.global_position = pos + listen_shift
 	else: v.player.position = pos
 	_start(v, slot)
