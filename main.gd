@@ -51,6 +51,7 @@ var bench: Array = []        # --fxbench=<from>,<to> (with --clip; vsync off): p
                             # --fxbench=145,265, docs/GRAPHICS.md "Performance")
 var bench_ticks := Vector2i(-1, -1)
 var perf: PerfProbe          # --perf: the render cost probe (perf_probe.gd), null without
+var flicker: FlickerProbe    # --flicker: the flicker probe (verify/flicker_probe.gd), null without
 var trail_cam := 0.0          # --trailcam=<s>: the camera of a car following the player's path s seconds behind (its far
                             # chase view: the player's drawn pose of then, GAME_CAMS mode 3 offset; clips of the dust
                             # cloud seen from behind, as when following an opponent; docs/GRAPHICS.md "Dust clouds")
@@ -473,6 +474,9 @@ func _ready() -> void:
 			if shot_speed > 0.0: perf.speed = shot_speed
 			shot_frames = 0; shot_clip = 1 << 30; car.start_in_gear = true
 			if shot_stand: shot_speed = 0.0
+		if a == "--flicker" or a.begins_with("--flicker="):   # the flicker probe (verify/flicker_probe.gd); with --seg
+			flicker = FlickerProbe.new(self); flicker.seg = maxi(shot_seg, 0)
+			shot_frames = 0; shot_clip = 1 << 30; car.start_in_gear = true; shot_speed = 0.0
 	if bench_ticks.y >= 0:
 		DisplayServer.window_set_vsync_mode(DisplayServer.VSYNC_DISABLED)
 		RenderingServer.viewport_set_measure_render_time(get_viewport().get_viewport_rid(), true)
@@ -2448,7 +2452,7 @@ func _process(dt: float) -> void:
 	if shot_pause >= 0 and shot_frames == shot_pause: set_paused(true)   # --pauseat
 	var fdt := 0.0 if paused else dt          # the frame time of what freezes with the pause
 	if not paused:
-		if perf == null or not perf.place(): _simulate(dt)      # (--perf moves the car itself: the same stretch every time)
+		if not ((perf != null and perf.place()) or (flicker != null and flicker.place())): _simulate(dt)   # (--perf / --flicker place the car themselves)
 		for o: Opponent in opponents: o.place(dt)    # ticked in _simulate (lockstep); without a road nothing
 	ai_lines.update(_opponents())
 	if ai_legend.visible:      # right of the tachometer (about 310 px wide at HUD scale 1 on 900 px of height)
@@ -2523,6 +2527,7 @@ func _process(dt: float) -> void:
 		mark_hide -= dt
 		if mark_hide <= 0.0: mark_label.visible = false
 	if perf != null: perf.step(dt)
+	if flicker != null: flicker.step()
 	if shot_frames >= 0:
 		shot_frames += 1
 		if shot_frames > 60: fps_acc += Vector2(dt, 1.0)      # --print-fps: mean frame time from frame 60 on

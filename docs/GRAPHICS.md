@@ -721,6 +721,49 @@ Stills (seg 1180, standing): FSR 2 gives the cleanest leaves and far crowns and 
 visibly soft everywhere; MSAA 4x keeps stair steps on leaf edges. Stills cannot show ghosting at speed, so MSAA 4x
 stays the default until the temporal modes are judged in motion.
 
+#### Flicker of a still picture (2026-12-17)
+
+With FSR 2 the picture shimmers while the camera stands still (CL1, `--modern`). Measured with the flicker probe
+(verify/flicker_probe.gd + verify/flicker.py, main.gd `--flicker`, verify/README.md): the car is held at `--seg`,
+the HUD hidden; per state 90 frames to settle, then 32 consecutive frames are grabbed and each pixel's change from
+frame to frame is measured (grey levels 0 ... 255): the mean, and the share of changes above 24 levels (hard
+flicker: a pixel toggling between leaf and sky). One suspect is changed at a time, each right after a base
+(bases repeat within ±3 %); heat maps show where it flickers.
+
+    Godot --path . -- --track=CL1 --modern --seg=8 --stand --nopanel --nodebug --nodebugmap --flicker --flickersize=2560x1440
+
+2560 x 1440, standing, mean change / % of changes above 24 (FSR 2 rows: that suspect changed, the rest as the base):
+
+| state | seg 8 (start) | seg 1180 (bushes) |
+|---|---|---|
+| FSR 2 (base) | 0.82 / 0.376 | 1.07 / 0.55 |
+| TAA instead | 0.25 / 0.010 | 0.33 / 0.031 |
+| MSAA 4x instead (what changes: the grass blades waving; with the wind off 0.02 / 0.000) | 0.22 / 0.109 | 0.31 / 0.23 |
+| without `--modern`, FSR 2 / MSAA 4x | 0.15 / 0.008, 0.01 / 0 | 0.19 / 0.014, 0.01 / 0 |
+| plants off (scatter, forest, plant props) | 0.47 / 0.055 | 0.62 / 0.12 |
+| scatter off | 0.63 / 0.183 | 0.77 / 0.25 |
+| every plant as its card (no models) | 0.63 / 0.150 | 0.81 / 0.25 |
+| props off / forest off | 0.77 / 0.32, 0.78 / 0.41 | 1.04 / 0.52, 0.97 / 0.47 |
+| grass off / its wind off | 0.69 / 0.33, 0.75 / 0.35 | 0.84 / 0.43, 0.92 / 0.46 |
+| FSR 2 sharpening off (`--fsrsharp=2`) | 0.68 / 0.297 | 0.91 / 0.46 |
+| mip bias +1 / +0.5 (Viewport.texture_mipmap_bias) | 0.72 / 0.344, 0.77 / 0.358 | 0.92 / 0.48, 1.01 / 0.53 |
+| dissolve pattern standing (`temporal_dither` 0) | 0.82 / 0.379 | 1.07 / 0.54 |
+| all modern objects off | 0.29 / 0.002 | 0.34 / 0.002 |
+
+No measurable share (within the bases' spread): the dissolve pattern's movement, ocean, rails and fences, sun
+glare, SSAO, bloom, volumetric fog, sun shadows, motion blur, particles, the car and its reflection probe, the
+horizon's trees; road reflections only a little on the road (mean -0.01 ... -0.05). Under TAA the same suspects
+are small: plants off 0.26 -> 0.22 (seg 8), grass off -> 0.21. At 5120 x 1440 (seg 8) the wide picture shows more
+grass at the sides: FSR 2 1.31 / 0.73, grass off 0.75 / 0.33, plants off 1.01 / 0.51, TAA 0.47 / 0.10.
+
+What it means: the flicker shows in the plants (85 % of the hard flicker at 2560 x 1440) and the grass, but its
+cause is FSR 2's resolve at native size: with the same assets Godot's TAA is 18 ... 37 times calmer, MSAA is still.
+FSR 2 does not settle on alpha-cut detail smaller than a pixel (each frame's jittered coverage passes its history
+clamp) and its sharpening adds to it. Even the plants' plain cards shimmer at their cut edges, so other plant
+assets alone would not remove it. Levers: the AA mode (TAA: calm stills, a softer picture; ghosting in motion not
+judged), less FSR 2 sharpening, cards from a shorter distance, a softer leaf alpha or a positive mip bias for the
+leaves only, fewer and wider far grass blades.
+
 ## Modern look (experimental)
 
 Reloaded only, a prototype (2026-12-15), default off: `--modern` or the game panel's "Modern look (experimental, CL1)"

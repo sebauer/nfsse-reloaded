@@ -212,6 +212,7 @@ var aa_index := AA_DEFAULT             # panel "Anti-aliasing" (--aa=off|msaa2|m
 var fsr_sharpness := FSR_SHARPNESS     # panel "FSR 2 sharpening" (--fsrsharp=<0..2>, 0 = sharpest)
 var fsr_label: Label
 var mv_view := false                   # --mvview: the main view shows the motion vectors (Godot's debug draw; TAA / FSR 2)
+var dither_hold := false               # the dissolve pattern stands also in the temporal modes (FlickerProbe "dither")
 var smaa := false                      # panel "SMAA" (--smaa)
 var ao_k := 1.0                        # panel "Ambient occlusion" (--ssao=<k>, --nossao)
 var exp_k := 1.0                       # panel "Eye adaptation" (--exposure=<k>, --noexposure)
@@ -369,7 +370,7 @@ func set_speed_blur_view(kmh: float, view: float, car_m: float) -> void:
 ## and the shutter for this frame's time (also paused: the picture stands, the motion vectors are 0).
 func _pre_draw() -> void:
 	RenderingServer.global_shader_parameter_set("temporal_dither",
-		DITHER_STEP * float(Engine.get_frames_drawn() % 64) if temporal() else 0.0)
+		DITHER_STEP * float(Engine.get_frames_drawn() % 64) if temporal() and not dither_hold else 0.0)
 	if cam == null or not is_instance_valid(cam): return
 	var now := Time.get_ticks_usec()
 	var dt := clampf((now - _last_draw_us) * 1e-6, 1.0 / 240.0, 1.0 / 20.0) if _last_draw_us > 0 else 1.0 / 60.0
