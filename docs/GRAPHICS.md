@@ -1187,7 +1187,7 @@ scene), so grip, skid marks, dust and sound are the same either way; `verify/mod
 | `SKY_KNEE` | | 0.7 | where the HDRI's roll-off towards 1 starts |
 | props table | `modern/<T>.json` "props": `model` (+ `height_k`) or `sign` ("diamond" / "rect", `back_view`, `face`), `range` m; `modern/sets.json` "models": `file`, `centre`, `sink` | per sprite | which sprite becomes which model / a 3D sign |
 | `RANGE_DEFAULT`, `RANGE_MARGIN` | `modern_props.gd` | 300 m, 15 m | built object within, sprite beyond; the fade's length |
-| "Plant detail distance", `--lod=<k>` | `ModernProps.lod_k` | 1 (0.5 ... 2.5) | × every model's `near` and `lod_from`; reloads the track |
+| "Plant detail distance", `--lod=<k>` | `ModernProps.lod_k` | 1 (0.5 ... 6) | × every model's `near` and `lod_from`; reloads the track |
 | "Plant shadows from the models", `--plantshadows=full` | `ModernProps.shadows_full` | off | near plants' sun shadows from the model instead of the card; reloads the track |
 | `"thin"` | `modern/<T>.json` "props", per sprite | CL1 umbrella tree 0.35 | share of the sprite's plants left out (only beyond the road's walls) |
 | `FADE` | `modern_props.gd` | 15 % of the distance, at least 8 m | length of the dissolve between two levels of a plant |

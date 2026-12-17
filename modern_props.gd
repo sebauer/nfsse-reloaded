@@ -130,7 +130,7 @@ void fragment() {
 }
 """
 const FADE := Vector2(0.15, 8.0)   # the dissolve's length: this share of "near", at least y m
-const LOD_K_MAX := 2.5
+const LOD_K_MAX := 6.0
 const THIN_CLEAR := 2.0           # m beyond the road's barrier from which a plant may be left out ("thin")
 const NEAR_DEFAULT := 60.0       # m: a plant model within, its impostor card beyond (modern/sets.json "near"; x lod_k)
 const IMPOSTOR_K := 1.05         # the impostor picture covers this × the model's biggest extent (bake_impostors.gd)
