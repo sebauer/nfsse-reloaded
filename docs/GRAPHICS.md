@@ -968,6 +968,78 @@ What it does:
   over at its own distance ("Stable levels of detail" below). The models cast no sun shadow, the cards do;
   scattered around the camera like the grass (`AROUND` 30 chunks = 720 m each way, `AT_LOAD` 8 of them at once,
   then two per frame). On CL1 bush 0.014 / m² (1.1 ... 3 m high), rock 0.008 / m² (0.5 ... 2.4 m wide).
+- **Forest** (2026-12-17, `modern_forest.gd`, table "forest"; needs the distant landscape; `--noforest`: off).
+  Some tracks end at the side in a painted tree wall: an upright outermost strip with the picture of a thicket
+  (CL1: 116 chunks = 2.8 km on the left, 34 ... 106 m from the road, up to 23 m high). The look kept it as it
+  was, with the landscape's woods behind its top edge: it read as a green wall with trees standing on it. Now
+  the surface itself is a forest:
+  - **The wall** is not drawn (render layers 0, the node stays, as the guard rails' polygons). The road's own
+    walls (`TrackRoad`) are where they were: nothing changes for the car.
+  - **Ground:** the distant landscape starts at the wall's foot there (`ModernHorizon._track_edges`,
+    `forest_mats`: the wall strip's inner edge, whatever its slope), so the skirt is the forest's floor, in the
+    landscape's dark wood colour. `ModernHorizon` hands over the skirt's vertices and the stretches of wall
+    (`skirt_vertices`, `forest_quads`, `forest_rise` = the wall's height per vertex; kept in its cache): every
+    plant stands exactly on that mesh. The trees the landscape put right behind a wall's top (`behind_walls`) are
+    left out there.
+  - **Rows** along the foot line, the same every load (a generator seeded per stretch of wall): two rows of
+    undergrowth 1 and 3.4 m from the foot, one plant every 2.6 m (low trees at 2.2 ... 4.2 m: nobody sees in
+    under the crowns), then rows of trees from 3 m on, every 6 m, a tree every 7 m, each row shifted against the
+    one before and every plant up to 0.32 of the spacing out of its place. Along a row the count follows the
+    row's real length (rays spread in an outer bend), so the spacing is the same in bends.
+  - **Height:** the canopy is 1.15 x the height the game's wall had at that spot, within 9 ... 24 m, each tree
+    0.7 ... 1.12 of it and the first row 0.8 of that (a forest's edge rises). Where the game's wall tapers off at
+    its ends, the forest gets low too.
+  - **Depth:** full density for 45 m from the foot, then thinning to 0.2 of it at 170 m (or the skirt's end,
+    30 ... 190 m), where the landscape's far woods go on.
+  - **Species:** six trees of Poly Haven (CC0; ASSETS.md), cut down for this by `tools/make_modern_props.py`
+    (presets `*_forest`): `jacaranda_forest` (the jacaranda with its crown left tall; the roadside tree's is
+    pressed flat; 6 300 triangles), `oak_forest` (island_tree_01: a round dense crown on a thick trunk, 22 500),
+    `lean_forest` (tree_small_02: a leaning trunk, 23 700), `island_forest` (island_tree_02: low, a pale trunk,
+    22 400; also the undergrowth), `fir_a_forest` and `fir_b_forest` (two of fir_tree_01's firs, 19 and 14 m,
+    6 500 each). The three with broad leaves keep more, smaller leaf cards: a few big ones read as a pot plant.
+    The table gives the mix per layer (a model's name, or `{"model", "n": parts, "k": x height}`).
+  - **Not repetitive** (the first version was one tree turned and scaled, and read as that): the species are
+    not shuffled evenly. Which one stands where follows a noise over the ground along the table's list (`MIX_M`
+    55 m; `MIX_LOOSE` 0.4 of the choice is chance per plant), so there are stands of firs, of oaks, and mixed
+    edges between them. Every plant has its own height, turn, brightness (up to `SHADE` 0.3 darker; `SHADE_DEEP`
+    0.22 more from 4 to 30 m into the forest) and hue (`HUE` 0.85: towards a warmer, yellower or a cooler green,
+    in patches of 70 m plus chance), all in the instance's INSTANCE_CUSTOM (r, b; g = `near_k` below).
+  - **One shading at every distance** (`MODEL_SHADER`, `CARD_SHADER`). The forest stands beyond the road's walls,
+    35 m and more away; with the roadside plants' materials (normal maps, a sheen, light through the leaves on
+    the model, none of it in the card's picture) a whole hillside changed its light as one drove up to it. So
+    the forest's plants, model or card, are matte (roughness 1, no specular, no backlight, colour maps only),
+    lit by ONE normal for the whole plant, the same on both (up 0.8, towards the camera's place 0.6), and
+    receive no shadows (a card turned to the camera lies half in its own sun-facing shadow, a model does not).
+    The model only darkens the inside and the underside of its crown by the vertex's place in the model's box
+    (what the card's picture has baked in). Nothing in it is tuned to a sun direction. The landscape's far woods
+    (`ModernHorizon.TREE_SHADER`) are matte the same way, with the same `tint` (table "horizon": "trees"), x
+    `BRIGHT` 1.15 here (table `brightness`).
+  - **Never the full model:** the forest's models ARE the coarse ones, and the cards are pictures of exactly
+    those (`tools/bake_impostors.gd`). The trees of the first 7 m (the first row) and the undergrowth are models
+    within `near` (26 m x "Plant detail distance" = 110 m), MultiMeshes per 24 m square, dissolving per pixel
+    into their cards (the same screen pattern as the roadside plants'); the undergrowth already at 0.3 of that
+    (33 m: `near_k`). Everything further in is a card only, per 240 m square. The edge's cards cast the
+    shadows; the models are not drawn into the car's scenery probe (`DETAIL_LAYER`), the cards further in are.
+  - On CL1: 410 model trees, 2 203 undergrowth plants, 8 548 card trees, in 984 nodes.
+  - Cost (render cost probe, driving at 150 km/h, runs with and without `--noforest` back to back; GPU ms of the
+    main viewport): 5120 x 1440 start (segment 12) 9.18 -> 9.35, segment 70 7.01 -> 7.32; 2560 x 1440 5.80 ->
+    5.73 and 4.40 -> 4.44 (noise). The first version, with the roadside plants' materials and two model levels,
+    cost 1.9 ms at segment 70: leaf cards with four maps each over each other, hundreds of bush models.
+  - Checked by `verify/modern_surfaces.gd` (walls drawn and no forest with the look off; none drawn, the forest
+    there, no plant inside the road's walls, no land above half a wall's height behind it with the look on) and
+    `verify/modern_lod.gd` (boxes and ranges; model and card of a species share dissolve distance, tint and the
+    matte lines of the shaders).
+  - Knobs: table "forest": `walls`, `density` (x plants per m²: THE knob), `brightness`, `depth`, `thin`,
+    `model_depth`, `trees` (`models`, `first`, `rows`, `spacing`, `canopy`, `height`), `back` (`models`), `bushes`
+    (`models`, `rows`, `spacing`, `size`, `near`); `modern_forest.gd`: the same as constants (`SPACING`, `ROWS`,
+    `FIRST`, `HEIGHT`, `CANOPY`, `MODEL_DEPTH`, `DEPTH`, `THIN`, `THIN_END`, `BUSH_ROWS`, `BUSH_SPACING`,
+    `BUSH_SIZE`, `BUSH_NEAR`, `BRIGHT`), `EDGE_LOW`, `EDGE_RISE`, `JITTER`, `SHADE`, `SHADE_DEEP`, `HUE`, `MIX_M`,
+    `MIX_LOOSE`, `GAIN` (x the models' colour against their cards'), `CELL`, `BLOCK`; `modern/sets.json` "models":
+    `near` and `tint` of the six trees.
+  - Open: no cypress, live oak or eucalyptus (Poly Haven has none; the firs and the three broad-leaved trees
+    stand in); the broad-leaved models' leaves are big seen close up; the trees do not move in the wind;
+    the forest is 34 m and more from the road on CL1, a wall right beside a road is untried; the track's far
+    stand-in (beyond 3 km) has no forest; the variants T / R get the same day forest.
 - **Smooth terrain** (2026-12-16, `modern_smooth.gd`; with `--modern`, own switch: panel "Smooth terrain (modern
   look)", `--nosmooth`; default on). The game's terrain is flat-shaded: every polygon of an embankment is its own
   facet. The terrain meshes get smooth normals: at every corner the mean (by area) of the faces meeting there, over
@@ -1029,8 +1101,9 @@ What it does:
     crosses the road. Where the outermost strip is a wall (rising more than 1 m with less than 0.2 m across per m up,
     0.35 where it continues a wall: CL1's promenade fence; walked inwards over up to 3 strips) the skirt and the
     edge's height start at its foot, not its top: from its top the ground filled the see-through fence up to its
-    height and hid the hotels' lower floors. Painted tree walls ("woods_behind") and steep slopes (CL1's cliffs, 0.25
-    and more) keep their top. The *near grid* (`NEAR_CELL` 64 m, 2.3 km around the track) is cut away within `GRID_CLEAR`
+    height and hid the hotels' lower floors. Steep slopes (CL1's cliffs, 0.25 and more) keep their top, and so do
+    painted tree walls ("woods_behind") that are still drawn; those the forest replaces (table "forest", below)
+    are not drawn, and the land starts at their foot however they lean. The *near grid* (`NEAR_CELL` 64 m, 2.3 km around the track) is cut away within `GRID_CLEAR`
     25 m of the track's terrain and lies `SINK` 3 m lower where the skirt covers it; the *far grid* (`FAR_CELL`
     192 m, out to the reach) is cut away under the near grid and lies 8 m lower along its rim. Nothing is
     coplanar; seen from the road every overlap is hidden (the lower layer continues under the upper one).
@@ -1054,10 +1127,12 @@ What it does:
   - **Trees:** the plant models' baked pictures on cards (`TREE_SHADER`, as the roadside props' far cards), one
     MultiMesh per model: 15 800 on CL1 (25 000 until the stabilisation round), in the woods (the same noise mask
     as the ground's dark wood colour) up to 2.6 km from the track, thinning out; further away the ground's colour
-    alone. Behind the track's painted tree walls (table "woods_behind": the strips' materials) woods stand and
-    trees rise over the wall's top edge. Density: table "trees" `per_km2` (1100; was 1700) and `behind_walls`,
+    alone. Behind the track's painted tree walls (table "woods_behind": the strips' materials) woods stand and,
+    where the wall is still drawn (no "forest", `--noforest`), trees rise over its top edge. Density: table "trees" `per_km2` (1100; was 1700) and `behind_walls`,
     the trees per 6 m right behind a painted wall (1; was a fixed 3: with the 3D umbrella trees in front the
     start's hillside was a wall of trees). The cards face the camera's place, as the roadside plants' cards.
+    Since the forest (2026-12-17) the far woods mix in four of its species (CL1: six models) and are matte as
+    the forest's trees (roughness 1, no specular; 0.8 / 0.1 before): one shading for all woods.
   - **Aerial perspective** (`AERIAL`, shared by land, trees and blocks; they are `fog_disabled` and do it
     themselves): haze by distance with the scene's own density near the camera, handing over to a thin far
     density (`AERIAL_FAR`), in the scene's haze colour near and the colour of the sky just above the horizon far
@@ -1113,7 +1188,11 @@ light's distance) and a generated shader cannot be changed. One trap on the way:
 maps cost three times the whole material at 5120 x 1440; it filters like the import (trilinear).
 
 Still open: the track's own meshes end at 3 km (`TRACK_FAR`) without a fade (the promenade's hotels across the
-bay); the kept painted tree walls and sprites do not change at all, so they do not pop either.
+bay); the kept sprites do not change at all, so they do not pop either.
+
+Found on the way (2026-12-17): a model no roadside prop uses (the slopes' bush and rocks) was
+read after `ModernProps.apply` had set the dissolve distances, so on the first load of a session it had none and
+ended at once where its node's range ends; `ModernProps.refresh_fades` sets them again after the forest.
 
 ### Cost (stabilisation round, 2026-12-16)
 
@@ -1161,9 +1240,9 @@ Levers for weaker machines, all in the panel: "Anti-aliasing" (2x / off), "Grass
 distance", "Render scale". Not measured: the cockpit view with its mirror, the variants, other tracks (only CL1
 has the look).
 
-What keeps the game's texture: everything not in the table (on CL1: the painted bushes and trees at the edge; of
+What keeps the game's texture: everything not in the table (on CL1: of
 the props the boards, the boat and the buildings, and every animated or
-glowing sprite), and whatever the table
+glowing sprite; the painted bushes and trees at the edge only with `--noforest`), and whatever the table
 says, every emissive painted light (`lights/emissive_<T>.json`) and every cut-out texture (alpha).
 
 What it does not touch: meshes, material names, the virtual road, `TrackSurfaces` (it reads the glb file, not the
@@ -1206,12 +1285,14 @@ scene), so grip, skid marks, dust and sound are the same either way; `verify/mod
 | "Distant landscape (modern look)", `--nohorizon` | `ModernHorizon.enabled`, table "horizon" | on | the land beyond the track's terrain (above); reloads the track |
 | `HAZE_K`, table `haze` | `modern_horizon.gd`, `SceneLight.haze_far` | 0.3 | × the track's own haze density while the landscape shows (1 = the scene's haze as without it) |
 | `--nohorizoncache` | `ModernHorizon.cache` | cache on | build the landscape on every load |
-| table "trees": `per_km2`, `behind_walls` | `modern/<T>.json` "horizon" | CL1: 1100, 1 | far tree cards per km² of wood; per 6 m right behind a painted tree wall (`WALL_TREES` 3 without) |
+| table "trees": `per_km2`, `behind_walls` | `modern/<T>.json` "horizon" | CL1: 1100, 1 | far tree cards per km² of wood; per 6 m right behind a painted tree wall that is still drawn (`WALL_TREES` 3 without) |
+| `--noforest` | `ModernForest.enabled` | on | the painted tree walls stay, no forest ("Forest" above) |
+| table "forest": `density` | `modern/<T>.json` | CL1: 1 | x the forest's plants per m² (spacings / √density); the other entries: "Forest" above |
 | `TRI_MIN` | `modern_material.gd` `SHADER` | 0.03 | a side of the three-sided projection that would count less is not read |
 | `--perf`, `--perfsize=`, `--perfframes=` | `perf_probe.gd` | | the render cost probe ("Cost" below) |
 
 Known limits of the prototype: the terrain is still the game's coarse, flat-shaded mesh, so the materials end at
-hard polygon edges; the kept painted bushes at the edge and the remaining sprites (buildings, boards) stand out against the new
+hard polygon edges; the remaining sprites (buildings, boards) stand out against the new
 ground; the plants do not move in the wind; the sea has no waves breaking and no depth (a level plane);
 the texture variants T / R keep the day HDRI and the same sets (only tint and mask follow the variant's textures);
 ambient and sun colour are the scene's, not the HDRI's; the mirror shows the same materials, untested (it has no

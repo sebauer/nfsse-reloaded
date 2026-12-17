@@ -65,6 +65,68 @@ PRESETS = {
         'searsia_burchellii': (0.5, 1.0, 'big', 60, 0.08),
         'searsia_burchellii_leaves': (0.25, 1.95, 'random', 10 ** 9),
         'searsia_burchellii_twigs': (0.2, 1.9, 'random', 10 ** 9)}},
+    # The forest's trees (modern_forest.gd): six plants of Poly Haven, each cut down in two steps to some 6 000 ...
+    # 23 000 triangles (the three with broad leaves keep more, smaller leaves: few big ones read as a pot plant) (they stand by the hundred, 35 m and more from the road, and are never drawn finer):
+    #   reduce <Poly Haven's download>.gltf <name>_src <scratch>, then reduce <scratch>/<name>_src.gltf <name> <scratch 2>
+    # and <name>.gltf + .bin + the colour maps into assets/modern/props/<folder>/. 'albedo_only': the forest's shader
+    # reads the colour maps alone. 'max_piece': no kept piece grows beyond this many metres.
+    #   jacaranda_forest: the jacaranda as it grows, its crown tall and round (not pressed flat as the roadside
+    #     tree's), pulled in to 0.6 of its width, 0.6 of the leaf area;
+    #   oak_forest: island_tree_01, a round dense crown on a thick trunk;  lean_forest: tree_small_02, a leaning
+    #     trunk with a one-sided crown;  island_forest: island_tree_02, low, a pale trunk (also the undergrowth);
+    #   fir_a_forest, fir_b_forest: the first two of the three firs of fir_tree_01 (19 and 14 m).
+    'jacaranda_forest_src': {'node': None, 'crown': (3.0, 1.0, 0.6), 'parts': {
+        'jacaranda_tree_trunk': (1.0, 1.0, 'big', 0, 0.25),
+        'jacaranda_tree_leaves': (0.008, 8.5, 'random', 10 ** 9),
+        'jacaranda_tree_branches': (0.002, 1.0, 'big', 10 ** 9, 0.08)}},
+    'jacaranda_forest': {'node': None, 'albedo_only': True, 'parts': {
+        'jacaranda_tree_trunk': (1.0, 1.0, 'big', 0, 0.5),
+        'jacaranda_tree_leaves': (0.22, 2.05, 'random', 10 ** 9),
+        'jacaranda_tree_branches': (0.3, 1.0, 'big', 10 ** 9, 0.2)}},
+    'oak_forest_src': {'node': None, 'parts': {
+        'island_tree_01': (1.0, 1.0, 'big', 0, 0.07),
+        'island_tree_01_leaves': (0.02, 6.5, 'random', 10 ** 9),
+        'island_tree_01_branches': (0.004, 1.0, 'big', 10 ** 9, 0.03)}},
+    'oak_forest': {'node': None, 'albedo_only': True, 'parts': {
+        'island_tree_01': (1.0, 1.0, 'big', 0, 0.14),
+        'island_tree_01_leaves': (1.0, 1.0, 'random', 10 ** 9),
+        'island_tree_01_branches': (0.3, 1.0, 'big', 10 ** 9, 0.08)}},
+    'lean_forest_src': {'node': None, 'parts': {
+        'tree_small_02_trunk': (1.0, 1.0, 'big', 0, 0.06),
+        'tree_small_02_leaves': (0.011, 8.0, 'random', 10 ** 9),
+        'tree_small_02_branches': (0.02, 1.0, 'big', 10 ** 9, 0.03)}},
+    'lean_forest': {'node': None, 'albedo_only': True, 'parts': {
+        'tree_small_02_trunk': (1.0, 1.0, 'big', 0, 0.12),
+        'tree_small_02_leaves': (1.0, 1.0, 'random', 10 ** 9),
+        'tree_small_02_branches': (0.3, 1.0, 'big', 10 ** 9, 0.08)}},
+    'island_forest_src': {'node': None, 'parts': {
+        'island_tree_02': (1.0, 1.0, 'big', 0, 0.07),
+        'island_tree_02_leaves': (0.03, 5.0, 'random', 10 ** 9),
+        'island_tree_02_branches': (0.01, 1.0, 'big', 10 ** 9, 0.03)}},
+    'island_forest': {'node': None, 'albedo_only': True, 'parts': {
+        'island_tree_02': (1.0, 1.0, 'big', 0, 0.12),
+        'island_tree_02_leaves': (1.0, 1.0, 'random', 10 ** 9),
+        'island_tree_02_branches': (0.3, 1.0, 'big', 10 ** 9, 0.08)}},
+    'fir_a_forest_src': {'node': 'fir_tree_01_a_LOD0', 'max_piece': 2.5, 'parts': {
+        'fir_tree_01_bark': (0.1, 1.0, 'big', 10 ** 9, 0.10),
+        'fir_tree_01_trunk_a': (1.0, 1.0, 'big', 0, 0.12),
+        'fir_tree_01_twig': (0.012, 8.5, 'random', 10 ** 9),
+        'fir_tree_01_dead_branches': (0.0, 1.0, 'big', 10 ** 9, 0.05)}},
+    'fir_a_forest': {'node': None, 'albedo_only': True, 'max_piece': 4.5, 'parts': {
+        'fir_tree_01_bark': (0.3, 1.0, 'big', 10 ** 9, 0.2),
+        'fir_tree_01_trunk_a': (1.0, 1.0, 'big', 0, 0.3),
+        'fir_tree_01_twig': (0.13, 2.8, 'random', 10 ** 9),
+        'fir_tree_01_dead_branches': (1.0, 1.0, 'big', 0, 0.1)}},
+    'fir_b_forest_src': {'node': 'fir_tree_01_b_LOD0', 'max_piece': 2.5, 'parts': {
+        'fir_tree_01_bark': (0.1, 1.0, 'big', 10 ** 9, 0.10),
+        'fir_tree_01_trunk_b': (1.0, 1.0, 'big', 0, 0.12),
+        'fir_tree_01_twig': (0.022, 8.5, 'random', 10 ** 9),
+        'fir_tree_01_dead_branches': (0.0, 1.0, 'big', 10 ** 9, 0.05)}},
+    'fir_b_forest': {'node': None, 'albedo_only': True, 'max_piece': 4.5, 'parts': {
+        'fir_tree_01_bark': (0.3, 1.0, 'big', 10 ** 9, 0.2),
+        'fir_tree_01_trunk_b': (1.0, 1.0, 'big', 0, 0.3),
+        'fir_tree_01_twig': (0.13, 2.8, 'random', 10 ** 9),
+        'fir_tree_01_dead_branches': (1.0, 1.0, 'big', 0, 0.1)}},
     'island_tree_02': {'node': None, 'parts': {
         'island_tree_02': (1.0, 1.0, 'big', 0),
         'island_tree_02_leaves': (0.12, 2.7, 'random', 10 ** 9),
@@ -128,7 +190,7 @@ def pieces(idx, nv):
         lab = new
 
 
-def thin(P, N, UV, I, keep, scale, mode, always, rng):
+def thin(P, N, UV, I, keep, scale, mode, always, rng, max_piece=0.0):
     lab = pieces(I, len(P))
     tl = lab[I[::3]]                                   # piece of each triangle
     ids, inv, cnt = np.unique(tl, return_inverse=True, return_counts=True)
@@ -153,7 +215,14 @@ def thin(P, N, UV, I, keep, scale, mode, always, rng):
         c = np.zeros((len(u), 3))
         np.add.at(c, li, P2)
         c /= np.bincount(li)[:, None]
-        P2 = c[li] + (P2 - c[li]) * scale
+        k = np.full(len(u), float(scale))
+        if max_piece > 0.0:                            # ... but none beyond max_piece m (a whole branch among twigs)
+            lo = np.full((len(u), 3), np.inf)
+            hi = np.full((len(u), 3), -np.inf)
+            np.minimum.at(lo, li, P2)
+            np.maximum.at(hi, li, P2)
+            k = np.clip(max_piece / np.maximum((hi - lo).max(1), 1e-6), 1.0, scale)
+        P2 = c[li] + (P2 - c[li]) * k[li][:, None]
     return P2.astype(np.float32), N2.astype(np.float32), UV2.astype(np.float32), remap[tri].astype(np.uint32).ravel()
 
 
@@ -192,7 +261,7 @@ def write_gltf(out, name, prims, materials, textures=None, images=None, samplers
             g[k] = v
     with open(os.path.join(out, name + '.bin'), 'wb') as f:
         f.write(blob)
-    with open(os.path.join(out, name + '.gltf'), 'w', encoding='utf-8') as f:
+    with open(os.path.join(out, name + '.gltf'), 'w', encoding='utf-8', newline='\n') as f:
         json.dump(g, f, indent=1)
     return sum(len(p[4]) // 3 for p in prims), len(blob)
 
@@ -233,7 +302,7 @@ def reduce(src, preset, out):
         cell = pr['parts'][mname][4] if len(pr['parts'][mname]) > 4 else 0.0
         P, N, UV = acc(p['attributes']['POSITION']), acc(p['attributes']['NORMAL']), acc(p['attributes']['TEXCOORD_0'])
         I = acc(p['indices']).ravel().astype(np.int64)
-        P2, N2, UV2, I2 = thin(P, N, UV, I, keep, scale, mode, always, rng)
+        P2, N2, UV2, I2 = thin(P, N, UV, I, keep, scale, mode, always, rng, pr.get('max_piece', 0.0))
         if cell > 0.0:
             P2, N2, UV2, I2 = cluster(P2, N2, UV2, I2.astype(np.int64), cell)
         if 'crown' in pr:
@@ -253,6 +322,34 @@ def reduce(src, preset, out):
         prims.append((P2, N2, UV2, None, I2, p['material']))
     mats = g['materials']
     images = g.get('images', [])
+    # a file with several plants (fir_tree_01: three firs): only the materials, textures and images this one uses
+    # 'albedo_only': the colour maps alone (the forest's matte shader reads nothing else)
+    used = sorted({p[5] for p in prims})
+    if pr.get('albedo_only'):
+        for m in mats:
+            for k in ('normalTexture', 'occlusionTexture', 'emissiveTexture'):
+                m.pop(k, None)
+            m.get('pbrMetallicRoughness', {}).pop('metallicRoughnessTexture', None)
+    if len(used) < len(mats) or pr.get('albedo_only'):
+        def tex_refs(o, out):
+            if isinstance(o, dict):
+                for k, v in o.items():
+                    if isinstance(v, dict) and 'index' in v and k.endswith('Texture'):
+                        out.append(v)
+                    else:
+                        tex_refs(v, out)
+        mats = [mats[i] for i in used]
+        prims = [p[:5] + (used.index(p[5]),) for p in prims]
+        refs = []
+        for m in mats:
+            tex_refs(m, refs)
+        t_used = sorted({r['index'] for r in refs})
+        i_used = sorted({g['textures'][t]['source'] for t in t_used})
+        for r in refs:
+            r['index'] = t_used.index(r['index'])
+        g['textures'] = [dict(g['textures'][t], source=i_used.index(g['textures'][t]['source'])) for t in t_used]
+        images = [images[i] for i in i_used]
+        g['images'] = images
     sdir = os.path.dirname(src)
     os.makedirs(os.path.join(out, 'textures'), exist_ok=True)
     for m in mats:
