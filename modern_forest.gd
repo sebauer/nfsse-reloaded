@@ -40,6 +40,7 @@ extends RefCounted
 ## What both shaders share. INSTANCE_CUSTOM of a plant: r = how much darker it is, g = its dissolve comes nearer
 ## (it is a card from "near" / (1 + g) on), b = its hue, -1 (cooler) ... 1 (warmer, yellower).
 const COMMON := """
+global uniform float temporal_dither;         // PostFx: the pattern moves per frame with TAA / FSR 2 (0 otherwise)
 uniform vec2 fade = vec2(-2.0, -1.0);         // the model is whole up to x m, gone at y; the card shows in the pixels it leaves
 uniform vec3 tint = vec3(1.0);
 varying vec3 n_world;
@@ -54,7 +55,7 @@ vec3 plant_colour(vec4 custom) {
 	return (1.0 - custom.r) * mix(mix(vec3(1.0), vec3(0.84, 0.95, 1.06), clamp(-custom.b, 0.0, 1.0)), vec3(1.16, 1.02, 0.76), clamp(custom.b, 0.0, 1.0));
 }
 bool model_here(float d, vec2 frag) {      // true where the model is drawn, false where the card: a screen pattern in between
-	float ign = max(fract(52.9829189 * fract(dot(frag, vec2(0.06711056, 0.00583715)))), 0.001);
+	float ign = max(fract(52.9829189 * fract(dot(frag + temporal_dither, vec2(0.06711056, 0.00583715)))), 0.001);
 	return (1.0 - smoothstep(fade.x, fade.y, d)) >= ign;
 }
 """
