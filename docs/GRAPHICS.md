@@ -957,7 +957,7 @@ What it does:
     with Fresnel and the sun's glitter (Godot's own specular on a smooth surface: dark and clear looking down, a
     mirror at flat angles), turquoise shallows and a foam fringe along the rocks.
   - One level plane with the same shader lies at the strip's height and reaches 3.2 km beyond the track on every
-    side, past the camera's far plane (3 km). From 1.1 to 2.7 km the water turns into the sky's own colour just
+    side, past the camera's far plane (3 km; with the distant landscape a second plane goes on to its end). From 1.1 to 2.7 km the water turns into the sky's own colour just
     above the horizon in that direction (the HDRI, sampled as the sky shader does), on top of the scene's haze: sea
     and sky meet without a line.
   - No edge, no fighting: plane and strip are at the same height and the shader works in world space, so where
@@ -970,6 +970,84 @@ What it does:
     What shows across the bay is the track's own far terrain and buildings, now with water in front.
   - Knobs in `modern_ocean.gd`: `REACH` 3200 m, `MASK_TEXEL` 20 m, `FADE` 1100 ... 2700 m, `DEEP` / `SHALLOW`
     colours, `WAVE` 0.5, `ROUGH` 0.07, `FOAM` 0.7; table: `material`, `shore` [0.47, 0.6].
+- **Distant landscape** (2026-12-16, `modern_horizon.gd`, table entry "horizon"; own switch: panel "Distant landscape
+  (modern look)", `--nohorizon`; default on with `--modern`). The game's world ends at the outer edge of the track's
+  terrain strips, 50 ... 250 m beside the road; beyond it stood the horizon picture, which the HDRI sky replaced.
+  Now the land goes on, 15 km out, on the land side only.
+  - **What the game's horizon shows.** The plan was to take the mountain skyline from the horizon picture, heading by
+    heading, so that mountains stand where the game painted them. `ModernHorizon.silhouette` does that (the picture
+    mapped as `HORIZON_SHADER` maps it: heading = picture x, elevation = rows above the horizon row / `rows_per_tan`
+    at the game's 96° view): sky = every colour of the picture's top rows, every clear blue and every bright grey;
+    going up a column from the horizon row the land ends at the first two sky pixels, smoothed over 5 columns. But
+    **CL1's picture is sea and sky all round** (so are CL2's and CL3's): no hills, no town. The mountains and towers
+    remembered from the game are AL1's and CY1's pictures. The reading finds exactly that on CL1 (0 % land, water
+    under the whole horizon), so CL1's skyline is invented: the table's "profile" ([heading, elevation] pairs,
+    2 ... 4.6°). Tried on the other pictures (no track but CL1 has a table yet): TR1's buttes and CY1's hills and
+    towers come out, AL1's blue-grey mountains too low (8 ... 25 rows of some 25 ... 37: they share the clouds'
+    colours), and the yellow evening skies of CL2 / CL3 are taken for land. A reading by colour, good enough to
+    start a table from, not to trust blindly ("silhouette": false turns it off).
+  - **Three layers**, one shader in world space (where they overlap they cannot differ in colour):
+    the *skirt* starts at the very vertices of the track's outermost strips (no gap) and reaches `SKIRT` 190 m out
+    along rays, round the open ends of the road too (their cross-sections, a fan of rays at each corner). A ray
+    stops where another part of the track's edge is nearer than its own start (the centre of the circle through
+    both, tangent to the edge), so in an inner bend the rays of both sides meet instead of crossing, and none
+    crosses the road. The *near grid* (`NEAR_CELL` 64 m, 2.3 km around the track) is cut away within `GRID_CLEAR`
+    25 m of the track's terrain and lies `SINK` 3 m lower where the skirt covers it; the *far grid* (`FAR_CELL`
+    192 m, out to the reach) is cut away under the near grid and lies 8 m lower along its rim. Nothing is
+    coplanar; seen from the road every overlap is hidden (the lower layer continues under the upper one).
+  - **Height** (`_field`): at the track the edge's own height (the lower envelope of the edge vertices, further out
+    its mean over a longer and longer stretch of road, so there is no step where the nearest piece of road
+    changes), fading to a base level over 1.8 km; rolling hills (`hills` 110 m, noise); the skyline's mountains:
+    ridged noise, at most the skyline's elevation seen from the nearest part of the road, the ridge standing
+    `ridge` 7 km out.
+  - **The sea.** Land only where `ModernOcean`'s mask has none, and none beside the track where its outermost strip
+    is the sea. Towards the coast (the sea strip's centre line and its straight continuation beyond both ends of
+    the road) the land comes down to a beach and dips under the water; beyond the road's end the coast first goes
+    on as steep as it was there (CL1 ends on a cliff). The camera now sees 24 km, so the sea got a second plane
+    around the first (`ModernOcean.extend`, mask 128 m per texel; the beach reaches 40 m into the fine mask and
+    200 m into the coarse one, so the mask's edge is under the sand). Open sea stays open to the horizon; the far
+    shore of CL1's bay is the track's own last leg and the land behind it.
+  - **Colour:** grass, dry grass in patches, rock on steep faces, sand at sea level, dark woods; the grass and rock
+    colours are the mean of the track's own grass and rock textures (so the join does not show), the Poly Haven
+    sets give the grain near the camera. Relief the mesh is too coarse for comes from three scales of noise as a
+    normal. Light: `TrackMaterial.TRACK_LIGHT`, as the track's terrain. No shadows are cast (the sun's shadow range
+    ends long before).
+  - **Trees:** the plant models' baked pictures on cards (`TREE_SHADER`, as the roadside props' far cards), one
+    MultiMesh per model: 25 000 on CL1, in the woods (the same noise mask as the ground's dark wood colour) up to
+    2.6 km from the track, thinning out; further away the ground's colour alone. Behind the track's painted tree
+    walls (table "woods_behind": the strips' materials) woods stand and trees rise over the wall's top edge.
+  - **Aerial perspective** (`AERIAL`, shared by land, trees and blocks; they are `fog_disabled` and do it
+    themselves): haze by distance with the scene's own density near the camera, handing over to a thin far
+    density (`AERIAL_FAR`), in the scene's haze colour near and the colour of the sky just above the horizon far
+    out (five taps of the HDRI, so no cloud shows through a ridge), a little bluer in between; the land's outer rim
+    goes to the sky altogether. The scene's haze (0.0006 / m: 83 % at 3 km) was made for a world of 3 km before a
+    painted horizon: with the landscape the track's own haze is × `HAZE_K` 0.3 (`SceneLight.haze_far`; the fog
+    zones' mist keeps its density). Without that the far coast was a pale shape.
+  - **The track beyond 3 km:** the cameras' far plane is the landscape's end, but the track's own meshes
+    (thousands) are still drawn only within `TRACK_FAR` 3000 m (a visibility range, as the game's far plane had
+    it); beyond it a stand-in of the track's terrain is drawn (a coarse strip from edge to edge, 120 pieces).
+    Without it driving along the bay cost 29 % of the frame rate (214 -> 152 FPS at segment 240).
+  - **Towns** (table "city"): boxes on a street grid, the tall ones in the middle, windows drawn by the shader
+    (floors of 3.3 m, glass darker and smoother, averaged where a window is smaller than a pixel), one MultiMesh.
+    The game's horizon shows none on CL1; its promenade has hotel sprites, so one town stands behind the promenade
+    and a smaller one on the far coast beyond the road's end (invented, 136 blocks; delete the entries to have
+    none).
+  - Cost: working it out takes 0.7 s (60 000 heights, each with a nearest-point search on the road and the
+    coast), so the result is kept in `user://modern_cache/` (per track, glb, table entry and script version;
+    `--nohorizoncache` builds every time); from the cache 40 ms. Frame rate (1600 x 900, RX 9070 XT, 840 frames
+    from segment 240 / 985 at 150 km/h, another Godot running beside): 190 / 200 FPS with it, 189 / 217 with
+    `--nohorizon`.
+  - Knobs in `modern_horizon.gd`: `REACH`, `RIDGE`, `HILLS` (table: `reach`, `ridge`, `hills`), `SKIRT`,
+    `SKIRT_ROWS`, `SKIRT_MIN`, `GRID_CLEAR`, `SINK`, `SINK_FAR`, `NEAR_CELL`, `NEAR_REACH`, `FAR_CELL`, `BASE_FADE`,
+    `BEACH`, `BEACH_OUT`, `BEACH_OUT_FAR`, `SEA_KEEP`, `HAZE_K` (table `haze`), `AERIAL_FAR` (table `aerial`),
+    `AERIAL_HAND` 8 km, `AERIAL_BLUE`, `TRACK_FAR`, `PROXY_NODES`, `TREE_REACH`, `FLOOR_H`; table: `profile`,
+    `silhouette`, `base`, `relief`, `colors` (grass, dry, rock, wood, sand), `woods_behind`, `trees` (`models`,
+    `per_km2`, `size`, `reach`, `tint`), `city` (`node`, `ahead`, `left`, `radius`, `blocks`, `height`, `street`,
+    `seed`).
+  - Open: the hills are noise, not a designed landscape; the far skyline is smooth (192 m cells); the towns'
+    blocks have no roofs, streets or lower houses; the track's stand-in beyond 3 km has no road, props or
+    buildings (the promenade's hotels disappear at 3 km as before); the mirror and the car's scenery probe see the
+    landscape with their own far planes (the mirror: the same); the variants T / R get the same day landscape.
 
 What keeps the game's texture: everything not in the table (on CL1: the painted bushes and trees at the edge; of
 the props the boards, the boat and the buildings, and every animated or
@@ -1008,6 +1086,9 @@ scene), so grip, skid marks, dust and sound are the same either way; `verify/mod
 | `POST_COLOR`, `POST_SIDES` | | grey 0.56, 10 | the sign posts and the boards' backs |
 | plant presets | `tools/make_modern_props.py` `PRESETS`, `palm()` | | how much of a plant is kept; the palm's shape |
 | sky table | `modern/sets.json` "skies": `file`, `sun_u`, `sun_elev`, `horizon` | | the sun's place in the picture, the haze colour |
+| "Distant landscape (modern look)", `--nohorizon` | `ModernHorizon.enabled`, table "horizon" | on | the land beyond the track's terrain (above); reloads the track |
+| `HAZE_K`, table `haze` | `modern_horizon.gd`, `SceneLight.haze_far` | 0.3 | × the track's own haze density while the landscape shows (1 = the scene's haze as without it) |
+| `--nohorizoncache` | `ModernHorizon.cache` | cache on | build the landscape on every load |
 
 Known limits of the prototype: the terrain is still the game's coarse, flat-shaded mesh, so the materials end at
 hard polygon edges; the kept painted bushes at the edge and the remaining sprites (buildings, boards) stand out against the new

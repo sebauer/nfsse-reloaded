@@ -10,7 +10,9 @@ extends SceneTree
 # Also: with the look on the track must have modern materials, and each must carry its glb material's name; the
 # 3D props (ModernProps), the sea (ModernOcean), the rails and fences (ModernRails) and the grass (ModernGrass: no patch inside the road's
 # verges) and the smooth terrain normals (ModernSmooth: no vertex moves)
-# are there only with the look on, as added children (the props' own nodes and materials stay).
+# are there only with the look on, as added children (the props' own nodes and materials stay). The distant landscape
+# (ModernHorizon) too: off, nothing of it and the cameras' far plane at the game's 3000 m; on, its meshes are there and
+# none of its land stands above the water further into the sea mask than its beach reaches.
 # Prints PASS / FAIL; needs a track with a table in modern/ (CL1).
 var main: Node
 var f := 0
@@ -36,7 +38,7 @@ func snapshot() -> Dictionary:
 		for c in n.get_children(): stack.append(c)
 		var mi := n as MeshInstance3D
 		if mi == null or mi.mesh == null or str(mi.name).begins_with("@"): continue    # (generated helpers: debug lines)
-		if str(mi.name) in ["modern_prop", "modern_far", "modern_ocean", "modern_rail", "modern_grass", "modern_scatter"]: continue      # ModernProps' / ModernOcean's added drawing
+		if str(mi.name) in ["modern_prop", "modern_far", "modern_ocean", "modern_rail", "modern_grass", "modern_scatter", "modern_horizon"]: continue      # ModernProps' / ModernOcean's added drawing
 		for s in mi.mesh.get_surface_count():
 			var m := mi.mesh.surface_get_material(s)
 			names.append("%s/%d=%s" % [mi.name, s, m.resource_name if m != null else ""])
@@ -56,6 +58,16 @@ func _positions() -> Dictionary:
 		out[str(mi.name)] = mi.mesh.surface_get_arrays(0)[Mesh.ARRAY_VERTEX]
 	return out
 
+## How many nodes under the track have `name` in their name.
+func _named(name: String) -> int:
+	var n := 0
+	var stack: Array[Node] = [main.get("track_root")]
+	while not stack.is_empty():
+		var nd: Node = stack.pop_back()
+		for c in nd.get_children(): stack.append(c)
+		if str(nd.name).contains(name): n += 1
+	return n
+
 func _process(_d: float) -> bool:
 	f += 1
 	var modern: ModernMaterial = main.get("modern")
@@ -74,6 +86,8 @@ func _process(_d: float) -> bool:
 		off["positions"] = _positions()
 		off["grass"] = (main.get("modern_grass") as ModernGrass).patches
 		off["rails"] = (main.get("modern_rails") as ModernRails).runs + (main.get("modern_rails") as ModernRails).hidden
+		off["horizon"] = (main.get("modern_horizon") as ModernHorizon).active or (main.get("modern_horizon") as ModernHorizon).nodes.size() > 0 \
+			or _named("modern_horizon") > 0 or (main.get("cam") as Camera3D).far != 3000.0
 		modern.enabled = true
 		main.call("_load_track", main.get("track_select").selected)
 	if f == 11:
@@ -128,6 +142,19 @@ func _process(_d: float) -> bool:
 		print("  smooth terrain meshes ", sm.smoothed, " (off: ", off.smoothed, "), meshes with other vertex positions than off: ", moved, " of ", pos_on.size())
 		ok = ok and sm.smoothed > 0 and int(off.smoothed) == 0 and moved == 0 and pos_on.size() == (off.positions as Dictionary).size()
 		ok = ok and bool(off.none) and modern.active and not modern.mats.is_empty() and named
+		# the distant landscape: only with the look on; land above the water only as far into the sea mask as the beach goes
+		var mh: ModernHorizon = main.get("modern_horizon")
+		var wet := 0; var deepest := 0.0; var land := 0
+		for p: Vector3 in mh.samples:
+			if p.y <= 0.0: continue
+			land += 1
+			deepest = maxf(deepest, -p.z)
+			if p.z < -(ModernHorizon.BEACH_OUT_FAR + 30.0): wet += 1
+		print("  distant landscape ", mh.active, " (off: ", off.horizon, "): ", mh.nodes.size(), " nodes, ", mh.stats.get("near_cells", 0), " + ", mh.stats.get("far_cells", 0),
+			" cells, ", mh.stats.get("trees", 0), " trees, ", mh.stats.get("blocks", 0), " blocks; camera far ", (main.get("cam") as Camera3D).far,
+			"; of ", land, " land samples ", wet, " over the sea (furthest into the sea mask: %.0f m)" % deepest)
+		ok = ok and mh.active and not bool(off.horizon) and mh.nodes.size() >= 3 and _named("modern_horizon") >= 1 and land > 1000 and wet == 0 \
+			and (main.get("cam") as Camera3D).far > 3000.0
 
 		ok = ok and int(off.props) == 0 and mp.models > 0 and (mp.signs > 0 or DisplayServer.get_name() == "headless")
 		print("PASS" if ok else "FAIL")
