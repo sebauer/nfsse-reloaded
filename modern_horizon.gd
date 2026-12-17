@@ -59,6 +59,7 @@ const TRACK_FAR := 3000.0        # m: the track's own meshes are drawn up to her
 const PROXY_NODES := 16          # road nodes per piece of that stand-in
 const PROXY_SINK := 1.5          # m it lies below the track's terrain (both are drawn for a moment where they change over)
 const TREE_REACH := 2600.0       # m from the track up to which tree cards stand (table "trees": "reach")
+const WALL_TREES := 3.0          # trees right behind a painted tree wall, per 6 m of wall (table "trees": "behind_walls")
 const FLOOR_H := 3.3             # m per floor of a town's blocks (windows)
 
 ## The aerial perspective shared by the three shaders: how much of the horizon's colour lies over a point at
@@ -198,7 +199,9 @@ void vertex() {
 	vec3 origin = MODEL_MATRIX[3].xyz;
 	vec3 up = MODEL_MATRIX[1].xyz;
 	float s = length(up); up /= s;
-	vec3 right = normalize(cross(up, INV_VIEW_MATRIX[2].xyz));
+	// towards the camera's place (not against its view direction: the cards must not turn when the camera pans)
+	vec3 to_view = PROJECTION_MATRIX[3][3] > 0.5 ? INV_VIEW_MATRIX[2].xyz : CAMERA_POSITION_WORLD - origin;
+	vec3 right = normalize(cross(up, to_view));
 	VERTEX = origin + (right * (UV.x - 0.5) + up * (1.0 - UV.y)) * size * s;
 	n_world = normalize(up * 0.8 + cross(right, up) * 0.6);
 	NORMAL = n_world;
@@ -294,6 +297,7 @@ var _has_sea := false
 var _wood_l := PackedFloat32Array()      # per node: the outermost strip is a painted tree wall (table "woods_behind"), 0 ... 1
 var _wood_r := PackedFloat32Array()
 var _q_wood := 0.0                       # _field(): how wooded the land is here for that reason
+var _wall_trees := WALL_TREES
 var _edge_trees := PackedVector3Array()  # places of trees right behind such walls (_skirt)
 var _near_sea := Rect2()                 # ModernOcean's near plane (fine mask)
 var _cap := [[], []]                     # the open ends' cross-sections: [[lateral, height, vertex], ...] by lateral
@@ -466,6 +470,7 @@ func _build(modern: ModernMaterial, ocean: ModernOcean, props: ModernProps, mode
 	_base = float(e.get("base", _base))
 	_skyline(track, e)
 	var chain := _chain(road)
+	_wall_trees = float((e.get("trees", {}) as Dictionary).get("behind_walls", WALL_TREES))
 	var t1 := Time.get_ticks_usec()
 	var skirt := _skirt(chain)
 	var t2 := Time.get_ticks_usec()
@@ -951,7 +956,8 @@ func _skirt(chain: Dictionary) -> Array:
 			col[i * rows + r] = Color(0, _q_wood, 0, 1)
 		# trees right behind a painted tree wall: its top edge is no longer a bare line
 		if col[i * rows].g > 0.5 and skip[i] == 0:
-			for k in 3:
+			var want := _wall_trees
+			for k in int(want) + (1 if rng.randf() < want - int(want) else 0):
 				var f := rng.randf_range(0.02, 0.16) if k == 0 else rng.randf_range(0.1, 1.0)
 				var r := 1
 				while r < rows - 1 and float(SKIRT_ROWS[r]) < f: r += 1
