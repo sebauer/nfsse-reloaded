@@ -124,6 +124,7 @@ var sun: DirectionalLight3D  # = scene_light.sun
 var track_mat := TrackMaterial.new()   # Reloaded: the track shader, emissive lights, far glow (track_material.gd)
 var track_overlaps := TrackOverlaps.new()   # Reloaded: where far road parts overlap, only the camera's leg
 var reflect: TrackReflect = null     # Reloaded: the track's reflection table (walls, ceilings; track_reflect.gd), null = none
+var echoes: EngineEchoes             # Reloaded: the own engine's echoes from that table (engine_echoes.gd)
 var track_lights: TrackLights  # Reloaded: lights at the lamps painted into the tunnels (track_lights.gd)
 var car_lights: CarLights      # Reloaded: the car's headlights, tail and brake lights (car_lights.gd)
 var horizon_mirror_mode := "auto"      # game panel "Horizon mirror" (--horizonmirror=auto|on|off, HORIZON_MIRROR)
@@ -368,7 +369,13 @@ func _ready() -> void:
 	_setup_input()
 	_build_world()
 	snd = CarSound.new(); snd.name = "sound"; body.add_child(snd); snd.attach(car)   # stays when the body is rebuilt
+	echoes = EngineEchoes.new(); echoes.name = "echoes"; add_child(echoes); snd.echoes = echoes
 	SoundBuses.apply_cmdline(OS.get_cmdline_user_args())   # --vol-<group>=<percent>
+	for a in OS.get_cmdline_user_args():                    # --reflections=<percent> (0 = off): the engine echoes
+		if a.begins_with("--reflections="):
+			var pct := float(a.substr(14))
+			EngineEchoes.enabled = pct > 0.0
+			if pct > 0.0: EngineEchoes.level = clampf(pct / 100.0, 0.0, EngineEchoes.LEVEL_MAX)
 	CarSound.field_db = 0.0                                 # static: no budget left from an earlier instance
 	ai_lines.visible = "--ailines" in OS.get_cmdline_user_args(); add_child(ai_lines)
 	_build_ui()
@@ -1757,6 +1764,28 @@ func _add_mixer_controls(box: VBoxContainer) -> void:
 	dd.value_changed.emit(dd.value)
 	var dd_row := HBoxContainer.new(); box.add_child(dd_row)
 	dd_row.add_child(dd_label); dd_row.add_child(dd)
+	# the own engine's echoes from the walls and ceilings (engine_echoes.gd): on / off and a level, not part of "Reset mixer"
+	var refl_tip := "Reloaded only: your engine echoes from the real walls, fences, cliffs and tunnel ceilings beside and above the car (delayed by the distance, from the wall's side)"
+	var refl := CheckBox.new(); refl.text = "Reflections"; refl.focus_mode = Control.FOCUS_NONE
+	refl.button_pressed = EngineEchoes.enabled; refl.tooltip_text = refl_tip
+	for k in ["font_color", "font_pressed_color", "font_hover_color", "font_hover_pressed_color"]:
+		refl.add_theme_color_override(k, gold)
+	refl.toggled.connect(func(on: bool) -> void: EngineEchoes.enabled = on)
+	box.add_child(refl)
+	var rl_label := Label.new(); rl_label.add_theme_font_size_override("font_size", 13)
+	rl_label.add_theme_color_override("font_color", gold); rl_label.custom_minimum_size.x = 230
+	rl_label.tooltip_text = refl_tip; rl_label.mouse_filter = Control.MOUSE_FILTER_PASS
+	var rlv := HSlider.new(); rlv.min_value = 0; rlv.max_value = EngineEchoes.LEVEL_MAX * 100.0; rlv.step = 5
+	rlv.focus_mode = Control.FOCUS_NONE; rlv.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	rlv.size_flags_vertical = Control.SIZE_SHRINK_CENTER
+	rlv.tooltip_text = "%s\n0 ... 200 %% of the echoes' level (100 %% = as designed, 200 %% = +6 dB, 0 = off; default 100 %%); --reflections=<percent>; reflections level" % refl_tip
+	rlv.value_changed.connect(func(v: float) -> void:
+		EngineEchoes.level = v / 100.0
+		rl_label.text = "Reflections level: %d %%%s" % [int(v), "  (off)" if v <= 0.0 else "  (%+.1f dB)" % linear_to_db(v / 100.0)])
+	rlv.value = EngineEchoes.level * 100.0
+	rlv.value_changed.emit(rlv.value)
+	var rl_row := HBoxContainer.new(); box.add_child(rl_row)
+	rl_row.add_child(rl_label); rl_row.add_child(rlv)
 	var sliders: Array[HSlider] = []
 	for g: Array in SoundBuses.GROUPS:
 		var bus: StringName = g[0]
@@ -1776,7 +1805,7 @@ func _add_mixer_controls(box: VBoxContainer) -> void:
 		row.add_child(label); row.add_child(sl)
 		sliders.append(sl)
 	var reset := Button.new(); reset.text = "Reset mixer (defaults: 100 %, Road Noise 70 %)"; reset.focus_mode = Control.FOCUS_NONE
-	reset.tooltip_text = "Every group slider back to its default: 100 %, Road Noise 70 % (the effects volume, the reverb, the cabin damping and the cabin room stay)"
+	reset.tooltip_text = "Every group slider back to its default: 100 %, Road Noise 70 % (the effects volume, the reverb, the cabin damping, the cabin room and the reflections stay)"
 	reset.pressed.connect(func() -> void:
 		for k in sliders.size(): sliders[k].value = SoundBuses.GROUPS[k][3])
 	box.add_child(reset)
@@ -2695,6 +2724,23 @@ func _place_listener(dt: float) -> void:
 	for o: Opponent in opponents:
 		if is_instance_valid(o) and o.sound != null: sounds.append(o.sound)
 	CarSound.ease_field_db(CarSound.field_target_db(sounds), dt)
+	echoes.update(dt, echo_targets(), snd.listen_shift)
+
+## The own engine's echoes at the car now (EngineEchoes.targets): the reflection table at the car's place, the road's
+## right vector and normal there, the engine and the camera; [] without a table or a road.
+func echo_targets() -> Array:
+	if reflect == null or road == null or car == null: return []
+	var bp := body.global_position
+	var p2 := Vector2(bp.x, bp.z)
+	var f := road.along_f(car.segment, car.pos)
+	var i := floori(f); var u := clampf(f - i, 0.0, 1.0)
+	var r := road.right[road.node(i)].lerp(road.right[road.node(i + 1)], u).normalized()
+	var n := road.plane(car.segment).normal
+	var p0 := Vector3(bp.x, road.height(car.segment, p2), bp.z)
+	var k := road.node(roundi(f))
+	var eng := snd.engine_on.player.global_position - snd.listen_shift   # the real engine on the drawn car
+	return EngineEchoes.targets(reflect.at(f, car.road_offset), car.road_offset,
+			Vector2(road.verge_l[k], road.verge_r[k]), eng, cam.global_position, p0, r, n)
 
 ## Start camera of the race simulation (race_start.gd, the game's camera mode 8): from 38 m behind and 9 m up
 ## towards the driver's eye, then the selected view. Drawn like the chase views (view object fov 96).
@@ -2825,7 +2871,7 @@ func _track_hud() -> String:
 ## kinds; "" without a table.
 func _walls_hud() -> String:
 	if reflect == null or road == null: return ""
-	return "\n" + TrackReflect.text(reflect.at(road.along_f(car.segment, car.pos), car.road_offset))
+	return "\n" + TrackReflect.text(reflect.at(road.along_f(car.segment, car.pos), car.road_offset)) + "   " + echoes.text()
 
 ## Drive log (Reloaded, telemetry): starts writing one CSV line per physics tick to `path` (absolute, res:// or
 ## user://; "" = user://drivelog_<car>_<track>_<time>.csv). Header lines start with '#'. Buffered; written on stop,

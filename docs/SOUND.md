@@ -35,6 +35,8 @@ Master             hard limiter (LIMITER_CEILING_DB -0.3 dBFS), the last effect
     │  │                   (+ cabin impact low shelf)
     │  └ Road Noise        wind / road noise (slot 41, the `wind` voice of every car: player and opponents), default 70 %
     ├ Ambient           roadside loop, TR6 tunnel / bridge sounds           (+ cabin low-pass)
+    ├ Reflections       the own engine's echoes (section 4, "Reflections: engine echoes") (+ cabin low-pass)
+    │  └ Echo left / right / up A, B   six delay lines (AudioEffectDelay, low-pass); no sliders
     └ Opponents         compressor (COMP_*) on the opponents' sum, then the "Opponents" slider (the opponents' master)
        ├ Opponent Engine   the opponents' engine loops                   (+ cabin low-pass: CABIN_OUTSIDE_CUTOFF_HZ, faded)
        ├ Opponent Tyres    the opponents' squeal                         (+ cabin low-pass)
@@ -509,8 +511,9 @@ the +3.01 dB amplifier, `seat_x`).
 - Level budget for the opponents' sum, compressor on it, mix trim and a hard limiter on Master (section 2, "Headroom").
 - Closed cabin in the cockpit view: outside low-pass, the own car's shelves and small room, heavier impacts (section 2,
   "Closed cabin").
+- Echoes of the own engine from the real walls, fences, cliffs and ceilings ("Reflections: engine echoes" below).
 
-### Reflections: geometry table (2026-12-15, step 1: data only, nothing audible yet)
+### Reflections: geometry table (2026-12-15, step 1: the data; heard since step 2, below)
 
 Goal: echoes of the own engine from the real surfaces beside and above the road (a delayed, filtered copy from the
 wall's side). Step 1 is the data: per track a table of where those surfaces are. The TRI's invisible walls (node
@@ -550,8 +553,8 @@ roadside model, 4 bitmap = roadside sprite), and per node (arrays of `count`):
 - `up`: `d` ceiling height above the road (-1 = none within `max_up`), `k` kind.
 
 **Read by** `track_reflect.gd` (`TrackReflect`, loaded by main.gd with the track): `at(fractional node, metres right
-of the centre)` gives left / right from that place across the road, the ceiling, the wall heights (between two
-nodes interpolated when both have a value, else the nearer node's) and the kinds. The F3 overlay shows it at the
+of the centre)` gives left / right from that place across the road, the ceiling, the wall heights and the surfaces'
+angles (between two nodes interpolated when both have a value, else the nearer node's) and the kinds. The F3 overlay shows it at the
 player's car: `Walls L x.x m / R x.x m / up x.x m   high L .. R ..   <kinds>` ("-" = none).
 
 **Checked by** `verify/track_reflect.gd` (AL1: the first tunnel 1596-1607 has both walls at 10 m and the ceiling at
@@ -562,6 +565,89 @@ distance, largest error 0.06 m).
 "ceiling" for one node; TR3's grid area two sprites reaching into the road at nodes 24 and 29); a ray that grazes a
 gently rising bank reports that terrain with a low height and a small angle `a` (weigh by `h` and `a`); one ray per
 side and height from the centre line, so a narrow gap in a wall or a prop between two nodes can be missed.
+
+### Reflections: engine echoes (2026-12-16, step 2)
+
+The own engine is heard a second time from each real surface beside and above the car: one echo from the left wall,
+one from the right, one from the ceiling, from the geometry table above. Goal: on stereo speakers a wall or a tunnel
+sounds "there" (the whoosh when passing a wall), the open road stays as it was. `engine_echoes.gd` (`EngineEchoes`,
+made by main.gd next to the player's `CarSound`, which forwards its engine voices to it), driven per drawn frame by
+`main._place_listener` -> `main.echo_targets()`.
+
+**Image sources.** Per surface the engine is mirrored across the surface's plane: the side walls are planes normal to
+the road's right vector (interpolated between the nodes) through the hit point at the table's distance from the car's
+place (`TrackReflect.at(fractional node, car.road_offset)`), the ceiling a plane normal to the road plane at the
+table's height above the road point under the car. The path is image -> camera: the own car is heard from the camera
+in every view (section 3 "Listener"), so the echoes are too; the echo voices sit at image + `listen_shift`, so Godot
+pans them by the image's direction from the listener exactly as the own voices (stereo width 0.75, no rear shading,
+no Doppler). In the cockpit view (camera = the driver's eye) a wall 10 m to each side gives 57 / 60 ms (the eye is
+0.4 m left of the centre line), AL1's tunnel ceiling (8 m) 42.5 ms: the engine (0.5 m up, 1.3 m ahead) is mirrored to
+15.5 m and the ear is 1.0 m up. The camera beyond a surface (a chase camera above a low ceiling) hears no echo from it.
+
+**Level** relative to the engine's logic level (so throttle, lift and the on / off crossfade carry over):
+`ECHO_LEVEL_DB` (-6 dB) + the player's distance law on the path (`CarSound.distance_gain`: full within 3 m, then
+inverse distance) + the weights, capped at `ECHO_MAX_DB` (-6 dB):
+- height: amplitude x clamp(h / `ECHO_FULL_HEIGHT_M` 3 m) (a 1 m fence -9.5 dB, a rock wall full);
+- angle: smoothstep(`ECHO_ANGLE_MIN` 15, `ECHO_ANGLE_FULL` 45 degrees) of the surface's angle to the road plane: a
+  slope sends the sound upwards, so grazing banks (the table's low h / small a) are silent, AL1's tunnel walls (48
+  degrees) full;
+- kind: bitmap (roadside sprites: trees, banners; solid quads in the table) `ECHO_BITMAP_DB` -6 dB and half the
+  low-pass cutoff; terrain, fence and 3D models as they are;
+- times the panel's "Reflections level" and the Player Engine slider (the echo is the own engine's; not the other
+  group sliders).
+Examples (cockpit geometry, `verify/sound_reflect.gd`): AL1 tunnel walls at 10 m -22.9 / -23.3 dB, its ceiling
+-20.2 dB, the portal node 1596 (walls at 8 m) -20.9 dB; the 1.0 m right fence along 81-115 (20-26 m away) -36 ... -42 dB
+(there, but faint); a wall 2 m beside the car about -9 dB. A low-pass per echo (the air and a rough surface): Godot's
+12 dB/octave low-pass (`FILTER_6DB`, Q 0.5) at `ECHO_LP_NEAR_HZ` 6 kHz for a path up to 5 m, falling logarithmically
+to `ECHO_LP_FAR_HZ` 1.5 kHz at 60 m and beyond.
+
+**Ignored hits** (the table's known limits): a ceiling below `ECHO_MIN_CEILING_M` (3 m: AL1's finish banner, a sprite
+1.5 m "above" the road at node 1901) or of kind bitmap; a bitmap hit on a side nearer to the centre line than the
+road's edge (`TrackRoad.verge_l / verge_r`: TR3's grid, sprites at 3.8 / 2.5 m with the verge at 5 m); no table, no
+hit within 40 m (`max_side`) or 50 m up: silent.
+
+**Delay lines, and why two per echo.** Godot 4.7 plays one player into exactly one bus, and its `AudioEffectDelay`
+reads at an integer tap without interpolation: a tap changed while signal passes jumps (measured 2026-12-16, a 220 Hz
+tone: about 1000 x the tone's own second difference, a hard click). So:
+- every echo has two buses, "Echo <side> A" and "B" (`SoundBuses.echo_bus`): `AudioEffectDelay` with dry 0, tap 1 at
+  0 dB, no tap 2, no feedback, then the echo's low-pass; both send into `Reflections`;
+- each line is fed by its own copies of the engine on / off loops (2 x 2 x 3 = 12 `AudioStreamPlayer3D`, top level):
+  the same stream, started in the same frame as the dry voice (`play(dry position)`), the same pitch scale and logic
+  level every tick (`CarSound._start / _level / _stop` forward to `EngineEchoes.start / follow / stop`), so the copy is
+  sample-locked to the dry voice and the bus delay makes it a true delayed copy (the comb against the dry sound is the
+  whoosh); with Reflections off and faded they are stopped (no mixing cost);
+- a line's delay is only changed while its input has been silent for longer than both its old and its new delay plus
+  `ECHO_SILENT_MARGIN_MS` (80 ms: the volume reaches the mix a frame or so after it is set; 20 ms still clicked in the
+  test, 60 ms did not). A new distance (more than `ECHO_DELAY_STEP_MS` 1 ms of delay away) is reached by setting the
+  idle line and crossfading the two lines' inputs linearly over `ECHO_XFADE_S` (60 ms); when the echo is silent the
+  active line is set at once and the level fades in. While the distance keeps changing (a car drifting towards a wall
+  at 7 m/s) the delay follows in steps of about 10 ms every 0.2 s;
+- the level eases to its target with `ECHO_GAIN_TIME_S` (80 ms), the low-pass cutoff likewise (logarithmically).
+Rejected: one line per echo with a "duck, move, fade in" (gaps whenever the distance changes), a bank of fixed delays
+(dozens of buses), `AudioEffectChorus` (interpolates, but at most 50 + 20 ms: a wall up to 6 m), a bus send (Godot has
+one send per bus; the Area3D reverb send is one bus per area).
+
+**Views and the cabin.** As the own car: from the camera (chase views: the echo's path from the image to the
+camera, so it is relatively louder against the engine there, as it would be). The Reflections bus is in
+`SoundBuses.MUFFLED_GROUPS`: in the closed cabin it gets the outside low-pass (400 Hz first order, faded with the
+stage, "Cabin damping") like the opponents and Ambient: an echo is a sound from outside. The tunnel reverb on SFX acts
+on the echoes as well; in AL1's tunnel the three echoes sum to about -17 dB below the engine, the reverb's wet 0.3
+stays the larger part of the tunnel sound (by-ear starting values: listen whether the combination is muddy).
+
+**Headroom.** Each echo at most `ECHO_MAX_DB` (-6 dB) below the engine's logic level before the pan law; at the side
+the near channel gets +2.75 dB (stereo width 0.75), so -3.25 dB. Worst case (walls hugging both sides and a low
+ceiling, every echo at the cap): the own engine's channel rises by +2.4 dB power (all sample peaks in phase, the
+bound: +7.5 dB; delayed copies of a loop are not in phase). Realistic: AL1's tunnel +0.1 dB power, a wall 2 m beside
+the car about +0.9 dB. The own engine alone is about -6 dBFS at full throttle in the cockpit (the mix trim), so the
+limiter's reasoning (section 2) holds; `verify/sound_levels.gd` (the grid and the pack, no walls there) is unchanged.
+
+**Cost.** `EngineEchoes.update()` 22-30 us per frame (median, `verify/sound_reflect.gd`, headless); the mixer adds
+12 resampled voices (while the engine plays and Reflections is on) and 6 delay + low-pass buses: small next to the
+84 opponent voices of a full field.
+
+**Panel.** "Reflections" checkbox (default on) and "Reflections level" (0 ... 200 % of amplitude, default 100 %;
+`--reflections=<percent>`, 0 = off); not part of "Reset mixer". The F3 overlay's "Walls" line ends with the echoes:
+`Echoes L 58 ms -23 dB / R ... / up ...` ("-" = silent, below -60 dB).
 
 ## 5. Regression check
 
@@ -593,6 +679,17 @@ ahead / beside unshaded (cutoff 5000 Hz, level by the law), behind `REAR_LEVEL_D
 `godot_shelf_db(REAR_SHADE_DB)` at a lower cutoff, the same with the shading off, the player's own voice behind unshaded; "panel"
 also drives the Stereo width slider, the Rear shading checkbox and (2026-12-15) the Distance damping slider (100 / 200 %). `verify/sound_levels.gd` "behind vs beside": behind =
 ahead + `REAR_LEVEL_DB` (was: equal), its near-ear estimate is Godot's law (`pan_db`; was 1.9 dB x the sideways share).
+`verify/sound_reflect.gd` (2026-12-16, not in `run_all.sh`; `Godot --headless --path . -s res://verify/sound_reflect.gd`):
+the engine echoes on AL1 with the cockpit's geometry: the tunnel (1596-1607) all three active, the sides' delays at 2 x
+the table's distance / 343 m/s, the ceiling's 42.5 ms, levels between -30 dB and `ECHO_MAX_DB`; the open valley
+(464-476) silent; the right fence (81-115) right active, left as the table; no ceiling echo from the finish banner;
+TR3's grid sprites inside the verge silent; Reflections off silent; `CarSound` forwards the engine voices' level and
+pitch; then a click test through Godot's dummy driver (a 220 Hz tone, not looped, as the engine through the right echo,
+`AudioEffectCapture` after Reflections, the wall sweeping 2 -> 30 -> 2 m and jumping 30 -> 6 m -> none -> 12 m): the
+largest second difference stays below 10 x the tone's own (measured 2.4 ... 5.8 x; with the delays moved under signal
+about 80 x, with a 20 ms silence margin about 40 x); and the update's cost.
+`verify/sound_mixer.gd` also checks the Reflections bus and its six lines (layout), the cabin low-pass on Reflections,
+the "Reflections" checkbox and "Reflections level" slider (not reset by "Reset mixer").
 `verify/sound_mixer.gd` also checks the mix trim (effects volume 127 = `MIX_TRIM_DB`), the Opponents slider
 (`--vol-opponents=`, the bus created once, its panel slider and Reset), and since 2026-12-13 the cabin fade (on at once
 at the first tick, the target at once on a switch, half way at the logarithmic middle, off at the end, back in at the
@@ -656,6 +753,13 @@ their result is what the reference above froze.
 | `car_sound.gd` | `ENGINE_Z` / `ENGINE_Z_DEFAULT`, `ENGINE_Y` | 1.3 m (front), Diablo / 512 TR -1.0, NSX -0.9, 911 -1.7; 0.5 m | engine voice position |
 | `car_sound.gd` | `WIND_POS`, `FRONT_POS`, `REAR_POS`, `FRONT_SIDE_M`, `HORN_POS`, `SHIFT_POS`, `WALL_SIDE_M`, `PROP_POS`, `CRASH_POS` | see the file | where the voices sit on the car |
 | `car_sound.gd` | `ROADSIDE_SIDE_M`, `ROADSIDE_Y`, `TUNNEL_SHOT_SIDE_M`, `TUNNEL_SHOT_Y`, `BRIDGE_POS` | 2.8 m, 1.0 m, 2.8 m, 1.35 m (6 m, 1.0, 4 m, 1.5 until 2026-12-13) | the player's track sounds beside / under the car, within `REF_DISTANCE` of the ear |
+| panel / `--reflections=` | Reflections, Reflections level | on, 100 % | `EngineEchoes.enabled` / `level` (0 ... 200 % of amplitude): the own engine's echoes |
+| `engine_echoes.gd` | `ECHO_LEVEL_DB`, `ECHO_MAX_DB` | -6 dB, -6 dB | an echo's level against the engine's logic level on top of the player's distance law on its path; the cap per echo |
+| `engine_echoes.gd` | `ECHO_BITMAP_DB`, `ECHO_BITMAP_LP` | -6 dB, x 0.5 | roadside sprites reflect less and duller |
+| `engine_echoes.gd` | `ECHO_FULL_HEIGHT_M`, `ECHO_ANGLE_MIN`, `ECHO_ANGLE_FULL` | 3 m, 15, 45 degrees | weights: wall height (amplitude x h / 3 m), surface angle (smoothstep; grazing banks silent) |
+| `engine_echoes.gd` | `ECHO_MIN_CEILING_M` | 3 m | lower "ceilings" (sprite banners) ignored |
+| `engine_echoes.gd` | `ECHO_LP_NEAR_HZ`, `ECHO_LP_FAR_HZ`, `ECHO_LP_NEAR_M`, `ECHO_LP_FAR_M` | 6000 Hz, 1500 Hz, 5 m, 60 m | the echo's low-pass by its path (logarithmic) |
+| `engine_echoes.gd` | `ECHO_GAIN_TIME_S`, `ECHO_XFADE_S`, `ECHO_DELAY_STEP_MS`, `ECHO_SILENT_MARGIN_MS` | 0.08 s, 0.06 s, 1 ms, 80 ms | smoothing: level time constant, the two delay lines' crossfade, the smallest delay change, the silence before a line's delay moves (no clicks) |
 | `sound_logic.gd` | `SHIFT_SOUND_IN_ANY_VIEW` | false | true = shift sound also in the outside views (not the game) |
 
 Known side effects to listen for: the TR6 bridge rattle restarts a voice every tick as the game did (unconfirmed by

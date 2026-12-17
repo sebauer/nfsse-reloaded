@@ -3,7 +3,8 @@
 ##   3D pan-law amplifier PAN_LAW_DB) <- Cabin (the closed-cabin stage, below) <- Player Engine, Player Tyres,
 ##   Player FX, Road Noise; SFX <- Ambient; SFX <- Opponents (compressor, COMP_*; its slider = the opponents' master)
 ##   <- Opponent Engine, Opponent Tyres, Opponent FX (the group sliders, 0..200 %; default 100 %, Road Noise 70 %:
-##   GROUPS).
+##   GROUPS); SFX <- Reflections (the own engine's echoes, engine_echoes.gd; the cabin's outside low-pass) <- six
+##   delay lines "Echo <side> A / B" (AudioEffectDelay, then a low-pass).
 ## Closed cabin (main.gd: the drawn view is the real cockpit with its dashboard, or the sound view forced inside): the
 ## world outside (the opponent groups and Ambient) through a first-order low-pass, the own car through the Cabin bus
 ## (a gentler first-order low-pass, a low-shelf body boom, a small-room reverb) and the Player FX impacts with extra bass. Every cabin effect is
@@ -25,6 +26,11 @@ const AMBIENT := &"Ambient"
 const ROAD_NOISE := &"Road Noise"
 const OPPONENTS := &"Opponents"     # the opponent groups' sum: the compressor, then its slider (opponents' master)
 const CABIN := &"Cabin"             # the own car's sum in the closed cabin (shelves, small room); no slider
+## The own engine's echoes (engine_echoes.gd): the sum of the six delay lines "Echo <side> A / B" (each an
+## AudioEffectDelay, tap 1 only, then a low-pass); an outside sound, so it gets the closed cabin's outside low-pass
+## (MUFFLED_GROUPS). No group slider: the panel's "Reflections level" scales the echo voices themselves.
+const REFLECTIONS := &"Reflections"
+const ECHO_SIDE_NAMES: Array[String] = ["left", "right", "up"]
 ## The groups in panel order: bus, command line key (--vol-<key>=<percent>), tooltip, default (%).
 ## Every default is 100 % (the mix as designed) except Road Noise: 70 % (-3.1 dB), the owner's choice by ear
 ## (2026-12-09: the wind / road noise was too loud against the rest at 100 %).
@@ -40,7 +46,7 @@ const GROUPS: Array = [
 	[OPPONENTS, "opponents", "Opponents' master: over the three opponent groups (engines, tyres, FX), after their compressor", 100.0],
 ]
 const OUTSIDE_GROUPS: Array = [OPPONENT_ENGINE, OPPONENT_TYRES, OPPONENT_FX]   # the opponents: into Opponents
-const MUFFLED_GROUPS: Array = [OPPONENT_ENGINE, OPPONENT_TYRES, OPPONENT_FX, AMBIENT]   # low-pass in the closed cabin
+const MUFFLED_GROUPS: Array = [OPPONENT_ENGINE, OPPONENT_TYRES, OPPONENT_FX, AMBIENT, REFLECTIONS]   # low-pass in the closed cabin
 ## Into the Cabin bus. Road Noise too: it also carries the opponents' wind, which then gets the cabin shelves as well
 ## (it is heard through the body like the own wind; the opponents' wind is quiet next to their engines).
 const CABIN_GROUPS: Array = [PLAYER_ENGINE, PLAYER_TYRES, PLAYER_FX, ROAD_NOISE]
@@ -154,6 +160,19 @@ static func ensure() -> void:
 	for e: AudioEffect in [own, ls, room]:           # 0 low-pass, 1 low shelf, 2 small room
 		AudioServer.add_bus_effect(cab, e, AudioServer.get_bus_effect_count(cab))
 		AudioServer.set_bus_effect_enabled(cab, AudioServer.get_bus_effect_count(cab) - 1, false)
+	var refl := _add(REFLECTIONS, SFX)               # before its delay lines
+	var rlp := AudioEffectLowPassFilter.new(); set_first_order_lowpass(rlp, CABIN_OPEN_HZ)
+	AudioServer.add_bus_effect(refl, rlp, 0)
+	AudioServer.set_bus_effect_enabled(refl, 0, false)
+	for side in ECHO_SIDE_NAMES.size():
+		for line in 2:
+			var ei := _add(echo_bus(side, line), REFLECTIONS)
+			var dl := AudioEffectDelay.new()
+			dl.dry = 0.0; dl.tap1_active = true; dl.tap1_delay_ms = 20.0; dl.tap1_level_db = 0.0; dl.tap1_pan = 0.0
+			dl.tap2_active = false; dl.feedback_active = false
+			AudioServer.add_bus_effect(ei, dl, 0)
+			var elp := AudioEffectLowPassFilter.new(); elp.cutoff_hz = 6000.0; elp.db = AudioEffectFilter.FILTER_6DB
+			AudioServer.add_bus_effect(ei, elp, 1)
 	var comp := AudioEffectCompressor.new()
 	comp.threshold = COMP_THRESHOLD_DB; comp.ratio = COMP_RATIO; comp.attack_us = COMP_ATTACK_US
 	comp.release_ms = COMP_RELEASE_MS; comp.gain = COMP_GAIN_DB
@@ -187,6 +206,10 @@ static func _add(name: StringName, send: StringName) -> int:
 	AudioServer.set_bus_name(i, name)
 	AudioServer.set_bus_send(i, send)
 	return i
+
+## The bus of echo line `line` (0 / 1 = A / B) of side `side` (ECHO_SIDE_NAMES index): "Echo left A" ...
+static func echo_bus(side: int, line: int) -> StringName:
+	return StringName("Echo %s %s" % [ECHO_SIDE_NAMES[side], "AB"[line]])
 
 static func bus(name: StringName) -> int:
 	ensure()

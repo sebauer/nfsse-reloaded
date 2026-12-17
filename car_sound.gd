@@ -201,6 +201,9 @@ static func view_target_db(d_view: float, d_seat: float) -> float:
 ## from the listener on the car. Zero in the views from the seat (the listener is the camera there) and for opponents.
 var listen_shift := Vector3.ZERO:
 	set(s): listen_shift = s; _place()
+## The own engine's echoes (engine_echoes.gd, the player's car only; main.gd sets it): the engine on / off voices'
+## starts, levels and stops are forwarded to its copies.
+var echoes: EngineEchoes = null
 var last_shots: Array = []   # [slot, kind] of the one-shots started in the last tick (logs, tests)
 var held := false            # the game's pause: every voice held (set_paused)
 var reverb_mix := 0.0        # the player's tunnel reverb ramp (0..1)
@@ -293,6 +296,7 @@ func silence() -> void:
 func set_paused(on: bool) -> void:
 	held = on
 	for v: Voice in _voices(): v.player.stream_paused = on
+	if echoes != null: echoes.set_paused(on)
 
 ## True while the voices are held: the flag, and every playing voice paused (verify/pause.gd; headless nothing plays).
 func is_paused() -> bool:
@@ -312,6 +316,11 @@ func _stop(v: Voice) -> void:
 	if v == null: return
 	v.slot = -1; v.vol = 0; v.ticks_left = 0.0
 	if v.player.playing: v.player.stop()
+	if echoes != null and _echo_src(v) >= 0: echoes.stop(_echo_src(v))
+
+## The echo source index of an engine voice (0 on, 1 off), else -1.
+func _echo_src(v: Voice) -> int:
+	return 0 if v == engine_on else (1 if v == engine_off else -1)
 
 ## Headless runs have no mixer: a playback started there is never released (leak warning at exit).
 func _can_play(v: Voice) -> bool:
@@ -327,6 +336,7 @@ func _start(v: Voice, slot: int) -> void:
 	if _can_play(v):
 		v.player.play()
 		if held: v.player.stream_paused = true     # the pause (set_paused)
+	if echoes != null and _echo_src(v) >= 0: echoes.start(_echo_src(v), v.player.stream, v.player)
 
 ## Keeps a looping `slot` on `v` with the logic's volume / pitch, starting it if needed. A slot no loaded bank has is
 ## refused and the voice left as it is (the game's library, 0x95a95: TR7's roadside fade-out asks for 62).
@@ -342,6 +352,7 @@ func _level(v: Voice, vol: int, pitch: int, db := 0.0) -> void:
 	var a := float(v.meta.get("volume", 127)) / 127.0 * float(v.vol) / 127.0
 	v.logic_db = linear_to_db(a) + db if a > 0.0 else -80.0
 	_out(v)
+	if echoes != null and _echo_src(v) >= 0: echoes.follow(_echo_src(v), v.player.pitch_scale, v.logic_db)
 
 ## Distance gain (linear) at `d` metres from the listener, Godot's max_distance fade included (see REF_DISTANCE).
 static func distance_gain(d: float) -> float:

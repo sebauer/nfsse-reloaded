@@ -45,7 +45,10 @@ extends SceneTree
 #    puts them back to their defaults (100 %, Road Noise 70 %), and the
 #    command line default (run with -- --vol-ambient=50) is applied; the "Cabin damping" slider drives cabin_damping,
 #    the "Stereo width" slider CarSound.stereo_width, the "Rear shading" checkbox CarSound.rear_shading, the "Distance
-#    damping" slider (percent) CarSound.distance_damping.
+#    damping" slider (percent) CarSound.distance_damping, the "Reflections" checkbox EngineEchoes.enabled and the
+#    "Reflections level" slider EngineEchoes.level (not touched by "Reset mixer").
+#    Layout also: the Reflections bus (cabin low-pass, effect 0) into SFX, the six echo lines "Echo <side> A / B" (delay,
+#    dry 0, then a low-pass) into Reflections; the closed cabin switches Reflections' low-pass with the outside ones.
 # 5. main.gd's views: the closed cabin is on in the cockpit view (mode 0 with the dashboard), off in the bumper camera
 #    (mode 1), the look-back bumper view from the cockpit and the chase view (mode 2); in_car stays on in 0 / 1.
 #   Godot --headless --path . -s res://verify/sound_mixer.gd -- --vol-ambient=50
@@ -87,6 +90,16 @@ func _initialize() -> void:
 			and AudioServer.get_bus_effect(cab_i, 2) is AudioEffectReverb \
 			and AudioServer.get_bus_effect(AudioServer.get_bus_index(SoundBuses.PLAYER_FX), 0) is AudioEffectLowShelfFilter \
 			and AudioServer.get_bus_effect(AudioServer.get_bus_index(SoundBuses.AMBIENT), 0) is AudioEffectLowPassFilter
+	# the own engine's echoes (engine_echoes.gd): Reflections (cabin low-pass) into SFX, its six delay lines into it
+	var refl_i := AudioServer.get_bus_index(SoundBuses.REFLECTIONS)
+	layout = layout and refl_i >= 0 and AudioServer.get_bus_send(refl_i) == SoundBuses.SFX \
+			and AudioServer.get_bus_effect(refl_i, 0) is AudioEffectLowPassFilter
+	for side in 3:
+		for line in 2:
+			var ei := AudioServer.get_bus_index(SoundBuses.echo_bus(side, line))
+			layout = layout and ei >= 0 and AudioServer.get_bus_send(ei) == SoundBuses.REFLECTIONS \
+					and AudioServer.get_bus_effect(ei, 0) is AudioEffectDelay and AudioServer.get_bus_effect(ei, 1) is AudioEffectLowPassFilter \
+					and (AudioServer.get_bus_effect(ei, 0) as AudioEffectDelay).dry == 0.0
 	for g: Array in SoundBuses.GROUPS:
 		var to := SoundBuses.OPPONENTS if g[0] in SoundBuses.OUTSIDE_GROUPS \
 				else (SoundBuses.CABIN if g[0] in SoundBuses.CABIN_GROUPS else SoundBuses.SFX)
@@ -141,11 +154,14 @@ func _initialize() -> void:
 	cab_i = AudioServer.get_bus_index(SoundBuses.CABIN)
 	var fx_i := AudioServer.get_bus_index(SoundBuses.PLAYER_FX)
 	var amb_i := AudioServer.get_bus_index(SoundBuses.AMBIENT)
+	var rfl_i := AudioServer.get_bus_index(SoundBuses.REFLECTIONS)
 	# the stage's state: [all on, all off, outside pole Hz (Ambient), own pole Hz (Cabin), low shelf dB, impact dB,
 	# room wet, both low-passes FILTER_6DB, [outside cutoff, Q, own cutoff, Q] as set on Godot's filters]
 	var st := func() -> Array:
-		var on: bool = AudioServer.is_bus_effect_enabled(amb_i, 0) and AudioServer.is_bus_effect_enabled(fx_i, 0) and lp.call()
-		var off: bool = not AudioServer.is_bus_effect_enabled(amb_i, 0) and not AudioServer.is_bus_effect_enabled(fx_i, 0) and not lp.call()
+		var on: bool = AudioServer.is_bus_effect_enabled(amb_i, 0) and AudioServer.is_bus_effect_enabled(fx_i, 0) and lp.call() \
+				and AudioServer.is_bus_effect_enabled(rfl_i, 0)
+		var off: bool = not AudioServer.is_bus_effect_enabled(amb_i, 0) and not AudioServer.is_bus_effect_enabled(fx_i, 0) and not lp.call() \
+				and not AudioServer.is_bus_effect_enabled(rfl_i, 0)
 		for k in 3:
 			on = on and AudioServer.is_bus_effect_enabled(cab_i, k); off = off and not AudioServer.is_bus_effect_enabled(cab_i, k)
 		var olp := AudioServer.get_bus_effect(amb_i, 0) as AudioEffectLowPassFilter
@@ -368,8 +384,21 @@ func _process(_d: float) -> bool:
 	if dd_ok:
 		dd_sl.value = 200.0; dd_ok = CarSound.distance_damping == 2.0
 		dd_sl.value = 100.0; dd_ok = dd_ok and CarSound.distance_damping == 1.0
-	_check("panel", follow and cli and cab_ok and space_ok and dd_ok, "%d group sliders, reset button %s, --vol-ambient=50 applied %s, Cabin damping slider %s, Stereo width / Rear shading %s, Distance damping %s" % [
-			sliders.size(), reset != null, cli, cab_ok, space_ok, dd_ok])
+	var rf_cb: CheckBox = null; var rf_sl: HSlider = null
+	for n: Node in main.find_children("*", "CheckBox", true, false):
+		if (n as CheckBox).text == "Reflections": rf_cb = n
+	for n: Node in main.find_children("*", "HSlider", true, false):
+		if (n as HSlider).tooltip_text.ends_with("; reflections level"): rf_sl = n
+	var rf_ok := rf_cb != null and rf_sl != null and rf_cb.button_pressed and EngineEchoes.enabled and rf_sl.value == 100.0 \
+			and EngineEchoes.level == 1.0
+	if rf_ok:
+		rf_sl.value = 50.0; rf_ok = EngineEchoes.level == 0.5
+		reset.pressed.emit(); rf_ok = rf_ok and EngineEchoes.level == 0.5     # not part of "Reset mixer"
+		rf_sl.value = 100.0; rf_ok = rf_ok and EngineEchoes.level == 1.0
+		rf_cb.button_pressed = false; rf_ok = rf_ok and not EngineEchoes.enabled
+		rf_cb.button_pressed = true; rf_ok = rf_ok and EngineEchoes.enabled
+	_check("panel", follow and cli and cab_ok and space_ok and dd_ok and rf_ok, "%d group sliders, reset button %s, --vol-ambient=50 applied %s, Cabin damping slider %s, Stereo width / Rear shading %s, Distance damping %s, Reflections / level %s" % [
+			sliders.size(), reset != null, cli, cab_ok, space_ok, dd_ok, rf_ok])
 	return _views()
 
 ## 5. The views: [cam mode, look back held, closed cabin wanted, in_car wanted, name], 11 frames each (the cabin

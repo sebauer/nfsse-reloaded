@@ -17,9 +17,11 @@ var max_up := 50.0
 var left_d := PackedFloat32Array()    # m from the centre line, -1 = nothing within max_side
 var left_h := PackedFloat32Array()    # wall height above the road (lower bound), m; 0 = none
 var left_k := PackedByteArray()       # kind: KIND_NAMES
+var left_a := PackedFloat32Array()    # angle of the hit surface to the road plane, degrees (90 = upright)
 var right_d := PackedFloat32Array()
 var right_h := PackedFloat32Array()
 var right_k := PackedByteArray()
+var right_a := PackedFloat32Array()
 var up_d := PackedFloat32Array()      # ceiling height above the road, m, -1 = none within max_up
 var up_k := PackedByteArray()
 
@@ -38,6 +40,9 @@ static func load_track(dir: String, t: String) -> TrackReflect:
 	r.left_d = PackedFloat32Array(l.d); r.left_h = PackedFloat32Array(l.h); r.left_k = PackedByteArray(l.k)
 	r.right_d = PackedFloat32Array(g.d); r.right_h = PackedFloat32Array(g.h); r.right_k = PackedByteArray(g.k)
 	r.up_d = PackedFloat32Array(u.d); r.up_k = PackedByteArray(u.k)
+	r.left_a = PackedFloat32Array(l.get("a", [])); r.right_a = PackedFloat32Array(g.get("a", []))
+	if r.left_a.size() != r.count: r.left_a.resize(r.count); r.left_a.fill(90.0)
+	if r.right_a.size() != r.count: r.right_a.resize(r.count); r.right_a.fill(90.0)
 	if r.left_d.size() != r.count or r.up_d.size() != r.count:
 		push_warning("%s: %d nodes, arrays of %d" % [path, r.count, r.left_d.size()]); return null
 	return r
@@ -53,7 +58,8 @@ static func _mix(a: float, b: float, u: float) -> float:
 ## The surfaces around a place on the road: `f` = fractional node (TrackRoad.along_f, or segment + fraction),
 ## `lat` = metres right of the centre line (car.road_offset). Distances are from that place across the road
 ## (-1 = none): {left, right, up (ceiling height above the road), left_h, right_h (wall heights), left_k, right_k,
-## up_k (kinds of the nearer node, KIND_NAMES)}.
+## up_k (kinds of the nearer node, KIND_NAMES), left_a, right_a (the surfaces' angles to the road plane, degrees,
+## interpolated like the heights; 90 = upright)}.
 func at(f: float, lat := 0.0) -> Dictionary:
 	var i := floori(f); var u := clampf(f - i, 0.0, 1.0)
 	var a := _node(i); var b := _node(i + 1)
@@ -65,6 +71,8 @@ func at(f: float, lat := 0.0) -> Dictionary:
 		"up": _mix(up_d[a], up_d[b], u),
 		"left_h": _mix(left_h[a] if left_d[a] >= 0.0 else -1.0, left_h[b] if left_d[b] >= 0.0 else -1.0, u),
 		"right_h": _mix(right_h[a] if right_d[a] >= 0.0 else -1.0, right_h[b] if right_d[b] >= 0.0 else -1.0, u),
+		"left_a": _mix(left_a[a] if left_d[a] >= 0.0 else -1.0, left_a[b] if left_d[b] >= 0.0 else -1.0, u),
+		"right_a": _mix(right_a[a] if right_d[a] >= 0.0 else -1.0, right_a[b] if right_d[b] >= 0.0 else -1.0, u),
 		"left_k": left_k[n], "right_k": right_k[n], "up_k": up_k[n],
 	}
 
