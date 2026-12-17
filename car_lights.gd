@@ -303,7 +303,7 @@ const HEAD_AUTO_JUMP := 8               # nodes between two updates: a teleport 
 
 enum {AUTO, ON, OFF}
 static var mode := AUTO                 # "Headlights" (--headlights=auto|on|off)
-static var head_strength := 0.15        # (the owner, 2026-12-11, was 0.25) "Headlight strength" (--headlightstrength=<k>, 0 ... 2): the beams on the road
+static var head_strength := 0.35        # (2026-12-17 with "Headlights on cars"; the owner 2026-12-11 0.15, was 0.25) "Headlight strength" (--headlightstrength=<k>, 0 ... 2): the beams on the road
 static var car_head := HEAD_CAR         # "Headlights on cars" (--headlightcars=<k>, 0 ... HEAD_CAR_MAX): the beams' cap on car bodies
 static var head_glare := 1.0            # "Headlight glare" (--headlightglare=<k>, 0 ... 2): glare and lens glow
 static var beam_fog := 1.0              # "Beam in fog" (--beamfog=<k>, 0 ... 2, 0 = off): the cones in fog
@@ -713,7 +713,7 @@ static func add_controls(box: VBoxContainer) -> void:
 		("Auto only: time the car must spend in the open (without a break) before the headlights switch off;\n"
 		+ "a shorter gap between two tunnels keeps them on (%.2f s = default)") % CarLights.HEAD_AUTO_OFF_S,
 		func(x: float) -> String: CarLights.head_off_delay = x; return "Headlights off delay %.2f s" % x)
-	mk.call(0.0, 2.0, 0.05, CarLights.head_strength, "The headlight beams: their light on the road and the scenery (0.15 = default)",
+	mk.call(0.0, 2.0, 0.05, CarLights.head_strength, "The headlight beams: their light on the road and the scenery (0.35 = default)",
 		func(x: float) -> String: CarLights.head_strength = x; return "Headlight strength × %.2f" % x)
 	mk.call(0.0, CarLights.HEAD_CAR_MAX, 0.1, CarLights.car_head,
 		("The headlight beams on cars (every car's beams on every other car): a car facing the lamps gets at most\n"

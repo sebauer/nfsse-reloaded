@@ -922,6 +922,10 @@ headlight and car pixel, the track's rule with a knob of its own:
     inc = min(max(ndl, 0), car_head × max(ly, HEAD_K)) × smoothstep(HEAD_ONSET.x, HEAD_ONSET.y, ndl)
     e   = light colour × inc / π × attenuation;   then the HEAD_WHITE knee on max over r, g, b of e × albedo
 
+With the cars protected, "Headlight strength" went from 0.15 to 0.35 (2026-12-17; the owner tunes it in the game):
+the beam pool is visible on the open road in dark scenes but restrained (road ahead in the chase view, mean grey
+level: TR4 seg 150 34 / 37 / 40 / 43, CL2 T seg 150 49 / 53 / 56 / 61 at 0.15 / 0.25 / 0.35 / 0.5).
+
 So a car face gets at most `car_head` ("Headlights on cars", default `HEAD_CAR` 3, the same as `HEAD_CAP` on the
 track) × what a level face at its place gets (no `HEAD_K` floor on cars: grazing faces stay physical), and one lamp
 adds at most `HEAD_WHITE` 0.6 to a pixel. Same scene at 0.4 after: mean 77, the only clipped pixels are the tail
@@ -1803,7 +1807,7 @@ Values per track: section 3.3.
 | Auto teleport jump | `HEAD_AUTO_JUMP` | 8 nodes | - | a larger jump of the car's node between two frames resets Auto (taken from the node at once) | track load, reset and `_start_at` reset it anyway | constant | `verify/head_auto.gd` (teleport) |
 | Dark scene | `LIGHT_SCENE` field `"dark"` | TR3, TR4, TR7, every `"<T>/T"` | bool | Auto switches the lights on for the whole track | - | edit the table | `verify/car_lights.gd` section 2 (all tracks and variants) |
 | Scene headlight factor | `LIGHT_SCENE` field `"head"` -> `CarLights.scene_head` (`SceneLight.apply`) | 1.0; 0.5 on every `"<T>/T"` | ≥ 0 | × the beams' energy, the lens glow, the glare and the fog cones in this scene; not the tail / brake glow or the red road light | stacks with "Headlight strength" | edit the table | `verify/car_lights.gd` sections 2 (T 0.5, standard 1), 3 (halves beam and lens only), 4 (live value) |
-| "Headlight strength" | `CarLights.head_strength` | 0.15 (the owner, 2026-12-11; 0.25 from 2026-12-09, was 1.0) | 0 ... 2 | × beam energy (the light on the road and the scenery; the lens glow until 2026-12-13) | - | panel, `--headlightstrength=<k>` | label |
+| "Headlight strength" | `CarLights.head_strength` | 0.35 (2026-12-17, with "Headlights on cars"; the owner 0.15 on 2026-12-11, 0.25 from 2026-12-09, was 1.0) | 0 ... 2 | × beam energy (the light on the road and the scenery; the lens glow until 2026-12-13) | × scene_head (T 0.5) × "Beams under a roof" under a roof; cars in the beams capped by "Headlights on cars" | panel, `--headlightstrength=<k>` | label |
 | "Headlights on cars" | `CarLights.car_head`, default `HEAD_CAR`, `HEAD_CAR_MAX`; shader `car_mesh.gd` `CAR_LIGHT_GLSL` (uniform `head_car.z`) | 3 (2026-12-17, = `HEAD_CAP`) | 0 ... 10 (step 0.1; 10 ≈ uncapped) | car bodies and tyres facing a headlight get at most this × a level face at their place (1.8 "Headlights on cars"); the `HEAD_WHITE` knee on top | every car's beams on every other car; set on a car's materials by `CarLights.step` after a change (`CarMesh.set_head_car`); not the lamp reflections | panel, `--headlightcars=<k>` | screenshot `--oppahead=2` (TR4, white ANSX) |
 | "Headlight glare" | `CarLights.head_glare` | 1.0 (2026-12-13) | 0 ... 2 (step 0.05) | × the glare quads (core and halo) and the lens glow (1.8 "Glare") | × scene_head × amount; not with the body hidden (views from the seat) | panel, `--headlightglare=<k>` | `verify/car_lights.gd` section 3c, screenshot (look back, TR4) |
 | "Beam in fog" | `CarLights.beam_fog` | 1.0 (2026-12-13) | 0 ... 2 (step 0.05), 0 = off | × the fog cones (1.8 "Beam in fog") | × fog_sat(haze) × scene_head × amount; nothing without haze | panel, `--beamfog=<k>` | `verify/car_lights.gd` section 3c, screenshot (TR3 valley, `--cam=4 --pan=110`) |

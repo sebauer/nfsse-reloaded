@@ -1112,7 +1112,7 @@ Auto / On / Off. Brake lights glow strongly on every track.
 - **Glow:** `LAMP_GLSL` in both body shaders: tail mask × lit tail colour × 1.8 with the lights on (weak bloom, threshold
   1.3), × 3.5 braking (clear bloom); headlight lenses (texels of the lamp's class within its radius) × 2.0 × "Headlight
   glare" (at about the bloom threshold; × "Headlight strength" until 2026-12-13, which left them below it at the
-  default 0.15). Part of the body, so hidden with it in the cockpit and in-car views (the beams stay).
+  then default 0.15). Part of the body, so hidden with it in the cockpit and in-car views (the beams stay).
 - **Glare and beams in fog** (2026-12-13, to be checked by the author in the game; LIGHTING.md 1.8): why: a lit car
   seen from the front showed only its lamp texture, and in fog there was no visible beam. A lens' emission alone
   cannot do it: at 100 ... 300 m it is a pixel or less, and the bloom of one pixel is nothing; making the lens hotter
