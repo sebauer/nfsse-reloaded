@@ -10,12 +10,15 @@
 ##   --flicker            every suspect of SUSPECTS in turn
 ##   --flicker=a,b,...    only these (names of SUSPECTS, "_" for a space: sun_shadows); --flicker=base: one
 ##                        measurement of the picture as it is
+##                        also states of knobs, e.g. --flicker=sharp=1,card_bias=0/0&wind=0 (see _set_values)
 ##   --flickersize=WxH    the window's size in pixels (borderless), e.g. 2560x1440
 ##   --flickerframes=<n>  frames grabbed per state (default 32: 4 cycles of FSR 2's 8 jitter phases at native size)
 ##   --flickersettle=<n>  frames after a switch before grabbing (default 90: the temporal history refills)
 ##   --flickerout=<dir>   heat maps (<tag>_<state>.png) and the table (<tag>.tsv); default user://flicker
 ##   --flickertag=<s>     the run's name in file names and the table (default "flicker")
 ##   --flickerpy=<exe>    Python with numpy and Pillow (default: python)
+##   --flickershot=<png>  also saves the first grabbed picture of the first state (a still at the window's size)
+##   --flickershots       ... of every state, as <tag>_<nn>_c.png in the output folder
 ## flicker.py prints per state: mean |change| per pixel and frame in grey levels (0 ... 255), the share of pixel
 ## changes above 8 and above 24 levels, and the mean change in each ninth of the picture (3 x 3, top row first).
 class_name FlickerProbe
@@ -35,6 +38,8 @@ var settle := 90
 var out_dir := "user://flicker"
 var tag := "flicker"
 var py := "python"
+var shot := ""
+var shots := false
 var states: Array[String] = []
 var _i := -1
 var _f := 0
@@ -53,6 +58,8 @@ func _init(m: Node) -> void:
 		if a.begins_with("--flickerout="): out_dir = a.substr(13)
 		if a.begins_with("--flickertag="): tag = a.substr(13)
 		if a.begins_with("--flickerpy="): py = a.substr(12)
+		if a.begins_with("--flickershot="): shot = a.substr(14)
+		if a == "--flickershots": shots = true
 		if a.begins_with("--flickersize="):
 			var wh := a.substr(14).split("x")
 			var w := main.get_window()
@@ -60,6 +67,8 @@ func _init(m: Node) -> void:
 			w.size = Vector2i(int(wh[0]), int(wh[1])); w.position = Vector2i.ZERO
 	for p: String in SUSPECTS:
 		if only.is_empty() or p in only: states.append("base"); states.append(p)
+	for p: String in only:
+		if "=" in p: states.append("base"); states.append(p)
 	states.append("base")
 	out_dir = ProjectSettings.globalize_path(out_dir)
 	_raw = out_dir.path_join("raw_" + tag)
@@ -93,13 +102,16 @@ func step() -> void:
 	# the window's last drawn picture (the 2D UI is hidden): grey, raw bytes
 	var img: Image = main.get_viewport().get_texture().get_image()
 	var k := _f - settle - 1
-	if k == 0: img.save_png(_raw.path_join("colour.png"))
+	if k == 0:
+		img.save_png(_raw.path_join("colour.png"))
+		if _i == 0 and shot != "": img.save_png(shot)
+		if shots: img.save_png(out_dir.path_join("%s_%02d_c.png" % [tag, _i]))
 	img.convert(Image.FORMAT_L8)
 	var fa := FileAccess.open(_raw.path_join("f%03d.raw" % k), FileAccess.WRITE)
 	fa.store_buffer(img.get_data()); fa.close()
 	if k == frames - 1:
 		var out := []
-		var name := "%02d_%s" % [_i, states[_i].replace(" ", "_")]
+		var name := "%02d_%s" % [_i, states[_i].replace(" ", "_").replace("/", "-").replace("&", "+").replace("=", "_")]
 		OS.execute(py, [ProjectSettings.globalize_path("res://verify/flicker.py"), _raw, str(img.get_width()),
 			str(img.get_height()), str(frames), out_dir.path_join(tag + "_" + name + ".png"),
 			out_dir.path_join(tag + ".tsv"), tag, states[_i]], out, true)
@@ -216,10 +228,40 @@ func _cards_only() -> void:
 	_undo.append(func() -> void:
 		for w: Array in was: (w[0] as ShaderMaterial).set_shader_parameter("fade", w[1]))
 
+## A state of knobs, "<knob>=<value>" joined by "&" (values of several numbers: a/b/c), undone after the state:
+##   sharp=<x>            FSR 2 sharpening (Godot's fsr_sharpness, 0 = sharpest ... 2 = none)
+##   wind=<x>             the grass' wind speed (0: the blades stand)
+##   cards=1, hide=grass  as the suspects "cards" and "grass", to combine with other knobs
+##   card_bias=<a>/<c>    a global shader uniform (project.godot [shader_globals]) by its name
+##   g.<uniform>=...      a uniform of the grass material (ModernGrass.SHADER), e.g. g.min_px=0
+##   pm.<uniform>=...     a uniform of every plant model material (ModernProps.PLANT_SHADER), e.g. pm.specular=0
+func _set_values(part: String) -> void:
+	for kv: String in part.split("&", false):
+		var k := kv.get_slice("=", 0).replace(" ", "_")
+		var f := kv.get_slice("=", 1).split_floats("/")
+		var v: Variant = f[0] if f.size() == 1 else (Vector2(f[0], f[1]) if f.size() == 2 else Vector3(f[0], f[1], f[2]))
+		var mats: Array[ShaderMaterial] = []
+		if k == "cards": _cards_only()
+		elif k == "hide": _hide_dyn("modern_" + kv.get_slice("=", 1))
+		elif k == "sharp": _put(main.get_viewport(), "fsr_sharpness", f[0])
+		elif k == "wind": k = "g.wind_speed"
+		if k.begins_with("g.") and main.modern_grass._mat != null: mats.append(main.modern_grass._mat)
+		elif k.begins_with("pm."):
+			for key: String in main.modern_props._plant_mats: mats.append_array(main.modern_props._plant_mats[key])
+		elif not k in ["cards", "hide", "sharp"]:
+			RenderingServer.global_shader_parameter_set(k, v)
+			_undo.append((main.post as PostFx).apply_aa)          # (PostFx sets the globals it owns)
+		var name := k.get_slice(".", 1)
+		for m in mats:
+			var was: Variant = m.get_shader_parameter(name)
+			m.set_shader_parameter(name, v)
+			_undo.append(func() -> void: m.set_shader_parameter(name, was))
+
 func _off(part: String) -> void:
 	var post: PostFx = main.post
 	var env: Environment = main.env
 	var vp: Viewport = main.get_viewport()
+	if "=" in part: _set_values(part); return
 	match part:
 		"grass": _hide_dyn("modern_grass")
 		"wind":

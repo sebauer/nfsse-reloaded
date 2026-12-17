@@ -47,10 +47,26 @@ const ALPHA_FAR := 0.2
 ## does not turn when the camera pans, and at the edge of a wide picture it is not seen at an angle.
 ## `temporal_dither` (PostFx, project.godot [shader_globals]): with TAA / FSR 2 the pattern moves every frame and
 ## adds up to an even cross-fade; 0 otherwise (the pattern stands).
+## The cards' picture lookup, shared by every card shader (this one, ModernForest.CARD_SHADER, ModernHorizon.TREE_SHADER).
+## `card_bias` (PostFx, project.godot [shader_globals]): with FSR 2 the picture is read this many mip levels
+## coarser (colour and alpha; the threshold's `lod` counts it in). The cut then follows a pre-filtered alpha: twigs
+## and gaps smaller than about two pixels merge into the crown's outline instead of toggling with FSR 2's camera
+## jitter, which it does not settle on (docs/GRAPHICS.md "Flicker of a still picture"). 0 in the other modes and in
+## an orthogonal pass (the sun's shadows, the impostor bake).
+const CARD_TEXEL := """
+global uniform float card_bias;
+vec4 card_texel(sampler2D t, vec2 uv, float bias, out float lod) {
+	vec2 ts = vec2(textureSize(t, 0));
+	vec2 dx = dFdx(uv) * ts, dy = dFdy(uv) * ts;
+	lod = 0.5 * log2(max(max(dot(dx, dx), dot(dy, dy)), 1e-8)) + bias;
+	return texture(t, uv, bias);
+}
+"""
 const IMPOSTOR_SHADER := """
 shader_type spatial;
 render_mode cull_disabled, world_vertex_coords%s;
 global uniform float temporal_dither;
+%s
 uniform sampler2D tex : source_color, filter_linear_mipmap_anisotropic, repeat_disable;
 uniform float size = 10.0;
 uniform float alpha_far = 0.2;
@@ -76,10 +92,8 @@ void fragment() {
 		float model = 1.0 - smoothstep(fade.x, fade.y, d);
 		if (model >= max(ign, 0.001) || 1.0 - smoothstep(far.x, far.y, d) < max(ign, 0.001)) discard;
 	}
-	vec4 c = texture(tex, UV);
-	vec2 ts = vec2(textureSize(tex, 0));
-	vec2 dx = dFdx(UV) * ts, dy = dFdy(UV) * ts;
-	float lod = 0.5 * log2(max(max(dot(dx, dx), dot(dy, dy)), 1e-8));
+	float lod;
+	vec4 c = card_texel(tex, UV, ortho > 0.5 ? 0.0 : card_bias, lod);
 	ALBEDO = c.rgb;
 	ALPHA = c.a; ALPHA_SCISSOR_THRESHOLD = mix(0.5, alpha_far, clamp(lod / 4.0, 0.0, 1.0));
 	ALPHA_ANTIALIASING_EDGE = %.3f;             // added to the threshold (PostFx.ALPHA_EDGE)
@@ -447,7 +461,7 @@ func impostor(name: String, box: AABB, info: Dictionary) -> ShaderMaterial:
 		var img := Image.load_from_file(ProjectSettings.globalize_path(path))
 		if img != null and not img.is_empty():
 			img.fix_alpha_edges(); img.generate_mipmaps()
-			var sh := Shader.new(); sh.code = IMPOSTOR_SHADER % [PostFx.A2C_RENDER_MODE, PostFx.ALPHA_EDGE]
+			var sh := Shader.new(); sh.code = IMPOSTOR_SHADER % [PostFx.A2C_RENDER_MODE, CARD_TEXEL, PostFx.ALPHA_EDGE]
 			m = ShaderMaterial.new(); m.shader = sh
 			m.set_shader_parameter("tex", ImageTexture.create_from_image(img))
 			m.set_shader_parameter("size", IMPOSTOR_K * maxf(box.size.x, maxf(box.size.z, box.end.y)))

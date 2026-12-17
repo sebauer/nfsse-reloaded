@@ -39,7 +39,7 @@ extends RefCounted
 
 ## What both shaders share. INSTANCE_CUSTOM of a plant: r = how much darker it is, g = its dissolve comes nearer
 ## (it is a card from "near" / (1 + g) on), b = its hue, -1 (cooler) ... 1 (warmer, yellower).
-const COMMON := """
+const COMMON := ModernProps.CARD_TEXEL + """
 global uniform float temporal_dither;         // PostFx: the pattern moves per frame with TAA / FSR 2 (0 otherwise)
 uniform vec2 fade = vec2(-2.0, -1.0);         // the model is whole up to x m, gone at y; the card shows in the pixels it leaves
 uniform vec3 tint = vec3(1.0);
@@ -111,10 +111,8 @@ void vertex() {
 }
 void fragment() {
 	if (ortho < 0.5 && model_here(length(VERTEX) * near_k, FRAGCOORD.xy)) discard;
-	vec4 c = texture(tex, UV);
-	vec2 ts = vec2(textureSize(tex, 0));
-	vec2 dx = dFdx(UV) * ts, dy = dFdy(UV) * ts;
-	float lod = 0.5 * log2(max(max(dot(dx, dx), dot(dy, dy)), 1e-8));
+	float lod;
+	vec4 c = card_texel(tex, UV, ortho > 0.5 ? 0.0 : card_bias, lod);
 	ALBEDO = c.rgb * tint * inst_col;
 	ALPHA = c.a; ALPHA_SCISSOR_THRESHOLD = mix(0.5, alpha_far, clamp(lod / 4.0, 0.0, 1.0));
 	ALPHA_ANTIALIASING_EDGE = %.3f;

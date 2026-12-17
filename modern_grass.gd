@@ -23,7 +23,9 @@
 ##     are in the ground).
 ## Lighting and colour: a blade is lit with the TERRAIN's normal, not its own, and coloured with the ground's own
 ## colour there (the game texel, as the modern terrain shows it), darker at the root, a little light through the
-## tip; towards RANGE the blades sink into the ground and take its colour: no edge.
+## tip; over BLEND m the blade's own colour and sheen give way to the ground's, towards RANGE the blades sink into the
+## ground: no edge. A blade is never narrower than MIN_PX pixels at its root: thinner ones flicker under FSR 2
+## (docs/GRAPHICS.md "Flicker of a still picture").
 ##
 ## Where: as the terrain's table says (modern/<T>.json "materials"): class "grass", and the grass part of a
 ## two-layer material ("b": "grass": where the game texture's mask says grass, as the terrain shader blends it).
@@ -52,6 +54,8 @@ const RANGE := 125.0             # m from the camera at which the blades have su
 const BLADE_W := 0.02            # m width of a blade at its root (x up to WIDEN where few blades stand)
 const WIDEN := Vector2(0.55, 4.5)   # a blade's width x (1 / keep) ^ x, at most y
 const BLADE_H := Vector2(0.2, 0.62)   # m blade height from ... to (clump noise)
+const MIN_PX := 1.5              # a blade is never narrower than this many pixels at its root (far blades: thinner ones flicker)
+const BLEND := Vector2(30.0, 90.0)   # m from the camera over which a blade's own colour and sheen give way to the ground's
 const WIND := 1.0                # wind speed (0 = still)
 const DENSITY_MAX := 2.0         # the panel's "Grass density" 0 ... this
 const JOBS := 2                  # chunks planted at a time in worker threads
@@ -69,6 +73,8 @@ uniform vec3 keep_par = vec3(9.0, 1.25, 0.035);
 uniform vec2 widen = vec2(0.55, 4.5);
 uniform float blade_w = 0.02;
 uniform vec2 blade_h = vec2(0.2, 0.62);
+uniform float min_px = 1.5;            // a blade is at least this many pixels wide at its root
+uniform vec2 blend = vec2(30.0, 90.0); // m: the blade's own colour and sheen give way to the ground's from x to y
 uniform vec3 ground_mul = vec3(1.0);   // look variant: x the ground's colour (ModernMaterial.class_mul("grass"))
 varying vec3 ground;        // the ground's colour (linear)
 varying vec3 n_ground;      // the terrain's normal (world)
@@ -109,11 +115,14 @@ void vertex() {
 	float keep = clamp(pow(keep_par.x / max(dist, 0.01), keep_par.y), keep_par.z, 1.0);
 	float fade = 1.0 - smoothstep(range * 0.7, range, dist);
 	float grown = smoothstep(rank, rank * 1.35 + 0.012, keep) * fade;
-	away = 1.0 - fade;
+	away = smoothstep(blend.x, blend.y, dist);
 	shade = keep;
 	if (grown <= 0.0) { VERTEX = root; NORMAL = n_ground; } else {
 		float h = mix(blade_h.x, blade_h.y, mix(hash0, clump0, 0.65)) * grown;
 		float w = blade_w * mix(0.6, 1.0, hash1) * min(pow(1.0 / keep, widen.x), widen.y) * sqrt(grown);
+		float px_m = 2.0 * dist / (PROJECTION_MATRIX[0][0] * VIEWPORT_SIZE.x);    // m per pixel at the blade
+		if (PROJECTION_MATRIX[3][3] > 0.5) px_m = 0.0;                            // (an orthogonal pass, the sun's shadows: no floor)
+		w = max(w, min_px * px_m * sqrt(grown));
 		// the blade in its own frame: x across (tapering to the tip), y up
 		vec3 blade = vec3((UV.x - 0.5) * w * (1.0 - height_factor * height_factor * 0.92), height_factor * h, 0.0);
 		vec3 blade_model = blade;
@@ -154,7 +163,7 @@ void fragment() {
 	vec3 col = mix(fresh, dry, smoothstep(0.5, 0.85, dryness) * 0.8);
 	col *= mix(mix(0.8, 0.42, shade), 1.2, height_factor * height_factor * 0.5 + height_factor * 0.5);
 	ALBEDO = mix(col, ground, away);
-	ROUGHNESS = mix(1.0, 0.5, height_factor);
+	ROUGHNESS = mix(1.0, 0.5, height_factor * (1.0 - away));
 	SPECULAR = 0.3 * height_factor * (1.0 - away);
 	BACKLIGHT = vec3(0.16, 0.2, 0.06) * height_factor * (1.0 - away);
 	NORMAL = normalize((VIEW_MATRIX * vec4(n_ground, 0.0)).xyz);
@@ -305,6 +314,7 @@ func _build_mesh() -> void:
 	_mat.set_shader_parameter("wind_speed", WIND); _mat.set_shader_parameter("range", RANGE)
 	_mat.set_shader_parameter("keep_par", KEEP); _mat.set_shader_parameter("widen", WIDEN)
 	_mat.set_shader_parameter("blade_w", BLADE_W); _mat.set_shader_parameter("blade_h", BLADE_H)
+	_mat.set_shader_parameter("min_px", MIN_PX); _mat.set_shader_parameter("blend", BLEND)
 	_mat.set_shader_parameter("ground_mul", _modern.class_mul("grass"))
 	_meshes.clear()
 	for lod: Array in LODS:
