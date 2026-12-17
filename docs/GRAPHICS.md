@@ -721,7 +721,7 @@ HDRI sky) and was taken over on its own, same file and class, so a merge meets i
   (nodes 712-871 around the bridge 724-811, 8/C000); the bridge chunks 180-203 have no lake strip. Both textures
   show the same picture: blue water (v 0, the outer edge) to about v 0.52, a dark bank line, the green bank to v 1.
   The strips lie level at y -30, painted bank included (the next strip, 7/B000, rises from there).
-  - The strips become water as on the coast (`shore` 0.52 ... 0.62). The few faces that are not level (closing edges
+  - The strips become water as on the coast (`shore` 0.51 ... 0.55 since 2026-12-17). The few faces that are not level (closing edges
     at a strip's start, chunk 160 and 178, up to y 68) keep the game's picture (variant `LAKE`: a face whose normal is
     not vertical counts as land).
   - Beyond the strips the world ends; the first version (4922d72) stopped there, so from the road the lake was a
@@ -747,16 +747,22 @@ HDRI sky) and was taken over on its own, same file and class, so a merge meets i
     road at node 859 (the split towards the hillside after the bend). Leak checks: nodes 400, 520, 600, 900 and 1000
     looking north, 1150 (the lake seen from afar, correct), 1180, 1300: no water where the picture belongs. The mask
     costs some 0.4 s at the track's load (once per track and run).
-  - The lake's bank (AL2 node 844, looking down at the bend after the bridge): the dark, smeared band between road
-    and water is strip 1 (7/B000, the bank's rock face, rising only 9 m over some 100 m there, so its rock texture is
-    stretched flat) and strip 0's painted bank (green, yellow): the game's own matte picture, pixel for pixel the
-    same with the sea off (`--nosea`); not water shading.
-  - Far colour (`LAKE_FAR`): the sea fades into the horizon picture in its own direction; for the lake that would be
-    the painted near bank. The lake's far water and its haze instead take the picture mirrored at the horizon line
-    (the far forest and the mountains upside down), mixed over `deep` by `far_mirror` 0.75: where the plane ends it
-    meets the painted far shore at the horizon line, a reflection of it below. Nearer, the reflection is Godot's
-    own sky reflection (the horizon picture as the sky: clouds, mountains and the forest band mirrored).
-  - Values: dark green-blue `deep` (0.02, 0.08, 0.10) / `shallow` (0.05, 0.16, 0.15), calmer waves (`wave` 0.22
+  - Reflection and far colour (`LAKE_FAR`, 2026-12-17): the lake does not use Godot's sky reflection (that
+    mirrored the horizon picture crisp and unhazed, while the direct view sees the far shore through the lake mist:
+    the lake read as a clean mirror). It computes its own: the view reflected off the wave normal looks up the
+    horizon picture's upper half (mirrored at its horizon line; below it the picture is the near bank, never
+    water), hazed towards the environment's fog colour as if it lay `haze_d` 1500 m beyond the water point (the far
+    shore), × Schlick Fresnel (F0 0.02: looking down the water's own colour, at a flat angle the reflection, broken
+    up by the waves) × `reflect`; the body colour (`deep` / `shallow`) takes the rest. Far out (the far fade) the
+    same with a flat normal, mixed over `deep` by `far_mirror` 0.75, so the plane meets the painted far shore at the
+    horizon line. The water's haze and the bank's go towards the environment's fog colour, as on the land around.
+  - The painted bank of the lake strips (AL2 nodes 808 / 844, 2026-12-17): it looked glossy, with blue streaks.
+    Causes: the strip's texture was sampled with the repeat sampler over the whole v range, so at the far mips the
+    painted water row (v 0) blended into the bank's yellow row (v 1); now sampled as TrackMaterial does (v held
+    inside the first and last texel row). And the shore range reached into the dark bank line (0.52 ... 0.62 plus
+    the edge noise): now 0.51 ... 0.55. The bank is the game's matte picture again (node 808: mean colour difference
+    to `--nosea` over the bank 35 -> 8 of 765, the rest is the haze colour).
+  - Values: green-blue `deep` (0.03, 0.11, 0.13) / `shallow` (0.06, 0.18, 0.17) (darker before 2026-12-17), calmer waves (`wave` 0.22
     instead of 0.5), no foam, `reflect` 0.65 (0.8 before the plane: the larger surface read too pale), `far_mirror`
     0.75; T darker (0.03, 0.05, 0.06) / (0.07, 0.10, 0.09); R keeps the day's. Glitter as for the sea. Under the lake
     mist (fog zone 590-1100) the water's haze goes towards the mirrored picture's colour. The bridge's terrain overlaps (`AL2_overlaps.json`, two lake meshes

@@ -64,8 +64,8 @@ const GLITTER := 0.5
 ## the share of the mirrored horizon picture in a lake's far colour (default 0).
 
 # the mountain lake of AL2 / AL22 (and their variants), see SEA
-const LAKE_AL2 := {"kind": "lake", "material": ["background/7/C000", "background/8/C000"], "shore": [0.52, 0.62],
-	"deep": Color(0.02, 0.08, 0.10), "shallow": Color(0.05, 0.16, 0.15), "wave": 0.22, "foam": 0.0, "reflect": 0.65,
+const LAKE_AL2 := {"kind": "lake", "material": ["background/7/C000", "background/8/C000"], "shore": [0.51, 0.55],
+	"deep": Color(0.03, 0.11, 0.13), "shallow": Color(0.06, 0.18, 0.17), "wave": 0.22, "foam": 0.0, "reflect": 0.65,
 	"far_mirror": 0.75}
 const LAKE_AL2_T := {"deep": Color(0.03, 0.05, 0.06), "shallow": Color(0.07, 0.10, 0.09)}
 const SEA := {
@@ -116,6 +116,7 @@ uniform float foam = 0.7;
 uniform float glitter = 0.5;
 uniform float reflect = 1.0;                           // × SPECULAR: the sky's mirror picture (the table's "reflect")
 uniform vec2 fade = vec2(1100.0, 2700.0);
+uniform float haze_d = 1500.0;                          // LAKE_FAR: m the reflected far shore lies beyond the water point
 uniform float far_mirror = 0.0;                        // LAKE_FAR: share of the mirrored picture in the far colour
 uniform vec2 shore = vec2(0.47, 0.6);                   // v of the game texture: water before, shore picture after
 varying vec3 world_p;
@@ -166,11 +167,19 @@ void fragment() {
 	vec3 col = deep;
 	float spec = 0.5;
 	float r = mix(rough, rough * 3.0, smoothstep(200.0, 1500.0, dist));
+	float land = 0.0;
 #ifdef SHORE
 	{
+#ifdef LAKE
+		// as TrackMaterial samples the track: v held inside the texture's first and last texel row of the mip level
+		// in use (the repeat sampler blended the painted water row v 0 into the bank's yellow row v 1: blue streaks)
+		float hv = min(0.5 * exp2(max(ceil(textureQueryLod(albedo_tex, UV).y), 0.0)) / float(textureSize(albedo_tex, 0).y), 0.5);
+		vec4 g = textureGrad(albedo_tex, vec2(UV.x, clamp(UV.y, hv, 1.0 - hv)), dFdx(UV), dFdy(UV));
+#else
 		vec4 g = texture(albedo_tex, UV);
+#endif
 		float edge = UV.y + (texture(noise_tex, p / 9.0).r - 0.5) * 0.08 + 0.012 * sin(TIME * 0.7 + p.x * 0.05 + p.y * 0.07);
-		float land = smoothstep(shore.x, shore.y, edge);
+		land = smoothstep(shore.x, shore.y, edge);
 #ifdef LAKE
 		// a face that is not level (a strip's closing edge running up the bank) keeps the game's picture
 		land = max(land, step(0.002, 1.0 - abs(normalize(cross(dFdx(world_p), dFdy(world_p))).y)));
@@ -190,13 +199,27 @@ void fragment() {
 	float far = smoothstep(fade.x, fade.y, dist);
 	vec3 vd = -to_cam / max(dist, 1e-3);
 #ifdef LAKE_FAR
-	// a lake: the painted picture below its horizon line is the near bank, not water. The far water is the
-	// picture mirrored at the horizon line (the far shore and the mountains upside down, over the deep colour),
-	// so where the plane ends it meets the painted shore at the horizon line
-	vec3 hz = mix(deep, has_sky ? sky_col(vec3(vd.x, abs(vd.y), vd.z)) : horizon_col, far_mirror);
+	// a lake: its own reflection instead of Godot's (that one mirrors the sky picture crisp and unhazed, while the
+	// direct view sees the far shore through the haze). The reflected direction off the wave normal looks up the
+	// horizon picture (the painted far shore and mountains, mirrored and broken up by the waves), hazed as if it lay
+	// LAKE_HAZE_D m further away than the water point (the far shore), × Schlick Fresnel (F0 0.02: looking down the
+	// water's own colour, at a flat angle the reflection) × reflect. Far out (the far fade) the same with a flat
+	// normal; the picture below its horizon line is the near bank, never water, so only the mirrored half is used.
+	float hr = 1.0 - exp(-(dist + haze_d) * fog_dens);
+	vec3 rd = reflect(vd, n); rd.y = abs(rd.y);
+	float fr = 0.02 + 0.98 * pow(1.0 - clamp(dot(-vd, n), 0.0, 1.0), 5.0);
+	vec3 refl = mix(has_sky ? sky_col(rd) : horizon_col, fog_col, hr) * fr * reflect * (1.0 - land);
+	vec3 rm = mix(has_sky ? sky_col(vec3(vd.x, abs(vd.y), vd.z)) : horizon_col, fog_col, hr);
+	vec3 hz = mix(deep, rm, far_mirror);
+	ALBEDO = col * (1.0 - far) * (1.0 - fr * (1.0 - land));
+	SPECULAR = 0.0; ROUGHNESS = r; METALLIC = 0.0;
+	NORMAL = normalize((VIEW_MATRIX * vec4(n, 0.0)).xyz);
+	EMISSION = hz * far + refl * (1.0 - far)
+		+ glitter * (spec / 0.5) * (1.0 - far) * sun_specular(NORMAL, VIEW, INV_VIEW_MATRIX, vec3(0.02), r);
+	// the haze as on the land around (the environment's fog colour), the bank included
+	FOG = vec4(fog_col, 1.0 - exp(-dist * fog_dens));
 #else
 	vec3 hz = has_sky ? sky_col(vd) : horizon_col;
-#endif
 	ALBEDO = col * (1.0 - far);
 	SPECULAR = spec * reflect * (1.0 - far); ROUGHNESS = r; METALLIC = 0.0;
 	NORMAL = normalize((VIEW_MATRIX * vec4(n, 0.0)).xyz);
@@ -206,6 +229,7 @@ void fragment() {
 	// painted sea at the horizon, in the sea mist the horizon fog's colour): with the haze colour (the skyline's
 	// mean, CL3 beige) the open sea turned beige where the game shows its painted blue sea
 	FOG = vec4(has_sky ? hz : fog_col, 1.0 - exp(-dist * fog_dens));
+#endif
 #ifdef LAKE_FAR
 	// towards a lake mask's edge: the horizon picture as the sky behind the plane shows it (no cut line in the open)
 	if (mk < 1.0) {
@@ -310,6 +334,7 @@ func _material(e: Dictionary, defs: String) -> ShaderMaterial:
 	m.set_shader_parameter("fade", FADE); m.set_shader_parameter("glitter", float(e.get("glitter", GLITTER)))
 	m.set_shader_parameter("reflect", float(e.get("reflect", 1.0)))
 	m.set_shader_parameter("far_mirror", float(e.get("far_mirror", 0.0)))
+	m.set_shader_parameter("haze_d", float(e.get("haze_d", 1500.0)))
 	m.set_shader_parameter("sun_spec", Vector4(CarMesh.COAT_SUN_ENERGY_MAX, CarMesh.COAT_SUN_KNEE.x, CarMesh.COAT_SUN_KNEE.y, 1.0))
 	m.set_shader_parameter("sun_min_a", CarMesh.SUN_SPEC_MIN_ALPHA)
 	return m
