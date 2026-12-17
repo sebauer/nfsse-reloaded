@@ -1,7 +1,7 @@
 ## Sun glare (Reloaded only, "Mehr Lametta" part D): a soft glare around the sun when the camera looks towards it, and
 ## a few faint lens ghosts along the line from the sun through the picture's centre. A CompositorEffect on the main
 ## camera (plain RenderingDevice, two compute passes), after the transparent pass (HDR, before glow and tonemapper),
-## after the speed blur and before the vignette: the glare is added in linear HDR, so Godot's glow blooms its core and
+## after the road reflections and before the vignette: the glare is added in linear HDR, so Godot's glow blooms its core and
 ## the film curve (AgX in the Modern look) rolls it off instead of clipping it flat. Only the 3D picture of the main
 ## camera: the rear-view mirror, the 2D dashboard and the HUD get none. PostFx (post_fx.gd) owns it and sets its fields
 ## per drawn frame (where the sun is on the screen, the strength from the knob, the scene, the screen edge and the

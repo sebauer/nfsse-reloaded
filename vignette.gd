@@ -1,6 +1,6 @@
 ## Vignette (Reloaded only, part of the "modern" look, post_fx.gd LOOK_*): the picture darkens gently towards its
 ## corners. A CompositorEffect on the main camera (plain RenderingDevice, one compute shader, in place), after the
-## transparent pass (HDR, before glow and tonemapper), after the speed blur. Only the 3D picture of the main camera:
+## transparent pass (HDR, before glow and tonemapper), after the sun glare. Only the 3D picture of the main camera:
 ## the rear-view mirror, the dashboard (2D) and the HUD are not darkened. PostFx (post_fx.gd) owns it and sets
 ## `strength`. Every knob: docs/LIGHTING.md 1.11.7.
 ##

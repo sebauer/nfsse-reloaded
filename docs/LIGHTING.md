@@ -66,7 +66,7 @@ panel rows) is `scene_light.gd` (`SceneLight`, main.gd `scene_light`), the track
                  (1.11.7); the eye adaptation at long tunnel portals moves the exposure for a moment (1.11.3)
  PostFx          post_fx.gd (1.11): MSAA (+ alpha to coverage on the track shader's cut surfaces), SSAO (ambient
                  occlusion before the lighting sum), the road reflections (main camera, after the transparent pass, on
-                 the road strips only, 1.11.8), the speed blur (main camera, after the transparent pass, 1.11.6), the
+                 the road strips only, 1.11.8), the sun glare (main camera, after the transparent pass, 1.11.9), the
                  colour grade LS.grade after the tonemapper (Godot adjustments; Modern: × the base grade), the
                  vignette (Modern, main camera, before the tonemapper, 1.11.7)
    ▼
@@ -1192,10 +1192,10 @@ camera; at CL3 T 1350 / 1400 the beams cross the sky as soft warm bands. At 1450
 Cost: not measurable here (with and without the beam both at the 120 fps cap of the test runs, 8.33 ms).
 Check: `verify/lighthouse.gd`.
 
-### 1.11 Anti-aliasing, ambient occlusion, eye adaptation, colour grade, speed blur, motion blur, look, road gloss, sun glare (post_fx.gd, 2026-12-15; look, road gloss, sun glare 2026-12-16)
+### 1.11 Anti-aliasing, ambient occlusion, eye adaptation, colour grade, look, road gloss, sun glare (post_fx.gd, 2026-12-15; look, road gloss, sun glare 2026-12-16)
 
-`PostFx` (main.gd `post`) holds six modern extras (the motion blur: 1.11.5, the speed blur: 1.11.6), the look switch (1.11.7), the road reflections' effect (driven by the track material's road gloss, 1.11.8) and the sun glare (1.11.9), all on by default except the
-motion blur, each with a panel control and a command line
+`PostFx` (main.gd `post`) holds four modern extras (1.11.1 ... 1.11.4; the speed and motion blur, 1.11.5 / 1.11.6, were removed), the look switch (1.11.7), the road reflections' effect (driven by the track material's road gloss, 1.11.8) and the sun glare (1.11.9), all on by default,
+each with a panel control and a command line
 switch (docs/SETUP.md). Every constant is in the table 2.8. Cost at the AL1 field start (8 cars, 1600x900, Radeon 9070
 XT, `--fxbench=145,265`): render GPU time 1.58 ms mean / 3.03 ms p99 with all four on, 1.30 / 2.73 ms with all off
 (`--nomsaa --nossao --noexposure --nograde`); the frame time (5.2 ms) is CPU bound and did not change.
@@ -1282,113 +1282,13 @@ from neutral (`--grade=<k>`, `--nograde` = 0). First guesses (2026-12-15, for th
 | AL3 (R inherits) | saturation 0.95, contrast 1.04, gain (0.95, 0.98, 1), lift (0, 0.004, 0.012) | cool snowy alpine light |
 | AL3 T | `{}` (neutral) | the cool grade fought the sunset |
 
-#### 1.11.5 Motion blur (post_fx.gd, addons/godot-motion-blur)
+#### 1.11.5 Motion blur
 
-**Off by default since 2026-12-15 (late)**: in the game it showed practically nothing when driving (straight ahead the
-scenery near the vanishing point hardly moves on screen, so a true motion blur only touches the near road and the
-screen edges); the sense of speed now comes from the stylised speed blur (1.11.6). The code and the panel rows stay so
-the owner can compare speed blur alone vs. both (`--motionblur=0.5`); afterwards it either goes or stays. The text
-below describes it when switched on.
+Removed 2026-12-17 (owner), history in git.
 
-Per-pixel motion blur of the 3D picture, meant to be subtle (Forza Horizon 5, not Need for Speed
-Underground): at speed the road near the car and the scenery towards the screen edges get a soft, short smear, other
-cars a little; standing or slow, nothing. Since 2026-12-15 (evening) this is a third-party addon: **"Godot Motion Blur"
-by sphynx-owner, v1.1.2** (github.com/sphynx-owner/Godot-Motion-Blur-Addon, MIT, the successor of his "JFA driven
-motion blur" addon, which now points to it for Godot 4.7) on his **"Easy Compositor" v1.0.6**
-(github.com/sphynx-owner/Easy-Compositor-Addon, MIT), both unmodified in `addons/` with their LICENSE files. Our own
-version (McGuire's reconstruction filter, 12 samples) was dropped: at strength 1 nothing was visible (cap 2 % of the
-height), at 10 large rectangular tile artefacts and a dead zone that grew with the strength, so only the screen edges
-blurred.
+#### 1.11.6 Speed blur
 
-Technique (the addon's README has a full walkthrough): a `CompositorEffect` (`GuertinSphynxMotionBlur`) after the
-transparent pass (before the glow and the tonemapper, so bright lights smear in HDR). (1) A pre-pass rebuilds each
-pixel's motion from the depth and the current / previous view matrices and splits it into the camera's turn, the
-camera's travel and the object's own motion (Godot's motion vectors minus the camera part); each is scaled by its own
-multiplier, the sky gets its motion analytically; an activation threshold drops short smears; the length is capped at
-twice the tile size. (2) Tile max in x, then y, (3) neighbour max over 3x3 tiles (Guertin, Enderton, Nowrouzezahrai,
-"A Fast and Stable Feature-Aware Motion Blur Filter", HPG 2014, with details from keijiro's KinoMotion), (4) a
-depth-aware gather in both directions along the pixel's own and the neighbourhood's motion, jittered per pixel and
-frame (interleaved gradient noise), with the author's blending of mid-, back- and foreground. The own car rides with
-the camera: its object motion cancels the camera's travel, so it stays sharp; the HUD and the cockpit dashboard are
-2D on top and never blurred.
-
-Our settings (post_fx.gd `MB_*`, set on the effect in `PostFx._init` / `_apply_mb`):
-- Shutter (panel "Motion blur", `mb_k`, default 0.5): the blur covers what moves in k / 60 s (0.5 = 1/120 s, a 180°
-  shutter at 60 fps), the same at every frame rate. The addon's own frame-rate handling is off
-  (`framerate_independent` false, `disable_activation_normalization` true); instead `PostFx._pre_draw` sets the
-  addon's `intensity` each drawn frame to k × (1/60) / frame time (smoothed over a few frames). This way the blur
-  length and the threshold both see the motion per 1/60 s. (The addon's default keeps a constant shutter *angle*,
-  i.e. shorter smears at higher frame rates.)
-- Max blur length (panel, `mb_length`, 96 px = the addon's default tile 48): the cap of the smear; the addon's
-  `tile_size` is half of it. 32 ... 120 px: the tile textures are 8-bit signed, so a tile above 63 would overflow
-  (the addon's own range goes to 64).
-- Samples (panel "Blur quality", `mb_samples`, 4, the addon's default 3): per direction; each sample reads four
-  taps. At 2 a long smear shows a faint per-pixel grain on bright edges (white road lines), no steps.
-- Threshold (panel, `mb_threshold`, 1.0 % of the picture height, the addon's default 1.7): smears shorter than this
-  are dropped, longer ones grow to full length over the next `MB_SMOOTHING` 1.25 %: the far scenery and slow motion
-  stay sharp, the blur fades in with speed without a step.
-- Blur from turning (panel, `mb_turn`, 0.1 = the addon's default): share of the camera's own rotation that blurs
-  (steering, the chase camera's swing, the cockpit's pitch shake). Travel and object motion stay at 1 (`MB_OBJECTS`).
-- Cuts (ours, the addon has none): `PostFx._pre_draw` runs on `RenderingServer.frame_pre_draw` (after every
-  `_process`, so the camera stands where it is drawn); the effect is disabled for `CUT_FRAMES` (2) drawn frames after
-  a view change (main.gd `cam_view_key`: mode, bumper camera, end of the start camera), a reset (`camera_cut`) or a
-  camera jump over `CUT_JUMP_M` (10 m) in one frame; the shutter fades to 0 while the camera turns faster than
-  `CUT_TURN_LO` ... `CUT_TURN_HI` (120 ... 300 °/s): the look-back turn and the crash camera's spins do not smear.
-- MSAA 4x: the effect asks for the resolved depth and colour (`access_resolved_depth`, `access_resolved_color`);
-  Godot resolves the motion vectors too. Works with MSAA 4x (checked in the screenshots below). The addon's README
-  warns only about moving it before the transparent pass with MSAA (we do not).
-- The rear-view mirror's camera has no compositor: it stays sharp.
-- The addon's GLSL files are read as text at run time (`CompiledShaderStage`); an exported build needs the Easy
-  Compositor plugin enabled (its export plugin ships them as `.glsl.txt`). Neither plugin is enabled: there is no
-  export preset yet, and the classes work without it.
-
-Cost at the AL1 field start (as 1.11, 1600×900, `--fxbench=145,265`): render GPU time 1.87 ms mean with the blur,
-1.69 ms without (`--nomotionblur`), render CPU 1.40 / 1.29 ms (the addon's GDScript per frame); frame time unchanged.
-Screenshots AL1 seg 300 at 200 km/h (2026-12-15, workspaces/postfx/shots/): chase `mb_chase_off.png` /
-`mb_chase_on.png`, cockpit `mb_cockpit_off.png` / `mb_cockpit_on.png`, every slider at its maximum
-`mb_chase_max.png` (no tile seams, no steps); standing, the picture is identical with and without the blur.
-
-#### 1.11.6 Speed blur (speed_blur.gd, post_fx.gd `SB_*`)
-
-What racing games call speed blur is not a motion blur but a stylised radial (zoom) blur towards the vanishing point
-whose strength follows the car's speed: the screen edges streak, the view ahead stays sharp (Forza Horizon 5 keeps it
-subtle and well clear of the centre; Need for Speed Underground smears the whole screen and adds streak overlays: not
-wanted). Ours is our own `CompositorEffect` (`SpeedBlur`, plain RenderingDevice, two compute dispatches: a copy of
-the picture, then the blur back into it) on the main camera after the motion blur, after the transparent pass (HDR:
-bright lights streak a little more, glow and the tonemapper come after). Ready-made ones were checked first (2026-12-15):
-Easy Compositor has no radial stage; the canvas_item radial blur shaders (godotshaders.com) and the "Easy Zoom Blur"
-asset blur the screen texture without depth (no way to keep the own car sharp), without jitter, and the latter's
-licence was not stated; Bauxitedev's motion blur is a velocity motion blur. None fitted.
-
-Per pixel: r = the distance from the centre in picture coordinates ×2 (the picture's edge at 1 in both axes, so the
-clear centre is an ellipse shaped like the picture), mask = smoothstep(clear, clear + soft, r); the blur line runs
-from the pixel towards the centre, length = amount × mask × the pixel's distance from the centre (a share of it, so
-the same at 1080p, 1440p and 4K, and it grows towards the edges). `samples` taps along it, the start jittered per
-pixel by interleaved gradient noise (no steps; linear filtering), weighted 1 → 0.5 along the line, the pixel itself
-counted once. Centre = the camera's projection centre (`Camera3D.unproject_position` of a point straight ahead; per
-view, in the cockpit the car's PBS 0x370 row). Depth (from the projection's z row, Godot's reverse Z): pixels nearer
-than the own car's far end (camera-car distance + `SB_CAR_M` 2.5 m, full blur `SB_CAR_FADE_M` 3 m further) are not
-blurred and taps on them do not count, so the car in the chase views stays sharp and is not smeared into the scenery;
-in the views from the seat (car hidden) everything may blur. The sky (depth at the far plane) gets `SB_SKY` 0.3 of
-the blur (it hardly moves). The HUD and the cockpit dashboard are 2D on top; the mirror's camera has no compositor.
-
-Strength over time: weight = k × smoothstep(start, full, speed in km/h) × view, eased over `SB_TAU` 0.25 s, so it
-fades in and out without a pop; frame-rate independent (the length depends on the speed, not on the frame time).
-view = 0 while looking back (B: the chase turn and the bumper camera) and in the crash's road camera (mode 13). Cuts
-as the motion blur (`PostFx._pre_draw`): a view change, reset or camera jump sets the weight to 0 at once (then it
-eases back in), and it fades out while the camera turns faster than 120 ... 300 °/s (spins).
-
-Knobs (panel section "Lights, glow & post", table 2.8): "Speed blur" k (default 1 = `SB_AMOUNT` 3 % of the distance
-from the centre, about 2.7 % of the picture height at a 16:9 side edge; 0 ... 2, 0 = off: effect disabled, no cost),
-"Speed blur from" (100 km/h) and "full at" (260 km/h; 0 ... 400), "clear centre" (0.35; 0 ... 0.8), "edge softness"
-(0.6; 0.1 ... 1), "quality" (8 samples; 4 ... 16). Every combination is artefact-free: at the extreme (k 2, from 0,
-full at 10, clear 0, softness 0.1, 16 samples) a strong but smooth zoom, no steps, the car clean.
-
-Cost at the AL1 field start (1600×900, `--fxbench=145,265`, three paired runs): with the defaults the blur is off
-there (below 100 km/h). Forced on (`--sbstart=0 --sbfull=10`, 8 samples): render GPU time 1.27 / 1.29 ms mean vs
-1.24 ms off (`--nospeedblur`), about +0.04 ms; frame time unchanged. Screenshots AL1 seg 300 at 200 km/h (about
-187 km/h at the shot: weight 0.57), workspaces/postfx/shots/: chase `sb_chase_off.png` / `sb_chase_on.png`, cockpit
-`sb_cockpit_off.png` / `sb_cockpit_on.png`, the extreme `sb_chase_max.png` (crop `sb_crop_max.png`).
+Removed 2026-12-17 (owner), history in git.
 
 #### 1.11.7 Look: Classic / Modern (post_fx.gd `LOOK_*`, vignette.gd, 2026-12-16)
 
@@ -1400,7 +1300,7 @@ adds **Modern** (default):
 
 ```
 exposure   look_exposure 1.25 × the eye adaptation (1.11.3; its glare may reach LOOK_EXP_MAX 1.5 instead of 1.35)
-vignette   vignette.gd (CompositorEffect, main camera, after the speed blur, HDR before glow and tonemapper):
+vignette   vignette.gd (CompositorEffect, main camera, after the sun glare, HDR before glow and tonemapper):
            × 1 - k × smoothstep(0.3, 1, r)^2, r = distance from the picture centre / half diagonal; k = 0.3
 tonemapper Godot's AgX: tonemap_agx_white 3.0, tonemap_agx_contrast 1.25 (the allenwp curve: 0.18 -> 0.18, toe below,
            Reinhard-like shoulder reaching 1 at "white"; Rec.2020 inset / outset matrices)
@@ -1485,7 +1385,7 @@ other surface of the game 127 or ≤ 121); `SPECULAR` stays 0, so the sky's radi
 would show the open sky on the road).
 
 **Reflections** (`RoadReflections`, road_reflections.gd, a CompositorEffect first on the main camera, after the
-transparent pass, before the motion / speed blur and vignette, HDR before glow and tonemapper; resolved colour and depth
+transparent pass, before the sun glare and vignette, HDR before glow and tonemapper; resolved colour and depth
 under MSAA; `needs_normal_roughness`):
 
 ```
@@ -1522,7 +1422,7 @@ has the gloss's sheen (that is in the material).
 (`--ssrview` checked with MSAA 4x and with `--nomsaa`: both work). Look (AgX, exposure 1.25): the reflection is added in HDR
 before the tonemapper, so it rolls off like the rest; the lamp knee keeps a reflected lamp at about 1 × BRDF × 3, below
 the bloom threshold (1.3 × 1.25) except at the most grazing angles. Bloom: a reflected lamp blooms only if it passes
-that threshold. Speed / motion blur: after the reflections, so they blur with the picture. Car lamps: the headlights add
+that threshold. Car lamps: the headlights add
 no gloss on the road (their own term, 1.8); the red rear light adds a sheen × `ROAD_LAMP` and a faint red streak
 under the car through the reflections. Transparent things (smoke, the lamp glares) are in the reflected picture, and
 a reflection is added under smoke lying over the road (faint). Known limits: what is not on screen is not reflected
@@ -1551,7 +1451,7 @@ default 100).
 
 Reloaded only ("Mehr Lametta" part D). Looking towards the sun, a soft glare sits on it: a small core, a halo and a
 wide faint veil (the contrast a real lens loses around the sun), and a few very faint lens ghosts on the line from the
-sun through the projection centre. A CompositorEffect on the main camera, after the speed blur and before the
+sun through the projection centre. A CompositorEffect on the main camera, after the road reflections and before the
 vignette (HDR, before Godot's glow and the tonemapper): the glare is added in linear light, so the glow blooms its core
 and AgX rolls it off (Modern) instead of clipping it flat; the eye adaptation's exposure applies to it too (brighter
 glare when driving out of a tunnel). The rear-view mirror (no compositor), the 2D dashboard and the HUD get none.
@@ -1601,7 +1501,7 @@ Screenshots (2026-12-16, workspaces/postfx/shots/lookD/, before = `--nosunglare`
 disc), `vergleichD_CL1_verdeckt.jpg` (sun half / fully behind a palm), `vergleichD_CY2_Tunnel.jpg` (the exit at seg
 766, deep in the tunnel at seg 752).
 
-Knobs (panel section "Lights, glow & post", after the speed blur; table 2.8): "Sun glare" (`--sunglare=<k>`, 0 ... 2,
+Knobs (panel section "Lights, glow & post", after the colour grade; table 2.8): "Sun glare" (`--sunglare=<k>`, 0 ... 2,
 default 1, 0 = off; `--nosunglare`), "Sun glare size" (`--glaresize=<k>`, 0.5 ... 2, default 1), "Lens ghosts"
 (`--glareghosts=<k>`, 0 ... 2, default 1, 0 = none).
 
@@ -1829,7 +1729,7 @@ and its sun part equals the unshadowed formula); `--seg=<n> --v=<m/s> --time=<s>
 lamp part, light, "dash" = lum(dash_mod), the unshadowed "open" value and the omni formula's "pool"); `--stop-below=<f>` stops in the first
 shadow; `--perf` prints the probe's render time; `--png=<file>` a screenshot.
 
-### 2.8 Anti-aliasing, ambient occlusion, eye adaptation, colour grade, speed blur, motion blur, look, road gloss, sun glare (post_fx.gd, speed_blur.gd, vignette.gd, road_reflections.gd, sun_glare.gd, track_material.gd `ROAD_*`, addons/godot-motion-blur)
+### 2.8 Anti-aliasing, ambient occlusion, eye adaptation, colour grade, look, road gloss, sun glare (post_fx.gd, vignette.gd, road_reflections.gd, sun_glare.gd, track_material.gd `ROAD_*`)
 
 | Knob | Where | Default | Range | Effect | Interactions | Change | Check |
 |---|---|---|---|---|---|---|---|
@@ -1844,18 +1744,8 @@ shadow; `--perf` prints the probe's render time; `--png=<file>` a screenshot.
 | "Eye adaptation" | `exp_k`, `EXP_K_MAX`, `add_exposure_control` | 1.0 | 0 ... 2 (0 = exposure 1 always) | × strength | - | panel (section "Sun, shadows & exposure"), `--exposure=<k>`, `--noexposure` | screenshot pair at a tunnel exit |
 | Track grade | `LIGHT_SCENE.grade` {`brightness`, `contrast`, `saturation`, `gain`, `lift`}, `GRADE_NEUTRAL`, `grade_values`, `apply_grade` | neutral (CL1, AL3; AL3 T `{}`: 1.11.4) | adjustments around 1; gain / lift colours (HDR texture, > 1 allowed) | colour grade of the whole frame | after the tonemapper; the sky too; a variant's entry replaces the track's whole grade | table | screenshot pair `--nograde`, label "(track's)" |
 | "Colour grade" | `grade_k`, `GRADE_K_MAX` | 1.0 | 0 ... 2 (0 = neutral) | every grade value moved k of the way from neutral | - | panel (section "Lights, glow & post"), `--grade=<k>`, `--nograde` | label |
-| "Speed blur" | `sb_k`, `SB_K`, `SB_K_MAX`, `SB_AMOUNT`, speed_blur.gd `amount` | 1.0 (3 % of the distance from the centre) | 0 ... 2 (0 = off, no cost) | radial blur towards the projection centre, length × k | × speed weight, view, cuts (1.11.6) | panel (section "Lights, glow & post"), `--speedblur=<k>`, `--nospeedblur` | `sb_chase_on.png` |
-| "Speed blur from" / "full at" | `sb_start`, `sb_full`, `SB_START_KMH`, `SB_FULL_KMH`, `SB_SPEED_MAX`, `SB_TAU` | 100 / 260 km/h; ease 0.25 s | 0 ... 400 km/h | weight = smoothstep(from, full, speed), eased | full ≤ from: a step at "from" (eased) | panel, `--sbstart=<km/h>`, `--sbfull=<km/h>` | drive through the range |
-| "Speed blur clear centre" | `sb_centre`, `SB_CENTRE`, `SB_CENTRE_MAX` | 0.35 | 0 ... 0.8 (picture edge = 1) | sharp ellipse around the centre | the ellipse has the picture's shape | panel, `--sbcenter=<r>` | screenshot |
-| "Speed blur edge softness" | `sb_soft`, `SB_SOFT`, `SB_SOFT_MIN`, `SB_SOFT_MAX` | 0.6 | 0.1 ... 1 | width of the fade from the clear centre to full blur | small: a visible ring at speed | panel, `--sbsoft=<r>` | screenshot |
-| "Speed blur quality" | `sb_samples`, `SB_SAMPLES` | 8 | 4 ... 16 | taps per pixel (jittered) | 4: faint grain at long blurs | panel, `--sbsamples=<n>` | `sb_crop_max.png` |
-| Speed blur depth / sky | `SB_CAR_M`, `SB_CAR_FADE_M`, `SB_SKY`, main.gd `set_speed_blur_view` | 2.5 m, 3 m, 0.3 | - | no blur nearer than the car's far end (chase views), taps on it ignored; sky × 0.3 | car hidden (seat views): no depth limit | constant | `sb_chase_max.png` (car sharp) |
-| "Motion blur" | `mb_k`, `MB_SHUTTER`, `MB_SHUTTER_MAX`, `set_motion_blur`, `_pre_draw` | 0 (off since the speed blur; 0.5 = shutter 1/120 s when on) | 0 ... 1 (0 = off: effect disabled, no motion vectors rendered; 1 = 1/60 s) | the blur covers the motion of k / 60 s, frame-rate independent (the addon's `intensity` = k × (1/60) / frame time) | main camera only, not the mirror (1.11.5) | panel (section "Lights, glow & post"), `--motionblur=<k>`, `--nomotionblur` | screenshot pair at speed |
-| "Blur max length" | `mb_length`, `MB_LENGTH_PX`, `MB_LENGTH_MIN`, `MB_LENGTH_MAX` | 96 px | 32 ... 120 px (step 2) | longest smear; the addon's `tile_size` = half | > 126 would overflow the 8-bit tile textures | panel, `--mblength=<px>` | `mb_chase_max.png` |
-| "Blur quality" | `mb_samples`, `MB_SAMPLES` | 4 | 2 ... 8 | samples per direction (4 taps each) | 2: faint grain on long smears of bright edges; GPU time grows a little | panel, `--mbsamples=<n>` | crop of a road line |
-| "Blur threshold" | `mb_threshold`, `MB_THRESHOLD`, `MB_THRESHOLD_MAX`, `MB_SMOOTHING` | 1.0 %, fade 1.25 % | 0 ... 4 % of the picture height | smears shorter than this are dropped, then grow to full over the fade | higher: only the road next to the car blurs | panel, `--mbthreshold=<%>` | screenshot pair at speed |
-| "Blur from turning" | `mb_turn`, `MB_TURN`, `MB_TURN_MAX`; `MB_OBJECTS` | 0.1; travel and objects 1.0 | 0 ... 0.5 | share of the camera's rotation that blurs | the addon keeps the sum within the largest and smallest multiplier × the raw motion (the own car stays sharp) | panel, `--mbturn=<k>` | steering hard, cockpit on gravel |
-| Cuts | `CUT_FRAMES`, `CUT_JUMP_M`, `CUT_TURN_LO`, `CUT_TURN_HI`, `camera_cut`, main.gd `cam_view_key` | 2 frames, 10 m, 120 / 300 °/s | - | no blur over view changes, resets, camera jumps; fades out in the look-back turn and spins | - | constant | look back (B), C through the views |
+| Speed blur, motion blur | - | - | - | - | removed 2026-12-17 (owner), history in git (1.11.5, 1.11.6) | - | - |
+| Cuts | `CUT_FRAMES`, `CUT_JUMP_M`, `camera_cut`, main.gd `cam_view_key` | 2 frames, 10 m | - | the sun glare's visibility snaps instead of easing after a view change, reset or camera jump | - | constant | C through the views facing the sun |
 | "Look" | `LOOK_NAMES`, `LOOK_DEFAULT`, `look`, `apply_look`, `add_look_controls` | Modern | Classic / Modern | Classic = linear, exposure 1, the track grade alone, no vignette (the look before 2026-12-16); Modern = AgX, base exposure and grade, vignette (1.11.7) | bloom threshold × look exposure; the eye adaptation's upper clamp; mirror synced | panel (section "Lights, glow & post"), `--look=classic\|modern` | `lookA_*_pair.png` |
 | "Film curve white" | `LOOK_AGX_WHITE`, `_MIN`, `_MAX`, `agx_white` | 3.0 | 2 ... 16 (Godot's default 16.3) | scene value shown as white; lower = brighter highlights, harder roll-off | with "Look exposure" sets how bright L 1 and the sky show | panel, `--agxwhite=<x>` | grey ramp 1.11.7 |
 | "Film curve contrast" | `LOOK_AGX_CONTRAST`, `_MIN`, `_MAX`, `agx_contrast` | 1.25 | 1 ... 2 | slope of the AgX toe / mid-tones | above 1.25 crushes the night tracks' darks | panel, `--agxcontrast=<x>` | TR4 screenshot |

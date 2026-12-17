@@ -750,7 +750,7 @@ func _build_world() -> void:
 
 	cam = Camera3D.new(); cam.fov = OLD_CAM_FOV; cam.far = 3000; add_child(cam)
 	cam.cull_mask &= ~Cockpit.PROBE_LAYERS        # the cockpit light probe is seen by its own camera only
-	post.attach_camera(cam)                        # Reloaded: speed blur and motion blur (post_fx.gd, speed_blur.gd)
+	post.attach_camera(cam)                        # Reloaded: road reflections, sun glare, vignette (post_fx.gd)
 	# the listener of every car's 3D sounds (car_sound.gd), placed per drawn frame in _place_listener; its velocity
 	# for their Doppler shift, per drawn frame as it moves
 	listener = AudioListener3D.new(); listener.name = "listener"
@@ -2193,7 +2193,7 @@ var rumble_shift := -1.0      # _rumble_tick: the shift sound since the last fra
 var rumble_gate := false      # _rumble_tick: a gear change began since the last frame (shift stage 1)
 var look_back_on := true     # Reloaded: B looks back (LOOK_BACK_TIME); panel checkbox, --nolookback = off
 var look_back_t := 0.0       # chase views' turn, 0 = forward ... 1 = backwards (linear; eased in _update_camera)
-var cam_view_key := Vector2i(-1, 0)   # the drawn view (mode, bumper camera) of the last frame: a change cuts the motion blur
+var cam_view_key := Vector2i(-1, 0)   # the drawn view (mode, bumper camera) of the last frame: a change is a cut (post_fx.gd camera_cut)
 var look_back_hold := false  # --lookback: look back as if B were held (screenshots)
 var hud_scale_slider: HSlider   # game panel: GameHud.element_scale (--hudscale=<0.4..1>)
 var steer_pad := false       # steering with the gamepad's left stick (direct analog input, CarModel.steer_analog)
@@ -2374,7 +2374,7 @@ func _reset(player_only := false) -> void:
 	if not player_only: set_paused(false)   # a new race (the race start, a new track, the race simulation switched)
 	race_end.reset(car); car.reset(); _player_grid(); skids.end(SKID_KEY); cam_heading = car.heading; cam_seg = car.segment; cam_shake = 0.0   # 0x2f23e
 	crash_cam.reset(car, mini(cam_mode, CAM_COCKPIT_FALLBACK))   # 0x635c8: timer 0
-	post.camera_cut()                 # the camera jumps with the car: no motion blur over it
+	post.camera_cut()                 # the camera jumps with the car (post_fx.gd camera_cut)
 	if car_mesh != null: car_mesh.reset_suspension()
 	if not player_only:
 		game_hud.reset()
@@ -2441,11 +2441,6 @@ func _process(dt: float) -> void:
 	_animate_props()
 	_update_camera(fdt, rh)
 	if trail_cam > 0.0 and not paused: _trail_camera(dt)
-	# Reloaded: the speed blur (post_fx.gd): the car's speed, off while looking back and in the crash's road camera,
-	# the own car (when drawn) kept sharp by its distance from the camera
-	post.set_speed_blur_view(car.vel.length() * 3.6,
-			0.0 if cam_view_key.y == 1 or look_back_t > 0.0 or cam_view_key.x == CrashCamera.ROAD else 1.0,
-			cam.global_position.distance_to(body.global_position) if body.visible else 0.0)
 	_place_listener(fdt)
 	track_overlaps.update(cam_seg)                        # after the camera: main view, mirror, look back
 	scene_light.sun_softness()                              # after the camera (SceneLight.SUN_SOFT_REF_M)
@@ -2589,7 +2584,7 @@ func _update_camera(dt: float, rh: float) -> void:
 	var back := look_back_on and (Input.is_action_pressed("look_back") and not paused or look_back_hold)
 	var bumper := back and inside
 	# Reloaded: a view change (also into / out of the bumper camera, the end of the start camera) is a cut for the
-	# motion blur, so the jump between the two cameras does not smear (post_fx.gd camera_cut)
+	# post effects (post_fx.gd camera_cut: the sun glare snaps to the new view)
 	if Vector2i(mode, int(bumper)) != cam_view_key:
 		cam_view_key = Vector2i(mode, int(bumper)); post.camera_cut()
 	look_back_t = move_toward(look_back_t, 1.0 if back and chase else 0.0, dt / LOOK_BACK_TIME)
