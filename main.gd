@@ -2016,7 +2016,7 @@ func _add_render_scale_control(box: VBoxContainer) -> void:
 ## and the reflection strength slider 0 ... 2 (--reflect=<k>); the paint's clear coat "Coat" 0 ... 1 (--coat=<k>) and
 ## base roughness "Paint roughness" 0 ... 1 (--roughness=<k>); "Coat reflection" 0 ... 3 (--coatsky=<k>), "Sky in coat"
 ## 0 ... 3 (--skyboost=<k>), "Coat limit" 0 ... 1 (--coatknee=<k>), "Sun glint"
-## 0 ... 3 (--sunglint=<k>), "Metallic flakes" 0 ... 1 (--flakes=<k>), "Car fill light" 0 ... 2 (--carfill=<k>) and "Lamp reflections" 0 ... 1
+## 0 ... 3 (--sunglint=<k>), "Metallic flakes" 0 ... 1 (--flakes=<k>), "Horizon in coat" 0 ... 2 (--horizon=<k>), "Car fill light" 0 ... 2 (--carfill=<k>) and "Lamp reflections" 0 ... 1
 ## (--lampreflect=<k>, on its own, not × "Reflections"); --matview shows the material classes.
 func _add_car_look_controls(box: VBoxContainer) -> void:
 	var args := OS.get_cmdline_user_args()
@@ -2034,6 +2034,7 @@ func _add_car_look_controls(box: VBoxContainer) -> void:
 		if a.begins_with("--flakes="): CarMesh.flakes = clampf(float(a.substr(9)), 0.0, 1.0)
 		if a.begins_with("--lampreflect="): CarMesh.lamp_reflect = clampf(float(a.substr(14)), 0.0, 1.0)
 		if a.begins_with("--carfill="): CarMesh.car_fill = clampf(float(a.substr(10)), 0.0, 2.0)
+		if a.begins_with("--horizon="): CarMesh.horizon_gain = clampf(float(a.substr(10)), 0.0, 2.0)
 	var refresh := func() -> void:
 		if car_mesh != null: car_mesh.apply_look()
 	var mat := CheckBox.new(); mat.text = "Car materials"; mat.button_pressed = CarMesh.materials_on
@@ -2069,6 +2070,9 @@ func _add_car_look_controls(box: VBoxContainer) -> void:
 	_look_slider(box, "Metallic flakes", CarMesh.flakes,
 			"Metallic flakes in the paint: a coloured sheen around the sun glint (%.2f = default, 0 = off)" % CarMesh.FLAKES_DEFAULT,
 			func(v: float) -> void: CarMesh.flakes = v; refresh.call())
+	_look_slider(box, "Horizon in coat", CarMesh.horizon_gain,
+			"Sky above and road below the horizon line in the clear coat towards grazing angles (%.2f = default, 0 = off).\nOff in tunnels and dark scenes" % CarMesh.HORIZON_GAIN,
+			func(v: float) -> void: CarMesh.horizon_gain = v; refresh.call(), 2.0)
 	_look_slider(box, "Car fill light", CarMesh.car_fill,
 			"Ambient once more on the car's side and down-facing faces (%.2f = default, 0 = off).\nOff in tunnels and dark scenes" % CarMesh.CAR_FILL,
 			func(v: float) -> void: CarMesh.car_fill = v; refresh.call(), 2.0)
