@@ -279,6 +279,25 @@ const FLAKE_GAIN := 0.6
 const FLAKE_SIZE := 0.35
 const FLAKE_CELL := 0.004
 const FLAKE_TILT := 0.2
+## Car fill light (Reloaded 2026-12-18, panel "Car fill light", car_fill, --carfill=<k>, 0 ... 2, default CAR_FILL): the
+## game's car textures carry the artist's own shading (doors, sills and lower bumpers painted 2 ... 4 × darker than the
+## roof, for the unlit game), so lit by the scene's flat ambient alone the faces turned from the sun fell to near black
+## under the modern look (dark paints became silhouettes). The fill adds the ambient once more on side and
+## down-facing faces, as emission: albedo (after the coat) × the scene's ambient colour × energy (SceneLight
+## ambient_track, CarMesh.sky.amb) × car_fill × FILL_SHAPE (smoothstep from FILL_SHAPE.x (normal's world y, none above)
+## down to FILL_SHAPE.y (full)) × (1 - smoothstep(0, FILL_SUN, N·L)) (faces lit by the sun keep their light). A sky / ground
+## bounce in spirit, but uncoloured: the scene's ambient is a flat colour. Not occluded (emission knows no AO), so the
+## wheel arches lift a little too. × boost_w (the art-directed boosts' weight: 0 in "dark" scenes, daylight ^
+## COAT_BOOST_FADE_POW in tunnels), so tunnels and night scenes are unchanged.
+const CAR_FILL := 1.5
+const FILL_SHAPE := Vector2(0.7, -0.3)
+const FILL_SUN := 0.4
+## Paint value floor (Reloaded 2026-12-18): the paint texels' colour (linear) is lifted to a soft minimum of its
+## largest channel, m' = sqrt(m² + PAINT_FLOOR²), the hue kept (× m' / m): the black Diablo (0.006) becomes a dark
+## grey (0.021) and the Viper's darkest painted shading (0.017) loses about a third of its depth, while every paint
+## brighter than about 0.06 is unchanged. Paint class only, both looks, also in tunnels and at night (it is the
+## paint's colour, not a light).
+const PAINT_FLOOR := 0.02
 ## Smooth normals for the lit body: a corner takes the area-weighted mean of the face normals around its position
 ## that differ from its own face by less than CREASE_DEG (the game's model has no normals; it is drawn unlit).
 const CREASE_DEG := 40.0
@@ -307,7 +326,8 @@ static var sky_material: ShaderMaterial     # the sky the coat's sky maps: main.
 static var sun_glint := 1.0                 # "Sun glint" (--sunglint=<k>): × COAT_SUN_RADIANCE, 0 ... 3
 static var flakes := FLAKES_DEFAULT         # "Metallic flakes" (--flakes=<k>): 0 ... 1, 0 = off
 static var lamp_reflect := LAMP_REFLECT     # "Lamp reflections" (--lampreflect=<k>): × the lamp term, 0 ... 1
-static var sky := {}                    # the sun for the coat's glint (apply_sky): sun_dir, sun_col, dark
+static var car_fill := CAR_FILL             # "Car fill light" (--carfill=<k>): ambient once more on side / down faces, 0 ... 2
+static var sky := {}                    # the sun for the coat's glint (apply_sky): sun_dir, sun_col, dark, amb (ambient, linear)
 static var _shaders := {}               # shader code -> Shader (shared by all materials)
 
 const TYRE_SHADER := """
@@ -581,6 +601,10 @@ uniform vec3 sun_col = vec3(0.8);               // sun colour × energy
 uniform vec2 sun_glint = vec2(100.0, 0.06);     // COAT_SUN_RADIANCE × "Sun glint", COAT_SUN_SIZE
 uniform vec4 flake = vec4(0.0, 0.6, 0.35, 0.004);   // "Metallic flakes", FLAKE_GAIN, FLAKE_SIZE, FLAKE_CELL
 uniform float flake_tilt = 0.2;                      // FLAKE_TILT
+uniform float boost_w = 0.0;                         // weight of the art-directed boosts (0 in dark scenes / tunnels)
+uniform vec3 fill_amb = vec3(0.0);                   // CAR_FILL: ambient × car_fill (× boost_w)
+uniform vec3 fill_shape = vec3(0.7, -0.3, 0.4);      // FILL_SHAPE, FILL_SUN
+uniform float paint_floor = 0.02;                    // PAINT_FLOOR
 varying vec3 mpos;
 void vertex() {
 	mpos = VERTEX;
@@ -603,6 +627,11 @@ void fragment() {
 		EMISSION = cls_col[id].rgb * (0.35 + 0.65 * dot(c.rgb, vec3(0.3, 0.59, 0.11)));
 	} else {
 		vec4 a = cls_a[id];
+		if (id == 0) {
+			// paint value floor (PAINT_FLOOR): dark paints keep their hue instead of turning into silhouettes
+			float m = max(c.r, max(c.g, c.b));
+			c.rgb = m > 1e-4 ? c.rgb * (sqrt(m * m + paint_floor * paint_floor) / m) : vec3(paint_floor);
+		}
 		ALBEDO = c.rgb;
 		ROUGHNESS = a.x;
 		SPECULAR = clamp(a.y * refl_p, 0.0, 1.0);
@@ -668,6 +697,12 @@ void fragment() {
 					EMISSION += coat * flake.x * flake.y * mix(wide, spark, near) * sf * (1.0 - fr) * sun_col * c.rgb;
 				}
 			}
+		}
+		if (boost_w > 0.0) {
+			// car fill light (CAR_FILL): the ambient once more on side and down-facing faces turned from the sun
+			vec3 fn_w = normalize((INV_VIEW_MATRIX * vec4(NORMAL, 0.0)).xyz);
+			float fw = smoothstep(fill_shape.x, fill_shape.y, fn_w.y) * (1.0 - smoothstep(0.0, fill_shape.z, dot(fn_w, sun_dir)));
+			EMISSION += ALBEDO * (1.0 - METALLIC) * fill_amb * fw;
 		}
 		if (tunnel > 0.0) {
 			vec3 f0 = mix(vec3(0.16 * a.y * a.y), c.rgb, a.z);
@@ -1280,6 +1315,7 @@ func apply_look() -> void:
 		m.set_shader_parameter("flake", Vector4(flakes, FLAKE_GAIN, FLAKE_SIZE, FLAKE_CELL))
 		m.set_shader_parameter("flake_tilt", FLAKE_TILT)
 		m.set_shader_parameter("lr_k", lamp_reflect)
+		m.set_shader_parameter("paint_floor", PAINT_FLOOR)
 	apply_sky()
 	_set_probe(materials_on and scenery)
 
@@ -1343,15 +1379,25 @@ static func sky_level() -> float:
 	var l := 0.2126 * c.r + 0.7152 * c.g + 0.0722 * c.b
 	return clampf(SKY_LEVEL / maxf(l, 0.001), SKY_LEVEL_RANGE.x, SKY_LEVEL_RANGE.y)
 
+## The weight of the art-directed boosts that must stay out of tunnels and dark scenes (CAR_FILL and the ones of
+## 2026-12-18): 0 in a "dark" scene, else daylight ^ COAT_BOOST_FADE_POW (as the part of "Coat reflection" above 1).
+func boost_weight() -> float:
+	return 0.0 if bool(sky.get("dark", false)) else pow(daylight, COAT_BOOST_FADE_POW)
+
 func _set_coat_gain() -> void:
 	var g := coat_gain()
 	var dark := bool(sky.get("dark", false))
 	var sb := 0.0 if dark else sky_boost * sky_level()
 	var kn := Vector2(coat_knee, 0.0 if dark else daylight)    # COAT_KNEE: daylight only (the estimate is the sky)
+	var bw := boost_weight()
+	var amb: Vector3 = sky.get("amb", Vector3(0.4, 0.4, 0.4))
 	for l: Array in look:
 		(l[0] as ShaderMaterial).set_shader_parameter("coat_gain", g)
 		(l[0] as ShaderMaterial).set_shader_parameter("coat_knee", kn)
 		(l[0] as ShaderMaterial).set_shader_parameter("sky_boost", sb)
+		(l[0] as ShaderMaterial).set_shader_parameter("boost_w", bw)
+		(l[0] as ShaderMaterial).set_shader_parameter("fill_amb", amb * car_fill * bw)
+		(l[0] as ShaderMaterial).set_shader_parameter("fill_shape", Vector3(FILL_SHAPE.x, FILL_SHAPE.y, FILL_SUN))
 
 ## Daylight on the car (1 outside, 0 deep in a tunnel; main.gd _tunnel_light): fades the sky reflection out and
 ## the tunnel look (TUNNEL_LOOK) in. The ends 0 and 1 are always set exactly (outside: tunnel = 0, shaders as before).

@@ -2038,6 +2038,17 @@ sun shadows of the track and of the car itself, ambient, tunnel light) and gives
   0.3 gives the old strength, 0 = 16). Classic look: pixel-identical (`--aa=msaa4`, bonnet and door close-ups).
   Hence the default "Coat limit" is 0.3 since 2026-12-18 (the owner, after the paint review): the clouds are back
   in bonnet and roof.
+- Light balance (2026-12-18, after the paint review `workspaces/paint-review/review.md`): the game's car textures carry
+  the artist's own shading (doors, sills and lower bumpers 2 ... 4 × darker than the roof, for the unlit game), so
+  under the flat ambient alone the faces turned from the sun fell to near black and dark paints (P911, CZR1, LDIABL)
+  became silhouettes. Two changes: "Car fill light" (`CAR_FILL` 1.5, `--carfill=<k>`, 0 ... 2) adds the scene's
+  ambient (colour × energy, `CarMesh.sky.amb` from `SceneLight.car_sun`) once more on side and down-facing faces
+  (`FILL_SHAPE`: none above a normal y of 0.7, full below -0.3) that the sun does not light (`FILL_SUN`: faded out
+  by N·L 0 ... 0.4), as emission on the albedo; and the paint value floor (`PAINT_FLOOR`
+  0.02): a paint texel's largest channel (linear) m becomes √(m² + 0.02²), the hue kept, so the black Diablo is a dark
+  grey and every paint above about 0.06 is unchanged. The fill (and every later art-directed term of this round) is ×
+  `boost_w` = `CarMesh.boost_weight()`: 0 in "dark" scenes, daylight ^ `COAT_BOOST_FADE_POW` in tunnels, so night
+  scenes and tunnels keep the old look; the floor is the paint's colour and applies everywhere. Both looks.
 - Reflections: the horizon panorama is a sky shader, and Godot renders the sky into its radiance cubemap, so paint,
   glass and chrome reflect the track's own sky and horizon. "Reflect scenery" (default on, `--noscenery`): a
   ReflectionProbe that follows the car and renders the track around it about 30 times a second (`PROBE_HZ`): it is
@@ -2074,9 +2085,9 @@ sun shadows of the track and of the car itself, ambient, tunnel light) and gives
   screenshots on CL1, AL1, CL3, both cars, chase near and far; again after the clear coat change on CL1), "Reflect
   scenery", "Reflections × k" slider (0 ... 2, scales specular, the clear coat, metallic and the sun glint),
   "Coat" (0 ... 1, the paint's clear coat strength), "Paint roughness" (0 ... 1, the sharpness of the paint's
-  reflection), "Coat reflection", "Sky in coat", "Coat limit", "Sun glint", "Metallic flakes" and "Lamp reflections" (docs/LIGHTING.md
+  reflection), "Coat reflection", "Sky in coat", "Coat limit", "Sun glint", "Metallic flakes", "Car fill light" and "Lamp reflections" (docs/LIGHTING.md
   table 2.4). Command line: `--nocarmat`, `--noscenery`, `--reflect=<k>`, `--coat=<k>`, `--roughness=<k>`, `--coatsky=<k>`, `--skyboost=<k>`,
-  `--coatknee=<k>`, `--sunglint=<k>`, `--flakes=<k>`, `--lampreflect=<k>`, `--matview`
+  `--coatknee=<k>`, `--sunglint=<k>`, `--flakes=<k>`, `--carfill=<k>`, `--lampreflect=<k>`, `--matview`
   (the classes in flat colours: paint blue, glass cyan, trim orange, chrome white, rubber brown, light magenta).
 - Cost (M4 Pro, 1600×900, chase view, `--print-fps` = mean over frames 61 ... 900 of a `--shot` run, vsync off):
   car materials about +0.05 ... 0.1 ms (CL1 5.0 -> 5.1 ms, AL1 4.58 -> 4.63 ms), "Reflect scenery" about +0.5 ms
