@@ -2121,7 +2121,15 @@ sun shadows of the track and of the car itself, ambient, tunnel light) and gives
   0.9: the beige tinted the metal's reflection), so its tinted texels count as rim metal too, with `RIM_ROUGHNESS` 0.2
   and `RIM_METALLIC` 0.4 (a sun highlight; at 0.6 the ground's warm tint in the metal's reflection read as beige
   again); tread and sidewall are at least `TYRE_ALBEDO_MIN` 0.06 (dark grey rubber,
-  linear) with `RUBBER_ROUGHNESS` 0.7 / `RUBBER_SPECULAR` 0.35 (a faint sheen at grazing angles). Glass and lamp
+  linear) with `RUBBER_ROUGHNESS` 0.7 / `RUBBER_SPECULAR` 0.35 (a faint sheen at grazing angles). Tyre fix (the same
+  day, the owner: light grey, plastic-like tyres about as bright as the asphalt, a whitish sidewall sheen, pale rims;
+  the tyre picture's rubber colour is used as linear, 0.1 ... 0.2, and the car fill light lifted the down-facing
+  sidewall): the rubber is near-black and neutral, its linear luminance clamped to `RUBBER_ALBEDO` 0.02 ... 0.035
+  (tread, and the sidewall texels about as dark as the tyre's own rubber; brighter wheel texels keep their value),
+  `RUBBER_ROUGHNESS` 0.8 / `RUBBER_SPECULAR` 0.2 (F0 0.6 %: only a faint broad sheen towards grazing), only
+  `RUBBER_FILL` 0.15 of the car fill light; the rim fully neutral (`RIM_DESAT` 1) with `RIM_METALLIC` 0.6 /
+  `RIM_ROUGHNESS` 0.25 (with the full desaturation the metal stays neutral grey, a real highlight, clear contrast
+  to the black tyre). Glass and lamp
   lenses get art-directed values on Godot's path (`MAT_LOOK`: roughness, specular, sky, diffuse): glass 0.06 / 0.6 (F0
   0.058) / sky 0.6 / diffuse 0.5 (the dark interior instead of a lit tint), lenses 0.05 / 0.5 / 0.4 / 1 (smooth like a
   coat); "sky" adds the shaped coat sky above the horizon line as emission (Schlick F0 0.04 with `SKY_FRESNEL_POW`, ×

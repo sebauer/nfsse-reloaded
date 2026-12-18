@@ -351,12 +351,19 @@ const HORIZON_POW := 2.0
 const HORIZON_UP := Vector2(0.3, 0.65)
 const GROUND_ALBEDO := 0.12
 ## Wheels (TYRE_LIT_SHADER, see there).
-const TYRE_ALBEDO_MIN := 0.06
-const RIM_DESAT := 0.9
-const RIM_ROUGHNESS := 0.2
-const RIM_METALLIC := 0.4
-const RUBBER_ROUGHNESS := 0.7
-const RUBBER_SPECULAR := 0.35
+## Tyre fix (2026-12-18, after the owner's review of the paint round: light grey, plastic-like tyres as bright as
+## the asphalt, a whitish sidewall sheen, pale rims): the rubber is near-black (RUBBER_ALBEDO: its linear luminance
+## clamped to this range, neutral; the tyre picture's rubber taken as linear read as 0.1 ... 0.2), matt with a faint
+## broad sheen only towards grazing angles (RUBBER_ROUGHNESS / RUBBER_SPECULAR: F0 0.16 × 0.2² = 0.6 %), and the car
+## fill light only × RUBBER_FILL on it (the fill lifted the down-facing sidewall to the asphalt's grey). Until then
+## TYRE_ALBEDO_MIN 0.06 as a floor, specular 0.35 at roughness 0.7, the full fill.
+const RUBBER_ALBEDO := Vector2(0.02, 0.035)
+const RUBBER_FILL := 0.15
+const RIM_DESAT := 1.0
+const RIM_ROUGHNESS := 0.25
+const RIM_METALLIC := 0.6
+const RUBBER_ROUGHNESS := 0.8
+const RUBBER_SPECULAR := 0.2
 ## Smooth normals for the lit body: a corner takes the area-weighted mean of the face normals around its position
 ## that differ from its own face by less than CREASE_DEG (the game's model has no normals; it is drawn unlit).
 const CREASE_DEG := 40.0
@@ -847,8 +854,9 @@ void fragment() {
 ## TYRE_SHADER lit: rubber (tread, sidewall) matt; the rim's light grey texels of the picture a little metallic.
 ## Art-directed (2026-12-18, the paint review: beige printed discs, pure black tyres merging with the black lower body;
 ## × boost_w, the lamp and tunnel terms keep the old values): the rim's colour desaturated by RIM_DESAT (a neutral
-## metal), RIM_ROUGHNESS / RIM_METALLIC (a sun highlight); tread and sidewall at least TYRE_ALBEDO_MIN (dark grey
-## rubber, linear) with RUBBER_ROUGHNESS / RUBBER_SPECULAR (a faint sheen towards grazing angles).
+## metal), RIM_ROUGHNESS / RIM_METALLIC (a sun highlight); tread and sidewall near-black rubber (RUBBER_ALBEDO,
+## linear luminance range) with RUBBER_ROUGHNESS / RUBBER_SPECULAR (a faint sheen towards grazing angles) and only
+## RUBBER_FILL of the car fill light.
 const TYRE_LIT_SHADER := """
 shader_type spatial;
 render_mode cull_back;
@@ -862,7 +870,13 @@ uniform float grooves = 60.0;
 uniform float refl_k = 1.0;
 uniform bool matview = false;
 uniform float boost_w = 0.0;                     // weight of the art-directed look (CarMesh.boost_weight)
-uniform vec4 wheel_look = vec4(0.06, 0.9, 0.2, 0.4);    // TYRE_ALBEDO_MIN, RIM_DESAT, RIM_ROUGHNESS, RIM_METALLIC
+uniform vec4 wheel_look = vec4(0.0, 1.0, 0.25, 0.6);   // (unused), RIM_DESAT, RIM_ROUGHNESS, RIM_METALLIC
+uniform vec3 rubber_tone = vec3(0.02, 0.035, 0.15);    // RUBBER_ALBEDO (linear luminance range), RUBBER_FILL
+// near-black neutral rubber: the colour's luminance clamped to RUBBER_ALBEDO, its shading (grooves, lettering) kept
+vec3 rubber_col(vec3 c) {
+	float l = dot(c, vec3(0.2126, 0.7152, 0.0722));
+	return vec3(clamp(l, rubber_tone.x, rubber_tone.y));
+}
 uniform vec2 rubber_look = vec2(0.7, 0.35);      // RUBBER_ROUGHNESS, RUBBER_SPECULAR
 uniform vec3 fill_amb = vec3(0.0);               // CAR_FILL (BODY_LIT_SHADER)
 uniform vec3 fill_shape = vec3(0.7, -0.3, 0.4);
@@ -875,8 +889,8 @@ void fragment() {
 	if (COLOR.r > 0.75) {
 		float g = smoothstep(0.35, 0.5, abs(fract(UV.x * grooves) - 0.5)) * step(0.12, UV.y) * step(UV.y, 0.88);
 		base = rubber * mix(1.0 - 0.35 * g, 0.88, blur);
-		// dark grey rubber, not black (TYRE_ALBEDO_MIN), the grooves' shading kept
-		ALBEDO = max(rubber, vec3(wheel_look.x)) * mix(1.0 - 0.35 * g, 0.88, blur);
+		// near-black rubber (RUBBER_ALBEDO), the grooves' shading kept
+		ALBEDO = rubber_col(rubber) * mix(1.0 - 0.35 * g, 0.88, blur);
 	} else {
 		vec4 c = mix(texture(tyre_still, UV), texture(tyre_blur, UV), blur);
 		vec3 col = mix(rubber, c.rgb, step(0.5, c.a));
@@ -886,17 +900,21 @@ void fragment() {
 		float side = COLOR.r > 0.25 ? inner_dark : 1.0;
 		base = col * side;
 		// the wheel picture neutral (RIM_DESAT: its beige would tint the metal's reflection), so its tinted texels
-		// count as rim metal too; the sidewall dark grey rubber (TYRE_ALBEDO_MIN)
+		// count as rim metal too; the sidewall near-black rubber (RUBBER_ALBEDO)
 		vec3 neutral = mix(col, vec3(dot(col, vec3(0.2126, 0.7152, 0.0722))), wheel_look.y * step(0.5, c.a) * boost_w);
 		float nsat = mx > 0.0 ? (max(neutral.r, max(neutral.g, neutral.b)) - min(neutral.r, min(neutral.g, neutral.b))) / mx : 0.0;
 		float rim1 = step(0.5, c.a) * smoothstep(0.3, 0.55, mx) * (1.0 - smoothstep(0.15, 0.35, nsat));
 		rim = mix(rim0, rim1, boost_w);
-		ALBEDO = mix(max(neutral, vec3(wheel_look.x)), neutral, rim) * side;
+		// rubber only where the picture is about as dark as the tyre's own rubber (the sidewall ring); the wheel's
+		// darker shading (spoke edges, recesses) keeps its value
+		float rl = dot(rubber, vec3(0.2126, 0.7152, 0.0722));
+		float wl = step(0.5, c.a) * smoothstep(rl * 1.3, rl * 2.5 + 0.02, dot(col, vec3(0.2126, 0.7152, 0.0722)));
+		ALBEDO = mix(rubber_col(neutral), neutral, max(rim, wl)) * side;
 		if (COLOR.r <= 0.25 && fill_amb != vec3(0.0)) {
-			// the car fill light (CAR_FILL) on the outer face, as on the body
+			// the car fill light (CAR_FILL) on the outer face: the rim as on the body, the rubber × RUBBER_FILL
 			vec3 tw = normalize((INV_VIEW_MATRIX * vec4(NORMAL, 0.0)).xyz);
 			float fw = smoothstep(fill_shape.x, fill_shape.y, tw.y) * (1.0 - smoothstep(0.0, fill_shape.z, dot(tw, sun_dir)));
-			EMISSION = ALBEDO * (1.0 - rim) * fill_amb * fw;
+			EMISSION = ALBEDO * mix(rubber_tone.z, 1.0 - wheel_look.w, rim) * fill_amb * fw;
 		}
 	}
 	if (matview) {
@@ -1523,7 +1541,8 @@ func apply_look() -> void:
 		m.set_shader_parameter("cls_e", e)
 		m.set_shader_parameter("sun_glint", Vector4(COAT_SUN_RADIANCE * sun_glint, COAT_SUN_SIZE, COAT_SUN_HALO.x, COAT_SUN_HALO.y))
 		m.set_shader_parameter("flake_spark", FLAKE_SPARK)
-		m.set_shader_parameter("wheel_look", Vector4(TYRE_ALBEDO_MIN, RIM_DESAT, RIM_ROUGHNESS, RIM_METALLIC))
+		m.set_shader_parameter("wheel_look", Vector4(0.0, RIM_DESAT, RIM_ROUGHNESS, RIM_METALLIC))
+		m.set_shader_parameter("rubber_tone", Vector3(RUBBER_ALBEDO.x, RUBBER_ALBEDO.y, RUBBER_FILL))
 		m.set_shader_parameter("rubber_look", Vector2(RUBBER_ROUGHNESS, RUBBER_SPECULAR))
 		m.set_shader_parameter("flake", Vector4(flakes, FLAKE_GAIN, FLAKE_SIZE, FLAKE_CELL))
 		m.set_shader_parameter("flake_tilt", FLAKE_TILT)
