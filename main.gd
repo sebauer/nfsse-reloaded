@@ -761,7 +761,7 @@ func _build_world() -> void:
 
 	cam = Camera3D.new(); cam.fov = OLD_CAM_FOV; cam.far = 3000; add_child(cam)
 	cam.cull_mask &= ~Cockpit.PROBE_LAYERS        # the cockpit light probe is seen by its own camera only
-	post.attach_camera(cam)                        # Reloaded: road reflections, sun glare, vignette (post_fx.gd)
+	post.attach_camera(cam)                        # Reloaded: road reflections, speed blur, sun glare, vignette (post_fx.gd)
 	# the listener of every car's 3D sounds (car_sound.gd), placed per drawn frame in _place_listener; its velocity
 	# for their Doppler shift, per drawn frame as it moves
 	listener = AudioListener3D.new(); listener.name = "listener"
@@ -2453,6 +2453,16 @@ func _process(dt: float) -> void:
 	_animate_props()
 	_update_camera(fdt, rh)
 	if trail_cam > 0.0 and not paused: _trail_camera(dt)
+	# Reloaded: the speed blur (post_fx.gd): the car's speed, off while looking back and in the crash's road camera,
+	# the own car (when drawn) kept sharp by its box on the screen and its depth
+	var sb_box := AABB()
+	var sb_x := body.global_transform
+	if body.visible:
+		if car_mesh != null and car_mesh.body_box.size != Vector3.ZERO:
+			sb_x = car_mesh.global_transform; sb_box = car_mesh.body_box
+		else: sb_box = AABB(Vector3(-1.0, 0.0, -2.4), Vector3(2.0, 1.5, 4.8))   # the box placeholder
+	post.set_speed_blur_view(car.vel.length() * 3.6,
+			0.0 if cam_view_key.y == 1 or look_back_t > 0.0 or cam_view_key.x == CrashCamera.ROAD else 1.0, sb_x, sb_box)
 	_place_listener(fdt)
 	track_overlaps.update(cam_seg)                        # after the camera: main view, mirror, look back
 	scene_light.sun_softness()                              # after the camera (SceneLight.SUN_SOFT_REF_M)
@@ -2596,7 +2606,7 @@ func _update_camera(dt: float, rh: float) -> void:
 	var back := look_back_on and (Input.is_action_pressed("look_back") and not paused or look_back_hold)
 	var bumper := back and inside
 	# Reloaded: a view change (also into / out of the bumper camera, the end of the start camera) is a cut for the
-	# post effects (post_fx.gd camera_cut: the sun glare snaps to the new view)
+	# post effects (post_fx.gd camera_cut: no speed blur over the jump, the sun glare snaps to the new view)
 	if Vector2i(mode, int(bumper)) != cam_view_key:
 		cam_view_key = Vector2i(mode, int(bumper)); post.camera_cut()
 	look_back_t = move_toward(look_back_t, 1.0 if back and chase else 0.0, dt / LOOK_BACK_TIME)
