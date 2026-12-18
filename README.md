@@ -44,6 +44,7 @@ float port of the original car physics, and draws them with modern lighting, sha
 - **Modern racing AI:** modern AI to allow for more competitive racing against the opponents; in a single race all seven opponents read each other's plans, pass, follow and hold their line against each other as well as against you.
 - **Modernized physics:** modernized physics based on Godot's physics engine. While keeping the overall feel of NFSSE, the modern physics allow for more realistic behavior in car-to-car contacts and close racing.
 - **Look behind:** players can now look behind in cockpit and follow cam.
+- **Inspection camera:** a free camera that pauses the game and flies around the car up close.
 - **Modern track look (experimental):** an optional switch adds photographed surface detail to the road and terrain, crisp road lines, a real sky and sea, grass on the verges, 3D trees, a forest in place of the painted tree walls, street lamps, guard rails and road signs, and land that goes on beyond the track to hazy hills on the horizon. So far only on CL1.
 
 Details on what is original behaviour and what is added: [docs/GRAPHICS.md](docs/GRAPHICS.md),
@@ -106,7 +107,7 @@ godot --path .
 `godot` stands for your Godot 4.7 executable (Windows: the `..._console.exe` shows the log).
 
 Controls in short: arrows to drive, `A` / `Z` to shift, `C` for the next view, `B` (held) to look back, `R` to reset, `F1` game
-settings, `F2` physics sliders, `F3` debug overlay, `F4` debug track map, `M` the game's map, `P` pause (pad: Start), `W` the drive log on / off, `Q` a marker in the drive log. `-- --track=AL1 --opponent=CZR1` adds one AI opponent beside you
+settings, `F2` physics sliders, `F3` debug overlay, `F4` debug track map, `M` the game's map, `P` pause (pad: Start), `W` the drive log on / off, `Q` a marker in the drive log, `I` a free inspection camera. `-- --track=AL1 --opponent=CZR1` adds one AI opponent beside you
 on the grid (names as `--car`; with `--race` it waits for the green light), `--field` the full field of a single race (the
 seven other cars, you start last); or use "Configure Race…" in the `F1` panel (Time trial, Duel or Single race, track,
 cars, opponent strength; "Cancel Race" beside it ends the race). Everything else in the `F1` panel sits

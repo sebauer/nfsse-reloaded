@@ -773,6 +773,7 @@ func _build_world() -> void:
 	fx.sun = sun; fx.env = env                     # the puffs are lit by the scene's sun and ambient (fx/puff.gdshader)
 
 	cam = Camera3D.new(); cam.fov = OLD_CAM_FOV; cam.far = 3000; add_child(cam)
+	inspect = InspectCam.new(); inspect.name = "inspect"; add_child(inspect); inspect.parse_args(OS.get_cmdline_user_args())
 	cam.cull_mask &= ~Cockpit.PROBE_LAYERS        # the cockpit light probe is seen by its own camera only
 	post.attach_camera(cam)                        # Reloaded: speed blur and motion blur (post_fx.gd, speed_blur.gd)
 	# the listener of every car's 3D sounds (car_sound.gd), placed per drawn frame in _place_listener; its velocity
@@ -2220,6 +2221,7 @@ var cam_mode := 3            # game camera mode = index into GAME_CAMS; GAME_CAM
 var cam_seg := 0             # the camera's own track segment (camera struct +0x38)
 var cam_shake := 0.0         # [0x4ba20], pitch shake of the cockpit view in game angle units (1/256 circle)
 var cam_select: OptionButton
+var inspect: InspectCam     # Reloaded: the inspection camera (I; --inspect / --inspectat / --inspectpose; inspect_cam.gd)
 var cam_pan := 0.0           # Reloaded: chase views orbit the car by this angle (radians; positive = counter-clockwise
 							 # seen from above, the camera swings out to the car's right)
 var pan_slider: HSlider
@@ -2449,8 +2451,33 @@ func set_paused(on: bool) -> void:
 	if on: rumble.stop()
 	pause_box.visible = on
 
+## The inspection camera (I) on / off: the game pauses while it is on (without the pause box) and resumes on
+## leaving unless it was paused before (inspect_cam.gd).
+func _set_inspect(on: bool) -> void:
+	if on:
+		inspect.was_paused = paused
+		set_paused(true); pause_box.visible = false
+	inspect.set_active(on, cam)
+	if not on:
+		if not inspect.was_paused: set_paused(false)
+		pause_box.visible = paused
+	post.camera_cut()
+
+## The inspection camera's view (free while on, or the command line's placement relative to the car): the body
+## drawn, no dashboard or mirror, the sound as outside.
+func _inspect_view() -> void:
+	if cam_view_key != Vector2i(-2, 0): cam_view_key = Vector2i(-2, 0); post.camera_cut()
+	look_back_t = 0.0; listen_at_cam = false
+	body.visible = true; cockpit.visible = false
+	mirror_vp.render_target_update_mode = SubViewport.UPDATE_DISABLED
+	snd.in_car = sound_view == 1; snd.closed_cabin = sound_view == 1; snd.seat_x = 0.0
+	if road != null: cam_seg = car.segment
+	inspect.place_camera(cam, body, car_mesh, get_process_delta_time())
+	_set_horizon_scale(inspect.hfov_43())
+
 func _process(dt: float) -> void:
-	if Input.is_action_just_pressed("pause"): set_paused(not paused)
+	if inspect.take_toggle(): _set_inspect(not inspect.active)
+	if Input.is_action_just_pressed("pause") and not inspect.active: set_paused(not paused)
 	if shot_pause >= 0 and shot_frames == shot_pause: set_paused(true)   # --pauseat
 	var fdt := 0.0 if paused else dt          # the frame time of what freezes with the pause
 	if not paused:
@@ -2509,12 +2536,14 @@ func _process(dt: float) -> void:
 	_car_lights(fdt)
 	var d := car.dbg
 	var gname := "%s (%s; A/Z shift, T)" % [car.gear_name(), "auto" if car.auto_shift else "manual"]
-	hud.text = "%s   %3d km/h   Gear %s   %5d rpm%s\nSlip angle F %5.1f°  R %5.1f°   Grip usage F %3d%%  R %3d%%\nGrip limit F %4.1f  R %4.1f m/s²   Long. %5.1f  Lat. %5.1f m/s²   Yaw %5.1f°/s\nSteering %s %5.1f  effective %5.1f (1/256 circle)%s%s\n%s\nArrows · R = reset · H = horn · C = view · B = look back · F1 = settings · F2 = physics · F3 = this text / FPS graph · F4 = track map · F8 = HUD · M = map · P = pause · W = drive log · Q = log marker · gamepad" % [
+	hud.text = "%s   %3d km/h   Gear %s   %5d rpm%s\nSlip angle F %5.1f°  R %5.1f°   Grip usage F %3d%%  R %3d%%\nGrip limit F %4.1f  R %4.1f m/s²   Long. %5.1f  Lat. %5.1f m/s²   Yaw %5.1f°/s\nSteering %s %5.1f  effective %5.1f (1/256 circle)%s%s\n%s\nArrows · R = reset · H = horn · C = view · B = look back · F1 = settings · F2 = physics · F3 = this text / FPS graph · F4 = track map · F8 = HUD · M = map · P = pause · W = drive log · Q = log marker · I = inspect camera · gamepad" % [
 		car.car_name, int(car.v_long * 3.6), gname, int(car.rpm), "  [Rally]" if car.mode_m else "",
 		d.get("slip_f", 0.0), d.get("slip_r", 0.0), int(d.get("sat_f", 0.0) * 100), int(d.get("sat_r", 0.0) * 100),
 		d.get("lim_f", 0.0), d.get("lim_r", 0.0), d.get("ax", 0.0), d.get("ay", 0.0), rad_to_deg(car.yaw_rate),
 		"pad" if car.steer_analog else "keys", car.steer, car.steer_eff,
 		"   Squeal" if car.squeal else "", "   Skid marks" if car.skid_f or car.skid_r else "", _track_hud()]
+	if inspect.active:
+		hud.text += "\nInspect camera %s   (WASD / arrows, E / Q = up / down, right mouse = look, wheel = zoom, Shift / Ctrl = faster / slower, I = back)" % inspect.pose_text(cam, body, car_mesh)
 	if opponent != null and road != null: hud.text += "\n" + opponent.ai.rubber_text() + "\n" + opponent.ai.rc.text()
 	if opponents.size() > 1 and road != null:
 		hud.text += "\n%d opponents: physics + AI + collisions %.2f ms per tick (first opponent above)" % [opponents.size(), tick_usec / 1000.0]
@@ -2606,6 +2635,7 @@ func _trail_camera(dt: float) -> void:
 func _update_camera(dt: float, rh: float) -> void:
 	if Input.is_action_just_pressed("panel"): ui_panel.visible = not ui_panel.visible
 	if Input.is_action_just_pressed("physics_panel"): phys_panel.visible = not phys_panel.visible
+	if inspect.active or inspect.fixed: _inspect_view(); return
 	if Input.is_action_just_pressed("view"):
 		# the game's view key (mode table +0x24): 0, 1, 2, 3, 10 (the move back into the seat), 0; refused while
 		# the crash timer runs (0x14aa9, crash_camera.gd)
