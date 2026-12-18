@@ -15,7 +15,8 @@ class_name InspectCam extends Node
 ##   front (bumper), wheel (front right), or metres from the centre of the car's model box. `--inspectpose=<right>,
 ##   <up>,<forward>,<yaw>,<pitch>[,<fov>]` = the camera at that point of the car's frame (m from the box centre),
 ##   looking yaw degrees to the right of the car's heading, pitch up. fov = vertical field of view (FOV_DEFAULT).
-## Camera cuts (toggle, a new placement) are reported to the motion blur (main.gd post.camera_cut); TAA / FSR 2
+## Camera cuts (toggle, a new placement) are reported to the post effects (main.gd post.camera_cut: the sun glare
+## snaps), and there is no speed blur in this camera (main.gd set_speed_blur_view); TAA / FSR 2
 ## follow the jump through the motion vectors like any other camera cut of the game (C, the reset).
 
 const NEAR := 0.01                 # m: near plane while on (the game's views: Camera3D's default 0.05)

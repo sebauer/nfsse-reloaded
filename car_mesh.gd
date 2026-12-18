@@ -173,6 +173,90 @@ const LIGHT_MIN_ALPHA := 0.02           # GGX alpha floor of the light glints: a
 ## strength of before 2026-12-16; the default is LAMP_REFLECT (see docs/LIGHTING.md 1.4: measured under the Modern
 ## look against Classic).
 const LAMP_REFLECT := 0.8
+## Sun highlights on everything else (2026-12-16, part E follow-up): Godot's own light specular is off on the car's lit
+## shaders (render_mode specular_disabled; the environment / probe reflections stay, they are not light specular).
+## It gave the glass (roughness 0.1) and the paint's base (roughness 0, the coat's F0) a sun highlight of GGX peak ×
+## the light's full energy: with the low-sun floor's boost (TR3 at 12° sun 2.95, CL3 T 7.1) a huge blown blot on the
+## rear window. Instead SUN_SPEC_GLSL adds the sun's specular of the base layer (the class's F0 and roughness, GGX with
+## alpha at least SUN_SPEC_MIN_ALPHA, Smith-Schlick, Schlick Fresnel, × N·L) as emission, with the same treatment as the
+## coat glint: the sun's brightness capped at COAT_SUN_ENERGY_MAX and the peak through COAT_SUN_KNEE, × "Sun glint",
+## × reflection strength × daylight. The paint's smooth layer gets it only with a "Paint roughness" above the floor
+## (the coat's F0 at that roughness, next to the coat glint): at the default 0 the glint's core is the sun's image
+## in the coat (until the merge with the paint rework, 2026-12-18, the floor's lobe was drawn there too: next to the
+## core + halo glint it was a second, wider image of the same sun, the bonnet's highlight a quarter brighter than
+## in the paint review). Like the glint:
+## not shadowed (emission), and the other lights (opponents' headlights) no longer give the car a Godot highlight (the
+## track lamps have their own term, LIGHT_GLSL).
+const SUN_SPEC_MIN_ALPHA := 0.0036
+const SUN_SPEC_GLSL := """
+uniform vec3 sun_dir = vec3(0.321, 0.766, 0.557);   // towards the sun (world; SceneLight.SUN_ROTATION_DEG)
+uniform vec3 sun_col = vec3(0.8);               // sun colour × energy
+uniform vec4 sun_spec = vec4(1.5, 1.5, 4.0, 1.0);   // COAT_SUN_ENERGY_MAX, COAT_SUN_KNEE, "Sun glint"
+uniform float sun_min_a = 0.0036;               // SUN_SPEC_MIN_ALPHA
+// the sun's brightness for highlights: max channel of colour × energy, capped (the low-sun floor's boost lights the
+// ground, it does not make the sun disc brighter)
+float sun_bright() { return min(max(max(sun_col.r, sun_col.g), sun_col.b), sun_spec.x); }
+// soft knee of a highlight's peak (COAT_SUN_KNEE): linear up to x, then towards y
+float sun_knee_at(float g, float x, float y) {
+	float d = max(g - x, 0.0);
+	return min(g, x) + d / (1.0 + d / (y - x));
+}
+float sun_knee(float g) { return sun_knee_at(g, sun_spec.y, sun_spec.z); }
+// the sun's colour, normalised to its brightest channel
+vec3 sun_hue() { return sun_col / max(max(max(sun_col.r, sun_col.g), sun_col.b), 1e-4); }
+// the sun's specular of one lobe (f0, roughness) as emission (world-space normal / view), knee'd, × "Sun glint"
+vec3 sun_specular(vec3 nrm, vec3 view, mat4 inv_view, vec3 f0, float rough) {
+	vec3 n = normalize((inv_view * vec4(nrm, 0.0)).xyz);
+	vec3 v = normalize((inv_view * vec4(view, 0.0)).xyz);
+	float nl = dot(n, sun_dir);
+	if (nl <= 0.0) return vec3(0.0);
+	float nv = clamp(dot(n, v), 0.001, 1.0);
+	vec3 h = normalize(sun_dir + v);
+	float a = max(rough * rough, sun_min_a);
+	float k = 0.5 * a;
+	float nh = clamp(dot(n, h), 0.0, 1.0);
+	float dd = nh * nh * (a * a - 1.0) + 1.0;
+	float dn = a * a / (PI * dd * dd);
+	float vis = 0.25 / ((nl * (1.0 - k) + k) * (nv * (1.0 - k) + k));
+	vec3 f = f0 + (1.0 - f0) * pow(1.0 - clamp(dot(v, h), 0.0, 1.0), 5.0);
+	vec3 sp = f * (dn * vis * nl);
+	float m = max(max(sp.r, sp.g), sp.b);
+	if (m <= 0.0) return vec3(0.0);
+	return sun_spec.w * sun_knee(m * sun_bright()) * (sp / m) * sun_hue();
+}
+"""
+
+## Headlights on cars (2026-12-17, docs/LIGHTING.md 1.8 "Headlights on cars"): the lit car shaders' light(). The car
+## headlights' SpotLight3Ds are told apart by their light_specular (CarLights.HEAD_SPECULAR: Godot hands 2 × it to the
+## shader as SPECULAR_AMOUNT, the same mark the track shader uses; no extra lights or cull masks). Every other light (the
+## sun, the track lamps' omni pool, the red rear lights) gets what Godot 4.7's light_compute (scene_forward_lights_inc.glsl)
+## gave these materials before: Lambert, N·L / π × colour × attenuation (measured: the player's car in AL1's daylight is
+## unchanged to within the run-to-run noise; Burley was 1 ... 4 % darker on the paint), with size A = 0 (spots and omnis
+## have no light_size; the sun's angle is 0 unless soft shadows are on, then A = 1 - cos(angle): a hair of light on faces
+## turned from the sun is lost); the light specular is off anyway (specular_disabled). A headlight gets Lambert
+## (N·L, faded in over HEAD_ONSET), capped at head_car.z ("Headlights on cars", CarLights.car_head) × what a level
+## face at this spot gets (max(lamp elevation, HEAD_K), the track's HEAD_CAP rule), then the track's soft knee
+## HEAD_WHITE on what the lamp adds to the pixel (albedo × light, brightest channel). Without it a car's back facing
+## the beam head-on got about 1 / HEAD_K = 10 × the grazing road beside it and blew out white. The lamp reflections in
+## the paint (LIGHT_GLSL, the probe) are emission / environment, not light(): untouched.
+const CAR_LIGHT_GLSL := """
+uniform vec4 head_car = vec4(0.9, 0.1, 10.0, 0.6);   // HEAD_MARK (2 × HEAD_SPECULAR), HEAD_K, "Headlights on cars", HEAD_WHITE
+uniform vec2 head_onset = vec2(-0.035, 0.005);      // CarLights.HEAD_ONSET
+void light() {
+	if (LIGHT_IS_DIRECTIONAL || abs(SPECULAR_AMOUNT - head_car.x) > 1e-4) {
+		float cndl = max(min(dot(NORMAL, LIGHT), 1.0), 0.0);
+		DIFFUSE_LIGHT += LIGHT_COLOR * (cndl / PI) * ATTENUATION;
+	} else {
+		float ndl = dot(NORMAL, LIGHT);
+		float ly = dot(LIGHT, VIEW_MATRIX[1].xyz);      // the lamp's elevation seen from here (world up in view space)
+		float ng = min(max(ndl, 0.0), head_car.z * max(ly, head_car.y)) * smoothstep(head_onset.x, head_onset.y, ndl);
+		vec3 e = LIGHT_COLOR * (ng / PI) * ATTENUATION;
+		float o = max(max(e.r * ALBEDO.r, e.g * ALBEDO.g), e.b * ALBEDO.b);
+		if (o > 1e-6) e *= head_car.w * (1.0 - exp(-o / head_car.w)) / o;
+		DIFFUSE_LIGHT += e;
+	}
+}
+"""
 const MAT_DIR := "res://materials"
 ## Fine class maps (Reloaded 2026-12-18, the TODO "Car material maps in a higher resolution"): res://materials/fine/
 ## <CAR>.json (toolkit/nfsse/car_materials.py fine, format in toolkit/docs/FORMATS.md "Car material maps") holds per
@@ -290,17 +374,35 @@ const SKY_GROUND_EST := 0.4
 ## Sun glint on the coat (emission, Reloaded; Godot's own sun specular is a point at roughness 0): the sun's mirror
 ## image in the same coat, a gaussian lobe around the sun's mirror direction COAT_SUN_SIZE radians wide (the sun disc;
 ## wider and dimmer with "Paint roughness") plus a faint wide halo (COAT_SUN_HALO: width in radians, peak relative to
-## the core), radiance COAT_SUN_RADIANCE × sun colour × energy ×
-## the coat's Schlick Fresnel at v·h (F0 COAT_F0: 4 head-on, up to 100 at grazing), × coat × reflection strength ×
-## "Sun glint" (sun_glint, --sunglint=<k>, 0 ... 3, default 1), faded out on faces turned from the sun. The core is
-## far above the bloom threshold, so the bloom puts a halo around it. Not shadowed (an emission term knows no shadow
-## map): under a tree or a bridge the glint stays; in tunnels it fades with the daylight. Until 2026-12-16: peak 3 ×
-## (1 ... 2 to grazing), 0.06 rad; until 2026-12-18 one lobe, 100 at 0.06 rad (a big blown-out disc as large as a
-## headlight; the paint review): now a core of a third of the width, 1.6 × as hot (about a fifth of the energy, so the
-## bloom stays small) and the halo for the gentle falloff.
+## the core):
+##   g = COAT_SUN_RADIANCE × min(Schlick Fresnel at v·h, COAT_SUN_FRESNEL_MAX) × (core + halo) × e,
+##   e = the sun's brightness (max channel of colour × energy), at most COAT_SUN_ENERGY_MAX,
+##   glint = coat × reflection strength × "Sun glint" × knee(g) × sun colour (normalised),
+##   knee(g) = g up to COAT_SUN_GLINT_KNEE.x, above it compressed towards COAT_SUN_GLINT_KNEE.y
+##   (x + d / (1 + d / (y - x))),
+## faded out on faces turned from the sun; "Sun glint" (sun_glint, --sunglint=<k>, 0 ... 3, default 1) scales after
+## the knee, so it raises every glint linearly. The shape (2026-12-18, the paint review: one lobe of 100 at 0.06 rad
+## was a big blown-out disc as large as a headlight): a core of a third of that width, 1.6 × as hot (about a fifth
+## of the energy, so the bloom stays small), and the halo for the gentle falloff. The limits (2026-12-16, part E: a
+## low evening sun made a big blown white blot on the roof / boot, CL3 T): the Fresnel (F0 0.04) rises 25-fold to
+## grazing, exactly where a chase camera sees the roof against a low sun (capped at 0.25: × 6 of head-on); the
+## low-sun floor (scene_light.gd shadow_floor) raises the light's energy to light level ground (CL3 T 7.1), which
+## says nothing about the sun disc's own radiance (capped at 1.5, the evening light at 20° is 1.15); and the knee
+## bounds the core. Its knee is not COAT_SUN_KNEE (1.5 ... 4, made for part E's 0.06 rad lobe and still the knee of
+## the other sun highlights, SUN_SPEC_GLSL) but that knee × the lobes' area ratio (0.06 / 0.022)² ≈ 7.4: the same
+## light into the bloom at the limit, and the day sun's core (0.8: 5 head-on, 6 ... 8 on a roof in the chase view) is
+## below the knee, as tuned in the paint review; at most 30 (CL3 T's sun at grazing angles: 60 without it). The core
+## is above the bloom threshold (1.3 × look exposure), a small halo of bloom stays. Not shadowed (an emission term
+## knows no shadow map): under a tree or a bridge the glint stays; in tunnels it fades with the daylight. Before
+## part E: radiance 100, no cap, no knee (peak 4 head-on, 100 grazing × sun); before 2026-12-16: peak 3 × (1 ... 2
+## to grazing), 0.06 rad.
 const COAT_SUN_RADIANCE := 160.0
 const COAT_SUN_SIZE := 0.022
 const COAT_SUN_HALO := Vector2(0.15, 0.015)
+const COAT_SUN_FRESNEL_MAX := 0.25
+const COAT_SUN_ENERGY_MAX := 1.5
+const COAT_SUN_KNEE := Vector2(1.5, 4.0)
+const COAT_SUN_GLINT_KNEE := Vector2(11.0, 30.0)
 ## Metallic flakes (Reloaded, panel "Metallic flakes", flakes, --flakes=<k>, 0 ... 1, 0 = off): the paint's flakes as a
 ## second, wide sun lobe (FLAKE_SIZE radians) tinted by the paint colour (the soft coloured sheen around the glint of
 ## a metallic paint), peak flakes × FLAKE_GAIN × sun colour × energy, × coat × reflection strength like the glint; up
@@ -399,7 +501,7 @@ static var coat_knee := COAT_KNEE           # "Coat limit" (--coatknee=<k>): kne
 static var sky_top := Color(0.30, 0.45, 0.80)   # zenith colour of the coat's sky (main.gd _set_horizon: picture top)
 static var sky_horizon := Color(0.70, 0.75, 0.80)   # horizon colour of the coat's sky (the picture at its skyline)
 static var sky_material: ShaderMaterial     # the sky the coat's sky maps: main.gd HORIZON_SHADER or the modern HDRI sky, null = gradient
-static var sun_glint := 1.0                 # "Sun glint" (--sunglint=<k>): × COAT_SUN_RADIANCE, 0 ... 3
+static var sun_glint := 1.0                 # "Sun glint" (--sunglint=<k>): × the sun highlights after their knee (COAT_SUN_GLINT_KNEE, COAT_SUN_KNEE), 0 ... 3
 static var flakes := FLAKES_DEFAULT         # "Metallic flakes" (--flakes=<k>): 0 ... 1, 0 = off
 static var lamp_reflect := LAMP_REFLECT     # "Lamp reflections" (--lampreflect=<k>): × the lamp term, 0 ... 1
 static var car_fill := CAR_FILL             # "Car fill light" (--carfill=<k>): ambient once more on side / down faces, 0 ... 2
@@ -584,8 +686,8 @@ vec3 light_refl(vec3 vtx, vec3 nrm, vec3 view, mat4 inv_view, vec3 f0, float rou
 ## BODY_SHADER lit, per material class (see MAT_PARAMS); the same wells cut-out.
 const BODY_LIT_SHADER := """
 shader_type spatial;
-render_mode cull_back;
-""" + TUNNEL_GLSL + LIGHT_GLSL + LAMP_GLSL + """
+render_mode cull_back, specular_disabled;
+""" + TUNNEL_GLSL + LIGHT_GLSL + LAMP_GLSL + SUN_SPEC_GLSL + CAR_LIGHT_GLSL + """
 const int N = 24;              // ARCH_SAMPLES
 uniform sampler2D albedo_tex : source_color, filter_linear_mipmap_anisotropic, repeat_disable;
 uniform sampler2D mat_tex : filter_nearest, repeat_disable;           // class id × 1/255 per texel (class_texture)
@@ -683,9 +785,8 @@ vec3 sky_shaped(vec3 r) {
 	skc = max(skc * pow(max(sl, 1e-4) / max(ml, 1e-4), sky_contrast - 1.0), vec3(0.0));
 	return mix(vec3(dot(skc, vec3(0.2126, 0.7152, 0.0722))), skc, sky_sat);
 }
-uniform vec3 sun_dir = vec3(0.321, 0.766, 0.557);   // towards the sun (world; SceneLight.SUN_ROTATION_DEG)
-uniform vec3 sun_col = vec3(0.8);               // sun colour × energy
-uniform vec4 sun_glint = vec4(160.0, 0.022, 0.15, 0.015);   // COAT_SUN_RADIANCE × "Sun glint", COAT_SUN_SIZE, COAT_SUN_HALO
+uniform vec4 sun_glint = vec4(160.0, 0.022, 0.15, 0.015);   // COAT_SUN_RADIANCE, COAT_SUN_SIZE, COAT_SUN_HALO
+uniform vec3 sun_glint_lim = vec3(0.25, 11.0, 30.0);        // COAT_SUN_FRESNEL_MAX, COAT_SUN_GLINT_KNEE
 uniform vec4 flake = vec4(0.0, 0.6, 0.35, 0.004);   // "Metallic flakes", FLAKE_GAIN, FLAKE_SIZE, FLAKE_CELL
 uniform float flake_tilt = 0.2;                      // FLAKE_TILT
 uniform float flake_spark = 0.25;                    // FLAKE_SPARK
@@ -782,6 +883,10 @@ void fragment() {
 			float nv = clamp(dot(cw_n, cw_v), 0.0, 1.0);
 			float fr = f0c + (min(50.0 * f0c, 1.0) - f0c) * pow(1.0 - nv, 5.0);
 			ALBEDO *= 1.0 - fr;      // what the coat reflects does not reach the base coat
+			// the sun's specular of this smooth layer (Godot's own is off: specular_disabled; SUN_SPEC_GLSL), only
+			// with a "Paint roughness" above the highlights' floor: at the floor (the default 0) the sun's image
+			// in the coat is the glint below (core + halo), and the floor's GGX lobe would be a second, wider one
+			if (refl_k > 0.0 && ROUGHNESS * ROUGHNESS > sun_min_a) EMISSION += refl_k * sun_specular(NORMAL, VIEW, INV_VIEW_MATRIX, vec3(f0c * ks), ROUGHNESS);
 			// sun glint (COAT_SUN_RADIANCE): the sun's image in the same coat, Schlick F0 0.04 at v·h; fades out
 			// in tunnels (refl_k)
 			float coat = a.w * refl_k;
@@ -808,9 +913,11 @@ void fragment() {
 				float lobe = exp(-th * th / (sz * sz)) * (sun_glint.y / sz) * (sun_glint.y / sz)
 						+ sun_glint.w * exp(-th * th / (szh * szh)) * (sun_glint.z / szh) * (sun_glint.z / szh);
 				vec3 hv = normalize(sun_dir + cw_v);
-				float fs = 0.04 + 0.96 * pow(1.0 - clamp(dot(sun_dir, hv), 0.0, 1.0), 5.0);
+				float fs = min(0.04 + 0.96 * pow(1.0 - clamp(dot(sun_dir, hv), 0.0, 1.0), 5.0), sun_glint_lim.x);
 				float sf = smoothstep(0.0, 0.15, nl);
-				EMISSION += coat * sun_glint.x * fs * lobe * sf * sun_col;
+				// the sun disc's brightness (not the low-sun floor's energy boost), then the knee (COAT_SUN_GLINT_KNEE)
+				float g = sun_knee_at(sun_glint.x * fs * lobe * sf * sun_bright(), sun_glint_lim.y, sun_glint_lim.z);
+				EMISSION += coat * sun_spec.w * g * sun_hue();
 				if (flake.x > 0.0) {
 					// metallic flakes (FLAKES_DEFAULT), in the base coat under the clear coat: a wide sun lobe in
 					// the paint's colour; up close, where a flake cell covers more than about a pixel, single
@@ -848,6 +955,13 @@ void fragment() {
 			float fw = smoothstep(fill_shape.x, fill_shape.y, fn_w.y) * (1.0 - smoothstep(0.0, fill_shape.z, dot(fn_w, sun_dir)));
 			EMISSION += ALBEDO * (1.0 - METALLIC) * fill_amb * fw;
 		}
+		if (a.w <= 0.0 && refl_k > 0.0) {
+			// the sun's specular of the base layer (SUN_SPEC_GLSL; Godot's own is off: specular_disabled), with
+			// the values Godot's path has (the art-directed ones by boost_w: glass, lamp lenses)
+			float sps = mix(a.y, e.y, boost_w);
+			vec3 f0 = mix(vec3(0.16 * sps * sps), ALBEDO, a.z);
+			EMISSION += refl_k * sun_specular(NORMAL, VIEW, INV_VIEW_MATRIX, f0, ROUGHNESS);
+		}
 		if (tunnel > 0.0) {
 			vec3 f0 = mix(vec3(0.16 * a.y * a.y), c.rgb, a.z);
 			EMISSION += tunnel_refl(NORMAL, VIEW, INV_VIEW_MATRIX, f0, a.x, a.w, ccr);
@@ -869,8 +983,8 @@ void fragment() {
 ## RUBBER_FILL of the car fill light.
 const TYRE_LIT_SHADER := """
 shader_type spatial;
-render_mode cull_back;
-""" + TUNNEL_GLSL + LIGHT_GLSL + """
+render_mode cull_back, specular_disabled;
+""" + TUNNEL_GLSL + LIGHT_GLSL + SUN_SPEC_GLSL + CAR_LIGHT_GLSL + """
 uniform sampler2D tyre_still : source_color, filter_linear_mipmap_anisotropic;
 uniform sampler2D tyre_blur : source_color, filter_linear_mipmap_anisotropic;
 uniform float blur = 0.0;
@@ -890,7 +1004,6 @@ vec3 rubber_col(vec3 c) {
 uniform vec2 rubber_look = vec2(0.7, 0.35);      // RUBBER_ROUGHNESS, RUBBER_SPECULAR
 uniform vec3 fill_amb = vec3(0.0);               // CAR_FILL (BODY_LIT_SHADER)
 uniform vec3 fill_shape = vec3(0.7, -0.3, 0.4);
-uniform vec3 sun_dir = vec3(0.321, 0.766, 0.557);
 void fragment() {
 	// COLOR.r: 0 outer face, 0.5 inner face, 1 tread (UV.x around, UV.y across)
 	float rim = 0.0;
@@ -948,6 +1061,13 @@ void fragment() {
 			vec3 f0 = mix(vec3(0.16 * sp * sp), base, 0.5 * rim0);
 			EMISSION += light_refl(VERTEX, NORMAL, VIEW, INV_VIEW_MATRIX, f0, rough0, 0.0, 0.0);
 		}
+		if (refl_k > 0.0) {
+			// the sun's specular (SUN_SPEC_GLSL; Godot's own is off: specular_disabled), with the values Godot's
+			// path has (the art-directed rim metal and rubber sheen by boost_w)
+			float sps = mix(sp, mix(rubber_look.y, 0.5, rim), boost_w);
+			vec3 f0 = mix(vec3(0.16 * sps * sps), ALBEDO, mix(0.5 * rim0, wheel_look.w * rim, boost_w));
+			EMISSION += refl_k * sun_specular(NORMAL, VIEW, INV_VIEW_MATRIX, f0, ROUGHNESS);
+		}
 	}
 }
 """
@@ -985,6 +1105,7 @@ var mat_keys := {}                      # material-map key -> its body ShaderMat
 var look := []                          # [ShaderMaterial, lit shader, unlit shader] of every body and tyre material
 var daylight := 1.0                     # 0 in tunnels (set_daylight)
 var lr_n := 0                           # reflected track lights (set_lights); 0 = none
+var head_car_set := -1.0                # CarLights.car_head as set on the materials (CarLights.step re-sets it on a change)
 var lr_ps := PackedVector4Array()       # their position (world) and radius, LIGHT_MAX entries
 var lr_cl := PackedVector4Array()       # their radiance and length
 var probe: ReflectionProbe              # "Reflect scenery", null while off
@@ -1549,7 +1670,10 @@ func apply_look() -> void:
 			var n: String = MAT_CLASSES[i]
 			e.append(MAT_LOOK[n] if MAT_LOOK.has(n) else Vector4(a[i].x, a[i].y, 0.0, 1.0))
 		m.set_shader_parameter("cls_e", e)
-		m.set_shader_parameter("sun_glint", Vector4(COAT_SUN_RADIANCE * sun_glint, COAT_SUN_SIZE, COAT_SUN_HALO.x, COAT_SUN_HALO.y))
+		m.set_shader_parameter("sun_glint", Vector4(COAT_SUN_RADIANCE, COAT_SUN_SIZE, COAT_SUN_HALO.x, COAT_SUN_HALO.y))
+		m.set_shader_parameter("sun_glint_lim", Vector3(COAT_SUN_FRESNEL_MAX, COAT_SUN_GLINT_KNEE.x, COAT_SUN_GLINT_KNEE.y))
+		m.set_shader_parameter("sun_spec", Vector4(COAT_SUN_ENERGY_MAX, COAT_SUN_KNEE.x, COAT_SUN_KNEE.y, sun_glint))
+		m.set_shader_parameter("sun_min_a", SUN_SPEC_MIN_ALPHA)
 		m.set_shader_parameter("flake_spark", FLAKE_SPARK)
 		m.set_shader_parameter("wheel_look", Vector4(0.0, RIM_DESAT, RIM_ROUGHNESS, RIM_METALLIC))
 		m.set_shader_parameter("rubber_tone", Vector3(RUBBER_ALBEDO.x, RUBBER_ALBEDO.y, RUBBER_FILL))
@@ -1747,7 +1871,16 @@ func set_lights(ps: PackedVector4Array, cl: PackedVector4Array, n: int) -> void:
 	lr_cl = cl.slice(0, n); lr_cl.resize(LIGHT_MAX)
 	for l: Array in look: _set_light_params(l[0] as ShaderMaterial)
 
+## "Headlights on cars" (CarLights.car_head) on every material of the car (CarLights.step after a change).
+func set_head_car() -> void:
+	for l: Array in look: _set_light_params(l[0] as ShaderMaterial)
+	head_car_set = CarLights.car_head
+
 func _set_light_params(m: ShaderMaterial) -> void:
+	m.set_shader_parameter("head_car", Vector4(2.0 * CarLights.HEAD_SPECULAR, CarLights.HEAD_K, CarLights.car_head,
+		CarLights.HEAD_WHITE))
+	m.set_shader_parameter("head_onset", CarLights.HEAD_ONSET)
+	head_car_set = CarLights.car_head
 	if lr_ps.size() != LIGHT_MAX: lr_ps.resize(LIGHT_MAX); lr_cl.resize(LIGHT_MAX)
 	m.set_shader_parameter("lr_n", lr_n)
 	m.set_shader_parameter("lr_ps", lr_ps); m.set_shader_parameter("lr_cl", lr_cl)

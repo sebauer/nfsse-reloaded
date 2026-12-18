@@ -39,7 +39,8 @@ const FAR_GLOW_MAX := 2.0
 ## lights/emissive_<T>.json get the plain variant; only the road strips (TrackSurfaces.road_strips) the road one.
 ## light() (TRACK_LIGHT, appended): every light but the car's headlights gets Godot's own diffuse_burley (copied, the same pixels as the
 ## render_mode before 2026-12-06; the render_mode line only documents it now); the headlights (marked by their
-## light_specular) get a Lambert term with a floor and a cap on the incidence, see docs/LIGHTING.md 1.8.
+## light_specular) get a Lambert term with a floor and a cap on the incidence, see docs/LIGHTING.md 1.8. The sun's
+## term goes through the low-sun face cap (SUN_FACE_CAP).
 const TRACK_SHADER := """
 shader_type spatial;
 render_mode cull_disabled, diffuse_burley, specular_schlick_ggx%s;   // as StandardMaterial3D (a shader's default diffuse is Lambert)
@@ -93,7 +94,17 @@ void light() {
 		float fd90_1 = 2.0 * cldh * cldh * 1.0 - 0.5;      // roughness 1 (the road's ROUGHNESS is its buffer tag only)
 		float fdv = 1.0 + fd90_1 * schlick5(cndv);
 		float fdl = 1.0 + fd90_1 * schlick5(cndl);
-		DIFFUSE_LIGHT += LIGHT_COLOR * ((1.0 / PI) * fdv * fdl * cndl) * ATTENUATION;
+		float kd = (1.0 / PI) * fdv * fdl * cndl;
+		if (LIGHT_IS_DIRECTIONAL) {
+			// low-sun face cap (TrackMaterial.SUN_FACE_CAP, docs/LIGHTING.md 1.5.1): the sun's energy keeps level
+			// ground's brightness with 1 / sin(elevation), so at 2 ... 6 deg a face turned to the sun got up to 28 x
+			// what a level face gets; here at most about SUN_FACE_CAP x (soft knee from SUN_FACE_KNEE of that,
+			// identical below it: every sun above about 20 deg is unchanged)
+			float sb = (1.0 / PI) * SUN_FACE_CAP * max(dot(LIGHT, VIEW_MATRIX[1].xyz), 0.0);
+			float sa = SUN_FACE_KNEE * sb;
+			if (kd > sa) kd = sa + (sb - sa) * (1.0 - exp(-(kd - sa) / max(sb - sa, 1e-6)));
+		}
+		DIFFUSE_LIGHT += LIGHT_COLOR * kd * ATTENUATION;
 %s	} else {
 		// car headlights (SPECULAR_AMOUNT = 2 × light_specular = 2 × CarLights.HEAD_SPECULAR, docs/LIGHTING.md 1.8): Lambert with the incidence
 		// held at HEAD_K or above (the beam pattern compensates exactly that: the road is evenly lit, no steps at
@@ -112,6 +123,17 @@ void light() {
 	}
 }
 """
+
+## Low-sun face cap (2026-12-17, docs/LIGHTING.md 1.5.1): the sun's energy keeps a level face's brightness L with
+## 1 / sin(elevation) (SceneLight shadow_floor), so a face turned to a 2° sun (CL3 T: energy 7.1) got 28 × the sun of
+## level ground and burnt out white. In light() the sun's diffuse factor (Burley × N·L / π) is held at about
+## SUN_FACE_CAP × sin(elevation) / π (what a level face gets, × the cap), a soft knee from SUN_FACE_KNEE of that
+## (identical below it). The Burley factor is at most 1.74, so every sun above asin(1.74 / (CAP × KNEE)) ≈ 20° is
+## bit-identical; 10 = the face / ground ratio of a 6° sun (CL3 T before 2026-12-16). Track surfaces (classic and modern look, the distant landscape) and skid marks only.
+const SUN_FACE_CAP := 10.0
+const SUN_FACE_KNEE := 0.5
+static func sun_light_consts() -> String:
+	return "\nconst float SUN_FACE_CAP = %.6f;\nconst float SUN_FACE_KNEE = %.6f;\n" % [SUN_FACE_CAP, SUN_FACE_KNEE]
 
 ## Emissive painted lights (Reloaded only; docs/GRAPHICS.md "Emissive painted lights"): the bright texels of the
 ## textures listed in lights/emissive_<T>.json glow. mask = smoothstep(lo, hi) of the texel's sRGB luminance, only inside
@@ -161,8 +183,8 @@ const TRACK_EMISSION := """
 ## row yet (0).
 const ROAD_GLOSS_DEFAULT := 1.0
 ## The road's base gloss per track: LIGHT_SCENE "road_gloss" (inherited by the variants), else ROAD_GLOSS_BASE; the
-## panel's "Road gloss" multiplies it (owner 2026-12-16: 0.5 everywhere, TR4 0.25: at 1 TR4's night road looked wet).
-const ROAD_GLOSS_BASE := 0.5
+## panel's "Road gloss" multiplies it (owner 2026-12-16: 0.5 everywhere, TR4 0.25: at 1 TR4's night road looked wet; 2026-12-17 a quarter of that).
+const ROAD_GLOSS_BASE := 0.125
 var road_base := ROAD_GLOSS_BASE      # the loaded track's base (apply_to)
 const ROAD_GLOSS_MAX := 2.0
 const ROAD_ROUGHNESS := 0.55          # dry asphalt
@@ -185,7 +207,7 @@ const ROAD_SPECULAR := """
 		vec3 se = LIGHT_COLOR * rs * ATTENUATION * road_spec * (LIGHT_IS_DIRECTIONAL ? 1.0 : ROAD_LAMP);
 		// soft knee at ROAD_SPEC_WHITE, and at ROAD_SPEC_REL × what this light's diffuse makes of the texture here
 		// (the sheen brightens a lit road by a share, never lifts the darks: a dark night road stays dark)
-		vec3 dl = LIGHT_COLOR * ((1.0 / PI) * fdv * fdl * cndl) * ATTENUATION * ALBEDO;
+		vec3 dl = LIGHT_COLOR * kd * ATTENUATION * ALBEDO;
 		float sw = min(ROAD_SPEC_WHITE, ROAD_SPEC_REL * max(max(dl.r, dl.g), dl.b)) + 1e-7;
 		float so = max(max(se.r, se.g), se.b);
 		if (so > 1e-7) se *= sw * (1.0 - exp(-so / sw)) / so;
@@ -273,7 +295,7 @@ func apply_to(root: Node, track: String, variant: String, road: TrackRoad = null
 						(TRACK_EMISSION_UNIFORMS if glow else "") + (road_uniforms() if is_road else ""),
 						"ALPHA = c.a; ALPHA_SCISSOR_THRESHOLD = 0.5; " + PostFx.a2c_fragment("albedo_tex") if cut else "",   # as main.gd _fix_alpha_materials
 						ROAD_FRAGMENT if is_road else "",
-						TRACK_EMISSION if glow else "", CarLights.track_light_consts()] + TRACK_LIGHT % (ROAD_SPECULAR if is_road else "")
+						TRACK_EMISSION if glow else "", CarLights.track_light_consts() + sun_light_consts()] + TRACK_LIGHT % (ROAD_SPECULAR if is_road else "")
 					shaders[key] = sh
 				var m := ShaderMaterial.new(); m.shader = shaders[key]; m.resource_name = bm.resource_name
 				m.set_shader_parameter("albedo_tex", bm.albedo_texture); m.set_shader_parameter("albedo_col", bm.albedo_color)
@@ -564,7 +586,7 @@ func add_road_controls(box: VBoxContainer) -> void:
 	if refl != null: refl.debug_view = "--ssrview" in args
 	road_labels.clear()
 	var rows := [
-		["Gloss of the road surface: a soft sheen towards the sun and the lamps, and faint reflections of the cars,\nlamps and tunnel lights (screen-space). × the track's base (0.5, TR4 0.25); 1 = default (dry), 0 = matte (the old look). --roadgloss=<k>",
+		["Gloss of the road surface: a soft sheen towards the sun and the lamps, and faint reflections of the cars,\nlamps and tunnel lights (screen-space). × the track's base (0.125, TR4 0.0625); 1 = default (dry), 0 = matte (the old look). --roadgloss=<k>",
 			ROAD_GLOSS_MAX, road_gloss, 0.05, func(v: float) -> void: set_road_gloss(v)],
 		["Steps of each reflection ray: more = fewer gaps in thin reflections, a little more GPU time; 0 = no\nreflections (the sheen stays). --ssrsteps=<n>, --nossr",
 			float(SSR_STEPS_MAX), float(ssr_steps), 1.0, func(v: float) -> void: ssr_steps = int(v); set_road_gloss(road_gloss)],

@@ -268,7 +268,7 @@ func _init() -> void:
 	var sh := Shader.new()
 	# the road's light() (TrackMaterial.TRACK_LIGHT): the marks take the sun, the lamps and the headlights as the road
 	# under them; without the road's gloss (its slot left empty: the marks are matte rubber, gravel, snow)
-	sh.code = SHADER % [CarLights.track_light_consts(), TrackMaterial.TRACK_LIGHT % ""]
+	sh.code = SHADER % [CarLights.track_light_consts() + TrackMaterial.sun_light_consts(), TrackMaterial.TRACK_LIGHT % ""]
 	mat.shader = sh
 	mat.render_priority = -10            # first among the transparent things: the marks lie under everything
 	var u := {"pull_base": PULL_BASE, "pull_per_m": PULL_PER_M, "normal_lift": NORMAL_LIFT, "edge_soft": EDGE_SOFT,

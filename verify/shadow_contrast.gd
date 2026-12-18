@@ -16,9 +16,11 @@ extends SceneTree
 #        environment, the mirror environment and the coat's glint equal the formulas with that sun_rot (as if it were
 #        in LIGHT_SCENE), the props' sun-facing shadow copies are turned to it (on a track with props); reset_sun
 #        (track / variant change) restores the start values bit-exactly.
-#     4. low sun (shadow_floor, sun_bias_for): the floor keeps L, gives the sun at least d of L, leaves every
-#        non-variant track's own light bit-exact; the depth bias is the old one from SUN_BIAS_REF_ELEV up and grows with
-#        cot(elevation) below; the live sun bias follows the "Sun elevation" slider (section 3).
+#     4. low sun (shadow_floor, sun_bias_for, sun_normal_bias_for): the floor keeps L, gives the sun at least d of L,
+#        leaves every non-variant track's own light bit-exact; the depth bias depends on the blur only (the old value
+#        at every elevation); the normal bias is the old one from SUN_BIAS_REF_ELEV up and grows by
+#        SUN_NORMAL_BIAS_LOW × (1 - sin(el) / sin(ref)) below (monotonic, clamped at SUN_ELEV_MIN); the live sun biases
+#        follow the "Sun elevation" slider (section 3).
 # Prints PASS / FAIL, exits 1 on a FAIL.
 var main: Node
 var f := 0
@@ -81,9 +83,10 @@ func _check_formulas() -> void:
 	var dm: Vector2 = SceneLight.contrast_light(SceneLight.scene_light("", 1.0), sin(deg_to_rad(50.0)), -1.0)
 	print("default scene, 50°, c = -1: ambient %.3f sun %.3f" % [dm.x, dm.y])
 
-## Low sun (scene_light.gd shadow_floor, SHADOW_MIN_DEFAULT; sun_bias_for, SUN_BIAS_REF_ELEV): the floor keeps L, gives the sun
-## at least d of L on level ground and leaves a light that already has it bit-exact (all scenes at 50°); the depth
-## bias is the old one from SUN_BIAS_REF_ELEV up and × cot(el) / cot(ref) below.
+## Low sun (scene_light.gd shadow_floor, SHADOW_MIN_DEFAULT; sun_bias_for, sun_normal_bias_for, SUN_BIAS_REF_ELEV): the
+## floor keeps L, gives the sun at least d of L on level ground and leaves a light that already has it bit-exact (all
+## scenes at 50°); the depth bias is the blur's alone; the normal bias is the old one from SUN_BIAS_REF_ELEV up and
+## + SUN_NORMAL_BIAS_LOW × (1 - sin(el) / sin(ref)) below.
 func _check_low_sun() -> void:
 	var dm: float = SceneLight.SHADOW_MIN_DEFAULT
 	for key: String in [""] + SceneLight.LIGHT_SCENE.keys():
@@ -114,15 +117,27 @@ func _check_low_sun() -> void:
 			old.y * s + old.x, old.x, now.x, old.y, now.y, 100.0 * (1.0 - old.x / (old.y * s + old.x)),
 			100.0 * (1.0 - now.x / (now.y * s + now.x))])
 	var b0: float = SceneLight.SUN_SHADOW_BIAS
-	for blur: float in [0.05, 0.5, 2.25]:
-		var hb: float = b0 * maxf(blur, SceneLight.SUN_SHADOW_BLUR) / blur
-		for el: float in [50.0, 60.0, 85.0]:
-			_expect(is_equal_approx(SceneLight.sun_bias_for(blur, sin(deg_to_rad(el))), hb), "bias at %.0f° blur %.2f not the old one" % [el, blur])
-		for el: float in [2.0, 6.0, 12.0, 30.0]:
-			var want := hb * tan(deg_to_rad(SceneLight.SUN_BIAS_REF_ELEV)) / tan(deg_to_rad(el))
-			_expect(absf(SceneLight.sun_bias_for(blur, sin(deg_to_rad(el))) - want) <= 1e-4 * want, "bias at %.0f° blur %.2f" % [el, blur])
-	print("sun bias (blur 2.25): 50° %.3f, 12° %.3f, 6° %.3f" % [SceneLight.sun_bias_for(2.25, sin(deg_to_rad(50.0))),
-		SceneLight.sun_bias_for(2.25, sin(deg_to_rad(12.0))), SceneLight.sun_bias_for(2.25, sin(deg_to_rad(6.0)))])
+	for blur: float in [0.05, 0.5, 2.25, 3.0]:
+		_expect(is_equal_approx(SceneLight.sun_bias_for(blur), b0 * maxf(blur, SceneLight.SUN_SHADOW_BLUR) / blur),
+			"depth bias at blur %.2f not the old one" % blur)
+	var n0: float = SceneLight.SUN_SHADOW_NORMAL_BIAS
+	var sr := sin(deg_to_rad(SceneLight.SUN_BIAS_REF_ELEV))
+	var prev := INF
+	for el: float in [85.0, 60.0, 50.0, 35.0, 25.0, 12.0, 6.0, 2.0, 1.0]:
+		var s := sin(deg_to_rad(el))
+		var nb: float = SceneLight.sun_normal_bias_for(s)
+		if el >= SceneLight.SUN_BIAS_REF_ELEV:
+			_expect(nb == n0, "normal bias at %.0f° %.4f not the old one" % [el, nb])
+		else:
+			var sc := sin(deg_to_rad(maxf(el, SceneLight.SUN_ELEV_MIN)))
+			var want: float = n0 + SceneLight.SUN_NORMAL_BIAS_LOW * (1.0 - sc / sr)
+			_expect(absf(nb - want) <= 1e-4 * want, "normal bias at %.0f° %.4f vs %.4f" % [el, nb, want])
+			_expect(nb >= prev or is_equal_approx(nb, prev), "normal bias at %.0f° %.4f falls below the higher sun's %.4f" % [el, nb, prev])
+		prev = nb if el < SceneLight.SUN_BIAS_REF_ELEV else n0
+	print("sun normal bias: 50° %.2f, 35° %.2f, 12° %.2f, 2° %.2f; depth bias (blur 2.25) %.3f at every elevation" % [
+		SceneLight.sun_normal_bias_for(sin(deg_to_rad(50.0))), SceneLight.sun_normal_bias_for(sin(deg_to_rad(35.0))),
+		SceneLight.sun_normal_bias_for(sin(deg_to_rad(12.0))), SceneLight.sun_normal_bias_for(sin(deg_to_rad(2.0))),
+		SceneLight.sun_bias_for(2.25)])
 
 func _lit(env: Environment, sun: DirectionalLight3D) -> float:
 	return sun.light_energy * sun.global_transform.basis.z.normalized().y + env.ambient_light_energy
@@ -205,8 +220,10 @@ func _check_sun_sliders(env: Environment, sun: DirectionalLight3D, tname: String
 		var s := sin(deg_to_rad(p.x))
 		var want: Vector2 = SceneLight.contrast_light(SceneLight.shadow_floor(SceneLight.scene_light(t, ak, v)
 			* SceneLight.scene_brightness(t, bk, v), s, sl.shadow_min * float(SceneLight.light_scene(t, v).get("shadow_min", 1.0))), s, SceneLight.scene_contrast(t, sc0, v))
-		_expect(is_equal_approx(sun.shadow_bias, SceneLight.sun_bias_for(sun.shadow_blur, s)),
-			"%s el %.0f: sun bias %.4f vs %.4f" % [tname, p.x, sun.shadow_bias, SceneLight.sun_bias_for(sun.shadow_blur, s)])
+		_expect(is_equal_approx(sun.shadow_bias, SceneLight.sun_bias_for(sun.shadow_blur)),
+			"%s el %.0f: sun bias %.4f vs %.4f" % [tname, p.x, sun.shadow_bias, SceneLight.sun_bias_for(sun.shadow_blur)])
+		_expect(is_equal_approx(sun.shadow_normal_bias, SceneLight.sun_normal_bias_for(s)),
+			"%s el %.0f: sun normal bias %.4f vs %.4f" % [tname, p.x, sun.shadow_normal_bias, SceneLight.sun_normal_bias_for(s)])
 		_expect(absf(env.ambient_light_energy - want.x) < 1e-5 and absf(sun.light_energy - want.y) < 1e-4,
 			"%s el %.0f h %.0f: ambient %.4f sun %.4f vs %.4f %.4f" % [tname, p.x, p.y, env.ambient_light_energy, sun.light_energy, want.x, want.y])
 		var me: Environment = sl.mirror_env

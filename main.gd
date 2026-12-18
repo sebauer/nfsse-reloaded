@@ -59,6 +59,8 @@ var trail_hist: Array = []   # [body transform] per drawn frame for --trailcam
 var trail_up := 0.0          # --trailup=<m>: with --trailcam, the camera this much higher, looking down at the ground
                             # 12 m ahead of the follower's pose (clips of the skid marks / rolling tracks)
 var shot_go := 0             # --shotgo=<n>: with --seg and --shot, brake until drawn frame n, then full throttle straight on (race screenshots)
+var shot_opp_ahead := 0      # --oppahead=<n>: with --seg, the first opponent n nodes ahead of the player in its lane, held
+                            # there (no AI pedals: lit by the player's beams, docs/LIGHTING.md 1.8 "Headlights on cars")
 var shot_pause := -1         # --pauseat=<n>: with --shot / --clip, pause (P) at drawn frame n (screenshots, checks)
 var paused := false          # the game's pause (P / pad Start, set_paused)
 var pause_box: Control       # its box 'paus' over the frozen picture (GameHud.draw_pause), below the panels
@@ -136,6 +138,7 @@ var modern_smooth := ModernSmooth.new()  # ... its smooth terrain normals (moder
 var modern_grass := ModernGrass.new()  # ... its grass tufts on the verges (modern_grass.gd)
 var modern_forest := ModernForest.new()  # ... its forest in place of the painted tree walls (modern_forest.gd)
 var modern_horizon := ModernHorizon.new()  # ... its distant landscape beyond the track's terrain (modern_horizon.gd)
+var track_water := TrackWater.new()    # Reloaded: the painted sea / lake as water to the horizon (track_water.gd, --nosea)
 var track_overlaps := TrackOverlaps.new()   # Reloaded: where far road parts overlap, only the camera's leg
 var track_lights: TrackLights  # Reloaded: lights at the lamps painted into the tunnels (track_lights.gd)
 var car_lights: CarLights      # Reloaded: the car's headlights, tail and brake lights (car_lights.gd)
@@ -415,6 +418,7 @@ func _ready() -> void:
 		if a == "--manual": gearbox_check.button_pressed = false                            # manual gearbox
 		if a == "--auto": gearbox_check.button_pressed = true                               # automatic gearbox
 		if a.begins_with("--seg="): shot_seg = int(a.substr(6))
+		if a.begins_with("--oppahead="): shot_opp_ahead = int(a.substr(11))
 		if a == "--nopanel": ui_panel.visible = false; phys_panel.visible = false
 		if a == "--physics": phys_panel.visible = true                                     # open the physics panel
 		if a.begins_with("--laps="): set_laps(int(a.substr(7)))                            # circuits: laps of a race
@@ -695,6 +699,14 @@ func _start_at(seg: int) -> void:
 	crash_cam.reset(car, mini(cam_mode, CAM_COCKPIT_FALLBACK))
 	game_hud.reset()
 	if car_lights != null: car_lights.auto_reset()   # headlights Auto: from the new node at once
+	if shot_opp_ahead > 0 and not opponents.is_empty() and opponents[0].road != null:
+		var oc: CarModel = opponents[0].car
+		var os_ := road.start(road.node(n + shot_opp_ahead), road.verge_r[n] * 0.5)
+		oc.reset(); oc.heading = os_.heading; oc.segment = os_.segment; oc.pos = os_.pos; oc.place_on_road()
+		oc.prev_pos = oc.pos; oc.prev_heading = oc.heading; oc.prev_height = oc.height; oc.prev_road_height = oc.road_height
+		oc.prev_pitch = oc.pitch; oc.prev_roll = oc.roll
+		opponents[0].ai.start_here()
+		if opponents[0].lights != null: opponents[0].lights.auto_reset()
 	post.adapted = NAN                               # the eye adaptation from the new place at once
 
 func _setup_input() -> void:
@@ -738,6 +750,7 @@ func _build_world() -> void:
 	scene_light.coat_sun_changed.connect(func() -> void: if car_mesh != null: car_mesh.apply_sky())
 	scene_light.coat_sun_changed.connect(func() -> void: modern_ocean.set_sky(modern, scene_light))
 	scene_light.coat_sun_changed.connect(func() -> void: modern_horizon.set_sky(modern, scene_light))
+	scene_light.coat_sun_changed.connect(func() -> void: track_water.set_sky(_sky_pic(), scene_light))   # the sea's sun
 	scene_light.build(e); sun = scene_light.sun     # light part of the environment, the sun and the coat's sun
 	post = PostFx.new(); post.name = "post_fx"; add_child(post); post.scene_light = scene_light
 	post.build(e); post.add_viewport(get_viewport())    # MSAA / SMAA of the main view (the mirror: _build_cockpit)
@@ -775,7 +788,7 @@ func _build_world() -> void:
 	cam = Camera3D.new(); cam.fov = OLD_CAM_FOV; cam.far = 3000; add_child(cam)
 	inspect = InspectCam.new(); inspect.name = "inspect"; add_child(inspect); inspect.parse_args(OS.get_cmdline_user_args())
 	cam.cull_mask &= ~Cockpit.PROBE_LAYERS        # the cockpit light probe is seen by its own camera only
-	post.attach_camera(cam)                        # Reloaded: speed blur and motion blur (post_fx.gd, speed_blur.gd)
+	post.attach_camera(cam)                        # Reloaded: road reflections, speed blur, sun glare, vignette (post_fx.gd)
 	# the listener of every car's 3D sounds (car_sound.gd), placed per drawn frame in _place_listener; its velocity
 	# for their Doppler shift, per drawn frame as it moves
 	listener = AudioListener3D.new(); listener.name = "listener"
@@ -964,6 +977,7 @@ func _load_track(i: int) -> void:
 			track_root.add_child(model)
 			_collect_props(model)
 			modern_ocean.apply(modern, model, road.track_name, track_root)   # modern look: the sea (off: nothing)
+			track_water.apply(model, road.track_name, variant, track_root, modern.active)   # the classic look's sea / lake (off, no water, modern look: nothing)
 			modern_rails.apply(modern, model, road.track_name, road, track_root)
 			modern_smooth.apply(modern, model, road.track_name)
 			modern_grass.apply(modern, model, road.track_name, road, track_root, maxi(shot_seg, 0))
@@ -1239,12 +1253,18 @@ func _set_horizon(base: String, std_base: String = "") -> bool:
 	m.set_shader_parameter("horizon_row", row)
 	m.set_shader_parameter("height", h)
 	horizon_row_scale = row_scale
+	# the chase view's rows per tan: the scene suns sit on the painted sun there (PostFx.sun_view_dir)
+	m.set_meta("rows_per_tan_ref", HORIZON_GAME_WIDTH / 2.0 / tan(deg_to_rad(HORIZON_GAME_FOV_DEG / 2.0)) / row_scale)
 	scene_light.haze_auto_color = SceneLight.horizon_haze_color(img, row)
 	CarMesh.sky_top = Color(top.r, top.g, top.b); CarMesh.sky_horizon = scene_light.haze_auto_color   # the coat's sky
 	CarMesh.sky_material = m
 	horizon_fov = -1.0; _set_horizon_scale(HORIZON_GAME_FOV_DEG)
 	env.sky = sky_horizon
 	return true
+
+## The horizon picture's sky material while it is the environment's sky, else null (TrackWater.set_sky).
+func _sky_pic() -> ShaderMaterial:
+	return sky_horizon.sky_material as ShaderMaterial if sky_horizon != null and env != null and env.sky == sky_horizon else null
 
 ## Whether the horizon `key` ("<T>" or "<T>/<V>") is drawn mirrored: mode "on" / "off" force it, "auto" = the JSON's
 ## flag `json_mirror` or HORIZON_MIRROR.
@@ -1276,6 +1296,7 @@ func _set_horizon_scale(fov: float) -> void:
 	# rows of the fade: from the picture's top edge (elevation atan(row / rows_per_tan)) down by the fade angle
 	var top_el := atan(row / rpt)
 	m.set_shader_parameter("top_fade_rows", clampf(row - tan(top_el - deg_to_rad(HORIZON_TOP_FADE_DEG)) * rpt, 0.0, h))
+	track_water.set_sky(_sky_pic(), scene_light)     # the sea's far fade maps the picture the same way
 
 ## The track model: the imported scene if the editor has imported it, else read at run time.
 func _load_glb(path: String) -> Node3D:
@@ -1589,6 +1610,14 @@ func _build_ui() -> void:
 	lhb.button_pressed = beam_on
 	lhb.toggled.connect(set_beam)
 	sec_scene.add_child(lhb)
+	# Reloaded: the painted sea of CL1 / CL3 as water to the horizon (TrackWater; the modern look has its own sea); --nosea / --sea; reloads the track
+	var sea := CheckBox.new(); sea.text = "Sea (water to the horizon, CL1 / CL3)"; sea.focus_mode = Control.FOCUS_NONE
+	sea.button_pressed = track_water.enabled
+	sea.tooltip_text = "The sea painted into the coast's outermost terrain strip becomes water (waves, sky reflection,\nfoam at the rocks) and goes on to the horizon. Reloads the track."
+	sea.toggled.connect(func(on: bool) -> void:
+		track_water.enabled = on
+		run_load(_track_job.bind(track_select.selected)))
+	sec_scene.add_child(sea)
 
 	var mode := CheckBox.new(); mode.text = "Rally mode (cheat, flag [0x4dd2c])"
 	mode.focus_mode = Control.FOCUS_NONE
@@ -2244,7 +2273,7 @@ var rumble_shift := -1.0      # _rumble_tick: the shift sound since the last fra
 var rumble_gate := false      # _rumble_tick: a gear change began since the last frame (shift stage 1)
 var look_back_on := true     # Reloaded: B looks back (LOOK_BACK_TIME); panel checkbox, --nolookback = off
 var look_back_t := 0.0       # chase views' turn, 0 = forward ... 1 = backwards (linear; eased in _update_camera)
-var cam_view_key := Vector2i(-1, 0)   # the drawn view (mode, bumper camera) of the last frame: a change cuts the motion blur
+var cam_view_key := Vector2i(-1, 0)   # the drawn view (mode, bumper camera) of the last frame: a change is a cut (post_fx.gd camera_cut)
 var look_back_hold := false  # --lookback: look back as if B were held (screenshots)
 var hud_scale_slider: HSlider   # game panel: GameHud.element_scale (--hudscale=<0.4..1>)
 var steer_pad := false       # steering with the gamepad's left stick (direct analog input, CarModel.steer_analog)
@@ -2289,6 +2318,7 @@ func _simulate(dt: float) -> void:
 		# accumulators follow the player's for the drawing
 		Opponent.link_field(ops, car)
 		for o: Opponent in ops: o.prepare()
+		if shot_opp_ahead > 0: ops[0].ai.hold = true      # --oppahead: the opponent stands where it was put
 		drivelog_frame += 1
 		car._acc += dt
 		var t0 := Time.get_ticks_usec()
@@ -2425,7 +2455,7 @@ func _reset(player_only := false) -> void:
 	if not player_only: set_paused(false)   # a new race (the race start, a new track, the race simulation switched)
 	race_end.reset(car); car.reset(); _player_grid(); skids.end(SKID_KEY); cam_heading = car.heading; cam_seg = car.segment; cam_shake = 0.0   # 0x2f23e
 	crash_cam.reset(car, mini(cam_mode, CAM_COCKPIT_FALLBACK))   # 0x635c8: timer 0
-	post.camera_cut()                 # the camera jumps with the car: no motion blur over it
+	post.camera_cut()                 # the camera jumps with the car (post_fx.gd camera_cut)
 	if car_mesh != null: car_mesh.reset_suspension()
 	if not player_only:
 		game_hud.reset()
@@ -2517,11 +2547,17 @@ func _process(dt: float) -> void:
 	_animate_props()
 	_update_camera(fdt, rh)
 	if trail_cam > 0.0 and not paused: _trail_camera(dt)
-	# Reloaded: the speed blur (post_fx.gd): the car's speed, off while looking back and in the crash's road camera,
-	# the own car (when drawn) kept sharp by its distance from the camera
+	# Reloaded: the speed blur (post_fx.gd): the car's speed, off while looking back, in the crash's road camera and
+	# in the inspection camera,
+	# the own car (when drawn) kept sharp by its box on the screen and its depth
+	var sb_box := AABB()
+	var sb_x := body.global_transform
+	if body.visible:
+		if car_mesh != null and car_mesh.body_box.size != Vector3.ZERO:
+			sb_x = car_mesh.global_transform; sb_box = car_mesh.body_box
+		else: sb_box = AABB(Vector3(-1.0, 0.0, -2.4), Vector3(2.0, 1.5, 4.8))   # the box placeholder
 	post.set_speed_blur_view(car.vel.length() * 3.6,
-			0.0 if cam_view_key.y == 1 or look_back_t > 0.0 or cam_view_key.x == CrashCamera.ROAD else 1.0,
-			cam.global_position.distance_to(body.global_position) if body.visible else 0.0)
+			0.0 if cam_view_key.y == 1 or look_back_t > 0.0 or cam_view_key.x == CrashCamera.ROAD or inspect.active or inspect.fixed else 1.0, sb_x, sb_box)
 	_place_listener(fdt)
 	track_overlaps.update(cam_seg)                        # after the camera: main view, mirror, look back
 	modern_grass.update(cam_seg)                          # modern look: grass around the camera (off: nothing)
@@ -2673,7 +2709,7 @@ func _update_camera(dt: float, rh: float) -> void:
 	var back := look_back_on and (Input.is_action_pressed("look_back") and not paused or look_back_hold)
 	var bumper := back and inside
 	# Reloaded: a view change (also into / out of the bumper camera, the end of the start camera) is a cut for the
-	# motion blur, so the jump between the two cameras does not smear (post_fx.gd camera_cut)
+	# post effects (post_fx.gd camera_cut: no speed blur over the jump, the sun glare snaps to the new view)
 	if Vector2i(mode, int(bumper)) != cam_view_key:
 		cam_view_key = Vector2i(mode, int(bumper)); post.camera_cut()
 	look_back_t = move_toward(look_back_t, 1.0 if back and chase else 0.0, dt / LOOK_BACK_TIME)
@@ -2916,6 +2952,7 @@ func _tunnel_light(dt: float) -> void:
 		lum = PostFx.scene_luminance(road, seg, p)
 		# Reloaded: the haze of LIGHT_SCENE "fog_zones" follows the camera's place along the road (SceneLight.set_fog_pos)
 		scene_light.set_fog_pos(road.along_f(seg, p), road.count, road.closed)
+		track_water.set_fog(scene_light)         # the sea's own haze (track_water.gd)
 	scene_light.set_tunnel_dark(dark)
 	post.update_exposure(dt, lum)    # Reloaded: the eye adaptation at tunnel portals (post_fx.gd)
 	# lights of animated sprites (TR4's fire barrels) follow the frame the sprite shows (_animate_props)

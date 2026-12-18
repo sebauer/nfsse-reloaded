@@ -9,7 +9,7 @@
 ## sun_moved when a sun slider turned the sun (main.gd turns the props' shadow copies, sun_shadow_xform) and
 ## coat_sun_changed after CarMesh.sky (the car coat's glint) was updated (main.gd: car_mesh.apply_sky()).
 ## The static helpers (light_scene, scene_light, scene_brightness, scene_contrast, shadow_floor, contrast_light,
-## sun_bias_for, sun_rot_with, sun_elev_heading) are what the verify scripts check.
+## sun_bias_for, sun_normal_bias_for, sun_rot_with, sun_elev_heading) are what the verify scripts check.
 class_name SceneLight
 extends Node
 
@@ -57,16 +57,19 @@ const AMBIENT_ENERGY := 0.4
 ## "glare" (Reloaded, post_fx.gd / sun_glare.gd, default 0.0 in a "dark" scene, else 1.0): × the sun glare when looking
 ## towards the sun. The evening preset 1 (a low warm sun or glow painted in the picture), the overcast preset 0 (no
 ## clear sun), TR1 / TR2 T 0.6 (a whole sun disc through the clouds); the night standards TR3, TR4, TR7 none.
-## "glare_row" (Reloaded, default none): the image row of the sun (or its glow's centre) painted in the horizon
-## picture shown; the glare then sits at that row's elevation in the current view (the painted sun's angle follows the
-## view's fov, main.gd _set_horizon_scale) instead of the light's elevation, as long as the sun sliders are at the
-## scene's values (docs/LIGHTING.md 1.11.9). Set where the light's elevation is clearly off the painted sun: TR5
-## (disc at 24°, light 35°), CL3 T (disc at 3.6°, light 6°), the clamped glows AL2 / AL22 / CY1 / CY2 T.
+## "sun_rot" and the painted sun (2026-12-16, docs/LIGHTING.md 1.1 "Sun and painted sun"): where the horizon picture
+## shown paints a sun disc or a clearly placed glow, the scene's sun_rot puts the light on it (heading = the picture's
+## x, elevation = its row's angle in the chase view, fov 96: atan((horizon_row - row) / rows_per_tan)), so light,
+## shadows, the coat's glint and the glare agree with the picture; TR3, TR5, AL1 / CL2 / CL3 / CY1 / CY2 T moved there.
+## Their "sun" factor is × sin(old elevation) / sin(new elevation), so level sunlit ground keeps the brightness it had.
+## Scenes without a painted sun (overcast, night, day skies) keep their light.
 ## "tunnel_ambient" (Reloaded, default TUNNEL_AMBIENT_MIN): the ambient factor at full tunnel darkness (see the
 ## "Tunnels" notes below), CY2 0.5.
 ## "head" (Reloaded, car_lights.gd, default 1.0): × the headlight beams and lens glow in this scene (with "Headlight
 ## strength"), not the tail / brake glow. 0.5 on every T variant (dusk / overcast: full beams killed the mood; the
 ## author, 2026-12-06); the night tracks TR3, TR4, TR7 keep 1.
+## "head_roof" (Reloaded, car_lights.gd, optional): replaces "Beams under a roof" (CarLights.head_roof) in this scene:
+## × the beams while the car is under a roof (CarLights.roof_factor). No scene sets it yet.
 ## "cockpit" (Reloaded, cockpit.gd, default Cockpit.COCKPIT_DARK 0.75 in a "dark" scene, else 1.0): × the sun / ambient
 ## part of the cockpit view's measured dashboard light (not the lamps). Untuned guesses: TR3 0.6, TR4 0.3 (its night scene is lit
 ## like a day by the 50° sun; the lamps carry it), TR7 0.65; a variant inherits the track's (TR3 T, TR7 T).
@@ -132,8 +135,9 @@ const LIGHT_SCENE := {
 		# Reloaded: the lighthouse (prop 762, node 1382) turns two beams (Lighthouse, docs/LIGHTING.md 1.10); subtle by day
 		"lighthouse": {"energy": 0.5, "spot_energy": 15.0, "flash": 2.0}},
 	"CY2": {"tunnel_ambient": 0.5},          # first guess, untuned: the big tunnel (592-767) darker, its lamps carry it
-	"TR3": {"ambient": 0.75, "sun": 1.0, "haze": 0.004, "dark": true, "cockpit": 0.6,      # light guess, untuned; misty ("enchanted")
-		"sun_rot": Vector3(-50, -180, 0),    # sun rays at the picture's right edge (mirrored: heading 180)
+	"TR3": {"ambient": 0.75, "haze": 0.004, "dark": true, "cockpit": 0.6,      # light guess, untuned; misty ("enchanted")
+		"sun_rot": Vector3(-12, -180, 0),    # sun rays from the cloud gap at the picture's right edge (mirrored: heading 180), 11 ... 12°
+		"sun": 3.684,                         # = 1.0 × sin 50° / sin 12°: level ground as bright as with the old 50° sun
 		# zone fog (2026-12-10, first guess from screenshots): misty down in the valley (forest 859-955 descending from
 		# 85 to 10 m, village 955-1023 and the start at the lowest point, -6 ... 3 m), clearer on the heights (plateau
 		# 80-250 at 102 m, up to the summit 305 m at 660, and the descent's right-hand bends down to about 770); the
@@ -158,26 +162,28 @@ const LIGHT_SCENE := {
 		"zone_light": {"from": 860, "to": 928, "fade_in": 90, "fade_out": 22, "light": 0.8},
 		# the painted horizon in the mist too (horizon_fog_amount); T and R inherit it
 		"horizon_fog": {"dist": 350.0, "max": 0.6, "fall": 15.0}},
-	"TR5": {"sun_rot": Vector3(-35, 0, 0), "glare_row": 34},  # the sun disc at x = 0 (mirrored: whole at heading 0, drawn at 22°); 35° = compromise between the drawn sun and brightness
-	"TR4": {"ambient": 0.6, "sun": 1.0, "haze": 0.0025, "haze_color": Color(0.11, 0.12, 0.15), "dark": true, "cockpit": 0.3, "road_gloss": 0.25},   # light guess, untuned; night city haze; road gloss: the owner found 0.5+ wet-looking
+	"TR5": {"sun_rot": Vector3(-22, 0, 0), "sun": 1.531},  # the sun disc at x = 0 (mirrored: whole at heading 0), centre 21.9°; sun × sin 35° / sin 22° (the old 35° light's level-ground brightness)
+	"TR4": {"ambient": 0.6, "sun": 1.0, "haze": 0.0025, "haze_color": Color(0.11, 0.12, 0.15), "dark": true, "cockpit": 0.3, "road_gloss": 0.0625},   # light guess, untuned; night city haze; road gloss: the owner found 0.5+ wet-looking
 	"TR7": {"dark": true, "cockpit": 0.65},
 	# T variants (docs/LIGHTING.md "Variants"): sun_rot from the brightest / warmest spot of the variant's horizon
 	# picture (heading = its x, elevation = its height above the skyline, clamped to 6 ... 20°), sun_color from that
 	# spot where it is clearly coloured (else the preset's); haze_color set where the skyline sample is off (dark
 	# rock or a bright glare line: guessed). UNTUNED starting points, not compared with the game. CL3, TR1, TR2: the
 	# half sun at x = 0 becomes one whole sun at heading 0 with the mirror (HORIZON_MIRROR), so heading 0 exactly;
-	# CL2: the centre of the glow at the sea line (x 90 ... 210), not its left end (was 27°).
-	"AL1/T": {"preset": "evening", "dark": true, "head": 0.5, "sun_rot": Vector3(-20, -169, 0), "sun_color": Color(1.0, 0.97, 0.77)},
+	# CL2: the centre of the glow at the sea line (x 90 ... 210), not its left end (was 27°). 2026-12-16: the clamp is
+	# gone where the picture paints a disc or a clearly placed glow (AL1, CL2, CL3, CY1, CY2: the elevation of the
+	# painted sun in the chase view, "sun" keeps level ground at the old brightness; docs/LIGHTING.md 1.1).
+	"AL1/T": {"preset": "evening", "dark": true, "head": 0.5, "sun_rot": Vector3(-22, -169, 0), "sun": 1.461, "sun_color": Color(1.0, 0.97, 0.77)},
 	"AL2/T": {"preset": "evening", "dark": true, "head": 0.5, "sun_rot": Vector3(-20, -93, 0), "sun_color": Color(1.0, 0.98, 0.6),
-		"fog_zones": AL2_T_FOG_ZONES, "glare_row": 22},
+		"fog_zones": AL2_T_FOG_ZONES},
 	"AL22/T": {"preset": "evening", "dark": true, "head": 0.5, "sun_rot": Vector3(-20, -93, 0), "sun_color": Color(1.0, 0.98, 0.6),
-		"fog_zones": AL2_T_FOG_ZONES, "glare_row": 22},
+		"fog_zones": AL2_T_FOG_ZONES},
 	"AL3/T": {"preset": "evening", "dark": true, "head": 0.5, "sun_rot": Vector3(-13, -100, 0), "sun_color": Color(1.0, 0.67, 0.48),
 		"grade": {}},   # neutral: AL3's cool grade fought the sunset
 	"CL1/T": {"preset": "evening", "dark": true, "head": 0.5, "sun_rot": Vector3(-18, -65, 0), "sun_color": Color(1.0, 0.99, 0.6),
 		"haze_color": Color(0.62, 0.42, 0.38), "fog_zones": CL1_T_FOG_ZONES},
-	"CL2/T": {"preset": "evening", "dark": true, "head": 0.5, "sun_rot": Vector3(-6, -44, 0), "haze_color": Color(0.6, 0.48, 0.38)},
-	"CL3/T": {"preset": "evening", "dark": true, "head": 0.5, "sun_rot": Vector3(-6, 0, 0), "haze_color": Color(0.55, 0.4, 0.28), "glare_row": 55,
+	"CL2/T": {"preset": "evening", "dark": true, "head": 0.5, "sun_rot": Vector3(-4, -44, 0), "sun": 2.398, "haze_color": Color(0.6, 0.48, 0.38)},
+	"CL3/T": {"preset": "evening", "dark": true, "head": 0.5, "sun_rot": Vector3(-2, 0, 0), "sun": 4.792, "haze_color": Color(0.55, 0.4, 0.28),
 		"fog_zones": [   # CL3's zones, denser in the evening
 			{"from": 428, "to": 635, "haze": 0.0055, "fade_in": 60, "fade_out": 50, "color": Color(0.25, 0.18, 0.13)},
 			{"from": 1075, "to": 1839, "haze": 0.0056, "fade_in": 75},
@@ -185,12 +191,13 @@ const LIGHT_SCENE := {
 		],
 		"zone_light": {"from": 430, "to": 610, "fade_in": 40, "fade_out": 20, "light": 0.85},   # the evening is dark already
 		"lighthouse": {"energy": 0.85, "spot_energy": 40.0, "flash": 4.0}},   # clear in the evening (replaces CL3's)
-	"CY1/T": {"preset": "evening", "dark": true, "head": 0.5, "sun_rot": Vector3(-20, -153, 0), "sun_color": Color(1.0, 0.99, 0.73), "glare_row": 17},
-	"CY2/T": {"preset": "evening", "dark": true, "head": 0.5, "sun_rot": Vector3(-20, -179, 0), "haze_color": Color(0.42, 0.36, 0.34), "glare_row": 21},
+	"CY1/T": {"preset": "evening", "dark": true, "head": 0.5, "sun_rot": Vector3(-23, -153, 0), "sun": 1.400, "sun_color": Color(1.0, 0.99, 0.73)},
+	"CY2/T": {"preset": "evening", "dark": true, "head": 0.5, "sun_rot": Vector3(-28, -179, 0), "sun": 1.166, "haze_color": Color(0.42, 0.36, 0.34)},
 	"CY3/T": {"preset": "evening", "dark": true, "head": 0.5, "sun_rot": Vector3(-20, -3, 0)},
 	# TR6: mirrored since 2026-12-05 (HORIZON_MIRROR); the glow lies mid-picture (x 123 ... 514, brightest around
 	# x 448), so the first half is unchanged and the mirrored second half shows it at 234° instead of 306°: 126° kept.
-	"TR6/T": {"preset": "evening", "dark": true, "head": 0.5, "sun_rot": Vector3(-6, -126, 0), "sun_color": Color(1.0, 0.84, 0.54),
+	# 2026-12-16 (owner): the light moved from the skyline glow (6°, 126°) to the lit clouds (20°, 100°); sun 1.6 × sin 6° / sin 20°.
+	"TR6/T": {"preset": "evening", "dark": true, "head": 0.5, "sun_rot": Vector3(-20, -100, 0), "sun": 0.489, "sun_color": Color(1.0, 0.84, 0.54),
 		"haze_color": Color(0.5, 0.36, 0.3)},
 	# TR1, TR2 T: the horizon shows a whole sun, so a soft shadow (still overcast: grey, cool, flat): more sun, less
 	# ambient and contrast than the preset at the same level-ground L (12°: 0.751 vs the preset's 0.747); shadowed
@@ -357,13 +364,18 @@ const TUNNEL_AMBIENT_MIN := 1.0
 ## shadow texels along the surface normal.
 const SUN_SHADOW_BIAS := 0.02
 const SUN_SHADOW_NORMAL_BIAS := 0.5
-## Low sun (2026-12-05): the depth bias needed by a level receiver grows with cot(elevation) (over one shadow texel /
-## filter radius its depth changes by texel / tan(elevation)), so the bias tuned at 50° let the lit road shadow itself
-## at a low sun: at 12° (TR1 T) the blurred filter put about a quarter of the sunlit road into its own shadow (lit road
-## 5.8 % darker with shadows on than off, measured), a third of the car shadow's contrast. The bias is scaled by
-## cot(elevation) / cot(SUN_BIAS_REF_ELEV), at least 1 (50° and above: unchanged; 12°: × 5.6, 6°: × 11.3; sun_bias).
-## The normal bias needs no such factor (its offset covers the same filter radius at every elevation).
+## Low sun: the biases tuned at 50° let the lit road shadow itself at a low sun (over one shadow texel / filter radius
+## a level receiver's depth changes by texel / tan(elevation)): at 12° (TR1 T) the blurred filter put about a quarter
+## of the sunlit road into its own shadow (lit road 5.8 % darker with shadows on than off, measured). From 2026-12-05
+## to 12-17 the DEPTH bias was scaled by cot(elevation) / cot(50°) (× 34 at 2°); Godot multiplies it by the blur, so at
+## 2° (CL3 T) it moved the car's shadow about 1.5 m along the nearly level light ray: a gap at the tyres, the car
+## floated. Since 2026-12-17 the depth bias stays at its 50° value and the NORMAL bias grows instead
+## (sun_normal_bias_for): + SUN_NORMAL_BIAS_LOW × max(0, 1 - sin(elevation) / sin(SUN_BIAS_REF_ELEV)). Normal bias is
+## scaled by the shadow texel size (small in the near splits that hold the car), so it removes the acne without moving the car's shadow away
+## from the tyres. Measured (lit road, shadows on / off, every softness and hard shadows): 2° CL3 T 1.000, 12° TR1 T
+## 0.996 ... 0.999, 35° 0.998 (normal bias needed for a clean road: 2° about 8, 6° 6, 12° 5 ... 6, 25° 3 ... 4, 50° 0.5).
 const SUN_BIAS_REF_ELEV := 50.0
+const SUN_NORMAL_BIAS_LOW := 8.0
 ## Shadow distance (game panel "Shadow distance", --shadowdist=<m>; SUN_SHADOW_DIST_MIN ... _MAX, default
 ## SUN_SHADOW_MAX_DISTANCE): at 80 m the shadow ended close enough that a rolling shadow edge ran ahead of the car
 ## along rock walls. The split ends (Godot: fractions of the distance) and the fade scale with the distance d so
@@ -792,6 +804,7 @@ func apply() -> void:
 	dark = bool(ls.get("dark", false))
 	tunnel_amb_min = float(ls.get("tunnel_ambient", TUNNEL_AMBIENT_MIN))
 	if car_lights != null: car_lights.scene_head = float(ls.get("head", 1.0))
+	CarLights.scene_roof = float(ls.get("head_roof", -1.0))   # "Beams under a roof" of this scene (< 0: the slider's)
 	apply_sun_dir()
 	if sun.rotation_degrees != sun_shadow_rot:      # only after a sun slider moved: main.gd turns the prop shadows
 		sun_shadow_rot = sun.rotation_degrees; sun_moved.emit()
@@ -875,17 +888,25 @@ func set_soft_shadows(on: bool, softness: float, angle: float) -> void:
 	sun_soft_angle = angle if on else 0.0
 	sun_bias(); sun_softness()
 
-## Depth bias of the sun shadow for the current blur and sun elevation: SUN_SHADOW_BIAS, raised below SUN_SHADOW_BLUR to
-## keep the product with the blur, × max(1, cot(elevation) / cot(SUN_BIAS_REF_ELEV)) (low sun, see SUN_BIAS_REF_ELEV).
+## Biases of the sun shadow for the current blur and sun elevation (set_soft_shadows, apply: the softness and "Sun
+## elevation" sliders): the depth bias from the blur alone (sun_bias_for), the normal bias from the elevation
+## (sun_normal_bias_for, low sun, see SUN_BIAS_REF_ELEV).
 func sun_bias() -> void:
-	sun.shadow_bias = sun_bias_for(sun.shadow_blur, sun_sin_elevation())
+	sun.shadow_bias = sun_bias_for(sun.shadow_blur)
+	sun.shadow_normal_bias = sun_normal_bias_for(sun_sin_elevation())
 
-## The sun shadow's depth bias at blur `blur` and sin(elevation) `sin_el` (sun_bias).
-static func sun_bias_for(blur: float, sin_el: float) -> float:
+## The sun shadow's depth bias at blur `blur`: SUN_SHADOW_BIAS, raised below SUN_SHADOW_BLUR to keep the product with
+## the blur (Godot multiplies the two). The same at every sun elevation.
+static func sun_bias_for(blur: float) -> float:
+	return SUN_SHADOW_BIAS * maxf(blur, SUN_SHADOW_BLUR) / blur
+
+## The sun shadow's normal bias at sin(elevation) `sin_el`: SUN_SHADOW_NORMAL_BIAS + SUN_NORMAL_BIAS_LOW ×
+## max(0, 1 - sin(elevation) / sin(SUN_BIAS_REF_ELEV)), elevation clamped to SUN_ELEV_MIN (50° and above: 0.5;
+## 35°: 2.5, 25°: 4.1, 12°: 6.3, 6°: 7.4, 2°: 8.1). The same for every blur and in hard-shadow mode.
+static func sun_normal_bias_for(sin_el: float) -> float:
 	var s := clampf(sin_el, sin(deg_to_rad(SUN_ELEV_MIN)), 1.0)
-	var cot := sqrt(1.0 - s * s) / s
-	var k := maxf(1.0, cot * tan(deg_to_rad(SUN_BIAS_REF_ELEV)))
-	return SUN_SHADOW_BIAS * maxf(blur, SUN_SHADOW_BLUR) / blur * k
+	var low := maxf(0.0, 1.0 - s / sin(deg_to_rad(SUN_BIAS_REF_ELEV)))
+	return SUN_SHADOW_NORMAL_BIAS + SUN_NORMAL_BIAS_LOW * low
 
 ## Sun angle for Godot that undoes its PCSS bug (SUN_SOFT_REF_M): C of the cascade that holds the car, replicating
 ## RendererSceneCull::_light_instance_setup_directional_shadow (frustum slice -> bounding sphere -> near plane).

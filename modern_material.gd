@@ -478,7 +478,7 @@ func noise() -> ImageTexture:
 ## TrackMaterial's headlight constants and light() (TRACK_LIGHT: the car lights, the pool lights and the sun behave
 ## as on the game's textures), with the specular highlight in its slot.
 static func light_code() -> String:
-	return CarLights.track_light_consts() + "\n" + TrackMaterial.TRACK_LIGHT % SPEC_CODE
+	return CarLights.track_light_consts() + TrackMaterial.sun_light_consts() + "\n" + TrackMaterial.TRACK_LIGHT % SPEC_CODE
 
 ## Look variants (modern/<track>.json "look": {"default": name, "variants": {name: entry}}; docs/GRAPHICS.md "Look
 ## variants"): one coherent set of sky, light, colour and sea for the track, picked by --lookvar=<name> or the panel's

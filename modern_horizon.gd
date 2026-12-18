@@ -1160,7 +1160,7 @@ func _grid(rect: Rect2, cell: float, hole: Rect2, near: bool) -> Dictionary:
 ## rock), the grain of the grass and rock sets.
 func _material(modern: ModernMaterial, track: String) -> ShaderMaterial:
 	var sh := Shader.new()
-	sh.code = SHADER % [AERIAL + ModernMaterial.MACRO_CODE, CarLights.track_light_consts() + "\n" + TrackMaterial.TRACK_LIGHT % ""]
+	sh.code = SHADER % [AERIAL + ModernMaterial.MACRO_CODE, CarLights.track_light_consts() + TrackMaterial.sun_light_consts() + "\n" + TrackMaterial.TRACK_LIGHT % ""]
 	var m := ShaderMaterial.new(); m.shader = sh
 	var tab := ModernMaterial.load_table(track)
 	var e: Dictionary = tab.get("horizon", {})

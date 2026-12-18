@@ -45,7 +45,7 @@ func snapshot() -> Dictionary:
 		for c in n.get_children(): stack.append(c)
 		var mi := n as MeshInstance3D
 		if mi == null or mi.mesh == null or str(mi.name).begins_with("@"): continue    # (generated helpers: debug lines)
-		if str(mi.name) in ["modern_prop", "modern_prop_lod", "modern_prop_head", "modern_far", "modern_ocean", "modern_rail", "modern_grass", "modern_scatter", "modern_horizon"]: continue      # ModernProps' / ModernOcean's added drawing
+		if str(mi.name) in ["modern_prop", "modern_prop_lod", "modern_prop_head", "modern_far", "modern_ocean", "track_water", "modern_rail", "modern_grass", "modern_scatter", "modern_horizon"]: continue      # ModernProps' / ModernOcean's added drawing; TrackWater's planes (the classic look's sea)
 		for s in mi.mesh.get_surface_count():
 			var m := mi.mesh.surface_get_material(s)
 			names.append("%s/%d=%s" % [mi.name, s, m.resource_name if m != null else ""])
@@ -180,6 +180,7 @@ func _process(_d: float) -> bool:
 		off["prop_pos"] = (main.get("road") as TrackRoad).prop_pos.duplicate()
 		off["props"] = (main.get("modern_props") as ModernProps).models + (main.get("modern_props") as ModernProps).signs + (main.get("modern_props") as ModernProps).built
 		off["ocean"] = (main.get("modern_ocean") as ModernOcean).active
+		off["water"] = (main.get("track_water") as TrackWater).active      # the classic look's sea (--nosea: off)
 		off["scatter"] = (main.get("modern_scatter") as ModernScatter).samples.size()
 		off["smoothed"] = (main.get("modern_smooth") as ModernSmooth).smoothed
 		off["positions"] = _positions()
@@ -210,6 +211,10 @@ func _process(_d: float) -> bool:
 		var oc: ModernOcean = main.get("modern_ocean")
 		print("  props as models ", mp.models, ", built ", mp.built, ", as 3D signs ", mp.signs, " (off: ", off.props, "); ocean ", oc.active, " (off: ", off.ocean, ")")
 		ok = ok and oc.active and not bool(off.ocean) and mp.built > 0
+		# one sea at a time: the classic look's water (TrackWater) while the look is off, none of it under the modern sea
+		var tw_on: bool = (main.get("track_water") as TrackWater).active
+		print("  classic sea (TrackWater) ", tw_on, " (off: ", off.water, ")")
+		ok = ok and not tw_on and (bool(off.water) or "--nosea" in OS.get_cmdline_user_args())
 		# plants moved off the shoulder's gravel (table "plant_ground"): the drawing only, within the table's reach
 		var far_moved := 0; var most := 0.0; var where := ""
 		for mv: Array in mp.moved:

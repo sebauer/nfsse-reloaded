@@ -707,7 +707,11 @@ static reading, not checked by emulation or in the game.
   cars and at walls (CY1, TR4 at night: too strong or halos?); the CL1 / AL3 grades and whether more tracks want one.
   Open: the eye
   adaptation knows tunnel node runs only (not CL3's forest roof or TR7's hall).
-  2026-12-15 (part B, replaced the same day): the own per-pixel motion blur (McGuire's filter, motion_blur.gd) failed
+  DROPPED 2026-12-17 (owner: "alles Speed/Motion-Blur-mäßige wieder ausbauen"): the motion blur (part B) and the
+  speed blur (part C) below were removed again: code, panel rows, flags and the addons; history in git.
+  RESTORED 2026-12-18 at the owner's request: the speed blur in its depth-aware form (the speedfx rework below,
+  branch speedblur; docs/LIGHTING.md 1.11.6). The motion blur (part B, 1.11.5) stays removed.
+  2026-12-15 (part B, replaced the same day, dropped 2026-12-17): the own per-pixel motion blur (McGuire's filter, motion_blur.gd) failed
   in the game (nothing visible at 1, tile artefacts and a growing sharp zone at 10) and was replaced by sphynx-owner's
   "Godot Motion Blur" addon v1.1.2 + "Easy Compositor" v1.0.6 (MIT, unmodified in addons/; docs/LIGHTING.md 1.11.5):
   Guertin's tile-based filter with camera turn / travel / object motion separated, an activation threshold and a cap.
@@ -729,6 +733,17 @@ static reading, not checked by emulation or in the game.
   in the game: AL1 / CL1 flat out, chase and cockpit: noticeable but subtle at the default? (try k 0.5 ... 1.5, start
   / full speed, the clear centre); the fade-in when accelerating (no pop), C and B (no blur on the switch / looking
   back), a crash, the car's outline in the chase views (no halo), a tree against the sky at the edge.
+  2026-12-17 (speed blur rework, branch speedfx): the owner did not perceive the speed blur at all. Rebuilt after a
+  research pass (docs/LIGHTING.md 1.11.6) as the racing games' view blur: streaks along the lines from the focus of
+  expansion (the camera's travel direction), length ∝ offset × depth share (full up to 12 m, ∝ 1 / depth beyond, the
+  far scenery and sky 0.1), so the near road and roadside streak and the far centre stays sharp; from 50 km/h to full
+  at 300 km/h, 20 % of the offset at k 1 (the near road at the bottom edge 10 % of the height), capped at 25 %; the own
+  car masked by its 3D box (no sharp box of road around it), taps centred (a shutter), tap count follows the length.
+  New rows "Speed blur near range" (`--sbnear`), "far share" (`--sbfar`); k up to 3, quality up to 32. About +0.1 ms
+  GPU. To check in the game: AL1 / CL1 flat out, chase and cockpit: felt like Forza Horizon / GT7 but not Underground?
+  (try k 0.6 ... 1.5, "from" 30 ... 120, near range 6 ... 25); slides and crests (the streaks follow the travel, not
+  the nose); the car's outline and the road right behind it; trees and poles passing close; tunnels (walls near:
+  strong streaks); B, C, crash, reset.
   2026-12-15 (MSAA edge seam): the dotted dark line in the sky along the tree walls' top edge and the light seam on
   the grass slopes' upper edge (AL1 seg 1614, CY1 seg 60) were the repeat sampler wrapping the texture's opposite edge
   row in, made visible by MSAA's extrapolated UVs at polygon edges; the track shader now holds v inside the edge texel
@@ -754,15 +769,23 @@ static reading, not checked by emulation or in the game.
   2026-12-16 ("Mehr Lametta" part D, sun glare): sun_glare.gd, a CompositorEffect on the main camera (HDR, before glow
   and the tonemapper): a soft core (sky pixels only), halo and veil on the sun and four very faint lens ghosts through
   the picture's centre; hidden by depth taps around the sun (eased 0.08 s), faded at the screen edge, off deep in long
-  tunnels, per scene via LIGHT_SCENE "glare" (dark scenes 0, evening preset 1, overcast 0, TR1 / TR2 T 0.6); the
-  painted sun's row ("glare_row") where the light's elevation is clearly off the picture (TR5, CL3 T, AL2 / AL22 /
-  CY1 / CY2 T). Panel rows "Sun glare", "Sun glare size", "Lens ghosts" (`--sunglare`, `--nosunglare`, `--glaresize`,
+  tunnels, per scene via LIGHT_SCENE "glare" (dark scenes 0, evening preset 1, overcast 0, TR1 / TR2 T 0.6). Panel rows "Sun glare", "Sun glare size", "Lens ghosts" (`--sunglare`, `--nosunglare`, `--glaresize`,
   `--glareghosts`). About +0.02 ms GPU with the sun on screen. docs/LIGHTING.md 1.11.9. To check in the game: strength
   and size into a low sun (CL3 T, AL3 T, TR5, CL1 T; a day track with "Sun elevation" ~10°): subtle enough or too
   weak? the ghosts (visible at all, too many?), driving past trees and palms into the sun (no popping, no flicker
   through foliage), a car passing in front, a tunnel exit with the sun ahead (fade-in at the portal), cockpit view
   (glare on the painted sun, dashboard untouched), the mirror (none). Decide: glare on the overcast TR3 / TR7 T and the
   misty TR3 standard (now off)?
+  2026-12-16 (part E): the sun LIGHT moved onto the painted sun (TR3 50 -> 12°, TR5 35 -> 22°, CL3 T 6 -> 2°, CL2 T
+  6 -> 4°, AL1 T 20 -> 22°, CY1 T 20 -> 23°, CY2 T 20 -> 28°; "sun" × sin(old) / sin(new) keeps level ground as bright),
+  so light, shadows, glint and glare agree with the picture; "glare_row" removed, the glare follows the picture's
+  fov mapping in every view (PostFx.sun_view_dir: on the painted disc in chase and cockpit). docs/LIGHTING.md 1.1.2.
+  To check in the game: TR3 (12° behind the start: lit cliffs, long shadows, brighter sun-facing faces), TR5 (into
+  the sun at the start), CL3 T (2°: cliff faces towards the sun brighter, very long shadows), CY2 T, the cockpit view
+  into the sun. Open: TR6 T (two glows, light kept on the lower one at 6°), CL1 T / AL2 T (broad glows, kept).
+  Coat sun glint tamed (car_mesh.gd COAT_SUN_*: radiance 100 -> 25, Fresnel capped at 0.25, sun brightness at 1.5,
+  soft knee 1.5 -> 4; "Sun glint" scales after it): CL3 T's blown roof blot is a small highlight. To check: visible
+  enough on day tracks (raise "Sun glint" if not), cockpit bonnet.
 - [ ] Volumetric smoke layer for dense clouds (FogVolume or raymarching) on the same source data (SmokeSource): a
   standing burnout or a long spin builds a cloud that billboards can only approximate.
 - [ ] Sparks on wall contact (and car-to-car scrapes): particles.gd could take them as another effect; driven by the
@@ -973,6 +996,7 @@ static reading, not checked by emulation or in the game.
   Collect the places per track (screenshots) and decide together with the item above: fill the gaps (a ground / water
   plane under the horizon, an extended skirt at the far edge of the modelled terrain), or match the horizon to the
   model; keep the long view distance. The fog item under "Views and graphics" is related.
+  (2026-12-16: AL2 / AL22's lake is done this way, a water plane to the horizon, track_water.gd.)
 - [x] DONE 2026-12-04 (B + R + W and N + B removed from the keys, N + Shift kept: it only acts with the panel's NITRO cheat checkbox; R resets also with B held; `_nitro` / `nitro_combo` unchanged in `car_model.gd` for `verify/emu/nitro.py`; to be confirmed by the author in the game) Remove the NITRO cheat key combination (the author, 2026-12-04): B+R+W (and N+Shift/B if it counts as the cheat) no longer triggers nitro in Reloaded; this frees key B for "Look back with key B" below. Keep the nitro block itself (`0x3ed8e..0x3eea8`, ×4 torque path, `_nitro`) so `verify/nitro` and the emulation comparison still work: only decouple it from the key input in `main.gd` (~line 1006); activation stays available via the game panel's NITRO checkbox. Update README/controls and the docs that mention the key combo (EXE.md keeps documenting the original cheat, marked "not in Reloaded"). Physics unchanged with nitro off.
 - [x] DONE 2026-12-04 (panel checkbox "Look back with B", default on, `--nolookback`; chase views and the old camera turn 180° about the car in 0.18 s with smoothstep, reversible mid-turn; cockpit and in-car cut to a rear bumper camera without dashboard and mirror; see docs/GRAPHICS.md; to be confirmed by the author in the game) Look back with key B (the author, 2026-12-04): hold B to look backwards (the camera turns 180 degrees, back to the normal view on release), as in the later NFS games (not in NFS SE). Reloaded-only extension, switchable. Check: B is already read in `main.gd` (~line 1006) for the NITRO cheat combination (B+R+W, `_nitro`): the look-back key must not trigger or disturb it (or pick the cheat's keys apart, e.g. look back only while no other cheat key is held). Works in chase and cockpit view (cockpit: dashboard and mirror stay, outside view turns; maybe hide the cockpit overlay while looking back); the rear-view mirror (see below) and the horizon/sky rows must follow the turned camera (`_set_horizon_fov`); sound view (cockpit/outside sound) unchanged.
 - [ ] Sound optimisation (the author, 2026-12-03): improve the sound beyond the original's mixer, as a modern layer
@@ -1046,6 +1070,33 @@ static reading, not checked by emulation or in the game.
   SEL/BST pictures at build time), the bright hot spot / vignette of the originals, darker zones under the text.
   To decide: same effect for the other menus (car showcase?), load time (the track must be loaded for the menu;
   load it in the background), whether opponents/traffic drive through.
+
+- [x] DONE 2026-12-16 (track_water.gd, docs/GRAPHICS.md "Sea", LIGHTING.md 2.9; panel "Sea", `--nosea`) Sea to the
+  horizon on CL1 and CL3 (taken over from the modern look of branch `modern-assets`, on its own here): the painted sea
+  strip becomes water (waves, sky reflection, foam), a masked level plane continues it to the horizon. To check in
+  the game: CL1 / CL3 and their T variants (water colours of T, the glitter at a low sun, the far fade into the
+  horizon picture, the sea mist), CL3's lighthouse bay, the mirror. Open:
+  - [x] DONE 2026-12-16 AL2 / AL22: the mountain lake (7/C000, 8/C000) as water, `"kind": "lake"` (level strips at
+    y -30; calmer, darker, no foam; T darker). Second step the same day: the first version had water on the strips
+    only, behind them the pale horizon picture; now a masked plane continues the lake to the horizon (mask = the
+    ground nearer to the lake strips than to any other world edge, `_build_lake_mask`), the far water fades into the
+    horizon picture mirrored at its horizon line (`far_mirror`), reflect 0.65. To check in the game: the lake from
+    the road (640-1100, 690 towards the bridge) and from the bridge (water on both sides), the far shore line at the
+    horizon, no water elsewhere on AL2 / AL22 (e.g. around 500, north of the bend 900-1000, from 1150-1300), T and R,
+    the shore line (v 0.52 ... 0.62) up close, the glitter at a low sun, the mirror.
+    Third step (the author's test of 4cdaa46): the water ended at a straight line in the open (859, right); the mask
+    now counts only low world edges (from which the void beyond could be seen) as land and fades into the horizon
+    picture at its edges. Fourth step (his test of a7ede49): the lake has its own hazed, wave-broken Fresnel reflection
+    (no crisp mirror of the far shore, more body colour), and the bank stays matte (texture sampled as TrackMaterial,
+    shore range 0.51 ... 0.55): to check at 687, 808, 844. Fifth step: the valley left of the road at 428-560
+    (outer edges down to y -59) is part of the lake (from the hill at 424 the painted lake band showed): to check
+    at 424 / 460 and that start and finish stay dry. Sixth step: the valley is its own lower lake (-58.3), the
+    slopes at 483 are no longer drowned. Open: at the start (node 10, looking left) the horizon picture's painted
+    lake band shows below the road as before (low outer edges, chunks 0-4, outside LAKE_NEAR): decide whether it
+    gets water too.
+  - [ ] CL2 has no sea strip (the sea only in the horizon picture): a plane would need its own coast line.
+  - [ ] No breaking waves, no depth, no mirrored 3D scenery in the water (only the sky picture; the lake's far water
+    shows the horizon picture mirrored).
 
 - [ ] Rain and wet track (the author's idea, 2026-12-15; to look at later, own work item): wet road with puddles and
   reflections (SSR or planar/probe reflections on the road shader), spray and mist behind the cars, rain particles,

@@ -44,7 +44,7 @@ var f := 0
 var track := ""
 
 func _initialize() -> void:
-	CarLights.head_strength = 1.0   # the checks' expected values are for strength 1 (the game default is 0.15)
+	CarLights.head_strength = 1.0   # the checks' expected values are for strength 1 (the game default is 0.35)
 	var args := OS.get_cmdline_user_args()
 	for a in args:
 		if a.begins_with("--track="): track = a.substr(8)

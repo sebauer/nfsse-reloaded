@@ -11,6 +11,10 @@ extends SceneTree
 #        HEAD_AUTO_JUMP nodes: reset) and a drive at 200 km/h through the 24 m underpass 1244-1247: stays off.
 #     3. CL3 road: a drive at 100 km/h from node 400 to 680 through the forest roof (mode 8, nodes 428-635, 1241 m):
 #        off before it, fully on from node 440 to 635, off again (amount 0) from node 650 on.
+#     4. Beams under a roof (roof_factor, the sensor in every mode: "Headlights" On here): CL3 at 100 km/h from node 400
+#        to 680: 1 before the forest, "Beams under a roof" (HEAD_ROOF) from node 440 to 635, 1 again from node 650; CY2
+#        330 ... 350: 1 at the start, HEAD_ROOF in tunnel 1 (336-347); no step above a tick's share of the
+#        smoothstep fade over HEAD_ROOF_FADE_S.
 #     Prints PASS / FAIL, exits 1 on a FAIL.
 const TICK := 1.0 / CarModel.TICK
 var fails := 0
@@ -24,6 +28,7 @@ func _initialize() -> void:
 	_timeline()
 	_cy2()
 	_cl3()
+	_roof()
 	print("head_auto: " + ("PASS" if fails == 0 else "FAIL"))
 	quit(0 if fails == 0 else 1)
 
@@ -131,3 +136,54 @@ func _cl3() -> void:
 	_expect(inside >= 0.999, "CL3 forest roof (mode 8) 440-635: lights fully on (min %.2f)" % inside)
 	_expect(after == 0.0, "CL3 after the forest (650-680): off again (max %.2f)" % after)
 	cl.free()
+
+## --- 4. beams under a roof ------------------------------------------------------------------------------------------
+
+## Drives `road` from node `a` to `b` at 100 km/h; returns {node: [min, max] roof_factor} and the largest step per tick.
+func _roof_drive(cl: CarLights, road: TrackRoad, a: int, b: int) -> Array:
+	var v := 100.0 / 3.6 * TICK
+	var seg := a; var along := 0.0; var ticks := 1000
+	var per := {}; var prev := -1.0; var max_step := 0.0
+	cl.auto_reset()
+	while seg < b:
+		cl.auto_update(road, seg, ticks)
+		var f := cl.roof_factor()
+		if prev >= 0.0: max_step = maxf(max_step, absf(f - prev))
+		prev = f
+		var mm: Array = per.get(seg, [f, f]); per[seg] = [minf(mm[0], f), maxf(mm[1], f)]
+		ticks += 1; along += v
+		while seg < b and along >= road.pos[seg].distance_to(road.pos[seg + 1]):
+			along -= road.pos[seg].distance_to(road.pos[seg + 1]); seg += 1
+	return [per, max_step]
+
+func _range(per: Dictionary, a: int, b: int) -> Vector2:
+	var r := Vector2(INF, -INF)
+	for n: int in per:
+		if n >= a and n <= b: r = Vector2(minf(r.x, per[n][0]), maxf(r.y, per[n][1]))
+	return r
+
+func _roof() -> void:
+	var keep := [CarLights.mode, CarLights.head_roof, CarLights.scene_roof]
+	CarLights.mode = CarLights.ON; CarLights.head_roof = CarLights.HEAD_ROOF; CarLights.scene_roof = -1.0
+	var k := CarLights.HEAD_ROOF
+	var step_max := (k - 1.0) * 1.5 * TICK / CarLights.HEAD_ROOF_FADE_S + 1e-4   # smoothstep's steepest slope 1.5
+	var road := TrackRoad.load_json("res://tracks/CL3/CL3_road.json")
+	if road == null: _expect(false, "no CL3 road"); return
+	var cl := CarLights.new()
+	var r := _roof_drive(cl, road, 400, 680)
+	var per: Dictionary = r[0]
+	var a := _range(per, 400, 427); var b := _range(per, 440, 635); var c := _range(per, 650, 679)
+	_expect(a == Vector2(1, 1), "roof: CL3 before the forest (400-427) beams × 1 (%s)" % a)
+	_expect(absf(b.x - k) < 1e-4 and absf(b.y - k) < 1e-4, "roof: CL3 forest 440-635 beams × %.2f (%s)" % [k, b])
+	_expect(c == Vector2(1, 1), "roof: CL3 after the forest (650-679) beams × 1 again (%s)" % c)
+	_expect(float(r[1]) <= step_max, "roof: CL3 smooth (largest step per tick %.4f <= %.4f)" % [r[1], step_max])
+	road = TrackRoad.load_json("res://tracks/CY2/CY2_road.json")
+	if road == null: _expect(false, "no CY2 road"); cl.free(); return
+	r = _roof_drive(cl, road, 330, 350)
+	per = r[0]
+	a = _range(per, 330, 330); b = _range(per, 336, 347)
+	_expect(a == Vector2(1, 1), "roof: CY2 node 330 (open) beams × 1 (%s)" % a)
+	_expect(absf(b.y - k) < 1e-4, "roof: CY2 tunnel 1 (336-347) reaches × %.2f (%s)" % [k, b])
+	_expect(float(r[1]) <= step_max, "roof: CY2 smooth (largest step per tick %.4f)" % r[1])
+	cl.free()
+	CarLights.mode = keep[0]; CarLights.head_roof = keep[1]; CarLights.scene_roof = keep[2]
